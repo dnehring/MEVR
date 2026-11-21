@@ -50,7 +50,7 @@ bound, his animation windows, props, what else the scene drives, kind, confidenc
 
 ## Traversal census (all three games)
 
-What whole-body moves a game's packages carry (research/80): ladders with their two ends and height, the cover slots' move
+What whole-body moves a game's packages carry (research/81): ladders with their two ends and height, the cover slots' move
 flags per package, the classes named for a move, objects named for a ladder or a climb (scripted ladders), the move classes'
 definitions. Same folders as the hands census, but art packages are read too (ME3 keeps ladders in `BioA_` packages):
 

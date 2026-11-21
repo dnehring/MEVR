@@ -737,7 +737,7 @@ These unblock the most: almost every other entry gets smaller once they land.
   `PawnSample::traversalMove` too. **ME3:** ladders need a lifecycle of their own (the shared kinds are None, Vault,
   ClimbUp); a stable horizon and camera hand-back; no traversal in authored seated scenes (rule 10); every gesture is
   opt-in until seen.
-- **Ladders, ME1's mount and fall, the hands against rungs and ledges:** one system over this entry's core, T56 (research/80).
+- **Ladders, ME1's mount and fall, the hands against rungs and ledges:** one system over this entry's core, T57 (research/81).
 - **Closes when:** `tools/le2-halcyon-run/vault.ps1` still vaults three times on ME2 after the move, and an ME3 fixture
   shows a ladder, a vault and an evade each start, end and hand the camera back.
 - **Waits for:** T05's ME3 fixtures. **Who:** GF (the observers); C4 (the arm IK, the floor lock, the two-handed hold).
@@ -1261,10 +1261,21 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Who:** Phase 1 lane NAS1 (done); Phase 2 lane NAS2 (done); Phase 3 items 16-17 lane NAS3 (done); the stepping legs lanes STEP1
   and STEP2 (done); Phase 3 items 15-16's seats and vault lane SEAT1 (done).
 
-#### T56 One traversal system: ladders, mount and fall, the hands against the world [Forks 4; G59; new rows "Traversal, ladders", "Traversal, mount and fall"]
+#### T56 Per-eye depth for the runtime's reprojection [R36]
+- **State:** LE1 verify (a development spike, off by default: both eyes' depth aligned (0, 0) on the fake headset, the headset
+  judgments left) · LE2 build · LE3 build
+- **Lives in:** core `core/vr/DepthLayer` (the range, gate, compose, resample; to add: the pair latch and the source rectangle),
+  host `plugin/DepthLayer` (to split into the shared module, `DepthCaptureLe1` and `DepthCaptureSequel`); seams to move into
+  `MevrSeams.h`. [research/78](../research/78-depth-layer.md) (ME1), [research/80](../research/80-depth-layer-sequels.md)
+  (the sequels' guide: two engine renders, the taps without sharePass, the checks per game).
+- **Why:** the owner, 2026-11-21: depth for Meta's ASW 2.0 and Virtual Desktop's runtime (research/78 section 1).
+- **Order:** research/80 section 10: LE1's split shown unchanged first, then ME2, then ME3. Off by default on every game; a
+  players' default is the owner's call after the headset (research/78 section 10).
+
+#### T57 One traversal system: ladders, mount and fall, the hands against the world [Forks 4; G59; new rows "Traversal, ladders", "Traversal, mount and fall"]
 - **State:** LE1 missing (its mount and fall are native and unobserved) · LE2 n/a for ladders (none in the game; its vault and climb
   are T33's) · LE3 design (its ladders reach the staged request of T33 only); census done, nothing built (lane TRAV1, 2026-11-21)
-- **Lives in:** [research/80](../research/80-traversal-system.md) (the census, the reuse map, the design, the build order); to build:
+- **Lives in:** [research/81](../research/81-traversal-system.md) (the census, the reuse map, the design, the build order); to build:
   `core/vr/Traversal` grown (`Route`, `ClimbHands`, `ClimbPace`, `ClimbPhase`; `Kind` MountUp, DropDown, GapJump),
   `core/ik/HandContact` grown (world sources: rungs, rails, ledges; pins), `game/Traversal` as the one move driver over an
   adapter per game (`game/Le1Traversal.inc` new; `Le2Traversal`, `Le3Traversal` shrunk to theirs), `game/WorldTrace` (one shared
@@ -1272,12 +1283,12 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Why:** the owner, 2026-11-21: "For ladders we may need to make an actual physics/collision system. Similar to vaulting I
   assume. Ensure that we maintain the build once/reuse"; then "I'm curious if we need to grip the ladder and then it would do the
   fade transition. It just needs to feel natural."
-- **Found (research/80 section 1):** ME1 491 mount and fall volumes in 36 packages (A's tap: `TryFallOrClimb`), no ladders; ME2 no
+- **Found (research/81 section 1):** ME1 491 mount and fall volumes in 36 packages (A's tap: `TryFallOrClimb`), no ladders; ME2 no
   ladder class (scripted ladders are scenes), vault 9,036 slots, climb 2,301; ME3 129 campaign ladders in 77 packages (2-15 m,
   median 5 m) whose middle is the game's own procedural move (not root motion), started by the stick pushed into them every
   `PlayerTick` [verify in VR], gap jumps (319 nodes) unobserved by `Le3Traversal`, Comfort's and ViewLevel's ladder test
   (`PHYS_Ladder`) missing ME3's (`PHYS_Flying`).
-- **Order:** research/80 section 4: the census in the game and the pace seam (`Actor.CustomTimeDilation` on the pawn during a
+- **Order:** research/81 section 4: the census in the game and the pace seam (`Actor.CustomTimeDilation` on the pawn during a
   climb) measured first; the core; ME2's vault on the adapter, unchanged (`vault.ps1` 3 of 3, the same numbers); ME3's ladders
   with option (d) (a grip, a dip, the game's climb fast under the black), then (a) (hand over hand) behind `[Traversal] climb`;
   ME1's observer; the cover top as a collider and the brace; ME3's gap jump; traced world geometry last.
@@ -1398,7 +1409,7 @@ about stutter or pacing in a real headset.
 
 Each is asked once. "Today" is what the build does if nobody answers; no default changes without a yes (rule 19).
 
-**Asked 2026-11-21** (lane TRAV1, T56; research/80 section 3.2, offline): ladders and every whole-body move through one system.
+**Asked 2026-11-21** (lane TRAV1, T57; research/81 section 3.2, offline): ladders and every whole-body move through one system.
 **D1** how a ladder is climbed: (d) grip a rung or rail (a tick entering reach, a click on the grip), then a dip from black of about
 half a second to the other end, the game's own climb running fast under the black so its triggers and end fire, the player
 standing there as on foot (recommended as the default: your leaning, the most comfortable); (a) hand over hand, the game's climb

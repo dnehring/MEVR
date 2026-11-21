@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The traversal census (research/80): what whole-body moves a game's packages carry and where. One JSONL record per
+// The traversal census (research/81): what whole-body moves a game's packages carry and where. One JSONL record per
 //   `ladder`  a ladder of any kind: ME3's SFXNav_LadderNode (its top flag, its destination node and the height between them,
 //             its AnimSet, MaxJumpHeight, the disabled/blocked flags), the engine's Ladder nav point and LadderVolume;
 //   `cover`   per package: CoverLinks, slots and how many slots have each true bool (bCanMantle, bCanClimbUp, bCanCoverSlip_*,

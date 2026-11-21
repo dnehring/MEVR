@@ -49,12 +49,12 @@ rows the change touches.
 ## Totals
 
 <!-- parity:totals -->
-94 rows.
+95 rows.
 
 | game | shared | adapted | forked | missing | n/a | present and verified (V) | present, unverified (U) |
 |---|---|---|---|---|---|---|---|
-| LE2 | 18 | 55 | 2 | 13 | 5 | 59 | 16 |
-| LE3 | 18 | 54 | 3 | 11 | 7 | 36 | 39 |
+| LE2 | 18 | 55 | 2 | 14 | 5 | 59 | 16 |
+| LE3 | 18 | 54 | 3 | 12 | 7 | 36 | 39 |
 
 Cells not in the ledger's form (`**kind** V|U ...`):
 
@@ -185,6 +185,7 @@ The [technique groups](#renderer-techniques-by-group) summary follows the table.
 | R33 | Hotkeys only with the game in front (`MevrBridge::KeyDown`) | 1 | **adapted** U: `MevrBridge::HotkeyDown` (le2 mevr_bridge.h) | **adapted** U: `KeyDown` in le3 d3d_capture.cpp | Type the key in another window during a run; nothing should toggle. |
 | R34 | Halcyon's script calls queued to the game thread (seam `QueueProcessEvent`, `plugin/GameThreadCalls`; research/36) | 3 (Halcyon's Present-thread ProcessEvents; the sequels have the same pattern) | **shared** V: "stereo and the queue work", first run 2026-11-14 (CLAUDE.md) | **shared** U: le3 engine_probe.cpp:282 queues | LE3: the host's `process event: off the game thread:` count in a run log. |
 | R35 | Performance modes and the first start's eye size (`core/vr/PerformanceModes`, `MainMenuSettings` Display > Performance, `FirstStartEyeSize`) | menu | **adapted** V for the eye size (lane AU4, 2026-11-18): `FirstStartEyeSize` writes 0.85 of the eye at ME2's shape (`core/vr/RenderTarget`: sides in multiples of 8, at least 16:9, ME2 draws no HUD on a near-square frame) into `MELE2VR.ini` and GamerSettings for the next launch (`renderer::SetRenderTarget`); seen: 1912x1952 recommended -> 2944x1656, the next launch rendered it with the whole HUD; Display's Render resolution and Upscale rows work. V (lane AU9): 16:9 kept over 4:3 (at 3264x2448 the power wheel at the hand cut out the frame's top band; 5% less GPU; research/le3-flares-and-window.md section 6.1). **missing**: the Performance modes (ME1's levers) | **adapted** U: the same rule, sides in multiples of 8 (ME3 draws its HUD at 1624x1656, combat fixture); its write through `MevrSetRenderTarget` not run (the preview pins `eyeSizeSet`); the size itself seen. **missing**: the modes | The PS VR2's size in a headset. |
+| R36 | Per-eye depth on the world's projection layer (XR_KHR_composition_layer_depth; `plugin/DepthLayer`, `core/vr/DepthLayer`; taps in DrawReplay and RenderLevers' foreground and finish hooks; research/78; off by default, `[Stereo] submitDepth`) | 1 (core, swapchain, resample) / 2 (the taps, the instance and submit seams) | **missing**: two engine renders a Present, so a tap per eye render at RenderLevers' foreground (`0x349A20`) and finish (`0x34AE50`) without sharePass, the eyes matched to Halcyon's left-eye snapshot (research/80 section 3) | **missing**: the same (`0x366280`, `0x3675D0`), plus a guard for captures inside an eye render and the taller scene depth (`[SCENEH]`) | research/80: the seams moved to `MevrSeams.h`, `plugin/DepthCaptureSequel`, then section 8's fake-headset runs (both eyes aligned (0, 0)). |
 
 ### Renderer techniques by group
 

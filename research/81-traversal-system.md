@@ -31,7 +31,7 @@ Written as an implementation guide: a later lane should be able to build section
   recommended as the default: the game's climb runs fast under the black so its end logic fires), hand over hand paced by the
   pull (recommended as the option), a grab that rides the game's climb, or a use under a dip. All four are one build behind
   `[Traversal] climb` (section 3.2.3). Also how it is mounted and left, the weapon, and how far the hands collide with the world
-  (section 3.2, docs/trilogy-plan.md T56 and its questions).
+  (section 3.2, docs/trilogy-plan.md T57 and its questions).
 
 ## 1. The census
 
@@ -438,7 +438,7 @@ All in MIT files, no engine types, tested in `mevr-tests`.
 
 ## 6. Owner questions
 
-D1-D11 above; asked once in docs/trilogy-plan.md "Open owner questions" (T56), with the recommendations: D1 (d) by default and
+D1-D11 above; asked once in docs/trilogy-plan.md "Open owner questions" (T57), with the recommendations: D1 (d) by default and
 (a) as the option (3.2.2), with 3.2.1's grab zone, end, interruption, combat (allowed) and weapon; for (a): D2 (a), D3 (a),
 D4 (a), D5 (a), D6 (a), D7 (a) first, D8 (a), D9 (a) first, D10 (a), D11 (a). Today: nothing changes until a yes.
 
