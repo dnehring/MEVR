@@ -737,6 +737,7 @@ These unblock the most: almost every other entry gets smaller once they land.
   `PawnSample::traversalMove` too. **ME3:** ladders need a lifecycle of their own (the shared kinds are None, Vault,
   ClimbUp); a stable horizon and camera hand-back; no traversal in authored seated scenes (rule 10); every gesture is
   opt-in until seen.
+- **Ladders, ME1's mount and fall, the hands against rungs and ledges:** one system over this entry's core, T56 (research/80).
 - **Closes when:** `tools/le2-halcyon-run/vault.ps1` still vaults three times on ME2 after the move, and an ME3 fixture
   shows a ladder, a vault and an evade each start, end and hand the camera back.
 - **Waits for:** T05's ME3 fixtures. **Who:** GF (the observers); C4 (the arm IK, the floor lock, the two-handed hold).

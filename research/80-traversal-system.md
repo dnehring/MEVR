@@ -444,4 +444,22 @@ D4 (a), D5 (a), D6 (a), D7 (a) first, D8 (a), D9 (a) first, D10 (a), D11 (a). To
 
 ## 7. In the game
 
-Not run yet in this lane (section 4 step 1 lists the checks).
+One ME3 stretch, fake headset, the build of main `4fe26838` with no code of this lane (none was needed: the probes are the
+existing `mevr instances`, `mevr state` and `mevr traversal status`). Session `%LOCALAPPDATA%\MEVR\sessions\20261121-095654-234-LE3-trav1`:
+`prep.ps1 -Game LE3 -RendererPreview`, `launch.ps1`, `load.ps1 -Save John_12_Vanguard_021024_46e6e39\Save_0090.pcsav`. As before,
+`load.ps1` timed out on the docking conversation, but `game-watch.ps1 -UntilWorld` found the world drawn. Then `open BioP_ProMar`.
+Restored with `verification: 0 differences`, and the lock was released.
+
+- **The Citadel docks (Save_0090):** the loaded levels are `BioP_CitHub`, `BioA_CitHub`, `BioD_CitHub`, `BioD_CitHub_DLC`,
+  `BioSnd_CitHub` and `BioA_CitHub_000Docking`. `BioA_CitHub_000BSP`, which holds the three 8 m hub ladders, is not among them.
+  The probes found 0 `SFXNav_LadderNode`s, 0 `CoverLink`s and 0 `SFXNav_JumpNode`s.
+- **Mars at its start (`open BioP_ProMar`):** game mode 8 (the shuttle's cinematic), with `BioD_ProMar_110Shuttle`,
+  `_120Gatehouse`, `BioA_ProMar_100Surface` and `_110Road` loaded. There were 0 ladder nodes: `BioD_ProMar_240ExteriorWalk`
+  streams in later in the mission. Reaching it needs the mission played to that point (a save there) or the level's own
+  streaming, which this lane did not attempt.
+- `mevr traversal status`: `{"adapter":"LE3","started":true,"requests":false,"phase":"idle",...,"note":"observer ready; requests
+  off"}`. The adapter's ladder class and functions resolve at runtime.
+
+So section 4 step 1 still needs an ME3 save at a ladder: the prologue on Earth (`BioD_ProEar_200`) or Mars' exterior walk. A new
+game reaches the prologue's ladders within its first minutes. Until then, every ME3 ladder fact in section 1 comes from the
+packages and the script, not from play.
