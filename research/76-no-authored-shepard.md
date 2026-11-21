@@ -1,0 +1,313 @@
+<!-- SPDX-License-Identifier: MIT -->
+# 76. No authored Shepard in first person: the audit and the plan
+
+The owner, 2026-11-20 night, on the scene actions lane (research/75): "it will be strange to ever have Shepard's animation ever
+take place. This is a rule." Then: "my rule about playing Shepard animations while in first person is a general rule."
+
+**The rule.** In first person, Shepard's authored animation never plays on the body the player sees and is. What his body does
+is the player's own: the tracked head, the controllers, the body follower's stance, the player's own stick walk.
+
+Lane AUD1, 2026-11-20, offline: an audit of the code, the research notes and the session records already on disk. No game was
+run and no C++ was changed. Every statement about play cites a measurement already made, or is marked **[verify]**.
+
+**In one paragraph:**
+
+- I found **28 places** where an authored pose still reaches the first-person body:
+  - **17 on foot**, which every player has by default (section 2 A);
+  - **7 in scenes held in the world**, which only exist with `[Cinematics] conversations = world`: experimental and off by default on ME1, release scope on the sequels (section 2 B);
+  - **4 more**: the two fallbacks where the mod hands the body back to the animation, the Mako's seat, and hit reactions and knockdowns (section 2 C).
+- By game: ME1 22, ME2 25, ME3 25. Most places exist on every game; the per-game ones are named in section 2. ME2 may have one more (its cutscene stand-in, [verify]).
+- **What the player sees most** is everything between the hands and the floor, because arm IK has owned the arms on every game since VRIK:
+  - the legs and feet: the idle's foot slide, the sequels' start and stop steps, the authored legs in every scene;
+  - the spine and collars: the run's bob, the combat stance, and the draw, fire, cast, grenade, melee and reload additives;
+  - whole-body actions: ME2's vault and ME3's roll.
+- **In the sequels' held moments the arms themselves are authored.** Lane FPC8 retargets them onto the driven head (`ik::scene_hands`, `BodyAwayState::torsoOnly`). This is the one place where the rule reverses a decision made the same day.
+- One mechanism covers most of the list: **the player's base pose** (section 3). Arm IK and the body follower already pose the body from the animation's pose. They would instead pose it from a still standing pose, held per skeleton, while the animation tree keeps ticking for its notifies and root motion.
+- Five places need the owner's design answer first (section 6).
+
+## 1. How Shepard's first-person body is made today
+
+Each pose update follows one order. The engine composes the AnimTree in `UpdateSkelPose`. `engine/ClipPose::AfterPose` plays our generated clips (tools/motion), then the hair stage runs. Then `engine/BonePose`'s writer, fed by `game/ArmIk` and `game/BodyFollow`, writes `SpaceBases`:
+
+| Bone group | Written by the mod (first person) | Left to the animation |
+|---|---|---|
+| `Root` subtree (whole body) | turned by what the spine's 30 degrees can't take; slid under the view (`[Hands] bodyMoveMaxM` 0.75; no limit on LE1 while `BodyAway().on`); lifted or lowered to the head (`crouchBody`, `crouchBodyUp`) | the subtree's shape: everything below that isn't written |
+| Spine, collars | rotated so that the head bone reaches the head's pivot (`core/ik/TorsoPose`: twist from the animated shoulders, lean at most 35 degrees, 80 while head-driven) | the chain's curvature and relative motion within it: the run's bob of 13-16 cm at the chest (research/72), the additives' bend [verify how much of an additive the solve keeps] |
+| Neck, head | carried rigidly by the spine; the head group hidden (`fpHideHead`, `OwnerNoSee`; ME2/ME3 `FpHideMeshes`) | the neck's own rotation; the look-at chain (`HMM_PLR_lookAt_Def`: neck and chest up to 50 degrees toward a target, research/72) |
+| Arms, hands | two-bone IK to the controllers' grips (or the gun's frame); the support grip; the gun kick | the twist bones' authored share; in the sequels' held moments the whole arm (section 2, B1) |
+| Fingers | curls added to the animated finger pose (`core/ik/Fingers`); a curl of 0 writes nothing | the base finger pose: the gun grip's four fingers, the foregrip hand (`Mode::Held` writes nothing), the free hand's relaxed pose, every authored finger pose in a reload, cast or gesture |
+| Legs | only in three cases: `Leg::planted` (`[Hands] steadyIdle`, **off by default**); the crouch's leg IK (`crouchBody`); ME1's `Leg::stand` while a scene's view is away (`#if defined(MEVR_GAME_LE1)`, `game/ArmIk.cpp` 1636) | every other case: locomotion, idles, the combat stance, crouch ankles, the scenes' legs |
+| `Prop01`, `Prop02`, `LHIK`, `RHIK` | the gun's frame through `weapon::Current` (re-measured when the hand settles: `Weapon.cpp` 119-126) | their animated motion during reloads and draws |
+| `Camera`, `God` | **never** (CLAUDE.md "Never write Shepard's Camera or God bone") | the game's camera hangs on them |
+
+**Where the mod stops posing the body.** `game/ArmIk.cpp` `Drive()`/`Stop(...)`:
+
+- "not on foot": a game mode other than 0, unless `OnFoot()` admits a wrist screen, a conversation in the world, or `BodyAway().headDrives`. The Mako goes to `DriveSeated`.
+- "no hand targets": no tracked controllers inside a held view (`HandTargets.cpp` 46-49).
+- "head only": the torso only; the arms stay the animation's.
+- **The anchor** (`HandTargets.cpp` 18-21, 61-81; `ik::FirstPersonAnchor`): the view more than 75 units from his *animated* head (45 units to come back) hangs the hands off that head. The body follower then takes its third-person branch, "the hips turn" (`BodyFollow.cpp` 438-450). So any authored move that carries the head away hands the whole body back to the animation.
+
+No `Stop` is tied to a game action: melee, reload, cast, grenade, vault, roll and knockdown all keep the writer on as long as the anchor holds.
+
+**What the player can't see.**
+
+- No shadow of the authored body: character shadows (`LightEnvironmentShadows`) and dynamic shadows are off on every game since 2026-11-18 (`engine::adapter::kVrCharacterShadowsOff`, `game/SystemSettings`).
+- The head is hidden.
+- I know of no mirror in the three games that shows the player's body [verify: screen-space or cube-map reflections].
+
+## 2. The audit
+
+Columns: what still animates, whether a first-person player sees it, how often, the evidence, the rule's replacement, the risk (what the game needs the animation for), and whether it needs the owner. "Base" is section 3's base pose. "Rule" means the replacement follows from the rule directly. "Q*n*" points to section 6.
+
+### A. On foot: every player, all three games unless named
+
+| # | Place | Game | What animates | Seen? | How often | Evidence | Replacement | Risk | Owner |
+|---|---|---|---|---|---|---|---|---|---|
+| A1 | Idle sway and fidgets (`AddIdleOffset`, `AddIdleLoop`) | all | `Root` 2-3 cm, 15.8 cm in a fidget; chest, neck and collars 2.8-3.7 cm. The slide pins `Root`, so **the feet slide** | yes, looking down | always while standing; a fidget in about 1 trace of 3 | research/72 (Presidium trace 2026-11-14) | base above the hips; feet planted (`steadyIdle`'s `Leg::planted`, or base legs plus `Leg::stand`) | none: the idle has no notifies the game needs | rule; `steadyIdle` already awaits a headset look |
+| A2 | Start, stop and skid steps | ME2, ME3 | the legs (only their root motion is refused: `UpdateStartSteps` answers RMM_Ignore) | yes, looking down | every stick push and let-go | research/38 "ME3's exploring start and stop" (lane AU9): "The animations still play on the legs" | ME1's flags (`m_bEnableStartAnim`/`StopAnim`/`SkidAnim` cleared) where the sequels have them; otherwise the start and stop nodes' child weight written to the plain run around `UpdateSkelPose`, as `exploreStance` writes `CombatMode` | the nodes' notifies [verify]; ME1 runs without them | rule |
+| A3 | The walk, run and strafe legs | all | the legs, the authored cycle | yes | always while moving | research/29 "The legs keep the run" | **the player's stick walk** (Q1): keep the game's cycle as the stick walk's legs, base above the hips | none | Q1 |
+| A4 | The run's lean and bob | all | chest, neck and collars 13-16 cm; `Root` up 9 cm; the elbows ride on them | yes (shoulders and elbows) | always while running | research/72: "the run's lean not handled" | base above the hips while moving | none | rule |
+| A5 | Backing up while exploring | all (the explore set has no backward run) | the legs run 120 degrees off the motion | yes | every backward walk | research/29 "Backing up on the sequels"; trilogy-plan open question 19 | that question's options; with Q1 = procedural legs, a backward gait | | already asked (question 19) |
+| A6 | Turn in place (`StandingAimTurn`, ME2's `m_bTurnInPlaceRequested`) | all | the feet step under a still player | yes [trace] | each turn the pawn can't make with the spine | research/72 | base legs and `Leg::stand` while the player stands; the steps are the pawn's, not the player's | none | rule |
+| A7 | The combat stance (`AddCombatIdleOffset`, `StandingGunAiming`) | all; LE1's graft is `exploreStance` | the whole body; the spine turned toward the *game's* aim, not the hand's | yes (shoulders) | always with a weapon drawn | research/72; `exploreStance` off by default (research/38 A) | base above the hips (it supersedes `exploreStance`'s upper body); `PoseGraft`'s learned combat pose for `Prop01`/`LHIK` only | the aim blend is visual only [verify] | rule |
+| A8 | Draw and holster (`WeaponEquip`: `CB_Draw`, `CB_Holster`) | all | the spine and collars; the arms are IK'd; the gun sits in its holster socket until the `SwapDrawAnim` notify | yes, briefly: `drawRate` 6 and holster 15 (0.16 s) | each draw | research/38 D (notifies at 0.41, 0.67, 0.97 of 1.17 s) | base; keep the tree ticking at the rate so that the notifies fire | **the notifies end `IsSwitchingWeapons`**: never stop the node, only cover its pose | rule |
+| A9 | Fire additives (`CB_FireStart`/`Loop`/`End`) | all | the spine | [trace] | each shot | research/72 | base; the kick stays ours (`game/GunKick`) | none known | rule |
+| A10 | Reload | ME2, ME3 | the upper body, the fingers, **`Prop01` (the gun in the hand)**, `Prop02`, `LHIK`/`RHIK` | hands in view: yes [verify how much] | each reload (ME2 1.5 s; ME3 0.7-2.97 s) | research/thermal-clips.md (lines 60-89, risks 177-183) | base; `Prop01` held at the gun's grip frame; the gesture reload (T26, `[Reload] enabled`) is the player's own | ME3's `FadeOutReloadAnim`, `IKOff`/`IKOn` notifies: keep the tree ticking | rule |
+| A11 | Power casts (`Power`: `BC_Start`/`Loop`/`End`) | all | the spine and collars; the right arm's cast under IK | yes [verify] | each cast | research/55 sections 8-9 | base; the release notify (`BioPawn.ReleasePower`, 0.57-0.58 s) keeps firing from the ticking tree, or comes from the mod as it already does with the weapon away (`PowerWheel.cpp` 1132-1185) | **the release is the animation's notify** | rule |
+| A12 | Medi-gel (`UseFirstAid`) | all | as a cast; it draws the weapon | [verify] | rare | `Holsters.cpp` 76, 1355 | as A11 | as A11 | rule |
+| A13 | Grenade throw (`CB_Grenade1` in `CombatActionList`) | ME1 | the upper body, played after the player's physical throw has already thrown | [verify] | each grenade | research/20 (196-224; open item "how that looks") | base; the `CreateGrenade`/`ThrowGrenade` notifies still launch it | **the launch is the notifies** | rule |
+| A14 | Melee | all; ME3's heavy melee is opt-in | the spine and lunge (ME1 `Pistol_Whip`/`Rifle_Butt`; ME2 the weapon's `MeleePowerName`; ME3 action 58 with `SFXCameraMode_Melee` and a sync partner) | yes [verify] | each strike | research/20 "The trilogy's one path"; research/le3-melee-audit.md | base; the player's stroke is the melee. ME3's heavy melee camera mode and sync partner are a whole-body act: Q3 | `OnImpact` and the like: keep ticking; the lunge's root motion moves the pawn [verify] | rule; ME3 heavy: Q3 |
+| A15 | Crouch | all | the crouch posture's spine curl and ankles ("heels off"); the legs straightened by IK to 98% | yes, looking down | every crouch | research/29 "The body up to a standing head" | base plus leg IK from the player's head alone (the crouch is then the player's own height) | VR cover judges from his animated crouched head (research/23 7.8): keep reading the pose from before the base | rule |
+| A16 | ME2's vault (`MantleCover`, action 10) | ME2 | spine, hips and legs pitch, roll and bob; root-motion steps of 1.1-1.5 m; **the anchor goes third person for 0.7 s** (75-104 units) | yes | each vault | research/le2-traversal.md (the anchor row, "Nothing to take out") | Q3 | **`BodyStanceAnimEndNotification` ends it; the root motion carries the pawn over** | Q3 |
+| A17 | ME3's roll and evade (A: `TryRoll`, actions 54-57), ladders, climbs | ME3 | the whole body, with root motion | yes [verify] | the pad's A sideways or back rolls today [verify] | research/le2-traversal.md (A and the stick, about line 332); research/le3-traversal-adapter.md | Q3 | root motion, the action's end | Q3 |
+
+Also on foot, and not in the 17: the Mako's seat and the hit reactions are section C's C3 and C4. The camera shakes don't move the body (research/71; off in first person by default). The sprint is the run sped up (`StormOn` withdrawn), so A3 and A4 cover it. Cover snapping is refused on every game; a script's cover is left to the game and is rare.
+
+### B. Scenes held in the world (only with `conversations = world`)
+
+| # | Place | Game | What animates | Seen? | How often | Evidence | Replacement | Risk | Owner |
+|---|---|---|---|---|---|---|---|---|---|
+| B1 | **The scene's arms in a held moment** (`BodyAwayState::torsoOnly`; FPC8's `ik::scene_hands` retargets the matinee's hands onto the driven head; FPC7's carry before it) | ME2, ME3 | both arms, the hands and the props they hold | **yes: the hands in view, the glass rising to the face** | every held moment with the view with him: ME2 has 214 matinees that move him, ME3 100 (lane FPC2) | research/le2-conversations-in-world.md 14 (snapshots `2026-11-20_18-21-18-133`, `18-28-21-776`); sessions `20261120-181523-465-LE3-fpc8` (`convo-blend4-182808`: 0 findings), `-182957-755-LE2-fpc8-le2` | the controllers' arms in every held moment (`torsoOnly` false); a hand gesture the scene needs is a scene action (T54) | a prop his hand takes rides `Prop01` on the player's hand wherever it is (`lagM` 0.000: the prop follows the bone in the same frame) | **rule; it reverses FPC8's decision of the same day**: confirm (section 6, assumption 1) |
+| B2 | Scene actions: Cancelled and the timeout (`offerS` 20 s) resume the held matinee and "**the authored animation plays (lanes FPC7 and FPC8's)**" | ME2, ME3 | the drink's arms (B1's) | yes | each B or timeout | research/75 section 3 (Cancelled) | Q5; lane ACT2 owns `src/game/SceneAction*` | the matinee's outputs (the drink count, the black screen) must still run | Q5 |
+| B3 | The spine and pelvis past the drive's limits (`cw::StepHeadDrive`: bend 80, tilt 30, the slide's on-foot 0.75 m) | all | the lean the solve can't take back: ME2's Kasumi bar leaves the head 0.44-0.48 m off; the fallback hides the body past 0.6 m | yes (the body under the view, or gone) | every held moment that leans him | research/le2-conversations-in-world.md 13.2, 14.5 item 3 | base: nothing to drive back, so the body stands as the player stands and the hide becomes rare | none | rule |
+| B4 | **The legs in scenes** | ME1: when the view is with him in a moment (no `Leg::stand`: `away.on` is false once it joins), while stick-walking in a conversation (the line's pose in place), with `worldLegs = walk`. ME2, ME3: **always**, because the leg stand block is LE1-only although the sequels' `BodyAway()` computes `legsStand` | the legs and feet: the matinee's walk while the track carries him and the player stands still; the drink's leaning legs | yes, looking down (ME1's chest armour hides most of the legs [verify]) | every held scene | `game/ArmIk.cpp` 1636 (`#if defined(MEVR_GAME_LE1)`); `game/BodyFollow.cpp` 410, 466, 508; `game/SequelConversationWorld.cpp` 2891-2913; research/69 "The legs under the player" | `Leg::stand` whenever a scene holds the view with him or away, on every game; while the player stick-walks, Q1's walk legs | none (bones only) | rule |
+| B5 | Seats (`StepSeat`, `cw::PlayerSeated`, `IsSeatedScene`) | all (ME1 has one scene, `sta60_stripperseat`; on the sequels the rule exists but no seated scene has been reached; Purgatory's booth is `SeqAct_Interp_3`) | the legs, the pelvis and the sit-down; **the view follows his authored head into the seat** | yes: the view itself moves | rare | research/69 item 43; research/le2-conversations-in-world.md 11.3 | Q2 | the seat's place is the game's, and its animation only puts the body there | Q2 |
+| B6 | The line's torso, neck and finger poses in a conversation | all | the arms are IK'd, but the chest and neck gestures survive under the solve's twist and lean, and the authored finger poses under the curls | hands in view, [verify how much] | every line in the world: ME1 309 non-bark conversations; the census counts 5,910 / 12,363 / 18,700 "not-hands" lines plus 198 / 631 / 1,641 "other-hands" lines (ME1 / ME2 / ME3) | research/74 section 4; `game/Fingers.cpp` 224-245 | base above the hips; the base hand plus curls | none | rule |
+| B7 | Whatever else is done to him in a held scene ("other-actor": kisses, hugs, shoves, a hand on the shoulder, fights, being grabbed) | all | the whole body, synchronised to another actor | yes | the census's 57 / 183 / 483 such scenes (ME1 / ME2 / ME3), most of them lines | research/74 section 4 ("stays authored" was its proposal before the rule) | Q4 | two actors are synchronised: the other actor's animation expects his body | Q4 |
+
+Not a violation, but next to it: in the sequels' moments with the view away, his pawn is hidden past 0.6 m, so the player has no body there at all. ME1 slides the body to the player (`BodyAway().on`, an unlimited slide) and the sequels don't (`bodyAway = false` off LE1, `ArmIk.cpp` 1198-1205). Porting B4 brings this over too.
+
+**ME2's ANIMCUTSCENEs** park his pawn at the world's origin and play his part with the matinee's own `PC_`/`HMF_PC_` stand-in actor (research/le2-conversations-in-world.md 6.2). If that stand-in is drawn where the player can see it, the player sees an authored Shepard in the room. The FPC2 snapshots showed nobody at the player's place, and the question was left [verify with a stance record]. If it is drawn: hide it while the view is the player's. That follows from the rule, but the hide must be undone at the cutscene's end.
+
+### C. Fallbacks: the body handed back to the animation
+
+| # | Place | Game | What animates | Seen? | How often | Evidence | Replacement | Owner |
+|---|---|---|---|---|---|---|---|---|
+| C1 | The anchor in third person: a vault, 0.4 s after each cut in a moment (the head drive's `dip`), the provisional phase (up to 6 s after the cinematic switch) | all | the whole body, at the animation's place | yes, whenever it lands in view | each vault; each cut in a moment | research/le2-traversal.md (0.7 s per vault); `cw::StepProvisional` | while the view is the player's first person (on foot, or a scene that holds it), the body is posed from the base under the view whatever the anchor says. The anchor only decides first or third person when the *camera* leaves the player (a cutscene camera, the 3D screen) | rule |
+| C2 | No tracked controllers ("no hand targets", "head only") | all | ME1 in a held view: the whole body. Elsewhere: the arms | rarely (a controller asleep or lost) | rare | research/69 item 35 (`15-00-31-canary-no-hands`) | base with the arms at the sides (Q6) | Q6 (minor) |
+| C3 | The Mako's seat (`arm_ik::DriveSeated`) | ME1 | the torso ("The torso keeps the animation's", `ArmIk.cpp` 886); the legs and hands are ours | looking down in the cockpit | every drive | research/47 "Shepard in the seat" | the torso from the head, as on foot (TorsoPose with the seat's pelvis fixed); a seated base | rule |
+| C4 | Hit reactions, knockdowns, ragdoll, death | all | `AddDamage0/1` (the upper body); a knockdown or getup (`Actions`: Fall, GetUp); ragdoll physics after our write; death goes to a game mode that isn't on foot | [verify]: never measured (god mode) | in combat | research/72; research/14 (physics overrides the write) | the additives: base (rule). A knockdown or ragdoll: Q4. Death is out (not on foot) | Q4 |
+
+### Counts per game
+
+| | On foot (A) | Scenes (B) | Other (C) | Total |
+|---|---|---|---|---|
+| ME1 | 13 (all but A2, A10, A16, A17) | 5 (B3-B7) | 4 | 22 |
+| ME2 | 15 (all but A13, A17) | 7 | 3 (no Mako; the Hammerhead isn't built) | 25 (26 with the stand-in [verify]) |
+| ME3 | 15 (all but A13, A16) | 7 | 3 | 25 |
+
+## 3. The mechanism: the player's base pose
+
+Arm IK and the body follower take the animation's pose as their starting point. Arms, spine and legs move from where the animation left them, and the rest of the pose stays the animation's. That is why nearly every row above is "the part nobody writes".
+
+The fix is to start from **a still pose that belongs to the player's body**, never a playing animation, and to let the existing solvers pose it. The AnimTree keeps ticking underneath, so every notify fires and every root motion moves the pawn, which is what the game's logic needs. The body the player sees is no longer the tree's output.
+
+### 3.1 What the base pose is
+
+- **One still pose per skeleton and mesh:** each bone's transform in its parent's frame (`ik::CaptureRelative`, `core/ik/PoseGraft`).
+- **Where it comes from**, in order:
+  1. a frame of our own generated clip (tools/motion's ARDY flow: a neutral stand, retargeted to the skeleton; `engine/ClipPose` already poses a body from a `mevr-clip`);
+  2. failing that, a frame learned once from the game's explore idle, standing still, holstered and not crouched, settled by `StillPose` as `PoseGraft` settles the combat pose. It is saved per mesh like `[Body.Shepard]` (`[Body.Base] <package.mesh>`), and the first load seeds it.
+- **A frozen frame is not an animation playing.** Whether a learned frame of the game's own idle is acceptable is assumption 2 in section 6.
+- **With a weapon drawn:** `Prop01`, `Prop02`, `LHIK` and `RHIK` from `PoseGraft`'s learned combat pose for that weapon type (the gun's place in the hand). The hand's four gripping fingers come from the same learned pose, frozen (A10, B6).
+
+### 3.2 Where it is applied (`engine/BonePose`)
+
+A new writer stage, `BasePose`. It runs after the goal-frame step (`GoalFrame`) and before the torso solve, only when arm IK drives first person:
+
+1. **Read the animated pose first and keep it.**
+   - **Every reader of "his animated" bones must get the pose from before the base**, so the writer stores it:
+     - `FirstPersonAnchor` (the animated head);
+     - `bone_pose::AnimatedHands` and `ik::scene_hands`;
+     - `MarkHeadOf`, `arm_ik::AnimatedHeadComponent`;
+     - VR cover's `JudgingEyes` (the crouched head);
+     - the seat rule's head height (`cw::PlayerSeated`, `StepSeat`);
+     - body scale's standing reference (`StandingReference::Measured`);
+     - the hidden-head rules;
+     - the records' `bodyFromEyesM`.
+   - The writer already reads the animated head and hands before the torso (FPC8). Extend that to a published `AnimatedPose` with the bones those readers ask for. [verify each reader's read time: a reader in the mod's tick reads `SpaceBases` as the last write left them.]
+2. **Replace the local transforms of the masked bones** with the base:
+   - the spine, collars, neck and head;
+   - the arms and hands;
+   - the fingers (the open base hand, or the learned grip);
+   - the legs, weighted by `1 - walkWeight`. `walkWeight` comes from the pawn's speed under the player's stick (ME1's 15/60 u/s rule, `TrackViewSpeed`), so a walking player's legs are Q1's.
+   - **Never** `Camera`, `God` or anything under them. `Root` keeps its animated place, because the slide sets it anyway.
+3. **Then the existing solvers, unchanged:**
+   - the torso (turn, slide, lean, crouch lift);
+   - `Leg::stand` (feet under the hips) or `Leg::planted`;
+   - the arms (IK to the controllers);
+   - fingers as curls on the base hand;
+   - hand contact, the gun kick.
+   - With a still base, the solvers' output no longer carries the animation's motion.
+
+### 3.3 The core, settings and checks
+
+- **The core** goes in `core/ik/BasePose.{hpp,cpp}` (MIT, pure):
+  - `Masks` (bone groups by name, `ik::BoneNames`);
+  - `Apply(pose, parents, base, mask, weights)` with parents first;
+  - `Learn` (wrapping `CaptureRelative` and `StillPose`).
+  - Tests in `tests/BasePoseTests.cpp` on LE1's Shepard skeleton (`tests/EyesInBodyTests.cpp`'s fixture): a run pose's chest bob, put through `Apply` and the torso solve, moves the chest under 0.5 cm relative to the head pivot; `Camera`, `God` and `Root` stay bit-identical; with the legs masked out the legs keep the input.
+- **The setting:** `[Body] basePose` (1 by default: the owner's rule is the yes, rule 19). Also `mevr body base [on|off|status]`. Off is the broken run that every check compares against.
+- **The log:** `body base: Shepard's body posed from its base pose (<source>: clip <name> | learned <mesh>)` once per mesh; a heartbeat with `walkWeight`.
+- **The snapshot:** `"mod"."bodyBase"`.
+- **Cost:** one local compose of about 100 bones per pose update, the same order of work as the arm chains' write already done.
+
+### 3.4 Measuring it: an "authored motion" rule
+
+The measure needs no headset.
+
+- **Replay a still player:** `tools/make-walk-recording.py --plan stand:30 --hands chest`. Head and hands are still, so any motion of a drawn bone in the view's frame is authored by definition.
+- **Trace it** with `mevr camera trace 20 base` (its 14 bones a tick).
+- **Measure it** with `python tools/skeleton-audit.py`, extended with `--still`: each bone's largest move in the head pivot's frame over the stretch.
+- **The thresholds:** under 0.5 cm for the chest, collars and neck, and under 1 cm for the knees and feet, standing; the same above the hips while walking with the stick.
+- **The same rule live in scenes:** `authored-motion` in `tools/scene_audit.py`, fed by the records' drawn bones relative to the drawn eyes while the player's head and hands are still (records' `player.hands`).
+- **ABSOLUTE once phase 2 lands.** The broken run `mevr body base off` must fail it.
+
+## 4. The ordered plan
+
+Each item is for all three games at once (rule 3, one code path). Each lists the files, the switch, and the check that closes it. ME1's compiled code must stay unchanged wherever an item says "sequels only" (rule 25).
+
+### Phase 1: follows from the rule, cheap, no new mechanism
+
+1. **The sequels' held moments: the arms the controllers'** (B1).
+   - `game/SequelConversationWorld.cpp` passes `torsoOnly = false` in `StepHeadDriveTick("moment", ...)` (line 2453; today `!scene_action::OwnsArms()`).
+   - Keep FPC8's retarget for the broken run only: `mevr convo headdrive arms scene` sets it again for one session. Never a setting (the owner's rule on removed methods).
+   - Check: Purgatory's drink (`conversation-world.ps1 -Start fire:Engine.SequenceOp:Drinking.SeqAct_Teleport_0 -StartInput 0 -Hands chest -Stances` with `mevr action off`): `hands-off-controllers` 0; the records' `player.armsScene` false; the glass in the player's hand while it is equipped (`props[].hand`).
+   - ME1: untouched (it never sets `torsoOnly`).
+2. **The legs stand in every held scene** (B4).
+   - Drop `#if defined(MEVR_GAME_LE1)` around the leg stand block (`ArmIk.cpp` 1636-1658) and BodyFollow's away pieces (410-420, 466-470, 508-510). The sequels' `BodyAway()` already computes `legsStand`.
+   - On every game, also stand the legs when the view is with him (`away.headDrives`), not only when it is away. ME1's joined moments then lose the matinee's walk under a still player.
+   - `legsStand` comes from the player's stick (the sequels' rule) or the view's speed (ME1's `TrackViewSpeed`): one rule in the core, `cw::LegsStand(stickMag, viewSpeed, seated)`.
+   - Check: Purgatory's drink and Kasumi's bar. The feet stay under the hips in the records: a new `player.feetFromHipsM`, flat, under 0.15 m. The broken run `mevr convo legs off`.
+   - ME1's regression set `tools/conversation-audit.ps1` (same-pose before and after, rule 25: ME1's moments change by design, so the set's baseline is rewritten with the owner's knowledge).
+3. **The player's look-at chain off in first person** (section 1's neck row).
+   - The player's own `SkelControlLookAt` controllers (`HMM_PLR_lookAt_Def`'s) get strength 0 while arm IK drives first person. Journalled, put back. Find them by class on the player's mesh.
+   - The game's looks at other people are untouched.
+   - Check: the 14-bone trace near people (research/72's [trace near people]); the chest's yaw relative to `Root` under 2 degrees.
+4. **The sequels' start and stop steps** (A2): the start and stop nodes' weight written to the plain locomotion child around `UpdateSkelPose` (`game/CombatStance`'s `UpdateStartSteps` neighbourhood), or the sequels' own flags if `BioPawnBehavior` has them [verify with `mevr props`]. Check: `movement: response:` shows no start or stop step ticks; a leg trace at a push.
+5. **ME2's cutscene stand-in** (section 2 B, ME2's ANIMCUTSCENEs):
+   - First a stance record at Tali's reintroduction (`ANIMCUTSCENE_ProFre_200_TaliReIntro`) to see whether the `PC_` actor is drawn and where.
+   - If it is drawn, hide it (`Actor.SetHidden`, journalled, put back) while the view is the player's.
+6. **Scene actions' Cancelled** (B2): lane ACT2's, after Q5.
+
+### Phase 2: the base pose (section 3)
+
+7. `core/ik/BasePose` and its tests.
+8. `engine/BonePose`'s `BasePose` stage and the published `AnimatedPose`, with every reader in step 1 of section 3.2 switched to it. Check: `mevr-tests`; the trilogy build; ME1's objects compared (this stage changes LE1 by design, behind `[Body] basePose`).
+9. The base's source:
+   - an ARDY neutral stand per game (`tools/motion/ardy-clip.py generate` then `retarget`, the README's flow; a held frame);
+   - the learned idle frame as the fallback, saved per mesh.
+10. The weapon drawn: `PoseGraft`'s learned combat pose for `Prop01`/`LHIK`/`RHIK` and the grip fingers. Retire `exploreStance` once the base covers A7 (its upper body is the base's).
+11. The fallbacks: C1 (first person from the base whatever the anchor while the view is the player's) and C2 (the arms at the sides).
+12. The Mako's torso (C3): `DriveSeated` with a seated base (an ARDY seated frame, or the driver idle's learned frame) and the torso solve.
+13. The measure (section 3.4): `skeleton-audit.py --still`, the scene audit's `authored-motion`.
+    - Runs on the fake headset: on foot idle, run, draw and holster, a cast, a shot, a reload (ME2, ME3), a crouch, a grenade (ME1); Purgatory's drink; Kasumi's bar; ME1's regression set.
+    - Snapshots for the looks.
+    - The headset line in notes/headset-checklist.md.
+
+Phase 2 closes A1, A4, A6-A13 (A6's feet with `Leg::stand`), A14's light melee, A15, B3, B6, C1-C3, and the additive half of C4.
+
+### Phase 3: after the owner's answers
+
+14. Q1, the walking legs: keep the game's cycle under the stick, or our own gait (an ARDY walk sampled by the pawn's speed through `engine/ClipPose`).
+15. Q2, seats.
+16. Q3: ME2's vault, ME3's roll, ladders and heavy melee.
+17. Q4: what others do to him (scenes and knockdowns).
+18. Q6, the no-controller arms.
+
+### Out of scope (the player isn't in first person, or doesn't see the body)
+
+- Conversations and cutscenes on the 3D cinema screen (the default on every game), the 13 set pieces, the presence rules' scenes: third person, and the player isn't Shepard there.
+- The front end, the flat screens, the galaxy map.
+- The squad screen's figure in the UI world (`game/UiWorldFigure`).
+- Death and game over (not on foot).
+- Halcyon's third person (K): a developer view.
+- The hidden head's face and FaceFX.
+- Camera shakes (not the body; research/71).
+
+## 5. What the game depends on, in one list
+
+The base pose changes what is drawn, never what the tree does. The game keeps every notify:
+
+- `SwapDrawAnim`, `FadeOut`, `Finish`, `EquipFinished`;
+- `ReleasePower`;
+- `CreateGrenade`, `ThrowGrenade`;
+- `OnImpact`;
+- `FadeOutReloadAnim`, `IKOff`/`IKOn`;
+- `BodyStanceAnimEndNotification`.
+
+It keeps every root motion: the vault's steps, the roll, the melee lunge [verify], the start steps' (refused today on the sequels).
+
+**What reads bones for gameplay:**
+
+- the gun's muzzle: the gun mesh on the IK'd hand, already;
+- the grenade's launch point: a hand socket, already the IK'd hand [verify];
+- melee traces [verify: `BioPlayerMeleeScript`];
+- the hit boxes of the player's physics asset, which follow the drawn bones: a hit's bone may change, its damage doesn't [verify];
+- VR cover's crouched head, which reads the animated pose (section 3.2 step 1);
+- Umbra and culling: the body's boxes are padded already (`engine/BodyBounds`).
+
+**What stops a whole-body act cold.** Skipping the animation would need the game's end condition (the vault's end notify, a roll's action end) to come by another route. That is why Phase 3 never stops a node, only covers its pose or refuses the act before it starts.
+
+## 6. Owner questions
+
+**Assumptions the plan makes** (say if not):
+
+1. **FPC8's scene hands are superseded.** The owner decided "He needs to actually move his arms, pick up the drink" hours before the rule, and the rule reverses it: the arms are the controllers' in every held moment, and a hand gesture a scene needs is a scene action (T54).
+2. **A frozen pose is not an animation.** A still standing frame (ours from ARDY, else learned once from the game's idle) under the IK is the player's body.
+
+**The questions** (each with its options; the recommendation first):
+
+- **Q1. The legs while the player walks with the stick.**
+  - (a) The game's own locomotion cycle is the stick walk's legs (the rule names the stick walk as the player's own), with everything above the hips the base. Recommended: no new motion, and the cycle matches the pawn's speed and direction. Backing up stays open question 19.
+  - (b) Our own gait: an ARDY walk and run sampled by the pawn's speed and direction (`engine/ClipPose`). The legs are then entirely ours, and backing up gets a real backward walk.
+  - (c) Standing legs sliding with the pawn.
+- **Q2. Seats** (the view follows his authored sit-down today).
+  - (a) A seat is a place, not an animation. Under a short dip the view moves once to the seat's eye height, like a seated play position. The lower body takes a still seated pose from the seat (an ARDY seated frame placed by the seat's pelvis), and the arms and head are the player's. Standing up is the reverse. Recommended.
+  - (b) The view stays the player's real head and the body stands beside the seat (no sitting).
+  - (c) As today.
+- **Q3. Whole-body traversal** (ME2's vault; ME3's roll, evade, ladders, climbs, heavy melee).
+  - (a) The base body through the move, the legs tucked by IK toward the pawn's floor, the view level as now, the root motion and the end notify the game's. Recommended for the vault and ladders. **ME3's roll refused in VR on foot** like cover snapping: the player can't roll, and A stays use and vault. ME3's heavy melee stays opt-in with the base body.
+  - (b) The body hidden below the shoulders during the move.
+  - (c) Authored as today.
+- **Q4. What others do to him** (research/74's "other-actor": a hug, a kiss, a hand on the shoulder, a fight; on foot, a knockdown or a ragdoll; ME3's grabs by Banshees and Brutes).
+  - (a) Held scenes of that kind go to the 3D screen by rule, from the census kind (a presence-like rule, not a hand list). On foot, a knockdown or ragdoll hides the body below the shoulders and dips the view for its length, with a haptic; the additive hit reactions are the base's. Recommended.
+  - (b) The body stays the player's and the other actor's animation plays against it (their hands land in the air).
+  - (c) Authored (research/74's proposal before the rule).
+- **Q5. A scene action's B or timeout** (lane ACT2).
+  - (a) The matinee plays through fast to its put-down with the player's arms (the effect happens without the gesture: the glass shows in and leaves the hand). Recommended.
+  - (b) The rest of the scene on the 3D screen.
+  - (c) As today: the authored drink plays.
+- **Q6. Without tracked controllers.**
+  - (a) The base's arms at the sides. Recommended.
+  - (b) The body hidden.
+
+## 7. [verify]
+
+- How much of an additive (the run's bob, a draw's bend) survives today's torso solve, measured with the still-player trace (section 3.4) before phase 2. That number decides how much phase 2 is worth on foot.
+- Each reader's read time of "the animated" bones (section 3.2 step 1).
+- ME2's ANIMCUTSCENE stand-in drawn or not (Phase 1 item 5).
+- The grenade's launch socket, melee traces and the hit boxes under a changed pose (section 5).
+- ME3's roll from A in VR today (research/le2-traversal.md says [verify in the game]).
+- Reflections that show the player's body.
+- ME1's chest armour hiding the legs from the first-person eye (research/69 "The legs under the player").
