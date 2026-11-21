@@ -530,3 +530,26 @@ replay, `mevr body base on|off`, `mevr camera trace`; traces `camera-trace-2026-
 
 The replayed stick walk didn't move the pawn in that run (0 u/s in the walk trace): walking was not measured on ME2. The
 snapshots of that spot are too dark to judge a pose (`2026-11-21_00-56-57-176`, `00-57-14-274` looking down, `00-58-49-043` drawn).
+
+**ME3**, on foot (session `%LOCALAPPDATA%\MEVR\sessions\*-LE3-nas2-le3`, `John_12_Vanguard_021024_46e6e39\Save_0090` with the docking
+officer's position 3 to stand in the Citadel's docks, lit; traces `camera-trace-2026-11-21_01-1*-base*.csv`). The skeleton
+`HMM_ARM_CTHk_MDL` learned in 0.13 s of the first still stand (saved, `LE3-BIOG_HMM_ARM_CTH_R.CTHk.HMM_ARM_CTHk_MDL.pose`).
+
+| stretch | Chest2 vs Head | ankles vs Head | verdict |
+|---|---|---|---|
+| standing, base on | 0.11 cm | 0.14 cm | no authored motion |
+| standing, base off | 7.80 cm | 18.8 cm | authored |
+| walking with the stick, base on (14 u/s in the trace: its start) | 0.05 cm | (legs not judged: the game's cycle) | no authored motion above the hips |
+| physical crouch at the owner's floor (`--stand-eye 1.75`, eyes 1.15 m), base on | 0.27 cm | 0.50 cm | no authored motion |
+| the same crouch, base off | 8.06 cm | 25.5 cm | authored |
+| pistol drawn, standing, base on (grip learned) | 0.01 cm | 0.01 cm | no authored motion |
+| shots every 1.5 s, base on | 0.74 cm | 1.01 cm | over by our solves (collars 0.51: the gun kick's goal), as on ME2 |
+| shots, base off | 4.17 cm | 16.3 cm | authored |
+
+Snapshots (looks; none shows a broken pose): `2026-11-21_01-10-47-493` (standing, base on: both hands on the controllers, the
+forearms in their sleeves), `01-10-59-576` (looking down 70 degrees: the jacket and forearms, no gap), `01-11-27-757` (standing,
+base off: the same picture), `01-12-09-116` (walking out of the door: the boots under the view), `01-13-58-747` / `01-14-24-872`
+(the crouch, base on / off: the same picture). A crouch replayed **without** `--stand-eye` (`01-12-45-174`) puts the view 0.6 m
+under a standing body (the floor sample stays at standing, so posture never sees a crouch and nothing lowers the body): the eyes
+inside his own chest, a black band over the lower half of the picture; that is the replay's, not the base's (the stand-eye
+recording is the real crouch).
