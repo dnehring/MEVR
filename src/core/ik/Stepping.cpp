@@ -89,6 +89,19 @@ Stride StrideAt(double speed, double legLength, Settings const& s) {
     return out;
 }
 
+Stride WithinReach(Stride stride, double speed, double reach, Settings const& s, double reachShare) {
+    if (!(reach > 0.0) || !std::isfinite(reach) || !std::isfinite(speed) || speed <= 0.0 || stride.swingShare >= 1.0) {
+        return stride;
+    }
+    double const longest = reachShare * reach / (1.0 - stride.swingShare);
+    if (stride.length <= longest || longest <= 1e-6) {
+        return stride;
+    }
+    stride.cadence = std::clamp(speed / longest, s.cadenceMin, s.cadenceMax);
+    stride.length = speed / stride.cadence;
+    return stride;
+}
+
 double SwingHeight(double t) {
     return std::sin(kPi * Clamp01(t));
 }
@@ -253,7 +266,9 @@ Output const& Stepper::Step(Inputs const& in) {
     double const speed = Flat(body_.velocity);
     out_.speed = speed;
     double const mps = speed / (settings_.unitsPerMeter > 0.0 ? settings_.unitsPerMeter : 100.0);
-    Stride const stride = StrideAt(speed, stepLeg_, settings_);
+    Stride const natural = StrideAt(speed, stepLeg_, settings_);
+    Stride const stride = WithinReach(natural, speed, in.reach, settings_);
+    out_.reachShortened = stride.length < natural.length - 1e-9;
 
     // Standing <-> stepping (RenIK's walk states; hysteresis between start and stop).
     if (out_.mode == Mode::Standing && mps > settings_.startMps) {
@@ -303,7 +318,10 @@ Output const& Stepper::Step(Inputs const& in) {
             double const behind = Flat(RestOf(side, body_, in) - f.at);
             // Both feet in the air only when this one is nearly out of the leg's reach (a run's start).
             bool const otherReady = other.phase == Phase::Planted || other.swing >= 0.5 || behind > 0.7 * Units(settings_.maxLagM);
-            if (f.phase == Phase::Planted && otherReady && behind > behindLimit) {
+            // Past the leg's reach (Inputs::reach) the drawn ankle can't stay on it anyway: it lifts whatever the other does.
+            bool const outOfReach = in.reach > 0.0 && behind > in.reach;
+            if (f.phase == Phase::Planted && ((otherReady && behind > behindLimit) || outOfReach)) {
+                if (outOfReach) ++out_.reachLifts;
                 Lift(side, in, Target(side, in, swingSeconds + lead), body_.yaw, swingSeconds);
                 double const offset = side == 0 ? 0.0 : 0.5;
                 // Forward to this foot's next lift in the loop (already taken): the other's comes half a cycle after it.
@@ -422,6 +440,32 @@ std::optional<ArmGoal> StepLegGoal(std::span<Transform const> pose, std::span<in
     goal.pole = want;
     goal.maxStretch = 1.0;
     return goal;
+}
+
+std::optional<Vec3> InNextFrame(Affine const& previousToWorld, Affine const& nowToWorld, Affine const& nowToComponent, Vec3 world,
+    bool direction, double maxMove, double maxTurnRadians) {
+    // The next frame: the origin moved on by the tick's displacement d (as a pawn moves: its velocity, whatever it turns),
+    // the axes turned on by the tick's turn T = now x previous^-1: next(c) = T(now's axes c) + origin + d. So
+    // next^-1(p) = now^-1(origin + T^-1(p - origin - d)), T^-1 v = previous(now^-1 v) as directions.
+    Vec3 const originNow = TransformPoint(nowToWorld, {});
+    Vec3 const originBefore = TransformPoint(previousToWorld, {});
+    if (!Finite(originNow) || !Finite(originBefore) || !Finite(world) || Length(originNow - originBefore) > maxMove) {
+        return std::nullopt;
+    }
+    for (Vec3 axis : {Vec3{1.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0}}) {
+        Vec3 const a = Normalize(TransformDirection(nowToWorld, axis), {});
+        Vec3 const b = Normalize(TransformDirection(previousToWorld, axis), {});
+        double const cosine = std::clamp(Dot(a, b), -1.0, 1.0);
+        if (!std::isfinite(cosine) || std::acos(cosine) > maxTurnRadians) {
+            return std::nullopt;
+        }
+    }
+    Vec3 const out = direction
+        ? TransformDirection(nowToComponent, TransformDirection(previousToWorld, TransformDirection(nowToComponent, world)))
+        : TransformPoint(nowToComponent, originNow + TransformDirection(previousToWorld, TransformDirection(nowToComponent,
+              world - originNow - (originNow - originBefore))));
+    if (!Finite(out)) return std::nullopt;
+    return out;
 }
 
 double StepDrop(std::span<Transform const> pose, std::span<ArmChain const> legs, std::span<Vec3 const> ankles, Vec3 up, double maxDrop,

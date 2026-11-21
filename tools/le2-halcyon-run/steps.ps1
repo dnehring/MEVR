@@ -28,6 +28,9 @@ param(
     [switch]$NoSnapshots
 )
 $ErrorActionPreference = 'Stop'
+# `-Phases run,walk` through `powershell -File` arrives as one string: split it.
+$Modes = @($Modes | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+$Phases = @($Phases | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 . "$PSScriptRoot\..\common.ps1"
 $W = (Resolve-Path "$PSScriptRoot\..\..").Path
 if ($Game -eq 'LE1') {

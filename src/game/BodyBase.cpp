@@ -290,9 +290,16 @@ struct Steps {
     std::uint64_t traceUntilMs = 0;
     std::uint64_t traceStartMs = 0;
     std::string tracePath;
+    // The mesh's LocalToWorld at the last tick: the write comes before the game moves the mesh in the next frame, so the
+    // planted feet go to the write in the frame the mesh will be drawn in (one tick's move on: research/79 section 6.4).
+    bool havePrevious = false;
+    ik::Affine previousToWorld;
+    std::uint64_t predicted = 0;  // ticks sent through the predicted frame (since the last heartbeat)
+    double reach = 0.0;           // the last tick's (units)
 } gSteps;
 
-void TraceRow(st::Inputs const& in, st::Output const& out, ik::Vec3 const& mid) {
+// `drawn`: each ankle as the last write drew it (the previous tick's feet), in this tick's world; `origin`: the mesh's place.
+void TraceRow(st::Inputs const& in, st::Output const& out, ik::Vec3 const& mid, std::array<ik::Vec3, 2> const& drawn, ik::Vec3 const& origin) {
     if (gSteps.trace == nullptr) return;
     std::uint64_t const now = GetTickCount64();
     if (now > gSteps.traceUntilMs) {
@@ -308,6 +315,11 @@ void TraceRow(st::Inputs const& in, st::Output const& out, ik::Vec3 const& mid) 
         row += std::format(",{},{:.2f},{:.2f},{:.2f},{:.2f},{:.3f},{:.3f},{:.2f},{:.2f},{:.2f}", st::PhaseName(f.phase), f.at.x, f.at.y, f.at.z,
             f.swing, f.yaw, f.pitch, f.to.x, f.to.y, f.to.z);
     }
+    for (int side : {0, 1}) {
+        ik::Vec3 const& d = drawn[static_cast<std::size_t>(side)];
+        row += std::format(",{:.2f},{:.2f},{:.2f},{:.2f}", out.feet[static_cast<std::size_t>(side)].raise, d.x, d.y, d.z);
+    }
+    row += std::format(",{:.2f},{:.2f},{:.2f}", origin.x, origin.y, origin.z);
     row += '\n';
     std::fputs(row.c_str(), gSteps.trace);
 }
@@ -327,7 +339,8 @@ std::string StartTrace(double seconds) {
         return "body base: can't write the steps trace";
     }
     std::fputs("t,dt,bodyX,bodyY,bodyZ,hipsZ,yaw,mode,speed,cadence,steps,resets,drop,"
-               "lPhase,lX,lY,lZ,lSwing,lYaw,lPitch,lToX,lToY,lToZ,rPhase,rX,rY,rZ,rSwing,rYaw,rPitch,rToX,rToY,rToZ\n",
+               "lPhase,lX,lY,lZ,lSwing,lYaw,lPitch,lToX,lToY,lToZ,rPhase,rX,rY,rZ,rSwing,rYaw,rPitch,rToX,rToY,rToZ,"
+               "lRaise,lDrawnX,lDrawnY,lDrawnZ,rRaise,rDrawnX,rDrawnY,rDrawnZ,meshX,meshY,meshZ\n",
         gSteps.trace);
     gSteps.traceStartMs = GetTickCount64();
     gSteps.traceUntilMs = gSteps.traceStartMs + static_cast<std::uint64_t>(std::clamp(seconds, 1.0, 600.0) * 1000.0);
@@ -477,6 +490,17 @@ void FillSteps(engine::bone_pose::Request& request, StepInputs const& in) {
     si.legLength = legLength;
     si.floor = [tracer](ik::Vec3 at) { return CachedFloor(tracer, at); };
     si.reset = gSteps.mesh != mesh || gSteps.lastMs == 0 || now - gSteps.lastMs > 300;
+    // The leg's reach across the floor (Inputs::reach): the base's legs stand straight, the body comes down at most
+    // kStepDropM (engine/bone_pose StepDrop), so a foot planted farther out than this from under its hip leaves the ankle
+    // in the air. The hips' height over the floor without this write's drop; the ankle about 8 cm over the sole.
+    {
+        double const dropNow = engine::bone_pose::LatestStepDrop() * (std::isfinite(scale) && scale > 0.0 ? scale : 1.0);
+        double const hips = mid.z + (std::isfinite(dropNow) ? dropNow : 0.0) - body.z;
+        double const vertical = (std::min)(legLength, hips - 0.08 * in.unitsPerMeter) - kStepDropM * in.unitsPerMeter;
+        double const reachSq = 0.99 * legLength * 0.99 * legLength - vertical * vertical;
+        si.reach = std::isfinite(reachSq) && reachSq > 0.0 && vertical > 0.0 ? std::sqrt(reachSq) : 0.0;
+        gSteps.reach = si.reach;
+    }
     st::Output const& out = gSteps.stepper.Step(si);
     gSteps.mesh = mesh;
     gSteps.lastMs = now;
@@ -484,9 +508,29 @@ void FillSteps(engine::bone_pose::Request& request, StepInputs const& in) {
         gSteps.why = "the body's place isn't finite";
         return;
     }
-    TraceRow(si, out, mid);
+    if (gSteps.trace != nullptr) {
+        TraceRow(si, out, mid, {ik::TransformPoint(in.componentToWorld, in.ankles[0]), ik::TransformPoint(in.componentToWorld, in.ankles[1])},
+            ik::TransformPoint(in.componentToWorld, {}));
+    }
     ++gSteps.ticks;
     double const toComponent = ik::Length(ik::TransformDirection(in.worldToComponent, {0.0, 0.0, 1.0}));
+    // The feet are fixed in the world, the goals in the mesh's frame: the write comes before the game moves the mesh in the
+    // next frame (research/79 section 6.4), so they go through the frame the mesh moves to (its last tick's move repeated).
+    bool const predictable = gSteps.havePrevious && !si.reset;
+    ik::Affine const previous = gSteps.previousToWorld;
+    gSteps.previousToWorld = in.componentToWorld;
+    gSteps.havePrevious = true;
+    double const maxMove = 0.5 * in.unitsPerMeter;
+    constexpr double kMaxTurn = 20.0 * 3.14159265358979323846 / 180.0;
+    auto const toMesh = [&](ik::Vec3 v, bool direction) {
+        if (predictable) {
+            if (auto const next = st::InNextFrame(previous, in.componentToWorld, in.worldToComponent, v, direction, maxMove, kMaxTurn)) {
+                return *next;
+            }
+        }
+        return direction ? ik::TransformDirection(in.worldToComponent, v) : ik::TransformPoint(in.worldToComponent, v);
+    };
+    gSteps.predicted += predictable ? 1 : 0;
     for (int side : {0, 1}) {
         st::Foot const& foot = out.feet[static_cast<std::size_t>(side)];
         engine::bone_pose::Leg& l = request.legs[static_cast<std::size_t>(side)];
@@ -497,8 +541,8 @@ void FillSteps(engine::bone_pose::Request& request, StepInputs const& in) {
         l.keys[0] = in.keys[side][0];
         l.keys[1] = in.keys[side][1];
         l.keys[2] = in.keys[side][2];
-        l.ankle = ik::TransformPoint(in.worldToComponent, foot.at);
-        l.footForward = ik::Normalize(ik::TransformDirection(in.worldToComponent, {std::cos(foot.yaw), std::sin(foot.yaw), 0.0}), {1.0, 0.0, 0.0});
+        l.ankle = toMesh(foot.at, false);
+        l.footForward = ik::Normalize(toMesh({std::cos(foot.yaw), std::sin(foot.yaw), 0.0}, true), {1.0, 0.0, 0.0});
         l.footPitch = foot.pitch;
         l.stepRaise = foot.raise * (std::isfinite(toComponent) ? toComponent : 1.0);
         // The base's legs are straight: the body may come down this far for a foot ahead or behind (engine/bone_pose).
@@ -727,11 +771,13 @@ void LogStats() {
     if (g.moving == bp::MovingLegs::Steps) {
         st::Output const& out = gSteps.stepper.Last();
         log::Info("body base: steps: {}, {} ticks, speed {:.0f} u/s, cadence {:.2f}/s, {} steps since the last (left {}, right {}), {} "
-                  "resets, floor traces {} ({} hit, {} missed, {} cached, {} begun inside something), {} floors past a step refused since the reset",
+                  "resets, floor traces {} ({} hit, {} missed, {} cached, {} begun inside something), {} floors past a step refused since the reset; the leg's reach {:.0f} units ({} lifts past it, "
+                  "the stride {}shortened now); {} ticks' feet sent in the frame the mesh moves to",
             gSteps.why, gSteps.ticks, out.speed, out.cadence, out.steps - std::min(out.steps, gSteps.stepsAtBeat), out.stepsBy[0],
-            out.stepsBy[1], out.resets, gSteps.traces, gSteps.hits, gSteps.misses, gSteps.cached, gSteps.inside, out.floorsRefused);
+            out.stepsBy[1], out.resets, gSteps.traces, gSteps.hits, gSteps.misses, gSteps.cached, gSteps.inside, out.floorsRefused,
+            gSteps.reach, out.reachLifts, out.reachShortened ? "" : "not ", gSteps.predicted);
         gSteps.stepsAtBeat = out.steps;
-        gSteps.ticks = gSteps.traces = gSteps.hits = gSteps.misses = gSteps.cached = gSteps.inside = 0;
+        gSteps.ticks = gSteps.traces = gSteps.hits = gSteps.misses = gSteps.cached = gSteps.inside = gSteps.predicted = 0;
     }
 }
 
