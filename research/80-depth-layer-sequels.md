@@ -651,3 +651,14 @@ are in the submitted depth, nearest and brightest, their silhouettes the colour'
 `best shift (0, 0)` on all four snapshots (49,700 and 51,900 depth edges). Our quads (the wrist status ring, the squad
 portraits, the ammo panel, the sight ring) are separate layers and rightly not in it. The hands come in with the world copy
 (the foreground drew nothing here too).
+
+**ME2 at the Citadel** (2026-11-21 13:30; session `...-LE2-depthcitadel`, restored with 0 differences). **A busier place
+without a save there:** Save 4 loaded, then `tools\console.ps1 "open BioP_CitHub"` (Zakera Ward, the security checkpoint;
+the world drawn 2 s later), which opens ME2's squad selection (game mode 7): `mevr omni party` (FinalizeParty(true, 0) on
+`BioSFHandler_PCPartySelection`) moves it to the Squad Weapons screen, and three `mevr omni close` (the game's own B, 5 s
+apart) reach game mode 0 on foot (`mevr state` after each). During the menus every frame was `not on foot` with no depth (the
+gate). On foot, with the hands replay: `769-807 of 770-807 frames with depth` per 10 s, `pairs: latched 799, submitted 799, no
+left 0, no right render 0, sequence mismatch 0`; both eyes `best shift (0, 0)` on all six snapshots (hands, then a head turn;
+11,000-56,000 depth edges). The depth shows the corridor, the ceiling panels, the plinth, the plants, the people standing at
+the left, the robot behind the plinth, and both hands and forearms nearest. The holographic signs (translucent) are not in
+it, as expected.
