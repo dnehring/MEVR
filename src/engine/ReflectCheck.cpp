@@ -4683,6 +4683,18 @@ void CheckSequelConversationLooks() {
 #endif
 }
 
+// game/SceneAction (research/75-scene-actions.md): the held matinee's place and its keys, the world prop's group by name.
+void CheckSceneActions() {
+    CheckField("Engine.SeqAct_Interp", "Position", SDK_FIELD(USeqAct_Interp, Position));
+    CheckFunction("Engine.SeqAct_Interp.SetPosition");
+    PARAM(USeqAct_Interp_execSetPosition_Parms, "Engine.SeqAct_Interp.SetPosition", NewPosition);
+    PARAM(USeqAct_Interp_execSetPosition_Parms, "Engine.SeqAct_Interp.SetPosition", bJump);
+    PARMS(USeqAct_Interp_execSetPosition_Parms, "Engine.SeqAct_Interp.SetPosition");
+    CheckField("Engine.InterpGroupInst", "Group", SDK_FIELD(UInterpGroupInst, Group));
+    CheckField("Engine.InterpGroup", "GroupName", SDK_FIELD(UInterpGroup, GroupName));
+    CheckField("Engine.Actor", "Rotation", SDK_FIELD(AActor, Rotation));
+}
+
 // game/SequelCircle.inc (lane FPC5; ME1's worldCircle and worldSquadGather): the dialogue's graph for the look ahead, who a line's
 // speaker index names, who can walk, the turn on arrival.
 void CheckSequelConversationCircle() {
@@ -4808,6 +4820,7 @@ bool Run(hook::Context& context) {
     CheckSequelSquadAck();
     CheckSequelConversationExit();
     CheckSequelConversationLooks();
+    CheckSceneActions();
     CheckSequelConversationCircle();
 #endif
     CheckSceneWaits();

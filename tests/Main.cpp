@@ -12209,6 +12209,8 @@ int RunEyesInBodyTests();
 int RunHeadDriveTests();
 // tests/SceneHandsTests.cpp: the scene's hands retargeted onto the driven head (core/ik/SceneHands).
 int RunSceneHandsTests();
+// tests/SceneActionTests.cpp: scene actions, the table and one drink's phases (core/vr/SceneAction, research/75).
+int RunSceneActionTests();
 // tests/CrouchAnchorTests.cpp: the crouch that went third person (core/ik/BodyFollow's FirstPersonAnchor, research/29).
 int RunCrouchAnchorTests();
 // tests/ReplayFloorTests.cpp: a replay drives the floor sample (vr::recording::ReplayedFloor, the format's version 2).
@@ -12468,6 +12470,7 @@ int main() {
     gFailures += RunEyesInBodyTests();
     gFailures += RunHeadDriveTests();
     gFailures += RunSceneHandsTests();
+    gFailures += RunSceneActionTests();
     gFailures += RunCrouchAnchorTests();
     gFailures += RunReplayFloorTests();
     gFailures += RunBodySlotsSeatedTests();

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "engine/XrToUnreal.hpp"
 #include "game/ConversationWorld.hpp"
 
 #include <cstdint>
@@ -61,6 +62,20 @@ bool MomentViewOn();
 // The body under the player in a conversation shown in the world or a moment (ME1's conversation_world::BodyAway, which on the
 // sequels answers with this: arm IK and the body follower).
 conversation_world::BodyAwayState BodyAway();
+
+// The moment as game/SceneAction reads it (research/75-scene-actions.md): `on` from the cinematic switch (provisional too),
+// `held` once it holds the view in first person; `withHim` the view with his body (his pawn shown, within 0.4 m); `frame` the
+// held view's tracking frame (the drawn eyes, the controllers' world places), when the host's view is fresh.
+struct MomentFacts {
+    bool on = false;
+    bool held = false;
+    std::uint32_t serial = 0;
+    double sinceS = 0.0;
+    bool withHim = false;
+    bool frameValid = false;
+    engine::TrackingFrame frame{};
+};
+MomentFacts Moment();
 
 // game/ConversationExit's questions (people leaving a conversation, research/conversation-exits.md section 9): the live
 // conversation (null: none) with its people now, the player's left out; a dip from black now (the scene's cut counter, held or
