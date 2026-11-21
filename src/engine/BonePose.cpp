@@ -682,7 +682,7 @@ void Write(Mesh* self, float deltaTime) {
     }
     // The base pose (research/76 Phase 2): the still pose that is the player's body under the solvers, the animation's only where
     // a group's weight leaves it (the legs while the pawn moves). After every sample of the animated pose above.
-    int baseFirst = -1;
+    int baseFirst = -1;  // the lowest bone the base pose changed (-1: none or not applied)
     thread_local std::vector<ik::Transform> preBase;  // the animated pose in the goals' frame, for the scene's hands below
     std::span<ik::Transform const> animatedPose = pose;
     if (BasePose const& bp = request.basePose; bp.enabled) {
@@ -980,7 +980,9 @@ void Write(Mesh* self, float deltaTime) {
             // with the animation's sway) and down to the floor the body was lifted off or lowered into (the body down to the
             // player's head, TorsoGoal::crouch), its angle to the floor kept, the knee bending the way it bends.
             bool const solved = torso.valid && torso.result.ok;
-            ik::Vec3 const move = solved ? torso.result.feetCorrection - body.up * torso.result.bodyLift : ik::Vec3{};
+            // Under the base pose the feet are the base's, fixed to the body: the idle's sway (what the correction undoes) is not in them.
+            double const plantShare = 1.0 - (baseFirst >= 0 ? std::clamp(request.basePose.weights.legs, 0.0, 1.0) : 0.0);
+            ik::Vec3 const move = solved ? torso.result.feetCorrection * plantShare - body.up * torso.result.bodyLift : ik::Vec3{};
             auto const under = ik::LegUnderBody(pose, leg.chain, move, body);
             if (!under) {
                 continue;   // nothing to correct: the leg as animated
