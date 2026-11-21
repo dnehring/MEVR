@@ -1226,8 +1226,8 @@ These unblock the most: almost every other entry gets smaller once they land.
   after every sample of the animated pose (`AnimatedPose`, `AnimatedHead`, `AnimatedHands`, `UnscaledBody`: the readers keep the
   animation's), `game/BodyBase` (each skeleton's standing frame learned from the game's idle and saved per mesh; the drawn grip
   learned per weapon; an ARDY clip over it by `[Body] baseClip`, none generated yet), Q6's arms at the sides, the measure
-  (`skeleton-audit.py --still`, the scene audit's `authored-motion`). `[Body] basePose` off by default until section 9.6's
-  verdict; `[Body] baseMovingLegs` is the one switch for the legs while the stick walks him (the owner held Q1: `animation`, the
+  (`skeleton-audit.py --still`, the scene audit's `authored-motion`). `[Body] basePose` on by default since section 9.6's
+  verdict (all three games measured); `[Body] baseMovingLegs` is the one switch for the legs while the stick walks him (the owner held Q1: `animation`, the
   legs as before). Not built: C1 (the anchor still hands the body back to the animation), C3 (the Mako's torso).
 - **Who:** Phase 1 lane NAS1 (done); Phase 2 lane NAS2.
 

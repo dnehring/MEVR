@@ -212,15 +212,15 @@ Each item is for all three games at once (rule 3, one code path). Each lists the
 
 ### Phase 2: the base pose (section 3)
 
-7. `core/ik/BasePose` and its tests.
-8. `engine/BonePose`'s `BasePose` stage and the published `AnimatedPose`, with every reader in step 1 of section 3.2 switched to it. Check: `mevr-tests`; the trilogy build; ME1's objects compared (this stage changes LE1 by design, behind `[Body] basePose`).
-9. The base's source:
+7. `core/ik/BasePose` and its tests. **Done (lane NAS2, section 9.1).**
+8. `engine/BonePose`'s `BasePose` stage and the published `AnimatedPose`, with every reader in step 1 of section 3.2 switched to it. **Done (section 9.2).** Check: `mevr-tests`; the trilogy build; ME1's objects compared (this stage changes LE1 by design, behind `[Body] basePose`).
+9. The base's source: **the learned frame done; the ARDY clip wired, not generated (section 9.3).**
    - an ARDY neutral stand per game (`tools/motion/ardy-clip.py generate` then `retarget`, the README's flow; a held frame);
    - the learned idle frame as the fallback, saved per mesh.
-10. The weapon drawn: `PoseGraft`'s learned combat pose for `Prop01`/`LHIK`/`RHIK` and the grip fingers. Retire `exploreStance` once the base covers A7 (its upper body is the base's).
-11. The fallbacks: C1 (first person from the base whatever the anchor while the view is the player's) and C2 (the arms at the sides).
-12. The Mako's torso (C3): `DriveSeated` with a seated base (an ARDY seated frame, or the driver idle's learned frame) and the torso solve.
-13. The measure (section 3.4): `skeleton-audit.py --still`, the scene audit's `authored-motion`.
+10. **Done differently (section 9.3): the grip learned per weapon by the base itself.** The weapon drawn: `PoseGraft`'s learned combat pose for `Prop01`/`LHIK`/`RHIK` and the grip fingers. Retire `exploreStance` once the base covers A7 (its upper body is the base's).
+11. **C2 done (section 9.3); C1 not built (9.7).** The fallbacks: C1 (first person from the base whatever the anchor while the view is the player's) and C2 (the arms at the sides).
+12. **Not built (9.7).** The Mako's torso (C3): `DriveSeated` with a seated base (an ARDY seated frame, or the driver idle's learned frame) and the torso solve.
+13. The measure (section 3.4): `skeleton-audit.py --still`, the scene audit's `authored-motion`. **Done (sections 9.4-9.6).**
     - Runs on the fake headset: on foot idle, run, draw and holster, a cast, a shot, a reload (ME2, ME3), a crouch, a grenade (ME1); Purgatory's drink; Kasumi's bar; ME1's regression set.
     - Snapshots for the looks.
     - The headset line in notes/headset-checklist.md.
@@ -229,11 +229,11 @@ Phase 2 closes A1, A4, A6-A13 (A6's feet with `Leg::stand`), A14's light melee, 
 
 ### Phase 3: after the owner's answers
 
-14. Q1, the walking legs: keep the game's cycle under the stick, or our own gait (an ARDY walk sampled by the pawn's speed through `engine/ClipPose`).
+14. **Held by the owner (2026-11-21, section 6.1); the switch is `[Body] baseMovingLegs` (section 9.1).** Q1, the walking legs: keep the game's cycle under the stick, or our own gait (an ARDY walk sampled by the pawn's speed through `engine/ClipPose`).
 15. Q2, seats.
 16. Q3: ME2's vault, ME3's roll, ladders and heavy melee.
 17. Q4: what others do to him (scenes and knockdowns).
-18. Q6, the no-controller arms.
+18. Q6, the no-controller arms. **Done (Q6 (a), section 9.3).**
 
 ### Out of scope (the player isn't in first person, or doesn't see the body)
 
@@ -435,8 +435,8 @@ regression set (8.7).
 ## 9. Phase 2, built (lane NAS2, 2026-11-21)
 
 Items 7, 8 and 13's tools are built for every game, item 11's C2 (Q6) too; item 9's ARDY source is wired (`[Body] baseClip`)
-with the learned frame as the source in use; item 10 is the learned grip per weapon. `[Body] basePose` is **off by default**
-until section 9.6's verdict. Each part below says how to run it again.
+with the learned frame as the source in use; item 10 is the learned grip per weapon. `[Body] basePose` is **on by default**
+since section 9.6's verdict (it was off while it was measured). Each part below says how to run it again.
 
 ### 9.1 The core: `core/ik/BasePose` (MIT, `tests/BasePoseTests.cpp`)
 
@@ -567,3 +567,54 @@ the first fire after the setloc started nothing, as in Phase 1; the second held 
 - Moments this lane: ME3 2 held (both drinks), 0 to the 3D screen (a first fire that started nothing not counted); ME2 0 held
   (Kasumi's `Drinks.SeqAct_Interp_3` fired from Save_0036 three times started no moment this run: not measured; Freedom's
   Progress was on foot only).
+
+**ME1**, on foot (`tools/fake-headset-session.ps1 -BuildDir build-trilogy`, the career's own quicksave at Noveria's port; sessions
+`%LOCALAPPDATA%\MEVR\sessions\2026-11-21_01-19-03-nas2-le1` and, after the planted feet's fix, `2026-11-21_01-24-32-nas2-le1b`).
+`HMM_ARM_MEDb_MDL` learned in 0.08 s of the first still stand.
+
+| stretch | Chest2 vs Head | ankles vs Head | verdict |
+|---|---|---|---|
+| standing, base on, first run | 0.00 cm | **2.86 cm** (both ankles alike, the pelvis 0.00) | the planted legs (`Leg::planted`, requested with the crouch lift) moved each ankle by the torso's `feetCorrection`, Root's animated sway, onto the base's still feet: fixed in `engine/BonePose` (the correction scaled by `1 - legs weight` under the base; commit 568b7dc2) |
+| standing, base on, after the fix | 0.01 cm | 0.01 cm | no authored motion |
+| standing, base off | 1.10 cm | 1.14 cm | authored (ME1's idle moves less than the sequels' here) |
+| walking with the stick, base on (first run, 45 u/s) | 0.05 cm | (the game's cycle, not judged) | no authored motion above the hips |
+| physical crouch (eyes 0.6 m down), base on | 0.00 cm | 0.82 cm | no authored motion |
+| pistol drawn, base on | 0.00 cm | 0.00 cm | no authored motion |
+| shots, base on | 0.70 cm | 0.97 cm | the whole body against the head 0.97 cm rigidly (the pelvis 0.97): our solves, as on the sequels |
+| shots, base off | 1.09 cm | 3.59 cm | authored |
+
+Snapshots: `2026-11-21_01-21-06-149` (standing at Anoleis's desk: both gloved hands on the controllers, the forearms' armour whole),
+`01-21-15-162` (looking down: the N7 chest plate and both arms, no gap or tear), `01-22-13-527` (after the walk to the desk).
+
+### 9.6 The verdict on the default
+
+The brief's rule: `[Body] basePose` ships on if and only if the still-player measure shows the authored motion gone and the
+snapshots show no broken pose on all three games.
+
+- Standing, drawn, crouched and walking (above the hips) under 0.3 cm on every game against 1-9 cm without the base (ME1's idle is
+  the quietest); ME3's held drink 0 findings against `authored-motion` 10.4 units without.
+- The shots' residual (0.6-1.1 cm against the head on all three) moves the whole body rigidly against the head (the pelvis as much as
+  the chest, 0.3 cm chest-to-pelvis on ME2): the torso solve and the collars answering the gun kick's hand goal and the body's turn,
+  not an animated bone. `skeleton-audit.py --still` flags it because it judges against the head; it is no authored motion.
+- Snapshots: ME1 and ME3 lit and whole (hands on the controllers, the forearms and chest intact looking down); ME2's on-foot spot was
+  dark, its crew deck (`2026-11-21_01-01-51-304`, base on) shows the hands where the controllers are and nothing broken.
+
+**Decision: on by default** (`[Body] basePose = 1`, commit 5beb4874; `0` turns it off, `mevr body base off` for a session). ME1's
+regression set ran once after it (section 9.8).
+
+### 9.7 Left
+
+- C1 (the anchor): with the base on, a move that carries his animated head 0.75 m from the view (ME2's vault, a cut in a moment)
+  still hands the body to the animation for its length. Building it means telling the anchor "the view is the player's" apart
+  from a third-person or cutscene camera (`hand_targets::Current`); with the base the body under the view is the right answer
+  whenever the camera is the player's.
+- C3 (the Mako's torso, ME1): `DriveSeated` still keeps the animation's torso; a seated base is `game/BodyBase`'s learning on the
+  driver's mesh while seated (the seated request has no torso solve yet).
+- The ARDY neutral stand per game (section 9.3's commands); the learned frame is in use.
+- ME2's walk (the replayed stick didn't move the pawn at Freedom's Progress) and Kasumi's bar (the drink's matinee started no moment
+  from Save_0036 this run); ME3's walk was measured at its start only (14 u/s).
+- `skeleton-audit.py --still` judges against the head only; a second column against the pelvis would separate our solves' rigid
+  answers (shots) from bones that move inside the body.
+- `authored-motion` is severity 2, not ABSOLUTE yet: it needs a set's run with the base on to show it never fires on our own solves.
+- The look in the headset (notes/headset-checklist.md section 2's first line).
+- `exploreStance`'s upper body is superseded by the base; the setting stays (off) until the owner's headset look.
