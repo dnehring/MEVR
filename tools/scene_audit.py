@@ -77,10 +77,14 @@ def prop_off_mouth(st):
     scene = st['player'].get('sceneHands')
     if not isinstance(scene, dict):
         return None
-    faced = [h for h in (scene.get('left'), scene.get('right')) if isinstance(h, dict) and h.get('faceWeight', 0.0) >= 0.99]
+    sides = {name: scene.get(name) for name in ('left', 'right')}
+    faced_names = [n for n, h in sides.items() if isinstance(h, dict) and h.get('faceWeight', 0.0) >= 0.99]
+    faced = [sides[n] for n in faced_names]
     if not faced:
         return None
-    props = [p['fromMouthM'] for p in scene.get('props') or [] if isinstance(p, dict) and p.get('fromMouthM') is not None]
+    # Only what that hand holds (`hand`, since the props carry it: ME2's armour hangs on the chest); older records: every prop.
+    props = [p['fromMouthM'] for p in scene.get('props') or [] if isinstance(p, dict) and p.get('fromMouthM') is not None
+             and ('hand' not in p or p['hand'] in faced_names)]
     if props:
         return min(props)
     if scene.get('applied'):

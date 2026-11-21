@@ -2921,7 +2921,7 @@ std::string Console(std::string_view args) {
         std::string v = a.substr(9);
         v.erase(0, v.find_first_not_of(' '));
         if (v.rfind("arms", 0) == 0) {
-            // `mevr convo headdrive arms [blend|carry] [nearM farM]`: the scene's hands retargeted by what they're near (blend,
+            // `mevr convo headdrive arms [blend|carry] [nearM farM [swingS]] | trace on|off`: the scene's hands retargeted by what they're near (blend,
             // the rule) or lane FPC7's animated place carried with the body (carry: the before picture).
             std::istringstream in(v.substr(4));
             std::string mode;
@@ -2934,13 +2934,16 @@ std::string Console(std::string_view args) {
             }
             std::optional<double> nearM;
             std::optional<double> farM;
+            std::optional<double> swingS;
             double n = 0.0;
             double f = 0.0;
+            double w = 0.0;
             if (in >> n) nearM = n;
             if (in >> f) farM = f;
-            if (mode == "blend") arm_ik::SetSceneArms(arm_ik::SceneArms::Blend, nearM, farM);
-            else if (mode == "carry") arm_ik::SetSceneArms(arm_ik::SceneArms::Carry, nearM, farM);
-            else if (!mode.empty()) return "usage: mevr convo headdrive arms [blend | carry] [nearM farM]";
+            if (in >> w) swingS = w;
+            if (mode == "blend") arm_ik::SetSceneArms(arm_ik::SceneArms::Blend, nearM, farM, swingS);
+            else if (mode == "carry") arm_ik::SetSceneArms(arm_ik::SceneArms::Carry, nearM, farM, swingS);
+            else if (!mode.empty()) return "usage: mevr convo headdrive arms [blend | carry] [nearM farM [swingS]] | trace on|off";
             return "conversation world: the scene's arms in a head-driven scene: " + arm_ik::SceneArmsStatus();
         }
         if (v == "on" || v == "off") gHeadDriveOverride = v == "on";

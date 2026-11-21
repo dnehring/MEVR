@@ -131,6 +131,9 @@ Mesh const* gSceneHandsMesh = nullptr;
 SceneHandsSample gSceneHandsSample;
 ULONGLONG gSceneHandsSampleTimeMs = 0;
 std::uint64_t gSceneHandsWrites = 0;
+// Each hand's progress toward the face over the writes (ik::scene_hands::StepProgress; the writer's thread), NaN after a pause.
+std::array<double, 2> gSceneProgress{std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN()};
+ULONGLONG gSceneProgressMs = 0;
 // The fingers' last result (LatestFingers).
 Mesh const* gFingersMesh = nullptr;
 FingersSample gFingers;
@@ -667,6 +670,11 @@ void Write(Mesh* self, float deltaTime) {
         sceneHands.reset();
     }
     if (sceneHands) {
+        ULONGLONG const nowMs = GetTickCount64();
+        if (gSceneProgressMs == 0 || nowMs - gSceneProgressMs > kMaxRequestAgeMs) {
+            gSceneProgress = {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN()};
+        }
+        gSceneProgressMs = nowMs;
         sceneAnimatedHead = pose[static_cast<std::size_t>(request.head)];
         sceneAnimatedHands = {pose[static_cast<std::size_t>(leftHand)], pose[static_cast<std::size_t>(rightHand)]};
         int const eyeL = request.eyes[0];
@@ -743,6 +751,11 @@ void Write(Mesh* self, float deltaTime) {
             ik::Vec3 const hand = pose[arm.chain.hand].translation;
             in.shoulder = upper;
             in.reach = ik::Length(fore - upper) + ik::Length(hand - fore);
+            // The progress toward the face steps over the writes (no faster than Settings::swingSeconds a swing).
+            ik::Vec3 const animatedMouth = ik::Apply(in.animatedHead, in.mouthInHead);
+            double const target = ik::scene_hands::FaceProgress(ik::Length(in.animatedHand.translation - animatedMouth), sceneHands->settings);
+            gSceneProgress[side] = ik::scene_hands::StepProgress(gSceneProgress[side], target, deltaTime, sceneHands->settings.swingSeconds);
+            in.progress = gSceneProgress[side];
             ik::scene_hands::Result const r = ik::scene_hands::Retarget(in, sceneHands->settings);
             if (r.ok) {
                 if (sceneHands->apply) {

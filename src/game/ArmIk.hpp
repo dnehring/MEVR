@@ -63,9 +63,11 @@ std::optional<ik::Vec3> AnimatedHeadComponent();
 // conversation_world::BodyAwayState::torsoOnly; research/le2-conversations-in-world.md section 14): Blend (the default) retargets
 // each hand by what it is near (core/ik/SceneHands: near his animated mouth onto the driven head, away at the animation's place
 // within reach), Carry is lane FPC7's animated place carried with the body's slide (the before picture). `nearM`/`farM`: the
-// blend's zone around the animated mouth (0.30 and 0.45 m). ME1 never has torsoOnly: untouched.
+// blend's zone around the animated mouth (0.30 and 0.45 m); `swingS` the shortest swing between the goals (0.5 s). ME1 never has
+// torsoOnly: untouched.
 enum class SceneArms { Blend, Carry };
-void SetSceneArms(SceneArms mode, std::optional<double> nearM = std::nullopt, std::optional<double> farM = std::nullopt);
+void SetSceneArms(SceneArms mode, std::optional<double> nearM = std::nullopt, std::optional<double> farM = std::nullopt,
+    std::optional<double> swingS = std::nullopt);
 SceneArms SceneArmsMode();
 std::string SceneArmsStatus();
 // The writer's last retarget of the scene's hands for the records (`null` when none): each hand's source (face, place, blend),

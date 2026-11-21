@@ -42,7 +42,7 @@ Vec3 MouthInHead(Transform const& head, Vec3 eyesMid, bool haveEyes, Vec3 down, 
     return Rotate(Conjugate(Normalize(head.rotation)), mouth - head.translation) * (1.0 / head.scale);
 }
 
-double FaceWeight(double distance, Settings const& settings) {
+double FaceProgress(double distance, Settings const& settings) {
     if (!std::isfinite(distance)) {
         return 0.0;
     }
@@ -54,8 +54,25 @@ double FaceWeight(double distance, Settings const& settings) {
     if (distance >= farU) {
         return 0.0;
     }
-    double const t = (farU - distance) / (farU - nearU);
+    return (farU - distance) / (farU - nearU);
+}
+
+double WeightOf(double progress) {
+    double const t = std::isfinite(progress) ? std::clamp(progress, 0.0, 1.0) : 0.0;
     return t * t * (3.0 - 2.0 * t);
+}
+
+double FaceWeight(double distance, Settings const& settings) {
+    return WeightOf(FaceProgress(distance, settings));
+}
+
+double StepProgress(double current, double target, double dtS, double swingSeconds) {
+    target = std::isfinite(target) ? std::clamp(target, 0.0, 1.0) : 0.0;
+    if (!std::isfinite(current) || !std::isfinite(swingSeconds) || swingSeconds <= 0.0 || !std::isfinite(dtS) || dtS < 0.0) {
+        return target;
+    }
+    double const most = dtS / swingSeconds;
+    return current + std::clamp(target - current, -most, most);
 }
 
 Vec3 WithinReach(Vec3 shoulder, Vec3 target, double reach, bool* clamped) {
@@ -85,7 +102,9 @@ Result Retarget(Inputs const& in, Settings const& settings) {
     out.animatedMouth = Apply(in.animatedHead, in.mouthInHead);
     out.drivenMouth = Apply(in.drivenHead, in.mouthInHead);
     out.fromMouth = Length(in.animatedHand.translation - out.animatedMouth);
-    out.faceWeight = FaceWeight(out.fromMouth, settings);
+    out.targetProgress = FaceProgress(out.fromMouth, settings);
+    out.progress = std::isfinite(in.progress) ? std::clamp(in.progress, 0.0, 1.0) : out.targetProgress;
+    out.faceWeight = WeightOf(out.progress);
 
     // The face's goal: the animated hand's place in the animated head's frame, carried to the driven head.
     Transform const face = Compose(Relative(in.animatedHand, in.animatedHead), in.drivenHead);
@@ -100,6 +119,7 @@ Result Retarget(Inputs const& in, Settings const& settings) {
     out.hand.rotation = Blend(in.animatedHand.rotation, face.rotation, w);
     out.hand.scale = in.animatedHand.scale;
     out.clamped = finalClamped || (placeClamped && w < 1.0);
+    out.placeShort = Length(in.animatedHand.translation - place);
     out.toDrivenMouth = Length(out.hand.translation - out.drivenMouth);
     out.ok = Finite(out.hand.translation) && Finite(out.hand.rotation);
     return out;

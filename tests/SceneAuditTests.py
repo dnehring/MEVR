@@ -232,6 +232,11 @@ carried = [scene_hands(record(t, 'moment', 0.05, [], opening='moment'), 1.0, 1.0
 check('prop-off-mouth' in rules(carried), "the glass at the animated face, 1 m from the drawn mouth, is prop-off-mouth")
 at_bar = [scene_hands(record(t, 'moment', 0.05, [], opening='moment'), 0.0, 0.6) for t in (0.0, 1.5)]
 check('prop-off-mouth' not in rules(at_bar), 'the glass on the bar (the hand away from the face) is no finding')
+armour = [scene_hands(record(t, 'moment', 0.05, [], opening='moment'), 1.0, 0.08) for t in (0.0, 1.5)]
+for st in armour:
+    st['player']['sceneHands']['props'][0]['hand'] = 'right'
+    st['player']['sceneHands']['props'].append({'component': 'Chest', 'bone': 'Chest2', 'hand': None, 'lagM': 0.0, 'fromMouthM': 0.34})
+check('prop-off-mouth' not in rules(armour), "armour on the chest (no hand) is not what the hand brings to the mouth")
 no_props = [scene_hands(record(t, 'moment', 0.05, [], opening='moment'), 1.0, None, to_mouth=0.4) for t in (0.0, 1.5)]
 check('prop-off-mouth' in rules(no_props), "without props the applied goal's own distance from the drawn mouth judges")
 

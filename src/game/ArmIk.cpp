@@ -204,6 +204,7 @@ bool gHoldScaleLogged = false;
 SceneArms gSceneArms = SceneArms::Blend;
 double gSceneNearM = 0.30;
 double gSceneFarM = 0.45;
+double gSceneSwingS = 0.5;
 bool gSceneHandsSet = false;
 ue3::ClassRef gScenePrimitive{"Engine.PrimitiveComponent", ue3::kEveryGame};  // SceneHandsJson's props
 
@@ -1618,6 +1619,7 @@ void Drive(double deltaSeconds) {
             hands.settings.nearUnits = gSceneNearM * upm;
             hands.settings.farUnits = gSceneFarM * upm;
             hands.settings.mouthDownUnits = 0.08 * upm;
+            hands.settings.swingSeconds = gSceneSwingS;
             engine::bone_pose::SetSceneHands(hands);
             gSceneHandsSet = true;
         }
@@ -1766,8 +1768,9 @@ std::optional<ik::Vec3> AnimatedHeadComponent() {
     return *animated;
 }
 
-void SetSceneArms(SceneArms mode, std::optional<double> nearM, std::optional<double> farM) {
+void SetSceneArms(SceneArms mode, std::optional<double> nearM, std::optional<double> farM, std::optional<double> swingS) {
     gSceneArms = mode;
+    if (swingS && std::isfinite(*swingS) && *swingS >= 0.0) gSceneSwingS = *swingS;
     if (nearM && std::isfinite(*nearM) && *nearM >= 0.0) gSceneNearM = *nearM;
     if (farM && std::isfinite(*farM) && *farM >= 0.0) gSceneFarM = *farM;
     if (gSceneFarM < gSceneNearM + 0.01) gSceneFarM = gSceneNearM + 0.01;
@@ -1778,8 +1781,9 @@ SceneArms SceneArmsMode() {
 }
 
 std::string SceneArmsStatus() {
-    return std::format("{} (the face's goal within {:.2f} m of the animated mouth, the animation's place past {:.2f} m)",
-        gSceneArms == SceneArms::Blend ? "blend" : "carry", gSceneNearM, gSceneFarM);
+    return std::format("{} (the face's goal within {:.2f} m of the animated mouth, the animation's place past {:.2f} m, a swing "
+                       "between them at least {:.2f} s)",
+        gSceneArms == SceneArms::Blend ? "blend" : "carry", gSceneNearM, gSceneFarM, gSceneSwingS);
 }
 
 double BodyScaleNow() {
@@ -1860,8 +1864,9 @@ std::string SceneHandsJson() {
         ik::scene_hands::Result const& r = sample->sides[i];
         char const* const source = r.faceWeight >= 0.999 ? "face" : r.faceWeight <= 0.001 ? "place" : "blend";
         return std::format("{{\"source\": \"{}\", \"faceWeight\": {:.2f}, \"fromMouthM\": {:.2f}, \"toDrivenMouthM\": {:.2f}, "
-                           "\"clamped\": {}}}",
-            source, r.faceWeight, r.fromMouth * s / kUnitsPerMeter, r.toDrivenMouth * s / kUnitsPerMeter, r.clamped ? "true" : "false");
+                           "\"clamped\": {}, \"shortM\": {:.2f}, \"targetWeight\": {:.2f}}}",
+            source, r.faceWeight, r.fromMouth * s / kUnitsPerMeter, r.toDrivenMouth * s / kUnitsPerMeter, r.clamped ? "true" : "false",
+            r.placeShort * s / kUnitsPerMeter, ik::scene_hands::WeightOf(r.targetProgress));
     };
     // The drawn mouth (the written head bone, scaled as drawn) and the props hanging on his mesh: each one's place against
     // where its bone and offset put it this frame (the glass riding the hand the writer posed, or a frame behind) and its
@@ -1891,8 +1896,17 @@ std::string SceneHandsJson() {
         for (char& c : name) {
             if (c == '"' || c == '\\') c = '\'';
         }
-        props += std::format("{}{{\"component\": \"{}\", \"bone\": \"{}\", \"lagM\": {:.3f}, \"fromMouthM\": {}}}",
-            props.empty() ? "" : ", ", name, boneName, ik::Length(at - expected) / kUnitsPerMeter,
+        // Which hand holds it (the bone at or under a hand bone): ME2's armour hangs on the chest, its glass on a finger.
+        char const* held = "null";
+        if (info != nullptr) {
+            for (int walk = a.attachment.bone, guard = 0; walk >= 0 && guard < 256 && static_cast<std::size_t>(walk) < info->bones.parents.size();
+                 walk = info->bones.parents[static_cast<std::size_t>(walk)], ++guard) {
+                if (info->arms[kLeft] && walk == info->arms[kLeft]->hand) { held = "\"left\""; break; }
+                if (info->arms[kRight] && walk == info->arms[kRight]->hand) { held = "\"right\""; break; }
+            }
+        }
+        props += std::format("{}{{\"component\": \"{}\", \"bone\": \"{}\", \"hand\": {}, \"lagM\": {:.3f}, \"fromMouthM\": {}}}",
+            props.empty() ? "" : ", ", name, boneName, held, ik::Length(at - expected) / kUnitsPerMeter,
             mouth ? std::format("{:.2f}", ik::Length(at - *mouth) / kUnitsPerMeter) : std::string("null"));
     }
     return std::format("{{\"applied\": {}, \"left\": {}, \"right\": {}, \"writes\": {}, \"props\": [{}]}}",

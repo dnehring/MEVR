@@ -198,6 +198,51 @@ void TheBlendIsContinuous() {
     CHECK(atBar.faceWeight == 0.0 && atMouth.faceWeight == 1.0);
 }
 
+// The drink's lift as measured (Purgatory, 2026-11-20): the animated hand goes from the bar into the face's zone in a quarter
+// second. By distance alone the glass crosses the metre between the two goals that fast; stepped over the frames
+// (StepProgress, Settings::swingSeconds) the swing takes its half second and every frame's move is smaller.
+void TheSwingTakesItsTime() {
+    Scene const s;
+    sh::Settings const settings;
+    CHECK(sh::StepProgress(std::numeric_limits<double>::quiet_NaN(), 0.7, 0.011, 0.5) == 0.7);
+    CHECK(std::abs(sh::StepProgress(0.0, 1.0, 0.1, 0.5) - 0.2) < 1e-12);
+    CHECK(std::abs(sh::StepProgress(1.0, 0.0, 0.1, 0.5) - 0.8) < 1e-12);
+    CHECK(sh::StepProgress(0.3, 0.35, 0.1, 0.5) == 0.35);
+    CHECK(sh::StepProgress(0.0, 1.0, 0.1, 0.0) == 1.0);
+    Vec3 const from{40.0, 22.0, 100.0};
+    Vec3 const to = Apply(s.animatedHead, s.MouthInHead());
+    double const dt = 1.0 / 90.0;
+    auto run = [&](bool stepped, double* reachedAt) {
+        double progress = std::numeric_limits<double>::quiet_NaN();
+        double largest = 0.0;
+        *reachedAt = -1.0;
+        Vec3 last{};
+        for (int i = 0; i <= 90; ++i) {  // a second: the lift in its first quarter, then held at the mouth
+            double const t = std::min(1.0, i * dt / 0.25);
+            sh::Inputs in = s.With(s.HandWithGlassAt(from + (to - from) * t));
+            if (stepped) {
+                Vec3 const mouth = Apply(in.animatedHead, in.mouthInHead);
+                progress = sh::StepProgress(progress, sh::FaceProgress(Length(in.animatedHand.translation - mouth), settings), dt,
+                    settings.swingSeconds);
+                in.progress = progress;
+            }
+            sh::Result const r = sh::Retarget(in, settings);
+            if (i > 0) largest = std::max(largest, Length(r.hand.translation - last));
+            if (*reachedAt < 0.0 && r.faceWeight >= 1.0) *reachedAt = i * dt;
+            last = r.hand.translation;
+        }
+        return largest;
+    };
+    double atOnce = 0.0;
+    double reachedStepped = 0.0;
+    double const jumpAtOnce = run(false, &atOnce);
+    double const jumpStepped = run(true, &reachedStepped);
+    CHECK(jumpStepped < 0.6 * jumpAtOnce);
+    CHECK(reachedStepped >= settings.swingSeconds - 0.02);
+    CHECK(reachedStepped < settings.swingSeconds + 0.3);  // and it gets there
+    CHECK(atOnce < 0.25);
+}
+
 void NotFiniteKeepsTheAnimation() {
     Scene const s;
     sh::Inputs in = s.With(s.HandWithGlassAt({40.0, 22.0, 100.0}));
@@ -215,6 +260,7 @@ int RunSceneHandsTests() {
     GlassAtTheMouthLandsAtTheDrivenMouth();
     NeverPastTheArm();
     TheBlendIsContinuous();
+    TheSwingTakesItsTime();
     NotFiniteKeepsTheAnimation();
     return gFailures;
 }
