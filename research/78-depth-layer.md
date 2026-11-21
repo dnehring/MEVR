@@ -391,6 +391,22 @@ with depth` with N near M on foot, `exact: nearZ 0.1 m, farZ +inf, forward, infi
 trip near 0.99% worst at 100 m, `depth swapchain made`, the pass's GPU ms, copies about 2 a frame (the render's end per
 eye; no world copies with one clear), and the snapshots' depth PNGs and alignment.
 
+**Runs 5 and 6 (2026-11-21 07:09 and 07:13, main 843db889, players' build, fake headset; sessions
+`%LOCALAPPDATA%\MEVR\sessions\2026-11-21_07-09-45-depth5` and `..._07-13-03-depth6`): both eyes carry the world's depth.**
+- Every gameplay frame carried depth (`1395 of 1395 frames with depth`), no error lines.
+- Values: first eye world 0.9328..0.9984 with about 473,000 distinct values; the replay's world 0.9328..0.9984 with about
+  472,000; the submitted slices 0.9338..0.9994 with about 386,000 each.
+- Alignment `best shift (0, 0)` for both eyes on all 12 snapshots of run 5 (still and during a full head turn), 84,000-89,000
+  depth edges per eye standing.
+- Run 6 replayed tracked hands (`make-walk-recording.py --plan stand:900 --hands view --grip`): Shepard's hands and forearms
+  are in the submitted depth, near (bright), aligned (0, 0) in both eyes. They are drawn in the world pass, not the
+  foreground, so the world copy carries them. No gun was drawn in that run (the grip alone doesn't draw one), so a held gun's
+  depth is still to be seen. Our quads (the HUD, the reticle, the grab ring) are separate layers and rightly not in it.
+- Cost: the resample pass 0.065 ms GPU, the four copies 0.067 ms GPU a frame (22 MB each, about 12 GB/s), about 0.13 ms in all
+  on the RTX 4090.
+- Not yet run: the owner's headset (Quest over Link with ASW forced, Virtual Desktop SSW, VDXR DLSS-NR), with
+  `[Stereo.LE1] submitDepth = 1` against 0; a drawn gun; the Mako; the sequels.
+
 ## 13. Still [verify]
 
 0. Which texture holds the world's depth and when (run 3: the render's end is flat; section 3.2's census and values).
