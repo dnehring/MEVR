@@ -8284,7 +8284,9 @@ BodyAwayState BodyAway() {
     if (!gSeatFollow) {
         away.seatCapture = gSeatPlace.phase == cw::SeatPhase::SittingDown;
         away.seatedBody = cw::SeatedBody(gSeatPlace);
-        away.seatSerial = gSeatPlace.seats;
+        // Which seat: the conversation's number too (the seat count starts again in every conversation, so the first seat of the
+        // next one took the last one's frame, held in game/BodyBase: research/76 section 12), as the sequels' do.
+        away.seatSerial = gSeatPlace.seats + 0x10000u * gC.number;
     }
     return away;
 #endif
