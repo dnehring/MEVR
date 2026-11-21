@@ -32,6 +32,7 @@
 #include "engine/Skeleton.hpp"
 #include "engine/XrToUnreal.hpp"
 #include "game/Player.hpp"
+#include "game/ActedOn.hpp"
 #include "game/SceneAction.hpp"
 #include "game/SceneWaits.hpp"
 #include "game/ViewAnchor.hpp"
@@ -326,6 +327,12 @@ depth_of_field::Hold gDof{"conversation world"};
 std::uint32_t gSerial = 0;
 unsigned gNoPlaceScreens = 0;  // conversations the presence table sent to the 3D screen this session
 unsigned gPresenceScreens = 0;  // ... and the run-time presence rules at the opening (cw::PresenceAtOpening)
+// The scenes where someone acts on Shepard (the owner's Q4 (a), 2026-11-21; research/76-no-authored-shepard.md section 9; the
+// generated table cw::OthersActOnPlayer, cw::MatineeActsOnPlayer): a conversation with such a line, a moment whose matinee is one,
+// go to the 3D screen (game/ActedOn). `mevr convo actedon off` holds them in the world for this session (the broken run); never a
+// setting.
+unsigned gActedOnConversations = 0;  // conversations it sent to the 3D screen this session
+unsigned gActedOnMoments = 0;        // ... and moments (declined, or ended for the screen while held)
 // The host's dip from black (cw::State::cut, plugin/TransitionFade through MevrSeams::TransitionFadeLayer): counts the player's
 // re-placements inside a scene held in the world (a Cut opening, a moment's end that joins Shepard past where he stands).
 std::uint32_t gCutSerial = 0;
@@ -1578,6 +1585,7 @@ struct Moment {
     engine::TrackingFrame frame{};
     std::uint64_t blackFollowMs = 0;  // the last follow under the game's black (one dip for a walk under one black)
     bool headOnlyFrameLogged = false;
+    std::uint64_t actedOnMs = 0;  // the last look for a playing matinee where someone acts on him (each second while held)
 };
 Moment gM;
 
@@ -2045,6 +2053,7 @@ ue3::ClassRef gTrackInstMoveClass{"Engine.InterpTrackInstMove", ue3::kEveryGame}
 #if defined(MEVR_GAME_LE2)
 ue3::FunctionRef gFaceFxPlaying{"Engine.SkeletalMeshComponent.IsPlayingFaceFXAnim", ue3::kEveryGame};
 #endif
+
 struct WalkAlong {
     ue3::Kept matinee;               // the SeqAct_Interp walking Shepard (written: bPaused)
     bool pausedByUs = false;
@@ -2270,7 +2279,17 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
         }
         switch (!gM.provisional ? cw::Provisional::Wait : cw::StepProvisional(TrackMovedLately(pawn, 300), cameraOfItsOwn, sinceS)) {
         case cw::Provisional::Moment:
+            // Someone acts on him in it (the acted-on table, research/76 section 9): not held, the 3D screen.
+            if (std::string const acted = acted_on::PlayingMatinee(kGameNumber); !acted.empty()) {
+                ++gActedOnMoments;
+                log::Info("conversation world: moment {}: someone acts on Shepard in this cutscene ({}: the acted-on table, the census's "
+                          "other-actor kind): the 3D screen", gM.serial, acted);
+                gM.declined = true;
+                EndMoment(link, "someone acts on Shepard", true);
+                return false;
+            }
             gM.provisional = false;
+            gM.actedOnMs = now;
             ++gMomentsHeld;
             log::Info("conversation world: moment {}: a matinee's move track walks Shepard {:.1f} s into the cutscene: held in first "
                       "person (the script's Shepard walks, the view is the player's)", gM.serial, sinceS);
@@ -2285,6 +2304,19 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
             return false;
         case cw::Provisional::Wait:
             break;
+        }
+    }
+    // Held: a matinee where someone acts on him that starts later in the same cutscene (another matinee of its sequence) ends the
+    // hold for the 3D screen (the host's dip covers the change). A scene action's own matinee is the player's: never looked at.
+    if (!gM.provisional && !scene_action::Claimed() && now - gM.actedOnMs >= 1000) {
+        gM.actedOnMs = now;
+        if (std::string const acted = acted_on::PlayingMatinee(kGameNumber); !acted.empty()) {
+            ++gActedOnMoments;
+            log::Info("conversation world: moment {}: someone acts on Shepard in a matinee that began {:.1f} s into the held cutscene ({}: "
+                      "the acted-on table): the rest on the 3D screen", gM.serial, sinceS, acted);
+            gM.declined = true;
+            EndMoment(link, "someone acts on Shepard", true);
+            return false;
         }
     }
     double const dt = std::clamp(static_cast<double>(now - gM.stepMs) / 1000.0, 0.0, 0.1);
@@ -2590,13 +2622,22 @@ void Tick(conversation_world::Link const& link) {
         // No place for the player in it (the generated presence table, cw::NoPlaceForPlayer): the 3D screen, by rule.
         std::string const name = ue3::runtime::FullName(ConversationData(conversation));
         bool const noPlace = cw::NoPlaceForPlayer(name, kGameNumber);
+        // Someone acts on him in one of its lines (the census's other-actor kind): the whole conversation on the 3D screen, since
+        // its lines can't switch one by one without a flash (research/76 section 9.1).
+        bool const actedOn = !noPlace && acted_on::On() && cw::OthersActOnPlayer(name, kGameNumber);
         gC.curated = cw::IsCuratedWalk(name, gSettings.curated);
         if (noPlace) {
             gC.skipped = true;
             ++gNoPlaceScreens;
         }
+        if (actedOn) {
+            if (!gC.skipped) ++gActedOnConversations;  // counted where it would have been held
+            gC.skipped = true;
+        }
         log::Info("conversation world: conversation {} ({}) begins: {}", gC.serial, name,
             noPlace      ? "none of its lines acts on the player (the presence table): no place for the player, on the 3D screen"
+            : actedOn    ? "someone acts on Shepard in one of its lines (the acted-on table, the census's other-actor kind: a kiss, a "
+                           "hug, a blow, a grab, a fall): on the 3D screen, the whole conversation"
             : gC.skipped ? "the game opened it around a load (not 3 s on foot before it): left on the 3D screen"
                          : "shown in the world, first person");
     }
@@ -3154,6 +3195,16 @@ std::string Console(std::string_view args) {
         }
         return std::format("conversation world: no wheel location holds position {} (the locations hold:{})", position, slots);
     }
+    if (a.rfind("actedon", 0) == 0) {
+        std::string v = a.substr(7);
+        v.erase(0, v.find_first_not_of(' '));
+        if (v == "on" || v == "off") acted_on::SetOn(v == "on");
+        std::string const playing = acted_on::PlayingMatinee(kGameNumber);
+        return std::format("conversation world: scenes where someone acts on Shepard {} (the acted-on table; `off` is the broken run, "
+                           "this session only); this session {} conversations and {} moments to the 3D screen; a matinee of the table "
+                           "playing now: {}", acted_on::On() ? "go to the 3D screen" : "are held in the world", gActedOnConversations,
+            gActedOnMoments, playing.empty() ? std::string("none") : playing);
+    }
     if (a.rfind("hide", 0) == 0) {
         std::istringstream words(a.substr(4));
         std::string what, v;
@@ -3188,14 +3239,15 @@ std::string Console(std::string_view args) {
     return refused + std::format("conversations in the world (the sequels' module, " MEVR_GAME_NAME_A "): {} ({}); people kept {}; near plane kept {} "
                        "({} writes); source hooks: placement {} ({} calls, {} withheld), move track {} ({} calls, {} withheld); this "
                        "session: {} conversations with no place for the player on the 3D screen ({} by the presence rules at the "
-                       "opening), moments {} held, {} without a "
-                       "track of Shepard's, {} with his pawn hidden, {} not from the player's view{}; now: {}; last: {}",
+                       "opening), {} where someone acts on Shepard; moments {} held, {} without a "
+                       "track of Shepard's, {} with his pawn hidden, {} not from the player's view, {} where someone acts on him{}; now: "
+                       "{}; last: {}",
         WorldWanted() ? "on" : "off", gOverride < 0 ? "[Cinematics] conversations" : "this session's override",
         gSettings.stay ? "on" : "off", gSettings.nearPlane ? "on" : "off", gNearWrites,
         engine::conversation_hooks::Installed() ? "in" : "not in", hooks.placements, hooks.kept,
         engine::conversation_hooks::MoveTrackInstalled() ? "in" : "not in", hooks.trackMoves, hooks.trackKept,
-        gNoPlaceScreens + gPresenceScreens, gPresenceScreens,
-        gMomentsHeld, gMomentsNoTrack, gMomentsHidden, gMomentsNotFromView,
+        gNoPlaceScreens + gPresenceScreens, gPresenceScreens, gActedOnConversations,
+        gMomentsHeld, gMomentsNoTrack, gMomentsHidden, gMomentsNotFromView, gActedOnMoments,
         gM.on ? std::format(" (moment {} {}, {:.2f} m walked)", gM.serial, gM.provisional ? "waiting for a track" : "held",
                     gM.walkedUnits / 100.0)
               : std::string(),

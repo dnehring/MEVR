@@ -451,6 +451,7 @@ set(MEVR_MOD_SOURCES
     src/core/vr/WorldUi.hpp
     src/core/vr/ConversationWorld.cpp
     src/core/vr/ConversationWorld.hpp
+    src/core/vr/ActedOnTable.inc
     src/core/vr/ConversationExit.cpp
     src/core/vr/ConversationExit.hpp
     src/core/vr/SceneAction.cpp
@@ -671,6 +672,8 @@ set(MEVR_MOD_SOURCES
     src/game/AiWalk.cpp
     src/game/AiWalk.hpp
     src/game/SceneWaits.cpp
+    src/game/ActedOn.cpp
+    src/game/ActedOn.hpp
     src/game/SceneWaits.hpp
     src/game/ConversationExit.cpp
     src/game/ConversationExit.hpp
@@ -1900,6 +1903,8 @@ if (MEVR_BUILD_TESTS)
         # synthetic scenes.
         add_test(NAME mevr-hands-census COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/HandsCensusTests.py)
         add_test(NAME mevr-scene-action-table COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneActionTableTests.py)
+        # The scenes where someone acts on Shepard (tools/acted-on-scenes.py, research/76 section 9), over synthetic scenes.
+        add_test(NAME mevr-acted-on-table COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/ActedOnTableTests.py)
         # The rules over first-person scenes' stance records (tools/scene_audit.py, research/69 "Auditing scenes by rule").
         add_test(NAME mevr-scene-audit COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneAuditTests.py)
         # The known bad signs in a play session's log (tools/session-judge.py, lane SMOKE), over synthetic lines in the mod's wording.

@@ -157,6 +157,20 @@ void TestSetPieces() {
     CHECK(!cw::NoPlaceForPlayer("profre_tali_intro_d.profre_tali_intro_d_dlg", 2));
     CHECK(!cw::NoPlaceForPlayer("normw_starter_h.normw_starter_h_dlg", 2));
     CHECK(!cw::NoPlaceForPlayer("pronor_illusive_c_d.pronor_illusive_c_dlg", 3) && !cw::NoPlaceForPlayer("pronor_illusive_c", 1));
+    // The scenes where someone acts on him (generated from the census's other-actor kind, research/76 section 9): Kaidan's romance
+    // on ME1, the Asari interrogation on ME2, holding Tali's hand in ME3's engineering; per game, by the conversation's key or the
+    // matinee's package and path. Tali's reintroduction (the sequels' fixture) and Kasumi's good drink (a scene action) are not.
+    CHECK(cw::OthersActOnPlayer("BioConversation cha00_humanmale_kaidan_D.cha00_humanmale_kaidan_dlg", 1));
+    CHECK(!cw::OthersActOnPlayer("cha00_humanmale_kaidan", 2) && !cw::OthersActOnPlayer("", 1) && !cw::OthersActOnPlayer("x", 4));
+    CHECK(cw::OthersActOnPlayer("citasl_interrogation_d_D.citasl_interrogation_d_dlg", 2));
+    CHECK(!cw::OthersActOnPlayer("profre_tali_intro_d.profre_tali_intro_d_dlg", 2));
+    CHECK(cw::MatineeActsOnPlayer("SeqAct_Interp BioD_Nor_405Engineering.TheWorld.PersistentLevel.Main_Sequence.Tali.SeqAct_Interp_43", 3));
+    CHECK(cw::MatineeActsOnPlayer("biod_nor_405engineering.theworld.persistentlevel.main_sequence.tali.seqact_interp_43", 3));
+    CHECK(!cw::MatineeActsOnPlayer("BioD_Nor_405Engineering.TheWorld.PersistentLevel.Main_Sequence.Tali.SeqAct_Interp_43", 2));
+    CHECK(!cw::MatineeActsOnPlayer("XBioD_Nor_405Engineering.TheWorld.PersistentLevel.Main_Sequence.Tali.SeqAct_Interp_43", 3));
+    CHECK(!cw::MatineeActsOnPlayer("BioD_Nor_405Engineering.TheWorld.PersistentLevel.Main_Sequence.Tali.SeqAct_Interp_430", 3));
+    CHECK(!cw::MatineeActsOnPlayer("SeqAct_Interp BioD_Nor_280Kasumi.TheWorld.PersistentLevel.Main_Sequence.Drinks.SeqAct_Interp_3", 2));
+    CHECK(cw::MatineeActsOnPlayer("SeqAct_Interp BioD_Nor_280Kasumi.TheWorld.PersistentLevel.Main_Sequence.Drinks.SeqAct_Interp_0", 2));
     CHECK(!cw::NoPlaceForPlayer("", 2));
     // The run-time presence rules at the opening (ME1's two, the owner's rule (a) of 2026-11-20 for the sequels).
     {
