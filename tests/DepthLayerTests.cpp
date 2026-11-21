@@ -312,7 +312,16 @@ void TestSourceChoice() {
     CHECK(!dl::TakesWorldCopy(S::Compose, 3, 2));
     CHECK(dl::TakesWorldCopy(S::WorldOnly, 1, 1));
     CHECK(!dl::TakesWorldCopy(S::FinalOnly, 2, 2));
-    for (int i = 0; i <= static_cast<int>(W::CopyFailed); ++i) {
+    // Run 3: the render's end was flat 1.0 (the far value) everywhere; composed with the world copied at the foreground's
+    // start, the world shows where the end is the clear's value and the foreground (a hand at 0.5) where it drew.
+    CHECK(dl::Compose(0.95f, 1.0f, 1.0f) == 0.95f);
+    CHECK(dl::Compose(0.95f, 0.5f, 1.0f) == 0.5f);
+    // Run 3's rule (worldClear 0: copied when the foreground begins): copied -> composed, not -> the render's end.
+    c = dl::ChooseSource(S::Compose, 1, 0, true);
+    CHECK(c.source == S::Compose && c.why == W::WorldCopied);
+    c = dl::ChooseSource(S::Compose, 1, 0, false);
+    CHECK(c.source == S::FinalOnly && c.why == W::NoWorldCopy);
+    for (int i = 0; i <= static_cast<int>(W::NoWorldCopy); ++i) {
         CHECK(std::strcmp(dl::Describe(static_cast<W>(i)), "?") != 0);
     }
 }

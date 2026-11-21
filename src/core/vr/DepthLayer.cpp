@@ -271,6 +271,9 @@ SourceChoice ChooseSource(Source setting, int sceneClears, int worldClear, bool 
     if (worldCopied) {
         return {setting, SourceWhy::WorldCopied};
     }
+    if (worldClear <= 0) {
+        return {Source::FinalOnly, SourceWhy::NoWorldCopy};
+    }
     if (sceneClears < worldClear) {
         return {Source::FinalOnly, SourceWhy::TooFewClears};
     }
@@ -280,9 +283,10 @@ SourceChoice ChooseSource(Source setting, int sceneClears, int worldClear, bool 
 char const* Describe(SourceWhy why) {
     switch (why) {
     case SourceWhy::Setting: return "[Stereo] depthSource = final";
-    case SourceWhy::WorldCopied: return "the world copied before the foreground's clear";
+    case SourceWhy::WorldCopied: return "the world copied before the foreground";
     case SourceWhy::TooFewClears: return "fewer scene depth clears than depthWorldClear: the render's end alone";
     case SourceWhy::CopyFailed: return "the world copy failed: the render's end alone";
+    case SourceWhy::NoWorldCopy: return "no world copy at the foreground's start this frame: the render's end alone";
     }
     return "?";
 }

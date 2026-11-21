@@ -132,6 +132,11 @@ std::string TakeDiffTag();
 // empties it. One tap; null removes it. Costs nothing without one.
 using DepthClearTap = void (*)(ID3D11DeviceContext* context, ID3D11DepthStencilView* view, unsigned flags, float depth, int pass);
 void SetDepthClearTap(DepthClearTap tap);
+// research/78 run 3: called right before every draw of the first eye's recorded tail (pass 0) and of its replay (pass 1),
+// on the render thread, with the recording suspended: the depth layer counts draws per bound depth target and copies the
+// world's depth at the replay's draw where the first eye's foreground pass began. One tap; null removes it.
+using DepthDrawTap = void (*)(ID3D11DeviceContext* context, int pass);
+void SetDepthDrawTap(DepthDrawTap tap);
 
 // Render thread, at the end of each Present: frees the frame's streams and the references they hold.
 void OnPresentEnd();

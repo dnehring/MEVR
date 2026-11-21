@@ -83,6 +83,35 @@ experiment 6), so it sees clears Halcyon's vtable hook missed.
 - Logged once per change of either eye's choice: `depth layer: depth source (depthSource auto): first eye composed (the
   world copied before the foreground's clear; 2 scene clears), replay ...`.
 
+### 3.2 The world copied when the foreground begins; the depth targets counted (lane DEP2, run 3)
+
+Run 3 (section 12) submitted a flat far plane: the render's end holds 1.0 everywhere, as Halcyon's own depth capture found
+(`d3d_capture.cpp` `[RELIEF M0.5]`/`[RELIEF M0.6]`: "the pooled scene depth is trampled to 1.0" before any post-scene
+point; it copied mid-scene from the most-drawn depth target). UE3 clears the depth before the foreground DPG, and LE1's tail
+shows no second `ClearDepthStencilView`, so that clear (or another overwrite) doesn't pass through a view clear. So by
+default (`[Stereo] depthWorld = foreground`; `clear` is DEP1's rule):
+- **first eye:** the world's depth is copied when its foreground pass begins (`RenderLevers` `ForegroundHook`, first eye
+  render only, not a capture: `TellForeground` -> the eye-render tap's phase 3, the recording suspended), and the number of
+  tail draws before it is noted (`gForegroundMark`);
+- **second eye:** the replay re-issues the same draws, so `DrawReplay`'s new draw tap (`SetDepthDrawTap`, before every draw
+  of stream 0 as it records and of the replay) copies its world before the replay's draw of that number (or at the replay's
+  end if nothing came after it);
+- the copies come from **the depth target the first eye's draws bind most** (a census on sampled frames, `CensusDraw` via
+  `OMGetRenderTargets` before each draw; of the colour's size, single-sampled, a depth format), else the one its clear saw;
+- the eye's depth is **composed**: the render's end where it isn't the scene clear's value (the foreground: hands, gun),
+  the world's elsewhere (`core::Compose`; with a flat end, the world everywhere). `ChooseSource` says `NoWorldCopy` when a
+  frame had none.
+
+The census and a value sample run on the first three gameplay frames that may carry depth, once a 10 s window, and on a
+snapshot's frame. Each logs (section 8):
+- `depth layer: depth targets (<label>): first eye N draws (K without a depth target): [<texture> WxH fmt F xS: D draws #a-#b,
+  cleared, world copied, final copied] ...; world <texture> at draw M, final <texture> | replay ...; foreground began at draw M;
+  the scene depth <texture> (D draws)[, changed]; the copies' format 44 read as 46` (44 `R24G8_TYPELESS`, 46
+  `R24_UNORM_X8_TYPELESS`, the view the resample pass reads);
+- `depth layer: depth values (<label>): first eye world [n px, min .. max .., D distinct, x% at the max, y% at 1.0] final [...] |
+  replay world [...] final [...] | submitted left [...] right [...]`: each copy's raw values read back, and the submitted
+  slices (D32) after the pass.
+
 **Other share modes** (0-3) and the one-Draw fallback (Halcyon's second Draw resumed, `render levers: one Draw: ...`) give no
 taps: those frames log `no depth for both eyes in this frame's render`. Only sharePass 5 has per-eye depth today.
 
@@ -307,7 +336,29 @@ MB)`), the gate having assumed the range. Fixed the same day (lane DEP2, section
 9.99011 m (0.099%), 100 m as 99.0109 m (0.99%, the 10 km stand-in's cost). The 10 s line now prints the terms with seven
 decimals (`P[10] P[11] P[14] P[15]`) and the engine's depths at the two ends (`depths 0.0000000..0.9990000`).
 
-**What the next run should show:** at the front end `copies 0 (0 MB)`; at the load one `the Present moved from thread A to
+**Run 3** (2026-11-21 06:43, 0.4.0+8695e7fc, session `2026-11-21_06-43-53-depth3`, snapshots `2026-11-21_06-46-*`): the
+plumbing works: `depth swapchain made: two array slices 1912x1952, 40` (SteamVR offers 29 91 2 10 24 40 55 45 20), source
+auto = the render's end (one scene clear per eye), `1394 of 1394 frames with depth`, range nearZ 0.1 m / farZ 10000 m, exact
+forward infinite, depths 0..0.999, round trip 0.99%, the resample pass 0.047 ms of GPU, copies 2788 (62 GB) per 10 s (22 MB
+each: the 2284x2448 R24G8 source). **But the submitted depth is flat**: every `-depth.png`, both eyes, still and turning, is
+(16, 16, 16) on all 3,732,224 pixels (the shade of 1000 m and beyond: depth 1.0, the far plane), and every alignment
+`{valid: false, depthEdges: 0}`, while the colour shows a room (a salarian at a desk 2-3 m away, tables at 1 m). Checked
+offline: the copy's view is `R24_UNORM_X8_TYPELESS` (FamilyOf), the pass `Load`s `.r` of `Texture2D<float>` (the WARP test),
+the PNG reads slice e of the swapchain image through an `R32_TYPELESS` staging copy; none reads 1.0 from real depth. So the
+copy at the render's end is of a target that is 1.0 by then (Halcyon's "trampled to 1.0", above) or not the one the base pass
+draws into. Lane DEP2 (the same day) copies the world when the foreground begins, from the most-drawn depth target, and logs
+the census and the values (section 3.2), so run 4 says which.
+
+**What run 4 should show** (grep `depth layer`): `depth targets (gameplay frame 1..3)`: which texture the draws bind most
+(is it the cleared one? `cleared` and `world copied` on the same entry), the draw at which the foreground began (well inside
+the tail's draws), the replay's same entries; `depth values (gameplay frame 1..3)`: the first eye's world copy with many
+distinct values and min well under 0.999, the final either the same plus the hands or flat 1.0 (`100.0% at 1.0`), the
+submitted slices with many distinct values; `depth source ... composed (the world copied before the foreground)`; then a
+snapshot's `-depth.png` with the room's shapes and an alignment of (0, 0). If the world copy is flat too, the depth is gone
+before the foreground: the census's busiest target and its draws' range say where to copy instead (Halcyon copied every 256
+draws into it).
+
+**What the next run should show** (written after run 1): at the front end `copies 0 (0 MB)`; at the load one `the Present moved from thread A to
 B` and no error; `gameplay frame 1..3 depth clears` (one or two scene clears?); `depth source ...` once; then `N of M frames
 with depth` with N near M on foot, `exact: nearZ 0.1 m, farZ +inf, forward, infinite, depths 0.0000000..0.9990000`, round
 trip near 0.99% worst at 100 m, `depth swapchain made`, the pass's GPU ms, copies about 2 a frame (the render's end per
@@ -315,6 +366,7 @@ eye; no world copies with one clear), and the snapshots' depth PNGs and alignmen
 
 ## 13. Still [verify]
 
+0. Which texture holds the world's depth and when (run 3: the render's end is flat; section 3.2's census and values).
 1. That Meta's runtime and VDXR list the extension (SteamVR does: section 12), and the formats they offer.
 2. LE1's projection form is measured (forward, UE3's epsilon, section 4); still: that the viewport's depth range is 0..1 and the 10 s line's `depths` in gameplay.
 3. Gameplay's scene depth clear sequence (the front end has one clear: section 12) and that the final depth holds the

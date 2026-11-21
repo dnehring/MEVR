@@ -162,7 +162,8 @@ struct ThreadFollow {
 // `depthSource = auto` composes the foreground over the world's depth copied before the scene depth's clear number
 // `worldClear`; a tail with fewer scene clears (the front end's one) has no such copy, and the render's end alone is
 // the eye's depth. `final` never takes the world copy.
-enum class SourceWhy : int { Setting = 0, WorldCopied, TooFewClears, CopyFailed };
+// `worldClear` <= 0: the world is copied when the foreground pass begins (run 3's rule), not at a clear: NoWorldCopy.
+enum class SourceWhy : int { Setting = 0, WorldCopied, TooFewClears, CopyFailed, NoWorldCopy };
 struct SourceChoice {
     Source source = Source::FinalOnly;
     SourceWhy why = SourceWhy::Setting;
