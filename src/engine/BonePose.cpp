@@ -113,6 +113,15 @@ ULONGLONG gLatestTorsoTimeMs = 0;
 Mesh const* gAnimatedMesh = nullptr;
 ik::Vec3 gAnimatedHead;
 ULONGLONG gAnimatedTimeMs = 0;
+// The whole pose before our writes (AnimatedPose), the base pose's last result and capture.
+Mesh const* gAnimatedPoseMesh = nullptr;
+std::vector<ik::Transform> gAnimatedPose;
+ULONGLONG gAnimatedPoseMs = 0;
+Mesh const* gBaseMesh = nullptr;
+BaseSample gBase;
+ULONGLONG gBaseMs = 0;
+std::uint64_t gBaseWrites = 0;
+BaseCapture gBaseCapture;
 // Both hands before our writes (AnimatedHands), and the support grip's last result.
 Mesh const* gHandsMesh = nullptr;
 Hands gAnimatedHands;
@@ -434,6 +443,13 @@ bool TakeRequest(Mesh const* self, Request& copy) {
         copy.contact.enabled = gRequest.contact.enabled;
         copy.contact.capsules.assign(gRequest.contact.capsules.begin(), gRequest.contact.capsules.end());
         copy.contact.handRadius = gRequest.contact.handRadius;
+        // The base pose (research/76 Phase 2): assign() keeps the writer's thread-local buffers.
+        copy.basePose.enabled = gRequest.basePose.enabled;
+        copy.basePose.groups.assign(gRequest.basePose.groups.begin(), gRequest.basePose.groups.end());
+        copy.basePose.base.relative.assign(gRequest.basePose.base.relative.begin(), gRequest.basePose.base.relative.end());
+        copy.basePose.base.valid.assign(gRequest.basePose.base.valid.begin(), gRequest.basePose.base.valid.end());
+        copy.basePose.weights = gRequest.basePose.weights;
+        copy.basePose.capture = gRequest.basePose.capture;
         copy.contact.hands = gRequest.contact.hands;
     }
     ReleaseSRWLockShared(&gRequestLock);
@@ -611,6 +627,23 @@ void Write(Mesh* self, float deltaTime) {
         }
         request.contact.handRadius = bs::UnscaleLength(scale, request.contact.handRadius);
     }
+    // The whole animated pose (AnimatedPose) and, for the mod's learning, each bone in its parent's frame (the base pose).
+    {
+        std::optional<ik::base_pose::Base> captured;
+        if (request.basePose.capture) {
+            captured = ik::base_pose::Capture(pose, request.parents);
+        }
+        AcquireSRWLockExclusive(&gSampleLock);
+        gAnimatedPoseMesh = self;
+        gAnimatedPose.assign(pose.begin(), pose.end());
+        gAnimatedPoseMs = GetTickCount64();
+        if (captured && !captured->Empty()) {
+            ++gBaseCapture.serial;
+            gBaseCapture.mesh = self;
+            gBaseCapture.base = std::move(*captured);
+        }
+        ReleaseSRWLockExclusive(&gSampleLock);
+    }
     if (request.head >= 0 && request.head < count) {
         AcquireSRWLockExclusive(&gSampleLock);
         gAnimatedMesh = self;
@@ -647,13 +680,38 @@ void Write(Mesh* self, float deltaTime) {
             }
         }
     }
+    // The base pose (research/76 Phase 2): the still pose that is the player's body under the solvers, the animation's only where
+    // a group's weight leaves it (the legs while the pawn moves). After every sample of the animated pose above.
+    int baseFirst = -1;  // the lowest bone the base pose changed (-1: none or not applied)
+    thread_local std::vector<ik::Transform> preBase;  // the animated pose in the goals' frame, for the scene's hands below
+    std::span<ik::Transform const> animatedPose = pose;
+    if (BasePose const& bp = request.basePose; bp.enabled) {
+        preBase.assign(pose.begin(), pose.end());
+        animatedPose = preBase;
+        if (static_cast<int>(bp.groups.size()) != count || static_cast<int>(bp.base.relative.size()) != count) {
+            Reject("base pose for another skeleton (bone count)");
+        } else {
+            ik::base_pose::Result const r = ik::base_pose::Apply(pose, request.parents, bp.groups, bp.base, bp.weights, request.body.up);
+            if (!r.ok) {
+                Reject("base pose refused");
+            } else {
+                baseFirst = r.firstBone;
+                AcquireSRWLockExclusive(&gSampleLock);
+                ++gBaseWrites;
+                gBaseMesh = self;
+                gBase = {r, bp.weights, gBaseWrites};
+                gBaseMs = GetTickCount64();
+                ReleaseSRWLockExclusive(&gSampleLock);
+            }
+        }
+    }
     // The kept bones as the animation left them, to tell whether a solve moved one.
     thread_local std::vector<ik::Transform> kept;
     kept.clear();
     for (int bone : request.keep) {
         kept.push_back(pose[bone]);
     }
-    int first = count;
+    int first = baseFirst >= 0 ? baseFirst : count;
     ik::BodyFrame body = request.body;
     // The scene's hands (SetSceneHands): this call's animated head, hands and mouth, before the torso moves them.
     std::optional<SceneHands> sceneHands;
@@ -675,13 +733,13 @@ void Write(Mesh* self, float deltaTime) {
             gSceneProgress = {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN()};
         }
         gSceneProgressMs = nowMs;
-        sceneAnimatedHead = pose[static_cast<std::size_t>(request.head)];
-        sceneAnimatedHands = {pose[static_cast<std::size_t>(leftHand)], pose[static_cast<std::size_t>(rightHand)]};
+        sceneAnimatedHead = animatedPose[static_cast<std::size_t>(request.head)];
+        sceneAnimatedHands = {animatedPose[static_cast<std::size_t>(leftHand)], animatedPose[static_cast<std::size_t>(rightHand)]};
         int const eyeL = request.eyes[0];
         int const eyeR = request.eyes[1];
         bool const haveEyes = eyeL >= 0 && eyeL < count && eyeR >= 0 && eyeR < count;
         ik::Vec3 const eyesMid = haveEyes
-            ? (pose[static_cast<std::size_t>(eyeL)].translation + pose[static_cast<std::size_t>(eyeR)].translation) * 0.5
+            ? (animatedPose[static_cast<std::size_t>(eyeL)].translation + animatedPose[static_cast<std::size_t>(eyeR)].translation) * 0.5
             : ik::Vec3{};
         sceneMouthInHead = ik::scene_hands::MouthInHead(sceneAnimatedHead, eyesMid, haveEyes, body.up * -1.0,
             sceneHands->settings.mouthDownUnits);
@@ -922,7 +980,9 @@ void Write(Mesh* self, float deltaTime) {
             // with the animation's sway) and down to the floor the body was lifted off or lowered into (the body down to the
             // player's head, TorsoGoal::crouch), its angle to the floor kept, the knee bending the way it bends.
             bool const solved = torso.valid && torso.result.ok;
-            ik::Vec3 const move = solved ? torso.result.feetCorrection - body.up * torso.result.bodyLift : ik::Vec3{};
+            // Under the base pose the feet are the base's, fixed to the body: the idle's sway (what the correction undoes) is not in them.
+            double const plantShare = 1.0 - (baseFirst >= 0 ? std::clamp(request.basePose.weights.legs, 0.0, 1.0) : 0.0);
+            ik::Vec3 const move = solved ? torso.result.feetCorrection * plantShare - body.up * torso.result.bodyLift : ik::Vec3{};
             auto const under = ik::LegUnderBody(pose, leg.chain, move, body);
             if (!under) {
                 continue;   // nothing to correct: the leg as animated
@@ -2049,6 +2109,35 @@ std::optional<ik::Vec3> AnimatedHead() {
     ik::Vec3 const head = gAnimatedHead;
     ReleaseSRWLockShared(&gSampleLock);
     return fresh ? std::optional<ik::Vec3>(head) : std::nullopt;
+}
+
+std::optional<Animated> AnimatedPose() {
+    Mesh const* const mesh = gMesh.load(std::memory_order_acquire);
+    AcquireSRWLockShared(&gSampleLock);
+    std::optional<Animated> out;
+    if (mesh != nullptr && gAnimatedPoseMesh == mesh && GetTickCount64() - gAnimatedPoseMs <= kMaxRequestAgeMs) {
+        out = Animated{mesh, gAnimatedPose};
+    }
+    ReleaseSRWLockShared(&gSampleLock);
+    return out;
+}
+
+std::optional<BaseSample> LatestBase() {
+    Mesh const* const mesh = gMesh.load(std::memory_order_acquire);
+    AcquireSRWLockShared(&gSampleLock);
+    std::optional<BaseSample> out;
+    if (mesh != nullptr && gBaseMesh == mesh && GetTickCount64() - gBaseMs <= kMaxRequestAgeMs) {
+        out = gBase;
+    }
+    ReleaseSRWLockShared(&gSampleLock);
+    return out;
+}
+
+BaseCapture LatestBaseCapture() {
+    AcquireSRWLockShared(&gSampleLock);
+    BaseCapture out = gBaseCapture;
+    ReleaseSRWLockShared(&gSampleLock);
+    return out;
 }
 
 std::optional<Hands> AnimatedHands() {

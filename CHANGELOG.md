@@ -7,6 +7,11 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Shepard's body holds still under you (all three games, `[Body] basePose`).** In first person his body no longer plays the
+  game's idle sway, fidgets, the run's bob, the combat stance or the bends of drawing, firing and casting: it takes a still
+  standing pose of its own (learned once from the game's idle, standing still with the weapon away; with a weapon drawn, the grip
+  learned for that weapon), and only your head and your controllers move it. While you walk with the stick his legs still play the
+  game's walk. Without tracked controllers his arms hang at his sides.
 - **Your body is yours in first person, more of the time.** Shepard's chest and neck no longer turn toward whoever the game has
   him look at while you stand in first person (all three games). In first-person scenes (experimental) his legs stand under you
   instead of playing the scene's animation, including Mass Effect 1's scripted walks once the view is back with him, and on Mass

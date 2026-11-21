@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include "core/ik/ArmPose.hpp"
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace mevr::ue3 {
+struct Object;
+}
+namespace mevr::engine::bone_pose {
+struct Request;
+}
+
+// The player's base pose, the mod's side (research/76 Phase 2; the owner's rule of 2026-11-20: in first person, Shepard's
+// authored animation never plays on the body the player sees and is). Every game. Each skeleton's base is a still standing
+// frame, learned once from the game's own idle (standing, holstered, not crouched, on foot in first person, held still for a
+// third of a second: ik::StillPose), saved per mesh in `%LOCALAPPDATA%\MEVR\body-base\` (meshes the game builds at run time,
+// ME2's composite body, are learned each run), and, with `[Body] baseClip` naming one of tools/motion's generated clips for the
+// skeleton, its first frame's rotations over the mapped bones (an ARDY neutral stand). With a weapon drawn the hand's grip (the
+// fingers, Prop01, LHIK, RHIK) is a frame learned per weapon type the same way while standing still with it drawn, else the
+// animation's. Arm IK fills the request each tick it drives the body (engine/bone_pose's BasePose stage applies it).
+//
+// `[Body] basePose` 1 (the default) or 0 (the console's `mevr body base on|off|auto` over it for the session), `[Body] baseMovingLegs`
+// animation|base (the legs while the pawn moves: the game's cycle, research/76 Q1 held by the owner on 2026-11-21, or the base's
+// standing legs). Logs `body base:`. Game thread.
+namespace mevr::game::body_base {
+
+struct Skeleton {
+    std::uintptr_t asset = 0;  // the SkeletalMesh (identity and the saved file's name)
+    std::vector<std::string> const* names = nullptr;
+    std::vector<int> const* parents = nullptr;
+    int body = -1;  // the body's root (LE1 `Root`)
+    std::array<std::optional<ik::ArmChain>, 2> arms;
+    std::array<std::optional<ik::ArmChain>, 2> legs;
+    std::vector<int> keep;  // the camera hook bones
+};
+
+struct Inputs {
+    ue3::Object* pawn = nullptr;  // the player's pawn (its speed)
+    double deltaSeconds = 0.0;
+    bool firstPerson = false;     // arm IK drives first person (the view's anchor)
+    bool crouched = false;        // the game's crouch or the physical one
+    std::uintptr_t weaponKey = 0; // the drawn weapon (0: holstered)
+    bool scene = false;           // a held scene (the legs are the scene rule's)
+    bool learnable = true;        // nothing else forbids learning this tick (no held view, no menu)
+};
+
+// Arm IK: the base for this tick (Request::basePose), when the setting is on and a base is known; else learning.
+void Fill(engine::bone_pose::Request& request, Skeleton const& skeleton, Inputs const& inputs);
+// Not driving: no base this tick (eases the legs' weight back).
+void Idle();
+bool On();
+std::string Command(std::string const& args);  // `mevr body base ...`
+std::string StatusJson();
+void LogStats();
+void Shutdown();
+
+} // namespace mevr::game::body_base

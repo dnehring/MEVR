@@ -56,7 +56,43 @@ RULES = {
     # hand to his face (its weight all the face's) but what it holds stands away from the mouth drawn at the player's eyes.
     'prop-off-mouth': (3, "the scene brings a hand to Shepard's face, but what it holds stands away from his drawn mouth"),
     'owner-walked': (2, "the conversation's owner walked off its place into the circle (the one the player talks to stays)"),
+    # The owner's rule (2026-11-20; research/76 section 3.4): with the player's head and hands still (the controllers' grips in the
+    # head's axes within STILL_GRIP_M across the stretch), Shepard's drawn chest moved against his drawn head: an animation of his
+    # plays on the body the player is (records since 2026-11-21: `player.hands.chestInHead`, `gripsInHead`).
+    'authored-motion': (2, "with the player's head and hands still, Shepard's drawn chest moved against his head: his animation plays"),
 }
+
+STILL_GRIP_M = 0.02      # the controllers count as still within 2 cm in the head's axes
+AUTHORED_CHEST_U = 0.5   # the chest's largest move against the head over a still stretch (units, about cm)
+
+
+def authored_motion(records):
+    """The largest extent (units) of the drawn chest against the drawn head over a stretch of records with the grips still in the
+    head's axes, and the record that ends it; None without such records."""
+    best = None
+    run = []
+
+    def close(run):
+        nonlocal best
+        if len(run) < 3:
+            return
+        ext = math.sqrt(sum((max(c[i] for _, c, _ in run) - min(c[i] for _, c, _ in run)) ** 2 for i in range(3)))
+        if best is None or ext > best[0]:
+            best = (ext, run[-1][0])
+
+    for st in records:
+        hands = st['player'].get('hands') or {}
+        chest, grips = hands.get('chestInHead'), hands.get('gripsInHead')
+        if not chest or not grips or not hands.get('firstPerson'):
+            close(run)
+            run = []
+            continue
+        if run and any(math.dist(g, g0) > STILL_GRIP_M for g, g0 in zip(grips, run[0][2])):
+            close(run)
+            run = []
+        run.append((st, chest, grips))
+    close(run)
+    return best
 
 
 def body_undrawn(st):
@@ -294,6 +330,9 @@ def findings(records):
         walk = st.get('walkAlong') or {}
         if moment and walk.get('beside', 0) >= 1 and not walk.get('paused') and (walk.get('gapM') or 0) > WALK_LEFT_M:
             add('walk-left-behind', st, 'the walk', f"{walk['gapM']:.1f} m from Shepard's track place, not paused")
+    authored = authored_motion([st for st, ok in zip(records, settled) if ok])
+    if authored is not None and authored[0] > AUTHORED_CHEST_U:
+        add('authored-motion', authored[1], 'Shepard', f"his chest moved {authored[0]:.1f} units against his head with the controllers still")
     # Someone in sight and shown in a record, gone or hidden in the next, the next not after a dip (an `after-dip` record, or one
     # the mod wrote on a cut: its `cut` counter changed). Bystanders (`others`) count too: a pop in view is a pop.
     for before, after in zip(records, records[1:]):

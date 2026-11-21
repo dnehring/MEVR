@@ -107,6 +107,7 @@
     "game/AnimDriver",
     "game/ArmIk",
     "game/AuthoredMoment",
+    "game/BodyBase",
     "game/BodyCalibration",
     "game/BodyFollow",
     "game/BodyProbe",
@@ -380,6 +381,7 @@
     "game/AnimDriver",
     "game/ArmIk",
     "game/AuthoredMoment",
+    "game/BodyBase",
     "game/BodyCalibration",
     "game/BodyFollow",
     "game/BodyProbe",
@@ -655,6 +657,7 @@
     "game/AnimDriver",
     "game/ArmIk",
     "game/AuthoredMoment",
+    "game/BodyBase",
     "game/BodyCalibration",
     "game/BodyFollow",
     "game/BodyProbe",
@@ -1455,6 +1458,29 @@
     }
    },
    "namespace": "game::authored_moment"
+  },
+  "game/BodyBase": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::body_base"
   },
   "game/BodyCalibration": {
    "games": {

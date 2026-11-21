@@ -240,5 +240,21 @@ check('prop-off-mouth' not in rules(armour), "armour on the chest (no hand) is n
 no_props = [scene_hands(record(t, 'moment', 0.05, [], opening='moment'), 1.0, None, to_mouth=0.4) for t in (0.0, 1.5)]
 check('prop-off-mouth' in rules(no_props), "without props the applied goal's own distance from the drawn mouth judges")
 
+# The authored-motion rule (research/76 section 3.4): the controllers still in the head's axes, the drawn chest moving against the
+# drawn head is Shepard's animation on the player's body; the base pose holds it still; moving hands are not a still stretch.
+def with_chest(st, chest, grips=((-0.2, -0.3, -0.3), (0.2, -0.3, -0.3))):
+    st['player']['hands'] = {'firstPerson': True, 'left': None, 'right': None, 'chestInHead': list(chest),
+                             'gripsInHead': [list(g) for g in grips]}
+    return st
+
+
+bobbing = [with_chest(record(2.0 + t, 'line', 0.05, [ahead(10)]), (-25.0, 0.0, -3.0 * (t % 2))) for t in range(5)]
+check('authored-motion' in rules(bobbing), 'a chest bobbing 3 units against a still head with still controllers is authored-motion')
+based = [with_chest(record(2.0 + t, 'line', 0.05, [ahead(10)]), (-25.0, 0.0, 0.1 * (t % 2))) for t in range(5)]
+check('authored-motion' not in rules(based), 'the base pose: the chest within 0.5 units is no finding')
+reaching = [with_chest(record(2.0 + t, 'line', 0.05, [ahead(10)]), (-25.0, 0.0, -3.0 * (t % 2)),
+                       grips=((-0.2, -0.3, -0.3 - 0.1 * t), (0.2, -0.3, -0.3))) for t in range(5)]
+check('authored-motion' not in rules(reaching), 'a reaching hand is no still stretch')
+
 print(f"scene audit tests: {'ok' if not failures else f'{len(failures)} FAILED'}")
 sys.exit(1 if failures else 0)

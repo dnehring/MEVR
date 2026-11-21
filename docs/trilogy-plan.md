@@ -1199,7 +1199,7 @@ These unblock the most: almost every other entry gets smaller once they land.
   5); conversation lines (a line's pause unproven).
 
 #### T55 No authored Shepard in first person: the player's base pose (rule 33)
-- **State:** LE1 Phase 1 built · LE2 Phase 1 built · LE3 Phase 1 built (audit lane AUD1; Phase 1 lane NAS1, 2026-11-20; Phase 2 not started)
+- **State:** LE1 Phase 1 built · LE2 Phase 1 built · LE3 Phase 1 built (audit lane AUD1; Phase 1 lane NAS1, 2026-11-20; Phase 2 built behind `[Body] basePose`, lane NAS2, 2026-11-21)
 - **Lives in:** [research/76](../research/76-no-authored-shepard.md) (the audit table: 28 places; ME1 22, ME2 25, ME3 25);
   to build: core `core/ik/BasePose` (a still pose per skeleton and mesh, applied under the existing solvers), the writer
   stage `BasePose` and a published `AnimatedPose` in `engine/BonePose`, `[Body] basePose`, `mevr body base`; Phase 1's
@@ -1222,7 +1222,14 @@ These unblock the most: almost every other entry gets smaller once they land.
   start, stop and skid steps composed onto the run and the idle (`game/PoseCovers`, `engine/bone_pose`'s pose covers). Item 5
   (ME2's cutscene stand-in): not seen drawn in the player's view, no hide built. Item 6 (Kasumi's first frame): the body under
   the view from the first write. Item 6 of research/76 section 4 (scene actions' cancel) waits for Q5.
-- **Who:** Phase 1 lane NAS1 (done); Phase 2 nobody yet.
+- **Phase 2 (lane NAS2, 2026-11-21; research/76 section 9):** `core/ik/BasePose` (unit-tested), `engine/BonePose`'s base stage
+  after every sample of the animated pose (`AnimatedPose`, `AnimatedHead`, `AnimatedHands`, `UnscaledBody`: the readers keep the
+  animation's), `game/BodyBase` (each skeleton's standing frame learned from the game's idle and saved per mesh; the drawn grip
+  learned per weapon; an ARDY clip over it by `[Body] baseClip`, none generated yet), Q6's arms at the sides, the measure
+  (`skeleton-audit.py --still`, the scene audit's `authored-motion`). `[Body] basePose` on by default since section 9.6's
+  verdict (all three games measured); `[Body] baseMovingLegs` is the one switch for the legs while the stick walks him (the owner held Q1: `animation`, the
+  legs as before). Not built: C1 (the anchor still hands the body back to the animation), C3 (the Mako's torso).
+- **Who:** Phase 1 lane NAS1 (done); Phase 2 lane NAS2.
 
 ### Closed (checks only)
 
