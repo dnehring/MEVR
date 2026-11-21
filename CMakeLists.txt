@@ -453,6 +453,9 @@ set(MEVR_MOD_SOURCES
     src/core/vr/WorldUi.hpp
     src/core/vr/ConversationWorld.cpp
     src/core/vr/ConversationWorld.hpp
+    src/core/vr/ActedOnTable.inc
+    src/core/vr/Knockdown.cpp
+    src/core/vr/Knockdown.hpp
     src/core/vr/ConversationExit.cpp
     src/core/vr/ConversationExit.hpp
     src/core/vr/SceneAction.cpp
@@ -675,6 +678,10 @@ set(MEVR_MOD_SOURCES
     src/game/AiWalk.cpp
     src/game/AiWalk.hpp
     src/game/SceneWaits.cpp
+    src/game/ActedOn.cpp
+    src/game/ActedOn.hpp
+    src/game/Knockdown.cpp
+    src/game/Knockdown.hpp
     src/game/SceneWaits.hpp
     src/game/ConversationExit.cpp
     src/game/ConversationExit.hpp
@@ -1026,6 +1033,11 @@ set(MEVR_HALCYON_HOST_SOURCES
     src/plugin/TestLoop.hpp
     src/plugin/Vignette.cpp
     src/plugin/Vignette.hpp
+    # The traversal cue's blink (plugin/TraversalCue): on LE1 the dip of a knockdown (game/Knockdown, research/76 section 9.2).
+    src/plugin/TraversalCue.cpp
+    src/plugin/TraversalCue.hpp
+    src/core/vr/Traversal.cpp
+    src/core/vr/Traversal.hpp
     src/plugin/WorldPanels.cpp
     src/plugin/WorldPanels.hpp
     src/plugin/SquadPlaceDraw.cpp
@@ -1561,6 +1573,7 @@ if (MEVR_BUILD_TESTS)
         tests/BodyScaleTests.cpp
         tests/EyesInBodyTests.cpp
         tests/HeadDriveTests.cpp
+        tests/KnockdownTests.cpp
         tests/SceneHandsTests.cpp
         tests/BasePoseTests.cpp
         tests/SceneActionTests.cpp
@@ -1710,6 +1723,7 @@ if (MEVR_BUILD_TESTS)
         src/core/vr/GalaxyRay.cpp
         src/core/vr/WorldUi.cpp
         src/core/vr/ConversationWorld.cpp
+        src/core/vr/Knockdown.cpp
         src/core/vr/ConversationExit.cpp
         src/core/vr/SceneAction.cpp
         src/core/vr/SoundPlace.cpp
@@ -1913,6 +1927,8 @@ if (MEVR_BUILD_TESTS)
         # synthetic scenes.
         add_test(NAME mevr-hands-census COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/HandsCensusTests.py)
         add_test(NAME mevr-scene-action-table COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneActionTableTests.py)
+        # The scenes where someone acts on Shepard (tools/acted-on-scenes.py, research/76 section 9), over synthetic scenes.
+        add_test(NAME mevr-acted-on-table COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/ActedOnTableTests.py)
         # The rules over first-person scenes' stance records (tools/scene_audit.py, research/69 "Auditing scenes by rule").
         add_test(NAME mevr-scene-audit COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneAuditTests.py)
         # The known bad signs in a play session's log (tools/session-judge.py, lane SMOKE), over synthetic lines in the mod's wording.

@@ -790,6 +790,43 @@ bool NoPlaceForPlayer(std::string_view name, int game) {
     return false;
 }
 
+namespace {
+struct ActedOnMatinee {
+    int game;
+    std::string_view package;
+    std::string_view matinee;
+};
+#include "core/vr/ActedOnTable.inc"
+
+bool EndsWithText(std::string_view text, std::string_view end) {
+    return end.size() <= text.size() && SameText(text.substr(text.size() - end.size()), end);
+}
+} // namespace
+
+bool OthersActOnPlayer(std::string_view name, int game) {
+    std::span<std::string_view const> keys;
+    if (game == 1) keys = kActedOnConversationsLe1;
+    if (game == 2) keys = kActedOnConversationsLe2;
+    if (game == 3) keys = kActedOnConversationsLe3;
+    std::string const key = ConversationKey(name);
+    return !key.empty() && std::binary_search(keys.begin(), keys.end(), std::string_view(key));
+}
+
+bool MatineeActsOnPlayer(std::string_view objectPath, int game) {
+    for (ActedOnMatinee const& row : kActedOnMatinees) {
+        if (row.game != game || row.matinee.empty() || !EndsWithText(objectPath, row.matinee)) continue;
+        std::string_view const before = objectPath.substr(0, objectPath.size() - row.matinee.size());
+        if (before.empty() || before.back() != '.') continue;
+        std::string_view const head = before.substr(0, before.size() - 1);
+        if (!EndsWithText(head, row.package)) continue;
+        // The package is a whole name ("X BioD_A.TheWorld..." or "BioD_A.TheWorld..."), not the end of a longer one.
+        std::size_t const at = head.size() - row.package.size();
+        if (at != 0 && head[at - 1] != ' ' && head[at - 1] != '.') continue;
+        return true;
+    }
+    return false;
+}
+
 Presence PresenceAtOpening(PresenceFacts const& facts, double absentUnits) {
     if (facts.shepardHidden) return Presence::ShepardHidden;
     if (absentUnits > 0.0 && facts.ownerUnits > absentUnits && !facts.ownerInSight) return Presence::ShepardAbsent;

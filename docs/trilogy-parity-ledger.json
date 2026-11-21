@@ -69,6 +69,7 @@
     "vr/TestRequest",
     "vr/Thespian",
     "vr/TransitionFade",
+    "vr/Traversal",
     "vr/Upscale",
     "vr/WheelCrop",
     "vr/WorldUi",
@@ -104,6 +105,7 @@
     "engine/Skeleton",
     "engine/VoicePlace",
     "engine/XrToUnreal",
+    "game/ActedOn",
     "game/AiWalk",
     "game/AnimDriver",
     "game/ArmIk",
@@ -152,6 +154,7 @@
     "game/HudPieces",
     "game/Interact",
     "game/InventoryProbe",
+    "game/Knockdown",
     "game/Le2GalaxyCapture",
     "game/Le2Traversal",
     "game/Le3GalaxyCapture",
@@ -272,6 +275,7 @@
     "TestLoop",
     "Thespian",
     "TransitionFade",
+    "TraversalCue",
     "UiWorldFigure",
     "Upscale",
     "Vignette",
@@ -379,6 +383,7 @@
     "engine/Skeleton",
     "engine/VoicePlace",
     "engine/XrToUnreal",
+    "game/ActedOn",
     "game/AiWalk",
     "game/AnimDriver",
     "game/ArmIk",
@@ -427,6 +432,7 @@
     "game/HudPieces",
     "game/Interact",
     "game/InventoryProbe",
+    "game/Knockdown",
     "game/Le2GalaxyCapture",
     "game/Le2Traversal",
     "game/Le3GalaxyCapture",
@@ -655,6 +661,7 @@
     "engine/Skeleton",
     "engine/VoicePlace",
     "engine/XrToUnreal",
+    "game/ActedOn",
     "game/AiWalk",
     "game/AnimDriver",
     "game/ArmIk",
@@ -703,6 +710,7 @@
     "game/HudPieces",
     "game/Interact",
     "game/InventoryProbe",
+    "game/Knockdown",
     "game/Le2GalaxyCapture",
     "game/Le2Traversal",
     "game/Le3GalaxyCapture",
@@ -1368,6 +1376,29 @@
     }
    },
    "namespace": "engine"
+  },
+  "game/ActedOn": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::acted_on"
   },
   "game/AiWalk": {
    "games": {
@@ -2472,6 +2503,29 @@
     }
    },
    "namespace": "game::inventory_probe"
+  },
+  "game/Knockdown": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::knockdown"
   },
   "game/Le2GalaxyCapture": {
    "games": {
@@ -4265,6 +4319,7 @@
     "setStatus": "WithRenderer",
     "setSupportGrip": "WithPadMerge",
     "setThespian": "WithLe1ExtraUi",
+    "setTraversal": "WithTraversal",
     "setVignette": "WithVignette",
     "setVoiceKeyterms": "WithVoice",
     "setVoiceListen": "WithVoice",
@@ -4293,6 +4348,7 @@
     "WithHudPieces",
     "WithFloorLock",
     "WithVoice",
+    "WithTraversal",
     "WithPowerWheel",
     "WithLe1Modules",
     "WithGameMenuRequest",

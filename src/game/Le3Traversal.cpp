@@ -86,6 +86,15 @@ ue3::FieldRef gFoundCover{gFindCover, "FoundCover"};
 ue3::FieldRef gClimbCoverInfo{gCanClimb, "CoverInfo"};
 ue3::FunctionRef gRoll{"SFXGame.SFXGameModeDefault.TryRoll", ue3::kEveryGame};
 ue3::FunctionRef gForwardRoll{"SFXGame.SFXGameModeDefault.TryForwardRoll", ue3::kEveryGame};
+// ME3's roll from A refused on foot in VR, as cover snapping is (the owner's answer Q3 (a), 2026-11-21; research/76-no-authored-shepard.md
+// section 9.3): the pad's A reaches the game, PressAction asks TryAcquireCover (refused by posture) and then TryRoll, TapAction
+// TryForwardRoll; both are script calls, answered false before they run (they cancel the reload first). Our own request (`mevr
+// traversal evade`) calls them through ProcessEvent and is never refused. `mevr traversal roll on|off`: on is the broken run.
+bool gRollRule = true;
+bool gRefuseRollNow = false;           // this tick: VR on foot (the rule's)
+std::uint64_t gRefuseRollMs = 0;       // when the tick last said so (a stale tick refuses nothing)
+unsigned gRollsRefused = 0;
+std::uint64_t gRollRefusedLogMs = 0;
 ue3::FunctionRef gStart{"SFXGame.BioPawn.StartCustomAction", ue3::kEveryGame};
 ue3::FunctionRef gEnd{"SFXGame.BioCustomAction.EndThisCustomAction", ue3::kEveryGame};
 ue3::FunctionRef gActionInterrupt{"SFXGame.BioCustomAction.InterruptThisCustomAction", ue3::kEveryGame};
@@ -457,6 +466,26 @@ std::string Request(std::string const& kind, Link const& link) {
 #endif
 } // namespace
 
+#if defined(MEVR_GAME_LE3)
+namespace {
+bool OnRollAsked(ue3::Object*, ue3::Function* function, ue3::Function* caller, std::uint8_t*, void* result) {
+    std::uint64_t const now = GetTickCount64();
+    if (!gRollRule || !gRefuseRollNow || now - gRefuseRollMs > 250 || caller == nullptr) return false;
+    if (result != nullptr) {
+        *static_cast<std::uint32_t*>(result) = 0;
+        write_journal::Wrote("Traversal.LE3.roll", result, 4);
+    }
+    ++gRollsRefused;
+    if (now - gRollRefusedLogMs > 2000) {
+        gRollRefusedLogMs = now;
+        log::Info("traversal LE3: refused the game's {} from {} (A on foot in VR: no roll, as no cover snap; research/76 section 9.3), "
+                  "{} so far", ue3::runtime::Get().NameText(function), ue3::runtime::Get().NameText(caller), gRollsRefused);
+    }
+    return true;
+}
+} // namespace
+#endif
+
 bool TryStartup() {
 #if defined(MEVR_GAME_LE3)
     if (gStarted) return true;
@@ -491,6 +520,8 @@ bool TryStartup() {
         if (!Signature(*f, 12, {{"LadderNode", K::Object, 0, 8}, {"ReturnValue", K::Bool, 8, 4}})) return false;
     if (!Signature(gFindCover, 64, {{"FoundCover", K::Struct, 0, 56}, {"bWideCheck", K::Bool, 56, 4}, {"ReturnValue", K::Bool, 60, 4}}) ||
         !Signature(gCanClimb, 60, {{"CoverInfo", K::Struct, 0, 56}, {"ReturnValue", K::Bool, 56, 4}})) return false;
+    engine::call_function::AddAnswerHandler(gRoll.Get(), &OnRollAsked);  // both without parameters (Signature above)
+    engine::call_function::AddAnswerHandler(gForwardRoll.Get(), &OnRollAsked);
     engine::call_function::AddPostHandler(gStart.Get(), &OnStart);
     engine::process_event::AddPostHandler(gStart.Get(), &OnStartPe);
     engine::call_function::AddPostHandler(gEnd.Get(), &OnEnd);
@@ -516,6 +547,9 @@ void Tick(Link const& link, tv::Settings const& settings) {
         gRecovered = true;
         gRecoveredAt = Now();
     }
+    // The roll refused on foot in VR (OnRollAsked): the head-tracked view, on foot.
+    gRefuseRollNow = link.headTrackedView && gContext.mode == 0;
+    gRefuseRollMs = GetTickCount64();
     bool const allowed = Guard(link) == nullptr;
     tv::PressInput input;
     input.nowS = Now(); input.down = link.controllers && link.rightA; input.focused = link.controllers && allowed;
@@ -594,6 +628,11 @@ std::string Command(std::string const& args, Link const& link) {
     }
     if (verb.empty() || verb == "status") return StatusJson();
 #if defined(MEVR_GAME_LE3)
+    if (verb == "roll") {
+        if (value == "on" || value == "off") gRollRule = value == "off";
+        return std::format("traversal LE3: the game's roll from A on foot in VR {} ({} refused so far; `roll on` lets it through for this "
+                           "session: the broken run)", gRollRule ? "refused" : "let through", gRollsRefused);
+    }
     if (!gStarted || !ue3::runtime::Up()) return "traversal LE3: adapter not ready";
     gLink = link;
     if (verb == "ladder" || verb == "vault" || verb == "climb" || verb == "evade") return Request(verb, link);

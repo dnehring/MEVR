@@ -1199,7 +1199,8 @@ These unblock the most: almost every other entry gets smaller once they land.
   5); conversation lines (a line's pause unproven).
 
 #### T55 No authored Shepard in first person: the player's base pose (rule 33)
-- **State:** LE1 Phase 1 built · LE2 Phase 1 built · LE3 Phase 1 built (audit lane AUD1; Phase 1 lane NAS1, 2026-11-20; Phase 2 built behind `[Body] basePose`, lane NAS2, 2026-11-21)
+- **State:** LE1 Phase 1 built · LE2 Phase 1 built · LE3 Phase 1 built (audit lane AUD1; Phase 1 lane NAS1, 2026-11-20; Phase 2
+  built, `[Body] basePose` on by default, lane NAS2, 2026-11-21); Phase 3 items 16-17 built on all three (lane NAS3, 2026-11-21)
 - **Lives in:** [research/76](../research/76-no-authored-shepard.md) (the audit table: 28 places; ME1 22, ME2 25, ME3 25);
   to build: core `core/ik/BasePose` (a still pose per skeleton and mesh, applied under the existing solvers), the writer
   stage `BasePose` and a published `AnimatedPose` in `engine/BonePose`, `[Body] basePose`, `mevr body base`; Phase 1's
@@ -1229,7 +1230,14 @@ These unblock the most: almost every other entry gets smaller once they land.
   (`skeleton-audit.py --still`, the scene audit's `authored-motion`). `[Body] basePose` on by default since section 9.6's
   verdict (all three games measured); `[Body] baseMovingLegs` is the one switch for the legs while the stick walks him (the owner held Q1: `animation`, the
   legs as before). Not built: C1 (the anchor still hands the body back to the animation), C3 (the Mako's torso).
-- **Who:** Phase 1 lane NAS1 (done); Phase 2 lane NAS2.
+- **Phase 3 items 16-17 (lane NAS3, 2026-11-21; research/76 section 10), the owner's Q3 (a) and Q4 (a):** held scenes where
+  someone acts on him go to the 3D screen by a table generated from the census's `other-actor` kind (`tools/acted-on-scenes.py`,
+  `core/vr/ActedOnTable.inc`, ctest `mevr-acted-on-table`; conversations whole: ME1 15 newly, ME2 65, ME3 122; level matinees ME1 4,
+  ME2 17, ME3 61 in the table), every game (ME1 its own commit); a knockdown on foot hides the body under a dip with a pulse in
+  both hands (`core/vr/Knockdown`, `game/Knockdown`, the dip through the traversal cue's blink, LE1's host draws it too); ME3's roll
+  from A refused on foot in VR (`game/Le3Traversal`); heavy melee checked opt-in. ME2's vault and ME3's ladders through the base
+  body are a later lane's (Phase 2 is in).
+- **Who:** Phase 1 lane NAS1 (done); Phase 2 lane NAS2 (done); Phase 3 items 16-17 lane NAS3.
 
 ### Closed (checks only)
 

@@ -18,6 +18,15 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   Effect 2 and 3 his arms are your controllers' while a scene plays (no more of his own drinking arms at the bar) and his body stays
   under you however far the scene leans him (Kasumi's bar showed his back in front of you). On Mass Effect 2 and 3 his legs no
   longer play the little start and stop steps when you push or let go of the stick.
+- **Knocked down, you don't watch your own body fall.** When the game knocks Shepard down, ragdolls him, staggers him or an
+  enemy grabs him on foot, a short fade to black hides his body and both controllers buzz; once he is up, another short fade
+  shows it again. The view itself still follows the game's (all three games).
+- **Mass Effect 3: A no longer rolls you on foot.** As with cover, the game's roll and evade on A are off in VR, so A is the use
+  and nothing else.
+- **First-person scenes (experimental): scenes where someone else acts on Shepard play on the cinema screen.** A kiss, a hug, a
+  punch, a grab or a fall can't be your own movement, so those conversations and cutscenes (found by rule from the games' data:
+  15 conversations and 4 cutscenes on Mass Effect 1, 65 and 17 on Mass Effect 2, 122 and 61 on Mass Effect 3) go to the 3D
+  screen as the others without a place for you do.
 - **First-person scenes (experimental): take the drink yourself.** At Purgatory's bar on Mass Effect 3 the scene waits with the
   glass standing on the bar as near to you as the bar allows: squeeze a grip with your hand at the glass to pick it up, bring it to
   your lips tipped toward you and hold it there a moment, then put it down on the bar. The scene then ends at once: Shepard never

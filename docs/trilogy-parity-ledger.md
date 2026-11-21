@@ -644,9 +644,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 73 | 72 | 57 | run 78, out 4, ungated 28, unreferenced 7, unbuilt 4 | 22 of 54 | 93 |
-| LE2 | halcyon-le2 | 72 | 61 | 54 | run 67, ready 8, out 15, ungated 25, unreferenced 2, unbuilt 4 | 48 of 54 | 4 |
-| LE3 | halcyon-le3 | 74 | 62 | 56 | run 66, ready 8, out 14, ungated 27, unreferenced 3, unbuilt 3 | 49 of 54 | 2 |
+| LE1 | halcyon-le1 | 74 | 73 | 58 | run 80, out 4, ungated 28, unreferenced 7, unbuilt 4 | 22 of 54 | 93 |
+| LE2 | halcyon-le2 | 72 | 61 | 54 | run 69, ready 8, out 15, ungated 25, unreferenced 2, unbuilt 4 | 48 of 54 | 4 |
+| LE3 | halcyon-le3 | 74 | 62 | 56 | run 68, ready 8, out 14, ungated 27, unreferenced 3, unbuilt 3 | 49 of 54 | 2 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -735,7 +735,7 @@ defined in the tool's header:
 | `TestLoop` | yes | yes | yes |
 | `Thespian` | yes | yes | yes |
 | `TransitionFade` | yes | yes | yes |
-| `TraversalCue` | - | yes | yes |
+| `TraversalCue` | yes | yes | yes |
 | `UiWorldFigure` | yes | - | - |
 | `Upscale` | yes | yes | yes |
 | `Vignette` | yes | yes | yes |
@@ -758,7 +758,7 @@ defined in the tool's header:
 ### Host core files per game
 
 <!-- parity:core -->
-In all three hosts (58): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `Version`, `Window`, `d3d11/ShaderReflect`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Haptics`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Upscale`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`.
+In all three hosts (59): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `Version`, `Window`, `d3d11/ShaderReflect`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Haptics`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Traversal`, `vr/Upscale`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`.
 
 | src/core (host) | LE1 | LE2 | LE3 |
 |---|---|---|---|
@@ -779,7 +779,6 @@ In all three hosts (58): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Lo
 | `vr/SquadParser` | yes | - | - |
 | `vr/SquadRetreat` | yes | - | - |
 | `vr/SquadStanding` | yes | - | - |
-| `vr/Traversal` | - | yes | yes |
 <!-- /parity:core -->
 
 ### HostServices per game
@@ -787,7 +786,7 @@ In all three hosts (58): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Lo
 <!-- parity:services -->
 Helpers applied, in order:
 
-- LE1: `BaseServices`, `WithCrashBreadcrumbs`, `WithRenderer`, `WithVignette`, `WithSights`, `WithPadMerge`, `WithHudPieces`, `WithFloorLock`, `WithVoice`, `WithPowerWheel`, `WithLe1Modules`, `WithGameMenuRequest`, `WithScopeCapture`, `WithInteractLabel`, `WithMakoControls`, `WithSpectator`, `WithGalaxyMap`, `WithGalaxyHologram`, `WithWorldUi`, `WithLe1ExtraUi`
+- LE1: `BaseServices`, `WithCrashBreadcrumbs`, `WithRenderer`, `WithVignette`, `WithSights`, `WithPadMerge`, `WithHudPieces`, `WithFloorLock`, `WithVoice`, `WithTraversal`, `WithPowerWheel`, `WithLe1Modules`, `WithGameMenuRequest`, `WithScopeCapture`, `WithInteractLabel`, `WithMakoControls`, `WithSpectator`, `WithGalaxyMap`, `WithGalaxyHologram`, `WithWorldUi`, `WithLe1ExtraUi`
 - LE2: `BaseServices`, `WithCrashBreadcrumbs`, `WithRenderer`, `WithVignette`, `WithSights`, `WithPadMerge`, `WithHudPieces`, `WithFloorLock`, `WithVoice`, `WithPowerWheel`, `WithTraversal`, `WithGalaxyHologram`, `WithScopeCapture`, `WithMenus`
 - LE3: `BaseServices`, `WithCrashBreadcrumbs`, `WithGalaxyHologram`, `WithRenderer`, `WithVignette`, `WithSights`, `WithPadMerge`, `WithHudPieces`, `WithFloorLock`, `WithTraversal`, `WithVoice`, `WithScopeCapture`, `WithPowerWheel`, `WithMenus`
 
@@ -834,7 +833,7 @@ Helpers applied, in order:
 | `setStatus` | WithRenderer | WithRenderer | WithRenderer |
 | `setSupportGrip` | WithPadMerge | WithPadMerge | WithPadMerge |
 | `setThespian` | WithLe1ExtraUi | BuildServices | BuildServices |
-| `setTraversal` | - | WithTraversal | WithTraversal |
+| `setTraversal` | WithTraversal | WithTraversal | WithTraversal |
 | `setTraversalPresentation` | - | - | BuildServices |
 | `setVignette` | WithVignette | WithVignette | WithVignette |
 | `setVoiceKeyterms` | WithVoice | WithVoice | WithVoice |
@@ -884,6 +883,7 @@ Helpers applied, in order:
 | `engine/Skeleton` | run | run | run |
 | `engine/VoicePlace` | run | ready | ready |
 | `engine/XrToUnreal` | ungated | ungated | ungated |
+| `game/ActedOn` | run | run | run |
 | `game/AiWalk` | run | run | run |
 | `game/AnimDriver` | run | run | run |
 | `game/ArmIk` | run | run | run |
@@ -932,6 +932,7 @@ Helpers applied, in order:
 | `game/HudPieces` | ungated | run | ungated |
 | `game/Interact` | run | run | run |
 | `game/InventoryProbe` | run | unreferenced | unreferenced |
+| `game/Knockdown` | run | run | run |
 | `game/Le2GalaxyCapture` | unreferenced | run | unreferenced |
 | `game/Le2Traversal` | out | run | out |
 | `game/Le3GalaxyCapture` | ungated | ungated | ungated |

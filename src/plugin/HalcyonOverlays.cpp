@@ -66,6 +66,7 @@
 #include "plugin/Swapchains.hpp"
 #include "plugin/PowerWheel.hpp"
 #include "plugin/TestLoop.hpp"
+#include "plugin/TraversalCue.hpp"
 #include "plugin/Vignette.hpp"
 #include "plugin/WristBeam.hpp"
 #include "plugin/WheelPanel.hpp"
@@ -1381,6 +1382,21 @@ unsigned OverlayLayers(OverlayFrame const& frame, void const** layersOut, unsign
     if (wheelLayer != nullptr && count < capacity) {
         layersOut[count++] = wheelLayer;
         wheel_panel::Submitted();
+    }
+
+    // ---- The traversal cue's blink (plugin/TraversalCue): on LE1 only a knockdown's dip from black (game/Knockdown, research/76
+    // section 9.2; ME1 has no traversal label), over our quads so far. Nothing while the mod sends none ----
+    if (count < capacity) {
+        mevr::host::traversal_cue::Frame cue;
+        cue.session = session;
+        cue.appSpace = static_cast<XrSpace>(frame.appSpace);
+        cue.context = context;
+        cue.device = device.Get();
+        cue.worldFrame = frame.worldFrame;
+        cue.menuOpen = frame.menuOpen;
+        cue.headValid = frame.headValid;
+        cue.head = ToVec(frame.headPosition);
+        count += mevr::host::traversal_cue::Layers(cue, layersOut + count, capacity - count);
     }
 
     // ---- The comfort vignette (plugin/Vignette, research/31): head-locked, under all of ours (first), so the HUD,

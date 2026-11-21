@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "game/ConsoleRequest.hpp"
+#include "game/Knockdown.hpp"
 #include "game/ArmIk.hpp"
 #include "game/CameraProbe.hpp"
 #include "game/CameraShake.hpp"
@@ -1085,6 +1086,7 @@ std::optional<std::string> RunOurs(ue3::Object* pc, std::string const& line) {
         std::getline(words, rest);
         return sound_place::Command(rest);
     }
+    if (verb == "knockdown") { std::string rest; std::getline(words, rest); return knockdown::Console(rest); }  // research/76 9.2
     if (verb == "pose") {
         // `mevr pose covers [lookat|steps] [on|off|auto]`: what the player's tree composes in first person, covered (research/76).
         std::string sub;
@@ -2198,6 +2200,7 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
     if (verb == "animtree") { std::string rest; std::getline(words, rest); return combat_stance::DumpAnimTree(rest.empty() ? rest : rest.substr(1)); }
     if (verb == "give") return Give(pc, words);  // a test fixture's weapon (Engine.Pawn.CreateInventory)
     if (verb == "loadout") return LoadoutLe3(words);  // the Weapon Loadout screen's own pick (a fixture's sniper rifle)
+    if (verb == "knockdown") { std::string rest; std::getline(words, rest); return knockdown::Console(rest); }  // research/76 9.2
     if (verb == "pose") {  // `mevr pose covers [lookat|steps] [on|off|auto]` (game/PoseCovers, research/76 Phase 1)
         std::string sub;
         words >> sub;
@@ -2295,6 +2298,7 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
         std::getline(words, rest);
         return combat_stance::DumpAnimTree(rest.empty() ? rest : rest.substr(1));
     }
+    if (verb == "knockdown") { std::string rest; std::getline(words, rest); return knockdown::Console(rest); }  // research/76 9.2
     if (verb == "pose") {  // `mevr pose covers [lookat|steps] [on|off|auto]` (game/PoseCovers, research/76 Phase 1)
         std::string sub;
         words >> sub;
