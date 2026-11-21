@@ -658,6 +658,12 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   (`tools/voice-model/README.md`). (research/54 "The fine-tune")
 
 ## 2. Hands, body and the gun (session: VR mod for Mass Effect Legendary Edition)
+- [ ] **The base pose** (research/76 section 9; all three games; `mevr body base on`, or `[Body] basePose = 1`): stand still
+  holstered for a second (it learns his standing frame), then look down and around: the body holds still under you (no idle sway,
+  no fidget, no feet sliding), the shoulders and elbows don't bob when you walk with the stick (the legs still walk the game's
+  walk), drawing, firing and casting don't bend the chest, a crouch puts the body down to your head with the knees bent; the pose
+  itself looks natural (arms, collars, the hand on the gun after it learned the grip), and nothing pops when you start or stop
+  walking. Compare with `mevr body base off`.
 - [ ] Arms fully out, then the gun at the cheek: the hands stay on the controllers, the elbows bend naturally, the arm
   length feels right, a gun at your face isn't pulled off your eye. (research/14 "Reach")
 - [ ] Take the gun with your left hand anywhere along it: no zoom, no camera jump, no gun swing at the grab.
