@@ -13,7 +13,8 @@ Per tick (one game frame) and hand, in the view's tracking space (centimetres):
   latency  the controllers now against the goal: one tick of the hand's own motion (the lag every frame has, smooth).
   jitter   the seen error's change from one tick to the next: a stutter is a jitter near the seen error's size, a steady
            offset has none.
-Also the ticks' length, the renders per tick (the host view's samples) and the share of ticks where the goals were solved
+Moving ticks around a hitch (a tick past 1.6 times the usual one, and the tick after it) are a group of their own. Also the
+ticks' length, the renders per tick (the host view's samples) and the share of ticks where the goals were solved
 in their own frame (core/ik/GoalStep: the camera bone moved past its threshold)."""
 import csv
 import math
@@ -58,10 +59,13 @@ def audit(path, show_rows):
     if not rows:
         return
     prev = None
-    groups = {"standing": {}, "moving": {}}
+    groups = {"standing": {}, "moving": {}, "a hitch": {}}
+    ticks = sorted(float(r["dt"]) for r in rows if r.get("dt") not in (None, ""))
+    usual = ticks[len(ticks) // 2] if ticks else 0.0
+    last_dt = None
     dts = []
     renders = []
-    corrected = {"standing": [0, 0], "moving": [0, 0]}
+    corrected = {"standing": [0, 0], "moving": [0, 0], "a hitch": [0, 0]}
     last_seen = {}
     for row in rows:
         try:
@@ -75,6 +79,10 @@ def audit(path, show_rows):
             speed = norm(sub(mesh[:2], prev["mesh"][:2])) / dt
             renders.append(int(row["viewSeq"]) - prev["viewSeq"])
         state = "moving" if speed > 30.0 else "standing"
+        # A tick past 1.6 times the usual one, or the tick after it: what no prediction from the last tick can know.
+        if state == "moving" and usual > 0 and (dt > 1.6 * usual or (last_dt is not None and last_dt > 1.6 * usual)):
+            state = "a hitch"
+        last_dt = dt
         dts.append(dt * 1000.0)
         if row["goals"] == "1":
             corrected[state][0] += 1
