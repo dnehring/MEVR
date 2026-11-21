@@ -48,6 +48,18 @@ earlier one: an approximation of the mount order), and writes `scenes.jsonl`/`sc
 bound, his animation windows, props, what else the scene drives, kind, confidence, the names that drove it, `pauseAt`),
 `uses.jsonl` and `summary.json`; the rule is in its docstring and research/74.
 
+## Traversal census (all three games)
+
+What whole-body moves a game's packages carry (research/80): ladders with their two ends and height, the cover slots' move
+flags per package, the classes named for a move, objects named for a ladder or a climb (scripted ladders), the move classes'
+definitions. Same folders as the hands census, but art packages are read too (ME3 keeps ladders in `BioA_` packages):
+
+```powershell
+conversation-scan <Game>\ME3\BioGame scratch\traversal\le3.jsonl --traversal-census --game LE3 [--only <file text>] [--threads 6]
+```
+
+ME1 9 s, ME2 18 s, ME3 23 s; the totals print to the console and end the file (`summary`). Game data: keep it in scratch.
+
 ## LE2 commands
 
 Pass the installed LE2 `CookedPCConsole` directory as `<cooked>`. Choose a new private output for every command; pass `--lex-dir` if the build's recorded path is unavailable.
