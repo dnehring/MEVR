@@ -12213,6 +12213,8 @@ int RunKnockdownTests();
 int RunSceneHandsTests();
 // tests/BasePoseTests.cpp: the player's base pose (core/ik/BasePose, research/76).
 int RunBasePoseTests();
+// tests/SteppingTests.cpp: procedural stepping legs (core/ik/Stepping, research/79).
+int RunSteppingTests();
 // tests/SceneActionTests.cpp: scene actions, the table and one drink's phases (core/vr/SceneAction, research/75).
 int RunSceneActionTests();
 // tests/CrouchAnchorTests.cpp: the crouch that went third person (core/ik/BodyFollow's FirstPersonAnchor, research/29).
@@ -12478,6 +12480,7 @@ int main() {
     gFailures += RunKnockdownTests();
     gFailures += RunSceneHandsTests();
     gFailures += RunBasePoseTests();
+    gFailures += RunSteppingTests();
     gFailures += RunSceneActionTests();
     gFailures += RunCrouchAnchorTests();
     gFailures += RunReplayFloorTests();

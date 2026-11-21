@@ -49,6 +49,7 @@ int ModeCollision(ue3::Object* mode) {
 constexpr char const* kTraceBones[] = {"Camera", "God", "Root", "Pelvis", "LowerBack", "Chest2", "Neck", "Head", "LeftCollar",
     "RightCollar", "LeftHip", "RightHip", "LeftAnkle", "RightAnkle"};
 constexpr int kTraceBoneCount = static_cast<int>(sizeof(kTraceBones) / sizeof(kTraceBones[0]));
+constexpr int kTraceWorldBones[] = {3, 12, 13};  // Pelvis, LeftAnkle, RightAnkle: also written in the world
 struct Trace {
     std::FILE* file = nullptr;
     std::string path;
@@ -126,6 +127,13 @@ void TraceTick() {
         auto const c = gTrace.bones[b] >= 0
             ? engine::skeleton::BoneLocation(mesh, gTrace.bones[b], engine::skeleton::Space::Component) : std::nullopt;
         row += c ? std::format(",{:.3f},{:.3f},{:.3f}", c->x, c->y, c->z) : std::string(",,,");
+    }
+    // The pelvis and the ankles in the world too (the feet's slide while planted, research/79: the mesh's turn against the pawn
+    // isn't in the trace, so its component space can't be carried into the world afterwards).
+    for (int b : kTraceWorldBones) {
+        auto const w = gTrace.bones[b] >= 0
+            ? engine::skeleton::BoneLocation(mesh, gTrace.bones[b], engine::skeleton::Space::World) : std::nullopt;
+        row += w ? std::format(",{:.3f},{:.3f},{:.3f}", w->x, w->y, w->z) : std::string(",,,");
     }
     row += '\n';
     std::fputs(row.c_str(), gTrace.file);
@@ -316,6 +324,9 @@ std::string Command(std::string const& args) {
 #endif
     for (char const* name : kTraceBones) {
         header += std::format(",{0}X,{0}Y,{0}Z", name);
+    }
+    for (int b : kTraceWorldBones) {
+        header += std::format(",w{0}X,w{0}Y,w{0}Z", kTraceBones[b]);
     }
     header += '\n';
     std::fputs(header.c_str(), f);

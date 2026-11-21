@@ -119,14 +119,75 @@ def still(path):
     return ok
 
 
+def feet(path, low_cm=3.0):
+    """The feet in the world (research/79, the stepping legs): each drawn ankle carried by the pawn's place and yaw (the mesh
+    component turns with the pawn; a constant offset between them doesn't change speeds on a straight walk). A foot is down while
+    its ankle is within `low_cm` of its lowest height in the trace; its slide is how far it moves in the world while down (the
+    planted foot's slide), its steps the times it lifts off, and its lag the farthest it gets from the pelvis across the floor."""
+    rows = [r for r in csv.DictReader(open(path, newline='')) if r.get('onFoot') == '1']
+    if len(rows) < 10:
+        print(f'{os.path.basename(path)}: {len(rows)} rows on foot: skipped')
+        return
+    speed = max(math.hypot(number(r, 'velX'), number(r, 'velY')) for r in rows)
+    span = float(rows[-1]['t']) - float(rows[0]['t'])
+    print(f'== {label_of(path)} (feet in the world): {span:.1f} s, the pawn up to {speed:.0f} u/s')
+
+    def world(r, bone):
+        # The trace's own world columns (game/CameraProbe since research/79), else the pawn's place and yaw (a guess: the mesh
+        # may be turned against the pawn).
+        if number(r, 'w' + bone + 'X') is not None:
+            return (number(r, 'w' + bone + 'X'), number(r, 'w' + bone + 'Y'), number(r, 'w' + bone + 'Z'))
+        x, y, z = number(r, bone + 'X'), number(r, bone + 'Y'), number(r, bone + 'Z')
+        if x is None or y is None or z is None:
+            return None
+        yaw = number(r, 'pawnYaw') * math.pi / 32768.0
+        c, s = math.cos(yaw), math.sin(yaw)
+        return (number(r, 'pawnX') + x * c - y * s, number(r, 'pawnY') + x * s + y * c, number(r, 'pawnZ') + z)
+
+    for bone in ('LeftAnkle', 'RightAnkle'):
+        points = [(float(r['t']), world(r, bone), world(r, 'Pelvis'), number(r, 'pawnZ')) for r in rows]
+        points = [p for p in points if p[1] is not None and p[2] is not None]
+        if len(points) < 10:
+            print(f'   {bone:10s} not traced')
+            continue
+        # Down: the ankle within low_cm of its lowest height over the pawn's (the pawn follows the floor up and down a slope).
+        lowest = min(p[1][2] - p[3] for p in points)
+        down = [p[1][2] - p[3] - lowest <= low_cm for p in points]
+        slide, slid_time, lifts, worst = 0.0, 0.0, 0, 0.0
+        run_start = None
+        for i in range(1, len(points)):
+            if down[i] and down[i - 1]:
+                step = math.hypot(points[i][1][0] - points[i - 1][1][0], points[i][1][1] - points[i - 1][1][1])
+                slide += step
+                slid_time += points[i][0] - points[i - 1][0]
+                if run_start is None:
+                    run_start = points[i - 1][1]
+                worst = max(worst, math.hypot(points[i][1][0] - run_start[0], points[i][1][1] - run_start[1]))
+            else:
+                run_start = None
+            if down[i - 1] and not down[i]:
+                lifts += 1
+        lag = max(math.hypot(p[1][0] - p[2][0], p[1][1] - p[2][1]) for p in points)
+        rise = max(p[1][2] - p[3] for p in points) - lowest
+        rate = slide / slid_time if slid_time > 0 else 0.0
+        print(f'   {bone:10s} down {sum(down) / len(down) * 100:3.0f}% of the trace, slid {slide:6.1f} cm while down ({rate:5.1f} cm/s; '
+              f'one stance at most {worst:5.1f} cm), {lifts} lift-offs ({lifts / span:4.2f}/s), up to {rise:4.1f} cm high, '
+              f'at most {lag:5.1f} cm from the pelvis across the floor')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('paths', nargs='*')
     parser.add_argument('--last', type=int, default=6)
     parser.add_argument('--flag', type=float, default=3.0)
     parser.add_argument('--still', action='store_true', help="judge a still player's trace (research/76 section 3.4)")
+    parser.add_argument('--feet', action='store_true', help='the feet in the world: slide while down, lift-offs, lag (research/79)')
     args = parser.parse_args()
     paths = args.paths or sorted(glob.glob(os.path.expandvars(r'%LOCALAPPDATA%\MEVR\camera-trace-*-*-*_*-*-*-*.csv')))[-args.last:]
+    if args.feet:
+        for path in paths:
+            feet(path)
+        return
     if args.still:
         results = [still(path) for path in paths]
         raise SystemExit(0 if all(results) else 1)

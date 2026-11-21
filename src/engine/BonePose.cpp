@@ -6,6 +6,7 @@
 #include "core/WriteJournal.hpp"
 #include "core/vr/CombatStance.hpp"
 #include "core/ik/PoseGraft.hpp"
+#include "core/ik/Stepping.hpp"
 #include "core/ik/TwoHand.hpp"
 #include "engine/Addresses.hpp"
 #include "engine/Engine.hpp"
@@ -153,6 +154,7 @@ thread_local KickSample tKick;
 // Hands closer than Support::minSpanMeters: the distance reported, so the hold lets go.
 constexpr double kCrossedMeters = 99.0;
 bool gFirstWriteLogged = false;  // game thread
+std::atomic<double> gStepDrop{0.0};  // the stepped legs' drop on the last write (research/79)
 std::atomic<bool> gFirstWriteReady{false};
 
 // Counts `key` in the first slot that holds it or is free (distinct callers / threads).
@@ -619,6 +621,8 @@ void Write(Mesh* self, float deltaTime) {
         for (Leg& leg : request.legs) {
             leg.ankle = bs::Unscale(scale, leg.ankle);
             leg.knee = bs::Unscale(scale, leg.knee);
+            leg.stepRaise = bs::UnscaleLength(scale, leg.stepRaise);
+            leg.stepDropMax = bs::UnscaleLength(scale, leg.stepDropMax);
         }
         for (ik::hand_contact::Capsule& capsule : request.contact.capsules) {
             capsule.a = bs::Unscale(scale, capsule.a);
@@ -781,6 +785,33 @@ void Write(Mesh* self, float deltaTime) {
                 body.right = ik::Normalize(ik::Cross(body.up, body.forward), body.right);
             }
         }
+    }
+    // The stepped legs' reach (research/79): the base's standing legs are straight, so a foot planted ahead of or behind the hip
+    // is out of reach; the body (the base pose's groups, never Camera, God or what hangs off them) comes down as far as the feet
+    // need, at most Leg::stepDropMax, before the arms reach for the controllers and the legs for the feet.
+    if (Leg const& l0 = request.legs[0], &l1 = request.legs[1]; baseFirst >= 0 && l0.enabled && l0.steps && l1.enabled && l1.steps &&
+        request.basePose.groups.size() == static_cast<std::size_t>(count)) {
+        std::array<ik::ArmChain, 2> const chains{l0.chain, l1.chain};
+        std::array<ik::Vec3, 2> ankles;
+        bool usable = true;
+        for (int side : {0, 1}) {
+            Leg const& leg = request.legs[side];
+            auto const g = ik::stepping::StepLegGoal(pose, request.parents, leg.chain, leg.ankle, leg.footForward, leg.footPitch,
+                leg.stepRaise, body);
+            usable = usable && g.has_value();
+            if (g) ankles[side] = g->wrist;
+        }
+        double const drop = usable ? ik::stepping::StepDrop(pose, chains, ankles, body.up, (std::max)(l0.stepDropMax, l1.stepDropMax)) : 0.0;
+        if (drop > 0.01) {
+            ik::Vec3 const down = ik::Normalize(body.up, {0.0, 0.0, 1.0}) * drop;
+            for (int i = 0; i < count; ++i) {
+                if (request.basePose.groups[static_cast<std::size_t>(i)] != ik::base_pose::Group::None) {
+                    pose[static_cast<std::size_t>(i)].translation = pose[static_cast<std::size_t>(i)].translation - down;
+                    first = (std::min)(first, i);
+                }
+            }
+        }
+        gStepDrop.store(drop, std::memory_order_relaxed);
     }
     // Both goals first (each clavicle moves only its own arm), so the support grip can tie them.
     std::array<ik::ArmGoal, 2> goals;
@@ -961,7 +992,16 @@ void Write(Mesh* self, float deltaTime) {
         goal.wrist = leg.ankle;
         goal.hasPole = true;
         goal.pole = leg.knee - pose[leg.chain.upper].translation;
-        if (leg.stand) {
+        if (leg.steps) {
+            // Stepped (research/79): the foot where the mod's stepper planted it or carries it through its swing.
+            auto const stepped = ik::stepping::StepLegGoal(pose, request.parents, leg.chain, leg.ankle, leg.footForward, leg.footPitch,
+                leg.stepRaise, body);
+            if (!stepped) {
+                Reject("stepped leg not usable");
+                continue;
+            }
+            goal = *stepped;
+        } else if (leg.stand) {
             // Standing: the ankle under the hip on the floor the body stands on now, as far down as the leg reaches.
             ik::Vec3 const hip = pose[leg.chain.upper].translation;
             ik::Vec3 const animated = pose[leg.chain.hand].translation;
@@ -2120,6 +2160,10 @@ std::optional<Animated> AnimatedPose() {
     }
     ReleaseSRWLockShared(&gSampleLock);
     return out;
+}
+
+double LatestStepDrop() {
+    return gStepDrop.load(std::memory_order_relaxed);
 }
 
 std::optional<BaseSample> LatestBase() {

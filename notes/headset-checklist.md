@@ -671,6 +671,11 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   walk), drawing, firing and casting don't bend the chest, a crouch puts the body down to your head with the knees bent; the pose
   itself looks natural (arms, collars, the hand on the gun after it learned the grip), and nothing pops when you start or stop
   walking. Compare with `mevr body base off`.
+- [ ] **Walking legs: compare `[Body] baseMovingLegs = steps` with the game's** (research/79; all three games; `mevr body base legs
+  steps` / `legs animation` for the session): walk and run with the stick looking down, back up, strafe, turn on the spot, take a
+  real step: do the planted feet stay put, do the steps keep up and look like walking (cadence, step length, the lift, the toe-off),
+  and does the body's dip for the feet's reach (up to 15 cm while walking, the knees bent) look right or too crouched? Which do
+  you want as the default?
 - [ ] Arms fully out, then the gun at the cheek: the hands stay on the controllers, the elbows bend naturally, the arm
   length feels right, a gun at your face isn't pulled off your eye. (research/14 "Reach")
 - [ ] Take the gun with your left hand anywhere along it: no zoom, no camera jump, no gun swing at the grab.

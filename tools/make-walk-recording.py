@@ -10,7 +10,7 @@ keeping the run (research/29 "The legs keep the run"): replay it with its inputs
     python tools/make-walk-recording.py out.mevrrec [segment] [hz] [--yaw DEG] [--pitch DEG] [--eye-height M] [--stick S] [--grip]
         [--plan forward:14,stand:600] [--hands chest|view] [--hand-yaw DEG] [--fire EVERY[:HOLD]] [--crouch-drop M]
         [--lean-drop M] [--lean-forward M] [--reach-drop M] [--reach-forward M] [--reach-hand AHEAD,DOWN]
-        [--stand-eye M] [--ease S]
+        [--stand-eye M] [--ease S] [--step-right M] [--step-forward M]
         [--tracking both|left|right|none]
     tools/replay.ps1 -Path out.mevrrec -Loop -Inputs
 
@@ -39,7 +39,9 @@ aim's check (shots follow the controller, not the view; research/le2-vrik.md "Ha
 the way for HOLD seconds (default 0.15) every EVERY seconds, from 2 s on (shots; replay with -Inputs). A plan's `crouch`
 segment holds the stick still with the head (and the hands) --crouch-drop metres lower (default 0.6: below [Hands]
 crouchBelow's 0.75 of a 1.65 m standing eye height), the physical crouch's check (research/23 section 7):
-`--plan stand:8,crouch:4,stand:8`. A `lean` segment holds the head (and the hands) --lean-drop metres lower (default 0.17)
+`--plan stand:8,crouch:4,stand:8`. A `step` segment moves the head (and the hands) --step-right metres to the right (default
+0.3) and --step-forward metres ahead (default 0), level, the stick still: a real step in the room (with --ease, taken over that
+time; the stepping legs' check, research/79: `--plan stand:3,step:5 --ease 0.5`). A `lean` segment holds the head (and the hands) --lean-drop metres lower (default 0.17)
 and --lean-forward metres ahead (default 0.35): a reach toward someone, not a crouch (research/23 "A lean is not a crouch").
 A `reach` segment is the owner's reach toward someone (the one that crouched Shepard before [Hands] crouchMinDropM and
 crouchLeanRatio, 2026-11-18): the head --reach-drop metres lower (default 0.18) and --reach-forward ahead (default 0.33), the
@@ -84,7 +86,7 @@ FLOOR_STAGE = 1 | (1 << 1)
 SEGMENTS = [("forward", 0.0, 1.0), ("strafe right", 1.0, 0.0), ("back", 0.0, -1.0), ("strafe left", -1.0, 0.0),
             ("stand", 0.0, 0.0)]
 # Plan-only segments (not in the default loop): the head lowered, the stick still.
-EXTRA = [("crouch", 0.0, 0.0), ("lean", 0.0, 0.0), ("reach", 0.0, 0.0), ("a", 0.0, 0.0), ("sprint", 0.0, 1.0),
+EXTRA = [("crouch", 0.0, 0.0), ("step", 0.0, 0.0), ("lean", 0.0, 0.0), ("reach", 0.0, 0.0), ("a", 0.0, 0.0), ("sprint", 0.0, 1.0),
          ("back-button", 0.0, 0.0), ("start-button", 0.0, 0.0), ("r3", 0.0, 0.0), ("l3", 0.0, 0.0), ("x", 0.0, 0.0),
          ("b", 0.0, 0.0)]
 
@@ -143,12 +145,15 @@ def main():
     reach_hand_ahead, reach_hand_down = (float(v) for v in reach_hand_text.split(","))
     stand_eye = option("--stand-eye", 0.0)
     ease = option("--ease", 0.0)
+    step_right = option("--step-right", 0.3)
+    step_forward = option("--step-forward", 0.0)
     if hands not in ("chest", "view"):
         print("--hands chest|view")
         return 2
     taken = {i + 1 for i, a in enumerate(sys.argv) if a in ("--yaw", "--pitch", "--eye-height", "--stick", "--plan", "--hands", "--hand-yaw", "--fire",
                                                              "--crouch-drop", "--lean-drop", "--lean-forward", "--tracking",
-                                                             "--reach-drop", "--reach-forward", "--reach-hand", "--stand-eye", "--ease")}
+                                                             "--reach-drop", "--reach-forward", "--reach-hand", "--stand-eye", "--ease",
+                                                             "--step-right", "--step-forward")}
     args = [a for i, a in enumerate(sys.argv) if i > 0 and not a.startswith("--") and i not in taken]
     if not args:
         print(__doc__)
@@ -199,14 +204,16 @@ def main():
     else:
         steps = [(seg, segment) for seg in SEGMENTS]
     def offsets(parts):
-        """A segment's head offset (metres down as a negative dy, df ahead) and its reach weight (the right hand out)."""
+        """A segment's head offset (metres down as a negative dy, df ahead, dr right) and its reach weight (the right hand out)."""
         if "crouch" in parts:
-            return -crouch_drop, 0.0, 0.0
+            return -crouch_drop, 0.0, 0.0, 0.0
+        if "step" in parts:
+            return 0.0, step_forward, 0.0, step_right
         if "lean" in parts:
-            return -lean_drop, lean_forward, 0.0
+            return -lean_drop, lean_forward, 0.0, 0.0
         if "reach" in parts:
-            return -reach_drop, reach_forward, 1.0
-        return 0.0, 0.0, 0.0
+            return -reach_drop, reach_forward, 1.0, 0.0
+        return 0.0, 0.0, 0.0, 0.0
 
     frames = []  # the segment of each frame, its index in the plan and the seconds since it began
     for k, (seg, seconds) in enumerate(steps):
@@ -221,14 +228,14 @@ def main():
             (name, sx, sy), k, since = frames[i]
             parts = set(name.split("+"))
             trigger = 1.0 if (fire_every > 0 and t >= 2.0 and (t - 2.0) % fire_every < fire_hold) or "rt" in parts else 0.0
-            dy, df, w = offsets(parts)
+            dy, df, w, dr = offsets(parts)
             if ease > 0.0 and k > 0 and since < ease:  # blended in from the segment before
-                py, pf, pw = offsets(set(steps[k - 1][0][0].split("+")))
+                py, pf, pw, pr = offsets(set(steps[k - 1][0][0].split("+")))
                 s = smoothstep(since / ease)
-                dy, df, w = py + (dy - py) * s, pf + (df - pf) * s, pw + (w - pw) * s
+                dy, df, w, dr = py + (dy - py) * s, pf + (df - pf) * s, pw + (w - pw) * s, pr + (dr - pr) * s
 
-            def lowered(pose):  # xyzw then xyz: the position's y lowered by dy, moved df ahead (a lean, a reach)
-                return (*pose[:4], pose[4] + df * ahead[0], pose[5] + dy, pose[6] + df * ahead[2])
+            def lowered(pose):  # xyzw then xyz: the position's y lowered by dy, moved df ahead and dr right (a lean, a reach, a step)
+                return (*pose[:4], pose[4] + df * ahead[0] + dr * right[0], pose[5] + dy, pose[6] + df * ahead[2] + dr * right[2])
 
             seg_grip = grip if grip else (1.0 if "grip" in parts else 0.0)
             turn_x = 0.0

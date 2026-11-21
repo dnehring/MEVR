@@ -1237,7 +1237,12 @@ These unblock the most: almost every other entry gets smaller once they land.
   both hands (`core/vr/Knockdown`, `game/Knockdown`, the dip through the traversal cue's blink, LE1's host draws it too); ME3's roll
   from A refused on foot in VR (`game/Le3Traversal`); heavy melee checked opt-in. ME2's vault and ME3's ladders through the base
   body are a later lane's (Phase 2 is in).
-- **Who:** Phase 1 lane NAS1 (done); Phase 2 lane NAS2 (done); Phase 3 items 16-17 lane NAS3.
+- **The walking legs' option (lane STEP1, 2026-11-21; [research/79](../research/79-stepping-legs.md)):** `[Body] baseMovingLegs =
+  steps` (all three games, off by default, the owner's comparison): procedural stepping legs ported from RenIK (MIT) into
+  `core/ik/Stepping` (unit-tested), the base pose's legs placed by leg IK (`engine/BonePose` `Leg::steps`, the body coming down
+  for the feet's reach), fed by `game/BodyBase`; `mevr body base legs steps|animation`, `mevr body base steps [trace <s>|reset]`;
+  the check `tools/le2-halcyon-run/steps.ps1`. Waits for the owner's headset comparison (notes/headset-checklist.md).
+- **Who:** Phase 1 lane NAS1 (done); Phase 2 lane NAS2 (done); Phase 3 items 16-17 lane NAS3 (done); the stepping legs lane STEP1.
 
 ### Closed (checks only)
 

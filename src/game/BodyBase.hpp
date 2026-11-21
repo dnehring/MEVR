@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/ik/ArmPose.hpp"
+#include "core/ik/Rigid.hpp"
 
 #include <array>
 #include <cstdint>
@@ -26,8 +27,9 @@ struct Request;
 // animation's. Arm IK fills the request each tick it drives the body (engine/bone_pose's BasePose stage applies it).
 //
 // `[Body] basePose` 1 (the default) or 0 (the console's `mevr body base on|off|auto` over it for the session), `[Body] baseMovingLegs`
-// animation|base (the legs while the pawn moves: the game's cycle, research/76 Q1 held by the owner on 2026-11-21, or the base's
-// standing legs). Logs `body base:`. Game thread.
+// animation|base|steps (the legs while the pawn moves: the game's cycle, research/76 Q1 held by the owner on 2026-11-21, the base's
+// standing legs, or procedural steps: each foot planted and stepping as the body moves, research/79, an option to compare, off by
+// default). Logs `body base:`. Game thread.
 namespace mevr::game::body_base {
 
 struct Skeleton {
@@ -52,6 +54,26 @@ struct Inputs {
 
 // Arm IK: the base for this tick (Request::basePose), when the setting is on and a base is known; else learning.
 void Fill(engine::bone_pose::Request& request, Skeleton const& skeleton, Inputs const& inputs);
+// Stepping legs (research/79; `[Body] baseMovingLegs = steps`): after Fill, with the base applied this tick, both legs of the
+// request are stepped (engine/bone_pose Leg::steps): each foot planted on the floor where it landed and stepping when the body has
+// moved far enough from it (core/ik/Stepping), the floor traced under each landing. A leg the request already stands (a held
+// scene's `stand`) is left alone. The positions are the mesh's drawn pose (SpaceBases as the last write left them), component space.
+struct StepInputs {
+    ue3::Object* pawn = nullptr;  // the tracer (the floor traces)
+    ik::Affine componentToWorld;
+    ik::Affine worldToComponent;
+    std::array<std::optional<ik::ArmChain>, 2> legs;  // hip, knee, ankle
+    std::array<std::array<std::uint64_t, 3>, 2> keys{};  // their RefSkeleton names (the writer checks them)
+    std::array<ik::Vec3, 2> hips;    // drawn, component space
+    std::array<ik::Vec3, 2> knees;
+    std::array<ik::Vec3, 2> ankles;
+    double deltaSeconds = 0.0;
+    double unitsPerMeter = 100.0;  // the drawn world's (body scale and the game's)
+};
+void FillSteps(engine::bone_pose::Request& request, StepInputs const& in);
+// The switch is `steps` and the base is on (the request will be stepped once the base applies).
+bool SteppingWanted();
+
 // Not driving: no base this tick (eases the legs' weight back).
 void Idle();
 bool On();

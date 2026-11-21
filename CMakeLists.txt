@@ -384,6 +384,8 @@ set(MEVR_MOD_SOURCES
     src/core/ik/Posture.hpp
     src/core/ik/BasePose.cpp
     src/core/ik/BasePose.hpp
+    src/core/ik/Stepping.cpp
+    src/core/ik/Stepping.hpp
     src/core/ik/PoseGraft.cpp
     src/core/ik/PoseGraft.hpp
     src/core/ik/Rigid.cpp
@@ -1576,6 +1578,7 @@ if (MEVR_BUILD_TESTS)
         tests/KnockdownTests.cpp
         tests/SceneHandsTests.cpp
         tests/BasePoseTests.cpp
+        tests/SteppingTests.cpp
         tests/SceneActionTests.cpp
         tests/CrouchAnchorTests.cpp
         tests/ReplayFloorTests.cpp
@@ -1671,6 +1674,7 @@ if (MEVR_BUILD_TESTS)
         src/core/ik/Ik.cpp
         src/core/ik/Posture.cpp
         src/core/ik/BasePose.cpp
+        src/core/ik/Stepping.cpp
         src/core/ik/PoseGraft.cpp
         src/core/ik/Rigid.cpp
         src/core/ik/SceneHands.cpp
