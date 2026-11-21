@@ -7,6 +7,12 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Your body is yours in first person, more of the time.** Shepard's chest and neck no longer turn toward whoever the game has
+  him look at while you stand in first person (all three games). In first-person scenes (experimental) his legs stand under you
+  instead of playing the scene's animation, including Mass Effect 1's scripted walks once the view is back with him, and on Mass
+  Effect 2 and 3 his arms are your controllers' while a scene plays (no more of his own drinking arms at the bar) and his body stays
+  under you however far the scene leans him (Kasumi's bar showed his back in front of you). On Mass Effect 2 and 3 his legs no
+  longer play the little start and stop steps when you push or let go of the stick.
 - **First-person scenes (experimental): take the drink yourself.** At Purgatory's bar on Mass Effect 3 the scene waits with the
   glass standing on the bar as near to you as the bar allows: squeeze a grip with your hand at the glass to pick it up, bring it to
   your lips tipped toward you and hold it there a moment, then put it down on the bar. The scene then ends at once: Shepard never

@@ -1199,7 +1199,7 @@ These unblock the most: almost every other entry gets smaller once they land.
   5); conversation lines (a line's pause unproven).
 
 #### T55 No authored Shepard in first person: the player's base pose (rule 33)
-- **State:** LE1 audited · LE2 audited · LE3 audited (nothing built; lane AUD1, 2026-11-20, offline)
+- **State:** LE1 Phase 1 built · LE2 Phase 1 built · LE3 Phase 1 built (audit lane AUD1; Phase 1 lane NAS1, 2026-11-20; Phase 2 not started)
 - **Lives in:** [research/76](../research/76-no-authored-shepard.md) (the audit table: 28 places; ME1 22, ME2 25, ME3 25);
   to build: core `core/ik/BasePose` (a still pose per skeleton and mesh, applied under the existing solvers), the writer
   stage `BasePose` and a published `AnimatedPose` in `engine/BonePose`, `[Body] basePose`, `mevr body base`; Phase 1's
@@ -1215,7 +1215,14 @@ These unblock the most: almost every other entry gets smaller once they land.
   him, no controllers).
 - **Waits for:** the owner's answers below (Q1-Q6, assumptions 1-2) for Phase 3; nothing for Phases 1 and 2. Lane ACT2 owns
   `src/game/SceneAction*` (Q5's change is theirs).
-- **Who:** nobody yet.
+- **Phase 1 (lane NAS1, 2026-11-20 night; research/76 section 8):** items 1-4 built on every game they apply to and checked in
+  the game: the sequels' held moments' arms the controllers' (FPC8's scene hands only `mevr convo headdrive arms blend|carry`),
+  the legs standing under the player in every held scene (ME1 too once a moment's view rejoins him, its own commit), the
+  player's own look-at chain composed at strength 0 in first person (ME1 too, its own commit) and the sequels' explore
+  start, stop and skid steps composed onto the run and the idle (`game/PoseCovers`, `engine/bone_pose`'s pose covers). Item 5
+  (ME2's cutscene stand-in): not seen drawn in the player's view, no hide built. Item 6 (Kasumi's first frame): the body under
+  the view from the first write. Item 6 of research/76 section 4 (scene actions' cancel) waits for Q5.
+- **Who:** Phase 1 lane NAS1 (done); Phase 2 nobody yet.
 
 ### Closed (checks only)
 

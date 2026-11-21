@@ -644,9 +644,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 72 | 71 | 57 | run 76, out 4, ungated 28, unreferenced 7, unbuilt 4 | 22 of 54 | 89 |
-| LE2 | halcyon-le2 | 72 | 61 | 54 | run 65, ready 8, out 15, ungated 25, unreferenced 2, unbuilt 4 | 48 of 54 | 4 |
-| LE3 | halcyon-le3 | 74 | 62 | 56 | run 64, ready 8, out 14, ungated 27, unreferenced 3, unbuilt 3 | 49 of 54 | 2 |
+| LE1 | halcyon-le1 | 72 | 71 | 57 | run 77, out 4, ungated 28, unreferenced 7, unbuilt 4 | 22 of 54 | 89 |
+| LE2 | halcyon-le2 | 72 | 61 | 54 | run 66, ready 8, out 15, ungated 25, unreferenced 2, unbuilt 4 | 48 of 54 | 4 |
+| LE3 | halcyon-le3 | 74 | 62 | 56 | run 65, ready 8, out 14, ungated 27, unreferenced 3, unbuilt 3 | 49 of 54 | 2 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -942,6 +942,7 @@ Helpers applied, in order:
 | `game/MenuPause` | run | run | run |
 | `game/OmniTool` | run | run | run |
 | `game/Player` | run | run | run |
+| `game/PoseCovers` | run | run | run |
 | `game/Posture` | run | run | run |
 | `game/PowerWheel` | run | run (ME1-only handles) | run (ME1-only handles) |
 | `game/Reflections` | run | run | run |
