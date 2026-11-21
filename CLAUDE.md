@@ -141,6 +141,13 @@ hand actions become the player's through scene actions (research/75, T54).
   mouse, trigger clicks, right stick scrolls). Our tab there, "VR hands" (`src/plugin/MevrMenuTab.cpp`),
   edits `[Hands]` and `[Squad] wheelStick` in our settings file (the mod re-reads it) and writes the arm-length
   sample (`[Arms] measureRequest` counter plus grip/head positions; `armLengthM` is shown if present).
+- **Per-eye depth for runtime reprojection** (lane DEP1, 2026-11-21, [research/78](research/78-depth-layer.md); a spike, off
+  by default: `[Stereo] submitDepth = 1`, file-only): with sharePass 5 each eye's scene depth is copied out of its render
+  (`DrawReplay`'s depth-clear tap, `RenderLevers`' eye-render tap), resampled onto the colour's grid into one depth swapchain
+  and chained as `XrCompositionLayerDepthInfoKHR` on the world layer's views, the range read off the engine's projection each
+  frame (`core/vr/DepthLayer`, `plugin/DepthLayer`, `[MEVR]` seams in xr_session.cpp); only plain on-foot Stereo 2 frames.
+  Logs `depth layer:`; snapshots `"depthLayer"`, `<stamp>-left-depth.png` and the alignment in `snapshots\depth\`. Not yet run
+  in the game (research/78 section 9).
 - **One seam vocabulary for the three renderers** (2026-11-16, research/trilogy-seams.md): a seam more than one renderer
   has is `MevrSeams::X` in `src/halcyon/MevrSeams.h` (one signature; implemented once in `plugin/Seams.cpp` where every game
   answers alike, else in that game's bridge); each tree's `mevr_bridge.h` holds only its own. A shared host module asks
