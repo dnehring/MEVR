@@ -6,6 +6,7 @@
 #include "engine/XrToUnreal.hpp"
 #include "game/ArmIk.hpp"
 #include "game/BodyCalibration.hpp"
+#include "game/BodyBase.hpp"
 #include "game/BodyScale.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/HandTargets.hpp"
@@ -43,6 +44,12 @@ std::string Command(std::string const& args) {
         std::string rest;
         std::getline(words, rest);
         return body_scale::Command(rest);
+    }
+    if (sub == "base") {
+        // `mevr body base [on|off|auto|status|relearn|legs animation|base]`: the player's base pose (research/76 Phase 2).
+        std::string rest;
+        std::getline(words, rest);
+        return body_base::Command(rest);
     }
     ue3::Object* const controller = player::Controller();
     ue3::Object* const pawn = controller != nullptr ? player::BioPawn(controller) : nullptr;

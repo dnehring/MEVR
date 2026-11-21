@@ -118,6 +118,7 @@
 #include "game/SquadContext.hpp"
 #include "game/SquadOrders.hpp"
 #include "game/SquadPlace.hpp"
+#include "game/BodyBase.hpp"
 #include "game/BodyScale.hpp"
 #include "game/Voice.hpp"
 #include "core/vr/Voice.hpp"
@@ -1502,6 +1503,7 @@ void PublishStatus() {
         full += ", \"sceneAction\": " + game::scene_action::Json();  // research/75-scene-actions.md
 #endif
         full += ", \"handContact\": " + game::hand_contact::StatusJson();
+        full += ", \"bodyBase\": " + game::body_base::StatusJson();
         full += ", \"hair\": " + game::hair::StatusJson();
         full += ", \"animDriver\": " + game::anim_driver::StatusJson();
         full += ", \"conversationExit\": " + game::conversation_exit::StatusJson();
@@ -1664,6 +1666,7 @@ void Heartbeat() {
         game::squad_orders::LogStats();
         game::squad_place::LogStats();
     game::body_scale::LogStats();
+    game::body_base::LogStats();
         game::conversation_world::LogStats();
         game::conversation_exit::LogStats();
         game::authored_moment::LogStats();
@@ -2284,6 +2287,7 @@ MEVR_MOD_API void MevrModShutdown() {
     game::squad_orders::Shutdown();
     game::squad_place::Shutdown();
     game::body_scale::Shutdown();
+    game::body_base::Shutdown();
     game::squad_ack::Shutdown();
     game::voice::Shutdown();
     game::vent::Shutdown();

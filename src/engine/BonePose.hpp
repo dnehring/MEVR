@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/ik/ArmPose.hpp"
+#include "core/ik/BasePose.hpp"
 #include "core/ik/BodyScale.hpp"
 #include "core/ik/Fingers.hpp"
 #include "core/ik/GoalStep.hpp"
@@ -212,6 +213,20 @@ struct StepStats {
 };
 StepStats GetStepStats();
 
+// The player's base pose (core/ik/BasePose; research/76 sections 3 and 9; the owner's rule of 2026-11-20): right after this call's
+// animated pose is sampled (AnimatedHead, AnimatedHands, AnimatedPose, UnscaledBody: every reader of "his animated" bones gets
+// the pose from before the base), each grouped bone takes the base's transform in its parent's frame by its group's weight
+// (ik::base_pose::Apply, the feet put back on the animated floor), and the torso, the legs, the arms and the fingers are solved
+// from there. Never Camera, God or what hangs off them (the groups say None). `capture`: this call's animated pose (each bone in
+// its parent's frame, before the base) goes to LatestBaseCapture() for the mod's learning.
+struct BasePose {
+    bool enabled = false;
+    std::vector<ik::base_pose::Group> groups;  // per bone (ik::base_pose::Classify)
+    ik::base_pose::Base base;
+    ik::base_pose::Weights weights;
+    bool capture = false;
+};
+
 struct Request {
     ue3::Object const* mesh = nullptr;  // the SkeletalMeshComponent: compared by address only, never dereferenced
     int boneCount = 0;
@@ -248,6 +263,7 @@ struct Request {
     // Where the goals were computed (GoalFrame, StepRule): without it the goals ride the component as before.
     GoalFrame frame;
     Contact contact;
+    BasePose basePose;
 };
 
 // What the writer did with Request::support on its last write.
@@ -482,6 +498,22 @@ struct WeaponPartStats {
 };
 WeaponPartStats GetWeaponPartStats();
 
+// The base pose's last write (Request::basePose enabled), within half a second.
+struct BaseSample {
+    ik::base_pose::Result result;
+    ik::base_pose::Weights weights;
+    std::uint64_t writes = 0;  // writes with the base applied since the hook went in
+};
+std::optional<BaseSample> LatestBase();
+// The latest capture (Request::basePose.capture): each bone in its parent's frame as the animation composed it.
+struct BaseCapture {
+    std::uint64_t serial = 0;  // + 1 per capture (0: none yet)
+    ue3::Object const* mesh = nullptr;
+    ik::base_pose::Base base;
+};
+// Game thread (copied).
+BaseCapture LatestBaseCapture();
+
 // LE1 only: false (logged) for other games or if the address isn't a function start.
 bool Install(hook::Context& init);
 // Removes the hook and waits (up to 200 ms, if `waitForCalls`) for calls still inside it. False
@@ -507,6 +539,15 @@ void LogStats();
 // (component space), from the last write within half a second. Moving the spine moves the head,
 // so whatever is anchored to the head must use this, or it would chase its own writes.
 std::optional<ik::Vec3> AnimatedHead();
+
+// The published mesh's whole pose as the animation (and the AnimTree's controls) left it, before any of our writes (the base pose
+// included), component space, from the last write within half a second. Readers of his animated bones use this (or AnimatedHead,
+// AnimatedHands, UnscaledBody), never the drawn SpaceBases, which hold our writes.
+struct Animated {
+    ue3::Object const* mesh = nullptr;
+    std::vector<ik::Transform> pose;
+};
+std::optional<Animated> AnimatedPose();
 
 // Both hand bones (Request::arms[side].chain.hand) as the animation and the AnimTree's controls left
 // them, before our writes (component space), from the last write within half a second.

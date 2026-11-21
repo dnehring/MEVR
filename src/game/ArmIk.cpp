@@ -18,6 +18,7 @@
 #include "game/CockpitProbe.hpp"
 #include "game/Fingers.hpp"
 #include "game/GunKick.hpp"
+#include "game/BodyBase.hpp"
 #include "game/HandContact.hpp"
 #include "game/HandCalibration.hpp"
 #include "engine/BodyBounds.hpp"
@@ -594,6 +595,7 @@ void Stop(std::string status) {
     engine::bone_pose::Clear();
     body_follow::Reset();
     fingers::Stop("arm IK isn't driving");
+    body_base::Idle();
     gSupportRequested = false;
     gLastBodyScale = {};  // nothing is written now: the pose is the animation's, unscaled
     gStatus = std::move(status);
@@ -1630,7 +1632,49 @@ void Drive(double deltaSeconds) {
             ? "the player's head drives Shepard's body in a held scene (his arms the scene's, retargeted onto his head by what they're near)"
             : "the player's head drives Shepard's body in a held scene (his arms the scene's animation)";
     }
+    // The player's base pose (research/76 Phase 2, game/body_base): the still pose under the solvers instead of the animation's.
+    auto const fillBase = [&]() {
+        body_base::Skeleton base;
+        base.asset = reinterpret_cast<std::uintptr_t>(info->asset);
+        base.names = &info->bones.names;
+        base.parents = &info->bones.parents;
+        if (info->torso && !info->torso->spine.empty()) {
+            int const bottom = info->torso->spine.front();
+            int const parent = bottom >= 0 ? info->bones.parents[static_cast<std::size_t>(bottom)] : -1;
+            if (parent >= 0 && info->bones.parents[static_cast<std::size_t>(parent)] >= 0 &&
+                ik::InSubtrees(info->bones.parents, std::vector<int>{parent}, info->cameraHooks).empty()) {
+                base.body = parent;  // LE1: Root (as the body follower's)
+            }
+        }
+        base.arms = {info->arms[kLeft], info->arms[kRight]};
+        base.legs = {info->legs[kLeft], info->legs[kRight]};
+        base.keep = info->cameraHooks;
+        body_base::Inputs in;
+        in.pawn = body->pawn;
+        in.deltaSeconds = deltaSeconds;
+        in.firstPerson = targets.anchor == hand_targets::Anchor::View;
+        in.crouched = posture::PhysicallyCrouched() || player::Crouched(body->pawn).value_or(false);
+        in.weaponKey = weapon::Key();
+        in.scene = scene.on || headDrives;
+        in.learnable = !view_anchor::Held() && !gOverlayMenu.open;
+        body_base::Fill(request, base, in);
+    };
     if (driven.empty()) {
+        // No tracked controllers in first person (research/76 Q6, the owner's (a), 2026-11-21): the torso under the view and the
+        // base pose's arms at the sides, never the animation's.
+        if (targets.source == hand_targets::Source::Controllers && targets.anchor == hand_targets::Anchor::View &&
+            request.torso.enabled && body_base::On()) {
+            request = menu_body::TorsoOnly(std::move(request));
+            fillBase();
+            if (request.basePose.enabled) {
+                gLastBodyScale = request.bodyScale;
+                gGunAimed = gGunAimedAndWritten = gSupportRequested = false;
+                fingers::Stop("no hand targets: the base pose's arms at the sides");
+                engine::bone_pose::Publish(std::move(request));
+                gStatus = "no hand targets: the torso under the view, the base pose's arms at the sides";
+                return;
+            }
+        }
         return Stop(std::format("no hand targets (source {})", hand_targets::Name(targets.source)));
     }
     gLastBodyScale = request.bodyScale;
@@ -1687,6 +1731,7 @@ void Drive(double deltaSeconds) {
         GetTickCount64());
     // The people near the player as capsules for the writer: the hands stop at their bodies (research/73).
     hand_contact::Fill(request, body->pawn, *worldToComponent, targets.anchor == hand_targets::Anchor::View);
+    fillBase();
     engine::bone_pose::Publish(std::move(request));
     gStatus = "driving: " + driven;
     gGunAimed = gunAimed;
@@ -1856,7 +1901,34 @@ std::string HandsJson() {
         return h->valid[s] ? std::format("{{\"fromGripM\": {:.2f}, \"inView\": {}}}", h->fromGripM[s], h->inView[s] ? "true" : "false")
                            : std::string("null");
     };
-    return std::format("{{\"firstPerson\": {}, \"left\": {}, \"right\": {}}}", FirstPerson() ? "true" : "false", side(kLeft), side(kRight));
+    // For the scene audit's authored-motion rule (research/76 section 3.4): the drawn chest (the top of the spine) in the drawn head
+    // bone's frame (component units), which no solve of ours changes (the torso turns the upper body rigidly), and each controller's
+    // grip in the head's axes (metres): with the player's head and hands still, a chest that moves against the head is authored.
+    std::string chest = "null";
+    std::string grips = "null";
+    if (auto const body = PlayerBody()) {
+        SkeletonInfo const* const info = Skeleton(body->mesh);
+        std::span<engine::skeleton::BoneAtom const> const bases = engine::skeleton::SpaceBases(body->mesh);
+        if (info != nullptr && info->torso && !info->torso->spine.empty() && info->head >= 0 &&
+            static_cast<int>(bases.size()) == info->boneCount) {
+            ik::Transform const head = engine::skeleton::ToTransform(bases[static_cast<std::size_t>(info->head)]);
+            ik::Transform const top = engine::skeleton::ToTransform(bases[static_cast<std::size_t>(info->torso->spine.back())]);
+            ik::Vec3 const c = ik::Apply(ik::Inverse(head), top.translation);
+            chest = std::format("[{:.2f}, {:.2f}, {:.2f}]", c.x, c.y, c.z);
+        }
+        vr::controllers::State const controllers = vr::controllers::Latest();
+        if (auto const frame = view_anchor::Current(); frame && controllers.active && controllers.left.gripValid && controllers.right.gripValid) {
+            XrPosef const& head = frame->head;
+            ik::Quat const toHead = ik::Conjugate({head.orientation.x, head.orientation.y, head.orientation.z, head.orientation.w});
+            auto inHead = [&](XrVector3f const& p) {
+                ik::Vec3 const v = ik::Rotate(toHead, {p.x - head.position.x, p.y - head.position.y, p.z - head.position.z});
+                return std::format("[{:.3f}, {:.3f}, {:.3f}]", v.x, v.y, v.z);
+            };
+            grips = std::format("[{}, {}]", inHead(controllers.left.grip.position), inHead(controllers.right.grip.position));
+        }
+    }
+    return std::format("{{\"firstPerson\": {}, \"left\": {}, \"right\": {}, \"chestInHead\": {}, \"gripsInHead\": {}}}",
+        FirstPerson() ? "true" : "false", side(kLeft), side(kRight), chest, grips);
 }
 
 std::string SceneHandsJson() {
