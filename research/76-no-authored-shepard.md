@@ -783,7 +783,9 @@ in the broken run. Conversations: ME3 1 to the screen by the rule (Khalisah), ME
 ## 11. Phase 3 items 15-16: seats and whole-body traversal, built (lane SEAT1, 2026-11-21)
 
 The owner's answers Q2 (a) and Q3 (a) of section 6. Commits: `1dbdf84a` (the shared rule, the base pose's seat frame, the
-traversal body, the sequels), `8ce5d9a2` (ME1's conversation world), `3b4e7fc0` (the head relative to the pawn's place, both).
+traversal body, the sequels), `8ce5d9a2` (ME1's conversation world), `3b4e7fc0` (the head relative to the pawn's place, both),
+`569dbb29` (traversal: only floor moves), `ef2d1441` (the vault's slide keeps its limit), `81ae4426` (arm IK drives a seat in a
+cinematic mode; the teleport guard), `922d415f` (the guard at 4 m; a second's quiet after a cut).
 
 ### 11.1 The seat rule: `cw::StepSeatPlace` (core/vr/ConversationWorld, `tests/ConversationWorldTests.cpp`)
 
@@ -803,6 +805,9 @@ down and got up: the view rode the animation. The new one moves nothing while he
 4. **Seated** (`Seated`): `cw::SeatedBody` true; his head 10 units over where it sat begins **getting up** (`GettingUp`; sitting
    back under half of that is `undone`).
 5. **The cut up** (`SeatCut::Up`): back at standing height and still (or 2.5 s there): the move back, a dip, `Standing`.
+6. **Guards** (both found on ME3's knock-out drink, 11.5): a head more than `maxFlatUnits` (400) flat from his place is no step (the
+   mesh not yet moved after a teleport under the black: one tick read 66 m and the first build moved the view 66.6 m); nothing new
+   begins within `cooldownS` (1 s) of a cut (the black move back to the bar read his head down and up for half a second).
 
 `cw::SeatScale(eyeM, unitsPerMeter, standAboveFloor)`: the player's standing eye (the host's `view.stageEyeM`: the floor lock's eye;
 for a seated play position, research/25 section 11, the standing reference plus the live motion) over his standing head above the
@@ -825,7 +830,8 @@ eye). So the view lands at the player's own seated eye height: his seated head h
   spine alone leans and twists his head to the player's (mode `first person: seated (the seat's frame; ...)`).
 - `game/ArmIk`: a seat (`seatCapture || seatedBody`) keeps the view's frame (the anchor's first person) on every game: on the
   sequels the sit-down's head 0.4-0.5 m under the standing view would have crossed the 75-unit third-person threshold and handed
-  the body to the animation.
+  the body to the animation. And `OnFoot()` admits a seat: the head drive stands down while he sits, so in a moment's cinematic
+  mode (8) arm IK had stopped (`arm IK: not on foot`) and the seated body was the animation's, under the old rule too.
 - Console (every game): `mevr convo seat [place|follow]` (follow: the old rule for the session, the broken run); the status names
   the phase, the seats and the view's moves. Logs `convo: ... Shepard sits down ...: the view stays until he is in his seat`,
   `... Shepard is in his seat ...: the view goes down in one move under a dip (D m, Z m down, scale S); his body takes the seat's
@@ -845,13 +851,66 @@ build of d60bd090, non-debug sections): 213 identical; `ArmIk`, `BasePose`, `Bod
   its view's hand-back; ME3's staged requests, off by default), and `mevr body base traversal on` (the default; `off` the broken run).
 - Through it: arm IK keeps the view's frame (section 7.9's C1 for traversal: the vault's pose carried his animated head 75-104 units
   from the view for 0.7 s and the anchor handed the whole body back to the animation); `game/BodyBase` gives the base's legs whatever
-  the root motion's speed (weight eased at 20 a second); the body follower's slide has no limit (the move's root-motion steps of
-  1.1-1.5 m); arm IK tucks both legs toward the pawn's floor: `Leg::stand` with **`Leg::floorZ`** (new, engine/bone_pose: the floor
+  the root motion's speed (weight eased at 20 a second); the body follower's slide keeps its on-foot limit (below); arm IK tucks both legs toward the pawn's floor: `Leg::stand` with **`Leg::floorZ`** (new, engine/bone_pose: the floor
   in component space, `player::FloorLockSample().floorZ` under the view; the ankle at `floorZ + floorUp`, never above 0.35 of the
   leg under the hip). The view stays the traversal module's (level by the floor lock's `MoveHold`); the custom action, its root
   motion and its end notify (`BodyStanceAnimEndNotification`) are the game's, untouched.
 - Log `body base: a traversal move: the base body through it, the legs tucked toward the pawn's floor` and `... is over`; the
   heartbeat counts the ticks (`N in a traversal move`).
+- **The slide keeps its on-foot limit** (`ef2d1441`): with no limit the landing's 1.1 m root-motion drop bent the body 30 units
+  against the head for 10 frames, with the limit 21 (as with the switch off).
 - ME3's ladders: `game/Le3Traversal`'s ladder request is staged and off by default (research/le3-traversal-adapter.md "Exact
   protected native probe": never run), and no ladder is in reach of the fixtures' saves; the same `TraversalBody()` covers it once a
   ladder runs (`traversal::FloorMoving()` delegates to Le3Traversal; its rolls are left out).
+
+### 11.5 In the game (fake headset)
+
+**ME2, the vault** (stretch `%LOCALAPPDATA%\MEVR\sessions\20261121-040127-153-LE2-seat1-le2`, Save 4, `vault.ps1 -Runs 2 -Holster
+-Snapshots`, then by hand `mevr traversal place CoverLink_10 0 0.25` + `mevr traversal go` under a replayed head pitched down,
+`mevr camera trace 5 vault-<on|off>`; restored, 0 differences):
+
+- Two vaults by the double A (`vault-040245`): `body base: a traversal move: the base body through it ...` at the custom action's start
+  and `... is over` at its end (66 of 254 ticks in a traversal move), `torso: ... (first person: the base body through a traversal
+  move) ... body slid 0.38 m; Shepard's head 0.01 m from the head's pivot`; both wrists within 0.15 m of the controllers in 157 of 157
+  and 162 of 162 ticks (max 0.09 m); the vault 0.84 s, the pawn 2.24 m on and 1.12 m up, the view level (camera bob 0.008 m).
+- **The anchor no longer handed the vault to the animation on today's main, with or without this lane** (no `body anchor: third
+  person` during any vault, switch on or off): since the floor lock's `MoveHold` (research/le2-traversal.md, 2026-11-16) the view's
+  height is the player's and only the flat distance counts. So Phase 2's base already covered the upper body through the vault, and
+  this lane's path adds the forced base legs, the explicit tuck and the mode; the measured difference is small.
+- Camera traces through a vault (`%LOCALAPPDATA%\MEVR\camera-trace-2026-11-21_04-05-45-vault-on.csv`, `04-06-22-vault-off`,
+  `04-09-18-vault-on` with the slide's limit): the chest, neck and collars against the head **constant to 0.1 units through the climb**
+  (pelvis to head (0.9, -66.8), chest to head (-2.5, -26.5) units in every row from the start to the top: the base, no animated bone);
+  the ankles tucked from 92 to 22 units under the pelvis (switch on and off alike: off, `crouchBody`'s lift does the same tuck); and
+  **one transient of 10 rows (0.1 s) at the landing step** (the pawn drops 1.12 m in three frames): the pelvis 0.2-0.3 m toward the
+  head, the chest bent (extent 21 units with the slide's limit, 30 without it, 21 with the switch off). `skeleton-audit.py --still`
+  reports AUTHORED MOTION over the stretch because it judges the tuck and that transient against the head; neither is an animated
+  bone. **Left:** the landing's transient (the body follower against a 1.1 m drop in three frames).
+- Snapshots mid-vault (the game paused 0.4 s in, `mevr traversal pause 0.4`): `2026-11-21_04-05-27-719` (switch on) and `04-06-05-912`
+  (off), 45 degrees down: both forearms on the controllers over the barrier, the same picture; `04-10-15-903`, 75 degrees down: the
+  chest and both arms whole over the barrier.
+- **No ME2 seat was reached**: none of the FPC lanes' ME2 fixtures seats Shepard (Kasumi's bar leans him on the counter; Tali's
+  reintroduction is a cutscene stand-in).
+
+**ME3, Purgatory's knock-out drink** (stretch `...\20261121-041134-702-LE3-seat1-le3`, John_12's Save_0090, `mevr convo pick 3` to
+Purgatory, `conversation-world.ps1 -Game LE3 -Start fire:Engine.SequenceOp:Drinking.SeqAct_Teleport_0 -StartInput 0 -Hands chest
+-Stances -Pitch -20` with `mevr action off`, 5 s on foot between fires; restored, 0 differences). The third drink of a series is the
+knock-out: the game's black moves Shepard 81.66 m to a corridor by the docks, where he **wakes sitting on the floor** (the "booth" of
+research/75 section 6 is this floor seat), 19 s, then back 10 m and up.
+
+- The first build (before `81ae4426`) took the seat from a stale head (`the view goes down ... 66.60 m`), and arm IK stopped in the
+  cinematic mode (`arm IK: not on foot`): both fixed.
+- After the fixes (`convo-k31-044853`, moment 3): `under the game's fade to black the script moved Shepard 81.66 m: the view goes with
+  him`, `Shepard sits down (his head 0.62 m above his place, 0.77 m standing): the view stays until he is in his seat`, 0.56 s later
+  **`Shepard is in his seat (his head -0.18 m above his place): the view goes down in one move under a dip (0.98 m, 0.96 m down, scale
+  1.06); his body takes the seat's frame (seat 1)`**, `body base: seat 0x30001: the hips and legs hold the frame the game sat him in
+  (the call's pose this tick)`; 19 s seated; at the black move back `Shepard gets up`, 0.58 s later **`Shepard is up ...: the view goes
+  up in one move under a dip (0.97 m, 0.95 m up, scale 1.00); his body stands again`**. The log then flickered `sits down` / `stood up
+  again` for 0.4 s (no cut, nothing moved): the cooldown (`922d415f`, unit-tested) is built for it, not rerun in the game.
+  `findings: 0` over 21 records from above.
+- Snapshot `2026-11-21_04-49-28-679-left.png` (seated, the head 20 degrees down): first person at floor height in the corridor,
+  **Shepard's legs stretched out in front, still (the seat's frame), both hands on the controllers**, Mordin by the door;
+  `04-49-23-646` and `04-49-37-557` the same seat.
+- Drinks 1 and 2 of that series (`convo-k21-044647`, `convo-k22-044744`): held, 0 findings, no seat.
+- **Moments this lane:** ME3 about 19 held (drinks and three knock-outs over two loads and two hot reloads; the module's counters reset
+  at each), 2 not from the player's view (fires within 3 s of a moment's end), 0 to the 3D screen. ME2 0 (the vault only).
+- **ME3's ladders:** not run (no fixture; 11.4).
