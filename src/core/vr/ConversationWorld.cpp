@@ -1585,7 +1585,7 @@ char const* Name(HeadDriveChange change) {
 }
 
 double LegsStandWanted(LegsStandFacts const& facts) {
-    if (!facts.viewAway || facts.seated || facts.walking) {
+    if (!(facts.viewAway || facts.withHim) || facts.seated || facts.walking) {
         return 0.0;
     }
     double const speed = std::isfinite(facts.viewSpeedUps) ? facts.viewSpeedUps : 0.0;

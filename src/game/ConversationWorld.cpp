@@ -7629,7 +7629,14 @@ BodyAwayState BodyAway() {
     // had him, up to 5.7 m from the player, for the whole hearing and the two conversations after it (the owner's session,
     // research/69 "The body that stayed at the mark").
     bool const scene = gC.detached || (gC.on && gInWorld && !gBodyAwayOldRule);
+    bool const seated = gSeat.on || gSeat.following;
     if (!gSettings.bodyWithPlayer || !gC.world || !scene || (gMoment.on && gMoment.provisional)) {
+        // A moment whose view rejoined him (the head drive, the view with him): his legs stand under the player too (the owner's
+        // rule, 2026-11-20: Shepard's authored animation never plays on the body the player is; research/76 Phase 1 item 2). Before,
+        // they kept the matinee's legs once the view joined him.
+        if (away.headDrives && gSettings.legsStand) {
+            away.legsStand = cw::LegsStandWanted({.withHim = true, .seated = seated}) * gLegsStand;
+        }
         return away;
     }
     ue3::Object* const controller = player::Controller();
@@ -7640,7 +7647,7 @@ BodyAwayState BodyAway() {
     }
     away.on = true;
     away.riseUnits = gC.detached ? gC.detachedAt.z - at->z : 0.0;  // (at the mark, or walked with the pawn: the pawn's floor)
-    away.legsStand = gSettings.legsStand && !gSeat.on && !gSeat.following ? gLegsStand : 0.0;  // seated: the seat's legs
+    away.legsStand = gSettings.legsStand && !seated ? gLegsStand : 0.0;  // seated: the seat's legs
     return away;
 #endif
 }
@@ -8498,6 +8505,14 @@ std::string Command(std::string const& rest) {
         }
         return verb == "hide" ? std::format("convo: hide {}: {}", what, flag ? "on (hidden while a scene plays in the world)" : "off")
                               : std::format("convo: the on-foot near plane kept from the eyes: {}", flag ? "off (the director's drawn)" : "on");
+    }
+    if (verb == "legs") {
+        // `mevr convo legs [on|off]`: the legs standing under the player in held scenes (the rule); off is the broken run.
+        std::string w;
+        words >> w;
+        if (w == "on" || w == "off") arm_ik::SetSceneLegs(w == "on");
+        return std::format("convo: the legs stand under the player in held scenes: {} (now {:.2f})",
+            arm_ik::SceneLegsOn() ? "on (the rule)" : "off (the broken run: the scene's animated legs)", BodyAway().legsStand);
     }
     if (verb == "headdrive") {
         // `mevr convo headdrive [on|off|auto]`: the player's head drives Shepard in a held scene (on by rule); off is the old rule's

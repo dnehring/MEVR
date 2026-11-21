@@ -291,6 +291,11 @@ int RunHeadDriveTests() {
         CHECK(cw::LegsStandWanted({.viewAway = true, .viewSpeedUps = 37.5}) == 0.5);
         CHECK(cw::LegsStandWanted({.viewAway = true, .viewSpeedUps = 80.0}) == 0.0);
         CHECK(cw::LegsStandWanted({.viewAway = true, .viewSpeedUps = std::numeric_limits<double>::quiet_NaN()}) == 1.0);
+        // ME1's bug: a moment whose view rejoined him (the head drive, the view with him) kept the matinee's legs. The rule stands
+        // them there too, seated aside.
+        CHECK(cw::LegsStandWanted({.withHim = true}) == 1.0);
+        CHECK(cw::LegsStandWanted({.withHim = true, .seated = true}) == 0.0);
+        CHECK(cw::LegsStandWanted({.withHim = true, .walking = true}) == 0.0);
         // Eased: a quarter of a second from one to the other.
         double legs = 0.0;
         for (int i = 0; i < 10; ++i) legs = cw::StepLegsStand(legs, 1.0, 0.0125);
