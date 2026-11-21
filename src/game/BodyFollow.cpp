@@ -438,10 +438,9 @@ bool Fill(hand_targets::Targets const& targets, ik::Affine const& worldToCompone
             goal.maxBodyShift = 0.0;
             gLast.mode = "first person: seated (the seat's frame; the spine leans his head to the player's)";
         }
-        // A native traversal move (ME2's vault, research/76 Q3 (a), section 11.4): the base body under the level view however far
-        // the move's root motion carries the pawn from it (it stepped 1.1-1.5 m at a time, past the on-foot slide's limit).
+        // A native traversal move (ME2's vault, research/76 Q3 (a), section 11.4): the mode named for the log. The slide keeps its
+        // on-foot limit: without it the landing's 1.1 m root-motion drop bent the body 30 units against the head, 21 with it.
         if (body_base::TraversalBody()) {
-            goal.maxBodyShift = 1e12;
             gLast.mode = "first person: the base body through a traversal move";
         }
     } else if (firstPerson) {
