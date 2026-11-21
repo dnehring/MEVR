@@ -770,3 +770,15 @@ out of this save's reach: a later run there checks that the guard counts it.
 **Builds and tests** (lane DEP5): `build-trilogy` and `build-mono` (configured with LE2 and LE3 too) build at /W4 /WX; ctest
 85 of 85 on both (`mevr-le2-control-negative` failed once at -j 4 under the build's load, then passed alone and in a -j 2 rerun);
 `mevr-le3-render-levers-table-tests` checks ME3's `depthTapsVerified`, its two RVAs and the view offsets.
+
+**ME3, the first run** (2026-11-21 13:55, main 3d841c31's development build, `prep.ps1 -Game LE3 -RendererPreview
+-SubmitDepth`, John_12's Save_0090; restored with 0 differences). Save_0090 opens into the docking officer's call, which holds
+`load.ps1` to its timeout; `mevr convo pick 3` then reached game mode 0 in the Citadel hub's docking airlock (a small room).
+`render levers: the depth layer's taps are hooked on LE3`; the extension enabled; `the scene's clears arrive on the immediate
+context`; the scene depth `3072x2216 fmt 44`, the backbuffer's size (not taller here, no MSAA warning); `the left eye's depth
+is render 0's, the right's render 1's`; on foot `869 of 869 frames with depth`, `pairs: latched 869, submitted 869, no left 0,
+no right render 0, sequence mismatch 0`, `another renderer 0`; the same forward epsilon range as ME1 and ME2 (`P[10]
+0.9990000 P[14] -9.9899998`, nearZ 0.1 m, round trip 0.99%); the resample pass 0.091 ms and two copies 0.050 ms a frame.
+During the call (the 3D screen) 0 frames with depth. Values 0.944..0.961 (everything 1.8-2.6 m away: the airlock's walls).
+Alignment `best shift (0, 0)` in both eyes on the six hands and head-turn snapshots; the three still ones faced a flat wall
+(0 depth edges, alignment not measurable). The depth shows the airlock's wall, door frame, rail and floor.
