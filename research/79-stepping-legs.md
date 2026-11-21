@@ -345,6 +345,11 @@ can't show them on ME3; LE1's spectator camera (research/49, `mevr spectator`, a
 
 ## 7. Left
 
+- **The run's last centimetres** (section 6.4): a planted ankle up to 10-14 units over its floor for a few ticks at a run and a
+  strafe (p95 2-5): the reach is computed from the hips a tick old, and a foot landing near the reach's edge as the body speeds up
+  is briefly past it. A reach share under 0.9, or the drop's cap scaling with speed, would take the rest.
+- **The hips' facing from the thighs**: the stepper's yaw is across the drawn thighs, which on ME3's base stance sits about 12
+  degrees off the torso's facing; the feet's rest places turn with it. Small; a facing learned with the base pose would remove it.
 - **The hips' drop** (section 6.1): up to 15 cm at a walk's double support (straight base legs). Alternatives if the headset finds it
   too crouched: a shorter stride (`stepBaseM`/`stepPerMps`), the pelvis turning with the stepping leg (a person's pelvic rotation
   adds reach), or a slightly bent standing frame for the steps.
