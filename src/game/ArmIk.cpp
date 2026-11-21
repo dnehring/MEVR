@@ -20,6 +20,7 @@
 #include "game/GunKick.hpp"
 #include "game/BodyBase.hpp"
 #include "game/HandContact.hpp"
+#include "game/HandsTrace.hpp"
 #include "game/HandCalibration.hpp"
 #include "engine/BodyBounds.hpp"
 #include "engine/BonePose.hpp"
@@ -1790,6 +1791,15 @@ void Drive(double deltaSeconds) {
     // The people near the player as capsules for the writer: the hands stop at their bodies (research/73).
     hand_contact::Fill(request, body->pawn, *worldToComponent, targets.anchor == hand_targets::Anchor::View);
     fillBase();
+    if (hands_trace::Running()) {  // `mevr armik trace` (research/84): the goals this frame will draw
+        std::array<std::optional<ik::Vec3>, 2> wrists;
+        std::array<int, 2> bones{-1, -1};
+        for (int side : {kLeft, kRight}) {
+            if (arms[side]) bones[side] = arms[side]->hand;
+            if (request.arms[side].target == engine::bone_pose::Target::Component) wrists[side] = request.arms[side].wrist;
+        }
+        hands_trace::NoteGoals(mesh, bones, componentToWorld, targets.body, wrists);
+    }
     engine::bone_pose::Publish(std::move(request));
     gStatus = "driving: " + driven;
     gGunAimed = gunAimed;
@@ -1812,6 +1822,10 @@ void Tick(float deltaSeconds, OverlayMenu const& menu) {
     bool const written = writes != gLastWrites;
     gLastWrites = writes;
     gGunAimed = false;
+    if (hands_trace::Running()) {  // the frame just drawn, before this tick's goals (research/84)
+        auto const body = PlayerBody();
+        hands_trace::Tick(body ? body->mesh : nullptr, deltaSeconds);
+    }
     if (!gEnabled) {
         gGunAimedAndWritten = false;
         if (engine::bone_pose::Installed() && cockpit_probe::FixedSeatPoseActive()) {
@@ -2079,8 +2093,13 @@ std::string Command(std::string const& args) {
     std::string rule;
     words >> verb >> rule;
     namespace bp = engine::bone_pose;
+    if (verb == "trace") {  // `mevr armik trace <seconds> [label]` (research/84)
+        std::string rest;
+        std::getline(words, rest);
+        return hands_trace::Command(rule + rest);
+    }
     if (verb != "step") {
-        return "usage: mevr armik step [off|camera] [units]";
+        return "usage: mevr armik step [off|camera] [units] | trace <seconds> [label]";
     }
     bp::StepSettings settings = bp::GetStepSettings();
     if (!rule.empty()) {
@@ -2107,6 +2126,7 @@ std::string Command(std::string const& args) {
 
 void Shutdown() {
     gMenuBody.Clear();
+    hands_trace::Shutdown();
     gBodyTrackingSpace.reset();
     hand_targets::ResetTracking();
     gOverlayMenu = {};

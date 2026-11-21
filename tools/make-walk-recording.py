@@ -11,7 +11,7 @@ keeping the run (research/29 "The legs keep the run"): replay it with its inputs
         [--plan forward:14,stand:600] [--hands chest|view|sides] [--hand-yaw DEG] [--fire EVERY[:HOLD]] [--crouch-drop M]
         [--lean-drop M] [--lean-forward M] [--reach-drop M] [--reach-forward M] [--reach-hand AHEAD,DOWN]
         [--stand-eye M] [--ease S] [--step-right M] [--step-forward M]
-        [--tracking both|left|right|none]
+        [--tracking both|left|right|none] [--sweep HZ[:M]]
     tools/replay.ps1 -Path out.mevrrec -Loop -Inputs
 
 segment: seconds per stick direction (default 3). --yaw: the head (and the hands) turned DEG degrees right in the room.
@@ -31,6 +31,8 @@ the eyes, 0.25 m ahead and 0.09 m to each side: 0.28 m from the eyes, inside [Ha
 sit on the controllers unscaled by the arm-length calibration; the wrists, 7 cm behind the grips, 24 degrees down and 27 to
 the side), or sides (0.62 m under the eyes, 0.24 m to each side, 0.02 m ahead: the arms down at the sides, out of a look
 straight down at the feet; the stepping legs' snapshots, research/79 section 6.4). At 0.40 m ahead the hands were reach-scaled 0.16 m low, cut off at the snapshot's bottom edge (2026-11-13).
+--sweep HZ[:M]: both hands swept left and right together at HZ, M metres end to end (default 0.30), along the head's flat
+right axis, a sine of the recording's time (the hands' stutter while walking, research/84).
 --tracking: which controllers have valid grip/aim poses (default both); none clears the recording's controller-active
 flag while retaining the recorded head. The current replay adapter forces active=true while replaying, so none tests
 invalid grips/aims; stop replay to test genuinely inactive controllers on the null headset. Use without replay -Inputs
@@ -154,7 +156,10 @@ def main():
     taken = {i + 1 for i, a in enumerate(sys.argv) if a in ("--yaw", "--pitch", "--eye-height", "--stick", "--plan", "--hands", "--hand-yaw", "--fire",
                                                              "--crouch-drop", "--lean-drop", "--lean-forward", "--tracking",
                                                              "--reach-drop", "--reach-forward", "--reach-hand", "--stand-eye", "--ease",
-                                                             "--step-right", "--step-forward")}
+                                                             "--step-right", "--step-forward", "--sweep")}
+    sweep_text = sys.argv[sys.argv.index("--sweep") + 1] if "--sweep" in sys.argv else ""
+    sweep_hz = float(sweep_text.split(":")[0]) if sweep_text else 0.0
+    sweep_m = float(sweep_text.split(":")[1]) if ":" in sweep_text else 0.30
     args = [a for i, a in enumerate(sys.argv) if i > 0 and not a.startswith("--") and i not in taken]
     if not args:
         print(__doc__)
@@ -249,6 +254,10 @@ def main():
                     aim_pitch = float(fields[2]) if len(fields) > 2 else 0.0
                     hand = (*head_orientation(yaw + hand_yaw + float(fields[1]), aim_pitch), *right_hand[4:])
             e0, e1, lh, rh = lowered(eyes[0]), lowered(eyes[1]), lowered(left_hand), lowered(hand)
+            if sweep_hz > 0.0:  # both hands swept left and right together (research/84: the stutter while walking)
+                dx = 0.5 * sweep_m * math.sin(2.0 * math.pi * sweep_hz * t)
+                lh = (*lh[:4], lh[4] + dx * right[0], lh[5], lh[6] + dx * right[2])
+                rh = (*rh[:4], rh[4] + dx * right[0], rh[5], rh[6] + dx * right[2])
             if w > 0.0:  # the right hand out toward the person
                 rh = (*nlerp(rh[:4], reach_hand[:4], w), *(a + (b - a) * w for a, b in zip(rh[4:], reach_hand[4:])))
             flags = (0 if live_head else 1) | (0 if tracking == "none" else 2)
@@ -267,7 +276,8 @@ def main():
           f"; tracking {tracking}{', live runtime head' if live_head else ''}{', right grip held' if grip else ''}{f', right hand turned {hand_yaw:g}' if hand_yaw else ''}"
           f"{f', trigger {fire_hold:g} s every {fire_every:g} s' if fire_every else ''}"
           f"{f', eyes {stand_eye:g} m over the floor standing (v2 floor samples)' if floor_payload else ''}"
-          f"{f', segments eased in over {ease:g} s' if ease > 0 else ''}")
+          f"{f', segments eased in over {ease:g} s' if ease > 0 else ''}"
+          f"{f', hands swept {sweep_m:g} m at {sweep_hz:g} Hz' if sweep_hz > 0 else ''}")
     return 0
 
 
