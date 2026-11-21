@@ -259,6 +259,7 @@ the eyes.
 ## 7. The design, so the stage drops in (questions 5 and 6)
 
 Everything below works without NVIDIA's files. Steps 7.2-7.4 could be built now. 7.5 waits for section 6.
+AMD's temporal upscaler (FSR 2.2/3.1) would share 7.2 and 7.3 and add a per-eye jitter seam: [research/83](83-fsr3-temporal-upscale.md).
 
 ### 7.1 Where the stage sits
 
