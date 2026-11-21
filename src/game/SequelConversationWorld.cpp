@@ -1371,7 +1371,7 @@ void StepSeatTick(ue3::Object* pawn, std::uint64_t now) {
     if (!at || !head) return;
     double const h = head->z - at->z;
     if (!gSeatFollow) {
-        gCutSerial += SeatPlaceTick(gC.seatPlace, pawn, *head, h, dt, gC.eyeOffset, "conversation", gC.serial);
+        gCutSerial += SeatPlaceTick(gC.seatPlace, pawn, ik::Vec3{head->x - at->x, head->y - at->y, head->z - at->z}, h, dt, gC.eyeOffset, "conversation", gC.serial);
         return;
     }
     cw::SeatStep const step = cw::StepSeat(gC.seat, cw::Vec3{head->x, head->y, head->z}, h,
@@ -2459,7 +2459,7 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
         gM.seatMs = now;
         if (apart < 40.0 || SeatHolding(gM.seat, gM.seatPlace)) {
             if (std::optional<ik::Vec3> const head = ShepardSceneHead(pawn); head && !gSeatFollow) {
-                gCutSerial += SeatPlaceTick(gM.seatPlace, pawn, *head, head->z - at->z, seatDt, gM.eyeOffset, "moment", gM.serial);
+                gCutSerial += SeatPlaceTick(gM.seatPlace, pawn, ik::Vec3{head->x - at->x, head->y - at->y, head->z - at->z}, head->z - at->z, seatDt, gM.eyeOffset, "moment", gM.serial);
             } else if (head) {
                 double const h = head->z - at->z;
                 cw::SeatStep const step = cw::StepSeat(gM.seat, cw::Vec3{head->x, head->y, head->z}, h,

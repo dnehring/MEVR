@@ -943,6 +943,8 @@ SeatStep StepSeat(SeatState& state, Vec3 const& head, double headAbovePlaceUnits
 // Getting up is the same back: his head `riseUnits` above where it sat begins it, back at standing height (`upAgainUnits` under
 // it, `standUnits` without a sample) and still (or `maxWaitS` there) is SeatCut::Up by `scale` times his head's move since the
 // seat. A sit-down he stands up from before it settles, or a rise he sits back from, moves nothing. A crouch is never a seat.
+// `head` is his head relative to his pawn's place (head minus Location): a teleport under the game's black, a ride or a stage's
+// placement between his standing and his seat moves the view by its own rule, never twice.
 struct SeatPlaceLimits {
     double standUnits = 70.0;
     double sitUnits = 62.0;

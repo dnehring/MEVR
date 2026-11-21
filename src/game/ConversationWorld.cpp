@@ -6762,7 +6762,7 @@ void StepSeat(ue3::Object* pawn, double dt) {
     double const scale = gSeatPlace.haveStand
         ? cw::SeatScale(view.valid ? view.stageEyeM : 0.0, kUnitsPerMeter, gSeatPlace.standUnits + half) : 1.0;
     cw::SeatPhase const was = gSeatPlace.phase;
-    cw::SeatPlaceStep const step = cw::StepSeatPlace(gSeatPlace, {head->at.x, head->at.y, head->at.z}, h, crouched, dt, scale);
+    cw::SeatPlaceStep const step = cw::StepSeatPlace(gSeatPlace, {head->at.x - at->x, head->at.y - at->y, head->at.z - at->z}, h, crouched, dt, scale);
     if (step.began) {
         bool const down = gSeatPlace.phase == cw::SeatPhase::SittingDown;
         log::Info("convo: at {:.1f} s Shepard {} (his head {:.2f} m above his place{}): the view stays until he is {}", Seconds(),
