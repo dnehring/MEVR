@@ -133,6 +133,10 @@ def feet(path, low_cm=3.0):
     print(f'== {label_of(path)} (feet in the world): {span:.1f} s, the pawn up to {speed:.0f} u/s')
 
     def world(r, bone):
+        # The trace's own world columns (game/CameraProbe since research/79), else the pawn's place and yaw (a guess: the mesh
+        # may be turned against the pawn).
+        if number(r, 'w' + bone + 'X') is not None:
+            return (number(r, 'w' + bone + 'X'), number(r, 'w' + bone + 'Y'), number(r, 'w' + bone + 'Z'))
         x, y, z = number(r, bone + 'X'), number(r, bone + 'Y'), number(r, bone + 'Z')
         if x is None or y is None or z is None:
             return None
@@ -141,13 +145,14 @@ def feet(path, low_cm=3.0):
         return (number(r, 'pawnX') + x * c - y * s, number(r, 'pawnY') + x * s + y * c, number(r, 'pawnZ') + z)
 
     for bone in ('LeftAnkle', 'RightAnkle'):
-        points = [(float(r['t']), world(r, bone), world(r, 'Pelvis')) for r in rows]
+        points = [(float(r['t']), world(r, bone), world(r, 'Pelvis'), number(r, 'pawnZ')) for r in rows]
         points = [p for p in points if p[1] is not None and p[2] is not None]
         if len(points) < 10:
             print(f'   {bone:10s} not traced')
             continue
-        lowest = min(p[1][2] for p in points)
-        down = [p[1][2] - lowest <= low_cm for p in points]
+        # Down: the ankle within low_cm of its lowest height over the pawn's (the pawn follows the floor up and down a slope).
+        lowest = min(p[1][2] - p[3] for p in points)
+        down = [p[1][2] - p[3] - lowest <= low_cm for p in points]
         slide, slid_time, lifts, worst = 0.0, 0.0, 0, 0.0
         run_start = None
         for i in range(1, len(points)):
@@ -163,7 +168,7 @@ def feet(path, low_cm=3.0):
             if down[i - 1] and not down[i]:
                 lifts += 1
         lag = max(math.hypot(p[1][0] - p[2][0], p[1][1] - p[2][1]) for p in points)
-        rise = max(p[1][2] for p in points) - lowest
+        rise = max(p[1][2] - p[3] for p in points) - lowest
         rate = slide / slid_time if slid_time > 0 else 0.0
         print(f'   {bone:10s} down {sum(down) / len(down) * 100:3.0f}% of the trace, slid {slide:6.1f} cm while down ({rate:5.1f} cm/s; '
               f'one stance at most {worst:5.1f} cm), {lifts} lift-offs ({lifts / span:4.2f}/s), up to {rise:4.1f} cm high, '

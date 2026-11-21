@@ -392,6 +392,20 @@ void TestLegGoal() {
         CHECK(std::abs(pitched->wrist.z - 11.0) < 1e-9);
     }
     CHECK(!st::StepLegGoal(pose, parents, ArmChain{0, 1, 7}, {}, {1.0, 0.0, 0.0}, 0.0, 0.0, body).has_value());
+
+    // The straight leg's reach (StepDrop): a hip 90 over the floor, a leg of 40.05 + 41.05; under the hip nothing to drop, 30 ahead
+    // the hip comes down until the ankle is within 0.99 of the leg.
+    std::vector<ArmChain> const legs{leg};
+    double const length = Length(pose[1].translation - pose[0].translation) + Length(pose[2].translation - pose[1].translation);
+    std::vector<Vec3> under{Vec3{0.0, 10.0, 90.0 - 0.95 * length}};
+    CHECK(st::StepDrop(pose, legs, under, {0.0, 0.0, 1.0}, 20.0) == 0.0);
+    std::vector<Vec3> ahead{Vec3{30.0, 10.0, 90.0 - 0.99 * length}};
+    double const drop = st::StepDrop(pose, legs, ahead, {0.0, 0.0, 1.0}, 20.0);
+    Vec3 const hip{0.0, 10.0, 90.0 - drop};
+    CHECK(drop > 1.0 && std::abs(Length(ahead[0] - hip) - 0.99 * length) < 1e-6);
+    CHECK(st::StepDrop(pose, legs, ahead, {0.0, 0.0, 1.0}, 2.0) == 2.0);  // capped
+    std::vector<Vec3> across{Vec3{500.0, 10.0, 0.0}};
+    CHECK(st::StepDrop(pose, legs, across, {0.0, 0.0, 1.0}, 7.0) == 7.0);  // out of reach across: all of it
 }
 
 } // namespace

@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -43,6 +44,7 @@ ue3::ClassRef gPawnClass{"Engine.Pawn", ue3::kEveryGame};
 
 constexpr bool kDefaultOn = true;  // [Body] basePose without the key: on, the owner's rule, measured on all three games (research/76 9.6)
 constexpr double kStillSpeed = 5.0;  // units a second: learning only standing still
+constexpr double kStepDropM = 0.15;  // the stepping legs: how far the body may come down for the feet's reach (research/79)
 // A learned frame: 10 calls in a row within 0.3 units and 1.5 degrees of the one before (StillPose), within 3 s.
 constexpr ik::StillPose::Limits kLearn{0.3, 1.5, 10, 3.0};
 
@@ -281,7 +283,55 @@ struct Steps {
     std::string why = "off";
     double legLength = 0.0;
     double width = 0.0;
+    // `mevr body base steps trace <s>`: each tick's inputs and feet to %LOCALAPPDATA%\MEVR\steps-trace-<stamp>.csv.
+    std::FILE* trace = nullptr;
+    std::uint64_t traceUntilMs = 0;
+    std::uint64_t traceStartMs = 0;
+    std::string tracePath;
 } gSteps;
+
+void TraceRow(st::Inputs const& in, st::Output const& out, ik::Vec3 const& mid) {
+    if (gSteps.trace == nullptr) return;
+    std::uint64_t const now = GetTickCount64();
+    if (now > gSteps.traceUntilMs) {
+        std::fclose(gSteps.trace);
+        gSteps.trace = nullptr;
+        log::Info("body base: steps trace written: {}", gSteps.tracePath);
+        return;
+    }
+    std::string row = std::format("{:.3f},{:.4f},{:.2f},{:.2f},{:.2f},{:.2f},{:.4f},{},{:.1f},{:.2f},{},{},{:.2f}", (now - gSteps.traceStartMs) / 1000.0,
+        in.deltaSeconds, in.body.x, in.body.y, in.body.z, mid.z, in.yaw, st::ModeName(out.mode), out.speed, out.cadence, out.steps, out.resets,
+        engine::bone_pose::LatestStepDrop());
+    for (st::Foot const& f : out.feet) {
+        row += std::format(",{},{:.2f},{:.2f},{:.2f},{:.2f},{:.3f},{:.3f},{:.2f},{:.2f},{:.2f}", st::PhaseName(f.phase), f.at.x, f.at.y, f.at.z,
+            f.swing, f.yaw, f.pitch, f.to.x, f.to.y, f.to.z);
+    }
+    row += '\n';
+    std::fputs(row.c_str(), gSteps.trace);
+}
+
+std::string StartTrace(double seconds) {
+    if (gSteps.trace != nullptr) std::fclose(gSteps.trace);
+    gSteps.trace = nullptr;
+    SYSTEMTIME t{};
+    GetLocalTime(&t);
+    wchar_t local[MAX_PATH] = {};
+    std::filesystem::path folder = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH) > 0
+        ? std::filesystem::path(local) / L"MEVR" : engine::SettingsFile().parent_path();
+    std::filesystem::path const file = folder /
+        std::format("steps-trace-{:04}-{:02}-{:02}_{:02}-{:02}-{:02}.csv", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    if (_wfopen_s(&gSteps.trace, file.c_str(), L"w") != 0 || gSteps.trace == nullptr) {
+        gSteps.trace = nullptr;
+        return "body base: can't write the steps trace";
+    }
+    std::fputs("t,dt,bodyX,bodyY,bodyZ,hipsZ,yaw,mode,speed,cadence,steps,resets,drop,"
+               "lPhase,lX,lY,lZ,lSwing,lYaw,lPitch,lToX,lToY,lToZ,rPhase,rX,rY,rZ,rSwing,rYaw,rPitch,rToX,rToY,rToZ\n",
+        gSteps.trace);
+    gSteps.traceStartMs = GetTickCount64();
+    gSteps.traceUntilMs = gSteps.traceStartMs + static_cast<std::uint64_t>(std::clamp(seconds, 1.0, 600.0) * 1000.0);
+    gSteps.tracePath = ini::Utf8(file);
+    return "body base: tracing the steps to " + gSteps.tracePath;
+}
 
 std::optional<double> TraceFloor(ue3::Object* tracer, ik::Vec3 const& at) {
     ue3::Function* const fn = gTrace.Get();
@@ -336,9 +386,9 @@ std::string StepsJson() {
             out.stepsBy[static_cast<std::size_t>(side)]);
     }
     return std::format("{{\"why\": {}, \"mode\": {}, \"speed\": {:.1f}, \"cadence\": {:.2f}, \"steps\": {}, \"resets\": {}, \"legLength\": "
-                       "{:.1f}, \"width\": {:.1f}, \"feet\": [{}]}}",
+                       "{:.1f}, \"width\": {:.1f}, \"drop\": {:.2f}, \"feet\": [{}]}}",
         tr::JsonString(gSteps.why), tr::JsonString(st::ModeName(out.mode)), out.speed, out.cadence, out.steps, out.resets, gSteps.legLength,
-        gSteps.width, feet);
+        gSteps.width, engine::bone_pose::LatestStepDrop(), feet);
 }
 
 } // namespace
@@ -420,6 +470,7 @@ void FillSteps(engine::bone_pose::Request& request, StepInputs const& in) {
         gSteps.why = "the body's place isn't finite";
         return;
     }
+    TraceRow(si, out, mid);
     ++gSteps.ticks;
     double const toComponent = ik::Length(ik::TransformDirection(in.worldToComponent, {0.0, 0.0, 1.0}));
     for (int side : {0, 1}) {
@@ -436,7 +487,13 @@ void FillSteps(engine::bone_pose::Request& request, StepInputs const& in) {
         l.footForward = ik::Normalize(ik::TransformDirection(in.worldToComponent, {std::cos(foot.yaw), std::sin(foot.yaw), 0.0}), {1.0, 0.0, 0.0});
         l.footPitch = foot.pitch;
         l.stepRaise = foot.raise * (std::isfinite(toComponent) ? toComponent : 1.0);
+        // The base's legs are straight: the body may come down this far for a foot ahead or behind (engine/bone_pose).
+        l.stepDropMax = kStepDropM * in.unitsPerMeter * (std::isfinite(toComponent) ? toComponent : 1.0);
     }
+    // The hips face the body, not the pawn: the body follower's "legs keep the run" (research/29) turns them to the pawn's
+    // facing for the game's run animations; stepped feet follow the hips, so backing up became a sideways crab (ME2's explore
+    // pawn turns toward the motion: the feet 98 degrees off it on the fake headset).
+    request.torso.goal.legsWeight = 0.0;
     gSteps.why = std::string("stepping (") + st::ModeName(out.mode) + ")";
     if (!gSteps.logged) {
         gSteps.logged = true;
@@ -606,6 +663,11 @@ std::string Command(std::string const& args) {
             gSteps.lastMs = 0;
             return "body base: the stepping feet start under the hips again";
         }
+        if (v == "trace") {
+            double seconds = 10.0;
+            words >> seconds;
+            return StartTrace(seconds);
+        }
         return "body base: steps " + StepsJson();
     }
     if (sub == "relearn") {
@@ -660,6 +722,10 @@ void LogStats() {
 }
 
 void Shutdown() {
+    if (gSteps.trace != nullptr) {
+        std::fclose(gSteps.trace);
+        gSteps.trace = nullptr;
+    }
     g.entries.clear();
 }
 

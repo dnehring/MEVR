@@ -199,4 +199,11 @@ double SwingAlong(double t);
 std::optional<ArmGoal> StepLegGoal(std::span<Transform const> pose, std::span<int const> parents, ArmChain const& leg, Vec3 sole,
     Vec3 footForward, double pitch, double raise, BodyFrame const& body);
 
+// How far the body must go down along `up` (units, 0..maxDrop) so that each leg's ankle goal is within `reachFraction` of the
+// leg's length from its hip: a standing body's legs are straight (the base pose's frame), so a foot planted ahead of or behind
+// the hip is out of reach until the hips come down (a walk's knees bend; the hips are lowest when both feet are on the ground
+// apart, highest over one foot, as a person's). `ankles` are the legs' goals (StepLegGoal's wrists), parallel to `legs`.
+double StepDrop(std::span<Transform const> pose, std::span<ArmChain const> legs, std::span<Vec3 const> ankles, Vec3 up, double maxDrop,
+    double reachFraction = 0.99);
+
 } // namespace mevr::ik::stepping

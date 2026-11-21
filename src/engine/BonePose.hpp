@@ -180,7 +180,8 @@ struct Leg {
     bool steps = false;
     ik::Vec3 footForward{1.0, 0.0, 0.0};
     double footPitch = 0.0;
-    double stepRaise = 0.0;  // component units
+    double stepRaise = 0.0;    // component units
+    double stepDropMax = 0.0;  // how far the body may come down for the feet's reach (component units; both legs stepped)
 };
 
 // Where the goals were computed (research/le2-vrik.md "Arm IK across root-motion steps"). The mod computes them in its tick,
@@ -505,6 +506,9 @@ struct WeaponPartStats {
     bool broken = false;         // an access violation: the stage stopped for good
 };
 WeaponPartStats GetWeaponPartStats();
+
+// How far the last write brought the body down for the stepped legs' reach (Leg::stepDropMax; component units, unscaled).
+double LatestStepDrop();
 
 // The base pose's last write (Request::basePose enabled), within half a second.
 struct BaseSample {

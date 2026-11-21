@@ -420,4 +420,32 @@ std::optional<ArmGoal> StepLegGoal(std::span<Transform const> pose, std::span<in
     return goal;
 }
 
+double StepDrop(std::span<Transform const> pose, std::span<ArmChain const> legs, std::span<Vec3 const> ankles, Vec3 up, double maxDrop,
+    double reachFraction) {
+    if (!(maxDrop > 0.0) || !std::isfinite(maxDrop) || legs.size() != ankles.size()) return 0.0;
+    Vec3 const u = Normalize(up, {0.0, 0.0, 1.0});
+    int const count = static_cast<int>(pose.size());
+    double drop = 0.0;
+    for (std::size_t k = 0; k < legs.size(); ++k) {
+        ArmChain const& leg = legs[k];
+        if (leg.upper < 0 || leg.fore < 0 || leg.hand < 0 || leg.upper >= count || leg.fore >= count || leg.hand >= count ||
+            !Finite(ankles[k])) {
+            continue;
+        }
+        Vec3 const hip = pose[static_cast<std::size_t>(leg.upper)].translation;
+        Vec3 const knee = pose[static_cast<std::size_t>(leg.fore)].translation;
+        Vec3 const ankle = pose[static_cast<std::size_t>(leg.hand)].translation;
+        double const reach = reachFraction * (Length(knee - hip) + Length(ankle - knee));
+        Vec3 const d = ankles[k] - hip;
+        double const down = -Dot(d, u);  // how far below the hip the goal is
+        Vec3 const across = d + u * down;
+        double const flat2 = Dot(across, across);
+        double const room2 = reach * reach - flat2;
+        // The hip lowered by `drop` reaches the goal when down - drop <= sqrt(reach^2 - across^2); out of reach across: all of it.
+        double const need = room2 > 0.0 ? down - std::sqrt(room2) : maxDrop;
+        drop = std::max(drop, need);
+    }
+    return std::clamp(drop, 0.0, maxDrop);
+}
+
 } // namespace mevr::ik::stepping
