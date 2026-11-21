@@ -28,6 +28,10 @@ The plan's implementation ledger tracks foundation work separately from native a
 release scope on ME2 and ME3 since 2026-11-19 (the owner changed priorities; one module, `game/SequelConversationWorld`, on ME1's
 rules; experimental and off by default, the 3D cinema screen the default: docs/trilogy-plan.md T49);
 authored seated scenes (such as shuttles) must reject traversal while retaining head tracking.
+**In first person, Shepard's authored animation never plays on the body the player sees and is** (the owner's general rule,
+2026-11-20: the player's tracked body is what his body does; where the game depends on an animation, keep its logic, not its
+motion). [research/76](research/76-no-authored-shepard.md) is the audit of where it still plays and the plan (T55); scripted
+hand actions become the player's through scene actions (research/75, T54).
 
 ## Git
 
