@@ -18,8 +18,13 @@
 namespace mevr::ik::hand_contact {
 
 // A body part: what it is decides its thickness. Gun and Wall are what else a hand can touch (the held gun, a surface of the
-// world; research/73 section 5): never a bone's part.
-enum class Part : std::uint8_t { None, Spine, Collar, Neck, Head, UpperArm, Forearm, Hand, Thigh, Shin, Foot, Gun, Wall };
+// world; research/73 section 5): never a bone's part. Rung, Rail and Ledge are the world's shaped colliders (research/81
+// section 3.3, the owner's D7 (a) of 2026-11-21: "first the shapes the game knows"): a ladder's rungs and rails, a cover's
+// top edge; Wall is traced geometry.
+enum class Part : std::uint8_t { None, Spine, Collar, Neck, Head, UpperArm, Forearm, Hand, Thigh, Shin, Foot, Gun, Wall, Rung, Rail,
+    Ledge };
+// A part of the world (not of a person, nor the held gun).
+bool IsWorld(Part part);
 char const* PartName(Part part);
 // The part a bone's name says it starts (LeftShoulder starts the upper arm, LeftElbow the forearm), or None: a bone the
 // colliders never use (fingers, face, props, IK and camera helpers, twist bones, the root).
@@ -122,6 +127,20 @@ HeldResult PushOutHeld(Vec3 palm, double palmRadius, std::optional<Gun> const& g
 // the muzzle. Nullopt for a muzzle under `minLength` ahead of the wrist along the bore, or anything not finite.
 std::optional<Gun> GunOnHand(Vec3 wrist, Quat rotation, Vec3 barrelInHand, Vec3 muzzleInHand, double handScale, double radius,
     double minLength);
+
+// A world part's capsule from a segment the game's data gives (a rung, a rail, a ledge), in the same space and units as the
+// segment; `radiusMeters` 0: the part's own (a rung 2 cm, a rail 2.5 cm, a ledge 4 cm). Nullopt for a degenerate segment.
+std::optional<Capsule> WorldCapsule(Part part, Vec3 a, Vec3 b, double unitsPerMeter, double radiusMeters = 0.0);
+
+// A hand that holds something (a rung): its drawn hand stays at `point` (the goal's palm there) while the grip lasts, the
+// controller untouched, as with people. `PinnedWrist`: the wrist goal that puts the palm (the wrist plus `palmOffset`) on the pin,
+// blended by `weight` (0 the goal as it was, 1 on the pin). The writer applies it before the push-out (engine/BonePose).
+struct Pin {
+    bool active = false;
+    Vec3 point;
+    double weight = 1.0;
+};
+Vec3 PinnedWrist(Vec3 wrist, Vec3 palmOffset, Pin const& pin);
 
 // The pulse while touching (core of the haptics; game/HandContact plays it): the overlap as a share of the hand's radius
 // to an amplitude between `minAmplitude` and `maxAmplitude`.

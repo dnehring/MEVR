@@ -47,6 +47,9 @@ char const* Label(Kind kind) {
     case Kind::JumpDown: return "Drop down";
     case Kind::Evade: return "Evade";
     case Kind::Ladder: return "Use ladder";
+    case Kind::MountUp: return "Climb up";
+    case Kind::DropDown: return "Drop down";
+    case Kind::GapJump: return "Jump";
     case Kind::None: break;
     }
     return "";
@@ -61,6 +64,9 @@ char const* Name(Kind kind) {
     case Kind::JumpDown: return "jump down";
     case Kind::Evade: return "evade";
     case Kind::Ladder: return "ladder approach";
+    case Kind::MountUp: return "mount up";
+    case Kind::DropDown: return "drop down";
+    case Kind::GapJump: return "gap jump";
     case Kind::None: break;
     }
     return "none";
@@ -689,6 +695,330 @@ StepEnd StepWalk::Step(double nowS, double distanceM, bool admitted, double ownS
         active_ = false;
     }
     return end;
+}
+
+// ---- Climbing a ladder -------------------------------------------------------------------------------------------------------------
+
+bool IsLadder(Kind kind) {
+    return kind == Kind::LadderUp || kind == Kind::LadderDown || kind == Kind::JumpDown;
+}
+
+char const* Name(Climb climb) {
+    switch (climb) {
+    case Climb::Dip: return "dip";
+    case Climb::Paced: return "paced";
+    case Climb::Ride: return "ride";
+    case Climb::Use: return "use";
+    }
+    return "?";
+}
+
+std::optional<Climb> ParseClimb(std::string_view text) {
+    std::string const t = Lower(text);
+    if (t == "dip") return Climb::Dip;
+    if (t == "paced" || t == "hands") return Climb::Paced;
+    if (t == "ride") return Climb::Ride;
+    if (t == "use" || t == "game") return Climb::Use;
+    return std::nullopt;
+}
+
+char const* Name(LetGo letGo) {
+    switch (letGo) {
+    case LetGo::Hang: return "hang";
+    case LetGo::Fall: return "fall";
+    case LetGo::Ride: return "ride";
+    }
+    return "?";
+}
+
+std::optional<LetGo> ParseLetGo(std::string_view text) {
+    std::string const t = Lower(text);
+    if (t == "hang") return LetGo::Hang;
+    if (t == "fall") return LetGo::Fall;
+    if (t == "ride") return LetGo::Ride;
+    return std::nullopt;
+}
+
+namespace {
+
+Vec3 Flat(Vec3 v) {
+    return {v.x, v.y, 0.0};
+}
+
+Vec3 Unit(Vec3 v, Vec3 fallback) {
+    double const l = Length(v);
+    return l > 1e-9 ? v * (1.0 / l) : fallback;
+}
+
+Vec3 ClosestOn(Vec3 p, Vec3 a, Vec3 b) {
+    Vec3 const ab = b - a;
+    double const len2 = ab.x * ab.x + ab.y * ab.y + ab.z * ab.z;
+    if (len2 < 1e-12) {
+        return a;
+    }
+    Vec3 const ap = p - a;
+    double const t = std::clamp((ap.x * ab.x + ap.y * ab.y + ap.z * ab.z) / len2, 0.0, 1.0);
+    return a + ab * t;
+}
+
+Vec3 RightOf(Route const& r) {
+    return {-r.toLadder.y, r.toLadder.x, 0.0};  // Unreal: X forward, Y right, Z up
+}
+
+} // namespace
+
+bool Route::Valid() const {
+    return kind != Kind::None && std::isfinite(bottom.x) && std::isfinite(top.z) && Height() > 0.5 * unitsPerMeter &&
+           rungSpacing > 1.0 && width > 1.0;
+}
+
+Vec3 Route::FaceCentre(double z) const {
+    Vec3 const c = bottom + toLadder * faceDistance;
+    return {c.x, c.y, z};
+}
+
+Route LadderRoute(Vec3 approach, Vec3 exit, ClimbSettings const& s, double unitsPerMeter, double nodeAboveFloor) {
+    Route r;
+    r.unitsPerMeter = unitsPerMeter;
+    r.fromTop = approach.z > exit.z;
+    r.bottom = r.fromTop ? exit : approach;
+    r.top = r.fromTop ? approach : exit;
+    r.kind = r.fromTop ? Kind::LadderDown : Kind::LadderUp;
+    Vec3 const flat = Flat(r.top - r.bottom);
+    r.toLadder = Unit(flat, {1.0, 0.0, 0.0});
+    double const flatDistance = LengthXY(flat);
+    double const face = s.faceM > 0.0 ? s.faceM * unitsPerMeter : 0.5 * flatDistance;
+    r.faceDistance = flatDistance > 0.0 ? std::min(face, flatDistance) : face;
+    r.width = s.widthM * unitsPerMeter;
+    r.rungSpacing = s.rungSpacingM * unitsPerMeter;
+    r.firstRung = s.firstRungM * unitsPerMeter;
+    r.bottomFloor = r.bottom.z - nodeAboveFloor;
+    r.topFloor = r.top.z - nodeAboveFloor;
+    return r;
+}
+
+int RungCount(Route const& route) {
+    if (route.rungSpacing <= 1.0 || route.Height() <= route.firstRung) {
+        return 0;
+    }
+    return static_cast<int>(std::floor((route.Height() - route.firstRung) / route.rungSpacing)) + 1;
+}
+
+Segment RungAt(Route const& route, int index) {
+    double const z = route.bottomFloor + route.firstRung + route.rungSpacing * index;
+    Vec3 const c = route.FaceCentre(z);
+    Vec3 const half = RightOf(route) * (0.5 * route.width);
+    return {c - half, c + half, false, index};
+}
+
+Segment RailAt(Route const& route, int side) {
+    Vec3 const half = RightOf(route) * (0.5 * route.width * (side == 0 ? -1.0 : 1.0));
+    Vec3 const a = route.FaceCentre(route.bottomFloor) + half;
+    Vec3 const b = route.FaceCentre(route.topFloor) + half;
+    return {a, b, true, side};
+}
+
+std::vector<Segment> Segments(Route const& route, Vec3 point, double within) {
+    std::vector<Segment> out;
+    auto add = [&](Segment const& seg) {
+        if (within <= 0.0 || Length(ClosestOn(point, seg.a, seg.b) - point) <= within) {
+            out.push_back(seg);
+        }
+    };
+    int const rungs = RungCount(route);
+    for (int i = 0; i < rungs; ++i) {
+        add(RungAt(route, i));
+    }
+    add(RailAt(route, 0));
+    add(RailAt(route, 1));
+    return out;
+}
+
+Nearest NearestSegment(Route const& route, Vec3 point) {
+    Nearest best;
+    for (Segment const& seg : Segments(route, point, 0.0)) {
+        Vec3 const c = ClosestOn(point, seg.a, seg.b);
+        double const d = Length(c - point);
+        if (!best.found || d < best.distance) {
+            best = {true, seg, c, d};
+        }
+    }
+    return best;
+}
+
+GrabZone InGrabZone(Route const& route, Vec3 palm, Vec3 pawn, ClimbSettings const& s) {
+    GrabZone z;
+    double const upm = route.unitsPerMeter;
+    if (!route.Valid()) {
+        z.why = "no ladder";
+        return z;
+    }
+    Vec3 const approach = route.fromTop ? route.top : route.bottom;
+    if (LengthXY(pawn - approach) > s.climbReachM * upm) {
+        z.why = "too far from the ladder";
+        return z;
+    }
+    double const low = route.fromTop ? route.topFloor - s.topReachM * upm : route.bottomFloor + s.reachLowM * upm;
+    double const high = route.fromTop ? route.topFloor + 0.3 * upm : route.bottomFloor + s.reachHighM * upm;
+    if (palm.z < low || palm.z > high) {
+        z.why = route.fromTop ? "reach down to the ladder's head" : "out of the ladder's reach (too high or too low)";
+        return z;
+    }
+    z.inReach = true;
+    z.nearest = NearestSegment(route, palm);
+    z.onRung = z.nearest.found && z.nearest.distance <= s.grabM * upm;
+    if (!z.onRung) {
+        z.why = "not on a rung or rail";
+    }
+    return z;
+}
+
+ClimbHandsResult ClimbHands::Step(std::array<ClimbHand, 2> const& hands, Route const& route, Vec3 pawn, bool armed, double nowS,
+    ClimbSettings const& s) {
+    ClimbHandsResult r;
+    double pull = 0.0;
+    bool anyPull = false;
+    for (std::size_t side = 0; side < 2; ++side) {
+        Hand& h = hands_[side];
+        ClimbHand const& in = hands[side];
+        bool const wasClosed = h.closed;
+        h.closed = in.tracked && (h.closed ? in.grip > 0.35f : in.grip > 0.6f);
+        bool const closing = h.closed && !wasClosed;
+        GrabZone const zone = in.tracked && armed ? InGrabZone(route, in.palm, pawn, s) : GrabZone{};
+        r.entered[side] = zone.onRung && !h.onRung && !h.holding;
+        h.onRung = zone.onRung;
+        if (h.holding && !h.closed) {
+            h.holding = false;
+            r.released[side] = true;
+        }
+        if (closing && armed && !h.holding) {
+            if (zone.onRung) {
+                h.holding = true;
+                h.segment = zone.nearest.segment;
+                h.point = zone.nearest.closest;
+                h.gripAtS = nowS;
+                h.heightM = in.heightM;
+                last_ = static_cast<int>(side);
+                r.grabbed[side] = true;
+            } else if (zone.inReach) {
+                r.refused[side] = true;
+                r.why = zone.why;
+            }
+        }
+        if (h.holding && in.tracked && !r.grabbed[side]) {
+            double const d = h.heightM - in.heightM;  // the controller going down is a pull up the ladder
+            if (!anyPull || std::abs(d) > std::abs(pull)) {
+                pull = d;
+            }
+            anyPull = true;
+        }
+        if (in.tracked) {
+            h.heightM = in.heightM;
+        }
+    }
+    if (last_ >= 0 && !hands_[static_cast<std::size_t>(last_)].holding) {
+        last_ = hands_[static_cast<std::size_t>(1 - last_)].holding ? 1 - last_ : -1;
+    }
+    r.holding = last_;
+    r.pullM = anyPull ? pull : 0.0;
+    return r;
+}
+
+void ClimbHands::ReleaseAll() {
+    for (Hand& h : hands_) {
+        h.holding = false;
+    }
+    last_ = -1;
+}
+
+double ClimbPace(double pulledM, double climbedM, double nativeSpeedMS, ClimbSettings const& s) {
+    if (s.climb == Climb::Ride || s.climb == Climb::Use) {
+        return 1.0;
+    }
+    if (s.climb == Climb::Dip) {
+        return s.dipPace;
+    }
+    double const error = pulledM - climbedM;
+    if (!std::isfinite(error) || !std::isfinite(nativeSpeedMS) || nativeSpeedMS <= 1e-3 || error <= 0.005) {
+        return s.holdPace;
+    }
+    double const wanted = error / std::max(s.paceTauS, 0.02);  // m/s that close the gap in one time constant
+    return std::clamp(wanted / nativeSpeedMS, s.holdPace, s.maxPace);
+}
+
+char const* Name(ClimbPhase phase) {
+    switch (phase) {
+    case ClimbPhase::Approach: return "approach";
+    case ClimbPhase::Mounting: return "mounting";
+    case ClimbPhase::Climbing: return "climbing";
+    case ClimbPhase::Hanging: return "hanging";
+    case ClimbPhase::TopOut: return "top out";
+    case ClimbPhase::Done: return "done";
+    case ClimbPhase::Ended: return "ended";
+    }
+    return "?";
+}
+
+ClimbPhase Advance(ClimbPhase phase, ClimbFacts const& f, Climb climb) {
+    if (f.ended) {
+        return f.interrupted || f.settled ? ClimbPhase::Ended : ClimbPhase::Done;
+    }
+    if (phase == ClimbPhase::Done || phase == ClimbPhase::Ended) {
+        return f.settled ? ClimbPhase::Ended : phase;
+    }
+    if (!f.actionRuns) {
+        if (phase == ClimbPhase::Approach) {
+            return ClimbPhase::Approach;
+        }
+        return f.settled ? ClimbPhase::Ended : ClimbPhase::Done;
+    }
+    switch (f.stage) {
+    case 0:
+    case 1: return ClimbPhase::Mounting;
+    case 2: return climb == Climb::Paced && !f.holding ? ClimbPhase::Hanging : ClimbPhase::Climbing;
+    case 3: return ClimbPhase::TopOut;
+    default: return phase == ClimbPhase::Approach ? ClimbPhase::Mounting : phase;
+    }
+}
+
+void Dip::Start(double nowS) {
+    *this = Dip{};
+    active_ = true;
+    startS_ = nowS;
+}
+
+float Dip::Update(double nowS, bool running, bool settled, bool interrupted, ClimbSettings const& s) {
+    if (!active_) {
+        return 0.0f;
+    }
+    double const fade = std::max(s.fadeS, 0.0);
+    auto ramp = [&](double since) { return fade > 0.0 ? std::clamp(since / fade, 0.0, 1.0) : 1.0; };
+    double const in = ramp(nowS - startS_);
+    if (in >= 1.0 && blackAtS_ < 0.0) {
+        blackAtS_ = nowS;
+    }
+    if (!out_) {
+        bool const cap = blackAtS_ >= 0.0 && nowS - blackAtS_ >= s.dipMaxS;
+        if (interrupted || (!running && settled) || cap) {
+            out_ = true;
+            capped_ = cap && !interrupted && !(!running && settled);
+            outS_ = nowS;
+            blackS_ = blackAtS_ >= 0.0 ? nowS - blackAtS_ : 0.0;
+        }
+    }
+    double amount = SmoothStep(in);
+    if (out_) {
+        // Back from where it was (an interruption before the black was whole fades back from there).
+        double const reached = SmoothStep(ramp(outS_ - startS_));
+        double const back = ramp(nowS - outS_);
+        amount = (1.0 - SmoothStep(back)) * reached;
+        if (back >= 1.0) {
+            active_ = false;
+            amount = 0.0;
+        }
+    }
+    last_ = static_cast<float>(amount);
+    return last_;
 }
 
 } // namespace mevr::vr::traversal

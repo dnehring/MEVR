@@ -3,6 +3,7 @@
 
 #include <openxr/openxr.h>
 
+#include <array>
 #include <cstdint>
 #include <cstddef>
 #include <optional>
@@ -34,7 +35,13 @@ enum class Kind : std::uint8_t {
     JumpDown = 5,
     Evade = 6,
     Ladder = 7, // approach cue; the native action may select up, down or jump-down
+    // research/81 section 3.3: the moves a later lane observes (ME1's mount and fall, ME3's gap jump). No adapter reports them yet.
+    MountUp = 8,   // ME1: climb onto a ledge (BioActiveMount)
+    DropDown = 9,  // ME1: drop off a ledge (BioActiveFall)
+    GapJump = 10,  // ME3: a jump between two SFXNav_JumpNodes (custom actions 28, 29)
 };
+// A ladder move (up, down, the short jump down at a ladder's head): what the climb's rules drive.
+bool IsLadder(Kind kind);
 char const* Label(Kind kind);  // the cue's word: "Vault", "Climb up" ("" for None)
 char const* Name(Kind kind);   // the logs': "vault", "climb up", "none"
 
@@ -450,6 +457,184 @@ private:
     double startDistance_ = 0.0;
     double best_ = 0.0;
     double progressS_ = 0.0;
+};
+
+// ---- Climbing a ladder (research/81 section 3.2, the owner's decisions of 2026-11-21) ------------------------------------------------
+// The game's ladder action runs (its admission, path, collision, triggers and end); the player's hand starts it. How the climb is
+// presented, one build behind `[Traversal] climb` (D1):
+//   dip    a hand closes on a rung or rail, the game's climb starts, the view dips to black, the climb runs faster under the black
+//          (the pawn's time dilation `dipPace`), the view comes back at the other end (the default, the owner's "(d)");
+//   paced  hand over hand: the climb's middle stage paced by the held hand's pull (ClimbPace; the option, "(a)");
+//   ride   a grip starts the game's climb at its own speed, the body rides it ("(b)");
+//   use    the game's own start only (the stick into the ladder), nothing of ours ("(c)", the old behaviour).
+enum class Climb : std::uint8_t { Dip = 0, Paced = 1, Ride = 2, Use = 3 };
+char const* Name(Climb climb);
+std::optional<Climb> ParseClimb(std::string_view text);
+// D4: letting go of every rung mid-ladder (paced): hang there (the default), the game's own let-go (a fall going up), or ride on.
+enum class LetGo : std::uint8_t { Hang = 0, Fall = 1, Ride = 2 };
+char const* Name(LetGo letGo);
+std::optional<LetGo> ParseLetGo(std::string_view text);
+
+// `[Traversal]`'s climb keys (separate from Settings: the vault's struct keeps its layout).
+struct ClimbSettings {
+    Climb climb = Climb::Dip;     // D1 (the owner, 2026-11-21: "(d) grip, then a dip" by default)
+    double dipPace = 6.0;         // the pawn's time dilation under the dip's black
+    double dipMaxS = 2.5;         // the black at most this long, then the view comes back wherever the pawn is
+    double fadeS = 0.15;          // the dip's fade to black and back
+    double climbReachM = 1.0;     // the pawn within this (flat) of the approach node for a grab to count
+    double grabM = 0.08;          // the palm within this of a rung or rail
+    double rungSpacingM = 0.30;   // [verify] against the ladder meshes
+    double firstRungM = 0.25;     // the lowest rung over the bottom floor
+    double widthM = 0.45;         // the ladder's width between its rails
+    double faceM = 0.45;          // the ladder's face from the bottom node toward the top (0: unknown: half the nodes' flat distance)
+    double reachLowM = 0.3;       // the grab zone from below: the face from this over the floor ...
+    double reachHighM = 2.2;      // ... to this
+    double topReachM = 1.0;       // from the landing: the face's top this far down
+    double maxPace = 1.5;         // paced: the climb at most this many times the game's speed
+    double holdPace = 0.02;       // ... and this while nothing pulls (a hang: never 0, the game's timers must keep their order)
+    double paceTauS = 0.12;       // ... the pace controller's time constant
+    double hangS = 8.0;           // paced, let go: after this long the climb rides on the way it was going (never a fall unasked)
+    LetGo letGo = LetGo::Hang;    // D4
+    bool refuseWalkIn = true;     // D2: the game's stick-into-a-ladder and sprint-into-a-ladder starts refused in VR on foot
+    bool holster = true;          // D5: the weapon put away at the grab (the game's holster)
+    bool combat = true;           // 3.2.1 item 7: climbing allowed in combat
+};
+
+// A ladder's geometry from the game's two nodes (Unreal units, Z up). The bottom node stands on the lower floor in front of the
+// ladder, the top node on the landing beyond its head (ME3: 1.45 m flat beyond the bottom, median). The face is the vertical
+// rectangle the rungs are on.
+struct Route {
+    Kind kind = Kind::None;     // the approach's move: LadderUp from the bottom, LadderDown (or JumpDown) from the top
+    Vec3 bottom{};              // the lower node
+    Vec3 top{};                 // the upper node
+    Vec3 up{0.0, 0.0, 1.0};
+    Vec3 toLadder{1.0, 0.0, 0.0}; // flat unit direction from the bottom node toward the top node (into the ladder)
+    double faceDistance = 0.0;  // the face from the bottom node along toLadder (units)
+    double bottomFloor = 0.0;   // the floors' heights (Z) at the bottom and on the landing: the node's height less `nodeAboveFloor`
+    double topFloor = 0.0;      // ... until the adapter traces them (game/WorldTrace)
+    double width = 45.0;        // units
+    double rungSpacing = 30.0;
+    double firstRung = 25.0;
+    double unitsPerMeter = 100.0;
+    bool fromTop = false;       // the approach is the top node (a climb down)
+    bool Valid() const;
+    double Height() const { return topFloor - bottomFloor; }
+    Vec3 FaceCentre(double z) const;  // the face's centre line at height z
+};
+// The route of a pair of nodes: `approach` is the node the pawn stands at, `exit` the other one (LadderDest). A navigation node
+// stands `nodeAboveFloor` units over its floor ([verify] ME3's: the adapter traces the floors and overwrites them).
+Route LadderRoute(Vec3 approach, Vec3 exit, ClimbSettings const& s, double unitsPerMeter = 100.0, double nodeAboveFloor = 0.0);
+// A segment of the ladder: a rung (horizontal, across the face) or a rail (vertical, at one side).
+struct Segment {
+    Vec3 a{};
+    Vec3 b{};
+    bool rail = false;
+    int index = -1;  // the rung's number from the bottom (rails: 0 left, 1 right)
+};
+int RungCount(Route const& route);
+Segment RungAt(Route const& route, int index);
+Segment RailAt(Route const& route, int side);  // side 0: left (seen from the climber), 1: right
+// The rungs and rails within `within` (units) of `point` (every one with within <= 0).
+std::vector<Segment> Segments(Route const& route, Vec3 point, double within);
+struct Nearest {
+    bool found = false;
+    Segment segment{};
+    Vec3 closest{};
+    double distance = 0.0;  // units
+};
+Nearest NearestSegment(Route const& route, Vec3 point);
+// Whether a palm at `palm` may grab: within grabM of a rung or rail, inside the grab zone (from below: reachLow..reachHigh over the
+// bottom floor; from the top: the face's top topReach), and the pawn at `pawn` within climbReachM (flat) of the approach node.
+struct GrabZone {
+    bool inReach = false;   // the pawn is near enough and the palm in the zone's height
+    bool onRung = false;    // ... and within grabM of a rung or rail
+    Nearest nearest{};
+    char const* why = "";   // why not, for the log
+};
+GrabZone InGrabZone(Route const& route, Vec3 palm, Vec3 pawn, ClimbSettings const& s);
+
+// The hands on a ladder. Per hand each tick: its palm in the world (units), its controller's height in the room (metres, up), the
+// grip's value (0..1). A grip closing (past 0.6, open again under 0.35: scene actions' hysteresis) in the grab zone holds the rung
+// it is on; letting go frees it. `pull`: how far the holding hands' controllers went down since the last tick (metres; the larger
+// of two holding hands; a hand pushed up gives a negative pull: a climb down).
+struct ClimbHand {
+    bool tracked = false;
+    Vec3 palm{};
+    double heightM = 0.0;
+    float grip = 0.0f;
+};
+struct ClimbHandsResult {
+    std::array<bool, 2> entered{};   // the palm came within grabM of a rung (the light tick)
+    std::array<bool, 2> grabbed{};   // the grip closed on a rung (the firm click)
+    std::array<bool, 2> released{};
+    std::array<bool, 2> refused{};   // the grip closed in the zone's height but on no rung
+    int holding = -1;                // the hand that pulls (-1 none; the last to grab when both hold)
+    double pullM = 0.0;
+    char const* why = "";            // a refused grab's reason
+};
+class ClimbHands {
+public:
+    struct Hand {
+        bool holding = false;
+        bool closed = false;         // the grip's hysteresis state
+        bool onRung = false;         // within grabM of a rung (for the tick on entry)
+        Segment segment{};
+        Vec3 point{};                // the world point it holds (the pin)
+        double heightM = 0.0;        // its controller's height last tick
+        double gripAtS = 0.0;
+    };
+    // `armed`: grabs count (a climb may start, or one runs: paced); otherwise only the grips' states are followed.
+    ClimbHandsResult Step(std::array<ClimbHand, 2> const& hands, Route const& route, Vec3 pawn, bool armed, double nowS,
+        ClimbSettings const& s);
+    Hand const& operator[](int side) const { return hands_[static_cast<std::size_t>(side)]; }
+    bool Holding() const { return hands_[0].holding || hands_[1].holding; }
+    void ReleaseAll();
+    void Reset() { *this = ClimbHands{}; }
+
+private:
+    std::array<Hand, 2> hands_{};
+    int last_ = -1;
+};
+
+// The paced climb's time dilation (paced): a position controller that keeps the height the game has climbed on the height the
+// hands have pulled, scaled from the game's native climbing speed. Returns the pawn's time dilation for the next tick: holdPace
+// while the game is ahead of the pull, at most maxPace. Ride: 1.
+double ClimbPace(double pulledM, double climbedM, double nativeSpeedMS, ClimbSettings const& s);
+
+// Where a climb stands (the adapter's stage of the game's procedural move: Sync 0, Start 1, Loop 2, End 3; -1 no action).
+enum class ClimbPhase : std::uint8_t { Approach, Mounting, Climbing, Hanging, TopOut, Done, Ended };
+char const* Name(ClimbPhase phase);
+struct ClimbFacts {
+    bool actionRuns = false;  // the game's ladder action is the pawn's current one
+    int stage = -1;           // its MoveStage
+    bool holding = false;     // a hand holds a rung (paced)
+    bool ended = false;       // the action ended this tick (its end, or an interruption)
+    bool interrupted = false;
+    bool settled = false;     // after the end: the floor lock's hold released (the camera came to rest)
+};
+ClimbPhase Advance(ClimbPhase phase, ClimbFacts const& facts, Climb climb);
+
+// The dip (climb = dip): to black over fadeS as the climb starts, black while it runs (at most dipMaxS), back over fadeS once it
+// has ended and settled; an interruption (the action stopped before its end) fades back at once.
+class Dip {
+public:
+    void Start(double nowS);
+    // Each tick: the black's opacity (0..1). `running` the game's climb runs, `settled` it ended and the view came to rest.
+    float Update(double nowS, bool running, bool settled, bool interrupted, ClimbSettings const& s);
+    bool Active() const { return active_; }
+    bool Capped() const { return capped_; }
+    double BlackS() const { return blackS_; }  // how long it was fully black (the last dip)
+    void Reset() { *this = Dip{}; }
+
+private:
+    bool active_ = false;
+    bool out_ = false;       // fading back
+    bool capped_ = false;
+    double startS_ = 0.0;
+    double outS_ = 0.0;
+    double blackAtS_ = -1.0;
+    double blackS_ = 0.0;
+    float last_ = 0.0f;
 };
 
 } // namespace mevr::vr::traversal

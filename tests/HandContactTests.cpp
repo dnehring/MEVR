@@ -292,6 +292,31 @@ void Haptics() {
     CHECK(hc::PressAmplitude(5.0, 5.0) > 0.15 && hc::PressAmplitude(5.0, 5.0) < 0.6);
 }
 
+// The world's shaped colliders and the pin (research/81 section 3.3): a rung is a capsule the same PushOut slides the hand along.
+void World() {
+    CHECK(hc::IsWorld(hc::Part::Rung) && hc::IsWorld(hc::Part::Ledge) && !hc::IsWorld(hc::Part::Hand));
+    CHECK(std::string(hc::PartName(hc::Part::Rail)) == "rail");
+    auto const rung = hc::WorldCapsule(hc::Part::Rung, {0.0, -22.5, 100.0}, {0.0, 22.5, 100.0}, 100.0);
+    CHECK(rung && Near(rung->radius, 2.0) && rung->part == hc::Part::Rung);
+    CHECK(!hc::WorldCapsule(hc::Part::Rung, {0.0, 0.0, 0.0}, {0.0, 0.0, 0.5}, 100.0));  // under a centimetre
+    CHECK(!hc::WorldCapsule(hc::Part::Spine, {0.0, 0.0, 0.0}, {0.0, 0.0, 50.0}, 100.0));
+    std::vector<hc::Capsule> const capsules{*rung};
+    // A hand coming at the rung from the climber's side stops on it.
+    hc::Result const r = hc::PushOut({-3.0, 0.0, 100.0}, 4.5, capsules);
+    CHECK(r.touching && r.point.x < -6.4 && Near(r.point.z, 100.0, 1e-6));
+    // The pin: the palm on the held point, the controller anywhere.
+    hc::Pin pin;
+    pin.active = true;
+    pin.point = {0.0, 5.0, 100.0};
+    mevr::ik::Vec3 const wrist = hc::PinnedWrist({-10.0, 0.0, 80.0}, {3.0, 0.0, 0.0}, pin);
+    CHECK(Near(wrist.x, -3.0) && Near(wrist.y, 5.0) && Near(wrist.z, 100.0));
+    pin.weight = 0.5;
+    mevr::ik::Vec3 const half = hc::PinnedWrist({-10.0, 0.0, 80.0}, {3.0, 0.0, 0.0}, pin);
+    CHECK(Near(half.x, -6.5) && Near(half.z, 90.0));
+    pin.active = false;
+    CHECK(Near(hc::PinnedWrist({-10.0, 0.0, 80.0}, {3.0, 0.0, 0.0}, pin).x, -10.0));
+}
+
 } // namespace
 
 int RunHandContactTests() {
@@ -303,6 +328,7 @@ int RunHandContactTests() {
     Segments();
     GunPush();
     Haptics();
+    World();
     std::printf("hand contact tests: %s\n", gFailures == 0 ? "ok" : "FAILED");
     return gFailures;
 }

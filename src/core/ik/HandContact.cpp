@@ -58,8 +58,37 @@ char const* PartName(Part part) {
     case Part::Foot: return "foot";
     case Part::Gun: return "gun";
     case Part::Wall: return "wall";
+    case Part::Rung: return "rung";
+    case Part::Rail: return "rail";
+    case Part::Ledge: return "ledge";
     }
     return "?";
+}
+
+bool IsWorld(Part part) {
+    return part == Part::Rung || part == Part::Rail || part == Part::Ledge || part == Part::Wall;
+}
+
+std::optional<Capsule> WorldCapsule(Part part, Vec3 a, Vec3 b, double unitsPerMeter, double radiusMeters) {
+    if ((part != Part::Rung && part != Part::Rail && part != Part::Ledge) || !Finite(a) || !Finite(b) || Length(b - a) < 0.01 * unitsPerMeter) {
+        return std::nullopt;
+    }
+    double const r = radiusMeters > 0.0 ? radiusMeters : part == Part::Rung ? 0.02 : part == Part::Rail ? 0.025 : 0.04;
+    Capsule c;
+    c.a = a;
+    c.b = b;
+    c.radius = r * unitsPerMeter;
+    c.part = part;
+    return c;
+}
+
+Vec3 PinnedWrist(Vec3 wrist, Vec3 palmOffset, Pin const& pin) {
+    if (!pin.active || !Finite(pin.point)) {
+        return wrist;
+    }
+    double const w = std::clamp(pin.weight, 0.0, 1.0);
+    Vec3 const onPin = pin.point - palmOffset;
+    return wrist + (onPin - wrist) * w;
 }
 
 Part Classify(std::string_view boneName) {
@@ -115,7 +144,10 @@ double RadiusMeters(Part part) {
     case Part::None:
     case Part::Foot:
     case Part::Gun:
-    case Part::Wall: break;
+    case Part::Wall:
+    case Part::Rung:
+    case Part::Rail:
+    case Part::Ledge: break;
     }
     return 0.0;
 }

@@ -4,6 +4,7 @@
 
 #include "core/vr/Traversal.hpp"
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -567,6 +568,179 @@ void TestStepTo() {
 
 } // namespace
 
+// ---- Climbing a ladder (research/81 section 3.3) ------------------------------------------------------------------------------------
+
+// ME3's 3 m ladder at Firebase Dagger's (BioD_MPDish SFXNav_LadderNode_4 -> _5, nodes 0 units over their floors in this test).
+tv::Route TestLadder(tv::ClimbSettings const& s, bool fromTop = false) {
+    tv::Vec3 const bottom{-189.0, 535.0, -260.0}, top{-39.0, 536.0, 40.0};
+    return fromTop ? tv::LadderRoute(top, bottom, s) : tv::LadderRoute(bottom, top, s);
+}
+
+void TestClimbRoute() {
+    tv::ClimbSettings s;
+    CHECK(tv::IsLadder(tv::Kind::LadderUp) && tv::IsLadder(tv::Kind::JumpDown) && !tv::IsLadder(tv::Kind::Vault));
+    CHECK(std::string(tv::Label(tv::Kind::GapJump)) == "Jump" && std::string(tv::Name(tv::Kind::MountUp)) == "mount up");
+    CHECK(tv::ParseClimb("dip") == tv::Climb::Dip && tv::ParseClimb("Paced") == tv::Climb::Paced && !tv::ParseClimb("x"));
+    CHECK(tv::ParseLetGo("hang") == tv::LetGo::Hang && std::string(tv::Name(tv::Climb::Use)) == "use");
+    CHECK(s.climb == tv::Climb::Dip);  // the owner's D1
+    tv::Route const r = TestLadder(s);
+    CHECK(r.Valid() && r.kind == tv::Kind::LadderUp && !r.fromTop);
+    CHECK(Near(r.Height(), 300.0) && Near(r.toLadder.x, 1.0, 1e-3) && Near(r.faceDistance, 45.0));
+    // 25 cm, then every 30 cm up to the landing: 25, 55, ... 295 -> 10 rungs.
+    CHECK(tv::RungCount(r) == 10);
+    tv::Segment const rung = tv::RungAt(r, 2);
+    CHECK(Near(rung.a.z, -260.0 + 25.0 + 60.0) && Near(tv::Length(rung.b - rung.a), 45.0, 1e-6) && !rung.rail);
+    CHECK(Near(rung.a.x, -189.0 + 45.0, 0.2));  // on the face
+    tv::Segment const rail = tv::RailAt(r, 1);
+    CHECK(rail.rail && Near(rail.a.z, -260.0) && Near(rail.b.z, 40.0) && rail.a.y > rung.a.y);
+    // The nearest rung to a palm just off rung 3.
+    tv::Vec3 const palm = tv::RungAt(r, 3).a + tv::Vec3{-4.0, 10.0, 2.0};
+    tv::Nearest const n = tv::NearestSegment(r, palm);
+    CHECK(n.found && !n.segment.rail && n.segment.index == 3 && n.distance < 5.0);
+    CHECK(tv::Segments(r, palm, 10.0).size() == 1);
+    // The grab zone from below: the pawn within 1 m of the bottom node, the palm 0.3..2.2 m over the floor and on a rung.
+    tv::Vec3 const pawn{-230.0, 535.0, -260.0};
+    tv::GrabZone z = tv::InGrabZone(r, palm, pawn, s);
+    CHECK(z.inReach && z.onRung);
+    z = tv::InGrabZone(r, palm + tv::Vec3{-12.0, 0.0, 0.0}, pawn, s);  // 12 cm in front of the face: in reach, not on a rung
+    CHECK(z.inReach && !z.onRung);
+    z = tv::InGrabZone(r, palm, pawn + tv::Vec3{-150.0, 0.0, 0.0}, s);
+    CHECK(!z.inReach && std::string(z.why) == "too far from the ladder");
+    z = tv::InGrabZone(r, tv::RungAt(r, 9).a, pawn, s);  // 2.95 m up: out of reach from below
+    CHECK(!z.inReach);
+    // From the top: the approach is the top node, the reach the face's top metre.
+    tv::Route const down = TestLadder(s, true);
+    CHECK(down.fromTop && down.kind == tv::Kind::LadderDown && Near(down.bottom.z, -260.0) && tv::RungCount(down) == 10);
+    tv::GrabZone const top = tv::InGrabZone(down, tv::RungAt(down, 8).a, {-20.0, 536.0, 40.0}, s);
+    CHECK(top.inReach && top.onRung);
+    CHECK(!tv::InGrabZone(down, tv::RungAt(down, 2).a, {-20.0, 536.0, 40.0}, s).inReach);
+}
+
+void TestClimbHands() {
+    tv::ClimbSettings s;
+    tv::Route const r = TestLadder(s);
+    tv::Vec3 const pawn{-230.0, 535.0, -260.0};
+    tv::ClimbHands hands;
+    std::array<tv::ClimbHand, 2> in{};
+    in[1].tracked = true;
+    in[1].palm = tv::RungAt(r, 3).a + tv::Vec3{0.0, 10.0, 0.0};
+    in[1].heightM = 1.2;
+    // The palm arrives on the rung: the tick; the grip closes: the grab.
+    tv::ClimbHandsResult res = hands.Step(in, r, pawn, true, 0.0, s);
+    CHECK(res.entered[1] && !res.grabbed[1] && res.holding == -1);
+    in[1].grip = 0.7f;
+    res = hands.Step(in, r, pawn, true, 0.01, s);
+    CHECK(res.grabbed[1] && res.holding == 1 && hands[1].holding && hands[1].segment.index == 3);
+    // A pull of 0.3 m down.
+    in[1].heightM = 0.9;
+    res = hands.Step(in, r, pawn, true, 0.02, s);
+    CHECK(Near(res.pullM, 0.3, 1e-9));
+    // The grip half open stays closed (hysteresis), fully open lets go.
+    in[1].grip = 0.5f;
+    res = hands.Step(in, r, pawn, true, 0.03, s);
+    CHECK(hands[1].holding && Near(res.pullM, 0.0, 1e-9));
+    // The left hand takes over with no jump: its own pull counts from its grab.
+    in[0].tracked = true;
+    in[0].palm = tv::RungAt(r, 5).b + tv::Vec3{0.0, -8.0, 0.0};
+    in[0].heightM = 1.5;
+    in[0].grip = 0.9f;
+    res = hands.Step(in, r, pawn, true, 0.04, s);
+    CHECK(res.grabbed[0] && res.holding == 0 && hands.Holding());
+    in[1].grip = 0.1f;
+    in[0].heightM = 1.4;
+    res = hands.Step(in, r, pawn, true, 0.05, s);
+    CHECK(res.released[1] && res.holding == 0 && Near(res.pullM, 0.1, 1e-9));
+    // A hand pushed up climbs down.
+    in[0].heightM = 1.6;
+    res = hands.Step(in, r, pawn, true, 0.06, s);
+    CHECK(Near(res.pullM, -0.2, 1e-9));
+    // A grip closing in reach but off every rung is refused, with the reason.
+    tv::ClimbHands other;
+    std::array<tv::ClimbHand, 2> off{};
+    off[1].tracked = true;
+    off[1].palm = tv::RungAt(r, 3).a + tv::Vec3{-15.0, 0.0, 0.0};
+    off[1].grip = 0.9f;
+    res = other.Step(off, r, pawn, true, 0.0, s);
+    CHECK(res.refused[1] && !res.grabbed[1] && std::string(res.why) == "not on a rung or rail");
+    // Not armed: nothing grabs.
+    tv::ClimbHands idle;
+    in[0].grip = 0.0f;
+    res = idle.Step(in, r, pawn, false, 0.0, s);
+    in[1].grip = 0.9f;
+    res = idle.Step(in, r, pawn, false, 0.01, s);
+    CHECK(!res.grabbed[1] && res.holding == -1);
+}
+
+void TestClimbPace() {
+    tv::ClimbSettings s;
+    s.climb = tv::Climb::Paced;
+    double const speed = 1.0;  // the game's climb, m/s
+    CHECK(Near(tv::ClimbPace(0.3, 0.3, speed, s), s.holdPace));          // caught up: hold
+    CHECK(Near(tv::ClimbPace(0.0, 0.2, speed, s), s.holdPace));          // ahead: hold
+    CHECK(Near(tv::ClimbPace(1.0, 0.0, speed, s), s.maxPace));           // far behind: the cap
+    double const mid = tv::ClimbPace(0.06, 0.0, speed, s);               // 6 cm behind: 0.5 m/s at tau 0.12
+    CHECK(Near(mid, 0.5, 1e-9));
+    // A pull of 0.3 m climbs 0.3 m: the controller integrates to it and stops.
+    double climbed = 0.0;
+    for (int i = 0; i < 90; ++i) {  // a second at 90 Hz
+        climbed += speed * tv::ClimbPace(0.3, climbed, speed, s) * (1.0 / 90.0);
+    }
+    CHECK(climbed > 0.29 && climbed < 0.31);
+    s.climb = tv::Climb::Ride;
+    CHECK(Near(tv::ClimbPace(0.0, 1.0, speed, s), 1.0));
+    s.climb = tv::Climb::Dip;
+    CHECK(Near(tv::ClimbPace(0.0, 0.0, speed, s), s.dipPace));
+}
+
+void TestClimbPhase() {
+    using P = tv::ClimbPhase;
+    tv::ClimbFacts f;
+    CHECK(tv::Advance(P::Approach, f, tv::Climb::Dip) == P::Approach);
+    f.actionRuns = true; f.stage = 0;
+    CHECK(tv::Advance(P::Approach, f, tv::Climb::Dip) == P::Mounting);
+    f.stage = 2;
+    CHECK(tv::Advance(P::Mounting, f, tv::Climb::Dip) == P::Climbing);
+    CHECK(tv::Advance(P::Mounting, f, tv::Climb::Paced) == P::Hanging);
+    f.holding = true;
+    CHECK(tv::Advance(P::Hanging, f, tv::Climb::Paced) == P::Climbing);
+    f.stage = 3;
+    CHECK(tv::Advance(P::Climbing, f, tv::Climb::Paced) == P::TopOut);
+    f.actionRuns = false; f.ended = true;
+    CHECK(tv::Advance(P::TopOut, f, tv::Climb::Paced) == P::Done);
+    f.ended = false; f.settled = true;
+    CHECK(tv::Advance(P::Done, f, tv::Climb::Paced) == P::Ended);
+    tv::ClimbFacts g; g.ended = true; g.interrupted = true;
+    CHECK(tv::Advance(P::Climbing, g, tv::Climb::Dip) == P::Ended);
+    CHECK(std::string(tv::Name(P::TopOut)) == "top out");
+}
+
+void TestDip() {
+    tv::ClimbSettings s;
+    tv::Dip dip;
+    CHECK(dip.Update(0.0, true, false, false, s) == 0.0f);  // not started
+    dip.Start(10.0);
+    CHECK(dip.Active() && dip.Update(10.0, true, false, false, s) == 0.0f);
+    CHECK(Near(dip.Update(10.075, true, false, false, s), 0.5, 1e-6));
+    CHECK(dip.Update(10.2, true, false, false, s) == 1.0f);
+    CHECK(dip.Update(11.0, false, false, false, s) == 1.0f);  // ended, the view not settled: still black
+    CHECK(dip.Update(11.2, false, true, false, s) == 1.0f);   // settled: the fade back begins
+    CHECK(Near(dip.Update(11.275, false, true, false, s), 0.5, 1e-6));
+    CHECK(dip.Update(11.36, false, true, false, s) == 0.0f && !dip.Active() && !dip.Capped());
+    CHECK(Near(dip.BlackS(), 1.0, 1e-6));
+    // The cap: black at most dipMaxS, then back with the climb still running.
+    dip.Start(0.0);
+    dip.Update(0.2, true, false, false, s);
+    CHECK(dip.Update(2.6, true, false, false, s) == 1.0f);
+    dip.Update(2.71, true, false, false, s);
+    CHECK(dip.Capped());
+    // An interruption half way into the fade: back at once, from where it was.
+    dip.Start(0.0);
+    dip.Update(0.075, true, false, false, s);
+    float const a = dip.Update(0.08, false, false, true, s);
+    CHECK(a > 0.4f && a < 0.6f);
+    CHECK(dip.Update(0.25, false, false, true, s) == 0.0f && !dip.Active());
+}
+
 int RunTraversalTests() {
     gFailures = 0;
     TestNames();
@@ -688,6 +862,11 @@ int RunTraversalTests() {
     TestLevelView();
     TestMask();
     TestCue();
+    TestClimbRoute();
+    TestClimbHands();
+    TestClimbPace();
+    TestClimbPhase();
+    TestDip();
     std::printf("traversal tests: %s\n", gFailures == 0 ? "ok" : "FAILED");
     return gFailures;
 }
