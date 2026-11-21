@@ -229,7 +229,7 @@ Phase 2 closes A1, A4, A6-A13 (A6's feet with `Leg::stand`), A14's light melee, 
 
 ### Phase 3: after the owner's answers
 
-14. **Held by the owner (2026-11-21, section 6.1); the switch is `[Body] baseMovingLegs` (section 9.1).** Q1, the walking legs: keep the game's cycle under the stick, or our own gait (an ARDY walk sampled by the pawn's speed through `engine/ClipPose`).
+14. **Held by the owner (2026-11-21, section 6.1); the switch is `[Body] baseMovingLegs` (section 9.1).** Q1, the walking legs: keep the game's cycle under the stick, or our own gait (an ARDY walk sampled by the pawn's speed through `engine/ClipPose`). **The procedural option is built** (`baseMovingLegs = steps`, off by default, the owner's comparison; lane STEP1, [research/79](79-stepping-legs.md)): planted feet that step as the body moves, ported from RenIK.
 15. Q2, seats.
 16. Q3: ME2's vault, ME3's roll, ladders and heavy melee.
 17. Q4: what others do to him (scenes and knockdowns).
@@ -455,9 +455,9 @@ since section 9.6's verdict (it was off while it was measured). Each part below 
 - `LegsWeight(groundSpeed, MovingLegs)`: 1 under 15 u/s, 0 over 60 (ME1's TrackViewSpeed numbers), eased 4 a second, with
   `MovingLegs::Animation`; always 1 with `MovingLegs::Base`. **The one switch for the legs while the stick walks him** (the owner
   held Q1 on 2026-11-21): `[Body] baseMovingLegs = animation` (the default: the legs exactly as before the base, the game's
-  cycle) or `base` (the base's standing legs sliding with the pawn, Q1 (c)). A procedural step or an ARDY gait (Q1 (b)) is one
-  more `MovingLegs` value: the engine stage only needs those legs' transforms in their parents' frames per call (a second `Base`
-  for the Legs and Hips groups, sampled per tick by the mod).
+  cycle) or `base` (the base's standing legs sliding with the pawn, Q1 (c)), or since lane STEP1 `steps` (procedural stepping
+  legs: the base's legs with each foot planted and stepping by leg IK, research/79; an option to compare, off by default). An
+  ARDY gait (Q1 (b)) would be one more `MovingLegs` value.
 - Tests: the run's chest against the head through `Apply` and `PoseTorso` moves 0.00 units with the base and 2.28 without
   (`MEVR_BASE_POSE_REPORT=1` prints it); God, Camera and Root bit for bit; with the legs' weight 0 the legs are the input; the
   crouch's floor shift; the grip's weight 0 keeps `Prop01` in the hand as animated; Format/Parse round trip; the groups.

@@ -7,6 +7,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Stepping legs, an option to compare (all three games, off by default: `[Body] baseMovingLegs = steps`).** Instead of the
+  game's walking animation, Shepard's feet stay planted where they land and step when his body has moved far enough from them,
+  whether you walk with the stick or take a real step in the room: regular, alternating steps at your walking speed, a shuffle
+  when you turn on the spot, the feet never crossing, each placed on the floor under it. The default is still the game's walk.
 - **Shepard's body holds still under you (all three games, `[Body] basePose`).** In first person his body no longer plays the
   game's idle sway, fidgets, the run's bob, the combat stance or the bends of drawing, firing and casting: it takes a still
   standing pose of its own (learned once from the game's idle, standing still with the weapon away; with a weapon drawn, the grip

@@ -13,9 +13,12 @@
 #   turn   the right stick's turn, 3 s
 #   back   backing up and strafing, 3 s each
 # The mod's log lines since the start go to the folder with a summary; the console's `mevr body base legs` is the session's.
+#   ME1: from a tools\fake-headset-session.ps1 run script, `& tools\le2-halcyon-run\steps.ps1 -Game LE1 -Session $Session`
+#   (the session that fake-headset-session.ps1 opened; no -Holder).
 param(
-    [Parameter(Mandatory)][string]$Holder,
-    [ValidateSet('LE2', 'LE3')][string]$Game = 'LE2',
+    [string]$Holder = '',
+    [ValidateSet('LE1', 'LE2', 'LE3')][string]$Game = 'LE2',
+    [string]$Session = '',
     [string[]]$Modes = @('animation', 'steps'),
     [string[]]$Phases = @('walk', 'run', 'step', 'turn', 'back'),
     [ValidatePattern('^[A-Za-z0-9_-]*$')][string]$Tag = 'steps',
@@ -24,13 +27,19 @@ param(
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\common.ps1"
 $W = (Resolve-Path "$PSScriptRoot\..\..").Path
-$current = Join-Path $env:LOCALAPPDATA ("MEVR\sessions\{0}-current.json" -f $Game.ToLowerInvariant())
-if (-not (Test-Path -LiteralPath $current)) { throw "no $Game stretch is open: prep.ps1, launch.ps1, load.ps1 first" }
-$open = Get-Content -LiteralPath $current -Raw | ConvertFrom-Json
-if ($open.holder -ne $Holder) { throw "the open $Game stretch is held by '$($open.holder)', not '$Holder'" }
-$exe = if ($Game -eq 'LE2') { 'MassEffect2' } else { 'MassEffect3' }
+if ($Game -eq 'LE1') {
+    if (-not $Session -or -not (Test-Path -LiteralPath $Session)) { throw 'ME1: -Session <the fake-headset-session.ps1 session folder>' }
+    $root = $Session
+} else {
+    $current = Join-Path $env:LOCALAPPDATA ("MEVR\sessions\{0}-current.json" -f $Game.ToLowerInvariant())
+    if (-not (Test-Path -LiteralPath $current)) { throw "no $Game stretch is open: prep.ps1, launch.ps1, load.ps1 first" }
+    $open = Get-Content -LiteralPath $current -Raw | ConvertFrom-Json
+    if ($open.holder -ne $Holder) { throw "the open $Game stretch is held by '$($open.holder)', not '$Holder'" }
+    $root = $open.session
+}
+$exe = @{ LE1 = 'MassEffect1'; LE2 = 'MassEffect2'; LE3 = 'MassEffect3' }[$Game]
 if (-not (Get-Process $exe -ErrorAction SilentlyContinue)) { throw "$exe is not running" }
-$out = Join-Path $open.session ($Tag + '-' + (Get-Date -Format 'HHmmss'))
+$out = Join-Path $root ($Tag + '-' + (Get-Date -Format 'HHmmss'))
 New-Item -ItemType Directory -Force $out | Out-Null
 $journal = Join-Path $out 'steps.txt'
 $bin = Get-MELEBinDir (Find-MELEInstall).Root $Game
@@ -82,8 +91,10 @@ function Phase([string]$mode, [string]$name, [string]$plan, [double]$snapAt, [st
     $label = "$Tag$mode$name"
     Note ("{0} {1}: {2} ({3})" -f $mode, $name, $plan, (Ask "mevr camera trace $([int][math]::Ceiling($seconds + 1)) $label"))
     if (-not $NoSnapshots -and $snapAt -ge 0) {
-        Start-Process powershell -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
-            (Join-Path $W 'tools\snapshot.ps1'), '-Delay', ([string]$snapAt), '-Count', '2', '-Interval', '0.35', '-Tag', $label) | Out-Null
+        # One string, the script's path quoted (an argument array is joined with spaces: the path's spaces split it).
+        $snapArgs = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Delay {1} -Count 2 -Interval 0.35 -Tag {2}' -f (Join-Path $W 'tools\snapshot.ps1'),
+            $snapAt.ToString([Globalization.CultureInfo]::InvariantCulture), $label
+        Start-Process powershell -WindowStyle Hidden -ArgumentList $snapArgs | Out-Null
     }
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $W 'tools\replay.ps1') -Path $path -Inputs | Out-Null
     Start-Sleep -Milliseconds ([int](($seconds + 1.5) * 1000))

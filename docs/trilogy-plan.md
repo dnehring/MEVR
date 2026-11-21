@@ -1229,7 +1229,12 @@ These unblock the most: almost every other entry gets smaller once they land.
   (`skeleton-audit.py --still`, the scene audit's `authored-motion`). `[Body] basePose` on by default since section 9.6's
   verdict (all three games measured); `[Body] baseMovingLegs` is the one switch for the legs while the stick walks him (the owner held Q1: `animation`, the
   legs as before). Not built: C1 (the anchor still hands the body back to the animation), C3 (the Mako's torso).
-- **Who:** Phase 1 lane NAS1 (done); Phase 2 lane NAS2.
+- **The walking legs' option (lane STEP1, 2026-11-21; [research/79](../research/79-stepping-legs.md)):** `[Body] baseMovingLegs =
+  steps` (all three games, off by default, the owner's comparison): procedural stepping legs ported from RenIK (MIT) into
+  `core/ik/Stepping` (unit-tested), the base pose's legs placed by leg IK (`engine/BonePose` `Leg::steps`, the body coming down
+  for the feet's reach), fed by `game/BodyBase`; `mevr body base legs steps|animation`, `mevr body base steps [trace <s>|reset]`;
+  the check `tools/le2-halcyon-run/steps.ps1`. Waits for the owner's headset comparison (notes/headset-checklist.md).
+- **Who:** Phase 1 lane NAS1 (done); Phase 2 lane NAS2; the stepping legs lane STEP1.
 
 ### Closed (checks only)
 
