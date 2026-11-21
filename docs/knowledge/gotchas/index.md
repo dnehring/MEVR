@@ -46,6 +46,7 @@
 * [A test run in the game overwrites the player's saves](test-runs-overwrite-saves.md) - A map from the command line, the Mako drop, a resumed save or a conversation's end autosaves into the player's career and rewrites the profile; back up `Save` and the inis before every run; bitten 2026-11-05 and three times 2026-11-06.
 * [The LE console prints less than UE3's: what works and what is silent](le-console-quirks.md) - `scale set` and `set` take effect, `getall` and the streaming stats print nothing, `god`/`ghost`/`pause` toggle.
 * [The console answers on a loading screen, so a load that never ends looks like a working game to a script](console-answers-during-a-stuck-load.md) - ME3 sat on its Citadel loading picture for minutes while `mevr state` answered and the lane kept polling; the owner saw it first; judge a load by the world drawn (`tools/game-watch.ps1 -UntilWorld`, the host's world-drawn clock in testloop.status); bitten 2026-11-19 and 2026-11-20.
+* [The players' build's request switch lives in the shared settings.ini](players-build-requests-in-shared-settings.md) - A fake-headset run on build-mono: every console line "No result within 10 s": ASI\LE1MEVR.ini's `[Debug] requests = 1` is read no more since the settings moved to %LOCALAPPDATA%\MEVR\settings.ini; it belongs in `[Debug.LE1]` there (the session tool adds it for the run); bitten 2026-11-21.
 
 # Code and tooling
 

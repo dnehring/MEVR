@@ -145,7 +145,13 @@ if (-not $NoDeploy) {
 }
 Say ('the ASI in the game: ' + (Get-Item (Join-Path $asi 'LE1MEVR.asi')).VersionInfo.ProductVersion)
 $mono = -not (Test-Path (Join-Path $script:SessionGameDir 'Binaries\Win64\ASI\LE1MEVR.modpath'))
-if ($mono -and -not (Select-String -Path (Join-Path $asi 'LE1MEVR.ini') -Pattern '^\s*requests\s*=\s*1' -Quiet)) {
+# The players' build reads the request files only with [Debug] requests = 1. Since the settings moved to the shared
+# %LOCALAPPDATA%\MEVR\settings.ini (2026-11-18, research/25 section 20) the game's own ASI\LE1MEVR.ini, marked shared, is read no
+# more: its requests = 1 did nothing and every console request of a run went unanswered (2026-11-21,
+# docs/knowledge/gotchas/players-build-requests-in-shared-settings.md). The run puts it in settings.ini's [Debug.LE1] (below,
+# after that file's backup; Put-Back restores the file).
+$sharedSettings = Join-Path (Join-Path $env:LOCALAPPDATA 'MEVR') 'settings.ini'
+if ($mono -and -not (Test-Path $sharedSettings) -and -not (Select-String -Path (Join-Path $asi 'LE1MEVR.ini') -Pattern '^\s*requests\s*=\s*1' -Quiet)) {
     throw 'the players'' build reads no console requests without [Debug] requests = 1 in ASI\LE1MEVR.ini: add it, or deploy the development build'
 }
 Copy-Item -Recurse -Force (Join-Path $saves '*') (Join-Path $Session 'backup\Save')
@@ -156,6 +162,26 @@ New-Item -ItemType Directory -Force $localKept | Out-Null
 $mevrLocal = Join-Path $env:LOCALAPPDATA 'MEVR'
 if (Test-Path (Join-Path $mevrLocal 'settings.ini')) { Copy-Item -Force (Join-Path $mevrLocal 'settings.ini') $localKept }
 else { Set-Content -LiteralPath (Join-Path $localKept 'no-settings.txt') -Value 'none before the run' }
+if ($mono -and (Test-Path $sharedSettings)) {
+    $lines = [IO.File]::ReadAllLines($sharedSettings)
+    $section = ''
+    $have = $false
+    foreach ($line in $lines) {
+        if ($line -match '^\s*\[([^\]]+)\]') { $section = $Matches[1].Trim() }
+        elseif (($section -eq 'Debug' -or $section -eq 'Debug.LE1') -and $line -match '^\s*requests\s*=\s*1\s*$') { $have = $true }
+    }
+    if (-not $have) {
+        $out = New-Object System.Collections.Generic.List[string]
+        $added = $false
+        foreach ($line in $lines) {
+            $out.Add($line)
+            if (-not $added -and $line -match '^\s*\[Debug\.LE1\]\s*$') { $out.Add('requests=1'); $added = $true }
+        }
+        if (-not $added) { $out.Add(''); $out.Add('[Debug.LE1]'); $out.Add('requests=1') }
+        [IO.File]::WriteAllLines($sharedSettings, $out, (New-Object Text.UTF8Encoding($false)))
+        Say 'settings.ini: [Debug.LE1] requests = 1 for the run (the players'' build reads the request files only with it)'
+    }
+}
 if (Test-Path (Join-Path $mevrLocal 'settings-taken')) { Copy-Item -Recurse -Force (Join-Path $mevrLocal 'settings-taken') (Join-Path $localKept 'settings-taken') }
 else { Set-Content -LiteralPath (Join-Path $localKept 'no-settings-taken.txt') -Value 'none before the run' }
 # The sequels' old files too: the host's first attach after the update takes ME2's and ME3's ASI\LE{2,3}MEVR.ini into
