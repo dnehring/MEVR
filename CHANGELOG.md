@@ -100,7 +100,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   more at lower frame rates), and briefly off after he stepped up a ledge. Walking straight they were already exact.
 - **A seat is a place (first-person scenes, all three games; experimental on ME1).** When a scene sits Shepard down, your view no
   longer rides his sitting-down animation: it stays put while he sits, then moves once to his seat under a short fade, at your
-  own seated eye height. His hips and legs stay in the seat the game put him in, and his upper body, arms and head are yours.
+  own seated eye height. You sit as you do in the Mako: Shepard's hips are on the seat right under your head (the seat's place and
+  height are the game's, his sitting pose is not), his legs reach the floor, his spine, head and arms follow yours, and leaning
+  moves him with you.
   Getting up works the same way back.
 - **Vaulting keeps your body (ME2).** Through a vault Shepard's body stays your still body under the level view, its legs tucking
   up over the obstacle, instead of playing the game's vault animation; the game still moves you over and ends the vault itself.

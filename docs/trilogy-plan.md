@@ -1378,8 +1378,16 @@ These unblock the most: almost every other entry gets smaller once they land.
   still through the climb, a 0.1 s bend at the landing left); ME3's knock-out drink seats Shepard on the floor where he wakes:
   one move down 0.96 m and one up 0.95 m, his legs the seat's frame, the hands on the controllers, 0 findings. No ME2 seat
   reached.
+- **One seated body for the Mako and every seat (lane SEAT2, 2026-11-21; research/76 section 12), the owner's report and decision
+  the same day** ("my body didn't correspond to my head, it was using Shepard's sit"; "leverage how we're sitting in the Mako"):
+  `core/ik/SeatedBody` (unit-tested): the Mako's hip slide (`SlideBack`, PlaceDriver's formula, bit for bit), a game's seat
+  (`PlaceHips`: the hips at the seat's place and height, moved only as far as the spine needs to reach the player's head pivot)
+  and the seated legs (`SeatedLeg`: chair, folded, hanging); through `TorsoGoal::seated` (the lean refined to the head pivot),
+  `engine/bone_pose` `Leg::seated`, `base_pose::Seated` keeping only the root's place from the game's sit
+  (`Weights::feetOnFloor` off). Every game; ME1 its own commits (the seat serial). The measure: `hands.seat` in records and
+  snapshots, the log `arm IK: seated:`.
 - **Who:** Phase 1 lane NAS1 (done); Phase 2 lane NAS2 (done); Phase 3 items 16-17 lane NAS3 (done); the stepping legs lanes STEP1
-  and STEP2 (done); Phase 3 items 15-16's seats and vault lane SEAT1 (done).
+  and STEP2 (done); Phase 3 items 15-16's seats and vault lane SEAT1 (done); the seated body lane SEAT2 (done).
 
 #### T56 Per-eye depth for the runtime's reprojection [R36]
 - **State:** LE1 verify (a development spike, off by default: both eyes' depth aligned (0, 0) on the fake headset, the headset

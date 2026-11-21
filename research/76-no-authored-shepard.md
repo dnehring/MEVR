@@ -954,3 +954,93 @@ already low, so nothing moves), 12.6 s later `Shepard gets up`, `Shepard is up .
 12.6 s), so for those 12 s the seated legs were the base's standing legs, not the seat's frame; cause not found (the capture did not
 match the request's mesh until then, or arm IK did not fill the base in the opening's held view) [verify with `mevr body base status`
 during the scene].
+
+## 12. One seated body for the Mako and every seat (lane SEAT2, 2026-11-21)
+
+### 12.1 The owner's report
+
+The owner's headset run, 2026-11-21 10:49, ME1, Chora's Den, the dancer's seat (`sta60_stripperseat_dlg`, a seated scene by
+`cw::IsSeatedScene`, `[Cinematics] conversations = world`; the owner plays seated, calibrated 1.87 m standing): "my body didn't
+correspond to my head, it was using Shepard's sit". Their snapshot `%LOCALAPPDATA%\MEVR\snapshots\2026-11-21_10-49-17-364`: his
+N7 shoulder and the back of his head fill the lower half of the view, the eyes behind and above him. Then (the coordinator's
+wording, the owner's "yes please"): **one seated body for the Mako and every seat on the three games**: the hips on the seat
+directly under the player's real head (the head bone a few cm behind the eyes, as in the Mako), the legs to the floor by leg IK,
+the arms the controllers, the spine and head following the player's head; only the seat's height and place come from the game,
+never the game's sitting pose.
+
+### 12.2 Why the body sat apart from the head (the owner's log and snapshot)
+
+`Logs\LE1MEVR.prev.log`, the seat at 10:46:55-10:47:25 (the 10:49 one the same):
+
+- 10:46:56 `Shepard sits down (his head 0.61 m above his place, 0.76 m standing)`; 10:46:57.6 `Shepard is in his seat (his head
+  0.45 m above his place): the view goes down in one move under a dip (0.87 m, 0.29 m down, scale 1.15)`; `body base: seat 0x1:
+  the hips and legs hold the frame the game sat him in`.
+- From then every 2 s for the whole scene: `torso: head off the view (first person: seated (the seat's frame; ...)): ... bend 35
+  deg; ... body slid 0.00 m; Shepard's head 0.21-0.23 m from the head's pivot`.
+- The snapshot's `mod.torso.result`: `bendDeg 35`, `headFromPivotM 0.215`, `bodySlideM 0`; `mod.bodyBase.why "applied, seated
+  (the seat's frame)"`; the player's head 22 degrees off the body's forward.
+
+Three things together:
+
+1. **The hips and legs were the game's sit** (section 11.2's seat frame: Root, Hips and Legs from a capture of the authored pose),
+   held where the game sat him.
+2. **Nothing put them under the player's head.** With `seatedBody` the body follower neither slid (`maxBodyShift 0`) nor turned
+   the body; the view's cut (`cw::StepSeatPlace`) moved the view by `scale` (1.15) times his head's drop relative to his pawn,
+   so the eyes landed where a 1.15-times-larger Shepard's head would be in that sit, plus the player's own seated posture and lean:
+   0.82 m flat from where the view stood, nowhere near the authored head's place.
+3. **The spine alone had to reach, and stopped at its limit**: 35 degrees (the on-foot `maxBendDegrees`), the head bone 0.21-0.23
+   m short of the pivot (the pivot is `ik::HeadPivot`: 0.09 m behind and 0.10 m under the eyes), so the eyes stood about 0.3 m
+   behind and above his head bone: his shoulder and the back of his head ahead and below, as in the picture.
+
+The Mako never had this: `game/CockpitProbe`'s `PlaceDriver` moves the driver's actor every camera update so the hips sit on the
+cockpit's H-point slid back until the head bone is 0.10 m behind the cockpit's eye (at most 0.25 m back), and `arm_ik::DriveSeated`
+poses the legs to the layout's heels and knees and the hands to the controllers.
+
+### 12.3 The fix: `core/ik/SeatedBody` (MIT, `tests/SeatedBodyTests.cpp`)
+
+- `SlideBack(hPoint, hips, head, behind, maxSlide)`: the Mako's hips, PlaceDriver's own formula moved into the core (the same
+  operations in the same order; the test compares it with the old formula bit for bit over 1,600 cases). `kHeadBoneBehindEyeM`
+  0.10, `kSlideBackM` 0.25.
+- `PlaceHips(HipsInput)`: a game's seat. The body stays where the seat holds it (the seat's place and height) and moves only as
+  far as the spine needs: the bottom spine joint goes to the nearest point from which the goal (the head pivot) is within
+  `kReachToleranceM` (0.01 m) of the spine's reach. A head on the spine's arc (a lean) moves nothing; a head ahead at the upright
+  height (the player scooted) takes the hips under it; a head lower than the upright spine reaches (ducking, slouching) takes the
+  hips back along the line from the head, so the spine leans down to it; a head above the whole spine (the player stood up) lifts
+  the hips up to `maxRise` off the seat (what both legs allow, straightening to 0.95 of their length with the feet on the floor).
+- `SeatedLeg(LegInput)`: the leg from the hip to the floor along the hips' facing: `Chair` (the shin straight down, the thigh
+  tilting down for a high seat), `Folded` (a seat lower than the shin: the knee up over the hip, the foot on the floor ahead;
+  the floor itself), `Hanging` (the floor out of reach: nearly straight, a little ahead). Each knee exactly a thigh from the hip
+  and a shin from the ankle.
+
+Wired, every game (one path: game/BodyFollow, game/ArmIk, game/BodyBase and engine/BonePose are shared):
+
+1. `ik::base_pose::Seated` takes **only the body root's place** from the seat's capture (where and how high the game sits him);
+   its turn, the hips and the legs are the standing base's. `Weights::feetOnFloor` (new) is off on a seat (the base's lowest bone
+   is not put on the animated floor: the legs are leg IK's). Before the frame is taken (a call or two) the same without
+   `rootPlace` (the hips where the animation seats him).
+2. `TorsoGoal::seated` (game/BodyFollow's seated branch): `PoseTorso` applies the body's turn (the hips turn what the spine's 30
+   degrees can't: the player's facing, not the authored sit's, which faced the pawn's way round), then `PlaceHips`, then the lean,
+   bend up to `ik::kHeadDriveBendDegrees` (80), tilt free. **The lean is refined for a seat only** (on foot exactly the single
+   solve as before): the shoulders' aim turned until the head bone itself points at the goal, and the placement redone with the
+   reach the curved spine really has (61.8 units upright, 55-58 leaning 25-38 degrees: the first tests left the head bone 9-15
+   units off), up to 20 rounds, ending under 0.2 units. Results: `TorsoResult::hipsFacing`, `seatRise`, `seatGap`.
+3. `engine/bone_pose` `Leg::seated` (game/ArmIk sets it for both legs whenever the torso is seated, with or without hand
+   targets): after the torso, `SeatedLeg` from the posed hip to the animated pose's floor (moved with the body's rise, as
+   `Leg::stand`'s) plus `floorUp`, then the two-bone IK with the knee as its pole. `TorsoGoal::seatMaxRise` from both seated
+   legs. `LatestSeatedLegs()` for the measure.
+4. The Mako: `PlaceDriver` through `SlideBack` (and the constants from the core); `DriveSeated` unchanged.
+5. ME1: the seat's serial carries the conversation's number (`8a5b120b`: the count starts again in every conversation, so a later
+   conversation's first seat took an earlier one's frame).
+
+The measure: `arm_ik::MeasureSeat` (the drawn head bone against the eyes, the hips against the point under them, the ankles under
+the eyes, each leg's shape, in tracking space), in every record's and snapshot's `hands.seat` and the log every 2 s while seated:
+`arm IK: seated: Shepard's head bone N m from your eyes; his hips N m from under them, N m below; ankles N and N m below; legs
+chair|folded|hanging and ...`. The body follower's mode `first person: seated (the hips on the seat under your head, the legs to
+the floor)`.
+
+The tests (`tests/SeatedBodyTests.cpp`, LE1's rig): seat heights 0.30-0.60 m, the player's head upright, leaning 30 cm forward and
+8 cm down, 20 cm to the side, 6 cm back, ducked 15 cm, and a standing player (eyes 1.60 m), the body facing 0, 90 and -150 degrees
+from the sit (which was turned half round): the head bone within 1.5 cm of the head's pivot and within 0.15 m of the eyes in every
+case (0.2-0.9 cm and 12.8-14.6 cm measured), both ankles on the floor, a seated player's hips at the seat's height and within
+0.05-0.10 m of the seat (0.25-0.38 m back for the ducked head), a standing player's hips up off the seat (23-53 cm, the legs
+straightening). `MEVR_SEATED_BODY_REPORT=1` prints each case.

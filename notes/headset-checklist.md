@@ -707,9 +707,15 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   walking. Compare with `mevr body base off`.
 - [ ] **A seat is a place** (research/76 section 11; first-person scenes: ME1's dancer's seat at Chora's Den with `[Cinematics]
   conversations = world`, ME3's Purgatory booth after the fourth drink, any sequel scene that seats Shepard): while he sits down
-  the view stays; then one short dip and you are in the seat at your own seated eye height (not floating, not inside the chest),
-  looking down: the hips and legs in the seat, still, your arms and head yours, leaning moves only the spine; getting up the same
-  way back. Compare with `mevr convo seat follow` (the old view that rode his sit-down).
+  the view stays; then one short dip and you are in the seat at your own seated eye height (not floating, not inside the chest);
+  getting up the same way back. Compare with `mevr convo seat follow` (the old view that rode his sit-down).
+- [ ] **Seats: your body under your head, as in the Mako** (research/76 section 12, lane SEAT2; the owner's report of 2026-11-21:
+  "my body didn't correspond to my head, it was using Shepard's sit"; same scenes as above): seated, look ahead then down: no
+  shoulder or back of Shepard's head in front of you; his hips on the seat right under you, his thighs ahead and his feet on the
+  floor (knees up on a low seat or the floor), your arms on the controllers; lean forward, sideways and back: the spine follows,
+  the hips stay on the seat unless you lean far; turn your head and shoulders: the body turns with you. The log says it every 2
+  s: `arm IK: seated: Shepard's head bone N m from your eyes` (about 0.13 m on target). The Mako's seat should look exactly as
+  before.
 - [ ] **ME2's vault keeps the base body** (research/76 section 11.4; `tools/le2-halcyon-run/vault.ps1`, the owner's barrier):
   vault looking down: the body stays under the level view, the legs tuck up over the barrier and come down on the far side, no
   third-person body for the 0.7 s of the move, the hands on the controllers; nothing pops at the start or the end. Compare with
