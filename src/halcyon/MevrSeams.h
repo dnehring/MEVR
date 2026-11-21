@@ -23,6 +23,8 @@
 #include <cstdint>
 
 struct ID3D11DeviceContext;
+struct ID3D11DepthStencilView;   // the depth layer's seams (group 4)
+struct ID3D11Texture2D;
 
 namespace MevrSeams
 {
@@ -363,6 +365,51 @@ bool HoldPlainVr(bool plainVr, int gameMode, bool worldUi) noexcept;
 // sequels' loads end in a cinematic mode for 0.3 s (ME2's, the picture black), kept as the load until it has lasted 0.5 s
 // (core/vr/PresentationHold's LoadTail). Not called by LE1 (its loads have no such tail).
 bool HoldLoadTail(bool movie, int gameMode) noexcept;
+
+// ---- Per-eye depth with the world's projection layer (plugin/DepthLayer.cpp, core/vr/DepthLayer; research/78 for LE1,
+// research/80 for the sequels). Moved here from LE1's mevr_bridge.h when ME2 took it (2026-11-21), with captureSequence.
+// A development spike, off by default ([Stereo] submitDepth = 1, file-only; [Stereo.LE2] for one game). Instance creation:
+// whether to enable XR_KHR_composition_layer_depth (the runtime lists it and the setting is on), then whether the instance
+// has it. LE1 and LE2 call these; LE3 not yet (renderer::Caps::depthLayer).
+bool DepthLayerWanted() noexcept;
+void DepthLayerInstance(bool enabled) noexcept;
+// On and the instance has the extension (the seam site then also hands over the pair's colour images).
+bool DepthLayerActive() noexcept;
+// What the frame's end knows (after the world layer's views are final: validated, and on the sequels after the runtime's
+// FOV crop).
+struct DepthLayerFrame
+{
+    void* session = nullptr;                // XrSession
+    ID3D11DeviceContext* context = nullptr;
+    bool worldLayer = false;                // the world's projection layer (proj) is among this frame's layers
+    bool headValid = false;
+    bool stereo2 = false;                   // the stereo pair fed the eyes (LE1: Stereo 2's sfrPairSubmitted; the sequels: SFR's)
+    int metricMode = 0;                     // that pair's render record: 0 upstream, 1 or 2 life-size
+    int pass0Eye = 0;                       // the eye pass 0 was rendered for
+    bool pairFresh = false;                 // a new pair this Present (not a held one)
+    int gameMode = -1;
+    bool menuOpen = false;                  // the renderer's own menu (ours is asked on the host side)
+    bool heldView = false;                  // the world UI's reserved clean views (LE1)
+    bool fading = false;                    // the transition fade's layer is up
+    bool declarationRepaired = false;       // [XRVALIDATE] replaced a declared view (LE1)
+    ID3D11Texture2D* colour[2] = {};        // the pair's pass 0 and pass 1 images (what the eye copy took), may be null
+    unsigned eyeWidth[2] = {}, eyeHeight[2] = {};   // the colour swapchains' images
+    // The sequels: the left-eye snapshot this frame's pass-0 colour came from (Halcyon's g_sfrPass0Caps, the number
+    // FirstEyeColourCaptured was given); the depth's pair latch takes it. LE1 leaves 0.
+    std::uint64_t captureSequence = 0;
+};
+// Present thread, every Present before xrEndFrame: `views` the projection layer's two XrCompositionLayerProjectionView.
+// On a frame core/vr/DepthLayer allows, each gets an XrCompositionLayerDepthInfoKHR chained on its next (the structures
+// live until the next call). It also ends the frame's depth capture.
+void DepthLayerSubmit(const DepthLayerFrame& frame, void* views) noexcept;
+// Render thread, first in the renderer's ClearDepthStencilView hook, before the real clear: one depth clear (the sequels'
+// eye renders' depth layer finds the scene depth by it, research/80 section 3.2). One atomic load while the layer is off.
+// Not called by LE1 (its plugin/DrawReplay taps the clears).
+void SceneDepthClear(ID3D11DeviceContext* context, ID3D11DepthStencilView* view, unsigned flags, float depth) noexcept;
+// Render thread, right after the renderer snapshots the backbuffer as the stereo pair's first eye (`sequence` its new
+// snapshot count, g_sfrPass0Caps): the depth's pair latch takes the last completed eye render as that eye's
+// (research/80 section 3.4). One atomic load while the layer is off. Not called by LE1.
+void FirstEyeColourCaptured(ID3D11DeviceContext* context, std::uint64_t sequence) noexcept;
 
 // Present thread, the frame's last layer: this frame's view (0 the world, 1 the 3D cinema screen, 2 a cinematic on the
 // flat panel, 3 another flat panel, -1 none submitted); a head-locked black quad (an XrCompositionLayerQuad*) to submit

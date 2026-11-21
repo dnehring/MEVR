@@ -43,6 +43,7 @@ Caps const& Capabilities() noexcept {
         c.worldUi = true;
         c.galaxyWindow = true;
         c.frontEnd = true;
+        c.depthLayer = true;
         c.conversationWorld = true;
         c.eyeColourInBlit = true;
         c.screenReticleHide = true;

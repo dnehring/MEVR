@@ -561,6 +561,25 @@ std::atomic<int> gAttachFailures{0};  // Presents with a pending eye diff the re
 // Render thread.
 std::atomic<int> gRenderIndex{0};  // scene renders so far this frame
 thread_local int t_renderIndex = -1;
+// research/80: the eye render's renderer (SceneRenderHook's), null outside an eye render and inside a capture's; the depth
+// taps fire only for a foreground pass and finish of this renderer.
+thread_local void* t_eyeRenderer = nullptr;
+bool gDepthTapsHooked = false;   // the depth layer's taps (Install: only where sharePass stands down, with submitDepth = 1)
+std::atomic<RenderDepthTap> gRenderDepthTap{nullptr};
+std::atomic<std::uint64_t> gDepthTapsOtherRenderer{0};
+void TellRenderDepth(RenderPhase phase, void* renderer, float const* projection, std::uint32_t draws) {
+    if (RenderDepthTap const tap = gRenderDepthTap.load(std::memory_order_relaxed)) {
+        tap(phase, t_renderIndex, renderer, projection, draws);
+    }
+}
+// A foreground pass or finish inside an eye render (not a capture's): the eye render's own, else counted.
+bool DepthTapFor(void* renderer) {
+    if (renderer == t_eyeRenderer && renderer != nullptr) {
+        return true;
+    }
+    gDepthTapsOtherRenderer.fetch_add(1, std::memory_order_relaxed);
+    return false;
+}
 thread_local bool t_skipPasses = false;   // sharePass = 3: the second render's pass functions return at once
 thread_local bool t_replayToRightHalf = false;   // sharePass = 3: the replay's side-by-side rects go to the right half
 draw_replay::ViewFields gFirstEyeViews;        // sharePass = 3: the first render's view fields, read at its deleter
@@ -1052,7 +1071,15 @@ std::uint64_t ForegroundHook(void* renderer, int dpg, int* out, std::uint32_t* d
     if (t_renderIndex == 0 && t_captureDepth == 0) {
         TellForeground();   // research/78 run 3: the world's depth is whole here, before the foreground clears it
     }
-    return gForegroundOrig(renderer, dpg, out, dirty, flag);
+    // research/80: the sequels' eye renders (the engine's own, each eye), every one of them, and the draws the pass made.
+    if (!gDepthTapsHooked || t_renderIndex < 0 || t_captureDepth != 0 || !DepthTapFor(renderer)) {
+        return gForegroundOrig(renderer, dpg, out, dirty, flag);
+    }
+    TellRenderDepth(RenderPhase::ForegroundBegins, renderer, nullptr, 0);
+    std::uint32_t const drawsBefore = Draws();
+    std::uint64_t const result = gForegroundOrig(renderer, dpg, out, dirty, flag);
+    TellRenderDepth(RenderPhase::ForegroundEnds, renderer, nullptr, Draws() - drawsBefore);
+    return result;
 }
 void ReplaySecondEyeInFinish(std::uint8_t* renderer);
 int OneDrawSecondEyeGuarded(std::uint8_t* renderer) noexcept;
@@ -1060,6 +1087,24 @@ int OneDrawCheckGuarded(std::uint8_t* renderer, bool recorded) noexcept;
 thread_local bool t_oneDrawFinish = false;   // the finish ends this eye's recording
 thread_local bool t_oneDrawCheck = false;    // the fallback checks this eye without replaying it
 void CaptureFinished(void* renderer);   // below: a capture's render reached its finish (counted, logged)
+// research/80: the render's first view's projection (renderer +0x60 views, +0x68 count, the view's +0xD0), read under SEH.
+bool ReadRenderProjection(std::uint8_t* renderer, float out[16]) noexcept {
+    __try {
+        std::uint8_t* const views = Field<std::uint8_t*>(renderer, kRendererViews);
+        if (views == nullptr || Field<int>(renderer, kRendererViews + 8) < 1) {
+            return false;
+        }
+        std::memcpy(out, views + kViewProjectionMatrix, sizeof(float) * 16);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+void TellRenderEnd(void* renderer) {
+    float projection[16];
+    bool const read = ReadRenderProjection(static_cast<std::uint8_t*>(renderer), projection);
+    TellRenderDepth(RenderPhase::End, renderer, read ? projection : nullptr, 0);
+}
 void FinishHook(void* renderer, int translucency, std::uint32_t dirty) {
     if (t_captureDepth > 0) {   // never the eye's finish: the eye's one-Draw flags were cleared for the capture
         NoteCaptureRenderer(renderer);
@@ -1072,6 +1117,9 @@ void FinishHook(void* renderer, int translucency, std::uint32_t dirty) {
         return;
     }
     gFinishOrig(renderer, translucency, dirty);
+    if (gDepthTapsHooked && t_renderIndex >= 0 && DepthTapFor(renderer)) {
+        TellRenderEnd(renderer);   // research/80: the eye render's depth at its end, and its projection
+    }
     bool const recorded = t_oneDrawFinish;
     if (recorded) {
         t_oneDrawFinish = false;
@@ -1528,15 +1576,23 @@ void SceneRenderHook(void* renderer) {
                 targetInfo.target, targetInfo.sizeX, targetInfo.sizeY, gEyeTarget.target, gEyeTarget.sizeX, gEyeTarget.sizeY);
         }
         int const outerCapture = t_renderIndex;
+        void* const outerEyeRenderer = t_eyeRenderer;
         t_renderIndex = -1;
+        t_eyeRenderer = nullptr;
         gSceneRenderOrig(renderer);
         t_renderIndex = outerCapture;
+        t_eyeRenderer = outerEyeRenderer;
         return;
     }
     int const index = gRenderIndex.fetch_add(1, std::memory_order_relaxed);
     int const outer = t_renderIndex;
+    void* const outerEyeRenderer = t_eyeRenderer;
     t_renderIndex = index;
+    t_eyeRenderer = renderer;
     t_captureDraws = 0;
+    if (gDepthTapsHooked) {
+        TellRenderDepth(RenderPhase::Begin, renderer, nullptr, 0);   // research/80: the eye render's slot
+    }
     if (index == 0 && stereoNow) {
         LearnEyeTarget(targetInfo);
     }
@@ -1677,6 +1733,7 @@ void SceneRenderHook(void* renderer) {
         }
     }
     t_renderIndex = outer;
+    t_eyeRenderer = outerEyeRenderer;
     int const slot = Slot(index);
     Add(gCounters.renderTicks[slot], static_cast<std::uint64_t>(end.QuadPart - begin.QuadPart));
     Add(gCounters.renders[slot], 1);
@@ -2433,6 +2490,25 @@ bool Install(hook::Context& init) {
             log::Warn("render levers: light-targets hook failed; sharePass = 2 runs as 1 and the eye diff is off");
         }
     }
+    // The depth layer's taps where sharePass stands down (research/80 section 3.1): the foreground pass and the scene render's
+    // finish, tapped for every eye render. Only with [Stereo] submitDepth = 1 (read here, at attach, before the XR instance
+    // exists): with it off nothing new is hooked. LE1's taps come through sharePass's pass hooks above.
+    if (!gSharePassReady && haveRender &&
+        vr::settings_file::Int(L"Stereo", L"submitDepth", 0, mevr::host::SettingsPath().c_str()) != 0 &&
+        LeverReady("the depth layer's taps", {{row::kForeground, kForegroundRva}, {row::kFinish, kFinishRva}},
+            kLayout.sceneRendererVerified && kLayout.depthTapsVerified)) {
+        auto* const foreground = init.ResolveTyped<tForeground>(kForegroundRva);
+        auto* const finish = init.ResolveTyped<tFinish>(kFinishRva);
+        gDepthTapsHooked = foreground != nullptr && finish != nullptr &&
+            hook::Install(init, "foreground pass", foreground, &ForegroundHook, gForegroundOrig) &&
+            hook::Install(init, "scene render finish", finish, &FinishHook, gFinishOrig);
+        if (gDepthTapsHooked) {
+            log::Info("render levers: the depth layer's taps are hooked on {} (the foreground pass and the scene render's finish, "
+                      "every eye render; research/80)", kGameName);
+        } else {
+            log::Warn("render levers: the depth layer's taps failed to hook on {}: no per-eye depth", kGameName);
+        }
+    }
     // Scene captures (research/47). Without these a capture's post-process final overwrites the backbuffer as in the stock
     // engine, and takes an eye: a capture is only ever spawned by our own cockpit probe and scope capture, so warn and go on.
     // (They hang on the pass hooks' finish, so they come with sharePass's rows. LE3's galaxy capture has its own correction,
@@ -2779,6 +2855,25 @@ bool SecondEyeIsReplay() {
 
 void SetEyeRenderTap(EyeRenderTap tap) {
     gEyeRenderTap.store(tap, std::memory_order_relaxed);
+}
+
+void SetRenderDepthTap(RenderDepthTap tap) {
+    gRenderDepthTap.store(tap, std::memory_order_relaxed);
+}
+
+bool DepthTapsHooked() {
+    return gDepthTapsHooked;
+}
+
+bool CurrentEyeRender(int* renderIndex) {
+    if (renderIndex != nullptr) {
+        *renderIndex = t_renderIndex;
+    }
+    return t_eyeRenderer != nullptr && t_renderIndex >= 0 && t_captureDepth == 0;
+}
+
+std::uint64_t TakeDepthTapsOtherRenderer() {
+    return gDepthTapsOtherRenderer.exchange(0, std::memory_order_relaxed);
 }
 
 bool PerEyeViewState() {

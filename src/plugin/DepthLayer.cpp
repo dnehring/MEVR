@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
-// Per-eye depth with the world's projection layer, LE1 (plugin/DepthLayer.hpp, core/vr/DepthLayer, research/78).
+// Per-eye depth with the world's projection layer: the shared host module (plugin/DepthLayer.hpp, core/vr/DepthLayer,
+// research/78 for ME1, research/80 for the sequels). Settings, the gate, the depth swapchain, the resample pass, the depth
+// infos chained on the projection views, logs, status and snapshots; where each eye render's depth is copied is the game's
+// capture (plugin/DepthCapture.hpp: plugin/DepthCaptureLe1.cpp, plugin/DepthCaptureSequel.cpp).
 //
-// Render thread throughout: the taps run inside the frame's eye render (FSceneRenderer::Render, through plugin/DrawReplay
-// and plugin/RenderLevers), the submit inside the host's Present callback; the game's D3D11 device is single-threaded and
-// both run on its rendering thread. That thread changes (UE3 restarts it around a level load): core::ThreadFollow follows
-// the Present's, drops the captures when it moves, and only a tap of a frame on another thread than its Present stands
-// that frame down (research/78 section 6.2).
+// Render thread throughout: the taps run inside the frame's eye renders (FSceneRenderer::Render), the submit inside the
+// host's Present callback; the game's D3D11 device is single-threaded and both run on its rendering thread. That thread
+// changes (UE3 restarts it around a level load): core::ThreadFollow follows the Present's, drops the captures when it moves,
+// and only a tap of a frame on another thread than its Present stands that frame down (research/78 section 6.2).
 
 #include "plugin/DepthLayer.hpp"
 
@@ -14,10 +16,9 @@
 #include "core/vr/DepthLayer.hpp"
 #include "core/vr/ImageConvert.hpp"
 #include "core/vr/SettingsFile.hpp"
-#include "halcyon/le1/mevr_bridge.h"
-#include "plugin/DrawReplay.hpp"
+#include "halcyon/MevrSeams.h"
+#include "plugin/DepthCapture.hpp"
 #include "plugin/MetricStereo.hpp"
-#include "plugin/RenderLevers.hpp"
 #include "plugin/Renderer.hpp"
 #include "plugin/Swapchains.hpp"
 #include "plugin/TestLoop.hpp"
@@ -57,25 +58,10 @@ namespace mevr::host::depth_layer {
 namespace {
 
 using Microsoft::WRL::ComPtr;
-namespace core = vr::depth_layer;
 
 constexpr char const* kExtension = "XR_KHR_composition_layer_depth";
 constexpr std::uint64_t kLogEveryMs = 10000;
-constexpr std::uint64_t kCaptureFreshMs = 100;   // a frame's depth older than this belongs to another frame
-constexpr int kTapLogFrames = 3;                 // the first frames' clear sequences, logged whole (and the first gameplay frames')
 
-// ---- Settings (%LOCALAPPDATA%\MEVR\settings.ini, read once) -----------------------------------------------------------
-struct Settings {
-    bool loaded = false;
-    bool on = false;
-    double infiniteM = 10000.0;       // [Stereo] depthInfiniteM: the stand-in for an infinite plane; 0 submits +inf
-    core::Source source = core::Source::Compose;   // [Stereo] depthSource = auto | final | world
-    int worldClear = 2;               // [Stereo] depthWorldClear: the scene depth's clear the world is copied before (1-based)
-    // [Stereo] depthWorld = foreground | clear (research/78 run 3): where each eye's world depth is copied. foreground (the
-    // default): when the first eye's foreground pass begins (RenderLevers' foreground hook) and at the same draw of the
-    // replay; clear: before the scene depth's clear number depthWorldClear (DEP1's rule; LE1's tail has only one).
-    bool worldAtForeground = true;
-};
 Settings gSettings;
 
 void LoadSettings() {
@@ -100,7 +86,7 @@ void LoadSettings() {
     if (gSettings.on) {
         log::Info("depth layer: [Stereo] submitDepth = 1 (a development spike, research/78): the world copied {}, depth source {}, "
                   "an infinite plane submitted as {}",
-            gSettings.worldAtForeground ? std::string("when the first eye's foreground pass begins (and at its draw in the replay)")
+            gSettings.worldAtForeground ? std::string(capture::kWorldAtForeground)
                                         : std::format("before the scene depth's clear {}", gSettings.worldClear),
             gSettings.source == core::Source::FinalOnly ? "the render's end" : gSettings.source == core::Source::WorldOnly
                                                                                    ? "the world's before the foreground"
@@ -119,13 +105,52 @@ bool gMismatchLogged = false;
 // can't carry depth (the front end, flat panels, the cinema screen, menus).
 bool gMayCapture = false;
 bool gLastGameplay = false;          // the last frame was on foot with the world layer (its clear sequence is logged)
-int gGameplayFramesLogged = 0;
 
-// A log line that could come every frame: at most `max` a 10 s window, the rest counted in the 10 s line.
-struct Limited {
-    int logged = 0;
-    std::uint64_t quiet = 0;
-};
+Limited gVerdictLog, gSourceLog, gThreadLog, gChainLog;
+
+// The sample (census) frames: the first three gameplay frames that may carry depth, then one a 10 s window, and a
+// snapshot's frame (research/78 section 3.2): the capture counts their depth targets, the submit samples their depth values.
+bool gCensus = false;                 // this frame's draws are counted per depth target
+bool gCensusDue = false;              // once a 10 s window
+int gCensusLogged = 0;                // gameplay census frames logged (the first three)
+std::string gCensusLabel;
+UINT gExpectW = 0, gExpectH = 0;    // the colour source's size, from the last submit (the scene depth's)
+std::uint64_t gFrames = 0;
+core::SourceChoice gLastChoice[2];
+bool gHaveChoice = false;
+std::uint64_t gCopies = 0, gCopyBytes = 0;
+
+} // namespace
+
+Settings const& CurrentSettings() {
+    return gSettings;
+}
+bool MayCaptureNow() {
+    return gMayCapture;
+}
+bool LastFrameGameplay() {
+    return gLastGameplay;
+}
+bool TapThread() {
+    return gThreads.Tap(GetCurrentThreadId());
+}
+bool Faulted() {
+    return gFaulted;
+}
+void NoteFault(char const* where) {
+    gFaulted = true;
+    gFaultWhere = where;
+}
+void ExpectedSize(UINT* width, UINT* height) {
+    *width = gExpectW;
+    *height = gExpectH;
+}
+bool SampleFrame() {
+    return gCensus;
+}
+std::string const& SampleLabel() {
+    return gCensusLabel;
+}
 bool Allow(Limited& l, int max) {
     if (l.logged < max) {
         ++l.logged;
@@ -134,66 +159,7 @@ bool Allow(Limited& l, int max) {
     ++l.quiet;
     return false;
 }
-Limited gVerdictLog, gSourceLog, gThreadLog, gChainLog;
 
-// ---- The frame's captures (taps) --------------------------------------------------------------------------------
-struct Copy {
-    ComPtr<ID3D11Texture2D> texture;
-    ComPtr<ID3D11ShaderResourceView> view;
-    D3D11_TEXTURE2D_DESC desc{};
-};
-
-struct Pass {
-    ComPtr<ID3D11Resource> scene;   // the first depth clear's texture this frame (the scene's)
-    D3D11_TEXTURE2D_DESC sceneDesc{};
-    int sceneClears = 0;            // depth clears of it in this pass
-    int otherClears = 0;
-    bool world = false;             // the world's depth, copied before its second clear
-    float foregroundClear = 0.0f;   // that clear's value
-    bool final = false;             // the depth at the render's end
-    bool record = false;            // this frame's clears are logged
-    std::string sequence;           // the clears in order (logged for the first frames)
-    float firstClear = 1.0f;        // the scene depth's first clear value (the far value: the foreground's clear, compose)
-    bool haveClear = false;
-    bool foregroundClearSeen = false;
-    int draws = 0;                  // draws of this pass so far (the draw tap's ordinal)
-    int worldAtDraw = -1;           // the draw the world was copied before
-    void const* worldFrom = nullptr, * finalFrom = nullptr;   // the copied textures (identity only, logged)
-    // Run 3's census: every depth target this pass's draws bind (research/78 section 3.2), on census frames.
-    struct Target {
-        void const* resource = nullptr;
-        ComPtr<ID3D11Texture2D> texture;
-        UINT width = 0, height = 0, samples = 0;
-        int format = 0;
-        int draws = 0, first = -1, last = -1;
-    };
-    std::vector<Target> targets;
-    int drawsWithoutDepth = 0;
-};
-Pass gPass[2];
-int gForegroundMark = -1;             // the first eye's draws before its foreground pass began, this frame
-ComPtr<ID3D11Texture2D> gSceneDepth;  // the depth the first eye's draws bind most (learned on census frames)
-bool gCensus = false;                 // this frame's draws are counted per depth target
-bool gCensusDue = false;              // once a 10 s window
-int gCensusLogged = 0;                // gameplay census frames logged (the first three)
-std::string gCensusLabel;
-Copy gWorld[2], gFinal[2];
-core::Terms gTerms;
-bool gHaveTerms = false;
-bool gReplayFailed = false;
-bool gFrameDone = false;            // the last eye render finished (phase 1 or 2): the next first-eye clear is a new frame's
-std::uint64_t gCapturedMs = 0;
-UINT gExpectW = 0, gExpectH = 0;    // the colour source's size, from the last submit (the scene depth's)
-int gTapFramesLogged = 0;
-std::uint64_t gFrames = 0;
-core::SourceChoice gLastChoice[2];
-bool gHaveChoice = false;
-std::uint64_t gCopies = 0, gCopyBytes = 0;
-
-struct Family {
-    DXGI_FORMAT copy = DXGI_FORMAT_UNKNOWN;
-    DXGI_FORMAT view = DXGI_FORMAT_UNKNOWN;
-};
 Family FamilyOf(DXGI_FORMAT f) {
     switch (f) {
     case DXGI_FORMAT_R24G8_TYPELESS:
@@ -216,6 +182,8 @@ Family FamilyOf(DXGI_FORMAT f) {
         return {};
     }
 }
+
+namespace {
 
 bool EnsureCopy(ID3D11Device* device, Copy& c, D3D11_TEXTURE2D_DESC const& source) {
     Family const family = FamilyOf(source.Format);
@@ -291,6 +259,8 @@ CopyTiming* CopyTimingSlot(ID3D11Device* device, ID3D11DeviceContext* context) {
     return &t;
 }
 
+} // namespace
+
 bool CopyInto(ID3D11DeviceContext* context, Copy& c, ID3D11Resource* source, D3D11_TEXTURE2D_DESC const& desc) {
     ComPtr<ID3D11Device> device;
     context->GetDevice(&device);
@@ -309,6 +279,8 @@ bool CopyInto(ID3D11DeviceContext* context, Copy& c, ID3D11Resource* source, D3D
     gCopyBytes += static_cast<std::uint64_t>(desc.Width) * desc.Height * 4u;
     return true;
 }
+
+namespace {
 
 // The submit: close this frame's copy timing and read the ready ones.
 void ReadCopyTimings(ID3D11DeviceContext* context) {
@@ -346,340 +318,6 @@ void ReadCopyTimings(ID3D11DeviceContext* context) {
         }
         t.pending = false;
         t.used = 0;
-    }
-}
-
-// Whether this frame's clears are recorded for the log: the session's first frames, then the first gameplay frames'
-// (the front end's tail differs from gameplay's).
-bool RecordSequence() {
-    return gTapFramesLogged < kTapLogFrames || (gGameplayFramesLogged < kTapLogFrames && gLastGameplay);
-}
-
-// The texture an eye's depth is copied from: the one its draws bind most (run 3's census) when it has the colour's size,
-// else the scene depth's clear saw.
-ComPtr<ID3D11Resource> SceneSource(int pass, D3D11_TEXTURE2D_DESC& desc) {
-    if (gSceneDepth != nullptr) {
-        gSceneDepth->GetDesc(&desc);
-        if (gExpectW == 0 || (desc.Width == gExpectW && desc.Height == gExpectH)) {
-            return gSceneDepth;
-        }
-    }
-    Pass const& p = gPass[pass].scene != nullptr ? gPass[pass] : gPass[0];
-    desc = p.sceneDesc;
-    return p.scene;
-}
-
-void CopyWorld(ID3D11DeviceContext* context, int pass) {
-    Pass& p = gPass[pass];
-    if (context == nullptr) {
-        return;
-    }
-    D3D11_TEXTURE2D_DESC desc{};
-    ComPtr<ID3D11Resource> src = SceneSource(pass, desc);
-    if (src == nullptr) {
-        // Nothing learned yet and no clear before this point (the foreground's clear comes after it, run 4): the depth
-        // target bound now, if it has the colour's size.
-        ComPtr<ID3D11DepthStencilView> dsv;
-        context->OMGetRenderTargets(0, nullptr, &dsv);
-        ComPtr<ID3D11Resource> bound;
-        ComPtr<ID3D11Texture2D> texture;
-        if (dsv != nullptr) {
-            dsv->GetResource(&bound);
-        }
-        if (bound != nullptr && SUCCEEDED(bound.As(&texture))) {
-            texture->GetDesc(&desc);
-            if (desc.SampleDesc.Count == 1 && (gExpectW == 0 ? desc.Width >= 512 : (desc.Width == gExpectW && desc.Height == gExpectH))) {
-                src = bound;
-            }
-        }
-    }
-    if (src == nullptr) {
-        return;
-    }
-    p.world = CopyInto(context, gWorld[pass], src.Get(), desc);
-    p.worldAtDraw = p.draws;
-    p.worldFrom = src.Get();
-    p.foregroundClear = p.haveClear ? p.firstClear : gPass[0].haveClear ? gPass[0].firstClear : 1.0f;
-}
-
-void CensusDraw(ID3D11DeviceContext* context, Pass& p, int ordinal) {
-    ComPtr<ID3D11DepthStencilView> dsv;
-    context->OMGetRenderTargets(0, nullptr, &dsv);
-    if (dsv == nullptr) {
-        ++p.drawsWithoutDepth;
-        return;
-    }
-    ComPtr<ID3D11Resource> resource;
-    dsv->GetResource(&resource);
-    for (Pass::Target& t : p.targets) {
-        if (t.resource == resource.Get()) {
-            ++t.draws;
-            t.last = ordinal;
-            return;
-        }
-    }
-    if (p.targets.size() >= 16) {
-        return;
-    }
-    Pass::Target t;
-    t.resource = resource.Get();
-    if (SUCCEEDED(resource.As(&t.texture))) {
-        D3D11_TEXTURE2D_DESC d{};
-        t.texture->GetDesc(&d);
-        t.width = d.Width;
-        t.height = d.Height;
-        t.samples = d.SampleDesc.Count;
-        t.format = static_cast<int>(d.Format);
-    }
-    t.draws = 1;
-    t.first = t.last = ordinal;
-    p.targets.push_back(std::move(t));
-}
-
-std::string CensusText(Pass const& p) {
-    std::string out = std::format("{} draws ({} without a depth target):", p.draws, p.drawsWithoutDepth);
-    for (Pass::Target const& t : p.targets) {
-        out += std::format(" [{} {}x{} fmt {} x{}: {} draws #{}-#{}{}{}{}]", t.resource, t.width, t.height, t.format, t.samples,
-            t.draws, t.first, t.last, t.resource == p.scene.Get() ? ", cleared" : "", t.resource == p.worldFrom ? ", world copied" : "",
-            t.resource == p.finalFrom ? ", final copied" : "");
-    }
-    out += std::format("; world {} at draw {}, final {}", p.worldFrom, p.worldAtDraw, p.finalFrom);
-    return out;
-}
-
-// End of a census frame: log it (the first three gameplay ones, then once a 10 s window) and learn the scene depth.
-void EndCensus() {
-    if (!gCensus) {
-        return;
-    }
-    Pass const& p = gPass[0];
-    Pass::Target const* best = nullptr;
-    for (Pass::Target const& t : p.targets) {
-        bool const sized = gExpectW == 0 ? t.width >= 512 : (t.width == gExpectW && t.height == gExpectH);
-        if (t.texture != nullptr && sized && t.samples == 1 && FamilyOf(static_cast<DXGI_FORMAT>(t.format)).copy != DXGI_FORMAT_UNKNOWN &&
-            (best == nullptr || t.draws > best->draws)) {
-            best = &t;
-        }
-    }
-    ComPtr<ID3D11Texture2D> const learned = best != nullptr ? best->texture : nullptr;
-    bool const changed = learned.Get() != gSceneDepth.Get();
-    gSceneDepth = learned;
-    log::Info("depth layer: depth targets ({}): first eye {} | replay {}; foreground began at draw {}; the scene depth {} ({}){}; "
-              "the copies' format {} read as {}",
-        gCensusLabel, CensusText(gPass[0]), CensusText(gPass[1]), gForegroundMark, static_cast<void const*>(gSceneDepth.Get()),
-        best != nullptr ? std::format("{} draws", best->draws) : std::string("none of the colour's size: the cleared one"),
-        changed ? ", changed" : "", static_cast<int>(gFinal[0].desc.Format), static_cast<int>(FamilyOf(gFinal[0].desc.Format).view));
-}
-
-// A new frame's first eye began before the last one was submitted (a Present that didn't reach the submit): its captures
-// start over, never mixed with the last frame's.
-void ResetPasses() {
-    for (Pass& p : gPass) {
-        std::string sequence = std::move(p.sequence);
-        p = Pass{};
-        p.sequence = std::move(sequence);
-    }
-    gReplayFailed = false;
-    gFrameDone = false;
-}
-
-void DepthClearTap(ID3D11DeviceContext* context, ID3D11DepthStencilView* view, unsigned flags, float depth, int pass) {
-    if (gFaulted || pass < 0 || pass > 1 || context == nullptr || view == nullptr) {
-        return;
-    }
-    if (!gThreads.Tap(GetCurrentThreadId())) {
-        return;   // a new Present thread's first frame, or a stray: the submit says which
-    }
-    if (pass == 0 && gFrameDone) {
-        ResetPasses();
-    }
-    bool const record = RecordSequence();
-    if (!gMayCapture && !record) {
-        return;   // this frame can't carry depth: nothing to look at
-    }
-    __try {
-        // Run 4: the foreground's depth clear comes right after the first eye's foreground mark; in the replay the world
-        // is copied before it (at the draw after it, it was already 1.0).
-        if (pass == 1 && gMayCapture && gSettings.worldAtForeground && gSettings.source != core::Source::FinalOnly &&
-            core::ReplayWorldCopyDue(gPass[1].draws, gForegroundMark, gPass[1].world)) {
-            CopyWorld(context, 1);
-        }
-        [&] {
-            ComPtr<ID3D11Resource> resource;
-            view->GetResource(&resource);
-            ComPtr<ID3D11Texture2D> texture;
-            if (resource == nullptr || FAILED(resource.As(&texture))) {
-                return;
-            }
-            D3D11_TEXTURE2D_DESC desc{};
-            texture->GetDesc(&desc);
-            Pass& p = gPass[pass];
-            bool const sizeOk = gExpectW != 0 ? (desc.Width == gExpectW && desc.Height == gExpectH) : desc.Width >= 512;
-            char const* role = "other";
-            bool scene = false;
-            if (p.scene == nullptr && sizeOk && desc.SampleDesc.Count == 1) {
-                p.scene = resource;
-                p.sceneDesc = desc;
-                p.sceneClears = 1;
-                p.firstClear = depth;
-                p.haveClear = true;
-                role = "scene, first";
-                scene = true;
-            } else if (p.scene != nullptr && p.scene.Get() == resource.Get()) {
-                ++p.sceneClears;
-                role = "scene";
-                scene = true;
-            } else {
-                ++p.otherClears;
-            }
-            // Before the foreground's clear (by default the scene depth's second): the world's depth. With depthWorldClear = 1
-            // the first clear's content is the last frame's: only for a tail whose first clear is already the foreground's.
-            // Never for depthSource = final, nor on a frame the gate rules out.
-            if (scene && !p.world && !gSettings.worldAtForeground &&
-                core::TakesWorldCopy(gSettings.source, p.sceneClears, gSettings.worldClear)) {
-                if (gMayCapture) {
-                    p.world = CopyInto(context, gWorld[pass], resource.Get(), desc);
-                    p.foregroundClear = depth;
-                    role = p.world ? "scene, the world copied" : "scene, the copy failed";
-                } else {
-                    role = "scene, the world's clear (no copy: this frame carries no depth)";
-                }
-            }
-            // The first scene clear after the world was copied is the foreground's: compose against its value.
-            if (scene && p.world && gSettings.worldAtForeground && !p.foregroundClearSeen) {
-                p.foregroundClear = depth;
-                p.foregroundClearSeen = true;
-                role = "scene, the foreground's (the world copied before it)";
-            }
-            if (record) {
-                p.record = true;
-            }
-            if (record && p.sequence.size() < 600) {
-                p.sequence += std::format("[{}x{} fmt {} depth {:.3f} flags {} {}] ", desc.Width, desc.Height,
-                    static_cast<int>(desc.Format), depth, flags, role);
-            }
-        }();
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        gFaulted = true;
-        gFaultWhere = "a depth clear's tap";
-    }
-}
-
-void DepthDrawTap(ID3D11DeviceContext* context, int pass) {
-    if (gFaulted || pass < 0 || pass > 1 || context == nullptr || !gThreads.Tap(GetCurrentThreadId())) {
-        return;
-    }
-    if (pass == 0 && gFrameDone) {
-        ResetPasses();
-    }
-    __try {
-        [&] {
-            Pass& p = gPass[pass];
-            int const ordinal = p.draws++;
-            if (gCensus) {
-                CensusDraw(context, p, ordinal);
-            }
-            // The replay's draw where the first eye's foreground began: the world's depth of the second eye, before it.
-            if (pass == 1 && gMayCapture && gSettings.worldAtForeground && gSettings.source != core::Source::FinalOnly &&
-                core::ReplayWorldCopyDue(ordinal, gForegroundMark, p.world)) {
-                CopyWorld(context, 1);
-            }
-        }();
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        gFaulted = true;
-        gFaultWhere = "a draw's tap";
-    }
-}
-
-void EyeRenderTap(int phase, float const* projection) {
-    if (gFaulted || !gThreads.Tap(GetCurrentThreadId())) {
-        return;
-    }
-    __try {
-        [&] {
-            ComPtr<ID3D11DeviceContext> context;
-            if (ID3D11DeviceContext* c = draw_replay::Context()) {
-                context = c;
-            }
-            if (phase == 3) {   // the first eye's foreground pass begins: the world's depth is whole (run 3)
-                if (gFrameDone) {
-                    ResetPasses();
-                }
-                gForegroundMark = gPass[0].draws;
-                if (gMayCapture && gSettings.worldAtForeground && gSettings.source != core::Source::FinalOnly && !gPass[0].world) {
-                    CopyWorld(context.Get(), 0);
-                }
-                return;
-            }
-            if (phase == 2) {
-                gReplayFailed = true;
-                gFrameDone = true;
-                return;
-            }
-            gFrameDone = phase == 1;
-            int const pass = phase == 0 ? 0 : 1;
-            if (phase == 0 && projection != nullptr) {
-                gTerms = core::TermsOf(projection);
-                gHaveTerms = true;
-            }
-            // The replay clears the same scene depth; if its clears weren't seen, the first eye's texture is the one.
-            Pass& p = gPass[pass];
-            // A replay with no draw after the foreground's mark: its world is its end.
-            if (phase == 1 && gMayCapture && gSettings.worldAtForeground && gSettings.source != core::Source::FinalOnly &&
-                core::ReplayWorldCopyDue(p.draws, gForegroundMark, p.world)) {
-                CopyWorld(context.Get(), 1);
-            }
-            D3D11_TEXTURE2D_DESC desc{};
-            ComPtr<ID3D11Resource> const scene = SceneSource(pass, desc);
-            if (context == nullptr || scene == nullptr || !gMayCapture) {
-                return;   // no copy on a frame that can't carry depth (research/78 section 6.1)
-            }
-            p.final = CopyInto(context.Get(), gFinal[pass], scene.Get(), desc);
-            p.finalFrom = scene.Get();
-            gCapturedMs = GetTickCount64();
-        }();
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        gFaulted = true;
-        gFaultWhere = "the eye render's tap";
-    }
-}
-
-void ResetCapture() {
-    bool const recorded = gPass[0].record || gPass[1].record;
-    if (recorded && (!gPass[0].sequence.empty() || !gPass[1].sequence.empty())) {
-        std::string label;
-        if (gTapFramesLogged < kTapLogFrames) {
-            label = std::format("frame {}", ++gTapFramesLogged);
-        } else if (gGameplayFramesLogged < kTapLogFrames && gLastGameplay) {
-            label = std::format("gameplay frame {}", ++gGameplayFramesLogged);
-        }
-        if (!label.empty()) {
-            log::Info("depth layer: {} depth clears: first eye {}| replay {}", label,
-                gPass[0].sequence.empty() ? "none " : gPass[0].sequence, gPass[1].sequence.empty() ? "none" : gPass[1].sequence);
-        }
-    }
-    EndCensus();
-    for (Pass& p : gPass) {
-        p = Pass{};
-    }
-    gReplayFailed = false;
-    gFrameDone = false;
-    gForegroundMark = -1;
-    // The next frame's census: the first three gameplay frames that may carry depth, then one a 10 s window, and a
-    // snapshot's frame.
-    gCensus = false;
-    if (gMayCapture) {
-        if (gCensusLogged < kTapLogFrames) {
-            gCensusLabel = std::format("gameplay frame {}", ++gCensusLogged);
-            gCensus = true;
-        } else if (gCensusDue) {
-            gCensusLabel = "the 10 s sample";
-            gCensus = true;
-            gCensusDue = false;
-        } else if (!testloop::ArmedSnapshotStamp().empty() && testloop::ArmedSnapshotStamp() != gCensusLabel) {
-            gCensusLabel = testloop::ArmedSnapshotStamp();
-            gCensus = true;
-        }
     }
 }
 
@@ -1282,24 +920,27 @@ void FinishSample(ID3D11DeviceContext* c) {
             }
             v[i] = ValuesOf(im);
         }
-        log::Info("depth layer: depth values ({}): first eye world {} final {} | replay world {} final {} | submitted left {} right {}",
-            label, ValuesText(v[0]), ValuesText(v[1]), ValuesText(v[2]), ValuesText(v[3]), ValuesText(v[4]), ValuesText(v[5]));
+        log::Info("depth layer: depth values ({}): {} world {} final {} | {} world {} final {} | submitted left {} right {}",
+            label, capture::kPassName[0], ValuesText(v[0]), ValuesText(v[1]), capture::kPassName[1], ValuesText(v[2]),
+            ValuesText(v[3]), ValuesText(v[4]), ValuesText(v[5]));
     }).detach();
 }
 
 // On a census frame (Submit, after the pass): stage the frame's copies and, if drawn, the submitted slices.
-void StartSample(ID3D11Device* device, ID3D11DeviceContext* c, ID3D11Texture2D* image, MELEVR::MevrBridge::DepthLayerFrame const& frame) {
+void StartSample(ID3D11Device* device, ID3D11DeviceContext* c, ID3D11Texture2D* image, MevrSeams::DepthLayerFrame const& frame,
+                 capture::FrameDepth const& depth) {
     if (gSample != nullptr || device == nullptr) {
         return;
     }
     auto sample = std::make_unique<Sample>();
     sample->label = gCensusLabel;
     for (int pass = 0; pass < 2; ++pass) {
-        if (gPass[pass].world && gWorld[pass].texture != nullptr) {
-            Stage(device, c, gWorld[pass].texture.Get(), 0, sample->items[pass * 2], DXGI_FORMAT_UNKNOWN);
+        capture::EyeDepth const& e = depth.pass[pass];
+        if (e.world && e.worldCopy != nullptr && e.worldCopy->texture != nullptr) {
+            Stage(device, c, e.worldCopy->texture.Get(), 0, sample->items[pass * 2], DXGI_FORMAT_UNKNOWN);
         }
-        if (gPass[pass].final && gFinal[pass].texture != nullptr) {
-            Stage(device, c, gFinal[pass].texture.Get(), 0, sample->items[pass * 2 + 1], DXGI_FORMAT_UNKNOWN);
+        if (e.final && e.finalCopy != nullptr && e.finalCopy->texture != nullptr) {
+            Stage(device, c, e.finalCopy->texture.Get(), 0, sample->items[pass * 2 + 1], DXGI_FORMAT_UNKNOWN);
         }
     }
     if (image != nullptr) {
@@ -1314,7 +955,7 @@ void StartSample(ID3D11Device* device, ID3D11DeviceContext* c, ID3D11Texture2D* 
     gSample = std::move(sample);
 }
 
-void StartShot(ID3D11Device* device, ID3D11DeviceContext* c, ID3D11Texture2D* image, MELEVR::MevrBridge::DepthLayerFrame const& frame,
+void StartShot(ID3D11Device* device, ID3D11DeviceContext* c, ID3D11Texture2D* image, MevrSeams::DepthLayerFrame const& frame,
                core::Range const& submitted) {
     std::string const stamp = testloop::ArmedSnapshotStamp();
     if (stamp.empty() || stamp == gLastShotStamp || gShot != nullptr) {
@@ -1401,7 +1042,7 @@ void LogWindow() {
     auto m = [](double v) { return std::isfinite(v) ? std::format("{:.4g} m", v) : std::string("+inf"); };
     log::Info("depth layer: {} of {} frames with depth in 10 s{}{}; {} {}x{} {}; range {} (exact: nearZ {}, farZ {}, {}{}, depths {:.7f}..{:.7f}; scale {:.1f} units/m, "
               "P[10] {:.7f} P[11] {:.7f} P[14] {:.7f} P[15] {:.7f}), round trip {:.2f}% worst at {:.0f} m; world copies {} frames; resample pass {:.3f} ms GPU; "
-              "copies {} ({:.0f} MB, {:.3f} ms GPU a frame); Present thread {} (this session: {} changes, {} frames with a tap on another thread){}",
+              "copies {} ({:.0f} MB, {:.3f} ms GPU a frame); Present thread {} (this session: {} changes, {} frames with a tap on another thread){}{}",
         s.windowSubmitted, s.windowFrames, reasons.empty() ? "" : ": without, ", reasons,
         gChain.handle != XR_NULL_HANDLE ? "swapchain" : "no swapchain", gChain.width, gChain.height,
         gChain.layout == Layout::Wide ? "side by side" : "two slices",
@@ -1410,7 +1051,7 @@ void LogWindow() {
         s.exact.rawMin, s.exact.rawMax, s.scale, s.terms.p10, s.terms.p11, s.terms.p14, s.terms.p15, s.roundTrip.worstRelError * 100.0, s.roundTrip.worstAtM, s.worldFrames,
         gGpuSamples > 0 ? gGpuMsSum / gGpuSamples : 0.0, gCopies, static_cast<double>(gCopyBytes) / 1.0e6,
         gCopyMsFrames > 0 ? gCopyMsSum / gCopyMsFrames : 0.0, gThreads.present,
-        s.threadChanges, s.threadMismatches, Quiet());
+        s.threadChanges, s.threadMismatches, capture::WindowText(), Quiet());
     for (Limited* l : {&gVerdictLog, &gSourceLog, &gThreadLog, &gChainLog}) {
         *l = {};
     }
@@ -1425,26 +1066,31 @@ void LogWindow() {
 
 XrCompositionLayerDepthInfoKHR gInfo[2]{};
 
+
 // The Present moved to another thread: what was captured belongs to the old one (research/78 section 6.2).
 void DropCaptures() {
-    for (int e = 0; e < 2; ++e) {
-        gWorld[e] = {};
-        gFinal[e] = {};
-    }
-    gSceneDepth.Reset();
-    gForegroundMark = -1;
-    for (Pass& p : gPass) {
-        std::string sequence = std::move(p.sequence);
-        bool const record = p.record;
-        p = Pass{};
-        p.sequence = std::move(sequence);
-        p.record = record;
-    }
-    gReplayFailed = false;
-    gFrameDone = false;
-    gCapturedMs = 0;
+    capture::Drop();
     gHaveChoice = false;
     gJump.Reset();
+}
+
+// The next frame's census: the first three gameplay frames that may carry depth, then one a 10 s window, and a
+// snapshot's frame.
+void ScheduleSample() {
+    gCensus = false;
+    if (gMayCapture) {
+        if (gCensusLogged < kTapLogFrames) {
+            gCensusLabel = std::format("gameplay frame {}", ++gCensusLogged);
+            gCensus = true;
+        } else if (gCensusDue) {
+            gCensusLabel = "the 10 s sample";
+            gCensus = true;
+            gCensusDue = false;
+        } else if (!testloop::ArmedSnapshotStamp().empty() && testloop::ArmedSnapshotStamp() != gCensusLabel) {
+            gCensusLabel = testloop::ArmedSnapshotStamp();
+            gCensus = true;
+        }
+    }
 }
 
 } // namespace
@@ -1477,7 +1123,7 @@ std::string StatusJson() {
 
 namespace {
 
-bool Submit(MELEVR::MevrBridge::DepthLayerFrame const& frame, XrCompositionLayerProjectionView* views) {
+bool Submit(MevrSeams::DepthLayerFrame const& frame, XrCompositionLayerProjectionView* views) {
     ID3D11DeviceContext* const c = frame.context;
     if (c == nullptr || views == nullptr) {
         gMayCapture = false;
@@ -1517,13 +1163,13 @@ bool Submit(MELEVR::MevrBridge::DepthLayerFrame const& frame, XrCompositionLayer
     f.stereo2 = frame.stereo2;
     f.lifeSize = frame.metricMode != 0;
     f.pairFresh = frame.pairFresh;
-    f.gameplay = frame.gameMode == 0;
+    f.gameplay = capture::Gameplay(frame.gameMode);
     bool ourMenu = false;
 #if defined(MEVR_WITH_MAIN_MENU)
     ourMenu = main_menu::IsOpen();
 #endif
     f.menuOpen = frame.menuOpen || ourMenu;
-    f.heldView = frame.heldView || MELEVR::MevrBridge::WorldUiActive() || MELEVR::MevrBridge::GalaxyHeld(frame.gameMode);
+    f.heldView = frame.heldView || capture::HeldView(frame.gameMode);
     f.fading = frame.fading;
     f.declarationRepaired = frame.declarationRepaired;
     f.threadChanged = threads == core::ThreadFollow::Verdict::Changed;
@@ -1541,21 +1187,20 @@ bool Submit(MELEVR::MevrBridge::DepthLayerFrame const& frame, XrCompositionLayer
         gJump.Reset();
     }
     std::uint64_t const now = GetTickCount64();
-    f.depthBothEyes = gPass[0].final && gPass[1].final && !gReplayFailed && now - gCapturedMs <= kCaptureFreshMs;
     D3D11_TEXTURE2D_DESC colourDesc{};
     if (frame.colour[0] != nullptr) {
         frame.colour[0]->GetDesc(&colourDesc);
         gExpectW = colourDesc.Width;
         gExpectH = colourDesc.Height;
     }
-    f.sizesMatch = f.depthBothEyes && gFinal[0].desc.Width == gFinal[1].desc.Width && gFinal[0].desc.Height == gFinal[1].desc.Height &&
-                   (frame.colour[0] == nullptr || (colourDesc.Width == gFinal[0].desc.Width && colourDesc.Height == gFinal[0].desc.Height)) &&
-                   frame.eyeWidth[0] == frame.eyeWidth[1] && frame.eyeHeight[0] == frame.eyeHeight[1] && frame.eyeWidth[0] > 0;
+    capture::FrameDepth const depth = capture::Take(frame, colourDesc, now);
+    f.depthBothEyes = depth.both;
+    f.sizesMatch = depth.sizesMatch;
     float scale = 0.0f;
     core::Range exact, submitted;
     core::RoundTrip rt;
-    if (gHaveTerms && metric_stereo::RenderScale(&scale)) {
-        exact = core::FromProjection(gTerms, scale);
+    if (depth.haveTerms && metric_stereo::RenderScale(&scale)) {
+        exact = core::FromProjection(depth.terms, scale);
         submitted = core::Submittable(exact, gSettings.infiniteM);
         rt = core::Check(exact, submitted, scale);
     }
@@ -1596,33 +1241,30 @@ bool Submit(MELEVR::MevrBridge::DepthLayerFrame const& frame, XrCompositionLayer
                     ID3D11Buffer* const cb = gPipe.constants.Get();
                     c->PSSetConstantBuffers(0, 1, &cb);
                     drawn = true;
-                    core::SourceChoice choice[2];
-                    for (int pass = 0; pass < 2; ++pass) {
-                        choice[pass] = core::ChooseSource(gSettings.source, gPass[pass].sceneClears,
-                            gSettings.worldAtForeground ? 0 : gSettings.worldClear, gPass[pass].world && gWorld[pass].view != nullptr);
-                    }
+                    core::SourceChoice const choice[2] = {depth.pass[0].choice, depth.pass[1].choice};
                     if ((!gHaveChoice || !(choice[0] == gLastChoice[0]) || !(choice[1] == gLastChoice[1])) && Allow(gSourceLog, 4)) {
                         auto name = [](core::Source v) {
                             return v == core::Source::Compose ? "composed" : v == core::Source::WorldOnly ? "the world's" : "the render's end";
                         };
-                        log::Info("depth layer: depth source (depthSource {}): first eye {} ({}; {} scene clears), replay {} ({}; {} scene clears)",
+                        log::Info("depth layer: depth source (depthSource {}): {} {} ({}; {} scene clears), {} {} ({}; {} scene clears)",
                             gSettings.source == core::Source::FinalOnly ? "final" : gSettings.source == core::Source::WorldOnly ? "world" : "auto",
-                            name(choice[0].source), core::Describe(choice[0].why), gPass[0].sceneClears, name(choice[1].source),
-                            core::Describe(choice[1].why), gPass[1].sceneClears);
+                            capture::kPassName[0], name(choice[0].source), core::Describe(choice[0].why), depth.pass[0].sceneClears,
+                            capture::kPassName[1], name(choice[1].source), core::Describe(choice[1].why), depth.pass[1].sceneClears);
                     }
                     gHaveChoice = true;
                     gLastChoice[0] = choice[0];
                     gLastChoice[1] = choice[1];
                     for (int e = 0; e < 2; ++e) {
                         int const pass = e == frame.pass0Eye ? 0 : 1;
+                        capture::EyeDepth const& eye = depth.pass[pass];
                         core::Source const source = choice[pass].source;
                         bool const world = source != core::Source::FinalOnly;
                         core::ResampleConstants k;
-                        k.srcWidth = gFinal[pass].desc.Width;
-                        k.srcHeight = gFinal[pass].desc.Height;
+                        k.srcWidth = eye.srcWidth;
+                        k.srcHeight = eye.srcHeight;
                         k.dstWidth = gChain.width;
                         k.dstHeight = gChain.height;
-                        k.foregroundClear = gPass[pass].foregroundClear;
+                        k.foregroundClear = eye.foregroundClear;
                         k.source = static_cast<std::uint32_t>(source);
                         k.depthMin = submitted.rawMin;   // onto the submitted [0, 1] (core Submittable)
                         k.depthScale = 1.0f / (submitted.rawMax - submitted.rawMin);
@@ -1637,8 +1279,11 @@ bool Submit(MELEVR::MevrBridge::DepthLayerFrame const& frame, XrCompositionLayer
                         D3D11_VIEWPORT const vp{wide ? static_cast<float>(e * gChain.width) : 0.0f, 0.0f, static_cast<float>(gChain.width),
                             static_cast<float>(gChain.height), 0.0f, 1.0f};
                         c->RSSetViewports(1, &vp);
-                        ID3D11ShaderResourceView* const srvs[2] = {world ? gWorld[pass].view.Get() : gFinal[pass].view.Get(),
-                            gFinal[pass].view.Get()};
+                        // The world copy for compose and world, else the end; the end (or, without one, the world: the
+                        // resample then reads only t0) as t1.
+                        ID3D11ShaderResourceView* const worldView = eye.worldCopy != nullptr ? eye.worldCopy->view.Get() : nullptr;
+                        ID3D11ShaderResourceView* const finalView = eye.finalCopy != nullptr ? eye.finalCopy->view.Get() : nullptr;
+                        ID3D11ShaderResourceView* const srvs[2] = {world ? worldView : finalView, eye.final ? finalView : worldView};
                         c->PSSetShaderResources(0, 2, srvs);
                         c->Draw(3, 0);
                         ID3D11ShaderResourceView* const none[2] = {};
@@ -1653,7 +1298,7 @@ bool Submit(MELEVR::MevrBridge::DepthLayerFrame const& frame, XrCompositionLayer
                 if (drawn) {
                     StartShot(device.Get(), c, image, frame, submitted);
                     if (gCensus) {
-                        StartSample(device.Get(), c, image, frame);
+                        StartSample(device.Get(), c, image, frame, depth);
                     }
                 }
             }
@@ -1664,8 +1309,8 @@ bool Submit(MELEVR::MevrBridge::DepthLayerFrame const& frame, XrCompositionLayer
             why = core::Why::NoSwapchain;
         }
     }
-    if (gCensus && gSample == nullptr && device != nullptr && (gPass[0].final || gPass[1].final)) {
-        StartSample(device.Get(), c, nullptr, frame);   // not submitted: the copies alone
+    if (gCensus && gSample == nullptr && device != nullptr && (depth.pass[0].final || depth.pass[1].final)) {
+        StartSample(device.Get(), c, nullptr, frame, depth);   // not submitted: the copies alone
     }
     if (why == core::Why::Submitted) {
         bool const wide = gChain.layout == Layout::Wide;
@@ -1685,7 +1330,7 @@ bool Submit(MELEVR::MevrBridge::DepthLayerFrame const& frame, XrCompositionLayer
             info.next = views[e].next;   // whatever was chained before stays after ours
             views[e].next = &info;
         }
-        int worldBoth = gPass[0].world && gPass[1].world ? 1 : 0;
+        int worldBoth = depth.worldBoth ? 1 : 0;
         std::lock_guard lock(gStatusMutex);
         gStatus.worldFrames += worldBoth;
     }
@@ -1705,19 +1350,19 @@ bool Submit(MELEVR::MevrBridge::DepthLayerFrame const& frame, XrCompositionLayer
         gStatus.last = why;
         gStatus.threadChanges = gThreads.changes;
         gStatus.threadMismatches = gThreads.mismatches;
-        if (exact.valid || gHaveTerms) {
+        if (exact.valid || depth.haveTerms) {
             gStatus.exact = exact;
             gStatus.submittedRange = submitted;
             gStatus.roundTrip = rt;
             gStatus.scale = scale;
-            gStatus.terms = gTerms;
+            gStatus.terms = depth.terms;
         }
     }
     // The next frame's taps copy only if this frame's presentation could carry depth (research/78 section 6.1).
     core::Facts next = f;
     next.swapchain = !gChain.noFormat && (gChain.handle != XR_NULL_HANDLE || gChain.failedMs == 0 || swapchains::RetryDue(gChain.failedMs));
     gMayCapture = core::MayCapture(next);
-    gLastGameplay = frame.worldLayer && frame.gameMode == 0;
+    gLastGameplay = frame.worldLayer && capture::Gameplay(frame.gameMode);
     ++gFrames;
     LogWindow();
     return why == core::Why::Submitted;
@@ -1726,8 +1371,8 @@ bool Submit(MELEVR::MevrBridge::DepthLayerFrame const& frame, XrCompositionLayer
 } // namespace
 } // namespace mevr::host::depth_layer
 
-// ---- The seams (mevr_bridge.h) ------------------------------------------------------------------------------------------
-namespace MELEVR::MevrBridge {
+// ---- The seams (src/halcyon/MevrSeams.h, group 4) ----------------------------------------------------------------------
+namespace MevrSeams {
 
 namespace dl = mevr::host::depth_layer;
 
@@ -1742,15 +1387,8 @@ void DepthLayerInstance(bool enabled) noexcept {
     if (!dl::gSettings.on) {
         return;
     }
-    if (dl::gInstanceHas) {
-        mevr::host::draw_replay::SetDepthClearTap(&dl::DepthClearTap);
-        mevr::host::draw_replay::SetDepthDrawTap(&dl::DepthDrawTap);
-        mevr::host::render_levers::SetEyeRenderTap(&dl::EyeRenderTap);
-        mevr::log::Info("depth layer: {} enabled on the instance; the taps are in (sharePass = 5 gives each eye its depth)", dl::kExtension);
-    } else {
-        mevr::host::draw_replay::SetDepthClearTap(nullptr);
-        mevr::host::draw_replay::SetDepthDrawTap(nullptr);
-        mevr::host::render_levers::SetEyeRenderTap(nullptr);
+    dl::capture::Install(dl::gInstanceHas);
+    if (!dl::gInstanceHas) {
         mevr::log::Warn("depth layer: [Stereo] submitDepth = 1, but the runtime doesn't list {}: no depth is submitted", dl::kExtension);
     }
 }
@@ -1768,7 +1406,8 @@ void DepthLayerSubmit(const DepthLayerFrame& frame, void* views) noexcept {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         dl::gFaulted = true;
     }
-    dl::ResetCapture();
+    dl::capture::EndFrame();
+    dl::ScheduleSample();
 }
 
-} // namespace MELEVR::MevrBridge
+} // namespace MevrSeams

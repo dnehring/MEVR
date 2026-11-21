@@ -7,8 +7,9 @@
 
 // Per-eye depth submitted with the world's projection layer (XR_KHR_composition_layer_depth; research/78). The
 // game-independent part, unit-tested in tests/DepthLayerTests.cpp: which frames may carry depth, the depth range in
-// metres from the engine's own projection, and the checks a snapshot runs on what was submitted. LE1's adapter is
-// src/plugin/DepthLayer.cpp (Halcyon's ME1 renderer); the sequels' (plugin/EyeCopy's frames) would use the same core.
+// metres from the engine's own projection, and the checks a snapshot runs on what was submitted. The host module is
+// src/plugin/DepthLayer.cpp, over each game's capture: plugin/DepthCaptureLe1.cpp (ME1's one-Draw frames) and
+// plugin/DepthCaptureSequel.cpp (the sequels' two engine renders, research/80).
 //
 // The spec's model (XrCompositionLayerDepthInfoKHR): minDepth and maxDepth are the window-space depths of the near and
 // far frustum planes, nearZ and farZ their positive distances in metres, (0, +infinity]; a reversed mapping (nearer =
@@ -163,7 +164,8 @@ struct ThreadFollow {
 // `worldClear`; a tail with fewer scene clears (the front end's one) has no such copy, and the render's end alone is
 // the eye's depth. `final` never takes the world copy.
 // `worldClear` <= 0: the world is copied when the foreground pass begins (run 3's rule), not at a clear: NoWorldCopy.
-enum class SourceWhy : int { Setting = 0, WorldCopied, TooFewClears, CopyFailed, NoWorldCopy };
+// ForegroundDrewNothing, NoForegroundClear: the sequels' (ChooseSequelSource below).
+enum class SourceWhy : int { Setting = 0, WorldCopied, TooFewClears, CopyFailed, NoWorldCopy, ForegroundDrewNothing, NoForegroundClear };
 struct SourceChoice {
     Source source = Source::FinalOnly;
     SourceWhy why = SourceWhy::Setting;
@@ -178,6 +180,56 @@ bool ReplayWorldCopyDue(int drawsSoFar, int foregroundMark, bool copied);
 char const* Describe(SourceWhy why);
 // Whether the scene depth's clear number `clear` (1-based) takes the world copy: never for `final`, only at `worldClear`.
 bool TakesWorldCopy(Source setting, int clear, int worldClear);
+
+// ---- The sequels' eye renders (research/80 sections 3.3-3.4) -------------------------------------------------------------
+// ME2 and ME3 render each eye with the engine's own scene render (two a Present, no replay): each render's world depth is
+// copied when its foreground pass begins and, only where needed, the depth at its end. The end is needed when the foreground
+// pass didn't clear the depth (`foregroundCleared` false: nothing trampled the world, so the end is the whole depth) or drew
+// after its clear (`foregroundDraws` > 0: the foreground's own depth over the cleared value); never for `world`, always for
+// `final` (which takes no world copy).
+bool TakesWorldCopyAtForeground(Source setting);
+bool FinalCopyNeeded(Source setting, bool foregroundCleared, std::uint32_t foregroundDraws);
+// Which of a sequel render's copies feeds its eye (`usable` false: none does, the eye has no depth).
+struct SequelChoice {
+    bool usable = false;
+    SourceChoice choice;
+};
+SequelChoice ChooseSequelSource(Source setting, bool worldCopied, bool finalCopied, bool foregroundCleared);
+
+// The scene depth against the colour it goes with (research/80 section 4.3): the resample maps the colour source's whole
+// size onto the eye and reads the depth from its top left, so a depth texture at least the colour's size fits (ME3 saw a
+// scene depth taller than the backbuffer); a multisampled one never does (CopyResource can't take it into ours).
+bool SourceFits(std::uint32_t depthWidth, std::uint32_t depthHeight, std::uint32_t colourWidth, std::uint32_t colourHeight,
+                std::uint32_t samples);
+
+// Which of a Present's engine renders is which eye (research/80 section 3.4). Halcyon decides the left eye by when it
+// snapshots the backbuffer (ME2: at a late pass opening, ME3: at the first scene clear after pass 0 composited), not by the
+// render's index: ME2's party missions render an extra pass between the eyes, pass 1 can be a no-op and the renderer may
+// retry it. So the depth follows the colour: each eye render takes one of three slots (never the latched left nor the last
+// completed one), its end marks it completed, the left colour's snapshot latches the last completed slot as the left eye's,
+// and the submit takes the last slot completed after the latch as the right eye's, only if the snapshot is the one the
+// frame's left colour came from (its sequence). The submit ends the frame: the next one starts with nothing latched.
+struct PairLatch {
+    static constexpr int kSlots = 3;
+    int left = -1;                     // the latched left slot (-1: none this frame)
+    std::uint64_t leftSequence = 0;    // the snapshot that latched it
+    int right = -1;                    // the last slot completed after the latch
+    int lastCompleted = -1;
+    int lastBegun = -1;
+    // A new eye render: its slot.
+    int Begin();
+    void Completed(int slot);
+    // The left colour was taken (Halcyon's snapshot number `sequence`): left = the last completed slot (-1 if none yet).
+    void LeftTaken(std::uint64_t sequence);
+    struct Pair {
+        bool valid = false;
+        int left = -1, right = -1;
+        // Why not, when not valid: 0 valid, 1 no left latched, 2 no render completed after it, 3 another snapshot's
+        enum class Why : int { Valid = 0, NoLeft, NoRight, SequenceMismatch } why = Why::NoLeft;
+    };
+    // The frame's submit, its left colour from snapshot `sequence`: the pair, and the latch cleared for the next frame.
+    Pair Submit(std::uint64_t sequence);
+};
 
 // The declared eyes' pose from frame to frame: a jump past `maxM` or `maxDeg` (the eyes' centre and the left eye's
 // orientation, app space) holds depth off for `holdFrames` frames, so a recenter or a teleport never reprojects across

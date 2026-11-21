@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 struct ID3D11DeviceContext;
@@ -90,5 +91,26 @@ WorldDrawnClock WorldDrawn();
 // row vectors, as the engine holds it; both eyes share its depth terms). One tap; null removes it.
 using EyeRenderTap = void (*)(int phase, float const* projection);
 void SetEyeRenderTap(EyeRenderTap tap);
+
+// research/80 (the depth layer on the sequels, which render each eye with the engine's own scene render, no replay): the
+// "depth taps" group, hooked at attach only where sharePass stands down and [Stereo] submitDepth = 1 (with it off nothing
+// new is hooked): the foreground pass and the scene render's finish, tapped for every eye render (not a capture: a render
+// into another target, or a foreground or finish of another renderer than the eye render's, which is how a scene capture
+// nested inside an eye render shows: ME3's galaxy map). Render thread, inside the eye render. Phases: Begin (the render
+// begins, before its passes), ForegroundBegins (the foreground pass begins: the world's depth is whole), ForegroundEnds
+// (`foregroundDraws`: the draws the foreground pass made, its depth clear included in its span), End (after the finish;
+// `projection`: the render's first view's projection matrix, 16 floats row-major as the engine holds it, null if
+// unreadable). `renderIndex`: the render's place among the Present's scene renders (never map 1 to the right eye).
+enum class RenderPhase : int { Begin = 0, ForegroundBegins = 1, ForegroundEnds = 2, End = 3 };
+using RenderDepthTap = void (*)(RenderPhase phase, int renderIndex, void* renderer, float const* projection,
+                                std::uint32_t foregroundDraws);
+void SetRenderDepthTap(RenderDepthTap tap);
+// Whether the depth taps are hooked on this game (the group's rows, layout and the setting).
+bool DepthTapsHooked();
+// This thread is inside an eye render (not a capture), and that render's index. Render thread.
+bool CurrentEyeRender(int* renderIndex);
+// Since the last call: foreground passes and finishes inside an eye render whose renderer wasn't the eye render's (a nested
+// capture, or ME2's renderer pointer differing from the scene render's [verify]): not tapped.
+std::uint64_t TakeDepthTapsOtherRenderer();
 
 } // namespace mevr::host::render_levers

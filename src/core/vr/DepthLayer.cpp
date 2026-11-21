@@ -287,6 +287,8 @@ char const* Describe(SourceWhy why) {
     case SourceWhy::TooFewClears: return "fewer scene depth clears than depthWorldClear: the render's end alone";
     case SourceWhy::CopyFailed: return "the world copy failed: the render's end alone";
     case SourceWhy::NoWorldCopy: return "no world copy at the foreground's start this frame: the render's end alone";
+    case SourceWhy::ForegroundDrewNothing: return "the world (the foreground drew nothing)";
+    case SourceWhy::NoForegroundClear: return "the render's end (the foreground pass didn't clear the depth)";
     }
     return "?";
 }
@@ -297,6 +299,95 @@ bool ReplayWorldCopyDue(int drawsSoFar, int foregroundMark, bool copied) {
 
 bool TakesWorldCopy(Source setting, int clear, int worldClear) {
     return setting != Source::FinalOnly && clear == worldClear;
+}
+
+bool TakesWorldCopyAtForeground(Source setting) {
+    return setting != Source::FinalOnly;
+}
+
+bool FinalCopyNeeded(Source setting, bool foregroundCleared, std::uint32_t foregroundDraws) {
+    if (setting == Source::FinalOnly) {
+        return true;
+    }
+    if (setting == Source::WorldOnly) {
+        return false;
+    }
+    return !foregroundCleared || foregroundDraws > 0;
+}
+
+SequelChoice ChooseSequelSource(Source setting, bool worldCopied, bool finalCopied, bool foregroundCleared) {
+    if (setting == Source::FinalOnly) {
+        return {finalCopied, {Source::FinalOnly, SourceWhy::Setting}};
+    }
+    if (worldCopied && setting == Source::WorldOnly) {
+        return {true, {Source::WorldOnly, SourceWhy::WorldCopied}};
+    }
+    if (worldCopied && foregroundCleared) {
+        return finalCopied ? SequelChoice{true, {Source::Compose, SourceWhy::WorldCopied}}
+                           : SequelChoice{true, {Source::WorldOnly, SourceWhy::ForegroundDrewNothing}};
+    }
+    if (finalCopied) {
+        // Nothing cleared the world (the end is whole), or no world copy this frame: the end alone.
+        return {true, {Source::FinalOnly, worldCopied || !foregroundCleared ? SourceWhy::NoForegroundClear : SourceWhy::NoWorldCopy}};
+    }
+    if (worldCopied) {
+        return {true, {Source::WorldOnly, SourceWhy::WorldCopied}};   // the foreground didn't clear and no end was copied
+    }
+    return {false, {Source::FinalOnly, SourceWhy::NoWorldCopy}};
+}
+
+bool SourceFits(std::uint32_t depthWidth, std::uint32_t depthHeight, std::uint32_t colourWidth, std::uint32_t colourHeight,
+                std::uint32_t samples) {
+    return samples == 1 && colourWidth > 0 && colourHeight > 0 && depthWidth >= colourWidth && depthHeight >= colourHeight;
+}
+
+int PairLatch::Begin() {
+    for (int step = 1; step <= kSlots; ++step) {
+        int const slot = ((lastBegun < 0 ? -1 : lastBegun) + step + kSlots) % kSlots;
+        if (slot != left && slot != lastCompleted) {
+            lastBegun = slot;
+            return slot;
+        }
+    }
+    lastBegun = (lastBegun + 1 + kSlots) % kSlots;   // unreachable with three slots and two excluded
+    return lastBegun;
+}
+
+void PairLatch::Completed(int slot) {
+    if (slot < 0 || slot >= kSlots) {
+        return;
+    }
+    lastCompleted = slot;
+    if (left >= 0 && slot != left) {
+        right = slot;
+    }
+}
+
+void PairLatch::LeftTaken(std::uint64_t sequence) {
+    left = lastCompleted;
+    leftSequence = sequence;
+    right = -1;
+}
+
+PairLatch::Pair PairLatch::Submit(std::uint64_t sequence) {
+    Pair p;
+    p.left = left;
+    p.right = right;
+    if (left < 0) {
+        p.why = Pair::Why::NoLeft;
+    } else if (leftSequence != sequence) {
+        p.why = Pair::Why::SequenceMismatch;
+    } else if (right < 0 || right == left) {
+        p.why = Pair::Why::NoRight;
+    } else {
+        p.valid = true;
+        p.why = Pair::Why::Valid;
+    }
+    left = -1;
+    right = -1;
+    lastCompleted = -1;
+    leftSequence = 0;
+    return p;
 }
 
 bool JumpGuard::Step(float const centre[3], float const quat[4]) {

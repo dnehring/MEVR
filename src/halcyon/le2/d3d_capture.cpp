@@ -2033,6 +2033,10 @@ void SfrMaybeCapturePass0AtClear(ID3D11DeviceContext* ctx, ID3D11DepthStencilVie
         ++g_sfrClearsThisPresent;
         g_sfrPass0Caps.fetch_add(1, std::memory_order_relaxed);
         g_sfrCapturedThisPresent = true;
+#if defined(MEVR_ASI)
+        // [MEVR] research/80: the depth's pair latch takes the last completed eye render as this left eye's
+        ::MevrSeams::FirstEyeColourCaptured(ctx, g_sfrPass0Caps.load(std::memory_order_relaxed));
+#endif
         // [CLEARMAP] mark the capture point in the map so the log shows WHERE the snapshot landed
         if (g_clearMapLen > 0 && g_clearMapLen < (int)sizeof(g_clearMap) - 2)
         { g_clearMap[g_clearMapLen++] = '*'; g_clearMap[g_clearMapLen] = '\0'; }
@@ -2043,6 +2047,9 @@ void SfrMaybeCapturePass0AtClear(ID3D11DeviceContext* ctx, ID3D11DepthStencilVie
 void STDMETHODCALLTYPE MhClearDepthStencilView(ID3D11DeviceContext* ctx, ID3D11DepthStencilView* dsv,
                                               UINT flags, FLOAT depthVal, UINT8 stencil) noexcept
 {
+#if defined(MEVR_ASI)
+    ::MevrSeams::SceneDepthClear(ctx, dsv, flags, depthVal);   // [MEVR] research/80: the depth layer finds the scene depth
+#endif
     // [SFR] pass-0 capture: snapshot the backbuffer at EVERY scene-sized depth clear. Each pass clears
     // depth at its start and composites at its end, so at a clear the backbuffer holds the PREVIOUS
     // pass's final image; pass 1 (the replay) is last, so its clear = the last snapshot before present =

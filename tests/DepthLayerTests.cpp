@@ -328,8 +328,148 @@ void TestSourceChoice() {
     CHECK(!dl::ReplayWorldCopyDue(90, 90, true));    // the draw after it: already copied
     CHECK(!dl::ReplayWorldCopyDue(500, -1, false));  // no mark this frame (no foreground pass seen)
     CHECK(dl::ReplayWorldCopyDue(91, 90, false));    // a replay that skipped past it still copies at once
-    for (int i = 0; i <= static_cast<int>(W::NoWorldCopy); ++i) {
+    for (int i = 0; i <= static_cast<int>(W::NoForegroundClear); ++i) {
         CHECK(std::strcmp(dl::Describe(static_cast<W>(i)), "?") != 0);
+    }
+}
+
+// The sequels' copies and choice (research/80 section 3.3): the end copied only where the foreground cleared and drew, or
+// didn't clear at all.
+void TestSequelSource() {
+    using S = dl::Source;
+    using W = dl::SourceWhy;
+    CHECK(dl::TakesWorldCopyAtForeground(S::Compose) && dl::TakesWorldCopyAtForeground(S::WorldOnly));
+    CHECK(!dl::TakesWorldCopyAtForeground(S::FinalOnly));
+    CHECK(!dl::FinalCopyNeeded(S::Compose, true, 0));    // cleared, drew nothing: the world is the eye's depth
+    CHECK(dl::FinalCopyNeeded(S::Compose, true, 12));    // cleared and drew: compose
+    CHECK(dl::FinalCopyNeeded(S::Compose, false, 0));    // nothing cleared: the end is whole
+    CHECK(dl::FinalCopyNeeded(S::FinalOnly, true, 0));
+    CHECK(!dl::FinalCopyNeeded(S::WorldOnly, false, 5));
+    dl::SequelChoice c = dl::ChooseSequelSource(S::Compose, true, false, true);
+    CHECK(c.usable && c.choice.source == S::WorldOnly && c.choice.why == W::ForegroundDrewNothing);
+    c = dl::ChooseSequelSource(S::Compose, true, true, true);
+    CHECK(c.usable && c.choice.source == S::Compose && c.choice.why == W::WorldCopied);
+    c = dl::ChooseSequelSource(S::Compose, true, true, false);   // no foreground clear: the end alone
+    CHECK(c.usable && c.choice.source == S::FinalOnly && c.choice.why == W::NoForegroundClear);
+    c = dl::ChooseSequelSource(S::Compose, false, true, true);   // the first frame: no world copy
+    CHECK(c.usable && c.choice.source == S::FinalOnly && c.choice.why == W::NoWorldCopy);
+    c = dl::ChooseSequelSource(S::Compose, false, false, true);
+    CHECK(!c.usable);
+    c = dl::ChooseSequelSource(S::FinalOnly, true, true, true);
+    CHECK(c.usable && c.choice.source == S::FinalOnly && c.choice.why == W::Setting);
+    c = dl::ChooseSequelSource(S::FinalOnly, false, false, true);
+    CHECK(!c.usable);
+    c = dl::ChooseSequelSource(S::WorldOnly, true, false, false);
+    CHECK(c.usable && c.choice.source == S::WorldOnly && c.choice.why == W::WorldCopied);
+}
+
+// research/80 section 4.3: the depth at least the colour's size, single-sampled.
+void TestSourceFits() {
+    CHECK(dl::SourceFits(4096, 2304, 4096, 2304, 1));    // ME2: the backbuffer's size
+    CHECK(dl::SourceFits(2048, 1440, 2048, 1152, 1));    // ME3's taller scene depth ([SCENEH])
+    CHECK(!dl::SourceFits(2040, 1152, 2048, 1152, 1));   // narrower
+    CHECK(!dl::SourceFits(2048, 1100, 2048, 1152, 1));   // shorter
+    CHECK(!dl::SourceFits(2048, 1152, 2048, 1152, 4));   // MSAA: stands down
+    CHECK(!dl::SourceFits(2048, 1152, 0, 0, 1));         // no colour
+}
+
+// research/80 section 3.4 (a)-(g): which render is which eye.
+void TestPairLatch() {
+    using L = dl::PairLatch;
+    {   // (a) pass 0 completes, the left taken, pass 1 completes: left pass 0's, right pass 1's
+        L l;
+        int const p0 = l.Begin();
+        l.Completed(p0);
+        l.LeftTaken(7);
+        int const p1 = l.Begin();
+        CHECK(p1 != p0);
+        l.Completed(p1);
+        L::Pair const p = l.Submit(7);
+        CHECK(p.valid && p.left == p0 && p.right == p1 && p.why == L::Pair::Why::Valid);
+    }
+    {   // (b) ME2's party pass: pass 0, the extra pass begins, the left taken during it, it completes, pass 1 completes
+        L l;
+        int const p0 = l.Begin();
+        l.Completed(p0);
+        int const extra = l.Begin();
+        l.LeftTaken(3);
+        l.Completed(extra);
+        int const p1 = l.Begin();
+        CHECK(p1 != p0 && p1 != extra);
+        l.Completed(p1);
+        L::Pair const p = l.Submit(3);
+        CHECK(p.valid && p.left == p0 && p.right == p1);
+    }
+    {   // (c) a no-op pass 1: nothing completes after the latch
+        L l;
+        l.Completed(l.Begin());
+        l.LeftTaken(1);
+        L::Pair const p = l.Submit(1);
+        CHECK(!p.valid && p.why == L::Pair::Why::NoRight);
+    }
+    {   // (d) the retry's third render: the right is the retry's
+        L l;
+        int const p0 = l.Begin();
+        l.Completed(p0);
+        int const p1 = l.Begin();
+        l.LeftTaken(2);
+        l.Completed(p1);
+        int const retry = l.Begin();
+        CHECK(retry != p0 && retry != p1);
+        l.Completed(retry);
+        L::Pair const p = l.Submit(2);
+        CHECK(p.valid && p.left == p0 && p.right == retry);
+    }
+    {   // (e) a left taken before any completion (a load's first frame)
+        L l;
+        int const s = l.Begin();
+        l.LeftTaken(1);
+        l.Completed(s);
+        L::Pair const p = l.Submit(1);
+        CHECK(!p.valid && p.why == L::Pair::Why::NoLeft);
+    }
+    {   // (f) the frame's left colour is from another snapshot than the latch's
+        L l;
+        l.Completed(l.Begin());
+        l.LeftTaken(4);
+        l.Completed(l.Begin());
+        L::Pair const p = l.Submit(5);
+        CHECK(!p.valid && p.why == L::Pair::Why::SequenceMismatch);
+    }
+    {   // (g) frames in a row reuse the slots, never handing out the latched left while it is latched
+        L l;
+        bool ok = true;
+        for (int frame = 0; frame < 9; ++frame) {
+            int const p0 = l.Begin();
+            l.Completed(p0);
+            l.LeftTaken(static_cast<std::uint64_t>(frame + 1));
+            int const p1 = l.Begin();
+            ok = ok && p1 != p0 && p1 != l.left;
+            if (frame % 3 == 2) {   // now and then an extra render (a retry) while the left is latched
+                l.Completed(p1);
+                int const p2 = l.Begin();
+                ok = ok && p2 != p0 && p2 != p1;
+                l.Completed(p2);
+                L::Pair const p = l.Submit(static_cast<std::uint64_t>(frame + 1));
+                ok = ok && p.valid && p.left == p0 && p.right == p2;
+            } else {
+                l.Completed(p1);
+                L::Pair const p = l.Submit(static_cast<std::uint64_t>(frame + 1));
+                ok = ok && p.valid && p.left == p0 && p.right == p1;
+            }
+            ok = ok && p0 >= 0 && p0 < L::kSlots && p1 >= 0 && p1 < L::kSlots;
+        }
+        CHECK(ok);
+    }
+    {   // a submit without any render this frame (a held frame) is invalid, and the next frame starts afresh
+        L l;
+        CHECK(!l.Submit(0).valid);
+        int const p0 = l.Begin();
+        l.Completed(p0);
+        l.LeftTaken(9);
+        l.Completed(l.Begin());
+        CHECK(l.Submit(9).valid);
+        CHECK(!l.Submit(9).valid);   // nothing latched for the next one
     }
 }
 
@@ -422,7 +562,9 @@ void TestAlignment() {
 
 // The resample shader on WARP: a 7x5 world and final depth (R32_TYPELESS with R32_FLOAT views) resampled into slice 1 of
 // a 10x8 D32 array, read back and compared with SourceTexel and Compose. Skipped (not failed) without WARP.
-void TestShaderOnWarp() {
+// `textureHeight` > 5: the source textures are taller than the 7x5 rectangle the constants name (research/80 section 4.3,
+// ME3's taller scene depth): only their top rows may be read.
+void TestShaderOnWarp(int textureHeight) {
     ID3D11Device* device = nullptr;
     ID3D11DeviceContext* context = nullptr;
     if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr,
@@ -451,17 +593,20 @@ void TestShaderOnWarp() {
     vsBlob->Release();
     psBlob->Release();
 
-    int const sw = 7, sh = 5, dw = 10, dh = 8;
+    int const sw = 7, sh = 5, dw = 10, dh = 8, th = textureHeight;
     float const fgClear = 0.0f;
-    std::vector<float> world(sw * sh), fin(sw * sh);
-    for (int i = 0; i < sw * sh; ++i) {
+    std::vector<float> world(sw * th), fin(sw * th);
+    for (int i = 0; i < sw * th; ++i) {
         world[i] = 0.01f * static_cast<float>(i + 1);
         fin[i] = (i % 3 == 0) ? 0.5f + 0.001f * static_cast<float>(i) : fgClear;   // the foreground on every third texel
+        if (i >= sw * sh) {   // the rows below the rectangle: a value no pixel may show
+            world[i] = fin[i] = 0.75f;
+        }
     }
     auto makeSource = [&](std::vector<float> const& values, ID3D11Texture2D** tex, ID3D11ShaderResourceView** srv) {
         D3D11_TEXTURE2D_DESC d{};
         d.Width = sw;
-        d.Height = sh;
+        d.Height = static_cast<UINT>(th);
         d.MipLevels = 1;
         d.ArraySize = 1;
         d.Format = DXGI_FORMAT_R32_TYPELESS;
@@ -601,10 +746,14 @@ int RunDepthLayerTests() {
     TestMayCapture();
     TestThreadFollow();
     TestSourceChoice();
+    TestSequelSource();
+    TestSourceFits();
+    TestPairLatch();
     TestJumpGuard();
     TestTexels();
     TestShade();
     TestAlignment();
-    TestShaderOnWarp();
+    TestShaderOnWarp(5);
+    TestShaderOnWarp(8);   // a 7x5 rectangle of a 7x8 texture
     return gFailures;
 }

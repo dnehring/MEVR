@@ -16,12 +16,14 @@ param(
     [string]$BuildDir,
     [switch]$Diagnostics,
     [switch]$FirstVrStart,                                   # LE2: let the host's first-VR-start rule size the render target
+    [switch]$SubmitDepth,                                    # LE2: [Stereo] submitDepth = 1, per-eye depth on the world layer (research/80)
     [string]$CalibrationKey = ''                             # LE2: [Debug] calibrationKey (a controller type, or 'owner':
                                                              # calibration.ini's [Calibration] last, read only; tools/owner-calibration.ps1)
 )
 $ErrorActionPreference = 'Stop'
 if ($PreviewEyeFrustum -and $PreviewSharedWindow) { throw 'Give -PreviewEyeFrustum (the default) or -PreviewSharedWindow, not both' }
 if ($FirstVrStart -and $Game -ne 'LE2') { throw '-FirstVrStart is for LE2 runs (the LE3 preview fixes its size with -PreviewRenderSize)' }
+if ($SubmitDepth -and ($Game -ne 'LE2' -or $DesktopDump)) { throw "-SubmitDepth is for LE2 VR runs (ME3's depth capture isn't built: research/80 section 8.2)" }
 if ($CalibrationKey -and ($Game -ne 'LE2' -or $DesktopDump)) { throw '-CalibrationKey is for LE2 VR runs' }
 if ($CalibrationKey -eq 'owner') {
     . "$PSScriptRoot\..\owner-calibration.ps1"
@@ -173,7 +175,10 @@ $firstStart = if ($FirstVrStart) { '' } else { "[Display]`r`neyeSizeSet = 1`r`n"
 # first frame), so the run applies that calibration from calibration.ini (read only; the posture checks use the owner's).
 $calibrationLine = if ($CalibrationKey) { "calibrationKey = $CalibrationKey`r`n" } else { '' }
 # [Menu] controlsShown = 1: our menu's first-run controller guide never opens by itself in a run (it would hold the input).
-[IO.File]::WriteAllText("$b\ASI\${Game}MEVR.ini", "[Debug]`r`nshared = 0`r`nopenxrRuntime = $steamvr`r`n$calibrationLine$firstStart[Menu]`r`ncontrolsShown = 1`r`n")
+# -SubmitDepth: [Stereo] submitDepth = 1 (read at the host's attach by the render levers' depth taps and at the XR instance by
+# the depth layer; research/80 section 6.3), in this file because the run reads it alone.
+$depthLines = if ($SubmitDepth) { "[Stereo]`r`nsubmitDepth = 1`r`n" } else { '' }
+[IO.File]::WriteAllText("$b\ASI\${Game}MEVR.ini", "[Debug]`r`nshared = 0`r`nopenxrRuntime = $steamvr`r`n$calibrationLine$firstStart[Menu]`r`ncontrolsShown = 1`r`n$depthLines")
 $ini = Join-Path $b 'MELE2VR.ini'
 if ($Diagnostics -and (Test-Path -LiteralPath $ini)) {
     $t = [IO.File]::ReadAllText($ini) -replace '(?m)^Diagnostics=0', 'Diagnostics=1'

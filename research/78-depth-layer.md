@@ -225,13 +225,14 @@ level load (section 12: 19232 at the front end, 41776 from the load into gamepla
 
 - `src/core/vr/DepthLayer.{hpp,cpp}` (MIT): the range, round trip, gate, jump guard, texel map, compose rule, shade, edge
   alignment, the resample shader's text. Tests: `tests/DepthLayerTests.cpp` (`RunDepthLayerTests`, in `mevr-tests`).
-- `src/plugin/DepthLayer.{hpp,cpp}` (MIT, LE1 host): settings, taps, the swapchain, the pass, the depth infos, logs, status,
-  snapshot images. In `MEVR_HALCYON_HOST_SOURCES`.
+- `src/plugin/DepthLayer.{hpp,cpp}` (MIT, LE1 and LE2 hosts since lane DEP4, research/80 section 11): settings, the swapchain,
+  the pass, the depth infos, logs, status, snapshot images. The taps moved unchanged to `src/plugin/DepthCaptureLe1.cpp`
+  (`plugin/DepthCapture.hpp` is what the two say to each other); `MEVR_HALCYON_HOST_SOURCES` has both.
 - `src/plugin/DrawReplay` `SetDepthClearTap`; `src/plugin/RenderLevers` `SetEyeRenderTap` (function pointers: the sequels'
   hosts compile these files without the depth layer).
 - `src/plugin/MetricStereo` `RenderScale`; `src/plugin/TestLoop` `ArmedSnapshotStamp`, `SnapshotFolder`, and the snapshot
   JSON's `"depthLayer"`; `src/plugin/Swapchains` notes depth swapchains as shown.
-- Halcyon, `[MEVR]` seams in `src/halcyon/le1/xr_session.cpp` (declared in `mevr_bridge.h`): the instance's extension list
+- Halcyon, `[MEVR]` seams in `src/halcyon/le1/xr_session.cpp` (declared in `src/halcyon/MevrSeams.h` since lane DEP4, `mevr_bridge.h` before): the instance's extension list
   (`XR_KHR_composition_layer_depth` enabled only when listed and `DepthLayerWanted()`; the array grew from 4 to 5), then
   `DepthLayerInstance(enabled)`; `mevrFading` set where the transition fade's layer is added; `mevrDeclRepaired` in
   `[XRVALIDATE]`; one block after validation, before `xrEndFrame`, filling `DepthLayerFrame` and calling

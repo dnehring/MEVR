@@ -370,7 +370,7 @@ bool CreateInstance()
                     for (const auto& p : props)   // [MEVR] enabled only when advertised, like the refresh rate's
                         if (std::strcmp(p.extensionName, "XR_EXT_hp_mixed_reality_controller") == 0) { mevrHasHpControllerExt = true; break; }
                     for (const auto& p : props)   // [MEVR] research/78: only with [Stereo] submitDepth = 1 and when advertised
-                        if (std::strcmp(p.extensionName, "XR_KHR_composition_layer_depth") == 0) { mevrHasDepthExt = MELEVR::MevrBridge::DepthLayerWanted(); break; }
+                        if (std::strcmp(p.extensionName, "XR_KHR_composition_layer_depth") == 0) { mevrHasDepthExt = ::MevrSeams::DepthLayerWanted(); break; }
                     for (const auto& p : props) // [MEVR] no speculative enable: unsupported extensions fail instance creation
                     {
                         LogLine(std::string("quest pacing: runtime extension ") + p.extensionName);
@@ -412,7 +412,7 @@ bool CreateInstance()
     LogLine(createLabel + ": " + FmtXr(r) + " after " + std::to_string(GetTickCount64() - createStart) + " ms");
     if (!XrSucceeded(r) || g_instance == nullptr)
         return false;
-    MELEVR::MevrBridge::DepthLayerInstance(mevrHasDepthExt);   // [MEVR] research/78
+    ::MevrSeams::DepthLayerInstance(mevrHasDepthExt);   // [MEVR] research/78
 
     // [LINKFOV] Detect Meta's runtime (see g_isOculusRuntime note). Non-fatal on failure: the flag just
     // stays false and behaviour is identical to before this change (= the VDXR-proven path).
@@ -6412,7 +6412,7 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
 
     // [MEVR] research/78: per-eye depth on the world's projection layer (src/plugin/DepthLayer.cpp; off: returns at once)
     {
-        MELEVR::MevrBridge::DepthLayerFrame mevrDepth;
+        ::MevrSeams::DepthLayerFrame mevrDepth;
         mevrDepth.session = g_session;
         mevrDepth.context = g_context;
         for (uint32_t li = 0; li < layerCount; ++li)
@@ -6430,11 +6430,11 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
         for (int e = 0; e < 2; ++e) { mevrDepth.eyeWidth[e] = g_eyes[e].width; mevrDepth.eyeHeight[e] = g_eyes[e].height; }
         ID3D11Texture2D* mevrPass[2] = {};
         unsigned long long mevrPairCount = 0, mevrPairArm = 0;
-        if (MELEVR::MevrBridge::DepthLayerActive() && mevrDepth.stereo2)
+        if (::MevrSeams::DepthLayerActive() && mevrDepth.stereo2)
             MELEVR::D3DCapture::GetStereoPassPair(&mevrPass[0], &mevrPass[1], &mevrPairCount, &mevrPairArm);
         mevrDepth.colour[0] = mevrPass[0];
         mevrDepth.colour[1] = mevrPass[1];
-        MELEVR::MevrBridge::DepthLayerSubmit(mevrDepth, projViews);
+        ::MevrSeams::DepthLayerSubmit(mevrDepth, projViews);
         if (mevrPass[0]) mevrPass[0]->Release();
         if (mevrPass[1]) mevrPass[1]->Release();
     }

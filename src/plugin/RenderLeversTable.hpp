@@ -171,6 +171,10 @@ struct Layout {
     bool occlusionHistoryVerified = false;   // perEyeOcclusion
     bool sharePassVerified = false;          // sharePass 1-5: the kept renderer, the pass functions' signatures, the replay's view ranges
     bool sceneCaptureVerified = false;       // a capture's final post-process pass bound to its own target (BeginRenderingBackBuffer's contract)
+    // The depth layer's taps where sharePass stands down (research/80 section 3.1): the foreground pass's and the scene render
+    // finish's signatures (renderer, dpg, int*, uint*, flag) and (renderer, flag, dirty), and the renderer's +0x60 views,
+    // +0x68 count and the view's +0xD0 projection, read in the game's own code. Hooked only with [Stereo] submitDepth = 1.
+    bool depthTapsVerified = false;
 };
 
 // A development build for a sequel's first run and its A/Bs (cmake -DMEVR_RENDER_LEVERS_TRY=ON, never a landed default):
@@ -204,6 +208,7 @@ inline constexpr Layout kLayout = [] {
     l.sceneRendererVerified = l.umbraCommanderVerified = l.boundShaderStateVerified = l.umbraInstanceVerified =
         l.umbraQueriesVerified = l.umbraSharedVerified = l.occlusionHistoryVerified = l.sharePassVerified =
         l.sceneCaptureVerified = true;
+    l.depthTapsVerified = true;   // its taps come through sharePass's pass hooks (the group itself never runs on LE1)
     return l;
 }();
 inline constexpr char kGameName[] = "LE1";
@@ -228,6 +233,11 @@ inline constexpr Layout kLayout = [] {
     // LE2-20261116-201015): the first eye's Umbra results stand in for the second eye's unready ones, and the renderer's
     // same-frame retry of pass 1 is off (a third scene render on 1-3% of moving frames, on 94-98% with the world paused).
     l.umbraSharedVerified = true; l.umbraShareResultsDefault = 1; l.sfrReplayRetryDefault = 0;
+    // The depth layer's taps (research/80 section 3.1): the foreground and finish signatures and the view's offsets were read
+    // in ME2's code by lane R2 (research/sequel-render-levers.md, rows "foreground pass" and "scene render finish": V). Not yet
+    // run in the game: the group is hooked only with the development spike's [Stereo] submitDepth = 1, so its first run is
+    // research/80 section 8.1's (lane DEP4 set this before that run, against the file's rule, so the run can happen at all).
+    l.depthTapsVerified = true;
     TryReadGroups(l);
     return l;
 }();

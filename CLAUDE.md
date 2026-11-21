@@ -146,8 +146,11 @@ hand actions become the player's through scene actions (research/75, T54).
   (`DrawReplay`'s depth-clear tap, `RenderLevers`' eye-render tap), resampled onto the colour's grid into one depth swapchain
   and chained as `XrCompositionLayerDepthInfoKHR` on the world layer's views, the range read off the engine's projection each
   frame (`core/vr/DepthLayer`, `plugin/DepthLayer`, `[MEVR]` seams in xr_session.cpp); only plain on-foot Stereo 2 frames.
-  Logs `depth layer:`; snapshots `"depthLayer"`, `<stamp>-left-depth.png` and the alignment in `snapshots\depth\`. Not yet run
-  in the game (research/78 section 9).
+  Logs `depth layer:`; snapshots `"depthLayer"`, `<stamp>-left-depth.png` and the alignment in `snapshots\depth\`. Both eyes
+  aligned (0, 0) on the fake headset (research/78 runs 5-6). **ME2 too** (lane DEP4, 2026-11-21, [research/80](research/80-depth-layer-sequels.md)
+  section 11; built, not run): `plugin/DepthLayer` is the shared module, each game's capture behind `plugin/DepthCapture.hpp`
+  (`DepthCaptureLe1`, `DepthCaptureSequel`: RenderLevers' depth taps on every eye render, the clear seam and the left-eye
+  snapshot's pair latch), the seams `MevrSeams::DepthLayer*`; `[Stereo.LE2] submitDepth = 1`, a run `prep.ps1 -SubmitDepth`.
 - **One seam vocabulary for the three renderers** (2026-11-16, research/trilogy-seams.md): a seam more than one renderer
   has is `MevrSeams::X` in `src/halcyon/MevrSeams.h` (one signature; implemented once in `plugin/Seams.cpp` where every game
   answers alike, else in that game's bridge); each tree's `mevr_bridge.h` holds only its own. A shared host module asks
