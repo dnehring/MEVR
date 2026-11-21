@@ -500,7 +500,45 @@ sequels), `7247c1e4` (the knockdown, the sequels), `d69a2ce4` (ME3's roll), `2dd
   heavy-gestures on` sets it (`link.input.chamberHeavy`).
 - ME2's vault and ME3's ladders through the base body are a later lane's (after Phase 2's base pose).
 
-### 9.4 ME1 and the evidence
+### 9.4 In the game (fake headset), and ME1
+
+**ME3** (stretch `%LOCALAPPDATA%\MEVR\sessions\20261121-014523-041-LE3-nas3-le3`, `prep.ps1 -Game LE3 -RendererPreview -BuildDir
+<worktree>\build-trilogy`, John_12's `Save_0090`, restored with 0 differences):
+
+- **Khalisah's interview** (`citprs_khalisah2_d_dlg`, the embassies after `mevr convo pick 2`; `mevr instances Engine.SequenceOp
+  Khalisah.SFXSeqAct_StartConversation_2`, `mevr activate 0 0` with `mevr convo world on`; input 1 started nothing this time):
+  `conversation 1 (... citprs_khalisah2_d_dlg) begins: someone acts on Shepard in one of its lines (the acted-on table ...): on the 3D
+  screen, the whole conversation`, at its first tick (before, the presence rule's OthersHidden sent it there only after the opening
+  settled); snapshot `2026-11-21_01-58-05-812-left.png`: the director's shot on the screen.
+- **The knockdown:** `mevr knockdown test 4`: `knocked down ... (mevr knockdown test)`, `traversal cue: first blink`, the body hidden
+  0.11 s later at the dip's black, up after 4.34 s and shown 0.12 s later. Looking down (a replay pitched 55 degrees down):
+  `2026-11-21_01-50-50-640-left.png` the hands, arms and chest before, `01-50-58-668` nothing of the body while knocked down (the
+  floor, the reticle), the snapshot JSON's `"knockdown": {"down":true,"hidden":true,...}` then `false/false` after. **A real ragdoll**
+  (`mevr knockdown ragdoll 3`: `BioPawn.InitRagdoll` returned true): `knocked down in first person (ragdolled (PHYS_RigidBody))`,
+  hidden at the black, up 0.6 s after `TermRagdoll`, shown; the pawn back walking at its place. ME3's hub pawn
+  (`SFXPawn_PlayerVanguardNonCombat`) has no custom actions (`mevr knockdown actions`: 0), so the custom-action path waits for a
+  combat fixture.
+- **The roll:** a replay of A with the stick right, then back (`make-walk-recording.py --plan
+  stand:2,stick@90+a:0.3,stand:1.5,stick@180+a:0.3,stand:2`, `-Inputs`) under `mevr calltrace 10 tryroll forwardroll pressaction
+  tapaction tryacquirecover`: `TryAcquireCover <- PressAction`, `TryRoll <- PressAction`, **`traversal LE3: refused the game's TryRoll
+  from PressAction`**; the tap's `TryForwardRoll <- TapAction` refused the same way. The broken run (`roll on`) needs a combat
+  pawn with a weapon to show a roll (not run).
+- **Moments:** none of the table's 61 ME3 level matinees is in reach of `Save_0090` (they are missions and the Normandy's romance
+  scenes); the rule's path is ME2's below.
+
+**ME2** (stretch `...\20261121-015827-947-LE2-nas3-le2`, John_12's `Save_0036`, restored with 0 differences):
+
+- **Kasumi's failed pour** (`Drinks.SeqAct_Interp_0`, after the bar's own `BioSeqAct_BioToggleCinematicMode_0`, as lane ACT2's route;
+  `& conversation-world.ps1 -Before @(...)`: through `powershell -File` the array arrives as one line): `moment 1: someone acts on
+  Shepard in this cutscene (SeqAct_Interp BioD_Nor_280Kasumi...Drinks.SeqAct_Interp_0: the acted-on table ...): the 3D screen`.
+  **The broken run** (`mevr convo actedon off`): `moment 2: a matinee's move track walks Shepard 2.5 s into the cutscene: held in
+  first person`.
+- **The knockdown:** the forced facts (hidden at the black, shown 0.12 s after up) and a real ragdoll (`ragdolled
+  (PHYS_RigidBody)`, ME2's own recovery stood him up after 1.47 s, before `TermRagdoll`). The Normandy's pawn has no custom actions
+  either.
+
+**Moments counted this lane:** ME3 0 held, 0 to the screen (none started); ME2 1 to the 3D screen by the rule (Kasumi's pour), 1 held
+in the broken run. Conversations: ME3 1 to the screen by the rule (Khalisah), ME2 0 started.
 
 - ME1's objects (LE1 mod, against this lane's base build of `8aff684d`, non-debug sections without `.chks64`): 211 identical;
   `ConsoleRequest`, `Mod`, `ReflectCheck`, core and game `ConversationWorld` differ by this lane's code; `ActedOn`, core and game
