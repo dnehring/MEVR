@@ -306,6 +306,8 @@ Neither ME LE game writes motion vectors in VR (motion blur is off; research/77 
   - It feeds research/77 section 6's temporal-stability measurement, which compares frame to frame along the vectors.
   - It is an input any OpenXR runtime with application space warp would take: `XR_FB_space_warp` takes motion vectors
     plus depth. Whether Meta's PC runtime over Link, VDXR or SteamVR offers it is **[verify]**, `xrEnumerateInstanceExtensionProperties`.
+    (2026-11-21: research/83 section 8 weighs the vectors on their own: no performance by themselves; the one performance case
+    is application space warp, documented only for Quest standalone apps; the cheap extension check comes first.)
   - And NR needs it.
 - **Output:** a snapshot image of the vectors (`<stamp>-left-mvec.png`, `-right-mvec.png`) next to the depth images.
 

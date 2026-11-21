@@ -619,6 +619,28 @@ To read only, no download: OptiScaler (GPL-3.0; its FSR 2.2.1 DX11 fixes) and Sk
 with exceptions; `src/Features/Upscaling/FidelityFX.cpp`, its VR handling). Both may be read and adapted with their notices
 (`NOTICE.md`, the file's SPDX line becomes GPL-3.0-only).
 
+## 8. Motion vectors on their own: what they would buy (2026-11-21, the owner's question)
+
+The owner asked whether the motion-vector groundwork (5.2 here, research/82 section 7.2) is worth building for general
+performance, or only for temporal upscalers. **On their own, motion vectors make nothing faster:** they only pay through
+something that consumes them.
+
+| Consumer | What it would do for MEVR | Available |
+|---|---|---|
+| A temporal upscaler or anti-aliasing (FSR 2/3 here, a future DLSS-NR stage, research/82) | Mostly picture quality (edges, shimmer). On the owner's RTX 4090 about break-even on frame time (section 4: every game is render-thread bound), a small GPU gain on mid-range cards. | Buildable, 8-10 lane-days with the ghosting risk (sections 5, 6) |
+| Application SpaceWarp (`XR_FB_space_warp`: the app renders every other frame, the runtime synthesizes the rest from the app's motion vectors and depth) | **The one real performance case:** half the rendered frames also relieves the render thread, the actual limit. | **[verify] on PC.** Meta documents it for Quest standalone apps (Android, Vulkan: [Meta's AppSW guide](https://developer.oculus.com/documentation/native/android/mobile-asw), [Unity's](https://docs.unity3d.com/Manual/xr-graphics-spacewarp.html)); nothing found shows Meta's PC runtime over Link, VDXR or SteamVR exposing it to PC apps. VDXR's source (read for research/78) has no `space_warp` in `instance.cpp` or `frame.cpp`. |
+| The runtimes' own reprojection (Link's ASW, Virtual Desktop's Space Warp, SteamVR's Motion Smoothing) | Already fed by the per-eye depth (research/78, 80) | They take no app motion vectors; they estimate motion themselves |
+
+**Decision (recommended to the owner, 2026-11-21): don't build the vectors yet.** The cheap test first: log, at instance
+creation in each renderer, whether the runtime lists `XR_FB_space_warp` (Halcyon's instance code already enumerates the
+runtime's extensions for the HP controller and depth extensions). The owner's next sessions on Link and Virtual Desktop
+answer it.
+- **Listed by Link or VDXR:** the vectors become a performance feature (half-rate rendering through application space warp).
+  Research it properly then: the extension's inputs (motion-vector and depth swapchains, formats, the reference spaces), the
+  game running its simulation at full rate while rendering at half, and what that does to our Present-driven host.
+- **Not listed:** the vectors matter only if the owner later wants FSR 2 or DLSS-NR for picture quality (sections 5-6,
+  research/82).
+
 ## Sources
 
 Read 2026-11-21:
