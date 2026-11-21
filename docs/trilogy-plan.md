@@ -1260,6 +1260,33 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Who:** Phase 1 lane NAS1 (done); Phase 2 lane NAS2 (done); Phase 3 items 16-17 lane NAS3 (done); the stepping legs lanes STEP1
   and STEP2 (done); Phase 3 items 15-16's seats and vault lane SEAT1 (done).
 
+#### T56 One traversal system: ladders, mount and fall, the hands against the world [Forks 4; G59; new rows "Traversal, ladders", "Traversal, mount and fall"]
+- **State:** LE1 missing (its mount and fall are native and unobserved) · LE2 n/a for ladders (none in the game; its vault and climb
+  are T33's) · LE3 design (its ladders reach the staged request of T33 only); census done, nothing built (lane TRAV1, 2026-11-21)
+- **Lives in:** [research/80](../research/80-traversal-system.md) (the census, the reuse map, the design, the build order); to build:
+  `core/vr/Traversal` grown (`Route`, `ClimbHands`, `ClimbPace`, `ClimbPhase`; `Kind` MountUp, DropDown, GapJump),
+  `core/ik/HandContact` grown (world sources: rungs, rails, ledges; pins), `game/Traversal` as the one move driver over an
+  adapter per game (`game/Le1Traversal.inc` new; `Le2Traversal`, `Le3Traversal` shrunk to theirs), `game/WorldTrace` (one shared
+  `Engine.Actor.Trace`). Census: `conversation-scan <BioGame> <out.jsonl> --traversal-census --game LE1|LE2|LE3`.
+- **Why:** the owner, 2026-11-21: "For ladders we may need to make an actual physics/collision system. Similar to vaulting I
+  assume. Ensure that we maintain the build once/reuse"; then "I'm curious if we need to grip the ladder and then it would do the
+  fade transition. It just needs to feel natural."
+- **Found (research/80 section 1):** ME1 491 mount and fall volumes in 36 packages (A's tap: `TryFallOrClimb`), no ladders; ME2 no
+  ladder class (scripted ladders are scenes), vault 9,036 slots, climb 2,301; ME3 129 campaign ladders in 77 packages (2-15 m,
+  median 5 m) whose middle is the game's own procedural move (not root motion), started by the stick pushed into them every
+  `PlayerTick` [verify in VR], gap jumps (319 nodes) unobserved by `Le3Traversal`, Comfort's and ViewLevel's ladder test
+  (`PHYS_Ladder`) missing ME3's (`PHYS_Flying`).
+- **Order:** research/80 section 4: the census in the game and the pace seam (`Actor.CustomTimeDilation` on the pawn during a
+  climb) measured first; the core; ME2's vault on the adapter, unchanged (`vault.ps1` 3 of 3, the same numbers); ME3's ladders
+  with option (d) (a grip, a dip, the game's climb fast under the black), then (a) (hand over hand) behind `[Traversal] climb`;
+  ME1's observer; the cover top as a collider and the brace; ME3's gap jump; traced world geometry last.
+- **Closes when:** an ME3 fixture climbs a ladder up and down by a replayed grip with each `climb` setting (the pawn's height per
+  tick against the pull or the dip's length, the end stage firing, both wrists on rungs or controllers), ME2's vault check
+  unchanged, and ME1's mount observed with the floor lock's hold.
+- **Waits for:** the owner's answers (below, "Asked 2026-11-21"); an ME3 save at a ladder (T05: the prologue `BioD_ProEar_200` or
+  Mars `BioD_ProMar_240ExteriorWalk`); an ME1 save at Feros or a world with mount volumes. **Who:** nobody yet (TRAV1 did the
+  census and the design).
+
 ### Closed (checks only)
 
 | ledger row | what | state |
@@ -1369,6 +1396,24 @@ about stutter or pacing in a real headset.
 ## Open owner questions
 
 Each is asked once. "Today" is what the build does if nobody answers; no default changes without a yes (rule 19).
+
+**Asked 2026-11-21** (lane TRAV1, T56; research/80 section 3.2, offline): ladders and every whole-body move through one system.
+**D1** how a ladder is climbed: (d) grip a rung or rail (a tick entering reach, a click on the grip), then a dip from black of about
+half a second to the other end, the game's own climb running fast under the black so its triggers and end fire, the player
+standing there as on foot (recommended as the default: your leaning, the most comfortable); (a) hand over hand, the game's climb
+paced by the pull, a held hand staying on its rung (recommended as the option for players who want to climb); (b) a grab, then
+the game's climb carries the body at its speed; (c) as today (the stick or A, the game's climb, a blink at the ends). One build,
+a setting (`[Traversal] climb = dip | paced | ride | use`). **D1's details under (d)**: the end is the game's other node (never
+ours); an interruption under the black fades in at once; combat allowed (or refused near an aware hostile); the gun put away by
+the game's holster at the grab, drawn again by a holster grab. **D2** getting on (for (a), (b)): a grip on a rung, the game's own
+walk-in and sprint-in answered "no" in VR (recommended); the double A; the game's walk-in as today. **D4** letting go mid-ladder
+(for (a)): he hangs until a hand grips again (recommended); the game's own let-go (he falls going up); nothing. **D7** the hands
+against the world: the shaped colliders the game knows (people, rungs, rails, a cover's top edge) first (recommended), traced
+walls and crates later behind a key; people only. **D8** the vault: the double A stays and a two-handed brace on the cover top is
+an extra commit (recommended); the brace only; the double A only. **D9** the legs on a ladder: tucked as through the vault
+(recommended first); the feet on the rungs (later); hidden. **D10** ME1's mount and fall (A's tap, native): observed so the floor
+lock and the base body hold through them, with a "Climb up"/"Drop down" cue (recommended); also a brace; nothing. **D11** ME3's
+gap jump (A's first binding): observed as a move (recommended); refused in VR. Today: nothing changes (`climb = use`).
 
 **Answered 2026-11-21** ("All recommendations"): research/76 sections 6.1 and 6.2 (the base pose on, `exploreStance` retired
 after the headset look, the acted-on table whole and by kind, flinches not knockdowns, the walking legs the game's until the
