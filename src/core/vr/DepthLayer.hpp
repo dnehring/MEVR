@@ -66,6 +66,9 @@ struct RoundTrip {
 };
 RoundTrip Check(Range const& exact, Range const& submitted, double unitsPerMeter, double tolerance = 0.02);
 
+// Where an eye's depth comes from (the resample pass's constant; section "The image" below).
+enum class Source : std::uint32_t { Compose = 0, FinalOnly = 1, WorldOnly = 2 };
+
 // ---- Which frames carry depth --------------------------------------------------------------------------------------
 // Only plain gameplay with the world rendered from the tracked eyes: the projection layer is the world's, the pair is
 // this frame's life-size Stereo 2 render, both eyes' depth was captured in this frame's render, and nothing moves the
@@ -86,6 +89,8 @@ enum class Why : int {
     Fading,             // a dip from black is up
     ViewJumped,         // the declared eyes jumped (a recenter, a teleport): a few frames without
     DeclarationRepaired,// the renderer replaced a broken declared view
+    ThreadChanged,      // the Present moved to another thread (a level load restarts the game's rendering thread)
+    ThreadMismatch,     // a tap ran on another thread than this frame's Present
     NoDepthSource,      // this frame's render left no depth for both eyes (not sharePass 5, a failed replay...)
     SizeMismatch,       // the depth isn't the colour source's size, or the eyes' images differ
     BadRange,           // the projection gives no usable range
@@ -108,12 +113,53 @@ struct Facts {
     bool fading = false;
     bool viewJumped = false;
     bool declarationRepaired = false;
+    bool threadChanged = false;
+    bool threadMismatch = false;
     bool depthBothEyes = false;
     bool sizesMatch = false;
     bool rangeValid = false;
     bool swapchain = false;
 };
 Why Decide(Facts const& f);
+
+// Whether the next frame's taps may copy anything (research/78 section 6.1): this frame's facts with what only the copies
+// or a single frame decide assumed good (the head, a fresh pair, no dip, jump, repair or thread change, the depth, the
+// sizes, the range). So the front end, a flat panel, the cinema screen, a menu, another game mode or a swapchain that
+// can't be made copy nothing; `f.swapchain` is "exists or may be made now".
+bool MayCapture(Facts f);
+
+// ---- The thread (research/78 section 6.2) ---------------------------------------------------------------------------
+// The taps (inside the eye render) and the submit (the Present callback's end) run on the game's rendering thread, which
+// changes: UE3 stops and starts it around a level load (2026-11-21: 19232 at the front end, 41776 from the load into
+// gameplay on). So nothing is pinned: a tap may capture only on the thread the last submit ran on; the submit says
+// whether the Present moved (Changed: the frame's captures and the history are dropped, the module carries on) or a tap
+// of this frame ran elsewhere (Mismatch: this frame carries no depth).
+struct ThreadFollow {
+    std::uint32_t present = 0;   // the thread the last submit ran on (0: none yet)
+    std::uint32_t frame = 0;     // this frame's first tap's thread (0: no tap yet)
+    bool mixed = false;          // this frame's taps ran on two threads
+    std::uint64_t changes = 0, mismatches = 0;
+    // A tap on thread `id`: true when it may capture.
+    bool Tap(std::uint32_t id);
+    enum class Verdict { First, Same, Changed, Mismatch };
+    // The frame's submit on thread `id`; ends the frame.
+    Verdict Submit(std::uint32_t id);
+};
+
+// ---- Which copy feeds an eye (research/78 section 3.1) ----------------------------------------------------------------
+// `depthSource = auto` composes the foreground over the world's depth copied before the scene depth's clear number
+// `worldClear`; a tail with fewer scene clears (the front end's one) has no such copy, and the render's end alone is
+// the eye's depth. `final` never takes the world copy.
+enum class SourceWhy : int { Setting = 0, WorldCopied, TooFewClears, CopyFailed };
+struct SourceChoice {
+    Source source = Source::FinalOnly;
+    SourceWhy why = SourceWhy::Setting;
+    bool operator==(SourceChoice const&) const = default;
+};
+SourceChoice ChooseSource(Source setting, int sceneClears, int worldClear, bool worldCopied);
+char const* Describe(SourceWhy why);
+// Whether the scene depth's clear number `clear` (1-based) takes the world copy: never for `final`, only at `worldClear`.
+bool TakesWorldCopy(Source setting, int clear, int worldClear);
 
 // The declared eyes' pose from frame to frame: a jump past `maxM` or `maxDeg` (the eyes' centre and the left eye's
 // orientation, app space) holds depth off for `holdFrames` frames, so a recenter or a teleport never reprojects across
@@ -147,7 +193,6 @@ float Compose(float world, float final, float foregroundClear);
 // constants below; drawn into one eye's depth slice with depth writes on and the test ALWAYS. Integer texel math, so the
 // GPU picks exactly SourceTexel's texel (tests/DepthLayerTests.cpp runs it on WARP against the CPU rules).
 char const* ResampleShader();
-enum class Source : std::uint32_t { Compose = 0, FinalOnly = 1, WorldOnly = 2 };
 struct ResampleConstants {
     std::uint32_t srcWidth = 0, srcHeight = 0, dstWidth = 0, dstHeight = 0;
     float foregroundClear = 0.0f;

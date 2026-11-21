@@ -3,7 +3,9 @@
 //
 // Render thread throughout: the taps run inside the frame's eye render (FSceneRenderer::Render, through plugin/DrawReplay
 // and plugin/RenderLevers), the submit inside the host's Present callback; the game's D3D11 device is single-threaded and
-// both run on its rendering thread (checked: a tap on another thread turns the layer off for the session).
+// both run on its rendering thread. That thread changes (UE3 restarts it around a level load): core::ThreadFollow follows
+// the Present's, drops the captures when it moves, and only a tap of a frame on another thread than its Present stands
+// that frame down (research/78 section 6.2).
 
 #include "plugin/DepthLayer.hpp"
 
@@ -60,7 +62,7 @@ namespace core = vr::depth_layer;
 constexpr char const* kExtension = "XR_KHR_composition_layer_depth";
 constexpr std::uint64_t kLogEveryMs = 10000;
 constexpr std::uint64_t kCaptureFreshMs = 100;   // a frame's depth older than this belongs to another frame
-constexpr int kTapLogFrames = 3;                 // the first frames' clear sequences, logged whole
+constexpr int kTapLogFrames = 3;                 // the first frames' clear sequences, logged whole (and the first gameplay frames')
 
 // ---- Settings (%LOCALAPPDATA%\MEVR\settings.ini, read once) -----------------------------------------------------------
 struct Settings {
@@ -100,8 +102,31 @@ void LoadSettings() {
 }
 
 bool gInstanceHas = false;
-bool gFaulted = false;              // a tap on the wrong thread or an exception: off for the session
-DWORD gRenderThread = 0;
+bool gFaulted = false;              // an exception in a tap or the submit: off for the session
+char const* gFaultWhere = nullptr;  // where (logged once, by the submit)
+bool gFaultLogged = false;
+core::ThreadFollow gThreads;        // the Present's thread, followed (never pinned)
+bool gMismatchLogged = false;
+// The gate for the next frame's taps (core::MayCapture of the last submit's facts): nothing is copied on a frame that
+// can't carry depth (the front end, flat panels, the cinema screen, menus).
+bool gMayCapture = false;
+bool gLastGameplay = false;          // the last frame was on foot with the world layer (its clear sequence is logged)
+int gGameplayFramesLogged = 0;
+
+// A log line that could come every frame: at most `max` a 10 s window, the rest counted in the 10 s line.
+struct Limited {
+    int logged = 0;
+    std::uint64_t quiet = 0;
+};
+bool Allow(Limited& l, int max) {
+    if (l.logged < max) {
+        ++l.logged;
+        return true;
+    }
+    ++l.quiet;
+    return false;
+}
+Limited gVerdictLog, gSourceLog, gThreadLog, gChainLog;
 
 // ---- The frame's captures (taps) --------------------------------------------------------------------------------
 struct Copy {
@@ -118,6 +143,7 @@ struct Pass {
     bool world = false;             // the world's depth, copied before its second clear
     float foregroundClear = 0.0f;   // that clear's value
     bool final = false;             // the depth at the render's end
+    bool record = false;            // this frame's clears are logged
     std::string sequence;           // the clears in order (logged for the first frames)
 };
 Pass gPass[2];
@@ -130,6 +156,8 @@ std::uint64_t gCapturedMs = 0;
 UINT gExpectW = 0, gExpectH = 0;    // the colour source's size, from the last submit (the scene depth's)
 int gTapFramesLogged = 0;
 std::uint64_t gFrames = 0;
+core::SourceChoice gLastChoice[2];
+bool gHaveChoice = false;
 std::uint64_t gCopies = 0, gCopyBytes = 0;
 
 struct Family {
@@ -205,17 +233,10 @@ bool CopyInto(ID3D11DeviceContext* context, Copy& c, ID3D11Resource* source, D3D
     return true;
 }
 
-bool OnRenderThread(char const* where) {
-    DWORD const id = GetCurrentThreadId();
-    if (gRenderThread == 0) {
-        gRenderThread = id;
-    }
-    if (id != gRenderThread) {
-        gFaulted = true;
-        log::Error("depth layer: {} ran on thread {}, the Present thread is {}: off for the session", where, id, gRenderThread);
-        return false;
-    }
-    return true;
+// Whether this frame's clears are recorded for the log: the session's first frames, then the first gameplay frames'
+// (the front end's tail differs from gameplay's).
+bool RecordSequence() {
+    return gTapFramesLogged < kTapLogFrames || (gGameplayFramesLogged < kTapLogFrames && gLastGameplay);
 }
 
 // A new frame's first eye began before the last one was submitted (a Present that didn't reach the submit): its captures
@@ -231,11 +252,18 @@ void ResetPasses() {
 }
 
 void DepthClearTap(ID3D11DeviceContext* context, ID3D11DepthStencilView* view, unsigned flags, float depth, int pass) {
-    if (gFaulted || pass < 0 || pass > 1 || context == nullptr || view == nullptr || !OnRenderThread("a depth clear's tap")) {
+    if (gFaulted || pass < 0 || pass > 1 || context == nullptr || view == nullptr) {
         return;
+    }
+    if (!gThreads.Tap(GetCurrentThreadId())) {
+        return;   // a new Present thread's first frame, or a stray: the submit says which
     }
     if (pass == 0 && gFrameDone) {
         ResetPasses();
+    }
+    bool const record = RecordSequence();
+    if (!gMayCapture && !record) {
+        return;   // this frame can't carry depth: nothing to look at
     }
     __try {
         [&] {
@@ -266,23 +294,32 @@ void DepthClearTap(ID3D11DeviceContext* context, ID3D11DepthStencilView* view, u
             }
             // Before the foreground's clear (by default the scene depth's second): the world's depth. With depthWorldClear = 1
             // the first clear's content is the last frame's: only for a tail whose first clear is already the foreground's.
-            if (scene && p.sceneClears == gSettings.worldClear && !p.world) {
-                p.world = CopyInto(context, gWorld[pass], resource.Get(), desc);
-                p.foregroundClear = depth;
-                role = p.world ? "scene, the world copied" : "scene, the copy failed";
+            // Never for depthSource = final, nor on a frame the gate rules out.
+            if (scene && !p.world && core::TakesWorldCopy(gSettings.source, p.sceneClears, gSettings.worldClear)) {
+                if (gMayCapture) {
+                    p.world = CopyInto(context, gWorld[pass], resource.Get(), desc);
+                    p.foregroundClear = depth;
+                    role = p.world ? "scene, the world copied" : "scene, the copy failed";
+                } else {
+                    role = "scene, the world's clear (no copy: this frame carries no depth)";
+                }
             }
-            if (gTapFramesLogged < kTapLogFrames && p.sequence.size() < 600) {
+            if (record) {
+                p.record = true;
+            }
+            if (record && p.sequence.size() < 600) {
                 p.sequence += std::format("[{}x{} fmt {} depth {:.3f} flags {} {}] ", desc.Width, desc.Height,
                     static_cast<int>(desc.Format), depth, flags, role);
             }
         }();
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         gFaulted = true;
+        gFaultWhere = "a depth clear's tap";
     }
 }
 
 void EyeRenderTap(int phase, float const* projection) {
-    if (gFaulted || !OnRenderThread("the eye render's tap")) {
+    if (gFaulted || !gThreads.Tap(GetCurrentThreadId())) {
         return;
     }
     __try {
@@ -306,22 +343,31 @@ void EyeRenderTap(int phase, float const* projection) {
             Pass& p = gPass[pass];
             ComPtr<ID3D11Resource> const scene = p.scene != nullptr ? p.scene : gPass[0].scene;
             D3D11_TEXTURE2D_DESC const desc = p.scene != nullptr ? p.sceneDesc : gPass[0].sceneDesc;
-            if (context == nullptr || scene == nullptr) {
-                return;
+            if (context == nullptr || scene == nullptr || !gMayCapture) {
+                return;   // no copy on a frame that can't carry depth (research/78 section 6.1)
             }
             p.final = CopyInto(context.Get(), gFinal[pass], scene.Get(), desc);
             gCapturedMs = GetTickCount64();
         }();
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         gFaulted = true;
+        gFaultWhere = "the eye render's tap";
     }
 }
 
 void ResetCapture() {
-    if (gTapFramesLogged < kTapLogFrames && (!gPass[0].sequence.empty() || !gPass[1].sequence.empty())) {
-        ++gTapFramesLogged;
-        log::Info("depth layer: frame {} depth clears: first eye {}| replay {}", gTapFramesLogged,
-            gPass[0].sequence.empty() ? "none " : gPass[0].sequence, gPass[1].sequence.empty() ? "none" : gPass[1].sequence);
+    bool const recorded = gPass[0].record || gPass[1].record;
+    if (recorded && (!gPass[0].sequence.empty() || !gPass[1].sequence.empty())) {
+        std::string label;
+        if (gTapFramesLogged < kTapLogFrames) {
+            label = std::format("frame {}", ++gTapFramesLogged);
+        } else if (gGameplayFramesLogged < kTapLogFrames && gLastGameplay) {
+            label = std::format("gameplay frame {}", ++gGameplayFramesLogged);
+        }
+        if (!label.empty()) {
+            log::Info("depth layer: {} depth clears: first eye {}| replay {}", label,
+                gPass[0].sequence.empty() ? "none " : gPass[0].sequence, gPass[1].sequence.empty() ? "none" : gPass[1].sequence);
+        }
     }
     for (Pass& p : gPass) {
         p = Pass{};
@@ -343,6 +389,7 @@ struct Chain {
     std::uint32_t width = 0, height = 0;
     std::uint64_t failedMs = 0;
     std::string formats;   // what the runtime offers (logged once)
+    bool noFormat = false; // none we write: no depth for the session (logged once)
 };
 Chain gChain;
 
@@ -393,13 +440,14 @@ bool EnsureChain(XrSession session, std::uint32_t width, std::uint32_t height) {
     if (gChain.handle != XR_NULL_HANDLE) {
         LetGo();   // the eyes changed size
     }
-    if (gChain.failedMs != 0 && !swapchains::RetryDue(gChain.failedMs)) {
+    if (gChain.noFormat || (gChain.failedMs != 0 && !swapchains::RetryDue(gChain.failedMs))) {
         return false;
     }
     if (gChain.format == DXGI_FORMAT_UNKNOWN) {
         gChain.format = ChooseFormat(session);
         if (gChain.format == DXGI_FORMAT_UNKNOWN) {
             gChain.failedMs = GetTickCount64();
+            gChain.noFormat = true;
             log::Warn("depth layer: the runtime offers no depth format we write (D32, D24S8, D32S8, D16); it offers: {}",
                 gChain.formats.empty() ? std::string("none") : gChain.formats);
             return false;
@@ -422,8 +470,10 @@ bool EnsureChain(XrSession session, std::uint32_t width, std::uint32_t height) {
             gChain.width = width;
             gChain.height = height;
             gChain.failedMs = 0;
-            log::Info("depth layer: depth swapchain made: {} {}x{}, {}", wide ? "one image, the eyes side by side" : "two array slices",
-                info.width, info.height, static_cast<int>(gChain.format));
+            if (Allow(gChainLog, 4)) {
+                log::Info("depth layer: depth swapchain made: {} {}x{}, {}", wide ? "one image, the eyes side by side" : "two array slices",
+                    info.width, info.height, static_cast<int>(gChain.format));
+            }
             return true;
         }
         gChain.failedMs = GetTickCount64();
@@ -869,11 +919,27 @@ struct Status {
     float scale = 0.0f;
     core::Terms terms;
     int worldFrames = 0;   // frames whose both eyes had a world copy (the foreground's clear seen)
+    std::uint64_t threadChanges = 0, threadMismatches = 0;
 };
 std::mutex gStatusMutex;
 Status gStatus;
 std::uint64_t gLoggedMs = 0;
 core::JumpGuard gJump;
+
+// What the limited lines left out this window.
+std::string Quiet() {
+    std::string q;
+    auto add = [&q](Limited const& l, char const* what) {
+        if (l.quiet != 0) {
+            q += std::format("{}{} {}", q.empty() ? "; not logged: " : ", ", what, l.quiet);
+        }
+    };
+    add(gVerdictLog, "verdict changes");
+    add(gSourceLog, "depth source changes");
+    add(gThreadLog, "thread changes");
+    add(gChainLog, "swapchain lines");
+    return q;
+}
 
 void LogWindow() {
     std::uint64_t const now = GetTickCount64();
@@ -902,14 +968,18 @@ void LogWindow() {
     auto m = [](double v) { return std::isfinite(v) ? std::format("{:.4g} m", v) : std::string("+inf"); };
     log::Info("depth layer: {} of {} frames with depth in 10 s{}{}; {} {}x{} {}; range {} (exact: nearZ {}, farZ {}, {}{}; scale {:.1f} units/m, "
               "P[10] {:.4g} P[14] {:.4g}), round trip {:.2f}% worst at {:.0f} m; world copies {} frames; resample pass {:.3f} ms GPU; "
-              "copies {} ({:.0f} MB)",
+              "copies {} ({:.0f} MB); Present thread {} (this session: {} changes, {} frames with a tap on another thread){}",
         s.windowSubmitted, s.windowFrames, reasons.empty() ? "" : ": without, ", reasons,
         gChain.handle != XR_NULL_HANDLE ? "swapchain" : "no swapchain", gChain.width, gChain.height,
         gChain.layout == Layout::Wide ? "side by side" : "two slices",
         s.submittedRange.valid ? std::format("nearZ {} farZ {}", m(s.submittedRange.nearZ), m(s.submittedRange.farZ)) : "none",
         m(s.exact.nearZ), m(s.exact.farZ), s.exact.reversed ? "reversed" : "forward", s.exact.infinite ? ", infinite" : "",
         s.scale, s.terms.p10, s.terms.p14, s.roundTrip.worstRelError * 100.0, s.roundTrip.worstAtM, s.worldFrames,
-        gGpuSamples > 0 ? gGpuMsSum / gGpuSamples : 0.0, gCopies, static_cast<double>(gCopyBytes) / 1.0e6);
+        gGpuSamples > 0 ? gGpuMsSum / gGpuSamples : 0.0, gCopies, static_cast<double>(gCopyBytes) / 1.0e6, gThreads.present,
+        s.threadChanges, s.threadMismatches, Quiet());
+    for (Limited* l : {&gVerdictLog, &gSourceLog, &gThreadLog, &gChainLog}) {
+        *l = {};
+    }
     gGpuMsSum = 0.0;
     gGpuSamples = 0;
     gCopies = 0;
@@ -917,6 +987,26 @@ void LogWindow() {
 }
 
 XrCompositionLayerDepthInfoKHR gInfo[2]{};
+
+// The Present moved to another thread: what was captured belongs to the old one (research/78 section 6.2).
+void DropCaptures() {
+    for (int e = 0; e < 2; ++e) {
+        gWorld[e] = {};
+        gFinal[e] = {};
+    }
+    for (Pass& p : gPass) {
+        std::string sequence = std::move(p.sequence);
+        bool const record = p.record;
+        p = Pass{};
+        p.sequence = std::move(sequence);
+        p.record = record;
+    }
+    gReplayFailed = false;
+    gFrameDone = false;
+    gCapturedMs = 0;
+    gHaveChoice = false;
+    gJump.Reset();
+}
 
 } // namespace
 
@@ -939,11 +1029,11 @@ std::string StatusJson() {
         "{{\"enabled\": true, \"extension\": {}, \"faulted\": {}, \"format\": {}, \"layout\": \"{}\", \"size\": [{}, {}], \"frames\": {}, "
         "\"submitted\": {}, \"last\": \"{}\", \"why\": {{{}}}, \"exactRange\": {}, \"submittedRange\": {}, \"roundTrip\": {{\"ok\": {}, "
         "\"worstRelError\": {:.5f}, \"worstAtM\": {}}}, \"unitsPerMeter\": {:.3f}, \"terms\": [{:.6g}, {:.6g}, {:.6g}, {:.6g}], "
-        "\"source\": {}, \"infiniteStandInM\": {}, \"worldClear\": {}, \"files\": \"<stamp>-left-depth.png, <stamp>-right-depth.png, depth\\\\<stamp>.json\"}}",
+        "\"threadChanges\": {}, \"threadMismatches\": {}, \"source\": {}, \"infiniteStandInM\": {}, \"worldClear\": {}, \"files\": \"<stamp>-left-depth.png, <stamp>-right-depth.png, depth\\\\<stamp>.json\"}}",
         gInstanceHas, gFaulted, static_cast<int>(gChain.format), gChain.layout == Layout::Wide ? "wide" : "array", gChain.width, gChain.height,
         s.frames, s.submitted, core::Describe(s.last), why, RangeJson(s.exact), RangeJson(s.submittedRange), s.roundTrip.ok,
         s.roundTrip.worstRelError, s.roundTrip.worstAtM, s.scale, s.terms.p10, s.terms.p11, s.terms.p14, s.terms.p15,
-        static_cast<int>(gSettings.source), gSettings.infiniteM, gSettings.worldClear);
+        s.threadChanges, s.threadMismatches, static_cast<int>(gSettings.source), gSettings.infiniteM, gSettings.worldClear);
 }
 
 namespace {
@@ -951,10 +1041,29 @@ namespace {
 bool Submit(MELEVR::MevrBridge::DepthLayerFrame const& frame, XrCompositionLayerProjectionView* views) {
     ID3D11DeviceContext* const c = frame.context;
     if (c == nullptr || views == nullptr) {
+        gMayCapture = false;
         return false;
     }
-    if (!OnRenderThread("the submit")) {
-        return false;
+    if (gFaulted && !gFaultLogged) {
+        gFaultLogged = true;
+        log::Error("depth layer: an exception in {}: off for the session", gFaultWhere != nullptr ? gFaultWhere : "the submit");
+    }
+    // The thread: followed, never pinned (research/78 section 6.2).
+    DWORD const thread = GetCurrentThreadId();
+    std::uint32_t const before = gThreads.present;
+    core::ThreadFollow::Verdict const threads = gThreads.Submit(thread);
+    if (threads == core::ThreadFollow::Verdict::First) {
+        log::Info("depth layer: the Present runs on thread {}", thread);
+    } else if (threads == core::ThreadFollow::Verdict::Changed) {
+        DropCaptures();
+        if (Allow(gThreadLog, 4)) {
+            log::Info("depth layer: the Present moved from thread {} to {} (a level load restarts the game's rendering thread): "
+                      "this frame's captures dropped, following the new thread", before, thread);
+        }
+    } else if (threads == core::ThreadFollow::Verdict::Mismatch && !gMismatchLogged) {
+        gMismatchLogged = true;
+        log::Warn("depth layer: a tap of this frame ran on another thread than its Present ({}): no depth for such frames "
+                  "(logged once; counted in the 10 s line)", thread);
     }
     ReadTimings(c);
     FinishShot(c);
@@ -976,6 +1085,8 @@ bool Submit(MELEVR::MevrBridge::DepthLayerFrame const& frame, XrCompositionLayer
     f.heldView = frame.heldView || MELEVR::MevrBridge::WorldUiActive() || MELEVR::MevrBridge::GalaxyHeld(frame.gameMode);
     f.fading = frame.fading;
     f.declarationRepaired = frame.declarationRepaired;
+    f.threadChanged = threads == core::ThreadFollow::Verdict::Changed;
+    f.threadMismatch = threads == core::ThreadFollow::Verdict::Mismatch;
     if (frame.worldLayer && frame.headValid) {
         float centre[3], q[4];
         XrPosef const& a = views[0].pose;
@@ -1044,13 +1155,27 @@ bool Submit(MELEVR::MevrBridge::DepthLayerFrame const& frame, XrCompositionLayer
                     ID3D11Buffer* const cb = gPipe.constants.Get();
                     c->PSSetConstantBuffers(0, 1, &cb);
                     drawn = true;
+                    core::SourceChoice choice[2];
+                    for (int pass = 0; pass < 2; ++pass) {
+                        choice[pass] = core::ChooseSource(gSettings.source, gPass[pass].sceneClears, gSettings.worldClear,
+                            gPass[pass].world && gWorld[pass].view != nullptr);
+                    }
+                    if ((!gHaveChoice || !(choice[0] == gLastChoice[0]) || !(choice[1] == gLastChoice[1])) && Allow(gSourceLog, 4)) {
+                        auto name = [](core::Source v) {
+                            return v == core::Source::Compose ? "composed" : v == core::Source::WorldOnly ? "the world's" : "the render's end";
+                        };
+                        log::Info("depth layer: depth source (depthSource {}): first eye {} ({}; {} scene clears), replay {} ({}; {} scene clears)",
+                            gSettings.source == core::Source::FinalOnly ? "final" : gSettings.source == core::Source::WorldOnly ? "world" : "auto",
+                            name(choice[0].source), core::Describe(choice[0].why), gPass[0].sceneClears, name(choice[1].source),
+                            core::Describe(choice[1].why), gPass[1].sceneClears);
+                    }
+                    gHaveChoice = true;
+                    gLastChoice[0] = choice[0];
+                    gLastChoice[1] = choice[1];
                     for (int e = 0; e < 2; ++e) {
                         int const pass = e == frame.pass0Eye ? 0 : 1;
-                        bool const world = gPass[pass].world && gWorld[pass].view != nullptr;
-                        core::Source source = gSettings.source;
-                        if (!world) {
-                            source = core::Source::FinalOnly;
-                        }
+                        core::Source const source = choice[pass].source;
+                        bool const world = source != core::Source::FinalOnly;
                         core::ResampleConstants k;
                         k.srcWidth = gFinal[pass].desc.Width;
                         k.srcHeight = gFinal[pass].desc.Height;
@@ -1125,10 +1250,12 @@ bool Submit(MELEVR::MevrBridge::DepthLayerFrame const& frame, XrCompositionLayer
             ++gStatus.submitted;
             ++gStatus.windowSubmitted;
         }
-        if (why != gStatus.last) {
+        if (why != gStatus.last && Allow(gVerdictLog, 8)) {
             log::Info("depth layer: {} -> {}", core::Describe(gStatus.last), core::Describe(why));
         }
         gStatus.last = why;
+        gStatus.threadChanges = gThreads.changes;
+        gStatus.threadMismatches = gThreads.mismatches;
         if (exact.valid || gHaveTerms) {
             gStatus.exact = exact;
             gStatus.submittedRange = submitted;
@@ -1137,6 +1264,11 @@ bool Submit(MELEVR::MevrBridge::DepthLayerFrame const& frame, XrCompositionLayer
             gStatus.terms = gTerms;
         }
     }
+    // The next frame's taps copy only if this frame's presentation could carry depth (research/78 section 6.1).
+    core::Facts next = f;
+    next.swapchain = !gChain.noFormat && (gChain.handle != XR_NULL_HANDLE || gChain.failedMs == 0 || swapchains::RetryDue(gChain.failedMs));
+    gMayCapture = core::MayCapture(next);
+    gLastGameplay = frame.worldLayer && frame.gameMode == 0;
     ++gFrames;
     LogWindow();
     return why == core::Why::Submitted;

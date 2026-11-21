@@ -160,6 +160,8 @@ char const* Describe(Why why) {
     case Why::Fading: return "a dip from black";
     case Why::ViewJumped: return "the eyes jumped (recenter or teleport)";
     case Why::DeclarationRepaired: return "the declared view was repaired";
+    case Why::ThreadChanged: return "the Present thread changed (captures dropped)";
+    case Why::ThreadMismatch: return "a tap ran on another thread than the Present";
     case Why::NoDepthSource: return "no depth for both eyes in this frame's render";
     case Why::SizeMismatch: return "the depth and colour sizes differ";
     case Why::BadRange: return "no usable depth range from the projection";
@@ -183,11 +185,80 @@ Why Decide(Facts const& f) {
     if (f.fading) return Why::Fading;
     if (f.viewJumped) return Why::ViewJumped;
     if (f.declarationRepaired) return Why::DeclarationRepaired;
+    if (f.threadChanged) return Why::ThreadChanged;
+    if (f.threadMismatch) return Why::ThreadMismatch;
     if (!f.depthBothEyes) return Why::NoDepthSource;
     if (!f.sizesMatch) return Why::SizeMismatch;
     if (!f.rangeValid) return Why::BadRange;
     if (!f.swapchain) return Why::NoSwapchain;
     return Why::Submitted;
+}
+
+bool MayCapture(Facts f) {
+    f.headValid = true;
+    f.pairFresh = true;
+    f.fading = false;
+    f.viewJumped = false;
+    f.declarationRepaired = false;
+    f.threadChanged = false;
+    f.threadMismatch = false;
+    f.depthBothEyes = true;
+    f.sizesMatch = true;
+    f.rangeValid = true;
+    return Decide(f) == Why::Submitted;
+}
+
+bool ThreadFollow::Tap(std::uint32_t id) {
+    if (frame == 0) {
+        frame = id;
+    } else if (id != frame) {
+        mixed = true;
+    }
+    return present != 0 && id == present && !mixed;
+}
+
+ThreadFollow::Verdict ThreadFollow::Submit(std::uint32_t id) {
+    Verdict v = Verdict::Same;
+    if (present == 0) {
+        v = Verdict::First;
+    } else if (id != present) {
+        v = Verdict::Changed;
+        ++changes;
+    } else if (mixed || (frame != 0 && frame != id)) {
+        v = Verdict::Mismatch;
+        ++mismatches;
+    }
+    present = id;
+    frame = 0;
+    mixed = false;
+    return v;
+}
+
+SourceChoice ChooseSource(Source setting, int sceneClears, int worldClear, bool worldCopied) {
+    if (setting == Source::FinalOnly) {
+        return {Source::FinalOnly, SourceWhy::Setting};
+    }
+    if (worldCopied) {
+        return {setting, SourceWhy::WorldCopied};
+    }
+    if (sceneClears < worldClear) {
+        return {Source::FinalOnly, SourceWhy::TooFewClears};
+    }
+    return {Source::FinalOnly, SourceWhy::CopyFailed};
+}
+
+char const* Describe(SourceWhy why) {
+    switch (why) {
+    case SourceWhy::Setting: return "[Stereo] depthSource = final";
+    case SourceWhy::WorldCopied: return "the world copied before the foreground's clear";
+    case SourceWhy::TooFewClears: return "fewer scene depth clears than depthWorldClear: the render's end alone";
+    case SourceWhy::CopyFailed: return "the world copy failed: the render's end alone";
+    }
+    return "?";
+}
+
+bool TakesWorldCopy(Source setting, int clear, int worldClear) {
+    return setting != Source::FinalOnly && clear == worldClear;
 }
 
 bool JumpGuard::Step(float const centre[3], float const quat[4]) {

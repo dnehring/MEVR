@@ -2,8 +2,10 @@
 # 78. Per-eye depth with the world's projection layer (XR_KHR_composition_layer_depth)
 
 2026-11-21, lane DEP1. A development spike on ME1 (Halcyon's LE1 renderer), **off by default**: `[Stereo] submitDepth = 1`.
-Built and tested offline (unit tests, the resample shader on WARP, both build trees); **not yet run in the game**. Every
-statement below about the running game is **[verify]** until the fake-headset check of section 9 has run.
+Built and tested offline (unit tests, the resample shader on WARP, both build trees). Run once in the game on the fake
+headset (2026-11-21, section 12): the extension is there on SteamVR, but no gameplay frame got depth (the thread guard;
+fixed by lane DEP2 the same day). Every statement below about gameplay frames is still **[verify]** until the check of
+section 9 has run again.
 
 ## 1. Why (the owner, 2026-11-21)
 
@@ -71,6 +73,16 @@ replay ...`. If the tail shows only one scene clear (the pre-pass clear before t
 final depth is already whole, `depthSource = final`. Halcyon's draw recorder hooks every clear variant inline (research/37
 experiment 6), so it sees clears Halcyon's vtable hook missed.
 
+### 3.1 Which copy feeds an eye (lane DEP2, 2026-11-21; `core::ChooseSource`, `core::TakesWorldCopy`)
+
+- The world copy is taken only at the scene depth's clear number `depthWorldClear`, never with `depthSource = final`, and
+  only on a frame the gate lets copy (section 6.1).
+- `depthSource = auto` (and `world`) on an eye whose tail had fewer scene clears than `depthWorldClear` (the front end's
+  single clear to 1.000, section 12) uses the render's end alone (`TooFewClears`); a clear seen whose copy failed is
+  `CopyFailed`; a tail with the clear keeps the compose path (`WorldCopied`). `final` is `Setting`.
+- Logged once per change of either eye's choice: `depth layer: depth source (depthSource auto): first eye composed (the
+  world copied before the foreground's clear; 2 scene clears), replay ...`.
+
 **Other share modes** (0-3) and the one-Draw fallback (Halcyon's second Draw resumed, `render levers: one Draw: ...`) give no
 taps: those frames log `no depth for both eyes in this frame's render`. Only sharePass 5 has per-eye depth today.
 
@@ -132,7 +144,32 @@ re-showing a held pair), `NotGameplay` (game mode 0 only), `MenuOpen` (Halcyon's
 reserved views, `WorldUiActive`, `GalaxyHeld`), `Fading` (the transition fade's layer), `ViewJumped` (the declared eyes'
 centre moved over 0.25 m or the left eye turned over 25 degrees in a frame: a recenter or teleport; 5 frames without),
 `DeclarationRepaired` (`[XRVALIDATE]` replaced a view), `NoDepthSource`, `SizeMismatch`, `BadRange`, `NoSwapchain`.
+`ThreadChanged` and `ThreadMismatch` (section 6.2) come between `DeclarationRepaired` and `NoDepthSource`.
 A frame without depth submits exactly what it did before (nothing chained).
+
+### 6.1 No copies on a frame that can't carry depth (lane DEP2)
+
+The taps run inside the render, before the frame's facts exist, so they follow the **last** submit's verdict:
+`core::MayCapture(facts)` is `Decide` with what only the copies or one frame decide assumed good (the head, a fresh pair,
+no dip, jump, repair or thread change, the depth, the sizes, the range) and the swapchain as "exists, or may be made now"
+(not refused with its retry pending, a format the runtime offers). So the front end, a flat panel, the cinema screen, a
+menu, another game mode copy nothing (`copies 0` in the 10 s line); the first gameplay frame after them copies nothing
+either (it carries no depth: `NoDepthSource`) and the next one does. The projection terms are still read at every first
+eye's end (no copy). The clear sequence is still recorded where it is logged (section 8), without copies.
+
+### 6.2 The thread (lane DEP2)
+
+The taps and the submit run on the game's rendering thread, and **that thread changes**: UE3 stops and starts it around a
+level load (section 12: 19232 at the front end, 41776 from the load into gameplay on). Nothing is pinned
+(`core::ThreadFollow`):
+- a tap captures only on the thread the last submit ran on; a tap on another one captures nothing and marks the frame;
+- the submit: the first one logs `depth layer: the Present runs on thread N`; on another thread than the last submit's
+  (`Changed`) both eyes' copies, the frame's passes, the jump guard's history and the last source choice are dropped,
+  `depth layer: the Present moved from thread A to B ...` is logged (at most 4 a 10 s window), the frame is
+  `ThreadChanged` and the next one carries on; on the same thread with a tap of this frame elsewhere (`Mismatch`) the
+  frame is `ThreadMismatch`, logged once a session (warning) and counted in the 10 s line (`Present thread N (this
+  session: C changes, M frames with a tap on another thread)`). Only an exception still turns the layer off for the
+  session (logged once).
 
 ## 7. The seams and files
 
@@ -161,8 +198,14 @@ A frame without depth submits exactly what it did before (nothing chained).
 
 Logs (`LE1MEVR.log`), all `depth layer:`: the settings; the extension (or the runtime lacking it); the swapchain (format, the
 runtime's list, layout, size); each change of the frame's verdict (`depth layer: submitted -> a dip from black`); the first
-three frames' clear sequences; every 10 s: frames with depth, the reasons without, the swapchain, the submitted and exact
-range, the scale and `P[10]`/`P[14]`, the round trip, frames with a world copy for both eyes, the pass's GPU ms, the copies.
+three frames' clear sequences (`frame N depth clears: ...`) and the first three gameplay frames' (`gameplay frame N depth
+clears: ...`, frames after one on foot with the world layer); the depth source per eye on each change (section 3.1); the
+Present's thread and its changes (section 6.2); every 10 s: frames with depth, the reasons without, the swapchain, the
+submitted and exact range, the scale and `P[10]`/`P[14]`, the round trip, frames with a world copy for both eyes, the
+pass's GPU ms, the copies, the Present's thread with the session's changes and mismatches, and what the limited lines left
+out. **Nothing logs every frame:** verdict changes at most 8, source and thread changes and swapchain lines at most 4 each
+per 10 s window (the rest counted in the 10 s line: `not logged: verdict changes N, ...`), the mismatch warning, a fault
+and "no depth format" once a session.
 
 Snapshots (`tools/snapshot.ps1`): the JSON's `"depthLayer"` (counts, reasons, ranges, round trip, terms); and on a snapshot
 frame that carried depth, a few frames later, `<stamp>-left-depth.png` and `<stamp>-right-depth.png` (the **submitted** slice
@@ -179,7 +222,7 @@ the 7x7 shifts around (0, 0). `(0, 0)` = aligned; anything else names the shift.
    (or a run script that also replays `tools/make-look-recording.py`'s full turn with `tools\replay.ps1 -Loop` before the
    snapshots, to see depth with head motion).
 3. Read in the session's `LE1MEVR.log`: `XR_KHR_composition_layer_depth enabled on the instance` (SteamVR lists it
-   **[verify]**), `depth swapchain made`, the three `frame N depth clears` lines (is there a second scene clear? which value?),
+   **[verify]**), `depth swapchain made`, the three `gameplay frame N depth clears` lines (is there a second scene clear? which value?), `depth source ...`, `copies 0` at the front end, one `Present moved` at the load,
    the 10 s lines (`N of M frames with depth`, `P[10]`, `P[14]`, `exact: nearZ +inf, farZ 0.1 m, reversed`, round trip under
    1%, GPU ms).
 4. Look at `<stamp>-left-depth.png` / `-right-depth.png` next to `<stamp>-left.png`: the room's shapes, Shepard's hands and gun
@@ -210,11 +253,39 @@ The core is game-independent. ME2's and ME3's frames go through `plugin/EyeCopy`
 - the gate's facts from their own decisions (cinema screen, flat menus, `EyeImageSize`).
 Port it as the shared core plus a per-game adapter (docs/trilogy-parity-ledger.md), after ME1's in-game check.
 
-## 12. Still [verify]
+## 12. The first run in the game (2026-11-21 06:05, lane DEP1's build; fixed by lane DEP2)
 
-1. That SteamVR, Meta's runtime and VDXR list the extension, and the formats they offer.
+Fake headset (SteamVR's null driver), players' build 0.4.0+2c474d57, `[Stereo.LE1] submitDepth = 1`; the session's
+`LE1MEVR.log` (`%LOCALAPPDATA%\MEVR\sessions\2026-11-21_06-05-17-depth`):
+1. `XR_KHR_composition_layer_depth enabled on the instance; the taps are in`: **SteamVR lists the extension** (section 13 item
+   1, for SteamVR).
+2. The front end's first three frames: each eye's tail clears its scene depth **once**, `[2284x2448 fmt 44 depth 1.000 flags 3
+   scene, first]` (fmt 44 = `R24G8_TYPELESS`, flags 3 = depth and stencil, cleared to 1.0: forward-Z there), the same in the
+   replay. No second ("foreground") clear, so `depthWorldClear = 2` never fired. Gameplay's sequence is still unknown
+   (the first three frames of the session were the front end's): logged now separately (section 8).
+3. The 10 s line at the front end: `0 of 1030 frames with depth ... no world projection layer ... 1030; P[10] 0.999 P[14]
+   -9.99 ... copies 1992 (44551 MB)`: the copies ran every frame although no frame could carry depth (22 MB each, about 4.4
+   GB/s). `P[10] 0.999, P[14] -9.99` is a forward finite mapping (`d = 0.999 - 9.99 / z`: depth 0 at 10 units, 1 at about
+   10,000 units), the front end's camera; gameplay's is [verify].
+4. At the load into gameplay (06:06:00): `a depth clear's tap ran on thread 41776, the Present thread is 19232: off for the
+   session`, then `the submit ran on thread 41776, ...: off for the session` **27,235 times**, every frame until the quit.
+   The rendering thread had been restarted by the load; the guard had pinned the first thread it saw, and logged its
+   verdict every frame. No gameplay frame got depth, no depth PNG was written.
+
+Lane DEP2's fixes: the thread followed (section 6.2), no copies where the gate says no (section 6.1), one clear per eye
+handled by the source choice (section 3.1), every line that could repeat per frame limited (section 8); unit tests
+`TestMayCapture`, `TestThreadFollow`, `TestSourceChoice` in `tests/DepthLayerTests.cpp`.
+
+**What the next run should show:** at the front end `copies 0 (0 MB)`; at the load one `the Present moved from thread A to
+B` and no error; `gameplay frame 1..3 depth clears` (one or two scene clears?); `depth source ...` once; then `N of M frames
+with depth` with N near M on foot, the exact range and round trip, and the snapshots' depth PNGs and alignment.
+
+## 13. Still [verify]
+
+1. That Meta's runtime and VDXR list the extension (SteamVR does: section 12), and the formats they offer.
 2. LE1's projection form (`P[10]`, `P[14]`) and that the viewport's depth range is 0..1.
-3. The tail's scene depth clear sequence (the foreground clear as the 2nd) and that the final depth holds the foreground.
+3. Gameplay's scene depth clear sequence (the front end has one clear: section 12) and that the final depth holds the
+   foreground.
 4. That a nested scene capture (the scope's, research/39) doesn't share the scene depth between the copies.
 5. Alignment `(0, 0)` on both eyes, and the copies' and the pass's cost.
 6. The headset judgments of section 10.

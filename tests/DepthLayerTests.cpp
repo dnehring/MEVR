@@ -149,6 +149,121 @@ void TestGate() {
     }
 }
 
+// research/78 section 6.1: a frame the presentation rules out copies nothing on the next frame.
+void TestMayCapture() {
+    dl::Facts f;
+    f.enabled = f.extension = f.worldLayer = f.stereo2 = f.lifeSize = f.gameplay = f.swapchain = true;
+    // What only the copies give is assumed: a gameplay frame without depth yet still lets the next one copy.
+    CHECK(dl::MayCapture(f));
+    dl::Facts g = f;
+    g.viewJumped = g.fading = g.threadChanged = g.threadMismatch = g.declarationRepaired = true;
+    CHECK(dl::MayCapture(g));
+    g = f;
+    g.worldLayer = false;   // the front end of 2026-11-21's run: 1030 frames, 1992 copies before the fix
+    CHECK(!dl::MayCapture(g));
+    g = f;
+    g.menuOpen = true;
+    CHECK(!dl::MayCapture(g));
+    g = f;
+    g.gameplay = false;     // the Mako, a conversation's game mode
+    CHECK(!dl::MayCapture(g));
+    g = f;
+    g.stereo2 = false;
+    CHECK(!dl::MayCapture(g));
+    g = f;
+    g.swapchain = false;    // none can be made now
+    CHECK(!dl::MayCapture(g));
+    g = f;
+    g.enabled = false;      // faulted
+    CHECK(!dl::MayCapture(g));
+    // The thread reasons decide a frame, after the presentation's.
+    g = f;
+    g.headValid = g.pairFresh = g.depthBothEyes = g.sizesMatch = g.rangeValid = true;
+    CHECK(dl::Decide(g) == dl::Why::Submitted);
+    g.threadChanged = true;
+    CHECK(dl::Decide(g) == dl::Why::ThreadChanged);
+    g.threadChanged = false;
+    g.threadMismatch = true;
+    CHECK(dl::Decide(g) == dl::Why::ThreadMismatch);
+}
+
+// research/78 section 6.2: the Present's thread is followed, never pinned (2026-11-21: 19232 at the front end, 41776
+// after the load, and 27,235 "off for the session" lines).
+void TestThreadFollow() {
+    dl::ThreadFollow t;
+    // The very first frame: no submit seen yet, so nothing captures.
+    CHECK(!t.Tap(19232));
+    CHECK(t.Submit(19232) == dl::ThreadFollow::Verdict::First);
+    for (int frame = 0; frame < 3; ++frame) {
+        CHECK(t.Tap(19232));
+        CHECK(t.Tap(19232));
+        CHECK(t.Submit(19232) == dl::ThreadFollow::Verdict::Same);
+    }
+    // The load restarts the rendering thread: the new thread's first taps capture nothing, the submit says Changed.
+    CHECK(!t.Tap(41776));
+    CHECK(!t.Tap(41776));
+    CHECK(t.Submit(41776) == dl::ThreadFollow::Verdict::Changed);
+    CHECK(t.changes == 1);
+    // And it carries on on the new one.
+    for (int frame = 0; frame < 3; ++frame) {
+        CHECK(t.Tap(41776));
+        CHECK(t.Submit(41776) == dl::ThreadFollow::Verdict::Same);
+    }
+    CHECK(t.mismatches == 0);
+    // A real mismatch inside one frame: a tap on another thread, then the Present on the frame's thread.
+    CHECK(t.Tap(41776));
+    CHECK(!t.Tap(5000));
+    CHECK(!t.Tap(41776));    // the frame is mixed from then on
+    CHECK(t.Submit(41776) == dl::ThreadFollow::Verdict::Mismatch);
+    CHECK(t.mismatches == 1);
+    // A frame's only tap on another thread, the Present on the usual one: a mismatch too.
+    CHECK(!t.Tap(5000));
+    CHECK(t.Submit(41776) == dl::ThreadFollow::Verdict::Mismatch);
+    // And the next clean frame is fine again (not off for the session).
+    CHECK(t.Tap(41776));
+    CHECK(t.Submit(41776) == dl::ThreadFollow::Verdict::Same);
+    CHECK(t.mismatches == 2);
+    CHECK(t.changes == 1);
+    // A frame without taps (nothing rendered) is the same thread, not a mismatch.
+    CHECK(t.Submit(41776) == dl::ThreadFollow::Verdict::Same);
+    // Back to the first thread (another load): Changed again.
+    CHECK(t.Submit(19232) == dl::ThreadFollow::Verdict::Changed);
+    CHECK(t.changes == 2);
+}
+
+// research/78 section 3.1: which copy feeds an eye.
+void TestSourceChoice() {
+    using S = dl::Source;
+    using W = dl::SourceWhy;
+    // auto with the front end's one scene clear: the render's end alone.
+    dl::SourceChoice c = dl::ChooseSource(S::Compose, 1, 2, false);
+    CHECK(c.source == S::FinalOnly && c.why == W::TooFewClears);
+    // no clear at all (the tap never saw the scene depth): the same
+    c = dl::ChooseSource(S::Compose, 0, 2, false);
+    CHECK(c.source == S::FinalOnly && c.why == W::TooFewClears);
+    // the second clear seen and copied: composed
+    c = dl::ChooseSource(S::Compose, 3, 2, true);
+    CHECK(c.source == S::Compose && c.why == W::WorldCopied);
+    // seen but the copy failed
+    c = dl::ChooseSource(S::Compose, 2, 2, false);
+    CHECK(c.source == S::FinalOnly && c.why == W::CopyFailed);
+    // world only, copied
+    c = dl::ChooseSource(S::WorldOnly, 2, 2, true);
+    CHECK(c.source == S::WorldOnly && c.why == W::WorldCopied);
+    // final: always the render's end, whatever was copied
+    c = dl::ChooseSource(S::FinalOnly, 2, 2, true);
+    CHECK(c.source == S::FinalOnly && c.why == W::Setting);
+    // The world copy is taken only at the configured clear, never for final.
+    CHECK(dl::TakesWorldCopy(S::Compose, 2, 2));
+    CHECK(!dl::TakesWorldCopy(S::Compose, 1, 2));
+    CHECK(!dl::TakesWorldCopy(S::Compose, 3, 2));
+    CHECK(dl::TakesWorldCopy(S::WorldOnly, 1, 1));
+    CHECK(!dl::TakesWorldCopy(S::FinalOnly, 2, 2));
+    for (int i = 0; i <= static_cast<int>(W::CopyFailed); ++i) {
+        CHECK(std::strcmp(dl::Describe(static_cast<W>(i)), "?") != 0);
+    }
+}
+
 void TestJumpGuard() {
     dl::JumpGuard g;
     float p[3] = {0.0f, 1.6f, 0.0f};
@@ -406,6 +521,9 @@ void TestShaderOnWarp() {
 int RunDepthLayerTests() {
     TestRanges();
     TestGate();
+    TestMayCapture();
+    TestThreadFollow();
+    TestSourceChoice();
     TestJumpGuard();
     TestTexels();
     TestShade();
