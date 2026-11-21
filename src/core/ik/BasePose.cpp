@@ -255,7 +255,9 @@ Result Apply(std::span<Transform> pose, std::span<int const> parents, std::span<
         if (wi > 0.0) {
             Transform target = base.relative[i];
             if (groups[i] == Group::Root) {
-                target.translation = anim.translation;  // its place stays the animation's (the slide sets it)
+                // Its place stays the animation's (the slide sets it), unless a seat's frame holds it (rootPlace).
+                double const place = std::clamp(std::isfinite(w.rootPlace) ? w.rootPlace : 0.0, 0.0, 1.0);
+                target.translation = anim.translation + (base.relative[i].translation - anim.translation) * place;
                 target.scale = anim.scale;
             }
             rel = Blend(anim, target, wi);
@@ -306,6 +308,21 @@ Result Apply(std::span<Transform> pose, std::span<int const> parents, std::span<
     }
     result.ok = true;
     return result;
+}
+
+Base Seated(Base const& standing, Base const& seat, std::span<Group const> groups) {
+    std::size_t const n = groups.size();
+    if (standing.relative.size() != n || standing.valid.size() != n || seat.relative.size() != n || seat.valid.size() != n) {
+        return {};
+    }
+    Base out = standing;
+    for (std::size_t i = 0; i < n; ++i) {
+        if ((groups[i] == Group::Root || groups[i] == Group::Hips || groups[i] == Group::Legs) && seat.valid[i] != 0) {
+            out.relative[i] = seat.relative[i];
+            out.valid[i] = 1;
+        }
+    }
+    return out;
 }
 
 char const* MovingLegsName(MovingLegs legs) {

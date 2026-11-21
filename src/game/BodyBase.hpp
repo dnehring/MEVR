@@ -50,6 +50,14 @@ struct Inputs {
     std::uintptr_t weaponKey = 0; // the drawn weapon (0: holstered)
     bool scene = false;           // a held scene (the legs are the scene rule's)
     bool learnable = true;        // nothing else forbids learning this tick (no held view, no menu)
+    // A seat is a place (research/76 Q2 (a), section 11; conversation_world::BodyAwayState): while he sits down the writer keeps
+    // each call's animated pose; from the cut down the hips and legs hold the seat's frame (the pose the game sat him in, taken
+    // once per seat) under the standing base's upper body, the body's root where it sat.
+    bool seatCapture = false;
+    bool seatedBody = false;
+    std::uint32_t seatSerial = 0;
+    // A native traversal move (ME2's vault; TraversalBody()): the base's legs whatever the pawn's speed (the move's root motion).
+    bool traversal = false;
 };
 
 // Arm IK: the base for this tick (Request::basePose), when the setting is on and a base is known; else learning.
@@ -73,6 +81,12 @@ struct StepInputs {
 void FillSteps(engine::bone_pose::Request& request, StepInputs const& in);
 // The switch is `steps` and the base is on (the request will be stepped once the base applies).
 bool SteppingWanted();
+
+// A native traversal move runs (game/traversal FloorMoving(): ME2's vault and climb, ME3's ladders and climbs, not its rolls)
+// and the base carries the body through it (research/76 Q3 (a), section 11.4): first person under the level view whatever his animated head does, the base's
+// legs tucked by leg IK toward the pawn's floor, the move's root motion and its end the game's. `mevr body base traversal off`: the
+// broken run (the animation's body, handed over by the anchor) for the session.
+bool TraversalBody();
 
 // Not driving: no base this tick (eases the legs' weight back).
 void Idle();

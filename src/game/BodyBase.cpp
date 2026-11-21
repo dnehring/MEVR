@@ -13,6 +13,7 @@
 #include "engine/GameAdapter.hpp"
 #include "engine/SettingsFile.hpp"
 #include "engine/Skeleton.hpp"
+#include "game/Traversal.hpp"
 #include "ue3/Handles.hpp"
 #include "ue3/Runtime.hpp"
 
@@ -70,6 +71,10 @@ struct Entry {
     std::uintptr_t gripLearning = 0;
     std::vector<int> gripFeed;
     int tries = 0;
+    // The seat's frame (research/76 section 11): the hips and legs as the game sat him, taken at the cut down, per seat.
+    bool seatKnown = false;
+    std::uint32_t seatSerial = 0;
+    bp::Base seat;
 };
 
 struct State {
@@ -89,6 +94,10 @@ struct State {
     std::uint64_t fills = 0;
     std::uint64_t applied = 0;
     bool loggedOn = false;
+    bool traversalOn = true;      // `mevr body base traversal on|off` (off: the broken run)
+    bool lastTraversal = false;   // the last fill was a traversal move's (logged at each change)
+    std::uint64_t traversalTicks = 0;
+    std::uint64_t seatedTicks = 0;
 } g;
 
 std::filesystem::path Folder() {
@@ -425,6 +434,10 @@ bool On() {
     return g.console == Override::On || (g.console == Override::None && g.fileOn);
 }
 
+bool TraversalBody() {
+    return g.traversalOn && On() && traversal::FloorMoving();  // a vault, a climb, a ladder: not ME3's rolls
+}
+
 bool SteppingWanted() {
     return On() && g.moving == bp::MovingLegs::Steps;
 }
@@ -673,8 +686,37 @@ void Fill(engine::bone_pose::Request& request, Skeleton const& s, Inputs const& 
     bp::Weights w;
     w.upper = 1.0;
     w.grip = in.weaponKey == 0 || gripKnown ? 1.0 : 0.0;  // drawn without a learned grip: the animation's in the hand
-    g.legs = bp::StepWeight(g.legs, bp::LegsWeight(std::isfinite(speed) ? speed : 0.0, g.moving), in.deltaSeconds);
+    // Through a traversal move the base's legs whatever the root motion's speed (ArmIk tucks them toward the pawn's floor).
+    double const legsTarget = in.traversal ? 1.0 : bp::LegsWeight(std::isfinite(speed) ? speed : 0.0, g.moving);
+    g.legs = bp::StepWeight(g.legs, legsTarget, in.deltaSeconds, in.traversal ? 20.0 : 4.0);
     w.legs = g.legs;
+    if (in.traversal != g.lastTraversal) {
+        g.lastTraversal = in.traversal;
+        log::Info("body base: {}", in.traversal ? "a traversal move: the base body through it, the legs tucked toward the pawn's floor"
+                                                 : "the traversal move is over");
+    }
+    if (in.traversal) ++g.traversalTicks;
+    // The seat's frame (research/76 section 11): kept from the sit-down's pose; taken from the last call's at the cut down.
+    if (in.seatCapture || (in.seatedBody && (!e.seatKnown || e.seatSerial != in.seatSerial))) request.basePose.capture = true;
+    bool seated = false;
+    if (in.seatedBody) {
+        if (!e.seatKnown || e.seatSerial != in.seatSerial) {
+            if (capture.mesh == request.mesh && capture.base.relative.size() == e.groups.size()) {
+                e.seat = capture.base;
+                e.seatKnown = true;
+                e.seatSerial = in.seatSerial;
+                log::Info("body base: seat {:#x}: the hips and legs hold the frame the game sat him in (the call's pose {}), the "
+                          "player's upper body over them", in.seatSerial, fresh ? "this tick" : "before");
+            }
+        }
+        seated = e.seatKnown && e.seatSerial == in.seatSerial;
+    }
+    if (seated) {
+        w.legs = 1.0;
+        w.rootPlace = 1.0;
+        g.legs = 1.0;
+        ++g.seatedTicks;
+    }
     engine::bone_pose::BasePose& out = request.basePose;
     out.enabled = true;
     out.groups = e.groups;
@@ -686,11 +728,17 @@ void Fill(engine::bone_pose::Request& request, Skeleton const& s, Inputs const& 
             out.base.valid[i] = gripBase->valid[i];
         }
     }
+    if (seated) {
+        bp::Base sat = bp::Seated(out.base, e.seat, e.groups);
+        if (!sat.Empty()) out.base = std::move(sat);
+    }
     out.weights = w;
     g.lastWeights = w;
     g.lastApplied = true;
     ++g.applied;
     g.lastWhy = in.weaponKey == 0 ? "applied" : gripKnown ? "applied (the learned grip)" : "applied (the animation's grip: not learned yet)";
+    if (seated) g.lastWhy += ", seated (the seat's frame)";
+    if (in.traversal) g.lastWhy += ", a traversal move";
 }
 
 std::string Command(std::string const& args) {
@@ -728,6 +776,12 @@ std::string Command(std::string const& args) {
         }
         return "body base: steps " + StepsJson();
     }
+    if (sub == "traversal") {
+        std::string v;
+        words >> v;
+        if (v == "on" || v == "off") g.traversalOn = v == "on";
+        return std::format("body base: through traversal moves: {}", g.traversalOn ? "the base body (the rule)" : "off (the broken run: the animation's body)");
+    }
     if (sub == "relearn") {
         for (auto& [asset, e] : g.entries) {
             e.known = false;
@@ -740,7 +794,7 @@ std::string Command(std::string const& args) {
     if (sub.empty() || sub == "status") {
         return "body base: " + StatusJson();
     }
-    return "mevr body base [on|off|auto|status|relearn|legs animation|base|steps|steps [reset]]";
+    return "mevr body base [on|off|auto|status|relearn|legs animation|base|steps|steps [reset]|traversal on|off]";
 }
 
 std::string StatusJson() {
@@ -764,10 +818,12 @@ std::string StatusJson() {
 void LogStats() {
     if (g.fills == 0) return;
     auto const sample = engine::bone_pose::LatestBase();
-    log::Info("body base: {} ({} of {} ticks applied), legs weight {:.2f}, speed {}, written {}{}", g.lastWhy, g.applied, g.fills,
-        g.lastWeights.legs, std::isfinite(g.lastSpeed) ? std::format("{:.0f} u/s", g.lastSpeed) : std::string("unreadable"),
+    log::Info("body base: {} ({} of {} ticks applied{}{}), legs weight {:.2f}, speed {}, written {}{}", g.lastWhy, g.applied, g.fills,
+        g.seatedTicks != 0 ? std::format(", {} seated", g.seatedTicks) : std::string(),
+        g.traversalTicks != 0 ? std::format(", {} in a traversal move", g.traversalTicks) : std::string(), g.lastWeights.legs, std::isfinite(g.lastSpeed) ? std::format("{:.0f} u/s", g.lastSpeed) : std::string("unreadable"),
         sample ? sample->writes : 0, sample ? std::format(", {} bones, floor shift {:.1f} units", sample->result.bones, sample->result.floorShift) : std::string());
     g.fills = g.applied = 0;
+    g.seatedTicks = g.traversalTicks = 0;
     if (g.moving == bp::MovingLegs::Steps) {
         st::Output const& out = gSteps.stepper.Last();
         log::Info("body base: steps: {}, {} ticks, speed {:.0f} u/s, cadence {:.2f}/s, {} steps since the last (left {}, right {}), {} "

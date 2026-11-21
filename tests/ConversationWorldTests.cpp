@@ -1238,6 +1238,72 @@ void TestEyes() {
     CHECK(st.stood && !seat.on && st.move.z > 0.0);  // up again: the view comes up with him
     cw::SeatState fresh;  // no standing sample: under 62 sits
     CHECK(cw::StepSeat(fresh, {0, 0, 150}, 55.0, false, 0.05).sat);
+
+    // A seat is a place (research/76 Q2 (a)): nothing moves while he sits down; once his head holds still the view goes there in
+    // one move (scaled to the player's size), and back the same way once he stands again.
+    {
+        cw::SeatPlaceState sp;
+        cw::SeatPlaceStep s = cw::StepSeatPlace(sp, {0, 0, 175}, 75.0, false, 0.05, 1.1);
+        CHECK(sp.phase == cw::SeatPhase::Standing && sp.haveStand && s.cut == cw::SeatCut::None);
+        CHECK(cw::StepSeatPlace(sp, {0, 0, 140}, 40.0, true, 0.05).cut == cw::SeatCut::None && !cw::SeatHolds(sp));  // a crouch
+        s = cw::StepSeatPlace(sp, {0, 10, 150}, 50.0, false, 0.05, 1.1);
+        CHECK(s.began && sp.phase == cw::SeatPhase::SittingDown && s.move.z == 0.0 && cw::SeatHolds(sp) && !cw::SeatedBody(sp));
+        // The sit-down goes on: his head moving, nothing moves.
+        double moved = 0.0;
+        for (int i = 0; i < 10; ++i) {
+            s = cw::StepSeatPlace(sp, {0, 10.0 + 2.0 * i, 150.0 - 2.0 * i}, 50.0 - 2.0 * i, false, 0.05, 1.1);
+            moved += std::abs(s.move.z);
+        }
+        CHECK(moved == 0.0 && sp.phase == cw::SeatPhase::SittingDown);
+        // Still for 0.4 s: one move, his head's since he stood, times the scale.
+        int cutAt = -1;
+        for (int i = 0; i < 12 && cutAt < 0; ++i) {
+            s = cw::StepSeatPlace(sp, {0, 28, 132}, 32.0, false, 0.05, 1.1);
+            if (s.cut == cw::SeatCut::Down) cutAt = i;
+        }
+        CHECK(cutAt >= 7 && cutAt <= 9);  // 8 steps of 0.05 s
+        CHECK(std::abs(s.move.y - 28.0 * 1.1) < 1e-9 && std::abs(s.move.z - (132.0 - 175.0) * 1.1) < 1e-9);
+        CHECK(sp.phase == cw::SeatPhase::Seated && cw::SeatedBody(sp) && sp.seats == 1);
+        // Seated: the idle's small moves change nothing; within a second of the cut a rise begins nothing; then a rise of 10 begins
+        // the get-up, which moves nothing until he stands.
+        CHECK(cw::StepSeatPlace(sp, {0, 29, 136}, 36.0, false, 0.05).cut == cw::SeatCut::None && sp.phase == cw::SeatPhase::Seated);
+        CHECK(!cw::StepSeatPlace(sp, {0, 20, 150}, 50.0, false, 0.05).began && sp.phase == cw::SeatPhase::Seated);
+        for (int i = 0; i < 20; ++i) cw::StepSeatPlace(sp, {0, 28, 132}, 32.0, false, 0.05);
+        s = cw::StepSeatPlace(sp, {0, 20, 150}, 50.0, false, 0.05, 1.1);
+        CHECK(s.began && sp.phase == cw::SeatPhase::GettingUp && cw::SeatedBody(sp) && s.move.z == 0.0);
+        CHECK(cw::StepSeatPlace(sp, {0, 10, 165}, 65.0, false, 0.05, 1.1).cut == cw::SeatCut::None);
+        cutAt = -1;
+        for (int i = 0; i < 12 && cutAt < 0; ++i) {
+            s = cw::StepSeatPlace(sp, {0, 2, 174}, 74.0, false, 0.05, 1.1);
+            if (s.cut == cw::SeatCut::Up) cutAt = i;
+        }
+        CHECK(cutAt >= 7 && cutAt <= 9 && sp.phase == cw::SeatPhase::Standing && !cw::SeatHolds(sp));
+        CHECK(std::abs(s.move.y - (2.0 - 28.0) * 1.1) < 1e-9 && std::abs(s.move.z - (174.0 - 132.0) * 1.1) < 1e-9);
+        // A head read far from his place (a teleport's stale mesh) is no step at all.
+        {
+            cw::SeatPlaceState away;
+            cw::StepSeatPlace(away, {0, 0, 75}, 75.0, false, 0.05);
+            cw::SeatPlaceStep const stale = cw::StepSeatPlace(away, {6000, 0, -20}, -20.0, false, 0.05);
+            CHECK(!stale.began && away.phase == cw::SeatPhase::Standing && away.standUnits == 75.0);
+        }
+        // A sit-down he stands up from before it settles moves nothing.
+        cw::SeatPlaceState undo;
+        cw::StepSeatPlace(undo, {0, 0, 175}, 75.0, false, 0.05);
+        CHECK(cw::StepSeatPlace(undo, {0, 0, 155}, 55.0, false, 0.05).began);
+        s = cw::StepSeatPlace(undo, {0, 0, 173}, 73.0, false, 0.05);
+        CHECK(s.undone && s.cut == cw::SeatCut::None && undo.phase == cw::SeatPhase::Standing);
+        // Never still: the cut comes after maxWaitS all the same.
+        cw::SeatPlaceState slow;
+        cw::StepSeatPlace(slow, {0, 0, 175}, 75.0, false, 0.05);
+        cw::StepSeatPlace(slow, {0, 0, 155}, 55.0, false, 0.05);
+        bool sat = false;
+        for (int i = 0; i < 60 && !sat; ++i) sat = cw::StepSeatPlace(slow, {0, 3.0 * (i % 2), 150}, 50.0, false, 0.05).cut == cw::SeatCut::Down;
+        CHECK(sat && slow.phase == cw::SeatPhase::Seated);
+        // The scale: the player's eye over his standing head above the floor; 1 unknown; clamped.
+        CHECK(std::abs(cw::SeatScale(1.80, 100.0, 165.0) - 180.0 / 165.0) < 1e-9);
+        CHECK(cw::SeatScale(0.0, 100.0, 165.0) == 1.0 && cw::SeatScale(1.8, 100.0, 10.0) == 1.0);
+        CHECK(cw::SeatScale(2.5, 100.0, 120.0) == 1.4);
+    }
 }
 
 // The marker's Waits need (lane FPC5): only a one-shot touch the script still waits on, around where the scene wants Shepard, that

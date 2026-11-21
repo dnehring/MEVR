@@ -304,8 +304,12 @@ std::optional<Body> PlayerBody() {
 // view with him, conversation_world::BodyAwayState::headDrives): his body is the player's as on foot.
 bool OnFoot() {
     std::optional<std::uint8_t> const mode = player::GameMode(player::Controller());
-    return mode && (*mode == kGameModeOnFoot || world_ui::WristScreenUp() || conversation_world::InWorld() ||
-                       conversation_world::BodyAway().headDrives);
+    if (!mode) return false;
+    if (*mode == kGameModeOnFoot || world_ui::WristScreenUp() || conversation_world::InWorld()) return true;
+    // A seat in a held scene (research/76 section 11): the player's upper body over the seat's frame, as on foot (the head drive
+    // stands down while he sits, so without this the seated body was the animation's in a cinematic mode).
+    conversation_world::BodyAwayState const away = conversation_world::BodyAway();
+    return away.headDrives || away.seatCapture || away.seatedBody;
 }
 
 bool MenuBodyEligible(Body const& body) {
@@ -1230,7 +1234,11 @@ void Drive(double deltaSeconds) {
         bool const crouched = posture::PhysicallyCrouched() || player::Crouched(body->pawn).value_or(false);
         viewHeightIsPlayers = floorLocked || (crouched && pawnSample.onFoot && !pawnSample.cover);
     }
-    hand_targets::Targets const targets = hand_targets::Current(headBone, bodyAway || headDrives, headOnlyEligible, viewHeightIsPlayers);
+    // A seat (research/76 section 11: the view stays while he sits down, then moves once) and a native traversal move under the
+    // base (section 11.4: the level view while the vault's pose carries his head a metre away) are first person too.
+    bool const seatOrMove = scene.seatCapture || scene.seatedBody || body_base::TraversalBody();
+    hand_targets::Targets const targets =
+        hand_targets::Current(headBone, bodyAway || headDrives || seatOrMove, headOnlyEligible, viewHeightIsPlayers);
     gFirstPersonMs = targets.source == hand_targets::Source::Controllers && targets.anchor == hand_targets::Anchor::View ? GetTickCount64() : 0;
     gSource = targets.source;
     engine::bone_pose::Request request;
@@ -1657,6 +1665,10 @@ void Drive(double deltaSeconds) {
         in.weaponKey = weapon::Key();
         in.scene = scene.on || headDrives;
         in.learnable = !view_anchor::Held() && !gOverlayMenu.open;
+        in.seatCapture = scene.seatCapture;
+        in.seatedBody = scene.seatedBody;
+        in.seatSerial = scene.seatSerial;
+        in.traversal = body_base::TraversalBody();
         body_base::Fill(request, base, in);
         // The stepping legs (research/79, `[Body] baseMovingLegs = steps`): the legs below the hips from planted, stepping feet.
         if (body_base::SteppingWanted() && info->legs[kLeft] && info->legs[kRight]) {
@@ -1725,6 +1737,28 @@ void Drive(double deltaSeconds) {
         gLegsStood = true;
     } else {
         gLegsStood = false;
+    }
+    // Through a native traversal move under the base (research/76 Q3 (a), section 11.4): the base's straight legs tucked by leg IK
+    // toward the pawn's floor (Actor.Location.z - CollisionHeight: the floor the move's root motion carries him over), never above
+    // a bend at the hips; the move's root motion and its end stay the game's.
+    if (request.basePose.enabled && body_base::TraversalBody() && !request.legs[kLeft].enabled && !request.legs[kRight].enabled &&
+        info->legs[kLeft] && info->legs[kRight]) {
+        vr::floor_lock::PawnSample const sample = player::FloorLockSample();
+        if (sample.floorValid && worldToComponent) {
+            ik::Vec3 const floorAt = ik::TransformPoint(*worldToComponent, {targets.headWorld.x, targets.headWorld.y, sample.floorZ});
+            for (int side : {kLeft, kRight}) {
+                auto const& chain = info->legs[side];
+                engine::bone_pose::Leg& leg = request.legs[side];
+                leg.enabled = true;
+                leg.stand = true;
+                leg.weight = 1.0;
+                leg.floorZ = floorAt.z;
+                leg.chain = *chain;
+                leg.keys[0] = info->bones.keys[chain->upper];
+                leg.keys[1] = info->bones.keys[chain->fore];
+                leg.keys[2] = info->bones.keys[chain->hand];
+            }
+        }
     }
     // Standing still the feet stay where the idle animation planted them (research/72): the body's slide under the view
     // carried them with the animation's sway; the torso's feet correction puts them back. And the body down to the player's

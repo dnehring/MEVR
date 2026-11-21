@@ -933,6 +933,67 @@ struct SeatStep {
 SeatStep StepSeat(SeatState& state, Vec3 const& head, double headAbovePlaceUnits, bool crouched, double dtS,
     SeatLimits const& limits = {});
 
+// A seat is a place (research/76 Q2 (a), the owner's answer of 2026-11-21; section 11): StepSeat's view followed his authored
+// sit-down, so the player's view rode Shepard's animation. Here the view moves once, under a dip, after the sit-down is over:
+// his head as the scene animates it (the pose before the player's base) is watched as StepSeat watches it (standing learns his
+// standing height; `sitDropUnits` under it, or under `sitUnits` without a standing sample, he sits down). While he sits down
+// nothing moves; once his head has held still (`stillUnits` for `stillS`, or `maxWaitS` after the sit began) the step says
+// SeatCut::Down: the view goes to his seated head by `scale` times his head's move since he last stood (the player's own size:
+// the caller's eye height over his standing height above the floor), and the body takes its seated frame there (game/BodyBase).
+// Getting up is the same back: his head `riseUnits` above where it sat begins it, back at standing height (`upAgainUnits` under
+// it, `standUnits` without a sample) and still (or `maxWaitS` there) is SeatCut::Up by `scale` times his head's move since the
+// seat. A sit-down he stands up from before it settles, or a rise he sits back from, moves nothing. A crouch is never a seat.
+// `head` is his head relative to his pawn's place (head minus Location): a teleport under the game's black, a ride or a stage's
+// placement between his standing and his seat moves the view by its own rule, never twice.
+struct SeatPlaceLimits {
+    double standUnits = 70.0;
+    double sitUnits = 62.0;
+    double sitDropUnits = 15.0;
+    double upAgainUnits = 8.0;
+    double standGain = 0.1;
+    double riseUnits = 10.0;
+    double stillUnits = 1.5;
+    double stillS = 0.4;
+    double maxWaitS = 2.5;
+    // A head this far (flat) from his pawn's place is no pose of his: the mesh not yet moved after a teleport under the game's
+    // black (ME3's knock-out drink read 66 m for a tick); a matinee may draw him a few metres off it (the booth, 2.6 m). Skipped.
+    double maxFlatUnits = 400.0;
+    // After a cut nothing new begins for this long (ME3's knock-out: the black move back to the bar read his head down and up
+    // for half a second after the cut up).
+    double cooldownS = 1.0;
+};
+enum class SeatPhase : std::uint8_t { Standing, SittingDown, Seated, GettingUp };
+char const* Name(SeatPhase phase);
+enum class SeatCut : std::uint8_t { None, Down, Up };
+struct SeatPlaceState {
+    SeatPhase phase = SeatPhase::Standing;
+    bool haveStand = false;
+    double standUnits = 0.0;   // his head above his place, standing (smoothed)
+    Vec3 from{};               // his head where the view last went (the last standing tick, or the seat)
+    double seatedUnits = 0.0;  // his head above his place when the view went down
+    Vec3 stillAt{};            // the settle's reference
+    double stillS = 0.0;
+    double waitS = 0.0;        // since the sit-down or the rise began
+    std::uint32_t seats = 0;   // Down cuts so far (each seat's frame is its own: game/BodyBase)
+    double movedUnits = 0.0;   // the view's moves, in all
+    double sinceCutS = 1e9;    // since the last cut
+};
+struct SeatPlaceStep {
+    SeatCut cut = SeatCut::None;
+    Vec3 move{};               // add to the held place at the cut (with a dip from black)
+    bool began = false;        // a sit-down or a rise began this step
+    bool undone = false;       // ... and was given up before its cut
+};
+SeatPlaceStep StepSeatPlace(SeatPlaceState& state, Vec3 const& head, double headAbovePlaceUnits, bool crouched, double dtS,
+    double scale = 1.0, SeatPlaceLimits const& limits = {});
+// The seat holds the scene (the stick doesn't walk, the eye height and the head drive stand down): any phase but Standing.
+bool SeatHolds(SeatPlaceState const& state);
+// The body sits (the seated frame under the player's upper body): from the Down cut until the Up cut.
+bool SeatedBody(SeatPlaceState const& state);
+// The view's scale for a seat's move: the player's standing eye (metres) over his standing head above the floor (units, his
+// place's `headAbovePlace` plus the cylinder's half height), in units of the drawn world; 1 when either is unknown; 0.7..1.4.
+double SeatScale(double eyeM, double unitsPerMeter, double standAboveFloorUnits);
+
 // The player's head drives Shepard (the owner's "Your head drives him", 2026-11-20; research/le2-conversations-in-world.md
 // section 13, research/69 item 45): in a held scene (a moment, or a conversation shown in the world) with the view with him
 // (his pawn under the view), not seated (the seat keeps StepSeat) and not under a dip, his body is driven by the player's head

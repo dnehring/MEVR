@@ -65,6 +65,9 @@ struct Weights {
     double upper = 1.0;  // Upper and Arms
     double legs = 1.0;   // Root's rotation, Hips and Legs; also how far the base's feet are put on the animated floor
     double grip = 1.0;   // Grip
+    // How much of the body's root's place in its parent's frame is the base's (0: the animation's, the slide sets it; 1: a seat's
+    // frame holds the body where it sat: research/76 section 11).
+    double rootPlace = 0.0;
 };
 
 struct Result {
@@ -82,6 +85,10 @@ struct Result {
 // the floor the animation stood on), by that weight. Nothing is written (ok false) if the sizes differ.
 Result Apply(std::span<Transform> pose, std::span<int const> parents, std::span<Group const> groups, Base const& base, Weights weights,
     Vec3 up = {0.0, 0.0, 1.0});
+
+// A seat's frame (research/76 Q2 (a), section 11): the standing base above the hips and in the hands, the seat's frame (a
+// capture of the pose the game sat him in, held still) for the body's root, the hips and the legs. Empty if the sizes differ.
+Base Seated(Base const& standing, Base const& seat, std::span<Group const> groups);
 
 // Two transforms blended: translation and scale linear, rotation along the shorter arc. `t` is clamped to 0..1.
 Transform Blend(Transform const& a, Transform const& b, double t);

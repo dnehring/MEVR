@@ -62,6 +62,14 @@ struct BodyAwayState {
     // moments: the drink in his hand), only the body under them is the player's.
     bool headDrives = false;
     bool torsoOnly = false;
+    // A seat is a place (research/76 Q2 (a), section 11; core cw::StepSeatPlace): `seatCapture` while he sits down (the writer
+    // keeps each call's animated pose: the seat's frame is taken from it at the cut), `seatedBody` from the cut down to the cut up
+    // (game/BodyBase's seat frame: the hips and legs where the game sat him, held still, under the player's upper body; the body
+    // follower neither slides, turns nor crouches the whole body), `seatSerial` which seat (a new one takes a new frame). Arm IK
+    // keeps the view's frame (first person) through all of it.
+    bool seatCapture = false;
+    bool seatedBody = false;
+    std::uint32_t seatSerial = 0;
 };
 BodyAwayState BodyAway();
 // The script switched the cinematic mode on while the player stood on foot (game/AuthoredMoment's handler, the game thread):

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "game/BodyFollow.hpp"
 
+#include "game/BodyBase.hpp"
 #include "game/ConversationWorld.hpp"
 
 #include "core/Log.hpp"
@@ -426,6 +427,21 @@ bool Fill(hand_targets::Targets const& targets, ik::Affine const& worldToCompone
             goal.maxTiltDegrees = ik::kHeadDriveTiltDegrees;
             gLast.mode = goal.maxBodyShift > 1e11 ? "first person: the player's head drives the whole body, away from the pawn"
                                                  : "first person: the player's head drives the whole body in a held scene";
+        }
+        // A seat is a place (research/76 Q2 (a), section 11): from the cut down to the cut up the hips and legs hold the seat's frame
+        // (game/BodyBase) where the game sat him; the spine alone leans and twists his head to the player's. No slide, no turn of the
+        // hips, no crouch of the whole body. Every game.
+        if (conversation_world::BodyAway().seatedBody) {
+            goal.bodyMoves = false;
+            goal.bodyTurns = false;
+            goal.crouch = false;
+            goal.maxBodyShift = 0.0;
+            gLast.mode = "first person: seated (the seat's frame; the spine leans his head to the player's)";
+        }
+        // A native traversal move (ME2's vault, research/76 Q3 (a), section 11.4): the mode named for the log. The slide keeps its
+        // on-foot limit: without it the landing's 1.1 m root-motion drop bent the body 30 units against the head, 21 with it.
+        if (body_base::TraversalBody()) {
+            gLast.mode = "first person: the base body through a traversal move";
         }
     } else if (firstPerson) {
         // The spine alone (bodyMove off): Shepard's eyes move as far as the headset moved from where it was

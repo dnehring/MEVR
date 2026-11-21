@@ -13,6 +13,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -166,6 +167,10 @@ struct Leg {
     bool stand = false;
     double floorUp = 9.0;  // the ankle bone's height above the floor (component units)
     double weight = 1.0;
+    // Standing on this floor instead of the animated pose's (component units along the body's up; NaN: the animated one), never
+    // with the ankle above a full tuck (0.35 of the leg under the hip): a native traversal move's legs tucked toward the pawn's
+    // floor (research/76 section 11.4).
+    double floorZ = std::numeric_limits<double>::quiet_NaN();
     // Planted (research/72, 2026-11-14): standing still, the ankle moved by the torso's feet correction
     // (ik::TorsoResult::feetCorrection: back where the idle animation planted it, which the whole body's slide under the view
     // had carried along with the animation's sway), and back to the floor by the body's lift (TorsoResult::bodyLift: the body
