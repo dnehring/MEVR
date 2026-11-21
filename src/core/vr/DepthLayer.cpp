@@ -53,26 +53,42 @@ Range FromProjection(Terms const& t, double unitsPerMeter) {
         r.why = "no near plane (P[14] = 0)";
         return r;
     }
-    // d(z) = a + b / z. Depth 0 where z = -b / a, depth 1 where z = b / (1 - a); a or 1 - a zero: that plane at infinity.
+    // d(z) = a + b / z: depth 0 where z = -b / a, depth 1 where z = b / (1 - a), and a at infinity. Forward (b < 0) the
+    // depth grows with distance from the near plane at 0 (a > 0) to the far plane at 1 (a > 1), or to infinity at a (a in
+    // (0, 1], UE3's epsilon form); reversed (b > 0) it falls from the near plane at 1 (a < 1) to the far plane at 0 (a < 0)
+    // or to infinity at a (a in [0, 1)). nearZ is always the distance at minDepth, farZ at maxDepth.
     double const z0 = std::fabs(a) < 1e-9 ? kInf : -b / a;
     double const z1 = std::fabs(1.0 - a) < 1e-9 ? kInf : b / (1.0 - a);
-    if (!Positive(z0) || !Positive(z1)) {
-        r.why = "a plane behind the eye (depth 0 at " + std::to_string(z0) + " units, 1 at " + std::to_string(z1) + ")";
+    float minDepth = 0.0f, maxDepth = 1.0f;
+    double nearUnits = z0, farUnits = z1;
+    if (b < 0.0 && a > 0.0 && a < 1.0 && !std::isinf(z1)) {
+        farUnits = kInf;                                   // forward, infinity at depth a
+        maxDepth = static_cast<float>(a);
+    } else if (b > 0.0 && a > 0.0 && a < 1.0 && !std::isinf(z0)) {
+        nearUnits = kInf;                                  // reversed, infinity at depth a
+        minDepth = static_cast<float>(a);
+    }
+    if (!Positive(nearUnits) || !Positive(farUnits) || !(minDepth < maxDepth)) {
+        r.why = "a plane behind the eye (depth 0 at " + std::to_string(z0) + " units, 1 at " + std::to_string(z1) + ", a = " +
+                std::to_string(a) + ")";
         return r;
     }
-    if (std::isinf(z0) && std::isinf(z1)) {
+    double const z0m = nearUnits, z1m = farUnits;
+    if (std::isinf(z0m) && std::isinf(z1m)) {
         r.why = "both planes at infinity";
         return r;
     }
-    if (z0 == z1) {
+    if (z0m == z1m) {
         r.why = "the planes coincide";
         return r;
     }
     r.valid = true;
     r.a = a;
     r.b = b;
-    r.nearZ = std::isinf(z0) ? kInf : z0 / unitsPerMeter;
-    r.farZ = std::isinf(z1) ? kInf : z1 / unitsPerMeter;
+    r.minDepth = r.rawMin = minDepth;
+    r.maxDepth = r.rawMax = maxDepth;
+    r.nearZ = std::isinf(z0m) ? kInf : z0m / unitsPerMeter;
+    r.farZ = std::isinf(z1m) ? kInf : z1m / unitsPerMeter;
     r.reversed = r.nearZ > r.farZ;
     r.infinite = std::isinf(r.nearZ) || std::isinf(r.farZ);
     r.nearPlaneM = std::min(r.nearZ, r.farZ);
@@ -81,7 +97,13 @@ Range FromProjection(Terms const& t, double unitsPerMeter) {
 
 Range Submittable(Range const& exact, double infiniteStandInM) {
     Range r = exact;
-    if (!r.valid || !(infiniteStandInM > 0.0) || !r.infinite) {
+    if (!r.valid) {
+        return r;
+    }
+    // The depth is rescaled onto [0, 1] by the pass (rawMin..rawMax -> 0..1): the submitted range spans the whole of it.
+    r.minDepth = 0.0f;
+    r.maxDepth = 1.0f;
+    if (!(infiniteStandInM > 0.0) || !r.infinite) {
         return r;
     }
     double const standIn = std::max(infiniteStandInM, r.nearPlaneM * 10.0);
@@ -101,6 +123,15 @@ double DepthOfDistance(Range const& exact, double unitsPerMeter, double distance
         return std::numeric_limits<double>::quiet_NaN();
     }
     return std::isinf(z) ? exact.a : exact.a + exact.b / z;
+}
+
+double SubmittedDepth(Range const& s, double engineDepth) {
+    double const raw = static_cast<double>(s.rawMax) - static_cast<double>(s.rawMin);
+    if (!(raw > 0.0)) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    double const t = std::clamp((engineDepth - static_cast<double>(s.rawMin)) / raw, 0.0, 1.0);
+    return static_cast<double>(s.minDepth) + t * (static_cast<double>(s.maxDepth) - static_cast<double>(s.minDepth));
 }
 
 double DistanceOfDepth(Range const& s, double depth) {
@@ -132,7 +163,7 @@ RoundTrip Check(Range const& exact, Range const& submitted, double unitsPerMeter
             continue;
         }
         double const value = DepthOfDistance(exact, unitsPerMeter, d);
-        double const back = DistanceOfDepth(submitted, value);
+        double const back = DistanceOfDepth(submitted, SubmittedDepth(submitted, value));
         double const err = std::isfinite(back) ? std::fabs(back - d) / d : kInf;
         ++out.points;
         if (err > out.worstRelError || out.points == 1) {
@@ -160,6 +191,8 @@ char const* Describe(Why why) {
     case Why::Fading: return "a dip from black";
     case Why::ViewJumped: return "the eyes jumped (recenter or teleport)";
     case Why::DeclarationRepaired: return "the declared view was repaired";
+    case Why::ThreadChanged: return "the Present thread changed (captures dropped)";
+    case Why::ThreadMismatch: return "a tap ran on another thread than the Present";
     case Why::NoDepthSource: return "no depth for both eyes in this frame's render";
     case Why::SizeMismatch: return "the depth and colour sizes differ";
     case Why::BadRange: return "no usable depth range from the projection";
@@ -183,11 +216,87 @@ Why Decide(Facts const& f) {
     if (f.fading) return Why::Fading;
     if (f.viewJumped) return Why::ViewJumped;
     if (f.declarationRepaired) return Why::DeclarationRepaired;
+    if (f.threadChanged) return Why::ThreadChanged;
+    if (f.threadMismatch) return Why::ThreadMismatch;
     if (!f.depthBothEyes) return Why::NoDepthSource;
     if (!f.sizesMatch) return Why::SizeMismatch;
     if (!f.rangeValid) return Why::BadRange;
     if (!f.swapchain) return Why::NoSwapchain;
     return Why::Submitted;
+}
+
+bool MayCapture(Facts f) {
+    f.headValid = true;
+    f.pairFresh = true;
+    f.fading = false;
+    f.viewJumped = false;
+    f.declarationRepaired = false;
+    f.threadChanged = false;
+    f.threadMismatch = false;
+    f.depthBothEyes = true;
+    f.sizesMatch = true;
+    return Decide(f) == Why::Submitted;
+}
+
+bool ThreadFollow::Tap(std::uint32_t id) {
+    if (frame == 0) {
+        frame = id;
+    } else if (id != frame) {
+        mixed = true;
+    }
+    return present != 0 && id == present && !mixed;
+}
+
+ThreadFollow::Verdict ThreadFollow::Submit(std::uint32_t id) {
+    Verdict v = Verdict::Same;
+    if (present == 0) {
+        v = Verdict::First;
+    } else if (id != present) {
+        v = Verdict::Changed;
+        ++changes;
+    } else if (mixed || (frame != 0 && frame != id)) {
+        v = Verdict::Mismatch;
+        ++mismatches;
+    }
+    present = id;
+    frame = 0;
+    mixed = false;
+    return v;
+}
+
+SourceChoice ChooseSource(Source setting, int sceneClears, int worldClear, bool worldCopied) {
+    if (setting == Source::FinalOnly) {
+        return {Source::FinalOnly, SourceWhy::Setting};
+    }
+    if (worldCopied) {
+        return {setting, SourceWhy::WorldCopied};
+    }
+    if (worldClear <= 0) {
+        return {Source::FinalOnly, SourceWhy::NoWorldCopy};
+    }
+    if (sceneClears < worldClear) {
+        return {Source::FinalOnly, SourceWhy::TooFewClears};
+    }
+    return {Source::FinalOnly, SourceWhy::CopyFailed};
+}
+
+char const* Describe(SourceWhy why) {
+    switch (why) {
+    case SourceWhy::Setting: return "[Stereo] depthSource = final";
+    case SourceWhy::WorldCopied: return "the world copied before the foreground";
+    case SourceWhy::TooFewClears: return "fewer scene depth clears than depthWorldClear: the render's end alone";
+    case SourceWhy::CopyFailed: return "the world copy failed: the render's end alone";
+    case SourceWhy::NoWorldCopy: return "no world copy at the foreground's start this frame: the render's end alone";
+    }
+    return "?";
+}
+
+bool ReplayWorldCopyDue(int drawsSoFar, int foregroundMark, bool copied) {
+    return !copied && foregroundMark >= 0 && drawsSoFar >= foregroundMark;
+}
+
+bool TakesWorldCopy(Source setting, int clear, int worldClear) {
+    return setting != Source::FinalOnly && clear == worldClear;
 }
 
 bool JumpGuard::Step(float const centre[3], float const quat[4]) {
@@ -225,6 +334,11 @@ float Compose(float world, float final, float foregroundClear) {
     return final != foregroundClear ? final : world;
 }
 
+float Rescale(float depth, float depthMin, float depthScale) {
+    float const v = (depth - depthMin) * depthScale;
+    return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+}
+
 char const* ResampleShader() {
     return R"(
 Texture2D<float> gWorld : register(t0);
@@ -234,7 +348,8 @@ cbuffer Constants : register(b0) {
     uint2 gDst;
     float gForegroundClear;
     uint gSource;
-    uint2 gPad;
+    float gDepthMin;
+    float gDepthScale;
 };
 float4 VSMain(uint id : SV_VertexID) : SV_Position {
     float2 uv = float2((id << 1) & 2, id & 2);
@@ -244,10 +359,9 @@ float PSMain(float4 pos : SV_Position) : SV_Depth {
     uint2 d = uint2(pos.xy);
     uint2 s = min(((2 * d + 1) * gSrc) / (2 * gDst), gSrc - 1);
     float f = gFinal.Load(int3(s, 0));
-    if (gSource == 1) return f;
     float w = gWorld.Load(int3(s, 0));
-    if (gSource == 2) return w;
-    return f != gForegroundClear ? f : w;
+    float v = gSource == 1 ? f : gSource == 2 ? w : (f != gForegroundClear ? f : w);
+    return saturate((v - gDepthMin) * gDepthScale);
 }
 )";
 }

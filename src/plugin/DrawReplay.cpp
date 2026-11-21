@@ -836,6 +836,29 @@ void TapDepthClear(ID3D11DeviceContext* c, ID3D11DepthStencilView* view, UINT fl
     t_armed = armed;
 }
 
+// research/78 run 3: the depth layer's draw tap (SetDepthDrawTap), before each draw of stream 0 as it records and of the
+// tail's replay; the recording suspended around it like the clear tap.
+std::atomic<DepthDrawTap> gDepthDrawTap{nullptr};
+void TapDraw(ID3D11DeviceContext* c, int pass) {
+    DepthDrawTap const tap = gDepthDrawTap.load(std::memory_order_relaxed);
+    if (tap == nullptr) {
+        return;
+    }
+    Stream* const recording = t_recording;
+    Stream* const armed = t_armed;
+    t_recording = nullptr;
+    t_armed = nullptr;
+    tap(c, pass);
+    t_recording = recording;
+    t_armed = armed;
+}
+// The recording side: only stream 0 on the engine's context.
+void TapRecordedDraw(ID3D11DeviceContext* c) {
+    if (t_recording == &gStreams[0] && c == gContext) {
+        TapDraw(c, 0);
+    }
+}
+
 template <unsigned S, std::uint8_t Stage>
 void STDMETHODCALLTYPE SetConstantBuffersHook(ID3D11DeviceContext* c, UINT start, UINT count, ID3D11Buffer* const* buffers) {
     if (t_recording != nullptr) {
@@ -877,6 +900,7 @@ void STDMETHODCALLTYPE DrawIndexedHook(ID3D11DeviceContext* c, UINT indexCount, 
         *a = {indexCount, startIndex, baseVertex};
         ++t_recording->draws;
         gSeenByOurs.fetch_add(1, std::memory_order_relaxed);
+        TapRecordedDraw(c);   // research/78
     }
     ViaOurs const via;
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, INT)>(kDrawIndexed)(c, indexCount, startIndex, baseVertex);
@@ -886,6 +910,7 @@ void STDMETHODCALLTYPE DrawHook(ID3D11DeviceContext* c, UINT vertexCount, UINT s
         auto* const a = RecordStruct<DrawArgs>(*t_recording, Op::Draw);
         *a = {vertexCount, start};
         ++t_recording->draws;
+        TapRecordedDraw(c);   // research/78
     }
     ViaOurs const via;
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT)>(kDraw)(c, vertexCount, start);
@@ -896,6 +921,7 @@ void STDMETHODCALLTYPE DrawIndexedInstancedHook(ID3D11DeviceContext* c, UINT ind
         auto* const a = RecordStruct<DrawIndexedInstancedArgs>(*t_recording, Op::DrawIndexedInstanced);
         *a = {indexCountPerInstance, instanceCount, startIndex, baseVertex, startInstance};
         ++t_recording->draws;
+        TapRecordedDraw(c);   // research/78
     }
     ViaOurs const via;
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, UINT, INT, UINT)>(kDrawIndexedInstanced)(
@@ -907,6 +933,7 @@ void STDMETHODCALLTYPE DrawInstancedHook(ID3D11DeviceContext* c, UINT vertexCoun
         auto* const a = RecordStruct<DrawInstancedArgs>(*t_recording, Op::DrawInstanced);
         *a = {vertexCountPerInstance, instanceCount, startVertex, startInstance};
         ++t_recording->draws;
+        TapRecordedDraw(c);   // research/78
     }
     ViaOurs const via;
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, UINT, UINT)>(kDrawInstanced)(
@@ -916,6 +943,7 @@ void STDMETHODCALLTYPE DrawAutoHook(ID3D11DeviceContext* c) {
     if (t_recording != nullptr) {
         Reserve(*t_recording, Op::DrawAuto, 0, 0, 0);
         ++t_recording->draws;
+        TapRecordedDraw(c);   // research/78
     }
     ViaOurs const via;
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*)>(kDrawAuto)(c);
@@ -1474,12 +1502,14 @@ void NoteDrawIndexed(ID3D11DeviceContext* c, unsigned indexCount, unsigned start
     auto* const a = RecordStruct<DrawIndexedArgs>(*t_recording, Op::DrawIndexed);
     *a = {indexCount, startIndex, baseVertex};
     ++t_recording->draws;
+    TapRecordedDraw(c);   // research/78
 }
 void NoteDraw(ID3D11DeviceContext* c, unsigned vertexCount, unsigned startVertex) {
     if (!NoteWanted(c)) return;
     auto* const a = RecordStruct<DrawArgs>(*t_recording, Op::Draw);
     *a = {vertexCount, startVertex};
     ++t_recording->draws;
+    TapRecordedDraw(c);   // research/78
 }
 void NoteDrawIndexedInstanced(ID3D11DeviceContext* c, unsigned indexCountPerInstance, unsigned instanceCount,
     unsigned startIndex, int baseVertex, unsigned startInstance) {
@@ -1487,6 +1517,7 @@ void NoteDrawIndexedInstanced(ID3D11DeviceContext* c, unsigned indexCountPerInst
     auto* const a = RecordStruct<DrawIndexedInstancedArgs>(*t_recording, Op::DrawIndexedInstanced);
     *a = {indexCountPerInstance, instanceCount, startIndex, baseVertex, startInstance};
     ++t_recording->draws;
+    TapRecordedDraw(c);   // research/78
 }
 void NoteDrawInstanced(ID3D11DeviceContext* c, unsigned vertexCountPerInstance, unsigned instanceCount,
     unsigned startVertex, unsigned startInstance) {
@@ -1494,6 +1525,7 @@ void NoteDrawInstanced(ID3D11DeviceContext* c, unsigned vertexCountPerInstance, 
     auto* const a = RecordStruct<DrawInstancedArgs>(*t_recording, Op::DrawInstanced);
     *a = {vertexCountPerInstance, instanceCount, startVertex, startInstance};
     ++t_recording->draws;
+    TapRecordedDraw(c);   // research/78
 }
 void NoteDrawAuto(ID3D11DeviceContext* c) {
     if (!NoteWanted(c)) return;
@@ -1518,6 +1550,10 @@ void NoteClearDepthStencilView(ID3D11DeviceContext* c, ID3D11DepthStencilView* v
 
 void SetDepthClearTap(DepthClearTap tap) {
     gDepthClearTap.store(tap, std::memory_order_relaxed);
+}
+
+void SetDepthDrawTap(DepthDrawTap tap) {
+    gDepthDrawTap.store(tap, std::memory_order_relaxed);
 }
 
 namespace {
@@ -2333,18 +2369,21 @@ bool Issue(ID3D11DeviceContext* c, Header const& h, std::uint8_t const* body, bo
         return true;
     case Op::DrawIndexed: {
         auto const* const a = reinterpret_cast<DrawIndexedArgs const*>(body);
+        if (t_replayingTail) TapDraw(c, 1);   // research/78
         Live<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, INT)>(kDrawIndexed)(c, a->indexCount, a->startIndex, a->baseVertex);
         gReplayedDraws.fetch_add(1, std::memory_order_relaxed);
         return true;
     }
     case Op::Draw: {
         auto const* const a = reinterpret_cast<DrawArgs const*>(body);
+        if (t_replayingTail) TapDraw(c, 1);   // research/78
         Live<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT)>(kDraw)(c, a->vertexCount, a->start);
         gReplayedDraws.fetch_add(1, std::memory_order_relaxed);
         return true;
     }
     case Op::DrawIndexedInstanced: {
         auto const* const a = reinterpret_cast<DrawIndexedInstancedArgs const*>(body);
+        if (t_replayingTail) TapDraw(c, 1);   // research/78
         Live<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, UINT, INT, UINT)>(kDrawIndexedInstanced)(
             c, a->indexCountPerInstance, a->instanceCount, a->startIndex, a->baseVertex, a->startInstance);
         gReplayedDraws.fetch_add(1, std::memory_order_relaxed);
@@ -2352,11 +2391,13 @@ bool Issue(ID3D11DeviceContext* c, Header const& h, std::uint8_t const* body, bo
     }
     case Op::DrawInstanced: {
         auto const* const a = reinterpret_cast<DrawInstancedArgs const*>(body);
+        if (t_replayingTail) TapDraw(c, 1);   // research/78
         Live<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, UINT, UINT)>(kDrawInstanced)(
             c, a->vertexCountPerInstance, a->instanceCount, a->startVertex, a->startInstance);
         return true;
     }
     case Op::DrawAuto:
+        if (t_replayingTail) TapDraw(c, 1);   // research/78
         Live<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*)>(kDrawAuto)(c);
         return true;
     case Op::CSSetUnorderedAccessViews: {

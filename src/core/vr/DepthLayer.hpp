@@ -20,9 +20,12 @@ namespace mevr::vr::depth_layer {
 // UE3's matrices are row-major with row vectors (v x M), the view's forward distance z in game units, so a view-space
 // point's window depth (viewport depth 0..1) is d(z) = (P[10] z + P[14]) / (P[11] z + P[15]). A perspective has
 // P[15] = 0, so d(z) = A + B / z with A = P[10] / P[11] and B = P[14] / P[11]:
-//   forward, infinite far (UE3's FPerspectiveMatrix, MinZ == MaxZ): A = 1, B = -near  -> d = 1 - near / z
-//   reversed, infinite far (the "inverted Z" form):                 A = 0, B = near   -> d = near / z
+//   forward, infinite far, exact:                     A = 1, B = -near  -> d = 1 - near / z
+//   forward, infinite far, UE3's FPerspectiveMatrix (MinZ == MaxZ): A = 1 - e, B = -near (1 - e), e = Z_PRECISION:
+//     depth 0 at the near plane, a at infinity, never 1 (LE1 in gameplay, 2026-11-21: P[10] 0.999, P[14] -9.99)
+//   reversed, infinite far (the "inverted Z" form):  A = 0, B = near   -> d = near / z (or A = e > 0: e at infinity)
 //   finite planes either way: A, B from both planes.
+// The depth at infinity is A: when it lies inside (0, 1) the frustum ends there (infinity at depth A), not at 0 or 1.
 // Which one LE1 uses is read from the live matrix each frame, never assumed.
 struct Terms {
     float p10 = 0.0f, p11 = 1.0f, p14 = 0.0f, p15 = 0.0f;
@@ -38,6 +41,11 @@ struct Range {
     double farZ = 0.0;          // metres at maxDepth (may be +inf)
     float minDepth = 0.0f;
     float maxDepth = 1.0f;
+    // The engine's window depths at the two ends (minDepth's and maxDepth's for the exact range). Submittable rescales
+    // the submitted depth onto [0, 1] (the resample pass writes (d - rawMin) / (rawMax - rawMin)), so a runtime that reads
+    // only nearZ and farZ (VDXR's projection terms) still gets the right distances; the exact range keeps the engine's.
+    float rawMin = 0.0f;
+    float rawMax = 1.0f;
     double nearPlaneM = 0.0;    // the frustum's near plane: the smaller of the two distances
     double a = 0.0, b = 0.0;    // d = a + b / z, z in game units (for the round trip)
 };
@@ -52,6 +60,9 @@ Range Submittable(Range const& exact, double infiniteStandInM);
 
 // The window depth the engine writes for a point `distanceM` metres ahead (forward distance).
 double DepthOfDistance(Range const& exact, double unitsPerMeter, double distanceM);
+// The submitted window depth for the engine's window depth `engineDepth` (Submittable's rescale; the identity for the
+// exact range), clamped to [minDepth, maxDepth] as the pass's saturate does.
+double SubmittedDepth(Range const& submitted, double engineDepth);
 // The distance a runtime reads back from a window depth under the submitted range (the spec's model:
 // D = nearZ farZ / (farZ + d' (nearZ - farZ)), d' = (d - minDepth) / (maxDepth - minDepth); either plane may be +inf).
 double DistanceOfDepth(Range const& submitted, double depth);
@@ -65,6 +76,9 @@ struct RoundTrip {
     int points = 0;
 };
 RoundTrip Check(Range const& exact, Range const& submitted, double unitsPerMeter, double tolerance = 0.02);
+
+// Where an eye's depth comes from (the resample pass's constant; section "The image" below).
+enum class Source : std::uint32_t { Compose = 0, FinalOnly = 1, WorldOnly = 2 };
 
 // ---- Which frames carry depth --------------------------------------------------------------------------------------
 // Only plain gameplay with the world rendered from the tracked eyes: the projection layer is the world's, the pair is
@@ -86,6 +100,8 @@ enum class Why : int {
     Fading,             // a dip from black is up
     ViewJumped,         // the declared eyes jumped (a recenter, a teleport): a few frames without
     DeclarationRepaired,// the renderer replaced a broken declared view
+    ThreadChanged,      // the Present moved to another thread (a level load restarts the game's rendering thread)
+    ThreadMismatch,     // a tap ran on another thread than this frame's Present
     NoDepthSource,      // this frame's render left no depth for both eyes (not sharePass 5, a failed replay...)
     SizeMismatch,       // the depth isn't the colour source's size, or the eyes' images differ
     BadRange,           // the projection gives no usable range
@@ -108,12 +124,60 @@ struct Facts {
     bool fading = false;
     bool viewJumped = false;
     bool declarationRepaired = false;
+    bool threadChanged = false;
+    bool threadMismatch = false;
     bool depthBothEyes = false;
     bool sizesMatch = false;
     bool rangeValid = false;
     bool swapchain = false;
 };
 Why Decide(Facts const& f);
+
+// Whether the next frame's taps may copy anything (research/78 section 6.1): this frame's facts with what only the copies
+// or a single frame decide assumed good (the head, a fresh pair, no dip, jump, repair or thread change, the depth, the
+// sizes). So the front end, a flat panel, the cinema screen, a menu, another game mode, a range that isn't usable (it is
+// read every frame without copies: a usable one lets the next frame copy) or a swapchain that can't be made copy
+// nothing; `f.swapchain` is "exists or may be made now".
+bool MayCapture(Facts f);
+
+// ---- The thread (research/78 section 6.2) ---------------------------------------------------------------------------
+// The taps (inside the eye render) and the submit (the Present callback's end) run on the game's rendering thread, which
+// changes: UE3 stops and starts it around a level load (2026-11-21: 19232 at the front end, 41776 from the load into
+// gameplay on). So nothing is pinned: a tap may capture only on the thread the last submit ran on; the submit says
+// whether the Present moved (Changed: the frame's captures and the history are dropped, the module carries on) or a tap
+// of this frame ran elsewhere (Mismatch: this frame carries no depth).
+struct ThreadFollow {
+    std::uint32_t present = 0;   // the thread the last submit ran on (0: none yet)
+    std::uint32_t frame = 0;     // this frame's first tap's thread (0: no tap yet)
+    bool mixed = false;          // this frame's taps ran on two threads
+    std::uint64_t changes = 0, mismatches = 0;
+    // A tap on thread `id`: true when it may capture.
+    bool Tap(std::uint32_t id);
+    enum class Verdict { First, Same, Changed, Mismatch };
+    // The frame's submit on thread `id`; ends the frame.
+    Verdict Submit(std::uint32_t id);
+};
+
+// ---- Which copy feeds an eye (research/78 section 3.1) ----------------------------------------------------------------
+// `depthSource = auto` composes the foreground over the world's depth copied before the scene depth's clear number
+// `worldClear`; a tail with fewer scene clears (the front end's one) has no such copy, and the render's end alone is
+// the eye's depth. `final` never takes the world copy.
+// `worldClear` <= 0: the world is copied when the foreground pass begins (run 3's rule), not at a clear: NoWorldCopy.
+enum class SourceWhy : int { Setting = 0, WorldCopied, TooFewClears, CopyFailed, NoWorldCopy };
+struct SourceChoice {
+    Source source = Source::FinalOnly;
+    SourceWhy why = SourceWhy::Setting;
+    bool operator==(SourceChoice const&) const = default;
+};
+SourceChoice ChooseSource(Source setting, int sceneClears, int worldClear, bool worldCopied);
+// The replay's world copy (research/78 run 4): the first eye copies when its foreground pass begins, `foregroundMark`
+// draws into its tail; the foreground's depth clear comes right after that point, before the foreground's first draw.
+// So the replay copies at its first event (a depth clear or a draw, before it runs) with `drawsSoFar` at or past the
+// mark: at the replayed clear, not at the draw after it (run 4 copied after the clear: flat 1.0).
+bool ReplayWorldCopyDue(int drawsSoFar, int foregroundMark, bool copied);
+char const* Describe(SourceWhy why);
+// Whether the scene depth's clear number `clear` (1-based) takes the world copy: never for `final`, only at `worldClear`.
+bool TakesWorldCopy(Source setting, int clear, int worldClear);
 
 // The declared eyes' pose from frame to frame: a jump past `maxM` or `maxDeg` (the eyes' centre and the left eye's
 // orientation, app space) holds depth off for `holdFrames` frames, so a recenter or a teleport never reprojects across
@@ -147,13 +211,15 @@ float Compose(float world, float final, float foregroundClear);
 // constants below; drawn into one eye's depth slice with depth writes on and the test ALWAYS. Integer texel math, so the
 // GPU picks exactly SourceTexel's texel (tests/DepthLayerTests.cpp runs it on WARP against the CPU rules).
 char const* ResampleShader();
-enum class Source : std::uint32_t { Compose = 0, FinalOnly = 1, WorldOnly = 2 };
 struct ResampleConstants {
     std::uint32_t srcWidth = 0, srcHeight = 0, dstWidth = 0, dstHeight = 0;
     float foregroundClear = 0.0f;
     std::uint32_t source = 0;   // Source
-    std::uint32_t pad[2] = {};
+    float depthMin = 0.0f;      // the written depth is saturate((d - depthMin) * depthScale): Range::rawMin
+    float depthScale = 1.0f;    // 1 / (rawMax - rawMin)
 };
+// The pass's rescale on the CPU, in the shader's float arithmetic.
+float Rescale(float depth, float depthMin, float depthScale);
 static_assert(sizeof(ResampleConstants) == 32, "a constant buffer's size is a multiple of 16");
 
 // ---- Snapshots -----------------------------------------------------------------------------------------------------

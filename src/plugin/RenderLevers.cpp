@@ -1045,9 +1045,13 @@ void DpgLightsHook(void* renderer, int dpg, int translucency, std::uint32_t* dir
     if (t_skipPasses) { return; }
     gDpgLightsOrig(renderer, dpg, translucency, dirty, flag);
 }
+void TellForeground();   // research/78, below
 std::uint64_t ForegroundHook(void* renderer, int dpg, int* out, std::uint32_t* dirty, int flag) {
     NoteCaptureRenderer(renderer);
     if (t_skipPasses) { if (out != nullptr) *out = 0; return 0; }
+    if (t_renderIndex == 0 && t_captureDepth == 0) {
+        TellForeground();   // research/78 run 3: the world's depth is whole here, before the foreground clears it
+    }
     return gForegroundOrig(renderer, dpg, out, dirty, flag);
 }
 void ReplaySecondEyeInFinish(std::uint8_t* renderer);
@@ -1122,6 +1126,16 @@ bool SecondRenderMode3(std::uint8_t* renderer) {
 std::atomic<std::uint64_t> gMode5Replays{0}, gMode5NoRecord{0}, gMode5NotReplayable{0}, gMode5SecondRenders{0};
 std::string gMode5LastBlocker;
 std::atomic<EyeRenderTap> gEyeRenderTap{nullptr};   // research/78: SetEyeRenderTap
+
+void TellForeground() {
+    EyeRenderTap const tap = gEyeRenderTap.load(std::memory_order_relaxed);
+    if (tap == nullptr) {
+        return;
+    }
+    draw_replay::CaptureSuspend const suspended = draw_replay::SuspendForCapture();   // the tap's copies are never recorded
+    tap(3, nullptr);
+    draw_replay::ResumeAfterCapture(suspended);
+}
 
 void TellEyeRender(int phase, draw_replay::ViewFields const& first) {
     EyeRenderTap const tap = gEyeRenderTap.load(std::memory_order_relaxed);

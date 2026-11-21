@@ -82,6 +82,55 @@ void TestRanges() {
         CHECK(dl::Check(r, r, 100.0).ok);
         CHECK(dl::Check(r, dl::Submittable(r, 10000.0), 100.0).ok);
     }
+    // UE3's forward infinite form with Z_PRECISION, as LE1's gameplay frames have it (run 2, 2026-11-21: P[10] 0.999,
+    // P[14] -9.99, "no usable depth range" on every frame): depth 0 at the near plane (10 units), 0.999 at infinity,
+    // never 1. Infinity is at depth a: minDepth 0, maxDepth a, farZ +inf; submitted rescaled onto 0..1.
+    {
+        float const a = 0.999f, b = -9.99f;
+        dl::Range const r = dl::FromProjection(dl::TermsOf(Projection(m, a, b)), 100.0);
+        CHECK(r.valid && !r.reversed && r.infinite);
+        CHECK(Near(r.nearZ, 0.1, 1e-6) && std::isinf(r.farZ) && Near(r.nearPlaneM, 0.1, 1e-6));
+        CHECK(r.minDepth == 0.0f && r.maxDepth == a && r.rawMin == 0.0f && r.rawMax == a);
+        CHECK(Near(dl::DepthOfDistance(r, 100.0, 1e30), a, 1e-6));   // the depth at infinity is a
+        dl::RoundTrip const exact = dl::Check(r, r, 100.0);
+        CHECK(exact.ok && exact.worstRelError < 1e-5 && exact.points >= 8);
+        dl::Range const sub = dl::Submittable(r, 10000.0);
+        CHECK(sub.valid && !sub.infinite && sub.minDepth == 0.0f && sub.maxDepth == 1.0f && sub.rawMax == a);
+        CHECK(Near(sub.nearZ, 0.1, 1e-6) && Near(sub.farZ, 10000.0, 1e-9));
+        // The sky (cleared to 1.0, past a) is the far plane; the near plane is 0.
+        CHECK(dl::SubmittedDepth(sub, 1.0) == 1.0 && Near(dl::SubmittedDepth(sub, 0.0), 0.0, 1e-12));
+        CHECK(dl::Rescale(1.0f, sub.rawMin, 1.0f / (sub.rawMax - sub.rawMin)) == 1.0f);
+        dl::RoundTrip const rt = dl::Check(r, sub, 100.0);
+        CHECK(rt.ok && rt.worstRelError < 0.011 && rt.worstAtM == 100.0);
+        // The numbers for research/78's run-2 paragraph: each distance back through what is submitted.
+        for (double d : {0.15, 1.0, 10.0, 100.0}) {
+            double const back = dl::DistanceOfDepth(sub, dl::SubmittedDepth(sub, dl::DepthOfDistance(r, 100.0, d)));
+            std::printf("depth layer: UE3's epsilon form, %g m reads back as %.6g m (%.4f%%)\n", d, back, 100.0 * std::fabs(back - d) / d);
+            CHECK(std::fabs(back - d) / d < 0.011);
+        }
+        // A runtime that ignores minDepth/maxDepth (VDXR's projection from nearZ, farZ) reads the rescaled values
+        // with [0, 1], which is what was submitted: the same distances.
+        dl::Range ignoring = sub;
+        ignoring.minDepth = 0.0f;
+        ignoring.maxDepth = 1.0f;
+        CHECK(Near(dl::DistanceOfDepth(ignoring, dl::SubmittedDepth(sub, dl::DepthOfDistance(r, 100.0, 10.0))), 10.0, 0.011 * 10.0));
+        // Without the rescale (maxDepth = a read as 1) 10 m would come back as about 9.1 m.
+        double const unscaled = dl::DistanceOfDepth(ignoring, dl::DepthOfDistance(r, 100.0, 10.0));
+        CHECK(unscaled < 9.5);
+    }
+    // The reversed form's epsilon: a small a > 0, depth 1 at the near plane, a at infinity (minDepth a, nearZ +inf).
+    {
+        float const a = 0.001f, b = 9.99f;   // near: b / (1 - a) = 10 units
+        dl::Range const r = dl::FromProjection(dl::TermsOf(Projection(m, a, b)), 100.0);
+        CHECK(r.valid && r.reversed && r.infinite);
+        CHECK(std::isinf(r.nearZ) && Near(r.farZ, 0.1, 1e-6) && r.minDepth == a && r.maxDepth == 1.0f);
+        CHECK(dl::Check(r, r, 100.0).ok);
+        dl::Range const sub = dl::Submittable(r, 10000.0);
+        CHECK(sub.minDepth == 0.0f && sub.maxDepth == 1.0f && Near(sub.nearZ, 10000.0, 1e-9));
+        CHECK(dl::SubmittedDepth(sub, 0.0) == 0.0);   // cleared to 0 (reversed): the far plane
+        dl::RoundTrip const rt = dl::Check(r, sub, 100.0);
+        CHECK(rt.ok && rt.worstRelError < 0.011);
+    }
     // Forward, finite: near 0.1 m, far 50 m (z0 = -b/a = 10 units, z1 = b/(1-a) = 5000 units).
     {
         double const n = 10.0, f = 5000.0;
@@ -115,6 +164,7 @@ void TestRanges() {
         CHECK(!dl::FromProjection(dl::TermsOf(Projection(m, 0.0f, 10.0f)), 0.0).valid);
         CHECK(!dl::FromProjection(dl::TermsOf(Projection(m, 0.0f, 0.0f)), 100.0).valid);
         CHECK(!dl::FromProjection(dl::TermsOf(Projection(m, 1.0f, 10.0f)), 100.0).valid);   // depth 0 behind the eye
+        CHECK(!dl::FromProjection(dl::TermsOf(Projection(m, -0.5f, -10.0f)), 100.0).valid); // forward, a < 0: never 0..1
     }
 }
 
@@ -146,6 +196,140 @@ void TestGate() {
     CHECK(dl::Decide(g) == dl::Why::NoDepthSource);
     for (int i = 0; i < static_cast<int>(dl::Why::kCount); ++i) {
         CHECK(std::strcmp(dl::Describe(static_cast<dl::Why>(i)), "?") != 0);
+    }
+}
+
+// research/78 section 6.1: a frame the presentation rules out copies nothing on the next frame.
+void TestMayCapture() {
+    dl::Facts f;
+    f.enabled = f.extension = f.worldLayer = f.stereo2 = f.lifeSize = f.gameplay = f.swapchain = f.rangeValid = true;
+    // What only the copies give is assumed: a gameplay frame without depth yet still lets the next one copy.
+    CHECK(dl::MayCapture(f));
+    dl::Facts g = f;
+    g.viewJumped = g.fading = g.threadChanged = g.threadMismatch = g.declarationRepaired = true;
+    CHECK(dl::MayCapture(g));
+    g = f;
+    g.worldLayer = false;   // the front end of 2026-11-21's run: 1030 frames, 1992 copies before the fix
+    CHECK(!dl::MayCapture(g));
+    g = f;
+    g.menuOpen = true;
+    CHECK(!dl::MayCapture(g));
+    g = f;
+    g.gameplay = false;     // the Mako, a conversation's game mode
+    CHECK(!dl::MayCapture(g));
+    g = f;
+    g.stereo2 = false;
+    CHECK(!dl::MayCapture(g));
+    g = f;
+    g.swapchain = false;    // none can be made now
+    CHECK(!dl::MayCapture(g));
+    g = f;
+    g.enabled = false;      // faulted
+    CHECK(!dl::MayCapture(g));
+    g = f;
+    g.rangeValid = false;   // run 2: every gameplay frame "no usable depth range", 2790 copies (62 GB) in 10 s
+    CHECK(!dl::MayCapture(g));
+    // The thread reasons decide a frame, after the presentation's.
+    g = f;
+    g.headValid = g.pairFresh = g.depthBothEyes = g.sizesMatch = g.rangeValid = true;
+    CHECK(dl::Decide(g) == dl::Why::Submitted);
+    g.threadChanged = true;
+    CHECK(dl::Decide(g) == dl::Why::ThreadChanged);
+    g.threadChanged = false;
+    g.threadMismatch = true;
+    CHECK(dl::Decide(g) == dl::Why::ThreadMismatch);
+}
+
+// research/78 section 6.2: the Present's thread is followed, never pinned (2026-11-21: 19232 at the front end, 41776
+// after the load, and 27,235 "off for the session" lines).
+void TestThreadFollow() {
+    dl::ThreadFollow t;
+    // The very first frame: no submit seen yet, so nothing captures.
+    CHECK(!t.Tap(19232));
+    CHECK(t.Submit(19232) == dl::ThreadFollow::Verdict::First);
+    for (int frame = 0; frame < 3; ++frame) {
+        CHECK(t.Tap(19232));
+        CHECK(t.Tap(19232));
+        CHECK(t.Submit(19232) == dl::ThreadFollow::Verdict::Same);
+    }
+    // The load restarts the rendering thread: the new thread's first taps capture nothing, the submit says Changed.
+    CHECK(!t.Tap(41776));
+    CHECK(!t.Tap(41776));
+    CHECK(t.Submit(41776) == dl::ThreadFollow::Verdict::Changed);
+    CHECK(t.changes == 1);
+    // And it carries on on the new one.
+    for (int frame = 0; frame < 3; ++frame) {
+        CHECK(t.Tap(41776));
+        CHECK(t.Submit(41776) == dl::ThreadFollow::Verdict::Same);
+    }
+    CHECK(t.mismatches == 0);
+    // A real mismatch inside one frame: a tap on another thread, then the Present on the frame's thread.
+    CHECK(t.Tap(41776));
+    CHECK(!t.Tap(5000));
+    CHECK(!t.Tap(41776));    // the frame is mixed from then on
+    CHECK(t.Submit(41776) == dl::ThreadFollow::Verdict::Mismatch);
+    CHECK(t.mismatches == 1);
+    // A frame's only tap on another thread, the Present on the usual one: a mismatch too.
+    CHECK(!t.Tap(5000));
+    CHECK(t.Submit(41776) == dl::ThreadFollow::Verdict::Mismatch);
+    // And the next clean frame is fine again (not off for the session).
+    CHECK(t.Tap(41776));
+    CHECK(t.Submit(41776) == dl::ThreadFollow::Verdict::Same);
+    CHECK(t.mismatches == 2);
+    CHECK(t.changes == 1);
+    // A frame without taps (nothing rendered) is the same thread, not a mismatch.
+    CHECK(t.Submit(41776) == dl::ThreadFollow::Verdict::Same);
+    // Back to the first thread (another load): Changed again.
+    CHECK(t.Submit(19232) == dl::ThreadFollow::Verdict::Changed);
+    CHECK(t.changes == 2);
+}
+
+// research/78 section 3.1: which copy feeds an eye.
+void TestSourceChoice() {
+    using S = dl::Source;
+    using W = dl::SourceWhy;
+    // auto with the front end's one scene clear: the render's end alone.
+    dl::SourceChoice c = dl::ChooseSource(S::Compose, 1, 2, false);
+    CHECK(c.source == S::FinalOnly && c.why == W::TooFewClears);
+    // no clear at all (the tap never saw the scene depth): the same
+    c = dl::ChooseSource(S::Compose, 0, 2, false);
+    CHECK(c.source == S::FinalOnly && c.why == W::TooFewClears);
+    // the second clear seen and copied: composed
+    c = dl::ChooseSource(S::Compose, 3, 2, true);
+    CHECK(c.source == S::Compose && c.why == W::WorldCopied);
+    // seen but the copy failed
+    c = dl::ChooseSource(S::Compose, 2, 2, false);
+    CHECK(c.source == S::FinalOnly && c.why == W::CopyFailed);
+    // world only, copied
+    c = dl::ChooseSource(S::WorldOnly, 2, 2, true);
+    CHECK(c.source == S::WorldOnly && c.why == W::WorldCopied);
+    // final: always the render's end, whatever was copied
+    c = dl::ChooseSource(S::FinalOnly, 2, 2, true);
+    CHECK(c.source == S::FinalOnly && c.why == W::Setting);
+    // The world copy is taken only at the configured clear, never for final.
+    CHECK(dl::TakesWorldCopy(S::Compose, 2, 2));
+    CHECK(!dl::TakesWorldCopy(S::Compose, 1, 2));
+    CHECK(!dl::TakesWorldCopy(S::Compose, 3, 2));
+    CHECK(dl::TakesWorldCopy(S::WorldOnly, 1, 1));
+    CHECK(!dl::TakesWorldCopy(S::FinalOnly, 2, 2));
+    // Run 3: the render's end was flat 1.0 (the far value) everywhere; composed with the world copied at the foreground's
+    // start, the world shows where the end is the clear's value and the foreground (a hand at 0.5) where it drew.
+    CHECK(dl::Compose(0.95f, 1.0f, 1.0f) == 0.95f);
+    CHECK(dl::Compose(0.95f, 0.5f, 1.0f) == 0.5f);
+    // Run 3's rule (worldClear 0: copied when the foreground begins): copied -> composed, not -> the render's end.
+    c = dl::ChooseSource(S::Compose, 1, 0, true);
+    CHECK(c.source == S::Compose && c.why == W::WorldCopied);
+    c = dl::ChooseSource(S::Compose, 1, 0, false);
+    CHECK(c.source == S::FinalOnly && c.why == W::NoWorldCopy);
+    // Run 4's replay: the first eye's foreground began after 90 tail draws, its depth clear right after that point. The
+    // replay copies its world at the replayed clear (90 draws so far), not at draw 90 after the clear.
+    CHECK(!dl::ReplayWorldCopyDue(89, 90, false));   // draw 89, before it: too early
+    CHECK(dl::ReplayWorldCopyDue(90, 90, false));    // the replayed clear with 90 draws done: now
+    CHECK(!dl::ReplayWorldCopyDue(90, 90, true));    // the draw after it: already copied
+    CHECK(!dl::ReplayWorldCopyDue(500, -1, false));  // no mark this frame (no foreground pass seen)
+    CHECK(dl::ReplayWorldCopyDue(91, 90, false));    // a replay that skipped past it still copies at once
+    for (int i = 0; i <= static_cast<int>(W::NoWorldCopy); ++i) {
+        CHECK(std::strcmp(dl::Describe(static_cast<W>(i)), "?") != 0);
     }
 }
 
@@ -350,8 +534,13 @@ void TestShaderOnWarp() {
         finalSrv == nullptr) {
         CHECK(false);
     } else {
-        for (std::uint32_t mode = 0; mode < 3; ++mode) {
+        for (std::uint32_t pass = 0; pass < 4; ++pass) {
+            // Modes 0-2 as written; pass 3 is compose with UE3's epsilon rescale (0..0.999 onto 0..1).
+            std::uint32_t const mode = pass == 3 ? 0u : pass;
+            float const depthMin = 0.0f, depthScale = pass == 3 ? 1.0f / 0.999f : 1.0f;
             dl::ResampleConstants k;
+            k.depthMin = depthMin;
+            k.depthScale = depthScale;
             k.srcWidth = sw;
             k.srcHeight = sh;
             k.dstWidth = dw;
@@ -383,8 +572,11 @@ void TestShaderOnWarp() {
                 auto const* row = reinterpret_cast<float const*>(static_cast<std::uint8_t const*>(map.pData) + y * map.RowPitch);
                 for (int x = 0; x < dw; ++x) {
                     int const i = dl::SourceTexel(y, dh, sh) * sw + dl::SourceTexel(x, dw, sw);
-                    float const want = mode == 1 ? fin[i] : mode == 2 ? world[i] : dl::Compose(world[i], fin[i], fgClear);
-                    if (row[x] != want) {
+                    float const raw = mode == 1 ? fin[i] : mode == 2 ? world[i] : dl::Compose(world[i], fin[i], fgClear);
+                    float const want = dl::Rescale(raw, depthMin, depthScale);
+                    // Exact for the identity; within a float's rounding where the compiler may fuse the rescale.
+                    bool const same = pass < 3 ? row[x] == want : std::fabs(row[x] - want) <= 2e-7f;
+                    if (!same) {
                         std::printf("depth layer shader: mode %u pixel (%d, %d) = %g, want %g\n", mode, x, y, row[x], want);
                         all = false;
                     }
@@ -406,6 +598,9 @@ void TestShaderOnWarp() {
 int RunDepthLayerTests() {
     TestRanges();
     TestGate();
+    TestMayCapture();
+    TestThreadFollow();
+    TestSourceChoice();
     TestJumpGuard();
     TestTexels();
     TestShade();
