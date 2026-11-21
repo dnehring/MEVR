@@ -93,6 +93,10 @@ void OnEyeReleased(int eye, bool published);
 // A snapshot is armed: a quad that redraws only on change (the omni-tool's rail) draws and releases an image this frame,
 // or the snapshot has no copy of it. Any thread.
 bool SnapshotArmed();
+// The armed snapshot's stamp (empty when none is armed) and the snapshots' folder: a module that saves images of its own
+// for a snapshot names them <stamp>-<what>.png there (the depth layer's -left-depth.png, research/78). Present thread.
+std::string ArmedSnapshotStamp();
+std::wstring SnapshotFolder();
 // A swapchain whose images never change once filled (the reticle): its pixels (premultiplied
 // sRGB RGBA8, 0xAABBGGRR), drawn into snapshots instead of a copy.
 void SetStaticImage(XrSwapchain swapchain, std::uint32_t width, std::uint32_t height, std::vector<std::uint32_t> pixels);

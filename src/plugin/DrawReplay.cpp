@@ -817,6 +817,25 @@ struct ViaOurs {
 };
 std::atomic<std::uint64_t> gNotedByHalcyon{0}, gSeenByOurs{0};
 
+// research/78: the depth layer's tap (SetDepthClearTap), before a depth clear of the first eye's tail (pass 0, as it is
+// recorded) or of its replay (pass 1, t_replayingTail). The recording is suspended around it: the tap's own copies are
+// never recorded, nor replayed.
+std::atomic<DepthClearTap> gDepthClearTap{nullptr};
+thread_local bool t_replayingTail = false;
+void TapDepthClear(ID3D11DeviceContext* c, ID3D11DepthStencilView* view, UINT flags, FLOAT depth, int pass) {
+    DepthClearTap const tap = gDepthClearTap.load(std::memory_order_relaxed);
+    if (tap == nullptr || view == nullptr || (flags & D3D11_CLEAR_DEPTH) == 0) {
+        return;
+    }
+    Stream* const recording = t_recording;
+    Stream* const armed = t_armed;
+    t_recording = nullptr;
+    t_armed = nullptr;
+    tap(c, view, flags, depth, pass);
+    t_recording = recording;
+    t_armed = armed;
+}
+
 template <unsigned S, std::uint8_t Stage>
 void STDMETHODCALLTYPE SetConstantBuffersHook(ID3D11DeviceContext* c, UINT start, UINT count, ID3D11Buffer* const* buffers) {
     if (t_recording != nullptr) {
@@ -1148,6 +1167,9 @@ void STDMETHODCALLTYPE ClearDepthStencilViewHook(ID3D11DeviceContext* c, ID3D11D
         auto* const a = RecordStruct<ClearDepthArgs>(*t_recording, Op::ClearDepthStencilView);
         *a = {view, flags, depth, stencil};
         Hold(view);
+        if (t_recording == &gStreams[0] && c == gContext) {
+            TapDepthClear(c, view, flags, depth, 0);   // research/78: before the clear empties it
+        }
     }
     ViaOurs const via;
     Next<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11DepthStencilView*, UINT, FLOAT, UINT8)>(kClearDepthStencilView)(
@@ -1489,6 +1511,13 @@ void NoteClearDepthStencilView(ID3D11DeviceContext* c, ID3D11DepthStencilView* v
     auto* const a = RecordStruct<ClearDepthArgs>(*t_recording, Op::ClearDepthStencilView);
     *a = {view, flags, depth, stencil};
     Hold(view);
+    if (t_recording == &gStreams[0]) {
+        TapDepthClear(c, view, flags, depth, 0);   // research/78: Halcyon's hook runs before the real clear
+    }
+}
+
+void SetDepthClearTap(DepthClearTap tap) {
+    gDepthClearTap.store(tap, std::memory_order_relaxed);
 }
 
 namespace {
@@ -2496,6 +2525,9 @@ bool Issue(ID3D11DeviceContext* c, Header const& h, std::uint8_t const* body, bo
     }
     case Op::ClearDepthStencilView: {
         auto const* const a = reinterpret_cast<ClearDepthArgs const*>(body);
+        if (t_replayingTail) {
+            TapDepthClear(c, static_cast<ID3D11DepthStencilView*>(a->view), a->flags, a->depth, 1);   // research/78
+        }
         Live<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11DepthStencilView*, UINT, FLOAT, UINT8)>(kClearDepthStencilView)(
             c, static_cast<ID3D11DepthStencilView*>(a->view), a->flags, a->depth, a->stencil);
         return true;
@@ -2952,6 +2984,10 @@ int Replay(ViewFields const& first, ViewFields const& second, bool rightHalf) {
     unsigned entryIndex = s.tailEntries;
     Cursor cursor = TailOf(s);
     std::uint64_t issued = 0;
+    struct ReplayingTail {   // research/78: the depth tap's pass 1, however the loop ends
+        ReplayingTail() { t_replayingTail = true; }
+        ~ReplayingTail() { t_replayingTail = false; }
+    } const replayingTail;
     ScreenBegin(gContext);
     while (cursor.Next()) {
         while (nextSwitch < s.shadows.size() && s.shadows[nextSwitch].atEntry <= entryIndex) {

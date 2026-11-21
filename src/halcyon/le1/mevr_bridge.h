@@ -359,6 +359,37 @@ bool EyeUpscale(ID3D11DeviceContext* context, ID3D11ShaderResourceView* source, 
                 ID3D11Buffer* fillConstants, ID3D11RenderTargetView* eyeRtv, unsigned eyeWidth, unsigned eyeHeight,
                 const float fill[12], bool linearSource, int eye) noexcept;
 
+// ---- Per-eye depth with the world's projection layer (src/plugin/DepthLayer.cpp, core/vr/DepthLayer, research/78) ----
+// A development spike, off by default ([Stereo] submitDepth = 1, file-only). Instance creation: whether to enable
+// XR_KHR_composition_layer_depth (the runtime lists it and the setting is on), then whether the instance has it.
+bool DepthLayerWanted() noexcept;
+void DepthLayerInstance(bool enabled) noexcept;
+// On and the instance has the extension (the seam site then also hands over the pair's colour images).
+bool DepthLayerActive() noexcept;
+// What the frame's end knows (xr_session.cpp, after the world layer's views are final and validated).
+struct DepthLayerFrame
+{
+    void* session = nullptr;                // XrSession
+    ID3D11DeviceContext* context = nullptr;
+    bool worldLayer = false;                // the world's projection layer (proj) is among this frame's layers
+    bool headValid = false;
+    bool stereo2 = false;                   // Stereo 2 and its captured pair fed the eyes (sfrPairSubmitted)
+    int metricMode = 0;                     // that pair's render record: 0 upstream, 1 or 2 life-size
+    int pass0Eye = 0;                       // the eye pass 0 was rendered for
+    bool pairFresh = false;                 // a new pair this Present (not a held one)
+    int gameMode = -1;
+    bool menuOpen = false;                  // Halcyon's menu (ours is asked on the host side)
+    bool heldView = false;                  // the world UI's reserved clean views
+    bool fading = false;                    // the transition fade's layer is up
+    bool declarationRepaired = false;       // [XRVALIDATE] replaced a declared view
+    ID3D11Texture2D* colour[2] = {};        // the pair's pass 0 and pass 1 images (what the eye blit took), may be null
+    unsigned eyeWidth[2] = {}, eyeHeight[2] = {};   // the colour swapchains' images (g_eyes)
+};
+// Present thread, every Present before xrEndFrame: `views` the projection layer's two XrCompositionLayerProjectionView.
+// On a frame core/vr/DepthLayer allows, each gets an XrCompositionLayerDepthInfoKHR chained on its next (the structures
+// live until the next call). It also ends the frame's depth capture.
+void DepthLayerSubmit(const DepthLayerFrame& frame, void* views) noexcept;
+
 // ---- Life-size (metric) stereo: StereoPlanInput, StereoPlan, PlanStereo and NoteStereoSubmit are common seams now
 // (src/halcyon/MevrSeams.h, group 2; the sequels plan their passes through them too, research/30 section 9).
 

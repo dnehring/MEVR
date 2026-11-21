@@ -1,6 +1,13 @@
 <!-- SPDX-License-Identifier: MIT -->
 # What still needs testing in the headset
 
+- [ ] 2026-11-21 per-eye depth for runtime reprojection (lane DEP1, research/78 sections 9-10; `[Stereo.LE1] submitDepth = 1`
+  in `%LOCALAPPDATA%\MEVR\settings.ini`, off by default): first the fake-headset check of section 9 (Claude alone: the
+  extension, the clear sequence, `P[10]`/`P[14]`, alignment (0, 0) in `snapshot.ps1`'s output). Then in the headset, the same
+  scene with and without: Quest over Link with ASW dropping frames (near hands, gun and door frames warble less on head
+  translation with depth?), Virtual Desktop's SSW, VDXR's experimental DLSS-NR. Any swimming or bending silhouettes with it
+  on is a wrong range or alignment.
+
 - [ ] 2026-11-12 live controller overrides (research/25 section 14): under the collapsed Advanced calibration
   group choose each hand in turn, enter Adjust live, and use only the opposite controller. Confirm the real hand
   and held gun stay visible and update immediately for all six axes, with trigger fine adjustment and stick-click

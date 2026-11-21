@@ -33,6 +33,7 @@
 #endif
 #if defined(MEVR_WITH_HALCYON)
 #include "plugin/Calibration.hpp"
+#include "plugin/DepthLayer.hpp"
 #include "plugin/DrawReplay.hpp"
 #include "plugin/GalaxyHologram.hpp"
 #include "plugin/GamePointer.hpp"
@@ -958,7 +959,11 @@ std::string MetaJson(std::vector<LayerShot> const& layers, XrTime displayTime, s
         m.floorLock, m.cineScreen, m.mainMenu, m.gamePointer, m.galaxyHologram, m.voice, m.spectator, m.figure, m.omniPad,
         m.omniRail, m.swapchains, mod, cameraDiagnostic, m.questPacing, LayersJson(layers)) +
         ",\n  \"firstPerson\": " + FirstPersonJson() +
-        ",\n  \"motionBlurGuard\": " + m.motionBlurGuard;
+        ",\n  \"motionBlurGuard\": " + m.motionBlurGuard
+#if defined(MEVR_WITH_HALCYON)
+        + ",\n  \"depthLayer\": " + depth_layer::StatusJson()   // research/78
+#endif
+        ;
 }
 
 void LocateQuads(std::vector<LayerShot>& layers, XrSpace reference, XrTime displayTime);
@@ -1820,6 +1825,14 @@ void OnFrameBegun(XrSession session, XrSpace appSpace, XrTime displayTime, bool 
 
 bool SnapshotArmed() {
     return gArmed.load(std::memory_order_relaxed);
+}
+
+std::string ArmedSnapshotStamp() {
+    return gArmed.load(std::memory_order_relaxed) && OnPresentThread() ? gCapture.stamp : std::string();
+}
+
+std::wstring SnapshotFolder() {
+    return SnapshotDir().wstring();
 }
 
 void OnImageWritten(XrSwapchain swapchain, ID3D11Texture2D* image) {

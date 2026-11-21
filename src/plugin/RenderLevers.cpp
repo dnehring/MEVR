@@ -1121,6 +1121,18 @@ bool SecondRenderMode3(std::uint8_t* renderer) {
 // ---- sharePass = 5: one FViewportClient::Draw a frame, the second eye's view synthesised (research/37) ----------
 std::atomic<std::uint64_t> gMode5Replays{0}, gMode5NoRecord{0}, gMode5NotReplayable{0}, gMode5SecondRenders{0};
 std::string gMode5LastBlocker;
+std::atomic<EyeRenderTap> gEyeRenderTap{nullptr};   // research/78: SetEyeRenderTap
+
+void TellEyeRender(int phase, draw_replay::ViewFields const& first) {
+    EyeRenderTap const tap = gEyeRenderTap.load(std::memory_order_relaxed);
+    constexpr std::size_t kP = CapturedOffset(0xD0);   // the view's projection matrix, as the first eye rendered it
+    if (tap == nullptr || first.views < 1 || first.perView < kP + 64) {
+        return;
+    }
+    float projection[16];
+    std::memcpy(projection, first.bytes.data() + kP, sizeof(projection));
+    tap(phase, projection);
+}
 
 void Mul4(float const* a, float const* b, float* out) {  // row-major, row vectors: out = a x b
     for (int r = 0; r < 4; ++r) {
@@ -1407,9 +1419,11 @@ void OneDrawSecondEye(std::uint8_t* renderer) {
         }
     }
     t_replayToRightHalf = false;
+    TellEyeRender(0, first);   // research/78: the first eye's depth is final here
     BeginEyeScissor(1);
     int const rc = ReplayDrawsSEH(renderer, first, second);
     EndEyeScissor();
+    TellEyeRender(rc == 0 ? 1 : 2, first);
     if (rc == 0) {
         gMode5Replays.fetch_add(1, std::memory_order_relaxed);
         NoteOneDrawMatch(true);
@@ -2747,6 +2761,10 @@ WorldDrawnClock WorldDrawn() {
 bool SecondEyeIsReplay() {
     int const share = gSharePass.load(std::memory_order_relaxed);
     return gSharePassReady && (share == 2 || share == 3 || share == 5);
+}
+
+void SetEyeRenderTap(EyeRenderTap tap) {
+    gEyeRenderTap.store(tap, std::memory_order_relaxed);
 }
 
 bool PerEyeViewState() {

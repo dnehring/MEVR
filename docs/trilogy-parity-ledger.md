@@ -644,7 +644,7 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 72 | 71 | 57 | run 78, out 4, ungated 28, unreferenced 7, unbuilt 4 | 22 of 54 | 89 |
+| LE1 | halcyon-le1 | 73 | 72 | 57 | run 78, out 4, ungated 28, unreferenced 7, unbuilt 4 | 22 of 54 | 93 |
 | LE2 | halcyon-le2 | 72 | 61 | 54 | run 67, ready 8, out 15, ungated 25, unreferenced 2, unbuilt 4 | 48 of 54 | 4 |
 | LE3 | halcyon-le3 | 74 | 62 | 56 | run 66, ready 8, out 14, ungated 27, unreferenced 3, unbuilt 3 | 49 of 54 | 2 |
 <!-- /parity:summary -->
@@ -664,6 +664,7 @@ defined in the tool's header:
 | `ConversationUi` | - | yes | yes |
 | `ConversationWorld` | yes | - | - |
 | `CrashBreadcrumbs` | yes | yes | yes |
+| `DepthLayer` | yes | - | - |
 | `DrawReplay` | yes | yes | yes |
 | `Entry` | yes | yes | yes |
 | `EyeCopy` | - | yes | yes |
@@ -764,6 +765,7 @@ In all three hosts (58): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Lo
 | `d3d11/Blit` | - | yes | yes |
 | `vr/CockpitHazard` | yes | - | - |
 | `vr/ColourStrip` | yes | - | - |
+| `vr/DepthLayer` | yes | - | - |
 | `vr/FlareWindow` | - | - | yes |
 | `vr/MakoControls` | yes | - | - |
 | `vr/MakoGunner` | yes | - | - |
@@ -1063,6 +1065,10 @@ Each renderer's own seams (`MevrBridge`, its tree's `mevr_bridge.h`): the per-re
 | `ConversationHandover` | yes | - | - |
 | `ConversationInWorld` | yes | - | - |
 | `ConversationWorldOrComing` | yes | - | - |
+| `DepthLayerActive` | yes | - | - |
+| `DepthLayerInstance` | yes | - | - |
+| `DepthLayerSubmit` | yes | - | - |
+| `DepthLayerWanted` | yes | - | - |
 | `DrawMenuPointer` | yes | - | - |
 | `EarlyFrameWait` | yes | - | - |
 | `EyeColourActive` | yes | - | - |

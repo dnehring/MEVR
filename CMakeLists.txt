@@ -935,6 +935,11 @@ set(MEVR_HALCYON_HOST_SOURCES
     src/core/d3d11/ShaderReflect.hpp
     src/core/vr/ScreenMatrix.cpp
     src/core/vr/ScreenMatrix.hpp
+    # Per-eye depth with the world's projection layer (research/78; a spike, [Stereo] submitDepth, off by default).
+    src/plugin/DepthLayer.cpp
+    src/plugin/DepthLayer.hpp
+    src/core/vr/DepthLayer.cpp
+    src/core/vr/DepthLayer.hpp
     src/core/CallQueue.hpp
     src/plugin/GamePointer.cpp
     src/plugin/GamePointer.hpp
@@ -1574,6 +1579,8 @@ if (MEVR_BUILD_TESTS)
         tests/ScreenMatrixTests.cpp
         src/core/d3d11/ShaderReflect.cpp
         src/core/vr/ScreenMatrix.cpp
+        tests/DepthLayerTests.cpp
+        src/core/vr/DepthLayer.cpp
         tests/FlareWindowTests.cpp
         src/core/vr/FlareWindow.cpp
         tests/ConversationWorldTests.cpp
@@ -1732,7 +1739,7 @@ if (MEVR_BUILD_TESTS)
         src/game/HeadSim.cpp
     )
     target_include_directories(mevr-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    target_link_libraries(mevr-tests PRIVATE mevr-install mevr-minhook OpenXR::headers windowscodecs ole32 d3dcompiler)
+    target_link_libraries(mevr-tests PRIVATE mevr-install mevr-minhook OpenXR::headers windowscodecs ole32 d3dcompiler d3d11)
     target_compile_definitions(mevr-tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(mevr-tests PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
     # core/gfx's TrueType fonts are checked by loading them with FreeType (the menu's font engine), when it's built.

@@ -352,6 +352,7 @@ bool CreateInstance()
     g_hasRefreshRateExt = false;
     g_mevrHasPerformanceExt = false; // [MEVR]
     bool mevrHasHpControllerExt = false;   // [MEVR] XR_EXT_hp_mixed_reality_controller: the HP Reverb G2's bindings (core/xr/Input)
+    bool mevrHasDepthExt = false;          // [MEVR] XR_KHR_composition_layer_depth: per-eye depth (research/78), when asked for
     {
         PFN_xrVoidFunction enumFn = nullptr;
         if (XrSucceeded(g_getProc(nullptr, "xrEnumerateInstanceExtensionProperties", &enumFn)) && enumFn != nullptr)
@@ -368,6 +369,8 @@ bool CreateInstance()
                         if (std::strcmp(p.extensionName, kDisplayRefreshRateExtensionName) == 0) { g_hasRefreshRateExt = true; break; }
                     for (const auto& p : props)   // [MEVR] enabled only when advertised, like the refresh rate's
                         if (std::strcmp(p.extensionName, "XR_EXT_hp_mixed_reality_controller") == 0) { mevrHasHpControllerExt = true; break; }
+                    for (const auto& p : props)   // [MEVR] research/78: only with [Stereo] submitDepth = 1 and when advertised
+                        if (std::strcmp(p.extensionName, "XR_KHR_composition_layer_depth") == 0) { mevrHasDepthExt = MELEVR::MevrBridge::DepthLayerWanted(); break; }
                     for (const auto& p : props) // [MEVR] no speculative enable: unsupported extensions fail instance creation
                     {
                         LogLine(std::string("quest pacing: runtime extension ") + p.extensionName);
@@ -380,11 +383,12 @@ bool CreateInstance()
     }
 
     // [MEVR] upstream: {D3D11, refresh rate} and a count of 1 or 2; now built from what the runtime has.
-    const char* extensions[4] = {kD3D11ExtensionName, nullptr, nullptr, nullptr}; // [MEVR]
+    const char* extensions[5] = {kD3D11ExtensionName, nullptr, nullptr, nullptr, nullptr}; // [MEVR] 4 until research/78
     uint32_t extensionCount = 1;
     if (g_hasRefreshRateExt) extensions[extensionCount++] = kDisplayRefreshRateExtensionName;
     if (mevrHasHpControllerExt) extensions[extensionCount++] = "XR_EXT_hp_mixed_reality_controller";
     if (g_mevrHasPerformanceExt) extensions[extensionCount++] = "XR_EXT_performance_settings"; // [MEVR]
+    if (mevrHasDepthExt) extensions[extensionCount++] = "XR_KHR_composition_layer_depth"; // [MEVR] research/78
     XrInstanceCreateInfo info = {};
     info.type = XR_TYPE_INSTANCE_CREATE_INFO_VALUE;
     CopyAscii(info.applicationInfo.applicationName, sizeof(info.applicationInfo.applicationName), "MELEVR M0");
@@ -399,7 +403,8 @@ bool CreateInstance()
     const std::string createLabel = std::string("[XR] xrCreateInstance (XR_KHR_D3D11_enable") +
             (g_hasRefreshRateExt ? " + XR_FB_display_refresh_rate" : "") +
             (g_mevrHasPerformanceExt ? " + XR_EXT_performance_settings" : "") +
-            (mevrHasHpControllerExt ? " + XR_EXT_hp_mixed_reality_controller" : "") + ")";
+            (mevrHasHpControllerExt ? " + XR_EXT_hp_mixed_reality_controller" : "") +
+            (mevrHasDepthExt ? " + XR_KHR_composition_layer_depth" : "") + ")";   // [MEVR] research/78
     LogLine(createLabel + " starting (pid " + std::to_string(GetCurrentProcessId()) +
             ", tid " + std::to_string(GetCurrentThreadId()) + ").");
     const ULONGLONG createStart = GetTickCount64();
@@ -407,6 +412,7 @@ bool CreateInstance()
     LogLine(createLabel + ": " + FmtXr(r) + " after " + std::to_string(GetTickCount64() - createStart) + " ms");
     if (!XrSucceeded(r) || g_instance == nullptr)
         return false;
+    MELEVR::MevrBridge::DepthLayerInstance(mevrHasDepthExt);   // [MEVR] research/78
 
     // [LINKFOV] Detect Meta's runtime (see g_isOculusRuntime note). Non-fatal on failure: the flag just
     // stays false and behaviour is identical to before this change (= the VDXR-proven path).
@@ -6346,11 +6352,15 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
         }
     }
 
+    bool mevrFading = false;   // [MEVR] research/78: no depth under a dip
     {   // [MEVR] a dip from black when the view changes between the world and a cinematic (src/plugin/TransitionFade.cpp): last
         const int mevrView = !submitted ? -1 : mevrCineScreen ? 1 : (forceFlatCine && cinematicContext) ? 2 : forceFlatCine ? 3 : 0;
         if (layerCount < kMaxLayers)
             if (const void* fade = MevrSeams::TransitionFadeLayer(g_session, g_viewSpace, g_context, mevrView))
+            {
                 layers[layerCount++] = static_cast<const XrCompositionLayerBaseHeader*>(fade);
+                mevrFading = true;
+            }
     }
     MELEVR::MevrBridge::WorldUiPresent((mevrWorldUi & 6u) != 0, submitted && forceFlatCine && g_eyes[0].swapchain != nullptr, mevrHoldWorldUi);   // [MEVR] every Present, actual flat-layer branch above
     XrFrameEndInfo fei = {};
@@ -6364,6 +6374,7 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
     // NO error (endFrame still returns 0, the compositor just shows the void) - and the pixel dump
     // proved the submitted images are perfect while SteamVR displayed nothing. The mono path (head-center pose,
     // provably displayable: main menu + Insert menu both show) is the repair value.
+    bool mevrDeclRepaired = false;   // [MEVR] research/78
     for (int ve = 0; ve < 2; ++ve)
     {
         XrPosef& vp2 = projViews[ve].pose;
@@ -6395,7 +6406,37 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
             }
             vp2 = renderTagPose;
             vf2 = renderTagFov;
+            mevrDeclRepaired = true;   // [MEVR] research/78
         }
+    }
+
+    // [MEVR] research/78: per-eye depth on the world's projection layer (src/plugin/DepthLayer.cpp; off: returns at once)
+    {
+        MELEVR::MevrBridge::DepthLayerFrame mevrDepth;
+        mevrDepth.session = g_session;
+        mevrDepth.context = g_context;
+        for (uint32_t li = 0; li < layerCount; ++li)
+            if (layers[li] == reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj)) mevrDepth.worldLayer = true;
+        mevrDepth.headValid = headValid;
+        mevrDepth.stereo2 = sfr2Active && sfrPairSubmitted;
+        mevrDepth.metricMode = g_mevrPairRecordValid ? g_mevrPairRecord.mode : 0;
+        mevrDepth.pass0Eye = g_mevrPairRecordValid ? g_mevrPairRecord.pass0Eye : 0;
+        mevrDepth.pairFresh = sfrPairSubmitted && g_sfrPairFreshThisFrame;
+        mevrDepth.gameMode = gameMode;
+        mevrDepth.menuOpen = menuOpen;
+        mevrDepth.heldView = mevrHoldWorldUi;
+        mevrDepth.fading = mevrFading;
+        mevrDepth.declarationRepaired = mevrDeclRepaired;
+        for (int e = 0; e < 2; ++e) { mevrDepth.eyeWidth[e] = g_eyes[e].width; mevrDepth.eyeHeight[e] = g_eyes[e].height; }
+        ID3D11Texture2D* mevrPass[2] = {};
+        unsigned long long mevrPairCount = 0, mevrPairArm = 0;
+        if (MELEVR::MevrBridge::DepthLayerActive() && mevrDepth.stereo2)
+            MELEVR::D3DCapture::GetStereoPassPair(&mevrPass[0], &mevrPass[1], &mevrPairCount, &mevrPairArm);
+        mevrDepth.colour[0] = mevrPass[0];
+        mevrDepth.colour[1] = mevrPass[1];
+        MELEVR::MevrBridge::DepthLayerSubmit(mevrDepth, projViews);
+        if (mevrPass[0]) mevrPass[0]->Release();
+        if (mevrPass[1]) mevrPass[1]->Release();
     }
 
     // [XRENDF / STEAMVR 2026-07-20] xrEndFrame's result was silently discarded - a runtime rejecting

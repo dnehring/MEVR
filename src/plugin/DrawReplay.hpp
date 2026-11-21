@@ -126,6 +126,13 @@ void RequestDiff(std::string const& tag);
 bool DiffPending();
 std::string TakeDiffTag();
 
+// research/78 (the per-eye depth layer): called right before every depth-clearing ClearDepthStencilView of the first
+// eye's recorded tail as it renders (pass 0) and of the tail's replay for the second eye (pass 1), on the render thread,
+// with the recording suspended (its own D3D11 calls are never recorded): it may copy the view's texture before the clear
+// empties it. One tap; null removes it. Costs nothing without one.
+using DepthClearTap = void (*)(ID3D11DeviceContext* context, ID3D11DepthStencilView* view, unsigned flags, float depth, int pass);
+void SetDepthClearTap(DepthClearTap tap);
+
 // Render thread, at the end of each Present: frees the frame's streams and the references they hold.
 void OnPresentEnd();
 
