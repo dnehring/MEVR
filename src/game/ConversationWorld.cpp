@@ -7660,9 +7660,8 @@ void TrackViewSpeed(double deltaSeconds) {
     gViewAt = gC.hold;
     gViewAtValid = true;
     gViewSpeed += (speed - gViewSpeed) * (std::min)(1.0, deltaSeconds * 10.0);  // units a second, smoothed over a tenth
-    double const wanted = gViewSpeed < 15.0 ? 1.0 : gViewSpeed > 60.0 ? 0.0 : 1.0 - (gViewSpeed - 15.0) / 45.0;
-    double const step = deltaSeconds * 4.0;  // a quarter of a second from one to the other
-    gLegsStand += std::clamp(wanted - gLegsStand, -step, step);
+    double const wanted = cw::LegsStandWanted({.viewAway = true, .viewSpeedUps = gViewSpeed});  // (seated: BodyAway's)
+    gLegsStand = cw::StepLegsStand(gLegsStand, wanted, deltaSeconds);
 }
 
 // The people shown in the player's view (anywhere but behind him, within 30 m), for what a script's black screen covers.

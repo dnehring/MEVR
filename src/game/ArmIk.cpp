@@ -197,6 +197,7 @@ void const* gBoundsWorld = nullptr;
 bool gBoundsWarned = false;
 float gBoundsPadLogged = 0.0f;  // the pad last logged (units)
 bool gLegsStood = false;        // the standing legs are on (logged once per stretch)
+bool gSceneLegs = true;         // `mevr convo legs on|off` (SetSceneLegs): off is the broken run
 bool gLegsPlanted = false;      // the feet planted standing still (logged once per stretch)
 bool gHoldScaleLogged = false;
 // The scene's hands in a head-driven scene (SceneArmsMode; `mevr convo headdrive arms`): retargeted by what they're near, or
@@ -1633,29 +1634,30 @@ void Drive(double deltaSeconds) {
         return Stop(std::format("no hand targets (source {})", hand_targets::Name(targets.source)));
     }
     gLastBodyScale = request.bodyScale;
-#if defined(MEVR_GAME_LE1)
     // The legs stand under the player while the script walks Shepard's actor elsewhere and the view rests (research/69 "The
     // legs under the player"): the mod's own leg IK, the feet on the player's floor, instead of the walk animation in place.
-    if (away.on && away.legsStand > 0.0 && info->legs[kLeft] && info->legs[kRight]) {
+    // Every game since the owner's rule (Shepard's authored animation never plays on the body the player is, 2026-11-20;
+    // research/76 Phase 1 item 2): BodyAway's legsStand is 0 out of a held scene (cw::LegsStandWanted).
+    if (gSceneLegs && scene.legsStand > 0.0 && info->legs[kLeft] && info->legs[kRight]) {
         for (int side : {kLeft, kRight}) {
             auto const& chain = info->legs[side];
             engine::bone_pose::Leg& leg = request.legs[side];
             leg.enabled = true;
             leg.stand = true;
-            leg.weight = away.legsStand;
+            leg.weight = scene.legsStand;
             leg.chain = *chain;
             leg.keys[0] = info->bones.keys[chain->upper];
             leg.keys[1] = info->bones.keys[chain->fore];
             leg.keys[2] = info->bones.keys[chain->hand];
         }
         if (!gLegsStood) {
-            log::Info("arm IK: the legs stand under the player by leg IK while the view is away from the pawn (weight {:.2f})", away.legsStand);
+            log::Info("arm IK: the legs stand under the player by leg IK in a held scene (weight {:.2f}{})", scene.legsStand,
+                scene.headDrives ? ", the view with him" : scene.on ? ", the view away from the pawn or in a conversation" : "");
         }
         gLegsStood = true;
     } else {
         gLegsStood = false;
     }
-#endif
     // Standing still the feet stay where the idle animation planted them (research/72): the body's slide under the view
     // carried them with the animation's sway; the torso's feet correction puts them back. And the body down to the player's
     // head (research/29 "The eyes inside the body", [Hands] crouchBody): the feet stay on the floor, the knees bend; the
@@ -1778,6 +1780,14 @@ void SetSceneArms(SceneArms mode, std::optional<double> nearM, std::optional<dou
 
 SceneArms SceneArmsMode() {
     return gSceneArms;
+}
+
+void SetSceneLegs(bool on) {
+    gSceneLegs = on;
+}
+
+bool SceneLegsOn() {
+    return gSceneLegs;
 }
 
 std::string SceneArmsStatus() {

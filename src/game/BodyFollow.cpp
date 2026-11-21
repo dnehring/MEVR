@@ -407,16 +407,16 @@ bool Fill(hand_targets::Targets const& targets, ik::Affine const& worldToCompone
             goal.crouchSlack = kCrouchSlackMeters * targets.body.unitsPerMeter * scale;
         }
         gLast.mode = "first person: the whole body under the view";
-#if defined(MEVR_GAME_LE1)
         // The view is away from Shepard's pawn (a scripted walk, a walk-in by the view: research/69 "The body stays with
         // the player"): his body is drawn where the player stands, however far the script has taken the actor, and on the
         // player's floor. The same slide as on foot, without its limit; the bones move, the component stays the actor's.
+        // Every game since the owner's rule (no authored Shepard in first person; research/76 Phase 1 item 2): on the sequels the
+        // body under the view in every held scene, wherever the scene's animation leans him.
         if (conversation_world::BodyAwayState const away = conversation_world::BodyAway(); away.on) {
             goal.maxBodyShift = 1e12;
             goal.bodyRise = away.riseUnits * scale;
             gLast.mode = "first person: the whole body where the player stands, away from the pawn";
         }
-#endif
         // The player's head drives Shepard in a held scene (the owner's "Your head drives him", 2026-11-20; cw::StepHeadDrive):
         // the scene's animation bends him further than on foot (Purgatory's drink lays his head on the bar), so the spine may bend
         // up to ik::kHeadDriveBendDegrees to put his head at the player's. The slide is the on-foot one (bodyMoveMaxM) unless the
@@ -463,12 +463,8 @@ bool Fill(hand_targets::Targets const& targets, ik::Affine const& worldToCompone
         if (state.anchored != ik::FollowAnchor::None) {
             gLegs.Reset();
         }
-#if defined(MEVR_GAME_LE1)
         // (Away from the pawn its speed is the script's walk, not the player's: the legs turn with the body.)
         double const speed = conversation_world::BodyAway().on ? 0.0 : PawnSpeed(pawn);
-#else
-        double const speed = PawnSpeed(pawn);
-#endif
         if (!std::isfinite(speed) && !gToldNoSpeed) {
             gToldNoSpeed = true;
             log::Warn("torso: the pawn's velocity (Engine.Actor.Velocity) can't be read: the legs turn with the body while moving too");
@@ -504,10 +500,7 @@ bool Fill(hand_targets::Targets const& targets, ik::Affine const& worldToCompone
     // legs' motion rule known and the body at the pawn (a scripted walk's legs stand by their own IK).
     goal.plantWeight = 0.0;
     gLast.plantWeight = 0.0;
-    bool away = false;
-#if defined(MEVR_GAME_LE1)
-    away = conversation_world::BodyAway().on;
-#endif
+    bool const away = conversation_world::BodyAway().on;
     if (move.steadyIdle && firstPerson && wholeBody && gLast.legsUsed && !away) {
         goal.plantWeight = std::clamp(1.0 - gLast.legs.weight, 0.0, 1.0);
         goal.bodyRest = {};
