@@ -922,3 +922,16 @@ the conversation while Shepard stood 141 m from the dancer's seat and fell throu
 so the presence rule put the scene on the 3D screen (`no place for the player in this scene`) both times and no seat began. The rule
 is the sequels' core (unit-tested); ME1's seat in the game waits for a run that streams Chora's Den first (research/69 item 43's
 route, or the launcher with the chunk's volume touched before the start).
+
+**ME1's regression set, once after the batch** (`tools/conversation-audit.ps1 -IgnoreSlot`, build-mono at `922d415f`, session
+`%LOCALAPPDATA%\MEVR\sessions\2026-11-21_05-14-07-audit`): 16 scenes, 4 findings, 6 "regressions" against the baseline (not
+rewritten), **the same as NAS2's and NAS3's runs**: `authored-motion` in Girard (2.3 units) and Zabaleta (1.2 units: section 9.8's
+open cause), Zabaleta's `squad-behind`, Girard's `looks at his body 0 -> 1`, Liara's intro `None -> 0.1 m`, the asari scientist's
+faces median 13 -> 21 degrees; Benezia's `face-off-you` (the baseline's own); a 0.03 s flat-panel flash at Opold's (gm 7). **The seat
+rule ran in one of them:** `sta60_wrex_at_fists_dlg` (Chora's Den) opens with Shepard's head 0.56 m above his place, `Shepard sits
+down ... is in his seat ...: the view goes down in one move under a dip (0.00 m ...)` (no standing sample: the opening cut to him
+already low, so nothing moves), 12.6 s later `Shepard gets up`, `Shepard is up ...: the view goes up in one move under a dip (0.30 m,
+0.30 m up)`; that scene clean (6 records). **Open:** its seat frame was logged only at the get-up tick (`body base: seat 0x1` at
+12.6 s), so for those 12 s the seated legs were the base's standing legs, not the seat's frame; cause not found (the capture did not
+match the request's mesh until then, or arm IK did not fill the base in the opening's held view) [verify with `mevr body base status`
+during the scene].
