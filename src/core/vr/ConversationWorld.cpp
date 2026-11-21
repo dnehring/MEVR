@@ -1600,6 +1600,7 @@ SeatPlaceStep StepSeatPlace(SeatPlaceState& state, Vec3 const& head, double h, b
     SeatPlaceLimits const& limits) {
     SeatPlaceStep out;
     if (!std::isfinite(h) || !std::isfinite(head.x) || !std::isfinite(head.y) || !std::isfinite(head.z)) return out;
+    if (std::hypot(head.x, head.y) > limits.maxFlatUnits) return out;  // a stale mesh after a teleport: not his pose
     double const dt = std::isfinite(dtS) ? std::clamp(dtS, 0.0, 0.25) : 0.0;
     double const k = std::isfinite(scale) && scale > 0.0 ? scale : 1.0;
     bool const standing = state.haveStand ? h > state.standUnits - limits.upAgainUnits : h >= limits.standUnits;

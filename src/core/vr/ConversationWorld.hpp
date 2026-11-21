@@ -955,6 +955,9 @@ struct SeatPlaceLimits {
     double stillUnits = 1.5;
     double stillS = 0.4;
     double maxWaitS = 2.5;
+    // A head this far (flat) from his pawn's place is no pose of his: the mesh not yet moved after a teleport under the game's
+    // black (ME3's knock-out drink read 66 m for a tick). The step is skipped.
+    double maxFlatUnits = 120.0;
 };
 enum class SeatPhase : std::uint8_t { Standing, SittingDown, Seated, GettingUp };
 char const* Name(SeatPhase phase);

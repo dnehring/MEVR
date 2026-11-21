@@ -304,8 +304,12 @@ std::optional<Body> PlayerBody() {
 // view with him, conversation_world::BodyAwayState::headDrives): his body is the player's as on foot.
 bool OnFoot() {
     std::optional<std::uint8_t> const mode = player::GameMode(player::Controller());
-    return mode && (*mode == kGameModeOnFoot || world_ui::WristScreenUp() || conversation_world::InWorld() ||
-                       conversation_world::BodyAway().headDrives);
+    if (!mode) return false;
+    if (*mode == kGameModeOnFoot || world_ui::WristScreenUp() || conversation_world::InWorld()) return true;
+    // A seat in a held scene (research/76 section 11): the player's upper body over the seat's frame, as on foot (the head drive
+    // stands down while he sits, so without this the seated body was the animation's in a cinematic mode).
+    conversation_world::BodyAwayState const away = conversation_world::BodyAway();
+    return away.headDrives || away.seatCapture || away.seatedBody;
 }
 
 bool MenuBodyEligible(Body const& body) {

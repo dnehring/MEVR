@@ -1276,6 +1276,13 @@ void TestEyes() {
         }
         CHECK(cutAt >= 7 && cutAt <= 9 && sp.phase == cw::SeatPhase::Standing && !cw::SeatHolds(sp));
         CHECK(std::abs(s.move.y - (2.0 - 28.0) * 1.1) < 1e-9 && std::abs(s.move.z - (174.0 - 132.0) * 1.1) < 1e-9);
+        // A head read far from his place (a teleport's stale mesh) is no step at all.
+        {
+            cw::SeatPlaceState away;
+            cw::StepSeatPlace(away, {0, 0, 75}, 75.0, false, 0.05);
+            cw::SeatPlaceStep const stale = cw::StepSeatPlace(away, {6000, 0, -20}, -20.0, false, 0.05);
+            CHECK(!stale.began && away.phase == cw::SeatPhase::Standing && away.standUnits == 75.0);
+        }
         // A sit-down he stands up from before it settles moves nothing.
         cw::SeatPlaceState undo;
         cw::StepSeatPlace(undo, {0, 0, 175}, 75.0, false, 0.05);
