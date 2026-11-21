@@ -411,6 +411,13 @@ eye; no world copies with one clear), and the snapshots' depth PNGs and alignmen
 - Not yet run: the owner's headset (Quest over Link with ASW forced, Virtual Desktop SSW, VDXR DLSS-NR), with
   `[Stereo.LE1] submitDepth = 1` against 0; a drawn gun; the Mako; the sequels.
 
+**In the owner's headset (2026-11-21 10:45, players' build 0.4.0+843db889, Virtual Desktop's VDXR runtime, SSW
+always on):** `XR_KHR_composition_layer_depth enabled on the instance`, the depth swapchain 2688x2880 (two slices), every
+on-foot frame with depth (`411 of 411 frames with depth`), the frames off foot, on flat panels and in dips without, the
+range as on the fake headset (nearZ 0.1 m, round trip 0.99% at 100 m); GPU about 0.4 ms a frame at that size (resample
+0.19 ms, copies 0.22 ms). The owner: "depth looked fine, nothing out of the ordinary" (no swimming or bending silhouettes).
+Whether it improves SSW needs the same scene with `submitDepth = 0`; Link's ASW and VDXR's DLSS-NR are untried.
+
 ## 13. Still [verify]
 
 0. Which texture holds the world's depth and when (run 3: the render's end is flat; section 3.2's census and values).

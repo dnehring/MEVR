@@ -7,6 +7,10 @@
   scene with and without: Quest over Link with ASW dropping frames (near hands, gun and door frames warble less on head
   translation with depth?), Virtual Desktop's SSW, VDXR's experimental DLSS-NR. Any swimming or bending silhouettes with it
   on is a wrong range or alignment.
+  **2026-11-21 10:45, the owner, Virtual Desktop (VDXR), SSW always on:** the fake-headset check passed (research/78 runs
+  5-6); in the headset depth on "looked fine, nothing out of the ordinary" (no swimming or bending); VDXR enabled the
+  extension, 2688x2880 two-slice swapchain, every on-foot frame carried depth, ~0.4 ms GPU (resample 0.19 + copies 0.22).
+  Still open: the same scene with `submitDepth = 0` (does depth make SSW better?), Link with ASW forced, VDXR DLSS-NR.
 
 - [ ] 2026-11-12 live controller overrides (research/25 section 14): under the collapsed Advanced calibration
   group choose each hand in turn, enter Adjust live, and use only the opposite controller. Confirm the real hand
