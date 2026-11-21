@@ -250,6 +250,51 @@ to 64 cm once (the same reversal, a foot reset while the drop was at its cap). S
 (`2026-11-21_02-54-37-*` animation, `02-55-03-*` steps): the chest and both hands on the controllers fill the lower half at 60
 degrees down, the legs aren't in the picture: the look of the legs is the headset's.
 
+### 6.2 ME3 (the Citadel hub, `John_12_Vanguard_021024_46e6e39\Save_0090` after the docking officer's position 3; renderer preview; session `%LOCALAPPDATA%\MEVR\sessions\20261121-025554-007-LE3-step1-le3`, run `m3-025952`)
+
+| phase | `animation`: one stance at most | `steps`: one stance at most | `steps`: the ankle's highest over the floor |
+|---|---|---|---|
+| walk out and back (167 u/s) | 116 / 92 cm | 13 / 5.2 cm | **68** / 25 cm |
+| run out and back (400 u/s) | 183 / 149 cm | 5.4 / 4.5 cm | **68 / 71** cm |
+| a real step 0.3 m | 23 / 23 cm, no lift-off | 0.7 / 0.8 cm, 2 lift-offs each | 6 / 19 cm |
+| the stick's turn, 3 s | 50 / 41 cm, no lift-off | 0.8 / 3.0 cm | **70 / 63** cm |
+| strafes (222 u/s) | 65 / 80 cm | 2.2 / 3.5 cm | **70** / 29 cm |
+
+The planted feet hold on ME3 too, but **the drawn ankles rise up to 70 cm off the floor during turns, runs and strafes while the
+stepper's feet are on the floor** (a steps trace of the turn, `steps-trace-2026-11-21_03-1*`: every planted foot at the floor's
+height, swings peaking 10 units, the drop 0-14 units). So the leg is solved toward a goal that is far from where the stepper put the
+foot: the leg straight toward it (the ankles up to 101 cm from the pelvis in the run). ME2's same phases kept the ankles within 18-30 cm
+of the floor. Not found in this lane; the first suspects: the component's frame between the mod's tick and the pose (ME3's mesh may
+turn against the pawn while it turns, so the tick's world-to-component no longer holds at the write), or the goals' step correction
+(`GoalFrame`, ME3's `Camera` anchor moving in component space). Check: log the mesh's LocalToWorld at the tick and at the write, or
+send the feet in world space and convert them in the writer with the write's own LocalToWorld.
+
+### 6.3 ME1 (`tools/fake-headset-session.ps1 -BuildDir build-trilogy`, the career's quicksave; session `%LOCALAPPDATA%\MEVR\sessions\2026-11-21_03-04-41-step1-le1`, saves 28 unchanged)
+
+| phase | `animation`: one stance at most | `steps`: one stance at most, lift-offs |
+|---|---|---|
+| walk out and back (167-197 u/s) | 114 / 65 cm | 1.9 / 24.5 cm (the right's across the turn-around), 5 + 7 |
+| run out and back (400 u/s) | 78 / 64 cm | 30 / 16 cm, 6 + 6; **the left ankle up to 66 cm high once** (ME3's anomaly, rarer) |
+| a real step 0.3 m | 23 / 27 cm, no lift-off | **one lift-off each** (the low 6 cm step's 30 cm counts as "down" at the 3 cm mark) |
+| the stick's turn | 29 / 39 cm, no lift-off | 2.8 / 3.4 cm, 5 + 6 lift-offs (the shuffle) |
+
+**ME1 unchanged by default:** with `[Body] baseMovingLegs` absent (`animation`), `FillSteps` returns before touching the request.
+The LE1 mod objects against this lane's base build (2a57c752, non-debug sections, `.chks64` left out): 148 identical, 6 differ
+(`ArmIk`, `BasePose`, `BodyBase`, `BonePose`: this lane's code; `Mod`: the Request's size through BonePose.hpp; `CameraProbe`: the
+trace's world columns, a tool), `Stepping` new. Host objects: identical but the build stamps (`CrashBreadcrumbs`, `Halcyon`:
+`__DATE__`/`__TIME__`; `Entry`, `MainMenuSettings`: the commit). ME1's regression set was not run: no default changes on any game.
+
 ## 7. Left
 
-(Filled in at the end of the lane.)
+- **ME3's (and once ME1's) high ankles** (section 6.2): the drawn leg reaching for a goal far from the stepper's foot during turns,
+  runs and strafes. Find the frame mismatch first; until then the option looks wrong on ME3 in exactly the moments a player compares.
+- **The hips' drop** (section 6.1): up to 15 cm at a walk's double support (straight base legs). Alternatives if the headset finds it
+  too crouched: a shorter stride (`stepBaseM`/`stepPerMps`), the pelvis turning with the stepping leg (a person's pelvic rotation
+  adds reach), or a slightly bent standing frame for the steps.
+- **The snapshots don't show the legs**: at 60 degrees down the chest and the hands fill the picture (`--hands chest`); a look down
+  at 80 degrees with the hands at the sides (no controllers: Q6's arms) would.
+- **`--feet`'s stance boundary** counts the first 3 cm of a toe-off and a low settle step as "down", and a reversal's reset as one
+  long stance: read the per-tick trace (`mevr body base steps trace`) before trusting one number.
+- Not done: held scenes (the scene's standing legs take precedence; the stepper waits), seats, ladders, the Mako; the swing's
+  ground clearance against steps and stairs (only the landing is traced).
+- The owner's comparison in the headset (notes/headset-checklist.md section 2).
