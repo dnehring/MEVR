@@ -32,10 +32,12 @@ param(
 $ErrorActionPreference = 'Continue'
 $repo = Split-Path -Parent $PSScriptRoot
 Set-Location $repo
-$game = 'C:\Program Files (x86)\Steam\steamapps\common\Mass Effect Legendary Edition\Game\ME1'
-$asi = Join-Path $game 'Binaries\Win64\ASI'
+# The game folder (named so that a dot-sourced run script, which shares this scope, cannot replace it: a run script's
+# $game = Get-Process ... once made the restore copy the sequels' inis over settings.ini, 2026-11-21).
+$script:SessionGameDir = 'C:\Program Files (x86)\Steam\steamapps\common\Mass Effect Legendary Edition\Game\ME1'
+$asi = Join-Path $script:SessionGameDir 'Binaries\Win64\ASI'
 $saves = Join-Path $env:USERPROFILE 'Documents\BioWare\Mass Effect Legendary Edition\Save\ME1'
-$log = Join-Path $game 'Binaries\Win64\Logs\LE1MEVR.log'
+$log = Join-Path $script:SessionGameDir 'Binaries\Win64\Logs\LE1MEVR.log'
 
 function Say([string]$text) { Write-Output ("{0} {1}" -f (Get-Date -Format HH:mm:ss), $text) }
 
@@ -106,7 +108,9 @@ function Put-Back([string]$session) {
     $sequelInis = Join-Path $session 'backup\sequels'
     foreach ($pair in @(@('ME2', 'LE2'), @('ME3', 'LE3'))) {
         $kept = Join-Path $sequelInis "$($pair[1])MEVR.ini"
-        $live = Join-Path (Split-Path -Parent $game) ("{0}\Binaries\Win64\ASI\{1}MEVR.ini" -f $pair[0], $pair[1])
+        $live = $null
+        try { $live = Join-Path (Split-Path -Parent $script:SessionGameDir) ("{0}\Binaries\Win64\ASI\{1}MEVR.ini" -f $pair[0], $pair[1]) -ErrorAction Stop } catch {}
+        if (-not $live -or -not $live.EndsWith("$($pair[1])MEVR.ini")) { Say "ini NOT restored: $($pair[1])MEVR.ini (no destination)"; continue }
         if ((Test-Path -LiteralPath $kept) -and (-not (Test-Path -LiteralPath $live) -or (Get-FileHash -LiteralPath $live).Hash -ne (Get-FileHash -LiteralPath $kept).Hash)) {
             Copy-Item -LiteralPath $kept -Destination $live -Force; Say "ini restored: $($pair[1])MEVR.ini"
         }
@@ -133,7 +137,7 @@ if (-not $NoDeploy) {
     if (-not $?) { throw "the deploy failed: $(Join-Path $Session 'deploy.log')" }
 }
 Say ('the ASI in the game: ' + (Get-Item (Join-Path $asi 'LE1MEVR.asi')).VersionInfo.ProductVersion)
-$mono = -not (Test-Path (Join-Path $game 'Binaries\Win64\ASI\LE1MEVR.modpath'))
+$mono = -not (Test-Path (Join-Path $script:SessionGameDir 'Binaries\Win64\ASI\LE1MEVR.modpath'))
 if ($mono -and -not (Select-String -Path (Join-Path $asi 'LE1MEVR.ini') -Pattern '^\s*requests\s*=\s*1' -Quiet)) {
     throw 'the players'' build reads no console requests without [Debug] requests = 1 in ASI\LE1MEVR.ini: add it, or deploy the development build'
 }
@@ -153,7 +157,7 @@ else { Set-Content -LiteralPath (Join-Path $localKept 'no-settings-taken.txt') -
 $sequelInis = Join-Path $Session 'backup\sequels'
 New-Item -ItemType Directory -Force $sequelInis | Out-Null
 foreach ($pair in @(@('ME2', 'LE2'), @('ME3', 'LE3'))) {
-    $file = Join-Path (Split-Path -Parent $game) ("{0}\Binaries\Win64\ASI\{1}MEVR.ini" -f $pair[0], $pair[1])
+    $file = Join-Path (Split-Path -Parent $script:SessionGameDir) ("{0}\Binaries\Win64\ASI\{1}MEVR.ini" -f $pair[0], $pair[1])
     if (Test-Path -LiteralPath $file) { Copy-Item -LiteralPath $file -Destination (Join-Path $sequelInis "$($pair[1])MEVR.ini") -Force }
 }
 if ($CalibrationKey) {
