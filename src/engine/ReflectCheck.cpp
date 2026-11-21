@@ -4686,6 +4686,7 @@ void CheckSequelConversationLooks() {
 // game/SceneAction (research/75-scene-actions.md): the held matinee's place and its keys, the world prop's group by name.
 void CheckSceneActions() {
     CheckField("Engine.SeqAct_Interp", "Position", SDK_FIELD(USeqAct_Interp, Position));
+    CheckField("Engine.SeqAct_Interp", "PlayRate", SDK_FIELD(USeqAct_Interp, PlayRate));
     CheckFunction("Engine.SeqAct_Interp.SetPosition");
     PARAM(USeqAct_Interp_execSetPosition_Parms, "Engine.SeqAct_Interp.SetPosition", NewPosition);
     PARAM(USeqAct_Interp_execSetPosition_Parms, "Engine.SeqAct_Interp.SetPosition", bJump);

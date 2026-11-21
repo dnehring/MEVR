@@ -16,6 +16,7 @@
 #include "engine/Skeleton.hpp"
 #include "engine/XrToUnreal.hpp"
 #include "game/Player.hpp"
+#include "game/ViewAnchor.hpp"
 #include "ue3/Handles.hpp"
 #include "ue3/Params.hpp"
 #include "ue3/Runtime.hpp"
@@ -50,6 +51,9 @@ struct SceneFacts {
 };
 SceneFacts AdapterScene();
 sa::Game AdapterGame();
+// Whether SeqAct_Interp.SetPosition moves this game's matinees (ME3's scene-group ones: no, and a seek there stopped one without its
+// Completed output, leaving the game in the cinematic mode: never call it there); else the matinee is played through fast.
+bool AdapterSeeks();
 
 } // namespace
 } // namespace mevr::game::scene_action
@@ -101,6 +105,12 @@ ue3::ClassRef gSeqInterpClass{"Engine.SeqAct_Interp", ue3::kEveryGame};
 ue3::FieldRef gPaused{"Engine.SeqAct_Interp", "bPaused", ue3::kEveryGame};
 ue3::FieldRef gPlaying{"Engine.SeqAct_Interp", "bIsPlaying", ue3::kEveryGame};
 ue3::FieldRef gPosition{"Engine.SeqAct_Interp", "Position", ue3::kEveryGame};
+ue3::FieldRef gPlayRate{"Engine.SeqAct_Interp", "PlayRate", ue3::kEveryGame};
+// ME3's matinees with scene groups (SFXSceneGroup shots, Purgatory's drink) play through the scene shop's native data
+// (SeqAct_Interp.m_pSFXSceneDataInst): their Position stays 0 and SetPosition does nothing (measured 2026-11-20), but bPaused and
+// PlayRate hold. There the matinee is played through to a key fast instead: PlayRate kFastRate until our own count of its time
+// passes the key (research/75 section 7).
+constexpr float kFastRate = 8.0f;
 ue3::FieldRef gGroupInst{"Engine.SeqAct_Interp", "GroupInst", ue3::kEveryGame};
 ue3::FieldRef gInstGroup{"Engine.InterpGroupInst", "Group", ue3::kEveryGame};
 ue3::FieldRef gInstActor{"Engine.InterpGroupInst", "GroupActor", ue3::kEveryGame};
@@ -128,6 +138,12 @@ struct Action {
     bool swapped = false;         // the drink done with the matinee's own hand prop (the right hand)
     bool effectAtPutDown = false; // the left hand drank: the matinee goes through its effect at the put-down
     sa::State core;
+    double estimate = 0.0;        // our own count of the matinee's time (ME3's Position stays 0)
+    bool fast = false;            // played through fast to `fastTarget` (kFastRate), then held or played on
+    float fastTarget = 0.0f;
+    bool fastThenPlay = false;
+    float rateWas = 1.0f;
+    bool homeAfterEquip = false;  // the carried prop goes home once the matinee hid it (its equip key passed)
     std::uint64_t startMs = 0;
     std::uint32_t cutSeen = 0;
     std::uint64_t cutMs = 0;
@@ -135,6 +151,8 @@ struct Action {
     std::string lastWhy;
 };
 Action gA;
+SceneFacts gLastScene;             // the last tick's (the console's `where`)
+char const* gFrameSource = "none";  // where the tick's frame came from (the records')
 std::uint32_t gDeclinedScene = 0;  // a scene whose matinee was looked at and is not an action's (too late, none)
 std::uint64_t gScanMs = 0;
 unsigned gOffers = 0, gDrinks = 0, gCancels = 0, gPutBacks = 0;
@@ -241,7 +259,7 @@ bool PlaceActor(ue3::Object* actor, ik::Vec3 const& at, ue3::Rotator const& rot)
     turn.Set("NewRotation", rot);
     ue3::runtime::Call(actor, setRotation, turn);
     write_journal::Wrote("SceneAction.prop", actor, 0);
-    return move.Return<bool>().value_or(false);
+    return move.ReturnBool().value_or(false);
 }
 
 void PutPropHome(char const* why) {
@@ -269,22 +287,73 @@ bool Pause(bool paused) {
 
 // The matinee played through to `t` (not a jump: the tracks' keys between fire, the props equip and unequip, the visibility
 // and event tracks act), still held where it was unless resumed after.
-bool PlayTo(float t, char const* why) {
+bool SetRate(ue3::Object* seq, float rate) {
+    float* const r = gPlayRate.In<float>(seq);
+    if (r == nullptr) return false;
+    *r = rate;
+    write_journal::Wrote("SceneAction.playRate", r, sizeof(float));
+    return true;
+}
+
+// `thenPlay`: resumed after (else held there). Where SetPosition doesn't move it (ME3's scene-group matinees), played fast instead.
+bool PlayTo(float t, char const* why, bool thenPlay) {
     ue3::Object* const seq = gA.matinee.Live();
     ue3::Function* const set = gSetPosition.Get();
-    if (seq == nullptr || set == nullptr) {
-        log::Warn("scene action: can't move the matinee to {:.2f} s ({}): {}", t, why, set == nullptr ? "no SeqAct_Interp.SetPosition" : "gone");
+    if (seq == nullptr) {
+        log::Warn("scene action: can't move the matinee to {:.2f} s ({}): it is gone", t, why);
         return false;
     }
     float const was = gPosition.Read<float>(seq).value_or(-1.0f);
-    ue3::Params p(ue3::runtime::Get(), set);
-    p.Set("NewPosition", t);
-    p.SetBool("bJump", false);
-    ue3::runtime::Call(seq, set, p);
-    write_journal::Wrote("SceneAction.matinee", seq, 0);
-    log::Info("scene action: the matinee played through from {:.2f} to {:.2f} s ({}): now at {:.2f} s", was, t, why,
-        gPosition.Read<float>(seq).value_or(-1.0f));
+    bool called = false;
+    if (set != nullptr && AdapterSeeks()) {
+        ue3::Params p(ue3::runtime::Get(), set);
+        called = p.Set("NewPosition", t) && p.SetBool("bJump", false) && ue3::runtime::Call(seq, set, p);
+        write_journal::Wrote("SceneAction.matinee", seq, 0);
+    }
+    float const now = gPosition.Read<float>(seq).value_or(-1.0f);
+    if (called && std::abs(now - t) < 0.05f) {
+        gA.estimate = t;
+        log::Info("scene action: the matinee played through from {:.2f} to {:.2f} s ({})", was, t, why);
+        if (thenPlay) Pause(false);
+        return true;
+    }
+    if (static_cast<double>(t) <= gA.estimate) {
+        if (thenPlay) Pause(false);
+        return true;
+    }
+    gA.rateWas = gPlayRate.Read<float>(seq).value_or(1.0f);
+    if (!(gA.rateWas > 0.0f) || gA.rateWas > 4.0f) gA.rateWas = 1.0f;
+    if (!SetRate(seq, kFastRate)) {
+        log::Warn("scene action: can't play the matinee to {:.2f} s ({}): no SetPosition and no PlayRate", t, why);
+        if (thenPlay) Pause(false);
+        return false;
+    }
+    gA.fast = true;
+    gA.fastTarget = t;
+    gA.fastThenPlay = thenPlay;
+    Pause(false);
+    log::Info("scene action: the matinee doesn't take SetPosition (its place stays {:.2f} s): played through fast ({:.0f}x) from {:.2f} to "
+              "{:.2f} s ({})", now, kFastRate, gA.estimate, t, why);
     return true;
+}
+
+// Each tick: our count of the matinee's time; a fast play-through ended at its key (held there, or played on at its own rate).
+void StepMatineeTime(double dt) {
+    ue3::Object* const seq = gA.matinee.Live();
+    if (seq == nullptr) return;
+    bool const paused = gPaused.ReadBool(seq).value_or(true);
+    if (!paused && gPlaying.ReadBool(seq).value_or(false)) gA.estimate += dt * gPlayRate.Read<float>(seq).value_or(1.0f);
+    if (gA.homeAfterEquip && gA.estimate >= static_cast<double>(gA.row->equip) + 0.05) {
+        gA.homeAfterEquip = false;
+        PutPropHome("hidden by the matinee: its own glass is in his hand");
+    }
+    if (gA.fast && gA.estimate >= static_cast<double>(gA.fastTarget)) {
+        gA.fast = false;
+        SetRate(seq, gA.rateWas);
+        if (!gA.fastThenPlay) Pause(true);
+        log::Info("scene action: the matinee reached {:.2f} s (our count {:.2f} s): {}", gA.fastTarget, gA.estimate,
+            gA.fastThenPlay ? "it plays on at its own rate" : "held there");
+    }
 }
 
 // The world prop of the row: the matinee's group of that name, its actor.
@@ -354,6 +423,7 @@ void TryClaim(SceneFacts const& scene, sa::Game game) {
             return;
         }
         gA.heldAt = gPosition.Read<float>(o).value_or(0.0f);
+        gA.estimate = gA.heldAt;
         FindProp(o);
         sa::Begin(gA.core);
         ++gOffers;
@@ -386,7 +456,12 @@ void Forget(char const* why) {
 
 // Everything the action changed, put back as the game expects: the prop home, the matinee going on where it is.
 void Restore(char const* why) {
+    gA.homeAfterEquip = false;
     PutPropHome(why);
+    if (gA.fast) {
+        gA.fast = false;
+        if (ue3::Object* const seq = gA.matinee.Live()) SetRate(seq, gA.rateWas);
+    }
     if (gA.pausedByUs) Pause(false);
 }
 
@@ -395,7 +470,18 @@ void Restore(char const* why) {
 void Tick(double /*deltaSeconds*/, Link const& link) {
     if (!ue3::runtime::Up()) return;
     RefreshSettings();
-    SceneFacts const scene = AdapterScene();
+    SceneFacts scene = AdapterScene();
+    // The held view's frame, else the view anchor's (arm IK's own): ME3's host publishes no valid view while a held matinee
+    // keeps the gameplay camera in the cinematic mode (research/75 section 7), and arm IK still poses the hands then.
+    gFrameSource = scene.frameValid ? "the held view" : "none";
+    if (!scene.frameValid && scene.held) {
+        if (auto const anchor = view_anchor::Current()) {
+            scene.frame = *anchor;
+            scene.frameValid = true;
+            gFrameSource = "the view anchor";
+        }
+    }
+    gLastScene = scene;
     sa::Game const game = AdapterGame();
     std::uint64_t const now = GetTickCount64();
     if (gA.row == nullptr) {
@@ -504,9 +590,9 @@ void Tick(double /*deltaSeconds*/, Link const& link) {
         if (step.hand == 1 && gA.row->equip > 0.0f) {
             // The right hand is the matinee's: the game's own effect plays (its hand prop equipped and emptied, the bar's glass
             // hidden by its visibility track), the glass in his hand now the matinee's.
-            PlayTo(gA.row->effect + 0.02f, "the drink's effect");
+            gA.homeAfterEquip = gA.carrying;  // the carried glass rides the hand until the matinee hides it (its equip key)
+            PlayTo(gA.row->effect + 0.02f, "the drink's effect", false);
             gA.swapped = true;
-            PutPropHome("hidden by the matinee: its own glass is in his hand");
         } else {
             gA.effectAtPutDown = true;  // the left hand keeps the world prop; the effect plays at the put-down
             log::Info("scene action: the left hand drank: the {} stays in it, the game's effect at the put-down", gA.propName);
@@ -514,9 +600,10 @@ void Tick(double /*deltaSeconds*/, Link const& link) {
         break;
     }
     case sa::Change::PutDown:
+        gA.homeAfterEquip = false;
         PutPropHome("put down");
-        PlayTo(std::max(gA.row->putDown + 0.05f, gA.row->effect + 0.02f), gA.effectAtPutDown ? "the effect and the put-down" : "the put-down");
-        Pause(false);
+        PlayTo(std::max(gA.row->putDown + 0.05f, gA.row->effect + 0.02f), gA.effectAtPutDown ? "the effect and the put-down" : "the put-down",
+            true);
         log::Info("scene action: put down ({}): the matinee runs on to its end, the game's own from here", step.why);
         break;
     case sa::Change::Cancelled:
@@ -531,6 +618,7 @@ void Tick(double /*deltaSeconds*/, Link const& link) {
     default:
         break;
     }
+    StepMatineeTime(f.dtS);
     // Carried: the world prop on the hand, each tick.
     if (gA.carrying && carried && prop != nullptr) {
         // (SetLocation's answer is logged once if false: a static actor can't move, and the grab carries nothing visible.)
@@ -541,8 +629,9 @@ void Tick(double /*deltaSeconds*/, Link const& link) {
         }
         gA.moved = true;
     }
-    // Over: the matinee went on and ended, or the scene moved on.
-    if ((gA.core.phase == sa::Phase::Finished || gA.core.phase == sa::Phase::Cancelled) && (!playing || scene.serial != gA.scene)) {
+    // Over: the matinee went on and ended, or the scene moved on (the core went back to idle when the scene ended after a cancel).
+    if (gA.core.phase == sa::Phase::Idle ||
+        ((gA.core.phase == sa::Phase::Finished || gA.core.phase == sa::Phase::Cancelled) && (!playing || scene.serial != gA.scene))) {
         Forget(!playing ? "the matinee ended" : "another scene");
     }
 }
@@ -568,11 +657,11 @@ std::string Json() {
     ue3::Object* const seq = gA.matinee.Live();
     return std::format("{{\"kind\": \"{}\", \"matinee\": \"{}.{}\", \"phase\": \"{}\", \"hand\": {}, \"heldAt\": {:.2f}, \"position\": {}, "
                        "\"handToPropM\": [{}, {}], \"propToMouthM\": {}, \"tiltDeg\": {:.1f}, \"offerS\": {:.2f}, \"mouthS\": {:.2f}, "
-                       "\"carrying\": {}, \"swapped\": {}, \"grabs\": {}, \"putBacks\": {}}}",
+                       "\"carrying\": {}, \"swapped\": {}, \"grabs\": {}, \"putBacks\": {}, \"frame\": \"{}\"}}",
         sa::Name(gA.row->kind), gA.row->package, gA.row->matinee, sa::Name(gA.core.phase), gA.core.hand, gA.heldAt,
         seq != nullptr ? num(gPosition.Read<float>(seq).value_or(NAN)) : std::string("null"), num(gA.core.handToPropM[0]),
         num(gA.core.handToPropM[1]), num(gA.core.propToMouthM), gA.core.tiltDeg, gA.core.offerS, gA.core.mouthS,
-        gA.carrying ? "true" : "false", gA.swapped ? "true" : "false", gA.core.grabs, gA.core.putBacks);
+        gA.carrying ? "true" : "false", gA.swapped ? "true" : "false", gA.core.grabs, gA.core.putBacks, gFrameSource);
 }
 
 std::string Console(std::string_view args) {
@@ -614,6 +703,52 @@ std::string Console(std::string_view args) {
         gDeclinedScene = 0;
         return std::format("scene action: the next scene whose matinee is a {} row of the table is offered even if it is off", sa::Name(kind));
     }
+    if (verb == "where") {
+        // The prop and the mouth in the player's tracking space (metres, OpenXR axes): for a recording that reaches for the prop
+        // and brings it to the mouth (tools/make-action-recording.py --prop/--mouth).
+        if (!gLastScene.frameValid) return "scene action: no held view (no frame)";
+        auto const tracking = [](engine::UnrealVector const& w) {
+            XrVector3f const t = engine::ToTracking(gLastScene.frame, w);
+            return std::format("{:.3f},{:.3f},{:.3f}", t.x, t.y, t.z);
+        };
+        engine::Basis const head = engine::OrientationToWorld(gLastScene.frame, gLastScene.frame.head.orientation);
+        engine::UnrealVector const eyes = gLastScene.frame.headWorld;
+        engine::UnrealVector const mouth{eyes.x - head.up.x * 8.0, eyes.y - head.up.y * 8.0, eyes.z - head.up.z * 8.0};
+        std::string prop = "none";
+        if (ue3::Object* const p = gA.prop.Live()) {
+            if (auto const at = player::Location(p)) prop = tracking({at->x, at->y, at->z});
+        }
+        return std::format("scene action: prop {} mouth {} eyes {} (tracking space, metres){}", prop, tracking(mouth), tracking(eyes),
+            gA.row == nullptr ? " (no action now)" : "");
+    }
+    if (verb == "matinee" || verb == "seek") {
+        // A probe: the playing matinees of the table (their place, playing, held), and `seek <t> [jump]` moves the first one.
+        ue3::Reflection& r = ue3::runtime::Get();
+        ue3::Class* const cls = gSeqInterpClass.Get();
+        if (cls == nullptr) return "no SeqAct_Interp class";
+        std::string out;
+        for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
+            ue3::Object* const o = r.ObjectAt(i);
+            if (o == nullptr || !r.IsA(o, cls) || !r.IsAlive(o)) continue;
+            std::string const path = r.FullName(o);
+            if (sa::Find(AdapterGame(), path) == nullptr) continue;
+            if (verb == "seek" && !arg.empty()) {
+                std::string jump;
+                words >> jump;
+                ue3::Function* const set = gSetPosition.Get();
+                ue3::Params p(ue3::runtime::Get(), set);
+                bool const setT = p.Set("NewPosition", static_cast<float>(ini::Number(arg).value_or(0.0)));
+                bool const setJ = p.SetBool("bJump", jump == "jump");
+                bool const called = set != nullptr && ue3::runtime::Call(o, set, p);
+                write_journal::Wrote("SceneAction.matinee", o, 0);
+                out += std::format("\nseek {} {}: params set {} {}, called {}", arg, jump, setT, setJ, called);
+            }
+            out += std::format("\n{}: Position {:.3f}, playing {}, paused {}", path, gPosition.Read<float>(o).value_or(-1.0f),
+                gPlaying.ReadBool(o).value_or(false), gPaused.ReadBool(o).value_or(false));
+            if (verb == "seek") break;
+        }
+        return out.empty() ? std::string("no matinee of the table loaded") : out;
+    }
     if (verb == "grab") {
         gForceGrab = arg == "left" ? 0 : 1;
         return std::format("scene action: the {} hand takes the prop on the next tick", gForceGrab == 0 ? "left" : "right");
@@ -626,7 +761,7 @@ std::string Console(std::string_view args) {
         gForceCancel = true;
         return "scene action: cancelled on the next tick (the authored animation plays)";
     }
-    return "usage: mevr action [status | on | off | auto | table [all] | offer <kind> | grab [left|right] | complete | cancel]";
+    return "usage: mevr action [status | on | off | auto | table [all] | where | offer <kind> | grab [left|right] | complete | cancel]";
 }
 
 } // namespace mevr::game::scene_action

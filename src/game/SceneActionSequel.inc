@@ -21,6 +21,10 @@ SceneFacts AdapterScene() {
     return s;
 }
 
+bool AdapterSeeks() {
+    return false;  // ME3: measured (research/75 section 7); ME2: not measured, the fast play-through is safe on both
+}
+
 sa::Game AdapterGame() {
 #if defined(MEVR_GAME_LE2)
     return sa::Game::LE2;

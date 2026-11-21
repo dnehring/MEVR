@@ -1577,6 +1577,7 @@ struct Moment {
     bool frameValid = false;
     engine::TrackingFrame frame{};
     std::uint64_t blackFollowMs = 0;  // the last follow under the game's black (one dip for a walk under one black)
+    bool headOnlyFrameLogged = false;
 };
 Moment gM;
 
@@ -2391,6 +2392,17 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
     if (view.valid) {
         frame = engine::FromCameraView(engine::UnrealVector{gM.held.x, gM.held.y, gM.held.z}, engine::UnrealRotation{0, gM.facing.yaw, 0},
             {view.lookPitch, view.lookYaw, 0}, {view.offsetForward, view.offsetRight, view.offsetUp}, view.head, view.unitsPerMeter);
+    } else if (!gM.provisional && view.timeMs != 0 && now - view.timeMs < 250) {
+        // ME3's host publishes the head but no world view while a held moment's camera is still the gameplay camera in the
+        // cinematic mode (its first seconds; a scene action's held matinee throughout: research/75-scene-actions.md section 7),
+        // though it draws the held place head-tracked: the frame from the held place and the fresh head, life-size, no look.
+        frame = engine::FromCameraView(engine::UnrealVector{gM.held.x, gM.held.y, gM.held.z}, engine::UnrealRotation{0, gM.facing.yaw, 0},
+            {0, 0, 0}, {0.0f, 0.0f, 0.0f}, view.head, 100.0);
+        if (!gM.headOnlyFrameLogged) {
+            gM.headOnlyFrameLogged = true;
+            log::Info("conversation world: moment {}: the host's view is no world view yet: the held frame from the held place and the "
+                      "fresh head", gM.serial);
+        }
     }
     // The floor marker (cw::StepMarker): where Shepard's walk ends, while the player follows it.
     MarkerOut marker;
