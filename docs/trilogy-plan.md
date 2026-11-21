@@ -1176,8 +1176,9 @@ These unblock the most: almost every other entry gets smaller once they land.
   ([the gotcha](knowledge/gotchas/quit-time-fault-in-a-deleted-lock.md))
 
 #### T54 Scene actions: the player performs Shepard's scripted hand action
-- **State:** LE1 n/a (no scene; adapter wired, never acts) · LE2 built, not run · LE3 in progress (the drink runs end to end on the
-  fake headset)
+- **State:** LE1 n/a (no scene; adapter wired, never acts) · LE2 in progress (Kasumi's bar: taken, drunk, put down, the end at once;
+  the glass not moved, no surface traced; the matinee's first frame leans Shepard) · LE3 in progress (the drink, the timeout, B and the
+  knock-out end to end on the fake headset, the end at once)
 - **Lives in:** core `core/vr/SceneAction` (the phases, the mouth gesture, the lookup) and its generated table
   `core/vr/SceneActionTable.inc` (`tools/scene-actions.py` over the hands census, research/74); `game/SceneAction` with
   `SceneActionSequel.inc` / `SceneActionLe1.inc`; the sequels' moments (`game/SequelConversationWorld`: `Moment()`, a claimed
@@ -1187,8 +1188,15 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Done (lane ACT1, 2026-11-20):** the table (50 drink rows rated high, 2 enabled: Purgatory, Kasumi's bar), the core and its
   tests, the module, `mevr action`, `[SceneActions]`; ME3: offered, taken, drunk, put down by a replay; the shared black rule reads
   the script's `BioSeqAct_BlackScreen` on the sequels, so the pass-out's booth walk takes the view with him.
-- **Left:** the headset (notes/headset-checklist.md); ME2's Kasumi bar in the game; the other kinds (press, take, give, salute,
-  handshake: research/75 section 5); conversation lines (a line's pause unproven).
+- **Done (lane ACT2, 2026-11-20 night):** the owner's rule ("Shepard's animation" never plays in first person, research/75
+  section 0): no authored phase, every end (put down, B, `offerS` 20 s) the matinee played through to its end in one tick (`PlayRate`
+  1000, its `Completed` firing: the drink counts, the cinematic mode ends, the knock-out's black and booth walk); the glass on the bar
+  within reach (`reachM` 0.50, `sideM` 0.10; else the bar's edge nearest the reach), put down on the bar where the hand lets go and
+  left there; `make-action-recording.py --yaw/--pitch`. ME3: all four runs; ME2: drink, timeout, B.
+- **Left:** the headset (notes/headset-checklist.md); ME2's trace under Kasumi's glass (nothing hit, research/75 section 10) and her
+  matinee's first-frame lean (the rule's conflict, with the audit lane's moments); the owner questions research/75 section 11 (the
+  bar's edge 1.08 m away on ME3; a refused drink counts); the other kinds (press, take, give, salute, handshake: research/75 section
+  5); conversation lines (a line's pause unproven).
 
 #### T55 No authored Shepard in first person: the player's base pose (rule 33)
 - **State:** LE1 audited · LE2 audited · LE3 audited (nothing built; lane AUD1, 2026-11-20, offline)

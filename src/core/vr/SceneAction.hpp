@@ -4,6 +4,8 @@
 #include "core/ik/Ik.hpp"
 
 #include <cstdint>
+#include <functional>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -59,20 +61,25 @@ struct Settings {
     double mouthM = 0.12;         // the held prop this near the mouth (the eyes' midpoint 8 cm down) ...
     double tiltDeg = 15.0;        // ... tilted at least this much toward the face ...
     double holdS = 0.4;           // ... for this long completes the drink
-    double offerS = 20.0;         // no grab this long after the offer: the authored animation plays (0: never)
+    double offerS = 20.0;         // no grab this long after the offer: the scene ends at once, without the drink (0: never)
     double drunkS = 15.0;         // the glass held this long after the drink: put down for the player (0: never)
-    double bringM = 0.55;         // a prop standing farther from the eyes (flat) is brought this near at the offer (0: never)
+    double reachM = 0.50;         // a prop standing farther from the chest (flat) is put on its surface this near at the offer (0: never)
+    double sideM = 0.10;          // ... this far to the side of the hand that will take it (the right)
     double gripOn = 0.6;          // the grip squeezed past this ...
     double gripOff = 0.35;        // ... and let go under this
 };
 
+// The rule of the system (the owner, 2026-11-20 night: "it will be strange to ever have Shepard's animation ever take place. This is
+// a rule"; a general rule of first person): Shepard's authored animation never plays on the body the player sees. There is no
+// phase in which the matinee runs at its own rate: it is held until the player is done (or B, or the offer's timeout), then the
+// scene ends at once (Ending: the matinee played through to its end in a tick or two, its outputs firing as at a normal end, the
+// body the player's all through).
 enum class Phase : std::uint8_t {
     Idle,       // no action
-    Offer,      // the matinee held before his hand key, the prop where it stands, waiting for a grab
+    Offer,      // the matinee held before his hand key, the prop within reach, waiting for a grab
     Held,       // the prop in the player's hand (the world prop carried)
-    Done,       // the gesture completed: the matinee at its effect key (the prop the matinee's, in his hand), held until put down
-    Finished,   // put down: the matinee runs on to its end (the game's own from here)
-    Cancelled,  // B, the offer's timeout or the scene lost: the authored animation plays from where it was held
+    Done,       // the gesture completed (the drink): the prop still in the player's hand until put down
+    Ending,     // put down, B or the offer's timeout: the scene ends at once (`State::drunk` says whether the drink was taken)
 };
 std::string_view Name(Phase phase);
 
@@ -104,8 +111,8 @@ enum class Change : std::uint8_t {
     Grabbed,     // Offer -> Held (`hand`; the module carries the prop: a click)
     PutBack,     // Held -> Offer (let go away from the mouth, or the view left him: the prop back where it stood)
     Drunk,       // Held -> Done (the gesture completed: the module moves the matinee to its effect key: a pulse)
-    PutDown,     // Done -> Finished (let go, or drunkS: the module moves the matinee to the put-down key and resumes it)
-    Cancelled,   // Offer/Held -> Cancelled (`why`; the module puts the prop back and resumes the matinee where it was held)
+    PutDown,     // Done -> Ending (let go, or drunkS: the prop put down, the scene ends at once)
+    Cancelled,   // Offer/Held -> Ending without the drink (`why`: B, the timeout, the console; the scene ends at once)
     Ended,       // the scene ended under the action (a load, a screen, the mode off): the module puts back what is still there
 };
 std::string_view Name(Change change);
@@ -113,6 +120,7 @@ std::string_view Name(Change change);
 struct State {
     Phase phase = Phase::Idle;
     int hand = -1;            // the hand holding the prop (Held, Done)
+    bool drunk = false;       // the gesture completed (Ending: the end after the drink, else without it)
     bool gripDown[2] = {false, false};
     bool inRange[2] = {false, false};
     double offerS = 0.0;      // time offered without the prop in hand
@@ -143,9 +151,33 @@ Step ForceComplete(State& state);
 Step ForceCancel(State& state, std::string_view why);
 // The prop is at the mouth and tilted toward the face (the gesture's judgement, without the time).
 bool AtMouth(Vec3 prop, Vec3 mouth, Vec3 faceForward, Vec3 propUp, Settings const& settings, double* tiltDeg = nullptr);
-// The phases in which the player's arms are the controllers' (the scene's animation is not his).
+// The phases in which the player's arms are the controllers' (the scene's animation is not his): every phase but Idle.
 bool OwnsArms(Phase phase);
-// The phases in which the matinee is held by the action.
+// The phases in which the matinee is held by the action (paused: Offer, Held, Done).
 bool HoldsMatinee(Phase phase);
+// The phase in which the module plays the matinee through to its end at once (Ending).
+bool EndsAtOnce(Phase phase);
+// Whether Shepard's authored animation is shown in a phase: never (the rule above; a test walks every phase).
+bool ShowsAuthored(Phase phase);
+
+// ---- Where the prop is offered and put down (the owner, 2026-11-20 night: "placed within reach in the bar") ----------------------
+// `surfaceAt(point)`: the height of the surface under a point (the bar top; traced from a little above it down), or none.
+using SurfaceAt = std::function<std::optional<double>(Vec3 point)>;
+
+struct Placement {
+    bool move = false;      // false: the prop stays where it stands
+    Vec3 at;                // where it goes (its own height over the surface kept)
+    std::string_view how;   // for the log
+};
+
+// The offer: a prop standing farther than `reachM` (flat) from the chest (the eyes' column) goes on the surface it stands on, at
+// `reachM` from the chest, `sideM` toward `right` (the side of the hand that takes it), upright. Where that point is off the surface
+// (short of the bar's edge), the nearest point on the surface along the way to where it stands (2 cm steps), 4 cm in from the edge;
+// no surface anywhere (`homeSurface` unknown): it stays. `right`: the player's right, flat (unit).
+Placement OfferPlace(Vec3 eyes, Vec3 right, Vec3 home, std::optional<double> homeSurface, Settings const& settings,
+    SurfaceAt const& surfaceAt);
+// The put-down: where the hand let go, on the surface under it when that is the prop's own surface (within 6 cm of its height)
+// and no more than 0.35 m below the hand; else `fallback` (where it was offered).
+Placement PutDownPlace(Vec3 hand, Vec3 home, std::optional<double> homeSurface, Vec3 fallback, SurfaceAt const& surfaceAt);
 
 } // namespace mevr::vr::scene_action

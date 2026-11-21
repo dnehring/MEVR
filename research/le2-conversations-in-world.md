@@ -1261,6 +1261,15 @@ The owner's drink ("We pick it up ourselves through the model. There's no animat
 3. `Moment()` for the action's adapter; a claimed matinee is held in first person at once; the head drive's arms are the
    controllers' while an action owns them (`!scene_action::OwnsArms()`).
 
+## 16. Lane ACT2 (2026-11-20 night): the scene at once, the rule of first person
+
+The owner: Shepard's authored animation never plays on the body the player sees in first person ("This is a rule"; then "a
+general rule"). In scene actions every end (put down, B, the timeout) plays the held matinee through to its end in one tick
+(`PlayRate` 1000), its `Completed` firing as at a normal end; the glass is put on the bar within reach. The design, the runs on ME3
+and ME2 and what still conflicts with the rule in this module's moments (the authored animation under the head drive and the scene
+hands of sections 13-14 wherever no scene action acts; ME2's Kasumi bar leaning Shepard over the bar at its first frame) are in
+[research/75-scene-actions.md](75-scene-actions.md) sections 0 and 10. Nothing changed in `game/SequelConversationWorld`.
+
 ## 5. How to check ME1 is unchanged
 
 The LE1 objects of every translation unit this lane touched (Mod, ConsoleRequest, ReflectCheck, ModLoader, PadMerge,

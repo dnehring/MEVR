@@ -6,13 +6,16 @@
 #
 #   tools\le2-halcyon-run\scene-action.ps1 -Holder <you> [-Game LE2|LE3] -Start fire:<Class>:<text> [-StartInput 0] [-Fires 1]
 #       [-Mode drink|reach|none|console] [-BAt <s>] [-Seconds 30] [-Tag what] [-Before 'console line', ...] [-Stances]
+#       [-Yaw <deg right>] [-Pitch <deg down>]
 #
 # -Mode drink     the whole drink by the replayed right hand (make-action-recording.py --mode drink)
 # -Mode reach     reach and squeeze, hold, let go at the bar (the put-back), then the offer runs on
-# -Mode none      the hands at the chest, never squeezing: offerS runs out, the authored animation plays
+# -Mode none      the hands at the chest, never squeezing: offerS runs out, the scene ends at once without the drink
 # -Mode console   no replay of the grip: `mevr action grab`, `complete` and a put-down by `cancel`-free release (the console's steps)
 # -BAt <s>        the right controller's B held 0.2 s that far into the replay (the cancel test)
 # -Fires <n>      the start fired n times 1.5 s apart before the replay (ME3's first fire after the ride plays nothing)
+# -Yaw, -Pitch    the replayed head turned right and down (make-action-recording.py --yaw/--pitch): -Yaw defaults to the prop's
+#                 own direction (from `mevr action where`), -Pitch to 30, so the snapshots show the prop on the bar and the hand
 # Results: the stretch's session folder, action-<tag>-<time>\ (steer.txt, console.txt, lines.txt: `scene action:` and
 # `conversation world:` lines; the snapshots' names; findings.txt with -Stances).
 param(
@@ -27,6 +30,8 @@ param(
     [ValidatePattern('^[A-Za-z0-9_-]*$')][string]$Tag = 'action',
     [string[]]$Before = @(),
     [double[]]$ShotsAt = @(1.0, 3.6, 5.8, 9.0),
+    [double]$Yaw = [double]::NaN,
+    [double]$Pitch = 30,
     [switch]$Stances
 )
 $ErrorActionPreference = 'Stop'
@@ -96,7 +101,12 @@ try {
         Steer-Snapshot "$Tag-done"
     } elseif ($prop) {
         $rec = Join-Path $out 'action.mevrrec'
-        $made = & python (Join-Path $script:SteerRoot 'tools\make-action-recording.py') $rec --prop $prop --mouth $mouth --mode $Mode --b-at $BAt --seconds ($Seconds + 600)
+        $yawHere = $Yaw
+        if ([double]::IsNaN($yawHere)) {
+            $xyz = @($prop -split ',' | ForEach-Object { [double]$_ })
+            $yawHere = [math]::Round([math]::Atan2($xyz[0], -$xyz[2]) * 180.0 / [math]::PI, 1)
+        }
+        $made = & python (Join-Path $script:SteerRoot 'tools\make-action-recording.py') $rec --prop $prop --mouth $mouth --mode $Mode --b-at $BAt --seconds ($Seconds + 600) --yaw $yawHere --pitch $Pitch
         Steer-Note ('recording: ' + ($made -join ' '))
         $request = Write-MevrRequest 'replay.request' ((Resolve-Path -LiteralPath $rec).Path + ' inputs=1')
         $wait = (Get-Date).AddSeconds(5)
