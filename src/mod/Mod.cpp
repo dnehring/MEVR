@@ -105,6 +105,7 @@
 #include "game/ConversationExit.hpp"
 #include "game/ConversationWorld.hpp"
 #include "game/SequelConversationWorld.hpp"
+#include "game/SceneAction.hpp"
 #include "game/AuthoredMoment.hpp"
 #include "game/ConversationFlow.hpp"
 #include "game/SoundPlace.hpp"
@@ -1496,6 +1497,9 @@ void PublishStatus() {
 #if defined(MEVR_GAME_LE2)
         full += ", \"galaxyProjector\": " + game::le2_galaxy_capture::StatusJson();  // the sequels' flow (game/GalaxyProjectorFlow)
 #endif
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+        full += ", \"sceneAction\": " + game::scene_action::Json();  // research/75-scene-actions.md
+#endif
         full += ", \"handContact\": " + game::hand_contact::StatusJson();
         full += ", \"hair\": " + game::hair::StatusJson();
         full += ", \"animDriver\": " + game::anim_driver::StatusJson();
@@ -2036,6 +2040,11 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         // Its source hooks (engine/ConversationHooks) and their providers are its own: ME1's modules below don't tick here.
         EnsureConversationHooks();
         game::sequel_conversation_world::Tick(ConversationWorldLink());
+        // Scene actions (research/75): after the scene's tick, the player performs Shepard's scripted hand action in a held scene.
+        {
+            game::holsters::Link const haptics = HolsterLink();
+            game::scene_action::Tick(deltaSeconds, {haptics.haptic, haptics.hapticHz});
+        }
         // People leaving a conversation shown in the world walk away first (ME1's module with the sequels' adapter): after the
         // scene's tick, who is in it and what the eyes see (research/conversation-exits.md section 9).
         EnsureExitHook();
@@ -2221,6 +2230,7 @@ MEVR_MOD_API void MevrModShutdown() {
     game::conversation_exit::Shutdown(exiting);                   // every held removal made (before the scene module goes)
     game::conversation_world::Shutdown(ConversationWorldLink());  // the host forgets the conversation's held view
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+    game::scene_action::Shutdown();  // the matinee it held goes on, the prop it carried back where it stood
     game::sequel_conversation_world::Shutdown(ConversationWorldLink());
 #endif
     game::conversation_flow::Shutdown();                          // the conversations' ambient flags put back

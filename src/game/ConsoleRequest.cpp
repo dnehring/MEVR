@@ -6,6 +6,7 @@
 #include "game/BodyProbe.hpp"
 #include "game/ConversationWorld.hpp"
 #include "game/SequelConversationWorld.hpp"
+#include "game/SceneAction.hpp"
 #include "game/ConversationExit.hpp"
 #include "game/ConversationFlow.hpp"
 #include "game/AuthoredMoment.hpp"
@@ -2119,6 +2120,11 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
         if (rest.rfind("world", 0) == 0) rest = rest.substr(5);
         return sequel_conversation_world::Console(rest);  // `mevr convo [world] [on|off|auto]`: the sequels' module (T49)
     }
+    if (verb == "action") {
+        std::string rest;
+        std::getline(words, rest);
+        return scene_action::Console(rest);  // `mevr action ...`: scene actions (research/75-scene-actions.md)
+    }
 #endif
     if (verb == "load") return LoadSave(ue3::runtime::GameEngine(), words);
     if (verb == "savedesc") return CurrentSave(ue3::runtime::GameEngine());
@@ -2330,6 +2336,11 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
         if (rest.rfind("exit", 0) == 0) return conversation_exit::Command(rest.substr(4));  // `mevr convo exit ...` (every game)
         if (rest.rfind("world", 0) == 0) rest = rest.substr(5);
         return sequel_conversation_world::Console(rest);  // `mevr convo [world] [on|off|auto]`: the sequels' module (T49)
+    }
+    if (verb == "action") {
+        std::string rest;
+        std::getline(words, rest);
+        return scene_action::Console(rest);  // `mevr action ...`: scene actions (research/75-scene-actions.md)
     }
     if (verb == "instances") {
         return InstancesLe2(words);  // a scene's Kismet start, for the cinema screen's checks (research/le2-cinema.md)

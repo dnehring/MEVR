@@ -453,6 +453,9 @@ set(MEVR_MOD_SOURCES
     src/core/vr/ConversationWorld.hpp
     src/core/vr/ConversationExit.cpp
     src/core/vr/ConversationExit.hpp
+    src/core/vr/SceneAction.cpp
+    src/core/vr/SceneAction.hpp
+    src/core/vr/SceneActionTable.inc
     src/core/vr/SoundPlace.cpp
     src/core/vr/SoundPlace.hpp
     src/core/vr/OmniRail.cpp
@@ -673,6 +676,10 @@ set(MEVR_MOD_SOURCES
     src/game/ConversationExit.hpp
     src/game/SequelConversationWorld.cpp
     src/game/SequelConversationWorld.hpp
+    src/game/SceneAction.cpp
+    src/game/SceneAction.hpp
+    src/game/SceneActionSequel.inc
+    src/game/SceneActionLe1.inc
     src/game/ConversationFlow.cpp
     src/game/ConversationFlow.hpp
     src/game/SoundPlace.cpp
@@ -1544,6 +1551,7 @@ if (MEVR_BUILD_TESTS)
         tests/EyesInBodyTests.cpp
         tests/HeadDriveTests.cpp
         tests/SceneHandsTests.cpp
+        tests/SceneActionTests.cpp
         tests/CrouchAnchorTests.cpp
         tests/ReplayFloorTests.cpp
         tests/BodySlotsSeatedTests.cpp
@@ -1688,6 +1696,7 @@ if (MEVR_BUILD_TESTS)
         src/core/vr/WorldUi.cpp
         src/core/vr/ConversationWorld.cpp
         src/core/vr/ConversationExit.cpp
+        src/core/vr/SceneAction.cpp
         src/core/vr/SoundPlace.cpp
         src/core/vr/OmniRail.cpp
         src/core/vr/OmniPad.cpp
@@ -1888,6 +1897,7 @@ if (MEVR_BUILD_TESTS)
         # The hands census's rule (tools/hands-census.py, research/74): which scripted scenes have Shepard's hands acting, over
         # synthetic scenes.
         add_test(NAME mevr-hands-census COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/HandsCensusTests.py)
+        add_test(NAME mevr-scene-action-table COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneActionTableTests.py)
         # The rules over first-person scenes' stance records (tools/scene_audit.py, research/69 "Auditing scenes by rule").
         add_test(NAME mevr-scene-audit COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneAuditTests.py)
         # The known bad signs in a play session's log (tools/session-judge.py, lane SMOKE), over synthetic lines in the mod's wording.

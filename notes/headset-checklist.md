@@ -933,6 +933,14 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
       about half a second and go back down the same way, no jump) and the glass sits just below your eyes; at the pick-up his arms
       stretch toward the bar but stop short of the glass (0.8-0.9 m: the animation leans over the bar). Say whether that gap
       bothers you. The same on ME2 at Kasumi's bar (the Normandy's observation lounge).
+- [ ] ME3, Purgatory's drink: **you pick up the glass and drink it yourself** (lane ACT1, research/75; first person in scenes on):
+      use the bar; the scene waits with the glass standing on the bar and your own arms on the controllers. Reach for the glass
+      (a light tick when your hand is close), squeeze the grip (a click), bring it to your lips tipped toward you and hold it about
+      half a second (a pulse), then lower it and let go: the scene plays on to its end. Say: is the glass easy to find and reach
+      (grabM 0.10 m), does it sit right in the hand (no jump at the grab, or at the sip when the game's own glass takes over),
+      does the sip trigger naturally (mouthM 0.12 m, tilt 15 degrees, holdS 0.4 s), how the rest of the scene after the put-down
+      feels, and whether the 20 s before the authored drink plays (offerS) is right. B anywhere lets Shepard drink as before.
+      On the fourth drink in a row the screen goes black and you wake with Shepard in the booth (the view goes with him).
 - [ ] ME1, any first-person conversation or scripted walk (research/69 item 45): Shepard's body stays under you while the scene
       animates him (no head or back in front of your eyes); a scene that bends him far shows no body rather than his back.
 - [ ] ME2 and ME3 (section 10.2): the speaker's line under their face (legible, not inside their body) and the dialogue wheel in

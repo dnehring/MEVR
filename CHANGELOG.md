@@ -7,6 +7,12 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **First-person scenes (experimental): take the drink yourself.** At Purgatory's bar on Mass Effect 3 the scene waits with the
+  glass on the bar in front of you: squeeze a grip with your hand at the glass to pick it up, bring it to your lips tipped toward
+  you and hold it there a moment, then put it down; the rest of the scene is the game's own. B, or 20 s without picking it up, lets
+  Shepard drink as before. Kasumi's bar on Mass Effect 2 uses the same rules (not yet tried in the game).
+- **First-person scenes (experimental): passing out takes you with Shepard.** When a script's black screen moves him (Purgatory's
+  fourth drink walks him to a booth), your view goes with him instead of staying at the bar.
 - **First-person scenes (experimental): Shepard drinks to your mouth.** In a scene where your head drives Shepard's (a drink at
   a bar), his arms still play the scene: he picks up the glass and brings it to his mouth, which is now at your eyes (Purgatory's
   bar on Mass Effect 3, Kasumi's bar on Mass Effect 2). Before, the glass went to where the animation had leaned his head, a

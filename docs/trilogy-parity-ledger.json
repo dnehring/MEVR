@@ -166,6 +166,7 @@
     "game/PowerWheel",
     "game/Reflections",
     "game/Reload",
+    "game/SceneAction",
     "game/SceneCaptureRig",
     "game/SceneWaits",
     "game/ScopeCapture",
@@ -437,6 +438,7 @@
     "game/PowerWheel",
     "game/Reflections",
     "game/Reload",
+    "game/SceneAction",
     "game/SceneCaptureRig",
     "game/SceneWaits",
     "game/ScopeCapture",
@@ -711,6 +713,7 @@
     "game/PowerWheel",
     "game/Reflections",
     "game/Reload",
+    "game/SceneAction",
     "game/SceneCaptureRig",
     "game/SceneWaits",
     "game/ScopeCapture",
@@ -2829,6 +2832,29 @@
     }
    },
    "namespace": "game::reload"
+  },
+  "game/SceneAction": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::scene_action"
   },
   "game/SceneCaptureRig": {
    "games": {

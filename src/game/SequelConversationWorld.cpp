@@ -32,6 +32,7 @@
 #include "engine/Skeleton.hpp"
 #include "engine/XrToUnreal.hpp"
 #include "game/Player.hpp"
+#include "game/SceneAction.hpp"
 #include "game/SceneWaits.hpp"
 #include "game/ViewAnchor.hpp"
 #include "ue3/Handles.hpp"
@@ -341,7 +342,23 @@ ue3::FieldRef gActorBase{"Engine.Actor", "Base", ue3::kEveryGame};
 // BioSFHandler_BlackScreen) is not read on the sequels yet (research/le2-conversations-in-world.md 7.6).
 ue3::FieldRef gCameraEnableFading{"Engine.Camera", "bEnableFading", ue3::kEveryGame};
 ue3::FieldRef gCameraFadeAmount{"Engine.Camera", "FadeAmount", ue3::kEveryGame};
-std::uint64_t gBlackMs = 0;  // the last camera update with the fade half black or more
+std::uint64_t gBlackMs = 0;  // the last camera update with the fade half black or more (or the script's black screen going on)
+// The script's GUI black screen (ME1's UnderGameBlack, its black-screen half; research/75-scene-actions.md section 6): ME3's
+// Purgatory booth walk goes under a BioSeqAct_BlackScreen, not a camera fade, so the black move never acted there (the view
+// stayed at the bar, 18.9 m from his body). Its action turning black on (0) or fading to black (2) counts as the game's black
+// from that instant, as ME1's game/AuthoredMoment counts it (gBlackOnMs).
+ue3::FunctionRef gScriptBlackScreen{"SFXGame.BioSeqAct_BlackScreen.Activated", ue3::kEveryGame};
+ue3::FieldRef gScriptBlackAction{"SFXGame.BioSeqAct_BlackScreen", "m_eBlackScreenAction", ue3::kEveryGame};
+unsigned gScriptBlacks = 0;
+void OnScriptBlackScreen(ue3::Object* context, ue3::Function*, void*, void*) {
+    int const action = context != nullptr ? static_cast<int>(gScriptBlackAction.Read<std::uint8_t>(context).value_or(255)) : 255;
+    if (action != 0 && action != 2) return;
+    gBlackMs = GetTickCount64();
+    if (gScriptBlacks++ < 20) {
+        log::Info("conversation world: the script's black screen ({}, action {}): the game's black from now (ME1's UnderGameBlack)",
+            context != nullptr ? ue3::runtime::FullName(context) : std::string("?"), action);
+    }
+}
 struct Ride {
     ue3::Object* base = nullptr;
     ue3::Vector at{};
@@ -1555,6 +1572,12 @@ struct Moment {
     // while the view is with him (his pawn shown, within 0.4 m), a sit takes the view down with his head and up again.
     cw::SeatState seat;
     std::uint64_t seatMs = 0;
+    // For game/SceneAction (Moment()): the view with him this tick, the held view's frame.
+    bool withHim = false;
+    bool frameValid = false;
+    engine::TrackingFrame frame{};
+    std::uint64_t blackFollowMs = 0;  // the last follow under the game's black (one dip for a walk under one black)
+    bool headOnlyFrameLogged = false;
 };
 Moment gM;
 
@@ -1754,14 +1777,14 @@ std::string WriteStance(std::string const& tag, bool moment) {
         "{{\"game\": \"" MEVR_GAME_NAME_A "\", \"conversation\": \"{}\", \"number\": {}, \"tag\": \"{}\", \"seconds\": {:.1f}, "
         "\"staged\": false, \"opening\": \"{}\", \"entry\": {}, \"line\": \"\", \"unitsPerMeter\": 100, \"walkAlong\": null, \"cut\": {},\n"
         "\"player\": {{\"at\": {}, \"yaw\": {:.0f}, \"eyes\": {}, \"eyesDrawn\": {}, \"bodyFromEyesM\": {}, \"detached\": {}, "
-        "\"bodyHiddenBy\": {}, \"headDrive\": {}, \"armsScene\": {}, \"sceneHands\": {}, \"turnedDeg\": {:.0f}, \"boundary\": {}, \"boundaryM\": {:.2f}, \"floor\": {:.0f}, \"eyesTarget\": {}, \"sceneWants\": {}, "
+        "\"bodyHiddenBy\": {}, \"headDrive\": {}, \"armsScene\": {}, \"sceneHands\": {}, \"sceneAction\": {}, \"turnedDeg\": {:.0f}, \"boundary\": {}, \"boundaryM\": {:.2f}, \"floor\": {:.0f}, \"eyesTarget\": {}, \"sceneWants\": {}, "
         "\"steering\": false, \"armIk\": \"{}\", \"hands\": {}, \"bodyDrawnAgoS\": {}, \"nearPlane\": {:.0f}}},\n"
         "\"people\": [{}],\n\"others\": [{}],\n\"circle\": {},\n\"ahead\": {{\"now\": [], \"later\": []}}}}\n",
         JsonText(name), moment ? gM.serial : gC.serial, JsonText(tag), seconds, moment ? "moment" : cw::Name(gC.opening), entry, gCutSerial,
         P3(held), YawDeg(facing), P3(eyes), gDrawnEyes ? "true" : "false",
         shepHead ? std::format("{:.2f}", std::hypot(shepHead->x - eyes.x, shepHead->y - eyes.y) / 100.0) : std::string("null"),
         moment && gM.hid ? "true" : "false", gHead.hid ? "\"head-drive\"" : "null", gHead.drive ? "true" : "false",
-        gHead.torsoOnly ? "true" : "false", gHead.torsoOnly ? arm_ik::SceneHandsJson() : std::string("null"), moment ? gM.turnedDeg : gC.turnedDeg, P3(V(moment ? gM.feet : gC.start)),
+        gHead.torsoOnly ? "true" : "false", gHead.torsoOnly ? arm_ik::SceneHandsJson() : std::string("null"), moment ? scene_action::Json() : std::string("null"), moment ? gM.turnedDeg : gC.turnedDeg, P3(V(moment ? gM.feet : gC.start)),
         gSettings.leashUnits / 100.0, floor, gEyesState.on ? "true" : "false",
         !moment && gC.sceneWantsShepard ? P3(V(gC.sceneWants)) : std::string("null"), JsonText(arm_ik::Status().substr(0, 40)),
         arm_ik::HandsJson(), bodyDrawnAgo ? std::format("{:.2f}", std::min(*bodyDrawnAgo, 600.0)) : std::string("null"),
@@ -2231,7 +2254,16 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
                 cameraOfItsOwn = actor != nullptr && actor != pawn && actor != controller;
             }
         }
-        switch (cw::StepProvisional(TrackMovedLately(pawn, 300), cameraOfItsOwn, sinceS)) {
+        // A scene action's matinee (game/SceneAction: in the table, held before Shepard's hand key) is held in first person at
+        // once: held, it never moves him, and the player performs it (research/75-scene-actions.md).
+        if (scene_action::Claimed()) {
+            gM.provisional = false;
+            ++gMomentsHeld;
+            log::Info("conversation world: moment {}: a scene action's matinee {:.1f} s into the cutscene: held in first person (the "
+                      "player performs Shepard's action)", gM.serial, sinceS);
+            if (gSettings.dofOff) gDof.Off("a moment held in the world (the matinee's camera focuses for its own shot)");
+        }
+        switch (!gM.provisional ? cw::Provisional::Wait : cw::StepProvisional(TrackMovedLately(pawn, 300), cameraOfItsOwn, sinceS)) {
         case cw::Provisional::Moment:
             gM.provisional = false;
             ++gMomentsHeld;
@@ -2282,10 +2314,16 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
                 gM.eyeOffset.y = static_cast<float>(ex.x * s + ex.y * c);
                 gM.feet = {static_cast<float>(at->x + offset.x * c - offset.y * s), static_cast<float>(at->y + offset.x * s + offset.y * c),
                     at->z};
-                ++gCutSerial;
+                // A walk under one black (ME3's booth walk: 18 m in half a second, 0.3-0.6 m a tick) is followed tick by tick under
+                // one dip: the dip and the log line once per black, every step followed.
+                bool const first = gM.blackFollowMs == 0 || now - gM.blackFollowMs > 1500;
+                gM.blackFollowMs = now;
                 ++gM.blackFollowed;
-                log::Info("conversation world: moment {}: under the game's fade to black the script moved Shepard {:.2f} m: the view goes "
-                          "with him (worldBlackMoves; ME1's moment rule), facing his way, under a dip", gM.serial, jump / 100.0);
+                if (first) {
+                    ++gCutSerial;
+                    log::Info("conversation world: moment {}: under the game's fade to black the script moved Shepard {:.2f} m: the view "
+                              "goes with him (worldBlackMoves; ME1's moment rule), facing his way, under a dip", gM.serial, jump / 100.0);
+                }
             } else {
                 log::Info("conversation world: moment {}: the script moved Shepard {:.2f} m in a tick{}: the view stays the player's and "
                           "joins him at rest", gM.serial, jump / 100.0,
@@ -2354,6 +2392,17 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
     if (view.valid) {
         frame = engine::FromCameraView(engine::UnrealVector{gM.held.x, gM.held.y, gM.held.z}, engine::UnrealRotation{0, gM.facing.yaw, 0},
             {view.lookPitch, view.lookYaw, 0}, {view.offsetForward, view.offsetRight, view.offsetUp}, view.head, view.unitsPerMeter);
+    } else if (!gM.provisional && view.timeMs != 0 && now - view.timeMs < 250) {
+        // ME3's host publishes the head but no world view while a held moment's camera is still the gameplay camera in the
+        // cinematic mode (its first seconds; a scene action's held matinee throughout: research/75-scene-actions.md section 7),
+        // though it draws the held place head-tracked: the frame from the held place and the fresh head, life-size, no look.
+        frame = engine::FromCameraView(engine::UnrealVector{gM.held.x, gM.held.y, gM.held.z}, engine::UnrealRotation{0, gM.facing.yaw, 0},
+            {0, 0, 0}, {0.0f, 0.0f, 0.0f}, view.head, 100.0);
+        if (!gM.headOnlyFrameLogged) {
+            gM.headOnlyFrameLogged = true;
+            log::Info("conversation world: moment {}: the host's view is no world view yet: the held frame from the held place and the "
+                      "fresh head", gM.serial);
+        }
     }
     // The floor marker (cw::StepMarker): where Shepard's walk ends, while the player follows it.
     MarkerOut marker;
@@ -2391,13 +2440,17 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
     }
     PublishHeld(link, controller, gM.serial, gCutSerial, gM.held, gM.facing, gM.fov, marker);
     if (frame) view_anchor::Hold(*frame, view);
+    gM.frameValid = frame.has_value();
+    if (frame) gM.frame = *frame;
     if (!gM.provisional) {
         // The player's head drives Shepard while the view is with him (his pawn shown, within 0.4 m: a drink's matinee lays his
         // head on the bar), his arms the matinee's; hidden where his body can't reach (cw::StepHeadDrive).
         double const apart = at ? std::hypot(at->x - gM.feet.x, at->y - gM.feet.y) : 1e9;
         std::optional<ik::Vec3> const eyes =
             frame ? std::optional<ik::Vec3>{ik::Vec3{frame->headWorld.x, frame->headWorld.y, frame->headWorld.z}} : std::nullopt;
-        StepHeadDriveTick("moment", gM.serial, pawn, at && !gM.hid && apart < 40.0, gM.seat.on || gM.seat.following, eyes, true, &gM.hid);
+        gM.withHim = at && !gM.hid && apart < 40.0;
+        // A scene action (game/SceneAction) gives his arms to the controllers: his body is the player's, as on foot.
+        StepHeadDriveTick("moment", gM.serial, pawn, gM.withHim, gM.seat.on || gM.seat.following, eyes, !scene_action::OwnsArms(), &gM.hid);
         // `mevr convo headdrive arms trace on`: the scene's hands four times a second (each hand's source and distances, the props).
         if (gSceneArmsTrace && gHead.torsoOnly && now - gSceneArmsTraceMs >= 250) {
             gSceneArmsTraceMs = now;
@@ -2429,6 +2482,7 @@ void TryStartup() {
     ue3::Function* const update = gUpdateCamera.Get();
     if (update == nullptr) return;
     engine::process_event::AddPostHandler(update, &OnUpdateCamera);
+    if (ue3::Function* const black = gScriptBlackScreen.Get()) engine::process_event::AddPostHandler(black, &OnScriptBlackScreen);
     gStarted = true;
 }
 
@@ -2820,6 +2874,18 @@ bool WantsHooks() {
 
 bool MomentViewOn() {
     return gM.on && !gM.provisional;
+}
+
+MomentFacts Moment() {
+    MomentFacts m;
+    m.on = gM.on;
+    m.held = gM.on && !gM.provisional;
+    m.serial = gM.serial;
+    m.sinceS = gM.on ? static_cast<double>(GetTickCount64() - gM.startMs) / 1000.0 : 0.0;
+    m.withHim = m.held && gM.withHim;
+    m.frameValid = m.held && gM.frameValid;
+    if (m.frameValid) m.frame = gM.frame;
+    return m;
 }
 
 conversation_world::BodyAwayState BodyAway() {

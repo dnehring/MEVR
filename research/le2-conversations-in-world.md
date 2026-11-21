@@ -1247,6 +1247,20 @@ its sections' order only; `SceneHands` new. No ME1 commit, so the regression set
 - Other scenes that bring props to the face (research/74's census: ME3 drinks 74 in all, ME2's Afterlife bar as conversations: the
   arms there are the controllers').
 
+## 15. Lane ACT1 (2026-11-20): scene actions, and the script's black screen on the sequels
+
+The owner's drink ("We pick it up ourselves through the model. There's no animation") is a system of its own:
+[research/75-scene-actions.md](75-scene-actions.md). What it changed here, in `game/SequelConversationWorld`:
+
+1. **The script's black screen counts as the game's black** (`SFXGame.BioSeqAct_BlackScreen.Activated`, actions 0 and 2; ME1's
+   `UnderGameBlack`): the pass-out's booth walk (section 13.3, 18.9 m apart) now takes the view with him (`under the game's fade to
+   black the script moved Shepard 21.21 m: the view goes with him`, twice), and a walk under one black is followed under one dip.
+2. **A moment whose host view is no world view** (ME3: its first seconds, a held matinee throughout) builds its frame from the held
+   place and the fresh head (`the host's view is no world view yet`): before, arm IK and every rule needing the drawn eyes had no
+   frame there.
+3. `Moment()` for the action's adapter; a claimed matinee is held in first person at once; the head drive's arms are the
+   controllers' while an action owns them (`!scene_action::OwnsArms()`).
+
 ## 5. How to check ME1 is unchanged
 
 The LE1 objects of every translation unit this lane touched (Mod, ConsoleRequest, ReflectCheck, ModLoader, PadMerge,
