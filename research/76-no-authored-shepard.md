@@ -540,6 +540,19 @@ sequels), `7247c1e4` (the knockdown, the sequels), `d69a2ce4` (ME3's roll), `2dd
 **Moments counted this lane:** ME3 0 held, 0 to the screen (none started); ME2 1 to the 3D screen by the rule (Kasumi's pour), 1 held
 in the broken run. Conversations: ME3 1 to the screen by the rule (Khalisah), ME2 0 started.
 
+**ME1** (fake headset, `tools/fake-headset-session.ps1`, build-mono of this lane's tree; the ASI's stamp reads
+`0.4.0+8aff684d37-dirty`: the configure's commit, the code this lane's):
+
+- **The knockdown** (session `%LOCALAPPDATA%\MEVR\sessions\2026-11-21_02-19-05-nas3-me1-kd`): the forced facts (hidden 0.11 s after,
+  shown 0.12 s after up) and a real ragdoll (`ragdolled (PHYS_RigidBody)`, then ME1's recovery `m_eRagdollRecoverState 3` kept him
+  down until 4.56 s, shown under the dip); **LE1's host drew the blink** (`traversal cue: first blink`, 226 frames in 14 s).
+- **The regression set** (`tools/conversation-audit.ps1 -IgnoreSlot`, session `2026-11-21_02-02-41-audit`): 16 scenes, 2 findings
+  (Benezia's `face-off-you`, the induction's one, both in NAS1's run too), 3 against the baseline: Liara's intro moment `Shepard's
+  head from the eyes None -> 0.1 m` (NAS1's same: a value the baseline never measured), Girard `looks at his body 0 -> 1` (NAS1's same)
+  and Liara's `faces off the eyes, median 13 -> 22 deg`. **Run again alone** (`-Only lav70_asariscientist_dlg,sta30_girard_dlg`,
+  `2026-11-21_02-21-48-audit`): Liara's clean against the baseline, Girard 0 findings, still `looks at his body 0 -> 1` against the
+  baseline, and a 0.72 s flash of the 3D screen at Girard's start that the full run didn't have. None of the 16 scenes is in the
+  acted-on table and neither log has a `knockdown:` or `someone acts` line: no regression from this lane (the baseline not rewritten).
 - ME1's objects (LE1 mod, against this lane's base build of `8aff684d`, non-debug sections without `.chks64`): 211 identical;
   `ConsoleRequest`, `Mod`, `ReflectCheck`, core and game `ConversationWorld` differ by this lane's code; `ActedOn`, core and game
   `Knockdown` new. The LE1 host gains `TraversalCue` (the blink).
