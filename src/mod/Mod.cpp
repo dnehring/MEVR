@@ -101,6 +101,7 @@
 #include "game/GalaxyMap.hpp"
 #include "game/WorldUi.hpp"
 #include "game/WorldDrawn.hpp"
+#include "game/PoseCovers.hpp"
 #include "game/AiWalk.hpp"
 #include "game/ConversationExit.hpp"
 #include "game/ConversationWorld.hpp"
@@ -1654,6 +1655,7 @@ void Heartbeat() {
         game::hand_contact::LogStats();
         game::hair::LogStats();
         game::combat_stance::LogStats();
+        game::pose_covers::LogStats();
         game::sprint::LogStats();
         game::fingers::LogStats();
         game::comfort::LogStats();
@@ -1939,6 +1941,12 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
             EnsureBonePoseHook();
         }
         game::arm_ik::Tick(deltaSeconds, BodyOverlayMenu());
+        // What the player's tree composes in first person, covered (research/76 Phase 1: his look-at chain, the sequels' steps).
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+        game::pose_covers::Tick(game::arm_ik::FirstPerson(), game::combat_stance::StartStepsActive());
+#else
+        game::pose_covers::Tick(game::arm_ik::FirstPerson(), false);
+#endif
         // Holsters, the squad menu and the grenades before the support grip: it publishes the pad flags,
         // theirs among them. A squeeze at the grenade slot is claimed first, so neither holsters nor the
         // squad menu take it.
@@ -2227,6 +2235,7 @@ MEVR_MOD_API void MevrModShutdown() {
     game::spectator::Shutdown(exiting);  // its capture and the head it hid, on the game thread
     game::screen_reticle::Shutdown(exiting);
     game::world_ui::Shutdown(WorldUiLink());  // the host forgets the screen
+    game::pose_covers::Shutdown();  // the covers stop (each call put its values back already)
     game::conversation_exit::Shutdown(exiting);                   // every held removal made (before the scene module goes)
     game::conversation_world::Shutdown(ConversationWorldLink());  // the host forgets the conversation's held view
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)

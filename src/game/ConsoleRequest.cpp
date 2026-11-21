@@ -62,6 +62,7 @@
 #include "game/Vent.hpp"
 #include "game/Reload.hpp"
 #include "game/ZoomedShots.hpp"
+#include "game/PoseCovers.hpp"
 #include "core/WriteJournal.hpp"
 #include "mod/GameplayActions.hpp"
 
@@ -1082,6 +1083,15 @@ std::optional<std::string> RunOurs(ue3::Object* pc, std::string const& line) {
         std::string rest;
         std::getline(words, rest);
         return sound_place::Command(rest);
+    }
+    if (verb == "pose") {
+        // `mevr pose covers [lookat|steps] [on|off|auto]`: what the player's tree composes in first person, covered (research/76).
+        std::string sub;
+        words >> sub;
+        std::string rest;
+        std::getline(words, rest);
+        if (!rest.empty() && rest[0] == ' ') rest.erase(0, 1);
+        return sub == "covers" ? pose_covers::Command(rest) : std::string("usage: mevr pose covers [lookat|steps] [on|off|auto]");
     }
     if (verb == "body") {
         // `mevr body`: Shepard's drawn dimensions against the player's (research/58, the body's scale).
