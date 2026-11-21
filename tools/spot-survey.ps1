@@ -46,7 +46,9 @@ try {
         & (Join-Path $tools 'console.ps1') ("set SFXPawn_Player Location (X=$($p[0]),Y=$($p[1]),Z=$($p[2]))") | Out-Null
         Start-Sleep $SettleSeconds
         $loc = (& (Join-Path $tools 'console.ps1') 'mevr loc' | Select-String -SimpleMatch 'loc ').Line
-        if (-not (Get-Content $log -Tail 40 | Select-String -SimpleMatch 'on foot yes' -Quiet)) {
+        # The game's mode, asked (the players' build writes its heartbeat's "on foot yes" only every 30 s).
+        $mode = [regex]::Match(((& (Join-Path $tools 'console.ps1') 'mevr convo') -join "`n"), 'game mode (-?\d+)').Groups[1].Value
+        if ($mode -ne '0') {
             "{0,-26} not on foot after the move (dead or a menu): {1}" -f $spot, $loc
             continue
         }

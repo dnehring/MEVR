@@ -179,3 +179,56 @@ python tools/make-look-recording.py %LOCALAPPDATA%\MEVR\recordings\synthetic-loo
 tools/spot-survey.ps1 -Seconds 20 -Recording <that file> -Spots "-11300 5000 -30650 BioTriggerStream_64", ...
 tools/launch-game.ps1 -Quit; tools/fake-headset.ps1 -Off
 ```
+
+## Chora's Den after 0.4.0 (2026-11-21)
+
+The owner: in 0.4.0 Chora's Den, the club full of dancers, runs slower. 0.4.0 added hair and body physics, doubled in the
+clubs, with each dancer wearing a rigged substitute body (`game/Hair`, `engine/HairPose`, `MEVR_Bodies_LE1.pcc`), so that was
+the suspect. Measured at this note's spot and replay (John's Save 96, `-7500 -6900 -31220`, `BioTriggerStream_49`, 23 / 36
+characters within 10 / 25 m as before), the players' build of main `1d292e6b` on the fake headset. Median ms; the game
+thread is the one to watch (the null driver ran at 70-75 fps).
+
+**Caveat on the GPU:** these runs had `[Stereo.LE1] submitDepth = 1` in `%LOCALAPPDATA%\MEVR\settings.ini` (the owner's
+headset A/B of per-eye depth, research/78; not shipped), which adds GPU copies and about 0.4 ms of GPU. The GPU was 6.9-7.0 ms
+even with the world paused and at the Wards market, against about 2.5 ms in 2026-11-03's runs: compare GPU numbers only within
+these runs.
+
+Pass 1 (`mevr hair ...` switched live; "as played" repeated between the others):
+
+| Condition | CPU | Game | Render | GPU | Draws |
+|---|---|---|---|---|---|
+| A: as played | 12.69 | 10.46 | 6.37 | 9.60 | 714 |
+| C: physics off (`mevr hair off`) | 13.81 | 11.56 | 6.94 | 11.01 | 719 |
+| A again | 13.43 | 11.11 | 6.77 | 10.26 | 718 |
+| D: the game's bodies and no physics (`standins off`, `off`) | 12.82 | 10.77 | 6.73 | 9.87 | 717 |
+| A again | 13.51 | 11.10 | 6.74 | 9.76 | 721 |
+
+(Condition B, `standins off` alone, and the first A were lost to `spot-survey.ps1`'s on-foot check, which read the
+heartbeat's "on foot yes" from the log's last 40 lines: the players' build writes it every 30 s. It now asks the game's mode.)
+
+**The rigged bodies and their physics cost nothing measurable here.** Both switches put the game's bodies back
+(`PutBackStandIns`); off or on is within the run's drift.
+
+Pass 2, in a fresh launch:
+
+| Condition | CPU | Game | Render | GPU | Draws |
+|---|---|---|---|---|---|
+| A: as played | 13.12 | 11.10 | 6.69 | 10.17 | 717 |
+| B: skeletal meshes hidden (`show skeletalmeshes`) | 11.03 | 9.27 | 4.22 | 8.31 | 474 |
+| A again | 10.74 | 9.48 | 6.12 | 8.08 | 717 |
+| C: world paused (`pause`) | 3.23 | 2.08 | 2.97 | 6.87 | 701 |
+| **A again, after the pause** | **4.07** | **5.32** | **3.51** | 6.61 | 713 |
+| Wards market (after the pause) | 3.49 | 2.82 | 3.10 | 6.95 | 576 |
+
+- The characters cost about 1.8 ms of game thread and 2.5 ms of render thread (2026-11-03: 0.4 and 1.0).
+- **After one pause and unpause the club's game thread is 5.3 ms instead of 9.5-11.1**, the render thread 3.5 instead of 6.1-6.7,
+  at the same spot under the same replay: per-tick work that runs from the load on and that a pause stops. What it is isn't
+  known yet (the next step: the game thread's stacks before and after a pause in one run; the pass written for it,
+  2026-11-21 11:21, reached gameplay but its console requests went unanswered).
+- The game thread's stacks before the pause (`mevr-stack-sampler`, 15 s, 6,320 samples, LE1MEVR symbolized from
+  `build-mono`'s PDB): 75% in the engine's own tick, of which our hooks inside it are small (Halcyon's ProcessEvent hook in
+  `pchud.cpp` 7.5% inclusive, `bone_pose` UpdateSkelPose 4.2%, CallFunction 3.7%, body bounds 1.3%, selection gaze 1%); 21% our
+  mod tick (`hair::Tick` 4.2%: `FindPeople`, `HasSoftTissueBones` lower-casing names, `Club`); and settings read from disk inside
+  the tick (`settings_file::Load`, `HasKey`, `HasGameSection`, `basic_filebuf::open` from `render_levers::Tick` and others, about
+  2% in ntdll's file calls).
+- `convo flow: scan N (periodic)` walks all 192,487 objects every 10 s on the game thread.
