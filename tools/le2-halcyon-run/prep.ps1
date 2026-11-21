@@ -16,14 +16,14 @@ param(
     [string]$BuildDir,
     [switch]$Diagnostics,
     [switch]$FirstVrStart,                                   # LE2: let the host's first-VR-start rule size the render target
-    [switch]$SubmitDepth,                                    # LE2: [Stereo] submitDepth = 1, per-eye depth on the world layer (research/80)
+    [switch]$SubmitDepth,                                    # LE2 VR, LE3 -RendererPreview: [Stereo] submitDepth = 1, per-eye depth on the world layer (research/80)
     [string]$CalibrationKey = ''                             # LE2: [Debug] calibrationKey (a controller type, or 'owner':
                                                              # calibration.ini's [Calibration] last, read only; tools/owner-calibration.ps1)
 )
 $ErrorActionPreference = 'Stop'
 if ($PreviewEyeFrustum -and $PreviewSharedWindow) { throw 'Give -PreviewEyeFrustum (the default) or -PreviewSharedWindow, not both' }
 if ($FirstVrStart -and $Game -ne 'LE2') { throw '-FirstVrStart is for LE2 runs (the LE3 preview fixes its size with -PreviewRenderSize)' }
-if ($SubmitDepth -and ($Game -ne 'LE2' -or $DesktopDump)) { throw "-SubmitDepth is for LE2 VR runs (ME3's depth capture isn't built: research/80 section 8.2)" }
+if ($SubmitDepth -and ($DesktopDump -or ($Game -eq 'LE3' -and -not $RendererPreview))) { throw '-SubmitDepth is for LE2 VR runs and LE3 -RendererPreview runs (research/80)' }
 if ($CalibrationKey -and ($Game -ne 'LE2' -or $DesktopDump)) { throw '-CalibrationKey is for LE2 VR runs' }
 if ($CalibrationKey -eq 'owner') {
     . "$PSScriptRoot\..\owner-calibration.ps1"
@@ -99,6 +99,7 @@ if (-not $open) {
         $open | Add-Member -NotePropertyName previewDiagnostics -NotePropertyValue ([bool]$Diagnostics)
         $open | Add-Member -NotePropertyName previewEyeFrustum -NotePropertyValue ([bool]$eyeFrustum)
         $open | Add-Member -NotePropertyName previewRenderSize -NotePropertyValue $PreviewRenderSize
+        $open | Add-Member -NotePropertyName previewSubmitDepth -NotePropertyValue ([bool]$SubmitDepth)   # research/80 section 13
         $environment = @(Backup-PreviewEnvironment $S $previewPaths)
         $open | Add-Member -NotePropertyName previewEnvironment -NotePropertyValue $environment
     }
@@ -119,7 +120,7 @@ if (-not $open) {
         $options = Get-PreviewOptions $open
         if ($options.mode -ne $PreviewRendererMode -or $options.diagnostics -ne [bool]$Diagnostics -or
             $options.mirrorEvery -ne $PreviewMirrorEvery -or $options.eyeFrustum -ne [bool]$eyeFrustum -or
-            $options.renderSize -ne $PreviewRenderSize) { throw 'Preview options changed; restore before starting a different experiment' }
+            $options.renderSize -ne $PreviewRenderSize -or $options.submitDepth -ne [bool]$SubmitDepth) { throw 'Preview options changed; restore before starting a different experiment' }
     }
     "The stretch in $($open.session) is open: redeploying only"
 }
@@ -140,7 +141,7 @@ if ($RendererPreview) {
     $channel = Join-Path $env:LOCALAPPDATA 'MEVR'
     Backup-RunConsole $open $current $channel
     Backup-RunConsole $open $current $channel -Names (Get-PreviewChannels) -Metadata 'previewChannelsBefore' -Directory 'preview-channels-before'
-    [IO.File]::WriteAllText("$b\ASI\LE3MEVR.ini", (Get-PreviewModConfig))
+    [IO.File]::WriteAllText("$b\ASI\LE3MEVR.ini", (Get-PreviewModConfig ([bool]$SubmitDepth)))
     [IO.File]::WriteAllText((Join-Path $b 'MELE3VR.ini'), (Get-PreviewRendererConfig $PreviewRendererMode ([bool]$Diagnostics) $PreviewMirrorEvery ([bool]$eyeFrustum) $PreviewRenderSize))
     $previewSize = Get-PreviewRenderSize $PreviewRenderSize
     & powershell -NoProfile -ExecutionPolicy Bypass -File "$W\tools\vr-game-settings.ps1" -Game LE3 -GameRoot $install -ResX $previewSize.width -ResY $previewSize.height -Sdr

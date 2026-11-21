@@ -15,6 +15,10 @@
   default): first Claude's fake-headset run of section 8.1 (`prep.ps1 -SubmitDepth`: the context line, the pair latch, both
   eyes `(0, 0)`), and before it ME1's run of section 8.0 (the split unchanged). Then the headset judgments of research/78
   section 10 on ME2 (Freedom's Progress), with and without.
+- [ ] 2026-11-21 per-eye depth on ME3 (lane DEP5, research/80 sections 8.2 and 13; `[Stereo.LE3] submitDepth = 1`, off by
+  default): first Claude's fake-headset run of section 13.4 (`prep.ps1 -Game LE3 -RendererPreview -SubmitDepth`, John_12's
+  Save_0090: the context line, the scene depth's size against the backbuffer, the pair latch, both eyes `(0, 0)`, no tap on the
+  galaxy capture's renderer). Then the headset judgments of research/78 section 10 on ME3 (the Citadel hub), with and without.
 
 - [ ] 2026-11-12 live controller overrides (research/25 section 14): under the collapsed Advanced calibration
   group choose each hand in turn, enter Adjust live, and use only the opposite controller. Confirm the real hand

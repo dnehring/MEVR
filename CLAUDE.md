@@ -151,6 +151,8 @@ hand actions become the player's through scene actions (research/75, T54).
   section 11; built, not run): `plugin/DepthLayer` is the shared module, each game's capture behind `plugin/DepthCapture.hpp`
   (`DepthCaptureLe1`, `DepthCaptureSequel`: RenderLevers' depth taps on every eye render, the clear seam and the left-eye
   snapshot's pair latch), the seams `MevrSeams::DepthLayer*`; `[Stereo.LE2] submitDepth = 1`, a run `prep.ps1 -SubmitDepth`.
+  **ME3 on the same capture** (lane DEP5, research/80 section 13; built, not run): le3's tree calls the four seams (`[MEVR]
+  research/80`), `[Stereo.LE3] submitDepth = 1`, a run `prep.ps1 -Game LE3 -RendererPreview -SubmitDepth`.
 - **One seam vocabulary for the three renderers** (2026-11-16, research/trilogy-seams.md): a seam more than one renderer
   has is `MevrSeams::X` in `src/halcyon/MevrSeams.h` (one signature; implemented once in `plugin/Seams.cpp` where every game
   answers alike, else in that game's bridge); each tree's `mevr_bridge.h` holds only its own. A shared host module asks

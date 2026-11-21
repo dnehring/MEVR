@@ -117,6 +117,10 @@ int CheckGameLayout() {
     CHECK(l.sfrReplayRetryDefault == 1);   // ME2's renderer only: ME3's table keeps the Layout's default, never read
     // The rows umbraEyeMatrix (the lever the life-size stereo's mode 2 needs) hooks are ME3's own.
     static_assert(table::kUmbraIssueQueriesRva == 0x3D8EB0 && table::kCommanderCommandRva == 0x3E8B80);
+    // The depth layer's taps (research/80 section 13): ME3's foreground pass and scene render finish, the projection at the
+    // first view's +0xD0 (renderer +0x60 views).
+    CHECK(l.depthTapsVerified && l.rendererViews == 0x60 && l.viewProjectionMatrix == 0xD0);
+    static_assert(table::kForegroundRva == 0x366280 && table::kFinishRva == 0x3675D0);
 #endif
     return failures;
 }

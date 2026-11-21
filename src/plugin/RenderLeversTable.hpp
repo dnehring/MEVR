@@ -268,6 +268,12 @@ inline constexpr Layout kLayout = [] {
     // The second eye (research/sequel-render-levers.md "The batch before the headset test", stretch
     // LE3-20261116-202316): the first eye's Umbra results stand in for the second eye's unready ones.
     l.umbraSharedVerified = true; l.umbraShareResultsDefault = 1;
+    // The depth layer's taps (research/80 section 3.1, 8.2): the foreground (0x366280) and finish (0x3675D0) signatures and the
+    // view's offsets (+0x60 views, +0x68 count, +0xD0) were read in ME3's code by lane R3 (research/sequel-render-levers.md,
+    // rows "foreground pass" and "scene render finish": V); the galaxy capture's foreground and finish (inside an eye render,
+    // through 0x3685C0) are left untapped by the renderer guard. Not yet run in the game: as on LE2 (lane DEP4), set before
+    // the first run (lane DEP5) since the group is hooked only with the development spike's [Stereo] submitDepth = 1.
+    l.depthTapsVerified = true;
     TryReadGroups(l);
     return l;
 }();

@@ -3,16 +3,16 @@
 
 #include <string>
 
-// Per-eye depth with the world's projection layer, LE1 and LE2 (research/78, research/80): the shared module, in the LE1 and
-// LE2 hosts, over each game's capture (plugin/DepthCapture.hpp). A development spike, off by default: [Stereo] submitDepth = 1
-// in %LOCALAPPDATA%\MEVR\settings.ini ([Stereo.LE1] / [Stereo.LE2] for one game; file-only; no menu row; read once at the
+// Per-eye depth with the world's projection layer, LE1, LE2 and LE3 (research/78, research/80): the shared module, in the three
+// games' hosts, over each game's capture (plugin/DepthCapture.hpp). A development spike, off by default: [Stereo] submitDepth = 1
+// in %LOCALAPPDATA%\MEVR\settings.ini ([Stereo.LE1] / [Stereo.LE2] / [Stereo.LE3] for one game; file-only; no menu row; read once at the
 // instance's creation). Its levers, file-only too: depthInfiniteM (10000: an infinite plane submitted at that many metres; 0
 // submits +infinity), depthSource (auto | final | world), depthWorld (foreground | clear) and depthWorldClear (LE1).
 //
 // What it does when on:
 //   - instance: asks for XR_KHR_composition_layer_depth only when the runtime lists it (MevrSeams::DepthLayerWanted);
 //   - LE1, each one-Draw frame (sharePass = 5): plugin/DrawReplay's depth-clear tap and plugin/RenderLevers' eye-render tap
-//     copy each eye's scene depth out of its render (plugin/DepthCaptureLe1); LE2, each of its two engine renders: RenderLevers'
+//     copy each eye's scene depth out of its render (plugin/DepthCaptureLe1); LE2 and LE3, each of their two engine renders: RenderLevers'
 //     depth taps, the renderer's clear and left-eye snapshot seams (plugin/DepthCaptureSequel); the world's depth before the
 //     foreground pass clears it, and where needed the render's end, only on frames whose last frame could carry depth (core
 //     MayCapture: nothing at the front end, flat panels, the cinema screen, menus), on the thread the Present runs on

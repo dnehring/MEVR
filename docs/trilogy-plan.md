@@ -1264,7 +1264,8 @@ These unblock the most: almost every other entry gets smaller once they land.
 #### T56 Per-eye depth for the runtime's reprojection [R36]
 - **State:** LE1 verify (a development spike, off by default: both eyes' depth aligned (0, 0) on the fake headset, the headset
   judgments left; the split of lane DEP4 to be shown unchanged, research/80 section 8.0) · LE2 verify (lane DEP4, 2026-11-21:
-  built, not run; research/80 sections 8.1 and 11) · LE3 build
+  built, not run; research/80 sections 8.1 and 11) · LE3 verify (lane DEP5, 2026-11-21: the same capture, built, not run;
+  research/80 sections 8.2 and 13)
 - **Lives in:** core `core/vr/DepthLayer` (the range, gate, compose, resample, the pair latch `PairLatch`, `SourceFits`,
   `ChooseSequelSource`), host `plugin/DepthLayer` (the shared module) with each game's capture behind `plugin/DepthCapture.hpp`
   (`DepthCaptureLe1`, `DepthCaptureSequel`), RenderLevers' depth taps; seams `MevrSeams::DepthLayer*`, `SceneDepthClear`,

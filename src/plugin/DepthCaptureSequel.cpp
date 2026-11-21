@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
-// The per-eye depth layer's capture on the sequels (plugin/DepthCapture.hpp; research/80 sections 3-4): ME2's (ME3's when
-// its tree calls the seams) two engine scene renders a Present, each with its own view state, no replay. Each eye render
+// The per-eye depth layer's capture on the sequels (plugin/DepthCapture.hpp; research/80 sections 3-4, 11 and 13): ME2's and
+// ME3's two engine scene renders a Present, each with its own view state, no replay (one file for both: what differs is in
+// each Halcyon tree's call sites and RenderLevers' table: ME3's taller scene depth passes SceneSized/SourceFits, its galaxy
+// capture's passes inside an eye render are left to the renderer guard). Each eye render
 // draws its world into the engine's one scene depth and then its foreground pass clears it (forward-Z, to 1.0) before the
 // foreground DPG, as on ME1; the next eye render overwrites it. So each render's depth is copied inside that render:
 //   - the world's when its foreground pass begins (plugin/RenderLevers' depth taps, RenderPhase::ForegroundBegins), from

@@ -27,7 +27,7 @@ namespace core = vr::depth_layer;
 constexpr std::uint64_t kCaptureFreshMs = 100;   // a frame's depth older than this belongs to another frame
 constexpr int kTapLogFrames = 3;                 // the first frames' clear sequences, logged whole (and the first gameplay frames')
 
-// %LOCALAPPDATA%\MEVR\settings.ini, [Stereo] ([Stereo.LE1] / [Stereo.LE2] for one game), read once.
+// %LOCALAPPDATA%\MEVR\settings.ini, [Stereo] ([Stereo.LE1] / [Stereo.LE2] / [Stereo.LE3] for one game), read once.
 struct Settings {
     bool loaded = false;
     bool on = false;
