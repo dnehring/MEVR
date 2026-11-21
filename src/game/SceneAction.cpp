@@ -335,8 +335,10 @@ void StepMatineeTime(double dt) {
     if (gA.ending) ++gA.endTicks;
 }
 
-// The surface under a point (units; traced from 25 cm above `at.z` to 30 cm below it, world geometry only, the prop the tracer so
-// it never hits itself).
+// The surface under a point (units; traced from 25 cm above `at.z` to 30 cm below it, the prop the tracer so it never hits itself).
+// Actors too (Kasumi's bar on ME2 is no world geometry: a world-only trace found nothing), but never a pawn (Shepard's hand, the
+// bartender): a pawn's hit is no surface.
+ue3::ClassRef gPawnClass{"Engine.Pawn", ue3::kEveryGame};
 std::optional<double> SurfaceUnder(ue3::Object* tracer, ik::Vec3 const& at) {
     ue3::Function* const fn = gTrace.Get();
     if (fn == nullptr || tracer == nullptr) return std::nullopt;
@@ -344,8 +346,11 @@ std::optional<double> SurfaceUnder(ue3::Object* tracer, ik::Vec3 const& at) {
     if (!p.Valid()) return std::nullopt;
     p.Set("TraceStart", ue3::Vector{static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.z + 25.0)});
     p.Set("TraceEnd", ue3::Vector{static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.z - 30.0)});
-    p.SetBool("bTraceActors", false);
-    if (!ue3::runtime::Call(tracer, fn, p) || p.Return<ue3::Object*>().value_or(nullptr) == nullptr) return std::nullopt;
+    p.SetBool("bTraceActors", true);
+    if (!ue3::runtime::Call(tracer, fn, p)) return std::nullopt;
+    ue3::Object* const hitActor = p.Return<ue3::Object*>().value_or(nullptr);
+    if (hitActor == nullptr) return std::nullopt;
+    if (ue3::Class* const pawn = gPawnClass.Get(); pawn != nullptr && ue3::runtime::Get().IsA(hitActor, pawn)) return std::nullopt;
     auto const hit = p.Get<ue3::Vector>("HitLocation");
     return hit ? std::optional<double>(hit->z) : std::nullopt;
 }
@@ -356,6 +361,37 @@ sa::SurfaceAt SurfaceProbe(ue3::Object* prop) {
         std::optional<double> const z = SurfaceUnder(prop, {p.x * kUnits, p.y * kUnits, p.z * kUnits});
         return z ? std::optional<double>(*z / kUnits) : std::nullopt;
     };
+}
+
+// A probe: what a trace straight down through the prop (from 1 m above it to 2 m below) hits, world only and with actors (`mevr
+// action surface`, and the offer's log when no surface is found).
+std::string ProbeSurface(ue3::Object* p) {
+    ue3::Function* const fn = gTrace.Get();
+    if (p == nullptr || fn == nullptr) return "scene action: no prop now (or no Trace)";
+    auto const at = player::Location(p);
+    if (!at) return "scene action: the prop has no place";
+    std::string out = std::format("scene action: the {} at ({:.0f}, {:.0f}, {:.0f})", ue3::runtime::FullName(p), at->x, at->y, at->z);
+    ue3::Object* const pawn = player::Pawn(player::Controller());
+    auto const pawnAt = pawn != nullptr ? player::Location(pawn) : std::nullopt;
+    for (int k = 0; k < 4; ++k) {
+        bool const actors = (k & 1) != 0;
+        bool const byPawn = k >= 2;  // the player's pawn the tracer; the last one straight down under the pawn
+        ue3::Object* const tracer = byPawn ? pawn : p;
+        if (tracer == nullptr) continue;
+        ue3::Vector const from = k == 3 && pawnAt ? *pawnAt : *at;
+        ue3::Params q(ue3::runtime::Get(), fn);
+        q.Set("TraceStart", ue3::Vector{from.x, from.y, from.z + 100.0f});
+        q.Set("TraceEnd", ue3::Vector{from.x, from.y, from.z - 200.0f});
+        q.SetBool("bTraceActors", actors);
+        bool const called = ue3::runtime::Call(tracer, fn, q);
+        ue3::Object* const hit = q.Return<ue3::Object*>().value_or(nullptr);
+        auto const where = q.Get<ue3::Vector>("HitLocation");
+        out += std::format("; {}{}: {}", byPawn ? (k == 3 ? "under the pawn, by the pawn, " : "by the pawn, ") : "", actors ? "with actors" : "world only",
+            !called ? std::string("not called")
+            : hit == nullptr ? std::string("nothing")
+            : std::format("{} at z {:.0f}", ue3::runtime::FullName(hit), where ? where->z : 0.0f));
+    }
+    return out;
 }
 
 ue3::Rotator Upright(ue3::Rotator r) {
@@ -527,6 +563,9 @@ void Tick(double /*deltaSeconds*/, Link const& link) {
     sa::Game const game = AdapterGame();
     std::uint64_t const now = GetTickCount64();
     if (gA.row == nullptr) {
+        // (A console request with no action is dropped: a `cancel` sent between scenes ended the next one at its offer.)
+        gForceCancel = gForceComplete = false;
+        gForceGrab = -1;
         if (!scene.on) {
             gDeclinedScene = 0;
             gForceOffer = false;
@@ -616,6 +655,7 @@ void Tick(double /*deltaSeconds*/, Link const& link) {
                 place.how, std::hypot(at.x - scene.frame.headWorld.x, at.y - scene.frame.headWorld.y) / kUnits, gSettings.reachM, gSettings.sideM);
         } else {
             log::Info("scene action: the {} stands {:.2f} m from the eyes (flat): {}", gA.propName, flat, place.how);
+            if (!gA.surface) log::Info("{}", ProbeSurface(prop));
         }
     }
     sa::Phase const before = gA.core.phase;
@@ -836,6 +876,10 @@ std::string Console(std::string_view args) {
             if (verb == "seek") break;
         }
         return out.empty() ? std::string("no matinee of the table loaded") : out;
+    }
+    if (verb == "surface") {
+        ue3::Object* const p = gA.prop.Live();
+        return p != nullptr ? ProbeSurface(p) : std::string("scene action: no prop now");
     }
     if (verb == "endrate") {
         if (auto const v = ini::Number(arg)) gEndRate = static_cast<float>(std::clamp(*v, 1.0, 100000.0));
