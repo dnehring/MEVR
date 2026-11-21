@@ -1174,6 +1174,21 @@ These unblock the most: almost every other entry gets smaller once they land.
   never ran). Console quits: ME2 `41 deletion(s) of the game's static locks skipped`, ME3 `47`, no `crash-exit.txt`.
   ([the gotcha](knowledge/gotchas/quit-time-fault-in-a-deleted-lock.md))
 
+#### T54 Scene actions: the player performs Shepard's scripted hand action
+- **State:** LE1 n/a (no scene; adapter wired, never acts) · LE2 built, not run · LE3 in progress (the drink runs end to end on the
+  fake headset)
+- **Lives in:** core `core/vr/SceneAction` (the phases, the mouth gesture, the lookup) and its generated table
+  `core/vr/SceneActionTable.inc` (`tools/scene-actions.py` over the hands census, research/74); `game/SceneAction` with
+  `SceneActionSequel.inc` / `SceneActionLe1.inc`; the sequels' moments (`game/SequelConversationWorld`: `Moment()`, a claimed
+  matinee held at once, the arms the controllers' while an action owns them). [research/75](../research/75-scene-actions.md).
+- **Why:** the owner, 2026-11-20 night, of Purgatory's drink: "We pick it up ourselves through the model. There's no animation.
+  We pull the drink up to our lips"; "an interaction system to allow this to scale".
+- **Done (lane ACT1, 2026-11-20):** the table (50 drink rows rated high, 2 enabled: Purgatory, Kasumi's bar), the core and its
+  tests, the module, `mevr action`, `[SceneActions]`; ME3: offered, taken, drunk, put down by a replay; the shared black rule reads
+  the script's `BioSeqAct_BlackScreen` on the sequels, so the pass-out's booth walk takes the view with him.
+- **Left:** the headset (notes/headset-checklist.md); ME2's Kasumi bar in the game; the other kinds (press, take, give, salute,
+  handshake: research/75 section 5); conversation lines (a line's pause unproven).
+
 ### Closed (checks only)
 
 | ledger row | what | state |

@@ -93,6 +93,7 @@ void RefreshSettings() {
     s.holdS = number(L"holdS", s.holdS, 0.0, 10.0);
     s.offerS = number(L"offerS", s.offerS, 0.0, 600.0);
     s.drunkS = number(L"drunkS", s.drunkS, 0.0, 600.0);
+    s.bringM = number(L"bringM", s.bringM, 0.0, 3.0);
     gSettings = s;
 }
 
@@ -144,6 +145,9 @@ struct Action {
     bool fastThenPlay = false;
     float rateWas = 1.0f;
     bool homeAfterEquip = false;  // the carried prop goes home once the matinee hid it (its equip key passed)
+    bool brought = false;         // the prop brought within reach once (bringM)
+    ik::Vec3 offerAt;             // ... where (a put-back goes there; the end of the action home)
+    bool offerValid = false;
     std::uint64_t startMs = 0;
     std::uint32_t cutSeen = 0;
     std::uint64_t cutMs = 0;
@@ -416,12 +420,8 @@ void TryClaim(SceneFacts const& scene, sa::Game game) {
         gA.matinee = ue3::Kept(o);
         gA.startMs = now;
         gA.cutSeen = scene.cut;
-        if (!Pause(true)) {
-            log::Warn("scene action: {}: could not hold the matinee: the authored animation", path);
-            gA = {};
-            gDeclinedScene = scene.serial;
-            return;
-        }
+        // Held once the matinee's own camera has the view (StepHold): ME3's host draws a cinematic held before its director's first
+        // cut on the flat panel, with no world view (research/75 section 7).
         gA.heldAt = gPosition.Read<float>(o).value_or(0.0f);
         gA.estimate = gA.heldAt;
         FindProp(o);
@@ -435,6 +435,35 @@ void TryClaim(SceneFacts const& scene, sa::Game game) {
             gSettings.grabM, gSettings.mouthM, gSettings.tiltDeg, gSettings.holdS, gSettings.offerS);
         return;
     }
+}
+
+ue3::FieldRef gViewTarget{"Engine.Camera", "ViewTarget", ue3::kEveryGame};
+ue3::FieldRef gViewTargetActor{gViewTarget, "Target"};
+
+// The offer's hold: the matinee runs until its own camera has the view (the director's first cut), at most 1 s and never past
+// 0.3 s before Shepard's hand key, then is held. True once held.
+bool StepHold() {
+    if (gA.pausedByUs || gA.core.phase != sa::Phase::Offer) return gA.pausedByUs;
+    bool cameraOfItsOwn = false;
+    if (ue3::Object* const controller = player::Controller()) {
+        if (ue3::Object* const camera = player::Camera(controller)) {
+            if (void* const target = gViewTarget.Address(camera)) {
+                ue3::Object* const actor = gViewTargetActor.Read<ue3::Object*>(target).value_or(nullptr);
+                cameraOfItsOwn = actor != nullptr && actor != controller && actor != player::Pawn(controller);
+            }
+        }
+    }
+    double const latest = std::min(1.0, static_cast<double>(gA.row->handStart) - 0.3);
+    if (!cameraOfItsOwn && gA.estimate < latest) return false;
+    if (!Pause(true)) {
+        log::Warn("scene action: could not hold the matinee: the authored animation plays");
+        sa::ForceCancel(gA.core, "could not hold the matinee");
+        return false;
+    }
+    gA.heldAt = static_cast<float>(gA.estimate);
+    log::Info("scene action: the matinee held at {:.2f} s ({})", gA.estimate,
+        cameraOfItsOwn ? "its own camera has the view" : "its camera never took the view");
+    return true;
 }
 
 void Haptic(Link const& link, int hand, float seconds, float amplitude, float hz) {
@@ -544,6 +573,29 @@ void Tick(double /*deltaSeconds*/, Link const& link) {
         f.faceForward = U(head.forward);
     }
 
+    if (f.scene && gA.core.phase == sa::Phase::Offer && !StepHold()) {
+        StepMatineeTime(f.dtS);  // (the matinee runs on toward its own camera's first shot)
+        return;
+    }
+    // The prop within reach (bringM): Purgatory's glass stands 1.7 m from Shepard's place, where the animation leans him over the
+    // bar; slid at its own height along the line toward the drawn eyes until it is bringM from them (flat), put back after.
+    if (!gA.brought && gA.pausedByUs && scene.frameValid && gSettings.bringM > 0.0 && prop != nullptr && gA.homeValid) {
+        gA.brought = true;
+        double const dx = gA.home.x - scene.frame.headWorld.x, dy = gA.home.y - scene.frame.headWorld.y;
+        double const flat = std::hypot(dx, dy);
+        double const want = gSettings.bringM * kUnits;
+        if (flat > want + 5.0) {
+            double const k = want / flat;
+            ik::Vec3 const at{scene.frame.headWorld.x + dx * k, scene.frame.headWorld.y + dy * k, gA.home.z};
+            PlaceActor(prop, at, gA.homeRot);
+            gA.moved = true;
+            gA.offerAt = at;
+            gA.offerValid = true;
+            log::Info("scene action: the {} stood {:.2f} m from the eyes (flat): brought to {:.2f} m, within reach (bringM)", gA.propName,
+                flat / kUnits, gSettings.bringM);
+            if (auto const placed = player::Location(prop)) f.prop = M(*placed);
+        }
+    }
     sa::Step step = sa::Advance(gA.core, f, gSettings);
     // The console's requests (a run without controllers), after the tick's own judgement.
     if (step.change == sa::Change::None && gForceCancel) step = sa::ForceCancel(gA.core, "the console");
@@ -580,7 +632,13 @@ void Tick(double /*deltaSeconds*/, Link const& link) {
     }
     case sa::Change::PutBack:
         ++gPutBacks;
-        PutPropHome(std::string(step.why).c_str());
+        if (gA.offerValid && prop != nullptr) {
+            gA.carrying = false;
+            PlaceActor(prop, gA.offerAt, gA.homeRot);  // where it was offered (still moved: home at the end)
+            log::Info("scene action: the {} put back where it was offered ({})", gA.propName, step.why);
+        } else {
+            PutPropHome(std::string(step.why).c_str());
+        }
         break;
     case sa::Change::Drunk: {
         ++gDrinks;

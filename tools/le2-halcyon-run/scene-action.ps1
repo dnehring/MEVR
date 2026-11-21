@@ -70,6 +70,7 @@ try {
     }
     # The offer: the matinee held, the prop where it stands.
     $where = ''
+    Start-Sleep -Seconds 2  # the offer holds the matinee up to 1 s in, then brings the prop within reach
     $deadline = (Get-Date).AddSeconds(6)
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 400

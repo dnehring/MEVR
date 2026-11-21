@@ -61,6 +61,7 @@ struct Settings {
     double holdS = 0.4;           // ... for this long completes the drink
     double offerS = 20.0;         // no grab this long after the offer: the authored animation plays (0: never)
     double drunkS = 15.0;         // the glass held this long after the drink: put down for the player (0: never)
+    double bringM = 0.55;         // a prop standing farther from the eyes (flat) is brought this near at the offer (0: never)
     double gripOn = 0.6;          // the grip squeezed past this ...
     double gripOff = 0.35;        // ... and let go under this
 };
