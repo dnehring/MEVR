@@ -1242,7 +1242,12 @@ These unblock the most: almost every other entry gets smaller once they land.
   `core/ik/Stepping` (unit-tested), the base pose's legs placed by leg IK (`engine/BonePose` `Leg::steps`, the body coming down
   for the feet's reach), fed by `game/BodyBase`; `mevr body base legs steps|animation`, `mevr body base steps [trace <s>|reset]`;
   the check `tools/le2-halcyon-run/steps.ps1`. Waits for the owner's headset comparison (notes/headset-checklist.md).
-- **Who:** Phase 1 lane NAS1 (done); Phase 2 lane NAS2 (done); Phase 3 items 16-17 lane NAS3 (done); the stepping legs lane STEP1.
+  Lane STEP2 (2026-11-21, research/79 section 6.4): ME3's 70 cm ankles were the floor trace answering its own start (a trace
+  begun inside a mesh: no floor; a floor past a step up or down refused in the core); the planted feet drawn one tick's mesh
+  move ahead (`ik::stepping::InNextFrame`: the feet sent in the frame the mesh moves to); feet out of the straight legs' reach
+  (`Inputs::reach`: the stride kept within it). Measured per tick with `tools/steps-audit.py`.
+- **Who:** Phase 1 lane NAS1 (done); Phase 2 lane NAS2 (done); Phase 3 items 16-17 lane NAS3 (done); the stepping legs lanes STEP1
+  and STEP2.
 
 ### Closed (checks only)
 

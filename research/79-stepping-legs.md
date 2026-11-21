@@ -284,10 +284,67 @@ The LE1 mod objects against this lane's base build (2a57c752, non-debug sections
 trace's world columns, a tool), `Stepping` new. Host objects: identical but the build stamps (`CrashBreadcrumbs`, `Halcyon`:
 `__DATE__`/`__TIME__`; `Entry`, `MainMenuSettings`: the commit). ME1's regression set was not run: no default changes on any game.
 
+### 6.4 Lane STEP2: the high ankles found, three causes fixed (2026-11-21)
+
+**How it was found.** Section 6.2's turn trace (`steps-trace-2026-11-21_03-03-53`) and its camera trace (`...03-03-54-turnone`)
+started a second apart; joined on their own clocks they showed the drawn ankle 45-80 units off the stepper's foot, which looked
+like a frame mismatch. Joined on the drawn pelvis (the stepper's body is the drawn hips' middle, so the two must agree: the offset
+that puts the pelvis on the body, 1.0 s here) the ankles sit on the stepper's feet within a few units, and **the stepper's feet
+themselves were 60 units up**: the landing's `toZ` exactly 60.0 over the body's floor.
+
+1. **The floor trace began inside something** (the 70 cm ankles). `game/BodyBase`'s `TraceFloor` traces from 60 units over the
+   body's floor down to 120 under it; where that start is inside a mesh, `Engine.Actor.Trace` answers its own start. On the
+   Citadel it was `BioA_CitHub_Afterlife...StaticMeshCollectionActor_623` (the log line `body base: steps: a floor trace at (x, y)
+   began inside <actor>`, the first five a session), beside the docking area's spot: 24-39 traces a 5 s heartbeat while walking
+   there. The landing took that height, the foot stayed planted 60 units up and the leg reached for it. Fixes: a hit at the trace's
+   start is no floor (the body's instead; counted, `begun inside something` in the heartbeat), and in the core a floor more than
+   `stepUpM` (0.35 m) above or `stepDownM` (0.45 m) below the body's floor is refused (`Output::floorsRefused`; test
+   `TestFloorRefused`, which fails without the bound: planted at 60). ME1's one 66 cm ankle in a run is the same signature.
+2. **One tick late.** The steps trace now carries each drawn ankle (the last write, from the previous tick's feet, in this
+   tick's world), the toe-off's raise and the mesh's origin (`lRaise, lDrawnX..Z, rRaise, rDrawnX..Z, meshX..Z`), so the leg can be
+   judged per tick without a second trace (`python tools/steps-audit.py --ticks <trace>`). On ME3 the planted ankles were drawn
+   ahead along the motion by **exactly one tick's mesh move** (median 1.00 of it; 4.6 units at 400 u/s): the mod computes the goals
+   in its tick and the next pose update writes them before the game moves the mesh in that frame (GoalFrame's contract), right for
+   the arms (they ride with the body) and wrong for feet fixed in the world. `ik::stepping::InNextFrame` (test `TestNextFrame`) sends
+   the feet through the frame the mesh moves to (the last tick's displacement and turn repeated; not past 0.5 m or 20 degrees in a
+   tick); after it, 0.00.
+3. **Out of the leg's reach.** Every ankle still over its floor was a tick with the body down its whole 15 cm (`StepDrop`'s cap)
+   and the foot 50-113 units from under its hip: a run's stance (the foot lands (1 - swing share) of a step ahead and lifts as far
+   behind: 49 units at 400 u/s on a 141-unit step) and a wall slide the pawn made sideways at 325 u/s (the step-together gait left
+   the trailing foot 100 units out). The base's legs stand straight, so with the 15 cm drop a foot reaches about
+   `sqrt((0.99 L)^2 - (L - 15 cm)^2)` across the floor: 48 units on ME3's 93-unit leg. `Inputs::reach` (game/BodyBase computes it
+   from the drawn hips' height without this write's drop, the leg and the cap; heartbeat `the leg's reach N units`) shortens the
+   stride so a stance stays within 0.9 of it (`WithinReach`: the cadence rises, at most 4.5 a second) and lifts a planted foot past it
+   at once (`reachLifts`). Test `TestReach`: at 400 u/s forward and 325/222 u/s sideways no planted foot past the reach (52-86 units
+   without it).
+4. **The double lift-off on a real step** (section 6.2): one lift-off a foot in both of this lane's runs (`m3a`, `m3c`), the swing
+   5.9 cm; not reproduced after the floor fix.
+
+**ME3 after** (session `%LOCALAPPDATA%\MEVR\sessions\20261121-033131-269-LE3-step2-le3`, run `m3c-035434`; `steps-audit.py --folder`;
+per tick, the drawn ankle against the stepper's foot a tick before; "over its floor" with the ankle's standing height and the toe-off's
+raise taken out; units, about cm):
+
+| phase | planted: across, p95 / max | along the motion (of a tick's mesh move) | planted: over its floor, p95 / max | swing: over the stepper's foot, max |
+|---|---|---|---|---|
+| walk (167 u/s) | 0.4-0.7 / 2.0 | 0.00 | 0.0 / 3.3-4.1 | 1.1-7.0 |
+| run (400 u/s) | 0.9-1.3 / 5.3-6.7 | 0.00 | 1.8-2.4 / 10.5-13.7 | 8.7-11.2 |
+| a real step 0.3 m | 0 / 0 | | 0 / 0 | 0 (one lift-off a foot) |
+| the stick's turn | 0 / 1.3-1.5 | | 0 / 2.2-2.5 | 1.5 |
+| strafes (222 u/s) | 0.4-1.5 / 4.4-6.5 | 0.00-0.18 | 0-4.7 / 4.3-13.0 | 4.2-8.9 |
+
+Before (`m3b-034526`, the floor fixed only): walk over its floor max 13-15, run 21, swing 12-23, along 1.00. The stance never
+slides by construction (the stepper's planted feet never move; the drawn ankle follows within the numbers above). `--feet`'s
+"one stance at most" disagrees (24 cm at a walk) because its stance boundary is the ankle's height over the lowest seen, which the
+hips' drop and the toe-off move: read the per-tick audit first.
+
+**The legs in snapshots.** A look 85 degrees down with the hands at the sides (`steps.ps1`'s new `look` phase, `make-walk-recording.py
+--hands sides`) and a 30 cm lean forward at 80 degrees (`2026-11-21_04-00-32-029-left.png`) both show the chest from above and the
+floor past it, never the legs: the eyes are over the chest, and ME3's jacket hides everything under it. A first-person snapshot
+can't show them on ME3; LE1's spectator camera (research/49, `mevr spectator`, a snapshot's `-spectator.png`) is the way on ME1
+(section 6.5); the sequels have none.
+
 ## 7. Left
 
-- **ME3's (and once ME1's) high ankles** (section 6.2): the drawn leg reaching for a goal far from the stepper's foot during turns,
-  runs and strafes. Find the frame mismatch first; until then the option looks wrong on ME3 in exactly the moments a player compares.
 - **The hips' drop** (section 6.1): up to 15 cm at a walk's double support (straight base legs). Alternatives if the headset finds it
   too crouched: a shorter stride (`stepBaseM`/`stepPerMps`), the pelvis turning with the stepping leg (a person's pelvic rotation
   adds reach), or a slightly bent standing frame for the steps.
