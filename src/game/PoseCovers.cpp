@@ -227,9 +227,6 @@ std::string StatsText(bp::CoverOwner owner, Part const& part) {
 
 void Tick(bool firstPerson, bool stepsWanted) {
     if (!ue3::runtime::Up()) return;
-#if defined(MEVR_GAME_LE1)
-    firstPerson = false;  // ME1's look-at chain: its own change (research/76 Phase 1 item 3)
-#endif
     ue3::Object* const controller = player::Controller();
     ue3::Object* const pawn = controller != nullptr ? player::Pawn(controller) : nullptr;
     ue3::Object* const mesh = pawn != nullptr && ue3::runtime::IsAlive(pawn) ? player::Mesh(pawn) : nullptr;
