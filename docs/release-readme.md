@@ -1,20 +1,22 @@
-# MEVR: Mass Effect 1 in VR
+# MEVR: Mass Effect Legendary Edition in VR
 
 <!-- DRAFT for the GitHub release (research/33). tools/package-release.ps1 copies it into the release as README.md. -->
 
 **Source code:** https://github.com/dnehring/MEVR (tag v<version>), GPL-3.0.
 
-VR for **Mass Effect 1, Legendary Edition** on PC: stereo 3D, head tracking, and your hands as Shepard's hands. You
+VR for **Mass Effect Legendary Edition** on PC: stereo 3D, head tracking, and your hands as Shepard's hands. You
 aim with the controller, carry guns in body holsters, hold a rifle with both hands, and throw real grenades. Built on
-Halcyon's MassEffect1-VR renderer.
+Halcyon's MassEffect1-VR, MassEffect2-VR and MassEffect3-VR renderers.
 
-**Mass Effect 1 only.** Mass Effect 2 and 3 are not playable in VR with this mod. The setup changes nothing in their
-folders, so they play as before.
+**Mass Effect 1** is the main game of this release. **Mass Effect 2 and 3 are an alpha:** the same body, hands,
+holsters, menus and cinema screen as Mass Effect 1, played through far less of each campaign, mostly on a simulated
+headset. Expect rough edges, and please report them. MEVR Setup installs each game on its own (the game switcher at
+the top of its window); a game you don't install plays as before.
 
 ## What you need
 
-- **Mass Effect Legendary Edition** from Steam or the EA app, up to date: `MassEffect1.exe` version **2.0.0.48602**.
-  The mod stays switched off on any other version.
+- **Mass Effect Legendary Edition** from Steam or the EA app, up to date: `MassEffect1.exe`, `MassEffect2.exe` and
+  `MassEffect3.exe` version **2.0.0.48602**. The mod stays switched off on any other version.
 - **A PC VR headset** and its OpenXR runtime, set as the active one: SteamVR, the Meta app (Quest over Link), or
   Virtual Desktop. See [Headsets and controllers](#headsets-and-controllers) for what has actually been tried.
 - Windows 10 or 11 (64-bit) and a recent GPU. VR renders the game twice per frame.
@@ -72,8 +74,10 @@ The log names the profile the runtime chose and what's missing on it (`halcyon b
 2. Start the game once and quit, so it creates its settings file.
 3. Run **MEVR-Setup.exe**. It finds the game, checks its version and your VR runtime, and tells you what it will do.
 4. Press **Install**.
-5. Put the headset on and press **Launch**. With SteamVR as your VR runtime it starts SteamVR first, then Mass
-   Effect 1 straight past the launcher's game picker.
+5. Put the headset on and press **Launch**. With SteamVR as your VR runtime it starts SteamVR first, then the game
+   straight past the launcher's game picker.
+
+For Mass Effect 2 or 3, pick the game at the top of MEVR Setup's window and press **Install** and **Launch** for it.
 
 In the game, both thumbsticks clicked in and held (or `\` on the keyboard) open the VR menu. With new controllers,
 the game first offers a calibration of about a minute in the headset, so the guns line up with your hands and the
@@ -91,12 +95,19 @@ with a backup, so **Uninstall puts the game back exactly**:
 - `bink2w64.dll`: the ASI loader that loads the mod. The game's own file is kept as `bink2w64_original.dll`. This is
   skipped if ME3Tweaks' loader is already installed. If another tool replaces our loader later, Uninstall and Repair
   leave that tool's loader alone. The same loader also goes into `Game\Launcher` (that folder's own Bink DLL is kept as
-  `bink2w64_original.dll` there too): when **Launch** asks Steam for Mass Effect 1, it starts the game from the launcher
+  `bink2w64_original.dll` there too): when **Launch** asks Steam for a game, it starts that game from the launcher
   without its game picker.
 - **The Mako's cockpit:** its 3D model package, `BioGame\CookedPCConsole\BIOG_MEVR_Cockpit.pcc`, and one entry for it
   in the game's file table, `BioGame\PCConsoleTOC.bin` (the game loads only the packages that table lists). Install
   adds just that entry, and Uninstall takes just that entry out again, so other mods' entries stay. The cockpit is
   always installed; `[Cockpit] enabled = 0` in `ASI\LE1MEVR.ini` keeps the game's own chase camera instead.
+- **The moving bodies and hair** (unless you switch them off on the Install page): built on your PC from the game's own
+  files after the install, by `payload\rig\mevr-rig.exe` (a minute or two, at low priority; its log is
+  `%LOCALAPPDATA%\MEVR\rig\build-LE1.log`). It writes `BioGame\CookedPCConsole\MEVR_Bodies_LE1.pcc` (on Mass Effect 2 and 3
+  also `MEVR_Miranda.pcc`) with one entry each in `BioGame\PCConsoleTOC.bin`, both on the install record like the cockpit's, and
+  the bodies' index and collision shapes in `%LOCALAPPDATA%\MEVR\rig\LE1`. They are BioWare's meshes with this mod's bones
+  added, so they are never in the download. If the build fails the install still finishes (the mod runs without them);
+  Optional content builds them again.
 - Halcyon's own **MELE-VR** (its `dxgi.dll` and `openxr_loader.dll` in `Binaries\Win64`), if you had it: this mod has
   Halcyon's renderer built in, so Install renames those two files to `*.mevr-off` and Uninstall puts them back. Your
   `MELEVR.ini` stays.
@@ -110,8 +121,9 @@ with a backup, so **Uninstall puts the game back exactly**:
 **Steam's "verify files"**, the EA app's repair or a game update can put the game's own `bink2w64.dll` and
 `PCConsoleTOC.bin` back: that removes the loader (no VR at all) and the cockpit's table entry (no cockpit in the
 Mako). Run **Repair** in the `MEVR-Setup.exe` from the downloaded zip (the copy in the game's `ASI` folder can't
-repair: it has no `payload` folder). Repair puts the loader back, adds the cockpit's entry again, and restores any of
-the mod's files that are missing or changed.
+repair: it has no `payload` folder). Repair puts the loader back, adds the cockpit's and the moving bodies' entries again
+(and builds the bodies again if one of their packages is gone), and restores any of the mod's files that are missing or
+changed.
 
 ## Controls
 
@@ -250,7 +262,7 @@ puts back what it replaced, and returns your game settings, except any you chang
 the game's renderer profiles, its old settings file and the mod's logs in the game folder, unless you choose **Keep my VR
 settings** (for a later reinstall). Your settings and calibration are one file each for the three games,
 `%LOCALAPPDATA%\MEVR\settings.ini` and `calibration.ini`: they stay unless you tick **Also delete the mod's diagnostics**
-(off by default), which deletes `%LOCALAPPDATA%\MEVR`: the settings, the calibration, snapshots, recordings, frame-timing captures, crash reports and the downloaded Mass Effect Modder (only once no other
+(off by default), which deletes `%LOCALAPPDATA%\MEVR`: the settings, the calibration, snapshots, recordings, frame-timing captures, crash reports, the moving bodies' index and build logs (`rig`) and the downloaded Mass Effect Modder (only once no other
 game of the trilogy still has the mod).
 
 If your `GamerSettings.ini` is read-only, the install goes ahead without the VR game settings and says so: untick
@@ -258,7 +270,11 @@ Read-only in the file's Properties, then use **Settings > Apply**.
 
 ## Known issues
 
-- **Mass Effect 1 only.** Mass Effect 2 and 3 aren't playable in VR.
+- **Mass Effect 2 and 3 are an alpha.** Most of Mass Effect 1's systems run on them, but they have been played much
+  less, mostly on a simulated headset. Not there yet: the Hammerhead (it drives with the game's own controls), Mass
+  Effect 2's hacking and bypass minigames in your hands, reloading thermal clips by hand, and placed sound. MEVR Setup
+  doesn't yet install voice orders, 3D audio or texture packs for them.
+- **Mass Effect 3** has been played the least: combat in particular has barely been tried in a headset.
 - **Much of it is new.** The project started in October 2026. Many features were tried in a headset only a few times,
   and the newest (the game's screens in the room, the galaxy map, the 3D cinema screen, the vent, the fingers, the
   wrist and gun panels) only on a simulated headset so far; the Mako's cockpit had two drives in a headset.
@@ -277,14 +293,14 @@ Read-only in the file's Properties, then use **Settings > Apply**.
 ## Troubleshooting
 
 - **"Unsupported game version"**: update the game in Steam or the EA app.
-- **The launcher shows its game picker**: use the setup's **Launch** button, or pick Mass Effect 1 in the launcher.
+- **The launcher shows its game picker**: use the setup's **Launch** button, or pick the game in the launcher.
 - **No VR**: start SteamVR (or your headset's runtime) and wake the headset first, then the game. Make sure your
   headset's runtime is the active OpenXR runtime (SteamVR: Settings > OpenXR; Meta app: General > OpenXR runtime).
 - **No VR or no cockpit after Steam's "verify files"**: run **Repair** in the `MEVR-Setup.exe` from the downloaded zip.
 - **Logs**:
-  - the mod: `Game\ME1\Binaries\Win64\Logs\LE1MEVR.log`
-  - the loader: `Game\ME1\Binaries\Win64\Logs\MEVRLoader.log`
-  - the renderer: `%LOCALAPPDATA%\MELEVR\MELEVR_Log.txt`
+  - the mod: `Game\ME1\Binaries\Win64\Logs\LE1MEVR.log` (`ME2`, `LE2MEVR.log` and `ME3`, `LE3MEVR.log` for the others)
+  - the loader: `Game\ME1\Binaries\Win64\Logs\MEVRLoader.log` (each game's own folder)
+  - the renderer: `%LOCALAPPDATA%\MELEVR\MELEVR_Log.txt` (Mass Effect 2: `%LOCALAPPDATA%\MELE2VR\MELE2VR_Log.txt`)
 
 ## Reporting a problem
 
