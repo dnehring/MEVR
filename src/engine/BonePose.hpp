@@ -7,6 +7,7 @@
 #include "core/ik/GoalStep.hpp"
 #include "core/ik/GunKick.hpp"
 #include "core/ik/HandContact.hpp"
+#include "core/ik/SceneHands.hpp"
 #include "core/ik/TorsoPose.hpp"
 
 #include <array>
@@ -469,6 +470,30 @@ std::optional<Hands> AnimatedHands();
 // The torso's last result (Request::torso enabled), within half a second (component space): what the
 // body turn, the slide and the spine did (research/29).
 std::optional<ik::TorsoResult> LatestTorso();
+
+// The scene's hands on a body the player's head drives (core/ik/SceneHands; research/le2-conversations-in-world.md section 14):
+// while set (game thread, renewed each tick: older than half a second it lapses) for the published mesh, each arm the request
+// sends to a component-space goal is retargeted in the writer from this call's own animated pose: its animated hand near the
+// animated mouth goes to the same place from the head where the torso put it (the driven head), away from it to the animation's
+// place within the arm's reach (Request::head and Request::eyes must be set; else the request's goals stand). Unset: nothing.
+struct SceneHands {
+    ik::scene_hands::Settings settings;
+    bool apply = true;  // false: measured for LatestSceneHands only, the request's goals stand (the broken run's records)
+};
+void SetSceneHands(std::optional<SceneHands> hands);
+// What the writer did with SceneHands on its last write (within half a second), each side's retarget in the writer's unscaled
+// component space; `scale` the body's (Request::bodyScale, 1 inactive), so distances * scale are as drawn. `mouthInHead` places
+// the mouth in the head bone's frame (Apply(SpaceBases[head], mouthInHead) is the drawn mouth).
+struct SceneHandsSample {
+    bool applied = false;  // SceneHands::apply
+    std::array<bool, 2> used{};
+    std::array<ik::scene_hands::Result, 2> sides{};
+    ik::Vec3 mouthInHead;
+    int head = -1;
+    double scale = 1.0;
+    std::uint64_t writes = 0;  // writes that retargeted at least one hand since the hook went in
+};
+std::optional<SceneHandsSample> LatestSceneHands();
 
 // The last write's support grip result (Request::support enabled, both arm goals there), within
 // half a second.

@@ -1073,6 +1073,13 @@ These unblock the most: almost every other entry gets smaller once they land.
   for 0.25 s). ME3's Purgatory drink: his drawn head 0.10-0.18 m from the eyes instead of 1.05 m, the glass in his hand at the
   bar, 0 findings; the broken run (`mevr convo headdrive off`) caught by `eyes-off-body`. The arms: the sequels' moments keep the
   animation's hands, ME1 and every conversation the controllers.
+- **Done since (lane FPC8, 2026-11-20, section 14 there):** the owner's "pick up the drink, and bring it up to his face": in the
+  sequels' head-driven moments each scene hand is retargeted by what it's near (core `ik::scene_hands`, in `engine/BonePose`'s write):
+  near the animated mouth onto the driven head (the glass at the player's mouth, tilted as authored), away from it at the animation's
+  place within the arm's reach, a half-second swing between. ME3's Purgatory drink: the glass 0.03-0.22 m from the drawn mouth at the
+  sip (0.51 m before); ME2's Kasumi bar (the first ME2 moment that owns the arms): 0.12-0.22 m (0.70-0.97 before); the props ride the
+  hand bone in the same frame; `prop-off-mouth` catches the broken run on both. Open: the pick-up stops 0.8-0.9 m short of the bar's
+  glass (the animation leans over the bar; owner question), ME2's drink leaves his head 0.45 m from the eyes.
 - **Left:** the presence table seen on ME2 (no reachable fixture in the two saves), the script's GUI black screen,
   a scene that waits for the player (no fixture), seats and walk-along seen, Miranda's and Joker's ME3 scenes (not in Save_0090's
   plot), rides, the black move and the handover seen on ME3, a conversation begun on foot that ends into a cab ride. Each item on

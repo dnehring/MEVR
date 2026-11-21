@@ -17,8 +17,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   B arc, or by voice.
 - **First-person scenes (experimental): your head drives Shepard's.** When a scene's animation moves Shepard's head away from
   you while he stands where you are (a drink at Purgatory's bar leaned him a metre onto it, so you saw his back), his body stays
-  under you as on foot: his head where yours is, his body leaning with you, the glass still in his hand. Where his body can't
-  reach that far it is hidden until it can. On all three games.
+  under you as on foot: his head where yours is, his body leaning with you. His arms still play the scene: he picks up the
+  drink and brings it to his mouth, which is now at your eyes (at Purgatory's bar on Mass Effect 3 and Kasumi's bar on Mass
+  Effect 2). Where his body can't reach that far it is hidden until it can. On all three games.
 - **First-person conversations on Mass Effect 2 and 3 (experimental): whole subtitles, the right eyes after a cut.** A long
   line's subtitle under the speaker is whole on Mass Effect 3 (its first and last words stayed on the panel). A conversation that
   opens somewhere else puts your eyes at Shepard's head once his body has arrived there (on Mass Effect 3 they could open 4 m

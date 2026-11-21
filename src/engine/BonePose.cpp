@@ -124,6 +124,16 @@ ULONGLONG gSupportTimeMs = 0;
 Mesh const* gContactMesh = nullptr;
 ContactSample gContact;
 ULONGLONG gContactTimeMs = 0;
+// The scene's hands (SetSceneHands; game thread both ends) and the writer's last use of them (LatestSceneHands).
+std::optional<SceneHands> gSceneHands;
+ULONGLONG gSceneHandsTimeMs = 0;
+Mesh const* gSceneHandsMesh = nullptr;
+SceneHandsSample gSceneHandsSample;
+ULONGLONG gSceneHandsSampleTimeMs = 0;
+std::uint64_t gSceneHandsWrites = 0;
+// Each hand's progress toward the face over the writes (ik::scene_hands::StepProgress; the writer's thread), NaN after a pause.
+std::array<double, 2> gSceneProgress{std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN()};
+ULONGLONG gSceneProgressMs = 0;
 // The fingers' last result (LatestFingers).
 Mesh const* gFingersMesh = nullptr;
 FingersSample gFingers;
@@ -645,6 +655,38 @@ void Write(Mesh* self, float deltaTime) {
     }
     int first = count;
     ik::BodyFrame body = request.body;
+    // The scene's hands (SetSceneHands): this call's animated head, hands and mouth, before the torso moves them.
+    std::optional<SceneHands> sceneHands;
+    AcquireSRWLockShared(&gSampleLock);
+    if (gSceneHands && GetTickCount64() - gSceneHandsTimeMs <= kMaxRequestAgeMs) {
+        sceneHands = gSceneHands;
+    }
+    ReleaseSRWLockShared(&gSampleLock);
+    ik::Transform sceneAnimatedHead;
+    std::array<ik::Transform, 2> sceneAnimatedHands;
+    ik::Vec3 sceneMouthInHead;
+    if (sceneHands && (request.head < 0 || request.head >= count || leftHand < 0 || leftHand >= count || rightHand < 0 ||
+                          rightHand >= count)) {
+        sceneHands.reset();
+    }
+    if (sceneHands) {
+        ULONGLONG const nowMs = GetTickCount64();
+        if (gSceneProgressMs == 0 || nowMs - gSceneProgressMs > kMaxRequestAgeMs) {
+            gSceneProgress = {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN()};
+        }
+        gSceneProgressMs = nowMs;
+        sceneAnimatedHead = pose[static_cast<std::size_t>(request.head)];
+        sceneAnimatedHands = {pose[static_cast<std::size_t>(leftHand)], pose[static_cast<std::size_t>(rightHand)]};
+        int const eyeL = request.eyes[0];
+        int const eyeR = request.eyes[1];
+        bool const haveEyes = eyeL >= 0 && eyeL < count && eyeR >= 0 && eyeR < count;
+        ik::Vec3 const eyesMid = haveEyes
+            ? (pose[static_cast<std::size_t>(eyeL)].translation + pose[static_cast<std::size_t>(eyeR)].translation) * 0.5
+            : ik::Vec3{};
+        sceneMouthInHead = ik::scene_hands::MouthInHead(sceneAnimatedHead, eyesMid, haveEyes, body.up * -1.0,
+            sceneHands->settings.mouthDownUnits);
+    }
+    SceneHandsSample sceneSample;
     TorsoSample torso;
     Torso const& t = request.torso;
     if (t.enabled) {
@@ -695,20 +737,66 @@ void Write(Mesh* self, float deltaTime) {
             Reject("target not finite");
             continue;
         }
+        // The scene's hands: retargeted from this call's animated hand onto the head where the torso put it.
+        bool scened = false;
+        ik::Quat sceneRotation;
+        if (sceneHands && arm.target == Target::Component) {
+            ik::scene_hands::Inputs in;
+            in.animatedHead = sceneAnimatedHead;
+            in.drivenHead = pose[static_cast<std::size_t>(request.head)];
+            in.mouthInHead = sceneMouthInHead;
+            in.animatedHand = sceneAnimatedHands[side];
+            ik::Vec3 const upper = pose[arm.chain.upper].translation;
+            ik::Vec3 const fore = pose[arm.chain.fore].translation;
+            ik::Vec3 const hand = pose[arm.chain.hand].translation;
+            in.shoulder = upper;
+            in.reach = ik::Length(fore - upper) + ik::Length(hand - fore);
+            // The progress toward the face steps over the writes (no faster than Settings::swingSeconds a swing).
+            ik::Vec3 const animatedMouth = ik::Apply(in.animatedHead, in.mouthInHead);
+            double const target = ik::scene_hands::FaceProgress(ik::Length(in.animatedHand.translation - animatedMouth), sceneHands->settings);
+            gSceneProgress[side] = ik::scene_hands::StepProgress(gSceneProgress[side], target, deltaTime, sceneHands->settings.swingSeconds);
+            in.progress = gSceneProgress[side];
+            ik::scene_hands::Result const r = ik::scene_hands::Retarget(in, sceneHands->settings);
+            if (r.ok) {
+                if (sceneHands->apply) {
+                    goal.wrist = r.hand.translation;
+                    sceneRotation = r.hand.rotation;
+                    scened = true;
+                }
+                sceneSample.used[side] = true;
+                sceneSample.sides[side] = r;
+            }
+        }
         if (arm.target == Target::Component && t.enabled && t.collars && t.chain.collars[side] >= 0) {
             torso.collars[side] = ik::PoseCollar(pose, request.parents, t.chain.collars[side], arm.chain, goal.wrist);
             if (torso.collars[side] > 0.0) {
                 first = (std::min)(first, t.chain.collars[side]);
             }
         }
-        if (arm.target == Target::Component && arm.reachScale != 1.0 && std::isfinite(arm.reachScale) && arm.reachScale > 0.0) {
+        if (!scened && arm.target == Target::Component && arm.reachScale != 1.0 && std::isfinite(arm.reachScale) &&
+            arm.reachScale > 0.0) {
             ik::Vec3 const shoulder = pose[arm.chain.upper].translation;
             goal.wrist = shoulder + (goal.wrist - shoulder) * arm.reachScale;
         }
-        goal.hasRotation = arm.hasRotation;
-        goal.rotation = arm.rotation;
+        goal.hasRotation = scened || arm.hasRotation;
+        goal.rotation = scened ? sceneRotation : arm.rotation;
         goal.maxStretch = arm.target == Target::Component ? request.maxStretch : 1.0;
         haveGoal[side] = true;
+    }
+    if (sceneHands) {
+        sceneSample.applied = sceneHands->apply;
+        sceneSample.mouthInHead = sceneMouthInHead;
+        sceneSample.head = request.head;
+        sceneSample.scale = scale.Active() ? scale.s : 1.0;
+        AcquireSRWLockExclusive(&gSampleLock);
+        if (sceneHands->apply && (sceneSample.used[0] || sceneSample.used[1])) {
+            ++gSceneHandsWrites;
+        }
+        sceneSample.writes = gSceneHandsWrites;
+        gSceneHandsMesh = self;
+        gSceneHandsSample = sceneSample;
+        gSceneHandsSampleTimeMs = GetTickCount64();
+        ReleaseSRWLockExclusive(&gSampleLock);
     }
     bool const support = request.support.enabled && haveGoal[0] && haveGoal[1] && goals[1].hasRotation &&
         request.arms[0].target == Target::Component && request.arms[1].target == Target::Component;
@@ -1801,6 +1889,22 @@ std::optional<ik::TorsoResult> LatestTorso() {
     ik::TorsoResult const result = gLatestTorso;
     ReleaseSRWLockShared(&gSampleLock);
     return fresh ? std::optional<ik::TorsoResult>(result) : std::nullopt;
+}
+
+void SetSceneHands(std::optional<SceneHands> hands) {
+    AcquireSRWLockExclusive(&gSampleLock);
+    gSceneHands = hands;
+    gSceneHandsTimeMs = hands ? GetTickCount64() : 0;
+    ReleaseSRWLockExclusive(&gSampleLock);
+}
+
+std::optional<SceneHandsSample> LatestSceneHands() {
+    Mesh const* const mesh = gMesh.load(std::memory_order_acquire);
+    AcquireSRWLockShared(&gSampleLock);
+    bool const fresh = mesh != nullptr && gSceneHandsMesh == mesh && GetTickCount64() - gSceneHandsSampleTimeMs <= kMaxRequestAgeMs;
+    SceneHandsSample const sample = gSceneHandsSample;
+    ReleaseSRWLockShared(&gSampleLock);
+    return fresh ? std::optional<SceneHandsSample>(sample) : std::nullopt;
 }
 
 std::uint64_t TotalWrites() {

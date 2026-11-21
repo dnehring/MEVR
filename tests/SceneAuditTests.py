@@ -216,5 +216,29 @@ others_walk = [sequel(record(0.0, 'opening', 0.05, [owner((150.0, 0.0)), joiner(
                sequel(record(4.0, 'tick', 0.05, [owner((150.0, 0.0)), joiner((120.0, 120.0), dict(into, phase='arrived'))]), 'LE2')]
 check(rules(others_walk) == set(), f"someone else's walk into the circle is no finding: {rules(others_walk)}")
 
+# The scene's hands on a head-driven body (research/le2-conversations-in-world.md section 14): the drink's sip with the glass at
+# the drawn mouth is no finding; the same sip with the glass where the animated face was (lane FPC7's carry, 1 m off) is.
+def scene_hands(st, face_weight, glass_m, applied=True, to_mouth=0.05):
+    side = {'source': 'face' if face_weight >= 0.99 else 'place', 'faceWeight': face_weight, 'fromMouthM': 0.1,
+            'toDrivenMouthM': to_mouth, 'clamped': False}
+    props = [{'component': 'GlassShort02', 'bone': 'Wrist_Right', 'lagM': 0.0, 'fromMouthM': glass_m}] if glass_m is not None else []
+    st['player'].update(armsScene=True, sceneHands={'applied': applied, 'left': None, 'right': side, 'writes': 10, 'props': props})
+    return st
+
+
+sip = [scene_hands(record(t, 'moment', 0.05, [], opening='moment'), 1.0, 0.08) for t in (0.0, 1.5)]
+check('prop-off-mouth' not in rules(sip), 'the glass at the drawn mouth for the sip is no finding')
+carried = [scene_hands(record(t, 'moment', 0.05, [], opening='moment'), 1.0, 1.02, applied=False) for t in (0.0, 1.5)]
+check('prop-off-mouth' in rules(carried), "the glass at the animated face, 1 m from the drawn mouth, is prop-off-mouth")
+at_bar = [scene_hands(record(t, 'moment', 0.05, [], opening='moment'), 0.0, 0.6) for t in (0.0, 1.5)]
+check('prop-off-mouth' not in rules(at_bar), 'the glass on the bar (the hand away from the face) is no finding')
+armour = [scene_hands(record(t, 'moment', 0.05, [], opening='moment'), 1.0, 0.08) for t in (0.0, 1.5)]
+for st in armour:
+    st['player']['sceneHands']['props'][0]['hand'] = 'right'
+    st['player']['sceneHands']['props'].append({'component': 'Chest', 'bone': 'Chest2', 'hand': None, 'lagM': 0.0, 'fromMouthM': 0.34})
+check('prop-off-mouth' not in rules(armour), "armour on the chest (no hand) is not what the hand brings to the mouth")
+no_props = [scene_hands(record(t, 'moment', 0.05, [], opening='moment'), 1.0, None, to_mouth=0.4) for t in (0.0, 1.5)]
+check('prop-off-mouth' in rules(no_props), "without props the applied goal's own distance from the drawn mouth judges")
+
 print(f"scene audit tests: {'ok' if not failures else f'{len(failures)} FAILED'}")
 sys.exit(1 if failures else 0)

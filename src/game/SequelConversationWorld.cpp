@@ -1754,14 +1754,14 @@ std::string WriteStance(std::string const& tag, bool moment) {
         "{{\"game\": \"" MEVR_GAME_NAME_A "\", \"conversation\": \"{}\", \"number\": {}, \"tag\": \"{}\", \"seconds\": {:.1f}, "
         "\"staged\": false, \"opening\": \"{}\", \"entry\": {}, \"line\": \"\", \"unitsPerMeter\": 100, \"walkAlong\": null, \"cut\": {},\n"
         "\"player\": {{\"at\": {}, \"yaw\": {:.0f}, \"eyes\": {}, \"eyesDrawn\": {}, \"bodyFromEyesM\": {}, \"detached\": {}, "
-        "\"bodyHiddenBy\": {}, \"headDrive\": {}, \"armsScene\": {}, \"turnedDeg\": {:.0f}, \"boundary\": {}, \"boundaryM\": {:.2f}, \"floor\": {:.0f}, \"eyesTarget\": {}, \"sceneWants\": {}, "
+        "\"bodyHiddenBy\": {}, \"headDrive\": {}, \"armsScene\": {}, \"sceneHands\": {}, \"turnedDeg\": {:.0f}, \"boundary\": {}, \"boundaryM\": {:.2f}, \"floor\": {:.0f}, \"eyesTarget\": {}, \"sceneWants\": {}, "
         "\"steering\": false, \"armIk\": \"{}\", \"hands\": {}, \"bodyDrawnAgoS\": {}, \"nearPlane\": {:.0f}}},\n"
         "\"people\": [{}],\n\"others\": [{}],\n\"circle\": {},\n\"ahead\": {{\"now\": [], \"later\": []}}}}\n",
         JsonText(name), moment ? gM.serial : gC.serial, JsonText(tag), seconds, moment ? "moment" : cw::Name(gC.opening), entry, gCutSerial,
         P3(held), YawDeg(facing), P3(eyes), gDrawnEyes ? "true" : "false",
         shepHead ? std::format("{:.2f}", std::hypot(shepHead->x - eyes.x, shepHead->y - eyes.y) / 100.0) : std::string("null"),
         moment && gM.hid ? "true" : "false", gHead.hid ? "\"head-drive\"" : "null", gHead.drive ? "true" : "false",
-        gHead.torsoOnly ? "true" : "false", moment ? gM.turnedDeg : gC.turnedDeg, P3(V(moment ? gM.feet : gC.start)),
+        gHead.torsoOnly ? "true" : "false", gHead.torsoOnly ? arm_ik::SceneHandsJson() : std::string("null"), moment ? gM.turnedDeg : gC.turnedDeg, P3(V(moment ? gM.feet : gC.start)),
         gSettings.leashUnits / 100.0, floor, gEyesState.on ? "true" : "false",
         !moment && gC.sceneWantsShepard ? P3(V(gC.sceneWants)) : std::string("null"), JsonText(arm_ik::Status().substr(0, 40)),
         arm_ik::HandsJson(), bodyDrawnAgo ? std::format("{:.2f}", std::min(*bodyDrawnAgo, 600.0)) : std::string("null"),
@@ -1905,6 +1905,8 @@ bool HideShepard(ue3::Object* pawn, bool hide) {
 // While this rule hides him his mesh is posed each tick (ForceSkelUpdate: a hidden mesh isn't, and its head would never come back).
 ue3::FunctionRef gHeadDriveForceSkel{"Engine.SkeletalMeshComponent.ForceSkelUpdate", ue3::kEveryGame};
 std::optional<bool> gHeadDriveOverride;  // `mevr convo headdrive on|off` (a test's switch); none: the rule (on)
+bool gSceneArmsTrace = false;  // `mevr convo headdrive arms trace on|off`
+ULONGLONG gSceneArmsTraceMs = 0;
 bool HeadDriveOn() {
     return gHeadDriveOverride.value_or(true);
 }
@@ -2396,6 +2398,12 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
         std::optional<ik::Vec3> const eyes =
             frame ? std::optional<ik::Vec3>{ik::Vec3{frame->headWorld.x, frame->headWorld.y, frame->headWorld.z}} : std::nullopt;
         StepHeadDriveTick("moment", gM.serial, pawn, at && !gM.hid && apart < 40.0, gM.seat.on || gM.seat.following, eyes, true, &gM.hid);
+        // `mevr convo headdrive arms trace on`: the scene's hands four times a second (each hand's source and distances, the props).
+        if (gSceneArmsTrace && gHead.torsoOnly && now - gSceneArmsTraceMs >= 250) {
+            gSceneArmsTraceMs = now;
+            log::Info("conversation world: moment {} at {:.2f} s: scene hands {}", gM.serial,
+                static_cast<double>(now - gM.startMs) / 1000.0, arm_ik::SceneHandsJson());
+        }
     }
     if (!gM.provisional) StepWalkAlong(pawn, at, dt);  // a matinee with someone beside Shepard waits for the player (ME1's)
     if (!gM.provisional) {
@@ -2912,6 +2920,32 @@ std::string Console(std::string_view args) {
         // rule's broken run (his body the animation's wherever it leans: eyes-off-body must catch it).
         std::string v = a.substr(9);
         v.erase(0, v.find_first_not_of(' '));
+        if (v.rfind("arms", 0) == 0) {
+            // `mevr convo headdrive arms [blend|carry] [nearM farM [swingS]] | trace on|off`: the scene's hands retargeted by what they're near (blend,
+            // the rule) or lane FPC7's animated place carried with the body (carry: the before picture).
+            std::istringstream in(v.substr(4));
+            std::string mode;
+            in >> mode;
+            if (mode == "trace") {
+                std::string onOff;
+                in >> onOff;
+                gSceneArmsTrace = onOff != "off";
+                return std::format("conversation world: the scene's hands traced {} in moments", gSceneArmsTrace ? "four times a second" : "no longer");
+            }
+            std::optional<double> nearM;
+            std::optional<double> farM;
+            std::optional<double> swingS;
+            double n = 0.0;
+            double f = 0.0;
+            double w = 0.0;
+            if (in >> n) nearM = n;
+            if (in >> f) farM = f;
+            if (in >> w) swingS = w;
+            if (mode == "blend") arm_ik::SetSceneArms(arm_ik::SceneArms::Blend, nearM, farM, swingS);
+            else if (mode == "carry") arm_ik::SetSceneArms(arm_ik::SceneArms::Carry, nearM, farM, swingS);
+            else if (!mode.empty()) return "usage: mevr convo headdrive arms [blend | carry] [nearM farM [swingS]] | trace on|off";
+            return "conversation world: the scene's arms in a head-driven scene: " + arm_ik::SceneArmsStatus();
+        }
         if (v == "on" || v == "off") gHeadDriveOverride = v == "on";
         if (v == "auto") gHeadDriveOverride.reset();
         return std::format("conversation world: the player's head drives Shepard in held scenes: {}{}; now {} (his drawn head {} from the "
