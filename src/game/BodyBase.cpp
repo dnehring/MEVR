@@ -7,10 +7,12 @@
 #include "core/ik/BasePose.hpp"
 #include "core/ik/Clip.hpp"
 #include "core/ik/PoseGraft.hpp"
+#include "core/ik/Stepping.hpp"
 #include "core/vr/TestRequest.hpp"
 #include "engine/BonePose.hpp"
 #include "engine/GameAdapter.hpp"
 #include "engine/SettingsFile.hpp"
+#include "engine/Skeleton.hpp"
 #include "ue3/Handles.hpp"
 #include "ue3/Runtime.hpp"
 
@@ -34,6 +36,10 @@ namespace bp = ik::base_pose;
 
 // The pawn's speed (engine/ReflectCheck's row: Engine.Actor.Velocity, every game; game/BodyFollow reads the same).
 ue3::FieldRef gVelocity{"Engine.Actor", "Velocity", ue3::kEveryGame};
+// The floor under a stepped foot (engine/ReflectCheck's rows: Engine.Actor.Trace and its parameters, every game; game/SceneAction
+// traces the same way): world geometry and actors (a lift, a ship's deck), never a pawn.
+ue3::FunctionRef gTrace{"Engine.Actor.Trace", ue3::kEveryGame};
+ue3::ClassRef gPawnClass{"Engine.Pawn", ue3::kEveryGame};
 
 constexpr bool kDefaultOn = true;  // [Body] basePose without the key: on, the owner's rule, measured on all three games (research/76 9.6)
 constexpr double kStillSpeed = 5.0;  // units a second: learning only standing still
@@ -74,6 +80,7 @@ struct State {
     double legs = std::numeric_limits<double>::quiet_NaN();
     double lastSpeed = 0.0;
     std::uintptr_t lastAsset = 0;
+    bool consoleMoving = false;  // the console set the legs while moving: the file isn't read for them again this launch
     std::string lastWhy = "not driving";
     bool lastApplied = false;
     bp::Weights lastWeights;
@@ -113,8 +120,11 @@ void ReadSettings() {
     }
     bp::MovingLegs moving = bp::MovingLegs::Animation;
     if (auto const v = ini::Get(loaded.file, "Body", "baseMovingLegs")) {
-        if (ini::Lower(ini::Trim(*v)) == "base") moving = bp::MovingLegs::Base;
+        std::string const t = ini::Lower(ini::Trim(*v));
+        if (t == "base") moving = bp::MovingLegs::Base;
+        if (t == "steps") moving = bp::MovingLegs::Steps;
     }
+    if (g.consoleMoving) moving = g.moving;
     std::string clip;
     if (auto const v = ini::Get(loaded.file, "Body", "baseClip")) clip = ini::Trim(*v);
     if (on != g.fileOn || moving != g.moving || clip != g.clip || !g.loggedOn) {
@@ -247,11 +257,193 @@ double Speed(ue3::Object* pawn) {
     return std::numeric_limits<double>::quiet_NaN();
 }
 
+// The stepping legs (research/79): one stepper for the player's body, its floor traces cached by a 4-unit cell for a second.
+namespace st = ik::stepping;
+struct Steps {
+    st::Stepper stepper;
+    std::uint64_t lastMs = 0;  // the last tick it stepped (a gap past 0.3 s: the feet start under the hips again)
+    std::uintptr_t mesh = 0;
+    struct Cell {
+        long long x = 0;
+        long long y = 0;
+        double fromZ = 0.0;
+        std::optional<double> z;
+        std::uint64_t ms = 0;
+    };
+    std::vector<Cell> cells;
+    std::uint64_t traces = 0;  // since the last heartbeat
+    std::uint64_t hits = 0;
+    std::uint64_t misses = 0;
+    std::uint64_t cached = 0;
+    std::uint64_t ticks = 0;
+    std::uint64_t stepsAtBeat = 0;
+    bool logged = false;
+    std::string why = "off";
+    double legLength = 0.0;
+    double width = 0.0;
+} gSteps;
+
+std::optional<double> TraceFloor(ue3::Object* tracer, ik::Vec3 const& at) {
+    ue3::Function* const fn = gTrace.Get();
+    if (fn == nullptr || tracer == nullptr) return std::nullopt;
+    ue3::Params p(ue3::runtime::Get(), fn);
+    if (!p.Valid()) return std::nullopt;
+    p.Set("TraceStart", ue3::Vector{static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.z + 60.0)});
+    p.Set("TraceEnd", ue3::Vector{static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.z - 120.0)});
+    p.SetBool("bTraceActors", true);
+    if (!ue3::runtime::Call(tracer, fn, p)) return std::nullopt;
+    ue3::Object* const hitActor = p.Return<ue3::Object*>().value_or(nullptr);
+    if (hitActor == nullptr) return std::nullopt;
+    if (ue3::Class* const pawn = gPawnClass.Get(); pawn != nullptr && ue3::runtime::Get().IsA(hitActor, pawn)) return std::nullopt;
+    auto const hit = p.Get<ue3::Vector>("HitLocation");
+    return hit ? std::optional<double>(hit->z) : std::nullopt;
+}
+
+std::optional<double> CachedFloor(ue3::Object* tracer, ik::Vec3 const& at) {
+    std::uint64_t const now = GetTickCount64();
+    long long const cx = static_cast<long long>(std::floor(at.x / 4.0));
+    long long const cy = static_cast<long long>(std::floor(at.y / 4.0));
+    for (Steps::Cell const& c : gSteps.cells) {
+        if (c.x == cx && c.y == cy && now - c.ms < 1000 && std::abs(c.fromZ - at.z) < 30.0) {
+            ++gSteps.cached;
+            return c.z;
+        }
+    }
+    std::optional<double> const z = TraceFloor(tracer, at);
+    ++gSteps.traces;
+    ++(z ? gSteps.hits : gSteps.misses);
+    if (gSteps.cells.size() >= 64) {
+        gSteps.cells.erase(std::min_element(gSteps.cells.begin(), gSteps.cells.end(),
+            [](Steps::Cell const& a, Steps::Cell const& b) { return a.ms < b.ms; }));
+    }
+    gSteps.cells.push_back({cx, cy, at.z, z, now});
+    return z;
+}
+
+double Flat(ik::Vec3 v) {
+    return std::hypot(v.x, v.y);
+}
+
+std::string StepsJson() {
+    namespace tr = vr::test_request;
+    st::Output const& out = gSteps.stepper.Last();
+    std::string feet;
+    for (int side : {0, 1}) {
+        st::Foot const& f = out.feet[static_cast<std::size_t>(side)];
+        if (!feet.empty()) feet += ", ";
+        feet += std::format("{{\"phase\": {}, \"at\": [{:.1f}, {:.1f}, {:.1f}], \"yawDeg\": {:.1f}, \"pitchDeg\": {:.1f}, \"steps\": {}}}",
+            tr::JsonString(st::PhaseName(f.phase)), f.at.x, f.at.y, f.at.z, f.yaw * 57.29577951308232, f.pitch * 57.29577951308232,
+            out.stepsBy[static_cast<std::size_t>(side)]);
+    }
+    return std::format("{{\"why\": {}, \"mode\": {}, \"speed\": {:.1f}, \"cadence\": {:.2f}, \"steps\": {}, \"resets\": {}, \"legLength\": "
+                       "{:.1f}, \"width\": {:.1f}, \"feet\": [{}]}}",
+        tr::JsonString(gSteps.why), tr::JsonString(st::ModeName(out.mode)), out.speed, out.cadence, out.steps, out.resets, gSteps.legLength,
+        gSteps.width, feet);
+}
+
 } // namespace
 
 bool On() {
     ReadSettings();
     return g.console == Override::On || (g.console == Override::None && g.fileOn);
+}
+
+bool SteppingWanted() {
+    return On() && g.moving == bp::MovingLegs::Steps;
+}
+
+void FillSteps(engine::bone_pose::Request& request, StepInputs const& in) {
+    if (!SteppingWanted()) {
+        gSteps.why = On() ? "off ([Body] baseMovingLegs " + std::string(bp::MovingLegsName(g.moving)) + ")" : "off (no base pose)";
+        return;
+    }
+    if (!request.basePose.enabled) {
+        gSteps.why = "waiting for the base pose (" + g.lastWhy + ")";
+        return;
+    }
+    if (!in.legs[0] || !in.legs[1] || in.pawn == nullptr) {
+        gSteps.why = "no leg chains";
+        return;
+    }
+    for (engine::bone_pose::Leg const& leg : request.legs) {
+        if (leg.enabled && leg.stand) {
+            gSteps.why = "a held scene stands the legs";
+            return;
+        }
+    }
+    std::uint64_t const now = GetTickCount64();
+    std::uintptr_t const mesh = reinterpret_cast<std::uintptr_t>(request.mesh);
+    // In the drawn world: the hips' midpoint, the facing across them, each foot's place at rest under its hip.
+    ik::Vec3 const hipL = ik::TransformPoint(in.componentToWorld, in.hips[0]);
+    ik::Vec3 const hipR = ik::TransformPoint(in.componentToWorld, in.hips[1]);
+    ik::Vec3 const across = hipR - hipL;
+    double const width = Flat(across);
+    if (!(width > 1.0) || !std::isfinite(width)) {
+        gSteps.why = "the hips are one point";
+        return;
+    }
+    ik::Vec3 const forward{across.y / width, -across.x / width, 0.0};  // UE3: forward = right x up
+    double const yaw = std::atan2(forward.y, forward.x);
+    ik::Vec3 const mid = (hipL + hipR) * 0.5;
+    double leg = 0.0;
+    for (int side : {0, 1}) {
+        leg += ik::Length(in.knees[side] - in.hips[side]) + ik::Length(in.ankles[side] - in.knees[side]);
+    }
+    double const scale = ik::Length(ik::TransformDirection(in.componentToWorld, {0.0, 0.0, 1.0}));
+    double const legLength = 0.5 * leg * (std::isfinite(scale) && scale > 0.0 ? scale : 1.0);
+    if (!(legLength > 1.0) || !std::isfinite(legLength)) {
+        gSteps.why = "the legs have no length";
+        return;
+    }
+    gSteps.legLength = legLength;
+    gSteps.width = width;
+    ue3::Object* const tracer = in.pawn;
+    ik::Vec3 body{mid.x, mid.y, mid.z - legLength};
+    body.z = CachedFloor(tracer, {mid.x, mid.y, mid.z - 0.5 * legLength}).value_or(body.z);
+    st::Settings settings = gSteps.stepper.GetSettings();
+    if (in.unitsPerMeter > 0.0 && std::abs(settings.unitsPerMeter - in.unitsPerMeter) > 1e-6) {
+        settings.unitsPerMeter = in.unitsPerMeter;
+        gSteps.stepper.SetSettings(settings);
+    }
+    st::Inputs si;
+    si.deltaSeconds = in.deltaSeconds;
+    si.body = body;
+    si.yaw = yaw;
+    si.rest = {ik::Vec3{0.0, -0.5 * width, 0.0}, ik::Vec3{0.0, 0.5 * width, 0.0}};
+    si.legLength = legLength;
+    si.floor = [tracer](ik::Vec3 at) { return CachedFloor(tracer, at); };
+    si.reset = gSteps.mesh != mesh || gSteps.lastMs == 0 || now - gSteps.lastMs > 300;
+    st::Output const& out = gSteps.stepper.Step(si);
+    gSteps.mesh = mesh;
+    gSteps.lastMs = now;
+    if (!out.valid) {
+        gSteps.why = "the body's place isn't finite";
+        return;
+    }
+    ++gSteps.ticks;
+    double const toComponent = ik::Length(ik::TransformDirection(in.worldToComponent, {0.0, 0.0, 1.0}));
+    for (int side : {0, 1}) {
+        st::Foot const& foot = out.feet[static_cast<std::size_t>(side)];
+        engine::bone_pose::Leg& l = request.legs[static_cast<std::size_t>(side)];
+        l = engine::bone_pose::Leg{};
+        l.enabled = true;
+        l.steps = true;
+        l.chain = *in.legs[side];
+        l.keys[0] = in.keys[side][0];
+        l.keys[1] = in.keys[side][1];
+        l.keys[2] = in.keys[side][2];
+        l.ankle = ik::TransformPoint(in.worldToComponent, foot.at);
+        l.footForward = ik::Normalize(ik::TransformDirection(in.worldToComponent, {std::cos(foot.yaw), std::sin(foot.yaw), 0.0}), {1.0, 0.0, 0.0});
+        l.footPitch = foot.pitch;
+        l.stepRaise = foot.raise * (std::isfinite(toComponent) ? toComponent : 1.0);
+    }
+    gSteps.why = std::string("stepping (") + st::ModeName(out.mode) + ")";
+    if (!gSteps.logged) {
+        gSteps.logged = true;
+        log::Info("body base: the legs step ([Body] baseMovingLegs = steps, research/79): the feet planted where they land, a step when "
+                  "the body has moved {:.0f} units from one (leg {:.0f} units, the hips {:.0f} units apart)",
+            settings.balanceM * settings.unitsPerMeter, legLength, width);
+    }
 }
 
 void Idle() {
@@ -397,12 +589,24 @@ std::string Command(std::string const& args) {
     if (sub == "legs") {
         std::string v;
         words >> v;
-        if (v == "animation" || v == "base") {
-            g.moving = v == "base" ? bp::MovingLegs::Base : bp::MovingLegs::Animation;
-            g.settingsMs = GetTickCount64() + 3600 * 1000;  // the console's until the next launch (the file isn't read again)
+        if (v == "animation" || v == "base" || v == "steps") {
+            g.moving = v == "base" ? bp::MovingLegs::Base : v == "steps" ? bp::MovingLegs::Steps : bp::MovingLegs::Animation;
+            // The console's until the next launch: the file's key isn't read for it again (the old way, a settings time in the
+            // future, wrapped around in the unsigned age test and the file's value came back within 2 s).
+            g.consoleMoving = true;
+            gSteps.lastMs = 0;  // the feet start under the hips
             return std::string("body base: the legs while moving: ") + bp::MovingLegsName(g.moving);
         }
-        return "mevr body base legs animation|base";
+        return "mevr body base legs animation|base|steps";
+    }
+    if (sub == "steps") {
+        std::string v;
+        words >> v;
+        if (v == "reset") {
+            gSteps.lastMs = 0;
+            return "body base: the stepping feet start under the hips again";
+        }
+        return "body base: steps " + StepsJson();
     }
     if (sub == "relearn") {
         for (auto& [asset, e] : g.entries) {
@@ -416,7 +620,7 @@ std::string Command(std::string const& args) {
     if (sub.empty() || sub == "status") {
         return "body base: " + StatusJson();
     }
-    return "mevr body base [on|off|auto|status|relearn|legs animation|base]";
+    return "mevr body base [on|off|auto|status|relearn|legs animation|base|steps|steps [reset]]";
 }
 
 std::string StatusJson() {
@@ -430,11 +634,11 @@ std::string StatusJson() {
     auto const sample = engine::bone_pose::LatestBase();
     return std::format("{{\"on\": {}, \"movingLegs\": {}, \"clip\": {}, \"applied\": {}, \"why\": {}, \"speed\": {}, \"weights\": "
                        "{{\"upper\": {:.3f}, \"legs\": {:.3f}, \"grip\": {:.3f}}}, \"written\": {}, \"floorShift\": {}, \"bones\": {}, "
-                       "\"meshes\": [{}]}}",
+                       "\"meshes\": [{}], \"steps\": {}}}",
         On() ? "true" : "false", tr::JsonString(bp::MovingLegsName(g.moving)), tr::JsonString(g.clip), g.lastApplied ? "true" : "false",
         tr::JsonString(g.lastWhy), std::isfinite(g.lastSpeed) ? std::format("{:.1f}", g.lastSpeed) : std::string("null"), g.lastWeights.upper,
         g.lastWeights.legs, g.lastWeights.grip, sample ? sample->writes : 0, sample ? std::format("{:.2f}", sample->result.floorShift) : std::string("null"),
-        sample ? sample->result.bones : 0, entries);
+        sample ? sample->result.bones : 0, entries, StepsJson());
 }
 
 void LogStats() {
@@ -444,6 +648,15 @@ void LogStats() {
         g.lastWeights.legs, std::isfinite(g.lastSpeed) ? std::format("{:.0f} u/s", g.lastSpeed) : std::string("unreadable"),
         sample ? sample->writes : 0, sample ? std::format(", {} bones, floor shift {:.1f} units", sample->result.bones, sample->result.floorShift) : std::string());
     g.fills = g.applied = 0;
+    if (g.moving == bp::MovingLegs::Steps) {
+        st::Output const& out = gSteps.stepper.Last();
+        log::Info("body base: steps: {}, {} ticks, speed {:.0f} u/s, cadence {:.2f}/s, {} steps since the last (left {}, right {}), {} "
+                  "resets, floor traces {} ({} hit, {} missed, {} cached)",
+            gSteps.why, gSteps.ticks, out.speed, out.cadence, out.steps - std::min(out.steps, gSteps.stepsAtBeat), out.stepsBy[0],
+            out.stepsBy[1], out.resets, gSteps.traces, gSteps.hits, gSteps.misses, gSteps.cached);
+        gSteps.stepsAtBeat = out.steps;
+        gSteps.ticks = gSteps.traces = gSteps.hits = gSteps.misses = gSteps.cached = 0;
+    }
 }
 
 void Shutdown() {

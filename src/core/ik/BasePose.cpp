@@ -312,12 +312,13 @@ char const* MovingLegsName(MovingLegs legs) {
     switch (legs) {
     case MovingLegs::Animation: return "animation";
     case MovingLegs::Base: return "base";
+    case MovingLegs::Steps: return "steps";
     }
     return "?";
 }
 
 double LegsWeight(double groundSpeed, MovingLegs moving, double still, double movingSpeed) {
-    if (moving == MovingLegs::Base) {
+    if (moving == MovingLegs::Base || moving == MovingLegs::Steps) {
         return 1.0;
     }
     if (!std::isfinite(groundSpeed)) {

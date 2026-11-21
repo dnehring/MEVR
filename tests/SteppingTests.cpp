@@ -364,6 +364,36 @@ void TestSwingLifts() {
     CHECK(maxPitch > 0.05);
 }
 
+void TestLegGoal() {
+    // A leg: hip (0) > knee (1) > ankle (2) > toe (3) ahead and under the ankle; the body faces +x.
+    std::vector<Transform> pose(4);
+    pose[0].translation = {0.0, 10.0, 90.0};
+    pose[1].translation = {2.0, 10.0, 50.0};
+    pose[2].translation = {0.0, 10.0, 9.0};
+    pose[3].translation = {14.0, 10.0, 1.0};
+    std::vector<int> const parents{-1, 0, 1, 2};
+    ArmChain const leg{0, 1, 2};
+    BodyFrame body;
+    // The foot turned 90 degrees (to +y) and flat: the ankle 8 units over the sole (the toe's height under it).
+    auto const goal = st::StepLegGoal(pose, parents, leg, {5.0, 20.0, 0.0}, {0.0, 1.0, 0.0}, 0.0, 0.0, body);
+    CHECK(goal.has_value());
+    if (goal) {
+        CHECK(std::abs(goal->wrist.x - 5.0) < 1e-9 && std::abs(goal->wrist.y - 20.0) < 1e-9 && std::abs(goal->wrist.z - 8.0) < 1e-9);
+        Vec3 const toe = Rotate(goal->rotation, {1.0, 0.0, 0.0});  // the base foot's forward (identity rotation)
+        CHECK(std::abs(toe.y - 1.0) < 1e-9);
+        CHECK(std::abs(goal->pole.y - 1.0) < 1e-9);
+    }
+    // Pitched toe down by 20 degrees and raised: the forward tips down, the ankle rises by the raise.
+    auto const pitched = st::StepLegGoal(pose, parents, leg, {0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, 20.0 * std::numbers::pi / 180.0, 3.0, body);
+    CHECK(pitched.has_value());
+    if (pitched) {
+        Vec3 const toe = Rotate(pitched->rotation, {1.0, 0.0, 0.0});
+        CHECK(toe.z < -0.3 && toe.z > -0.36);
+        CHECK(std::abs(pitched->wrist.z - 11.0) < 1e-9);
+    }
+    CHECK(!st::StepLegGoal(pose, parents, ArmChain{0, 1, 7}, {}, {1.0, 0.0, 0.0}, 0.0, 0.0, body).has_value());
+}
+
 } // namespace
 
 int RunSteppingTests() {
@@ -381,5 +411,6 @@ int RunSteppingTests() {
     TestFloor();
     TestTeleport();
     TestSwingLifts();
+    TestLegGoal();
     return gFailures;
 }

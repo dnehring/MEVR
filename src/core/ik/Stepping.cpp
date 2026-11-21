@@ -368,9 +368,56 @@ Output const& Stepper::Step(Inputs const& in) {
             break;
         }
     }
+    double const footLength = Units(settings_.footLengthM);
+    for (Foot& f : out_.feet) {
+        f.raise = f.pitch > 0.0 ? 0.7 * footLength * std::sin(f.pitch) : 0.25 * footLength * std::sin(-f.pitch);
+    }
     settleLeft_ = std::max(0.0, settleLeft_ - dt);
     out_.valid = true;
     return out_;
+}
+
+std::optional<ArmGoal> StepLegGoal(std::span<Transform const> pose, std::span<int const> parents, ArmChain const& leg, Vec3 sole,
+    Vec3 footForward, double pitch, double raise, BodyFrame const& body) {
+    int const count = static_cast<int>(pose.size());
+    if (leg.upper < 0 || leg.fore < 0 || leg.hand < 0 || leg.upper >= count || leg.fore >= count || leg.hand >= count ||
+        static_cast<int>(parents.size()) != count || !Finite(sole) || !Finite(footForward) || !std::isfinite(pitch) ||
+        !std::isfinite(raise)) {
+        return std::nullopt;
+    }
+    Vec3 const up = Normalize(body.up, {0.0, 0.0, 1.0});
+    // The ankle's height over its foot's lowest bone (the toe), as this pose stands the foot.
+    double lowest = Dot(pose[static_cast<std::size_t>(leg.hand)].translation, up);
+    for (int i = leg.hand + 1; i < count; ++i) {
+        int p = parents[static_cast<std::size_t>(i)];
+        int guard = 0;
+        while (p > leg.hand && guard++ < 64) p = parents[static_cast<std::size_t>(p)];
+        if (p == leg.hand) {
+            lowest = std::min(lowest, Dot(pose[static_cast<std::size_t>(i)].translation, up));
+        }
+    }
+    double const ankleUp = Dot(pose[static_cast<std::size_t>(leg.hand)].translation, up) - lowest;
+    auto flat = [&](Vec3 v, Vec3 fallback) {
+        Vec3 const h = v - up * Dot(v, up);
+        return Length(h) > 1e-9 ? h * (1.0 / Length(h)) : fallback;
+    };
+    Vec3 const facing = flat(body.forward, {1.0, 0.0, 0.0});
+    Vec3 const want = flat(footForward, facing);
+    // The turn about up from the body's facing to the foot's (the shorter way; straight back: half a turn about up).
+    double const angle = std::atan2(Dot(Cross(facing, want), up), Dot(facing, want));
+    double const half = 0.5 * angle;
+    Quat const turn{up.x * std::sin(half), up.y * std::sin(half), up.z * std::sin(half), std::cos(half)};
+    Vec3 const right = Normalize(Cross(up, want), Normalize(body.right, {0.0, 1.0, 0.0}));
+    double const halfPitch = 0.5 * pitch;
+    Quat const tilt{right.x * std::sin(halfPitch), right.y * std::sin(halfPitch), right.z * std::sin(halfPitch), std::cos(halfPitch)};
+    ArmGoal goal;
+    goal.wrist = sole + up * (ankleUp + raise);
+    goal.hasRotation = true;
+    goal.rotation = Normalize(tilt * (turn * pose[static_cast<std::size_t>(leg.hand)].rotation));
+    goal.hasPole = true;
+    goal.pole = want;
+    goal.maxStretch = 1.0;
+    return goal;
 }
 
 } // namespace mevr::ik::stepping

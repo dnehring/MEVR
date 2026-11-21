@@ -6,6 +6,7 @@
 #include "core/WriteJournal.hpp"
 #include "core/vr/CombatStance.hpp"
 #include "core/ik/PoseGraft.hpp"
+#include "core/ik/Stepping.hpp"
 #include "core/ik/TwoHand.hpp"
 #include "engine/Addresses.hpp"
 #include "engine/Engine.hpp"
@@ -619,6 +620,7 @@ void Write(Mesh* self, float deltaTime) {
         for (Leg& leg : request.legs) {
             leg.ankle = bs::Unscale(scale, leg.ankle);
             leg.knee = bs::Unscale(scale, leg.knee);
+            leg.stepRaise = bs::UnscaleLength(scale, leg.stepRaise);
         }
         for (ik::hand_contact::Capsule& capsule : request.contact.capsules) {
             capsule.a = bs::Unscale(scale, capsule.a);
@@ -961,7 +963,16 @@ void Write(Mesh* self, float deltaTime) {
         goal.wrist = leg.ankle;
         goal.hasPole = true;
         goal.pole = leg.knee - pose[leg.chain.upper].translation;
-        if (leg.stand) {
+        if (leg.steps) {
+            // Stepped (research/79): the foot where the mod's stepper planted it or carries it through its swing.
+            auto const stepped = ik::stepping::StepLegGoal(pose, request.parents, leg.chain, leg.ankle, leg.footForward, leg.footPitch,
+                leg.stepRaise, body);
+            if (!stepped) {
+                Reject("stepped leg not usable");
+                continue;
+            }
+            goal = *stepped;
+        } else if (leg.stand) {
             // Standing: the ankle under the hip on the floor the body stands on now, as far down as the leg reaches.
             ik::Vec3 const hip = pose[leg.chain.upper].translation;
             ik::Vec3 const animated = pose[leg.chain.hand].translation;

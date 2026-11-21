@@ -244,6 +244,8 @@ void TestWeightsAndText() {
     CHECK(bp::LegsWeight(60.0, MovingLegs::Animation) == 0.0);
     CHECK(bp::LegsWeight(400.0, MovingLegs::Animation) == 0.0);
     CHECK(bp::LegsWeight(400.0, MovingLegs::Base) == 1.0);
+    CHECK(bp::LegsWeight(400.0, MovingLegs::Steps) == 1.0);
+    CHECK(std::string(bp::MovingLegsName(MovingLegs::Steps)) == "steps");
     CHECK(bp::StepWeight(0.0, 1.0, 0.1) == 0.4 || std::abs(bp::StepWeight(0.0, 1.0, 0.1) - 0.4) < 1e-9);
     CHECK(bp::StepWeight(std::nan(""), 0.3, 0.1) == 0.3);
     Rig const rig;

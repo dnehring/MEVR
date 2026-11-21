@@ -87,16 +87,17 @@ Result Apply(std::span<Transform> pose, std::span<int const> parents, std::span<
 Transform Blend(Transform const& a, Transform const& b, double t);
 
 // The base's legs while the pawn moves (the owner, 2026-11-21, holding research/76 Q1): one switch for where the legs below the
-// hips come from while the stick walks him. Only Animation (the legs exactly as before the base pose) is built; the others are
-// the designs Q1 left open and fall back to it until built.
+// hips come from while the stick walks him: the game's cycle (the default), the base's standing legs, or our procedural steps
+// (the owner, 2026-11-21: an option to compare; core/ik/Stepping, research/79).
 enum class MovingLegs : std::uint8_t {
     Animation,  // the game's locomotion cycle (today's legs; the default)
     Base,       // the base's standing legs sliding with the pawn (Q1 (c))
+    Steps,      // the base's legs, each foot planted and stepping by leg IK (core/ik/Stepping, engine/bone_pose Leg::steps)
 };
 char const* MovingLegsName(MovingLegs legs);
 
 // The legs' weight from the pawn's ground speed (units/s): 1 standing (under `still`), 0 moving (over `moving`), linear between
-// (ME1's TrackViewSpeed numbers, 15 and 60). With MovingLegs::Base always 1.
+// (ME1's TrackViewSpeed numbers, 15 and 60). With MovingLegs::Base and Steps always 1 (Steps: the leg IK places the feet).
 double LegsWeight(double groundSpeed, MovingLegs moving, double still = 15.0, double movingSpeed = 60.0);
 
 // Eases `current` toward `target` at `perSecond` (NaN current: the target at once).

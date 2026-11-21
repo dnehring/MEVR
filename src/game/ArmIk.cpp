@@ -1658,6 +1658,30 @@ void Drive(double deltaSeconds) {
         in.scene = scene.on || headDrives;
         in.learnable = !view_anchor::Held() && !gOverlayMenu.open;
         body_base::Fill(request, base, in);
+        // The stepping legs (research/79, `[Body] baseMovingLegs = steps`): the legs below the hips from planted, stepping feet.
+        if (body_base::SteppingWanted() && info->legs[kLeft] && info->legs[kRight]) {
+            auto const drawn = engine::skeleton::SpaceBases(mesh);
+            body_base::StepInputs steps;
+            steps.pawn = body->pawn;
+            steps.componentToWorld = componentToWorld;
+            steps.worldToComponent = *worldToComponent;
+            steps.legs = {info->legs[kLeft], info->legs[kRight]};
+            steps.deltaSeconds = deltaSeconds;
+            steps.unitsPerMeter = targets.body.unitsPerMeter;
+            bool usable = static_cast<int>(drawn.size()) == info->boneCount;
+            for (int side : {kLeft, kRight}) {
+                auto const& chain = info->legs[side];
+                usable = usable && chain->upper < info->boneCount && chain->fore < info->boneCount && chain->hand < info->boneCount;
+                if (!usable) break;
+                steps.keys[side] = {info->bones.keys[chain->upper], info->bones.keys[chain->fore], info->bones.keys[chain->hand]};
+                steps.hips[side] = engine::skeleton::ToTransform(drawn[static_cast<std::size_t>(chain->upper)]).translation;
+                steps.knees[side] = engine::skeleton::ToTransform(drawn[static_cast<std::size_t>(chain->fore)]).translation;
+                steps.ankles[side] = engine::skeleton::ToTransform(drawn[static_cast<std::size_t>(chain->hand)]).translation;
+            }
+            if (usable) {
+                body_base::FillSteps(request, steps);
+            }
+        }
     };
     if (driven.empty()) {
         // No tracked controllers in first person (research/76 Q6, the owner's (a), 2026-11-21): the torso under the view and the

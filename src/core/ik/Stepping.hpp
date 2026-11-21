@@ -17,12 +17,15 @@
 // OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #pragma once
 
+#include "core/ik/ArmPose.hpp"
 #include "core/ik/Ik.hpp"
+#include "core/ik/Rigid.hpp"
 
 #include <array>
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 
 // Procedural stepping legs (research/79; the owner, 2026-11-21: an option to compare with the game's walking cycle, `[Body]
 // baseMovingLegs = steps`). The feet stay planted where they landed and step when the body has moved far enough from them, each
@@ -112,6 +115,7 @@ struct Foot {
     Vec3 at;              // the sole's point on the floor (world units), lifted while swinging
     double yaw = 0.0;     // the foot's facing (radians)
     double pitch = 0.0;   // + toe down (heel up), - toe up (radians)
+    double raise = 0.0;   // how far the pitch lifts the ankle (units): the toe-off pivots about the toe, the heel strike the heel
     Phase phase = Phase::Planted;
     double swing = 0.0;   // 0..1 through the swing (0 while planted)
     Vec3 from;            // a swing: where it lifted off
@@ -186,5 +190,13 @@ Stride StrideAt(double speed, double legLength, Settings const& settings);
 // ends, RenIK's lift and drop), and its horizontal progress (an ease in and out).
 double SwingHeight(double t);
 double SwingAlong(double t);
+
+// The leg's two-bone goal (ik::PoseArm on the leg chain: hip, knee, ankle) for a stepped foot, in the pose's space (the writer's
+// component space, engine/bone_pose Leg::steps): the ankle above `sole` by its height over the lowest bone below it in this pose
+// (the foot's sole as the base pose stands it) plus `raise`, the foot turned from the body's facing to `footForward` (both flat
+// across `body.up`) and pitched by `pitch` about its right (+ toe down), the knee bending toward the foot's forward. Nullopt: no
+// such leg in the pose, or a value not finite.
+std::optional<ArmGoal> StepLegGoal(std::span<Transform const> pose, std::span<int const> parents, ArmChain const& leg, Vec3 sole,
+    Vec3 footForward, double pitch, double raise, BodyFrame const& body);
 
 } // namespace mevr::ik::stepping

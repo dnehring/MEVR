@@ -173,6 +173,14 @@ struct Leg {
     // bends (ik::LegUnderBody); `ankle` and `knee` are not read. Nothing to move: the leg as animated. Both legs in the request
     // (planted or `stand`) are also what lets the torso move the body along its up at all (ik::LegsRoom).
     bool planted = false;
+    // Stepped (core/ik/Stepping, research/79; `[Body] baseMovingLegs = steps`): `ankle` is the sole's point on the floor where the
+    // mod's stepper put the foot (component space, the drawn world like the goals), the ankle goes above it by its height over the
+    // foot's lowest bone in this pose (the base's foot) plus `stepRaise`, the foot turned to `footForward` and pitched by `footPitch`
+    // (+ toe down, radians), the knee bending toward the foot (ik::stepping::StepLegGoal); `knee` is not read.
+    bool steps = false;
+    ik::Vec3 footForward{1.0, 0.0, 0.0};
+    double footPitch = 0.0;
+    double stepRaise = 0.0;  // component units
 };
 
 // Where the goals were computed (research/le2-vrik.md "Arm IK across root-motion steps"). The mod computes them in its tick,
