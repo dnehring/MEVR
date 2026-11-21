@@ -337,11 +337,32 @@ slides by construction (the stepper's planted feet never move; the drawn ankle f
 "one stance at most" disagrees (24 cm at a walk) because its stance boundary is the ankle's height over the lowest seen, which the
 hips' drop and the toe-off move: read the per-tick audit first.
 
+**ME2 and ME1 after** (the same build; ME2: Freedom's Progress, Save 4, session `20261121-045124-829-LE2-step2-le2`, run
+`m2a-045352`; ME1: the career's quicksave, session `2026-11-21_04-58-58-step2-le1`, run `le1s-050010`; saves 28 unchanged):
+
+| phase | ME2 planted: across p95 / max; over its floor max; swing max | ME1 the same |
+|---|---|---|
+| walk | 0.4 / 2.0-2.3; 1.1-3.2; 0-3.2 | 0.1 / 0.2-0.7; 0-0.4; 0 |
+| run | 1.1-1.9 / 5.9; 10.1-11.3; 9.0-9.7 | 0.1-0.2 / 2.7-2.9; 5.0-5.5; 4.6-6.5 |
+| a real step | 0 (one lift-off a foot, 5.8-5.9 cm) | 0 |
+| turn | 0.1-0.3 / 0.9-1.8; 1.5-3.0; 0 | 0 |
+| strafes | 1.1-2.2 / 4.1-8.0; 9.3-13.2; 9.4-10.1 | 0-0.1 / 0.5-0.7; 0-1.0; 0 |
+
+Along the motion 0.00 everywhere (the one-tick lag gone on both). ME1's run no longer lifts an ankle (STEP1's 66 cm once: the
+same floor-trace signature, not seen again). Traces begun inside something on both, now refused: ME2 an `SFXDoor` at the spaceport
+(`BioD_ProFre_100SpacePort...SFXDoor_0`, the run's turn-around by a door), ME1 a `BioInert` (`BIOA_ICE20_03A_DSG...BioInert_8`,
+Noveria); on ME1 that is the run's old 66 cm ankle. The reach: 49 units on ME2 and ME3, 49-51 on ME1 (the same base legs and cap). `--feet`'s "one stance at most" still shows 10-54 cm on some phases (its stance
+boundary, section 6): the per-tick audit is the measure.
+
 **The legs in snapshots.** A look 85 degrees down with the hands at the sides (`steps.ps1`'s new `look` phase, `make-walk-recording.py
 --hands sides`) and a 30 cm lean forward at 80 degrees (`2026-11-21_04-00-32-029-left.png`) both show the chest from above and the
 floor past it, never the legs: the eyes are over the chest, and ME3's jacket hides everything under it. A first-person snapshot
-can't show them on ME3; LE1's spectator camera (research/49, `mevr spectator`, a snapshot's `-spectator.png`) is the way on ME1
-(section 6.5); the sequels have none.
+can't show them on ME3; LE1's spectator camera (research/49, `mevr spectator`, a snapshot's `-spectator.png`) is the way on ME1;
+the sequels have none. ME1 (run `le1v-050440`, `mevr spectator on`, `mevr spectator follow 0.9 2.0 0.2 0.6`, the look phase in both
+modes): `2026-11-21_05-04-58-558-spectator.png` (animation) and `2026-11-21_05-05-25-684-spectator.png` (steps) show Shepard
+walking toward the camera, the stepped stride (one knee forward, the hips down) to the knees; the feet are under the picture's
+edge. Next time: `mevr spectator follow 0.6 3.2 -0.3 -0.3` (lower, farther, looking at the knees; the script is lane STEP2's
+`le1-look.ps1` pattern: spectator on, then `steps.ps1 -Game LE1 -Session $Session -Phases look`).
 
 ## 7. Left
 
