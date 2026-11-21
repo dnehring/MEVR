@@ -167,7 +167,7 @@ A new writer stage, `BasePose`. It runs after the goal-frame step (`GoalFrame`) 
   - `Apply(pose, parents, base, mask, weights)` with parents first;
   - `Learn` (wrapping `CaptureRelative` and `StillPose`).
   - Tests in `tests/BasePoseTests.cpp` on LE1's Shepard skeleton (`tests/EyesInBodyTests.cpp`'s fixture): a run pose's chest bob, put through `Apply` and the torso solve, moves the chest under 0.5 cm relative to the head pivot; `Camera`, `God` and `Root` stay bit-identical; with the legs masked out the legs keep the input.
-- **The setting:** `[Body] basePose` (1 by default: the owner's rule is the yes, rule 19). Also `mevr body base [on|off|status]`. Off is the broken run that every check compares against.
+- **The setting:** `[Body] basePose` (1 by default since 2026-11-21, section 9.6: the owner's rule, measured on all three games). Also `mevr body base [on|off|status]`. Off is the broken run that every check compares against.
 - **The log:** `body base: Shepard's body posed from its base pose (<source>: clip <name> | learned <mesh>)` once per mesh; a heartbeat with `walkWeight`.
 - **The snapshot:** `"mod"."bodyBase"`.
 - **Cost:** one local compose of about 100 bones per pose update, the same order of work as the arm chains' write already done.

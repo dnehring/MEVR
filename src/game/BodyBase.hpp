@@ -25,7 +25,7 @@ struct Request;
 // fingers, Prop01, LHIK, RHIK) is a frame learned per weapon type the same way while standing still with it drawn, else the
 // animation's. Arm IK fills the request each tick it drives the body (engine/bone_pose's BasePose stage applies it).
 //
-// `[Body] basePose` 1|0 (the console's `mevr body base on|off|auto` over it for the session), `[Body] baseMovingLegs`
+// `[Body] basePose` 1 (the default) or 0 (the console's `mevr body base on|off|auto` over it for the session), `[Body] baseMovingLegs`
 // animation|base (the legs while the pawn moves: the game's cycle, research/76 Q1 held by the owner on 2026-11-21, or the base's
 // standing legs). Logs `body base:`. Game thread.
 namespace mevr::game::body_base {

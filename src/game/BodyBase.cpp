@@ -35,7 +35,7 @@ namespace bp = ik::base_pose;
 // The pawn's speed (engine/ReflectCheck's row: Engine.Actor.Velocity, every game; game/BodyFollow reads the same).
 ue3::FieldRef gVelocity{"Engine.Actor", "Velocity", ue3::kEveryGame};
 
-constexpr bool kDefaultOn = false;  // [Body] basePose without the key (research/76 section 9: on only once measured)
+constexpr bool kDefaultOn = true;  // [Body] basePose without the key: on, the owner's rule, measured on all three games (research/76 9.6)
 constexpr double kStillSpeed = 5.0;  // units a second: learning only standing still
 // A learned frame: 10 calls in a row within 0.3 units and 1.5 degrees of the one before (StillPose), within 3 s.
 constexpr ik::StillPose::Limits kLearn{0.3, 1.5, 10, 3.0};
