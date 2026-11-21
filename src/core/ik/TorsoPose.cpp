@@ -2,6 +2,7 @@
 #include "core/ik/TorsoPose.hpp"
 
 #include "core/ik/BoneNames.hpp"
+#include "core/ik/SeatedBody.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -20,6 +21,9 @@ constexpr int kMaxSpine = 6;
 constexpr int kPasses = 3;
 // TorsoGoal::crouch: a gap within this fraction of the spine's length (LE1: 0.6 units, 6 mm) moves nothing.
 constexpr double kCrouchDeadbandFraction = 0.01;
+// TorsoGoal::seated: refinements of the shoulders' aim, and the reference's miss that ends them (units).
+constexpr int kSeatRefinements = 20;
+constexpr double kSeatRefineUnits = 0.2;
 
 bool Finite(Vec3 v) {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
@@ -285,7 +289,41 @@ TorsoResult PoseTorso(std::span<Transform> pose, std::span<int const> parents, T
                 bodyMoved = true;
             }
         }
-        if (goal.bodyMoves) {
+        if (goal.seated && !goal.relative) {
+            // A seat (research/76 section 12, core/ik/SeatedBody): the body stays where the pose has it (the seat's place and
+            // height) and goes along the seat, or up off it, only as far as the spine needs to reach the goal from there.
+            Vec3 shift = up * (std::isfinite(goal.bodyRise) ? goal.bodyRise : 0.0);
+            Vec3 seatReference;
+            for (int bone : goal.reference) {
+                if (bone >= 0) {
+                    seatReference = seatReference + base[bone].translation;
+                }
+            }
+            seated_body::HipsInput hips;
+            hips.bottom = base[chain.spine.front()].translation + shift;
+            hips.reference = seatReference * (1.0 / references) + shift;
+            hips.goal = goal.head;
+            hips.up = up;
+            hips.forward = Rotate(bodyTurn, Horizontal(body.forward, up));
+            hips.tolerance = goal.seatTolerance;
+            hips.maxRise = goal.seatMaxRise;
+            seated_body::HipsResult const placed = seated_body::PlaceHips(hips);
+            if (placed.ok) {
+                result.wantedBodyShift = placed.move - up * placed.rise;
+                result.seatRise = placed.rise;
+                result.seatGap = placed.gap;
+                shift = shift + placed.move;
+            }
+            if (Length(shift) > 1e-9) {
+                for (int i = goal.body; i < count; ++i) {
+                    if (IsAncestor(parents, goal.body, i)) {
+                        base[i].translation = base[i].translation + shift;
+                    }
+                }
+                result.bodyShift = shift - up * result.seatRise;
+                bodyMoved = true;
+            }
+        } else if (goal.bodyMoves) {
             Vec3 const wanted = Horizontal(goal.bodyAt - base[goal.body].translation, up);
             result.wantedBodyShift = wanted;
             double const length = Length(wanted);
@@ -322,6 +360,8 @@ TorsoResult PoseTorso(std::span<Transform> pose, std::span<int const> parents, T
             }
         }
     }
+
+    result.hipsFacing = Normalize(Rotate(bodyTurn, Horizontal(body.forward, up)), Normalize(Horizontal(body.forward, up), {1.0, 0.0, 0.0}));
 
     // The animated pose (the body moved, if it did): shoulders, facing, and the reference point (eyes or
     // head). The upper body turns rigidly about the bottom spine joint: first the twist about the body's
@@ -397,7 +437,7 @@ TorsoResult PoseTorso(std::span<Transform> pose, std::span<int const> parents, T
     Vec3 const oldMid = Midpoint(base, left.upper, right.upper);
     Vec3 const oldFacing = Facing(base, left, right, up, wantedFacing);
     Vec3 const reference = referenceIn(base);
-    Vec3 const pivot = base[chain.spine.front()].translation;
+    Vec3 pivot = base[chain.spine.front()].translation;
 
     // The twist, limited.
     double twist = SignedAngle(oldFacing, wantedFacing, up);
@@ -437,24 +477,72 @@ TorsoResult PoseTorso(std::span<Transform> pose, std::span<int const> parents, T
         swing = Fraction(swing, maxBend / bend);
         result.limited = true;
     }
-    Vec3 const reachable = pivot + Rotate(swing, twisted);
+    Vec3 reachable = pivot + Rotate(swing, twisted);
 
     // Spread over the spine joints, bottom to top: each takes its share of what's left, measured
     // from where it is now.
     thread_local std::vector<Transform> work;
-    work.assign(base.begin(), base.end());
     int const joints = static_cast<int>(chain.spine.size());
-    for (int pass = 0; pass < kPasses; ++pass) {
-        for (int k = 0; k < joints; ++k) {
-            int const bone = chain.spine[k];
-            Vec3 const at = work[bone].translation;
-            Vec3 const nowFacing = Facing(work, left, right, up, facing);
-            Quat const turn = About(up, SignedAngle(nowFacing, facing, up));
-            Vec3 const mid = Midpoint(work, left.upper, right.upper);
-            Quat const lean = FromTo(Rotate(turn, mid - at), reachable - at);
-            double const share = 1.0 / static_cast<double>(joints - k);
-            TurnSubtree(work, parents, bone, Fraction(Normalize(lean * turn), share), in);
+    // A seat (TorsoGoal::seated): the shoulders' aim refined until the reference itself is at the goal: spread over a curved spine,
+    // a lean of 25-35 degrees left the head bone 9-15 units off the goal the shoulders were aimed for (tests/SeatedBodyTests.cpp).
+    // On foot the single solve, as before.
+    int const refinements = goal.seated && bend <= maxBend ? kSeatRefinements : 0;
+    for (int refine = 0; refine <= refinements; ++refine) {
+        work.assign(base.begin(), base.end());
+        for (int pass = 0; pass < kPasses; ++pass) {
+            for (int k = 0; k < joints; ++k) {
+                int const bone = chain.spine[k];
+                Vec3 const at = work[bone].translation;
+                Vec3 const nowFacing = Facing(work, left, right, up, facing);
+                Quat const turn = About(up, SignedAngle(nowFacing, facing, up));
+                Vec3 const mid = Midpoint(work, left.upper, right.upper);
+                Quat const lean = FromTo(Rotate(turn, mid - at), reachable - at);
+                double const share = 1.0 / static_cast<double>(joints - k);
+                TurnSubtree(work, parents, bone, Fraction(Normalize(lean * turn), share), in);
+            }
         }
+        if (refine == refinements) {
+            break;
+        }
+        Vec3 reached = referenceIn(work);
+        bool moved = false;
+        // The seat again with the reach the lean really has (a curving spine shortens it: 61.8 to 55 units at 38 degrees), so the
+        // hips move as far as the leaning spine needs; then solved again from there.
+        if (goal.body >= 0) {
+            seated_body::HipsInput again;
+            again.bottom = pivot;
+            again.reference = reached;
+            again.goal = aim;
+            again.up = up;
+            again.forward = result.hipsFacing;
+            again.tolerance = goal.seatTolerance;
+            again.maxRise = std::max(0.0, (std::isfinite(goal.seatMaxRise) ? goal.seatMaxRise : 0.0) - result.seatRise);
+            seated_body::HipsResult const placed = seated_body::PlaceHips(again);
+            if (placed.ok && Length(placed.move) > 1e-6) {
+                for (int i = goal.body; i < count; ++i) {
+                    if (IsAncestor(parents, goal.body, i)) {
+                        base[i].translation = base[i].translation + placed.move;
+                    }
+                }
+                Vec3 const flat = placed.move - up * placed.rise;
+                pivot = pivot + placed.move;
+                reachable = reachable + placed.move;
+                result.seatRise += placed.rise;
+                result.bodyShift = result.bodyShift + flat;
+                result.wantedBodyShift = result.wantedBodyShift + flat;
+                bodyMoved = true;
+                reached = reached + placed.move;
+                moved = true;  // solved again from the moved body
+            }
+        }
+        // The reference's direction from the bottom joint onto the goal's: the shoulders' aim turned by what is still missing.
+        if (!moved && Length(aim - reached) < kSeatRefineUnits) {
+            break;
+        }
+        reachable = pivot + Rotate(FromTo(reached - pivot, aim - pivot), reachable - pivot);
+    }
+    if (goal.seated) {
+        result.seatGap = Length(aim - pivot) - Length(referenceIn(work) - pivot);
     }
     if (goal.keepBone >= 0 && goal.keepBone < count) {
         for (int i = goal.keepBone; i < count; ++i) {

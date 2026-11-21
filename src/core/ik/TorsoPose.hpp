@@ -119,6 +119,13 @@ struct TorsoGoal {
     // Shepard's head higher than his standing one (ME2's run and the steps after it: his shoulders 6-7 units over the idle's,
     // the gap 15-19 cm with the player's eyes at standing height) is not the player crouching. Infinity (or NaN): no limit.
     double crouchMaxDrop = std::numeric_limits<double>::infinity();
+    // A seat (research/76 section 12, core/ik/SeatedBody; every game): the whole body (`body`, absolute `head`) stays where the
+    // pose has it (the seat's place and height: the base pose's seat frame) and moves only as far as the spine needs to reach
+    // the goal from there (seated_body::PlaceHips: within `seatTolerance` of its reach; up to `seatMaxRise` off the seat for a
+    // head above it), after the turn (`bodyTurns`) and `bodyRise`. Replaces the slide (`bodyMoves`) and the crouch.
+    bool seated = false;
+    double seatTolerance = 0.0;
+    double seatMaxRise = 0.0;
 };
 
 // TorsoGoal::crouchMaxDrop: how far the player's head pivot (`pivotZ`, the goal's `head`) is below where it is when the
@@ -161,6 +168,12 @@ struct TorsoResult {
     // turned the shoulders from the legs (`body.forward`) before anything moved (a combat stance's turn into the gun).
     double standingTurnDegrees = 0.0;
     double shouldersFromLegsDegrees = 0.0;
+    // The hips' facing after the body's turn (horizontal, unit; the body's forward turned by bodyTurnDegrees): where seated legs
+    // point. The seat (TorsoGoal::seated): the hips' move along the seat (in bodyShift and wantedBodyShift, flat) and off it
+    // (`seatRise`, along the up; not in bodyShift), and how far the goal stayed from the spine's reach after it (units).
+    Vec3 hipsFacing;
+    double seatRise = 0.0;
+    double seatGap = 0.0;
     // The reference point (eyes or head): animated, where the goal wanted it, and where it ended up.
     Vec3 oldReference;
     Vec3 goalReference;

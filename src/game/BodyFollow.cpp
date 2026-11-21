@@ -7,6 +7,7 @@
 #include "core/Log.hpp"
 #include "core/ik/BodyFollow.hpp"
 #include "core/ik/Ik.hpp"
+#include "core/ik/SeatedBody.hpp"
 #include "core/vr/Controllers.hpp"
 #include "core/vr/TestRequest.hpp"
 #include "engine/XrToUnreal.hpp"
@@ -428,15 +429,22 @@ bool Fill(hand_targets::Targets const& targets, ik::Affine const& worldToCompone
             gLast.mode = goal.maxBodyShift > 1e11 ? "first person: the player's head drives the whole body, away from the pawn"
                                                  : "first person: the player's head drives the whole body in a held scene";
         }
-        // A seat is a place (research/76 Q2 (a), section 11): from the cut down to the cut up the hips and legs hold the seat's frame
-        // (game/BodyBase) where the game sat him; the spine alone leans and twists his head to the player's. No slide, no turn of the
-        // hips, no crouch of the whole body. Every game.
+        // A seat is a place (research/76 Q2 (a), sections 11 and 12): from the cut down to the cut up the body sits as in the Mako
+        // (core/ik/SeatedBody): the hips at the seat's place and height (game/BodyBase's seat frame: where the game sat him), moved
+        // along the seat only as far as the spine needs to put his head bone at the player's head pivot; the hips turn what the
+        // spine can't (the player's facing); the legs to the floor by leg IK (game/ArmIk's Leg::seated); no slide under the view,
+        // no crouch. Section 11 held the hips and legs in the game's sit with the spine alone leaning (35 degrees at most): the
+        // owner's head 0.21-0.23 m from his for a whole scene (Chora's Den, 2026-11-21). Every game.
         if (conversation_world::BodyAway().seatedBody) {
             goal.bodyMoves = false;
-            goal.bodyTurns = false;
+            goal.bodyTurns = true;
             goal.crouch = false;
             goal.maxBodyShift = 0.0;
-            gLast.mode = "first person: seated (the seat's frame; the spine leans his head to the player's)";
+            goal.seated = true;
+            goal.seatTolerance = ik::seated_body::kReachToleranceM * targets.body.unitsPerMeter * scale;
+            goal.maxBendDegrees = ik::kHeadDriveBendDegrees;
+            goal.maxTiltDegrees = 180.0;
+            gLast.mode = "first person: seated (the hips on the seat under your head, the legs to the floor)";
         }
         // A native traversal move (ME2's vault, research/76 Q3 (a), section 11.4): the mode named for the log. The slide keeps its
         // on-foot limit: without it the landing's 1.1 m root-motion drop bent the body 30 units against the head, 21 with it.

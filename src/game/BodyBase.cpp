@@ -705,17 +705,27 @@ void Fill(engine::bone_pose::Request& request, Skeleton const& s, Inputs const& 
                 e.seat = capture.base;
                 e.seatKnown = true;
                 e.seatSerial = in.seatSerial;
-                log::Info("body base: seat {:#x}: the hips and legs hold the frame the game sat him in (the call's pose {}), the "
-                          "player's upper body over them", in.seatSerial, fresh ? "this tick" : "before");
+                log::Info("body base: seat {:#x}: the seat's place and height taken from where the game sat him (the call's pose {}); "
+                          "the standing base over it, the legs sat by leg IK, never the game's sitting pose", in.seatSerial,
+                    fresh ? "this tick" : "before");
             }
         }
         seated = e.seatKnown && e.seatSerial == in.seatSerial;
     }
     if (seated) {
+        // The seat's place and height hold the body (rootPlace); the standing base everywhere else, never the game's sit; the legs
+        // sit by leg IK (engine/bone_pose Leg::seated), not put on the floor here (research/76 section 12).
         w.legs = 1.0;
         w.rootPlace = 1.0;
+        w.feetOnFloor = false;
         g.legs = 1.0;
         ++g.seatedTicks;
+    } else if (in.seatedBody) {
+        // Seated before the seat's frame is taken (its capture a call away): the hips where the animation seats him, the legs by leg
+        // IK all the same, never lifted onto the standing base's feet.
+        w.legs = 1.0;
+        w.feetOnFloor = false;
+        g.legs = 1.0;
     }
     engine::bone_pose::BasePose& out = request.basePose;
     out.enabled = true;
@@ -737,7 +747,7 @@ void Fill(engine::bone_pose::Request& request, Skeleton const& s, Inputs const& 
     g.lastApplied = true;
     ++g.applied;
     g.lastWhy = in.weaponKey == 0 ? "applied" : gripKnown ? "applied (the learned grip)" : "applied (the animation's grip: not learned yet)";
-    if (seated) g.lastWhy += ", seated (the seat's frame)";
+    if (seated) g.lastWhy += ", seated (the seat's place and height)";
     if (in.traversal) g.lastWhy += ", a traversal move";
 }
 

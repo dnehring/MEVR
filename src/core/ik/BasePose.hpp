@@ -68,6 +68,9 @@ struct Weights {
     // How much of the body's root's place in its parent's frame is the base's (0: the animation's, the slide sets it; 1: a seat's
     // frame holds the body where it sat: research/76 section 11).
     double rootPlace = 0.0;
+    // The base's lowest bone put on the animated floor (the legs' weight's share of it). False on a seat (research/76 section 12):
+    // the hips stay at the seat's height and the legs reach the floor by leg IK (engine/bone_pose Leg::seated).
+    bool feetOnFloor = true;
 };
 
 struct Result {
@@ -86,8 +89,10 @@ struct Result {
 Result Apply(std::span<Transform> pose, std::span<int const> parents, std::span<Group const> groups, Base const& base, Weights weights,
     Vec3 up = {0.0, 0.0, 1.0});
 
-// A seat's frame (research/76 Q2 (a), section 11): the standing base above the hips and in the hands, the seat's frame (a
-// capture of the pose the game sat him in, held still) for the body's root, the hips and the legs. Empty if the sizes differ.
+// A seat's frame (research/76 Q2 (a), sections 11 and 12): the standing base for every bone, but the body's root's place in its
+// parent's frame, which is the seat's (a capture of the pose the game sat him in, held still): where and how high the game seats
+// him. Never the game's sitting pose: the hips' turn and the legs are the standing base's until the torso turns the body to the
+// player and leg IK sits the legs (Leg::seated). Empty if the sizes differ.
 Base Seated(Base const& standing, Base const& seat, std::span<Group const> groups);
 
 // Two transforms blended: translation and scale linear, rotation along the shorter arc. `t` is clamped to 0..1.

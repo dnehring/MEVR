@@ -220,6 +220,7 @@ ue3::FieldRef gPrimitiveExtent{gPrimitiveBounds, "BoxExtent"};
 ue3::FieldRef gActorWorldInfo{"Engine.Actor", "WorldInfo", ue3::kEveryGame};
 ue3::FieldRef gWorldTimeSeconds{"Engine.WorldInfo", "TimeSeconds", ue3::kEveryGame};
 bool gLegsStood = false;        // the standing legs are on (logged once per stretch)
+bool gLegsSeated = false;       // the seated legs are on (logged once per seat)
 bool gSceneLegs = true;         // `mevr convo legs on|off` (SetSceneLegs): off is the broken run
 bool gLegsPlanted = false;      // the feet planted standing still (logged once per stretch)
 // The goals in the frame the mesh is drawn in (core/ik/GoalStep GoalsInNextFrame, research/84, lane HAND1): the last driven tick's
@@ -1952,12 +1953,38 @@ void Drive(double deltaSeconds) {
             }
         }
     };
+    // A seat (research/76 section 12, the Mako's way on every seat): the legs from the hips on the seat to the floor by leg IK, the
+    // shin down, the knee ahead (ik::seated_body::SeatedLeg in the writer), never the game's sitting legs. With or without hand
+    // targets.
+    auto const seatLegs = [&]() {
+        bool const seated = request.torso.enabled && request.torso.goal.seated && info->legs[kLeft] && info->legs[kRight];
+        if (seated) {
+            for (int side : {kLeft, kRight}) {
+                auto const& chain = info->legs[side];
+                engine::bone_pose::Leg& leg = request.legs[side];
+                leg = engine::bone_pose::Leg{};
+                leg.enabled = true;
+                leg.seated = true;
+                leg.chain = *chain;
+                leg.keys[0] = info->bones.keys[chain->upper];
+                leg.keys[1] = info->bones.keys[chain->fore];
+                leg.keys[2] = info->bones.keys[chain->hand];
+            }
+            if (!gLegsSeated) {
+                log::Info("arm IK: seated: the hips on the seat under the player's head, the legs to the floor by leg IK (the Mako's "
+                          "seated body; never the game's sit)");
+            }
+        }
+        gLegsSeated = seated;
+        return seated;
+    };
     if (driven.empty()) {
         // No tracked controllers in first person (research/76 Q6, the owner's (a), 2026-11-21): the torso under the view and the
         // base pose's arms at the sides, never the animation's.
         if (targets.source == hand_targets::Source::Controllers && targets.anchor == hand_targets::Anchor::View &&
             request.torso.enabled && body_base::On()) {
             request = menu_body::TorsoOnly(std::move(request));
+            seatLegs();
             fillBase();
             if (request.basePose.enabled) {
                 gLastBodyScale = request.bodyScale;
@@ -1975,7 +2002,8 @@ void Drive(double deltaSeconds) {
     // legs under the player"): the mod's own leg IK, the feet on the player's floor, instead of the walk animation in place.
     // Every game since the owner's rule (Shepard's authored animation never plays on the body the player is, 2026-11-20;
     // research/76 Phase 1 item 2): BodyAway's legsStand is 0 out of a held scene (cw::LegsStandWanted).
-    if (gSceneLegs && scene.legsStand > 0.0 && info->legs[kLeft] && info->legs[kRight]) {
+    bool const seatedLegs = seatLegs();
+    if (!seatedLegs && gSceneLegs && scene.legsStand > 0.0 && info->legs[kLeft] && info->legs[kRight]) {
         for (int side : {kLeft, kRight}) {
             auto const& chain = info->legs[side];
             engine::bone_pose::Leg& leg = request.legs[side];
@@ -2160,6 +2188,8 @@ void Drive(double deltaSeconds) {
 
 } // namespace
 
+void LogSeat();  // below, with the seat's measure
+
 void Tick(float deltaSeconds, OverlayMenu const& menu) {
     gOverlayMenu = menu;
     // The scene's hands are asked for again by every tick that wants them (Drive's head-driven scene): none left over for an
@@ -2195,6 +2225,7 @@ void Tick(float deltaSeconds, OverlayMenu const& menu) {
         return;
     }
     Drive(deltaSeconds);
+    LogSeat();
     gGunAimedAndWritten = gGunAimed && written;
     LogStatusChange();
     engine::bone_pose::LogFirstWrite();
@@ -2320,6 +2351,84 @@ std::optional<HandsPlaced> MeasureHands() {
     return out;
 }
 
+// A seat as drawn (research/76 section 12), in tracking space (metres): Shepard's head bone against the eyes, his hips against the
+// point under the eyes, his ankles' height under the eyes, and each seated leg's shape. Nullopt: not seated by the seated body.
+struct SeatPlaced {
+    double headToEyesM = 0.0;
+    double hipsFlatFromEyesM = 0.0;
+    double hipsBelowEyesM = 0.0;
+    std::array<double, 2> anklesBelowEyesM{};
+    std::array<char const*, 2> shapes{"-", "-"};
+};
+
+std::optional<SeatPlaced> MeasureSeat() {
+    auto const frame = view_anchor::Current();
+    auto const body = PlayerBody();
+    if (!gLegsSeated || !frame || !body) {
+        return std::nullopt;
+    }
+    SkeletonInfo const* const info = Skeleton(body->mesh);
+    if (info == nullptr || info->head < 0 || !info->legs[kLeft] || !info->legs[kRight] ||
+        static_cast<int>(engine::skeleton::SpaceBases(body->mesh).size()) != info->boneCount) {
+        return std::nullopt;
+    }
+    auto const at = [&](int bone) -> std::optional<XrVector3f> {
+        auto const world = engine::skeleton::BoneLocation(body->mesh, bone, engine::skeleton::Space::World);
+        if (!world) return std::nullopt;
+        return engine::ToTracking(*frame, *world);
+    };
+    auto const head = at(info->head);
+    auto const hipL = at(info->legs[kLeft]->upper);
+    auto const hipR = at(info->legs[kRight]->upper);
+    auto const ankleL = at(info->legs[kLeft]->hand);
+    auto const ankleR = at(info->legs[kRight]->hand);
+    if (!head || !hipL || !hipR || !ankleL || !ankleR) {
+        return std::nullopt;
+    }
+    XrVector3f const& eyes = frame->head.position;  // OpenXR: +Y up
+    SeatPlaced out;
+    out.headToEyesM = std::hypot(head->x - eyes.x, head->y - eyes.y, head->z - eyes.z);
+    double const hx = 0.5 * (hipL->x + hipR->x);
+    double const hy = 0.5 * (hipL->y + hipR->y);
+    double const hz = 0.5 * (hipL->z + hipR->z);
+    out.hipsFlatFromEyesM = std::hypot(hx - eyes.x, hz - eyes.z);
+    out.hipsBelowEyesM = eyes.y - hy;
+    out.anklesBelowEyesM = {eyes.y - ankleL->y, eyes.y - ankleR->y};
+    if (auto const legs = engine::bone_pose::LatestSeatedLegs()) {
+        for (int side : {kLeft, kRight}) {
+            if (legs->used[side]) out.shapes[side] = ik::seated_body::LegShapeName(legs->shapes[side]);
+        }
+    }
+    return out;
+}
+
+std::string SeatJson() {
+    auto const s = MeasureSeat();
+    if (!s) {
+        return "null";
+    }
+    return std::format("{{\"headToEyesM\": {:.3f}, \"hipsFlatFromEyesM\": {:.3f}, \"hipsBelowEyesM\": {:.3f}, \"anklesBelowEyesM\": [{:.3f}, "
+                       "{:.3f}], \"legs\": [\"{}\", \"{}\"]}}",
+        s->headToEyesM, s->hipsFlatFromEyesM, s->hipsBelowEyesM, s->anklesBelowEyesM[0], s->anklesBelowEyesM[1], s->shapes[0], s->shapes[1]);
+}
+
+std::uint64_t gSeatLogMs = 0;
+void LogSeat() {
+    if (!gLegsSeated) {
+        return;
+    }
+    std::uint64_t const now = GetTickCount64();
+    if (now - gSeatLogMs < 2000) {
+        return;
+    }
+    gSeatLogMs = now;
+    if (auto const s = MeasureSeat()) {
+        log::Info("arm IK: seated: Shepard's head bone {:.2f} m from your eyes; his hips {:.2f} m from under them, {:.2f} m below; ankles "
+                  "{:.2f} and {:.2f} m below; legs {} and {} (the Mako's seated body, research/76 section 12)",
+            s->headToEyesM, s->hipsFlatFromEyesM, s->hipsBelowEyesM, s->anklesBelowEyesM[0], s->anklesBelowEyesM[1], s->shapes[0], s->shapes[1]);
+    }
+}
+
 std::string HandsJson() {
     auto const h = MeasureHands();
     if (!h) {
@@ -2355,8 +2464,8 @@ std::string HandsJson() {
             grips = std::format("[{}, {}]", inHead(controllers.left.grip.position), inHead(controllers.right.grip.position));
         }
     }
-    return std::format("{{\"firstPerson\": {}, \"left\": {}, \"right\": {}, \"chestInHead\": {}, \"gripsInHead\": {}}}",
-        FirstPerson() ? "true" : "false", side(kLeft), side(kRight), chest, grips);
+    return std::format("{{\"firstPerson\": {}, \"left\": {}, \"right\": {}, \"chestInHead\": {}, \"gripsInHead\": {}, \"seat\": {}}}",
+        FirstPerson() ? "true" : "false", side(kLeft), side(kRight), chest, grips, SeatJson());
 }
 
 std::string SceneHandsJson() {

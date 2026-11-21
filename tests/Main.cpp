@@ -12316,6 +12316,8 @@ int RunKnockdownTests();
 int RunSceneHandsTests();
 // tests/BasePoseTests.cpp: the player's base pose (core/ik/BasePose, research/76).
 int RunBasePoseTests();
+// tests/SeatedBodyTests.cpp: one seated body for the Mako and every seat (core/ik/SeatedBody, research/76 section 12).
+int RunSeatedBodyTests();
 // tests/SteppingTests.cpp: procedural stepping legs (core/ik/Stepping, research/79).
 int RunSteppingTests();
 // tests/SceneActionTests.cpp: scene actions, the table and one drink's phases (core/vr/SceneAction, research/75).
@@ -12591,6 +12593,7 @@ int main() {
     gFailures += RunKnockdownTests();
     gFailures += RunSceneHandsTests();
     gFailures += RunBasePoseTests();
+    gFailures += RunSeatedBodyTests();
     gFailures += RunSteppingTests();
     gFailures += RunSceneActionTests();
     gFailures += RunCrouchAnchorTests();

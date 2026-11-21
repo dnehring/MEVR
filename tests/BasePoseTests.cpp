@@ -270,8 +270,8 @@ void TestWeightsAndText() {
     CHECK(!bp::Parse(text, other, rig.parents).has_value());
 }
 
-// A seat's frame (research/76 section 11): the standing base above the hips, the seat's capture for the root, the hips and the
-// legs; with rootPlace 1 the body stays where it sat whatever the animation's root does (a get-up underneath it).
+// A seat's frame (research/76 sections 11 and 12): the standing base everywhere, the seat's capture only for the root's place; with
+// rootPlace 1 the body stays where it sat whatever the animation's root does (a get-up underneath it).
 void TestSeatedFrame() {
     Rig const rig;
     std::vector<bp::Group> const groups = bp::Classify(rig.Skeleton());
@@ -288,24 +288,33 @@ void TestSeatedFrame() {
     bp::Base const seated = bp::Seated(standing, seat, groups);
     CHECK(!seated.Empty());
     if (seated.Empty()) return;
-    for (int b : {Rig::Root, Rig::Pelvis, Rig::LeftHip, Rig::LeftKnee, Rig::RightAnkle}) {
-        CHECK(Same(seated.relative[static_cast<std::size_t>(b)], seat.relative[static_cast<std::size_t>(b)]));
+    // Only the root's place is the seat's (research/76 section 12): its turn, the hips and the legs stay the standing base's.
+    {
+        Transform const root = seated.relative[static_cast<std::size_t>(Rig::Root)];
+        Transform const want = seat.relative[static_cast<std::size_t>(Rig::Root)];
+        Transform const turn = standing.relative[static_cast<std::size_t>(Rig::Root)];
+        CHECK(root.translation.x == want.translation.x && root.translation.y == want.translation.y && root.translation.z == want.translation.z);
+        CHECK(root.rotation.x == turn.rotation.x && root.rotation.y == turn.rotation.y && root.rotation.z == turn.rotation.z &&
+            root.rotation.w == turn.rotation.w && root.scale == turn.scale);
     }
-    for (int b : {Rig::LowerBack, Rig::Chest2, Rig::Head, Rig::LeftShoulder, Rig::RightIndex}) {
+    for (int b : {Rig::Pelvis, Rig::LeftHip, Rig::LeftKnee, Rig::RightAnkle, Rig::LowerBack, Rig::Chest2, Rig::Head, Rig::LeftShoulder,
+             Rig::RightIndex}) {
         CHECK(Same(seated.relative[static_cast<std::size_t>(b)], standing.relative[static_cast<std::size_t>(b)]));
     }
     CHECK(bp::Seated(standing, bp::Base{}, groups).Empty());
-    // Under it the animation gets up (Root back up 45 units): with rootPlace 1 the hips stay in the seat, the legs folded, the
-    // chest upright (the standing base's) over them.
+    // Under it the animation gets up (Root back up 45 units): with rootPlace 1 and the feet not put on the floor (leg IK sits the
+    // legs), the hips stay in the seat, the chest upright (the standing base's) over them.
     std::vector<Transform> up = rig.Stand();
     Turn(up, rig.parents, Rig::Root, {0, 0, 0, 1}, {-5, 0, -5});
     bp::Weights w;
     w.rootPlace = 1.0;
+    w.feetOnFloor = false;
     std::vector<Transform> a = up;
     bp::Result const r = bp::Apply(a, rig.parents, groups, seated, w);
-    CHECK(r.ok);
-    CHECK(Length(a[Rig::Pelvis].translation - sit[Rig::Pelvis].translation) < 1.0);  // where it sat (a floor shift of the feet's)
-    CHECK(std::abs(a[Rig::LeftAnkle].translation.z - sit[Rig::LeftAnkle].translation.z) < 1.0);
+    CHECK(r.ok && r.floorShift == 0.0);
+    CHECK(Length(a[Rig::Pelvis].translation - sit[Rig::Pelvis].translation) < 1.0);  // where it sat
+    // The standing base's legs hang straight under the seat until leg IK sits them (engine/bone_pose Leg::seated).
+    CHECK(a[Rig::LeftAnkle].translation.z < sit[Rig::LeftAnkle].translation.z - 30.0);
     Vec3 const back = a[Rig::Chest2].translation - a[Rig::LowerBack].translation;
     CHECK(back.z > 0.0 && std::abs(back.x) < 2.0);  // upright: the standing base's spine, not the slump
     CHECK(Same(a[Rig::Camera], up[Rig::Camera]) && Same(a[Rig::God], up[Rig::God]));

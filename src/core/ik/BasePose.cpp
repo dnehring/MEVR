@@ -276,7 +276,7 @@ Result Apply(std::span<Transform> pose, std::span<int const> parents, std::span<
     // The feet on the animated floor.
     double const legs = weightOf(Group::Legs);
     Vec3 const u = Normalize(up, {0.0, 0.0, 1.0});
-    if (body >= 0 && legs > 0.0) {
+    if (body >= 0 && legs > 0.0 && w.feetOnFloor) {
         double animFloor = std::numeric_limits<double>::infinity();
         double newFloor = std::numeric_limits<double>::infinity();
         for (std::size_t i = 0; i < n; ++i) {
@@ -317,8 +317,14 @@ Base Seated(Base const& standing, Base const& seat, std::span<Group const> group
     }
     Base out = standing;
     for (std::size_t i = 0; i < n; ++i) {
-        if ((groups[i] == Group::Root || groups[i] == Group::Hips || groups[i] == Group::Legs) && seat.valid[i] != 0) {
-            out.relative[i] = seat.relative[i];
+        // Only the body's root's place: the seat's place and height. Its turn, the hips and the legs stay the standing base's (the
+        // game's sitting pose never plays; the legs sit by leg IK, the facing is the player's).
+        if (groups[i] == Group::Root && seat.valid[i] != 0) {
+            out.relative[i].translation = seat.relative[i].translation;
+            if (standing.valid[i] == 0) {
+                out.relative[i].rotation = seat.relative[i].rotation;
+                out.relative[i].scale = seat.relative[i].scale;
+            }
             out.valid[i] = 1;
         }
     }

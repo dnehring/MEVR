@@ -4,6 +4,7 @@
 #include "core/Log.hpp"
 #include "core/WriteJournal.hpp"
 #include "core/ik/Rigid.hpp"
+#include "core/ik/SeatedBody.hpp"
 #include "core/vr/Controllers.hpp"
 #include "core/vr/HostView.hpp"
 #include "core/vr/ScopeCapture.hpp"
@@ -2270,9 +2271,10 @@ void SeatTick(ue3::Object* vehicle) {
 // the actor's own axes comes from where the mesh is now (before the first pose sample, the actor's origin: its collision
 // centre, about the pelvis).
 // A head bone's place behind its eyes (Shepard's sits at the skull's base: the eyes are about this far ahead of it), and the
-// furthest the seated body slides back of the seat's H-point to get it there.
-constexpr double kHeadBoneBehindEyeM = 0.10;
-constexpr double kSeatSlideBackM = 0.25;
+// furthest the seated body slides back of the seat's H-point to get it there: the seated body every seat shares
+// (core/ik/SeatedBody, research/76 section 12).
+constexpr double kHeadBoneBehindEyeM = ik::seated_body::kHeadBoneBehindEyeM;
+constexpr double kSeatSlideBackM = ik::seated_body::kSlideBackM;
 constexpr double kLockedSeatHeadBehindEyeM = 0.16;
 constexpr double kMaxSeatReclineDeg = 35.0;
 
@@ -2317,8 +2319,7 @@ void PlaceDriver(engine::Basis const& frame, engine::UnrealVector const& eye, do
             log::Info("cockpit probe: seat: locked hips, body reclined {:.1f} degrees at entry", degrees);
         }
     } else if (headLocal) {
-        double const byHead = -kHeadBoneBehindEyeM * upm - headLocal->x + local.x;
-        double const slid = std::clamp(byHead, hipTarget.x - kSeatSlideBackM * upm, hipTarget.x);
+        double const slid = ik::seated_body::SlideBack(hipTarget.x, local.x, headLocal->x, kHeadBoneBehindEyeM * upm, kSeatSlideBackM * upm);
         gSeated.slideBackM = (hipTarget.x - slid) / upm;
         hipTarget.x = slid;
     }

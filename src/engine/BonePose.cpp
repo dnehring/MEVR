@@ -112,6 +112,10 @@ TorsoSample gTorso;
 Mesh const* gLatestTorsoMesh = nullptr;
 ik::TorsoResult gLatestTorso;
 ULONGLONG gLatestTorsoTimeMs = 0;
+// The seated legs' last write for LatestSeatedLegs.
+Mesh const* gSeatedLegsMesh = nullptr;
+SeatedLegs gSeatedLegs;
+ULONGLONG gSeatedLegsTimeMs = 0;
 // The head bone before our writes (AnimatedHead).
 Mesh const* gAnimatedMesh = nullptr;
 ik::Vec3 gAnimatedHead;
@@ -911,6 +915,22 @@ void Write(Mesh* self, float deltaTime) {
                 goal.maxDrop = room.drop;
                 goal.maxRise = goal.crouchUp ? room.rise : 0.0;
             }
+            // A seat (TorsoGoal::seated, research/76 section 12): the hips come up off it for a head above the spine only as far as
+            // both seated legs, straightening, still reach the floor; without both, not at all.
+            goal.seatMaxRise = 0.0;
+            if (goal.seated && request.legs[0].enabled && request.legs[0].seated && request.legs[1].enabled && request.legs[1].seated &&
+                std::isfinite(animatedFloorZ)) {
+                double rise = std::numeric_limits<double>::infinity();
+                double const awayRise = std::isfinite(goal.bodyRise) ? goal.bodyRise : 0.0;  // moves the hips and the floor alike
+                for (Leg const& leg : request.legs) {
+                    ik::Vec3 const hip = pose[leg.chain.upper].translation;
+                    double const length = ik::Length(pose[leg.chain.fore].translation - hip) +
+                                          ik::Length(pose[leg.chain.hand].translation - pose[leg.chain.fore].translation);
+                    double const floor = (std::isfinite(leg.floorZ) ? leg.floorZ - awayRise : animatedFloorZ) + leg.floorUp;
+                    rise = (std::min)(rise, length * 0.95 - (hip.z - floor));
+                }
+                goal.seatMaxRise = std::isfinite(rise) ? (std::max)(0.0, rise) : 0.0;
+            }
             torso.result = ik::PoseTorso(pose, request.parents, t.chain, request.arms[0].chain, request.arms[1].chain, body, goal);
             if (!torso.result.ok) {
                 Reject(torso.result.error);
@@ -1223,6 +1243,7 @@ void Write(Mesh* self, float deltaTime) {
         ReleaseSRWLockExclusive(&gSampleLock);
     }
     // The legs (the seated driver): the ankle to its place, the knee bending toward its point.
+    SeatedLegs seatedSample;
     for (int side : {0, 1}) {
         Leg const& leg = request.legs[side];
         if (!leg.enabled) {
@@ -1241,6 +1262,32 @@ void Write(Mesh* self, float deltaTime) {
                 continue;
             }
             goal = *stepped;
+        } else if (leg.seated) {
+            // Seated (research/76 section 12): from the hip on the seat to the floor the body stands on now, the shin down to it,
+            // the knee ahead along the hips' facing (a low seat folds the knee up, an out-of-reach floor lets the leg hang).
+            ik::Vec3 const hip = pose[leg.chain.upper].translation;
+            bool const solved = torso.valid && torso.result.ok;
+            double const shiftZ = solved ? torso.result.bodyShift.z : 0.0;
+            ik::seated_body::LegInput in;
+            in.hip = hip;
+            in.thigh = ik::Length(pose[leg.chain.fore].translation - hip);
+            in.shin = ik::Length(pose[leg.chain.hand].translation - pose[leg.chain.fore].translation);
+            double const floor = std::isfinite(leg.floorZ) ? leg.floorZ : std::isfinite(animatedFloorZ) ? animatedFloorZ + shiftZ : hip.z - (in.thigh + in.shin);
+            in.ankleUp = floor + leg.floorUp;
+            in.forward = solved ? torso.result.hipsFacing : body.forward;
+            in.up = body.up;
+            ik::seated_body::LegGoal const sat = ik::seated_body::SeatedLeg(in);
+            if (!sat.ok) {
+                Reject("seated leg not usable");
+                continue;
+            }
+            goal.wrist = sat.ankle;
+            goal.pole = sat.knee - hip;
+            seatedSample.used[side] = true;
+            seatedSample.shapes[side] = sat.shape;
+            seatedSample.ankles[side] = sat.ankle;
+            seatedSample.hips[side] = hip;
+            seatedSample.floor = floor;
         } else if (leg.stand) {
             // Standing: the ankle under the hip on the floor the body stands on now, as far down as the leg reaches.
             ik::Vec3 const hip = pose[leg.chain.upper].translation;
@@ -1276,6 +1323,13 @@ void Write(Mesh* self, float deltaTime) {
             continue;
         }
         first = (std::min)(first, leg.chain.upper);
+    }
+    if (seatedSample.used[0] || seatedSample.used[1]) {
+        AcquireSRWLockExclusive(&gSampleLock);
+        gSeatedLegsMesh = self;
+        gSeatedLegs = seatedSample;
+        gSeatedLegsTimeMs = GetTickCount64();
+        ReleaseSRWLockExclusive(&gSampleLock);
     }
     // The fingers, on the hands as solved (research/43): each joint turned in place, its children carried.
     bool anyFingers = false;
@@ -2505,6 +2559,15 @@ KickSamples WrittenGunKicks() {
         samples.kickedWrites = total;
     }
     return samples;
+}
+
+std::optional<SeatedLegs> LatestSeatedLegs() {
+    Mesh const* const mesh = gMesh.load(std::memory_order_acquire);
+    AcquireSRWLockShared(&gSampleLock);
+    bool const fresh = mesh != nullptr && gSeatedLegsMesh == mesh && GetTickCount64() - gSeatedLegsTimeMs <= kMaxRequestAgeMs;
+    SeatedLegs const result = gSeatedLegs;
+    ReleaseSRWLockShared(&gSampleLock);
+    return fresh ? std::optional<SeatedLegs>(result) : std::nullopt;
 }
 
 std::optional<ik::TorsoResult> LatestTorso() {

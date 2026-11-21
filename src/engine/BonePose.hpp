@@ -9,6 +9,7 @@
 #include "core/ik/GunKick.hpp"
 #include "core/ik/HandContact.hpp"
 #include "core/ik/SceneHands.hpp"
+#include "core/ik/SeatedBody.hpp"
 #include "core/ik/TorsoPose.hpp"
 
 #include <array>
@@ -234,6 +235,12 @@ struct Leg {
     // foot's lowest bone in this pose (the base's foot) plus `stepRaise`, the foot turned to `footForward` and pitched by `footPitch`
     // (+ toe down, radians), the knee bending toward the foot (ik::stepping::StepLegGoal); `knee` is not read.
     bool steps = false;
+    // Seated (research/76 section 12, core/ik/SeatedBody; every game's seats): the leg from the hip where the torso put the body
+    // on its seat (TorsoGoal::seated) to the floor of the animated pose moved with the body (as `stand`'s; `floorZ` instead if
+    // set), `floorUp` above it: the shin down to the floor, the knee ahead, folding for a low seat, hanging where the floor is out
+    // of reach (ik::seated_body::SeatedLeg), along the hips' facing; `ankle` and `knee` are not read. Both legs seated are also
+    // what lets the hips come up off the seat for a head above the spine (TorsoGoal::seatMaxRise).
+    bool seated = false;
     ik::Vec3 footForward{1.0, 0.0, 0.0};
     double footPitch = 0.0;
     double stepRaise = 0.0;    // component units
@@ -635,6 +642,17 @@ std::optional<Hands> AnimatedHands();
 // The torso's last result (Request::torso enabled), within half a second (component space): what the
 // body turn, the slide and the spine did (research/29).
 std::optional<ik::TorsoResult> LatestTorso();
+
+// The seated legs' last write (Leg::seated, research/76 section 12), within half a second (component space, unscaled like the
+// pose): each leg's shape, hip and ankle goal, and the floor they reached for.
+struct SeatedLegs {
+    std::array<bool, 2> used{};
+    std::array<ik::seated_body::LegShape, 2> shapes{};
+    std::array<ik::Vec3, 2> hips{};
+    std::array<ik::Vec3, 2> ankles{};
+    double floor = 0.0;
+};
+std::optional<SeatedLegs> LatestSeatedLegs();
 
 // The scene's hands on a body the player's head drives (core/ik/SceneHands; research/le2-conversations-in-world.md section 14):
 // while set (game thread, renewed each tick: older than half a second it lapses) for the published mesh, each arm the request
