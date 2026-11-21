@@ -292,6 +292,10 @@ the 7x7 shifts around (0, 0). `(0, 0)` = aligned; anything else names the shift.
 
 ## 11. The sequels (what they'd need; not built)
 
+**The implementation guide is [research/80](80-depth-layer-sequels.md)** (lane DEP3, 2026-11-21): the sequels' two engine
+renders, the foreground and finish taps without sharePass, the pair latch that follows Halcyon's left-eye snapshot, the
+seams moved to `MevrSeams.h`, the checks per game. The notes below are DEP1's first sketch.
+
 The core is game-independent. ME2's and ME3's frames go through `plugin/EyeCopy` and their own Halcyon renderers
 (`src/halcyon/le2`, `le3`), with the same seam vocabulary (`MevrSeams`):
 - a depth source per eye: their second eye is a renderer pass of its own (no one-Draw replay yet), so a tap at each pass's

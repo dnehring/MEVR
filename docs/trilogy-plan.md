@@ -1260,6 +1260,17 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Who:** Phase 1 lane NAS1 (done); Phase 2 lane NAS2 (done); Phase 3 items 16-17 lane NAS3 (done); the stepping legs lanes STEP1
   and STEP2 (done); Phase 3 items 15-16's seats and vault lane SEAT1 (done).
 
+#### T56 Per-eye depth for the runtime's reprojection [R36]
+- **State:** LE1 verify (a development spike, off by default: both eyes' depth aligned (0, 0) on the fake headset, the headset
+  judgments left) · LE2 build · LE3 build
+- **Lives in:** core `core/vr/DepthLayer` (the range, gate, compose, resample; to add: the pair latch and the source rectangle),
+  host `plugin/DepthLayer` (to split into the shared module, `DepthCaptureLe1` and `DepthCaptureSequel`); seams to move into
+  `MevrSeams.h`. [research/78](../research/78-depth-layer.md) (ME1), [research/80](../research/80-depth-layer-sequels.md)
+  (the sequels' guide: two engine renders, the taps without sharePass, the checks per game).
+- **Why:** the owner, 2026-11-21: depth for Meta's ASW 2.0 and Virtual Desktop's runtime (research/78 section 1).
+- **Order:** research/80 section 10: LE1's split shown unchanged first, then ME2, then ME3. Off by default on every game; a
+  players' default is the owner's call after the headset (research/78 section 10).
+
 ### Closed (checks only)
 
 | ledger row | what | state |
