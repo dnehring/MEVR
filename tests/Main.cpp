@@ -12253,6 +12253,8 @@ int RunPostureOwnershipTests();
 int RunGfxTransformProbeTests();
 int RunMeleeTests();
 int RunScreenMatrixTests();
+// tests/DepthLayerTests.cpp: per-eye depth for the projection layer (core/vr/DepthLayer, research/78).
+int RunDepthLayerTests();
 // tests/FlareWindowTests.cpp: lens flares in life-size stereo's mode 2 (research/30 section 9.6).
 int RunFlareWindowTests();
 // tests/ConversationWorldTests.cpp: conversations in the world (research/59).
@@ -12504,6 +12506,7 @@ int main() {
     gFailures += RunGfxTransformProbeTests();
     gFailures += RunMeleeTests();
     gFailures += RunScreenMatrixTests();
+    gFailures += RunDepthLayerTests();
     gFailures += RunFlareWindowTests();
     gFailures += RunConversationWorldTests();
     gFailures += RunConversationExitTests();

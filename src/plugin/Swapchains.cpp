@@ -256,6 +256,13 @@ void AfterEndFrame(XrFrameEndInfo const& info) {
                 auto const* projection = reinterpret_cast<XrCompositionLayerProjection const*>(layer);
                 for (std::uint32_t v = 0; projection->views != nullptr && v < projection->viewCount; ++v) {
                     Note(projection->views[v].subImage.swapchain, now);
+                    // research/78: a view's depth (XR_KHR_composition_layer_depth) is shown with it
+                    for (auto const* next = static_cast<XrBaseInStructure const*>(projection->views[v].next); next != nullptr;
+                         next = next->next) {
+                        if (next->type == XR_TYPE_COMPOSITION_LAYER_DEPTH_INFO_KHR) {
+                            Note(reinterpret_cast<XrCompositionLayerDepthInfoKHR const*>(next)->subImage.swapchain, now);
+                        }
+                    }
                 }
                 break;
             }

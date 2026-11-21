@@ -83,4 +83,11 @@ struct WorldDrawnClock {
 };
 WorldDrawnClock WorldDrawn();
 
+// research/78 (the per-eye depth layer): one Draw's eye renders (sharePass = 5), on the render thread. `phase` 0: the first
+// eye's render has finished (its depth final, the second eye's replay about to begin); 1: the replay has finished; 2: it
+// failed (the frame has no second eye). `projection`: the first eye's FSceneView projection matrix (16 floats, row-major,
+// row vectors, as the engine holds it; both eyes share its depth terms). One tap; null removes it.
+using EyeRenderTap = void (*)(int phase, float const* projection);
+void SetEyeRenderTap(EyeRenderTap tap);
+
 } // namespace mevr::host::render_levers

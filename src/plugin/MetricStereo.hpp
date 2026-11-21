@@ -19,4 +19,9 @@ std::string StatusJson();
 // window is not the union of the eyes' filled frusta).
 bool PassShownFraction(int pass, float out[4]);
 
+// research/78 (the per-eye depth layer): the last life-size plan's game units per real metre, as rendered (its eye distance
+// in units over the runtime's eye distance in metres: the view's units per metre times the extra depth). False before a
+// life-size plan (mode 1 or 2) with a measured eye distance.
+bool RenderScale(float* unitsPerRealMetre);
+
 } // namespace mevr::host::metric_stereo

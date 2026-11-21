@@ -130,6 +130,16 @@ std::string StatusJson() {
         J4(s.eyeFov[1]), passes, submit);
 }
 
+bool RenderScale(float* unitsPerRealMetre) {
+    std::lock_guard lock(gMutex);
+    MevrSeams::StereoPlan const& p = gStatus.plan;
+    if (unitsPerRealMetre == nullptr || !gStatus.planned || p.mode == 0 || !(p.ipdM > 0.01f) || !(p.ipdUU > 0.0f)) {
+        return false;
+    }
+    *unitsPerRealMetre = p.ipdUU / p.ipdM;
+    return std::isfinite(*unitsPerRealMetre);
+}
+
 bool PassShownFraction(int pass, float out[4]) {
     namespace ms = mevr::vr::metric_stereo;
     if (out == nullptr || pass < 0 || pass > 1) {
