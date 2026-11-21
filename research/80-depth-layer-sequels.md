@@ -612,3 +612,35 @@ depth beside a 4096-wide backbuffer can't pass for it); `SourceFits` checks the 
    a `deferred context` warning means section 3.3's variant is next; `no left` or `no right render` near the frame count means
    the latch (risk 2); `foreground or finish of another renderer` near the eye renders' count means ME2's renderer pointers
    differ from the scene render's [verify].
+
+## 12. The first runs in the game (2026-11-21, main 38dd383c, fake headset)
+
+**ME1 unchanged by the split** (`tools/fake-headset-session.ps1 -Tag depth-refactor`, session
+`%LOCALAPPDATA%\MEVR\sessions\2026-11-21_12-54-29-depth-refactor`, players' build 0.4.0+38dd383c): `1393 of 1393 frames with
+depth`, four copies a frame (0.073 ms GPU), the resample pass 0.066 ms, the range as before (nearZ 0.1 m, round trip 0.99%),
+no error line; both eyes `best shift (0, 0)` on all 12 snapshots, still and during the head turn. The same as runs 5-6 of
+research/78.
+
+**ME2, the first run** (`prep.ps1 -SubmitDepth`, Save 4 at Freedom's Progress, the development build from `build-trilogy`;
+session `%LOCALAPPDATA%\MEVR\sessions\20261121-125740-826-LE2-depth`, restored with 0 differences). Every risk of section 9
+that a run can answer came out the good way:
+- `render levers: the depth layer's taps are hooked on LE2`; `XR_KHR_composition_layer_depth enabled on the instance`.
+- **The immediate context** (risk 1): `the scene's clears arrive on the immediate context (the copies go on it)`. Section
+  3.3's in-stream variant is not needed.
+- The scene depth `4352x2448 fmt 44` (the render target, wider than the 4096x2304 eye image; the source rectangle holds),
+  learned at the foreground's clear; a new texture after the load and at two later points (`it changed`), followed.
+- **The pair latch** (risk 2): `the left eye's depth is render 0's, the right's render 1's (... the renderer's left-eye snapshot
+  495 came after render 0 ended)`; no `another renderer`, `no left` or `no right render` counts of note.
+- Source: `pass 0's render the world's (the world (the foreground drew nothing); 2 scene clears)` and the same for pass 1, so
+  two copies a frame, not four.
+- `890 of 890 frames with depth` on foot; off at the load, the dip and a flat panel; the range ME1's (`P[10] 0.9990000 P[14]
+  -9.9899998`: the same forward epsilon form, nearZ 0.1 m at 100 units/m, round trip 0.99%).
+- Values: each eye's world copy 0.694..0.999 with about 700,000 distinct values, the two eyes alike; the submitted slices
+  rescaled onto 0..1.
+- Cost at 4352x2448: the resample pass 0.138 ms GPU, the two copies 0.068 ms a frame (about 42 MB each).
+- **Alignment: `best shift (0, 0)` in both eyes on all six snapshots** (29,500-43,800 depth edges each), still and during the
+  head turn. The depth picture shows Freedom's Progress (the towers, the wires, the buildings, the barriers) and the held gun
+  near and bright.
+
+Not yet: a run with tracked hands (`make-walk-recording.py --plan stand:900 --hands view --grip`), a wheel or conversation (0
+frames and 0 copies expected), ME2's party pass and retries under load (the latch), and the owner's headset. ME3 is section 8.2.
