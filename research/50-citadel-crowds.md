@@ -221,10 +221,9 @@ Pass 2, in a fresh launch:
 | Wards market (after the pause) | 3.49 | 2.82 | 3.10 | 6.95 | 576 |
 
 - The characters cost about 1.8 ms of game thread and 2.5 ms of render thread (2026-11-03: 0.4 and 1.0).
-- **After one pause and unpause the club's game thread is 5.3 ms instead of 9.5-11.1**, the render thread 3.5 instead of 6.1-6.7,
-  at the same spot under the same replay: per-tick work that runs from the load on and that a pause stops. What it is isn't
-  known yet (the next step: the game thread's stacks before and after a pause in one run; the pass written for it,
-  2026-11-21 11:21, reached gameplay but its console requests went unanswered).
+- After one pause and unpause the club measured game thread 5.3 ms instead of 9.5-11.1 and render 3.5 instead of 6.1-6.7.
+  **That was the machine, not the game** (passes 3 and 4 below): another session's full `build-trilogy` compiled and
+  linked on the same CPU from 11:07 to 11:15 (165 object files, 93 of them at 11:07) and again from 11:23 to 11:35.
 - The game thread's stacks before the pause (`mevr-stack-sampler`, 15 s, 6,320 samples, LE1MEVR symbolized from
   `build-mono`'s PDB): 75% in the engine's own tick, of which our hooks inside it are small (Halcyon's ProcessEvent hook in
   `pchud.cpp` 7.5% inclusive, `bone_pose` UpdateSkelPose 4.2%, CallFunction 3.7%, body bounds 1.3%, selection gaze 1%); 21% our
@@ -232,3 +231,28 @@ Pass 2, in a fresh launch:
   the tick (`settings_file::Load`, `HasKey`, `HasGameSection`, `basic_filebuf::open` from `render_levers::Tick` and others, about
   2% in ntdll's file calls).
 - `convo flow: scan N (periodic)` walks all 192,487 objects every 10 s on the game thread.
+
+**Passes 3 and 4, on an idle machine (no compiler running; 2026-11-21 11:55-12:08), the same build, save, spot and replay:**
+
+| Condition | CPU | Game | Render | GPU | Draws |
+|---|---|---|---|---|---|
+| Pass 3: before a pause (the settings file overwritten, below) | 2.98 | 4.28 | 2.69 | 6.75 | 734 |
+| Pass 3: after a 5 s pause | 3.07 | 4.48 | 2.81 | 6.78 | 741 |
+| Pass 3: a minute later | 2.97 | 4.32 | 2.72 | 6.78 | 741 |
+| Pass 4: as played, the owner's full settings | 3.14 | 4.49 | 2.86 | 6.71 | 741 |
+| Pass 4: first-person conversations off (`mevr convo world off`) | 3.35 | 4.72 | 3.05 | 6.70 | 742 |
+| Pass 4: on again | 3.32 | 4.72 | 3.05 | 6.71 | 742 |
+| Pass 4: off again | 3.35 | 4.74 | 3.08 | 6.71 | 744 |
+
+- **Chora's Den isn't slow in this build on an idle machine**: game thread 4.3-4.7 ms (2026-11-03: 3.8), render 2.7-3.1 (3.0),
+  with or without the pause, the owner's settings or first-person conversations. The pause had cured nothing; passes 1 and 2
+  measured a CPU shared with a build. **Measure only with no build running** (`Get-Process cl, link` empty).
+- **The GPU is about 6.7 ms everywhere** (paused, at the market, in the club), against 2.1-2.7 on 2026-11-03: a cost that
+  doesn't depend on the place. Part of it is the depth layer's development spike (`[Stereo.LE1] submitDepth = 1`, about 0.4 ms
+  by research/78's lane); the rest is not explained yet. The probe splits it as the left eye 5.5 ms, the right eye and UI
+  0.35, our copies and quads 3.0 (p90 9.1).
+- **The overwritten settings file:** these runs' scripts set `$game` to the game's process, a name `fake-headset-session.ps1`
+  kept the game folder in; its restore of the sequels' inis then fell back to the path of `settings.ini` and copied
+  `LE2MEVR.ini`/`LE3MEVR.ini` over the owner's shared settings (11:21-12:01). Restored from the 11:13 backup; the tool now
+  names the folder `$script:SessionGameDir` and skips a destination it can't build (a9118e6d). Pass 3 ran on the broken file
+  (none of the owner's keys), pass 4 on the restored one.
