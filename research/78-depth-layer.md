@@ -94,7 +94,22 @@ distance `z` (game units) is `d = (P[10] z + P[14]) / (P[11] z + P[15]) = A + B 
 derives both planes (`FromProjection`): depth 0 at `z0 = -B / A` (infinite when `A = 0`), depth 1 at `z1 = B / (1 - A)`
 (infinite when `A = 1`). Both eyes share these terms (mode 2 changes only `P[0]`, `P[5]`, `P[8]`, `P[9]` of the GPU matrix).
 
-What the code base says LE1 has (**[verify]**: the 10 s log line prints `P[10]` and `P[14]`):
+**What LE1 has (measured, run 2, section 12):** `P[10] 0.999, P[14] -9.99` (P[11] 1, P[15] 0) on the front end and in
+gameplay, the scene depth cleared to 1.0: **forward-Z, infinite far plane with UE3's Z_PRECISION epsilon**
+(`FPerspectiveMatrix` with MinZ == MaxZ: `P[10] = 1 - e`, `P[14] = -near (1 - e)`). So `d = 0.999 (1 - 10 / z)`: depth 0 at
+the near plane (10 units, 0.1 m), **0.999 at infinity, never 1**. The general rule (`FromProjection`): the depth at infinity
+is `a`; when `a` lies inside (0, 1) the frustum ends there, so forward `maxDepth = a` with `farZ = +inf`, reversed
+`minDepth = a` with `nearZ = +inf`; the rest as before (depth 0 at `-b / a`, 1 at `b / (1 - a)`). The exact range for LE1:
+`nearZ 0.1 m`, `farZ +inf`, `minDepth 0`, `maxDepth 0.999`, forward.
+
+**What is submitted** (`Submittable`): the spec allows `maxDepth < 1` (both in [0, 1], `minDepth < maxDepth`), but VDXR builds
+its projection from `nearZ` and `farZ` alone (section 1), which assumes [0, 1]: read so, 10 m would come back as 9.1 m and
+100 m as 50 m. So the resample pass **rescales** the engine's depth onto [0, 1] (`saturate((d - rawMin) / (rawMax -
+rawMin))`, `ResampleConstants::depthMin`/`depthScale`, `Range::rawMin`/`rawMax`) and the depth info says `minDepth 0`,
+`maxDepth 1`, `nearZ 0.1 m`, `farZ` the 10 km stand-in: a forward infinite mapping any runtime reads the same way, with or
+without the min/max. The sky (cleared to 1.0, past 0.999) saturates to 1: the far plane.
+
+What the code base said LE1 has (before run 2; the reversed guess below was wrong for the scene depth):
 - **Reversed-Z, infinite far plane:** Halcyon's DIBR grid uses `GREATER` ("reversed-Z: nearest (highest d) wins"), its depth
   viz "near = high d"; ME2's calcview notes "LE2 is FORWARD-Z (clears depth to 1.0) - opposite of LE1 reversed-Z";
   `tests/MetricViewTests.cpp`'s fake view uses `P[10] = 0, P[14] = 10` ("UE3's reversed-Z near plane").
@@ -113,8 +128,8 @@ depth.
 
 ## 5. The self-check, the formats and the sizes
 
-- **Round trip** (`core::Check`): points at 0.15-100 m (past the near plane) through the engine's mapping and back through
-  the submitted numbers with the spec's model (`D = nearZ farZ / (farZ + d' (nearZ - farZ))`, `d' = (d - minDepth) /
+- **Round trip** (`core::Check`): points at 0.15-100 m (past the near plane) through the engine's mapping, the pass's
+  rescale (`SubmittedDepth`), and back through the submitted numbers with the spec's model (`D = nearZ farZ / (farZ + d' (nearZ - farZ))`, `d' = (d - minDepth) /
   (maxDepth - minDepth)`, either plane +inf). A frame whose worst error is over 2% carries no depth (`BadRange`).
 - **Swapchain:** one, through `plugin/Swapchains` (name `depth`, evictable, retried every 2 s or once room is freed, never
   latched off): `arraySize = 2` (slice = eye), the colour eye image's size, `usage = DEPTH_STENCIL_ATTACHMENT`, the first
@@ -129,7 +144,8 @@ depth.
 - **Resample:** point sampling, never a blend (a blend across an edge invents a surface the colour doesn't have).
   Destination pixel `x` reads source texel `floor((2x + 1) srcW / (2 dstW))`, the texel holding the pixel's centre under the
   same whole-to-whole map the colour blit uses; integer math in the shader, so the GPU picks exactly `SourceTexel`'s texel
-  (`tests/DepthLayerTests.cpp` runs `ResampleShader()` on WARP: 7x5 into a 10x8 array slice, all three source modes).
+  (`tests/DepthLayerTests.cpp` runs `ResampleShader()` on WARP: 7x5 into a 10x8 array slice, all three source modes, and
+  compose with UE3's rescale against `core::Rescale`, within 2e-7).
   Nearest keeps every depth edge within half a source texel of the colour's (which FSR or bilinear fills from the same
   texels); a conservative min/max would move silhouettes by a texel.
 - **Cost (estimate, [verify] by the log):** four depth copies a frame at render size (about 2040x2080 x 4 B = 17 MB each, ~70
@@ -151,9 +167,11 @@ A frame without depth submits exactly what it did before (nothing chained).
 
 The taps run inside the render, before the frame's facts exist, so they follow the **last** submit's verdict:
 `core::MayCapture(facts)` is `Decide` with what only the copies or one frame decide assumed good (the head, a fresh pair,
-no dip, jump, repair or thread change, the depth, the sizes, the range) and the swapchain as "exists, or may be made now"
-(not refused with its retry pending, a format the runtime offers). So the front end, a flat panel, the cinema screen, a
-menu, another game mode copy nothing (`copies 0` in the 10 s line); the first gameplay frame after them copies nothing
+no dip, jump, repair or thread change, the depth, the sizes) and the swapchain as "exists, or may be made now"
+(not refused with its retry pending, a format the runtime offers). **The range is not assumed** (run 2: 2790 copies, 62 GB
+in 10 s, while every frame was `BadRange`): it comes from the projection terms, read every frame without a copy, so a
+usable range lets the next frame copy. So the front end, a flat panel, the cinema screen, a menu, another game mode, an
+unusable range copy nothing (`copies 0` in the 10 s line); the first gameplay frame after them copies nothing
 either (it carries no depth: `NoDepthSource`) and the next one does. The projection terms are still read at every first
 eye's end (no copy). The clear sequence is still recorded where it is logged (section 8), without copies.
 
@@ -276,14 +294,29 @@ Lane DEP2's fixes: the thread followed (section 6.2), no copies where the gate s
 handled by the source choice (section 3.1), every line that could repeat per frame limited (section 8); unit tests
 `TestMayCapture`, `TestThreadFollow`, `TestSourceChoice` in `tests/DepthLayerTests.cpp`.
 
+**Run 2** (2026-11-21 06:32, players' build 0.4.0+f36a7241, session `2026-11-21_06-32-34-depth2`): the thread fix held
+(`the Present moved from thread 40624 to 27604 (a level load ...)`, no errors), the front end showed `copies 0 (0 MB)`, and
+gameplay's tail also has **one** scene clear per eye (`gameplay frame 1..3 depth clears: first eye [2284x2448 fmt 44 depth
+1.000 flags 3 scene, first] | replay [same]`: forward-Z, cleared to 1.0; so `auto` takes the render's end alone). But every
+gameplay frame was `no usable depth range from the projection` (1395 of 1395 in 10 s; `scale 100.0 units/m, P[10] 0.999
+P[14] -9.99`, `exact: nearZ 0 m, farZ 0 m`): `FromProjection` only knew infinity at depth 0 or 1, and UE3's epsilon puts it
+at 0.999 (`b / (1 - a)` came out negative: "a plane behind the eye"). And the copies ran on regardless (`copies 2790 (62398
+MB)`), the gate having assumed the range. Fixed the same day (lane DEP2, section 4 and 6.1): the range is `nearZ 0.1 m`,
+`farZ +inf`, `maxDepth 0.999`, submitted rescaled as `minDepth 0`, `maxDepth 1`, `nearZ 0.1 m`, `farZ 10000 m`; through it
+(unit test `TestRanges`, the terms of run 2) 0.15 m reads back as 0.149999 m (0.0005%), 1 m as 0.99991 m (0.009%), 10 m as
+9.99011 m (0.099%), 100 m as 99.0109 m (0.99%, the 10 km stand-in's cost). The 10 s line now prints the terms with seven
+decimals (`P[10] P[11] P[14] P[15]`) and the engine's depths at the two ends (`depths 0.0000000..0.9990000`).
+
 **What the next run should show:** at the front end `copies 0 (0 MB)`; at the load one `the Present moved from thread A to
 B` and no error; `gameplay frame 1..3 depth clears` (one or two scene clears?); `depth source ...` once; then `N of M frames
-with depth` with N near M on foot, the exact range and round trip, and the snapshots' depth PNGs and alignment.
+with depth` with N near M on foot, `exact: nearZ 0.1 m, farZ +inf, forward, infinite, depths 0.0000000..0.9990000`, round
+trip near 0.99% worst at 100 m, `depth swapchain made`, the pass's GPU ms, copies about 2 a frame (the render's end per
+eye; no world copies with one clear), and the snapshots' depth PNGs and alignment.
 
 ## 13. Still [verify]
 
 1. That Meta's runtime and VDXR list the extension (SteamVR does: section 12), and the formats they offer.
-2. LE1's projection form (`P[10]`, `P[14]`) and that the viewport's depth range is 0..1.
+2. LE1's projection form is measured (forward, UE3's epsilon, section 4); still: that the viewport's depth range is 0..1 and the 10 s line's `depths` in gameplay.
 3. Gameplay's scene depth clear sequence (the front end has one clear: section 12) and that the final depth holds the
    foreground.
 4. That a nested scene capture (the scope's, research/39) doesn't share the scene depth between the copies.

@@ -82,6 +82,55 @@ void TestRanges() {
         CHECK(dl::Check(r, r, 100.0).ok);
         CHECK(dl::Check(r, dl::Submittable(r, 10000.0), 100.0).ok);
     }
+    // UE3's forward infinite form with Z_PRECISION, as LE1's gameplay frames have it (run 2, 2026-11-21: P[10] 0.999,
+    // P[14] -9.99, "no usable depth range" on every frame): depth 0 at the near plane (10 units), 0.999 at infinity,
+    // never 1. Infinity is at depth a: minDepth 0, maxDepth a, farZ +inf; submitted rescaled onto 0..1.
+    {
+        float const a = 0.999f, b = -9.99f;
+        dl::Range const r = dl::FromProjection(dl::TermsOf(Projection(m, a, b)), 100.0);
+        CHECK(r.valid && !r.reversed && r.infinite);
+        CHECK(Near(r.nearZ, 0.1, 1e-6) && std::isinf(r.farZ) && Near(r.nearPlaneM, 0.1, 1e-6));
+        CHECK(r.minDepth == 0.0f && r.maxDepth == a && r.rawMin == 0.0f && r.rawMax == a);
+        CHECK(Near(dl::DepthOfDistance(r, 100.0, 1e30), a, 1e-6));   // the depth at infinity is a
+        dl::RoundTrip const exact = dl::Check(r, r, 100.0);
+        CHECK(exact.ok && exact.worstRelError < 1e-5 && exact.points >= 8);
+        dl::Range const sub = dl::Submittable(r, 10000.0);
+        CHECK(sub.valid && !sub.infinite && sub.minDepth == 0.0f && sub.maxDepth == 1.0f && sub.rawMax == a);
+        CHECK(Near(sub.nearZ, 0.1, 1e-6) && Near(sub.farZ, 10000.0, 1e-9));
+        // The sky (cleared to 1.0, past a) is the far plane; the near plane is 0.
+        CHECK(dl::SubmittedDepth(sub, 1.0) == 1.0 && Near(dl::SubmittedDepth(sub, 0.0), 0.0, 1e-12));
+        CHECK(dl::Rescale(1.0f, sub.rawMin, 1.0f / (sub.rawMax - sub.rawMin)) == 1.0f);
+        dl::RoundTrip const rt = dl::Check(r, sub, 100.0);
+        CHECK(rt.ok && rt.worstRelError < 0.011 && rt.worstAtM == 100.0);
+        // The numbers for research/78's run-2 paragraph: each distance back through what is submitted.
+        for (double d : {0.15, 1.0, 10.0, 100.0}) {
+            double const back = dl::DistanceOfDepth(sub, dl::SubmittedDepth(sub, dl::DepthOfDistance(r, 100.0, d)));
+            std::printf("depth layer: UE3's epsilon form, %g m reads back as %.6g m (%.4f%%)\n", d, back, 100.0 * std::fabs(back - d) / d);
+            CHECK(std::fabs(back - d) / d < 0.011);
+        }
+        // A runtime that ignores minDepth/maxDepth (VDXR's projection from nearZ, farZ) reads the rescaled values
+        // with [0, 1], which is what was submitted: the same distances.
+        dl::Range ignoring = sub;
+        ignoring.minDepth = 0.0f;
+        ignoring.maxDepth = 1.0f;
+        CHECK(Near(dl::DistanceOfDepth(ignoring, dl::SubmittedDepth(sub, dl::DepthOfDistance(r, 100.0, 10.0))), 10.0, 0.011 * 10.0));
+        // Without the rescale (maxDepth = a read as 1) 10 m would come back as about 9.1 m.
+        double const unscaled = dl::DistanceOfDepth(ignoring, dl::DepthOfDistance(r, 100.0, 10.0));
+        CHECK(unscaled < 9.5);
+    }
+    // The reversed form's epsilon: a small a > 0, depth 1 at the near plane, a at infinity (minDepth a, nearZ +inf).
+    {
+        float const a = 0.001f, b = 9.99f;   // near: b / (1 - a) = 10 units
+        dl::Range const r = dl::FromProjection(dl::TermsOf(Projection(m, a, b)), 100.0);
+        CHECK(r.valid && r.reversed && r.infinite);
+        CHECK(std::isinf(r.nearZ) && Near(r.farZ, 0.1, 1e-6) && r.minDepth == a && r.maxDepth == 1.0f);
+        CHECK(dl::Check(r, r, 100.0).ok);
+        dl::Range const sub = dl::Submittable(r, 10000.0);
+        CHECK(sub.minDepth == 0.0f && sub.maxDepth == 1.0f && Near(sub.nearZ, 10000.0, 1e-9));
+        CHECK(dl::SubmittedDepth(sub, 0.0) == 0.0);   // cleared to 0 (reversed): the far plane
+        dl::RoundTrip const rt = dl::Check(r, sub, 100.0);
+        CHECK(rt.ok && rt.worstRelError < 0.011);
+    }
     // Forward, finite: near 0.1 m, far 50 m (z0 = -b/a = 10 units, z1 = b/(1-a) = 5000 units).
     {
         double const n = 10.0, f = 5000.0;
@@ -115,6 +164,7 @@ void TestRanges() {
         CHECK(!dl::FromProjection(dl::TermsOf(Projection(m, 0.0f, 10.0f)), 0.0).valid);
         CHECK(!dl::FromProjection(dl::TermsOf(Projection(m, 0.0f, 0.0f)), 100.0).valid);
         CHECK(!dl::FromProjection(dl::TermsOf(Projection(m, 1.0f, 10.0f)), 100.0).valid);   // depth 0 behind the eye
+        CHECK(!dl::FromProjection(dl::TermsOf(Projection(m, -0.5f, -10.0f)), 100.0).valid); // forward, a < 0: never 0..1
     }
 }
 
@@ -152,7 +202,7 @@ void TestGate() {
 // research/78 section 6.1: a frame the presentation rules out copies nothing on the next frame.
 void TestMayCapture() {
     dl::Facts f;
-    f.enabled = f.extension = f.worldLayer = f.stereo2 = f.lifeSize = f.gameplay = f.swapchain = true;
+    f.enabled = f.extension = f.worldLayer = f.stereo2 = f.lifeSize = f.gameplay = f.swapchain = f.rangeValid = true;
     // What only the copies give is assumed: a gameplay frame without depth yet still lets the next one copy.
     CHECK(dl::MayCapture(f));
     dl::Facts g = f;
@@ -175,6 +225,9 @@ void TestMayCapture() {
     CHECK(!dl::MayCapture(g));
     g = f;
     g.enabled = false;      // faulted
+    CHECK(!dl::MayCapture(g));
+    g = f;
+    g.rangeValid = false;   // run 2: every gameplay frame "no usable depth range", 2790 copies (62 GB) in 10 s
     CHECK(!dl::MayCapture(g));
     // The thread reasons decide a frame, after the presentation's.
     g = f;
@@ -465,8 +518,13 @@ void TestShaderOnWarp() {
         finalSrv == nullptr) {
         CHECK(false);
     } else {
-        for (std::uint32_t mode = 0; mode < 3; ++mode) {
+        for (std::uint32_t pass = 0; pass < 4; ++pass) {
+            // Modes 0-2 as written; pass 3 is compose with UE3's epsilon rescale (0..0.999 onto 0..1).
+            std::uint32_t const mode = pass == 3 ? 0u : pass;
+            float const depthMin = 0.0f, depthScale = pass == 3 ? 1.0f / 0.999f : 1.0f;
             dl::ResampleConstants k;
+            k.depthMin = depthMin;
+            k.depthScale = depthScale;
             k.srcWidth = sw;
             k.srcHeight = sh;
             k.dstWidth = dw;
@@ -498,8 +556,11 @@ void TestShaderOnWarp() {
                 auto const* row = reinterpret_cast<float const*>(static_cast<std::uint8_t const*>(map.pData) + y * map.RowPitch);
                 for (int x = 0; x < dw; ++x) {
                     int const i = dl::SourceTexel(y, dh, sh) * sw + dl::SourceTexel(x, dw, sw);
-                    float const want = mode == 1 ? fin[i] : mode == 2 ? world[i] : dl::Compose(world[i], fin[i], fgClear);
-                    if (row[x] != want) {
+                    float const raw = mode == 1 ? fin[i] : mode == 2 ? world[i] : dl::Compose(world[i], fin[i], fgClear);
+                    float const want = dl::Rescale(raw, depthMin, depthScale);
+                    // Exact for the identity; within a float's rounding where the compiler may fuse the rescale.
+                    bool const same = pass < 3 ? row[x] == want : std::fabs(row[x] - want) <= 2e-7f;
+                    if (!same) {
                         std::printf("depth layer shader: mode %u pixel (%d, %d) = %g, want %g\n", mode, x, y, row[x], want);
                         all = false;
                     }

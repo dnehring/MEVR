@@ -20,9 +20,12 @@ namespace mevr::vr::depth_layer {
 // UE3's matrices are row-major with row vectors (v x M), the view's forward distance z in game units, so a view-space
 // point's window depth (viewport depth 0..1) is d(z) = (P[10] z + P[14]) / (P[11] z + P[15]). A perspective has
 // P[15] = 0, so d(z) = A + B / z with A = P[10] / P[11] and B = P[14] / P[11]:
-//   forward, infinite far (UE3's FPerspectiveMatrix, MinZ == MaxZ): A = 1, B = -near  -> d = 1 - near / z
-//   reversed, infinite far (the "inverted Z" form):                 A = 0, B = near   -> d = near / z
+//   forward, infinite far, exact:                     A = 1, B = -near  -> d = 1 - near / z
+//   forward, infinite far, UE3's FPerspectiveMatrix (MinZ == MaxZ): A = 1 - e, B = -near (1 - e), e = Z_PRECISION:
+//     depth 0 at the near plane, a at infinity, never 1 (LE1 in gameplay, 2026-11-21: P[10] 0.999, P[14] -9.99)
+//   reversed, infinite far (the "inverted Z" form):  A = 0, B = near   -> d = near / z (or A = e > 0: e at infinity)
 //   finite planes either way: A, B from both planes.
+// The depth at infinity is A: when it lies inside (0, 1) the frustum ends there (infinity at depth A), not at 0 or 1.
 // Which one LE1 uses is read from the live matrix each frame, never assumed.
 struct Terms {
     float p10 = 0.0f, p11 = 1.0f, p14 = 0.0f, p15 = 0.0f;
@@ -38,6 +41,11 @@ struct Range {
     double farZ = 0.0;          // metres at maxDepth (may be +inf)
     float minDepth = 0.0f;
     float maxDepth = 1.0f;
+    // The engine's window depths at the two ends (minDepth's and maxDepth's for the exact range). Submittable rescales
+    // the submitted depth onto [0, 1] (the resample pass writes (d - rawMin) / (rawMax - rawMin)), so a runtime that reads
+    // only nearZ and farZ (VDXR's projection terms) still gets the right distances; the exact range keeps the engine's.
+    float rawMin = 0.0f;
+    float rawMax = 1.0f;
     double nearPlaneM = 0.0;    // the frustum's near plane: the smaller of the two distances
     double a = 0.0, b = 0.0;    // d = a + b / z, z in game units (for the round trip)
 };
@@ -52,6 +60,9 @@ Range Submittable(Range const& exact, double infiniteStandInM);
 
 // The window depth the engine writes for a point `distanceM` metres ahead (forward distance).
 double DepthOfDistance(Range const& exact, double unitsPerMeter, double distanceM);
+// The submitted window depth for the engine's window depth `engineDepth` (Submittable's rescale; the identity for the
+// exact range), clamped to [minDepth, maxDepth] as the pass's saturate does.
+double SubmittedDepth(Range const& submitted, double engineDepth);
 // The distance a runtime reads back from a window depth under the submitted range (the spec's model:
 // D = nearZ farZ / (farZ + d' (nearZ - farZ)), d' = (d - minDepth) / (maxDepth - minDepth); either plane may be +inf).
 double DistanceOfDepth(Range const& submitted, double depth);
@@ -124,8 +135,9 @@ Why Decide(Facts const& f);
 
 // Whether the next frame's taps may copy anything (research/78 section 6.1): this frame's facts with what only the copies
 // or a single frame decide assumed good (the head, a fresh pair, no dip, jump, repair or thread change, the depth, the
-// sizes, the range). So the front end, a flat panel, the cinema screen, a menu, another game mode or a swapchain that
-// can't be made copy nothing; `f.swapchain` is "exists or may be made now".
+// sizes). So the front end, a flat panel, the cinema screen, a menu, another game mode, a range that isn't usable (it is
+// read every frame without copies: a usable one lets the next frame copy) or a swapchain that can't be made copy
+// nothing; `f.swapchain` is "exists or may be made now".
 bool MayCapture(Facts f);
 
 // ---- The thread (research/78 section 6.2) ---------------------------------------------------------------------------
@@ -197,8 +209,11 @@ struct ResampleConstants {
     std::uint32_t srcWidth = 0, srcHeight = 0, dstWidth = 0, dstHeight = 0;
     float foregroundClear = 0.0f;
     std::uint32_t source = 0;   // Source
-    std::uint32_t pad[2] = {};
+    float depthMin = 0.0f;      // the written depth is saturate((d - depthMin) * depthScale): Range::rawMin
+    float depthScale = 1.0f;    // 1 / (rawMax - rawMin)
 };
+// The pass's rescale on the CPU, in the shader's float arithmetic.
+float Rescale(float depth, float depthMin, float depthScale);
 static_assert(sizeof(ResampleConstants) == 32, "a constant buffer's size is a multiple of 16");
 
 // ---- Snapshots -----------------------------------------------------------------------------------------------------

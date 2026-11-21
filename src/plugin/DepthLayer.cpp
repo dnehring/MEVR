@@ -966,15 +966,15 @@ void LogWindow() {
         }
     }
     auto m = [](double v) { return std::isfinite(v) ? std::format("{:.4g} m", v) : std::string("+inf"); };
-    log::Info("depth layer: {} of {} frames with depth in 10 s{}{}; {} {}x{} {}; range {} (exact: nearZ {}, farZ {}, {}{}; scale {:.1f} units/m, "
-              "P[10] {:.4g} P[14] {:.4g}), round trip {:.2f}% worst at {:.0f} m; world copies {} frames; resample pass {:.3f} ms GPU; "
+    log::Info("depth layer: {} of {} frames with depth in 10 s{}{}; {} {}x{} {}; range {} (exact: nearZ {}, farZ {}, {}{}, depths {:.7f}..{:.7f}; scale {:.1f} units/m, "
+              "P[10] {:.7f} P[11] {:.7f} P[14] {:.7f} P[15] {:.7f}), round trip {:.2f}% worst at {:.0f} m; world copies {} frames; resample pass {:.3f} ms GPU; "
               "copies {} ({:.0f} MB); Present thread {} (this session: {} changes, {} frames with a tap on another thread){}",
         s.windowSubmitted, s.windowFrames, reasons.empty() ? "" : ": without, ", reasons,
         gChain.handle != XR_NULL_HANDLE ? "swapchain" : "no swapchain", gChain.width, gChain.height,
         gChain.layout == Layout::Wide ? "side by side" : "two slices",
         s.submittedRange.valid ? std::format("nearZ {} farZ {}", m(s.submittedRange.nearZ), m(s.submittedRange.farZ)) : "none",
         m(s.exact.nearZ), m(s.exact.farZ), s.exact.reversed ? "reversed" : "forward", s.exact.infinite ? ", infinite" : "",
-        s.scale, s.terms.p10, s.terms.p14, s.roundTrip.worstRelError * 100.0, s.roundTrip.worstAtM, s.worldFrames,
+        s.exact.rawMin, s.exact.rawMax, s.scale, s.terms.p10, s.terms.p11, s.terms.p14, s.terms.p15, s.roundTrip.worstRelError * 100.0, s.roundTrip.worstAtM, s.worldFrames,
         gGpuSamples > 0 ? gGpuMsSum / gGpuSamples : 0.0, gCopies, static_cast<double>(gCopyBytes) / 1.0e6, gThreads.present,
         s.threadChanges, s.threadMismatches, Quiet());
     for (Limited* l : {&gVerdictLog, &gSourceLog, &gThreadLog, &gChainLog}) {
@@ -1183,6 +1183,8 @@ bool Submit(MELEVR::MevrBridge::DepthLayerFrame const& frame, XrCompositionLayer
                         k.dstHeight = gChain.height;
                         k.foregroundClear = gPass[pass].foregroundClear;
                         k.source = static_cast<std::uint32_t>(source);
+                        k.depthMin = submitted.rawMin;   // onto the submitted [0, 1] (core Submittable)
+                        k.depthScale = 1.0f / (submitted.rawMax - submitted.rawMin);
                         c->UpdateSubresource(cb, 0, nullptr, &k, 0, 0);
                         ID3D11DepthStencilView* const dsv = ViewOf(device.Get(), image, e);
                         if (dsv == nullptr) {
