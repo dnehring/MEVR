@@ -213,7 +213,7 @@ void PutBackAndPutDown() {
     f.hands[1].grip = 0.1;
     sa::Step step = sa::Advance(s, f, settings);
     CHECK(step.change == sa::Change::PutBack && s.phase == sa::Phase::Offer && s.putBacks == 1);
-    // Taken again, drunk, then let go: put down (the matinee runs on).
+    // Taken again, drunk, then let go: put down, the scene ends at once (never the authored animation).
     f.hands[1].grip = 1.0;
     CHECK(sa::Advance(s, f, settings).change == sa::Change::Grabbed && s.grabs == 2);
     f.prop = kMouth + Vec3{0.05, 0.0, -0.02};
@@ -221,9 +221,9 @@ void PutBackAndPutDown() {
     CHECK(Run(s, f, settings, 1.0, sa::Change::Drunk).change == sa::Change::Drunk);
     f.hands[1].grip = 0.0;
     step = sa::Advance(s, f, settings);
-    CHECK(step.change == sa::Change::PutDown && s.phase == sa::Phase::Finished);
-    CHECK(sa::OwnsArms(s.phase) && !sa::HoldsMatinee(s.phase));
-    // Finished: nothing more until the scene ends.
+    CHECK(step.change == sa::Change::PutDown && s.phase == sa::Phase::Ending && s.drunk);
+    CHECK(sa::OwnsArms(s.phase) && !sa::HoldsMatinee(s.phase) && sa::EndsAtOnce(s.phase) && !sa::ShowsAuthored(s.phase));
+    // Ending: nothing more until the scene is gone (the module plays it through to its end at once).
     CHECK(Run(s, f, settings, 1.0).change == sa::Change::None);
     f.scene = false;
     CHECK(sa::Advance(s, f, settings).change == sa::Change::Ended && s.phase == sa::Phase::Idle);
@@ -250,20 +250,29 @@ void CancelAndTimeout() {
     sa::Advance(s, f, settings);
     f.cancel = true;
     sa::Step step = sa::Advance(s, f, settings);
-    CHECK(step.change == sa::Change::Cancelled && step.why == "B" && s.phase == sa::Phase::Cancelled);
-    CHECK(!sa::OwnsArms(s.phase) && !sa::HoldsMatinee(s.phase));
+    // B: the scene ends at once without the drink, the arms still the player's (never the authored animation).
+    CHECK(step.change == sa::Change::Cancelled && step.why == "B" && s.phase == sa::Phase::Ending && !s.drunk);
+    CHECK(sa::OwnsArms(s.phase) && !sa::HoldsMatinee(s.phase) && sa::EndsAtOnce(s.phase) && !sa::ShowsAuthored(s.phase));
     // B while held.
     sa::State t;
     sa::Facts g = Grab(t, settings);
     g.cancel = true;
     step = sa::Advance(t, g, settings);
-    CHECK(step.change == sa::Change::Cancelled && step.hand == 1);
-    // No grab within offerS: the authored animation plays.
+    CHECK(step.change == sa::Change::Cancelled && step.hand == 1 && t.phase == sa::Phase::Ending && !t.drunk);
+    // No grab within offerS: the scene ends at once, without the drink.
     sa::State u;
     sa::Begin(u);
     sa::Facts h = Scene();
     step = Run(u, h, settings, settings.offerS + 1.0, sa::Change::Cancelled);
-    CHECK(step.change == sa::Change::Cancelled && u.phase == sa::Phase::Cancelled && u.offerS >= settings.offerS);
+    CHECK(step.change == sa::Change::Cancelled && u.phase == sa::Phase::Ending && !u.drunk && u.offerS >= settings.offerS);
+    CHECK(sa::EndsAtOnce(u.phase) && sa::OwnsArms(u.phase));
+    // B after the drink is the put-down: the end after the drink.
+    sa::State y;
+    sa::Facts m = Grab(y, settings);
+    sa::ForceComplete(y);
+    m.cancel = true;
+    step = sa::Advance(y, m, settings);
+    CHECK(step.change == sa::Change::PutDown && step.why == "B" && y.phase == sa::Phase::Ending && y.drunk);
     // The offer's time stops while the prop is held, and goes on after a put-back.
     sa::State v;
     sa::Facts k = Grab(v, settings);
@@ -300,13 +309,90 @@ void LoadMidAction() {
         CHECK(step.change == sa::Change::Ended && s.phase == sa::Phase::Idle && s.hand == -1);
         CHECK(before != sa::Phase::Idle);
     }
-    // A cancelled one ends quietly (nothing of ours to put back).
+    // An ending one ends when the matinee is gone (the module puts back what is still there, the rate among it).
     sa::State s;
     sa::Begin(s);
     sa::ForceCancel(s, "test");
     sa::Facts f = Scene();
     f.scene = false;
-    CHECK(sa::Advance(s, f, settings).change == sa::Change::None && s.phase == sa::Phase::Idle);
+    CHECK(sa::Advance(s, f, settings).change == sa::Change::Ended && s.phase == sa::Phase::Idle);
+}
+
+// The rule (the owner, 2026-11-20 night): no phase shows Shepard's authored animation, and every phase of an action gives the
+// arms to the player; every way out of an action (put down, B, the timeout, the console) is the end at once.
+void NoAuthoredPhase() {
+    for (sa::Phase const p : {sa::Phase::Idle, sa::Phase::Offer, sa::Phase::Held, sa::Phase::Done, sa::Phase::Ending}) {
+        CHECK(!sa::ShowsAuthored(p));
+        CHECK(sa::OwnsArms(p) == (p != sa::Phase::Idle));
+        CHECK(sa::EndsAtOnce(p) == (p == sa::Phase::Ending));
+        CHECK(!(sa::HoldsMatinee(p) && sa::EndsAtOnce(p)));
+    }
+    sa::Settings const settings;
+    // Every exit, from every phase it can come from: Ending.
+    sa::State a;
+    sa::Begin(a);
+    sa::ForceCancel(a, "console");
+    CHECK(a.phase == sa::Phase::Ending);
+    sa::State b;
+    sa::Facts f = Grab(b, settings);
+    sa::ForceComplete(b);
+    f.hands[1].grip = 0.0;
+    CHECK(sa::Advance(b, f, settings).change == sa::Change::PutDown && b.phase == sa::Phase::Ending);
+    sa::State c;
+    sa::Facts g = Grab(c, settings);
+    sa::ForceComplete(c);
+    CHECK(Run(c, g, settings, settings.drunkS + 0.5, sa::Change::PutDown).change == sa::Change::PutDown && c.phase == sa::Phase::Ending);
+    // A new offer after an end starts clean.
+    sa::Begin(c);
+    CHECK(c.phase == sa::Phase::Offer && !c.drunk && c.hand == -1);
+}
+
+// The glass on the bar within reach (the owner, 2026-11-20 night). The frame: x forward, y left, z up; the eyes at 1.70 m; the bar
+// top at 1.05 m from x = barFrom to 1.30 m (|y| < 2 m); the glass's origin at its base, on the bar 1.20 m ahead.
+void Placements() {
+    sa::Settings const settings;  // reachM 0.50, sideM 0.10
+    Vec3 const eyes{0.0, 0.0, 1.70};
+    Vec3 const right{0.0, -1.0, 0.0};
+    Vec3 const home{1.20, 0.0, 1.05};
+    auto const bar = [](double from) {
+        return sa::SurfaceAt([from](Vec3 p) -> std::optional<double> {
+            if (p.x >= from && p.x <= 1.30 && std::abs(p.y) < 2.0) return 1.05;
+            return std::nullopt;
+        });
+    };
+    // The bar reaches the player: at 0.50 m from the chest, a little to the right, on the bar top.
+    sa::Placement p = sa::OfferPlace(eyes, right, home, 1.05, settings, bar(0.30));
+    CHECK(p.move && std::abs(std::hypot(p.at.x, p.at.y) - 0.50) < 0.01 && p.at.y < -0.05 && p.at.y > -0.15);
+    CHECK(std::abs(p.at.z - 1.05) < 1e-9);
+    // The bar's edge 0.70 m away: the nearest point on it, 4 cm in from the edge.
+    p = sa::OfferPlace(eyes, right, home, 1.05, settings, bar(0.70));
+    CHECK(p.move && p.at.x >= 0.72 && p.at.x <= 0.80 && std::abs(p.at.z - 1.05) < 1e-9);
+    // The glass a little above its surface (its origin 2 cm up): kept 2 cm up.
+    p = sa::OfferPlace(eyes, right, home + Vec3{0.0, 0.0, 0.02}, 1.05, settings, bar(0.30));
+    CHECK(p.move && std::abs(p.at.z - 1.07) < 1e-9);
+    // Already within reach, no surface known, or no surface anywhere: it stays.
+    CHECK(!sa::OfferPlace(eyes, right, {0.50, 0.0, 1.05}, 1.05, settings, bar(0.30)).move);
+    CHECK(!sa::OfferPlace(eyes, right, home, std::nullopt, settings, bar(0.30)).move);
+    CHECK(!sa::OfferPlace(eyes, right, home, 1.05, settings, sa::SurfaceAt{}).move);
+    sa::Settings off = settings;
+    off.reachM = 0.0;
+    CHECK(!sa::OfferPlace(eyes, right, home, 1.05, off, bar(0.30)).move);
+    // A surface at another height (a shelf under the reach): not the glass's, so the bar's edge.
+    auto const shelf = [](Vec3 p) -> std::optional<double> {
+        if (p.x < 0.70) return 0.80;
+        if (p.x <= 1.30) return 1.05;
+        return std::nullopt;
+    };
+    p = sa::OfferPlace(eyes, right, home, 1.05, settings, shelf);
+    CHECK(p.move && p.at.x >= 0.72 && std::abs(p.at.z - 1.05) < 1e-9);
+    // The put-down: on the bar under the hand; in the air off the bar, or high above it: where it was offered.
+    Vec3 const offered{0.49, -0.10, 1.05};
+    p = sa::PutDownPlace({0.60, 0.05, 1.15}, home, 1.05, offered, bar(0.30));
+    CHECK(p.move && std::abs(p.at.x - 0.60) < 1e-9 && std::abs(p.at.z - 1.05) < 1e-9);
+    p = sa::PutDownPlace({0.20, 0.05, 1.15}, home, 1.05, offered, bar(0.30));
+    CHECK(p.move && std::abs(p.at.x - offered.x) < 1e-9);
+    p = sa::PutDownPlace({0.60, 0.05, 1.50}, home, 1.05, offered, bar(0.30));
+    CHECK(p.move && std::abs(p.at.x - offered.x) < 1e-9);
 }
 
 void ForcedSteps() {
@@ -332,5 +418,7 @@ int RunSceneActionTests() {
     CancelAndTimeout();
     LoadMidAction();
     ForcedSteps();
+    NoAuthoredPhase();
+    Placements();
     return gFailures;
 }

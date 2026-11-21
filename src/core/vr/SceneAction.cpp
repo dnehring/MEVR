@@ -93,8 +93,7 @@ std::string_view Name(Phase phase) {
     case Phase::Offer: return "offer";
     case Phase::Held: return "held";
     case Phase::Done: return "done";
-    case Phase::Finished: return "finished";
-    case Phase::Cancelled: return "cancelled";
+    case Phase::Ending: return "ending";
     }
     return "?";
 }
@@ -115,11 +114,99 @@ std::string_view Name(Change change) {
 }
 
 bool OwnsArms(Phase phase) {
-    return phase == Phase::Offer || phase == Phase::Held || phase == Phase::Done || phase == Phase::Finished;
+    return phase != Phase::Idle;
 }
 
 bool HoldsMatinee(Phase phase) {
     return phase == Phase::Offer || phase == Phase::Held || phase == Phase::Done;
+}
+
+bool EndsAtOnce(Phase phase) {
+    return phase == Phase::Ending;
+}
+
+bool ShowsAuthored(Phase /*phase*/) {
+    return false;  // the rule: in no phase does Shepard's authored animation play on the body the player sees
+}
+
+namespace {
+
+Vec3 Flat(Vec3 v) {
+    return {v.x, v.y, 0.0};
+}
+
+// The point `p` over the prop's own surface: its height there, the prop's own height over its surface kept.
+std::optional<Vec3> OnSurface(Vec3 p, Vec3 home, double homeSurface, SurfaceAt const& surfaceAt) {
+    if (!surfaceAt) return std::nullopt;
+    std::optional<double> const z = surfaceAt({p.x, p.y, homeSurface});
+    if (!z || !std::isfinite(*z) || std::abs(*z - homeSurface) > 0.06) return std::nullopt;
+    return Vec3{p.x, p.y, *z + (home.z - homeSurface)};
+}
+
+} // namespace
+
+Placement OfferPlace(Vec3 eyes, Vec3 right, Vec3 home, std::optional<double> homeSurface, Settings const& settings,
+    SurfaceAt const& surfaceAt) {
+    Placement out;
+    out.at = home;
+    if (!Finite(eyes) || !Finite(home) || settings.reachM <= 0.0) {
+        out.how = "not moved (no reach)";
+        return out;
+    }
+    Vec3 const toHome = Flat(home - eyes);
+    double const flat = ik::Length(toHome);
+    if (flat <= settings.reachM + 0.05) {
+        out.how = "already within reach";
+        return out;
+    }
+    if (!homeSurface || !std::isfinite(*homeSurface)) {
+        out.how = "not moved (no surface found under it)";
+        return out;
+    }
+    Vec3 const forward = toHome * (1.0 / flat);
+    Vec3 side = ik::Normalize(Flat(right), {0.0, 0.0, 0.0});
+    if (!Finite(side) || ik::Length(side) < 0.5) side = {0.0, 0.0, 0.0};
+    // At reachM from the chest, a little to the hand's side (still reachM away: the point turned, not pushed out).
+    Vec3 const dir = ik::Normalize(forward * settings.reachM + side * settings.sideM, forward);
+    Vec3 const want = Flat(eyes) + dir * settings.reachM;
+    if (auto const on = OnSurface(want, home, *homeSurface, surfaceAt)) {
+        out.move = true;
+        out.at = *on;
+        out.how = "on its surface within reach";
+        return out;
+    }
+    // Short of the surface's edge: along the way to where it stands, the first point on the surface, then 4 cm in.
+    Vec3 const toward = Flat(home) - want;
+    double const span = ik::Length(toward);
+    if (span > 1e-6) {
+        Vec3 const step = toward * (1.0 / span);
+        for (double d = 0.02; d < span; d += 0.02) {
+            if (!OnSurface(want + step * d, home, *homeSurface, surfaceAt)) continue;
+            double const in = std::min(d + 0.04, span);
+            if (auto const on = OnSurface(want + step * in, home, *homeSurface, surfaceAt)) {
+                out.move = true;
+                out.at = *on;
+                out.how = "the surface's edge nearest the reach";
+                return out;
+            }
+        }
+    }
+    out.how = "not moved (no surface between the reach and where it stands)";
+    return out;
+}
+
+Placement PutDownPlace(Vec3 hand, Vec3 home, std::optional<double> homeSurface, Vec3 fallback, SurfaceAt const& surfaceAt) {
+    Placement out;
+    out.move = true;
+    out.at = fallback;
+    out.how = "where it was offered";
+    if (!Finite(hand) || !homeSurface || !std::isfinite(*homeSurface)) return out;
+    if (hand.z - *homeSurface > 0.35 || hand.z < *homeSurface - 0.06) return out;
+    if (auto const on = OnSurface(hand, home, *homeSurface, surfaceAt)) {
+        out.at = *on;
+        out.how = "on its surface where the hand let go";
+    }
+    return out;
 }
 
 bool AtMouth(Vec3 prop, Vec3 mouth, Vec3 faceForward, Vec3 propUp, Settings const& settings, double* tiltDeg) {
@@ -158,12 +245,14 @@ Step ForceComplete(State& state) {
     if (state.phase != Phase::Held) return {};
     state.phase = Phase::Done;
     state.doneS = 0.0;
+    state.drunk = true;
     return {Change::Drunk, state.hand, "the console"};
 }
 
 Step ForceCancel(State& state, std::string_view why) {
     if (state.phase != Phase::Offer && state.phase != Phase::Held) return {};
-    state.phase = Phase::Cancelled;
+    state.phase = Phase::Ending;
+    state.drunk = false;
     int const hand = state.hand;
     state.hand = -1;
     return {Change::Cancelled, hand, why};
@@ -186,12 +275,12 @@ Step Advance(State& state, Facts const& facts, Settings const& settings) {
 
     if (state.phase == Phase::Idle) return {};
     if (!facts.scene) {
-        bool const acting = HoldsMatinee(state.phase) || state.phase == Phase::Finished;
+        bool const acting = state.phase != Phase::Idle;
         state.phase = Phase::Idle;
         state.hand = -1;
         return acting ? Step{Change::Ended, -1, "the scene ended"} : Step{};
     }
-    if (state.phase == Phase::Finished || state.phase == Phase::Cancelled) return {};
+    if (state.phase == Phase::Ending) return {};  // the module ends the scene; the core waits for it to be gone
     if (facts.dip) return {};  // under a dip from black nothing is judged (nor timed)
 
     switch (state.phase) {
@@ -240,6 +329,7 @@ Step Advance(State& state, Facts const& facts, Settings const& settings) {
         if (at && state.mouthS >= settings.holdS) {
             state.phase = Phase::Done;
             state.doneS = 0.0;
+            state.drunk = true;
             return {Change::Drunk, h, {}};
         }
         return {};
@@ -249,7 +339,7 @@ Step Advance(State& state, Facts const& facts, Settings const& settings) {
         state.doneS += dt;
         bool const timedOut = settings.drunkS > 0.0 && state.doneS >= settings.drunkS;
         if (h < 0 || h > 1 || released[h] || !facts.hands[h].valid || timedOut || facts.cancel) {
-            state.phase = Phase::Finished;
+            state.phase = Phase::Ending;
             state.hand = -1;
             return {Change::PutDown, h, timedOut ? "held past drunkS" : facts.cancel ? "B" : "let go"};
         }

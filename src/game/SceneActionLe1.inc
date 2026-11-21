@@ -14,10 +14,6 @@ SceneFacts AdapterScene() {
     return {};
 }
 
-bool AdapterSeeks() {
-    return true;  // ME1's matinees are UE3's own (unverified: no ME1 row yet)
-}
-
 sa::Game AdapterGame() {
     return sa::Game::LE1;
 }
