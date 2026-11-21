@@ -419,6 +419,13 @@ range as on the fake headset (nearZ 0.1 m, round trip 0.99% at 100 m); GPU about
 0.19 ms, copies 0.22 ms). The owner: "depth looked fine, nothing out of the ordinary" (no swimming or bending silhouettes).
 Whether it improves SSW needs the same scene with `submitDepth = 0`; Link's ASW and VDXR's DLSS-NR are untried.
 
+**The cost, A/B on the fake headset (2026-11-21, the VR performance session, main 3137a253; research/50):** John's Save 96,
+Chora's Den and the Wards market under a look-around replay, an idle machine, one launch each with `[Stereo.LE1]
+submitDepth` 1 then 0 (1393 of 1393 frames with depth on, none off). Medians on against off: Chora's Den GPU 6.75 / 6.70 ms,
+game thread 4.44 / 4.41, render 2.79 / 2.73; the market GPU 6.98 / 6.97. No measurable cost at the fake headset's
+1912x1952; the headset-size copies (the owner's VDXR session above: about 0.4 ms at 2688x2880) and anything a real
+compositor does with the depth are not in it.
+
 ## 13. Still [verify]
 
 0. Which texture holds the world's depth and when (run 3: the render's end is flat; section 3.2's census and values).
