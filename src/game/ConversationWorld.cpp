@@ -4480,6 +4480,18 @@ struct Seat {
     double followedUnits = 0.0;
 };
 Seat gSeat;
+// A seat is a place (research/76 Q2 (a), section 11; core cw::StepSeatPlace): the rule. `mevr convo seat follow` brings back the view
+// that follows his sit-down (gSeat, StepSeatFollow) for one session: the broken run.
+cw::SeatPlaceState gSeatPlace;
+bool gSeatFollow = false;
+// The seat holds the stick (the old rule: once he sits; the place rule: from the sit-down's start to the cut up).
+bool SeatHoldsStick() {
+    return gSeatFollow ? gSeat.on : cw::SeatHolds(gSeatPlace);
+}
+// The seat holds the view's height and the head drive (the old rule: while the view follows him).
+bool SeatHolding() {
+    return gSeatFollow ? gSeat.on || gSeat.following : cw::SeatHolds(gSeatPlace);
+}
 
 // The eyes' height kept at the player's over the floor under Shepard (StepEyeHeight, below).
 double gEyeFixUnits = 0.0;  // how far it moved the view in this scene (logged at its end)
@@ -5148,7 +5160,7 @@ void MovePlayer(ue3::Object* pawn, engine::TrackingFrame& frame, vr::host_view::
         }
     };
     if (!gSettings.move || !gC.openingDone || pawn == nullptr || !ue3::runtime::IsAlive(pawn) || gSetLocation.Get() == nullptr ||
-        gSeat.on || PlayerSeated(pawn)) {
+        SeatHoldsStick() || PlayerSeated(pawn)) {
         stop();
         return;
     }
@@ -5448,6 +5460,7 @@ void Begin(ue3::Object* conv, ue3::Object* controller) {
     gRide.units = 0.0;
     gRide.logged = false;
     gSeat = {};
+    gSeatPlace = {};
     gEyeFixUnits = 0.0;
     gEyeFixLogged = false;
     gOpenedAtS = -1.0;
@@ -6656,7 +6669,7 @@ void RideBase(ue3::Object* pawn) {
 // lock's eye): at 1 m/s for the opening's first 1.5 s (under its dip), 0.3 m/s after, nothing within 1 cm.
 // (gEyeFixUnits, gEyeFixLogged, gOpenedAtS: above, with gSeat.)
 void StepEyeHeight(ue3::Object* pawn, vr::host_view::State const& view, double dt) {
-    if (pawn == nullptr || gC.detached || gSeat.following || !view.valid || !view.centreValid || !gInWorld) {
+    if (pawn == nullptr || gC.detached || SeatHolding() || !view.valid || !view.centreValid || !gInWorld) {
         return;
     }
     double const eyeM = view.stageEyeM > 0.5 && view.stageEyeM < 2.6 ? view.stageEyeM
@@ -6722,7 +6735,63 @@ vr::host_view::State HeldFloorView(ue3::Object* pawn) {
 // up: toward his head at up to 1 m/s, outside a 4 cm deadband (his breathing and idle sway are left to the player's real head).
 // The opening that cut to him already seated is at his head: only what moves after is followed. While he sits the stick doesn't
 // walk (MovePlayer), the legs keep the seat's animation (BodyAway), and his head follower sees no jump. (gSeat: above.)
+// A seat is a place (research/76 Q2 (a), the owner's answer of 2026-11-21; section 11; core cw::StepSeatPlace): while he sits
+// down nothing moves (his body is the player's base pose under the standing view); once his animated head has held still the view
+// goes to his seat in one move under a dip (the player's size: his head's move scaled by the player's standing eye over his standing
+// height above the floor), and his body takes the seat's frame there (game/BodyBase: the hips and legs where the game sat him, held
+// still, the player's upper body over them). Getting up the same way back.
+void StepSeatFollow(ue3::Object* pawn, double dt);
 void StepSeat(ue3::Object* pawn, double dt) {
+    if (gSeatFollow) {
+        StepSeatFollow(pawn, dt);
+        return;
+    }
+    if (pawn == nullptr || gC.detached || !gC.world || !gC.openingDone) {
+        return;
+    }
+    auto const at = player::Location(pawn);
+    auto const head = MarkHeadOf(pawn);
+    if (!at || !head) {
+        return;
+    }
+    double const h = head->at.z - at->z;
+    bool const crouched = gPawnCrouched.ReadBool(pawn).value_or(false);
+    ue3::Object* const cylinder = gPawnCylinder.Read<ue3::Object*>(pawn).value_or(nullptr);
+    double const half = cylinder != nullptr ? static_cast<double>(gCylinderHeight.Read<float>(cylinder).value_or(0.0f)) : 0.0;
+    vr::host_view::State const view = vr::host_view::Latest();
+    double const scale = gSeatPlace.haveStand
+        ? cw::SeatScale(view.valid ? view.stageEyeM : 0.0, kUnitsPerMeter, gSeatPlace.standUnits + half) : 1.0;
+    cw::SeatPhase const was = gSeatPlace.phase;
+    cw::SeatPlaceStep const step = cw::StepSeatPlace(gSeatPlace, {head->at.x, head->at.y, head->at.z}, h, crouched, dt, scale);
+    if (step.began) {
+        bool const down = gSeatPlace.phase == cw::SeatPhase::SittingDown;
+        log::Info("convo: at {:.1f} s Shepard {} (his head {:.2f} m above his place{}): the view stays until he is {}", Seconds(),
+            down ? "sits down" : "gets up", h / kUnitsPerMeter,
+            gSeatPlace.haveStand ? std::format(", {:.2f} m standing", gSeatPlace.standUnits / kUnitsPerMeter) : std::string(),
+            down ? "in his seat" : "up");
+    }
+    if (step.undone) {
+        log::Info("convo: at {:.1f} s Shepard {} before it settled: nothing moved", Seconds(),
+            was == cw::SeatPhase::SittingDown ? "stood up again" : "sat back");
+    }
+    if (step.cut == cw::SeatCut::None) {
+        return;
+    }
+    bool const down = step.cut == cw::SeatCut::Down;
+    ik::Vec3 const move{step.move.x, step.move.y, step.move.z};
+    gC.hold = gC.hold + move;
+    ++gC.cut;  // the host dips from black: the one move
+    // His head follower: the seat is ours, not a jump of his.
+    gC.anchorHead = head->at;
+    gC.follow = {{gC.hold.x, gC.hold.y, gC.hold.z}, {head->at.x, head->at.y, head->at.z}, 0};
+    log::Info("convo: at {:.1f} s Shepard is {} (his head {:.2f} m above his place): the view goes {} in one move under a dip "
+              "({:.2f} m, {:.2f} m {}, scale {:.2f}){}", Seconds(), down ? "in his seat" : "up", h / kUnitsPerMeter, down ? "down" : "up",
+        std::sqrt(move.x * move.x + move.y * move.y + move.z * move.z) / kUnitsPerMeter, std::abs(move.z) / kUnitsPerMeter,
+        move.z < 0 ? "down" : "up", scale,
+        down ? std::format("; his body takes the seat's frame (seat {})", gSeatPlace.seats) : std::string("; his body stands again"));
+}
+
+void StepSeatFollow(ue3::Object* pawn, double dt) {
     if (pawn == nullptr || gC.detached || !gC.world || !gC.openingDone) {
         return;
     }
@@ -7073,7 +7142,7 @@ bool TickMoment(Link const& link, ue3::Object* pawn, std::optional<std::uint8_t>
     gDrawnEyes = frame ? std::optional<ik::Vec3>{ik::Vec3{frame->headWorld.x, frame->headWorld.y, frame->headWorld.z}} : std::nullopt;
     if (!gMoment.provisional) {
         // The player's head drives Shepard while the view is with him (cw::StepHeadDrive; research/69 item 45).
-        StepHeadDrive("moment", gMoment.number, pawn, frame.has_value() && !gC.detached, gSeat.on || gSeat.following, gCutBase + gC.cut);
+        StepHeadDrive("moment", gMoment.number, pawn, frame.has_value() && !gC.detached, SeatHolding(), gCutBase + gC.cut);
     }
     if (!gMoment.provisional) {
         DofOff();  // the matinee's camera focuses for its own shot: from the player's place it blurred people at random
@@ -7679,7 +7748,7 @@ BodyAwayState BodyAway() {
     // had him, up to 5.7 m from the player, for the whole hearing and the two conversations after it (the owner's session,
     // research/69 "The body that stayed at the mark").
     bool const scene = gC.detached || (gC.on && gInWorld && !gBodyAwayOldRule);
-    bool const seated = gSeat.on || gSeat.following;
+    bool const seated = SeatHolding();
     if (!gSettings.bodyWithPlayer || !gC.world || !scene || (gMoment.on && gMoment.provisional)) {
         // A moment whose view rejoined him (the head drive, the view with him): his legs stand under the player too (the owner's
         // rule, 2026-11-20: Shepard's authored animation never plays on the body the player is; research/76 Phase 1 item 2). Before,
@@ -7698,6 +7767,11 @@ BodyAwayState BodyAway() {
     away.on = true;
     away.riseUnits = gC.detached ? gC.detachedAt.z - at->z : 0.0;  // (at the mark, or walked with the pawn: the pawn's floor)
     away.legsStand = gSettings.legsStand && !seated ? gLegsStand : 0.0;  // seated: the seat's legs
+    if (!gSeatFollow) {
+        away.seatCapture = gSeatPlace.phase == cw::SeatPhase::SittingDown;
+        away.seatedBody = cw::SeatedBody(gSeatPlace);
+        away.seatSerial = gSeatPlace.seats;
+    }
     return away;
 #endif
 }
@@ -8194,7 +8268,7 @@ void Tick(double deltaSeconds, Link const& link) {
         gHeld = true;
         gDrawnEyes = ik::Vec3{frame->headWorld.x, frame->headWorld.y, frame->headWorld.z};
         // The player's head drives Shepard while the view is with him (cw::StepHeadDrive; research/69 item 45).
-        StepHeadDrive("conversation", gC.number, pawn, gInWorld && !gC.detached, gSeat.on || gSeat.following, gCutBase + gC.cut);
+        StepHeadDrive("conversation", gC.number, pawn, gInWorld && !gC.detached, SeatHolding(), gCutBase + gC.cut);
         if (gC.eyesMeant && GetTickCount64() >= gC.eyesMeantFromMs && GetTickCount64() < gC.eyesMeantUntilMs && view.valid && gInWorld) {
             // The opening placed the eyes with the offset of the last first-person view; if the view drawn now puts them more
             // than 15 cm from that place (no first-person view seen yet: a scene that starts as its save loads), the held
@@ -8555,6 +8629,20 @@ std::string Command(std::string const& rest) {
         }
         return verb == "hide" ? std::format("convo: hide {}: {}", what, flag ? "on (hidden while a scene plays in the world)" : "off")
                               : std::format("convo: the on-foot near plane kept from the eyes: {}", flag ? "off (the director's drawn)" : "on");
+    }
+    if (verb == "seat") {
+        // `mevr convo seat [place|follow]`: a seat is a place (the rule, research/76 section 11); follow is the broken run (the view
+        // follows his authored sit-down) for this session.
+        std::string w;
+        words >> w;
+        if (w == "place" || w == "follow") {
+            gSeatFollow = w == "follow";
+            gSeat = {};
+            gSeatPlace = {};
+        }
+        return std::format("convo: seats: {} (phase {}, seats {}, the view moved {:.2f} m)",
+            gSeatFollow ? "follow (the broken run: the view follows his sit-down)" : "a place (the rule: one move under a dip)",
+            cw::Name(gSeatPlace.phase), gSeatPlace.seats, gSeatPlace.movedUnits / kUnitsPerMeter);
     }
     if (verb == "legs") {
         // `mevr convo legs [on|off]`: the legs standing under the player in held scenes (the rule); off is the broken run.
