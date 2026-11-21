@@ -92,6 +92,10 @@ struct Settings {
     double maxLagM = 1.10;
     // A body that moves more than `teleportM` in one tick (a teleport, a recenter): both feet where they would stand.
     double teleportM = 1.50;
+    // A floor found under a landing more than `stepUpM` above or `stepDownM` below the body's floor is not one the foot can
+    // stand on (research/79 section 6.4: a trace that began inside something beside the hips answered 60 units up): the body's.
+    double stepUpM = 0.35;
+    double stepDownM = 0.45;
 };
 
 // The floor under a point (world units): the height of the surface below `at` (traced from above it); nullopt: none found.
@@ -105,7 +109,12 @@ struct Inputs {
     std::array<Vec3, 2> rest{Vec3{0.0, -12.0, 0.0}, Vec3{0.0, 12.0, 0.0}};
     double legLength = 90.0;  // hip to ankle (units): longer legs take longer steps
     FloorAt floor;            // the floor under a landing spot; without one the body's floor
-    bool reset = false;       // both feet where they would stand (a new level, a recenter, the legs taken over again)
+    // How far across the floor a planted foot may be from under its hip with the leg still reaching it (units; 0: unknown,
+    // no limit). The base pose's legs are straight and the body comes down only so far (engine/bone_pose StepDrop's cap),
+    // so a foot farther out leaves the drawn ankle in the air (research/79 section 6.4): the stride is shortened to keep a
+    // stance within it, and a planted foot past it lifts at once.
+    double reach = 0.0;
+    bool reset = false;      // both feet where they would stand (a new level, a recenter, the legs taken over again)
 };
 
 enum class Phase : std::uint8_t { Planted, Swing };
@@ -138,6 +147,9 @@ struct Output {
     std::uint64_t steps = 0;  // swings started since the reset
     std::array<std::uint64_t, 2> stepsBy{};  // per foot
     std::uint64_t resets = 0;  // teleports, lags and resets
+    std::uint64_t floorsRefused = 0;  // floors under a landing past stepUpM / stepDownM from the body's (the body's taken)
+    std::uint64_t reachLifts = 0;     // planted feet lifted at once past Inputs::reach
+    bool reachShortened = false;      // this tick's stride shortened to keep the stance within Inputs::reach
     bool valid = false;
 };
 
@@ -159,8 +171,8 @@ private:
         Vec3 velocity;  // eased, units a second (horizontal)
     };
     Vec3 RestOf(int side, Body const& body, Inputs const& in) const;
-    Vec3 Target(int side, Inputs const& in, double secondsAhead) const;
-    double FloorUnder(Inputs const& in, Vec3 at, double fallback) const;
+    Vec3 Target(int side, Inputs const& in, double secondsAhead);
+    double FloorUnder(Inputs const& in, Vec3 at, double fallback);
     void Lift(int side, Inputs const& in, Vec3 to, double toYaw, double seconds);
     void Advance(int side, Inputs const& in, double dt);
     void PlaceAtRest(Inputs const& in);
@@ -186,6 +198,10 @@ struct Stride {
     double swingShare = 0.0;
 };
 Stride StrideAt(double speed, double legLength, Settings const& settings);
+// The stride kept within a leg's reach (Inputs::reach, units; 0: as it is): a planted foot lands (1 - swingShare) of a step
+// ahead of its hip and lifts as far behind (half a stance at the speed each way), so the step is at most `reachShare` x
+// reach over (1 - swingShare), the cadence rising to keep the speed (at most cadenceMax).
+Stride WithinReach(Stride stride, double speed, double reach, Settings const& settings, double reachShare = 0.9);
 // The swing's height above the line from lift-off to landing, 0..1 through the swing: a sine arch (vertical tangents at both
 // ends, RenIK's lift and drop), and its horizontal progress (an ease in and out).
 double SwingHeight(double t);
@@ -198,6 +214,15 @@ double SwingAlong(double t);
 // such leg in the pose, or a value not finite.
 std::optional<ArmGoal> StepLegGoal(std::span<Transform const> pose, std::span<int const> parents, ArmChain const& leg, Vec3 sole,
     Vec3 footForward, double pitch, double raise, BodyFrame const& body);
+
+// A world point (or, `direction`, a world direction) in the mesh's frame one tick on, the mesh repeating the move it made
+// over the last tick (`previousToWorld` to `nowToWorld`; `nowToComponent` the inverse of the latter). The mod computes the
+// feet in its tick and the next pose update writes them before the game moves the mesh in that frame, so a planted foot
+// sent through this tick's frame is drawn one tick's move along (research/79 section 6.4: ME3's run, the planted ankles
+// 4.6 units ahead along the motion, exactly the mesh's move a tick). Nullopt: a move past `maxMove` units or a turn past
+// `maxTurnRadians` in the last tick (a teleport, a cut: no prediction), or a frame not finite.
+std::optional<Vec3> InNextFrame(Affine const& previousToWorld, Affine const& nowToWorld, Affine const& nowToComponent, Vec3 world,
+    bool direction, double maxMove, double maxTurnRadians);
 
 // How far the body must go down along `up` (units, 0..maxDrop) so that each leg's ankle goal is within `reachFraction` of the
 // leg's length from its hip: a standing body's legs are straight (the base pose's frame), so a foot planted ahead of or behind

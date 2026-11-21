@@ -675,7 +675,8 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   steps` / `legs animation` for the session): walk and run with the stick looking down, back up, strafe, turn on the spot, take a
   real step: do the planted feet stay put, do the steps keep up and look like walking (cadence, step length, the lift, the toe-off),
   and does the body's dip for the feet's reach (up to 15 cm while walking, the knees bent) look right or too crouched? Which do
-  you want as the default?
+  you want as the default? Since lane STEP2 (research/79 section 6.4) the run's steps are shorter and quicker where the straight
+  legs couldn't reach (ME3: up to 3.4 steps a second at a run, 2.8 before): does the run's cadence look hurried?
 - [ ] Arms fully out, then the gun at the cheek: the hands stay on the controllers, the elbows bend naturally, the arm
   length feels right, a gun at your face isn't pulled off your eye. (research/14 "Reach")
 - [ ] Take the gun with your left hand anywhere along it: no zoom, no camera jump, no gun swing at the grab.

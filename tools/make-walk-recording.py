@@ -8,7 +8,7 @@ check of the body's place, research/69 "Seeing the body in the audit"). For the 
 keeping the run (research/29 "The legs keep the run"): replay it with its inputs on the fake headset,
 
     python tools/make-walk-recording.py out.mevrrec [segment] [hz] [--yaw DEG] [--pitch DEG] [--eye-height M] [--stick S] [--grip]
-        [--plan forward:14,stand:600] [--hands chest|view] [--hand-yaw DEG] [--fire EVERY[:HOLD]] [--crouch-drop M]
+        [--plan forward:14,stand:600] [--hands chest|view|sides] [--hand-yaw DEG] [--fire EVERY[:HOLD]] [--crouch-drop M]
         [--lean-drop M] [--lean-forward M] [--reach-drop M] [--reach-forward M] [--reach-hand AHEAD,DOWN]
         [--stand-eye M] [--ease S] [--step-right M] [--step-forward M]
         [--tracking both|left|right|none]
@@ -29,7 +29,8 @@ with a scripted walk and keeps the stick pushed through its cut (the council hea
 mark"). --hands: chest (default, 0.35 m under the eyes and 0.30 m ahead: below a 45-degree view) or view (0.08 m under
 the eyes, 0.25 m ahead and 0.09 m to each side: 0.28 m from the eyes, inside [Hands] reachNearFaceM's 0.30, so the drawn hands
 sit on the controllers unscaled by the arm-length calibration; the wrists, 7 cm behind the grips, 24 degrees down and 27 to
-the side). At 0.40 m ahead the hands were reach-scaled 0.16 m low, cut off at the snapshot's bottom edge (2026-11-13).
+the side), or sides (0.62 m under the eyes, 0.24 m to each side, 0.02 m ahead: the arms down at the sides, out of a look
+straight down at the feet; the stepping legs' snapshots, research/79 section 6.4). At 0.40 m ahead the hands were reach-scaled 0.16 m low, cut off at the snapshot's bottom edge (2026-11-13).
 --tracking: which controllers have valid grip/aim poses (default both); none clears the recording's controller-active
 flag while retaining the recorded head. The current replay adapter forces active=true while replaying, so none tests
 invalid grips/aims; stop replay to test genuinely inactive controllers on the null headset. Use without replay -Inputs
@@ -147,8 +148,8 @@ def main():
     ease = option("--ease", 0.0)
     step_right = option("--step-right", 0.3)
     step_forward = option("--step-forward", 0.0)
-    if hands not in ("chest", "view"):
-        print("--hands chest|view")
+    if hands not in ("chest", "view", "sides"):
+        print("--hands chest|view|sides")
         return 2
     taken = {i + 1 for i, a in enumerate(sys.argv) if a in ("--yaw", "--pitch", "--eye-height", "--stick", "--plan", "--hands", "--hand-yaw", "--fire",
                                                              "--crouch-drop", "--lean-drop", "--lean-forward", "--tracking",
@@ -173,7 +174,7 @@ def main():
         return (r * right[0] + f * ahead[0], eye_h + u, r * right[2] + f * ahead[2])
 
     eyes = [(*head, side * ipd / 2 * right[0], eye_h, side * ipd / 2 * right[2]) for side in (-1, 1)]
-    side_m, down, ahead_m = (0.09, 0.08, 0.25) if hands == "view" else (0.15, 0.35, 0.30)
+    side_m, down, ahead_m = {"view": (0.09, 0.08, 0.25), "sides": (0.24, 0.62, 0.02)}.get(hands, (0.15, 0.35, 0.30))
     left_hand = (*hand_q, *at(-side_m, -down, ahead_m))
     right_hand = (*head_orientation(yaw + hand_yaw, 0.0), *at(side_m, -down, ahead_m))
     # A reach's right hand: stretched out to a person's chest, from the standing eyes (not moved with the head).

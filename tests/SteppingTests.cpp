@@ -333,6 +333,151 @@ void TestFloor() {
     CHECK(none.stepper.Last().feet[0].at.z == 5.0);
 }
 
+void TestFloorRefused() {
+    // research/79 section 6.4 (ME3's high ankles): the game's floor trace began inside something beside the hips and answered
+    // its start, 60 units over the floor, for landings to one side; the planted foot kept that height and the leg reached up for
+    // it. A floor past a step up (or down) from the body's is not this foot's: the body's floor, every landing.
+    st::FloorAt const shelf = [](Vec3 at) -> std::optional<double> {
+        if (at.y > 6.0) return 60.0;    // to the right: "a floor" 60 units up
+        if (at.y < -60.0) return -80.0;  // far to the left: a drop past a step down
+        return 0.0;
+    };
+    Run run;
+    Vec3 body{};
+    double highest = 0.0;
+    for (int i = 0; i < 540; ++i) {
+        // A walk forward, then a full turn on the spot: landings on both sides.
+        double const yaw = i < 270 ? 0.0 : (i - 270) * kDt * std::numbers::pi / 2.0;
+        run.Tick(body, yaw, shelf);
+        if (i < 270) body.x += 140.0 * kDt;
+        for (st::Foot const& f : run.stepper.Last().feet) {
+            if (f.phase == st::Phase::Planted) highest = (std::max)(highest, std::abs(f.at.z));
+        }
+    }
+    st::Output const& out = run.stepper.Last();
+    CHECK(highest < 1e-9);
+    CHECK(out.floorsRefused > 0);
+    CHECK(out.steps > 4);
+    // A real step up stays a floor (TestFloor's 20 units; 35 the limit).
+    Run up;
+    st::FloorAt const step = [](Vec3 at) -> std::optional<double> { return at.x > 100.0 ? 30.0 : 0.0; };
+    Vec3 b{};
+    double planted = 0.0;
+    for (int i = 0; i < 360; ++i) {
+        up.Tick(b, 0.0, step);
+        b.x += 120.0 * kDt;
+        for (st::Foot const& f : up.stepper.Last().feet) {
+            if (f.phase == st::Phase::Planted && f.at.x > 110.0) planted = (std::max)(planted, f.at.z);
+        }
+    }
+    CHECK(planted == 30.0);
+    if (Report()) {
+        std::printf("  floor refused: %llu landings past a step from the body's floor, the planted feet at most %.2f units off it\n",
+            static_cast<unsigned long long>(out.floorsRefused), highest);
+    }
+}
+
+void TestReach() {
+    // research/79 section 6.4 (ME3's run): the base's straight legs reach about 49 units across the floor from under the hip
+    // with the body down its 15 cm, and the run's stance (1.4 m steps) planted feet 50-100 units out: the drawn ankles stayed
+    // in the air, 15-22 units over the floor. With Inputs::reach no planted foot is farther than that from under its hip (one
+    // tick's travel aside), forward at a run and sideways at a fast strafe; without it the old stride.
+    constexpr double kReach = 45.0;
+    struct Case {
+        double speed;
+        double heading;  // the motion against the facing (radians)
+    };
+    for (Case c : {Case{400.0, 0.0}, Case{167.0, 0.0}, Case{325.0, std::numbers::pi / 2.0}, Case{222.0, -std::numbers::pi / 2.0}}) {
+        for (double reach : {0.0, kReach}) {
+            Run run;
+            run.in.reach = reach;
+            Vec3 body{};
+            double farthest = 0.0;
+            for (int i = 0; i < 540; ++i) {
+                double const ramp = std::min(1.0, i * kDt / 0.1);
+                run.Tick(body, 0.0);
+                body.x += std::cos(c.heading) * c.speed * ramp * kDt;
+                body.y += std::sin(c.heading) * c.speed * ramp * kDt;
+                if (i < 180) continue;  // past the start
+                for (int side : {0, 1}) {
+                    st::Foot const& f = run.stepper.Last().feet[static_cast<std::size_t>(side)];
+                    if (f.phase != st::Phase::Planted) continue;
+                    Vec3 const rest = body + st::FromBody(run.in.rest[static_cast<std::size_t>(side)], 0.0);
+                    farthest = (std::max)(farthest, Flat(f.at - rest));
+                }
+            }
+            st::Output const& out = run.stepper.Last();
+            if (reach > 0.0) {
+                CHECK(farthest <= kReach + c.speed * kDt + 1.0);
+                CHECK(out.resets == 0);
+                CHECK(run.crossings == 0);
+            } else if (c.speed >= 222.0) {
+                CHECK(farthest > kReach + 5.0);  // the cases the bound is for (52.5 forward at 400, 84-86 sideways)
+            }
+            if (Report()) {
+                std::printf("  reach %.0f, %.0f u/s at %.0f degrees: planted feet at most %.1f units from under the hips, %llu lifts "
+                            "past the reach, cadence %.2f\n", reach, c.speed, c.heading * 180.0 / std::numbers::pi, farthest,
+                    static_cast<unsigned long long>(out.reachLifts), out.cadence);
+            }
+        }
+    }
+    // The stride: a run's step shortened, the cadence up; a walk inside the reach unchanged.
+    st::Settings const s{};
+    st::Stride const run = st::StrideAt(400.0, 90.0, s);
+    st::Stride const kept = st::WithinReach(run, 400.0, kReach, s);
+    CHECK(kept.length < run.length);
+    CHECK(kept.cadence > run.cadence);
+    CHECK(std::abs(kept.length * kept.cadence - 400.0) < 1e-6 || kept.cadence == s.cadenceMax);
+    st::Stride const slow = st::StrideAt(60.0, 90.0, s);
+    CHECK(st::WithinReach(slow, 60.0, kReach, s).length == slow.length);
+}
+
+Affine Mesh(Vec3 origin, double yaw, double scale = 1.0) {
+    Affine a;
+    a.m[0][0] = std::cos(yaw) * scale;
+    a.m[0][1] = std::sin(yaw) * scale;
+    a.m[1][0] = -std::sin(yaw) * scale;
+    a.m[1][1] = std::cos(yaw) * scale;
+    a.m[2][2] = scale;
+    a.m[3][0] = origin.x;
+    a.m[3][1] = origin.y;
+    a.m[3][2] = origin.z;
+    return a;
+}
+
+void TestNextFrame() {
+    // research/79 section 6.4: the planted ankles drawn one tick's mesh move ahead (ME3's run, 4.6 units at 400 u/s). A
+    // world point sent through InNextFrame lands, in the frame the mesh moves to next, where the world point is.
+    struct Case {
+        Vec3 before, now;
+        double yawBefore, yawNow, scale;
+    };
+    for (Case c : {Case{{0, 0, 0}, {5, 0, 0}, 0.0, 0.0, 1.0}, Case{{100, 50, 0}, {104, 53, 1}, 0.3, 0.38, 1.0},
+             Case{{-20, 7, 3}, {-23, 9, 3}, -1.2, -1.15, 1.185}}) {
+        Affine const before = Mesh(c.before, c.yawBefore, c.scale);
+        Affine const now = Mesh(c.now, c.yawNow, c.scale);
+        Affine const next = Mesh(c.now + (c.now - c.before), 2.0 * c.yawNow - c.yawBefore, c.scale);
+        auto const nowInv = InverseAffine(now);
+        auto const nextInv = InverseAffine(next);
+        CHECK(nowInv.has_value() && nextInv.has_value());
+        if (!nowInv || !nextInv) continue;
+        Vec3 const world{37.0, -12.0, -88.0};
+        auto const p = st::InNextFrame(before, now, *nowInv, world, false, 30.0, 0.5);
+        CHECK(p.has_value() && Length(*p - TransformPoint(*nextInv, world)) < 1e-6);
+        auto const d = st::InNextFrame(before, now, *nowInv, {1.0, 0.0, 0.0}, true, 30.0, 0.5);
+        CHECK(d.has_value() && Length(*d - TransformDirection(*nextInv, {1.0, 0.0, 0.0})) < 1e-6);
+        // Without a move it's this frame's.
+        auto const still = st::InNextFrame(now, now, *nowInv, world, false, 30.0, 0.5);
+        CHECK(still.has_value() && Length(*still - TransformPoint(*nowInv, world)) < 1e-6);
+    }
+    // A teleport or a cut: no prediction.
+    Affine const a = Mesh({0, 0, 0}, 0.0);
+    Affine const far = Mesh({500, 0, 0}, 0.0);
+    Affine const turned = Mesh({0, 0, 0}, 1.0);
+    CHECK(!st::InNextFrame(a, far, *InverseAffine(far), {}, false, 30.0, 0.5).has_value());
+    CHECK(!st::InNextFrame(a, turned, *InverseAffine(turned), {}, false, 30.0, 0.5).has_value());
+}
+
 void TestTeleport() {
     Run run;
     for (int i = 0; i < 30; ++i) run.Tick({}, 0.0);
@@ -423,6 +568,9 @@ int RunSteppingTests() {
     TestTurnOnTheSpot();
     TestNoCrossing();
     TestFloor();
+    TestFloorRefused();
+    TestReach();
+    TestNextFrame();
     TestTeleport();
     TestSwingLifts();
     TestLegGoal();
