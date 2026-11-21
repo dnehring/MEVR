@@ -1248,8 +1248,11 @@ These unblock the most: almost every other entry gets smaller once they land.
   the seat's frame `ik::base_pose::Seated` with `Weights::rootPlace`, taken by `game/BodyBase` from the pose the game sat him in;
   the body follower neither slides, turns nor crouches the seated body); ME1 its own commit; `mevr convo seat follow` the broken
   run. ME2's vault (`traversal::FloorMoving()`) carries the base body under the level view with the legs tucked toward the pawn's
-  floor (`Leg::floorZ`), first person throughout (C1 for traversal); `mevr body base traversal off` the broken run. ME3's ladders:
-  the same path, no fixture in reach (the staged ladder request was never run).
+  floor (`Leg::floorZ`), first person throughout; `mevr body base traversal off` the broken run. ME3's ladders: the same path,
+  no fixture in reach (the staged ladder request was never run). In the game (research/76 11.5): ME2's vault (the upper body
+  still through the climb, a 0.1 s bend at the landing left); ME3's knock-out drink seats Shepard on the floor where he wakes:
+  one move down 0.96 m and one up 0.95 m, his legs the seat's frame, the hands on the controllers, 0 findings. No ME2 seat
+  reached.
 - **Who:** Phase 1 lane NAS1 (done); Phase 2 lane NAS2 (done); Phase 3 items 16-17 lane NAS3 (done); the stepping legs lane STEP1;
   Phase 3 items 15-16's seats and vault lane SEAT1.
 
