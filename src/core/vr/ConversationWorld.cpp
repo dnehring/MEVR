@@ -1603,6 +1603,8 @@ SeatPlaceStep StepSeatPlace(SeatPlaceState& state, Vec3 const& head, double h, b
     if (std::hypot(head.x, head.y) > limits.maxFlatUnits) return out;  // a stale mesh after a teleport: not his pose
     double const dt = std::isfinite(dtS) ? std::clamp(dtS, 0.0, 0.25) : 0.0;
     double const k = std::isfinite(scale) && scale > 0.0 ? scale : 1.0;
+    state.sinceCutS += dt;
+    bool const settled = state.sinceCutS >= limits.cooldownS;
     bool const standing = state.haveStand ? h > state.standUnits - limits.upAgainUnits : h >= limits.standUnits;
     // Still: within stillUnits of the reference for stillS (a move past it starts the count again).
     auto still = [&]() {
@@ -1628,6 +1630,7 @@ SeatPlaceStep StepSeatPlace(SeatPlaceState& state, Vec3 const& head, double h, b
         out.move = {(head.x - state.from.x) * k, (head.y - state.from.y) * k, (head.z - state.from.z) * k};
         state.movedUnits += std::sqrt(out.move.x * out.move.x + out.move.y * out.move.y + out.move.z * out.move.z);
         state.from = head;
+        state.sinceCutS = 0.0;
     };
     switch (state.phase) {
     case SeatPhase::Standing: {
@@ -1637,7 +1640,7 @@ SeatPlaceStep StepSeatPlace(SeatPlaceState& state, Vec3 const& head, double h, b
             state.from = head;
         }
         bool const sits = !crouched && (state.haveStand ? h < state.standUnits - limits.sitDropUnits : h < limits.sitUnits);
-        if (sits) {
+        if (sits && settled) {
             if (!state.haveStand) state.from = head;  // an opening that cut to him seated: only what moves after counts
             begin(SeatPhase::SittingDown);
         }
@@ -1656,7 +1659,7 @@ SeatPlaceStep StepSeatPlace(SeatPlaceState& state, Vec3 const& head, double h, b
         }
         break;
     case SeatPhase::Seated:
-        if (h > state.seatedUnits + limits.riseUnits) begin(SeatPhase::GettingUp);
+        if (h > state.seatedUnits + limits.riseUnits && settled) begin(SeatPhase::GettingUp);
         break;
     case SeatPhase::GettingUp:
         state.waitS += dt;

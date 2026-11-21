@@ -956,8 +956,11 @@ struct SeatPlaceLimits {
     double stillS = 0.4;
     double maxWaitS = 2.5;
     // A head this far (flat) from his pawn's place is no pose of his: the mesh not yet moved after a teleport under the game's
-    // black (ME3's knock-out drink read 66 m for a tick). The step is skipped.
-    double maxFlatUnits = 120.0;
+    // black (ME3's knock-out drink read 66 m for a tick); a matinee may draw him a few metres off it (the booth, 2.6 m). Skipped.
+    double maxFlatUnits = 400.0;
+    // After a cut nothing new begins for this long (ME3's knock-out: the black move back to the bar read his head down and up
+    // for half a second after the cut up).
+    double cooldownS = 1.0;
 };
 enum class SeatPhase : std::uint8_t { Standing, SittingDown, Seated, GettingUp };
 char const* Name(SeatPhase phase);
@@ -973,6 +976,7 @@ struct SeatPlaceState {
     double waitS = 0.0;        // since the sit-down or the rise began
     std::uint32_t seats = 0;   // Down cuts so far (each seat's frame is its own: game/BodyBase)
     double movedUnits = 0.0;   // the view's moves, in all
+    double sinceCutS = 1e9;    // since the last cut
 };
 struct SeatPlaceStep {
     SeatCut cut = SeatCut::None;

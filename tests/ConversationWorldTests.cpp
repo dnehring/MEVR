@@ -1264,8 +1264,11 @@ void TestEyes() {
         CHECK(cutAt >= 7 && cutAt <= 9);  // 8 steps of 0.05 s
         CHECK(std::abs(s.move.y - 28.0 * 1.1) < 1e-9 && std::abs(s.move.z - (132.0 - 175.0) * 1.1) < 1e-9);
         CHECK(sp.phase == cw::SeatPhase::Seated && cw::SeatedBody(sp) && sp.seats == 1);
-        // Seated: the idle's small moves change nothing; a rise of 10 begins the get-up, which moves nothing until he stands.
+        // Seated: the idle's small moves change nothing; within a second of the cut a rise begins nothing; then a rise of 10 begins
+        // the get-up, which moves nothing until he stands.
         CHECK(cw::StepSeatPlace(sp, {0, 29, 136}, 36.0, false, 0.05).cut == cw::SeatCut::None && sp.phase == cw::SeatPhase::Seated);
+        CHECK(!cw::StepSeatPlace(sp, {0, 20, 150}, 50.0, false, 0.05).began && sp.phase == cw::SeatPhase::Seated);
+        for (int i = 0; i < 20; ++i) cw::StepSeatPlace(sp, {0, 28, 132}, 32.0, false, 0.05);
         s = cw::StepSeatPlace(sp, {0, 20, 150}, 50.0, false, 0.05, 1.1);
         CHECK(s.began && sp.phase == cw::SeatPhase::GettingUp && cw::SeatedBody(sp) && s.move.z == 0.0);
         CHECK(cw::StepSeatPlace(sp, {0, 10, 165}, 65.0, false, 0.05, 1.1).cut == cw::SeatCut::None);
