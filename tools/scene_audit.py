@@ -22,6 +22,7 @@ WALK_LEFT_M = 5.0      # a walk with someone beside Shepard this far from the pl
 OWNER_WALKED_M = 1.5   # the conversation's owner moved this far from its first place by a walk of the circle (the owner stays)
 HANDS_OFF_M = 0.3      # a drawn wrist this far from its controller's grip (player.hands, arm_ik::MeasureHands): the body is not
                        # where the player is (research/69 "Seeing the body in the audit")
+PROP_OFF_MOUTH_M = 0.25  # a prop in a hand the scene brings to his face this far from the drawn mouth (player.sceneHands)
 UNDRAWN_S = 1.0        # a mesh the player can see that no view drew for this long (its LastRenderTime; research/69 "Obvious bugs,
                        # measured"): the body in view (a drawn wrist inside the head's view), someone of the scene in sight
 NEAR_PLANE_MAX = 15    # units: the frame's near plane over this cuts the floor and the body away from the eyes (on foot 10)
@@ -51,6 +52,9 @@ RULES = {
     # The conversational circle (ME1's worldCircle, the owner's design of 2026-11-11: "the one the player talks to stays put"): the
     # conversation's owner walked off its place by a walk of ours (the records' `walk.kind`, written by the sequels' circle and
     # squad: game/SequelCircle.inc). A walk the scene authored has no kind and is the scene's own.
+    # The scene's hands on a head-driven body (research/le2-conversations-in-world.md section 14): the scene's animation brings a
+    # hand to his face (its weight all the face's) but what it holds stands away from the mouth drawn at the player's eyes.
+    'prop-off-mouth': (3, "the scene brings a hand to Shepard's face, but what it holds stands away from his drawn mouth"),
     'owner-walked': (2, "the conversation's owner walked off its place into the circle (the one the player talks to stays)"),
 }
 
@@ -65,6 +69,23 @@ def body_undrawn(st):
     # (A body hidden by the head drive's fallback, `player.bodyHiddenBy`, is hidden on purpose: research/le2-conversations-in-world.md
     # section 13.)
     return ago if ago is not None and in_view and not player.get('detached') and not player.get('bodyHiddenBy') else None
+
+
+def prop_off_mouth(st):
+    """The nearest prop's distance from the drawn mouth (metres) while the scene's animation has a hand at his face (records
+    since 2026-11-20: `player.sceneHands`, arm_ik::SceneHandsJson), else None. Without props, the applied goal's own distance."""
+    scene = st['player'].get('sceneHands')
+    if not isinstance(scene, dict):
+        return None
+    faced = [h for h in (scene.get('left'), scene.get('right')) if isinstance(h, dict) and h.get('faceWeight', 0.0) >= 0.99]
+    if not faced:
+        return None
+    props = [p['fromMouthM'] for p in scene.get('props') or [] if isinstance(p, dict) and p.get('fromMouthM') is not None]
+    if props:
+        return min(props)
+    if scene.get('applied'):
+        return min(h['toDrivenMouthM'] for h in faced)
+    return None
 
 
 def hands_off(st):
@@ -224,6 +245,9 @@ def findings(records):
         hands_run = hands_run + 1 if ok and off is not None and off >= HANDS_OFF_M else 0
         if hands_run >= 2:
             add('hands-off-controllers', st, 'Shepard', f"his drawn hands {off:.2f} m from the controllers, two records running")
+        prop = prop_off_mouth(st)
+        if prop is not None and prop > PROP_OFF_MOUTH_M:
+            add('prop-off-mouth', st, 'Shepard', f"a hand at his face, the nearest prop {prop:.2f} m from the drawn mouth")
         # (Not the record written as a scene ends: the view may already be the next one's, a merchant's shop screen: Opold.)
         live = ok and st.get('tag') != 'end'
         undrawn = body_undrawn(st)

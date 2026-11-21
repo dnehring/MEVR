@@ -4641,6 +4641,8 @@ void CheckSequelConversationLooks() {
     PARAM(UPrimitiveComponent_execSetHidden_Parms, "Engine.PrimitiveComponent.SetHidden", NewHidden);
     // The player's head drives Shepard (research/le2-conversations-in-world.md section 13): his hidden mesh posed each tick.
     CheckFunction("Engine.SkeletalMeshComponent.ForceSkelUpdate");
+    // ... and the scene's hands' records (section 14): the props hanging on his mesh, primitives only.
+    CheckClass<UPrimitiveComponent>("Engine.PrimitiveComponent");
     CheckFunction("Engine.Actor.Spawn");
     PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", SpawnClass);
     PARAM(AActor_execSpawn_Parms, "Engine.Actor.Spawn", SpawnOwner);

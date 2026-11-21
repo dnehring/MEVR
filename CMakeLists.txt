@@ -386,6 +386,8 @@ set(MEVR_MOD_SOURCES
     src/core/ik/PoseGraft.hpp
     src/core/ik/Rigid.cpp
     src/core/ik/Rigid.hpp
+    src/core/ik/SceneHands.cpp
+    src/core/ik/SceneHands.hpp
     src/core/ik/BodyFollow.cpp
     src/core/ik/BodyFollow.hpp
     src/core/ik/TorsoPose.cpp
@@ -1539,6 +1541,7 @@ if (MEVR_BUILD_TESTS)
         tests/BodyScaleTests.cpp
         tests/EyesInBodyTests.cpp
         tests/HeadDriveTests.cpp
+        tests/SceneHandsTests.cpp
         tests/CrouchAnchorTests.cpp
         tests/ReplayFloorTests.cpp
         tests/BodySlotsSeatedTests.cpp
@@ -1632,6 +1635,7 @@ if (MEVR_BUILD_TESTS)
         src/core/ik/Posture.cpp
         src/core/ik/PoseGraft.cpp
         src/core/ik/Rigid.cpp
+        src/core/ik/SceneHands.cpp
         src/core/ik/BodyFollow.cpp
         src/core/ik/TorsoPose.cpp
         src/core/ik/Throwing.cpp

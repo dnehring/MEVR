@@ -128,6 +128,12 @@ struct Attachment {
     bool uniformScale = true;
 };
 std::optional<Attachment> FindAttachment(ue3::Object const* mesh, ue3::Object const* component);
+// Every component hanging on the mesh (the same entries; at most `max`), for diagnostics: a scene's props on his hands.
+struct Attached {
+    ue3::Object const* component = nullptr;
+    Attachment attachment;
+};
+std::vector<Attached> Attachments(ue3::Object const* mesh, int max = 32);
 
 // A UE3 rotator (Unreal units) as a rotation (FRotationMatrix's axes).
 ik::Quat FromRotator(int pitch, int yaw, int roll);

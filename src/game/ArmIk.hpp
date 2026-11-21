@@ -58,6 +58,20 @@ std::optional<ik::Vec3> AnimatedHeadScaledAboutView();
 // takes this one: his drawn head is where our body follower put it, under the player (research/69 "The body that stayed at
 // the mark", 2026-11-13).
 std::optional<ik::Vec3> AnimatedHeadComponent();
+
+// The scene's arms while the player's head drives Shepard in a held scene whose animation owns his arms (the sequels' moments,
+// conversation_world::BodyAwayState::torsoOnly; research/le2-conversations-in-world.md section 14): Blend (the default) retargets
+// each hand by what it is near (core/ik/SceneHands: near his animated mouth onto the driven head, away at the animation's place
+// within reach), Carry is lane FPC7's animated place carried with the body's slide (the before picture). `nearM`/`farM`: the
+// blend's zone around the animated mouth (0.30 and 0.45 m). ME1 never has torsoOnly: untouched.
+enum class SceneArms { Blend, Carry };
+void SetSceneArms(SceneArms mode, std::optional<double> nearM = std::nullopt, std::optional<double> farM = std::nullopt);
+SceneArms SceneArmsMode();
+std::string SceneArmsStatus();
+// The writer's last retarget of the scene's hands for the records (`null` when none): each hand's source (face, place, blend),
+// its weight, its animated distance from his animated mouth and its goal's from the driven one, and the props on his mesh
+// (each one's lag behind its bone this frame and its distance from the drawn mouth). Game thread.
+std::string SceneHandsJson();
 // Where Shepard's drawn hands are against the player's controllers (research/69 "Seeing the body in the audit", 2026-11-13):
 // each drawn wrist (the last posed pose) taken into tracking space through the view's frame (view_anchor), its distance from
 // that controller's grip, and whether it lies inside the head's view (35 degrees up, down and to each side of its forward:

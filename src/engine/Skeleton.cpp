@@ -382,6 +382,29 @@ std::optional<Attachment> FindAttachment(ue3::Object const* mesh, ue3::Object co
     return std::nullopt;
 }
 
+std::vector<Attached> Attachments(ue3::Object const* mesh, int max) {
+    std::vector<Attached> out;
+    Fields const* const f = Ready();
+    if (!kSupported || f == nullptr || mesh == nullptr || f->attachments < 0 || f->attachmentSize <= 0 || f->attachmentComponent < 0) {
+        return out;
+    }
+    auto const attachments = Read<ue3::TArray<std::uint8_t>>(mesh, f->attachments);
+    if (attachments.data == nullptr || attachments.count <= 0 || attachments.count > 4096) {
+        return out;
+    }
+    for (int i = 0; i < attachments.count && static_cast<int>(out.size()) < max; ++i) {
+        std::uint8_t const* const entry = attachments.data + static_cast<std::size_t>(i) * static_cast<std::size_t>(f->attachmentSize);
+        ue3::Object const* const component = Read<ue3::Object const*>(entry, f->attachmentComponent);
+        if (component == nullptr) {
+            continue;
+        }
+        if (auto const a = FindAttachment(mesh, component)) {
+            out.push_back({component, *a});
+        }
+    }
+    return out;
+}
+
 std::optional<UnrealVector> BoneLocation(ue3::Object* mesh, int index, Space space) {
     std::span<BoneAtom> const pose = SpaceBases(mesh);
     if (index < 0 || static_cast<std::size_t>(index) >= pose.size() || static_cast<int>(pose.size()) != RefBoneCount(mesh)) {

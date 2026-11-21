@@ -45,6 +45,7 @@
 #include <format>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -198,6 +199,13 @@ float gBoundsPadLogged = 0.0f;  // the pad last logged (units)
 bool gLegsStood = false;        // the standing legs are on (logged once per stretch)
 bool gLegsPlanted = false;      // the feet planted standing still (logged once per stretch)
 bool gHoldScaleLogged = false;
+// The scene's hands in a head-driven scene (SceneArmsMode; `mevr convo headdrive arms`): retargeted by what they're near, or
+// FPC7's animated place carried with the body (the broken run's before picture).
+SceneArms gSceneArms = SceneArms::Blend;
+double gSceneNearM = 0.30;
+double gSceneFarM = 0.45;
+bool gSceneHandsSet = false;
+ue3::ClassRef gScenePrimitive{"Engine.PrimitiveComponent", ue3::kEveryGame};  // SceneHandsJson's props
 
 void RestoreBodyBounds() {
     // A load/unload can destroy the previous pawn before this tick. Validate before forming any field address.
@@ -1598,9 +1606,26 @@ void Drive(double deltaSeconds) {
                 arm.rotation = hand.rotation;
             }
         }
+        // The scene's hands by what they're near (the owner, 2026-11-20: "He needs to actually move his arms, pick up the drink,
+        // and bring it up to his face"; core/ik/SceneHands, research/le2-conversations-in-world.md section 14): the writer
+        // retargets each hand from its own call's animated pose, near the animated mouth onto the head the player's head drives
+        // (the glass at the player's mouth), away from it at the animation's place within the arm's reach (the glass on the
+        // bar). The goals above stand where the writer can't (no head bone), and are the broken run's (`carry`).
+        {
+            engine::bone_pose::SceneHands hands;
+            hands.apply = gSceneArms == SceneArms::Blend;  // carry: measured for the records only
+            double const upm = targets.body.unitsPerMeter > 0.0 ? targets.body.unitsPerMeter : 100.0;
+            hands.settings.nearUnits = gSceneNearM * upm;
+            hands.settings.farUnits = gSceneFarM * upm;
+            hands.settings.mouthDownUnits = 0.08 * upm;
+            engine::bone_pose::SetSceneHands(hands);
+            gSceneHandsSet = true;
+        }
         gunAimed = supportRequested = false;
         fingers::Stop("a scene: the player's head drives Shepard's body, his arms the scene's");
-        driven = "the player's head drives Shepard's body in a held scene (his arms the scene's animation)";
+        driven = gSceneArms == SceneArms::Blend
+            ? "the player's head drives Shepard's body in a held scene (his arms the scene's, retargeted onto his head by what they're near)"
+            : "the player's head drives Shepard's body in a held scene (his arms the scene's animation)";
     }
     if (driven.empty()) {
         return Stop(std::format("no hand targets (source {})", hand_targets::Name(targets.source)));
@@ -1668,6 +1693,12 @@ void Drive(double deltaSeconds) {
 
 void Tick(float deltaSeconds, OverlayMenu const& menu) {
     gOverlayMenu = menu;
+    // The scene's hands are asked for again by every tick that wants them (Drive's head-driven scene): none left over for an
+    // on-foot write.
+    if (gSceneHandsSet) {
+        engine::bone_pose::SetSceneHands(std::nullopt);
+        gSceneHandsSet = false;
+    }
     if (!view_anchor::Held()) gHoldScaleLogged = false;
     // The writer wrote the player's pose since the last tick: what was published is being shown.
     std::uint64_t const writes = engine::bone_pose::TotalWrites();
@@ -1735,6 +1766,22 @@ std::optional<ik::Vec3> AnimatedHeadComponent() {
     return *animated;
 }
 
+void SetSceneArms(SceneArms mode, std::optional<double> nearM, std::optional<double> farM) {
+    gSceneArms = mode;
+    if (nearM && std::isfinite(*nearM) && *nearM >= 0.0) gSceneNearM = *nearM;
+    if (farM && std::isfinite(*farM) && *farM >= 0.0) gSceneFarM = *farM;
+    if (gSceneFarM < gSceneNearM + 0.01) gSceneFarM = gSceneNearM + 0.01;
+}
+
+SceneArms SceneArmsMode() {
+    return gSceneArms;
+}
+
+std::string SceneArmsStatus() {
+    return std::format("{} (the face's goal within {:.2f} m of the animated mouth, the animation's place past {:.2f} m)",
+        gSceneArms == SceneArms::Blend ? "blend" : "carry", gSceneNearM, gSceneFarM);
+}
+
 double BodyScaleNow() {
     return gLastBodyScale.Active() ? gLastBodyScale.s : 1.0;
 }
@@ -1796,6 +1843,60 @@ std::string HandsJson() {
                            : std::string("null");
     };
     return std::format("{{\"firstPerson\": {}, \"left\": {}, \"right\": {}}}", FirstPerson() ? "true" : "false", side(kLeft), side(kRight));
+}
+
+std::string SceneHandsJson() {
+    auto const sample = engine::bone_pose::LatestSceneHands();
+    auto const body = PlayerBody();
+    if (!sample || !body || (!sample->used[kLeft] && !sample->used[kRight])) {
+        return "null";
+    }
+    constexpr double kUnitsPerMeter = 100.0;
+    double const s = sample->scale > 0.0 && std::isfinite(sample->scale) ? sample->scale : 1.0;
+    auto side = [&](int i) {
+        if (!sample->used[i]) {
+            return std::string("null");
+        }
+        ik::scene_hands::Result const& r = sample->sides[i];
+        char const* const source = r.faceWeight >= 0.999 ? "face" : r.faceWeight <= 0.001 ? "place" : "blend";
+        return std::format("{{\"source\": \"{}\", \"faceWeight\": {:.2f}, \"fromMouthM\": {:.2f}, \"toDrivenMouthM\": {:.2f}, "
+                           "\"clamped\": {}}}",
+            source, r.faceWeight, r.fromMouth * s / kUnitsPerMeter, r.toDrivenMouth * s / kUnitsPerMeter, r.clamped ? "true" : "false");
+    };
+    // The drawn mouth (the written head bone, scaled as drawn) and the props hanging on his mesh: each one's place against
+    // where its bone and offset put it this frame (the glass riding the hand the writer posed, or a frame behind) and its
+    // distance from the drawn mouth.
+    std::span<engine::skeleton::BoneAtom> const bases = engine::skeleton::SpaceBases(body->mesh);
+    ik::Affine const toWorld = engine::skeleton::LocalToWorld(body->mesh);
+    std::optional<ik::Vec3> mouth;
+    if (sample->head >= 0 && static_cast<std::size_t>(sample->head) < bases.size()) {
+        ik::Transform const head = engine::skeleton::ToTransform(bases[static_cast<std::size_t>(sample->head)]);
+        mouth = ik::TransformPoint(toWorld, ik::Apply(head, sample->mouthInHead));
+    }
+    std::string props;
+    SkeletonInfo const* const info = Skeleton(body->mesh);
+    for (engine::skeleton::Attached const& a : engine::skeleton::Attachments(body->mesh, 12)) {
+        if (!ue3::IsA(a.component, gScenePrimitive) || a.attachment.bone < 0 ||
+            static_cast<std::size_t>(a.attachment.bone) >= bases.size()) {
+            continue;
+        }
+        ik::Vec3 const at = ik::TransformPoint(engine::skeleton::LocalToWorld(a.component), {});
+        ik::Transform const bone = engine::skeleton::ToTransform(bases[static_cast<std::size_t>(a.attachment.bone)]);
+        ik::Vec3 const expected = ik::TransformPoint(toWorld, ik::Apply(ik::Compose(a.attachment.relative, bone), {}));
+        std::string const boneName = info != nullptr && static_cast<std::size_t>(a.attachment.bone) < info->bones.names.size()
+            ? info->bones.names[static_cast<std::size_t>(a.attachment.bone)]
+            : std::string("?");
+        std::string name = ue3::runtime::FullName(a.component);
+        if (name.size() > 80) name = name.substr(name.size() - 80);
+        for (char& c : name) {
+            if (c == '"' || c == '\\') c = '\'';
+        }
+        props += std::format("{}{{\"component\": \"{}\", \"bone\": \"{}\", \"lagM\": {:.3f}, \"fromMouthM\": {}}}",
+            props.empty() ? "" : ", ", name, boneName, ik::Length(at - expected) / kUnitsPerMeter,
+            mouth ? std::format("{:.2f}", ik::Length(at - *mouth) / kUnitsPerMeter) : std::string("null"));
+    }
+    return std::format("{{\"applied\": {}, \"left\": {}, \"right\": {}, \"writes\": {}, \"props\": [{}]}}",
+        sample->applied ? "true" : "false", side(kLeft), side(kRight), sample->writes, props);
 }
 
 bool Enabled() {
