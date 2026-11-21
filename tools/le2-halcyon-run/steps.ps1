@@ -12,6 +12,9 @@
 #   step   a real step: the head and hands 0.3 m to the right over 0.5 s, the stick still
 #   turn   the right stick's turn, 3 s
 #   back   backing up and strafing, 3 s each
+#   look   the walk again looking 85 degrees down with the hands at the sides: the snapshots that show the legs and feet
+#          (at 60 degrees down the chest and the hands fill the picture; research/79 section 6.4)
+# With the legs stepped each phase also writes the stepper's per-tick trace (`mevr body base steps trace`, steps-trace-*.csv).
 # The mod's log lines since the start go to the folder with a summary; the console's `mevr body base legs` is the session's.
 #   ME1: from a tools\fake-headset-session.ps1 run script, `& tools\le2-halcyon-run\steps.ps1 -Game LE1 -Session $Session`
 #   (the session that fake-headset-session.ps1 opened; no -Holder).
@@ -20,7 +23,7 @@ param(
     [ValidateSet('LE1', 'LE2', 'LE3')][string]$Game = 'LE2',
     [string]$Session = '',
     [string[]]$Modes = @('animation', 'steps'),
-    [string[]]$Phases = @('walk', 'run', 'step', 'turn', 'back'),
+    [string[]]$Phases = @('walk', 'run', 'step', 'turn', 'back', 'look'),
     [ValidatePattern('^[A-Za-z0-9_-]*$')][string]$Tag = 'steps',
     [switch]$NoSnapshots
 )
@@ -59,9 +62,9 @@ function ReadLog {
     $reader = New-Object IO.StreamReader($stream)
     try { return @($reader.ReadToEnd() -split "`r?`n" | Where-Object { $_ -ne '' }) } finally { $reader.Close() }
 }
-function Recording([string]$plan, [string]$file, [string[]]$extra = @()) {
+function Recording([string]$plan, [string]$file, [string[]]$extra = @(), [int]$pitch = -60, [string]$hands = 'chest') {
     $path = Join-Path $out $file
-    $made = & python (Join-Path $W 'tools\make-walk-recording.py') $path --plan $plan --pitch -60 --hands chest @extra
+    $made = & python (Join-Path $W 'tools\make-walk-recording.py') $path --plan $plan --pitch $pitch --hands $hands @extra
     Add-Content -LiteralPath (Join-Path $out 'recordings.txt') -Value $made -Encoding utf8
     return $path
 }
@@ -85,11 +88,12 @@ function CloseMenu {
     HoldStanding
 }
 # One traced walk: the trace and the snapshots started, the recording played, standing again.
-function Phase([string]$mode, [string]$name, [string]$plan, [double]$snapAt, [string[]]$extra = @()) {
-    $path = Recording $plan "$mode-$name.mevrrec" $extra
+function Phase([string]$mode, [string]$name, [string]$plan, [double]$snapAt, [string[]]$extra = @(), [int]$pitch = -60, [string]$hands = 'chest') {
+    $path = Recording $plan "$mode-$name.mevrrec" $extra $pitch $hands
     $seconds = Seconds $plan
     $label = "$Tag$mode$name"
     Note ("{0} {1}: {2} ({3})" -f $mode, $name, $plan, (Ask "mevr camera trace $([int][math]::Ceiling($seconds + 1)) $label"))
+    if ($mode -eq 'steps') { Note ("  {0}" -f (Ask "mevr body base steps trace $([int][math]::Ceiling($seconds + 1))")) }
     if (-not $NoSnapshots -and $snapAt -ge 0) {
         # One string, the script's path quoted (an argument array is joined with spaces: the path's spaces split it).
         $snapArgs = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Delay {1} -Count 2 -Interval 0.35 -Tag {2}' -f (Join-Path $W 'tools\snapshot.ps1'),
@@ -131,6 +135,7 @@ foreach ($mode in $Modes) {
     if ($Phases -contains 'step') { Phase $mode 'step' 'stand:2,step:4' 2.3 @('--ease', '0.5') }
     if ($Phases -contains 'turn') { Phase $mode 'turn' 'stand:1,turn@1:3,stand:2' 2.0 }
     if ($Phases -contains 'back') { Phase $mode 'back' 'stand:1,strafe right:3,stand:1,strafe left:3,stand:2' 2.5 @('--stick', '0.6') }
+    if ($Phases -contains 'look') { Phase $mode 'look' 'stand:1.5,forward:4,stand:1.5,back:4,stand:2' 2.6 @('--stick', '0.5') -85 'sides' }
 }
 Note (Ask 'mevr body base legs animation')
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $W 'tools\replay.ps1') -Stop | Out-Null

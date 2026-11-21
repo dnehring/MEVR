@@ -92,6 +92,10 @@ struct Settings {
     double maxLagM = 1.10;
     // A body that moves more than `teleportM` in one tick (a teleport, a recenter): both feet where they would stand.
     double teleportM = 1.50;
+    // A floor found under a landing more than `stepUpM` above or `stepDownM` below the body's floor is not one the foot can
+    // stand on (research/79 section 6.4: a trace that began inside something beside the hips answered 60 units up): the body's.
+    double stepUpM = 0.35;
+    double stepDownM = 0.45;
 };
 
 // The floor under a point (world units): the height of the surface below `at` (traced from above it); nullopt: none found.
@@ -138,6 +142,7 @@ struct Output {
     std::uint64_t steps = 0;  // swings started since the reset
     std::array<std::uint64_t, 2> stepsBy{};  // per foot
     std::uint64_t resets = 0;  // teleports, lags and resets
+    std::uint64_t floorsRefused = 0;  // floors under a landing past stepUpM / stepDownM from the body's (the body's taken)
     bool valid = false;
 };
 
@@ -159,8 +164,8 @@ private:
         Vec3 velocity;  // eased, units a second (horizontal)
     };
     Vec3 RestOf(int side, Body const& body, Inputs const& in) const;
-    Vec3 Target(int side, Inputs const& in, double secondsAhead) const;
-    double FloorUnder(Inputs const& in, Vec3 at, double fallback) const;
+    Vec3 Target(int side, Inputs const& in, double secondsAhead);
+    double FloorUnder(Inputs const& in, Vec3 at, double fallback);
     void Lift(int side, Inputs const& in, Vec3 to, double toYaw, double seconds);
     void Advance(int side, Inputs const& in, double dt);
     void PlaceAtRest(Inputs const& in);

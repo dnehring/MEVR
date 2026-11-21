@@ -333,6 +333,50 @@ void TestFloor() {
     CHECK(none.stepper.Last().feet[0].at.z == 5.0);
 }
 
+void TestFloorRefused() {
+    // research/79 section 6.4 (ME3's high ankles): the game's floor trace began inside something beside the hips and answered
+    // its start, 60 units over the floor, for landings to one side; the planted foot kept that height and the leg reached up for
+    // it. A floor past a step up (or down) from the body's is not this foot's: the body's floor, every landing.
+    st::FloorAt const shelf = [](Vec3 at) -> std::optional<double> {
+        if (at.y > 6.0) return 60.0;    // to the right: "a floor" 60 units up
+        if (at.y < -60.0) return -80.0;  // far to the left: a drop past a step down
+        return 0.0;
+    };
+    Run run;
+    Vec3 body{};
+    double highest = 0.0;
+    for (int i = 0; i < 540; ++i) {
+        // A walk forward, then a full turn on the spot: landings on both sides.
+        double const yaw = i < 270 ? 0.0 : (i - 270) * kDt * std::numbers::pi / 2.0;
+        run.Tick(body, yaw, shelf);
+        if (i < 270) body.x += 140.0 * kDt;
+        for (st::Foot const& f : run.stepper.Last().feet) {
+            if (f.phase == st::Phase::Planted) highest = (std::max)(highest, std::abs(f.at.z));
+        }
+    }
+    st::Output const& out = run.stepper.Last();
+    CHECK(highest < 1e-9);
+    CHECK(out.floorsRefused > 0);
+    CHECK(out.steps > 4);
+    // A real step up stays a floor (TestFloor's 20 units; 35 the limit).
+    Run up;
+    st::FloorAt const step = [](Vec3 at) -> std::optional<double> { return at.x > 100.0 ? 30.0 : 0.0; };
+    Vec3 b{};
+    double planted = 0.0;
+    for (int i = 0; i < 360; ++i) {
+        up.Tick(b, 0.0, step);
+        b.x += 120.0 * kDt;
+        for (st::Foot const& f : up.stepper.Last().feet) {
+            if (f.phase == st::Phase::Planted && f.at.x > 110.0) planted = (std::max)(planted, f.at.z);
+        }
+    }
+    CHECK(planted == 30.0);
+    if (Report()) {
+        std::printf("  floor refused: %llu landings past a step from the body's floor, the planted feet at most %.2f units off it\n",
+            static_cast<unsigned long long>(out.floorsRefused), highest);
+    }
+}
+
 void TestTeleport() {
     Run run;
     for (int i = 0; i < 30; ++i) run.Tick({}, 0.0);
@@ -423,6 +467,7 @@ int RunSteppingTests() {
     TestTurnOnTheSpot();
     TestNoCrossing();
     TestFloor();
+    TestFloorRefused();
     TestTeleport();
     TestSwingLifts();
     TestLegGoal();

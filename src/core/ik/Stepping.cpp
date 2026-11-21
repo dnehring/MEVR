@@ -104,17 +104,21 @@ Vec3 Stepper::RestOf(int side, Body const& body, Inputs const& in) const {
     return {body.at.x + offset.x, body.at.y + offset.y, body.at.z};
 }
 
-double Stepper::FloorUnder(Inputs const& in, Vec3 at, double fallback) const {
+double Stepper::FloorUnder(Inputs const& in, Vec3 at, double fallback) {
     if (in.floor) {
         if (auto const z = in.floor(at); z && std::isfinite(*z)) {
-            return *z;
+            // `fallback` is the body's floor: a step up or down past what a foot takes is not this foot's floor.
+            if (*z - fallback <= Units(settings_.stepUpM) && fallback - *z <= Units(settings_.stepDownM)) {
+                return *z;
+            }
+            ++out_.floorsRefused;
         }
     }
     return fallback;
 }
 
 // Where a foot lands to be under its hip `secondsAhead` from now (the body's eased motion carried on), never across the other.
-Vec3 Stepper::Target(int side, Inputs const& in, double secondsAhead) const {
+Vec3 Stepper::Target(int side, Inputs const& in, double secondsAhead) {
     Body ahead = body_;
     double const t = std::isfinite(secondsAhead) ? std::clamp(secondsAhead, 0.0, 2.0) : 0.0;
     ahead.at = body_.at + Horizontal(body_.velocity) * t;

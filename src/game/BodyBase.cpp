@@ -277,6 +277,8 @@ struct Steps {
     std::uint64_t hits = 0;
     std::uint64_t misses = 0;
     std::uint64_t cached = 0;
+    std::uint64_t inside = 0;  // traces that began inside something (answered at their start): no floor (research/79 6.4)
+    int insideLines = 0;       // logged with what was hit, the first few per session
     std::uint64_t ticks = 0;
     std::uint64_t stepsAtBeat = 0;
     bool logged = false;
@@ -346,7 +348,19 @@ std::optional<double> TraceFloor(ue3::Object* tracer, ik::Vec3 const& at) {
     if (hitActor == nullptr) return std::nullopt;
     if (ue3::Class* const pawn = gPawnClass.Get(); pawn != nullptr && ue3::runtime::Get().IsA(hitActor, pawn)) return std::nullopt;
     auto const hit = p.Get<ue3::Vector>("HitLocation");
-    return hit ? std::optional<double>(hit->z) : std::nullopt;
+    if (!hit) return std::nullopt;
+    // A trace that began inside something answers its start (ME3's Citadel: 60 units over the floor beside the hips, the planted
+    // foot kept there and the drawn ankle 70 cm up; research/79 section 6.4): not a floor under the foot.
+    if (static_cast<double>(hit->z) >= at.z + 60.0 - 0.5) {
+        ++gSteps.inside;
+        if (gSteps.insideLines < 5) {
+            ++gSteps.insideLines;
+            log::Info("body base: steps: a floor trace at ({:.0f}, {:.0f}) began inside {}: no floor there (the body's instead)", at.x, at.y,
+                ue3::runtime::FullName(hitActor));
+        }
+        return std::nullopt;
+    }
+    return std::optional<double>(hit->z);
 }
 
 std::optional<double> CachedFloor(ue3::Object* tracer, ik::Vec3 const& at) {
@@ -386,9 +400,9 @@ std::string StepsJson() {
             out.stepsBy[static_cast<std::size_t>(side)]);
     }
     return std::format("{{\"why\": {}, \"mode\": {}, \"speed\": {:.1f}, \"cadence\": {:.2f}, \"steps\": {}, \"resets\": {}, \"legLength\": "
-                       "{:.1f}, \"width\": {:.1f}, \"drop\": {:.2f}, \"feet\": [{}]}}",
+                       "{:.1f}, \"width\": {:.1f}, \"drop\": {:.2f}, \"floorsRefused\": {}, \"feet\": [{}]}}",
         tr::JsonString(gSteps.why), tr::JsonString(st::ModeName(out.mode)), out.speed, out.cadence, out.steps, out.resets, gSteps.legLength,
-        gSteps.width, engine::bone_pose::LatestStepDrop(), feet);
+        gSteps.width, engine::bone_pose::LatestStepDrop(), out.floorsRefused, feet);
 }
 
 } // namespace
@@ -713,11 +727,11 @@ void LogStats() {
     if (g.moving == bp::MovingLegs::Steps) {
         st::Output const& out = gSteps.stepper.Last();
         log::Info("body base: steps: {}, {} ticks, speed {:.0f} u/s, cadence {:.2f}/s, {} steps since the last (left {}, right {}), {} "
-                  "resets, floor traces {} ({} hit, {} missed, {} cached)",
+                  "resets, floor traces {} ({} hit, {} missed, {} cached, {} begun inside something), {} floors past a step refused since the reset",
             gSteps.why, gSteps.ticks, out.speed, out.cadence, out.steps - std::min(out.steps, gSteps.stepsAtBeat), out.stepsBy[0],
-            out.stepsBy[1], out.resets, gSteps.traces, gSteps.hits, gSteps.misses, gSteps.cached);
+            out.stepsBy[1], out.resets, gSteps.traces, gSteps.hits, gSteps.misses, gSteps.cached, gSteps.inside, out.floorsRefused);
         gSteps.stepsAtBeat = out.steps;
-        gSteps.ticks = gSteps.traces = gSteps.hits = gSteps.misses = gSteps.cached = 0;
+        gSteps.ticks = gSteps.traces = gSteps.hits = gSteps.misses = gSteps.cached = gSteps.inside = 0;
     }
 }
 
