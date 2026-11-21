@@ -1242,7 +1242,16 @@ These unblock the most: almost every other entry gets smaller once they land.
   `core/ik/Stepping` (unit-tested), the base pose's legs placed by leg IK (`engine/BonePose` `Leg::steps`, the body coming down
   for the feet's reach), fed by `game/BodyBase`; `mevr body base legs steps|animation`, `mevr body base steps [trace <s>|reset]`;
   the check `tools/le2-halcyon-run/steps.ps1`. Waits for the owner's headset comparison (notes/headset-checklist.md).
-- **Who:** Phase 1 lane NAS1 (done); Phase 2 lane NAS2 (done); Phase 3 items 16-17 lane NAS3 (done); the stepping legs lane STEP1.
+- **Phase 3 items 15-16, seats and whole-body traversal (lane SEAT1, 2026-11-21; research/76 section 11), the owner's Q2 (a) and
+  Q3 (a):** a seat is a place on every game (`cw::StepSeatPlace`, unit-tested: nothing moves while he sits down, then the view
+  goes to his seat in one move under a dip at the player's own seated eye height, `cw::SeatScale`; getting up the same way back;
+  the seat's frame `ik::base_pose::Seated` with `Weights::rootPlace`, taken by `game/BodyBase` from the pose the game sat him in;
+  the body follower neither slides, turns nor crouches the seated body); ME1 its own commit; `mevr convo seat follow` the broken
+  run. ME2's vault (`traversal::FloorMoving()`) carries the base body under the level view with the legs tucked toward the pawn's
+  floor (`Leg::floorZ`), first person throughout (C1 for traversal); `mevr body base traversal off` the broken run. ME3's ladders:
+  the same path, no fixture in reach (the staged ladder request was never run).
+- **Who:** Phase 1 lane NAS1 (done); Phase 2 lane NAS2 (done); Phase 3 items 16-17 lane NAS3 (done); the stepping legs lane STEP1;
+  Phase 3 items 15-16's seats and vault lane SEAT1.
 
 ### Closed (checks only)
 

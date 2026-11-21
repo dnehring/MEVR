@@ -230,8 +230,8 @@ Phase 2 closes A1, A4, A6-A13 (A6's feet with `Leg::stand`), A14's light melee, 
 ### Phase 3: after the owner's answers
 
 14. **Held by the owner (2026-11-21, section 6.1); the switch is `[Body] baseMovingLegs` (section 9.1).** Q1, the walking legs: keep the game's cycle under the stick, or our own gait (an ARDY walk sampled by the pawn's speed through `engine/ClipPose`). **The procedural option is built** (`baseMovingLegs = steps`, off by default, the owner's comparison; lane STEP1, [research/79](79-stepping-legs.md)): planted feet that step as the body moves, ported from RenIK.
-15. Q2, seats.
-16. Q3: ME2's vault, ME3's roll, ladders and heavy melee.
+15. Q2, seats. **Built (lane SEAT1, section 11).**
+16. Q3: ME2's vault, ME3's roll, ladders and heavy melee. **The roll and heavy melee: section 10; the vault through the base body: section 11.4; ME3's ladders wait for a fixture.**
 17. Q4: what others do to him (scenes and knockdowns).
 18. Q6, the no-controller arms. **Done (Q6 (a), section 9.3).**
 
@@ -779,3 +779,79 @@ in the broken run. Conversations: ME3 1 to the screen by the rule (Khalisah), ME
 - ME1's objects (LE1 mod, against this lane's base build of `8aff684d`, non-debug sections without `.chks64`): 211 identical;
   `ConsoleRequest`, `Mod`, `ReflectCheck`, core and game `ConversationWorld` differ by this lane's code; `ActedOn`, core and game
   `Knockdown` new. The LE1 host gains `TraversalCue` (the blink).
+
+## 11. Phase 3 items 15-16: seats and whole-body traversal, built (lane SEAT1, 2026-11-21)
+
+The owner's answers Q2 (a) and Q3 (a) of section 6. Commits: `1dbdf84a` (the shared rule, the base pose's seat frame, the
+traversal body, the sequels), `8ce5d9a2` (ME1's conversation world), `3b4e7fc0` (the head relative to the pawn's place, both).
+
+### 11.1 The seat rule: `cw::StepSeatPlace` (core/vr/ConversationWorld, `tests/ConversationWorldTests.cpp`)
+
+The old rule, `cw::StepSeat` (research/69 item 43), moved the held view toward Shepard's authored head at up to 1 m/s while he sat
+down and got up: the view rode the animation. The new one moves nothing while he moves:
+
+1. **Standing** (`SeatPhase::Standing`): his head above his pawn's place (`h`, from the pose *before* the base: ME1 `MarkHeadOf`,
+   the sequels `ShepardSceneHead`, both through `arm_ik::AnimatedHeadComponent`) of 70 units or more, not crouched, learns his
+   standing height (smoothed by 0.1) and where his head is.
+2. **Sitting down** (`SittingDown`, `SeatPlaceStep::began`): `h` 15 units under that (under 62 without a standing sample). Nothing
+   moves; the stick, the eye height (`StepEyeHeight`) and the head drive stand down (`cw::SeatHolds`). Standing again (8 units
+   under standing) before it settles undoes it (`undone`, nothing moved).
+3. **The cut down** (`SeatCut::Down`): his head still (within 1.5 units for 0.4 s), or 2.5 s after the sit-down began. The move is
+   `scale` times his head's move since he last stood, **relative to his pawn's place** (`head - Location`: a teleport under the
+   game's black, a ride or a stage placement in between moves the view by its own rule, never twice). The caller adds it to the
+   held place and dips from black (ME1 `++gC.cut`, the sequels `++gCutSerial`).
+4. **Seated** (`Seated`): `cw::SeatedBody` true; his head 10 units over where it sat begins **getting up** (`GettingUp`; sitting
+   back under half of that is `undone`).
+5. **The cut up** (`SeatCut::Up`): back at standing height and still (or 2.5 s there): the move back, a dip, `Standing`.
+
+`cw::SeatScale(eyeM, unitsPerMeter, standAboveFloor)`: the player's standing eye (the host's `view.stageEyeM`: the floor lock's eye;
+for a seated play position, research/25 section 11, the standing reference plus the live motion) over his standing head above the
+floor (`standUnits` plus the cylinder's `CollisionHeight`), clamped 0.7..1.4, 1 when unknown (the fake headset reads no standing
+eye). So the view lands at the player's own seated eye height: his seated head height times the player's size.
+
+### 11.2 The seat's frame (`core/ik/BasePose`, `game/BodyBase`)
+
+- `BodyAwayState` (game/ConversationWorld.hpp) carries `seatCapture` (sitting down), `seatedBody` (cut down to cut up) and
+  `seatSerial` (which seat). ME1's `BodyAway()` and the sequels' fill them from the scene's `SeatPlaceState` (the moment's or the
+  conversation's).
+- `game/BodyBase::Fill`: while `seatCapture` (and at the first `seatedBody` tick of a seat) the writer captures each call's animated
+  pose (`Request::basePose.capture`); at the first `seatedBody` tick the capture (the pose the game sat him in, the call before
+  the cut) becomes the seat's frame (log `body base: seat 0x...: the hips and legs hold the frame the game sat him in`).
+- `ik::base_pose::Seated(standing, seat, groups)`: the standing base for Upper, Arms and Grip, the seat's capture for Root, Hips and
+  Legs. Applied with `Weights::legs = 1` and **`Weights::rootPlace = 1`** (new: the body's root keeps the seat's place in its
+  parent's frame, not the animation's, so the hips stay in the seat while the get-up plays underneath). Tested
+  (`TestSeatedFrame`: the hips within 1 unit of where they sat under an animation standing up, the spine the standing base's).
+- `game/BodyFollow`: with `seatedBody` the whole body neither slides (`maxBodyShift 0`), turns (`bodyTurns`) nor crouches; the
+  spine alone leans and twists his head to the player's (mode `first person: seated (the seat's frame; ...)`).
+- `game/ArmIk`: a seat (`seatCapture || seatedBody`) keeps the view's frame (the anchor's first person) on every game: on the
+  sequels the sit-down's head 0.4-0.5 m under the standing view would have crossed the 75-unit third-person threshold and handed
+  the body to the animation.
+- Console (every game): `mevr convo seat [place|follow]` (follow: the old rule for the session, the broken run); the status names
+  the phase, the seats and the view's moves. Logs `convo: ... Shepard sits down ...: the view stays until he is in his seat`,
+  `... Shepard is in his seat ...: the view goes down in one move under a dip (D m, Z m down, scale S); his body takes the seat's
+  frame (seat N)` (ME1 `convo:`, the sequels `conversation world: conversation|moment N:`).
+
+### 11.3 ME1
+
+ME1's seats are only in conversations shown in the world (experimental, off by default): `game/ConversationWorld`'s `StepSeat`
+dispatches to the place rule (`StepSeatFollow` is the old body, `mevr convo seat follow`); `MovePlayer`, `StepEyeHeight`, the head
+drive and `BodyAway` ask `SeatHoldsStick()` / `SeatHolding()`. ME1's objects (LE1 mod, build-trilogy against this lane's base
+build of d60bd090, non-debug sections): 213 identical; `ArmIk`, `BasePose`, `BodyBase`, `BonePose`, `Mod`, core and game
+`ConversationWorld`, `BodyFollow` differ by this lane's code, `HandContact` by `engine/BonePose.hpp`'s `Leg` (one field).
+
+### 11.4 Whole-body traversal (Q3 (a)): ME2's vault through the base body
+
+- `body_base::TraversalBody()`: the base on, `game/traversal::FloorMoving()` (ME2's vault and climb from the custom action's start to
+  its view's hand-back; ME3's staged requests, off by default), and `mevr body base traversal on` (the default; `off` the broken run).
+- Through it: arm IK keeps the view's frame (section 7.9's C1 for traversal: the vault's pose carried his animated head 75-104 units
+  from the view for 0.7 s and the anchor handed the whole body back to the animation); `game/BodyBase` gives the base's legs whatever
+  the root motion's speed (weight eased at 20 a second); the body follower's slide has no limit (the move's root-motion steps of
+  1.1-1.5 m); arm IK tucks both legs toward the pawn's floor: `Leg::stand` with **`Leg::floorZ`** (new, engine/bone_pose: the floor
+  in component space, `player::FloorLockSample().floorZ` under the view; the ankle at `floorZ + floorUp`, never above 0.35 of the
+  leg under the hip). The view stays the traversal module's (level by the floor lock's `MoveHold`); the custom action, its root
+  motion and its end notify (`BodyStanceAnimEndNotification`) are the game's, untouched.
+- Log `body base: a traversal move: the base body through it, the legs tucked toward the pawn's floor` and `... is over`; the
+  heartbeat counts the ticks (`N in a traversal move`).
+- ME3's ladders: `game/Le3Traversal`'s ladder request is staged and off by default (research/le3-traversal-adapter.md "Exact
+  protected native probe": never run), and no ladder is in reach of the fixtures' saves; the same `TraversalBody()` covers it once a
+  ladder runs (`traversal::FloorMoving()` delegates to Le3Traversal; its rolls are left out).

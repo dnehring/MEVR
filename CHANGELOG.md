@@ -7,6 +7,12 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **A seat is a place (first-person scenes, all three games; experimental on ME1).** When a scene sits Shepard down, your view no
+  longer rides his sitting-down animation: it stays put while he sits, then moves once to his seat under a short fade, at your
+  own seated eye height. His hips and legs stay in the seat the game put him in, and his upper body, arms and head are yours.
+  Getting up works the same way back.
+- **Vaulting keeps your body (ME2).** Through a vault Shepard's body stays your still body under the level view, its legs tucking
+  up over the obstacle, instead of playing the game's vault animation; the game still moves you over and ends the vault itself.
 - **Stepping legs, an option to compare (all three games, off by default: `[Body] baseMovingLegs = steps`).** Instead of the
   game's walking animation, Shepard's feet stay planted where they land and step when his body has moved far enough from them,
   whether you walk with the stick or take a real step in the room: regular, alternating steps at your walking speed, a shuffle

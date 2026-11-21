@@ -671,6 +671,15 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   walk), drawing, firing and casting don't bend the chest, a crouch puts the body down to your head with the knees bent; the pose
   itself looks natural (arms, collars, the hand on the gun after it learned the grip), and nothing pops when you start or stop
   walking. Compare with `mevr body base off`.
+- [ ] **A seat is a place** (research/76 section 11; first-person scenes: ME1's dancer's seat at Chora's Den with `[Cinematics]
+  conversations = world`, ME3's Purgatory booth after the fourth drink, any sequel scene that seats Shepard): while he sits down
+  the view stays; then one short dip and you are in the seat at your own seated eye height (not floating, not inside the chest),
+  looking down: the hips and legs in the seat, still, your arms and head yours, leaning moves only the spine; getting up the same
+  way back. Compare with `mevr convo seat follow` (the old view that rode his sit-down).
+- [ ] **ME2's vault keeps the base body** (research/76 section 11.4; `tools/le2-halcyon-run/vault.ps1`, the owner's barrier):
+  vault looking down: the body stays under the level view, the legs tuck up over the barrier and come down on the far side, no
+  third-person body for the 0.7 s of the move, the hands on the controllers; nothing pops at the start or the end. Compare with
+  `mevr body base traversal off`.
 - [ ] **Walking legs: compare `[Body] baseMovingLegs = steps` with the game's** (research/79; all three games; `mevr body base legs
   steps` / `legs animation` for the session): walk and run with the stick looking down, back up, strafe, turn on the spot, take a
   real step: do the planted feet stay put, do the steps keep up and look like walking (cadence, step length, the lift, the toe-off),
