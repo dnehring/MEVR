@@ -56,7 +56,7 @@
 #include "plugin/Voice.hpp"
 #include "plugin/VoiceModel.hpp"
 #endif
-#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
 #include "core/vr/Traversal.hpp"
 #include "plugin/TraversalCue.hpp"
 #endif
@@ -318,15 +318,15 @@ void ForgetRendererModState() {
     renderer::SetModHandAim(false);
     vr::aim_ray::Reset();
     xr_host::ForgetHaptics();
+    traversal_cue::Forget();  // every Halcyon host draws its blink (LE1's: a knockdown's dip, research/76 section 9.2)
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
-    traversal_cue::Forget();
     vr::scope_capture::Reset();  // the scope's picture goes back to the eye copy (LE1's: ForgetLe1ModState)
 #endif
 }
 #endif
 
-#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
-// v40: the shared traversal cue and blink on the sequel hosts.
+#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+// v40: the shared traversal cue and blink on every Halcyon host (LE1's since lane NAS3: a knockdown's dip; it has no traversal).
 HostServices WithTraversal(HostServices services) {
     services.traversalCueSize = static_cast<std::uint32_t>(sizeof(vr::traversal::Cue));
     services.setTraversal = &traversal_cue::Set;
@@ -628,6 +628,9 @@ HostServices BuildServices() {
 #endif
 #if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2)
     services = WithVoice(WithFloorLock(WithHudPieces(WithPadMerge(WithSights(WithVignette(WithRenderer(services)))))));  // both renderers' modules
+#endif
+#if defined(MEVR_WITH_HALCYON)
+    services = WithTraversal(services);  // LE1: the blink only (a knockdown's dip); the sequels add it below
 #endif
 #if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     services = WithPowerWheel(services);

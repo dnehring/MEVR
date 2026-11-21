@@ -1024,6 +1024,11 @@ set(MEVR_HALCYON_HOST_SOURCES
     src/plugin/TestLoop.hpp
     src/plugin/Vignette.cpp
     src/plugin/Vignette.hpp
+    # The traversal cue's blink (plugin/TraversalCue): on LE1 the dip of a knockdown (game/Knockdown, research/76 section 9.2).
+    src/plugin/TraversalCue.cpp
+    src/plugin/TraversalCue.hpp
+    src/core/vr/Traversal.cpp
+    src/core/vr/Traversal.hpp
     src/plugin/WorldPanels.cpp
     src/plugin/WorldPanels.hpp
     src/plugin/SquadPlaceDraw.cpp

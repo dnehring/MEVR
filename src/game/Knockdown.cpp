@@ -184,19 +184,7 @@ kd::Facts ReadFacts(ue3::Object* controller, ue3::Object* pawn, Link const& link
 
 } // namespace
 
-void TickGame(float deltaSeconds, Link const& link);
-
 void Tick(float deltaSeconds, Link const& link) {
-#if defined(MEVR_GAME_LE1)
-    // ME1's in its own commit, with its host's dip (the traversal cue's blink on LE1's host).
-    (void)deltaSeconds;
-    (void)link;
-#else
-    TickGame(deltaSeconds, link);
-#endif
-}
-
-void TickGame(float deltaSeconds, Link const& link) {
     if (!ue3::runtime::Up()) return;
     ue3::Object* const controller = player::Controller();
     ue3::Object* const pawn = controller != nullptr ? player::Pawn(controller) : nullptr;

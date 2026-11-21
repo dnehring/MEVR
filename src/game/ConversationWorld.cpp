@@ -15,6 +15,7 @@
 #include "engine/ConversationHooks.hpp"
 #include "engine/NameLookup.hpp"
 #include "engine/VoicePlace.hpp"
+#include "game/ActedOn.hpp"
 #include "game/ArmIk.hpp"
 #include "game/AuthoredMoment.hpp"
 #include "game/BodyScale.hpp"
@@ -237,6 +238,12 @@ ue3::FieldRef gConvCameraNear{"SFXGame.BioCameraBehaviorConversation", "m_fNearP
 ue3::FieldRef gConvCameraFov{"SFXGame.BioCameraBehaviorConversation", "CAMERA_FOV"};
 
 // ---- Settings ([Cinematics] in LE1MEVR.ini, read every second) -----------------------------------------------------------------
+// The scenes where someone acts on Shepard (the acted-on table, cw::OthersActOnPlayer / MatineeActsOnPlayer; research/76 section 9):
+// this session's counts, and a cutscene declined for the screen until its cinematic mode ends.
+unsigned gActedOnConversations = 0;
+unsigned gActedOnMoments = 0;
+bool gActedOnDeclined = false;
+
 struct Settings {
     cw::Mode mode = cw::Mode::Screen;  // the shipped default (research/52); world is opt-in
     bool follow = true;                // the player's place follows Shepard's head bone when it jumps (worldFollow)
@@ -5453,6 +5460,14 @@ void Begin(ue3::Object* conv, ue3::Object* controller) {
     gC.startMs = GetTickCount64();
     gC.number = ++gConversations;
     gC.setPiece = CurrentMode() == cw::Mode::World && gSettings.setPiecesOnScreen && cw::IsSetPiece(gC.name);
+    // Someone acts on Shepard in one of its lines (the acted-on table, the census's other-actor kind; the owner's Q4 (a), research/76
+    // section 9.1): on the 3D screen, the whole conversation, as a set piece.
+    if (CurrentMode() == cw::Mode::World && !gC.setPiece && acted_on::On() && cw::OthersActOnPlayer(gC.name, 1)) {
+        gC.setPiece = true;
+        ++gActedOnConversations;
+        log::Info("convo: someone acts on Shepard in one of its lines (the acted-on table: a kiss, a hug, a blow, a grab, a fall): on "
+                  "the 3D screen, the whole conversation");
+    }
     gC.world = CurrentMode() == cw::Mode::World && !gC.setPiece;
     ue3::Object* const pawn = player::Pawn(controller);
     gC.playerPawn = pawn;
@@ -5978,6 +5993,7 @@ struct MomentView {
     int dips = 0;                    // dips from black in place of the script's black screens
     bool provisional = false;        // begun at the cinematic switch (MomentMayStart): no track has moved Shepard yet
     bool waitLogged = false;         // the provisional wait went past a quarter of a second (logged once)
+    std::uint64_t actedOnMs = 0;     // the last look for a playing matinee where someone acts on him (each second while held)
     bool onFoot = false;             // begun in game mode 0 under a matinee's own camera (gDirected), not the cinematic mode
     bool viewWalk = false;           // the script moved Shepard within the same space: he stays there, the view walks to him
     std::optional<ik::Vec3> trackAt; // where the withheld track has him
@@ -6765,13 +6781,26 @@ bool TickMoment(Link const& link, ue3::Object* pawn, std::optional<std::uint8_t>
     if (!gSettings.moments || CurrentMode() != cw::Mode::World || link.publish == nullptr || pawn == nullptr || !ue3::runtime::IsAlive(pawn)) {
         return false;
     }
+    // A cutscene where someone acts on Shepard (the acted-on table) stays on the 3D screen until it ends.
+    if (gActedOnDeclined) {
+        if (cinematic || directed) return false;
+        gActedOnDeclined = false;
+    }
     if (!gMoment.on) {
         std::uint64_t const track = authored_moment::LastPlayerTrackMs();
         auto const at = player::Location(pawn);
         if (!(cinematic || directed) || track == 0 || now - track > 500 || !FootFresh(now) || !at) {
             return false;
         }
+        if (std::string const acted = acted_on::PlayingMatinee(1); !acted.empty()) {
+            ++gActedOnMoments;
+            gActedOnDeclined = true;
+            log::Info("moment: a matinee walks Shepard, but someone acts on him in this cutscene ({}: the acted-on table, the census's "
+                      "other-actor kind): the 3D screen", acted);
+            return false;
+        }
         BeginMomentView(V(*at), now, false);
+        gMoment.actedOnMs = now;
         gMoment.onFoot = directed;
         log::Info("moment: a matinee walks Shepard{}: held in first person at {} facing {:.0f} deg; {}",
             directed ? " with its own camera on foot (no cinematic mode)" : "", F(gC.hold), YawDeg(gC.holdRotation),
@@ -6791,7 +6820,16 @@ bool TickMoment(Link const& link, ue3::Object* pawn, std::optional<std::uint8_t>
                       "stays held (the script's delays and black screens before its matinee; 6 s at most)", since);
         }
         if (step == cw::Provisional::Moment) {
+            if (std::string const acted = acted_on::PlayingMatinee(1); !acted.empty()) {
+                ++gActedOnMoments;
+                gActedOnDeclined = true;
+                log::Info("moment: a matinee walks Shepard, but someone acts on him in this cutscene ({}: the acted-on table, the census's "
+                          "other-actor kind): the 3D screen", acted);
+                EndMomentView(link, "someone acts on Shepard", true);
+                return false;
+            }
             gMoment.provisional = false;
+            gMoment.actedOnMs = now;
             log::Info("moment: a matinee walks Shepard: held in first person at {} facing {:.0f} deg since the cinematic mode began {:.0f} ms "
                       "ago (no flash of the screen); {}", F(gC.hold), YawDeg(gC.holdRotation), static_cast<double>(now - gMoment.startMs),
                 gSettings.momentCarry ? "the track carries him, the view goes with him"
@@ -6799,6 +6837,18 @@ bool TickMoment(Link const& link, ue3::Object* pawn, std::optional<std::uint8_t>
                 : "its move of him is withheld, the stick walks him");
         } else if (step == cw::Provisional::NotOne) {
             EndMomentView(link, gOwnCamera ? "a camera of the scene's own took the view" : "6 s without one", true);
+            return false;
+        }
+    }
+    // Held: a matinee where someone acts on him that starts later in the cutscene ends the hold for the 3D screen.
+    if (!gMoment.provisional && now - gMoment.actedOnMs >= 1000) {
+        gMoment.actedOnMs = now;
+        if (std::string const acted = acted_on::PlayingMatinee(1); !acted.empty()) {
+            ++gActedOnMoments;
+            gActedOnDeclined = true;
+            log::Info("moment: someone acts on Shepard in a matinee that began during the held cutscene ({}: the acted-on table): the "
+                      "rest on the 3D screen", acted);
+            EndMomentView(link, "someone acts on Shepard", true);
             return false;
         }
     }
@@ -7586,7 +7636,7 @@ void MomentMayStart() {
     ue3::Object* const pawn = controller != nullptr ? player::Pawn(controller) : nullptr;
     auto const mode = controller != nullptr ? player::GameMode(controller) : std::nullopt;
     if (!gSettings.moments || CurrentMode() != cw::Mode::World || gLink.publish == nullptr || gMoment.on || gC.on || !(mode && *mode == 6) ||
-        pawn == nullptr || !ue3::runtime::IsAlive(pawn) || !FootFresh(now)) {
+        pawn == nullptr || !ue3::runtime::IsAlive(pawn) || !FootFresh(now) || gActedOnDeclined) {
         return;
     }
     auto const at = player::Location(pawn);
