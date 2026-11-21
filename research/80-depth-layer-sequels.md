@@ -782,3 +782,9 @@ no right render 0, sequence mismatch 0`, `another renderer 0`; the same forward 
 During the call (the 3D screen) 0 frames with depth. Values 0.944..0.961 (everything 1.8-2.6 m away: the airlock's walls).
 Alignment `best shift (0, 0)` in both eyes on the six hands and head-turn snapshots; the three still ones faced a flat wall
 (0 depth edges, alignment not measurable). The depth shows the airlock's wall, door frame, rail and floor.
+
+**ME3, a second run for a crowd** (14:04, restored with 0 differences): `mevr instances SFXGame.SFXPawn` at Save_0090's
+airlock lists only the player's three objects (the archetypes and the pawn): no other character is loaded until the airlock's
+door opens and the docks stream in, so no crowd is reachable by teleport from this save. Depth again in both eyes at
+`best shift (0, 0)` on all nine snapshots (hands, then a full head turn). A populated ME3 fixture needs a save past the door
+(the docks, Purgatory, the Presidium) or a scripted door and walk.
