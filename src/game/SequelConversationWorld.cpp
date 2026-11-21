@@ -1923,12 +1923,17 @@ bool HideShepard(ue3::Object* pawn, bool hide) {
 // section 13; core cw::StepHeadDrive, ME1's rule): in a held scene with the view with him (a moment: his pawn shown, within 0.4 m of
 // the player's place; a conversation shown in the world: his pawn is the player's place), not seated and not under a dip, arm IK
 // drives his body by the player's head as on foot (BodyAway's headDrives: the view's frame whatever his animated head does, the
-// torso's wider bend; in a moment his arms keep the animation's, torsoOnly). Where the body can't reach, his drawn head more than
+// torso's wider bend; his arms the controllers', the scene's only in the broken run, torsoOnly). Where the body can't reach, his drawn head more than
 // 0.6 m (flat) from the drawn eyes for 0.25 s, his pawn is hidden for the player, shown again once it is within 0.4 m for 0.25 s.
 // While this rule hides him his mesh is posed each tick (ForceSkelUpdate: a hidden mesh isn't, and its head would never come back).
 ue3::FunctionRef gHeadDriveForceSkel{"Engine.SkeletalMeshComponent.ForceSkelUpdate", ue3::kEveryGame};
 std::optional<bool> gHeadDriveOverride;  // `mevr convo headdrive on|off` (a test's switch); none: the rule (on)
 bool gSceneArmsTrace = false;  // `mevr convo headdrive arms trace on|off`
+// The scene's arms in a moment (lane FPC8's ik::scene_hands, FPC7's carry): the broken run only since the owner's rule (Shepard's
+// authored animation never plays on the body the player is, 2026-11-20; research/76 Phase 1 item 1): his arms are the controllers'
+// in every held moment. `mevr convo headdrive arms blend|carry` gives them back to the scene for this session, `arms controllers` the
+// rule again. Never a setting.
+bool gSceneArmsOn = false;
 ULONGLONG gSceneArmsTraceMs = 0;
 bool HeadDriveOn() {
     return gHeadDriveOverride.value_or(true);
@@ -2444,13 +2449,15 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
     if (frame) gM.frame = *frame;
     if (!gM.provisional) {
         // The player's head drives Shepard while the view is with him (his pawn shown, within 0.4 m: a drink's matinee lays his
-        // head on the bar), his arms the matinee's; hidden where his body can't reach (cw::StepHeadDrive).
+        // head on the bar), his arms the controllers' (the owner's rule: no authored Shepard in first person; the scene's arms only
+        // as the broken run, gSceneArmsOn); hidden where his body can't reach (cw::StepHeadDrive).
         double const apart = at ? std::hypot(at->x - gM.feet.x, at->y - gM.feet.y) : 1e9;
         std::optional<ik::Vec3> const eyes =
             frame ? std::optional<ik::Vec3>{ik::Vec3{frame->headWorld.x, frame->headWorld.y, frame->headWorld.z}} : std::nullopt;
         gM.withHim = at && !gM.hid && apart < 40.0;
         // A scene action (game/SceneAction) gives his arms to the controllers: his body is the player's, as on foot.
-        StepHeadDriveTick("moment", gM.serial, pawn, gM.withHim, gM.seat.on || gM.seat.following, eyes, !scene_action::OwnsArms(), &gM.hid);
+        StepHeadDriveTick("moment", gM.serial, pawn, gM.withHim, gM.seat.on || gM.seat.following, eyes,
+            gSceneArmsOn && !scene_action::OwnsArms(), &gM.hid);
         // `mevr convo headdrive arms trace on`: the scene's hands four times a second (each hand's source and distances, the props).
         if (gSceneArmsTrace && gHead.torsoOnly && now - gSceneArmsTraceMs >= 250) {
             gSceneArmsTraceMs = now;
@@ -2903,7 +2910,10 @@ conversation_world::BodyAwayState BodyAway() {
     }
     vr::controllers::State const pads = vr::controllers::Latest();
     bool const walking = pads.active && std::hypot(pads.left.stickX, pads.left.stickY) > 0.2;
-    away.legsStand = walking || (gC.on && gC.seat.on) ? 0.0 : 1.0;  // seated: the legs keep the seat's animation (ME1's)
+    // The legs stand under the player by leg IK (ME1's worldLegs = stand, cw::LegsStandWanted; research/76 Phase 1 item 2: since the
+    // owner's rule the sequels' arm IK applies it too): not while the stick walks (the walk's legs) nor seated (the seat's).
+    bool const seated = (gC.on && gC.seat.on) || (moment && (gM.seat.on || gM.seat.following));
+    away.legsStand = cw::LegsStandWanted({.viewAway = true, .seated = seated, .walking = walking});
     // The player's head drives Shepard (cw::StepHeadDrive, this tick's answer of the scene's own step).
     bool const fresh = gHead.ms != 0 && GetTickCount64() - gHead.ms < 500;
     away.headDrives = fresh && gHead.drive;
@@ -2981,14 +2991,23 @@ std::string Console(std::string_view args) {
         bool const circle = a.rfind("circle", 0) == 0;
         return CircleConsole(circle ? "circle" : "squad", a.substr(circle ? 6 : 5));
     }
+    if (a.rfind("legs", 0) == 0) {
+        // `mevr convo legs [on|off]`: the legs standing under the player in held scenes (the rule); off is the broken run.
+        std::string v = a.substr(4);
+        v.erase(0, v.find_first_not_of(' '));
+        if (v == "on" || v == "off") arm_ik::SetSceneLegs(v == "on");
+        return std::format("conversation world: the legs stand under the player in held scenes: {} (now {:.2f})",
+            arm_ik::SceneLegsOn() ? "on (the rule)" : "off (the broken run: the scene's animated legs)", BodyAway().legsStand);
+    }
     if (a.rfind("headdrive", 0) == 0) {
         // `mevr convo headdrive [on|off|auto]`: the player's head drives Shepard in a held scene (on by rule); off is the old
         // rule's broken run (his body the animation's wherever it leans: eyes-off-body must catch it).
         std::string v = a.substr(9);
         v.erase(0, v.find_first_not_of(' '));
         if (v.rfind("arms", 0) == 0) {
-            // `mevr convo headdrive arms [blend|carry] [nearM farM [swingS]] | trace on|off`: the scene's hands retargeted by what they're near (blend,
-            // the rule) or lane FPC7's animated place carried with the body (carry: the before picture).
+            // `mevr convo headdrive arms [blend|carry] [nearM farM [swingS]] | controllers | trace on|off`: the broken run of the owner's
+            // rule (research/76 Phase 1 item 1): the scene's hands in a moment for this session, retargeted by what they're near (blend,
+            // lane FPC8's) or lane FPC7's animated place carried with the body (carry); `controllers` the rule again.
             std::istringstream in(v.substr(4));
             std::string mode;
             in >> mode;
@@ -3007,10 +3026,18 @@ std::string Console(std::string_view args) {
             if (in >> n) nearM = n;
             if (in >> f) farM = f;
             if (in >> w) swingS = w;
-            if (mode == "blend") arm_ik::SetSceneArms(arm_ik::SceneArms::Blend, nearM, farM, swingS);
-            else if (mode == "carry") arm_ik::SetSceneArms(arm_ik::SceneArms::Carry, nearM, farM, swingS);
-            else if (!mode.empty()) return "usage: mevr convo headdrive arms [blend | carry] [nearM farM [swingS]] | trace on|off";
-            return "conversation world: the scene's arms in a head-driven scene: " + arm_ik::SceneArmsStatus();
+            if (mode == "controllers") {
+                gSceneArmsOn = false;
+            } else if (mode == "blend" || mode == "carry") {
+                gSceneArmsOn = true;
+                arm_ik::SetSceneArms(mode == "blend" ? arm_ik::SceneArms::Blend : arm_ik::SceneArms::Carry, nearM, farM, swingS);
+            } else if (!mode.empty()) {
+                return "usage: mevr convo headdrive arms [blend | carry] [nearM farM [swingS]] | controllers | trace on|off";
+            }
+            return gSceneArmsOn ? "conversation world: the scene's arms in a head-driven moment (the broken run of the owner's rule): " +
+                                      arm_ik::SceneArmsStatus()
+                                : std::string("conversation world: his arms are the controllers' in every held moment (the rule; `mevr "
+                                              "convo headdrive arms blend|carry` is the broken run)");
         }
         if (v == "on" || v == "off") gHeadDriveOverride = v == "on";
         if (v == "auto") gHeadDriveOverride.reset();

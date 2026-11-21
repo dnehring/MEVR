@@ -162,6 +162,7 @@
     "game/MenuPause",
     "game/OmniTool",
     "game/Player",
+    "game/PoseCovers",
     "game/Posture",
     "game/PowerWheel",
     "game/Reflections",
@@ -434,6 +435,7 @@
     "game/MenuPause",
     "game/OmniTool",
     "game/Player",
+    "game/PoseCovers",
     "game/Posture",
     "game/PowerWheel",
     "game/Reflections",
@@ -709,6 +711,7 @@
     "game/MenuPause",
     "game/OmniTool",
     "game/Player",
+    "game/PoseCovers",
     "game/Posture",
     "game/PowerWheel",
     "game/Reflections",
@@ -2740,6 +2743,29 @@
     }
    },
    "namespace": "game::player"
+  },
+  "game/PoseCovers": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::pose_covers"
   },
   "game/Posture": {
    "games": {

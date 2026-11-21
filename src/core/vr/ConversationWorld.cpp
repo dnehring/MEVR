@@ -1584,6 +1584,19 @@ char const* Name(HeadDriveChange change) {
     return "?";
 }
 
+double LegsStandWanted(LegsStandFacts const& facts) {
+    if (!(facts.viewAway || facts.withHim) || facts.seated || facts.walking) {
+        return 0.0;
+    }
+    double const speed = std::isfinite(facts.viewSpeedUps) ? facts.viewSpeedUps : 0.0;
+    return speed < 15.0 ? 1.0 : speed > 60.0 ? 0.0 : 1.0 - (speed - 15.0) / 45.0;
+}
+
+double StepLegsStand(double current, double wanted, double dtS) {
+    double const step = dtS * 4.0;  // a quarter of a second from one to the other
+    return current + std::clamp(wanted - current, -step, step);
+}
+
 bool Insists(Insistence& state, Vec3 const& wanted, double movedUnits, InsistLimits const& limits) {
     if (movedUnits > limits.maxUnits) {
         state.count = 0;

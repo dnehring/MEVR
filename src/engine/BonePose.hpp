@@ -405,6 +405,55 @@ struct TurretStats {
 };
 TurretStats GetTurretStats();
 
+// Pose covers (research/76 Phase 1 items 3 and 4; the owner's rule of 2026-11-20: Shepard's authored animation never plays on the
+// body the player is): values in the player's AnimTree written for one UpdateSkelPose call (the compose, skeletal controls
+// included) and put back right after it, so the tree's tick, its blends' own timing and every notify go on as the game wants and
+// only the pose drawn is covered (exploreStance's way). A control composes at strength 0 (its ControlStrength: the player's own
+// look-at chain, item 3); a blend node composes with the weight of some children moved onto another (`to[i]` >= 0: child i's
+// weight added to child to[i] and child i at 0; the sequels' explore start, stop and skid steps onto the run and the idle, item
+// 4). A value the call changed stays the call's. Checked each call: the mesh (by address), its AnimTree (Animations), each
+// blend's Children buffer and count, the game thread, the age; the tree's NodeTickTag must not move during the call (else the
+// tree ticks inside it, our values would feed its tick: that owner stops for good). Inside SEH, journalled ("BonePose.cover").
+inline constexpr int kMaxCoverControls = 8;
+inline constexpr int kMaxCoverBlends = 4;
+inline constexpr int kMaxCoverChildren = 8;
+struct CoverBlend {
+    void* node = nullptr;                    // an AnimNodeBlendBase
+    std::uint8_t const* children = nullptr;  // its Children's buffer when published (compared, never freed)
+    std::int32_t childCount = 0;
+    std::array<std::int8_t, kMaxCoverChildren> to{};  // -1: keep; else the child this one's weight goes to
+};
+struct Covers {
+    ue3::Object const* mesh = nullptr;  // compared by address
+    void const* tree = nullptr;         // the mesh's Animations when published
+    std::uint32_t animationsOffset = 0;  // SkeletalMeshComponent.Animations
+    std::uint32_t tickTagOffset = 0;     // AnimNode.NodeTickTag (the tree's)
+    std::uint32_t strengthOffset = 0;    // SkelControlBase.ControlStrength
+    std::uint32_t childrenOffset = 0;    // AnimNodeBlendBase.Children
+    std::uint32_t childStride = 0;       // AnimBlendChild's size
+    std::uint32_t weightOffset = 0;      // AnimBlendChild.Weight
+    std::array<void*, kMaxCoverControls> controls{};
+    int controlCount = 0;
+    std::array<CoverBlend, kMaxCoverBlends> blends{};
+    int blendCount = 0;
+};
+enum class CoverOwner : int { LookAt = 0, Steps = 1 };
+inline constexpr int kCoverOwners = 2;
+// Game thread: what the stage covers from the next call on, per owner; Clear stops it.
+void PublishCovers(CoverOwner owner, Covers const& covers);
+void ClearCovers(CoverOwner owner);
+struct CoverStats {
+    std::uint64_t calls = 0;       // calls for the published mesh
+    std::uint64_t covered = 0;     // ...where something was covered (a control above 0, a blend's weight moved)
+    std::uint64_t overridden = 0;  // ...where the call changed a value we wrote (the call's kept)
+    std::uint64_t rejected = 0;
+    std::uint64_t inside = 0;      // ...where the tree ticked during the call (the owner then stopped)
+    double lastMoved = 0.0;        // the weight moved (blends) or the strength taken (controls) in the latest covered call
+    char const* lastReject = nullptr;
+    bool broken = false;
+};
+CoverStats GetCoverStats(CoverOwner owner);
+
 // The vent's visible rack (research/45 section 6, game/vent): one part of the held gun's own model (its slide, heat sink
 // or receiver cover: a bone and every bone below it) moved by `offset` (the gun mesh's component space) right after
 // UpdateSkelPose composed the gun's pose, before anything shows it. Absolute, not cumulative: a call that didn't

@@ -929,10 +929,15 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
       the bar to drink; his body stays under you in first person with the glass in his hand at the bar (no back or head in front
       of your eyes), leaning over the bar leans him with you, and nothing jumps or blinks. Say whether his arms reaching for the
       animation's glass look right, and whether his body ever vanishes (the fallback, when it can't reach).
-      Since lane FPC8 (section 14): his right hand brings the glass up to your mouth for the sip (it should come up smoothly in
-      about half a second and go back down the same way, no jump) and the glass sits just below your eyes; at the pick-up his arms
-      stretch toward the bar but stop short of the glass (0.8-0.9 m: the animation leans over the bar). Say whether that gap
-      bothers you. The same on ME2 at Kasumi's bar (the Normandy's observation lounge).
+      Since lane NAS1 (research/76 section 8, the owner's rule: no authored Shepard in first person) his arms are your controllers'
+      whenever the drink plays without the scene action (FPC8's arms that brought the glass to the mouth are gone), his legs stand
+      under you, and his body stays under you however far the drink leans him. The same on ME2 at Kasumi's bar (the Normandy's
+      observation lounge): from the drink's first frame you are in his body, never behind his back.
+- [ ] Every game, first person (lane NAS1, research/76 section 8): standing near someone the game has Shepard look at (a
+      conversation's speaker, a squadmate), his chest and shoulders under your arms stay with your body instead of turning toward
+      them. ME2 and ME3, looking down at your legs: pushing the stick and letting it go shows no start or stop step (the run's legs
+      at once, then the idle's still legs). ME1, first person in scenes on, the Spectre walk or Liara's intro: once the view is back
+      with Shepard after the walk, his legs stand under you instead of walking in place.
 - [ ] ME3, Purgatory's drink: **you pick up the glass and drink it yourself, and the scene ends at once** (lanes ACT1 and ACT2,
       research/75; first person in scenes on): use the bar; the scene waits with the glass standing on the bar's front edge (about
       a metre from your eyes: step up to it) and your own arms on the controllers. Reach for the glass (a light tick when your hand

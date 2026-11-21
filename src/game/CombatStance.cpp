@@ -1776,6 +1776,8 @@ struct StartSteps {
     std::uint64_t starts = 0;        // requests answered
     std::uint64_t stops = 0;
     bool on = true;                  // a test's switch (`mevr loco start game|on`)
+    bool active = false;             // this tick's: the requests answered (StartStepsActive)
+    std::uint64_t activeMs = 0;
     bool loggedStart = false;
     bool loggedStop = false;
     std::string why = "not started";  // ME2's own line (its gSteps.why is ME1's flags')
@@ -1824,6 +1826,8 @@ void UpdateStartSteps(Link const& link, ue3::Object* pawn, bool onFoot) {
         RestoreStarts("the pawn changed");
         gStart.pawn = pawn;
     }
+    gStart.active = why == nullptr;
+    if (gStart.active) gStart.activeMs = GetTickCount64();
     if (why != nullptr) {
         RestoreStarts(why);
         return;
@@ -2207,6 +2211,10 @@ void LogStats() {
 }
 
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+bool StartStepsActive() {
+    return gStart.active && GetTickCount64() - gStart.activeMs < 500;
+}
+
 std::string StartLevers(std::string const& which) {
     if (which == "game") {
         gStart.on = false;

@@ -281,5 +281,27 @@ int RunHeadDriveTests() {
         CHECK(step.change == cw::HeadDriveChange::Shown && !step.drive && !s.hidden);
         CHECK(std::string(cw::Name(cw::HeadDriveChange::Hid)) == "hid");
     }
+    {
+        // The legs stand under the player in a held scene (research/76 Phase 1 item 2; ME1's TrackViewSpeed numbers): standing
+        // still 1, walking (the stick) or seated 0, out of a scene 0; by the view's speed 1 under 15 u/s, 0 over 60, linear.
+        CHECK(cw::LegsStandWanted({}) == 0.0);
+        CHECK(cw::LegsStandWanted({.viewAway = true}) == 1.0);
+        CHECK(cw::LegsStandWanted({.viewAway = true, .seated = true}) == 0.0);
+        CHECK(cw::LegsStandWanted({.viewAway = true, .walking = true}) == 0.0);
+        CHECK(cw::LegsStandWanted({.viewAway = true, .viewSpeedUps = 37.5}) == 0.5);
+        CHECK(cw::LegsStandWanted({.viewAway = true, .viewSpeedUps = 80.0}) == 0.0);
+        CHECK(cw::LegsStandWanted({.viewAway = true, .viewSpeedUps = std::numeric_limits<double>::quiet_NaN()}) == 1.0);
+        // ME1's bug: a moment whose view rejoined him (the head drive, the view with him) kept the matinee's legs. The rule stands
+        // them there too, seated aside.
+        CHECK(cw::LegsStandWanted({.withHim = true}) == 1.0);
+        CHECK(cw::LegsStandWanted({.withHim = true, .seated = true}) == 0.0);
+        CHECK(cw::LegsStandWanted({.withHim = true, .walking = true}) == 0.0);
+        // Eased: a quarter of a second from one to the other.
+        double legs = 0.0;
+        for (int i = 0; i < 10; ++i) legs = cw::StepLegsStand(legs, 1.0, 0.0125);
+        CHECK(std::abs(legs - 0.5) < 1e-9);
+        for (int i = 0; i < 30; ++i) legs = cw::StepLegsStand(legs, 1.0, 0.0125);
+        CHECK(legs == 1.0);
+    }
     return gFailures;
 }

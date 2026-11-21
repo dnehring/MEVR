@@ -62,6 +62,7 @@
 #include "game/Vent.hpp"
 #include "game/Reload.hpp"
 #include "game/ZoomedShots.hpp"
+#include "game/PoseCovers.hpp"
 #include "core/WriteJournal.hpp"
 #include "mod/GameplayActions.hpp"
 
@@ -1082,6 +1083,15 @@ std::optional<std::string> RunOurs(ue3::Object* pc, std::string const& line) {
         std::string rest;
         std::getline(words, rest);
         return sound_place::Command(rest);
+    }
+    if (verb == "pose") {
+        // `mevr pose covers [lookat|steps] [on|off|auto]`: what the player's tree composes in first person, covered (research/76).
+        std::string sub;
+        words >> sub;
+        std::string rest;
+        std::getline(words, rest);
+        if (!rest.empty() && rest[0] == ' ') rest.erase(0, 1);
+        return sub == "covers" ? pose_covers::Command(rest) : std::string("usage: mevr pose covers [lookat|steps] [on|off|auto]");
     }
     if (verb == "body") {
         // `mevr body`: Shepard's drawn dimensions against the player's (research/58, the body's scale).
@@ -2186,6 +2196,14 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
     if (verb == "animtree") { std::string rest; std::getline(words, rest); return combat_stance::DumpAnimTree(rest.empty() ? rest : rest.substr(1)); }
     if (verb == "give") return Give(pc, words);  // a test fixture's weapon (Engine.Pawn.CreateInventory)
     if (verb == "loadout") return LoadoutLe3(words);  // the Weapon Loadout screen's own pick (a fixture's sniper rifle)
+    if (verb == "pose") {  // `mevr pose covers [lookat|steps] [on|off|auto]` (game/PoseCovers, research/76 Phase 1)
+        std::string sub;
+        words >> sub;
+        std::string rest;
+        std::getline(words, rest);
+        if (!rest.empty() && rest[0] == ' ') rest.erase(0, 1);
+        return sub == "covers" ? pose_covers::Command(rest) : std::string("usage: mevr pose covers [lookat|steps] [on|off|auto]");
+    }
     if (verb == "loco") return LocomotionLe3(pc, words);  // ME3's start and stop steps' timers (read; `set` for a test)
     if (verb == "reload") { std::string rest; std::getline(words, rest); return reload::Command(rest); }
     if (verb == "omni") { std::string which; words >> which; return game_menu_request::Inject(which); }
@@ -2273,6 +2291,14 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
         std::string rest;
         std::getline(words, rest);
         return combat_stance::DumpAnimTree(rest.empty() ? rest : rest.substr(1));
+    }
+    if (verb == "pose") {  // `mevr pose covers [lookat|steps] [on|off|auto]` (game/PoseCovers, research/76 Phase 1)
+        std::string sub;
+        words >> sub;
+        std::string rest;
+        std::getline(words, rest);
+        if (!rest.empty() && rest[0] == ' ') rest.erase(0, 1);
+        return sub == "covers" ? pose_covers::Command(rest) : std::string("usage: mevr pose covers [lookat|steps] [on|off|auto]");
     }
     if (verb == "loco") {  // `mevr loco start [game|on]`: the start and stop nodes' root motion (research/38 "ME2's late start")
         std::string sub, which;

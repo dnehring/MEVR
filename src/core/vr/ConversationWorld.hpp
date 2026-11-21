@@ -959,6 +959,23 @@ struct HeadDriveStep {
 HeadDriveStep StepHeadDrive(HeadDriveState& state, HeadDriveFacts const& facts, HeadDriveLimits const& limits = {});
 char const* Name(HeadDriveChange change);
 
+// How far Shepard's legs stand by leg IK under the player in a held scene (1), against the legs the animation plays (0)
+// (research/69 "The legs under the player", ME1's worldLegs = stand; research/76 Phase 1 item 2, the owner's rule of 2026-11-20:
+// Shepard's authored animation never plays on the body the player is). Only in a held scene (`viewAway`: the view held away from
+// his pawn, or a conversation shown in the world: BodyAwayState::on; `withHim`: the view with him, the player's head driving him,
+// BodyAwayState::headDrives: ME1's moments once the view rejoined him had kept the matinee's legs), never seated (the seat keeps its legs) nor while the player
+// walks (the stick's walk, a guided walk: the walk's legs); by the held view's speed over the floor otherwise (ME1's TrackViewSpeed:
+// 1 under 15 units a second, 0 over 60, linear between). StepLegsStand eases it, a quarter of a second from one to the other.
+struct LegsStandFacts {
+    bool viewAway = false;
+    bool withHim = false;
+    bool seated = false;
+    bool walking = false;
+    double viewSpeedUps = 0.0;  // smoothed; NaN or 0 when unknown (standing)
+};
+double LegsStandWanted(LegsStandFacts const& facts);
+double StepLegsStand(double current, double wanted, double dtS);
+
 // The starts held for later (an opaque id each: the start action). HoldStart: false if it was held already (its count grows)
 // or eight are held. ReleaseStart: the oldest one to fire now, when nothing that would refuse it is playing (`free`); those
 // held longer than maxAgeMs are dropped first (into `expired`).

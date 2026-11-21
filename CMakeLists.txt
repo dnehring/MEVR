@@ -708,6 +708,8 @@ set(MEVR_MOD_SOURCES
     src/game/GalaxyRay.hpp
     src/game/DepthOfFieldHold.cpp
     src/game/DepthOfFieldHold.hpp
+    src/game/PoseCovers.cpp
+    src/game/PoseCovers.hpp
     src/game/WorldDrawn.cpp
     src/game/WorldDrawn.hpp
     src/game/Le2GalaxyCapture.cpp

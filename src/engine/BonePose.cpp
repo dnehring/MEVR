@@ -1508,6 +1508,190 @@ void PartPost(Mesh* self) {
     PartPostGuarded(self, p);
 }
 
+// ---- Pose covers (research/76 Phase 1 items 3 and 4): values of the player's tree for the compose only ----
+std::atomic<Mesh const*> gCoverMesh[kCoverOwners]{};
+SRWLOCK gCoverLock = SRWLOCK_INIT;
+Covers gCovers[kCoverOwners];
+DWORD gCoverThread[kCoverOwners] = {};
+ULONGLONG gCoverTimeMs[kCoverOwners] = {};
+std::atomic<bool> gCoverBroken[kCoverOwners]{};
+CoverStats gCoverStats[kCoverOwners];  // the publishing (game) thread only
+
+struct CoverCall {
+    bool active = false;
+    Covers c;
+    std::int32_t tag = 0;
+    float savedStrength[kMaxCoverControls] = {};
+    bool wroteStrength[kMaxCoverControls] = {};
+    float saved[kMaxCoverBlends][kMaxCoverChildren] = {};
+    float wrote[kMaxCoverBlends][kMaxCoverChildren] = {};
+    bool wroteBlend[kMaxCoverBlends] = {};
+};
+
+void CoverReject(int owner, char const* why) {
+    ++gCoverStats[owner].rejected;
+    gCoverStats[owner].lastReject = why;
+}
+
+float* CoverWeight(Covers const& c, std::uint8_t const* children, int index) {
+    return reinterpret_cast<float*>(const_cast<std::uint8_t*>(children) + static_cast<std::size_t>(index) * c.childStride + c.weightOffset);
+}
+
+void CoverPreGuarded(Mesh* self, int owner, CoverCall& k) {
+    __try {
+        Covers const& c = k.c;
+        if (ue3::Reflection::Read<void const*>(self, c.animationsOffset) != c.tree || c.tree == nullptr) {
+            CoverReject(owner, "the player's AnimTree changed");
+            k.active = false;
+            return;
+        }
+        for (int b = 0; b < c.blendCount; ++b) {
+            CoverBlend const& n = c.blends[b];
+            auto const* const array = static_cast<std::uint8_t const*>(n.node) + c.childrenOffset;
+            if (n.node == nullptr || *reinterpret_cast<std::uint8_t const* const*>(array) != n.children ||
+                *reinterpret_cast<std::int32_t const*>(array + 8) != n.childCount) {
+                CoverReject(owner, "a blend node's children changed");
+                k.active = false;
+                return;
+            }
+        }
+        k.tag = ue3::Reflection::Read<std::int32_t>(c.tree, c.tickTagOffset);
+        double moved = 0.0;
+        for (int i = 0; i < c.controlCount; ++i) {
+            if (c.controls[i] == nullptr) continue;
+            auto* const strength = reinterpret_cast<float*>(static_cast<std::uint8_t*>(c.controls[i]) + c.strengthOffset);
+            if (*strength > 0.0f) {
+                k.savedStrength[i] = *strength;
+                moved += *strength;
+                *strength = 0.0f;
+                k.wroteStrength[i] = true;
+                write_journal::Wrote("BonePose.cover(strength)", strength, sizeof(float));
+            }
+        }
+        for (int b = 0; b < c.blendCount; ++b) {
+            CoverBlend const& n = c.blends[b];
+            int const count = std::min<int>(n.childCount, kMaxCoverChildren);
+            bool any = false;
+            for (int i = 0; i < count; ++i) {
+                k.saved[b][i] = *CoverWeight(c, n.children, i);
+                any = any || (n.to[i] >= 0 && n.to[i] < count && k.saved[b][i] > 0.0f);
+            }
+            if (!any) continue;
+            for (int i = 0; i < count; ++i) k.wrote[b][i] = k.saved[b][i];
+            for (int i = 0; i < count; ++i) {
+                if (n.to[i] >= 0 && n.to[i] < count && k.saved[b][i] > 0.0f) {
+                    k.wrote[b][n.to[i]] += k.wrote[b][i];
+                    moved += k.wrote[b][i];
+                    k.wrote[b][i] = 0.0f;
+                }
+            }
+            for (int i = 0; i < count; ++i) {
+                float* const w = CoverWeight(c, n.children, i);
+                *w = k.wrote[b][i];
+                write_journal::Wrote("BonePose.cover(weight)", w, sizeof(float));
+            }
+            k.wroteBlend[b] = true;
+        }
+        if (moved > 0.0) {
+            ++gCoverStats[owner].covered;
+            gCoverStats[owner].lastMoved = moved;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        gCoverBroken[owner].store(true);
+        gCoverMesh[owner].store(nullptr);
+        k.active = false;
+        CoverReject(owner, "access violation in the pre-stage: stopped");
+    }
+}
+
+void CoverPostGuarded(int owner, CoverCall& k) {
+    __try {
+        Covers const& c = k.c;
+        for (int i = 0; i < c.controlCount; ++i) {
+            if (!k.wroteStrength[i]) continue;
+            auto* const strength = reinterpret_cast<float*>(static_cast<std::uint8_t*>(c.controls[i]) + c.strengthOffset);
+            if (*strength == 0.0f) {
+                *strength = k.savedStrength[i];
+                write_journal::Wrote("BonePose.cover(strength, restore)", strength, sizeof(float));
+            } else {
+                ++gCoverStats[owner].overridden;
+            }
+        }
+        for (int b = 0; b < c.blendCount; ++b) {
+            if (!k.wroteBlend[b]) continue;
+            CoverBlend const& n = c.blends[b];
+            int const count = std::min<int>(n.childCount, kMaxCoverChildren);
+            bool same = true;
+            for (int i = 0; i < count; ++i) same = same && *CoverWeight(c, n.children, i) == k.wrote[b][i];
+            if (!same) {
+                ++gCoverStats[owner].overridden;  // the call changed them: its values stay
+                continue;
+            }
+            for (int i = 0; i < count; ++i) {
+                float* const w = CoverWeight(c, n.children, i);
+                *w = k.saved[b][i];
+                write_journal::Wrote("BonePose.cover(weight, restore)", w, sizeof(float));
+            }
+        }
+        if (ue3::Reflection::Read<std::int32_t>(c.tree, c.tickTagOffset) != k.tag) {
+            ++gCoverStats[owner].inside;
+            gCoverBroken[owner].store(true);
+            gCoverMesh[owner].store(nullptr);
+            CoverReject(owner, "the tree ticked inside UpdateSkelPose: stopped");
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        gCoverBroken[owner].store(true);
+        gCoverMesh[owner].store(nullptr);
+        CoverReject(owner, "access violation after the call: stopped");
+    }
+}
+
+void CoverPre(Mesh* self, CoverCall (&calls)[kCoverOwners]) {
+    for (int owner = 0; owner < kCoverOwners; ++owner) {
+        if (self == nullptr || self != gCoverMesh[owner].load(std::memory_order_acquire) || gCoverBroken[owner].load()) {
+            continue;
+        }
+        CoverCall& k = calls[owner];
+        DWORD thread = 0;
+        ULONGLONG published = 0;
+        AcquireSRWLockShared(&gCoverLock);
+        bool const same = gCovers[owner].mesh == self;
+        if (same) {
+            k.c = gCovers[owner];
+            thread = gCoverThread[owner];
+            published = gCoverTimeMs[owner];
+        }
+        ReleaseSRWLockShared(&gCoverLock);
+        if (!same || GetCurrentThreadId() != thread) {
+            continue;  // only on the game thread: the stats live there
+        }
+        ++gCoverStats[owner].calls;
+        if (GetTickCount64() - published > kMaxRequestAgeMs) {
+            CoverReject(owner, "request too old (the mod stopped publishing)");
+            continue;
+        }
+        k.active = true;
+        CoverPreGuarded(self, owner, k);
+    }
+}
+
+void CoverPost(CoverCall (&calls)[kCoverOwners]) {
+    for (int owner = 0; owner < kCoverOwners; ++owner) {
+        if (calls[owner].active) {
+            CoverPostGuarded(owner, calls[owner]);
+        }
+    }
+}
+
+bool CoverWanted(Mesh const* self) {
+    for (int owner = 0; owner < kCoverOwners; ++owner) {
+        if (self != nullptr && self == gCoverMesh[owner].load(std::memory_order_acquire)) return true;
+    }
+    return false;
+}
+
+__declspec(noinline) void UpdateSkelPoseCovered(Mesh* self, float deltaTime, unsigned tickFaceFx, unsigned unused, bool stance);
+
 // No C++ objects with destructors here, so __finally keeps the in-flight count right even when an
 // exception unwinds through the engine's call (a count left up would keep the mod pinned).
 // The stance's call state is several KB: only the player's mesh, while the stance is published, pays for it (every
@@ -1522,6 +1706,18 @@ __declspec(noinline) void UpdateSkelPoseWithStance(Mesh* self, float deltaTime, 
     }
 }
 
+// The pose covers around the call (and the stance's inside them when it is published too).
+__declspec(noinline) void UpdateSkelPoseCovered(Mesh* self, float deltaTime, unsigned tickFaceFx, unsigned unused, bool stance) {
+    CoverCall covers[kCoverOwners];
+    CoverPre(self, covers);
+    if (stance) {
+        UpdateSkelPoseWithStance(self, deltaTime, tickFaceFx, unused);
+    } else {
+        gOrig(self, deltaTime, tickFaceFx, unused);
+    }
+    CoverPost(covers);
+}
+
 void UpdateSkelPoseHook(Mesh* self, float deltaTime, unsigned tickFaceFx, unsigned unused) {
     std::uintptr_t const caller = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
     gInFlight.fetch_add(1, std::memory_order_acquire);
@@ -1530,7 +1726,10 @@ void UpdateSkelPoseHook(Mesh* self, float deltaTime, unsigned tickFaceFx, unsign
         if (self != nullptr && self == gTurretMesh.load(std::memory_order_acquire)) {
             TurretPre(self);  // the Mako's turret controls, before its pose (research/44)
         }
-        if (self != nullptr && self == gStanceMesh.load(std::memory_order_acquire)) {
+        bool const stance = self != nullptr && self == gStanceMesh.load(std::memory_order_acquire);
+        if (CoverWanted(self)) {
+            UpdateSkelPoseCovered(self, deltaTime, tickFaceFx, unused, stance);  // the pose covers (research/76 Phase 1)
+        } else if (stance) {
             UpdateSkelPoseWithStance(self, deltaTime, tickFaceFx, unused);
         } else {
             gOrig(self, deltaTime, tickFaceFx, unused);
@@ -1650,6 +1849,11 @@ bool Uninstall(hook::Context& init, bool waitForCalls) {
     gPartMemory = {};
     gOrder.Reset();
     gStanceStats = {};
+    for (int o = 0; o < kCoverOwners; ++o) {
+        gCoverMesh[o].store(nullptr);
+        gCoverBroken[o].store(false);
+        gCoverStats[o] = {};
+    }
     gHandCapture = {};
     gFirstWriteLogged = false;
     gFirstWriteReady = false;
@@ -1722,6 +1926,33 @@ void PublishStance(Stance const& stance) {
     gStanceTimeMs = GetTickCount64();
     ReleaseSRWLockExclusive(&gStanceLock);
     gStanceMesh.store(gBroken.load() || gStanceBroken.load() || stance.nodeCount <= 0 ? nullptr : stance.mesh, std::memory_order_release);
+}
+
+void PublishCovers(CoverOwner owner, Covers const& covers) {
+    int const o = static_cast<int>(owner);
+    AcquireSRWLockExclusive(&gCoverLock);
+    gCovers[o] = covers;
+    gCoverThread[o] = GetCurrentThreadId();
+    gCoverTimeMs[o] = GetTickCount64();
+    ReleaseSRWLockExclusive(&gCoverLock);
+    bool const empty = covers.controlCount <= 0 && covers.blendCount <= 0;
+    gCoverMesh[o].store(gBroken.load() || gCoverBroken[o].load() || empty ? nullptr : covers.mesh, std::memory_order_release);
+}
+
+void ClearCovers(CoverOwner owner) {
+    int const o = static_cast<int>(owner);
+    gCoverMesh[o].store(nullptr, std::memory_order_release);
+    AcquireSRWLockExclusive(&gCoverLock);
+    gCovers[o] = {};
+    gCoverTimeMs[o] = 0;
+    ReleaseSRWLockExclusive(&gCoverLock);
+}
+
+CoverStats GetCoverStats(CoverOwner owner) {
+    int const o = static_cast<int>(owner);
+    CoverStats stats = gCoverStats[o];
+    stats.broken = gCoverBroken[o].load();
+    return stats;
 }
 
 void ClearStance() {

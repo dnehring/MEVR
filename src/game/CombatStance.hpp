@@ -50,6 +50,9 @@ std::string DumpAnimTree(std::string const& filter);
 // `mevr loco start [game|on]`: the sequels' start and stop steps as the game has them, or their root motion ignored (the
 // default in VR on foot; a test's switch); returns the state. Game thread.
 std::string StartLevers(std::string const& which);
+// The sequels' start and stop steps refused this tick (UpdateStartSteps acts: VR on foot, [Hands] startStopAnims = 0): their
+// pose is covered too (game/PoseCovers, research/76 Phase 1 item 4).
+bool StartStepsActive();
 #endif
 void Shutdown();
 

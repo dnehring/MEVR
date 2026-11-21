@@ -4719,6 +4719,27 @@ void CheckSequelConversationCircle() {
 }
 #endif
 
+// game/PoseCovers (research/76 Phase 1 items 3 and 4, every game): the player's look-at controllers composed at strength 0 and
+// the sequels' explore locomotion nodes' start, stop and skid children composed onto the run and the idle.
+void CheckPoseCovers() {
+    CheckClass<USkelControlLookAt>("Engine.SkelControlLookAt");
+    CheckField("Engine.SkelControlBase", "ControlStrength", SDK_FIELD(USkelControlBase, ControlStrength));
+    CheckField("Engine.SkelControlBase", "NextControl", SDK_FIELD(USkelControlBase, NextControl));
+    CheckField("Engine.SkelControlBase", "ControlName", SDK_FIELD(USkelControlBase, ControlName));
+    CheckField("Engine.AnimTree", "SkelControlLists", SDK_FIELD(UAnimTree, SkelControlLists));
+    CheckPath("Engine.AnimTree", {"SkelControlLists", "ControlHead"}, SDK_AT(offsetof(FSkelControlListHead, ControlHead), 8));
+    CheckField("Engine.AnimNode", "NodeTickTag", SDK_FIELD(UAnimNode, NodeTickTag));
+    CheckField("Engine.AnimNodeBlendBase", "Children", SDK_FIELD(UAnimNodeBlendBase, Children));
+    CheckElement("Engine.AnimNodeBlendBase", "Children", sizeof(FAnimBlendChild));
+    CheckPath("Engine.AnimNodeBlendBase", {"Children", "Name"}, SDK_AT(offsetof(FAnimBlendChild, Name), 8));
+    CheckPath("Engine.AnimNodeBlendBase", {"Children", "Anim"}, SDK_AT(offsetof(FAnimBlendChild, Anim), 8));
+    CheckPath("Engine.AnimNodeBlendBase", {"Children", "Weight"}, SDK_AT(offsetof(FAnimBlendChild, Weight), 4));
+    CheckField("Engine.SkeletalMeshComponent", "Animations", SDK_FIELD(USkeletalMeshComponent, Animations));
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+    CheckClass<UBioAnimNodeLocomotion>("SFXGame.BioAnimNodeLocomotion");
+#endif
+}
+
 // game/SceneWaits (lane FPC5, every game): the level's touch events a scene may wait on, their triggers' collision and the check.
 void CheckSceneWaits() {
     CheckClass<USeqEvent_Touch>("Engine.SeqEvent_Touch");
@@ -4825,6 +4846,7 @@ bool Run(hook::Context& context) {
     CheckSequelConversationCircle();
 #endif
     CheckSceneWaits();
+    CheckPoseCovers();
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     CheckLeave();
 #endif

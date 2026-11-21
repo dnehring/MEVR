@@ -70,6 +70,10 @@ void SetSceneArms(SceneArms mode, std::optional<double> nearM = std::nullopt, st
     std::optional<double> swingS = std::nullopt);
 SceneArms SceneArmsMode();
 std::string SceneArmsStatus();
+// The legs standing under the player in a held scene (BodyAwayState::legsStand; research/76 Phase 1 item 2): on by the rule;
+// `mevr convo legs off` is the broken run (the scene's animated legs), for this session.
+void SetSceneLegs(bool on);
+bool SceneLegsOn();
 // The writer's last retarget of the scene's hands for the records (`null` when none): each hand's source (face, place, blend),
 // its weight, its animated distance from his animated mouth and its goal's from the driven one, and the props on his mesh
 // (each one's lag behind its bone this frame and its distance from the drawn mouth). Game thread.

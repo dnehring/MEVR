@@ -189,23 +189,23 @@ Each item is for all three games at once (rule 3, one code path). Each lists the
 
 ### Phase 1: follows from the rule, cheap, no new mechanism
 
-1. **The sequels' held moments: the arms the controllers'** (B1).
+1. **The sequels' held moments: the arms the controllers'** (B1). **Done (lane NAS1, section 8.1).**
    - `game/SequelConversationWorld.cpp` passes `torsoOnly = false` in `StepHeadDriveTick("moment", ...)` (line 2453; today `!scene_action::OwnsArms()`).
    - Keep FPC8's retarget for the broken run only: `mevr convo headdrive arms scene` sets it again for one session. Never a setting (the owner's rule on removed methods).
    - Check: Purgatory's drink (`conversation-world.ps1 -Start fire:Engine.SequenceOp:Drinking.SeqAct_Teleport_0 -StartInput 0 -Hands chest -Stances` with `mevr action off`): `hands-off-controllers` 0; the records' `player.armsScene` false; the glass in the player's hand while it is equipped (`props[].hand`).
    - ME1: untouched (it never sets `torsoOnly`).
-2. **The legs stand in every held scene** (B4).
+2. **The legs stand in every held scene** (B4). **Done (section 8.2).**
    - Drop `#if defined(MEVR_GAME_LE1)` around the leg stand block (`ArmIk.cpp` 1636-1658) and BodyFollow's away pieces (410-420, 466-470, 508-510). The sequels' `BodyAway()` already computes `legsStand`.
    - On every game, also stand the legs when the view is with him (`away.headDrives`), not only when it is away. ME1's joined moments then lose the matinee's walk under a still player.
    - `legsStand` comes from the player's stick (the sequels' rule) or the view's speed (ME1's `TrackViewSpeed`): one rule in the core, `cw::LegsStand(stickMag, viewSpeed, seated)`.
    - Check: Purgatory's drink and Kasumi's bar. The feet stay under the hips in the records: a new `player.feetFromHipsM`, flat, under 0.15 m. The broken run `mevr convo legs off`.
    - ME1's regression set `tools/conversation-audit.ps1` (same-pose before and after, rule 25: ME1's moments change by design, so the set's baseline is rewritten with the owner's knowledge).
-3. **The player's look-at chain off in first person** (section 1's neck row).
+3. **The player's look-at chain off in first person** (section 1's neck row). **Done (section 8.3).**
    - The player's own `SkelControlLookAt` controllers (`HMM_PLR_lookAt_Def`'s) get strength 0 while arm IK drives first person. Journalled, put back. Find them by class on the player's mesh.
    - The game's looks at other people are untouched.
    - Check: the 14-bone trace near people (research/72's [trace near people]); the chest's yaw relative to `Root` under 2 degrees.
-4. **The sequels' start and stop steps** (A2): the start and stop nodes' weight written to the plain locomotion child around `UpdateSkelPose` (`game/CombatStance`'s `UpdateStartSteps` neighbourhood), or the sequels' own flags if `BioPawnBehavior` has them [verify with `mevr props`]. Check: `movement: response:` shows no start or stop step ticks; a leg trace at a push.
-5. **ME2's cutscene stand-in** (section 2 B, ME2's ANIMCUTSCENEs):
+4. **The sequels' start and stop steps** (A2) **(done, section 8.4)**: the start and stop nodes' weight written to the plain locomotion child around `UpdateSkelPose` (`game/CombatStance`'s `UpdateStartSteps` neighbourhood), or the sequels' own flags if `BioPawnBehavior` has them [verify with `mevr props`]. Check: `movement: response:` shows no start or stop step ticks; a leg trace at a push.
+5. **ME2's cutscene stand-in** (section 2 B, ME2's ANIMCUTSCENEs) **(looked at, section 8.5: not seen drawn, no hide built)**:
    - First a stance record at Tali's reintroduction (`ANIMCUTSCENE_ProFre_200_TaliReIntro`) to see whether the `PC_` actor is drawn and where.
    - If it is drawn, hide it (`Actor.SetHidden`, journalled, put back) while the view is the player's.
 6. **Scene actions' Cancelled** (B2): lane ACT2's, after Q5.
@@ -311,3 +311,105 @@ It keeps every root motion: the vault's steps, the roll, the melee lunge [verify
 - ME3's roll from A in VR today (research/le2-traversal.md says [verify in the game]).
 - Reflections that show the player's body.
 - ME1's chest armour hiding the legs from the first-person eye (research/69 "The legs under the player").
+
+## 8. Phase 1, built (lane NAS1, 2026-11-20 night)
+
+Items 1-4 of section 4's Phase 1 are built for every game they apply to; item 5 was looked at; section 0 of research/75's ME2
+conflict (Kasumi's first frame) is item 6 below. Runs on the fake headset: ME3 stretch `%LOCALAPPDATA%\MEVR\sessions\
+20261120-224903-040-LE3-nas1-le3`, ME2 stretch `...\20261120-225657-566-LE2-nas1-le2` (both restored, 0 differences), ME1's
+regression set (8.7).
+
+### 8.1 Item 1: the sequels' moments' arms are the controllers'
+
+- `game/SequelConversationWorld.cpp`, the moment's `StepHeadDriveTick(..., gSceneArmsOn && !scene_action::OwnsArms(), ...)`:
+  `gSceneArmsOn` is false by the rule. `mevr convo headdrive arms blend|carry [nearM farM [swingS]]` turns lane FPC8's scene
+  hands (or FPC7's carry) back on for the session (the broken run); `mevr convo headdrive arms controllers` is the rule again.
+  Never a setting. The records' `player.armsScene` is false and the log says `his arms on the controllers`.
+- ME3, Purgatory's drink with `mevr action off` (`convo-drink2-225422`): `the player's head drives Shepard's body (the view with
+  him; his arms on the controllers)`, both arms 0.0 units from their targets in every heartbeat, **0 findings**, his drawn head at
+  most 0.18 m from the eyes; snapshot `2026-11-20_22-54-41-787-left.png`: first person over the bar, the hands at the chest, the
+  glasses on the bar, nobody in front of the eyes.
+- ME2, Kasumi's bar with the authored drink (`convo-kdrink-225844`, `convo-kaction-225937`): the same line, 0 findings; snapshot
+  `2026-11-20_22-59-53-511-left.png`: both hands on the controllers, the matinee's glass (its prop on `Prop01`) in the right hand.
+
+### 8.2 Item 2: the legs stand in every held scene, every game
+
+- The core rule: `cw::LegsStandWanted(LegsStandFacts)` and `cw::StepLegsStand` (`core/vr/ConversationWorld`): only in a held
+  scene (`viewAway`: BodyAwayState::on; `withHim`: the head drive), never seated or while the player walks; by the view's speed
+  1 under 15 u/s, 0 over 60 (ME1's TrackViewSpeed numbers, which now call it); eased 4 per second. Tests in
+  `tests/HeadDriveTests.cpp`.
+- `game/ArmIk.cpp`: the leg stand block is no longer `#if defined(MEVR_GAME_LE1)`; it runs whenever `BodyAway().legsStand > 0`
+  (log `arm IK: the legs stand under the player by leg IK in a held scene (weight W, the view with him | ...)`).
+  `mevr convo legs on|off` (`arm_ik::SetSceneLegs`): off is the broken run.
+- `game/BodyFollow.cpp`: the away pieces (the unlimited slide, the floor's rise, the legs' speed 0, no planting) run on every
+  game: on the sequels the body stands under the view in every held scene, wherever the animation leans him. ME1's object is
+  identical.
+- The sequels' `BodyAway()`: `legsStand` from the core rule (seated covers a moment's seat too).
+- **ME1** (commit `cb9a6ae8`, the bug against the rule): a moment whose view rejoined him (`headDrives`, `away.on` false) kept the
+  matinee's legs; `BodyAway()` now gives `legsStand` there too (`withHim`, eased by `gLegsStand`).
+- In the game: ME3 drink `the legs stand ... (weight 1.00, the view with him)` from the moment's first tick; `torso: ... the view
+  0.90 m from where the game put Shepard, body slid 0.90 m; Shepard's head 0.05 m from the head's pivot` (the drink's lean taken
+  back by the unlimited slide). ME2 Kasumi and Tali's conversation: the same line. The records' `player.feetFromHipsM` proposed in
+  section 4 is **not built** (the legs' place is read from the log and the snapshots).
+
+### 8.3 Item 3: the player's own look-at chain at strength 0
+
+- `engine/bone_pose`'s **pose covers** (new): per owner (`CoverOwner::LookAt`, `Steps`) the mod publishes controls and blend nodes
+  of the player's tree (`PublishCovers`); around `UpdateSkelPose` each control's `ControlStrength` is written 0 and each blend's
+  chosen children's weight moved onto another, the compose runs, and every value we wrote is put back (a value the call changed
+  stays the call's). Checked each call (mesh, tree, children buffers, game thread, 500 ms age); the tree's `NodeTickTag` moving
+  during the call stops that owner for good (`TICKED INSIDE` in the heartbeat; never seen). SEH, journalled `BonePose.cover`.
+- `game/PoseCovers` (new, every game): while `arm_ik::FirstPerson()`, every `Engine.SkelControlLookAt` on the player's tree is
+  covered (re-found every 2 s). Found on ME2 and ME3: five `BioPawnLookAtController`s (`Eye_Right`, `Eye_Left`, `Head`, `Neck`,
+  and `Chest`; ME1 the same five), all at strength 1.0 while the player stood in first person (`last 5.00` in the heartbeat). The game's own
+  look logic and everyone else's looks are untouched. `mevr pose covers [lookat|steps] [on|off|auto]`; heartbeat `pose covers:`.
+- **ME1** (commit `89ef282e`, the bug against the rule): the same owner on ME1 (before, LE1 was gated off in the first commit).
+- Not measured: research/72's trace near people (the chest's yaw against `Root` under 2 degrees). The heartbeat proves the
+  strengths were 1.0 and composed 0; the look of it is the headset's.
+
+### 8.4 Item 4: the sequels' explore start, stop and skid steps
+
+- ME2's tree (`mevr animtree` in `20261118-133454-007-LE2-au6-me2`): `BioAnimNodeLocomotion 'ExploreLocomotion'`, children
+  `Idle Start Moving Stop SkidTurn PoseHolder`; ME3 has the same class (one node found). `game/PoseCovers` covers each such node
+  with Start and SkidTurn's weight on Moving and Stop's on Idle whenever `combat_stance::StartStepsActive()` (UpdateStartSteps
+  refuses their root motion: VR on foot, `[Hands] startStopAnims = 0`). The run's and the idle's children compose at their last
+  ticked frame while the start or stop plays (a still frame, not the step).
+- ME3, four pushes and let-gos replayed (`make-walk-recording.py --plan stand:2,forward:0.8,stand:1.5,back:0.8,...`): `steps on (1
+  found) ... 513 covered`, 0 kept the call's, 0 rejected; `movement: response:` unchanged (`speed 0, 389, 388 ...`: the root
+  motion lever still answers, the pawn starts at once). **Not seen by eye**: a leg trace or snapshot at a push is left.
+
+### 8.5 Item 5: ME2's cutscene stand-in
+
+- Tali's reintroduction (`convo-tali-230435`, moment 8; and moment 4 by hand): the records list one Shepard, his pawn hidden by
+  the moment's rule at the world's origin; no other actor of the cutscene is a pawn the records see. In the snapshots of the moment
+  (`2026-11-20_23-05-09-500` to `23-05-18-058`, with FPC2's `01-27-09` to `01-27-17`) nobody in Shepard's armour is drawn in the
+  player's view. **No hide built.** Where the `PC_` actor stands (or whether it exists in LE2's cut) is still [verify] by a dump of
+  the cutscene's actors while it plays (`mevr instances Engine.SkeletalMeshActor` during the first 13 s; two refires after a
+  reload started nothing).
+- The moment's records name `hands-off-controllers` (2.98 m) and `look-at-body` while the view stands apart from his hidden pawn:
+  FPC7's apart case, not new.
+
+### 8.6 Item 6: Kasumi's bar's first frame (ME2)
+
+- Before: the matinee's first frame leaned him over the bar and the body stayed there (ACT2's `21-54-33-727-left.png`: his back
+  1.2 m ahead), because the sequels' slide was capped at the on-foot 0.75 m.
+- Now (8.2's unlimited slide): `arm IK: first write, torso ... body shift 98.7 units` 10 ms after the moment began, `the view 1.41 m
+  from where the game put Shepard, body slid 1.41 m; Shepard's head 0.09 m from the head's pivot`; the records 0.10-0.15 m after the
+  first; 0 findings. The summary's `at most 1.23 m` is the first tick only, read before arm IK's first write (the pose the engine
+  composed that tick). Snapshot `2026-11-20_22-59-53-511-left.png`.
+
+### 8.7 ME1
+
+- Commits: `cb9a6ae8` (the legs in a rejoined moment), `89ef282e` (the look-at chain). The other commits change no LE1 behaviour.
+- Objects (LE1 mod, against the lane's base build of 5254169f, non-debug sections): 208 identical; `ArmIk`, `BonePose`,
+  `ConsoleRequest`, `Mod`, `ReflectCheck`, core and game `ConversationWorld` differ by this lane's code; `PoseCovers` new;
+  `BodyFollow` and `CombatStance` identical.
+- The regression set (`tools/conversation-audit.ps1 -IgnoreSlot`, once after the batch): 16 scenes (session `%LOCALAPPDATA%\MEVR\sessions\2026-11-20_23-06-02-audit`, ASI 0.4.0+89ef282e33: both ME1 commits in), 3 findings, 3 against the baseline: Liara's intro moment `Shepard's head from the eyes None -> 0.09 m` (a value measured where the baseline had none: his head with the eyes), Zabaleta `squad-behind` (Tali behind the player 33.6 s in, after the wander) and Girard `looks at his body 0 -> 1`. **Run again alone** (`-Only sta20_zabaleta_dlg,sta30_girard_dlg`): 0 findings, 0 regressions, so those two were run-to-run variance. Logs: `arm IK: the legs stand under the player by leg IK in a held scene (weight 1.00, the view with him)` and `pose covers: the player's look-at chain: 5 found` (`Eye_Right`, `Eye_Left`, `Head`, `Neck`, `Chest`), all covered at 1.0 each. The baseline was not rewritten (the owner's knowledge: section 4 item 2).
+
+### 8.8 Left
+
+- The legs' and the steps' look by eye (a snapshot looking down at a push; a leg trace) and `player.feetFromHipsM`.
+- The look-at chain's measure near people (research/72's trace).
+- ME2's stand-in actor itself (8.5).
+- Moments this lane: ME3 1 held (the drink; the first fire after the ride started nothing), 0 to the 3D screen; ME2 5 held (Kasumi's
+  walk to the bar and 2 drinks, Tali's reintroduction twice, once by hand), 0 to the 3D screen.
