@@ -618,3 +618,21 @@ regression set ran once after it (section 9.8).
 - `authored-motion` is severity 2, not ABSOLUTE yet: it needs a set's run with the base on to show it never fires on our own solves.
 - The look in the headset (notes/headset-checklist.md section 2's first line).
 - `exploreStance`'s upper body is superseded by the base; the setting stays (off) until the owner's headset look.
+
+### 9.8 ME1's regression set, once after the batch (base on by default)
+
+`tools/conversation-audit.ps1 -IgnoreSlot` (build-mono with commit 5beb4874; session `%LOCALAPPDATA%\MEVR\sessions\
+2026-11-21_01-30-17-audit`): the base learned file loaded at the first scene (`saved ...LE1-BIOG_HMM_ARM_MED_R.MEDb...pose`) and
+applied on every tick after it. 16 scenes, 5 findings, 6 "regressions" against the baseline (not rewritten):
+
+- `authored-motion` in `sta30_girard_dlg` (the chest 2.3 units against the head over the settled records) and `sta20_zabaleta_dlg`
+  (1.2 units): new, since the rule is new. The base was applied throughout, the eyes and the controllers still in the records; the
+  chest's x and z wander 1-2 units from line to line. **Cause not found**: not the walk (the eyes don't move), not a learning gap.
+  Candidates to check next: a record taken in a tick whose pose the writer didn't write (the hands JSON reads the drawn
+  `SpaceBases` in the mod's tick), or a bone between the top of the spine and the head that the base's groups leave to something
+  else in a held conversation. ME3's held drink, for comparison: the chest still to 0.01 units under the base, 10.4 units without.
+- `squad-behind` in Zabaleta and `looks at his body 0 -> 1` in Girard: both in NAS1's run of 2026-11-20 too and gone on its rerun
+  (run-to-run variance, section 8.7).
+- `moment_CD_LAV70_06_Liara_Intro`: `Shepard's head from the eyes None -> 0.1 m` (a value where the baseline had none: NAS1's).
+- `lav70_asariscientist_dlg`: faces off the eyes, median 13 -> 20 degrees (people's faces; the base doesn't move people).
+- `face-off-you` in Benezia (88 degrees) and Udina at the Spectre induction (77, staged: minor): the baseline's own.
