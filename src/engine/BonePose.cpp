@@ -443,6 +443,13 @@ bool TakeRequest(Mesh const* self, Request& copy) {
         copy.contact.enabled = gRequest.contact.enabled;
         copy.contact.capsules.assign(gRequest.contact.capsules.begin(), gRequest.contact.capsules.end());
         copy.contact.handRadius = gRequest.contact.handRadius;
+        // The base pose (research/76 Phase 2): assign() keeps the writer's thread-local buffers.
+        copy.basePose.enabled = gRequest.basePose.enabled;
+        copy.basePose.groups.assign(gRequest.basePose.groups.begin(), gRequest.basePose.groups.end());
+        copy.basePose.base.relative.assign(gRequest.basePose.base.relative.begin(), gRequest.basePose.base.relative.end());
+        copy.basePose.base.valid.assign(gRequest.basePose.base.valid.begin(), gRequest.basePose.base.valid.end());
+        copy.basePose.weights = gRequest.basePose.weights;
+        copy.basePose.capture = gRequest.basePose.capture;
         copy.contact.hands = gRequest.contact.hands;
     }
     ReleaseSRWLockShared(&gRequestLock);

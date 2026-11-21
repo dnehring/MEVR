@@ -3,6 +3,7 @@
 #include "game/ArmIk.hpp"
 #include "game/CameraProbe.hpp"
 #include "game/CameraShake.hpp"
+#include "game/BodyBase.hpp"
 #include "game/BodyProbe.hpp"
 #include "game/ConversationWorld.hpp"
 #include "game/SequelConversationWorld.hpp"
@@ -2192,6 +2193,7 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
     // game camera against the pawn tick by tick (`mevr camera trace <seconds> [label]`): ME2's lines (lane FP3, 2026-11-17).
     if (verb == "cover") { std::string rest; std::getline(words, rest); return vr_cover::Console(rest); }
     if (verb == "camera") { std::string rest; std::getline(words, rest); return camera_probe::Command(rest); }
+    if (verb == "body") { std::string sub, rest; words >> sub; std::getline(words, rest); if (sub == "base") return body_base::Command(rest); }  // research/76 Phase 2
     if (verb == "weapon") { std::string which; words >> which; return holsters::DrawByName(which); }  // a carried weapon by family
     if (verb == "animtree") { std::string rest; std::getline(words, rest); return combat_stance::DumpAnimTree(rest.empty() ? rest : rest.substr(1)); }
     if (verb == "give") return Give(pc, words);  // a test fixture's weapon (Engine.Pawn.CreateInventory)
@@ -2262,6 +2264,7 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
         std::getline(words, rest);
         return camera_probe::Command(rest);  // `mevr camera trace <seconds> [label]` (M3: the skeleton audit on ME2)
     }
+    if (verb == "body") { std::string sub, rest; words >> sub; std::getline(words, rest); if (sub == "base") return body_base::Command(rest); }  // research/76 Phase 2
     if (verb == "contact") {
         std::string rest;
         std::getline(words, rest);

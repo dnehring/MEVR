@@ -302,6 +302,24 @@ It keeps every root motion: the vault's steps, the roll, the melee lunge [verify
   - (a) The base's arms at the sides. Recommended.
   - (b) The body hidden.
 
+### 6.1 The owner's answers (2026-11-21, "All recommendations")
+
+- **Assumption 1 (A):** FPC8's scene hands are superseded; a hand gesture a scene needs becomes a scene action (T54).
+- **Assumption 2 (B):** a still pose held under the player's tracking counts as the player's body, not as an animation.
+- **Q1 (a)**, then **held** the same day (the owner, through the coordinator: "I don't know what that's going to look like if I'm
+  not using the same walking cadence"): while the pawn moves, the legs stay exactly as they are today; the base pose is built so
+  that the legs below the hips can later come from another source (the game's cycle, a procedural step driven by the body's
+  ground speed, or standing legs) behind one switch (`[Body] baseMovingLegs`, section 9.2).
+- **Q2 (a):** a seat is a place: one move down under a dip, a still seated lower body, the player's arms and head.
+- **Q3 (a):** the base body through ME2's vault and ME3's ladders, legs tucked, the view level, the root motion and the end
+  notify still the game's; ME3's roll from A refused on foot in VR (as cover snapping is); heavy melee stays opt-in.
+- **Q4 (a):** held scenes where someone acts on him (the census's `other-actor` kind) go to the 3D screen by a rule from the census
+  kind; on foot a knockdown hides the body below the shoulders under a dip, with a haptic.
+- **Q5 (a):** a scene action's B or timeout is the owner's "the scene at once" (lane ACT2 built it).
+- **Q6 (a):** no tracked controllers: the base pose's arms at the sides.
+- Scene actions: the glass stays on the bar's edge and the player steps up to it (nothing moves the player); a refused drink still
+  counts (the matinee's own end).
+
 ## 7. [verify]
 
 - How much of an additive (the run's bob, a draw's bend) survives today's torso solve, measured with the still-player trace (section 3.4) before phase 2. That number decides how much phase 2 is worth on foot.
@@ -413,3 +431,102 @@ regression set (8.7).
 - ME2's stand-in actor itself (8.5).
 - Moments this lane: ME3 1 held (the drink; the first fire after the ride started nothing), 0 to the 3D screen; ME2 5 held (Kasumi's
   walk to the bar and 2 drinks, Tali's reintroduction twice, once by hand), 0 to the 3D screen.
+
+## 9. Phase 2, built (lane NAS2, 2026-11-21)
+
+Items 7, 8 and 13's tools are built for every game, item 11's C2 (Q6) too; item 9's ARDY source is wired (`[Body] baseClip`)
+with the learned frame as the source in use; item 10 is the learned grip per weapon. `[Body] basePose` is **off by default**
+until section 9.6's verdict. Each part below says how to run it again.
+
+### 9.1 The core: `core/ik/BasePose` (MIT, `tests/BasePoseTests.cpp`)
+
+- `Classify(Skeleton)` groups the bones by structure: `Root` (the body's root, game/ArmIk's `body`: LE1's `Root`), `Hips`
+  (between it and the hips: `Pelvis`), `Legs` (each hip's subtree, `ik::FindLegChain`), `Arms` (each upper arm down to the
+  hand), `Grip` (below the hand bones, and `Prop*`, `LHIK`, `RHIK` wherever they hang), `Upper` (everything else of the body:
+  spine, collars, neck, head, face). `None`: the kept bones themselves (`God`, `Camera`) and everything outside `Root`'s subtree.
+  ME2's Shepard (`HMM_ARM_CTHk_MDL` and the composite body): 110 bones: root 1, hips 1, legs 10, upper 42, arms 14, grip 33,
+  untouched 9.
+- `Apply(pose, parents, groups, base, weights, up)`: each grouped bone's transform in its parent's frame blended from the
+  animated one toward the base's by its group's weight (`upper` for Upper and Arms; `legs` for Root's rotation, Hips and Legs;
+  `grip`), composed onto its parent as posed, parents first; `Root` keeps its animated place; with `legs` above 0 the body's
+  subtree moves along `up` so its lowest bone sits where the animated pose's lowest bone was (the feet on the animated floor: a
+  crouch's lowered `Root` under the base's straight legs is lifted, and the torso's crouch lift then brings the body down to the
+  player's head with the planted legs bent).
+- `LegsWeight(groundSpeed, MovingLegs)`: 1 under 15 u/s, 0 over 60 (ME1's TrackViewSpeed numbers), eased 4 a second, with
+  `MovingLegs::Animation`; always 1 with `MovingLegs::Base`. **The one switch for the legs while the stick walks him** (the owner
+  held Q1 on 2026-11-21): `[Body] baseMovingLegs = animation` (the default: the legs exactly as before the base, the game's
+  cycle) or `base` (the base's standing legs sliding with the pawn, Q1 (c)). A procedural step or an ARDY gait (Q1 (b)) is one
+  more `MovingLegs` value: the engine stage only needs those legs' transforms in their parents' frames per call (a second `Base`
+  for the Legs and Hips groups, sampled per tick by the mod).
+- Tests: the run's chest against the head through `Apply` and `PoseTorso` moves 0.00 units with the base and 2.28 without
+  (`MEVR_BASE_POSE_REPORT=1` prints it); God, Camera and Root bit for bit; with the legs' weight 0 the legs are the input; the
+  crouch's floor shift; the grip's weight 0 keeps `Prop01` in the hand as animated; Format/Parse round trip; the groups.
+
+### 9.2 The writer stage and the readers (`engine/BonePose`)
+
+- `Request::basePose` (`enabled`, `groups`, `base`, `weights`, `capture`), copied by `TakeRequest` (gotcha
+  `bone-pose-request-field-not-copied`: the first run learned nothing until it was).
+- Order in `Write`: the animated pose sampled (`AnimatedPose()` new, `AnimatedHead()`, `AnimatedHands()`, `UnscaledBody()`), the
+  capture for learning (`LatestBaseCapture()`), the goals' step (GoalFrame), **the base**, then the torso, the scene's hands (they
+  read the pre-base copy), the arms, the legs, the fingers and the body's scale as before. `LatestBase()` gives the last result.
+- **The readers of "his animated" bones** (section 3.2 step 1) all go through those samples, taken before the base: the anchor
+  (`hand_targets` from `AnimatedHead`), `arm_ik::AnimatedHeadComponent` and through it `MarkHeadOf` (ME1) and
+  `ShepardSceneHead` (sequels), VR cover's `JudgingEyes` (game/VrCover), the seat rule (`PlayerSeated`, `StepSeat` from
+  `MarkHeadOf`; the sequels' `cw::StepSeat` from the same head), body scale's standing reference (`UnscaledBody`), the scene's
+  hands (the writer's pre-base copy). No reader was found that takes the player's drawn `SpaceBases` for an animated place (grep
+  `SpaceBases(` and `BoneLocation(` under src/game: the others read drawn bones on purpose: the gun, the HUD's wrist, hand contact's
+  other people, the records' drawn hands).
+- The records' `player.hands` (arm_ik::HandsJson, ME1's and the sequels' records and the snapshot's `hands`) carry `chestInHead`
+  (the drawn top of the spine in the drawn head bone's frame, units) and `gripsInHead` (both controllers' grips in the head's axes,
+  metres), for the scene audit's rule.
+
+### 9.3 The mod: `game/BodyBase` (every game)
+
+- Learning: while arm IK drives first person on foot, standing still (under 5 u/s), holstered, not crouched, outside a held
+  scene and the menus, the writer captures each call's animated pose (each bone in its parent's frame); `ik::StillPose` (10 calls
+  within 0.3 units and 1.5 degrees on the spine, arm and leg chains; else again after 3 s) takes the frame. Saved to
+  `%LOCALAPPDATA%\MEVR\body-base\<GAME>-<package.mesh>.pose` (one line per bone: name, translation, rotation, scale), read back
+  at the next load; a mesh the game builds at run time (`Transient.` names) is learned each run. ME2 learned in 0.2 s of the first
+  still stand. Log `body base: Shepard's body posed from its base pose (learned from the idle, 10 frames still: <mesh>)`.
+- Item 9's ARDY source: `[Body] baseClip = <clip>` (a tools/motion clip folder name or a `.mevrclip.json`): its first frame's local
+  rotations replace the mapped bones' over the learned frame (the game's bone lengths kept). **No clip was generated in this lane**
+  (a neutral stand needs Shepard's skeleton per game first: `ardy-clip.py skeleton --game LE2 --package <his body's package>
+  --mesh <his body mesh>`, then `generate --name stand-neutral --prompt "a man stands still, relaxed, arms at his sides"
+  --duration 3`, `retarget --name stand-neutral --clip-name stand-neutral-me2 --skeleton <mesh> --loop none`): the learned frame is
+  the source in use.
+- Item 10, the weapon drawn: the Grip group (fingers, `Prop01`, `LHIK`, `RHIK`) learned per weapon key the same way while standing
+  still with it drawn (`body base: the grip for weapon 0x... learned (33 bones held in the hand)`); until then the animation's grip
+  (weight 0). The upper body with a weapon drawn is the base's, so `exploreStance`'s upper body is superseded while the base is on
+  (`exploreStance` stays off by default; not removed).
+- Item 11's C2 (Q6 (a)): no hand targets in first person with the base on: the torso under the view, the arms `Off`, the base's
+  arms at the sides (status "no hand targets: the torso under the view, the base pose's arms at the sides"). **C1 is not built**
+  (the anchor still hands the body back to the animation in third person): with the base on, an authored move still carries the
+  animated head away and the anchor still decides.
+- Console (every game): `mevr body base [on|off|auto|status|relearn|legs animation|base]`; heartbeat `body base: applied (N of N
+  ticks applied), legs weight, speed, written, bones, floor shift`; snapshot `"mod"."bodyBase"`.
+
+### 9.4 The measure
+
+- `python tools/skeleton-audit.py --still <trace.csv ...>`: each traced bone's extent against the drawn `Head` over a still
+  player's trace (`mevr camera trace <s> <label>` under a replayed `make-walk-recording.py --plan stand:600`); limits 0.5 cm for the
+  spine, collars and neck, 1 cm for the hips and ankles while standing; with the pawn moving only the upper body is judged. Exit 1
+  on a breach.
+- `tools/scene_audit.py`'s `authored-motion` (severity 2, live wherever records are written): over the settled records whose
+  `gripsInHead` stay within 2 cm, the drawn chest's extent against the drawn head above 0.5 units. Tests in
+  `tests/SceneAuditTests.py`. Not ABSOLUTE while the base is off by default.
+
+### 9.5 Runs on the fake headset
+
+**ME2**, on foot (session `%LOCALAPPDATA%\MEVR\sessions\20261121-004345-792-LE2-nas2-le2`, Save 4, Freedom's Progress; a still
+replay, `mevr body base on|off`, `mevr camera trace`; traces `camera-trace-2026-11-21_00-5*-base*.csv`):
+
+| stretch | Chest2 vs Head | ankles vs Head | verdict |
+|---|---|---|---|
+| standing, base on | 0.01 cm | 0.01 cm | no authored motion |
+| standing, base off (the broken run) | 8.57 cm | 32-38 cm (a fidget) | authored |
+| pistol drawn, standing, base on (grip learned) | 0.00 cm | 0.01 cm | no authored motion |
+| shots every 1.5 s, base on | 0.79 cm (0.29 against the pelvis) | 1.07 cm | over, by our solves: the whole body moves 1.08 cm against the head rigidly (the gun kick's hand goal shrugs the collars, 0.54, and leans the torso), no animated bone |
+| shots, base off | 7.11 cm (4.11 against the pelvis) | 13.3 cm | authored |
+
+The replayed stick walk didn't move the pawn in that run (0 u/s in the walk trace): walking was not measured on ME2. The
+snapshots of that spot are too dark to judge a pose (`2026-11-21_00-56-57-176`, `00-57-14-274` looking down, `00-58-49-043` drawn).
