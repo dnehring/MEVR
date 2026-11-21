@@ -2027,7 +2027,7 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
             EnsureCallFunctionHook();  // the climb/mantle custom action's script calls (game/traversal)
             game::traversal::Tick(deltaSeconds, TraversalLink());
         }
-        // A knockdown on foot hides the body under a dip (research/76 section 9.2): after traversal, whose cue its dip overrides.
+        // A knockdown on foot hides the body under a dip (research/76 section 10.2): after traversal, whose cue its dip overrides.
         {
             game::knockdown::Link knock;
             mevr::game::traversal::Link const tl = TraversalLink();

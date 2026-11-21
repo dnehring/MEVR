@@ -4740,7 +4740,7 @@ void CheckPoseCovers() {
 #endif
 }
 
-// game/Knockdown and game/ActedOn (lane NAS3, research/76 section 9, every game): what knocks the player down, the body's hide,
+// game/Knockdown and game/ActedOn (lane NAS3, research/76 section 10, every game): what knocks the player down, the body's hide,
 // the test's ragdoll and custom action, and the playing matinees the acted-on table is asked about.
 void CheckKnockdown() {
     CheckField("Engine.Actor", "Physics", SDK_FIELD(AActor, Physics));

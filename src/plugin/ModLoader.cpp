@@ -318,7 +318,7 @@ void ForgetRendererModState() {
     renderer::SetModHandAim(false);
     vr::aim_ray::Reset();
     xr_host::ForgetHaptics();
-    traversal_cue::Forget();  // every Halcyon host draws its blink (LE1's: a knockdown's dip, research/76 section 9.2)
+    traversal_cue::Forget();  // every Halcyon host draws its blink (LE1's: a knockdown's dip, research/76 section 10.2)
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     vr::scope_capture::Reset();  // the scope's picture goes back to the eye copy (LE1's: ForgetLe1ModState)
 #endif

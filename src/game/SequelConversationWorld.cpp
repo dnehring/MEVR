@@ -2279,7 +2279,7 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
         }
         switch (!gM.provisional ? cw::Provisional::Wait : cw::StepProvisional(TrackMovedLately(pawn, 300), cameraOfItsOwn, sinceS)) {
         case cw::Provisional::Moment:
-            // Someone acts on him in it (the acted-on table, research/76 section 9): not held, the 3D screen.
+            // Someone acts on him in it (the acted-on table, research/76 section 10): not held, the 3D screen.
             if (std::string const acted = acted_on::PlayingMatinee(kGameNumber); !acted.empty()) {
                 ++gActedOnMoments;
                 log::Info("conversation world: moment {}: someone acts on Shepard in this cutscene ({}: the acted-on table, the census's "
@@ -2623,7 +2623,7 @@ void Tick(conversation_world::Link const& link) {
         std::string const name = ue3::runtime::FullName(ConversationData(conversation));
         bool const noPlace = cw::NoPlaceForPlayer(name, kGameNumber);
         // Someone acts on him in one of its lines (the census's other-actor kind): the whole conversation on the 3D screen, since
-        // its lines can't switch one by one without a flash (research/76 section 9.1).
+        // its lines can't switch one by one without a flash (research/76 section 10.1).
         bool const actedOn = !noPlace && acted_on::On() && cw::OthersActOnPlayer(name, kGameNumber);
         gC.curated = cw::IsCuratedWalk(name, gSettings.curated);
         if (noPlace) {

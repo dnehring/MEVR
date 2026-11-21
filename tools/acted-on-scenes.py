@@ -9,7 +9,7 @@ README.md "Hands census"), classifies each scene with tools/hands-census.py's ru
 get-up), at any confidence the census gives (it gives none of them low). Two lists per game:
 
   - the conversations with at least one such line (cw::OthersActOnPlayer): a conversation's lines can't go to the 3D screen one by
-    one without a flash, so the whole conversation goes (research/76 section 9.1);
+    one without a flash, so the whole conversation goes (research/76 section 10.1);
   - the level matinees of that kind (cw::MatineeActsOnPlayer): the package and the matinee's path, as the scene actions' table.
 
   python tools/acted-on-scenes.py table scratch/hands-census/le1.jsonl scratch/hands-census/le2.jsonl scratch/hands-census/le3.jsonl [--write]

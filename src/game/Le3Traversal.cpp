@@ -478,7 +478,7 @@ bool OnRollAsked(ue3::Object*, ue3::Function* function, ue3::Function* caller, s
     ++gRollsRefused;
     if (now - gRollRefusedLogMs > 2000) {
         gRollRefusedLogMs = now;
-        log::Info("traversal LE3: refused the game's {} from {} (A on foot in VR: no roll, as no cover snap; research/76 section 9.3), "
+        log::Info("traversal LE3: refused the game's {} from {} (A on foot in VR: no roll, as no cover snap; research/76 section 10.3), "
                   "{} so far", ue3::runtime::Get().NameText(function), ue3::runtime::Get().NameText(caller), gRollsRefused);
     }
     return true;

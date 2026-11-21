@@ -238,7 +238,7 @@ ue3::FieldRef gConvCameraNear{"SFXGame.BioCameraBehaviorConversation", "m_fNearP
 ue3::FieldRef gConvCameraFov{"SFXGame.BioCameraBehaviorConversation", "CAMERA_FOV"};
 
 // ---- Settings ([Cinematics] in LE1MEVR.ini, read every second) -----------------------------------------------------------------
-// The scenes where someone acts on Shepard (the acted-on table, cw::OthersActOnPlayer / MatineeActsOnPlayer; research/76 section 9):
+// The scenes where someone acts on Shepard (the acted-on table, cw::OthersActOnPlayer / MatineeActsOnPlayer; research/76 section 10):
 // this session's counts, and a cutscene declined for the screen until its cinematic mode ends.
 unsigned gActedOnConversations = 0;
 unsigned gActedOnMoments = 0;
