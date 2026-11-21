@@ -256,3 +256,25 @@ Pass 2, in a fresh launch:
   `LE2MEVR.ini`/`LE3MEVR.ini` over the owner's shared settings (11:21-12:01). Restored from the 11:13 backup; the tool now
   names the folder `$script:SessionGameDir` and skips a destination it can't build (a9118e6d). Pass 3 ran on the broken file
   (none of the owner's keys), pass 4 on the restored one.
+
+**The depth layer on and off (2026-11-21 12:35-12:45, idle machine, main `3137a253`, the owner's settings; one launch each,
+since `[Stereo] submitDepth` is read when the OpenXR instance is made).** With it on every frame carried depth (`depth layer:
+1393 of 1393 frames with depth in 10 s`); off, none. Median / p90 ms:
+
+| Spot, depth | CPU | Game | Render | GPU | GPU: left eye | GPU: copies and quads |
+|---|---|---|---|---|---|---|
+| Chora's Den, on | 3.04 / 3.86 | 4.44 | 2.79 | 6.75 / 7.19 | 3.37 | 3.11 |
+| Chora's Den, on (repeat) | 3.05 / 3.80 | 4.47 | 2.80 | 6.73 / 7.18 | 3.36 | 3.10 |
+| Chora's Den, off | 2.97 / 3.80 | 4.41 | 2.73 | 6.70 / 7.14 | 3.28 | 3.18 |
+| Chora's Den, off (repeat) | 3.00 / 3.89 | 4.40 | 2.73 | 6.69 / 7.13 | 3.30 | 3.16 |
+| Wards market, on | 2.56 / 3.55 | 2.27 | 2.28 | 6.98 / 7.17 | 2.94 | 3.60 |
+| Wards market, off | 2.50 / 3.49 | 2.24 | 2.21 | 6.97 / 7.13 | 2.89 | 3.70 |
+
+- **On the fake headset the depth layer costs nothing measurable** on any thread or the GPU. Two things this can't see: the
+  copies scale with the eye images (1912x1952 here, the PS VR2's 2824x2880, about twice the pixels; research/78's lane
+  measured about 0.4 ms at headset size), and whatever SteamVR's compositor does with the depth (reprojection, motion
+  smoothing) runs in its own process, which the null driver doesn't do and no probe here sees. Those need the headset.
+- **The GPU's rise since 2026-11-03 is a fixed 3.1-3.7 ms after `xrBeginFrame`** ("copies and quads": Halcyon's eye copies into
+  the swapchain, the colour and upscale passes, our quads), the same at both spots, paused or not, depth on or off; those steps
+  take about 0.8 ms of render thread, so the cost is on the GPU. Not broken down yet (the next A/Bs: `[Upscale] method`,
+  `[Colour] profile`, the quads).
