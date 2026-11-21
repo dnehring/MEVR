@@ -361,7 +361,7 @@ regression set (8.7).
   during the call stops that owner for good (`TICKED INSIDE` in the heartbeat; never seen). SEH, journalled `BonePose.cover`.
 - `game/PoseCovers` (new, every game): while `arm_ik::FirstPerson()`, every `Engine.SkelControlLookAt` on the player's tree is
   covered (re-found every 2 s). Found on ME2 and ME3: five `BioPawnLookAtController`s (`Eye_Right`, `Eye_Left`, `Head`, `Neck`,
-  and a fifth), all at strength 1.0 while the player stood in first person (`last 5.00` in the heartbeat). The game's own
+  and `Chest`; ME1 the same five), all at strength 1.0 while the player stood in first person (`last 5.00` in the heartbeat). The game's own
   look logic and everyone else's looks are untouched. `mevr pose covers [lookat|steps] [on|off|auto]`; heartbeat `pose covers:`.
 - **ME1** (commit `89ef282e`, the bug against the rule): the same owner on ME1 (before, LE1 was gated off in the first commit).
 - Not measured: research/72's trace near people (the chest's yaw against `Root` under 2 degrees). The heartbeat proves the
@@ -404,7 +404,7 @@ regression set (8.7).
 - Objects (LE1 mod, against the lane's base build of 5254169f, non-debug sections): 208 identical; `ArmIk`, `BonePose`,
   `ConsoleRequest`, `Mod`, `ReflectCheck`, core and game `ConversationWorld` differ by this lane's code; `PoseCovers` new;
   `BodyFollow` and `CombatStance` identical.
-- The regression set (`tools/conversation-audit.ps1 -IgnoreSlot`, once after the batch): RESULT.
+- The regression set (`tools/conversation-audit.ps1 -IgnoreSlot`, once after the batch): 16 scenes (session `%LOCALAPPDATA%\MEVR\sessions\2026-11-20_23-06-02-audit`, ASI 0.4.0+89ef282e33: both ME1 commits in), 3 findings, 3 against the baseline: Liara's intro moment `Shepard's head from the eyes None -> 0.09 m` (a value measured where the baseline had none: his head with the eyes), Zabaleta `squad-behind` (Tali behind the player 33.6 s in, after the wander) and Girard `looks at his body 0 -> 1`. **Run again alone** (`-Only sta20_zabaleta_dlg,sta30_girard_dlg`): 0 findings, 0 regressions, so those two were run-to-run variance. Logs: `arm IK: the legs stand under the player by leg IK in a held scene (weight 1.00, the view with him)` and `pose covers: the player's look-at chain: 5 found` (`Eye_Right`, `Eye_Left`, `Head`, `Neck`, `Chest`), all covered at 1.0 each. The baseline was not rewritten (the owner's knowledge: section 4 item 2).
 
 ### 8.8 Left
 
