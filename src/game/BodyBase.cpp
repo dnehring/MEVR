@@ -408,7 +408,7 @@ bool On() {
 }
 
 bool TraversalBody() {
-    return g.traversalOn && On() && traversal::Moving();
+    return g.traversalOn && On() && traversal::FloorMoving();  // a vault, a climb, a ladder: not ME3's rolls
 }
 
 bool SteppingWanted() {

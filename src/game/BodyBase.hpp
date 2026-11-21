@@ -82,8 +82,8 @@ void FillSteps(engine::bone_pose::Request& request, StepInputs const& in);
 // The switch is `steps` and the base is on (the request will be stepped once the base applies).
 bool SteppingWanted();
 
-// A native traversal move runs (game/traversal Moving(): ME2's vault, ME3's ladders and climbs) and the base carries the body
-// through it (research/76 Q3 (a), section 11.4): first person under the level view whatever his animated head does, the base's
+// A native traversal move runs (game/traversal FloorMoving(): ME2's vault and climb, ME3's ladders and climbs, not its rolls)
+// and the base carries the body through it (research/76 Q3 (a), section 11.4): first person under the level view whatever his animated head does, the base's
 // legs tucked by leg IK toward the pawn's floor, the move's root motion and its end the game's. `mevr body base traversal off`: the
 // broken run (the animation's body, handed over by the anchor) for the session.
 bool TraversalBody();
