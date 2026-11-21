@@ -644,3 +644,10 @@ that a run can answer came out the good way:
 
 Not yet: a run with tracked hands (`make-walk-recording.py --plan stand:900 --hands view --grip`), a wheel or conversation (0
 frames and 0 copies expected), ME2's party pass and retries under load (the latch), and the owner's headset. ME3 is section 8.2.
+
+**ME2 with tracked hands** (same day, 13:04; `make-walk-recording.py --plan stand:900 --hands view --grip` replayed with
+`-Inputs`; session `...-LE2-depthhands`, restored with 0 differences): Shepard's two hands and forearms and the held pistol
+are in the submitted depth, nearest and brightest, their silhouettes the colour's (fingers, the gun's slide); both eyes
+`best shift (0, 0)` on all four snapshots (49,700 and 51,900 depth edges). Our quads (the wrist status ring, the squad
+portraits, the ammo panel, the sight ring) are separate layers and rightly not in it. The hands come in with the world copy
+(the foreground drew nothing here too).
