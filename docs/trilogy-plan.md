@@ -56,6 +56,7 @@ Each rule has who decided it, when, and where it was said. "The continuation pla
 | 32 | **Everything consistent.** "Ideally I want everything consistent. Me3 I'd prefer other elements stay open if it helps with immersion." A per-game difference in behaviour needs a reason the game forces; our menu treats the game's layers the same on every game, and our own quads stay hidden under it on all three (the owner, 2026-11-16, question 10). | the owner, 2026-11-16 | research/trilogy-seams.md "ME3 as ME1", "One recenter rule" |
 | 30 | **Sights on the sequels use ME1's systems for now** ("sight details can use me1's systems for now"): ME1's dot, holo, scope, ADS, assist and convergence, each game's names behind the adapter; per-model optic profiles wait for measured numbers. | the owner, 2026-11-16 | the owner's answers of 2026-11-16; T24 |
 | 31 | **The trigger never draws a holstered weapon, on any game** ("trigger draw a holstered weapon? No, none of the games should do that."): only a grab at a holster draws (ME1's `[Holsters] onlyHolstersDraw`). | the owner, 2026-11-16 | the owner's answers of 2026-11-16; T25 |
+| 33 | **No authored Shepard in first person.** "it will be strange to ever have Shepard's animation ever take place. This is a rule"; then "my rule about playing Shepard animations while in first person is a general rule." The body the player sees and is does what the player does (head, controllers, the body follower, the stick walk); the game's animation may still tick underneath for its notifies and root motion. The audit and the plan: T55, [research/76](../research/76-no-authored-shepard.md). | the owner, 2026-11-20 night | the scene actions lane (research/75) |
 
 ### How the work is done
 
@@ -1189,6 +1190,25 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Left:** the headset (notes/headset-checklist.md); ME2's Kasumi bar in the game; the other kinds (press, take, give, salute,
   handshake: research/75 section 5); conversation lines (a line's pause unproven).
 
+#### T55 No authored Shepard in first person: the player's base pose (rule 33)
+- **State:** LE1 audited · LE2 audited · LE3 audited (nothing built; lane AUD1, 2026-11-20, offline)
+- **Lives in:** [research/76](../research/76-no-authored-shepard.md) (the audit table: 28 places; ME1 22, ME2 25, ME3 25);
+  to build: core `core/ik/BasePose` (a still pose per skeleton and mesh, applied under the existing solvers), the writer
+  stage `BasePose` and a published `AnimatedPose` in `engine/BonePose`, `[Body] basePose`, `mevr body base`; Phase 1's
+  edits in `game/SequelConversationWorld` (the arms), `game/ArmIk`/`game/BodyFollow` (the legs stand in every held scene,
+  every game), the player's look-at chain, the sequels' start and stop steps.
+- **Why:** rule 33. Arm IK owns the arms on every game; what the player still sees authored is between the hands and the
+  floor (the idle's foot slide, the run's bob, the combat stance and the draw, fire, cast, reload and melee additives, the
+  legs in every scene) and, in the sequels' held moments, the arms themselves (FPC8's `ik::scene_hands`).
+- **Order:** research/76 section 4: Phase 1 (cheap, the rule's own: the sequels' moments' arms the controllers', the legs
+  standing in scenes, the look-at chain, the sequels' start steps, ME2's cutscene stand-in [verify], scene actions' cancel
+  after question Q5) · Phase 2 (the base pose, its readers, the measure `skeleton-audit.py --still` and the scene audit's
+  `authored-motion`) · Phase 3 (after the owner's answers: the walking legs, seats, whole-body traversal, what others do to
+  him, no controllers).
+- **Waits for:** the owner's answers below (Q1-Q6, assumptions 1-2) for Phase 3; nothing for Phases 1 and 2. Lane ACT2 owns
+  `src/game/SceneAction*` (Q5's change is theirs).
+- **Who:** nobody yet.
+
 ### Closed (checks only)
 
 | ledger row | what | state |
@@ -1298,6 +1318,24 @@ about stutter or pacing in a real headset.
 ## Open owner questions
 
 Each is asked once. "Today" is what the build does if nobody answers; no default changes without a yes (rule 19).
+
+**Asked 2026-11-20, night** (lane AUD1, rule 33, T55; research/76 sections 2 and 6, offline): 28 places still show Shepard's
+authored animation on the first-person body. One mechanism, the player's base pose, covers most of them, and five need a design
+answer first. Assumptions the plan makes (say if not): (1) FPC8's scene hands are superseded: in every held moment the arms are
+the controllers', and a hand gesture a scene needs is a scene action (T54); (2) a frozen pose (ours from ARDY, else one frame
+learned from the game's idle) under the IK is the player's body, not an animation. **Q1** the legs while stick-walking: (a)
+the game's locomotion cycle as the stick walk's legs, everything above the hips the base (recommended); (b) our own ARDY gait
+by speed and direction; (c) standing legs sliding. **Q2** seats (today the view follows his authored sit-down): (a) a seat
+is a place: one move down under a dip, a still seated lower body, the player's arms and head (recommended); (b) the view stays
+the player's and the body stands beside the seat; (c) as today. **Q3** whole-body traversal (ME2's vault; ME3's roll,
+ladders, climbs, heavy melee): (a) the base body through the move, the legs tucked, the view level, the game's root motion
+and end notify, and ME3's roll refused in VR on foot like cover snapping (recommended); (b) the body hidden below the
+shoulders during the move; (c) authored. **Q4** what others do to him (hugs, kisses, fights, a hand on the shoulder;
+knockdowns, ragdoll, ME3's grabs): (a) such held scenes to the 3D screen by rule from the census kind, and on foot a
+knockdown hides the body below the shoulders under a dip with a haptic (recommended); (b) the player's body with the other
+actor's animation against it; (c) authored. **Q5** a scene action's B or timeout (lane ACT2): (a) the matinee played
+through fast with the player's arms (recommended); (b) the rest on the 3D screen; (c) the authored drink, as today. **Q6** no
+tracked controllers: (a) the base's arms at the sides (recommended); (b) the body hidden. Today: nothing is built.
 
 **Asked 2026-11-20** (lane CEN1, the owner's idea "take the drink at Purgatory's bar ourselves"; research/74, the hands census,
 offline): of 120,000 scripted scenes in the three games, 720 have Shepard's hands doing one of six gestures (drink 74, press 313,
