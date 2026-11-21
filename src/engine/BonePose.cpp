@@ -1007,7 +1007,8 @@ void Write(Mesh* self, float deltaTime) {
             ik::Vec3 const animated = pose[leg.chain.hand].translation;
             double const length = ik::Length(pose[leg.chain.fore].translation - hip) + ik::Length(animated - pose[leg.chain.fore].translation);
             double const shiftZ = torso.valid && torso.result.ok ? torso.result.bodyShift.z : 0.0;
-            double const floor = std::isfinite(animatedFloorZ) ? animatedFloorZ + shiftZ + leg.floorUp : hip.z - length * 0.98;
+            double floor = std::isfinite(animatedFloorZ) ? animatedFloorZ + shiftZ + leg.floorUp : hip.z - length * 0.98;
+            if (std::isfinite(leg.floorZ)) floor = (std::min)(leg.floorZ + leg.floorUp, hip.z - length * 0.35);  // a tuck at most
             ik::Vec3 const stood{hip.x, hip.y, (std::max)(floor, hip.z - length * 0.995)};
             double const w = std::clamp(leg.weight, 0.0, 1.0);
             // The animation's foot on its floor: the body's lift down to the player's head (TorsoGoal::crouch) undone.

@@ -1570,6 +1570,112 @@ SeatStep StepSeat(SeatState& state, Vec3 const& head, double h, bool crouched, d
     return out;
 }
 
+char const* Name(SeatPhase phase) {
+    switch (phase) {
+    case SeatPhase::Standing: return "standing";
+    case SeatPhase::SittingDown: return "sitting down";
+    case SeatPhase::Seated: return "seated";
+    case SeatPhase::GettingUp: return "getting up";
+    }
+    return "?";
+}
+
+bool SeatHolds(SeatPlaceState const& state) {
+    return state.phase != SeatPhase::Standing;
+}
+
+bool SeatedBody(SeatPlaceState const& state) {
+    return state.phase == SeatPhase::Seated || state.phase == SeatPhase::GettingUp;
+}
+
+double SeatScale(double eyeM, double unitsPerMeter, double standAboveFloorUnits) {
+    if (!(std::isfinite(eyeM) && eyeM > 0.5 && eyeM < 2.6 && std::isfinite(unitsPerMeter) && unitsPerMeter > 0.0 &&
+            std::isfinite(standAboveFloorUnits) && standAboveFloorUnits > 50.0)) {
+        return 1.0;
+    }
+    return std::clamp(eyeM * unitsPerMeter / standAboveFloorUnits, 0.7, 1.4);
+}
+
+SeatPlaceStep StepSeatPlace(SeatPlaceState& state, Vec3 const& head, double h, bool crouched, double dtS, double scale,
+    SeatPlaceLimits const& limits) {
+    SeatPlaceStep out;
+    if (!std::isfinite(h) || !std::isfinite(head.x) || !std::isfinite(head.y) || !std::isfinite(head.z)) return out;
+    double const dt = std::isfinite(dtS) ? std::clamp(dtS, 0.0, 0.25) : 0.0;
+    double const k = std::isfinite(scale) && scale > 0.0 ? scale : 1.0;
+    bool const standing = state.haveStand ? h > state.standUnits - limits.upAgainUnits : h >= limits.standUnits;
+    // Still: within stillUnits of the reference for stillS (a move past it starts the count again).
+    auto still = [&]() {
+        double const d = std::sqrt((head.x - state.stillAt.x) * (head.x - state.stillAt.x) + (head.y - state.stillAt.y) * (head.y - state.stillAt.y) +
+                                   (head.z - state.stillAt.z) * (head.z - state.stillAt.z));
+        if (d > limits.stillUnits) {
+            state.stillAt = head;
+            state.stillS = 0.0;
+            return false;
+        }
+        state.stillS += dt;
+        return state.stillS >= limits.stillS;
+    };
+    auto begin = [&](SeatPhase phase) {
+        state.phase = phase;
+        state.stillAt = head;
+        state.stillS = 0.0;
+        state.waitS = 0.0;
+        out.began = true;
+    };
+    auto cut = [&](SeatCut which) {
+        out.cut = which;
+        out.move = {(head.x - state.from.x) * k, (head.y - state.from.y) * k, (head.z - state.from.z) * k};
+        state.movedUnits += std::sqrt(out.move.x * out.move.x + out.move.y * out.move.y + out.move.z * out.move.z);
+        state.from = head;
+    };
+    switch (state.phase) {
+    case SeatPhase::Standing: {
+        if (h >= limits.standUnits && !crouched) {
+            state.standUnits = state.haveStand ? state.standUnits + (h - state.standUnits) * limits.standGain : h;
+            state.haveStand = true;
+            state.from = head;
+        }
+        bool const sits = !crouched && (state.haveStand ? h < state.standUnits - limits.sitDropUnits : h < limits.sitUnits);
+        if (sits) {
+            if (!state.haveStand) state.from = head;  // an opening that cut to him seated: only what moves after counts
+            begin(SeatPhase::SittingDown);
+        }
+        break;
+    }
+    case SeatPhase::SittingDown:
+        state.waitS += dt;
+        if (standing || crouched) {
+            state.phase = SeatPhase::Standing;  // up again before the seat: nothing moved
+            out.undone = true;
+        } else if (still() || state.waitS >= limits.maxWaitS) {
+            cut(SeatCut::Down);
+            state.seatedUnits = h;
+            state.phase = SeatPhase::Seated;
+            ++state.seats;
+        }
+        break;
+    case SeatPhase::Seated:
+        if (h > state.seatedUnits + limits.riseUnits) begin(SeatPhase::GettingUp);
+        break;
+    case SeatPhase::GettingUp:
+        state.waitS += dt;
+        if (standing) {
+            if (still() || state.waitS >= limits.maxWaitS) {
+                cut(SeatCut::Up);
+                state.phase = SeatPhase::Standing;
+            }
+        } else if (h < state.seatedUnits + limits.riseUnits * 0.5) {
+            state.phase = SeatPhase::Seated;  // sat back: still the same seat
+            out.undone = true;
+        } else {
+            still();  // the settle counts only at standing height
+            state.stillS = 0.0;
+        }
+        break;
+    }
+    return out;
+}
+
 HeadDriveStep StepHeadDrive(HeadDriveState& state, HeadDriveFacts const& facts, HeadDriveLimits const& limits) {
     HeadDriveStep out;
     double const dt = std::isfinite(facts.dtS) ? std::clamp(facts.dtS, 0.0, 0.25) : 0.0;
