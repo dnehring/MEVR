@@ -336,6 +336,25 @@ It keeps every root motion: the vault's steps, the roll, the melee lunge [verify
 - Scene actions: the glass stays on the bar's edge and the player steps up to it (nothing moves the player); a refused drink still
   counts (the matinee's own end).
 
+### 6.2 The owner's answers to the lanes' follow-ups (2026-11-21, "All recommendations")
+
+The questions lanes NAS2, NAS3, STEP1, STEP2 and SEAT1 left; every answer keeps what was built:
+- **The base pose stays on by default** (`[Body] basePose = 1`) although ME1's regression set shows 1-2 units of `authored-motion`
+  in Girard's and Zabaleta's conversations (section 9.8, the cause still open).
+- **`exploreStance` is retired once the owner has seen the base pose in the headset** (the base covers its upper body; the
+  headset checklist's base-pose line carries it).
+- **Scenes in the acted-on table where only Shepard gets hurt stay on the 3D screen** (Kasumi's failed pours, ME3's shuttle jolts:
+  the rule follows the census kind; section 10.1).
+- **A conversation with one acted-on line goes to the screen whole** (no per-line switch).
+- **Flinches (`StandardImpact`) and ME2's on-fire reaction are not knockdowns** (section 10.2).
+- **The walking legs' default stays the game's cycle** (`[Body] baseMovingLegs = animation`) until the owner's headset comparison
+  with `steps` (research/79).
+- **The stepping legs keep their body drop** (up to 0.15 m at a walk, no foot slide) **and their short, quick run steps** (up to 3.4
+  a second on ME3, within the straight legs' reach; research/79 section 6.4).
+- **A scene that seats Shepard with no chair under him seats him where he stands** (the sequels' withheld placement; no cut to the
+  chair; section 11).
+- **The vault's 0.1 s bend at the landing is accepted** (the body follower meeting the drop; section 11.5).
+
 ## 7. [verify]
 
 - How much of an additive (the run's bob, a draw's bend) survives today's torso solve, measured with the still-player trace (section 3.4) before phase 2. That number decides how much phase 2 is worth on foot.

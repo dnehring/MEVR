@@ -1370,6 +1370,10 @@ about stutter or pacing in a real headset.
 
 Each is asked once. "Today" is what the build does if nobody answers; no default changes without a yes (rule 19).
 
+**Answered 2026-11-21** ("All recommendations"): research/76 sections 6.1 and 6.2 (the base pose on, `exploreStance` retired
+after the headset look, the acted-on table whole and by kind, flinches not knockdowns, the walking legs the game's until the
+headset comparison, the stepping legs' drop and run steps kept, seats where he stands, the vault's landing bend accepted).
+
 **Asked 2026-11-20, night** (lane AUD1, rule 33, T55; research/76 sections 2 and 6, offline): 28 places still show Shepard's
 authored animation on the first-person body. One mechanism, the player's base pose, covers most of them, and five need a design
 answer first. Assumptions the plan makes (say if not): (1) FPC8's scene hands are superseded: in every held moment the arms are
