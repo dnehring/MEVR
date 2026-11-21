@@ -938,6 +938,13 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
       them. ME2 and ME3, looking down at your legs: pushing the stick and letting it go shows no start or stop step (the run's legs
       at once, then the idle's still legs). ME1, first person in scenes on, the Spectre walk or Liara's intro: once the view is back
       with Shepard after the walk, his legs stand under you instead of walking in place.
+- [ ] Every game, on foot (lane NAS3, research/76 section 9.2): get knocked down in a fight (ME1: an enemy's Lift or Throw on
+      you; ME2: a krogan's charge or a heavy melee; ME3: a Brute's charge, a Banshee's or Phantom's grab, a shockwave). A short
+      fade to black, both controllers buzz, and your body is gone while the game's view tumbles; once Shepard is up, a second short
+      fade and the body is back. Say whether the fades feel right (each about half a second) and whether the moment the body
+      comes back is too early or late. ME3: A with the stick sideways never rolls you (the game's roll is off in VR).
+- [ ] First person in scenes on (lane NAS3, research/76 section 9.1): ME3's Khalisah interview in the embassies (she is punched
+      in it) and ME2's Kasumi bar's two failed pours open on the 3D screen at once, never in first person.
 - [ ] ME3, Purgatory's drink: **you pick up the glass and drink it yourself, and the scene ends at once** (lanes ACT1 and ACT2,
       research/75; first person in scenes on): use the bar; the scene waits with the glass standing on the bar's front edge (about
       a metre from your eyes: step up to it) and your own arms on the controllers. Reach for the glass (a light tick when your hand

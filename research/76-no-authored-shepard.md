@@ -271,7 +271,23 @@ It keeps every root motion: the vault's steps, the roll, the melee lunge [verify
 
 ## 6. Owner questions
 
-**Assumptions the plan makes** (say if not):
+**The owner's answers (2026-11-21, "All recommendations"):**
+
+- **A.** FPC8's scene hands are superseded; a hand gesture a scene needs becomes a scene action (T54).
+- **B.** A still pose held under the player's tracking counts as the player's body, not as an animation.
+- **Q1 (a):** while the stick walks him, the game's locomotion cycle stays the legs, the base pose above the hips.
+- **Q2 (a):** a seat is a place: one move down under a dip, a still seated lower body, the player's arms and head.
+- **Q3 (a):** the base body through ME2's vault and ME3's ladders, legs tucked, the view level, root motion and the end notify
+  still the game's; ME3's roll from A refused on foot in VR (as cover snapping is); heavy melee stays opt-in. Built: section 9.3.
+- **Q4 (a):** held scenes where someone acts on him (the census's `other-actor` kind: hugs, kisses, fights, grabs) go to the 3D
+  screen by a rule from the census kind; on foot a knockdown hides the body below the shoulders under a dip, with a haptic. Built:
+  sections 9.1 and 9.2.
+- **Q5 (a):** already the owner's "the scene at once" (lane ACT2 built it).
+- **Q6 (a):** no tracked controllers: the base pose's arms at the sides.
+- Scene actions: the glass stays on the bar's edge and the player steps up to it (nothing moves the player); a refused drink still
+  counts (the matinee's own end).
+
+**Assumptions the plan makes** (say if not; both answered yes above, A and B):
 
 1. **FPC8's scene hands are superseded.** The owner decided "He needs to actually move his arms, pick up the drink" hours before the rule, and the rule reverses it: the arms are the controllers' in every held moment, and a hand gesture a scene needs is a scene action (T54).
 2. **A frozen pose is not an animation.** A still standing frame (ours from ARDY, else learned once from the game's idle) under the IK is the player's body.
@@ -413,3 +429,79 @@ regression set (8.7).
 - ME2's stand-in actor itself (8.5).
 - Moments this lane: ME3 1 held (the drink; the first fire after the ride started nothing), 0 to the 3D screen; ME2 5 held (Kasumi's
   walk to the bar and 2 drinks, Tali's reintroduction twice, once by hand), 0 to the 3D screen.
+
+## 9. Phase 3 items 16-17, built (lane NAS3, 2026-11-21)
+
+The owner's answers Q3 (a) and Q4 (a) of section 6, on every game they apply to. Commits: `061adbd3` (the acted-on table, the
+sequels), `7247c1e4` (the knockdown, the sequels), `d69a2ce4` (ME3's roll), `2dde783f` (ME1: both, and its host's dip).
+
+### 9.1 Held scenes where someone acts on him: the 3D screen, by the census kind (B7, Q4 (a))
+
+- **The table, generated:** `tools/acted-on-scenes.py table <le1, le2, le3 scans> --write` writes `src/core/vr/ActedOnTable.inc`
+  from the hands census's scans (research/74 section 1's commands; the scans are game data, `scratch/hands-census/`). Every scene of
+  the census kind `other-actor` (high and medium confidence: the census gives none of them low): per game the **conversations** with
+  at least one such line (the key is `cw::ConversationKey`'s: the line matinees live in `<name>_D.Node_Data_Sequence`, ME1
+  `<name>_N`, the conversation is `<name>_D.<name>_dlg`; every key was checked against the scans' conversation records, 0 missing),
+  and the **level matinees** (package and path, matched as the scene actions' table matches). ctest `mevr-acted-on-table`
+  (`tests/ActedOnTableTests.py`) regenerates `tests/data/acted-on-synthetic.inc` unchanged from synthetic scenes and checks the
+  committed table's form (sorted blocks, the counts line); `tests/ConversationWorldTests.cpp` checks the lookups
+  (`cw::OthersActOnPlayer(name, game)`, `cw::MatineeActsOnPlayer(path, game)`).
+- **Counts** (the table's): ME1 17 conversations (53 lines) and 4 level matinees; ME2 65 (166 lines) and 17; ME3 122 (422 lines)
+  and 61. Already on the 3D screen by another rule: ME1 2 (set pieces: `end90_saren`, `nor20_empty_locker`), ME2 0 and ME3 0 of
+  the presence table's. So **to the 3D screen now: ME1 15 conversations, ME2 65, ME3 122** (in the world mode); of the level
+  matinees only those a move track of Shepard's would have held change (the rest were the screen's already: `cw::StepProvisional`'s
+  NotOne). With no other actor animating (a damage gesture alone, a fall): lines ME1 10, ME2 12, ME3 29; level matinees ME1 0, ME2 3
+  (two are Kasumi's bar's failed pours, `Drinks.SeqAct_Interp_0`/`_1`: Shepard's own `DG_Back` after pouring), ME3 41 (shuttle
+  landings' jolts, teleports' impacts). The owner's rule names the census kind, so they are in (question 1 of the lane's report).
+- **Whole conversation, not the line:** a conversation shown in the world can't hand one line to the 3D screen and take the next back
+  without the opening's placement running again at every switch (the sequels' `gC.skipped` and ME1's `gC.setPiece` are decided once,
+  at the opening; the host's dip covers a world-to-screen change, not a re-opening), so **the whole conversation** goes.
+- **The sequels** (`game/SequelConversationWorld`): at a conversation's start, after the presence table, `acted_on::On() &&
+  cw::OthersActOnPlayer(name, kGameNumber)` sets `gC.skipped` (log `conversation world: conversation N (<name>) begins: someone acts
+  on Shepard in one of its lines ...: on the 3D screen, the whole conversation`). Moments: `game/ActedOn::PlayingMatinee(game)` (one
+  pass over the object table for a playing `SeqAct_Interp` of the table) when a provisional moment would be held (declined: `moment
+  N: someone acts on Shepard in this cutscene (<path>...): the 3D screen`) and once a second while one is held (the rest on the
+  screen). The status line counts both. `mevr convo actedon [on|off]` (off: the broken run, this session).
+- **ME1** (`game/ConversationWorld`, its own commit): the same at the opening (as a set piece, log `convo: someone acts on Shepard in
+  one of its lines`) and at the moment's three places (its start with a track, the provisional hold, each second while held); a
+  declined cutscene stays declined until its cinematic mode ends (`gActedOnDeclined`, also asked in `MomentMayStart`).
+
+### 9.2 A knockdown on foot: the body hidden under a dip, a pulse in both hands (C4, Q4 (a))
+
+- **The rule** (`core/vr/Knockdown`, `tests/KnockdownTests.cpp`): facts each tick (first person on foot: game mode 0, the
+  head-tracked view, the pawn alive; ragdolled; getting up; a custom action done to him). `ActsOnPlayer(class)`: knockback,
+  knockdown, stagger, stumble, `Meleed` (a blow taken), ragdoll, grab, takedown, sync (the partner of an enemy's grab), get-up,
+  possessed; never his own evade, roll, mantle, ladder, climb, cover slip, melee or heavy melee, nor a flinch (`StandardImpact`).
+  Down: both hands pulsed at once (0.25 s at 0.9), a dip (0.12 s in, 0.12 s black, 0.30 s out), the body hidden at its black. Up
+  for 0.35 s: a second dip, the body shown at its black. The view out of first person (dead, a cutscene): shown at once, no dip.
+- **The facts per game** (`game/Knockdown`): every game `Actor.Physics == PHYS_RigidBody` (10); ME1 `BioPawn.m_eRagdollRecoverState`
+  2-4 and `BioPawnBehavior.m_eGetUpState` 1-2 (the behaviour from `BioPawn.m_oBehavior`); ME2 the same get-up and the custom action
+  (`SFXPlayerController.CurrentCustomAction` non-zero, then `BioPawn.GetCurrentCustomAction`'s object, its class judged once); ME3
+  `BioPawn.m_eGetUpState`, `bPlayerInRagdoll`, `bIsInRagdollRecovery`, `CurrentCustomAction` and the same query. The hide is the
+  body mesh's `PrimitiveComponent.SetHidden` (posed each tick while hidden with `ForceSkelUpdate`: ME1's camera hangs on its bones),
+  kept as a `ue3::Kept` and shown through `Live()`. "Below the shoulders": the head is hidden in first person already, so the body
+  mesh is all of it; armour on meshes of its own and the gun stay [verify in a fight].
+- **The dip** is the traversal cue's blink (HostServices v40 `setTraversal`, `plugin/TraversalCue`), sent after the traversal
+  module's cue each tick while it runs (one more with 0 ends it). LE1's host draws it since this lane (`HalcyonOverlays`; the
+  sequels' already did): host and mod deploy together.
+- **Tests without a fight:** `mevr knockdown test <s>` (the facts forced), `mevr knockdown ragdoll <s>` (`BioPawn.InitRagdoll`, then
+  `TermRagdoll`), ME2/ME3 `mevr knockdown actions` (the custom actions by id, `*` done to him) and `mevr knockdown start <id>` (ME2
+  `SFXPlayerController.DoCustomAction`, ME3 `BioPawn.StartCustomAction` forced). Logs `knockdown:`; snapshot `"mod"."knockdown"`.
+
+### 9.3 ME3's roll from A refused on foot in VR; heavy melee opt-in (A17, Q3 (a))
+
+- ME3's A reaches the game as the pad's A: `PressAction` asks `TryAcquireCover` (refused by posture) then
+  `SFXGameModeDefault.TryRoll`, and a tap's `TapAction` asks `TryForwardRoll` (research/le2-traversal.md "A and the stick"). Both
+  are script calls without parameters: `game/Le3Traversal` registers CallFunction answer handlers with its observers, which answer
+  false before they run (they cancel the reload first) while the view is head-tracked on foot (log `traversal LE3: refused the
+  game's TryRoll from PressAction ...`). Our own `mevr traversal evade` calls them through ProcessEvent and is never refused. `mevr
+  traversal roll on` lets them through for the session (the broken run).
+- **Heavy melee stays opt-in:** checked, nothing changed: `src/mod/Mod.cpp`'s `gMeleeHeavyGestures` is false and only `mevr melee
+  heavy-gestures on` sets it (`link.input.chamberHeavy`).
+- ME2's vault and ME3's ladders through the base body are a later lane's (after Phase 2's base pose).
+
+### 9.4 ME1 and the evidence
+
+- ME1's objects (LE1 mod, against this lane's base build of `8aff684d`, non-debug sections without `.chks64`): 211 identical;
+  `ConsoleRequest`, `Mod`, `ReflectCheck`, core and game `ConversationWorld` differ by this lane's code; `ActedOn`, core and game
+  `Knockdown` new. The LE1 host gains `TraversalCue` (the blink).
