@@ -155,6 +155,7 @@ struct Pass {
     std::string sequence;           // the clears in order (logged for the first frames)
     float firstClear = 1.0f;        // the scene depth's first clear value (the far value: the foreground's clear, compose)
     bool haveClear = false;
+    bool foregroundClearSeen = false;
     int draws = 0;                  // draws of this pass so far (the draw tap's ordinal)
     int worldAtDraw = -1;           // the draw the world was copied before
     void const* worldFrom = nullptr, * finalFrom = nullptr;   // the copied textures (identity only, logged)
@@ -250,16 +251,102 @@ bool EnsureCopy(ID3D11Device* device, Copy& c, D3D11_TEXTURE2D_DESC const& sourc
     return true;
 }
 
+// The copies' GPU time (run 4: four 22 MB copies a frame): a disjoint query per frame around timestamp pairs, a 4-deep
+// ring read when ready (ReadCopyTimings, the submit).
+struct CopyTiming {
+    ComPtr<ID3D11Query> disjoint;
+    ComPtr<ID3D11Query> stamps[8];
+    int used = 0;
+    bool open = false, pending = false;
+};
+std::array<CopyTiming, 4> gCopyTimings;
+unsigned gCopyTimingNext = 0;
+bool gCopyTimingTried = false;
+double gCopyMsSum = 0.0;
+unsigned gCopyMsFrames = 0;
+
+CopyTiming* CopyTimingSlot(ID3D11Device* device, ID3D11DeviceContext* context) {
+    if (!gCopyTimingTried) {
+        gCopyTimingTried = true;
+        for (CopyTiming& t : gCopyTimings) {
+            D3D11_QUERY_DESC q{D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
+            D3D11_QUERY_DESC s{D3D11_QUERY_TIMESTAMP, 0};
+            bool ok = SUCCEEDED(device->CreateQuery(&q, &t.disjoint));
+            for (auto& stamp : t.stamps) {
+                ok = ok && SUCCEEDED(device->CreateQuery(&s, &stamp));
+            }
+            if (!ok) {
+                t = {};
+            }
+        }
+    }
+    CopyTiming& t = gCopyTimings[gCopyTimingNext % gCopyTimings.size()];
+    if (t.disjoint == nullptr || t.pending || (!t.open && t.used != 0) || t.used + 2 > 8) {
+        return nullptr;
+    }
+    if (!t.open) {
+        context->Begin(t.disjoint.Get());
+        t.open = true;
+    }
+    return &t;
+}
+
 bool CopyInto(ID3D11DeviceContext* context, Copy& c, ID3D11Resource* source, D3D11_TEXTURE2D_DESC const& desc) {
     ComPtr<ID3D11Device> device;
     context->GetDevice(&device);
     if (device == nullptr || !EnsureCopy(device.Get(), c, desc)) {
         return false;
     }
+    CopyTiming* const timing = CopyTimingSlot(device.Get(), context);
+    if (timing != nullptr) {
+        context->End(timing->stamps[timing->used++].Get());
+    }
     context->CopyResource(c.texture.Get(), source);
+    if (timing != nullptr) {
+        context->End(timing->stamps[timing->used++].Get());
+    }
     ++gCopies;
     gCopyBytes += static_cast<std::uint64_t>(desc.Width) * desc.Height * 4u;
     return true;
+}
+
+// The submit: close this frame's copy timing and read the ready ones.
+void ReadCopyTimings(ID3D11DeviceContext* context) {
+    CopyTiming& current = gCopyTimings[gCopyTimingNext % gCopyTimings.size()];
+    if (current.open) {
+        context->End(current.disjoint.Get());
+        current.open = false;
+        current.pending = true;
+        ++gCopyTimingNext;
+    }
+    for (CopyTiming& t : gCopyTimings) {
+        if (!t.pending) {
+            continue;
+        }
+        D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj{};
+        if (context->GetData(t.disjoint.Get(), &dj, sizeof(dj), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) {
+            continue;
+        }
+        bool ready = true;
+        double ms = 0.0;
+        for (int i = 0; i + 1 < t.used && ready; i += 2) {
+            UINT64 b = 0, e = 0;
+            ready = context->GetData(t.stamps[i].Get(), &b, sizeof(b), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK &&
+                    context->GetData(t.stamps[i + 1].Get(), &e, sizeof(e), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK;
+            if (ready && e >= b && dj.Frequency != 0) {
+                ms += static_cast<double>(e - b) * 1000.0 / static_cast<double>(dj.Frequency);
+            }
+        }
+        if (!ready) {
+            continue;
+        }
+        if (!dj.Disjoint) {
+            gCopyMsSum += ms;
+            ++gCopyMsFrames;
+        }
+        t.pending = false;
+        t.used = 0;
+    }
 }
 
 // Whether this frame's clears are recorded for the log: the session's first frames, then the first gameplay frames'
@@ -284,9 +371,29 @@ ComPtr<ID3D11Resource> SceneSource(int pass, D3D11_TEXTURE2D_DESC& desc) {
 
 void CopyWorld(ID3D11DeviceContext* context, int pass) {
     Pass& p = gPass[pass];
+    if (context == nullptr) {
+        return;
+    }
     D3D11_TEXTURE2D_DESC desc{};
-    ComPtr<ID3D11Resource> const src = SceneSource(pass, desc);
-    if (context == nullptr || src == nullptr) {
+    ComPtr<ID3D11Resource> src = SceneSource(pass, desc);
+    if (src == nullptr) {
+        // Nothing learned yet and no clear before this point (the foreground's clear comes after it, run 4): the depth
+        // target bound now, if it has the colour's size.
+        ComPtr<ID3D11DepthStencilView> dsv;
+        context->OMGetRenderTargets(0, nullptr, &dsv);
+        ComPtr<ID3D11Resource> bound;
+        ComPtr<ID3D11Texture2D> texture;
+        if (dsv != nullptr) {
+            dsv->GetResource(&bound);
+        }
+        if (bound != nullptr && SUCCEEDED(bound.As(&texture))) {
+            texture->GetDesc(&desc);
+            if (desc.SampleDesc.Count == 1 && (gExpectW == 0 ? desc.Width >= 512 : (desc.Width == gExpectW && desc.Height == gExpectH))) {
+                src = bound;
+            }
+        }
+    }
+    if (src == nullptr) {
         return;
     }
     p.world = CopyInto(context, gWorld[pass], src.Get(), desc);
@@ -391,6 +498,12 @@ void DepthClearTap(ID3D11DeviceContext* context, ID3D11DepthStencilView* view, u
         return;   // this frame can't carry depth: nothing to look at
     }
     __try {
+        // Run 4: the foreground's depth clear comes right after the first eye's foreground mark; in the replay the world
+        // is copied before it (at the draw after it, it was already 1.0).
+        if (pass == 1 && gMayCapture && gSettings.worldAtForeground && gSettings.source != core::Source::FinalOnly &&
+            core::ReplayWorldCopyDue(gPass[1].draws, gForegroundMark, gPass[1].world)) {
+            CopyWorld(context, 1);
+        }
         [&] {
             ComPtr<ID3D11Resource> resource;
             view->GetResource(&resource);
@@ -432,6 +545,12 @@ void DepthClearTap(ID3D11DeviceContext* context, ID3D11DepthStencilView* view, u
                     role = "scene, the world's clear (no copy: this frame carries no depth)";
                 }
             }
+            // The first scene clear after the world was copied is the foreground's: compose against its value.
+            if (scene && p.world && gSettings.worldAtForeground && !p.foregroundClearSeen) {
+                p.foregroundClear = depth;
+                p.foregroundClearSeen = true;
+                role = "scene, the foreground's (the world copied before it)";
+            }
             if (record) {
                 p.record = true;
             }
@@ -461,8 +580,8 @@ void DepthDrawTap(ID3D11DeviceContext* context, int pass) {
                 CensusDraw(context, p, ordinal);
             }
             // The replay's draw where the first eye's foreground began: the world's depth of the second eye, before it.
-            if (pass == 1 && gMayCapture && gSettings.worldAtForeground && gSettings.source != core::Source::FinalOnly && !p.world &&
-                gForegroundMark >= 0 && ordinal == gForegroundMark) {
+            if (pass == 1 && gMayCapture && gSettings.worldAtForeground && gSettings.source != core::Source::FinalOnly &&
+                core::ReplayWorldCopyDue(ordinal, gForegroundMark, p.world)) {
                 CopyWorld(context, 1);
             }
         }();
@@ -506,8 +625,8 @@ void EyeRenderTap(int phase, float const* projection) {
             // The replay clears the same scene depth; if its clears weren't seen, the first eye's texture is the one.
             Pass& p = gPass[pass];
             // A replay with no draw after the foreground's mark: its world is its end.
-            if (phase == 1 && gMayCapture && gSettings.worldAtForeground && gSettings.source != core::Source::FinalOnly && !p.world &&
-                gForegroundMark >= 0 && p.draws == gForegroundMark) {
+            if (phase == 1 && gMayCapture && gSettings.worldAtForeground && gSettings.source != core::Source::FinalOnly &&
+                core::ReplayWorldCopyDue(p.draws, gForegroundMark, p.world)) {
                 CopyWorld(context.Get(), 1);
             }
             D3D11_TEXTURE2D_DESC desc{};
@@ -1282,14 +1401,15 @@ void LogWindow() {
     auto m = [](double v) { return std::isfinite(v) ? std::format("{:.4g} m", v) : std::string("+inf"); };
     log::Info("depth layer: {} of {} frames with depth in 10 s{}{}; {} {}x{} {}; range {} (exact: nearZ {}, farZ {}, {}{}, depths {:.7f}..{:.7f}; scale {:.1f} units/m, "
               "P[10] {:.7f} P[11] {:.7f} P[14] {:.7f} P[15] {:.7f}), round trip {:.2f}% worst at {:.0f} m; world copies {} frames; resample pass {:.3f} ms GPU; "
-              "copies {} ({:.0f} MB); Present thread {} (this session: {} changes, {} frames with a tap on another thread){}",
+              "copies {} ({:.0f} MB, {:.3f} ms GPU a frame); Present thread {} (this session: {} changes, {} frames with a tap on another thread){}",
         s.windowSubmitted, s.windowFrames, reasons.empty() ? "" : ": without, ", reasons,
         gChain.handle != XR_NULL_HANDLE ? "swapchain" : "no swapchain", gChain.width, gChain.height,
         gChain.layout == Layout::Wide ? "side by side" : "two slices",
         s.submittedRange.valid ? std::format("nearZ {} farZ {}", m(s.submittedRange.nearZ), m(s.submittedRange.farZ)) : "none",
         m(s.exact.nearZ), m(s.exact.farZ), s.exact.reversed ? "reversed" : "forward", s.exact.infinite ? ", infinite" : "",
         s.exact.rawMin, s.exact.rawMax, s.scale, s.terms.p10, s.terms.p11, s.terms.p14, s.terms.p15, s.roundTrip.worstRelError * 100.0, s.roundTrip.worstAtM, s.worldFrames,
-        gGpuSamples > 0 ? gGpuMsSum / gGpuSamples : 0.0, gCopies, static_cast<double>(gCopyBytes) / 1.0e6, gThreads.present,
+        gGpuSamples > 0 ? gGpuMsSum / gGpuSamples : 0.0, gCopies, static_cast<double>(gCopyBytes) / 1.0e6,
+        gCopyMsFrames > 0 ? gCopyMsSum / gCopyMsFrames : 0.0, gThreads.present,
         s.threadChanges, s.threadMismatches, Quiet());
     for (Limited* l : {&gVerdictLog, &gSourceLog, &gThreadLog, &gChainLog}) {
         *l = {};
@@ -1297,6 +1417,8 @@ void LogWindow() {
     gCensusDue = true;   // the next frame that may carry depth counts its depth targets and samples its depth values
     gGpuMsSum = 0.0;
     gGpuSamples = 0;
+    gCopyMsSum = 0.0;
+    gCopyMsFrames = 0;
     gCopies = 0;
     gCopyBytes = 0;
 }
@@ -1383,6 +1505,7 @@ bool Submit(MELEVR::MevrBridge::DepthLayerFrame const& frame, XrCompositionLayer
                   "(logged once; counted in the 10 s line)", thread);
     }
     ReadTimings(c);
+    ReadCopyTimings(c);
     FinishShot(c);
     FinishSample(c);
 

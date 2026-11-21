@@ -93,12 +93,15 @@ default (`[Stereo] depthWorld = foreground`; `clear` is DEP1's rule):
 - **first eye:** the world's depth is copied when its foreground pass begins (`RenderLevers` `ForegroundHook`, first eye
   render only, not a capture: `TellForeground` -> the eye-render tap's phase 3, the recording suspended), and the number of
   tail draws before it is noted (`gForegroundMark`);
-- **second eye:** the replay re-issues the same draws, so `DrawReplay`'s new draw tap (`SetDepthDrawTap`, before every draw
-  of stream 0 as it records and of the replay) copies its world before the replay's draw of that number (or at the replay's
-  end if nothing came after it);
+- **second eye:** the replay re-issues the same calls, so it copies at the same point of the stream: its first event with
+  at least that many draws done (`core::ReplayWorldCopyDue`), **the replayed depth clear** (the foreground's: it comes right
+  after the point the first eye copied at, before the foreground's first draw) or a draw (`DrawReplay`'s new draw tap,
+  `SetDepthDrawTap`, before every draw of stream 0 as it records and of the replay), or the replay's end. Run 4 copied at
+  the draw, after the replayed clear: flat 1.0 (section 12);
 - the copies come from **the depth target the first eye's draws bind most** (a census on sampled frames, `CensusDraw` via
   `OMGetRenderTargets` before each draw; of the colour's size, single-sampled, a depth format), else the one its clear saw;
-- the eye's depth is **composed**: the render's end where it isn't the scene clear's value (the foreground: hands, gun),
+- the eye's depth is **composed**: the render's end where it isn't the foreground clear's value (the first scene clear after
+  the world copy, run 4: the only one, to 1.0; the foreground: hands, gun),
   the world's elsewhere (`core::Compose`; with a flat end, the world everywhere). `ChooseSource` says `NoWorldCopy` when a
   frame had none.
 
@@ -349,7 +352,31 @@ copy at the render's end is of a target that is 1.0 by then (Halcyon's "trampled
 draws into. Lane DEP2 (the same day) copies the world when the foreground begins, from the most-drawn depth target, and logs
 the census and the values (section 3.2), so run 4 says which.
 
-**What run 4 should show** (grep `depth layer`): `depth targets (gameplay frame 1..3)`: which texture the draws bind most
+**Run 4** (2026-11-21 06:58, 0.4.0+2ea257e7, session `2026-11-21_06-58-24-depth4`, snapshots `2026-11-21_07-00-*`): **the
+left eye works.** `depth values (the 10 s sample): first eye world [5591232 px, min 0.9328414 max 0.9983823, 470005
+distinct]`, submitted left 0.9337839..0.9993816 with 384,332 distinct values; the left `-depth.png` shows the room, and
+`left depth: best shift (0, 0) ... 89064 depth edges` on all six snapshots, still and turning: **aligned**. The first eye's
+render's end is flat 1.0 (the trample). The census (`depth targets (the 10 s sample)`): the recorded tail has 94 draws (5
+without a depth target; the room is small), 88 of them into `0x...b60` 2284x2448 fmt 44 (draws #0-#89, the cleared one, both
+copies from it), one into a 1142x1224 fmt 44 target (#70), the foreground at draw 90; the replay the same. **The right eye
+was flat**: `replay world [... min 1.0 max 1.0, 1 distinct]` copied "at draw 91" (before the replay's draw #90), submitted
+right 1.0 everywhere, `right depth: alignment not measured (0 depth edges)`. The reason is in the stream's order: the tail's
+only depth clear (the tail begins `OMSetRenderTargets RSSetViewports ... DrawIndexed`: no clear before its first draw) comes
+after the first eye's foreground mark (90 draws), before the foreground's first draw. The first eye copied at the
+foreground hook, before that clear; the replay copied before its draw #90, which is after the replayed clear. Fixed (lane
+DEP2, section 3.2): the replay copies at its first event with 90 draws done, the replayed clear (`ReplayWorldCopyDue`;
+unit test with run 4's numbers). Also: the first census frame had no source yet (`first eye world [none]`: nothing learned
+and the clear comes later); the copy now falls back to the depth target bound at the foreground hook. **Cost:** 5,579 copies
+in 10 s, 124 GB (4 a frame, 22 MB each: both eyes' world and render's end, the whole 2284x2448 R24G8 target), about 12 GB/s;
+the 10 s line now gives the copies' GPU time (`copies N (M MB, X ms GPU a frame)`, timestamp pairs around each copy). The
+render's end is needed only for the foreground (hands, gun); if the copies cost, a resample straight from the world copy and
+a smaller copy of the foreground's region are the next steps.
+
+**What run 5 should show:** `depth values (...)`: replay world with hundreds of thousands of distinct values like the first
+eye's (min near 0.93), submitted right the same; `right depth: best shift (0, 0)` on the snapshots; the 10 s line's copy
+GPU time.
+
+**What run 4 should show** (written after run 3; grep `depth layer`): `depth targets (gameplay frame 1..3)`: which texture the draws bind most
 (is it the cleared one? `cleared` and `world copied` on the same entry), the draw at which the foreground began (well inside
 the tail's draws), the replay's same entries; `depth values (gameplay frame 1..3)`: the first eye's world copy with many
 distinct values and min well under 0.999, the final either the same plus the hands or flat 1.0 (`100.0% at 1.0`), the

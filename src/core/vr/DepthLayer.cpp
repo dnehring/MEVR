@@ -291,6 +291,10 @@ char const* Describe(SourceWhy why) {
     return "?";
 }
 
+bool ReplayWorldCopyDue(int drawsSoFar, int foregroundMark, bool copied) {
+    return !copied && foregroundMark >= 0 && drawsSoFar >= foregroundMark;
+}
+
 bool TakesWorldCopy(Source setting, int clear, int worldClear) {
     return setting != Source::FinalOnly && clear == worldClear;
 }

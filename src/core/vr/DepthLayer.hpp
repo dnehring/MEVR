@@ -170,6 +170,11 @@ struct SourceChoice {
     bool operator==(SourceChoice const&) const = default;
 };
 SourceChoice ChooseSource(Source setting, int sceneClears, int worldClear, bool worldCopied);
+// The replay's world copy (research/78 run 4): the first eye copies when its foreground pass begins, `foregroundMark`
+// draws into its tail; the foreground's depth clear comes right after that point, before the foreground's first draw.
+// So the replay copies at its first event (a depth clear or a draw, before it runs) with `drawsSoFar` at or past the
+// mark: at the replayed clear, not at the draw after it (run 4 copied after the clear: flat 1.0).
+bool ReplayWorldCopyDue(int drawsSoFar, int foregroundMark, bool copied);
 char const* Describe(SourceWhy why);
 // Whether the scene depth's clear number `clear` (1-based) takes the world copy: never for `final`, only at `worldClear`.
 bool TakesWorldCopy(Source setting, int clear, int worldClear);

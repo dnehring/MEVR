@@ -321,6 +321,13 @@ void TestSourceChoice() {
     CHECK(c.source == S::Compose && c.why == W::WorldCopied);
     c = dl::ChooseSource(S::Compose, 1, 0, false);
     CHECK(c.source == S::FinalOnly && c.why == W::NoWorldCopy);
+    // Run 4's replay: the first eye's foreground began after 90 tail draws, its depth clear right after that point. The
+    // replay copies its world at the replayed clear (90 draws so far), not at draw 90 after the clear.
+    CHECK(!dl::ReplayWorldCopyDue(89, 90, false));   // draw 89, before it: too early
+    CHECK(dl::ReplayWorldCopyDue(90, 90, false));    // the replayed clear with 90 draws done: now
+    CHECK(!dl::ReplayWorldCopyDue(90, 90, true));    // the draw after it: already copied
+    CHECK(!dl::ReplayWorldCopyDue(500, -1, false));  // no mark this frame (no foreground pass seen)
+    CHECK(dl::ReplayWorldCopyDue(91, 90, false));    // a replay that skipped past it still copies at once
     for (int i = 0; i <= static_cast<int>(W::NoWorldCopy); ++i) {
         CHECK(std::strcmp(dl::Describe(static_cast<W>(i)), "?") != 0);
     }
