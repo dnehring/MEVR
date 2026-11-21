@@ -12207,6 +12207,8 @@ int RunBodyScaleTests();
 int RunEyesInBodyTests();
 // tests/HeadDriveTests.cpp: the player's head drives Shepard in a held scene (cw::StepHeadDrive, ik::kHeadDriveBendDegrees).
 int RunHeadDriveTests();
+// tests/KnockdownTests.cpp: a knockdown on foot hides the body under a dip (core/vr/Knockdown, research/76 section 9.2).
+int RunKnockdownTests();
 // tests/SceneHandsTests.cpp: the scene's hands retargeted onto the driven head (core/ik/SceneHands).
 int RunSceneHandsTests();
 // tests/SceneActionTests.cpp: scene actions, the table and one drink's phases (core/vr/SceneAction, research/75).
@@ -12469,6 +12471,7 @@ int main() {
     gFailures += RunBodyScaleTests();
     gFailures += RunEyesInBodyTests();
     gFailures += RunHeadDriveTests();
+    gFailures += RunKnockdownTests();
     gFailures += RunSceneHandsTests();
     gFailures += RunSceneActionTests();
     gFailures += RunCrouchAnchorTests();

@@ -125,6 +125,7 @@
 #include "game/SupportGrip.hpp"
 #include "game/Throwables.hpp"
 #include "game/Traversal.hpp"
+#include "game/Knockdown.hpp"
 #include "game/Le3Traversal.hpp"
 #include "game/Melee.hpp"
 #include "game/Vent.hpp"
@@ -1505,6 +1506,7 @@ void PublishStatus() {
         full += ", \"hair\": " + game::hair::StatusJson();
         full += ", \"animDriver\": " + game::anim_driver::StatusJson();
         full += ", \"conversationExit\": " + game::conversation_exit::StatusJson();
+        full += ", \"knockdown\": " + game::knockdown::SnapshotJson();
         full += ", \"traversal\": " + game::traversal::StatusJson() + "}";
     }
     gHost->setStatus(full.c_str());
@@ -1656,6 +1658,7 @@ void Heartbeat() {
         game::hair::LogStats();
         game::combat_stance::LogStats();
         game::pose_covers::LogStats();
+        game::knockdown::LogStats();
         game::sprint::LogStats();
         game::fingers::LogStats();
         game::comfort::LogStats();
@@ -2021,6 +2024,15 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
             EnsureCallFunctionHook();  // the climb/mantle custom action's script calls (game/traversal)
             game::traversal::Tick(deltaSeconds, TraversalLink());
         }
+        // A knockdown on foot hides the body under a dip (research/76 section 9.2): after traversal, whose cue its dip overrides.
+        {
+            game::knockdown::Link knock;
+            mevr::game::traversal::Link const tl = TraversalLink();
+            knock.vr = gHostOwnsVr;
+            knock.setCue = tl.setCue;
+            knock.haptic = tl.haptic;
+            game::knockdown::Tick(deltaSeconds, knock);
+        }
         {
             auto const floor = HostFloor();  // the cockpit takes a new seat at each recenter (research/47)
             game::cockpit_probe::Tick(floor ? std::optional<std::uint32_t>(floor->recenters) : std::nullopt);
@@ -2296,6 +2308,7 @@ MEVR_MOD_API void MevrModShutdown() {
     game::call_trace::Shutdown();
     game::view_level::Shutdown();
     game::traversal::Shutdown();
+    game::knockdown::Shutdown(exiting);
     gTraversalOn = false;
     game::melee::Shutdown();
     gMeleeOn = gMeleeRequests = gMeleeGestures = gMeleeHeavyGestures = gTraversalGestures = false;

@@ -4740,6 +4740,50 @@ void CheckPoseCovers() {
 #endif
 }
 
+// game/Knockdown and game/ActedOn (lane NAS3, research/76 section 9, every game): what knocks the player down, the body's hide,
+// the test's ragdoll and custom action, and the playing matinees the acted-on table is asked about.
+void CheckKnockdown() {
+    CheckField("Engine.Actor", "Physics", SDK_FIELD(AActor, Physics));
+    CheckField("Engine.Pawn", "Health", SDK_FIELD(APawn, Health));
+    CheckField("Engine.SeqAct_Interp", "bIsPlaying", SDK_BOOL(USeqAct_Interp, bIsPlaying));
+    CheckFunction("Engine.PrimitiveComponent.SetHidden");
+    PARAM(UPrimitiveComponent_execSetHidden_Parms, "Engine.PrimitiveComponent.SetHidden", NewHidden);
+    CheckFunction("Engine.SkeletalMeshComponent.ForceSkelUpdate");
+    CheckFunction("SFXGame.BioPawn.InitRagdoll");
+    PARAM(ABioPawn_execInitRagdoll_Parms, "SFXGame.BioPawn.InitRagdoll", ReturnValue);
+    CheckFunction("SFXGame.BioPawn.TermRagdoll");
+    PARAM(ABioPawn_execTermRagdoll_Parms, "SFXGame.BioPawn.TermRagdoll", ReturnValue);
+#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2)
+    CheckField("SFXGame.BioPawn", "m_oBehavior", SDK_FIELD(ABioPawn, m_oBehavior));
+    CheckField("SFXGame.BioPawnBehavior", "m_eGetUpState", SDK_FIELD(UBioPawnBehavior, m_eGetUpState));
+#endif
+#if defined(MEVR_GAME_LE1)
+    CheckField("SFXGame.BioPawn", "m_eRagdollRecoverState", SDK_FIELD(ABioPawn, m_eRagdollRecoverState));
+#endif
+#if defined(MEVR_GAME_LE2)
+    CheckField("SFXGame.SFXPlayerController", "CurrentCustomAction", SDK_FIELD(ASFXPlayerController, CurrentCustomAction));
+    CheckField("SFXGame.BioPlayerController", "CustomActions", SDK_FIELD(ABioPlayerController, CustomActions));
+    CheckFunction("SFXGame.SFXPlayerController.DoCustomAction");
+    PARAM(ASFXPlayerController_eventDoCustomAction_Parms, "SFXGame.SFXPlayerController.DoCustomAction", NewAction);
+#endif
+#if defined(MEVR_GAME_LE3)
+    CheckField("SFXGame.BioPawn", "m_eGetUpState", SDK_FIELD(ABioPawn, m_eGetUpState));
+    CheckField("SFXGame.BioPawn", "bPlayerInRagdoll", SDK_BOOL(ABioPawn, bPlayerInRagdoll));
+    CheckField("SFXGame.BioPawn", "bIsInRagdollRecovery", SDK_BOOL(ABioPawn, bIsInRagdollRecovery));
+    CheckField("SFXGame.BioPawn", "CurrentCustomAction", SDK_FIELD(ABioPawn, CurrentCustomAction));
+    CheckField("SFXGame.BioPawn", "CustomActions", SDK_FIELD(ABioPawn, CustomActions));
+    CheckFunction("SFXGame.BioPawn.StartCustomAction");
+    PARAM(ABioPawn_eventStartCustomAction_Parms, "SFXGame.BioPawn.StartCustomAction", NewAction);
+    PARAM(ABioPawn_eventStartCustomAction_Parms, "SFXGame.BioPawn.StartCustomAction", bForced);
+    CheckFunction("SFXGame.SFXGameModeDefault.TryRoll");
+    CheckFunction("SFXGame.SFXGameModeDefault.TryForwardRoll");
+#endif
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+    CheckFunction("SFXGame.BioPawn.GetCurrentCustomAction");
+    PARAM(ABioPawn_execGetCurrentCustomAction_Parms, "SFXGame.BioPawn.GetCurrentCustomAction", pAction);
+#endif
+}
+
 // game/SceneWaits (lane FPC5, every game): the level's touch events a scene may wait on, their triggers' collision and the check.
 void CheckSceneWaits() {
     CheckClass<USeqEvent_Touch>("Engine.SeqEvent_Touch");
@@ -4847,6 +4891,7 @@ bool Run(hook::Context& context) {
 #endif
     CheckSceneWaits();
     CheckPoseCovers();
+    CheckKnockdown();
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     CheckLeave();
 #endif
