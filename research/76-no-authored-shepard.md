@@ -553,3 +553,17 @@ base off: the same picture), `01-12-09-116` (walking out of the door: the boots 
 under a standing body (the floor sample stays at standing, so posture never sees a crouch and nothing lowers the body): the eyes
 inside his own chest, a black band over the lower half of the picture; that is the replay's, not the base's (the stand-eye
 recording is the real crouch).
+
+**ME3, Purgatory's drink, held in the world** (the authored drink with `mevr action off`; `mevr setloc 0 -17549 -2078 -176700`,
+`conversation-world.ps1 -Game LE3 -Start fire:Engine.SequenceOp:Drinking.SeqAct_Teleport_0 -StartInput 0 -Hands chest -Stances`;
+the first fire after the setloc started nothing, as in Phase 1; the second held moment 2 for 10.8 s):
+
+- Base on (`convo-nas2-drink-baseon-011640`): **0 findings**; every record's `player.hands.chestInHead` the same to 0.01 units
+  ((-1.57, 25.85, -0.25) in all 9) with the controllers still; `the player's head drove Shepard's body for 10.8 s (his drawn head at
+  most 0.33 m from the eyes), hidden 0 times`; snapshot `2026-11-21_01-16-53-743` (first person over the bar, the glasses on it,
+  Shepard's hands at the bottom of the picture).
+- Base off, the broken run (`convo-nas2-drink-baseoff-011742`): **1 finding, `authored-motion`: his chest moved 10.4 units against
+  his head with the controllers still** (the matinee's drink in his spine and neck).
+- Moments this lane: ME3 2 held (both drinks), 0 to the 3D screen (a first fire that started nothing not counted); ME2 0 held
+  (Kasumi's `Drinks.SeqAct_Interp_3` fired from Save_0036 three times started no moment this run: not measured; Freedom's
+  Progress was on foot only).
