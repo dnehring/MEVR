@@ -914,3 +914,11 @@ research/75 section 6 is this floor seat), 19 s, then back 10 m and up.
 - **Moments this lane:** ME3 about 19 held (drinks and three knock-outs over two loads and two hot reloads; the module's counters reset
   at each), 2 not from the player's view (fires within 3 s of a moment's end), 0 to the 3D screen. ME2 0 (the vault only).
 - **ME3's ladders:** not run (no fixture; 11.4).
+
+**ME1, the dancer's seat at Chora's Den** (`tools/fake-headset-session.ps1 -BuildDir build-trilogy`, session
+`%LOCALAPPDATA%\MEVR\sessions\2026-11-21_05-06-23-seat1-me1`, `conversation-launch.ps1 sta60_stripperseat -World on` from the career's
+quicksave aboard the Normandy, the place rule, then `mevr convo seat follow`; saves restored): **not reached**. The launcher started
+the conversation while Shepard stood 141 m from the dancer's seat and fell through an unloaded chunk (his pawn dropping 1 m a tick),
+so the presence rule put the scene on the 3D screen (`no place for the player in this scene`) both times and no seat began. The rule
+is the sequels' core (unit-tested); ME1's seat in the game waits for a run that streams Chora's Den first (research/69 item 43's
+route, or the launcher with the chunk's volume touched before the start).
