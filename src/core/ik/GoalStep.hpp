@@ -47,4 +47,30 @@ struct Step {
 
 Step FindStep(StepInput const& in);
 
+// The goals in the frame the mesh is drawn in (research/84, lane HAND1: the drawn hands' stutter while walking). The goals are
+// computed in the mod's tick in the mesh's component space and written by the next frame's pose update, before the game moves
+// and turns the actor; the view then follows the actor's move but not its turn (the camera's rotation is the controller's, and
+// its place swings with the camera bone about the actor's origin), and not a move the mesh makes on its own (UE3's step-up
+// smoothing eases the mesh down while the floor-locked eye stands). Measured on ME1 at 137 fps: a wrist drawn 0.68 cm off its
+// controller for every degree the pawn turned in that tick (5.4 cm at a turn's 8 degrees a tick), 1.6-2 cm as a step-up eased;
+// 0.00 while walking straight. The fix repeats the last tick: the mesh moves and turns by as much again (as
+// ik::stepping::InNextFrame does for the feet) and the view moves and turns by as much again; each goal is put where it stands
+// against the predicted view, in the predicted mesh's frame. A constant walk, turn or easing is then drawn exact; what is left
+// is the change from one tick to the next (a turn's first and last tick).
+struct NextFrameInput {
+    Affine componentBefore;  // the mesh's LocalToWorld at the tick before the goals'
+    Affine componentNow;     // ...at the goals' tick
+    Vec3 headBefore;         // the view's head in the world at both ticks
+    Vec3 headNow;
+    Quat viewBefore;         // the view's axes (tracking space to world) at both ticks
+    Quat viewNow;
+    double maxMove = 60.0;          // units a tick (the mesh or the view): past it a teleport or a cut, no prediction
+    double maxTurnRadians = 0.35;   // a tick (the mesh or the view; 20 degrees)
+};
+
+// Component space now -> where a goal riding the view goes in the component space of the frame the mesh is predicted to move to:
+// positions through Apply, rotations composed with its rotation (q' = toNext.rotation * q). Nullopt: no prediction (a non-finite
+// or non-rigid frame, a move or turn past the limits); the goals as published.
+std::optional<Transform> GoalsInNextFrame(NextFrameInput const& in);
+
 } // namespace mevr::ik

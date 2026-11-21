@@ -33,7 +33,7 @@ def pct(values, p):
 def vec(row, prefix):
     try:
         return tuple(float(row[prefix + a]) for a in "XYZ")
-    except (KeyError, ValueError):
+    except (KeyError, ValueError, TypeError):
         return None
 
 

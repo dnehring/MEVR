@@ -31,7 +31,8 @@ struct Goals {
     std::array<int, 2> bones{-1, -1};
     ik::Affine componentToWorld;
     engine::TrackingFrame frame;
-    std::array<std::optional<ik::Vec3>, 2> wrists;
+    std::array<std::optional<ik::Vec3>, 2> wrists;     // where the controllers were (the goals' own frame)
+    std::array<std::optional<ik::Vec3>, 2> published;  // what the writer was given (moved into the predicted frame)
 };
 
 struct Trace {
@@ -66,7 +67,8 @@ std::string Empty3() {
 } // namespace
 
 void NoteGoals(ue3::Object const* mesh, std::array<int, 2> const& handBones, ik::Affine const& componentToWorld,
-    engine::TrackingFrame const& frame, std::array<std::optional<ik::Vec3>, 2> const& wrists) {
+    engine::TrackingFrame const& frame, std::array<std::optional<ik::Vec3>, 2> const& wrists,
+    std::array<std::optional<ik::Vec3>, 2> const& published) {
     if (gTrace.file == nullptr) {
         gGoals.valid = false;
         return;
@@ -77,6 +79,7 @@ void NoteGoals(ue3::Object const* mesh, std::array<int, 2> const& handBones, ik:
     gGoals.componentToWorld = componentToWorld;
     gGoals.frame = frame;
     gGoals.wrists = wrists;
+    gGoals.published = published;
 }
 
 void NoGoals() {
@@ -130,10 +133,10 @@ void Tick(ue3::Object* mesh, double deltaSeconds) {
         }
         row += drawn ? Xyz(engine::ToTracking(*frame, *drawn)) : Empty3();
         // The goal as published (in the frame it was computed in: the controllers then), and carried by the mesh's move since.
-        if (same && goals.wrists[side]) {
+        if (same && goals.wrists[side] && goals.published[side]) {
             ik::Vec3 const thenWorld = ik::TransformPoint(goals.componentToWorld, *goals.wrists[side]);
             row += Xyz(engine::ToTracking(goals.frame, {thenWorld.x, thenWorld.y, thenWorld.z}));
-            ik::Vec3 const carried = ik::TransformPoint(l2w, *goals.wrists[side]);
+            ik::Vec3 const carried = ik::TransformPoint(l2w, *goals.published[side]);
             row += Xyz(engine::ToTracking(*frame, {carried.x, carried.y, carried.z}));
         } else {
             row += Empty3() + Empty3();
