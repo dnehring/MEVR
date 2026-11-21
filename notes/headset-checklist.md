@@ -929,6 +929,10 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
       the bar to drink; his body stays under you in first person with the glass in his hand at the bar (no back or head in front
       of your eyes), leaning over the bar leans him with you, and nothing jumps or blinks. Say whether his arms reaching for the
       animation's glass look right, and whether his body ever vanishes (the fallback, when it can't reach).
+      Since lane FPC8 (section 14): his right hand brings the glass up to your mouth for the sip (it should come up smoothly in
+      about half a second and go back down the same way, no jump) and the glass sits just below your eyes; at the pick-up his arms
+      stretch toward the bar but stop short of the glass (0.8-0.9 m: the animation leans over the bar). Say whether that gap
+      bothers you. The same on ME2 at Kasumi's bar (the Normandy's observation lounge).
 - [ ] ME1, any first-person conversation or scripted walk (research/69 item 45): Shepard's body stays under you while the scene
       animates him (no head or back in front of your eyes); a scene that bends him far shows no body rather than his back.
 - [ ] ME2 and ME3 (section 10.2): the speaker's line under their face (legible, not inside their body) and the dialogue wheel in

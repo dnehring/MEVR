@@ -1132,6 +1132,121 @@ not with him, no drive), the fifth is at the bar again.
   drinks are moments).
 - The first fire of `Drinking.SeqAct_Teleport_0` after the ride plays nothing (the runner fires twice).
 
+## 14. Lane FPC8 (2026-11-20): the scene's hands bring the glass to his face ("pick up the drink")
+
+The owner's decision of 2026-11-20 on lane FPC7's drink: "He needs to actually move his arms, pick up the drink, and bring it up
+to his face. This is the best for immersion." The drink stays Shepard's authored animation; his arms reach for the glass and
+bring it to his face, which the head drive (section 13) keeps at the player's eyes. ME3 stretch `20261120-181523-465-LE3-fpc8`
+(`prep.ps1 -Game LE3 -RendererPreview -BuildDir <worktree>\build-trilogy`, Save_0090, the docking officer's position 3,
+`mevr setloc 0 -17549 -2078 -176700`), ME2 stretch `20261120-182957-755-LE2-fpc8-le2` (John_12's Save_0036); both restored with
+0 differences.
+
+### 14.1 What FPC7's arms did
+
+In a head-driven moment (`BodyAwayState::torsoOnly`) each arm reached for the animation's hand bone carried by the torso's last
+slide and lift (`game/ArmIk.cpp`, the `torsoOnly` block). The drink's animation leans the whole body about a metre forward over
+the bar and brings the glass to that leaning face; the head drive keeps his head at the player's eyes, so the glass went where
+the animated face was: **0.51 m from the drawn mouth at the sip on ME3, 0.70-0.97 m on ME2** (the broken runs below).
+
+### 14.2 The rule (core `ik::scene_hands`, `src/core/ik/SceneHands.*`, MIT)
+
+1. The mouth: the eyes' midpoint 8 cm along the body's down, expressed in the head bone's frame (`MouthInHead`), so the same point
+   rides the animated head and the driven one.
+2. Per hand, from the writer's own call (the animated pose before the torso solve, the driven head after it):
+   - the face's goal: `Compose(Relative(animatedHand, animatedHead), drivenHead)`: the hand's place and tilt from the head, as
+     authored, carried to the driven head;
+   - the animation's place: the animated hand (component space: where the glass stands on the bar), within the arm's reach from
+     the driven shoulder (upper arm plus forearm, the pose's own lengths); past it, the nearest reachable point on the line from the
+     shoulder toward it (`WithinReach`);
+   - the progress toward the face: 1 within `nearUnits` (0.30 m) of the animated mouth, 0 past `farUnits` (0.45 m), linear between
+     (`FaceProgress`); stepped over the writes at most one full swing per `swingSeconds` (0.5 s, `StepProgress`); the weight its
+     smoothstep (`WeightOf`). Position lerped, rotation normalized-lerped, the result held within the arm's length.
+3. Why the swing: the animation brings the hand from the bar into the face's zone in about 0.25 s while the two goals stand up to
+   0.7 m apart; by distance alone the glass crossed that in a quarter second (measured: 0.69 -> 0.20 m between two traces 0.25 s
+   apart). Stepped, 0.70 -> 0.40 -> 0.07 m.
+4. Tests (`tests/SceneHandsTests.cpp`): the drink's shape (head 1 m forward and 35 degrees down, driven back to the eyes): the glass
+   on the bar reached exactly; past the reach on the line, at the arm's length; the sip's glass within 5 cm of the driven mouth with
+   the authored tilt relative to the head; no goal past the arm's length over a 3,000-point grid; the blend continuous (halving the
+   step halves the largest move); the measured lift's swing (each frame's move under 0.6 of the unstepped one, the face reached after
+   0.5 s); NaN keeps the animation.
+
+### 14.3 Where it runs
+
+- `engine/BonePose`: `SetSceneHands(SceneHands)` (renewed every arm IK tick, lapses in 0.5 s, cleared at the start of every tick
+  so no on-foot write ever sees it; not a `Request` field, so ME1's other objects don't change). In `Write`, when set and the request
+  has `head` (and `eyes` for the mouth): the animated head and both hands are read after the goal-frame step and before the torso;
+  each component-space arm goal is replaced by the retarget before the collar, `reachScale` skipped; `SceneHands::apply = false`
+  measures only (the broken run). `LatestSceneHands()` for the records.
+- `game/ArmIk`: set in the `torsoOnly` block (the sequels' head-driven moments). ME1 never sets `torsoOnly` (its moments and
+  conversations keep the arms on the controllers): untouched.
+- Console (both sequels): `mevr convo headdrive arms [blend|carry] [nearM farM [swingS]]` (carry: FPC7's goals, the rule measured
+  only: the before picture), `mevr convo headdrive arms trace on|off` (a log line four times a second in a moment:
+  `conversation world: moment N at T s: scene hands {...}`).
+- Records (`player.sceneHands`): `applied`, per hand `source` (face, place, blend), `faceWeight`, `targetWeight`, `fromMouthM` (the
+  animated hand from the animated mouth), `toDrivenMouthM` (the goal from the driven mouth), `clamped`, `shortM` (how far the reach
+  leaves the hand short of the animation's place); `props`: every primitive hanging on his mesh (`engine/skeleton::Attachments`) with
+  its bone, the `hand` holding it (the bone at or under a hand bone), `lagM` (its place against its bone's this frame) and
+  `fromMouthM` (from the drawn mouth). `tools/scene_audit.py`'s rule **prop-off-mouth**: a hand all at the face, what it holds over
+  0.25 m from the drawn mouth.
+
+### 14.4 ME3: Purgatory's drink
+
+1. **The prop rides the hand bone in the same frame:** the glass (`StaticMeshComponent_40`, its liquid `_41`) hangs on `Prop01`
+   under the right hand; its place equals its bone's this frame (`lagM` 0.000 in every trace of every run), so it follows the
+   retargeted hand with no lag; nothing to fix.
+2. **With the rule** (`convo-blend4-182808`, the trace): the right hand is the animation's place until 5.0 s, swings 5.0-5.5 s, the
+   face 5.5-6.8 s, back by 7.8 s; **the glass 0.03-0.22 m from the drawn mouth through the sip** (0.03 at 5.76 s), the liquid
+   0.10-0.15 m; 0 findings; his head 0.10-0.21 m from the eyes all 10.8 s. `convo-blend1-182106` and `convo-blend2-182326` (before
+   the swing: the glass 0.06 and 0.03 m from the mouth at the sip, but 0.69 -> 0.20 m in one quarter second on the way up).
+3. **Snapshots:** `2026-11-20_18-21-18-133-left.png` (5.2 s, level gaze: the glass rising in his right hand into the view),
+   `2026-11-20_18-23-40-253-left.png` (5.4 s, 25 degrees down: the glass at the face, the near edge of the view),
+   `2026-11-20_18-28-21-776-left.png` (5.4 s, with the swing: the glass in the hand at chin height), `2026-11-20_18-21-16-122-left.png`
+   and `2026-11-20_18-23-39-109-left.png` (3.2 and 4.3 s: the pick-up).
+4. **The broken run** (`convo-carry-182636`, `mevr convo headdrive arms carry`): the glass 0.51-0.60 m from the drawn mouth at the
+   sip; **prop-off-mouth** caught it (0.51 m at 6.0 s).
+5. **The pick-up doesn't reach the glass.** The animation's hands are **0.83-0.91 m beyond the arm's reach** (`shortM`) while it
+   reaches for the glass: the animated body leans that far over the bar, the driven body stands under the player. The arms stretch
+   toward it and stop at the bar's near edge (the 4.3 s snapshot: both hands at the edge, the glass a third of a metre further); the
+   glass then appears in his hand when the game equips its prop (4.37 s, the bar's glass hidden by its visibility track). An owner
+   question (the report): the player steps up, the bar's glass is brought within reach for the scene, or as now.
+6. **A stick walk breaks the drive** (`convo-walk-182902`, `-Walk 0.7`): the view walked 0.83 m toward the bar, the drive let go after
+   3.8 s (the view no longer with his pawn: the moment's 0.4 m), the hands went back to the arm IK's own (`hands-off-controllers`
+   0.40 m). Walking up to the glass would need the drive to follow a view that walks off its pawn.
+7. The fourth drink (`convo-blend3-182720`) is the booth walk: no drive, `hands-off-controllers` 18.3 m (the view at the bar, his
+   body at the booth; FPC7's case, not new).
+8. Moments this lane on ME3: 6 held (5 drinks at the bar, 1 to the booth), 0 to the 3D screen.
+
+### 14.5 ME2: Kasumi's bar (a moment that owns the arms, the first on ME2)
+
+1. **Reached:** John_12's Save_0036 (the Normandy's crew deck) has `BioD_Nor_280Kasumi` loaded. `mevr instances Engine.SequenceOp
+   Drinks.BioSeqAct_BioToggleCinematicMode_0`, `mevr activate 0 0`, then `conversation-world.ps1 -Game LE2 -Start
+   fire:Engine.SequenceOp:Drinks.SeqAct_Interp_3 -StartInput 0` (6.6 s, the census's ME2 #1). The first fire from the crew deck
+   takes Shepard 15 m to the bar (the view joins him under a dip); every later fire plays the drink with the view with him, held as
+   a moment with the head drive (`a matinee's move track walks Shepard 2.5 s into the cutscene`).
+2. **With the rule** (`convo-kblend-183421`): the glass (`RightIndexFinger`'s prop) **0.12-0.22 m from the drawn mouth** through the
+   sip (5.3-6.5 s); `shortM` 0.78-0.97 m (the same over-the-bar lean). **The broken run** (`convo-kcarry-183448`): 0.70-0.97 m,
+   prop-off-mouth caught it (0.85 m). ME2's armour hangs on `Chest`, `Chest2` and `LowerBack` (props without a hand, left out).
+3. **Found, not fixed (section 13's rule):** the head drive leaves his drawn head **0.44-0.48 m from the eyes** in this drink (records;
+   `eyes-off-body` in both runs), under the 0.6 m hide; 1.20 m at the first held tick before arm IK's first write. ME3's drink stays
+   within 0.21 m. The lean here is beyond the torso's bend and the capped slide.
+4. **The snapshots of ME2's moment show the room, not the bar** (the view's yaw, the drink faces elsewhere): the records are the
+   evidence there; a run that turns the view to the bar is left.
+5. Moments this lane on ME2: 4 held (Kasumi's bar: the walk there, then 3 drinks), 0 to the 3D screen.
+
+### 14.6 ME1
+
+No behaviour change: ME1 never sets `torsoOnly`. The LE1 mod's objects against 12357d08 (non-debug sections, `.chks64` aside): 207
+identical; `ArmIk`, `BonePose` and `Skeleton` differ by the new code, `Mod` by `__DATE__`/`__TIME__` only, `ConversationWorld` by
+its sections' order only; `SceneHands` new. No ME1 commit, so the regression set wasn't run.
+
+### 14.7 Left
+
+- The owner's look in the headset: the swing up to the face and back, the glass at the mouth, the arms stretched short of the bar's
+  glass at the pick-up (notes/headset-checklist.md).
+- The pick-up gap (14.4 item 5) and ME2's 0.45 m head gap (14.5 item 3).
+- Other scenes that bring props to the face (research/74's census: ME3 drinks 74 in all, ME2's Afterlife bar as conversations: the
+  arms there are the controllers').
+
 ## 5. How to check ME1 is unchanged
 
 The LE1 objects of every translation unit this lane touched (Mod, ConsoleRequest, ReflectCheck, ModLoader, PadMerge,
