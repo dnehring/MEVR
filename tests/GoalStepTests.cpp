@@ -232,6 +232,33 @@ void TestNextFrame() {
     // The mesh eased down under a standing view (a step-up's smoothing): one tick's easing without, none with.
     CHECK(Near(Drawn(0.0, 0.0, 0.0, 1.5, false), 1.5, 1e-6));
     CHECK(Drawn(0.0, 0.0, 0.0, 1.5, true) < 1e-6);
+    // A hitch: the pawn turns at 270 degrees a second; a 30 ms tick turned it 8.1 degrees, the next (9 ms) turns 2.43. Repeating
+    // the hitch's turn draws the hand off by the difference; the next tick's share (9 over 30) draws it exact.
+    {
+        ik::Vec3 const cameraBone{8.0, 3.0, 160.0};
+        ik::Vec3 const handInView{35.0, -18.0, -40.0};
+        ik::Affine const m0 = Frame({0, 0, 40}, 30.0);
+        ik::Affine const m1 = Frame({0, 0, 40}, 30.0 + 8.1);
+        ik::Affine const m2 = Frame({0, 0, 40}, 30.0 + 8.1 + 2.43);
+        ik::Vec3 const w1 = ik::TransformPoint(m1, cameraBone) + handInView;
+        ik::Vec3 const w2 = ik::TransformPoint(m2, cameraBone) + handInView;
+        ik::NextFrameInput in;
+        in.componentBefore = m0;
+        in.componentNow = m1;
+        in.headBefore = ik::TransformPoint(m0, cameraBone);
+        in.headNow = ik::TransformPoint(m1, cameraBone);
+        ik::Vec3 const g = ik::TransformPoint(*ik::InverseAffine(m1), w1);
+        auto const repeated = ik::GoalsInNextFrame(in);
+        in.scale = ik::NextTickShare(0.030, 0.009);
+        CHECK(Near(in.scale, 0.3));
+        auto const shared = ik::GoalsInNextFrame(in);
+        CHECK(repeated && shared);
+        if (repeated && shared) {
+            CHECK(ik::Length(ik::TransformPoint(m2, ik::Apply(*repeated, g)) - w2) > 2.0);
+            CHECK(ik::Length(ik::TransformPoint(m2, ik::Apply(*shared, g)) - w2) < 1e-6);
+        }
+        CHECK(Near(ik::NextTickShare(0.0, 0.009), 1.0) && Near(ik::NextTickShare(0.001, 0.1), 4.0));
+    }
     // A teleport, a cut or a snap turn: no prediction.
     ik::NextFrameInput in;
     in.componentBefore = Frame({0, 0, 0}, 0);

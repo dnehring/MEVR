@@ -66,7 +66,15 @@ struct NextFrameInput {
     Quat viewNow;
     double maxMove = 60.0;          // units a tick (the mesh or the view): past it a teleport or a cut, no prediction
     double maxTurnRadians = 0.35;   // a tick (the mesh or the view; 20 degrees)
+    // The next tick's share of the last one's motion: its expected length over the last tick's (a pawn turns and moves at a rate:
+    // a 30 ms hitch turned it 8 degrees where the ticks around it turned 2.4, and repeating the hitch's turn drew the next frame
+    // 3.5 cm off). Clamped to 0.25..4; 1 repeats the last tick as it was.
+    double scale = 1.0;
 };
+
+// The next tick's share of the last tick's motion (NextFrameInput::scale): the expected tick (an average that a hitch moves only a
+// little) over the last one. Not finite or not positive: 1.
+double NextTickShare(double lastSeconds, double expectedSeconds);
 
 // Component space now -> where a goal riding the view goes in the component space of the frame the mesh is predicted to move to:
 // positions through Apply, rotations composed with its rotation (q' = toNext.rotation * q). Nullopt: no prediction (a non-finite

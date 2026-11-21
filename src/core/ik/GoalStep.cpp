@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "core/ik/GoalStep.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace mevr::ik {
@@ -32,7 +33,23 @@ Vec3 Origin(Affine const& a) {
     return {a.m[3][0], a.m[3][1], a.m[3][2]};
 }
 
+// A rotation's angle times `share`, about the same axis.
+Quat Scaled(Quat q, double share) {
+    q = Normalize(q);
+    if (q.w < 0.0) q = {-q.x, -q.y, -q.z, -q.w};
+    double const s = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z);
+    if (!(s > 1e-12)) return {};
+    double const half = std::atan2(s, q.w) * share;
+    double const k = std::sin(half) / s;
+    return Normalize({q.x * k, q.y * k, q.z * k, std::cos(half)});
+}
+
 } // namespace
+
+double NextTickShare(double lastSeconds, double expectedSeconds) {
+    if (!std::isfinite(lastSeconds) || !std::isfinite(expectedSeconds) || !(lastSeconds > 0.0) || !(expectedSeconds > 0.0)) return 1.0;
+    return std::clamp(expectedSeconds / lastSeconds, 0.25, 4.0);
+}
 
 std::optional<Transform> GoalsInNextFrame(NextFrameInput const& in) {
     // Repeating the last tick. The mesh: its axes turn by T = R R0^-1 again (R the rotation of its LocalToWorld), its origin
@@ -50,17 +67,21 @@ std::optional<Transform> GoalsInNextFrame(NextFrameInput const& in) {
     Vec3 const d = Origin(in.componentNow) - Origin(in.componentBefore);
     Vec3 const dh = in.headNow - in.headBefore;
     Vec3 const hc = TransformPoint(*nowInverse, in.headNow);
-    Vec3 const dc = hc - TransformPoint(*beforeInverse, in.headBefore);
+    Vec3 dc = hc - TransformPoint(*beforeInverse, in.headBefore);
     if (!FiniteVec(d) || !FiniteVec(dh) || !FiniteVec(hc) || !FiniteVec(dc) || Length(d) > in.maxMove || Length(dh) > in.maxMove ||
         Length(TransformDirection(in.componentNow, dc)) > in.maxMove) {
         return std::nullopt;
     }
-    Quat const turn = Normalize(*now * Conjugate(*before));
-    Quat const viewTurn = Normalize(Normalize(in.viewNow) * Conjugate(Normalize(in.viewBefore)));
+    Quat const lastTurn = Normalize(*now * Conjugate(*before));
+    Quat const lastViewTurn = Normalize(Normalize(in.viewNow) * Conjugate(Normalize(in.viewBefore)));
     Quat const identity{};
-    if (!(AngleBetween(turn, identity) <= in.maxTurnRadians) || !(AngleBetween(viewTurn, identity) <= in.maxTurnRadians)) {
+    if (!(AngleBetween(lastTurn, identity) <= in.maxTurnRadians) || !(AngleBetween(lastViewTurn, identity) <= in.maxTurnRadians)) {
         return std::nullopt;
     }
+    double const share = std::isfinite(in.scale) ? std::clamp(in.scale, 0.25, 4.0) : 1.0;
+    Quat const turn = Scaled(lastTurn, share);
+    Quat const viewTurn = Scaled(lastViewTurn, share);
+    dc = dc * share;
     Transform out;
     out.rotation = Normalize(Conjugate(turn * *now) * viewTurn * *now);
     out.translation = hc + dc - Rotate(out.rotation, hc);

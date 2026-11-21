@@ -218,6 +218,7 @@ bool gNextFrameOn = true;
 std::uint64_t gNextFramePredicted = 0;
 std::uint64_t gNextFrameRefused = 0;
 bool gNextFrameLogged = false;
+double gExpectedTick = 0.0;  // seconds: an average of the ticks that a hitch moves only a little (ik::NextTickShare)
 bool gHoldScaleLogged = false;
 // The scene's hands in a head-driven scene (SceneArmsMode; `mevr convo headdrive arms`): retargeted by what they're near, or
 // FPC7's animated place carried with the body (the broken run's before picture).
@@ -1830,6 +1831,7 @@ void Drive(double deltaSeconds) {
         in.headNow = headNow;
         in.viewBefore = lastTick.view;
         in.viewNow = viewNow;
+        in.scale = ik::NextTickShare(deltaSeconds, gExpectedTick > 0.0 ? gExpectedTick : deltaSeconds);
         if (auto const toNext = ik::GoalsInNextFrame(in)) {
             for (int side : {kLeft, kRight}) {
                 engine::bone_pose::Arm& arm = request.arms[side];
@@ -1849,6 +1851,11 @@ void Drive(double deltaSeconds) {
         }
     }
     gNextFrame = {ridesView, mesh, componentToWorld, headNow, viewNow};
+    if (std::isfinite(deltaSeconds) && deltaSeconds > 0.0) {
+        // A hitch (a tick past twice the average) counts as twice the average: the next tick after it is an ordinary one.
+        gExpectedTick = gExpectedTick > 0.0 ? gExpectedTick + 0.1 * ((std::min)(deltaSeconds, 2.0 * gExpectedTick) - gExpectedTick)
+                                            : deltaSeconds;
+    }
     if (hands_trace::Running()) {  // `mevr armik trace` (research/84): the goals this frame will draw
         std::array<std::optional<ik::Vec3>, 2> published;
         std::array<int, 2> bones{-1, -1};
@@ -2197,6 +2204,7 @@ void Shutdown() {
     gNextFrame = {};
     gNextFrameOn = true;
     gNextFramePredicted = gNextFrameRefused = 0;
+    gExpectedTick = 0.0;
     gNextFrameLogged = false;
     gBodyTrackingSpace.reset();
     hand_targets::ResetTracking();
