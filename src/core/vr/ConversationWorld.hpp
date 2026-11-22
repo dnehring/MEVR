@@ -378,6 +378,12 @@ struct CircleSettings {
     bool ownerAlwaysStays = true;
     double inRangeUnits = 350.0;
     bool regather = false;
+    // The formation (the owner, 2026-11-22: "when we have people who are placed that are starting mostly stationary, we need to
+    // all be forming a type of triangle, octagon, square, where we can all see each other in view ... instead of lines"):
+    // MakeFormation's ring goes through the player and the one the player talks to, the others' places on it; someone within
+    // talking range stays where it stands only where it forms no line (SeeEachOther), else it takes its place too.
+    bool formation = true;
+    double lineDeg = 20.0;  // two people closer than this, seen from a third, stand in a line (one behind or beside the other)
 };
 struct ConversationCircle {
     bool made = false;
@@ -389,8 +395,15 @@ struct ConversationCircle {
     struct Member {
         int id = 0;
         double angleDeg = 0.0;
+        Vec3 at;          // where it stands in the formation (its place, or where it stayed)
+        int place = -1;   // the formation place it took (an index into `places`), -1 none
     };
     std::vector<Member> members;  // those who joined, by the caller's ids
+    // A formation (MakeFormation): the ring through the player and the one the player talks to (the owner), and the angles of
+    // the places for the others, about `centre`. Empty: MakeCircle's evenly spaced places.
+    bool formation = false;
+    double ownerDeg = 0.0;
+    std::vector<double> places;
 };
 // The radius for `people` (the player included): `gapUnits` of rim each, within the settings' bounds.
 double CircleRadius(int people, CircleSettings const& s);
@@ -405,11 +418,39 @@ struct CircleSpot {
     bool tooFar = false;     // not a member: too far for a walk
     bool already = false;    // a member before this call: nothing changes
 };
+// The formation (CircleSettings::formation): a ring through the player and the owner (who stays: the player walked up to it),
+// so everyone on it sees everyone (from a point of a circle, every other point of it lies at a bearing of its own: nobody stands
+// behind another), as many places as `people` (the player and the owner included): a triangle for three, a square for four
+// (the player across from the owner), a circle for more. Its radius is the circle's for `people`, at least half the way to the
+// owner; with room to spare its centre lies on the side where most of `others` (the rest, where they stand) are, and the
+// places are shared out between the two arcs from the player to the owner as evenly as they go, more on the side more of them
+// stand. `ownerAt` nearly on the player (under 10 units): MakeCircle's circle.
+ConversationCircle MakeFormation(Vec3 const& player, Vec3 const& ownerAt, std::vector<Vec3> const& others, int people,
+    CircleSettings const& s);
+// The angle under which two people must stand apart, seen from any third, for `people` in a formation: lineDeg, or less where a
+// ring of that many is tighter (0.8 of the angle two neighbours on it make from a third: 180 / people).
+double FormationLineDeg(int people, CircleSettings const& s);
+// Whether everyone at `at` sees everyone else: from each of them, no two others within `lineDeg` of each other's bearing (in a
+// line, one behind or just beside the other). `viewer`, `a`, `b`: the first such three, for a log.
+bool SeeEachOther(std::vector<Vec3> const& at, double lineDeg, int* viewer = nullptr, int* a = nullptr, int* b = nullptr);
+// "a triangle" (3), "a square" (4), "a ring of N": for the log.
+std::string FormationName(int people);
+// A place of the formation, in the world (z: `z`).
+Vec3 FormationPlace(ConversationCircle const& c, double angleDeg, double z);
+
 // A spot for `id`, standing at `from`: of the circle's evenly spaced places (the player's one of them), the free one nearest its
 // own bearing from the centre, so nobody crosses the circle (beyond the places it was made for: a gap from everyone). `first`
 // (the one the player talks to) stays where it stands when within ownerNearUnits of the player; anyone nearer its place than
-// arriveUnits joins where it stands; farther than maxWalkUnits it stays out.
+// arriveUnits joins where it stands; farther than maxWalkUnits it stays out. In a formation (MakeFormation) the places are its
+// own; someone within inRangeUnits of the player joins where it stands only if everyone then sees everyone (the player, those
+// who joined, it, and the places still free), else it takes the free place nearest its bearing (a line becomes the shape).
 CircleSpot JoinCircle(ConversationCircle& circle, int id, Vec3 const& from, bool first, CircleSettings const& s);
+// A formation's places nobody has taken yet (indices into `places`).
+std::vector<int> FreePlaces(ConversationCircle const& circle);
+// JoinCircle for someone given a place of the formation (FreePlaces' index, from AssignSpots: several people at once, the least
+// walking in all, nobody crossing behind the player to the other side), with JoinCircle's rules otherwise (it stays where it
+// stands within talking range if nobody then stands in a line). Not a formation, or the place taken: JoinCircle's own choice.
+CircleSpot JoinCirclePlace(ConversationCircle& circle, int id, Vec3 const& from, int place, CircleSettings const& s);
 // Whether the circle should re-gather around the player: `player` moved past regatherUnits from where it formed and has stood
 // (moved under 10 units) for stillSeconds. Call once a tick with the tick's seconds.
 struct RegatherState {
@@ -457,7 +498,8 @@ std::vector<FormationSpot> SquadFormation(Vec3 const& player, Vec3 const& lookAt
     std::uint32_t seed);
 // Which spot each squadmate takes: the assignment with the least walking in all (each on its own side; nobody crosses behind
 // the player to the other: Khalisah's interview, 2026-11-12, seen from above). `result[i]` is the spot of the one at `from[i]`.
-// Up to 6 people by trying every order; beyond that in the order given.
+// Up to 6 people by trying every order; beyond that in the order given. More spots than people (up to 7): the n of them with the
+// least walking in all.
 std::vector<int> AssignSpots(std::vector<Vec3> const& from, std::vector<FormationSpot> const& spots);
 
 // ---- Walking along (research/69 "Walking along", 2026-11-12; the owner: "ideally we would know that Shepard should be walking

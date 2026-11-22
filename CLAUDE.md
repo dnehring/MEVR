@@ -912,7 +912,11 @@ switching frameworks.
   scenes (`cw::IsStagedScene`, `worldStaged`: Kirrahe's camp, the Council's scenes, the ending's) keep their marks and facings, the
   opening under a dip; `worldWalkInS = -1`, `worldArrange = 0`, `worldLookReach = 0` (the game's nods kept), `worldMoveSpeedMS` 1.4 (0.9 on 2026-11-11, back to 1.4 on 2026-11-12: the owner, so the scripted walks keep up);
   **second design (2026-11-12, the owner's answers)**: the owner stays (`worldCircleOwnerStays`), the circle forms only once the
-  player is in the exchange (`cw::PlayerSoon`), people within 3.5 m join where they stand, whoever takes part within 4 lines sets
+  player is in the exchange (`cw::PlayerSoon`), people within 3.5 m join where they stand (**since 2026-11-22 only where nobody
+  then stands in a line**: the owner's formation, research/69 item 46, all three games: `cw::MakeFormation` is a ring through the
+  player and the owner, a triangle for three, a square for four, `cw::SeeEachOther` 20 degrees, the squad on it by the least
+  walking in all, `worldCircleFormation`; a cutscene that parks Shepard at the level's origin is never followed, and
+  `worldRemoteShots = screen` sends a remote shot to the 3D screen, built and off until the owner's yes), whoever takes part within 4 lines sets
   off early (`cw::UpcomingPeople` over the dialogue's graph, `worldCircleLookahead`), non-walkers (not PHYS_Walking, seated) never
   walk, the boundary `worldMoveLeashM` 4 m is around where the conversation began, the right stick turns (`[Comfort] turn`);
   **the squad's formation** (`cw::SquadFormation`, `worldSquadGather`, on since 2026-11-12, research/69 "The squad's formation,

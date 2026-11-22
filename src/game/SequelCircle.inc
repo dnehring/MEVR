@@ -56,6 +56,8 @@ void ReadCircleSettings() {
     c.s.staggerSeconds = number(L"worldCircleStaggerS", 0.6, 0.0, 10.0);
     c.s.inRangeUnits = number(L"worldCircleInRangeM", 3.5, 0.0, 20.0) * 100.0;
     c.s.ownerAlwaysStays = number(L"worldCircleOwnerStays", 1.0, 0.0, 1.0) != 0.0;
+    c.s.formation = number(L"worldCircleFormation", 1.0, 0.0, 1.0) != 0.0;  // ME1's (research/69 item 46)
+    c.s.lineDeg = number(L"worldCircleLineDeg", 20.0, 1.0, 60.0);
     c.s.regather = false;  // ME1's default (worldCircleRegather 0 since the owner's second design): not built on the sequels
     c.lookahead = static_cast<int>(number(L"worldCircleLookahead", 4.0, 0.0, 12.0));
     c.squad = number(L"worldSquadGather", 1.0, 0.0, 1.0) != 0.0;
@@ -452,6 +454,76 @@ void PutBackSquad(ue3::Object* pawn, ue3::Object* owner) {
     }
 }
 
+// The squad as the roster has it, else as it stood with the player on foot (ME2's roster is empty in a conversation).
+std::vector<ue3::Object*> SquadPawns() {
+    std::vector<ue3::Object*> squad;
+    for (squad_weapons::MemberView const& m : squad_weapons::Members()) squad.push_back(m.pawn);
+    if (squad.empty()) {
+        for (FootSquadmate const& m : gFootSquad) squad.push_back(m.pawn);
+    }
+    return squad;
+}
+
+// The circle round the player's place toward the one the player talks to (the owner), who stays where it is: its first member.
+// With ME1's formation (research/69 item 46) the ring goes through the player and the owner, with a place for everyone of the
+// conversation and the squad. False: the owner's place not read.
+bool FormSequelCircle(ue3::Object* pawn, ue3::Object* conversation, cw::Vec3 const& player, std::uint64_t now) {
+    cw::CircleSettings const& cs = gCircleSettings.s;
+    ue3::Object* const playerPawn = ConversationPlayer(conversation) != nullptr ? ConversationPlayer(conversation) : pawn;
+    ue3::Object* const speaker = gSpeakerNow.Read<ue3::Object*>(conversation).value_or(nullptr);
+    ue3::Object* const listener = gListenerNow.Read<ue3::Object*>(conversation).value_or(nullptr);
+    std::vector<ue3::Object*> const people = Speakers(conversation, playerPawn);
+    ue3::Object* const owner = gOwner.Read<ue3::Object*>(conversation).value_or(nullptr);
+    ue3::Object* const anchor = owner != nullptr && owner != playerPawn && owner != pawn && ue3::runtime::IsAlive(owner) ? owner
+        : speaker != playerPawn && speaker != pawn ? speaker : listener;
+    auto const anchorAt = anchor != nullptr && ue3::runtime::IsAlive(anchor) ? player::Location(anchor) : std::nullopt;
+    if (!anchorAt) return false;
+    int count = 1;  // the player's place
+    std::vector<cw::Vec3> others;  // where the rest stand: the formation's centre on their side
+    std::vector<ue3::Object*> everyone = people;
+    if (cs.formation) {
+        // The squad too, people of the conversation or not (ME1's SquadOnlyShown): the owner's "everyone".
+        for (ue3::Object* const m : SquadPawns()) {
+            if (m != nullptr && m != pawn && m != playerPawn && std::find(everyone.begin(), everyone.end(), m) == everyone.end()) {
+                everyone.push_back(m);
+            }
+        }
+    }
+    for (ue3::Object* const p : everyone) {
+        if (p != nullptr && ue3::runtime::IsAlive(p) && !gActorHiddenRead.ReadBool(p).value_or(false)) {
+            auto const at = player::Location(p);
+            // (ME1's: one farther than a walk stays out of the formation, no place kept for it)
+            if (cs.formation && p != anchor && (!at || std::hypot(at->x - player.x, at->y - player.y) > cs.maxWalkUnits)) continue;
+            ++count;
+            if (p != anchor && p != pawn && at) others.push_back({at->x, at->y, at->z});
+        }
+    }
+    // ME1's formation (research/69 item 46): the ring through the player and the owner, where everyone sees everyone.
+    cw::Vec3 const anchorPlace{anchorAt->x, anchorAt->y, anchorAt->z};
+    gCircle.circle = cs.formation ? cw::MakeFormation(player, anchorPlace, others, std::max(2, count), cs)
+                                  : cw::MakeCircle(player, anchorPlace, std::max(2, count), cs);
+    cw::JoinCircle(gCircle.circle, CircleId(anchor), {anchorAt->x, anchorAt->y, anchorAt->z}, !gCircleOwnerWalksTest, cs);
+    ++gCircle.joined;
+    log::Info("conversation world: circle: conversation {}: formed round you toward {} ({:.1f} m away, {}) at {:.1f} s: {} places, "
+              "{:.1f} m across{}", gC.serial, DisplayName(anchor, pawn), std::hypot(anchorAt->x - player.x, anchorAt->y - player.y) / 100.0,
+        gCircleOwnerWalksTest ? "the broken run: it walks too" : "who stays where it is",
+        static_cast<double>(now - gC.startMs) / 1000.0, gCircle.circle.people, 2.0 * gCircle.circle.radius / 100.0,
+        gCircle.circle.formation ? std::format(" (a formation through you and the owner: {})", cw::FormationName(gCircle.circle.people))
+                                 : std::string());
+    if (gCircleOwnerWalksTest) {
+        // The broken run (owner-walked must catch it): the owner, who stays by the rule, walks 2 m to its side instead.
+        double const dx = anchorAt->x - player.x, dy = anchorAt->y - player.y, len = std::max(1.0, std::hypot(dx, dy));
+        ue3::Vector const to{static_cast<float>(anchorAt->x - dy / len * 200.0), static_cast<float>(anchorAt->y + dx / len * 200.0),
+            anchorAt->z};
+        double const face = std::atan2(player.y - to.y, player.x - to.x) * (180.0 / 3.14159265358979323846);
+        if (FloorUnder(pawn, anchor, to)) {
+            QueueWalk(anchor, DisplayName(anchor, pawn), "circle", to, face, now);
+            ++gCircle.walked;
+        }
+    }
+    return true;
+}
+
 // ME1's GatherSquad: once a conversation, after its opening, each squadmate walks to its own side of a relaxed formation beside the
 // player, facing the owner; under a Cut's dip it is put there at once.
 void GatherSquad(ue3::Object* pawn, ue3::Object* conversation, cw::Vec3 const& player, std::uint64_t now) {
@@ -459,12 +531,7 @@ void GatherSquad(ue3::Object* pawn, ue3::Object* conversation, cw::Vec3 const& p
     if (gCircle.squadDone || !SquadWanted() || now < gC.placedMs + 1000) return;
     gCircle.squadDone = true;
     ue3::Object* const owner = gOwner.Read<ue3::Object*>(conversation).value_or(nullptr);
-    // The squad as the roster has it, else as it stood with the player on foot (ME2's roster is empty in a conversation).
-    std::vector<ue3::Object*> squad;
-    for (squad_weapons::MemberView const& m : squad_weapons::Members()) squad.push_back(m.pawn);
-    if (squad.empty()) {
-        for (FootSquadmate const& m : gFootSquad) squad.push_back(m.pawn);
-    }
+    std::vector<ue3::Object*> const squad = SquadPawns();
     std::vector<ue3::Object*> members;
     for (ue3::Object* const m : squad) {
         if (m == nullptr || m == pawn || m == owner || !ue3::runtime::IsAlive(m) || gActorHiddenRead.ReadBool(m).value_or(false)) {
@@ -494,11 +561,42 @@ void GatherSquad(ue3::Object* pawn, ue3::Object* conversation, cw::Vec3 const& p
         auto const at = player::Location(m).value_or(ue3::Vector{});
         from.push_back({at.x, at.y, at.z});
     }
-    std::vector<int> const assigned = cw::AssignSpots(from, spots);
+    std::vector<int> assigned = cw::AssignSpots(from, spots);
+    // ME1's formation (research/69 item 46): the squad's places are the ring's, each the free one nearest its bearing.
+    if (gCircleSettings.s.formation && !gSquadBehindTest && (gCircle.circle.made || FormSequelCircle(pawn, conversation, player, now)) &&
+        gCircle.circle.formation) {
+        std::vector<cw::FormationSpot> ring;
+        assigned.clear();
+        std::vector<int> const free = cw::FreePlaces(gCircle.circle);  // ME1's: the least walking in all (cw::AssignSpots)
+        std::vector<cw::FormationSpot> freeSpots;
+        for (int const place : free) {
+            freeSpots.push_back({cw::FormationPlace(gCircle.circle, gCircle.circle.places[static_cast<std::size_t>(place)], gCircle.circle.centre.z),
+                0.0, 0.0});
+        }
+        std::vector<int> const byWalk = freeSpots.empty() ? std::vector<int>{} : cw::AssignSpots(from, freeSpots);
+        for (std::size_t i = 0; i < members.size(); ++i) {
+            int const place = i < byWalk.size() && byWalk[i] >= 0 ? free[static_cast<std::size_t>(byWalk[i])] : -1;
+            cw::ConversationCircle trial = gCircle.circle;
+            cw::CircleSpot const preview = cw::JoinCirclePlace(trial, CircleId(members[i]), from[i], place, gCircleSettings.s);
+            if (preview.already || preview.tooFar) {
+                assigned.push_back(-1);
+                continue;
+            }
+            cw::CircleSpot const spot = cw::JoinCirclePlace(gCircle.circle, CircleId(members[i]), from[i], place, gCircleSettings.s);
+            ++gCircle.joined;
+            ring.push_back({spot.at, spot.faceYawDeg, i < spots.size() ? spots[i].delaySeconds : 0.5 + 0.9 * static_cast<double>(i)});
+            assigned.push_back(static_cast<int>(ring.size()) - 1);
+        }
+        spots = ring;
+    }
     bool const underDip = gC.opening == cw::Opening::Cut;
     for (std::size_t i = 0; i < members.size() && i < assigned.size(); ++i) {
         ue3::Object* const m = members[i];
         std::string const name = DisplayName(m, pawn);
+        if (assigned[i] < 0) {
+            log::Info("conversation world: squad: {} has no place in the formation (too far, or already in it): it stays where it is", name);
+            continue;
+        }
         cw::FormationSpot const& spot = spots[static_cast<std::size_t>(assigned[i])];
         auto const at = player::Location(m);
         if (!at) continue;
@@ -576,36 +674,7 @@ void StepCircle(ue3::Object* controller, ue3::Object* pawn, std::uint64_t now) {
     bool const involved = speaker == playerPawn || speaker == pawn || listener == playerPawn || listener == pawn ||
         cw::PlayerSoon(gCircle.graph, entry, gCircleSettings.lookahead);
     std::vector<ue3::Object*> const people = Speakers(conversation, playerPawn);
-    if (!gCircle.circle.made) {
-        if (!involved) return;  // people talking among themselves move for nobody
-        ue3::Object* const owner = gOwner.Read<ue3::Object*>(conversation).value_or(nullptr);
-        ue3::Object* const anchor = owner != nullptr && owner != playerPawn && owner != pawn && ue3::runtime::IsAlive(owner) ? owner
-            : speaker != playerPawn && speaker != pawn ? speaker : listener;
-        auto const anchorAt = anchor != nullptr && ue3::runtime::IsAlive(anchor) ? player::Location(anchor) : std::nullopt;
-        if (!anchorAt) return;
-        int count = 1;  // the player's place
-        for (ue3::Object* const p : people) {
-            if (p != nullptr && ue3::runtime::IsAlive(p) && !gActorHiddenRead.ReadBool(p).value_or(false)) ++count;
-        }
-        gCircle.circle = cw::MakeCircle(player, {anchorAt->x, anchorAt->y, anchorAt->z}, std::max(2, count), cs);
-        cw::JoinCircle(gCircle.circle, CircleId(anchor), {anchorAt->x, anchorAt->y, anchorAt->z}, !gCircleOwnerWalksTest, cs);
-        ++gCircle.joined;
-        log::Info("conversation world: circle: conversation {}: formed round you toward {} ({:.1f} m away, {}) at {:.1f} s: {} places, "
-                  "{:.1f} m across", gC.serial, DisplayName(anchor, pawn), std::hypot(anchorAt->x - player.x, anchorAt->y - player.y) / 100.0,
-            gCircleOwnerWalksTest ? "the broken run: it walks too" : "who stays where it is",
-            static_cast<double>(now - gC.startMs) / 1000.0, gCircle.circle.people, 2.0 * gCircle.circle.radius / 100.0);
-        if (gCircleOwnerWalksTest) {
-            // The broken run (owner-walked must catch it): the owner, who stays by the rule, walks 2 m to its side instead.
-            double const dx = anchorAt->x - player.x, dy = anchorAt->y - player.y, len = std::max(1.0, std::hypot(dx, dy));
-            ue3::Vector const to{static_cast<float>(anchorAt->x - dy / len * 200.0), static_cast<float>(anchorAt->y + dx / len * 200.0),
-                anchorAt->z};
-            double const face = std::atan2(player.y - to.y, player.x - to.x) * (180.0 / 3.14159265358979323846);
-            if (FloorUnder(pawn, anchor, to)) {
-                QueueWalk(anchor, DisplayName(anchor, pawn), "circle", to, face, now);
-                ++gCircle.walked;
-            }
-        }
-    }
+    if (!gCircle.circle.made && (!involved || !FormSequelCircle(pawn, conversation, player, now))) return;  // talking among themselves
     // Who joins now: who speaks or is spoken to, and who will within the lines read ahead (they set off early).
     struct Wanted {
         ue3::Object* actor;

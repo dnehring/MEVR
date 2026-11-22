@@ -940,6 +940,18 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 [docs/trilogy-plan.md](../docs/trilogy-plan.md) "Headset-only checks"; T-numbers are its features. ME2's earlier lines
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
+### The clouds, the line and the drop; the formation (lane FPC9, 2026-11-22; research/69 item 46)
+- [ ] ME1, the comm room's transmission after Anderson's briefing (first person on): you stay in the comm room, never in the
+      sky. With `[Cinematics] worldRemoteShots = screen` (if the owner says yes, the default): the transmission plays on the 3D
+      screen in front of you and first person comes back for the drop; say whether that is the right way to see it.
+- [ ] ME1, Ashley's introduction on Eden Prime: the cutscene of her fight never takes you into the sky; in her conversation
+      after the geth fall, Kaidan and Jenkins walk to places round you and Ashley (a square), nobody standing behind you or in
+      front of her.
+- [ ] ME1, the drop: the landing bay opens with you next to Anderson, Kaidan and Jenkins by the Mako, the group standing round
+      you and Anderson; Nihlus on the raised deck walks off to the ramp. Is this "the same loading deck", or should the whole
+      group stand on the raised deck?
+- [ ] Any conversation with three or more people (all three games): nobody stands in a line with you or behind another from
+      your view; people standing nearby only move when they would be in a line.
 ### First-person conversations and moments on ME2 and ME3 (lane FPC2, 2026-11-20; research/le2-conversations-in-world.md section 6)
 - [ ] ME2, Freedom's Progress, Tali's reintroduction with Comfort > Conversations > First person: open the door, the cutscene
       plays around you in first person (you stay where you stood; the cutscene's Shepard isn't drawn where you are), a dip from
