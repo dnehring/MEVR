@@ -224,6 +224,9 @@ struct StepStats {
     double maxComponentUnits = 0.0;  // the largest component move between the goals and a write (world; 0 on ME2)
     // Writes by the anchor's move: under 1 unit, 1-5, 5-20, past 20.
     std::array<std::uint64_t, 4> byAnchor{};
+    // The last write's (the hands trace, research/84): the anchor's move and whether the goals were solved in their own frame.
+    double lastAnchorUnits = 0.0;
+    bool lastCorrected = false;
 };
 StepStats GetStepStats();
 

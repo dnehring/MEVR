@@ -740,6 +740,7 @@ void CheckFields() {
     CheckModuleDistributionFields();
     // Engine
     CheckField("Engine.Actor", "Rotation", SDK_FIELD(AActor, Rotation));
+    CheckField("Engine.Pawn", "DesiredRotation", SDK_FIELD(APawn, DesiredRotation));  // game/ArmIk: the hands' predicted turn (research/84)
     CheckField("Engine.Actor", "Location", SDK_FIELD(AActor, Location));
     CheckField("Engine.Actor", "Physics", SDK_FIELD(AActor, Physics));
     CheckField("Engine.Actor", "Modules", SDK_FIELD(AActor, Modules));

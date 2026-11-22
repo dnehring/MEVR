@@ -54,3 +54,6 @@
 
 ## 2026-11-20
 * **Create**: [The console answers on a loading screen, so a load that never ends looks like a working game to a script](gotchas/console-answers-during-a-stuck-load.md), after the owner saw ME3 stuck on its loading picture ("game's not loading, this was a problem yesterday") while lane FPC-ME3 kept polling: the host now writes a world-drawn clock into testloop.status and `tools/game-watch.ps1` turns it into a verdict.
+
+## 2026-11-21
+* **Create**: [The mod's bone goals are drawn through the next frame's mesh](gotchas/goals-drawn-in-the-next-frames-mesh.md), after the owner's report of the hands stuttering while walking (lane HAND1, research/84): the same tick's lag lane STEP2 had found in the planted feet the night before, this time in the pawn's turn under a view that doesn't turn with it.

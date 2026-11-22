@@ -230,6 +230,12 @@ hand actions become the player's through scene actions (research/75, T54).
   the vault's pose moves the `Camera` bone up to 113 units in the mesh's space before the actor steps, and goals left in
   that space rode the step (hands 0.7-1.0 m off for a frame); the writer solves in the goals' frame whenever the bone moved
   past 1 unit since the goals were computed and the view hangs on it (not a held view). `mevr armik step [off|camera] [units]`.
+  **The goals in the frame the mesh is drawn in** (every game, research/84, gotchas/goals-drawn-in-the-next-frames-mesh): the
+  pose update writes them before the game turns the actor, whose turn the view doesn't share, so each tick of the pawn's turn drew
+  the hands 0.68 cm a degree off (the owner's "stutter" while walking); `ik::GoalsInNextFrame` repeats the last tick (the mesh's
+  turn, the view's place and turn, `ik::NextTickShare`, `ik::NextYawTurn` from the `DesiredRotation`). `mevr armik next on|off`;
+  `mevr armik trace <s> [label]` (game/HandsTrace: each drawn wrist against its goal and controller, per tick) with
+  `tools/le2-halcyon-run/hands.ps1` (replayed walks with the hands swept, `make-walk-recording.py --sweep`) and `tools/hands-audit.py`.
   **On an HDR display (this machine's) ME2's swap chain is R16G16B16A16_FLOAT in gameplay**, whatever `DesiredRange` says;
   Halcyon's ME2 renderer assumes 8 bits (its eye copies did nothing: black or stale eyes; no SFR left eye, no UI treatment):
   `plugin/EyeCopy` draws such a frame into the eyes, and `[Colour] hdrDisplay = -1` in `ASI\LE2MEVR.ini` answers the game's

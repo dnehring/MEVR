@@ -3,6 +3,7 @@
 
 #include "core/ik/Rigid.hpp"
 
+#include <limits>
 #include <optional>
 
 // Arm IK's goals across a root-motion step (research/le2-vrik.md "Arm IK across root-motion steps"). The mod computes the
@@ -46,5 +47,51 @@ struct Step {
 };
 
 Step FindStep(StepInput const& in);
+
+// The goals in the frame the mesh is drawn in (research/84, lane HAND1: the drawn hands' stutter while walking). The goals are
+// computed in the mod's tick in the mesh's component space and written by the next frame's pose update, before the game moves
+// and turns the actor; the view then follows the actor's move but not its turn (the camera's rotation is the controller's, and
+// its place swings with the camera bone about the actor's origin), and not a move the mesh makes on its own (UE3's step-up
+// smoothing eases the mesh down while the floor-locked eye stands). Measured on ME1 at 137 fps: a wrist drawn 0.68 cm off its
+// controller for every degree the pawn turned in that tick (5.4 cm at a turn's 8 degrees a tick), 1.6-2 cm as a step-up eased;
+// 0.00 while walking straight. The fix repeats the last tick: the mesh moves and turns by as much again (as
+// ik::stepping::InNextFrame does for the feet) and the view moves and turns by as much again; each goal is put where it stands
+// against the predicted view, in the predicted mesh's frame. A constant walk, turn or easing is then drawn exact; what is left
+// is the change from one tick to the next (a turn's first and last tick).
+struct NextFrameInput {
+    Affine componentBefore;  // the mesh's LocalToWorld at the tick before the goals'
+    Affine componentNow;     // ...at the goals' tick
+    Vec3 headBefore;         // the view's head in the world at both ticks
+    Vec3 headNow;
+    Quat viewBefore;         // the view's axes (tracking space to world) at both ticks
+    Quat viewNow;
+    double maxMove = 60.0;          // units a tick (the mesh or the view): past it a teleport or a cut, no prediction
+    double maxTurnRadians = 0.35;   // a tick (the mesh or the view; 20 degrees)
+    // The next tick's share of the last one's motion: its expected length over the last tick's (a pawn turns and moves at a rate:
+    // a 30 ms hitch turned it 8 degrees where the ticks around it turned 2.4, and repeating the hitch's turn drew the next frame
+    // 3.5 cm off). Clamped to 0.25..4; 1 repeats the last tick as it was.
+    double scale = 1.0;
+    // The mesh's turn in the next tick about the world's up (radians, + from X toward Y), when it is known better than the last
+    // tick's repeated (NextYawTurn: the pawn turns toward its DesiredRotation and stops there); replaces the repeated turn, unscaled.
+    std::optional<double> nextYawRadians;
+};
+
+// The pawn's turn in the next tick (degrees), from the last tick's turn and what is left to its DesiredRotation (research/84): a
+// pawn turns toward where it wants to face at its rate and stops there, so the tick that ends a turn turns only what is left (ME3's
+// run at 600 degrees a second: the repeated 6.6 degrees drew the frame after the turn's end 6 cm off). Turning: the last tick's rate
+// times `share`, at most what is left, toward it. Nullopt (the repeated turn) when nothing is left (no evidence: ME2 keeps the
+// DesiredRotation on the facing while it turns) or the last tick was still (a turn that begins is not known); nothing left now
+// where something was left a tick before (`remainingBeforeDegrees`, NaN unknown): the turn has ended, 0.
+std::optional<double> NextYawTurn(double lastTurnDegrees, double remainingDegrees, double share,
+    double remainingBeforeDegrees = std::numeric_limits<double>::quiet_NaN());
+
+// The next tick's share of the last tick's motion (NextFrameInput::scale): the expected tick (an average that a hitch moves only a
+// little) over the last one. Not finite or not positive: 1.
+double NextTickShare(double lastSeconds, double expectedSeconds);
+
+// Component space now -> where a goal riding the view goes in the component space of the frame the mesh is predicted to move to:
+// positions through Apply, rotations composed with its rotation (q' = toNext.rotation * q). Nullopt: no prediction (a non-finite
+// or non-rigid frame, a move or turn past the limits); the goals as published.
+std::optional<Transform> GoalsInNextFrame(NextFrameInput const& in);
 
 } // namespace mevr::ik

@@ -7,6 +7,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Steadier hands while you walk (all three games).** Shepard's hands no longer jump off your controllers for a frame each time
+  the walk changes direction: they were drawn where they belonged a frame earlier, carried round by his body's turn (up to 3-5 cm,
+  more at lower frame rates), and briefly off after he stepped up a ledge. Walking straight they were already exact.
 - **A seat is a place (first-person scenes, all three games; experimental on ME1).** When a scene sits Shepard down, your view no
   longer rides his sitting-down animation: it stays put while he sits, then moves once to his seat under a short fade, at your
   own seated eye height. His hips and legs stay in the seat the game put him in, and his upper body, arms and head are yours.

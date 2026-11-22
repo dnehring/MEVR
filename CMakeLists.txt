@@ -613,6 +613,8 @@ set(MEVR_MOD_SOURCES
     src/game/HairLook.hpp
     src/game/HandContact.cpp
     src/game/HandContact.hpp
+    src/game/HandsTrace.cpp
+    src/game/HandsTrace.hpp
     src/game/HandAim.cpp
     src/game/HandCalibration.cpp
     src/game/HandCalibration.hpp

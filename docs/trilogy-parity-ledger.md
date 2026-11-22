@@ -645,9 +645,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 75 | 73 | 58 | run 80, out 4, ungated 28, unreferenced 7, unbuilt 4 | 26 of 60 | 89 |
-| LE2 | halcyon-le2 | 74 | 62 | 54 | run 69, ready 8, out 15, ungated 25, unreferenced 2, unbuilt 4 | 54 of 60 | 4 |
-| LE3 | halcyon-le3 | 76 | 63 | 56 | run 68, ready 8, out 14, ungated 27, unreferenced 3, unbuilt 3 | 55 of 60 | 2 |
+| LE1 | halcyon-le1 | 75 | 73 | 58 | run 80, out 4, ungated 29, unreferenced 7, unbuilt 4 | 26 of 60 | 89 |
+| LE2 | halcyon-le2 | 74 | 62 | 54 | run 69, ready 8, out 15, ungated 26, unreferenced 2, unbuilt 4 | 54 of 60 | 4 |
+| LE3 | halcyon-le3 | 76 | 63 | 56 | run 68, ready 8, out 14, ungated 28, unreferenced 3, unbuilt 3 | 55 of 60 | 2 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -927,6 +927,7 @@ Helpers applied, in order:
 | `game/HandCalibration` | ungated | ungated | ungated |
 | `game/HandContact` | run | run | run |
 | `game/HandTargets` | ungated | ungated | ungated |
+| `game/HandsTrace` | ungated | ungated | ungated |
 | `game/HeadSim` | ungated | ungated | ungated |
 | `game/HeadTracking` | run | run | run |
 | `game/HoloProbe` | run | out | out |

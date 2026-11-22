@@ -384,6 +384,8 @@ std::optional<ik::Transform> StepSince(Request const& request, Mesh const* mesh,
     if (std::isfinite(step.componentUnits)) {
         gStepStats.maxComponentUnits = (std::max)(gStepStats.maxComponentUnits, step.componentUnits);
     }
+    gStepStats.lastAnchorUnits = std::isfinite(step.anchorUnits) ? step.anchorUnits : -1.0;
+    gStepStats.lastCorrected = step.toNow.has_value();
     ReleaseSRWLockExclusive(&gStepLock);
     if (step.seen && step.anchorUnits > kStepLineUnits && gStepLines.fetch_add(1, std::memory_order_relaxed) < kMaxStepLines) {
         bool const rooted = f.root >= 0 && f.root < count;

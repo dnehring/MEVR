@@ -6,6 +6,7 @@
 #include "core/ik/ArmPose.hpp"
 #include "core/ik/GoalStep.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -154,6 +155,160 @@ void TestSolveInTheGoalsFrame() {
     CHECK(Near(pose[1].translation, {-110, 20, 140}, 1e-9));
 }
 
+// ---- The goals in the frame the mesh is drawn in (GoalsInNextFrame, research/84) ----
+
+// A mesh frame: the origin and a yaw (degrees) about +Z.
+ik::Affine Frame(ik::Vec3 origin, double yawDegrees) {
+    double const a = yawDegrees * 3.14159265358979323846 / 180.0;
+    ik::Affine m = At(origin);
+    m.m[0][0] = std::cos(a);
+    m.m[0][1] = std::sin(a);
+    m.m[1][0] = -std::sin(a);
+    m.m[1][1] = std::cos(a);
+    return m;
+}
+
+ik::Quat Yaw(double degrees) {
+    double const h = degrees * 3.14159265358979323846 / 360.0;
+    return {0.0, 0.0, std::sin(h), std::cos(h)};
+}
+
+// One player, tick by tick: the pawn walks and turns at constant rates, the view hangs on the camera bone (its place swings with
+// the mesh, its axes turn only by the view's own turn), a hand held still in the view. The goals of tick k, computed in its
+// component space, are drawn through tick k+1's mesh. Returns the largest drawn error (units) over the ticks, with or without
+// the prediction. `easeZ`: the mesh alone moves down that much a tick (UE3's step-up smoothing; the view stands).
+double Drawn(double speed, double turnDegrees, double viewTurnDegrees, double easeZ, bool predict, int ticks = 30) {
+    ik::Vec3 const cameraBone{8.0, 3.0, 160.0};   // component space, off the actor's origin
+    ik::Vec3 const handInView{35.0, -18.0, -40.0};  // the controller in the view's axes (units)
+    auto mesh = [&](int k) { return Frame({speed * k, 0.0, 40.0 - easeZ * k}, 30.0 + turnDegrees * k); };
+    auto head = [&](int k) {
+        ik::Affine const m = Frame({speed * k, 0.0, 40.0}, 30.0 + turnDegrees * k);  // the floor-locked view ignores the easing
+        return ik::TransformPoint(m, cameraBone);
+    };
+    auto view = [&](int k) { return Yaw(viewTurnDegrees * k); };
+    auto hand = [&](int k) { return head(k) + ik::Rotate(view(k), handInView); };
+    double worst = 0.0;
+    for (int k = 1; k < ticks; ++k) {
+        auto const toComponent = ik::InverseAffine(mesh(k));
+        if (!toComponent) return 1e9;
+        ik::Vec3 goal = ik::TransformPoint(*toComponent, hand(k));
+        ik::Quat q = ik::Normalize(ik::Conjugate(*ik::RotationOf(mesh(k))) * view(k));  // the hand's rotation: the view's
+        if (predict) {
+            ik::NextFrameInput in;
+            in.componentBefore = mesh(k - 1);
+            in.componentNow = mesh(k);
+            in.headBefore = head(k - 1);
+            in.headNow = head(k);
+            in.viewBefore = view(k - 1);
+            in.viewNow = view(k);
+            auto const x = ik::GoalsInNextFrame(in);
+            if (!x) return 1e9;
+            goal = ik::Apply(*x, goal);
+            q = ik::Normalize(x->rotation * q);
+        }
+        ik::Vec3 const drawn = ik::TransformPoint(mesh(k + 1), goal);
+        worst = (std::max)(worst, ik::Length(drawn - hand(k + 1)));
+        // The drawn hand's rotation against the view's at k+1 (degrees, as units of 0.1 so a 1-degree miss counts as 0.1 unit).
+        ik::Quat const drawnWorld = ik::Normalize(*ik::RotationOf(mesh(k + 1)) * q);
+        worst = (std::max)(worst, ik::AngleBetween(drawnWorld, view(k + 1)) * 180.0 / 3.14159265358979323846 * 0.1);
+    }
+    return worst;
+}
+
+void TestNextFrame() {
+    // Walking straight: the view rides the mesh, nothing to predict (0 either way).
+    CHECK(Drawn(3.0, 0.0, 0.0, 0.0, false) < 1e-6);
+    CHECK(Drawn(3.0, 0.0, 0.0, 0.0, true) < 1e-6);
+    // The pawn turning 5 degrees a tick (ME1's strafe start at 137 fps) while the view doesn't: without the prediction the hand
+    // is drawn turned with the mesh about the camera bone (the measured 0.68 cm a degree at Shepard's 38 cm), with it exact.
+    double const turning = Drawn(3.0, 5.0, 0.0, 0.0, false);
+    CHECK(turning > 3.0);
+    CHECK(Drawn(3.0, 5.0, 0.0, 0.0, true) < 1e-6);
+    // The view turning too (the stick's own turn), with and without the pawn: exact with the prediction.
+    CHECK(Drawn(3.0, 5.0, 4.0, 0.0, false) > 0.5);
+    CHECK(Drawn(3.0, 5.0, 4.0, 0.0, true) < 1e-6);
+    CHECK(Drawn(0.0, 0.0, 4.0, 0.0, false) > 2.0);  // 39 units from the head about the vertical: 2.7
+    CHECK(Drawn(0.0, 0.0, 4.0, 0.0, true) < 1e-6);
+    // The mesh eased down under a standing view (a step-up's smoothing): one tick's easing without, none with.
+    CHECK(Near(Drawn(0.0, 0.0, 0.0, 1.5, false), 1.5, 1e-6));
+    CHECK(Drawn(0.0, 0.0, 0.0, 1.5, true) < 1e-6);
+    // A hitch: the pawn turns at 270 degrees a second; a 30 ms tick turned it 8.1 degrees, the next (9 ms) turns 2.43. Repeating
+    // the hitch's turn draws the hand off by the difference; the next tick's share (9 over 30) draws it exact.
+    {
+        ik::Vec3 const cameraBone{8.0, 3.0, 160.0};
+        ik::Vec3 const handInView{35.0, -18.0, -40.0};
+        ik::Affine const m0 = Frame({0, 0, 40}, 30.0);
+        ik::Affine const m1 = Frame({0, 0, 40}, 30.0 + 8.1);
+        ik::Affine const m2 = Frame({0, 0, 40}, 30.0 + 8.1 + 2.43);
+        ik::Vec3 const w1 = ik::TransformPoint(m1, cameraBone) + handInView;
+        ik::Vec3 const w2 = ik::TransformPoint(m2, cameraBone) + handInView;
+        ik::NextFrameInput in;
+        in.componentBefore = m0;
+        in.componentNow = m1;
+        in.headBefore = ik::TransformPoint(m0, cameraBone);
+        in.headNow = ik::TransformPoint(m1, cameraBone);
+        ik::Vec3 const g = ik::TransformPoint(*ik::InverseAffine(m1), w1);
+        auto const repeated = ik::GoalsInNextFrame(in);
+        in.scale = ik::NextTickShare(0.030, 0.009);
+        CHECK(Near(in.scale, 0.3));
+        auto const shared = ik::GoalsInNextFrame(in);
+        CHECK(repeated && shared);
+        if (repeated && shared) {
+            CHECK(ik::Length(ik::TransformPoint(m2, ik::Apply(*repeated, g)) - w2) > 2.0);
+            CHECK(ik::Length(ik::TransformPoint(m2, ik::Apply(*shared, g)) - w2) < 1e-6);
+        }
+        CHECK(Near(ik::NextTickShare(0.0, 0.009), 1.0) && Near(ik::NextTickShare(0.001, 0.1), 4.0));
+    }
+    // The turn's last tick: ME3's run turns 6.6 degrees a tick and stops 1.1 short of where it wants to face. The repeated turn
+    // overshoots (about 4 units); the turn toward the DesiredRotation (NextYawTurn) draws it exact.
+    {
+        ik::Vec3 const cameraBone{8.0, 3.0, 160.0};
+        ik::Vec3 const handInView{35.0, -18.0, -40.0};
+        ik::Affine const m0 = Frame({0, 0, 40}, 30.0);
+        ik::Affine const m1 = Frame({0, 0, 40}, 36.6);
+        ik::Affine const m2 = Frame({0, 0, 40}, 37.7);
+        ik::Vec3 const w2 = ik::TransformPoint(m2, cameraBone) + handInView;
+        ik::NextFrameInput in;
+        in.componentBefore = m0;
+        in.componentNow = m1;
+        in.headBefore = ik::TransformPoint(m0, cameraBone);
+        in.headNow = ik::TransformPoint(m1, cameraBone);
+        ik::Vec3 const g = ik::TransformPoint(*ik::InverseAffine(m1), ik::TransformPoint(m1, cameraBone) + handInView);
+        auto const repeated = ik::GoalsInNextFrame(in);
+        auto const yaw = ik::NextYawTurn(6.6, 1.1, 1.0);
+        CHECK(yaw && Near(*yaw, 1.1));
+        in.nextYawRadians = *yaw * 3.14159265358979323846 / 180.0;
+        auto const ended = ik::GoalsInNextFrame(in);
+        CHECK(repeated && ended);
+        if (repeated && ended) {
+            CHECK(ik::Length(ik::TransformPoint(m2, ik::Apply(*repeated, g)) - w2) > 3.0);
+            CHECK(ik::Length(ik::TransformPoint(m2, ik::Apply(*ended, g)) - w2) < 1e-6);
+        }
+        CHECK(!ik::NextYawTurn(6.6, 0.0, 1.0).has_value());        // nothing left: no evidence (ME2 keeps it on the facing), repeated
+        CHECK(Near(*ik::NextYawTurn(6.6, 40.0, 0.5), 3.3));         // turning on: the rate times the share
+        CHECK(Near(*ik::NextYawTurn(-6.6, 40.0, 1.0), 6.6));        // turning back: toward it, at the rate
+        CHECK(!ik::NextYawTurn(0.0, 40.0, 1.0).has_value());        // a turn that begins: not known
+        CHECK(Near(*ik::NextYawTurn(1.1, 0.0, 1.0, 1.1), 0.0));      // nothing left after a tick that had some: ended
+        CHECK(!ik::NextYawTurn(3.6, 0.0, 1.0, 0.0).has_value());    // nothing left either tick (ME2): repeated
+    }
+    // A teleport, a cut or a snap turn: no prediction.
+    ik::NextFrameInput in;
+    in.componentBefore = Frame({0, 0, 0}, 0);
+    in.componentNow = Frame({500, 0, 0}, 0);
+    in.headNow = {500, 0, 160};
+    CHECK(!ik::GoalsInNextFrame(in).has_value());
+    in.componentNow = Frame({0, 0, 0}, 45);
+    in.headNow = {};
+    CHECK(!ik::GoalsInNextFrame(in).has_value());
+    in.componentNow = Frame({0, 0, 0}, 0);
+    in.viewNow = Yaw(45);
+    CHECK(!ik::GoalsInNextFrame(in).has_value());
+    // Standing still: the identity.
+    in.viewNow = {};
+    auto const still = ik::GoalsInNextFrame(in);
+    CHECK(still.has_value() && Near(ik::Apply(*still, {12, 34, 56}), {12, 34, 56}) && ik::AngleBetween(still->rotation, {}) < 1e-9);
+}
+
 } // namespace
 
 int RunGoalStepTests() {
@@ -163,6 +318,7 @@ int RunGoalStepTests() {
     TestHeldViewAndUnknownAnchor();
     TestThreshold();
     TestSolveInTheGoalsFrame();
+    TestNextFrame();
     std::printf("goal step tests: %s\n", gFailures == 0 ? "ok" : "FAILED");
     return gFailures;
 }

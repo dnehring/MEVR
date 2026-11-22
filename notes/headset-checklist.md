@@ -677,6 +677,11 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   (`tools/voice-model/README.md`). (research/54 "The fine-tune")
 
 ## 2. Hands, body and the gun (session: VR mod for Mass Effect Legendary Edition)
+- [ ] **The hands while walking** (research/84, lane HAND1; all three games): hold both hands in front and sweep them left and
+  right while walking with the stick, then change direction, strafe, back up and turn with the right stick: do the hands stay on
+  the controllers without the little stutter (they jumped off for a frame at every change of direction before)? Compare with
+  `mevr armik next off` (the old behaviour). If a stutter remains while walking straight, note the frame rate (fpsVR or
+  `tools/perf-probe.ps1` during the walk): research/84 section 6 says what reprojection does to the hands.
 - [ ] **The base pose** (research/76 section 9; all three games; `mevr body base on`, or `[Body] basePose = 1`): stand still
   holstered for a second (it learns his standing frame), then look down and around: the body holds still under you (no idle sway,
   no fidget, no feet sliding), the shoulders and elbows don't bob when you walk with the stick (the legs still walk the game's

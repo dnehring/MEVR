@@ -7,6 +7,7 @@
 #include "core/ik/ArmPose.hpp"
 #include "core/ik/BoneNames.hpp"
 #include "core/ik/CameraHook.hpp"
+#include "core/ik/GoalStep.hpp"
 #include "core/ik/HandFrame.hpp"
 #include "core/ik/TorsoPose.hpp"
 #include "core/ik/TouchReference.hpp"
@@ -20,6 +21,7 @@
 #include "game/GunKick.hpp"
 #include "game/BodyBase.hpp"
 #include "game/HandContact.hpp"
+#include "game/HandsTrace.hpp"
 #include "game/HandCalibration.hpp"
 #include "engine/BodyBounds.hpp"
 #include "engine/BonePose.hpp"
@@ -44,11 +46,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <span>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace mevr::game::arm_ik {
@@ -184,6 +188,7 @@ struct Body {
 // outside it. Ask the engine to include every physics body, including pose followers (armour pieces).
 ue3::FieldRef gAllBodyBounds{"Engine.SkeletalMeshComponent", "bConsiderAllBodiesForBounds", ue3::kEveryGame};
 ue3::FieldRef gBodyComponents{"Engine.Actor", "AllComponents", ue3::kEveryGame};
+ue3::FieldRef gDesiredRotation{"Engine.Pawn", "DesiredRotation", ue3::kEveryGame};  // the hands' predicted turn (research/84)
 ue3::ClassRef gSkeletalComponent{"Engine.SkeletalMeshComponent", ue3::kEveryGame};
 struct BoundsWrite {
     ue3::Object* mesh = nullptr;
@@ -200,6 +205,23 @@ float gBoundsPadLogged = 0.0f;  // the pad last logged (units)
 bool gLegsStood = false;        // the standing legs are on (logged once per stretch)
 bool gSceneLegs = true;         // `mevr convo legs on|off` (SetSceneLegs): off is the broken run
 bool gLegsPlanted = false;      // the feet planted standing still (logged once per stretch)
+// The goals in the frame the mesh is drawn in (core/ik/GoalStep GoalsInNextFrame, research/84, lane HAND1): the last driven tick's
+// mesh and view (any tick that doesn't reach the controllers' publish clears it), the console's switch (`mevr armik next on|off`:
+// off is the broken run) and the counts for the heartbeat.
+struct NextFrameState {
+    bool valid = false;
+    ue3::Object const* mesh = nullptr;
+    ik::Affine componentToWorld;
+    ik::Vec3 head;
+    ik::Quat view;
+    double remaining = std::numeric_limits<double>::quiet_NaN();  // degrees from the pawn's facing to its DesiredRotation
+};
+NextFrameState gNextFrame;
+bool gNextFrameOn = true;
+std::uint64_t gNextFramePredicted = 0;
+std::uint64_t gNextFrameRefused = 0;
+bool gNextFrameLogged = false;
+double gExpectedTick = 0.0;  // seconds: an average of the ticks that a hitch moves only a little (ik::NextTickShare)
 bool gHoldScaleLogged = false;
 // The scene's hands in a head-driven scene (SceneArmsMode; `mevr convo headdrive arms`): retargeted by what they're near, or
 // FPC7's animated place carried with the body (the broken run's before picture).
@@ -1112,6 +1134,7 @@ void DriveSeated(cockpit_probe::Seat const& seat, bool poseHands = true) {
 
 void Drive(double deltaSeconds) {
     hand_calibration::Refresh();
+    NextFrameState const lastTick = std::exchange(gNextFrame, NextFrameState{});
     if (!engine::bone_pose::Installed()) {
         return Stop("writeback hook not installed (see the log above)");
     }
@@ -1790,6 +1813,75 @@ void Drive(double deltaSeconds) {
     // The people near the player as capsules for the writer: the hands stop at their bodies (research/73).
     hand_contact::Fill(request, body->pawn, *worldToComponent, targets.anchor == hand_targets::Anchor::View);
     fillBase();
+    // The goals in the frame the mesh is drawn in (core/ik/GoalStep GoalsInNextFrame, research/84): the next frame's pose update
+    // writes them before the game moves and turns the actor, and the view follows its move but not its turn (nor the mesh's own
+    // step-up easing): repeating the last tick, each hand goes where it stands against the predicted view in the predicted mesh's
+    // frame. Before, a wrist was drawn 0.68 cm off for each degree the pawn turned in that tick (ME1, 137 fps).
+    std::array<std::optional<ik::Vec3>, 2> atControllers;
+    for (int side : {kLeft, kRight}) {
+        if (request.arms[side].target == engine::bone_pose::Target::Component) atControllers[side] = request.arms[side].wrist;
+    }
+    bool const ridesView = targets.source == hand_targets::Source::Controllers && targets.anchor == hand_targets::Anchor::View;
+    ik::Vec3 const headNow{targets.body.headWorld.x, targets.body.headWorld.y, targets.body.headWorld.z};
+    engine::Basis const& axes = targets.body.rotation;
+    ik::Quat const viewNow = ik::FromAxes({axes.forward.x, axes.forward.y, axes.forward.z}, {axes.right.x, axes.right.y, axes.right.z},
+        {axes.up.x, axes.up.y, axes.up.z});
+    auto yawOf = [](ik::Affine const& a) { return std::atan2(a.m[0][1], a.m[0][0]) * 180.0 / std::numbers::pi; };
+    double remainingNow = std::numeric_limits<double>::quiet_NaN();
+    {
+        std::optional<ue3::Rotator> const facing = player::Rotation(body->pawn);
+        std::optional<ue3::Rotator> const wanted = gDesiredRotation.Read<ue3::Rotator>(body->pawn);
+        if (facing && wanted) remainingNow = std::remainder((wanted->yaw - facing->yaw) * 360.0 / 65536.0, 360.0);
+    }
+    if (gNextFrameOn && ridesView && lastTick.valid && lastTick.mesh == mesh) {
+        ik::NextFrameInput in;
+        in.componentBefore = lastTick.componentToWorld;
+        in.componentNow = componentToWorld;
+        in.headBefore = lastTick.head;
+        in.headNow = headNow;
+        in.viewBefore = lastTick.view;
+        in.viewNow = viewNow;
+        in.scale = ik::NextTickShare(deltaSeconds, gExpectedTick > 0.0 ? gExpectedTick : deltaSeconds);
+        // The pawn turns toward its DesiredRotation and stops there (ik::NextYawTurn): the turn's last tick turns what is left.
+        if (std::isfinite(remainingNow)) {
+            double const lastTurn = std::remainder(yawOf(componentToWorld) - yawOf(lastTick.componentToWorld), 360.0);
+            if (auto const yaw = ik::NextYawTurn(lastTurn, remainingNow, in.scale, lastTick.remaining)) {
+                in.nextYawRadians = *yaw * std::numbers::pi / 180.0;
+            }
+        }
+        if (auto const toNext = ik::GoalsInNextFrame(in)) {
+            for (int side : {kLeft, kRight}) {
+                engine::bone_pose::Arm& arm = request.arms[side];
+                if (arm.target != engine::bone_pose::Target::Component) continue;
+                arm.wrist = ik::Apply(*toNext, arm.wrist);
+                if (arm.hasRotation) arm.rotation = ik::Normalize(toNext->rotation * arm.rotation);
+            }
+            request.gunShift = ik::Rotate(toNext->rotation, request.gunShift);
+            ++gNextFramePredicted;
+            if (!gNextFrameLogged) {
+                gNextFrameLogged = true;
+                log::Info("arm IK: the hands' goals go into the frame the mesh is drawn in (the last tick's turn and moves repeated; "
+                          "research/84)");
+            }
+        } else {
+            ++gNextFrameRefused;
+        }
+    }
+    gNextFrame = {ridesView, mesh, componentToWorld, headNow, viewNow, remainingNow};
+    if (std::isfinite(deltaSeconds) && deltaSeconds > 0.0) {
+        // A hitch (a tick past twice the average) counts as twice the average: the next tick after it is an ordinary one.
+        gExpectedTick = gExpectedTick > 0.0 ? gExpectedTick + 0.1 * ((std::min)(deltaSeconds, 2.0 * gExpectedTick) - gExpectedTick)
+                                            : deltaSeconds;
+    }
+    if (hands_trace::Running()) {  // `mevr armik trace` (research/84): the goals this frame will draw
+        std::array<std::optional<ik::Vec3>, 2> published;
+        std::array<int, 2> bones{-1, -1};
+        for (int side : {kLeft, kRight}) {
+            if (arms[side]) bones[side] = arms[side]->hand;
+            if (request.arms[side].target == engine::bone_pose::Target::Component) published[side] = request.arms[side].wrist;
+        }
+        hands_trace::NoteGoals(mesh, bones, componentToWorld, targets.body, atControllers, published);
+    }
     engine::bone_pose::Publish(std::move(request));
     gStatus = "driving: " + driven;
     gGunAimed = gunAimed;
@@ -1812,6 +1904,10 @@ void Tick(float deltaSeconds, OverlayMenu const& menu) {
     bool const written = writes != gLastWrites;
     gLastWrites = writes;
     gGunAimed = false;
+    if (hands_trace::Running()) {  // the frame just drawn, before this tick's goals (research/84)
+        auto const body = PlayerBody();
+        hands_trace::Tick(body ? body->mesh : nullptr, deltaSeconds);
+    }
     if (!gEnabled) {
         gGunAimedAndWritten = false;
         if (engine::bone_pose::Installed() && cockpit_probe::FixedSeatPoseActive()) {
@@ -2067,7 +2163,8 @@ char const* HandSource() {
 
 void LogStats() {
     if (gEnabled) {
-        log::Info("    arm IK: {} (hand source {})", gStatus, hand_targets::Name(gSource));
+        log::Info("    arm IK: {} (hand source {}); the hands' goals in the drawn frame: {} ({} ticks predicted, {} refused by the limits)",
+            gStatus, hand_targets::Name(gSource), gNextFrameOn ? "on" : "off", gNextFramePredicted, gNextFrameRefused);
         body_follow::LogStats();
     }
     engine::bone_pose::LogStats();
@@ -2079,8 +2176,21 @@ std::string Command(std::string const& args) {
     std::string rule;
     words >> verb >> rule;
     namespace bp = engine::bone_pose;
+    if (verb == "next") {  // `mevr armik next [on|off]` (research/84): the goals in the frame the mesh is drawn in
+        if (rule == "on" || rule == "off") {
+            gNextFrameOn = rule == "on";
+            log::Info("arm IK: the hands' goals in the drawn frame {} (the console)", gNextFrameOn ? "on" : "off (the broken run)");
+        }
+        return std::format("arm IK: the hands' goals in the drawn frame {}; {} ticks predicted, {} refused by the limits",
+            gNextFrameOn ? "on" : "off", gNextFramePredicted, gNextFrameRefused);
+    }
+    if (verb == "trace") {  // `mevr armik trace <seconds> [label]` (research/84)
+        std::string rest;
+        std::getline(words, rest);
+        return hands_trace::Command(rule + rest);
+    }
     if (verb != "step") {
-        return "usage: mevr armik step [off|camera] [units]";
+        return "usage: mevr armik step [off|camera] [units] | next [on|off] | trace <seconds> [label]";
     }
     bp::StepSettings settings = bp::GetStepSettings();
     if (!rule.empty()) {
@@ -2107,6 +2217,12 @@ std::string Command(std::string const& args) {
 
 void Shutdown() {
     gMenuBody.Clear();
+    hands_trace::Shutdown();
+    gNextFrame = {};
+    gNextFrameOn = true;
+    gNextFramePredicted = gNextFrameRefused = 0;
+    gExpectedTick = 0.0;
+    gNextFrameLogged = false;
     gBodyTrackingSpace.reset();
     hand_targets::ResetTracking();
     gOverlayMenu = {};
