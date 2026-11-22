@@ -6139,6 +6139,12 @@ struct MomentView {
     double remoteS = 0.0;
     int remoteShots = 0;
     bool parked = false;             // Shepard parked at the level's origin by the cutscene (not followed)
+    // His authored body standing apart from the player (research/76's rule, research/85 section 2): an imported cutscene draws his
+    // mesh where its animation puts it (the comm room's transmission: 3-4 m in front of the player, played by the cutscene),
+    // farther than the body follower may slide it; hidden while it stands apart, shown again when the moment ends.
+    bool awayHidden = false;
+    double awayS = 0.0;              // how long it has stood apart (hidden after 0.2 s), or back (shown after 0.5 s)
+    int awayHides = 0;
     // Where the player stood before the view went with a jump of his to another composition (the decline puts it back).
     std::optional<ik::Vec3> beforeJumpHold;
     ue3::Rotator beforeJumpRotation{};
@@ -6227,9 +6233,12 @@ void ReleaseWalkAlong(char const* why) {
 
 // Each tick of a moment's view.
 void StepWalkAlongTick(double dt) {
-    if (!gSettings.walkAlong || !gMoment.on || gMoment.provisional) {
+    // Shepard parked at the level's origin (an imported cutscene: its people stand there too, their meshes where the animation
+    // puts them) is no walk to wait for: the comm room's transmission sat paused 120 s, "the player 115 m behind Shepard", with
+    // Anderson and Nihlus parked beside him (lane CUT1, 2026-11-22; research/85 section 2).
+    if (!gSettings.walkAlong || !gMoment.on || gMoment.provisional || gMoment.parked) {
         if (gWalkAlong.pausedByUs) {
-            ReleaseWalkAlong(!gSettings.walkAlong ? "worldWalkAlong is off" : "no moment");
+            ReleaseWalkAlong(!gSettings.walkAlong ? "worldWalkAlong is off" : gMoment.parked ? "Shepard is parked at the level's origin" : "no moment");
         }
         return;
     }
@@ -6468,7 +6477,9 @@ void EndShownEarly(bool conversationBegan) {
 
 void ForgetMomentMarker();  // the floor marker's (below, with MomentState)
 
+void ShowAwayBody(ue3::Object* pawn, char const* why);
 void EndMomentView(Link const& link, char const* why, bool stopWorld) {
+    ShowAwayBody(ShepardPawn(), "the moment ended");  // his authored body hidden while it stood apart (research/76)
     ForgetMomentMarker();
     ReleaseHeadDrive(ShepardPawn(), "the moment ended");
     if (gMoment.provisional) {
@@ -6699,16 +6710,29 @@ std::uint64_t gArmedMs = 0;
 std::uint64_t gLeftWorldMs = 0;  // when a conversation shown in the world ended into the cinematic mode (a moment may follow)
 std::uint64_t gEndedInWorldMs = 0;  // when a conversation shown in the world last ended (any mode next: a GUI screen may follow)
 bool gHandoverPublished = false;
+// The footage at half rate (research/85): StepFootage below; published with every word on foot (State::holdPad[2]).
+struct Footage {
+    bool on = false;
+    double farS = 0.0;
+    std::uint64_t sinceMs = 0;
+    std::uint64_t shots = 0;
+    double farthestM = 0.0;
+};
+Footage gFootage;
+bool gFootagePublished = false;
+std::optional<bool> gFootageForce;  // `mevr convo footage on|off|auto` (a test of the host's hold)
 
 // `handover` (State::holdPad[1]): a conversation shown in the world ended under 300 ms ago (research/69 item 38).
 void Arm(Link const& link, bool armed, bool handover = false) {
-    if (link.publish == nullptr || (!armed && !handover && gArmedMs == 0 && !gHandoverPublished)) {
+    if (link.publish == nullptr || (!armed && !handover && gArmedMs == 0 && !gHandoverPublished && !gFootage.on && !gFootagePublished)) {
         return;
     }
     cw::State state;
     state.active = 0;
     state.holdPad[0] = armed ? 1 : 0;
     state.holdPad[1] = handover ? 1 : 0;
+    state.holdPad[2] = gFootage.on ? 1 : 0;  // a remote shot: the 3D screen at half the game's rate (research/85)
+    gFootagePublished = gFootage.on;
     state.cut = gCutBase + gC.cut;  // the scenes' counter on foot too: a dip there (DipFromBlack)
     link.publish(&state);
     gArmedMs = armed ? GetTickCount64() : 0;
@@ -7020,6 +7044,98 @@ void DeclineRemote(Link const& link, ue3::Object* pawn, std::uint64_t now, std::
     EndMomentView(link, "a remote shot: the 3D screen", true);
 }
 
+// The footage at half rate (research/85; the owner, 2026-11-22): in the cinematic mode, whatever [Cinematics] conversations says,
+// the game's camera measured against Shepard's pawn (not while it is parked at the level's origin) and the player's last place on
+// foot; past worldRemoteShotM from both for 0.3 s it films somewhere the player is not, and the host is told (State::holdPad[2],
+// "footage": the 3D screen shows it at half the game's rate with [Cinematics] remoteRate = half). Per shot: a cut back near
+// Shepard or the player ends it at once.
+void StepFootage(ue3::Object* pawn, std::optional<std::uint8_t> mode, double deltaSeconds) {
+    std::uint64_t const now = GetTickCount64();
+    bool const cinematic = mode && *mode == 6;
+    double closest = 0.0;
+    bool measured = false;
+    if (cinematic && gPov.ms != 0 && now - gPov.ms <= 250 && gFoot.have) {
+        ik::Vec3 const camera = V(gPov.lastLocation);
+        double toShepard = 1e9;
+        if (pawn != nullptr && ue3::runtime::IsAlive(pawn)) {
+            if (auto const at = player::Location(pawn); at && std::abs(at->x) + std::abs(at->y) + std::abs(at->z) >= 1.0) {
+                toShepard = Dist(camera, V(*at)) / kUnitsPerMeter;
+            }
+        }
+        double const toPlayer = Dist(camera, V(gFoot.pawn)) / kUnitsPerMeter;
+        closest = std::min(toShepard, toPlayer);
+        measured = true;
+    }
+    bool const distant = gFootageForce ? (*gFootageForce && cinematic) : measured && closest > gSettings.remoteShotM;
+    gFootage.farS = distant ? gFootage.farS + std::max(0.0, deltaSeconds) : 0.0;
+    bool const on = gFootage.farS >= 0.3;
+    if (on && !gFootage.on) {
+        ++gFootage.shots;
+        gFootage.sinceMs = now;
+        gFootage.farthestM = closest;
+        log::Info("footage: the game's camera films a place {:.0f} m from Shepard and from the player's place on foot (past {:.0f} m for "
+                  "0.3 s): a remote shot; the host shows it at half the game's rate on the 3D screen ([Cinematics] remoteRate)",
+            closest, gSettings.remoteShotM);
+    } else if (!on && gFootage.on) {
+        log::Info("footage: the remote shot ends after {:.1f} s (the farthest {:.0f} m){}", (now - gFootage.sinceMs) / 1000.0,
+            gFootage.farthestM, cinematic ? ": the camera is back near Shepard or the player" : ": the cinematic mode ended");
+    }
+    if (on) {
+        gFootage.farthestM = std::max(gFootage.farthestM, closest);
+    }
+    gFootage.on = on;
+}
+
+// Shepard's authored body is never shown apart from the player in a moment held in first person (research/76's rule; the
+// coordinator's instruction for lane CUT1, 2026-11-22; research/85 section 2): his drawn head bone (HeadOf: after the body
+// follower) more than 1 m (flat) from the player's drawn eyes for 0.2 s hides his pawn; back within 0.6 m for 0.5 s, or the
+// moment's end (ShowAwayBody), shows it again. Seen in the comm room's transmission: the cutscene played him 3-4 m in front of
+// the player, his head the first-person hidden head's wireframe.
+bool SetPawnHidden(ue3::Object* pawn, bool hide) {
+    if (pawn == nullptr || !ue3::runtime::IsAlive(pawn) || gSetHidden.Get() == nullptr) {
+        return false;
+    }
+    ue3::Params p(ue3::runtime::Get(), gSetHidden.Get());
+    return p.Valid() && p.SetBool("bNewHidden", hide) && ue3::runtime::Call(pawn, gSetHidden.Get(), p);
+}
+
+void ShowAwayBody(ue3::Object* pawn, char const* why) {
+    if (!gMoment.awayHidden) {
+        return;
+    }
+    gMoment.awayHidden = false;
+    gMoment.awayS = 0.0;
+    if (!gC.hidPawn) {  // (hidden by the moment's own rule too: that one shows him)
+        SetPawnHidden(pawn, false);
+    }
+    log::Info("moment: Shepard's authored body shown again ({})", why);
+}
+
+void StepAwayBody(ue3::Object* pawn, double deltaSeconds) {
+    if (!gMoment.on || gMoment.provisional || pawn == nullptr || !ue3::runtime::IsAlive(pawn)) {
+        return;
+    }
+    auto const head = HeadOf(pawn);
+    if (!head) {
+        return;
+    }
+    ik::Vec3 const eyes = PlayerEyes();
+    double const apartM = std::hypot(head->at.x - eyes.x, head->at.y - eyes.y) / kUnitsPerMeter;
+    cw::AwayBody rule{gMoment.awayHidden, gMoment.awayS};  // the rule's hysteresis (core, unit-tested)
+    bool const changed = cw::StepAwayBody(rule, apartM, deltaSeconds);
+    gMoment.awayS = rule.s;
+    if (changed && rule.hidden) {
+        if (SetPawnHidden(pawn, true)) {
+            gMoment.awayHidden = true;
+            ++gMoment.awayHides;
+            log::Info("moment: Shepard's authored body stands {:.1f} m from the player's eyes (the cutscene plays him there): hidden while "
+                      "it stands apart (research/76)", apartM);
+        }
+    } else if (changed) {
+        ShowAwayBody(pawn, std::format("his body is back with the player, {:.2f} m", apartM).c_str());
+    }
+}
+
 bool TickMoment(Link const& link, ue3::Object* pawn, std::optional<std::uint8_t> mode, double deltaSeconds) {
     std::uint64_t const now = GetTickCount64();
     bool const cinematic = mode && *mode == 6;
@@ -7236,6 +7352,7 @@ bool TickMoment(Link const& link, ue3::Object* pawn, std::optional<std::uint8_t>
             }
         }
     }
+    StepAwayBody(pawn, deltaSeconds);  // his authored body never apart from the player (research/76)
     if (StepRemoteShot(pawn, now, deltaSeconds) && gSettings.remoteScreen && !gMoment.provisional) {
         DeclineRemote(link, pawn, now, std::format("the game's camera films a place more than {:.0f} m from Shepard and from the player",
             gSettings.remoteShotM));
@@ -8347,6 +8464,7 @@ void Tick(double deltaSeconds, Link const& link) {
     PublishVoices(pawn);
     TrackViewSpeed(deltaSeconds);
     BodyReport(controller, pawn, mode);
+    StepFootage(pawn, mode, deltaSeconds);  // a remote shot: the 3D screen at half rate (research/85; Arm publishes it)
     ue3::Object* const conv = controller != nullptr && mode && *mode == kModeConversation ? ConversationNow(controller) : nullptr;
     // A moment in the world (a matinee that walks Shepard): its own view, until the cinematic mode ends or a conversation begins.
     if (conv != nullptr && gRemoteDeclined) {
@@ -8756,6 +8874,22 @@ std::string Command(std::string const& rest) {
         RefreshSettings();
         return std::format("convo: remote shots {} ({} so far on the 3D screen)", gSettings.remoteScreen
             ? "on the 3D screen, the player's place kept" : "followed in first person (worldRemoteShots = follow)", gRemoteMoments);
+    }
+    if (verb == "footage") {
+        // The footage at half rate (research/85): `mevr convo footage [on | off | auto]` (on: every frame of the cinematic mode counts
+        // as a remote shot, the host's hold tested without one; off: never; auto: the camera's distance decides).
+        std::string w;
+        words >> w;
+        if (w == "on" || w == "off") {
+            gFootageForce = w == "on";
+        } else if (w == "auto") {
+            gFootageForce.reset();
+        } else if (!w.empty()) {
+            return "usage: mevr convo footage [on | off | auto]";
+        }
+        return std::format("convo: footage {} ({}; {} remote shots so far, now {})", !gFootageForce ? "by the camera's distance"
+            : *gFootageForce ? "forced on in the cinematic mode" : "forced off", "the host shows it at half rate with [Cinematics] remoteRate = half",
+            gFootage.shots, gFootage.on ? "on" : "off");
     }
     if (verb == "bodyaway" || verb == "showearly") {
         // Broken runs (tools/conversation-audit.ps1 -Canaries): a fixed bug brought back, so the audit shows it can catch it.

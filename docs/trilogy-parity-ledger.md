@@ -645,9 +645,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 75 | 73 | 58 | run 80, out 4, ungated 29, unreferenced 7, unbuilt 4 | 26 of 60 | 89 |
-| LE2 | halcyon-le2 | 74 | 62 | 54 | run 69, ready 8, out 15, ungated 26, unreferenced 2, unbuilt 4 | 54 of 60 | 4 |
-| LE3 | halcyon-le3 | 76 | 63 | 56 | run 68, ready 8, out 14, ungated 28, unreferenced 3, unbuilt 3 | 55 of 60 | 2 |
+| LE1 | halcyon-le1 | 76 | 73 | 58 | run 80, out 4, ungated 29, unreferenced 7, unbuilt 4 | 27 of 61 | 89 |
+| LE2 | halcyon-le2 | 75 | 62 | 54 | run 69, ready 8, out 15, ungated 26, unreferenced 2, unbuilt 4 | 55 of 61 | 4 |
+| LE3 | halcyon-le3 | 77 | 63 | 56 | run 68, ready 8, out 14, ungated 28, unreferenced 3, unbuilt 3 | 56 of 61 | 2 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -673,6 +673,7 @@ defined in the tool's header:
 | `EyeCopy` | - | yes | yes |
 | `FlareWindow` | - | - | yes |
 | `FloorLock` | yes | yes | yes |
+| `FootageHold` | yes | yes | yes |
 | `GalaxyHologram` | yes | yes | yes |
 | `GalaxyHologramDraw` | yes | yes | yes |
 | `GamePointer` | yes | yes | yes |
@@ -1010,6 +1011,7 @@ The common vocabulary (`namespace MevrSeams`, `src/halcyon/MevrSeams.h`): `yes` 
 | `EyeImageSize` | - | yes | yes |
 | `FirstEyeColourCaptured` | - | yes | yes |
 | `FloorViewTranslation` | yes | yes | yes |
+| `FootageSources` | yes | yes | yes |
 | `FrontEndBeforeTitle` | - | yes | yes |
 | `FrontEndHold` | - | yes | yes |
 | `FrontEndOnScreen` | - | yes | yes |

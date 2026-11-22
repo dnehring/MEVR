@@ -916,7 +916,12 @@ switching frameworks.
   then stands in a line**: the owner's formation, research/69 item 46, all three games: `cw::MakeFormation` is a ring through the
   player and the owner, a triangle for three, a square for four, `cw::SeeEachOther` 20 degrees, the squad on it by the least
   walking in all, `worldCircleFormation`; a cutscene that parks Shepard at the level's origin is never followed, and
-  `worldRemoteShots = screen` sends a remote shot to the 3D screen, the default since the owner's yes 2026-11-22, `follow` off), whoever takes part within 4 lines sets
+  `worldRemoteShots = screen` sends a remote shot to the 3D screen, the default since the owner's yes 2026-11-22, `follow` off;
+  the comm room's transmission is filmed in the comm room (its Eden Prime footage is video on the room's screens) and plays in
+  first person, Ashley's introduction goes to the screen at its first far shot; a moment's authored Shepard standing over 1 m from
+  the player's eyes is hidden until it ends (`StepAwayBody`, research/76), and a parked Shepard is no walk to wait for; a remote
+  shot on the 3D screen plays at half the game's rate in every game, `[Cinematics] remoteRate = half | full`, the mods'
+  `StepFootage`, `plugin/FootageHold`, research/85; `mevr convo footage on|off|auto`), whoever takes part within 4 lines sets
   off early (`cw::UpcomingPeople` over the dialogue's graph, `worldCircleLookahead`), non-walkers (not PHYS_Walking, seated) never
   walk, the boundary `worldMoveLeashM` 4 m is around where the conversation began, the right stick turns (`[Comfort] turn`);
   **the squad's formation** (`cw::SquadFormation`, `worldSquadGather`, on since 2026-11-12, research/69 "The squad's formation,

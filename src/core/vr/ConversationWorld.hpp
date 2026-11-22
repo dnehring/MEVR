@@ -47,6 +47,9 @@ struct State {
     // holdPad[1]: "handing over" (with active 0): a conversation shown in the world ended under 300 ms ago; a GUI screen the game
     // opens now (a merchant's shop) keeps the world's presentation until the mod publishes it in the room, instead of a frame of
     // the flat panel (research/69 item 38).
+    // holdPad[2]: "footage" (with active 0): the game's camera films a place far from Shepard and from the player's place on foot in
+    // a cinematic (a remote shot, research/85): the 3D screen shows it at half the game's rate ([Cinematics] remoteRate). An
+    // older mod sends 0 (full rate); an older host ignores the byte.
     std::uint8_t holdPad[3] = {};
     std::uint32_t cut = 0;  // counts the player's re-placements inside the conversation (the opening): the host dips from black on a change
     float holdLocation[3] = {};
@@ -81,6 +84,8 @@ bool StillFresh(std::uint64_t ageMs, std::uint64_t ticksSince, std::uint64_t fre
 bool Armed(std::uint64_t maxAgeMs = 150);
 // The mod's last word was "handing over" (State::holdPad[1] with active 0), no older than maxAgeMs.
 bool HandingOver(std::uint64_t maxAgeMs = 150);
+// The mod's last word was "footage" (State::holdPad[2] with active 0), no older than maxAgeMs.
+bool Footage(std::uint64_t maxAgeMs = 500);
 // The cut counter of the mod's last word with active 0 (on foot, "armed": the same counter a scene publishes), no older than
 // maxAgeMs and not 0: a change is a dip from black on foot (game/ConversationExit: a person's removal the player kept looking at;
 // research/conversation-exits.md). Nullopt: no such word, or an older mod that sends 0 there.
@@ -1099,5 +1104,21 @@ struct HeldStart {
 bool HoldStart(std::vector<HeldStart>& held, std::uint64_t id, std::uint64_t nowMs);
 std::optional<std::uint64_t> ReleaseStart(std::vector<HeldStart>& held, bool free, std::uint64_t nowMs, std::uint64_t maxAgeMs,
     std::vector<std::uint64_t>* expired = nullptr);
+
+// ---- Shepard's authored body apart from the player in a moment (research/76's rule; research/85 section 2) --------------------
+// An imported cutscene plays Shepard's mesh where its animation puts him, metres from the player in first person (the comm room's
+// transmission). Hidden while his drawn head stands more than hideM (flat) from the player's drawn eyes for hideAfterS, shown
+// again once back within showM for showAfterS. Returns true when `state.hidden` changed.
+struct AwayBody {
+    bool hidden = false;
+    double s = 0.0;   // how long the state has wanted to change
+};
+struct AwayBodySettings {
+    double hideM = 1.0;
+    double showM = 0.6;
+    double hideAfterS = 0.2;
+    double showAfterS = 0.5;
+};
+bool StepAwayBody(AwayBody& state, double apartM, double dt, AwayBodySettings const& settings = {});
 
 } // namespace mevr::vr::conversation_world

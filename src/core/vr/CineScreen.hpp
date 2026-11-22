@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <cstdint>
+
 // Conversations and cutscenes on a 3D cinema screen (research/52): instead of the director's camera filling the view
 // (Halcyon's VR cine) or one flat image (its flat screen), both Stereo 2 passes render the shot as the game frames it (its
 // native projection), from two cameras side by side on the director's camera, and each eye sees its own render on the
@@ -42,6 +44,9 @@ struct Settings {
                                  // display rate, chosen for full-VR cutscenes on a 120 Hz headset, where half is the 60 the
                                  // cutscenes were made for; at 90 Hz it is 45, every picture shown twice, and the hold read as
                                  // ~30 ms of CPU frame time: the owner, 2026-11-06, "the cpu timing explodes")
+    bool remoteHalfRate = true;  // remoteRate = half | full: a remote shot (footage filmed where the player is not, the mod's word:
+                                 // conversation_world::Footage) shows each game frame twice, like a transmission (the owner's
+                                 // request, 2026-11-22; research/85); the rest of the screen's content at fullRate's rate
     bool backdrop = true;        // backdrop: a floor and a horizon around the screen (plugin/CinemaBackdrop; the owner: "a better
                                  // sense of location so I don't get tunnel visioned and partially motion sick"); 0: the dark
     float backdropBrightness = 1.0f;  // backdropBrightness: 1 the default dimness, 0..3
@@ -135,5 +140,24 @@ struct UiPart {
     float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
 };
 UiPart UiPartShown(float crop, float v0, float v1);
+
+// ---- The footage at half rate (research/85; [Cinematics] remoteRate) ------------------------------------------------
+// The screen shows held copies of the eye images while a remote shot is up; they are refreshed from every second new game
+// frame, so the picture changes at half the game's rate while the headset, the screen's place and the backdrop keep theirs.
+// Per present: `active` (the screen up, a remote shot, remoteRate = half), `fresh` (this present carries a new game frame).
+// Step returns true when this present's eye images go into the held copies (the first present after it turns on, then every
+// second fresh one); the screen shows the held copies whenever Active().
+class FootageHold {
+public:
+    bool Step(bool active, bool fresh) noexcept;
+    bool Active() const noexcept { return active_; }
+    std::uint64_t Refreshed() const noexcept { return refreshed_; }
+    std::uint64_t Skipped() const noexcept { return skipped_; }
+private:
+    bool active_ = false;
+    bool skipNext_ = false;
+    std::uint64_t refreshed_ = 0;
+    std::uint64_t skipped_ = 0;
+};
 
 } // namespace mevr::vr::cine_screen

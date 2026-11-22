@@ -47,6 +47,8 @@ float FadeSeconds() noexcept;
 bool Wanted(bool conversation) noexcept;
 // [Cinematics] fullRate: the screen at the headset's rate instead of a renderer's cinematic cap.
 bool FullRate() noexcept;
+// [Cinematics] remoteRate = half: a remote shot on the screen at half the game's rate (plugin/FootageHold; research/85).
+bool RemoteHalfRate() noexcept;
 // At submit: the screen's size and distance, the last plan's crop and each eye's shown part of an image `eyeWidth` x
 // `eyeHeight` (rect: x, y, width, height). `planned` false before any plan (nothing cropped then).
 struct Quads {

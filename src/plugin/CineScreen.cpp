@@ -6,6 +6,7 @@
 #if defined(MEVR_WITH_HALCYON)
 #include "halcyon/le1/mevr_bridge.h"
 #endif
+#include "plugin/FootageHold.hpp"
 #include "plugin/Renderer.hpp"
 
 #include "core/Ini.hpp"
@@ -65,7 +66,7 @@ float ReadFloat(wchar_t const* key, float fallback, std::wstring const& path) {
 bool Same(cs::Settings const& a, cs::Settings const& b) {
     return a.conversations == b.conversations && a.cutscenes == b.cutscenes && a.frontEnd == b.frontEnd && a.distanceM == b.distanceM &&
            a.widthM == b.widthM &&
-           a.depth == b.depth && a.convergeM == b.convergeM && a.aspect == b.aspect && a.fullRate == b.fullRate &&
+           a.depth == b.depth && a.convergeM == b.convergeM && a.aspect == b.aspect && a.fullRate == b.fullRate && a.remoteHalfRate == b.remoteHalfRate &&
            a.backdrop == b.backdrop && a.backdropBrightness == b.backdropBrightness && a.fadeS == b.fadeS &&
            a.uiLayer == b.uiLayer && a.uiForwardM == b.uiForwardM;
 }
@@ -98,6 +99,11 @@ void RefreshSettings(std::uint64_t now) {
         s.convergeM = ReadFloat(L"convergeM", s.convergeM, path);
         s.aspect = ReadFloat(L"aspect", s.aspect, path);
         s.fullRate = mevr::vr::settings_file::Int(L"Cinematics", L"fullRate", s.fullRate ? 1 : 0, path.c_str()) != 0;
+        {   // half | full (research/85: the footage at half rate, the owner's request of 2026-11-22)
+            wchar_t rate[16] = {};
+            mevr::vr::settings_file::String(L"Cinematics", L"remoteRate", L"half", rate, static_cast<DWORD>(std::size(rate)), path.c_str());
+            s.remoteHalfRate = _wcsicmp(rate, L"full") != 0;
+        }
         s.backdrop = mevr::vr::settings_file::Int(L"Cinematics", L"backdrop", s.backdrop ? 1 : 0, path.c_str()) != 0;
         s.backdropBrightness = ReadFloat(L"backdropBrightness", s.backdropBrightness, path);
         s.fadeS = ReadFloat(L"fadeS", s.fadeS, path);
@@ -116,7 +122,8 @@ void RefreshSettings(std::uint64_t now) {
             cs::MaxDepth(s.widthM, cs::kDefaultIpdM) * 100.0f, s.convergeM,
             s.aspect > 0.0f ? std::format("the eye image's middle band at {:.2f}:1 (aspect)", s.aspect)
                             : std::string("the whole eye image (aspect = 0)"),
-            s.fullRate ? "at the headset's rate (fullRate)" : "at Halcyon's cinematic cap, half the display rate (fullRate = 0)",
+            std::string(s.fullRate ? "at the headset's rate (fullRate)" : "at Halcyon's cinematic cap, half the display rate (fullRate = 0)") +
+                (s.remoteHalfRate ? ", remote shots at half the game's rate (remoteRate = half)" : ", remote shots at that rate too (remoteRate = full)"),
             s.backdrop ? std::format("a floor and a horizon around it (backdrop, brightness {:.2f})", s.backdropBrightness)
                        : std::string("in the dark (backdrop = 0)"),
             s.uiLayer ? std::format("the game's UI on a layer {:.2f} m in front of the screen (uiLayer)", s.uiForwardM)
@@ -150,14 +157,14 @@ std::string StatusJson() {
     bool const active = gSubmitMs != 0 && now - gSubmitMs < kActiveForMs;
     auto j = [](float v) { return std::isfinite(v) ? std::format("{:.5g}", v) : std::string("null"); };
     return std::format("{{\"active\": {}, \"kind\": \"{}\", \"sceneFrames\": {}, \"stereoSource\": {}, \"monoFallbackFrames\": {}, \"settings\": {{\"conversations\": {}, \"cutscenes\": {}, "
-                       "\"distanceM\": {}, \"widthM\": {}, \"depth\": {}, \"convergeM\": {}, \"aspect\": {}, \"fullRate\": {}, \"uiLayer\": {}, "
+                       "\"distanceM\": {}, \"widthM\": {}, \"depth\": {}, \"convergeM\": {}, \"aspect\": {}, \"fullRate\": {}, \"remoteRate\": \"{}\", \"uiLayer\": {}, "
                        "\"uiForwardM\": {}}}, \"plan\": {{\"valid\": {}, \"depth\": {}, "
-                       "\"crop\": {}, \"baselineUU\": {}, \"halfHDeg\": {}, \"ipdM\": {}, \"depthCapped\": {}}}, \"heightM\": {}}}",
+                       "\"crop\": {}, \"baselineUU\": {}, \"halfHDeg\": {}, \"ipdM\": {}, \"depthCapped\": {}}}, \"heightM\": {}, \"footage\": {}}}",
         active ? "true" : "false", gSubmitConversation ? "conversation" : "cutscene", gSceneFrames, gStereoSource ? "true" : "false", gMonoFallbackFrames, gSettings.conversations ? "true" : "false",
         gSettings.cutscenes ? "true" : "false", j(gSettings.distanceM), j(gSettings.widthM), j(gSettings.depth), j(gSettings.convergeM),
-        j(gSettings.aspect), gSettings.fullRate ? "true" : "false", gSettings.uiLayer ? "true" : "false", j(gSettings.uiForwardM),
+        j(gSettings.aspect), gSettings.fullRate ? "true" : "false", gSettings.remoteHalfRate ? "half" : "full", gSettings.uiLayer ? "true" : "false", j(gSettings.uiForwardM),
         gPlanned ? "true" : "false", j(gFrame.depth), j(gFrame.crop), j(gFrame.baselineUU), j(gFrameHalfH * 57.29578f), j(gFrameIpdM),
-        gFrame.depthCapped ? "true" : "false", j(gHeightM));
+        gFrame.depthCapped ? "true" : "false", j(gHeightM), mevr::host::footage_hold::StatusJson());
 }
 
 bool FrontEndWanted() noexcept {
@@ -188,6 +195,13 @@ bool Wanted(bool conversation) noexcept {
     std::lock_guard lock(gMutex);
     RefreshSettings(GetTickCount64());
     return conversation ? gSettings.conversations : gSettings.cutscenes;
+}
+
+// [Cinematics] remoteRate = half (research/85).
+bool RemoteHalfRate() noexcept {
+    std::lock_guard lock(gMutex);
+    RefreshSettings(GetTickCount64());
+    return gSettings.remoteHalfRate;
 }
 
 bool FullRate() noexcept {

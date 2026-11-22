@@ -7565,6 +7565,23 @@ void TestPresentationHold() {
 
 void TestCineScreen() {
     namespace cs = mevr::vr::cine_screen;
+    { // The footage at half rate (research/85): the held copies refreshed from the first present, then every second new frame.
+        cs::FootageHold hold;
+        CHECK(!hold.Step(false, true) && !hold.Active());
+        CHECK(hold.Step(true, false) && hold.Active());   // turned on: this present's images, whatever they are
+        CHECK(!hold.Step(true, true));                     // the next new frame is held over
+        CHECK(!hold.Step(true, false));                    // no new frame: the copies stand
+        CHECK(hold.Step(true, true));                      // the one after is shown
+        CHECK(!hold.Step(true, true) && hold.Step(true, true) && !hold.Step(true, true));
+        CHECK(hold.Refreshed() == 3 && hold.Skipped() == 3);
+        CHECK(!hold.Step(false, true) && !hold.Active());  // off: the live images again
+        CHECK(hold.Step(true, true));                      // on again: refreshed at once
+        // A game at the headset's rate: one new frame a present, half of them shown.
+        cs::FootageHold steady;
+        int shown = 0;
+        for (int i = 0; i < 90; ++i) shown += steady.Step(true, true) ? 1 : 0;
+        CHECK(shown == 45);
+    }
     // The crop: the two shown parts are c apart and (1 - c) wide, so infinity's disparity is depth of the shown width.
     float const c = cs::CropFraction(0.015f);
     CHECK(NearD(c / (1.0f - c), 0.015, 1e-6) && cs::CropFraction(0.0f) == 0.0f && cs::CropFraction(-1.0f) == 0.0f);

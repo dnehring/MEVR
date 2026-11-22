@@ -2343,6 +2343,8 @@ void RunFrame() noexcept
             const bool mevrHoldWorldUi = !mevrScreenNow && g_publishedEyes.TaggedPair() &&
                 ::MevrSeams::WorldUiHoldFrame(ME2VR::EngineProbe::ReadGameMode());
             if (!mevrHoldWorldUi) {
+                // [MEVR] research/85: a remote shot on the 3D screen at half the game's rate (held copies; plugin/FootageHold)
+                ::MevrSeams::FootageSources(g_ctx, &leftSrc, &rightSrc, capSeq, mevrScreenNow);
                 CopyTextureToEyeFullFrame(swap ? 1 : 0, leftSrc,  +convPx, &uploadTag[swap ? 1 : 0]);
                 CopyTextureToEyeFullFrame(swap ? 0 : 1, rightSrc, -convPx, &uploadTag[swap ? 0 : 1]);
             }

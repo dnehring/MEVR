@@ -1315,6 +1315,28 @@ These unblock the most: almost every other entry gets smaller once they land.
   Mars `BioD_ProMar_240ExteriorWalk`); an ME1 save at Feros or a world with mount volumes. **Who:** nobody yet (TRAV1 did the
   census and the design).
 
+#### T58 Level cutscenes in first person: a treatment per kind, the footage at half rate [G36]
+- **State:** LE1 census done, treatments designed, half rate built · LE2 half rate built (the shared seam) · LE3 half rate built;
+  the treatments wait for the owner's choice (lane CUT1, 2026-11-22)
+- **Lives in:** [research/85](../research/85-cutscene-treatments.md) (the census, the treatments, the half rate);
+  `tools/cutscene-census.py` over the hands census's scene records (`conversation-scan --hands-census`: director cuts, move and root
+  places, the actors' placed locations, what follows a matinee out of its sequence); the half rate: the mods' `StepFootage`
+  (`game/ConversationWorld`, `game/SequelConversationWorld`), `conversation_world::State::holdPad[2]` ("footage"),
+  `MevrSeams::FootageSources` in the three renderers, `plugin/FootageHold`, `vr::cine_screen::FootageHold`; `[Cinematics] remoteRate`.
+- **Why:** the owner, 2026-11-22: the Eden Prime footage "viewed in game", scenes "just cut, like when we meet Ashley ... a quasi
+  random encounter", enemy entrances with no narrative value, and "the video footage ... at half the frames as the game".
+- **Found:** 228 level cutscenes in ME1: story 102, transition 73, flavour 40, remote footage 13; Shepard's authored animation in
+  87. The comm room's transmission is filmed in the comm room (the Eden Prime footage is Bink video on its view screens), Ashley's
+  introduction in front of the player: neither is remote footage once Shepard's parking place is not followed (research/85
+  section 2). The game's own skip (`SFXGameModeCinematic.SkipCinematic`) is refused where the cutscene's cinematic toggle says
+  `bDisableCinematicSkip` (Therum's dropship).
+- **Order:** the owner's choice per kind (research/85 "Questions"); then skip with effects kept for flavour (a skip of our own where
+  the game forbids it), the window in the room for remote footage if chosen, Ashley's live encounter as a prototype behind a
+  setting; ME2 and ME3 censuses with the same tool.
+- **Closes when:** each kind's chosen treatment runs on its census's sample in the game with the level working after it (enemies
+  fighting, the next script event, a save loading), and the half rate is seen in the headset.
+- **Who:** lane CUT1 (2026-11-22).
+
 ### Closed (checks only)
 
 | ledger row | what | state |

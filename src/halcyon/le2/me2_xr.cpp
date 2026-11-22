@@ -2440,6 +2440,11 @@ void RunFrame() noexcept
                     uploadTag[eye] = {sourceTag.head, sourceTag.fov[eye], capSeq, false};
                     if (sourceTag.stereo) uploadTag[eye].pose.position = sourceTag.eyes[eye];
                 }
+#if defined(MEVR_ASI)
+                // [MEVR] research/85: a remote shot on the 3D screen at half the game's rate (held copies of the pair, refreshed
+                // from every second new capture; plugin/FootageHold).
+                ::MevrSeams::FootageSources(g_ctx, &leftSrc, &rightSrc, capSeq, mevrScreenNow);
+#endif
                 CopyTextureToEyeFullFrame(swap ? 1 : 0, leftSrc,  +convPx, &uploadTag[swap ? 1 : 0]);
                 CopyTextureToEyeFullFrame(swap ? 0 : 1, rightSrc, -convPx, &uploadTag[swap ? 0 : 1]);
                 {

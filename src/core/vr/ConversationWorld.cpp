@@ -77,6 +77,11 @@ bool HandingOver(std::uint64_t maxAgeMs) {
     return gHave && gLatest.active == 0 && gLatest.holdPad[1] != 0 && GetTickCount64() - gLatest.timeMs <= maxAgeMs;
 }
 
+bool Footage(std::uint64_t maxAgeMs) {
+    std::lock_guard lock(gMutex);
+    return gHave && gLatest.active == 0 && gLatest.holdPad[2] != 0 && GetTickCount64() - gLatest.timeMs <= maxAgeMs;
+}
+
 std::optional<std::uint32_t> FootCut(std::uint64_t maxAgeMs) {
     std::lock_guard lock(gMutex);
     if (!gHave || gLatest.active != 0 || gLatest.cut == 0 || GetTickCount64() - gLatest.timeMs > maxAgeMs) {
@@ -2250,6 +2255,17 @@ WalkStep StepTowardMark(Vec3 standing, Vec3 mark, double speedUnitsPerS, double 
     Vec3 const delta{(mark.x - standing.x) * fraction, (mark.y - standing.y) * fraction, (mark.z - standing.z) * fraction};
     return {{standing.x + delta.x, standing.y + delta.y, standing.z + delta.z},
             {delta.x / dtS, delta.y / dtS, delta.z / dtS}, fraction == 1.0};
+}
+
+bool StepAwayBody(AwayBody& state, double apartM, double dt, AwayBodySettings const& settings) {
+    bool const wants = state.hidden ? apartM <= settings.showM : apartM > settings.hideM;  // wants the other state
+    state.s = wants ? state.s + std::max(0.0, dt) : 0.0;
+    if (state.s < (state.hidden ? settings.showAfterS : settings.hideAfterS)) {
+        return false;
+    }
+    state.hidden = !state.hidden;
+    state.s = 0.0;
+    return true;
 }
 
 } // namespace mevr::vr::conversation_world
