@@ -7,6 +7,14 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **No more trips into the clouds (first-person scenes, experimental; Mass Effect 1).** In the comm room's transmission from Eden
+  Prime and in Ashley's introduction your view no longer flies off into the sky with Shepard, where the cutscene parks him while it
+  films somewhere else: you stay where you stand. (Showing such shots on the 3D cinema screen is built and waits for a yes.)
+- **Conversations gather into a group where everyone sees everyone (first-person scenes, experimental; all three games).**
+  Instead of standing in a line (your squad beside or behind you, someone behind the person you talk to), the people of a
+  conversation and your squad walk to places round you and the one you talk to: a triangle for three, a square for four, a ring for
+  more. You are never moved; whoever already stands where everyone can see everyone stays put.
+
 - **Steadier hands while you walk (all three games).** Shepard's hands no longer jump off your controllers for a frame each time
   the walk changes direction: they were drawn where they belonged a frame earlier, carried round by his body's turn (up to 3-5 cm,
   more at lower frame rates), and briefly off after he stepped up a ledge. Walking straight they were already exact.

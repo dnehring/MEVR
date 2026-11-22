@@ -381,6 +381,11 @@ offline and, where said, run on the fake headset; nothing on this list has been 
     council hearing with the owner's body scale): now about the floor under the head; an opening under the game's fade to black
     is a cut (the owner's rule); a walk-in's boundary is around its mark. Rules `eye-height`, `opening-off-mark`; the audit at
     body scale 1.185. [verify] in the headset.
+46. **The clouds, the line and the drop; the formation** (the owner in the headset, 2026-11-22; "The clouds, the line and the
+    drop" below): two level cutscenes park Shepard at the level's origin while their camera films elsewhere, and the moment
+    followed him into the sky: never followed now, and a remote shot can go to the 3D screen (`worldRemoteShots = screen`, built,
+    off until the owner's answer); the circle became a formation where everyone sees everyone (`cw::MakeFormation`,
+    `cw::SeeEachOther`), the squad on it; the audit's `in-a-line`. The drop was not reproduced as described (an owner question).
 
 **Audio (handed to a separate agent, 2026-11-10; the owner: less valuable than item 1, done in parallel)**: its branch is
 merged on main (`72fc6cb`, A1-A3) and its in-game checks were run (`adc20e8`, "To check in the game" item 9); A4-A6 below.
@@ -4111,6 +4116,98 @@ where his body can't reach his head stays more than 0.6 m from the eyes and his 
 5. **Not found:** an ME1 moment where his animated head leaves the eyes by a metre with his pawn under the view (the set's moments
    keep him within 0.12 m once driven); the old rule's broken run on ME1 (`mevr convo headdrive off`) was not run.
 
+### The clouds, the line and the drop; the formation (2026-11-22; item 46)
+
+**The owner, 2026-11-22, after a headset session on ME1 with first-person conversations on:** (1) in the comm room, watching the
+transmission from Eden Prime with Nihlus and Anderson, "the character is actually just transported almost into like the clouds of
+one of the planets, and we don't actually get to see what's happening in there", the same in Ashley's introduction; (2) Ashley's
+introduction "is kind of just like a line where we're not forming any sort of triangle or circle"; (3) the drop onto Eden Prime:
+"we all need to be on the same loading deck, whereas we were actually next to the Mako"; (4) the rule they asked for: "when we have
+people who are placed that are starting mostly stationary, we need to all be forming a type of triangle, octagon, square, where
+we can all see each other in view".
+
+The owner's own logs were gone (lanes' runs had rotated `LE1MEVR.log` since; no snapshot of theirs), so each scene was played on
+the fake headset in the game's own order (lane FPC9's run script, `tools/conversation-launch.ps1 nor10_comm_room -World on
+-NoFire`, then `tools/conversation-from-save.ps1 -NoLoad -Action Meet_Captain_in_Comm_Room.BioSeqAct_StartConversation_1 -Class
+BioSeqAct_StartConversation -Pace full -Stances -PlayOut`): the comm room (`nor10_comm_room`), Anderson's briefing
+(`nor10_captain`), the transmission, the landing bay (`nor10_landing_bay`), the drop to Eden Prime; then on Eden Prime `god`,
+`mevr stream touch BioTriggerStream_15` (chunk 04 shows 03 and 05), `mevr setloc -23648 137008 40` into `AshleyIntro`'s
+`BioTriggerVolume_3` (her cutscene), and after it Shepard 2.5 m in front of Ashley with the squad following
+(`mevr setloc -23750 138950 30`, 10 s), then her conversation's own start (`CombatFinished.BioSeqAct_StartConversation_0`; in play
+the player uses her after the geth fall, `BioSeqEvt_OnPlayerActivate`). Sessions `2026-11-22_10-51-30-fpc9-before`,
+`..._11-07-54-fpc9-run2`, `..._11-25-55-fpc9-run3`, `..._11-42-07-fpc9-run4-remote`.
+
+1. **The clouds.** Both are level cutscenes that walk Shepard, so a moment held in first person
+   (`ANIMCUTSCENE_GLO_00_B_Sovereign.SeqAct_Interp_0` in `Meet_Captain_in_Comm_Room`, straight after the briefing, which keeps the
+   host armed; `StartCombat.ANIMCUTSCENE_PRO_10_F_Ashley.SeqAct_Interp_0`, from the trigger on foot). Each **parks Shepard (and in
+   the transmission Anderson and Nihlus) at the level's origin** while its camera films the footage elsewhere: measured, the game's
+   camera 403 m from both Shepard and the player in the transmission (857 m in its flyby part), 1433 m in Ashley's. The moment
+   rule took the jump to the origin for "another composition" (178.7 m, +362 m up: beyond a walk) and the view went with him
+   under a dip (`moment: the script moved Shepard 178.73 m (+361.97 m up, out of sight): another composition, the view goes with
+   him`): the view held at (51, 7, 104), in Eden Prime's sky, for 97 s (snapshot `2026-11-22_10-58-35-833-left.png`), 35 s in
+   Ashley's (`11-19-01-144`); the floor marker even marked the walk's "end" at (0, 0, -90). ME2's own rule (section 6.2 of
+   research/le2-conversations-in-world.md) already left a parked Shepard alone: its cutscenes play him with a stand-in in the
+   room, so there parking is no sign of a remote shot.
+   - **Fix (an ME1 bug):** a jump to the level's origin (within a unit) is a parking place, never followed (`gMoment.parked`; log
+     `moment: the script parked Shepard at the level's origin (N m from the player): a parking place, the view stays where the
+     player stands`); his moves count again when the script takes him back.
+   - **The design (the owner's answer pending; built, off):** `[Cinematics] worldRemoteShots = screen | follow` (follow, today's,
+     by default) and `worldRemoteShotM` (30). With `screen`, a remote shot (`StepRemoteShot`: the game's camera, `gPov.lastLocation`,
+     past 30 m from the player's drawn eyes and from Shepard unless he is parked, for 0.3 s) ends the moment's view
+     (`DeclineRemote`: the place before a followed jump put back as the place on foot, `gRemoteDeclined`) and the cutscene plays on
+     the 3D screen until the cinematic mode ends or a conversation begins. The sequels: the same camera rule in their `TickMoment`
+     (`gM.remoteS`, `gMomentsRemote`, `mevr convo world`'s "remote shots on the 3D screen"). `mevr convo remote screen|follow|auto`
+     for a run. Measured always (log only): `moment: the game's camera films a place N m from Shepard and M m from the player ...: a
+     remote shot`, the moment summary's `cameraFarM`, `remoteShots`.
+   - **Seen with `screen`** (run4): `the script parked Shepard at the level's origin (403 m from the player): a remote shot, on the
+     3D screen`; the transmission on the 3D screen (snapshot `11-49-23-814`); the landing bay opened as a cut at Shepard's mark
+     (no fresh place on foot: the cutscene was the screen's); Ashley's cutscene on the screen, first person again after it.
+2. **Ashley's line.** The player 2.5 m from Ashley; Kaidan and Jenkins following 4 m behind, one each side. The conversation's
+   squad gathering (`cw::SquadFormation`: 1.7 m to each side of the player, 0.5 m back, facing the owner) put them in a row with the
+   player, which from Ashley 6 m off is a line (15 degrees apart), and Kaidan never arrived (`PushMoveToPoint returned no live move
+   action`, in this fixture with the geth still alive), so he stood behind the player. The squad's places were never part of the
+   circle (only the conversation's speakers were, as they spoke).
+3. **The drop.** Not reproduced as described: in every run the landing bay opened as a cut under the game's black screen
+   (`BlackScreen_2` teleports the group onto the stage) with the player at Shepard's mark, 0.6-1.3 m from Anderson, Kaidan and
+   Jenkins, all by the Mako's nose (the stage's own place: `BioStage_1` at (-4608, 13184), Anderson on its origin), while Nihlus
+   stands 15.7 m off on the raised deck and walks off to the ramp (an authored walk). Before the cut, the flyby cutscene held the
+   view by the Mako's side 17 m away (`moment: the script teleported Shepard ... to (-5805, 13930, -37401)`): a remote shot too
+   (the camera 857 m off), so with `screen` that stretch goes to the screen. Open: whether the owner's "loading deck" is the raised
+   deck Nihlus leaves from (the game composes the group by the Mako); in the formation the group now stands round the player and
+   Anderson as a square.
+4. **The formation (the owner's rule 4, decided).** `core/vr/ConversationWorld` (unit-tested, `tests/ConversationWorldTests.cpp`
+   `TestFormation`):
+   - `cw::MakeFormation(player, owner, others, people)`: a ring through the player and the owner (the player a fixed point, never
+     moved; the owner stays: the player walked up to it), its radius the circle's for `people` and at least half the way to the
+     owner, its centre on the side most of `others` stand, `places` for everyone else shared out between the two arcs from the
+     player to the owner as evenly as they go: a triangle for three, a square for four (the player across from the owner), a ring
+     for more. From a point of a circle every other point of it lies at a bearing of its own: nobody stands behind another.
+   - `cw::SeeEachOther(points, lineDeg)` / `cw::FormationLineDeg(people)` (20 degrees, or 0.8 of 180/N for a big ring): from
+     nobody are two others within that angle of each other. Someone within talking range (3.5 m) stays where it stands only if
+     everyone then sees everyone (the free places counted as the people they will hold), else it takes the free place nearest its
+     bearing and walks there with the game's AI as the circle did. Log `convo: circle: X stands within talking range but in a
+     line with others seen from someone: it takes its place in the formation`; the summary's `circleUnlined`.
+   - The squad is on it: with the formation the ring is made as the squad gathers (`FormCircle`), with a place for the
+     squadmates who are not of the conversation too (`SquadOnlyShown`), people farther than a walk (worldCircleMaxWalkM) get no
+     place (Nihlus 15 m off had left a gap), and the squad's places are chosen together by the least walking in all
+     (`cw::FreePlaces`, `cw::AssignSpots` taking any n of up to 7 spots, `cw::JoinCirclePlace`). A squadmate walking into the
+     circle is also held there by the squad's HOLD formation, as the gathering does (its own follow logic walks it when the AI's
+     move is refused).
+   - Staged scenes keep their marks (`cw::IsStagedScene`); `tools/scene_audit.py`'s new rule **`in-a-line`** (the player and the
+     conversation's people within 6 m, two records running) reports theirs at severity 1. From the records since 2026-11-12 the
+     staged scenes with a line are **Kirrahe's camp** (Kaidan in line with the player seen from Kirrahe) and **the council
+     hearing** (two of the people at the podium in line seen from the player); the rule found lines in 122 records in all: Girard
+     and Zabaleta (the squad's row), the comm room, the drop, ME2's Tali reintroduction, ME3's refugee leader and docking officer.
+   - `[Cinematics] worldCircleFormation` (1), `worldCircleLineDeg` (20); the stance records' `circle` carries `formation` and
+     `places`. ME2 and ME3 share it (`game/SequelCircle.inc`: `FormSequelCircle`, `SquadPawns`, the same squad assignment).
+   - Tests: three in a line become a triangle with the player (also one behind the owner, one shoulder to shoulder); a triangle
+     already stays; four a square; five in a line a ring with nobody behind another from the player's view; eight round a near
+     owner; Ashley's squad each to its own side; the two nearest of three spots.
+   - Seen on the fake headset: the briefing (Nihlus 3 m off joins where he stands, "in view of everyone"), the landing bay
+     (Kaidan and Jenkins walk 1.6-2.4 m into a square with the player and Anderson), Ashley's (a square 6.1 m across; in this
+     fixture, with the geth alive, the squad's combat AI took Jenkins back to the middle after he arrived: [verify] after the fight
+     in play).
+
 ## To check in the game
 
 In this order, on the fake headset, when the game folder is free (saves backed up first, as always):
@@ -4591,3 +4688,6 @@ OpenAL Soft in `ASI\audio` as `tools/deploy-asi.ps1` puts it; one fixed head for
   before the opening's place (a look at the body counted once), Opold's 0.03 s flat panel 7 ms before the mod's `End` (the
   handover race, not the changed code); the vanished-in-view at the hearing was the records' renaming of BioPawn_7 as "Ambassador
   Udina" (`tools/scene_audit.py` keys people by their id since).
+- 2026-11-22, **item 46** (lane FPC9): the owner's comm room, Ashley and drop reports reproduced on the fake headset by the game's
+  own flow; a parked Shepard is never followed (the clouds); remote shots to the 3D screen built behind `worldRemoteShots`; the
+  formation (`cw::MakeFormation`, the squad on it, the least walking in all) on ME1 and the sequels; `scene_audit`'s `in-a-line`.

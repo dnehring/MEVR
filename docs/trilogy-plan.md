@@ -1068,6 +1068,12 @@ These unblock the most: almost every other entry gets smaller once they land.
   stops the load after it (mechanism [verify]): the by-hand hold refuses it unless `force`; ME1's black move and the seat in the
   sequels' moments; the face axis +X on ME2 and ME3; a conversation whose lines walk Shepard on ME3 (the Prothean's moment:
   his track moves withheld, 0 findings).
+- **Done since (lane FPC9, 2026-11-22, research/69 item 46):** the owner's ME1 reports: a cutscene that parks Shepard at the
+  level's origin while filming elsewhere (the comm room's transmission, Ashley's introduction) is never followed into the sky;
+  remote shots to the 3D screen by the camera's distance on all three games (`[Cinematics] worldRemoteShots = screen`, built, off
+  until the owner's answer); the circle became ME1's formation on all three games (`cw::MakeFormation`, `cw::SeeEachOther`: the
+  ring through the player and the owner, the squad on it by the least walking in all; nobody in a line), `scene_audit`'s
+  `in-a-line`. The drop's "loading deck" is an owner question.
 - **Done since (lane FPC6, 2026-11-20, section 12 there):** ME3's "missing subtitle" was the career's subtitle option (off); with it
   on every line reaches the quad under the speaker (seen), the band now the frame's width (ME3's long lines spilled onto the panel);
   `mevr convo subtitles [on|off]`; a Cut opening waits for his mesh to follow the stage's teleport before taking the eyes from his
