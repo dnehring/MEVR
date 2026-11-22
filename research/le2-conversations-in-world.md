@@ -1289,6 +1289,22 @@ hands of sections 13-14 wherever no scene action acts; ME2's Kasumi bar leaning 
    player seen from him (`in-a-line`); the moment's known findings (section 9.6) unchanged. ME3 not run this lane (its hub people
    are stunt actors that never walk: the formation changes nothing there but the squad's places).
 
+## 18. Lane FPC10 (2026-11-22): ME1's clusters and authored formations on the sequels (research/69 item 47)
+
+1. **The clusters** (`game/SequelCircle.inc`, ME1's core): `FormSequelCircle` plans with `SequelClusters` when
+   `[Cinematics] worldCircleClusters` (1) and the formation are on: each of the conversation's people and the squad (`SquadPawns`)
+   within a walk, their lines still ahead (`cw::LinesAhead` over `ReadDialogGraph`, `PersonOfIndex` for the actor), the most the
+   primary, none silent (a silent one not of the squad farther than 3.5 m from both the player and the owner stays out),
+   `CanCircleWalk` for who walks; `cw::PlanFormation`. Log `conversation world: circle: the clusters: <shape> round you and
+   <owner> (N lines ahead), score S: ...`. The squad's gathering takes each squadmate's planned place; the silent of the
+   conversation not of the squad join once ("stands with the group, silent"). The records' `circle` has `shape`, `innerPlaces`,
+   `places`, `plan`, and its members at their places (they were drawn on the ring at their angle).
+2. **Authored formations** (`JudgeSequelAuthored`, once, when the circle would form): the conversation's people and the squad and
+   the people within 12 m of the owner (`NearPawns`), seated by the head over the place (`HeadPoseOf`), the eyes the player's;
+   `cw::AuthoredFormation`. A group facing you: its people go to `gCircle.out` (never join) and never walk; an audience or a rank:
+   `gCircle.authoredKept`, no circle (`worldAuthored = keep`, the default; `log`: named only). The records' top-level `authored`.
+3. **ME2 in the game:** see the run below (Tali's reintroduction).
+
 ## 5. How to check ME1 is unchanged
 
 The LE1 objects of every translation unit this lane touched (Mod, ConsoleRequest, ReflectCheck, ModLoader, PadMerge,

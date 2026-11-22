@@ -1074,6 +1074,12 @@ These unblock the most: almost every other entry gets smaller once they land.
   since the owner's yes 2026-11-22); the circle became ME1's formation on all three games (`cw::MakeFormation`, `cw::SeeEachOther`: the
   ring through the player and the owner, the squad on it by the least walking in all; nobody in a line), `scene_audit`'s
   `in-a-line`. The drop's "loading deck" is an owner question.
+- **Done since (lane FPC10, 2026-11-22, research/69 item 47; research/le2-conversations-in-world.md section 18):** clusters round the
+  speakers on all three games (`cw::PlanFormation`: Kendon's F-formation, the shape by the count, the 3 x 2 for six, the primaries
+  across from the player, the silent in a second ring, `cw::FormationScore`; `worldCircleClusters`); authored formations kept by
+  rule (`cw::AuthoredFormation`: an audience, a rank with a speaker among or before it, a group facing you keeps its people;
+  `worldAuthored = keep` by default after the owner's answers); `scene_audit`'s `speaker-hidden`. The drop: the group stays by
+  the Mako as the game stages it (the owner's answer, 2026-11-22).
 - **Done since (lane FPC6, 2026-11-20, section 12 there):** ME3's "missing subtitle" was the career's subtitle option (off); with it
   on every line reaches the quad under the speaker (seen), the band now the frame's width (ME3's long lines spilled onto the panel);
   `mevr convo subtitles [on|off]`; a Cut opening waits for his mesh to follow the stage's teleport before taking the eyes from his

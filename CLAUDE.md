@@ -915,7 +915,12 @@ switching frameworks.
   player is in the exchange (`cw::PlayerSoon`), people within 3.5 m join where they stand (**since 2026-11-22 only where nobody
   then stands in a line**: the owner's formation, research/69 item 46, all three games: `cw::MakeFormation` is a ring through the
   player and the owner, a triangle for three, a square for four, `cw::SeeEachOther` 20 degrees, the squad on it by the least
-  walking in all, `worldCircleFormation`; a cutscene that parks Shepard at the level's origin is never followed, and
+  walking in all, `worldCircleFormation`; **since 2026-11-22 evening clusters round the speakers**, research/69 item 47, all three
+  games: `cw::PlanFormation`, Kendon's F-formation by the count (a triangle, a square, two rows of 3 and 3 for six, a ring from
+  seven), the most lines ahead across from the player (`cw::LinesAhead`), the silent in a second ring, `cw::FormationScore`
+  (nobody in a line of sight, no lines, 1.2-2.0 m, the least walking), `worldCircleClusters`; authored formations kept by rule,
+  `cw::AuthoredFormation`: an audience, a rank with a speaker, a group facing you keeps its people, `worldAuthored = keep`;
+  `scene_audit`'s `speaker-hidden`; a cutscene that parks Shepard at the level's origin is never followed, and
   `worldRemoteShots = screen` sends a remote shot to the 3D screen, the default since the owner's yes 2026-11-22, `follow` off), whoever takes part within 4 lines sets
   off early (`cw::UpcomingPeople` over the dialogue's graph, `worldCircleLookahead`), non-walkers (not PHYS_Walking, seated) never
   walk, the boundary `worldMoveLeashM` 4 m is around where the conversation began, the right stick turns (`[Comfort] turn`);
