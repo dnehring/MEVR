@@ -77,8 +77,9 @@ struct NextFrameInput {
 
 // The pawn's turn in the next tick (degrees), from the last tick's turn and what is left to its DesiredRotation (research/84): a
 // pawn turns toward where it wants to face at its rate and stops there, so the tick that ends a turn turns only what is left (ME3's
-// run at 600 degrees a second: the repeated 6.6 degrees drew the frame after the turn's end 6 cm off). Nothing left: 0. Turning: the
-// last tick's rate times `share`, at most what is left, toward it. The last tick still: nullopt (a turn that begins is not known).
+// run at 600 degrees a second: the repeated 6.6 degrees drew the frame after the turn's end 6 cm off). Turning: the last tick's rate
+// times `share`, at most what is left, toward it. Nullopt (the repeated turn) when nothing is left (no evidence: ME2 keeps the
+// DesiredRotation on the facing while it turns) or the last tick was still (a turn that begins is not known).
 std::optional<double> NextYawTurn(double lastTurnDegrees, double remainingDegrees, double share);
 
 // The next tick's share of the last tick's motion (NextFrameInput::scale): the expected tick (an average that a hitch moves only a

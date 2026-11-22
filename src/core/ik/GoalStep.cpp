@@ -48,8 +48,9 @@ Quat Scaled(Quat q, double share) {
 
 std::optional<double> NextYawTurn(double lastTurnDegrees, double remainingDegrees, double share) {
     if (!std::isfinite(lastTurnDegrees) || !std::isfinite(remainingDegrees)) return std::nullopt;
-    if (std::abs(remainingDegrees) < 0.01) return 0.0;
-    if (std::abs(lastTurnDegrees) < 0.01) return std::nullopt;
+    // Nothing left is no evidence: ME2's pawn turns with its DesiredRotation kept on its facing (the "facing wanted" +0 while it
+    // turns), and predicting no turn there drew the strafe's hands 1.8-2.5 cm off; the repeated turn stands then.
+    if (std::abs(remainingDegrees) < 0.01 || std::abs(lastTurnDegrees) < 0.01) return std::nullopt;
     double const s = std::isfinite(share) ? std::clamp(share, 0.25, 4.0) : 1.0;
     double const step = (std::min)(std::abs(remainingDegrees), std::abs(lastTurnDegrees) * s);
     return remainingDegrees < 0.0 ? -step : step;

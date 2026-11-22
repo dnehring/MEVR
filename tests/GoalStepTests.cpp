@@ -284,7 +284,7 @@ void TestNextFrame() {
             CHECK(ik::Length(ik::TransformPoint(m2, ik::Apply(*repeated, g)) - w2) > 3.0);
             CHECK(ik::Length(ik::TransformPoint(m2, ik::Apply(*ended, g)) - w2) < 1e-6);
         }
-        CHECK(Near(*ik::NextYawTurn(6.6, 0.0, 1.0), 0.0));          // arrived: no turn
+        CHECK(!ik::NextYawTurn(6.6, 0.0, 1.0).has_value());        // nothing left: no evidence (ME2 keeps it on the facing), repeated
         CHECK(Near(*ik::NextYawTurn(6.6, 40.0, 0.5), 3.3));         // turning on: the rate times the share
         CHECK(Near(*ik::NextYawTurn(-6.6, 40.0, 1.0), 6.6));        // turning back: toward it, at the rate
         CHECK(!ik::NextYawTurn(0.0, 40.0, 1.0).has_value());        // a turn that begins: not known
