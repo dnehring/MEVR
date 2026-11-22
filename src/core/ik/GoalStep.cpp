@@ -46,6 +46,15 @@ Quat Scaled(Quat q, double share) {
 
 } // namespace
 
+std::optional<double> NextYawTurn(double lastTurnDegrees, double remainingDegrees, double share) {
+    if (!std::isfinite(lastTurnDegrees) || !std::isfinite(remainingDegrees)) return std::nullopt;
+    if (std::abs(remainingDegrees) < 0.01) return 0.0;
+    if (std::abs(lastTurnDegrees) < 0.01) return std::nullopt;
+    double const s = std::isfinite(share) ? std::clamp(share, 0.25, 4.0) : 1.0;
+    double const step = (std::min)(std::abs(remainingDegrees), std::abs(lastTurnDegrees) * s);
+    return remainingDegrees < 0.0 ? -step : step;
+}
+
 double NextTickShare(double lastSeconds, double expectedSeconds) {
     if (!std::isfinite(lastSeconds) || !std::isfinite(expectedSeconds) || !(lastSeconds > 0.0) || !(expectedSeconds > 0.0)) return 1.0;
     return std::clamp(expectedSeconds / lastSeconds, 0.25, 4.0);
@@ -79,7 +88,11 @@ std::optional<Transform> GoalsInNextFrame(NextFrameInput const& in) {
         return std::nullopt;
     }
     double const share = std::isfinite(in.scale) ? std::clamp(in.scale, 0.25, 4.0) : 1.0;
-    Quat const turn = Scaled(lastTurn, share);
+    Quat turn = Scaled(lastTurn, share);
+    if (in.nextYawRadians && std::isfinite(*in.nextYawRadians) && std::abs(*in.nextYawRadians) <= in.maxTurnRadians) {
+        double const half = *in.nextYawRadians / 2.0;
+        turn = {0.0, 0.0, std::sin(half), std::cos(half)};
+    }
     Quat const viewTurn = Scaled(lastViewTurn, share);
     dc = dc * share;
     Transform out;

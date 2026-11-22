@@ -187,6 +187,7 @@ struct Body {
 // outside it. Ask the engine to include every physics body, including pose followers (armour pieces).
 ue3::FieldRef gAllBodyBounds{"Engine.SkeletalMeshComponent", "bConsiderAllBodiesForBounds", ue3::kEveryGame};
 ue3::FieldRef gBodyComponents{"Engine.Actor", "AllComponents", ue3::kEveryGame};
+ue3::FieldRef gDesiredRotation{"Engine.Pawn", "DesiredRotation", ue3::kEveryGame};  // the hands' predicted turn (research/84)
 ue3::ClassRef gSkeletalComponent{"Engine.SkeletalMeshComponent", ue3::kEveryGame};
 struct BoundsWrite {
     ue3::Object* mesh = nullptr;
@@ -1832,6 +1833,16 @@ void Drive(double deltaSeconds) {
         in.viewBefore = lastTick.view;
         in.viewNow = viewNow;
         in.scale = ik::NextTickShare(deltaSeconds, gExpectedTick > 0.0 ? gExpectedTick : deltaSeconds);
+        // The pawn turns toward its DesiredRotation and stops there (ik::NextYawTurn): the turn's last tick turns what is left.
+        auto yawOf = [](ik::Affine const& a) { return std::atan2(a.m[0][1], a.m[0][0]) * 180.0 / std::numbers::pi; };
+        auto wrap = [](double degrees) { return std::remainder(degrees, 360.0); };
+        std::optional<ue3::Rotator> const facing = player::Rotation(body->pawn);
+        std::optional<ue3::Rotator> const wanted = gDesiredRotation.Read<ue3::Rotator>(body->pawn);
+        if (facing && wanted) {
+            double const remaining = wrap((wanted->yaw - facing->yaw) * 360.0 / 65536.0);
+            double const lastTurn = wrap(yawOf(componentToWorld) - yawOf(lastTick.componentToWorld));
+            if (auto const yaw = ik::NextYawTurn(lastTurn, remaining, in.scale)) in.nextYawRadians = *yaw * std::numbers::pi / 180.0;
+        }
         if (auto const toNext = ik::GoalsInNextFrame(in)) {
             for (int side : {kLeft, kRight}) {
                 engine::bone_pose::Arm& arm = request.arms[side];

@@ -259,6 +259,36 @@ void TestNextFrame() {
         }
         CHECK(Near(ik::NextTickShare(0.0, 0.009), 1.0) && Near(ik::NextTickShare(0.001, 0.1), 4.0));
     }
+    // The turn's last tick: ME3's run turns 6.6 degrees a tick and stops 1.1 short of where it wants to face. The repeated turn
+    // overshoots (about 4 units); the turn toward the DesiredRotation (NextYawTurn) draws it exact.
+    {
+        ik::Vec3 const cameraBone{8.0, 3.0, 160.0};
+        ik::Vec3 const handInView{35.0, -18.0, -40.0};
+        ik::Affine const m0 = Frame({0, 0, 40}, 30.0);
+        ik::Affine const m1 = Frame({0, 0, 40}, 36.6);
+        ik::Affine const m2 = Frame({0, 0, 40}, 37.7);
+        ik::Vec3 const w2 = ik::TransformPoint(m2, cameraBone) + handInView;
+        ik::NextFrameInput in;
+        in.componentBefore = m0;
+        in.componentNow = m1;
+        in.headBefore = ik::TransformPoint(m0, cameraBone);
+        in.headNow = ik::TransformPoint(m1, cameraBone);
+        ik::Vec3 const g = ik::TransformPoint(*ik::InverseAffine(m1), ik::TransformPoint(m1, cameraBone) + handInView);
+        auto const repeated = ik::GoalsInNextFrame(in);
+        auto const yaw = ik::NextYawTurn(6.6, 1.1, 1.0);
+        CHECK(yaw && Near(*yaw, 1.1));
+        in.nextYawRadians = *yaw * 3.14159265358979323846 / 180.0;
+        auto const ended = ik::GoalsInNextFrame(in);
+        CHECK(repeated && ended);
+        if (repeated && ended) {
+            CHECK(ik::Length(ik::TransformPoint(m2, ik::Apply(*repeated, g)) - w2) > 3.0);
+            CHECK(ik::Length(ik::TransformPoint(m2, ik::Apply(*ended, g)) - w2) < 1e-6);
+        }
+        CHECK(Near(*ik::NextYawTurn(6.6, 0.0, 1.0), 0.0));          // arrived: no turn
+        CHECK(Near(*ik::NextYawTurn(6.6, 40.0, 0.5), 3.3));         // turning on: the rate times the share
+        CHECK(Near(*ik::NextYawTurn(-6.6, 40.0, 1.0), 6.6));        // turning back: toward it, at the rate
+        CHECK(!ik::NextYawTurn(0.0, 40.0, 1.0).has_value());        // a turn that begins: not known
+    }
     // A teleport, a cut or a snap turn: no prediction.
     ik::NextFrameInput in;
     in.componentBefore = Frame({0, 0, 0}, 0);

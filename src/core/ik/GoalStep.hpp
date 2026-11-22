@@ -70,7 +70,16 @@ struct NextFrameInput {
     // a 30 ms hitch turned it 8 degrees where the ticks around it turned 2.4, and repeating the hitch's turn drew the next frame
     // 3.5 cm off). Clamped to 0.25..4; 1 repeats the last tick as it was.
     double scale = 1.0;
+    // The mesh's turn in the next tick about the world's up (radians, + from X toward Y), when it is known better than the last
+    // tick's repeated (NextYawTurn: the pawn turns toward its DesiredRotation and stops there); replaces the repeated turn, unscaled.
+    std::optional<double> nextYawRadians;
 };
+
+// The pawn's turn in the next tick (degrees), from the last tick's turn and what is left to its DesiredRotation (research/84): a
+// pawn turns toward where it wants to face at its rate and stops there, so the tick that ends a turn turns only what is left (ME3's
+// run at 600 degrees a second: the repeated 6.6 degrees drew the frame after the turn's end 6 cm off). Nothing left: 0. Turning: the
+// last tick's rate times `share`, at most what is left, toward it. The last tick still: nullopt (a turn that begins is not known).
+std::optional<double> NextYawTurn(double lastTurnDegrees, double remainingDegrees, double share);
 
 // The next tick's share of the last tick's motion (NextFrameInput::scale): the expected tick (an average that a hitch moves only a
 // little) over the last one. Not finite or not positive: 1.
