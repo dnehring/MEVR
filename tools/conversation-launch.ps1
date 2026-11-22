@@ -8,6 +8,8 @@
 #   tools/conversation-launch.ps1 ice20_anoleis -NoOpen      the level is already open: stream and start only
 #   tools/conversation-launch.ps1 ice50_mira -World screen   on the 3D screen instead (mevr convo world <mode>; the setting after)
 #   tools/conversation-launch.ps1 ice50_mira -Snapshot       a snapshot 4 s into the conversation
+#   tools/conversation-launch.ps1 nor10_comm_room -NoFire    open, stream and place Shepard, but leave the start to a runner
+#                                                            (tools/conversation-from-save.ps1 -NoLoad -Action <its tail>)
 #   tools/conversation-launch.ps1 sta20_avina_keeper -Save John02_21
 #                                                            from the career's own plot: its save at the owner, QuickLoaded
 #   tools/conversation-launch.ps1 sta20_avina_keeper -Save John02_QuickSave -Rewind avina.json
@@ -53,6 +55,7 @@ param(
     [switch]$NoOpen,
     [string]$World = '',
     [switch]$Snapshot,
+    [switch]$NoFire,
     [switch]$NoGod,
     [int]$LoadSeconds = 240,
     [int]$StreamSeconds = 60,
@@ -403,6 +406,7 @@ Place-Shepard
 Start-Sleep -Seconds 2
 
 if ($World) { Console ("mevr convo world " + $World) | Out-Null }
+if ($NoFire) { Write-Host "   placed; not fired (-NoFire): $($entry.actionTail)"; return }
 
 # Right before firing: a conversation of the level's own that started meanwhile (Virmire's jug20_trigger after its stream) is
 # ended, and a party screen that came back (Virmire's, after the stream) is sent on; else the action fires into the wrong mode.
