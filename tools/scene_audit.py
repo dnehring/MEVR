@@ -61,6 +61,11 @@ RULES = {
     # eyes, seen from any of them, two others within line_deg of each other's bearing (one behind or right beside the other), in two
     # settled records running. A staged scene's marks are its own (severity 1: reported, research/69 item 46 lists them).
     'in-a-line': (2, "the player and the conversation's people stand in a line: someone can't see another"),
+    # The clusters (the owner, 2026-11-22: "the focus is speaker visibility and naturalism"; research/69 item 48): someone of the
+    # scene stands within CLEAR_M of the line of sight from the player's eyes to the one speaking, or from the one spoken to (not
+    # the player) to the speaker, between them, in two settled records running. A staged scene's or an authored formation the mod
+    # kept (`authored.kept`) is its own (severity 1).
+    'speaker-hidden': (2, "the one speaking is hidden from the player, or from the one spoken to, by someone standing between"),
     # The owner's rule (2026-11-20; research/76 section 3.4): with the player's head and hands still (the controllers' grips in the
     # head's axes within STILL_GRIP_M across the stretch), Shepard's drawn chest moved against his drawn head: an animation of his
     # plays on the body the player is (records since 2026-11-21: `player.hands.chestInHead`, `gripsInHead`).
@@ -245,6 +250,128 @@ def bearing_off(st, p):
 
 LINE_NEAR_M = 6.0      # the conversation's people this near the eyes are its group
 LINE_DEG = 20.0        # core/vr/ConversationWorld's CircleSettings::lineDeg
+CLEAR_M = 0.4          # core/vr/ConversationWorld's CircleSettings::clearUnits: this near a line of sight, between, hides
+AUTHORED_FACE_DEG = 20.0   # core/vr/ConversationWorld's AuthoredSettings: facing one person or the same way within this
+AUTHORED_MEMBERS = 3
+AUTHORED_FOCUS_M = 12.0
+AUTHORED_RANK_M = 5.0
+AUTHORED_NEAR_M = 12.0     # the bystanders (`others`) this near the owner count toward one
+AUTHORED_YOU_M = 5.0       # a group facing you stands this near the player's eyes
+
+
+def blocked(points, v, t, clear_units=CLEAR_M * 100):
+    """core/vr/ConversationWorld's LineOfSightBlocked: the index of someone within clear_units of the line from points[v] to
+    points[t], between them (not within 30 units of either end), else None."""
+    a, b = points[v], points[t]
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    len2 = dx * dx + dy * dy
+    if len2 < 1.0:
+        return None
+    for k, q in enumerate(points):
+        if k in (v, t):
+            continue
+        tt = ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / len2
+        c = min(1.0, max(0.0, tt))
+        d = math.hypot(q[0] - (a[0] + c * dx), q[1] - (a[1] + c * dy))
+        if 0.0 < tt < 1.0 and d < clear_units and math.dist(q[:2], a[:2]) > 30 and math.dist(q[:2], b[:2]) > 30:
+            return k
+    return None
+
+
+def speaker_hidden(st):
+    """(speaker, viewer, by) of the first speaker hidden from the player's eyes or from its listener by someone of the scene,
+    else None. Only people of the scene within LINE_NEAR_M of the eyes stand in the way; Shepard's (hidden) body is not one."""
+    eyes = st['player'].get('eyes')
+    if not eyes:
+        return None
+    shown = [p for p in st['people'] if not p.get('shepard') and not p.get('hidden') and p.get('at')
+             and math.dist(p['at'][:2], eyes[:2]) <= LINE_NEAR_M * 100]
+    names = ['you'] + [p['name'] for p in shown]
+    points = [eyes] + [p['at'] for p in shown]
+    for i, p in enumerate(shown, start=1):
+        if p.get('role') != 'speaker':
+            continue
+        viewers = [0] + [j for j, q in enumerate(shown, start=1) if q.get('role') == 'listener']
+        for v in viewers:
+            by = blocked(points, v, i)
+            if by is not None:
+                return names[i], names[v], names[by]
+    return None
+
+
+NOT_PEOPLE = ('InterpActor', 'SFXPointOfInterest', 'CameraActor', 'SkeletalMeshActor', 'StaticMeshActor')
+
+
+def is_person(name):
+    """Whether a record's name is a person's (ME3's records list found actors of a scene that are props and cameras)."""
+    return not any(name.startswith(prefix) for prefix in NOT_PEOPLE)
+
+
+def authored_formation(st):
+    """core/vr/ConversationWorld's AuthoredFormation over a record: (kind, focus or None, [names]) of a group the scene arranged
+    on purpose (an audience facing one person, a rank facing the same way; never the squad, never Shepard), else None. The
+    people of the conversation and the bystanders (`others`) within AUTHORED_NEAR_M of its owner (else the eyes)."""
+    owner = next((p for p in st['people'] if p.get('owner') and p.get('at')), None)
+    eyes = st['player'].get('eyes')
+    centre = owner['at'] if owner else (eyes or st['player']['at'])
+    folks = []
+    for p in st['people']:
+        if p.get('shepard') or p.get('hidden') or not p.get('at') or p.get('yaw') is None or not is_person(p['name']):
+            continue
+        seated = bool(p.get('head')) and p['head'][2] - p['at'][2] < 62.0
+        folks.append({'name': p['name'], 'at': p['at'], 'yaw': p['yaw'], 'squad': bool(p.get('squad')), 'seated': seated,
+                      'owner': bool(p.get('owner')), 'focus': bool(p.get('owner')) or p.get('role') == 'speaker'})
+    for q in st.get('others') or []:
+        if q.get('at') and q.get('yaw') is not None and is_person(q['name']) and math.dist(q['at'][:2], centre[:2]) <= AUTHORED_NEAR_M * 100:
+            folks.append({'name': q['name'], 'at': q['at'], 'yaw': q['yaw'], 'squad': False, 'seated': False, 'owner': False,
+                          'focus': False})
+
+    def off(a, b):
+        return abs((a - b + 180.0) % 360.0 - 180.0)
+
+    def bearing(a, b):
+        return math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
+
+    def counts(p):
+        return not p['squad'] and not p['seated']
+
+    def faces_you(p):
+        return eyes is not None and math.dist(p['at'][:2], eyes[:2]) > 50 and off(p['yaw'], bearing(p['at'], eyes)) <= AUTHORED_FACE_DEG
+
+    if eyes is not None:
+        near = [p['name'] for p in folks if counts(p) and not p['owner'] and math.dist(p['at'][:2], eyes[:2]) <= AUTHORED_YOU_M * 100
+                and faces_you(p)]
+        if len(near) >= AUTHORED_MEMBERS:
+            return ('a group facing you', None, near)
+    best = None
+    for f in folks:
+        if not f['focus']:
+            continue
+        members = [p['name'] for p in folks if p is not f and counts(p)
+                   and 50 <= math.dist(p['at'][:2], f['at'][:2]) <= AUTHORED_FOCUS_M * 100
+                   and off(p['yaw'], bearing(p['at'], f['at'])) <= AUTHORED_FACE_DEG
+                   and not (faces_you(p) and math.dist(p['at'][:2], eyes[:2]) <= AUTHORED_YOU_M * 100
+                            and off(p['yaw'], bearing(p['at'], eyes)) < off(p['yaw'], bearing(p['at'], f['at'])))]
+        if len(members) >= AUTHORED_MEMBERS and (best is None or len(members) > len(best[2])):
+            best = ('an audience', f['name'], members)
+    if best:
+        return best
+    for seed in folks:
+        if not counts(seed):
+            continue
+        group = [seed]
+        for q in group:
+            for p in folks:
+                if not counts(p) or p in group or off(p['yaw'], seed['yaw']) > AUTHORED_FACE_DEG \
+                        or math.dist(p['at'][:2], q['at'][:2]) > AUTHORED_RANK_M * 100:
+                    continue
+                group.append(p)
+        mid = [sum(p['at'][0] for p in group) / len(group), sum(p['at'][1] for p in group) / len(group)]
+        faced = [f for f in folks if f['focus'] and f not in group and math.dist(f['at'][:2], mid) <= AUTHORED_FOCUS_M * 100
+                 and off(seed['yaw'], bearing(mid, f['at'])) <= 2 * AUTHORED_FACE_DEG]
+        if (any(p['focus'] for p in group) or faced) and len(group) >= AUTHORED_MEMBERS and (best is None or len(group) > len(best[2])):
+            best = ('a rank', None, sorted(p['name'] for p in group))
+    return best
 
 
 def line_deg(people):
@@ -316,11 +443,12 @@ def findings(records):
     settled = settled_flags(records)
     moment = records[-1].get('opening') == 'moment'
 
-    staged = bool(records[-1].get('staged'))
+    authored = records[-1].get('authored') or {}
+    staged = bool(records[-1].get('staged')) or (bool(authored.get('kept')) and authored.get('kind') != 'a group facing you')
 
     def add(rule, st, who, detail):
         sev, what = RULES[rule]
-        if rule in ('face-off-you', 'speaker-behind', 'in-a-line') and staged:
+        if rule in ('face-off-you', 'speaker-behind', 'in-a-line', 'speaker-hidden') and staged:
             sev = 1  # a staged scene's facings and marks are its own (the re-face rule leaves them): Udina beside the player, facing
             # the Council; Ashley speaking from 140 degrees behind at Kirrahe's camp (her mark)
         if not any(f['rule'] == rule and f['who'] == who for f in out):
@@ -332,6 +460,7 @@ def findings(records):
     gap_records = []
     hands_run = 0
     line_run = 0
+    hidden_run = {}
     for st, ok in zip(records, settled):
         off = hands_off(st)
         hands_run = hands_run + 1 if ok and off is not None and off >= HANDS_OFF_M else 0
@@ -383,6 +512,11 @@ def findings(records):
             names, (v, a, b) = line
             add('in-a-line', st, names[a] if a else names[b], f"seen from {names[v]}, {names[a]} and {names[b]} stand within "
                 f"{line_deg(len(names)):.0f} deg of each other")
+        hidden = speaker_hidden(st) if ok and not moment and st.get('tag') != 'end' else None
+        key = hidden[:2] if hidden else None
+        hidden_run = {key: hidden_run.get(key, 0) + 1} if key else {}
+        if key and hidden_run[key] >= 2:
+            add('speaker-hidden', st, hidden[0], f"{hidden[2]} stands between {hidden[0]} and {hidden[1]}")
         if ok and judges_gap(st, moment) and gap is not None and gap >= BODY_AWAY_M:
             gap_records.append((st, gap))
         walk = st.get('walkAlong') or {}

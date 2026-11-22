@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // LE1 conversations played in the world, in first person (research/59, `[Cinematics] conversations = world`): during a
@@ -389,6 +390,17 @@ struct CircleSettings {
     // talking range stays where it stands only where it forms no line (SeeEachOther), else it takes its place too.
     bool formation = true;
     double lineDeg = 20.0;  // two people closer than this, seen from a third, stand in a line (one behind or beside the other)
+    // The clusters (the owner, 2026-11-22: "people form in clusters around primary speakers ... if there's 5 speakers they could
+    // do like 3 x 2, the focus is speaker visibility and naturalism"; research/69 item 48, Kendon's F-formation): PlanFormation's
+    // shapes by the number of speakers, the primaries across from the player, the silent in a second ring, a score to choose.
+    bool clusters = true;
+    double spacingMinUnits = 120.0;  // neighbours closer than this (personal distance) cost
+    double spacingMaxUnits = 200.0;  // ... farther than this (beyond social distance) cost a little
+    double clearUnits = 40.0;        // a person this near the line of sight between two others hides one from the other
+    double viewDeg = 60.0;           // a speaker farther than this from a viewer's facing (the group's middle) is out of view
+    double outerUnits = 90.0;        // the second ring: this far behind the gap between two of the speakers' ring
+    double silentNearUnits = 350.0;  // a silent person of the conversation (not the squad) this near the player or the owner is of
+                                     // the group; farther, it stays where it is
 };
 struct ConversationCircle {
     bool made = false;
@@ -409,6 +421,18 @@ struct ConversationCircle {
     bool formation = false;
     double ownerDeg = 0.0;
     std::vector<double> places;
+    // A cluster (PlanFormation): each place's point (the shapes are not one ring: a 3 x 2 is an oval), the places before
+    // `innerPlaces` the speakers' (Kendon's p-space), the rest the silent's second ring; and who was given which place.
+    std::vector<Vec3> spots;
+    int innerPlaces = -1;  // -1: every place is a speaker's
+    struct Planned {
+        int id = 0;
+        int place = -1;
+        std::uint8_t role = 0;  // FormationRole
+    };
+    std::vector<Planned> plan;
+    std::string shape;   // "a triangle", "two rows of 3 and 3" ...: for the log
+    double score = 0.0;  // PlanFormation's score of it: lower is better
 };
 // The radius for `people` (the player included): `gapUnits` of rim each, within the settings' bounds.
 double CircleRadius(int people, CircleSettings const& s);
@@ -442,6 +466,8 @@ bool SeeEachOther(std::vector<Vec3> const& at, double lineDeg, int* viewer = nul
 std::string FormationName(int people);
 // A place of the formation, in the world (z: `z`).
 Vec3 FormationPlace(ConversationCircle const& c, double angleDeg, double z);
+// Place `place` (an index into `places`) in the world: a cluster's own point, else the ring's at its angle (z: `z`).
+Vec3 PlacePoint(ConversationCircle const& c, int place, double z);
 
 // A spot for `id`, standing at `from`: of the circle's evenly spaced places (the player's one of them), the free one nearest its
 // own bearing from the centre, so nobody crosses the circle (beyond the places it was made for: a gap from everyone). `first`
@@ -456,6 +482,89 @@ std::vector<int> FreePlaces(ConversationCircle const& circle);
 // walking in all, nobody crossing behind the player to the other side), with JoinCircle's rules otherwise (it stays where it
 // stands within talking range if nobody then stands in a line). Not a formation, or the place taken: JoinCircle's own choice.
 CircleSpot JoinCirclePlace(ConversationCircle& circle, int id, Vec3 const& from, int place, CircleSettings const& s);
+
+// ---- Clusters round the speakers (research/69 item 48; the owner, 2026-11-22) -------------------------------------------------
+// Kendon's F-formation: the group faces a shared empty middle (the o-space); the speakers stand on the ring round it (the
+// p-space); the rest stand behind them (the r-space). The player is a fixed point of the ring and the conversation's owner another
+// (the player walked up to it); the primaries (the owner and whoever has the most lines still ahead) take the places most in
+// front of the player, across the middle; the shape follows the count of the ring (the player, the owner and the speakers):
+// 2 face to face, 3 a triangle, 4 a square (a diamond: the player across from the owner), 5 and 6 an oval wider than deep that
+// reads as two rows facing each other (6: the owner's 3 x 2), 7 and more FPC9's ring (MakeFormation). The silent (squadmates and
+// people of the conversation with no lines) stand in a looser second ring behind the gaps between the speakers, never between
+// the player and a speaker. Of the candidates (widths, sides, who takes which place) the one with the lowest score wins:
+// every speaker seen by everyone (nobody within clearUnits of a line of sight; within viewDeg of each viewer's facing), no line
+// (SeeEachOther), neighbours spacingMin..MaxUnits apart, the least walking in all, nobody crossing another's walk or the player,
+// the most lines in front of the player.
+enum class FormationRole : std::uint8_t {
+    Primary,  // the owner, and the speaker with the most lines ahead
+    Speaker,  // a speaker with lines ahead
+    Silent,   // no lines ahead: a squadmate not of the conversation, a bystander of it
+};
+char const* Name(FormationRole role);
+struct FormationPerson {
+    int id = 0;
+    Vec3 at;
+    FormationRole role = FormationRole::Speaker;
+    int lines = 0;        // its lines still ahead (LinesAhead)
+    bool walks = true;    // false: it takes part where it stands (seated, on a pedestal, an authored walk): an obstacle
+};
+// The cluster for these people (not the player, not the owner). The owner nearly on the player: MakeCircle's circle. 7 and more
+// on the ring: MakeFormation's ring, the places shared by the least walking. The plan's places are taken by JoinCircle /
+// JoinCirclePlace (a person with a planned place takes it), with their rules otherwise (someone within talking range who forms
+// no line and hides nobody stays where it stands).
+ConversationCircle PlanFormation(Vec3 const& player, Vec3 const& ownerAt, std::vector<FormationPerson> const& people,
+    CircleSettings const& s);
+// The place the plan gave `id`, or -1.
+int PlannedPlace(ConversationCircle const& c, int id);
+// The plan's role for `id` (Speaker if unplanned).
+FormationRole PlannedRole(ConversationCircle const& c, int id);
+// Whether someone at `at` (other than the two) stands within `clearUnits` of the line of sight from at[viewer] to at[target],
+// between them. The first such person in `by`.
+bool LineOfSightBlocked(std::vector<Vec3> const& at, int viewer, int target, double clearUnits, int* by = nullptr);
+// The score PlanFormation gives a finished layout: `at` everyone's place (the player first), `speaker[i]` whether i is a speaker
+// (whether everyone sees it counts), `weight[i]` how much its place in front of the player matters (its share of the lines
+// ahead, 0..1), `from[i]` where it walks from (its place: no walk), `middle` the group's middle everyone faces. Lower is better;
+// `why` (if given) names its parts.
+double FormationScore(std::vector<Vec3> const& at, std::vector<bool> const& speaker, std::vector<double> const& weight,
+    std::vector<Vec3> const& from, Vec3 const& middle, CircleSettings const& s, std::string* why = nullptr);
+
+// ---- Authored formations (the owner, 2026-11-22: "If their formation is animated to intentionally be a different type of
+// formation, then we shouldn't treat those as movable objects ... with Kirrahe, when he's giving his speech and they're all kind of
+// facing in formation, we would not want to change that at all in any capacity") ----------------------------------------------
+// A group the scene arranges on purpose, recognised by rule from where people stand and face as the scene composed them: an
+// audience (AuthoredSettings::members or more people each facing one person of the scene within faceDeg: Kirrahe's men before
+// him, the crew before Anderson at the drop), a rank (as many standing together and facing the same way within faceDeg, with the
+// owner or a speaker among them or before them: the councillors on their podium), or a group facing you (as many near the player, not the owner,
+// facing the player: Tali's quarians). Squadmates never count (the stage and our gathering face them to the speaker), nor do the
+// seated (they keep their seats and look at the speaker as the game's look-at lets them: the owner, 2026-11-22); the player and
+// Shepard are not passed. A group facing you keeps its people (they never walk into the clusters); an audience or a rank keeps the
+// whole scene as composed (worldAuthored = keep).
+struct AuthoredPerson {
+    Vec3 at;
+    double yawDeg = 0.0;
+    bool squad = false;
+    bool focus = false;   // one the scene could face others toward: the owner, a speaker
+    bool ofScene = true;  // a person of the conversation (else a bystander near it)
+    bool seated = false;  // seated (its head low over its place): never part of a formation
+    bool owner = false;   // the conversation's owner
+};
+struct AuthoredSettings {
+    int members = 3;
+    double faceDeg = 20.0;
+    double focusUnits = 1200.0;  // an audience stands within this of its focus
+    double rankUnits = 500.0;    // a rank's people stand within this of one another (chained)
+    double facingYouUnits = 500.0;  // a group facing you stands within this of the player
+};
+struct AuthoredFormationResult {
+    bool authored = false;
+    char const* kind = "";      // "an audience", "a rank", "a group facing you"
+    int focus = -1;             // an audience's focus (an index into the people)
+    std::vector<int> members;   // who stands in it
+    bool facingYou = false;     // a group facing you: its people keep their places, the rest of the scene forms as usual
+};
+// `player`: the player's drawn eyes (null: no group facing you is looked for).
+AuthoredFormationResult AuthoredFormation(std::vector<AuthoredPerson> const& people, Vec3 const* player = nullptr,
+    AuthoredSettings const& s = {});
 // Whether the circle should re-gather around the player: `player` moved past regatherUnits from where it formed and has stood
 // (moved under 10 units) for stillSeconds. Call once a tick with the tick's seconds.
 struct RegatherState {
@@ -489,6 +598,9 @@ struct Upcoming {
 std::vector<Upcoming> UpcomingPeople(DialogGraph const& graph, int entry, int depth);
 // Whether the player speaks (a reply) or is spoken to within `depth` lines after `entry`.
 bool PlayerSoon(DialogGraph const& graph, int entry, int depth);
+// The lines still ahead per speaker index (DialogGraph::Entry::speaker; -1 the owner; never the player) within `depth` lines after
+// `entry` on any branch (each line once; the current line counts): {index, lines}, most lines first (then the lower index).
+std::vector<std::pair<int, int>> LinesAhead(DialogGraph const& graph, int entry, int depth);
 
 // ---- The squad's relaxed formation (the owner: "the squad should have a relaxed formation", "squad should be gathered") ------
 // At a conversation's start the squad gathers loosely beside and a little behind the player, facing the conversation: one to

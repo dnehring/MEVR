@@ -4226,6 +4226,132 @@ the player uses her after the geth fall, `BioSeqEvt_OnPlayerActivate`). Sessions
    screen: its first shot is 57 m from the player. Two bugs that showed in the first-person transmission are fixed there: the
    walk-along pause (120 s) and Shepard's authored body standing in the room.
 
+### Clusters round the speakers; authored formations kept by rule (2026-11-22; item 48)
+
+**The owner, 2026-11-22 (binding):** (1) "We shouldn't have situations where lines form. The whole point is realism, so we would
+expect people to likely form in clusters around primary speakers. I could see if there's 5 speakers they could do like 3 x 2, the
+focus is speaker visibility and naturalism. We just need to figure out how to codify that." (2) "If their formation is animated to
+intentionally be a different type of formation, then we shouldn't treat those as movable objects necessarily. So in the later
+sections with Kirrahe, when he's giving his speech and they're all kind of facing in formation, we would not want to change that at
+all in any capacity." Lane FPC10 built it on lane FPC9's formation (item 46), not as a second system.
+
+**The model: Kendon's F-formation.** A standing conversation group shares an empty middle that everyone faces (the *o-space*); the
+participants stand on the ring round it (the *p-space*); everyone else stays outside (the *r-space*). Sources: A. Kendon, *Conducting
+Interaction: Patterns of Behavior in Focused Encounters* (Cambridge University Press, 1990), chapter 7; M. Cristani et al., "Social
+interaction discovery by statistical analysis of F-formations" (BMVC 2011), and F. Setti et al., "F-formation detection:
+individuating free-standing conversational groups in images" (PLoS ONE, 2015), who detect such groups in surveillance video by
+the same geometry; the spacing bands are E. T. Hall's proxemics (*The Hidden Dimension*, 1966: personal distance up to 1.2 m,
+social 1.2 to 3.6 m). Nothing was copied from them, only the model.
+
+**The core** (`src/core/vr/ConversationWorld.{hpp,cpp}`, tests `tests/ConversationWorldTests.cpp` `TestClusters`,
+`TestAuthoredFormation`):
+
+1. **Roles.** `cw::FormationRole`: `Primary` (the owner, and the speaker with the most lines still ahead), `Speaker` (lines
+   ahead), `Silent` (no lines ahead: a squadmate not of the conversation, a bystander of it). Lines ahead are
+   `cw::LinesAhead(graph, entry, depth)`: every entry reachable from the current one within `depth` lines, on any branch, each
+   counted once by its speaker index (-1 the owner; the player never). The game code asks for 40 lines.
+2. **The plan.** `cw::PlanFormation(player, ownerAt, people, settings)`, people as `cw::FormationPerson {id, at, role, lines,
+   walks}`. The player is a fixed point; the owner stays (the player walked up to it); a non-walker (`walks = false`: seated, on a
+   pedestal, an authored walk) is an obstacle where it stands. The ring's count is 2 + the walking speakers:
+   - 2: a pair, face to face (nothing to place).
+   - 3: a triangle, 4: a square (a diamond: the player across from the owner), 5: an oval with rows of 3 and 2, 6: **two rows of
+     3 and 3** (the owner's 3 x 2), all on an oval about the middle between the player and the owner (`OvalPlaces`): its depth
+     the player-to-owner distance, its width chosen so that the owner's neighbour stands about 1.6 m away (the middle of
+     `spacingMin..MaxUnits`, 1.2 to 2.0 m), at least 1.15 times the depth from five on (wider than deep: everyone sees across
+     it), the rows at plus or minus 30 or 40 degrees; the speakers shared out between the two sides as evenly as they go.
+   - 7 and more: FPC9's ring (`cw::MakeFormation`) with its rim at the clusters' spacing (`gapUnits` at least 1.6 m).
+   - Candidates (three widths, two row angles, which side gets the odd one, and every order of who stands where for up to five
+     speakers) are scored by `cw::FormationScore`; the lowest wins.
+3. **The score** (`cw::FormationScore(at, speaker, weight, from, middle, settings, &why)`, lower is better):
+   - hidden: 10 for each pair where a member (the player or a speaker) can't see a speaker: someone stands within `clearUnits`
+     (0.4 m) of the line of sight, between them (`cw::LineOfSightBlocked`);
+   - out of view: 0.5 per 30 degrees past `viewDeg` (60) between a member's facing (the group's middle) and a speaker;
+   - lines: 4 for each pair within `FormationLineDeg` of each other seen from a member (a pair with a silent one counts only
+     seen from the player: one of the second ring seen through a gap from across the group always lies between two of the first);
+   - spacing: 3 per metre a person's nearest neighbour is under 1.2 m, 0.5 per metre over 2.0 m;
+   - walking: 0.5 per metre walked in all;
+   - crossing: 6 for each walk past the player and each pair of walks that cross;
+   - order: 3 x the weight difference when someone with more lines ahead stands farther from the player's facing than someone
+     with fewer (an order, not a squeeze: the shape keeps its spacing);
+   - behind: 4 for a silent one more than 150 degrees from the player's facing (`squad-behind`).
+4. **The second ring.** Behind each gap between neighbours of the speakers' ring, `outerUnits` (0.9 m) and 1.44 m beyond the
+   farther of the two, one slot per 30 degrees of the gap; the silent are given slots one after another (the cheapest with those
+   before), then moved and swapped while any change lowers the score. A plan with three silent round a 3 x 2 takes 1.2 ms
+   (the test checks under 10 ms: it runs once a conversation on the game thread).
+5. **The plan's places** are the circle's (`ConversationCircle::spots`, `innerPlaces`, `plan`, `shape`, `score`;
+   `cw::PlacePoint(c, place, z)` for any place, `cw::PlannedPlace`, `cw::PlannedRole`). `JoinCircle` / `JoinCirclePlace` give a
+   person with a planned place that place; someone within talking range (3.5 m) stays where it stands only if it then forms no
+   line and hides nobody and nobody hides it (`HidesOrHidden`), as FPC9's rule did for lines alone.
+6. **Authored formations** (`cw::AuthoredFormation(people, &playerEyes, settings)`, `cw::AuthoredPerson {at, yawDeg, squad,
+   focus, ofScene, seated, owner}`), in this order:
+   - **a group facing you**: `members` (3) or more people within `facingYouUnits` (5 m) of the player's eyes, not the owner,
+     each facing the eyes within `faceDeg` (20 degrees): Tali's quarians at Freedom's Progress. Its people keep their places
+     and facings (`facingYou`); the rest of the scene forms as usual;
+   - **an audience**: as many, each facing one focus (the owner or the one speaking) within 20 degrees, 0.5 to 12 m from it;
+     someone within 5 m of the player facing the player more closely than the focus faces the player instead (the records'
+     "audience facing Tali" was Tali standing in her quarians' line toward the player): Kirrahe's men, Anderson's crew at the
+     drop;
+   - **a rank**: as many standing together (each within 5 m of the next), facing the same way within 20 degrees, with the
+     owner or a speaker among them or before them (the rank's middle facing one within 40 degrees): the councillors; Kirrahe's
+     men again.
+   The squad never counts (the stage and our gathering face it to the speaker), nor the seated (head under 0.62 m above its
+   place: they keep their seats).
+
+**The games** (one rule: `src/game/ConversationWorld.cpp` for ME1, `src/game/SequelCircle.inc` for ME2 and ME3):
+
+7. `FormCircle` / `FormSequelCircle`, when the circle forms (the player first in the exchange, or the squad gathering):
+   - first the authored rule, once (`JudgeAuthored` / `JudgeSequelAuthored`): the conversation's people (and the squad) and the
+     people within 12 m of the owner (`NearPawns`) where they stand and face now; the log line `convo: authored formation: <kind>
+     (<who>): named only (worldAuthored = log)` (ME1; the sequels' `conversation world: authored formation: ...`), the records'
+     top-level `authored: {kind, members, kept}`;
+   - then, with `[Cinematics] worldCircleClusters = 1` (the default) and the formation on, the plan: each person's lines ahead
+     (`PersonOfIndex` maps a speaker index to its actor), the most lines the primary, no lines the silent (a silent one of the
+     conversation, not the squad, farther than `silentNearUnits`, 3.5 m, from both the player and the owner is left out of the
+     group), `walks` from `CanWalk` / `CanCircleWalk` and the tracks; log `convo: circle: the clusters: <shape> round you and
+     <owner> (N lines ahead), score S: <who> (<role>, N lines, place P); ...`.
+8. The squad's gathering (`GatherSquad`, both) takes each squadmate's planned place; the silent of the conversation who are not the
+   squad join once after the formation (StepCircle's `wanted`: "stands with the group, silent"), walking only if they stand in a
+   line or in someone's way; the speakers join as before (when they speak, are spoken to or will within 4 lines).
+9. `[Cinematics] worldAuthored = log | keep` (log by default, until the owner's yes): with `keep` an authored group keeps every
+   place and facing, squad included (`gC.authoredKept` / `gCircle.authoredKept`: no circle, no squad gathering; ME1's
+   `CircleOn()` false). The hand list (`cw::IsStagedScene`) still decides the staged scenes in both modes.
+10. Records: the `circle` block gains `shape`, `innerPlaces` and `plan` (`[{name, role, place}]`); the sequels' `members` are at
+    their places now (they were drawn on the ring at their angle).
+
+**The audit** (`tools/scene_audit.py`, tests `tests/SceneAuditTests.py`):
+
+11. **`speaker-hidden`** (severity 2): in two settled records running, someone of the scene within 6 m of the eyes stands within
+    0.4 m of the line of sight from the player's eyes to the one speaking, or from the one spoken to (not the player) to it,
+    between them (`blocked`, the core's `LineOfSightBlocked`). A staged scene's, or an authored formation's the mod kept
+    (`authored.kept`), is severity 1, as `in-a-line` (which stays as FPC9 wrote it).
+12. `scene_audit.authored_formation(record)` mirrors the core's rule over a record (people and `others` within 12 m of the owner;
+    ME3's records list props and cameras among the found actors: `is_person` leaves them out).
+
+**What the rule finds, and the owner's answers** (offline, over the 6,453 stance records since 2026-11-12, `scene_audit.authored_formation`;
+the first version, an audience or any rank, was shown to the owner; their answers of 2026-11-22 made the rule above):
+
+| Scene | First version found | The owner | The rule now (share of the scene's records) |
+|---|---|---|---|
+| Kirrahe's camp (`jug20_sal_captainkirrahe`) | an audience facing Kirrahe | keep (decision 2) | an audience / a rank facing Kirrahe (36%: from the speech on) |
+| The council hearing (`sta90_council_saren`) | a rank (the councillors) | keep | a rank (78%) |
+| The Spectre induction | a rank | keep | a rank (33%) |
+| The ending (`end90_*`) | never played in the world: no records | keep | (the hand list keeps it) |
+| Wrex at Fist's | a rank of three bystanders (Fist's guards) | "guards will likely form mini triangles around wrex since they aren't involved in the conversation" | none (no speaker among or before them) |
+| Joker in the cockpit | a rank: Joker and two crew seated | "Seated players will look at the speaker to the best of their abilities unless they have hard animations" | none (the seated never count) |
+| The landing bay (the drop) | an audience facing Anderson | "Anderson should be fine addressing the squad" | an audience facing Anderson (24%): kept; the group stays by the Mako where the game stages it |
+| ME2 Tali's reintroduction | an audience facing Tali | "I would assume her quarians are facing me with their guns drawn since I'm the threat" | a group facing you at the opening (87%): the quarians keep their places facing the player |
+| ME3 the Prothean artifact moment | a rank of stunt actors | - | (stunt actors never walk anyway) |
+
+`[Cinematics] worldAuthored = keep` is the default since those answers (log: named only); an audience or a rank keeps the whole
+scene as composed, the hand list (`cw::IsStagedScene`) still keeps its seven. No ordinary scene is found (Girard, Zabaleta,
+Chorban, Avina, Anoleis, Opold, the comm room, the briefing, Ashley's, Khalisah's, the matriarch's ...).
+
+**Not built** (the owner's answers, reported): bystanders who are not of the conversation (Fist's guards) are never moved by us,
+so "mini triangles" of their own would be a new move of people outside the scene; they stand where the level put them. The
+seated look at the speaker through the game's look-at as the role rule already gives it (`worldTurn = roles`: a bystander glances
+at the speaker within `worldGlanceDeg`, 70 degrees, the game's own authored looks at rank 99999 kept), their bodies never turn
+(`cw::MayReface`'s seated rule).
+
 ## To check in the game
 
 In this order, on the fake headset, when the game folder is free (saves backed up first, as always):

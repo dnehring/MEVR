@@ -963,6 +963,13 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
       the room's screens), so it can be watched in place. Say whether you prefer it in first person in the room or on the 3D
       screen (research/85 "Questions").
 
+### Clusters round the speakers; authored formations kept (lane FPC10, 2026-11-22; research/69 item 48)
+- [ ] ME1, the drop (the landing bay, five speakers): the group by the Mako with Anderson addressing it as the game stages it; nobody
+      steps between you and whoever speaks. Does the shape feel like people gathered round a briefing?
+- [ ] Any conversation with four or more people: whoever has the most to say stands across from you; your squad, when it has
+      nothing to say, stands a little behind the gaps, never between you and a speaker. Natural, or too tidy?
+- [ ] ME1, Kirrahe's speech and the Council: nothing moves (as before).
+- [ ] ME2, Tali's reintroduction: her quarians keep facing you (guns as the scene draws them) and never walk into the group.
 ### First-person conversations and moments on ME2 and ME3 (lane FPC2, 2026-11-20; research/le2-conversations-in-world.md section 6)
 - [ ] ME2, Freedom's Progress, Tali's reintroduction with Comfort > Conversations > First person: open the door, the cutscene
       plays around you in first person (you stay where you stood; the cutscene's Shepard isn't drawn where you are), a dip from

@@ -23,6 +23,13 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   Instead of standing in a line (your squad beside or behind you, someone behind the person you talk to), the people of a
   conversation and your squad walk to places round you and the one you talk to: a triangle for three, a square for four, a ring for
   more. You are never moved; whoever already stands where everyone can see everyone stays put.
+- **Conversations cluster round whoever speaks (first-person scenes, experimental; all three games).** The shape follows the
+  number of people: two face to face, a triangle, a square, and for five or six two short rows facing each other across the
+  middle. Whoever has the most to say stands across from you, nobody stands between you and someone speaking, and people who
+  aren't talking (your squad among them) stand a little behind the gaps.
+- **Groups a scene arranges on purpose stay as they are (first-person scenes, experimental; all three games).** An audience before
+  a speaker (Kirrahe's men, Anderson's crew at the drop) or a rank facing the same way (the Council) keeps every place and facing.
+  People who stand facing you, such as Tali's quarians at Freedom's Progress, keep their places and keep facing you.
 
 - **Steadier hands while you walk (all three games).** Shepard's hands no longer jump off your controllers for a frame each time
   the walk changes direction: they were drawn where they belonged a frame earlier, carried round by his body's turn (up to 3-5 cm,

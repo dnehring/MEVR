@@ -915,9 +915,13 @@ switching frameworks.
   player is in the exchange (`cw::PlayerSoon`), people within 3.5 m join where they stand (**since 2026-11-22 only where nobody
   then stands in a line**: the owner's formation, research/69 item 46, all three games: `cw::MakeFormation` is a ring through the
   player and the owner, a triangle for three, a square for four, `cw::SeeEachOther` 20 degrees, the squad on it by the least
-  walking in all, `worldCircleFormation`; a cutscene that parks Shepard at the level's origin is never followed, and
-  `worldRemoteShots = screen` sends a remote shot to the 3D screen, the default since the owner's yes 2026-11-22, `follow` off;
-  the comm room's transmission is filmed in the comm room (its Eden Prime footage is video on the room's screens) and plays in
+  walking in all, `worldCircleFormation`; **since 2026-11-22 evening clusters round the speakers**, research/69 item 48, all three
+  games: `cw::PlanFormation`, Kendon's F-formation by the count (a triangle, a square, two rows of 3 and 3 for six, a ring from
+  seven), the most lines ahead across from the player (`cw::LinesAhead`), the silent in a second ring, `cw::FormationScore`
+  (nobody in a line of sight, no lines, 1.2-2.0 m, the least walking), `worldCircleClusters`; authored formations kept by rule,
+  `cw::AuthoredFormation`: an audience, a rank with a speaker, a group facing you keeps its people, `worldAuthored = keep`;
+  `scene_audit`'s `speaker-hidden`; a cutscene that parks Shepard at the level's origin is never followed, and
+  `worldRemoteShots = screen` sends a remote shot to the 3D screen, the default since the owner's yes 2026-11-22, `follow` off; the comm room's transmission is filmed in the comm room (its Eden Prime footage is video on the room's screens) and plays in
   first person, Ashley's introduction goes to the screen at its first far shot; a moment's authored Shepard standing over 1 m from
   the player's eyes is hidden until it ends (`StepAwayBody`, research/76), and a parked Shepard is no walk to wait for; a remote
   shot on the 3D screen plays at half the game's rate in every game, `[Cinematics] remoteRate = half | full`, the mods'

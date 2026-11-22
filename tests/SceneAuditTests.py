@@ -271,5 +271,42 @@ far_line = [record(t, 'line', 0.05, [person('Anderson', (300.0, 0.0), 10), perso
             for t in (4.0, 6.0, 8.0)]
 check('in-a-line' not in rules(far_line), 'someone 9 m away is not of the group')
 
+# The clusters (research/69 item 48, the owner, 2026-11-22: "the focus is speaker visibility"): Kaidan right between the player and
+# Anderson while Anderson speaks, two settled records running, is speaker-hidden; one record alone is not; Kaidan beside the line of
+# sight is not; Kaidan between Anderson and Ashley, whom he speaks to, is; an authored formation the mod kept is severity 1.
+def hiding(t, kaidan, listener=None):
+    people = [person('Anderson', (300.0, 0.0), 10), person('Kaidan', kaidan, 10, role='bystander')]
+    if listener:
+        people.append(person('Ashley', listener, 10, role='listener'))
+    return record(t, 'line', 0.05, people)
+
+
+hidden = [hiding(t, (150.0, 10.0)) for t in (4.0, 6.0, 8.0)]
+check('speaker-hidden' in rules(hidden), 'someone right between the player and the speaker is speaker-hidden')
+check('speaker-hidden' not in rules([hiding(4.0, (150.0, 10.0)), hiding(6.0, (150.0, 150.0)), hiding(8.0, (150.0, 10.0))]),
+      'one record alone is no finding')
+check('speaker-hidden' not in rules([hiding(t, (150.0, 80.0)) for t in (4.0, 6.0, 8.0)]), 'beside the line of sight is no finding')
+to_ashley = [hiding(t, (300.0, -150.0), listener=(300.0, -300.0)) for t in (4.0, 6.0, 8.0)]
+check('speaker-hidden' in rules(to_ashley), 'someone between the speaker and the one spoken to is speaker-hidden')
+kept = [dict(st, authored={'kind': 'a rank', 'kept': True}) for st in hidden]
+check([f['severity'] for f in sa.findings(kept) if f['rule'] == 'speaker-hidden'] == [1], "an authored formation kept: severity 1")
+
+# The authored formation's rule over a record (core/vr/ConversationWorld's AuthoredFormation): Kirrahe's men facing him are an
+# audience; an ordinary group is none; the squad never counts.
+def facing(at, toward):
+    import math as _m
+    return _m.degrees(_m.atan2(toward[1] - at[1], toward[0] - at[0]))
+
+
+speech = record(4.0, 'line', 0.05, [dict(person('Kirrahe', (300.0, 0.0), 10), owner=True)])
+speech['others'] = [{'name': f'Salarian{i}', 'at': [500.0, -200.0 + 100.0 * i, 0.0],
+                     'yaw': facing((500.0, -200.0 + 100.0 * i), (300.0, 0.0))} for i in range(5)]
+found = sa.authored_formation(speech)
+check(found is not None and found[0] == 'an audience' and found[1] == 'Kirrahe' and len(found[2]) == 5, f'the speech: {found}')
+plain = record(4.0, 'line', 0.05, [dict(person('Anderson', (300.0, 0.0), 10), owner=True),
+                                   dict(person('Kaidan', (-50.0, 170.0), 10, role='bystander', squad=True), yaw=facing((-50.0, 170.0), (300.0, 0.0))),
+                                   dict(person('Ashley', (-50.0, -170.0), 10, role='bystander', squad=True), yaw=facing((-50.0, -170.0), (300.0, 0.0)))])
+check(sa.authored_formation(plain) is None, f'an ordinary group with the squad facing the owner: {sa.authored_formation(plain)}')
+
 print(f"scene audit tests: {'ok' if not failures else f'{len(failures)} FAILED'}")
 sys.exit(1 if failures else 0)
