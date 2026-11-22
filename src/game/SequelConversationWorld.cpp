@@ -464,8 +464,8 @@ void RefreshSettings() {
     gSettings.blackMoves = vr::settings_file::Int(L"Cinematics", L"worldBlackMoves", 1, path.c_str()) != 0;
     {
         wchar_t remote[16] = {};
-        vr::settings_file::String(L"Cinematics", L"worldRemoteShots", L"follow", remote, static_cast<DWORD>(std::size(remote)), path.c_str());
-        gSettings.remoteScreen = gRemoteOverride.value_or(std::wstring_view(remote) == L"screen");
+        vr::settings_file::String(L"Cinematics", L"worldRemoteShots", L"screen", remote, static_cast<DWORD>(std::size(remote)), path.c_str());
+        gSettings.remoteScreen = gRemoteOverride.value_or(std::wstring_view(remote) != L"follow");
         gSettings.remoteShotM = std::clamp(static_cast<double>(vr::settings_file::Int(L"Cinematics", L"worldRemoteShotM", 30, path.c_str())), 5.0, 1000.0);
     }
     gSettings.lookEyes = vr::settings_file::Int(L"Cinematics", L"worldLookEyes", 1, path.c_str()) != 0;

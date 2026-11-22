@@ -383,8 +383,8 @@ offline and, where said, run on the fake headset; nothing on this list has been 
     body scale 1.185. [verify] in the headset.
 46. **The clouds, the line and the drop; the formation** (the owner in the headset, 2026-11-22; "The clouds, the line and the
     drop" below): two level cutscenes park Shepard at the level's origin while their camera films elsewhere, and the moment
-    followed him into the sky: never followed now, and a remote shot can go to the 3D screen (`worldRemoteShots = screen`, built,
-    off until the owner's answer); the circle became a formation where everyone sees everyone (`cw::MakeFormation`,
+    followed him into the sky: never followed now, and a remote shot can go to the 3D screen (`worldRemoteShots = screen`, the
+    default since the owner's yes, 2026-11-22); the circle became a formation where everyone sees everyone (`cw::MakeFormation`,
     `cw::SeeEachOther`), the squad on it; the audit's `in-a-line`. The drop was not reproduced as described (an owner question).
 
 **Audio (handed to a separate agent, 2026-11-10; the owner: less valuable than item 1, done in parallel)**: its branch is
@@ -4151,8 +4151,8 @@ the player uses her after the geth fall, `BioSeqEvt_OnPlayerActivate`). Sessions
    - **Fix (an ME1 bug):** a jump to the level's origin (within a unit) is a parking place, never followed (`gMoment.parked`; log
      `moment: the script parked Shepard at the level's origin (N m from the player): a parking place, the view stays where the
      player stands`); his moves count again when the script takes him back.
-   - **The design (the owner's answer pending; built, off):** `[Cinematics] worldRemoteShots = screen | follow` (follow, today's,
-     by default) and `worldRemoteShotM` (30). With `screen`, a remote shot (`StepRemoteShot`: the game's camera, `gPov.lastLocation`,
+   - **The design (the owner's yes 2026-11-22: "Remote shots should indeed switch to the 3d screen"; screen by default since):**
+     `[Cinematics] worldRemoteShots = screen | follow` (follow: the view held in first person, as before) and `worldRemoteShotM` (30). With `screen`, a remote shot (`StepRemoteShot`: the game's camera, `gPov.lastLocation`,
      past 30 m from the player's drawn eyes and from Shepard unless he is parked, for 0.3 s) ends the moment's view
      (`DeclineRemote`: the place before a followed jump put back as the place on foot, `gRemoteDeclined`) and the cutscene plays on
      the 3D screen until the cinematic mode ends or a conversation begins. The sequels: the same camera rule in their `TickMoment`

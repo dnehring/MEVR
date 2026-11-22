@@ -331,7 +331,8 @@ struct Settings {
     // the eased turn where nothing comes of them.
     int turnWay = 2;                   // 0 desired, 1 game, 2 slide (the default: the other two turned nobody, 2026-11-10)
     double remoteShotM = 30.0;          // the game's camera farther than this from Shepard and the player: a remote shot (item 46)
-    bool remoteScreen = false;          // a remote shot on the 3D screen, the player's place kept (worldRemoteShots = screen | follow)
+    bool remoteScreen = true;           // a remote shot on the 3D screen, the player's place kept (worldRemoteShots = screen | follow;
+                                        // screen by default since the owner's yes, 2026-11-22)
     bool setPiecesOnScreen = true;     // the scan's set pieces on the 3D screen, not in the world (worldSetPieces = screen | world)
     // The game's own camera at the player's place too, not only the main view (worldCamera). Off since 2026-11-10 (research/69
     // "The first shot"): the main view's build already feeds culling, streaming and the listener; what this was built for
@@ -539,7 +540,7 @@ void RefreshSettings() {
     // The formation (the owner, 2026-11-22: everyone where everyone sees everyone, never a line; research/69 item 46).
     s.remoteShotM = number("worldRemoteShotM", 30.0f, 5.0f, 1000.0f);
     if (auto const text = ini::Get(loaded.file, "Cinematics", "worldRemoteShots")) {
-        s.remoteScreen = *text == "screen";
+        s.remoteScreen = *text != "follow";
     }
     s.remoteScreen = gRemoteOverride.value_or(s.remoteScreen);
     s.circleSettings.formation = number("worldCircleFormation", 1.0f, 0.0f, 1.0f) != 0.0f;

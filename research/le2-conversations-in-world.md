@@ -1277,7 +1277,7 @@ hands of sections 13-14 wherever no scene action acts; ME2's Kasumi bar leaning 
    gathers or when the player is first in the exchange; the squad's places are the ring's (`cw::FreePlaces`, `cw::AssignSpots`,
    `cw::JoinCirclePlace`); someone within talking range stays only where nobody then stands in a line (`cw::SeeEachOther`).
    `[Cinematics] worldCircleFormation`, `worldCircleLineDeg`.
-2. **Remote shots** (`TickMoment`): with `worldRemoteShots = screen` (built, off until the owner's answer) the game's camera past
+2. **Remote shots** (`TickMoment`): with `worldRemoteShots = screen` (the default since the owner's yes, 2026-11-22) the game's camera past
    `worldRemoteShotM` (30 m) from the player's place (and from Shepard unless his pawn is parked at the origin, where ME2 plays a
    stand-in) for 0.3 s ends the moment's view: the 3D screen until the cutscene ends, the place on foot kept (`gMomentsRemote` in
    `mevr convo world`). Parking alone is no remote shot on the sequels (ME2's rule of section 6.2 stays). `mevr convo remote

@@ -9,7 +9,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 - **No more trips into the clouds (first-person scenes, experimental; Mass Effect 1).** In the comm room's transmission from Eden
   Prime and in Ashley's introduction your view no longer flies off into the sky with Shepard, where the cutscene parks him while it
-  films somewhere else: you stay where you stand. (Showing such shots on the 3D cinema screen is built and waits for a yes.)
+  films somewhere else: you stay where you stand.
+- **Shots of somewhere you can't be play on the 3D cinema screen (first-person scenes, experimental; all three games).** When a
+  cutscene in a first-person scene films a place far from you and Shepard (the transmission from Eden Prime, Ashley's fight), it
+  plays on the 3D screen in front of you, and you are back in first person where you stood for what follows.
 - **Conversations gather into a group where everyone sees everyone (first-person scenes, experimental; all three games).**
   Instead of standing in a line (your squad beside or behind you, someone behind the person you talk to), the people of a
   conversation and your squad walk to places round you and the one you talk to: a triangle for three, a square for four, a ring for

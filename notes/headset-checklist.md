@@ -942,7 +942,7 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
 
 ### The clouds, the line and the drop; the formation (lane FPC9, 2026-11-22; research/69 item 46)
 - [ ] ME1, the comm room's transmission after Anderson's briefing (first person on): you stay in the comm room, never in the
-      sky. With `[Cinematics] worldRemoteShots = screen` (if the owner says yes, the default): the transmission plays on the 3D
+      sky. With `[Cinematics] worldRemoteShots = screen` (the default since 2026-11-22): the transmission plays on the 3D
       screen in front of you and first person comes back for the drop; say whether that is the right way to see it.
 - [ ] ME1, Ashley's introduction on Eden Prime: the cutscene of her fight never takes you into the sky; in her conversation
       after the geth fall, Kaidan and Jenkins walk to places round you and Ashley (a square), nobody standing behind you or in
