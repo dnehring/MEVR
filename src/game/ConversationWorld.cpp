@@ -3582,8 +3582,9 @@ void StepCircle(ue3::Object* pawn, ue3::Object* speakerNow, ue3::Object* listene
         if (spot.tooFar) {
             gC.circleOutIds.push_back(id);
             ++gC.circleOut;
-            log::Info("convo: circle: {} {} {:.1f} m from its place in the circle: too far to walk in, it stays where it is", st->name,
-                w.why, spot.walkUnits / kUnitsPerMeter);
+            log::Info("convo: circle: {} {} {}: it stays where it is", st->name, w.why, spot.walkUnits > 0.0
+                ? std::format("{:.1f} m from its place in the circle: too far to walk in", spot.walkUnits / kUnitsPerMeter)
+                : std::string("with no place left in the formation (more than a walk away when it formed), and in a line where it stands"));
             continue;
         }
         ++gC.circleJoined;
@@ -6136,6 +6137,7 @@ struct MomentView {
     double cameraFarM = 0.0;
     double remoteS = 0.0;
     int remoteShots = 0;
+    bool parked = false;             // Shepard parked at the level's origin by the cutscene (not followed)
     // Where the player stood before the view went with a jump of his to another composition (the decline puts it back).
     std::optional<ik::Vec3> beforeJumpHold;
     ue3::Rotator beforeJumpRotation{};
@@ -6969,7 +6971,8 @@ bool StepRemoteShot(ue3::Object* pawn, std::uint64_t now, double deltaSeconds) {
     }
     ik::Vec3 const camera = V(gPov.lastLocation);
     auto const at = player::Location(pawn);
-    double const toShepard = at ? Dist(camera, V(*at)) / kUnitsPerMeter : 0.0;
+    // (Shepard parked at the level's origin is no measure: only the player's place.)
+    double const toShepard = at && !gMoment.parked ? Dist(camera, V(*at)) / kUnitsPerMeter : 1e9;
     double const toPlayer = Dist(camera, PlayerEyes()) / kUnitsPerMeter;
     double const closest = std::min(toShepard, toPlayer);
     gMoment.cameraFarM = std::max(gMoment.cameraFarM, closest);
@@ -6982,7 +6985,7 @@ bool StepRemoteShot(ue3::Object* pawn, std::uint64_t now, double deltaSeconds) {
     if (!was && gMoment.remoteS >= 0.3) {
         ++gMoment.remoteShots;
         log::Info("moment: the game's camera films a place {:.1f} m from Shepard and {:.1f} m from the player (past {:.0f} m from both "
-                  "for 0.3 s): a remote shot ({})", toShepard, toPlayer, gSettings.remoteShotM,
+                  "for 0.3 s; -1: parked): a remote shot ({})", gMoment.parked ? -1.0 : toShepard, toPlayer, gSettings.remoteShotM,
             gMoment.matinee.empty() ? authored_moment::PlayerTrackPath() : gMoment.matinee);
     }
     return gMoment.remoteS >= 0.3;
@@ -7137,15 +7140,19 @@ bool TickMoment(Link const& link, ue3::Object* pawn, std::optional<std::uint8_t>
             }
             gMoment.pawnAt = here;
         }
-        // Parked at the level's origin (both of ME1's remote cutscenes, as ME2's: research/le2-conversations-in-world.md 6.2):
-        // the cutscene films elsewhere.
-        if (gSettings.remoteScreen && !gMoment.provisional && Dist(here, gMoment.pawnAt) > kJumpUnits &&
-            std::abs(here.x) + std::abs(here.y) + std::abs(here.z) < 1.0) {
-            DeclineRemote(link, pawn, now, std::format("the script parked Shepard at the level's origin ({:.0f} m from the player)",
-                Dist(here, gC.hold) / kUnitsPerMeter));
-            return false;
+        // Parked at the level's origin (both of ME1's remote cutscenes, the comm room's transmission and Ashley's introduction,
+        // as ME2's cutscenes do: research/le2-conversations-in-world.md 6.2): a parking place while the camera films the scene
+        // elsewhere, never a place to go. The view stays where the player stands (it went there: the clouds over Eden Prime,
+        // 2026-11-22); what the camera films decides the rest (StepRemoteShot).
+        bool const parked = std::abs(here.x) + std::abs(here.y) + std::abs(here.z) < 1.0;
+        if (parked != gMoment.parked) {
+            gMoment.parked = parked;
+            log::Info("moment: the script {} Shepard at the level's origin{}", parked ? "parked" : "took back",
+                parked ? std::format(" ({:.0f} m from the player): a parking place, the view stays where the player stands",
+                             Dist(here, gC.hold) / kUnitsPerMeter)
+                       : std::string(": his moves count again"));
         }
-        if (Dist(here, gMoment.pawnAt) > kJumpUnits) {
+        if (!parked && Dist(here, gMoment.pawnAt) > kJumpUnits) {
             cw::OpeningFacts facts;
             facts.known = true;
             facts.markUnits = std::hypot(here.x - gMoment.pawnAt.x, here.y - gMoment.pawnAt.y);
@@ -8341,6 +8348,12 @@ void Tick(double deltaSeconds, Link const& link) {
     BodyReport(controller, pawn, mode);
     ue3::Object* const conv = controller != nullptr && mode && *mode == kModeConversation ? ConversationNow(controller) : nullptr;
     // A moment in the world (a matinee that walks Shepard): its own view, until the cinematic mode ends or a conversation begins.
+    if (conv != nullptr && gRemoteDeclined) {
+        // A conversation began: the remote shot's cutscene is over (the drop's landing bay follows the transmission's cutscene
+        // with no tick out of the cinematic mode between: the next cutscene, the drop's, had stayed on the 3D screen too).
+        gRemoteDeclined = false;
+        log::Info("moment: a conversation began after the remote shot's cutscene: first person again");
+    }
     if (conv == nullptr && TickMoment(link, pawn, mode, deltaSeconds)) {
         return;
     }

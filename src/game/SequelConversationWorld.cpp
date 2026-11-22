@@ -163,6 +163,7 @@ struct Settings {
     // ME1's remote shot (research/69 item 46): a cutscene that parks Shepard at the world's origin films elsewhere: the 3D screen,
     // the player's place kept (worldRemoteShots = screen | follow).
     bool remoteScreen = false;
+    double remoteShotM = 30.0;  // ME1's worldRemoteShotM
     std::string curated;
     bool dofOff = true;          // [Cinematics] worldDof = 0 keeps it: the conversation's depth of field blurs the room
     bool nearPlane = true;       // [Cinematics] worldNearPlane (ME1's key): the on-foot near plane kept through the director's shots
@@ -465,6 +466,7 @@ void RefreshSettings() {
         wchar_t remote[16] = {};
         vr::settings_file::String(L"Cinematics", L"worldRemoteShots", L"follow", remote, static_cast<DWORD>(std::size(remote)), path.c_str());
         gSettings.remoteScreen = gRemoteOverride.value_or(std::wstring_view(remote) == L"screen");
+        gSettings.remoteShotM = std::clamp(static_cast<double>(vr::settings_file::Int(L"Cinematics", L"worldRemoteShotM", 30, path.c_str())), 5.0, 1000.0);
     }
     gSettings.lookEyes = vr::settings_file::Int(L"Cinematics", L"worldLookEyes", 1, path.c_str()) != 0;
     gCameraFile = vr::settings_file::Int(L"Cinematics", L"worldCamera", 0, path.c_str()) != 0;
@@ -1649,6 +1651,7 @@ struct Moment {
     std::uint64_t blackFollowMs = 0;  // the last follow under the game's black (one dip for a walk under one black)
     bool headOnlyFrameLogged = false;
     std::uint64_t actedOnMs = 0;  // the last look for a playing matinee where someone acts on him (each second while held)
+    double remoteS = 0.0;         // how long the game's camera has filmed far from the player (ME1's remote shot, research/69 item 46)
 };
 Moment gM;
 
@@ -2402,21 +2405,6 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
             double const jump = Distance(*at, *gM.lastAt);
             // ME2's ANIMCUTSCENEs park his pawn at the world's origin for the cutscene (section 6.2): never a place to go.
             bool const parked = std::abs(at->x) + std::abs(at->y) + std::abs(at->z) < 1.0f;
-            if (parked && gSettings.remoteScreen && !gM.provisional) {
-                // ME1's remote shot (research/69 item 46): the 3D screen until the cutscene ends; what follows opens from the place
-                // the player stood, never from his parked pawn's.
-                Foot const feet{true, gM.feet, now};
-                FootPov const pov{true, ue3::Vector{gM.feet.x + gM.eyeOffset.x, gM.feet.y + gM.eyeOffset.y, gM.feet.z + gM.eyeOffset.z},
-                    gM.facing, gM.fov};
-                ++gMomentsRemote;
-                log::Info("conversation world: moment {}: the script parked Shepard at the world's origin ({:.0f} m from the player): a "
-                          "remote shot, on the 3D screen until the cutscene ends; the player's place kept", gM.serial, jump / 100.0);
-                gM.declined = true;
-                EndMoment(link, "a remote shot", true);
-                gFoot = feet;
-                gFootPov = pov;
-                return false;
-            }
             if (black && !parked) {
                 ue3::Vector const offset{gM.feet.x - gM.lastAt->x, gM.feet.y - gM.lastAt->y, 0.0f};
                 double turn = 0.0;
@@ -2447,6 +2435,34 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
             }
         }
         gM.lastAt = *at;
+        if (gSettings.remoteScreen && !gM.provisional) {
+            ue3::Object* const camera = player::Camera(controller);
+            auto const pov = camera != nullptr ? player::CameraPov(camera) : std::nullopt;
+            if (pov && pov->location != nullptr) {
+                ue3::Vector const cam = *pov->location;
+                ue3::Vector const eyes{gM.feet.x + gM.eyeOffset.x, gM.feet.y + gM.eyeOffset.y, gM.feet.z + gM.eyeOffset.z};
+                bool const parkedNow = std::abs(at->x) + std::abs(at->y) + std::abs(at->z) < 1.0f;
+                double const toPlayer = Distance(cam, eyes) / 100.0;
+                double const toShepard = parkedNow ? 1e9 : Distance(cam, *at) / 100.0;
+                gM.remoteS = std::min(toPlayer, toShepard) > gSettings.remoteShotM ? gM.remoteS + dt : 0.0;
+                if (gM.remoteS >= 0.3) {
+                    // ME1's DeclineRemote (research/69 item 46): the 3D screen until the cutscene ends; what follows opens from the
+                    // player's place, never from his parked pawn's.
+                    Foot const feet{true, gM.feet, now};
+                    FootPov const footPov{true, eyes, gM.facing, gM.fov};
+                    ++gMomentsRemote;
+                    log::Info("conversation world: moment {}: the game's camera films a place {:.0f} m from the player{} (past {:.0f} m for "
+                              "0.3 s): a remote shot, on the 3D screen until the cutscene ends; the player's place kept", gM.serial,
+                        toPlayer, parkedNow ? " (Shepard parked at the world's origin)" : std::format(" and {:.0f} m from Shepard", toShepard),
+                        gSettings.remoteShotM);
+                    gM.declined = true;
+                    EndMoment(link, "a remote shot", true);
+                    gFoot = feet;
+                    gFootPov = footPov;
+                    return false;
+                }
+            }
+        }
         vr::controllers::State const pads = vr::controllers::Latest();
         vr::host_view::State const view = vr::host_view::Latest();
         if (pads.active && view.valid && dt > 0.0) {
