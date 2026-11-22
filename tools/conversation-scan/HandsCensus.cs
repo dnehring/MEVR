@@ -27,6 +27,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal;
+using LegendaryExplorerCore.Unreal.BinaryConverters;
 
 namespace Mevr.ConversationScan;
 
@@ -182,6 +183,35 @@ internal static class HandsCensus
         readonly Dictionary<string, List<ExportEntry>> namedVariables = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<int, List<(ExportEntry source, string output)>> reverse;
         readonly Dictionary<int, Dictionary<string, (float length, float rate)>> animSets = new();
+        // Every AnimSequence of the package's AnimSets read so far, by sequence name (the cutscene census's root positions).
+        readonly Dictionary<int, Dictionary<string, ExportEntry>> setExports = new();
+        Dictionary<string, ExportEntry> animExports = new(StringComparer.OrdinalIgnoreCase);  // the current group's
+        bool rootPositions;  // a level matinee: its anim keys carry the root's positions
+        readonly Dictionary<int, List<double>[]> rootCache = new();
+
+        // An imported cutscene (ANIMCUTSCENE_*) leaves its actors' move tracks at the level's origin and carries their places in
+        // the animation: the root bone's first and last positions, world units (the cutscene census, research/85). Null when the
+        // sequence can't be decompressed.
+        List<double>[] RootPositions(ExportEntry seq)
+        {
+            if (rootCache.TryGetValue(seq.UIndex, out var known)) return known;
+            List<double>[] result = null;
+            try
+            {
+                var bin = ObjectBinary.From<AnimSequence>(seq);
+                bin.DecompressAnimationData();
+                if (bin.RawAnimationData is { Count: > 0 } raw && raw[0].Positions is { Count: > 0 } pos)
+                {
+                    result = new[] { pos[0], pos[^1] }.Select(v => new List<double> { Math.Round(v.X), Math.Round(v.Y), Math.Round(v.Z) }).ToArray();
+                }
+            }
+            catch (Exception)
+            {
+                result = null;
+            }
+            rootCache[seq.UIndex] = result;
+            return result;
+        }
 
         public PackageCensus(IMEPackage pcc, string package, string file)
         {
@@ -257,6 +287,7 @@ internal static class HandsCensus
                 ["inConversation"] = interp.InstancedFullPath.Split('.').Contains("Node_Data_Sequence"),
             };
             // A level matinee's designer comment ("Shep Drinking"); a conversation line's comment is its text: never read.
+            rootPositions = !(bool)record["inConversation"];
             if (!(bool)record["inConversation"]) record["comment"] = props?.GetProp<ArrayProperty<StrProperty>>("m_aObjComment")?.FirstOrDefault()?.Value;
             if (props?.GetProp<FloatProperty>("PlayRate") is { } rate) record["playRate"] = rate.Value;
             // What the SeqAct_Interp binds to each group: a variable link per group, named for it.
@@ -279,6 +310,7 @@ internal static class HandsCensus
             FillData(record, data, bindings);
             record["upstream"] = Upstream(interp);
             record["downstream"] = Downstream(interp);
+            if (rootPositions) record["after"] = After(interp);
             record["siblings"] = Siblings(interp);
             return record;
         }
@@ -336,6 +368,7 @@ internal static class HandsCensus
             }
             var sets = new List<string>();
             var lengths = new Dictionary<string, (float length, float rate)>(StringComparer.OrdinalIgnoreCase);
+            animExports = new(StringComparer.OrdinalIgnoreCase);
             foreach (ObjectProperty set in gp?.GetProp<ArrayProperty<ObjectProperty>>("GroupAnimSets") ?? new ArrayProperty<ObjectProperty>("GroupAnimSets"))
             {
                 IEntry entry = pcc.GetEntry(set.Value);
@@ -344,6 +377,7 @@ internal static class HandsCensus
                 if (entry is ExportEntry setExport)
                 {
                     foreach (var pair in AnimSet(setExport)) lengths[pair.Key] = pair.Value;
+                    if (setExports.TryGetValue(setExport.UIndex, out var exports)) foreach (var e in exports) animExports[e.Key] = e.Value;
                 }
             }
             if (sets.Count > 0) result["animSets"] = sets;
@@ -369,6 +403,8 @@ internal static class HandsCensus
                 {
                     string n = sp.GetProp<NameProperty>("SequenceName")?.Value.Instanced ?? seq.ObjectName.Instanced;
                     map[n] = (sp.GetProp<FloatProperty>("SequenceLength")?.Value ?? 0, sp.GetProp<FloatProperty>("RateScale")?.Value ?? 1);
+                    if (!setExports.TryGetValue(set.UIndex, out var ex)) setExports[set.UIndex] = ex = new Dictionary<string, ExportEntry>(StringComparer.OrdinalIgnoreCase);
+                    ex[n] = seq;
                 }
             }
             animSets[set.UIndex] = map;
@@ -415,11 +451,18 @@ internal static class HandsCensus
                     {
                         end = Math.Min(next, start + Math.Max(0, al - startOff - endOff) / rate);
                     }
-                    keys.Add(new Dictionary<string, object>
+                    var key = new Dictionary<string, object>
                     {
                         ["t"] = Math.Round(start, 3), ["end"] = Math.Round(end, 3), ["anim"] = anim, ["rate"] = rate, ["loop"] = loop,
                         ["animLength"] = animLength is float x ? Math.Round(x, 3) : null,
-                    });
+                    };
+                    if (rootPositions && anim != null && animLength != null && animExports.TryGetValue(anim, out var seqExport)
+                        && RootPositions(seqExport) is { } root)
+                    {
+                        key["rootAt"] = root[0];
+                        key["rootTo"] = root[1];
+                    }
+                    keys.Add(key);
                 }
                 result["anims"] = keys;
             }
@@ -459,10 +502,21 @@ internal static class HandsCensus
                 result["moveLast"] = Math.Round(points[^1].GetProp<FloatProperty>("InVal")?.Value ?? 0, 3);
                 result["movePathUnits"] = Math.Round(path, 1);
                 result["moveNetUnits"] = Math.Round(Math.Sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]) + (b[2] - a[2]) * (b[2] - a[2])), 1);
+                // Where the track puts its actor (the cutscene census, research/85: a cutscene staged far from where its people
+                // stand in the level films elsewhere). IMF_World unless the track says otherwise.
+                result["moveAt"] = a.Select(x => Math.Round((double)x, 0)).ToList();
+                result["moveTo"] = b.Select(x => Math.Round((double)x, 0)).ToList();
+                if (tp.GetProp<EnumProperty>("MoveFrame")?.Value.Instanced is { } frame) result["moveFrame"] = frame;
             }
+            // A FaceFX track's keys: each one a line the person says (its audio in the FaceFX animation; the cutscene census's lines).
+            if (tp.GetProp<ArrayProperty<StructProperty>>("FaceFXSeqs") is { Count: > 0 } faceKeys) result["faceKeys"] = faceKeys.Count;
+            // ... and the ones with a sound (FaceFXSoundCueKeys: the line's audio).
+            if (tp.GetProp<ArrayProperty<StructProperty>>("FaceFXSoundCueKeys") is { Count: > 0 } soundKeys) result["faceSounds"] = soundKeys.Count;
             if (tp.GetProp<ArrayProperty<StructProperty>>("CutTrack") is { } cuts)
             {
                 result["cuts"] = cuts.Count;
+                // Each cut: when, and which group's camera takes the view (the cutscene census, research/85).
+                result["cutList"] = cuts.Take(200).Select(c => (object)new Dictionary<string, object> { ["t"] = Math.Round(c.GetProp<FloatProperty>("Time")?.Value ?? 0, 3), ["group"] = c.GetProp<NameProperty>("TargetCamGroup")?.Value.Instanced }).ToList();
             }
             if (tp.GetProp<StructProperty>("FloatTrack")?.GetProp<ArrayProperty<StructProperty>>("Points") is { } floats)
             {
@@ -566,6 +620,7 @@ internal static class HandsCensus
             if (ap == null) return;
             if (ap.GetProp<NameProperty>("Tag")?.Value.Instanced is { } tag && tag != "None") into["tag"] = tag;
             if (ap.GetProp<NameProperty>("UniqueTag")?.Value.Instanced is { } unique && unique != "None") into["uniqueTag"] = unique;
+            if (Vector(ap.GetProp<StructProperty>("Location")) is { } placed) into["at"] = placed.Select(x => Math.Round((double)x, 0)).ToList();
             var meshes = new List<string>();
             foreach (Property p in ap)
             {
@@ -641,6 +696,10 @@ internal static class HandsCensus
                         {
                             ev["originatorClass"] = originator.ClassName;
                             ev["originator"] = originator.ObjectName.Instanced;
+                            if (originator is ExportEntry oe && Vector(Props(oe)?.GetProp<StructProperty>("Location")) is { } oat)
+                            {
+                                ev["originatorAt"] = oat.Select(x => Math.Round((double)x, 0)).ToList();
+                            }
                         }
                         foreach (Property p in ep ?? new PropertyCollection())
                         {
@@ -684,6 +743,54 @@ internal static class HandsCensus
                         result.Add(step);
                         if (result.Count >= 40) return result;
                         next.Add((to, output));
+                    }
+                }
+                frontier = next;
+            }
+            return result;
+        }
+
+        // What a level matinee leads to, for the cutscene census (research/85): its outputs followed 10 actions deep and out of its
+        // sequence (a SeqAct_FinishSequence continues at the enclosing sequence's output of that label, two sequences out), the
+        // story's actions only: plot, streaming, conversations, the party, saves, teleports, spawns, other matinees, AI, and the
+        // sequence ops whose effect is the level's (remote events, toggles of actors). Each with the output it came from.
+        static readonly Regex StoryLike = new("PMExecute|PMCheck|Plot|StreamingState|LevelStreaming|StartConversation|AddToParty|RemoveFromParty|AutoSave|ToggleSave|Teleport|ActorFactory|Spawn|SeqAct_Interp|ChangeAI|ChangeStrategy|SetActive|Destroy|ActivateRemoteEvent|Codex|Journal|LoadingMovie|Movie|Squad|Mako|Vehicle|ShowIntroText|EndGame|Credits|Game", RegexOptions.Compiled);
+        List<object> After(ExportEntry interp)
+        {
+            var result = new List<object>();
+            var seen = new HashSet<int> { interp.UIndex };
+            var frontier = new List<(ExportEntry op, string via, int outs)> { (interp, null, 0) };
+            for (int depth = 1; depth <= 10 && frontier.Count > 0 && result.Count < 60; ++depth)
+            {
+                var next = new List<(ExportEntry, string, int)>();
+                foreach ((ExportEntry op, string via, int outsIn) in frontier)
+                {
+                    int outs = outsIn;
+                    IEnumerable<(ExportEntry, string)> targets = Outputs(op);
+                    if (op.ClassName == "SeqAct_FinishSequence" && outs < 2 && op.Parent is ExportEntry sequence)
+                    {
+                        string label = Props(op)?.GetProp<StrProperty>("OutputLabel")?.Value ?? "Out";
+                        targets = Outputs(sequence).Where(o => string.Equals(o.desc, label, StringComparison.OrdinalIgnoreCase));
+                        ++outs;
+                    }
+                    foreach ((ExportEntry to, string desc) in targets)
+                    {
+                        if (!seen.Add(to.UIndex)) continue;
+                        string output = depth == 1 ? desc : via;
+                        if (StoryLike.IsMatch(to.ClassName))
+                        {
+                            var step = new Dictionary<string, object> { ["class"] = to.ClassName, ["depth"] = depth, ["from"] = output, ["name"] = to.ObjectName.Instanced };
+                            if (outs > 0) step["outOfSequence"] = outs;
+                            foreach (Property p in Props(to) ?? new PropertyCollection())
+                            {
+                                if (p is IntProperty i && p.Name.Instanced is "m_nIndex" or "m_nTransition" or "TransitionID" or "m_nPlotID") step[p.Name.Instanced] = i.Value;
+                                if (p is NameProperty n && n.Value.Instanced != "None" && p.Name.Instanced is "EventName" or "m_nmConversation" or "m_nmState" or "StateName" or "m_nmStreamingState") step[p.Name.Instanced] = n.Value.Instanced;
+                                if (p is StrProperty s && p.Name.Instanced is "m_sMovieName" or "MovieName") step[p.Name.Instanced] = s.Value;
+                            }
+                            result.Add(step);
+                            if (result.Count >= 60) break;
+                        }
+                        next.Add((to, output, outs));
                     }
                 }
                 frontier = next;
