@@ -480,8 +480,9 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Shared since 2026-11-21 (lane HAND1, the owner's "stuttering" hands while walking; research/84):** the arms' goals go into
   the frame the mesh is drawn in (`ik::GoalsInNextFrame`, `ik::NextTickShare`, `ik::NextYawTurn`, core/ik/GoalStep; game/ArmIk):
   the pose update writes them before the game turns the actor, and the view doesn't turn with it, so each tick of the pawn's turn
-  drew the wrists 0.68 cm a degree off the controllers (ME1 p95 1.3-1.5 cm while walking at 137 fps, ME3 3.2-8.3 cm at 91 fps);
-  after it p95 0.03-0.07 cm on ME1 and 0.16-1.3 on ME3, the first tick of a turn left. Measured with `mevr armik trace`
+  drew the wrists 0.68 cm a degree off the controllers (ME1 p95 1.3-1.5 cm while walking at 137 fps, ME2 holstered and ME3
+  3.2-8.3 cm at 91 fps);
+  after it p95 0.03-0.07 cm on ME1, 0.13-0.54 on ME2 and 0.14-1.15 on ME3, the first tick of a turn left (8-10 cm in a run). Measured with `mevr armik trace`
   (game/HandsTrace), `tools/le2-halcyon-run/hands.ps1`, `tools/hands-audit.py`; `mevr armik next off` the broken run; every game.
 - **Backing up with the weapon away** (lane M2W, 2026-11-18): the legs run 120 degrees off the motion on ME1 and ME2 (no
   backward run exploring): [question 19](#open-owner-questions), research/29 "Backing up on the sequels".

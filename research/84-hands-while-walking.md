@@ -15,8 +15,10 @@ pawn turns, each drawn wrist is off its controller by the arc of that tick's tur
 walking, up to 3.4 cm; at the headset's 72-90 fps or the half rates of research/22 the same turn rate is two to four times as much
 a tick). Walking straight it is 0.00 cm, the base pose makes no difference. **The fix** (`ik::GoalsInNextFrame`, core/ik/GoalStep,
 applied in game/ArmIk) repeats the last tick's motion, in proportion to the next tick's expected length, and sends each goal where
-it will stand against the view in the frame the mesh is drawn in: p95 0.03-0.07 cm while walking, running and strafing; the first
-tick of a turn (unpredictable from the tick before) stays 1.2-1.9 cm. `mevr armik next off` is the broken run.
+it will stand against the view in the frame the mesh is drawn in, and stops a turn where the pawn's `DesiredRotation` says it
+ends: p95 0.03-0.07 cm on ME1 (137 fps), 0.13-0.54 on ME2 and 0.14-1.15 on ME3 (both about 91 fps) while walking, running and
+strafing, against 1.3-1.5, 3.2-8.0 and 3.2-8.3 before; the first tick of a turn (unpredictable from the tick before) stays 1.2-2
+cm on ME1 and 8-10.5 cm in the sequels' runs. `mevr armik next off` is the broken run. Section 5.1 has the table.
 
 ## 1. Measuring without a person
 
@@ -112,6 +114,22 @@ tick share had p95 0.08-0.34 but hitch ticks up to 3.6 cm and jitter up to 7 cm:
 
 `writer` 0.00 in every phase. The saves: 28 unchanged in every session (one autosave put back in the fix run).
 
+**ME1 unchanged but for the fix, by its compiled code** (the LE1 mod and host objects of `build-trilogy` at this lane's head
+against a build of main c67d013f from the same checkout, non-debug sections with `.chks64` and `.drectve` left out, the
+relocations compared too): mod 179 identical; 10 differ, of them `ArmIk`, `BonePose` (the StepStats fields), `GoalStep` and
+`ReflectCheck` (the DesiredRotation row) this lane's code, `BodyBase`, `CombatStance`, `GunKick`, `HandContact` and `Vent` with every
+byte identical and only the relocations' symbol order moved (GoalStep.hpp, included through BonePose.hpp, declares more), `Mod`
+its `__DATE__`/`__TIME__`; `HandsTrace` new. Host: 132 identical, 4 differ (`CrashBreadcrumbs`, `Halcyon`: the build's time;
+`Entry`, `MainMenuSettings`: the commit). (A build from an exported copy of the source differs in 188 objects by the path-derived
+precompiled header symbol and anonymous namespaces' names: compare from the same checkout.)
+
+**ME1's regression set** (`tools/conversation-audit.ps1 -IgnoreSlot`, build-mono; sessions `2026-11-21_16-46-14-audit` with the
+fix's first version and `...-audit` of 18:00 with the final one): both 16 scenes, 2 findings (`face-off-you`: Benezia 88-89
+degrees, Udina 77 at the induction: the baseline's own), 3 "regressions" (`lav70_asariscientist_dlg` faces off the eyes 13 ->
+21-22 degrees; `moment_CD_LAV70_06_Liara_Intro` Shepard's head from the eyes None -> 0.1 m; `sta30_girard_dlg` looks at his body
+0 -> 1): the same three as lane NAS2's run of the batch before this one (research/76 section 9.8: people's faces and heads,
+run-to-run variance, not the hands). The baseline is not rewritten.
+
 ## 5. ME2 and ME3
 
 **ME3** (the Citadel's docking airlock, John_12's Save_0090 after the docking officer's position 3, renderer preview, the weapon
@@ -145,9 +163,26 @@ left, toward it (0 when nothing is left); a turn that begins (the last tick stil
 yaw (`NextFrameInput::nextYawRadians`). Test: a 6.6-degree turn that stops 1.1 short (repeated: more than 3 units off; predicted:
 exact).
 
-### 5.1 After step 6 (ME1, ME2 holstered, ME3)
+Step 6's first version predicted no turn whenever nothing was left to the `DesiredRotation`, which broke ME2: **ME2's pawn turns with
+its DesiredRotation kept on its facing** (CombatStance's response trace: "the facing wanted +0" through a turn), so it predicted a
+stop on every tick of a turn (ME2's holstered strafe 1.8-2.5 cm, run `hl2`). The rule now: nothing left is no evidence (the
+repeated turn), unless something was left a tick before (the turn ended: 0).
 
-(Filled by the runs after lane INST1's install.)
+### 5.1 The final code on all three (lane HAND1's head; moving ticks, right hand, `seen` p95 / max cm)
+
+| Phase | ME1 fix / off | ME2 holstered fix / off | ME3 fix / off |
+|---|---|---|---|
+| walk | 0.03 / 1.39; 1.28 / 2.12 | 0.13 / 3.39; 3.18 / 4.16 | 0.14 / 3.95; 3.36 / 4.36 |
+| run | 0.07 / 1.98; 1.51 / 1.76 | 0.54 / 7.99; 7.98 / 9.75 | 1.15 / 8.22; 8.30 / 10.24 |
+| strafe | 0.05 / 1.27; 1.41 / 1.82 | 0.25 / 5.10; 4.16 / 5.14 | 0.78 / 4.60; 4.57 / 5.99 |
+| still (hands still) | 0.04 / 1.35; 1.33 / 1.83 | 0.18 / 3.23; 3.74 / 3.95 | 0.38 / 4.07; 3.20 / 4.31 |
+| turn (walking while turning) | 0.04 / 1.24; 1.29 / 2.02 | 0.16 / 3.04; 3.26 / 4.23 | 0.17 / 3.33; 3.50 / 4.43 |
+
+Runs: ME1 `2026-11-21_18-27-06-hand1-le1-final` (`hf1`, 137 fps); ME2 `20261121-181435-438-LE2-hands` (`hf2`, Save 4 holstered, 92
+fps); ME3 `20261121-182010-313-LE3-hands` (`hf3`, 91 fps). Every stand phase 0.00. The maxima are single ticks: a turn's first
+(ME3's run 10.5 cm, ME2's 8.0: the pawn turned 6.5-7 degrees from still) and, on ME2 and ME3, the tick after a turn's end (2.2-3.9
+cm; their DesiredRotation doesn't say the turn is over) and ME3's second tick of a turn (2.9-4.0: the GoalStep correction of the
+first tick's camera-bone move). Between them, at the headset's rate, the hands are within 0.2 cm walking on all three.
 
 ## 6. Frame pacing (lead 2)
 
@@ -167,12 +202,15 @@ most of the frame) whatever the walk did. What the owner's headset does is in re
 
 ## 7. Left
 
-- **The first tick of a turn** (1.2-1.9 cm at 137 fps, about 2.5 cm at 90): the pawn's next rotation is the game's (`Pawn.Rotation`
-  toward `DesiredRotation` at `RotationRate`, ME1's explore pawn facing its motion); predicting it from those fields would close
-  the rest. Not built.
+- **The first tick of a turn** (1.2-2 cm on ME1 at 137 fps; 8-10.5 cm in ME2's and ME3's runs at 91 fps, the pawn turning 6.5-7
+  degrees from still) and the sequels' tick after a turn's end (2-4 cm): the stick's new direction is known in the tick it changes,
+  not before. A guess from the controller's input (the stick's direction against the pawn's facing, `Acceleration`) could predict
+  the turn's start; not built (its rate per game would need measuring).
 - **The controllers' samples**: 2.6% of ticks re-used the host's last controller sample, 2.6% skipped one, at 137 fps against the
   host's publications; at the headset's paced rate this is likely rarer [verify in the headset]. A hand held a frame and then
   moved two looks like a stutter too; locating the controllers for the frame being built (OpenXR allows `xrLocateSpace` from any
   thread) would remove it.
 - The torso goal (body follow), the support grip and hand contact's capsules are not predicted; the trace measures only the wrists.
-- ME2 and ME3: section 5.
+- ME2's drawn-gun strafe had one smooth writer excursion of 14 cm over 0.12 s (section 5) [verify: the sight assist or the support
+  grip].
+- In the headset: notes/headset-checklist.md section 2, "The hands while walking".
