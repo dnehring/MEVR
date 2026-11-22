@@ -114,7 +114,40 @@ tick share had p95 0.08-0.34 but hitch ticks up to 3.6 cm and jitter up to 7 cm:
 
 ## 5. ME2 and ME3
 
-(Section filled by the runs below.)
+**ME3** (the Citadel's docking airlock, John_12's Save_0090 after the docking officer's position 3, renderer preview, the weapon
+holstered with `mevr omni holster`; stretch `%LOCALAPPDATA%\MEVR\sessions\20261121-170653-083-LE3-hands`, run `hl3`; 91 fps,
+10.9 ms ticks: about the headset's rate). Moving ticks, right hand, `seen` p95 / max cm, the fix (steps 1-5) against the broken run:
+
+| Phase | fix on | fix off (`nonext`) |
+|---|---|---|
+| walk | 0.22 / 3.98 | 3.38 / 4.20 |
+| run | 1.29 / 10.26 | 8.30 / 10.50 |
+| strafe | 0.72 / 4.61 | 4.55 / 5.66 |
+| still (hands still) | 0.36 / 3.90 | 3.21 / 4.12 |
+| turn (walking while turning) | 0.16 / 3.34 | 3.40 / 3.97 |
+| stand | 0.00 / 0.00 | 0.00 / 0.00 |
+
+ME3's pawn turns at 600 degrees a second in a run (6.6 a tick at 91 fps): 8 cm off a tick without the fix. With it the steady turn
+is left 0.5 cm off (0.07 cm a degree: what the camera bone's own 0.1-0.3 units of motion a tick adds), and what remains is the
+turn's first tick (12.6 cm, the GoalStep correcting a 2.8-unit camera-bone move in the same tick) and its last: the repeated
+6.6 degrees where the pawn turned only the 1.1 left to its facing, 6.1-6.6 cm. **Step 6** (`ik::NextYawTurn`, below) predicts the
+last tick from the pawn's `DesiredRotation`; its ME3 numbers are in section 5.1.
+
+**ME2** (Freedom's Progress, Save 4; stretch `20261121-170102-029-LE2-hands`): 0.00 cm in every phase with and without the fix:
+Save 4 loads with the heavy pistol drawn, and the combat pawn faces the view, so it never turns to its motion (`meshYaw` constant
+while strafing). One writer excursion in a strafe (up to 14 cm over 0.12 s, smooth, the gun in hand: the sight's alignment assist
+or the support grip [verify]) is not a stutter. The holstered run (`hands.ps1 -Holster`) is section 5.1.
+
+**Step 6, the turn's last tick** (core/ik/GoalStep `NextYawTurn`, game/ArmIk): a pawn turns toward its `DesiredRotation` at its rate
+and stops there (UE3's `physicsRotation`). game/ArmIk reads the pawn's `Rotation` and `DesiredRotation` (`Engine.Pawn.DesiredRotation`,
+a ReflectCheck row on every game) and predicts the next tick's yaw as the last tick's rate times the tick share, at most what is
+left, toward it (0 when nothing is left); a turn that begins (the last tick still) stays unknown. It replaces the repeated turn's
+yaw (`NextFrameInput::nextYawRadians`). Test: a 6.6-degree turn that stops 1.1 short (repeated: more than 3 units off; predicted:
+exact).
+
+### 5.1 After step 6 (ME1, ME2 holstered, ME3)
+
+(Filled by the runs after lane INST1's install.)
 
 ## 6. Frame pacing (lead 2)
 
