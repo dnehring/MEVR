@@ -1156,19 +1156,69 @@ void Publish(conversation_world::Link const& link, ue3::Object* controller, Mark
 // On foot with the world mode wanted (and 3 s on foot: never around a load), the host is told a conversation may begin this
 // instant (ME1's Arm: active 0, the first pad byte), so the renderer keeps the world for its first frame; the second pad byte is
 // the handover after one shown in the world.
+// The footage at half rate (research/85, ME1's StepFootage): in the cinematic mode, whatever [Cinematics] conversations says, the
+// game's camera past worldRemoteShotM from Shepard's pawn (not while parked at the world's origin) and from the player's last place
+// on foot for 0.3 s is a remote shot; the host shows it at half the game's rate on the 3D screen (State::holdPad[2]).
+struct Footage {
+    bool on = false;
+    double farS = 0.0;
+    std::uint64_t stepMs = 0;
+    std::uint64_t sinceMs = 0;
+    std::uint64_t shots = 0;
+};
+Footage gFootage;
+std::optional<bool> gFootageForce;  // `mevr convo footage on|off|auto`
+
+void StepFootage(ue3::Object* controller, std::optional<std::uint8_t> mode) {
+    std::uint64_t const now = GetTickCount64();
+    double const dt = gFootage.stepMs != 0 ? std::clamp(static_cast<double>(now - gFootage.stepMs) / 1000.0, 0.0, 0.25) : 0.0;
+    gFootage.stepMs = now;
+    bool const cinematic = mode && engine::adapter::GameMode(*mode) == engine::adapter::Mode::Cinematic;
+    bool distant = false;
+    double closest = 0.0;
+    if (gFootageForce) {
+        distant = *gFootageForce && cinematic;
+    } else if (cinematic && controller != nullptr && gFoot.valid) {
+        ue3::Object* const camera = player::Camera(controller);
+        auto const pov = camera != nullptr ? player::CameraPov(camera) : std::nullopt;
+        if (pov && pov->location != nullptr) {
+            ue3::Vector const cam = *pov->location;
+            double toShepard = 1e9;
+            if (auto const at = player::Location(player::Pawn(controller)); at && std::abs(at->x) + std::abs(at->y) + std::abs(at->z) >= 1.0f) {
+                toShepard = Distance(cam, *at) / 100.0;
+            }
+            closest = std::min(toShepard, Distance(cam, gFoot.pawn) / 100.0);
+            distant = closest > gSettings.remoteShotM;
+        }
+    }
+    gFootage.farS = distant ? gFootage.farS + dt : 0.0;
+    bool const on = gFootage.farS >= 0.3;
+    if (on && !gFootage.on) {
+        ++gFootage.shots;
+        gFootage.sinceMs = now;
+        log::Info("conversation world: footage: the game's camera films a place {:.0f} m from Shepard and from the player's place on foot "
+                  "(past {:.0f} m for 0.3 s): a remote shot; the host shows it at half the game's rate on the 3D screen", closest,
+            gSettings.remoteShotM);
+    } else if (!on && gFootage.on) {
+        log::Info("conversation world: footage: the remote shot ends after {:.1f} s", (now - gFootage.sinceMs) / 1000.0);
+    }
+    gFootage.on = on;
+}
+
 void PublishArmed(conversation_world::Link const& link, bool armed, bool handover) {
     static bool s_published = false;
     static std::uint32_t s_cut = 0;  // the cut counter last published on foot: a newer one is a dip (game/ConversationExit)
     bool const dip = gCutSerial != s_cut;
-    if (link.publish == nullptr || (!armed && !handover && !dip && !s_published)) return;
+    if (link.publish == nullptr || (!armed && !handover && !dip && !s_published && !gFootage.on)) return;
     cw::State s{};
     s.active = 0;
     s.cut = gCutSerial;  // the host's FootCut (its dip on foot, as LE1's)
     s.holdPad[0] = armed ? 1 : 0;
     s.holdPad[1] = handover ? 1 : 0;
+    s.holdPad[2] = gFootage.on ? 1 : 0;  // a remote shot: the 3D screen at half the game's rate (research/85)
     link.publish(&s);
     s_cut = gCutSerial;
-    s_published = armed || handover || dip;
+    s_published = armed || handover || dip || gFootage.on;
 }
 
 // The right stick turns a held facing about the drawn eyes ([Comfort] turn: smooth or snap): the place under the eyes moves so
@@ -2691,6 +2741,7 @@ void Tick(conversation_world::Link const& link) {
     gDof.Step();
     if (!conversationMode || !WorldWanted() || link.publish == nullptr) {
         End(link, !conversationMode ? "the game left its conversation mode" : !WorldWanted() ? "the world mode is off" : "an older host");
+        StepFootage(controller, mode);  // a remote shot: the 3D screen at half rate (research/85; PublishArmed sends it)
         // A level cutscene that walks Shepard (a moment, ME1's worldMoments = view): its own held view.
         if (TickMoment(link, controller, mode)) return;
         std::uint64_t const nowMs = GetTickCount64();
@@ -3142,6 +3193,15 @@ std::string Console(std::string_view args) {
         RefreshSettings();
         return std::format("conversation world: remote shots {} ({} so far on the 3D screen)", gSettings.remoteScreen
             ? "on the 3D screen, the player's place kept" : "followed (worldRemoteShots = follow)", gMomentsRemote);
+    }
+    if (a.rfind("footage", 0) == 0) {
+        // ME1's `mevr convo footage on|off|auto` (research/85: the host's half-rate hold tested without a remote shot).
+        std::string v = a.substr(7);
+        v.erase(0, v.find_first_not_of(' '));
+        if (v == "on" || v == "off") gFootageForce = v == "on";
+        if (v == "auto") gFootageForce.reset();
+        return std::format("conversation world: footage {} ({} remote shots so far, now {})", !gFootageForce ? "by the camera's distance"
+            : *gFootageForce ? "forced on in the cinematic mode" : "forced off", gFootage.shots, gFootage.on ? "on" : "off");
     }
     if (a.rfind("circle", 0) == 0 || a.rfind("squad", 0) == 0) {
         bool const circle = a.rfind("circle", 0) == 0;

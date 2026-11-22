@@ -9,6 +9,7 @@
 
 #include "core/Window.hpp"
 #include "plugin/CineScreen.hpp"
+#include "plugin/FootageHold.hpp"
 #include "plugin/GameThreadCalls.hpp"
 #if defined(MEVR_WITH_MAIN_MENU)
 #include "plugin/MainMenu.hpp"
@@ -84,6 +85,11 @@ bool CineScreenWanted(bool conversation) noexcept {
 
 bool CineScreenFullRate() noexcept {
     return mevr::host::cine_screen::FullRate();
+}
+
+void FootageSources(ID3D11DeviceContext* context, ID3D11Texture2D** left, ID3D11Texture2D** right, std::uint64_t frameSerial,
+                    bool screenUp) noexcept {
+    mevr::host::footage_hold::Sources(context, left, right, frameSerial, screenUp);
 }
 
 namespace {

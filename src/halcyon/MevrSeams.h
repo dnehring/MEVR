@@ -337,6 +337,13 @@ bool CineScreenWanted(bool conversation) noexcept;
 // Present thread: [Cinematics] fullRate: the 3D cinema screen runs at the headset's rate, not the renderer's cinematic cap.
 bool CineScreenFullRate() noexcept;
 
+// Present thread, once per present where a stereo pair goes into the eye images (research/85, the footage at half rate): the pair's
+// two sources, the renderer's count of new game frames, and whether the 3D screen shows this present. While a remote shot is on
+// the screen with [Cinematics] remoteRate = half, *left and *right become held copies refreshed from every second new frame
+// (plugin/FootageHold; borrowed: the caller releases its own sources as before). Otherwise untouched.
+void FootageSources(ID3D11DeviceContext* context, ID3D11Texture2D** left, ID3D11Texture2D** right, std::uint64_t frameSerial,
+                    bool screenUp) noexcept;
+
 // Present thread, at the stereo submit while the screen is up: the screen's layers in submit order (the floor and
 // horizon's projection layer, then the left and right eyes' quads), at most `capacity` into `layersOut`; 0 if it can't be
 // shown (the caller then submits its projection layer as before). The screen's place is kept for this frame's

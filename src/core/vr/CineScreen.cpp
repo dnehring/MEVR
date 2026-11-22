@@ -129,4 +129,29 @@ UiPart UiPartShown(float crop, float v0, float v1) {
     return part;
 }
 
+bool FootageHold::Step(bool active, bool fresh) noexcept {
+    if (!active) {
+        active_ = false;
+        skipNext_ = false;
+        return false;
+    }
+    if (!active_) {  // turned on: the held copies take this present's images (whatever they are), the next new frame is held over
+        active_ = true;
+        skipNext_ = true;
+        ++refreshed_;
+        return true;
+    }
+    if (!fresh) {
+        return false;  // no new game frame: the held copies stand
+    }
+    if (skipNext_) {
+        skipNext_ = false;
+        ++skipped_;
+        return false;
+    }
+    skipNext_ = true;
+    ++refreshed_;
+    return true;
+}
+
 } // namespace mevr::vr::cine_screen

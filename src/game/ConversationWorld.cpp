@@ -6699,16 +6699,29 @@ std::uint64_t gArmedMs = 0;
 std::uint64_t gLeftWorldMs = 0;  // when a conversation shown in the world ended into the cinematic mode (a moment may follow)
 std::uint64_t gEndedInWorldMs = 0;  // when a conversation shown in the world last ended (any mode next: a GUI screen may follow)
 bool gHandoverPublished = false;
+// The footage at half rate (research/85): StepFootage below; published with every word on foot (State::holdPad[2]).
+struct Footage {
+    bool on = false;
+    double farS = 0.0;
+    std::uint64_t sinceMs = 0;
+    std::uint64_t shots = 0;
+    double farthestM = 0.0;
+};
+Footage gFootage;
+bool gFootagePublished = false;
+std::optional<bool> gFootageForce;  // `mevr convo footage on|off|auto` (a test of the host's hold)
 
 // `handover` (State::holdPad[1]): a conversation shown in the world ended under 300 ms ago (research/69 item 38).
 void Arm(Link const& link, bool armed, bool handover = false) {
-    if (link.publish == nullptr || (!armed && !handover && gArmedMs == 0 && !gHandoverPublished)) {
+    if (link.publish == nullptr || (!armed && !handover && gArmedMs == 0 && !gHandoverPublished && !gFootage.on && !gFootagePublished)) {
         return;
     }
     cw::State state;
     state.active = 0;
     state.holdPad[0] = armed ? 1 : 0;
     state.holdPad[1] = handover ? 1 : 0;
+    state.holdPad[2] = gFootage.on ? 1 : 0;  // a remote shot: the 3D screen at half the game's rate (research/85)
+    gFootagePublished = gFootage.on;
     state.cut = gCutBase + gC.cut;  // the scenes' counter on foot too: a dip there (DipFromBlack)
     link.publish(&state);
     gArmedMs = armed ? GetTickCount64() : 0;
@@ -7018,6 +7031,48 @@ void DeclineRemote(Link const& link, ue3::Object* pawn, std::uint64_t now, std::
     gRemoteDeclined = true;
     log::Info("moment: {}: a remote shot, on the 3D screen until the cutscene ends; the player's place kept at {}", why, F(gC.hold));
     EndMomentView(link, "a remote shot: the 3D screen", true);
+}
+
+// The footage at half rate (research/85; the owner, 2026-11-22): in the cinematic mode, whatever [Cinematics] conversations says,
+// the game's camera measured against Shepard's pawn (not while it is parked at the level's origin) and the player's last place on
+// foot; past worldRemoteShotM from both for 0.3 s it films somewhere the player is not, and the host is told (State::holdPad[2],
+// "footage": the 3D screen shows it at half the game's rate with [Cinematics] remoteRate = half). Per shot: a cut back near
+// Shepard or the player ends it at once.
+void StepFootage(ue3::Object* pawn, std::optional<std::uint8_t> mode, double deltaSeconds) {
+    std::uint64_t const now = GetTickCount64();
+    bool const cinematic = mode && *mode == 6;
+    double closest = 0.0;
+    bool measured = false;
+    if (cinematic && gPov.ms != 0 && now - gPov.ms <= 250 && gFoot.have) {
+        ik::Vec3 const camera = V(gPov.lastLocation);
+        double toShepard = 1e9;
+        if (pawn != nullptr && ue3::runtime::IsAlive(pawn)) {
+            if (auto const at = player::Location(pawn); at && std::abs(at->x) + std::abs(at->y) + std::abs(at->z) >= 1.0) {
+                toShepard = Dist(camera, V(*at)) / kUnitsPerMeter;
+            }
+        }
+        double const toPlayer = Dist(camera, V(gFoot.pawn)) / kUnitsPerMeter;
+        closest = std::min(toShepard, toPlayer);
+        measured = true;
+    }
+    bool const distant = gFootageForce ? (*gFootageForce && cinematic) : measured && closest > gSettings.remoteShotM;
+    gFootage.farS = distant ? gFootage.farS + std::max(0.0, deltaSeconds) : 0.0;
+    bool const on = gFootage.farS >= 0.3;
+    if (on && !gFootage.on) {
+        ++gFootage.shots;
+        gFootage.sinceMs = now;
+        gFootage.farthestM = closest;
+        log::Info("footage: the game's camera films a place {:.0f} m from Shepard and from the player's place on foot (past {:.0f} m for "
+                  "0.3 s): a remote shot; the host shows it at half the game's rate on the 3D screen ([Cinematics] remoteRate)",
+            closest, gSettings.remoteShotM);
+    } else if (!on && gFootage.on) {
+        log::Info("footage: the remote shot ends after {:.1f} s (the farthest {:.0f} m){}", (now - gFootage.sinceMs) / 1000.0,
+            gFootage.farthestM, cinematic ? ": the camera is back near Shepard or the player" : ": the cinematic mode ended");
+    }
+    if (on) {
+        gFootage.farthestM = std::max(gFootage.farthestM, closest);
+    }
+    gFootage.on = on;
 }
 
 bool TickMoment(Link const& link, ue3::Object* pawn, std::optional<std::uint8_t> mode, double deltaSeconds) {
@@ -8347,6 +8402,7 @@ void Tick(double deltaSeconds, Link const& link) {
     PublishVoices(pawn);
     TrackViewSpeed(deltaSeconds);
     BodyReport(controller, pawn, mode);
+    StepFootage(pawn, mode, deltaSeconds);  // a remote shot: the 3D screen at half rate (research/85; Arm publishes it)
     ue3::Object* const conv = controller != nullptr && mode && *mode == kModeConversation ? ConversationNow(controller) : nullptr;
     // A moment in the world (a matinee that walks Shepard): its own view, until the cinematic mode ends or a conversation begins.
     if (conv != nullptr && gRemoteDeclined) {
@@ -8756,6 +8812,22 @@ std::string Command(std::string const& rest) {
         RefreshSettings();
         return std::format("convo: remote shots {} ({} so far on the 3D screen)", gSettings.remoteScreen
             ? "on the 3D screen, the player's place kept" : "followed in first person (worldRemoteShots = follow)", gRemoteMoments);
+    }
+    if (verb == "footage") {
+        // The footage at half rate (research/85): `mevr convo footage [on | off | auto]` (on: every frame of the cinematic mode counts
+        // as a remote shot, the host's hold tested without one; off: never; auto: the camera's distance decides).
+        std::string w;
+        words >> w;
+        if (w == "on" || w == "off") {
+            gFootageForce = w == "on";
+        } else if (w == "auto") {
+            gFootageForce.reset();
+        } else if (!w.empty()) {
+            return "usage: mevr convo footage [on | off | auto]";
+        }
+        return std::format("convo: footage {} ({}; {} remote shots so far, now {})", !gFootageForce ? "by the camera's distance"
+            : *gFootageForce ? "forced on in the cinematic mode" : "forced off", "the host shows it at half rate with [Cinematics] remoteRate = half",
+            gFootage.shots, gFootage.on ? "on" : "off");
     }
     if (verb == "bodyaway" || verb == "showearly") {
         // Broken runs (tools/conversation-audit.ps1 -Canaries): a fixed bug brought back, so the audit shows it can catch it.

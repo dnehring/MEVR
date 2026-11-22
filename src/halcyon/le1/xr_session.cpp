@@ -70,6 +70,7 @@ std::atomic_bool g_flatCineCopyActive{false};
 // [FREEZETAG] did the SFR pair advance THIS present? Set by the captured-pass submit below and
 // read at tag time. A held (stale) pair means the pixels did not move; the tag must not either.
 bool g_sfrPairFreshThisFrame = false;
+bool g_mevrScreenThisFrame = false;   // [MEVR] research/85: the 3D cinema screen shows this present (the footage hold)
 // [CAPTUREPOSE] Arm metadata carried by the exact captured pair selected for this submit. Unlike
 // RenderHook::GetPairArmSeq(), this cannot race ahead to a later render after the pixels were copied.
 uint64_t g_sfrPairArmThisFrame = 0;
@@ -2426,17 +2427,22 @@ bool CopyStereoPassCaptureToEyes() noexcept
                                (sfrRp.strength > 0.0001f || sfrRp.darkStrength > 0.0001f ||
                                 sfrRp.unsharpStrength > 0.0001f) &&
                                MELEVR::D3DCapture::IsReliefDepthReady();
-        ID3D11Texture2D* src0 = left;
+        // [MEVR] research/85: a remote shot on the 3D screen at half the game's rate: the pair's held copies, refreshed from
+        // every second new pair (plugin/FootageHold); the captured textures are released below as before.
+        ID3D11Texture2D* mevrLeft = left;
+        ID3D11Texture2D* mevrRight = right;
+        MevrSeams::FootageSources(g_context, &mevrLeft, &mevrRight, pairCount, g_mevrScreenThisFrame);
+        ID3D11Texture2D* src0 = mevrLeft;
         if (sfrRelief)
         {
-            ID3D11Texture2D* warped = MELEVR::D3DCapture::RenderReliefFull(left, eyeForPass0 == 0 ? 1.0f : -1.0f);
+            ID3D11Texture2D* warped = MELEVR::D3DCapture::RenderReliefFull(mevrLeft, eyeForPass0 == 0 ? 1.0f : -1.0f);
             if (warped != nullptr) src0 = warped;
         }
         CopyTextureToEyeFullFrame(eyeForPass0, src0, -convHalfU);   // pass0 = left-signed conv (ME2 pass-fixed)
-        ID3D11Texture2D* src1 = right;
+        ID3D11Texture2D* src1 = mevrRight;
         if (sfrRelief)
         {
-            ID3D11Texture2D* warped = MELEVR::D3DCapture::RenderReliefFull(right, eyeForPass1 == 0 ? 1.0f : -1.0f);
+            ID3D11Texture2D* warped = MELEVR::D3DCapture::RenderReliefFull(mevrRight, eyeForPass1 == 0 ? 1.0f : -1.0f);
             if (warped != nullptr) src1 = warped;
         }
         CopyTextureToEyeFullFrame(eyeForPass1, src1, +convHalfU);   // pass1 = right-signed conv (ME2 pass-fixed)
@@ -3848,6 +3854,7 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
     const bool vrCineActive       = cine.vrCineActive;
     const bool forceFlatCine      = cine.forceFlatCine;
     const bool mevrCineScreen     = cine.mevrScreen;   // [MEVR] the 3D cinema screen (research/52)
+    g_mevrScreenThisFrame = mevrCineScreen;            // [MEVR] research/85: the eye copy's footage hold
     // [SFRGATE-LATCH 2026-08-12] Feed the replay gate the LATCHED cine context, not the raw flapping
     // byte (see the note at the old call site above). While a convo/cutscene is latched, gm 7/8/-1
     // blips publish as 5/6 so the second-eye pass keeps rendering; the latch clears instantly on
