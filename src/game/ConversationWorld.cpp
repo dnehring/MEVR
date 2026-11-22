@@ -2959,6 +2959,64 @@ bool CanWalk(Stay const& st, std::string& why) {
     return true;
 }
 
+// The squadmates who are not people of the conversation, alive and shown (the formation counts them: the owner's "everyone").
+int SquadOnlyShown() {
+    int n = 0;
+    for (ue3::Object* const a : gC.squadOnly) {
+        if (a != nullptr && ue3::runtime::IsAlive(a) && !gActorHidden.ReadBool(a).value_or(false)) {
+            ++n;
+        }
+    }
+    return n;
+}
+
+// Makes the circle round the player's place toward the one the player talks to (the owner), who stays where it is (the player
+// walked up to it): its first member. With the formation (the owner, 2026-11-22: "a type of triangle, octagon, square, where we
+// can all see each other"; research/69 item 46) the ring goes through the player and the owner, with a place for everyone of the
+// conversation and the squad, its centre on the side they stand. False: the owner not seen in a tick of ours yet.
+bool FormCircle(ue3::Object* pawn, ue3::Object* speakerNow, ue3::Object* listener) {
+    ue3::Object* const playerPawn = gC.playerPawn != nullptr ? gC.playerPawn : pawn;
+    cw::Vec3 const player{PlayerEyes().x, PlayerEyes().y, PlayerEyes().z};  // the player: the drawn eyes, not the game's camera
+    cw::CircleSettings const& cs = gSettings.circleSettings;
+    auto const stayOf = [&](ue3::Object* a) {
+        return std::find_if(gStay.begin(), gStay.end(), [&](Stay const& st) { return st.actor == a; });
+    };
+    ue3::Object* const owner = gOwner.Read<ue3::Object*>(gC.object).value_or(nullptr);
+    ue3::Object* const anchor = owner != nullptr && owner != playerPawn && owner != pawn && ue3::runtime::IsAlive(owner) ? owner
+        : speakerNow != playerPawn ? speakerNow : listener;
+    auto const anchorSt = anchor != nullptr ? stayOf(anchor) : gStay.end();
+    if (anchorSt == gStay.end()) {
+        return false;  // not seen in a tick of ours yet
+    }
+    cw::Vec3 const anchorAt{anchorSt->place.x, anchorSt->place.y, anchorSt->place.z};
+    if (cs.formation) {
+        std::vector<cw::Vec3> others;
+        for (Tracked const& t : gC.actors) {
+            if (t.actor == nullptr || t.actor == anchor || t.actor == playerPawn || t.actor == pawn || !ue3::runtime::IsAlive(t.actor) ||
+                gActorHidden.ReadBool(t.actor).value_or(false)) {
+                continue;
+            }
+            if (auto const st = stayOf(t.actor); st != gStay.end()) {
+                others.push_back({st->place.x, st->place.y, st->place.z});
+            }
+        }
+        gC.circle = cw::MakeFormation(player, anchorAt, others, CirclePeople() + SquadOnlyShown(), cs);
+    } else {
+        gC.circle = cw::MakeCircle(player, anchorAt, CirclePeople(), cs);
+    }
+    gC.regather = {};
+    cw::JoinCircle(gC.circle, CircleId(anchor), anchorAt, true, cs);
+    ++gC.circleJoined;
+    log::Info("convo: circle: formed round you toward {} ({:.1f} m away, who stays where it is) at {:.1f} s: {} places, {:.1f} m across{}",
+        anchorSt->name, std::hypot(anchorSt->place.x - player.x, anchorSt->place.y - player.y) / kUnitsPerMeter, Seconds(),
+        gC.circle.people, 2.0 * gC.circle.radius / kUnitsPerMeter,
+        gC.circle.formation ? std::format(" (a formation through you and {}: {})", anchorSt->name, cw::FormationName(gC.circle.people))
+                            : std::string());
+    return true;
+}
+
+bool HoldSquadmate(ue3::Object* pawn, Stay const& st, ik::Vec3 const& at);
+
 void WalkIntoCircle(Stay& st, ue3::Object* pawn, cw::CircleSpot const& spot, double nowS, int order, char const* why) {
     ik::Vec3 at{spot.at.x, spot.at.y, st.place.z};
     auto const floorHere = FloorZ(pawn, st.place);
@@ -2969,12 +3027,14 @@ void WalkIntoCircle(Stay& st, ue3::Object* pawn, cw::CircleSpot const& spot, dou
     }
     at.z = *floorThere + (floorHere ? st.place.z - *floorHere : 0.0);
     EndWalk(st, "retarget", "it joins the conversational circle");
+    bool const held = IsSquad(st.actor) && HoldSquadmate(pawn, st, at);
     st.seatYaw = spot.faceYawDeg;  // on arrival it faces the circle's middle
     double const delay = cw::StaggerSeconds(order, gSettings.circleSettings);
     st.walk.Jump(WalkPoint(at), WalkPoint(st.place), nowS - gSettings.walkSettleS - 0.1 + delay, gSettings.walkMinM * kUnitsPerMeter);
     ++gC.circleWalked;
-    log::Info("convo: circle: {} {} and walks {:.1f} m into the circle{} (its place at {:.0f} deg, facing {:.0f} deg)", st.name, why,
-        spot.walkUnits / kUnitsPerMeter, delay > 0.0 ? std::format(" after {:.1f} s", delay) : std::string(), spot.angleDeg, spot.faceYawDeg);
+    log::Info("convo: circle: {} {} and walks {:.1f} m into the circle{} (its place at {:.0f} deg, facing {:.0f} deg){}", st.name, why,
+        spot.walkUnits / kUnitsPerMeter, delay > 0.0 ? std::format(" after {:.1f} s", delay) : std::string(), spot.angleDeg, spot.faceYawDeg,
+        held ? ", held there by the squad's HOLD formation" : "");
 }
 
 // ---- The squad's formation, held (research/69 "The squad's formation, held", 2026-11-12) -----------------------------------------
@@ -3096,9 +3156,13 @@ void PutBackSquad(ue3::Object* pawn, ue3::Object* owner) {
 // squad's HOLD formation at that place keeps its own follow logic from taking it elsewhere (Shepard's pawn, hidden at his mark
 // in a view walk-in). After a cut (the opening's dip) they are put there at once. In every conversation in the world but the
 // staged ones, the ones the player only watches too (the owner: "the squad should have a relaxed formation").
-void GatherSquad(ue3::Object* pawn, double nowS) {
+void GatherSquad(ue3::Object* pawn, ue3::Object* speakerNow, ue3::Object* listener, double nowS) {
     if (gC.squadGathered || !gSettings.squadGather) {
         return;
+    }
+    bool const formation = gSettings.circleSettings.formation;
+    if (formation && !gC.circle.made && !FormCircle(pawn, speakerNow, listener)) {
+        return;  // the owner's place with the next tick of ours
     }
     ue3::Object* const owner = gOwner.Read<ue3::Object*>(gC.object).value_or(nullptr);
     std::vector<Stay*> members;
@@ -3127,10 +3191,37 @@ void GatherSquad(ue3::Object* pawn, double nowS) {
     for (Stay const* st : members) {
         from.push_back({st->place.x, st->place.y, st->place.z});
     }
-    std::vector<int> const assigned = cw::AssignSpots(from, spots);  // each on its own side, the least walking in all
+    std::vector<int> assigned = cw::AssignSpots(from, spots);  // each on its own side, the least walking in all
+    // The formation (research/69 item 46): beside the player, the squad stood in a row with him seen from the owner (Kaidan and
+    // Jenkins behind the player at Ashley's, 2026-11-22); its places are the ring's, each the free one nearest its bearing.
+    std::vector<cw::FormationSpot> ringSpots;
+    if (formation && gC.circle.formation) {
+        ringSpots.reserve(members.size());
+        assigned.clear();
+        for (std::size_t i = 0; i < members.size(); ++i) {
+            Stay const& st = *members[i];
+            cw::ConversationCircle trial = gC.circle;
+            cw::CircleSpot const preview = cw::JoinCircle(trial, CircleId(st.actor), {st.place.x, st.place.y, st.place.z}, false,
+                gSettings.circleSettings);
+            if (preview.already || preview.tooFar) {
+                assigned.push_back(-1);
+                continue;
+            }
+            cw::CircleSpot const spot = cw::JoinCircle(gC.circle, CircleId(st.actor), {st.place.x, st.place.y, st.place.z}, false,
+                gSettings.circleSettings);
+            ++gC.circleJoined;
+            ringSpots.push_back({spot.at, spot.faceYawDeg, i < spots.size() ? spots[i].delaySeconds : 0.5 + 0.9 * static_cast<double>(i)});
+            assigned.push_back(static_cast<int>(ringSpots.size()) - 1);
+        }
+    }
+    std::vector<cw::FormationSpot> const& placesFor = ringSpots.empty() ? spots : ringSpots;
     for (std::size_t i = 0; i < members.size() && i < assigned.size(); ++i) {
         Stay& st = *members[i];
-        cw::FormationSpot const& spot = spots[static_cast<std::size_t>(assigned[i])];
+        if (assigned[i] < 0) {
+            log::Info("convo: squad: {} has no place in the formation (too far, or already in it): it stays where it is", st.name);
+            continue;
+        }
+        cw::FormationSpot const& spot = placesFor[static_cast<std::size_t>(assigned[i])];
         double const away = std::hypot(spot.at.x - st.place.x, spot.at.y - st.place.y);
         std::string notWalker;
         if (away < 100.0) {
@@ -3402,7 +3493,7 @@ void StepCircle(ue3::Object* pawn, ue3::Object* speakerNow, ue3::Object* listene
     if (!CircleOn()) {
         return;
     }
-    GatherSquad(pawn, nowS);
+    GatherSquad(pawn, speakerNow, listener, nowS);
     ue3::Object* const playerPawn = gC.playerPawn != nullptr ? gC.playerPawn : pawn;
     cw::Vec3 const player{PlayerEyes().x, PlayerEyes().y, PlayerEyes().z};  // the player: the drawn eyes, not the game's camera
     cw::CircleSettings const& cs = gSettings.circleSettings;
@@ -3421,45 +3512,9 @@ void StepCircle(ue3::Object* pawn, ue3::Object* speakerNow, ue3::Object* listene
     // once the player speaks or is spoken to, now or within the lines read ahead.
     bool const involved = speakerNow == playerPawn || listener == playerPawn || cw::PlayerSoon(gC.graph, entry, gSettings.lookahead);
     if (!gC.circle.made) {
-        if (!involved) {
+        if (!involved || !FormCircle(pawn, speakerNow, listener)) {
             return;
         }
-        // Round the player's place toward the one the player talks to (the owner), who stays where it is (the player walked up
-        // to it): it is the first member.
-        ue3::Object* const owner = gOwner.Read<ue3::Object*>(conv).value_or(nullptr);
-        ue3::Object* const anchor = owner != nullptr && owner != playerPawn && owner != pawn && ue3::runtime::IsAlive(owner) ? owner
-            : speakerNow != playerPawn ? speakerNow : listener;
-        auto const anchorSt = anchor != nullptr ? stayOf(anchor) : gStay.end();
-        if (anchorSt == gStay.end()) {
-            return;  // not seen in a tick of ours yet
-        }
-        cw::Vec3 const anchorAt{anchorSt->place.x, anchorSt->place.y, anchorSt->place.z};
-        if (cs.formation) {
-            // The formation (the owner, 2026-11-22: "a type of triangle, octagon, square, where we can all see each other"): the
-            // ring through the player and the owner, the others' places on it, its centre on the side they stand.
-            std::vector<cw::Vec3> others;
-            for (Tracked const& t : gC.actors) {
-                if (t.actor == nullptr || t.actor == anchor || t.actor == playerPawn || t.actor == pawn || !ue3::runtime::IsAlive(t.actor) ||
-                    gActorHidden.ReadBool(t.actor).value_or(false) ||
-                    std::find(gC.squadOnly.begin(), gC.squadOnly.end(), t.actor) != gC.squadOnly.end()) {
-                    continue;
-                }
-                if (auto const st = stayOf(t.actor); st != gStay.end()) {
-                    others.push_back({st->place.x, st->place.y, st->place.z});
-                }
-            }
-            gC.circle = cw::MakeFormation(player, anchorAt, others, CirclePeople(), cs);
-        } else {
-            gC.circle = cw::MakeCircle(player, anchorAt, CirclePeople(), cs);
-        }
-        gC.regather = {};
-        cw::JoinCircle(gC.circle, CircleId(anchor), anchorAt, true, cs);
-        ++gC.circleJoined;
-        log::Info("convo: circle: formed round you toward {} ({:.1f} m away, who stays where it is) at {:.1f} s: {} places, {:.1f} m across{}",
-            anchorSt->name, std::hypot(anchorSt->place.x - player.x, anchorSt->place.y - player.y) / kUnitsPerMeter, Seconds(),
-            gC.circle.people, 2.0 * gC.circle.radius / kUnitsPerMeter,
-            gC.circle.formation ? std::format(" (a formation through you and {}: {})", anchorSt->name, cw::FormationName(gC.circle.people))
-                                : std::string());
     }
     // Who joins now: whoever speaks or is spoken to, and whoever will within the lines read ahead (they set off early, so they
     // are near by their line).
