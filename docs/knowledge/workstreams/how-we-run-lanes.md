@@ -57,7 +57,7 @@ and the report's format. Every rule in CLAUDE.md applies; the brief repeats the 
 
 Research notes and T-numbers collide between parallel lanes (research/80 and T56 were taken twice on 2026-11-21): check
 `research/` and `docs/trilogy-plan.md` on main before landing and renumber with a script if needed. On 2026-11-22 both
-stopped lanes claimed research/69 number 47 (FPC10's item 47, CUT1's status row 47): resolve before landing the second.
+stopped lanes claimed research/69 number 47 (FPC10's item 47, CUT1's status row 47): FPC10's became item 48 at the merge.
 
 # Citations
 

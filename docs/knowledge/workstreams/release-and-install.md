@@ -16,12 +16,12 @@ the recent release I assume." Then "Reinstall now" after the hand fix.
 # State
 
 - 0.4.0 was cut 2026-11-20 (8d630b37); CHANGELOG entries since go under "## Unreleased" (never edit 0.4.0's entry).
-- **Installed on ME1, ME2 and ME3: 0.4.0+031e2d324a** (lane INST1, `tools/package-release.ps1 -Games LE1,LE2,LE3 -Zip`, then
+- **Installed since the evening of 2026-11-22: 0.4.0+96da634d5d** on all three games (FPC9, the remote-shot default,
+  FPC10 and CUT1; [the status report](status-2026-11-22.md) "Update"). Before it: **0.4.0+031e2d324a** (lane INST1, `tools/package-release.ps1 -Games LE1,LE2,LE3 -Zip`, then
   `MEVR-Setup.exe --install --for LE1|LE2|LE3`, as a player does). The backup of the development deploys from before:
   `%LOCALAPPDATA%\MEVR\install-backup-2026-11-22_08-45-36`. The owner's settings.ini and calibration.ini unchanged, 45 saves
   unchanged.
-- **Landed since and not installed:** FPC9's formation and the clouds fix (56728be3), remote shots on the 3D screen
-  (d90d0d1e). The owner sees them only after a re-package and reinstall.
+- Everything on main up to 96da634d is installed.
 - After the 2026-11-22 stop, ME1's ASI folder was put back to 0.4.0+031e2d324a (121 files, every hash equal); ME2 and ME3
   were not touched by the stopped lanes.
 

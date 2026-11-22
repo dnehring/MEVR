@@ -40,7 +40,7 @@ own head and arm animation is kept, and nobody stands in a line.
 - Checked on the fake headset: ME1's regression set 12 of 16 clean (Girard's group now a square; Zabaleta's Garrus stops 2 m
   short of his place, so a line remains: the AI's arrival, not the rule); ME2's Tali reintroduction a ring of 5.
 
-# Lane FPC10 (stopped 2026-11-22 by the owner's quota, unlanded)
+# Lane FPC10 (stopped 2026-11-22 by the owner's quota; landed as it stood in 96da634d and installed, its item renumbered 48)
 
 Branch `worktree-agent-a9bd2e8dd954d0ada` (worktree `.claude/worktrees/agent-a9bd2e8dd954d0ada`), 6 commits on d90d0d1e, the
 tree clean, **not built or tested by the coordinator**; it was in the middle of ME1's regression set when stopped.
@@ -61,9 +61,9 @@ tree clean, **not built or tested by the coordinator**; it was in the middle of 
 
 # To resume
 
-Start a lane on the branch (`git merge` or check it out in a new worktree) with brief `coord/brief-fpc10.md` plus the
-owner's answers above; finish the tests, build both trees, rerun the checks, then land. Watch the research/69 item number
-clash with CUT1 ([How lanes are run](how-we-run-lanes.md)).
+The lane's work is on main (96da634d, research/69 item 48). A new lane from main with brief `coord/brief-fpc10.md` plus the
+owner's answers above: write the tests for those answers, rerun the checks (the regression set, Ashley's introduction, a
+scene of 4+ speakers, Kirrahe untouched, ME2's Tali), and fix what the owner's headset session finds.
 
 # Open questions for the owner
 

@@ -27,7 +27,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-11-22T15:00:00Z }
   the game's camera over `worldRemoteShotM` (30 m) from the player and Shepard for 0.3 s plays the cutscene on the 3D screen,
   the player's place kept, first person after it; ME1 and the sequels.
 
-# Lane CUT1 (stopped 2026-11-22 by the owner's quota, unlanded)
+# Lane CUT1 (stopped 2026-11-22 by the owner's quota; landed as it stood in 96da634d and installed)
 
 Branch `worktree-agent-a9497f2d5950789b1` (worktree `.claude/worktrees/agent-a9497f2d5950789b1`), 5 commits on d90d0d1e, the
 tree clean, **not built or tested by the coordinator**; its research note is research/85 on the branch.
@@ -64,9 +64,9 @@ with its effects kept; a live encounter (Ashley). None becomes a default without
 
 # To resume
 
-A lane on the branch with brief `coord/brief-cut1.md`: build both trees, rerun run A's checks (transmission in first person
-with no second Shepard and no freeze; half rate), then the skip tests, then the census report and options. Resolve the
-research/69 number 47 clash with FPC10 before landing the second.
+The lane's work is on main (96da634d). A new lane from main with brief `coord/brief-cut1.md`: rerun run A's checks
+(transmission in first person with no second Shepard and no freeze; half rate), then the skip tests, then the census report
+and the options for the owner.
 
 # Citations
 
