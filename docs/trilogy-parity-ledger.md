@@ -53,8 +53,8 @@ rows the change touches.
 
 | game | shared | adapted | forked | missing | n/a | present and verified (V) | present, unverified (U) |
 |---|---|---|---|---|---|---|---|
-| LE2 | 18 | 55 | 2 | 14 | 5 | 59 | 16 |
-| LE3 | 18 | 54 | 3 | 12 | 7 | 36 | 39 |
+| LE2 | 18 | 56 | 2 | 13 | 5 | 59 | 17 |
+| LE3 | 18 | 55 | 3 | 11 | 7 | 36 | 40 |
 
 Cells not in the ledger's form (`**kind** V|U ...`):
 
@@ -185,7 +185,7 @@ The [technique groups](#renderer-techniques-by-group) summary follows the table.
 | R33 | Hotkeys only with the game in front (`MevrBridge::KeyDown`) | 1 | **adapted** U: `MevrBridge::HotkeyDown` (le2 mevr_bridge.h) | **adapted** U: `KeyDown` in le3 d3d_capture.cpp | Type the key in another window during a run; nothing should toggle. |
 | R34 | Halcyon's script calls queued to the game thread (seam `QueueProcessEvent`, `plugin/GameThreadCalls`; research/36) | 3 (Halcyon's Present-thread ProcessEvents; the sequels have the same pattern) | **shared** V: "stereo and the queue work", first run 2026-11-14 (CLAUDE.md) | **shared** U: le3 engine_probe.cpp:282 queues | LE3: the host's `process event: off the game thread:` count in a run log. |
 | R35 | Performance modes and the first start's eye size (`core/vr/PerformanceModes`, `MainMenuSettings` Display > Performance, `FirstStartEyeSize`) | menu | **adapted** V for the eye size (lane AU4, 2026-11-18): `FirstStartEyeSize` writes 0.85 of the eye at ME2's shape (`core/vr/RenderTarget`: sides in multiples of 8, at least 16:9, ME2 draws no HUD on a near-square frame) into `MELE2VR.ini` and GamerSettings for the next launch (`renderer::SetRenderTarget`); seen: 1912x1952 recommended -> 2944x1656, the next launch rendered it with the whole HUD; Display's Render resolution and Upscale rows work. V (lane AU9): 16:9 kept over 4:3 (at 3264x2448 the power wheel at the hand cut out the frame's top band; 5% less GPU; research/le3-flares-and-window.md section 6.1). **missing**: the Performance modes (ME1's levers) | **adapted** U: the same rule, sides in multiples of 8 (ME3 draws its HUD at 1624x1656, combat fixture); its write through `MevrSetRenderTarget` not run (the preview pins `eyeSizeSet`); the size itself seen. **missing**: the modes | The PS VR2's size in a headset. |
-| R36 | Per-eye depth on the world's projection layer (XR_KHR_composition_layer_depth; `plugin/DepthLayer`, `core/vr/DepthLayer`; taps in DrawReplay and RenderLevers' foreground and finish hooks; research/78; off by default, `[Stereo] submitDepth`) | 1 (core, swapchain, resample) / 2 (the taps, the instance and submit seams) | **missing**: two engine renders a Present, so a tap per eye render at RenderLevers' foreground (`0x349A20`) and finish (`0x34AE50`) without sharePass, the eyes matched to Halcyon's left-eye snapshot (research/80 section 3) | **missing**: the same (`0x366280`, `0x3675D0`), plus a guard for captures inside an eye render and the taller scene depth (`[SCENEH]`) | research/80: the seams moved to `MevrSeams.h`, `plugin/DepthCaptureSequel`, then section 8's fake-headset runs (both eyes aligned (0, 0)). |
+| R36 | Per-eye depth on the world's projection layer (XR_KHR_composition_layer_depth; the shared `plugin/DepthLayer` and `core/vr/DepthLayer`, each game's capture `plugin/DepthCaptureLe1` / `DepthCaptureSequel` through `plugin/DepthCapture.hpp`; the seams `MevrSeams::DepthLayer*`; research/78 and 80; off by default, `[Stereo] submitDepth`) | 1 (core, swapchain, resample, the gate) / 2 (the taps, the instance and submit seams) | **adapted** U (lane DEP4, 2026-11-21, built, not run): the same module, `DepthCaptureSequel` over RenderLevers' depth taps (the foreground pass `0x349A20` and the finish `0x34AE50` hooked without sharePass, only with `submitDepth = 1`, every eye render with the renderer guard), the clear seam `SceneDepthClear` and the left-eye snapshot seam `FirstEyeColourCaptured` (core `PairLatch`), `DepthLayerSubmit` before me2_xr.cpp's `xrEndFrame` | **adapted** U (lane DEP5, 2026-11-21, built, not run; research/80 section 13): the same `DepthCaptureSequel` (no ME3 copy), RenderLevers' depth taps on ME3's foreground pass `0x366280` and finish `0x3675D0` (`depthTapsVerified`), the renderer guard leaving the galaxy capture's passes untapped; le3's tree calls the four seams (the instance's `exts[3]`, the clear, the left-eye snapshot, `DepthLayerSubmit` before `xrEndFrame` after the `[LINKFOV]` crop; no pair while the world-UI hold or the 3D screen); the taller scene depth through `SourceFits`, MSAA stands down | ME1: research/80 section 8.0 (unchanged by the split: `1395 of 1395 frames with depth`, both eyes `(0, 0)`); ME2: section 8.1's run (`tools/le2-halcyon-run/prep.ps1 -SubmitDepth`): the immediate context, the pair latch's lines, both eyes `(0, 0)`; ME3: section 13.4's run (`prep.ps1 -Game LE3 -RendererPreview -SubmitDepth`, Save_0090): the same lines, the scene depth's size against the backbuffer, no tap on another renderer. |
 
 ### Renderer techniques by group
 
@@ -645,9 +645,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 74 | 73 | 58 | run 80, out 4, ungated 28, unreferenced 7, unbuilt 4 | 22 of 54 | 93 |
-| LE2 | halcyon-le2 | 72 | 61 | 54 | run 69, ready 8, out 15, ungated 25, unreferenced 2, unbuilt 4 | 48 of 54 | 4 |
-| LE3 | halcyon-le3 | 74 | 62 | 56 | run 68, ready 8, out 14, ungated 27, unreferenced 3, unbuilt 3 | 49 of 54 | 2 |
+| LE1 | halcyon-le1 | 75 | 73 | 58 | run 80, out 4, ungated 28, unreferenced 7, unbuilt 4 | 26 of 60 | 89 |
+| LE2 | halcyon-le2 | 74 | 62 | 54 | run 69, ready 8, out 15, ungated 25, unreferenced 2, unbuilt 4 | 54 of 60 | 4 |
+| LE3 | halcyon-le3 | 76 | 63 | 56 | run 68, ready 8, out 14, ungated 27, unreferenced 3, unbuilt 3 | 55 of 60 | 2 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -665,7 +665,9 @@ defined in the tool's header:
 | `ConversationUi` | - | yes | yes |
 | `ConversationWorld` | yes | - | - |
 | `CrashBreadcrumbs` | yes | yes | yes |
-| `DepthLayer` | yes | - | - |
+| `DepthCaptureLe1` | yes | - | - |
+| `DepthCaptureSequel` | - | yes | yes |
+| `DepthLayer` | yes | yes | yes |
 | `DrawReplay` | yes | yes | yes |
 | `Entry` | yes | yes | yes |
 | `EyeCopy` | - | yes | yes |
@@ -759,14 +761,13 @@ defined in the tool's header:
 ### Host core files per game
 
 <!-- parity:core -->
-In all three hosts (59): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `Version`, `Window`, `d3d11/ShaderReflect`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Haptics`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Traversal`, `vr/Upscale`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`.
+In all three hosts (60): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `Version`, `Window`, `d3d11/ShaderReflect`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/DepthLayer`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Haptics`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Traversal`, `vr/Upscale`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`.
 
 | src/core (host) | LE1 | LE2 | LE3 |
 |---|---|---|---|
 | `d3d11/Blit` | - | yes | yes |
 | `vr/CockpitHazard` | yes | - | - |
 | `vr/ColourStrip` | yes | - | - |
-| `vr/DepthLayer` | yes | - | - |
 | `vr/FlareWindow` | - | - | yes |
 | `vr/MakoControls` | yes | - | - |
 | `vr/MakoGunner` | yes | - | - |
@@ -1001,7 +1002,12 @@ The common vocabulary (`namespace MevrSeams`, `src/halcyon/MevrSeams.h`): `yes` 
 | `ConversationInWorld` | - | yes | yes |
 | `ConversationWorldOrComing` | - | yes | yes |
 | `CopyIntoImage` | - | yes | yes |
+| `DepthLayerActive` | yes | yes | yes |
+| `DepthLayerInstance` | yes | yes | yes |
+| `DepthLayerSubmit` | yes | yes | yes |
+| `DepthLayerWanted` | yes | yes | yes |
 | `EyeImageSize` | - | yes | yes |
+| `FirstEyeColourCaptured` | - | yes | yes |
 | `FloorViewTranslation` | yes | yes | yes |
 | `FrontEndBeforeTitle` | - | yes | yes |
 | `FrontEndHold` | - | yes | yes |
@@ -1038,6 +1044,7 @@ The common vocabulary (`namespace MevrSeams`, `src/halcyon/MevrSeams.h`): `yes` 
 | `PlanStereo` | yes | yes | yes |
 | `QueueProcessEvent` | yes | yes | yes |
 | `RecenterOrientation` | yes | yes | yes |
+| `SceneDepthClear` | - | yes | yes |
 | `StaticXrGetInstanceProcAddr` | yes | yes | yes |
 | `TransitionFadeLayer` | yes | yes | yes |
 | `WorldUiHoldFrame` | - | - | yes |
@@ -1067,10 +1074,6 @@ Each renderer's own seams (`MevrBridge`, its tree's `mevr_bridge.h`): the per-re
 | `ConversationHandover` | yes | - | - |
 | `ConversationInWorld` | yes | - | - |
 | `ConversationWorldOrComing` | yes | - | - |
-| `DepthLayerActive` | yes | - | - |
-| `DepthLayerInstance` | yes | - | - |
-| `DepthLayerSubmit` | yes | - | - |
-| `DepthLayerWanted` | yes | - | - |
 | `DrawMenuPointer` | yes | - | - |
 | `EarlyFrameWait` | yes | - | - |
 | `EyeColourActive` | yes | - | - |

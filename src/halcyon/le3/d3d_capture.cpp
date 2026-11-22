@@ -2581,6 +2581,8 @@ void SfrMaybeCapturePass0AtClear(ID3D11DeviceContext* ctx, ID3D11DepthStencilVie
                 g_cineCapturedAtIndex = g_cineMapLen - 1;   // [CINEMAP] probe: where this rule landed
             g_sfrPass0Caps.fetch_add(1, std::memory_order_relaxed);
             ::MevrSeams::PerfFirstEyeCaptured(ctx);   // [MEVR] frame-breakdown probe: the first eye is captured
+            // [MEVR] research/80: the depth's pair latch takes the last completed eye render as this left eye's
+            ::MevrSeams::FirstEyeColourCaptured(ctx, g_sfrPass0Caps.load(std::memory_order_relaxed));
             // Which mechanism armed the CINE capture - one line per session, the next diagnostic.
             static bool s_cineArmLogged = false;
             if (!s_cineArmLogged && ME2VR::CalcViewHook::GetVrCineActive())
@@ -2606,6 +2608,7 @@ void SfrMaybeCapturePass0AtClear(ID3D11DeviceContext* ctx, ID3D11DepthStencilVie
 void STDMETHODCALLTYPE MhClearDepthStencilView(ID3D11DeviceContext* ctx, ID3D11DepthStencilView* dsv,
                                               UINT flags, FLOAT depthVal, UINT8 stencil) noexcept
 {
+    ::MevrSeams::SceneDepthClear(ctx, dsv, flags, depthVal);   // [MEVR] research/80: the depth layer finds the scene depth
     if (SfrModeActive()) SfrMaybeCapturePass0AtClear(ctx, dsv);   // [SFR] hold pass 0 = the left eye
     // Bring-up instrumentation: confirm the hook actually fires + whether capture is enabled.
     {

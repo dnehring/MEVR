@@ -129,6 +129,8 @@ LE1's blit seams), not in an injector:
    - Judged by the four measurements of section 6, with ME1 first (its eye blit) and then the sequels through
      EyeCopy.
 4. **No release before NVIDIA's terms for custom engines and D3D11 are clear,** and no reliance on the patched model.
+5. **The native stage's blocker list and groundwork:** [research/82](82-dlss-nr-native.md) (2026-11-21: no legitimate path yet;
+   NVIDIA's SDK is not public, and a custom identity is refused).
 
 ## Sources
 

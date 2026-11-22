@@ -66,6 +66,7 @@ Caps const& Capabilities() noexcept {
         // ME1's front end (research/56 "The sequels"): d3d_capture.cpp's presentation decision calls MevrSeams::FrontEndHold
         // first, its title (the Movie mode over a live scene) on the 3D cinema screen.
         c.frontEnd = true;
+        c.depthLayer = true;         // MevrSeams' DepthLayer* group and its clear and left-eye seams (research/80 section 13)
         return c;
     }();
     return caps;

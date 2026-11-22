@@ -448,6 +448,13 @@ try {
         $module=Join-Path $bin 'module.dll'; [IO.File]::WriteAllText($module,'synthetic module')
         [IO.File]::WriteAllText((Join-Path $bin 'ASI\LE3MEVR.modpath'),$module)
         Assert-PreviewConfig $bin
+        # research/80 section 13: prep's -SubmitDepth is part of the protected text, recorded with the stretch's options
+        Check ((Get-PreviewModConfig $true) -ceq ((Get-PreviewModConfig) + "[Stereo]`r`nsubmitDepth = 1`r`n"))
+        Check (-not ((Get-PreviewModConfig) -match 'submitDepth'))
+        Reject { Assert-PreviewConfig $bin -SubmitDepth $true }
+        Check (-not (Get-PreviewOptions ([pscustomobject]@{})).submitDepth)
+        Check ((Get-PreviewOptions ([pscustomobject]@{ previewSubmitDepth = $true })).submitDepth)
+        Reject { Get-PreviewOptions ([pscustomobject]@{ previewSubmitDepth = 'yes' }) }
         $artifacts=@(Get-PreviewArtifacts $bin); Check ($artifacts.Count -eq 6); Assert-RunArtifacts $artifacts
         [IO.File]::WriteAllText($module,'new module'); Reject { Assert-RunArtifacts $artifacts }
         [IO.File]::AppendAllText((Join-Path $bin 'ASI\LE3MEVR.ini'),"`r`nengineProbe=1")

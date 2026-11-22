@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+// Inside the per-eye depth layer (plugin/DepthLayer.hpp, research/78 and research/80): what the shared host module
+// (plugin/DepthLayer.cpp: settings, the gate, the swapchain, the resample pass, logs, snapshots) and each game's capture
+// (where the eye renders' depth is copied) say to each other. One capture is linked per host:
+//   - plugin/DepthCaptureLe1.cpp: ME1's one-Draw frames (sharePass 5), through plugin/DrawReplay's clear and draw taps and
+//     plugin/RenderLevers' eye-render tap; index 0 the first eye's render, 1 the replay;
+//   - plugin/DepthCaptureSequel.cpp: ME2's (and later ME3's) two engine renders a Present, through RenderLevers' depth taps,
+//     the renderer's clear seam and its left-eye snapshot seam (the pair latch, core PairLatch).
+// Render thread throughout (the taps, the clears and the submit all run on the game's rendering thread).
+
+#include "core/vr/DepthLayer.hpp"
+#include "halcyon/MevrSeams.h"
+
+#include <Windows.h>
+#include <d3d11.h>
+#include <wrl/client.h>
+
+#include <cstdint>
+#include <string>
+
+namespace mevr::host::depth_layer {
+
+namespace core = vr::depth_layer;
+
+constexpr std::uint64_t kCaptureFreshMs = 100;   // a frame's depth older than this belongs to another frame
+constexpr int kTapLogFrames = 3;                 // the first frames' clear sequences, logged whole (and the first gameplay frames')
+
+// %LOCALAPPDATA%\MEVR\settings.ini, [Stereo] ([Stereo.LE1] / [Stereo.LE2] / [Stereo.LE3] for one game), read once.
+struct Settings {
+    bool loaded = false;
+    bool on = false;
+    double infiniteM = 10000.0;       // [Stereo] depthInfiniteM: the stand-in for an infinite plane; 0 submits +inf
+    core::Source source = core::Source::Compose;   // [Stereo] depthSource = auto | final | world
+    int worldClear = 2;               // [Stereo] depthWorldClear: the scene depth's clear the world is copied before (1-based)
+    // [Stereo] depthWorld = foreground | clear (research/78 run 3): where each eye's world depth is copied. foreground (the
+    // default): when the eye render's foreground pass begins; clear: before the scene depth's clear number depthWorldClear
+    // (DEP1's rule, LE1 only; LE1's tail has only one).
+    bool worldAtForeground = true;
+};
+Settings const& CurrentSettings();
+
+// A copy of an eye render's scene depth, with the view the resample pass reads.
+struct Copy {
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> view;
+    D3D11_TEXTURE2D_DESC desc{};
+};
+struct Family {
+    DXGI_FORMAT copy = DXGI_FORMAT_UNKNOWN;
+    DXGI_FORMAT view = DXGI_FORMAT_UNKNOWN;
+};
+Family FamilyOf(DXGI_FORMAT f);
+// CopyResource of `source` into `c` (made or remade at its size and family), timed on the GPU and counted.
+bool CopyInto(ID3D11DeviceContext* context, Copy& c, ID3D11Resource* source, D3D11_TEXTURE2D_DESC const& desc);
+
+// The shared module's state the captures follow.
+bool MayCaptureNow();          // the last submit's verdict (core MayCapture): this frame's taps may copy
+bool LastFrameGameplay();      // the last frame was on foot with the world layer (its clear sequence is logged)
+bool TapThread();              // a tap on this thread may capture (core ThreadFollow::Tap)
+bool Faulted();
+void NoteFault(char const* where);   // an exception in a tap: off for the session (the submit logs where)
+void ExpectedSize(UINT* width, UINT* height);   // the colour source's size at the last submit (0 before the first)
+bool SampleFrame();            // this frame counts its depth targets and samples its depth values (the census)
+std::string const& SampleLabel();
+// A log line that could come every frame: at most `max` a 10 s window, the rest counted in the 10 s line.
+struct Limited {
+    int logged = 0;
+    std::uint64_t quiet = 0;
+};
+bool Allow(Limited& l, int max);
+
+namespace capture {
+
+// The log's names of index 0 and 1: the render pass 0's colour came from, and pass 1's (LE1: "first eye", "replay").
+extern char const* const kPassName[2];
+// The settings line's words for depthWorld = foreground.
+extern char const* const kWorldAtForeground;
+
+// The instance has the extension and the setting is on (`on`): the taps go in (logged); else they come out.
+void Install(bool on);
+
+struct EyeDepth {
+    bool world = false, final = false;           // this frame's copies exist
+    Copy const* worldCopy = nullptr;             // where they are (may hold another frame's when the flags are false)
+    Copy const* finalCopy = nullptr;
+    core::SourceChoice choice;                   // what the resample takes
+    float foregroundClear = 1.0f;                // the foreground clear's value (compose)
+    UINT srcWidth = 0, srcHeight = 0;            // the resample's source rectangle (top left of the copies)
+    int sceneClears = 0;                         // for the source line
+};
+struct FrameDepth {
+    bool both = false;          // both eyes' depth captured in this frame's render(s), fresh (core Facts::depthBothEyes)
+    bool sizesMatch = false;    // core Facts::sizesMatch
+    bool worldBoth = false;     // both eyes had a world copy (the 10 s line's count)
+    EyeDepth pass[2];           // [0] the render pass 0's colour came from, [1] pass 1's
+    bool haveTerms = false;     // the projection's depth terms were read
+    core::Terms terms;
+};
+// The submit, before the gate: this frame's depth. `colour` the frame's colour[0]'s description (zero if none).
+FrameDepth Take(MevrSeams::DepthLayerFrame const& frame, D3D11_TEXTURE2D_DESC const& colour, std::uint64_t nowMs);
+// The gate's per-game facts.
+bool HeldView(int gameMode);
+bool Gameplay(int gameMode);
+// After the submit (its gate ran): the frame's captures end, its clear sequence is logged.
+void EndFrame();
+// The Present moved to another thread: what was captured belongs to the old one.
+void Drop();
+// The 10 s line's part of the capture ("" for none), and what it counts reset.
+std::string WindowText();
+
+} // namespace capture
+} // namespace mevr::host::depth_layer

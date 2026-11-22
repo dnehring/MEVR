@@ -944,9 +944,12 @@ set(MEVR_HALCYON_HOST_SOURCES
     src/core/d3d11/ShaderReflect.hpp
     src/core/vr/ScreenMatrix.cpp
     src/core/vr/ScreenMatrix.hpp
-    # Per-eye depth with the world's projection layer (research/78; a spike, [Stereo] submitDepth, off by default).
+    # Per-eye depth with the world's projection layer (research/78; a spike, [Stereo] submitDepth, off by default): the
+    # shared module and ME1's capture (research/80 section 6).
     src/plugin/DepthLayer.cpp
     src/plugin/DepthLayer.hpp
+    src/plugin/DepthCapture.hpp
+    src/plugin/DepthCaptureLe1.cpp
     src/core/vr/DepthLayer.cpp
     src/core/vr/DepthLayer.hpp
     src/core/CallQueue.hpp
@@ -1207,6 +1210,10 @@ function(mevr_add_plugin game)
             # Life-size stereo (research/30 section 9): ME1's plan, shared; the render-side edits in src/halcyon/MevrMetricView.h.
             src/plugin/MetricStereo.cpp src/plugin/MetricStereo.hpp src/core/vr/MetricStereo.cpp src/core/vr/MetricStereo.hpp
             src/halcyon/MevrMetricView.h
+            # Per-eye depth with the world's projection layer (research/80; a spike, [Stereo] submitDepth, off by default):
+            # LE1's shared module with the sequels' capture (every eye render's own scene render, the pair latch).
+            src/plugin/DepthLayer.cpp src/plugin/DepthLayer.hpp src/plugin/DepthCapture.hpp src/plugin/DepthCaptureSequel.cpp
+            src/core/vr/DepthLayer.cpp src/core/vr/DepthLayer.hpp
             src/plugin/SequelCinema.cpp src/plugin/SequelCinema.hpp
             src/plugin/SequelWeaponLayers.cpp src/plugin/SequelWeaponLayers.hpp
             src/plugin/SequelSquadLayers.cpp src/plugin/SequelSquadLayers.hpp
@@ -1262,6 +1269,10 @@ function(mevr_add_plugin game)
             src/plugin/CineScreen.cpp src/core/vr/CineScreen.cpp
             src/plugin/PresentationHold.cpp src/core/vr/PresentationHold.cpp   # ME1's front end (research/56, T18)
             src/plugin/MetricStereo.cpp src/core/vr/MetricStereo.cpp src/halcyon/MevrMetricView.h   # life-size stereo (research/30 section 9)
+            # Per-eye depth with the world's projection layer (research/80 section 13; a spike, [Stereo] submitDepth, off by
+            # default): the shared module and the sequels' capture, ME2's.
+            src/plugin/DepthLayer.cpp src/plugin/DepthLayer.hpp src/plugin/DepthCapture.hpp src/plugin/DepthCaptureSequel.cpp
+            src/core/vr/DepthLayer.cpp src/core/vr/DepthLayer.hpp
             # Lens flares' reflections in mode 2 through the CPU's own window (research/30 section 9.6): ME3's only.
             src/plugin/FlareWindow.cpp src/plugin/FlareWindow.hpp src/core/vr/FlareWindow.cpp src/core/vr/FlareWindow.hpp
             src/core/vr/ConversationWorld.cpp src/plugin/CinemaBackdrop.cpp src/plugin/CinemaBackdropDraw.cpp

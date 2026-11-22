@@ -31,9 +31,11 @@
 #include "plugin/CinemaBackdrop.hpp"
 #include "plugin/Voice.hpp"
 #endif
+#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+#include "plugin/DepthLayer.hpp"   // research/78 and 80: the three games' hosts
+#endif
 #if defined(MEVR_WITH_HALCYON)
 #include "plugin/Calibration.hpp"
-#include "plugin/DepthLayer.hpp"
 #include "plugin/DrawReplay.hpp"
 #include "plugin/GalaxyHologram.hpp"
 #include "plugin/GamePointer.hpp"
@@ -960,8 +962,8 @@ std::string MetaJson(std::vector<LayerShot> const& layers, XrTime displayTime, s
         m.omniRail, m.swapchains, mod, cameraDiagnostic, m.questPacing, LayersJson(layers)) +
         ",\n  \"firstPerson\": " + FirstPersonJson() +
         ",\n  \"motionBlurGuard\": " + m.motionBlurGuard
-#if defined(MEVR_WITH_HALCYON)
-        + ",\n  \"depthLayer\": " + depth_layer::StatusJson()   // research/78
+#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+        + ",\n  \"depthLayer\": " + depth_layer::StatusJson()   // research/78 and 80
 #endif
         ;
 }

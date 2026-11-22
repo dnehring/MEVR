@@ -632,15 +632,18 @@ function Get-PreviewOptions($Open) {
     # A stretch recorded before these options existed rendered mode 1 at 3072x1728 (and wrote no MetricEyeFrustum key: such
     # an open stretch now fails Assert-PreviewConfig and must be restored, since the renderer's default became mode 2).
     $renderSize = if ($Open.PSObject.Properties['previewRenderSize']) { $Open.previewRenderSize } else { '3072x1728' }
+    # research/80 section 13: prep.ps1 -SubmitDepth (a stretch recorded before it existed had none)
+    $submitDepth = if ($Open.PSObject.Properties['previewSubmitDepth']) { $Open.previewSubmitDepth } else { $false }
     if (($mode -isnot [int] -and $mode -isnot [long]) -or $mode -notin @(0, 2, 4) -or $diagnostics -isnot [bool] -or
         ($mirror -isnot [int] -and $mirror -isnot [long]) -or $mirror -notin @(1, 2, 4, 8) -or $eyeFrustum -isnot [bool] -or
-        $renderSize -isnot [string]) {
+        $renderSize -isnot [string] -or $submitDepth -isnot [bool]) {
         throw 'Invalid preview renderer options'
     }
     $null = Get-PreviewRenderSize $renderSize
-    [pscustomobject]@{ mode = $mode; diagnostics = $diagnostics; mirrorEvery = $mirror; eyeFrustum = $eyeFrustum; renderSize = $renderSize }
+    [pscustomobject]@{ mode = $mode; diagnostics = $diagnostics; mirrorEvery = $mirror; eyeFrustum = $eyeFrustum; renderSize = $renderSize;
+        submitDepth = $submitDepth }
 }
-function Get-PreviewModConfig {
+function Get-PreviewModConfig([bool]$SubmitDepth = $false) {
     # Reuse the existing local-only native symbol dumper for this explicit LE3
     # research route. Keep it in the exact prep/launch contract, not an ini edit
     # after preparation. It writes once and makes no engine mutations.
@@ -649,11 +652,15 @@ function Get-PreviewModConfig {
     # [Debug] shared = 0: this file alone, never the three games' settings.ini (research/25 section 20).
     # [Menu] controlsShown = 1: our menu's first-run controller guide (plugin/MainMenu) never opens by itself in a run, so it never
     # holds the input a scripted run sends (lane FPC4, 2026-11-20).
-    "[Debug]`r`nshared = 0`r`nrequests = 1`r`ndumpNatives = 1`r`nopenxrRuntime = C:\Program Files (x86)\Steam\steamapps\common\SteamVR\steamxr_win64.json`r`n[Pointer]`r`nsetCursor = 0`r`n[Display]`r`neyeSizeSet = 1`r`n[Menu]`r`ncontrolsShown = 1`r`n"
+    # -SubmitDepth (prep.ps1): [Stereo] submitDepth = 1, per-eye depth on the world layer (research/80 section 13), read at the
+    # host's attach by the render levers' depth taps and at the XR instance by the depth layer; part of the protected text.
+    $depth = if ($SubmitDepth) { "[Stereo]`r`nsubmitDepth = 1`r`n" } else { '' }
+    "[Debug]`r`nshared = 0`r`nrequests = 1`r`ndumpNatives = 1`r`nopenxrRuntime = C:\Program Files (x86)\Steam\steamapps\common\SteamVR\steamxr_win64.json`r`n[Pointer]`r`nsetCursor = 0`r`n[Display]`r`neyeSizeSet = 1`r`n[Menu]`r`ncontrolsShown = 1`r`n$depth"
 }
 function Assert-PreviewConfig([string]$Bin, [ValidateSet(0, 2, 4)][int]$Mode = 4, [bool]$Diagnostics = $false,
-    [ValidateSet(1, 2, 4, 8)][int]$MirrorEvery = 8, [bool]$EyeFrustum = $true, [string]$RenderSize = '3072x2216') {
-    if ([IO.File]::ReadAllText((Join-Path $Bin 'ASI\LE3MEVR.ini')) -cne (Get-PreviewModConfig) -or
+    [ValidateSet(1, 2, 4, 8)][int]$MirrorEvery = 8, [bool]$EyeFrustum = $true, [string]$RenderSize = '3072x2216',
+    [bool]$SubmitDepth = $false) {
+    if ([IO.File]::ReadAllText((Join-Path $Bin 'ASI\LE3MEVR.ini')) -cne (Get-PreviewModConfig $SubmitDepth) -or
         [IO.File]::ReadAllText((Join-Path $Bin 'MELE3VR.ini')) -cne (Get-PreviewRendererConfig $Mode $Diagnostics $MirrorEvery $EyeFrustum $RenderSize)) { throw 'Preview configuration changed since prep' }
 }
 function Read-RunStartupText([string]$Path, [ValidateRange(1,50)][int]$Attempts = 50) {
@@ -671,24 +678,25 @@ function Read-RunStartupText([string]$Path, [ValidateRange(1,50)][int]$Attempts 
     }
 }
 function Confirm-PreviewInitializedConfig([string]$Bin, $Artifacts, [ValidateSet(0, 2, 4)][int]$Mode = 4, [bool]$Diagnostics = $false,
-    [ValidateSet(1, 2, 4, 8)][int]$MirrorEvery = 8, [switch]$DeferDefaults, [bool]$EyeFrustum = $true, [string]$RenderSize = '3072x2216') {
+    [ValidateSet(1, 2, 4, 8)][int]$MirrorEvery = 8, [switch]$DeferDefaults, [bool]$EyeFrustum = $true, [string]$RenderSize = '3072x2216',
+    [bool]$SubmitDepth = $false) {
     # HandCalibration and Colour append their compiled defaults on the first tick.
     # Only that append is permitted; protected keys, renderer mode and all binaries
     # retain their exact prep identity. Preserve the effective settings in the receipt.
     $mod = Join-Path $Bin 'ASI\LE3MEVR.ini'
     $text = Read-RunStartupText $mod
-    $prefix = Get-PreviewModConfig
+    $prefix = Get-PreviewModConfig $SubmitDepth
     if (-not $text.StartsWith($prefix, [StringComparison]::Ordinal) -or
         [IO.File]::ReadAllText((Join-Path $Bin 'MELE3VR.ini')) -cne (Get-PreviewRendererConfig $Mode $Diagnostics $MirrorEvery $EyeFrustum $RenderSize)) {
         throw 'Protected preview configuration changed during startup'
     }
     Assert-RunArtifacts @($Artifacts | Where-Object { $_.path -ine $mod })
     $missing = @()
-    if (-not $DeferDefaults) { $missing = @(Get-PreviewMissingDefaultSections $text) }
+    if (-not $DeferDefaults) { $missing = @(Get-PreviewMissingDefaultSections $text $SubmitDepth) }
     [pscustomobject]@{ defaultsAppended = ($text.Length -ne $prefix.Length); text = $text; missingSections = @($missing) }
 }
-function Get-PreviewMissingDefaultSections([string]$Text) {
-    $prefix = Get-PreviewModConfig
+function Get-PreviewMissingDefaultSections([string]$Text, [bool]$SubmitDepth = $false) {
+    $prefix = Get-PreviewModConfig $SubmitDepth
     if (-not $Text.StartsWith($prefix, [StringComparison]::Ordinal)) { throw 'Protected preview configuration changed during startup' }
     $allowed = @('Colour','Controls','Holsters','Squad','Throwables','Comfort','Sights','Interact','Vent','Hud',
         'Mako','Cockpit','Galaxy','WorldUi','Game','SquadContext','SquadOrders','Voice','PowerWheel','Cover','Reload','Hair')
@@ -712,7 +720,7 @@ function Get-PreviewMissingDefaultSections([string]$Text) {
 function Wait-PreviewInitializedConfig([string]$Bin, $Artifacts, [string[]]$StartupLogs, [hashtable]$Before,
     [DateTime]$Started, [scriptblock]$Guard, [ValidateSet(0, 2, 4)][int]$Mode = 4, [bool]$Diagnostics = $false,
     [ValidateSet(1, 2, 4, 8)][int]$MirrorEvery = 8, [ValidateRange(1, 300)][int]$TimeoutSeconds = 30,
-    [bool]$EyeFrustum = $true, [string]$RenderSize = '3072x2216') {
+    [bool]$EyeFrustum = $true, [string]$RenderSize = '3072x2216', [bool]$SubmitDepth = $false) {
     # XR readiness precedes the mod's first tick. HandCalibration's marker follows
     # its default blocks AND key migrations; Colour's follows its own writes.
     # PowerWheel/Cover each append one closed block. Require every populated block
@@ -725,7 +733,7 @@ function Wait-PreviewInitializedConfig([string]$Bin, $Artifacts, [string[]]$Star
         # Appends can be readable halfway through a line. Validate protected
         # state now, but parse the default suffix only after writer completion
         # and quiet text; never mistake a partially written line for corruption.
-        $config = Confirm-PreviewInitializedConfig $Bin $Artifacts $Mode $Diagnostics $MirrorEvery -DeferDefaults -EyeFrustum $EyeFrustum -RenderSize $RenderSize
+        $config = Confirm-PreviewInitializedConfig $Bin $Artifacts $Mode $Diagnostics $MirrorEvery -DeferDefaults -EyeFrustum $EyeFrustum -RenderSize $RenderSize -SubmitDepth $SubmitDepth
         $completedLog = $null
         foreach ($path in $StartupLogs) {
             if ((Test-RunFreshMarker $path $Before[$path] $Started 'hands: calibration pitch ') -and
@@ -734,7 +742,7 @@ function Wait-PreviewInitializedConfig([string]$Bin, $Artifacts, [string[]]$Star
         if ($completedLog) {
             if ($null -eq $stableSince -or $config.text -cne $previous) { $stableSince = $timer.Elapsed.TotalMilliseconds }
             if ($timer.Elapsed.TotalMilliseconds - $stableSince -ge 1250) {
-                $config.missingSections = @(Get-PreviewMissingDefaultSections $config.text)
+                $config.missingSections = @(Get-PreviewMissingDefaultSections $config.text $SubmitDepth)
                 if ($config.missingSections.Count -eq 0) {
                     $config | Add-Member -NotePropertyName initializationMarkersFresh -NotePropertyValue $true
                     $config | Add-Member -NotePropertyName initializationLog -NotePropertyValue $completedLog

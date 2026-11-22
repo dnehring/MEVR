@@ -60,6 +60,7 @@ Caps const& Capabilities() noexcept {
         c.ownMenuRows = true;
         c.panelsInRoom = true;       // MevrSeams::PlacePanel places every flat panel (plugin/WorldPanels), as ME1 and ME3
         c.frontEnd = true;           // MevrSeams::FrontEndHold ...: ME1's front end on the 3D screen (research/56, T18)
+        c.depthLayer = true;         // MevrSeams' DepthLayer* group and its clear and left-eye seams (research/80)
         return c;
     }();
     return caps;

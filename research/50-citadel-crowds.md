@@ -179,3 +179,102 @@ python tools/make-look-recording.py %LOCALAPPDATA%\MEVR\recordings\synthetic-loo
 tools/spot-survey.ps1 -Seconds 20 -Recording <that file> -Spots "-11300 5000 -30650 BioTriggerStream_64", ...
 tools/launch-game.ps1 -Quit; tools/fake-headset.ps1 -Off
 ```
+
+## Chora's Den after 0.4.0 (2026-11-21)
+
+The owner: in 0.4.0 Chora's Den, the club full of dancers, runs slower. 0.4.0 added hair and body physics, doubled in the
+clubs, with each dancer wearing a rigged substitute body (`game/Hair`, `engine/HairPose`, `MEVR_Bodies_LE1.pcc`), so that was
+the suspect. Measured at this note's spot and replay (John's Save 96, `-7500 -6900 -31220`, `BioTriggerStream_49`, 23 / 36
+characters within 10 / 25 m as before), the players' build of main `1d292e6b` on the fake headset. Median ms; the game
+thread is the one to watch (the null driver ran at 70-75 fps).
+
+**Caveat on the GPU:** these runs had `[Stereo.LE1] submitDepth = 1` in `%LOCALAPPDATA%\MEVR\settings.ini` (the owner's
+headset A/B of per-eye depth, research/78; not shipped), which adds GPU copies and about 0.4 ms of GPU. The GPU was 6.9-7.0 ms
+even with the world paused and at the Wards market, against about 2.5 ms in 2026-11-03's runs: compare GPU numbers only within
+these runs.
+
+Pass 1 (`mevr hair ...` switched live; "as played" repeated between the others):
+
+| Condition | CPU | Game | Render | GPU | Draws |
+|---|---|---|---|---|---|
+| A: as played | 12.69 | 10.46 | 6.37 | 9.60 | 714 |
+| C: physics off (`mevr hair off`) | 13.81 | 11.56 | 6.94 | 11.01 | 719 |
+| A again | 13.43 | 11.11 | 6.77 | 10.26 | 718 |
+| D: the game's bodies and no physics (`standins off`, `off`) | 12.82 | 10.77 | 6.73 | 9.87 | 717 |
+| A again | 13.51 | 11.10 | 6.74 | 9.76 | 721 |
+
+(Condition B, `standins off` alone, and the first A were lost to `spot-survey.ps1`'s on-foot check, which read the
+heartbeat's "on foot yes" from the log's last 40 lines: the players' build writes it every 30 s. It now asks the game's mode.)
+
+**The rigged bodies and their physics cost nothing measurable here.** Both switches put the game's bodies back
+(`PutBackStandIns`); off or on is within the run's drift.
+
+Pass 2, in a fresh launch:
+
+| Condition | CPU | Game | Render | GPU | Draws |
+|---|---|---|---|---|---|
+| A: as played | 13.12 | 11.10 | 6.69 | 10.17 | 717 |
+| B: skeletal meshes hidden (`show skeletalmeshes`) | 11.03 | 9.27 | 4.22 | 8.31 | 474 |
+| A again | 10.74 | 9.48 | 6.12 | 8.08 | 717 |
+| C: world paused (`pause`) | 3.23 | 2.08 | 2.97 | 6.87 | 701 |
+| **A again, after the pause** | **4.07** | **5.32** | **3.51** | 6.61 | 713 |
+| Wards market (after the pause) | 3.49 | 2.82 | 3.10 | 6.95 | 576 |
+
+- The characters cost about 1.8 ms of game thread and 2.5 ms of render thread (2026-11-03: 0.4 and 1.0).
+- After one pause and unpause the club measured game thread 5.3 ms instead of 9.5-11.1 and render 3.5 instead of 6.1-6.7.
+  **That was the machine, not the game** (passes 3 and 4 below): another session's full `build-trilogy` compiled and
+  linked on the same CPU from 11:07 to 11:15 (165 object files, 93 of them at 11:07) and again from 11:23 to 11:35.
+- The game thread's stacks before the pause (`mevr-stack-sampler`, 15 s, 6,320 samples, LE1MEVR symbolized from
+  `build-mono`'s PDB): 75% in the engine's own tick, of which our hooks inside it are small (Halcyon's ProcessEvent hook in
+  `pchud.cpp` 7.5% inclusive, `bone_pose` UpdateSkelPose 4.2%, CallFunction 3.7%, body bounds 1.3%, selection gaze 1%); 21% our
+  mod tick (`hair::Tick` 4.2%: `FindPeople`, `HasSoftTissueBones` lower-casing names, `Club`); and settings read from disk inside
+  the tick (`settings_file::Load`, `HasKey`, `HasGameSection`, `basic_filebuf::open` from `render_levers::Tick` and others, about
+  2% in ntdll's file calls).
+- `convo flow: scan N (periodic)` walks all 192,487 objects every 10 s on the game thread.
+
+**Passes 3 and 4, on an idle machine (no compiler running; 2026-11-21 11:55-12:08), the same build, save, spot and replay:**
+
+| Condition | CPU | Game | Render | GPU | Draws |
+|---|---|---|---|---|---|
+| Pass 3: before a pause (the settings file overwritten, below) | 2.98 | 4.28 | 2.69 | 6.75 | 734 |
+| Pass 3: after a 5 s pause | 3.07 | 4.48 | 2.81 | 6.78 | 741 |
+| Pass 3: a minute later | 2.97 | 4.32 | 2.72 | 6.78 | 741 |
+| Pass 4: as played, the owner's full settings | 3.14 | 4.49 | 2.86 | 6.71 | 741 |
+| Pass 4: first-person conversations off (`mevr convo world off`) | 3.35 | 4.72 | 3.05 | 6.70 | 742 |
+| Pass 4: on again | 3.32 | 4.72 | 3.05 | 6.71 | 742 |
+| Pass 4: off again | 3.35 | 4.74 | 3.08 | 6.71 | 744 |
+
+- **Chora's Den isn't slow in this build on an idle machine**: game thread 4.3-4.7 ms (2026-11-03: 3.8), render 2.7-3.1 (3.0),
+  with or without the pause, the owner's settings or first-person conversations. The pause had cured nothing; passes 1 and 2
+  measured a CPU shared with a build. **Measure only with no build running** (`Get-Process cl, link` empty).
+- **The GPU is about 6.7 ms everywhere** (paused, at the market, in the club), against 2.1-2.7 on 2026-11-03: a cost that
+  doesn't depend on the place. Part of it is the depth layer's development spike (`[Stereo.LE1] submitDepth = 1`, about 0.4 ms
+  by research/78's lane); the rest is not explained yet. The probe splits it as the left eye 5.5 ms, the right eye and UI
+  0.35, our copies and quads 3.0 (p90 9.1).
+- **The overwritten settings file:** these runs' scripts set `$game` to the game's process, a name `fake-headset-session.ps1`
+  kept the game folder in; its restore of the sequels' inis then fell back to the path of `settings.ini` and copied
+  `LE2MEVR.ini`/`LE3MEVR.ini` over the owner's shared settings (11:21-12:01). Restored from the 11:13 backup; the tool now
+  names the folder `$script:SessionGameDir` and skips a destination it can't build (a9118e6d). Pass 3 ran on the broken file
+  (none of the owner's keys), pass 4 on the restored one.
+
+**The depth layer on and off (2026-11-21 12:35-12:45, idle machine, main `3137a253`, the owner's settings; one launch each,
+since `[Stereo] submitDepth` is read when the OpenXR instance is made).** With it on every frame carried depth (`depth layer:
+1393 of 1393 frames with depth in 10 s`); off, none. Median / p90 ms:
+
+| Spot, depth | CPU | Game | Render | GPU | GPU: left eye | GPU: copies and quads |
+|---|---|---|---|---|---|---|
+| Chora's Den, on | 3.04 / 3.86 | 4.44 | 2.79 | 6.75 / 7.19 | 3.37 | 3.11 |
+| Chora's Den, on (repeat) | 3.05 / 3.80 | 4.47 | 2.80 | 6.73 / 7.18 | 3.36 | 3.10 |
+| Chora's Den, off | 2.97 / 3.80 | 4.41 | 2.73 | 6.70 / 7.14 | 3.28 | 3.18 |
+| Chora's Den, off (repeat) | 3.00 / 3.89 | 4.40 | 2.73 | 6.69 / 7.13 | 3.30 | 3.16 |
+| Wards market, on | 2.56 / 3.55 | 2.27 | 2.28 | 6.98 / 7.17 | 2.94 | 3.60 |
+| Wards market, off | 2.50 / 3.49 | 2.24 | 2.21 | 6.97 / 7.13 | 2.89 | 3.70 |
+
+- **On the fake headset the depth layer costs nothing measurable** on any thread or the GPU. Two things this can't see: the
+  copies scale with the eye images (1912x1952 here, the PS VR2's 2824x2880, about twice the pixels; research/78's lane
+  measured about 0.4 ms at headset size), and whatever SteamVR's compositor does with the depth (reprojection, motion
+  smoothing) runs in its own process, which the null driver doesn't do and no probe here sees. Those need the headset.
+- **The GPU's rise since 2026-11-03 is a fixed 3.1-3.7 ms after `xrBeginFrame`** ("copies and quads": Halcyon's eye copies into
+  the swapchain, the colour and upscale passes, our quads), the same at both spots, paused or not, depth on or off; those steps
+  take about 0.8 ms of render thread, so the cost is on the GPU. Not broken down yet (the next A/Bs: `[Upscale] method`,
+  `[Colour] profile`, the quads).

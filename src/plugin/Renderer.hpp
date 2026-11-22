@@ -77,6 +77,9 @@ struct Caps {
     bool floorViewJournal = false;    // JournalFloorViewWrite after a floor-locked view
     bool headArmSequence = false;     // HeadArmSequence counts (render-side head look arms)
     bool ownMenuRows = false;         // GetMenuRows / SetMenuRows answer (the renderer's settings in our menu)
+    bool depthLayer = false;          // per-eye depth on the world layer (MevrSeams' DepthLayer* group, research/78 and 80):
+                                      // the renderer asks for the extension and calls DepthLayerSubmit; false: DepthLayerWanted
+                                      // is never asked (all three games since research/80 section 13)
 };
 Caps const& Capabilities() noexcept;
 

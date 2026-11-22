@@ -225,13 +225,14 @@ level load (section 12: 19232 at the front end, 41776 from the load into gamepla
 
 - `src/core/vr/DepthLayer.{hpp,cpp}` (MIT): the range, round trip, gate, jump guard, texel map, compose rule, shade, edge
   alignment, the resample shader's text. Tests: `tests/DepthLayerTests.cpp` (`RunDepthLayerTests`, in `mevr-tests`).
-- `src/plugin/DepthLayer.{hpp,cpp}` (MIT, LE1 host): settings, taps, the swapchain, the pass, the depth infos, logs, status,
-  snapshot images. In `MEVR_HALCYON_HOST_SOURCES`.
+- `src/plugin/DepthLayer.{hpp,cpp}` (MIT, LE1 and LE2 hosts since lane DEP4, research/80 section 11): settings, the swapchain,
+  the pass, the depth infos, logs, status, snapshot images. The taps moved unchanged to `src/plugin/DepthCaptureLe1.cpp`
+  (`plugin/DepthCapture.hpp` is what the two say to each other); `MEVR_HALCYON_HOST_SOURCES` has both.
 - `src/plugin/DrawReplay` `SetDepthClearTap`; `src/plugin/RenderLevers` `SetEyeRenderTap` (function pointers: the sequels'
   hosts compile these files without the depth layer).
 - `src/plugin/MetricStereo` `RenderScale`; `src/plugin/TestLoop` `ArmedSnapshotStamp`, `SnapshotFolder`, and the snapshot
   JSON's `"depthLayer"`; `src/plugin/Swapchains` notes depth swapchains as shown.
-- Halcyon, `[MEVR]` seams in `src/halcyon/le1/xr_session.cpp` (declared in `mevr_bridge.h`): the instance's extension list
+- Halcyon, `[MEVR]` seams in `src/halcyon/le1/xr_session.cpp` (declared in `src/halcyon/MevrSeams.h` since lane DEP4, `mevr_bridge.h` before): the instance's extension list
   (`XR_KHR_composition_layer_depth` enabled only when listed and `DepthLayerWanted()`; the array grew from 4 to 5), then
   `DepthLayerInstance(enabled)`; `mevrFading` set where the transition fade's layer is added; `mevrDeclRepaired` in
   `[XRVALIDATE]`; one block after validation, before `xrEndFrame`, filling `DepthLayerFrame` and calling
@@ -410,6 +411,20 @@ eye; no world copies with one clear), and the snapshots' depth PNGs and alignmen
   on the RTX 4090.
 - Not yet run: the owner's headset (Quest over Link with ASW forced, Virtual Desktop SSW, VDXR DLSS-NR), with
   `[Stereo.LE1] submitDepth = 1` against 0; a drawn gun; the Mako; the sequels.
+
+**In the owner's headset (2026-11-21 10:45, players' build 0.4.0+843db889, Virtual Desktop's VDXR runtime, SSW
+always on):** `XR_KHR_composition_layer_depth enabled on the instance`, the depth swapchain 2688x2880 (two slices), every
+on-foot frame with depth (`411 of 411 frames with depth`), the frames off foot, on flat panels and in dips without, the
+range as on the fake headset (nearZ 0.1 m, round trip 0.99% at 100 m); GPU about 0.4 ms a frame at that size (resample
+0.19 ms, copies 0.22 ms). The owner: "depth looked fine, nothing out of the ordinary" (no swimming or bending silhouettes).
+Whether it improves SSW needs the same scene with `submitDepth = 0`; Link's ASW and VDXR's DLSS-NR are untried.
+
+**The cost, A/B on the fake headset (2026-11-21, the VR performance session, main 3137a253; research/50):** John's Save 96,
+Chora's Den and the Wards market under a look-around replay, an idle machine, one launch each with `[Stereo.LE1]
+submitDepth` 1 then 0 (1393 of 1393 frames with depth on, none off). Medians on against off: Chora's Den GPU 6.75 / 6.70 ms,
+game thread 4.44 / 4.41, render 2.79 / 2.73; the market GPU 6.98 / 6.97. No measurable cost at the fake headset's
+1912x1952; the headset-size copies (the owner's VDXR session above: about 0.4 ms at 2688x2880) and anything a real
+compositor does with the depth are not in it.
 
 ## 13. Still [verify]
 

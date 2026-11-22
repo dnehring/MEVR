@@ -425,6 +425,7 @@ bool BringUp(ID3D11Device* device) noexcept
     // Optional XR_FB_display_refresh_rate - used only for clean AER pacing. Request it only if the runtime
     // advertises it (requesting an unsupported extension makes xrCreateInstance fail outright).
     g_hasRefreshRateExt = false;
+    bool mevrHasDepthExt = false;   // [MEVR] research/80: per-eye depth, only with [Stereo] submitDepth = 1 and when advertised
     {
         PFN_xrVoidFunction enumRaw = nullptr;
         if (XrSucceeded(g_getProc(nullptr, "xrEnumerateInstanceExtensionProperties", &enumRaw)) && enumRaw != nullptr)
@@ -436,22 +437,35 @@ bool BringUp(ID3D11Device* device) noexcept
                 std::vector<XrExtensionProperties> props(n);
                 for (auto& p : props) { p.type = XR_TYPE_EXTENSION_PROPERTIES_VALUE; p.next = nullptr; }
                 if (XrSucceeded(enumFn(nullptr, n, &n, props.data())))
+                {
                     for (auto& p : props)
                         if (strcmp(p.extensionName, "XR_FB_display_refresh_rate") == 0) { g_hasRefreshRateExt = true; break; }
+#if defined(MEVR_ASI)
+                    for (auto& p : props)   // [MEVR] research/80
+                        if (strcmp(p.extensionName, "XR_KHR_composition_layer_depth") == 0) { mevrHasDepthExt = ::MevrSeams::DepthLayerWanted(); break; }
+#endif
+                }
             }
         }
     }
-    const char* exts[2] = { kD3D11ExtensionName, "XR_FB_display_refresh_rate" };
+    // [MEVR] research/80: upstream's {D3D11, refresh rate} with a count of 1 or 2, now built from what is enabled
+    const char* exts[3] = { kD3D11ExtensionName, nullptr, nullptr };
+    uint32_t extCount = 1;
+    if (g_hasRefreshRateExt) exts[extCount++] = "XR_FB_display_refresh_rate";
+    if (mevrHasDepthExt) exts[extCount++] = "XR_KHR_composition_layer_depth";
     XrInstanceCreateInfo ci = {};
     ci.type = XR_TYPE_INSTANCE_CREATE_INFO_VALUE;
     ci.applicationInfo.apiVersion = MakeXrVersion(1, 0, 34);
     strcpy_s(ci.applicationInfo.applicationName, "ME2VR");
     strcpy_s(ci.applicationInfo.engineName, "ME2VR-M0");
-    ci.enabledExtensionCount = g_hasRefreshRateExt ? 2u : 1u;
+    ci.enabledExtensionCount = extCount;   // [MEVR]
     ci.enabledExtensionNames = exts;
     XrResult r = reinterpret_cast<PFN_xrCreateInstance>(createInstanceRaw)(&ci, &g_instance);
-    XLog("xrCreateInstance: " + FmtXr(r));
+    XLog("xrCreateInstance: " + FmtXr(r) + (mevrHasDepthExt ? " (+ XR_KHR_composition_layer_depth)" : ""));   // [MEVR] research/80
     if (!XrSucceeded(r)) return false;
+#if defined(MEVR_ASI)
+    ::MevrSeams::DepthLayerInstance(mevrHasDepthExt);   // [MEVR] research/80
+#endif
     if (!ResolveFunctions()) return false;
 #if defined(MEVR_ASI)
     // [MEVR] our test loop (snapshots, pose recording and replay) and later our layers sit in these slots: every call
@@ -1719,6 +1733,14 @@ void RunFrame() noexcept
     unsigned mevrScreenLayerCount = 0;    // [MEVR] ME1's 3D cinema screen's layers this frame (its floor, its two quads)
     const void* mevrScreenLayers[3] = {};  // [MEVR]
 #if defined(MEVR_ASI)
+    // [MEVR] research/80: what the SFR branch knows of this frame's pair, for the depth layer before xrEndFrame
+    bool mevrDepthPair = false;
+    int mevrDepthMode = 0, mevrDepthPass0Eye = 0;
+    ID3D11Texture2D* mevrDepthColour[2] = {};   // AddRef'd here, released after the depth submit
+    unsigned long long mevrDepthSeq = 0;
+    bool mevrDepthHead = false;
+#endif
+#if defined(MEVR_ASI)
     XrVector3f sightEyes[2] = {};
     bool sightEyesValid = false;
     auto rememberSightEyes = [&](XrResult result, uint32_t count, const XrViewState& state, const XrView (&views)[2])
@@ -2495,6 +2517,19 @@ void RunFrame() noexcept
                     layer.viewCount = 2;
                     layer.views = projViews;
                     rendered = true;
+#if defined(MEVR_ASI)
+                    // [MEVR] research/80: a fresh SFR pair (not held), its render record, its colour sources and snapshot
+                    if (::MevrSeams::DepthLayerActive())
+                    {
+                        mevrDepthPair = stereoSource && !g_sfrSourceTag.Held() && !sfrLockedCine;
+                        mevrDepthMode = mevrLife ? mevrPair.mode : 0;
+                        mevrDepthPass0Eye = swap ? 1 : 0;
+                        mevrDepthSeq = capSeq;
+                        mevrDepthColour[0] = leftSrc;
+                        mevrDepthColour[1] = rightSrc;
+                        for (ID3D11Texture2D* t : mevrDepthColour) if (t) t->AddRef();
+                    }
+#endif
                     if (!g_submitLogged.exchange(true))
                         XLog("=== SFR: first same-frame stereo pair submitted (pass0=L pass1=R gameFovH=" + std::to_string(gh) + ") ===");
                     LogFrameMode(2, "frame mode = SFR (same-frame) -> pass0->L pass1->R, one shared pose");
@@ -3073,6 +3108,7 @@ void RunFrame() noexcept
                 (hs.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT_VALUE) != 0)
             {
                 mevrFrame.headValid = true;
+                mevrDepthHead = true;   // [MEVR] research/80
                 mevrFrame.headOrientation[0] = hv[0].pose.orientation.x; mevrFrame.headOrientation[1] = hv[0].pose.orientation.y;
                 mevrFrame.headOrientation[2] = hv[0].pose.orientation.z; mevrFrame.headOrientation[3] = hv[0].pose.orientation.w;
                 mevrFrame.headPosition[0] = 0.5f * (hv[0].pose.position.x + hv[1].pose.position.x);
@@ -3099,6 +3135,7 @@ void RunFrame() noexcept
 #endif
     if (haveUi)     layers[layerCount++] = reinterpret_cast<XrCompositionLayerBaseHeader*>(&uiQuad);
 #if defined(MEVR_ASI)
+    bool mevrFading = false;   // [MEVR] research/80: the transition fade's layer is up
     {   // [MEVR] ME1's dip from black when the view changes between the world, the 3D cinema screen and a cinematic's flat
         // movie (plugin/TransitionFade, research/52): the frame's last layer. 0 the world, 1 the screen, 2 a cinematic on the
         // flat panel (Halcyon's flat cine, a movie inside a scene), 3 another flat panel (menus, loads), -1 none.
@@ -3106,7 +3143,10 @@ void RunFrame() noexcept
                            : haveMono ? ((ME2VR::CalcViewHook::GetCinematic() || binkFullscreen || mevrLoadTail) ? 2 : 3) : -1;   // the load's tail is its movie (T18)
         if (layerCount < kMevrMaxLayers)
             if (const void* fade = ::MevrSeams::TransitionFadeLayer(g_session, g_viewSpace, g_ctx, mevrView))
+            {
                 layers[layerCount++] = static_cast<const XrCompositionLayerBaseHeader*>(fade);
+                mevrFading = true;   // [MEVR] research/80
+            }
     }
 #endif
 
@@ -3116,6 +3156,29 @@ void RunFrame() noexcept
     fei.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE_VALUE;
     fei.layerCount = layerCount;
     fei.layers = (layerCount > 0) ? layers : nullptr;
+#if defined(MEVR_ASI)
+    {   // [MEVR] research/80: per-eye depth on the world's projection layer (plugin/DepthLayer.cpp; off: returns at once). After
+        // the runtime FOV crop above, so each depth info takes the colour view's final rect.
+        ::MevrSeams::DepthLayerFrame mevrDepth;
+        mevrDepth.session = g_session;
+        mevrDepth.context = g_ctx;
+        mevrDepth.worldLayer = rendered && !flatPresentation;
+        mevrDepth.headValid = mevrDepthHead;
+        mevrDepth.stereo2 = ME2VR::CalcViewHook::GetVrMode() == 4 && mevrDepthPair;   // SFR's fresh pair
+        mevrDepth.metricMode = mevrDepthMode;
+        mevrDepth.pass0Eye = mevrDepthPass0Eye;
+        mevrDepth.pairFresh = mevrDepthPair;
+        mevrDepth.gameMode = gmRaw;
+        mevrDepth.menuOpen = ME2VR::Menu::IsOpen();
+        mevrDepth.fading = mevrFading;
+        mevrDepth.colour[0] = mevrDepthColour[0];
+        mevrDepth.colour[1] = mevrDepthColour[1];
+        for (int e = 0; e < 2; ++e) { mevrDepth.eyeWidth[e] = g_aerSwapW; mevrDepth.eyeHeight[e] = g_aerSwapH; }
+        mevrDepth.captureSequence = mevrDepthSeq;
+        ::MevrSeams::DepthLayerSubmit(mevrDepth, projViews);
+        for (ID3D11Texture2D* t : mevrDepthColour) if (t) t->Release();
+    }
+#endif
     g_fn.endFrame(g_session, &fei);
 }
 }

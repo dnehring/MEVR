@@ -349,6 +349,8 @@ and the 95th percentile per segment, and say which thread or the GPU sets the pa
   (moving characters would still smear), and find a hook point inside UE3's post-processing, for
   each eye. Shimmer and ghosting show more in a headset. FSR 2/3 is MIT; DLSS ships under NVIDIA's
   own license, and whether that can sit next to GPL-3.0 code is unchecked **[verify]**.
+  The FSR 2/3 route in detail (no D3D11 backend in AMD's SDK, AMD's FSR 2.2.1 DX11 patch, jitter per eye, camera motion
+  vectors, cost, verdict "go later"): [research/83](83-fsr3-temporal-upscale.md).
 - **Frame generation** (DLSS 3, FSR 3) doesn't apply to VR; SteamVR's Motion Smoothing is the
   VR equivalent.
 - All of this cuts GPU pixel work only. If the render thread is the limit, none of it raises the

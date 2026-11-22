@@ -521,3 +521,270 @@ Write each run's numbers into a new section here ("The runs"), mark the [verify]
 
 ME2 is one lane (6-10 h with the shared steps), ME3 half a lane after it (3-5 h). The headset judgments are ME1's
 (research/78 section 10) for each game, after the fake-headset checks.
+
+## 11. What lane DEP4 built (2026-11-21; code and offline tests, no game run)
+
+The owner was playing ME1 in the headset, so nothing ran in a game: both trees build (`build-trilogy`, `build-mono`, /W4
+/WX), `mevr-tests` passes, and the runs of section 8 are the next step (section 11.4 has their commands, updated).
+
+### 11.1 The split (section 6), ME1 unchanged
+
+- `src/plugin/DepthCapture.hpp` (new): what the shared module and a game's capture say to each other: `Settings`, `Copy`,
+  `FamilyOf`, `CopyInto`, the shared state the taps follow (`MayCaptureNow`, `LastFrameGameplay`, `TapThread`, `NoteFault`,
+  `ExpectedSize`, `SampleFrame`/`SampleLabel`: the census frames), and `capture::` (`Install`, `Take` returning a `FrameDepth`
+  of two `EyeDepth`s, `HeldView`, `Gameplay`, `EndFrame`, `Drop`, `WindowText`, the log's `kPassName`). Index 0 is "the
+  render pass 0's colour came from", 1 pass 1's, on every game.
+- `src/plugin/DepthLayer.cpp`: the shared module (settings, gate, swapchain, resample, snapshots, value samples, status,
+  the 10 s line) in the LE1 and LE2 hosts; `Submit` (:1126) reads the capture's `FrameDepth` where it read `gPass`/`gFinal`;
+  the census schedule (`ScheduleSample`, :1079) is the old `ResetCapture`'s tail; the seams are `namespace MevrSeams` (the
+  file's end).
+- `src/plugin/DepthCaptureLe1.cpp` (new): ME1's taps moved unchanged (`DepthClearTap`, `DepthDrawTap`, `EyeRenderTap`, the
+  census, `SceneSource`, `CopyWorld`), its `Take` (:409) computing `depthBothEyes`, `sizesMatch` and `ChooseSource` exactly as
+  `Submit` did, `EndFrame` the old `ResetCapture`'s clear-sequence log and `EndCensus`, `Drop` the old `DropCaptures`' captures.
+- The seams `DepthLayerWanted`, `DepthLayerInstance`, `DepthLayerActive`, `DepthLayerFrame` (with `captureSequence`, LE1 0) and
+  `DepthLayerSubmit` moved from `src/halcyon/le1/mevr_bridge.h` into `src/halcyon/MevrSeams.h` group 4; LE1's five call sites
+  in xr_session.cpp renamed to `::MevrSeams::`. Capability `renderer::Caps::depthLayer` (LE1 and LE2 true).
+- **What ME1's same-behaviour run compares** (section 8.0, research/78 runs 5-6): the same lines in the same order: the
+  settings line (`the world copied when the first eye's foreground pass begins (and at its draw in the replay)`), `... enabled
+  on the instance; the taps are in (sharePass = 5 gives each eye its depth)`, `frame N` / `gameplay frame N depth clears: first
+  eye [...] | replay [...]`, `depth targets (...)`, `depth values (...): first eye world ... | replay world ...`, `depth source
+  (depthSource auto): first eye composed (...), replay composed (...)`, and the 10 s line with nothing new on ME1
+  (`WindowText` is empty there): `1395 of 1395 frames with depth`, four copies a frame (22 MB each), about 0.065 ms of pass and
+  0.067 ms of copies, both eyes `best shift (0, 0)` on the snapshots. Byte-identical binaries are not the check (code moved
+  between files); the log is.
+
+### 11.2 The shared core (sections 3.3, 3.4, 4.3)
+
+`src/core/vr/DepthLayer.{hpp,cpp}`: `PairLatch` (`Begin`, `Completed`, `LeftTaken`, `Submit`; three slots; the submit clears
+the latch), `SourceFits`, `TakesWorldCopyAtForeground`, `FinalCopyNeeded`, `ChooseSequelSource` (two new `SourceWhy`s:
+`ForegroundDrewNothing`, `NoForegroundClear`). Tests in `tests/DepthLayerTests.cpp`: `TestPairLatch` (section 7's (a)-(g) and a
+held frame), `TestSourceFits`, `TestSequelSource`, and the WARP resample run twice, the second with 7x8 source textures read
+as a 7x5 rectangle (the rows below it hold a value no pixel may show).
+
+### 11.3 ME2
+
+- **RenderLevers' depth taps** (`src/plugin/RenderLevers.cpp`): hooked in `Install` (:2493) only where sharePass stands down,
+  with `[Stereo] submitDepth = 1` read at attach and the group `depthTapsVerified` (`RenderLeversTable.hpp`: LE1 true but
+  unused, LE2 true, LE3 false); the same `ForegroundHook`/`FinishHook` as LE1's, which on LE1 run exactly as before
+  (`gDepthTapsHooked` false). `t_eyeRenderer` is SceneRenderHook's renderer (null inside a capture's render); phases
+  `RenderPhase::Begin` (SceneRenderHook: a slot for the render), `ForegroundBegins`, `ForegroundEnds` (the pass's draws), `End`
+  (after the finish; the projection from `+0x60`/`+0xD0` under SEH). A foreground or finish of another renderer is not tapped
+  and is counted (`TakeDepthTapsOtherRenderer`; the 10 s line's "foreground or finish of another renderer").
+- **The capture** `src/plugin/DepthCaptureSequel.cpp`: per eye render a `PairLatch` slot; the world copied at
+  `ForegroundBegins` (`OnForegroundBegins`, :196) from the scene depth (learned at a foreground clear), else the render's
+  opening clear's texture, else the bound depth target; the end copied at `End` (`OnEnd`, :223) only when `FinalCopyNeeded`;
+  the clear seam's handler `OnClear` (:272) names the opening and the foreground's clear, drops a world copy taken from another
+  texture than the one the foreground then clears (a scene depth that moved; counted), and logs the context once; `Take`
+  (:363) takes the latch's pair and checks freshness, `SourceFits`, the colour sizes and the two renders' depth terms (equal
+  within 1e-6, else no depth).
+- **The tree** (`[MEVR] research/80`): me2_xr.cpp's instance asks for the extension only when listed and wanted (the
+  `exts[3]` list, `DepthLayerInstance` after `xrCreateInstance`); the SFR branch keeps the pair's facts where its projection
+  layer is made (a fresh source, not held, not head-locked cinema; the mode, `pass0Eye = swap`, the snapshot number, both colour
+  sources AddRef'd until the submit); the fade sets `mevrFading`; `DepthLayerSubmit` right before `g_fn.endFrame`, after the
+  runtime FOV crop. d3d_capture.cpp: `SceneDepthClear` first in `MhClearDepthStencilView`, `FirstEyeColourCaptured` after the
+  left snapshot's `g_sfrPass0Caps.fetch_add`.
+- **Diagnostics:** TestLoop's `"depthLayer"` block and the depth PNGs and alignment in the LE2 host too; the 10 s line's sequel
+  part: `eye renders N (foreground or finish of another renderer K), pairs: latched L, submitted S, no left NL, no right render
+  R, sequence mismatch M; terms differ D; world copies W, end copies E (skipped K: the foreground drew nothing; world copies
+  of another texture than the foreground's clear X); clears outside an eye render C`; once: `the scene's clears arrive on the
+  immediate context`, `the scene depth is <texture> WxH fmt F
+  (learned at the foreground's clear)`; on change: `the left eye's depth is render N's, the right's render M's`; the first
+  frames' and first gameplay frames' `depth clears: render 0 (slot S): [...] (foreground) [...] (foreground drew N) | ...`.
+- **The runner:** `tools/le2-halcyon-run/prep.ps1 -SubmitDepth` (LE2 VR runs only) adds `[Stereo] submitDepth = 1` to the
+  run's `ASI\LE2MEVR.ini` (`[Debug] shared = 0`).
+
+**Deviations from the guide.** (1) `depthTapsVerified` is true on LE2 before its first run (the file's rule is "after it
+ran"): the group is hooked only with the spike's `submitDepth = 1`, and without it the run of 8.1 couldn't happen. (2) A
+`Begin` phase from SceneRenderHook takes the slot, because the render's opening clear comes before its foreground tap. (3)
+"The foreground drew" counts the draws after the foreground's clear until the foreground pass returns, not until the finish
+(whose post-process draws would always count). (4) Copies go on the device's immediate context (taken from the texture); a
+deferred context's clears stand the copies down with a warning: section 3.3's in-stream variant isn't built (risk 1 stays
+the first run's question). (5) The scene depth needs the colour's width exactly and at least its height (a 4096-wide shadow
+depth beside a 4096-wide backbuffer can't pass for it); `SourceFits` checks the copies at the submit. (6) `prep.ps1
+-SubmitDepth` refuses LE3.
+
+### 11.4 The runs, in order (one game run at a time)
+
+1. **ME1 unchanged** (8.0): `build-mono` from main; back up `%LOCALAPPDATA%\MEVR\settings.ini`, add `[Stereo.LE1]`
+   `submitDepth = 1` (and `[Debug] requests = 1` in the deployed `ASI\LE1MEVR.ini`); `tools/fake-headset-session.ps1 -Tag
+   depth-refactor -Command "tools\snapshot.ps1 -Count 3 -Interval 2 -Delay 5"`; read 11.1's list; put settings.ini back.
+2. **ME2** (8.1), with `-SubmitDepth` on `prep.ps1`, the rest as written there, then 8.1's items 1-7 with the lines of 11.3:
+   a `deferred context` warning means section 3.3's variant is next; `no left` or `no right render` near the frame count means
+   the latch (risk 2); `foreground or finish of another renderer` near the eye renders' count means ME2's renderer pointers
+   differ from the scene render's [verify].
+
+## 12. The first runs in the game (2026-11-21, main 38dd383c, fake headset)
+
+**ME1 unchanged by the split** (`tools/fake-headset-session.ps1 -Tag depth-refactor`, session
+`%LOCALAPPDATA%\MEVR\sessions\2026-11-21_12-54-29-depth-refactor`, players' build 0.4.0+38dd383c): `1393 of 1393 frames with
+depth`, four copies a frame (0.073 ms GPU), the resample pass 0.066 ms, the range as before (nearZ 0.1 m, round trip 0.99%),
+no error line; both eyes `best shift (0, 0)` on all 12 snapshots, still and during the head turn. The same as runs 5-6 of
+research/78.
+
+**ME2, the first run** (`prep.ps1 -SubmitDepth`, Save 4 at Freedom's Progress, the development build from `build-trilogy`;
+session `%LOCALAPPDATA%\MEVR\sessions\20261121-125740-826-LE2-depth`, restored with 0 differences). Every risk of section 9
+that a run can answer came out the good way:
+- `render levers: the depth layer's taps are hooked on LE2`; `XR_KHR_composition_layer_depth enabled on the instance`.
+- **The immediate context** (risk 1): `the scene's clears arrive on the immediate context (the copies go on it)`. Section
+  3.3's in-stream variant is not needed.
+- The scene depth `4352x2448 fmt 44` (the render target, wider than the 4096x2304 eye image; the source rectangle holds),
+  learned at the foreground's clear; a new texture after the load and at two later points (`it changed`), followed.
+- **The pair latch** (risk 2): `the left eye's depth is render 0's, the right's render 1's (... the renderer's left-eye snapshot
+  495 came after render 0 ended)`; no `another renderer`, `no left` or `no right render` counts of note.
+- Source: `pass 0's render the world's (the world (the foreground drew nothing); 2 scene clears)` and the same for pass 1, so
+  two copies a frame, not four.
+- `890 of 890 frames with depth` on foot; off at the load, the dip and a flat panel; the range ME1's (`P[10] 0.9990000 P[14]
+  -9.9899998`: the same forward epsilon form, nearZ 0.1 m at 100 units/m, round trip 0.99%).
+- Values: each eye's world copy 0.694..0.999 with about 700,000 distinct values, the two eyes alike; the submitted slices
+  rescaled onto 0..1.
+- Cost at 4352x2448: the resample pass 0.138 ms GPU, the two copies 0.068 ms a frame (about 42 MB each).
+- **Alignment: `best shift (0, 0)` in both eyes on all six snapshots** (29,500-43,800 depth edges each), still and during the
+  head turn. The depth picture shows Freedom's Progress (the towers, the wires, the buildings, the barriers) and the held gun
+  near and bright.
+
+Not yet: a run with tracked hands (`make-walk-recording.py --plan stand:900 --hands view --grip`), a wheel or conversation (0
+frames and 0 copies expected), ME2's party pass and retries under load (the latch), and the owner's headset. ME3 is section 8.2.
+
+**ME2 with tracked hands** (same day, 13:04; `make-walk-recording.py --plan stand:900 --hands view --grip` replayed with
+`-Inputs`; session `...-LE2-depthhands`, restored with 0 differences): Shepard's two hands and forearms and the held pistol
+are in the submitted depth, nearest and brightest, their silhouettes the colour's (fingers, the gun's slide); both eyes
+`best shift (0, 0)` on all four snapshots (49,700 and 51,900 depth edges). Our quads (the wrist status ring, the squad
+portraits, the ammo panel, the sight ring) are separate layers and rightly not in it. The hands come in with the world copy
+(the foreground drew nothing here too).
+
+**ME2 at the Citadel** (2026-11-21 13:30; session `...-LE2-depthcitadel`, restored with 0 differences). **A busier place
+without a save there:** Save 4 loaded, then `tools\console.ps1 "open BioP_CitHub"` (Zakera Ward, the security checkpoint;
+the world drawn 2 s later), which opens ME2's squad selection (game mode 7): `mevr omni party` (FinalizeParty(true, 0) on
+`BioSFHandler_PCPartySelection`) moves it to the Squad Weapons screen, and three `mevr omni close` (the game's own B, 5 s
+apart) reach game mode 0 on foot (`mevr state` after each). During the menus every frame was `not on foot` with no depth (the
+gate). On foot, with the hands replay: `769-807 of 770-807 frames with depth` per 10 s, `pairs: latched 799, submitted 799, no
+left 0, no right render 0, sequence mismatch 0`; both eyes `best shift (0, 0)` on all six snapshots (hands, then a head turn;
+11,000-56,000 depth edges). The depth shows the corridor, the ceiling panels, the plinth, the plants, the people standing at
+the left, the robot behind the plinth, and both hands and forearms nearest. The holographic signs (translucent) are not in
+it, as expected.
+
+## 13. What lane DEP5 built for ME3 (2026-11-21; code and offline tests, no game run)
+
+ME2's capture is ME3's: no second copy (the trilogy rule). `plugin/DepthCaptureSequel.cpp` already took what the guide lists as
+ME3's differences in rules any sequel answers alike, so what is new is le3's four call sites, RenderLevers' table row for ME3, the
+capability bit, the LE3 host's source list and the runner. Nothing ran in a game (the parent session ran ME2 meanwhile); section
+13.4 is ME3's run.
+
+### 13.1 le3's tree (`[MEVR] research/80`, inside `#if defined(MEVR_ASI)` where the file has the guard)
+
+- `src/halcyon/le3/me2_xr.cpp` `BringUp`: the extension loop also finds `XR_KHR_composition_layer_depth` (:478-481, asked only
+  when `MevrSeams::DepthLayerWanted()`); upstream's `exts[2]` with a count of 1 or 2 is now `exts[3]` filled from what is
+  enabled (:486-490, the refresh-rate extension as before); `xrCreateInstance`'s line names the extension (:499);
+  `DepthLayerInstance(mevrHasDepthExt)` after the success test (:527), before `ResolveFunctions`, LE1's and ME2's order.
+- `RunFrame`: the pair's facts declared with the frame's layers (:1526-1532); in the SFR branch, where the projection layer is
+  made (:2405-2419), only while the layer is active: `mevrDepthPair = stereoSource && !g_sfrSourceTag.Held() && !sfrLockedCine &&
+  !mevrScreenNow && !mevrHoldWorldUi && g_publishedEyes.CurrentPair()` (the guide's gate plus ME3's two: the 3D cinema screen
+  builds the world layer too but submits its own layers instead, and the held world-UI pair re-submits the last clean eyes), the
+  mode (`mevrLife ? mevrPair.mode : 0`), `pass0Eye = swap`, the snapshot number `capSeq`, both colour sources AddRef'd.
+- The transition fade sets `mevrFading` (:2904-2910); `DepthLayerSubmit` right before `g_fn.endFrame` (:2919-2941), after the
+  `[LINKFOV]` crop (:2742-2783), so each depth info takes the colour view's cropped rect on Meta's and SteamVR's runtimes (the
+  shared submit copies it). `worldLayer = rendered && mevrScreenLayerCount == 0` (the layer list's own test), `headValid` and
+  `gameMode` from the frame's `overlay` (ME3's `ReadGameMode`; `engine::adapter::GameMode` maps ME3's 0 to on foot),
+  `menuOpen = ME2VR::Menu::IsOpen()`; the colour references released after it. Called every Present, so the module ends its frame.
+- `src/halcyon/le3/d3d_capture.cpp`: `SceneDepthClear` first in `MhClearDepthStencilView` (:2611, before Halcyon's
+  `SfrMaybeCapturePass0AtClear`; the file calls `MevrSeams` unguarded, as its `PerfFirstEyeCaptured`), and
+  `FirstEyeColourCaptured(ctx, g_sfrPass0Caps)` right after the left snapshot's `fetch_add` and `PerfFirstEyeCaptured` (:2584-2585).
+  ME3 takes the left colour at the first scene-sized clear after pass 0 composited (`[SFRCAP2]`): pass 1's opening clear, after
+  render 0's finish, so the latch's left is render 0's slot; the clear seam runs first, so that clear is already render 1's.
+
+### 13.2 The host
+
+- `src/plugin/RenderLeversTable.hpp` LE3 (:271-276): `depthTapsVerified = true`, set before the first run as DEP4 did for LE2
+  (the group is hooked only with `submitDepth = 1`). The rows are the table's: `foreground pass` `kForeground` 0x366280 and `scene
+  render finish` `kFinish` 0x3675D0 (engine/Addresses.hpp :500-501, rows :689-692, byte patterns checked at attach), the layout's
+  `rendererViews` 0x60 and `viewProjectionMatrix` 0xD0 (ME3 keeps the defaults, lane R3). `plugin/Le3SceneCapture` hooks the
+  capture loop, `0x365370`, `0x3685C0` and the back-buffer begin, not these two, so no double hook.
+- The renderer guard (RenderLevers' `DepthTapFor`, unchanged): ME3's galaxy capture runs the Umbra branch `0x3685C0` (its
+  foreground and finish included) from the capture loop at the top of an eye render, not through `0x368850`, so `t_eyeRenderer`
+  stays the eye's and the capture's passes count as `foreground or finish of another renderer` (the 10 s line). Its depth clears
+  come inside the eye render before the eye's foreground opens: a scene-sized one can only be the render's opening (the same
+  scene depth texture) or a plain `scene` clear in the sequence; never the foreground's.
+- `src/plugin/RendererLe3.cpp`: `c.depthLayer = true`; `CMakeLists.txt`: `DepthLayer.cpp`, `DepthCaptureSequel.cpp` and
+  `core/vr/DepthLayer.cpp` in the LE3 host's list (:1272-1276); `src/plugin/TestLoop.cpp`: the `"depthLayer"` block and its include
+  under `MEVR_WITH_HALCYON_LE3` too (:34, :965).
+- **ME3's taller scene depth** (risk 3): `DepthCaptureSequel`'s `SceneSized` (:105) already takes a clear of the colour's width and
+  at least its height, and `Take` (:372) checks each copy with `core::SourceFits` against the colour (the backbuffer) and reads
+  the colour's `srcWidth x srcHeight` from the copy's top left; a multisampled scene depth logs once and gives no depth. Both
+  unit-tested by DEP4 (`TestSourceFits` has ME3's 2048x1440 against 2048x1152; the WARP resample reads a 7x5 rectangle of 7x8).
+  Whether the eye is really the top-left rectangle stays [verify] (the run's alignment).
+- The projection: ME3's mode 2 (`MetricEyeFrustum = 1`, the preview's default) writes only P[0], P[5], P[8], P[9] of `+0x1D0`
+  (`MevrMetricView.h`, shared with ME2), so `+0xD0`'s depth terms are both eyes'; `Take` refuses a pair whose terms differ.
+
+### 13.3 The runner
+
+`tools/le2-halcyon-run/prep.ps1 -SubmitDepth` takes LE3 with `-RendererPreview` (still refused for a desktop dump or an LE3 run
+without the preview). The preview's mod file is a protected text (`Get-PreviewModConfig`, compared byte for byte at launch), so the
+switch is one of the stretch's preview options: recorded as `previewSubmitDepth` (a stretch recorded before it reads false),
+`Get-PreviewModConfig $true` appends `[Stereo]` `submitDepth = 1` (read at the host's attach by the depth taps, at the instance by
+the module; `[Debug] shared = 0` keeps it this file's), and `Assert-PreviewConfig`, `Confirm-PreviewInitializedConfig`,
+`Get-PreviewMissingDefaultSections` and `Wait-PreviewInitializedConfig` take `-SubmitDepth` (launch.ps1 passes the stretch's); a
+reopened stretch refuses a changed `-SubmitDepth`. `test-session.ps1` checks the text, the refusal of a file without it and the
+option's parsing (46 offline runner tests pass).
+
+**ME1 and ME2 unchanged:** LE1's and LE2's code paths compile as before (RenderLevers.cpp, DepthLayer.cpp,
+DepthCaptureSequel.cpp, the le1 and le2 trees are untouched but for comments in `DepthLayer.hpp`, `DepthCapture.hpp` and
+`DepthCaptureSequel.cpp`'s header); the table's LE1 and LE2 layouts are untouched; LE2's `prep.ps1` path writes the same file
+(the `-SubmitDepth` test now refuses only a desktop dump and LE3 without the preview, as before for LE2).
+
+### 13.4 The run (fake headset; one game run at a time)
+
+John_12's `Save_0090` (the Citadel hub, `BioP_CitHub`) opens into the docking officer's conversation (`citprs_citadel_docking_v_dlg`,
+on the 3D screen), which holds `load.ps1` until it times out (research/75 sections 7 and 10, research/76, research/79 6.2: every
+ME3 lane since used it so); pick its position 3 and wait for the world:
+
+```powershell
+$holder = 'dep-le3'
+$save = 'John_12_Vanguard_021024_46e6e39\Save_0090.pcsav'
+try {
+    tools\le2-halcyon-run\run-lock.ps1 -Status
+    tools\le2-halcyon-run\prep.ps1 -Holder $holder -Game LE3 -RendererPreview -Tag depth -BuildDir <build-trilogy> -SubmitDepth
+    tools\le2-halcyon-run\launch.ps1 -Holder $holder -Game LE3 -RendererPreview
+    try { tools\le2-halcyon-run\load.ps1 -Holder $holder -Game LE3 -RendererPreview -Save $save -TimeoutSeconds 90 }
+    catch { "load.ps1: $_ (the docking officer's conversation holds the load)" }
+    tools\console.ps1 "mevr convo pick 3"
+    tools\game-watch.ps1 -UntilWorld -TimeoutS 120
+    tools\snapshot.ps1 -Count 3 -Interval 2 -Delay 3 -Tag depth-still
+    tools\replay.ps1 -Path "$env:LOCALAPPDATA\MEVR\depth-hands.mevrrec" -Loop -Inputs
+    tools\snapshot.ps1 -Count 6 -Interval 1.5 -Delay 3 -Tag depth-hands
+    tools\replay.ps1 -Stop
+} finally {
+    tools\le2-halcyon-run\launch.ps1 -Holder $holder -Game LE3 -RendererPreview -Stop
+    tools\le2-halcyon-run\restore.ps1 -Holder $holder -Game LE3 -RendererPreview
+}
+```
+
+Read in `<Win64>\Logs\LE3MEVR.log` (grep `depth layer` and `render levers: the depth layer's taps`): section 8.1's items 1-7 with
+11.3's lines, plus: the docking conversation's frames counted out (`no world projection layer` / not on foot, copies 0); `the
+scene depth is ... WxH fmt F` against the 3072x2216 backbuffer (taller is expected sometimes: `[SCENEH]` in `MELE3VR_Log.txt`,
+then the snapshots' alignment says whether the eye is the top-left rectangle: a constant dy is the `srcX, srcY` of section 4.3);
+no `multisampled` warning; `foreground or finish of another renderer` 0 on the docks (a capture there shows as a count, never as a
+tap); `the left eye's depth is render 0's, the right's render 1's`; `P[10] P[14]` (record them in `TestRanges`); both eyes `best
+shift (0, 0)` on the snapshots, still and with the hands. The galaxy map's capture is on the Normandy (research/le3-galaxy.md),
+out of this save's reach: a later run there checks that the guard counts it.
+
+**Builds and tests** (lane DEP5): `build-trilogy` and `build-mono` (configured with LE2 and LE3 too) build at /W4 /WX; ctest
+85 of 85 on both (`mevr-le2-control-negative` failed once at -j 4 under the build's load, then passed alone and in a -j 2 rerun);
+`mevr-le3-render-levers-table-tests` checks ME3's `depthTapsVerified`, its two RVAs and the view offsets.
+
+**ME3, the first run** (2026-11-21 13:55, main 3d841c31's development build, `prep.ps1 -Game LE3 -RendererPreview
+-SubmitDepth`, John_12's Save_0090; restored with 0 differences). Save_0090 opens into the docking officer's call, which holds
+`load.ps1` to its timeout; `mevr convo pick 3` then reached game mode 0 in the Citadel hub's docking airlock (a small room).
+`render levers: the depth layer's taps are hooked on LE3`; the extension enabled; `the scene's clears arrive on the immediate
+context`; the scene depth `3072x2216 fmt 44`, the backbuffer's size (not taller here, no MSAA warning); `the left eye's depth
+is render 0's, the right's render 1's`; on foot `869 of 869 frames with depth`, `pairs: latched 869, submitted 869, no left 0,
+no right render 0, sequence mismatch 0`, `another renderer 0`; the same forward epsilon range as ME1 and ME2 (`P[10]
+0.9990000 P[14] -9.9899998`, nearZ 0.1 m, round trip 0.99%); the resample pass 0.091 ms and two copies 0.050 ms a frame.
+During the call (the 3D screen) 0 frames with depth. Values 0.944..0.961 (everything 1.8-2.6 m away: the airlock's walls).
+Alignment `best shift (0, 0)` in both eyes on the six hands and head-turn snapshots; the three still ones faced a flat wall
+(0 depth edges, alignment not measurable). The depth shows the airlock's wall, door frame, rail and floor.
+
+**ME3, a second run for a crowd** (14:04, restored with 0 differences): `mevr instances SFXGame.SFXPawn` at Save_0090's
+airlock lists only the player's three objects (the archetypes and the pawn): no other character is loaded until the airlock's
+door opens and the docks stream in, so no crowd is reachable by teleport from this save. Depth again in both eyes at
+`best shift (0, 0)` on all nine snapshots (hands, then a full head turn). A populated ME3 fixture needs a save past the door
+(the docks, Purgatory, the Presidium) or a scripted door and walk.
