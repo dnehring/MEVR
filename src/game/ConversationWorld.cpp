@@ -245,6 +245,7 @@ unsigned gActedOnMoments = 0;
 bool gActedOnDeclined = false;
 // A remote shot (research/69 item 46): a cutscene filmed somewhere the player is not stays on the 3D screen until it ends.
 bool gRemoteDeclined = false;
+std::optional<bool> gRemoteOverride;  // `mevr convo remote screen|follow|auto` over [Cinematics] worldRemoteShots
 unsigned gRemoteMoments = 0;
 
 struct Settings {
@@ -537,12 +538,10 @@ void RefreshSettings() {
     s.circleSettings.regather = number("worldCircleRegather", 0.0f, 0.0f, 1.0f) != 0.0f;
     // The formation (the owner, 2026-11-22: everyone where everyone sees everyone, never a line; research/69 item 46).
     s.remoteShotM = number("worldRemoteShotM", 30.0f, 5.0f, 1000.0f);
-    {
-        wchar_t text[16] = {};
-        vr::settings_file::String(L"Cinematics", L"worldRemoteShots", L"follow", text, static_cast<DWORD>(std::size(text)),
-            engine::SettingsFile().wstring().c_str());
-        s.remoteScreen = std::wstring_view(text) != L"follow";
+    if (auto const text = ini::Get(loaded.file, "Cinematics", "worldRemoteShots")) {
+        s.remoteScreen = *text == "screen";
     }
+    s.remoteScreen = gRemoteOverride.value_or(s.remoteScreen);
     s.circleSettings.formation = number("worldCircleFormation", 1.0f, 0.0f, 1.0f) != 0.0f;
     s.circleSettings.lineDeg = number("worldCircleLineDeg", 20.0f, 1.0f, 60.0f);
     s.lookahead = static_cast<int>(number("worldCircleLookahead", 4.0f, 0.0f, 12.0f));
@@ -8727,6 +8726,22 @@ std::string Command(std::string const& rest) {
         }
         return std::format("convo: audit {{\"name\": \"{}\", \"seconds\": {:.1f}, \"world\": {}, \"audit\": {}}}", JsonText(gC.name),
             Seconds(), gC.world ? "true" : "false", gC.world ? AuditJson() : std::string("null"));
+    }
+    if (verb == "remote") {
+        // A remote shot (research/69 item 46): `mevr convo remote screen|follow|auto` (auto: [Cinematics] worldRemoteShots).
+        std::string w;
+        words >> w;
+        if (w == "screen" || w == "follow") {
+            gRemoteOverride = w == "screen";
+        } else if (w == "auto") {
+            gRemoteOverride.reset();
+        } else if (!w.empty()) {
+            return "usage: mevr convo remote [screen | follow | auto]";
+        }
+        gSettingsMs = 0;
+        RefreshSettings();
+        return std::format("convo: remote shots {} ({} so far on the 3D screen)", gSettings.remoteScreen
+            ? "on the 3D screen, the player's place kept" : "followed in first person (worldRemoteShots = follow)", gRemoteMoments);
     }
     if (verb == "bodyaway" || verb == "showearly") {
         // Broken runs (tools/conversation-audit.ps1 -Canaries): a fixed bug brought back, so the audit shows it can catch it.

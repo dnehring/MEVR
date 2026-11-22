@@ -148,6 +148,7 @@ ue3::Object* PersonMesh(ue3::Object* actor) {
     return player::IsBioPawn(actor) ? player::Mesh(actor) : nullptr;
 }
 
+std::optional<bool> gRemoteOverride;  // `mevr convo remote screen|follow|auto` over [Cinematics] worldRemoteShots
 struct Settings {
     bool world = false;          // [Cinematics] conversations = world (ME1's key and word)
     bool stay = true;            // [Cinematics] worldStay: people kept where they stand
@@ -463,7 +464,7 @@ void RefreshSettings() {
     {
         wchar_t remote[16] = {};
         vr::settings_file::String(L"Cinematics", L"worldRemoteShots", L"follow", remote, static_cast<DWORD>(std::size(remote)), path.c_str());
-        gSettings.remoteScreen = std::wstring_view(remote) != L"follow";
+        gSettings.remoteScreen = gRemoteOverride.value_or(std::wstring_view(remote) == L"screen");
     }
     gSettings.lookEyes = vr::settings_file::Int(L"Cinematics", L"worldLookEyes", 1, path.c_str()) != 0;
     gCameraFile = vr::settings_file::Int(L"Cinematics", L"worldCamera", 0, path.c_str()) != 0;
@@ -3114,6 +3115,16 @@ std::string Console(std::string_view args) {
         if (v == "on" || v == "off") gSourceOn = v == "on";
         return std::format("conversation world: the source hooks {} (placements and track moves {})", gSourceOn ? "answer" : "stand down",
             gSourceOn ? "withheld as the rules say" : "never withheld: a test");
+    }
+    if (a.rfind("remote", 0) == 0) {
+        // ME1's `mevr convo remote screen|follow|auto` (research/69 item 46).
+        std::string v = a.substr(6);
+        v.erase(0, v.find_first_not_of(' '));
+        if (v == "screen" || v == "follow") gRemoteOverride = v == "screen";
+        if (v == "auto") gRemoteOverride.reset();
+        RefreshSettings();
+        return std::format("conversation world: remote shots {} ({} so far on the 3D screen)", gSettings.remoteScreen
+            ? "on the 3D screen, the player's place kept" : "followed (worldRemoteShots = follow)", gMomentsRemote);
     }
     if (a.rfind("circle", 0) == 0 || a.rfind("squad", 0) == 0) {
         bool const circle = a.rfind("circle", 0) == 0;
