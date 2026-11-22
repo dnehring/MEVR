@@ -2257,4 +2257,15 @@ WalkStep StepTowardMark(Vec3 standing, Vec3 mark, double speedUnitsPerS, double 
             {delta.x / dtS, delta.y / dtS, delta.z / dtS}, fraction == 1.0};
 }
 
+bool StepAwayBody(AwayBody& state, double apartM, double dt, AwayBodySettings const& settings) {
+    bool const wants = state.hidden ? apartM <= settings.showM : apartM > settings.hideM;  // wants the other state
+    state.s = wants ? state.s + std::max(0.0, dt) : 0.0;
+    if (state.s < (state.hidden ? settings.showAfterS : settings.hideAfterS)) {
+        return false;
+    }
+    state.hidden = !state.hidden;
+    state.s = 0.0;
+    return true;
+}
+
 } // namespace mevr::vr::conversation_world

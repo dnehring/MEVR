@@ -1160,6 +1160,20 @@ void TestWalkStep() {
     CHECK(cw::ShowBarkSubtitle(subs, true, 0, 9, 11.0, 0.25));    // back: at once
 }
 
+// Shepard's authored body apart from the player in a moment (research/85 section 2): hidden after 0.2 s past 1 m, shown again
+// after 0.5 s within 0.6 m; a moment's flicker either way changes nothing.
+void TestAwayBody() {
+    cw::AwayBody s;
+    CHECK(!cw::StepAwayBody(s, 0.5, 0.1) && !s.hidden);           // with the player
+    CHECK(!cw::StepAwayBody(s, 3.5, 0.1) && !s.hidden);           // apart (the transmission: 3-4 m), 0.1 s
+    CHECK(!cw::StepAwayBody(s, 0.5, 0.1) && !s.hidden);           // back: the count starts again
+    CHECK(!cw::StepAwayBody(s, 3.5, 0.15) && !s.hidden);
+    CHECK(cw::StepAwayBody(s, 3.5, 0.1) && s.hidden);             // 0.25 s apart: hidden
+    CHECK(!cw::StepAwayBody(s, 0.8, 1.0) && s.hidden);            // 0.8 m: not back yet (hysteresis)
+    CHECK(!cw::StepAwayBody(s, 0.4, 0.3) && s.hidden);            // back 0.3 s
+    CHECK(cw::StepAwayBody(s, 0.4, 0.3) && !s.hidden);            // 0.6 s: shown
+}
+
 void TestWalkAlong() {
     cw::WalkAlongSettings const c;  // pause past 3 m, resume within 1.5 m, 120 s at most
     // Nobody beside Shepard: a walk of his own never waits.
@@ -1486,6 +1500,7 @@ int RunConversationWorldTests() {
     TestMarkWalk();
     TestWalkStep();
     TestWalkAlong();
+    TestAwayBody();
     TestLatest();
     std::printf("conversation world tests: %s\n", gFailures == 0 ? "ok" : "FAILED");
     return gFailures;

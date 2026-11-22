@@ -1105,4 +1105,20 @@ bool HoldStart(std::vector<HeldStart>& held, std::uint64_t id, std::uint64_t now
 std::optional<std::uint64_t> ReleaseStart(std::vector<HeldStart>& held, bool free, std::uint64_t nowMs, std::uint64_t maxAgeMs,
     std::vector<std::uint64_t>* expired = nullptr);
 
+// ---- Shepard's authored body apart from the player in a moment (research/76's rule; research/85 section 2) --------------------
+// An imported cutscene plays Shepard's mesh where its animation puts him, metres from the player in first person (the comm room's
+// transmission). Hidden while his drawn head stands more than hideM (flat) from the player's drawn eyes for hideAfterS, shown
+// again once back within showM for showAfterS. Returns true when `state.hidden` changed.
+struct AwayBody {
+    bool hidden = false;
+    double s = 0.0;   // how long the state has wanted to change
+};
+struct AwayBodySettings {
+    double hideM = 1.0;
+    double showM = 0.6;
+    double hideAfterS = 0.2;
+    double showAfterS = 0.5;
+};
+bool StepAwayBody(AwayBody& state, double apartM, double dt, AwayBodySettings const& settings = {});
+
 } // namespace mevr::vr::conversation_world

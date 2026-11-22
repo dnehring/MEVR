@@ -7121,17 +7121,17 @@ void StepAwayBody(ue3::Object* pawn, double deltaSeconds) {
     }
     ik::Vec3 const eyes = PlayerEyes();
     double const apartM = std::hypot(head->at.x - eyes.x, head->at.y - eyes.y) / kUnitsPerMeter;
-    bool const apart = gMoment.awayHidden ? apartM > 0.6 : apartM > 1.0;
-    gMoment.awayS = apart != gMoment.awayHidden ? gMoment.awayS + std::max(0.0, deltaSeconds) : 0.0;
-    if (!gMoment.awayHidden && gMoment.awayS >= 0.2) {
+    cw::AwayBody rule{gMoment.awayHidden, gMoment.awayS};  // the rule's hysteresis (core, unit-tested)
+    bool const changed = cw::StepAwayBody(rule, apartM, deltaSeconds);
+    gMoment.awayS = rule.s;
+    if (changed && rule.hidden) {
         if (SetPawnHidden(pawn, true)) {
             gMoment.awayHidden = true;
-            gMoment.awayS = 0.0;
             ++gMoment.awayHides;
             log::Info("moment: Shepard's authored body stands {:.1f} m from the player's eyes (the cutscene plays him there): hidden while "
                       "it stands apart (research/76)", apartM);
         }
-    } else if (gMoment.awayHidden && gMoment.awayS >= 0.5) {
+    } else if (changed) {
         ShowAwayBody(pawn, std::format("his body is back with the player, {:.2f} m", apartM).c_str());
     }
 }
