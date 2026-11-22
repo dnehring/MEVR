@@ -1628,8 +1628,8 @@ void TestClusters() {
         CHECK(offFacing(p.ring[4]) <= offFacing(p.ring[2]) + 1.0 && offFacing(p.ring[4]) <= offFacing(p.ring[3]) + 1.0);
         CHECK(ClusterGood(p, s, "the primary in front"));
     }
-    // A silent squadmate standing between the player and the owner is never left there: it goes to the second ring, out of
-    // every line of sight to a speaker.
+    // A silent squadmate standing between the player and the owner is never left there: it takes a place out of every line of
+    // sight to a speaker (with one speaker on the ring of the pair, a corner of the square; the second ring from two speakers on).
     {
         std::vector<cw::FormationPerson> people{
             {1, {125.0, 5.0, 0.0}, cw::FormationRole::Silent, 0, true},
@@ -1637,9 +1637,37 @@ void TestClusters() {
         };
         Planned const p = PlanAndJoin(player, owner, people, s);
         CHECK(ClusterGood(p, s, "the squadmate in the middle"));
-        CHECK(cw::PlannedRole(p.c, 1) == cw::FormationRole::Silent && cw::PlannedPlace(p.c, 1) >= p.c.innerPlaces);
+        CHECK(cw::PlannedRole(p.c, 1) == cw::FormationRole::Silent && cw::PlannedPlace(p.c, 1) >= 0);
         cw::Vec3 const& squad = p.all.back();
-        CHECK(std::hypot(squad.x - 125.0, squad.y) > 100.0);  // it moved out of the middle
+        CHECK(std::hypot(squad.x - 125.0, squad.y) > 80.0);  // it moved out of the middle
+    }
+    // With two speakers and more, the silent stand in the second ring.
+    {
+        std::vector<cw::FormationPerson> people{
+            {1, {125.0, 5.0, 0.0}, cw::FormationRole::Silent, 0, true},
+            {2, {200.0, 150.0, 0.0}, cw::FormationRole::Speaker, 3, true},
+            {3, {200.0, -150.0, 0.0}, cw::FormationRole::Speaker, 2, true},
+        };
+        Planned const p = PlanAndJoin(player, owner, people, s);
+        CHECK(ClusterGood(p, s, "the squadmate in the middle of four"));
+        CHECK(cw::PlannedPlace(p.c, 1) >= p.c.innerPlaces);
+    }
+    // Girard's, as the regression set played it (2026-11-22): Garrus and Tali, silent, a metre beside and behind the player, Girard
+    // 3.9 m ahead: they take places of their own, seen from Girard in no line with the player, nobody right behind the player.
+    {
+        cw::Vec3 const girard{374.0, 114.0, 0.0};
+        std::vector<cw::FormationPerson> people{
+            {1, {-48.0, -73.0, 0.0}, cw::FormationRole::Silent, 0, true}, {2, {-83.0, 42.0, 0.0}, cw::FormationRole::Silent, 0, true}};
+        Planned const p = PlanAndJoin(player, girard, people, s);
+        CHECK(ClusterGood(p, s, "Girard's squad"));
+        int viewer = -1, a = -1, b = -1;
+        CHECK(cw::SeeEachOther(p.all, cw::FormationLineDeg(static_cast<int>(p.all.size()), s), &viewer, &a, &b));
+        if (viewer >= 0) std::printf("  Girard's squad: seen from %d, %d and %d stand in a line\n", viewer, a, b);
+        for (std::size_t i = 2; i < p.all.size(); ++i) {
+            double const off = std::abs(std::remainder(std::atan2(p.all[i].y, p.all[i].x) - std::atan2(girard.y, girard.x),
+                                                       2.0 * 3.14159265358979323846)) * 180.0 / 3.14159265358979323846;
+            CHECK(off <= 150.0);
+        }
     }
     // Someone already standing well stays where it stands (in talking range, in nobody's way, in no line).
     {

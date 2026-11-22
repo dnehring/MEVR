@@ -655,7 +655,10 @@ CircleSpot JoinFormation(ConversationCircle& c, int id, Vec3 const& from, bool f
         }
         pts.push_back(from);
         bool const cluster = c.innerPlaces >= 0;
-        if (walk < s.arriveUnits || (SeeEachOther(pts, lineDeg) && !(cluster && HidesOrHidden(pts, s.clearUnits)))) {
+        // (A cluster's: nobody stays right behind the player either, the squad-behind of Zabaleta's, 2026-11-22.)
+        bool const behind = cluster && fromPlayer > 30.0 &&
+                            std::abs(Wrap180(BearingDeg(c.player, from) - BearingDeg(c.player, c.centre))) > 150.0;
+        if (walk < s.arriveUnits || (SeeEachOther(pts, lineDeg) && !(cluster && (behind || HidesOrHidden(pts, s.clearUnits))))) {
             spot.at = from;
             spot.angleDeg = bearing;
             spot.faceYawDeg = BearingDeg(from, c.centre);
@@ -830,11 +833,12 @@ double FormationScore(std::vector<Vec3> const& at, std::vector<bool> const& spea
             for (int u = t + 1; u < n; ++u) {
                 if (u == v || Flat(pt, pv) < 1.0 || Flat(at[static_cast<std::size_t>(u)], pv) < 1.0) continue;
                 // (One of the second ring seen through a gap of the first lies between two of it from across the group: its
-                // line counts from the player's place only, where what the player sees is.)
+                // line costs half seen from a speaker, where some of it can't be helped, and in full from the player's place,
+                // where what the player sees is. Girard's squad, 2026-11-22, stood beside the player in a line seen from Girard
+                // while a line with a silent one counted from the player alone.)
                 bool const silentPair = (t != 0 && !isSpeaker(t)) || (u != 0 && !isSpeaker(u));
-                if (silentPair && v != 0) continue;
                 if (std::abs(Wrap180(BearingDeg(pv, pt) - BearingDeg(pv, at[static_cast<std::size_t>(u)]))) < lineDeg) {
-                    line += 4.0;  // one behind or just beside the other, seen from v
+                    line += silentPair ? (v != 0 ? 2.0 : 8.0) : 4.0;  // one behind or just beside the other, seen from v
                 }
             }
         }
@@ -925,6 +929,12 @@ ConversationCircle PlanFormation(Vec3 const& player, Vec3 const& ownerAt, std::v
             speakers.push_back(&p);
         }
         maxLines = std::max(maxLines, p.lines);
+    }
+    // A pair or a triangle has no gaps worth standing behind: its silent stand on its ring (a pair and two silent: a square, as
+    // FPC9's formation had Girard's; the regression set, 2026-11-22, saw them a metre beside the player in a line seen from Girard).
+    if (speakers.size() <= 1 && speakers.size() + silent.size() <= 4) {
+        speakers.insert(speakers.end(), silent.begin(), silent.end());
+        silent.clear();
     }
     int const ring = 2 + static_cast<int>(speakers.size());
     auto const weightOf = [&](FormationPerson const& p) {
