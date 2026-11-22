@@ -1718,6 +1718,34 @@ void TestAuthoredFormation() {
         }
         CHECK(!cw::AuthoredFormation(people).authored);
     }
+    // The owner's answers (2026-11-22). Fist's guards by Wrex: three bystanders facing the same way, none of them of the
+    // conversation's speakers, are no rank ("guards will likely form mini triangles around wrex since they aren't involved").
+    {
+        std::vector<cw::AuthoredPerson> people{
+            {{0.0, 0.0, 0.0}, 0.0, false, true, true}, {{600.0, -100.0, 0.0}, 90.0, false, false, false},
+            {{600.0, 0.0, 0.0}, 92.0, false, false, false}, {{600.0, 100.0, 0.0}, 88.0, false, false, false}};
+        CHECK(!cw::AuthoredFormation(people).authored);
+    }
+    // Joker and his crew seated at their consoles facing forward: the seated never make a formation (they keep their seats).
+    {
+        std::vector<cw::AuthoredPerson> people{
+            {{0.0, 0.0, 0.0}, 0.0, false, true, true, true, true}, {{0.0, 150.0, 0.0}, 2.0, false, false, true, true, false},
+            {{0.0, -150.0, 0.0}, -3.0, false, false, true, true, false}};
+        CHECK(!cw::AuthoredFormation(people).authored);
+    }
+    // Tali's quarians facing the player, Tali between them and the player: a group facing you (they keep their places, facing the
+    // player), not an audience facing Tali ("I would assume her quarians are facing me with their guns drawn since I'm the threat").
+    {
+        cw::Vec3 const eyes{0.0, 200.0, 0.0};
+        std::vector<cw::AuthoredPerson> people{{{0.0, 60.0, 0.0}, -90.0, false, true, true, false, true}};
+        for (int i = 0; i < 3; ++i) {
+            cw::Vec3 const at{-80.0 + 80.0 * i, -20.0, 0.0};
+            people.push_back({at, std::atan2(eyes.y - at.y, eyes.x - at.x) * 180.0 / 3.14159265358979323846, false, i == 1, true});
+        }
+        cw::AuthoredFormationResult const r = cw::AuthoredFormation(people, &eyes);
+        CHECK(r.authored && r.facingYou && r.members.size() == 3);
+        CHECK(std::string_view(r.kind) == "a group facing you");
+    }
     // The squad facing the speaker never makes an audience of two.
     {
         std::vector<cw::AuthoredPerson> people{

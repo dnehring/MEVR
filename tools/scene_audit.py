@@ -256,6 +256,7 @@ AUTHORED_MEMBERS = 3
 AUTHORED_FOCUS_M = 12.0
 AUTHORED_RANK_M = 5.0
 AUTHORED_NEAR_M = 12.0     # the bystanders (`others`) this near the owner count toward one
+AUTHORED_YOU_M = 5.0       # a group facing you stands this near the player's eyes
 
 
 def blocked(points, v, t, clear_units=CLEAR_M * 100):
@@ -311,42 +312,64 @@ def authored_formation(st):
     on purpose (an audience facing one person, a rank facing the same way; never the squad, never Shepard), else None. The
     people of the conversation and the bystanders (`others`) within AUTHORED_NEAR_M of its owner (else the eyes)."""
     owner = next((p for p in st['people'] if p.get('owner') and p.get('at')), None)
-    centre = owner['at'] if owner else (st['player'].get('eyes') or st['player']['at'])
+    eyes = st['player'].get('eyes')
+    centre = owner['at'] if owner else (eyes or st['player']['at'])
     folks = []
     for p in st['people']:
         if p.get('shepard') or p.get('hidden') or not p.get('at') or p.get('yaw') is None or not is_person(p['name']):
             continue
-        folks.append({'name': p['name'], 'at': p['at'], 'yaw': p['yaw'], 'squad': bool(p.get('squad')),
-                      'focus': bool(p.get('owner')) or p.get('role') == 'speaker'})
+        seated = bool(p.get('head')) and p['head'][2] - p['at'][2] < 62.0
+        folks.append({'name': p['name'], 'at': p['at'], 'yaw': p['yaw'], 'squad': bool(p.get('squad')), 'seated': seated,
+                      'owner': bool(p.get('owner')), 'focus': bool(p.get('owner')) or p.get('role') == 'speaker'})
     for q in st.get('others') or []:
         if q.get('at') and q.get('yaw') is not None and is_person(q['name']) and math.dist(q['at'][:2], centre[:2]) <= AUTHORED_NEAR_M * 100:
-            folks.append({'name': q['name'], 'at': q['at'], 'yaw': q['yaw'], 'squad': False, 'focus': False})
+            folks.append({'name': q['name'], 'at': q['at'], 'yaw': q['yaw'], 'squad': False, 'seated': False, 'owner': False,
+                          'focus': False})
 
     def off(a, b):
         return abs((a - b + 180.0) % 360.0 - 180.0)
 
+    def bearing(a, b):
+        return math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
+
+    def counts(p):
+        return not p['squad'] and not p['seated']
+
+    def faces_you(p):
+        return eyes is not None and math.dist(p['at'][:2], eyes[:2]) > 50 and off(p['yaw'], bearing(p['at'], eyes)) <= AUTHORED_FACE_DEG
+
+    if eyes is not None:
+        near = [p['name'] for p in folks if counts(p) and not p['owner'] and math.dist(p['at'][:2], eyes[:2]) <= AUTHORED_YOU_M * 100
+                and faces_you(p)]
+        if len(near) >= AUTHORED_MEMBERS:
+            return ('a group facing you', None, near)
     best = None
     for f in folks:
         if not f['focus']:
             continue
-        members = [p['name'] for p in folks if p is not f and not p['squad']
+        members = [p['name'] for p in folks if p is not f and counts(p)
                    and 50 <= math.dist(p['at'][:2], f['at'][:2]) <= AUTHORED_FOCUS_M * 100
-                   and off(p['yaw'], math.degrees(math.atan2(f['at'][1] - p['at'][1], f['at'][0] - p['at'][0]))) <= AUTHORED_FACE_DEG]
+                   and off(p['yaw'], bearing(p['at'], f['at'])) <= AUTHORED_FACE_DEG
+                   and not (faces_you(p) and math.dist(p['at'][:2], eyes[:2]) <= AUTHORED_YOU_M * 100
+                            and off(p['yaw'], bearing(p['at'], eyes)) < off(p['yaw'], bearing(p['at'], f['at'])))]
         if len(members) >= AUTHORED_MEMBERS and (best is None or len(members) > len(best[2])):
             best = ('an audience', f['name'], members)
     if best:
         return best
     for seed in folks:
-        if seed['squad']:
+        if not counts(seed):
             continue
         group = [seed]
         for q in group:
             for p in folks:
-                if p['squad'] or p in group or off(p['yaw'], seed['yaw']) > AUTHORED_FACE_DEG \
+                if not counts(p) or p in group or off(p['yaw'], seed['yaw']) > AUTHORED_FACE_DEG \
                         or math.dist(p['at'][:2], q['at'][:2]) > AUTHORED_RANK_M * 100:
                     continue
                 group.append(p)
-        if len(group) >= AUTHORED_MEMBERS and (best is None or len(group) > len(best[2])):
+        mid = [sum(p['at'][0] for p in group) / len(group), sum(p['at'][1] for p in group) / len(group)]
+        faced = [f for f in folks if f['focus'] and f not in group and math.dist(f['at'][:2], mid) <= AUTHORED_FOCUS_M * 100
+                 and off(seed['yaw'], bearing(mid, f['at'])) <= 2 * AUTHORED_FACE_DEG]
+        if (any(p['focus'] for p in group) or faced) and len(group) >= AUTHORED_MEMBERS and (best is None or len(group) > len(best[2])):
             best = ('a rank', None, sorted(p['name'] for p in group))
     return best
 
@@ -420,7 +443,8 @@ def findings(records):
     settled = settled_flags(records)
     moment = records[-1].get('opening') == 'moment'
 
-    staged = bool(records[-1].get('staged')) or bool((records[-1].get('authored') or {}).get('kept'))
+    authored = records[-1].get('authored') or {}
+    staged = bool(records[-1].get('staged')) or (bool(authored.get('kept')) and authored.get('kind') != 'a group facing you')
 
     def add(rule, st, who, detail):
         sev, what = RULES[rule]

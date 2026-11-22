@@ -527,30 +527,39 @@ double FormationScore(std::vector<Vec3> const& at, std::vector<bool> const& spea
 // formation, then we shouldn't treat those as movable objects ... with Kirrahe, when he's giving his speech and they're all kind of
 // facing in formation, we would not want to change that at all in any capacity") ----------------------------------------------
 // A group the scene arranges on purpose, recognised by rule from where people stand and face as the scene composed them: an
-// audience (AuthoredSettings::members or more people, not the squad, each facing one person of the scene within faceDeg:
-// Kirrahe's men before him) or a rank (as many, not the squad, standing together and facing the same way within faceDeg: the
-// councillors on their podium). Squadmates never count toward one (the stage and our gathering face them to the speaker); the
-// player and Shepard are not passed.
+// audience (AuthoredSettings::members or more people each facing one person of the scene within faceDeg: Kirrahe's men before
+// him, the crew before Anderson at the drop), a rank (as many standing together and facing the same way within faceDeg, with the
+// owner or a speaker among them or before them: the councillors on their podium), or a group facing you (as many near the player, not the owner,
+// facing the player: Tali's quarians). Squadmates never count (the stage and our gathering face them to the speaker), nor do the
+// seated (they keep their seats and look at the speaker as the game's look-at lets them: the owner, 2026-11-22); the player and
+// Shepard are not passed. A group facing you keeps its people (they never walk into the clusters); an audience or a rank keeps the
+// whole scene as composed (worldAuthored = keep).
 struct AuthoredPerson {
     Vec3 at;
     double yawDeg = 0.0;
     bool squad = false;
     bool focus = false;   // one the scene could face others toward: the owner, a speaker
     bool ofScene = true;  // a person of the conversation (else a bystander near it)
+    bool seated = false;  // seated (its head low over its place): never part of a formation
+    bool owner = false;   // the conversation's owner
 };
 struct AuthoredSettings {
     int members = 3;
     double faceDeg = 20.0;
     double focusUnits = 1200.0;  // an audience stands within this of its focus
     double rankUnits = 500.0;    // a rank's people stand within this of one another (chained)
+    double facingYouUnits = 500.0;  // a group facing you stands within this of the player
 };
 struct AuthoredFormationResult {
     bool authored = false;
-    char const* kind = "";      // "an audience", "a rank"
+    char const* kind = "";      // "an audience", "a rank", "a group facing you"
     int focus = -1;             // an audience's focus (an index into the people)
     std::vector<int> members;   // who stands in it
+    bool facingYou = false;     // a group facing you: its people keep their places, the rest of the scene forms as usual
 };
-AuthoredFormationResult AuthoredFormation(std::vector<AuthoredPerson> const& people, AuthoredSettings const& s = {});
+// `player`: the player's drawn eyes (null: no group facing you is looked for).
+AuthoredFormationResult AuthoredFormation(std::vector<AuthoredPerson> const& people, Vec3 const* player = nullptr,
+    AuthoredSettings const& s = {});
 // Whether the circle should re-gather around the player: `player` moved past regatherUnits from where it formed and has stood
 // (moved under 10 units) for stillSeconds. Call once a tick with the tick's seconds.
 struct RegatherState {

@@ -1143,10 +1143,32 @@ ConversationCircle PlanFormation(Vec3 const& player, Vec3 const& ownerAt, std::v
 }
 
 // ---- Authored formations ---------------------------------------------------------------------------------------------------------
-AuthoredFormationResult AuthoredFormation(std::vector<AuthoredPerson> const& people, AuthoredSettings const& s) {
+AuthoredFormationResult AuthoredFormation(std::vector<AuthoredPerson> const& people, Vec3 const* player, AuthoredSettings const& s) {
     AuthoredFormationResult out;
     int const n = static_cast<int>(people.size());
-    // An audience: at least `members` people (not the squad) facing one focus.
+    auto const counts = [&](AuthoredPerson const& p) { return !p.squad && !p.seated; };
+    auto const facesPlayer = [&](AuthoredPerson const& p) {
+        return player != nullptr && Flat(p.at, *player) > 50.0 &&
+               std::abs(Wrap180(p.yawDeg - BearingDeg(p.at, *player))) <= s.faceDeg;
+    };
+    // A group the scene points at Shepard, near the player (Tali's quarians at Freedom's Progress: the owner, 2026-11-22, "facing
+    // me with their guns drawn since I'm the threat"): its people keep their places, facing the player.
+    if (player != nullptr) {
+        std::vector<int> members;
+        for (int j = 0; j < n; ++j) {
+            AuthoredPerson const& p = people[static_cast<std::size_t>(j)];
+            if (counts(p) && !p.owner && Flat(p.at, *player) <= s.facingYouUnits && facesPlayer(p)) members.push_back(j);
+        }
+        if (static_cast<int>(members.size()) >= s.members) {
+            out.authored = true;
+            out.facingYou = true;
+            out.kind = "a group facing you";
+            out.members = members;
+            return out;
+        }
+    }
+    // An audience: at least `members` people (not the squad, not seated) facing one focus (not one facing the player more
+    // closely than it, past the one in between: that one faces the player).
     for (int f = 0; f < n; ++f) {
         if (!people[static_cast<std::size_t>(f)].focus) continue;
         std::vector<int> members;
@@ -1154,8 +1176,13 @@ AuthoredFormationResult AuthoredFormation(std::vector<AuthoredPerson> const& peo
             AuthoredPerson const& p = people[static_cast<std::size_t>(j)];
             Vec3 const& at = people[static_cast<std::size_t>(f)].at;
             double const away = Flat(p.at, at);
-            if (j == f || p.squad || away < 50.0 || away > s.focusUnits) continue;
-            if (std::abs(Wrap180(p.yawDeg - BearingDeg(p.at, at))) <= s.faceDeg) members.push_back(j);
+            if (j == f || !counts(p) || away < 50.0 || away > s.focusUnits) continue;
+            double const offFocus = std::abs(Wrap180(p.yawDeg - BearingDeg(p.at, at)));
+            if (facesPlayer(p) && Flat(p.at, *player) <= s.facingYouUnits &&
+                std::abs(Wrap180(p.yawDeg - BearingDeg(p.at, *player))) < offFocus) {
+                continue;  // near the player and facing the player (past the focus): it faces the player
+            }
+            if (offFocus <= s.faceDeg) members.push_back(j);
         }
         if (static_cast<int>(members.size()) >= s.members && members.size() > out.members.size()) {
             out.authored = true;
@@ -1165,22 +1192,35 @@ AuthoredFormationResult AuthoredFormation(std::vector<AuthoredPerson> const& peo
         }
     }
     if (out.authored) return out;
-    // A rank: as many standing together (chained within rankUnits), facing the same way.
+    // A rank: as many standing together (chained within rankUnits), facing the same way, with the owner or a speaker among them
+    // or before them (the councillors; Kirrahe's men; the owner, 2026-11-22: Fist's guards by Wrex are no formation of the scene's).
     for (int seed = 0; seed < n; ++seed) {
-        if (people[static_cast<std::size_t>(seed)].squad) continue;
+        if (!counts(people[static_cast<std::size_t>(seed)])) continue;
         double const yaw = people[static_cast<std::size_t>(seed)].yawDeg;
         std::vector<int> group{seed};
         for (std::size_t q = 0; q < group.size(); ++q) {
             for (int j = 0; j < n; ++j) {
                 AuthoredPerson const& p = people[static_cast<std::size_t>(j)];
-                if (p.squad || std::find(group.begin(), group.end(), j) != group.end() ||
+                if (!counts(p) || std::find(group.begin(), group.end(), j) != group.end() ||
                     std::abs(Wrap180(p.yawDeg - yaw)) > s.faceDeg || Flat(p.at, people[static_cast<std::size_t>(group[q])].at) > s.rankUnits) {
                     continue;
                 }
                 group.push_back(j);
             }
         }
-        if (static_cast<int>(group.size()) >= s.members && group.size() > out.members.size()) {
+        // One of them the owner or a speaker, or the rank faces one (within twice faceDeg from its middle: Kirrahe's men).
+        bool withFocus = std::any_of(group.begin(), group.end(), [&](int j) { return people[static_cast<std::size_t>(j)].focus; });
+        Vec3 mid{0.0, 0.0, 0.0};
+        for (int const j : group) {
+            mid.x += people[static_cast<std::size_t>(j)].at.x / static_cast<double>(group.size());
+            mid.y += people[static_cast<std::size_t>(j)].at.y / static_cast<double>(group.size());
+        }
+        for (int f = 0; f < n && !withFocus; ++f) {
+            AuthoredPerson const& p = people[static_cast<std::size_t>(f)];
+            withFocus = p.focus && std::find(group.begin(), group.end(), f) == group.end() && Flat(p.at, mid) <= s.focusUnits &&
+                        std::abs(Wrap180(yaw - BearingDeg(mid, p.at))) <= 2.0 * s.faceDeg;
+        }
+        if (withFocus && static_cast<int>(group.size()) >= s.members && group.size() > out.members.size()) {
             std::sort(group.begin(), group.end());
             out.authored = true;
             out.kind = "a rank";

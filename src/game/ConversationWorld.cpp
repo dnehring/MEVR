@@ -353,7 +353,7 @@ struct Settings {
     cw::CircleSettings circleSettings;
     std::string staged;                // worldStaged: more staged scenes, conversation keys, comma separated
     int lookahead = 4;                 // lines read ahead for who speaks soon: they set off early (worldCircleLookahead)
-    bool authoredKeep = false;         // worldAuthored = keep: an authored formation (cw::AuthoredFormation) keeps its places
+    bool authoredKeep = true;          // worldAuthored = keep (log: named only): an authored formation keeps its places
     // The squad gathers in a relaxed formation beside and a little behind the player at a conversation's start (worldSquadGather;
     // the owner, 2026-11-11: "the squad should have a relaxed formation", "squad should be gathered"). Off by default until it
     // arrives reliably: on the fake headset (2026-11-12, Khalisah from the owner's John00_96) the AI walk took Garrus 2.8 m of
@@ -550,8 +550,10 @@ void RefreshSettings() {
     // item 47) and the authored formations' rule (log: named in the log and the records only, until the owner's yes; keep: such
     // a group keeps its marks and facings, squad included).
     s.circleSettings.clusters = number("worldCircleClusters", 1.0f, 0.0f, 1.0f) != 0.0f;
+    // (keep by default since the owner's answers of 2026-11-22: audiences kept, ranks only with a speaker or the owner, a group
+    // facing you keeps its people)
     if (auto const text = ini::Get(loaded.file, "Cinematics", "worldAuthored")) {
-        s.authoredKeep = *text == "keep";
+        s.authoredKeep = *text != "log";
     }
     s.lookahead = static_cast<int>(number("worldCircleLookahead", 4.0f, 0.0f, 12.0f));
     s.squadGather = number("worldSquadGather", 1.0f, 0.0f, 1.0f) != 0.0f;  // on since 2026-11-12 (held by the HOLD formation)
@@ -1238,6 +1240,7 @@ struct Convo {
     std::string authoredWho;
     bool authoredKept = false;
     bool authoredJudged = false;
+    std::vector<ue3::Object*> facingYou;  // a group facing you (cw::AuthoredFormation): its people keep their places
     bool silentJoined = false;  // the silent of the conversation (not the squad) given their places in the clusters (once)
     cw::DialogGraph graph;      // the conversation's lines, read once (the look ahead)
     bool graphRead = false;
@@ -2998,6 +3001,13 @@ int SquadOnlyShown() {
 
 std::vector<ue3::Object*> NearPawns(ik::Vec3 const& at, double units, std::size_t max);
 
+// Seated now: its head bone under 0.62 m above its place (cw::MayReface's rule, CanWalk's).
+bool Seated(ue3::Object* actor) {
+    auto const at = player::Location(actor);
+    auto const head = HeadOf(actor);
+    return at && head && head->at.z - at->z < 62.0;
+}
+
 // The authored formations' rule (cw::AuthoredFormation; research/69 item 47; the owner, 2026-11-22: Kirrahe's speech "we would
 // not want to change that at all in any capacity"): the conversation's people and the bystanders within 12 m of the owner, where
 // they stand and face now (before anything of ours moved them). worldAuthored = keep: such a group keeps every place (the scene is
@@ -3014,7 +3024,8 @@ void JudgeAuthored(ue3::Object* pawn, ue3::Object* owner, ue3::Object* speakerNo
         auto const at = player::Location(t.actor);
         auto const rot = player::Rotation(t.actor);
         if (!at || !rot) continue;
-        people.push_back({{at->x, at->y, at->z}, YawDeg(*rot), IsSquad(t.actor), t.actor == owner || t.actor == speakerNow, true});
+        people.push_back({{at->x, at->y, at->z}, YawDeg(*rot), IsSquad(t.actor), t.actor == owner || t.actor == speakerNow, true,
+            Seated(t.actor), t.actor == owner});
         who.push_back(t.actor);
     }
     if (ownerAt) {
@@ -3025,11 +3036,12 @@ void JudgeAuthored(ue3::Object* pawn, ue3::Object* owner, ue3::Object* speakerNo
             auto const at = player::Location(o);
             auto const rot = player::Rotation(o);
             if (!at || !rot) continue;
-            people.push_back({{at->x, at->y, at->z}, YawDeg(*rot), IsSquad(o), false, false});
+            people.push_back({{at->x, at->y, at->z}, YawDeg(*rot), IsSquad(o), false, false, Seated(o), false});
             who.push_back(o);
         }
     }
-    cw::AuthoredFormationResult const r = cw::AuthoredFormation(people);
+    cw::Vec3 const eyes{PlayerEyes().x, PlayerEyes().y, PlayerEyes().z};
+    cw::AuthoredFormationResult const r = cw::AuthoredFormation(people, &eyes);
     if (!r.authored) {
         return;
     }
@@ -3040,6 +3052,19 @@ void JudgeAuthored(ue3::Object* pawn, ue3::Object* owner, ue3::Object* speakerNo
     }
     if (r.focus >= 0) {
         gC.authoredKind += " facing " + ShortName(who[static_cast<std::size_t>(r.focus)]);
+    }
+    if (r.facingYou) {
+        // Its people keep their places and keep facing the player (the stage's facings meant for Shepard turn to the eyes:
+        // StageFacingForPlayer); everyone else forms as usual.
+        if (gSettings.authoredKeep) {
+            for (int const m : r.members) {
+                gC.facingYou.push_back(who[static_cast<std::size_t>(m)]);
+                gC.circleOutIds.push_back(CircleId(who[static_cast<std::size_t>(m)]));  // never joins the clusters
+            }
+        }
+        log::Info("convo: authored formation: {} ({}){}", gC.authoredKind, gC.authoredWho,
+            gSettings.authoredKeep ? ": they keep their places, facing you; the rest forms as usual" : ": named only (worldAuthored = log)");
+        return;
     }
     gC.authoredKept = gSettings.authoredKeep;
     log::Info("convo: authored formation: {} ({}){}", gC.authoredKind, gC.authoredWho,
@@ -3113,7 +3138,8 @@ bool FormCircle(ue3::Object* pawn, ue3::Object* speakerNow, ue3::Object* listene
                 continue;
             }
             std::string why;
-            bool const walks = !st->tracked && !authored_moment::TrackMoves(t.actor) && CanWalk(*st, why);
+            bool const facing = std::find(gC.facingYou.begin(), gC.facingYou.end(), t.actor) != gC.facingYou.end();
+            bool const walks = !facing && !st->tracked && !authored_moment::TrackMoves(t.actor) && CanWalk(*st, why);
             people.push_back({CircleId(t.actor), {st->place.x, st->place.y, st->place.z},
                 silent ? cw::FormationRole::Silent : cw::FormationRole::Speaker, n, walks});
             if (!silent && n > primaryLines) {

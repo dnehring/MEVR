@@ -25,7 +25,7 @@ struct CircleSettingsNow {
     bool circle = true;            // [Cinematics] worldCircle
     cw::CircleSettings s;
     int lookahead = 4;             // worldCircleLookahead
-    bool authoredKeep = false;     // worldAuthored = keep (ME1's: research/69 item 47)
+    bool authoredKeep = true;      // worldAuthored = keep (log: named only; ME1's: research/69 item 47)
     bool squad = true;             // worldSquadGather
     double sideUnits = 170.0;      // worldSquadGatherSideM
     double backUnits = 50.0;       // worldSquadGatherBackM
@@ -62,8 +62,8 @@ void ReadCircleSettings() {
     c.s.clusters = number(L"worldCircleClusters", 1.0, 0.0, 1.0) != 0.0;  // ME1's clusters round the speakers (research/69 item 47)
     {
         wchar_t text[16] = {};
-        vr::settings_file::String(L"Cinematics", L"worldAuthored", L"log", text, static_cast<DWORD>(std::size(text)), path.c_str());
-        c.authoredKeep = std::wstring_view(text) == L"keep";
+        vr::settings_file::String(L"Cinematics", L"worldAuthored", L"keep", text, static_cast<DWORD>(std::size(text)), path.c_str());
+        c.authoredKeep = std::wstring_view(text) != L"log";  // keep by default since the owner's answers of 2026-11-22
     }
     c.s.regather = false;  // ME1's default (worldCircleRegather 0 since the owner's second design): not built on the sequels
     c.lookahead = static_cast<int>(number(L"worldCircleLookahead", 4.0, 0.0, 12.0));
@@ -183,6 +183,7 @@ struct CircleScene {
     bool authoredJudged = false;    // ME1's authored formations' rule (cw::AuthoredFormation), judged once
     bool authoredKept = false;
     std::string authoredKind, authoredWho;
+    std::vector<ue3::Object*> facingYou;  // a group facing you: its people keep their places (ME1's)
     unsigned joined = 0, walked = 0, early = 0, still = 0, tooFar = 0, arrived = 0, stalled = 0, refused = 0;
     unsigned squadWalked = 0, squadPlaced = 0, squadPutBack = 0, squadStayed = 0;
 };
@@ -478,7 +479,7 @@ std::vector<ue3::Object*> SquadPawns() {
 // ME1's authored formations' rule (cw::AuthoredFormation, research/69 item 47): the conversation's people and the squad, and the
 // people within 12 m of the owner, where they stand and face now. worldAuthored = keep: the scene keeps its places.
 void JudgeSequelAuthored(ue3::Object* pawn, std::vector<ue3::Object*> const& everyone, ue3::Object* owner, ue3::Object* speaker,
-    ue3::Vector const& ownerAt) {
+    ue3::Vector const& ownerAt, cw::Vec3 const& eyes) {
     std::vector<cw::AuthoredPerson> people;
     std::vector<ue3::Object*> who;
     std::vector<ue3::Object*> const squad = SquadPawns();
@@ -491,18 +492,32 @@ void JudgeSequelAuthored(ue3::Object* pawn, std::vector<ue3::Object*> const& eve
         auto const rot = player::Rotation(a);
         if (!at || !rot) return;
         bool const isSquad = std::find(squad.begin(), squad.end(), a) != squad.end() || IsSquad(a);
-        people.push_back({{at->x, at->y, at->z}, YawDeg(*rot), isSquad, a == owner || a == speaker, ofScene});
+        auto const head = HeadPoseOf(a);
+        bool const seated = head && head->at.z - at->z < 62.0;
+        people.push_back({{at->x, at->y, at->z}, YawDeg(*rot), isSquad, a == owner || a == speaker, ofScene, seated, a == owner});
         who.push_back(a);
     };
     for (ue3::Object* const a : everyone) add(a, true);
     for (ue3::Object* const o : NearPawns(player::Controller(), V(ownerAt), 1200.0, 24)) add(o, false);
-    cw::AuthoredFormationResult const r = cw::AuthoredFormation(people);
+    cw::AuthoredFormationResult const r = cw::AuthoredFormation(people, &eyes);
     if (!r.authored) return;
     gCircle.authoredKind = r.kind;
     if (r.focus >= 0) gCircle.authoredKind += " facing " + DisplayName(who[static_cast<std::size_t>(r.focus)], pawn);
     gCircle.authoredWho.clear();
     for (int const m : r.members) {
         gCircle.authoredWho += (gCircle.authoredWho.empty() ? "" : ", ") + DisplayName(who[static_cast<std::size_t>(m)], pawn);
+    }
+    if (r.facingYou) {
+        // Its people keep their places, facing the player; everyone else forms as usual (ME1's).
+        if (gCircleSettings.authoredKeep) {
+            for (int const m : r.members) {
+                gCircle.facingYou.push_back(who[static_cast<std::size_t>(m)]);
+                gCircle.out.push_back(CircleId(who[static_cast<std::size_t>(m)]));
+            }
+        }
+        log::Info("conversation world: authored formation: {} ({}){}", gCircle.authoredKind, gCircle.authoredWho,
+            gCircleSettings.authoredKeep ? ": they keep their places, facing you; the rest forms as usual" : ": named only (worldAuthored = log)");
+        return;
     }
     gCircle.authoredKept = gCircleSettings.authoredKeep;
     log::Info("conversation world: authored formation: {} ({}){}", gCircle.authoredKind, gCircle.authoredWho,
@@ -548,8 +563,9 @@ cw::ConversationCircle SequelClusters(ue3::Object* pawn, ue3::Object* conversati
             continue;  // a silent one far from the player and the owner: no part of the group
         }
         std::string why;
+        bool const facing = std::find(gCircle.facingYou.begin(), gCircle.facingYou.end(), p) != gCircle.facingYou.end();
         people.push_back({CircleId(p), {at->x, at->y, at->z}, n == 0 ? cw::FormationRole::Silent : cw::FormationRole::Speaker, n,
-            CanCircleWalk(p, why)});
+            !facing && CanCircleWalk(p, why)});
         if (n > primaryLines) {
             primary = p;
             primaryLines = n;
@@ -615,7 +631,7 @@ bool FormSequelCircle(ue3::Object* pawn, ue3::Object* conversation, cw::Vec3 con
     cw::Vec3 const anchorPlace{anchorAt->x, anchorAt->y, anchorAt->z};
     if (!gCircle.authoredJudged) {
         gCircle.authoredJudged = true;
-        JudgeSequelAuthored(pawn, everyone, anchor, speaker, *anchorAt);
+        JudgeSequelAuthored(pawn, everyone, anchor, speaker, *anchorAt, player);
         if (gCircle.authoredKept) return false;  // the scene's own arrangement (ME1's worldAuthored = keep)
     }
     if (cs.formation && cs.clusters) {
