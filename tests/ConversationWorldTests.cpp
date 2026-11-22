@@ -5,6 +5,8 @@
 
 #include "core/vr/ConversationWorld.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <span>
@@ -1465,6 +1467,267 @@ void TestFacingOnFoot() {
     CHECK(!cw::FacingOnFoot(std::nan(""), 0.0));
 }
 
+namespace {
+
+// The clusters (research/69 item 47; the owner, 2026-11-22: "people form in clusters around primary speakers ... if there's 5
+// speakers they could do like 3 x 2, the focus is speaker visibility and naturalism").
+struct Planned {
+    cw::ConversationCircle c;
+    std::vector<cw::Vec3> ring;    // the player, the owner, the speakers where they end
+    std::vector<cw::Vec3> all;     // ... and the silent
+    std::vector<bool> speaker;     // per `all`
+};
+Planned PlanAndJoin(cw::Vec3 const& player, cw::Vec3 const& owner, std::vector<cw::FormationPerson> const& people,
+    cw::CircleSettings const& s) {
+    Planned out;
+    out.c = cw::PlanFormation(player, owner, people, s);
+    cw::JoinCircle(out.c, 0, owner, true, s);
+    out.ring = {player, owner};
+    out.all = {player, owner};
+    out.speaker = {false, true};
+    std::vector<cw::Vec3> silentAt;
+    for (cw::FormationPerson const& p : people) {
+        cw::CircleSpot const spot = cw::JoinCirclePlace(out.c, p.id, p.at, cw::PlannedPlace(out.c, p.id), s);
+        CHECK(!spot.tooFar);
+        if (p.role == cw::FormationRole::Silent) {
+            silentAt.push_back(spot.at);
+        } else {
+            out.ring.push_back(spot.at);
+            out.all.push_back(spot.at);
+            out.speaker.push_back(true);
+        }
+    }
+    for (cw::Vec3 const& at : silentAt) {
+        out.all.push_back(at);
+        out.speaker.push_back(false);
+    }
+    return out;
+}
+
+// Every speaker seen by everyone (nobody in a line of sight to one), nobody in a line on the speakers' ring, nobody nearer than a
+// metre to another.
+bool ClusterGood(Planned const& p, cw::CircleSettings const& s, char const* what) {
+    bool ok = true;
+    int const n = static_cast<int>(p.all.size());
+    int const members = static_cast<int>(p.ring.size());  // the player and the speakers: what they see counts
+    double const lineDeg = cw::FormationLineDeg(n, s);
+    for (int v = 0; v < n; ++v) {
+        for (int t = 0; t < n && v < members; ++t) {
+            int by = -1;
+            if (v != t && p.speaker[static_cast<std::size_t>(t)] && cw::LineOfSightBlocked(p.all, v, t, s.clearUnits, &by)) {
+                std::printf("  %s: %d can't see the speaker %d (%d in the way)\n", what, v, t, by);
+                ok = false;
+            }
+            for (int u = t + 1; u < n; ++u) {
+                // (a silent one in a line with someone, seen from the player: from across the group one of the second ring lies
+                // between two of the first, seen through their gap)
+                if (v != 0 || t == v || u == v || u < members) continue;
+                auto const& pv = p.all[static_cast<std::size_t>(v)];
+                auto const& pt = p.all[static_cast<std::size_t>(t)];
+                auto const& pu = p.all[static_cast<std::size_t>(u)];
+                double const bt = std::atan2(pt.y - pv.y, pt.x - pv.x) * 180.0 / 3.14159265358979323846;
+                double const bu = std::atan2(pu.y - pv.y, pu.x - pv.x) * 180.0 / 3.14159265358979323846;
+                if (std::abs(std::remainder(bt - bu, 360.0)) < lineDeg) {
+                    std::printf("  %s: seen from %d, %d and the silent %d stand in a line\n", what, v, t, u);
+                    ok = false;
+                }
+            }
+        }
+        for (int j = v + 1; j < n; ++j) {
+            double const d = std::hypot(p.all[static_cast<std::size_t>(v)].x - p.all[static_cast<std::size_t>(j)].x,
+                p.all[static_cast<std::size_t>(v)].y - p.all[static_cast<std::size_t>(j)].y);
+            if (d < 100.0) {
+                std::printf("  %s: %d and %d only %.0f apart\n", what, v, j, d);
+                ok = false;
+            }
+        }
+    }
+    int viewer = -1, a = -1, b = -1;
+    if (!cw::SeeEachOther(p.ring, cw::FormationLineDeg(static_cast<int>(p.ring.size()), s), &viewer, &a, &b)) {
+        std::printf("  %s: seen from %d, %d and %d stand in a line (%s)\n", what, viewer, a, b, p.c.shape.c_str());
+        ok = false;
+    }
+    return ok;
+}
+
+void TestClusters() {
+    cw::CircleSettings const s;
+    cw::Vec3 const player{0.0, 0.0, 0.0};
+    cw::Vec3 const owner{250.0, 0.0, 0.0};
+    // 2 to 7 speakers (the ring of 3 to 8 with the player and the owner), with 0 to 3 silent people; everyone starting in a line
+    // with the player and the owner (behind the owner, and the silent behind the player: the worst there is).
+    for (int speakers = 1; speakers <= 6; ++speakers) {
+        for (int silent = 0; silent <= 3; ++silent) {
+            std::vector<cw::FormationPerson> people;
+            int id = 1;
+            for (int i = 0; i < speakers; ++i) {
+                people.push_back({id++, {400.0 + 120.0 * i, 10.0 * (i % 2), 0.0}, i == 0 ? cw::FormationRole::Primary : cw::FormationRole::Speaker,
+                    10 - i, true});
+            }
+            for (int i = 0; i < silent; ++i) {
+                people.push_back({id++, {-150.0 - 110.0 * i, -10.0 * (i % 2), 0.0}, cw::FormationRole::Silent, 0, true});
+            }
+            Planned const p = PlanAndJoin(player, owner, people, s);
+            char what[96];
+            std::snprintf(what, sizeof(what), "%d speakers and %d silent in a line (%s)", speakers + 1, silent, p.c.shape.c_str());
+            CHECK(ClusterGood(p, s, what));
+            CHECK(Close(p.ring[1].x, owner.x) && Close(p.ring[1].y, owner.y));  // the owner stays
+            CHECK(static_cast<int>(p.c.plan.size()) == speakers + silent);
+        }
+    }
+    // The plan runs once a conversation on the game thread: the largest search (the 3 x 2 and three silent) stays well under a
+    // frame.
+    {
+        std::vector<cw::FormationPerson> people;
+        for (int i = 0; i < 4; ++i) people.push_back({i + 1, {400.0 + 120.0 * i, 0.0, 0.0}, cw::FormationRole::Speaker, 4 - i, true});
+        for (int i = 0; i < 3; ++i) people.push_back({i + 10, {-150.0 - 110.0 * i, 0.0, 0.0}, cw::FormationRole::Silent, 0, true});
+        auto const t0 = std::chrono::steady_clock::now();
+        cw::ConversationCircle const c = cw::PlanFormation(player, owner, people, s);
+        double const ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        std::printf("  clusters: the 3 x 2 with three silent planned in %.2f ms (score %.1f)\n", ms, c.score);
+        CHECK(ms < 10.0);
+    }
+    // The shapes by the count of the ring.
+    auto const shapeOf = [&](int speakers) {
+        std::vector<cw::FormationPerson> people;
+        for (int i = 0; i < speakers; ++i) {
+            people.push_back({i + 1, {120.0 * i, 200.0 + 30.0 * i, 0.0}, cw::FormationRole::Speaker, 3, true});
+        }
+        return cw::PlanFormation(player, owner, people, s).shape;
+    };
+    CHECK(shapeOf(0) == "a pair, face to face");
+    CHECK(shapeOf(1) == "a triangle");
+    CHECK(shapeOf(2) == "a square");
+    // Five speakers (the owner and four more) with the player: the owner's 3 x 2, two rows facing each other, wider than deep.
+    {
+        std::vector<cw::FormationPerson> people;
+        for (int i = 0; i < 4; ++i) {
+            people.push_back({i + 1, {300.0 + 100.0 * i, 0.0, 0.0}, cw::FormationRole::Speaker, 4 - i, true});
+        }
+        Planned const p = PlanAndJoin(player, owner, people, s);
+        CHECK(p.c.shape == "two rows of 3 and 3");
+        CHECK(ClusterGood(p, s, "the 3 x 2"));
+        int nearOwner = 0, nearPlayer = 0;
+        double wide = 0.0;
+        for (std::size_t i = 2; i < p.ring.size(); ++i) {
+            (p.ring[i].x > 125.0 ? nearOwner : nearPlayer) += 1;
+            wide = std::max(wide, std::abs(p.ring[i].y));
+        }
+        CHECK(nearOwner == 2 && nearPlayer == 2);  // with the owner and the player: rows of three
+        CHECK(2.0 * wide > 250.0);                 // wider than deep
+    }
+    // The primary (most lines ahead) takes the place most in front of the player.
+    {
+        std::vector<cw::FormationPerson> people{
+            {1, {320.0, 60.0, 0.0}, cw::FormationRole::Speaker, 1, true},
+            {2, {330.0, -60.0, 0.0}, cw::FormationRole::Speaker, 1, true},
+            {3, {340.0, 0.0, 0.0}, cw::FormationRole::Primary, 9, true},
+        };
+        Planned const p = PlanAndJoin(player, owner, people, s);
+        auto const offFacing = [&](cw::Vec3 const& at) { return std::abs(std::atan2(at.y, at.x)) * 180.0 / 3.14159265358979323846; };
+        CHECK(offFacing(p.ring[4]) <= offFacing(p.ring[2]) + 1.0 && offFacing(p.ring[4]) <= offFacing(p.ring[3]) + 1.0);
+        CHECK(ClusterGood(p, s, "the primary in front"));
+    }
+    // A silent squadmate standing between the player and the owner is never left there: it goes to the second ring, out of
+    // every line of sight to a speaker.
+    {
+        std::vector<cw::FormationPerson> people{
+            {1, {125.0, 5.0, 0.0}, cw::FormationRole::Silent, 0, true},
+            {2, {200.0, 150.0, 0.0}, cw::FormationRole::Speaker, 3, true},
+        };
+        Planned const p = PlanAndJoin(player, owner, people, s);
+        CHECK(ClusterGood(p, s, "the squadmate in the middle"));
+        CHECK(cw::PlannedRole(p.c, 1) == cw::FormationRole::Silent && cw::PlannedPlace(p.c, 1) >= p.c.innerPlaces);
+        cw::Vec3 const& squad = p.all.back();
+        CHECK(std::hypot(squad.x - 125.0, squad.y) > 100.0);  // it moved out of the middle
+    }
+    // Someone already standing well stays where it stands (in talking range, in nobody's way, in no line).
+    {
+        std::vector<cw::FormationPerson> people{{1, {125.0, 180.0, 0.0}, cw::FormationRole::Speaker, 2, true}};
+        Planned const p = PlanAndJoin(player, owner, people, s);
+        CHECK(Close(p.ring[2].x, 125.0) && Close(p.ring[2].y, 180.0));
+    }
+    // A non-walker (seated, a hologram) stays where it is and is kept out of the way of the others.
+    {
+        std::vector<cw::FormationPerson> people{
+            {1, {125.0, -160.0, 0.0}, cw::FormationRole::Speaker, 2, false},
+            {2, {400.0, 0.0, 0.0}, cw::FormationRole::Speaker, 2, true},
+        };
+        cw::ConversationCircle const c = cw::PlanFormation(player, owner, people, s);
+        CHECK(cw::PlannedPlace(c, 1) < 0 && cw::PlannedPlace(c, 2) >= 0);
+        cw::Vec3 const at = cw::PlacePoint(c, cw::PlannedPlace(c, 2), 0.0);
+        CHECK(at.y > 50.0);  // the free side, not on top of the one who can't walk
+    }
+    // The score: a speaker hidden behind someone costs more than any walk in a group.
+    {
+        std::vector<cw::Vec3> const hidden{{0.0, 0.0, 0.0}, {300.0, 0.0, 0.0}, {150.0, 5.0, 0.0}};
+        std::vector<cw::Vec3> const open{{0.0, 0.0, 0.0}, {300.0, 0.0, 0.0}, {150.0, 150.0, 0.0}};
+        std::vector<bool> const speaker{false, true, true};
+        std::vector<double> const weight{0.0, 1.0, 0.5};
+        CHECK(cw::FormationScore(hidden, speaker, weight, hidden, {150.0, 0.0, 0.0}, s) >
+              cw::FormationScore(open, speaker, weight, hidden, {150.0, 0.0, 0.0}, s) + 5.0);
+        int by = -1;
+        CHECK(cw::LineOfSightBlocked(hidden, 0, 1, s.clearUnits, &by) && by == 2);
+        CHECK(!cw::LineOfSightBlocked(open, 0, 1, s.clearUnits));
+    }
+    // Lines ahead per speaker: the current line and every line within the depth, each once.
+    {
+        cw::DialogGraph g;
+        g.entries = {{-1, -2, {0}}, {0, -2, {1}}, {0, -2, {}}, {1, -2, {}}};
+        g.replyEntries = {{1, 3}, {2}};
+        std::vector<std::pair<int, int>> const lines = cw::LinesAhead(g, 0, 10);
+        CHECK(lines.size() == 3 && lines[0].first == 0 && lines[0].second == 2);
+    }
+}
+
+// Authored formations: the scene's own arrangement, kept (the owner, 2026-11-22: Kirrahe's speech "we would not want to change
+// that at all in any capacity").
+void TestAuthoredFormation() {
+    // Kirrahe's men in a row before him, each facing him.
+    {
+        std::vector<cw::AuthoredPerson> people{{{0.0, 0.0, 0.0}, 90.0, false, true, true}};
+        for (int i = 0; i < 5; ++i) {
+            cw::Vec3 const at{-200.0 + 100.0 * i, 300.0, 0.0};
+            people.push_back({at, std::atan2(-at.y, -at.x) * 180.0 / 3.14159265358979323846, false, false, false});
+        }
+        cw::AuthoredFormationResult const r = cw::AuthoredFormation(people);
+        CHECK(r.authored && std::string_view(r.kind) == "an audience" && r.focus == 0 && r.members.size() == 5);
+    }
+    // The councillors side by side on their podium, facing the same way: a rank.
+    {
+        std::vector<cw::AuthoredPerson> people{
+            {{1000.0, -300.0, 0.0}, 180.0, false, true, true}, {{1000.0, 0.0, 0.0}, 178.0, false, true, true},
+            {{1000.0, 300.0, 0.0}, 183.0, false, true, true}, {{100.0, 50.0, 0.0}, 0.0, false, false, true}};
+        cw::AuthoredFormationResult const r = cw::AuthoredFormation(people);
+        CHECK(r.authored && r.members.size() >= 3);
+    }
+    // An ordinary conversation: the owner facing the player, the squad facing the owner, someone else looking elsewhere: no.
+    {
+        std::vector<cw::AuthoredPerson> people{
+            {{250.0, 0.0, 0.0}, 180.0, false, true, true}, {{-50.0, 170.0, 0.0}, -30.0, true, false, true},
+            {{-50.0, -170.0, 0.0}, 30.0, true, false, true}, {{400.0, 300.0, 0.0}, 120.0, false, false, false}};
+        CHECK(!cw::AuthoredFormation(people).authored);
+    }
+    // Three people facing each other's middle (a group of their own) is no audience and no rank.
+    {
+        std::vector<cw::AuthoredPerson> people;
+        for (int i = 0; i < 3; ++i) {
+            double const a = i * 120.0 * 3.14159265358979323846 / 180.0;
+            cw::Vec3 const at{100.0 * std::cos(a), 100.0 * std::sin(a), 0.0};
+            people.push_back({at, std::atan2(-at.y, -at.x) * 180.0 / 3.14159265358979323846, false, true, true});
+        }
+        CHECK(!cw::AuthoredFormation(people).authored);
+    }
+    // The squad facing the speaker never makes an audience of two.
+    {
+        std::vector<cw::AuthoredPerson> people{
+            {{0.0, 0.0, 0.0}, 0.0, false, true, true}, {{-150.0, 100.0, 0.0}, -33.7, true, false, true},
+            {{-150.0, -100.0, 0.0}, 33.7, true, false, true}, {{-200.0, 0.0, 0.0}, 0.0, false, false, true}};
+        CHECK(!cw::AuthoredFormation(people).authored);
+    }
+}
+} // namespace
+
 int RunConversationWorldTests() {
     gFailures = 0;
     TestFloorMarker();
@@ -1483,6 +1746,8 @@ int RunConversationWorldTests() {
     TestFollowHead();
     TestCircle();
     TestFormation();
+    TestClusters();
+    TestAuthoredFormation();
     TestMarkWalk();
     TestWalkStep();
     TestWalkAlong();

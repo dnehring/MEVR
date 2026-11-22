@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <format>
 #include <mutex>
 #include <string>
 
@@ -563,18 +564,43 @@ bool PlaceTaken(ConversationCircle const& c, int place) {
     return std::any_of(c.members.begin(), c.members.end(), [&](ConversationCircle::Member const& m) { return m.place == place; });
 }
 
-// The formation's free place nearest `bearing` (an index into places), or -1.
+// The formation's free place nearest `bearing` (an index into places), or -1. A cluster's speakers' places first (one not in
+// the plan is someone speaking), then its second ring.
 int NearestFreePlace(ConversationCircle const& c, double bearing) {
-    int best = -1;
-    double bestOff = 1e9;
-    for (int i = 0; i < static_cast<int>(c.places.size()); ++i) {
-        double const off = std::abs(Wrap180(c.places[static_cast<std::size_t>(i)] - bearing));
-        if (!PlaceTaken(c, i) && off < bestOff) {
-            bestOff = off;
-            best = i;
+    int const inner = c.innerPlaces >= 0 ? std::min(c.innerPlaces, static_cast<int>(c.places.size())) : static_cast<int>(c.places.size());
+    for (int pass = 0; pass < 2; ++pass) {
+        int best = -1;
+        double bestOff = 1e9;
+        int const from = pass == 0 ? 0 : inner;
+        int const to = pass == 0 ? inner : static_cast<int>(c.places.size());
+        for (int i = from; i < to; ++i) {
+            double const off = std::abs(Wrap180(c.places[static_cast<std::size_t>(i)] - bearing));
+            if (!PlaceTaken(c, i) && off < bestOff) {
+                bestOff = off;
+                best = i;
+            }
+        }
+        if (best >= 0) {
+            return best;
         }
     }
-    return best;
+    return -1;
+}
+
+// Whether the one at the end of `pts` hides someone from someone, or is hidden (a cluster's rule; the plain formation's only
+// asks for lines).
+bool HidesOrHidden(std::vector<Vec3> const& pts, double clearUnits) {
+    int const n = static_cast<int>(pts.size());
+    int const last = n - 1;
+    for (int v = 0; v < n; ++v) {
+        for (int t = 0; t < n; ++t) {
+            int by = -1;
+            if (v != t && LineOfSightBlocked(pts, v, t, clearUnits, &by) && (by == last || t == last)) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 CircleSpot JoinFormation(ConversationCircle& c, int id, Vec3 const& from, bool first, CircleSettings const& s, int chosen = -1) {
@@ -589,6 +615,9 @@ CircleSpot JoinFormation(ConversationCircle& c, int id, Vec3 const& from, bool f
         spot.faceYawDeg = BearingDeg(from, c.player);
         c.members.push_back({id, bearing, from, -1});
         return spot;
+    }
+    if (chosen < 0) {
+        chosen = PlannedPlace(c, id);  // a cluster's plan (PlanFormation)
     }
     int const place = chosen >= 0 && chosen < static_cast<int>(c.places.size()) && !PlaceTaken(c, chosen) ? chosen
                                                                                                       : NearestFreePlace(c, bearing);
@@ -610,7 +639,7 @@ CircleSpot JoinFormation(ConversationCircle& c, int id, Vec3 const& from, bool f
         return spot;
     }
     double const placeDeg = c.places[static_cast<std::size_t>(place)];
-    Vec3 const at = OnCircle(c, placeDeg, from.z);
+    Vec3 const at = PlacePoint(c, place, from.z);
     double const walk = std::hypot(at.x - from.x, at.y - from.y);
     if (fromPlayer <= s.inRangeUnits || walk < s.arriveUnits) {
         // Within talking range (or at its place already): it stays where it stands if everyone then sees everyone, the places
@@ -621,11 +650,12 @@ CircleSpot JoinFormation(ConversationCircle& c, int id, Vec3 const& from, bool f
         }
         for (int i = 0; i < static_cast<int>(c.places.size()); ++i) {
             if (i != place && !PlaceTaken(c, i)) {
-                pts.push_back(OnCircle(c, c.places[static_cast<std::size_t>(i)], from.z));
+                pts.push_back(PlacePoint(c, i, from.z));
             }
         }
         pts.push_back(from);
-        if (walk < s.arriveUnits || SeeEachOther(pts, lineDeg)) {
+        bool const cluster = c.innerPlaces >= 0;
+        if (walk < s.arriveUnits || (SeeEachOther(pts, lineDeg) && !(cluster && HidesOrHidden(pts, s.clearUnits)))) {
             spot.at = from;
             spot.angleDeg = bearing;
             spot.faceYawDeg = BearingDeg(from, c.centre);
@@ -674,6 +704,491 @@ CircleSpot JoinCirclePlace(ConversationCircle& circle, int id, Vec3 const& from,
         return JoinCircle(circle, id, from, false, s);
     }
     return JoinFormation(circle, id, from, false, s, place);
+}
+
+// ---- Clusters round the speakers (research/69 item 47) -------------------------------------------------------------------------
+char const* Name(FormationRole role) {
+    switch (role) {
+        case FormationRole::Primary: return "primary";
+        case FormationRole::Speaker: return "speaker";
+        case FormationRole::Silent: return "silent";
+    }
+    return "?";
+}
+
+namespace {
+double Flat(Vec3 const& a, Vec3 const& b) {
+    return std::hypot(a.x - b.x, a.y - b.y);
+}
+
+// How far q stands from the segment a-b (flat), and where along it (0 at a, 1 at b).
+double FromSegment(Vec3 const& a, Vec3 const& b, Vec3 const& q, double& t) {
+    double const dx = b.x - a.x, dy = b.y - a.y;
+    double const len2 = dx * dx + dy * dy;
+    t = len2 > 1e-9 ? ((q.x - a.x) * dx + (q.y - a.y) * dy) / len2 : 0.0;
+    double const c = std::clamp(t, 0.0, 1.0);
+    return std::hypot(q.x - (a.x + c * dx), q.y - (a.y + c * dy));
+}
+
+// Whether the walks a1->a2 and b1->b2 cross (flat; a shared end is no crossing).
+bool WalksCross(Vec3 const& a1, Vec3 const& a2, Vec3 const& b1, Vec3 const& b2) {
+    auto const side = [](Vec3 const& p, Vec3 const& q, Vec3 const& r) {
+        return (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    };
+    double const d1 = side(a1, a2, b1), d2 = side(a1, a2, b2), d3 = side(b1, b2, a1), d4 = side(b1, b2, a2);
+    return ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0)) && ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0));
+}
+
+std::string ShapeName(int ring, int left, int right) {
+    if (ring <= 2) return "a pair, face to face";
+    if (ring == 3) return "a triangle";
+    if (ring == 4) return left == right ? "a square" : "a kite";
+    if (ring == 6 && left == right) return "two rows of 3 and 3";
+    if (ring == 5) return "an oval of 5 (rows of 3 and 2)";
+    return "an oval of " + std::to_string(ring);
+}
+} // namespace
+
+Vec3 PlacePoint(ConversationCircle const& c, int place, double z) {
+    if (place >= 0 && place < static_cast<int>(c.spots.size())) {
+        return {c.spots[static_cast<std::size_t>(place)].x, c.spots[static_cast<std::size_t>(place)].y, z};
+    }
+    if (place >= 0 && place < static_cast<int>(c.places.size())) {
+        return OnCircle(c, c.places[static_cast<std::size_t>(place)], z);
+    }
+    return {c.centre.x, c.centre.y, z};
+}
+
+int PlannedPlace(ConversationCircle const& c, int id) {
+    for (ConversationCircle::Planned const& p : c.plan) {
+        if (p.id == id) {
+            return p.place;
+        }
+    }
+    return -1;
+}
+
+FormationRole PlannedRole(ConversationCircle const& c, int id) {
+    for (ConversationCircle::Planned const& p : c.plan) {
+        if (p.id == id) {
+            return static_cast<FormationRole>(p.role);
+        }
+    }
+    return FormationRole::Speaker;
+}
+
+bool LineOfSightBlocked(std::vector<Vec3> const& at, int viewer, int target, double clearUnits, int* by) {
+    int const n = static_cast<int>(at.size());
+    if (viewer < 0 || target < 0 || viewer >= n || target >= n || Flat(at[static_cast<std::size_t>(viewer)], at[static_cast<std::size_t>(target)]) < 1.0) {
+        return false;
+    }
+    Vec3 const& a = at[static_cast<std::size_t>(viewer)];
+    Vec3 const& b = at[static_cast<std::size_t>(target)];
+    for (int k = 0; k < n; ++k) {
+        if (k == viewer || k == target) {
+            continue;
+        }
+        Vec3 const& q = at[static_cast<std::size_t>(k)];
+        double t = 0.0;
+        double const d = FromSegment(a, b, q, t);
+        // Between them (not at either end: someone shoulder to shoulder with the viewer hides nothing it faces past).
+        if (t > 0.0 && t < 1.0 && d < clearUnits && Flat(q, a) > 30.0 && Flat(q, b) > 30.0) {
+            if (by != nullptr) *by = k;
+            return true;
+        }
+    }
+    return false;
+}
+
+double FormationScore(std::vector<Vec3> const& at, std::vector<bool> const& speaker, std::vector<double> const& weight,
+    std::vector<Vec3> const& from, Vec3 const& middle, CircleSettings const& s, std::string* why) {
+    int const n = static_cast<int>(at.size());
+    double hidden = 0.0, view = 0.0, line = 0.0, spacing = 0.0, walk = 0.0, cross = 0.0, front = 0.0, behind = 0.0;
+    double const lineDeg = FormationLineDeg(n, s);
+    auto const isSpeaker = [&](int i) { return i < static_cast<int>(speaker.size()) && speaker[static_cast<std::size_t>(i)]; };
+    auto const w = [&](int i) { return i < static_cast<int>(weight.size()) ? weight[static_cast<std::size_t>(i)] : 0.0; };
+    auto const fromOf = [&](int i) { return i < static_cast<int>(from.size()) ? from[static_cast<std::size_t>(i)] : at[static_cast<std::size_t>(i)]; };
+    for (int v = 0; v < n; ++v) {
+        Vec3 const& pv = at[static_cast<std::size_t>(v)];
+        bool const faces = Flat(pv, middle) > 30.0;
+        double const facing = faces ? BearingDeg(pv, middle) : 0.0;
+        // What the members of the group see (the player and the speakers: the p-space); the silent behind them (the r-space)
+        // see past them as they can, but stand in nobody's line of sight and in no line seen from a member.
+        bool const member = v == 0 || isSpeaker(v);
+        for (int t = 0; t < n && member; ++t) {
+            if (t == v) continue;
+            Vec3 const& pt = at[static_cast<std::size_t>(t)];
+            if (isSpeaker(t)) {
+                if (LineOfSightBlocked(at, v, t, s.clearUnits)) {
+                    hidden += 10.0;  // a speaker hidden behind someone: the worst there is
+                }
+                if (faces) {
+                    double const off = std::abs(Wrap180(BearingDeg(pv, pt) - facing));
+                    if (off > s.viewDeg) view += 0.5 * (off - s.viewDeg) / 30.0;
+                }
+            }
+            for (int u = t + 1; u < n; ++u) {
+                if (u == v || Flat(pt, pv) < 1.0 || Flat(at[static_cast<std::size_t>(u)], pv) < 1.0) continue;
+                // (One of the second ring seen through a gap of the first lies between two of it from across the group: its
+                // line counts from the player's place only, where what the player sees is.)
+                bool const silentPair = (t != 0 && !isSpeaker(t)) || (u != 0 && !isSpeaker(u));
+                if (silentPair && v != 0) continue;
+                if (std::abs(Wrap180(BearingDeg(pv, pt) - BearingDeg(pv, at[static_cast<std::size_t>(u)]))) < lineDeg) {
+                    line += 4.0;  // one behind or just beside the other, seen from v
+                }
+            }
+        }
+        double nearest = 1e9;
+        for (int j = 0; j < n; ++j) {
+            if (j != v) nearest = std::min(nearest, Flat(pv, at[static_cast<std::size_t>(j)]));
+        }
+        if (n > 1 && nearest < s.spacingMinUnits) spacing += 3.0 * (s.spacingMinUnits - nearest) / 100.0;
+        if (n > 1 && nearest > s.spacingMaxUnits && nearest < 1e8) spacing += 0.5 * (nearest - s.spacingMaxUnits) / 100.0;
+        double const walked = Flat(fromOf(v), pv);
+        walk += 0.5 * walked / 100.0;
+        if (v > 0 && walked > 30.0) {
+            // A walk past the player (in front of or behind him) is a crossing, and so is one through another's.
+            double t = 0.0;
+            if (FromSegment(fromOf(v), pv, at[0], t) < 50.0 && t > 0.0 && t < 1.0) cross += 6.0;
+            for (int j = v + 1; j < n; ++j) {
+                if (Flat(fromOf(j), at[static_cast<std::size_t>(j)]) > 30.0 && WalksCross(fromOf(v), pv, fromOf(j), at[static_cast<std::size_t>(j)])) {
+                    cross += 6.0;
+                }
+            }
+        }
+    }
+    // The primaries in front of the player: whoever has more lines ahead stands nearer the player's facing (an order, not a
+    // squeeze: the shape keeps its spacing).
+    if (n > 1 && Flat(at[0], middle) > 30.0) {
+        double const facing = BearingDeg(at[0], middle);
+        auto const angle = [&](int i) { return std::abs(Wrap180(BearingDeg(at[0], at[static_cast<std::size_t>(i)]) - facing)); };
+        for (int i = 1; i < n; ++i) {
+            if (!isSpeaker(i) && w(i) <= 0.0 && angle(i) > 150.0) {
+                behind += 4.0;  // a silent one right behind the player (squad-behind)
+            }
+            for (int j = 1; j < n; ++j) {
+                if (i != j && w(i) > w(j) + 0.01 && angle(i) > angle(j) + 5.0) front += 3.0 * (w(i) - w(j));
+            }
+        }
+    }
+    double const total = hidden + view + line + spacing + walk + cross + front + behind;
+    if (why != nullptr) {
+        *why = std::format("hidden {:.0f}, out of view {:.1f}, lines {:.0f}, spacing {:.1f}, walking {:.1f}, crossing {:.0f}, order {:.1f}, "
+                           "behind {:.0f}", hidden, view, line, spacing, walk, cross, front, behind);
+    }
+    return total;
+}
+
+namespace {
+// A shape's places on an oval about `m` (the middle between the player and the owner): `u` from the player to the owner, `v` its
+// left; b half the way between them, a the oval's half-width; nL places on the left arc and nR on the right, at `phiDeg` steps
+// from the ends' middle (a triangle's and a square's at 0, 3 and 3's rows at +-phi).
+std::vector<Vec3> OvalPlaces(Vec3 const& m, double ux, double uy, double a, double b, int nL, int nR, double phiDeg, double z) {
+    std::vector<Vec3> out;
+    auto const arc = [&](int count, double side) {
+        for (int j = 1; j <= count; ++j) {
+            // Evenly from the player's end (-90) to the owner's (+90), or at +-phi for two (the rows).
+            double phi = -90.0 + 180.0 * j / (count + 1);
+            if (count == 2) phi = j == 1 ? -phiDeg : phiDeg;
+            double const r = phi * kPi / 180.0;
+            double const along = b * std::sin(r), across = side * a * std::cos(r);
+            // Left of (ux, uy) is (-uy, ux).
+            out.push_back({m.x + along * ux - across * uy, m.y + along * uy + across * ux, z});
+        }
+    };
+    arc(nL, 1.0);
+    arc(nR, -1.0);
+    return out;
+}
+
+struct Layout {
+    std::vector<Vec3> inner;      // the speakers' places (not the player's or the owner's)
+    std::vector<int> assign;      // assign[i]: the place of the i-th walking speaker
+    double score = 1e300;
+    std::string shape;
+};
+} // namespace
+
+ConversationCircle PlanFormation(Vec3 const& player, Vec3 const& ownerAt, std::vector<FormationPerson> const& people,
+    CircleSettings const& s) {
+    double const dx = ownerAt.x - player.x, dy = ownerAt.y - player.y;
+    double const chord = std::hypot(dx, dy);
+    // The ring: the player, the owner, the walking speakers; the fixed ones (non-walkers) are where they stand.
+    std::vector<FormationPerson const*> speakers, silent, fixed;
+    int maxLines = 0;
+    for (FormationPerson const& p : people) {
+        if (!p.walks) {
+            fixed.push_back(&p);
+        } else if (p.role == FormationRole::Silent) {
+            silent.push_back(&p);
+        } else {
+            speakers.push_back(&p);
+        }
+        maxLines = std::max(maxLines, p.lines);
+    }
+    int const ring = 2 + static_cast<int>(speakers.size());
+    auto const weightOf = [&](FormationPerson const& p) {
+        if (p.role == FormationRole::Silent) return 0.0;
+        double w = maxLines > 0 ? static_cast<double>(p.lines) / maxLines : 0.5;
+        return p.role == FormationRole::Primary ? 1.0 + w : w;
+    };
+    ConversationCircle c;
+    if (chord < 10.0) {
+        c = MakeCircle(player, ownerAt, ring + static_cast<int>(silent.size()), s);
+        c.shape = "a circle";
+        return c;
+    }
+    double const ux = dx / chord, uy = dy / chord;
+    double const b = 0.5 * chord;
+    Vec3 const mid{player.x + 0.5 * dx, player.y + 0.5 * dy, player.z};
+    // The fixed part of every layout: the player (index 0), the owner, the fixed people; then the walking speakers.
+    std::vector<Vec3> base{player, ownerAt};
+    std::vector<bool> baseSpeaker{false, true};
+    std::vector<double> baseWeight{0.0, 2.0};
+    for (FormationPerson const* f : fixed) {
+        base.push_back(f->at);
+        baseSpeaker.push_back(f->role != FormationRole::Silent);
+        baseWeight.push_back(weightOf(*f));
+    }
+    std::size_t const k = speakers.size();
+    Layout best;
+    Vec3 middle = mid;
+    auto const tryLayout = [&](std::vector<Vec3> const& inner, Vec3 const& centre, std::string const& shape) {
+        // Who takes which place: every order for up to 5 speakers, else in their order of bearing.
+        std::vector<int> order(k);
+        for (std::size_t i = 0; i < k; ++i) order[i] = static_cast<int>(i);
+        if (k > 5) {
+            // (7 and more on the ring: by the least walking, cw::AssignSpots' rule, then the order below is not searched)
+            std::vector<FormationSpot> spots;
+            for (Vec3 const& p : inner) spots.push_back({p, 0.0, 0.0});
+            std::vector<Vec3> from;
+            for (FormationPerson const* p : speakers) from.push_back(p->at);
+            order = AssignSpots(from, spots);
+        }
+        do {
+            std::vector<Vec3> at = base, from = base;
+            std::vector<bool> sp = baseSpeaker;
+            std::vector<double> wt = baseWeight;
+            for (std::size_t i = 0; i < k; ++i) {
+                at.push_back(inner[static_cast<std::size_t>(order[i])]);
+                from.push_back(speakers[i]->at);
+                sp.push_back(true);
+                wt.push_back(weightOf(*speakers[i]));
+            }
+            double const score = FormationScore(at, sp, wt, from, centre, s);
+            if (score < best.score - 1e-9) {
+                best.score = score;
+                best.inner = inner;
+                best.assign = order;
+                best.shape = shape;
+                middle = centre;
+            }
+        } while (k <= 5 && std::next_permutation(order.begin(), order.end()));
+    };
+    if (ring >= 7) {
+        // A ring (FPC9's MakeFormation): its places as they are, the speakers by the least walking.
+        std::vector<Vec3> others;
+        for (FormationPerson const* p : speakers) others.push_back(p->at);
+        // (its rim at the clusters' spacing, not shoulder to shoulder: everyone sees across it past the neighbours)
+        CircleSettings wide = s;
+        wide.gapUnits = std::max(s.gapUnits, 0.5 * (s.spacingMinUnits + s.spacingMaxUnits));
+        ConversationCircle r = MakeFormation(player, ownerAt, others, ring, wide);
+        std::vector<Vec3> inner;
+        for (double deg : r.places) inner.push_back(OnCircle(r, deg, player.z));
+        tryLayout(inner, r.centre, "a ring of " + std::to_string(ring));
+    } else if (k > 0) {
+        double const g = 0.5 * (s.spacingMinUnits + s.spacingMaxUnits);  // the neighbours' spacing aimed at
+        // The shape by the count: the speakers shared out between the two sides as evenly as they go (a square's one each
+        // side, the 3 x 2's two each; an odd one goes to either side).
+        for (int nL = static_cast<int>(k) / 2; nL <= static_cast<int>(k + 1) / 2; ++nL) {
+            int const nR = static_cast<int>(k) - nL;
+            for (double phi : {30.0, 40.0}) {
+                if (std::max(nL, nR) < 2 && phi > 30.0) continue;  // phi only places the rows
+                // The width that gives the owner's neighbour about g of spacing (on the rows: from (0, b) to (a cos phi, b sin phi)).
+                double a0;
+                if (std::max(nL, nR) >= 2) {
+                    double const cp = std::cos(phi * kPi / 180.0), sp = std::sin(phi * kPi / 180.0);
+                    double const dy2 = b * (1.0 - sp);
+                    a0 = std::sqrt(std::max(g * g - dy2 * dy2, 0.25 * b * b)) / cp;
+                    a0 = std::max(a0, 1.15 * b);  // wider than deep: everyone sees across it
+                } else {
+                    a0 = g > b ? std::sqrt(g * g - b * b) : 0.6 * b;
+                    a0 = std::max(a0, 0.5 * b);
+                }
+                for (double f : {0.85, 1.0, 1.2}) {
+                    std::vector<Vec3> const inner = OvalPlaces(mid, ux, uy, a0 * f, b, nL, nR, phi, player.z);
+                    tryLayout(inner, mid, ShapeName(ring, nL, nR));
+                }
+            }
+        }
+    } else {
+        best.score = FormationScore(base, baseSpeaker, baseWeight, base, mid, s);
+        best.shape = ShapeName(ring, 0, 0);
+    }
+    c.made = true;
+    c.formation = true;
+    c.player = player;
+    c.centre = {middle.x, middle.y, player.z};
+    c.playerDeg = BearingDeg(c.centre, player);
+    c.ownerDeg = BearingDeg(c.centre, ownerAt);
+    c.shape = best.shape;
+    for (Vec3 const& p : best.inner) {
+        c.spots.push_back(p);
+        c.places.push_back(BearingDeg(c.centre, p));
+    }
+    for (std::size_t i = 0; i < k && i < best.assign.size(); ++i) {
+        c.plan.push_back({speakers[i]->id, best.assign[i], static_cast<std::uint8_t>(speakers[i]->role)});
+    }
+    c.innerPlaces = static_cast<int>(c.spots.size());
+    // The second ring: behind each gap between neighbours of the speakers' ring (the player and the owner of it), a big gap
+    // holding more; the silent take the slots the score likes best (they hide no speaker, stand in no line, walk the least).
+    std::vector<Vec3> ringPts{player, ownerAt};
+    for (Vec3 const& p : c.spots) ringPts.push_back(p);
+    std::vector<std::pair<double, Vec3>> around;
+    for (Vec3 const& p : ringPts) around.push_back({BearingDeg(c.centre, p), p});
+    std::sort(around.begin(), around.end(), [](auto const& l, auto const& r) { return l.first < r.first; });
+    std::vector<Vec3> slots;
+    for (std::size_t i = 0; i < around.size() && !silent.empty(); ++i) {
+        auto const& [a1, p1] = around[i];
+        auto const& [a2raw, p2] = around[(i + 1) % around.size()];
+        double gap = a2raw - a1;
+        if (gap <= 0.0) gap += 360.0;
+        int const count = std::max(1, static_cast<int>(gap / 30.0));
+        double const radius = std::max(Flat(c.centre, p1), Flat(c.centre, p2)) + s.outerUnits;
+        for (int j = 1; j <= count; ++j) {
+            double const deg = (a1 + gap * j / (count + 1)) * kPi / 180.0;
+            for (double out : {0.0, 0.6 * s.outerUnits}) {  // (a little looser where the gap is seen past the near ones)
+                slots.push_back({c.centre.x + (radius + out) * std::cos(deg), c.centre.y + (radius + out) * std::sin(deg), player.z});
+            }
+        }
+    }
+    std::vector<int> silentSlot(silent.size(), -1);
+    if (!silent.empty() && !slots.empty()) {
+        std::vector<Vec3> at = base, from = base;
+        std::vector<bool> sp = baseSpeaker;
+        std::vector<double> wt = baseWeight;
+        for (std::size_t i = 0; i < k && i < best.assign.size(); ++i) {
+            at.push_back(best.inner[static_cast<std::size_t>(best.assign[i])]);
+            from.push_back(speakers[i]->at);
+            sp.push_back(true);
+            wt.push_back(weightOf(*speakers[i]));
+        }
+        auto const scoreWith = [&](std::vector<int> const& choice) {
+            std::vector<Vec3> a = at, f = from;
+            std::vector<bool> spk = sp;
+            std::vector<double> w = wt;
+            for (std::size_t i = 0; i < choice.size(); ++i) {
+                if (choice[i] < 0) continue;
+                a.push_back(slots[static_cast<std::size_t>(choice[i])]);
+                f.push_back(silent[i]->at);
+                spk.push_back(false);
+                w.push_back(0.0);
+            }
+            return FormationScore(a, spk, w, f, c.centre, s);
+        };
+        // One after another, each the slot that costs the least with those before it; then moves and swaps while any lowers the
+        // score (a few passes: the plan runs on the game thread).
+        std::vector<int> choice;
+        for (std::size_t i = 0; i < silent.size(); ++i) {
+            int bestSlot = -1;
+            double bestScore = 1e300;
+            for (int slot = 0; slot < static_cast<int>(slots.size()); ++slot) {
+                if (std::find(choice.begin(), choice.end(), slot) != choice.end()) continue;
+                std::vector<int> trial = choice;
+                trial.push_back(slot);
+                double const sc = scoreWith(trial);
+                if (sc < bestScore) {
+                    bestScore = sc;
+                    bestSlot = slot;
+                }
+            }
+            choice.push_back(bestSlot);
+        }
+        double score = scoreWith(choice);
+        for (int pass = 0; pass < 4; ++pass) {
+            bool better = false;
+            for (std::size_t i = 0; i < choice.size(); ++i) {
+                for (int slot = 0; slot < static_cast<int>(slots.size()); ++slot) {
+                    if (slot == choice[i]) continue;
+                    std::vector<int> trial = choice;
+                    auto const other = std::find(trial.begin(), trial.end(), slot);
+                    if (other != trial.end()) {
+                        *other = choice[i];  // a swap with the one there
+                    }
+                    trial[i] = slot;
+                    double const sc = scoreWith(trial);
+                    if (sc < score - 1e-6) {
+                        score = sc;
+                        choice = trial;
+                        better = true;
+                    }
+                }
+            }
+            if (!better) break;
+        }
+        silentSlot = choice;
+    }
+    for (std::size_t i = 0; i < silent.size(); ++i) {
+        if (silentSlot[i] < 0) continue;
+        c.plan.push_back({silent[i]->id, static_cast<int>(c.spots.size()), static_cast<std::uint8_t>(FormationRole::Silent)});
+        c.spots.push_back(slots[static_cast<std::size_t>(silentSlot[i])]);
+        c.places.push_back(BearingDeg(c.centre, c.spots.back()));
+    }
+    c.people = ring + static_cast<int>(c.spots.size()) - c.innerPlaces;
+    c.radius = 0.0;
+    for (int i = 0; i < c.innerPlaces; ++i) c.radius = std::max(c.radius, Flat(c.centre, c.spots[static_cast<std::size_t>(i)]));
+    c.radius = std::max({c.radius, Flat(c.centre, player), Flat(c.centre, ownerAt)});
+    c.score = best.score;
+    return c;
+}
+
+// ---- Authored formations ---------------------------------------------------------------------------------------------------------
+AuthoredFormationResult AuthoredFormation(std::vector<AuthoredPerson> const& people, AuthoredSettings const& s) {
+    AuthoredFormationResult out;
+    int const n = static_cast<int>(people.size());
+    // An audience: at least `members` people (not the squad) facing one focus.
+    for (int f = 0; f < n; ++f) {
+        if (!people[static_cast<std::size_t>(f)].focus) continue;
+        std::vector<int> members;
+        for (int j = 0; j < n; ++j) {
+            AuthoredPerson const& p = people[static_cast<std::size_t>(j)];
+            Vec3 const& at = people[static_cast<std::size_t>(f)].at;
+            double const away = Flat(p.at, at);
+            if (j == f || p.squad || away < 50.0 || away > s.focusUnits) continue;
+            if (std::abs(Wrap180(p.yawDeg - BearingDeg(p.at, at))) <= s.faceDeg) members.push_back(j);
+        }
+        if (static_cast<int>(members.size()) >= s.members && members.size() > out.members.size()) {
+            out.authored = true;
+            out.kind = "an audience";
+            out.focus = f;
+            out.members = members;
+        }
+    }
+    if (out.authored) return out;
+    // A rank: as many standing together (chained within rankUnits), facing the same way.
+    for (int seed = 0; seed < n; ++seed) {
+        if (people[static_cast<std::size_t>(seed)].squad) continue;
+        double const yaw = people[static_cast<std::size_t>(seed)].yawDeg;
+        std::vector<int> group{seed};
+        for (std::size_t q = 0; q < group.size(); ++q) {
+            for (int j = 0; j < n; ++j) {
+                AuthoredPerson const& p = people[static_cast<std::size_t>(j)];
+                if (p.squad || std::find(group.begin(), group.end(), j) != group.end() ||
+                    std::abs(Wrap180(p.yawDeg - yaw)) > s.faceDeg || Flat(p.at, people[static_cast<std::size_t>(group[q])].at) > s.rankUnits) {
+                    continue;
+                }
+                group.push_back(j);
+            }
+        }
+        if (static_cast<int>(group.size()) >= s.members && group.size() > out.members.size()) {
+            std::sort(group.begin(), group.end());
+            out.authored = true;
+            out.kind = "a rank";
+            out.focus = -1;
+            out.members = group;
+        }
+    }
+    return out;
 }
 
 CircleSpot JoinCircle(ConversationCircle& circle, int id, Vec3 const& from, bool first, CircleSettings const& s) {
@@ -882,6 +1397,32 @@ bool PlayerSoon(DialogGraph const& graph, int entry, int depth) {
         soon = soon || now.listener == -2 || now.speaker == -2;
     }
     return soon;
+}
+
+std::vector<std::pair<int, int>> LinesAhead(DialogGraph const& graph, int entry, int depth) {
+    std::vector<std::pair<int, int>> out;
+    auto const note = [&](int index) {
+        if (index < -1) {
+            return;  // the player
+        }
+        for (auto& [who, lines] : out) {
+            if (who == index) {
+                ++lines;
+                return;
+            }
+        }
+        out.push_back({index, 1});
+    };
+    if (entry >= 0 && entry < static_cast<int>(graph.entries.size())) {
+        note(graph.entries[static_cast<std::size_t>(entry)].speaker);
+    }
+    WalkGraph(graph, entry, depth, [&](bool reply, int node, int) {
+        if (!reply) {
+            note(graph.entries[static_cast<std::size_t>(node)].speaker);
+        }
+    });
+    std::sort(out.begin(), out.end(), [](auto const& a, auto const& b) { return a.second != b.second ? a.second > b.second : a.first < b.first; });
+    return out;
 }
 
 std::vector<FormationSpot> SquadFormation(Vec3 const& player, Vec3 const& lookAt, int count, double sideUnits, double backUnits,
