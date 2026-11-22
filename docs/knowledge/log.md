@@ -57,3 +57,6 @@
 
 ## 2026-11-21
 * **Create**: [The mod's bone goals are drawn through the next frame's mesh](gotchas/goals-drawn-in-the-next-frames-mesh.md), after the owner's report of the hands stuttering while walking (lane HAND1, research/84): the same tick's lag lane STEP2 had found in the planted feet the night before, this time in the pawn's turn under a view that doesn't turn with it.
+
+## 2026-11-22
+* **Create**: [Work streams](workstreams/index.md), at the owner's stop for the day: [the status report](workstreams/status-2026-11-22.md), [how lanes are run](workstreams/how-we-run-lanes.md) and a page per active stream (conversations, cutscenes, no authored Shepard, scene actions, traversal, hands, release).

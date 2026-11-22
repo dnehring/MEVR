@@ -2,6 +2,10 @@
 okf_version: "0.2"
 ---
 
+# Work streams
+
+* [Work streams](workstreams/index.md) - The active lines of work, how each was addressed, what is on main and on branches, how lanes are run, and the latest status report.
+
 # Gotchas
 
 * [Gotchas](gotchas/index.md) - Problems that bit more than once, or cost enough that they will: the symptom in every wording it had, the cause, the fastest check, the fix in place, and the dates it bit.
