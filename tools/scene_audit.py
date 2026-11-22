@@ -279,6 +279,8 @@ def group_line(st):
     for p in st['people']:
         if p.get('shepard') or p.get('hidden') or not p.get('at') or math.dist(p['at'][:2], eyes[:2]) > LINE_NEAR_M * 100:
             continue
+        if (p.get('walk') or {}).get('phase') in ('walking', 'waiting'):
+            return None  # the group is still forming (Tali on her way round the player at Girard's, 2026-11-22)
         names.append(p['name'])
         points.append(p['at'])
     if len(points) < 3:

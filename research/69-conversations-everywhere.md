@@ -4207,6 +4207,16 @@ the player uses her after the geth fall, `BioSeqEvt_OnPlayerActivate`). Sessions
      (Kaidan and Jenkins walk 1.6-2.4 m into a square with the player and Anderson), Ashley's (a square 6.1 m across; in this
      fixture, with the geth alive, the squad's combat AI took Jenkins back to the middle after he arrived: [verify] after the fight
      in play).
+5. **ME1's regression set** (`tools/conversation-audit.ps1 -IgnoreSlot -NoDeploy`, build-trilogy at ef2bddda deployed by hand,
+   `worldRemoteShots` follow; session `2026-11-22_11-56-02-audit`): 16 scenes, every body measured (arm IK and the drawn hands
+   in every scene), no `NOT MEASURED` for the body, 12 scenes clean. Against the baseline: Girard's scene is now a square (you,
+   Garrus, Girard, Tali; settled clean) where the old records had Garrus and Tali in a line; Zabaleta's: Tali at her place, Garrus's
+   AI walk stopped 2 m short (`the game's AI didn't move it 8 units in 2.0 s`), so seen from him you and Tali still stand in a
+   line (`in-a-line`, the AI's arrival, not the rule); `sta30_girard_dlg: looks at his body 0 -> 1` (one record while the squad
+   walked round the view); `moment_CD_LAV70_06_Liara_Intro: Shepard's head from the eyes None -> 0.1 m` (lane FPC7's known
+   measure, no regression). The rule `in-a-line` judges a group only once nobody of it is still walking to its place (the
+   opening's records had caught Tali on her way round the player). The baseline was not rewritten (the owner's remote-shot
+   answer is pending).
 
 ## To check in the game
 
