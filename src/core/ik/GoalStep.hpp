@@ -3,6 +3,7 @@
 
 #include "core/ik/Rigid.hpp"
 
+#include <limits>
 #include <optional>
 
 // Arm IK's goals across a root-motion step (research/le2-vrik.md "Arm IK across root-motion steps"). The mod computes the
@@ -79,8 +80,10 @@ struct NextFrameInput {
 // pawn turns toward where it wants to face at its rate and stops there, so the tick that ends a turn turns only what is left (ME3's
 // run at 600 degrees a second: the repeated 6.6 degrees drew the frame after the turn's end 6 cm off). Turning: the last tick's rate
 // times `share`, at most what is left, toward it. Nullopt (the repeated turn) when nothing is left (no evidence: ME2 keeps the
-// DesiredRotation on the facing while it turns) or the last tick was still (a turn that begins is not known).
-std::optional<double> NextYawTurn(double lastTurnDegrees, double remainingDegrees, double share);
+// DesiredRotation on the facing while it turns) or the last tick was still (a turn that begins is not known); nothing left now
+// where something was left a tick before (`remainingBeforeDegrees`, NaN unknown): the turn has ended, 0.
+std::optional<double> NextYawTurn(double lastTurnDegrees, double remainingDegrees, double share,
+    double remainingBeforeDegrees = std::numeric_limits<double>::quiet_NaN());
 
 // The next tick's share of the last tick's motion (NextFrameInput::scale): the expected tick (an average that a hitch moves only a
 // little) over the last one. Not finite or not positive: 1.

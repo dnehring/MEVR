@@ -288,6 +288,8 @@ void TestNextFrame() {
         CHECK(Near(*ik::NextYawTurn(6.6, 40.0, 0.5), 3.3));         // turning on: the rate times the share
         CHECK(Near(*ik::NextYawTurn(-6.6, 40.0, 1.0), 6.6));        // turning back: toward it, at the rate
         CHECK(!ik::NextYawTurn(0.0, 40.0, 1.0).has_value());        // a turn that begins: not known
+        CHECK(Near(*ik::NextYawTurn(1.1, 0.0, 1.0, 1.1), 0.0));      // nothing left after a tick that had some: ended
+        CHECK(!ik::NextYawTurn(3.6, 0.0, 1.0, 0.0).has_value());    // nothing left either tick (ME2): repeated
     }
     // A teleport, a cut or a snap turn: no prediction.
     ik::NextFrameInput in;

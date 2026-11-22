@@ -46,10 +46,13 @@ Quat Scaled(Quat q, double share) {
 
 } // namespace
 
-std::optional<double> NextYawTurn(double lastTurnDegrees, double remainingDegrees, double share) {
+std::optional<double> NextYawTurn(double lastTurnDegrees, double remainingDegrees, double share, double remainingBeforeDegrees) {
     if (!std::isfinite(lastTurnDegrees) || !std::isfinite(remainingDegrees)) return std::nullopt;
-    // Nothing left is no evidence: ME2's pawn turns with its DesiredRotation kept on its facing (the "facing wanted" +0 while it
-    // turns), and predicting no turn there drew the strafe's hands 1.8-2.5 cm off; the repeated turn stands then.
+    // Nothing left after a tick that had some: the turn ended in it (ME3's run: the repeated last partial turn drew the next frame
+    // 4-6 cm off).
+    if (std::abs(remainingDegrees) < 0.01 && std::isfinite(remainingBeforeDegrees) && std::abs(remainingBeforeDegrees) >= 0.01) return 0.0;
+    // Nothing left is otherwise no evidence: ME2's pawn turns with its DesiredRotation kept on its facing (the "facing wanted" +0
+    // while it turns), and predicting no turn there drew the strafe's hands 1.8-2.5 cm off; the repeated turn stands then.
     if (std::abs(remainingDegrees) < 0.01 || std::abs(lastTurnDegrees) < 0.01) return std::nullopt;
     double const s = std::isfinite(share) ? std::clamp(share, 0.25, 4.0) : 1.0;
     double const step = (std::min)(std::abs(remainingDegrees), std::abs(lastTurnDegrees) * s);

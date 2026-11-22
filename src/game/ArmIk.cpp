@@ -46,6 +46,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -213,6 +214,7 @@ struct NextFrameState {
     ik::Affine componentToWorld;
     ik::Vec3 head;
     ik::Quat view;
+    double remaining = std::numeric_limits<double>::quiet_NaN();  // degrees from the pawn's facing to its DesiredRotation
 };
 NextFrameState gNextFrame;
 bool gNextFrameOn = true;
@@ -1824,6 +1826,13 @@ void Drive(double deltaSeconds) {
     engine::Basis const& axes = targets.body.rotation;
     ik::Quat const viewNow = ik::FromAxes({axes.forward.x, axes.forward.y, axes.forward.z}, {axes.right.x, axes.right.y, axes.right.z},
         {axes.up.x, axes.up.y, axes.up.z});
+    auto yawOf = [](ik::Affine const& a) { return std::atan2(a.m[0][1], a.m[0][0]) * 180.0 / std::numbers::pi; };
+    double remainingNow = std::numeric_limits<double>::quiet_NaN();
+    {
+        std::optional<ue3::Rotator> const facing = player::Rotation(body->pawn);
+        std::optional<ue3::Rotator> const wanted = gDesiredRotation.Read<ue3::Rotator>(body->pawn);
+        if (facing && wanted) remainingNow = std::remainder((wanted->yaw - facing->yaw) * 360.0 / 65536.0, 360.0);
+    }
     if (gNextFrameOn && ridesView && lastTick.valid && lastTick.mesh == mesh) {
         ik::NextFrameInput in;
         in.componentBefore = lastTick.componentToWorld;
@@ -1834,14 +1843,11 @@ void Drive(double deltaSeconds) {
         in.viewNow = viewNow;
         in.scale = ik::NextTickShare(deltaSeconds, gExpectedTick > 0.0 ? gExpectedTick : deltaSeconds);
         // The pawn turns toward its DesiredRotation and stops there (ik::NextYawTurn): the turn's last tick turns what is left.
-        auto yawOf = [](ik::Affine const& a) { return std::atan2(a.m[0][1], a.m[0][0]) * 180.0 / std::numbers::pi; };
-        auto wrap = [](double degrees) { return std::remainder(degrees, 360.0); };
-        std::optional<ue3::Rotator> const facing = player::Rotation(body->pawn);
-        std::optional<ue3::Rotator> const wanted = gDesiredRotation.Read<ue3::Rotator>(body->pawn);
-        if (facing && wanted) {
-            double const remaining = wrap((wanted->yaw - facing->yaw) * 360.0 / 65536.0);
-            double const lastTurn = wrap(yawOf(componentToWorld) - yawOf(lastTick.componentToWorld));
-            if (auto const yaw = ik::NextYawTurn(lastTurn, remaining, in.scale)) in.nextYawRadians = *yaw * std::numbers::pi / 180.0;
+        if (std::isfinite(remainingNow)) {
+            double const lastTurn = std::remainder(yawOf(componentToWorld) - yawOf(lastTick.componentToWorld), 360.0);
+            if (auto const yaw = ik::NextYawTurn(lastTurn, remainingNow, in.scale, lastTick.remaining)) {
+                in.nextYawRadians = *yaw * std::numbers::pi / 180.0;
+            }
         }
         if (auto const toNext = ik::GoalsInNextFrame(in)) {
             for (int side : {kLeft, kRight}) {
@@ -1861,7 +1867,7 @@ void Drive(double deltaSeconds) {
             ++gNextFrameRefused;
         }
     }
-    gNextFrame = {ridesView, mesh, componentToWorld, headNow, viewNow};
+    gNextFrame = {ridesView, mesh, componentToWorld, headNow, viewNow, remainingNow};
     if (std::isfinite(deltaSeconds) && deltaSeconds > 0.0) {
         // A hitch (a tick past twice the average) counts as twice the average: the next tick after it is an ordinary one.
         gExpectedTick = gExpectedTick > 0.0 ? gExpectedTick + 0.1 * ((std::min)(deltaSeconds, 2.0 * gExpectedTick) - gExpectedTick)
