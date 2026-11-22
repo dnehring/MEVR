@@ -1669,6 +1669,21 @@ void TestClusters() {
             CHECK(off <= 150.0);
         }
     }
+    // Zabaleta's (the same run): the square's corners far enough off the line from Zabaleta to the player that a head's lean
+    // doesn't make one (they stood 27 degrees off, and the eyes moving 25 units made 20).
+    {
+        cw::Vec3 const zabaleta{-391.0, -4.0, 0.0};
+        std::vector<cw::FormationPerson> people{
+            {1, {67.0, 56.0, 0.0}, cw::FormationRole::Silent, 0, true}, {2, {67.0, -64.0, 0.0}, cw::FormationRole::Silent, 0, true}};
+        Planned const p = PlanAndJoin(player, zabaleta, people, s);
+        CHECK(ClusterGood(p, s, "Zabaleta's squad"));
+        double const toPlayer = std::atan2(-zabaleta.y, -zabaleta.x);
+        for (std::size_t i = 2; i < p.all.size(); ++i) {
+            double const off = std::abs(std::remainder(std::atan2(p.all[i].y - zabaleta.y, p.all[i].x - zabaleta.x) - toPlayer,
+                                                       2.0 * 3.14159265358979323846)) * 180.0 / 3.14159265358979323846;
+            CHECK(off >= 28.0);
+        }
+    }
     // Someone already standing well stays where it stands (in talking range, in nobody's way, in no line).
     {
         std::vector<cw::FormationPerson> people{{1, {125.0, 180.0, 0.0}, cw::FormationRole::Speaker, 2, true}};

@@ -807,7 +807,8 @@ double FormationScore(std::vector<Vec3> const& at, std::vector<bool> const& spea
     std::vector<Vec3> const& from, Vec3 const& middle, CircleSettings const& s, std::string* why) {
     int const n = static_cast<int>(at.size());
     double hidden = 0.0, view = 0.0, line = 0.0, spacing = 0.0, walk = 0.0, cross = 0.0, front = 0.0, behind = 0.0;
-    double const lineDeg = FormationLineDeg(n, s);
+    // (a margin past the line's angle: a head's lean, 0.3 m, moves a bearing by several degrees, and the audit judges the eyes)
+    double const lineDeg = FormationLineDeg(n, s) + 8.0;
     auto const isSpeaker = [&](int i) { return i < static_cast<int>(speaker.size()) && speaker[static_cast<std::size_t>(i)]; };
     auto const w = [&](int i) { return i < static_cast<int>(weight.size()) ? weight[static_cast<std::size_t>(i)] : 0.0; };
     auto const fromOf = [&](int i) { return i < static_cast<int>(from.size()) ? from[static_cast<std::size_t>(i)] : at[static_cast<std::size_t>(i)]; };
@@ -1025,8 +1026,14 @@ ConversationCircle PlanFormation(Vec3 const& player, Vec3 const& ownerAt, std::v
                     a0 = g > b ? std::sqrt(g * g - b * b) : 0.6 * b;
                     a0 = std::max(a0, 0.5 * b);
                 }
-                for (double f : {0.85, 1.0, 1.2}) {
-                    std::vector<Vec3> const inner = OvalPlaces(mid, ux, uy, a0 * f, b, nL, nR, phi, player.z);
+                // (and for a triangle or a square the true shape too: half as wide as deep stood 27 degrees off the player
+                // seen from Zabaleta, a head's lean from a line)
+                std::vector<double> widths{0.85 * a0, a0, 1.2 * a0};
+                if (std::max(nL, nR) < 2) {
+                    widths.push_back(ring == 3 ? 0.866 * 2.0 * b : b);
+                }
+                for (double a : widths) {
+                    std::vector<Vec3> const inner = OvalPlaces(mid, ux, uy, a, b, nL, nR, phi, player.z);
                     tryLayout(inner, mid, ShapeName(ring, nL, nR));
                 }
             }
