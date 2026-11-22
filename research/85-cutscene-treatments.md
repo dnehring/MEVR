@@ -103,6 +103,21 @@ nobody placed outside the cutscene (the drop's flybys `PRO_10_A_Flyby1-3` have n
 the in-game measure (`StepFootage` below) is the authority. Lines are a lower bound for cutscenes whose voice is in a sound track
 without the `_vo` title.
 
+### The sequels, a first pass with ME1's rules (not yet tuned)
+
+The same scanner and classifier over ME2 (`--game LE2`, 44 s) and ME3 (`--game LE3`, 72 s), outputs in `scratch/cutscene/le2`,
+`le3`:
+
+| Game | Cutscenes | Imported | story | transition | flavour | remote footage | Shepard animated | with lines | console only |
+|---|---|---|---|---|---|---|---|---|---|
+| ME2 | 514 | 249 | 201 | 88 | 194 | 31 | 207 | 135 | 52 |
+| ME3 | 988 | 128 | 316 | 211 | 445 | 16 | 39 | 118 | 220 |
+
+Not to plan on yet: the sequels bind Shepard and speak lines differently (`m_nmFindActor`, `SFXSeqEvt_*` events, Wwise events
+for VO), so "Shepard animated" (39 on ME3) and "lines" are undercounted, and ME3's 220 console-only matinees are test hooks or
+starts the 10-action search misses. The rules need a per-game adapter (the player group's `m_nmFindActor` = `Player`, the sequels'
+VO track classes) before these counts mean what ME1's do.
+
 ### Matched against the 21 moments
 
 `tools/conversation-sweep.py moments` lists the 21 level matinees that walk Shepard outside imported cutscenes (research/69 "The
@@ -124,7 +139,27 @@ player: what it shows is a screen in the room.
 in run3 both stood at the level's origin (the view had followed the parked Shepard into the sky), and the comm room is 403 m from
 the origin (|(-5186, 17117, -36124)| = 40,300 units). Ashley's "1433 m" is the same: her cutscene's cameras stand 11-60 m from
 where the player triggers it, 1,422 m from the origin. With the parking fix (ef2bddda) the view stays in the room, and the camera
-rule no longer calls either cutscene remote (run A below checks it in the game).
+rule no longer calls the transmission remote.
+
+**Run A (fake headset, 2026-11-22 14:58-15:12, session `%LOCALAPPDATA%\MEVR\sessions\2026-11-22_14-58-28-cut1-a`; FPC9's route:
+`conversation-launch.ps1 nor10_comm_room -World on -NoFire`, then `conversation-from-save.ps1 -NoLoad -Action
+Meet_Captain_in_Comm_Room.BioSeqAct_StartConversation_1 -Class BioSeqAct_StartConversation -Pace full -Stances -PlayOut`):**
+
+- The transmission held in first person in the comm room (`moment: the script parked Shepard at the level's origin (403 m from
+  the player): a parking place, the view stays where the player stands`); no remote shot in its 97 s.
+- **Bug: the walk-along rule paused it for 120 s** (`moment: walk along: the walk pauses (the player is 114.7 m behind Shepard,
+  2 beside him)` ... `the walk goes on (120 s paused: worldWalkAlongMaxS)`): Anderson and Nihlus, parked at the origin with him,
+  counted as walking beside him. Fixed: `StepWalkAlongTick` stands down while Shepard is parked (`gMoment.parked`).
+- **Shepard's authored body stood in the room** 3-4 m in front of the player, played by the cutscene, its head the first-person
+  hidden head's wireframe (snapshot `2026-11-22_15-06-17-443-left.png`): research/76's rule broken. The body follower may slide
+  the body at most `bodyMoveMaxM` (0.75 m) and the cutscene's root motion puts it metres away. Fixed: `StepAwayBody` hides his pawn
+  while his drawn head (`HeadOf`) stands more than 1 m (flat) from the player's drawn eyes for 0.2 s; the moment's end (or his body
+  back within 0.6 m for 0.5 s) shows it again. The cost: the player's own arms are that same mesh, so they are gone while it is
+  hidden (for the transmission's 97 s). (Run B: the snapshot after.)
+- Ashley's introduction: its first shot (Cam0Boom at (-28131, 140587), Ashley running far down the path) is 57 m from the player,
+  so the remote rule sent the whole cutscene to the 3D screen at 0.3 s (`moment: the game's camera films a place -1.0 m from
+  Shepard and 56.7 m from the player ... a remote shot`); the footage measure then ran it at half rate for its far shots only
+  (24.2 s, then 1.7 s at 32 m) and at full rate for its near ones.
 
 ## 3. The treatments per kind (options for the owner; none is a default)
 
@@ -171,7 +206,14 @@ walk to Shepard unless used); Therum's: the matinee's `Completed` (cinematic mod
 made active, the black screen's end), then the music (4647), the autosave (`Autosave_GethArmatureDropScene`), the hopper codex
 check (6164) and the teleports of the player and the squad to their places.
 
-(Run A and run B below: what the skip did in the game.)
+**The game's own skip does nothing to ME1's level cutscenes.** Run A called it on Ashley's introduction 13 s in (`mevr instances
+SFXGame.SFXGameModeCinematic`, `mevr call 0 SkipCinematic`: "called"); the cutscene ran to its natural end (its cinematic mode
+off at 15:11:42, 35.4 s after it began). The native (`ABioWorldInfo::execTriggerCinematicSkippedEvent` 0x140b8d7e0, a virtual
+call, slot 0x8a8/8) fires the level's `BioSeqEvt_CinematicSkipped` events, and **no ME1 package has one** (the hands census's
+class counts: 0, against 727 `BioSeqAct_BioToggleCinematicMode`). So a skip with its effects kept is ours to build: run the
+matinee to its end so its own outputs fire (below, run B).
+
+(Run B below: our skip in the game.)
 
 ### D. A live encounter (Ashley's introduction)
 
@@ -215,11 +257,30 @@ Why a hold and not Halcyon's `cineFpsCap`: the cap halves the game's own frame r
 which the owner measured as CPU frame time and judder in 2026-11-06 (`[Cinematics] fullRate` exists because of it); the hold keeps
 the game and the headset at their rate and halves only what the screen shows.
 
-(Run A below: measured on the fake headset.)
+**Measured on the fake headset (run A).** Every remote shot of the run went to the half rate, each span logged: the game's opening
+over the Normandy (`NOR10_13_LAY SeqAct_Interp_1`, 407 m: 2712 presents, 1356 frames shown, 1356 held over, 0 presents without a
+new frame), the relay flyby (`GLO_00_A_OpeningSEQ*`, 1078 m), the drop's flyby over Eden Prime (1160 m, 7.7 s: 927 presents, 464
+shown, 463 held), Ashley's far shots (57 m: 3378, 1689, 1689). Snapshots of the held picture: `2026-11-22_15-01-55-577-quad0.png`
+(Jupiter and the relay), `2026-11-22_15-09-51-389-left.png` (the Normandy over Eden Prime on the screen); the snapshot's
+`"cineScreen"."footage"` block counts them. `tools/perf-probe.ps1 -Seconds 6 -Tag footage` during the first span
+(`perf\2026-11-22_15-01-37-footage-probe.json`): 834 headset frames in 6 s (the fake headset's 138 fps, as without it), Halcyon's
+hold before `xrBeginFrame` 0.00 ms (no pacing: the headset's rate is untouched), "Halcyon copies and layers" 0.26 ms median, 0.57
+p90; the game thread sets the pace (3.39 ms). The two `CopyResource` of a refresh are inside that copies row.
 
 ## 5. Questions for the owner
 
-(At the end of the lane's report.)
+1. **The comm room's transmission**: it is filmed in the comm room, so it can be watched in place in first person (the footage on
+   the room's screens, Shepard's body hidden while the cutscene plays it elsewhere, which also hides the player's arms for those
+   97 s). Keep that (recommended: it is what "viewed in game" asks for), or send it to the 3D screen like a remote shot?
+2. **Remote footage (13 in ME1)**: the 3D screen at half rate (today, recommended), or the window in the room (two scene captures,
+   guessed +2-4 ms render thread while one plays; not prototyped)?
+3. **Flavour (40, the enemy entrances among them)**: play them (today), or skip them with their effects kept (our fast-forward: the
+   game's own skip does nothing in ME1)? Recommended: skip the enemy entrances with no lines and no story after them, behind
+   `[Cinematics] skipFlavour`, after the owner sees one skipped.
+4. **Ashley's introduction**: the 3D screen (today), first person, or the live encounter (her fight already runs under the game's
+   AI after the cutscene; skipping it loses the drones' chase and her squadmate's death)? Recommended: try the skip as the
+   prototype of the live encounter on one save before deciding.
+5. **The half rate's scope**: remote shots only (built), or also the transitions (flybys are remote anyway) and nothing else?
 
 ## Log
 

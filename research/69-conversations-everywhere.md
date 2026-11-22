@@ -42,6 +42,7 @@ folder, which the release session holds.
 | 4 | Keeping people in place at the source | read; built; **checked in the game** | One function places every person on a stage mark, at the opening and at each line's facing track. A pre-hook withholds the place and lets the facing through. In the medical bay's wake-up scene: 28 placements withheld, 0 left for the undo after the fact (research/59 had 25 undone there). |
 | 5 | Walking and the level's triggers | read; built; **checked in the game** (9 triggers found by the medical bay, the walk stopped at the first one's edge) | `SetLocation` begins and ends touches like any move, so a walk could fire a trigger. A step that would change which triggers Shepard's cylinder overlaps is refused. |
 | 6 | Authored scenes (the game walks Shepard, frames the scene) | **proposal** ("Authored scenes: a treatment per kind of track"): about thirty moments in the game move Shepard by a track; nothing built | the council moment read from the level's script |
+| 47 | Level cutscenes by kind (lane CUT1, research/85) | census done (228 in ME1: story 102, transition 73, flavour 40, remote footage 13); treatments designed, the owner to choose; the half rate for remote shots built and **checked in the game**; two moment bugs fixed and checked (below) | The comm room's transmission is filmed in the comm room (its footage is video on the room's screens): it plays in first person since item 46's parking fix. In it the walk-along rule had paused the matinee 120 s (Shepard parked: no walk to wait for now) and Shepard's authored body stood in the room (hidden while it stands over 1 m from the player, research/76). ME1's own cinematic skip does nothing to level cutscenes. |
 | 2 | The sweep: every conversation in its plot state | planned ("The sweep: plan"); **phase 1 built** ("The sweep: progress"): the game slot, the catalogue's levels, predictions, the judge, the flowed scene's summary line | 28 of 491 played by the survey (research/59), 5 more by hand on 2026-11-09 |
 
 ## What remains for a complete dialogue system (2026-11-10, late evening; supersedes the Status table above for planning)
@@ -4217,6 +4218,13 @@ the player uses her after the geth fall, `BioSeqEvt_OnPlayerActivate`). Sessions
    measure, no regression). The rule `in-a-line` judges a group only once nobody of it is still walking to its place (the
    opening's records had caught Tali on her way round the player). The baseline was not rewritten (the owner's remote-shot
    answer is pending).
+6. **Correction (lane CUT1, 2026-11-22, research/85 section 2):** the transmission is not remote footage. Its cameras stand in the
+   comm room (the imported cutscene places them by its animations' root bones, 4-7 m from Anderson), and the Eden Prime carnage is
+   Bink video on the room's view screens (`BioSeqAct_Movie`). The "403 m" above was the camera against Shepard and the view both
+   at the level's origin (the comm room is 403 m from (0, 0, 0)); with the parking fix the remote rule no longer fires there, and
+   the transmission plays in first person in the comm room (run A of research/85). Ashley's introduction still goes to the 3D
+   screen: its first shot is 57 m from the player. Two bugs that showed in the first-person transmission are fixed there: the
+   walk-along pause (120 s) and Shepard's authored body standing in the room.
 
 ## To check in the game
 
