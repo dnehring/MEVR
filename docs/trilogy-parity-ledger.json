@@ -147,6 +147,7 @@
     "game/HandCalibration",
     "game/HandContact",
     "game/HandTargets",
+    "game/HandsTrace",
     "game/HeadSim",
     "game/HeadTracking",
     "game/HoloProbe",
@@ -427,6 +428,7 @@
     "game/HandCalibration",
     "game/HandContact",
     "game/HandTargets",
+    "game/HandsTrace",
     "game/HeadSim",
     "game/HeadTracking",
     "game/HoloProbe",
@@ -708,6 +710,7 @@
     "game/HandCalibration",
     "game/HandContact",
     "game/HandTargets",
+    "game/HandsTrace",
     "game/HeadSim",
     "game/HeadTracking",
     "game/HoloProbe",
@@ -2349,6 +2352,29 @@
     }
    },
    "namespace": "game::hand_targets"
+  },
+  "game/HandsTrace": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    }
+   },
+   "namespace": "game::hands_trace"
   },
   "game/HeadSim": {
    "games": {

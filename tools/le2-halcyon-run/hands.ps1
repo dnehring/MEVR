@@ -26,7 +26,10 @@ param(
     [double]$SweepHz = 1.5,
     [ValidatePattern('^[A-Za-z0-9_-]*$')][string]$Tag = 'hands',
     [switch]$Perf,
-    [switch]$NoSnapshots
+    [switch]$NoSnapshots,
+    # The weapon away first (`mevr omni holster`): with a gun drawn the sequels' combat pawn faces the view and never turns to its
+    # motion, so a save that loads with one drawn (ME2's Save 4) shows nothing of the turn (research/84 section 5).
+    [switch]$Holster
 )
 $ErrorActionPreference = 'Stop'
 $Modes = @($Modes | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
@@ -121,6 +124,10 @@ $from = (ReadLog).Count
 Note ("hands {0} on {1}: modes {2}, phases {3}, sweep {4}; {5}" -f $Tag, $Game, ($Modes -join ','), ($Phases -join ','), $sweep, (Ask 'mevr state'))
 Note (Ask 'mevr body base status')
 Note (Ask 'mevr armik step')
+if ($Holster) {
+    Note (Ask 'mevr omni holster')
+    Start-Sleep -Seconds 3
+}
 $first = $true
 foreach ($mode in $Modes) {
     Note (Ask $(if ($mode -eq 'nobase') { 'mevr body base off' } else { 'mevr body base on' }))

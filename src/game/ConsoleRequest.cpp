@@ -2196,6 +2196,8 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
     if (verb == "cover") { std::string rest; std::getline(words, rest); return vr_cover::Console(rest); }
     if (verb == "camera") { std::string rest; std::getline(words, rest); return camera_probe::Command(rest); }
     if (verb == "body") { std::string sub, rest; words >> sub; std::getline(words, rest); if (sub == "base") return body_base::Command(rest); }  // research/76 Phase 2
+    // `mevr armik step | next [on|off] | trace <s> [label]` (research/84: the hands' goals in the drawn frame, the hands trace), as ME1's and ME2's.
+    if (verb == "armik") { std::string rest; std::getline(words, rest); return arm_ik::Command(rest); }
     if (verb == "weapon") { std::string which; words >> which; return holsters::DrawByName(which); }  // a carried weapon by family
     if (verb == "animtree") { std::string rest; std::getline(words, rest); return combat_stance::DumpAnimTree(rest.empty() ? rest : rest.substr(1)); }
     if (verb == "give") return Give(pc, words);  // a test fixture's weapon (Engine.Pawn.CreateInventory)
@@ -2219,7 +2221,7 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
         std::string rest; std::getline(words, rest);
         return verb == "guimouse" ? gui_cursor::Command(rest) : gui_cursor::KeyCommand(rest);
     }
-    return std::string("unknown on ME3: mevr load <career> <save name> <index> <type> | mevr savedesc | mevr state | mevr instances <Package.Class> [text] | mevr activate <n> [input] | mevr setloc <n> X Y Z | mevr weaponprobe | mevr galaxy state | mevr melee | mevr traversal | mevr powerwheel | mevr place ... | mevr squad | mevr say ... | mevr order ... | mevr context | mevr weapon <family> | mevr give <class> | mevr loadout <type> [steps] [all] | mevr loco [set <field> <value>] | mevr reload | mevr omni | mevr omnitool | mevr worldui | mevr guimouse | mevr guikey | mevr thespian | mevr cover | mevr camera trace | mevr reticles");
+    return std::string("unknown on ME3: mevr load <career> <save name> <index> <type> | mevr savedesc | mevr state | mevr instances <Package.Class> [text] | mevr activate <n> [input] | mevr setloc <n> X Y Z | mevr weaponprobe | mevr galaxy state | mevr melee | mevr traversal | mevr powerwheel | mevr place ... | mevr squad | mevr say ... | mevr order ... | mevr context | mevr weapon <family> | mevr give <class> | mevr loadout <type> [steps] [all] | mevr loco [set <field> <value>] | mevr reload | mevr omni | mevr omnitool | mevr worldui | mevr guimouse | mevr guikey | mevr thespian | mevr cover | mevr camera trace | mevr armik | mevr reticles");
 }
 #endif
 #endif // shared sequel save/state requests
