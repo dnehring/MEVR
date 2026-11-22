@@ -6139,6 +6139,12 @@ struct MomentView {
     double remoteS = 0.0;
     int remoteShots = 0;
     bool parked = false;             // Shepard parked at the level's origin by the cutscene (not followed)
+    // His authored body standing apart from the player (research/76's rule, research/85 section 2): an imported cutscene draws his
+    // mesh where its animation puts it (the comm room's transmission: 3-4 m in front of the player, played by the cutscene),
+    // farther than the body follower may slide it; hidden while it stands apart, shown again when the moment ends.
+    bool awayHidden = false;
+    double awayS = 0.0;              // how long it has stood apart (hidden after 0.2 s), or back (shown after 0.5 s)
+    int awayHides = 0;
     // Where the player stood before the view went with a jump of his to another composition (the decline puts it back).
     std::optional<ik::Vec3> beforeJumpHold;
     ue3::Rotator beforeJumpRotation{};
@@ -6227,9 +6233,12 @@ void ReleaseWalkAlong(char const* why) {
 
 // Each tick of a moment's view.
 void StepWalkAlongTick(double dt) {
-    if (!gSettings.walkAlong || !gMoment.on || gMoment.provisional) {
+    // Shepard parked at the level's origin (an imported cutscene: its people stand there too, their meshes where the animation
+    // puts them) is no walk to wait for: the comm room's transmission sat paused 120 s, "the player 115 m behind Shepard", with
+    // Anderson and Nihlus parked beside him (lane CUT1, 2026-11-22; research/85 section 2).
+    if (!gSettings.walkAlong || !gMoment.on || gMoment.provisional || gMoment.parked) {
         if (gWalkAlong.pausedByUs) {
-            ReleaseWalkAlong(!gSettings.walkAlong ? "worldWalkAlong is off" : "no moment");
+            ReleaseWalkAlong(!gSettings.walkAlong ? "worldWalkAlong is off" : gMoment.parked ? "Shepard is parked at the level's origin" : "no moment");
         }
         return;
     }
@@ -6468,7 +6477,9 @@ void EndShownEarly(bool conversationBegan) {
 
 void ForgetMomentMarker();  // the floor marker's (below, with MomentState)
 
+void ShowAwayBody(ue3::Object* pawn, char const* why);
 void EndMomentView(Link const& link, char const* why, bool stopWorld) {
+    ShowAwayBody(ShepardPawn(), "the moment ended");  // his authored body hidden while it stood apart (research/76)
     ForgetMomentMarker();
     ReleaseHeadDrive(ShepardPawn(), "the moment ended");
     if (gMoment.provisional) {
@@ -7075,6 +7086,56 @@ void StepFootage(ue3::Object* pawn, std::optional<std::uint8_t> mode, double del
     gFootage.on = on;
 }
 
+// Shepard's authored body is never shown apart from the player in a moment held in first person (research/76's rule; the
+// coordinator's instruction for lane CUT1, 2026-11-22; research/85 section 2): his drawn head bone (HeadOf: after the body
+// follower) more than 1 m (flat) from the player's drawn eyes for 0.2 s hides his pawn; back within 0.6 m for 0.5 s, or the
+// moment's end (ShowAwayBody), shows it again. Seen in the comm room's transmission: the cutscene played him 3-4 m in front of
+// the player, his head the first-person hidden head's wireframe.
+bool SetPawnHidden(ue3::Object* pawn, bool hide) {
+    if (pawn == nullptr || !ue3::runtime::IsAlive(pawn) || gSetHidden.Get() == nullptr) {
+        return false;
+    }
+    ue3::Params p(ue3::runtime::Get(), gSetHidden.Get());
+    return p.Valid() && p.SetBool("bNewHidden", hide) && ue3::runtime::Call(pawn, gSetHidden.Get(), p);
+}
+
+void ShowAwayBody(ue3::Object* pawn, char const* why) {
+    if (!gMoment.awayHidden) {
+        return;
+    }
+    gMoment.awayHidden = false;
+    gMoment.awayS = 0.0;
+    if (!gC.hidPawn) {  // (hidden by the moment's own rule too: that one shows him)
+        SetPawnHidden(pawn, false);
+    }
+    log::Info("moment: Shepard's authored body shown again ({})", why);
+}
+
+void StepAwayBody(ue3::Object* pawn, double deltaSeconds) {
+    if (!gMoment.on || gMoment.provisional || pawn == nullptr || !ue3::runtime::IsAlive(pawn)) {
+        return;
+    }
+    auto const head = HeadOf(pawn);
+    if (!head) {
+        return;
+    }
+    ik::Vec3 const eyes = PlayerEyes();
+    double const apartM = std::hypot(head->at.x - eyes.x, head->at.y - eyes.y) / kUnitsPerMeter;
+    bool const apart = gMoment.awayHidden ? apartM > 0.6 : apartM > 1.0;
+    gMoment.awayS = apart != gMoment.awayHidden ? gMoment.awayS + std::max(0.0, deltaSeconds) : 0.0;
+    if (!gMoment.awayHidden && gMoment.awayS >= 0.2) {
+        if (SetPawnHidden(pawn, true)) {
+            gMoment.awayHidden = true;
+            gMoment.awayS = 0.0;
+            ++gMoment.awayHides;
+            log::Info("moment: Shepard's authored body stands {:.1f} m from the player's eyes (the cutscene plays him there): hidden while "
+                      "it stands apart (research/76)", apartM);
+        }
+    } else if (gMoment.awayHidden && gMoment.awayS >= 0.5) {
+        ShowAwayBody(pawn, std::format("his body is back with the player, {:.2f} m", apartM).c_str());
+    }
+}
+
 bool TickMoment(Link const& link, ue3::Object* pawn, std::optional<std::uint8_t> mode, double deltaSeconds) {
     std::uint64_t const now = GetTickCount64();
     bool const cinematic = mode && *mode == 6;
@@ -7291,6 +7352,7 @@ bool TickMoment(Link const& link, ue3::Object* pawn, std::optional<std::uint8_t>
             }
         }
     }
+    StepAwayBody(pawn, deltaSeconds);  // his authored body never apart from the player (research/76)
     if (StepRemoteShot(pawn, now, deltaSeconds) && gSettings.remoteScreen && !gMoment.provisional) {
         DeclineRemote(link, pawn, now, std::format("the game's camera films a place more than {:.0f} m from Shepard and from the player",
             gSettings.remoteShotM));

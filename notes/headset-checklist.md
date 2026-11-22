@@ -942,8 +942,9 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
 
 ### The clouds, the line and the drop; the formation (lane FPC9, 2026-11-22; research/69 item 46)
 - [ ] ME1, the comm room's transmission after Anderson's briefing (first person on): you stay in the comm room, never in the
-      sky. With `[Cinematics] worldRemoteShots = screen` (the default since 2026-11-22): the transmission plays on the 3D
-      screen in front of you and first person comes back for the drop; say whether that is the right way to see it.
+      sky. It is filmed in the room (lane CUT1, research/85 section 2), so it plays in first person: the Eden Prime footage on
+      the room's own screens, Anderson and Nihlus beside you, no second Shepard standing in the room, no pause; say whether that
+      is the right way to see it (or the 3D screen).
 - [ ] ME1, Ashley's introduction on Eden Prime: the cutscene of her fight never takes you into the sky; in her conversation
       after the geth fall, Kaidan and Jenkins walk to places round you and Ashley (a square), nobody standing behind you or in
       front of her.
@@ -952,6 +953,16 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
       group stand on the raised deck?
 - [ ] Any conversation with three or more people (all three games): nobody stands in a line with you or behind another from
       your view; people standing nearby only move when they would be in a line.
+### Cutscenes by kind; the footage at half rate (lane CUT1, 2026-11-22; research/85)
+- [ ] Any game, a cutscene that shows somewhere far away on the 3D screen (ME1: the drop's flyby after the landing bay, a
+      planet's flyby, the Normandy's escape from the Citadel): the picture changes at half the game's rate, like a transmission,
+      while the screen and the room around it stay smooth when you turn your head; the rest of the screen's content (a
+      conversation, the parts of a cutscene filmed where you are) at the full rate. Say whether half rate is better for
+      immersion than full (`[Cinematics] remoteRate = full` to compare).
+- [ ] ME1, the comm room's transmission with first person on: it is filmed in the comm room (the Eden Prime footage is video on
+      the room's screens), so it can be watched in place. Say whether you prefer it in first person in the room or on the 3D
+      screen (research/85 "Questions").
+
 ### First-person conversations and moments on ME2 and ME3 (lane FPC2, 2026-11-20; research/le2-conversations-in-world.md section 6)
 - [ ] ME2, Freedom's Progress, Tali's reintroduction with Comfort > Conversations > First person: open the door, the cutscene
       plays around you in first person (you stay where you stood; the cutscene's Shepard isn't drawn where you are), a dip from

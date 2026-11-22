@@ -7,12 +7,18 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Footage from far away plays like a transmission (all three games).** When a cutscene on the 3D cinema screen shows a place
+  far from you and Shepard (a flyby, a ship's escape, the ending's bridge shots), the screen shows each of the game's frames
+  twice, at half the game's rate, while your headset, the screen and the room around it keep their full rate. Everything else on
+  the screen plays as before. `[Cinematics] remoteRate = full` turns it off.
 - **No more trips into the clouds (first-person scenes, experimental; Mass Effect 1).** In the comm room's transmission from Eden
   Prime and in Ashley's introduction your view no longer flies off into the sky with Shepard, where the cutscene parks him while it
   films somewhere else: you stay where you stand.
 - **Shots of somewhere you can't be play on the 3D cinema screen (first-person scenes, experimental; all three games).** When a
-  cutscene in a first-person scene films a place far from you and Shepard (the transmission from Eden Prime, Ashley's fight), it
-  plays on the 3D screen in front of you, and you are back in first person where you stood for what follows.
+  cutscene in a first-person scene films a place far from you and Shepard (Ashley's fight seen from down the hill, a flyby), it
+  plays on the 3D screen in front of you, and you are back in first person where you stood for what follows. The comm room's
+  transmission from Eden Prime is filmed in the comm room itself (the footage plays on the room's own screens), so you watch it
+  standing there, with no second Shepard in the room and no two-minute pause.
 - **Conversations gather into a group where everyone sees everyone (first-person scenes, experimental; all three games).**
   Instead of standing in a line (your squad beside or behind you, someone behind the person you talk to), the people of a
   conversation and your squad walk to places round you and the one you talk to: a triangle for three, a square for four, a ring for
