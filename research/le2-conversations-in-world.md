@@ -1270,6 +1270,25 @@ and ME2 and what still conflicts with the rule in this module's moments (the aut
 hands of sections 13-14 wherever no scene action acts; ME2's Kasumi bar leaning Shepard over the bar at its first frame) are in
 [research/75-scene-actions.md](75-scene-actions.md) sections 0 and 10. Nothing changed in `game/SequelConversationWorld`.
 
+## 17. Lane FPC9 (2026-11-22): ME1's formation and remote shots on the sequels (research/69 item 46)
+
+1. **The formation** (`game/SequelCircle.inc`, ME1's core rules): `FormSequelCircle` makes the ring through the player and the owner
+   (`cw::MakeFormation`) with a place for the conversation's people and the squad within a walk of the player, as the squad
+   gathers or when the player is first in the exchange; the squad's places are the ring's (`cw::FreePlaces`, `cw::AssignSpots`,
+   `cw::JoinCirclePlace`); someone within talking range stays only where nobody then stands in a line (`cw::SeeEachOther`).
+   `[Cinematics] worldCircleFormation`, `worldCircleLineDeg`.
+2. **Remote shots** (`TickMoment`): with `worldRemoteShots = screen` (built, off until the owner's answer) the game's camera past
+   `worldRemoteShotM` (30 m) from the player's place (and from Shepard unless his pawn is parked at the origin, where ME2 plays a
+   stand-in) for 0.3 s ends the moment's view: the 3D screen until the cutscene ends, the place on foot kept (`gMomentsRemote` in
+   `mevr convo world`). Parking alone is no remote shot on the sequels (ME2's rule of section 6.2 stays). `mevr convo remote
+   screen|follow|auto`.
+3. **ME2 in the game** (fake headset, stretch `20261122-121021-944-LE2-fpc9-tali`, Tali's reintroduction as section 6.2, with
+   `mevr convo remote screen`): the cutscene held in first person, **0 remote shots** (its camera films the room); the conversation
+   `formed round you toward SFXPawn_Tali_1 (1.5 m away): a ring of 5`, Prazza and Miranda walked 1.3 m into it and arrived 0.30 m
+   from their places, Jacob's walk ended 1.08 m short (the AI's own stop), so for one record Miranda stood in a line with the
+   player seen from him (`in-a-line`); the moment's known findings (section 9.6) unchanged. ME3 not run this lane (its hub people
+   are stunt actors that never walk: the formation changes nothing there but the squad's places).
+
 ## 5. How to check ME1 is unchanged
 
 The LE1 objects of every translation unit this lane touched (Mod, ConsoleRequest, ReflectCheck, ModLoader, PadMerge,
