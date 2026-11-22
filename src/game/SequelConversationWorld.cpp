@@ -3138,6 +3138,7 @@ std::string Console(std::string_view args) {
         v.erase(0, v.find_first_not_of(' '));
         if (v == "screen" || v == "follow") gRemoteOverride = v == "screen";
         if (v == "auto") gRemoteOverride.reset();
+        gSettingsMs = 0;  // (read again now, not within the 2 s throttle)
         RefreshSettings();
         return std::format("conversation world: remote shots {} ({} so far on the 3D screen)", gSettings.remoteScreen
             ? "on the 3D screen, the player's place kept" : "followed (worldRemoteShots = follow)", gMomentsRemote);
