@@ -455,6 +455,199 @@ ConversationCircle MakeCircle(Vec3 const& player, Vec3 const& anchor, int people
     return c;
 }
 
+double FormationLineDeg(int people, CircleSettings const& s) {
+    return std::max(1.0, std::min(s.lineDeg, 0.8 * 180.0 / std::max(3, people)));
+}
+
+bool SeeEachOther(std::vector<Vec3> const& at, double lineDeg, int* viewer, int* a, int* b) {
+    int const n = static_cast<int>(at.size());
+    for (int v = 0; v < n; ++v) {
+        for (int i = 0; i < n; ++i) {
+            if (i == v || std::hypot(at[i].x - at[v].x, at[i].y - at[v].y) < 1.0) {
+                continue;
+            }
+            for (int j = i + 1; j < n; ++j) {
+                if (j == v || std::hypot(at[j].x - at[v].x, at[j].y - at[v].y) < 1.0) {
+                    continue;
+                }
+                if (std::abs(Wrap180(BearingDeg(at[v], at[i]) - BearingDeg(at[v], at[j]))) < lineDeg) {
+                    if (viewer != nullptr) *viewer = v;
+                    if (a != nullptr) *a = i;
+                    if (b != nullptr) *b = j;
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+std::string FormationName(int people) {
+    return people <= 2 ? std::string("a pair") : people == 3 ? std::string("a triangle") : people == 4 ? std::string("a square")
+        : "a ring of " + std::to_string(people);
+}
+
+Vec3 FormationPlace(ConversationCircle const& c, double angleDeg, double z) {
+    return OnCircle(c, angleDeg, z);
+}
+
+ConversationCircle MakeFormation(Vec3 const& player, Vec3 const& ownerAt, std::vector<Vec3> const& others, int people,
+    CircleSettings const& s) {
+    double const dx = ownerAt.x - player.x, dy = ownerAt.y - player.y;
+    double const chord = std::hypot(dx, dy);
+    if (chord < 10.0) {
+        return MakeCircle(player, ownerAt, people, s);
+    }
+    ConversationCircle c;
+    c.made = true;
+    c.formation = true;
+    c.player = player;
+    c.people = std::max(2, people);
+    c.radius = std::max(CircleRadius(c.people, s), 0.5 * chord);
+    // Which side of the line from the player to the owner the others stand on (left: +1).
+    double const ux = dx / chord, uy = dy / chord;
+    int left = 0, right = 0;
+    for (Vec3 const& o : others) {
+        double const cross = ux * (o.y - player.y) - uy * (o.x - player.x);
+        if (cross > 1.0) {
+            ++left;
+        } else if (cross < -1.0) {
+            ++right;
+        }
+    }
+    double const side = right > left ? -1.0 : 1.0;
+    double const h = std::sqrt(std::max(0.0, c.radius * c.radius - 0.25 * chord * chord));
+    // Left of the line (ux, uy) is (-uy, ux).
+    c.centre = {player.x + 0.5 * dx - side * uy * h, player.y + 0.5 * dy + side * ux * h, player.z};
+    c.playerDeg = BearingDeg(c.centre, player);
+    c.ownerDeg = BearingDeg(c.centre, ownerAt);
+    int const k = c.people - 2;
+    if (k <= 0) {
+        return c;
+    }
+    // The two arcs from the player to the owner, counterclockwise and clockwise: each on one side of the line between them.
+    double ccw = std::fmod(c.ownerDeg - c.playerDeg + 720.0, 360.0);
+    if (ccw < 1e-6) {
+        ccw = 360.0;
+    }
+    double const cw = 360.0 - ccw;
+    Vec3 const mid = OnCircle(c, c.playerDeg + 0.5 * ccw, player.z);
+    bool const ccwLeft = ux * (mid.y - player.y) - uy * (mid.x - player.x) >= 0.0;
+    int const wantOnCcw = ccwLeft ? left : right;
+    int const wantOnCw = ccwLeft ? right : left;
+    double const share = wantOnCcw + wantOnCw > 0 ? static_cast<double>(wantOnCcw) / (wantOnCcw + wantOnCw) : 0.5;
+    // As evenly as the arcs allow (the largest smallest gap); a tie goes to the split nearer where people stand.
+    int best = 0;
+    double bestGap = -1.0;
+    double bestMiss = 1e9;
+    for (int onCcw = 0; onCcw <= k; ++onCcw) {
+        double const gap = std::min(ccw / (onCcw + 1), cw / (k - onCcw + 1));
+        double const miss = std::abs(onCcw - share * k);
+        if (gap > bestGap + 1e-6 || (std::abs(gap - bestGap) <= 1e-6 && miss < bestMiss)) {
+            best = onCcw;
+            bestGap = gap;
+            bestMiss = miss;
+        }
+    }
+    for (int j = 1; j <= best; ++j) {
+        c.places.push_back(Wrap180(c.playerDeg + ccw * j / (best + 1)));
+    }
+    for (int j = 1; j <= k - best; ++j) {
+        c.places.push_back(Wrap180(c.playerDeg - cw * j / (k - best + 1)));
+    }
+    return c;
+}
+
+namespace {
+bool PlaceTaken(ConversationCircle const& c, int place) {
+    return std::any_of(c.members.begin(), c.members.end(), [&](ConversationCircle::Member const& m) { return m.place == place; });
+}
+
+// The formation's free place nearest `bearing` (an index into places), or -1.
+int NearestFreePlace(ConversationCircle const& c, double bearing) {
+    int best = -1;
+    double bestOff = 1e9;
+    for (int i = 0; i < static_cast<int>(c.places.size()); ++i) {
+        double const off = std::abs(Wrap180(c.places[static_cast<std::size_t>(i)] - bearing));
+        if (!PlaceTaken(c, i) && off < bestOff) {
+            bestOff = off;
+            best = i;
+        }
+    }
+    return best;
+}
+
+CircleSpot JoinFormation(ConversationCircle& c, int id, Vec3 const& from, bool first, CircleSettings const& s) {
+    CircleSpot spot;
+    double const bearing = BearingDeg(c.centre, from);
+    double const fromPlayer = std::hypot(from.x - c.player.x, from.y - c.player.y);
+    double const lineDeg = FormationLineDeg(c.people, s);
+    if (first && (s.ownerAlwaysStays || fromPlayer <= s.ownerNearUnits)) {
+        // The one the player talks to: the ring goes through it.
+        spot.at = from;
+        spot.angleDeg = bearing;
+        spot.faceYawDeg = BearingDeg(from, c.player);
+        c.members.push_back({id, bearing, from, -1});
+        return spot;
+    }
+    int const place = NearestFreePlace(c, bearing);
+    if (place < 0) {
+        // More people than the formation was made for: where it stands if that forms no line, else it stays out of it.
+        std::vector<Vec3> at{c.player};
+        for (ConversationCircle::Member const& m : c.members) {
+            at.push_back(m.at);
+        }
+        at.push_back(from);
+        spot.at = from;
+        if (fromPlayer <= s.inRangeUnits && SeeEachOther(at, lineDeg)) {
+            spot.angleDeg = bearing;
+            spot.faceYawDeg = BearingDeg(from, c.centre);
+            c.members.push_back({id, bearing, from, -1});
+        } else {
+            spot.tooFar = true;  // no place for it: it takes part where it is, off the formation
+        }
+        return spot;
+    }
+    double const placeDeg = c.places[static_cast<std::size_t>(place)];
+    Vec3 const at = OnCircle(c, placeDeg, from.z);
+    double const walk = std::hypot(at.x - from.x, at.y - from.y);
+    if (fromPlayer <= s.inRangeUnits || walk < s.arriveUnits) {
+        // Within talking range (or at its place already): it stays where it stands if everyone then sees everyone, the places
+        // still free counted as the people they will hold.
+        std::vector<Vec3> pts{c.player};
+        for (ConversationCircle::Member const& m : c.members) {
+            pts.push_back(m.at);
+        }
+        for (int i = 0; i < static_cast<int>(c.places.size()); ++i) {
+            if (i != place && !PlaceTaken(c, i)) {
+                pts.push_back(OnCircle(c, c.places[static_cast<std::size_t>(i)], from.z));
+            }
+        }
+        pts.push_back(from);
+        if (walk < s.arriveUnits || SeeEachOther(pts, lineDeg)) {
+            spot.at = from;
+            spot.angleDeg = bearing;
+            spot.faceYawDeg = BearingDeg(from, c.centre);
+            c.members.push_back({id, bearing, from, place});
+            return spot;
+        }
+    }
+    if (walk > s.maxWalkUnits) {
+        spot.tooFar = true;
+        spot.at = from;
+        spot.walkUnits = walk;
+        return spot;
+    }
+    spot.at = at;
+    spot.angleDeg = placeDeg;
+    spot.faceYawDeg = BearingDeg(at, c.centre);
+    spot.walkUnits = walk;
+    spot.walk = true;
+    c.members.push_back({id, placeDeg, at, place});
+    return spot;
+}
+} // namespace
+
 CircleSpot JoinCircle(ConversationCircle& circle, int id, Vec3 const& from, bool first, CircleSettings const& s) {
     CircleSpot spot;
     for (ConversationCircle::Member const& m : circle.members) {
@@ -466,6 +659,9 @@ CircleSpot JoinCircle(ConversationCircle& circle, int id, Vec3 const& from, bool
             return spot;
         }
     }
+    if (circle.formation) {
+        return JoinFormation(circle, id, from, first, s);
+    }
     double const bearing = BearingDeg(circle.centre, from);
     double const fromPlayer = std::hypot(from.x - circle.player.x, from.y - circle.player.y);
     if ((first && (s.ownerAlwaysStays || fromPlayer <= s.ownerNearUnits)) || (!first && fromPlayer <= s.inRangeUnits)) {
@@ -474,7 +670,7 @@ CircleSpot JoinCircle(ConversationCircle& circle, int id, Vec3 const& from, bool
         spot.at = from;
         spot.angleDeg = bearing;
         spot.faceYawDeg = BearingDeg(from, circle.player);
-        circle.members.push_back({id, bearing});
+        circle.members.push_back({id, bearing, from, -1});
         return spot;
     }
     // The gap between two people on the rim, as an angle.
@@ -542,7 +738,7 @@ CircleSpot JoinCircle(ConversationCircle& circle, int id, Vec3 const& from, bool
         spot.at = from;
         spot.angleDeg = bearing;
         spot.faceYawDeg = BearingDeg(from, circle.centre);
-        circle.members.push_back({id, bearing});
+        circle.members.push_back({id, bearing, from, -1});
         return spot;
     }
     spot.at = at;
@@ -550,7 +746,7 @@ CircleSpot JoinCircle(ConversationCircle& circle, int id, Vec3 const& from, bool
     spot.faceYawDeg = BearingDeg(at, circle.centre);
     spot.walkUnits = walk;
     spot.walk = true;
-    circle.members.push_back({id, chosen});
+    circle.members.push_back({id, chosen, at, -1});
     return spot;
 }
 

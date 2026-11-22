@@ -256,5 +256,20 @@ reaching = [with_chest(record(2.0 + t, 'line', 0.05, [ahead(10)]), (-25.0, 0.0, 
                        grips=((-0.2, -0.3, -0.3 - 0.1 * t), (0.2, -0.3, -0.3))) for t in range(5)]
 check('authored-motion' not in rules(reaching), 'a reaching hand is no still stretch')
 
+# The formation (research/69 item 46, the owner's rule of 2026-11-22: everyone where everyone sees everyone): Kaidan between the
+# player and Anderson, two settled records running, is in-a-line; the same three in a triangle are not; a staged scene's line is
+# reported at severity 1; someone 9 m away is not of the group.
+lined = [record(t, 'line', 0.05, [person('Anderson', (300.0, 0.0), 10), person('Kaidan', (150.0, 10.0), 10, role='listener')])
+         for t in (4.0, 6.0, 8.0)]
+check('in-a-line' in rules(lined), 'three in a line are in-a-line')
+triangle = [record(t, 'line', 0.05, [person('Anderson', (300.0, 0.0), 10), person('Kaidan', (150.0, 150.0), 10, role='listener')])
+            for t in (4.0, 6.0, 8.0)]
+check('in-a-line' not in rules(triangle), f'a triangle is no line: {rules(triangle)}')
+staged_line = [dict(st, staged=True) for st in lined]
+check([f['severity'] for f in sa.findings(staged_line) if f['rule'] == 'in-a-line'] == [1], "a staged scene's line is severity 1")
+far_line = [record(t, 'line', 0.05, [person('Anderson', (300.0, 0.0), 10), person('Nihlus', (900.0, 0.0), 10, role='listener')])
+            for t in (4.0, 6.0, 8.0)]
+check('in-a-line' not in rules(far_line), 'someone 9 m away is not of the group')
+
 print(f"scene audit tests: {'ok' if not failures else f'{len(failures)} FAILED'}")
 sys.exit(1 if failures else 0)

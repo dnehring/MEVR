@@ -788,6 +788,95 @@ void TestFollowHead() {
     CHECK(cw::HeadFollowFor(false, false, false, 88.0, kStay) == cw::HeadFollow::Follow);
 }
 
+// The formation (the owner, 2026-11-22, item 4 of their headset notes: "we need to all be forming a type of triangle, octagon,
+// square, where we can all see each other in view ... instead of lines"; research/69 item 46).
+void TestFormation() {
+    cw::CircleSettings const s;
+    auto const join = [&](cw::ConversationCircle& c, std::vector<cw::Vec3> const& from) {
+        std::vector<cw::Vec3> at;
+        for (std::size_t i = 0; i < from.size(); ++i) {
+            cw::CircleSpot const spot = cw::JoinCircle(c, static_cast<int>(i) + 1, from[i], i == 0, s);
+            CHECK(!spot.tooFar);
+            at.push_back(spot.at);
+        }
+        return at;
+    };
+    auto const withPlayer = [](cw::Vec3 const& player, std::vector<cw::Vec3> at) {
+        at.insert(at.begin(), player);
+        return at;
+    };
+    cw::Vec3 const player{0.0, 0.0, 0.0};
+    // Lines are lines, a triangle is none.
+    CHECK(!cw::SeeEachOther({{0.0, 0.0, 0.0}, {150.0, 0.0, 0.0}, {300.0, 0.0, 0.0}}, 20.0));
+    CHECK(cw::SeeEachOther({{0.0, 0.0, 0.0}, {300.0, 0.0, 0.0}, {150.0, 150.0, 0.0}}, 20.0));
+    // Three in a line (the owner 3 m ahead, Kaidan between: Ashley's introduction) become a triangle with the player, who stays.
+    {
+        std::vector<cw::Vec3> const from{{300.0, 0.0, 0.0}, {150.0, 10.0, 0.0}};
+        cw::ConversationCircle c = cw::MakeFormation(player, from[0], {from[1]}, 3, s);
+        CHECK(c.formation && c.places.size() == 1 && Close(c.radius, 150.0));
+        std::vector<cw::Vec3> const at = join(c, from);
+        CHECK(Close(at[0].x, 300.0) && Close(at[0].y, 0.0));         // the owner stays
+        CHECK(Close(at[1].x, 150.0, 1.0) && Close(at[1].y, 150.0, 1.0));  // the third at the triangle's apex, on its own side (+Y)
+        CHECK(cw::SeeEachOther(withPlayer(player, at), cw::FormationLineDeg(3, s)));
+    }
+    // ... and one standing behind the owner, or right beside the player shoulder to shoulder, too.
+    for (cw::Vec3 const third : {cw::Vec3{450.0, -15.0, 0.0}, cw::Vec3{20.0, -60.0, 0.0}}) {
+        std::vector<cw::Vec3> const from{{300.0, 0.0, 0.0}, third};
+        cw::ConversationCircle c = cw::MakeFormation(player, from[0], {from[1]}, 3, s);
+        std::vector<cw::Vec3> const at = join(c, from);
+        CHECK(at[1].y < -100.0);  // its own side (-Y), off the line
+        CHECK(cw::SeeEachOther(withPlayer(player, at), cw::FormationLineDeg(3, s)));
+    }
+    // Someone in talking range who already makes a triangle stays where it stands.
+    {
+        std::vector<cw::Vec3> const from{{300.0, 0.0, 0.0}, {170.0, 190.0, 0.0}};
+        cw::ConversationCircle c = cw::MakeFormation(player, from[0], {from[1]}, 3, s);
+        std::vector<cw::Vec3> const at = join(c, from);
+        CHECK(Close(at[1].x, 170.0) && Close(at[1].y, 190.0));
+    }
+    // Four: a square, the player across from the owner, one on each side (both stood on the same side: shared out evenly).
+    {
+        std::vector<cw::Vec3> const from{{300.0, 0.0, 0.0}, {100.0, 5.0, 0.0}, {200.0, 8.0, 0.0}};
+        cw::ConversationCircle c = cw::MakeFormation(player, from[0], {from[1], from[2]}, 4, s);
+        CHECK(c.places.size() == 2);
+        std::vector<cw::Vec3> const at = join(c, from);
+        CHECK((at[1].y > 100.0 && at[2].y < -100.0) || (at[1].y < -100.0 && at[2].y > 100.0));
+        CHECK(cw::SeeEachOther(withPlayer(player, at), cw::FormationLineDeg(4, s)));
+    }
+    // Five in a line become a circle, nobody crossing (each takes the free place nearest its bearing), and nobody's place behind
+    // another's from the player's view.
+    {
+        std::vector<cw::Vec3> const from{{300.0, 0.0, 0.0}, {100.0, 0.0, 0.0}, {200.0, 0.0, 0.0}, {450.0, 0.0, 0.0}};
+        cw::ConversationCircle c = cw::MakeFormation(player, from[0], {from[1], from[2], from[3]}, 5, s);
+        CHECK(c.places.size() == 3);
+        std::vector<cw::Vec3> const at = join(c, from);
+        std::vector<cw::Vec3> const all = withPlayer(player, at);
+        CHECK(cw::SeeEachOther(all, cw::FormationLineDeg(5, s)));
+        for (std::size_t i = 1; i < all.size(); ++i) {
+            CHECK(Close(std::hypot(all[i].x - c.centre.x, all[i].y - c.centre.y), c.radius, 1.0));  // all on the ring
+            for (std::size_t j = i + 1; j < all.size(); ++j) {
+                double const bi = std::atan2(all[i].y, all[i].x) * 57.29577951308232;
+                double const bj = std::atan2(all[j].y, all[j].x) * 57.29577951308232;
+                CHECK(std::abs(std::remainder(bi - bj, 360.0)) >= cw::FormationLineDeg(5, s));  // nobody behind another
+            }
+        }
+    }
+    // Eight: a ring of eight, the owner close (1.2 m): the ring the circle's for eight, its centre on the side the people stand.
+    {
+        std::vector<cw::Vec3> from{{120.0, 0.0, 0.0}};
+        for (int i = 0; i < 6; ++i) {
+            from.push_back({40.0 * i, 40.0 + 30.0 * i, 0.0});
+        }
+        std::vector<cw::Vec3> const others(from.begin() + 1, from.end());
+        cw::ConversationCircle c = cw::MakeFormation(player, from[0], others, 8, s);
+        CHECK(c.places.size() == 6 && Close(c.radius, cw::CircleRadius(8, s)) && c.centre.y > 0.0);
+        std::vector<cw::Vec3> const at = join(c, from);
+        CHECK(cw::SeeEachOther(withPlayer(player, at), cw::FormationLineDeg(8, s)));
+    }
+    // The owner on the player: MakeCircle's circle.
+    CHECK(!cw::MakeFormation(player, {5.0, 0.0, 0.0}, {}, 3, s).formation);
+}
+
 // The conversational circle (research/69 "The conversational circle", the owner's design, 2026-11-11).
 void TestCircle() {
     cw::CircleSettings const s;
@@ -1365,6 +1454,7 @@ int RunConversationWorldTests() {
     TestSubtitlePoint();
     TestFollowHead();
     TestCircle();
+    TestFormation();
     TestMarkWalk();
     TestWalkStep();
     TestWalkAlong();

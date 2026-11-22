@@ -326,6 +326,7 @@ struct Settings {
     // turns it to at its own rate; game: BioPawn.RequestTurnInPlace; slide: an eased turn of ours. The first two fall back to
     // the eased turn where nothing comes of them.
     int turnWay = 2;                   // 0 desired, 1 game, 2 slide (the default: the other two turned nobody, 2026-11-10)
+    double remoteShotM = 30.0;          // the game's camera farther than this from Shepard and the player: a remote shot (item 46)
     bool setPiecesOnScreen = true;     // the scan's set pieces on the 3D screen, not in the world (worldSetPieces = screen | world)
     // The game's own camera at the player's place too, not only the main view (worldCamera). Off since 2026-11-10 (research/69
     // "The first shot"): the main view's build already feeds culling, streaming and the listener; what this was built for
@@ -530,6 +531,10 @@ void RefreshSettings() {
     s.circleSettings.inRangeUnits = number("worldCircleInRangeM", 3.5f, 0.0f, 20.0f) * kUnits;
     s.circleSettings.ownerAlwaysStays = number("worldCircleOwnerStays", 1.0f, 0.0f, 1.0f) != 0.0f;
     s.circleSettings.regather = number("worldCircleRegather", 0.0f, 0.0f, 1.0f) != 0.0f;
+    // The formation (the owner, 2026-11-22: everyone where everyone sees everyone, never a line; research/69 item 46).
+    s.remoteShotM = number("worldRemoteShotM", 30.0f, 5.0f, 1000.0f);
+    s.circleSettings.formation = number("worldCircleFormation", 1.0f, 0.0f, 1.0f) != 0.0f;
+    s.circleSettings.lineDeg = number("worldCircleLineDeg", 20.0f, 1.0f, 60.0f);
     s.lookahead = static_cast<int>(number("worldCircleLookahead", 4.0f, 0.0f, 12.0f));
     s.squadGather = number("worldSquadGather", 1.0f, 0.0f, 1.0f) != 0.0f;  // on since 2026-11-12 (held by the HOLD formation)
     s.squadGatherSideM = number("worldSquadGatherSideM", s.squadGatherSideM, 0.5f, 5.0f);
@@ -1208,6 +1213,7 @@ struct Convo {
     int circleRegathers = 0;
     int circleEarly = 0;        // walks begun by the look ahead (before the walker's line)
     int circleStill = 0;        // engaged people who can't walk (not on the ground, seated): left where they are
+    int circleUnlined = 0;      // people within talking range who stood in a line and took their place in the formation
     cw::DialogGraph graph;      // the conversation's lines, read once (the look ahead)
     bool graphRead = false;
     bool squadGathered = false; // the squad's formation asked for (once a conversation)
@@ -3427,13 +3433,33 @@ void StepCircle(ue3::Object* pawn, ue3::Object* speakerNow, ue3::Object* listene
         if (anchorSt == gStay.end()) {
             return;  // not seen in a tick of ours yet
         }
-        gC.circle = cw::MakeCircle(player, {anchorSt->place.x, anchorSt->place.y, anchorSt->place.z}, CirclePeople(), cs);
+        cw::Vec3 const anchorAt{anchorSt->place.x, anchorSt->place.y, anchorSt->place.z};
+        if (cs.formation) {
+            // The formation (the owner, 2026-11-22: "a type of triangle, octagon, square, where we can all see each other"): the
+            // ring through the player and the owner, the others' places on it, its centre on the side they stand.
+            std::vector<cw::Vec3> others;
+            for (Tracked const& t : gC.actors) {
+                if (t.actor == nullptr || t.actor == anchor || t.actor == playerPawn || t.actor == pawn || !ue3::runtime::IsAlive(t.actor) ||
+                    gActorHidden.ReadBool(t.actor).value_or(false) ||
+                    std::find(gC.squadOnly.begin(), gC.squadOnly.end(), t.actor) != gC.squadOnly.end()) {
+                    continue;
+                }
+                if (auto const st = stayOf(t.actor); st != gStay.end()) {
+                    others.push_back({st->place.x, st->place.y, st->place.z});
+                }
+            }
+            gC.circle = cw::MakeFormation(player, anchorAt, others, CirclePeople(), cs);
+        } else {
+            gC.circle = cw::MakeCircle(player, anchorAt, CirclePeople(), cs);
+        }
         gC.regather = {};
-        cw::JoinCircle(gC.circle, CircleId(anchor), {anchorSt->place.x, anchorSt->place.y, anchorSt->place.z}, true, cs);
+        cw::JoinCircle(gC.circle, CircleId(anchor), anchorAt, true, cs);
         ++gC.circleJoined;
-        log::Info("convo: circle: formed round you toward {} ({:.1f} m away, who stays where it is) at {:.1f} s: {} places, {:.1f} m across",
+        log::Info("convo: circle: formed round you toward {} ({:.1f} m away, who stays where it is) at {:.1f} s: {} places, {:.1f} m across{}",
             anchorSt->name, std::hypot(anchorSt->place.x - player.x, anchorSt->place.y - player.y) / kUnitsPerMeter, Seconds(),
-            gC.circle.people, 2.0 * gC.circle.radius / kUnitsPerMeter);
+            gC.circle.people, 2.0 * gC.circle.radius / kUnitsPerMeter,
+            gC.circle.formation ? std::format(" (a formation through you and {}: {})", anchorSt->name, cw::FormationName(gC.circle.people))
+                                : std::string());
     }
     // Who joins now: whoever speaks or is spoken to, and whoever will within the lines read ahead (they set off early, so they
     // are near by their line).
@@ -3489,8 +3515,14 @@ void StepCircle(ue3::Object* pawn, ue3::Object* speakerNow, ue3::Object* listene
         if (!spot.walk || st->tracked || authored_moment::TrackMoves(a)) {
             log::Info("convo: circle: {} {} and joins where it stands ({:.1f} m from you{})", st->name, w.why,
                 std::hypot(st->place.x - player.x, st->place.y - player.y) / kUnitsPerMeter,
-                st->tracked || authored_moment::TrackMoves(a) ? ", an authored walk moves it" : "");
+                st->tracked || authored_moment::TrackMoves(a) ? ", an authored walk moves it"
+                : gC.circle.formation ? ", in view of everyone" : "");
             continue;
+        }
+        if (gC.circle.formation && std::hypot(st->place.x - player.x, st->place.y - player.y) <= cs.inRangeUnits) {
+            ++gC.circleUnlined;
+            log::Info("convo: circle: {} stands within talking range but in a line with others seen from someone: it takes its place "
+                      "in the formation", st->name);
         }
         if (w.early) {
             ++gC.circleEarly;
@@ -5793,7 +5825,7 @@ void End(char const* why) {
               "\"lookMaxDeg\": {:.0f}, \"headShortDeg\": {:.0f}, \"facingsEased\": {}, \"looksSet\": {}, \"glances\": {}, \"heardOnly\": {}, "
               "\"looksGame\": {}, \"turnsHome\": {}, \"reaches\": {}, \"looksRefused\": {}, \"voicesPlaced\": {}, \"voicesFar\": {}, "
               "\"staged\": {}, \"circleJoined\": {}, \"circleWalked\": {}, \"circleOut\": {}, \"circleRegathers\": {}, "
-              "\"circleEarly\": {}, \"circleStill\": {}, \"squadWalked\": {}, \"squadPutBack\": {}, \"squadPlaced\": {}, "
+              "\"circleEarly\": {}, \"circleStill\": {}, \"circleUnlined\": {}, \"squadWalked\": {}, \"squadPutBack\": {}, \"squadPlaced\": {}, "
               "\"squadHeld\": {}, \"eyesSwapped\": {}, \"eyesRefused\": {}, \"facingsToEyes\": {}, \"relocated\": {}, \"turnedDeg\": {:.0f}, "
               "\"audit\": {}, "
               "\"entries\": [{}]}}",
@@ -5806,7 +5838,7 @@ void End(char const* why) {
         gC.autoScreened ? "true" : "false", gC.world ? cw::Name(gC.opening) : "-", gC.markM, gC.cut, gC.trackWalks, gC.trackHeld, gC.yielded, gC.guidedUnits / kUnitsPerMeter, gC.walkInWay, gC.arrived ? "true" : "false",
         gC.bodyTurns, gC.gameTurns, gC.turnsSlid, gC.facingsHeld, gC.wheelSticks, gC.reachSamples, gC.reachMaxBody, gC.reachWorstHead, gC.facingsEased, gC.looksSet, gC.glances, gC.heardOnly, gC.looksGame, gC.turnsHome, gC.reaches, gC.looksRefused, gC.voicesPlaced, gC.voicesFar,
         gC.staged ? "true" : "false", gC.circleJoined, gC.circleWalked, gC.circleOut, gC.circleRegathers,
-        gC.circleEarly, gC.circleStill, gC.squadWalked, gC.squadPutBack, gC.squadPlaced, gC.squadHeld, gC.eyesSwapped, gC.eyesRefused, gC.facingsToEyes, gC.relocated, gC.turnedDeg,
+        gC.circleEarly, gC.circleStill, gC.circleUnlined, gC.squadWalked, gC.squadPutBack, gC.squadPlaced, gC.squadHeld, gC.eyesSwapped, gC.eyesRefused, gC.facingsToEyes, gC.relocated, gC.turnedDeg,
         gC.world ? AuditJson() : std::string("null"),
         entryPath);
     gCutBase += gC.cut;
@@ -6023,6 +6055,12 @@ struct MomentView {
     std::string matinee;             // its matinee once named (authored_moment forgets it when the track ends)
     std::string trackPath;           // its move track's whole path once named (cw::IsCuratedWalk)
     int blackFollowed = 0;           // the script's moves of him under the game's fade to black the view went with (worldBlackMoves)
+    // The game's own camera (the director's) against Shepard and the player (research/69 item 46): the farthest it filmed from
+    // both, and how long it has stood farther than worldRemoteShotM from both (a shot of somewhere else: the comm room's
+    // transmission, its footage filmed elsewhere while the scene's people are parked at the level's origin).
+    double cameraFarM = 0.0;
+    double remoteS = 0.0;
+    int remoteShots = 0;
 };
 MomentView gMoment;
 
@@ -6382,8 +6420,10 @@ void EndMomentView(Link const& link, char const* why, bool stopWorld) {
         why, static_cast<double>(GetTickCount64() - gMoment.startMs) / 1000.0, gC.movedUnits / kUnitsPerMeter,
         gMoment.carriedUnits / kUnitsPerMeter, gMoment.putBack, gMoment.arrivals, gMoment.cuts);
     log::Info("moment: view summary {{\"seconds\": {:.1f}, \"walkedM\": {:.2f}, \"carriedM\": {:.2f}, \"sameSpace\": {}, \"arrivals\": {}, \"dips\": {}, "
-              "\"rideM\": {:.2f}, \"blackFollowed\": {}, \"why\": \"{}\"}}", static_cast<double>(GetTickCount64() - gMoment.startMs) / 1000.0, gC.movedUnits / kUnitsPerMeter,
-        gMoment.carriedUnits / kUnitsPerMeter, gMoment.putBack, gMoment.arrivals, gMoment.cuts, gMoment.rideUnits / kUnitsPerMeter, gMoment.blackFollowed, why);
+              "\"rideM\": {:.2f}, \"blackFollowed\": {}, \"cameraFarM\": {:.1f}, \"remoteShots\": {}, \"why\": \"{}\"}}",
+        static_cast<double>(GetTickCount64() - gMoment.startMs) / 1000.0, gC.movedUnits / kUnitsPerMeter,
+        gMoment.carriedUnits / kUnitsPerMeter, gMoment.putBack, gMoment.arrivals, gMoment.cuts, gMoment.rideUnits / kUnitsPerMeter, gMoment.blackFollowed,
+        gMoment.cameraFarM, gMoment.remoteShots, why);
     if ((gSettings.stances || gStancesOverride.value_or(false)) && gC.stanceBegin) {
         log::Info("moment: {}", WriteStance("moment-end"));
     }
@@ -6841,6 +6881,32 @@ void StepSeatFollow(ue3::Object* pawn, double dt) {
 }
 
 // True while the moment's view is up this tick (the caller returns).
+// The game's own camera in a held moment, measured (research/69 item 46): its distance from Shepard's pawn and from the player's
+// drawn eyes; past worldRemoteShotM from both for 0.3 s it films somewhere the player is not (a remote shot), logged once a shot.
+void StepRemoteShot(ue3::Object* pawn, std::uint64_t now, double deltaSeconds) {
+    if (gPov.ms == 0 || now - gPov.ms > 250) {
+        return;
+    }
+    ik::Vec3 const camera = V(gPov.lastLocation);
+    auto const at = player::Location(pawn);
+    double const toShepard = at ? Dist(camera, V(*at)) / kUnitsPerMeter : 0.0;
+    double const toPlayer = Dist(camera, PlayerEyes()) / kUnitsPerMeter;
+    double const closest = std::min(toShepard, toPlayer);
+    gMoment.cameraFarM = std::max(gMoment.cameraFarM, closest);
+    if (closest <= gSettings.remoteShotM) {
+        gMoment.remoteS = 0.0;
+        return;
+    }
+    bool const was = gMoment.remoteS >= 0.3;
+    gMoment.remoteS += std::max(0.0, deltaSeconds);
+    if (!was && gMoment.remoteS >= 0.3) {
+        ++gMoment.remoteShots;
+        log::Info("moment: the game's camera films a place {:.1f} m from Shepard and {:.1f} m from the player (past {:.0f} m from both "
+                  "for 0.3 s): a remote shot ({})", toShepard, toPlayer, gSettings.remoteShotM,
+            gMoment.matinee.empty() ? authored_moment::PlayerTrackPath() : gMoment.matinee);
+    }
+}
+
 bool TickMoment(Link const& link, ue3::Object* pawn, std::optional<std::uint8_t> mode, double deltaSeconds) {
     std::uint64_t const now = GetTickCount64();
     bool const cinematic = mode && *mode == 6;
@@ -7036,6 +7102,7 @@ bool TickMoment(Link const& link, ue3::Object* pawn, std::optional<std::uint8_t>
             }
         }
     }
+    StepRemoteShot(pawn, now, deltaSeconds);
     // A withheld track: where it has him is where the script has him. While it runs he walks as he likes; when it lets him
     // go (the matinee is over) and the script has not said otherwise, that place is where he is wanted, as after a teleport:
     // what follows may count on him being there (a door closed behind him, a trigger he was carried through).
@@ -7505,12 +7572,19 @@ std::string WriteStance(std::string const& tag) {
         std::string members;
         for (cw::ConversationCircle::Member const& m : gC.circle.members) {
             double const a = m.angleDeg / kRadToDeg;
-            ik::Vec3 const at{gC.circle.centre.x + std::cos(a) * gC.circle.radius, gC.circle.centre.y + std::sin(a) * gC.circle.radius, gC.circle.centre.z};
+            ik::Vec3 const at = gC.circle.formation ? ik::Vec3{m.at.x, m.at.y, m.at.z}
+                : ik::Vec3{gC.circle.centre.x + std::cos(a) * gC.circle.radius, gC.circle.centre.y + std::sin(a) * gC.circle.radius, gC.circle.centre.z};
             ue3::Object* const actor = m.id < static_cast<int>(gC.circleActors.size()) ? gC.circleActors[m.id] : nullptr;
             members += std::format("{}{{\"name\": \"{}\", \"at\": {}}}", members.empty() ? "" : ", ", JsonText(DisplayName(actor)), P3(at));
         }
-        circle = std::format("{{\"centre\": {}, \"radius\": {:.0f}, \"people\": {}, \"members\": [{}]}}",
-            P3({gC.circle.centre.x, gC.circle.centre.y, gC.circle.centre.z}), gC.circle.radius, gC.circle.people, members);
+        std::string places;
+        for (double const deg : gC.circle.places) {
+            cw::Vec3 const p = cw::FormationPlace(gC.circle, deg, gC.circle.centre.z);
+            places += std::format("{}{}", places.empty() ? "" : ", ", P3({p.x, p.y, p.z}));
+        }
+        circle = std::format("{{\"centre\": {}, \"radius\": {:.0f}, \"people\": {}, \"formation\": {}, \"places\": [{}], \"members\": [{}]}}",
+            P3({gC.circle.centre.x, gC.circle.centre.y, gC.circle.centre.z}), gC.circle.radius, gC.circle.people,
+            gC.circle.formation ? "true" : "false", places, members);
     }
     Ahead const ahead = moment ? Ahead{} : MovementAhead(pawn);
     std::string aheadNow, aheadLater;

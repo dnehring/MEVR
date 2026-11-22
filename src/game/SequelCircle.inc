@@ -56,6 +56,8 @@ void ReadCircleSettings() {
     c.s.staggerSeconds = number(L"worldCircleStaggerS", 0.6, 0.0, 10.0);
     c.s.inRangeUnits = number(L"worldCircleInRangeM", 3.5, 0.0, 20.0) * 100.0;
     c.s.ownerAlwaysStays = number(L"worldCircleOwnerStays", 1.0, 0.0, 1.0) != 0.0;
+    c.s.formation = number(L"worldCircleFormation", 1.0, 0.0, 1.0) != 0.0;  // ME1's (research/69 item 46)
+    c.s.lineDeg = number(L"worldCircleLineDeg", 20.0, 1.0, 60.0);
     c.s.regather = false;  // ME1's default (worldCircleRegather 0 since the owner's second design): not built on the sequels
     c.lookahead = static_cast<int>(number(L"worldCircleLookahead", 4.0, 0.0, 12.0));
     c.squad = number(L"worldSquadGather", 1.0, 0.0, 1.0) != 0.0;
@@ -584,16 +586,27 @@ void StepCircle(ue3::Object* controller, ue3::Object* pawn, std::uint64_t now) {
         auto const anchorAt = anchor != nullptr && ue3::runtime::IsAlive(anchor) ? player::Location(anchor) : std::nullopt;
         if (!anchorAt) return;
         int count = 1;  // the player's place
+        std::vector<cw::Vec3> others;  // where the rest stand: the formation's centre on their side
         for (ue3::Object* const p : people) {
-            if (p != nullptr && ue3::runtime::IsAlive(p) && !gActorHiddenRead.ReadBool(p).value_or(false)) ++count;
+            if (p != nullptr && ue3::runtime::IsAlive(p) && !gActorHiddenRead.ReadBool(p).value_or(false)) {
+                ++count;
+                if (p != anchor && p != pawn) {
+                    if (auto const at = player::Location(p)) others.push_back({at->x, at->y, at->z});
+                }
+            }
         }
-        gCircle.circle = cw::MakeCircle(player, {anchorAt->x, anchorAt->y, anchorAt->z}, std::max(2, count), cs);
+        // ME1's formation (research/69 item 46): the ring through the player and the owner, where everyone sees everyone.
+        cw::Vec3 const anchorPlace{anchorAt->x, anchorAt->y, anchorAt->z};
+        gCircle.circle = cs.formation ? cw::MakeFormation(player, anchorPlace, others, std::max(2, count), cs)
+                                      : cw::MakeCircle(player, anchorPlace, std::max(2, count), cs);
         cw::JoinCircle(gCircle.circle, CircleId(anchor), {anchorAt->x, anchorAt->y, anchorAt->z}, !gCircleOwnerWalksTest, cs);
         ++gCircle.joined;
         log::Info("conversation world: circle: conversation {}: formed round you toward {} ({:.1f} m away, {}) at {:.1f} s: {} places, "
-                  "{:.1f} m across", gC.serial, DisplayName(anchor, pawn), std::hypot(anchorAt->x - player.x, anchorAt->y - player.y) / 100.0,
+                  "{:.1f} m across{}", gC.serial, DisplayName(anchor, pawn), std::hypot(anchorAt->x - player.x, anchorAt->y - player.y) / 100.0,
             gCircleOwnerWalksTest ? "the broken run: it walks too" : "who stays where it is",
-            static_cast<double>(now - gC.startMs) / 1000.0, gCircle.circle.people, 2.0 * gCircle.circle.radius / 100.0);
+            static_cast<double>(now - gC.startMs) / 1000.0, gCircle.circle.people, 2.0 * gCircle.circle.radius / 100.0,
+            gCircle.circle.formation ? std::format(" (a formation through you and the owner: {})", cw::FormationName(gCircle.circle.people))
+                                     : std::string());
         if (gCircleOwnerWalksTest) {
             // The broken run (owner-walked must catch it): the owner, who stays by the rule, walks 2 m to its side instead.
             double const dx = anchorAt->x - player.x, dy = anchorAt->y - player.y, len = std::max(1.0, std::hypot(dx, dy));

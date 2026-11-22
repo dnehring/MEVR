@@ -56,6 +56,11 @@ RULES = {
     # hand to his face (its weight all the face's) but what it holds stands away from the mouth drawn at the player's eyes.
     'prop-off-mouth': (3, "the scene brings a hand to Shepard's face, but what it holds stands away from his drawn mouth"),
     'owner-walked': (2, "the conversation's owner walked off its place into the circle (the one the player talks to stays)"),
+    # The formation (the owner, 2026-11-22: "we need to all be forming a type of triangle, octagon, square, where we can all see each
+    # other in view ... instead of lines"; research/69 item 46): the player and the conversation's people within LINE_NEAR_M of the
+    # eyes, seen from any of them, two others within line_deg of each other's bearing (one behind or right beside the other), in two
+    # settled records running. A staged scene's marks are its own (severity 1: reported, research/69 item 46 lists them).
+    'in-a-line': (2, "the player and the conversation's people stand in a line: someone can't see another"),
     # The owner's rule (2026-11-20; research/76 section 3.4): with the player's head and hands still (the controllers' grips in the
     # head's axes within STILL_GRIP_M across the stretch), Shepard's drawn chest moved against his drawn head: an animation of his
     # plays on the body the player is (records since 2026-11-21: `player.hands.chestInHead`, `gripsInHead`).
@@ -238,6 +243,50 @@ def bearing_off(st, p):
     return abs((b - facing + 180) % 360 - 180)
 
 
+LINE_NEAR_M = 6.0      # the conversation's people this near the eyes are its group
+LINE_DEG = 20.0        # core/vr/ConversationWorld's CircleSettings::lineDeg
+
+
+def line_deg(people):
+    """core/vr/ConversationWorld's FormationLineDeg."""
+    return max(1.0, min(LINE_DEG, 0.8 * 180.0 / max(3, people)))
+
+
+def in_a_line(points):
+    """core/vr/ConversationWorld's SeeEachOther, the other way round: (viewer, a, b) indices of the first three in a line, or None."""
+    deg = line_deg(len(points))
+    for v, pv in enumerate(points):
+        for i, pi in enumerate(points):
+            if i == v or math.dist(pi[:2], pv[:2]) < 1.0:
+                continue
+            for j in range(i + 1, len(points)):
+                pj = points[j]
+                if j == v or math.dist(pj[:2], pv[:2]) < 1.0:
+                    continue
+                bi = math.degrees(math.atan2(pi[1] - pv[1], pi[0] - pv[0]))
+                bj = math.degrees(math.atan2(pj[1] - pv[1], pj[0] - pv[0]))
+                if abs((bi - bj + 180.0) % 360.0 - 180.0) < deg:
+                    return v, i, j
+    return None
+
+
+def group_line(st):
+    """The record's group (the eyes first, then the conversation's people near them) and its first three in a line, or None."""
+    eyes = st['player'].get('eyes')
+    if not eyes:
+        return None
+    names, points = ['you'], [eyes]
+    for p in st['people']:
+        if p.get('shepard') or p.get('hidden') or not p.get('at') or math.dist(p['at'][:2], eyes[:2]) > LINE_NEAR_M * 100:
+            continue
+        names.append(p['name'])
+        points.append(p['at'])
+    if len(points) < 3:
+        return None
+    hit = in_a_line(points)
+    return (names, hit) if hit else None
+
+
 def settled_flags(records):
     """For each record: whether the scene has settled (SETTLE_S after its start or its last dip)."""
     out, since = [], None
@@ -269,7 +318,7 @@ def findings(records):
 
     def add(rule, st, who, detail):
         sev, what = RULES[rule]
-        if rule in ('face-off-you', 'speaker-behind') and staged:
+        if rule in ('face-off-you', 'speaker-behind', 'in-a-line') and staged:
             sev = 1  # a staged scene's facings and marks are its own (the re-face rule leaves them): Udina beside the player, facing
             # the Council; Ashley speaking from 140 degrees behind at Kirrahe's camp (her mark)
         if not any(f['rule'] == rule and f['who'] == who for f in out):
@@ -280,6 +329,7 @@ def findings(records):
     behind_run = {}
     gap_records = []
     hands_run = 0
+    line_run = 0
     for st, ok in zip(records, settled):
         off = hands_off(st)
         hands_run = hands_run + 1 if ok and off is not None and off >= HANDS_OFF_M else 0
@@ -325,6 +375,12 @@ def findings(records):
                 add('too-close', st, p['name'], f"{math.dist(p['at'][:2], e[:2]) / 100:.2f} m from the eyes")
             if p.get('squad') and st.get('tag') in ('opening', 'settled', 'end') and bearing_off(st, p) > SQUAD_BEHIND_DEG:
                 add('squad-behind', st, p['name'], f"{bearing_off(st, p):.0f} deg from where the player faces")
+        line = group_line(st) if ok and not moment and st.get('tag') != 'end' else None
+        line_run = line_run + 1 if line else 0
+        if line_run >= 2:
+            names, (v, a, b) = line
+            add('in-a-line', st, names[a] if a else names[b], f"seen from {names[v]}, {names[a]} and {names[b]} stand within "
+                f"{line_deg(len(names)):.0f} deg of each other")
         if ok and judges_gap(st, moment) and gap is not None and gap >= BODY_AWAY_M:
             gap_records.append((st, gap))
         walk = st.get('walkAlong') or {}
