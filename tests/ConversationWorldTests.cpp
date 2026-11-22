@@ -875,6 +875,34 @@ void TestFormation() {
     }
     // The owner on the player: MakeCircle's circle.
     CHECK(!cw::MakeFormation(player, {5.0, 0.0, 0.0}, {}, 3, s).formation);
+    // Ashley's introduction (2026-11-22): the owner 6 m ahead, two squadmates following 4 m behind the player, one each side. By
+    // the least walking in all (FreePlaces, AssignSpots, JoinCirclePlace) each takes the place on its own side: nobody crosses.
+    {
+        std::vector<cw::Vec3> const squad{{-390.0, 130.0, 0.0}, {-390.0, -130.0, 0.0}};
+        cw::ConversationCircle c = cw::MakeFormation(player, {600.0, 0.0, 0.0}, squad, 4, s);
+        cw::JoinCircle(c, 1, {600.0, 0.0, 0.0}, true, s);
+        std::vector<int> const free = cw::FreePlaces(c);
+        CHECK(free.size() == 2);
+        std::vector<cw::FormationSpot> spots;
+        for (int const p : free) {
+            spots.push_back({cw::FormationPlace(c, c.places[static_cast<std::size_t>(p)], 0.0), 0.0, 0.0});
+        }
+        std::vector<int> const pick = cw::AssignSpots(squad, spots);
+        CHECK(pick.size() == 2);
+        if (pick.size() == 2) {
+            cw::CircleSpot const left = cw::JoinCirclePlace(c, 2, squad[0], free[static_cast<std::size_t>(pick[0])], s);
+            cw::CircleSpot const right = cw::JoinCirclePlace(c, 3, squad[1], free[static_cast<std::size_t>(pick[1])], s);
+            CHECK(left.walk && left.at.y > 200.0 && right.walk && right.at.y < -200.0);
+            std::vector<cw::Vec3> all{player, {600.0, 0.0, 0.0}, left.at, right.at};
+            CHECK(cw::SeeEachOther(all, cw::FormationLineDeg(4, s)));
+        }
+    }
+    // More spots than people: the two nearest of three.
+    {
+        std::vector<cw::FormationSpot> const three{{{0.0, 500.0, 0.0}, 0.0, 0.0}, {{100.0, 0.0, 0.0}, 0.0, 0.0}, {{-100.0, 0.0, 0.0}, 0.0, 0.0}};
+        std::vector<int> const pick = cw::AssignSpots({{110.0, 10.0, 0.0}, {-90.0, -10.0, 0.0}}, three);
+        CHECK(pick.size() == 2 && pick[0] == 1 && pick[1] == 2);
+    }
 }
 
 // The conversational circle (research/69 "The conversational circle", the owner's design, 2026-11-11).

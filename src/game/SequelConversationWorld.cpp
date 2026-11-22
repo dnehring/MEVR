@@ -159,6 +159,9 @@ struct Settings {
     // ME1's worldBlackMoves (research/69 item 41; the owner, 2026-11-16, on all three games): the game's fade to black moves the
     // player with Shepard to where the scene wants him, curated walks excepted (worldCuratedWalks, cw::IsCuratedWalk).
     bool blackMoves = true;
+    // ME1's remote shot (research/69 item 46): a cutscene that parks Shepard at the world's origin films elsewhere: the 3D screen,
+    // the player's place kept (worldRemoteShots = screen | follow).
+    bool remoteScreen = false;
     std::string curated;
     bool dofOff = true;          // [Cinematics] worldDof = 0 keeps it: the conversation's depth of field blurs the room
     bool nearPlane = true;       // [Cinematics] worldNearPlane (ME1's key): the on-foot near plane kept through the director's shots
@@ -457,6 +460,11 @@ void RefreshSettings() {
     gSettings.dofOff = vr::settings_file::Int(L"Cinematics", L"worldDof", 0, path.c_str()) == 0;
     gSettings.nearPlane = vr::settings_file::Int(L"Cinematics", L"worldNearPlane", 1, path.c_str()) != 0;
     gSettings.blackMoves = vr::settings_file::Int(L"Cinematics", L"worldBlackMoves", 1, path.c_str()) != 0;
+    {
+        wchar_t remote[16] = {};
+        vr::settings_file::String(L"Cinematics", L"worldRemoteShots", L"follow", remote, static_cast<DWORD>(std::size(remote)), path.c_str());
+        gSettings.remoteScreen = std::wstring_view(remote) != L"follow";
+    }
     gSettings.lookEyes = vr::settings_file::Int(L"Cinematics", L"worldLookEyes", 1, path.c_str()) != 0;
     gCameraFile = vr::settings_file::Int(L"Cinematics", L"worldCamera", 0, path.c_str()) != 0;
     gSettings.stances = vr::settings_file::Int(L"Cinematics", L"worldStances", 0, path.c_str()) != 0;
@@ -1973,6 +1981,7 @@ unsigned gMomentsHeld = 0;
 unsigned gMomentsNoTrack = 0;
 unsigned gMomentsHidden = 0;
 unsigned gMomentsNotFromView = 0;
+unsigned gMomentsRemote = 0;  // remote shots sent to the 3D screen (ME1's DeclineRemote)
 
 bool HideShepard(ue3::Object* pawn, bool hide) {
     ue3::Function* const function = gSetHidden.Get();
@@ -2392,6 +2401,21 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
             double const jump = Distance(*at, *gM.lastAt);
             // ME2's ANIMCUTSCENEs park his pawn at the world's origin for the cutscene (section 6.2): never a place to go.
             bool const parked = std::abs(at->x) + std::abs(at->y) + std::abs(at->z) < 1.0f;
+            if (parked && gSettings.remoteScreen && !gM.provisional) {
+                // ME1's remote shot (research/69 item 46): the 3D screen until the cutscene ends; what follows opens from the place
+                // the player stood, never from his parked pawn's.
+                Foot const feet{true, gM.feet, now};
+                FootPov const pov{true, ue3::Vector{gM.feet.x + gM.eyeOffset.x, gM.feet.y + gM.eyeOffset.y, gM.feet.z + gM.eyeOffset.z},
+                    gM.facing, gM.fov};
+                ++gMomentsRemote;
+                log::Info("conversation world: moment {}: the script parked Shepard at the world's origin ({:.0f} m from the player): a "
+                          "remote shot, on the 3D screen until the cutscene ends; the player's place kept", gM.serial, jump / 100.0);
+                gM.declined = true;
+                EndMoment(link, "a remote shot", true);
+                gFoot = feet;
+                gFootPov = pov;
+                return false;
+            }
             if (black && !parked) {
                 ue3::Vector const offset{gM.feet.x - gM.lastAt->x, gM.feet.y - gM.lastAt->y, 0.0f};
                 double turn = 0.0;
@@ -3320,14 +3344,15 @@ std::string Console(std::string_view args) {
                        "({} writes); source hooks: placement {} ({} calls, {} withheld), move track {} ({} calls, {} withheld); this "
                        "session: {} conversations with no place for the player on the 3D screen ({} by the presence rules at the "
                        "opening), {} where someone acts on Shepard; moments {} held, {} without a "
-                       "track of Shepard's, {} with his pawn hidden, {} not from the player's view, {} where someone acts on him{}; now: "
+                       "track of Shepard's, {} with his pawn hidden, {} not from the player's view, {} where someone acts on him, {} remote shots on "
+                       "the 3D screen{}; now: "
                        "{}; last: {}",
         WorldWanted() ? "on" : "off", gOverride < 0 ? "[Cinematics] conversations" : "this session's override",
         gSettings.stay ? "on" : "off", gSettings.nearPlane ? "on" : "off", gNearWrites,
         engine::conversation_hooks::Installed() ? "in" : "not in", hooks.placements, hooks.kept,
         engine::conversation_hooks::MoveTrackInstalled() ? "in" : "not in", hooks.trackMoves, hooks.trackKept,
         gNoPlaceScreens + gPresenceScreens, gPresenceScreens, gActedOnConversations,
-        gMomentsHeld, gMomentsNoTrack, gMomentsHidden, gMomentsNotFromView, gActedOnMoments,
+        gMomentsHeld, gMomentsNoTrack, gMomentsHidden, gMomentsNotFromView, gActedOnMoments, gMomentsRemote,
         gM.on ? std::format(" (moment {} {}, {:.2f} m walked)", gM.serial, gM.provisional ? "waiting for a track" : "held",
                     gM.walkedUnits / 100.0)
               : std::string(),

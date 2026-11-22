@@ -491,10 +491,11 @@ bool FormSequelCircle(ue3::Object* pawn, ue3::Object* conversation, cw::Vec3 con
     }
     for (ue3::Object* const p : everyone) {
         if (p != nullptr && ue3::runtime::IsAlive(p) && !gActorHiddenRead.ReadBool(p).value_or(false)) {
+            auto const at = player::Location(p);
+            // (ME1's: one farther than a walk stays out of the formation, no place kept for it)
+            if (cs.formation && p != anchor && (!at || std::hypot(at->x - player.x, at->y - player.y) > cs.maxWalkUnits)) continue;
             ++count;
-            if (p != anchor && p != pawn) {
-                if (auto const at = player::Location(p)) others.push_back({at->x, at->y, at->z});
-            }
+            if (p != anchor && p != pawn && at) others.push_back({at->x, at->y, at->z});
         }
     }
     // ME1's formation (research/69 item 46): the ring through the player and the owner, where everyone sees everyone.
@@ -566,14 +567,22 @@ void GatherSquad(ue3::Object* pawn, ue3::Object* conversation, cw::Vec3 const& p
         gCircle.circle.formation) {
         std::vector<cw::FormationSpot> ring;
         assigned.clear();
+        std::vector<int> const free = cw::FreePlaces(gCircle.circle);  // ME1's: the least walking in all (cw::AssignSpots)
+        std::vector<cw::FormationSpot> freeSpots;
+        for (int const place : free) {
+            freeSpots.push_back({cw::FormationPlace(gCircle.circle, gCircle.circle.places[static_cast<std::size_t>(place)], gCircle.circle.centre.z),
+                0.0, 0.0});
+        }
+        std::vector<int> const byWalk = freeSpots.empty() ? std::vector<int>{} : cw::AssignSpots(from, freeSpots);
         for (std::size_t i = 0; i < members.size(); ++i) {
+            int const place = i < byWalk.size() && byWalk[i] >= 0 ? free[static_cast<std::size_t>(byWalk[i])] : -1;
             cw::ConversationCircle trial = gCircle.circle;
-            cw::CircleSpot const preview = cw::JoinCircle(trial, CircleId(members[i]), from[i], false, gCircleSettings.s);
+            cw::CircleSpot const preview = cw::JoinCirclePlace(trial, CircleId(members[i]), from[i], place, gCircleSettings.s);
             if (preview.already || preview.tooFar) {
                 assigned.push_back(-1);
                 continue;
             }
-            cw::CircleSpot const spot = cw::JoinCircle(gCircle.circle, CircleId(members[i]), from[i], false, gCircleSettings.s);
+            cw::CircleSpot const spot = cw::JoinCirclePlace(gCircle.circle, CircleId(members[i]), from[i], place, gCircleSettings.s);
             ++gCircle.joined;
             ring.push_back({spot.at, spot.faceYawDeg, i < spots.size() ? spots[i].delaySeconds : 0.5 + 0.9 * static_cast<double>(i)});
             assigned.push_back(static_cast<int>(ring.size()) - 1);

@@ -445,6 +445,12 @@ Vec3 FormationPlace(ConversationCircle const& c, double angleDeg, double z);
 // own; someone within inRangeUnits of the player joins where it stands only if everyone then sees everyone (the player, those
 // who joined, it, and the places still free), else it takes the free place nearest its bearing (a line becomes the shape).
 CircleSpot JoinCircle(ConversationCircle& circle, int id, Vec3 const& from, bool first, CircleSettings const& s);
+// A formation's places nobody has taken yet (indices into `places`).
+std::vector<int> FreePlaces(ConversationCircle const& circle);
+// JoinCircle for someone given a place of the formation (FreePlaces' index, from AssignSpots: several people at once, the least
+// walking in all, nobody crossing behind the player to the other side), with JoinCircle's rules otherwise (it stays where it
+// stands within talking range if nobody then stands in a line). Not a formation, or the place taken: JoinCircle's own choice.
+CircleSpot JoinCirclePlace(ConversationCircle& circle, int id, Vec3 const& from, int place, CircleSettings const& s);
 // Whether the circle should re-gather around the player: `player` moved past regatherUnits from where it formed and has stood
 // (moved under 10 units) for stillSeconds. Call once a tick with the tick's seconds.
 struct RegatherState {
@@ -492,7 +498,8 @@ std::vector<FormationSpot> SquadFormation(Vec3 const& player, Vec3 const& lookAt
     std::uint32_t seed);
 // Which spot each squadmate takes: the assignment with the least walking in all (each on its own side; nobody crosses behind
 // the player to the other: Khalisah's interview, 2026-11-12, seen from above). `result[i]` is the spot of the one at `from[i]`.
-// Up to 6 people by trying every order; beyond that in the order given.
+// Up to 6 people by trying every order; beyond that in the order given. More spots than people (up to 7): the n of them with the
+// least walking in all.
 std::vector<int> AssignSpots(std::vector<Vec3> const& from, std::vector<FormationSpot> const& spots);
 
 // ---- Walking along (research/69 "Walking along", 2026-11-12; the owner: "ideally we would know that Shepard should be walking

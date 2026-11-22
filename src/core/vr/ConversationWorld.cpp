@@ -577,7 +577,7 @@ int NearestFreePlace(ConversationCircle const& c, double bearing) {
     return best;
 }
 
-CircleSpot JoinFormation(ConversationCircle& c, int id, Vec3 const& from, bool first, CircleSettings const& s) {
+CircleSpot JoinFormation(ConversationCircle& c, int id, Vec3 const& from, bool first, CircleSettings const& s, int chosen = -1) {
     CircleSpot spot;
     double const bearing = BearingDeg(c.centre, from);
     double const fromPlayer = std::hypot(from.x - c.player.x, from.y - c.player.y);
@@ -590,7 +590,8 @@ CircleSpot JoinFormation(ConversationCircle& c, int id, Vec3 const& from, bool f
         c.members.push_back({id, bearing, from, -1});
         return spot;
     }
-    int const place = NearestFreePlace(c, bearing);
+    int const place = chosen >= 0 && chosen < static_cast<int>(c.places.size()) && !PlaceTaken(c, chosen) ? chosen
+                                                                                                      : NearestFreePlace(c, bearing);
     if (place < 0) {
         // More people than the formation was made for: where it stands if that forms no line, else it stays out of it.
         std::vector<Vec3> at{c.player};
@@ -647,6 +648,33 @@ CircleSpot JoinFormation(ConversationCircle& c, int id, Vec3 const& from, bool f
     return spot;
 }
 } // namespace
+
+std::vector<int> FreePlaces(ConversationCircle const& circle) {
+    std::vector<int> free;
+    for (int i = 0; i < static_cast<int>(circle.places.size()); ++i) {
+        if (!PlaceTaken(circle, i)) {
+            free.push_back(i);
+        }
+    }
+    return free;
+}
+
+CircleSpot JoinCirclePlace(ConversationCircle& circle, int id, Vec3 const& from, int place, CircleSettings const& s) {
+    for (ConversationCircle::Member const& m : circle.members) {
+        if (m.id == id) {
+            CircleSpot spot;
+            spot.already = true;
+            spot.angleDeg = m.angleDeg;
+            spot.at = from;
+            spot.faceYawDeg = BearingDeg(from, circle.centre);
+            return spot;
+        }
+    }
+    if (!circle.formation) {
+        return JoinCircle(circle, id, from, false, s);
+    }
+    return JoinFormation(circle, id, from, false, s, place);
+}
 
 CircleSpot JoinCircle(ConversationCircle& circle, int id, Vec3 const& from, bool first, CircleSettings const& s) {
     CircleSpot spot;
@@ -897,6 +925,28 @@ std::vector<FormationSpot> SquadFormation(Vec3 const& player, Vec3 const& lookAt
 
 std::vector<int> AssignSpots(std::vector<Vec3> const& from, std::vector<FormationSpot> const& spots) {
     std::size_t const n = std::min(from.size(), spots.size());
+    std::size_t const m = spots.size();
+    if (m > n && m <= 7) {
+        // More spots than people (a formation's free places): any n of them, the least walking in all.
+        std::vector<int> all(m);
+        for (std::size_t i = 0; i < m; ++i) {
+            all[i] = static_cast<int>(i);
+        }
+        std::vector<int> best(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(n));
+        double bestCost = 1e300;
+        do {
+            double sum = 0.0;
+            for (std::size_t i = 0; i < n; ++i) {
+                Vec3 const& b = spots[static_cast<std::size_t>(all[i])].at;
+                sum += std::hypot(from[i].x - b.x, from[i].y - b.y);
+            }
+            if (sum < bestCost - 1e-6) {
+                bestCost = sum;
+                best.assign(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(n));
+            }
+        } while (std::next_permutation(all.begin(), all.end()));
+        return best;
+    }
     std::vector<int> order(n);
     for (std::size_t i = 0; i < n; ++i) {
         order[i] = static_cast<int>(i);
