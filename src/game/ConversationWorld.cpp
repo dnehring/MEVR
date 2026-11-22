@@ -353,6 +353,7 @@ struct Settings {
     cw::CircleSettings circleSettings;
     std::string staged;                // worldStaged: more staged scenes, conversation keys, comma separated
     int lookahead = 4;                 // lines read ahead for who speaks soon: they set off early (worldCircleLookahead)
+    bool authoredKeep = false;         // worldAuthored = keep: an authored formation (cw::AuthoredFormation) keeps its places
     // The squad gathers in a relaxed formation beside and a little behind the player at a conversation's start (worldSquadGather;
     // the owner, 2026-11-11: "the squad should have a relaxed formation", "squad should be gathered"). Off by default until it
     // arrives reliably: on the fake headset (2026-11-12, Khalisah from the owner's John00_96) the AI walk took Garrus 2.8 m of
@@ -545,6 +546,13 @@ void RefreshSettings() {
     s.remoteScreen = gRemoteOverride.value_or(s.remoteScreen);
     s.circleSettings.formation = number("worldCircleFormation", 1.0f, 0.0f, 1.0f) != 0.0f;
     s.circleSettings.lineDeg = number("worldCircleLineDeg", 20.0f, 1.0f, 60.0f);
+    // The clusters round the speakers (the owner, 2026-11-22: "people form in clusters around primary speakers"; research/69
+    // item 47) and the authored formations' rule (log: named in the log and the records only, until the owner's yes; keep: such
+    // a group keeps its marks and facings, squad included).
+    s.circleSettings.clusters = number("worldCircleClusters", 1.0f, 0.0f, 1.0f) != 0.0f;
+    if (auto const text = ini::Get(loaded.file, "Cinematics", "worldAuthored")) {
+        s.authoredKeep = *text == "keep";
+    }
     s.lookahead = static_cast<int>(number("worldCircleLookahead", 4.0f, 0.0f, 12.0f));
     s.squadGather = number("worldSquadGather", 1.0f, 0.0f, 1.0f) != 0.0f;  // on since 2026-11-12 (held by the HOLD formation)
     s.squadGatherSideM = number("worldSquadGatherSideM", s.squadGatherSideM, 0.5f, 5.0f);
@@ -1224,6 +1232,13 @@ struct Convo {
     int circleEarly = 0;        // walks begun by the look ahead (before the walker's line)
     int circleStill = 0;        // engaged people who can't walk (not on the ground, seated): left where they are
     int circleUnlined = 0;      // people within talking range who stood in a line and took their place in the formation
+    // The authored formations' rule (cw::AuthoredFormation; research/69 item 47), judged when the circle would form: what it
+    // found (empty: nothing), and whether it kept the scene's places (worldAuthored = keep).
+    std::string authoredKind;
+    std::string authoredWho;
+    bool authoredKept = false;
+    bool authoredJudged = false;
+    bool silentJoined = false;  // the silent of the conversation (not the squad) given their places in the clusters (once)
     cw::DialogGraph graph;      // the conversation's lines, read once (the look ahead)
     bool graphRead = false;
     bool squadGathered = false; // the squad's formation asked for (once a conversation)
@@ -2885,7 +2900,8 @@ std::optional<double> FloorZ(ue3::Object* tracer, ik::Vec3 const& at);
 bool FaceYaw(ue3::Object* actor, double yawDeg);
 
 bool CircleOn() {
-    return gSettings.circle && gC.on && gC.world && !gC.staged && gC.openingDone && gSettings.walk == 1 && gSettings.stay;
+    return gSettings.circle && gC.on && gC.world && !gC.staged && !gC.authoredKept && gC.openingDone && gSettings.walk == 1 &&
+           gSettings.stay;
 }
 
 int CircleId(ue3::Object* actor) {
@@ -2980,6 +2996,57 @@ int SquadOnlyShown() {
     return n;
 }
 
+std::vector<ue3::Object*> NearPawns(ik::Vec3 const& at, double units, std::size_t max);
+
+// The authored formations' rule (cw::AuthoredFormation; research/69 item 47; the owner, 2026-11-22: Kirrahe's speech "we would
+// not want to change that at all in any capacity"): the conversation's people and the bystanders within 12 m of the owner, where
+// they stand and face now (before anything of ours moved them). worldAuthored = keep: such a group keeps every place (the scene is
+// left as composed, squad included); log (the default until the owner's yes): named only.
+void JudgeAuthored(ue3::Object* pawn, ue3::Object* owner, ue3::Object* speakerNow) {
+    std::vector<cw::AuthoredPerson> people;
+    std::vector<ue3::Object*> who;
+    ue3::Object* const shep = gC.playerPawn;
+    auto const ownerAt = owner != nullptr ? player::Location(owner) : std::nullopt;
+    for (Tracked const& t : gC.actors) {
+        if (t.actor == nullptr || t.actor == pawn || t.actor == shep || !ue3::runtime::IsAlive(t.actor) || gActorHidden.ReadBool(t.actor).value_or(false)) {
+            continue;
+        }
+        auto const at = player::Location(t.actor);
+        auto const rot = player::Rotation(t.actor);
+        if (!at || !rot) continue;
+        people.push_back({{at->x, at->y, at->z}, YawDeg(*rot), IsSquad(t.actor), t.actor == owner || t.actor == speakerNow, true});
+        who.push_back(t.actor);
+    }
+    if (ownerAt) {
+        for (ue3::Object* const o : NearPawns(V(*ownerAt), 1200.0, 24)) {
+            if (o == pawn || o == shep || std::find(who.begin(), who.end(), o) != who.end() || gActorHidden.ReadBool(o).value_or(true)) {
+                continue;
+            }
+            auto const at = player::Location(o);
+            auto const rot = player::Rotation(o);
+            if (!at || !rot) continue;
+            people.push_back({{at->x, at->y, at->z}, YawDeg(*rot), IsSquad(o), false, false});
+            who.push_back(o);
+        }
+    }
+    cw::AuthoredFormationResult const r = cw::AuthoredFormation(people);
+    if (!r.authored) {
+        return;
+    }
+    gC.authoredKind = r.kind;
+    gC.authoredWho.clear();
+    for (int const m : r.members) {
+        gC.authoredWho += (gC.authoredWho.empty() ? "" : ", ") + ShortName(who[static_cast<std::size_t>(m)]);
+    }
+    if (r.focus >= 0) {
+        gC.authoredKind += " facing " + ShortName(who[static_cast<std::size_t>(r.focus)]);
+    }
+    gC.authoredKept = gSettings.authoredKeep;
+    log::Info("convo: authored formation: {} ({}){}", gC.authoredKind, gC.authoredWho,
+        gC.authoredKept ? ": the scene's places are kept, nobody is moved into a circle (worldAuthored = keep)"
+                        : ": named only (worldAuthored = log); the clusters form as usual");
+}
+
 // Makes the circle round the player's place toward the one the player talks to (the owner), who stays where it is (the player
 // walked up to it): its first member. With the formation (the owner, 2026-11-22: "a type of triangle, octagon, square, where we
 // can all see each other"; research/69 item 46) the ring goes through the player and the owner, with a place for everyone of the
@@ -2999,7 +3066,74 @@ bool FormCircle(ue3::Object* pawn, ue3::Object* speakerNow, ue3::Object* listene
         return false;  // not seen in a tick of ours yet
     }
     cw::Vec3 const anchorAt{anchorSt->place.x, anchorSt->place.y, anchorSt->place.z};
-    if (cs.formation) {
+    if (!gC.authoredJudged) {
+        gC.authoredJudged = true;
+        JudgeAuthored(pawn, anchor, speakerNow);
+        if (gC.authoredKept) {
+            return false;  // the scene's own arrangement: nobody of ours moves anyone (CircleOn is false from now)
+        }
+    }
+    if (cs.formation && cs.clusters) {
+        // The clusters (research/69 item 47): who speaks how much in what is still ahead, the silent behind them.
+        if (!gC.graphRead) {
+            gC.graphRead = true;
+            gC.graph = ReadGraph(gC.object);
+        }
+        int const entry = gCurrentEntry.Read<int>(gC.object).value_or(-1);
+        std::vector<std::pair<ue3::Object*, int>> lines;
+        for (auto const& [index, count] : cw::LinesAhead(gC.graph, entry, 40)) {
+            if (ue3::Object* const who = index == -1 ? anchor : PersonOfIndex(gC.object, pawn, index)) {
+                lines.push_back({who, count});
+            }
+        }
+        auto const linesOf = [&](ue3::Object* a) {
+            int n = 0;
+            for (auto const& [who, count] : lines) {
+                if (who == a) n += count;
+            }
+            return n;
+        };
+        std::vector<cw::FormationPerson> people;
+        ue3::Object* primary = nullptr;
+        int primaryLines = 0;
+        for (Tracked const& t : gC.actors) {
+            if (t.actor == nullptr || t.actor == anchor || t.actor == playerPawn || t.actor == pawn || !ue3::runtime::IsAlive(t.actor) ||
+                gActorHidden.ReadBool(t.actor).value_or(false)) {
+                continue;
+            }
+            auto const st = stayOf(t.actor);
+            if (st == gStay.end() || std::hypot(st->place.x - player.x, st->place.y - player.y) > cs.maxWalkUnits) {
+                continue;
+            }
+            int const n = linesOf(t.actor);
+            bool const silent = n == 0;  // no lines ahead: a squadmate not of the conversation, a bystander of it
+            // A silent one of the conversation (not the squad) far from the player and the owner is no part of the group.
+            if (silent && !IsSquad(t.actor) && std::hypot(st->place.x - player.x, st->place.y - player.y) > cs.silentNearUnits &&
+                std::hypot(st->place.x - anchorAt.x, st->place.y - anchorAt.y) > cs.silentNearUnits) {
+                continue;
+            }
+            std::string why;
+            bool const walks = !st->tracked && !authored_moment::TrackMoves(t.actor) && CanWalk(*st, why);
+            people.push_back({CircleId(t.actor), {st->place.x, st->place.y, st->place.z},
+                silent ? cw::FormationRole::Silent : cw::FormationRole::Speaker, n, walks});
+            if (!silent && n > primaryLines) {
+                primary = t.actor;
+                primaryLines = n;
+            }
+        }
+        for (cw::FormationPerson& p : people) {
+            if (primary != nullptr && p.id == CircleId(primary)) p.role = cw::FormationRole::Primary;
+        }
+        gC.circle = cw::PlanFormation(player, anchorAt, people, cs);
+        std::string plan;
+        for (cw::ConversationCircle::Planned const& q : gC.circle.plan) {
+            ue3::Object* const who = q.id < static_cast<int>(gC.circleActors.size()) ? gC.circleActors[static_cast<std::size_t>(q.id)] : nullptr;
+            plan += std::format("{}{} ({}, {} line{}, place {})", plan.empty() ? "" : "; ", ShortName(who),
+                cw::Name(static_cast<cw::FormationRole>(q.role)), linesOf(who), linesOf(who) == 1 ? "" : "s", q.place);
+        }
+        log::Info("convo: circle: the clusters: {} round you and {} ({} line{} ahead), score {:.1f}: {}", gC.circle.shape, ShortName(anchor),
+            linesOf(anchor), linesOf(anchor) == 1 ? "" : "s", gC.circle.score, plan.empty() ? std::string("nobody else") : plan);
+    } else if (cs.formation) {
         // A place for everyone of the conversation and the squad within a walk of the player (one farther stays out: Nihlus 15 m
         // off at the drop left a gap in the ring).
         std::vector<cw::Vec3> others;
@@ -3013,7 +3147,8 @@ bool FormCircle(ue3::Object* pawn, ue3::Object* speakerNow, ue3::Object* listene
             }
         }
         gC.circle = cw::MakeFormation(player, anchorAt, others, 2 + static_cast<int>(others.size()), cs);
-    } else {
+    }
+    if (!cs.formation) {
         gC.circle = cw::MakeCircle(player, anchorAt, CirclePeople(), cs);
     }
     gC.regather = {};
@@ -3022,7 +3157,8 @@ bool FormCircle(ue3::Object* pawn, ue3::Object* speakerNow, ue3::Object* listene
     log::Info("convo: circle: formed round you toward {} ({:.1f} m away, who stays where it is) at {:.1f} s: {} places, {:.1f} m across{}",
         anchorSt->name, std::hypot(anchorSt->place.x - player.x, anchorSt->place.y - player.y) / kUnitsPerMeter, Seconds(),
         gC.circle.people, 2.0 * gC.circle.radius / kUnitsPerMeter,
-        gC.circle.formation ? std::format(" (a formation through you and {}: {})", anchorSt->name, cw::FormationName(gC.circle.people))
+        gC.circle.formation ? std::format(" (a formation through you and {}: {})", anchorSt->name,
+                                  gC.circle.shape.empty() ? cw::FormationName(gC.circle.people) : gC.circle.shape)
                             : std::string());
     return true;
 }
@@ -3215,12 +3351,13 @@ void GatherSquad(ue3::Object* pawn, ue3::Object* speakerNow, ue3::Object* listen
         std::vector<int> const free = cw::FreePlaces(gC.circle);
         std::vector<cw::FormationSpot> freeSpots;
         for (int const place : free) {
-            freeSpots.push_back({cw::FormationPlace(gC.circle, gC.circle.places[static_cast<std::size_t>(place)], gC.circle.centre.z), 0.0, 0.0});
+            freeSpots.push_back({cw::PlacePoint(gC.circle, place, gC.circle.centre.z), 0.0, 0.0});
         }
         std::vector<int> const byWalk = freeSpots.empty() ? std::vector<int>{} : cw::AssignSpots(from, freeSpots);
         for (std::size_t i = 0; i < members.size(); ++i) {
             Stay const& st = *members[i];
-            int const place = i < byWalk.size() && byWalk[i] >= 0 ? free[static_cast<std::size_t>(byWalk[i])] : -1;
+            int const planned = cw::PlannedPlace(gC.circle, CircleId(st.actor));  // the clusters' plan (research/69 item 47)
+            int const place = planned >= 0 ? planned : i < byWalk.size() && byWalk[i] >= 0 ? free[static_cast<std::size_t>(byWalk[i])] : -1;
             cw::ConversationCircle trial = gC.circle;
             cw::CircleSpot const preview = cw::JoinCirclePlace(trial, CircleId(st.actor), {st.place.x, st.place.y, st.place.z}, place,
                 gSettings.circleSettings);
@@ -3545,6 +3682,17 @@ void StepCircle(ue3::Object* pawn, ue3::Object* speakerNow, ue3::Object* listene
         bool early;
     };
     std::vector<Wanted> wanted;
+    if (!gC.silentJoined) {
+        // The clusters' silent of the conversation (not the squad, which GatherSquad gives its places): to the second ring if they
+        // stand in someone's way or in a line, else where they are.
+        gC.silentJoined = true;
+        for (cw::ConversationCircle::Planned const& q : gC.circle.plan) {
+            ue3::Object* const a = q.id < static_cast<int>(gC.circleActors.size()) ? gC.circleActors[static_cast<std::size_t>(q.id)] : nullptr;
+            if (a != nullptr && static_cast<cw::FormationRole>(q.role) == cw::FormationRole::Silent && !IsSquad(a)) {
+                wanted.push_back({a, "stands with the group, silent", false});
+            }
+        }
+    }
     wanted.push_back({speakerNow, "speaks", false});
     wanted.push_back({listener, "is spoken to", false});
     for (cw::Upcoming const& u : cw::UpcomingPeople(gC.graph, entry, gSettings.lookahead)) {
@@ -7716,13 +7864,20 @@ std::string WriteStance(std::string const& tag) {
             members += std::format("{}{{\"name\": \"{}\", \"at\": {}}}", members.empty() ? "" : ", ", JsonText(DisplayName(actor)), P3(at));
         }
         std::string places;
-        for (double const deg : gC.circle.places) {
-            cw::Vec3 const p = cw::FormationPlace(gC.circle, deg, gC.circle.centre.z);
+        for (int i = 0; i < static_cast<int>(gC.circle.places.size()); ++i) {
+            cw::Vec3 const p = cw::PlacePoint(gC.circle, i, gC.circle.centre.z);
             places += std::format("{}{}", places.empty() ? "" : ", ", P3({p.x, p.y, p.z}));
         }
-        circle = std::format("{{\"centre\": {}, \"radius\": {:.0f}, \"people\": {}, \"formation\": {}, \"places\": [{}], \"members\": [{}]}}",
+        std::string plan;
+        for (cw::ConversationCircle::Planned const& q : gC.circle.plan) {
+            ue3::Object* const actor = q.id < static_cast<int>(gC.circleActors.size()) ? gC.circleActors[static_cast<std::size_t>(q.id)] : nullptr;
+            plan += std::format("{}{{\"name\": \"{}\", \"role\": \"{}\", \"place\": {}}}", plan.empty() ? "" : ", ",
+                JsonText(DisplayName(actor)), cw::Name(static_cast<cw::FormationRole>(q.role)), q.place);
+        }
+        circle = std::format("{{\"centre\": {}, \"radius\": {:.0f}, \"people\": {}, \"formation\": {}, \"shape\": \"{}\", "
+                             "\"innerPlaces\": {}, \"places\": [{}], \"plan\": [{}], \"members\": [{}]}}",
             P3({gC.circle.centre.x, gC.circle.centre.y, gC.circle.centre.z}), gC.circle.radius, gC.circle.people,
-            gC.circle.formation ? "true" : "false", places, members);
+            gC.circle.formation ? "true" : "false", JsonText(gC.circle.shape), gC.circle.innerPlaces, places, plan, members);
     }
     Ahead const ahead = moment ? Ahead{} : MovementAhead(pawn);
     std::string aheadNow, aheadLater;
@@ -7730,14 +7885,18 @@ std::string WriteStance(std::string const& tag) {
     for (std::string const& s : ahead.later) aheadLater += std::format("{}\"{}\"", aheadLater.empty() ? "" : ", ", JsonText(s));
     ik::Vec3 const boundary = gC.boundaryAt.value_or(player);
     std::string const json = std::format(
-        "{{\"conversation\": \"{}\", \"number\": {}, \"tag\": \"{}\", \"seconds\": {:.1f}, \"staged\": {}, \"opening\": \"{}\", "
+        "{{\"conversation\": \"{}\", \"number\": {}, \"tag\": \"{}\", \"seconds\": {:.1f}, \"staged\": {}, \"authored\": {}, \"opening\": \"{}\", "
         "\"entry\": {}, \"line\": \"{}\", \"unitsPerMeter\": {:.0f}, \"walkAlong\": {},\n"
         "\"player\": {{\"at\": {}, \"yaw\": {:.0f}, \"eyes\": {}, \"eyesDrawn\": {}, \"bodyFromEyesM\": {}, \"detached\": {}, \"bodyHiddenBy\": {}, \"headDrive\": {}, \"turnedDeg\": {:.0f}, "
         "\"boundary\": {}, \"boundaryM\": {:.2f}, \"floor\": {:.0f}, \"eyesTarget\": {}, \"sceneWants\": {}, \"steering\": {}, "
         "\"armIk\": \"{}\", \"hands\": {}, \"bodyDrawnAgoS\": {}, \"nearPlane\": {:.0f}}},\n"
         "\"people\": [{}],\n\"others\": [{}],\n\"circle\": {},\n\"walls\": {{\"from\": {}, \"floor\": {:.0f}, \"reach\": {:.0f}, \"scans\": [{}]}},\n"
         "\"ahead\": {{\"now\": [{}], \"later\": [{}]}}}}\n",
-        JsonText(name), gC.number, JsonText(tag), Seconds(), gC.staged ? "true" : "false", moment ? "moment" : gC.world ? cw::Name(gC.opening) : "-",
+        JsonText(name), gC.number, JsonText(tag), Seconds(), gC.staged ? "true" : "false",
+        gC.authoredKind.empty() ? std::string("null")
+                                : std::format("{{\"kind\": \"{}\", \"members\": \"{}\", \"kept\": {}}}", JsonText(gC.authoredKind),
+                                      JsonText(gC.authoredWho), gC.authoredKept ? "true" : "false"),
+        moment ? "moment" : gC.world ? cw::Name(gC.opening) : "-",
         conv != nullptr ? gCurrentEntry.Read<int>(conv).value_or(-1) : -1, JsonText(gC.subtitle), kUnitsPerMeter,
         moment ? std::format("{{\"paused\": {}, \"gapM\": {:.2f}, \"beside\": {}, \"line\": {}, \"pauses\": {}, \"pausedS\": {:.1f}}}",
                      gWalkAlong.pausedByUs ? "true" : "false", gWalkAlong.gapUnits / kUnitsPerMeter, gWalkAlong.companions,

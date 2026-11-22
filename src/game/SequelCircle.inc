@@ -25,6 +25,7 @@ struct CircleSettingsNow {
     bool circle = true;            // [Cinematics] worldCircle
     cw::CircleSettings s;
     int lookahead = 4;             // worldCircleLookahead
+    bool authoredKeep = false;     // worldAuthored = keep (ME1's: research/69 item 47)
     bool squad = true;             // worldSquadGather
     double sideUnits = 170.0;      // worldSquadGatherSideM
     double backUnits = 50.0;       // worldSquadGatherBackM
@@ -58,6 +59,12 @@ void ReadCircleSettings() {
     c.s.ownerAlwaysStays = number(L"worldCircleOwnerStays", 1.0, 0.0, 1.0) != 0.0;
     c.s.formation = number(L"worldCircleFormation", 1.0, 0.0, 1.0) != 0.0;  // ME1's (research/69 item 46)
     c.s.lineDeg = number(L"worldCircleLineDeg", 20.0, 1.0, 60.0);
+    c.s.clusters = number(L"worldCircleClusters", 1.0, 0.0, 1.0) != 0.0;  // ME1's clusters round the speakers (research/69 item 47)
+    {
+        wchar_t text[16] = {};
+        vr::settings_file::String(L"Cinematics", L"worldAuthored", L"log", text, static_cast<DWORD>(std::size(text)), path.c_str());
+        c.authoredKeep = std::wstring_view(text) == L"keep";
+    }
     c.s.regather = false;  // ME1's default (worldCircleRegather 0 since the owner's second design): not built on the sequels
     c.lookahead = static_cast<int>(number(L"worldCircleLookahead", 4.0, 0.0, 12.0));
     c.squad = number(L"worldSquadGather", 1.0, 0.0, 1.0) != 0.0;
@@ -172,6 +179,10 @@ struct CircleScene {
     std::vector<CircleWalker> walkers;
     bool squadDone = false;
     bool putBackDone = false;
+    bool silentJoined = false;      // the clusters' silent of the conversation (not the squad) given their places (once)
+    bool authoredJudged = false;    // ME1's authored formations' rule (cw::AuthoredFormation), judged once
+    bool authoredKept = false;
+    std::string authoredKind, authoredWho;
     unsigned joined = 0, walked = 0, early = 0, still = 0, tooFar = 0, arrived = 0, stalled = 0, refused = 0;
     unsigned squadWalked = 0, squadPlaced = 0, squadPutBack = 0, squadStayed = 0;
 };
@@ -464,6 +475,108 @@ std::vector<ue3::Object*> SquadPawns() {
     return squad;
 }
 
+// ME1's authored formations' rule (cw::AuthoredFormation, research/69 item 47): the conversation's people and the squad, and the
+// people within 12 m of the owner, where they stand and face now. worldAuthored = keep: the scene keeps its places.
+void JudgeSequelAuthored(ue3::Object* pawn, std::vector<ue3::Object*> const& everyone, ue3::Object* owner, ue3::Object* speaker,
+    ue3::Vector const& ownerAt) {
+    std::vector<cw::AuthoredPerson> people;
+    std::vector<ue3::Object*> who;
+    std::vector<ue3::Object*> const squad = SquadPawns();
+    auto const add = [&](ue3::Object* a, bool ofScene) {
+        if (a == nullptr || a == pawn || !ue3::runtime::IsAlive(a) || gActorHiddenRead.ReadBool(a).value_or(false) ||
+            std::find(who.begin(), who.end(), a) != who.end()) {
+            return;
+        }
+        auto const at = player::Location(a);
+        auto const rot = player::Rotation(a);
+        if (!at || !rot) return;
+        bool const isSquad = std::find(squad.begin(), squad.end(), a) != squad.end() || IsSquad(a);
+        people.push_back({{at->x, at->y, at->z}, YawDeg(*rot), isSquad, a == owner || a == speaker, ofScene});
+        who.push_back(a);
+    };
+    for (ue3::Object* const a : everyone) add(a, true);
+    for (ue3::Object* const o : NearPawns(player::Controller(), V(ownerAt), 1200.0, 24)) add(o, false);
+    cw::AuthoredFormationResult const r = cw::AuthoredFormation(people);
+    if (!r.authored) return;
+    gCircle.authoredKind = r.kind;
+    if (r.focus >= 0) gCircle.authoredKind += " facing " + DisplayName(who[static_cast<std::size_t>(r.focus)], pawn);
+    gCircle.authoredWho.clear();
+    for (int const m : r.members) {
+        gCircle.authoredWho += (gCircle.authoredWho.empty() ? "" : ", ") + DisplayName(who[static_cast<std::size_t>(m)], pawn);
+    }
+    gCircle.authoredKept = gCircleSettings.authoredKeep;
+    log::Info("conversation world: authored formation: {} ({}){}", gCircle.authoredKind, gCircle.authoredWho,
+        gCircle.authoredKept ? ": the scene's places are kept, nobody is moved into a circle (worldAuthored = keep)"
+                             : ": named only (worldAuthored = log); the clusters form as usual");
+}
+
+// ME1's clusters (cw::PlanFormation, research/69 item 47): who speaks how much in what is still ahead, the silent behind them.
+cw::ConversationCircle SequelClusters(ue3::Object* pawn, ue3::Object* conversation, ue3::Object* playerPawn,
+    std::vector<ue3::Object*> const& everyone, ue3::Object* anchor, cw::Vec3 const& player, cw::Vec3 const& anchorPlace) {
+    cw::CircleSettings const& cs = gCircleSettings.s;
+    if (!gCircle.graphRead) {
+        gCircle.graphRead = true;
+        gCircle.graph = ReadDialogGraph(ConversationData(conversation));
+    }
+    int const entry = gEntryNow.Read<std::int32_t>(conversation).value_or(-1);
+    std::vector<std::pair<ue3::Object*, int>> lines;
+    for (auto const& [index, count] : cw::LinesAhead(gCircle.graph, entry, 40)) {
+        if (ue3::Object* const a = PersonOfIndex(conversation, playerPawn, index)) lines.push_back({a, count});
+    }
+    auto const linesOf = [&](ue3::Object* a) {
+        int n = 0;
+        for (auto const& [who, count] : lines) {
+            if (who == a) n += count;
+        }
+        return n;
+    };
+    std::vector<ue3::Object*> const squad = SquadPawns();
+    std::vector<cw::FormationPerson> people;
+    ue3::Object* primary = nullptr;
+    int primaryLines = 0;
+    for (ue3::Object* const p : everyone) {
+        if (p == nullptr || p == anchor || p == pawn || p == playerPawn || !ue3::runtime::IsAlive(p) ||
+            gActorHiddenRead.ReadBool(p).value_or(false)) {
+            continue;
+        }
+        auto const at = player::Location(p);
+        if (!at || std::hypot(at->x - player.x, at->y - player.y) > cs.maxWalkUnits) continue;
+        int const n = linesOf(p);
+        bool const isSquad = std::find(squad.begin(), squad.end(), p) != squad.end() || IsSquad(p);
+        if (n == 0 && !isSquad && std::hypot(at->x - player.x, at->y - player.y) > cs.silentNearUnits &&
+            std::hypot(at->x - anchorPlace.x, at->y - anchorPlace.y) > cs.silentNearUnits) {
+            continue;  // a silent one far from the player and the owner: no part of the group
+        }
+        std::string why;
+        people.push_back({CircleId(p), {at->x, at->y, at->z}, n == 0 ? cw::FormationRole::Silent : cw::FormationRole::Speaker, n,
+            CanCircleWalk(p, why)});
+        if (n > primaryLines) {
+            primary = p;
+            primaryLines = n;
+        }
+    }
+    for (cw::FormationPerson& q : people) {
+        if (primary != nullptr && q.id == CircleId(primary)) q.role = cw::FormationRole::Primary;
+    }
+    cw::ConversationCircle c = cw::PlanFormation(player, anchorPlace, people, cs);
+    std::string plan;
+    for (cw::ConversationCircle::Planned const& q : c.plan) {
+        ue3::Object* const who = q.id >= 0 && q.id < static_cast<int>(gCircle.ids.size()) ? gCircle.ids[static_cast<std::size_t>(q.id)] : nullptr;
+        plan += std::format("{}{} ({}, {} line{}, place {})", plan.empty() ? "" : "; ", DisplayName(who, pawn),
+            cw::Name(static_cast<cw::FormationRole>(q.role)), linesOf(who), linesOf(who) == 1 ? "" : "s", q.place);
+    }
+    log::Info("conversation world: circle: the clusters: {} round you and {} ({} lines ahead), score {:.1f}: {}", c.shape,
+        DisplayName(anchor, pawn), linesOf(anchor), c.score, plan.empty() ? std::string("nobody else") : plan);
+    return c;
+}
+
+// The records' `authored` (ME1's): what the authored formations' rule found, else null.
+std::string CircleAuthoredJson() {
+    if (gCircle.serial != gC.serial || gCircle.authoredKind.empty()) return "null";
+    return std::format("{{\"kind\": \"{}\", \"members\": \"{}\", \"kept\": {}}}", JsonText(gCircle.authoredKind),
+        JsonText(gCircle.authoredWho), gCircle.authoredKept ? "true" : "false");
+}
+
 // The circle round the player's place toward the one the player talks to (the owner), who stays where it is: its first member.
 // With ME1's formation (research/69 item 46) the ring goes through the player and the owner, with a place for everyone of the
 // conversation and the squad. False: the owner's place not read.
@@ -500,15 +613,25 @@ bool FormSequelCircle(ue3::Object* pawn, ue3::Object* conversation, cw::Vec3 con
     }
     // ME1's formation (research/69 item 46): the ring through the player and the owner, where everyone sees everyone.
     cw::Vec3 const anchorPlace{anchorAt->x, anchorAt->y, anchorAt->z};
-    gCircle.circle = cs.formation ? cw::MakeFormation(player, anchorPlace, others, std::max(2, count), cs)
-                                  : cw::MakeCircle(player, anchorPlace, std::max(2, count), cs);
+    if (!gCircle.authoredJudged) {
+        gCircle.authoredJudged = true;
+        JudgeSequelAuthored(pawn, everyone, anchor, speaker, *anchorAt);
+        if (gCircle.authoredKept) return false;  // the scene's own arrangement (ME1's worldAuthored = keep)
+    }
+    if (cs.formation && cs.clusters) {
+        gCircle.circle = SequelClusters(pawn, conversation, playerPawn, everyone, anchor, player, anchorPlace);
+    } else {
+        gCircle.circle = cs.formation ? cw::MakeFormation(player, anchorPlace, others, std::max(2, count), cs)
+                                      : cw::MakeCircle(player, anchorPlace, std::max(2, count), cs);
+    }
     cw::JoinCircle(gCircle.circle, CircleId(anchor), {anchorAt->x, anchorAt->y, anchorAt->z}, !gCircleOwnerWalksTest, cs);
     ++gCircle.joined;
     log::Info("conversation world: circle: conversation {}: formed round you toward {} ({:.1f} m away, {}) at {:.1f} s: {} places, "
               "{:.1f} m across{}", gC.serial, DisplayName(anchor, pawn), std::hypot(anchorAt->x - player.x, anchorAt->y - player.y) / 100.0,
         gCircleOwnerWalksTest ? "the broken run: it walks too" : "who stays where it is",
         static_cast<double>(now - gC.startMs) / 1000.0, gCircle.circle.people, 2.0 * gCircle.circle.radius / 100.0,
-        gCircle.circle.formation ? std::format(" (a formation through you and the owner: {})", cw::FormationName(gCircle.circle.people))
+        gCircle.circle.formation ? std::format(" (a formation through you and the owner: {})",
+                                       gCircle.circle.shape.empty() ? cw::FormationName(gCircle.circle.people) : gCircle.circle.shape)
                                  : std::string());
     if (gCircleOwnerWalksTest) {
         // The broken run (owner-walked must catch it): the owner, who stays by the rule, walks 2 m to its side instead.
@@ -570,12 +693,12 @@ void GatherSquad(ue3::Object* pawn, ue3::Object* conversation, cw::Vec3 const& p
         std::vector<int> const free = cw::FreePlaces(gCircle.circle);  // ME1's: the least walking in all (cw::AssignSpots)
         std::vector<cw::FormationSpot> freeSpots;
         for (int const place : free) {
-            freeSpots.push_back({cw::FormationPlace(gCircle.circle, gCircle.circle.places[static_cast<std::size_t>(place)], gCircle.circle.centre.z),
-                0.0, 0.0});
+            freeSpots.push_back({cw::PlacePoint(gCircle.circle, place, gCircle.circle.centre.z), 0.0, 0.0});
         }
         std::vector<int> const byWalk = freeSpots.empty() ? std::vector<int>{} : cw::AssignSpots(from, freeSpots);
         for (std::size_t i = 0; i < members.size(); ++i) {
-            int const place = i < byWalk.size() && byWalk[i] >= 0 ? free[static_cast<std::size_t>(byWalk[i])] : -1;
+            int const planned = cw::PlannedPlace(gCircle.circle, CircleId(members[i]));  // the clusters' plan (research/69 item 47)
+            int const place = planned >= 0 ? planned : i < byWalk.size() && byWalk[i] >= 0 ? free[static_cast<std::size_t>(byWalk[i])] : -1;
             cw::ConversationCircle trial = gCircle.circle;
             cw::CircleSpot const preview = cw::JoinCirclePlace(trial, CircleId(members[i]), from[i], place, gCircleSettings.s);
             if (preview.already || preview.tooFar) {
@@ -681,7 +804,22 @@ void StepCircle(ue3::Object* controller, ue3::Object* pawn, std::uint64_t now) {
         std::string why;
         bool early;
     };
-    std::vector<Wanted> wanted{{speaker, "speaks", false}, {listener, "is spoken to", false}};
+    std::vector<Wanted> wanted;
+    if (!gCircle.silentJoined) {
+        // The clusters' silent of the conversation (not the squad, which GatherSquad places): to the second ring if they stand in
+        // someone's way or in a line, else where they are (ME1's).
+        gCircle.silentJoined = true;
+        std::vector<ue3::Object*> const squad = SquadPawns();
+        for (cw::ConversationCircle::Planned const& q : gCircle.circle.plan) {
+            ue3::Object* const a = q.id >= 0 && q.id < static_cast<int>(gCircle.ids.size()) ? gCircle.ids[static_cast<std::size_t>(q.id)] : nullptr;
+            if (a != nullptr && static_cast<cw::FormationRole>(q.role) == cw::FormationRole::Silent &&
+                std::find(squad.begin(), squad.end(), a) == squad.end() && !IsSquad(a)) {
+                wanted.push_back({a, "stands with the group, silent", false});
+            }
+        }
+    }
+    wanted.push_back({speaker, "speaks", false});
+    wanted.push_back({listener, "is spoken to", false});
     for (cw::Upcoming const& u : cw::UpcomingPeople(gCircle.graph, entry, gCircleSettings.lookahead)) {
         wanted.push_back({PersonOfIndex(conversation, playerPawn, u.index),
             std::format("takes part {} line{} from now", u.linesAway, u.linesAway == 1 ? "" : "s"), true});
@@ -781,13 +919,27 @@ std::string CircleJson(ue3::Object* pawn) {
     std::string members;
     for (cw::ConversationCircle::Member const& m : gCircle.circle.members) {
         double const a = m.angleDeg * (3.14159265358979323846 / 180.0);
-        ik::Vec3 const at{gCircle.circle.centre.x + std::cos(a) * gCircle.circle.radius,
-            gCircle.circle.centre.y + std::sin(a) * gCircle.circle.radius, gCircle.circle.centre.z};
+        ik::Vec3 const at = gCircle.circle.formation ? ik::Vec3{m.at.x, m.at.y, m.at.z}
+            : ik::Vec3{gCircle.circle.centre.x + std::cos(a) * gCircle.circle.radius,
+                  gCircle.circle.centre.y + std::sin(a) * gCircle.circle.radius, gCircle.circle.centre.z};
         ue3::Object* const actor = m.id >= 0 && m.id < static_cast<int>(gCircle.ids.size()) ? gCircle.ids[static_cast<std::size_t>(m.id)] : nullptr;
         members += std::format("{}{{\"name\": \"{}\", \"at\": {}}}", members.empty() ? "" : ", ", JsonText(DisplayName(actor, pawn)), P3(at));
     }
-    return std::format("{{\"centre\": {}, \"radius\": {:.0f}, \"people\": {}, \"members\": [{}]}}",
-        P3({gCircle.circle.centre.x, gCircle.circle.centre.y, gCircle.circle.centre.z}), gCircle.circle.radius, gCircle.circle.people, members);
+    std::string plan;
+    for (cw::ConversationCircle::Planned const& q : gCircle.circle.plan) {
+        ue3::Object* const actor = q.id >= 0 && q.id < static_cast<int>(gCircle.ids.size()) ? gCircle.ids[static_cast<std::size_t>(q.id)] : nullptr;
+        plan += std::format("{}{{\"name\": \"{}\", \"role\": \"{}\", \"place\": {}}}", plan.empty() ? "" : ", ",
+            JsonText(DisplayName(actor, pawn)), cw::Name(static_cast<cw::FormationRole>(q.role)), q.place);
+    }
+    std::string places;
+    for (int i = 0; i < static_cast<int>(gCircle.circle.places.size()); ++i) {
+        cw::Vec3 const p = cw::PlacePoint(gCircle.circle, i, gCircle.circle.centre.z);
+        places += std::format("{}{}", places.empty() ? "" : ", ", P3({p.x, p.y, p.z}));
+    }
+    return std::format("{{\"centre\": {}, \"radius\": {:.0f}, \"people\": {}, \"formation\": {}, \"shape\": \"{}\", \"innerPlaces\": {}, "
+                       "\"places\": [{}], \"plan\": [{}], \"members\": [{}]}}",
+        P3({gCircle.circle.centre.x, gCircle.circle.centre.y, gCircle.circle.centre.z}), gCircle.circle.radius, gCircle.circle.people,
+        gCircle.circle.formation ? "true" : "false", JsonText(gCircle.circle.shape), gCircle.circle.innerPlaces, places, plan, members);
 }
 
 std::string CircleConsole(std::string const& what, std::string v) {
