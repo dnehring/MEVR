@@ -139,4 +139,17 @@ void EyeEffects(ID3D11DeviceContext* context, int eye, ID3D11Texture2D* image, c
     }
 }
 
+// The dash's sweep of the view (plugin/Vfx).
+void ViewMoveOffset(bool replay, const float camera[3], float out[3]) noexcept {
+    if (out == nullptr) {
+        return;
+    }
+    out[0] = out[1] = out[2] = 0.0f;
+    __try {
+        mevr::host::vfx::ViewMove(replay, camera, out);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out[0] = out[1] = out[2] = 0.0f;
+    }
+}
+
 } // namespace MevrSeams

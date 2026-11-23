@@ -128,6 +128,10 @@ struct Dash {
     double lastWorldS = -1.0;        // WorldInfo.TimeSeconds at the last tick
     std::uint32_t serial = 0;
     std::uint32_t sent = 0;
+    double lastSentS = -1.0;         // the clock in the last event sent (running or paused)
+    double lastBuzzS = -1.0;         // the haptics (Buzz): the clock at the last tick, the teleport's kick and the impact's thump
+    bool kicked = false;
+    bool thumped = false;
 };
 Dash gDash;
 std::uint32_t gSerial = 0;
@@ -469,6 +473,33 @@ void Send(Link const& link, kit::DashEvent const& e) {
     }
 }
 
+// The hands feel the charge (research/86 9.11): a hum building while it charges, a surge through the view's sweep, a kick at the
+// teleport, a thump at the impact. Only while the dash's clock runs (a pause hums nothing); never for a held test moment.
+void Buzz(Link const& link, double elapsed) {
+    if (link.haptic == nullptr || gDash.holdAt >= 0.0) {
+        return;
+    }
+    bool const moving = elapsed > gDash.lastBuzzS;
+    gDash.lastBuzzS = std::max(gDash.lastBuzzS, elapsed);
+    double const sweepStart = static_cast<double>(gDash.teleportDelay - kit::move::Timing{}.sweepS);
+    float amplitude = 0.0f, seconds = 0.04f;
+    if (!gDash.kicked && elapsed >= static_cast<double>(gDash.teleportDelay)) {
+        gDash.kicked = true;
+        amplitude = 1.0f, seconds = 0.07f;
+    } else if (!gDash.thumped && elapsed >= static_cast<double>(gDash.impactDelay)) {
+        gDash.thumped = true;
+        amplitude = 1.0f, seconds = 0.14f;
+    } else if (moving && elapsed < sweepStart) {
+        amplitude = 0.10f + 0.25f * static_cast<float>(std::clamp(elapsed / std::max(0.01, sweepStart), 0.0, 1.0));
+    } else if (moving && elapsed < static_cast<double>(gDash.teleportDelay)) {
+        amplitude = 0.75f;
+    }
+    if (amplitude > 0.0f) {
+        link.haptic(0, seconds, amplitude);
+        link.haptic(1, seconds, amplitude);
+    }
+}
+
 void End(Link const& link, char const* why) {
     if (!gDash.active) {
         return;
@@ -582,7 +613,11 @@ void Tick(double, Link const& link) {
     }
     double const elapsed = gDash.holdAt >= 0.0 ? gDash.holdAt : gDash.clockS;
     if (gDash.holdAt < 0.0 && gFreezeNext < gFreezeAt.size() && elapsed >= gFreezeAt[gFreezeNext]) {
+        // Every moment the clock has passed is taken by this one pause (a second `pause` would toggle the game back on).
         Freeze(elapsed);
+        while (gFreezeNext < gFreezeAt.size() && elapsed >= gFreezeAt[gFreezeNext]) {
+            ++gFreezeNext;
+        }
     }
     // The kit's end (Resonance's kEnd after the teleport), and a cast the game let go of.
     double const endS = static_cast<double>(kit::EndGameSeconds({gDash.startDelay, gDash.teleportDelay, gDash.impactDelay})) + 0.05;
@@ -626,6 +661,9 @@ void Tick(double, Link const& link) {
     e.serial = gDash.serial;
     e.active = 1;
     e.gameSeconds = static_cast<float>(elapsed);
+    // Paused (the clock didn't move since the last event): the host holds the moment instead of running it on.
+    e.running = gDash.holdAt >= 0.0 || elapsed <= gDash.lastSentS ? 0 : 1;   // (a held test moment never runs on either)
+    gDash.lastSentS = std::max(gDash.lastSentS, elapsed);
     e.startDelay = gDash.startDelay;
     e.teleportDelay = gDash.teleportDelay;
     e.impactDelay = gDash.impactDelay;
@@ -635,8 +673,14 @@ void Tick(double, Link const& link) {
     }
     e.a = engine::ToTracking(*frame, gDash.a);
     e.b = engine::ToTracking(*frame, gDash.b);
+    // The view's sweep to where the pawn lands (research/86 9.11), in world units: none for a test that doesn't move the pawn.
+    if (!gDash.test || (gDash.teleport && gDash.holdAt < 0.0)) {
+        e.worldMove = {static_cast<float>(gDash.b.x - gDash.a.x), static_cast<float>(gDash.b.y - gDash.a.y),
+                       static_cast<float>(gDash.b.z - gDash.a.z)};
+    }
     e.bodyValid = FillBody(e, *frame) ? 1 : 0;
     Send(link, e);
+    Buzz(link, elapsed);
 }
 
 void LogStats() {

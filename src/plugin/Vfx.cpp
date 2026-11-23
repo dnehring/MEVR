@@ -253,6 +253,70 @@ void Set(kit::DashEvent const* event) {
     gWantDepthUntilMs.store(event->active != 0 ? gEventMs + 500 : 0);
 }
 
+void ViewMove(bool replay, float const camera[3], float out[3]) {
+    // Game thread only (the view hook): the hold's state is this thread's. The settings are the render thread's first stereo
+    // frame's (long before a cast).
+    static kit::move::Hold hold;
+    static std::uint32_t loggedSerial = 0;
+    out[0] = out[1] = out[2] = 0.0f;
+    if (camera == nullptr) {
+        return;
+    }
+    if (replay) {
+        out[0] = hold.offset.x, out[1] = hold.offset.y, out[2] = hold.offset.z;
+        return;
+    }
+    kit::DashEvent event;
+    std::uint64_t eventMs = 0;
+    bool have = false;
+    {
+        std::lock_guard<std::mutex> lock(gMutex);
+        have = gHaveEvent;
+        event = gEvent;
+        eventMs = gEventMs;
+    }
+    std::uint64_t const now = NowMs();
+    kit::move::HoldInput in;
+    in.serial = event.serial;
+    in.active = gSettings.loaded && gSettings.on && have && event.active != 0 && now - eventMs <= kFreshMs;
+    // The clock runs on between the mod's ticks only while it runs (a pause: as sent).
+    float const ahead = event.running != 0 ? static_cast<float>(now - eventMs) / 1000.0f : 0.0f;
+    in.clock = event.gameSeconds + std::max(0.0f, ahead);
+    in.sweep = kit::move::Sweep(in.clock, event.teleportDelay);
+    in.move = event.worldMove;
+    in.camera = {camera[0], camera[1], camera[2]};
+    in.nowS = static_cast<double>(now) / 1000.0;
+    bool const was = hold.anchored;
+    XrVector3f const offset = kit::move::Step(hold, in);
+    out[0] = offset.x, out[1] = offset.y, out[2] = offset.z;
+    // A trace of the sweep (at most 240 lines a dash): what the hold saw, frame by frame, from the sweep's start to its settling.
+    static std::uint32_t tracedSerial = 0;
+    static int traced = 0;
+    static float tracedClock = -1.0f;
+    if (tracedSerial != event.serial) {
+        tracedSerial = event.serial;
+        traced = 0;
+        tracedClock = -1.0f;
+    }
+    // (a frame of a pause repeats the last: not traced again)
+    if ((in.sweep > 0.0f || was) && traced < 240 && (hold.anchored || was) && (in.clock != tracedClock || hold.settling)) {
+        ++traced;
+        tracedClock = in.clock;
+        log::Info("vfx: move: s {:.3f} clock {:.3f} active {} (fresh {} on {} age {} ms) camera ({:.0f}, {:.0f}, {:.0f}) offset ({:.0f}, "
+                  "{:.0f}, {:.0f}) swept {} settling {}",
+            in.sweep, in.clock, in.active ? 1 : 0, now - eventMs <= kFreshMs ? 1 : 0,
+            gSettings.on ? 1 : 0, now - eventMs, camera[0], camera[1], camera[2], offset.x, offset.y, offset.z, hold.swept ? 1 : 0,
+            hold.settling ? 1 : 0);
+    }
+    if (hold.anchored && !was && loggedSerial != event.serial) {
+        loggedSerial = event.serial;
+        float const m = std::sqrt(event.worldMove.x * event.worldMove.x + event.worldMove.y * event.worldMove.y +
+                                  event.worldMove.z * event.worldMove.z);
+        log::Info("vfx: dash {}: the view sweeps {:.0f} units to the charge's landing, from the game's camera at ({:.0f}, {:.0f}, "
+                  "{:.0f})", event.serial, m, camera[0], camera[1], camera[2]);
+    }
+}
+
 bool Enabled() {
     LoadSettings();
     return gSettings.on;

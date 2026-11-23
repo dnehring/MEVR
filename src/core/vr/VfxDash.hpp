@@ -171,6 +171,57 @@ struct Shell {
     float warp = 0.0f;  // how strongly it bends what is behind it, 0..1
 };
 
+// The player's move through the dash (research/86 section 9.11; the owner, 2026-11-23: a dash, one behaviour, no choice). The
+// game moves the pawn in one frame at its TeleportDelay; in VR the view sweeps there instead over the last `sweepS` before it
+// (eased in and out, straight, never turned), through a biotic tunnel that narrows onto the way ahead and opens after the
+// teleport, the world streaking toward it while it moves. Before the teleport the game's camera is still at A, so everything
+// the sweep passes is in front of it (culled as it would be): the sweep runs then, not after.
+namespace move {
+struct Timing {
+    float sweepS = 0.18f;   // the view from A to B, ending at the teleport
+    float leadS = 0.10f;    // the tunnel closing before the sweep
+    float openS = 0.30f;    // ... and opening after the teleport
+    float settleS = 0.12f;  // what the game's own camera lands off the swept place, eased out
+};
+// The sweep's progress on the dash's clock: 0 before, 1 from the teleport on.
+float Sweep(float clock, float teleportDelay, Timing const& timing = {});
+// Its speed against its peak (0..1): what streaks the world.
+float Speed(float clock, float teleportDelay, Timing const& timing = {});
+// The tunnel's strength (0..1).
+float Tunnel(float clock, float teleportDelay, Timing const& timing = {});
+
+// The host's hold of the view, a frame at a time, in the game's world units: the view's base kept at anchor + sweep * move,
+// the anchor the game's camera where the sweep began, so the pawn's own small moves meanwhile change nothing and the game's
+// teleport landing a frame early or late moves nothing either. After the sweep the view stays at the swept place until the game's
+// camera has jumped there (or `waitS`), then what it landed off is eased out over `settleS`.
+struct Hold {
+    std::uint32_t serial = 0;
+    bool anchored = false;
+    XrVector3f anchor{};
+    bool swept = false;
+    float sweptAtClock = 0.0f;  // the dash's clock as the sweep ended (the wait for the teleport counts it: a pause waits nothing)
+    bool settling = false;
+    double settleFromS = 0.0;
+    float settleSpanS = 0.0f;
+    XrVector3f offset{};  // the last answer: the frame's second pass reuses it
+};
+struct HoldInput {
+    std::uint32_t serial = 0;
+    bool active = false;
+    float sweep = 0.0f;       // Sweep() now
+    float clock = 0.0f;       // the dash's clock now (the caster's game time: stops while the game is paused)
+    XrVector3f move{};        // B - A, world units
+    XrVector3f camera{};      // the game's camera this frame, world units
+    double nowS = 0.0;        // a steady clock (seconds)
+    float settleS = 0.12f;
+    float waitS = 0.25f;      // the longest the swept place waits for the game's teleport (on the dash's clock) ...
+    float returnS = 0.35f;    // ... after which the view goes back to the game's camera this slowly (the charge didn't move it)
+    float maxMove = 4000.0f;  // past this (40 m at 100 units a metre) no sweep
+};
+// The offset to add to the game's camera this frame (world units); zero when nothing is held.
+XrVector3f Step(Hold& hold, HoldInput const& in);
+} // namespace move
+
 struct Frame {
     float resonanceT = 0.0f;
     std::vector<Sprite> sprites;
@@ -181,6 +232,9 @@ struct Frame {
     int lightCount = 0;
     std::array<Wave, kMaxWaves> waves{};
     int waveCount = 0;
+    float tunnel = 0.0f;        // the move's tunnel (move::Tunnel), 0..1
+    float streak = 0.0f;        // the world streaking toward `travel` (move::Speed), 0..1
+    XrVector3f travel{0.0f, 0.0f, -1.0f};  // the way the dash goes (A to B along the floor, unit)
     bool done = false;  // past EndTime: nothing more to draw
 };
 
@@ -195,7 +249,7 @@ struct DashEvent {
     std::uint8_t active = 0;         // 0: nothing to draw (the dash ended or was cancelled)
     std::uint8_t bodyValid = 0;      // the arm bones below were read
     std::uint8_t haveTarget = 0;     // `target` below was read
-    std::uint8_t padding = 0;
+    std::uint8_t running = 1;        // the clock advanced since the last tick (0: the game is paused; nothing runs on between ticks)
     float gameSeconds = 0.0f;        // since the cast, on the caster's own clock (the game runs the charge's timers on it)
     float startDelay = 0.5f;         // the game's TeleportStartDelay ...
     float teleportDelay = 0.8667f;   // ... TeleportDelay ...
@@ -204,6 +258,7 @@ struct DashEvent {
     XrVector3f b{};                  // ... and where it lands
     XrVector3f target{};             // what it hits (its centre)
     XrVector3f head{}, leftShoulder{}, leftElbow{}, leftWrist{}, rightShoulder{}, rightElbow{}, rightWrist{};
+    XrVector3f worldMove{};          // B - A in the game's world units (the view's sweep, move::Step); zero: no sweep
 };
 // The kit's input from an event `ahead` seconds after it was sent, with the eyes at `eyes` (the host's).
 Input ToInput(DashEvent const& event, float ahead, XrVector3f eyes);

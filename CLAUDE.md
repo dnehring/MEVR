@@ -1783,7 +1783,11 @@ switching frameworks.
   `roomLight`. The eyes' depth comes from the depth layer's capture, which runs capture-only for the VFX where the layer is off (the
   taps copy only while a dash is fresh; hooked at attach only with `[Vfx] dash = 1` or `[Stereo] submitDepth = 1`; not on ME1). The landing is a partial burst at the game's ImpactDelay on the
   target's near side; a body of light in a charge pose lunges ahead of the player with echoes along the path (`Settings::
-  projection`; research/86 9.9). The host evaluates the kit: a change to it needs the host redeployed. `tools/le2-halcyon-run/
+  projection`; research/86 9.9). **The player dashes** (the owner's choice, 2026-11-23, one behaviour, no setting; research/86
+  9.11): the view sweeps from A to B over the last 0.18 s before the game's teleport (`vfx::move`: the host's hold through the
+  seam `MevrSeams::ViewMoveOffset` in ME2's view hook; before the teleport, so the game's camera at A sees all it passes), inside a
+  partial biotic tunnel centred on the head, the world streaking toward the target, with a hum, a kick and a thump in the hands;
+  `DashEvent::running` keeps a pause from running the clock on. Log `vfx: move:`. The host evaluates the kit: a change to it needs the host redeployed. `tools/le2-halcyon-run/
   vfx-dash.ps1` (`-Only strip`: the game's own Charge and the game's plus ours at the same frozen moments, `mevr vfx freeze <s>
   ...`). **A Soldier gets the Charge** with `mevr vfx givecharge` (research/86 9.10): the shipped build has no cheat manager and
   ME2 loads only what `BIOEngine.ini`'s `[SFXGame.SFXEngine] DynamicLoadMapping` lists, so it loads the class

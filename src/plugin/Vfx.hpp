@@ -30,6 +30,11 @@ void Set(vr::vfx::DashEvent const* event);
 // fresh, [Vfx] on = 0, or the image's format has no colour view we can draw.
 void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* image, XrPosef const& pose, XrFovf const& fov);
 
+// Game thread, each scene view (the renderer's view hook): the player's move through the dash (research/86 section 9.11), the
+// offset in the game's world units to add to the game's camera at `camera` so the view sweeps from A to B before the game's
+// teleport. `replay` (the frame's second pass) returns the first pass's answer. Zero while no dash is fresh or [Vfx] on = 0.
+void ViewMove(bool replay, float const camera[3], float out[3]);
+
 // [Vfx] on (read once). Any thread.
 bool Enabled();
 // The VFX want the eyes' depth captured now: on, and a dash fresh (sent in the last half second). Any thread.

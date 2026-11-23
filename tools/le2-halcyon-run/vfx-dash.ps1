@@ -16,10 +16,13 @@ param(
     [Parameter(Mandatory)][string]$Holder,
     [string[]]$Only = @('test', 'real'),
     [int]$PauseAfterMs = 450,
-    [double[]]$Moments = @(0.15, 0.40, 0.60, 0.80, 0.95, 1.10, 1.25, 1.40, 1.70, 2.20),
+    [string]$Moments = '0.15,0.40,0.60,0.80,0.95,1.10,1.25,1.40,1.70,2.20',   # (one string: `powershell -File` passes a list so)
     [string[]]$StripFeeds = @('off', 'on')
 )
 $ErrorActionPreference = 'Stop'
+$Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+$StripFeeds = @($StripFeeds | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+$MomentList = @($Moments -split '[,\s]+' | Where-Object { $_ } | ForEach-Object { [double]::Parse($_, [Globalization.CultureInfo]::InvariantCulture) })
 . "$PSScriptRoot\..\common.ps1"
 $W = (Resolve-Path "$PSScriptRoot\..\..").Path
 $current = Join-Path $env:LOCALAPPDATA 'MEVR\sessions\le2-current.json'
@@ -172,7 +175,7 @@ if ($Only -contains 'real' -or $Only -contains 'strip') {
         (Status).lock | ConvertTo-Json -Compress | Write-Output
     }
     if ($Only -contains 'strip') {
-        $freezeList = ($Moments | ForEach-Object { $_.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture) }) -join ' '
+        $freezeList = ($MomentList | ForEach-Object { $_.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture) }) -join ' '
         Ask "mevr vfx freeze $freezeList" | Write-Output
         # Save 4's level spawns only drones, which ME2 never lets the Charge take (test only: their refusal answered yes).
         Ask 'mevr vfx chargedrones on' | Write-Output
@@ -191,7 +194,7 @@ if ($Only -contains 'real' -or $Only -contains 'strip') {
             if ($wait -gt 0) { Start-Sleep -Milliseconds ([int](1000 * $wait)) }
             Ask $bring | Write-Output
             $k = 0
-            foreach ($m in $Moments) {
+            foreach ($m in $MomentList) {
                 $k++
                 $deadline = (Get-Date).AddSeconds($(if ($k -eq 1) { 20 } else { 10 }))
                 $s = $null

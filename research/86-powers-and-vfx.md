@@ -778,3 +778,45 @@ game (its own session; this section is the ME2 power grant it builds on).
      ours.
    - No eye depth in this run (`0 with the eye's depth`): the depth taps hook at attach only with `[Vfx] dash = 1`, and the feed
      was turned on live. A humanoid target, with depth, is the next comparison.
+
+### 9.11 The player's move through the charge: a dash (2026-11-23)
+
+The owner asked whether a partial fade to black or something else should carry the feeling of moving through space. Three
+options went to them (a dash, a biotic blink, the instant snap); they chose the dash, as the one behaviour, with no setting.
+
+1. **What the game does in first person:** at `TeleportDelay` (0.867 s on the caster's clock) the pawn moves 8.7 m (Save 4's
+   drone) in one frame, and the first-person view with it: an 8.7 m snap with nothing around it. The game also sets
+   `IgnoreLookInput` and `IgnoreMoveInput` for the charge; the head still turns.
+2. **The dash** (`core/vr/VfxDash`'s `vfx::move`, unit-tested in `tests/VfxDashTests.cpp` `TestMove`):
+   - **The sweep:** over the last `sweepS` (0.18 s) before `TeleportDelay` the view moves from A to B, eased in and out
+     (smoothstep: peak about 72 m/s for 8.7 m), in a straight line, never turned. It runs **before** the teleport because the
+     game's camera is then still at A, so everything the sweep passes is in front of it and drawn (after it, the space between A
+     and B is behind the game's camera and culled).
+   - **The hold** (`move::Step`, the host's per-frame state): the view's base is kept at `anchor + sweep * (B - A)`, the anchor
+     the game's camera where the sweep began, so the pawn's own small moves change nothing and the game's teleport landing a frame
+     early or late moves nothing. After the sweep the view stays at B until the game's camera lands there (or 0.25 s), then the
+     remainder eases out over 0.12 s; if the charge never moved the pawn, the view goes back over 0.35 s. The tests step 120 frames
+     at 90 Hz with the landing early, on time, late and never: no frame moves the view more than 0.9 m.
+   - **The tunnel:** centred on the head (the periphery's motion is what makes a move sickening; never the target's), closing over
+     0.10 s before the sweep, closed through it, opening over 0.30 s after the teleport. Partial: the edge keeps 15% of the world
+     with a deep biotic tint; our effect draws on top, undimmed (`plugin/VfxDraw`'s composite, the `move` constant).
+   - **The streaks:** the world smeared toward where the dash heads (a zoom blur along the travel direction, 6% of the way at the
+     peak), with the sweep's speed.
+   - **The hands:** a hum building while it charges (0.10 to 0.35), a surge through the sweep (0.75), a kick at the teleport and a
+     thump at the impact (`game/PowerVfx` `Buzz`, `HostServices::hapticPulse`); nothing while paused or for a held test moment.
+3. **Where:** the mod adds `worldMove` (B - A in world units) to the dash event (`DashEvent` grew: host and mod deploy together);
+   the host's `vfx::ViewMove` answers the new seam `MevrSeams::ViewMoveOffset` in ME2's view hook (`calcview_hook.cpp`, `[MEVR]`,
+   next to `FloorViewTranslation`: the offset joins the floor lift and the lean as one world translation of both eyes; the second
+   pass reuses the first's). It runs with the feed (`[Vfx] dash`, off by default until the headset), for real casts and for tests
+   that move the pawn (`mevr vfx dash <m>`). ME3's view hook doesn't call the seam yet (its charge isn't fed).
+4. **Seen in ME2** (session `20261123-152413-729-LE2-vfx-move`, `vfx-dash-154650`; a real Charge on Save 4 frozen at 0.63, 0.71,
+   0.75, 0.79, 0.82, 0.86, 0.90, 1.06, 1.21 s; the left eye): the view leaves A as the tunnel closes (0.71), runs down the walkway
+   with the floor and rails streaking toward the target (0.75-0.82), is at the landing at 0.86 (the container wall close, the edges
+   dark) before the game's teleport (the pawn moved 8.8 m at 0.885 s on our clock), and stays there through it; the tunnel open by
+   1.06. No frame showed a part of the world missing on the way (the game's camera at A sees it all).
+5. **A pause mid-sweep** (found in that run's first try: the frozen 0.864 s frame showed the view back at A): the host ran the
+   dash's clock on between the mod's ticks during the pause (up to 66 ms), past the sweep's end, and the hold's wait for the
+   teleport counted real time, so after 0.25 s of pause it eased the view back to A. Fixed: the event says whether the clock runs
+   (`DashEvent::running`, 0 while the game is paused or a test moment is held: nothing runs on), and the wait counts the dash's own
+   clock (`HoldInput::clock`; `TestMove`'s pause case: 3 s paused at the sweep's end, the view stays at B, no step after).
+   `vfx: move:` traces the hold frame by frame for each dash (240 lines at most, a pause's repeats left out).

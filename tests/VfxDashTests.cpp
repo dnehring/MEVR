@@ -341,9 +341,164 @@ void TestShellMesh() {
     }
 }
 
+// The player's move (section 9.11): the view sweeps from A to B over the last 0.18 s before the teleport, the tunnel closed
+// around it; the hold keeps the view's base on the line whatever the game's camera does, and never jumps when the game's
+// teleport lands a frame early or late (or never).
+void TestMove() {
+    namespace mv = vfx::move;
+    float const t = kTiming.teleportDelay;
+    CHECK(mv::Sweep(t - 0.30f, t) == 0.0f);
+    CHECK(mv::Sweep(t - 0.18f, t) == 0.0f);
+    CHECK(Close(mv::Sweep(t - 0.09f, t), 0.5f));
+    CHECK(mv::Sweep(t, t) == 1.0f);
+    CHECK(mv::Sweep(t + 1.0f, t) == 1.0f);
+    float last = 0.0f;
+    for (float c = t - 0.25f; c <= t + 0.05f; c += 0.005f) {  // monotonic
+        float const s = mv::Sweep(c, t);
+        CHECK(s >= last - 1e-6f);
+        last = s;
+    }
+    CHECK(Close(mv::Speed(t - 0.09f, t), 1.0f));
+    CHECK(mv::Speed(t - 0.20f, t) == 0.0f && mv::Speed(t + 0.01f, t) == 0.0f);
+    CHECK(mv::Tunnel(t - 0.30f, t) == 0.0f);                // open before
+    CHECK(Close(mv::Tunnel(t - 0.18f, t), 1.0f));           // closed as the sweep starts
+    CHECK(Close(mv::Tunnel(t - 0.05f, t), 1.0f));           // through it
+    CHECK(mv::Tunnel(t + 0.15f, t) > 0.0f && mv::Tunnel(t + 0.15f, t) < 1.0f);
+    CHECK(mv::Tunnel(t + 0.31f, t) == 0.0f);                // open after
+
+    // The hold: an 870-unit move along +X, the game's camera at A, jittering 2 units, until the teleport lands on frame `land`.
+    XrVector3f const a{100.0f, 200.0f, 50.0f};
+    XrVector3f const move{870.0f, 0.0f, 0.0f};
+    for (int land : {24, 27, 30, 45}) {  // before the sweep's end (frame 27 at 90 Hz), at it, after, 0.2 s late (within the wait)
+        mv::Hold hold;
+        XrVector3f prevView{};
+        bool havePrev = false;
+        float worstStep = 0.0f;
+        XrVector3f view{};
+        for (int f = 0; f < 120; ++f) {
+            double const now = f / 90.0;
+            float const clock = t - 0.30f + static_cast<float>(now);
+            bool const landed = f >= land;
+            XrVector3f camera = landed ? XrVector3f{a.x + move.x, a.y, a.z} : a;
+            camera.y += (f % 2 == 0) ? 2.0f : -2.0f;  // the animation's jitter
+            mv::HoldInput in;
+            in.serial = 7;
+            in.active = true;
+            in.clock = clock;
+            in.sweep = mv::Sweep(clock, t);
+            in.move = move;
+            in.camera = camera;
+            in.nowS = now;
+            XrVector3f const off = mv::Step(hold, in);
+            view = {camera.x + off.x, camera.y + off.y, camera.z + off.z};
+            if (havePrev) {
+                worstStep = std::max(worstStep, Length(Sub(view, prevView)));
+            }
+            prevView = view;
+            havePrev = true;
+        }
+        // The fastest frame of an eased 8.7 m sweep in 0.18 s is about 0.8 m; nothing steps further (no flash back to A or past B).
+        CHECK(worstStep < 90.0f);
+        CHECK(Close(view.x, a.x + move.x, 0.5f));  // at B, the offset settled
+    }
+    // Never landed: after the wait the view eases back to the game's camera (A), no jump.
+    {
+        mv::Hold hold;
+        float worst = 0.0f;
+        XrVector3f prev{};
+        bool have = false;
+        XrVector3f view{};
+        for (int f = 0; f < 120; ++f) {
+            double const now = f / 90.0;
+            mv::HoldInput in;
+            in.serial = 8;
+            in.active = true;
+            in.clock = t - 0.30f + static_cast<float>(now);
+            in.sweep = mv::Sweep(in.clock, t);
+            in.move = move;
+            in.camera = a;
+            in.nowS = now;
+            XrVector3f const off = mv::Step(hold, in);
+            view = {a.x + off.x, a.y + off.y, a.z + off.z};
+            if (have) worst = std::max(worst, Length(Sub(view, prev)));
+            prev = view;
+            have = true;
+        }
+        CHECK(worst < 90.0f);
+        CHECK(Close(view.x, a.x, 0.5f));
+    }
+    // Paused at the sweep's end, before the game's teleport (the clock stopped for 3 s of real time): the view stays at B, and the
+    // teleport after the pause lands it there with no step (the frozen 0.864 s frame of 2026-11-23 eased back to A).
+    {
+        mv::Hold hold;
+        float worst = 0.0f;
+        XrVector3f prev{};
+        bool have = false;
+        XrVector3f view{};
+        for (int f = 0; f < 400; ++f) {
+            double const now = f / 90.0;
+            float clock = t - 0.30f + static_cast<float>(now);
+            bool const paused = clock >= t + 0.005f && f < 300;
+            if (paused) clock = t + 0.005f;
+            if (f >= 300) clock = t + 0.005f + static_cast<float>((f - 300) / 90.0);
+            bool const landed = f >= 302;
+            XrVector3f const camera = landed ? XrVector3f{a.x + move.x, a.y, a.z} : a;
+            mv::HoldInput in;
+            in.serial = 10;
+            in.active = true;
+            in.clock = clock;
+            in.sweep = mv::Sweep(clock, t);
+            in.move = move;
+            in.camera = camera;
+            in.nowS = now;
+            XrVector3f const off = mv::Step(hold, in);
+            view = {camera.x + off.x, camera.y + off.y, camera.z + off.z};
+            if (paused) CHECK(Close(view.x, a.x + move.x, 1.0f));
+            if (have) worst = std::max(worst, Length(Sub(view, prev)));
+            prev = view;
+            have = true;
+        }
+        CHECK(worst < 90.0f);
+        CHECK(Close(view.x, a.x + move.x, 0.5f));
+    }
+    // No move, a move too long, or the dash inactive: nothing held.
+    {
+        mv::Hold hold;
+        mv::HoldInput in;
+        in.serial = 9;
+        in.active = true;
+        in.sweep = 0.5f;
+        in.camera = a;
+        in.move = {0.0f, 0.0f, 0.0f};
+        CHECK(Length(mv::Step(hold, in)) == 0.0f);
+        in.move = {9000.0f, 0.0f, 0.0f};
+        CHECK(Length(mv::Step(hold, in)) == 0.0f);
+        in.move = move;
+        in.active = false;
+        CHECK(Length(mv::Step(hold, in)) == 0.0f);
+    }
+    // The kit's frame carries the tunnel and the streaks along A to B.
+    {
+        vfx::Input in;
+        in.timing = kTiming;
+        in.a = {0.0f, 0.0f, 0.0f};
+        in.b = {0.0f, 0.0f, -8.7f};
+        in.eyes = {0.0f, 1.7f, 0.0f};
+        vfx::Frame frame;
+        in.gameSeconds = t - 0.09f;
+        vfx::Evaluate(in, vfx::Settings{}, frame);
+        CHECK(Close(frame.tunnel, 1.0f) && Close(frame.streak, 1.0f));
+        CHECK(Close(frame.travel.z, -1.0f));
+        in.gameSeconds = 0.2f;
+        vfx::Evaluate(in, vfx::Settings{}, frame);
+        CHECK(frame.tunnel == 0.0f && frame.streak == 0.0f);
+    }
+}
+
 }  // namespace
 
 int RunVfxDashTests() {
+    TestMove();
     TestClock();
     TestStream();
     TestArrowheadAndBurst();

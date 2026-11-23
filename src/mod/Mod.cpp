@@ -1029,6 +1029,7 @@ mevr::game::power_vfx::Link PowerVfxLink() {
     auto const publish = VfxPublisher(gHost);
     if (publish != nullptr && gHost->vfxSize == sizeof(mevr::vr::vfx::DashEvent)) {
         link.publish = publish;
+        link.haptic = gHost->hapticPulse;   // the charge felt in the hands (research/86 9.11)
     }
     return link;
 }

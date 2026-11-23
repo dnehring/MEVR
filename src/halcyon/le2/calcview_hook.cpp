@@ -772,9 +772,14 @@ void ApplyHeadPosition(std::uintptr_t sv) noexcept
         // pass reuses the first's answer. The lean in UE units may be replaced by the view the mod was told about.
         float r = w2m * dR, u = w2m * dU, f = w2m * dF;
         const float floorDz = ::MevrSeams::FloorViewTranslation(t_replay, -pvt[2], rZ, uZ, fZ, &r, &u, &f);
-        const float wx = r * rX + u * uX + f * fX;
-        const float wy = r * rY + u * uY + f * fY;
-        const float wz = r * rZ + u * uZ + f * fZ + floorDz;
+        // [MEVR] A power that carries the player (Biotic Charge's dash, MevrSeams::ViewMoveOffset): the view swept toward the
+        // game's landing before its teleport, in world units from the camera as the game placed it.
+        const float mevrCamera[3] = {-pvt[0], -pvt[1], -pvt[2]};
+        float mevrMove[3] = {0.0f, 0.0f, 0.0f};
+        ::MevrSeams::ViewMoveOffset(t_replay, mevrCamera, mevrMove);
+        const float wx = r * rX + u * uX + f * fX + mevrMove[0];
+        const float wy = r * rY + u * uY + f * fY + mevrMove[1];
+        const float wz = r * rZ + u * uZ + f * fZ + floorDz + mevrMove[2];
 #else
         const float wx = w2m * (dR * rX + dU * uX + dF * fX);
         const float wy = w2m * (dR * rY + dU * uY + dF * fY);

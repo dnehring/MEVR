@@ -32,6 +32,7 @@ namespace mevr::game::power_vfx {
 
 struct Link {
     void (*publish)(vr::vfx::DashEvent const* event) = nullptr;  // HostServices v45, or null (an older host: nothing sent)
+    void (*haptic)(int hand, float seconds, float amplitude) = nullptr;  // HostServices::hapticPulse, or null
 };
 
 // Registers the StartPhase handler (before the CallFunction hook goes in). False where the layer isn't up or the function is

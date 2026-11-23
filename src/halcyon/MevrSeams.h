@@ -426,6 +426,12 @@ void FirstEyeColourCaptured(ID3D11DeviceContext* context, std::uint64_t sequence
 // renderer; not by LE1 or LE3 yet.
 void EyeEffects(ID3D11DeviceContext* context, int eye, ID3D11Texture2D* image, const float pose[7], const float fov[4]) noexcept;
 
+// Game thread, the view hook's eye translation (next to FloorViewTranslation): the player's move through a power that carries
+// them (Biotic Charge's dash; research/86 section 9.11): `out` the offset in world units to add to the game's camera at `camera`
+// (world units; -PreViewTranslation before our changes), so the view sweeps to where the game will put the pawn just before it
+// does. `replay`: the frame's second pass, which gets the first's answer. Zero while nothing moves. Called by LE2's renderer.
+void ViewMoveOffset(bool replay, const float camera[3], float out[3]) noexcept;
+
 // Present thread, the frame's last layer: this frame's view (0 the world, 1 the 3D cinema screen, 2 a cinematic on the
 // flat panel, 3 another flat panel, -1 none submitted); a head-locked black quad (an XrCompositionLayerQuad*) to submit
 // last, or null (plugin/TransitionFade).

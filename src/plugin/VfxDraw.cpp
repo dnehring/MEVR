@@ -42,6 +42,7 @@ cbuffer Frame : register(b0) {
     float4 look;          // x chromatic, y room light
     float4 depthInfo;     // the engine's device depth d = x + y / z (z in game units, z of them a metre); y 0: metres already
     float4 depthUv;       // xy the part of the depth texture the viewport covers (its top left)
+    float4 move;          // the player's move (research/86 9.11): xy where the dash heads in the viewport (uv), z tunnel, w streak
 };
 cbuffer PassParams : register(b1) {
     float4 texel;         // xy the source's texel, zw the destination's size
@@ -486,6 +487,19 @@ float4 CompositePS(FullOut i) : SV_Target {
     float2 off = distortTex.Load(int3(p, 0));
     float2 split = off * look.x;
     float3 scene = float3(SceneAt(uv + off + split).r, SceneAt(uv + off).g, SceneAt(uv + off - split).b);
+    // The player's move: the tunnel around the middle of the view (the head's, never the target's: the periphery's motion is what
+    // makes a move sickening), the world streaking toward where the dash heads while it sweeps; our effect stays on top, undimmed.
+    float2 tanAt = float2(lerp(tanFov.x, tanFov.y, uv.x), lerp(tanFov.z, tanFov.w, uv.y));
+    float edge = smoothstep(0.42, 1.0, length(tanAt));
+    if (move.w > 0.001) {
+        float2 toward = move.xy - uv;
+        float3 sum = scene;
+        [unroll] for (int k = 1; k <= 7; ++k) sum += SceneAt(uv + off + toward * (move.w * 0.06 * k / 7.0));
+        scene = lerp(scene, sum / 8.0, saturate(0.35 + edge));
+    }
+    if (move.z > 0.001) {
+        scene = lerp(scene, scene * 0.15 + palDeep.rgb * 0.06, move.z * edge * 0.92);
+    }
     float3 light = RoomLight(p);
     float3 lit = scene + (scene * 1.4 + 0.012) * light;
     float4 effect = effectTex.Load(int3(p, 0));
@@ -530,6 +544,7 @@ struct Constants {
     float look[4];
     float depthInfo[4];
     float depthUv[4];
+    float move[4];
 };
 static_assert(sizeof(Constants) % 16 == 0);
 
@@ -1006,6 +1021,20 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
     bool const device = inputs.depthB != 0.0f && inputs.depthUnitsPerMetre > 0.0f;
     Set4(c.depthInfo, device ? inputs.depthA : 0.0f, device ? inputs.depthB : 0.0f, device ? inputs.depthUnitsPerMetre : 1.0f, 0.0f);
     Set4(c.depthUv, inputs.depthUv[0] > 0.0f ? inputs.depthUv[0] : 1.0f, inputs.depthUv[1] > 0.0f ? inputs.depthUv[1] : 1.0f, 0.0f, 0.0f);
+    {
+        // Where the dash heads, in this eye's viewport (a point 10 m along it); the streaks only while it is in front.
+        XrVector3f const ahead = Transform(c.view, {eye.pose.position.x + frame.travel.x * 10.0f,
+                                                    eye.pose.position.y + frame.travel.y * 10.0f,
+                                                    eye.pose.position.z + frame.travel.z * 10.0f});
+        float fx = 0.5f, fy = 0.5f, streak = 0.0f;
+        if (ahead.z < -0.1f) {
+            float const tx = ahead.x / -ahead.z, ty = ahead.y / -ahead.z;
+            fx = (tx - c.tanFov[0]) / (c.tanFov[1] - c.tanFov[0]);
+            fy = (ty - c.tanFov[2]) / (c.tanFov[3] - c.tanFov[2]);
+            streak = std::clamp(frame.streak, 0.0f, 1.0f);
+        }
+        Set4(c.move, fx, fy, std::clamp(frame.tunnel, 0.0f, 1.0f), streak);
+    }
     D3D11_MAPPED_SUBRESOURCE mapped{};
     if (FAILED(context->Map(constants_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
         return;

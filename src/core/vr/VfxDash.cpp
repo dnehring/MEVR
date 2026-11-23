@@ -369,6 +369,72 @@ float EndGameSeconds(Timing const& timing) {
     return std::max(timing.startDelay + 0.01f, timing.teleportDelay) + (EndTime(timing) - kTeleport);
 }
 
+namespace move {
+namespace {
+float Smooth(float x) {
+    x = Clamp01(x);
+    return x * x * (3.0f - 2.0f * x);
+}
+}  // namespace
+
+float Sweep(float clock, float teleportDelay, Timing const& timing) {
+    float const span = std::max(0.01f, timing.sweepS);
+    return Smooth((clock - (teleportDelay - span)) / span);
+}
+
+float Speed(float clock, float teleportDelay, Timing const& timing) {
+    float const span = std::max(0.01f, timing.sweepS);
+    float const x = (clock - (teleportDelay - span)) / span;
+    return x <= 0.0f || x >= 1.0f ? 0.0f : 4.0f * x * (1.0f - x);  // smoothstep's slope, 1 at its peak
+}
+
+float Tunnel(float clock, float teleportDelay, Timing const& timing) {
+    float const start = teleportDelay - std::max(0.01f, timing.sweepS);
+    if (clock < teleportDelay) {
+        return Smooth((clock - (start - timing.leadS)) / std::max(0.01f, timing.leadS));
+    }
+    return 1.0f - Smooth((clock - teleportDelay) / std::max(0.01f, timing.openS));
+}
+
+XrVector3f Step(Hold& hold, HoldInput const& in) {
+    if (!in.active || in.serial != hold.serial) {
+        hold = {};
+        hold.serial = in.serial;
+    }
+    float const length = Length(in.move);
+    if (!in.active || length < 1.0f || length > in.maxMove || in.sweep <= 0.0f) {
+        hold.offset = {};
+        return hold.offset;
+    }
+    if (!hold.anchored) {
+        hold.anchored = true;
+        hold.anchor = in.camera;
+    }
+    float const s = std::min(1.0f, in.sweep);
+    XrVector3f const place = Add(hold.anchor, Mul(in.move, s));
+    XrVector3f offset = Sub(place, in.camera);
+    if (s >= 1.0f) {
+        if (!hold.swept) {
+            hold.swept = true;
+            hold.sweptAtClock = in.clock;
+        }
+        // The game's camera at B: within half the move of the swept place (the teleport landed), or waited for long enough on the
+        // dash's clock (a pause waits nothing: the view stays at B until the game moves the pawn there).
+        bool const landed = Length(offset) < 0.5f * length;
+        if (!hold.settling && (landed || in.clock - hold.sweptAtClock >= in.waitS)) {
+            hold.settling = true;
+            hold.settleFromS = in.nowS;
+            hold.settleSpanS = landed ? in.settleS : in.returnS;
+        }
+        if (hold.settling) {
+            offset = Mul(offset, 1.0f - Smooth(static_cast<float>(in.nowS - hold.settleFromS) / std::max(0.01f, hold.settleSpanS)));
+        }
+    }
+    hold.offset = offset;
+    return offset;
+}
+}  // namespace move
+
 float ResonanceTime(float t, Timing const& timing) {
     float const start = std::max(0.01f, timing.startDelay);
     float const teleport = std::max(start + 0.01f, timing.teleportDelay);
@@ -386,7 +452,7 @@ float ResonanceTime(float t, Timing const& timing) {
 
 Input ToInput(DashEvent const& e, float ahead, XrVector3f eyes) {
     Input in;
-    in.gameSeconds = e.gameSeconds + std::max(0.0f, ahead);
+    in.gameSeconds = e.gameSeconds + (e.running != 0 ? std::max(0.0f, ahead) : 0.0f);
     in.timing = {e.startDelay, e.teleportDelay, e.impactDelay};
     in.a = e.a;
     in.b = e.b;
@@ -433,8 +499,13 @@ void Evaluate(Input const& in, Settings const& s, Frame& out) {
         // On the side of the target the hit lands on (0.6 m toward the player from its centre: its body would hide the flash).
         XrVector3f const target = in.haveTarget ? in.target : Add(Add(in.b, Mul(d.forward, 1.6f)), Mul(kUp, 1.0f));
         out.impactAt = Sub(target, Mul(d.forward, 0.6f));
+        // The player's move (section 9.11): the tunnel and the streaks on the game's clock, along the dash.
+        out.travel = d.forward;
+        out.tunnel = d.length > 0.01f ? move::Tunnel(in.gameSeconds, in.timing.teleportDelay) : 0.0f;
+        out.streak = d.length > 0.01f ? move::Speed(in.gameSeconds, in.timing.teleportDelay) : 0.0f;
     }
     if (r < 0.0f || out.done) {
+        out.tunnel = out.streak = 0.0f;
         return;
     }
     DashFrame const dash = MakeDashFrame(in.a, in.b);
