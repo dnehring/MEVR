@@ -142,6 +142,7 @@
 			<div class="row"><div class="rl"><div class="rlab">Pick a power</div><div class="rdesc">{{guide_pick}}</div></div></div>
 			<div class="row"><div class="rl"><div class="rlab">Cast it</div><div class="rdesc">{{guide_cast}}</div></div></div>
 			<div class="row"><div class="rl"><div class="rlab">Powers on yourself</div><div class="rdesc">{{guide_self}}</div></div></div>
+			<div class="row"><div class="rl"><div class="rlab">Biotics by gesture</div><div class="rdesc">{{guide_biotics}}</div></div></div>
 		</div>
 		<div class="group">
 			<div class="gtitle"><span>In the Mako</span><div class="gline"/></div>

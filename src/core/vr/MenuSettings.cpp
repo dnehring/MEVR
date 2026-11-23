@@ -181,6 +181,7 @@ std::vector<Field> const& Schema() {
         {"guide_pick", Type::Text, 0, ""},
         {"guide_cast", Type::Text, 0, ""},
         {"guide_self", Type::Text, 0, ""},
+        {"guide_biotics", Type::Text, 0, ""},
         // Body and calibration.
         {"play_position", Type::Choice, 0, "standing"},
         {"position_known", Type::Flag, 0},
@@ -630,6 +631,11 @@ std::vector<std::pair<std::string, std::string>> GuideTexts(GuideInput const& in
     bool const grenadeRight = in.grenades && Lower(Trim(in.grenadeHands)) != "left";
     bool const grenadeLeft = in.grenades && (Lower(Trim(in.grenadeHands)) == "left" || Lower(Trim(in.grenadeHands)) == "both");
     std::string const lt = Lower(Trim(in.leftTrigger));
+    // With the Biotics tile equipped, a pull with the hand off the gun is the biotics' focus (research/88); on the foregrip the
+    // wheel's, as always.
+    std::string const bioticsLt = in.handWheel && in.castLock && in.biotics && in.bioticTrigger
+        ? " With Biotics equipped and your hand off the gun, hold it to cast biotics; on the gun's foregrip it stays the wheel."
+        : "";
 
     // ---- The left controller ----
     if (lt == "lt") {
@@ -637,12 +643,12 @@ std::vector<std::pair<std::string, std::string>> GuideTexts(GuideInput const& in
                          "with both hands.");
     } else if (lt == "lb" && in.le2) {
         // The sequels: the trigger is the game's own button (game/SquadWeapons, 2026-11-18: always the game's own wheel).
-        put("lt", "Weapon wheel", "Hold for the game's weapon wheel at your hand: your weapons and your squad's.");
+        put("lt", "Weapon wheel", "Hold for the game's weapon wheel at your hand: your weapons and your squad's." + bioticsLt);
     } else if (lt == "lb" && in.squad) {
         put("lt", "Weapon wheel", "Pull to open the weapon wheel at your hand. Point at a squadmate to arm them; the right stick "
-                                  "picks a weapon; let go to choose it.");
+                                  "picks a weapon; let go to choose it." + bioticsLt);
     } else if (lt == "lb") {
-        put("lt", "Weapon wheel", "Hold for the game's weapon wheel; tap to switch to your other weapon.");
+        put("lt", "Weapon wheel", "Hold for the game's weapon wheel; tap to switch to your other weapon." + bioticsLt);
     } else {
         put("lt", "Nothing", "Off (Controls > Left trigger). Aimed fire comes from holding the gun at your cheek with both hands.");
     }
@@ -745,6 +751,16 @@ std::vector<std::pair<std::string, std::string>> GuideTexts(GuideInput const& in
           "above your head, held (Unity). The glowing target shows when it's ready.";
     out.emplace_back("guide_self", !(in.handWheel && in.castLock) ? "From the game's power wheel, like the others."
                                    : in.selfGestures ? selfGestures : "Pushed forward like the others.");
+    // The Biotics tile (research/88): which game's powers each gesture casts by default.
+    std::string const bioticPowers = in.le2 ? "Singularity, Throw, Pull and Slam; the shield Barrier"
+                                            : "Lift, Throw and Singularity; the shield Barrier";
+    out.emplace_back("guide_biotics", !(in.handWheel && in.castLock && in.biotics)
+                                          ? std::string("Off ([PowerWheel] biotics).")
+                                          : std::string("Equip Biotics on the wheel, then cast each biotic by its gesture, no tile to pick. ") +
+                                                (in.bioticTrigger ? "Hold the left trigger with your hand off the gun and: " : "With your open left hand: ") +
+                                                "raise a low, palm-up hand fast (lift); push toward them (push); arm out, yank it back "
+                                                "(pull); bring a high, palm-down hand down fast (slam). Hand on your chest and squeeze "
+                                                "the grip: the shield. By default these are " + bioticPowers + ".");
     return out;
 }
 

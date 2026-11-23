@@ -508,8 +508,154 @@ void DrawGesture(ImDrawList* dl, pw::Coach coach, ImVec2 c, float time, float al
         }
         break;
     }
+    case pw::Coach::Biotics:  // drawn by DrawBioticGesture, one gesture at a time
     case pw::Coach::None:
         break;
+    }
+}
+
+// ---- The Biotics card (research/88): the gestures in turn, the list of them with this save's powers -----------------------
+// The order is vr::biotics' (lift, push, pull, shield, slam); the words are the card's own (the host doesn't link the core).
+constexpr std::array<char const*, pw::kCoachGestures> kBioticNames{"LIFT", "PUSH", "PULL", "SHIELD", "SLAM"};
+constexpr std::array<char const*, pw::kCoachGestures> kBioticHow{"palm up, low: raise it fast", "push your hand toward them",
+    "arm out: yank it back to you", "hand on your chest: squeeze the grip", "palm down, high: bring it down fast"};
+constexpr float kBioticLoopS = 2.2f;
+
+// A target hit by the gesture: a diamond (an enemy's chest marker) that the gesture moves.
+void Diamond(ImDrawList* dl, ImVec2 c, float r, ImU32 colour, float thickness) {
+    std::array<ImVec2, 4> const d{ImVec2{c.x, c.y - r}, ImVec2{c.x + r, c.y}, ImVec2{c.x, c.y + r}, ImVec2{c.x - r, c.y}};
+    dl->AddPolyline(d.data(), 4, colour, ImDrawFlags_Closed, thickness);
+}
+
+// One gesture of the Biotics card, looping every kBioticLoopS in the box at `c`; `trigger`: the motion needs the left trigger
+// (a small "TRIGGER" lamp lights while it's held in the drawing).
+void DrawBioticGesture(ImDrawList* dl, Fonts const& fonts, int gesture, ImVec2 c, float time, float alpha, bool trigger) {
+    float const t = std::fmod(std::max(time, 0.0f), kBioticLoopS) / kBioticLoopS;
+    ImU32 const line = WithAlpha(Rgba(226, 244, 250), alpha);
+    ImU32 const omni = WithAlpha(kLine, alpha);
+    ImU32 const cyan = WithAlpha(kLightChosen, alpha);
+    float const thick = 2.4f;
+    auto ease = [](float x) { return Ease(std::clamp(x, 0.0f, 1.0f)); };
+    float const move = ease((t - 0.30f) / 0.25f);  // 0.30..0.55: the motion
+    bool const cast = t > 0.55f && t < 0.85f;
+    float const castK = std::clamp((t - 0.55f) / 0.30f, 0.0f, 1.0f);
+    bool const motion = gesture != 3;
+    if (trigger && motion && fonts.body != nullptr) {
+        bool const held = t > 0.12f && t < 0.62f;
+        dl->AddText(fonts.body, 16.0f, {c.x - 84.0f, c.y - 86.0f}, held ? cyan : WithAlpha(omni, 0.55f), held ? "TRIGGER HELD" : "TRIGGER");
+    }
+    switch (gesture) {
+    case 0: {  // lift: palm up low, raised; the target rises
+        ImVec2 const low{c.x - 30.0f, c.y + 58.0f};
+        ImVec2 const high{c.x - 30.0f, c.y - 22.0f};
+        ImVec2 const palm = Lerp(low, high, move);
+        HandOutline(dl, palm, 0.40f, line, thick);
+        dl->AddLine({palm.x - 22.0f, palm.y - 30.0f}, {palm.x + 22.0f, palm.y - 30.0f}, cyan, 2.0f);  // the palm's face, up
+        if (t < 0.55f) Arrow(dl, {c.x + 6.0f, c.y + 50.0f}, {c.x + 6.0f, c.y + 6.0f}, omni, 2.0f);
+        ImVec2 const mark{c.x + 46.0f, c.y + 34.0f - 56.0f * move};
+        Diamond(dl, mark, 12.0f, cast ? cyan : omni, 2.4f);
+        dl->AddLine({c.x + 26.0f, c.y + 52.0f}, {c.x + 66.0f, c.y + 52.0f}, WithAlpha(omni, 0.5f), 1.6f);  // the floor it left
+        break;
+    }
+    case 1: {  // push: the hand pushed toward the target
+        ImVec2 const mark{c.x + 50.0f, c.y - 30.0f};
+        ImVec2 const handIn{c.x - 36.0f, c.y + 30.0f};
+        ImVec2 const handOut{c.x + 10.0f, c.y - 6.0f};
+        ImVec2 const palm = Lerp(handIn, handOut, move);
+        HandOutline(dl, palm, 0.50f - 0.14f * move, line, thick);
+        if (t < 0.55f) Arrow(dl, {handIn.x + 30.0f, handIn.y + 30.0f}, {handOut.x + 20.0f, handOut.y + 24.0f}, omni, 2.0f);
+        Diamond(dl, {mark.x + 18.0f * castK, mark.y - 10.0f * castK}, 12.0f, cast ? cyan : omni, 2.4f);
+        break;
+    }
+    case 2: {  // pull: the arm out, yanked back; the target comes with it
+        ImVec2 const handOut{c.x + 14.0f, c.y - 8.0f};
+        ImVec2 const handIn{c.x - 40.0f, c.y + 34.0f};
+        ImVec2 const palm = Lerp(handOut, handIn, move);
+        HandOutline(dl, palm, 0.36f + 0.14f * move, line, thick);
+        if (t < 0.55f) Arrow(dl, {handOut.x + 24.0f, handOut.y + 26.0f}, {handIn.x + 30.0f, handIn.y + 30.0f}, omni, 2.0f);
+        ImVec2 const mark{c.x + 58.0f - 26.0f * move, c.y - 36.0f + 14.0f * move};
+        Diamond(dl, mark, 12.0f, cast ? cyan : omni, 2.4f);
+        break;
+    }
+    case 3: {  // shield: the hand to the chest, then the grip; a shell around the body
+        ImVec2 const bustCentre{c.x + 10.0f, c.y + 20.0f};
+        Bust(dl, bustCentre, omni, 2.0f);
+        ImVec2 const start{c.x - 52.0f, c.y + 64.0f};
+        ImVec2 const at{bustCentre.x + 6.0f, bustCentre.y + 16.0f};
+        ImVec2 const palm = Lerp(start, at, ease(t / 0.30f));
+        bool const fist = t > 0.42f;
+        if (fist) {
+            dl->AddRect({palm.x - 16.0f, palm.y - 16.0f}, {palm.x + 16.0f, palm.y + 16.0f}, line, 7.0f, 0, thick);  // the grip closed
+        } else {
+            HandOutline(dl, palm, 0.38f, line, thick);
+        }
+        if (t > 0.48f) {
+            float const k = std::clamp((t - 0.48f) / 0.35f, 0.0f, 1.0f);
+            dl->AddEllipse({bustCentre.x, bustCentre.y - 4.0f}, ImVec2{60.0f + 8.0f * k, 76.0f + 8.0f * k},
+                WithAlpha(kLightChosen, alpha * (1.0f - 0.6f * k)), 0.0f, 40, 3.0f);
+        }
+        break;
+    }
+    case 4: {  // slam: palm down, high, brought down; the target slams into the floor
+        ImVec2 const high{c.x - 30.0f, c.y - 40.0f};
+        ImVec2 const low{c.x - 30.0f, c.y + 48.0f};
+        ImVec2 const palm = Lerp(high, low, move);
+        HandOutline(dl, palm, 0.40f, line, thick);
+        dl->AddLine({palm.x - 22.0f, palm.y + 40.0f}, {palm.x + 22.0f, palm.y + 40.0f}, cyan, 2.0f);  // the palm's face, down
+        if (t < 0.55f) Arrow(dl, {c.x + 6.0f, c.y - 36.0f}, {c.x + 6.0f, c.y + 14.0f}, omni, 2.0f);
+        float const floorY = c.y + 52.0f;
+        ImVec2 const mark{c.x + 46.0f, c.y - 22.0f + (floorY - 12.0f - (c.y - 22.0f)) * move};
+        Diamond(dl, mark, 12.0f, cast ? cyan : omni, 2.4f);
+        dl->AddLine({c.x + 22.0f, floorY}, {c.x + 70.0f, floorY}, omni, 1.8f);
+        if (cast) {
+            dl->AddEllipse({mark.x, floorY}, ImVec2{14.0f + 30.0f * castK, 4.0f + 6.0f * castK},
+                WithAlpha(kLightChosen, alpha * (1.0f - castK)), 0.0f, 32, 2.0f);
+        }
+        break;
+    }
+    default:
+        break;
+    }
+    if (cast && gesture != 3) {
+        dl->AddCircle({c.x + 46.0f, c.y - 10.0f}, 18.0f + 30.0f * castK, WithAlpha(kLightChosen, alpha * (1.0f - castK)), 32, 1.6f);
+    }
+}
+
+void DrawBioticsCoach(ImDrawList* dl, Fonts const& fonts, CoachView const& view, float m, float boxRight, float alpha) {
+    // The assigned gestures, in the card's order (the motions first, the shield last).
+    std::array<int, pw::kCoachGestures> const order{0, 1, 2, 4, 3};
+    std::vector<int> shown;
+    for (int const g : order) {
+        if (!view.biotics[static_cast<std::size_t>(g)].empty()) shown.push_back(g);
+    }
+    float const h = static_cast<float>(kHintHeight);
+    int const current = shown.empty() ? -1 : shown[static_cast<std::size_t>(view.time / kBioticLoopS) % shown.size()];
+    dl->PushClipRect({m + 4.0f, m + 4.0f}, {boxRight - 2.0f, h - m - 4.0f}, true);
+    if (current >= 0) DrawBioticGesture(dl, fonts, current, {m + 98.0f, h * 0.5f + 10.0f}, view.time, alpha, view.trigger);
+    dl->PopClipRect();
+
+    float const x = boxRight + 26.0f;
+    dl->AddText(fonts.title, 34.0f, {x, m + 10.0f}, WithAlpha(Rgba(255, 157, 90), alpha), "BIOTICS");
+    float const titleWidth = fonts.title->CalcTextSizeA(34.0f, FLT_MAX, 0.0f, "BIOTICS").x;
+    dl->AddText(fonts.body, 21.0f, {x + titleWidth + 14.0f, m + 20.0f}, WithAlpha(kLightChosen, alpha),
+        view.trigger ? "equipped: hold the left trigger, open hand, and" : "equipped: with your open left hand");
+    float const rowH = shown.size() > 4 ? 26.0f : 30.0f;
+    float y = m + 56.0f;
+    for (int const g : shown) {
+        bool const lit = g == current;
+        ImU32 const name = WithAlpha(lit ? kLightChosen : Rgba(255, 157, 90), alpha);
+        ImU32 const text = WithAlpha(lit ? Rgba(240, 250, 255) : Rgba(200, 214, 222), alpha);
+        float const size = rowH - 6.0f;
+        dl->AddText(fonts.title, size, {x, y}, name, kBioticNames[static_cast<std::size_t>(g)]);
+        std::string const how = std::string(kBioticHow[static_cast<std::size_t>(g)]) + (g == 3 && view.trigger ? " (no trigger)" : "");
+        dl->AddText(fonts.body, size, {x + 104.0f, y}, text, how.c_str());
+        std::string const power = view.biotics[static_cast<std::size_t>(g)];
+        float const powerWidth = fonts.body->CalcTextSizeA(size, FLT_MAX, 0.0f, power.c_str()).x;
+        dl->AddText(fonts.body, size, {static_cast<float>(kHintWidth) - m - 22.0f - powerWidth, y}, name, power.c_str());
+        y += rowH;
+    }
+    if (shown.empty()) {
+        dl->AddText(fonts.body, 24.0f, {x, y}, WithAlpha(Rgba(226, 238, 244), alpha), "No biotic power of yours has a gesture.");
     }
 }
 
@@ -578,7 +724,7 @@ void DrawWheel(ImDrawList* dl, Fonts const& fonts, WheelView const& view) {
         float const strength = (t.chosen ? 0.30f : 0.20f) * alpha * (enabled ? 1.0f : 0.5f) * flicker;
         ImVec2 const left = ToCanvas(t.strip.inner.front());
         ImVec2 const right = ToCanvas(t.strip.inner.back());
-        auto along = [&](ImVec2 edge, float k) {  // a point k of the way from the source to the tile, as far as the light reaches
+        auto along = [&](ImVec2 edge, float k) {  // a point k of the way from the source to the tile, as handOut as the light reaches
             return ImVec2{emitter.x + (edge.x - emitter.x) * k * open, emitter.y + (edge.y - emitter.y) * k * open};
         };
         auto across = [&](float u) { return ImVec2{left.x + (right.x - left.x) * u, left.y + (right.y - left.y) * u}; };
@@ -705,6 +851,10 @@ void DrawCoach(ImDrawList* dl, Fonts const& fonts, CoachView const& view) {
     // The gesture, moving, in its box.
     float const boxRight = m + 190.0f;
     dl->AddLine({boxRight, m + 22.0f}, {boxRight, h - m - 22.0f}, WithAlpha(kLine, alpha * 0.6f), 1.6f);
+    if (view.coach == pw::Coach::Biotics) {
+        DrawBioticsCoach(dl, fonts, view, m, boxRight, alpha);
+        return;
+    }
     dl->PushClipRect({m + 4.0f, m + 4.0f}, {boxRight - 2.0f, h - m - 4.0f}, true);
     DrawGesture(dl, view.coach, {m + 98.0f, h * 0.5f + 6.0f}, view.time, alpha);
     dl->PopClipRect();

@@ -166,12 +166,13 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   floor lock without the per-frame floor fixture described in research/58.
 
 ### Powers at the left hand (session: Biotic/tech attack targeting system)
-- [ ] Biotics by gesture (2026-11-23, research/88; every game, off by default): `[PowerWheel] biotics = 1`, hold X, pick
-  **Biotics**. Each, with an enemy in front: the open left hand low, palm up, raised fast (Lift on ME1, Slam or Singularity on
-  the sequels); pushed toward it (Throw); the arm out, yanked back (Pull on the sequels; nothing on ME1); the hand on the
-  chest's centre and the grip squeezed (Barrier). Do they cast when meant, never when not (lowering the arm, a push's return,
-  reaching for the gun, a grenade at the left chest on ME1)? Answer research/88 section 6's questions. The log's `power wheel:
-  biotics ...` lines name each cast, refusal and held-back motion.
+- [ ] Biotics by gesture (2026-11-23, research/88; every game, on by default): hold X, pick **Biotics**: is the card where
+  the wheel was readable and enough to learn them? Each, with an enemy in front and the left trigger held (hand off the gun):
+  the hand low, palm up, raised fast (Lift on ME1, Singularity on the sequels); pushed toward it (Throw); the arm out, yanked
+  back (Singularity on ME1, Pull on the sequels); high, palm down, brought down fast (Slam, sequels); then without the
+  trigger the hand on the chest's centre and the grip squeezed (Barrier). Do they cast when meant, never when not (lowering
+  the arm, a push's return, reaching for the gun, a grenade at the left chest on ME1)? With the hand on the foregrip, does the
+  trigger still open the weapon wheel? The log's `power wheel: biotics ...` lines name each cast, refusal and held-back motion.
 - [ ] X only selects powers on foot (tap and hold); a grip at the left chest throws on a fast release; X still works in Mako/menus/conversations; check Overkill disabled diagnostics with assault rifle drawn/holstered (2026-11-07, x-button; research/55 section 6).
 - [ ] Self-cast confirmation (2026-11-07, power-confirmation; research/55 section 10): equip Overkill/Marksman with a rifle
   and pistol; find the orange target on the gun's receiver/barrel, approach to cyan, slap fast and touch slowly (0.35 s

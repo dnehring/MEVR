@@ -179,11 +179,14 @@ struct GuideInput {
     bool handWheel = true;               // [PowerWheel] on: X opens the power wheel at the left hand (research/55)
     bool castLock = true;                // [PowerWheel] lock: raise the left hand at an enemy, push to cast
     bool selfGestures = true;            // [PowerWheel] selfGestures: powers on yourself by a gesture of the open left hand
+    bool biotics = true;                 // [PowerWheel] biotics: the wheel's Biotics tile, biotics by gesture (research/88)
+    bool bioticTrigger = true;           // [PowerWheel] bioticTrigger: the motions with the left trigger held
     bool le2 = false;
 };
 // The page's texts, as (key, text): "guide_<id>" (the short label on the controller drawing) and "guide_<id>_how" (the
 // line in the list under it) for the ids lt, lgrip, lstick, x, y, menu, rt, rgrip, rstick, a, b; "guide_grenade",
-// "guide_melee" (the gestures); "guide_pick", "guide_cast", "guide_self" (the powers: pick one, cast it, the self-cast gestures).
+// "guide_melee" (the gestures); "guide_pick", "guide_cast", "guide_self" (the powers: pick one, cast it, the self-cast gestures);
+// "guide_biotics" (the Biotics tile's gestures, research/88).
 std::vector<std::pair<std::string, std::string>> GuideTexts(GuideInput const& input);
 // ---- About ----------------------------------------------------------------------------------------------------
 // The build line a report needs, from the generated headers' MEVR_VERSION and MEVR_GIT_COMMIT:

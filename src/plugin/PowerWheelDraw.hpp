@@ -5,6 +5,7 @@
 
 #include "imgui.h"
 
+#include <array>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -81,6 +82,10 @@ struct CoachView {
     std::string name = "Throw";
     float time = 0.0f;  // seconds since the equip (the loop, the fades)
     float open = 1.0f;  // 0..1
+    // Coach::Biotics (research/88): each gesture's power, "" for none (lift, push, pull, shield, slam); the motions need the
+    // left trigger held. The card draws each assigned gesture in turn and lists them all.
+    std::array<std::string, vr::power_wheel::kCoachGestures> biotics{};
+    bool trigger = true;
 };
 void DrawCoach(ImDrawList* dl, Fonts const& fonts, CoachView const& view);
 

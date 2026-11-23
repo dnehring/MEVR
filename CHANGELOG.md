@@ -7,6 +7,14 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Biotics by gesture (all three games).** The power wheel at your left hand has a Biotics tile. Equip it and cast your
+  biotics with your left hand, no tile to pick: hold the left trigger (your hand off the gun) and raise a low, palm-up hand fast
+  to lift, push toward an enemy to throw, reach out and yank your hand back to pull, or bring a high, palm-down hand down fast to
+  slam; put your hand on your chest and squeeze the grip for a barrier. Which power each gesture casts depends on the game (Mass
+  Effect 1: Lift, Throw, Singularity on the pull, Barrier; Mass Effect 2 and 3: Singularity on the lift, Throw, Pull, Slam,
+  Barrier) and can be changed in `[PowerWheel]`. A card shows the gestures when you equip it, and the controller guide in the
+  menu lists them. With the hand on the gun's foregrip the left trigger still opens the weapon wheel. Biotics no gesture casts
+  (Warp, Stasis...) keep their own tiles. `[PowerWheel] biotics = 0` brings the separate tiles back.
 - **Less shimmer on textures and thin edges (all three games).** The upscale that brings the game's picture up to your headset's
   size now sharpens at 0.5 instead of 0.9: about half the crawling pixels when you move your head, a little softer when you stand
   still. Advanced > Performance has the FSR sharpness slider and a new FSR denoise switch (sharpens less where textures are busy)
