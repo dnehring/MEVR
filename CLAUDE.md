@@ -319,7 +319,9 @@ switching frameworks.
   the third-party libraries (LExSDKv2's SDKs, the OpenXR loader, FreeType, RmlUi) come from a prebuilt cache in
   `%LOCALAPPDATA%\MEVR\build-cache` (`tools/cmake/ThirdParty.cmake`: keyed by the submodules' commits, never with local
   changes, the compiler, Windows SDK, flags and those settings; a configure without an entry builds it once, about a
-  minute, under a lock; Release only: `-DMEVR_THIRDPARTY_CACHE=OFF`, and CI, build them from source). The binaries are
+  minute, under a lock; Release only: `-DMEVR_THIRDPARTY_CACHE=OFF`, and CI, build them from source; a submodule folder that
+  isn't its own checkout builds from source, and entries unused for 3 days are deleted: until 2026-11-23 such a folder keyed
+  on the superproject's commit and the cache grew 0.9 GB per commit, gotchas/run-data-fills-the-disk). The binaries are
   the same (sizes, sections, exports compared). A fresh worktree's cold configure and build, quiet machine: build-trilogy 610 s
   before, 384 s with the parallel compiles, 324 s with the cache too (392 s when its configure first builds the entries);
   build-mono about 600 s, 183 s, 165 s. The rest is our own sources compiled per game (about 40% of the compiler's time
@@ -1916,6 +1918,9 @@ Use it to check VR changes yourself instead of asking the user what they see
   with `python tools/land-on-main.py <main> <commit>` (compare-and-swap; another session's edits in the main checkout merged
   three-way). Worktrees whose work is on main stay on disk with their builds (1-6 GB each; H: filled up on 2026-11-13):
   `python tools/clean-worktrees.py` lists the finished ones (clean, on main, idle 12 h), `--apply` removes them.
+  Run folders and snapshots are pruned before every run (`tools/prune-run-data.py --apply`, called by `fake-headset-session.ps1`
+  and `prep.ps1`: runs over 3 days old but the newest 20 and any open stretch's, snapshots over 7 days; never recordings or perf
+  captures); C: fell to 15 GB free without it (gotchas/run-data-fills-the-disk).
   First-person scenes are judged from above with the skill `first-person-scene-audit`.
 - **Is the world drawn? `tools/game-watch.ps1`** (2026-11-20, the owner: "you need a better system for polling the failure
   to load"; gotchas/console-answers-during-a-stuck-load): the console answers on a loading screen, so never judge a load by

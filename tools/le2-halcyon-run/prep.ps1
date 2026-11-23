@@ -83,6 +83,8 @@ if (-not $open) {
         }
     } elseif ((Get-Item -LiteralPath "$b\bink2w64.dll").VersionInfo.ProductName -ne 'Bink and Smacker') { throw 'Selected game does not have its stock Bink DLL' }
     $sessions = Join-Path $env:LOCALAPPDATA 'MEVR\sessions'
+    # Old runs' folders, snapshots and perf captures go first (an open stretch's is kept; 156 GB in a week, 2026-11-23).
+    try { & python (Join-Path (Split-Path $PSScriptRoot) 'prune-run-data.py') --apply 2>&1 | ForEach-Object { "$_" } } catch { "prune: skipped ($($_.Exception.Message))" }
     $S = Resolve-RunChild $sessions ((Get-Date -Format 'yyyyMMdd-HHmmss-fff') + "-$Game-$Tag")
     if (Test-Path -LiteralPath $S) { throw 'Session directory already exists' }
     New-Item -ItemType Directory "$S\backup" | Out-Null
