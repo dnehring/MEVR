@@ -30,6 +30,10 @@ GPL VR mods.
   (made on the project owner's paid Max subscription, so the generating user holds all rights to them under Tripo's
   Terms of User Agreement section 5.2.2, 2025-07-11) and our own hull geometry; see the README there. The raw
   outputs, concept images and working files are not in the repository.
+- **The power VFX's Biotic Charge dash** (`src/core/vr/VfxDash.*`, research/86 section 9) ports the clock and the arrowhead
+  mesh of Resonance Blast from the project owner's own game, Jupiter's Stone (its asset pipeline's
+  `runners/resonance_timeline.py` and `runners/vfx_shell_mesh.py`): the owner's work, brought in as MIT (the owner,
+  2026-11-23). No third-party VFX pack content is in the repository (research/86 section 7.2).
 
 Code it contains from other projects keeps its own license and notices:
 

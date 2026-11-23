@@ -496,3 +496,41 @@ teleport put on `TeleportDelay`. Its curves are smoothsteps of the stage times, 
    - the dash's A and B from the pawn before and after the teleport;
    - the body points from arm IK.
 5. **Replacing the game's departure** (`PS_TeleportOut` and the caster crust, journalled) on ME2, then ME3.
+
+### 9.5 Built: the kit's core and the renderer, offline (2026-11-23)
+
+- **`core/vr/VfxDash`** (game-independent, stateless, `tests/VfxDashTests.cpp`):
+  - `ResonanceTime` puts Resonance's clock on the game's two delays.
+  - `Evaluate` gives a frame for a time and the dash as the mod sees it: sparks on the arms, the departing stream, the
+    re-forming shards, the arrowhead's pose and the landing ring.
+  - `ShellMesh` / `ShellDepth` port `vfx_shell_mesh.py`.
+  - The tests follow Resonance's own gate: the clock; the break-up on the body; travel; the streaks along the path; the
+    arrowhead leading the stream and landing within 12% of B; the ring only after it lands; the re-form from behind;
+    a clean end; the world-fixed arrowhead across the teleport; the mesh.
+- **What first person changed from the third-person original:**
+  - the arrowhead is drawn smaller (radius 0.35, length 1.0) and starts with its whole stack ahead of the eyes;
+  - shards are 3 cm and fade out within 0.7 m of the eyes;
+  - the re-forming shards pass the head 0.35-0.75 m to its sides, never through the face;
+  - after the teleport the crackle gathers on the forearms and hands;
+  - a shard still flying at the teleport keeps its path in the world (the body's shape is taken relative to where the
+    player stands).
+- **`plugin/VfxDraw`** (D3D11, HLSL compiled at start):
+  - sprites from a structured buffer: sparks as round glows; shards as soft kites lying along their motion as the eye
+    sees it, so a stream flying away radiates from the view's centre;
+  - the shells with fresnel, banded rims and travelling lines;
+  - a pass bending the eye's own image behind the shells;
+  - the ring;
+  - everything tested against a linear depth image, with premultiplied output.
+- **`mevr-vfx-preview <folder> [--distance m]`** draws it over a grey test room (a pillar beside the path for occlusion, a
+  box beyond B). It writes a first-person strip (the player at A, then at B after the teleport), a side strip, and frames
+  at 0.36, 0.48, 0.60, 0.76 and 0.86 s Resonance time.
+- **Seen in the preview (2026-11-23):**
+  - the arrowhead from behind reads as concentric rings leading to the target;
+  - the stream radiates toward it;
+  - from the side the arrowhead leads the stream to the ring, and the pillar hides what is behind it.
+- **Not yet:**
+  - the host's layer per eye against the captured depth (T56's capture gives device depth; a conversion to linear metres
+    goes with it);
+  - the mods' feed;
+  - replacing the game's `PS_TeleportOut` and caster crust;
+  - the headset.

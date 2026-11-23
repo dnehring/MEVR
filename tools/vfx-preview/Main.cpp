@@ -1,0 +1,399 @@
+// SPDX-License-Identifier: MIT
+// The power VFX, offline (plugin/VfxDraw over core/vr/VfxDash; research/86 section 9): the Biotic Charge dash in a grey test room
+// (a floor with a metre grid, a back wall, a pillar beside the path to show occlusion, a box at B for the target), drawn by the
+// host's own renderer against the room's depth, as PNG strips across the dash's clock: first person (the player at A until
+// the teleport, at B after it) and from the side.
+//
+//     mevr-vfx-preview <out folder> [--distance <m>]
+#include "core/PngFile.hpp"
+#include "core/vr/VfxDash.hpp"
+#include "plugin/VfxDraw.hpp"
+
+#include <Windows.h>
+#include <d3d11.h>
+#include <d3dcompiler.h>
+#include <objbase.h>
+#include <wrl/client.h>
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace {
+
+using Microsoft::WRL::ComPtr;
+namespace vfx = mevr::vr::vfx;
+namespace vd = mevr::host::vfx_draw;
+
+constexpr float kDeg = 3.14159265358979f / 180.0f;
+
+XrQuaternionf YawPitch(float yawDeg, float pitchDeg) {
+    float const hy = yawDeg * kDeg * 0.5f, hp = pitchDeg * kDeg * 0.5f;
+    XrQuaternionf const y{0.0f, std::sin(hy), 0.0f, std::cos(hy)};
+    XrQuaternionf const p{std::sin(hp), 0.0f, 0.0f, std::cos(hp)};
+    return {y.w * p.x + y.x * p.w + y.y * p.z - y.z * p.y, y.w * p.y - y.x * p.z + y.y * p.w + y.z * p.x,
+            y.w * p.z + y.x * p.y - y.y * p.x + y.z * p.w, y.w * p.w - y.x * p.x - y.y * p.y - y.z * p.z};
+}
+
+// ---- The test room: lit boxes, the colour and the linear depth the effect is tested against ---------------------------------
+constexpr char kRoomShader[] = R"(
+cbuffer Frame : register(b0) {
+    row_major float4x4 view;
+    row_major float4x4 proj;
+};
+struct VIn { float3 pos : POSITION; float3 normal : NORMAL; float3 colour : COLOR0; };
+struct VOut { float4 pos : SV_Position; float3 world : TEXCOORD0; float3 normal : NORMAL; float3 colour : COLOR0; float depth : TEXCOORD1; };
+VOut VS(VIn v) {
+    VOut o;
+    float3 vp = mul(view, float4(v.pos, 1.0)).xyz;
+    o.pos = mul(proj, float4(vp, 1.0));
+    o.world = v.pos;
+    o.normal = v.normal;
+    o.colour = v.colour;
+    o.depth = -vp.z;
+    return o;
+}
+struct POut { float4 colour : SV_Target0; float depth : SV_Target1; };
+POut PS(VOut i) {
+    POut o;
+    float3 l = normalize(float3(0.4, 1.0, 0.3));
+    float lit = 0.25 + 0.75 * saturate(dot(normalize(i.normal), l));
+    float3 c = i.colour * lit;
+    if (i.normal.y > 0.9) {
+        float2 g = abs(frac(i.world.xz) - 0.5);
+        float gridLine = 1.0 - smoothstep(0.47, 0.49, max(g.x, g.y));
+        c += gridLine * 0.03;
+    }
+    o.colour = float4(c, 1.0);
+    o.depth = i.depth;
+    return o;
+}
+)";
+
+struct RoomVertex {
+    float pos[3];
+    float normal[3];
+    float colour[3];
+};
+
+void Box(std::vector<RoomVertex>& out, XrVector3f lo, XrVector3f hi, XrVector3f colour) {
+    struct Face { XrVector3f n; XrVector3f c[4]; };
+    Face const faces[] = {
+        {{0, 1, 0}, {{lo.x, hi.y, lo.z}, {hi.x, hi.y, lo.z}, {hi.x, hi.y, hi.z}, {lo.x, hi.y, hi.z}}},
+        {{0, -1, 0}, {{lo.x, lo.y, lo.z}, {lo.x, lo.y, hi.z}, {hi.x, lo.y, hi.z}, {hi.x, lo.y, lo.z}}},
+        {{1, 0, 0}, {{hi.x, lo.y, lo.z}, {hi.x, lo.y, hi.z}, {hi.x, hi.y, hi.z}, {hi.x, hi.y, lo.z}}},
+        {{-1, 0, 0}, {{lo.x, lo.y, lo.z}, {lo.x, hi.y, lo.z}, {lo.x, hi.y, hi.z}, {lo.x, lo.y, hi.z}}},
+        {{0, 0, 1}, {{lo.x, lo.y, hi.z}, {lo.x, hi.y, hi.z}, {hi.x, hi.y, hi.z}, {hi.x, lo.y, hi.z}}},
+        {{0, 0, -1}, {{lo.x, lo.y, lo.z}, {hi.x, lo.y, lo.z}, {hi.x, hi.y, lo.z}, {lo.x, hi.y, lo.z}}},
+    };
+    for (Face const& f : faces) {
+        int const order[6] = {0, 1, 2, 0, 2, 3};
+        for (int k : order) {
+            out.push_back({{f.c[k].x, f.c[k].y, f.c[k].z}, {f.n.x, f.n.y, f.n.z}, {colour.x, colour.y, colour.z}});
+        }
+    }
+}
+
+struct Room {
+    ComPtr<ID3D11VertexShader> vs;
+    ComPtr<ID3D11PixelShader> ps;
+    ComPtr<ID3D11InputLayout> layout;
+    ComPtr<ID3D11Buffer> vertices;
+    ComPtr<ID3D11Buffer> constants;
+    UINT count = 0;
+};
+
+bool MakeRoom(ID3D11Device* device, float distance, Room& room) {
+    ComPtr<ID3DBlob> vs, ps, errors;
+    if (FAILED(D3DCompile(kRoomShader, sizeof(kRoomShader) - 1, "room", nullptr, nullptr, "VS", "vs_5_0", 0, 0, vs.GetAddressOf(), errors.GetAddressOf())) ||
+        FAILED(D3DCompile(kRoomShader, sizeof(kRoomShader) - 1, "room", nullptr, nullptr, "PS", "ps_5_0", 0, 0, ps.GetAddressOf(), errors.GetAddressOf()))) {
+        std::fprintf(stderr, "room shader: %s\n", errors ? static_cast<char const*>(errors->GetBufferPointer()) : "?");
+        return false;
+    }
+    device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, room.vs.GetAddressOf());
+    device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, room.ps.GetAddressOf());
+    D3D11_INPUT_ELEMENT_DESC const layout[] = {
+        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"COLOR", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0},
+    };
+    device->CreateInputLayout(layout, 3, vs->GetBufferPointer(), vs->GetBufferSize(), room.layout.GetAddressOf());
+    std::vector<RoomVertex> v;
+    XrVector3f const floor{0.035f, 0.040f, 0.050f}, wall{0.05f, 0.055f, 0.07f}, pillar{0.10f, 0.10f, 0.11f}, target{0.20f, 0.07f, 0.06f};
+    Box(v, {-8.0f, -0.1f, -distance - 8.0f}, {8.0f, 0.0f, 4.0f}, floor);                        // the floor
+    Box(v, {-8.0f, 0.0f, -distance - 8.0f}, {8.0f, 6.0f, -distance - 7.8f}, wall);              // the back wall
+    Box(v, {-8.2f, 0.0f, -distance - 8.0f}, {-8.0f, 6.0f, 4.0f}, wall);                         // the side walls
+    Box(v, {8.0f, 0.0f, -distance - 8.0f}, {8.2f, 6.0f, 4.0f}, wall);
+    Box(v, {0.9f, 0.0f, -distance * 0.55f - 0.4f}, {1.7f, 3.0f, -distance * 0.55f + 0.4f}, pillar);  // beside the path
+    Box(v, {-0.35f, 0.0f, -distance - 3.2f}, {0.35f, 1.8f, -distance - 2.5f}, target);         // the target, 2.5 m beyond B
+    room.count = static_cast<UINT>(v.size());
+    D3D11_BUFFER_DESC bd{};
+    bd.ByteWidth = static_cast<UINT>(v.size() * sizeof(RoomVertex));
+    bd.Usage = D3D11_USAGE_IMMUTABLE;
+    bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    D3D11_SUBRESOURCE_DATA data{v.data(), 0, 0};
+    device->CreateBuffer(&bd, &data, room.vertices.GetAddressOf());
+    D3D11_BUFFER_DESC cb{};
+    cb.ByteWidth = 128;
+    cb.Usage = D3D11_USAGE_DYNAMIC;
+    cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    cb.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    device->CreateBuffer(&cb, nullptr, room.constants.GetAddressOf());
+    return room.vs && room.ps && room.layout && room.vertices && room.constants;
+}
+
+// The same matrices as plugin/VfxDraw (row-major, column vectors).
+void ViewProj(vd::Eye const& eye, float* view, float* proj) {
+    XrQuaternionf const q = eye.pose.orientation;
+    float const xx = q.x * q.x, yy = q.y * q.y, zz = q.z * q.z;
+    float const xy = q.x * q.y, xz = q.x * q.z, yz = q.y * q.z, wx = q.w * q.x, wy = q.w * q.y, wz = q.w * q.z;
+    float const r[3][3] = {{1 - 2 * (yy + zz), 2 * (xy - wz), 2 * (xz + wy)},
+                           {2 * (xy + wz), 1 - 2 * (xx + zz), 2 * (yz - wx)},
+                           {2 * (xz - wy), 2 * (yz + wx), 1 - 2 * (xx + yy)}};
+    XrVector3f const t = eye.pose.position;
+    for (int row = 0; row < 3; ++row) {
+        view[row * 4 + 0] = r[0][row];
+        view[row * 4 + 1] = r[1][row];
+        view[row * 4 + 2] = r[2][row];
+        view[row * 4 + 3] = -(r[0][row] * t.x + r[1][row] * t.y + r[2][row] * t.z);
+    }
+    view[12] = view[13] = view[14] = 0.0f;
+    view[15] = 1.0f;
+    float const l = std::tan(eye.fov.angleLeft), rr = std::tan(eye.fov.angleRight), u = std::tan(eye.fov.angleUp), d = std::tan(eye.fov.angleDown);
+    std::memset(proj, 0, 16 * sizeof(float));
+    proj[0] = 2.0f / (rr - l);
+    proj[2] = (rr + l) / (rr - l);
+    proj[5] = 2.0f / (u - d);
+    proj[6] = (u + d) / (u - d);
+    proj[10] = eye.farM / (eye.nearM - eye.farM);
+    proj[11] = eye.farM * eye.nearM / (eye.nearM - eye.farM);
+    proj[14] = -1.0f;
+}
+
+struct Targets {
+    int w = 0, h = 0;
+    ComPtr<ID3D11Texture2D> colour, copy, depthLinear, depthBuffer, staging;
+    ComPtr<ID3D11RenderTargetView> colourRtv, depthRtv;
+    ComPtr<ID3D11ShaderResourceView> copySrv, depthSrv;
+    ComPtr<ID3D11DepthStencilView> dsv;
+};
+
+bool MakeTargets(ID3D11Device* device, int w, int h, Targets& t) {
+    t.w = w;
+    t.h = h;
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = static_cast<UINT>(w);
+    td.Height = static_cast<UINT>(h);
+    td.MipLevels = 1;
+    td.ArraySize = 1;
+    td.SampleDesc.Count = 1;
+    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+    td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    if (FAILED(device->CreateTexture2D(&td, nullptr, t.colour.GetAddressOf())) || FAILED(device->CreateTexture2D(&td, nullptr, t.copy.GetAddressOf()))) {
+        return false;
+    }
+    device->CreateRenderTargetView(t.colour.Get(), nullptr, t.colourRtv.GetAddressOf());
+    device->CreateShaderResourceView(t.copy.Get(), nullptr, t.copySrv.GetAddressOf());
+    td.Format = DXGI_FORMAT_R32_FLOAT;
+    device->CreateTexture2D(&td, nullptr, t.depthLinear.GetAddressOf());
+    device->CreateRenderTargetView(t.depthLinear.Get(), nullptr, t.depthRtv.GetAddressOf());
+    device->CreateShaderResourceView(t.depthLinear.Get(), nullptr, t.depthSrv.GetAddressOf());
+    td.Format = DXGI_FORMAT_D32_FLOAT;
+    td.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+    device->CreateTexture2D(&td, nullptr, t.depthBuffer.GetAddressOf());
+    device->CreateDepthStencilView(t.depthBuffer.Get(), nullptr, t.dsv.GetAddressOf());
+    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+    td.BindFlags = 0;
+    td.Usage = D3D11_USAGE_STAGING;
+    td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    device->CreateTexture2D(&td, nullptr, t.staging.GetAddressOf());
+    return t.colourRtv && t.depthRtv && t.dsv && t.staging;
+}
+
+std::vector<std::uint32_t> Render(ID3D11DeviceContext* context, Room& room, Targets& t, vd::Renderer& renderer, vd::Eye const& eye,
+    vfx::Frame const& frame, vfx::Settings const& settings, float timeS) {
+    float const clear[4] = {0.004f, 0.005f, 0.008f, 1.0f};
+    float const noDepth[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    context->ClearRenderTargetView(t.colourRtv.Get(), clear);
+    context->ClearRenderTargetView(t.depthRtv.Get(), noDepth);
+    context->ClearDepthStencilView(t.dsv.Get(), D3D11_CLEAR_DEPTH, 1.0f, 0);
+    float m[32];
+    ViewProj(eye, m, m + 16);
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    context->Map(room.constants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
+    std::memcpy(mapped.pData, m, sizeof(m));
+    context->Unmap(room.constants.Get(), 0);
+    ID3D11RenderTargetView* rtvs[] = {t.colourRtv.Get(), t.depthRtv.Get()};
+    context->OMSetRenderTargets(2, rtvs, t.dsv.Get());
+    context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+    context->OMSetDepthStencilState(nullptr, 0);
+    context->RSSetState(nullptr);
+    D3D11_VIEWPORT vp{0.0f, 0.0f, static_cast<float>(t.w), static_cast<float>(t.h), 0.0f, 1.0f};
+    context->RSSetViewports(1, &vp);
+    UINT const stride = sizeof(RoomVertex), offset = 0;
+    ID3D11Buffer* vbs[] = {room.vertices.Get()};
+    context->IASetVertexBuffers(0, 1, vbs, &stride, &offset);
+    context->IASetInputLayout(room.layout.Get());
+    context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    context->VSSetShader(room.vs.Get(), nullptr, 0);
+    context->PSSetShader(room.ps.Get(), nullptr, 0);
+    ID3D11Buffer* cbs[] = {room.constants.Get()};
+    context->VSSetConstantBuffers(0, 1, cbs);
+    context->Draw(room.count, 0);
+    ID3D11RenderTargetView* none[2] = {nullptr, nullptr};
+    context->OMSetRenderTargets(2, none, nullptr);
+    context->CopyResource(t.copy.Get(), t.colour.Get());
+    vd::Inputs inputs;
+    inputs.sceneColour = t.copySrv.Get();
+    inputs.sceneDepth = t.depthSrv.Get();
+    inputs.timeS = timeS;
+    renderer.Draw(context, t.colourRtv.Get(), 0, 0, t.w, t.h, eye, inputs, frame, settings);
+    context->CopyResource(t.staging.Get(), t.colour.Get());
+    std::vector<std::uint32_t> pixels(static_cast<std::size_t>(t.w) * t.h);
+    if (SUCCEEDED(context->Map(t.staging.Get(), 0, D3D11_MAP_READ, 0, &mapped))) {
+        for (int y = 0; y < t.h; ++y) {
+            std::memcpy(&pixels[static_cast<std::size_t>(y) * t.w], static_cast<std::uint8_t const*>(mapped.pData) + static_cast<std::size_t>(y) * mapped.RowPitch,
+                static_cast<std::size_t>(t.w) * 4);
+        }
+        context->Unmap(t.staging.Get(), 0);
+    }
+    return pixels;
+}
+
+// The player's arms held out in front, at the eyes' place.
+vfx::Body Arms(XrVector3f eyes) {
+    vfx::Body b;
+    b.valid = true;
+    auto at = [&](float x, float y, float z) { return XrVector3f{eyes.x + x, eyes.y + y, eyes.z + z}; };
+    b.head = eyes;
+    b.leftShoulder = at(-0.18f, -0.20f, 0.05f);
+    b.leftElbow = at(-0.24f, -0.45f, -0.18f);
+    b.leftWrist = at(-0.16f, -0.50f, -0.45f);
+    b.rightShoulder = at(0.18f, -0.20f, 0.05f);
+    b.rightElbow = at(0.24f, -0.45f, -0.18f);
+    b.rightWrist = at(0.16f, -0.50f, -0.45f);
+    return b;
+}
+
+// The game time at which Resonance's clock reads r.
+float GameTime(float r, vfx::Timing const& timing) {
+    if (r <= 0.30f) return r / 0.30f * timing.startDelay;
+    if (r <= vfx::kTeleport) return timing.startDelay + (r - 0.30f) / 0.40f * (timing.teleportDelay - timing.startDelay);
+    return timing.teleportDelay + (r - vfx::kTeleport);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 2) {
+        std::fprintf(stderr, "mevr-vfx-preview <out folder> [--distance <m>]\n");
+        return 2;
+    }
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);  // the PNG writer is WIC
+    std::filesystem::path const out = argv[1];
+    std::filesystem::create_directories(out);
+    float distance = 12.0f;
+    for (int i = 2; i + 1 < argc; ++i) {
+        if (std::string(argv[i]) == "--distance") distance = std::strtof(argv[i + 1], nullptr);
+    }
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> context;
+    if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, device.GetAddressOf(), nullptr,
+            context.GetAddressOf())) &&
+        FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, device.GetAddressOf(), nullptr,
+            context.GetAddressOf()))) {
+        std::fprintf(stderr, "no D3D11 device\n");
+        return 1;
+    }
+    vd::Renderer renderer;
+    std::string error;
+    if (!renderer.Init(device.Get(), &error)) {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return 1;
+    }
+    Room room;
+    if (!MakeRoom(device.Get(), distance, room)) {
+        return 1;
+    }
+    int const w = 480, h = 320;
+    Targets targets;
+    if (!MakeTargets(device.Get(), w, h, targets)) {
+        std::fprintf(stderr, "targets failed\n");
+        return 1;
+    }
+    vfx::Settings const settings;
+    vfx::Timing const timing;
+    XrVector3f const a{0.0f, 0.0f, 0.0f}, b{0.0f, 0.0f, -distance};
+    float const times[] = {0.20f, 0.36f, 0.44f, 0.50f, 0.56f, 0.62f, 0.68f, 0.74f, 0.82f, 0.92f, 1.20f};
+    int const n = static_cast<int>(sizeof(times) / sizeof(times[0]));
+    struct View {
+        char const* name;
+        bool firstPerson;
+    };
+    View const views[] = {{"first-person", true}, {"side", false}};
+    // One frame at Resonance time r: the player at A until the teleport, at B after it.
+    auto shoot = [&](View const& view, float r, Targets& t, std::size_t& sprites) {
+        XrVector3f const feet = r < vfx::kTeleport ? a : b;
+        XrVector3f const eyes{feet.x, 1.65f, feet.z};
+        vfx::Input in;
+        in.timing = timing;
+        in.gameSeconds = GameTime(r, timing);
+        in.a = a;
+        in.b = b;
+        in.eyes = eyes;
+        in.body = Arms(eyes);
+        vfx::Frame frame;
+        vfx::Evaluate(in, settings, frame);
+        sprites = frame.sprites.size();
+        vd::Eye eye;
+        if (view.firstPerson) {
+            eye.pose.position = eyes;
+            eye.pose.orientation = YawPitch(0.0f, -10.0f);
+            eye.fov = {-52.0f * kDeg, 52.0f * kDeg, 40.0f * kDeg, -40.0f * kDeg};
+        } else {
+            eye.pose.position = {7.0f, 2.4f, -distance * 0.5f};
+            eye.pose.orientation = YawPitch(90.0f, -8.0f);
+            eye.fov = {-48.0f * kDeg, 48.0f * kDeg, 34.0f * kDeg, -34.0f * kDeg};
+        }
+        return Render(context.Get(), room, t, renderer, eye, frame, settings, in.gameSeconds);
+    };
+    for (View const& view : views) {
+        std::vector<std::uint32_t> strip(static_cast<std::size_t>(w) * n * h);
+        for (int f = 0; f < n; ++f) {
+            std::size_t sprites = 0;
+            std::vector<std::uint32_t> const pixels = shoot(view, times[f], targets, sprites);
+            for (int y = 0; y < h; ++y) {
+                std::memcpy(&strip[(static_cast<std::size_t>(y) * n + f) * w], &pixels[static_cast<std::size_t>(y) * w], static_cast<std::size_t>(w) * 4);
+            }
+            std::printf("%s r=%.2f: %zu sprites\n", view.name, times[f], sprites);
+        }
+        std::string pngError;
+        if (!mevr::png::Write(out / (std::string(view.name) + "-strip.png"), w * n, h, strip.data(), &pngError)) {
+            std::fprintf(stderr, "%s: %s\n", view.name, pngError.c_str());
+            return 1;
+        }
+    }
+    // A few frames at twice the size, to look at closely.
+    Targets big;
+    if (!MakeTargets(device.Get(), w * 2, h * 2, big)) {
+        return 1;
+    }
+    for (View const& view : views) {
+        for (float r : {0.36f, 0.48f, 0.60f, 0.76f, 0.86f}) {
+            std::size_t sprites = 0;
+            std::vector<std::uint32_t> const pixels = shoot(view, r, big, sprites);
+            char name[64];
+            std::snprintf(name, sizeof(name), "%s-%03d.png", view.name, static_cast<int>(std::lround(r * 100.0f)));
+            std::string pngError;
+            if (!mevr::png::Write(out / name, big.w, big.h, pixels.data(), &pngError)) {
+                std::fprintf(stderr, "%s: %s\n", name, pngError.c_str());
+                return 1;
+            }
+        }
+    }
+    return 0;
+}

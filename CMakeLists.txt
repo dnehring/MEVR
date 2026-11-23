@@ -1584,6 +1584,8 @@ if (MEVR_BUILD_TESTS)
         tests/BreadcrumbTests.cpp
         tests/ExeTests.cpp
         tests/PowerWheelTests.cpp
+        tests/VfxDashTests.cpp
+        src/core/vr/VfxDash.cpp
         tests/MetricStereoSequelTests.cpp
         tests/VoiceMenuTests.cpp
         tests/SquadPlaceTests.cpp
@@ -2069,6 +2071,18 @@ if (MEVR_BUILD_TESTS)
     target_link_libraries(mevr-cinema-preview PRIVATE OpenXR::headers windowscodecs ole32 d3d11 d3dcompiler)
     target_compile_definitions(mevr-cinema-preview PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(mevr-cinema-preview PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
+
+    # The power VFX, offline (tools/vfx-preview, research/86 section 9): the Biotic Charge dash drawn by the host's own renderer.
+    add_executable(mevr-vfx-preview
+        tools/vfx-preview/Main.cpp
+        src/core/PngFile.cpp
+        src/core/vr/VfxDash.cpp
+        src/plugin/VfxDraw.cpp
+    )
+    target_include_directories(mevr-vfx-preview PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(mevr-vfx-preview PRIVATE OpenXR::headers windowscodecs ole32 d3d11 d3dcompiler)
+    target_compile_definitions(mevr-vfx-preview PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_options(mevr-vfx-preview PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
 
     # The Mako's lever and stick, offline (tools/mako-preview, research/46): PNGs with the host's own pixels.
     add_executable(mevr-mako-preview
