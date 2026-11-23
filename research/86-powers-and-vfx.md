@@ -431,3 +431,68 @@ research/55 section 9).
    - snapshots of both eyes (the layer composited);
    - the perf probe's render-thread and GPU time with 0, 1 and 20 effects up;
    - then the headset.
+
+## 9. The first kit: the Biotic Charge dash (design, 2026-11-23)
+
+The owner chose the dash first. It is ME2's and ME3's Biotic Charge, built from the owner's Resonance Blast
+(`I:\game-asset-pipeline`, `docs/ai-vfx-unreal-state.md` sections 10-12; its clock `runners/resonance_timeline.py`, its
+arrowhead `runners/vfx_shell_mesh.py`).
+
+### 9.1 What the games do
+
+ME2 (`SFXPowerScript_BioticCharge`) and ME3 (`SFXPowerCustomAction_BioticCharge`) have the same fields: one adapter reads
+both.
+
+| Field | Value | Meaning |
+|---|---|---|
+| `TeleportStartDelay` | 0.5 s | the departure effect starts |
+| `TeleportDelay` | 0.8667 s | Shepard is moved to the target |
+| `ImpactDelay_Min` / `_Max` | 1.1 / 1.8 s | the hit is applied |
+| `TimeCurve` | 0.2 throughout | the world's time scale during the charge (slow motion) |
+| `TimeStingerDelay`, `CameraImpactDelay` | 0.3, 0.5 s | the slow motion's start; the camera's impact |
+| `PS_TeleportOut` | `BioVFX_Crt_Praetorian.Particles.Teleport__out` | the departure, at Shepard |
+| `PS_TeleportIn` | `BioVFX_B_Vanguard.Particles.Charge_Blast` | the arrival blast, at the target |
+| `CrustEffect` (ME2) / `CE_CrustEffect` (ME3) | the lift crust | on the target |
+| ME3 `CE_ChargeImpact` | `BioVFX_B_Vanguard.VCFX.Charge_Imp_VCFX` | the impact on the target |
+| Range, radius | ME2 40 m, 3 m; ME3 40 m, 2 m (Radius evolution +2 m) | |
+
+### 9.2 What the player sees in first person, and what is ours
+
+| Time (game's) | Resonance's stage | In first person | Ours or the game's |
+|---|---|---|---|
+| 0-0.5 s | CHARGE | biotic veins crawl over the player's own hands and forearms, sparks on them | ours (replaces the caster crust) |
+| 0.5-0.87 s | DISINTEGRATE, PHASE | shards peel off the player's arms and stream forward along the dash toward the target; the arrowhead (four nested shells, `vfx_shell_mesh.py`) flies ahead and lands at the arrival point, its warp bending the room it cuts through | ours (replaces `PS_TeleportOut`) |
+| 0.87 s | the teleport | the view is moved by the game | the game's; a comfort dip or vignette is a separate choice [the owner's] |
+| 0.87-1.6 s | REFORM, MATERIALIZE | shards converge from behind onto the player's arms; the veins fade; a landing ring at the feet | ours |
+| 1.1-1.8 s | the impact | the blast on the target | the game's `PS_TeleportIn`, `CE_ChargeImpact`, the lift crust (the world stays the game's) |
+
+The echoes (Resonance's ghost bodies along the path) are behind the player and are left out in first person.
+
+The look is a modern blend true to Mass Effect, as the owner asked:
+- **Colour:** Mass Effect's biotic blue-violet. A white-hot core, violet edges, dark-blue shards with bright heads.
+- **Technique:** Resonance's. The bend of the arrowhead's warp (a refraction of the eye image), kite-shaped streak
+  shards stretched by speed, fresnel shells, and soft particles against the depth.
+
+### 9.3 Its clock
+
+The game's two delays set the kit's stages: Resonance's 0.30 s charge stretched to `TeleportStartDelay`, and its 0.70 s
+teleport put on `TeleportDelay`. Its curves are smoothsteps of the stage times, as in `resonance_timeline.py`.
+
+**Which clock: [verify] in the headset.**
+- The charge's slow motion (`TimeCurve` 0.2) slows the world: the kit's own parts run on the player's real time, and the
+  game's delays are read in game time.
+- How the two line up under the stinger is a headset check.
+
+### 9.4 Built in this order (T59)
+
+1. **`core/vr/Vfx`:** the dash kit's clock and particle states as pure functions of time and the dash frame (A, B, the
+   body points). Unit-tested.
+2. **The renderer and an offline preview:**
+   - `plugin/VfxDraw`, D3D11: sprites, the shell mesh, the warp;
+   - `mevr-vfx-preview` writes a first-person strip and a side strip of PNGs over a synthetic room.
+3. **The host's layer per eye**, against the depth capture.
+4. **The event feed from the mods:**
+   - `game/PowerWheel`'s cast, or the game's own `ActivatePower` / custom action start;
+   - the dash's A and B from the pawn before and after the teleport;
+   - the body points from arm IK.
+5. **Replacing the game's departure** (`PS_TeleportOut` and the caster crust, journalled) on ME2, then ME3.
