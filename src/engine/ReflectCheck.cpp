@@ -4684,6 +4684,28 @@ void CheckSequelConversationLooks() {
 #endif
 }
 
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+// game/QaCombo (research/88, tools/qa-combos): `mevr qa power`'s grant through the game's own SFXPowerManager, the class loaded as
+// the game loads a career's (ME2's SFXEngine.LoadSeekFreeObject; ME3 has no such function), ME3's evolutions read back.
+void CheckQaCombo() {
+    CheckFunction("SFXGame.SFXPowerManager.AddPower");
+    PARAM(USFXPowerManager_execAddPower_Parms, "SFXGame.SFXPowerManager.AddPower", PowerClass);
+    PARAM(USFXPowerManager_execAddPower_Parms, "SFXGame.SFXPowerManager.AddPower", ReturnValue);
+    CheckFunction("SFXGame.SFXPowerManager.GetPowerByClass");
+    PARAM(USFXPowerManager_execGetPowerByClass_Parms, "SFXGame.SFXPowerManager.GetPowerByClass", PowerClass);
+    PARAM(USFXPowerManager_execGetPowerByClass_Parms, "SFXGame.SFXPowerManager.GetPowerByClass", ReturnValue);
+    CheckFunction("Core.Object.DynamicLoadObject");
+    PARAM(UObject_execDynamicLoadObject_Parms, "Core.Object.DynamicLoadObject", ObjectClass);
+#if defined(MEVR_GAME_LE2)
+    CheckFunction("SFXGame.SFXEngine.LoadSeekFreeObject");
+    PARAM(USFXEngine_execLoadSeekFreeObject_Parms, "SFXGame.SFXEngine.LoadSeekFreeObject", ObjectClass);
+    PARAM(USFXEngine_execLoadSeekFreeObject_Parms, "SFXGame.SFXEngine.LoadSeekFreeObject", ReturnValue);
+#else
+    CheckField("SFXGame.SFXPowerCustomActionBase", "EvolvedChoices", SDK_FIELD(USFXPowerCustomActionBase, EvolvedChoices));
+#endif
+}
+#endif
+
 // game/SceneAction (research/75-scene-actions.md): the held matinee's place and its keys, the world prop's group by name.
 void CheckSceneActions() {
     CheckField("Engine.SeqAct_Interp", "Position", SDK_FIELD(USeqAct_Interp, Position));
@@ -4888,6 +4910,7 @@ bool Run(hook::Context& context) {
     CheckSequelConversationExit();
     CheckSequelConversationLooks();
     CheckSceneActions();
+    CheckQaCombo();
     CheckSequelConversationCircle();
 #endif
     CheckSceneWaits();

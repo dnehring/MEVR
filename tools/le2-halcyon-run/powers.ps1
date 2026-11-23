@@ -17,12 +17,14 @@
 #      of Drone_Combat_A's SFXSeqAct_AIFactory, then `mevr setloc` of the new drone): a target for the lock and the push. The
 #      squad shoots it down within seconds, so it is made right before each push.
 #
-#   tools\le2-halcyon-run\powers.ps1 -Holder <you> [-Game LE3] [-Drone] [-PushYaw <deg>] [-Only look,picks,tap,self,push]
+#   tools\le2-halcyon-run\powers.ps1 -Holder <you> [-Game LE3] [-Drone] [-PushYaw <deg>] [-Only look,picks,tap,self,push] [-OnlyPower <name>]
+# -OnlyPower: the push only for that roster entry (letters and digits compared: BioticCharge is "Biotic Charge"); tools/qa-combos/run.ps1's cast.
 param(
     [Parameter(Mandatory)][string]$Holder,
     [ValidateSet('LE2', 'LE3')][string]$Game = 'LE2',
     [double]$PushYaw = [double]::NaN,
     [switch]$Drone,
+    [string]$OnlyPower = '',
     [string[]]$Only = @('look', 'picks', 'tap', 'self', 'push')
 )
 $ErrorActionPreference = 'Stop'
@@ -251,6 +253,7 @@ if ($Only -contains 'push') {
     for ($i = 0; $i -lt $count; ++$i) {
         $power = $roster[$i]
         if ($power -eq 'No power') { continue }
+        if ($OnlyPower -and (($power -replace '[^A-Za-z0-9]', '') -ine ($OnlyPower -replace '[^A-Za-z0-9]', ''))) { continue }
         if ((Equip $i $count 'hand').gesture -ne 'none') { continue }
         $bring = if ($Drone) { MakeDrone } else { $null }
         $target = $null

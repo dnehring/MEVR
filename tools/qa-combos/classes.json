@@ -1,0 +1,918 @@
+{
+ "schema_version": 1,
+ "generatedBy": "tools/qa-combos/classes.py from the power census (research/86 section 2); identifiers only",
+ "LE1": {
+  "bonusTalents": [
+   {
+    "bonusId": 7,
+    "talentId": 245
+   },
+   {
+    "bonusId": 14,
+    "talentId": 244
+   },
+   {
+    "bonusId": 21,
+    "talentId": 246
+   },
+   {
+    "bonusId": 49,
+    "talentId": 247
+   },
+   {
+    "bonusId": 50,
+    "talentId": 248
+   },
+   {
+    "bonusId": 56,
+    "talentId": 249
+   },
+   {
+    "bonusId": 57,
+    "talentId": 250
+   },
+   {
+    "bonusId": 63,
+    "talentId": 251
+   },
+   {
+    "bonusId": 64,
+    "talentId": 252
+   },
+   {
+    "bonusId": 84,
+    "talentId": 253
+   },
+   {
+    "bonusId": 86,
+    "talentId": 254
+   },
+   {
+    "bonusId": 91,
+    "talentId": 256
+   },
+   {
+    "bonusId": 93,
+    "talentId": 255
+   },
+   {
+    "bonusId": 98,
+    "talentId": 257
+   },
+   {
+    "bonusId": 99,
+    "talentId": 257
+   },
+   {
+    "bonusId": 137,
+    "talentId": 137
+   },
+   {
+    "bonusId": 138,
+    "talentId": 138
+   },
+   {
+    "bonusId": 141,
+    "talentId": 141
+   },
+   {
+    "bonusId": 142,
+    "talentId": 142
+   },
+   {
+    "bonusId": 145,
+    "talentId": 145
+   },
+   {
+    "bonusId": 146,
+    "talentId": 146
+   },
+   {
+    "bonusId": 149,
+    "talentId": 149
+   },
+   {
+    "bonusId": 150,
+    "talentId": 150
+   },
+   {
+    "bonusId": 153,
+    "talentId": 153
+   },
+   {
+    "bonusId": 154,
+    "talentId": 154
+   },
+   {
+    "bonusId": 157,
+    "talentId": 157
+   },
+   {
+    "bonusId": 158,
+    "talentId": 158
+   },
+   {
+    "bonusId": 259,
+    "talentId": 259
+   },
+   {
+    "bonusId": 260,
+    "talentId": 260
+   },
+   {
+    "bonusId": 261,
+    "talentId": 261
+   },
+   {
+    "bonusId": 262,
+    "talentId": 262
+   },
+   {
+    "bonusId": 263,
+    "talentId": 263
+   },
+   {
+    "bonusId": 264,
+    "talentId": 264
+   },
+   {
+    "bonusId": 265,
+    "talentId": 265
+   },
+   {
+    "bonusId": 266,
+    "talentId": 266
+   },
+   {
+    "bonusId": 267,
+    "talentId": 267
+   },
+   {
+    "bonusId": 310,
+    "talentId": 310
+   },
+   {
+    "bonusId": 312,
+    "talentId": 312
+   },
+   {
+    "bonusId": 313,
+    "talentId": 313
+   },
+   {
+    "bonusId": 315,
+    "talentId": 315
+   },
+   {
+    "bonusId": 317,
+    "talentId": 317
+   },
+   {
+    "bonusId": 318,
+    "talentId": 318
+   },
+   {
+    "bonusId": 320,
+    "talentId": 320
+   },
+   {
+    "bonusId": 321,
+    "talentId": 321
+   },
+   {
+    "bonusId": 322,
+    "talentId": 322
+   },
+   {
+    "bonusId": 323,
+    "talentId": 323
+   },
+   {
+    "bonusId": 324,
+    "talentId": 324
+   },
+   {
+    "bonusId": 326,
+    "talentId": 326
+   },
+   {
+    "bonusId": 327,
+    "talentId": 327
+   },
+   {
+    "bonusId": 330,
+    "talentId": 330
+   }
+  ],
+  "classes": {
+   "Soldier": {
+    "playerClass": 0
+   },
+   "Engineer": {
+    "playerClass": 1
+   },
+   "Adept": {
+    "playerClass": 2
+   },
+   "Infiltrator": {
+    "playerClass": 3
+   },
+   "Sentinel": {
+    "playerClass": 4
+   },
+   "Vanguard": {
+    "playerClass": 5
+   }
+  }
+ },
+ "LE2": {
+  "classes": {
+   "Adept": {
+    "pawn": "SFXGame.SFXPawn_PlayerAdept",
+    "powers": [
+     {
+      "name": "AdeptPassive",
+      "class": "SFXGameContent_Powers.SFXPower_AdeptPassive",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_AdeptPassive_Evolved1",
+       "SFXGameContent_Powers.SFXPower_AdeptPassive_Evolved2"
+      ],
+      "passive": true
+     },
+     {
+      "name": "PullProjectile",
+      "class": "SFXGameContent_Powers.SFXPower_Pull_Adept",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_PullProjectile_Heavy",
+       "SFXGameContent_Powers.SFXPower_PullProjectile_Radius"
+      ]
+     },
+     {
+      "name": "Shockwave",
+      "class": "SFXGameContent_Powers.SFXPower_Shockwave_Adept",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_Shockwave_Evolved1",
+       "SFXGameContent_Powers.SFXPower_Shockwave_Evolved2"
+      ]
+     },
+     {
+      "name": "Singularity",
+      "class": "SFXGameContent_Powers.SFXPower_Singularity_Adept",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_Singularity_Heavy",
+       "SFXGameContent_Powers.SFXPower_Singularity_Radius"
+      ]
+     },
+     {
+      "name": "ThrowProjectile",
+      "class": "SFXGameContent_Powers.SFXPower_Throw_Adept",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_ThrowProjectile_Heavy",
+       "SFXGameContent_Powers.SFXPower_ThrowProjectile_Radius"
+      ]
+     },
+     {
+      "name": "WarpProjectile",
+      "class": "SFXGameContent_Powers.SFXPower_Warp_Adept",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_WarpProjectile_Heavy",
+       "SFXGameContent_Powers.SFXPower_WarpProjectile_Radius"
+      ]
+     }
+    ],
+    "package": "SFXGamePawns.SFXCharacterClass_Adept"
+   },
+   "Engineer": {
+    "pawn": "SFXGame.SFXPawn_PlayerEngineer",
+    "powers": [
+     {
+      "name": "AIHacking",
+      "class": "SFXGameContent_Powers.SFXPower_AIHacking_Engineer",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_AIHacking_Heavy",
+       "SFXGameContent_Powers.SFXPower_AIHacking_Radius"
+      ]
+     },
+     {
+      "name": "CombatDrone",
+      "class": "SFXGameContent_Powers.SFXPower_CombatDrone_Engineer",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_CombatDrone_Rocket",
+       "SFXGameContent_Powers.SFXPower_CombatDrone_Tech"
+      ]
+     },
+     {
+      "name": "CryoFreeze",
+      "class": "SFXGameContent_Powers.SFXPower_CryoFreeze_Engineer",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_CryoFreeze_Evolved1",
+       "SFXGameContent_Powers.SFXPower_CryoFreeze_Evolved2"
+      ]
+     },
+     {
+      "name": "EngineerPassive",
+      "class": "SFXGameContent_Powers.SFXPower_EngineerPassive",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_EngineerPassive_Evolved1",
+       "SFXGameContent_Powers.SFXPower_EngineerPassive_Evolved2"
+      ],
+      "passive": true
+     },
+     {
+      "name": "Incinerate",
+      "class": "SFXGameContent_Powers.SFXPower_Incinerate_Engineer",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_Incinerate_Heavy",
+       "SFXGameContent_Powers.SFXPower_Incinerate_Radius"
+      ]
+     },
+     {
+      "name": "Overload",
+      "class": "SFXGameContent_Powers.SFXPower_Overload_Engineer",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_Overload_Heavy",
+       "SFXGameContent_Powers.SFXPower_Overload_Radius"
+      ]
+     }
+    ],
+    "package": "SFXGamePawns.SFXCharacterClass_Engineer"
+   },
+   "Infiltrator": {
+    "pawn": "SFXGame.SFXPawn_PlayerInfiltrator",
+    "powers": [
+     {
+      "name": "AIHacking",
+      "class": "SFXGameContent_Powers.SFXPower_AIHacking_Infiltrator",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_AIHacking_Heavy",
+       "SFXGameContent_Powers.SFXPower_AIHacking_Radius"
+      ]
+     },
+     {
+      "name": "Cloak",
+      "class": "SFXGameContent_Powers.SFXPower_Cloak_Infiltrator",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_Cloak_Damage",
+       "SFXGameContent_Powers.SFXPower_Cloak_Enhanced"
+      ]
+     },
+     {
+      "name": "CryoAmmo",
+      "class": "SFXGameContent_Powers.SFXPower_CryoAmmo_Infiltrator",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_CryoAmmo_Evolved1",
+       "SFXGameContent_Powers.SFXPower_CryoAmmo_Evolved2"
+      ]
+     },
+     {
+      "name": "DisruptorAmmo",
+      "class": "SFXGameContent_Powers.SFXPower_DisruptorAmmo_Infiltrator",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_DisruptorAmmo_Heavy",
+       "SFXGameContent_Powers.SFXPower_DisruptorAmmo_Squad"
+      ]
+     },
+     {
+      "name": "Incinerate",
+      "class": "SFXGameContent_Powers.SFXPower_Incinerate_Infiltrator",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_Incinerate_Heavy",
+       "SFXGameContent_Powers.SFXPower_Incinerate_Radius"
+      ]
+     },
+     {
+      "name": "InfiltratorPassive",
+      "class": "SFXGameContent_Powers.SFXPower_InfiltratorPassive",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_InfiltratorPassive_Evolved1",
+       "SFXGameContent_Powers.SFXPower_InfiltratorPassive_Evolved2"
+      ],
+      "passive": true
+     }
+    ],
+    "package": "SFXGamePawns.SFXCharacterClass_Infiltrator"
+   },
+   "Sentinel": {
+    "pawn": "SFXGame.SFXPawn_PlayerSentinel",
+    "powers": [
+     {
+      "name": "CryoFreeze",
+      "class": "SFXGameContent_Powers.SFXPower_CryoFreeze_Sentinel",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_CryoFreeze_Evolved1",
+       "SFXGameContent_Powers.SFXPower_CryoFreeze_Evolved2"
+      ]
+     },
+     {
+      "name": "Overload",
+      "class": "SFXGameContent_Powers.SFXPower_Overload_Sentinel",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_Overload_Heavy",
+       "SFXGameContent_Powers.SFXPower_Overload_Radius"
+      ]
+     },
+     {
+      "name": "PowerArmor",
+      "class": "SFXGameContent_Powers.SFXPower_PowerArmor_Sentinel",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_PowerArmor_Evolved1",
+       "SFXGameContent_Powers.SFXPower_PowerArmor_Evolved2"
+      ]
+     },
+     {
+      "name": "SentinelPassive",
+      "class": "SFXGameContent_Powers.SFXPower_SentinelPassive",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_SentinelPassive_Evolved1",
+       "SFXGameContent_Powers.SFXPower_SentinelPassive_Evolved2"
+      ],
+      "passive": true
+     },
+     {
+      "name": "ThrowProjectile",
+      "class": "SFXGameContent_Powers.SFXPower_Throw_Sentinel",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_ThrowProjectile_Heavy",
+       "SFXGameContent_Powers.SFXPower_ThrowProjectile_Radius"
+      ]
+     },
+     {
+      "name": "WarpProjectile",
+      "class": "SFXGameContent_Powers.SFXPower_Warp_Sentinel",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_WarpProjectile_Heavy",
+       "SFXGameContent_Powers.SFXPower_WarpProjectile_Radius"
+      ]
+     }
+    ],
+    "package": "SFXGamePawns.SFXCharacterClass_Sentinel"
+   },
+   "Soldier": {
+    "pawn": "SFXGame.SFXPawn_PlayerSoldier",
+    "powers": [
+     {
+      "name": "AdrenalineRush",
+      "class": "SFXGameContent_Powers.SFXPower_AdrenalineRush_Soldier",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_AdrenalineRush_Evolved1",
+       "SFXGameContent_Powers.SFXPower_AdrenalineRush_Evolved2"
+      ]
+     },
+     {
+      "name": "ConcussiveShot",
+      "class": "SFXGameContent_Powers.SFXPower_ConcussiveShot_Soldier",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_ConcussiveShot_Heavy",
+       "SFXGameContent_Powers.SFXPower_ConcussiveShot_Radius"
+      ]
+     },
+     {
+      "name": "CryoAmmo",
+      "class": "SFXGameContent_Powers.SFXPower_CryoAmmo_Soldier",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_CryoAmmo_Evolved1",
+       "SFXGameContent_Powers.SFXPower_CryoAmmo_Evolved2"
+      ]
+     },
+     {
+      "name": "DisruptorAmmo",
+      "class": "SFXGameContent_Powers.SFXPower_DisruptorAmmo_Soldier",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_DisruptorAmmo_Heavy",
+       "SFXGameContent_Powers.SFXPower_DisruptorAmmo_Squad"
+      ]
+     },
+     {
+      "name": "IncendiaryAmmo",
+      "class": "SFXGameContent_Powers.SFXPower_IncendiaryAmmo_Soldier",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_IncendiaryAmmo_Radius",
+       "SFXGameContent_Powers.SFXPower_IncendiaryAmmo_Squad"
+      ]
+     },
+     {
+      "name": "SoldierPassive",
+      "class": "SFXGameContent_Powers.SFXPower_SoldierPassive",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_SoldierPassive_Evolved1",
+       "SFXGameContent_Powers.SFXPower_SoldierPassive_Evolved2"
+      ],
+      "passive": true
+     }
+    ],
+    "package": "SFXGamePawns.SFXCharacterClass_Soldier"
+   },
+   "Vanguard": {
+    "pawn": "SFXGame.SFXPawn_PlayerVanguard",
+    "powers": [
+     {
+      "name": "BioticCharge",
+      "class": "SFXGameContent_Powers.SFXPower_BioticCharge",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_BioticCharge_Slam",
+       "SFXGameContent_Powers.SFXPower_BioticCharge_Radius"
+      ]
+     },
+     {
+      "name": "CryoAmmo",
+      "class": "SFXGameContent_Powers.SFXPower_CryoAmmo_Vanguard",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_CryoAmmo_Evolved1",
+       "SFXGameContent_Powers.SFXPower_CryoAmmo_Evolved2"
+      ]
+     },
+     {
+      "name": "IncendiaryAmmo",
+      "class": "SFXGameContent_Powers.SFXPower_IncendiaryAmmo_Vanguard",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_IncendiaryAmmo_Radius",
+       "SFXGameContent_Powers.SFXPower_IncendiaryAmmo_Squad"
+      ]
+     },
+     {
+      "name": "PullProjectile",
+      "class": "SFXGameContent_Powers.SFXPower_Pull_Vanguard",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_PullProjectile_Heavy",
+       "SFXGameContent_Powers.SFXPower_PullProjectile_Radius"
+      ]
+     },
+     {
+      "name": "Shockwave",
+      "class": "SFXGameContent_Powers.SFXPower_Shockwave_Vanguard",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_Shockwave_Evolved1",
+       "SFXGameContent_Powers.SFXPower_Shockwave_Evolved2"
+      ]
+     },
+     {
+      "name": "VanguardPassive",
+      "class": "SFXGameContent_Powers.SFXPower_VanguardPassive",
+      "evolutions": [
+       "SFXGameContent_Powers.SFXPower_VanguardPassive_Evolved1",
+       "SFXGameContent_Powers.SFXPower_VanguardPassive_Evolved2"
+      ],
+      "passive": true
+     }
+    ],
+    "package": "SFXGamePawns.SFXCharacterClass_Vanguard"
+   }
+  },
+  "shared": [
+   {
+    "name": "CombatDroneAttack",
+    "class": "SFXGameContent_Powers.SFXPower_CombatDroneAttack"
+   },
+   {
+    "name": "CombatDroneDeath",
+    "class": "SFXGameContent_Powers.SFXPower_CombatDroneDeath"
+   },
+   {
+    "name": "CombatDroneShock",
+    "class": "SFXGameContent_Powers.SFXPower_CombatDroneShock"
+   },
+   {
+    "name": "FirstAid",
+    "class": "SFXGameContent_Powers.SFXPower_FirstAid"
+   },
+   {
+    "name": "Rifle_Butt",
+    "class": "SFXGameContent_Powers.SFXPower_PlayerMelee"
+   },
+   {
+    "name": "Pistol_Whip",
+    "class": "SFXGameContent_Powers.SFXPower_PlayerMeleePistol"
+   }
+  ],
+  "bonus": [
+   {
+    "name": "AntiOrganicAmmo",
+    "class": "SFXGameContent_Powers.SFXPower_AntiOrganicAmmo_Player"
+   },
+   {
+    "name": "ArmorPiercingAmmo",
+    "class": "SFXGameContent_Powers.SFXPower_ArmorPiercingAmmo_Player"
+   },
+   {
+    "name": "Barrier",
+    "class": "SFXGameContent_Powers.SFXPower_Barrier_Player"
+   },
+   {
+    "name": "Slam",
+    "class": "SFXGameContent_Powers.SFXPower_Crush_Player"
+   },
+   {
+    "name": "Dominate",
+    "class": "SFXGameContent_Powers.SFXPower_Dominate_Player"
+   },
+   {
+    "name": "Fortification",
+    "class": "SFXGameContent_Powers.SFXPower_Fortification_Player"
+   },
+   {
+    "name": "GethShieldBoost",
+    "class": "SFXGameContent_Powers.SFXPower_GethShieldBoost_Player"
+   },
+   {
+    "name": "KasumiUnique",
+    "class": "SFXGameContentKasumi.SFXPower_KasumiUnique_Player"
+   },
+   {
+    "name": "NeuralShock",
+    "class": "SFXGameContent_Powers.SFXPower_NeuralShock_Player"
+   },
+   {
+    "name": "Reave",
+    "class": "SFXGameContent_Powers.SFXPower_Reave_Player"
+   },
+   {
+    "name": "ShieldJack",
+    "class": "SFXGameContent_Powers.SFXPower_ShieldJack_Player"
+   },
+   {
+    "name": "StasisNew",
+    "class": "SFXGameContentLiara.SFXPower_StasisNew"
+   },
+   {
+    "name": "WarpAmmo",
+    "class": "SFXGameContent_Powers.SFXPower_WarpAmmo_Player"
+   },
+   {
+    "name": "ZaeedUnique",
+    "class": "SFXGameContentDLC_HEN_VT.SFXPower_ZaeedUnique_Player"
+   }
+  ]
+ },
+ "LE3": {
+  "classes": {
+   "Adept": {
+    "pawn": "SFXGame.SFXPawn_PlayerAdept",
+    "powers": [
+     {
+      "name": "AdeptMeleePassive",
+      "class": "SFXGameContent.SFXPowerCustomAction_AdeptMeleePassive",
+      "passive": true
+     },
+     {
+      "name": "AdeptPassive",
+      "class": "SFXGameContent.SFXPowerCustomAction_AdeptPassive",
+      "passive": true
+     },
+     {
+      "name": "BioticGrenade",
+      "class": "SFXGameContent.SFXPowerCustomAction_BioticGrenade"
+     },
+     {
+      "name": "Pull",
+      "class": "SFXGameContent.SFXPowerCustomAction_Pull"
+     },
+     {
+      "name": "Shockwave",
+      "class": "SFXGameContent.SFXPowerCustomAction_Shockwave"
+     },
+     {
+      "name": "Singularity",
+      "class": "SFXGameContent.SFXPowerCustomAction_Singularity"
+     },
+     {
+      "name": "Stasis",
+      "class": "SFXGameContent.SFXPowerCustomAction_Stasis"
+     },
+     {
+      "name": "Throw",
+      "class": "SFXGameContent.SFXPowerCustomAction_Throw"
+     },
+     {
+      "name": "Unity",
+      "class": "SFXGameContent.SFXPowerCustomAction_Unity"
+     },
+     {
+      "name": "Warp",
+      "class": "SFXGameContent.SFXPowerCustomAction_Warp"
+     }
+    ],
+    "nonCombatPawn": "SFXGame.SFXPawn_PlayerAdeptNonCombat"
+   },
+   "Engineer": {
+    "pawn": "SFXGame.SFXPawn_PlayerEngineer",
+    "powers": [
+     {
+      "name": "Hacking",
+      "class": "SFXGameContent.SFXPowerCustomAction_AIHacking"
+     },
+     {
+      "name": "CombatDrone",
+      "class": "SFXGameContent.SFXPowerCustomAction_CombatDrone"
+     },
+     {
+      "name": "CryoBlast",
+      "class": "SFXGameContent.SFXPowerCustomAction_CryoBlast"
+     },
+     {
+      "name": "EngineerMeleePassive",
+      "class": "SFXGameContent.SFXPowerCustomAction_EngineerMeleePassive",
+      "passive": true
+     },
+     {
+      "name": "EngineerPassive",
+      "class": "SFXGameContent.SFXPowerCustomAction_EngineerPassive",
+      "passive": true
+     },
+     {
+      "name": "Incinerate",
+      "class": "SFXGameContent.SFXPowerCustomAction_Incinerate"
+     },
+     {
+      "name": "Overload",
+      "class": "SFXGameContent.SFXPowerCustomAction_Overload"
+     },
+     {
+      "name": "SentryTurret",
+      "class": "SFXGameContent.SFXPowerCustomAction_SentryTurret"
+     },
+     {
+      "name": "Unity",
+      "class": "SFXGameContent.SFXPowerCustomAction_Unity"
+     }
+    ],
+    "nonCombatPawn": "SFXGame.SFXPawn_PlayerEngineerNonCombat"
+   },
+   "Infiltrator": {
+    "pawn": "SFXGame.SFXPawn_PlayerInfiltrator",
+    "powers": [
+     {
+      "name": "Hacking",
+      "class": "SFXGameContent.SFXPowerCustomAction_AIHacking"
+     },
+     {
+      "name": "Cloak",
+      "class": "SFXGameContent.SFXPowerCustomAction_Cloak"
+     },
+     {
+      "name": "CryoAmmo",
+      "class": "SFXGameContent.SFXPowerCustomAction_CryoAmmo"
+     },
+     {
+      "name": "DisruptorAmmo",
+      "class": "SFXGameContent.SFXPowerCustomAction_DisruptorAmmo"
+     },
+     {
+      "name": "Incinerate",
+      "class": "SFXGameContent.SFXPowerCustomAction_Incinerate"
+     },
+     {
+      "name": "InfiltratorMeleePassive",
+      "class": "SFXGameContent.SFXPowerCustomAction_InfiltratorMeleePassive",
+      "passive": true
+     },
+     {
+      "name": "InfiltratorPassive",
+      "class": "SFXGameContent.SFXPowerCustomAction_InfiltratorPassive",
+      "passive": true
+     },
+     {
+      "name": "StickyGrenade",
+      "class": "SFXGameContent.SFXPowerCustomAction_StickyGrenade"
+     },
+     {
+      "name": "Unity",
+      "class": "SFXGameContent.SFXPowerCustomAction_Unity"
+     }
+    ],
+    "nonCombatPawn": "SFXGame.SFXPawn_PlayerInfiltratorNonCombat"
+   },
+   "Sentinel": {
+    "pawn": "SFXGame.SFXPawn_PlayerSentinel",
+    "powers": [
+     {
+      "name": "CryoBlast",
+      "class": "SFXGameContent.SFXPowerCustomAction_CryoBlast"
+     },
+     {
+      "name": "LiftGrenade",
+      "class": "SFXGameContent.SFXPowerCustomAction_LiftGrenade"
+     },
+     {
+      "name": "Overload",
+      "class": "SFXGameContent.SFXPowerCustomAction_Overload"
+     },
+     {
+      "name": "SentinelMeleePassive",
+      "class": "SFXGameContent.SFXPowerCustomAction_SentinelMeleePassive",
+      "passive": true
+     },
+     {
+      "name": "SentinelPassive",
+      "class": "SFXGameContent.SFXPowerCustomAction_SentinelPassive",
+      "passive": true
+     },
+     {
+      "name": "TechArmor",
+      "class": "SFXGameContent.SFXPowerCustomAction_TechArmor"
+     },
+     {
+      "name": "Throw",
+      "class": "SFXGameContent.SFXPowerCustomAction_Throw"
+     },
+     {
+      "name": "Unity",
+      "class": "SFXGameContent.SFXPowerCustomAction_Unity"
+     },
+     {
+      "name": "Warp",
+      "class": "SFXGameContent.SFXPowerCustomAction_Warp"
+     }
+    ],
+    "nonCombatPawn": "SFXGame.SFXPawn_PlayerSentinelNonCombat"
+   },
+   "Soldier": {
+    "pawn": "SFXGame.SFXPawn_PlayerSoldier",
+    "powers": [
+     {
+      "name": "AdrenalineRush",
+      "class": "SFXGameContent.SFXPowerCustomAction_AdrenalineRush"
+     },
+     {
+      "name": "ConcussiveShot",
+      "class": "SFXGameContent.SFXPowerCustomAction_ConcussiveShot"
+     },
+     {
+      "name": "CryoAmmo",
+      "class": "SFXGameContent.SFXPowerCustomAction_CryoAmmo"
+     },
+     {
+      "name": "DisruptorAmmo",
+      "class": "SFXGameContent.SFXPowerCustomAction_DisruptorAmmo"
+     },
+     {
+      "name": "FragGrenade",
+      "class": "SFXGameContent.SFXPowerCustomAction_FragGrenade"
+     },
+     {
+      "name": "IncendiaryAmmo",
+      "class": "SFXGameContent.SFXPowerCustomAction_IncendiaryAmmo"
+     },
+     {
+      "name": "SoldierMeleePassive",
+      "class": "SFXGameContent.SFXPowerCustomAction_SoldierMeleePassive",
+      "passive": true
+     },
+     {
+      "name": "SoldierPassive",
+      "class": "SFXGameContent.SFXPowerCustomAction_SoldierPassive",
+      "passive": true
+     },
+     {
+      "name": "Unity",
+      "class": "SFXGameContent.SFXPowerCustomAction_Unity"
+     }
+    ],
+    "nonCombatPawn": "SFXGame.SFXPawn_PlayerSoldierNonCombat"
+   },
+   "Vanguard": {
+    "pawn": "SFXGame.SFXPawn_PlayerVanguard",
+    "powers": [
+     {
+      "name": "BioticCharge",
+      "class": "SFXGameContent.SFXPowerCustomAction_BioticCharge"
+     },
+     {
+      "name": "CryoAmmo",
+      "class": "SFXGameContent.SFXPowerCustomAction_CryoAmmo"
+     },
+     {
+      "name": "Discharge",
+      "class": "SFXGameContent.SFXPowerCustomAction_Discharge"
+     },
+     {
+      "name": "IncendiaryAmmo",
+      "class": "SFXGameContent.SFXPowerCustomAction_IncendiaryAmmo"
+     },
+     {
+      "name": "Pull",
+      "class": "SFXGameContent.SFXPowerCustomAction_Pull"
+     },
+     {
+      "name": "Shockwave",
+      "class": "SFXGameContent.SFXPowerCustomAction_Shockwave"
+     },
+     {
+      "name": "Unity",
+      "class": "SFXGameContent.SFXPowerCustomAction_Unity"
+     },
+     {
+      "name": "VanguardMeleePassive",
+      "class": "SFXGameContent.SFXPowerCustomAction_VanguardMeleePassive",
+      "passive": true
+     },
+     {
+      "name": "VanguardPassive",
+      "class": "SFXGameContent.SFXPowerCustomAction_VanguardPassive",
+      "passive": true
+     }
+    ],
+    "nonCombatPawn": "SFXGame.SFXPawn_PlayerVanguardNonCombat"
+   }
+  }
+ }
+}

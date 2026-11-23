@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "le2-adept-singularity",
+  "game": "LE2",
+  "description": "ME2: the same save as an Adept with Singularity rank 2 and Warp rank 1 (a second class through the same adapter).",
+  "base": {"save": "VR_31_Soldier_141126_336072f/Save_0004.pcsav"},
+  "class": "Adept",
+  "powers": [{"name": "Singularity", "rank": 2}, {"name": "WarpProjectile", "rank": 1}],
+  "equip": "Singularity",
+  "level": {"map": "BioP_ProFre"},
+  "probe": "status"
+}

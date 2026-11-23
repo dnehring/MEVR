@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "le2-vanguard-charge",
+  "game": "LE2",
+  "description": "ME2: the VR career's Freedom's Progress save made a Vanguard, Biotic Charge rank 1 equipped on the hand's wheel, cast at the level's drone (T59's real cast, research/86 section 9.8 point 4).",
+  "base": {"save": "VR_31_Soldier_141126_336072f/Save_0004.pcsav"},
+  "class": "Vanguard",
+  "powers": [{"name": "BioticCharge", "rank": 1}],
+  "equip": "BioticCharge",
+  "level": {"map": "BioP_ProFre"},
+  "probe": "cast"
+}

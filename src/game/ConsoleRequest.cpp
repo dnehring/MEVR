@@ -5,6 +5,7 @@
 #include "game/CameraProbe.hpp"
 #include "game/CameraShake.hpp"
 #include "game/PowerVfx.hpp"
+#include "game/QaCombo.hpp"
 #include "game/BodyBase.hpp"
 #include "game/BodyProbe.hpp"
 #include "game/ConversationWorld.hpp"
@@ -1647,6 +1648,11 @@ std::optional<std::string> RunOurs(ue3::Object* pc, std::string const& line) {
         std::getline(words, rest);
         return power_vfx::Command(rest);  // the power VFX: a test dash without the power, its state (research/86 section 9.7)
     }
+    if (verb == "qa") {
+        std::string rest;
+        std::getline(words, rest);
+        return qa_combo::Command(rest);  // the QA combinations' runtime adapter (research/88, tools/qa-combos)
+    }
     if (verb == "shake") {
         std::string rest;
         std::getline(words, rest);
@@ -2222,13 +2228,14 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
     if (verb == "omni") { std::string which; words >> which; return game_menu_request::Inject(which); }
     if (verb == "reticles") return screen_reticle::Command();  // the crosshair's movie, what it shows, whether it is hidden
     if (verb == "vfx") { std::string rest; std::getline(words, rest); return power_vfx::Command(rest); }  // research/86 section 9.7
+    if (verb == "qa") { std::string rest; std::getline(words, rest); return qa_combo::Command(rest); }  // research/88, tools/qa-combos
     if (verb == "omnitool") { std::string rest; std::getline(words, rest); return omni_tool::Console(rest); }  // on | off | display | state
     if (verb == "worldui") { std::string rest; std::getline(words, rest); return world_ui::Console(rest); }  // firstheld [on|off]
     if (verb == "guimouse" || verb == "guikey") {
         std::string rest; std::getline(words, rest);
         return verb == "guimouse" ? gui_cursor::Command(rest) : gui_cursor::KeyCommand(rest);
     }
-    return std::string("unknown on ME3: mevr load <career> <save name> <index> <type> | mevr savedesc | mevr state | mevr instances <Package.Class> [text] | mevr activate <n> [input] | mevr setloc <n> X Y Z | mevr weaponprobe | mevr galaxy state | mevr melee | mevr traversal | mevr powerwheel | mevr place ... | mevr squad | mevr say ... | mevr order ... | mevr context | mevr weapon <family> | mevr give <class> | mevr loadout <type> [steps] [all] | mevr loco [set <field> <value>] | mevr reload | mevr omni | mevr omnitool | mevr worldui | mevr guimouse | mevr guikey | mevr thespian | mevr cover | mevr camera trace | mevr armik | mevr reticles");
+    return std::string("unknown on ME3: mevr load <career> <save name> <index> <type> | mevr savedesc | mevr state | mevr instances <Package.Class> [text] | mevr activate <n> [input] | mevr setloc <n> X Y Z | mevr weaponprobe | mevr galaxy state | mevr melee | mevr traversal | mevr powerwheel | mevr place ... | mevr squad | mevr say ... | mevr order ... | mevr context | mevr weapon <family> | mevr give <class> | mevr loadout <type> [steps] [all] | mevr loco [set <field> <value>] | mevr reload | mevr omni | mevr omnitool | mevr worldui | mevr guimouse | mevr guikey | mevr thespian | mevr cover | mevr camera trace | mevr armik | mevr reticles | mevr vfx ... | mevr qa status|power|rank");
 }
 #endif
 #endif // shared sequel save/state requests
@@ -2428,11 +2435,16 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
         std::getline(words, rest);
         return power_vfx::Command(rest);  // the power VFX: a test dash without the power, its state (research/86 section 9.7)
     }
+    if (verb == "qa") {
+        std::string rest;
+        std::getline(words, rest);
+        return qa_combo::Command(rest);  // the QA combinations' runtime adapter (research/88, tools/qa-combos)
+    }
     return std::string("unknown on ME2:mevr load <career> <save name> <index> <type> | mevr savedesc | mevr state | mevr galaxy state|projector|capture ... | "
                        "mevr camera trace <seconds> [label] | mevr armik step ... | mevr omni <screen> | mevr guimouse | mevr guikey ... | mevr cover ... | "
                        "mevr traversal ... | mevr squad | mevr context | mevr order ... | mevr say ... | mevr voice ... | mevr thespian ... | "
                        "mevr instances <Package.Class> [text] | mevr activate <n> [input] | mevr setloc <n> X Y Z | mevr reload [status | try] | "
-                       "mevr reticles | mevr melee punch|strike");
+                       "mevr reticles | mevr melee punch|strike | mevr vfx ... | mevr qa status|power|rank");
 }
 
 #endif

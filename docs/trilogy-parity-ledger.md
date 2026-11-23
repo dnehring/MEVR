@@ -646,9 +646,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 78 | 74 | 59 | run 81, out 4, ungated 29, unreferenced 7, unbuilt 4 | 27 of 62 | 89 |
-| LE2 | halcyon-le2 | 77 | 63 | 55 | run 70, ready 8, out 15, ungated 26, unreferenced 2, unbuilt 4 | 56 of 62 | 4 |
-| LE3 | halcyon-le3 | 79 | 64 | 57 | run 69, ready 8, out 14, ungated 28, unreferenced 3, unbuilt 3 | 56 of 62 | 2 |
+| LE1 | halcyon-le1 | 78 | 74 | 59 | run 82, out 4, ungated 29, unreferenced 7, unbuilt 4 | 27 of 62 | 89 |
+| LE2 | halcyon-le2 | 77 | 63 | 55 | run 71, ready 8, out 15, ungated 26, unreferenced 2, unbuilt 4 | 56 of 62 | 4 |
+| LE3 | halcyon-le3 | 79 | 64 | 57 | run 70, ready 8, out 14, ungated 28, unreferenced 3, unbuilt 3 | 56 of 62 | 2 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -958,6 +958,7 @@ Helpers applied, in order:
 | `game/Posture` | run | run | run |
 | `game/PowerVfx` | run | run | run |
 | `game/PowerWheel` | run | run (ME1-only handles) | run (ME1-only handles) |
+| `game/QaCombo` | run | run | run |
 | `game/Reflections` | run | run | run |
 | `game/Reload` | ungated | run | run |
 | `game/SceneAction` | unreferenced | run | run |

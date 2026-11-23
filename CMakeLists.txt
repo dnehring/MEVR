@@ -560,6 +560,8 @@ set(MEVR_MOD_SOURCES
     src/game/Sprint.cpp
     src/game/PowerVfx.cpp
     src/game/PowerVfx.hpp
+    src/game/QaCombo.cpp
+    src/game/QaCombo.hpp
     src/core/vr/VfxDash.cpp
     src/core/vr/VfxDash.hpp
     src/game/CombatStance.hpp
@@ -1930,6 +1932,8 @@ if (MEVR_BUILD_TESTS)
         # LE2 save preparation, protected fake-install lifecycle and evidence integrity.
         add_test(NAME mevr-le2-save COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/Le2SaveTests.py)
         add_test(NAME mevr-le3-save COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/Le3SaveTests.py)
+        # The QA combinations (tools/qa-combos, research/88): the sequels' re-encoder, the spec, the save adapters, the check.
+        add_test(NAME mevr-qa-combos COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/QaComboTests.py)
         add_test(NAME mevr-le2-session COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/qa-le2/test-session.py)
         add_test(NAME mevr-le2-scenario COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/qa-le2/test-scenario.py)
         add_test(NAME mevr-le2-oracle COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/qa-le2/test-oracle.py)

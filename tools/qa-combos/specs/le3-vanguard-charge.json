@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "le3-vanguard-charge",
+  "game": "LE3",
+  "description": "ME3: the private combat fixture (Firebase Dagger's single-player map, a Soldier, research/le3-combat-fixtures.md) made a Vanguard with Biotic Charge rank 4 (its first evolution), equipped and cast at a trooper.",
+  "base": {"save": "%LOCALAPPDATA%/MEVR/AU2/fixtures/me3-spdish-start-QuickSave.pcsav", "career": "John_12_Vanguard_021024_46e6e39"},
+  "class": "Vanguard",
+  "powers": [{"name": "BioticCharge", "rank": 4, "choices": [1]}, {"name": "Shockwave", "rank": 1}],
+  "equip": "BioticCharge",
+  "level": {"map": "Biop_SPDish"},
+  "console": ["god"],
+  "probe": "cast"
+}

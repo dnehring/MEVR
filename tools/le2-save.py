@@ -80,7 +80,7 @@ class Save:
             raise SaveError("Only little-endian LE2 version 30 is supported")
         if crc32_bzip2(raw[:-4]) != struct.unpack_from("<I", raw, len(raw) - 4)[0]:
             raise SaveError("CRC32/BZIP2 mismatch")
-        self.raw, self.pos, self.spans = raw, 0, {}
+        self.raw, self.pos, self.spans, self.string_forms = raw, 0, {}, {}
         self.data = self.read(SCHEMA, "")
         if self.pos != len(raw) - 4:
             raise SaveError(f"Unparsed trailing payload at {self.pos}")
@@ -139,6 +139,7 @@ class Save:
         start = self.pos
         if schema == "s":
             length = self.number("i")
+            self.string_forms[path] = length
             if abs(length) > MAX_BYTES // 2:
                 raise SaveError(f"Invalid string length at {path}")
             if length == 0:
@@ -177,6 +178,67 @@ class Save:
         except (KeyError, IndexError, TypeError, ValueError) as exc:
             raise SaveError(f"Unknown field: {path}") from exc
         return value
+
+    def encode_string(self, value, path):
+        """A string's wire form: the one it was read with while that form can carry the value (so an unchanged save writes
+        back byte for byte), else empty as length 0, cp1252 narrow, anything else UTF-16 (a new or edited value)."""
+        form = self.string_forms.get(path)
+        try:
+            value.encode("cp1252")
+            narrow = True
+        except UnicodeError:
+            narrow = False
+        if form is None or (form == 0 and value) or (form > 0 and not narrow):
+            form = 0 if not value else 1 if narrow else -1
+        if form == 0:
+            return struct.pack("<i", 0)
+        wide = form < 0
+        payload = value.encode("utf-16-le" if wide else "cp1252") + (b"\0\0" if wide else b"\0")
+        return struct.pack("<i", -len(payload) // 2 if wide else len(payload)) + payload
+
+    def encode(self, schema, value, path=""):
+        """Every field rebuilt from decoded values (the schema's own order); the strings' forms as encode_string says.
+        Structural edits (a class, a power list) go through here: change self.data, then rebuild()."""
+        if isinstance(schema, dict):
+            return b"".join(self.encode(child, value[key], f"{path}.{key}" if path else key) for key, child in schema.items())
+        if isinstance(schema, list):
+            return struct.pack("<I", len(value)) + b"".join(self.encode(schema[0], item, f"{path}.{n}") for n, item in enumerate(value))
+        if isinstance(schema, tuple):
+            kind, child = schema
+            if kind == "option":
+                return struct.pack("<I", value is not None) + (self.encode(child, value, path) if value is not None else b"")
+            if not 0 <= value < child:
+                raise SaveError(f"Unknown enum at {path}")
+            return struct.pack("<B" if kind == "enum" else "<I", value)
+        if schema == "bits":
+            if len(value) % 32:
+                raise SaveError("Partial plot word")
+            return struct.pack("<I", len(value) // 32) + b"".join(
+                struct.pack("<I", sum(int(bit) << j for j, bit in enumerate(value[n:n + 32]))) for n in range(0, len(value), 32))
+        if schema == "s":
+            if not isinstance(value, str):
+                raise SaveError(f"String required at {path}")
+            return self.encode_string(value, path)
+        if schema == "guid":
+            return uuid.UUID(value).bytes_le
+        if schema == "b":
+            if type(value) is not bool:
+                raise SaveError(f"Boolean required at {path}")
+            return struct.pack("<I", int(value))
+        if schema == "f" and (type(value) not in (int, float) or not math.isfinite(value)):
+            raise SaveError(f"Finite number required at {path}")
+        try:
+            return struct.pack("<" + schema, value)
+        except struct.error as exc:
+            raise SaveError(f"Value out of range at {path}") from exc
+
+    def schema(self):
+        return SCHEMA
+
+    def rebuild(self):
+        """The save as its decoded values say now (after edits to self.data), parsed again: a new Save of the same class."""
+        payload = self.encode(self.schema(), self.data)
+        return type(self)(payload + struct.pack("<I", crc32_bzip2(payload)))
 
     def info(self):
         return dict(schema_version=1, game="LE2", save_version=30, sha256=sha256(self.raw), data=self.data)

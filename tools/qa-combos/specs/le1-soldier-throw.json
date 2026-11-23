@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "le1-soldier-throw",
+  "game": "LE1",
+  "description": "ME1: the loaded Soldier at UNC20 (the Mako's landing, tools/mako-start.ps1) given Throw as a bonus talent, equipped and cast at the hostile soldiers mevr spawnpawn puts ahead (research/55 section 7, tools/power-arena.ps1).",
+  "class": "Soldier",
+  "powers": [{"name": "Throw", "bonusId": 49, "rank": 1}],
+  "equip": "Throw",
+  "level": {"map": "BIOA_UNC20", "via": "open"},
+  "console": ["god", "mevr spawnpawn BIOA_UNC_C.Mercenary.MIN_MercenaryHumanMaleRocketSoldier 3 14 2.5 hostile"],
+  "probe": "cast"
+}

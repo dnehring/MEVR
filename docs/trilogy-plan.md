@@ -1388,6 +1388,22 @@ These unblock the most: almost every other entry gets smaller once they land.
   P6 the ME1 stage, the owner's headset, then the decision, then ME2 and ME3. Off by default; FSR 1 stays the default.
 - **Closes when:** the plan's section 1 gates pass on each game and the owner has judged it, or the decision at P8 stops it.
 
+#### T61 QA combinations: any class, powers, equipped power, weapons and place on every game, without a hand-made save
+- **State:** LE1 built · LE2 built · LE3 built (offline: the spec, the adapters, the re-encoder, ctest `mevr-qa-combos`; the
+  runs are research/88 section 6).
+- **Lives in:** `tools/qa-combos/` (`combo.py`: the spec, its validation, the per-game save adapters, the console lines and the
+  check; `classes.py` -> `classes.json`, the classes' powers from the power census; `run.ps1`: the matrix runner; `specs/`,
+  `matrices/`), `src/game/QaCombo` (`mevr qa status|power|rank`, every game), `tools/le2-save.py`'s encoder (shared by
+  `tools/le3-save.py`), `tools/le2-halcyon-run/powers.ps1 -OnlyPower`. [research/88](../research/88-qa-combinations.md) is the
+  guide.
+- **Why:** the owner, 2026-11-23: "we need to build a system to allow us to have many combinations for all games to properly QA
+  this" (T59's Biotic Charge needs a Vanguard; both ME2 careers here are Soldiers).
+- **Per game:** ME1 the career's class, powers as bonus talents by the game's console, the level by `open`, the place by
+  `le1-save.py`; ME2 and ME3 the class, powers, ranks (ME3's evolutions), mapped powers and place by the save, `mevr qa power` at
+  run time; the squad checked only; weapons by the save's loadout, [verify].
+- **Closes when:** one combination per game set up and cast in the game (an ME2 Vanguard's Charge, an ME1 Soldier's Throw, an ME3
+  Vanguard's Charge), ME2's evolutions written, weapons verified. **Who:** this session (2026-11-23).
+
 ### Closed (checks only)
 
 | ledger row | what | state |

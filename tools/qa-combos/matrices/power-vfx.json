@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "id": "power-vfx",
+  "description": "T59's casts, one per game (each game's own run: run.ps1 steps through the specs of the game it is run for).",
+  "specs": ["../specs/le2-vanguard-charge.json", "../specs/le2-adept-singularity.json", "../specs/le3-vanguard-charge.json", "../specs/le1-soldier-throw.json"]
+}

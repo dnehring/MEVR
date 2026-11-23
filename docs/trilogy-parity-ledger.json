@@ -173,6 +173,7 @@
     "game/Posture",
     "game/PowerVfx",
     "game/PowerWheel",
+    "game/QaCombo",
     "game/Reflections",
     "game/Reload",
     "game/SceneAction",
@@ -459,6 +460,7 @@
     "game/Posture",
     "game/PowerVfx",
     "game/PowerWheel",
+    "game/QaCombo",
     "game/Reflections",
     "game/Reload",
     "game/SceneAction",
@@ -747,6 +749,7 @@
     "game/Posture",
     "game/PowerVfx",
     "game/PowerWheel",
+    "game/QaCombo",
     "game/Reflections",
     "game/Reload",
     "game/SceneAction",
@@ -2965,6 +2968,29 @@
     }
    },
    "namespace": "game::power_wheel"
+  },
+  "game/QaCombo": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::qa_combo"
   },
   "game/Reflections": {
    "games": {

@@ -97,39 +97,21 @@ class Save(reader.Save):
             if len({row["key"] for row in values}) != len(values):
                 raise SaveError(f"Duplicate map key at {path}")
             return values
-        if schema == "s":
-            self.string_forms[path] = struct.unpack_from("<i", self.raw, self.pos)[0] if self.pos + 4 <= len(self.raw) - 4 else 0
         return super().read(schema, path)
 
     def encode(self, schema, value, path=""):
-        """Rebuild every field from decoded values; only string representation choices are retained."""
+        """Rebuild every field from decoded values (the LE2 encoder's rules, strings' forms kept); keyed maps here."""
         if isinstance(schema, dict):
             return b"".join(self.encode(child, value[key], f"{path}.{key}" if path else key) for key, child in schema.items())
         if isinstance(schema, list) or (isinstance(schema, tuple) and schema[0] == "map"):
             child = schema[0] if isinstance(schema, list) else schema[1]
             return struct.pack("<I", len(value)) + b"".join(self.encode(child, item, f"{path}.{n}") for n, item in enumerate(value))
-        if isinstance(schema, tuple):
-            kind, child = schema
-            if kind == "option":
-                return struct.pack("<I", value is not None) + (self.encode(child, value, path) if value is not None else b"")
-            return struct.pack("<B" if kind == "enum" else "<I", value)
-        if schema == "bits":
-            if len(value) % 32:
-                raise SaveError("Partial plot word")
-            return struct.pack("<I", len(value) // 32) + b"".join(struct.pack("<I", sum(int(bit) << j for j, bit in enumerate(value[n:n + 32]))) for n in range(0, len(value), 32))
-        if schema == "s":
-            form = self.string_forms[path]
-            if form == 0:
-                if value:
-                    raise SaveError("Changed zero-length string")
-                return struct.pack("<i", 0)
-            wide = form < 0
-            payload = value.encode("utf-16-le" if wide else "cp1252") + (b"\0\0" if wide else b"\0")
-            size = -len(payload) // 2 if wide else len(payload)
-            return struct.pack("<i", size) + payload
-        if schema == "guid":
-            return uuid.UUID(value).bytes_le
-        return struct.pack("<" + ("I" if schema == "b" else schema), value)
+        if isinstance(schema, tuple) and schema[0] == "option":
+            return struct.pack("<I", value is not None) + (self.encode(schema[1], value, path) if value is not None else b"")
+        return super().encode(schema, value, path)
+
+    def schema(self):
+        return SCHEMA
 
     def prepare(self, recipe):
         validate_recipe(recipe)
