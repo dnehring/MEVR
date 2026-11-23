@@ -4,6 +4,7 @@
 #include "game/ArmIk.hpp"
 #include "game/CameraProbe.hpp"
 #include "game/CameraShake.hpp"
+#include "game/PowerVfx.hpp"
 #include "game/BodyBase.hpp"
 #include "game/BodyProbe.hpp"
 #include "game/ConversationWorld.hpp"
@@ -1641,6 +1642,11 @@ std::optional<std::string> RunOurs(ue3::Object* pc, std::string const& line) {
         std::getline(words, rest);
         return arm_ik::Command(rest);  // `mevr armik step [off|camera] [units]` (research/le2-vrik.md, root-motion steps)
     }
+    if (verb == "vfx") {
+        std::string rest;
+        std::getline(words, rest);
+        return power_vfx::Command(rest);  // the power VFX: a test dash without the power, its state (research/86 section 9.7)
+    }
     if (verb == "shake") {
         std::string rest;
         std::getline(words, rest);
@@ -2215,6 +2221,7 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
     if (verb == "reload") { std::string rest; std::getline(words, rest); return reload::Command(rest); }
     if (verb == "omni") { std::string which; words >> which; return game_menu_request::Inject(which); }
     if (verb == "reticles") return screen_reticle::Command();  // the crosshair's movie, what it shows, whether it is hidden
+    if (verb == "vfx") { std::string rest; std::getline(words, rest); return power_vfx::Command(rest); }  // research/86 section 9.7
     if (verb == "omnitool") { std::string rest; std::getline(words, rest); return omni_tool::Console(rest); }  // on | off | display | state
     if (verb == "worldui") { std::string rest; std::getline(words, rest); return world_ui::Console(rest); }  // firstheld [on|off]
     if (verb == "guimouse" || verb == "guikey") {
@@ -2415,6 +2422,11 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
     }
     if (verb == "reticles") {
         return screen_reticle::Command();  // the crosshair's panels, what they show, whether they are hidden (as ME1's)
+    }
+    if (verb == "vfx") {
+        std::string rest;
+        std::getline(words, rest);
+        return power_vfx::Command(rest);  // the power VFX: a test dash without the power, its state (research/86 section 9.7)
     }
     return std::string("unknown on ME2:mevr load <career> <save name> <index> <type> | mevr savedesc | mevr state | mevr galaxy state|projector|capture ... | "
                        "mevr camera trace <seconds> [label] | mevr armik step ... | mevr omni <screen> | mevr guimouse | mevr guikey ... | mevr cover ... | "

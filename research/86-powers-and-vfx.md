@@ -584,3 +584,68 @@ turns the bloom off, to see that the distortion works.
 
 What would raise it further: the owner's own baked flipbooks (research/86 section 8 step 5) in place of the procedural
 noise; then the headset.
+
+### 9.7 In the game: ME2's eyes and the Charge's feed (2026-11-23)
+
+**What ME2's charge does** (its script, read with `conversation-scan --script grep:Teleport --only BioP_Char.pcc`; the text
+stays in scratch):
+- Every phase of a power script starts with `SFXGame.BioPowerScript.StartPhase`; the charge calls it first, as its super.
+- In the casting phase the charge:
+  - asks the game for slow motion (`TimeCurve` 0.2 over `ImpactDelay / CounterTimeScaleValue`);
+  - sets the caster's `CustomTimeDilation` to `CounterTimeScaleValue` (5), so the caster's own timers run at about real time;
+  - sets three timers on the caster: `StartTeleport` at `TeleportStartDelay` (the departure's particles at the caster), `Teleport`
+    at `TeleportDelay` (a projectile toward the target, the pawn moved to `CachedTeleportLocation` and hidden), `Impact` at
+    `ImpactDelay` (1.1 to 1.8 s by the distance over 40 m: the pawn shown, the blast, the shield);
+  - plays the `SFXCameraTransition_VanguardSlam` camera and ignores look and move input until the impact.
+- `CachedTeleportLocation` comes from `ValidateTarget`: short of the target by the larger collision radius plus 120 units, else
+  beside or past it.
+
+**The pieces:**
+1. **The mod: `game/PowerVfx`.**
+   - A CallFunction post-handler on `BioPowerScript.StartPhase`. The charge script is recognised by its class's name: its class
+     lives in the level package BioP_Char, so it isn't resolved at start; its fields are resolved at the first cast.
+   - The next tick confirms the cast: the script's `Caster` is the player's pawn, and the pawn runs at the counter time scale.
+   - Each tick it sends the clock (real time since `StartPhase`), A (the floor under the pawn at the cast), B (the floor under
+     `CachedTeleportLocation`) and the drawn arms' bones, all in tracking space, through HostServices v45 `setVfx`
+     (`vr::vfx::DashEvent`). One last event with `active = 0` ends it.
+   - The pawn's jump is logged against `TeleportDelay`, to check the clock.
+   - **Off by default** (`[Vfx] dash = 0`): without the depth capture the kit draws over walls, and the feed hasn't seen a real
+     cast. Then no handler is registered and the CallFunction hook isn't asked for; `mevr vfx dash` still works.
+2. **The host: `plugin/Vfx`** at the new seam `MevrSeams::EyeEffects`.
+   - ME2's renderer calls the seam in `CopyTextureToEyeFullFrame` right after the eye's copy, only for the stereo pair's tagged
+     eyes, with the pose and FOV the image is submitted with.
+   - The host:
+     - runs the event's clock on between the mod's ticks;
+     - evaluates the kit once a frame (both eyes share it);
+     - copies the image (the scene);
+     - draws with `plugin/VfxDraw` on its own device context state, against the world depth of the eye's render pass
+       (`depth_layer::capture::PeekWorld`, the engine's device depth turned into metres by the projection's range;
+       `Inputs::depthA/B/UnitsPerMetre`).
+   - The shaders compile on a worker thread at the first stereo frame. Compiled at the first use they had stalled the render
+     thread 280 ms in the run below; the worker is built after it, not yet run in the game.
+3. **The test without the power:** `mevr vfx dash <metres> [at <game seconds> [holdS]]` (ME1, ME2 and ME3 consoles). A dash
+   straight ahead of the pawn; with `at`, the kit is held at that moment for snapshots. The `at` time is the game's clock:
+   0.66 s is mid-flight, 0.86 s the teleport.
+
+**The run** (fake headset, ME2, Freedom's Progress Save 4, session `20261123-112822-359-LE2-vfx-dash`, `prep.ps1
+-SubmitDepth`):
+- The kit was drawn into both eyes, a consistent stereo pair, with the eye's depth (both eyes aligned (0, 0)).
+- Mid-flight: the streaks swirl down the dash, the smoke follows, and the snow under the stream takes the blue light.
+- At 0.86 s the arrowhead stands at B with its ring.
+- A live 10 m dash ran its 2.02 s and ended cleanly.
+- Cost on the render thread: 0.06-0.3 ms an eye, after the first compile, which this run still did on first use.
+
+**Not yet (each named where it lives):**
+- **The real cast:** both careers on this machine are Soldiers; the Charge feed needs a Vanguard save. Then check: the
+  StartPhase confirmation, B against where the pawn lands, and the clock (the jump line).
+- **The depth needs the depth layer's spike** (`[Stereo] submitDepth = 1`). Without it the kit draws over everything and
+  lights nothing. The capture should run whenever the VFX want it.
+- **The game's own departure is still drawn:** `PS_TeleportOut` at 0.25 scale and the caster's crust. Replacing them is
+  research/86 section 9.4 step 5.
+- **The VanguardSlam camera in VR**, and the comfort dip at the teleport (the owner's call).
+- **ME3's adapter:** `SFXPowerCustomAction_BioticCharge`, and its renderer's call of `EyeEffects`.
+- **LE1:** the power-wheel casts, and `PeekWorld` from the one-Draw capture.
+- **ReflectCheck rows** for `BioPowerScript.StartPhase` and `Actor.CustomTimeDilation`; the charge script's fields can only
+  be checked when BioP_Char is loaded.
+- **The GPU's cost**, with the perf probe.
+- **The headset.**

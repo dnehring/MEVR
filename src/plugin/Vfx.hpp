@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <openxr/openxr.h>
+
+#include <d3d11.h>
+
+#include <string>
+
+namespace mevr::vr::vfx {
+struct DashEvent;
+}
+
+// The power VFX in the game (research/86 section 9.7, docs/trilogy-plan.md T59): the host's side of the dash kit. The mod sends
+// the running dash each game tick (HostServices v45 setVfx, core/vr/VfxDash's DashEvent); right after a world eye's colour went
+// into its swapchain image (MevrSeams::EyeEffects, ME2's renderer so far) the kit is evaluated for that moment and drawn into the
+// image by plugin/VfxDraw, as the eye sees it with the pose and FOV the image is submitted with: the scene's picture copied out
+// of the image, the effect, its bloom, its distortion and its light on the room composited back. Occlusion and the light on the
+// room need the eye's depth: the per-eye depth capture's world depth (plugin/DepthCapture.hpp) when the depth layer is on
+// ([Stereo] submitDepth = 1, a spike); without it the effect draws over everything and lights nothing.
+// Settings: [Vfx] on (1), bloom (0.9), distortUv (0.016), roomLight (1.0), in the settings file, read once. Logs `vfx:` (the first
+// draw, each dash's span, the cost every 10 s while drawing). Draws on its own device context state (the game's untouched).
+namespace mevr::host::vfx {
+
+// HostServices v45 setVfx: the mod's dash this tick; null or a size that doesn't match forgets it. Any thread.
+void Set(vr::vfx::DashEvent const* event);
+
+// Render thread: draws the fresh dash into `image` (an eye's swapchain image, just filled) as the eye at `pose` with `fov` sees
+// it. `pass` the render pass the colour came from (its depth: 0 the left eye's render, 1 the right's). Nothing while no dash is
+// fresh, [Vfx] on = 0, or the image's format has no colour view we can draw.
+void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* image, XrPosef const& pose, XrFovf const& fov);
+
+// {"on": ..., "dash": {...} or null, "draws": N, ...}
+std::string StatusJson();
+
+} // namespace mevr::host::vfx

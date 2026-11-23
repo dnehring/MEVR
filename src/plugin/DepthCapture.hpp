@@ -110,5 +110,17 @@ void Drop();
 // The 10 s line's part of the capture ("" for none), and what it counts reset.
 std::string WindowText();
 
+// For the power VFX (plugin/Vfx, research/86 section 9.7): this frame's world depth of render pass `pass` (0 the left eye's
+// render, 1 the right's), read before the frame's submit takes the pair; render thread. False when none is fresh (the depth
+// layer off, nothing captured, or LE1's capture, which doesn't offer it yet).
+struct Peek {
+    ID3D11ShaderResourceView* view = nullptr;   // the world copy's (lives until the next capture of that slot)
+    UINT width = 0, height = 0;                 // the copy's size
+    UINT usedWidth = 0, usedHeight = 0;         // the part the eye's colour covers (its top left)
+    core::Terms terms;
+    bool haveTerms = false;
+};
+bool PeekWorld(int pass, std::uint64_t nowMs, Peek* out);
+
 } // namespace capture
 } // namespace mevr::host::depth_layer

@@ -51,6 +51,8 @@
 #include "game/CameraProbe.hpp"
 #include "game/CombatStance.hpp"
 #include "game/Sprint.hpp"
+#include "game/PowerVfx.hpp"
+#include "core/vr/VfxDash.hpp"
 #include "game/Comfort.hpp"
 #include "game/ConsoleRequest.hpp"
 #if defined(MEVR_LE2_DIAGNOSTIC)
@@ -216,6 +218,7 @@ bool gMeleeGestures = false;
 bool gMeleeHeavyGestures = false;
 bool gTraversalGestures = false;
 bool gTraversalOn = false;  // native custom-action observers require the CallFunction hook
+bool gPowerVfxOn = false;   // the charge's StartPhase handler is registered (game/PowerVfx)
 bool gBonePoseTried = false;  // the arm writeback hook goes in the first time arm IK is turned on
 bool gBonePoseHooked = false;
 bool gBodyBoundsHooked = false;  // the player's body bounds padded (engine/BodyBounds): goes in with the arm writeback
@@ -391,6 +394,7 @@ void TryInstallScriptHooks() {
     game::holsters::TryStartup();  // logs what it found; holsters stay off without it
     game::combat_stance::TryStartup();  // the weapon drawn, like exploring (research/38)
     game::sprint::TryStartup();  // the sprint button as a faster run (skip handlers, before the hook)
+    gPowerVfxOn = game::power_vfx::TryStartup();  // the Biotic Charge's dash for the host's power VFX (research/86 section 9.7)
     game::squad_weapons::TryStartup();  // likewise for the squad weapon menu
     game::throwables::TryStartup();  // and physical grenades and melee (registers its launch handlers)
     game::vent::TryStartup();  // and the physical vent of a hot gun (research/45)
@@ -1019,6 +1023,16 @@ mevr::game::squad_orders::Link SquadOrdersLink() {
 }
 
 // Squad placement by an arc (game/SquadPlace): the right hand's pulses (v9) and the arc's drawing (v32).
+// The power VFX's dash (HostServices v45, research/86 section 9.7): sent only to a host whose DashEvent is ours.
+mevr::game::power_vfx::Link PowerVfxLink() {
+    mevr::game::power_vfx::Link link;
+    auto const publish = VfxPublisher(gHost);
+    if (publish != nullptr && gHost->vfxSize == sizeof(mevr::vr::vfx::DashEvent)) {
+        link.publish = publish;
+    }
+    return link;
+}
+
 mevr::game::squad_place::Link SquadPlaceLink() {
     using namespace mevr;
     game::squad_place::Link link;
@@ -1509,6 +1523,7 @@ void PublishStatus() {
         full += ", \"animDriver\": " + game::anim_driver::StatusJson();
         full += ", \"conversationExit\": " + game::conversation_exit::StatusJson();
         full += ", \"knockdown\": " + game::knockdown::SnapshotJson();
+        full += ", \"powerVfx\": " + game::power_vfx::StatusJson();  // research/86 section 9.7
         full += ", \"traversal\": " + game::traversal::StatusJson() + "}";
     }
     gHost->setStatus(full.c_str());
@@ -1662,6 +1677,7 @@ void Heartbeat() {
         game::pose_covers::LogStats();
         game::knockdown::LogStats();
         game::sprint::LogStats();
+        game::power_vfx::LogStats();
         game::fingers::LogStats();
         game::comfort::LogStats();
         game::interact::LogStats();
@@ -2023,6 +2039,12 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         game::voice::Tick(deltaSeconds, VoiceLink());  // before the flat orders: the radio claims its squeeze
         game::squad_orders::Tick(deltaSeconds, SquadOrdersLink());
         game::squad_place::Tick(deltaSeconds, SquadPlaceLink());  // the right B's arc: a move through the same dispatcher
+        if (gPowerVfxOn) {
+            if (game::power_vfx::WatchesGame()) {
+                EnsureCallFunctionHook();  // the charge's phases come through script calls (BioPowerScript.StartPhase)
+            }
+            game::power_vfx::Tick(deltaSeconds, PowerVfxLink());
+        }
         if (gTraversalOn) {
             EnsureCallFunctionHook();  // the climb/mantle custom action's script calls (game/traversal)
             game::traversal::Tick(deltaSeconds, TraversalLink());
@@ -2307,6 +2329,7 @@ MEVR_MOD_API void MevrModShutdown() {
     game::weapon::Shutdown();
     game::camera_probe::Shutdown();
     game::sprint::Shutdown();  // the run speed back
+    game::power_vfx::Shutdown(PowerVfxLink());  // the host's dash forgotten
     game::combat_stance::Shutdown();  // the game's speed ramp and animation rates back, the pre-stage stopped
     game::fingers::Shutdown();
     game::call_trace::Shutdown();

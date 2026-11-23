@@ -1,0 +1,502 @@
+// SPDX-License-Identifier: MIT
+// The power VFX's feed from the game (game/PowerVfx.hpp).
+#include "game/PowerVfx.hpp"
+
+#include "core/Log.hpp"
+#include "core/vr/SettingsFile.hpp"
+#include "core/vr/VfxDash.hpp"
+#include "engine/CallFunction.hpp"
+#include "engine/SettingsFile.hpp"
+#include "engine/Skeleton.hpp"
+#include "engine/XrToUnreal.hpp"
+#include "game/ArmIk.hpp"
+#include "game/Player.hpp"
+#include "game/ViewAnchor.hpp"
+#include "ue3/Handles.hpp"
+#include "ue3/Reflect.hpp"
+#include "ue3/Runtime.hpp"
+
+#include <Windows.h>
+
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <format>
+#include <optional>
+#include <sstream>
+#include <string>
+
+namespace mevr::game::power_vfx {
+namespace {
+
+namespace kit = vr::vfx;
+
+// The charge script's own class (ME2: the level package BioP_Char's SFXGameContent_Powers): its fields are resolved only once a
+// cast shows the class is loaded, and again after a load if they failed.
+constexpr char kChargeClass[] = "SFXGameContent_Powers.SFXPowerScript_BioticCharge";
+constexpr char kChargeName[] = "SFXPowerScript_BioticCharge";
+
+ue3::FunctionRef gStartPhase{"SFXGame.BioPowerScript.StartPhase", ue3::kEveryGame};
+ue3::FieldRef gCaster{kChargeClass, "Caster", ue3::kEveryGame};
+ue3::FieldRef gCachedTarget{kChargeClass, "CachedTarget", ue3::kEveryGame};
+ue3::FieldRef gTeleportLocation{kChargeClass, "CachedTeleportLocation", ue3::kEveryGame};
+ue3::FieldRef gStartDelay{kChargeClass, "TeleportStartDelay", ue3::kEveryGame};
+ue3::FieldRef gTeleportDelay{kChargeClass, "TeleportDelay", ue3::kEveryGame};
+ue3::FieldRef gImpactDelay{kChargeClass, "ImpactDelay", ue3::kEveryGame};
+ue3::FieldRef gCounterScale{kChargeClass, "CounterTimeScaleValue", ue3::kEveryGame};
+ue3::FieldRef gTimeDilation{"Engine.Actor", "CustomTimeDilation", ue3::kEveryGame};
+ue3::FieldRef gCylinder{"Engine.Actor", "CollisionComponent", ue3::kEveryGame};
+ue3::FieldRef gPawnCylinder{"Engine.Pawn", "CylinderComponent", ue3::kEveryGame};
+ue3::FieldRef gCollisionHeight{"Engine.CylinderComponent", "CollisionHeight", ue3::kEveryGame};
+ue3::FieldRef gCollisionRadius{"Engine.CylinderComponent", "CollisionRadius", ue3::kEveryGame};
+ue3::FieldRef gTargetLocation{"Engine.Actor", "Location", ue3::kEveryGame};
+
+bool gStarted = false;
+bool gWatching = false;   // the StartPhase handler is registered (the game's charge is fed)
+bool gOn = false;
+
+double NowS() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// A charge script's phase began (the handler), for the next tick to confirm.
+struct Pending {
+    ue3::Kept script;
+    double atS = 0.0;
+    bool set = false;
+};
+Pending gPending;
+
+// The running dash.
+struct Dash {
+    bool active = false;
+    bool test = false;               // `mevr vfx dash`: no script, B straight ahead
+    double holdAt = -1.0;            // `mevr vfx dash <m> at <s>`: the kit held at that moment ...
+    double holdUntilS = 0.0;         // ... until then (for snapshots)
+    ue3::Kept script;
+    ue3::Kept caster;
+    double startS = 0.0;
+    float startDelay = 0.5f, teleportDelay = 0.8667f, impactDelay = 1.1f;
+    engine::UnrealVector a{};        // the floor under the caster at the cast (world)
+    engine::UnrealVector b{};        // where it lands (world), the last read
+    bool haveB = false;
+    engine::UnrealVector lastPawn{};
+    bool haveLastPawn = false;
+    bool jumpLogged = false;
+    std::uint32_t serial = 0;
+    std::uint32_t sent = 0;
+};
+Dash gDash;
+std::uint32_t gSerial = 0;
+std::uint64_t gCasts = 0, gConfirmed = 0, gRefused = 0;
+std::string gLastRefusal;
+
+// Bones of the drawn first-person arms, by the skeleton's names (found again for another mesh).
+struct Bones {
+    ue3::Object const* asset = nullptr;
+    int head = -1, ls = -1, le = -1, lw = -1, rs = -1, re = -1, rw = -1;
+    bool Found() const { return head >= 0 && ls >= 0 && le >= 0 && lw >= 0 && rs >= 0 && re >= 0 && rw >= 0; }
+};
+Bones gBones;
+bool gToldBones = false;
+
+int BoneNamed(engine::skeleton::RefSkeleton const& skeleton, std::string_view name) {
+    for (std::size_t i = 0; i < skeleton.names.size(); ++i) {
+        if (skeleton.names[i] == name) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+std::string ClassNameOf(ue3::Object const* object) {
+    if (object == nullptr || !ue3::runtime::Up()) {
+        return {};
+    }
+    ue3::Reflection& r = ue3::runtime::Get();
+    return r.NameText(reinterpret_cast<ue3::Object const*>(r.ClassOf(object)));
+}
+
+void OnStartPhase(ue3::Object* context, ue3::Function*, void*) {
+    if (!gOn || context == nullptr || gDash.active) {
+        return;
+    }
+    std::string const cls = ClassNameOf(context);
+    if (cls != kChargeName) {
+        // Which powers' phases the hook sees (the first few kinds): the path works whatever Shepard's class.
+        static std::string seen[8];
+        static int count = 0;
+        bool known = false;
+        for (int k = 0; k < count; ++k) known |= seen[k] == cls;
+        if (!known && count < 8) {
+            seen[count++] = cls;
+            log::Info("power vfx: a power's phase began ({}): not the Biotic Charge", cls);
+        }
+        return;
+    }
+    gPending.script = ue3::Kept(context);
+    gPending.atS = NowS();
+    gPending.set = true;
+    ++gCasts;
+}
+
+// A charge field, resolved again after a failure (the class may have been loaded since).
+template <typename T>
+std::optional<T> Read(ue3::FieldRef& field, ue3::Object const* object) {
+    if (field.Get() == nullptr) {
+        field.Reset();
+    }
+    return field.Read<T>(object);
+}
+
+ue3::Object* ReadObject(ue3::FieldRef& field, ue3::Object const* object) {
+    auto const v = Read<ue3::Object*>(field, object);
+    return v ? *v : nullptr;
+}
+
+std::optional<float> HalfHeight(ue3::Object const* pawn) {
+    ue3::Object* cylinder = nullptr;
+    if (auto const c = gPawnCylinder.Read<ue3::Object*>(pawn)) {
+        cylinder = *c;
+    }
+    if (cylinder == nullptr) {
+        if (auto const c = gCylinder.Read<ue3::Object*>(pawn)) {
+            cylinder = *c;
+        }
+    }
+    return cylinder != nullptr ? gCollisionHeight.Read<float>(cylinder) : std::nullopt;
+}
+
+engine::UnrealVector ToUnreal(ue3::Vector v) {
+    return {static_cast<double>(v.x), static_cast<double>(v.y), static_cast<double>(v.z)};
+}
+
+// The floor under an actor centred at `centre` with half height `half`.
+engine::UnrealVector Floor(engine::UnrealVector centre, float half) {
+    centre.z -= static_cast<double>(half);
+    return centre;
+}
+
+void Refuse(std::string why) {
+    ++gRefused;
+    if (why != gLastRefusal) {
+        log::Info("power vfx: a Biotic Charge phase began but no dash is drawn: {}", why);
+        gLastRefusal = std::move(why);
+    }
+}
+
+// The pending phase, a tick later: a cast of the player's?
+void Confirm(ue3::Object* pawn) {
+    gPending.set = false;
+    ue3::Object* const script = gPending.script.Live();
+    if (script == nullptr || pawn == nullptr) {
+        Refuse("the script or the player's pawn is gone");
+        return;
+    }
+    ue3::Object* const caster = ReadObject(gCaster, script);
+    if (caster != pawn) {
+        Refuse(gCaster.Get() == nullptr ? "the charge script's Caster field isn't readable" : "the caster isn't the player");
+        return;
+    }
+    float const counter = Read<float>(gCounterScale, script).value_or(5.0f);
+    float const dilation = gTimeDilation.Read<float>(pawn).value_or(1.0f);
+    if (counter > 1.0f && dilation < 0.5f * (1.0f + counter)) {
+        Refuse(std::format("the pawn isn't charging (its time dilation {:.2f}, the charge's {:.2f}: a phase other than casting, or a "
+                           "refused cast)", dilation, counter));
+        return;
+    }
+    auto const location = player::Location(pawn);
+    auto const half = HalfHeight(pawn);
+    if (!location || !half) {
+        Refuse("the pawn's place or height isn't readable");
+        return;
+    }
+    gDash = {};
+    gDash.active = true;
+    gDash.script = ue3::Kept(script);
+    gDash.caster = ue3::Kept(pawn);
+    gDash.startS = gPending.atS;
+    gDash.startDelay = Read<float>(gStartDelay, script).value_or(0.5f);
+    gDash.teleportDelay = Read<float>(gTeleportDelay, script).value_or(0.8667f);
+    gDash.impactDelay = Read<float>(gImpactDelay, script).value_or(1.1f);
+    gDash.a = Floor(ToUnreal(*location), *half);
+    gDash.lastPawn = ToUnreal(*location);
+    gDash.haveLastPawn = true;
+    gDash.serial = ++gSerial;
+    ++gConfirmed;
+    ue3::Object* const target = ReadObject(gCachedTarget, script);
+    log::Info("power vfx: Biotic Charge {} at ({:.0f}, {:.0f}, {:.0f}) toward {} (delays {:.3f} / {:.3f}, impact {:.3f} s)", gDash.serial,
+        gDash.a.x, gDash.a.y, gDash.a.z, ue3::runtime::FullName(target), gDash.startDelay, gDash.teleportDelay, gDash.impactDelay);
+}
+
+// Where the dash lands: the script's CachedTeleportLocation (the pawn's centre there) over the floor, else short of the target.
+void UpdateB(ue3::Object* script, ue3::Object* pawn) {
+    auto const half = HalfHeight(pawn);
+    if (!half) {
+        return;
+    }
+    if (auto const* v = gTeleportLocation.Get() != nullptr ? gTeleportLocation.In<ue3::Vector>(script) : nullptr) {
+        if (v->x != 0.0f || v->y != 0.0f || v->z != 0.0f) {
+            gDash.b = Floor(ToUnreal(*v), *half);
+            gDash.haveB = true;
+            return;
+        }
+    } else {
+        gTeleportLocation.Reset();
+    }
+    ue3::Object* const target = ReadObject(gCachedTarget, script);
+    auto const at = target != nullptr ? player::Location(target) : std::nullopt;
+    auto const targetHalf = target != nullptr ? HalfHeight(target) : std::nullopt;
+    if (!at) {
+        return;
+    }
+    engine::UnrealVector t = ToUnreal(*at);
+    double dx = t.x - gDash.a.x, dy = t.y - gDash.a.y;
+    double const len = std::hypot(dx, dy);
+    if (len < 1.0) {
+        return;
+    }
+    dx /= len;
+    dy /= len;
+    double const back = 120.0 + 40.0;   // the script's own: the larger collision radius plus 120 units (about)
+    gDash.b = {t.x - dx * back, t.y - dy * back, t.z - static_cast<double>(targetHalf.value_or(*half))};
+    gDash.haveB = true;
+}
+
+bool FillBody(kit::DashEvent& e, engine::TrackingFrame const& frame) {
+    if (!arm_ik::FirstPerson()) {
+        return false;
+    }
+    ue3::Object* const pawn = player::BioPawn(player::Controller());
+    ue3::Object* const mesh = pawn != nullptr ? player::Mesh(pawn) : nullptr;
+    ue3::Object const* const asset = mesh != nullptr ? player::SkeletalMesh(mesh) : nullptr;
+    if (asset == nullptr) {
+        return false;
+    }
+    if (asset != gBones.asset) {
+        gBones = {};
+        gBones.asset = asset;
+        if (auto const skeleton = engine::skeleton::ReadRefSkeleton(mesh)) {
+            gBones.head = BoneNamed(*skeleton, "Head");
+            gBones.ls = BoneNamed(*skeleton, "LeftShoulder");
+            gBones.le = BoneNamed(*skeleton, "LeftElbow");
+            gBones.lw = BoneNamed(*skeleton, "LeftWrist");
+            gBones.rs = BoneNamed(*skeleton, "RightShoulder");
+            gBones.re = BoneNamed(*skeleton, "RightElbow");
+            gBones.rw = BoneNamed(*skeleton, "RightWrist");
+        }
+        if (!gBones.Found() && !gToldBones) {
+            gToldBones = true;
+            log::Info("power vfx: the arms' bones aren't all found (Head {}, LeftShoulder {}, LeftElbow {}, LeftWrist {}, RightShoulder {}, "
+                      "RightElbow {}, RightWrist {}): the dash rises from a column under the eyes", gBones.head, gBones.ls, gBones.le,
+                gBones.lw, gBones.rs, gBones.re, gBones.rw);
+        }
+    }
+    if (!gBones.Found()) {
+        return false;
+    }
+    namespace sk = engine::skeleton;
+    int const index[7] = {gBones.head, gBones.ls, gBones.le, gBones.lw, gBones.rs, gBones.re, gBones.rw};
+    XrVector3f* const out[7] = {&e.head, &e.leftShoulder, &e.leftElbow, &e.leftWrist, &e.rightShoulder, &e.rightElbow, &e.rightWrist};
+    for (int k = 0; k < 7; ++k) {
+        auto const w = sk::BoneLocation(mesh, index[k], sk::Space::World);
+        if (!w) {
+            return false;
+        }
+        *out[k] = engine::ToTracking(frame, *w);
+    }
+    return true;
+}
+
+void Send(Link const& link, kit::DashEvent const& e) {
+    if (link.publish != nullptr) {
+        link.publish(&e);
+        ++gDash.sent;
+    }
+}
+
+void End(Link const& link, char const* why) {
+    if (!gDash.active) {
+        return;
+    }
+    log::Info("power vfx: dash {} ended ({}, {:.2f} s, {} events sent)", gDash.serial, why, NowS() - gDash.startS, gDash.sent);
+    kit::DashEvent e;
+    e.serial = gDash.serial;
+    e.active = 0;
+    Send(link, e);
+    gDash.active = false;
+}
+
+void LoadSettings() {
+    static bool loaded = false;
+    if (loaded) {
+        return;
+    }
+    loaded = true;
+    std::wstring const path = engine::SettingsFile().wstring();
+    gOn = vr::settings_file::Int(L"Vfx", L"dash", 0, path.c_str()) != 0;  // off until the headset and the depth capture (research/86 9.7)
+    log::Info("power vfx: [Vfx] dash = {}", gOn ? 1 : 0);
+}
+
+}  // namespace
+
+bool TryStartup() {
+    if (gStarted) {
+        return true;
+    }
+    LoadSettings();
+    if (!ue3::runtime::Up()) {
+        return false;
+    }
+    gStarted = true;
+    if (!gOn) {
+        log::Info("power vfx: the game's charge isn't watched ([Vfx] dash = 0); `mevr vfx dash` tests the host's layer");
+        return true;
+    }
+    ue3::Function* const start = gStartPhase.Get();
+    if (start == nullptr) {
+        log::Info("power vfx: {} not found: no dash from the game's charge (`mevr vfx dash` still tests the host's layer)", gStartPhase.Path());
+        return true;
+    }
+    engine::call_function::AddPostHandler(start, &OnStartPhase);
+    gWatching = true;
+    log::Info("power vfx: watching {} for the Biotic Charge (research/86 section 9.7)", gStartPhase.Path());
+    return true;
+}
+
+bool WatchesGame() {
+    return gWatching;
+}
+
+void Tick(double, Link const& link) {
+    if (!gDash.active && gPending.set) {
+        Confirm(player::Pawn(player::Controller()));
+    }
+    if (!gDash.active) {
+        return;
+    }
+    double const now = NowS();
+    if (gDash.holdAt >= 0.0 && now > gDash.holdUntilS) {
+        End(link, "the held test's end");
+        return;
+    }
+    double const elapsed = gDash.holdAt >= 0.0 ? gDash.holdAt : now - gDash.startS;
+    // The kit's end (Resonance's kEnd after the teleport), and a cast the game let go of.
+    double const endS = static_cast<double>(gDash.teleportDelay) + static_cast<double>(kit::kEnd - kit::kTeleport) + 0.05;
+    if (elapsed > endS) {
+        End(link, "the kit's end");
+        return;
+    }
+    ue3::Object* const pawn = gDash.test ? player::Pawn(player::Controller()) : gDash.caster.Live();
+    if (pawn == nullptr) {
+        End(link, "the caster is gone");
+        return;
+    }
+    if (!gDash.test) {
+        ue3::Object* const script = gDash.script.Live();
+        if (script == nullptr) {
+            End(link, "the charge script is gone");
+            return;
+        }
+        UpdateB(script, pawn);
+        // The teleport: the pawn's jump, against the game's TeleportDelay on our clock.
+        if (auto const place = player::Location(pawn)) {
+            engine::UnrealVector const p = ToUnreal(*place);
+            if (gDash.haveLastPawn && !gDash.jumpLogged && std::hypot(p.x - gDash.lastPawn.x, p.y - gDash.lastPawn.y) > 100.0) {
+                gDash.jumpLogged = true;
+                log::Info("power vfx: dash {}: the pawn moved {:.1f} m at {:.3f} s (TeleportDelay {:.3f}: the kit's clock is {:+.0f} ms off)",
+                    gDash.serial, std::hypot(p.x - gDash.lastPawn.x, p.y - gDash.lastPawn.y) / 100.0, elapsed, gDash.teleportDelay,
+                    (elapsed - static_cast<double>(gDash.teleportDelay)) * 1000.0);
+            }
+            gDash.lastPawn = p;
+            gDash.haveLastPawn = true;
+        }
+    }
+    if (!gDash.haveB) {
+        return;
+    }
+    std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
+    if (!frame) {
+        return;
+    }
+    kit::DashEvent e;
+    e.serial = gDash.serial;
+    e.active = 1;
+    e.gameSeconds = static_cast<float>(elapsed);
+    e.startDelay = gDash.startDelay;
+    e.teleportDelay = gDash.teleportDelay;
+    e.a = engine::ToTracking(*frame, gDash.a);
+    e.b = engine::ToTracking(*frame, gDash.b);
+    e.bodyValid = FillBody(e, *frame) ? 1 : 0;
+    Send(link, e);
+}
+
+void LogStats() {
+    if (gCasts == 0 && !gDash.active) {
+        return;
+    }
+    log::Info("power vfx: {} charge phases seen, {} dashes, {} refused{}", gCasts, gConfirmed, gRefused,
+        gDash.active ? std::format(", dash {} running ({} events sent)", gDash.serial, gDash.sent) : std::string());
+}
+
+std::string StatusJson() {
+    return std::format("{{\"on\": {}, \"watching\": {}, \"phases\": {}, \"dashes\": {}, \"refused\": {}, \"active\": {}, \"serial\": {}, "
+                       "\"test\": {}, \"sent\": {}}}",
+        gOn ? "true" : "false", gWatching ? "true" : "false", gCasts, gConfirmed, gRefused, gDash.active ? "true" : "false",
+        gDash.serial, gDash.test ? "true" : "false", gDash.sent);
+}
+
+std::string Command(std::string_view args) {
+    std::istringstream words{std::string(args)};
+    std::string verb;
+    words >> verb;
+    if (verb == "dash") {
+        double metres = 8.0;
+        words >> metres;
+        if (!(metres > 0.5 && metres < 60.0)) {
+            metres = 8.0;
+        }
+        std::string at;
+        double holdAt = -1.0, holdS = 6.0;
+        if (words >> at && at == "at") {
+            words >> holdAt;
+            words >> holdS;
+            holdS = holdS > 0.5 && holdS < 60.0 ? holdS : 6.0;
+        }
+        ue3::Object* const pawn = player::Pawn(player::Controller());
+        auto const location = pawn != nullptr ? player::Location(pawn) : std::nullopt;
+        auto const rotation = pawn != nullptr ? player::Rotation(pawn) : std::nullopt;
+        auto const half = pawn != nullptr ? HalfHeight(pawn) : std::nullopt;
+        if (!location || !rotation || !half) {
+            return "power vfx: no player pawn to dash from";
+        }
+        double const yaw = static_cast<double>(rotation->yaw) * 3.14159265358979 / 32768.0;
+        gDash = {};
+        gDash.active = true;
+        gDash.test = true;
+        gDash.startS = NowS();
+        gDash.a = Floor(ToUnreal(*location), *half);
+        gDash.b = {gDash.a.x + std::cos(yaw) * metres * 100.0, gDash.a.y + std::sin(yaw) * metres * 100.0, gDash.a.z};
+        gDash.haveB = true;
+        gDash.serial = ++gSerial;
+        if (holdAt >= 0.0) {
+            gDash.holdAt = holdAt;
+            gDash.holdUntilS = gDash.startS + holdS;
+        }
+        log::Info("power vfx: test dash {} of {:.1f} m from ({:.0f}, {:.0f}, {:.0f}) (no game power: the host's layer alone){}", gDash.serial,
+            metres, gDash.a.x, gDash.a.y, gDash.a.z, holdAt >= 0.0 ? std::format(", held at {:.2f} s for {:.1f} s", holdAt, holdS) : "");
+        return std::format("power vfx: test dash {} of {:.1f} m straight ahead{}", gDash.serial, metres,
+            holdAt >= 0.0 ? std::format(", held at {:.2f} s", holdAt) : "");
+    }
+    if (verb == "off") {
+        gDash.startS = -1e9;  // the next tick ends it
+        return "power vfx: the running dash ends";
+    }
+    return "power vfx: " + StatusJson() + "\nmevr vfx dash [metres] [at <seconds> [holdS]] | off | status";
+}
+
+void Shutdown(Link const& link) {
+    End(link, "shutdown");
+}
+
+} // namespace mevr::game::power_vfx

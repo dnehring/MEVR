@@ -1344,7 +1344,7 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Who:** lane CUT1 (2026-11-22).
 
 #### T59 Power VFX: our renderer for what the player casts, the games' own for the world
-- **State:** LE1 design · LE2 design · LE3 design. The census and feasibility are done (research/86). The first kit, Biotic Charge's dash, is built offline: `core/vr/VfxDash` (unit-tested), `plugin/VfxDraw`, `mevr-vfx-preview` (research/86 section 9.5). Not yet in the host, the mods' feeds or the headset.
+- **State:** LE1 design · LE2 design · LE3 design. The census and feasibility are done (research/86). The first kit, Biotic Charge's dash: `core/vr/VfxDash` (unit-tested), `plugin/VfxDraw` (bloom, distortion, light on the room), `mevr-vfx-preview` (research/86 sections 9.5-9.6); in ME2's eyes through `plugin/Vfx` at `MevrSeams::EyeEffects` with HostServices v45's feed from `game/PowerVfx` (seen on the fake headset with `mevr vfx dash`; the game's own cast not run: no Vanguard save; research/86 section 9.7). Not yet: ME3, ME1, replacing the game's departure, the headset.
 - **Lives in:** [research/86](../research/86-powers-and-vfx.md):
   - the power census (`conversation-scan --power-census`, `tools/power-census.py`);
   - the ten attack shapes;

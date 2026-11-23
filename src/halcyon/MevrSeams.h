@@ -418,6 +418,14 @@ void SceneDepthClear(ID3D11DeviceContext* context, ID3D11DepthStencilView* view,
 // (research/80 section 3.4). One atomic load while the layer is off. Not called by LE1.
 void FirstEyeColourCaptured(ID3D11DeviceContext* context, std::uint64_t sequence) noexcept;
 
+// ---- The power VFX (plugin/Vfx.cpp, research/86 section 9.7, T59) ---------------------------------------------------
+// Present thread, right after a world eye's colour went into its swapchain image (before the image is released): the power
+// VFX drawn into it, as the eye sees them with the pose and FOV the image is submitted with (`pose`: position x, y, z then
+// orientation x, y, z, w; `fov`: left, right, up, down in radians; the projection layer's space). Only for the head-tracked
+// stereo pair's eyes (not the flat panel, the cinema screen or a menu). Returns at once while no effect runs. Called by LE2's
+// renderer; not by LE1 or LE3 yet.
+void EyeEffects(ID3D11DeviceContext* context, int eye, ID3D11Texture2D* image, const float pose[7], const float fov[4]) noexcept;
+
 // Present thread, the frame's last layer: this frame's view (0 the world, 1 the 3D cinema screen, 2 a cinematic on the
 // flat panel, 3 another flat panel, -1 none submitted); a head-locked black quad (an XrCompositionLayerQuad*) to submit
 // last, or null (plugin/TransitionFade).

@@ -299,6 +299,7 @@ These are not ME1 systems, so the [totals](#totals) don't count them. Their form
 |---|---|---|---|
 | Traversal, vault (`game/Traversal`, `plugin/TraversalCue`, `core/vr/Traversal`; ME1 has no vault) | origin V: research/le2-traversal.md "Measured (fake headset, 2026-11-14)"; U since 2026-11-18 (lane CV2, "The vault Freedom's Progress requires"): asked with the head's facing (`[Traversal] facing = head`) and with the weapon away as drawn (`holstered = 1`). V since 2026-11-19 (lane RLD, the owner's "C", research/le2-traversal.md "The step to the vault"): a double A within 1.5 m and 60 degrees steps Shepard to the slot by the game's own walk, then vaults (shared `vr::traversal::StepWalk`, unit-tested; the owner's barrier three of three from 1.2 m, 45 degrees); the cue on by default, shown exactly where a double A acts. V since 2026-11-21 (lane SEAT1, research/76 11.4-11.5, the owner's Q3 (a)): the base body through the vault (`body_base::TraversalBody()`, `traversal::FloorMoving()`): the upper body still against the head through the climb, the legs tucked toward the pawn's floor (`Leg::floorZ`), the wrists on the controllers; `mevr body base traversal off` the broken run; left: a 0.1 s bend at the landing step | forked U: `game/Le3Traversal.cpp`; no step yet (its double tap is an opt-in), its ladder cue only with the opt-in since 2026-11-19 | Forks 4. |
 | The float frame into the eyes (`plugin/EyeCopy`) | V (R16) | V (R16) | Halcyon ME2/ME3 assumed an 8-bit swap chain. Since 2026-11-16 the same module also upscales (R13) and tonemaps (R15). |
+| The power VFX's dash (`core/vr/VfxDash`, `plugin/VfxDraw`, `plugin/Vfx`, `game/PowerVfx`; HostServices v45 `setVfx`, seam `MevrSeams::EyeEffects`; T59; ME1 has no Biotic Charge) | V for the host's layer: drawn into both eyes with the eye's depth (aligned 0, 0) on the fake headset, 0.06-0.3 ms of the render thread an eye (`mevr vfx dash`, session `20261123-112822-359-LE2-vfx-dash`, research/86 section 9.7). U for the game's Charge feed (`BioPowerScript.StartPhase` with the charge script's fields): no Vanguard save on this machine | — built (the shared module in its host; ME3's renderer doesn't call `EyeEffects` yet, its charge is `SFXPowerCustomAction_BioticCharge`) | One kit renderer for every power; ME1's power-wheel casts are its next feed. Occlusion needs the depth capture apart from the depth layer's spike. |
 | CIC residency during the map (`game/Le3GalaxyRetention`) | — | V: 541/541, run `20261115-214310-005` | ME1's map doesn't unload the CIC. |
 | Native GUI accessors (`game/Le3Gui`) | — | adapter | ME3's GUI is SFXGUIMovie, not BioSFManager. |
 | Diagnostic host (`MEVR_LE2_DIAGNOSTIC`: `engine/Le2DiagnosticHost`, `Le2ControlHost`, `core/qa`) | test-only host | — | Forks 10. |
@@ -645,9 +646,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 76 | 73 | 58 | run 80, out 4, ungated 29, unreferenced 7, unbuilt 4 | 27 of 61 | 89 |
-| LE2 | halcyon-le2 | 75 | 62 | 54 | run 69, ready 8, out 15, ungated 26, unreferenced 2, unbuilt 4 | 55 of 61 | 4 |
-| LE3 | halcyon-le3 | 77 | 63 | 56 | run 68, ready 8, out 14, ungated 28, unreferenced 3, unbuilt 3 | 56 of 61 | 2 |
+| LE1 | halcyon-le1 | 78 | 74 | 59 | run 81, out 4, ungated 29, unreferenced 7, unbuilt 4 | 27 of 62 | 89 |
+| LE2 | halcyon-le2 | 77 | 63 | 55 | run 70, ready 8, out 15, ungated 26, unreferenced 2, unbuilt 4 | 56 of 62 | 4 |
+| LE3 | halcyon-le3 | 79 | 64 | 57 | run 69, ready 8, out 14, ungated 28, unreferenced 3, unbuilt 3 | 56 of 62 | 2 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -742,6 +743,8 @@ defined in the tool's header:
 | `TraversalCue` | yes | yes | yes |
 | `UiWorldFigure` | yes | - | - |
 | `Upscale` | yes | yes | yes |
+| `Vfx` | yes | yes | yes |
+| `VfxDraw` | yes | yes | yes |
 | `Vignette` | yes | yes | yes |
 | `Voice` | yes | yes | yes |
 | `VoiceModel` | yes | yes | yes |
@@ -762,7 +765,7 @@ defined in the tool's header:
 ### Host core files per game
 
 <!-- parity:core -->
-In all three hosts (60): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `Version`, `Window`, `d3d11/ShaderReflect`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/DepthLayer`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Haptics`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Traversal`, `vr/Upscale`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`.
+In all three hosts (61): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `Version`, `Window`, `d3d11/ShaderReflect`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/DepthLayer`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Haptics`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Traversal`, `vr/Upscale`, `vr/VfxDash`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`.
 
 | src/core (host) | LE1 | LE2 | LE3 |
 |---|---|---|---|
@@ -838,6 +841,7 @@ Helpers applied, in order:
 | `setThespian` | WithLe1ExtraUi | BuildServices | BuildServices |
 | `setTraversal` | WithTraversal | WithTraversal | WithTraversal |
 | `setTraversalPresentation` | - | - | BuildServices |
+| `setVfx` | BuildServices | BuildServices | BuildServices |
 | `setVignette` | WithVignette | WithVignette | WithVignette |
 | `setVoiceKeyterms` | WithVoice | WithVoice | WithVoice |
 | `setVoiceListen` | WithVoice | WithVoice | WithVoice |
@@ -952,6 +956,7 @@ Helpers applied, in order:
 | `game/Player` | run | run | run |
 | `game/PoseCovers` | run | run | run |
 | `game/Posture` | run | run | run |
+| `game/PowerVfx` | run | run | run |
 | `game/PowerWheel` | run | run (ME1-only handles) | run (ME1-only handles) |
 | `game/Reflections` | run | run | run |
 | `game/Reload` | ungated | run | run |
@@ -1008,6 +1013,7 @@ The common vocabulary (`namespace MevrSeams`, `src/halcyon/MevrSeams.h`): `yes` 
 | `DepthLayerInstance` | yes | yes | yes |
 | `DepthLayerSubmit` | yes | yes | yes |
 | `DepthLayerWanted` | yes | yes | yes |
+| `EyeEffects` | - | yes | - |
 | `EyeImageSize` | - | yes | yes |
 | `FirstEyeColourCaptured` | - | yes | yes |
 | `FloorViewTranslation` | yes | yes | yes |
@@ -1179,6 +1185,7 @@ Handles a sequel build declares `ue3::kEveryGame` whose name that game's SDK lis
 - LE3 `game/GuiCursor`: `Engine.BioSFManager:m_FocusPanel`, `Engine.PlayerController:m_oCachedScaleFormManager`
 - LE2 `game/Hair`: `SFXGame.SFXStuntActor`, `SFXGame.SFXStuntActor:BodyMesh`, `SFXGame.SFXStuntActor:HairMesh`, `SFXGame.SFXStuntActor:HeadMesh`
 - LE2 `game/OmniTool`: `Engine.StaticMesh:LODInfo`
+- LE3 `game/PowerVfx`: `SFXGame.BioPowerScript.StartPhase`
 - LE3 `game/PowerWheel`: `SFXGame.BioPawn:m_oBehavior`
 - LE2 `game/SquadContext`: `SFXGame.BioPawn.IsInCombatActionState`
 - LE3 `game/SquadContext`: `SFXGame.BioActorBehavior:ActorGameName`, `SFXGame.BioPawn.IsInCombatActionState`, `SFXGame.BioPawn:m_oBehavior`

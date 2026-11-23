@@ -16,6 +16,7 @@
 #endif
 #include "plugin/Renderer.hpp"
 #include "plugin/Upscale.hpp"
+#include "plugin/Vfx.hpp"
 
 #include <algorithm>
 #include <cwctype>
@@ -119,6 +120,23 @@ bool XrRuntimeIsSteamVr() noexcept {
         RegCloseKey(key);
     }
     return steam;
+}
+
+// The power VFX into a world eye (plugin/Vfx). Life-size stereo renders pass 0 for the left eye (its swap is ignored), so the
+// eye's depth is its own pass's.
+void EyeEffects(ID3D11DeviceContext* context, int eye, ID3D11Texture2D* image, const float pose[7], const float fov[4]) noexcept {
+    if (context == nullptr || image == nullptr || pose == nullptr || fov == nullptr || eye < 0 || eye > 1) {
+        return;
+    }
+    XrPosef p{};
+    p.position = {pose[0], pose[1], pose[2]};
+    p.orientation = {pose[3], pose[4], pose[5], pose[6]};
+    XrFovf const f{fov[0], fov[1], fov[2], fov[3]};
+    __try {
+        mevr::host::vfx::DrawEye(context, eye, eye, image, p, f);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        // A fault here must not end the render thread behind the engine's handler (CLAUDE.md "a fault on the render thread").
+    }
 }
 
 } // namespace MevrSeams

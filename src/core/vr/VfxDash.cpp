@@ -215,6 +215,24 @@ float ResonanceTime(float t, Timing const& timing) {
     return kTeleport + (t - teleport);
 }
 
+Input ToInput(DashEvent const& e, float ahead, XrVector3f eyes) {
+    Input in;
+    in.gameSeconds = e.gameSeconds + std::max(0.0f, ahead);
+    in.timing = {e.startDelay, e.teleportDelay};
+    in.a = e.a;
+    in.b = e.b;
+    in.eyes = eyes;
+    in.body.valid = e.bodyValid != 0;
+    in.body.head = e.head;
+    in.body.leftShoulder = e.leftShoulder;
+    in.body.leftElbow = e.leftElbow;
+    in.body.leftWrist = e.leftWrist;
+    in.body.rightShoulder = e.rightShoulder;
+    in.body.rightElbow = e.rightElbow;
+    in.body.rightWrist = e.rightWrist;
+    return in;
+}
+
 DashFrame MakeDashFrame(XrVector3f a, XrVector3f b) {
     DashFrame f;
     XrVector3f d = Sub(b, a);

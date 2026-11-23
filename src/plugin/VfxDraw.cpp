@@ -42,6 +42,8 @@ cbuffer Frame : register(b0) {
     float4 lightCol[4];   // rgb
     float4 counts;        // x waves, y lights, z bloom, w a full distortion (uv)
     float4 look;          // x chromatic, y room light
+    float4 depthInfo;     // the engine's device depth d = x + y / z (z in game units, z of them a metre); y 0: metres already
+    float4 depthUv;       // xy the part of the depth texture the viewport covers (its top left)
 };
 cbuffer PassParams : register(b1) {
     float4 texel;         // xy the source's texel, zw the destination's size
@@ -83,7 +85,18 @@ int2 Pixel(float2 svpos) { return int2(svpos - viewport.xy); }
 float SceneDepthAt(int2 p) {
     if (params.y < 0.5) return 1e9;
     p = clamp(p, int2(0, 0), int2(viewport.zw) - 1);
-    float d = sceneDepth.Load(int3(p, 0));
+    // The depth may be another size than the viewport (the engine's render, an upscaled eye): by place, not by pixel.
+    uint w, h;
+    sceneDepth.GetDimensions(w, h);
+    float2 uv = (float2(p) + 0.5) / viewport.zw * depthUv.xy;
+    int2 q = clamp(int2(uv * float2(w, h)), int2(0, 0), int2(w, h) - 1);
+    float d = sceneDepth.Load(int3(q, 0));
+    if (depthInfo.y != 0.0) {
+        float k = d - depthInfo.x;
+        if (abs(k) < 1e-9) return 1e9;
+        float metres = depthInfo.y / k / depthInfo.z;
+        return metres > 0.0 && metres < 1e8 ? metres : 1e9;
+    }
     return d > 0.0 ? d : 1e9;
 }
 
@@ -545,6 +558,8 @@ struct Constants {
     float lightCol[4][4];
     float counts[4];
     float look[4];
+    float depthInfo[4];
+    float depthUv[4];
 };
 static_assert(sizeof(Constants) % 16 == 0);
 
@@ -703,20 +718,44 @@ bool Renderer::MakeNoise() {
            SUCCEEDED(device_->CreateShaderResourceView(noise_.Get(), nullptr, noiseView_.ReleaseAndGetAddressOf()));
 }
 
+namespace {
+struct EntryPoint {
+    char const* name;
+    char const* target;
+};
+constexpr EntryPoint kEntries[Shaders::kCount] = {{"SpriteVS", "vs_5_0"}, {"SpritePS", "ps_5_0"}, {"TrailVS", "vs_5_0"}, {"TrailPS", "ps_5_0"},
+    {"ShellVS", "vs_5_0"}, {"ShellPS", "ps_5_0"}, {"WaveVS", "vs_5_0"}, {"WavePS", "ps_5_0"}, {"RingVS", "vs_5_0"}, {"RingPS", "ps_5_0"},
+    {"FullVS", "vs_5_0"}, {"DownPS", "ps_5_0"}, {"UpPS", "ps_5_0"}, {"CompositePS", "ps_5_0"}, {"AddPS", "ps_5_0"}};
+}  // namespace
+
+bool CompileShaders(Shaders& out, std::string* error) {
+    for (int i = 0; i < Shaders::kCount; ++i) {
+        if (!Compile(kEntries[i].name, kEntries[i].target, out.blobs[i], error)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool Renderer::Init(ID3D11Device* device, std::string* error) {
+    Shaders shaders;
+    return CompileShaders(shaders, error) && Init(device, shaders, error);
+}
+
+bool Renderer::Init(ID3D11Device* device, Shaders const& shaders, std::string* error) {
     ready_ = false;
     device_ = device;
     struct Entry {
         char const* name;
-        char const* target;
-        ComPtr<ID3DBlob> blob;
+        ID3DBlob* blob;
     };
-    Entry entries[] = {{"SpriteVS", "vs_5_0", {}}, {"SpritePS", "ps_5_0", {}}, {"TrailVS", "vs_5_0", {}}, {"TrailPS", "ps_5_0", {}},
-                       {"ShellVS", "vs_5_0", {}}, {"ShellPS", "ps_5_0", {}}, {"WaveVS", "vs_5_0", {}}, {"WavePS", "ps_5_0", {}},
-                       {"RingVS", "vs_5_0", {}}, {"RingPS", "ps_5_0", {}}, {"FullVS", "vs_5_0", {}}, {"DownPS", "ps_5_0", {}},
-                       {"UpPS", "ps_5_0", {}}, {"CompositePS", "ps_5_0", {}}, {"AddPS", "ps_5_0", {}}};
-    for (Entry& e : entries) {
-        if (!Compile(e.name, e.target, e.blob, error)) {
+    Entry entries[Shaders::kCount];
+    for (int i = 0; i < Shaders::kCount; ++i) {
+        entries[i] = {kEntries[i].name, shaders.blobs[i].Get()};
+        if (entries[i].blob == nullptr) {
+            if (error != nullptr) {
+                *error = std::string("vfx draw: ") + kEntries[i].name + " was not compiled";
+            }
             return false;
         }
     }
@@ -996,6 +1035,9 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
     }
     Set4(c.counts, static_cast<float>(waves), static_cast<float>(lights), look.bloom, look.distortUv);
     Set4(c.look, look.chromatic, look.roomLight, 0.0f, 0.0f);
+    bool const device = inputs.depthB != 0.0f && inputs.depthUnitsPerMetre > 0.0f;
+    Set4(c.depthInfo, device ? inputs.depthA : 0.0f, device ? inputs.depthB : 0.0f, device ? inputs.depthUnitsPerMetre : 1.0f, 0.0f);
+    Set4(c.depthUv, inputs.depthUv[0] > 0.0f ? inputs.depthUv[0] : 1.0f, inputs.depthUv[1] > 0.0f ? inputs.depthUv[1] : 1.0f, 0.0f, 0.0f);
     D3D11_MAPPED_SUBRESOURCE mapped{};
     if (FAILED(context->Map(constants_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
         return;

@@ -1220,6 +1220,14 @@ bool CopyTextureToEyeFullFrame(int eye, ID3D11Texture2D* src, int shiftPx = 0, E
         // [MEVR] The shared copy owns raw copies and HDR conversion. False is a failure,
         // never permission to issue an incompatible raw copy or report a filled eye.
         copied = ::MevrSeams::CopyIntoImage(g_ctx, dst, src, shiftPx, eye);
+        // [MEVR] research/86 section 9.7: the power VFX drawn into a world eye, with the pose and FOV it is submitted with
+        if (copied && tag != nullptr)
+        {
+            const float mevrPose[7] = { tag->pose.position.x, tag->pose.position.y, tag->pose.position.z,
+                                        tag->pose.orientation.x, tag->pose.orientation.y, tag->pose.orientation.z, tag->pose.orientation.w };
+            const float mevrFov[4] = { tag->fov.angleLeft, tag->fov.angleRight, tag->fov.angleUp, tag->fov.angleDown };
+            ::MevrSeams::EyeEffects(g_ctx, eye, dst, mevrPose, mevrFov);
+        }
 #else
         copied = true;
         if (shiftPx == 0)

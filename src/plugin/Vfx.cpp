@@ -1,0 +1,392 @@
+// SPDX-License-Identifier: MIT
+// The power VFX in the game (plugin/Vfx.hpp).
+#include "plugin/Vfx.hpp"
+
+#include "core/Log.hpp"
+#include "core/vr/DepthLayer.hpp"
+#include "core/vr/SettingsFile.hpp"
+#include "core/vr/VfxDash.hpp"
+#include "plugin/DepthCapture.hpp"
+#include "plugin/MetricStereo.hpp"
+#include "plugin/Renderer.hpp"
+#include "plugin/VfxDraw.hpp"
+
+#include <Windows.h>
+#include <d3d11_1.h>
+#include <wrl/client.h>
+
+#include <atomic>
+#include <chrono>
+#include <thread>
+#include <cmath>
+#include <format>
+#include <mutex>
+#include <string>
+
+namespace mevr::host::vfx {
+namespace {
+
+using Microsoft::WRL::ComPtr;
+namespace kit = vr::vfx;
+
+constexpr std::uint64_t kFreshMs = 250;   // the mod's event is drawn while younger than this
+constexpr std::uint64_t kSameFrameMs = 20;  // the second eye of a frame reuses the first eye's evaluation
+
+std::uint64_t NowMs() {
+    return static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+std::mutex gMutex;
+kit::DashEvent gEvent{};
+std::uint64_t gEventMs = 0;
+bool gHaveEvent = false;
+
+struct Settings {
+    bool loaded = false;
+    bool on = true;
+    vfx_draw::Look look;
+};
+Settings gSettings;
+
+void LoadSettings() {
+    if (gSettings.loaded) {
+        return;
+    }
+    gSettings.loaded = true;
+    std::wstring const& path = SettingsPath();
+    if (path.empty()) {
+        return;
+    }
+    gSettings.on = vr::settings_file::Int(L"Vfx", L"on", 1, path.c_str()) != 0;
+    auto number = [&](wchar_t const* key, float fallback) {
+        wchar_t text[32] = {};
+        vr::settings_file::String(L"Vfx", key, L"", text, 32, path.c_str());
+        if (text[0] == 0) {
+            return fallback;
+        }
+        wchar_t* end = nullptr;
+        double const v = std::wcstod(text, &end);
+        return end != text && std::isfinite(v) ? static_cast<float>(v) : fallback;
+    };
+    gSettings.look.bloom = number(L"bloom", gSettings.look.bloom);
+    gSettings.look.distortUv = number(L"distortUv", gSettings.look.distortUv);
+    gSettings.look.roomLight = number(L"roomLight", gSettings.look.roomLight);
+    log::Info("vfx: [Vfx] on = {}, bloom {:.2f}, distortUv {:.3f}, roomLight {:.2f} (research/86 section 9.7)", gSettings.on ? 1 : 0,
+        gSettings.look.bloom, gSettings.look.distortUv, gSettings.look.roomLight);
+}
+
+// The shaders, compiled on a worker thread at the first stereo frame (DrawEye's first call): 0 not started, 1 compiling, 2 ready,
+// 3 failed. The host is never unloaded while the game runs, so the worker's globals outlive it.
+std::atomic<int> gCompile{0};
+vfx_draw::Shaders gShaders;
+std::string gCompileError;
+double gCompileMs = 0.0;
+
+void StartCompile() {
+    int expected = 0;
+    if (!gCompile.compare_exchange_strong(expected, 1)) {
+        return;
+    }
+    std::thread([] {
+        auto const started = std::chrono::steady_clock::now();
+        std::string error;
+        bool const ok = vfx_draw::CompileShaders(gShaders, &error);
+        gCompileMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+        gCompileError = error;
+        gCompile.store(ok ? 2 : 3);
+    }).detach();
+}
+
+// The render thread's state.
+struct Gpu {
+    ID3D11Device* device = nullptr;  // the device the resources below belong to
+    vfx_draw::Renderer renderer;
+    ComPtr<ID3DDeviceContextState> state;
+    bool failed = false;
+    ComPtr<ID3D11Texture2D> scene;
+    ComPtr<ID3D11ShaderResourceView> sceneView;
+    D3D11_TEXTURE2D_DESC sceneDesc{};
+    DXGI_FORMAT sceneViewFormat = DXGI_FORMAT_UNKNOWN;
+};
+Gpu gGpu;
+
+kit::Settings const gKit;
+kit::Frame gFrame;
+std::uint64_t gFrameMs = 0;
+std::uint32_t gFrameSerial = 0;
+bool gFrameValid = false;
+
+// What it did, for the log and the snapshot.
+std::atomic<std::uint64_t> gDraws{0};
+std::uint64_t gWindowDraws = 0, gWindowWithDepth = 0;
+double gWindowCpuMs = 0.0;
+std::uint64_t gWindowStartMs = 0;
+std::uint32_t gLoggedSerial = 0;
+bool gToldFormat = false, gToldNoDepth = false, gToldDepth = false;
+std::string gLastWhy;
+
+// The colour view a shader reads and writes this image through: 8-bit images through their sRGB view (linear light in the
+// shader, as the runtime shows them), float and 10-bit ones as they are.
+DXGI_FORMAT ColourView(DXGI_FORMAT f) {
+    switch (f) {
+    case DXGI_FORMAT_R8G8B8A8_TYPELESS:
+    case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
+    case DXGI_FORMAT_R8G8B8A8_UNORM:
+        return DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+    case DXGI_FORMAT_B8G8R8A8_TYPELESS:
+    case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
+    case DXGI_FORMAT_B8G8R8A8_UNORM:
+        return DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+    case DXGI_FORMAT_R16G16B16A16_TYPELESS:
+    case DXGI_FORMAT_R16G16B16A16_FLOAT:
+        return DXGI_FORMAT_R16G16B16A16_FLOAT;
+    case DXGI_FORMAT_R10G10B10A2_TYPELESS:
+    case DXGI_FORMAT_R10G10B10A2_UNORM:
+        return DXGI_FORMAT_R10G10B10A2_UNORM;
+    default:
+        return DXGI_FORMAT_UNKNOWN;
+    }
+}
+
+bool EnsureGpu(ID3D11Device* device) {
+    if (gGpu.device == device && !gGpu.failed && gGpu.renderer.Ready()) {
+        return true;
+    }
+    if (gGpu.device == device && gGpu.failed) {
+        return false;
+    }
+    int const compiled = gCompile.load();
+    if (compiled == 3) {
+        gGpu.device = device;
+        gGpu.failed = true;
+        log::Warn("vfx: the shaders didn't compile ({}): the power VFX stay off this session", gCompileError);
+        return false;
+    }
+    if (compiled != 2) {
+        return false;  // still compiling: this frame draws nothing
+    }
+    gGpu = {};
+    gGpu.device = device;
+    std::string error;
+    ComPtr<ID3D11Device1> device1;
+    if (FAILED(device->QueryInterface(IID_PPV_ARGS(&device1)))) {
+        error = "no ID3D11Device1";
+    } else {
+        D3D_FEATURE_LEVEL const level = device->GetFeatureLevel();
+        UINT const flags = (device->GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED) != 0 ? D3D11_1_CREATE_DEVICE_CONTEXT_STATE_SINGLETHREADED : 0;
+        if (FAILED(device1->CreateDeviceContextState(flags, &level, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device), nullptr, &gGpu.state))) {
+            error = "CreateDeviceContextState failed";
+        } else if (!gGpu.renderer.Init(device, gShaders, &error)) {
+            // error says which shader or state
+        }
+    }
+    if (!error.empty()) {
+        gGpu.failed = true;
+        log::Warn("vfx: the renderer could not start ({}): the power VFX stay off this session", error);
+        return false;
+    }
+    log::Info("vfx: the renderer is ready (its own device context state; the shaders compiled in {:.0f} ms on a worker thread)", gCompileMs);
+    return true;
+}
+
+bool EnsureScene(ID3D11Device* device, D3D11_TEXTURE2D_DESC const& image, DXGI_FORMAT view) {
+    if (gGpu.scene && gGpu.sceneDesc.Width == image.Width && gGpu.sceneDesc.Height == image.Height && gGpu.sceneDesc.Format == image.Format &&
+        gGpu.sceneViewFormat == view) {
+        return true;
+    }
+    gGpu.scene.Reset();
+    gGpu.sceneView.Reset();
+    D3D11_TEXTURE2D_DESC d{};
+    d.Width = image.Width;
+    d.Height = image.Height;
+    d.MipLevels = 1;
+    d.ArraySize = 1;
+    d.Format = image.Format;
+    d.SampleDesc.Count = 1;
+    d.Usage = D3D11_USAGE_DEFAULT;
+    d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SHADER_RESOURCE_VIEW_DESC sv{};
+    sv.Format = view;
+    sv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    sv.Texture2D.MipLevels = 1;
+    if (FAILED(device->CreateTexture2D(&d, nullptr, &gGpu.scene)) || FAILED(device->CreateShaderResourceView(gGpu.scene.Get(), &sv, &gGpu.sceneView))) {
+        gGpu.scene.Reset();
+        gGpu.sceneView.Reset();
+        return false;
+    }
+    gGpu.sceneDesc = d;
+    gGpu.sceneViewFormat = view;
+    return true;
+}
+
+void LogWindow(std::uint64_t now) {
+    if (gWindowStartMs == 0) {
+        gWindowStartMs = now;
+        return;
+    }
+    if (now - gWindowStartMs < 10000) {
+        return;
+    }
+    if (gWindowDraws > 0) {
+        log::Info("vfx: {} eye draws in the last {:.0f} s ({} with the eye's depth), {:.3f} ms of the render thread each", gWindowDraws,
+            static_cast<double>(now - gWindowStartMs) / 1000.0, gWindowWithDepth, gWindowCpuMs / static_cast<double>(gWindowDraws));
+    }
+    gWindowStartMs = now;
+    gWindowDraws = gWindowWithDepth = 0;
+    gWindowCpuMs = 0.0;
+}
+
+}  // namespace
+
+void Set(kit::DashEvent const* event) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    if (event == nullptr || event->size != sizeof(kit::DashEvent)) {
+        gHaveEvent = false;
+        return;
+    }
+    gEvent = *event;
+    gEventMs = NowMs();
+    gHaveEvent = true;
+}
+
+void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* image, XrPosef const& pose, XrFovf const& fov) {
+    if (context == nullptr || image == nullptr) {
+        return;
+    }
+    LoadSettings();
+    if (gSettings.on) {
+        StartCompile();  // once, at the first stereo frame: long before any power is cast
+    }
+    std::uint64_t const now = NowMs();
+    LogWindow(now);
+    kit::DashEvent event;
+    std::uint64_t eventMs = 0;
+    {
+        std::lock_guard<std::mutex> lock(gMutex);
+        if (!gHaveEvent) {
+            return;
+        }
+        event = gEvent;
+        eventMs = gEventMs;
+    }
+    if (!gSettings.on || event.active == 0 || now - eventMs > kFreshMs) {
+        return;
+    }
+    auto const started = std::chrono::steady_clock::now();
+    // One evaluation a frame: the second eye reuses the first's (both eyes see the same particles).
+    if (!gFrameValid || gFrameSerial != event.serial || eye == 0 || now - gFrameMs > kSameFrameMs) {
+        float const ahead = static_cast<float>(now - eventMs) / 1000.0f;
+        kit::Evaluate(kit::ToInput(event, ahead, pose.position), gKit, gFrame);
+        gFrameMs = now;
+        gFrameSerial = event.serial;
+        gFrameValid = true;
+    }
+    if (gFrame.done || gFrame.resonanceT < 0.0f) {
+        return;
+    }
+    ComPtr<ID3D11Device> device;
+    context->GetDevice(&device);
+    if (!device || !EnsureGpu(device.Get())) {
+        return;
+    }
+    D3D11_TEXTURE2D_DESC desc{};
+    image->GetDesc(&desc);
+    DXGI_FORMAT const view = ColourView(desc.Format);
+    if (view == DXGI_FORMAT_UNKNOWN || desc.SampleDesc.Count != 1 || desc.ArraySize != 1) {
+        if (!gToldFormat) {
+            gToldFormat = true;
+            log::Warn("vfx: the eye image's format {} (samples {}, layers {}) has no colour view we draw: no power VFX in it",
+                static_cast<int>(desc.Format), desc.SampleDesc.Count, desc.ArraySize);
+        }
+        return;
+    }
+    if (!EnsureScene(device.Get(), desc, view)) {
+        return;
+    }
+    D3D11_RENDER_TARGET_VIEW_DESC rv{};
+    rv.Format = view;
+    rv.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+    ComPtr<ID3D11RenderTargetView> target;
+    if (FAILED(device->CreateRenderTargetView(image, &rv, &target))) {
+        return;
+    }
+    // The eye's world depth, as the engine wrote it, with the range that turns it into distances.
+    vfx_draw::Inputs inputs;
+    inputs.timeS = static_cast<float>(static_cast<double>(now % 100000) / 1000.0);
+    depth_layer::capture::Peek peek;
+    float unitsPerMetre = 0.0f;
+    if (depth_layer::capture::PeekWorld(pass, GetTickCount64(), &peek) && peek.haveTerms && metric_stereo::RenderScale(&unitsPerMetre) &&
+        unitsPerMetre > 0.0f) {
+        vr::depth_layer::Range const range = vr::depth_layer::FromProjection(peek.terms, unitsPerMetre);
+        if (range.valid && range.b != 0.0) {
+            inputs.sceneDepth = peek.view;
+            inputs.depthA = static_cast<float>(range.a);
+            inputs.depthB = static_cast<float>(range.b);
+            inputs.depthUnitsPerMetre = unitsPerMetre;
+            inputs.depthUv[0] = peek.width > 0 ? std::min(1.0f, static_cast<float>(peek.usedWidth) / static_cast<float>(peek.width)) : 1.0f;
+            inputs.depthUv[1] = peek.height > 0 ? std::min(1.0f, static_cast<float>(peek.usedHeight) / static_cast<float>(peek.height)) : 1.0f;
+        }
+    }
+    if (inputs.sceneDepth == nullptr && !gToldNoDepth) {
+        gToldNoDepth = true;
+        log::Info("vfx: no eye depth for the power VFX ({}): drawn over everything, nothing lit (the depth capture runs with "
+                  "[Stereo] submitDepth = 1)", depth_layer::CurrentSettings().on ? "the capture had none fresh" : "the depth layer is off");
+    } else if (inputs.sceneDepth != nullptr && !gToldDepth) {
+        gToldDepth = true;
+        log::Info("vfx: the power VFX use the eye's depth (pass {}: {}x{} of {}x{}, d = {:.6g} + {:.6g} / z, {:.2f} units a metre)", pass,
+            peek.usedWidth, peek.usedHeight, peek.width, peek.height, inputs.depthA, inputs.depthB, unitsPerMetre);
+    }
+
+    ComPtr<ID3D11DeviceContext1> context1;
+    if (FAILED(context->QueryInterface(IID_PPV_ARGS(&context1)))) {
+        return;
+    }
+    // The scene's picture before the effect, then the effect drawn into the image on our own state.
+    context->CopyResource(gGpu.scene.Get(), image);
+    ComPtr<ID3DDeviceContextState> previous;
+    context1->SwapDeviceContextState(gGpu.state.Get(), &previous);
+    inputs.sceneColour = gGpu.sceneView.Get();
+    vfx_draw::Eye eyeView;
+    eyeView.pose = pose;
+    eyeView.fov = fov;
+    gGpu.renderer.Draw(context, target.Get(), 0, 0, static_cast<int>(desc.Width), static_cast<int>(desc.Height), eyeView, inputs, gFrame, gKit,
+        gSettings.look);
+    context1->SwapDeviceContextState(previous.Get(), nullptr);
+
+    double const ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+    ++gDraws;
+    ++gWindowDraws;
+    gWindowWithDepth += inputs.sceneDepth != nullptr ? 1 : 0;
+    gWindowCpuMs += ms;
+    if (event.serial != gLoggedSerial) {
+        gLoggedSerial = event.serial;
+        log::Info("vfx: dash {} drawn (eye {} {}x{}, {} sprites, {} ribbons, {} lights, {} waves, {:.2f} m, {:.3f} ms)", event.serial, eye,
+            desc.Width, desc.Height, gFrame.sprites.size(), gFrame.trails.size(), gFrame.lightCount, gFrame.waveCount,
+            std::hypot(event.b.x - event.a.x, event.b.z - event.a.z), ms);
+    }
+}
+
+std::string StatusJson() {
+    kit::DashEvent event;
+    std::uint64_t eventMs = 0;
+    bool have = false;
+    {
+        std::lock_guard<std::mutex> lock(gMutex);
+        event = gEvent;
+        eventMs = gEventMs;
+        have = gHaveEvent;
+    }
+    std::uint64_t const now = NowMs();
+    std::string dash = "null";
+    if (have) {
+        dash = std::format("{{\"serial\": {}, \"active\": {}, \"ageMs\": {}, \"gameSeconds\": {:.3f}, \"a\": [{:.3f}, {:.3f}, {:.3f}], "
+                           "\"b\": [{:.3f}, {:.3f}, {:.3f}], \"body\": {}}}",
+            event.serial, event.active, now - eventMs, event.gameSeconds, event.a.x, event.a.y, event.a.z, event.b.x, event.b.y, event.b.z,
+            event.bodyValid != 0 ? "true" : "false");
+    }
+    return std::format("{{\"on\": {}, \"dash\": {}, \"draws\": {}, \"renderer\": {}}}", gSettings.on ? "true" : "false", dash, gDraws.load(),
+        gGpu.renderer.Ready() ? "\"ready\"" : gGpu.failed ? "\"failed\"" : "\"not started\"");
+}
+
+}  // namespace mevr::host::vfx

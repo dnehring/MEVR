@@ -6,6 +6,7 @@
 #include <openxr/openxr.h>
 
 #include <d3d11.h>
+#include <d3dcommon.h>
 #include <wrl/client.h>
 
 #include <string>
@@ -35,7 +36,13 @@ struct Eye {
 // What the eye's image already holds, on the target's own pixel grid (the viewport's size, from (0, 0)): null leaves that part out.
 struct Inputs {
     ID3D11ShaderResourceView* sceneColour = nullptr;  // a copy of the eye before the effects, read as linear light (an sRGB view)
-    ID3D11ShaderResourceView* sceneDepth = nullptr;   // R32_FLOAT, metres along the eye's view axis (0 or none: far)
+    ID3D11ShaderResourceView* sceneDepth = nullptr;   // metres along the eye's view axis (0 or none: far), or the engine's depth:
+    // with depthB set, sceneDepth holds the engine's device depth d = depthA + depthB / z, z in game units, depthUnitsPerMetre
+    // of them a metre (core/vr/DepthLayer's Range); its top left depthUv of it covers the viewport (read by place, any size).
+    float depthA = 0.0f;
+    float depthB = 0.0f;
+    float depthUnitsPerMetre = 0.0f;
+    float depthUv[2] = {1.0f, 1.0f};
     float timeS = 0.0f;
 };
 
@@ -47,9 +54,20 @@ struct Look {
     float roomLight = 1.0f;      // the effect's light on the room
 };
 
+// The renderer's shaders compiled from their HLSL (D3DCompile: about 0.3 s for all, on any thread, no device). The host compiles
+// them on a worker thread at its first stereo frame so the first effect never stalls the render thread (2026-11-23: 280 ms).
+struct Shaders {
+    static constexpr int kCount = 15;
+    Microsoft::WRL::ComPtr<ID3DBlob> blobs[kCount];
+};
+bool CompileShaders(Shaders& out, std::string* error);
+
 class Renderer {
 public:
+    // Compiles and creates (the preview).
     bool Init(ID3D11Device* device, std::string* error);
+    // Creates from shaders already compiled (the host).
+    bool Init(ID3D11Device* device, Shaders const& shaders, std::string* error);
     bool Ready() const { return ready_; }
     // Draws into `width` x `height` pixels of `target` at (x, y), as `eye` sees the frame. Every pixel of that viewport is
     // written when `inputs.sceneColour` is given.

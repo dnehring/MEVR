@@ -1754,6 +1754,17 @@ switching frameworks.
   context state) adds light in the premultiplied quad. Offline look: `mevr-power-wheel-preview`. Tests: `tests/PowerWheelTests.cpp`
   (`RunPowerWheelTests`). Console: `mevr powerwheel [open|hand x y|pick n|equip|close|roster]` (no tracked controllers needed). Logs
   `power wheel:`; snapshot `"mod"."powerWheel"`, layers `powerwheel`, `powerhint`, `powerlock`.
+- **The power VFX** (T59, [research/86](research/86-powers-and-vfx.md) sections 7-9; the owner, 2026-11-23: our own renderer for
+  what the player casts, host-led, a modern blend true to Mass Effect, the owner's Jupiter's Stone work as MIT): the first kit is
+  Biotic Charge's dash, `core/vr/VfxDash` (stateless: a frame is a function of the time and the dash; unit-tested),
+  `plugin/VfxDraw` (D3D11: an RGBA16F effect buffer, an RG16F distortion buffer, a five-level bloom, the effect's light on the room
+  from the eye's depth, a composite that never passes white), offline `mevr-vfx-preview <folder> [--distort uv] [--bloom k]`. In ME2's
+  eyes through `plugin/Vfx` at the seam `MevrSeams::EyeEffects` (after each stereo eye's copy, with the pose and FOV it's submitted
+  with; its own device context state; shaders compiled on a worker), fed by `game/PowerVfx` (HostServices v45 `setVfx`, the charge
+  script seen through `BioPowerScript.StartPhase`; `[Vfx] dash = 0` by default until the headset check and the depth capture apart
+  from the depth layer). `mevr vfx dash <m> [at <game s> [holdS]]` tests it without the power; `[Vfx] on`, `bloom`, `distortUv`,
+  `roomLight`. Occlusion and room light only with `[Stereo] submitDepth = 1` so far. Logs `vfx:`,
+  `power vfx:`; snapshots `"vfx"`, `"mod"."powerVfx"`.
 - Players' installer ([research/33](research/33-installer.md)): `MEVR-Setup.exe` (`tools/setup`, the in-game menu's
   RmlUi glass style; pages Welcome, Install, Optional content, Settings, Repair, Uninstall, Launch) over `src/install`
   (unit-tested): finds the game (Steam, EA app, a picked folder), checks the exe version and the OpenXR runtime,

@@ -58,7 +58,9 @@
 #endif
 #if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
 #include "core/vr/Traversal.hpp"
+#include "core/vr/VfxDash.hpp"
 #include "plugin/TraversalCue.hpp"
+#include "plugin/Vfx.hpp"
 #endif
 #if (defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)) && defined(MEVR_WITH_MAIN_MENU)
 #include "core/vr/Calibration.hpp"
@@ -638,6 +640,8 @@ HostServices BuildServices() {
     services.setSquadPlace = [](vr::squad_place::View const* view) {
         vr::squad_place::Publish(view != nullptr && view->size == sizeof(vr::squad_place::View) ? *view : vr::squad_place::View{});
     };
+    services.vfxSize = static_cast<std::uint32_t>(sizeof(vr::vfx::DashEvent));   // v45: the power VFX (research/86 section 9.7)
+    services.setVfx = &vfx::Set;
 #endif
 #if defined(MEVR_WITH_HALCYON_LE2)
     services.motionBlurProtected = &motion_blur_guard::ProtectsGameplay;  // the menu-return reapply stands down while it protects
@@ -683,6 +687,7 @@ void ForgetModState() {
     vr::power_wheel::Publish({});
     vr::power_wheel::PublishLock({});
     vr::squad_place::Publish({});
+    vfx::Set(nullptr);
 #endif
 #if defined(MEVR_WITH_HALCYON)
     ForgetLe1ModState();

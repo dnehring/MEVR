@@ -23,6 +23,7 @@
 #include "plugin/RenderLevers.hpp"
 #include "plugin/RenderLeversSeams.hpp"   // render_levers::Draws(): the renderer's draw count (MevrSeams::PerfDraw)
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <format>
@@ -486,6 +487,31 @@ void Drop() {
     gImmediate.Reset();
     gContextLogged = false;   // the new thread's first clear says again where they arrive
     gHaveLastTerms = false;
+}
+
+bool PeekWorld(int pass, std::uint64_t nowMs, Peek* out) {
+    if (out == nullptr || Faulted()) {
+        return false;
+    }
+    // The pair the submit will take: the latched left render, and the last render completed after it.
+    int const slot = pass == 0 ? gLatch.left : (gLatch.lastCompleted != gLatch.left ? gLatch.lastCompleted : -1);
+    if (slot < 0 || slot >= core::PairLatch::kSlots) {
+        return false;
+    }
+    Slot const& s = gSlots[slot];
+    if (!s.completed || !s.worldOk || !s.world.view || nowMs - s.completedMs > kCaptureFreshMs) {
+        return false;
+    }
+    UINT expectW = 0, expectH = 0;
+    ExpectedSize(&expectW, &expectH);
+    out->view = s.world.view.Get();
+    out->width = s.world.desc.Width;
+    out->height = s.world.desc.Height;
+    out->usedWidth = expectW > 0 ? std::min(expectW, out->width) : out->width;
+    out->usedHeight = expectH > 0 ? std::min(expectH, out->height) : out->height;
+    out->terms = s.haveTerms ? s.terms : gLastTerms;
+    out->haveTerms = s.haveTerms || gHaveLastTerms;
+    return true;
 }
 
 std::string WindowText() {

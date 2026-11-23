@@ -169,6 +169,25 @@ struct Frame {
 
 void Evaluate(Input const& in, Settings const& settings, Frame& out);
 
+// What the mod sends the host each game tick while a dash runs (HostServices v45 setVfx; research/86 section 9.7): tracking
+// space, size-checked (the host draws only a matching one), plain data. The host runs the clock on between ticks and draws
+// it into each eye while fresh.
+struct DashEvent {
+    std::uint32_t size = sizeof(DashEvent);
+    std::uint32_t serial = 0;        // + 1 per cast
+    std::uint8_t active = 0;         // 0: nothing to draw (the dash ended or was cancelled)
+    std::uint8_t bodyValid = 0;      // the arm bones below were read
+    std::uint8_t padding[2] = {};
+    float gameSeconds = 0.0f;        // since the cast, on the caster's own clock (the game runs the charge's timers on it)
+    float startDelay = 0.5f;         // the game's TeleportStartDelay ...
+    float teleportDelay = 0.8667f;   // ... and TeleportDelay
+    XrVector3f a{};                  // the floor under the caster where the dash starts ...
+    XrVector3f b{};                  // ... and where it lands
+    XrVector3f head{}, leftShoulder{}, leftElbow{}, leftWrist{}, rightShoulder{}, rightElbow{}, rightWrist{};
+};
+// The kit's input from an event `ahead` seconds after it was sent, with the eyes at `eyes` (the host's).
+Input ToInput(DashEvent const& event, float ahead, XrVector3f eyes);
+
 // The dash's frame from A and B: `forward` along the floor from A to B (unit), `length` A to B along it.
 struct DashFrame {
     XrVector3f forward{0.0f, 0.0f, -1.0f};

@@ -92,6 +92,9 @@ namespace vr::traversal {
 struct Cue;
 struct Presentation;
 }
+namespace vr::vfx {
+struct DashEvent;
+}
 
 // Fields are only ever appended: a mod reads the fields of every version up to the host's (and
 // its own), so a newer mod still runs on an older host, without what the older host lacks.
@@ -100,7 +103,7 @@ struct Presentation;
 // `controllers`. The controller-aim branch had {view, setHandAim}; the review-fix branch (commit
 // f95d01d) had {u32 controllerStateSize, setProcessEventCallback}. Version 4 is their merge. So a
 // mod reads nothing past `controllers` from a v3 host: `view` and `setHandAim` only from v4 on.
-inline constexpr int kHostServicesVersion = 44;
+inline constexpr int kHostServicesVersion = 45;
 
 // HostServices::mainMenu's bits (v16).
 inline constexpr std::uint32_t kMainMenuOpen = 1u;   // our main menu is open
@@ -467,7 +470,21 @@ struct HostServices {
     // loaded). An older mod never says it and an older host has no field: the entry stays hidden, no deploy-together rule.
     // Any thread.
     void (*setGameMenuOffers)(std::uint32_t offers) = nullptr;
+
+    // v45: the power VFX's dash (core/vr/VfxDash's DashEvent; research/86 section 9.7, T59). While the player's Biotic Charge
+    // runs the mod sends each game tick its clock, where it starts and lands and the player's arms (tracking space); once with
+    // active = 0 when it ends. The host draws the kit into each eye while the event is under 250 ms old, running its clock on
+    // between ticks. The mod sends only if vfxSize matches its sizeof(DashEvent). Null forgets it. Any thread.
+    std::uint32_t vfxSize = 0;
+    void (*setVfx)(vr::vfx::DashEvent const* event) = nullptr;
 };
+
+// The host's v45 dash publisher, or null from an older host (the dash then shows only the game's own effects).
+inline auto VfxPublisher(HostServices const* host) -> void (*)(vr::vfx::DashEvent const*) {
+    return host != nullptr && host->version >= 45 &&
+        host->servicesSize >= offsetof(HostServices, setVfx) + sizeof(HostServices::setVfx)
+        ? host->setVfx : nullptr;
+}
 
 // The host's v44 offer publisher, or null from an older host.
 inline auto GameMenuOffersPublisher(HostServices const* host) -> void (*)(std::uint32_t) {

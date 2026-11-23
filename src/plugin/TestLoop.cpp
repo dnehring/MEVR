@@ -33,6 +33,7 @@
 #endif
 #if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
 #include "plugin/DepthLayer.hpp"   // research/78 and 80: the three games' hosts
+#include "plugin/Vfx.hpp"          // research/86 section 9.7: the three games' hosts
 #endif
 #if defined(MEVR_WITH_HALCYON)
 #include "plugin/Calibration.hpp"
@@ -964,6 +965,7 @@ std::string MetaJson(std::vector<LayerShot> const& layers, XrTime displayTime, s
         ",\n  \"motionBlurGuard\": " + m.motionBlurGuard
 #if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
         + ",\n  \"depthLayer\": " + depth_layer::StatusJson()   // research/78 and 80
+        + ",\n  \"vfx\": " + vfx::StatusJson()                  // research/86 section 9.7
 #endif
         ;
 }
