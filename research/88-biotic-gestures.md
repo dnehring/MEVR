@@ -7,8 +7,14 @@ it. Push is similar to what we have now, pull would be the inverse. Shield would
 grip button. This would need to work for all 3 mass effect games so it's possible we'd have to make these assignable
 for other variants."
 
-Status: built in all three games' mod, unit-tested, **off by default** (`[PowerWheel] biotics = 0`) until the owner has
-tried it in the headset and answered the questions in section 6. Not yet run in a game.
+The owner's answers the same day (section 6): Singularity on ME1's pull if nothing else has it; Slam is the lift's inverse
+(the hand high, then slammed down); the shield at the middle of the chest; the motions need the left trigger held with the
+hand off the gun, "otherwise the risk of a miscast is high"; on by default; a basic how-to. On the trigger's conflict with
+the squad's weapon wheel: the foregrip routes it "for now", and the squad's weapon changes and power use need a better
+design.
+
+Status: built in all three games' mod and host, unit-tested, **on by default** (`[PowerWheel] biotics = 1`; an earlier
+file's `0` moves to 1 once). Not yet run in a game or the headset.
 
 ## 1. What each game's biotics are
 
@@ -28,38 +34,53 @@ power census from the games' data (research/86 section 4, which also has each po
 | Barrier | `KF_Barrier` | `Barrier` (bonus) | `Barrier` (bonus) | nothing (yourself) |
 | Shockwave, Charge, Reave, Dominate, Nova, Dark Channel, Flare | none | some | some | an enemy or a place |
 
-So the four gestures can't name the same power on every game: ME1 has Lift and no Pull, the sequels Pull and no Lift.
-That is why every gesture's power is a setting (section 3).
+So the gestures can't name the same power on every game: ME1 has Lift and no Pull or Slam, the sequels Pull and Slam
+and no Lift. That is why every gesture's power is a setting (section 3).
 
 ## 2. The design as built
 
-**The tile.** With `[PowerWheel] biotics = 1` the wheel at the left hand shows one tile, **Biotics**, first, in place of
-the biotic powers the four gestures cast (`FoldBiotics` in `game/PowerWheel.cpp`). Every other power keeps its tile
-(tech, combat, and biotics no gesture casts: Warp, Shockwave...). Nothing changes when no gesture has a power on this
-save (the tile isn't shown). Its enabled state and cooldown are the best of its powers'.
+**The tile.** With `[PowerWheel] biotics = 1` (the default) the wheel at the left hand shows one tile, **Biotics**, first,
+in place of the biotic powers the gestures cast (`FoldBiotics` in `game/PowerWheel.cpp`). Every other power keeps its tile
+(tech, combat, and biotics no gesture casts: Warp, Stasis, Shockwave, Charge...). The tile isn't shown when no gesture has
+a power on this save. Its enabled state and cooldown are the best of its powers'.
 
 **Equipped**, it puts the push's power (else the first assigned) into the game's mapping (ME1's
 `BioPlayerInput.MappedPower`, the sequels' own selection), so the game's own controls and HUD show a real power, and
 `TickBiotics` takes the place of the lock-and-push tick. Another power mapped by any route (our wheel, ME1's own power
 wheel on the right stick's hold) ends the mode; a load or a new pawn equips the tile again for it.
 
-**The gestures** (`core/vr/BioticGestures`, game-independent, `tests/BioticGestureTests.cpp`). All with the left hand,
-the right free for the gun (the owner's rule of 2026-11-05: every power with the left hand alone):
+**The gestures** (`core/vr/BioticGestures`, game-independent, `tests/BioticGestureTests.cpp`), all with the left hand, the
+right free for the gun (the owner's rule of 2026-11-05):
 
-| Gesture | What the hand does | Thresholds (`[PowerWheel]` key, default) |
-| --- | --- | --- |
-| Lift | open, low (`bioticLiftLowM` 0.30 m under the eyes) with the palm up (its normal within 57 degrees of up, `bioticLiftPalmUp` 0.55), raised `bioticLiftSpeedMS` 1.0 m/s over the last 0.15 s and at least `bioticLiftTravelM` 0.15 m, the palm still up | |
-| Push | the push the wheel has had since research/55 section 7 (`StepPush`: 1.6 m/s along the hand's ray over 0.10 m, cast once the arm is out) | `pushSpeedMS`, `pushTravelM` |
-| Pull | open, the arm out (`bioticPullReachM` 0.35 m ahead of the eyes, flat), the hand brought in toward the body at `bioticPullSpeedMS` 1.4 m/s over the last 0.12 s and at least `bioticPullTravelM` 0.15 m, more level than down | |
-| Shield | the hand on the chest point (the chest self-cast's: 0.28 m under the eyes, 0.14 m ahead, radius `bioticShieldRadiusM` 0.12 m) and a new grip squeeze there or within `bioticShieldWindowS` 0.6 s after leaving it | |
+| Gesture | What the hand does (`[PowerWheel]` keys, defaults) |
+| --- | --- |
+| Lift | trigger held, hand open, low (`bioticLiftLowM` 0.30 m under the eyes) with the palm up (its normal within 57 degrees of up, `bioticLiftPalmUp` 0.55), raised `bioticLiftSpeedMS` 1.0 m/s over the last 0.15 s and at least `bioticLiftTravelM` 0.15 m, the palm still up |
+| Push | trigger held; the push the wheel has had since research/55 section 7 (`StepPush`: `pushSpeedMS` 1.6 m/s along the hand's ray over `pushTravelM` 0.10 m, cast once the arm is out) |
+| Pull | trigger held, hand open, the arm out (`bioticPullReachM` 0.35 m ahead of the eyes, flat), the hand brought in toward the body at `bioticPullSpeedMS` 1.4 m/s over the last 0.12 s and at least `bioticPullTravelM` 0.15 m, more level than down |
+| Slam | trigger held, hand open, high (at most `bioticSlamHighM` 0.10 m under the eyes, or above them) with the palm down (the lift's 57 degrees, of down), brought down `bioticSlamSpeedMS` 1.4 m/s over the last 0.15 s and at least `bioticSlamTravelM` 0.25 m, the palm still down |
+| Shield | no trigger: the hand on the chest point (the chest self-cast's: 0.28 m under the eyes, 0.14 m ahead, radius `bioticShieldRadiusM` 0.12 m) and a new grip squeeze there or within `bioticShieldWindowS` 0.6 s after leaving it |
 
-Arbitration, in the order the core checks them each tick: the shield, the push, the pull, the lift; one cast a tick.
-Between any two casts `bioticCooldownS` 0.6 s. After a push, a pull or a lift the other two motions don't cast for
-`bioticSwitchS` 0.5 s: a push's hand coming back is no pull, a lift's coming down no pull (logged `biotics: a pull held
-back`). A pull needs its travel larger than its drop, so an outstretched arm dropped fast is no pull. A lift or a pull
-that matches with nothing locked is only logged (`biotics: lift not cast: ... needs a locked enemy`): a stray motion
-never buzzes. A push or a shield refused buzzes as the push always has; the shield's refusal is the chest gesture's red
-flash with its reason ("Cooling down 40%", "Not available now", "Nothing assigned").
+**The trigger, the biotic focus** (`bioticTrigger = 1`; 0 casts the motions without it). The trigger must be held where the
+motion's window starts and at its end, so a trigger pulled as the motion begins casts and one pulled at its end doesn't; a
+motion that matched without the trigger keeps its chance until the trigger has been held through the window, and is logged
+at most every 2 s (`biotics: a lift without the left trigger held: not cast`). **Who a pull belongs to** is decided as it
+goes down (at 0.5, before the squad's 0.6) and kept until it is let go (`gBioTriggerOwned` in `game/PowerWheel`): the
+biotics' with Biotics equipped, on foot, the left hand free (not on the gun's foregrip), no wheel or menu open; else the
+squad's weapon wheel's, as before (on ME1 with the hand on the foregrip that is the game's own LB, whose 0.3 s hold opens
+the same wheel; on the sequels it always was the game's LB). While the biotics have it the game sees neither LB nor LT from
+it (`power_wheel::AdjustPad`), and `power_wheel::OwnsLeftHand` says so (the squad stands down; the crouch click, the
+reload's and the scene actions' left-hand claims wait). A tick on the left hand when a pull becomes the focus. **So with
+Biotics equipped the squad's weapon wheel is reached with the left hand on a drawn gun's foregrip**; with no gun drawn, by
+equipping another power. The owner wants a better design for changing the squad's weapons and using their powers
+(section 7).
+
+Arbitration, in the order the core checks them each tick: the shield, the push, the pull, the slam, the lift; one cast a
+tick. Between any two casts `bioticCooldownS` 0.6 s. After a push, a pull, a lift or a slam the other motions don't cast for
+`bioticSwitchS` 0.5 s: a push's hand coming back is no pull, a lift's coming down no slam (logged `biotics: a pull held
+back`). A pull needs its travel larger than its drop, so an outstretched arm dropped fast is no pull (with the palm down and
+the trigger held it may be a slam). A lift, pull or slam that matches with nothing locked is only logged: a stray motion
+never buzzes. A push or a shield refused buzzes as the push always has; the shield's refusal is the chest gesture's red flash
+with its reason ("Cooling down 40%", "Not available now", "Nothing assigned").
 
 **The grip.** The shield reads the left squeeze only when nothing else took it: on ME1 the grenade at the left chest
 (`throwables::ClaimedLeft`: the grenade slot sits 13 cm left of the shield's point, their edges overlap), the gun's
@@ -74,58 +95,74 @@ A place power (Singularity) lands where the hand's ray meets the world with the 
 the sequels the selection is set to the gesture's power for the call and put back (ME3's `Cast` checks the selected
 power, and ME2's Charge reads the game's selection: research/86 9.10).
 
+**The how-to** (the owner: "a basic tutorial/how-to"). Equipping Biotics shows a card where the wheel was (`Coach::Biotics`,
+the first 3 equips a session as every power's card, for 20 s instead of 8, staying through the first casts): each assigned
+gesture drawn in turn, the hand and an enemy's marker moving, "TRIGGER HELD" lit while it is (`DrawBioticsCoach` in
+`plugin/PowerWheelDraw`), beside the list of the gestures with this save's powers. `View` grew (`coachBiotics`,
+`coachTrigger`): host and mod deploy together. Offline: `mevr-power-wheel-preview`'s `coach-biotics-le1-<n>.png` and
+`coach-biotics-le2-<n>.png`. The menu's controller guide has a "Biotics by gesture" row (`guide_biotics`), and its left
+trigger line says what the trigger does with Biotics equipped.
+
 ## 3. Which power each gesture casts
 
-`[PowerWheel] bioticLift`, `bioticPush`, `bioticPull`, `bioticShield` = `auto` (default), `none`, or a power's label as
-`mevr powerwheel roster` prints it (case doesn't matter; a label also answers to its last word: `SFXPower_Singularity`
-is `Singularity`, `TK_Lift` is `Lift`). Explicit labels are given first, then `auto` takes the first of its list the
-player has learned and no other gesture took (`vr::biotics::ResolveAll`):
+`[PowerWheel] bioticLift`, `bioticPush`, `bioticPull`, `bioticShield`, `bioticSlam` = `auto` (default), `none`, or a power's
+label as `mevr powerwheel roster` prints it (case doesn't matter; a label also answers to its last word:
+`SFXPower_Singularity` is `Singularity`, `TK_Lift` is `Lift`). Explicit labels are given first, then `auto` takes the first
+of its list the player has learned and no other gesture took (`vr::biotics::ResolveAll`), so Singularity goes to ME1's pull
+"if not already assigned":
 
 | Gesture | ME1 | ME2 | ME3 |
 | --- | --- | --- | --- |
-| Lift | `TK_Lift` | `Slam`, else `Singularity` | `Slam`, else `Singularity` |
+| Lift | `TK_Lift` | `Singularity` | `Singularity` |
 | Push | `TK_Throw` | `Throw` | `Throw` |
-| Pull | nothing (ME1 has no Pull) | `Pull` | `Pull` |
+| Pull | `SD_Singularity` | `Pull` | `Pull` |
+| Slam | nothing (ME1 has no Slam) | `Slam` | `Slam` |
 | Shield | `KF_Barrier` | `Barrier` | `Barrier` |
 
-Slam for the lift on the sequels because it is the one that lifts its target (and slams it down); Singularity because
-it lifts what it holds. Both are my proposals (section 6, question 2).
+Singularity on the sequels' lift follows ME1's pull's rule (the gesture with no power of its own; it lifts what it holds):
+the owner's yes is still wanted (section 7).
 
 ## 4. How to try it
 
-1. `%LOCALAPPDATA%\MEVR\settings.ini`, `[PowerWheel] biotics = 1` (read within a second).
-2. `mevr powerwheel biotics`: the assignment on this save and each gesture's counts.
-3. Hold X, pick **Biotics**, let go. The log: `power wheel: Biotics equipped: lift Lift (TK_Lift), push Throw (TK_Throw),
-   pull nothing, shield Barrier (KF_Barrier); the game's mapped power holds TK_Throw`.
-4. Without tracked hands: `mevr powerwheel aimhead on` (the head's ray locks), then `mevr powerwheel biotic lift|push|
-   pull|shield` fires one gesture on the next tick through the same refusals and cast.
-5. Logs `power wheel: biotics ...`; the status JSON's `"biotics"` (`mevr powerwheel`).
+1. On by default. `mevr powerwheel biotics`: the assignment on this save and each gesture's counts.
+2. Hold X, pick **Biotics**, let go. The log: `power wheel: Biotics equipped: lift Lift (TK_Lift), push Throw (TK_Throw),
+   pull Singularity (SD_Singularity), shield Barrier (KF_Barrier), slam nothing; the game's mapped power holds TK_Throw`, and
+   the card where the wheel was.
+3. Without tracked hands: `mevr powerwheel aimhead on` (the head's ray locks), then `mevr powerwheel biotic lift|push|pull|
+   shield|slam` fires one gesture on the next tick through the same refusals and cast (no trigger needed for it).
+4. Logs `power wheel: biotics ...`; the status JSON's `"biotics"` (`"focus"`: the trigger is the biotics' now).
 
 ## 5. What is checked
 
 - `mevr-tests` (`RunBioticGestureTests`): the lift (palm up, palm sideways, slow, from the chest, a fist, two in a row),
-  the pull (out and in, half out, a dropped arm, a push's return), the shield (on the chest, away, after a tap, too late,
-  the grip taken by something else, a grip already closed, the cooldown), the hand lost, the assignment on each game.
-- `build-trilogy` (all three games) and `build-mono`.
-- **Not checked:** any of it in a game (ME1's `ActivatePower` with a power other than the mapped one is what the push
-  already does on ME1 only for the mapped one [verify]; the sequels' selection swap around `Cast`), the thresholds on a
-  person, the palm's axis on every controller (OpenXR's grip +X out of the left palm), the shield against ME1's grenade
-  slot in the headset. A replayed recording (`tools/make-power-recording.py`) of each motion is the next step on the fake
-  headset.
+  the trigger (none, pulled at the end, pulled at the start, `bioticTrigger = 0`, the shield without it), the slam (high and
+  palm down, palm up, from the chest, slow, right after a lift), the pull (out and in, half out, a dropped arm, a push's
+  return), the shield (on the chest, away, after a tap, too late, the grip taken, a grip already closed, the cooldown), the
+  hand lost, the assignment on each game (Singularity on ME1's pull only if no other gesture has it).
+- `build-trilogy` (all three games), `build-mono`, ctest; the card's look in `mevr-power-wheel-preview`.
+- **Not checked:** any of it in a game (ME1's `ActivatePower` with a power other than the mapped one [verify]; the sequels'
+  selection swap around `Cast`; the trigger kept from the game while it is the focus), the thresholds on a person, the palm's
+  axis on every controller (OpenXR's grip +X out of the left palm), the shield against ME1's grenade slot in the headset. A
+  replayed recording (`tools/make-power-recording.py`) of each motion is the next step on the fake headset.
 
-## 6. Questions for the owner
+## 6. The owner's answers (2026-11-23)
 
-1. **ME1's pull.** ME1 has no Pull. Leave the pull empty there, or give it Singularity (it draws enemies in) or another?
-2. **The sequels' lift.** ME2 and ME3 have no Lift: the lift casts Slam, else Singularity. Right, or something else?
-3. **The other biotics** (Warp, Singularity when unassigned, Stasis, Shockwave, Charge, Reave, Dominate, Nova, Dark
-   Channel, Flare) keep their own tiles beside Biotics, and equipping one of them leaves the gesture mode (its push is
-   that power's). Options: (a) as built; (b) gestures of their own, e.g. Warp a twist of the open hand at the target,
-   Shockwave the palm slammed down toward the floor, Charge a lunge of the head and hand together, Stasis a closed fist
-   held at the target; (c) assign them to the four gestures in place of the defaults.
-4. **The shield's place.** The chest's centre (the chest self-cast's point), the grip squeezed; on ME1 a squeeze at the
-   left chest is a grenade first. Keep it at the sternum, or the heart side with the grenade moved?
-5. **The pull's hand.** Any palm orientation now (only the arm out and the hand yanked in). A grab (the grip closed at
-   arm's length, then yanked) would be harder to make by accident; it costs the shield's grip rule nothing.
-6. **On by default** once you have tried it? Until then `biotics = 0`.
-7. **A how-to card.** Equipping Biotics shows no coach card yet (the host draws one gesture per card): a card with the
-   four gestures needs a host drawing.
+| Question | Answer | Done |
+| --- | --- | --- |
+| ME1's pull | "singularity if not already assigned" | `SD_Singularity` in ME1's pull list; auto never takes a power twice |
+| The sequels' lift (Slam) | "I would expect slam to be the inverse of lift, so starting with hand position high and then slamming it down" | the Slam gesture; Slam off the lift |
+| The other biotics | asked to talk it through | section 7 |
+| The shield's place | "middle of the chest is fine" | unchanged |
+| The pull's hand | "most of these gestures need to likely need unequipped left hand and trigger otherwise the risk of a miscast is high" | the trigger as the focus for every motion, the hand off the gun |
+| On by default | "on by default" | `biotics = 1`, an earlier 0 moved once |
+| A how-to | "we should have a basic tutorial/how-to for this" | the Biotics card, the guide's row |
+| The trigger against the squad's weapon wheel | the foregrip routes it, "for now ... but we likely need to design a better system for squad weapon change. Same with squad power use." | built; section 7 |
+
+## 7. Still open
+
+1. **The other biotics** (Warp, Stasis, Shockwave, Charge, Reave, Dominate, Nova, Dark Channel, Flare, and Singularity
+   where it isn't assigned) keep their own tiles beside Biotics; equipping one leaves the gesture mode. Whether they get
+   gestures of their own: the owner asked to talk it through (2026-11-23).
+2. **Singularity on the sequels' lift** (by ME1's pull's rule): a yes wanted.
+3. **Changing the squad's weapons and using their powers** need a design of their own (the owner, 2026-11-23): with
+   Biotics equipped the weapon wheel is reached only from the gun's foregrip.

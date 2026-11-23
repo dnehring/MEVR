@@ -133,6 +133,7 @@ struct Page {
 };
 Page PowerPage(int powerCount, int requestedPage);
 inline constexpr int kLabelBytes = 32;
+inline constexpr int kCoachGestures = 5;  // vr::biotics::kGestures (game/PowerWheel checks they agree)
 struct ViewEntry {
     char label[kLabelBytes] = {};  // UTF-8, as shown
     std::int32_t icon = 0;         // plugin/PowerIcons' Icon
@@ -176,10 +177,14 @@ struct View {
     // After an equip, with the wheel closed: how to cast what was equipped, on a card where the wheel was (Coach; 0 none), the
     // power's name, and the seconds since the equip. The mod sends it each tick while the card is up.
     std::uint8_t coach = 0;
-    std::uint8_t coachPad[2] = {};
+    std::uint8_t coachTrigger = 0;      // Coach::Biotics: the motions need the left trigger held ([PowerWheel] bioticTrigger)
+    std::uint8_t coachPad = 0;
     float coachFor = 0.0f;
     char coachName[kLabelBytes] = {};
     SelfView self;
+    // Coach::Biotics (research/88): each gesture's power on this save, "" for none, in vr::biotics' order (lift, push, pull,
+    // shield, slam). Grew 2026-11-23: host and mod deploy together.
+    char coachBiotics[kCoachGestures][kLabelBytes] = {};
 };
 // Any thread: the host keeps the latest; Latest says closed when it's older than `maxAgeMs` (the mod stopped sending).
 void Publish(View const& view);
@@ -421,7 +426,8 @@ ConfirmationStep StepConfirmation(ConfirmationState& state, double time);
 //   Place    point the left hand at an enemy or a spot (it lands where the hand's ray does), push toward it
 //   Forward  push the open left hand forward (a power that aims at nothing, when its gesture is off)
 //   Chest, Gun, Raise   the self-cast gestures above
-enum class Coach : std::uint8_t { None, Target, Place, Forward, Chest, Gun, Raise };
+//   Biotics  the Biotics tile (research/88): every gesture with its power, each drawn in turn, for longer (CoachSeconds)
+enum class Coach : std::uint8_t { None, Target, Place, Forward, Chest, Gun, Raise, Biotics };
 // The gesture when the power has one (and the gestures are on), else by how it aims.
 Coach CoachFor(Aim aim, SelfGesture gesture);
 struct CoachText {
@@ -434,5 +440,9 @@ inline constexpr char kControlsCoach[] = "X: power wheel. Grenades: either hand 
 inline constexpr char kControlsCoachSequel[] = "X: power wheel.";
 char const* Name(Coach coach);
 inline constexpr float kCoachS = 8.0f;
+inline constexpr float kBioticsCoachS = 20.0f;  // the Biotics card: several gestures to read
+inline constexpr float CoachSeconds(Coach coach) {
+    return coach == Coach::Biotics ? kBioticsCoachS : kCoachS;
+}
 
 }  // namespace mevr::vr::power_wheel

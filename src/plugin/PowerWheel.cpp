@@ -439,10 +439,15 @@ int CoachLayer(Frame const& frame, pw::View const& view, XrCompositionLayerQuad 
         return 0;
     }
     draw::CoachView coach;
-    coach.coach = static_cast<pw::Coach>(std::min<std::uint8_t>(view.coach, static_cast<std::uint8_t>(pw::Coach::Raise)));
+    coach.coach = static_cast<pw::Coach>(std::min<std::uint8_t>(view.coach, static_cast<std::uint8_t>(pw::Coach::Biotics)));
     coach.name.assign(view.coachName, strnlen(view.coachName, sizeof(view.coachName)));
     coach.time = view.coachFor;
-    coach.open = std::clamp(view.coachFor / 0.2f, 0.0f, 1.0f) * std::clamp((pw::kCoachS - view.coachFor) / 0.5f, 0.0f, 1.0f);
+    coach.open = std::clamp(view.coachFor / 0.2f, 0.0f, 1.0f) *
+                 std::clamp((pw::CoachSeconds(coach.coach) - view.coachFor) / 0.5f, 0.0f, 1.0f);
+    for (int g = 0; g < pw::kCoachGestures; ++g) {
+        coach.biotics[static_cast<std::size_t>(g)].assign(view.coachBiotics[g], strnlen(view.coachBiotics[g], sizeof(view.coachBiotics[g])));
+    }
+    coach.trigger = view.coachTrigger != 0;
     Render(frame.context, gHint, dt, [&](ImDrawList* dl) { draw::DrawCoach(dl, gGpu.fonts, coach); });
     if (!Submit(frame.context, gHint)) {
         return 0;

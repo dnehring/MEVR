@@ -934,6 +934,7 @@ CoachText CoachLines(Coach coach) {
     case Coach::Chest: return {"Hold your open left hand flat on your chest", "for a moment to cast it."};
     case Coach::Gun: return {"Slap your open left hand onto the top", "of the gun in your right hand."};
     case Coach::Raise: return {"Raise your open left hand above your head", "and hold it there for a moment."};
+    case Coach::Biotics: return {"Hold the left trigger, then move your open left hand:", "your hand on your chest and the grip: the shield."};
     case Coach::None: break;
     }
     return {"", ""};
@@ -947,6 +948,7 @@ char const* Name(Coach coach) {
     case Coach::Chest: return "chest";
     case Coach::Gun: return "gun";
     case Coach::Raise: return "raise";
+    case Coach::Biotics: return "biotics";
     case Coach::None: break;
     }
     return "none";

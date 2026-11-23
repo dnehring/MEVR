@@ -435,6 +435,8 @@ void Settings::Read(menu::Values& v) {
         g.handWheel = ini.Num("PowerWheel", "on", 1.0f) != 0.0f;  // the mod's defaults (game/PowerWheel)
         g.castLock = ini.Num("PowerWheel", "lock", 1.0f) != 0.0f;
         g.selfGestures = ini.Num("PowerWheel", "selfGestures", 1.0f) != 0.0f;
+        g.biotics = ini.Num("PowerWheel", "biotics", 1.0f) != 0.0f;  // research/88
+        g.bioticTrigger = ini.Num("PowerWheel", "bioticTrigger", 1.0f) != 0.0f;
 #if !defined(MEVR_MENU_LE1)
         g.le2 = true;
 #endif

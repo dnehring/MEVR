@@ -23,6 +23,7 @@
 #include "imgui.h"
 #include "imgui_impl_dx11.h"
 
+#include <array>
 #include <Windows.h>
 #include <d3d11.h>
 #include <objbase.h>
@@ -349,7 +350,8 @@ int main(int argc, char** argv) {
             char const* power;
         };
         for (Case const c : {Case{pwc::Coach::Target, "Throw"}, Case{pwc::Coach::Place, "Singularity"}, Case{pwc::Coach::Forward, "Barrier"},
-                 Case{pwc::Coach::Chest, "Barrier"}, Case{pwc::Coach::Gun, "Marksman"}, Case{pwc::Coach::Raise, "Unity"}}) {
+                 Case{pwc::Coach::Chest, "Barrier"}, Case{pwc::Coach::Gun, "Marksman"}, Case{pwc::Coach::Raise, "Unity"},
+                 Case{pwc::Coach::Biotics, "Biotics"}}) {
             for (int f = 0; f < 3; ++f) {
                 draw::CoachView v;
                 v.coach = c.coach;
@@ -358,6 +360,28 @@ int main(int argc, char** argv) {
                 Picture const picture =
                     Render(gpu, draw::kHintWidth, draw::kHintHeight, [&](ImDrawList* dl) { draw::DrawCoach(dl, gpu.fonts, v); }, true);
                 Save(out / ("coach-" + std::string(pwc::Name(c.coach)) + "-" + std::to_string(f) + ".png"), draw::kHintWidth,
+                    draw::kHintHeight, OverBackdrop(picture));
+            }
+        }
+        // The Biotics card (research/88) with ME1's and the sequels' assignments: each assigned gesture mid-motion
+        // (coach-biotics-<game>-<n>.png).
+        struct Set {
+            char const* game;
+            std::array<char const*, pwc::kCoachGestures> powers;
+        };
+        for (Set const set : {Set{"le1", {"Lift", "Throw", "Singularity", "Barrier", ""}},
+                 Set{"le2", {"Singularity", "Throw", "Pull", "Barrier", "Slam"}}}) {
+            int shown = 0;
+            for (char const* p : set.powers) shown += *p != 0 ? 1 : 0;
+            for (int k = 0; k < shown; ++k) {
+                draw::CoachView v;
+                v.coach = pwc::Coach::Biotics;
+                v.name = "Biotics";
+                for (int g = 0; g < pwc::kCoachGestures; ++g) v.biotics[static_cast<std::size_t>(g)] = set.powers[static_cast<std::size_t>(g)];
+                v.time = 2.2f * (static_cast<float>(k) + 0.5f);
+                Picture const picture =
+                    Render(gpu, draw::kHintWidth, draw::kHintHeight, [&](ImDrawList* dl) { draw::DrawCoach(dl, gpu.fonts, v); }, true);
+                Save(out / ("coach-biotics-" + std::string(set.game) + "-" + std::to_string(k) + ".png"), draw::kHintWidth,
                     draw::kHintHeight, OverBackdrop(picture));
             }
         }

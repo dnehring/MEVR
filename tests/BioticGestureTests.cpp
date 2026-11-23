@@ -27,6 +27,8 @@ constexpr double kTick = 1.0 / 90.0;
 // The palm up for the left grip: +X (out of the palm) turned onto +Y, 90 degrees about Z.
 constexpr XrQuaternionf kPalmUp{0.0f, 0.0f, 0.70710678f, 0.70710678f};
 constexpr XrQuaternionf kPalmSide{0.0f, 0.0f, 0.0f, 1.0f};
+// The palm down: +X turned onto -Y, -90 degrees about Z.
+constexpr XrQuaternionf kPalmDown{0.0f, 0.0f, -0.70710678f, 0.70710678f};
 XrPosef const kHead{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 1.70f, 0.0f}};  // looking along -Z
 
 struct Run {
@@ -35,6 +37,8 @@ struct Run {
     double time = 0.0;
     std::vector<bio::Gesture> fired;
     std::vector<bio::Gesture> refused;
+    std::vector<bio::Gesture> unfocused;
+    bool focus = true;  // the left trigger held (the biotic focus)
 
     bio::Step Tick(XrVector3f hand, XrQuaternionf palm, float grip = 0.0f, bool push = false, bool gripFree = true) {
         bio::Input in;
@@ -45,9 +49,11 @@ struct Run {
         in.grip = grip;
         in.gripFree = gripFree;
         in.pushFired = push;
+        in.focus = focus;
         bio::Step const step = bio::StepGestures(state, in, settings);
         if (step.fired != bio::Gesture::None) fired.push_back(step.fired);
         if (step.refused != bio::Gesture::None) refused.push_back(step.refused);
+        if (step.unfocused != bio::Gesture::None) unfocused.push_back(step.unfocused);
         time += kTick;
         return step;
     }
@@ -156,6 +162,107 @@ void TestPull() {
     }
 }
 
+void TestFocus() {
+    // Without the trigger held (the biotic focus) a lift, a pull and a push don't cast, and say so.
+    {
+        Run r;
+        r.focus = false;
+        r.Hold({-0.2f, 1.2f, -0.3f}, kPalmUp, 0.2);
+        r.Move({-0.2f, 1.2f, -0.3f}, {-0.2f, 1.5f, -0.3f}, kPalmUp, 0.2);
+        CHECK(r.fired.empty());
+        CHECK(!r.unfocused.empty() && r.unfocused.front() == bio::Gesture::Lift);
+    }
+    {
+        Run r;
+        r.focus = false;
+        r.Hold({-0.15f, 1.4f, -0.5f}, kPalmSide, 0.2);
+        r.Tick({-0.15f, 1.4f, -0.55f}, kPalmSide, 0.0f, true);
+        CHECK(r.fired.empty());
+        CHECK(!r.unfocused.empty() && r.unfocused.back() == bio::Gesture::Push);
+    }
+    // The trigger pulled only at the end of the motion: not held through it, no cast.
+    {
+        Run r;
+        r.focus = false;
+        r.Hold({-0.2f, 1.2f, -0.3f}, kPalmUp, 0.2);
+        r.Move({-0.2f, 1.2f, -0.3f}, {-0.2f, 1.4f, -0.3f}, kPalmUp, 0.13);
+        r.focus = true;
+        r.Move({-0.2f, 1.4f, -0.3f}, {-0.2f, 1.45f, -0.3f}, kPalmUp, 0.03);
+        CHECK(r.Count(bio::Gesture::Lift) == 0);
+    }
+    // Pulled as the motion starts: cast.
+    {
+        Run r;
+        r.focus = false;
+        r.Hold({-0.2f, 1.2f, -0.3f}, kPalmUp, 0.2);
+        r.focus = true;
+        r.Move({-0.2f, 1.2f, -0.3f}, {-0.2f, 1.5f, -0.3f}, kPalmUp, 0.2);
+        CHECK(r.Count(bio::Gesture::Lift) == 1);
+    }
+    // bioticTrigger = 0: no trigger needed.
+    {
+        Run r;
+        r.focus = false;
+        r.settings.requireTrigger = false;
+        r.Hold({-0.2f, 1.2f, -0.3f}, kPalmUp, 0.2);
+        r.Move({-0.2f, 1.2f, -0.3f}, {-0.2f, 1.5f, -0.3f}, kPalmUp, 0.2);
+        CHECK(r.Count(bio::Gesture::Lift) == 1);
+    }
+    // The shield needs no trigger.
+    {
+        Run r;
+        r.focus = false;
+        XrVector3f const chest = bio::ShieldCentre(kHead, r.settings);
+        r.Hold(chest, kPalmSide, 0.1);
+        r.Hold(chest, kPalmSide, 0.1, 0.9f);
+        CHECK(r.Count(bio::Gesture::Shield) == 1);
+    }
+    CHECK(bio::NeedsFocus(bio::Gesture::Slam) && !bio::NeedsFocus(bio::Gesture::Shield));
+}
+
+void TestSlam() {
+    // High (at the eyes) with the palm down, brought down 0.5 m in 0.25 s (2 m/s): one slam, no pull.
+    {
+        Run r;
+        r.Hold({-0.2f, 1.7f, -0.35f}, kPalmDown, 0.2);
+        r.Move({-0.2f, 1.7f, -0.35f}, {-0.2f, 1.2f, -0.35f}, kPalmDown, 0.25);
+        r.Hold({-0.2f, 1.2f, -0.35f}, kPalmDown, 0.3);
+        CHECK(r.Count(bio::Gesture::Slam) == 1);
+        CHECK(r.fired.size() == 1);
+    }
+    // The palm up coming down (a lift's hand going back): no slam.
+    {
+        Run r;
+        r.Hold({-0.2f, 1.7f, -0.35f}, kPalmUp, 0.2);
+        r.Move({-0.2f, 1.7f, -0.35f}, {-0.2f, 1.2f, -0.35f}, kPalmUp, 0.25);
+        CHECK(r.fired.empty());
+    }
+    // From the chest (0.3 m under the eyes): not high enough.
+    {
+        Run r;
+        r.Hold({-0.2f, 1.4f, -0.35f}, kPalmDown, 0.2);
+        r.Move({-0.2f, 1.4f, -0.35f}, {-0.2f, 0.9f, -0.35f}, kPalmDown, 0.25);
+        CHECK(r.fired.empty());
+    }
+    // Slow (0.8 m/s): nothing.
+    {
+        Run r;
+        r.Hold({-0.2f, 1.7f, -0.35f}, kPalmDown, 0.2);
+        r.Move({-0.2f, 1.7f, -0.35f}, {-0.2f, 1.2f, -0.35f}, kPalmDown, 0.6);
+        CHECK(r.fired.empty());
+    }
+    // A lift, then the hand turned palm down and brought back down at once: the lift, and the slam held back.
+    {
+        Run r;
+        r.Hold({-0.2f, 1.2f, -0.35f}, kPalmUp, 0.2);
+        r.Move({-0.2f, 1.2f, -0.35f}, {-0.2f, 1.65f, -0.35f}, kPalmUp, 0.2);
+        r.Tick({-0.2f, 1.65f, -0.35f}, kPalmDown);
+        r.Move({-0.2f, 1.65f, -0.35f}, {-0.2f, 1.2f, -0.35f}, kPalmDown, 0.2);
+        CHECK(r.Count(bio::Gesture::Lift) == 1);
+        CHECK(r.Count(bio::Gesture::Slam) == 0);
+    }
+}
+
 void TestShield() {
     bio::Settings const s;
     XrVector3f const chest = bio::ShieldCentre(kHead, s);
@@ -237,18 +344,32 @@ void TestTracking() {
 void TestAssignment() {
     using bio::Game;
     using bio::Gesture;
-    std::array<std::string, bio::kGestures> const automatic{"auto", "auto", "auto", "auto"};
-    // ME1: Lift, Throw, no Pull, Barrier.
+    std::array<std::string, bio::kGestures> const automatic{"auto", "auto", "auto", "auto", "auto"};
+    // ME1: Lift, Throw, Barrier; no Pull, so Singularity takes the pull; no Slam.
     {
-        std::vector<std::string> const roster{"TK_Throw", "TK_Lift", "KF_Barrier", "SD_Warp"};
+        std::vector<std::string> const roster{"TK_Throw", "TK_Lift", "KF_Barrier", "SD_Warp", "SD_Singularity"};
         auto const a = bio::ResolveAll(automatic, Game::LE1, roster);
         CHECK(a.index[0] == 1);
         CHECK(a.index[1] == 0);
-        CHECK(a.index[2] == -1);
+        CHECK(a.index[2] == 4);
         CHECK(a.index[3] == 2);
+        CHECK(a.index[4] == -1);
         CHECK(a.Any());
     }
-    // ME2: no Slam, so the lift raises Singularity; an unknown power's label is its base name.
+    // ME1 without Singularity: nothing on the pull.
+    {
+        std::vector<std::string> const roster{"TK_Throw", "TK_Lift", "KF_Barrier", "SD_Warp"};
+        CHECK(bio::ResolveAll(automatic, Game::LE1, roster).index[2] == -1);
+    }
+    // ME1 with Singularity given to the lift by hand: the pull doesn't take it again ("if not already assigned").
+    {
+        std::vector<std::string> const roster{"TK_Throw", "TK_Lift", "SD_Singularity"};
+        std::array<std::string, bio::kGestures> const settings{"SD_Singularity", "auto", "auto", "auto", "auto"};
+        auto const a = bio::ResolveAll(settings, Game::LE1, roster);
+        CHECK(a.index[0] == 2);
+        CHECK(a.index[2] == -1);
+    }
+    // ME2: no Lift, so Singularity takes the lift; an unknown power's label is its base name.
     {
         std::vector<std::string> const roster{"Throw", "Pull", "SFXPower_Singularity", "Barrier"};
         auto const a = bio::ResolveAll(automatic, Game::LE2, roster);
@@ -257,16 +378,17 @@ void TestAssignment() {
         CHECK(a.index[2] == 1);
         CHECK(a.index[3] == 3);
     }
-    // Slam before Singularity.
+    // ME3: Slam on the slam, Singularity on the lift.
     {
         std::vector<std::string> const roster{"Singularity", "Slam"};
         auto const a = bio::ResolveAll(automatic, Game::LE3, roster);
-        CHECK(a.index[0] == 1);
+        CHECK(a.index[0] == 0);
+        CHECK(a.index[4] == 1);
     }
     // An explicit label wins over auto (and auto doesn't take it twice); none is none; case doesn't matter.
     {
         std::vector<std::string> const roster{"Throw", "Pull", "Singularity", "Barrier", "Warp"};
-        std::array<std::string, bio::kGestures> const settings{"auto", "warp", "Singularity", "none"};
+        std::array<std::string, bio::kGestures> const settings{"auto", "warp", "Singularity", "none", "auto"};
         auto const a = bio::ResolveAll(settings, Game::LE2, roster);
         CHECK(a.index[0] == -1);  // Singularity went to the pull
         CHECK(a.index[1] == 4);
@@ -280,6 +402,7 @@ void TestAssignment() {
         CHECK(bio::Resolve("Barrier", Game::LE3, Gesture::Shield, roster, {}) == -1);
     }
     CHECK(bio::Index(Gesture::Shield) == 3 && bio::FromIndex(3) == Gesture::Shield);
+    CHECK(bio::Index(Gesture::Slam) == 4 && bio::FromIndex(4) == Gesture::Slam);
     CHECK(std::string(bio::Key(Gesture::Pull)) == "bioticPull");
 }
 
@@ -289,6 +412,8 @@ int RunBioticGestureTests() {
     gFailures = 0;
     TestLift();
     TestPull();
+    TestFocus();
+    TestSlam();
     TestShield();
     TestTracking();
     TestAssignment();

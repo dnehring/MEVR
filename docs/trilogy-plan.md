@@ -958,10 +958,11 @@ These unblock the most: almost every other entry gets smaller once they land.
   whole wheel on Save 4"); left: Slam's effect on its target, evolved powers, other weapons, the headset. **ME3:** the
   roster read on Save 31; everything past it waits for the combat save (`powers.ps1 -Game LE3`,
   research/le3-combat-fixtures.md).
-- **Biotics by gesture** (the owner, 2026-11-23; research/88): one Biotics tile, the lift, push, pull and shield of the
-  left hand, each gesture's power per game and assignable (`core/vr/BioticGestures`, unit-tested; `TickBiotics` in
-  `game/PowerWheel`). Built for all three games, off by default (`[PowerWheel] biotics = 0`), not run in a game; the
-  owner's questions are research/88 section 6.
+- **Biotics by gesture** (the owner, 2026-11-23; research/88): one Biotics tile; with the left trigger held and the hand
+  off the gun the lift, push, pull and slam, the hand on the chest with the grip the shield; each gesture's power per game
+  and assignable (`core/vr/BioticGestures`, unit-tested; `TickBiotics` in `game/PowerWheel`; the how-to card
+  `Coach::Biotics`). Built for all three games, on by default, not run in a game. Open: gestures for the other biotics,
+  Singularity on the sequels' lift, and a better design for the squad's weapon changes and power use (research/88 section 7).
 - **Waits for:** T05's fixtures (ME3). **Who:** GF (the reader); the checks: SQ.
 
 #### T45 The squad's weapons wheel [G30, G57; Forks 5]
