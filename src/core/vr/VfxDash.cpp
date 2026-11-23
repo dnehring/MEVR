@@ -2,6 +2,7 @@
 #include "core/vr/VfxDash.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 
@@ -174,6 +175,162 @@ void Streak(Sprite& sprite, XrVector3f now, XrVector3f next, float dt) {
 }
 
 constexpr float kTrailStep = 0.010f;  // Resonance seconds between a trail's points
+
+// ---- The body's projection (research/86 section 9.9) -------------------------------------------------------------------------
+struct Capsule {
+    XrVector3f a{}, b{};
+    float radius = 0.0f;
+};
+constexpr int kParts = 15;
+struct BodyShape {
+    std::array<Capsule, kParts> parts{};
+    std::array<float, kParts> area{};
+    float total = 0.0f;
+    XrVector3f centre{};
+    float extent = 1.0f;   // half its length along the dash
+};
+
+XrVector3f Normalize(XrVector3f v) {
+    float const l = Length(v);
+    return l > 1e-6f ? Mul(v, 1.0f / l) : XrVector3f{0.0f, 1.0f, 0.0f};
+}
+
+// A charge pose standing on `feet` (the floor), facing the dash, `height` tall (the top of the head), leaning `lean` radians: the
+// lead (right) fist out ahead, the left arm swept back, the legs in a stride. Proportions of a body of that height.
+BodyShape ChargePose(XrVector3f feet, DashFrame const& d, float height, float lean) {
+    float const H = height;
+    XrVector3f const fwd = d.forward, side = d.side, up = kUp;
+    auto dir = [&](float f, float u, float sd) { return Normalize(Add(Add(Mul(fwd, f), Mul(up, u)), Mul(side, sd))); };
+    XrVector3f const spine = dir(std::sin(lean), std::cos(lean), 0.0f);
+    XrVector3f const pelvis = Add(feet, Mul(up, 0.53f * H));
+    XrVector3f const chest = Add(pelvis, Mul(spine, 0.19f * H));
+    XrVector3f const neck = Add(pelvis, Mul(spine, 0.31f * H));
+    XrVector3f const head = Add(Add(pelvis, Mul(spine, 0.39f * H)), Mul(fwd, 0.02f * H));
+    XrVector3f const shoulderBase = Add(chest, Mul(spine, 0.06f * H));
+    XrVector3f const sl = Sub(shoulderBase, Mul(side, 0.13f * H)), sr = Add(shoulderBase, Mul(side, 0.13f * H));
+    XrVector3f const er = Add(sr, Mul(dir(0.75f, -0.25f, 0.05f), 0.17f * H));
+    XrVector3f const wr = Add(er, Mul(dir(1.0f, 0.05f, -0.05f), 0.15f * H));
+    XrVector3f const el = Add(sl, Mul(dir(-0.55f, -0.80f, -0.10f), 0.17f * H));
+    XrVector3f const wl = Add(el, Mul(dir(-0.45f, -0.85f, 0.0f), 0.15f * H));
+    XrVector3f const hl = Sub(pelvis, Mul(side, 0.055f * H)), hr = Add(pelvis, Mul(side, 0.055f * H));
+    XrVector3f const kr = Add(hr, Mul(dir(0.55f, -0.83f, 0.0f), 0.245f * H));
+    XrVector3f const ar = Add(kr, Mul(dir(-0.25f, -0.97f, 0.0f), 0.245f * H));
+    XrVector3f const kl = Add(hl, Mul(dir(-0.30f, -0.95f, 0.0f), 0.245f * H));
+    XrVector3f const al = Add(kl, Mul(dir(-0.75f, -0.66f, 0.0f), 0.245f * H));
+    BodyShape b;
+    b.parts = {{{pelvis, chest, 0.085f * H}, {chest, neck, 0.095f * H}, {head, head, 0.062f * H}, {sl, el, 0.032f * H},
+                {el, wl, 0.028f * H}, {sr, er, 0.032f * H}, {er, wr, 0.028f * H}, {hl, kl, 0.050f * H}, {kl, al, 0.036f * H},
+                {hr, kr, 0.050f * H}, {kr, ar, 0.036f * H}, {sl, sr, 0.045f * H}, {hl, hr, 0.060f * H},
+                {Add(wl, Mul(dir(-0.45f, -0.85f, 0.0f), 0.035f * H)), Add(wl, Mul(dir(-0.45f, -0.85f, 0.0f), 0.035f * H)), 0.034f * H},
+                {Add(wr, Mul(dir(1.0f, 0.05f, -0.05f), 0.035f * H)), Add(wr, Mul(dir(1.0f, 0.05f, -0.05f), 0.035f * H)), 0.036f * H}}};
+    // Standing: the lowest foot on the floor.
+    float lowest = 1e9f;
+    for (Capsule const& c : b.parts) {
+        lowest = std::min({lowest, c.a.y - c.radius, c.b.y - c.radius});
+    }
+    XrVector3f const lift = Mul(up, feet.y - lowest);
+    float front = -1e9f, back = 1e9f;
+    for (int k = 0; k < kParts; ++k) {
+        Capsule& c = b.parts[static_cast<std::size_t>(k)];
+        c.a = Add(c.a, lift);
+        c.b = Add(c.b, lift);
+        float const len = Length(Sub(c.b, c.a));
+        b.area[static_cast<std::size_t>(k)] = len > 1e-4f ? 2.0f * kPi * c.radius * len : 4.0f * kPi * c.radius * c.radius;
+        b.total += b.area[static_cast<std::size_t>(k)];
+        for (XrVector3f const& p : {c.a, c.b}) {
+            front = std::max(front, Dot(p, fwd) + c.radius);
+            back = std::min(back, Dot(p, fwd) - c.radius);
+        }
+    }
+    b.centre = Add(pelvis, lift);
+    b.centre = Add(b.centre, Mul(fwd, 0.5f * (front + back) - Dot(b.centre, fwd)));
+    b.extent = std::max(0.1f, 0.5f * (front - back));
+    return b;
+}
+
+float SegmentDistance(XrVector3f p, Capsule const& c) {
+    XrVector3f const ab = Sub(c.b, c.a);
+    float const l2 = Dot(ab, ab);
+    float const u = l2 > 1e-8f ? Clamp01(Dot(Sub(p, c.a), ab) / l2) : 0.0f;
+    return Length(Sub(p, Add(c.a, Mul(ab, u))));
+}
+
+// The body as points on its capsules' surfaces (none inside another part), brightest where the surface turns away from the eyes
+// (its outline). `dissolve` 0 whole .. 1 gone eats it from its back (against the dash) to its front, each point shed at the
+// front drifting back and fading.
+void EmitBody(Frame& out, BodyShape const& body, Settings const& s, int count, std::uint32_t salt, float opacity, float dissolve,
+    float heat, XrVector3f eyes, DashFrame const& d) {
+    if (opacity <= 0.0f || dissolve >= 1.3f) {
+        return;
+    }
+    constexpr float kShed = 0.30f;  // how much more dissolve a shed point lives through
+    for (int i = 0; i < count; ++i) {
+        std::uint32_t const id = salt + static_cast<std::uint32_t>(i);
+        float pick = Hash(id, 1) * body.total;
+        int k = 0;
+        while (k < kParts - 1 && pick > body.area[static_cast<std::size_t>(k)]) {
+            pick -= body.area[static_cast<std::size_t>(k)];
+            ++k;
+        }
+        Capsule const& c = body.parts[static_cast<std::size_t>(k)];
+        XrVector3f const axis = Sub(c.b, c.a);
+        float const len = Length(axis);
+        XrVector3f normal, p;
+        if (len < 1e-4f) {
+            float const z = 2.0f * Hash(id, 2) - 1.0f, phi = 2.0f * kPi * Hash(id, 3), q = std::sqrt(std::max(0.0f, 1.0f - z * z));
+            normal = {q * std::cos(phi), z, q * std::sin(phi)};
+            p = Add(c.a, Mul(normal, c.radius));
+        } else {
+            XrVector3f const t = Mul(axis, 1.0f / len);
+            XrVector3f const n1 = Normalize(std::fabs(t.y) < 0.9f ? XrVector3f{t.z, 0.0f, -t.x} : XrVector3f{0.0f, -t.z, t.y});
+            XrVector3f const n2 = {t.y * n1.z - t.z * n1.y, t.z * n1.x - t.x * n1.z, t.x * n1.y - t.y * n1.x};
+            float const theta = 2.0f * kPi * Hash(id, 3);
+            normal = Add(Mul(n1, std::cos(theta)), Mul(n2, std::sin(theta)));
+            p = Add(Add(c.a, Mul(axis, Hash(id, 2))), Mul(normal, c.radius));
+        }
+        bool inside = false;
+        for (int j = 0; j < kParts && !inside; ++j) {
+            inside = j != k && SegmentDistance(p, body.parts[static_cast<std::size_t>(j)]) < 0.97f * body.parts[static_cast<std::size_t>(j)].radius;
+        }
+        if (inside) {
+            continue;
+        }
+        float const e = Clamp01((Dot(Sub(p, body.centre), d.forward) / body.extent + 1.0f) * 0.5f);  // 0 its back .. 1 its front
+        float const threshold = 0.85f * e + 0.15f * Hash(id, 4);
+        if (dissolve > threshold + kShed) {
+            continue;
+        }
+        float const rim = 1.0f - std::fabs(Dot(normal, Normalize(Sub(eyes, p))));
+        Sprite sp;
+        sp.kind = SpriteKind::Point;
+        sp.size = s.projectionPointSize * (0.7f + 0.6f * Hash(id, 5));
+        sp.seed = Hash(id, 6);
+        if (dissolve > threshold) {
+            // Shed: it drifts back off the body and fades.
+            float const age = (dissolve - threshold) / kShed;
+            XrVector3f const jitter{Hash(id, 7) - 0.5f, Hash(id, 8) - 0.5f, Hash(id, 9) - 0.5f};
+            sp.pos = Add(Add(Add(p, Mul(d.forward, -0.6f * age)), Mul(normal, 0.18f * age)), Add(Mul(kUp, 0.08f * age), Mul(jitter, 0.12f * age)));
+            sp.colour = Scaled(Heat(s, heat - 0.35f * age), 0.9f, opacity * (1.0f - age));
+        } else {
+            // On the body: the outline bright, the middle a faint glow, the dissolve's edge burning.
+            float const edge = 1.0f - Ss(0.0f, 0.08f, threshold - dissolve);
+            float const light = 0.30f + 1.7f * rim * rim + 1.4f * edge;
+            sp.pos = p;
+            sp.colour = Scaled(Heat(s, heat * (0.55f + 0.45f * rim) + 0.25f * edge), light, opacity);
+        }
+        out.sprites.push_back(sp);
+    }
+}
+
+// Where Ss(a, b, x) reaches y (a <= result <= b).
+float InverseSs(float a, float b, float y) {
+    float lo = a, hi = b;
+    for (int i = 0; i < 20; ++i) {
+        float const mid = 0.5f * (lo + hi);
+        (Ss(a, b, mid) < y ? lo : hi) = mid;
+    }
+    return 0.5f * (lo + hi);
+}
 
 void AddLight(Frame& out, XrVector3f pos, Colour c, float k, float radius) {
     if (k <= 0.0f || out.lightCount >= kMaxLights) {
@@ -350,8 +507,10 @@ void Evaluate(Input const& in, Settings const& s, Frame& out) {
         AddLight(out, hands, s.bright, s.handLight * energy, 2.5f);
     }
 
-    // The departing stream: needles along the spiral paths.
-    for (int i = 0; i < s.shards; ++i) {
+    // The departing stream: needles along the spiral paths (thinner while the body's projection runs).
+    int const shards = s.projection ? s.shards / 2 : s.shards;
+    int const trails = s.projection ? s.trails / 2 : s.trails;
+    for (int i = 0; i < shards; ++i) {
         std::uint32_t const ii = static_cast<std::uint32_t>(i);
         Path const path = DepartPath(in, dash, ii, r);
         float const opacity = PathOpacity(path, r);
@@ -369,7 +528,7 @@ void Evaluate(Input const& in, Settings const& s, Frame& out) {
         out.sprites.push_back(sp);
     }
     // The comet's ribbons: more paths, each drawn as its last few hundredths of a second.
-    for (int i = 0; i < s.trails; ++i) {
+    for (int i = 0; i < trails; ++i) {
         std::uint32_t const ii = static_cast<std::uint32_t>(i) + 50000u;
         Path const path = DepartPath(in, dash, ii, r);
         float const opacity = PathOpacity(path, r);
@@ -462,7 +621,7 @@ void Evaluate(Input const& in, Settings const& s, Frame& out) {
 
     // The arrowhead: from ahead of the player to the landing point (Resonance's shieldStart 0.34, shieldTravel 0.27), fading
     // after the teleport. It carries the stream's light.
-    if (r >= 0.34f && r <= 0.66f) {
+    if ((s.arrowhead || !s.projection) && r >= 0.34f && r <= 0.66f) {
         float const ahead = s.shellAheadM + ShellDepth(kShells, s.shellLength);
         XrVector3f const start = Add(Add(in.a, Mul(kUp, s.shellHeightM)), Mul(dash.forward, ahead));
         float const along = Ss(0.34f, 0.61f, r) * std::max(0.0f, dash.length - ahead);
@@ -474,6 +633,36 @@ void Evaluate(Input const& in, Settings const& s, Frame& out) {
         out.shell.opacity = Ss(0.34f, 0.40f, r) * (1.0f - Ss(0.56f, 0.66f, r));
         out.shell.warp = out.shell.opacity;
         AddLight(out, Sub(out.shell.tip, Mul(dash.forward, 0.4f)), s.bright, s.streamLight * out.shell.opacity, 4.5f);
+    }
+    // The body's projection: a body of light in a charge pose lunges from just ahead of the player to the target (level with the
+    // stream's front, as Resonance's hologram), shedding from its back as it goes, and leaves echoes along the path that fade.
+    if (s.projection && r >= 0.34f) {
+        float const height = std::clamp(eyeHeight + 0.12f, 1.4f, 2.1f);
+        XrVector3f const start = Add(in.a, Mul(dash.forward, 0.9f));
+        XrVector3f const end = Sub(in.b, Mul(dash.forward, 0.2f));
+        float const p = Ss(0.36f, 0.62f, r);
+        if (r <= 0.70f) {
+            XrVector3f const feet = Add(Lerp(start, end, p), Mul(kUp, 0.12f * std::sin(kPi * p)));
+            BodyShape const body = ChargePose(feet, dash, height, 0.55f);
+            float const opacity = Ss(0.34f, 0.40f, r) * (1.0f - Ss(0.60f, 0.69f, r));
+            float const dissolve = 0.10f + 0.90f * Ss(0.44f, 0.67f, r);
+            EmitBody(out, body, s, s.projectionPoints, 160000u, opacity, dissolve, 0.85f, in.eyes, dash);
+            if (!(s.arrowhead)) {
+                AddLight(out, Add(body.centre, Mul(kUp, 0.2f)), s.bright, s.streamLight * opacity, 4.5f);
+            }
+        }
+        for (int k = 0; k < s.echoes; ++k) {
+            float const f = 0.12f + 0.76f * (static_cast<float>(k) + 0.5f) / static_cast<float>(std::max(1, s.echoes));
+            float const born = InverseSs(0.36f, 0.62f, f);   // when the projection passes the echo's place
+            float const age = r - born;
+            if (age < 0.0f || age > 0.5f) {
+                continue;
+            }
+            BodyShape const echo = ChargePose(Lerp(start, end, f), dash, height, 0.50f + 0.04f * static_cast<float>(k % 3));
+            float const opacity = 0.75f * std::pow(1.0f - age / 0.5f, 1.2f) * Ss(0.0f, 0.03f, age);
+            float const dissolve = 0.25f + 0.75f * Ss(0.0f, 0.5f, age);
+            EmitBody(out, echo, s, s.echoPoints, 170000u + static_cast<std::uint32_t>(k) * 4099u, opacity, dissolve, 0.65f, in.eyes, dash);
+        }
     }
     // The flash as the body breaks up.
     if (r >= 0.30f && r <= 0.42f) {
@@ -622,7 +811,7 @@ void Evaluate(Input const& in, Settings const& s, Frame& out) {
         w.radius = 0.15f + 2.4f * k;
         w.width = 0.5f;
         w.distort = (1.0f - k) * Ss(0.30f, 0.32f, r);
-        w.glow = 0.03f * (1.0f - k) * Ss(0.30f, 0.32f, r);
+        w.glow = 0.0f;
         AddWave(out, w);
     }
     if (r >= kTeleport && r <= 0.95f) {  // around the player as the body re-forms

@@ -54,7 +54,7 @@ struct SpriteGpu {
     float3 vel;
     float stretch;
     float4 colour;
-    uint kind;            // 0 mote, 1 needle, 2 arriving needle, 3 wisp, 4 haze
+    uint kind;            // 0 mote, 1 needle, 2 arriving needle, 3 wisp, 4 haze, 5 a point of the projection's body
     float life;
     float seed;
     float heat;
@@ -203,6 +203,12 @@ Out2 SpritePS(SpriteOut i) {
         float glow = exp(-r2 * 5.0) * saturate(1.0 - r2);
         float core = exp(-r2 * 45.0);
         o.light = float4((i.colour.rgb * glow * 0.6 + palHot.rgb * core * 1.4) * a * flick, 0.0);
+        return o;
+    }
+    if (kind == 5) {
+        // A point of the projection's body: a soft dot of its own colour.
+        float glow = exp(-r2 * 3.5) * saturate(1.0 - r2);
+        o.light = float4(i.colour.rgb * glow * a, 0.0);
         return o;
     }
     if (kind == 1 || kind == 2) {

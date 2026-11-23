@@ -138,7 +138,8 @@ void TestStream() {
 }
 
 void TestArrowheadAndBurst() {
-    vfx::Settings const s;
+    vfx::Settings s;
+    s.arrowhead = true;  // off by default while the projection runs; its own rules still hold when it's on
     vfx::Frame f;
     // In flight it leads the stream's front.
     for (float r : {0.42f, 0.48f, 0.54f}) {
@@ -221,10 +222,39 @@ void TestTeleportAndReform() {
     CHECK(Of(f, vfx::SpriteKind::Reform).empty() && !f.shell.visible);
 }
 
+// The body's projection (research/86 section 9.9): a body of points lunging along the dash ahead of the player, never near the
+// eyes, its echoes left behind it along the path, all gone after the teleport's next half second; no arrowhead with it.
+void TestProjection() {
+    vfx::Settings const s;
+    vfx::Frame f;
+    vfx::Evaluate(Dash(0.50f), s, f);
+    std::vector<vfx::Sprite> const body = Of(f, vfx::SpriteKind::Point);
+    CHECK(body.size() > 500 && !f.shell.visible);
+    float nearest = 1e9f, lead = -1e9f;
+    for (vfx::Sprite const& sp : body) {
+        nearest = std::min(nearest, Length(Sub(sp.pos, XrVector3f{0.0f, 1.65f, 0.0f})));
+        lead = std::max(lead, Along(sp.pos));
+        CHECK(Along(sp.pos) > 0.0f && Along(sp.pos) < 12.5f && sp.pos.y > -0.05f && sp.pos.y < 2.3f);
+    }
+    CHECK(nearest > 0.6f && lead > 3.0f);
+    // Later the projection is further on and echoes stand behind it.
+    vfx::Evaluate(Dash(0.58f), s, f);
+    std::vector<float> alongs = Alongs(Of(f, vfx::SpriteKind::Point));
+    CHECK(!alongs.empty() && Quantile(alongs, 0.95f) - Quantile(alongs, 0.05f) > 3.0f);
+    // A body is as tall as the player (the eyes at 1.65 m: the head's top about 0.12 m over them) at its tallest.
+    vfx::Evaluate(Dash(0.42f), s, f);
+    float top = 0.0f;
+    for (vfx::Sprite const& sp : Of(f, vfx::SpriteKind::Point)) top = std::max(top, sp.pos.y);
+    CHECK(top > 1.2f && top < 2.0f);
+    vfx::Evaluate(Dash(1.25f), s, f);
+    CHECK(Of(f, vfx::SpriteKind::Point).empty());
+}
+
 // The look's parts (research/86 section 9.6): the corona's wisps on the body, ribbons trailing their heads along the dash, the
 // lights where they belong, the pressure waves at A and B, shimmer with no light of its own, and a clean end.
 void TestLookParts() {
-    vfx::Settings const s;
+    vfx::Settings s;
+    s.arrowhead = true;  // the stream's light rides in the arrowhead when it's on
     vfx::Frame f;
     // The charge: wisps on the arms, a light at the hands, no ribbons yet.
     vfx::Evaluate(Dash(0.20f), s, f);
@@ -319,6 +349,7 @@ int RunVfxDashTests() {
     TestArrowheadAndBurst();
     TestTeleportAndReform();
     TestLookParts();
+    TestProjection();
     TestNoBody();
     TestShellMesh();
     return gFailures;

@@ -100,14 +100,24 @@ struct Settings {
     int burstDebris = 170;
     int burstSmoke = 34;
     float burstRadiusM = 2.6f;
+    // The body's projection (Resonance's hologram and echoes; research/86 section 9.9): a body of light in a charge pose lunges
+    // from just ahead of the player to the target, shedding from its back as it goes, and leaves ghost bodies along the path that
+    // fade. Points over the body's capsules, brightest at its outline, at the player's height.
+    bool projection = true;
+    bool arrowhead = false;    // the arrowhead's shells in flight (from behind they read as rings): off while the projection runs
+    int projectionPoints = 2600;
+    int echoes = 5;
+    int echoPoints = 900;
+    float projectionPointSize = 0.036f;
 };
 
 // The palette at a heat in [0, 1] (alpha 1).
 Colour Heat(Settings const& settings, float heat);
 
 // Spark: a mote. Shard / Reform: a needle streak along its motion. Wisp: a soft flame of noise eaten away as it ages (`life`),
-// coloured by its own density and heat. Haze: no light, only a shimmer of what is behind it (`distort`).
-enum class SpriteKind : std::uint8_t { Spark, Shard, Reform, Wisp, Haze };
+// coloured by its own density and heat. Haze: no light, only a shimmer of what is behind it (`distort`). Point: a soft dot of its
+// own colour (the projection's body).
+enum class SpriteKind : std::uint8_t { Spark, Shard, Reform, Wisp, Haze, Point };
 
 // A camera-facing sprite. `velocity` (m/s) orients and stretches streaks; `stretch` is the length over the width.
 struct Sprite {
