@@ -3790,7 +3790,8 @@
   },
   "game/PowerVfx": {
    "LE3": [
-    "SFXGame.BioPowerScript.StartPhase"
+    "SFXGame.BioPowerScript.StartPhase",
+    "SFXGame.SFXEngine.LoadSeekFreeObject"
    ]
   },
   "game/PowerWheel": {

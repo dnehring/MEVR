@@ -2491,10 +2491,12 @@ bool Install(hook::Context& init) {
         }
     }
     // The depth layer's taps where sharePass stands down (research/80 section 3.1): the foreground pass and the scene render's
-    // finish, tapped for every eye render. Only with [Stereo] submitDepth = 1 (read here, at attach, before the XR instance
-    // exists): with it off nothing new is hooked. LE1's taps come through sharePass's pass hooks above.
+    // finish, tapped for every eye render. Only with [Stereo] submitDepth = 1 or the power VFX on ([Vfx] on, their capture-only
+    // depth: research/86 section 9.8), read here at attach, before the XR instance exists: with both off nothing new is hooked.
+    // The taps copy only while the depth layer or a running dash wants the depth. LE1's taps come through sharePass's pass hooks above.
     if (!gSharePassReady && haveRender &&
-        vr::settings_file::Int(L"Stereo", L"submitDepth", 0, mevr::host::SettingsPath().c_str()) != 0 &&
+        (vr::settings_file::Int(L"Stereo", L"submitDepth", 0, mevr::host::SettingsPath().c_str()) != 0 ||
+         vr::settings_file::Int(L"Vfx", L"on", 1, mevr::host::SettingsPath().c_str()) != 0) &&
         LeverReady("the depth layer's taps", {{row::kForeground, kForegroundRva}, {row::kFinish, kFinishRva}},
             kLayout.sceneRendererVerified && kLayout.depthTapsVerified)) {
         auto* const foreground = init.ResolveTyped<tForeground>(kForegroundRva);

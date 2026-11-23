@@ -98,7 +98,7 @@ struct Settings {
     // The impact's burst at the target (a partial explosion, opening away from the player): its flying debris, its smoke and
     // how far its shock front runs.
     int burstDebris = 170;
-    int burstSmoke = 34;
+    int burstSmoke = 8;
     float burstRadiusM = 2.6f;
     // The body's projection (Resonance's hologram and echoes; research/86 section 9.9): a body of light in a charge pose lunges
     // from just ahead of the player to the target, shedding from its back as it goes, and leaves ghost bodies along the path that

@@ -649,3 +649,61 @@ stays in scratch):
   be checked when BioP_Char is loaded.
 - **The GPU's cost**, with the perf probe.
 - **The headset.**
+
+### 9.8 Depth in normal play, the test's teleport, the caster's clock (2026-11-23)
+
+1. **Depth for the VFX whatever the depth layer says.** `plugin/DepthLayer` has a capture-only mode: same taps and pair latch
+   as the layer, no swapchain, nothing submitted.
+   - It runs on hosts whose capture offers its depth (`capture::OffersPeek`: the sequels, not ME1) with `[Vfx] on`.
+   - The taps copy only on gameplay frames while a dash is fresh (`vfx::WantsDepth`), so ordinary play copies nothing.
+   - Its render taps are hooked at attach with `[Stereo] submitDepth = 1` or `[Vfx] on` (`RenderLevers`; only where one-Draw
+     stereo stands down, so never ME1).
+   - Run (ME2, the layer off): 586 of 588 eye draws had the eye's depth.
+2. **The test dash teleports like the game:** `Actor.SetLocation` to B at `TeleportDelay`; seen at 0.872-0.883 s against
+   0.8667. `stay` keeps it in place; a held test never moves. The test knows no walls: a few in a row walked Shepard into a
+   building. Reload the save between them.
+3. **The caster's clock.** The kit's clock is the game's own for the charge's timers: the world's `TimeSeconds`, times the
+   caster's `CustomTimeDilation`. A `pause` freezes the kit with the game's effects (how `tools/le2-halcyon-run/vfx-dash.ps1`
+   snapshots a moment).
+4. **The real cast on this machine: not reached.** Both careers are Soldiers.
+   - The shipped build has no cheat manager: `givepower` and `EnableCheats` do nothing.
+   - `mevr vfx givecharge` calls the game's own `SFXPowerManager.AddPower`, but the Charge's class isn't in memory. It ships in
+     `SFXCharacterClass_Vanguard.pcc`, and neither `SFXEngine.LoadSeekFreeObject` nor `DynamicLoadObject` with that package
+     loaded it.
+   - The script's real-cast half (give, the wheel, the level's drone, the lock and the push, paused frames with the feed off and
+     on) waits for a Vanguard save.
+
+### 9.9 The landing as a burst, and the body's projection (2026-11-23)
+
+The owner, on the landing rings: "not that compelling ... something more like a partial explosion, very similar to what the game
+already does"; and, of their own charge: "projections of our body disintegrated".
+
+1. **The landing is a burst at the game's impact**, not rings at the teleport.
+   - The arrowhead fades as it arrives; the ring is gone.
+   - At `ImpactDelay` (the event carries it and the charge's `CachedTarget`), 0.6 m toward the player from the target's
+     centre (its body hid the flash), opening away from the player:
+     - a small blue-white flash: a charge ends at melee range, about a metre from the eyes, and the first version whited the
+       view out;
+     - debris thrown in a hemisphere;
+     - eight small wisps of smoke: at 34 large ones the game showed a wall of smoke a metre away;
+     - shimmer;
+     - a shock front facing the player that bends the picture with a faint edge;
+     - a ring along the floor;
+     - the room lit.
+   - In ME2 after the test's teleport: debris around the hit, the ground rippling, the view clear.
+2. **The body's projection** (Resonance's hologram and echoes; `Settings::projection`, on).
+   - A body of light in a charge pose at the player's height, lunges from 0.9 m ahead of the player to B level with the stream's
+     front. The pose: leaning, the lead fist out, the other arm swept back, the legs in a stride.
+   - It sheds from its back as a dissolve front eats it.
+   - Five echoes are born where it passes and dissolve over half a second.
+   - It is made of points over 15 capsules (none inside another part), brightest at the outline, the dissolve's edge burning
+     (`SpriteKind::Point`).
+   - It replaces the arrowhead (`Settings::arrowhead`, off with it) and carries the stream's light; the stream is thinner
+     while it runs.
+   - In first person it is ahead of the player through the flight: the teleport hasn't happened.
+   - In ME2 at 0.61 s: a body of light lunging ahead through the room, the room lit blue.
+   - Not yet: the pose from the player's own arms.
+3. **The host evaluates the kit,** so a change to `core/vr/VfxDash` needs the host redeployed (the game closed), not only the
+   mod's hot reload.
+
+What the owner asked to see, the game's own effect beside ours, needs the real cast (point 4 above).

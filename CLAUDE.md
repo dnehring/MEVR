@@ -1765,9 +1765,11 @@ switching frameworks.
   `[Vfx] dash = 0` by default until the headset check, `mevr vfx feed on|off` live). `mevr vfx dash <m> [at <game s> [holdS]]
   [stay]` tests it without the power (the pawn moved to B at TeleportDelay unless held or `stay`); `[Vfx] on`, `bloom`, `distortUv`,
   `roomLight`. The eyes' depth comes from the depth layer's capture, which runs capture-only for the VFX where the layer is off (the
-  taps copy only while a dash is fresh; `[Vfx] on`; not on ME1). `tools/le2-halcyon-run/vfx-dash.ps1` casts the game's own Charge
-  on Save 4's Soldier (the game's `givepower` cheat, the wheel, a drone) and snapshots it paused, the game's effect alone and with
-  ours. Logs `vfx:`, `power vfx:`; snapshots `"vfx"`, `"mod"."powerVfx"`.
+  taps copy only while a dash is fresh; `[Vfx] on`; not on ME1). The landing is a partial burst at the game's ImpactDelay on the
+  target's near side; a body of light in a charge pose lunges ahead of the player with echoes along the path (`Settings::
+  projection`; research/86 9.9). The host evaluates the kit: a change to it needs the host redeployed. `tools/le2-halcyon-run/
+  vfx-dash.ps1` (the real cast's half needs a Vanguard save: `mevr vfx givecharge`'s AddPower finds no Charge class on a Soldier,
+  and the shipped build has no cheat manager). Logs `vfx:`, `power vfx:`; snapshots `"vfx"`, `"mod"."powerVfx"`.
 - Players' installer ([research/33](research/33-installer.md)): `MEVR-Setup.exe` (`tools/setup`, the in-game menu's
   RmlUi glass style; pages Welcome, Install, Optional content, Settings, Repair, Uninstall, Launch) over `src/install`
   (unit-tested): finds the game (Steam, EA app, a picked folder), checks the exe version and the OpenXR runtime,

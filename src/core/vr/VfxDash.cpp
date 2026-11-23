@@ -738,14 +738,14 @@ void Evaluate(Input const& in, Settings const& s, Frame& out) {
             float const age = t / life;
             Sprite sp;
             sp.kind = SpriteKind::Wisp;
-            sp.pos = Add(Add(c, Mul(dir, travel)), Mul(kUp, 0.25f * t));
+            sp.pos = Add(Add(c, Mul(dir, 0.3f + travel)), Mul(kUp, 0.25f * t));  // from 0.3 m past the hit: away from the eyes
             sp.velocity = Mul(dir, v0 * std::exp(-drag * t));
             sp.stretch = 1.3f;
-            sp.size = (0.25f + 0.85f * age) * (0.7f + 0.6f * Hash(jj, 80));
+            sp.size = (0.08f + 0.22f * age) * (0.7f + 0.6f * Hash(jj, 80));
             sp.life = age;
             sp.seed = Hash(jj, 81);
-            sp.heat = 0.85f * (1.0f - age) + 0.05f;
-            sp.colour = {1.0f, 1.0f, 1.0f, Ss(0.0f, 0.04f, t) * (1.0f - Ss(0.55f, 1.0f, age))};
+            sp.heat = 0.65f * (1.0f - age) + 0.05f;
+            sp.colour = {1.0f, 1.0f, 1.0f, 0.5f * Ss(0.0f, 0.04f, t) * (1.0f - Ss(0.45f, 1.0f, age))};
             sp.distort = 0.45f;
             out.sprites.push_back(sp);
         }

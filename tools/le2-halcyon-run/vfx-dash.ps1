@@ -2,7 +2,7 @@
 # The power VFX's dash on ME2 (research/86 sections 9.7-9.8, T59), with a stretch open (prep.ps1, launch.ps1, load.ps1; Save 4):
 #   test  the console's test dash (`mevr vfx dash`): drawn, paused mid-flight for a snapshot, the pawn moved to B at the game's
 #         TeleportDelay (the log's `the pawn moved to B`);
-#   real  the game's own Biotic Charge on this Soldier: given by the game's cheat (`givepower <pawn> SFXPower_BioticCharge`),
+#   real  the game's own Biotic Charge on this Soldier: given through the game's own AddPower (`mevr vfx givecharge`),
 #         equipped on the hand's power wheel by a replayed hand, cast by the lock and the push (powers.ps1's way) at a drone the
 #         level's own factory makes and brings 10 m ahead; paused mid-dash for a snapshot, once with the feed off (the game's
 #         own effect alone) and once with it on (the game's and ours). The log says whether our feed saw the cast, where it
@@ -122,11 +122,9 @@ if ($Only -contains 'test') {
 }
 
 if ($Only -contains 'real') {
-    # The Charge for this Soldier, through the game's own cheat on the player's pawn.
-    $pawns = Ask 'mevr instances SFXGame.SFXPawn_Player'
-    $name = [regex]::Match($pawns, 'SFXPawn_Player_\d+').Value
-    if (-not $name) { throw "no player pawn in:`n$pawns" }
-    Ask "givepower $name SFXPower_BioticCharge" | Write-Output
+    # The Charge for this Soldier, through the game's own SFXPowerManager.AddPower (its cheat GivePower's way; the shipped build
+    # has no cheat manager).
+    Ask 'mevr vfx givecharge' | Write-Output
     # The wheel's roster (read while it's held open), then the Charge equipped by the hand.
     Play 'look' @('x:1.0:5.0') 6.0 2.0
     $roster = @($script:midStatus.roster)

@@ -14,6 +14,7 @@
 #include "game/ViewAnchor.hpp"
 #include "ue3/Handles.hpp"
 #include "ue3/Reflect.hpp"
+#include "ue3/Memory.hpp"
 #include "ue3/Params.hpp"
 #include "ue3/Runtime.hpp"
 #include "core/WriteJournal.hpp"
@@ -53,6 +54,16 @@ ue3::FieldRef gPawnCylinder{"Engine.Pawn", "CylinderComponent", ue3::kEveryGame}
 ue3::FieldRef gCollisionHeight{"Engine.CylinderComponent", "CollisionHeight", ue3::kEveryGame};
 ue3::FieldRef gCollisionRadius{"Engine.CylinderComponent", "CollisionRadius", ue3::kEveryGame};
 ue3::FieldRef gTargetLocation{"Engine.Actor", "Location", ue3::kEveryGame};
+// The test's way to a real cast on a save without the power (`mevr vfx givecharge`): the game's own SFXPowerManager.AddPower, as
+// its cheat GivePower does (the shipped build has no cheat manager), then the new power's Rank 1.
+ue3::FieldRef gPowerManager{"SFXGame.BioPawn", "PowerManager", ue3::kEveryGame};
+ue3::FunctionRef gAddPower{"SFXGame.SFXPowerManager.AddPower", ue3::kEveryGame};
+ue3::ClassRef gChargePower{"SFXGameContent_Powers.SFXPower_BioticCharge", ue3::kEveryGame};
+ue3::FieldRef gPowerRank{"SFXGame.SFXPower", "Rank", ue3::kEveryGame};
+// The power's class isn't in memory until a pawn uses it: loaded as the game's own AddPowerByClassName loads it.
+ue3::FunctionRef gLoadSeekFree{"SFXGame.SFXEngine.LoadSeekFreeObject", ue3::kEveryGame};
+ue3::ClassRef gClassClass{"Core.Class", ue3::kEveryGame};
+ue3::FunctionRef gDynamicLoad{"Core.Object.DynamicLoadObject", ue3::kEveryGame};
 ue3::FunctionRef gSetLocation{"Engine.Actor.SetLocation", ue3::kEveryGame};
 ue3::FieldRef gWorldInfo{"Engine.Actor", "WorldInfo", ue3::kEveryGame};
 ue3::FieldRef gTimeSeconds{"Engine.WorldInfo", "TimeSeconds", ue3::kEveryGame};
@@ -580,6 +591,54 @@ std::string Command(std::string_view args) {
             metres, gDash.a.x, gDash.a.y, gDash.a.z, holdAt >= 0.0 ? std::format(", held at {:.2f} s for {:.1f} s", holdAt, holdS) : "");
         return std::format("power vfx: test dash {} of {:.1f} m straight ahead{}", gDash.serial, metres,
             holdAt >= 0.0 ? std::format(", held at {:.2f} s", holdAt) : "");
+    }
+    if (verb == "givecharge") {
+        // Test only: ME2's Biotic Charge for this save's Shepard (no Vanguard career here), through the game's own AddPower.
+        ue3::Object* const pawn = player::BioPawn(player::Controller());
+        ue3::Object* const manager = pawn != nullptr ? gPowerManager.Read<ue3::Object*>(pawn).value_or(nullptr) : nullptr;
+        if (gChargePower.Get() == nullptr) {
+            gChargePower.Reset();
+        }
+        ue3::Class* cls = gChargePower.Get();
+        if (cls == nullptr && gLoadSeekFree.Get() != nullptr && gClassClass.Get() != nullptr && ue3::runtime::GameEngine() != nullptr) {
+            ue3::Params load(ue3::runtime::Get(), gLoadSeekFree.Get());
+            ue3::memory::OwnedString const name(ue3::memory::Widen("SFXGameContent_Powers.SFXPower_BioticCharge"));
+            load.Set("ObjectName", name.Get());
+            load.Set("ObjectClass", reinterpret_cast<ue3::Object*>(gClassClass.Get()));
+            ue3::runtime::Call(ue3::runtime::GameEngine(), gLoadSeekFree.Get(), load);
+            cls = reinterpret_cast<ue3::Class*>(load.Return<ue3::Object*>().value_or(nullptr));
+            log::Info("power vfx: SFXEngine.LoadSeekFreeObject of the Charge's class: {}", ue3::runtime::FullName(reinterpret_cast<ue3::Object*>(cls)));
+        }
+        if (cls == nullptr && gDynamicLoad.Get() != nullptr && gClassClass.Get() != nullptr && ue3::runtime::GameEngine() != nullptr) {
+            // The class ships in the Vanguard's own package (SFXCharacterClass_Vanguard.pcc), which a Soldier's career never loads.
+            ue3::Params load(ue3::runtime::Get(), gDynamicLoad.Get());
+            ue3::memory::OwnedString const name(ue3::memory::Widen("SFXCharacterClass_Vanguard.SFXGameContent_Powers.SFXPower_BioticCharge"));
+            load.Set("ObjectName", name.Get());
+            load.Set("ObjectClass", reinterpret_cast<ue3::Object*>(gClassClass.Get()));
+            load.SetBool("MayFail", true);
+            ue3::runtime::Call(ue3::runtime::GameEngine(), gDynamicLoad.Get(), load);
+            cls = reinterpret_cast<ue3::Class*>(load.Return<ue3::Object*>().value_or(nullptr));
+            log::Info("power vfx: DynamicLoadObject of the Charge's class from the Vanguard's package: {}",
+                ue3::runtime::FullName(reinterpret_cast<ue3::Object*>(cls)));
+        }
+        ue3::Function* const fn = gAddPower.Get();
+        if (manager == nullptr || cls == nullptr || fn == nullptr) {
+            return std::format("power vfx: can't give the Charge (power manager {}, class {}, AddPower {})", manager != nullptr,
+                cls != nullptr, fn != nullptr);
+        }
+        ue3::Params parms(ue3::runtime::Get(), fn);
+        parms.Set("PowerClass", reinterpret_cast<ue3::Object*>(cls));
+        bool const called = ue3::runtime::Call(manager, fn, parms);
+        ue3::Object* const power = parms.Return<ue3::Object*>().value_or(nullptr);
+        if (power != nullptr) {
+            if (float* const rank = gPowerRank.In<float>(power)) {
+                *rank = 1.0f;
+                write_journal::Wrote("PowerVfx.GiveChargeRank", rank, sizeof(float));
+            }
+        }
+        log::Info("power vfx: the Biotic Charge given for a test (AddPower called {}, the power {})", called, ue3::runtime::FullName(power));
+        return std::format("power vfx: AddPower called {}: {}", called, power != nullptr ? ue3::runtime::FullName(power)
+                                                                                       : std::string("no new power (already had it?)"));
     }
     if (verb == "feed") {
         std::string state;
