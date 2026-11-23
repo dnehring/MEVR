@@ -100,6 +100,7 @@ struct Dash {
     bool teleport = true;            // the test moves the pawn at TeleportDelay, as the game's charge does
     bool teleported = false;
     double clockS = 0.0;             // the caster's clock since the cast (game time times its dilation)
+    engine::UnrealVector testTarget{};   // the test's stand-in for what it hits
     double lastWorldS = -1.0;        // WorldInfo.TimeSeconds at the last tick
     std::uint32_t serial = 0;
     std::uint32_t sent = 0;
@@ -338,6 +339,17 @@ bool FillBody(kit::DashEvent& e, engine::TrackingFrame const& frame) {
     return true;
 }
 
+// What the charge hits (its centre): the script's CachedTarget, the test's stand-in.
+std::optional<engine::UnrealVector> Target(ue3::Object*) {
+    if (gDash.test) {
+        return gDash.testTarget;
+    }
+    ue3::Object* const script = gDash.script.Live();
+    ue3::Object* const target = script != nullptr ? ReadObject(gCachedTarget, script) : nullptr;
+    auto const at = target != nullptr ? player::Location(target) : std::nullopt;
+    return at ? std::optional<engine::UnrealVector>(ToUnreal(*at)) : std::nullopt;
+}
+
 void Send(Link const& link, kit::DashEvent const& e) {
     if (link.publish != nullptr) {
         link.publish(&e);
@@ -447,7 +459,7 @@ void Tick(double, Link const& link) {
     }
     double const elapsed = gDash.holdAt >= 0.0 ? gDash.holdAt : gDash.clockS;
     // The kit's end (Resonance's kEnd after the teleport), and a cast the game let go of.
-    double const endS = static_cast<double>(gDash.teleportDelay) + static_cast<double>(kit::kEnd - kit::kTeleport) + 0.05;
+    double const endS = static_cast<double>(kit::EndGameSeconds({gDash.startDelay, gDash.teleportDelay, gDash.impactDelay})) + 0.05;
     if (elapsed > endS) {
         End(link, "the kit's end");
         return;
@@ -490,6 +502,11 @@ void Tick(double, Link const& link) {
     e.gameSeconds = static_cast<float>(elapsed);
     e.startDelay = gDash.startDelay;
     e.teleportDelay = gDash.teleportDelay;
+    e.impactDelay = gDash.impactDelay;
+    if (std::optional<engine::UnrealVector> const target = Target(pawn)) {
+        e.target = engine::ToTracking(*frame, *target);
+        e.haveTarget = 1;
+    }
     e.a = engine::ToTracking(*frame, gDash.a);
     e.b = engine::ToTracking(*frame, gDash.b);
     e.bodyValid = FillBody(e, *frame) ? 1 : 0;
@@ -548,6 +565,9 @@ std::string Command(std::string_view args) {
         gDash.a = Floor(ToUnreal(*location), *half);
         gDash.b = {gDash.a.x + std::cos(yaw) * metres * 100.0, gDash.a.y + std::sin(yaw) * metres * 100.0, gDash.a.z};
         gDash.haveB = true;
+        // The game's own rule for when the hit lands (ImpactDelay from 1.1 to 1.8 s over 40 m), and a target 1.6 m past B.
+        gDash.impactDelay = static_cast<float>(1.1 + 0.7 * std::clamp(metres / 40.0, 0.0, 1.0));
+        gDash.testTarget = {gDash.b.x + std::cos(yaw) * 160.0, gDash.b.y + std::sin(yaw) * 160.0, gDash.b.z + 100.0};
         gDash.serial = ++gSerial;
         gDash.lastWorldS = WorldSeconds(pawn).value_or(-1.0);
         if (holdAt >= 0.0) {

@@ -200,6 +200,18 @@ Colour Heat(Settings const& s, float h) {
     return mix(s.smoke, s.deep, h / 0.15f);
 }
 
+float ImpactTime(Timing const& timing) {
+    return kTeleport + std::max(0.05f, timing.impactDelay - timing.teleportDelay);
+}
+
+float EndTime(Timing const& timing) {
+    return std::max(kEnd, ImpactTime(timing) + 1.0f);
+}
+
+float EndGameSeconds(Timing const& timing) {
+    return std::max(timing.startDelay + 0.01f, timing.teleportDelay) + (EndTime(timing) - kTeleport);
+}
+
 float ResonanceTime(float t, Timing const& timing) {
     float const start = std::max(0.01f, timing.startDelay);
     float const teleport = std::max(start + 0.01f, timing.teleportDelay);
@@ -218,9 +230,11 @@ float ResonanceTime(float t, Timing const& timing) {
 Input ToInput(DashEvent const& e, float ahead, XrVector3f eyes) {
     Input in;
     in.gameSeconds = e.gameSeconds + std::max(0.0f, ahead);
-    in.timing = {e.startDelay, e.teleportDelay};
+    in.timing = {e.startDelay, e.teleportDelay, e.impactDelay};
     in.a = e.a;
     in.b = e.b;
+    in.target = e.target;
+    in.haveTarget = e.haveTarget != 0;
     in.eyes = eyes;
     in.body.valid = e.bodyValid != 0;
     in.body.head = e.head;
@@ -252,12 +266,17 @@ void Evaluate(Input const& in, Settings const& s, Frame& out) {
     out.sprites.clear();
     out.trails.clear();
     out.shell = {};
-    out.ring = {};
     out.lightCount = 0;
     out.waveCount = 0;
     float const r = ResonanceTime(in.gameSeconds, in.timing);
     out.resonanceT = r;
-    out.done = r > kEnd;
+    out.done = r > EndTime(in.timing);
+    {
+        DashFrame const d = MakeDashFrame(in.a, in.b);
+        // On the side of the target the hit lands on (0.6 m toward the player from its centre: its body would hide the flash).
+        XrVector3f const target = in.haveTarget ? in.target : Add(Add(in.b, Mul(d.forward, 1.6f)), Mul(kUp, 1.0f));
+        out.impactAt = Sub(target, Mul(d.forward, 0.6f));
+    }
     if (r < 0.0f || out.done) {
         return;
     }
@@ -443,7 +462,7 @@ void Evaluate(Input const& in, Settings const& s, Frame& out) {
 
     // The arrowhead: from ahead of the player to the landing point (Resonance's shieldStart 0.34, shieldTravel 0.27), fading
     // after the teleport. It carries the stream's light.
-    if (r >= 0.34f && r <= 0.80f) {
+    if (r >= 0.34f && r <= 0.66f) {
         float const ahead = s.shellAheadM + ShellDepth(kShells, s.shellLength);
         XrVector3f const start = Add(Add(in.a, Mul(kUp, s.shellHeightM)), Mul(dash.forward, ahead));
         float const along = Ss(0.34f, 0.61f, r) * std::max(0.0f, dash.length - ahead);
@@ -451,7 +470,8 @@ void Evaluate(Input const& in, Settings const& s, Frame& out) {
         out.shell.tip = Add(start, Mul(dash.forward, along));
         out.shell.forward = dash.forward;
         out.shell.up = kUp;
-        out.shell.opacity = Ss(0.34f, 0.40f, r) * (1.0f - Ss(0.70f, 0.80f, r));
+        // It leads the stream and is gone as it arrives: the arrival is the burst's, at the game's impact.
+        out.shell.opacity = Ss(0.34f, 0.40f, r) * (1.0f - Ss(0.56f, 0.66f, r));
         out.shell.warp = out.shell.opacity;
         AddLight(out, Sub(out.shell.tip, Mul(dash.forward, 0.4f)), s.bright, s.streamLight * out.shell.opacity, 4.5f);
     }
@@ -461,31 +481,125 @@ void Evaluate(Input const& in, Settings const& s, Frame& out) {
         AddLight(out, at, s.hot, 1.2f * Ss(0.30f, 0.33f, r) * (1.0f - Ss(0.33f, 0.42f, r)), 3.5f);
     }
 
-    // The landing ring: only once the arrowhead lands, gone as the body re-forms.
-    if (r >= 0.46f && r <= 0.88f) {
-        out.ring.visible = true;
-        out.ring.centre = Add(in.b, Mul(kUp, 0.02f));
-        out.ring.radius = 0.35f + 0.85f * Ss(0.46f, 0.80f, r);
-        out.ring.opacity = Ss(0.46f, 0.52f, r) * (1.0f - Ss(0.74f, 0.88f, r));
-    }
-    // The landing's flash and its shimmer.
-    if (r >= 0.58f && r <= 1.20f) {
-        AddLight(out, Add(in.b, Mul(kUp, 0.8f)), s.bright, s.landingLight * Ss(0.58f, 0.64f, r) * (1.0f - Ss(0.66f, 1.20f, r)), 6.0f);
-        for (int k = 0; k < s.hazeSprites - s.hazeSprites / 3 - s.hazeSprites / 2; ++k) {
+    // The impact: a partial biotic explosion at what the charge hits, at the game's ImpactDelay (when its own blast plays),
+    // opening away from the player so it never engulfs the view: a flash, debris thrown outward, smoke billowing, a shock front
+    // that bends the picture, a ring along the floor, the room lit.
+    float const rImpact = ImpactTime(in.timing);
+    if (r >= rImpact && r <= rImpact + 1.0f) {
+        float const t = r - rImpact;  // seconds since the hit (after the teleport Resonance's clock is the game's)
+        XrVector3f const c = out.impactAt;  // on the struck side of the target (Frame::impactAt)
+        XrVector3f const away = dash.forward;
+        // The flash: a blue-white core in a glow, gone in a sixth of a second. The hit is about a metre from the eyes (a charge
+        // ends at melee range): a white-hot flash the size of the view would blind the player.
+        float const flash = Ss(0.0f, 0.02f, t) * (1.0f - Ss(0.03f, 0.16f, t));
+        if (flash > 0.0f) {
+            Sprite core;
+            core.kind = SpriteKind::Spark;
+            core.pos = c;
+            core.size = 0.30f + 0.60f * Ss(0.0f, 0.08f, t);
+            core.colour = Scaled(Heat(s, 0.85f), 1.0f, flash);
+            out.sprites.push_back(core);
+            Sprite halo = core;
+            halo.size = 0.8f + 1.2f * Ss(0.0f, 0.12f, t);
+            halo.colour = Scaled(s.biotic, 0.35f, flash);
+            out.sprites.push_back(halo);
+        }
+        // Debris: needles thrown out in a hemisphere opening away from the player, slowed by the air, falling a little.
+        for (int i = 0; i < s.burstDebris; ++i) {
+            std::uint32_t const ii = static_cast<std::uint32_t>(i) + 130000u;
+            float const life = 0.30f + 0.40f * Hash(ii, 70);
+            if (t > life) {
+                continue;
+            }
+            float const theta = 1.35f * std::sqrt(Hash(ii, 71));   // up to about 77 degrees off the axis
+            float const phi = 2.0f * kPi * Hash(ii, 72);
+            XrVector3f dir = Add(Mul(away, std::cos(theta)), Mul(Side(dash, phi), std::sin(theta)));
+            dir = Add(dir, Mul(kUp, 0.25f));
+            dir = Mul(dir, 1.0f / std::max(1e-4f, Length(dir)));
+            float const v0 = 7.0f + 10.0f * Hash(ii, 73);
+            float const drag = 4.0f;
+            auto at = [&](float tt) {
+                float const travel = v0 * (1.0f - std::exp(-drag * tt)) / drag;
+                return Sub(Add(c, Mul(dir, travel)), Mul(kUp, 2.0f * tt * tt));
+            };
+            Sprite sp;
+            sp.kind = SpriteKind::Shard;
+            sp.pos = at(t);
+            sp.size = s.shardSize * (1.0f + 0.8f * Hash(ii, 74));
+            Streak(sp, sp.pos, at(t + dt), dt);
+            float const age = t / life;
+            sp.colour = Scaled(Heat(s, 0.98f - 0.45f * age), 1.0f, Ss(0.0f, 0.02f, t) * (1.0f - Ss(0.6f, 1.0f, age)));
+            sp.seed = Hash(ii, 75);
+            out.sprites.push_back(sp);
+        }
+        // Smoke billowing out the same way, slower, growing and eaten by noise.
+        for (int j = 0; j < s.burstSmoke; ++j) {
+            std::uint32_t const jj = static_cast<std::uint32_t>(j) + 140000u;
+            float const life = 0.65f + 0.40f * Hash(jj, 76);
+            if (t > life) {
+                continue;
+            }
+            float const theta = 1.45f * std::sqrt(Hash(jj, 77));
+            float const phi = 2.0f * kPi * Hash(jj, 78);
+            XrVector3f dir = Add(Mul(away, std::cos(theta)), Mul(Side(dash, phi), std::sin(theta)));
+            dir = Mul(dir, 1.0f / std::max(1e-4f, Length(dir)));
+            float const v0 = 2.0f + 2.5f * Hash(jj, 79);
+            float const drag = 3.0f;
+            float const travel = v0 * (1.0f - std::exp(-drag * t)) / drag;
+            float const age = t / life;
+            Sprite sp;
+            sp.kind = SpriteKind::Wisp;
+            sp.pos = Add(Add(c, Mul(dir, travel)), Mul(kUp, 0.25f * t));
+            sp.velocity = Mul(dir, v0 * std::exp(-drag * t));
+            sp.stretch = 1.3f;
+            sp.size = (0.25f + 0.85f * age) * (0.7f + 0.6f * Hash(jj, 80));
+            sp.life = age;
+            sp.seed = Hash(jj, 81);
+            sp.heat = 0.85f * (1.0f - age) + 0.05f;
+            sp.colour = {1.0f, 1.0f, 1.0f, Ss(0.0f, 0.04f, t) * (1.0f - Ss(0.55f, 1.0f, age))};
+            sp.distort = 0.45f;
+            out.sprites.push_back(sp);
+        }
+        // Shimmer where it went off.
+        for (int k = 0; k < 8; ++k) {
             std::uint32_t const kk = static_cast<std::uint32_t>(k) + 95000u;
             float const a = 2.0f * kPi * Hash(kk, 64);
-            float const d = 0.3f + 1.2f * Hash(kk, 65);
+            float const d = 0.2f + 0.9f * Hash(kk, 65);
             Sprite sp;
             sp.kind = SpriteKind::Haze;
-            sp.pos = Add(Add(in.b, Mul(kUp, 0.3f + 1.2f * Hash(kk, 66))),
-                         Add(Mul(dash.side, std::cos(a) * d), Mul(dash.forward, std::sin(a) * d)));
-            sp.size = 0.6f + 0.4f * Hash(kk, 67);
+            sp.pos = Add(Add(c, Mul(kUp, (Hash(kk, 66) - 0.5f) * 1.0f)), Add(Mul(dash.side, std::cos(a) * d), Mul(away, std::sin(a) * d)));
+            sp.size = 0.7f + 0.5f * Hash(kk, 67);
             sp.seed = Hash(kk, 68);
-            sp.life = Clamp01((r - 0.58f) / 0.62f);
-            sp.distort = 0.7f * Ss(0.58f, 0.62f, r) * (1.0f - Ss(0.70f, 1.20f, r));
+            sp.life = Clamp01(t / 0.8f);
+            sp.distort = 0.9f * Ss(0.0f, 0.03f, t) * (1.0f - Ss(0.15f, 0.8f, t));
             sp.colour = {0.0f, 0.0f, 0.0f, 1.0f};
             out.sprites.push_back(sp);
         }
+        // The shock front: the expanding sphere's outline as the player sees it (a ring facing them).
+        {
+            float const k = Ss(0.0f, 0.35f, t);
+            Wave w;
+            w.centre = c;
+            w.normal = Mul(away, -1.0f);
+            w.radius = 0.2f + s.burstRadiusM * std::sqrt(k);
+            w.width = 0.55f;
+            w.distort = 1.0f - Ss(0.05f, 0.45f, t);
+            w.glow = 0.06f * (1.0f - Ss(0.0f, 0.25f, t));
+            AddWave(out, w);
+        }
+        // Along the floor under it.
+        {
+            float const k = Ss(0.0f, 0.5f, t);
+            Wave w;
+            w.centre = {c.x, in.b.y + 0.02f, c.z};
+            w.normal = kUp;
+            w.radius = 0.3f + 4.5f * k;
+            w.width = 0.6f;
+            w.distort = 1.0f - Ss(0.1f, 0.5f, t);
+            w.glow = 0.08f * (1.0f - Ss(0.0f, 0.4f, t));
+            AddWave(out, w);
+        }
+        AddLight(out, c, s.bright, s.impactLight * Ss(0.0f, 0.02f, t) * (1.0f - Ss(0.02f, 0.45f, t)), 7.0f);
     }
 
     // The pressure waves.
@@ -509,17 +623,6 @@ void Evaluate(Input const& in, Settings const& s, Frame& out) {
         w.width = 0.5f;
         w.distort = (1.0f - k) * Ss(0.30f, 0.32f, r);
         w.glow = 0.03f * (1.0f - k) * Ss(0.30f, 0.32f, r);
-        AddWave(out, w);
-    }
-    if (r >= 0.60f && r <= 1.05f) {  // the landing's shockwave on the floor
-        float const k = Ss(0.60f, 1.05f, r);
-        Wave w;
-        w.centre = Add(in.b, Mul(kUp, 0.02f));
-        w.normal = kUp;
-        w.radius = 0.4f + 5.0f * k;
-        w.width = 0.6f;
-        w.distort = (1.0f - k) * Ss(0.60f, 0.63f, r);
-        w.glow = 0.10f * (1.0f - k) * Ss(0.60f, 0.63f, r);
         AddWave(out, w);
     }
     if (r >= kTeleport && r <= 0.95f) {  // around the player as the body re-forms

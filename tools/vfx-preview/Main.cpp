@@ -15,6 +15,7 @@
 #include <objbase.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -133,7 +134,7 @@ bool MakeRoom(ID3D11Device* device, float distance, Room& room) {
     Box(v, {-2.0f, 0.0f, -distance * 0.25f - 0.4f}, {-1.2f, 0.8f, -distance * 0.25f + 0.4f}, crate);  // crates along it
     Box(v, {1.4f, 0.0f, -distance * 0.80f - 0.5f}, {2.4f, 1.0f, -distance * 0.80f + 0.5f}, crate);
     Box(v, {-2.6f, 0.0f, -distance * 0.90f - 0.45f}, {-1.7f, 0.9f, -distance * 0.90f + 0.45f}, crate);
-    Box(v, {-0.35f, 0.0f, -distance - 3.2f}, {0.35f, 1.8f, -distance - 2.5f}, target);         // the target, 2.5 m beyond B
+    Box(v, {-0.35f, 0.0f, -distance - 1.95f}, {0.35f, 1.8f, -distance - 1.25f}, target);       // the target, 1.6 m beyond B
     room.count = static_cast<UINT>(v.size());
     D3D11_BUFFER_DESC bd{};
     bd.ByteWidth = static_cast<UINT>(v.size() * sizeof(RoomVertex));
@@ -333,9 +334,12 @@ int main(int argc, char** argv) {
         return 1;
     }
     vfx::Settings const settings;
-    vfx::Timing const timing;
+    vfx::Timing timing;
+    timing.impactDelay = 1.1f + 0.7f * std::min(1.0f, distance / 40.0f);  // the game's rule: later for a longer dash
     XrVector3f const a{0.0f, 0.0f, 0.0f}, b{0.0f, 0.0f, -distance};
-    float const times[] = {0.20f, 0.36f, 0.44f, 0.50f, 0.56f, 0.62f, 0.68f, 0.74f, 0.82f, 0.92f, 1.20f};
+    float const impact = vfx::ImpactTime(timing);
+    float const times[] = {0.20f, 0.36f, 0.48f, 0.56f, 0.64f, 0.74f, impact - 0.05f, impact + 0.03f, impact + 0.10f, impact + 0.22f,
+                           impact + 0.45f};
     int const n = static_cast<int>(sizeof(times) / sizeof(times[0]));
     struct View {
         char const* name;
@@ -403,7 +407,7 @@ int main(int argc, char** argv) {
         }
     }
     for (View const& view : views) {
-        for (float r : {0.36f, 0.48f, 0.60f, 0.66f, 0.76f, 0.86f}) {
+        for (float r : {0.36f, 0.48f, 0.60f, impact + 0.03f, impact + 0.10f, impact + 0.25f}) {
             std::size_t sprites = 0;
             std::vector<std::uint32_t> const pixels = shoot(view, r, big, sprites);
             char name[64];

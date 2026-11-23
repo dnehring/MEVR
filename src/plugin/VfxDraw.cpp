@@ -33,8 +33,6 @@ cbuffer Frame : register(b0) {
     float4 palBiotic;
     float4 palDeep;
     float4 palSmoke;
-    float4 ring;          // xyz the centre, w the radius
-    float4 ringInfo;      // x opacity
     float4 waveCentre[4]; // xyz, w radius
     float4 waveNormal[4]; // xyz, w width
     float4 waveInfo[4];   // x distort, y glow
@@ -399,38 +397,6 @@ Out2 WavePS(WaveOut i) {
     return o;
 }
 
-// ---- The landing ring on the floor: a band of flickering energy -------------------------------------------------------------
-struct RingOut {
-    float4 pos : SV_Position;
-    float2 local : TEXCOORD0;
-    float depth : TEXCOORD1;
-};
-
-RingOut RingVS(uint id : SV_VertexID) {
-    RingOut o;
-    float2 c = kCorners[id % 6] * 1.25;
-    float3 w = ring.xyz + float3(c.x, 0.0, c.y) * ring.w;
-    float3 vp = mul(view, float4(w, 1.0)).xyz;
-    o.pos = mul(proj, float4(vp, 1.0));
-    o.local = c;
-    o.depth = -vp.z;
-    return o;
-}
-
-Out2 RingPS(RingOut i) {
-    Out2 o;
-    o.offset = 0;
-    float d = length(i.local);
-    float ang = atan2(i.local.y, i.local.x);
-    float n = noiseTex.SampleLevel(linearWrap, float2(ang / TAU * 3.0, d * 0.5 - params.x * 0.8), 0).r;
-    float x = (d - 0.92) / 0.06;
-    float band = exp(-x * x) * (0.55 + 0.9 * n);
-    float inner = 0.10 * saturate(1.0 - d) * n;
-    float f = ringInfo.x * DepthTest(i.pos.xy, i.depth, 0.15) * NearEyeFade(i.depth);
-    o.light = float4((Heat(0.70 + 0.2 * band) * (band + inner)) * f, 0.0);
-    return o;
-}
-
 )"
 R"(// ---- Full-screen passes: the bloom and the composite ---------------------------------------------------------------------------
 struct FullOut {
@@ -549,8 +515,6 @@ struct Constants {
     float palBiotic[4];
     float palDeep[4];
     float palSmoke[4];
-    float ring[4];
-    float ringInfo[4];
     float waveCentre[4][4];
     float waveNormal[4][4];
     float waveInfo[4][4];
@@ -724,7 +688,7 @@ struct EntryPoint {
     char const* target;
 };
 constexpr EntryPoint kEntries[Shaders::kCount] = {{"SpriteVS", "vs_5_0"}, {"SpritePS", "ps_5_0"}, {"TrailVS", "vs_5_0"}, {"TrailPS", "ps_5_0"},
-    {"ShellVS", "vs_5_0"}, {"ShellPS", "ps_5_0"}, {"WaveVS", "vs_5_0"}, {"WavePS", "ps_5_0"}, {"RingVS", "vs_5_0"}, {"RingPS", "ps_5_0"},
+    {"ShellVS", "vs_5_0"}, {"ShellPS", "ps_5_0"}, {"WaveVS", "vs_5_0"}, {"WavePS", "ps_5_0"},
     {"FullVS", "vs_5_0"}, {"DownPS", "ps_5_0"}, {"UpPS", "ps_5_0"}, {"CompositePS", "ps_5_0"}, {"AddPS", "ps_5_0"}};
 }  // namespace
 
@@ -774,8 +738,8 @@ bool Renderer::Init(ID3D11Device* device, Shaders const& shaders, std::string* e
                            out.ReleaseAndGetAddressOf()), entries[i].name);
     };
     if (!vs(0, spriteVs_) || !ps(1, spritePs_) || !vs(2, trailVs_) || !ps(3, trailPs_) || !vs(4, shellVs_) || !ps(5, shellPs_) ||
-        !vs(6, waveVs_) || !ps(7, wavePs_) || !vs(8, ringVs_) || !ps(9, ringPs_) || !vs(10, fullVs_) || !ps(11, downPs_) ||
-        !ps(12, upPs_) || !ps(13, compositePs_) || !ps(14, addPs_)) {
+        !vs(6, waveVs_) || !ps(7, wavePs_) || !vs(8, fullVs_) || !ps(9, downPs_) || !ps(10, upPs_) || !ps(11, compositePs_) ||
+        !ps(12, addPs_)) {
         return false;
     }
     D3D11_INPUT_ELEMENT_DESC const layout[] = {
@@ -1017,8 +981,6 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
     SetColour(c.palBiotic, settings.biotic);
     SetColour(c.palDeep, settings.deep);
     SetColour(c.palSmoke, settings.smoke);
-    Set4(c.ring, frame.ring.centre.x, frame.ring.centre.y, frame.ring.centre.z, frame.ring.radius);
-    Set4(c.ringInfo, frame.ring.opacity, 0.0f, 0.0f, 0.0f);
     int const waves = std::clamp(frame.waveCount, 0, vr::vfx::kMaxWaves);
     for (int k = 0; k < waves; ++k) {
         vr::vfx::Wave const& w = frame.waves[static_cast<std::size_t>(k)];
@@ -1152,11 +1114,6 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
         context->VSSetShader(waveVs_.Get(), nullptr, 0);
         context->PSSetShader(wavePs_.Get(), nullptr, 0);
         context->Draw(static_cast<UINT>(waves * 6), 0);
-    }
-    if (frame.ring.visible && frame.ring.opacity > 0.0f) {
-        context->VSSetShader(ringVs_.Get(), nullptr, 0);
-        context->PSSetShader(ringPs_.Get(), nullptr, 0);
-        context->Draw(6, 0);
     }
     if (haveTrails) {
         context->VSSetShader(trailVs_.Get(), nullptr, 0);

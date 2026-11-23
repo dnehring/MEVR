@@ -16,8 +16,8 @@
 //
 // How a frame is drawn (research/86 section 9.6):
 //   1. Into an effect buffer of its own (RGBA16F, linear light with no upper limit; alpha what it hides of the scene) and a
-//      distortion buffer (RG16F, how far each pixel's picture moves): the arrowhead's lens, the pressure waves, the landing
-//      ring, the motes, needles, wisps and shimmer, the ribbons. Each fragment is tested against the eye's linear depth
+//      distortion buffer (RG16F, how far each pixel's picture moves): the arrowhead's lens, the pressure waves and shock
+//      fronts, the motes, needles, wisps and shimmer, the ribbons. Each fragment is tested against the eye's linear depth
 //      (occlusion and soft edges), and fades out within 0.7 m of the eyes.
 //   2. A bloom of the effect buffer (five levels down, then up).
 //   3. The composite, over every pixel of the viewport: the scene's picture moved by the distortion (its colours split a
@@ -57,7 +57,7 @@ struct Look {
 // The renderer's shaders compiled from their HLSL (D3DCompile: about 0.3 s for all, on any thread, no device). The host compiles
 // them on a worker thread at its first stereo frame so the first effect never stalls the render thread (2026-11-23: 280 ms).
 struct Shaders {
-    static constexpr int kCount = 15;
+    static constexpr int kCount = 13;
     Microsoft::WRL::ComPtr<ID3DBlob> blobs[kCount];
 };
 bool CompileShaders(Shaders& out, std::string* error);
@@ -91,8 +91,8 @@ private:
     void SetPass(ID3D11DeviceContext* context, Level const& source, Level const& dest, float radius);
 
     Microsoft::WRL::ComPtr<ID3D11Device> device_;
-    Microsoft::WRL::ComPtr<ID3D11VertexShader> spriteVs_, trailVs_, shellVs_, waveVs_, ringVs_, fullVs_;
-    Microsoft::WRL::ComPtr<ID3D11PixelShader> spritePs_, trailPs_, shellPs_, wavePs_, ringPs_, downPs_, upPs_, compositePs_, addPs_;
+    Microsoft::WRL::ComPtr<ID3D11VertexShader> spriteVs_, trailVs_, shellVs_, waveVs_, fullVs_;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> spritePs_, trailPs_, shellPs_, wavePs_, downPs_, upPs_, compositePs_, addPs_;
     Microsoft::WRL::ComPtr<ID3D11InputLayout> shellLayout_;
     Microsoft::WRL::ComPtr<ID3D11Buffer> constants_, pass_;
     Microsoft::WRL::ComPtr<ID3D11Buffer> sprites_, trails_;

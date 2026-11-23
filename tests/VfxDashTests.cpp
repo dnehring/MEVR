@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The Biotic Charge dash kit (core/vr/VfxDash, research/86 section 9): its clock on the game's delays, a stream that leaves the
-// body and runs along the dash to B, the arrowhead leading it and landing at B, the re-form from behind, the landing ring only
-// after the arrowhead lands, a clean end, and the arrowhead's mesh. The checks follow Resonance Blast's own gate (the owner's
+// body and runs along the dash to B, the arrowhead leading it and gone as it lands, the re-form from behind, the impact's burst only
+// at the game's impact, a clean end, and the arrowhead's mesh. The checks follow Resonance Blast's own gate (the owner's
 // pipeline, docs/ai-vfx-unreal-state.md section 11: travel, shard-direction, arrow-lead, reform-direction, clean-end).
 
 #include "core/vr/VfxDash.hpp"
@@ -98,7 +98,7 @@ void TestStream() {
     vfx::Input before = Dash(0.0f);
     before.gameSeconds = -0.1f;
     vfx::Evaluate(before, s, f);
-    CHECK(f.sprites.empty() && !f.shell.visible && !f.ring.visible && !f.done);
+    CHECK(f.sprites.empty() && !f.shell.visible && !f.done);
     // The charge: sparks on the body only.
     vfx::Evaluate(Dash(0.20f), s, f);
     CHECK(!Of(f, vfx::SpriteKind::Spark).empty() && Of(f, vfx::SpriteKind::Shard).empty());
@@ -137,7 +137,7 @@ void TestStream() {
     CHECK(n > 50 && sum / static_cast<float>(n) > 0.7f);
 }
 
-void TestArrowheadAndRing() {
+void TestArrowheadAndBurst() {
     vfx::Settings const s;
     vfx::Frame f;
     // In flight it leads the stream's front.
@@ -153,27 +153,55 @@ void TestArrowheadAndRing() {
     // It starts ahead of the eyes, never around the head.
     vfx::Evaluate(Dash(0.345f), s, f);
     CHECK(Along(f.shell.tip) - vfx::ShellDepth(vfx::kShells, s.shellLength) >= s.shellAheadM - 1e-3f);
-    // The ring: not before the arrowhead lands, then at B, gone after the re-form.
-    vfx::Evaluate(Dash(0.44f), s, f);
-    CHECK(!f.ring.visible);
-    vfx::Evaluate(Dash(0.62f), s, f);
-    CHECK(f.ring.visible && f.ring.opacity > 0.5f && Close(Along(f.ring.centre), 12.0f));
-    vfx::Evaluate(Dash(0.90f), s, f);
-    CHECK(!f.ring.visible);
+    // Gone as it arrives: the arrival is the burst's.
+    vfx::Evaluate(Dash(0.68f), s, f);
+    CHECK(!f.shell.visible);
+    // The burst at the game's impact (ImpactDelay after its teleport), on the target's near side (here none: 1.6 m past B, chest high, less 0.6 m):
+    // nothing of it before, then debris thrown away from the player, a shock front facing them, the room lit.
+    float const impact = vfx::ImpactTime(kTiming);
+    CHECK(Close(impact, vfx::kTeleport + (kTiming.impactDelay - kTiming.teleportDelay), 1e-4f));
+    vfx::Evaluate(Dash(impact - 0.02f), s, f);
+    for (int k = 0; k < f.lightCount; ++k) {
+        CHECK(Length(Sub(f.lights[static_cast<std::size_t>(k)].pos, f.impactAt)) > 0.5f);
+    }
+    CHECK(Close(Along(f.impactAt), 13.0f, 0.01f) && Close(f.impactAt.y, 1.0f, 0.01f));
+    vfx::Evaluate(Dash(impact + 0.12f), s, f);
+    std::vector<vfx::Sprite> debris;
+    for (vfx::Sprite const& sp : Of(f, vfx::SpriteKind::Shard)) {
+        if (Length(Sub(sp.pos, f.impactAt)) < 4.0f) debris.push_back(sp);
+    }
+    CHECK(debris.size() > 50);
+    float away = 0.0f;
+    for (vfx::Sprite const& sp : debris) away += Along(sp.pos) - Along(f.impactAt);
+    CHECK(away / static_cast<float>(debris.size()) > 0.2f);  // it opens away from the player
+    bool front = false, lit = false;
+    for (int k = 0; k < f.waveCount; ++k) {
+        vfx::Wave const& w = f.waves[static_cast<std::size_t>(k)];
+        front |= Length(Sub(w.centre, f.impactAt)) < 0.01f && w.normal.z > 0.99f && w.distort > 0.0f;  // facing the player (+Z)
+    }
+    for (int k = 0; k < f.lightCount; ++k) {
+        lit |= Length(Sub(f.lights[static_cast<std::size_t>(k)].pos, f.impactAt)) < 0.01f && f.lights[static_cast<std::size_t>(k)].colour.b > 1.0f;
+    }
+    CHECK(front && lit && !Of(f, vfx::SpriteKind::Wisp).empty());
+    // A longer dash hits later (the game's ImpactDelay grows with the distance), and the kit ends after its burst.
+    vfx::Timing late = kTiming;
+    late.impactDelay = 1.8f;
+    CHECK(vfx::ImpactTime(late) > impact + 0.6f && vfx::EndTime(late) > vfx::ImpactTime(late) + 0.9f);
+    CHECK(Close(vfx::ResonanceTime(vfx::EndGameSeconds(late), late), vfx::EndTime(late), 1e-3f));
 }
 
 void TestTeleportAndReform() {
     vfx::Settings const s;
     vfx::Frame f;
-    // After the teleport the mod's A and B jump back by the dash in tracking space (the player now stands at B): the arrowhead
-    // stays at the same place in the world (at B, under the player).
+    // After the teleport the mod's A and B jump back by the dash in tracking space (the player now stands at B): what the kit
+    // places in the world stays put (the impact's place, 1.0 m past B).
     vfx::Input moved = Dash(0.74f);
     for (XrVector3f* p : {&moved.a, &moved.b, &moved.eyes, &moved.body.head, &moved.body.leftShoulder, &moved.body.leftElbow,
                           &moved.body.leftWrist, &moved.body.rightShoulder, &moved.body.rightElbow, &moved.body.rightWrist}) {
         p->z += 12.0f;
     }
     vfx::Evaluate(moved, s, f);
-    CHECK(f.shell.visible && std::fabs(f.shell.tip.z - moved.b.z) < 0.12f * 12.0f);
+    CHECK(!f.shell.visible && Close(f.impactAt.z, moved.b.z - 1.0f, 0.01f));
     // The re-form converges from behind onto the body.
     std::vector<vfx::Sprite> const reform = Of(f, vfx::SpriteKind::Reform);
     CHECK(reform.size() > 20);
@@ -187,8 +215,8 @@ void TestTeleportAndReform() {
     vfx::Evaluate(Dash(0.90f), s, f);
     CHECK(Of(f, vfx::SpriteKind::Shard).empty());
     // A clean end.
-    vfx::Evaluate(Dash(1.81f), s, f);
-    CHECK(f.done && f.sprites.empty() && !f.shell.visible && !f.ring.visible);
+    vfx::Evaluate(Dash(vfx::EndTime(kTiming) + 0.01f), s, f);
+    CHECK(f.done && f.sprites.empty() && !f.shell.visible);
     vfx::Evaluate(Dash(1.70f), s, f);
     CHECK(Of(f, vfx::SpriteKind::Reform).empty() && !f.shell.visible);
 }
@@ -233,24 +261,20 @@ void TestLookParts() {
         across |= w.normal.z < -0.99f && Along(w.centre) > 0.5f && w.centre.y > 1.0f;
     }
     CHECK(floorAtA && across);
-    // The landing: a shockwave and a flash at B.
-    vfx::Evaluate(Dash(0.66f), s, f);
-    bool waveAtB = false, flashAtB = false;
+    // The impact: a ring along the floor under the target as well as its shock front.
+    vfx::Evaluate(Dash(vfx::ImpactTime(kTiming) + 0.1f), s, f);
+    bool floorAtTarget = false;
     for (int k = 0; k < f.waveCount; ++k) {
         vfx::Wave const& w = f.waves[static_cast<std::size_t>(k)];
-        waveAtB |= Close(Along(w.centre), 12.0f, 0.05f) && w.normal.y > 0.99f;
+        floorAtTarget |= Close(Along(w.centre), 13.0f, 0.05f) && w.normal.y > 0.99f && w.centre.y < 0.1f;
     }
-    for (int k = 0; k < f.lightCount; ++k) {
-        vfx::Light const& l = f.lights[static_cast<std::size_t>(k)];
-        flashAtB |= Close(Along(l.pos), 12.0f, 0.05f) && l.colour.b > 1.0f;
-    }
-    CHECK(waveAtB && flashAtB);
+    CHECK(floorAtTarget);
     CHECK(f.lightCount <= vfx::kMaxLights && f.waveCount <= vfx::kMaxWaves);
     // The palette runs from smoke to white-hot.
     vfx::Colour const cold = vfx::Heat(s, 0.0f), hot = vfx::Heat(s, 1.0f);
     CHECK(cold.b < 0.1f && hot.r > 2.0f && hot.b > hot.r);
     // A clean end: nothing lit, nothing rippling.
-    vfx::Evaluate(Dash(1.81f), s, f);
+    vfx::Evaluate(Dash(vfx::EndTime(kTiming) + 0.01f), s, f);
     CHECK(f.trails.empty() && f.lightCount == 0 && f.waveCount == 0);
 }
 
@@ -292,7 +316,7 @@ void TestShellMesh() {
 int RunVfxDashTests() {
     TestClock();
     TestStream();
-    TestArrowheadAndRing();
+    TestArrowheadAndBurst();
     TestTeleportAndReform();
     TestLookParts();
     TestNoBody();

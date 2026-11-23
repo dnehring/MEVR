@@ -17,17 +17,24 @@
 // Unit-tested in tests/VfxDashTests.cpp.
 namespace mevr::vr::vfx {
 
-// The game's two delays (SFXPowerScript_BioticCharge / SFXPowerCustomAction_BioticCharge): the departure starts, the pawn is moved.
+// The game's delays (SFXPowerScript_BioticCharge / SFXPowerCustomAction_BioticCharge): the departure starts, the pawn is moved
+// (and hidden), the hit lands (the pawn shown again, the game's own blast at the target).
 struct Timing {
     float startDelay = 0.5f;      // TeleportStartDelay
     float teleportDelay = 0.8667f;  // TeleportDelay
+    float impactDelay = 1.1f;     // ImpactDelay: 1.1 to 1.8 s by the distance (ME2: over 40 m)
 };
 
 // Resonance's clock from the game's: the charge [0, startDelay] onto Resonance's [0, 0.30], the flight [startDelay,
 // teleportDelay] onto [0.30, 0.70], then real seconds after the teleport. Negative before the cast.
 float ResonanceTime(float gameSeconds, Timing const& timing);
 inline constexpr float kTeleport = 0.70f;  // Resonance's teleport (its T_ARRIVE)
-inline constexpr float kEnd = 1.80f;       // nothing draws after this (Resonance time)
+inline constexpr float kEnd = 1.80f;       // nothing draws after this (Resonance time), or after the impact's burst if later
+// The hit, on Resonance's clock (the game's ImpactDelay after its teleport), and the kit's end (the burst done).
+float ImpactTime(Timing const& timing);
+float EndTime(Timing const& timing);
+// The kit's end on the game's clock (seconds since the cast).
+float EndGameSeconds(Timing const& timing);
 
 // The player's drawn body this frame (tracking space). Without it (the arms not drawn first person) the head stands in: a
 // column under the eyes.
@@ -47,6 +54,9 @@ struct Input {
     XrVector3f b{};
     XrVector3f eyes{};         // the eyes now (the body's stand-in, and where the arrowhead starts ahead of)
     Body body;
+    // What the charge hits (its centre, tracking space): the impact's burst is there. Without it, 1.6 m past B at chest height.
+    XrVector3f target{};
+    bool haveTarget = false;
 };
 
 struct Colour {
@@ -84,7 +94,12 @@ struct Settings {
     // The lights the effect throws on the room (Frame::lights), as multiples of `bright`.
     float handLight = 1.2f;
     float streamLight = 2.4f;
-    float landingLight = 4.0f;
+    float impactLight = 4.0f;
+    // The impact's burst at the target (a partial explosion, opening away from the player): its flying debris, its smoke and
+    // how far its shock front runs.
+    int burstDebris = 170;
+    int burstSmoke = 34;
+    float burstRadiusM = 2.6f;
 };
 
 // The palette at a heat in [0, 1] (alpha 1).
@@ -146,25 +161,17 @@ struct Shell {
     float warp = 0.0f;  // how strongly it bends what is behind it, 0..1
 };
 
-// The landing ring on the floor at B: seen once the arrowhead lands, gone as the body re-forms.
-struct Ring {
-    bool visible = false;
-    XrVector3f centre{};
-    float radius = 0.0f;
-    float opacity = 0.0f;
-};
-
 struct Frame {
     float resonanceT = 0.0f;
     std::vector<Sprite> sprites;
     std::vector<Trail> trails;
     Shell shell;
-    Ring ring;
+    XrVector3f impactAt{};      // where the burst is (also when it isn't drawn yet): 0.6 m short of the target, toward the player
     std::array<Light, kMaxLights> lights{};
     int lightCount = 0;
     std::array<Wave, kMaxWaves> waves{};
     int waveCount = 0;
-    bool done = false;  // past kEnd: nothing more to draw
+    bool done = false;  // past EndTime: nothing more to draw
 };
 
 void Evaluate(Input const& in, Settings const& settings, Frame& out);
@@ -177,12 +184,15 @@ struct DashEvent {
     std::uint32_t serial = 0;        // + 1 per cast
     std::uint8_t active = 0;         // 0: nothing to draw (the dash ended or was cancelled)
     std::uint8_t bodyValid = 0;      // the arm bones below were read
-    std::uint8_t padding[2] = {};
+    std::uint8_t haveTarget = 0;     // `target` below was read
+    std::uint8_t padding = 0;
     float gameSeconds = 0.0f;        // since the cast, on the caster's own clock (the game runs the charge's timers on it)
     float startDelay = 0.5f;         // the game's TeleportStartDelay ...
-    float teleportDelay = 0.8667f;   // ... and TeleportDelay
+    float teleportDelay = 0.8667f;   // ... TeleportDelay ...
+    float impactDelay = 1.1f;        // ... and ImpactDelay
     XrVector3f a{};                  // the floor under the caster where the dash starts ...
     XrVector3f b{};                  // ... and where it lands
+    XrVector3f target{};             // what it hits (its centre)
     XrVector3f head{}, leftShoulder{}, leftElbow{}, leftWrist{}, rightShoulder{}, rightElbow{}, rightWrist{};
 };
 // The kit's input from an event `ahead` seconds after it was sent, with the eyes at `eyes` (the host's).
