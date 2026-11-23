@@ -390,16 +390,17 @@ research/55 section 9).
 
 ### 7.5 Open questions for the owner
 
-1. **The route:** C led by B (our renderer for the player's hand, body and dash; the games' own or native for the
-   world), or all native (A)?
-2. **Replace or add:** where ours draws, should the game's own part go (its `CE_` or appearance slot set to none,
-   journalled), or should ours add to it?
-3. **Licence for your own assets in this public repository** (MIT like the cockpit models?), and whether to ask VRhinoFX
-   for permission for any pack effect.
-4. **Art direction:** Mass Effect's own look (blue-violet biotics with distortion, orange omni-tool tech), Pneuma's
-   "distortion, not bloom", or a blend; and how loud an effect may be at the face (body shells).
-5. **The first effects to build:** one per shape, starting where VR lacks most. Suggested: ME1's bolt from the hand (A),
-   Barrier as a shell on the arms (G), Biotic Charge from Resonance Blast (H), Shockwave as a bending ground wave (E).
+1. **The route.** **Answered 2026-11-23: "Both, host-led"** (route C led by B). Our renderer draws the player's hand,
+   body and dash. The games' own effects, or native ones, cover the world. The work is docs/trilogy-plan.md T59.
+2. **Replace or add.** **Answered 2026-11-23: replace.** Where ours draws, the game's own part goes (its `CE_` or
+   appearance slot set to none, journalled, put back on unload). Impacts and fields in the world stay the game's.
+3. **Licence for your own assets in this public repository.** **Answered 2026-11-23: MIT, like the cockpit.** They go on
+   Git LFS and are listed in `NOTICE.md`. Not asked: VRhinoFX permission, so no pack effect is an input.
+4. **Art direction.** **Answered 2026-11-23**, the owner: "I'd do a blend to get a bit more of a modern look, but we do
+   need to stay true to the design language of mass effect". So: Mass Effect's identity (biotics blue-violet with their
+   distortion, tech the omni-tool's orange), drawn with modern technique (Pneuma's bend, soft particles, motion-vector
+   flipbooks).
+5. **The first effect.** **Answered 2026-11-23: the Biotic Charge dash** (ME2, ME3), from the owner's Resonance Blast.
 
 ## 8. If B is chosen: the first prototype, step by step
 

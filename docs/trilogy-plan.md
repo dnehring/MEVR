@@ -1343,6 +1343,36 @@ These unblock the most: almost every other entry gets smaller once they land.
   fighting, the next script event, a save loading), and the half rate is seen in the headset.
 - **Who:** lane CUT1 (2026-11-22).
 
+#### T59 Power VFX: our renderer for what the player casts, the games' own for the world
+- **State:** LE1 design · LE2 design · LE3 design. The census and feasibility are done (research/86); nothing is built.
+- **Lives in:** [research/86](../research/86-powers-and-vfx.md):
+  - the power census (`conversation-scan --power-census`, `tools/power-census.py`);
+  - the ten attack shapes;
+  - the Jupiter's Stone inventory and its licences;
+  - section 8, the prototype's steps.
+
+  To build:
+  - `core/vr/Vfx` (kits, a CPU simulation, emitters: sprite with SubUV, ribbon, beam, mesh, distortion);
+  - `plugin/Vfx` (one shared host module drawing into each eye against `plugin/DepthLayer`'s depth);
+  - a HostServices slot `setVfx` (events from the mod);
+  - the mods' feeds (`game/PowerWheel`'s cast on ME1; the games' own power projectiles on ME2/ME3);
+  - `tools/vfx-import` (baked flipbooks, meshes and curves from UE 5.8).
+- **Why:** the owner, 2026-11-23: "we're going to need to likely build our own VFX for all of the abilities", from their
+  UE 5.8 game Jupiter's Stone where it fits. Then "Both, host-led" for the route.
+- **The owner's answers (2026-11-23, research/86 section 7.5):**
+  - ours replaces the game's part where it draws;
+  - the owner's assets come in as MIT;
+  - a modern blend true to Mass Effect's design language;
+  - **the first effect is the Biotic Charge dash** (ME2, ME3), from the owner's Resonance Blast.
+- **Order:**
+  1. The core with an offline preview of the dash kit.
+  2. The host renderer on the sequels (their depth capture: T56, built, not run).
+  3. ME2's Charge feed, then ME3's.
+  4. ME1's bolt from the hand; the other shapes.
+  5. Native recolours of world effects where the owner asks.
+- **Closes when:** each attack shape has a kit; the Charge's dash shows in both eyes at the right depth, occluded by walls,
+  with the game's own Charge parts replaced; the frame cost is measured. **Who:** this session (2026-11-23).
+
 ### Closed (checks only)
 
 | ledger row | what | state |
