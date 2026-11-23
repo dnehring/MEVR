@@ -6,6 +6,7 @@
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
 #include "core/WriteJournal.hpp"
+#include "core/vr/BioticGestures.hpp"
 #include "core/vr/Controllers.hpp"
 #include "core/vr/FootControls.hpp"
 #include "core/vr/HostView.hpp"
@@ -20,6 +21,9 @@
 #include "game/Player.hpp"
 #include "game/SquadWeapons.hpp"
 #include "game/SupportGrip.hpp"
+#include "game/Throwables.hpp"
+#include "game/Vent.hpp"
+#include "game/Voice.hpp"
 #include "game/Sights.hpp"
 #include "game/Weapon.hpp"
 #include "game/ViewAnchor.hpp"
@@ -162,11 +166,31 @@ constexpr char kBlock[] =
     "; your chest (Barrier, Shield Boost, Immunity, Adrenaline Burst), slapped onto the gun (Marksman, Overkill, Carnage,\n"
     "; Assassination), or raised above your head (Unity). 0: the push casts them too.\n"
 #endif
-    "selfGestures = 1\n";
+    "selfGestures = 1\n"
+    "; biotics 1: the wheel has one Biotics tile in place of the biotic powers below (research/88): with it equipped, each is\n"
+    "; cast by a gesture of the open left hand, no tile to pick: the lift (the hand low, palm up, raised fast), the push (as\n"
+    "; above), the pull (the arm out, the hand yanked back toward you) and the shield (the hand on your chest, the grip\n"
+    "; squeezed). The lock picks the target as for the push. bioticLift, bioticPush, bioticPull and bioticShield say which power\n"
+    "; each casts: auto (this game's own: research/88), none, or a power's label from `mevr powerwheel roster`.\n"
+    "biotics = 0\n"
+    "bioticLift = auto\n"
+    "bioticPush = auto\n"
+    "bioticPull = auto\n"
+    "bioticShield = auto\n";
 
 pw::Settings gSettings;
 pw::LockSettings gLockSettings;
 bool gSelfGestures = true;          // [PowerWheel] selfGestures: the self-cast powers by their gestures, not the push
+namespace bio = vr::biotics;
+bio::Settings gBioSettings;         // [PowerWheel] biotics and the gestures' thresholds (research/88)
+std::array<std::string, bio::kGestures> gBioKeys{"auto", "auto", "auto", "auto"};  // bioticLift ... bioticShield
+#if defined(MEVR_GAME_LE3)
+constexpr bio::Game kBioGame = bio::Game::LE3;
+#elif defined(MEVR_GAME_LE2)
+constexpr bio::Game kBioGame = bio::Game::LE2;
+#else
+constexpr bio::Game kBioGame = bio::Game::LE1;
+#endif
 std::uint64_t gSettingsAtMs = 0;
 std::string gSettingsText;
 bool gTriedAppend = false;
@@ -244,13 +268,39 @@ void RefreshSettings() {
     bool selfGestures = true;
     flag("selfGestures", selfGestures);
     gSelfGestures = selfGestures;
+    bio::Settings b;
+    flag("biotics", b.on);
+    number("bioticLiftLowM", b.liftLowM, 0.0f, 0.8f);
+    number("bioticLiftPalmUp", b.liftPalmUp, 0.0f, 0.95f);
+    number("bioticLiftSpeedMS", b.liftSpeedMS, 0.3f, 5.0f);
+    number("bioticLiftTravelM", b.liftTravelM, 0.05f, 0.6f);
+    number("bioticPullReachM", b.pullReachM, 0.1f, 0.8f);
+    number("bioticPullSpeedMS", b.pullSpeedMS, 0.3f, 6.0f);
+    number("bioticPullTravelM", b.pullTravelM, 0.05f, 0.6f);
+    number("bioticSwitchS", b.switchS, 0.0f, 2.0f);
+    number("bioticShieldRadiusM", b.shieldRadiusM, 0.04f, 0.3f);
+    number("bioticShieldWindowS", b.shieldWindowS, 0.0f, 2.0f);
+    number("bioticCooldownS", b.cooldownS, 0.1f, 5.0f);
+    b.shieldBelowM = pw::SelfCastSettings{}.chestBelowM;  // the self-cast chest's point
+    b.shieldAheadM = pw::SelfCastSettings{}.chestAheadM;
+    std::array<std::string, bio::kGestures> keys{"auto", "auto", "auto", "auto"};
+    for (int g = 0; g < bio::kGestures; ++g) {
+        if (auto const v = ini::Get(loaded.file, "PowerWheel", bio::Key(bio::FromIndex(g))); v && !v->empty()) {
+            keys[static_cast<std::size_t>(g)] = *v;
+        }
+    }
+    gBioSettings = b;
+    gBioKeys = keys;
     gLockSettings = l;
     gSettings = s;
     std::string const lockText = l.on ? std::format("; the lock within {:.0f} deg (kept to {:.0f}), {:.0f} m, the arm {:.2f} m out; a push "
                                                                "of {:.1f} m/s over {:.2f} m casts; automatic lock {}", l.acquireDeg, l.keepDeg, l.rangeM, l.reachM, l.pushSpeedMS, l.pushTravelM,
                                                     l.autoLock ? std::format("within {:.0f} deg of the hand or {:.0f} of the gaze", l.autoHandDeg, l.autoGazeDeg) : std::string("off"))
                                            : std::string("; no lock or push (lock = 0)");
-    if (std::string const text = Describe(s) + lockText; text != gSettingsText) {
+    std::string const bioText = b.on ? std::format("; biotics by gesture (lift {}, push {}, pull {}, shield {})", keys[0], keys[1],
+                                           keys[2], keys[3])
+                                     : std::string("; no Biotics tile (biotics = 0)");
+    if (std::string const text = Describe(s) + lockText + bioText; text != gSettingsText) {
         gSettingsText = text;
         log::Info("power wheel: settings: {}", text);
     }
@@ -506,6 +556,83 @@ std::string MappedPower(ue3::Object* controller) {
 #endif
 }
 
+// ---- Biotics by gesture (research/88): the Biotics tile and its powers ------------------------------------------------------
+// With [PowerWheel] biotics = 1 the wheel shows one Biotics tile in place of the biotic powers the four gestures cast (the
+// others keep their tiles); equipped, the lift, the push, the pull and the shield cast their powers (TickBiotics). The game's
+// own mapped power (ME1) or our selection (the sequels) holds the push's power meanwhile, so the game's own controls and HUD
+// show a real power; another power mapped by any route ends the mode.
+constexpr char kBioticsLabel[] = "__MEVR_BIOTICS__";
+pw::PowerInfo const gBioticsInfo{kBioticsLabel, "Biotics", 0, 1, pw::Aim::Target};
+bool gBiotics = false;                  // the Biotics tile is equipped
+std::string gBioMapped;                 // the game's mapped power it set (a different one ends the mode)
+ue3::Object* gBioPawn = nullptr;        // the pawn it was equipped for (a new one: equipped again)
+std::array<std::optional<Power>, bio::kGestures> gBioPowers;  // Lift, Push, Pull, Shield; read every 0.1 s
+double gBioReadAt = -1e9;
+bio::State gBioState;
+bio::Gesture gConsoleBiotic = bio::Gesture::None;  // `mevr powerwheel biotic <gesture>` (tests): that gesture now
+std::array<std::uint64_t, bio::kGestures> gBioCasts{}, gBioRefused{};
+std::string gBioLast = "none";
+
+bool IsBiotics(Power const& power) {
+    return power.label == kBioticsLabel;
+}
+
+// The player's powers the four gestures cast (Lift, Push, Pull, Shield), out of a roster (No power and the tile left out).
+std::array<std::optional<Power>, bio::kGestures> AssignBiotics(std::vector<Power> const& roster) {
+    std::vector<std::string> labels;
+    std::vector<Power const*> powers;
+    for (Power const& p : roster) {
+        if (p.info == nullptr || pw::IsNoPower(p.label.c_str()) || IsBiotics(p) || p.enabledCount == 0) continue;
+        labels.push_back(p.label);
+        powers.push_back(&p);
+    }
+    bio::Assignment const a = bio::ResolveAll(gBioKeys, kBioGame, labels);
+    std::array<std::optional<Power>, bio::kGestures> out;
+    for (int g = 0; g < bio::kGestures; ++g) {
+        int const i = a.index[static_cast<std::size_t>(g)];
+        if (i >= 0) out[static_cast<std::size_t>(g)] = *powers[static_cast<std::size_t>(i)];
+    }
+    return out;
+}
+
+std::string DescribeBiotics(std::array<std::optional<Power>, bio::kGestures> const& powers) {
+    std::string out;
+    for (int g = 0; g < bio::kGestures; ++g) {
+        auto const& p = powers[static_cast<std::size_t>(g)];
+        out += std::format("{}{} {}", out.empty() ? "" : ", ", bio::Name(bio::FromIndex(g)),
+            p ? std::format("{} ({})", p->info->name, p->label) : std::string("nothing"));
+    }
+    return out;
+}
+
+// The wheel's roster with the Biotics tile first in place of the powers it casts (nothing changes without one assigned).
+void FoldBiotics(std::vector<Power>& full) {
+    if (!gBioSettings.on || full.empty()) return;
+    auto const assigned = AssignBiotics(full);
+    Power tile;
+    tile.info = &gBioticsInfo;
+    tile.label = kBioticsLabel;
+    tile.enabled = false;
+    tile.enabledCount = 1;
+    tile.cooldown = 1.0f;
+    bool any = false;
+    for (auto const& a : assigned) {
+        if (!a) continue;
+        any = true;
+        tile.enabled = tile.enabled || a->enabled;
+        tile.cooldown = std::min(tile.cooldown, a->cooldown);
+    }
+    if (!any) return;
+    std::vector<Power> out;
+    out.push_back(std::move(tile));
+    for (Power& p : full) {
+        bool const taken = std::any_of(assigned.begin(), assigned.end(),
+            [&](std::optional<Power> const& a) { return a && a->object == p.object && a->label == p.label; });
+        if (!taken) out.push_back(std::move(p));
+    }
+    full = std::move(out);
+}
+
 // ---- State --------------------------------------------------------------------------------------------------------------
 pw::Machine gMachine;
 double gClock = 0.0;
@@ -518,6 +645,7 @@ pw::PowerInfo gMoreInfo{"__MEVR_MORE_POWERS__", gMoreLabel, 2, 0, pw::Aim::None}
 
 void RefreshRoster(ue3::Object* pawn, bool includeUnlearned, bool resetPage) {
     auto full = ReadRoster(pawn, includeUnlearned);
+    FoldBiotics(full);
     bool const changed = full.size() != gFullRoster.size() || !std::equal(full.begin(), full.end(), gFullRoster.begin(),
         [](Power const& a, Power const& b) { return a.name == b.name && a.object == b.object && a.label == b.label; });
     gRosterChanged = changed && gMachine.open;
@@ -577,6 +705,33 @@ XrVector3f HeadForwardFlat(XrQuaternionf const& q) {
 }
 
 void Equip(ue3::Object* controller, Power const& power) {
+    if (IsBiotics(power)) {
+        // The Biotics tile: the push's power (else the first assigned) goes into the game's mapping, the gestures cast the rest.
+        ue3::Object* const pawn = controller != nullptr ? player::BioPawn(controller) : nullptr;
+        auto const assigned = pawn != nullptr ? AssignBiotics(ReadRoster(pawn, false)) : decltype(gBioPowers){};
+        std::size_t const push = static_cast<std::size_t>(bio::Index(bio::Gesture::Push));
+        Power const* main = assigned[push] ? &*assigned[push] : nullptr;
+        for (auto const& a : assigned) {
+            if (main == nullptr && a) main = &*a;
+        }
+        if (main == nullptr) {
+            log::Warn("power wheel: Biotics equipped, but no power of the player's is assigned to a gesture (bioticLift ... = {}, {}, {}, {})",
+                gBioKeys[0], gBioKeys[1], gBioKeys[2], gBioKeys[3]);
+            gBiotics = false;
+            return;
+        }
+        Equip(controller, *main);
+        gBiotics = true;
+        gBioMapped = MappedPower(controller);
+        gBioPawn = pawn;
+        gBioPowers = assigned;
+        gBioReadAt = gClock;
+        gBioState = {};
+        gEquipped = kBioticsLabel;
+        log::Info("power wheel: Biotics equipped: {}; the game's mapped power holds {}", DescribeBiotics(assigned), gBioMapped);
+        return;
+    }
+    gBiotics = false;
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     (void)controller;
     std::string const before = MappedPower(controller);
@@ -1317,8 +1472,306 @@ void TickConfirmation(Link const& link, vr::controllers::State const& controller
     }
 }
 
+// The Biotics tile's casts (research/88): the lock as the push's, the four gestures of core/vr/BioticGestures, each casting its
+// assigned power through the same Cast as the push.
+void TickBiotics(Link const& link, vr::host_view::State const& view, vr::controllers::State const& controllers, ue3::Object* controller,
+    ue3::Object* pawn, bool onFoot) {
+    pw::LockSettings const& s = gLockSettings;
+    pw::LockView marker;
+    auto publish = [&]() {
+        if (link.publishLock != nullptr) {
+            link.publishLock(&marker);
+        }
+    };
+    gSeen.clear();
+    gPlace.reset();
+    gOmniAiming = false;
+    gSelfView = {};
+    bool const pushAsked = gConsolePush;
+    gConsolePush = false;
+    bio::Gesture const asked = gConsoleBiotic;
+    gConsoleBiotic = bio::Gesture::None;
+    auto still = [&](char const* why) {
+        bio::Input lost;
+        lost.time = gClock;
+        bio::StepGestures(gBioState, lost, gBioSettings);  // no motion carries over the gap
+        gLockWhy = why;
+        gLock = {};
+        gTarget = nullptr;
+        publish();
+    };
+    if (!gBioSettings.on) {
+        gBiotics = false;
+        log::Info("power wheel: biotics by gesture ended (biotics = 0)");
+        still("biotics off");
+        return;
+    }
+    if (controller == nullptr || pawn == nullptr) {
+        still("no player");
+        return;
+    }
+    std::string const mappedNow = MappedPower(controller);
+    if (pawn != gBioPawn || mappedNow.empty() || mappedNow == "None") {
+        // A load, a new pawn or power manager: the tile again for it (the sequels' selection starts empty then).
+        Power tile;
+        tile.info = &gBioticsInfo;
+        tile.label = kBioticsLabel;
+        Equip(controller, tile);
+        if (!gBiotics || gBioMapped.empty() || gBioMapped == "None") {
+            gBiotics = false;
+            log::Info("power wheel: biotics by gesture ended ({})", gBioMapped.empty() || gBioMapped == "None"
+                ? "the game's mapping couldn't hold the push's power" : "the new pawn has none of the powers");
+            still("biotics: nothing assigned");
+            return;
+        }
+    }
+    if (std::string const mapped = MappedPower(controller); mapped != gBioMapped) {
+        // Another power mapped by the game's own wheel (ME1's R3 hold) or by a route of the game's: the player chose it.
+        gBiotics = false;
+        log::Info("power wheel: biotics by gesture ended (the game's mapped power is now {}, was {})", mapped.empty() ? "none" : mapped,
+            gBioMapped);
+        still("biotics ended");
+        return;
+    }
+    if (gClock - gBioReadAt >= 0.1) {
+        gBioPowers = AssignBiotics(ReadRoster(pawn, false));
+        gBioReadAt = gClock;
+    }
+    std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
+    bool const hand = controllers.active && controllers.left.aimValid;
+    char const* why = nullptr;
+    if (!s.on) {
+        why = "off (lock = 0)";
+    } else if (!onFoot) {
+        why = "not on foot";
+    } else if (!frame || !view.valid) {
+        why = "no head-tracked world view";
+    } else if (!hand && !gAimHead) {
+        why = "the left controller isn't tracked";
+    } else if (gMachine.open || gHeldAfter) {
+        why = "the wheel has the left hand";
+    } else if (support_grip::Held()) {
+        why = "the left hand holds the gun";
+    } else if (squad_weapons::IsOpen()) {
+        why = "the squad's weapon wheel is open";
+    }
+    if (why != nullptr) {
+        still(why);
+        return;
+    }
+    gLockWhy = "ready (biotics by gesture)";
+    // The power the lock aims for: the push's, else the lift's or the pull's (one that aims).
+    Power const* targeted = nullptr;
+    for (bio::Gesture const g : {bio::Gesture::Push, bio::Gesture::Lift, bio::Gesture::Pull}) {
+        auto const& p = gBioPowers[static_cast<std::size_t>(bio::Index(g))];
+        if (targeted == nullptr && p && p->info->aim != pw::Aim::None) targeted = &*p;
+    }
+    XrPosef const aim = hand ? controllers.left.aim : view.head;
+    XrVector3f const forwardFlat = HeadForwardFlat(view.head.orientation);
+    float const reach = (aim.position.x - view.head.position.x) * forwardFlat.x + (aim.position.z - view.head.position.z) * forwardFlat.z;
+    bool const raised = !hand || reach >= s.reachM;
+    double const upm = frame->unitsPerMeter > 0.0 ? frame->unitsPerMeter : engine::kUnitsPerMeter;
+    engine::UnrealVector const origin = engine::ToWorld(*frame, aim.position);
+    engine::UnrealVector const direction = engine::OrientationToWorld(*frame, aim.orientation).forward;
+    engine::UnrealVector const eye = engine::ToWorld(*frame, view.head.position);
+    engine::UnrealVector const gaze = engine::OrientationToWorld(*frame, view.head.orientation).forward;
+    // The scan runs with the arm in too: the lift starts low, where only the gaze can resolve the target.
+    if (targeted != nullptr) {
+        Scan(pawn, origin, direction, eye, gaze, upm, s, targeted->object);
+    }
+    std::vector<pw::LockCandidate> candidates;
+    for (Seen const& seen : gSeen) {
+        candidates.push_back({reinterpret_cast<std::uint64_t>(seen.pawn), seen.angleDeg, seen.gazeDeg, seen.distanceM, seen.visible});
+    }
+    if (raised) {
+        gRaisedAt = gClock;
+    }
+    bool const windUp = hand && !raised && gTarget != nullptr && ue3::runtime::IsAlive(gTarget) && gClock - gRaisedAt <= kWindUpS;
+    std::uint64_t const id = windUp ? reinterpret_cast<std::uint64_t>(gTarget) : pw::UpdateLock(gLock, candidates, gClock, s);
+    ue3::Object* target = windUp ? gTarget : nullptr;
+    for (Seen const& seen : gSeen) {
+        if (reinterpret_cast<std::uint64_t>(seen.pawn) == id) {
+            target = seen.pawn;
+            gTargetAt = seen.at;
+            if (target != gTarget) {
+                ++gLocks;
+                log::Info("power wheel: biotics locked on {} ({:.1f} m, {:.1f} deg from the left hand's ray, {:.1f} from the gaze; {})",
+                    NameOf(target), seen.distanceM, seen.angleDeg, seen.gazeDeg,
+                    gLock.automatic ? "resolved automatically: nothing pointed at" : "pointed at");
+                if (link.haptic != nullptr && gSettings.haptic > 0.0f) {
+                    link.haptic(0, 0.02f, gSettings.haptic);
+                }
+            }
+        }
+    }
+    gTarget = target;
+    if (target == nullptr && targeted != nullptr) {
+        // Where a place power lands: along the hand's ray with the arm out, else along the gaze.
+        gPlace = raised ? Land(pawn, origin, direction, s.rangeM * upm) : Land(pawn, eye, gaze, s.rangeM * upm);
+    }
+
+    // The push: StepPush as for any equipped power (an open hand: no grip for 0.4 s before).
+    bool pushed = pushAsked;
+    if (controllers.active && controllers.left.squeeze > 0.5f) {
+        gGripAt = gClock;
+    }
+    if (hand && gClock - gGripAt >= 0.4) {
+        XrVector3f const along = RotateXr(controllers.left.aim.orientation, {0.0f, 0.0f, -1.0f});
+        pushed = pw::StepPush(gPush, gClock, controllers.left.aim.position, along, s, raised) || pushed;
+    }
+    bio::Input in;
+    in.time = gClock;
+    in.tracked = controllers.active && controllers.left.gripValid;
+    in.hand = controllers.left.grip;
+    in.head = view.head;
+    in.grip = controllers.left.squeeze;
+    in.trigger = controllers.left.trigger;
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+    bool const grenade = false;  // the sequels' reserved left chest holds the squeeze for nothing: the shield may take it
+#else
+    bool const grenade = throwables::ClaimedLeft();  // ME1's grenade at the left chest comes first
+#endif
+    in.gripFree = !grenade && !vent::ClaimedLeft() && !voice::ClaimedLeft() && !support_grip::Held();
+    in.pushFired = pushed;
+    bio::Step const step = bio::StepGestures(gBioState, in, gBioSettings);
+    bio::Gesture const fired = asked != bio::Gesture::None ? asked : step.fired;
+    if (step.refused != bio::Gesture::None) {
+        log::Info("power wheel: biotics: a {} held back (another cast {:.2f} s ago: the cooldown, or the arm's return after a {})",
+            bio::Name(step.refused), gClock - gBioState.lastCast, bio::Name(gBioState.last));
+    }
+
+    // The shield's point on the chest, shown like the chest gesture's while its power is ready.
+    if (auto const& shield = gBioPowers[static_cast<std::size_t>(bio::Index(bio::Gesture::Shield))]) {
+        bool const ready = shield->enabled && shield->cooldown <= 0.0f;
+        gSelfView.look = !ready                        ? pw::SelfLook::Hidden
+                         : step.inShield               ? pw::SelfLook::InRange
+                         : step.shieldDistanceM < 0.25f ? pw::SelfLook::Near
+                         : step.shieldDistanceM < 0.45f ? pw::SelfLook::Faint
+                                                        : pw::SelfLook::Hidden;
+        gSelfView.target = bio::ShieldCentre(view.head, gBioSettings);
+        gSelfView.hand = controllers.left.grip.position;
+        std::snprintf(gSelfView.name, sizeof(gSelfView.name), "%s", shield->info->name);
+        if (step.shieldEntered && ready && link.haptic != nullptr && gSettings.haptic > 0.0f) {
+            link.haptic(0, 0.03f, gSettings.haptic * 0.6f);  // a tick: the hand is on the chest
+        }
+    }
+
+    if (fired != bio::Gesture::None) {
+        std::size_t const g = static_cast<std::size_t>(bio::Index(fired));
+        auto const& slot = gBioPowers[g];
+        bool const shieldCast = fired == bio::Gesture::Shield;
+        bool const loud = fired == bio::Gesture::Push || shieldCast;  // a stray lift or pull never buzzes for nothing
+        auto refuse = [&](std::string const& why, std::string const& shown) {
+            ++gBioRefused[g];
+            gBioLast = std::format("{}: {}", bio::Name(fired), why);
+            if (shieldCast) {
+                ++gRefused;
+                gLastCast = why;
+                ConfirmGesture(link, false, shown);
+                log::Info("power wheel: biotics: shield refused: {}", why);
+            } else if (loud) {
+                Refuse(link, why);
+            } else {
+                log::Info("power wheel: biotics: {} not cast: {}", bio::Name(fired), why);
+            }
+        };
+        if (!slot) {
+            refuse(std::format("a {} ({}), but no power of the player's is assigned to it ([PowerWheel] {} = {})", bio::Name(fired),
+                       bio::HowTo(fired), bio::Key(fired), gBioKeys[g]),
+                "Nothing assigned");
+        } else if (!slot->enabled) {
+            refuse(std::format("{} ({}) can't be cast now (the game says it's unavailable: {})", slot->info->name, bio::Name(fired),
+                       EnabledChecks(*slot)),
+                "Not available now");
+        } else if (slot->cooldown > 0.0f) {
+            refuse(std::format("{} ({}) is still cooling down ({:.0f}% to go)", slot->info->name, bio::Name(fired), slot->cooldown * 100.0f),
+                std::format("Cooling down {:.0f}%", slot->cooldown * 100.0f));
+        } else {
+            ue3::Object* castTarget = nullptr;
+            std::optional<engine::UnrealVector> at;
+            bool aimed = true;
+            switch (slot->info->aim) {
+            case pw::Aim::Target:
+                if (target != nullptr) {
+                    castTarget = target;
+                    at = Plus(gTargetAt, {0.0, 0.0, kChestUnits});
+                } else {
+                    aimed = false;
+                }
+                break;
+            case pw::Aim::Place:
+                if (target != nullptr) {
+                    castTarget = target;
+                    at = Plus(gTargetAt, {0.0, 0.0, kChestUnits});
+                } else if (gPlace) {
+                    at = gPlace;
+                } else {
+                    aimed = false;
+                }
+                break;
+            case pw::Aim::None:
+                break;
+            }
+            if (!aimed) {
+                refuse(std::format("{} ({}) needs a locked enemy", slot->info->name, bio::Name(fired)), "No target");
+            } else {
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+                // The sequels cast the selected power (ME3's Cast checks it): this one for the call, the push's put back after.
+                ue3::Name const selected = gLe2Selected;
+                gLe2Selected = slot->name;
+#endif
+                bool const ok = Cast(controller, *slot, castTarget, at);
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+                gLe2Selected = selected;
+#endif
+                gBioLast = std::format("{}: {}", bio::Name(fired), gLastCast);
+                log::Info("power wheel: biotics: {} ({}): {}", bio::Name(fired), bio::HowTo(fired), gLastCast);
+                if (ok) {
+                    ++gBioCasts[g];
+                    AfterCast(*slot, pawn);
+                    gBioReadAt = -1e9;  // its cooldown at once
+                    if (slot->info->aim != pw::Aim::None && gBoltOn && hand && at) {
+                        StartBolt(*slot, Plus(origin, Scaled(direction, 0.06 * upm)), *at);
+                    }
+                }
+                if (shieldCast) {
+                    if (ok) {
+                        ++gCastCount;
+                        ++gCasts;
+                    } else {
+                        ++gRefused;
+                    }
+                    ConfirmGesture(link, ok, ok ? std::string() : std::string("Not available now"));
+                } else {
+                    CastFeedback(link, ok);
+                }
+            }
+        }
+    }
+
+    // The marker: on the locked enemy, or where a place power would land.
+    if (targeted != nullptr && (target != nullptr || gPlace)) {
+        marker.active = 1;
+        marker.ready = targeted->enabled && targeted->cooldown <= 0.0f ? 1 : 0;
+        marker.discipline = 0;
+        marker.casts = gCasts;
+        marker.onActor = target != nullptr ? 1 : 0;
+        marker.icon = targeted->info->icon;
+        engine::UnrealVector const at = target != nullptr ? Plus(gTargetAt, {0.0, 0.0, kChestUnits}) : *gPlace;
+        marker.target = engine::ToTracking(*frame, at);
+        marker.sizeDeg = target != nullptr ? 6.0f : 4.0f;
+        marker.lockedFor = target != nullptr ? static_cast<float>(gClock - gLock.since) : 0.0f;
+        marker.cooldown = targeted->cooldown;
+    }
+    publish();
+}
+
 void TickLock(Link const& link, vr::host_view::State const& view, vr::controllers::State const& controllers, ue3::Object* controller,
     ue3::Object* pawn, bool onFoot) {
+    if (gBiotics) {
+        TickBiotics(link, view, controllers, controller, pawn, onFoot);
+        return;
+    }
     pw::LockSettings const& s = gLockSettings;
     pw::LockView marker;
     auto publish = [&]() {
@@ -1887,7 +2340,7 @@ void Tick(double deltaSeconds, Link const& link) {
             Equip(controller, equipped);
             gLastEvent = std::string("equipped ") + equipped.info->name;
             // How to cast it, on a card where the wheel was: the first coachTimes equips of each power this session (not No power).
-            pw::Coach const kind = pw::IsNoPower(equipped.info->label)
+            pw::Coach const kind = pw::IsNoPower(equipped.info->label) || IsBiotics(equipped)
                 ? pw::Coach::None
                 : pw::CoachFor(equipped.info->aim, gSelfGestures ? GestureFor(equipped) : pw::SelfGesture::None);
             int& shown = gCoachShown[equipped.info->label];
@@ -2121,6 +2574,35 @@ std::string Console(std::string_view args) {
         words >> scope;
         return VfxMap(scope == "all");
     }
+    if (verb == "biotic" || verb == "biotics") {
+        // `mevr powerwheel biotics`: the assignment; `mevr powerwheel biotic <lift|push|pull|shield>`: that gesture now (tests).
+        std::string which;
+        words >> which;
+        if (!which.empty()) {
+            for (int g = 0; g < bio::kGestures; ++g) {
+                if (which == bio::Name(bio::FromIndex(g))) {
+                    gConsoleBiotic = bio::FromIndex(g);
+                    return std::format("power wheel: a {} on the next tick{}", which, gBiotics ? "" : " (Biotics isn't equipped: nothing)");
+                }
+            }
+            return "power wheel: biotic lift | push | pull | shield";
+        }
+        ue3::Object* const controller = ue3::runtime::Up() ? player::Controller() : nullptr;
+        ue3::Object* const pawn = controller != nullptr ? player::BioPawn(controller) : nullptr;
+        auto const assigned = pawn != nullptr ? AssignBiotics(ReadRoster(pawn, false)) : decltype(gBioPowers){};
+        std::string out = std::format("power wheel: biotics by gesture {}, {}; {}", gBioSettings.on ? "on" : "off (biotics = 0)",
+            gBiotics ? "equipped" : "not equipped", DescribeBiotics(assigned));
+        for (int g = 0; g < bio::kGestures; ++g) {
+            bio::Gesture const gesture = bio::FromIndex(g);
+            out += std::format("\n  {}: {} ([PowerWheel] {} = {}; auto tries", bio::Name(gesture), bio::HowTo(gesture), bio::Key(gesture),
+                gBioKeys[static_cast<std::size_t>(g)]);
+            auto const& candidates = bio::AutoCandidates(kBioGame, gesture);
+            for (char const* c : candidates) out += std::format(" {}", c);
+            out += std::format("{}); cast {}, refused {}", candidates.empty() ? " nothing on this game" : "", gBioCasts[static_cast<std::size_t>(g)],
+                gBioRefused[static_cast<std::size_t>(g)]);
+        }
+        return out + "\n  last: " + gBioLast;
+    }
     if (verb == "lock") {
         std::string out = std::format("power wheel: lock {}; target {}{}; place {}; last cast: {}", gLockWhy, NameOf(gTarget), gTarget != nullptr && gLock.automatic ? " (automatic)" : "",
             gPlace ? std::format("({:.0f}, {:.0f}, {:.0f})", gPlace->x, gPlace->y, gPlace->z) : std::string("none"), gLastCast);
@@ -2192,7 +2674,7 @@ std::string StatusJson() {
                        "\"hand\": [{}, {}], \"pose\": [{}, {}, {}], \"equipped\": {}, \"mappedPower\": {}, \"last\": {}, \"opened\": {}, "
                        "\"equips\": {}, \"cancels\": {}, \"picks\": {}, \"gesture\": {}, \"gestureTarget\": [{}, {}, {}], "
                        "\"lock\": {{\"why\": {}, \"target\": {}, \"automatic\": {}, \"seen\": {}, \"locks\": {}, "
-        "\"pushes\": {}, \"casts\": {}, \"refused\": {}, \"lastCast\": {}}}}}",
+        "\"pushes\": {}, \"casts\": {}, \"refused\": {}, \"lastCast\": {}}}, \"biotics\": {}}}",
         gSettings.on ? "true" : "false", json::JsonString(gWhy), gMachine.open ? "true" : "false", gMachine.toggled ? "true" : "false",
         gMachine.serial, roster, gMachine.selected, json::JsonNumber(gView.hand.x), json::JsonNumber(gView.hand.y),
         json::JsonNumber(gView.pose.position.x), json::JsonNumber(gView.pose.position.y), json::JsonNumber(gView.pose.position.z),
@@ -2200,13 +2682,23 @@ std::string StatusJson() {
         gPicks, json::JsonString(gEquipped.empty() ? "none" : pw::Name(pw::SelfGestureFor(gEquipped.c_str()))),
         json::JsonNumber(gSelfView.target.x), json::JsonNumber(gSelfView.target.y), json::JsonNumber(gSelfView.target.z),
         json::JsonString(gLockWhy), json::JsonString(NameOf(gTarget)), gTarget != nullptr && gLock.automatic ? "true" : "false", gSeen.size(), gLocks, gPushes, gCastCount, gRefused,
-        json::JsonString(gLastCast));
+        json::JsonString(gLastCast),
+        std::format("{{\"on\": {}, \"equipped\": {}, \"powers\": {}, \"casts\": [{}, {}, {}, {}], \"refused\": [{}, {}, {}, {}], "
+                    "\"last\": {}}}",
+            gBioSettings.on ? "true" : "false", gBiotics ? "true" : "false", json::JsonString(DescribeBiotics(gBioPowers)), gBioCasts[0],
+            gBioCasts[1], gBioCasts[2], gBioCasts[3], gBioRefused[0], gBioRefused[1], gBioRefused[2], gBioRefused[3],
+            json::JsonString(gBioLast)));
 }
 
 void LogStats() {
     log::Info("power wheel: {}; opened {}, equipped {}, closed unequipped {}, picks {}; last equipped {}; lock {}: {} locks, {} pushes, "
               "{} casts, {} refused; last: {}", gWhy, gOpened, gEquips, gCancels, gPicks, gEquipped.empty() ? "none" : gEquipped, gLockWhy,
         gLocks, gPushes, gCastCount, gRefused, gLastCast);
+    if (gBioSettings.on) {
+        log::Info("power wheel: biotics by gesture {}: {}; casts lift {} push {} pull {} shield {}, refused {} {} {} {}; last: {}",
+            gBiotics ? "equipped" : "not equipped", DescribeBiotics(gBioPowers), gBioCasts[0], gBioCasts[1], gBioCasts[2], gBioCasts[3],
+            gBioRefused[0], gBioRefused[1], gBioRefused[2], gBioRefused[3], gBioLast);
+    }
 }
 
 void Shutdown(Link const& link) {
@@ -2220,6 +2712,9 @@ void Shutdown(Link const& link) {
         link.publish(&closed);
     }
     gMachine = {};
+    gBiotics = false;
+    gBioPowers = {};
+    gBioPawn = nullptr;
     gRoster.clear();
     gFullRoster.clear();
     gPage = {};

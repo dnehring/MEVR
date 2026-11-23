@@ -1764,7 +1764,11 @@ switching frameworks.
   controller guide has a Powers group (`guide_pick`, `guide_cast`, `guide_self`; X is "Power wheel"). The game's own Biomass from the game-art cache (Rajdhani without it), icons through
   `power_icons::Hologram`; a two-level bloom (`plugin/Glow`, its own device
   context state) adds light in the premultiplied quad. Offline look: `mevr-power-wheel-preview`. Tests: `tests/PowerWheelTests.cpp`
-  (`RunPowerWheelTests`). Console: `mevr powerwheel [open|hand x y|pick n|equip|close|roster]` (no tracked controllers needed). Logs
+  (`RunPowerWheelTests`). Console: `mevr powerwheel [open|hand x y|pick n|equip|close|roster]` (no tracked controllers needed). **Biotics
+  by gesture** (research/88, every game, off by default: `[PowerWheel] biotics = 1`): one Biotics tile replaces the biotic powers
+  the gestures cast; equipped, the open left hand's lift (low, palm up, raised), push, pull (arm out, yanked in) and shield (on the
+  chest, grip) cast them (`core/vr/BioticGestures`, `TickBiotics`); `bioticLift`/`Push`/`Pull`/`Shield = auto | none | <label>`
+  (ME1 Lift, Throw, Barrier; the sequels Slam or Singularity, Throw, Pull, Barrier); `mevr powerwheel biotics`, `biotic <gesture>`. Logs
   `power wheel:`; snapshot `"mod"."powerWheel"`, layers `powerwheel`, `powerhint`, `powerlock`.
 - **The power VFX** (T59, [research/86](research/86-powers-and-vfx.md) sections 7-9; the owner, 2026-11-23: our own renderer for
   what the player casts, host-led, a modern blend true to Mass Effect, the owner's Jupiter's Stone work as MIT): the first kit is

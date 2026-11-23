@@ -427,6 +427,8 @@ set(MEVR_MOD_SOURCES
     src/core/vr/HudPieces.cpp
     src/core/vr/HudPieces.hpp
     src/core/vr/PowerWheel.cpp
+    src/core/vr/BioticGestures.cpp
+    src/core/vr/BioticGestures.hpp
     src/core/vr/PowerWheel.hpp
     src/core/vr/MakoControls.cpp
     src/core/vr/MakoControls.hpp
@@ -1600,6 +1602,8 @@ if (MEVR_BUILD_TESTS)
         tests/BreadcrumbTests.cpp
         tests/ExeTests.cpp
         tests/PowerWheelTests.cpp
+        tests/BioticGestureTests.cpp
+        src/core/vr/BioticGestures.cpp
         tests/VfxDashTests.cpp
         src/core/vr/VfxDash.cpp
         tests/MetricStereoSequelTests.cpp
