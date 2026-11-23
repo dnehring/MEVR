@@ -27,7 +27,11 @@ param(
     # [Debug] calibrationKey in ASI\LE1MEVR.ini for the run (a controller type, or 'owner': calibration.ini's [Calibration] last,
     # read only; tools/owner-calibration.ps1): the null driver names no controller type. Development builds only; the inis
     # are put back after.
-    [string]$CalibrationKey = ''
+    [string]$CalibrationKey = '',
+    # SteamVR's per-app resolution scale for ME1 during the run (percent of pixels; 0 leaves the player's): 100 gives the
+    # null driver's full 2824x2880 eye, larger than the game's render, so the eye image takes the upscale path a Quest's does
+    # (the shimmer A/B, 2026-11-23). fake-headset.ps1 -Off puts the player's value back.
+    [int]$AppResolutionScale = 0
 )
 $ErrorActionPreference = 'Continue'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -178,7 +182,7 @@ public static extern bool WritePrivateProfileString(string section, string key, 
 $Began = Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'
 Say "began: $Began (backups in the session folder)"
 try {
-    & (Join-Path $PSScriptRoot 'fake-headset.ps1') -On *> (Join-Path $Session 'fake-on.log')
+    & (Join-Path $PSScriptRoot 'fake-headset.ps1') -On -AppResolutionScale $AppResolutionScale *> (Join-Path $Session 'fake-on.log')
     & (Join-Path $PSScriptRoot 'launch-game.ps1') -Steam *> (Join-Path $Session 'launch.log')
     $d = (Get-Date).AddSeconds($WaitSeconds); $state = ''
     while ((Get-Date) -lt $d) {

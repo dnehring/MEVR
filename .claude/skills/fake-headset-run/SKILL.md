@@ -43,6 +43,10 @@ restores changed inis, keeps `LE1MEVR.log` there, prints the installed ASI's ver
   `console.result`), `tools\conversation-from-save.ps1` to play a scene from a save, `tools\snapshot.ps1 -Delay s -Tag x` for what
   the eyes see.
 
+**The eye's size:** the null headset's eye follows the player's SteamVR per-app scale for ME1 (46% on this machine: 1912x1952,
+smaller than the game's 2284x2448 render, so the eye image is scaled DOWN and FSR 1 never runs). `-AppResolutionScale 100` gives
+the full 2824x2880 eye for the run (the upscale path a Quest's 2688x2880 takes); `-Off` puts the player's value back.
+
 ## What drives the game
 
 | Need | How |
