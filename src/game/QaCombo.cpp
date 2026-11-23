@@ -131,6 +131,21 @@ std::string PowersJson(ue3::Object* pawn) {
     return "[" + out + "]";
 }
 
+// A class by its short name among GObjects' classes (the class class's instances): right after a seek-free load FindClass's
+// index can miss it (the power VFX session, 2026-11-23); taken in the same call, before a collection frees the unheld package.
+[[maybe_unused]] ue3::Class* ScanClass(std::string const& path) {
+    ue3::Reflection& r = ue3::runtime::Get();
+    ue3::Class* const classClass = gClassClass.Get();
+    if (classClass == nullptr) return nullptr;
+    std::string const name = Short(path);
+    for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
+        ue3::Object* const object = r.ObjectAt(i);
+        if (object == nullptr || r.ClassOf(object) != classClass || r.NameText(object) != name) continue;
+        if (ClassPath(object) == "Core.Class") return reinterpret_cast<ue3::Class*>(object);
+    }
+    return nullptr;
+}
+
 // The class by path: in memory, else loaded the way the game loads a career's class (research/88 section 4).
 ue3::Class* LoadClass(std::string const& path, std::string const& package, std::string& how) {
     ue3::Reflection& r = ue3::runtime::Get();
@@ -152,7 +167,8 @@ ue3::Class* LoadClass(std::string const& path, std::string const& package, std::
         ue3::Object* const loaded = load.Return<ue3::Object*>().value_or(nullptr);
         log::Info("qa: SFXEngine.LoadSeekFreeObject({}) -> {}", name, ue3::runtime::FullName(loaded));
         r.ForgetClassIndex();  // the new package's classes (the index was built without them)
-        return r.FindClass(path);
+        ue3::Class* const found = r.FindClass(path);
+        return found != nullptr ? found : ScanClass(path);
     };
     if (!package.empty()) {
         if (ue3::Class* const cls = loadSeekFree(package)) {
