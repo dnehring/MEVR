@@ -7,6 +7,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Less shimmer on textures and thin edges (all three games).** The upscale that brings the game's picture up to your headset's
+  size now sharpens at 0.5 instead of 0.9: about half the crawling pixels when you move your head, a little softer when you stand
+  still. Advanced > Performance has the FSR sharpness slider and a new FSR denoise switch (sharpens less where textures are busy)
+  to set your own; a value you set before is kept.
 - **Footage from far away plays like a transmission (all three games).** When a cutscene on the 3D cinema screen shows a place
   far from you and Shepard (a flyby, a ship's escape, the ending's bridge shots), the screen shows each of the game's frames
   twice, at half the game's rate, while your headset, the screen and the room around it keep their full rate. Everything else on

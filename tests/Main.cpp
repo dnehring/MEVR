@@ -11511,7 +11511,7 @@ void TestUpscale() {
     CHECK(vu::Parse("bilinear", 0.9).method == vu::Method::Off);
     CHECK(vu::Parse("fsr", 7.0).sharpness == 1.0f);
     CHECK(vu::Parse("fsr", -1.0).sharpness == 0.0f);
-    CHECK(vu::Parse("fsr", std::nan("")).sharpness == 0.9f);
+    CHECK(vu::Parse("fsr", std::nan("")).sharpness == 0.5f);
     CHECK(std::fabs(vu::RcasStops(1.0f)) < 1e-6f);
     CHECK(std::fabs(vu::RcasStops(0.0f) - 2.0f) < 1e-6f);
     CHECK(std::fabs(vu::RcasStops(0.9f) - 0.2f) < 1e-5f);

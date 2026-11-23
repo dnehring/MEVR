@@ -1489,7 +1489,8 @@ switching frameworks.
   since 2026-11-05 with the render target at 0.85 of the eye; before that off by
   default): with `method = fsr` and the stereo target below the headset's eye size (`tools/vr-game-settings.ps1
   -Scale 0.75`, or the main menu's Display > Headset × 0.75 / × 0.85 and Upscale > FSR), Halcyon's eye blit scales each 8-bit eye up with FSR 1 (EASU into an intermediate, RCAS into the
-  eye, the colour correction at the end; `sharpness` 0..1) instead of its bilinear fill: seam `[MEVR] upscale` in
+  eye, the colour correction at the end; `sharpness` 0..1, 0.5 by default since 2026-11-23, `denoise` RCAS's own option, both rows
+  in Advanced > Performance: research/87) instead of its bilinear fill: seam `[MEVR] upscale` in
   `BlitTextureToEyeWithFill`, `MevrBridge::EyeUpscale` in `plugin/Upscale`, the math and shader text in
   `core/vr/Upscale` (unit-tested), AMD's MIT headers in `external/fsr1` embedded at build time. Offline look and
   check: `mevr-upscale-preview` (PNGs; `--check` is ctest `mevr-upscale-shader`; `--bench` times an eye). Log

@@ -119,7 +119,7 @@ char const* Name(Method m) {
 
 float RcasStops(float sharpness) {
     if (!std::isfinite(sharpness)) {
-        sharpness = 0.9f;
+        sharpness = 0.5f;
     }
     return (1.0f - std::clamp(sharpness, 0.0f, 1.0f)) * 2.0f;
 }

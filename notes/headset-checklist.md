@@ -859,10 +859,10 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   (research/35 attempt 49)
 - [ ] `sharePass = 5` (experimental) in a heavy fight: a strobing eye or objects jumping? (research/37)
 - [ ] FSR upscale on and off at the same render scale: sharper than bilinear, no ringing, HUD text clean. (research/32)
-- [ ] Shimmer (2026-11-23, the owner's report; research/87): at the Presidium's trees and railings, Balanced as shipped
-  against Advanced > Performance > FSR sharpness 0.5, then against Quality (full size, a restart). On the fake headset RCAS
-  0.5 took 60% off the flickering pixels and Quality 81%. Which one calms the crawl without looking soft; whether what is
-  left is Virtual Desktop's encoder (compare a still head with a slow turn).
+- [ ] Shimmer (2026-11-23, the owner's report; research/87): FSR sharpness ships at 0.5 now. At the Presidium's trees and
+  railings, 0.5 against the old 0.9 (Advanced > Performance > FSR sharpness, live), FSR denoise on and off, then Quality (full
+  size, a restart). On the fake headset 0.5 halved the flickering pixels and Quality cut them 80%. Whether 0.5 looks too soft;
+  whether what is left is Virtual Desktop's encoder (compare a still head with a slow turn).
 - [ ] Display > Performance (built 2026-11-06, session: Performance modes): try Quality, Balanced and Performance at Eden
   Prime's heavy spot and in a fight, restarting after each (the render size waits for one; the row says so). Which holds 90
   Hz in fpsVR; how soft Performance looks (0.75 of the eye with FSR); pop-in from its culling and shorter grass; Quality's

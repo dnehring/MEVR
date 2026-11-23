@@ -585,7 +585,9 @@
 					<button class="tog" data-class-on="dyn_shadows" data-event-click="toggle('dyn_shadows')"><div class="knob"/></button></div>
 				<div class="row"><div class="rl"><div class="rlab">Ambient occlusion</div><div class="rdesc">Soft shading in corners and under objects. Off saves graphics-card time and flattens the picture a little.</div></div>
 					<button class="tog" data-class-on="ambient_occl" data-event-click="toggle('ambient_occl')"><div class="knob"/></button></div>
-				<div class="srow d"><div class="sl"><div class="slab">FSR sharpness</div><div class="rdesc">How much the upscale sharpens a smaller render. No mode sets it.</div></div><input type="range" min="0" max="100" step="5" data-value="fsr_sharpness"/><div class="sval">{{fsr_sharpness_text}}</div></div>
+				<div class="srow d"><div class="sl"><div class="slab">FSR sharpness</div><div class="rdesc">How much the upscale sharpens a smaller render. Higher looks crisper standing still and shimmers more when you move. No mode sets it.</div></div><input type="range" min="0" max="100" step="5" data-value="fsr_sharpness"/><div class="sval">{{fsr_sharpness_text}}</div></div>
+				<div class="row"><div class="rl"><div class="rlab">FSR denoise</div><div class="rdesc">Sharpens less where textures are busy: less shimmer, a little softer. No mode sets it.</div></div>
+					<button class="tog" data-class-on="fsr_denoise" data-event-click="toggle('fsr_denoise')"><div class="knob"/></button></div>
 			</div>
 		</div>
 
