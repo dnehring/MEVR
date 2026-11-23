@@ -2611,6 +2611,9 @@ void CheckFunctions() {
         "SFXGame.BioPawn.IsSwitchingWeapons",
         "SFXGame.BioPawn.IsPerformingBlockingAction",
         "SFXGame.BioPlayerInput.ActivatePower",
+        "SFXGame.BioPowerScript.StartPhase",              // game/PowerVfx: a power's phases (the charge's override is content)
+        "SFXGame.SFXEngine.LoadSeekFreeObject",           // ... `mevr vfx givecharge`: the Vanguard's class package,
+        "SFXGame.SFXPowerManager.AddPower",               //     the Charge given with the game's own AddPower
         "SFXGame.BioPawn.GetCurrentHealth",
         "SFXGame.BioPawn.GetMaxHealth",
         "SFXGame.BioPawn.GetCurrentShields",

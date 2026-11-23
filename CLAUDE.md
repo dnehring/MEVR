@@ -1770,8 +1770,15 @@ switching frameworks.
   taps copy only while a dash is fresh; hooked at attach only with `[Vfx] dash = 1` or `[Stereo] submitDepth = 1`; not on ME1). The landing is a partial burst at the game's ImpactDelay on the
   target's near side; a body of light in a charge pose lunges ahead of the player with echoes along the path (`Settings::
   projection`; research/86 9.9). The host evaluates the kit: a change to it needs the host redeployed. `tools/le2-halcyon-run/
-  vfx-dash.ps1` (the real cast's half needs a Vanguard save: `mevr vfx givecharge`'s AddPower finds no Charge class on a Soldier,
-  and the shipped build has no cheat manager). Logs `vfx:`, `power vfx:`; snapshots `"vfx"`, `"mod"."powerVfx"`.
+  vfx-dash.ps1` (`-Only strip`: the game's own Charge and the game's plus ours at the same frozen moments, `mevr vfx freeze <s>
+  ...`). **A Soldier gets the Charge** with `mevr vfx givecharge` (research/86 9.10): the shipped build has no cheat manager and
+  ME2 loads only what `BIOEngine.ini`'s `[SFXGame.SFXEngine] DynamicLoadMapping` lists, so it loads the class
+  `SFXGamePawns.SFXCharacterClass_Vanguard` through `SFXEngine.LoadSeekFreeObject` (its package holds the class's powers), takes
+  `SFXPower_BioticCharge` in the same call (the next collection frees an unheld seek-free object) and gives it with the game's own
+  `SFXPowerManager.AddPower`. The feed hooks the charge's own `SFXPowerScript_BioticCharge.StartPhase` (an event: ProcessEvent,
+  and the override is what runs). ME2's Charge targets the game's own selection, so the hand wheel's push puts the lock's target
+  there for its `ActivatePower` call; drones refuse it (`mevr vfx chargedrones on` for tests on Save 4). Logs `vfx:`, `power
+  vfx:`; snapshots `"vfx"`, `"mod"."powerVfx"`.
 - Players' installer ([research/33](research/33-installer.md)): `MEVR-Setup.exe` (`tools/setup`, the in-game menu's
   RmlUi glass style; pages Welcome, Install, Optional content, Settings, Repair, Uninstall, Launch) over `src/install`
   (unit-tested): finds the game (Steam, EA app, a picked folder), checks the exe version and the OpenXR runtime,

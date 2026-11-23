@@ -7,13 +7,17 @@
 #         level's own factory makes and brings 10 m ahead; paused mid-dash for a snapshot, once with the feed off (the game's
 #         own effect alone) and once with it on (the game's and ours). The log says whether our feed saw the cast, where it
 #         landed and the clock against the game's TeleportDelay.
+#   strip the same cast twice, the feed off (the game's own effect alone) then on (the game's and ours), the game frozen by the
+#         mod at each of -Moments on the charge's own clock (`mevr vfx freeze`): a snapshot per moment, the same moments in both.
 # Results in the stretch's session folder, vfx-dash-<time>\ (console.txt, snapshots.txt, lines.txt).
 #
-#   tools\le2-halcyon-run\vfx-dash.ps1 -Holder <you> [-Only test,real] [-PauseAfterMs 450]
+#   tools\le2-halcyon-run\vfx-dash.ps1 -Holder <you> [-Only test,real,strip] [-PauseAfterMs 450] [-Moments 0.15,0.4,...]
 param(
     [Parameter(Mandatory)][string]$Holder,
     [string[]]$Only = @('test', 'real'),
-    [int]$PauseAfterMs = 450
+    [int]$PauseAfterMs = 450,
+    [double[]]$Moments = @(0.15, 0.40, 0.60, 0.80, 0.95, 1.10, 1.25, 1.40, 1.70, 2.20),
+    [string[]]$StripFeeds = @('off', 'on')
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\common.ps1"
@@ -97,12 +101,18 @@ function Eyes {
 # The level's own drone factory makes a drone at its spawn point; the line that brings it 10 m ahead (powers.ps1's MakeDrone).
 function MakeDrone([double[]]$e) {
     $n = [Math]::Sqrt($e[3] * $e[3] + $e[4] * $e[4])
-    $factories = [regex]::Matches((Ask 'mevr instances SFXGame.SFXSeqAct_AIFactory Drone_Combat_A'), '\n\[(\d+)\] ') | ForEach-Object { $_.Groups[1].Value }
+    # The drones' area streams in a while after a load: its factories are waited for (up to 40 s).
+    $deadline = (Get-Date).AddSeconds(40)
+    do {
+        $factories = @([regex]::Matches((Ask 'mevr instances SFXGame.SFXSeqAct_AIFactory Drone_Combat_A'), '\n\[(\d+)\] ') | ForEach-Object { $_.Groups[1].Value })
+        if ($factories.Count -eq 0) { Start-Sleep -Seconds 2 }
+    } while ($factories.Count -eq 0 -and (Get-Date) -lt $deadline)
     foreach ($factory in $factories) {
         $null = Ask 'mevr instances SFXGame.SFXSeqAct_AIFactory Drone_Combat_A'
         $null = Ask "mevr activate $factory 0"
         Start-Sleep -Seconds 3
-        $drones = Ask 'mevr instances SFXGame.SFXPawn_AssaultDrone'
+        # (by the base class: a lookup of the drone's own class before its area streamed in is remembered as a miss)
+        $drones = Ask 'mevr instances SFXGame.SFXPawn SFXPawn_AssaultDrone'
         $far = $null
         foreach ($m in [regex]::Matches($drones, '\n\[(\d+)\] \S+ \S+ at (-?\d+) (-?\d+) (-?\d+)')) {
             $d = [Math]::Sqrt([Math]::Pow([double]$m.Groups[2].Value - $e[0], 2) + [Math]::Pow([double]$m.Groups[3].Value - $e[1], 2))
@@ -121,7 +131,13 @@ if ($Only -contains 'test') {
     Start-Sleep -Seconds 3
 }
 
-if ($Only -contains 'real') {
+function VfxStatus {
+    $line = (Ask 'mevr vfx status') -split "`n" | Where-Object { $_ -match '^power vfx: \{' } | Select-Object -First 1
+    if (-not $line) { return $null }
+    return ($line -replace '^power vfx: ', '') | ConvertFrom-Json
+}
+
+if ($Only -contains 'real' -or $Only -contains 'strip') {
     # The Charge for this Soldier, through the game's own SFXPowerManager.AddPower (its cheat GivePower's way; the shipped build
     # has no cheat manager).
     Ask 'mevr vfx givecharge' | Write-Output
@@ -136,7 +152,8 @@ if ($Only -contains 'real') {
     "equipped: $($s.equipped) (last '$($s.last)')"
     Ask 'mevr powerwheel aimhead on' | Write-Output
     $eyes = Eyes
-    foreach ($feed in @('off', 'on')) {
+    $feeds = if ($Only -contains 'real') { @('off', 'on') } else { @() }
+    foreach ($feed in $feeds) {
         Ask "mevr vfx feed $feed" | Write-Output
         $bring = MakeDrone $eyes
         # The arm raised and held (the lock takes), pushed along its ray 3.5 s in; the drone brought as the replay starts.
@@ -153,6 +170,45 @@ if ($Only -contains 'real') {
         Tool 'replay.ps1' @('-Stop') | Out-Null
         Start-Sleep -Seconds 4   # the Charge's cooldown (6 s) runs out meanwhile
         (Status).lock | ConvertTo-Json -Compress | Write-Output
+    }
+    if ($Only -contains 'strip') {
+        $freezeList = ($Moments | ForEach-Object { $_.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture) }) -join ' '
+        Ask "mevr vfx freeze $freezeList" | Write-Output
+        # Save 4's level spawns only drones, which ME2 never lets the Charge take (test only: their refusal answered yes).
+        Ask 'mevr vfx chargedrones on' | Write-Output
+        foreach ($feed in $StripFeeds) {
+            Ask "mevr vfx feed $feed" | Write-Output
+            $eyes = Eyes   # (the last charge moved Shepard to its target)
+            $bring = MakeDrone $eyes
+            # The arm raised and held through every frozen moment, the push 3.5 s in; the drone brought a second before it (the
+            # squad's Overload kills it about 3 s after it comes).
+            $recording = Join-Path $out "strip-$feed.mevrrec"
+            & python (Join-Path $W 'tools\make-power-recording.py') $recording --seconds 120 --yaw 0 'lhand:0.5:1.0:-0.20,-0.10,-0.45' 'push:3.5' 'lrest:118:119' | Out-Null
+            $before = (VfxStatus).freezes
+            $started = Get-Date
+            Tool 'replay.ps1' @('-Path', $recording, '-Inputs') | Out-Null
+            $wait = 2.3 - ((Get-Date) - $started).TotalSeconds
+            if ($wait -gt 0) { Start-Sleep -Milliseconds ([int](1000 * $wait)) }
+            Ask $bring | Write-Output
+            $k = 0
+            foreach ($m in $Moments) {
+                $k++
+                $deadline = (Get-Date).AddSeconds($(if ($k -eq 1) { 20 } else { 10 }))
+                $s = $null
+                do { Start-Sleep -Milliseconds 250; $s = VfxStatus } while ((-not $s -or $s.freezes -le $before) -and (Get-Date) -lt $deadline)
+                if (-not $s -or $s.freezes -le $before) { "strip ${feed}: no freeze at $m s (the cast or the dash didn't come)"; break }
+                $before = $s.freezes
+                Start-Sleep -Milliseconds 300
+                Shot ('strip-{0}-{1:00}-{2:0.00}s' -f $feed, $k, $s.lastFreeze.at) | Write-Output
+                $null = Ask 'pause'
+            }
+            Start-Sleep -Seconds 4
+            Tool 'replay.ps1' @('-Stop') | Out-Null
+            Start-Sleep -Seconds 4   # the Charge's cooldown (6 s) runs out meanwhile
+        }
+        Ask 'mevr vfx freeze off' | Out-Null
+        Ask 'mevr vfx chargedrones off' | Out-Null
+        Ask 'mevr vfx feed off' | Out-Null
     }
     Ask 'mevr powerwheel aimhead off' | Out-Null
 }
