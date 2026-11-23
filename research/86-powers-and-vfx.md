@@ -667,13 +667,10 @@ stays in scratch):
 3. **The caster's clock.** The kit's clock is the game's own for the charge's timers: the world's `TimeSeconds`, times the
    caster's `CustomTimeDilation`. A `pause` freezes the kit with the game's effects (how `tools/le2-halcyon-run/vfx-dash.ps1`
    snapshots a moment).
-4. **The real cast on this machine: not reached.** Both careers are Soldiers.
+4. **The real cast on this machine: not reached that day; reached on a Soldier since (section 9.10).** Both careers are Soldiers.
    - The shipped build has no cheat manager: `givepower` and `EnableCheats` do nothing.
-   - `mevr vfx givecharge` calls the game's own `SFXPowerManager.AddPower`, but the Charge's class isn't in memory. It ships in
-     `SFXCharacterClass_Vanguard.pcc`, and neither `SFXEngine.LoadSeekFreeObject` nor `DynamicLoadObject` with that package
-     loaded it.
-   - The script's real-cast half (give, the wheel, the level's drone, the lock and the push, paused frames with the feed off and
-     on) waits for a Vanguard save.
+   - The first `mevr vfx givecharge` asked for the power's class by name, which no loader finds (section 9.10 says why and what
+     works).
 
 ### 9.9 The landing as a burst, and the body's projection (2026-11-23)
 
@@ -708,4 +705,76 @@ already does"; and, of their own charge: "projections of our body disintegrated"
 3. **The host evaluates the kit,** so a change to `core/vr/VfxDash` needs the host redeployed (the game closed), not only the
    mod's hot reload.
 
-What the owner asked to see, the game's own effect beside ours, needs the real cast (point 4 above).
+What the owner asked to see, the game's own effect beside ours, needs the real cast (point 4 above): section 9.10.
+
+### 9.10 The Charge on a Soldier, and the game's own effect beside ours (2026-11-23)
+
+The owner asked to see the game's own Biotic Charge without our VFX, and for a QA system that sets up any class and power on every
+game (its own session; this section is the ME2 power grant it builds on).
+
+1. **How ME2 loads a power it hasn't loaded** (its script, read with `tools/conversation-scan --script grep:LoadSeekFreeObject`):
+   - Every class, power and heavy weapon outside the level's packages comes through `SFXEngine.LoadSeekFreeObject(ObjectName,
+     class'Class')`, asked only when `SFXEngine.IsSeekFreeObjectSupported(ObjectName)` says yes (`SFXPowerManager.LoadPowers`,
+     `AddPowerByClassName`, `SFXSaveGame.LoadPower`, `SFXPawn_Player.PostBeginPlay`).
+   - What it supports is `BioGame/Config/BIOEngine.ini`'s `[SFXGame.SFXEngine] DynamicLoadMapping=(ObjectName=...,
+     SeekFreePackageName=...)`, 178 rows: the six `SFXGamePawns.SFXCharacterClass_<Class>` (each its own package,
+     `SFXCharacterClass_<Class>.pcc`), the heavy weapons, the weapon families, and the bonus powers' `_Player` classes.
+   - The class powers are not rows: they ship inside their class's package. `SFXGameContent_Powers.SFXPower_BioticCharge` by name
+     returns None, and `DynamicLoadObject` doesn't load a seek-free package either.
+2. **What works** (`mevr vfx givecharge`, `game/PowerVfx`):
+   1. `LoadSeekFreeObject("SFXGamePawns.SFXCharacterClass_Vanguard", class'Class')`. The whole package comes in: the Vanguard's
+      class and its powers' classes (`SFXPower_BioticCharge` with its evolutions `_Radius` and `_Slam`, Shockwave, Pull,
+      `VanguardPassive`, Incendiary and Cryo Ammo `_Vanguard`).
+   2. In the same call, the power class: found by scanning the object table for children of `SFXGame.SFXPower` named
+      `SFXPower_BioticCharge` (a `ClassRef` by path didn't find it). Nothing holds a seek-free object, so the next collection frees
+      the package's objects; `PostBeginPlay` makes its `new(Self) CharacterClass` at once for that reason. Once the power exists it
+      holds its class.
+   3. `SFXPowerManager.AddPower(class)` on the player's `BioPawn.PowerManager`, then the power's `Rank` 1, as the shipped but unused
+      `BioCheatManager.GivePower` does.
+   - Seen on Save 4 (a Soldier): `AddPower called true: SFXPower_BioticCharge ... SFXPawn_PlayerSoldier_1.SFXPower_BioticCharge_0`;
+     the hand's wheel then lists Biotic Charge, and equips it.
+   - `SFXGame.pcc` still has `BioCheatManager` (GivePower, FindPowerClass, FindWeaponClass); the controller's `CheatManager` is None
+     in the shipped build. Whether `PlayerController.AddCheats(true)` makes one is untried (the QA session's).
+3. **The feed never saw a real cast until this day.** Section 9.7's handler was a script-call (CallFunction) post-handler on the
+   base `SFXGame.BioPowerScript.StartPhase`, and two real casts at a drone gave 0 phases:
+   - `StartPhase` is an `event` that ME2's script never calls (no caller in `SFXGame.pcc`): the power's native code sends it,
+     through ProcessEvent.
+   - Both hooks match the function that runs, and the engine runs a script's override: `SFXGameContent_Powers.
+     SFXPowerScript_BioticCharge.StartPhase` (one of 28 overrides in memory on Save 4), not the base. A ProcessEvent handler on
+     the base also saw nothing.
+   - `game/PowerVfx` adds both handlers on the charge's own `StartPhase` once its class is in memory (at startup, then every 2 s
+     while the feed or a freeze wants it; again for a new function after a level loads the class again). Handlers added after
+     the hook is in are safe: both handler tables reserve their room up front (`engine/ProcessEvent`, `engine/CallFunction`).
+4. **Moments of a real cast, frozen** (`mevr vfx freeze <s> ... | off`): armed, the mod watches the charge whatever the feed, and
+   pauses the game (the console's `pause`) when the dash's own clock (the caster's game time) passes each moment. With the feed off
+   nothing goes to the host: the game's own effect alone. `tools/le2-halcyon-run/vfx-dash.ps1 -Only strip [-Moments ...]
+   [-StripFeeds off,on]` casts twice at a drone 10 m ahead, the feed off then on, a snapshot at each frozen moment, the same
+   moments in both.
+5. **What else stood between the push and a real cast** (each found with `mevr calltrace <s> startphase charge ...`):
+   - **The Charge takes the game's own selection, not the push's target.** `SFXPowerScript_BioticCharge.CanStartPower` reads
+     `BioPlayerController.m_oPlayerSelection.m_oCurrentSelectionTarget`; `ActivatePower`'s `oTarget` is ignored, so every
+     hand-locked Charge the reticle hadn't picked was refused (`PlayFailedChargeEffects`). A player-facing bug of the hand power
+     wheel on ME2: `game/PowerWheel`'s push now puts the lock's target in the selection for the `ActivatePower` call and the
+     game's back after (the game picks again each tick; journalled `PowerWheel.SelectionTarget`).
+   - **Drones refuse to be charged** (`SFXPawn_AssaultDrone` overrides `BioPawn.CanBeBioticCharged`, which says yes), and Save
+     4's Vorcha area spawns only drones: `mevr vfx chargedrones on|off` answers the override yes for tests (test only, off by
+     default).
+   - **The caster's dilation read a tick late:** the casting phase sets `CustomTimeDilation` 5 inside the call; a tick later it
+     read 1.00, so the feed refused the cast. It is read as the call returns now (logged per phase).
+   - **The class index misses a level's class** that arrived in reused slots with the object count unchanged (the reflection
+     layer rebuilds only on a new count; the family of gotchas/stale-class-index): `mevr instances SFXGame.SFXPawn_AssaultDrone`
+     said "no such class" with four drones alive. The test's hooks find the drone's class by scanning live class objects;
+     `vfx-dash.ps1` lists drones through the base class `SFXGame.SFXPawn`.
+   - The drones' area streams in after a load (the script waits for its factories), and after a charge Shepard stands 8.7 m on
+     (`mevr setloc` him back between casts; the eyes are scanned again before each).
+6. **Seen** (session `20261123-135126-844-LE2-vfx-charge`, `vfx-dash-143552` the game alone, `vfx-dash-144130` with ours; both
+   from the same spot; the left eye at 0.15, 0.40, 0.60, 0.80, 0.96, 1.10, 1.26, 1.40, 1.71, 2.21 s):
+   - The kit's clock against the game's: `the pawn moved 8.7 m at 0.868 s (TeleportDelay 0.867: the kit's clock is +2 ms off)`.
+   - The game alone: blue biotic flame crawls over the arms and the floor while charging; the view jumps 8.7 m at the teleport;
+     the impact (here with the drone's own orange death explosion and white arcs) and a blue wash over the whole view around
+     1.4 s that fades by 2.2 s.
+   - With ours: our body of light lunges ahead with the stream from 0.4 s, the impact cluster at the target, sparks through the
+     blue wash. The drone's death differed between the two casts (no orange cloud in the second), so not every difference is
+     ours.
+   - No eye depth in this run (`0 with the eye's depth`): the depth taps hook at attach only with `[Vfx] dash = 1`, and the feed
+     was turned on live. A humanoid target, with depth, is the next comparison.

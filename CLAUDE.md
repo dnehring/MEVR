@@ -328,7 +328,9 @@ switching frameworks.
   the third-party libraries (LExSDKv2's SDKs, the OpenXR loader, FreeType, RmlUi) come from a prebuilt cache in
   `%LOCALAPPDATA%\MEVR\build-cache` (`tools/cmake/ThirdParty.cmake`: keyed by the submodules' commits, never with local
   changes, the compiler, Windows SDK, flags and those settings; a configure without an entry builds it once, about a
-  minute, under a lock; Release only: `-DMEVR_THIRDPARTY_CACHE=OFF`, and CI, build them from source). The binaries are
+  minute, under a lock; Release only: `-DMEVR_THIRDPARTY_CACHE=OFF`, and CI, build them from source; a submodule folder that
+  isn't its own checkout builds from source, and entries unused for 3 days are deleted: until 2026-11-23 such a folder keyed
+  on the superproject's commit and the cache grew 0.9 GB per commit, gotchas/run-data-fills-the-disk). The binaries are
   the same (sizes, sections, exports compared). A fresh worktree's cold configure and build, quiet machine: build-trilogy 610 s
   before, 384 s with the parallel compiles, 324 s with the cache too (392 s when its configure first builds the entries);
   build-mono about 600 s, 183 s, 165 s. The rest is our own sources compiled per game (about 40% of the compiler's time
@@ -1777,8 +1779,15 @@ switching frameworks.
   taps copy only while a dash is fresh; hooked at attach only with `[Vfx] dash = 1` or `[Stereo] submitDepth = 1`; not on ME1). The landing is a partial burst at the game's ImpactDelay on the
   target's near side; a body of light in a charge pose lunges ahead of the player with echoes along the path (`Settings::
   projection`; research/86 9.9). The host evaluates the kit: a change to it needs the host redeployed. `tools/le2-halcyon-run/
-  vfx-dash.ps1` (the real cast's half needs a Vanguard save: `mevr vfx givecharge`'s AddPower finds no Charge class on a Soldier,
-  and the shipped build has no cheat manager). Logs `vfx:`, `power vfx:`; snapshots `"vfx"`, `"mod"."powerVfx"`.
+  vfx-dash.ps1` (`-Only strip`: the game's own Charge and the game's plus ours at the same frozen moments, `mevr vfx freeze <s>
+  ...`). **A Soldier gets the Charge** with `mevr vfx givecharge` (research/86 9.10): the shipped build has no cheat manager and
+  ME2 loads only what `BIOEngine.ini`'s `[SFXGame.SFXEngine] DynamicLoadMapping` lists, so it loads the class
+  `SFXGamePawns.SFXCharacterClass_Vanguard` through `SFXEngine.LoadSeekFreeObject` (its package holds the class's powers), takes
+  `SFXPower_BioticCharge` in the same call (the next collection frees an unheld seek-free object) and gives it with the game's own
+  `SFXPowerManager.AddPower`. The feed hooks the charge's own `SFXPowerScript_BioticCharge.StartPhase` (an event: ProcessEvent,
+  and the override is what runs). ME2's Charge targets the game's own selection, so the hand wheel's push puts the lock's target
+  there for its `ActivatePower` call; drones refuse it (`mevr vfx chargedrones on` for tests on Save 4). Logs `vfx:`, `power
+  vfx:`; snapshots `"vfx"`, `"mod"."powerVfx"`.
 - Players' installer ([research/33](research/33-installer.md)): `MEVR-Setup.exe` (`tools/setup`, the in-game menu's
   RmlUi glass style; pages Welcome, Install, Optional content, Settings, Repair, Uninstall, Launch) over `src/install`
   (unit-tested): finds the game (Steam, EA app, a picked folder), checks the exe version and the OpenXR runtime,
@@ -1925,6 +1934,9 @@ Use it to check VR changes yourself instead of asking the user what they see
   with `python tools/land-on-main.py <main> <commit>` (compare-and-swap; another session's edits in the main checkout merged
   three-way). Worktrees whose work is on main stay on disk with their builds (1-6 GB each; H: filled up on 2026-11-13):
   `python tools/clean-worktrees.py` lists the finished ones (clean, on main, idle 12 h), `--apply` removes them.
+  Run folders and snapshots are pruned before every run (`tools/prune-run-data.py --apply`, called by `fake-headset-session.ps1`
+  and `prep.ps1`: runs over 3 days old but the newest 20 and any open stretch's, snapshots over 7 days; never recordings or perf
+  captures); C: fell to 15 GB free without it (gotchas/run-data-fills-the-disk).
   First-person scenes are judged from above with the skill `first-person-scene-audit`.
 - **Is the world drawn? `tools/game-watch.ps1`** (2026-11-20, the owner: "you need a better system for polling the failure
   to load"; gotchas/console-answers-during-a-stuck-load): the console answers on a loading screen, so never judge a load by

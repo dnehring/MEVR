@@ -229,6 +229,11 @@ bool AddScopedHandler(ue3::Function* function, ScopedCall::Enter enter, ScopedCa
 }
 
 void AddPostHandler(ue3::Function* function, Handler handler) {
+    // Room reserved up front: a handler added on the game thread after the hook is in (game/PowerVfx's for a content class
+    // loaded later) never moves the table under a script call another thread is running.
+    if (gHandlers.capacity() < 512) {
+        gHandlers.reserve(512);
+    }
     gHandlers.push_back({function, handler});
 }
 
@@ -241,6 +246,9 @@ void AddSkipHandler(ue3::Function* function, SkipHandler handler) {
 }
 
 void AddAnswerHandler(ue3::Function* function, AnswerHandler handler) {
+    if (gAnswers.capacity() < 256) {
+        gAnswers.reserve(256);   // (room for a late add, as AddPostHandler's)
+    }
     gAnswers.push_back({function, handler});
 }
 

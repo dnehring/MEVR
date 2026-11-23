@@ -131,6 +131,9 @@ if ($Restore) {
 if (-not $Run -and -not $Command) { throw 'nothing to run: -Run <script> or -Command <line>' }
 if (Get-Process MassEffect1 -ErrorAction SilentlyContinue) { throw 'the game is running: not touching anything' }
 
+# Old runs' folders, snapshots and perf captures go first (nothing else deleted them: 156 GB in a week, 2026-11-23).
+try { & python (Join-Path $PSScriptRoot 'prune-run-data.py') --apply 2>&1 | ForEach-Object { Say "$_" } } catch { Say "prune: skipped ($($_.Exception.Message))" }
+
 $Session = Join-Path $env:LOCALAPPDATA ("MEVR\sessions\{0}-{1}" -f (Get-Date -Format 'yyyy-MM-dd_HH-mm-ss'), $Tag)
 New-Item -ItemType Directory -Force (Join-Path $Session 'backup\Save'), (Join-Path $Session 'backup\ASI') | Out-Null
 Say "session: $Session"

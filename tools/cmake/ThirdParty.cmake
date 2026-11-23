@@ -19,7 +19,7 @@
 #
 # Only Release is cached (what lanes, CI and the release build build): configure with -DMEVR_THIRDPARTY_CACHE=OFF for
 # another configuration. An entry is 0.2 GB (base) or 0.9 GB (three games' SDKs); building one deletes the group's
-# entries no configure used for 14 days, and deleting the folder clears the cache.
+# entries no configure used for 3 days, and deleting the folder clears the cache.
 
 set(MEVR_THIRDPARTY_CMAKE_DIR "${CMAKE_CURRENT_LIST_DIR}")
 
@@ -120,6 +120,18 @@ function(mevr_third_party_key group with_menu out_key out_why)
             OUTPUT_VARIABLE head RESULT_VARIABLE result OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
         if (NOT result EQUAL 0 OR NOT head MATCHES "^[0-9a-f]+$")
             set(${out_why} "external/${module} is not a git checkout" PARENT_SCOPE)
+            return()
+        endif ()
+        # The folder must be the submodule's own checkout. A folder that isn't (not checked out, a plain copy) is inside
+        # the superproject, whose HEAD rev-parse then gives: until 2026-11-23 every commit on main made a new key, and the
+        # cache grew by 0.9 GB per commit (122 entries, 26 GB in a week).
+        execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${dir}" rev-parse --show-toplevel
+            OUTPUT_VARIABLE top RESULT_VARIABLE result OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        file(TO_CMAKE_PATH "${top}" top)
+        string(TOLOWER "${top}" top_lower)
+        string(TOLOWER "${dir}" dir_lower)
+        if (NOT result EQUAL 0 OR NOT top_lower STREQUAL dir_lower)
+            set(${out_why} "external/${module} is not its own git checkout (${top})" PARENT_SCOPE)
             return()
         endif ()
         # Any change to the files, untracked ones included. Not the libraries' own submodules (FreeType's dlg, which only
@@ -234,8 +246,8 @@ function(mevr_third_party_build_entry group with_menu entry key_text out_ok)
     mevr_third_party_prune(${group} "${entry}")
 endfunction()
 
-# Deletes the group's other entries that no configure used for 14 days (a submodule bump or a new compiler leaves the
-# old one behind), unless another configure holds one's lock.
+# Deletes the group's other entries that no configure used for 3 days (a submodule bump or a new compiler leaves the
+# old one behind; rebuilding one takes about a minute), unless another configure holds one's lock.
 function(mevr_third_party_prune group keep)
     get_filename_component(root "${keep}" DIRECTORY)
     string(TIMESTAMP now "%s")
@@ -253,12 +265,12 @@ function(mevr_third_party_prune group keep)
             continue()
         endif ()
         math(EXPR age "${now} - ${when}")
-        if (age GREATER 1209600)
+        if (age GREATER 259200)
             file(LOCK "${entry}.lock" TIMEOUT 0 RESULT_VARIABLE locked)
             if (locked EQUAL 0)
                 file(REMOVE_RECURSE "${entry}")
                 file(LOCK "${entry}.lock" RELEASE)
-                message(STATUS "Third-party cache: removed ${entry} (unused for 14 days)")
+                message(STATUS "Third-party cache: removed ${entry} (unused for 3 days)")
             endif ()
         endif ()
     endforeach ()

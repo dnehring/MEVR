@@ -81,6 +81,10 @@ ue3::FieldRef& gLe2Visible = sequel_powers::visible;
 ue3::FunctionRef& gLe2IsEnabled = sequel_powers::isEnabled;
 ue3::FunctionRef gLe2BlockingAction{"SFXGame.BioPawn.IsPerformingBlockingAction", ue3::kEveryGame};
 ue3::ClassRef gLe2HeavyWeapon{"SFXGame.SFXHeavyWeapon", ue3::kEveryGame};
+// The game's own selection (what its reticle targets): ME2's Biotic Charge takes its target from it, not from ActivatePower's
+// oTarget (research/86 9.10), so the lock's target stands in for the push's call.
+ue3::FieldRef gLe2Selection{"SFXGame.BioPlayerController", "m_oPlayerSelection", ue3::kEveryGame};
+ue3::FieldRef gLe2SelectionTarget{"SFXGame.BioPlayerSelection", "m_oCurrentSelectionTarget", ue3::kEveryGame};
 ue3::Name gLe2Selected;  // separate from the native quick slots
 ue3::Object* gLe2SelectionPawn = nullptr;
 ue3::Object* gLe2SelectionManager = nullptr;
@@ -909,7 +913,27 @@ bool Cast(ue3::Object* controller, Power const& power, ue3::Object* target, std:
     if (at) {
         parms.Set("vTargetLocation", ToVector(*at));
     }
+#if defined(MEVR_GAME_LE2)
+    // ME2's Biotic Charge admits only the game's own selection target (SFXPowerScript_BioticCharge.CanStartPower reads
+    // BioPlayerController.m_oPlayerSelection.m_oCurrentSelectionTarget, inside this call) and refused every hand-locked target
+    // the selection hadn't picked: the lock's target is the selection for the call, the game's put back after (it chooses again
+    // each tick).
+    ue3::Object* const selection = target != nullptr ? gLe2Selection.Read<ue3::Object*>(controller).value_or(nullptr) : nullptr;
+    ue3::Object** const selected = selection != nullptr ? gLe2SelectionTarget.In<ue3::Object*>(selection) : nullptr;
+    ue3::Object* const gameSelected = selected != nullptr ? *selected : nullptr;
+    bool const standIn = selected != nullptr && gameSelected != target;
+    if (standIn) {
+        *selected = target;
+        write_journal::Wrote("PowerWheel.SelectionTarget", selected, sizeof(*selected));
+    }
+#endif
     bool const ok = ue3::runtime::Call(input, fn, parms) && parms.ReturnBool().value_or(false);
+#if defined(MEVR_GAME_LE2)
+    if (standIn && *selected == target) {
+        *selected = gameSelected;
+        write_journal::Wrote("PowerWheel.SelectionTarget", selected, sizeof(*selected));
+    }
+#endif
     gLastCast = std::format("{} at {}{}: {}", power.info->name, target != nullptr ? NameOf(target) : std::string("no actor"),
         at ? std::format(" ({:.0f}, {:.0f}, {:.0f})", at->x, at->y, at->z) : std::string(),
 #if defined(MEVR_GAME_LE3)

@@ -6,10 +6,12 @@
 #include "core/vr/SettingsFile.hpp"
 #include "core/vr/VfxDash.hpp"
 #include "engine/CallFunction.hpp"
+#include "engine/ProcessEvent.hpp"
 #include "engine/SettingsFile.hpp"
 #include "engine/Skeleton.hpp"
 #include "engine/XrToUnreal.hpp"
 #include "game/ArmIk.hpp"
+#include "game/ConsoleRequest.hpp"
 #include "game/Player.hpp"
 #include "game/ViewAnchor.hpp"
 #include "ue3/Handles.hpp"
@@ -29,6 +31,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace mevr::game::power_vfx {
 namespace {
@@ -41,6 +44,15 @@ constexpr char kChargeClass[] = "SFXGameContent_Powers.SFXPowerScript_BioticChar
 constexpr char kChargeName[] = "SFXPowerScript_BioticCharge";
 
 ue3::FunctionRef gStartPhase{"SFXGame.BioPowerScript.StartPhase", ue3::kEveryGame};
+// The charge script's own StartPhase: the engine runs a script's override (ProcessEvent and script calls match the function they
+// run), so a handler on the base never sees the charge (research/86 9.10). Content: in memory with the level (BioP_Char's powers).
+ue3::FunctionRef gChargeStartPhase{"SFXGameContent_Powers.SFXPowerScript_BioticCharge.StartPhase", ue3::kEveryGame};
+ue3::Function* gHookedOverride = nullptr;   // the override the handlers were added for
+double gOverrideCheckS = 0.0;
+// Test only (`mevr vfx chargedrones on`): ME2's drones refuse the charge (SFXPawn_AssaultDrone's own CanBeBioticCharged; the
+// base BioPawn's says yes), and Save 4's level spawns nothing else, so a test's charge at the level's drone gets a yes.
+ue3::Function* gHookedDrone = nullptr;   // SFXPawn_AssaultDrone.CanBeBioticCharged, found on the live class
+bool gChargeDrones = false;
 ue3::FieldRef gCaster{kChargeClass, "Caster", ue3::kEveryGame};
 ue3::FieldRef gCachedTarget{kChargeClass, "CachedTarget", ue3::kEveryGame};
 ue3::FieldRef gTeleportLocation{kChargeClass, "CachedTeleportLocation", ue3::kEveryGame};
@@ -88,6 +100,7 @@ struct Pending {
     ue3::Kept script;
     double atS = 0.0;
     double worldS = -1.0;   // WorldInfo.TimeSeconds then
+    float dilation = -1.0f; // the caster's CustomTimeDilation as the phase's call returned
     bool set = false;
 };
 Pending gPending;
@@ -121,6 +134,31 @@ std::uint32_t gSerial = 0;
 std::uint64_t gCasts = 0, gConfirmed = 0, gRefused = 0;
 std::string gLastRefusal;
 
+// `mevr vfx freeze <s> ...` (test only): the game paused at those moments of every dash (on the dash's own clock, the caster's
+// game time), so a script snapshots the same moments of the game's own Charge with the feed off and of the game's and ours
+// with it on. Armed, the charge is watched whatever the feed; with the feed off nothing goes to the host.
+std::vector<double> gFreezeAt;
+std::size_t gFreezeNext = 0;
+std::uint64_t gFreezes = 0;
+double gLastFreezeS = -1.0;
+std::uint32_t gLastFreezeSerial = 0;
+
+bool Armed() {
+    return !gFreezeAt.empty();
+}
+
+// The game paused now, as the console's `pause` does.
+void Freeze(double elapsed) {
+    std::string output;
+    bool const ran = console_request::RunCommand("pause", &output);
+    ++gFreezes;
+    gLastFreezeS = elapsed;
+    gLastFreezeSerial = gDash.serial;
+    log::Info("power vfx: dash {} frozen at {:.3f} s for a snapshot (asked {:.3f}; the console's pause ran {}; the feed {})",
+        gDash.serial, elapsed, gFreezeAt[gFreezeNext], ran, gOn ? "on" : "off: the game's own effect alone");
+    ++gFreezeNext;
+}
+
 // Bones of the drawn first-person arms, by the skeleton's names (found again for another mesh).
 struct Bones {
     ue3::Object const* asset = nullptr;
@@ -148,7 +186,7 @@ std::string ClassNameOf(ue3::Object const* object) {
 }
 
 void OnStartPhase(ue3::Object* context, ue3::Function*, void*) {
-    if (!gOn || context == nullptr || gDash.active) {
+    if (!(gOn || Armed()) || context == nullptr || gDash.active) {
         return;
     }
     std::string const cls = ClassNameOf(context);
@@ -167,7 +205,12 @@ void OnStartPhase(ue3::Object* context, ue3::Function*, void*) {
     gPending.script = ue3::Kept(context);
     gPending.atS = NowS();
     gPending.worldS = -1.0;
+    gPending.dilation = -1.0f;
     if (ue3::Object* const pawn = player::Pawn(player::Controller())) {
+        // The casting phase sets the caster's CustomTimeDilation inside this call; a tick later it read 1.00 on a real cast
+        // (research/86 9.10), so it's read here, as the call returns.
+        gPending.dilation = gTimeDilation.Read<float>(pawn).value_or(-1.0f);
+        log::Info("power vfx: a Biotic Charge phase began (the caster's time dilation {:.2f} as it returned)", gPending.dilation);
         gWorldInfo.Get();  // (resolved here on the game thread)
         if (ue3::Object* const world = gWorldInfo.Read<ue3::Object*>(pawn).value_or(nullptr)) {
             gPending.worldS = static_cast<double>(gTimeSeconds.Read<float>(world).value_or(-1.0f));
@@ -175,6 +218,63 @@ void OnStartPhase(ue3::Object* context, ue3::Function*, void*) {
     }
     gPending.set = true;
     ++gCasts;
+}
+
+void OnStartPhaseEvent(ue3::Object* context, ue3::Function* function, void* parms, void*) {
+    OnStartPhase(context, function, parms);
+}
+
+bool OnDroneChargeable(ue3::Object*, ue3::Function*, ue3::Function*, std::uint8_t*, void* result) {
+    if (!gChargeDrones) {
+        return false;   // the game's own answer
+    }
+    if (result != nullptr) {
+        *static_cast<std::uint32_t*>(result) = 1;
+    }
+    return true;
+}
+
+// The charge's test at a drone (game thread; the answer table has room for a late add).
+bool HookDroneTest() {
+    // The drone's class is the level's: the reflection index misses it when its area streamed in without the object count
+    // changing (slots reused), so the live class objects are scanned (a test's path only).
+    ue3::Reflection& r = ue3::runtime::Get();
+    ue3::Class* const classClass = gClassClass.Get();
+    ue3::Function* fn = nullptr;
+    for (std::int32_t i = 0, n = r.ObjectCount(); i < n && classClass != nullptr && fn == nullptr; ++i) {
+        ue3::Object* const o = r.ObjectAt(i);
+        if (o != nullptr && r.ClassOf(o) == classClass && r.IsAlive(o) && r.NameText(o) == "SFXPawn_AssaultDrone") {
+            fn = r.FindFunction(reinterpret_cast<ue3::Struct const*>(o), "CanBeBioticCharged");
+        }
+    }
+    if (fn == nullptr) {
+        return false;
+    }
+    if (fn != gHookedDrone) {
+        engine::call_function::AddAnswerHandler(fn, &OnDroneChargeable);
+        gHookedDrone = fn;
+        log::Info("power vfx: the drones' CanBeBioticCharged answered yes while `chargedrones` is on (test only)");
+    }
+    return true;
+}
+
+// The handlers on the charge's own StartPhase, once its class is in memory (game thread: at startup, then every 2 s from the tick
+// and at once from the console while the feed or a freeze wants the charge; the tables have room, so a late add moves nothing).
+// A level that loads the class again gets the new function its own handlers (the old entry matches nothing, or a function the
+// handler's class check refuses).
+void HookOverride() {
+    if (!gStarted || !ue3::runtime::Up()) {
+        return;
+    }
+    gChargeStartPhase.Reset();
+    ue3::Function* const fn = gChargeStartPhase.Get();
+    if (fn == nullptr || fn == gHookedOverride) {
+        return;
+    }
+    engine::call_function::AddPostHandler(fn, &OnStartPhase);
+    engine::process_event::AddPostHandler(fn, &OnStartPhaseEvent);
+    gHookedOverride = fn;
+    log::Info("power vfx: watching {} (the charge's own phases)", gChargeStartPhase.Path());
 }
 
 // A charge field, resolved again after a failure (the class may have been loaded since).
@@ -236,7 +336,7 @@ void Confirm(ue3::Object* pawn) {
         return;
     }
     float const counter = Read<float>(gCounterScale, script).value_or(5.0f);
-    float const dilation = gTimeDilation.Read<float>(pawn).value_or(1.0f);
+    float const dilation = std::max(gPending.dilation, gTimeDilation.Read<float>(pawn).value_or(1.0f));
     if (counter > 1.0f && dilation < 0.5f * (1.0f + counter)) {
         Refuse(std::format("the pawn isn't charging (its time dilation {:.2f}, the charge's {:.2f}: a phase other than casting, or a "
                            "refused cast)", dilation, counter));
@@ -265,6 +365,7 @@ void Confirm(ue3::Object* pawn) {
     gDash.lastPawn = ToUnreal(*location);
     gDash.haveLastPawn = true;
     gDash.serial = ++gSerial;
+    gFreezeNext = 0;
     ++gConfirmed;
     ue3::Object* const target = ReadObject(gCachedTarget, script);
     log::Info("power vfx: Biotic Charge {} at ({:.0f}, {:.0f}, {:.0f}) toward {} (delays {:.3f} / {:.3f}, impact {:.3f} s)", gDash.serial,
@@ -425,19 +526,30 @@ bool TryStartup() {
         return true;
     }
     // Registered whatever [Vfx] dash says (handlers go in before the hook; `mevr vfx feed on` turns the feed on later): it
-    // returns at once while the feed is off, and the hook is only asked for while it's on.
+    // returns at once while the feed is off, and the hook is only asked for while it's on. StartPhase is an event the power's
+    // native code sends (ME2's script never calls it: research/86 9.10), so it comes through ProcessEvent; the script-call
+    // handler stays for a script caller.
     engine::call_function::AddPostHandler(start, &OnStartPhase);
+    engine::process_event::AddPostHandler(start, &OnStartPhaseEvent);
     gWatching = true;
+    HookOverride();
     log::Info("power vfx: {} for the Biotic Charge ([Vfx] dash = {}; research/86 section 9.7)",
         gOn ? std::string("watching ") + gStartPhase.Path() : std::string("not watching yet"), gOn ? 1 : 0);
     return true;
 }
 
 bool WatchesGame() {
-    return gWatching && gOn;
+    return gWatching && (gOn || Armed());
 }
 
 void Tick(double, Link const& link) {
+    if ((gOn || Armed() || gChargeDrones) && gWatching && NowS() > gOverrideCheckS) {
+        gOverrideCheckS = NowS() + 1.0;
+        HookOverride();
+        if (gChargeDrones) {
+            HookDroneTest();
+        }
+    }
     if (!gDash.active && gPending.set) {
         Confirm(player::Pawn(player::Controller()));
     }
@@ -469,6 +581,9 @@ void Tick(double, Link const& link) {
         }
     }
     double const elapsed = gDash.holdAt >= 0.0 ? gDash.holdAt : gDash.clockS;
+    if (gDash.holdAt < 0.0 && gFreezeNext < gFreezeAt.size() && elapsed >= gFreezeAt[gFreezeNext]) {
+        Freeze(elapsed);
+    }
     // The kit's end (Resonance's kEnd after the teleport), and a cast the game let go of.
     double const endS = static_cast<double>(kit::EndGameSeconds({gDash.startDelay, gDash.teleportDelay, gDash.impactDelay})) + 0.05;
     if (elapsed > endS) {
@@ -500,8 +615,8 @@ void Tick(double, Link const& link) {
             gDash.haveLastPawn = true;
         }
     }
-    if (!gDash.haveB) {
-        return;
+    if (!gDash.haveB || (!gDash.test && !gOn)) {
+        return;   // (watched for `freeze` with the feed off: the game's own effect alone)
     }
     std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
     if (!frame) {
@@ -533,10 +648,14 @@ void LogStats() {
 }
 
 std::string StatusJson() {
+    std::string at;
+    for (double const s : gFreezeAt) {
+        at += std::format("{}{:.3f}", at.empty() ? "" : ", ", s);
+    }
     return std::format("{{\"on\": {}, \"watching\": {}, \"phases\": {}, \"dashes\": {}, \"refused\": {}, \"active\": {}, \"serial\": {}, "
-                       "\"test\": {}, \"sent\": {}}}",
+                       "\"test\": {}, \"sent\": {}, \"freezeAt\": [{}], \"freezes\": {}, \"lastFreeze\": {{\"serial\": {}, \"at\": {:.3f}}}}}",
         gOn ? "true" : "false", gWatching ? "true" : "false", gCasts, gConfirmed, gRefused, gDash.active ? "true" : "false",
-        gDash.serial, gDash.test ? "true" : "false", gDash.sent);
+        gDash.serial, gDash.test ? "true" : "false", gDash.sent, at, gFreezes, gLastFreezeSerial, gLastFreezeS);
 }
 
 std::string Command(std::string_view args) {
@@ -580,6 +699,7 @@ std::string Command(std::string_view args) {
         gDash.impactDelay = static_cast<float>(1.1 + 0.7 * std::clamp(metres / 40.0, 0.0, 1.0));
         gDash.testTarget = {gDash.b.x + std::cos(yaw) * 160.0, gDash.b.y + std::sin(yaw) * 160.0, gDash.b.z + 100.0};
         gDash.serial = ++gSerial;
+        gFreezeNext = 0;
         gDash.lastWorldS = WorldSeconds(pawn).value_or(-1.0);
         if (holdAt >= 0.0) {
             gDash.holdAt = holdAt;
@@ -600,14 +720,56 @@ std::string Command(std::string_view args) {
             gChargePower.Reset();
         }
         ue3::Class* cls = gChargePower.Get();
-        if (cls == nullptr && gLoadSeekFree.Get() != nullptr && gClassClass.Get() != nullptr && ue3::runtime::GameEngine() != nullptr) {
+        // The game's own seek-free loader, as SFXPowerManager.AddPowerByClassName and SFXPawn_Player.PostBeginPlay call it.
+        auto const seekFree = [](char const* object) -> ue3::Object* {
+            if (gLoadSeekFree.Get() == nullptr || gClassClass.Get() == nullptr || ue3::runtime::GameEngine() == nullptr) {
+                return nullptr;
+            }
             ue3::Params load(ue3::runtime::Get(), gLoadSeekFree.Get());
-            ue3::memory::OwnedString const name(ue3::memory::Widen("SFXGameContent_Powers.SFXPower_BioticCharge"));
+            ue3::memory::OwnedString const name(ue3::memory::Widen(object));
             load.Set("ObjectName", name.Get());
             load.Set("ObjectClass", reinterpret_cast<ue3::Object*>(gClassClass.Get()));
             ue3::runtime::Call(ue3::runtime::GameEngine(), gLoadSeekFree.Get(), load);
-            cls = reinterpret_cast<ue3::Class*>(load.Return<ue3::Object*>().value_or(nullptr));
-            log::Info("power vfx: SFXEngine.LoadSeekFreeObject of the Charge's class: {}", ue3::runtime::FullName(reinterpret_cast<ue3::Object*>(cls)));
+            ue3::Object* const got = load.Return<ue3::Object*>().value_or(nullptr);
+            log::Info("power vfx: SFXEngine.LoadSeekFreeObject({}): {}", object, ue3::runtime::FullName(got));
+            return got;
+        };
+        if (cls == nullptr) {
+            cls = reinterpret_cast<ue3::Class*>(seekFree("SFXGameContent_Powers.SFXPower_BioticCharge"));
+        }
+        if (cls == nullptr && seekFree("SFXGamePawns.SFXCharacterClass_Vanguard") != nullptr) {
+            // The Vanguard's class by BIOEngine.ini's [SFXGame.SFXEngine] DynamicLoadMapping: its package, SFXCharacterClass_Vanguard,
+            // holds the Charge (the class's MappedPowers). Nothing holds a seek-free object, so the next collection frees it: the
+            // power class is taken now (the power holds it after AddPower).
+            gChargePower.Reset();
+            cls = gChargePower.Get();
+            ue3::Reflection& r = ue3::runtime::Get();
+            ue3::Class* const classClass = gClassClass.Get();
+            ue3::Class* const powerBase = r.FindClass("SFXGame.SFXPower");
+            std::string powers;
+            ue3::Class* named = nullptr;
+            for (std::int32_t i = 0, n = r.ObjectCount(); i < n && classClass != nullptr && powerBase != nullptr; ++i) {
+                ue3::Object* const o = r.ObjectAt(i);
+                if (o == nullptr || !r.IsAlive(o) || r.ClassOf(o) != classClass) {
+                    continue;
+                }
+                auto* const c = reinterpret_cast<ue3::Class*>(o);
+                if (!r.IsChildOf(reinterpret_cast<ue3::Struct const*>(c), reinterpret_cast<ue3::Struct const*>(powerBase))) {
+                    continue;
+                }
+                std::string const name = r.FullName(o);
+                if (r.NameText(o) == "SFXPower_BioticCharge") {
+                    named = c;   // the base power (its ranks' evolutions are _Radius, Area Charge, and _Slam, Heavy Charge)
+                }
+                if (name.find("Vanguard") != std::string::npos || name.find("Charge") != std::string::npos ||
+                    name.find("Shockwave") != std::string::npos || name.find("Pull") != std::string::npos) {
+                    powers += (powers.empty() ? "" : ", ") + name;
+                }
+            }
+            log::Info("power vfx: with the Vanguard's package loaded, its powers' classes: {}", powers.empty() ? "none" : powers);
+            if (cls == nullptr) {
+                cls = named;
+            }
         }
         if (cls == nullptr && gDynamicLoad.Get() != nullptr && gClassClass.Get() != nullptr && ue3::runtime::GameEngine() != nullptr) {
             // The class ships in the Vanguard's own package (SFXCharacterClass_Vanguard.pcc), which a Soldier's career never loads.
@@ -620,6 +782,13 @@ std::string Command(std::string_view args) {
             cls = reinterpret_cast<ue3::Class*>(load.Return<ue3::Object*>().value_or(nullptr));
             log::Info("power vfx: DynamicLoadObject of the Charge's class from the Vanguard's package: {}",
                 ue3::runtime::FullName(reinterpret_cast<ue3::Object*>(cls)));
+        }
+        if (cls == nullptr) {
+            // A seek-free package's forced exports are their own top-level packages once it's loaded
+            // (SFXGameContent_Powers.SFXPower_BioticCharge, not inside SFXCharacterClass_Vanguard): looked for again.
+            gChargePower.Reset();
+            cls = gChargePower.Get();
+            log::Info("power vfx: the Charge's class after the loads: {}", ue3::runtime::FullName(reinterpret_cast<ue3::Object*>(cls)));
         }
         ue3::Function* const fn = gAddPower.Get();
         if (manager == nullptr || cls == nullptr || fn == nullptr) {
@@ -647,16 +816,52 @@ std::string Command(std::string_view args) {
             gOn = state == "on";
             if (!gOn) {
                 gPending.set = false;
+            } else if (gWatching) {
+                HookOverride();
             }
         }
         return std::format("power vfx: the game's charge {} ({})", gOn ? "feeds the host's dash" : "isn't fed (the game's own effects only)",
             gWatching ? "the StartPhase handler is in" : "no StartPhase handler: the function wasn't found");
     }
+    if (verb == "freeze") {
+        std::vector<double> at;
+        std::string word;
+        while (words >> word) {
+            if (word == "off") {
+                at.clear();
+                break;
+            }
+            double s = -1.0;
+            std::istringstream(word) >> s;
+            if (s >= 0.0 && s < 10.0) {
+                at.push_back(s);
+            }
+        }
+        std::sort(at.begin(), at.end());
+        gFreezeAt = std::move(at);
+        gFreezeNext = gFreezeAt.size();   // from the next dash on
+        if (gWatching) {
+            HookOverride();
+        }
+        log::Info("power vfx: freeze {}", Armed() ? std::format("at {} moments of every dash", gFreezeAt.size()) : std::string("off"));
+        return "power vfx: " + StatusJson();
+    }
+    if (verb == "chargedrones") {
+        std::string state;
+        words >> state;
+        gChargeDrones = state == "on";
+        bool const hooked = !gChargeDrones || HookDroneTest();   // else from the tick, once a drone's class is loaded
+        log::Info("power vfx: drones {} (test only)", gChargeDrones ? "can be charged" : "refuse the charge, as the game has them");
+        return std::format("power vfx: drones {}{}", gChargeDrones ? "can be charged (test only)" : "refuse the charge (the game's own answer)",
+            hooked ? "" : " once SFXPawn_AssaultDrone's class is loaded (a drone spawned)");
+    }
     if (verb == "off") {
         gDash.startS = -1e9;  // the next tick ends it
         return "power vfx: the running dash ends";
     }
-    return "power vfx: " + StatusJson() + "\nmevr vfx dash [metres] [at <seconds> [holdS]] [stay] | feed on|off | off | status";
+    return "power vfx: " + StatusJson() +
+           "\nmevr vfx dash [metres] [at <seconds> [holdS]] [stay] | feed on|off | freeze <s> ... | freeze off | givecharge | "
+           "chargedrones on|off | off | status";
 }
 
 void Shutdown(Link const& link) {
