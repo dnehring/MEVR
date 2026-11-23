@@ -306,7 +306,7 @@ switching frameworks.
   `Save_09NN`, the grants, the wheel's equip, `mevr qa status` checked, the cast through `powers.ps1 -OnlyPower`), `classes.json`
   generated from the power census (`classes.py`). `mevr qa status|place|power|rank` (`game/QaCombo`): ME2's power classes load with
   their class package (`SFXEngine.LoadSeekFreeObject("SFXGamePawns.SFXCharacterClass_<Class>")`, BIOEngine.ini's DynamicLoadMapping).
-  ctest `mevr-qa-combos`. Generated saves are game data: in the career folder for the run, moved aside by restore.
+  ctest `mevr-qa-combos`; the skill `qa-combinations`. Generated saves are game data: in the career folder for the run, moved aside by restore.
 - `notes/headset-checklist.md`: everything that still needs the user in the headset, by area and owning session, plus
   what Claude can check alone on the fake headset. Add a line when you build something that needs the headset; delete it
   (and write the result in its research note) once it's checked.
