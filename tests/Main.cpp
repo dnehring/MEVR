@@ -12214,6 +12214,8 @@ int RunExeTests();
 // tests/GfxTests.cpp: the game's own UI art: the GFx reader, rasterizer and TrueType fonts (core/gfx, research/57 section 5).
 int RunGfxTests();
 int RunPowerWheelTests();
+// tests/BioticGestureTests.cpp: biotics by gesture (core/vr/BioticGestures, research/88).
+int RunBioticGestureTests();
 int RunVfxDashTests();
 // tests/MetricStereoSequelTests.cpp: life-size stereo on the sequels (research/30 section 9).
 int RunMetricStereoSequelTests();
@@ -12489,6 +12491,7 @@ int main() {
     gFailures += RunExeTests();
     gFailures += RunGfxTests();
     gFailures += RunPowerWheelTests();
+    gFailures += RunBioticGestureTests();
     gFailures += RunVfxDashTests();
     gFailures += RunMetricStereoSequelTests();
     gFailures += RunVoiceMenuTests();

@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <openxr/openxr.h>
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// Biotics by gesture (research/88, the owner's design of 2026-11-23): one "Biotics" tile on the power wheel; with it
+// equipped every biotic power the player has a gesture for is cast by that gesture of the left hand, no tile to pick:
+//   Lift    the open hand low, palm up, raised fast (a lift);
+//   Push    the open hand pushed along its own ray (the push the wheel already has: StepPush in core/vr/PowerWheel);
+//   Pull    the arm out, the hand yanked back toward the body (the push's inverse);
+//   Shield  the hand on the chest and the grip squeezed (a tap of the chest, then the grip).
+// Which power each gesture casts is per game and assignable (ME1 has Lift and no Pull, ME2 and ME3 Pull and no Lift):
+// [PowerWheel] bioticLift / bioticPush / bioticPull / bioticShield = auto | none | <the power's label>. This is the
+// game-independent part: the detectors and the assignment. game/PowerWheel casts. Unit-tested in tests/BioticGestureTests.cpp.
+//
+// Conventions: tracking space (metres, +Y up, OpenXR's), the left hand's GRIP pose. The left grip's +X is the palm's
+// normal, pointing out of the palm (OpenXR's grip space: "away from the palm in the left hand").
+namespace mevr::vr::biotics {
+
+enum class Gesture : std::uint8_t { None, Lift, Push, Pull, Shield };
+inline constexpr int kGestures = 4;  // Lift, Push, Pull, Shield: Index(gesture) 0..3
+int Index(Gesture gesture);          // -1 for None
+Gesture FromIndex(int index);
+char const* Name(Gesture gesture);   // "lift", "push", "pull", "shield"
+char const* Key(Gesture gesture);    // the setting's key: "bioticLift" ...
+char const* HowTo(Gesture gesture);  // one line for the log and the console
+
+struct Settings {
+    bool on = false;            // [PowerWheel] biotics: the wheel offers the Biotics tile (off until the owner's headset check)
+    // Lift: the hand starts at least liftLowM below the eyes with the palm up (its normal within acos(liftPalmUp) of up), and
+    // rises liftSpeedMS or faster over the last 0.15 s, at least liftTravelM above where it was low, the palm still up.
+    float liftLowM = 0.30f;
+    float liftPalmUp = 0.55f;
+    float liftSpeedMS = 1.0f;
+    float liftTravelM = 0.15f;
+    // Pull: the hand at least pullReachM ahead of the eyes (as seen flat) when it starts, then moved toward the body (flat)
+    // at pullSpeedMS or faster over the last 0.12 s, at least pullTravelM of it.
+    float pullReachM = 0.35f;
+    float pullSpeedMS = 1.4f;
+    float pullTravelM = 0.15f;
+    // The arm's return: after a push, a pull or a lift, the other motions don't cast for switchS (a push's hand coming back
+    // is no pull).
+    float switchS = 0.5f;
+    // Shield: the chest point under and ahead of the eyes (the self-cast chest's), the grip squeezed (past 0.6, from under
+    // 0.3) while the hand is in it or within shieldWindowS after it left.
+    float shieldBelowM = 0.28f;
+    float shieldAheadM = 0.14f;
+    float shieldRadiusM = 0.12f;
+    float shieldWindowS = 0.6f;
+    float cooldownS = 0.6f;     // between any two casts by gesture
+};
+
+struct Input {
+    double time = 0.0;          // seconds, a steady clock
+    bool tracked = false;       // the left grip pose is valid
+    XrPosef hand{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};  // the left GRIP pose
+    XrPosef head{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};
+    float grip = 0.0f;          // the left squeeze 0..1
+    float trigger = 0.0f;       // the left trigger 0..1
+    // The grip is ours to read as a shield's: nothing else took this squeeze (ME1's grenade at the left chest, the gun's
+    // foregrip, the vent, the radio).
+    bool gripFree = true;
+    // The push, as StepPush decided it this tick (the push keeps its own detector and settings).
+    bool pushFired = false;
+};
+
+struct Sample {
+    double time = 0.0;
+    XrVector3f hand{};
+    float below = 0.0f;   // metres below the eyes
+    float ahead = 0.0f;   // metres ahead of the eyes along the head's flat forward
+    float palmUp = 0.0f;  // the palm's normal . up
+};
+
+struct State {
+    std::array<Sample, 32> samples{};
+    int count = 0;              // newest last, at most samples.size()
+    bool liftArmed = true;      // re-arms when the hand stops rising
+    bool pullArmed = true;      // re-arms when the hand stops coming in
+    double lastCast = -1e9;     // any gesture's
+    Gesture last = Gesture::None;
+    double lastMotion = -1e9;   // the last push, pull or lift (the switch gate)
+    bool inShield = false;
+    double shieldLeft = -1e9;   // when the hand last left the chest point
+    bool gripDown = false;      // latched with hysteresis
+    bool hasHand = false;
+};
+
+struct Step {
+    Gesture fired = Gesture::None;
+    Gesture refused = Gesture::None;  // a motion that matched but the cooldown or the switch gate held it (logged)
+    bool shieldEntered = false;       // the hand came into the chest point this tick (a tick)
+    bool inShield = false;
+    float shieldDistanceM = 1e9f;
+    float palmUp = 0.0f;
+    float below = 0.0f;
+    float ahead = 0.0f;
+};
+
+// The chest point the shield uses, in tracking space.
+XrVector3f ShieldCentre(XrPosef const& head, Settings const& settings);
+// The palm's normal (out of the palm) of a LEFT grip pose.
+XrVector3f LeftPalmNormal(XrPosef const& grip);
+
+// One tick. At most one gesture fires a tick (the shield first, then the push, the pull, the lift).
+Step StepGestures(State& state, Input const& input, Settings const& settings);
+
+// ---- Which power each gesture casts ----------------------------------------------------------------------------------
+// The games' power labels: ME1's 2DA labels (TK_Lift ...), ME2's base names (Throw, Pull, Slam ...), ME3's PowerName (Throw,
+// Pull, Barrier, Singularity ...).
+enum class Game : std::uint8_t { LE1 = 1, LE2 = 2, LE3 = 3 };
+// The labels `auto` tries for a gesture on a game, in order: the first the player has learned wins.
+std::vector<char const*> const& AutoCandidates(Game game, Gesture gesture);
+
+// One gesture's assignment: `setting` is "auto", "none" or a label (any power of the player's, biotic or not). `roster` is
+// the player's learned powers' labels; `taken` the labels earlier gestures already took (auto never takes one twice; an
+// explicit label may). Returns the roster index, -1 for none.
+int Resolve(std::string_view setting, Game game, Gesture gesture, std::vector<std::string> const& roster,
+    std::vector<std::string> const& taken);
+
+// All four, in gesture order (Lift, Push, Pull, Shield).
+struct Assignment {
+    std::array<int, kGestures> index{-1, -1, -1, -1};  // into the roster
+    bool Any() const;
+};
+Assignment ResolveAll(std::array<std::string, kGestures> const& settings, Game game, std::vector<std::string> const& roster);
+
+}  // namespace mevr::vr::biotics
