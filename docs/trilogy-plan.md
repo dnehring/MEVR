@@ -1389,8 +1389,10 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Closes when:** the plan's section 1 gates pass on each game and the owner has judged it, or the decision at P8 stops it.
 
 #### T61 QA combinations: any class, powers, equipped power, weapons and place on every game, without a hand-made save
-- **State:** LE1 built · LE2 built · LE3 built (offline: the spec, the adapters, the re-encoder, ctest `mevr-qa-combos`; the
-  runs are research/88 section 6).
+- **State:** LE1 verify · LE2 verify · LE3 built. In the game 2026-11-23 (research/88 section 6): ME1 a Soldier given Throw cast
+  it at a spawned hostile; ME2 a Soldier's save made a Vanguard (Charge rank 1 from the save, equipped) and an Adept; ME3 the fight
+  quicksave made a Vanguard (Charge rank 4, equipped; the load reads ranks as 0, `mevr qa power` sets them), its cast not reached
+  (no encounter after a load); ME2's Charge needs a non-drone target to be seen dashing.
 - **Lives in:** `tools/qa-combos/` (`combo.py`: the spec, its validation, the per-game save adapters, the console lines and the
   check; `classes.py` -> `classes.json`, the classes' powers from the power census; `run.ps1`: the matrix runner; `specs/`,
   `matrices/`), `src/game/QaCombo` (`mevr qa status|power|rank`, every game), `tools/le2-save.py`'s encoder (shared by

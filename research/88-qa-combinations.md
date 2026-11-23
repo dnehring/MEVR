@@ -110,6 +110,68 @@ otherwise); weapons and squad refused.
 - ReflectCheck rows: `CheckQaCombo` (AddPower, GetPowerByClass, DynamicLoadObject and their parameters; ME2's
   LoadSeekFreeObject; ME3's `EvolvedChoices`).
 
-## 6. In the game
+## 6. In the game (2026-11-23, the fake headset)
 
-(see below: filled in by the runs)
+**ME2** (stretch `20261123-144527-255-LE2-qa-combos`; restore: 0 differences):
+- `run.ps1 -Spec specs\le2-vanguard-charge.json`: the save wrote 6 changes into `VR_31_Soldier_141126_336072f\Save_0901.pcsav`,
+  `load.ps1` loaded it (exact descriptor, gameplay). The pawn is `SFXPawn_PlayerVanguard_0`; `mevr qa power ... BioticCharge 1
+  SFXGamePawns.SFXCharacterClass_Vanguard` answered "already there ... rank 1 -> 1": **the save alone gave the class and the
+  power**. Equipped from the wheel's console (tile 1 of 4); `mevr qa status` matched every item. The roster: Biotic Charge
+  learned, `IsEnabled` true; Pull, Shockwave and the ammo powers at rank 0 (untrained, as written).
+- The cast: `powers.ps1 -Only push -OnlyPower BioticCharge -Drone` locked the level's drone and the push's `ActivatePower`
+  started, but **Shepard didn't move**: drones refuse a charge (`CanBeBioticCharged`), and ME2's charge aims at the game's own
+  selection (`BioPlayerController.m_oPlayerSelection.m_oCurrentSelectionTarget`), not `ActivatePower`'s target (the power VFX
+  session's findings, same day). Save 4's Vorcha area makes only drones (its three `BioSeqAct_RespawnFactory` made nobody here).
+  The runner's cast verdict is the wheel's push, so it read PASS: **a charge needs a non-drone hostile and Shepard's movement
+  checked**. The power VFX session cast the same power (runtime-granted to the Soldier) in its own run.
+- `specs\le2-adept-singularity.json`: `SFXPawn_PlayerAdept_0`, Singularity rank 2 and Warp rank 1 from the save, Singularity
+  equipped: every item passed. Singularity's push at a drone started; its cooldown had run out by the check (no proof either way).
+- The runtime route alone (no save) works on ME2 too: the power VFX session loaded `SFXGamePawns.SFXCharacterClass_Vanguard`
+  through `LoadSeekFreeObject` and added the Charge to a Soldier. The class package is only in memory until the next garbage
+  collection, so the power class is taken in the same call; `FindClass` missed it, a scan of GObjects' classes found it
+  (`ScanClass` in `game/QaCombo`).
+
+**ME3** (stretch `20261123-145139-357-LE3-qa-combos-le3`, renderer preview; restore: 0 differences):
+- The base: AU2's start-of-map quicksave first, then a quicksave written in the fight (`me3-combat.ps1`, then the console's
+  `QuickSave`; kept privately as `%LOCALAPPDATA%\MEVR\qa-combos\fixtures\me3-spdish-fight-QuickSave.pcsav`). The save wrote 9
+  changes; `load.ps1` loaded it; the pawn is `SFXPawn_PlayerVanguard`, Charge and Shockwave there, Charge equipped; every item
+  passed.
+- **ME3 reads a written rank as 0**: `mevr qa power` said "already there ... rank 0 -> 4" (and Shockwave 0 -> 1). The game
+  recomputes ranks on load (from the talent points or the evolutions) [verify which]; the runtime verb sets them after the load,
+  which is why the runner always sends it.
+- **The cast wasn't reached**: a loaded ME3 save has no live encounter (0 pawns after the load; the fight's enemies come from the
+  map's start, not the save), and the console route's Soldier (`open BioP_SPDish`) can't be given the Charge at run time: ME3 has
+  no `SFXEngine.LoadSeekFreeObject` and `DynamicLoadObject` didn't load `SFXGameContent.SFXPowerCustomAction_BioticCharge`
+  ("not loaded"). Next: a save written just before the encounter's trigger, or firing the map's own spawn sequence after the load.
+- `load.ps1` refused one load of Save 31 with "Save or runtime artifact changed during load" although the game had loaded it.
+
+**ME1** (fake-headset sessions `2026-11-23_14-58-54-qa-combos` to `2026-11-23_15-06-50-qa-combos4`; every save put back):
+- `specs\le1-soldier-throw.json` at UNC20 (`mako-start.ps1`, out of the Mako): `GiveBonusTalent 49`, `ScaleTalentByIncrement 49 1`,
+  three hostile soldiers from `mevr spawnpawn`, Throw equipped (`TK_Throw`), the class unchecked (the career's).
+- The cast: the head-aimed lock found nothing at first (the soldiers stood 80-100 degrees off the gaze), so the probe now faces
+  the nearest pawn the lock's scan lists beyond 3 m (`mevr qa place` with the current place and the yaw toward it) and waits up to
+  10 s for a target. Then **Throw at BioPawn_6: started; casts 0 -> 1** (PASS). One of the four sessions had the console answer
+  nothing for the whole probe (empty replies); the next one passed.
+
+## 7. What each adapter can and can't set (2026-11-23)
+
+| | can | can't (yet) |
+|---|---|---|
+| ME1 | bonus-talent powers and ranks (console), the equip, level by `open`, place (`mevr qa place`), extra console lines, the cast | the class (the career's), class talent ranks, weapons, the squad (checked only) |
+| ME2 | the class, its powers and ranks 0..3, bonus powers, mapped powers, the equip, place, a loadout slot, runtime grants of any class's power (`mevr qa power` with the class package), the cast through the wheel | rank 4 (an evolution: ME2's save form unread), the carried weapons list, the squad (the level's party screen), a level other than the base's; the Charge's cast check (needs a non-drone target and Shepard's movement read) |
+| ME3 | the class (combat or non-combat), its powers with evolutions in the save, ranks (set again at run time: the load reads them as 0), mapped powers and hotkeys, the equip, place, a loadout slot | a runtime grant of a power not in memory, a loaded encounter (no hostiles after a load), the squad, a level other than the base's |
+
+## 8. Setting up an ME2 Vanguard with Charge
+
+```powershell
+tools\le2-halcyon-run\run-lock.ps1 -Status
+tools\le2-halcyon-run\prep.ps1 -Holder <you>
+tools\le2-halcyon-run\launch.ps1 -Holder <you>
+tools\qa-combos\run.ps1 -Holder <you> -Spec tools\qa-combos\specs\le2-vanguard-charge.json [-NoCast]
+# ... your checks in the same stretch (the save is loaded, Charge equipped on the wheel) ...
+tools\le2-halcyon-run\restore.ps1 -Holder <you>
+```
+
+Offline, the save alone: `python tools/qa-combos/combo.py save tools/qa-combos/specs/le2-vanguard-charge.json --base <Save_0004>
+--out <new file> --receipt <new.json>`. At run time on any ME2 save: `mevr qa power SFXGameContent_Powers.SFXPower_BioticCharge 1
+SFXGamePawns.SFXCharacterClass_Vanguard`.

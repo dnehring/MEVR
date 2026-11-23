@@ -49,12 +49,12 @@ rows the change touches.
 ## Totals
 
 <!-- parity:totals -->
-95 rows.
+96 rows.
 
 | game | shared | adapted | forked | missing | n/a | present and verified (V) | present, unverified (U) |
 |---|---|---|---|---|---|---|---|
-| LE2 | 18 | 56 | 2 | 13 | 5 | 59 | 17 |
-| LE3 | 18 | 55 | 3 | 11 | 7 | 36 | 40 |
+| LE2 | 18 | 57 | 2 | 13 | 5 | 60 | 17 |
+| LE3 | 18 | 56 | 3 | 11 | 7 | 37 | 40 |
 
 Cells not in the ledger's form (`**kind** V|U ...`):
 
@@ -186,6 +186,7 @@ The [technique groups](#renderer-techniques-by-group) summary follows the table.
 | R34 | Halcyon's script calls queued to the game thread (seam `QueueProcessEvent`, `plugin/GameThreadCalls`; research/36) | 3 (Halcyon's Present-thread ProcessEvents; the sequels have the same pattern) | **shared** V: "stereo and the queue work", first run 2026-11-14 (CLAUDE.md) | **shared** U: le3 engine_probe.cpp:282 queues | LE3: the host's `process event: off the game thread:` count in a run log. |
 | R35 | Performance modes and the first start's eye size (`core/vr/PerformanceModes`, `MainMenuSettings` Display > Performance, `FirstStartEyeSize`) | menu | **adapted** V for the eye size (lane AU4, 2026-11-18): `FirstStartEyeSize` writes 0.85 of the eye at ME2's shape (`core/vr/RenderTarget`: sides in multiples of 8, at least 16:9, ME2 draws no HUD on a near-square frame) into `MELE2VR.ini` and GamerSettings for the next launch (`renderer::SetRenderTarget`); seen: 1912x1952 recommended -> 2944x1656, the next launch rendered it with the whole HUD; Display's Render resolution and Upscale rows work. V (lane AU9): 16:9 kept over 4:3 (at 3264x2448 the power wheel at the hand cut out the frame's top band; 5% less GPU; research/le3-flares-and-window.md section 6.1). **missing**: the Performance modes (ME1's levers) | **adapted** U: the same rule, sides in multiples of 8 (ME3 draws its HUD at 1624x1656, combat fixture); its write through `MevrSetRenderTarget` not run (the preview pins `eyeSizeSet`); the size itself seen. **missing**: the modes | The PS VR2's size in a headset. |
 | R36 | Per-eye depth on the world's projection layer (XR_KHR_composition_layer_depth; the shared `plugin/DepthLayer` and `core/vr/DepthLayer`, each game's capture `plugin/DepthCaptureLe1` / `DepthCaptureSequel` through `plugin/DepthCapture.hpp`; the seams `MevrSeams::DepthLayer*`; research/78 and 80; off by default, `[Stereo] submitDepth`) | 1 (core, swapchain, resample, the gate) / 2 (the taps, the instance and submit seams) | **adapted** U (lane DEP4, 2026-11-21, built, not run): the same module, `DepthCaptureSequel` over RenderLevers' depth taps (the foreground pass `0x349A20` and the finish `0x34AE50` hooked without sharePass, only with `submitDepth = 1`, every eye render with the renderer guard), the clear seam `SceneDepthClear` and the left-eye snapshot seam `FirstEyeColourCaptured` (core `PairLatch`), `DepthLayerSubmit` before me2_xr.cpp's `xrEndFrame` | **adapted** U (lane DEP5, 2026-11-21, built, not run; research/80 section 13): the same `DepthCaptureSequel` (no ME3 copy), RenderLevers' depth taps on ME3's foreground pass `0x366280` and finish `0x3675D0` (`depthTapsVerified`), the renderer guard leaving the galaxy capture's passes untapped; le3's tree calls the four seams (the instance's `exts[3]`, the clear, the left-eye snapshot, `DepthLayerSubmit` before `xrEndFrame` after the `[LINKFOV]` crop; no pair while the world-UI hold or the 3D screen); the taller scene depth through `SourceFits`, MSAA stands down | ME1: research/80 section 8.0 (unchanged by the split: `1395 of 1395 frames with depth`, both eyes `(0, 0)`); ME2: section 8.1's run (`tools/le2-halcyon-run/prep.ps1 -SubmitDepth`): the immediate context, the pair latch's lines, both eyes `(0, 0)`; ME3: section 13.4's run (`prep.ps1 -Game LE3 -RendererPreview -SubmitDepth`, Save_0090): the same lines, the scene depth's size against the backbuffer, no tap on another renderer. |
+| R37 | QA combinations (`tools/qa-combos`, `game/QaCombo` `mevr qa`; research/88): a class, powers, the equip and a place from a spec | tools | **adapted** V: the save route (class, powers, ranks, equip) loaded and checked, stretch `20261123-144527-255-LE2-qa-combos`; the runtime grant by the class package | **adapted** V: the save route loaded and checked, stretch `20261123-145139-357-LE3-qa-combos-le3`; ranks reset to 0 by the load (set at run time); no runtime grant of an unloaded power | ME2: a Charge cast at a non-drone hostile, ME2's evolutions; ME3: a cast after a load (an encounter's trigger). LE1: bonus talents and the cast V (session `2026-11-23_15-06-50-qa-combos4`). |
 
 ### Renderer techniques by group
 

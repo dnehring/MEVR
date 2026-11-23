@@ -188,8 +188,24 @@ foreach ($path in $specs) {
             if ($Game -eq 'LE1') {
                 $before = Wheel
                 Ask 'mevr powerwheel aimhead on' | Out-Null
-                Start-Sleep -Seconds 2
-                Ask 'mevr powerwheel lock' | Out-Null
+                # The lock takes a target once the hostiles are awake and within the gaze's cone: waited for, up to 10 s.
+                $until = (Get-Date).AddSeconds(10)
+                $turned = $false
+                do {
+                    Start-Sleep -Seconds 1
+                    $lock = Ask 'mevr powerwheel lock'
+                    # Nothing in the cone: turn toward the nearest pawn the scan lists beyond 3 m (the squad stands closer).
+                    $eyes = [regex]::Match($lock, 'the eyes at \((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\)')
+                    $near = @([regex]::Matches($lock, '
+\s+(\S+) at \((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\): ([\d.]+) m') |
+                        Where-Object { [double]$_.Groups[5].Value -gt 3 } | Sort-Object { [double]$_.Groups[5].Value }) | Select-Object -First 1
+                    if (-not $turned -and $lock -match 'target nothing' -and $eyes.Success -and $near) {
+                        $at = (JsonLine (Ask 'mevr qa status') | ConvertFrom-Json).place
+                        $yaw = [Math]::Atan2([double]$near.Groups[3].Value - [double]$eyes.Groups[2].Value, [double]$near.Groups[2].Value - [double]$eyes.Groups[1].Value) * 180 / [Math]::PI
+                        Ask ('mevr qa place {0:F0} {1:F0} {2:F0} {3:F1}' -f $at.x, $at.y, ($at.z + 5), $yaw) | Out-Null
+                        $turned = $true
+                    }
+                } while ((Get-Date) -lt $until -and $lock -match 'target nothing')
                 Ask 'mevr powerwheel push' | Out-Null
                 Start-Sleep -Seconds 3
                 $after = Wheel
