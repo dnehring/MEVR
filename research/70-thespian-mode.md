@@ -806,3 +806,14 @@ hides its panel and discards its partial before a hidden choice can commit. Retu
 Focused offline regressions cover this radio/dialogue/late-final sequence and a confident partial interrupted by a menu.
 The panel also forgets expired XR swapchains at session creation and places itself again after recentering, including
 when the same dialogue turn remains active. Session recreation and recentering still need native/headset acceptance.
+
+## 11. Menus are not for speaking (2026-11-23)
+
+The owner, after the Citadel: Thespian mode took the rapid transit terminal and misheard the destinations. The transit is a
+conversation (`sta00_cab`, no speakers) whose 15 replies are menu cards: a label ("Wards Locations", "Presidium"...) and no
+line. The census's 27 menu cards are almost all there (`sta60_stripperseat`'s 4 too; ME3's cab terminal is the same kind,
+research/le2-conversations-in-world.md section 11). Nothing on such a wheel is Shepard's to perform, and place names are the
+recognizer's worst case, so `BeginTurn` (game/Thespian.cpp) stands down on a wheel whose candidate cards all lack a line
+(`th::MenuWheel(candidates, spoken)`, core/vr/Thespian.hpp, tested in tests/ThespianTests.cpp): no open listen, no panel,
+the game's wheel stays; log `thespian: this wheel is not for speaking (a menu: every reply a label only ...)`. Every game.
+[verify] at the Citadel's transit: the log line, and the stick picks a destination.

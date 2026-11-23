@@ -53,6 +53,13 @@ inline bool FreshTurnListen(std::uint64_t priorListen, std::uint64_t requestedAt
     return requestedAt != 0 && startedAt >= requestedAt && startedAt > priorListen;
 }
 
+// A menu, not a conversation: a wheel whose replies are labels only, none a line Shepard says (ME1's rapid transit
+// `sta00_cab`, 15 such cards, and the dancer's seat; ME3's cab terminal). Nothing there is Shepard's to perform, and
+// destination names are the recognizer's worst case (the owner, 2026-11-23: Thespian mode took the Citadel's transit and
+// misheard it), so Thespian stands down and the game's own wheel picks. `candidates`: the cards that could be taken;
+// `spoken`: those of them with a line.
+inline constexpr bool MenuWheel(int candidates, int spoken) { return candidates > 0 && spoken == 0; }
+
 // How much of a line must be said before it is taken.
 enum class Strictness : std::uint8_t {
     Relaxed = 0,    // the matcher's decision is enough

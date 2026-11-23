@@ -339,6 +339,10 @@ int RunThespianTests() {
     CHECK(th::InputContextFresh(100, 200));
     CHECK(!th::InputContextFresh(100, 201));
     CHECK(!th::InputContextFresh(101, 100));
+    // The rapid transit's wheel (labels only) is a menu; one spoken line makes it a conversation; no card, nothing.
+    CHECK(th::MenuWheel(15, 0));
+    CHECK(!th::MenuWheel(15, 1));
+    CHECK(!th::MenuWheel(0, 0));
     TestWheelIdentity();
     TestTurnRestartBarrier();
     TestListenOwnership();

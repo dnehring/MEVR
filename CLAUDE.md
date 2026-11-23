@@ -1691,7 +1691,7 @@ switching frameworks.
   `m_pSpeaker` is the player and `m_nSelectedReply` names the reply (a tick earlier the skip is refused), unless the
   reply is `bUnskippable`; measured: the next line 125-140 ms after the commit. A pick by hand ends the turn and plays
   Shepard's voice (`handPick = silent`: silenced and skipped too). Stand-downs: no recognizer, a wheel whose text isn't
-  English. **The host** (`plugin/Thespian`, `assets/menu/thespian.rml` / `.rcss`; the layout is the owner's concept art):
+  English, a menu wheel (every reply a label only, `th::MenuWheel`: the rapid transit's `sta00_cab`). **The host** (`plugin/Thespian`, `assets/menu/thespian.rml` / `.rcss`; the layout is the owner's concept art):
   the panel the mod sends each tick (`vr::thespian::Panel`: rows, lit words, the microphone's mark, the other person's
   line and head) as one quad 0.90 m wide, 1 m from the eyes, under the line of sight to the speaker (ahead of the head
   on the 3D screen), placed once per wheel, its rows `vr::thespian::RowsRml`'s markup. **The game's own wheel is hidden

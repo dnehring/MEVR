@@ -1009,10 +1009,16 @@ void BeginTurn(Link const& link, Live const& live) {
             cards.push_back({gTurn.all[i].label, gTurn.all[i].line, gTurn.all[i].reply});
         }
     }
-    if (cards.empty() || !LooksEnglish(gTurn.all, gTurn.candidates)) {
+    int spoken = 0;
+    for (sm::Card const& c : cards) spoken += sm::Tokens(c.line).empty() ? 0 : 1;
+    bool const menu = th::MenuWheel(static_cast<int>(cards.size()), spoken);
+    if (cards.empty() || menu || !LooksEnglish(gTurn.all, gTurn.candidates)) {
         gTurn.blocked = true;
         ++gStoodDown;
-        log::Info("thespian: this wheel is not for speaking ({}): the game's wheel alone", cards.empty() ? "no reply to read" : "its text isn't English");
+        log::Info("thespian: this wheel is not for speaking ({}): the game's wheel alone",
+            cards.empty() ? "no reply to read"
+            : menu        ? "a menu: every reply a label only, no line of Shepard's (a terminal, the rapid transit)"
+                          : "its text isn't English");
         return;
     }
     gTurn.wheel.emplace(cards);
