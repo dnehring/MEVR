@@ -123,7 +123,14 @@ Nothing ships `AntiAliasing=True`: a player gets whatever the game's own options
 `[SystemSettings] AntiAliasing=False` there). FXAA replays correctly under One Draw since research/61 (compute FXAA's UAV clears
 recorded). Its GPU cost at VR sizes is not measured here [verify: `perf-ab` with `scale set AntiAliasing`].
 
-## 5. What to do (options for the owner; none applied)
+## 5. What to do
+
+**Applied 2026-11-23 (the owner: "go with your proposal for defaults and allow people to tweak their own FSR settings"):**
+`[Upscale] sharpness` 0.5 by default (`core/vr/Upscale.hpp`, `plugin/Upscale.cpp`, the menu's slider), and `[Upscale] denoise`
+a row of its own in Advanced > Performance (off by default). A sharpness a player set before is kept. FXAA as a shipped default
+waits for its GPU cost (item 2).
+
+The options as they were put:
 
 1. **Now, in the menu:** Display > Performance > **Quality** (full size; about +1.3 ms GPU at the median, research/60). Or keep
    Balanced and set Advanced > Performance > FSR sharpness to 0.5.

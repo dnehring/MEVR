@@ -250,7 +250,8 @@ std::vector<Field> const& Schema() {
         {"grass", Type::Number, 50, "", 25, 100, F::Percent},         // [SystemSettings] FoliageDrawRadiusMultiplier x 100
         {"dyn_shadows", Type::Flag, 0},                                 // [SystemSettings] DynamicShadows
         {"ambient_occl", Type::Flag, 1},                                // [SystemSettings] AmbientOcclusion
-        {"fsr_sharpness", Type::Number, 90, "", 0, 100, F::Percent},  // [Upscale] sharpness x 100
+        {"fsr_sharpness", Type::Number, 50, "", 0, 100, F::Percent},  // [Upscale] sharpness x 100 (0.5 since research/87)
+        {"fsr_denoise", Type::Flag, 0},                                 // [Upscale] denoise (RCAS's FSR_RCAS_DENOISE)
         // HUD and sights.
         {"hud_distance", Type::Number, 1.5f, "", 1, 3, F::Meters1},
         {"hud_size", Type::Number, 100, "", 45, 155, F::Percent},  // of 1.3 m: Halcyon's hudPanelWidthM, 0.6 to 2 m

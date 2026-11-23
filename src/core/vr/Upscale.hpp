@@ -14,7 +14,7 @@
 // plugin/Upscale.cpp, in Halcyon's eye blit.
 //
 // Settings, [Upscale] in <GAME>MEVR.ini: method = off | fsr (default off: Halcyon's bilinear fill);
-// sharpness = 0..1 (1 the sharpest, 0 none; default 0.9, RCAS's recommended 0.2 stops). The render size itself is
+// sharpness = 0..1 (1 the sharpest, 0 none; default 0.5 since 2026-11-23, 1 stop: research/87 section 3.4, half the shimmer of AMD's 0.2-stop 0.9). The render size itself is
 // GamerSettings.ini's ResX/ResY (tools/vr-game-settings.ps1 -Scale 0.75 sets it from the current target).
 namespace mevr::vr::upscale {
 
@@ -22,7 +22,7 @@ enum class Method { Off, Fsr };
 
 struct Settings {
     Method method = Method::Off;
-    float sharpness = 0.9f;
+    float sharpness = 0.5f;
 };
 
 // "off" / "bilinear" / "" -> Off, "fsr" / "fsr1" -> Fsr (any case); the sharpness clamped to [0, 1] (NaN -> default).

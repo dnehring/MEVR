@@ -540,7 +540,8 @@ void Settings::Read(menu::Values& v) {
         v.numbers["grass"] = std::clamp(pm::FoliagePercent(levers.foliage), 25.0f, 100.0f);
         flag("dyn_shadows", levers.dynamicShadows);
         flag("ambient_occl", levers.ambientOcclusion);
-        v.numbers["fsr_sharpness"] = std::clamp(std::round(ini.Num("Upscale", "sharpness", 0.9f) * 100.0f), 0.0f, 100.0f);
+        v.numbers["fsr_sharpness"] = std::clamp(std::round(ini.Num("Upscale", "sharpness", 0.5f) * 100.0f), 0.0f, 100.0f);
+        flag("fsr_denoise", ini.Num("Upscale", "denoise", 0.0f) != 0.0f);
     }
     // HUD and sights.
     v.numbers["hud_distance"] = c.hudPanelDistanceM;
@@ -1126,6 +1127,8 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         Put("Upscale", "method", v.Text("upscale") == "fsr" ? "fsr" : "off", true);  // plugin/Upscale re-reads it within a second
     } else if (key == "fsr_sharpness") {
         Put("Upscale", "sharpness", fixed(v.Number("fsr_sharpness") / 100.0f, 2), final);
+    } else if (key == "fsr_denoise") {
+        Put("Upscale", "denoise", onOff("fsr_denoise"), true);  // plugin/Upscale re-reads it within a second
     } else if (key == "cull_px") {
         Put("Performance", "minScreenRadiusPx", v.Text("cull_px"), true);  // plugin/RenderLevers re-reads it within a second
         ClearCullTenths();

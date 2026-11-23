@@ -69,13 +69,13 @@ void Tick() {
     if (!path.empty()) {
         mevr::vr::settings_file::String(L"Upscale", L"denoise", L"0", denoise, 8, path.c_str());
         mevr::vr::settings_file::String(L"Upscale", L"method", L"fsr", method, 32, path.c_str());  // fsr by default since 2026-11-05
-        mevr::vr::settings_file::String(L"Upscale", L"sharpness", L"0.9", sharpness, 32, path.c_str());
+        mevr::vr::settings_file::String(L"Upscale", L"sharpness", L"0.5", sharpness, 32, path.c_str());
     }
     std::string narrowMethod;
     for (wchar_t const* p = method; *p != L'\0'; ++p) {
         narrowMethod += static_cast<char>(*p < 128 ? *p : L'?');
     }
-    vu::Settings const s = vu::Parse(narrowMethod, path.empty() ? 0.9 : std::wcstod(sharpness, nullptr));
+    vu::Settings const s = vu::Parse(narrowMethod, path.empty() ? 0.5 : std::wcstod(sharpness, nullptr));
     std::lock_guard<std::mutex> const lock(gMutex);
     bool const wantDenoise = denoise[0] == L'1';
     if (wantDenoise != gDenoise) {
