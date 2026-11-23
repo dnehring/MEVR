@@ -22,6 +22,7 @@
 #include "plugin/Renderer.hpp"
 #include "plugin/Swapchains.hpp"
 #include "plugin/TestLoop.hpp"
+#include "plugin/Vfx.hpp"
 #if defined(MEVR_WITH_MAIN_MENU)
 #include "plugin/MainMenu.hpp"
 #endif
@@ -1368,6 +1369,58 @@ bool Submit(MevrSeams::DepthLayerFrame const& frame, XrCompositionLayerProjectio
     return why == core::Why::Submitted;
 }
 
+// Capture only (research/86 section 9.8): the power VFX need the eyes' world depth while a dash runs, whether or not the depth
+// layer is on. The same taps and pair latch as the layer's, no swapchain and nothing submitted; the taps copy only on gameplay
+// frames while the VFX want it (plugin/Vfx::WantsDepth: a dash fresh), so ordinary play pays nothing.
+bool gCaptureOnly = false;
+std::uint64_t gCaptureOnlyFrames = 0, gCaptureOnlyAllowed = 0;
+
+void CaptureOnly(MevrSeams::DepthLayerFrame const& frame) {
+    ID3D11DeviceContext* const c = frame.context;
+    if (c == nullptr) {
+        gMayCapture = false;
+        return;
+    }
+    DWORD const thread = GetCurrentThreadId();
+    core::ThreadFollow::Verdict const threads = gThreads.Submit(thread);
+    if (threads == core::ThreadFollow::Verdict::Changed) {
+        DropCaptures();
+    }
+    ReadCopyTimings(c);
+    core::Facts f;
+    f.enabled = !gFaulted;
+    f.extension = true;     // nothing is submitted: the extension isn't needed
+    f.worldLayer = frame.worldLayer;
+    f.headValid = frame.headValid;
+    f.stereo2 = frame.stereo2;
+    f.lifeSize = frame.metricMode != 0;
+    f.pairFresh = frame.pairFresh;
+    f.gameplay = capture::Gameplay(frame.gameMode);
+    bool ourMenu = false;
+#if defined(MEVR_WITH_MAIN_MENU)
+    ourMenu = main_menu::IsOpen();
+#endif
+    f.menuOpen = frame.menuOpen || ourMenu;
+    f.heldView = frame.heldView || capture::HeldView(frame.gameMode);
+    f.fading = frame.fading;
+    D3D11_TEXTURE2D_DESC colourDesc{};
+    if (frame.colour[0] != nullptr) {
+        frame.colour[0]->GetDesc(&colourDesc);
+        gExpectW = colourDesc.Width;
+        gExpectH = colourDesc.Height;
+    }
+    (void)capture::Take(frame, colourDesc, GetTickCount64());   // the frame's pair latch ends here
+    core::Facts next = f;
+    next.swapchain = true;  // none is made
+    next.rangeValid = true; // the VFX read the range themselves
+    bool const wanted = vfx::WantsDepth();
+    gMayCapture = wanted && core::MayCapture(next);
+    gLastGameplay = frame.worldLayer && capture::Gameplay(frame.gameMode);
+    ++gCaptureOnlyFrames;
+    gCaptureOnlyAllowed += gMayCapture ? 1 : 0;
+    ++gFrames;
+}
+
 } // namespace
 } // namespace mevr::host::depth_layer
 
@@ -1385,6 +1438,13 @@ void DepthLayerInstance(bool enabled) noexcept {
     dl::LoadSettings();
     dl::gInstanceHas = enabled && dl::gSettings.on;
     if (!dl::gSettings.on) {
+        // The power VFX's own capture (research/86 section 9.8): only where the game's capture offers its depth to them.
+        if (dl::capture::OffersPeek() && mevr::host::vfx::Enabled()) {
+            dl::gCaptureOnly = true;
+            dl::capture::Install(true);
+            mevr::log::Info("depth layer: capture only, for the power VFX: the eyes' world depth is copied while a dash runs, "
+                            "nothing is submitted ([Stereo] submitDepth = 0; [Vfx] on = 1)");
+        }
         return;
     }
     dl::capture::Install(dl::gInstanceHas);
@@ -1394,11 +1454,19 @@ void DepthLayerInstance(bool enabled) noexcept {
 }
 
 bool DepthLayerActive() noexcept {
-    return dl::gSettings.on && dl::gInstanceHas && !dl::gFaulted;
+    return (dl::gSettings.on && dl::gInstanceHas && !dl::gFaulted) || (dl::gCaptureOnly && !dl::gFaulted);
 }
 
 void DepthLayerSubmit(const DepthLayerFrame& frame, void* views) noexcept {
     if (!dl::gSettings.on) {
+        if (dl::gCaptureOnly) {
+            __try {
+                dl::CaptureOnly(frame);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                dl::gFaulted = true;
+            }
+            dl::capture::EndFrame();
+        }
         return;
     }
     __try {

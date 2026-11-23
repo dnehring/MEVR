@@ -41,6 +41,7 @@ std::mutex gMutex;
 kit::DashEvent gEvent{};
 std::uint64_t gEventMs = 0;
 bool gHaveEvent = false;
+std::atomic<std::uint64_t> gWantDepthUntilMs{0};   // the depth capture runs until then (a fresh, active dash)
 
 struct Settings {
     bool loaded = false;
@@ -243,11 +244,22 @@ void Set(kit::DashEvent const* event) {
     std::lock_guard<std::mutex> lock(gMutex);
     if (event == nullptr || event->size != sizeof(kit::DashEvent)) {
         gHaveEvent = false;
+        gWantDepthUntilMs.store(0);
         return;
     }
     gEvent = *event;
     gEventMs = NowMs();
     gHaveEvent = true;
+    gWantDepthUntilMs.store(event->active != 0 ? gEventMs + 500 : 0);
+}
+
+bool Enabled() {
+    LoadSettings();
+    return gSettings.on;
+}
+
+bool WantsDepth() {
+    return gSettings.on && NowMs() < gWantDepthUntilMs.load();
 }
 
 void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* image, XrPosef const& pose, XrFovf const& fov) {
@@ -330,8 +342,8 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
     }
     if (inputs.sceneDepth == nullptr && !gToldNoDepth) {
         gToldNoDepth = true;
-        log::Info("vfx: no eye depth for the power VFX ({}): drawn over everything, nothing lit (the depth capture runs with "
-                  "[Stereo] submitDepth = 1)", depth_layer::CurrentSettings().on ? "the capture had none fresh" : "the depth layer is off");
+        log::Info("vfx: no eye depth for the power VFX yet (the capture copies from the frame after a dash's first event; a frame "
+                  "without it is drawn over everything and lights nothing)");
     } else if (inputs.sceneDepth != nullptr && !gToldDepth) {
         gToldDepth = true;
         log::Info("vfx: the power VFX use the eye's depth (pass {}: {}x{} of {}x{}, d = {:.6g} + {:.6g} / z, {:.2f} units a metre)", pass,

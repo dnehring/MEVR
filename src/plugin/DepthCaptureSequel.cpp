@@ -489,6 +489,10 @@ void Drop() {
     gHaveLastTerms = false;
 }
 
+bool OffersPeek() {
+    return true;
+}
+
 bool PeekWorld(int pass, std::uint64_t nowMs, Peek* out) {
     if (out == nullptr || Faulted()) {
         return false;

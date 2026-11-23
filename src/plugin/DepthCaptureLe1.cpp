@@ -486,6 +486,10 @@ std::string WindowText() {
     return {};
 }
 
+bool OffersPeek() {
+    return false;
+}
+
 bool PeekWorld(int, std::uint64_t, Peek*) {
     return false;   // ME1's one-Draw capture doesn't offer its depth to the power VFX yet (research/86 section 9.7)
 }

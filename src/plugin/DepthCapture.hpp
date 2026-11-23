@@ -121,6 +121,9 @@ struct Peek {
     bool haveTerms = false;
 };
 bool PeekWorld(int pass, std::uint64_t nowMs, Peek* out);
+// This capture offers its depth to the power VFX (the sequels' yes; LE1's no): the depth layer installs its taps for them
+// without the layer itself (capture only).
+bool OffersPeek();
 
 } // namespace capture
 } // namespace mevr::host::depth_layer

@@ -14,10 +14,13 @@
 #include "game/ViewAnchor.hpp"
 #include "ue3/Handles.hpp"
 #include "ue3/Reflect.hpp"
+#include "ue3/Params.hpp"
 #include "ue3/Runtime.hpp"
+#include "core/WriteJournal.hpp"
 
 #include <Windows.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -50,6 +53,16 @@ ue3::FieldRef gPawnCylinder{"Engine.Pawn", "CylinderComponent", ue3::kEveryGame}
 ue3::FieldRef gCollisionHeight{"Engine.CylinderComponent", "CollisionHeight", ue3::kEveryGame};
 ue3::FieldRef gCollisionRadius{"Engine.CylinderComponent", "CollisionRadius", ue3::kEveryGame};
 ue3::FieldRef gTargetLocation{"Engine.Actor", "Location", ue3::kEveryGame};
+ue3::FunctionRef gSetLocation{"Engine.Actor.SetLocation", ue3::kEveryGame};
+ue3::FieldRef gWorldInfo{"Engine.Actor", "WorldInfo", ue3::kEveryGame};
+ue3::FieldRef gTimeSeconds{"Engine.WorldInfo", "TimeSeconds", ue3::kEveryGame};
+
+std::optional<double> WorldSeconds(ue3::Object const* actor) {
+    ue3::Object* const world = actor != nullptr ? gWorldInfo.Read<ue3::Object*>(actor).value_or(nullptr) : nullptr;
+    auto const t = world != nullptr ? gTimeSeconds.Read<float>(world) : std::nullopt;
+    return t ? std::optional<double>(static_cast<double>(*t)) : std::nullopt;
+}
+
 
 bool gStarted = false;
 bool gWatching = false;   // the StartPhase handler is registered (the game's charge is fed)
@@ -63,6 +76,7 @@ double NowS() {
 struct Pending {
     ue3::Kept script;
     double atS = 0.0;
+    double worldS = -1.0;   // WorldInfo.TimeSeconds then
     bool set = false;
 };
 Pending gPending;
@@ -83,6 +97,10 @@ struct Dash {
     engine::UnrealVector lastPawn{};
     bool haveLastPawn = false;
     bool jumpLogged = false;
+    bool teleport = true;            // the test moves the pawn at TeleportDelay, as the game's charge does
+    bool teleported = false;
+    double clockS = 0.0;             // the caster's clock since the cast (game time times its dilation)
+    double lastWorldS = -1.0;        // WorldInfo.TimeSeconds at the last tick
     std::uint32_t serial = 0;
     std::uint32_t sent = 0;
 };
@@ -136,6 +154,13 @@ void OnStartPhase(ue3::Object* context, ue3::Function*, void*) {
     }
     gPending.script = ue3::Kept(context);
     gPending.atS = NowS();
+    gPending.worldS = -1.0;
+    if (ue3::Object* const pawn = player::Pawn(player::Controller())) {
+        gWorldInfo.Get();  // (resolved here on the game thread)
+        if (ue3::Object* const world = gWorldInfo.Read<ue3::Object*>(pawn).value_or(nullptr)) {
+            gPending.worldS = static_cast<double>(gTimeSeconds.Read<float>(world).value_or(-1.0f));
+        }
+    }
     gPending.set = true;
     ++gCasts;
 }
@@ -220,6 +245,11 @@ void Confirm(ue3::Object* pawn) {
     gDash.teleportDelay = Read<float>(gTeleportDelay, script).value_or(0.8667f);
     gDash.impactDelay = Read<float>(gImpactDelay, script).value_or(1.1f);
     gDash.a = Floor(ToUnreal(*location), *half);
+    // The caster's clock from the StartPhase (a tick ago) on: the world's time since, at the charge's dilation.
+    if (auto const world = WorldSeconds(pawn); world && gPending.worldS >= 0.0) {
+        gDash.lastWorldS = *world;
+        gDash.clockS = std::clamp(*world - gPending.worldS, 0.0, 0.25) * static_cast<double>(dilation);
+    }
     gDash.lastPawn = ToUnreal(*location);
     gDash.haveLastPawn = true;
     gDash.serial = ++gSerial;
@@ -327,6 +357,23 @@ void End(Link const& link, char const* why) {
     gDash.active = false;
 }
 
+// The test's teleport: the pawn's centre put over B (B is the floor), with the game's own Actor.SetLocation.
+void TeleportTest(ue3::Object* pawn) {
+    auto const half = HalfHeight(pawn);
+    ue3::Function* const fn = gSetLocation.Get();
+    if (!half || fn == nullptr || !ue3::runtime::Up()) {
+        log::Info("power vfx: test dash {}: no teleport (the pawn's height or Actor.SetLocation unreadable)", gDash.serial);
+        return;
+    }
+    ue3::Vector const to{static_cast<float>(gDash.b.x), static_cast<float>(gDash.b.y), static_cast<float>(gDash.b.z) + *half + 2.0f};
+    ue3::Params parms(ue3::runtime::Get(), fn);
+    parms.Set("NewLocation", to);
+    bool const called = ue3::runtime::Call(pawn, fn, parms);
+    write_journal::Wrote("PowerVfx.TeleportTest", pawn, 0);
+    log::Info("power vfx: test dash {}: the pawn moved to B at {:.3f} s (SetLocation called {}, returned {})", gDash.serial,
+        NowS() - gDash.startS, called, parms.ReturnBool().value_or(false));
+}
+
 void LoadSettings() {
     static bool loaded = false;
     if (loaded) {
@@ -349,23 +396,22 @@ bool TryStartup() {
         return false;
     }
     gStarted = true;
-    if (!gOn) {
-        log::Info("power vfx: the game's charge isn't watched ([Vfx] dash = 0); `mevr vfx dash` tests the host's layer");
-        return true;
-    }
     ue3::Function* const start = gStartPhase.Get();
     if (start == nullptr) {
         log::Info("power vfx: {} not found: no dash from the game's charge (`mevr vfx dash` still tests the host's layer)", gStartPhase.Path());
         return true;
     }
+    // Registered whatever [Vfx] dash says (handlers go in before the hook; `mevr vfx feed on` turns the feed on later): it
+    // returns at once while the feed is off, and the hook is only asked for while it's on.
     engine::call_function::AddPostHandler(start, &OnStartPhase);
     gWatching = true;
-    log::Info("power vfx: watching {} for the Biotic Charge (research/86 section 9.7)", gStartPhase.Path());
+    log::Info("power vfx: {} for the Biotic Charge ([Vfx] dash = {}; research/86 section 9.7)",
+        gOn ? std::string("watching ") + gStartPhase.Path() : std::string("not watching yet"), gOn ? 1 : 0);
     return true;
 }
 
 bool WatchesGame() {
-    return gWatching;
+    return gWatching && gOn;
 }
 
 void Tick(double, Link const& link) {
@@ -380,17 +426,36 @@ void Tick(double, Link const& link) {
         End(link, "the held test's end");
         return;
     }
-    double const elapsed = gDash.holdAt >= 0.0 ? gDash.holdAt : now - gDash.startS;
+    ue3::Object* const pawn = gDash.test ? player::Pawn(player::Controller()) : gDash.caster.Live();
+    if (pawn == nullptr) {
+        End(link, "the caster is gone");
+        return;
+    }
+    // The caster's clock, as the game runs the charge's timers on it: the world's time (slowed by the charge's slow motion,
+    // stopped by a pause) times the caster's own CustomTimeDilation; real time where the world's time can't be read.
+    if (gDash.holdAt < 0.0) {
+        std::optional<double> const world = WorldSeconds(pawn);
+        if (world && gDash.lastWorldS >= 0.0) {
+            double const d = std::clamp(*world - gDash.lastWorldS, 0.0, 0.25);
+            gDash.clockS += d * static_cast<double>(gTimeDilation.Read<float>(pawn).value_or(1.0f));
+        } else if (!world) {
+            gDash.clockS = now - gDash.startS;
+        }
+        if (world) {
+            gDash.lastWorldS = *world;
+        }
+    }
+    double const elapsed = gDash.holdAt >= 0.0 ? gDash.holdAt : gDash.clockS;
     // The kit's end (Resonance's kEnd after the teleport), and a cast the game let go of.
     double const endS = static_cast<double>(gDash.teleportDelay) + static_cast<double>(kit::kEnd - kit::kTeleport) + 0.05;
     if (elapsed > endS) {
         End(link, "the kit's end");
         return;
     }
-    ue3::Object* const pawn = gDash.test ? player::Pawn(player::Controller()) : gDash.caster.Live();
-    if (pawn == nullptr) {
-        End(link, "the caster is gone");
-        return;
+    if (gDash.test && !gDash.teleported && elapsed >= static_cast<double>(gDash.teleportDelay) && gDash.teleport) {
+        // As the game's charge does at its TeleportDelay: the pawn moved to where the dash lands.
+        gDash.teleported = true;
+        TeleportTest(pawn);
     }
     if (!gDash.test) {
         ue3::Object* const script = gDash.script.Live();
@@ -458,10 +523,15 @@ std::string Command(std::string_view args) {
         }
         std::string at;
         double holdAt = -1.0, holdS = 6.0;
-        if (words >> at && at == "at") {
-            words >> holdAt;
-            words >> holdS;
-            holdS = holdS > 0.5 && holdS < 60.0 ? holdS : 6.0;
+        bool stay = false;
+        while (words >> at) {
+            if (at == "at") {
+                words >> holdAt;
+                words >> holdS;
+                holdS = holdS > 0.5 && holdS < 60.0 ? holdS : 6.0;
+            } else if (at == "stay") {
+                stay = true;
+            }
         }
         ue3::Object* const pawn = player::Pawn(player::Controller());
         auto const location = pawn != nullptr ? player::Location(pawn) : std::nullopt;
@@ -479,20 +549,35 @@ std::string Command(std::string_view args) {
         gDash.b = {gDash.a.x + std::cos(yaw) * metres * 100.0, gDash.a.y + std::sin(yaw) * metres * 100.0, gDash.a.z};
         gDash.haveB = true;
         gDash.serial = ++gSerial;
+        gDash.lastWorldS = WorldSeconds(pawn).value_or(-1.0);
         if (holdAt >= 0.0) {
             gDash.holdAt = holdAt;
             gDash.holdUntilS = gDash.startS + holdS;
         }
+        // A held moment never moves the pawn (its frames are a still); a running test moves it at TeleportDelay unless `stay`.
+        gDash.teleport = !stay && holdAt < 0.0;
         log::Info("power vfx: test dash {} of {:.1f} m from ({:.0f}, {:.0f}, {:.0f}) (no game power: the host's layer alone){}", gDash.serial,
             metres, gDash.a.x, gDash.a.y, gDash.a.z, holdAt >= 0.0 ? std::format(", held at {:.2f} s for {:.1f} s", holdAt, holdS) : "");
         return std::format("power vfx: test dash {} of {:.1f} m straight ahead{}", gDash.serial, metres,
             holdAt >= 0.0 ? std::format(", held at {:.2f} s", holdAt) : "");
     }
+    if (verb == "feed") {
+        std::string state;
+        words >> state;
+        if (state == "on" || state == "off") {
+            gOn = state == "on";
+            if (!gOn) {
+                gPending.set = false;
+            }
+        }
+        return std::format("power vfx: the game's charge {} ({})", gOn ? "feeds the host's dash" : "isn't fed (the game's own effects only)",
+            gWatching ? "the StartPhase handler is in" : "no StartPhase handler: the function wasn't found");
+    }
     if (verb == "off") {
         gDash.startS = -1e9;  // the next tick ends it
         return "power vfx: the running dash ends";
     }
-    return "power vfx: " + StatusJson() + "\nmevr vfx dash [metres] [at <seconds> [holdS]] | off | status";
+    return "power vfx: " + StatusJson() + "\nmevr vfx dash [metres] [at <seconds> [holdS]] [stay] | feed on|off | off | status";
 }
 
 void Shutdown(Link const& link) {
