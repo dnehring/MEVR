@@ -4,7 +4,7 @@
 // host's own renderer against the room's depth, as PNG strips across the dash's clock: first person (the player at A until
 // the teleport, at B after it) and from the side.
 //
-//     mevr-vfx-preview <out folder> [--distance <m>]
+//     mevr-vfx-preview <out folder> [--distance <m>] [--distort <uv>] [--bloom <k>]
 #include "core/PngFile.hpp"
 #include "core/vr/VfxDash.hpp"
 #include "plugin/VfxDraw.hpp"
@@ -123,12 +123,16 @@ bool MakeRoom(ID3D11Device* device, float distance, Room& room) {
     };
     device->CreateInputLayout(layout, 3, vs->GetBufferPointer(), vs->GetBufferSize(), room.layout.GetAddressOf());
     std::vector<RoomVertex> v;
-    XrVector3f const floor{0.035f, 0.040f, 0.050f}, wall{0.05f, 0.055f, 0.07f}, pillar{0.10f, 0.10f, 0.11f}, target{0.20f, 0.07f, 0.06f};
-    Box(v, {-8.0f, -0.1f, -distance - 8.0f}, {8.0f, 0.0f, 4.0f}, floor);                        // the floor
-    Box(v, {-8.0f, 0.0f, -distance - 8.0f}, {8.0f, 6.0f, -distance - 7.8f}, wall);              // the back wall
-    Box(v, {-8.2f, 0.0f, -distance - 8.0f}, {-8.0f, 6.0f, 4.0f}, wall);                         // the side walls
-    Box(v, {8.0f, 0.0f, -distance - 8.0f}, {8.2f, 6.0f, 4.0f}, wall);
+    XrVector3f const floor{0.060f, 0.064f, 0.072f}, wall{0.075f, 0.078f, 0.090f}, pillar{0.12f, 0.12f, 0.13f}, crate{0.13f, 0.11f, 0.08f},
+        target{0.20f, 0.07f, 0.06f};
+    Box(v, {-4.0f, -0.1f, -distance - 8.0f}, {4.0f, 0.0f, 4.0f}, floor);                        // the floor
+    Box(v, {-4.0f, 0.0f, -distance - 8.0f}, {4.0f, 6.0f, -distance - 7.8f}, wall);              // the back wall
+    Box(v, {-4.2f, 0.0f, -distance - 8.0f}, {-4.0f, 6.0f, 4.0f}, wall);                         // a corridor's side walls
+    Box(v, {4.0f, 0.0f, -distance - 8.0f}, {4.2f, 6.0f, 4.0f}, wall);
     Box(v, {0.9f, 0.0f, -distance * 0.55f - 0.4f}, {1.7f, 3.0f, -distance * 0.55f + 0.4f}, pillar);  // beside the path
+    Box(v, {-2.0f, 0.0f, -distance * 0.25f - 0.4f}, {-1.2f, 0.8f, -distance * 0.25f + 0.4f}, crate);  // crates along it
+    Box(v, {1.4f, 0.0f, -distance * 0.80f - 0.5f}, {2.4f, 1.0f, -distance * 0.80f + 0.5f}, crate);
+    Box(v, {-2.6f, 0.0f, -distance * 0.90f - 0.45f}, {-1.7f, 0.9f, -distance * 0.90f + 0.45f}, crate);
     Box(v, {-0.35f, 0.0f, -distance - 3.2f}, {0.35f, 1.8f, -distance - 2.5f}, target);         // the target, 2.5 m beyond B
     room.count = static_cast<UINT>(v.size());
     D3D11_BUFFER_DESC bd{};
@@ -215,7 +219,7 @@ bool MakeTargets(ID3D11Device* device, int w, int h, Targets& t) {
 }
 
 std::vector<std::uint32_t> Render(ID3D11DeviceContext* context, Room& room, Targets& t, vd::Renderer& renderer, vd::Eye const& eye,
-    vfx::Frame const& frame, vfx::Settings const& settings, float timeS) {
+    vfx::Frame const& frame, vfx::Settings const& settings, float timeS, vd::Look const& look) {
     float const clear[4] = {0.004f, 0.005f, 0.008f, 1.0f};
     float const noDepth[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     context->ClearRenderTargetView(t.colourRtv.Get(), clear);
@@ -251,7 +255,7 @@ std::vector<std::uint32_t> Render(ID3D11DeviceContext* context, Room& room, Targ
     inputs.sceneColour = t.copySrv.Get();
     inputs.sceneDepth = t.depthSrv.Get();
     inputs.timeS = timeS;
-    renderer.Draw(context, t.colourRtv.Get(), 0, 0, t.w, t.h, eye, inputs, frame, settings);
+    renderer.Draw(context, t.colourRtv.Get(), 0, 0, t.w, t.h, eye, inputs, frame, settings, look);
     context->CopyResource(t.staging.Get(), t.colour.Get());
     std::vector<std::uint32_t> pixels(static_cast<std::size_t>(t.w) * t.h);
     if (SUCCEEDED(context->Map(t.staging.Get(), 0, D3D11_MAP_READ, 0, &mapped))) {
@@ -290,15 +294,18 @@ float GameTime(float r, vfx::Timing const& timing) {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "mevr-vfx-preview <out folder> [--distance <m>]\n");
+        std::fprintf(stderr, "mevr-vfx-preview <out folder> [--distance <m>] [--distort <uv>] [--bloom <k>]\n");
         return 2;
     }
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);  // the PNG writer is WIC
     std::filesystem::path const out = argv[1];
     std::filesystem::create_directories(out);
     float distance = 12.0f;
+    vd::Look look;
     for (int i = 2; i + 1 < argc; ++i) {
         if (std::string(argv[i]) == "--distance") distance = std::strtof(argv[i + 1], nullptr);
+        if (std::string(argv[i]) == "--distort") look.distortUv = std::strtof(argv[i + 1], nullptr);
+        if (std::string(argv[i]) == "--bloom") look.bloom = std::strtof(argv[i + 1], nullptr);
     }
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
@@ -319,7 +326,7 @@ int main(int argc, char** argv) {
     if (!MakeRoom(device.Get(), distance, room)) {
         return 1;
     }
-    int const w = 480, h = 320;
+    int const w = 480, h = 270;
     Targets targets;
     if (!MakeTargets(device.Get(), w, h, targets)) {
         std::fprintf(stderr, "targets failed\n");
@@ -332,9 +339,9 @@ int main(int argc, char** argv) {
     int const n = static_cast<int>(sizeof(times) / sizeof(times[0]));
     struct View {
         char const* name;
-        bool firstPerson;
+        int kind;  // 0 first person, 1 a chase camera behind and above, 2 first person looking down at the hands
     };
-    View const views[] = {{"first-person", true}, {"side", false}};
+    View const views[] = {{"first-person", 0}, {"chase", 1}};
     // One frame at Resonance time r: the player at A until the teleport, at B after it.
     auto shoot = [&](View const& view, float r, Targets& t, std::size_t& sprites) {
         XrVector3f const feet = r < vfx::kTeleport ? a : b;
@@ -350,16 +357,17 @@ int main(int argc, char** argv) {
         vfx::Evaluate(in, settings, frame);
         sprites = frame.sprites.size();
         vd::Eye eye;
-        if (view.firstPerson) {
+        float const tanH = std::tan(50.0f * kDeg);
+        float const vHalf = std::atan(tanH * static_cast<float>(t.h) / static_cast<float>(t.w));
+        eye.fov = {-50.0f * kDeg, 50.0f * kDeg, vHalf, -vHalf};
+        if (view.kind == 0 || view.kind == 2) {
             eye.pose.position = eyes;
-            eye.pose.orientation = YawPitch(0.0f, -10.0f);
-            eye.fov = {-52.0f * kDeg, 52.0f * kDeg, 40.0f * kDeg, -40.0f * kDeg};
+            eye.pose.orientation = YawPitch(0.0f, view.kind == 2 ? -38.0f : -10.0f);
         } else {
-            eye.pose.position = {7.0f, 2.4f, -distance * 0.5f};
-            eye.pose.orientation = YawPitch(90.0f, -8.0f);
-            eye.fov = {-48.0f * kDeg, 48.0f * kDeg, 34.0f * kDeg, -34.0f * kDeg};
+            eye.pose.position = {3.6f, 3.4f, 2.5f};
+            eye.pose.orientation = YawPitch(std::atan2(3.6f, 2.5f + distance * 0.5f) / kDeg, -16.0f);
         }
-        return Render(context.Get(), room, t, renderer, eye, frame, settings, in.gameSeconds);
+        return Render(context.Get(), room, t, renderer, eye, frame, settings, in.gameSeconds, look);
     };
     for (View const& view : views) {
         std::vector<std::uint32_t> strip(static_cast<std::size_t>(w) * n * h);
@@ -379,11 +387,23 @@ int main(int argc, char** argv) {
     }
     // A few frames at twice the size, to look at closely.
     Targets big;
-    if (!MakeTargets(device.Get(), w * 2, h * 2, big)) {
+    if (!MakeTargets(device.Get(), 1280, 720, big)) {
         return 1;
     }
+    View const hands{"hands", 2};
+    for (float r : {0.20f, 0.80f}) {
+        std::size_t sprites = 0;
+        std::vector<std::uint32_t> const pixels = shoot(hands, r, big, sprites);
+        char name[64];
+        std::snprintf(name, sizeof(name), "hands-%03d.png", static_cast<int>(std::lround(r * 100.0f)));
+        std::string pngError;
+        if (!mevr::png::Write(out / name, big.w, big.h, pixels.data(), &pngError)) {
+            std::fprintf(stderr, "%s: %s\n", name, pngError.c_str());
+            return 1;
+        }
+    }
     for (View const& view : views) {
-        for (float r : {0.36f, 0.48f, 0.60f, 0.76f, 0.86f}) {
+        for (float r : {0.36f, 0.48f, 0.60f, 0.66f, 0.76f, 0.86f}) {
             std::size_t sprites = 0;
             std::vector<std::uint32_t> const pixels = shoot(view, r, big, sprites);
             char name[64];

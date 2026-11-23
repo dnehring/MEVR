@@ -3,6 +3,7 @@
 
 #include <openxr/openxr.h>
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -52,26 +53,46 @@ struct Colour {
     float r = 1.0f, g = 1.0f, b = 1.0f, a = 1.0f;
 };
 
-// Mass Effect's biotic palette, drawn the modern way (the owner, 2026-11-23: "a blend ... true to the design language").
+// Mass Effect's biotic palette, drawn the modern way (the owner, 2026-11-23: "a blend ... true to the design language"): the
+// colours are linear light with no upper limit (the renderer blooms what is over 1 and burns the hottest to white).
 struct Settings {
-    int shards = 600;          // streaming off the body (Resonance drew 1200 in third person)
-    int reformShards = 300;    // converging onto the body at the arrival
-    int sparks = 90;           // the charge's crackle on the arms
-    float shardSize = 0.03f;   // metres, the streak's width (Resonance's 3rd-person shards were larger)
-    float sparkSize = 0.025f;
+    int shards = 320;          // needle streaks streaming off the body (Resonance drew 1200 in third person)
+    int trails = 90;           // the comet's ribbons: the paths of as many more particles, drawn as tapered trails
+    int smokeWisps = 45;       // dark-energy smoke peeled off with the stream, dragged part of the way and eaten by noise
+    int coronaWisps = 84;      // the biotic corona flickering up off the arms while they are lit
+    int hazeSprites = 28;      // heat shimmer: distortion only (the arms, the stream, the landing)
+    int reformShards = 220;    // converging onto the body at the arrival
+    int reformTrails = 36;
+    int sparks = 110;          // motes: the charge's crackle on the arms
+    float shardSize = 0.012f;  // metres, a needle's width
+    float trailWidth = 0.022f; // at the head; the tail tapers to nothing
+    float sparkSize = 0.018f;
+    float wispSize = 0.07f;
     // The arrowhead: Resonance's dash recipe drew it at --radius 0.6 --length 1.9 (--flatten 0.42 --flare 1.0) for a camera
     // 4 m behind; seen from inside the dash it is drawn smaller, and starts with its whole stack ahead of the eyes.
     float shellRadius = 0.35f;
     float shellLength = 1.0f;
     float shellAheadM = 0.6f;  // the stack's back edge starts this far ahead of the eyes (never around the head)
     float shellHeightM = 1.1f; // above the floor in flight
-    // Linear light. ME's biotics are a saturated blue-violet (sRGB about 97, 89, 255), white-hot at the core.
-    Colour core{0.70f, 0.80f, 1.00f, 1.0f};
-    Colour biotic{0.12f, 0.10f, 1.00f, 1.0f};
-    Colour shard{0.02f, 0.015f, 0.08f, 1.0f};  // the dark body of a departing shard
+    // Linear light, by heat (Heat(): 1 the hottest, 0 the coldest). ME's biotics: a blue-white core in electric blue, violet
+    // edges (sRGB about 97, 89, 255), and the dark-energy smoke around them.
+    Colour hot{2.2f, 2.5f, 3.4f, 1.0f};
+    Colour bright{0.30f, 0.55f, 2.6f, 1.0f};
+    Colour biotic{0.32f, 0.14f, 1.6f, 1.0f};
+    Colour deep{0.10f, 0.02f, 0.35f, 1.0f};
+    Colour smoke{0.012f, 0.008f, 0.035f, 1.0f};
+    // The lights the effect throws on the room (Frame::lights), as multiples of `bright`.
+    float handLight = 1.2f;
+    float streamLight = 2.4f;
+    float landingLight = 4.0f;
 };
 
-enum class SpriteKind : std::uint8_t { Spark, Shard, Reform };
+// The palette at a heat in [0, 1] (alpha 1).
+Colour Heat(Settings const& settings, float heat);
+
+// Spark: a mote. Shard / Reform: a needle streak along its motion. Wisp: a soft flame of noise eaten away as it ages (`life`),
+// coloured by its own density and heat. Haze: no light, only a shimmer of what is behind it (`distort`).
+enum class SpriteKind : std::uint8_t { Spark, Shard, Reform, Wisp, Haze };
 
 // A camera-facing sprite. `velocity` (m/s) orients and stretches streaks; `stretch` is the length over the width.
 struct Sprite {
@@ -79,9 +100,41 @@ struct Sprite {
     XrVector3f velocity{};
     float size = 0.0f;
     float stretch = 1.0f;
-    Colour colour;
+    Colour colour;              // rgb the light (linear, may exceed 1), a the opacity
     SpriteKind kind = SpriteKind::Spark;
+    float life = 0.0f;          // 0 born .. 1 gone (wisps erode with it)
+    float seed = 0.0f;          // 0..1, the sprite's own noise
+    float heat = 1.0f;          // wisps: the heat of their densest part
+    float distort = 0.0f;       // how much it bends what is behind it, 0..1
 };
+
+// A ribbon: a particle's path sampled back in time (the kit is stateless: its places are functions of time), points[0] the head.
+inline constexpr int kTrailPoints = 8;
+struct Trail {
+    std::array<XrVector3f, kTrailPoints> points{};
+    float width = 0.0f;         // at the head; tapers to the tail
+    float heat = 1.0f;          // at the head; cools to the tail
+    float opacity = 0.0f;
+};
+
+// A light the effect throws on the room (the renderer adds it to what the eye sees, from the scene's depth).
+struct Light {
+    XrVector3f pos{};
+    Colour colour;              // rgb intensity (linear)
+    float radius = 1.0f;        // metres: nothing beyond
+};
+
+// A ring that ripples the picture: a pressure wave in a plane (the floor at A and B; across the path at the departure).
+struct Wave {
+    XrVector3f centre{};
+    XrVector3f normal{0.0f, 1.0f, 0.0f};
+    float radius = 0.0f;
+    float width = 0.2f;         // metres across the band
+    float distort = 0.0f;       // 0..1
+    float glow = 0.0f;          // the band's own light, 0..1 of `bright`
+};
+inline constexpr int kMaxLights = 4;
+inline constexpr int kMaxWaves = 4;
 
 // The arrowhead: the shell mesh (ShellMesh) placed with its tip at `tip`, its local +X along `forward`, local +Y along `up`.
 struct Shell {
@@ -104,8 +157,13 @@ struct Ring {
 struct Frame {
     float resonanceT = 0.0f;
     std::vector<Sprite> sprites;
+    std::vector<Trail> trails;
     Shell shell;
     Ring ring;
+    std::array<Light, kMaxLights> lights{};
+    int lightCount = 0;
+    std::array<Wave, kMaxWaves> waves{};
+    int waveCount = 0;
     bool done = false;  // past kEnd: nothing more to draw
 };
 

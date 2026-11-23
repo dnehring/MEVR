@@ -74,78 +74,131 @@ float BodyEnergy(float r) {
     return Ss(kTeleport, kTeleport + 0.06f, r) * (1.0f - Ss(1.00f, 1.75f, r));
 }
 
-Colour Mix(Colour a, Colour b, float t, float alpha) {
-    return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, alpha};
-}
+Colour Scaled(Colour c, float k, float alpha) { return {c.r * k, c.g * k, c.b * k, alpha}; }
 
-// A departing shard's place at Resonance time r: on the body until it peels (trailing side first, 0.30-0.43 s), a 0.05 s hold,
-// then along the dash to where the same part of the body lands, with a sideways bulge. Nullopt-like: `visible` false.
-struct ShardState {
-    bool visible = false;
-    XrVector3f pos{};
-    float opacity = 0.0f;
+// A particle that leaves the body along the dash: where it starts, when it peels, holds and arrives, and its spiral about the
+// dash's line. Its place is a function of time whether it is visible or not (a trail samples it back in time).
+struct Path {
+    XrVector3f p0{}, target{};
+    float peel = 0.0f, start = 0.0f, arrive = 0.0f;
+    float theta0 = 0.0f, spin = 0.0f, amp = 0.0f, wobble = 0.0f;
+    std::uint32_t id = 0;
 };
 
-ShardState DepartShard(Input const& in, DashFrame const& dash, std::uint32_t i, float r) {
-    ShardState out;
+XrVector3f Side(DashFrame const& dash, float theta) { return Add(Mul(dash.side, std::cos(theta)), Mul(kUp, std::sin(theta))); }
+
+// `reach`: the fraction of the dash it travels (the smoke is dragged only part of the way); `slow`: its travel time's scale.
+Path DepartPath(Input const& in, DashFrame const& dash, std::uint32_t i, float r, float reach = 1.0f, float slow = 1.0f) {
+    Path p;
+    p.id = i;
     // The body's point relative to where the player stands now (A until the teleport, B after it), put at A where the stream
-    // leaves and at B where it lands: a shard still flying after the teleport keeps its path in the world.
+    // leaves and at B where it lands: a particle still flying after the teleport keeps its path in the world.
     XrVector3f const point = BodyPoint(in, i, 11);
     XrVector3f const rel = Sub(point, r < kTeleport ? in.a : in.b);
-    XrVector3f const p0 = Add(in.a, rel);
+    p.p0 = Add(in.a, rel);
+    p.target = Lerp(p.p0, Add(in.b, rel), reach);
     // Trailing side first: the part of the body furthest back along the dash (the shoulders and chest, in first person the arms
     // reach ahead) peels earliest.
     float const along = Dot(Sub(point, in.eyes), dash.forward);
     float const k = Clamp01((along + 0.15f) / 0.70f);
-    float const peel = 0.30f + 0.13f * k + 0.05f * Hash(i, 21);
-    float const start = peel + 0.05f;
-    float const arrive = start + 0.16f + 0.10f * Hash(i, 22);
-    if (r < peel || r > arrive) {
-        return out;
-    }
-    float const u = Clamp01((r - start) / (arrive - start));
-    float const e = u * u * (3.0f - 2.0f * u);
-    XrVector3f const target = Add(in.b, rel);
-    float const theta = 2.0f * kPi * Hash(i, 23);
-    float const amp = (0.15f + 0.35f * Hash(i, 24)) * std::min(1.0f, dash.length / 5.0f);
-    XrVector3f const bulgeDir = Add(Mul(dash.side, std::cos(theta)), Mul(kUp, std::sin(theta)));
-    out.pos = Add(Lerp(p0, target, e), Mul(bulgeDir, amp * std::sin(kPi * u)));
-    out.opacity = Ss(peel, peel + 0.03f, r) * (1.0f - Ss(0.7f, 1.0f, u));
-    out.visible = out.opacity > 0.0f;
-    return out;
+    p.peel = 0.30f + 0.13f * k + 0.05f * Hash(i, 21);
+    p.start = p.peel + 0.05f;
+    p.arrive = p.start + (0.16f + 0.10f * Hash(i, 22)) * slow;
+    // A spiral about the dash's line (1 to 2.5 turns, either way), wider for a longer dash.
+    p.theta0 = 2.0f * kPi * Hash(i, 23);
+    p.spin = (Hash(i, 26) < 0.5f ? -1.0f : 1.0f) * 2.0f * kPi * (1.0f + 1.5f * Hash(i, 27));
+    p.amp = (0.15f + 0.35f * Hash(i, 24)) * std::min(1.0f, dash.length / 5.0f);
+    p.wobble = 0.02f + 0.04f * Hash(i, 28);
+    return p;
 }
 
-// An arriving shard: from behind (along the dash, back toward A) onto the body as it re-forms, 0.70-0.98 s.
-ShardState ReformShard(Input const& in, DashFrame const& dash, std::uint32_t j, float r) {
-    ShardState out;
-    float const t0 = kTeleport + 0.10f * Hash(j, 31);
-    float const t1 = t0 + 0.14f + 0.08f * Hash(j, 32);
-    if (r < t0 || r > t1) {
-        return out;
+float PathU(Path const& p, float r) { return Clamp01((r - p.start) / std::max(1e-4f, p.arrive - p.start)); }
+
+XrVector3f PathAt(Path const& p, DashFrame const& dash, float r) {
+    float const u = PathU(p, r);
+    float const e = u * u * (3.0f - 2.0f * u);
+    float const envelope = std::sin(kPi * u);
+    XrVector3f pos = Add(Lerp(p.p0, p.target, e), Mul(Side(dash, p.theta0 + p.spin * u), p.amp * envelope));
+    // Turbulence: small, fast, its own per particle.
+    float const h = Hash(p.id, 29) * 2.0f * kPi;
+    XrVector3f const turb{std::sin(r * 41.0f + h), std::sin(r * 37.0f + 2.1f * h), std::sin(r * 29.0f + 3.3f * h)};
+    return Add(pos, Mul(turb, p.wobble * envelope));
+}
+
+float PathOpacity(Path const& p, float r) {
+    if (r < p.peel || r > p.arrive) {
+        return 0.0f;
     }
-    XrVector3f const target = BodyPoint(in, j + 100003u, 41);
+    return Ss(p.peel, p.peel + 0.03f, r) * (1.0f - Ss(0.7f, 1.0f, PathU(p, r)));
+}
+
+// An arriving particle: from behind (along the dash, back toward A) onto the body as it re-forms, 0.70-0.98 s.
+struct ReformPath {
+    XrVector3f from{}, to{};
+    float t0 = 0.0f, t1 = 0.0f;
+};
+
+ReformPath MakeReform(Input const& in, DashFrame const& dash, std::uint32_t j) {
+    ReformPath p;
+    p.t0 = kTeleport + 0.10f * Hash(j, 31);
+    p.t1 = p.t0 + 0.14f + 0.08f * Hash(j, 32);
+    p.to = BodyPoint(in, j + 100003u, 41);
     XrVector3f const behind = Mul(dash.forward, -(0.7f + 0.9f * Hash(j, 33)));
     // They come past the head on its sides, never through the face: 0.35-0.75 m to the side of the eyes.
-    float const lateral = Dot(Sub(target, in.eyes), dash.side);
+    float const lateral = Dot(Sub(p.to, in.eyes), dash.side);
     float const sideSign = std::fabs(lateral) > 0.05f ? (lateral > 0.0f ? 1.0f : -1.0f) : (Hash(j, 36) < 0.5f ? -1.0f : 1.0f);
     XrVector3f const spread = Add(Mul(dash.side, sideSign * (0.35f + 0.40f * Hash(j, 34)) - lateral),
                                   Mul(kUp, (Hash(j, 35) - 0.5f) * 0.5f));
-    XrVector3f const start = Add(Add(target, behind), spread);
-    float const u = Clamp01((r - t0) / (t1 - t0));
+    p.from = Add(Add(p.to, behind), spread);
+    return p;
+}
+
+XrVector3f ReformAt(ReformPath const& p, float r) {
+    float const u = Clamp01((r - p.t0) / (p.t1 - p.t0));
     float const e = u * u * (3.0f - 2.0f * u);
-    out.pos = Lerp(start, target, e);
-    out.opacity = Ss(0.0f, 0.15f, u) * (1.0f - Ss(0.85f, 1.0f, u));
-    out.visible = out.opacity > 0.0f;
-    return out;
+    return Lerp(p.from, p.to, e);
+}
+
+float ReformOpacity(ReformPath const& p, float r) {
+    if (r < p.t0 || r > p.t1) {
+        return 0.0f;
+    }
+    float const u = Clamp01((r - p.t0) / (p.t1 - p.t0));
+    return Ss(0.0f, 0.15f, u) * (1.0f - Ss(0.85f, 1.0f, u));
 }
 
 // A streak's velocity by a short difference (Resonance-time seconds) and its length from the speed.
 void Streak(Sprite& sprite, XrVector3f now, XrVector3f next, float dt) {
     sprite.velocity = Mul(Sub(next, now), 1.0f / dt);
-    sprite.stretch = 1.0f + std::min(6.0f, Length(sprite.velocity) * 0.08f);
+    sprite.stretch = 1.0f + std::min(10.0f, Length(sprite.velocity) * 0.12f);
+}
+
+constexpr float kTrailStep = 0.010f;  // Resonance seconds between a trail's points
+
+void AddLight(Frame& out, XrVector3f pos, Colour c, float k, float radius) {
+    if (k <= 0.0f || out.lightCount >= kMaxLights) {
+        return;
+    }
+    out.lights[static_cast<std::size_t>(out.lightCount++)] = {pos, Scaled(c, k, 1.0f), radius};
+}
+
+void AddWave(Frame& out, Wave const& w) {
+    if ((w.distort <= 0.0f && w.glow <= 0.0f) || out.waveCount >= kMaxWaves) {
+        return;
+    }
+    out.waves[static_cast<std::size_t>(out.waveCount++)] = w;
 }
 
 }  // namespace
+
+Colour Heat(Settings const& s, float h) {
+    h = Clamp01(h);
+    auto mix = [](Colour a, Colour b, float t) { return Colour{a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1.0f}; };
+    if (h >= 0.75f) return mix(s.bright, s.hot, (h - 0.75f) / 0.25f);
+    if (h >= 0.45f) return mix(s.biotic, s.bright, (h - 0.45f) / 0.30f);
+    if (h >= 0.15f) return mix(s.deep, s.biotic, (h - 0.15f) / 0.30f);
+    return mix(s.smoke, s.deep, h / 0.15f);
+}
 
 float ResonanceTime(float t, Timing const& timing) {
     float const start = std::max(0.01f, timing.startDelay);
@@ -179,8 +232,11 @@ DashFrame MakeDashFrame(XrVector3f a, XrVector3f b) {
 
 void Evaluate(Input const& in, Settings const& s, Frame& out) {
     out.sprites.clear();
+    out.trails.clear();
     out.shell = {};
     out.ring = {};
+    out.lightCount = 0;
+    out.waveCount = 0;
     float const r = ResonanceTime(in.gameSeconds, in.timing);
     out.resonanceT = r;
     out.done = r > kEnd;
@@ -189,61 +245,186 @@ void Evaluate(Input const& in, Settings const& s, Frame& out) {
     }
     DashFrame const dash = MakeDashFrame(in.a, in.b);
     float const dt = 1.0f / 120.0f;
-
-    // The arms' crackle.
     float const energy = BodyEnergy(r);
+    // Where the hands are (the light they hold), and the player's eye height above the floor they stand on.
+    XrVector3f const hands = in.body.valid ? Lerp(in.body.leftWrist, in.body.rightWrist, 0.5f)
+                                           : Add(Sub(in.eyes, Mul(kUp, 0.5f)), Mul(dash.forward, 0.3f));
+    XrVector3f const standing = r < kTeleport ? in.a : in.b;
+    float const eyeHeight = std::max(0.5f, in.eyes.y - standing.y);
+
+    // The arms' crackle: motes.
     if (energy > 0.0f) {
         for (int k = 0; k < s.sparks; ++k) {
-            float const cycle = r * 18.0f + Hash(static_cast<std::uint32_t>(k), 1);
+            std::uint32_t const kk = static_cast<std::uint32_t>(k);
+            float const cycle = r * 18.0f + Hash(kk, 1);
             std::uint32_t const c = static_cast<std::uint32_t>(std::floor(cycle));
             float const phase = cycle - std::floor(cycle);
-            if (phase > 0.45f || Hash(static_cast<std::uint32_t>(k) * 7919u + c, 2) > energy) {
+            if (phase > 0.45f || Hash(kk * 7919u + c, 2) > energy) {
                 continue;
             }
             Sprite sp;
             sp.kind = SpriteKind::Spark;
             // After the teleport the crackle gathers on the forearms and hands, where the player looks.
-            sp.pos = BodyPoint(in, static_cast<std::uint32_t>(k) * 7919u + c, 3, r >= kTeleport && (k % 5) != 0);
-            sp.size = s.sparkSize * (0.6f + 0.8f * Hash(static_cast<std::uint32_t>(k), 4));
-            sp.colour = Mix(s.core, s.biotic, Hash(static_cast<std::uint32_t>(k) + c, 5), energy * (1.0f - phase / 0.45f));
+            sp.pos = BodyPoint(in, kk * 7919u + c, 3, r >= kTeleport ? (k % 5) != 0 : (k % 3) != 0);
+            sp.size = s.sparkSize * (0.5f + 0.9f * Hash(kk, 4));
+            float const flicker = 1.0f - phase / 0.45f;
+            sp.colour = Scaled(Heat(s, 0.75f + 0.25f * Hash(kk + c, 5)), 1.0f, energy * flicker);
+            sp.seed = Hash(kk, 6);
             out.sprites.push_back(sp);
         }
+        // The corona: wisps flickering up off the arms (short-lived, re-born at another place of the arm each cycle).
+        for (int k = 0; k < s.coronaWisps; ++k) {
+            std::uint32_t const kk = static_cast<std::uint32_t>(k);
+            float const period = 0.22f + 0.18f * Hash(kk, 50);
+            float const cycle = r / period + Hash(kk, 51);
+            std::uint32_t const c = static_cast<std::uint32_t>(std::floor(cycle));
+            float const age = cycle - std::floor(cycle);
+            std::uint32_t const id = kk * 131u + c;
+            Sprite sp;
+            sp.kind = SpriteKind::Wisp;
+            XrVector3f const anchor = BodyPoint(in, id, 51, (k % 3) != 0);
+            XrVector3f const drift = Add(Mul(dash.side, (Hash(id, 53) - 0.5f) * 0.06f * age), Mul(kUp, 0.03f + 0.10f * age));
+            sp.pos = Add(anchor, drift);
+            sp.velocity = Mul(kUp, 0.4f);
+            sp.stretch = 2.2f;
+            sp.size = s.wispSize * 1.3f * (0.45f + 0.7f * age) * (0.7f + 0.6f * Hash(id, 54));
+            sp.life = age;
+            sp.seed = Hash(id, 52);
+            sp.heat = 0.95f - 0.45f * age;
+            sp.colour = {1.0f, 1.0f, 1.0f, energy * Ss(0.0f, 0.15f, age) * (1.0f - Ss(0.6f, 1.0f, age))};
+            sp.distort = 0.25f;
+            if (sp.colour.a > 0.0f) {
+                out.sprites.push_back(sp);
+            }
+        }
+        // The shimmer around the lit arms.
+        for (int k = 0; k < s.hazeSprites / 3; ++k) {
+            std::uint32_t const kk = static_cast<std::uint32_t>(k);
+            Sprite sp;
+            sp.kind = SpriteKind::Haze;
+            sp.pos = BodyPoint(in, kk + 7000u, 61, (k % 2) != 0);
+            sp.size = 0.22f + 0.10f * Hash(kk, 62);
+            sp.seed = Hash(kk, 63);
+            sp.life = std::fmod(r * 2.0f + sp.seed, 1.0f);
+            sp.distort = 0.55f * energy;
+            sp.colour = {0.0f, 0.0f, 0.0f, 1.0f};
+            out.sprites.push_back(sp);
+        }
+        AddLight(out, hands, s.bright, s.handLight * energy, 2.5f);
     }
 
-    // The departing stream.
+    // The departing stream: needles along the spiral paths.
     for (int i = 0; i < s.shards; ++i) {
-        ShardState const now = DepartShard(in, dash, static_cast<std::uint32_t>(i), r);
-        if (!now.visible) {
+        std::uint32_t const ii = static_cast<std::uint32_t>(i);
+        Path const path = DepartPath(in, dash, ii, r);
+        float const opacity = PathOpacity(path, r);
+        if (opacity <= 0.0f) {
             continue;
         }
-        ShardState const next = DepartShard(in, dash, static_cast<std::uint32_t>(i), r + dt);
+        XrVector3f const now = PathAt(path, dash, r);
         Sprite sp;
         sp.kind = SpriteKind::Shard;
-        sp.pos = now.pos;
-        sp.size = s.shardSize * (0.7f + 0.6f * Hash(static_cast<std::uint32_t>(i), 25));
-        Streak(sp, now.pos, next.visible ? next.pos : now.pos, dt);
-        sp.colour = Mix(s.biotic, s.biotic, 0.0f, now.opacity);
+        sp.pos = now;
+        sp.size = s.shardSize * (0.7f + 0.6f * Hash(ii, 25));
+        Streak(sp, now, PathAt(path, dash, r + dt), dt);
+        sp.colour = Scaled(Heat(s, 0.60f + 0.40f * Hash(ii, 30)), 1.0f, opacity);
+        sp.seed = Hash(ii, 31);
+        out.sprites.push_back(sp);
+    }
+    // The comet's ribbons: more paths, each drawn as its last few hundredths of a second.
+    for (int i = 0; i < s.trails; ++i) {
+        std::uint32_t const ii = static_cast<std::uint32_t>(i) + 50000u;
+        Path const path = DepartPath(in, dash, ii, r);
+        float const opacity = PathOpacity(path, r);
+        if (opacity <= 0.0f) {
+            continue;
+        }
+        Trail t;
+        for (int k = 0; k < kTrailPoints; ++k) {
+            t.points[static_cast<std::size_t>(k)] = PathAt(path, dash, r - kTrailStep * static_cast<float>(k));
+        }
+        t.width = s.trailWidth * (0.6f + 0.8f * Hash(ii, 40));
+        t.heat = 0.80f + 0.20f * Hash(ii, 41);
+        t.opacity = opacity;
+        out.trails.push_back(t);
+    }
+    // The smoke: dragged part of the way, slower, growing and eaten by noise as it goes.
+    for (int i = 0; i < s.smokeWisps; ++i) {
+        std::uint32_t const ii = static_cast<std::uint32_t>(i) + 70000u;
+        Path const path = DepartPath(in, dash, ii, r, 0.15f + 0.40f * Hash(ii, 42), 1.6f);
+        float const end = path.arrive + 0.10f;
+        if (r < path.peel || r > end) {
+            continue;
+        }
+        float const life = Clamp01((r - path.peel) / (end - path.peel));
+        Sprite sp;
+        sp.kind = SpriteKind::Wisp;
+        sp.pos = PathAt(path, dash, r);
+        Streak(sp, sp.pos, PathAt(path, dash, r + dt), dt);
+        sp.stretch = 1.4f;
+        sp.size = s.wispSize * (2.0f + 4.0f * life) * (0.7f + 0.6f * Hash(ii, 43));
+        sp.life = life;
+        sp.seed = Hash(ii, 44);
+        sp.heat = 0.50f * (1.0f - life) + 0.08f;
+        sp.colour = {1.0f, 1.0f, 1.0f, Ss(path.peel, path.peel + 0.04f, r) * (1.0f - Ss(0.6f, 1.0f, life))};
+        sp.distort = 0.35f;
+        out.sprites.push_back(sp);
+    }
+    // The shimmer riding the stream.
+    for (int i = 0; i < s.hazeSprites / 2; ++i) {
+        std::uint32_t const ii = static_cast<std::uint32_t>(i) + 90000u;
+        Path const path = DepartPath(in, dash, ii, r);
+        float const opacity = PathOpacity(path, r);
+        if (opacity <= 0.0f) {
+            continue;
+        }
+        Sprite sp;
+        sp.kind = SpriteKind::Haze;
+        sp.pos = PathAt(path, dash, r);
+        sp.size = 0.45f + 0.25f * Hash(ii, 45);
+        sp.seed = Hash(ii, 46);
+        sp.life = PathU(path, r);
+        sp.distort = 0.85f * opacity;
+        sp.colour = {0.0f, 0.0f, 0.0f, 1.0f};
         out.sprites.push_back(sp);
     }
 
-    // The arrival: shards converge from behind onto the body.
+    // The arrival: needles and ribbons converge from behind onto the body.
     for (int j = 0; j < s.reformShards; ++j) {
-        ShardState const now = ReformShard(in, dash, static_cast<std::uint32_t>(j), r);
-        if (!now.visible) {
+        std::uint32_t const jj = static_cast<std::uint32_t>(j);
+        ReformPath const path = MakeReform(in, dash, jj);
+        float const opacity = ReformOpacity(path, r);
+        if (opacity <= 0.0f) {
             continue;
         }
-        ShardState const next = ReformShard(in, dash, static_cast<std::uint32_t>(j), r + dt);
         Sprite sp;
         sp.kind = SpriteKind::Reform;
-        sp.pos = now.pos;
-        sp.size = s.shardSize * (0.6f + 0.5f * Hash(static_cast<std::uint32_t>(j), 36));
-        Streak(sp, now.pos, next.visible ? next.pos : now.pos, dt);
-        sp.colour = Mix(s.biotic, s.core, 0.3f, now.opacity);
+        sp.pos = ReformAt(path, r);
+        sp.size = s.shardSize * (0.6f + 0.5f * Hash(jj, 36));
+        Streak(sp, sp.pos, ReformAt(path, r + dt), dt);
+        sp.colour = Scaled(Heat(s, 0.70f + 0.30f * Hash(jj, 37)), 1.0f, opacity);
+        sp.seed = Hash(jj, 38);
         out.sprites.push_back(sp);
+    }
+    for (int j = 0; j < s.reformTrails; ++j) {
+        std::uint32_t const jj = static_cast<std::uint32_t>(j) + 120000u;
+        ReformPath const path = MakeReform(in, dash, jj);
+        float const opacity = ReformOpacity(path, r);
+        if (opacity <= 0.0f) {
+            continue;
+        }
+        Trail t;
+        for (int k = 0; k < kTrailPoints; ++k) {
+            t.points[static_cast<std::size_t>(k)] = ReformAt(path, r - kTrailStep * static_cast<float>(k));
+        }
+        t.width = s.trailWidth * (0.5f + 0.6f * Hash(jj, 39));
+        t.heat = 0.85f;
+        t.opacity = opacity;
+        out.trails.push_back(t);
     }
 
     // The arrowhead: from ahead of the player to the landing point (Resonance's shieldStart 0.34, shieldTravel 0.27), fading
-    // after the teleport.
+    // after the teleport. It carries the stream's light.
     if (r >= 0.34f && r <= 0.80f) {
         float const ahead = s.shellAheadM + ShellDepth(kShells, s.shellLength);
         XrVector3f const start = Add(Add(in.a, Mul(kUp, s.shellHeightM)), Mul(dash.forward, ahead));
@@ -254,6 +435,12 @@ void Evaluate(Input const& in, Settings const& s, Frame& out) {
         out.shell.up = kUp;
         out.shell.opacity = Ss(0.34f, 0.40f, r) * (1.0f - Ss(0.70f, 0.80f, r));
         out.shell.warp = out.shell.opacity;
+        AddLight(out, Sub(out.shell.tip, Mul(dash.forward, 0.4f)), s.bright, s.streamLight * out.shell.opacity, 4.5f);
+    }
+    // The flash as the body breaks up.
+    if (r >= 0.30f && r <= 0.42f) {
+        XrVector3f const at = Add(Add(in.a, Mul(kUp, eyeHeight - 0.45f)), Mul(dash.forward, 0.5f));
+        AddLight(out, at, s.hot, 1.2f * Ss(0.30f, 0.33f, r) * (1.0f - Ss(0.33f, 0.42f, r)), 3.5f);
     }
 
     // The landing ring: only once the arrowhead lands, gone as the body re-forms.
@@ -262,6 +449,71 @@ void Evaluate(Input const& in, Settings const& s, Frame& out) {
         out.ring.centre = Add(in.b, Mul(kUp, 0.02f));
         out.ring.radius = 0.35f + 0.85f * Ss(0.46f, 0.80f, r);
         out.ring.opacity = Ss(0.46f, 0.52f, r) * (1.0f - Ss(0.74f, 0.88f, r));
+    }
+    // The landing's flash and its shimmer.
+    if (r >= 0.58f && r <= 1.20f) {
+        AddLight(out, Add(in.b, Mul(kUp, 0.8f)), s.bright, s.landingLight * Ss(0.58f, 0.64f, r) * (1.0f - Ss(0.66f, 1.20f, r)), 6.0f);
+        for (int k = 0; k < s.hazeSprites - s.hazeSprites / 3 - s.hazeSprites / 2; ++k) {
+            std::uint32_t const kk = static_cast<std::uint32_t>(k) + 95000u;
+            float const a = 2.0f * kPi * Hash(kk, 64);
+            float const d = 0.3f + 1.2f * Hash(kk, 65);
+            Sprite sp;
+            sp.kind = SpriteKind::Haze;
+            sp.pos = Add(Add(in.b, Mul(kUp, 0.3f + 1.2f * Hash(kk, 66))),
+                         Add(Mul(dash.side, std::cos(a) * d), Mul(dash.forward, std::sin(a) * d)));
+            sp.size = 0.6f + 0.4f * Hash(kk, 67);
+            sp.seed = Hash(kk, 68);
+            sp.life = Clamp01((r - 0.58f) / 0.62f);
+            sp.distort = 0.7f * Ss(0.58f, 0.62f, r) * (1.0f - Ss(0.70f, 1.20f, r));
+            sp.colour = {0.0f, 0.0f, 0.0f, 1.0f};
+            out.sprites.push_back(sp);
+        }
+    }
+
+    // The pressure waves.
+    if (r >= 0.30f && r <= 0.62f) {  // on the floor where the player breaks away
+        float const k = Ss(0.30f, 0.62f, r);
+        Wave w;
+        w.centre = Add(in.a, Mul(kUp, 0.02f));
+        w.normal = kUp;
+        w.radius = 0.3f + 3.2f * k;
+        w.width = 0.45f + 0.30f * k;
+        w.distort = 0.9f * (1.0f - k) * Ss(0.30f, 0.33f, r);
+        w.glow = 0.0f;
+        AddWave(out, w);
+    }
+    if (r >= 0.30f && r <= 0.46f) {  // across the path ahead, as the dash breaks through
+        float const k = Ss(0.30f, 0.46f, r);
+        Wave w;
+        w.centre = Add(Add(in.a, Mul(kUp, eyeHeight)), Mul(dash.forward, 1.4f));
+        w.normal = dash.forward;
+        w.radius = 0.15f + 2.4f * k;
+        w.width = 0.5f;
+        w.distort = (1.0f - k) * Ss(0.30f, 0.32f, r);
+        w.glow = 0.03f * (1.0f - k) * Ss(0.30f, 0.32f, r);
+        AddWave(out, w);
+    }
+    if (r >= 0.60f && r <= 1.05f) {  // the landing's shockwave on the floor
+        float const k = Ss(0.60f, 1.05f, r);
+        Wave w;
+        w.centre = Add(in.b, Mul(kUp, 0.02f));
+        w.normal = kUp;
+        w.radius = 0.4f + 5.0f * k;
+        w.width = 0.6f;
+        w.distort = (1.0f - k) * Ss(0.60f, 0.63f, r);
+        w.glow = 0.10f * (1.0f - k) * Ss(0.60f, 0.63f, r);
+        AddWave(out, w);
+    }
+    if (r >= kTeleport && r <= 0.95f) {  // around the player as the body re-forms
+        float const k = Ss(kTeleport, 0.95f, r);
+        Wave w;
+        w.centre = Add(in.b, Mul(kUp, std::max(0.4f, eyeHeight - 0.65f)));
+        w.normal = kUp;
+        w.radius = 0.25f + 2.0f * k;
+        w.width = 0.4f;
+        w.distort = 0.7f * (1.0f - k);
+        w.glow = 0.04f * (1.0f - k);
+        AddWave(out, w);
     }
 }
 

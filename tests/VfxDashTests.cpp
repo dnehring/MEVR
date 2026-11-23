@@ -193,6 +193,67 @@ void TestTeleportAndReform() {
     CHECK(Of(f, vfx::SpriteKind::Reform).empty() && !f.shell.visible);
 }
 
+// The look's parts (research/86 section 9.6): the corona's wisps on the body, ribbons trailing their heads along the dash, the
+// lights where they belong, the pressure waves at A and B, shimmer with no light of its own, and a clean end.
+void TestLookParts() {
+    vfx::Settings const s;
+    vfx::Frame f;
+    // The charge: wisps on the arms, a light at the hands, no ribbons yet.
+    vfx::Evaluate(Dash(0.20f), s, f);
+    std::vector<vfx::Sprite> const wisps = Of(f, vfx::SpriteKind::Wisp);
+    CHECK(!wisps.empty() && f.trails.empty());
+    for (vfx::Sprite const& sp : wisps) {
+        CHECK(Length(Sub(sp.pos, XrVector3f{0.0f, 1.3f, -0.2f})) < 0.9f && sp.life >= 0.0f && sp.life <= 1.0f);
+    }
+    CHECK(f.lightCount >= 1 && Length(Sub(f.lights[0].pos, XrVector3f{0.0f, 1.15f, -0.45f})) < 0.05f);
+    // Shimmer bends, never lights.
+    for (vfx::Sprite const& sp : Of(f, vfx::SpriteKind::Haze)) {
+        CHECK(sp.colour.r == 0.0f && sp.colour.g == 0.0f && sp.colour.b == 0.0f && sp.distort > 0.0f);
+    }
+    // In flight: ribbons whose heads lead their tails along the dash; the stream's light rides in the arrowhead.
+    vfx::Evaluate(Dash(0.50f), s, f);
+    CHECK(f.trails.size() > 20);
+    float lead = 0.0f;
+    for (vfx::Trail const& t : f.trails) {
+        lead += Along(t.points[0]) - Along(t.points[vfx::kTrailPoints - 1]);
+        CHECK(t.width > 0.0f && t.opacity > 0.0f && t.opacity <= 1.0f);
+    }
+    CHECK(lead / static_cast<float>(f.trails.size()) > 0.3f);
+    bool streamLight = false;
+    for (int k = 0; k < f.lightCount; ++k) {
+        streamLight |= Length(Sub(f.lights[static_cast<std::size_t>(k)].pos, f.shell.tip)) < 1.0f;
+    }
+    CHECK(f.shell.visible && streamLight);
+    // The departure's waves: on the floor at A and across the path ahead.
+    vfx::Evaluate(Dash(0.38f), s, f);
+    bool floorAtA = false, across = false;
+    for (int k = 0; k < f.waveCount; ++k) {
+        vfx::Wave const& w = f.waves[static_cast<std::size_t>(k)];
+        floorAtA |= w.normal.y > 0.99f && Length(Sub(w.centre, XrVector3f{0.0f, 0.0f, 0.0f})) < 0.1f && w.distort > 0.0f;
+        across |= w.normal.z < -0.99f && Along(w.centre) > 0.5f && w.centre.y > 1.0f;
+    }
+    CHECK(floorAtA && across);
+    // The landing: a shockwave and a flash at B.
+    vfx::Evaluate(Dash(0.66f), s, f);
+    bool waveAtB = false, flashAtB = false;
+    for (int k = 0; k < f.waveCount; ++k) {
+        vfx::Wave const& w = f.waves[static_cast<std::size_t>(k)];
+        waveAtB |= Close(Along(w.centre), 12.0f, 0.05f) && w.normal.y > 0.99f;
+    }
+    for (int k = 0; k < f.lightCount; ++k) {
+        vfx::Light const& l = f.lights[static_cast<std::size_t>(k)];
+        flashAtB |= Close(Along(l.pos), 12.0f, 0.05f) && l.colour.b > 1.0f;
+    }
+    CHECK(waveAtB && flashAtB);
+    CHECK(f.lightCount <= vfx::kMaxLights && f.waveCount <= vfx::kMaxWaves);
+    // The palette runs from smoke to white-hot.
+    vfx::Colour const cold = vfx::Heat(s, 0.0f), hot = vfx::Heat(s, 1.0f);
+    CHECK(cold.b < 0.1f && hot.r > 2.0f && hot.b > hot.r);
+    // A clean end: nothing lit, nothing rippling.
+    vfx::Evaluate(Dash(1.81f), s, f);
+    CHECK(f.trails.empty() && f.lightCount == 0 && f.waveCount == 0);
+}
+
 void TestNoBody() {
     vfx::Settings const s;
     vfx::Frame f;
@@ -233,6 +294,7 @@ int RunVfxDashTests() {
     TestStream();
     TestArrowheadAndRing();
     TestTeleportAndReform();
+    TestLookParts();
     TestNoBody();
     TestShellMesh();
     return gFailures;

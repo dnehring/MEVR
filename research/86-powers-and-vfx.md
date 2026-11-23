@@ -534,3 +534,53 @@ teleport put on `TeleportDelay`. Its curves are smoothsteps of the stage times, 
   - the mods' feed;
   - replacing the game's `PS_TeleportOut` and caster crust;
   - the headset.
+
+### 9.6 The look pass (2026-11-23)
+
+The owner, on the first preview: "a useful start but it doesn't really look that great"; wanted better particles,
+colours and waves. What changed, in order of what it did for the picture:
+
+1. **Light with no upper limit, a bloom and a white burn.** `plugin/VfxDraw` now draws into its own RGBA16F effect buffer
+   and blooms it (five levels down and up, a dual filter). The composite adds it the way light adds to a picture
+   (`1 - (1 - scene)(1 - (1 - e^-light))`, so nothing passes white), and burns to white only what is very bright
+   (luminance over 2.5).
+2. **The effect lights the room.** The kit sends up to four lights (`Frame::lights`):
+   - the hands while lit;
+   - the stream's light riding in the arrowhead;
+   - the flash at the break-up;
+   - the landing's flash at B.
+
+   The composite adds them to what the eye sees. It reconstructs each pixel's place from the linear depth, takes its
+   normal from the depth's neighbours (the nearer side), and gives it a wrapped falloff. The scene's own colour stands in
+   for its albedo.
+3. **Distortion.** An RG16F buffer of how far each pixel's picture moves (`Look::distortUv` 0.016 of the view at full
+   strength), with a colour split proportional to the move. Four things write to it:
+   - the arrowhead's lens;
+   - four pressure waves (`Frame::waves`): the floor at A, across the path at the break-out, the landing's shockwave at
+     B, a ring around the player at the re-form);
+   - shimmer sprites (`SpriteKind::Haze`: the arms, the stream, the landing);
+   - the wisps.
+4. **Soft energy instead of gems.** The particle kinds are now:
+   - needles: a hot core line in a halo, oriented by their motion on the screen;
+   - ribbons (`Frame::trails`): each a particle's own path sampled back in time, possible because the kit is stateless;
+   - the corona's flames: noise flowing back through a teardrop, drawn out upward, eroded into tendrils as they age;
+   - the dragged smoke;
+   - motes.
+
+   The kit's noise is a 256x256 tileable texture made at start: two fbms, ridged filaments and a coarse fbm.
+5. **Flow.** Every departing path spirals about the dash's line (1 to 2.5 turns, either way) with its own small
+   turbulence.
+6. **A palette by heat** (`vr::vfx::Heat`): white-hot, electric blue, blue-violet, deep violet, then the dark-energy
+   smoke. Wisps colour themselves by their own density.
+7. **The arrowhead as a lens.** Its own light is now faint contour lines and energy flowing back along it; the bend of
+   the picture is the main thing.
+
+Things streaming away fade within 0.4-1.6 m of the eyes (they had piled into white in front of the face); what sits on
+the arms keeps its 0.25-0.7 m fade.
+
+To check it: `mevr-vfx-preview <folder>` writes the strips, key frames (1280x720: first person, a chase camera from behind
+and above) and `hands-020/080.png` (looking down at the hands). `--distort 0.06 --bloom 0` exaggerates the distortion and
+turns the bloom off, to see that the distortion works.
+
+What would raise it further: the owner's own baked flipbooks (research/86 section 8 step 5) in place of the procedural
+noise; then the headset.

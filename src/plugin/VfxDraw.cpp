@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <vector>
 
@@ -21,16 +22,30 @@ cbuffer Frame : register(b0) {
     float4 eyePos;        // xyz: the eye in the room
     float4 params;        // x time (s), y has depth, z has scene colour, w the sprites' soft depth (m)
     float4 viewport;      // xy origin, zw size (pixels)
+    float4 tanFov;        // the view's tangents: x left, y right, z up, w down
     float4 shellRight;
     float4 shellUp;
     float4 shellForward;
     float4 shellTip;      // xyz the tip, w opacity
     float4 shellInfo;     // x warp
-    float4 colBiotic;
-    float4 colCore;
-    float4 colShard;
+    float4 palHot;
+    float4 palBright;
+    float4 palBiotic;
+    float4 palDeep;
+    float4 palSmoke;
     float4 ring;          // xyz the centre, w the radius
     float4 ringInfo;      // x opacity
+    float4 waveCentre[4]; // xyz, w radius
+    float4 waveNormal[4]; // xyz, w width
+    float4 waveInfo[4];   // x distort, y glow
+    float4 lightPos[4];   // xyz in the eye's view space, w radius
+    float4 lightCol[4];   // rgb
+    float4 counts;        // x waves, y lights, z bloom, w a full distortion (uv)
+    float4 look;          // x chromatic, y room light
+};
+cbuffer PassParams : register(b1) {
+    float4 texel;         // xy the source's texel, zw the destination's size
+    float4 passInfo;      // x the filter's radius
 };
 
 struct SpriteGpu {
@@ -39,34 +54,72 @@ struct SpriteGpu {
     float3 vel;
     float stretch;
     float4 colour;
-    uint kind;            // 0 spark, 1 departing shard, 2 re-forming shard
+    uint kind;            // 0 mote, 1 needle, 2 arriving needle, 3 wisp, 4 haze
+    float life;
+    float seed;
+    float heat;
+    float distort;
     float3 pad;
+};
+struct TrailGpu {
+    float4 pts[8];
+    float4 info;          // x width, y heat, z opacity
 };
 StructuredBuffer<SpriteGpu> sprites : register(t0);
 Texture2D<float4> sceneColour : register(t1);
 Texture2D<float> sceneDepth : register(t2);
+Texture2D<float4> noiseTex : register(t3);
+StructuredBuffer<TrailGpu> trails : register(t4);
+Texture2D<float4> source : register(t5);
+Texture2D<float4> effectTex : register(t6);
+Texture2D<float2> distortTex : register(t7);
+SamplerState linearClamp : register(s0);
+SamplerState linearWrap : register(s1);
 
 static const float TAU = 6.2831853;
 
 int2 Pixel(float2 svpos) { return int2(svpos - viewport.xy); }
 
-float SceneDepthAt(float2 svpos) {
+float SceneDepthAt(int2 p) {
     if (params.y < 0.5) return 1e9;
-    float d = sceneDepth.Load(int3(Pixel(svpos), 0));
+    p = clamp(p, int2(0, 0), int2(viewport.zw) - 1);
+    float d = sceneDepth.Load(int3(p, 0));
     return d > 0.0 ? d : 1e9;
 }
 
 // 1 in front of what the eye sees there, fading to 0 within `soft` metres of it, 0 behind it.
 float DepthFade(float2 svpos, float depth, float soft) {
-    return saturate((SceneDepthAt(svpos) - depth) / soft);
+    return saturate((SceneDepthAt(Pixel(svpos)) - depth) / soft);
+}
+// A decal's test: seen unless something stands more than `tolerance` metres in front of it.
+float DepthTest(float2 svpos, float depth, float tolerance) {
+    return saturate((SceneDepthAt(Pixel(svpos)) - depth + tolerance) / 0.05);
 }
 
-// ---- Sprites: sparks are round glows, shards are kites flying head first --------------------------------------------------
+// The palette by heat (1 white-hot .. 0 the dark-energy smoke).
+float3 Heat(float h) {
+    h = saturate(h);
+    if (h >= 0.75) return lerp(palBright.rgb, palHot.rgb, (h - 0.75) / 0.25);
+    if (h >= 0.45) return lerp(palBiotic.rgb, palBright.rgb, (h - 0.45) / 0.30);
+    if (h >= 0.15) return lerp(palDeep.rgb, palBiotic.rgb, (h - 0.15) / 0.30);
+    return lerp(palSmoke.rgb, palDeep.rgb, h / 0.15);
+}
+
+float NearEyeFade(float depth) { return smoothstep(0.25, 0.70, depth); }
+float StreamNearFade(float depth) { return smoothstep(0.40, 1.60, depth); }
+
+struct Out2 {
+    float4 light : SV_Target0;   // premultiplied: rgb light, a what it hides
+    float2 offset : SV_Target1;  // the picture's move (uv), added
+};
+
+// ---- Sprites: motes, needles along their motion, wisps of noise, shimmer ----------------------------------------------------
 struct SpriteOut {
     float4 pos : SV_Position;
     float2 local : TEXCOORD0;
     float4 colour : COLOR0;
     nointerpolation uint kind : KIND;
+    nointerpolation float4 extra : TEXCOORD2;  // x life, y seed, z heat, w distort
     float depth : TEXCOORD1;
 };
 static const float2 kCorners[6] = { float2(-1, -1), float2(1, -1), float2(1, 1), float2(-1, -1), float2(1, 1), float2(-1, 1) };
@@ -79,57 +132,167 @@ SpriteOut SpriteVS(uint id : SV_VertexID) {
     float3 vv = mul((float3x3)view, s.vel);
     float2 axis = float2(1.0, 0.0);
     float len = s.size;
-    float speed = length(vv);
-    if (s.kind != 0 && speed > 1e-4 && vp.z < -1e-3) {
-        // The streak lies along its motion as the eye sees it: a shard flying straight away runs toward the view's centre.
-        float dt = 0.02;
-        float3 vq = vp + vv * dt;
-        float2 n0 = vp.xy / -vp.z;
-        float2 n1 = vq.xy / -min(vq.z, -1e-3);
-        float2 screen = (n1 - n0) * -vp.z;  // in the view plane at the sprite's depth (metres)
-        float moved = length(screen);
-        if (moved > 1e-6) {
-            axis = screen / moved;
-            // Seen end-on it is short: its length foreshortened by how much of the flight crosses the view.
-            len = s.size * (1.0 + (s.stretch - 1.0) * saturate(moved / (speed * dt)));
+    float wide = s.size;
+    bool needle = s.kind == 1 || s.kind == 2;
+    if (needle) {
+        wide = s.size * 3.0;  // room for the halo around the core
+        float speed = length(vv);
+        if (speed > 1e-4 && vp.z < -1e-3) {
+            // The streak lies along its motion as the eye sees it: a needle flying straight away runs toward the view's centre.
+            float dt = 0.02;
+            float3 vq = vp + vv * dt;
+            float2 n0 = vp.xy / -vp.z;
+            float2 n1 = vq.xy / -min(vq.z, -1e-3);
+            float2 screen = (n1 - n0) * -vp.z;
+            float moved = length(screen);
+            if (moved > 1e-6) {
+                axis = screen / moved;
+                len = s.size * (1.0 + (s.stretch - 1.0) * saturate(moved / (speed * dt)));
+            }
         }
+        len = max(len, wide);
+    } else if (s.kind == 3 && length(vv) > 1e-3 && vp.z < -1e-3) {
+        // A wisp is a flame drawn out along its motion (the corona rises, the smoke is dragged), its tip leading.
+        float3 vq = vp + vv * 0.02;
+        float2 screen = (vq.xy / -min(vq.z, -1e-3) - vp.xy / -vp.z) * -vp.z;
+        if (length(screen) > 1e-6) axis = normalize(screen);
+        len = s.size * s.stretch;
+    } else {
+        // Shimmer turns slowly about its centre, each its own way.
+        float a = s.seed * TAU + params.x * (s.seed - 0.5) * 1.6;
+        axis = float2(cos(a), sin(a));
     }
     float2 perp = float2(-axis.y, axis.x);
-    vp.xy += axis * c.x * len * 0.5 + perp * c.y * s.size * 0.5;
+    vp.xy += axis * c.x * len * 0.5 + perp * c.y * wide * 0.5;
     o.pos = mul(proj, float4(vp, 1.0));
     o.local = c;
     o.colour = s.colour;
     o.kind = s.kind;
+    o.extra = float4(s.life, s.seed, s.heat, s.distort);
     o.depth = -vp.z;
     return o;
 }
 
-float4 SpritePS(SpriteOut i) : SV_Target {
-    float fade = DepthFade(i.pos.xy, i.depth, params.w);
+Out2 SpritePS(SpriteOut i) {
+    Out2 o;
+    o.light = 0;
+    o.offset = 0;
+    uint kind = i.kind;
+    float soft = (kind == 3 || kind == 4) ? 0.25 : params.w;
+    float fade = DepthFade(i.pos.xy, i.depth, soft);
     if (fade <= 0.0) discard;
-    // Nothing bright right at the eyes: sprites fade out within 0.7 m of them.
-    float a = i.colour.a * fade * smoothstep(0.25, 0.70, i.depth);
+    // What streams away from the player fades out further from the eyes than what sits on the arms.
+    float nearFade = (kind == 1 || kind == 2) ? StreamNearFade(i.depth) : NearEyeFade(i.depth);
+    float a = i.colour.a * fade * nearFade;
     float2 c = i.local;
-    if (i.kind == 0) {
-        float r2 = dot(c, c);
-        float glow = exp(-r2 * 4.0) * saturate(1.0 - r2);
-        float core = exp(-r2 * 30.0);
-        return float4((i.colour.rgb * glow + colCore.rgb * core) * a * 1.6, 0.0);
+    float r2 = dot(c, c);
+    if (kind == 0) {
+        // A mote: a hot point in a soft glow, flickering.
+        float flick = 0.75 + 0.25 * sin(params.x * 60.0 + i.extra.y * 40.0);
+        float glow = exp(-r2 * 5.0) * saturate(1.0 - r2);
+        float core = exp(-r2 * 45.0);
+        o.light = float4((i.colour.rgb * glow * 0.6 + palHot.rgb * core * 1.4) * a * flick, 0.0);
+        return o;
     }
-    // The kite: tail at -x, head at +x (where it flies).
-    float t = c.x * 0.5 + 0.5;
-    float w = t < 0.78 ? t / 0.78 : (1.0 - t) / 0.22;
-    float m = saturate((w - abs(c.y)) * 2.5);  // soft edges: energy, not glass
+    if (kind == 1 || kind == 2) {
+        // A needle: a white-hot core line in its colour's halo, brightest at its head (+x), fading along its tail.
+        float t = c.x * 0.5 + 0.5;
+        float along = smoothstep(0.0, 0.55, t) * (1.0 - smoothstep(0.88, 1.0, t));
+        float core = exp(-c.y * c.y * 40.0);
+        float halo = exp(-c.y * c.y * 5.0);
+        float head = pow(saturate(t), 12.0) * core;
+        float3 light = i.colour.rgb * (core * 0.50 + halo * 0.10) * along + palHot.rgb * head * 0.35;
+        o.light = float4(light * a, 0.0);
+        return o;
+    }
+    float life = i.extra.x;
+    float seed = i.extra.y;
+    if (kind == 4) {
+        // Shimmer: the picture behind wobbles, nothing drawn.
+        float mask = 1.0 - smoothstep(0.25, 1.0, sqrt(r2));
+        float2 uv = c * 0.45 + seed * 11.0 + float2(0.0, params.x * 0.9 + life * 0.6);
+        float2 n = noiseTex.SampleLevel(linearWrap, uv, 0).rg * 2.0 - 1.0;
+        o.offset = n * i.extra.w * mask * fade * counts.w;
+        return o;
+    }
+    // A wisp: a flame of noise flowing back from its tip (+x) through a soft teardrop, eaten away into tendrils as it ages; its
+    // densest part hot, its thin parts violet, its edges dark smoke.
+    float2 uv = float2(c.x * 0.55 - params.x * 1.1 - life * 0.6, c.y * 0.35) + seed * 7.3;
+    float n1 = noiseTex.SampleLevel(linearWrap, uv * 1.7, 0).r;
+    float n2 = noiseTex.SampleLevel(linearWrap, uv * 3.9 + float2(params.x * 0.3, seed * 3.1), 0).g;
+    float ridge = noiseTex.SampleLevel(linearWrap, uv * 2.2 + seed * 1.7, 0).b;
+    float n = n1 * 0.55 + n2 * 0.45;
+    // The teardrop: round at the tip, drawn out toward the tail.
+    float2 q = float2(c.x * (c.x > 0.0 ? 1.0 : 0.75), c.y * (1.25 - 0.35 * c.x));
+    float radial = saturate(1.0 - length(q));
+    radial = radial * radial * (3.0 - 2.0 * radial);
+    float density = pow(radial, 1.2) * (0.10 + 1.30 * n) + ridge * 0.25 * radial;
+    float erode = 0.28 + 0.55 * life;
+    float m = smoothstep(erode, erode + 0.10, density);
     if (m <= 0.0) discard;
-    float head = pow(saturate(t), 6.0);
-    // Mass Effect's biotic glow along the body, brightening toward a small white-hot head.
-    float3 emit = i.colour.rgb * (0.15 + 0.55 * t) + colCore.rgb * head * 1.3;
-    // A departing shard's dark body covers what is behind it a little (readable against a lit room); the re-forming ones only glow.
-    float cover = i.kind == 1 ? 0.30 * (1.0 - head) : 0.0;
-    return float4((emit + colShard.rgb * cover) * m * a, cover * m * a);
+    float excess = saturate((density - erode) * 2.2);
+    float heat = i.extra.z * (0.30 + 0.70 * excess);
+    float3 light = Heat(heat) * (0.04 + 0.55 * pow(excess, 1.5)) * m;
+    float cover = m * (1.0 - excess) * 0.45;
+    o.light = float4((light + palSmoke.rgb * cover) * a, cover * a);
+    o.offset = (float2(n1, n2) * 2.0 - 1.0) * i.extra.w * m * a * counts.w;
+    return o;
 }
 
-// ---- The arrowhead: fresnel shells, banded rims, energy lines; and the bend of the image behind it ----------------------------
+)"
+R"(// ---- Ribbons: a particle's recent path, tapered, a hot core in its halo -----------------------------------------------------
+struct TrailOut {
+    float4 pos : SV_Position;
+    float2 local : TEXCOORD0;  // x 0 head .. 1 tail, y across -1..1
+    nointerpolation float4 info : TEXCOORD1;
+    float depth : TEXCOORD2;
+};
+static const float2 kStrip[6] = { float2(0, -1), float2(1, -1), float2(1, 1), float2(0, -1), float2(1, 1), float2(0, 1) };
+
+float3 TrailPoint(TrailGpu t, int k) { return mul(view, float4(t.pts[clamp(k, 0, 7)].xyz, 1.0)).xyz; }
+
+TrailOut TrailVS(uint id : SV_VertexID) {
+    TrailOut o;
+    TrailGpu t = trails[id / 42];
+    uint local = id % 42;
+    int seg = int(local / 6);
+    float2 c = kStrip[local % 6];
+    int k = seg + int(c.x);
+    float3 p = TrailPoint(t, k);
+    float3 prev = TrailPoint(t, k - 1);
+    float3 next = TrailPoint(t, k + 1);
+    // The ribbon's direction on the screen at this point, and across it.
+    float zp = -min(prev.z, -1e-3), zn = -min(next.z, -1e-3);
+    float2 d = prev.xy / zp - next.xy / zn;
+    float2 perp = length(d) > 1e-6 ? normalize(float2(-d.y, d.x)) : float2(0.0, 1.0);
+    float along = float(k) / 7.0;
+    float w = t.info.x * pow(1.0 - along, 0.8) * 3.0;  // three times the core's width: room for the halo
+    p.xy += perp * c.y * w * 0.5;
+    o.pos = mul(proj, float4(p, 1.0));
+    o.local = float2(along, c.y);
+    o.info = t.info;
+    o.depth = -p.z;
+    return o;
+}
+
+Out2 TrailPS(TrailOut i) {
+    Out2 o;
+    o.offset = 0;
+    float fade = DepthFade(i.pos.xy, i.depth, params.w);
+    if (fade <= 0.0) discard;
+    float along = i.local.x;
+    float y = i.local.y;
+    float core = exp(-y * y * 30.0);
+    float halo = exp(-y * y * 4.0);
+    float heat = i.info.y * (1.0 - 0.8 * along);
+    float fadeTail = pow(saturate(1.0 - along), 1.6);
+    float3 light = Heat(heat) * (core * 0.55 + halo * 0.12) * fadeTail + palHot.rgb * core * pow(saturate(1.0 - along * 4.0), 3.0) * 0.25;
+    o.light = float4(light * i.info.z * fade * StreamNearFade(i.depth), 0.0);
+    return o;
+}
+
+)"
+R"(// ---- The arrowhead: a lens of nested shells, bright contour lines and energy flowing back along it --------------------------
 struct ShellIn {
     float3 pos : POSITION;
     float2 uv : TEXCOORD0;
@@ -152,38 +315,78 @@ ShellOut ShellVS(ShellIn v) {
     return o;
 }
 
-float3 ShellNormal(float3 world) { return normalize(cross(ddx(world), ddy(world))); }
-
-float4 ShellPS(ShellOut i) : SV_Target {
-    float fade = DepthFade(i.pos.xy, i.depth, 0.15);
+Out2 ShellPS(ShellOut i) {
+    Out2 o;
+    float fade = DepthFade(i.pos.xy, i.depth, 0.15) * NearEyeFade(i.depth);
     if (fade <= 0.0) discard;
     float k = floor(i.uv.x);
     float s = frac(i.uv.x);
-    float3 n = ShellNormal(i.world);
-    float fres = pow(1.0 - abs(dot(n, normalize(eyePos.xyz - i.world))), 2.0);
-    float rim = smoothstep(0.80, 1.0, s);
-    float lines = 0.5 + 0.5 * sin(i.uv.y * TAU * 10.0 + s * 18.0 - params.x * 14.0);
-    float glow = (0.45 * fres + 0.7 * rim + 0.25 * lines * fres) * (1.0 - 0.2 * k) * smoothstep(0.0, 0.12, s);
-    float3 col = lerp(colBiotic.rgb, colCore.rgb, pow(1.0 - s, 4.0) * 0.6 + rim * 0.3);
-    return float4(col * glow * shellTip.w * fade, 0.0);
-}
-
-// The bend: the eye's own image, moved sideways where the shells lean across the line of sight (Resonance's warp, done the way
-// its notes found to work: the scene colour sampled at an offset, no colour split).
-float4 WarpPS(ShellOut i) : SV_Target {
-    if (params.z < 0.5) discard;
-    float fade = DepthFade(i.pos.xy, i.depth, 0.15);
-    float3 n = ShellNormal(i.world);
+    float3 n = normalize(cross(ddx(i.world), ddy(i.world)));
+    float3 toEye = normalize(eyePos.xyz - i.world);
+    float facing = abs(dot(n, toEye));
+    float fres = pow(1.0 - facing, 3.0);
+    float rim = smoothstep(0.86, 0.985, s) * (1.0 - smoothstep(0.985, 1.0, s));
+    float ridge = noiseTex.SampleLevel(linearWrap, float2(i.uv.y * 3.0, s * 0.8 - params.x * 1.8 + k * 0.37), 0).b;
+    float flow = pow(saturate(ridge), 3.0) * (0.3 + fres);
+    float glow = (0.05 * fres + 0.30 * rim + 0.30 * flow) * (1.0 - 0.22 * k) * smoothstep(0.0, 0.15, s);
+    float3 light = Heat(0.55 + 0.35 * rim + 0.25 * flow) * glow;
+    float o1 = shellTip.w * fade;
+    o.light = float4(light * o1, 0.0);
+    // The lens: the picture behind moves along the shell's normal as the eye sees it, most where it leans across the view.
     float3 nv = mul((float3x3)view, n);
-    float facing = abs(dot(n, normalize(eyePos.xyz - i.world)));
-    float bend = shellInfo.x * fade * (0.35 + 0.65 * (1.0 - facing));
-    if (bend <= 0.0) discard;
-    float2 offset = nv.xy * float2(1.0, -1.0) * bend * 0.02 * viewport.w;
-    int2 p = clamp(Pixel(i.pos.xy + offset), int2(0, 0), int2(viewport.zw) - 1);
-    return float4(sceneColour.Load(int3(p, 0)).rgb, saturate(bend * 1.2));
+    o.offset = nv.xy * float2(1.0, -1.0) * shellInfo.x * fade * (0.35 + 0.65 * (1.0 - facing)) * counts.w * 1.4;
+    return o;
 }
 
-// ---- The landing ring on the floor ---------------------------------------------------------------------------------------------
+)"
+R"(// ---- Pressure waves: rings in a plane that ripple the picture -------------------------------------------------------------------
+struct WaveOut {
+    float4 pos : SV_Position;
+    float3 world : TEXCOORD0;
+    nointerpolation uint index : WAVE;
+    float depth : TEXCOORD1;
+};
+
+WaveOut WaveVS(uint id : SV_VertexID) {
+    WaveOut o;
+    uint k = id / 6;
+    float2 c = kCorners[id % 6];
+    float3 nrm = normalize(waveNormal[k].xyz);
+    float3 ref = abs(nrm.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0);
+    float3 t1 = normalize(cross(nrm, ref));
+    float3 t2 = cross(nrm, t1);
+    float extent = waveCentre[k].w + waveNormal[k].w * 1.5;
+    float3 w = waveCentre[k].xyz + (t1 * c.x + t2 * c.y) * extent;
+    float3 vp = mul(view, float4(w, 1.0)).xyz;
+    o.pos = mul(proj, float4(vp, 1.0));
+    o.world = w;
+    o.index = k;
+    o.depth = -vp.z;
+    return o;
+}
+
+Out2 WavePS(WaveOut i) {
+    Out2 o;
+    uint k = i.index;
+    float fade = DepthTest(i.pos.xy, i.depth, 0.2) * NearEyeFade(i.depth);
+    if (fade <= 0.0) discard;
+    float3 rel = i.world - waveCentre[k].xyz;
+    float d = length(rel);
+    float x = (d - waveCentre[k].w) / max(1e-3, waveNormal[k].w * 0.5);
+    float band = exp(-x * x * 1.5);
+    if (band < 0.01) discard;
+    // Outward on its outer half, inward on its inner half: a ripple, not a push.
+    float3 radialView = mul((float3x3)view, rel / max(d, 1e-4));
+    float2 dir = radialView.xy * float2(1.0, -1.0);
+    o.offset = dir * x * band * waveInfo[k].x * fade * counts.w * 2.0;
+    float ang = atan2(dot(rel, cross(waveNormal[k].xyz, float3(0.31, 0.62, 0.72))), dot(rel, float3(0.31, 0.62, 0.72)));
+    float n = noiseTex.SampleLevel(linearWrap, float2(ang / TAU * 4.0, params.x * 0.6 + k * 0.13), 0).b;
+    float edge = exp(-x * x * 5.0);
+    o.light = float4(Heat(0.55 + 0.3 * edge) * (band * 0.10 + edge * (0.25 + 0.75 * n)) * waveInfo[k].y * fade, 0.0);
+    return o;
+}
+
+// ---- The landing ring on the floor: a band of flickering energy -------------------------------------------------------------
 struct RingOut {
     float4 pos : SV_Position;
     float2 local : TEXCOORD0;
@@ -201,15 +404,118 @@ RingOut RingVS(uint id : SV_VertexID) {
     return o;
 }
 
-float4 RingPS(RingOut i) : SV_Target {
+Out2 RingPS(RingOut i) {
+    Out2 o;
+    o.offset = 0;
     float d = length(i.local);
-    float band = smoothstep(0.82, 0.96, d) * (1.0 - smoothstep(0.98, 1.04, d));
-    float inner = 0.12 * saturate(1.0 - d);
     float ang = atan2(i.local.y, i.local.x);
-    float ticks = step(0.55, frac(ang / TAU * 16.0 + params.x * 0.5)) * smoothstep(0.60, 0.70, d) * (1.0 - smoothstep(0.74, 0.80, d));
-    float o = ringInfo.x * DepthFade(i.pos.xy, i.depth, 0.04);
-    float3 rgb = colBiotic.rgb * (band + inner + ticks * 0.6) + colCore.rgb * band * 0.5;
-    return float4(rgb * o, 0.0);
+    float n = noiseTex.SampleLevel(linearWrap, float2(ang / TAU * 3.0, d * 0.5 - params.x * 0.8), 0).r;
+    float x = (d - 0.92) / 0.06;
+    float band = exp(-x * x) * (0.55 + 0.9 * n);
+    float inner = 0.10 * saturate(1.0 - d) * n;
+    float f = ringInfo.x * DepthTest(i.pos.xy, i.depth, 0.15) * NearEyeFade(i.depth);
+    o.light = float4((Heat(0.70 + 0.2 * band) * (band + inner)) * f, 0.0);
+    return o;
+}
+
+)"
+R"(// ---- Full-screen passes: the bloom and the composite ---------------------------------------------------------------------------
+struct FullOut {
+    float4 pos : SV_Position;
+    float2 uv : TEXCOORD0;
+};
+
+FullOut FullVS(uint id : SV_VertexID) {
+    FullOut o;
+    float2 uv = float2((id << 1) & 2, id & 2);
+    o.uv = uv;
+    o.pos = float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
+    return o;
+}
+
+// Down: the middle and four diagonal taps (a dual filter).
+float4 DownPS(FullOut i) : SV_Target {
+    float2 t = texel.xy;
+    float4 c = source.SampleLevel(linearClamp, i.uv, 0) * 4.0;
+    c += source.SampleLevel(linearClamp, i.uv + float2(-t.x, -t.y), 0);
+    c += source.SampleLevel(linearClamp, i.uv + float2(t.x, -t.y), 0);
+    c += source.SampleLevel(linearClamp, i.uv + float2(-t.x, t.y), 0);
+    c += source.SampleLevel(linearClamp, i.uv + float2(t.x, t.y), 0);
+    return float4(c.rgb / 8.0, 0.0);
+}
+
+// Up: a tent of nine taps, added onto the level above.
+float4 UpPS(FullOut i) : SV_Target {
+    float2 t = texel.xy * passInfo.x;
+    float4 c = source.SampleLevel(linearClamp, i.uv, 0) * 4.0;
+    c += (source.SampleLevel(linearClamp, i.uv + float2(-t.x, 0), 0) + source.SampleLevel(linearClamp, i.uv + float2(t.x, 0), 0) +
+          source.SampleLevel(linearClamp, i.uv + float2(0, -t.y), 0) + source.SampleLevel(linearClamp, i.uv + float2(0, t.y), 0)) * 2.0;
+    c += source.SampleLevel(linearClamp, i.uv + float2(-t.x, -t.y), 0) + source.SampleLevel(linearClamp, i.uv + float2(t.x, -t.y), 0) +
+         source.SampleLevel(linearClamp, i.uv + float2(-t.x, t.y), 0) + source.SampleLevel(linearClamp, i.uv + float2(t.x, t.y), 0);
+    return float4(c.rgb / 16.0, 0.0);
+}
+
+// The eye's view-space place of a pixel at a depth.
+float3 ViewPos(int2 p, float depth) {
+    float2 f = (float2(p) + 0.5) / viewport.zw;
+    return float3(lerp(tanFov.x, tanFov.y, f.x) * depth, lerp(tanFov.z, tanFov.w, f.y) * depth, -depth);
+}
+
+// The effect's light on what the eye sees at pixel p (from the scene's depth; nothing on the sky).
+float3 RoomLight(int2 p) {
+    if (params.y < 0.5 || counts.y < 0.5) return 0;
+    float d = SceneDepthAt(p);
+    if (d > 1e8) return 0;
+    float3 P = ViewPos(p, d);
+    float dr = SceneDepthAt(p + int2(1, 0)), dl = SceneDepthAt(p - int2(1, 0));
+    float dd = SceneDepthAt(p + int2(0, 1)), du = SceneDepthAt(p - int2(0, 1));
+    float3 dx = abs(dr - d) < abs(d - dl) ? ViewPos(p + int2(1, 0), dr) - P : P - ViewPos(p - int2(1, 0), dl);
+    float3 dy = abs(dd - d) < abs(d - du) ? ViewPos(p + int2(0, 1), dd) - P : P - ViewPos(p - int2(0, 1), du);
+    float3 N = normalize(cross(dy, dx));
+    if (dot(N, -P) < 0.0) N = -N;
+    float3 sum = 0;
+    [unroll] for (int k = 0; k < 4; ++k) {
+        if (k >= int(counts.y)) break;
+        float3 L = lightPos[k].xyz - P;
+        float dist = length(L);
+        float q = saturate(1.0 - pow(dist / lightPos[k].w, 2.0));
+        float atten = q * q / (1.0 + dist * dist * 0.5);
+        float wrap = saturate((dot(N, L / max(dist, 1e-3)) + 0.3) / 1.3);
+        sum += lightCol[k].rgb * atten * wrap;
+    }
+    return sum * look.y;
+}
+
+float3 SceneAt(float2 uv) { return sceneColour.SampleLevel(linearClamp, uv, 0).rgb; }
+
+// Light added the way it adds to a picture: never past white, the brightest burning to white.
+float3 Emission(float3 e) {
+    float3 t = 1.0 - exp(-e);
+    float lum = dot(e, float3(0.2126, 0.7152, 0.0722));
+    return lerp(t, float3(1.0, 1.0, 1.0), saturate((lum - 2.5) / 6.0));
+}
+
+float4 CompositePS(FullOut i) : SV_Target {
+    int2 p = int2(i.pos.xy - viewport.xy);
+    float2 uv = (float2(p) + 0.5) / viewport.zw;
+    float2 off = distortTex.Load(int3(p, 0));
+    float2 split = off * look.x;
+    float3 scene = float3(SceneAt(uv + off + split).r, SceneAt(uv + off).g, SceneAt(uv + off - split).b);
+    float3 light = RoomLight(p);
+    float3 lit = scene + (scene * 1.4 + 0.012) * light;
+    float4 effect = effectTex.Load(int3(p, 0));
+    float3 em = max(effect.rgb, 0.0) + source.SampleLevel(linearClamp, uv, 0).rgb * counts.z;
+    float3 base = saturate(lit * (1.0 - saturate(effect.a)));
+    return float4(1.0 - (1.0 - base) * (1.0 - Emission(em)), 1.0);
+}
+
+// Without the scene's picture: only the effect and its bloom, over what the target holds.
+float4 AddPS(FullOut i) : SV_Target {
+    int2 p = int2(i.pos.xy - viewport.xy);
+    float2 uv = (float2(p) + 0.5) / viewport.zw;
+    float4 effect = effectTex.Load(int3(p, 0));
+    float3 em = max(effect.rgb, 0.0) + source.SampleLevel(linearClamp, uv, 0).rgb * counts.z;
+    return float4(Emission(em), saturate(effect.a));
 }
 )";
 
@@ -219,18 +525,33 @@ struct Constants {
     float eyePos[4];
     float params[4];
     float viewport[4];
+    float tanFov[4];
     float shellRight[4];
     float shellUp[4];
     float shellForward[4];
     float shellTip[4];
     float shellInfo[4];
-    float colBiotic[4];
-    float colCore[4];
-    float colShard[4];
+    float palHot[4];
+    float palBright[4];
+    float palBiotic[4];
+    float palDeep[4];
+    float palSmoke[4];
     float ring[4];
     float ringInfo[4];
+    float waveCentre[4][4];
+    float waveNormal[4][4];
+    float waveInfo[4][4];
+    float lightPos[4][4];
+    float lightCol[4][4];
+    float counts[4];
+    float look[4];
 };
 static_assert(sizeof(Constants) % 16 == 0);
+
+struct PassConstants {
+    float texel[4];
+    float info[4];
+};
 
 struct SpriteGpu {
     float pos[3];
@@ -239,9 +560,19 @@ struct SpriteGpu {
     float stretch;
     float colour[4];
     std::uint32_t kind;
+    float life;
+    float seed;
+    float heat;
+    float distort;
     float pad[3];
 };
-static_assert(sizeof(SpriteGpu) == 64);
+static_assert(sizeof(SpriteGpu) == 80);
+
+struct TrailGpu {
+    float pts[8][4];
+    float info[4];
+};
+static_assert(sizeof(TrailGpu) == 144);
 
 bool Compile(char const* entry, char const* target, ComPtr<ID3DBlob>& out, std::string* error) {
     ComPtr<ID3DBlob> errors;
@@ -263,6 +594,8 @@ void Set4(float* dst, float x, float y, float z, float w) {
     dst[2] = z;
     dst[3] = w;
 }
+
+void SetColour(float* dst, vr::vfx::Colour const& c) { Set4(dst, c.r, c.g, c.b, c.a); }
 
 // The room-to-eye matrix (row-major, for column vectors) of an OpenXR pose, and the eye's D3D projection (depth 0 near, 1 far).
 void ViewMatrix(XrPosef const& pose, float* m) {
@@ -295,19 +628,97 @@ void ProjMatrix(XrFovf const& fov, float nearM, float farM, float* m) {
     m[14] = -1.0f;
 }
 
+XrVector3f Transform(float const* m, XrVector3f p) {
+    return {m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3], m[4] * p.x + m[5] * p.y + m[6] * p.z + m[7],
+            m[8] * p.x + m[9] * p.y + m[10] * p.z + m[11]};
+}
+
 XrVector3f Cross(XrVector3f a, XrVector3f b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 
+// Tileable noise for the shaders, made once: r and g two value-noise fbms, b ridged filaments, a a coarse fbm.
+float Lattice(int x, int y, int period, std::uint32_t seed) {
+    x = ((x % period) + period) % period;
+    y = ((y % period) + period) % period;
+    std::uint32_t h = static_cast<std::uint32_t>(x) * 374761393u + static_cast<std::uint32_t>(y) * 668265263u + seed * 2246822519u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    h ^= h >> 16;
+    return static_cast<float>(h & 0xFFFFFF) / 16777215.0f;
+}
+
+float ValueNoise(float x, float y, int period, std::uint32_t seed) {
+    int const x0 = static_cast<int>(std::floor(x)), y0 = static_cast<int>(std::floor(y));
+    float const fx = x - static_cast<float>(x0), fy = y - static_cast<float>(y0);
+    float const ux = fx * fx * (3.0f - 2.0f * fx), uy = fy * fy * (3.0f - 2.0f * fy);
+    float const a = Lattice(x0, y0, period, seed), b = Lattice(x0 + 1, y0, period, seed);
+    float const c = Lattice(x0, y0 + 1, period, seed), d = Lattice(x0 + 1, y0 + 1, period, seed);
+    return (a + (b - a) * ux) * (1.0f - uy) + (c + (d - c) * ux) * uy;
+}
+
+float Fbm(float u, float v, int baseFreq, int octaves, std::uint32_t seed) {
+    float sum = 0.0f, amp = 0.5f, norm = 0.0f;
+    int freq = baseFreq;
+    for (int o = 0; o < octaves; ++o) {
+        sum += amp * ValueNoise(u * static_cast<float>(freq), v * static_cast<float>(freq), freq, seed + static_cast<std::uint32_t>(o) * 17u);
+        norm += amp;
+        amp *= 0.5f;
+        freq *= 2;
+    }
+    return sum / norm;
+}
+
 }  // namespace
+
+bool Renderer::MakeNoise() {
+    constexpr int kSize = 256;
+    std::vector<std::uint8_t> texels(static_cast<std::size_t>(kSize) * kSize * 4);
+    for (int y = 0; y < kSize; ++y) {
+        for (int x = 0; x < kSize; ++x) {
+            float const u = (static_cast<float>(x) + 0.5f) / kSize, v = (static_cast<float>(y) + 0.5f) / kSize;
+            float const r = Fbm(u, v, 4, 5, 1u);
+            float const g = Fbm(u, v, 4, 5, 101u);
+            float const ridgeBase = Fbm(u, v, 3, 4, 202u);
+            float const ridge = std::pow(1.0f - std::fabs(2.0f * ridgeBase - 1.0f), 4.0f);
+            float const a = Fbm(u, v, 2, 3, 303u);
+            auto to8 = [](float f) { return static_cast<std::uint8_t>(std::clamp(f, 0.0f, 1.0f) * 255.0f + 0.5f); };
+            // Spread the fbms over the full range (they bunch around 0.5).
+            auto spread = [](float f) { return 0.5f + (f - 0.5f) * 1.8f; };
+            std::uint8_t* t = &texels[(static_cast<std::size_t>(y) * kSize + x) * 4];
+            t[0] = to8(spread(r));
+            t[1] = to8(spread(g));
+            t[2] = to8(ridge);
+            t[3] = to8(spread(a));
+        }
+    }
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = kSize;
+    td.Height = kSize;
+    td.MipLevels = 1;
+    td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_IMMUTABLE;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA data{texels.data(), kSize * 4, 0};
+    return SUCCEEDED(device_->CreateTexture2D(&td, &data, noise_.ReleaseAndGetAddressOf())) &&
+           SUCCEEDED(device_->CreateShaderResourceView(noise_.Get(), nullptr, noiseView_.ReleaseAndGetAddressOf()));
+}
 
 bool Renderer::Init(ID3D11Device* device, std::string* error) {
     ready_ = false;
     device_ = device;
-    ComPtr<ID3DBlob> spriteVs, spritePs, shellVs, shellPs, warpPs, ringVs, ringPs;
-    if (!Compile("SpriteVS", "vs_5_0", spriteVs, error) || !Compile("SpritePS", "ps_5_0", spritePs, error) ||
-        !Compile("ShellVS", "vs_5_0", shellVs, error) || !Compile("ShellPS", "ps_5_0", shellPs, error) ||
-        !Compile("WarpPS", "ps_5_0", warpPs, error) || !Compile("RingVS", "vs_5_0", ringVs, error) ||
-        !Compile("RingPS", "ps_5_0", ringPs, error)) {
-        return false;
+    struct Entry {
+        char const* name;
+        char const* target;
+        ComPtr<ID3DBlob> blob;
+    };
+    Entry entries[] = {{"SpriteVS", "vs_5_0", {}}, {"SpritePS", "ps_5_0", {}}, {"TrailVS", "vs_5_0", {}}, {"TrailPS", "ps_5_0", {}},
+                       {"ShellVS", "vs_5_0", {}}, {"ShellPS", "ps_5_0", {}}, {"WaveVS", "vs_5_0", {}}, {"WavePS", "ps_5_0", {}},
+                       {"RingVS", "vs_5_0", {}}, {"RingPS", "ps_5_0", {}}, {"FullVS", "vs_5_0", {}}, {"DownPS", "ps_5_0", {}},
+                       {"UpPS", "ps_5_0", {}}, {"CompositePS", "ps_5_0", {}}, {"AddPS", "ps_5_0", {}}};
+    for (Entry& e : entries) {
+        if (!Compile(e.name, e.target, e.blob, error)) {
+            return false;
+        }
     }
     auto failed = [&](HRESULT hr, char const* what) {
         if (FAILED(hr) && error != nullptr) {
@@ -315,13 +726,17 @@ bool Renderer::Init(ID3D11Device* device, std::string* error) {
         }
         return FAILED(hr);
     };
-    if (failed(device->CreateVertexShader(spriteVs->GetBufferPointer(), spriteVs->GetBufferSize(), nullptr, spriteVs_.GetAddressOf()), "sprite VS") ||
-        failed(device->CreatePixelShader(spritePs->GetBufferPointer(), spritePs->GetBufferSize(), nullptr, spritePs_.GetAddressOf()), "sprite PS") ||
-        failed(device->CreateVertexShader(shellVs->GetBufferPointer(), shellVs->GetBufferSize(), nullptr, shellVs_.GetAddressOf()), "shell VS") ||
-        failed(device->CreatePixelShader(shellPs->GetBufferPointer(), shellPs->GetBufferSize(), nullptr, shellPs_.GetAddressOf()), "shell PS") ||
-        failed(device->CreatePixelShader(warpPs->GetBufferPointer(), warpPs->GetBufferSize(), nullptr, warpPs_.GetAddressOf()), "warp PS") ||
-        failed(device->CreateVertexShader(ringVs->GetBufferPointer(), ringVs->GetBufferSize(), nullptr, ringVs_.GetAddressOf()), "ring VS") ||
-        failed(device->CreatePixelShader(ringPs->GetBufferPointer(), ringPs->GetBufferSize(), nullptr, ringPs_.GetAddressOf()), "ring PS")) {
+    auto vs = [&](int i, ComPtr<ID3D11VertexShader>& out) {
+        return !failed(device->CreateVertexShader(entries[i].blob->GetBufferPointer(), entries[i].blob->GetBufferSize(), nullptr,
+                           out.ReleaseAndGetAddressOf()), entries[i].name);
+    };
+    auto ps = [&](int i, ComPtr<ID3D11PixelShader>& out) {
+        return !failed(device->CreatePixelShader(entries[i].blob->GetBufferPointer(), entries[i].blob->GetBufferSize(), nullptr,
+                           out.ReleaseAndGetAddressOf()), entries[i].name);
+    };
+    if (!vs(0, spriteVs_) || !ps(1, spritePs_) || !vs(2, trailVs_) || !ps(3, trailPs_) || !vs(4, shellVs_) || !ps(5, shellPs_) ||
+        !vs(6, waveVs_) || !ps(7, wavePs_) || !vs(8, ringVs_) || !ps(9, ringPs_) || !vs(10, fullVs_) || !ps(11, downPs_) ||
+        !ps(12, upPs_) || !ps(13, compositePs_) || !ps(14, addPs_)) {
         return false;
     }
     D3D11_INPUT_ELEMENT_DESC const layout[] = {
@@ -329,7 +744,8 @@ bool Renderer::Init(ID3D11Device* device, std::string* error) {
         {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
     };
     static_assert(sizeof(vr::vfx::MeshVertex) == 20);
-    if (failed(device->CreateInputLayout(layout, 2, shellVs->GetBufferPointer(), shellVs->GetBufferSize(), shellLayout_.GetAddressOf()), "input layout")) {
+    if (failed(device->CreateInputLayout(layout, 2, entries[4].blob->GetBufferPointer(), entries[4].blob->GetBufferSize(),
+                   shellLayout_.ReleaseAndGetAddressOf()), "input layout")) {
         return false;
     }
     D3D11_BUFFER_DESC cb{};
@@ -337,39 +753,75 @@ bool Renderer::Init(ID3D11Device* device, std::string* error) {
     cb.Usage = D3D11_USAGE_DYNAMIC;
     cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     cb.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-    if (failed(device->CreateBuffer(&cb, nullptr, constants_.GetAddressOf()), "constants")) {
+    if (failed(device->CreateBuffer(&cb, nullptr, constants_.ReleaseAndGetAddressOf()), "constants")) {
+        return false;
+    }
+    cb.ByteWidth = sizeof(PassConstants);
+    if (failed(device->CreateBuffer(&cb, nullptr, pass_.ReleaseAndGetAddressOf()), "pass constants")) {
         return false;
     }
     D3D11_RASTERIZER_DESC rd{};
     rd.FillMode = D3D11_FILL_SOLID;
     rd.CullMode = D3D11_CULL_NONE;
     rd.DepthClipEnable = TRUE;
-    D3D11_BLEND_DESC pm{};
-    pm.RenderTarget[0].BlendEnable = TRUE;
-    pm.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
+    // Effect: premultiplied light (and what it hides) into target 0, the distortion added into target 1.
+    D3D11_BLEND_DESC eb{};
+    eb.IndependentBlendEnable = TRUE;
+    eb.RenderTarget[0].BlendEnable = TRUE;
+    eb.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
+    eb.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+    eb.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+    eb.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+    eb.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+    eb.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    eb.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+    eb.RenderTarget[1] = eb.RenderTarget[0];
+    eb.RenderTarget[1].DestBlend = D3D11_BLEND_ONE;
+    eb.RenderTarget[1].DestBlendAlpha = D3D11_BLEND_ONE;
+    D3D11_BLEND_DESC op{};
+    op.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+    D3D11_BLEND_DESC add = op;
+    add.RenderTarget[0].BlendEnable = TRUE;
+    add.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
+    add.RenderTarget[0].DestBlend = D3D11_BLEND_ONE;
+    add.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+    add.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO;
+    add.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
+    add.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    // Over what the target holds: colour = src + dst * (1 - a): the AddPS output is already the light to add.
+    D3D11_BLEND_DESC pm = add;
     pm.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
-    pm.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
-    pm.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO;
-    pm.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
-    pm.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
-    pm.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-    D3D11_BLEND_DESC al = pm;
-    al.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;
     D3D11_DEPTH_STENCIL_DESC dd{};
     dd.DepthEnable = FALSE;
     dd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
     dd.DepthFunc = D3D11_COMPARISON_ALWAYS;
-    if (failed(device->CreateRasterizerState(&rd, raster_.GetAddressOf()), "rasterizer") ||
-        failed(device->CreateBlendState(&pm, premultiplied_.GetAddressOf()), "blend") ||
-        failed(device->CreateBlendState(&al, alpha_.GetAddressOf()), "alpha blend") ||
-        failed(device->CreateDepthStencilState(&dd, noDepth_.GetAddressOf()), "depth state")) {
+    D3D11_SAMPLER_DESC sd{};
+    sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+    sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    sd.MaxLOD = D3D11_FLOAT32_MAX;
+    D3D11_SAMPLER_DESC sw = sd;
+    sw.AddressU = sw.AddressV = sw.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+    if (failed(device->CreateRasterizerState(&rd, raster_.ReleaseAndGetAddressOf()), "rasterizer") ||
+        failed(device->CreateBlendState(&eb, effectBlend_.ReleaseAndGetAddressOf()), "effect blend") ||
+        failed(device->CreateBlendState(&op, opaque_.ReleaseAndGetAddressOf()), "opaque blend") ||
+        failed(device->CreateBlendState(&add, additive_.ReleaseAndGetAddressOf()), "additive blend") ||
+        failed(device->CreateBlendState(&pm, premultiplied_.ReleaseAndGetAddressOf()), "premultiplied blend") ||
+        failed(device->CreateDepthStencilState(&dd, noDepth_.ReleaseAndGetAddressOf()), "depth state") ||
+        failed(device->CreateSamplerState(&sd, linearClamp_.ReleaseAndGetAddressOf()), "clamp sampler") ||
+        failed(device->CreateSamplerState(&sw, linearWrap_.ReleaseAndGetAddressOf()), "wrap sampler")) {
+        return false;
+    }
+    if (!MakeNoise()) {
+        if (error != nullptr) {
+            *error = "vfx draw: noise texture failed";
+        }
         return false;
     }
     ready_ = true;
     return true;
 }
 
-bool Renderer::EnsureSprites(ID3D11Device* device, std::size_t count) {
+bool Renderer::EnsureSprites(std::size_t count) {
     if (count <= spriteCapacity_ && sprites_) {
         return true;
     }
@@ -381,27 +833,105 @@ bool Renderer::EnsureSprites(ID3D11Device* device, std::size_t count) {
     bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     bd.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
     bd.StructureByteStride = sizeof(SpriteGpu);
-    ComPtr<ID3D11Buffer> buffer;
-    ComPtr<ID3D11ShaderResourceView> view;
-    if (FAILED(device->CreateBuffer(&bd, nullptr, buffer.GetAddressOf()))) {
-        return false;
-    }
     D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
     sd.Format = DXGI_FORMAT_UNKNOWN;
     sd.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
     sd.Buffer.NumElements = static_cast<UINT>(capacity);
-    if (FAILED(device->CreateShaderResourceView(buffer.Get(), &sd, view.GetAddressOf()))) {
+    if (FAILED(device_->CreateBuffer(&bd, nullptr, sprites_.ReleaseAndGetAddressOf())) ||
+        FAILED(device_->CreateShaderResourceView(sprites_.Get(), &sd, spritesView_.ReleaseAndGetAddressOf()))) {
+        sprites_.Reset();
+        spriteCapacity_ = 0;
         return false;
     }
-    sprites_ = buffer;
-    spritesView_ = view;
     spriteCapacity_ = capacity;
     return true;
 }
 
+bool Renderer::EnsureTrails(std::size_t count) {
+    if (count <= trailCapacity_ && trails_) {
+        return true;
+    }
+    std::size_t const capacity = std::max<std::size_t>(256, count + count / 2);
+    D3D11_BUFFER_DESC bd{};
+    bd.ByteWidth = static_cast<UINT>(capacity * sizeof(TrailGpu));
+    bd.Usage = D3D11_USAGE_DYNAMIC;
+    bd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    bd.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+    bd.StructureByteStride = sizeof(TrailGpu);
+    D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
+    sd.Format = DXGI_FORMAT_UNKNOWN;
+    sd.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
+    sd.Buffer.NumElements = static_cast<UINT>(capacity);
+    if (FAILED(device_->CreateBuffer(&bd, nullptr, trails_.ReleaseAndGetAddressOf())) ||
+        FAILED(device_->CreateShaderResourceView(trails_.Get(), &sd, trailsView_.ReleaseAndGetAddressOf()))) {
+        trails_.Reset();
+        trailCapacity_ = 0;
+        return false;
+    }
+    trailCapacity_ = capacity;
+    return true;
+}
+
+bool Renderer::MakeLevel(Level& level, int width, int height, DXGI_FORMAT format) {
+    level = {};
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = static_cast<UINT>(std::max(1, width));
+    td.Height = static_cast<UINT>(std::max(1, height));
+    td.MipLevels = 1;
+    td.ArraySize = 1;
+    td.Format = format;
+    td.SampleDesc.Count = 1;
+    td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    if (FAILED(device_->CreateTexture2D(&td, nullptr, level.texture.GetAddressOf())) ||
+        FAILED(device_->CreateRenderTargetView(level.texture.Get(), nullptr, level.rtv.GetAddressOf())) ||
+        FAILED(device_->CreateShaderResourceView(level.texture.Get(), nullptr, level.srv.GetAddressOf()))) {
+        level = {};
+        return false;
+    }
+    level.width = static_cast<int>(td.Width);
+    level.height = static_cast<int>(td.Height);
+    return true;
+}
+
+bool Renderer::EnsureTargets(int width, int height) {
+    if (width == targetWidth_ && height == targetHeight_ && effect_.rtv) {
+        return true;
+    }
+    targetWidth_ = targetHeight_ = 0;
+    if (!MakeLevel(effect_, width, height, DXGI_FORMAT_R16G16B16A16_FLOAT) || !MakeLevel(distortion_, width, height, DXGI_FORMAT_R16G16_FLOAT)) {
+        return false;
+    }
+    int w = width, h = height;
+    for (Level& level : bloom_) {
+        w = std::max(1, w / 2);
+        h = std::max(1, h / 2);
+        if (!MakeLevel(level, w, h, DXGI_FORMAT_R16G16B16A16_FLOAT)) {
+            return false;
+        }
+    }
+    targetWidth_ = width;
+    targetHeight_ = height;
+    return true;
+}
+
+void Renderer::SetPass(ID3D11DeviceContext* context, Level const& source, Level const& dest, float radius) {
+    PassConstants p{};
+    Set4(p.texel, 1.0f / static_cast<float>(source.width), 1.0f / static_cast<float>(source.height), static_cast<float>(dest.width),
+         static_cast<float>(dest.height));
+    Set4(p.info, radius, 0.0f, 0.0f, 0.0f);
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if (SUCCEEDED(context->Map(pass_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+        std::memcpy(mapped.pData, &p, sizeof(p));
+        context->Unmap(pass_.Get(), 0);
+    }
+    D3D11_VIEWPORT vp{0.0f, 0.0f, static_cast<float>(dest.width), static_cast<float>(dest.height), 0.0f, 1.0f};
+    context->RSSetViewports(1, &vp);
+}
+
 void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target, int x, int y, int width, int height, Eye const& eye,
-    Inputs const& inputs, vr::vfx::Frame const& frame, vr::vfx::Settings const& settings) {
-    if (!ready_ || context == nullptr || target == nullptr || width <= 0 || height <= 0) {
+    Inputs const& inputs, vr::vfx::Frame const& frame, vr::vfx::Settings const& settings, Look const& look) {
+    if (!ready_ || context == nullptr || target == nullptr || width <= 0 || height <= 0 || !EnsureTargets(width, height)) {
         return;
     }
     // The arrowhead's mesh, made again when its size changes.
@@ -435,6 +965,7 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
     Set4(c.eyePos, eye.pose.position.x, eye.pose.position.y, eye.pose.position.z, 1.0f);
     Set4(c.params, inputs.timeS, inputs.sceneDepth != nullptr ? 1.0f : 0.0f, inputs.sceneColour != nullptr ? 1.0f : 0.0f, 0.06f);
     Set4(c.viewport, static_cast<float>(x), static_cast<float>(y), static_cast<float>(width), static_cast<float>(height));
+    Set4(c.tanFov, std::tan(eye.fov.angleLeft), std::tan(eye.fov.angleRight), std::tan(eye.fov.angleUp), std::tan(eye.fov.angleDown));
     vr::vfx::Shell const& shell = frame.shell;
     XrVector3f const right = Cross(shell.forward, shell.up);
     Set4(c.shellRight, right.x, right.y, right.z, 0.0f);
@@ -442,11 +973,29 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
     Set4(c.shellForward, shell.forward.x, shell.forward.y, shell.forward.z, 0.0f);
     Set4(c.shellTip, shell.tip.x, shell.tip.y, shell.tip.z, shell.opacity);
     Set4(c.shellInfo, shell.warp, 0.0f, 0.0f, 0.0f);
-    Set4(c.colBiotic, settings.biotic.r, settings.biotic.g, settings.biotic.b, 1.0f);
-    Set4(c.colCore, settings.core.r, settings.core.g, settings.core.b, 1.0f);
-    Set4(c.colShard, settings.shard.r, settings.shard.g, settings.shard.b, 1.0f);
+    SetColour(c.palHot, settings.hot);
+    SetColour(c.palBright, settings.bright);
+    SetColour(c.palBiotic, settings.biotic);
+    SetColour(c.palDeep, settings.deep);
+    SetColour(c.palSmoke, settings.smoke);
     Set4(c.ring, frame.ring.centre.x, frame.ring.centre.y, frame.ring.centre.z, frame.ring.radius);
     Set4(c.ringInfo, frame.ring.opacity, 0.0f, 0.0f, 0.0f);
+    int const waves = std::clamp(frame.waveCount, 0, vr::vfx::kMaxWaves);
+    for (int k = 0; k < waves; ++k) {
+        vr::vfx::Wave const& w = frame.waves[static_cast<std::size_t>(k)];
+        Set4(c.waveCentre[k], w.centre.x, w.centre.y, w.centre.z, w.radius);
+        Set4(c.waveNormal[k], w.normal.x, w.normal.y, w.normal.z, w.width);
+        Set4(c.waveInfo[k], w.distort, w.glow, 0.0f, 0.0f);
+    }
+    int const lights = std::clamp(frame.lightCount, 0, vr::vfx::kMaxLights);
+    for (int k = 0; k < lights; ++k) {
+        vr::vfx::Light const& l = frame.lights[static_cast<std::size_t>(k)];
+        XrVector3f const v = Transform(c.view, l.pos);
+        Set4(c.lightPos[k], v.x, v.y, v.z, l.radius);
+        Set4(c.lightCol[k], l.colour.r, l.colour.g, l.colour.b, 0.0f);
+    }
+    Set4(c.counts, static_cast<float>(waves), static_cast<float>(lights), look.bloom, look.distortUv);
+    Set4(c.look, look.chromatic, look.roomLight, 0.0f, 0.0f);
     D3D11_MAPPED_SUBRESOURCE mapped{};
     if (FAILED(context->Map(constants_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
         return;
@@ -455,8 +1004,9 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
     context->Unmap(constants_.Get(), 0);
 
     std::size_t const spriteCount = frame.sprites.size();
-    if (spriteCount > 0 && EnsureSprites(device_.Get(), spriteCount) &&
-        SUCCEEDED(context->Map(sprites_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+    bool const haveSprites = spriteCount > 0 && EnsureSprites(spriteCount) &&
+                             SUCCEEDED(context->Map(sprites_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
+    if (haveSprites) {
         auto* gpu = static_cast<SpriteGpu*>(mapped.pData);
         for (std::size_t i = 0; i < spriteCount; ++i) {
             vr::vfx::Sprite const& s = frame.sprites[i];
@@ -475,27 +1025,70 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
             g.colour[2] = s.colour.b;
             g.colour[3] = s.colour.a;
             g.kind = static_cast<std::uint32_t>(s.kind);
+            g.life = s.life;
+            g.seed = s.seed;
+            g.heat = s.heat;
+            g.distort = s.distort;
         }
         context->Unmap(sprites_.Get(), 0);
     }
+    std::size_t const trailCount = frame.trails.size();
+    bool const haveTrails = trailCount > 0 && EnsureTrails(trailCount) &&
+                            SUCCEEDED(context->Map(trails_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
+    if (haveTrails) {
+        auto* gpu = static_cast<TrailGpu*>(mapped.pData);
+        for (std::size_t i = 0; i < trailCount; ++i) {
+            vr::vfx::Trail const& t = frame.trails[i];
+            TrailGpu& g = gpu[i];
+            g = {};
+            for (int k = 0; k < vr::vfx::kTrailPoints; ++k) {
+                XrVector3f const p = t.points[static_cast<std::size_t>(k)];
+                Set4(g.pts[k], p.x, p.y, p.z, 1.0f);
+            }
+            Set4(g.info, t.width, t.heat, t.opacity, 0.0f);
+        }
+        context->Unmap(trails_.Get(), 0);
+    }
 
-    D3D11_VIEWPORT vp{static_cast<float>(x), static_cast<float>(y), static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f};
-    context->RSSetViewports(1, &vp);
-    context->RSSetState(raster_.Get());
-    context->OMSetRenderTargets(1, &target, nullptr);
-    context->OMSetDepthStencilState(noDepth_.Get(), 0);
     float const blendFactor[4] = {0, 0, 0, 0};
-    ID3D11Buffer* cbs[] = {constants_.Get()};
-    context->VSSetConstantBuffers(0, 1, cbs);
-    context->PSSetConstantBuffers(0, 1, cbs);
-    ID3D11ShaderResourceView* srvs[] = {spritesView_.Get(), inputs.sceneColour, inputs.sceneDepth};
-    context->VSSetShaderResources(0, 3, srvs);
-    context->PSSetShaderResources(0, 3, srvs);
+    float const zero[4] = {0, 0, 0, 0};
+    ID3D11Buffer* cbs[] = {constants_.Get(), pass_.Get()};
+    ID3D11SamplerState* samplers[] = {linearClamp_.Get(), linearWrap_.Get()};
+    context->VSSetConstantBuffers(0, 2, cbs);
+    context->PSSetConstantBuffers(0, 2, cbs);
+    context->PSSetSamplers(0, 2, samplers);
+    context->VSSetSamplers(0, 2, samplers);
     context->GSSetShader(nullptr, nullptr, 0);
     context->HSSetShader(nullptr, nullptr, 0);
     context->DSSetShader(nullptr, nullptr, 0);
+    context->RSSetState(raster_.Get());
+    context->OMSetDepthStencilState(noDepth_.Get(), 0);
+    ID3D11ShaderResourceView* none[8] = {};
+    context->VSSetShaderResources(0, 8, none);
+    context->PSSetShaderResources(0, 8, none);
 
-    // The arrowhead: its bend of the image first, then its own light.
+    // 1. The effect and the distortion. The effect's viewport is its own buffer's, at (0, 0): the shaders' pixel arithmetic
+    // takes the viewport's origin, so it is set to (0, 0) for these passes.
+    context->ClearRenderTargetView(effect_.rtv.Get(), zero);
+    context->ClearRenderTargetView(distortion_.rtv.Get(), zero);
+    {
+        Constants origin = c;
+        Set4(origin.viewport, 0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height));
+        if (SUCCEEDED(context->Map(constants_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+            std::memcpy(mapped.pData, &origin, sizeof(origin));
+            context->Unmap(constants_.Get(), 0);
+        }
+    }
+    D3D11_VIEWPORT ev{0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f};
+    context->RSSetViewports(1, &ev);
+    ID3D11RenderTargetView* mrt[] = {effect_.rtv.Get(), distortion_.rtv.Get()};
+    context->OMSetRenderTargets(2, mrt, nullptr);
+    context->OMSetBlendState(effectBlend_.Get(), blendFactor, 0xFFFFFFFF);
+    ID3D11ShaderResourceView* drawInputs[] = {haveSprites ? spritesView_.Get() : nullptr, inputs.sceneColour, inputs.sceneDepth, noiseView_.Get(),
+                                              haveTrails ? trailsView_.Get() : nullptr};
+    context->VSSetShaderResources(0, 5, drawInputs);
+    context->PSSetShaderResources(0, 5, drawInputs);
+
     if (shell.visible && shell.opacity > 0.0f && shellVertices_) {
         UINT const stride = sizeof(vr::vfx::MeshVertex), offset = 0;
         ID3D11Buffer* vbs[] = {shellVertices_.Get()};
@@ -504,35 +1097,86 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
         context->IASetInputLayout(shellLayout_.Get());
         context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         context->VSSetShader(shellVs_.Get(), nullptr, 0);
-        if (inputs.sceneColour != nullptr && shell.warp > 0.0f) {
-            context->OMSetBlendState(alpha_.Get(), blendFactor, 0xFFFFFFFF);
-            context->PSSetShader(warpPs_.Get(), nullptr, 0);
-            context->DrawIndexed(shellIndexCount_, 0, 0);
-        }
-        context->OMSetBlendState(premultiplied_.Get(), blendFactor, 0xFFFFFFFF);
         context->PSSetShader(shellPs_.Get(), nullptr, 0);
         context->DrawIndexed(shellIndexCount_, 0, 0);
     }
-
     context->IASetInputLayout(nullptr);
-    context->IASetVertexBuffers(0, 0, nullptr, nullptr, nullptr);
+    ID3D11Buffer* noVb[] = {nullptr};
+    UINT const zeroStride = 0, zeroOffset = 0;
+    context->IASetVertexBuffers(0, 1, noVb, &zeroStride, &zeroOffset);
+    context->IASetIndexBuffer(nullptr, DXGI_FORMAT_R32_UINT, 0);
     context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    context->OMSetBlendState(premultiplied_.Get(), blendFactor, 0xFFFFFFFF);
-
+    if (waves > 0) {
+        context->VSSetShader(waveVs_.Get(), nullptr, 0);
+        context->PSSetShader(wavePs_.Get(), nullptr, 0);
+        context->Draw(static_cast<UINT>(waves * 6), 0);
+    }
     if (frame.ring.visible && frame.ring.opacity > 0.0f) {
         context->VSSetShader(ringVs_.Get(), nullptr, 0);
         context->PSSetShader(ringPs_.Get(), nullptr, 0);
         context->Draw(6, 0);
     }
-    if (spriteCount > 0 && spritesView_) {
+    if (haveTrails) {
+        context->VSSetShader(trailVs_.Get(), nullptr, 0);
+        context->PSSetShader(trailPs_.Get(), nullptr, 0);
+        context->Draw(static_cast<UINT>(trailCount * 42), 0);
+    }
+    if (haveSprites) {
         context->VSSetShader(spriteVs_.Get(), nullptr, 0);
         context->PSSetShader(spritePs_.Get(), nullptr, 0);
         context->Draw(static_cast<UINT>(spriteCount * 6), 0);
     }
+    context->VSSetShaderResources(0, 8, none);
+    context->PSSetShaderResources(0, 8, none);
 
-    ID3D11ShaderResourceView* none[3] = {nullptr, nullptr, nullptr};
-    context->VSSetShaderResources(0, 3, none);
-    context->PSSetShaderResources(0, 3, none);
+    // 2. The bloom: down five levels, then up, each level added onto the one above.
+    context->VSSetShader(fullVs_.Get(), nullptr, 0);
+    context->OMSetBlendState(opaque_.Get(), blendFactor, 0xFFFFFFFF);
+    context->PSSetShader(downPs_.Get(), nullptr, 0);
+    Level const* src = &effect_;
+    for (Level& level : bloom_) {
+        ID3D11RenderTargetView* rtv[] = {level.rtv.Get()};
+        context->OMSetRenderTargets(1, rtv, nullptr);
+        SetPass(context, *src, level, 1.0f);
+        ID3D11ShaderResourceView* srv[] = {src->srv.Get()};
+        context->PSSetShaderResources(5, 1, srv);
+        context->Draw(3, 0);
+        ID3D11ShaderResourceView* unbind[] = {nullptr};
+        context->PSSetShaderResources(5, 1, unbind);
+        src = &level;
+    }
+    context->OMSetBlendState(additive_.Get(), blendFactor, 0xFFFFFFFF);
+    context->PSSetShader(upPs_.Get(), nullptr, 0);
+    for (int k = kBloomLevels - 1; k > 0; --k) {
+        ID3D11RenderTargetView* rtv[] = {bloom_[k - 1].rtv.Get()};
+        context->OMSetRenderTargets(1, rtv, nullptr);
+        SetPass(context, bloom_[k], bloom_[k - 1], 1.0f);
+        ID3D11ShaderResourceView* srv[] = {bloom_[k].srv.Get()};
+        context->PSSetShaderResources(5, 1, srv);
+        context->Draw(3, 0);
+        ID3D11ShaderResourceView* unbind[] = {nullptr};
+        context->PSSetShaderResources(5, 1, unbind);
+    }
+
+    // 3. The composite into the eye's image, at the caller's viewport.
+    if (SUCCEEDED(context->Map(constants_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+        std::memcpy(mapped.pData, &c, sizeof(c));
+        context->Unmap(constants_.Get(), 0);
+    }
+    D3D11_VIEWPORT vp{static_cast<float>(x), static_cast<float>(y), static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f};
+    context->RSSetViewports(1, &vp);
+    ID3D11RenderTargetView* out[] = {target};
+    context->OMSetRenderTargets(1, out, nullptr);
+    bool const composite = inputs.sceneColour != nullptr;
+    context->OMSetBlendState(composite ? opaque_.Get() : premultiplied_.Get(), blendFactor, 0xFFFFFFFF);
+    context->PSSetShader(composite ? compositePs_.Get() : addPs_.Get(), nullptr, 0);
+    ID3D11ShaderResourceView* compositeInputs[] = {nullptr, inputs.sceneColour, inputs.sceneDepth, noiseView_.Get(), nullptr,
+                                                   bloom_[0].srv.Get(), effect_.srv.Get(), distortion_.srv.Get()};
+    context->PSSetShaderResources(0, 8, compositeInputs);
+    context->Draw(3, 0);
+    context->PSSetShaderResources(0, 8, none);
+    ID3D11RenderTargetView* noTargets[2] = {nullptr, nullptr};
+    context->OMSetRenderTargets(2, noTargets, nullptr);
 }
 
 }  // namespace mevr::host::vfx_draw
