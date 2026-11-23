@@ -1344,7 +1344,7 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Who:** lane CUT1 (2026-11-22).
 
 #### T59 Power VFX: our renderer for what the player casts, the games' own for the world
-- **State:** LE1 design · LE2 design · LE3 design. The census and feasibility are done (research/86); nothing is built.
+- **State:** LE1 design · LE2 design · LE3 design. The census and feasibility are done (research/86). The first kit, Biotic Charge's dash, is built offline: `core/vr/VfxDash` (unit-tested), `plugin/VfxDraw`, `mevr-vfx-preview` (research/86 section 9.5). Not yet in the host, the mods' feeds or the headset.
 - **Lives in:** [research/86](../research/86-powers-and-vfx.md):
   - the power census (`conversation-scan --power-census`, `tools/power-census.py`);
   - the ten attack shapes;
