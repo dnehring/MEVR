@@ -1,0 +1,432 @@
+<!-- SPDX-License-Identifier: MIT -->
+# 86. The trilogy's biotic and tech powers by how they attack, and bringing in our own VFX
+
+2026-11-23. The owner: "do an audit of all of the biotic/tech abilities for ME1-3 and categorize them by their attack
+specifications and variations. We're going to need to likely build our own VFX for all of the abilities. So I also need
+you to do a feasibility on bringing in those vfx. I have vfx from my own game, Jupiter's Stone, which is an Unreal
+Engine 5.8 game that could lend themselves here."
+
+Read-only research: no game run, nothing deployed. Every number below is the games' own data, read from the installed
+packages and config by the power census (section 2). Units are the games' (100 units = 1 m). Nothing here is
+[verify]-free in VR: how each effect reads at arm's length is a headset question.
+
+## 1. The answer first
+
+- **Counted from the games' data:**
+  - **ME1:** 6 biotic and 7 tech powers for the player and squad.
+  - **ME2:** 21 biotic and tech families. Each has a base and two evolutions at rank 4, plus 11 combat and ammo families.
+  - **ME3:** 30 biotic and tech powers. Each has rank 4-6 choices. There are also 16 combat, grenade and ammo powers, and 4 combo explosions.
+- **They come down to ten attack shapes** (section 3):
+  - bolt
+  - instant hit
+  - chain
+  - placed field
+  - ground wave
+  - self-centred burst
+  - body shell
+  - dash
+  - construct
+  - thrown device
+  
+  Plus the combo detonations. So a VFX library is about ten effect kits, each with a cast, a travel, an impact and a linger part. Every power is one of them with its colour, size and shape. It is not a hundred bespoke effects.
+- **The variations that change what you see are few and repeat across the games** (section 5):
+  - single target vs area (ME2's Heavy/Area pairs, ME3's rank 4)
+  - two charges (Double Throw/Pull)
+  - pierce
+  - chain
+  - detonate (a bigger blast)
+  - lingering damage
+  - the combo primed state
+- **Bringing in Jupiter's Stone's VFX** (section 7):
+  - **What's there:** 435 particle assets, of which only 24 systems and the "bend" materials are the owner's own. The
+    rest are 15 Fab packs by VRhinoFX, other Fab content and Epic's.
+  - **Licence:** only the owner's own content has a clean path into this public, free mod. Fab content needs the
+    seller's permission, and can never go into the public repository.
+  - **Technically, Niagara can't run in UE3**, and LE can't compile a new material (research/48 section 25). So there are
+    two routes:
+    - **Native:** cloned Cascade systems with our textures on the games' own particle materials (1,834 in ME3's power
+      packages alone).
+    - **Host:** our own VFX renderer, drawing into each eye against the per-eye depth we capture (research/78, 80).
+  - **Recommended: both, led by the host route.** Ours for what the player holds and casts (hand charges, bolts from
+    the real hand, body shells, the dash); the games' own, or recoloured natively, for impacts and fields out in the
+    world.
+  - **The effects come over as baked flipbooks, meshes and curves**, not as Niagara systems.
+  - **Five questions** for the owner are in section 7.5.
+
+## 2. How the data was read (repeatable, a few seconds per game)
+
+```powershell
+# Build the scanner privately (its README), then, per game (outputs are game data: scratch\ only, a NEW file each time):
+conversation-scan "<Game>\ME3\BioGame" scratch\power-census\le3.jsonl --power-census --game LE3 --threads 6
+python tools/power-census.py families le3 --json scratch\power-census\le3-families.json      # biotic and tech
+python tools/power-census.py families le3 --all                                              # combat, ammo, NPC too
+python tools/power-census.py show le3 SFXPowerCustomAction_Warp                              # one power, every field
+```
+
+**What the census writes** (`tools/conversation-scan/PowerCensus.cs`), for each game's base and DLC packages and its English config:
+- every class with its parent;
+- every package's copy of the default object of a power-like class;
+- the talent and power 2DA tables (ME1);
+- the power sections of Coalesced (ME3's tuning lives there);
+- the names behind the string references (the .tlk files; ME1's talk tables in packages; redirects followed).
+
+**Per game:**
+- **ME1:** 2,448 packages, 733 tables.
+- **ME2:** 3,219 packages, 12,328 defaults.
+- **ME3:** 4,457 packages, 248 config sections, 1,418 names.
+
+**`tools/power-census.py`:**
+- groups ME2's classes into families below `SFXPower`;
+- lists ME3's `SFXPowerCustomAction_*` with their config (a value's `BaseValue` and `RankBonuses`) and their rank 4-6 choices;
+- reads ME1's `Powers_Powers` and `Talent_TalentEffectLevels`.
+
+**Where each game keeps a power** (what a VFX hook would read):
+
+| | ME1 | ME2 | ME3 |
+|---|---|---|---|
+| The power | a row of `Powers_Powers` (Engine.pcc) | a class `SFXPower_<Name>` (+ `_Heavy`/`_Radius`/`_Evolved1/2`, `_<Squadmate>`, `_Player`) | a class `SFXPowerCustomAction_<Name>` |
+| How it aims | `AimType` (selected target, camera trace, none), `Type` (Target, Cylinder, Party, Melee) | `PowerType` (TARGET 151 classes, PARTY 101, CYLINDER 57, MELEE 10) | `PowerType` (Projectile 39, Buff 24, Instant 3, Melee 1, unset = custom) and `ProjectileClass` |
+| Its numbers | `Talent_TalentEffectLevels`, 12 levels (basic, advanced at 7, master at 12) | the default object: per-rank arrays `Damage`, `Force`, `ImpactRadius`, `EffectDuration`, `CooldownTime` | Coalesced `BioGame`: `damage`, `impactradius`, `effectduration`, `projectilespeed`, `maximumimpacttargets`, `Evolve_*` |
+| Its look | `VFXAppearance` (a `BioPowerVFXAppearance`: nine slots, research/55 section 9) | `VFX` (an appearance per power, e.g. `BioVFX_B_Powers.01_Throw.Throw_Hench_VFX_Appearance`), the power script's `PS_AoE` | `CE_CasterCrustTemplate`, `CE_ProjectileTemplate`, `CE_ImpactTemplate`, `CE_TargetCrustTemplate`, `CE_DeathEffect`, `CE_ReleaseEffectTemplate` (+ `ReleaseEffectBoneName`) |
+
+## 3. The attack shapes
+
+Each row is what the player sees, in parts a VFX kit has to cover. A power can be in two rows (Warp is a bolt with a
+lingering crust; Biotic Charge is a dash with a burst).
+
+| # | Shape | What happens | Parts to draw | Powers (game) |
+|---|---|---|---|---|
+| A | **Bolt** | a projectile leaves the hand, homes on the target (`SuperSeeking` in ME3), bursts on hit; some leave the target burning, frozen, warped or held | hand charge, travelling core + trail, impact burst, target crust | Throw, Warp, Pull (ME2, ME3), Lash, Flare (ME3), Incinerate, Cryo Blast (ME2 CYLINDER, ME3 30 m/s); ME1's NPC versions of Throw, Warp, Stasis, Lift (type Cylinder, as ME2's CYLINDER powers: a travelling collision cylinder [verify]) |
+| B | **Instant hit** | the power lands on the target at once; the cast and the target's crust carry it | hand flash, maybe a short tether, target crust for the duration | ME1 player's Throw, Lift, Warp, Neural Shock, AI Hacking; ME2 AI Hacking, Neural Shock, Energy Drain, Reave, Dominate, Stasis, Slam, Overload [verify: it may fly]; ME3 Energy Drain, Reave, Dominate, Stasis, Slam, Dark Channel, Sabotage |
+| C | **Chain** | an instant hit that jumps to more targets | arcs between targets | ME3 Overload (Chain Overload at rank 4 and 6), Combat Drone's and Defense Drone's Chain Lightning |
+| D | **Placed field** | something lands at a point and stays: a vortex, a stasis bubble, a burning patch, a beacon that bursts | travel (or none), a persistent field with a lifetime, its pull on bodies, its end | Singularity (all three; ME1 radius 4-8.5 m, ME2 1.25-1.75 m, ME3 1.5 m), ME1 Lift (area at the target), ME1 Overload/Damping/Sabotage (beacon then burst), ME3 Lift Grenade (5 m, 4 s), Stasis Bubble (ME3 rank 6), Inferno Grenade's fire (ME3 5 m, 8 s), Proximity Mine (ME3) |
+| E | **Ground wave** | a line of eruptions runs along the floor toward the target | a travelling ground rupture, bodies lifted along it | Shockwave (ME2, ME3: 10 m/s, 2 m radius per eruption; Lifting Shockwave, Reach) |
+| F | **Self-centred burst** | a blast around the caster | ring/sphere expanding from the body | Nova (ME3, 4 m; Half Blast), ME2 Assault Armor and ME3 Tech Armor's detonation, ME3 Barrier's Blast Effect, Area Charge (ME2), Exploding Decoy (ME3) |
+| G | **Body shell** | a lasting effect on the caster's body | a shell or shimmer on the body (in VR: the hands, arms and edge of view), its break | Barrier (all three), Tech Armor (ME2, ME3), Fortification (ME2, ME3), Geth Shield Boost / Defense Matrix, Shield Boost (ME1), Tactical Cloak (ME2, ME3), Adrenaline Rush (combat) |
+| H | **Dash** | the caster crosses the room to the target and hits | a trail along the path, the body's glow, an impact burst | Biotic Charge (ME2, ME3; ME2 radius 3 m), Kasumi's Shadow Strike (ME2: cloak, teleport, strike) |
+| I | **Construct** | a thing appears and acts on its own | spawn-in, its own look and attacks (zaps, rockets, flames), its end | Combat Drone (ME2: Attack/Explosive; ME3: Shock/Rockets/Chain Lightning), Defense Drone (ME3, Tali), Sentry Turret (ME3: rockets, flamethrower, cryo), Decoy (ME3) |
+| J | **Thrown device** | a grenade or mine flies on an arc and goes off | the thrown object, its fuse, the blast | Flashbang (ME2 Kasumi), Inferno Grenade (ME2 Zaeed, ME3), Cluster and Lift Grenade (ME3 biotic), Frag and Sticky Grenade (ME3), Proximity Mine (ME3) |
+| K | **Combo detonation** (ME3) | a primed target hit by a detonator explodes by element | four explosions: biotic, electric (tech burst), fire, cryo | detonators from the data (section 4.3); primers per the wiki [verify] |
+
+Combat and weapon powers (Concussive Shot, Carnage, the ammo powers, Marksman, Overkill, Assassination) use the same
+kits: Concussive Shot and Carnage are bolts (A), the ammo powers are a glow on the gun and a hit effect, the weapon buffs
+are shells on the gun (G).
+
+## 4. Per game
+
+### 4.1 ME1 (`Powers_Powers`, `Talent_TalentEffectLevels`; levels 1, 7, 12)
+
+The player's powers have **no projectile**: they land at the release, about 0.58 s after the cast (research/55 section 8).
+The NPC versions (`_NPC`, `_RAC`, `ASARI_ThrowWarp`; type Cylinder) fly. Every power's VFX `Intensity` steps 1, 2, 3
+with its rank: the look already scales with the tier.
+
+| Power | Shape | Aim | Radius | Duration | Other |
+|---|---|---|---|---|---|
+| Throw | B (area at the target) | selected target | 4, 4, 6 m | instant | force 600-1250 |
+| Lift | B/D | selected target | 4, 5, 6 m | 6, 9, 12 s | lifts 3 m |
+| Warp | B + lingering | selected target | 4, 5, 6 m | 7, 14, 20 s | damage over time, armour weakened |
+| Singularity | D | camera trace (a place) | 4, 6.25, 8.5 m | 4, 6, 8 s | pulls 60/s |
+| Stasis | B (one target held) | camera trace | | 12.5-21 s | |
+| Barrier | G | none (self) | | 10-23 s | 400-1000 barrier |
+| Neural Shock | B | selected target | | 1-5 s | |
+| Overload, Damping, Sabotage | D (a beacon thrown to the place, then a burst: `_Delivery` + `_Activation`) | camera trace | per beacon level 1-3 | 20 s beacon life | Overload damages shields, Damping stops powers, Sabotage stops weapons |
+| AI Hacking | B | selected target | | 20-30 s | |
+| Shield Boost, First Aid | G | none | | 2 s | the omni-tool |
+
+### 4.2 ME2 (`SFXPower_*`; base / rank-4 choices; who has it)
+
+Ranks 1-3 then one evolution at rank 4. **The evolutions are almost all "Heavy" (one target, harder) or "Area/Field/
+Unstable/Wide" (a radius at the impact)**: the same effect at two scales.
+
+| Family | Shape | `PowerType` / script | Rank 4 choices | Numbers (ranks 1-4) | Who |
+|---|---|---|---|---|---|
+| Throw | A | TARGET, `ThrowProjectile` | Heavy Throw / Throw Field | force 500-900 | Adept, Sentinel, Samara, Morinth, Thane |
+| Warp | A + linger | TARGET, `BioWarpScript` (+ `WarpProjectile`) | Heavy Warp / Unstable Warp | damage 120-160 | Adept, Sentinel, Miranda, Thane, Liara |
+| Pull | A, lifts | TARGET, `PullProjectile` | Heavy Pull / Pull Field | 5-9 s | Adept, Vanguard, Jack, Jacob, Samara, Morinth |
+| Singularity | D | CYLINDER | Heavy / Wide Singularity | 1.25-1.75 m, 5-7 s | Adept, Liara |
+| Shockwave | E | TARGET | Heavy / Improved Shockwave | force 300-500 | Adept, Vanguard, Jack |
+| Charge | H + F | TARGET, range 40 m | Heavy Charge / Area Charge | 3 m, force 350-750 | Vanguard |
+| Slam | B (lift and drop) | TARGET | Heavy / Crippling Slam | 3 s | bonus power |
+| Reave | B + linger | TARGET | Heavy / Area Reave | 3-4 s | bonus power |
+| Stasis | B | TARGET | Deep / Enhanced Stasis | 5-9 s | Liara, bonus |
+| Dominate | B | TARGET (game says combat) | Enhanced / Group Dominate | | Morinth, bonus |
+| Barrier | G | PARTY | Improved / Heavy Barrier | | Jacob, bonus |
+| Overload | B (TARGET; whether it flies is [verify]) | TARGET | Heavy / Area Overload | 1.2 m area, damage 120-160 | Engineer, Sentinel, Garrus, Miranda, Kasumi |
+| Incinerate | A + linger | CYLINDER | Heavy Incinerate / Incineration Blast | 1.2 m, 3 s burning | Engineer, Infiltrator, Mordin |
+| Cryo Blast | A + linger | CYLINDER | Deep / Full Cryo Blast | 1.2 m, frozen 3-5 s | Engineer, Sentinel, Mordin |
+| AI Hacking | B | TARGET | Improved / Area AI Hacking | 5-9 s | Engineer, Infiltrator, Tali, Legion |
+| Energy Drain | B | TARGET | Heavy Energy Drain / Area Drain | 1.2 m | bonus |
+| Neural Shock | B | TARGET | Heavy Neural Shock / Neural Shockwave | 5-9 s | bonus |
+| Combat Drone | I | TARGET | Attack Drone / Explosive Drone | 12-24 s | Engineer, Tali, Legion |
+| Tech Armor | G (+ F) | PARTY | Assault Armor (detonates) / Power Armor | | Sentinel |
+| Geth Shield Boost | G | PARTY | Heavy / Improved | | bonus |
+| Tactical Cloak | G | PARTY | Assassination / Enhanced Cloak | 5-6 s | Infiltrator |
+| Shadow Strike | H | TARGET | Deadly / Rapid | | Kasumi |
+| Unity | G (squad) | PARTY | | | Shepard |
+
+Combat, for the same kits: Concussive Shot (A), Flashbang and Inferno Grenade (J), Fortification (G), Adrenaline Rush (G),
+the six ammo powers (a glow on the gun).
+
+### 4.3 ME3 (`SFXPowerCustomAction_*`; ranks 4, 5, 6 each a choice of two)
+
+| Power | Shape | Delivery | Numbers | Rank 4 / 5 / 6 choices | Detonates |
+|---|---|---|---|---|---|
+| Warp | A + linger | projectile 30 m/s, homing | damage 250, 10 s | Damage/Detonate; Lasting Damage/Expose; Pierce/Recharge | biotic, tech, fire, cryo |
+| Throw | A | two projectiles possible | force 600 | Force/Radius; Detonate/Recharge Combo; Double Throw/Recharge | all four |
+| Pull | A, lifts | projectile 30 m/s, homing, 2 targets | 4 s | Duration/Radius; Lift Damage/Expose; Double Pull/Recharge | (primer) |
+| Singularity | D | projectile 30 m/s to a place | 1.5 m, 4 s; detonates at 5 m | Duration/Radius; Lift Damage/Recharge; Expand/Detonate | its own |
+| Shockwave | E | ground projectile 10 m/s | 2 m per blast | Force & Damage/Radius; Detonate/Reach; Recharge/Lifting Shockwave | all four |
+| Biotic Charge | H + F | dash, 40 m | 2 m | Force & Damage/Radius; Weapon/Power Synergy; Bonus Power/Barrier | all four |
+| Nova | F | around the caster | 4 m, reach 5.9 m | Force & Damage/Radius; Power Recharge/Half Blast; Pierce/Sustain | all four |
+| Slam | B | instant | force 900, 1.5 s | Force/Radius; Detonate/Force; Stun/Recharge | all four |
+| Reave | B + linger | instant | 4 s | Duration/Radius; Damage Reduction/Recharge; Barriers & Armor/Damage & Duration | biotic |
+| Stasis | B | instant | 6 s | Duration/Strength; Bonus Power/Recharge; Bubble/Vulnerability | |
+| Dominate | B | instant | 10 s | Recharge/Duration; Damage/Frenzy; Vulnerability/Rage | |
+| Dark Channel | B + linger | instant | 30 s | Damage/Duration; Slow/Recharge; Damage/Pierce | |
+| Barrier | G | buff | | Blast Effect/Strength; Shield Recharge/Power Synergy; Power Recharge/Strength | |
+| Lift Grenade | D/J | thrown, 30 m/s | 5 m, 4 s | Damage/Radius; Max Grenades/Duration; Slam/Damage & Radius | all four |
+| Cluster Grenade | J | thrown, 30 m/s | 4 m | Force & Damage/Radius; Max Grenades/Damage Combo; Shrapnel/Force & Damage | all four |
+| Lash (Aria) | A | projectile 40 m/s, pulls | 1.5 m | Damage/Detonate; Recharge/Damage Over Time; Fast Recharge/Shield Penetration | all four |
+| Flare (Aria) | A + F | projectile 30 m/s | 6 m blast | Damage & Force/Radius; Recharge/Detonate; Radius/Improved Damage | all four |
+| Biotic Protector (Nyreen) | D/G | projectile | 1 m, 4 s | Blast/Bonus Power; Recharge/Duration; Weapon Damage/Damage Reduction | all four |
+| Overload | B/C | instant | damage 220 | Chain Overload/Damage; Neural Shock/Recharge; Chain Overload/Shield Damage | tech, fire, cryo |
+| Incinerate | A + linger | projectile 30 m/s, homing | 300, 3 s burning | Damage/Radius; Burning Damage/Recharge; Freeze Combo/Armor Damage | tech, fire, cryo |
+| Cryo Blast | A + linger | projectile 30 m/s, 2 targets | frozen 3 s | Duration/Radius; Speed Reduction/Cryo Explosion; Recharge/Frozen Vulnerability | (primer) |
+| Sabotage | B (+ area) | custom (`PowerType` unset; the projectile fields are the base's) | 2.5 m, 12 s | Duration/Backfire; Explosive Hack/Recharge; Berserk/Tech Vulnerability | |
+| Energy Drain | B | instant, 2 targets | 1.5 m | Damage/Radius; Drain/Recharge; Damage/Armor Boost | tech, fire, cryo |
+| Tech Armor | G (+ F) | buff | | Damage & Radius/Durability; Power Damage/Melee Damage; Power Recharge/Durability | |
+| Defense Matrix | G | buff | | Durability/Shield Bonus; Shield Recharge/Power Synergy; Power Recharge/Durability | |
+| Tactical Cloak | G | buff | 8 s | Duration/Damage; Recharge/Melee Damage; Bonus Power/Sniper Damage | |
+| Combat Drone | I | instant | | Shields & Damage/Detonate; Shock/Shields & Damage; Rockets/Chain Lightning | tech, fire, cryo |
+| Defense Drone (Tali) | I | instant | 5 m, 45 s | Duration/Range; Attack Rate/Damage & Range; Incapacitate/Chain Lightning | |
+| Sentry Turret | I | thrown | | Shields & Damage/Shock; Cryo Ammo/Armor-Piercing Ammo; Rockets/Flamethrower | |
+| Decoy (EDI) | I | placed | 15 s | Duration/Durability; Shock/Recharge; Exploding Decoy/Shields & Duration | tech, fire, cryo |
+
+Combat, for the same kits: Concussive Shot and Carnage (A), Frag, Sticky and Inferno Grenade and Proximity Mine (J/D),
+Fortification, Adrenaline Rush, Marksman, Stimulant Pack (G), five ammo powers (the gun).
+
+**The four combo explosions** (`SFXGameEffect_PowerCombo_Biotic`, `_Electric`, `_Fire`, `_Cryo`):
+- **Which powers detonate which** is the `ComboDetonators` list on each power's default object (the column above).
+- **Primers:** the powers that leave a target in the biotic, electrified, burning or frozen state. The [Mass Effect Wiki](https://masseffect.fandom.com/wiki/Power_Combos) lists them, e.g. Pull, Singularity, Lift Grenade, Stasis, Dark Channel, Warp for biotic and Incinerate for fire. **[verify]** that list against the game effects the powers apply.
+- **ME2's ancestor:** Warp on a lifted target.
+
+## 5. The variations that change the picture
+
+| Variation | Where | What it means for the VFX kit |
+|---|---|---|
+| **Single vs area** | ME2 every family's rank 4 (Heavy vs Area/Field/Unstable/Wide/Blast/Shockwave); ME3 rank 4 Radius | the impact at one body or a radius around it: one parameter, the burst's size and whether bodies around get the crust |
+| **Two charges** | ME3 Double Throw, Double Pull; ME3 grenades' Max Grenades | the hand keeps a second charge glowing; two bolts |
+| **Pierce** | ME3 Warp, Nova, Dark Channel | the bolt carries on through the first body |
+| **Chain** | ME3 Chain Overload, drones' Chain Lightning | arcs hop to 2-3 more targets |
+| **Detonate / bigger blast** | ME3 Warp, Throw, Shockwave, Singularity, Slam, Lash, Flare, Combat Drone | the impact scales up, or the field ends in a blast |
+| **Lingering damage** | Warp, Reave, Dark Channel, Incinerate (burning), Cryo Blast (frozen), Sabotage (hacked) | the target crust's duration and its end |
+| **Primed state** (ME3) | every primer | a crust that says "detonate me", per element |
+| **Expose / vulnerability** | ME3 Warp, Pull, Stasis, Cryo Blast, Sabotage | a debuff crust |
+| **Splits into several objects** | ME3 Cluster Grenade's Shrapnel, Sentry Turret's ammo types, drones' Rockets | sub-projectiles |
+| **Rank tier** | ME1's `Intensity` 1-3 | the same effect brighter or bigger with the rank |
+
+## 6. What the games' own effects are made of, and what VR changes
+
+- **ME1:**
+  - A power's `BioPowerVFXAppearance` has nine slots: caster crust and material, the using effect, the framebuffer effect, target crust and material, impact, world impact, and the casting beam. It also names a projectile and a release template (research/55 section 9).
+  - The player's biotics have the charge, the flash and the impact but **no projectile picture**.
+  - Our prototype flies the enemy version's projectile from the left hand (`mevr powerwheel bolt`, research/55 section 9).
+- **ME2:**
+  - Each power has an appearance object, e.g. `BioVFX_B_Powers.01_Throw.Throw_Hench_VFX_Appearance`.
+  - Each power script has effects of its own, e.g. `PS_AoE = BioVFX_B_Biotics_Charge.Particles.Biotic_AOE_Blast`.
+- **ME3:**
+  - The default object names each part: `CE_CasterCrustTemplate`, `CE_ProjectileTemplate`, `CE_ImpactTemplate`, `CE_TargetCrustTemplate`, `CE_DeathEffect`, `CE_ReleaseEffectTemplate`. Warp's are `BioVFX_B_Warp.VCFX.Warp_Projectile_VCFX` and so on.
+  - **The tech powers release from `LeftWrist`** (`ReleaseEffectBoneName`, the omni-tool's `BioVFX_T_TechBall`). With arm IK on the left arm, that may already be the player's tracked wrist **[verify]**.
+- **Their materials** (ME3's 87 power packages, `--class-dump Material --only SFXPower`): 1,834 distinct materials.
+  - 1,799 of them are unlit.
+  - Blend: 1,055 additive, 643 translucent, 92 masked.
+  - Usage flags: 1,452 used with particle sprites, 488 with SubUV, 296 with beam trails.
+  - **420 drive distortion** (the biotic "bent air").
+  - Generic families like `BioVFX_Z_MATERIALS.glow.*` are shared by many powers.
+- **What VR changes:**
+  - The cast starts at the player's real hand, not Shepard's animated one. ME1 has nothing to start there at all.
+  - Effects near the face must not blind or nauseate: body shells (row G) belong on the hands, arms and the edge of view, never across it.
+  - What reads from 5 m on a TV reads differently at 0.5 m in stereo: hand charges and shells need more detail than impacts.
+  - Every effect must be stereo-correct. A screen-space trick (ME1's framebuffer effect, a flat flash) shows once per eye at the wrong depth.
+
+## 7. Bringing in VFX: feasibility
+
+Sources:
+- **Jupiter's Stone:** a read-only inventory of its UE 5.8 project (`C:\Users\<owner>\Documents\Unreal Projects\Jupiters
+  Stone\Jupiters_Stone`). Every particle asset's package tables were parsed; nothing was opened in the editor or watched
+  running, so looks and colours are inferred from names and structure.
+- **LE's class lists:** `external/LExSDKv2/Src/LESDK/LE{1,2,3}/Engine_classes.hpp`.
+- **Legendary Explorer:** the source at `reference/LegendaryExplorer` (Beta 94b46ce) and its wiki.
+- **Our own research:** research/47, research/48 section 25.
+- **Fab's licence pages** (cited in 7.2).
+
+### 7.1 What Jupiter's Stone has
+
+**435 particle assets** (398 Niagara systems, 24 standalone Niagara emitters, 13 Cascade systems), of four kinds:
+
+| Source | What | Licence |
+|---|---|---|
+| **The owner's own** | `Generated/VFX`: 24 Niagara systems, the Pneuma power system's Blink (`NS_BlinkDepart`, `NS_BlinkRift`) and Resonance Blast (`NS_ResonanceBlast_Depart/_Arrive`, CPU twins included, plus test variants). `Migration/Pneuma`: the "bend" materials (`M_PneumaBend`, `M_PneumaBendRing`, `M_PneumaField`, `M_PneumaShimmer`, `M_PneumaCloak`), and `M_VFX_ShieldWarp`, `M_VFX_FlipbookMV` and others. Flipbooks generated with Wan 2.2 (Apache-2.0); meshes and materials made by code (`I:\game-asset-pipeline`) | the owner's: the only content with a clean path into a public, free mod |
+| **15 packs by VRhinoFX on Fab** | 313 systems: Magic Shields, Ground Impact 1 and 2, Ground Explosion, Lightning bundle, Laser Beams (charge-ups and beams), Meteor, Environment, Realistic and Cinematic Weapons, Explosion 1 and 2, Gas Explosion, Stylized Lightning and Fire. Saved as UE 4.27 packages | Fab Standard License; most flagged NoAI |
+| **Other Fab content** | Hivemind's Sci-Fi Mega Bundle (13 Cascade systems from an "EpicContent" folder, 21 Niagara), Ultra Dynamic Sky | Fab Standard License |
+| **Epic's** | `Effects` (Lyra Starter Game), `XRFramework` and `LevelPrototyping` (UE 5.8 templates) | Lyra: Fab-listed, status unclear; the templates are UE EULA content: don't port |
+
+What they are made of:
+- **The packs:** mostly CPU sprite, mesh and ribbon emitters on curves. Many are one flipbook sprite. Some emitters are GPU. Curl noise and vector fields appear in several packs, and a light renderer in most systems. No simulation stages, grids or fluids.
+- **The owner's systems:** **23 of the 24 spawn from a skeletal mesh's surface**. Every one of the owner's materials uses Custom HLSL or SceneColor.
+- **Visual language:** the owner's Pneuma language is "distortion, not bloom" (`Docs/PneumaDesign.md` M13). That is close to what ME's biotics already are: 420 distortion materials in ME3's power packages (section 6).
+
+**Best matches by attack shape:**
+
+| Shape (section 3) | The owner's own | Fab (only with the seller's permission, else a look-alike rebuilt from scratch) |
+|---|---|---|
+| H Dash (Biotic Charge, Shadow Strike) | `NS_ResonanceBlast_Depart_CPU` / `_Arrive_CPU`: a body that dashes, leaves crystals and a chevron shell, re-forms with a strike; `NS_BlinkDepart` / `NS_BlinkRift` | |
+| G Body shell (Barrier, Tech Armor, Cloak) | `M_VFX_ShieldWarp`, `M_PneumaCloak`, the Blink flipbooks for a cloak's vanish | Magic Shields' `N_TranslucentShield` (one refractive mesh), `N_EnergyShield`, `N_LightningShield`; Lightning bundle's `N_ElectricAura` |
+| E/F Ground wave, self burst (Shockwave, Slam, Nova) | `M_PneumaBendRing` (a refracting ring on the floor) | `N_PhysicalStrengthImpact` (dust, pebbles, a refractive ball), `N_ChaosExplosion`, `N_GalacticImpact`, `N_DarkMistImpact` |
+| A Bolt, hand charge (Warp, Throw, Singularity, Cryo Blast, Incinerate) | `M_PneumaBend` for the impact's bend | `N_VoidChargeUp` (a charge in the hand), `N_FrostChargeUp` / `N_FrostLaserBeam` (the only cryo content), `N_Comet` (a core with a trail), the stylized fire flipbooks |
+| C Chain (Overload) | | `N_LightningStrike` (a noisy beam: Cascade's Beam2 + BeamNoise) |
+| K Combos | | `N_LightningBlast` (tech burst), `N_FlameBlast` (fire), `N_ChaosExplosion` (biotic) |
+
+### 7.2 Licences
+
+- **The owner's own systems and materials can come.** The UE EULA leaves assets the licensee developed (other than Epic's
+  starter content) usable with other engines. The flipbooks' generator is Apache-2.0, and the meshes and materials are
+  made by code.
+- **The owner must still say under what licence they go into this public repository.** The cockpit's Tripo models went
+  in as MIT, listed in `NOTICE.md`.
+- **Fab content in a mod is doubtful without the seller's written permission.**
+  - Fab's summary says the Standard License is "not limited to Unreal Engine" ([fab.com/eula](https://www.fab.com/eula)).
+  - But the EULA lets a Project ship content only as an incorporated dependency, and the licensee "must restrict end
+    users from extracting" it. That clause is as quoted on
+    [Epic's forum](https://forums.unrealengine.com/t/all-free-assets-including-ue-ones-are-now-standard-license-on-fab-meaning-no-commercial-use/2080626);
+    the full EULA page didn't load for the inventory.
+  - Anyone can open an LE mod package with Legendary Explorer and export its textures and particle systems.
+- **Fab content can never go into this public GitHub repository.** That is standalone redistribution, and it can't be put
+  under GPL-3.0 / MIT terms.
+- **The packs flagged NoAI must not be fed to a generator.** That includes an agent re-authoring them, and a model pass
+  over their textures.
+- **The templates can't come, and Lyra is unclear.** The UE template folders are Epic EULA content; Lyra's Fab status
+  couldn't be pinned down.
+
+**So:**
+- Build on the owner's own content.
+- Ask VRhinoFX if a pack effect is wanted as it is.
+- Otherwise use the packs only as a reference to look at, never as an input.
+
+### 7.3 What LE can and can't run
+
+**Particle features**, from the three games' engine class lists (identical in LE1, LE2 and LE3 except LE1's PhysX fluid):
+
+| Niagara feature | LE (Cascade) | Verdict |
+|---|---|---|
+| Sprites with colour, size and rotation curves; SubUV flipbooks; dynamic parameters | `ParticleSpriteEmitter`, Color/Size/Rotation modules, `ParticleModuleSubUV`, `ParameterDynamic` | direct |
+| Mesh particles | `TypeDataMesh` | direct |
+| Ribbons, beams with noise | `TypeDataTrail2`, `TypeDataRibbon`, `TypeDataAnimTrail`; `TypeDataBeam2` + `BeamNoise` | direct in concept |
+| Collision, events, attractors, orbit | `ParticleModuleCollision`, `EventGenerator`/`EventReceiver*`, `AttractorPoint`, `Orbit` | direct in concept, CPU |
+| **GPU simulation** | none (no `TypeDataGpu` in any of the three) | CPU only: fewer particles |
+| **Curl noise, vector fields** | none | approximate, or bake into a flipbook |
+| **Particle lights** | none (no `ParticleModuleLight`) | a separate light the mod spawns [verify] |
+| **Skeletal or static mesh surface sampling** | none (no `LocationSkelVertSurface`, `LocationBoneSocket`) | the mod places emitters at bones, or the game's own crust (a material on the pawn) |
+| Materials: translucent, additive, unlit, depth fade, distortion, scene colour, fresnel, panner | the expressions exist | **only through an existing game material** (below) |
+
+There is no Niagara-to-Cascade converter (UE5's `FXConverterUtilitiesLibrary` converts the other way): a native port is
+a rebuild.
+
+**Materials are the wall:**
+- **LE can't compile a new material** (research/48 section 25). There's no shader compiler in the game, and a material
+  draws only with its shader map in a loaded cache.
+- **What can change is an instance's scalar, colour and texture values**, on a parent the game has compiled for that use
+  (particle sprites, SubUV, beams, meshes). Donor materials can also be ported with their shader caches between packages
+  of the same game ([LEX wiki](https://github.com/ME3Tweaks/LegendaryExplorer/wiki/Detailed-guide-on-porting-assets-from-other-games)).
+- **The donor library is large.** ME3's power packages alone hold 1,834 particle-style materials (section 6). ME1 and ME2
+  have their own; none was surveyed for particle use yet.
+- **Every owner material (Custom HLSL, SceneColor taps) must be re-expressed through such a donor**, or drawn by us
+  (route B below).
+- **LE3 may one day compile materials.** Legendary Explorer's Beta source has an LE3 material compiler
+  (`LegendaryExplorerCore/Shaders/LE3MaterialShaderCompiler.cs`): graph to HLSL to D3D bytecode, with the expressions
+  these effects use, `Distortion` among them. Its own header says "shader-map construction still requires verified
+  serialization rules", and nothing calls it yet. LE1 and LE2 have nothing like it.
+
+**Textures:**
+- LE takes power-of-two textures up to 8K, in DXT1/BC1, DXT5/BC3, BC5 and BC7, with high mips in a TFC
+  ([LEX wiki](https://github.com/ME3Tweaks/LegendaryExplorer/wiki/Textures-in-the-Mass-Effect-Trilogy)).
+- Several packs' flipbooks are 16384², 10240² or not a power of two (5120², 3584², 3072², 2560²): they must be repacked,
+  and for VR memory to 2048-4096.
+- The owner's Blink flipbooks are 2048² 8x8: already fine.
+
+**Delivery:** a package of new particle systems goes into `CookedPCConsole` with a TOC entry, as the cockpit's did
+(research/47). The mod can spawn a game VFX template at a place already (`BioVisualEffect.CreateVFXOnPosition`,
+research/55 section 9).
+
+### 7.4 Three routes
+
+| | A. Native (Cascade in our packages) | B. Our own VFX renderer in the host | C. Both |
+|---|---|---|---|
+| What | clone game particle systems in Legendary Explorer, re-point their modules, our textures on MICs of donor materials; swap them into the powers' appearance and `CE_` slots | a small VFX runtime in the host (sprites with flipbooks, ribbons, beams, meshes, distortion) drawing each frame into each eye with the eye's matrices, tested against the per-eye depth we capture | B for what the player holds and casts (hand charges, bolts leaving the hand, body shells, the dash), A or the game's own for what happens out there (impacts, crusts, fields, combos) |
+| Looks | ME's own vocabulary: what the donors allow, no Custom HLSL, no new lighting models | anything a shader can do: the owner's bend, motion-vector flipbooks, soft particles, refraction from the eye image | both |
+| Lit by the scene, lights it | the game's (but particle lights are out) | no (it can spawn a game light [verify]) | |
+| Stereo | the engine's; distortion and scene colour must be checked under the one-Draw replay (sharePass 5) [verify] | ours, per eye, exact | |
+| One code for three games | no: three games' donors, packages and slots | yes: one shared module with per-game adapters for the events, the trilogy rule | the host half yes |
+| Depends on | Legendary Explorer authoring (by hand, or a packager like `tools/cockpit/package`); a donor survey per game | the per-eye depth capture (research/78, built for LE1, sequels research/80; off by default; gameplay frames still [verify]); a VFX event feed from the mod (a HostServices slot) | both |
+| Cost | per effect, by hand, per game; low frame cost | a runtime to build once; render-thread time per frame (measure: the VR budget) | |
+| Jupiter's Stone fit | only as baked flipbooks and meshes (the materials don't come) | the owner's materials' ideas come almost directly (re-expressed in our HLSL) | |
+
+**Recommendation: C, led by B.**
+- **The parts VR changes most are the player's:**
+  - the charge in the hand at 0.4 m in stereo;
+  - the bolt leaving the real hand (ME1 has none, research/55 section 8);
+  - the shell on one's own arms;
+  - the dash.
+
+  They need what B gives: exact stereo, any shader, one implementation for the three games.
+- **Impacts and crusts at 5-40 m on enemies read fine with the games' own effects.** Later they can be recoloured or
+  re-textured natively (A) where the owner wants a different look.
+- **Assets come from Jupiter's Stone as baked data, not as Niagara systems:**
+  - flipbooks (the Niagara Baker);
+  - meshes (FBX or glTF);
+  - curves and parameters (JSON written by a UE Python script).
+
+  The project has editor-scripting bridges (`PythonScriptPlugin`, its MCP bridges), so the export can be scripted.
+
+### 7.5 Open questions for the owner
+
+1. **The route:** C led by B (our renderer for the player's hand, body and dash; the games' own or native for the
+   world), or all native (A)?
+2. **Replace or add:** where ours draws, should the game's own part go (its `CE_` or appearance slot set to none,
+   journalled), or should ours add to it?
+3. **Licence for your own assets in this public repository** (MIT like the cockpit models?), and whether to ask VRhinoFX
+   for permission for any pack effect.
+4. **Art direction:** Mass Effect's own look (blue-violet biotics with distortion, orange omni-tool tech), Pneuma's
+   "distortion, not bloom", or a blend; and how loud an effect may be at the face (body shells).
+5. **The first effects to build:** one per shape, starting where VR lacks most. Suggested: ME1's bolt from the hand (A),
+   Barrier as a shell on the arms (G), Biotic Charge from Resonance Blast (H), Shockwave as a bending ground wave (E).
+
+## 8. If B is chosen: the first prototype, step by step
+
+1. **Confirm the per-eye depth on gameplay frames.** Run research/78 section 9's check on ME1 (fake headset, `[Stereo]
+   submitDepth = 1`): `snapshots\depth\` alignment (0, 0) on an on-foot frame. B's occlusion stands on it.
+2. **The core, game-independent** (`core/vr/Vfx`, unit-tested in `tests/VfxTests.cpp`):
+   - emitter kinds: sprite (with SubUV), ribbon, beam (with noise), mesh, distortion sprite;
+   - curves over life;
+   - a CPU simulation in tracking space;
+   - kits as data (cast, travel, impact, linger);
+   - an offline preview (`mevr-vfx-preview`, PNGs like `mevr-power-wheel-preview`).
+3. **The host's renderer** (`plugin/Vfx`, the shared module for the three hosts):
+   - It draws into a layer of its own per eye, with each fragment tested against `plugin/DepthLayer`'s depth (soft particles from the same depth).
+   - Distortion samples the eye image Halcyon released (`testloop::SetReleaseTap`, as the scope's picture does).
+   - Its swapchain is made through `plugin/Swapchains`.
+   - It logs `vfx:` with its cost every 10 s.
+4. **The event feed.** A HostServices slot `setVfx` carries a list of {kit, start pose, end pose or actor id, start
+   time, lifetime, colour}, size-checked (host and mod deploy together).
+   - On ME1 the mod sends it from `game/PowerWheel`'s push cast (the hand, the locked target, the learned release delay).
+   - On ME2 and ME3 it follows the game's own projectile actors (`SFXProjectile_PowerCustomAction` and ME2's power
+     projectiles) each tick, so the effect stays where the game's hit lands.
+5. **Assets:**
+   - A UE 5.8 editor script exports a chosen Niagara system's baked flipbooks (Niagara Baker), meshes and parameter
+     curves to a folder.
+   - `tools/vfx-import` turns them into our kit files and BC7 DDS.
+   - The owner's own only; committed on Git LFS, as the cockpit's models are.
+6. **Measure:**
+   - snapshots of both eyes (the layer composited);
+   - the perf probe's render-thread and GPU time with 0, 1 and 20 effects up;
+   - then the headset.

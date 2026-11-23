@@ -73,6 +73,7 @@ and what is still unverified. The [docs/](../docs) folder holds the conclusions.
 | [70-thespian-mode.md](70-thespian-mode.md) | Thespian mode (the player speaks Shepard's lines): how the game stores lines, labels and recordings, the census of every dialogue wheel, the script matcher and its benches over text and over Shepard's own recordings, and the step-by-step implementation guide | 2026-11-12 |
 | [74-hands-census.md](74-hands-census.md) | The hands census: every scripted scene of the three games where Shepard's hands act (drink, press, take, give, salute, handshake), sorted by a rule over the animation and prop names (`conversation-scan --hands-census`, `tools/hands-census.py`), the counts, the best candidates (Purgatory's drink first), and how a handover to the player's hands would be built | 2026-11-20 |
 | [sources.md](sources.md) | Every URL consulted | 2026-10-07 |
+| [86-powers-and-vfx.md](86-powers-and-vfx.md) | The trilogy's biotic and tech powers sorted by how they attack (the power census from the games' data), and bringing in our own VFX: Jupiter's Stone's effects, their licences, what LE can run, native vs our own renderer | 2026-11-23 |
 
 ## Conventions
 

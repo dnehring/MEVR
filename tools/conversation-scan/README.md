@@ -60,6 +60,21 @@ conversation-scan <Game>\ME3\BioGame scratch\traversal\le3.jsonl --traversal-cen
 
 ME1 9 s, ME2 18 s, ME3 23 s; the totals print to the console and end the file (`summary`). Game data: keep it in scratch.
 
+## Power census (all three games)
+
+Every power the packages and config define (research/86): each class with its parent, every package's copy of a
+power-like class's default object, ME1's talent and power 2DA tables, the power sections of Coalesced (ME3's tuning
+lives there) and the English names behind their string references (talk-table redirects followed). `tools/power-census.py`
+sorts them into families with their attack fields, numbers, evolutions and effects:
+
+```powershell
+conversation-scan <Game>\ME3\BioGame scratch\power-census\le3.jsonl --power-census --game LE3 [--threads 6]
+python tools/power-census.py families le3 [--all] [--json scratch\power-census\le3-families.json]
+python tools/power-census.py show le3 SFXPowerCustomAction_Warp
+```
+
+ME1 9 s, ME2 15 s, ME3 23 s. Game data (names, numbers, asset paths): keep it in scratch.
+
 ## LE2 commands
 
 Pass the installed LE2 `CookedPCConsole` directory as `<cooked>`. Choose a new private output for every command; pass `--lex-dir` if the build's recorded path is unavailable.
