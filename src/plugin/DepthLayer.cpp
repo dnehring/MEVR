@@ -22,6 +22,7 @@
 #include "plugin/Renderer.hpp"
 #include "plugin/Swapchains.hpp"
 #include "plugin/TestLoop.hpp"
+#include "plugin/RenderLevers.hpp"
 #include "plugin/Vfx.hpp"
 #if defined(MEVR_WITH_MAIN_MENU)
 #include "plugin/MainMenu.hpp"
@@ -1439,7 +1440,7 @@ void DepthLayerInstance(bool enabled) noexcept {
     dl::gInstanceHas = enabled && dl::gSettings.on;
     if (!dl::gSettings.on) {
         // The power VFX's own capture (research/86 section 9.8): only where the game's capture offers its depth to them.
-        if (dl::capture::OffersPeek() && mevr::host::vfx::Enabled()) {
+        if (dl::capture::OffersPeek() && mevr::host::vfx::Enabled() && mevr::host::render_levers::DepthTapsHooked()) {
             dl::gCaptureOnly = true;
             dl::capture::Install(true);
             mevr::log::Info("depth layer: capture only, for the power VFX: the eyes' world depth is copied while a dash runs, "

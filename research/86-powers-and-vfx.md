@@ -656,8 +656,10 @@ stays in scratch):
    as the layer, no swapchain, nothing submitted.
    - It runs on hosts whose capture offers its depth (`capture::OffersPeek`: the sequels, not ME1) with `[Vfx] on`.
    - The taps copy only on gameplay frames while a dash is fresh (`vfx::WantsDepth`), so ordinary play copies nothing.
-   - Its render taps are hooked at attach with `[Stereo] submitDepth = 1` or `[Vfx] on` (`RenderLevers`; only where one-Draw
-     stereo stands down, so never ME1).
+   - Its render taps are hooked at attach with `[Stereo] submitDepth = 1`, or with `[Vfx] on` and `dash = 1` (`RenderLevers`;
+     only where one-Draw stereo stands down, so never ME1). The feed is off by default, so players get no new hooks; a test
+     dash has depth only with `[Vfx] dash = 1` at the game's start (then `mevr vfx feed off` if the game's casts shouldn't
+     feed it).
    - Run (ME2, the layer off): 586 of 588 eye draws had the eye's depth.
 2. **The test dash teleports like the game:** `Actor.SetLocation` to B at `TeleportDelay`; seen at 0.872-0.883 s against
    0.8667. `stay` keeps it in place; a held test never moves. The test knows no walls: a few in a row walked Shepard into a

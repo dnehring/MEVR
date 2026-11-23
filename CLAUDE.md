@@ -1765,7 +1765,7 @@ switching frameworks.
   `[Vfx] dash = 0` by default until the headset check, `mevr vfx feed on|off` live). `mevr vfx dash <m> [at <game s> [holdS]]
   [stay]` tests it without the power (the pawn moved to B at TeleportDelay unless held or `stay`); `[Vfx] on`, `bloom`, `distortUv`,
   `roomLight`. The eyes' depth comes from the depth layer's capture, which runs capture-only for the VFX where the layer is off (the
-  taps copy only while a dash is fresh; `[Vfx] on`; not on ME1). The landing is a partial burst at the game's ImpactDelay on the
+  taps copy only while a dash is fresh; hooked at attach only with `[Vfx] dash = 1` or `[Stereo] submitDepth = 1`; not on ME1). The landing is a partial burst at the game's ImpactDelay on the
   target's near side; a body of light in a charge pose lunges ahead of the player with echoes along the path (`Settings::
   projection`; research/86 9.9). The host evaluates the kit: a change to it needs the host redeployed. `tools/le2-halcyon-run/
   vfx-dash.ps1` (the real cast's half needs a Vanguard save: `mevr vfx givecharge`'s AddPower finds no Charge class on a Soldier,
