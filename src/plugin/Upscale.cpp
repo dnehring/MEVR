@@ -47,6 +47,9 @@ std::wstring const& IniPath() {
 
 std::mutex gMutex;  // the settings and status (StatusJson from other threads)
 vu::Settings gSettings;
+// [Upscale] denoise (development key, research/87): RCAS compiled with AMD's FSR_RCAS_DENOISE, which holds the sharpening back
+// where the source is noisy (texture shimmer). Read with the other keys; Present thread only.
+bool gDenoise = false;
 std::uint64_t gNextReadMs = 0;
 bool gLoggedSettings = false;
 unsigned gLastSrcW = 0, gLastSrcH = 0, gLastDstW = 0, gLastDstH = 0;
@@ -62,7 +65,9 @@ void Tick() {
     std::wstring const& path = IniPath();
     wchar_t method[32]{};
     wchar_t sharpness[32]{};
+    wchar_t denoise[8]{};
     if (!path.empty()) {
+        mevr::vr::settings_file::String(L"Upscale", L"denoise", L"0", denoise, 8, path.c_str());
         mevr::vr::settings_file::String(L"Upscale", L"method", L"fsr", method, 32, path.c_str());  // fsr by default since 2026-11-05
         mevr::vr::settings_file::String(L"Upscale", L"sharpness", L"0.9", sharpness, 32, path.c_str());
     }
@@ -72,6 +77,11 @@ void Tick() {
     }
     vu::Settings const s = vu::Parse(narrowMethod, path.empty() ? 0.9 : std::wcstod(sharpness, nullptr));
     std::lock_guard<std::mutex> const lock(gMutex);
+    bool const wantDenoise = denoise[0] == L'1';
+    if (wantDenoise != gDenoise) {
+        gDenoise = wantDenoise;
+        log::Info("upscale: RCAS denoise {} ([Upscale] denoise)", gDenoise ? "on" : "off");
+    }
     if (!gLoggedSettings || s.method != gSettings.method || s.sharpness != gSettings.sharpness) {
         gLoggedSettings = true;
         gSettings = s;
@@ -100,6 +110,8 @@ struct Gpu {
     ComPtr<ID3D11PixelShader> easu;
     ComPtr<ID3D11PixelShader> rcasPlain;
     ComPtr<ID3D11PixelShader> rcasCorrected;
+    ComPtr<ID3D11PixelShader> rcasPlainDenoise;  // the same with FSR_RCAS_DENOISE ([Upscale] denoise)
+    ComPtr<ID3D11PixelShader> rcasCorrectedDenoise;
     ComPtr<ID3D11Buffer> constants;
     ComPtr<ID3D11Texture2D> middle;  // EASU's output at the eye's size
     ComPtr<ID3D11RenderTargetView> middleRtv;
@@ -113,11 +125,12 @@ struct Gpu {
 };
 Gpu gGpu;
 
-bool Compile(std::string const& source, char const* entry, char const* profile, ID3DBlob** blob) {
+bool Compile(std::string const& source, char const* entry, char const* profile, ID3DBlob** blob, bool denoise = false) {
     auto const compile = Compiler();
     ComPtr<ID3DBlob> errors;
+    D3D_SHADER_MACRO const macros[] = {{"FSR_RCAS_DENOISE", "1"}, {nullptr, nullptr}};
     HRESULT const hr = compile == nullptr ? E_FAIL
-        : compile(source.data(), source.size(), "MEVR_Upscale", nullptr, nullptr, entry, profile,
+        : compile(source.data(), source.size(), "MEVR_Upscale", denoise ? macros : nullptr, nullptr, entry, profile,
             D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, blob, errors.GetAddressOf());
     if (FAILED(hr)) {
         log::Error("upscale: shader {} failed (0x{:08X}): {}: no upscaling", entry, static_cast<std::uint32_t>(hr),
@@ -135,10 +148,12 @@ bool EnsureShaders(ID3D11Device* device) {
     std::string const plain = vu::ShaderSource(std::string_view(mevr::embedded::kFfxA, mevr::embedded::kFfxASize),
         std::string_view(mevr::embedded::kFfxFsr1, mevr::embedded::kFfxFsr1Size));
     std::string const corrected = std::string(cv::ShaderPrelude()) + plain;
-    ComPtr<ID3DBlob> vs, easu, rcasPlain, rcasCorrected;
+    ComPtr<ID3DBlob> vs, easu, rcasPlain, rcasCorrected, rcasPlainDn, rcasCorrectedDn;
     if (!Compile(plain, "VSMain", "vs_5_0", vs.GetAddressOf()) || !Compile(plain, "PSEasu", "ps_5_0", easu.GetAddressOf()) ||
         !Compile(plain, "PSRcas", "ps_5_0", rcasPlain.GetAddressOf()) ||
-        !Compile(corrected, "PSRcas", "ps_5_0", rcasCorrected.GetAddressOf())) {
+        !Compile(corrected, "PSRcas", "ps_5_0", rcasCorrected.GetAddressOf()) ||
+        !Compile(plain, "PSRcas", "ps_5_0", rcasPlainDn.GetAddressOf(), true) ||
+        !Compile(corrected, "PSRcas", "ps_5_0", rcasCorrectedDn.GetAddressOf(), true)) {
         return false;
     }
     D3D11_BUFFER_DESC cb{};
@@ -150,6 +165,10 @@ bool EnsureShaders(ID3D11Device* device) {
         FAILED(device->CreatePixelShader(rcasPlain->GetBufferPointer(), rcasPlain->GetBufferSize(), nullptr, gGpu.rcasPlain.GetAddressOf())) ||
         FAILED(device->CreatePixelShader(rcasCorrected->GetBufferPointer(), rcasCorrected->GetBufferSize(), nullptr,
             gGpu.rcasCorrected.GetAddressOf())) ||
+        FAILED(device->CreatePixelShader(rcasPlainDn->GetBufferPointer(), rcasPlainDn->GetBufferSize(), nullptr,
+            gGpu.rcasPlainDenoise.GetAddressOf())) ||
+        FAILED(device->CreatePixelShader(rcasCorrectedDn->GetBufferPointer(), rcasCorrectedDn->GetBufferSize(), nullptr,
+            gGpu.rcasCorrectedDenoise.GetAddressOf())) ||
         FAILED(device->CreateBuffer(&cb, nullptr, gGpu.constants.GetAddressOf()))) {
         log::Error("upscale: creating the shaders failed: no upscaling");
         return false;
@@ -357,7 +376,9 @@ void Passes(ID3D11DeviceContext* context, ID3D11Device* device, ID3D11ShaderReso
 
     context->OMSetRenderTargets(1, &eyeRtv, nullptr);
     bool const corrected = mevr::host::colour::BeginEye(context, eye, linearSource);
-    context->PSSetShader(corrected ? gGpu.rcasCorrected.Get() : gGpu.rcasPlain.Get(), nullptr, 0);
+    ID3D11PixelShader* const rcas = gDenoise ? (corrected ? gGpu.rcasCorrectedDenoise.Get() : gGpu.rcasPlainDenoise.Get())
+                                             : (corrected ? gGpu.rcasCorrected.Get() : gGpu.rcasPlain.Get());
+    context->PSSetShader(rcas, nullptr, 0);
     ID3D11ShaderResourceView* const middleSrv = gGpu.middleSrv.Get();
     context->PSSetShaderResources(0, 1, &middleSrv);
     context->Draw(3, 0);

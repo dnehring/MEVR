@@ -1373,6 +1373,21 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Closes when:** each attack shape has a kit; the Charge's dash shows in both eyes at the right depth, occluded by walls,
   with the game's own Charge parts replaced; the frame cost is measured. **Who:** this session (2026-11-23).
 
+#### T60 Temporal upscaling (the FSR 3 family) and faster picture verification
+- **State:** LE1 plan · LE2 plan · LE3 plan. Research done (research/83, its section 9 FSR 4; research/87 the shimmer measure);
+  the plan is [docs/temporal-upscale-plan.md](temporal-upscale-plan.md). Development key `[Upscale] denoise` (RCAS's
+  FSR_RCAS_DENOISE) built for research/87's sweep.
+- **Lives in (to build):** the verification tools first (a host burst capture, `tools/shimmer.py`, `tools/upscale-ab.ps1`,
+  `mevr-upscale-preview --temporal`); then `core/vr/TemporalUpscale`, `core/vr/CameraMotion` (shared with research/82), `plugin/TemporalUpscale`
+  with a provider interface (FSR 2.2.1 on D3D11 first; FSR 3.1.6 through a D3D12 bridge only after the owner's decision),
+  the jitter seams `MevrBridge::EyeJitter` (LE1) and `MevrSeams::EyeJitter` (`MevrMetricView.h`).
+- **Why:** the owner, 2026-11-23: shimmer in the headset from textures and geometry; FSR 1's sharpening adds to it and no
+  spatial setting fixes sub-pixel geometry or alpha-tested leaves (research/87); "plan on how we could implement FSR3 and faster
+  mechanisms for verification".
+- **Order:** the plan's section 4: P1 the tooling, P2-P4 the groundwork (jitter, camera vectors checked without FSR, history),
+  P6 the ME1 stage, the owner's headset, then the decision, then ME2 and ME3. Off by default; FSR 1 stays the default.
+- **Closes when:** the plan's section 1 gates pass on each game and the owner has judged it, or the decision at P8 stops it.
+
 ### Closed (checks only)
 
 | ledger row | what | state |
