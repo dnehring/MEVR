@@ -560,6 +560,8 @@ set(MEVR_MOD_SOURCES
     src/game/Sprint.cpp
     src/game/PowerVfx.cpp
     src/game/PowerVfx.hpp
+    src/core/vr/VfxDash.cpp
+    src/core/vr/VfxDash.hpp
     src/game/CombatStance.hpp
     src/game/ConsoleRequest.cpp
     src/game/ConsoleRequest.hpp
