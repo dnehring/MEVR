@@ -82,6 +82,40 @@ Reading it:
 - Alpha-tested leaves (the trees): their cut-out edges in every configuration; their insides too without FXAA.
 - Texture noise over whole surfaces: lifted by RCAS 0.9 and by FXAA off, lowest at full size.
 
+### 3.4 The FSR 1 sweep: sharpening, RCAS's denoise, the render ratio (2026-11-23 afternoon)
+
+The same spot, measure and grid, one launch per eye size; the development key `[Upscale] denoise` (RCAS compiled with AMD's
+`FSR_RCAS_DENOISE`, `plugin/Upscale`, off by default) built for it. A second number per configuration, **stable detail**: each
+base's nine frames registered onto the first and averaged (shimmer is incoherent across the sub-pixel shifts and averages out;
+real detail stays), the mean gradient of that average. Left eye, 24 pairs each; the render 2284x2448 throughout.
+
+| Eye (render ratio) | Configuration | Shimmer mean | >8 % | >16 % | Stable detail | Shimmer / detail |
+|---|---|---|---|---|---|---|
+| 2824 (0.81) | RCAS 0.9 (shipped) | 4.13 | 11.4 | 1.44 | 8.04 | 0.514 |
+| | RCAS 0.75 | 4.15 | 9.1 | 2.42 | 7.05 | 0.589 [an outlier: p99 28 against 18; a frame changed by something else, rerun before relying on it] |
+| | RCAS 0.5 | 3.15 | 4.9 | 0.86 | 6.77 | 0.466 |
+| | RCAS 0.25 | 2.98 | 4.1 | 0.77 | 6.52 | 0.457 |
+| | RCAS 0 | 2.81 | 3.6 | 0.73 | 6.37 | 0.441 |
+| | denoise, 0.9 | 3.52 | 7.0 | 1.03 | 7.28 | 0.484 |
+| | denoise, 0.5 | 3.03 | 4.4 | 0.80 | 6.59 | 0.459 |
+| 2604 (0.88) | RCAS 0.9 | 4.38 | 13.4 | 1.63 | 8.29 | 0.528 |
+| | RCAS 0.5 | 3.23 | 5.4 | 0.89 | 6.85 | 0.471 |
+| | denoise, 0.5 | 3.13 | 4.8 | 0.82 | 6.67 | 0.470 |
+| 2446 (0.93) | RCAS 0.9 | 4.53 | 14.7 | 1.79 | 8.52 | 0.532 |
+| | RCAS 0.5 | 3.23 | 5.4 | 0.92 | 6.91 | 0.468 |
+| | denoise, 0.5 | 3.11 | 4.8 | 0.85 | 6.70 | 0.464 |
+| about 2284 (1.0) | full size, no upscale | 2.39 | 2.3 | 0.52 | 5.75 | 0.416 |
+
+Reading it:
+- **The sharpening is the lever.** 0.9 to 0.5 halves the flickering pixels (11.4% to 4.9%) for 16% less stable detail;
+  further down each step buys little (0.25: 4.1%, 0: 3.6%).
+- **Denoise is a middle point, not a free gain.** At 0.9 it takes the flicker to 7.0% and keeps more detail than 0.75 or 0.5
+  (7.28); at 0.5 it is about RCAS 0.25. Its shimmer-to-detail ratio is a little better than plain RCAS at the same flicker.
+- **The render ratio matters less than the sharpening** (0.81 to 0.93 at RCAS 0.9: 11.4%, 13.4%, 14.7%). Across eye sizes the
+  common grid's resize filters the larger eyes more, so read these columns within an eye size first.
+- **Full size is still the calmest** (2.3%) and the best ratio. It is also the softest by this measure (5.75): FSR 1's EASU and
+  RCAS add edge contrast the full-size picture doesn't have, much of which reads as crawl in motion.
+
 ## 4. FXAA for players
 
 `game/SystemSettings` applies `[SystemSettings]` keys from `settings.ini` (`scale set AntiAliasing True` when the file has it).
@@ -94,8 +128,9 @@ recorded). Its GPU cost at VR sizes is not measured here [verify: `perf-ab` with
 1. **Now, in the menu:** Display > Performance > **Quality** (full size; about +1.3 ms GPU at the median, research/60). Or keep
    Balanced and set Advanced > Performance > FSR sharpness to 0.5.
 2. **Defaults (the owner's yes needed):** `[Upscale] sharpness` 0.9 -> 0.5 (`vu::Settings::sharpness`, `core/vr/Upscale.hpp`,
-   the `L"0.9"` default in `plugin/Upscale.cpp`, the menu's row); `AntiAliasing = True` shipped in `[SystemSettings]`'s
-   defaults (game/SystemSettings), after its GPU cost is measured.
+   the `L"0.9"` default in `plugin/Upscale.cpp`, the menu's row; section 3.4: half the flickering pixels for 16% less detail),
+   or 0.9 with `denoise = 1` as a gentler step (7.0% flicker, 9% less detail); `AntiAliasing = True` shipped in
+   `[SystemSettings]`'s defaults (game/SystemSettings), after its GPU cost is measured.
 3. **Later, for what no setting fixes:** a proper downsample in the eye blit (then a supersampled mode), or temporal AA
    (research/83's FSR 2 stage, its ghosting risk).
 4. **Not measured here:** Virtual Desktop's own share (its video encoder and Space Warp both add crawl on fine detail; a
