@@ -641,6 +641,32 @@ answer it.
 - **Not listed:** the vectors matter only if the owner later wants FSR 2 or DLSS-NR for picture quality (sections 5-6,
   research/82).
 
+## 9. FSR 4 (the ML upscaler) for MEVR (2026-11-23, the owner's question)
+
+Desk research only (AMD's pages, read 2026-11-23); nothing downloaded. Asked after research/87 measured the shimmer FSR 1's
+sharpening adds and what only more samples per pixel fix (sub-pixel geometry, alpha-tested leaves).
+
+**What it is now** (AMD FSR SDK 2.4 "Redstone", FSR Upscaling 4.1.2, the [manual](https://gpuopen.com/manuals/fsr_sdk/techniques/super-resolution-ml/)
+and the [2.4 article](https://gpuopen.com/learn/amd-fsr-sdk-2-4-rx-6000-ryzen-apus/)):
+
+| Point | What AMD says | For us |
+|---|---|---|
+| Hardware | "AMD Radeon RX 9000, 7000, and 6000 Series discrete GPUs" and some Ryzen AI APUs; RX 6000 and the APUs run an INT8 model, chosen automatically. No NVIDIA or Intel. "FSR 3.1.6 is the analytical upscaler used where ML-based ... FSR Upscaling 4.1 is unavailable." | **Not on the owner's RTX 4090**, nor any NVIDIA card, officially. The community runs a leaked INT8 build on NVIDIA through OptiScaler: as with the patched DLSS-NR model (research/82), never ours to ship, recommend or rely on. |
+| API | DirectX 12 with Shader Model 6.6 (Agility SDK 1.4.9+), or Vulkan; nothing for DX11 | Route C only: a private D3D12 device bridged to the game's D3D11 (research/82 section 7.4, shared) |
+| Integration | "requires integration using the AMD FSR API and use of the signed binary distribution" (`amd_fidelityfx_loader.dll` plus effect DLLs, shippable "together in a subfolder") | One integration gives FSR 4 on AMD's RX 6000-9000 and FSR 3.1.6 everywhere else (NVIDIA included), through the same API |
+| Inputs | Colour (linear, or `FFX_UPSCALE_ENABLE_NON_LINEAR_COLORSPACE`), depth, motion vectors, jitter, optional exposure; "FSR4 no longer requires ... a Reactive mask or a Transparency and Composition mask"; reset on cuts | The same temporal groundwork as sections 5.2-5.4 (jitter seam, camera vectors, history epochs); our post-tonemap LDR colour through the non-linear flag. Better at what camera-only vectors miss than FSR 2/3 is the claim [verify: our hands and gun] |
+| Cost | Performance mode at 4K: RX 9070 XT 1.32 ms, RX 7900 XTX (INT8) 3.07 ms; RX 6600 (INT8) 2.18 ms at 1080p. Memory 318 MB at 4K | Two eyes at about 2688x2880 (0.93 of 4K each): about **2.5 ms** a frame on a 9070 XT, about **5.7 ms** on a 7900 XTX, far more on RX 6000: of a 11.1 ms frame at 90 Hz. Worth it only on RX 9000 [inference: scaled by pixels] |
+| Stereo, VR | Nothing on either page | One context per eye, as section 3 |
+| Licence | The binaries: "install, reproduce, copy and distribute copies of the Software, in binary form only" with AMD's notice kept; "No reverse engineering, decompilation, or disassembly" ([licence page](https://gpuopen.com/manuals/fsr_sdk/license/), no licence name) | Shipping AMD's closed DLLs beside a GPL-3.0 program: the same question as NVIDIA's DLLs (research/82 section 6): **[verify]**, the owner's call, before any release |
+
+**Verdict: not now; it rides on the FSR 3.1 route if that is ever built.**
+- **We can't develop or test it:** no AMD GPU on the dev machine. On the 4090 the same integration runs FSR 3.1.6 only.
+- **Its cost at VR sizes** (2.5 ms on the fastest AMD card, two eyes) is a fifth of the frame; on RX 6000-7000 more.
+- **Its inputs are our missing temporal groundwork**, the same as FSR 2/3 and DLSS: jitter, motion vectors, history (sections 5.2-5.4).
+- **The build order if temporal AA is wanted:** groundwork (3 lane-days), the D3D12 bridge (research/82, 1-1.5), the FSR API with
+  two contexts (2-3), judged on the 4090 with FSR 3.1.6; FSR 4 then comes for AMD RX 9000 owners with no extra code, checked
+  only by someone with such a card. Route A (FSR 2.2.1 on D3D11, section 1.2) needs no bridge but can never reach FSR 4.
+
 ## Sources
 
 Read 2026-11-21:
