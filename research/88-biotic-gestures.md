@@ -257,3 +257,52 @@ builds, ctest. Not checked: anything in a game or the headset.
 at least 64 points and enough for about 12 lit ones a segment (`vfx::EvaluateHand`: an ME1 Adept's six segments had 7 each, nine
 would have had 5; `TestHand` checks nine), and "ready again" (the flare and the tick) comes only after the gesture's cooldown
 ran (`LookState::cooled`): a power the game disabled and enabled again while ready gave a stray tick on ME2 (`TestLook`).
+
+## 10. In the game: ME1 on the fake headset, replayed gestures (2026-11-23)
+
+The first run in a game (the owner: "Yes please" to checking the gestures with replayed hand motions). Build
+`0.4.0+7d55dee8a5-dirty` (main at 7d55dee8), ME1 at UNC20 on foot, god mode, four hostile soldiers in a row 20 m ahead.
+
+**How it is run** (repeatable; the recording and the run script are in the repository):
+
+1. `python tools/make-biotics-recording.py <out.mevrrec>` writes 48.8 s of the left hand: lift (3.0 s), push (7.4), pull
+   (11.6), slam (15.9), shield (20.3), fist punch (24.1), fist lift (28.3), fist yank (32.7), fist slam (37.0), the open lift
+   again without the trigger (41.4); the motion is about 1.3 s after each segment's start. The trigger is held from 0.5 s
+   before each motion, the grip through the fist layer's; the shield is made without the trigger. Offline, the same file
+   through `StepGestures` and `StepPush` (a scratch harness, as `TickBiotics` calls them) fires each gesture once, nothing
+   else, and the last lift only as `unfocused`.
+2. `tools\le2-halcyon-run\run-lock.ps1 -Take -Holder <you>`, then `tools\fake-headset-session.ps1 -Tag biotics -Run
+   tools\biotics-check-le1.ps1 -IgnoreSlot` (build `build-mono` first): `mako-start.ps1`, `power-arena.ps1 -Here -Count 4 -Row`,
+   every bonus talent (`GiveBonusTalent` / `ScaleTalentByIncrement` 7, 14, 21, 49, 50, 56, 57, 63, 64, 84, 86, 91, 93),
+   `mevr powerwheel open`, the Biotics tile picked from `mevr powerwheel status`'s roster (read **while the wheel is open**:
+   closed, the roster is empty), `equip`; Shepard turned to the row's middle (`mevr qa place ... <yaw>` from `mevr powerwheel
+   lock`'s scan: the replayed head looks along his facing, and the row stood 80-100 degrees off it after leaving the Mako);
+   then the recording replayed with `-Inputs`. Results in `<session>\biotics\after.txt` and the log's `power wheel: biotics:`.
+
+**What happened** (session `2026-11-23_20-48-51-biotics`):
+
+| Gesture | Power (auto) | In the game |
+| --- | --- | --- |
+| lift | Lift | `Lift at BioPawn_6 ... started`: the soldier lifted in its blue field (snapshot) |
+| push | Throw | `Throw at BioPawn_6 ... started` |
+| pull | Singularity | `Singularity at BioPawn_7 ... started` |
+| slam | nothing on ME1 | `not cast: ... no power of the player's is assigned to it` |
+| shield | Barrier | `Barrier at no actor: started` |
+| fist punch | Warp | `Warp at BioPawn_5 ... started` |
+| fist lift | Stasis | `Stasis at BioPawn_5 ... started` |
+| fist yank, fist slam | nothing on ME1 | not cast, the same line |
+| lift without the trigger | | `a lift without the left trigger held: not cast` |
+
+Every motion was recognised once and nothing else fired. Also seen: the wheel folds the six biotics into one tile (`Biotics,
+Overload, Damping, AI Hacking, Sabotage, Overkill, No power`); the card stands in the room with its two columns (OPEN HAND:
+Lift, Throw, Singularity, Barrier; FIST: Lift Stasis, Punch Warp); the lock takes a soldier pointed at, and the automatic
+resolver one 10 degrees off; `throwables: a left squeeze at the grenade slot while the power wheel has the left hand (the
+biotics' focus): a fist, no grenade` on the fist punch (its grip at the chest: section 9's guard, working).
+
+The run before it, with the soldiers 80 degrees off the view and nothing locked, refused the lift, the push and the fist punch
+with `... needs a locked enemy` and cast the rest: the pull's Singularity and the fist lift's Stasis landed at the place the
+gaze met the ground (both `Aim::Place` in the power table, as for the wheel's push).
+
+Not checked here: ME2 and ME3 (their runs: `tools/le2-halcyon-run/powers.ps1` takes a replay; a sequel version of the run
+script is the next step), the hand's glow and ring (section 8) in a snapshot timed to the focus, and anything a person feels:
+the thresholds' comfort in the headset stays on notes/headset-checklist.md.
