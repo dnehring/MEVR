@@ -94,6 +94,7 @@ struct Presentation;
 }
 namespace vr::vfx {
 struct DashEvent;
+struct HandEvent;
 }
 
 // Fields are only ever appended: a mod reads the fields of every version up to the host's (and
@@ -103,7 +104,7 @@ struct DashEvent;
 // `controllers`. The controller-aim branch had {view, setHandAim}; the review-fix branch (commit
 // f95d01d) had {u32 controllerStateSize, setProcessEventCallback}. Version 4 is their merge. So a
 // mod reads nothing past `controllers` from a v3 host: `view` and `setHandAim` only from v4 on.
-inline constexpr int kHostServicesVersion = 45;
+inline constexpr int kHostServicesVersion = 46;
 
 // HostServices::mainMenu's bits (v16).
 inline constexpr std::uint32_t kMainMenuOpen = 1u;   // our main menu is open
@@ -477,6 +478,13 @@ struct HostServices {
     // between ticks. The mod sends only if vfxSize matches its sizeof(DashEvent). Null forgets it. Any thread.
     std::uint32_t vfxSize = 0;
     void (*setVfx)(vr::vfx::DashEvent const* event) = nullptr;
+
+    // v46: the biotic hand (core/vr/VfxDash's HandEvent; research/88 section 7): with the Biotics tile equipped the mod sends
+    // each game tick the left hand's glow, flare and the wrist's ring (biotics::StepLook) and where the hand is drawn (tracking
+    // space); the host draws it into each eye with the dash's renderer while under 250 ms old. The mod sends only if
+    // vfxHandSize matches its sizeof(HandEvent). Null forgets it. Any thread.
+    std::uint32_t vfxHandSize = 0;
+    void (*setVfxHand)(vr::vfx::HandEvent const* hand) = nullptr;
 };
 
 // The host's v45 dash publisher, or null from an older host (the dash then shows only the game's own effects).
@@ -484,6 +492,13 @@ inline auto VfxPublisher(HostServices const* host) -> void (*)(vr::vfx::DashEven
     return host != nullptr && host->version >= 45 &&
         host->servicesSize >= offsetof(HostServices, setVfx) + sizeof(HostServices::setVfx)
         ? host->setVfx : nullptr;
+}
+
+// The host's v46 biotic hand publisher, or null from an older host (no glow, no ring: the gestures still cast).
+inline auto VfxHandPublisher(HostServices const* host) -> void (*)(vr::vfx::HandEvent const*) {
+    return host != nullptr && host->version >= 46 &&
+        host->servicesSize >= offsetof(HostServices, setVfxHand) + sizeof(HostServices::setVfxHand)
+        ? host->setVfxHand : nullptr;
 }
 
 // The host's v44 offer publisher, or null from an older host.

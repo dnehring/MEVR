@@ -642,6 +642,8 @@ HostServices BuildServices() {
     };
     services.vfxSize = static_cast<std::uint32_t>(sizeof(vr::vfx::DashEvent));   // v45: the power VFX (research/86 section 9.7)
     services.setVfx = &vfx::Set;
+    services.vfxHandSize = static_cast<std::uint32_t>(sizeof(vr::vfx::HandEvent));   // v46: the biotic hand (research/88 section 7)
+    services.setVfxHand = &vfx::SetHand;
 #endif
 #if defined(MEVR_WITH_HALCYON_LE2)
     services.motionBlurProtected = &motion_blur_guard::ProtectsGameplay;  // the menu-return reapply stands down while it protects

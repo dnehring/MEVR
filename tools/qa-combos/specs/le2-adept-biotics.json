@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "le2-adept-biotics",
+  "game": "LE2",
+  "description": "ME2: the VR career's Freedom's Progress save made an Adept with Throw, Pull and Singularity at rank 1, for biotics by gesture (research/88): the push casts Throw, the pull Pull, the lift Singularity; the hand's glow and the wrist's ring (section 7).",
+  "base": {"save": "VR_31_Soldier_141126_336072f/Save_0004.pcsav"},
+  "class": "Adept",
+  "powers": [{"name": "ThrowProjectile", "rank": 1}, {"name": "PullProjectile", "rank": 1}, {"name": "Singularity", "rank": 1}],
+  "equip": "ThrowProjectile",
+  "level": {"map": "BioP_ProFre"},
+  "probe": "status"
+}

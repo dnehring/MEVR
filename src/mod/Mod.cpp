@@ -1031,6 +1031,10 @@ mevr::game::power_vfx::Link PowerVfxLink() {
         link.publish = publish;
         link.haptic = gHost->hapticPulse;   // the charge felt in the hands (research/86 9.11)
     }
+    auto const publishHand = VfxHandPublisher(gHost);
+    if (publishHand != nullptr && gHost->vfxHandSize == sizeof(mevr::vr::vfx::HandEvent)) {
+        link.publishHand = publishHand;   // the biotic hand (research/88 section 7)
+    }
     return link;
 }
 

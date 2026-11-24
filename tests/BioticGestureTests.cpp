@@ -4,6 +4,8 @@
 
 #include "core/vr/BioticGestures.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -406,6 +408,86 @@ void TestAssignment() {
     CHECK(std::string(bio::Key(Gesture::Pull)) == "bioticPull");
 }
 
+// The glow and the ring (StepLook): the shared cooldown's one ring (ME2, ME3), ME1's segments, the ember, the flare and the tick
+// when ready, nothing shown unprimed but the tick still given.
+void TestLook() {
+    auto slots = [](float cooldown, bool pull = true) {
+        std::array<bio::Slot, bio::kGestures> s{};
+        for (int g = 0; g < bio::kGestures; ++g) s[static_cast<std::size_t>(g)] = {true, true, cooldown};
+        if (!pull) {
+            s[2] = {};  // ME1: no pull here, and no slam
+            s[4] = {};
+        }
+        return s;
+    };
+    // The sequels: one cooldown, one ring; cooling at half, the glow eases toward the ember's 0.39.
+    {
+        bio::LookState st;
+        bio::LookInput in;
+        in.primed = true;
+        in.shared = true;
+        in.slots = slots(0.5f);
+        bio::Look look;
+        for (int i = 0; i < 90; ++i) {
+            in.time = i / 90.0;
+            look = bio::StepLook(st, in);
+        }
+        CHECK(look.ring == 1 && std::abs(look.fill[0] - 0.5f) < 1e-4f && !look.ready[0] && look.gesture[0] == -1);
+        CHECK(std::abs(look.glow - (0.18f + 0.42f * 0.5f)) < 0.01f);
+        CHECK(look.readyNow == 0 && look.flare == 0.0f);
+        // Ready: one tick, the flare, then the glow full.
+        in.slots = slots(0.0f);
+        in.time += 1.0 / 90.0;
+        look = bio::StepLook(st, in);
+        CHECK(look.readyNow == 1u && look.flare > 0.9f && look.ready[0]);
+        for (int i = 0; i < 90; ++i) {
+            in.time += 1.0 / 90.0;
+            look = bio::StepLook(st, in);
+        }
+        CHECK(look.readyNow == 0 && look.flare == 0.0f && std::abs(look.glow - 1.0f) < 0.01f);
+    }
+    // ME1: a segment per gesture with a power (no pull here: three), each its own fill; the push cooling.
+    {
+        bio::LookState st;
+        bio::LookInput in;
+        in.primed = true;
+        in.shared = false;
+        in.slots = slots(0.0f, false);
+        in.slots[1].cooldown = 0.3f;
+        bio::Look const look = bio::StepLook(st, in);
+        CHECK(look.ring == 3);
+        CHECK(look.gesture[0] == 0 && look.gesture[1] == 1 && look.gesture[2] == 3);
+        CHECK(look.ready[0] && !look.ready[1] && look.ready[2]);
+        CHECK(std::abs(look.fill[1] - 0.7f) < 1e-4f);
+        CHECK(look.readyNow == 0);  // the first look: nothing was cooling
+        // The push ready: its bit alone.
+        in.slots[1].cooldown = 0.0f;
+        in.time = 0.5;
+        bio::Look const next = bio::StepLook(st, in);
+        CHECK(next.readyNow == (1u << 1));
+    }
+    // Not primed: no glow, no ring; the tick still comes when ready. A disabled power is never ready.
+    {
+        bio::LookState st;
+        bio::LookInput in;
+        in.primed = false;
+        in.shared = true;
+        in.slots = slots(0.4f);
+        bio::Look look = bio::StepLook(st, in);
+        in.slots = slots(0.0f);
+        in.time = 0.1;
+        look = bio::StepLook(st, in);
+        CHECK(look.glow == 0.0f && look.ring == 0);
+        CHECK(look.readyNow == 1u);
+        bio::LookState st2;
+        in.primed = true;
+        in.slots = slots(0.0f);
+        for (auto& slot : in.slots) slot.enabled = false;
+        look = bio::StepLook(st2, in);
+        CHECK(look.ring == 0 && look.glow == 0.0f);  // nothing castable: no ring, no glow
+    }
+}
+
 }  // namespace
 
 int RunBioticGestureTests() {
@@ -417,6 +499,7 @@ int RunBioticGestureTests() {
     TestShield();
     TestTracking();
     TestAssignment();
+    TestLook();
     if (gFailures == 0) std::printf("biotic gesture tests: ok\n");
     return gFailures;
 }

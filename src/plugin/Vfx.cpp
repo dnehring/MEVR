@@ -41,6 +41,10 @@ std::mutex gMutex;
 kit::DashEvent gEvent{};
 std::uint64_t gEventMs = 0;
 bool gHaveEvent = false;
+kit::HandEvent gHand{};      // the biotic hand (v46 setVfxHand), under gMutex
+std::uint64_t gHandMs = 0;
+bool gHaveHand = false;
+bool gToldHand = false;
 std::atomic<std::uint64_t> gWantDepthUntilMs{0};   // the depth capture runs until then (a fresh, active dash)
 
 struct Settings {
@@ -117,6 +121,8 @@ kit::Frame gFrame;
 std::uint64_t gFrameMs = 0;
 std::uint32_t gFrameSerial = 0;
 bool gFrameValid = false;
+bool gFrameDash = false;   // the frame holds the dash's kit
+bool gFrameHand = false;   // ... and the biotic hand's
 
 // What it did, for the log and the snapshot.
 std::atomic<std::uint64_t> gDraws{0};
@@ -253,6 +259,20 @@ void Set(kit::DashEvent const* event) {
     gWantDepthUntilMs.store(event->active != 0 ? gEventMs + 500 : 0);
 }
 
+void SetHand(kit::HandEvent const* hand) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    if (hand == nullptr || hand->size != sizeof(kit::HandEvent)) {
+        gHaveHand = false;
+        return;
+    }
+    gHand = *hand;
+    gHandMs = NowMs();
+    gHaveHand = true;
+    if (hand->visible != 0) {
+        gWantDepthUntilMs.store(std::max(gWantDepthUntilMs.load(), gHandMs + 500));  // the hand's light on the room needs it too
+    }
+}
+
 void ViewMove(bool replay, float const camera[3], float out[3]) {
     // Game thread only (the view hook): the hold's state is this thread's. The settings are the render thread's first stereo
     // frame's (long before a cast).
@@ -338,27 +358,54 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
     LogWindow(now);
     kit::DashEvent event;
     std::uint64_t eventMs = 0;
+    kit::HandEvent hand;
+    std::uint64_t handMs = 0;
+    bool haveEvent = false, haveHand = false;
     {
         std::lock_guard<std::mutex> lock(gMutex);
-        if (!gHaveEvent) {
-            return;
-        }
+        haveEvent = gHaveEvent;
         event = gEvent;
         eventMs = gEventMs;
+        haveHand = gHaveHand;
+        hand = gHand;
+        handMs = gHandMs;
     }
-    if (!gSettings.on || event.active == 0 || now - eventMs > kFreshMs) {
+    bool dashLive = gSettings.on && haveEvent && event.active != 0 && now - eventMs <= kFreshMs;
+    bool const handLive = gSettings.on && haveHand && hand.visible != 0 && now - handMs <= kFreshMs;
+    if (!dashLive && !handLive) {
         return;
     }
     auto const started = std::chrono::steady_clock::now();
-    // One evaluation a frame: the second eye reuses the first's (both eyes see the same particles).
+    // One evaluation a frame: the second eye reuses the first's (both eyes see the same particles). The dash's kit, then the
+    // biotic hand's added to the same frame.
     if (!gFrameValid || gFrameSerial != event.serial || eye == 0 || now - gFrameMs > kSameFrameMs) {
-        float const ahead = static_cast<float>(now - eventMs) / 1000.0f;
-        kit::Evaluate(kit::ToInput(event, ahead, pose.position), gKit, gFrame);
+        if (dashLive) {
+            float const ahead = event.running != 0 ? static_cast<float>(now - eventMs) / 1000.0f : 0.0f;
+            kit::Evaluate(kit::ToInput(event, ahead, pose.position), gKit, gFrame);
+            gFrameDash = !(gFrame.done || gFrame.resonanceT < 0.0f);
+        } else {
+            gFrameDash = false;
+        }
+        if (!gFrameDash) {
+            gFrame.sprites.clear();
+            gFrame.trails.clear();
+            gFrame.shell = {};
+            gFrame.lightCount = 0;
+            gFrame.waveCount = 0;
+            gFrame.tunnel = gFrame.streak = 0.0f;
+            gFrame.done = false;
+            gFrame.resonanceT = 0.0f;
+        }
+        gFrameHand = handLive;
+        if (handLive) {
+            kit::EvaluateHand(hand, static_cast<float>(static_cast<double>(now % 100000) / 1000.0), gKit, gFrame);
+        }
         gFrameMs = now;
         gFrameSerial = event.serial;
         gFrameValid = true;
     }
-    if (gFrame.done || gFrame.resonanceT < 0.0f) {
+    dashLive = gFrameDash;
+    if (!dashLive && !gFrameHand) {
         return;
     }
     ComPtr<ID3D11Device> device;
@@ -435,7 +482,12 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
     ++gWindowDraws;
     gWindowWithDepth += inputs.sceneDepth != nullptr ? 1 : 0;
     gWindowCpuMs += ms;
-    if (event.serial != gLoggedSerial) {
+    if (gFrameHand && !gToldHand) {
+        gToldHand = true;
+        log::Info("vfx: the biotic hand drawn (eye {} {}x{}, {} sprites with the ring's {} segments, glow {:.2f}, {:.3f} ms)", eye, desc.Width,
+            desc.Height, gFrame.sprites.size(), static_cast<int>(hand.ring), hand.glow, ms);
+    }
+    if (dashLive && event.serial != gLoggedSerial) {
         gLoggedSerial = event.serial;
         log::Info("vfx: dash {} drawn (eye {} {}x{}, {} sprites, {} ribbons, {} lights, {} waves, {:.2f} m, {:.3f} ms)", event.serial, eye,
             desc.Width, desc.Height, gFrame.sprites.size(), gFrame.trails.size(), gFrame.lightCount, gFrame.waveCount,

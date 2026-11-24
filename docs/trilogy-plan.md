@@ -963,6 +963,10 @@ These unblock the most: almost every other entry gets smaller once they land.
   and assignable (`core/vr/BioticGestures`, unit-tested; `TickBiotics` in `game/PowerWheel`; the how-to card
   `Coach::Biotics`). Built for all three games, on by default, not run in a game. Open: gestures for the other biotics,
   Singularity on the sequels' lift, and a better design for the squad's weapon changes and power use (research/88 section 7).
+  **The hand glows with the focus, the wrist's ring is the timer** (the owner's choices of 2026-11-23, research/88 section 8:
+  our glow on the hand, the glow plus a ring): `biotics::StepLook`, `vfx::EvaluateHand`, HostServices v46. Seen on ME2 (an Adept
+  from the QA tool's `le2-adept-biotics` spec: a focused push cast Throw at the level's drone, the ring refilled, the tick
+  came); ME1 and ME3 draw it once their renderers call `MevrSeams::EyeEffects` (research/86 9.12); the headset not yet.
 - **Waits for:** T05's fixtures (ME3). **Who:** GF (the reader); the checks: SQ.
 
 #### T45 The squad's weapons wheel [G30, G57; Forks 5]

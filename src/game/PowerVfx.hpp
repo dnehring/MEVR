@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <openxr/openxr.h>
+
 #include <string>
 #include <string_view>
 
 namespace mevr::vr::vfx {
 struct DashEvent;
+struct HandEvent;
 }
 
 // The power VFX's feed from the game (research/86 section 9.7, docs/trilogy-plan.md T59): the player's Biotic Charge, as the
@@ -33,7 +36,21 @@ namespace mevr::game::power_vfx {
 struct Link {
     void (*publish)(vr::vfx::DashEvent const* event) = nullptr;  // HostServices v45, or null (an older host: nothing sent)
     void (*haptic)(int hand, float seconds, float amplitude) = nullptr;  // HostServices::hapticPulse, or null
+    void (*publishHand)(vr::vfx::HandEvent const* hand) = nullptr;  // HostServices v46, or null (no glow, no ring)
 };
+
+// The biotic hand (research/88 section 7): what game/PowerWheel's Biotics mode shows this tick (biotics::StepLook's glow,
+// flare and ring, the left controller's grip), published by Tick with the drawn arm's wrist and elbow. Game thread.
+struct BioticHand {
+    float glow = 0.0f;
+    float flare = 0.0f;
+    int ring = 0;
+    float fill[5]{};
+    bool ready[5]{};
+    XrPosef grip{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};  // the left GRIP pose (tracking space)
+    bool gripValid = false;
+};
+void SetBioticHand(BioticHand const& hand);
 
 // Registers the StartPhase handler (before the CallFunction hook goes in). False where the layer isn't up or the function is
 // missing (logged).

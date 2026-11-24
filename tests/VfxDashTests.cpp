@@ -495,10 +495,51 @@ void TestMove() {
     }
 }
 
+// The biotic hand (research/88 section 7): nothing while not visible; primed, motes on and around the hand (within 0.3 m of it),
+// one light there, and the ring's points around the wrist (5 cm), ME1's four segments with gaps between them.
+void TestHand() {
+    vfx::HandEvent h;
+    h.wrist = {-0.2f, 1.2f, -0.4f};
+    h.elbow = {-0.2f, 1.2f, -0.12f};
+    h.palm = {1.0f, 0.0f, 0.0f};
+    h.fingers = {0.0f, 0.0f, -1.0f};
+    vfx::Frame frame;
+    vfx::EvaluateHand(h, 1.0f, vfx::Settings{}, frame);
+    CHECK(frame.sprites.empty() && frame.lightCount == 0);
+    h.visible = 1;
+    h.glow = 1.0f;
+    vfx::EvaluateHand(h, 1.0f, vfx::Settings{}, frame);
+    CHECK(!frame.sprites.empty() && frame.lightCount == 1);
+    bool near = true;
+    for (vfx::Sprite const& s : frame.sprites) near = near && Length(Sub(s.pos, h.wrist)) < 0.45f;
+    CHECK(near);
+    // The ring: one segment full (64 points), then ME1's four (gaps leave fewer), each point 5 cm from the axis near the wrist.
+    auto ringPoints = [&](int segments) {
+        vfx::Frame f;
+        vfx::HandEvent r = h;
+        r.glow = 0.0f;
+        r.ring = static_cast<std::uint8_t>(segments);
+        for (int i = 0; i < 4; ++i) r.fill[i] = 0.5f;
+        vfx::EvaluateHand(r, 1.0f, vfx::Settings{}, f);
+        int n = 0;
+        for (vfx::Sprite const& s : f.sprites) {
+            if (s.kind != vfx::SpriteKind::Point) continue;
+            ++n;
+            XrVector3f const c{h.wrist.x, h.wrist.y, h.wrist.z + 0.025f};
+            CHECK(std::fabs(Length(Sub(s.pos, c)) - 0.05f) < 1e-3f);
+        }
+        return n;
+    };
+    CHECK(ringPoints(1) == 64);
+    int const four = ringPoints(4);
+    CHECK(four < 64 && four > 48);
+}
+
 }  // namespace
 
 int RunVfxDashTests() {
     TestMove();
+    TestHand();
     TestClock();
     TestStream();
     TestArrowheadAndBurst();

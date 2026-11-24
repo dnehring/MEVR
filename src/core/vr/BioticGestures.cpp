@@ -272,6 +272,84 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
     return out;
 }
 
+// ---- What the hand shows ---------------------------------------------------------------------------------------------------
+
+Look StepLook(LookState& state, LookInput const& in) {
+    Look out;
+    // Each gesture's readiness: its power enabled and its cooldown run out. A shared cooldown (ME2, ME3) is one: the longest.
+    float sharedLeft = 0.0f;
+    bool anyEnabled = false;
+    for (Slot const& slot : in.slots) {
+        if (slot.present) {
+            sharedLeft = std::max(sharedLeft, std::clamp(slot.cooldown, 0.0f, 1.0f));
+            anyEnabled = anyEnabled || slot.enabled;
+        }
+    }
+    std::array<bool, kGestures> ready{};
+    std::array<float, kGestures> fill{};
+    for (int g = 0; g < kGestures; ++g) {
+        Slot const& slot = in.slots[static_cast<std::size_t>(g)];
+        float const left = in.shared ? sharedLeft : std::clamp(slot.cooldown, 0.0f, 1.0f);
+        fill[static_cast<std::size_t>(g)] = slot.present ? 1.0f - left : 0.0f;
+        ready[static_cast<std::size_t>(g)] = slot.present && slot.enabled && left <= 0.0f;
+    }
+    // A tick and a flare the moment one is ready again (not at the first look: nothing was cooling then).
+    for (int g = 0; g < kGestures; ++g) {
+        std::size_t const i = static_cast<std::size_t>(g);
+        if (state.seen && ready[i] && !state.wasReady[i] && in.slots[i].present) {
+            out.readyNow |= 1u << g;
+        }
+        state.wasReady[i] = ready[i];
+    }
+    if (in.shared && out.readyNow != 0) {
+        out.readyNow = 1u;  // one cooldown: one tick
+    }
+    state.seen = true;
+    if (out.readyNow != 0) {
+        state.flareAt = in.time;
+    }
+    // The glow: an ember while cooling, rising with the recharge, full when ready; eased (0.12 s), and only while primed.
+    float best = 0.0f;
+    bool anyReady = false;
+    for (int g = 0; g < kGestures; ++g) {
+        std::size_t const i = static_cast<std::size_t>(g);
+        if (in.slots[i].present && in.slots[i].enabled) {
+            best = std::max(best, fill[i]);
+            anyReady = anyReady || ready[i];
+        }
+    }
+    float const want = !in.primed || !anyEnabled ? 0.0f : anyReady ? 1.0f : 0.18f + 0.42f * best;
+    float const dt = static_cast<float>(std::clamp(in.time - state.lastTime, 0.0, 0.1));
+    state.lastTime = in.time;
+    float const k = 1.0f - std::exp(-dt / 0.12f);
+    state.glow += (want - state.glow) * k;
+    if (std::abs(want - state.glow) < 1e-3f) state.glow = want;
+    out.glow = state.glow;
+    float const since = static_cast<float>(in.time - state.flareAt);
+    out.flare = since >= 0.0f && since < 0.35f ? 1.0f - since / 0.35f : 0.0f;
+    // The ring, only while primed: one for a shared cooldown, else a segment per gesture with a power.
+    if (in.primed) {
+        if (in.shared) {
+            if (anyEnabled || sharedLeft > 0.0f) {
+                out.ring = 1;
+                out.fill[0] = 1.0f - sharedLeft;
+                out.ready[0] = anyReady;
+                out.gesture[0] = -1;
+            }
+        } else {
+            for (int g = 0; g < kGestures && out.ring < kRingMax; ++g) {
+                std::size_t const i = static_cast<std::size_t>(g);
+                if (!in.slots[i].present) continue;
+                std::size_t const r = static_cast<std::size_t>(out.ring++);
+                out.fill[r] = fill[i];
+                out.ready[r] = ready[i];
+                out.gesture[r] = g;
+            }
+        }
+    }
+    return out;
+}
+
 // ---- The assignment ------------------------------------------------------------------------------------------------------
 
 std::vector<char const*> const& AutoCandidates(Game game, Gesture gesture) {

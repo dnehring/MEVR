@@ -129,6 +129,40 @@ XrVector3f LeftPalmNormal(XrPosef const& grip);
 // One tick. At most one gesture fires a tick (the shield first, then the push, the pull, the slam, the lift).
 Step StepGestures(State& state, Input const& input, Settings const& settings);
 
+// ---- What the hand shows: the glow and the wrist's ring (the owner, 2026-11-23) --------------------------------------
+// The glow is the timer: an ember while the powers cool down, brightening as they recharge, full when ready, a flare and a
+// haptic tick the moment one is ready again. The ring around the left wrist gives the exact fill: one ring where the game
+// shares one cooldown between all powers (ME2, ME3), a segment per gesture with a power where each power has its own (ME1).
+struct Slot {
+    bool present = false;       // a power is assigned to the gesture
+    bool enabled = false;       // the game would cast it (not counting the cooldown)
+    float cooldown = 0.0f;      // what is left of its cooldown, 1 just cast .. 0 ready
+};
+struct LookInput {
+    double time = 0.0;
+    bool primed = false;        // the left trigger is the biotic focus (game/PowerWheel: held, the hand free)
+    bool shared = false;        // one cooldown for every power (ME2, ME3)
+    std::array<Slot, kGestures> slots{};
+};
+struct LookState {
+    std::array<bool, kGestures> wasReady{};
+    bool seen = false;
+    double flareAt = -1e9;
+    float glow = 0.0f;          // eased
+    double lastTime = 0.0;
+};
+inline constexpr int kRingMax = kGestures;
+struct Look {
+    float glow = 0.0f;          // 0..1 the hand's light (0 while not primed; an ember 0.18 cooling, 1 ready)
+    float flare = 0.0f;         // 0..1 the moment one became ready (decays over 0.35 s)
+    int ring = 0;               // segments shown (0 none: not primed)
+    std::array<float, kRingMax> fill{};    // 0..1 each segment's recharge (1 ready)
+    std::array<bool, kRingMax> ready{};
+    std::array<int, kRingMax> gesture{};   // the gesture index each segment stands for (-1 the shared ring)
+    std::uint32_t readyNow = 0; // bit per gesture: became ready this tick (the haptic tick)
+};
+Look StepLook(LookState& state, LookInput const& input);
+
 // ---- Which power each gesture casts ----------------------------------------------------------------------------------
 // The games' power labels: ME1's 2DA labels (TK_Lift ...), ME2's base names (Throw, Pull, Slam ...), ME3's PowerName (Throw,
 // Pull, Barrier, Singularity ...).

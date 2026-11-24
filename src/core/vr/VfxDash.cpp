@@ -944,4 +944,170 @@ Mesh ShellMesh(int shells, float length, float radius, float flatten, float flar
     return mesh;
 }
 
+// ---- The biotic hand ----------------------------------------------------------------------------------------------------
+
+void EvaluateHand(HandEvent const& h, float t, Settings const& s, Frame& out) {
+    if (h.visible == 0) {
+        return;
+    }
+    auto cross = [](XrVector3f a, XrVector3f b) { return XrVector3f{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
+    float const glow = Clamp01(h.glow);
+    float const flare = Clamp01(h.flare);
+    float const energy = std::max(glow, flare);
+    XrVector3f const fingers = Normalize(h.fingers);
+    XrVector3f const palm = Normalize(h.palm);
+    // The hand: from the wrist along the fingers, a little out of the palm (where the light gathers).
+    XrVector3f const centre = Add(Add(h.wrist, Mul(fingers, 0.075f)), Mul(palm, 0.025f));
+    XrVector3f const side = Normalize(cross(fingers, palm));
+    XrVector3f const forearm = Sub(h.wrist, h.elbow);
+    float const forearmLength = std::min(Length(forearm), 0.4f);
+    XrVector3f const forearmDir = forearmLength > 0.01f ? Normalize(forearm) : fingers;
+
+    // The aura: motes born on the hand, drifting out and up, each on its own cycle.
+    if (energy > 0.0f) {
+        // The core: soft biotic light wrapped around the hand (a few slow wisps on the palm and the back of the hand).
+        for (int k = 0; k < 7; ++k) {
+            std::uint32_t const kk = static_cast<std::uint32_t>(k);
+            float const period = 0.7f + 0.5f * Hash(kk, 251);
+            float const cycle = t / period + Hash(kk, 252);
+            std::uint32_t const c = static_cast<std::uint32_t>(std::floor(cycle));
+            float const age = cycle - std::floor(cycle);
+            std::uint32_t const id = kk * 389u + c;
+            Sprite sp;
+            sp.kind = SpriteKind::Wisp;
+            sp.pos = Add(Add(centre, Mul(fingers, (Hash(id, 253) - 0.5f) * 0.07f)),
+                Add(Mul(side, (Hash(id, 254) - 0.5f) * 0.05f), Mul(palm, (Hash(id, 255) - 0.5f) * 0.05f)));
+            sp.velocity = Mul(kUp, 0.15f);
+            sp.stretch = 1.2f;
+            sp.size = s.wispSize * (0.7f + 0.5f * Hash(id, 256));
+            sp.life = 0.2f + 0.6f * age;
+            sp.seed = Hash(id, 257);
+            sp.heat = 0.85f + 0.15f * flare;
+            sp.colour = {1.0f, 1.0f, 1.0f, 0.75f * energy * Ss(0.0f, 0.25f, age) * (1.0f - Ss(0.65f, 1.0f, age))};
+            sp.distort = 0.15f;
+            if (sp.colour.a > 0.01f) out.sprites.push_back(sp);
+        }
+        for (int k = 0; k < 56; ++k) {
+            std::uint32_t const kk = static_cast<std::uint32_t>(k);
+            float const period = 0.55f + 0.45f * Hash(kk, 201);
+            float const cycle = t / period + Hash(kk, 202);
+            std::uint32_t const c = static_cast<std::uint32_t>(std::floor(cycle));
+            float const age = cycle - std::floor(cycle);
+            std::uint32_t const id = kk * 977u + c;
+            // A point on the hand: along it, across it, a little off its surface toward the palm's side.
+            XrVector3f const born = Add(Add(Add(h.wrist, Mul(fingers, 0.02f + 0.12f * Hash(id, 203))), Mul(side, (Hash(id, 204) - 0.5f) * 0.08f)),
+                Mul(palm, (Hash(id, 205) - 0.3f) * 0.05f));
+            XrVector3f const out1 = Normalize(Add(Sub(born, centre), Mul(kUp, 0.02f)));
+            Sprite sp;
+            sp.kind = SpriteKind::Spark;
+            sp.pos = Add(born, Add(Mul(out1, 0.05f * age), Mul(kUp, 0.04f * age)));
+            sp.velocity = Mul(Add(out1, kUp), 0.15f);
+            sp.size = s.sparkSize * 0.8f * (0.6f + 0.8f * Hash(id, 206));
+            float const life = Ss(0.0f, 0.15f, age) * (1.0f - Ss(0.55f, 1.0f, age));
+            sp.colour = Scaled(Heat(s, 0.55f + 0.35f * Hash(id, 207) + 0.2f * flare), 1.0f, energy * life);
+            sp.seed = Hash(id, 208);
+            if (sp.colour.a > 0.01f) out.sprites.push_back(sp);
+        }
+        // The corona: soft wisps off the hand and the wrist, flickering up.
+        for (int k = 0; k < 16; ++k) {
+            std::uint32_t const kk = static_cast<std::uint32_t>(k);
+            float const period = 0.35f + 0.25f * Hash(kk, 211);
+            float const cycle = t / period + Hash(kk, 212);
+            std::uint32_t const c = static_cast<std::uint32_t>(std::floor(cycle));
+            float const age = cycle - std::floor(cycle);
+            std::uint32_t const id = kk * 613u + c;
+            Sprite sp;
+            sp.kind = SpriteKind::Wisp;
+            XrVector3f const anchor = Add(h.wrist, Mul(fingers, -0.03f + 0.13f * Hash(id, 213)));
+            sp.pos = Add(anchor, Add(Mul(side, (Hash(id, 214) - 0.5f) * 0.05f), Mul(kUp, 0.01f + 0.06f * age)));
+            sp.velocity = Mul(kUp, 0.3f);
+            sp.stretch = 1.8f;
+            sp.size = s.wispSize * 0.7f * (0.5f + 0.7f * age);
+            sp.life = age;
+            sp.seed = Hash(id, 215);
+            sp.heat = 0.9f - 0.4f * age;
+            sp.colour = {1.0f, 1.0f, 1.0f, 0.85f * energy * Ss(0.0f, 0.15f, age) * (1.0f - Ss(0.6f, 1.0f, age))};
+            sp.distort = 0.2f;
+            if (sp.colour.a > 0.01f) out.sprites.push_back(sp);
+        }
+        // The forearm's crackle: quick flickers along the last two thirds of it.
+        for (int k = 0; k < 14; ++k) {
+            std::uint32_t const kk = static_cast<std::uint32_t>(k);
+            float const cycle = t * 14.0f + Hash(kk, 221);
+            std::uint32_t const c = static_cast<std::uint32_t>(std::floor(cycle));
+            float const phase = cycle - std::floor(cycle);
+            if (phase > 0.4f || Hash(kk * 7919u + c, 222) > energy) continue;
+            std::uint32_t const id = kk * 7919u + c;
+            Sprite sp;
+            sp.kind = SpriteKind::Spark;
+            float const along = forearmLength * (0.05f + 0.6f * Hash(id, 223));
+            XrVector3f const around = Normalize(Add(Mul(side, Hash(id, 224) - 0.5f), Mul(palm, Hash(id, 225) - 0.5f)));
+            sp.pos = Add(Sub(h.wrist, Mul(forearmDir, along)), Mul(around, 0.035f));
+            sp.size = s.sparkSize * 0.45f;
+            sp.colour = Scaled(Heat(s, 0.7f + 0.3f * Hash(id, 226)), 1.0f, 0.8f * energy * (1.0f - phase / 0.4f));
+            sp.seed = Hash(id, 227);
+            out.sprites.push_back(sp);
+        }
+        // The room lit by the hand.
+        if (out.lightCount < kMaxLights) {
+            Light& l = out.lights[static_cast<std::size_t>(out.lightCount++)];
+            l.pos = centre;
+            l.colour = Scaled(s.biotic, 0.5f * glow + 1.2f * flare, 1.0f);
+            l.radius = 1.4f;
+        }
+    }
+    // The flare: a ring of motes thrown out from the hand the moment a power is ready again.
+    if (flare > 0.0f) {
+        float const spread = 0.04f + 0.18f * (1.0f - flare);
+        for (int k = 0; k < 24; ++k) {
+            std::uint32_t const kk = static_cast<std::uint32_t>(k);
+            float const a = 2.0f * kPi * (static_cast<float>(k) + Hash(kk, 231)) / 24.0f;
+            XrVector3f const dir = Normalize(Add(Add(Mul(side, std::cos(a)), Mul(fingers, std::sin(a))), Mul(palm, 0.4f)));
+            Sprite sp;
+            sp.kind = SpriteKind::Spark;
+            sp.pos = Add(centre, Mul(dir, spread));
+            sp.velocity = Mul(dir, 1.2f);
+            sp.stretch = 2.5f;
+            sp.size = s.sparkSize * 0.6f;
+            sp.colour = Scaled(Heat(s, 0.9f), 1.0f, flare);
+            sp.seed = Hash(kk, 232);
+            out.sprites.push_back(sp);
+        }
+    }
+    // The ring around the wrist: a bracelet of points, lit as far as each segment has recharged; a ready segment breathes.
+    int const segments = std::clamp(static_cast<int>(h.ring), 0, kHandRingMax);
+    if (segments > 0) {
+        XrVector3f const axis = forearmDir;
+        XrVector3f u = Normalize(cross(axis, palm));
+        if (Length(u) < 0.5f) u = side;
+        XrVector3f const v = Normalize(cross(axis, u));
+        XrVector3f const c = Sub(h.wrist, Mul(axis, 0.025f));
+        float const radius = 0.05f;
+        float const gapDeg = segments > 1 ? 14.0f : 0.0f;
+        float const span = (360.0f - gapDeg * static_cast<float>(segments)) / static_cast<float>(segments);
+        int const points = 64;
+        for (int i = 0; i < points; ++i) {
+            float const deg = 360.0f * (static_cast<float>(i) + 0.5f) / static_cast<float>(points);
+            // Which segment (starting on the back of the wrist, palm side last), and how far along it.
+            float const pitch = span + gapDeg;
+            int const seg = std::min(segments - 1, static_cast<int>(deg / pitch));
+            float const within = deg - static_cast<float>(seg) * pitch;
+            if (within > span) continue;  // a gap between segments
+            float const along = within / span;
+            bool const lit = along <= Clamp01(h.fill[seg]);
+            bool const ready = h.ready[seg] != 0;
+            float const a = (deg + 90.0f) * kPi / 180.0f;
+            Sprite sp;
+            sp.kind = SpriteKind::Point;
+            sp.pos = Add(c, Add(Mul(u, std::cos(a) * radius), Mul(v, std::sin(a) * radius)));
+            sp.size = 0.0045f;
+            float const breathe = ready ? 0.85f + 0.15f * std::sin(t * 5.0f) : 1.0f;
+            sp.colour = lit ? Scaled(ready ? s.bright : s.biotic, breathe * (ready ? 1.2f : 0.8f), 0.9f)
+                            : Scaled(s.deep, 1.0f, 0.35f);
+            sp.seed = Hash(static_cast<std::uint32_t>(i), 241);
+            out.sprites.push_back(sp);
+        }
+    }
+}
+
 }  // namespace mevr::vr::vfx

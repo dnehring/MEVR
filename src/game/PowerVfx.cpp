@@ -167,10 +167,16 @@ void Freeze(double elapsed) {
 struct Bones {
     ue3::Object const* asset = nullptr;
     int head = -1, ls = -1, le = -1, lw = -1, rs = -1, re = -1, rw = -1;
+    int lmid = -1, lidx = -1, lpink = -1;   // the left hand's finger roots (the biotic hand's direction and palm; optional)
     bool Found() const { return head >= 0 && ls >= 0 && le >= 0 && lw >= 0 && rs >= 0 && re >= 0 && rw >= 0; }
 };
 Bones gBones;
 bool gToldBones = false;
+
+// The biotic hand this tick (SetBioticHand), published by Tick.
+BioticHand gHandIn;
+double gHandInAt = -1e9;
+bool gHandShown = false;  // the last event sent was visible (one invisible event follows when it stops)
 
 int BoneNamed(engine::skeleton::RefSkeleton const& skeleton, std::string_view name) {
     for (std::size_t i = 0; i < skeleton.names.size(); ++i) {
@@ -431,6 +437,9 @@ bool FillBody(kit::DashEvent& e, engine::TrackingFrame const& frame) {
             gBones.rs = BoneNamed(*skeleton, "RightShoulder");
             gBones.re = BoneNamed(*skeleton, "RightElbow");
             gBones.rw = BoneNamed(*skeleton, "RightWrist");
+            gBones.lmid = BoneNamed(*skeleton, "LeftMiddleFinger");
+            gBones.lidx = BoneNamed(*skeleton, "LeftIndexFinger");
+            gBones.lpink = BoneNamed(*skeleton, "LeftPinkFinger");
         }
         if (!gBones.Found() && !gToldBones) {
             gToldBones = true;
@@ -540,6 +549,84 @@ void LoadSettings() {
     log::Info("power vfx: [Vfx] dash = {}", gOn ? 1 : 0);
 }
 
+// The left hand's grip pose's axes (OpenXR's grip: +X out of the left palm, -Z along the controller toward the fingers).
+XrVector3f RotateBy(XrQuaternionf q, XrVector3f v) {
+    XrVector3f const u{q.x, q.y, q.z};
+    auto cross = [](XrVector3f a, XrVector3f b) { return XrVector3f{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
+    XrVector3f const t = cross(u, v);
+    XrVector3f const t2{t.x * 2.0f, t.y * 2.0f, t.z * 2.0f};
+    XrVector3f const c = cross(u, t2);
+    return {v.x + q.w * t2.x + c.x, v.y + q.w * t2.y + c.y, v.z + q.w * t2.z + c.z};
+}
+
+// The biotic hand's event: the look from game/PowerWheel, the hand where it's drawn (the arm's bones, else the controller).
+void PublishHand(Link const& link) {
+    if (link.publishHand == nullptr) {
+        return;
+    }
+    bool const fresh = NowS() - gHandInAt < 0.25;
+    bool const visible = fresh && gHandIn.gripValid && (gHandIn.glow > 0.0f || gHandIn.flare > 0.0f || gHandIn.ring > 0);
+    if (!visible) {
+        if (gHandShown) {
+            kit::HandEvent off;
+            link.publishHand(&off);
+            gHandShown = false;
+        }
+        return;
+    }
+    kit::HandEvent h;
+    h.visible = 1;
+    h.glow = gHandIn.glow;
+    h.flare = gHandIn.flare;
+    h.ring = static_cast<std::uint8_t>(std::clamp(gHandIn.ring, 0, kit::kHandRingMax));
+    for (int i = 0; i < kit::kHandRingMax; ++i) {
+        h.fill[i] = gHandIn.fill[i];
+        h.ready[i] = gHandIn.ready[i] ? 1 : 0;
+    }
+    XrQuaternionf const q = gHandIn.grip.orientation;
+    h.palm = RotateBy(q, {1.0f, 0.0f, 0.0f});
+    h.fingers = RotateBy(q, {0.0f, 0.0f, -1.0f});
+    // The drawn arm's wrist and elbow (first person); else the controller's grip as the wrist, the elbow 0.28 m back along it.
+    kit::DashEvent body;
+    std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
+    if (frame && FillBody(body, *frame)) {
+        h.wrist = body.leftWrist;
+        h.elbow = body.leftElbow;
+        h.bones = 1;
+        // The drawn hand's own direction and palm (the game's hand model sits 90 degrees off the controller's grip): from the
+        // wrist to the middle finger's root, the palm's normal across the index and the pinky.
+        ue3::Object* const pawn = player::BioPawn(player::Controller());
+        ue3::Object* const mesh = pawn != nullptr ? player::Mesh(pawn) : nullptr;
+        if (mesh != nullptr && gBones.lmid >= 0 && gBones.lidx >= 0 && gBones.lpink >= 0) {
+            namespace sk = engine::skeleton;
+            auto const mid = sk::BoneLocation(mesh, gBones.lmid, sk::Space::World);
+            auto const idx = sk::BoneLocation(mesh, gBones.lidx, sk::Space::World);
+            auto const pink = sk::BoneLocation(mesh, gBones.lpink, sk::Space::World);
+            if (mid && idx && pink) {
+                XrVector3f const m = engine::ToTracking(*frame, *mid);
+                XrVector3f const i = engine::ToTracking(*frame, *idx);
+                XrVector3f const p = engine::ToTracking(*frame, *pink);
+                XrVector3f const f{m.x - h.wrist.x, m.y - h.wrist.y, m.z - h.wrist.z};
+                XrVector3f const across{i.x - p.x, i.y - p.y, i.z - p.z};
+                XrVector3f const n{f.y * across.z - f.z * across.y, f.z * across.x - f.x * across.z, f.x * across.y - f.y * across.x};
+                float const fl = std::sqrt(f.x * f.x + f.y * f.y + f.z * f.z);
+                float const nl = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+                if (fl > 0.02f && nl > 1e-4f) {
+                    h.fingers = {f.x / fl, f.y / fl, f.z / fl};
+                    h.palm = {n.x / nl, n.y / nl, n.z / nl};
+                    h.bones = 2;
+                }
+            }
+        }
+    } else {
+        XrVector3f const p = gHandIn.grip.position;
+        h.wrist = {p.x - h.fingers.x * 0.05f, p.y - h.fingers.y * 0.05f, p.z - h.fingers.z * 0.05f};
+        h.elbow = {h.wrist.x - h.fingers.x * 0.28f, h.wrist.y - h.fingers.y * 0.28f, h.wrist.z - h.fingers.z * 0.28f};
+    }
+    link.publishHand(&h);
+    gHandShown = true;
+}
+
 }  // namespace
 
 bool TryStartup() {
@@ -573,7 +660,13 @@ bool WatchesGame() {
     return gWatching && (gOn || Armed());
 }
 
+void SetBioticHand(BioticHand const& hand) {
+    gHandIn = hand;
+    gHandInAt = NowS();
+}
+
 void Tick(double, Link const& link) {
+    PublishHand(link);
     if ((gOn || Armed() || gChargeDrones) && gWatching && NowS() > gOverrideCheckS) {
         gOverrideCheckS = NowS() + 1.0;
         HookOverride();

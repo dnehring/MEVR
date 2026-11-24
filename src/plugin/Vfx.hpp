@@ -9,6 +9,7 @@
 
 namespace mevr::vr::vfx {
 struct DashEvent;
+struct HandEvent;
 }
 
 // The power VFX in the game (research/86 section 9.7, docs/trilogy-plan.md T59): the host's side of the dash kit. The mod sends
@@ -24,6 +25,8 @@ namespace mevr::host::vfx {
 
 // HostServices v45 setVfx: the mod's dash this tick; null or a size that doesn't match forgets it. Any thread.
 void Set(vr::vfx::DashEvent const* event);
+// HostServices v46 setVfxHand: the biotic hand this tick (research/88 section 7), drawn while under 250 ms old. Any thread.
+void SetHand(vr::vfx::HandEvent const* hand);
 
 // Render thread: draws the fresh dash into `image` (an eye's swapchain image, just filled) as the eye at `pose` with `fov` sees
 // it. `pass` the render pass the colour came from (its depth: 0 the left eye's render, 1 the right's). Nothing while no dash is

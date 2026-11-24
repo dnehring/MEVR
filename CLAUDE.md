@@ -582,7 +582,7 @@ switching frameworks.
   `pawn.Location.z - CylinderComponent.CollisionHeight + unitsPerMeter * live STAGE/LOCAL_FLOOR eye height`, independent of
   recenter posture, animated camera bones, mode offsets and vertical framing. Both eyes share the correction before metric
   eye offsets and head look; `HostServices` v34 publishes the corrected centre/pose to ViewAnchor, IK and sights (host and mod
-  deploy together; current HostServices v44). `[Body] floorLock = 1` by default; file-only `0` opts out. The temporary
+  deploy together; current HostServices v46). `[Body] floorLock = 1` by default; file-only `0` opts out. The temporary
   0.1.0 default-off workaround is superseded by the held-camera fix (2026-11-07): world UI, conversations and map holds
   capture `corrected centre Z - common framing Z` using the captured camera's rotation, then framing is added once.
   A wrist/conversation hold retains its on-foot scale factor and cylinder-floor pivot, despite mode 7/5 disabling fresh correction.
@@ -1770,7 +1770,11 @@ switching frameworks.
   weapon wheel's), the lift (low, palm up, raised), push, pull (arm out, yanked in) and slam (high, palm down, brought down) cast
   them, and the hand on the chest with the grip the shield (`core/vr/BioticGestures`, `TickBiotics`, `Coach::Biotics` card);
   `bioticLift`/`Push`/`Pull`/`Shield`/`Slam = auto | none | <label>` (ME1 Lift, Throw, Singularity, Barrier; the sequels
-  Singularity, Throw, Pull, Barrier, Slam); `mevr powerwheel biotics`, `biotic <gesture>`. Logs
+  Singularity, Throw, Pull, Barrier, Slam); `mevr powerwheel biotics`, `biotic <gesture>`. **The hand glows with the focus, the
+  wrist's ring is the timer** (the owner, 2026-11-23; research/88 section 8): an ember while the powers cool, full when ready, a
+  flare and a left-hand tick when ready again (`biotics::StepLook`), a ring of light round the wrist (one for ME2's and ME3's shared
+  cooldown, a segment per gesture on ME1), drawn by our renderer on the drawn hand's bones (`vfx::EvaluateHand`, HostServices v46
+  `setVfxHand`, `game/PowerVfx` publishes; ME2 now, ME1 and ME3 with their `EyeEffects` seam). Logs
   `power wheel:`; snapshot `"mod"."powerWheel"`, layers `powerwheel`, `powerhint`, `powerlock`.
 - **The power VFX** (T59, [research/86](research/86-powers-and-vfx.md) sections 7-9; the owner, 2026-11-23: our own renderer for
   what the player casts, host-led, a modern blend true to Mass Effect, the owner's Jupiter's Stone work as MIT): the first kit is

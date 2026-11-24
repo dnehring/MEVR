@@ -166,3 +166,39 @@ the owner's yes is still wanted (section 7).
 2. **Singularity on the sequels' lift** (by ME1's pull's rule): a yes wanted.
 3. **Changing the squad's weapons and using their powers** need a design of their own (the owner, 2026-11-23): with
    Biotics equipped the weapon wheel is reached only from the gun's foregrip.
+
+## 8. The biotic hand: the hand glows with the focus, the wrist's ring is the timer (2026-11-23)
+
+The owner, 2026-11-23: "When we select biotic from our omni tool I'm curious if our left hand, when holding trigger would have
+the biotic glow ... we also need a clean way to show biotic timers." Three choices went to them; their answers: **our own glow on
+the hand** (not the games' caster glow), **the glow is the timer plus a ring at the wrist**, and **holding the left trigger primes
+biotics** (the hand glows and the gestures cast only while it's held; with Biotics equipped the left trigger no longer opens the
+weapon wheel).
+
+1. **The games' own assets** (the power census, research/86 section 2): every biotic power has a caster glow, the same family on
+   the three games: ME1 `BIOG_V_B_ChargeInflux.Prefabs.Biotics_Charge_001` (`PlayerCrust`), ME2
+   `BioVFX_B_Biotics_Charge.VFX.Biotics_Charge_VFX` (a `bIsCrustEffect` template with the "Biotics" material; per power
+   `Warp_Charge_VFX`, `Pull_Charge_VFX`, `Singularity_Charge_VFX`), ME3 `BioVFX_B_Biotics_Charge.VCFX.Biotics_Charge_VCFX`
+   (`CE_CasterCrustTemplate`, 115 power entries). A crust covers the whole pawn (arms, legs and chest seen looking down), so it
+   wasn't chosen. No animation state is used: Shepard's authored animation never plays on the first-person body (research/76).
+2. **The trigger** is section 2's focus (another session built the owner's answer the same day, e02f1bf6: the motions with the
+   left trigger held and the hand free, kept from the game while held): the hand glows while it is the focus
+   (`gBioTriggerOwned`, or always with `bioticTrigger = 0`). A first version of this section's work had its own prime and pad
+   flag; they were dropped for the focus as built.
+3. **What the hand shows** (`biotics::StepLook`, unit-tested `TestLook`): the glow 0 unprimed; primed, an ember (0.18) while
+   cooling rising with the recharge (0.18 + 0.42 x the fill), full (1) when ready, eased over 0.12 s; a flare (0.35 s) and a tick in
+   the left hand the moment a power is ready again (the tick also unprimed); the ring only while primed: one ring where the game
+   shares one cooldown (ME2, ME3), a segment per gesture with a power where each has its own (ME1: Lift, Throw, Barrier, three).
+4. **The drawing** (`core/vr/VfxDash` `EvaluateHand`, host `plugin/Vfx` with the dash's renderer; `TestHand`): a soft core of wisps
+   wrapped round the hand, motes born on the hand drifting out and up, a corona off the hand and wrist, a crackle along the forearm,
+   the room lit blue from the hand (with the eye's depth), and 64 points of light round the wrist 5 cm out (ME1's segments with
+   14-degree gaps), lit as far as each has recharged, a ready segment breathing. The hand where it's drawn: the arm's `LeftWrist`
+   and `LeftElbow`, its direction from the wrist to `LeftMiddleFinger` and its palm across `LeftIndexFinger` and `LeftPinkFinger`
+   (the game's hand model sits 90 degrees off the controller's grip, `[Hands] handPitch`; the controller's grip is the fallback).
+   The event is HostServices v46 `setVfxHand` (`HandEvent`, size-checked: host and mod deploy together); `game/PowerWheel` decides,
+   `game/PowerVfx` publishes. Logs `vfx: the biotic hand drawn`, `power wheel: biotics ready again`.
+   Seen on ME2 (the QA tool's `tools/qa-combos/specs/le2-adept-biotics.json`, an Adept from Save 4; the run's snapshots of
+   six states: the trigger let go nothing, primed and ready a full ring and the hand lit, a Throw cast at the level's drone,
+   the ring refilling, ready again). The first frame with the hand cost 26 ms (its first draw's set-up), once.
+5. **Where it draws:** ME2 today; ME1 and ME3 once their renderers call `MevrSeams::EyeEffects` (section 9.12 of research/86,
+   in progress the same day).

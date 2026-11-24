@@ -263,6 +263,31 @@ struct DashEvent {
 // The kit's input from an event `ahead` seconds after it was sent, with the eyes at `eyes` (the host's).
 Input ToInput(DashEvent const& event, float ahead, XrVector3f eyes);
 
+// ---- The biotic hand (research/88 section 7; the owner, 2026-11-23) ------------------------------------------------------
+// With the Biotics tile equipped and the left trigger held, the left hand glows: an aura of biotic motes and wisps on the hand,
+// a crackle along the forearm, the room lit blue, and a ring of light around the wrist that fills as the powers recharge (one
+// ring where the game shares one cooldown, a segment per gesture where it doesn't). The glow is the timer: an ember while
+// cooling, full when ready, a flare the moment one is ready again (biotics::StepLook decides; this draws it).
+// What the mod sends each tick (HostServices v46 setVfxHand): size-checked, plain data, tracking space.
+inline constexpr int kHandRingMax = 5;   // a segment per gesture at most (biotics::kGestures)
+struct HandEvent {
+    std::uint32_t size = sizeof(HandEvent);
+    std::uint8_t visible = 0;        // anything to draw (primed, or a flare)
+    std::uint8_t ring = 0;           // the ring's segments, 0..5
+    std::uint8_t bones = 0;          // `wrist` and `elbow` are the drawn arm's (else from the controller)
+    std::uint8_t padding = 0;
+    float glow = 0.0f;               // 0..1 (StepLook)
+    float flare = 0.0f;              // 0..1
+    float fill[kHandRingMax]{};      // each segment's recharge, 1 ready
+    std::uint8_t ready[kHandRingMax]{};
+    XrVector3f wrist{};              // the left wrist
+    XrVector3f elbow{};              // the left elbow
+    XrVector3f palm{0.0f, 1.0f, 0.0f};    // out of the left palm (unit)
+    XrVector3f fingers{0.0f, 0.0f, -1.0f};  // along the hand toward the fingers (unit)
+};
+// Appends the hand's sprites, light and ring to `out` (no clearing: the dash's frame may be in it) at the host's time `timeS`.
+void EvaluateHand(HandEvent const& hand, float timeS, Settings const& settings, Frame& out);
+
 // The dash's frame from A and B: `forward` along the floor from A to B (unit), `length` A to B along it.
 struct DashFrame {
     XrVector3f forward{0.0f, 0.0f, -1.0f};

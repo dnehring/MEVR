@@ -17,6 +17,7 @@
 #include "game/HeadTracking.hpp"
 #include "game/Le3Powers.hpp"
 #include "game/OmniTool.hpp"
+#include "game/PowerVfx.hpp"
 #include "game/SequelPowers.hpp"
 #include "game/Player.hpp"
 #include "game/SquadWeapons.hpp"
@@ -588,6 +589,7 @@ ue3::Object* gBioPawn = nullptr;        // the pawn it was equipped for (a new o
 std::array<std::optional<Power>, bio::kGestures> gBioPowers;  // Lift, Push, Pull, Shield; read every 0.1 s
 double gBioReadAt = -1e9;
 bio::State gBioState;
+bio::LookState gBioLook;       // the hand's glow and the wrist's ring (StepLook; research/88)
 bio::Gesture gConsoleBiotic = bio::Gesture::None;  // `mevr powerwheel biotic <gesture>` (tests): that gesture now
 std::array<std::uint64_t, bio::kGestures> gBioCasts{}, gBioRefused{};
 // The left trigger as the biotic focus (research/88, the owner 2026-11-23): who a pull belongs to is decided as it goes down
@@ -1674,6 +1676,46 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
     if (step.refused != bio::Gesture::None) {
         log::Info("power wheel: biotics: a {} held back (another cast {:.2f} s ago: the cooldown, or the arm's return after a {})",
             bio::Name(step.refused), gClock - gBioState.lastCast, bio::Name(gBioState.last));
+    }
+    // The hand's glow and the wrist's ring (the owner, 2026-11-23): with the left trigger as the focus the hand glows, the glow
+    // is the timer (an ember cooling, full ready) and a ring round the wrist fills as the powers recharge; a flare and a tick in
+    // the left hand the moment they're ready again. Drawn by the host (game/PowerVfx publishes, HostServices v46).
+    {
+        bio::LookInput look;
+        look.time = gClock;
+        look.primed = in.tracked && (gBioTriggerOwned || !gBioSettings.requireTrigger);
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+        look.shared = true;   // one cooldown for every power
+#endif
+        for (int g = 0; g < bio::kGestures; ++g) {
+            if (auto const& p = gBioPowers[static_cast<std::size_t>(g)]) {
+                look.slots[static_cast<std::size_t>(g)] = {true, p->enabled, std::clamp(p->cooldown, 0.0f, 1.0f)};
+            }
+        }
+        bio::Look const shown = bio::StepLook(gBioLook, look);
+        if (shown.readyNow != 0) {
+            if (link.haptic != nullptr && gSettings.haptic > 0.0f) {
+                link.haptic(0, 0.05f, gSettings.haptic);  // ready again: a tick in the left hand
+            }
+            std::string names;
+            for (int g = 0; g < bio::kGestures; ++g) {
+                if (!look.shared && (shown.readyNow & (1u << g)) != 0) {
+                    names += (names.empty() ? "" : ", ") + std::string(bio::Name(bio::FromIndex(g)));
+                }
+            }
+            log::Info("power wheel: biotics ready again ({})", look.shared ? std::string("the shared cooldown") : names);
+        }
+        power_vfx::BioticHand shownHand;
+        shownHand.glow = shown.glow;
+        shownHand.flare = shown.flare;
+        shownHand.ring = shown.ring;
+        for (int i = 0; i < bio::kRingMax && i < 5; ++i) {
+            shownHand.fill[i] = shown.fill[static_cast<std::size_t>(i)];
+            shownHand.ready[i] = shown.ready[static_cast<std::size_t>(i)];
+        }
+        shownHand.grip = controllers.left.grip;
+        shownHand.gripValid = controllers.active && controllers.left.gripValid;
+        power_vfx::SetBioticHand(shownHand);
     }
 
     // The shield's point on the chest, shown like the chest gesture's while its power is ready.
