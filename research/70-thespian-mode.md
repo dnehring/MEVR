@@ -817,3 +817,5 @@ recognizer's worst case, so `BeginTurn` (game/Thespian.cpp) stands down on a whe
 (`th::MenuWheel(candidates, spoken)`, core/vr/Thespian.hpp, tested in tests/ThespianTests.cpp): no open listen, no panel,
 the game's wheel stays; log `thespian: this wheel is not for speaking (a menu: every reply a label only ...)`. Every game.
 [verify] at the Citadel's transit: the log line, and the stick picks a destination.
+The owner, the same day: that stand-down is the fix for now (no terminal screen in the room yet); a custom menu for terminals
+like the transit is for later.
