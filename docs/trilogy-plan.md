@@ -959,9 +959,10 @@ These unblock the most: almost every other entry gets smaller once they land.
   roster read on Save 31; everything past it waits for the combat save (`powers.ps1 -Game LE3`,
   research/le3-combat-fixtures.md).
 - **Biotics by gesture** (the owner, 2026-11-23; research/88): one Biotics tile; with the left trigger held and the hand
-  off the gun the lift, push, pull and slam, the hand on the chest with the grip the shield; each gesture's power per game
+  off the gun the lift, push, pull and slam (open hand, and the same with a fist: the fist layer), the hand on the chest
+  with the grip the shield; each gesture's power per game
   and assignable (`core/vr/BioticGestures`, unit-tested; `TickBiotics` in `game/PowerWheel`; the how-to card
-  `Coach::Biotics`). Built for all three games, on by default, not run in a game. Open: gestures for the other biotics,
+  `Coach::Biotics`). Built for all three games, on by default, not run in a game. Open: the fist layer's defaults,
   Singularity on the sequels' lift, and a better design for the squad's weapon changes and power use (research/88 section 7).
   **The hand glows with the focus, the wrist's ring is the timer** (the owner's choices of 2026-11-23, research/88 section 8:
   our glow on the hand, the glow plus a ring): `biotics::StepLook`, `vfx::EvaluateHand`, HostServices v46. Seen on ME2 (an Adept

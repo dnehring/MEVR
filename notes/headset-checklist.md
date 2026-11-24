@@ -169,8 +169,9 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
 - [ ] Biotics by gesture (2026-11-23, research/88; every game, on by default): hold X, pick **Biotics**: is the card where
   the wheel was readable and enough to learn them? Each, with an enemy in front and the left trigger held (hand off the gun):
   the hand low, palm up, raised fast (Lift on ME1, Singularity on the sequels); pushed toward it (Throw); the arm out, yanked
-  back (Singularity on ME1, Pull on the sequels); high, palm down, brought down fast (Slam, sequels); then without the
-  trigger the hand on the chest's centre and the grip squeezed (Barrier). Do they cast when meant, never when not (lowering
+  back (Singularity on ME1, Pull on the sequels); high, palm down, brought down fast (Slam, sequels); the same four with a fist too (trigger and grip:
+  Warp and Stasis on ME1; Charge, Reave, Nova or Shockwave on the sequels); then without the trigger the hand on the chest's
+  centre and the grip squeezed (Barrier). Can you make a fist motion without the open one firing, and the other way round? Do they cast when meant, never when not (lowering
   the arm, a push's return, reaching for the gun, a grenade at the left chest on ME1)? With the hand on the foregrip, does the
   trigger still open the weapon wheel? The log's `power wheel: biotics ...` lines name each cast, refusal and held-back motion.
 - [ ] X only selects powers on foot (tap and hold); a grip at the left chest throws on a fast release; X still works in Mako/menus/conversations; check Overkill disabled diagnostics with assault rifle drawn/holstered (2026-11-07, x-button; research/55 section 6).

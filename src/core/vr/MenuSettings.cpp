@@ -754,13 +754,17 @@ std::vector<std::pair<std::string, std::string>> GuideTexts(GuideInput const& in
     // The Biotics tile (research/88): which game's powers each gesture casts by default.
     std::string const bioticPowers = in.le2 ? "Singularity, Throw, Pull and Slam; the shield Barrier"
                                             : "Lift, Throw and Singularity; the shield Barrier";
+    std::string const fistPowers = in.le2 ? "a fist punch charges or throws Warp, a fist yank Reaves, a fist slam is Nova or "
+                                            "Shockwave, a fist lift Stasis or Shockwave"
+                                          : "a fist punch throws Warp, a fist lift is Stasis";
     out.emplace_back("guide_biotics", !(in.handWheel && in.castLock && in.biotics)
                                           ? std::string("Off ([PowerWheel] biotics).")
                                           : std::string("Equip Biotics on the wheel, then cast each biotic by its gesture, no tile to pick. ") +
                                                 (in.bioticTrigger ? "Hold the left trigger with your hand off the gun and: " : "With your open left hand: ") +
                                                 "raise a low, palm-up hand fast (lift); push toward them (push); arm out, yank it back "
-                                                "(pull); bring a high, palm-down hand down fast (slam). Hand on your chest and squeeze "
-                                                "the grip: the shield. By default these are " + bioticPowers + ".");
+                                                "(pull); bring a high, palm-down hand down fast (slam). Make a fist too (the grip) for a "
+                                                "second set: " + fistPowers + ". Without the trigger, hand on your chest and squeeze the "
+                                                "grip: the shield. By default these are " + bioticPowers + ".");
     return out;
 }
 

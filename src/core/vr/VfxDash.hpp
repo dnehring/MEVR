@@ -269,11 +269,11 @@ Input ToInput(DashEvent const& event, float ahead, XrVector3f eyes);
 // ring where the game shares one cooldown, a segment per gesture where it doesn't). The glow is the timer: an ember while
 // cooling, full when ready, a flare the moment one is ready again (biotics::StepLook decides; this draws it).
 // What the mod sends each tick (HostServices v46 setVfxHand): size-checked, plain data, tracking space.
-inline constexpr int kHandRingMax = 5;   // a segment per gesture at most (biotics::kGestures)
+inline constexpr int kHandRingMax = 9;   // a segment per gesture at most (biotics::kGestures, the fist layer included)
 struct HandEvent {
     std::uint32_t size = sizeof(HandEvent);
     std::uint8_t visible = 0;        // anything to draw (primed, or a flare)
-    std::uint8_t ring = 0;           // the ring's segments, 0..5
+    std::uint8_t ring = 0;           // the ring's segments, 0..kHandRingMax
     std::uint8_t bones = 0;          // `wrist` and `elbow` are the drawn arm's (else from the controller)
     std::uint8_t padding = 0;
     float glow = 0.0f;               // 0..1 (StepLook)

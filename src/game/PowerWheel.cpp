@@ -172,23 +172,29 @@ constexpr char kBlock[] =
     "; cast by a gesture of the left hand, no tile to pick. Hold the left trigger (with your hand off the gun; on the gun's\n"
     "; foregrip it's the weapon wheel's) and: the lift (the hand low, palm up, raised fast), the push (as above), the pull (the\n"
     "; arm out, the hand yanked back toward you), the slam (the hand high, palm down, brought down fast). The shield: the hand\n"
-    "; on your chest, the grip squeezed. The lock picks the target as for the push. bioticTrigger 0: the motions without the\n"
-    "; trigger. bioticLift, bioticPush, bioticPull, bioticShield and bioticSlam say which power each casts: auto (this game's\n"
-    "; own: research/88), none, or a power's label from `mevr powerwheel roster`.\n"
+    "; on your chest, the grip squeezed (without the trigger). The fist layer: the same four motions with the grip closed too\n"
+    "; cast a second set (bioticFist*). The lock picks the target as for the push. bioticTrigger 0: the motions without the\n"
+    "; trigger. bioticLift, bioticPush, bioticPull, bioticShield, bioticSlam and bioticFistLift, bioticFistPush, bioticFistPull,\n"
+    "; bioticFistSlam say which power each casts: auto (this game's own: research/88), none, or a power's label from\n"
+    "; `mevr powerwheel roster`.\n"
     "biotics = 1\n"
     "bioticTrigger = 1\n"
     "bioticLift = auto\n"
     "bioticPush = auto\n"
     "bioticPull = auto\n"
     "bioticShield = auto\n"
-    "bioticSlam = auto\n";
+    "bioticSlam = auto\n"
+    "bioticFistLift = auto\n"
+    "bioticFistPush = auto\n"
+    "bioticFistPull = auto\n"
+    "bioticFistSlam = auto\n";
 
 pw::Settings gSettings;
 pw::LockSettings gLockSettings;
 bool gSelfGestures = true;          // [PowerWheel] selfGestures: the self-cast powers by their gestures, not the push
 namespace bio = vr::biotics;
 bio::Settings gBioSettings;         // [PowerWheel] biotics and the gestures' thresholds (research/88)
-std::array<std::string, bio::kGestures> gBioKeys{"auto", "auto", "auto", "auto", "auto"};  // bioticLift ... bioticSlam
+std::array<std::string, bio::kGestures> gBioKeys{"auto", "auto", "auto", "auto", "auto", "auto", "auto", "auto", "auto"};  // bioticLift ... bioticFistSlam
 static_assert(bio::kGestures == pw::kCoachGestures, "the how-to card's rows are the gestures");
 bool gBioMoveTried = false;         // biotics 0 -> 1 moved once (the owner's default of 2026-11-23)
 #if defined(MEVR_GAME_LE3)
@@ -302,7 +308,7 @@ void RefreshSettings() {
     number("bioticCooldownS", b.cooldownS, 0.1f, 5.0f);
     b.shieldBelowM = pw::SelfCastSettings{}.chestBelowM;  // the self-cast chest's point
     b.shieldAheadM = pw::SelfCastSettings{}.chestAheadM;
-    std::array<std::string, bio::kGestures> keys{"auto", "auto", "auto", "auto", "auto"};
+    std::array<std::string, bio::kGestures> keys{"auto", "auto", "auto", "auto", "auto", "auto", "auto", "auto", "auto"};
     for (int g = 0; g < bio::kGestures; ++g) {
         if (auto const v = ini::Get(loaded.file, "PowerWheel", bio::Key(bio::FromIndex(g))); v && !v->empty()) {
             keys[static_cast<std::size_t>(g)] = *v;
@@ -316,9 +322,12 @@ void RefreshSettings() {
                                                                "of {:.1f} m/s over {:.2f} m casts; automatic lock {}", l.acquireDeg, l.keepDeg, l.rangeM, l.reachM, l.pushSpeedMS, l.pushTravelM,
                                                     l.autoLock ? std::format("within {:.0f} deg of the hand or {:.0f} of the gaze", l.autoHandDeg, l.autoGazeDeg) : std::string("off"))
                                            : std::string("; no lock or push (lock = 0)");
-    std::string const bioText = b.on ? std::format("; biotics by gesture (lift {}, push {}, pull {}, shield {}, slam {}; {})", keys[0],
-                                           keys[1], keys[2], keys[3], keys[4], b.requireTrigger ? "the motions with the left trigger held"
-                                                                                                : "no trigger needed")
+    std::string bioKeys;
+    for (int g = 0; g < bio::kGestures; ++g) {
+        bioKeys += std::format("{}{} {}", bioKeys.empty() ? "" : ", ", bio::Name(bio::FromIndex(g)), keys[static_cast<std::size_t>(g)]);
+    }
+    std::string const bioText = b.on ? std::format("; biotics by gesture ({}; {})", bioKeys,
+                                           b.requireTrigger ? "the motions with the left trigger held" : "no trigger needed")
                                      : std::string("; no Biotics tile (biotics = 0)");
     if (std::string const text = Describe(s) + lockText + bioText; text != gSettingsText) {
         gSettingsText = text;
@@ -1595,7 +1604,8 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
     gLockWhy = "ready (biotics by gesture)";
     // The power the lock aims for: the push's, else the lift's or the pull's (one that aims).
     Power const* targeted = nullptr;
-    for (bio::Gesture const g : {bio::Gesture::Push, bio::Gesture::Lift, bio::Gesture::Pull, bio::Gesture::Slam}) {
+    for (bio::Gesture const g : {bio::Gesture::Push, bio::Gesture::Lift, bio::Gesture::Pull, bio::Gesture::Slam, bio::Gesture::FistPush,
+             bio::Gesture::FistLift, bio::Gesture::FistPull, bio::Gesture::FistSlam}) {
         auto const& p = gBioPowers[static_cast<std::size_t>(bio::Index(g))];
         if (targeted == nullptr && p && p->info->aim != pw::Aim::None) targeted = &*p;
     }
@@ -1643,12 +1653,10 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
         gPlace = raised ? Land(pawn, origin, direction, s.rangeM * upm) : Land(pawn, eye, gaze, s.rangeM * upm);
     }
 
-    // The push: StepPush as for any equipped power (an open hand: no grip for 0.4 s before).
+    // The push: StepPush as for any equipped power. The grip doesn't stop it here: the core tells the open push from the
+    // fist's punch by the grip through the motion, and both need the trigger.
     bool pushed = pushAsked;
-    if (controllers.active && controllers.left.squeeze > 0.5f) {
-        gGripAt = gClock;
-    }
-    if (hand && gClock - gGripAt >= 0.4) {
+    if (hand) {
         XrVector3f const along = RotateXr(controllers.left.aim.orientation, {0.0f, 0.0f, -1.0f});
         pushed = pw::StepPush(gPush, gClock, controllers.left.aim.position, along, s, raised) || pushed;
     }
@@ -1709,7 +1717,7 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
         shownHand.glow = shown.glow;
         shownHand.flare = shown.flare;
         shownHand.ring = shown.ring;
-        for (int i = 0; i < bio::kRingMax && i < 5; ++i) {
+        for (int i = 0; i < bio::kRingMax && i < 9; ++i) {  // power_vfx::BioticHand's nine
             shownHand.fill[i] = shown.fill[static_cast<std::size_t>(i)];
             shownHand.ready[i] = shown.ready[static_cast<std::size_t>(i)];
         }
@@ -1738,7 +1746,8 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
         std::size_t const g = static_cast<std::size_t>(bio::Index(fired));
         auto const& slot = gBioPowers[g];
         bool const shieldCast = fired == bio::Gesture::Shield;
-        bool const loud = fired == bio::Gesture::Push || shieldCast;  // a stray lift or pull never buzzes for nothing
+        // A stray lift, pull or slam never buzzes for nothing; a push, a punch and the shield do.
+        bool const loud = fired == bio::Gesture::Push || fired == bio::Gesture::FistPush || shieldCast;
         auto refuse = [&](std::string const& why, std::string const& shown) {
             ++gBioRefused[g];
             gBioLast = std::format("{}: {}", bio::Name(fired), why);
@@ -2801,7 +2810,8 @@ void LogStats() {
               "{} casts, {} refused; last: {}", gWhy, gOpened, gEquips, gCancels, gPicks, gEquipped.empty() ? "none" : gEquipped, gLockWhy,
         gLocks, gPushes, gCastCount, gRefused, gLastCast);
     if (gBioSettings.on) {
-        log::Info("power wheel: biotics by gesture {}: {}; casts (lift push pull shield slam) {}, refused {}; last: {}",
+        log::Info("power wheel: biotics by gesture {}: {}; casts (lift push pull shield slam, fist lift push pull slam) {}, refused {}; "
+                  "last: {}",
             gBiotics ? "equipped" : "not equipped", DescribeBiotics(gBioPowers), JoinCounts(gBioCasts, " "), JoinCounts(gBioRefused, " "),
             gBioLast);
     }

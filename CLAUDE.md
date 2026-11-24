@@ -1768,7 +1768,8 @@ switching frameworks.
   by gesture** (research/88, every game, on by default: `[PowerWheel] biotics`): one Biotics tile replaces the biotic powers the
   gestures cast; equipped, with the left trigger held and the hand off the gun (the focus; on the foregrip the trigger stays the
   weapon wheel's), the lift (low, palm up, raised), push, pull (arm out, yanked in) and slam (high, palm down, brought down) cast
-  them, and the hand on the chest with the grip the shield (`core/vr/BioticGestures`, `TickBiotics`, `Coach::Biotics` card);
+  them, the same with a fist too the fist layer (`bioticFist*`: Warp, Stasis, Charge, Reave, Nova, Shockwave by game), and without
+  the trigger the hand on the chest with the grip the shield (`core/vr/BioticGestures`, `TickBiotics`, `Coach::Biotics` card);
   `bioticLift`/`Push`/`Pull`/`Shield`/`Slam = auto | none | <label>` (ME1 Lift, Throw, Singularity, Barrier; the sequels
   Singularity, Throw, Pull, Barrier, Slam); `mevr powerwheel biotics`, `biotic <gesture>`. **The hand glows with the focus, the
   wrist's ring is the timer** (the owner, 2026-11-23; research/88 section 8): an ember while the powers cool, full when ready, a

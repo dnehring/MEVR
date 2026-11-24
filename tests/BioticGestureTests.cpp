@@ -109,12 +109,13 @@ void TestLift() {
         r.Move({-0.2f, 1.5f, -0.3f}, {-0.2f, 1.8f, -0.3f}, kPalmUp, 0.2);
         CHECK(r.fired.empty());
     }
-    // A fist: nothing (the grip is a grenade's or the shield's).
+    // A fist: no lift, the fist layer's lift.
     {
         Run r;
         for (int i = 0; i < 20; ++i) r.Tick({-0.2f, 1.2f, -0.3f}, kPalmUp, 0.8f);
         for (int i = 1; i <= 18; ++i) r.Tick({-0.2f, 1.2f + 0.3f * static_cast<float>(i) / 18.0f, -0.3f}, kPalmUp, 0.8f);
         CHECK(r.Count(bio::Gesture::Lift) == 0);
+        CHECK(r.Count(bio::Gesture::FistLift) == 1);
     }
     // Two lifts need the hand to slow between them, and the cooldown.
     {
@@ -265,6 +266,85 @@ void TestSlam() {
     }
 }
 
+// Moves a fist (the grip held) in a straight line.
+void MoveFist(Run& r, XrVector3f from, XrVector3f to, XrQuaternionf palm, double seconds, bool gripFree = true) {
+    int const n = std::max(1, static_cast<int>(seconds / kTick));
+    for (int i = 1; i <= n; ++i) {
+        float const k = static_cast<float>(i) / static_cast<float>(n);
+        r.Tick({from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k, from.z + (to.z - from.z) * k}, palm, 0.9f, false, gripFree);
+    }
+}
+void HoldFist(Run& r, XrVector3f at, XrQuaternionf palm, double seconds, bool gripFree = true) {
+    for (double t = 0.0; t < seconds; t += kTick) r.Tick(at, palm, 0.9f, false, gripFree);
+}
+
+void TestFist() {
+    // The fist punch: the push with the grip held.
+    {
+        Run r;
+        HoldFist(r, {-0.15f, 1.4f, -0.4f}, kPalmSide, 0.2);
+        r.Tick({-0.15f, 1.4f, -0.5f}, kPalmSide, 0.9f, true);
+        CHECK(r.Count(bio::Gesture::FistPush) == 1);
+        CHECK(r.Count(bio::Gesture::Push) == 0);
+    }
+    // The fist yank.
+    {
+        Run r;
+        HoldFist(r, {-0.15f, 1.4f, -0.5f}, kPalmSide, 0.2);
+        MoveFist(r, {-0.15f, 1.4f, -0.5f}, {-0.15f, 1.4f, -0.15f}, kPalmSide, 0.15);
+        CHECK(r.Count(bio::Gesture::FistPull) == 1);
+        CHECK(r.Count(bio::Gesture::Pull) == 0);
+    }
+    // The fist slam, the palm sideways (a hammer fist): no palm rule for a fist.
+    {
+        Run r;
+        HoldFist(r, {-0.2f, 1.7f, -0.35f}, kPalmSide, 0.2);
+        MoveFist(r, {-0.2f, 1.7f, -0.35f}, {-0.2f, 1.2f, -0.35f}, kPalmSide, 0.25);
+        CHECK(r.Count(bio::Gesture::FistSlam) == 1);
+        CHECK(r.fired.size() == 1);
+    }
+    // The open hand with the palm sideways, the same motion: no slam (the open slam needs the palm down).
+    {
+        Run r;
+        r.Hold({-0.2f, 1.7f, -0.35f}, kPalmSide, 0.2);
+        r.Move({-0.2f, 1.7f, -0.35f}, {-0.2f, 1.2f, -0.35f}, kPalmSide, 0.25);
+        CHECK(r.fired.empty());
+    }
+    // The grip closed midway through a lift: neither layer.
+    {
+        Run r;
+        r.Hold({-0.2f, 1.2f, -0.3f}, kPalmUp, 0.2);
+        r.Move({-0.2f, 1.2f, -0.3f}, {-0.2f, 1.3f, -0.3f}, kPalmUp, 0.07);
+        MoveFist(r, {-0.2f, 1.3f, -0.3f}, {-0.2f, 1.5f, -0.3f}, kPalmUp, 0.13);
+        CHECK(r.fired.empty());
+    }
+    // A fist whose squeeze something else took (ME1's grenade, the foregrip): nothing.
+    {
+        Run r;
+        HoldFist(r, {-0.2f, 1.7f, -0.35f}, kPalmSide, 0.2, false);
+        MoveFist(r, {-0.2f, 1.7f, -0.35f}, {-0.2f, 1.2f, -0.35f}, kPalmSide, 0.25, false);
+        CHECK(r.fired.empty());
+    }
+    // With the trigger held, a squeeze on the chest makes a fist: no shield.
+    {
+        Run r;
+        XrVector3f const chest = bio::ShieldCentre(kHead, r.settings);
+        r.Hold(chest, kPalmSide, 0.1);
+        r.Hold(chest, kPalmSide, 0.2, 0.9f);
+        CHECK(r.Count(bio::Gesture::Shield) == 0);
+    }
+    // Without the trigger a fist motion casts nothing.
+    {
+        Run r;
+        r.focus = false;
+        HoldFist(r, {-0.2f, 1.7f, -0.35f}, kPalmSide, 0.2);
+        MoveFist(r, {-0.2f, 1.7f, -0.35f}, {-0.2f, 1.2f, -0.35f}, kPalmSide, 0.25);
+        CHECK(r.fired.empty());
+    }
+    CHECK(bio::IsFist(bio::Gesture::FistPull) && !bio::IsFist(bio::Gesture::Pull));
+    CHECK(bio::Fisted(bio::Gesture::Slam) == bio::Gesture::FistSlam && bio::Fisted(bio::Gesture::Shield) == bio::Gesture::Shield);
+}
+
 void TestShield() {
     bio::Settings const s;
     XrVector3f const chest = bio::ShieldCentre(kHead, s);
@@ -273,6 +353,7 @@ void TestShield() {
     // On the chest, the grip squeezed: the shield.
     {
         Run r;
+        r.focus = false;  // the shield is made without the trigger
         bio::Step const entered = r.Tick(chest, kPalmSide);
         CHECK(entered.shieldEntered);
         r.Hold(chest, kPalmSide, 0.1);
@@ -282,6 +363,7 @@ void TestShield() {
     // The grip squeezed away from the chest: nothing.
     {
         Run r;
+        r.focus = false;  // the shield is made without the trigger
         r.Hold({-0.3f, 1.2f, -0.4f}, kPalmSide, 0.1);
         r.Hold({-0.3f, 1.2f, -0.4f}, kPalmSide, 0.1, 0.9f);
         CHECK(r.fired.empty());
@@ -289,6 +371,7 @@ void TestShield() {
     // A tap of the chest, then the grip 0.3 s later on the way out: the shield; 1 s later: nothing.
     {
         Run r;
+        r.focus = false;  // the shield is made without the trigger
         r.Hold(chest, kPalmSide, 0.1);
         r.Hold({-0.3f, 1.2f, -0.4f}, kPalmSide, 0.3);
         r.Hold({-0.3f, 1.2f, -0.4f}, kPalmSide, 0.1, 0.9f);
@@ -296,6 +379,7 @@ void TestShield() {
     }
     {
         Run r;
+        r.focus = false;  // the shield is made without the trigger
         r.Hold(chest, kPalmSide, 0.1);
         r.Hold({-0.3f, 1.2f, -0.4f}, kPalmSide, 1.0);
         r.Hold({-0.3f, 1.2f, -0.4f}, kPalmSide, 0.1, 0.9f);
@@ -304,6 +388,7 @@ void TestShield() {
     // A squeeze something else took (ME1's grenade at the left chest): no shield.
     {
         Run r;
+        r.focus = false;  // the shield is made without the trigger
         r.Hold(chest, kPalmSide, 0.1);
         for (int i = 0; i < 10; ++i) r.Tick(chest, kPalmSide, 0.9f, false, false);
         CHECK(r.fired.empty());
@@ -311,6 +396,7 @@ void TestShield() {
     // The grip already closed as the hand arrives: only a new squeeze counts.
     {
         Run r;
+        r.focus = false;  // the shield is made without the trigger
         r.Hold({-0.3f, 1.2f, -0.4f}, kPalmSide, 0.1, 0.9f);
         r.Hold(chest, kPalmSide, 0.2, 0.9f);
         CHECK(r.fired.empty());
@@ -321,8 +407,10 @@ void TestShield() {
     // The cooldown: a push 0.3 s after a shield is held back.
     {
         Run r;
+        r.focus = false;  // the shield is made without the trigger
         r.Hold(chest, kPalmSide, 0.1);
         r.Hold(chest, kPalmSide, 0.1, 0.9f);
+        r.focus = true;
         r.Hold({-0.15f, 1.4f, -0.5f}, kPalmSide, 0.2);
         r.Tick({-0.15f, 1.4f, -0.55f}, kPalmSide, 0.0f, true);
         CHECK(r.Count(bio::Gesture::Shield) == 1);
@@ -346,7 +434,7 @@ void TestTracking() {
 void TestAssignment() {
     using bio::Game;
     using bio::Gesture;
-    std::array<std::string, bio::kGestures> const automatic{"auto", "auto", "auto", "auto", "auto"};
+    std::array<std::string, bio::kGestures> const automatic{"auto", "auto", "auto", "auto", "auto", "auto", "auto", "auto", "auto"};
     // ME1: Lift, Throw, Barrier; no Pull, so Singularity takes the pull; no Slam.
     {
         std::vector<std::string> const roster{"TK_Throw", "TK_Lift", "KF_Barrier", "SD_Warp", "SD_Singularity"};
@@ -366,7 +454,7 @@ void TestAssignment() {
     // ME1 with Singularity given to the lift by hand: the pull doesn't take it again ("if not already assigned").
     {
         std::vector<std::string> const roster{"TK_Throw", "TK_Lift", "SD_Singularity"};
-        std::array<std::string, bio::kGestures> const settings{"SD_Singularity", "auto", "auto", "auto", "auto"};
+        std::array<std::string, bio::kGestures> const settings{"SD_Singularity", "auto", "auto", "auto", "auto", "auto", "auto", "auto", "auto"};
         auto const a = bio::ResolveAll(settings, Game::LE1, roster);
         CHECK(a.index[0] == 2);
         CHECK(a.index[2] == -1);
@@ -390,7 +478,7 @@ void TestAssignment() {
     // An explicit label wins over auto (and auto doesn't take it twice); none is none; case doesn't matter.
     {
         std::vector<std::string> const roster{"Throw", "Pull", "Singularity", "Barrier", "Warp"};
-        std::array<std::string, bio::kGestures> const settings{"auto", "warp", "Singularity", "none", "auto"};
+        std::array<std::string, bio::kGestures> const settings{"auto", "warp", "Singularity", "none", "auto", "auto", "auto", "auto", "auto"};
         auto const a = bio::ResolveAll(settings, Game::LE2, roster);
         CHECK(a.index[0] == -1);  // Singularity went to the pull
         CHECK(a.index[1] == 4);
@@ -405,6 +493,39 @@ void TestAssignment() {
     }
     CHECK(bio::Index(Gesture::Shield) == 3 && bio::FromIndex(3) == Gesture::Shield);
     CHECK(bio::Index(Gesture::Slam) == 4 && bio::FromIndex(4) == Gesture::Slam);
+    CHECK(bio::Index(Gesture::FistSlam) == 8 && bio::FromIndex(8) == Gesture::FistSlam);
+    CHECK(std::string(bio::Key(Gesture::FistPush)) == "bioticFistPush");
+    // The fist layer. ME1's Adept: Warp on the fist punch, Stasis on the fist lift.
+    {
+        std::vector<std::string> const roster{"TK_Throw", "TK_Lift", "SD_Warp", "SD_Singularity", "KF_Stasis", "KF_Barrier"};
+        auto const a = bio::ResolveAll(automatic, Game::LE1, roster);
+        CHECK(a.index[bio::Index(Gesture::FistPush)] == 2);
+        CHECK(a.index[bio::Index(Gesture::FistLift)] == 4);
+        CHECK(a.index[bio::Index(Gesture::FistPull)] == -1);
+        CHECK(a.index[bio::Index(Gesture::FistSlam)] == -1);
+    }
+    // ME3's Vanguard: Charge on the punch, Nova on the fist slam, so Shockwave on the fist lift.
+    {
+        std::vector<std::string> const roster{"Pull", "Shockwave", "BioticCharge", "Nova"};
+        auto const a = bio::ResolveAll(automatic, Game::LE3, roster);
+        CHECK(a.index[bio::Index(Gesture::Pull)] == 0);
+        CHECK(a.index[bio::Index(Gesture::FistPush)] == 2);
+        CHECK(a.index[bio::Index(Gesture::FistSlam)] == 3);
+        CHECK(a.index[bio::Index(Gesture::FistLift)] == 1);
+    }
+    // ME2's Vanguard: no Nova, so Shockwave slams.
+    {
+        std::vector<std::string> const roster{"Pull", "SFXPower_Shockwave", "SFXPower_BioticCharge"};
+        auto const a = bio::ResolveAll(automatic, Game::LE2, roster);
+        CHECK(a.index[bio::Index(Gesture::FistSlam)] == 1);
+        CHECK(a.index[bio::Index(Gesture::FistLift)] == -1);
+        CHECK(a.index[bio::Index(Gesture::FistPush)] == 2);
+    }
+    // ME3: Dark Channel on the fist yank; Reave first when both.
+    {
+        std::vector<std::string> const roster{"DarkChannel", "Reave"};
+        CHECK(bio::ResolveAll(automatic, Game::LE3, roster).index[bio::Index(Gesture::FistPull)] == 1);
+    }
     CHECK(std::string(bio::Key(Gesture::Pull)) == "bioticPull");
 }
 
@@ -417,6 +538,7 @@ void TestLook() {
         if (!pull) {
             s[2] = {};  // ME1: no pull here, and no slam
             s[4] = {};
+            for (int g = 5; g < bio::kGestures; ++g) s[static_cast<std::size_t>(g)] = {};  // nor the fist layer's
         }
         return s;
     };
@@ -496,6 +618,7 @@ int RunBioticGestureTests() {
     TestPull();
     TestFocus();
     TestSlam();
+    TestFist();
     TestShield();
     TestTracking();
     TestAssignment();

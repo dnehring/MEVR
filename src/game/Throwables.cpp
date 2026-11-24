@@ -18,6 +18,7 @@
 #include "game/Holsters.hpp"
 #include "game/Melee.hpp"
 #include "game/Player.hpp"
+#include "game/PowerWheel.hpp"
 #include "game/SupportGrip.hpp"
 #include "game/ViewAnchor.hpp"
 #include "ue3/Handles.hpp"
@@ -929,6 +930,13 @@ void Claim(Link const& link) {
         }
         bool const allowed = h == kLeft ? settings.leftHand : settings.rightHand;
         if (!fresh[h] || !gEnabled || !gActive || !gFrameValid || !allowed || gMachine.Holder() >= 0 || !hands[h]->gripValid) {
+            continue;
+        }
+        if (h == kLeft && power_wheel::OwnsLeftHand()) {
+            // The power wheel has the left hand: open, or its biotics' focus (the left trigger held with Biotics equipped,
+            // research/88): this squeeze makes a fist for the fist layer, never a grenade.
+            log::Info("throwables: a left squeeze at the grenade slot while the power wheel has the left hand (the biotics' focus): "
+                      "a fist, no grenade");
             continue;
         }
         double const margin = gMachine.InSlot(h) ? 0.05 : 0.0;

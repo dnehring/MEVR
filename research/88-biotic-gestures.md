@@ -13,6 +13,9 @@ hand off the gun, "otherwise the risk of a miscast is high"; on by default; a ba
 the squad's weapon wheel: the foregrip routes it "for now", and the squad's weapon changes and power use need a better
 design.
 
+Then, for the biotics no gesture had: "A fist layer" (section 9): the same four motions with the grip closed cast a second
+set.
+
 Status: built in all three games' mod and host, unit-tested, **on by default** (`[PowerWheel] biotics = 1`; an earlier
 file's `0` moves to 1 once). Not yet run in a game or the headset.
 
@@ -119,6 +122,10 @@ of its list the player has learned and no other gesture took (`vr::biotics::Reso
 | Slam | nothing (ME1 has no Slam) | `Slam` | `Slam` |
 | Shield | `KF_Barrier` | `Barrier` | `Barrier` |
 
+The fist layer's gestures (`bioticFistLift`, `bioticFistPush`, `bioticFistPull`, `bioticFistSlam`) and their defaults are
+section 9. `auto` fills the gestures in `vr::biotics::kResolveOrder` (the open hand's, then the fist's, the fist slam before
+the fist lift).
+
 Singularity on the sequels' lift follows ME1's pull's rule (the gesture with no power of its own; it lifts what it holds):
 the owner's yes is still wanted (section 7).
 
@@ -156,13 +163,13 @@ the owner's yes is still wanted (section 7).
 | The pull's hand | "most of these gestures need to likely need unequipped left hand and trigger otherwise the risk of a miscast is high" | the trigger as the focus for every motion, the hand off the gun |
 | On by default | "on by default" | `biotics = 1`, an earlier 0 moved once |
 | A how-to | "we should have a basic tutorial/how-to for this" | the Biotics card, the guide's row |
+| The other biotics (option C of three: keep their tiles, a gesture each, a fist layer) | "A fist layer" | section 9 |
 | The trigger against the squad's weapon wheel | the foregrip routes it, "for now ... but we likely need to design a better system for squad weapon change. Same with squad power use." | built; section 7 |
 
 ## 7. Still open
 
-1. **The other biotics** (Warp, Stasis, Shockwave, Charge, Reave, Dominate, Nova, Dark Channel, Flare, and Singularity
-   where it isn't assigned) keep their own tiles beside Biotics; equipping one leaves the gesture mode. Whether they get
-   gestures of their own: the owner asked to talk it through (2026-11-23).
+1. **The fist layer's defaults** (section 9): ours, from the powers' attack shapes; a yes wanted. Biotics still without a
+   gesture (Lift Grenade, a second of a kind: a Vanguard's bonus Warp) keep their tiles.
 2. **Singularity on the sequels' lift** (by ME1's pull's rule): a yes wanted.
 3. **Changing the squad's weapons and using their powers** need a design of their own (the owner, 2026-11-23): with
    Biotics equipped the weapon wheel is reached only from the gun's foregrip.
@@ -207,3 +214,41 @@ weapon wheel).
    9.12's narrowing of its eye copies.
 5. **Where it draws:** ME2 today; ME1 and ME3 once their renderers call `MevrSeams::EyeEffects` (section 9.12 of research/86,
    in progress the same day).
+
+## 9. The fist layer (2026-11-23)
+
+The owner chose it of three ways for the biotics no gesture had (keep their tiles; a new gesture each, e.g. a twist for Warp;
+a fist layer): **the same four motions made with the grip closed too** cast a second set. Nothing new to learn, and the
+grip tells the layers apart: the core (`core/vr/BioticGestures`) reads the hand's shape through each motion's window
+(`Sample::grip`): open (grip under 0.3 where the window starts and now) is the open hand's gesture, a fist (over 0.6 at
+both, the squeeze ours to read: `gripFree`) the fist layer's, a grip closed or opened midway neither. A fist has no palm
+rule (a hammer fist's palm faces sideways): the fist lift is any fast rise from low, the fist slam any fast drop from high,
+both with the trigger and the grip held. The fist push is StepPush's push with the grip held (the 0.4 s after a squeeze no
+longer stops the push in the Biotics mode: the core tells them apart).
+
+| Gesture | Key | ME1 | ME2 | ME3 | Why |
+| --- | --- | --- | --- | --- | --- |
+| Fist punch (the push) | `bioticFistPush` | `SD_Warp` | `BioticCharge`/`Charge`, else `Warp`, else `Flare` | the same | a punch at them: you charge in, or throw a bolt |
+| Fist yank (the pull) | `bioticFistPull` | nothing | `Reave`, else `Dominate` | `Reave`, else `DarkChannel`, else `Dominate` | grab and drain or seize them |
+| Fist slam | `bioticFistSlam` | nothing | `Shockwave` | `Nova`, else `Shockwave` | a fist into the ground: the blast around you, or the wave ahead |
+| Fist lift | `bioticFistLift` | `KF_Stasis` | `Stasis`, else `Shockwave` | the same | hold them up: frozen, or lifted by the wave's columns |
+
+Worked: ME1's Adept gets Warp on the punch and Stasis on the fist lift (Singularity is the pull's); ME3's Vanguard Charge on
+the punch, Nova on the fist slam and so Shockwave on the fist lift; ME2's Vanguard, without Nova, Shockwave on the fist slam
+(`tests/BioticGestureTests.cpp` `TestAssignment`). Labels the games use that we haven't seen in a roster yet (ME2's Charge's
+base name, ME3's `DarkChannel`, `Nova`, `Flare`) are [verify]: `mevr powerwheel roster` on a save with them; an explicit
+`bioticFist* = <label>` works meanwhile.
+
+**The shield and the fist.** With the trigger held a squeeze makes a fist, never the shield (`Settings::requireTrigger` and
+`Input::focus`): the shield is made without the trigger. **ME1's grenade:** a left squeeze while the power wheel has the
+left hand (open, or the biotics' focus: `power_wheel::OwnsLeftHand`) takes no grenade (`throwables::Claim`, logged
+`a fist, no grenade`), so a fist made at the chest with the trigger held is the fist layer's.
+
+**The card.** With any fist gesture assigned the Biotics card lists two columns, OPEN HAND and FIST (GRIP TOO), each
+gesture's name and power; its header says how the gesture being drawn is made; the fist's drawings show a closed hand and
+"TRIGGER + GRIP". `View::coachBiotics` grew to nine (host and mod deploy together). Offline: `mevr-power-wheel-preview`'s
+`coach-biotics-le1-<n>.png` (ME1 Adept), `-le3-` (ME3 Vanguard), `-le2-` (no fists: one column).
+
+Checked: `RunBioticGestureTests` (the fist punch, yank and slam, the open hand's slam refused with the palm sideways, a grip
+closed midway, a squeeze something else took, the chest with the trigger held, no trigger; the assignments above), the
+builds, ctest. Not checked: anything in a game or the headset.

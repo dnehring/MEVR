@@ -515,11 +515,30 @@ void DrawGesture(ImDrawList* dl, pw::Coach coach, ImVec2 c, float time, float al
 }
 
 // ---- The Biotics card (research/88): the gestures in turn, the list of them with this save's powers -----------------------
-// The order is vr::biotics' (lift, push, pull, shield, slam); the words are the card's own (the host doesn't link the core).
-constexpr std::array<char const*, pw::kCoachGestures> kBioticNames{"LIFT", "PUSH", "PULL", "SHIELD", "SLAM"};
+// The order is vr::biotics' (lift, push, pull, shield, slam, then the fist layer's lift, push, pull, slam); the words are the
+// card's own (the host doesn't link the core).
+constexpr std::array<char const*, pw::kCoachGestures> kBioticNames{"LIFT", "PUSH", "PULL", "SHIELD", "SLAM", "LIFT", "PUNCH", "YANK",
+    "SLAM"};
 constexpr std::array<char const*, pw::kCoachGestures> kBioticHow{"palm up, low: raise it fast", "push your hand toward them",
-    "arm out: yank it back to you", "hand on your chest: squeeze the grip", "palm down, high: bring it down fast"};
+    "arm out: yank it back to you", "hand on your chest: squeeze the grip", "palm down, high: bring it down fast",
+    "a fist, low: raise it fast", "a fist: punch toward them", "a fist, arm out: yank it back to you",
+    "a fist, high: bring it down fast"};
 constexpr float kBioticLoopS = 2.2f;
+
+bool BioticFist(int gesture) {
+    return gesture >= 5;
+}
+// The open hand's motion a fist gesture repeats (lift 0, push 1, pull 2, slam 4).
+int BioticMotion(int gesture) {
+    switch (gesture) {
+    case 5: return 0;
+    case 6: return 1;
+    case 7: return 2;
+    case 8: return 4;
+    default: break;
+    }
+    return gesture;
+}
 
 // A target hit by the gesture: a diamond (an enemy's chest marker) that the gesture moves.
 void Diamond(ImDrawList* dl, ImVec2 c, float r, ImU32 colour, float thickness) {
@@ -527,8 +546,18 @@ void Diamond(ImDrawList* dl, ImVec2 c, float r, ImU32 colour, float thickness) {
     dl->AddPolyline(d.data(), 4, colour, ImDrawFlags_Closed, thickness);
 }
 
+// A closed hand at `c`, `s` as HandOutline's: the fist's block and its knuckles' lines.
+void FistOutline(ImDrawList* dl, ImVec2 c, float s, ImU32 line, float thickness) {
+    float const w = 34.0f * s / 0.40f * 0.5f;
+    dl->AddRect({c.x - w, c.y - w * 0.8f}, {c.x + w, c.y + w * 0.9f}, line, 7.0f * s / 0.40f, 0, thickness);
+    for (int k = 1; k <= 3; ++k) {
+        float const x = c.x - w + 2.0f * w * static_cast<float>(k) / 4.0f;
+        dl->AddLine({x, c.y - w * 0.8f}, {x, c.y - w * 0.2f}, line, thickness * 0.7f);
+    }
+}
+
 // One gesture of the Biotics card, looping every kBioticLoopS in the box at `c`; `trigger`: the motion needs the left trigger
-// (a small "TRIGGER" lamp lights while it's held in the drawing).
+// (a small "TRIGGER" lamp lights while it's held in the drawing; "TRIGGER + GRIP" for the fist layer).
 void DrawBioticGesture(ImDrawList* dl, Fonts const& fonts, int gesture, ImVec2 c, float time, float alpha, bool trigger) {
     float const t = std::fmod(std::max(time, 0.0f), kBioticLoopS) / kBioticLoopS;
     ImU32 const line = WithAlpha(Rgba(226, 244, 250), alpha);
@@ -539,39 +568,48 @@ void DrawBioticGesture(ImDrawList* dl, Fonts const& fonts, int gesture, ImVec2 c
     float const move = ease((t - 0.30f) / 0.25f);  // 0.30..0.55: the motion
     bool const cast = t > 0.55f && t < 0.85f;
     float const castK = std::clamp((t - 0.55f) / 0.30f, 0.0f, 1.0f);
-    bool const motion = gesture != 3;
-    if (trigger && motion && fonts.body != nullptr) {
+    bool const fist = BioticFist(gesture);
+    int const motion = BioticMotion(gesture);
+    auto hand = [&](ImVec2 at, float size) {
+        if (fist) {
+            FistOutline(dl, at, size, line, thick);
+        } else {
+            HandOutline(dl, at, size, line, thick);
+        }
+    };
+    if (motion != 3 && fonts.body != nullptr && (trigger || fist)) {
         bool const held = t > 0.12f && t < 0.62f;
-        dl->AddText(fonts.body, 16.0f, {c.x - 84.0f, c.y - 86.0f}, held ? cyan : WithAlpha(omni, 0.55f), held ? "TRIGGER HELD" : "TRIGGER");
+        char const* const lamp = fist ? (trigger ? "TRIGGER + GRIP" : "GRIP") : "TRIGGER";
+        dl->AddText(fonts.body, 16.0f, {c.x - 84.0f, c.y - 86.0f}, held ? cyan : WithAlpha(omni, 0.55f), lamp);
     }
-    switch (gesture) {
-    case 0: {  // lift: palm up low, raised; the target rises
+    switch (motion) {
+    case 0: {  // lift: palm up (or a fist) low, raised; the target rises
         ImVec2 const low{c.x - 30.0f, c.y + 58.0f};
         ImVec2 const high{c.x - 30.0f, c.y - 22.0f};
         ImVec2 const palm = Lerp(low, high, move);
-        HandOutline(dl, palm, 0.40f, line, thick);
-        dl->AddLine({palm.x - 22.0f, palm.y - 30.0f}, {palm.x + 22.0f, palm.y - 30.0f}, cyan, 2.0f);  // the palm's face, up
+        hand(palm, 0.40f);
+        if (!fist) dl->AddLine({palm.x - 22.0f, palm.y - 30.0f}, {palm.x + 22.0f, palm.y - 30.0f}, cyan, 2.0f);  // the palm's face, up
         if (t < 0.55f) Arrow(dl, {c.x + 6.0f, c.y + 50.0f}, {c.x + 6.0f, c.y + 6.0f}, omni, 2.0f);
         ImVec2 const mark{c.x + 46.0f, c.y + 34.0f - 56.0f * move};
         Diamond(dl, mark, 12.0f, cast ? cyan : omni, 2.4f);
         dl->AddLine({c.x + 26.0f, c.y + 52.0f}, {c.x + 66.0f, c.y + 52.0f}, WithAlpha(omni, 0.5f), 1.6f);  // the floor it left
         break;
     }
-    case 1: {  // push: the hand pushed toward the target
+    case 1: {  // push (or a punch): the hand toward the target
         ImVec2 const mark{c.x + 50.0f, c.y - 30.0f};
         ImVec2 const handIn{c.x - 36.0f, c.y + 30.0f};
         ImVec2 const handOut{c.x + 10.0f, c.y - 6.0f};
         ImVec2 const palm = Lerp(handIn, handOut, move);
-        HandOutline(dl, palm, 0.50f - 0.14f * move, line, thick);
+        hand(palm, 0.50f - 0.14f * move);
         if (t < 0.55f) Arrow(dl, {handIn.x + 30.0f, handIn.y + 30.0f}, {handOut.x + 20.0f, handOut.y + 24.0f}, omni, 2.0f);
         Diamond(dl, {mark.x + 18.0f * castK, mark.y - 10.0f * castK}, 12.0f, cast ? cyan : omni, 2.4f);
         break;
     }
-    case 2: {  // pull: the arm out, yanked back; the target comes with it
+    case 2: {  // pull (or a yank): the arm out, back in; the target comes with it
         ImVec2 const handOut{c.x + 14.0f, c.y - 8.0f};
         ImVec2 const handIn{c.x - 40.0f, c.y + 34.0f};
         ImVec2 const palm = Lerp(handOut, handIn, move);
-        HandOutline(dl, palm, 0.36f + 0.14f * move, line, thick);
+        hand(palm, 0.36f + 0.14f * move);
         if (t < 0.55f) Arrow(dl, {handOut.x + 24.0f, handOut.y + 26.0f}, {handIn.x + 30.0f, handIn.y + 30.0f}, omni, 2.0f);
         ImVec2 const mark{c.x + 58.0f - 26.0f * move, c.y - 36.0f + 14.0f * move};
         Diamond(dl, mark, 12.0f, cast ? cyan : omni, 2.4f);
@@ -583,9 +621,8 @@ void DrawBioticGesture(ImDrawList* dl, Fonts const& fonts, int gesture, ImVec2 c
         ImVec2 const start{c.x - 52.0f, c.y + 64.0f};
         ImVec2 const at{bustCentre.x + 6.0f, bustCentre.y + 16.0f};
         ImVec2 const palm = Lerp(start, at, ease(t / 0.30f));
-        bool const fist = t > 0.42f;
-        if (fist) {
-            dl->AddRect({palm.x - 16.0f, palm.y - 16.0f}, {palm.x + 16.0f, palm.y + 16.0f}, line, 7.0f, 0, thick);  // the grip closed
+        if (t > 0.42f) {
+            FistOutline(dl, palm, 0.38f, line, thick);  // the grip closed
         } else {
             HandOutline(dl, palm, 0.38f, line, thick);
         }
@@ -596,12 +633,12 @@ void DrawBioticGesture(ImDrawList* dl, Fonts const& fonts, int gesture, ImVec2 c
         }
         break;
     }
-    case 4: {  // slam: palm down, high, brought down; the target slams into the floor
+    case 4: {  // slam: palm down (or a fist), high, brought down; the target slams into the floor
         ImVec2 const high{c.x - 30.0f, c.y - 40.0f};
         ImVec2 const low{c.x - 30.0f, c.y + 48.0f};
         ImVec2 const palm = Lerp(high, low, move);
-        HandOutline(dl, palm, 0.40f, line, thick);
-        dl->AddLine({palm.x - 22.0f, palm.y + 40.0f}, {palm.x + 22.0f, palm.y + 40.0f}, cyan, 2.0f);  // the palm's face, down
+        hand(palm, 0.40f);
+        if (!fist) dl->AddLine({palm.x - 22.0f, palm.y + 40.0f}, {palm.x + 22.0f, palm.y + 40.0f}, cyan, 2.0f);  // the palm's face, down
         if (t < 0.55f) Arrow(dl, {c.x + 6.0f, c.y - 36.0f}, {c.x + 6.0f, c.y + 14.0f}, omni, 2.0f);
         float const floorY = c.y + 52.0f;
         ImVec2 const mark{c.x + 46.0f, c.y - 22.0f + (floorY - 12.0f - (c.y - 22.0f)) * move};
@@ -616,17 +653,20 @@ void DrawBioticGesture(ImDrawList* dl, Fonts const& fonts, int gesture, ImVec2 c
     default:
         break;
     }
-    if (cast && gesture != 3) {
+    if (cast && motion != 3) {
         dl->AddCircle({c.x + 46.0f, c.y - 10.0f}, 18.0f + 30.0f * castK, WithAlpha(kLightChosen, alpha * (1.0f - castK)), 32, 1.6f);
     }
 }
 
 void DrawBioticsCoach(ImDrawList* dl, Fonts const& fonts, CoachView const& view, float m, float boxRight, float alpha) {
-    // The assigned gestures, in the card's order (the motions first, the shield last).
-    std::array<int, pw::kCoachGestures> const order{0, 1, 2, 4, 3};
+    // The assigned gestures, in the card's order: the open hand's motions, the shield, then the fist's.
+    std::array<int, pw::kCoachGestures> const order{0, 1, 2, 4, 3, 5, 6, 7, 8};
     std::vector<int> shown;
+    bool anyFist = false;
     for (int const g : order) {
-        if (!view.biotics[static_cast<std::size_t>(g)].empty()) shown.push_back(g);
+        if (view.biotics[static_cast<std::size_t>(g)].empty()) continue;
+        shown.push_back(g);
+        anyFist = anyFist || BioticFist(g);
     }
     float const h = static_cast<float>(kHintHeight);
     int const current = shown.empty() ? -1 : shown[static_cast<std::size_t>(view.time / kBioticLoopS) % shown.size()];
@@ -635,27 +675,57 @@ void DrawBioticsCoach(ImDrawList* dl, Fonts const& fonts, CoachView const& view,
     dl->PopClipRect();
 
     float const x = boxRight + 26.0f;
+    float const right = static_cast<float>(kHintWidth) - m - 22.0f;
     dl->AddText(fonts.title, 34.0f, {x, m + 10.0f}, WithAlpha(Rgba(255, 157, 90), alpha), "BIOTICS");
     float const titleWidth = fonts.title->CalcTextSizeA(34.0f, FLT_MAX, 0.0f, "BIOTICS").x;
-    dl->AddText(fonts.body, 21.0f, {x + titleWidth + 14.0f, m + 20.0f}, WithAlpha(kLightChosen, alpha),
-        view.trigger ? "equipped: hold the left trigger, open hand, and" : "equipped: with your open left hand");
-    float const rowH = shown.size() > 4 ? 26.0f : 30.0f;
-    float y = m + 56.0f;
-    for (int const g : shown) {
-        bool const lit = g == current;
-        ImU32 const name = WithAlpha(lit ? kLightChosen : Rgba(255, 157, 90), alpha);
-        ImU32 const text = WithAlpha(lit ? Rgba(240, 250, 255) : Rgba(200, 214, 222), alpha);
-        float const size = rowH - 6.0f;
-        dl->AddText(fonts.title, size, {x, y}, name, kBioticNames[static_cast<std::size_t>(g)]);
-        std::string const how = std::string(kBioticHow[static_cast<std::size_t>(g)]) + (g == 3 && view.trigger ? " (no trigger)" : "");
-        dl->AddText(fonts.body, size, {x + 104.0f, y}, text, how.c_str());
-        std::string const power = view.biotics[static_cast<std::size_t>(g)];
-        float const powerWidth = fonts.body->CalcTextSizeA(size, FLT_MAX, 0.0f, power.c_str()).x;
-        dl->AddText(fonts.body, size, {static_cast<float>(kHintWidth) - m - 22.0f - powerWidth, y}, name, power.c_str());
-        y += rowH;
-    }
+    ImU32 const orange = WithAlpha(Rgba(255, 157, 90), alpha);
     if (shown.empty()) {
-        dl->AddText(fonts.body, 24.0f, {x, y}, WithAlpha(Rgba(226, 238, 244), alpha), "No biotic power of yours has a gesture.");
+        dl->AddText(fonts.body, 24.0f, {x, m + 60.0f}, WithAlpha(Rgba(226, 238, 244), alpha), "No biotic power of yours has a gesture.");
+        return;
+    }
+    if (!anyFist) {
+        // One column: each gesture with how it's made and its power.
+        dl->AddText(fonts.body, 21.0f, {x + titleWidth + 14.0f, m + 20.0f}, WithAlpha(kLightChosen, alpha),
+            view.trigger ? "equipped: hold the left trigger, open hand, and" : "equipped: with your open left hand");
+        float const rowH = shown.size() > 4 ? 26.0f : 30.0f;
+        float y = m + 56.0f;
+        for (int const g : shown) {
+            bool const lit = g == current;
+            ImU32 const name = WithAlpha(lit ? kLightChosen : Rgba(255, 157, 90), alpha);
+            ImU32 const text = WithAlpha(lit ? Rgba(240, 250, 255) : Rgba(200, 214, 222), alpha);
+            float const size = rowH - 6.0f;
+            dl->AddText(fonts.title, size, {x, y}, name, kBioticNames[static_cast<std::size_t>(g)]);
+            std::string const how = std::string(kBioticHow[static_cast<std::size_t>(g)]) + (g == 3 && view.trigger ? " (no trigger)" : "");
+            dl->AddText(fonts.body, size, {x + 104.0f, y}, text, how.c_str());
+            std::string const& power = view.biotics[static_cast<std::size_t>(g)];
+            float const powerWidth = fonts.body->CalcTextSizeA(size, FLT_MAX, 0.0f, power.c_str()).x;
+            dl->AddText(fonts.body, size, {right - powerWidth, y}, name, power.c_str());
+            y += rowH;
+        }
+        return;
+    }
+    // Two columns, the open hand's and the fist's, each gesture with its power; the header says how the one drawn is made.
+    bool const shield = current == 3;  // the shield is made without the trigger
+    std::string const header = std::string(view.trigger && !shield ? "hold the left trigger. " : "") +
+                               kBioticNames[static_cast<std::size_t>(current)] + ": " + kBioticHow[static_cast<std::size_t>(current)] +
+                               (view.trigger && shield ? " (no trigger)" : "");
+    dl->AddText(fonts.body, 20.0f, {x + titleWidth + 14.0f, m + 21.0f}, WithAlpha(kLightChosen, alpha), header.c_str());
+    float const columnW = (right - x - 24.0f) * 0.5f;
+    for (int column = 0; column < 2; ++column) {
+        float const cx = x + static_cast<float>(column) * (columnW + 24.0f);
+        dl->AddText(fonts.body, 17.0f, {cx, m + 56.0f}, WithAlpha(Rgba(150, 190, 214), alpha), column == 0 ? "OPEN HAND" : "FIST (GRIP TOO)");
+        float y = m + 78.0f;
+        for (int const g : shown) {
+            if (BioticFist(g) != (column == 1)) continue;
+            bool const lit = g == current;
+            ImU32 const name = WithAlpha(lit ? kLightChosen : Rgba(255, 157, 90), alpha);
+            dl->AddText(fonts.title, 20.0f, {cx, y}, lit ? name : orange, kBioticNames[static_cast<std::size_t>(g)]);
+            std::string const& power = view.biotics[static_cast<std::size_t>(g)];
+            float const powerWidth = fonts.body->CalcTextSizeA(20.0f, FLT_MAX, 0.0f, power.c_str()).x;
+            dl->AddText(fonts.body, 20.0f, {cx + columnW - powerWidth, y}, WithAlpha(lit ? kLightChosen : Rgba(226, 238, 244), alpha),
+                power.c_str());
+            y += 23.0f;
+        }
     }
 }
 

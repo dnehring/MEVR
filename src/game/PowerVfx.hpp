@@ -45,8 +45,8 @@ struct BioticHand {
     float glow = 0.0f;
     float flare = 0.0f;
     int ring = 0;
-    float fill[5]{};
-    bool ready[5]{};
+    float fill[9]{};  // vfx::kHandRingMax
+    bool ready[9]{};
     XrPosef grip{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};  // the left GRIP pose (tracking space)
     bool gripValid = false;
 };

@@ -133,7 +133,7 @@ struct Page {
 };
 Page PowerPage(int powerCount, int requestedPage);
 inline constexpr int kLabelBytes = 32;
-inline constexpr int kCoachGestures = 5;  // vr::biotics::kGestures (game/PowerWheel checks they agree)
+inline constexpr int kCoachGestures = 9;  // vr::biotics::kGestures (game/PowerWheel checks they agree)
 struct ViewEntry {
     char label[kLabelBytes] = {};  // UTF-8, as shown
     std::int32_t icon = 0;         // plugin/PowerIcons' Icon
@@ -183,7 +183,7 @@ struct View {
     char coachName[kLabelBytes] = {};
     SelfView self;
     // Coach::Biotics (research/88): each gesture's power on this save, "" for none, in vr::biotics' order (lift, push, pull,
-    // shield, slam). Grew 2026-11-23: host and mod deploy together.
+    // shield, slam, then the fist layer's lift, push, pull, slam). Grew 2026-11-23 (twice): host and mod deploy together.
     char coachBiotics[kCoachGestures][kLabelBytes] = {};
 };
 // Any thread: the host keeps the latest; Latest says closed when it's older than `maxAgeMs` (the mod stopped sending).

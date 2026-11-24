@@ -19,6 +19,8 @@
 //   Slam    the hand high, palm down, brought down fast (the lift's inverse);
 // and, without the trigger:
 //   Shield  the hand on the chest and the grip squeezed (a tap of the chest, then the grip).
+// The fist layer (the owner, 2026-11-23): the same four motions with the grip closed too (trigger and grip held through
+// the motion) cast a second set, FistLift, FistPush, FistPull, FistSlam (no palm rule: a fist's palm faces anywhere).
 // Which power each gesture casts is per game and assignable (ME1 has Lift and no Pull or Slam, ME2 and ME3 Pull and Slam
 // and no Lift): [PowerWheel] bioticLift / bioticPush / bioticPull / bioticShield / bioticSlam = auto | none | <label>. This
 // is the game-independent part: the detectors and the assignment. game/PowerWheel casts. Unit-tested in
@@ -28,15 +30,19 @@
 // normal, pointing out of the palm (OpenXR's grip space: "away from the palm in the left hand").
 namespace mevr::vr::biotics {
 
-enum class Gesture : std::uint8_t { None, Lift, Push, Pull, Shield, Slam };
-inline constexpr int kGestures = 5;  // Lift, Push, Pull, Shield, Slam: Index(gesture) 0..4
+enum class Gesture : std::uint8_t { None, Lift, Push, Pull, Shield, Slam, FistLift, FistPush, FistPull, FistSlam };
+// Lift, Push, Pull, Shield, Slam, FistLift, FistPush, FistPull, FistSlam: Index(gesture) 0..8.
+inline constexpr int kGestures = 9;
 int Index(Gesture gesture);          // -1 for None
 Gesture FromIndex(int index);
-char const* Name(Gesture gesture);   // "lift", "push", "pull", "shield", "slam"
+char const* Name(Gesture gesture);   // "lift", "push", "pull", "shield", "slam", "fistlift", "fistpush", "fistpull", "fistslam"
 char const* Key(Gesture gesture);    // the setting's key: "bioticLift" ...
 char const* HowTo(Gesture gesture);  // one line for the log, the console and the how-to card
 // The motions need the trigger (with Settings::requireTrigger); the shield has its own grip.
 bool NeedsFocus(Gesture gesture);
+bool IsFist(Gesture gesture);
+// The fist layer's twin of an open-hand motion (Lift -> FistLift ...); the gesture itself for the shield and None.
+Gesture Fisted(Gesture gesture);
 
 struct Settings {
     bool on = true;             // [PowerWheel] biotics: the wheel offers the Biotics tile (on by default: the owner, 2026-11-23)
@@ -62,7 +68,8 @@ struct Settings {
     // coming back is no pull, a lift's coming down no slam).
     float switchS = 0.5f;
     // Shield: the chest point under and ahead of the eyes (the self-cast chest's), the grip squeezed (past 0.6, from under
-    // 0.3) while the hand is in it or within shieldWindowS after it left.
+    // 0.3) while the hand is in it or within shieldWindowS after it left. Never with the focus held (requireTrigger): a grip
+    // squeezed with the trigger held makes a fist for the fist layer.
     float shieldBelowM = 0.28f;
     float shieldAheadM = 0.14f;
     float shieldRadiusM = 0.12f;
@@ -79,8 +86,8 @@ struct Input {
     // The left trigger is held as the biotic focus (game/PowerWheel decides who a pull belongs to when it goes down: the
     // biotics' with the hand free, the squad's weapon wheel with the hand on the gun's foregrip).
     bool focus = false;
-    // The grip is ours to read as a shield's: nothing else took this squeeze (ME1's grenade at the left chest, the gun's
-    // foregrip, the vent, the radio).
+    // The grip is ours to read (the shield's squeeze, the fist layer's fist): nothing else took this squeeze (ME1's grenade at
+    // the left chest, the gun's foregrip, the vent, the radio).
     bool gripFree = true;
     // The push, as StepPush decided it this tick (the push keeps its own detector and settings).
     bool pushFired = false;
@@ -93,12 +100,14 @@ struct Sample {
     float ahead = 0.0f;   // metres ahead of the eyes along the head's flat forward
     float palmUp = 0.0f;  // the palm's normal . up
     bool focus = false;
+    float grip = 0.0f;
+    bool gripFree = true;
 };
 
 struct State {
     std::array<Sample, 32> samples{};
     int count = 0;              // newest last, at most samples.size()
-    bool liftArmed = true;      // re-arms when the hand stops rising
+    bool liftArmed = true;      // re-arms when the hand stops rising (open or a fist)
     bool slamArmed = true;      // re-arms when the hand stops falling
     bool pullArmed = true;      // re-arms when the hand stops coming in
     double lastCast = -1e9;     // any gesture's
@@ -169,6 +178,10 @@ Look StepLook(LookState& state, LookInput const& input);
 enum class Game : std::uint8_t { LE1 = 1, LE2 = 2, LE3 = 3 };
 // The labels `auto` tries for a gesture on a game, in order: the first the player has learned wins.
 std::vector<char const*> const& AutoCandidates(Game game, Gesture gesture);
+// The order `auto` fills the gestures in: the open hand's first, then the fist's; the fist slam before the fist lift (ME3's
+// Nova takes the slam, so Shockwave, which a Vanguard also has, goes to the lift; on ME2, without Nova, Shockwave slams).
+inline constexpr std::array<Gesture, kGestures> kResolveOrder{Gesture::Push, Gesture::Pull, Gesture::Lift, Gesture::Slam,
+    Gesture::Shield, Gesture::FistPush, Gesture::FistPull, Gesture::FistSlam, Gesture::FistLift};
 
 // One gesture's assignment: `setting` is "auto", "none" or a label (any power of the player's, biotic or not). `roster` is
 // the player's learned powers' labels; `taken` the labels other gestures already took (auto never takes one twice; an
@@ -176,9 +189,9 @@ std::vector<char const*> const& AutoCandidates(Game game, Gesture gesture);
 int Resolve(std::string_view setting, Game game, Gesture gesture, std::vector<std::string> const& roster,
     std::vector<std::string> const& taken);
 
-// All five, in gesture order (Lift, Push, Pull, Shield, Slam): explicit labels first, then auto.
+// All of them, in gesture order: explicit labels first, then auto in kResolveOrder.
 struct Assignment {
-    std::array<int, kGestures> index{-1, -1, -1, -1, -1};  // into the roster
+    std::array<int, kGestures> index{-1, -1, -1, -1, -1, -1, -1, -1, -1};  // into the roster
     bool Any() const;
 };
 Assignment ResolveAll(std::array<std::string, kGestures> const& settings, Game game, std::vector<std::string> const& roster);

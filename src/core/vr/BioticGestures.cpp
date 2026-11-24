@@ -68,6 +68,10 @@ int Index(Gesture gesture) {
     case Gesture::Pull: return 2;
     case Gesture::Shield: return 3;
     case Gesture::Slam: return 4;
+    case Gesture::FistLift: return 5;
+    case Gesture::FistPush: return 6;
+    case Gesture::FistPull: return 7;
+    case Gesture::FistSlam: return 8;
     case Gesture::None: break;
     }
     return -1;
@@ -80,6 +84,10 @@ Gesture FromIndex(int index) {
     case 2: return Gesture::Pull;
     case 3: return Gesture::Shield;
     case 4: return Gesture::Slam;
+    case 5: return Gesture::FistLift;
+    case 6: return Gesture::FistPush;
+    case 7: return Gesture::FistPull;
+    case 8: return Gesture::FistSlam;
     default: break;
     }
     return Gesture::None;
@@ -92,6 +100,10 @@ char const* Name(Gesture gesture) {
     case Gesture::Pull: return "pull";
     case Gesture::Shield: return "shield";
     case Gesture::Slam: return "slam";
+    case Gesture::FistLift: return "fistlift";
+    case Gesture::FistPush: return "fistpush";
+    case Gesture::FistPull: return "fistpull";
+    case Gesture::FistSlam: return "fistslam";
     case Gesture::None: break;
     }
     return "none";
@@ -104,6 +116,10 @@ char const* Key(Gesture gesture) {
     case Gesture::Pull: return "bioticPull";
     case Gesture::Shield: return "bioticShield";
     case Gesture::Slam: return "bioticSlam";
+    case Gesture::FistLift: return "bioticFistLift";
+    case Gesture::FistPush: return "bioticFistPush";
+    case Gesture::FistPull: return "bioticFistPull";
+    case Gesture::FistSlam: return "bioticFistSlam";
     case Gesture::None: break;
     }
     return "";
@@ -116,6 +132,10 @@ char const* HowTo(Gesture gesture) {
     case Gesture::Pull: return "arm out: yank it back to you";
     case Gesture::Shield: return "hand on your chest: squeeze the grip";
     case Gesture::Slam: return "palm down, high: bring it down fast";
+    case Gesture::FistLift: return "a fist, low: raise it fast";
+    case Gesture::FistPush: return "a fist: punch toward them";
+    case Gesture::FistPull: return "a fist, arm out: yank it back to you";
+    case Gesture::FistSlam: return "a fist, high: bring it down fast";
     case Gesture::None: break;
     }
     return "";
@@ -123,6 +143,21 @@ char const* HowTo(Gesture gesture) {
 
 bool NeedsFocus(Gesture gesture) {
     return gesture != Gesture::Shield && gesture != Gesture::None;
+}
+
+bool IsFist(Gesture gesture) {
+    return gesture == Gesture::FistLift || gesture == Gesture::FistPush || gesture == Gesture::FistPull || gesture == Gesture::FistSlam;
+}
+
+Gesture Fisted(Gesture gesture) {
+    switch (gesture) {
+    case Gesture::Lift: return Gesture::FistLift;
+    case Gesture::Push: return Gesture::FistPush;
+    case Gesture::Pull: return Gesture::FistPull;
+    case Gesture::Slam: return Gesture::FistSlam;
+    default: break;
+    }
+    return gesture;
 }
 
 XrVector3f ShieldCentre(XrPosef const& head, Settings const& settings) {
@@ -156,6 +191,8 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
     now.ahead = (in.hand.position.x - in.head.position.x) * forward.x + (in.hand.position.z - in.head.position.z) * forward.z;
     now.palmUp = LeftPalmNormal(in.hand).y;
     now.focus = in.focus;
+    now.grip = in.grip;
+    now.gripFree = in.gripFree;
     if (state.count == static_cast<int>(state.samples.size())) {
         std::rotate(state.samples.begin(), state.samples.begin() + 1, state.samples.end());
         --state.count;
@@ -166,7 +203,16 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
     out.ahead = now.ahead;
     Sample const* const latest = &state.samples[static_cast<std::size_t>(state.count - 1)];
 
-    bool const open = in.grip < 0.3f;  // no fist (the trigger is the focus)
+    // The hand's shape through a motion's window: open (no grip at its start or now) is the open hand's gesture, a fist (the
+    // grip held at both, ours to read) the fist layer's; anything else (closed or opened midway) none.
+    enum class Shape { None, Open, Fist };
+    auto shape = [&](double window) {
+        Sample const* const start = At(state, in.time - window);
+        if (start == nullptr) return Shape::None;
+        if (start->grip < 0.3f && in.grip < 0.3f) return Shape::Open;
+        if (start->grip > 0.6f && in.grip > 0.6f && start->gripFree && in.gripFree) return Shape::Fist;
+        return Shape::None;
+    };
     bool const cooling = in.time - state.lastCast < s.cooldownS;
     auto switching = [&](Gesture gesture) {
         return state.last != Gesture::None && state.last != gesture && in.time - state.lastMotion < s.switchS;
@@ -211,7 +257,8 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
     bool const wasDown = state.gripDown;
     if (state.gripDown ? in.grip < 0.3f : in.grip > 0.6f) state.gripDown = !state.gripDown;
     bool const gripPressed = state.gripDown && !wasDown;
-    if (gripPressed && in.gripFree && (inShield || in.time - state.shieldLeft <= s.shieldWindowS)) {
+    bool const fistMaking = s.requireTrigger && in.focus;  // with the focus held a squeeze is a fist, never the shield
+    if (gripPressed && in.gripFree && !fistMaking && (inShield || in.time - state.shieldLeft <= s.shieldWindowS)) {
         if (cooling) {
             out.refused = Gesture::Shield;
         } else {
@@ -222,7 +269,10 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
 
     // The push (its own detector).
     bool pushArmed = true;
-    if (in.pushFired && matched(Gesture::Push, kPullWindowS, pushArmed)) return out;
+    if (in.pushFired) {
+        Shape const hand = shape(kPullWindowS);
+        if (hand != Shape::None && matched(hand == Shape::Fist ? Gesture::FistPush : Gesture::Push, kPullWindowS, pushArmed)) return out;
+    }
 
     // The pull: the arm was out, the hand comes in fast, mostly level.
     if (Sample const* const before = At(state, in.time - kPullWindowS); before != nullptr && before != latest) {
@@ -240,9 +290,10 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
         }
         float const travel = farthest - now.ahead;
         float const drop = std::abs(farthestY - now.hand.y);
-        if (state.pullArmed && open && farthest >= s.pullReachM && travel >= s.pullTravelM && speed >= s.pullSpeedMS &&
-            drop < travel) {
-            if (matched(Gesture::Pull, kPullWindowS, state.pullArmed)) return out;
+        Shape const hand = shape(kPullWindowS);
+        if (state.pullArmed && hand != Shape::None && farthest >= s.pullReachM && travel >= s.pullTravelM &&
+            speed >= s.pullSpeedMS && drop < travel) {
+            if (matched(hand == Shape::Fist ? Gesture::FistPull : Gesture::Pull, kPullWindowS, state.pullArmed)) return out;
         }
     }
 
@@ -250,23 +301,25 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
     if (Sample const* const before = At(state, in.time - kLiftWindowS); before != nullptr && before != latest) {
         double const dt = std::max(in.time - before->time, 1e-3);
         float const speed = static_cast<float>((now.hand.y - before->hand.y) / dt);  // + up
+        Shape const hand = shape(kLiftWindowS);
+        bool const fist = hand == Shape::Fist;  // a fist's palm faces anywhere: no palm rule
         float lowest = 1e9f;
         float highest = -1e9f;
         for (int i = 0; i < state.count; ++i) {
             Sample const& sample = state.samples[static_cast<std::size_t>(i)];
             if (in.time - sample.time > kLiftLowWithinS) continue;
-            if (sample.below >= s.liftLowM && sample.palmUp >= s.liftPalmUp) lowest = std::min(lowest, sample.hand.y);
-            if (sample.below <= s.slamHighM && sample.palmUp <= -s.liftPalmUp) highest = std::max(highest, sample.hand.y);
+            if (sample.below >= s.liftLowM && (fist || sample.palmUp >= s.liftPalmUp)) lowest = std::min(lowest, sample.hand.y);
+            if (sample.below <= s.slamHighM && (fist || sample.palmUp <= -s.liftPalmUp)) highest = std::max(highest, sample.hand.y);
         }
         if (!state.slamArmed && -speed < s.slamSpeedMS * 0.4f) state.slamArmed = true;
-        if (state.slamArmed && open && highest > -1e8f && highest - now.hand.y >= s.slamTravelM && -speed >= s.slamSpeedMS &&
-            now.palmUp <= -s.liftPalmUp * 0.6f) {
-            if (matched(Gesture::Slam, kLiftWindowS, state.slamArmed)) return out;
+        if (state.slamArmed && hand != Shape::None && highest > -1e8f && highest - now.hand.y >= s.slamTravelM &&
+            -speed >= s.slamSpeedMS && (fist || now.palmUp <= -s.liftPalmUp * 0.6f)) {
+            if (matched(fist ? Gesture::FistSlam : Gesture::Slam, kLiftWindowS, state.slamArmed)) return out;
         }
         if (!state.liftArmed && speed < s.liftSpeedMS * 0.4f) state.liftArmed = true;
-        if (state.liftArmed && open && lowest < 1e8f && now.hand.y - lowest >= s.liftTravelM && speed >= s.liftSpeedMS &&
-            now.palmUp >= s.liftPalmUp * 0.6f) {
-            if (matched(Gesture::Lift, kLiftWindowS, state.liftArmed)) return out;
+        if (state.liftArmed && hand != Shape::None && lowest < 1e8f && now.hand.y - lowest >= s.liftTravelM &&
+            speed >= s.liftSpeedMS && (fist || now.palmUp >= s.liftPalmUp * 0.6f)) {
+            if (matched(fist ? Gesture::FistLift : Gesture::Lift, kLiftWindowS, state.liftArmed)) return out;
         }
     }
     return out;
@@ -356,10 +409,18 @@ std::vector<char const*> const& AutoCandidates(Game game, Gesture gesture) {
     // research/88 section 3. ME1 (BIOG_2DA_Talents_X labels): Lift, Throw, Barrier, and Singularity on the pull it has no
     // power for (it draws enemies in; the owner, 2026-11-23); no Slam in ME1. ME2 and ME3: no Lift, so Singularity (it lifts
     // what it holds) takes the lift; Slam is the slam (the owner: the lift's inverse).
+    // The fist layer (research/88 section 9), by what each power does (research/86's attack shapes): the fist punch charges or
+    // throws a bolt (Biotic Charge, else Warp, else Flare); the fist yank drains or seizes (Reave, Dark Channel, Dominate); the
+    // fist slam hits the ground around or ahead (Nova, else Shockwave); the fist lift holds them up (Stasis, else Shockwave,
+    // whose columns lift what they pass). ME1 has Warp and Stasis left.
     static std::vector<char const*> const kNone;
-    static std::vector<char const*> const kLe1[kGestures] = {{"TK_Lift"}, {"TK_Throw"}, {"SD_Singularity"}, {"KF_Barrier"}, {}};
-    static std::vector<char const*> const kLe2[kGestures] = {{"Singularity"}, {"Throw"}, {"Pull"}, {"Barrier"}, {"Slam"}};
-    static std::vector<char const*> const kLe3[kGestures] = {{"Singularity"}, {"Throw"}, {"Pull"}, {"Barrier"}, {"Slam"}};
+    static std::vector<char const*> const kLe1[kGestures] = {{"TK_Lift"}, {"TK_Throw"}, {"SD_Singularity"}, {"KF_Barrier"}, {},
+        {"KF_Stasis"}, {"SD_Warp"}, {}, {}};
+    static std::vector<char const*> const kLe2[kGestures] = {{"Singularity"}, {"Throw"}, {"Pull"}, {"Barrier"}, {"Slam"},
+        {"Stasis", "Shockwave"}, {"BioticCharge", "Charge", "Warp", "Flare"}, {"Reave", "Dominate"}, {"Shockwave"}};
+    static std::vector<char const*> const kLe3[kGestures] = {{"Singularity"}, {"Throw"}, {"Pull"}, {"Barrier"}, {"Slam"},
+        {"Stasis", "Shockwave"}, {"BioticCharge", "Charge", "Warp", "Flare"}, {"Reave", "DarkChannel", "Dominate"},
+        {"Nova", "Shockwave"}};
     int const i = Index(gesture);
     if (i < 0) return kNone;
     switch (game) {
@@ -398,9 +459,10 @@ bool Assignment::Any() const {
 Assignment ResolveAll(std::array<std::string, kGestures> const& settings, Game game, std::vector<std::string> const& roster) {
     Assignment out;
     std::vector<std::string> taken;
-    // Explicit labels first, so auto never takes a power the player gave another gesture.
+    // Explicit labels first, so auto never takes a power the player gave another gesture; auto in kResolveOrder.
     for (int pass = 0; pass < 2; ++pass) {
-        for (int g = 0; g < kGestures; ++g) {
+        for (Gesture const gesture : kResolveOrder) {
+            int const g = Index(gesture);
             std::string_view const setting = settings[static_cast<std::size_t>(g)];
             bool const automatic = setting.empty() || SameLabel(setting, "auto");
             if ((pass == 0) == automatic) continue;

@@ -369,8 +369,10 @@ int main(int argc, char** argv) {
             char const* game;
             std::array<char const*, pwc::kCoachGestures> powers;
         };
-        for (Set const set : {Set{"le1", {"Lift", "Throw", "Singularity", "Barrier", ""}},
-                 Set{"le2", {"Singularity", "Throw", "Pull", "Barrier", "Slam"}}}) {
+        // ME1's Adept (Warp and Stasis on the fist layer), ME3's Vanguard (Charge, Nova, Shockwave), a sequel save without fists.
+        for (Set const set : {Set{"le1", {"Lift", "Throw", "Singularity", "Barrier", "", "Stasis", "Warp", "", ""}},
+                 Set{"le3", {"", "", "Pull", "", "", "Shockwave", "Biotic Charge", "", "Nova"}},
+                 Set{"le2", {"Singularity", "Throw", "Pull", "Barrier", "Slam", "", "", "", ""}}}) {
             int shown = 0;
             for (char const* p : set.powers) shown += *p != 0 ? 1 : 0;
             for (int k = 0; k < shown; ++k) {
