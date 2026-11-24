@@ -200,5 +200,10 @@ weapon wheel).
    Seen on ME2 (the QA tool's `tools/qa-combos/specs/le2-adept-biotics.json`, an Adept from Save 4; the run's snapshots of
    six states: the trigger let go nothing, primed and ready a full ring and the hand lit, a Throw cast at the level's drone,
    the ring refilling, ready again). The first frame with the hand cost 26 ms (its first draw's set-up), once.
+   **Seen again on main with the focus** (f8565209, session `20261123-171949-807-LE2-biotic-hand2`): the focus taken as the
+   trigger went down (`biotics: the left trigger is the focus`), the hand drawn (18 ms the first frame), a focused push's Throw at
+   the drone, the ring refilling, `biotics ready again`. One tick came 3 s after the focus with no cast before it (a power's
+   availability changing, not a cooldown ending): to watch in the headset. ME2's held test dash still draws after research/86
+   9.12's narrowing of its eye copies.
 5. **Where it draws:** ME2 today; ME1 and ME3 once their renderers call `MevrSeams::EyeEffects` (section 9.12 of research/86,
    in progress the same day).
