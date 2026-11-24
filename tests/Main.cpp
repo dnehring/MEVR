@@ -12253,6 +12253,8 @@ int RunPowerWheelTests();
 // tests/BioticGestureTests.cpp: biotics by gesture (core/vr/BioticGestures, research/88).
 int RunBioticGestureTests();
 int RunVfxDashTests();
+// tests/VfxBoltTests.cpp: the bolt kit (core/vr/VfxBolt, research/86 section 10).
+int RunVfxBoltTests();
 // tests/MetricStereoSequelTests.cpp: life-size stereo on the sequels (research/30 section 9).
 int RunMetricStereoSequelTests();
 // tests/VoiceMenuTests.cpp: the main menu's Voice page (research/54 "The menu's Voice page").
@@ -12529,6 +12531,7 @@ int main() {
     gFailures += RunPowerWheelTests();
     gFailures += RunBioticGestureTests();
     gFailures += RunVfxDashTests();
+    gFailures += RunVfxBoltTests();
     gFailures += RunMetricStereoSequelTests();
     gFailures += RunVoiceMenuTests();
     gFailures += RunSquadPlaceTests();

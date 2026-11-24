@@ -1610,6 +1610,8 @@ if (MEVR_BUILD_TESTS)
         src/core/vr/BioticGestures.cpp
         tests/VfxDashTests.cpp
         src/core/vr/VfxDash.cpp
+        tests/VfxBoltTests.cpp
+        src/core/vr/VfxBolt.cpp
         tests/MetricStereoSequelTests.cpp
         tests/VoiceMenuTests.cpp
         tests/SquadPlaceTests.cpp
@@ -2103,6 +2105,7 @@ if (MEVR_BUILD_TESTS)
         tools/vfx-preview/Main.cpp
         src/core/PngFile.cpp
         src/core/vr/VfxDash.cpp
+        src/core/vr/VfxBolt.cpp
         src/plugin/VfxDraw.cpp
     )
     target_include_directories(mevr-vfx-preview PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)

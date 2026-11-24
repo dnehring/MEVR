@@ -5,7 +5,10 @@
 // the teleport, at B after it) and from the side.
 //
 //     mevr-vfx-preview <out folder> [--distance <m>] [--distort <uv>] [--bloom <k>]
+//     mevr-vfx-preview <out folder> --bolt throw|pull|warp [--distance <m>]   the bolt kit (core/vr/VfxBolt, research/86 section 10):
+//         the cast from the raised left palm to the target box, first person and from the side, as strips and a few large frames
 #include "core/PngFile.hpp"
+#include "core/vr/VfxBolt.hpp"
 #include "core/vr/VfxDash.hpp"
 #include "plugin/VfxDraw.hpp"
 
@@ -291,11 +294,103 @@ float GameTime(float r, vfx::Timing const& timing) {
     return timing.teleportDelay + (r - vfx::kTeleport);
 }
 
+// The bolt kit: the player at the origin with the left palm raised (0.45 m ahead, 0.20 m left, 0.15 m down: the audit's
+// replayed hand), cast at the target box; first person (a little down) and from the side, at the kit's moments.
+bool Bolt(ID3D11DeviceContext* context, ID3D11Device* device, Room& room, Targets& targets, vd::Renderer& renderer, vfx::Settings const& base,
+    vd::Look const& look, std::string const& kindName, float distance, std::filesystem::path const& out) {
+    namespace bolt = mevr::vr::vfx::bolt;
+    bolt::Kind const kind = kindName == "pull" ? bolt::Kind::Pull : kindName == "warp" ? bolt::Kind::Warp : bolt::Kind::Throw;
+    vfx::Settings const settings = bolt::Palette(kind, base);
+    XrVector3f const eyes{0.0f, 1.65f, 0.0f};
+    bolt::Event e;
+    e.active = 1;
+    e.serial = 1;
+    e.kind = static_cast<std::uint8_t>(kind);
+    e.releaseS = 0.30f;
+    e.speedMS = kind == bolt::Kind::Throw ? 40.0f : 30.0f;
+    e.holdS = kind == bolt::Kind::Pull ? 2.0f : 0.0f;
+    e.palm = {eyes.x - 0.20f, eyes.y - 0.15f, eyes.z - 0.45f};
+    e.palmOut = {0.0f, 0.0f, -1.0f};
+    e.target = {0.0f, 1.2f, -(distance + 1.6f)};
+    bolt::Timeline const tl = bolt::TimelineOf(e);
+    std::vector<float> times{0.10f, 0.22f, 0.29f, 0.33f, 0.37f, tl.release + 0.45f * (tl.arrive - tl.release), tl.arrive - 0.03f,
+        tl.arrive + 0.03f, tl.arrive + 0.10f, tl.arrive + 0.30f};
+    if (kind == bolt::Kind::Pull) times.push_back(tl.arrive + 1.0f);
+    struct View {
+        char const* name;
+        int kind;  // 0 first person, 1 from the side, 2 the hand close up
+    };
+    auto shoot = [&](View const& view, float t, Targets& tg, std::size_t& sprites) {
+        e.gameSeconds = t;
+        vfx::Frame frame;
+        bolt::Evaluate(e, 0.0f, eyes, settings, bolt::Look{}, frame);
+        sprites = frame.sprites.size();
+        vd::Eye eye;
+        float const tanH = std::tan(50.0f * kDeg);
+        float const vHalf = std::atan(tanH * static_cast<float>(tg.h) / static_cast<float>(tg.w));
+        eye.fov = {-50.0f * kDeg, 50.0f * kDeg, vHalf, -vHalf};
+        if (view.kind == 0) {
+            eye.pose.position = eyes;
+            eye.pose.orientation = YawPitch(0.0f, -6.0f);
+        } else if (view.kind == 2) {
+            eye.pose.position = eyes;
+            eye.pose.orientation = YawPitch(14.0f, -16.0f);
+        } else {
+            eye.pose.position = {3.2f, 2.6f, -distance * 0.35f};
+            eye.pose.orientation = YawPitch(70.0f, -12.0f);
+        }
+        return Render(context, room, tg, renderer, eye, frame, settings, t, look);
+    };
+    View const views[] = {{"first-person", 0}, {"side", 1}};
+    int const w = targets.w, h = targets.h, n = static_cast<int>(times.size());
+    for (View const& view : views) {
+        std::vector<std::uint32_t> strip(static_cast<std::size_t>(w) * n * h);
+        for (int f = 0; f < n; ++f) {
+            std::size_t sprites = 0;
+            std::vector<std::uint32_t> const pixels = shoot(view, times[static_cast<std::size_t>(f)], targets, sprites);
+            for (int y = 0; y < h; ++y) {
+                std::memcpy(&strip[(static_cast<std::size_t>(y) * n + f) * w], &pixels[static_cast<std::size_t>(y) * w], static_cast<std::size_t>(w) * 4);
+            }
+            std::printf("%s %s t=%.2f: %zu sprites\n", bolt::Name(kind), view.name, times[static_cast<std::size_t>(f)], sprites);
+        }
+        std::string pngError;
+        std::string const name = std::string("bolt-") + bolt::Name(kind) + "-" + view.name + "-strip.png";
+        if (!mevr::png::Write(out / name, w * n, h, strip.data(), &pngError)) {
+            std::fprintf(stderr, "%s: %s\n", name.c_str(), pngError.c_str());
+            return false;
+        }
+    }
+    Targets big;
+    if (!MakeTargets(device, 1280, 720, big)) {
+        return false;
+    }
+    struct Shot {
+        View view;
+        float t;
+        char const* label;
+    };
+    std::vector<Shot> shots{{{"hand", 2}, 0.24f, "charge"}, {{"hand", 2}, 0.34f, "release"},
+        {{"first-person", 0}, tl.release + 0.45f * (tl.arrive - tl.release), "flight"}, {{"first-person", 0}, tl.arrive + 0.06f, "impact"},
+        {{"side", 1}, tl.release + 0.45f * (tl.arrive - tl.release), "flight"}};
+    if (kind == bolt::Kind::Pull) shots.push_back({{"first-person", 0}, tl.arrive + 1.0f, "held"});
+    for (Shot const& shot : shots) {
+        std::size_t sprites = 0;
+        std::vector<std::uint32_t> const pixels = shoot(shot.view, shot.t, big, sprites);
+        std::string const name = std::string("bolt-") + bolt::Name(kind) + "-" + shot.view.name + "-" + shot.label + ".png";
+        std::string pngError;
+        if (!mevr::png::Write(out / name, big.w, big.h, pixels.data(), &pngError)) {
+            std::fprintf(stderr, "%s: %s\n", name.c_str(), pngError.c_str());
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "mevr-vfx-preview <out folder> [--distance <m>] [--distort <uv>] [--bloom <k>]\n");
+        std::fprintf(stderr, "mevr-vfx-preview <out folder> [--distance <m>] [--distort <uv>] [--bloom <k>] [--bolt throw|pull|warp]\n");
         return 2;
     }
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);  // the PNG writer is WIC
@@ -303,7 +398,9 @@ int main(int argc, char** argv) {
     std::filesystem::create_directories(out);
     float distance = 12.0f;
     vd::Look look;
+    std::string boltKind;
     for (int i = 2; i + 1 < argc; ++i) {
+        if (std::string(argv[i]) == "--bolt") boltKind = argv[i + 1];
         if (std::string(argv[i]) == "--distance") distance = std::strtof(argv[i + 1], nullptr);
         if (std::string(argv[i]) == "--distort") look.distortUv = std::strtof(argv[i + 1], nullptr);
         if (std::string(argv[i]) == "--bloom") look.bloom = std::strtof(argv[i + 1], nullptr);
@@ -334,6 +431,9 @@ int main(int argc, char** argv) {
         return 1;
     }
     vfx::Settings const settings;
+    if (!boltKind.empty()) {
+        return Bolt(context.Get(), device.Get(), room, targets, renderer, settings, look, boltKind, distance, out) ? 0 : 1;
+    }
     vfx::Timing timing;
     timing.impactDelay = 1.1f + 0.7f * std::min(1.0f, distance / 40.0f);  // the game's rule: later for a longer dash
     XrVector3f const a{0.0f, 0.0f, 0.0f}, b{0.0f, 0.0f, -distance};

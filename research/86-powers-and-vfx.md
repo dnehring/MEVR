@@ -980,3 +980,60 @@ Colours were read by eye from compressed video, so treat them as ±10%.
   - The Adept's quicksave has the powers but no live encounter. Hence the casts at a point.
 - **ME1's QA check** reads the wheel's roster before the wheel has ever been opened, so the roster is empty and it reports "MISS power ...". The audit opens the wheel and finds all six powers.
 - **Replay length:** each frozen moment's snapshot takes about 10 s of real time, so the replayed hold has to be long enough to outlast them all.
+
+### 10.6 The bolt kit, built offline (2026-11-24)
+
+The bolt is `core/vr/VfxBolt`, stateless like the dash: a frame is a function of the time since the cast and what the mod sends
+(`bolt::Event`: the kind, the clock, the release, the speed, the hit once it's seen, Pull's hold, the palm and its facing, the
+game's projectile when it is seen, the target). It fills the same `vfx::Frame` the dash and the biotic hand use, so `plugin/VfxDraw`
+draws it as it is. Unit-tested in `tests/VfxBoltTests.cpp` (8 groups).
+
+**The parts:**
+- **The charge,** from the cast to the release: an orb in the palm that grows to 0.08 m (Andromeda's is head-sized; at 0.5 m in VR
+  that would fill the view), motes drawn into it, the hand lit.
+- **The release:** the palm flares, and 22 streaks open forward in a 15-degree fan starting 0.30 m beyond the palm, 0.7 m long, gone
+  in 0.18 s.
+- **The flight:**
+  - The comet: a hot core 0.10 m across, a glow, a halo 0.5 m across that shrinks when the head is nearer the eyes than 1.2 m.
+  - Flame-like wisps flicker round the head.
+  - Eight twisting ribbons trail it, up to 1.3 m behind; sparks are shed along the way.
+  - A haze bends the picture round the head, and a faint violet haze lies along the path for half a second.
+  - The comet rides the game's projectile when the mod sees it; otherwise it flies straight from the palm to the target at `speedMS`.
+- **Pull:** a flowing ribbon tether from the palm's orb to the comet, widest at the palm. Then, while the target is held (`holdS`):
+  a soft light round its body, large wisps rising off it, crackle on it and at the palm, and the tether stays faint and pulsing.
+- **Warp:** dark-violet wisps churn round the head, in a violet-magenta palette.
+- **The impact:** a flash, 70 shards and 6 smoke wisps opening away from the player, a ring of bent picture and a light.
+  - It sits 0.5 m on the struck side of the target's centre: at 0.3 m it was half inside the target.
+  - Nearer the eyes than 3 m it is drawn smaller and dimmer, in proportion (at least a quarter).
+- **Nothing in the face:**
+  - Every sprite and ribbon within 0.20 m of the eyes is dropped, and fades from 0.45 m in.
+  - No sprite is larger than 0.45 of its distance (about 25 degrees across).
+  - The tests sweep the whole cast for four targets, including one behind the player, whose path runs past the head.
+
+**Palettes** (`bolt::Palette`):
+- **Throw:** the dash's blue-white core in electric blue with violet edges.
+- **Pull:** a paler cyan-blue (Andromeda's ribbon).
+- **Warp:** violet-magenta.
+
+The renderer colours wisps and ribbons from one palette per draw. A Warp or Pull bolt drawn in the same frame as the dash or the
+biotic hand therefore needs a draw of its own in `plugin/Vfx` (the host stage).
+
+**Offline look:** `mevr-vfx-preview <folder> --bolt throw|pull|warp [--distance m]` renders strips (first person and from the side)
+and large frames: the charge, the release, the flight, the impact, and Pull's hold. The palm is raised 0.45 m ahead, 0.20 m left
+and 0.15 m down (the audit's replayed hand).
+
+**Not yet** (in order):
+1. The host: `plugin/Vfx` holds the bolts (two at once, for ME3's Double Throw) and draws each with its palette; a HostServices slot
+   `setVfxBolt`, so host and mod deploy together.
+2. The mod's feed in `game/PowerVfx`:
+   - **Each cast** of a bolt power (the push, a gesture) starts a bolt: the palm from the drawn left hand (the biotic hand's
+     bones), and the target from the lock.
+   - **The release:**
+     - ME1: the learned `ReleasePower` delay; it replaces the prototype's enemy-effect bolt (`mevr powerwheel bolt`).
+     - ME2 and ME3: the game's projectile, once seen.
+   - **The speed:** ME3's projectiles fly at 30 m/s; ME2's [verify].
+   - **The hit,** when the projectile is gone.
+   - A test command `mevr vfx bolt <kind> [m]`, like `mevr vfx dash`.
+3. **ME2's own projectile from the tracked palm:** the projectile actor's place and velocity set at its spawn, as ME1's grenade is
+   re-aimed from the hand.
+4. The game run of each kind, frozen with `tools/power-vfx-audit.ps1` beside the game's own effect. Then the headset.
