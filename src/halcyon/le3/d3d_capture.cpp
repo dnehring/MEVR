@@ -4115,14 +4115,31 @@ HRESULT STDMETHODCALLTYPE PresentHook(IDXGISwapChain* swapChain, UINT syncInterv
     // by Me2Xr::Tick() above, before this call. So present it rarely: the queue never fills, the
     // stall never happens, and the engine free-runs at its real rate (ME2 measured 119.7fps after
     // this change). The mirror updating at ~8-15fps is the intended trade. VR off is untouched.
+    // [MEVR] research/49 (2026-11-23): the streamer view. While the spectator's picture owns the window it is presented at
+    // its own pace ([Spectator] presentHz) in place of the throttle below (-1 leaves the throttle), and drawn into the
+    // backbuffer right before the real Present.
+#if defined(MEVR_ASI)
+    const int mevrSpectatorPresent = vrOn ? ::MevrSeams::SpectatorPresent() : -1;
+#else
+    const int mevrSpectatorPresent = -1;
+#endif
     static uint64_t s_mirrorN = 0;
     const uint64_t every = g_mirrorPresentEvery.load(std::memory_order_relaxed);
-    const bool skipMirror = vrOn && (every > 1) && ((++s_mirrorN % every) != 0);
+    const bool skipMirror = mevrSpectatorPresent == 0 ||
+        (mevrSpectatorPresent < 0 && vrOn && (every > 1) && ((++s_mirrorN % every) != 0));   // [MEVR] the spectator first
     {
         LARGE_INTEGER ftEnd; QueryPerformanceCounter(&ftEnd);   // [FRAMETIME]
         FrameTimeAccount(ftEntry, ftEnd, ME2VR::Me2Xr::LastWaitFrameUs());
     }
     if (skipMirror) return S_OK;
+#if defined(MEVR_ASI)
+    {
+        // [MEVR] research/49: our draw is not pass 0's composite; [SFRCAP2]'s flag (reset above for the next frame) is put back.
+        const bool mevrBbDrawn = g_sfrBbDrawnThisPresent.load(std::memory_order_relaxed);
+        ::MevrSeams::SpectatorMirror(swapChain);
+        g_sfrBbDrawnThisPresent.store(mevrBbDrawn, std::memory_order_relaxed);
+    }
+#endif
     return original(swapChain, effSync, flags);
 }
 

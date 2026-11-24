@@ -445,11 +445,13 @@ These unblock the most: almost every other entry gets smaller once they land.
   ([the gotcha](knowledge/gotchas/culling-camera-ahead-of-the-eye.md)); ME3's hook reached with tracked hands.
 - **Waits for:** T21 on ME3 for a body to look at. **Who:** nobody yet.
 
-#### T20 The spectator mirror [R30]
-- **State:** LE1 done · LE2 later · LE3 later
-- **Lives in:** `game/Spectator`, `plugin/Spectator`.
-- **Why later:** no plan names it and no player asked; it is a desktop view, not the VR experience. Take it with T02
-  if a recording needs it.
+#### T20 The spectator mirror, the streamer view [R30]
+- **State:** LE1 verify · LE2 verify · LE3 verify (built 2026-11-23, the owner: a streamer view for promotional footage)
+- **Lives in:** `game/Spectator` (every game, each game's reach), `plugin/Spectator` (every host), `core/vr/Spectator`; seams
+  LE1 `MevrBridge::SpectatorPresent`/`SpectatorMirror`, the sequels' `MevrSeams::SpectatorPresent`/`SpectatorMirror`;
+  HostServices v47 `eyeFovs`. How-to: docs/recording-promo.md; record: research/49 "2026-11-23".
+- **Left:** each game's run on the fake headset (the picture against the eye at one pose, the cost, the window's rate); a
+  real OBS recording in the headset on each game (notes/headset-checklist.md).
 
 ### Body and weapons
 

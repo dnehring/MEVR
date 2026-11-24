@@ -2200,7 +2200,15 @@ vr::spectator::Settings ReadSpectator(Ini const& ini) {
     if (Number(ini, "Spectator", "height", value)) {
         s.height = static_cast<int>(std::clamp(value, 180.0, 2160.0));
     }
-    number("fovDeg", s.fovDeg, 20.0, 150.0);
+    if (auto const text = ini::Get(ini, "Spectator", "fovDeg"); text && ini::Lower(Strip(*text)) == "auto") {
+        s.fovAuto = true;
+    } else if (Number(ini, "Spectator", "fovDeg", value)) {
+        s.fovDeg = static_cast<float>(std::clamp(value, 20.0, 150.0));
+        s.fovAuto = false;
+    }
+    number("fovMaxDeg", s.fovMaxDeg, 40.0, 150.0);
+    number("presentHz", s.presentHz, 0.0, 240.0);
+    number("captureHz", s.captureHz, 0.0, 240.0);
     number("smoothS", s.smoothS, 0.0, 5.0);
     number("rate", s.rate, 1.0, 1000.0);
     number("near", s.nearUnits, 1.0, 500.0);
@@ -2237,11 +2245,16 @@ std::string Describe(vr::spectator::Settings const& s) {
     if (!s.enabled) {
         return "off ([Spectator] enabled = 0)";
     }
-    return std::format("on: {}x{} {} render target, {:.0f} degrees across, the {} camera{}, post process {}, near plane {:.0f} units, "
-                       "the desktop window {}, our layers {}, view actor {}, head hidden {}",
-        s.width, s.height, s.floatTarget ? "float (FloatRGB)" : "8-bit (A8R8G8B8)", s.fovDeg, s.camera == vr::spectator::kHead ? "head" : "free",
+    return std::format("on: {}x{} {} render target, {} across, the {} camera{}, post process {}, near plane {:.0f} units, "
+                       "the desktop window {} at {}, our layers {}, view actor {}, head hidden {}",
+        s.width, s.height, s.floatTarget ? "float (FloatRGB)" : "8-bit (A8R8G8B8)",
+        s.fovAuto ? std::format("the headset's field (auto, at most {:.0f} degrees; {:.0f} until known)", s.fovMaxDeg, s.fovDeg)
+                  : std::format("{:.0f} degrees", s.fovDeg),
+        s.camera == vr::spectator::kHead ? "head" : "free",
         s.camera == vr::spectator::kHead ? std::format(" (smoothed over {:.2f} s)", s.smoothS) : std::string(), s.postProcess ? "on" : "off",
-        s.nearUnits, s.mirror ? "shows it" : "keeps Halcyon's mirror", s.layers ? "composited in" : "left out", s.viewActor ? "the pawn" : "untouched",
+        s.nearUnits, s.mirror ? "shows it" : "keeps Halcyon's mirror",
+        s.presentHz > 0.0f ? std::format("about {:.0f} Hz", s.presentHz) : std::string("Halcyon's mirror rate"),
+        s.layers ? "composited in" : "left out", s.viewActor ? "the pawn" : "untouched",
         s.hideHead ? "for the head camera" : "never");
 }
 
@@ -3463,6 +3476,28 @@ void Refresh() {
                 log::Info("hands: [Hands] crouchBodyUp 0 -> 1 (moved once; the owner's yes, 2026-11-19): with the stick click's "
                           "crouch while you stand, Shepard's body comes up to your view and his hands reach the controllers (the "
                           "game still has him crouched for cover); was 0 in {} of {}", where, ini::Utf8(path));
+            }
+            ini = ReadIni(path);
+            stamp = fs::last_write_time(path, ec);
+        }
+    }
+    // [Spectator] fovDeg = auto since 2026-11-23 (the owner: the streamer view shows "the full FOV of the player"). The old
+    // 85 (research/49's how-to wrote it; no menu row ever set it) moves to auto once; the marker fovAutoMoved comes in the same
+    // write, so a later number is the player's and stays.
+    if (ini.find("Spectator") != ini.end() && !ini::Get(ini, "Spectator", "fovAutoMoved")) {
+        vr::settings_file::DefaultMove const move =
+            vr::settings_file::MoveDefault(path, "Spectator", "fovDeg", "85", "auto", "fovAutoMoved");
+        if (!move.error.empty()) {
+            static bool warnedFov = false;
+            if (!warnedFov) {
+                warnedFov = true;
+                log::Warn("spectator: couldn't move [Spectator] fovDeg 85 -> auto in {} ({}): tried again when the file next changes",
+                          ini::Utf8(path), move.error);
+            }
+        } else if (move.moved) {
+            if (!move.from.empty()) {
+                log::Info("spectator: [Spectator] fovDeg 85 -> auto (moved once, 2026-11-23): the streamer view covers the headset's "
+                          "whole horizontal field");
             }
             ini = ReadIni(path);
             stamp = fs::last_write_time(path, ec);

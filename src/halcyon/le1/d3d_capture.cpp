@@ -6597,6 +6597,15 @@ HRESULT STDMETHODCALLTYPE PresentHook(IDXGISwapChain* swapChain, UINT syncInterv
     // ME2 measured the same thing (focused 59.6-60.2 locked vs 76-112 unfocused) and fixed it exactly
     // this way, going 87 -> 119.7fps. The mirror becomes visibly choppy BY DESIGN; mirrorPresentEvery=1
     // restores the old present-every-frame behaviour if it is ever needed.
+    // [MEVR] research/49 (2026-11-23): while the spectator's picture owns the window it is presented at its own pace
+    // ([Spectator] presentHz), in place of the throttle below; -1 leaves the throttle as it is.
+    const int mevrSpectatorPresent = MELEVR::MevrBridge::SpectatorPresent();
+    if (mevrSpectatorPresent == 0)
+    {
+        panelPresent.mirrorPath = 1; // [MEVR] a cosmetic skip, as the throttle's
+        return S_OK;
+    }
+    if (mevrSpectatorPresent < 0) // [MEVR]
     {
         const int every = MELEVR::Config::Get().mirrorPresentEvery;
         if (every > 1 && MELEVR::XrSession::IsHeadsetDriven())

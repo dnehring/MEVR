@@ -5,8 +5,8 @@
 
 #include <string>
 
-// The spectator camera (research/49; what's shared with the host: core/vr/Spectator.hpp). LE1, [Spectator] enabled = 1
-// (off by default; off, nothing is spawned or rendered).
+// The spectator camera, the streamer view (research/49; what's shared with the host: core/vr/Spectator.hpp). Every game since
+// 2026-11-23, [Spectator] enabled = 1 (off by default; off, nothing is spawned or rendered).
 //
 // A SceneCapture2DActor (Actor.Spawn on the player controller, as game/ScopeCapture) with a 16:9 TextureRenderTarget2D of
 // its own, the player's post-process chain, pointed each tick (SetView, then Actor.ForceUpdateComponents so the pose goes
@@ -25,6 +25,9 @@ namespace mevr::game::spectator {
 struct Link {
     // HostServices v24 setSpectator; null: an older host (the mod then never spawns anything).
     void (*publish)(vr::spectator::Frame const* frame) = nullptr;
+    // HostServices v47: both eyes' fields as the frame submitted them (left, right); false while none is known. Null: an
+    // older host ([Spectator] fovDeg = auto then renders at fovDeg).
+    bool (*eyeFovs)(XrFovf* leftRight) = nullptr;
 };
 
 void Tick(float deltaSeconds, Link const& link);

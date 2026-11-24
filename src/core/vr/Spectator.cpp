@@ -62,6 +62,64 @@ XrFovf Fov(float fovDeg, int width, int height) {
     return {-x, x, y, -y};
 }
 
+std::optional<float> AutoFovDeg(XrFovf const& left, XrFovf const& right, float maxDeg) {
+    float const outerLeft = -left.angleLeft;
+    float const outerRight = right.angleRight;
+    float const limit = 85.0f * kDegToRad;
+    auto const real = [limit](float a) { return std::isfinite(a) && a > 0.0f && a <= limit; };
+    if (!real(outerLeft) || !real(outerRight)) {
+        return std::nullopt;
+    }
+    float const deg = 2.0f * std::max(outerLeft, outerRight) / kDegToRad;
+    float const cap = std::isfinite(maxDeg) ? std::clamp(maxDeg, 40.0f, 170.0f) : 120.0f;
+    return std::clamp(deg, 40.0f, cap);
+}
+
+float EffectiveFovDeg(Settings const& settings, std::optional<float> autoDeg) {
+    return settings.fovAuto && autoDeg ? *autoDeg : settings.fovDeg;
+}
+
+namespace {
+std::mutex gFovMutex;
+XrFovf gEyeFov[2]{};
+std::uint64_t gEyeFovMs = 0;
+} // namespace
+
+void NoteEyeFovs(XrFovf const& left, XrFovf const& right) {
+    std::lock_guard lock(gFovMutex);
+    gEyeFov[0] = left;
+    gEyeFov[1] = right;
+    gEyeFovMs = GetTickCount64();
+}
+
+std::optional<std::pair<XrFovf, XrFovf>> EyeFovs(std::uint64_t maxAgeMs) {
+    std::lock_guard lock(gFovMutex);
+    if (gEyeFovMs == 0 || GetTickCount64() - gEyeFovMs > maxAgeMs) {
+        return std::nullopt;
+    }
+    return std::pair{gEyeFov[0], gEyeFov[1]};
+}
+
+bool PresentDue(PresentPace& pace, std::uint64_t nowUs, float hz) {
+    if (!(hz > 0.0f) || !std::isfinite(hz)) {
+        pace = PresentPace{};
+        return true;
+    }
+    if (pace.lastUs == 0 || nowUs < pace.lastUs) {
+        pace.lastUs = nowUs;
+        pace.credit = 0.0;
+        return true;
+    }
+    double const elapsedS = static_cast<double>(nowUs - pace.lastUs) * 1.0e-6;
+    pace.lastUs = nowUs;
+    pace.credit = std::min(pace.credit + elapsedS * static_cast<double>(hz), 2.0);
+    if (pace.credit >= 1.0) {
+        pace.credit -= 1.0;
+        return true;
+    }
+    return false;
+}
+
 XrQuaternionf Multiply(XrQuaternionf const& a, XrQuaternionf const& b) {
     return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
         a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};

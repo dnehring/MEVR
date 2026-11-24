@@ -57,6 +57,7 @@
 #include "plugin/VoiceModel.hpp"
 #endif
 #if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+#include "core/vr/Spectator.hpp"  // the streamer view, every host (research/49)
 #include "core/vr/Traversal.hpp"
 #include "core/vr/VfxDash.hpp"
 #include "plugin/TraversalCue.hpp"
@@ -86,7 +87,6 @@
 #include "core/vr/GalaxyHologram.hpp"
 #include "core/vr/GalaxyMap.hpp"
 #include "core/vr/WorldUi.hpp"
-#include "core/vr/Spectator.hpp"
 #include "core/vr/SquadMenu.hpp"
 #include "core/vr/ConversationWorld.hpp"
 #include "plugin/Calibration.hpp"
@@ -441,6 +441,30 @@ HostServices WithScopeCapture(HostServices services) {
     services.setScopeCapture = &HostSetScopeCapture;
     return services;
 }
+// v24: the spectator camera, the streamer view (game/Spectator, plugin/Spectator, research/49), every game's host since 2026-11-23;
+// v47: the eyes' fields for its fovDeg = auto.
+void HostSetSpectator(vr::spectator::Frame const* frame) {
+    if (frame != nullptr) {
+        vr::spectator::Publish(*frame);
+    } else {
+        vr::spectator::Reset();
+    }
+}
+bool HostEyeFovs(XrFovf* leftRight) {
+    auto const fovs = vr::spectator::EyeFovs();
+    if (leftRight == nullptr || !fovs) {
+        return false;
+    }
+    leftRight[0] = fovs->first;
+    leftRight[1] = fovs->second;
+    return true;
+}
+HostServices WithSpectator(HostServices services) {
+    services.spectatorSize = static_cast<std::uint32_t>(sizeof(vr::spectator::Frame));
+    services.setSpectator = &HostSetSpectator;
+    services.eyeFovs = &HostEyeFovs;
+    return services;
+}
 #endif
 #if defined(MEVR_WITH_HALCYON)
 void HostSetInteractLabel(vr::interact::Label const* label) {
@@ -466,19 +490,6 @@ void HostSetMakoControls(vr::mako_controls::View const* view) {
 HostServices WithMakoControls(HostServices services) {
     services.makoControlsSize = static_cast<std::uint32_t>(sizeof(vr::mako_controls::View));
     services.setMakoControls = &HostSetMakoControls;
-    return services;
-}
-// v24: the spectator camera (game/Spectator, plugin/Spectator, research/49).
-void HostSetSpectator(vr::spectator::Frame const* frame) {
-    if (frame != nullptr) {
-        vr::spectator::Publish(*frame);
-    } else {
-        vr::spectator::Reset();
-    }
-}
-HostServices WithSpectator(HostServices services) {
-    services.spectatorSize = static_cast<std::uint32_t>(sizeof(vr::spectator::Frame));
-    services.setSpectator = &HostSetSpectator;
     return services;
 }
 // v25: the galaxy map as a hologram (game/GalaxyMap, research/51).
@@ -635,7 +646,7 @@ HostServices BuildServices() {
     services = WithTraversal(services);  // LE1: the blink only (a knockdown's dip); the sequels add it below
 #endif
 #if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
-    services = WithPowerWheel(services);
+    services = WithPowerWheel(WithSpectator(services));  // the streamer view on every game (research/49, 2026-11-23)
     services.squadPlaceSize = static_cast<std::uint32_t>(sizeof(vr::squad_place::View));
     services.setSquadPlace = [](vr::squad_place::View const* view) {
         vr::squad_place::Publish(view != nullptr && view->size == sizeof(vr::squad_place::View) ? *view : vr::squad_place::View{});
@@ -668,8 +679,8 @@ HostServices BuildServices() {
     };
 #endif
 #if defined(MEVR_WITH_HALCYON)
-    services = WithLe1ExtraUi(WithWorldUi(WithGalaxyHologram(WithGalaxyMap(WithSpectator(WithMakoControls(
-        WithInteractLabel(WithScopeCapture(WithGameMenuRequest(WithLe1Modules(services))))))))));
+    services = WithLe1ExtraUi(WithWorldUi(WithGalaxyHologram(WithGalaxyMap(WithMakoControls(
+        WithInteractLabel(WithScopeCapture(WithGameMenuRequest(WithLe1Modules(services)))))))));
 #endif
 #if (defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)) && defined(MEVR_WITH_MAIN_MENU)
     services = WithMenus(services);  // our main menu and the calibration on LE2 (M4)

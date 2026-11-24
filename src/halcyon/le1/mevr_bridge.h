@@ -125,6 +125,9 @@ void NoteDrawArm(std::uint64_t arm) noexcept;
 // [MEVR] research/49: Present thread, in PresentHook right before the window's Present (after the XR frame): the
 // spectator camera's picture (src/plugin/Spectator.cpp) into the backbuffer in place of the eye mirror, when on.
 void SpectatorMirror(IDXGISwapChain* swapChain) noexcept;
+// [MEVR] research/49 (2026-11-23): Present thread, in PresentHook before [MIRRORTHROTTLE]: -1 the throttle applies, 0 skip
+// this Present, 1 present it (the spectator owns the window at its own [Spectator] presentHz).
+int SpectatorPresent() noexcept;
 
 
 // True when the frame's panel texture is a float (scRGB) format, so RunFrame passes its white scale.

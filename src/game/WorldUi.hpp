@@ -31,6 +31,9 @@ void CancelOpening(Link const& link, std::uint32_t request = 0);
 // A screen is up and projected from the wrist ([WorldUi] wrist): arm IK drives Shepard's arms then as on foot (the omni-tool
 // on the left forearm meets the controller that projects it), in the held on-foot frame (view_anchor::Hold). Game thread.
 bool WristScreenUp();
+// A screen of ours is up (on the wrist or in the room) while the eyes show Shepard's view on foot, held: that view's frame
+// (game/Spectator films the player's view from it, not the game's GUI camera). Game thread.
+std::optional<engine::TrackingFrame> ScreenFootFrame();
 // Only the held on-foot frame; never the live GUI camera. Game thread.
 std::optional<engine::TrackingFrame> WristTrackingFrame();
 // The bypass puzzle is being played (its handler's m_bGameActive, read each tick): only the d-pad's events reach it then

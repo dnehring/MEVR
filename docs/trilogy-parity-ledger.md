@@ -53,8 +53,8 @@ rows the change touches.
 
 | game | shared | adapted | forked | missing | n/a | present and verified (V) | present, unverified (U) |
 |---|---|---|---|---|---|---|---|
-| LE2 | 18 | 57 | 2 | 13 | 5 | 60 | 17 |
-| LE3 | 18 | 56 | 3 | 11 | 7 | 37 | 40 |
+| LE2 | 19 | 57 | 2 | 12 | 5 | 60 | 18 |
+| LE3 | 19 | 56 | 3 | 10 | 7 | 37 | 41 |
 
 Cells not in the ledger's form (`**kind** V|U ...`):
 
@@ -179,7 +179,7 @@ The [technique groups](#renderer-techniques-by-group) summary follows the table.
 | R27 | Delayed per-eye pose history (LE1: Halcyon's EYETAG code in xr_session.cpp; sequels: `core/vr/StereoPoseTag.hpp`, `core/vr/EyePublication`) | 1 + seams | **adapted** V: run `20261115-165553-786` (research/sequel-eye-pose-tags.md) | **adapted** V: runs `20261115-165123-287`, `20261115-174634-476` | Physical fusion. |
 | R28 | Recenter: yaw-only, plus a removed tilt (seam `RecenterOrientation` → `plugin/RecenterTilt`, `core/vr/Recenter`) | 1 + seam | **shared** V: `RecenterAppSpace` asks `MevrSeams::RecenterOrientation` (`plugin/RecenterTilt` in the LE2 host, lane U1). The seam ran in session `20261116-123754-740-LE2-u1-le2` (`[MEVR-RECENTER] yaw-only recenter (upstream), automatic`). The correction itself needs a tilted base space, which the fake headset does not give: ME1 code, unseen on ME2 | **shared** U: `RecenterAppSpace` asks `MevrSeams::RecenterOrientation` (`plugin/RecenterTilt` in the LE3 host, lane U1, 2026-11-16). Built; no run since (the yaw-only recenter ran in `20261115-180239-899`) | Call `RecenterOrientation` in each sequel's `RecenterAppSpace`. SteamVR's upside-down start reaches every game (docs/le2-from-le1.md 3.1). |
 | R29 | Body bounds for the culling camera (`engine/BodyBounds`: post-hook `0x58EEC0`, Umbra hand-over `0x25CFE0`; ArmIk's `bConsiderAllBodiesForBounds`) | 2 + 3 (cause: Halcyon LE1's GPU-only view offset) | **shared** V (lane AU4, 2026-11-18): `kSkelUpdateBounds`/`kPrimitiveUmbraBounds` are lane R2's `0x798350` and `0x3146C0`, the module on `runtime::Up()`; Save 4 with replayed hands: `hooked USkeletalMeshComponent::UpdateBounds`, both body meshes flagged, `padded by 150 units` (the cap: the sequel host's view offset up is 175 units). Whether ME2 culled the body without it was not checked | **shared** U: lane R3's `0x793850`, `0x32EC10`; the table's rows at their RVAs at attach; the hook not reached in the runs (no tracked hands in the combat fixture) | A look down at the feet with the head turned on each sequel (gotchas/culling-camera-ahead-of-the-eye). |
-| R30 | Spectator mirror (`game/Spectator`, `plugin/Spectator`, seam `SpectatorMirror`) | 1 (host draw) + 2 | **missing** | **missing** | — |
+| R30 | Spectator mirror, the streamer view (`game/Spectator`, `plugin/Spectator`, `core/vr/Spectator`; seams LE1 `MevrBridge::SpectatorPresent`/`SpectatorMirror`, the sequels' `MevrSeams::SpectatorPresent`/`SpectatorMirror`; HostServices v47 `eyeFovs`) | 1 (host draw) + 2 | **shared** U (2026-11-23, research/49 "2026-11-23"): the same module with ScopeCapture's reach, `kBioPawnHeadMesh`, no post chain (`kCapturePostProcess`); the host's composite and window through `SequelOverlays` and the Present seam ([CLEARMAP]'s count put back); the capture keeps its Umbra query (no capture-thunk skip on ME2) | **shared** U: the same, ME3's `[SFRCAP2]` flag put back around the draw; Umbra query kept (`plugin/Le3SceneCapture` has no skip) | A fake-headset run per sequel: the picture against the eye at one pose, the eyes with it on and off (Umbra's pipeline), the cost and the window's rate. |
 | R31 | Scene-capture plumbing (RenderLevers CaptureSceneHook `0x742C80`, BeginBackBufferHook `0x773D30`; UiWorldFigure's Umbra skip `0x7526C0`) | 2 | **missing**: the rows are in ME2's table (`0x329B90`, `0x354570`; lane R2), the hooks stand down (`sceneCaptureVerified`: where ME2's final pass gets its viewport is unread), and nothing in ME2 makes a capture | **forked** V: `plugin/Le3SceneCapture` (its own RVAs; shares `plugin/SceneCaptureTarget.hpp`, `core/vr/SceneCaptureScope`); raw map captures in run `20261115-220823-943` (research/le3-galaxy.md) | Forks 9. |
 | R32 | Pinned renderer baseline (LE1 `MevrBridge::ModernBaseline`: stereo, flat menus, first person, no head aim) | per renderer | **adapted** V: `ApplyMevrBaseline` (le2 me2_menu.cpp) after every ini load; first run 2026-11-14 (research/le2-renderer-integration) | **adapted** V: `ApplyMevrBaseline` (le3 me2_menu.cpp) after every ini load since 2026-11-17 (lane FP3), ME2's list: stereo, the Quest image fix, the view filled, lean, look speed 1, flat menus, first person with the head hidden (upstream ME3 started in third person; `engine_probe.cpp`'s first person now on from the start), no head aim, no stick pitch, no VR conversations or cutscenes, no profile hotkeys, no R recenter, the menu key `\`; K still toggles first person; since lane FX3 (2026-11-17) also first person in cover (upstream's `CoverThirdPerson`, default 1, went third person there; U: no cover on Save 31). Run on Save 31: `[MEVR-BASELINE] 3 setting(s) ...` (the preview's ini already had the rest), first person in every snapshot (research/trilogy-first-person.md). The upstream experimental controls stay compiled out (`#if !defined(MEVR_ASI)`) | Per renderer by nature. |
 | R33 | Hotkeys only with the game in front (`MevrBridge::KeyDown`) | 1 | **adapted** U: `MevrBridge::HotkeyDown` (le2 mevr_bridge.h) | **adapted** U: `KeyDown` in le3 d3d_capture.cpp | Type the key in another window during a run; nothing should toggle. |
@@ -647,9 +647,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 78 | 74 | 60 | run 82, out 4, ungated 29, unreferenced 7, unbuilt 4 | 29 of 64 | 89 |
-| LE2 | halcyon-le2 | 77 | 63 | 56 | run 71, ready 8, out 15, ungated 26, unreferenced 2, unbuilt 4 | 57 of 64 | 4 |
-| LE3 | halcyon-le3 | 79 | 64 | 58 | run 70, ready 8, out 14, ungated 28, unreferenced 3, unbuilt 3 | 57 of 64 | 2 |
+| LE1 | halcyon-le1 | 78 | 74 | 61 | run 82, out 4, ungated 29, unreferenced 7, unbuilt 4 | 29 of 66 | 90 |
+| LE2 | halcyon-le2 | 78 | 64 | 58 | run 72, ready 8, out 14, ungated 26, unreferenced 2, unbuilt 4 | 59 of 66 | 4 |
+| LE3 | halcyon-le3 | 80 | 65 | 60 | run 71, ready 8, out 13, ungated 28, unreferenced 3, unbuilt 3 | 59 of 66 | 2 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -734,7 +734,7 @@ defined in the tool's header:
 | `SetupRequest` | yes | yes | yes |
 | `SightLayers` | yes | yes | yes |
 | `SightPictures` | yes | yes | yes |
-| `Spectator` | yes | - | - |
+| `Spectator` | yes | yes | yes |
 | `SquadPlaceDraw` | yes | yes | yes |
 | `SteamVrSmoothingRequest` | yes | - | - |
 | `Swapchains` | yes | yes | yes |
@@ -766,7 +766,7 @@ defined in the tool's header:
 ### Host core files per game
 
 <!-- parity:core -->
-In all three hosts (61): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `Version`, `Window`, `d3d11/ShaderReflect`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/DepthLayer`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Haptics`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Traversal`, `vr/Upscale`, `vr/VfxDash`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`.
+In all three hosts (62): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `Version`, `Window`, `d3d11/ShaderReflect`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/DepthLayer`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Haptics`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/Spectator`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Traversal`, `vr/Upscale`, `vr/VfxDash`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`.
 
 | src/core (host) | LE1 | LE2 | LE3 |
 |---|---|---|---|
@@ -779,7 +779,6 @@ In all three hosts (61): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Lo
 | `vr/OmniPad` | yes | - | - |
 | `vr/QuestPacing` | yes | - | - |
 | `vr/RenderTarget` | - | yes | yes |
-| `vr/Spectator` | yes | - | - |
 | `vr/Sprint` | yes | - | - |
 | `vr/SquadContext` | yes | - | - |
 | `vr/SquadGesture` | yes | - | - |
@@ -793,9 +792,9 @@ In all three hosts (61): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Lo
 <!-- parity:services -->
 Helpers applied, in order:
 
-- LE1: `BaseServices`, `WithCrashBreadcrumbs`, `WithRenderer`, `WithVignette`, `WithSights`, `WithPadMerge`, `WithHudPieces`, `WithFloorLock`, `WithVoice`, `WithTraversal`, `WithPowerWheel`, `WithLe1Modules`, `WithGameMenuRequest`, `WithScopeCapture`, `WithInteractLabel`, `WithMakoControls`, `WithSpectator`, `WithGalaxyMap`, `WithGalaxyHologram`, `WithWorldUi`, `WithLe1ExtraUi`
-- LE2: `BaseServices`, `WithCrashBreadcrumbs`, `WithRenderer`, `WithVignette`, `WithSights`, `WithPadMerge`, `WithHudPieces`, `WithFloorLock`, `WithVoice`, `WithPowerWheel`, `WithTraversal`, `WithGalaxyHologram`, `WithScopeCapture`, `WithMenus`
-- LE3: `BaseServices`, `WithCrashBreadcrumbs`, `WithGalaxyHologram`, `WithRenderer`, `WithVignette`, `WithSights`, `WithPadMerge`, `WithHudPieces`, `WithFloorLock`, `WithTraversal`, `WithVoice`, `WithScopeCapture`, `WithPowerWheel`, `WithMenus`
+- LE1: `BaseServices`, `WithCrashBreadcrumbs`, `WithRenderer`, `WithVignette`, `WithSights`, `WithPadMerge`, `WithHudPieces`, `WithFloorLock`, `WithVoice`, `WithTraversal`, `WithSpectator`, `WithPowerWheel`, `WithLe1Modules`, `WithGameMenuRequest`, `WithScopeCapture`, `WithInteractLabel`, `WithMakoControls`, `WithGalaxyMap`, `WithGalaxyHologram`, `WithWorldUi`, `WithLe1ExtraUi`
+- LE2: `BaseServices`, `WithCrashBreadcrumbs`, `WithRenderer`, `WithVignette`, `WithSights`, `WithPadMerge`, `WithHudPieces`, `WithFloorLock`, `WithVoice`, `WithSpectator`, `WithPowerWheel`, `WithTraversal`, `WithGalaxyHologram`, `WithScopeCapture`, `WithMenus`
+- LE3: `BaseServices`, `WithCrashBreadcrumbs`, `WithGalaxyHologram`, `WithRenderer`, `WithVignette`, `WithSights`, `WithPadMerge`, `WithHudPieces`, `WithFloorLock`, `WithTraversal`, `WithVoice`, `WithScopeCapture`, `WithSpectator`, `WithPowerWheel`, `WithMenus`
 
 | HostServices field | LE1 | LE2 | LE3 |
 |---|---|---|---|
@@ -804,6 +803,7 @@ Helpers applied, in order:
 | `calibration` | WithLe1Modules | WithMenus | WithMenus |
 | `controllers` | WithRenderer | WithRenderer | WithRenderer |
 | `endScriptCall` | WithCrashBreadcrumbs | WithCrashBreadcrumbs | WithCrashBreadcrumbs |
+| `eyeFovs` | WithSpectator | WithSpectator | WithSpectator |
 | `floor` | WithRenderer | WithRenderer | WithRenderer |
 | `hapticContinuous` | WithRenderer | WithRenderer | WithRenderer |
 | `hapticPulse` | WithRenderer | WithRenderer | WithRenderer |
@@ -835,7 +835,7 @@ Helpers applied, in order:
 | `setProcessEventCallback` | BaseServices | BaseServices | BaseServices |
 | `setScopeCapture` | WithScopeCapture | WithScopeCapture | WithScopeCapture |
 | `setSight` | WithSights | WithSights | WithSights |
-| `setSpectator` | WithSpectator | - | - |
+| `setSpectator` | WithSpectator | WithSpectator | WithSpectator |
 | `setSquadPlace` | BuildServices | BuildServices | BuildServices |
 | `setStatus` | WithRenderer | WithRenderer | WithRenderer |
 | `setSupportGrip` | WithPadMerge | WithPadMerge | WithPadMerge |
@@ -973,7 +973,7 @@ Helpers applied, in order:
 | `game/Sights` | run | run | run |
 | `game/SkeletonProbe` | run | run (ME1-only handles) | run (ME1-only handles) |
 | `game/SoundPlace` | run | ready | ready |
-| `game/Spectator` | run | out | out |
+| `game/Spectator` | run | run | run |
 | `game/Sprint` | run | run | run |
 | `game/SquadAck` | run | run (ME1-only handles) | run (ME1-only handles) |
 | `game/SquadContext` | run | run (ME1-only handles) | run (ME1-only handles) |
@@ -1058,6 +1058,8 @@ The common vocabulary (`namespace MevrSeams`, `src/halcyon/MevrSeams.h`): `yes` 
 | `QueueProcessEvent` | yes | yes | yes |
 | `RecenterOrientation` | yes | yes | yes |
 | `SceneDepthClear` | - | yes | yes |
+| `SpectatorMirror` | - | yes | yes |
+| `SpectatorPresent` | - | yes | yes |
 | `StaticXrGetInstanceProcAddr` | yes | yes | yes |
 | `TransitionFadeLayer` | yes | yes | yes |
 | `ViewMoveOffset` | - | yes | - |
@@ -1165,6 +1167,7 @@ Each renderer's own seams (`MevrBridge`, its tree's `mevr_bridge.h`): the per-re
 | `SetGameWindow` | yes | - | - |
 | `SfrReplayRetry` | - | yes | - |
 | `SpectatorMirror` | yes | - | - |
+| `SpectatorPresent` | yes | - | - |
 | `StereoFrameActive` | declared | - | - |
 | `WorldUiActive` | yes | - | - |
 | `WorldUiHoldFrame` | yes | - | - |

@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <utility>
 
 // The spectator camera (research/49): a mono 16:9 render of the VR experience for stills and video, from a smoothed
 // head pose or a pose set from the console, with our quad layers composited in, shown in the game's desktop window
@@ -27,11 +28,18 @@ struct Settings {
     bool enabled = false;      // enabled: off by default; off it costs nothing (no actor, no render, no composite)
     int width = 1920;          // width, height: the render target (16:9 is expected; 3840x2160 allowed)
     int height = 1080;
-    float fovDeg = 85.0f;      // fovDeg: the horizontal field of view, degrees
+    float fovDeg = 85.0f;      // fovDeg: the horizontal field of view, degrees (a number; or `auto`, below)
+    bool fovAuto = true;       // fovDeg = auto (the default since 2026-11-23, the owner: "the full FOV of the player"): the
+                               // headset's whole horizontal field, both eyes' outer edges (AutoFovDeg); fovDeg until known
+    float fovMaxDeg = 120.0f;  // fovMaxDeg: auto's cap (a rectilinear 16:9 picture past it stretches its edges)
+    float presentHz = 60.0f;   // presentHz: while the window shows the picture, it is presented at about this rate
+                               // instead of Halcyon's mirror throttle (mirrorPresentEvery); 0 keeps Halcyon's
     Camera camera = kHead;     // camera = head | free
     float smoothS = 0.25f;     // smoothS: the head camera's critically damped follow time (0: the head exactly)
     bool floatTarget = false;  // format = rgba8 (the game's own display-ready SDR pass) | float (FloatRGB, linear)
     float rate = 150.0f;       // rate: SceneCaptureComponent.FrameRate (a re-pointed capture renders every frame anyway)
+    float captureHz = 60.0f;   // captureHz: the capture is re-pointed (and its FrameRate set) at most this often, so the
+                               // engine renders it only as often as the window shows it; 0 = every game tick
     bool postProcess = true;   // post: the player's post-process chain on the capture
     float nearUnits = 10.0f;   // near: the near plane, game units (the player's own is 10)
     float farUnits = 0.0f;     // far: 0 = the engine's
@@ -52,6 +60,28 @@ float TanHalfX(float fovDeg);
 float TanHalfY(float fovDeg, int width, int height);
 // The same as an OpenXR FOV (angleLeft negative, angleDown negative), for the host's composite (core/vr/LayerComposite).
 XrFovf Fov(float fovDeg, int width, int height);
+// `fovDeg = auto`: the headset's horizontal field as one symmetric camera at the head sees it, the wider of the left
+// eye's outer half (-angleLeft) and the right eye's (angleRight), doubled, in degrees, within 40..maxDeg. Nothing for
+// angles that aren't a real eye's (not finite, an outer half at or under 0, or past 85 degrees).
+std::optional<float> AutoFovDeg(XrFovf const& left, XrFovf const& right, float maxDeg);
+// The field the capture renders with: auto's when it is asked for and known, else fovDeg.
+float EffectiveFovDeg(Settings const& settings, std::optional<float> autoDeg);
+
+// ---- The eyes' fields (host: noted from each frame's projection layer; the mod reads them, HostServices v47) ------
+void NoteEyeFovs(XrFovf const& left, XrFovf const& right);
+// The last noted pair, if noted within `maxAgeMs`.
+std::optional<std::pair<XrFovf, XrFovf>> EyeFovs(std::uint64_t maxAgeMs = 2000);
+
+// ---- The window's rate (host) -------------------------------------------------------------------------------------
+// Whether this Present (at `nowUs`) goes to the window, for about `hz` a second out of any faster Present stream: each
+// Present adds the time since the last one times hz to a credit, and one is shown whenever the credit reaches 1 (a 90 Hz
+// stream at 60 shows two of three; credit capped at 2, so a hitch doesn't burst). The first always shows; `hz` <= 0
+// always says yes (the caller keeps Halcyon's throttle then).
+struct PresentPace {
+    std::uint64_t lastUs = 0;
+    double credit = 0.0;
+};
+bool PresentDue(PresentPace& pace, std::uint64_t nowUs, float hz);
 
 // ---- The head camera's follow ---------------------------------------------------------------------------------------
 // A critically damped spring on the position and the orientation (Game Programming Gems 4's smoothing, the one
@@ -101,6 +131,8 @@ struct Frame {
     std::uint64_t timeMs = 0;          // GetTickCount64 at Publish
     std::uint64_t target = 0;          // the render target (UTextureRenderTarget2D*) as the capture's probe holds it: the host
                                        // gives that capture no Umbra query (research/49, 2026-11-07)
+    float presentHz = 0.0f;            // Settings::presentHz (2026-11-23): the window's rate while it shows the picture
+    float fovDeg = 0.0f;               // the field the capture renders with (for the host's log and snapshot)
 };
 inline constexpr std::uint32_t kFlagMirror = 1u;  // the desktop window shows the picture
 inline constexpr std::uint32_t kFlagLayers = 2u;  // our quad layers are composited in

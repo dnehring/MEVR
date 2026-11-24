@@ -861,6 +861,10 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   the HUD panel; the Saren fight's timer still where it was. (research/53 section 5.1, the 2026-11-12 report)
 
 ## 6. Picture and performance (session: VR performance optimization)
+- [ ] The streamer view (2026-11-23, research/49 "2026-11-23", docs/recording-promo.md): Display > Streamer view on, record
+  2 minutes with OBS Game Capture on each game (a walk, a fight, the omni-tool's map, a conversation): the picture as wide
+  as you see, steady, the hands and the HUD where you see them, the window near 60 fps, and the headset's frame rate with it
+  on against off (fpsVR).
 - [ ] Wear the PS VR2 at Eden Prime's heavy spot, on a Presidium walk and in a fight with today's defaults; Claude
   reads fpsVR and the frame probe. (research/35 attempts 41-43)
 - [ ] Motion blur: in the first minutes after a cold launch and after each level change, does one eye smear on its own?

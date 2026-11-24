@@ -751,6 +751,9 @@ mevr::game::spectator::Link SpectatorLink() {
     if (gHostOwnsVr && MEVR_HOST_HAS(setSpectator) && gHost->setSpectator != nullptr && gHost->spectatorSize == sizeof(vr::spectator::Frame)) {
         link.publish = gHost->setSpectator;
     }
+    if (link.publish != nullptr) {
+        link.eyeFovs = EyeFovsService(gHost);  // v47: the headset's field for fovDeg = auto
+    }
     return link;
 }
 

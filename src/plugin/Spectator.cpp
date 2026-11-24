@@ -343,6 +343,14 @@ struct Picture {
 Picture gPicture;
 std::uint64_t gPictureMs = 0;
 bool gPictureMirror = false;
+float gPicturePresentHz = 0.0f;  // the Frame's presentHz with that picture
+float gPictureFovDeg = 0.0f;
+sp::PresentPace gPace;
+std::uint64_t gPresentsShown = 0;    // window Presents let through while the picture owns the window
+std::uint64_t gPresentsSkipped = 0;
+std::uint64_t gShownSinceStats = 0;
+std::uint64_t gSkippedSinceStats = 0;
+bool gLoggedPace = false;
 
 struct Backbuffer {
     ID3D11Texture2D* identity = nullptr;  // identity only
@@ -784,6 +792,8 @@ ID3D11Texture2D* OnEndFrame(std::vector<XrSwapchain> const& projectionSwapchains
     }
     gPictureMs = GetTickCount64();
     gPictureMirror = (latest.flags & sp::kFlagMirror) != 0;
+    gPicturePresentHz = latest.presentHz;
+    gPictureFovDeg = rendered->fovDeg;
     ++gFramesComposed;
     ++gComposedSinceStats;
     gFramesFromArm += fromArm ? 1u : 0u;
@@ -800,14 +810,58 @@ ID3D11Texture2D* OnEndFrame(std::vector<XrSwapchain> const& projectionSwapchains
     double const elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - gStatsStart).count();
     if (elapsed >= kStatsSeconds) {
         double const n = static_cast<double>(std::max<std::uint64_t>(gComposedSinceStats, 1));
-        log::Info("spectator: {} pictures and {} mirrored in {:.0f} s; CPU per picture: copies {:.3f} ms, composite {:.3f} ms, mirror {:.3f} ms; "
-                  "layers: {}", gComposedSinceStats, gMirroredSinceStats, elapsed, gCopyMs / n, gComposeMs / n,
+        log::Info("spectator: {} pictures and {} mirrored in {:.0f} s ({:.1f} a second shown in the window, {} Presents held back for "
+                  "presentHz {:.0f}); {:.1f} degrees across; CPU per picture: copies {:.3f} ms, composite {:.3f} ms, mirror {:.3f} ms; layers: {}",
+            gComposedSinceStats, gMirroredSinceStats, elapsed, static_cast<double>(gShownSinceStats) / elapsed, gSkippedSinceStats,
+            gPicturePresentHz, gPictureFovDeg, gCopyMs / n, gComposeMs / n,
             gMirrorMs / static_cast<double>(std::max<std::uint64_t>(gMirroredSinceStats, 1)), gLastLayers.empty() ? "none" : gLastLayers);
+        gShownSinceStats = gSkippedSinceStats = 0;
         gStatsStart = std::chrono::steady_clock::now();
         gComposedSinceStats = gMirroredSinceStats = 0;
         gComposeMs = gMirrorMs = gCopyMs = 0.0;
     }
     return gPicture.texture.Get();
+}
+
+bool OwnsWindow() {
+    return gPictureMirror && gPicture.srv != nullptr && GetTickCount64() - gPictureMs <= kPictureFreshMs && gPipeline.ready;
+}
+
+int PresentDecision() {
+    if (!OwnsWindow() || !(gPicturePresentHz > 0.0f)) {
+        gPace = {};
+        return -1;
+    }
+    auto const nowUs = static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+    bool const due = sp::PresentDue(gPace, nowUs, gPicturePresentHz);
+    if (due) {
+        ++gPresentsShown;
+        ++gShownSinceStats;
+    } else {
+        ++gPresentsSkipped;
+        ++gSkippedSinceStats;
+    }
+    if (!gLoggedPace) {
+        gLoggedPace = true;
+        log::Info("spectator: the window is presented at about {:.0f} Hz while it shows the picture, in place of the renderer's mirror "
+                  "throttle ([Spectator] presentHz; 0 keeps the renderer's)", gPicturePresentHz);
+    }
+    return due ? 1 : 0;
+}
+
+void NoteEndFrame(XrFrameEndInfo const& info) {
+    for (std::uint32_t i = 0; i < info.layerCount && info.layers != nullptr; ++i) {
+        XrCompositionLayerBaseHeader const* const base = info.layers[i];
+        if (base == nullptr || base->type != XR_TYPE_COMPOSITION_LAYER_PROJECTION) {
+            continue;
+        }
+        auto const* const p = reinterpret_cast<XrCompositionLayerProjection const*>(base);
+        if (p->viewCount >= 2 && p->views != nullptr) {
+            sp::NoteEyeFovs(p->views[0].fov, p->views[1].fov);
+            return;
+        }
+    }
 }
 
 void MirrorPresent(IDXGISwapChain* swapChain) {

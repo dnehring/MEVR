@@ -7,6 +7,11 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **A streamer view for recording and streaming (all three games).** Display > Streamer view turns the game's window on your PC
+  into a steady 16:9 picture of what you see in the headset, as wide as your headset's field of view (or 100, 90 or 85 degrees),
+  with your hands, the gun, the HUD, the omni-tool's screens and the other things around you in VR drawn where you see them,
+  shown at about 60 frames a second. Capture the window with OBS (Game Capture) or any recorder. Cutscenes and conversations on
+  the cinema screen show the game's own camera. It renders the game a third time, so it costs some frame rate: off by default.
 - **Biotics by gesture (all three games).** The power wheel at your left hand has a Biotics tile. Equip it and cast your
   biotics with your left hand, no tile to pick: hold the left trigger (your hand off the gun) and raise a low, palm-up hand fast
   to lift, push toward an enemy to throw, reach out and yank your hand back to pull, or bring a high, palm-down hand down fast to

@@ -136,3 +136,84 @@ For recording: the window is the stereo target's size (2118x2160 at the owner's 
 has bars inside it; `width = 2118`, `height = 1192` fills its width pixel for pixel, and OBS's Crop/Pad filter takes 484 rows
 off the top and 485 off the bottom (rows depend on the window's size: (H - 1192) / 2). The cost (section 4) and the view actor
 (section 3) are still unmeasured.
+
+## 2026-11-23, the streamer view: measured as it stood, then taken to every game
+
+**Question (the owner).** Promotional and streaming footage: the desktop window shows one eye, "the culling is very
+aggressive", and the omni-tool on the hand is missing in some shots. A view with the player's full field of view, without
+the eyes' culling.
+
+**What the window showed.** The backbuffer at Present is the second stereo pass, the **right** eye (pass 0 is the left,
+`MetricStereo.cpp` `pass0Eye`; section "2026-11-06" above said left: the code says right), at the eye's render size, its own
+off-centre frustum, with none of our quads. Under sharePass 5 that eye is a replay of the left eye's render: its visibility
+and occlusion are the left eye's, so a mesh only in the right eye's outer wedge can stay culled (RenderLevers' own warning),
+and `minScreenRadiusPx` (8) drops small things in both eyes. ME1's deploy presents it 1 frame in 2 (`mirrorPresentEvery`
+2), ME2 and ME3 1 in 8 (their code default): 8-15 fps.
+
+**The spectator as it stood (fake headset, Citadel Lower Wards, the PS VR2's 2824x2880 eye, render 2284x2448; session
+`2026-11-23_18-04-10-spectator-base`, the release build at 86c304da).**
+
+| | spectator off | spectator on (2118x1192, 85 degrees) |
+|---|---|---|
+| render thread's work (median) | 2.19 ms | 4.52 ms |
+| draws a frame | 666 | 1601 |
+| GPU, whole frame (at most) | 6.85 ms | 6.68 ms |
+| game thread | 3.01 ms | 3.16 ms |
+
+- The capture costs the render thread 2.3 ms: 935 more draws, because it renders with frustum culling only (no Umbra
+  query, 913a7e56), so it draws everything in its frustum the eyes' occlusion would have dropped. The GPU barely moved at
+  this light spot (the eyes' work dominates); a heavy spot is the measurement still owed.
+- The window got 69 pictures a second (every second Present of the fake headset's free-running 138 fps).
+- The view actor and the head hide worked: the capture was owned by the pawn, 4 head meshes hidden, no head in the shot.
+- **85 degrees framed tighter than the eye**: the hands held at the chest and the ceiling above the door were outside the
+  picture that the right eye showed.
+- **A wrist screen sent it to the game's camera**: with the map on the omni-tool (game mode 7) the head camera's rule
+  ("gameplay = modes 0 and 1") let go of the head, so the picture was the game's GUI camera, Shepard's back in third person,
+  no omni-tool, no screen, no layers (`spectator: composing ... (no layers: no head-tracked view ...)`). This is the "no
+  omni-tool on the hand" a streamer would see in every omni-tool moment.
+
+**What changed (worktree `streamer-view`, step by step).**
+1. `[Spectator] fovDeg = auto`, the default (an old file's 85 moves once, marker `fovAutoMoved`): the headset's whole
+   horizontal field, the wider of the left eye's outer half and the right eye's, doubled (`vr::spectator::AutoFovDeg`,
+   capped by `fovMaxDeg` 120; a number still sets it). The host notes both eyes' fields from every frame's projection layer
+   (`spectator::NoteEndFrame`, test loop's wrapped xrEndFrame) and serves them to the mod (HostServices v47 `eyeFovs`).
+2. The head camera films the player's view wherever the headset shows the world in first person: every mode the game
+   doesn't give to a flat screen (`engine::adapter::IsFlatScreenMode`: the wheels too), a game screen of ours with Shepard's
+   view held behind it (`world_ui::ScreenFootFrame`: the wrist's and the room's), a conversation or a scene in the world
+   (`view_anchor::Held`, `conversation_world::InWorld`/`MomentViewOn`). Under a held frame the head pose is the host's live
+   one (`host_view::Latest().head`), not the frame's frozen one. The 3D cinema screen and menus keep the game's camera.
+3. The window's own pace: `[Spectator] presentHz` (60) while the picture owns the window, decided before the renderer's
+   mirror throttle (`spectator::PresentDecision`, a credit per Present: two of three at 90 Hz; LE1's
+   `MevrBridge::SpectatorPresent`, the sequels' `MevrSeams::SpectatorPresent`); 0 keeps the renderer's throttle.
+4. Every game: `game/Spectator` with each game's reach (ScopeCapture's), the sequels' head mesh name
+   (`engine::adapter::kBioPawnHeadMesh`), no post-process chain on the sequels (`kCapturePostProcess`); the host's
+   composite and window in the LE2 and LE3 hosts (`MevrSeams::SpectatorMirror` in both PresentHooks, each renderer's
+   per-Present backbuffer bookkeeping put back around our draw: ME2's `g_sfrBbDrawsThisPresent`, ME3's
+   `g_sfrBbDrawnThisPresent`, as LE1's `g_sfrBbDirty`).
+5. Our menu: Display > Streamer view (on/off) and Streamer field of view (Headset, 100, 90, 85).
+6. `[Spectator] captureHz` (60): the capture is re-pointed at most that often and its `FrameRate` set to it, so the engine skips
+   the renders between re-points (`mevr spectator` on the sequels' consoles too).
+
+**After (the same pose and steps; sessions `2026-11-23_18-27-07-spectator-after` (ME1), `20261123-183935-662-LE2-spectator-LE2`,
+and the ME3 stretch at Save 31, the CIC; fake headset, 90 Hz).**
+
+| | ME1 off | ME1 on | ME2 off | ME2 on | ME3 off | ME3 on |
+|---|---|---|---|---|---|---|
+| render thread's work (median) | 2.13 ms | 4.49 ms | 6.66 ms | 13.55 ms | 10.77 ms | 13.76 ms |
+| GPU, whole frame | 6.86 ms | 6.84 ms | 4.44 ms | 5.88 ms | 3.26 ms | 5.58 ms |
+| draws a frame | 666 | about 1,650 | 3,546 | 5,194 | 7,414 | 6,348 |
+| headset frame rate | 90 | 90 | 90 | 70 | 90 | 70 |
+
+- The field: `the headset's field is 90.0 degrees across` (the null driver's eyes are 45 degrees out; a Quest 3 or a PS VR2 gives
+  about 105-110).
+- The window: 60.0 pictures a second shown on every game (`spectator: ... 59.9 a second shown in the window, 784 Presents held
+  back`), in place of ME1's 69 (every second Present) and the sequels' 8-15.
+- The wrist screen: the picture stays the player's view with the screen, the rail and the beam composited (`0 from the game's
+  camera`; ME1, ME2's Omega map, ME3's CIC map: the snapshots `*-spectator.png` of each run).
+- **The cost on the sequels**: one more scene render a frame takes 7 ms of ME2's render thread and 3 ms of ME3's (which was at
+  97% of the 11.1 ms already), so both fall to about 70 fps on this CPU while it is on. captureHz didn't change that: at 60 of
+  70 ticks re-pointed, most frames still render it, and any frame that renders it misses the 90 Hz deadline. ME1's 2.3 ms fits.
+  Off, nothing changes (the off rows match the runs before the change).
+- The sequels' captures run with Umbra's query (no capture-thunk skip there). Whether that disturbs the eyes' visibility (the
+  2026-11-07 symptom above, seen in a cutscene) is not checked on the sequels yet [verify].
+- Open: how the sequels' cost can come down (a cheaper capture, or the eye's own image reprojected), the owner's call.

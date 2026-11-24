@@ -412,6 +412,10 @@ void SpectatorMirror(IDXGISwapChain* swapChain) noexcept {
     mevr::host::spectator::MirrorPresent(swapChain);  // research/49: the spectator's picture in the desktop window
 }
 
+int SpectatorPresent() noexcept {
+    return mevr::host::spectator::PresentDecision();  // research/49: the window's own pace while it shows the picture
+}
+
 bool CockpitLook() noexcept {
     bool const on = (mevr::host::pad_merge::FreshFlags(GetTickCount64()) & mevr::game::gamepad::kFlagCockpitLook) != 0;
     static std::atomic<bool> s_logged{false};

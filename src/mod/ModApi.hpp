@@ -9,6 +9,7 @@
 #include <optional>
 
 struct IDXGISwapChain;
+struct XrFovf;  // <openxr/openxr.h> (HostServices v47 eyeFovs)
 
 // Since research/34 stage 4 the engine and loader pointers here are our own types (ue3::Object and ue3::Function,
 // loader::spi::Interface) instead of LExSDKv2's UObject, UFunction and ISharedProxyInterface: the same pointers,
@@ -104,7 +105,7 @@ struct HandEvent;
 // `controllers`. The controller-aim branch had {view, setHandAim}; the review-fix branch (commit
 // f95d01d) had {u32 controllerStateSize, setProcessEventCallback}. Version 4 is their merge. So a
 // mod reads nothing past `controllers` from a v3 host: `view` and `setHandAim` only from v4 on.
-inline constexpr int kHostServicesVersion = 46;
+inline constexpr int kHostServicesVersion = 47;
 
 // HostServices::mainMenu's bits (v16).
 inline constexpr std::uint32_t kMainMenuOpen = 1u;   // our main menu is open
@@ -485,7 +486,19 @@ struct HostServices {
     // vfxHandSize matches its sizeof(HandEvent). Null forgets it. Any thread.
     std::uint32_t vfxHandSize = 0;
     void (*setVfxHand)(vr::vfx::HandEvent const* hand) = nullptr;
+
+    // v47: both eyes' fields as the last frame submitted them (XrFovf: left eye, right eye; core/vr/Spectator NoteEyeFovs), for
+    // the streamer view's full field ([Spectator] fovDeg = auto, 2026-11-23). False while none is known (no frame in 2 s). Any
+    // thread.
+    bool (*eyeFovs)(XrFovf* leftRight) = nullptr;
 };
+
+// The host's v47 eye fields, or null from an older host (the streamer view then renders at [Spectator] fovDeg).
+inline auto EyeFovsService(HostServices const* host) -> bool (*)(XrFovf*) {
+    return host != nullptr && host->version >= 47 &&
+        host->servicesSize >= offsetof(HostServices, eyeFovs) + sizeof(HostServices::eyeFovs)
+        ? host->eyeFovs : nullptr;
+}
 
 // The host's v45 dash publisher, or null from an older host (the dash then shows only the game's own effects).
 inline auto VfxPublisher(HostServices const* host) -> void (*)(vr::vfx::DashEvent const*) {

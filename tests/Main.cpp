@@ -8408,6 +8408,42 @@ void TestSpectator() {
         sp::Reset();
         CHECK(sp::Resets() == resets + 1 && !sp::SequenceForArm(5) && sp::Latest().state == sp::kOff);
     }
+    // fovDeg = auto (2026-11-23): the headset's whole horizontal field, the wider outer half doubled, capped.
+    {
+        XrFovf const left{-0.9599f, 0.7505f, 0.8378f, -0.8901f};   // a Quest 3's left eye, roughly (55 out, 43 in)
+        XrFovf const right{-0.7505f, 0.9599f, 0.8378f, -0.8901f};
+        auto const deg = sp::AutoFovDeg(left, right, 120.0f);
+        CHECK(deg && NearD(*deg, 110.0, 0.1));
+        XrFovf wide = right;
+        wide.angleRight = 1.3f;  // 74.5 degrees out: 149 across, capped
+        CHECK(sp::AutoFovDeg(left, wide, 120.0f) == std::optional<float>(120.0f));
+        CHECK(!sp::AutoFovDeg(XrFovf{}, right, 120.0f));  // a zero FOV (nothing located yet)
+        XrFovf nan = left;
+        nan.angleLeft = std::numeric_limits<float>::quiet_NaN();
+        CHECK(!sp::AutoFovDeg(nan, right, 120.0f));
+        sp::Settings s;
+        CHECK(s.fovAuto && sp::EffectiveFovDeg(s, deg) == *deg && sp::EffectiveFovDeg(s, std::nullopt) == s.fovDeg);
+        s.fovAuto = false;
+        CHECK(sp::EffectiveFovDeg(s, deg) == s.fovDeg);
+        sp::NoteEyeFovs(left, right);
+        auto const noted = sp::EyeFovs();
+        CHECK(noted && noted->first.angleLeft == left.angleLeft && noted->second.angleRight == right.angleRight);
+    }
+    // The window's pace: 60 out of a 90 Hz Present stream, 60 out of 120, every one out of 45; 0 = always.
+    {
+        auto const shown = [](double presentHz, float hz, int presents) {
+            sp::PresentPace pace;
+            int count = 0;
+            for (int i = 0; i < presents; ++i) {
+                count += sp::PresentDue(pace, 1000000u + static_cast<std::uint64_t>(i * 1.0e6 / presentHz), hz) ? 1 : 0;
+            }
+            return count;
+        };
+        CHECK(std::abs(shown(90.0, 60.0f, 900) - 600) <= 2);
+        CHECK(std::abs(shown(120.0, 60.0f, 1200) - 600) <= 2);
+        CHECK(shown(45.0, 60.0f, 450) == 450);
+        CHECK(shown(90.0, 0.0f, 90) == 90);
+    }
 }
 
 void TestSceneCaptureScope() {

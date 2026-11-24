@@ -33,6 +33,7 @@
 #endif
 #if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
 #include "plugin/DepthLayer.hpp"   // research/78 and 80: the three games' hosts
+#include "plugin/Spectator.hpp"    // research/49: the streamer view, the three games' hosts
 #include "plugin/Vfx.hpp"          // research/86 section 9.7: the three games' hosts
 #endif
 #if defined(MEVR_WITH_HALCYON)
@@ -51,7 +52,6 @@
 #include "plugin/PerfProbe.hpp"
 #include "plugin/QuestPacing.hpp"
 #include "plugin/RecenterTilt.hpp"
-#include "plugin/Spectator.hpp"
 #include "plugin/UiWorldFigure.hpp"
 #include "plugin/FloorLock.hpp"
 #endif
@@ -890,9 +890,11 @@ ModuleBlocks ModuleStatus() {
     m.gamePointer = game_pointer::StatusJson();
     m.galaxyHologram = galaxy_hologram::StatusJson();
     m.voice = voice::StatusJson();
-    m.spectator = spectator::StatusJson();
     m.figure = ui_world_figure::StatusJson();
     m.questPacing = quest_pacing::StatusJson();
+#endif
+#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+    m.spectator = spectator::StatusJson();  // the streamer view, every game's host
 #endif
 #if defined(MEVR_WITH_HALCYON_LE2)
     m.voice = voice::StatusJson();
@@ -1103,7 +1105,7 @@ XrSpace ReferenceOf(std::vector<LayerShot> const& layers) {
 // picture staged for a snapshot armed this frame.
 void SpectatorEndFrame(XrFrameEndInfo const& info) {
     gSpectatorStaged = false;
-#if defined(MEVR_WITH_HALCYON)
+#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     std::vector<LayerShot> layers = ParseLayers(info);
     LocateQuads(layers, ReferenceOf(layers), info.displayTime);
     std::vector<XrSwapchain> projection;
@@ -1125,9 +1127,9 @@ void SpectatorEndFrame(XrFrameEndInfo const& info) {
 #endif
 }
 
-// The spectator camera is wanted (LE1's host only so far).
+// The spectator camera is wanted (every game's host since 2026-11-23).
 bool SpectatorWanted() {
-#if defined(MEVR_WITH_HALCYON)
+#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     return spectator::Wanted();
 #else
     return false;
@@ -1135,7 +1137,7 @@ bool SpectatorWanted() {
 }
 
 void SpectatorImageReleased(XrSwapchain swapchain, ID3D11Texture2D* image) {
-#if defined(MEVR_WITH_HALCYON)
+#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     spectator::OnImageReleased(swapchain, image);  // research/49: its copy for the spectator's picture
 #else
     (void)swapchain;
@@ -1508,6 +1510,9 @@ XrResult XRAPI_CALL WrappedRelease(XrSwapchain swapchain, XrSwapchainImageReleas
 
 XrResult XRAPI_CALL WrappedEndFrame(XrSession session, XrFrameEndInfo const* info) {
     if (info != nullptr && OnPresentThread()) {
+#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+        spectator::NoteEndFrame(*info);  // the eyes' fields for [Spectator] fovDeg = auto, whether or not it runs
+#endif
         if (SpectatorWanted()) {
             SpectatorEndFrame(*info);  // before the snapshot's arming, which may take its picture
         } else {

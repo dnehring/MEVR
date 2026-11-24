@@ -242,6 +242,9 @@ std::vector<Field> const& Schema() {
         {"steamvr_smoothing", Type::Choice, 0, "steamvr"},
         {"steamvr_smoothing_note", Type::Text, 0, ""},
         {"steady_cine", Type::Flag, 1},
+        // Display > Streamer view (research/49, 2026-11-23): [Spectator] enabled and fovDeg (auto | 100 | 90 | 85).
+        {"streamer", Type::Flag, 0},
+        {"streamer_fov", Type::Choice, 0, "auto"},
         // Display's Performance row (core/vr/PerformanceModes, research/60): quality | balanced | performance | custom, what it
         // trades, what waits for a restart. Advanced > Performance's rows are the bundled levers one by one.
         {"perf_mode", Type::Choice, 0, "balanced"},

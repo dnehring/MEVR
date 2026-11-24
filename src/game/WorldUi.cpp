@@ -980,6 +980,11 @@ bool WristScreenUp() {
     return gWristUp;
 }
 
+std::optional<engine::TrackingFrame> ScreenFootFrame() {
+    auto const mode = player::GameMode(player::Controller());
+    return gScreenUp && gHold.haveView && mode && wu::ScreenMode(*mode) ? gHold.footFrame : std::nullopt;
+}
+
 std::optional<engine::TrackingFrame> WristTrackingFrame() {
     auto const mode = player::GameMode(player::Controller());
     return gWristUp && view_anchor::Held() && gHold.haveView && mode && wu::ScreenMode(*mode) ? gHold.footFrame : std::nullopt;

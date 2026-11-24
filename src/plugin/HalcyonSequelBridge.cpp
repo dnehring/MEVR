@@ -10,6 +10,7 @@
 // seams with one answer for all three games are plugin/Seams.cpp's. Separate from plugin/HalcyonLe2.cpp and HalcyonLe3.cpp:
 // the OpenXR SDK's headers and Halcyon's xr_types.h define the same names.
 
+#include "plugin/Spectator.hpp"
 #include "plugin/HalcyonSequelBridge.hpp"
 #include "core/vr/SettingsFile.hpp"
 
@@ -330,6 +331,7 @@ void OnSessionCreated(void* instance, void* session) noexcept {
     mevr::vr::interact::Reset();
     mevr::host::world_panels::Recenter();
     mevr::host::testloop::OnSessionCreated(xrSession);
+    mevr::host::spectator::OnSessionCreated();  // its swapchain copies went with the old session
     mevr::host::swapchains::OnSessionCreated(xrSession);  // ours went with the old session
     mevr::host::eye_copy::Reset();
     mevr::host::floor_lock::Reset();

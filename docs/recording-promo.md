@@ -1,21 +1,26 @@
-# Recording promotional stills and video (LE1)
+# Recording and streaming: the streamer view (ME1, ME2, ME3)
 
-The spectator camera ([research/49](../research/49-spectator-camera.md)) renders a normal 16:9 picture of the VR
-experience: the world from a smoothed head pose or a camera you place, with the HUD panel, the hand reticle, the sights,
-the wrist and gun pieces, the interaction label and the Mako's controls drawn where the eyes see them. It replaces
-Halcyon's one-eye mirror in the game's desktop window, so any screen recorder records it. It costs a third scene render a
-frame, so turn it on only to record.
+The streamer view (the spectator camera, [research/49](../research/49-spectator-camera.md)) renders a normal 16:9 picture
+of the VR experience: the world from a smoothed head pose (or a camera you place), as wide as the headset's own field of
+view, with the HUD panel, the hand reticle, the sights, the wrist and gun pieces, the omni-tool's screens, the interaction
+label and the Mako's controls drawn where the eyes see them. It replaces the one-eye mirror in the game's desktop window,
+so any screen recorder or streaming tool records it, at about 60 frames a second. It is a third scene render, drawn
+without the eyes' occlusion culling, so it costs some frame rate: turn it on only to record.
 
 ## Turn it on
 
-In `Binaries\Win64\ASI\LE1MEVR.ini`:
+In the game: our menu's **Display > Streamer view**, and **Streamer field of view** (Headset, 100, 90 or 85 degrees).
+
+Or in `%LOCALAPPDATA%\MEVR\settings.ini` (the three games' settings file):
 
 ```ini
 [Spectator]
 enabled = 1
-width = 1920        ; 3840 and 2160 for 4K
+fovDeg = auto       ; the headset's whole horizontal field (a number: that many degrees)
+fovMaxDeg = 120     ; auto's cap: a flat 16:9 picture wider than this stretches its edges
+presentHz = 60      ; the window's rate while it shows the picture (0: the renderer's mirror rate)
+width = 1920        ; the picture's size; 3840 and 2160 for 4K
 height = 1080
-fovDeg = 85         ; horizontal field of view
 camera = head       ; head | free
 smoothS = 0.25      ; the head camera's smoothing, seconds (0: the raw head)
 ```
@@ -28,8 +33,8 @@ tools/console.ps1 "mevr spectator on"
 
 `mevr spectator off` turns it off again (the console's on/off holds until `enabled` in the file changes).
 
-For a smooth window, set `mirrorPresentEvery = 1` in `ASI\MELEVR.ini` (our deploy uses 2, which shows every other frame:
-45 fps at 90 Hz). Presenting every frame costs frame rate (Halcyon's `[MIRRORTHROTTLE]` note), so put it back after recording.
+The head camera follows the player's view in gameplay, with the omni-tool's screens up and in conversations and scenes shown
+in the world; in cutscenes and conversations on the 3D cinema screen, and in menus, it shows the game's own camera.
 
 ## Record with OBS
 

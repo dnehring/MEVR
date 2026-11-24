@@ -323,6 +323,16 @@ void OnFactory(void* factory) noexcept;
 // redirect for the next frame.
 unsigned OverlayLayers(OverlayFrame const& frame, void const** layersOut, unsigned capacity) noexcept;
 
+// The streamer view (research/49; plugin/Spectator; every game since 2026-11-23). Present thread, in the renderer's
+// Present hook. SpectatorPresent, before the renderer's own mirror throttle ([MIRRORTHROTTLE]): -1 the throttle applies
+// (the spectator doesn't own the window, or its presentHz is 0), 0 skip this Present, 1 present it: the window shows
+// the spectator's picture at about [Spectator] presentHz. SpectatorMirror, right before the real Present: the picture
+// into the backbuffer (`swapChain`: IDXGISwapChain*), in place of the eye mirror, when it owns the window; it draws
+// through the context, so a renderer that marks the backbuffer dirty in its draw hooks puts its flag back around it.
+// Not called by LE1: its PresentHook calls its own MevrBridge::SpectatorPresent and SpectatorMirror (the same host code).
+int SpectatorPresent() noexcept;
+void SpectatorMirror(void* swapChain) noexcept;
+
 // Render thread, from the renderer's draw hooks: one of the game's UI draws of a stereo world frame. `draw(user)`
 // re-issues the game's draw; it is called with our HUD panel bound while the panel is armed (plugin/HudPanel), only once
 // the left eye is captured (`afterLeftEye`; earlier ones are counted). `textBatch`: the draw is a text batch (false where

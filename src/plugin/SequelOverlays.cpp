@@ -10,6 +10,7 @@
 // world UI, the galaxy window, the sights' release tap, its HudPanel* seams). research/trilogy-seams.md "One overlay
 // composition" lists what would have to move first.
 
+#include "plugin/Spectator.hpp"
 #include "plugin/HalcyonSequelBridge.hpp"
 
 #include "core/Log.hpp"
@@ -58,6 +59,7 @@ unsigned OverlayLayers(const OverlayFrame& frame, const void** layersOut, unsign
         return 0;
     }
     mevr::host::recenter_tilt::NoteHead(frame.headOrientation, frame.headValid);  // the tilt-correcting recenter's watch
+    mevr::host::spectator::NoteFrame(frame.pairArm, frame.floatWhiteScale);  // the streamer view (research/49): no pair arm here
     mevr::host::renderer::Caps const& caps = mevr::host::renderer::Capabilities();
     sb::game::Facts const& facts = sb::game::Get();
     unsigned count = 0;

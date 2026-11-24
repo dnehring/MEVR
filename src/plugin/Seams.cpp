@@ -15,8 +15,11 @@
 #include "plugin/MainMenu.hpp"
 #endif
 #include "plugin/Renderer.hpp"
+#include "plugin/Spectator.hpp"
 #include "plugin/Upscale.hpp"
 #include "plugin/Vfx.hpp"
+
+#include <dxgi.h>
 
 #include <algorithm>
 #include <cwctype>
@@ -160,6 +163,15 @@ void ViewMoveOffset(bool replay, const float camera[3], float out[3]) noexcept {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         out[0] = out[1] = out[2] = 0.0f;
     }
+}
+
+// The streamer view (research/49): the host spectator decides the window's pace and draws its picture, every game's host.
+int SpectatorPresent() noexcept {
+    return mevr::host::spectator::PresentDecision();
+}
+
+void SpectatorMirror(void* swapChain) noexcept {
+    mevr::host::spectator::MirrorPresent(static_cast<IDXGISwapChain*>(swapChain));
 }
 
 } // namespace MevrSeams

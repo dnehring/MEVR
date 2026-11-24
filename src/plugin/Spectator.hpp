@@ -53,6 +53,15 @@ void OnImageReleased(XrSwapchain swapchain, ID3D11Texture2D* image);
 ID3D11Texture2D* OnEndFrame(std::vector<XrSwapchain> const& projectionSwapchains, std::vector<Layer> const& layers);
 // Before the window's Present: the picture into the backbuffer (if the mod wants it there and one was made).
 void MirrorPresent(IDXGISwapChain* swapChain);
+// Before the renderer's mirror throttle, each window Present (2026-11-23): -1 when the picture doesn't own the window or
+// presentHz is 0 (the renderer's throttle applies), else 1 to present this one and 0 to skip it, so the window shows the
+// picture at about presentHz (vr::spectator::PresentDue). Present thread.
+int PresentDecision();
+// The picture owns the window now (fresh, the mod asks for the mirror). Present thread.
+bool OwnsWindow();
+// At every xrEndFrame, the spectator on or not: the frame's two eye fields noted for the mod's fovDeg = auto (HostServices
+// v47). Present thread.
+void NoteEndFrame(XrFrameEndInfo const& info);
 // Snapshot JSON (the host's "spectator").
 std::string StatusJson();
 

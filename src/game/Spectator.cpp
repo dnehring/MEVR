@@ -3,14 +3,18 @@
 
 #include "core/Log.hpp"
 #include "core/WriteJournal.hpp"
+#include "core/vr/HostView.hpp"
 #include "core/vr/ScopeCapture.hpp"
 #include "core/vr/TestRequest.hpp"
 #include "engine/Engine.hpp"
 #include "engine/XrToUnreal.hpp"
+#include "engine/GameAdapter.hpp"
+#include "game/ConversationWorld.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/HeadTracking.hpp"
 #include "game/Player.hpp"
 #include "game/ViewAnchor.hpp"
+#include "game/WorldUi.hpp"
 #include "ue3/Handles.hpp"
 
 #include <Windows.h>
@@ -25,6 +29,13 @@
 #include <utility>
 #include <vector>
 
+// The spectator runs on every game since 2026-11-23 (the owner: a streamer view on ME1, ME2 and ME3; research/49).
+#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+#define MEVR_SPECTATOR_GAME 1
+#else
+#define MEVR_SPECTATOR_GAME 0
+#endif
+
 namespace mevr::game::spectator {
 namespace {
 
@@ -34,49 +45,65 @@ std::string gStatus = "off";
 std::string gLoggedStatus;
 sp::Frame gLast{};
 
-#if defined(MEVR_GAME_LE1)
+#if MEVR_SPECTATOR_GAME
+
+// The sequels' modules reach their engine through every game's handles and ask Up() (research/le2-engine-access-discovery.md),
+// as game/ScopeCapture, whose classes, fields and functions these are (ReflectCheck: CheckLe2CaptureRig, CheckLe3CaptureRig).
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+constexpr auto kCaptureReach = ue3::kEveryGame;
+bool ReflectionUp() {
+    return ue3::runtime::Up();
+}
+#else
+constexpr auto kCaptureReach = ue3::Reach::Modules;
+bool ReflectionUp() {
+    return ue3::runtime::Ready();
+}
+#endif
 
 // Our reflection layer (research/34). Every one of these has a row in engine/ReflectCheck (game/ScopeCapture's and the
 // cockpit probe's rows: the same classes, fields and functions).
-ue3::ClassRef gActorClass{"Engine.SceneCapture2DActor"};
-ue3::ClassRef gComponentClass{"Engine.SceneCapture2DComponent"};
-ue3::ClassRef gTargetClass{"Engine.TextureRenderTarget2D"};
-ue3::ClassRef gBioPawnClass{"SFXGame.BioPawn"};
-ue3::FunctionRef gSpawn{"Engine.Actor.Spawn"};
-ue3::FunctionRef gDestroy{"Engine.Actor.Destroy"};
-ue3::FunctionRef gForceUpdate{"Engine.Actor.ForceUpdateComponents"};
-ue3::FunctionRef gCreate{"Engine.TextureRenderTarget2D.Create"};
-ue3::FunctionRef gSetEnabled{"Engine.SceneCaptureComponent.SetEnabled"};
-ue3::FunctionRef gSetFrameRate{"Engine.SceneCaptureComponent.SetFrameRate"};
-ue3::FunctionRef gSetView{"Engine.SceneCapture2DComponent.SetView"};
-ue3::FunctionRef gSetParameters{"Engine.SceneCapture2DComponent.SetCaptureParameters"};
-ue3::FunctionRef gPrimitiveSetHidden{"Engine.PrimitiveComponent.SetHidden"};
-ue3::FieldRef gSceneCapture{"Engine.SceneCaptureActor", "SceneCapture"};
-ue3::FieldRef gStatic{"Engine.Actor", "bStatic"};
-ue3::FieldRef gNoDelete{"Engine.Actor", "bNoDelete"};
-ue3::FieldRef gOwner{"Engine.Actor", "Owner"};
-ue3::FieldRef gEnabled{"Engine.SceneCaptureComponent", "bEnabled"};
-ue3::FieldRef gEnablePostProcess{"Engine.SceneCaptureComponent", "bEnablePostProcess"};
-ue3::FieldRef gEnableFog{"Engine.SceneCaptureComponent", "bEnableFog"};
-ue3::FieldRef gEnableParticles{"Engine.SceneCaptureComponent", "bEnableParticles"};
-ue3::FieldRef gUseMainPostProcess{"Engine.SceneCaptureComponent", "bUseMainScenePostProcessSettings"};
-ue3::FieldRef gSkipUsersOccluded{"Engine.SceneCaptureComponent", "bSkipUpdateIfTextureUsersOccluded"};
-ue3::FieldRef gSkipOwnerOccluded{"Engine.SceneCaptureComponent", "bSkipUpdateIfOwnerOccluded"};
-ue3::FieldRef gMaxUpdateDist{"Engine.SceneCaptureComponent", "MaxUpdateDist"};
-ue3::FieldRef gPostProcess{"Engine.SceneCaptureComponent", "PostProcess"};
-ue3::FieldRef gFrameRate{"Engine.SceneCaptureComponent", "FrameRate"};
-ue3::FieldRef gUpdateMatrices{"Engine.SceneCapture2DComponent", "bUpdateMatrices"};
-ue3::FieldRef gResource{"Engine.Texture", "Resource"};
-ue3::FieldRef gSizeX{"Engine.TextureRenderTarget2D", "SizeX"};
-ue3::FieldRef gSizeY{"Engine.TextureRenderTarget2D", "SizeY"};
-ue3::FieldRef gFormat{"Engine.TextureRenderTarget2D", "Format"};
-ue3::FieldRef gPlayer{"Engine.PlayerController", "Player"};
-ue3::FieldRef gPlayerPostProcess{"Engine.LocalPlayer", "PlayerPostProcess"};
-ue3::FieldRef gDefaultPostProcess{"Engine.Engine", "DefaultPostProcess"};
-ue3::FieldRef gHiddenGame{"Engine.PrimitiveComponent", "HiddenGame"};
-std::array<ue3::FieldRef, 5> gHeadMeshes{ue3::FieldRef{"SFXGame.BioPawn", "m_oHeadMesh"}, ue3::FieldRef{"SFXGame.BioPawn", "m_oHairMesh"},
-    ue3::FieldRef{"SFXGame.BioPawn", "m_oHeadGearMesh"}, ue3::FieldRef{"SFXGame.BioPawn", "m_oVisorMesh"},
-    ue3::FieldRef{"SFXGame.BioPawn", "m_oFacePlateMesh"}};
+ue3::ClassRef gActorClass{"Engine.SceneCapture2DActor", kCaptureReach};
+ue3::ClassRef gComponentClass{"Engine.SceneCapture2DComponent", kCaptureReach};
+ue3::ClassRef gTargetClass{"Engine.TextureRenderTarget2D", kCaptureReach};
+ue3::ClassRef gBioPawnClass{"SFXGame.BioPawn", kCaptureReach};
+ue3::FunctionRef gSpawn{"Engine.Actor.Spawn", kCaptureReach};
+ue3::FunctionRef gDestroy{"Engine.Actor.Destroy", kCaptureReach};
+ue3::FunctionRef gForceUpdate{"Engine.Actor.ForceUpdateComponents", kCaptureReach};
+ue3::FunctionRef gCreate{"Engine.TextureRenderTarget2D.Create", kCaptureReach};
+ue3::FunctionRef gSetEnabled{"Engine.SceneCaptureComponent.SetEnabled", kCaptureReach};
+ue3::FunctionRef gSetFrameRate{"Engine.SceneCaptureComponent.SetFrameRate", kCaptureReach};
+ue3::FunctionRef gSetView{"Engine.SceneCapture2DComponent.SetView", kCaptureReach};
+ue3::FunctionRef gSetParameters{"Engine.SceneCapture2DComponent.SetCaptureParameters", kCaptureReach};
+ue3::FunctionRef gPrimitiveSetHidden{"Engine.PrimitiveComponent.SetHidden", kCaptureReach};
+ue3::FieldRef gSceneCapture{"Engine.SceneCaptureActor", "SceneCapture", kCaptureReach};
+ue3::FieldRef gStatic{"Engine.Actor", "bStatic", kCaptureReach};
+ue3::FieldRef gNoDelete{"Engine.Actor", "bNoDelete", kCaptureReach};
+ue3::FieldRef gOwner{"Engine.Actor", "Owner", kCaptureReach};
+ue3::FieldRef gEnabled{"Engine.SceneCaptureComponent", "bEnabled", kCaptureReach};
+ue3::FieldRef gEnablePostProcess{"Engine.SceneCaptureComponent", "bEnablePostProcess", kCaptureReach};
+ue3::FieldRef gEnableFog{"Engine.SceneCaptureComponent", "bEnableFog", kCaptureReach};
+#if defined(MEVR_GAME_LE1)  // ME2 and ME3 have no bEnableParticles
+ue3::FieldRef gEnableParticles{"Engine.SceneCaptureComponent", "bEnableParticles", kCaptureReach};
+#endif
+ue3::FieldRef gUseMainPostProcess{"Engine.SceneCaptureComponent", "bUseMainScenePostProcessSettings", kCaptureReach};
+ue3::FieldRef gSkipUsersOccluded{"Engine.SceneCaptureComponent", "bSkipUpdateIfTextureUsersOccluded", kCaptureReach};
+ue3::FieldRef gSkipOwnerOccluded{"Engine.SceneCaptureComponent", "bSkipUpdateIfOwnerOccluded", kCaptureReach};
+ue3::FieldRef gMaxUpdateDist{"Engine.SceneCaptureComponent", "MaxUpdateDist", kCaptureReach};
+ue3::FieldRef gPostProcess{"Engine.SceneCaptureComponent", "PostProcess", kCaptureReach};
+ue3::FieldRef gFrameRate{"Engine.SceneCaptureComponent", "FrameRate", kCaptureReach};
+ue3::FieldRef gUpdateMatrices{"Engine.SceneCapture2DComponent", "bUpdateMatrices", kCaptureReach};
+ue3::FieldRef gResource{"Engine.Texture", "Resource", kCaptureReach};
+ue3::FieldRef gSizeX{"Engine.TextureRenderTarget2D", "SizeX", kCaptureReach};
+ue3::FieldRef gSizeY{"Engine.TextureRenderTarget2D", "SizeY", kCaptureReach};
+ue3::FieldRef gFormat{"Engine.TextureRenderTarget2D", "Format", kCaptureReach};
+ue3::FieldRef gPlayer{"Engine.PlayerController", "Player", kCaptureReach};
+ue3::FieldRef gPlayerPostProcess{"Engine.LocalPlayer", "PlayerPostProcess", kCaptureReach};
+ue3::FieldRef gDefaultPostProcess{"Engine.Engine", "DefaultPostProcess", kCaptureReach};
+ue3::FieldRef gHiddenGame{"Engine.PrimitiveComponent", "HiddenGame", kCaptureReach};
+std::array<ue3::FieldRef, 5> gHeadMeshes{ue3::FieldRef{"SFXGame.BioPawn", engine::adapter::kBioPawnHeadMesh, kCaptureReach}, ue3::FieldRef{"SFXGame.BioPawn", "m_oHairMesh", kCaptureReach},
+    ue3::FieldRef{"SFXGame.BioPawn", "m_oHeadGearMesh", kCaptureReach}, ue3::FieldRef{"SFXGame.BioPawn", "m_oVisorMesh", kCaptureReach},
+    ue3::FieldRef{"SFXGame.BioPawn", "m_oFacePlateMesh", kCaptureReach}};
 
 constexpr std::uint64_t kClassDefaultFlag = 0x200;  // EObjectFlags: RF_ClassDefaultObject
 constexpr float kMaxUpdateDist = 10000000.0f;       // never stopped by distance (research/39 section 2)
@@ -119,6 +146,11 @@ unsigned gCreated = 0;
 unsigned gCapturingTicks = 0;
 unsigned gTicksSinceStats = 0;
 unsigned gPovTicks = 0;  // ticks filmed from the game's camera (no head-tracked view)
+float gLoggedAutoFov = 0.0f;
+sp::PresentPace gCapturePace;      // captureHz's credit
+std::uint64_t gCaptureClockUs = 0;  // the game ticks' clock
+bool gHavePointed = false;
+unsigned gPointsSinceStats = 0;    // re-points since the last heartbeat
 
 // The camera: settings, the console's overrides, the follow.
 std::optional<bool> gEnabledOverride;      // `mevr spectator on|off`, until [Spectator] enabled changes
@@ -284,6 +316,12 @@ bool SetFrameRate(float rate) {
     return true;
 }
 
+// SceneCaptureComponent.FrameRate: captureHz while it limits the capture (the engine then skips the renders between our
+// re-points), else [Spectator] rate.
+float CaptureRate(sp::Settings const& settings) {
+    return settings.captureHz > 0.0f ? std::min(settings.rate, settings.captureHz) : settings.rate;
+}
+
 void ConfigureComponent(ue3::Object* controller, sp::Settings const& settings) {
     ue3::Object* const c = gState.component;
     gUpdateMatrices.WriteBool(c, false);     // else each update puts the actor's transform back (research/47)
@@ -291,16 +329,21 @@ void ConfigureComponent(ue3::Object* controller, sp::Settings const& settings) {
     gSkipOwnerOccluded.WriteBool(c, false);  // nor the invisible actor
     WriteField(gMaxUpdateDist, c, kMaxUpdateDist, "Spectator.MaxUpdateDist");
     gEnableFog.WriteBool(c, true);
+#if defined(MEVR_GAME_LE1)
     gEnableParticles.WriteBool(c, true);
-    ue3::Object* const chain = settings.postProcess ? PlayerPostProcessChain(controller) : nullptr;
+#endif
+    // The sequels' captures take no post-process chain (engine::adapter::kCapturePostProcess: ME3's came out black with any
+    // chain, ME2's final pass would take an eye; game/ScopeCapture's rule).
+    ue3::Object* const chain = settings.postProcess && engine::adapter::kCapturePostProcess ? PlayerPostProcessChain(controller) : nullptr;
     gEnablePostProcess.WriteBool(c, chain != nullptr);
     gUseMainPostProcess.WriteBool(c, chain != nullptr);
     WriteField(gPostProcess, c, chain, "Spectator.PostProcess");
-    WriteField(gFrameRate, c, settings.rate, "Spectator.FrameRate");
+    WriteField(gFrameRate, c, CaptureRate(settings), "Spectator.FrameRate");
     gState.postProcess = chain != nullptr;
-    log::Info("spectator: post process {}", chain != nullptr ? std::format("on, the player's chain {}", ue3::runtime::FullName(chain))
-                                                            : settings.postProcess ? std::string("off: no post-process chain found")
-                                                                                   : std::string("off ([Spectator] post = 0)"));
+    log::Info("spectator: post process {}", chain != nullptr          ? std::format("on, the player's chain {}", ue3::runtime::FullName(chain))
+                                            : !settings.postProcess    ? std::string("off ([Spectator] post = 0)")
+                                            : !engine::adapter::kCapturePostProcess ? std::string("off on this game (its captures take no post-process chain)")
+                                                                       : std::string("off: no post-process chain found"));
 }
 
 bool NewTarget(sp::Settings const& settings) {
@@ -322,8 +365,8 @@ bool NewTarget(sp::Settings const& settings) {
 
 void Destroy(char const* why);
 
-bool Create(sp::Settings const& settings, ue3::Vector const& at) {
-    if (!ue3::runtime::Ready()) {
+bool Create(sp::Settings const& settings, ue3::Vector const& at, float fovDeg) {
+    if (!ReflectionUp()) {
         Fail("our reflection layer is off (see the 'reflect:' lines)");
         return false;
     }
@@ -373,8 +416,8 @@ bool Create(sp::Settings const& settings, ue3::Vector const& at) {
     gState.component = component;
     gState.enabled = gEnabled.ReadBool(component).value_or(true);
     ConfigureComponent(controller, settings);
-    if ((gState.enabled && !SetEnabled(false)) || !SetFrameRate(settings.rate) ||
-        !SetParameters(settings.fovDeg, settings.nearUnits, settings.farUnits)) {
+    if ((gState.enabled && !SetEnabled(false)) || !SetFrameRate(CaptureRate(settings)) ||
+        !SetParameters(fovDeg, settings.nearUnits, settings.farUnits)) {
         Destroy("its setup failed");
         Fail("SetEnabled, SetFrameRate or SetCaptureParameters failed");
         return false;
@@ -382,7 +425,7 @@ bool Create(sp::Settings const& settings, ue3::Vector const& at) {
     FlushComponents();
     ++gCreated;
     log::Info("spectator: created {} with {} ({}x{}, {:.0f} degrees across, near plane {:.0f} units)", ue3::runtime::FullName(gState.actor),
-        ue3::runtime::FullName(component), settings.width, settings.height, settings.fovDeg, settings.nearUnits);
+        ue3::runtime::FullName(component), settings.width, settings.height, fovDeg, settings.nearUnits);
     return true;
 }
 
@@ -441,6 +484,7 @@ void Destroy(char const* why) {
         log::Info("spectator: destroyed {} ({})", ue3::runtime::FullName(gState.actor), why);
     }
     gState = State{};
+    gHavePointed = false;
 }
 
 void Forget(char const* why) {
@@ -448,6 +492,7 @@ void Forget(char const* why) {
         log::Info("spectator: forgot the capture ({}): its objects went with the old level", why);
     }
     gState = State{};
+    gHavePointed = false;
     gHiddenHead.clear();  // the old level's pawn and meshes are gone with it
     gHiddenPawn = nullptr;
     gFollow = {};
@@ -513,6 +558,7 @@ struct Aim {
     bool poseValid = false;  // the tracking pose (the host composites our layers only with it)
     bool fromHead = false;   // a head-tracked view mapped it (else the game's camera)
 };
+Aim gPointed;  // the last pose the capture was pointed at (captureHz)
 
 sp::Camera CameraFor(sp::Settings const& settings) {
     return gCameraOverride.value_or(settings.camera);
@@ -524,19 +570,35 @@ std::optional<Aim> AimFor(sp::Settings const& settings, float dt, ue3::Object* c
         gFollow = {};
         gFollowCamera = camera;
     }
-    auto const frame = view_anchor::Current();
+    // The player's own view: where the headset shows the world in first person. That is gameplay (on foot, the vehicle,
+    // the wheels: every mode the game doesn't give to a flat screen), and since 2026-11-23 also a game screen of ours with
+    // Shepard's view held behind it (the omni-tool's wrist screens, a shop in the room: the GUI mode's camera is the game's,
+    // so its held on-foot frame), a conversation or a scene shown in the world (view_anchor held). Elsewhere (a cutscene or
+    // conversation on the 3D cinema screen, menus) the game's camera is the better picture: on the 3D screen the player still
+    // has a head-tracked view, but filming it kept Shepard's head meshes hidden from the cutscene's own camera (the owner's QA,
+    // 2026-11-07: the Normandy's beacon scene, Shepard headless).
+    std::optional<engine::TrackingFrame> frame = view_anchor::Current();
+    std::optional<engine::TrackingFrame> const screen = world_ui::ScreenFootFrame();
+    if (screen) {
+        frame = screen;
+    }
     Aim aim;
-    // The head camera only in gameplay (on foot, 0; the Mako, 1). A cutscene or conversation on the 3D screen still has a
-    // head-tracked view (the player in the room before the screen), and filming it kept Shepard's head meshes hidden from
-    // the cutscene's own camera (the owner's QA, 2026-11-07: the Normandy's beacon scene, Shepard headless); the game's camera
-    // is the better picture there anyway.
     std::optional<unsigned char> const mode = head_tracking::GameMode();
-    bool const gameplay = !mode || *mode == 0 || *mode == 1;
+    bool const gameplay = !mode || !engine::adapter::IsFlatScreenMode(*mode) || screen.has_value() || view_anchor::Held() ||
+        conversation_world::InWorld() || conversation_world::MomentViewOn();
     if (frame && frame->unitsPerMeter > 0.0 && (gameplay || camera != sp::kHead)) {
         std::optional<XrPosef> target;
         bool smooth = true;
         if (camera == sp::kHead) {
+            // A held frame (a screen, a scene) keeps the head pose of when it was taken: the live head from the host's latest
+            // view (tracking space, the same as the frame's), else the frame's own.
             target = frame->head;
+            if (screen || view_anchor::Held()) {
+                vr::host_view::State const live = vr::host_view::Latest();
+                if (live.valid) {
+                    target = live.head;
+                }
+            }
         } else if (gFreeKind == FreeKind::Follow && pawn != nullptr) {
             if (auto const world = FollowPose(pawn)) {
                 target = ToTrackingPose(*frame, world->first, world->second);
@@ -595,7 +657,7 @@ bool EffectiveEnabled(sp::Settings const& settings) {
 } // namespace
 
 void Tick(float deltaSeconds, Link const& link) {
-#if defined(MEVR_GAME_LE1)
+#if MEVR_SPECTATOR_GAME
     sp::Settings const settings = hand_calibration::GetSpectator();
     // The ini wins again once it changes.
     if (settings.enabled != gLastIniEnabled) {
@@ -653,9 +715,23 @@ void Tick(float deltaSeconds, Link const& link) {
     ue3::Object* const controller = player::Controller();
     ue3::Object* const pawn = controller != nullptr ? player::Pawn(controller) : nullptr;
     float const dt = std::clamp(deltaSeconds, 0.0f, 0.25f);
+    // The field: the headset's whole horizontal field (fovDeg = auto, HostServices v47), rounded to half a degree so a
+    // runtime's jitter in the last digits doesn't re-send the capture's parameters every tick; fovDeg until it is known.
+    std::optional<float> autoFov;
+    if (link.eyeFovs != nullptr) {
+        XrFovf eyes[2]{};
+        if (link.eyeFovs(eyes)) {
+            autoFov = sp::AutoFovDeg(eyes[0], eyes[1], settings.fovMaxDeg);
+        }
+    }
+    float const fov = std::round(sp::EffectiveFovDeg(settings, autoFov) * 2.0f) * 0.5f;
+    if (settings.fovAuto && autoFov && std::abs(fov - gLoggedAutoFov) > 0.6f) {
+        gLoggedAutoFov = fov;
+        log::Info("spectator: the headset's field is {:.1f} degrees across (fovDeg = auto, at most {:.0f})", fov, settings.fovMaxDeg);
+    }
     std::optional<Aim> const aim = !gFailed ? AimFor(settings, dt, controller, pawn) : std::nullopt;
     if (aim && gState.actor == nullptr && !gFailed) {
-        Create(settings, aim->location);
+        Create(settings, aim->location, fov);
     }
     bool capturing = false;
     if (gState.actor != nullptr && aim) {
@@ -664,11 +740,11 @@ void Tick(float deltaSeconds, Link const& link) {
                 gState.fovDeg = 0.0f;  // re-sent below with the new target
             }
         }
-        if (gState.rate != settings.rate) {
-            SetFrameRate(settings.rate);
+        if (gState.rate != CaptureRate(settings)) {
+            SetFrameRate(CaptureRate(settings));
         }
-        if (std::abs(gState.fovDeg - settings.fovDeg) > 0.01f || gState.nearUnits != settings.nearUnits || gState.farUnits != settings.farUnits) {
-            SetParameters(settings.fovDeg, settings.nearUnits, settings.farUnits);
+        if (std::abs(gState.fovDeg - fov) > 0.01f || gState.nearUnits != settings.nearUnits || gState.farUnits != settings.farUnits) {
+            SetParameters(fov, settings.nearUnits, settings.farUnits);
         }
         if (settings.viewActor) {
             SetOwner(pawn);
@@ -678,7 +754,23 @@ void Tick(float deltaSeconds, Link const& link) {
         if (!gState.enabled && SetEnabled(true)) {
             log::Info("spectator: enabled: the {} camera", CameraFor(settings) == sp::kHead ? "head" : "free");
         }
-        capturing = gState.enabled && Point(*aim);
+        // The capture's rate (captureHz, 2026-11-23): re-pointed only as often as the window can show it, with the component's
+        // FrameRate at the same rate, so the engine skips the renders in between (on ME2 a render a headset frame took the render
+        // thread from 6.6 to 13.7 ms: research/49 "2026-11-23"). Between re-points the last pointed pose is published, so the
+        // host composites our layers from the pose the picture was rendered from.
+        gCaptureClockUs += static_cast<std::uint64_t>(static_cast<double>(dt) * 1.0e6);
+        bool const due = !gHavePointed || gState.reattach || !(settings.captureHz > 0.0f) ||
+            sp::PresentDue(gCapturePace, gCaptureClockUs + 1, settings.captureHz);
+        if (due) {
+            capturing = gState.enabled && Point(*aim);
+            if (capturing) {
+                gPointed = *aim;
+                gHavePointed = true;
+                ++gPointsSinceStats;
+            }
+        } else {
+            capturing = gState.enabled;
+        }
         if (capturing) {
             ++gState.enabledTicks;
             ++gCapturingTicks;
@@ -690,6 +782,7 @@ void Tick(float deltaSeconds, Link const& link) {
         }
     }
     // The head camera: the head out of its picture (the eyes never see it).
+    Aim const& shown = gHavePointed ? gPointed : *aim;  // the pose the picture was rendered from
     if (capturing && settings.hideHead && CameraFor(settings) == sp::kHead && aim->fromHead) {
         HideHead(player::BioPawn(controller));
     } else if (!gHiddenHead.empty()) {
@@ -709,8 +802,10 @@ void Tick(float deltaSeconds, Link const& link) {
         out.enabledTicks = gState.enabledTicks;
         out.tanHalfX = sp::TanHalfX(gState.fovDeg);
         out.tanHalfY = sp::TanHalfY(gState.fovDeg, static_cast<int>(out.width), static_cast<int>(out.height));
-        out.pose = aim->pose;
-        out.flags = (settings.mirror ? sp::kFlagMirror : 0u) | (settings.layers && aim->poseValid ? sp::kFlagLayers : 0u);
+        out.pose = shown.pose;
+        out.flags = (settings.mirror ? sp::kFlagMirror : 0u) | (settings.layers && shown.poseValid ? sp::kFlagLayers : 0u);
+        out.presentHz = settings.presentHz;
+        out.fovDeg = gState.fovDeg;
         status = std::format("capturing: {}x{}, the {} camera{}", out.width, out.height, out.camera == sp::kHead ? "head" : "free",
             aim->fromHead ? "" : " (the game's camera: no head-tracked view)");
     } else if (gFailed) {
@@ -732,12 +827,12 @@ void Tick(float deltaSeconds, Link const& link) {
 #else
     (void)deltaSeconds;
     (void)link;
-    gStatus = "off (LE1 only)";
+    gStatus = "off (not on this game)";
 #endif
 }
 
 std::string Command(std::string const& rest) {
-#if defined(MEVR_GAME_LE1)
+#if MEVR_SPECTATOR_GAME
     std::istringstream words(rest);
     std::string verb;
     words >> verb;
@@ -803,13 +898,13 @@ std::string Command(std::string const& rest) {
     return "usage: mevr spectator [status] | on | off | head | at [X Y Z YAW PITCH] | follow [RIGHT FORWARD UP [LOOKUP]] | loc";
 #else
     (void)rest;
-    return "mevr spectator: LE1 only";
+    return "mevr spectator: not on this game";
 #endif
 }
 
 std::string StatusJson() {
     namespace json = vr::test_request;
-#if defined(MEVR_GAME_LE1)
+#if MEVR_SPECTATOR_GAME
     return std::format("{{\"status\": {}, \"state\": {}, \"camera\": {}, \"actor\": {}, \"owner\": {}, \"enabled\": {}, \"enabledTicks\": {}, "
                        "\"size\": [{}, {}], \"format\": {}, \"resource\": \"0x{:X}\", \"generation\": {}, \"fovDeg\": {}, \"flags\": {}, "
                        "\"headHidden\": {}, \"fromHead\": {}, \"location\": [{}, {}, {}], \"rotation\": [{}, {}, {}], \"created\": {}, "
@@ -828,18 +923,20 @@ std::string StatusJson() {
 }
 
 void LogStats() {
-#if defined(MEVR_GAME_LE1)
+#if MEVR_SPECTATOR_GAME
     if (gState.actor != nullptr || gFailed) {
-        log::Info("    spectator: {}; {} ticks capturing since the last heartbeat ({} in all, {} from the game's camera), pose {:.0f} {:.0f} {:.0f}",
-            gStatus, gTicksSinceStats, gCapturingTicks, gPovTicks, gLastLocation.x, gLastLocation.y, gLastLocation.z);
+        log::Info("    spectator: {}; {} ticks capturing since the last heartbeat, {} of them re-pointed ({} in all, {} from the game's "
+                  "camera), pose {:.0f} {:.0f} {:.0f}",
+            gStatus, gTicksSinceStats, gPointsSinceStats, gCapturingTicks, gPovTicks, gLastLocation.x, gLastLocation.y, gLastLocation.z);
     }
     gTicksSinceStats = 0;
+    gPointsSinceStats = 0;
 #endif
 }
 
 void Shutdown(bool exiting) {
-#if defined(MEVR_GAME_LE1)
-    if (!exiting && ue3::runtime::Ready()) {
+#if MEVR_SPECTATOR_GAME
+    if (!exiting && ReflectionUp()) {
         ShowHead("the mod shuts down");
         if (gState.actor != nullptr) {
             Destroy("the mod shuts down");
@@ -862,7 +959,10 @@ void Shutdown(bool exiting) {
              &gPrimitiveSetHidden}) {
         f->Reset();
     }
-    for (ue3::FieldRef* f : {&gSceneCapture, &gStatic, &gNoDelete, &gOwner, &gEnabled, &gEnablePostProcess, &gEnableFog, &gEnableParticles,
+    for (ue3::FieldRef* f : {&gSceneCapture, &gStatic, &gNoDelete, &gOwner, &gEnabled, &gEnablePostProcess, &gEnableFog,
+#if defined(MEVR_GAME_LE1)
+             &gEnableParticles,
+#endif
              &gUseMainPostProcess, &gSkipUsersOccluded, &gSkipOwnerOccluded, &gMaxUpdateDist, &gPostProcess, &gFrameRate, &gUpdateMatrices,
              &gResource, &gSizeX, &gSizeY, &gFormat, &gPlayer, &gPlayerPostProcess, &gDefaultPostProcess, &gHiddenGame}) {
         f->Reset();

@@ -1211,6 +1211,8 @@ function(mevr_add_plugin game)
             # The gun's sights and the scope (plugin/SightLayers, LE1's).
             src/core/vr/ScopeArt.cpp src/core/vr/ScopeCapture.cpp src/core/vr/Sights.cpp
             src/plugin/ScopeCaptureSource.cpp src/plugin/SightLayers.cpp src/plugin/SightPictures.cpp
+            # The streamer view (research/49): the spectator's composite and window, every game's host since 2026-11-23.
+            src/plugin/Spectator.cpp src/plugin/Spectator.hpp src/core/vr/Spectator.cpp src/core/vr/Spectator.hpp
             # Traversal's cue and blink (research/le2-traversal.md).
             src/plugin/TraversalCue.cpp src/plugin/TraversalCue.hpp src/core/vr/Traversal.cpp src/core/vr/Traversal.hpp
             # ME1's left-hand power wheel, coach and target marker.
@@ -1306,6 +1308,8 @@ function(mevr_add_plugin game)
             src/plugin/TraversalCue.cpp src/core/vr/Traversal.cpp
             src/core/vr/ScopeArt.cpp src/core/vr/ScopeCapture.cpp src/core/vr/Sights.cpp
             src/plugin/ScopeCaptureSource.cpp src/plugin/SightLayers.cpp src/plugin/SightPictures.cpp
+            # The streamer view (research/49): the spectator's composite and window, every game's host since 2026-11-23.
+            src/plugin/Spectator.cpp src/plugin/Spectator.hpp src/core/vr/Spectator.cpp src/core/vr/Spectator.hpp
             src/core/vr/PowerWheel.cpp src/core/vr/SquadPlace.cpp src/core/vr/InteractLabel.cpp
             src/plugin/SquadPlaceDraw.cpp src/plugin/GalaxyHologramDraw.cpp src/core/vr/GalaxyHologram.cpp
             src/plugin/GalaxyHologram.cpp
