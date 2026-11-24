@@ -1085,7 +1085,10 @@ void EvaluateHand(HandEvent const& h, float t, Settings const& s, Frame& out) {
         float const radius = 0.05f;
         float const gapDeg = segments > 1 ? 14.0f : 0.0f;
         float const span = (360.0f - gapDeg * static_cast<float>(segments)) / static_cast<float>(segments);
-        int const points = 64;
+        // 64 points, more for many segments (ME1's fist layer: up to nine) so each keeps about 12 lit ones (the peer session's
+        // note, 2026-11-23: at nine segments 64 left about 5 each).
+        float const litDeg = 360.0f - gapDeg * static_cast<float>(segments);
+        int const points = std::max(64, static_cast<int>(std::ceil(12.0f * static_cast<float>(segments) * 360.0f / std::max(litDeg, 1.0f))));
         for (int i = 0; i < points; ++i) {
             float const deg = 360.0f * (static_cast<float>(i) + 0.5f) / static_cast<float>(points);
             // Which segment (starting on the back of the wrist, palm side last), and how far along it.

@@ -349,9 +349,12 @@ Look StepLook(LookState& state, LookInput const& in) {
     // A tick and a flare the moment one is ready again (not at the first look: nothing was cooling then).
     for (int g = 0; g < kGestures; ++g) {
         std::size_t const i = static_cast<std::size_t>(g);
-        if (state.seen && ready[i] && !state.wasReady[i] && in.slots[i].present) {
+        bool const present = in.slots[i].present;
+        if (present && fill[i] < 1.0f) state.cooled[i] = true;  // its cooldown ran (or the shared one did)
+        if (state.seen && ready[i] && !state.wasReady[i] && present && state.cooled[i]) {
             out.readyNow |= 1u << g;
         }
+        if (ready[i] || !present) state.cooled[i] = false;
         state.wasReady[i] = ready[i];
     }
     if (in.shared && out.readyNow != 0) {

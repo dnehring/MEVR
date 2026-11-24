@@ -533,6 +533,9 @@ void TestHand() {
     CHECK(ringPoints(1) == 64);
     int const four = ringPoints(4);
     CHECK(four < 64 && four > 48);
+    // Nine (ME1's fist layer at most): more points, still about 12 a segment, none in the gaps.
+    int const nine = ringPoints(9);
+    CHECK(nine >= 9 * 11 && nine <= 9 * 13);
 }
 
 }  // namespace

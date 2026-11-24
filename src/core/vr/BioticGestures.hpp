@@ -155,6 +155,9 @@ struct LookInput {
 };
 struct LookState {
     std::array<bool, kGestures> wasReady{};
+    // Cooling since it was last ready: only then is "ready" an edge (a power the game disables and enables again, ready all
+    // along, gave a stray tick on ME2: the peer session's run of 2026-11-23).
+    std::array<bool, kGestures> cooled{};
     bool seen = false;
     double flareAt = -1e9;
     float glow = 0.0f;          // eased

@@ -608,6 +608,30 @@ void TestLook() {
         look = bio::StepLook(st2, in);
         CHECK(look.ring == 0 && look.glow == 0.0f);  // nothing castable: no ring, no glow
     }
+    // A power the game disables and enables again with no cooldown run: no tick (only a cooldown's end is "ready again").
+    {
+        bio::LookState st;
+        bio::LookInput in;
+        in.primed = true;
+        in.shared = false;
+        in.slots = slots(0.0f, false);
+        bio::Look look = bio::StepLook(st, in);
+        in.slots[0].enabled = false;
+        in.time = 0.1;
+        look = bio::StepLook(st, in);
+        in.slots[0].enabled = true;
+        in.time = 0.2;
+        look = bio::StepLook(st, in);
+        CHECK(look.readyNow == 0);
+        // Cooling while disabled, then enabled and ready: that is a real "ready again".
+        in.slots[0] = {true, false, 0.5f};
+        in.time = 0.3;
+        look = bio::StepLook(st, in);
+        in.slots[0] = {true, true, 0.0f};
+        in.time = 0.4;
+        look = bio::StepLook(st, in);
+        CHECK(look.readyNow == 1u);
+    }
 }
 
 }  // namespace

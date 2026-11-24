@@ -252,3 +252,8 @@ gesture's name and power; its header says how the gesture being drawn is made; t
 Checked: `RunBioticGestureTests` (the fist punch, yank and slam, the open hand's slam refused with the palm sideways, a grip
 closed midway, a squeeze something else took, the chest with the trigger held, no trigger; the assignments above), the
 builds, ctest. Not checked: anything in a game or the headset.
+
+**The hand's ring and tick after the fist layer** (the biotic hand session's notes, 2026-11-23): the wrist's ring draws
+at least 64 points and enough for about 12 lit ones a segment (`vfx::EvaluateHand`: an ME1 Adept's six segments had 7 each, nine
+would have had 5; `TestHand` checks nine), and "ready again" (the flare and the tick) comes only after the gesture's cooldown
+ran (`LookState::cooled`): a power the game disabled and enabled again while ready gave a stray tick on ME2 (`TestLook`).
