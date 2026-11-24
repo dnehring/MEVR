@@ -217,3 +217,37 @@ and the ME3 stretch at Save 31, the CIC; fake headset, 90 Hz).**
 - The sequels' captures run with Umbra's query (no capture-thunk skip there). Whether that disturbs the eyes' visibility (the
   2026-11-07 symptom above, seen in a cutscene) is not checked on the sequels yet [verify].
 - Open: how the sequels' cost can come down (a cheaper capture, or the eye's own image reprojected), the owner's call.
+
+### The sequels' cost: the occlusion waits, not the render (2026-11-23, later)
+
+The owner asked whether a 30 fps capture would make the streamer view usable on ME2 and ME3. Measured on the fake headset at
+one replayed pose (ME2 Save 4, ME3 Save 31; each a single launch, levers and `[Spectator]` keys changed live; frames a second
+and the share of frame intervals past 16.7 ms from `perf\*-frames.csv`; sessions `*-rate-LE2`, `*-rate-LE3`, `*-verify-LE2`,
+`*-verify-LE3` of that evening).
+
+**A lower capture rate alone doesn't help.** ME2: off 89 fps; on at 60 captures a second 71; at 30, 80; at 20, 81. Every frame
+that renders the capture still misses the deadline, so halving the renders only halves the misses' share until other costs win.
+
+**ME2's 7 ms were the frame's occlusion waits.** With `[Performance] umbraQueryWait = 0` and `ue3QueryWait = 0` set live and
+the capture at 60: 87 fps, 0.3% missed (the eyes alone with both at 0: 89, unchanged). With the capture's render in the frame,
+the frame's occlusion reads spin for the GPU's results (the levers line: render #1's longest results read 7.1 ms). An unready
+query counts as visible, so skipping the wait only ever draws more (3,546 draws off, 5,200 on with the waits, 6,500 without).
+
+**Built: `[Spectator] queryWait`** (`vr::spectator::Settings::queryWait`; `kFlagNoQueryWait` in the published frame, no size
+change; host `vr::spectator::NoQueryWaitNow`, `plugin/RenderLevers` `SpectatorSkipsQueryWait`): 0 skips both waits (Umbra's
+resolve stamp and the second eye's `GetQueryData` wait, the two levers' own rules) while the capture runs, logged once
+(`render levers: the streamer view is capturing: no occlusion query wait ...`). Never sent from ME1 (its capture has no Umbra
+query, plugin/UiWorldFigure). Per-game defaults in `ReadSpectator`:
+
+| | off | on, the game's waits, 60 | on, defaults |
+|---|---|---|---|
+| ME2 (queryWait 0, captureHz 60) | 89.3 fps, 0 missed; render thread 6.66 ms | 71.6 fps, 9.4% missed; 13.46 ms | **88.6 fps, 0 missed; 9.78 ms** |
+| ME3 (queryWait 1, captureHz 30) | 85.0 fps, 1.9% missed; 10.74 ms | 69.7 fps, 13.8% missed; 13.67 ms | **76.1 fps, 15% missed** |
+
+- ME3 without the waits is worse: 66.7 fps at 60 (9,300 draws against 6,400), 75.3 at 30. ME3's eyes alone take 10.7 of its
+  11.1 ms, so any third render costs frames there; the 30 a second capture is the least bad of what was measured (the
+  `perf-settings-per-game` rule: ME3's worst frames were worse with umbraQueryWait 0 before, 2026-11-16).
+- ME3 still drops to about 75 fps while recording. What would remove it: the eye's own image reprojected into the picture
+  (no third render), or a cheaper capture on ME3 (fewer draws: a shorter view distance, no dynamic objects far away) [not built].
+- A pitfall on the way: `MEVR_WITH_HALCYON` is ME1's host only; the sequels define `MEVR_WITH_HALCYON_LE2`/`_LE3`. The first two
+  builds of the check compiled to "never" on the sequels and measured nothing (B = C).

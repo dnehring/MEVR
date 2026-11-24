@@ -39,7 +39,12 @@ struct Settings {
     bool floatTarget = false;  // format = rgba8 (the game's own display-ready SDR pass) | float (FloatRGB, linear)
     float rate = 150.0f;       // rate: SceneCaptureComponent.FrameRate (a re-pointed capture renders every frame anyway)
     float captureHz = 60.0f;   // captureHz: the capture is re-pointed (and its FrameRate set) at most this often, so the
-                               // engine renders it only as often as the window shows it; 0 = every game tick
+                               // engine renders it only as often as the window shows it; 0 = every game tick (ME3: 30)
+    bool queryWait = true;     // queryWait: 0 (ME2's default since 2026-11-23, research/49; ME1's capture has no query): while the capture
+                               // runs, neither Umbra's resolve nor the second eye render waits for an occlusion query's GPU
+                               // result (an unready one counts as visible: more drawn, never less). With the capture in the
+                               // frame ME2's render thread spun 7 ms a frame there (71 fps; 87 without). 1 keeps the game's
+                               // waits ([Performance] umbraQueryWait, ue3QueryWait)
     bool postProcess = true;   // post: the player's post-process chain on the capture
     float nearUnits = 10.0f;   // near: the near plane, game units (the player's own is 10)
     float farUnits = 0.0f;     // far: 0 = the engine's
@@ -136,6 +141,9 @@ struct Frame {
 };
 inline constexpr std::uint32_t kFlagMirror = 1u;  // the desktop window shows the picture
 inline constexpr std::uint32_t kFlagLayers = 2u;  // our quad layers are composited in
+inline constexpr std::uint32_t kFlagNoQueryWait = 4u;  // Settings::queryWait off: no occlusion query wait while capturing
+// Host: whether the occlusion query waits are skipped for the spectator now (a capturing, fresh publish with the flag).
+bool NoQueryWaitNow();
 
 // Any thread. Keeps the last kHistory publishes for BySequence (as core/vr/ScopeCapture).
 inline constexpr int kHistory = 32;

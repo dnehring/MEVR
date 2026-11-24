@@ -7,6 +7,11 @@ label and the Mako's controls drawn where the eyes see them. It replaces the one
 so any screen recorder or streaming tool records it, at about 60 frames a second. It is a third scene render, drawn
 without the eyes' occlusion culling, so it costs some frame rate: turn it on only to record.
 
+What it costs in the headset (measured on an RTX 4090 at 90 Hz, research/49 "The sequels' cost"): ME1 nothing visible (the
+render thread 2.1 to 4.5 ms); ME2 nothing visible either (89 to 88.6 fps, no missed frames); ME3 about 85 to 76 fps, because
+ME3's two eyes alone already fill its frame. ME3 captures 30 pictures a second by default for that reason; on ME1 and ME2 it
+captures 60.
+
 ## Turn it on
 
 In the game: our menu's **Display > Streamer view**, and **Streamer field of view** (Headset, 100, 90 or 85 degrees).
@@ -19,6 +24,8 @@ enabled = 1
 fovDeg = auto       ; the headset's whole horizontal field (a number: that many degrees)
 fovMaxDeg = 120     ; auto's cap: a flat 16:9 picture wider than this stretches its edges
 presentHz = 60      ; the window's rate while it shows the picture (0: the renderer's mirror rate)
+captureHz = 60      ; pictures rendered a second (ME3's default 30)
+queryWait = 0       ; ME2's default: no occlusion-query wait while it captures (1 the game's, ME3's default; 71 fps on ME2)
 width = 1920        ; the picture's size; 3840 and 2160 for 4K
 height = 1080
 camera = head       ; head | free

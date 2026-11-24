@@ -13,6 +13,9 @@
 #include "core/Hook.hpp"
 #include "core/Log.hpp"
 #include "core/vr/SceneCaptureScope.hpp"
+#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+#include "core/vr/Spectator.hpp"   // the streamer view: no Umbra query wait while it captures (research/49, 2026-11-23)
+#endif
 #include "plugin/DrawReplay.hpp"
 #include "plugin/Renderer.hpp"
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
@@ -1840,6 +1843,27 @@ void BeginBackBufferHook(void* targets, int flags) {
 // same frame (the reads come in many calls per resolve, so a running index per render; same occluders, same order, as
 // attempt 39 assumed), and "visible" only past the first eye's count.
 
+// The streamer view (research/49, 2026-11-23): while its capture runs, neither Umbra's resolve nor a frame's second eye render
+// waits for an occlusion query's GPU result (umbraQueryWait's and ue3QueryWait's rules at 0). With the capture's render in the
+// frame, ME2's render thread spun 7 ms a frame on them (71 fps; 87 with both off). An unready query counts as visible.
+std::atomic<std::uint64_t> gSpectatorWaitSkips{0};
+bool SpectatorSkipsQueryWait() {
+#if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+    static std::atomic<bool> logged{false};
+    if (!vr::spectator::NoQueryWaitNow()) {
+        return false;
+    }
+    gSpectatorWaitSkips.fetch_add(1, std::memory_order_relaxed);
+    if (!logged.exchange(true, std::memory_order_relaxed)) {
+        log::Info("render levers: the streamer view is capturing: no occlusion query wait for the GPU meanwhile (Umbra's, the second eye's) "
+                  "([Spectator] queryWait = 0; an unready query counts as visible)");
+    }
+    return true;
+#else
+    return false;
+#endif
+}
+
 struct QueryRing {
     std::uint8_t* base = nullptr;
     int count = 0;
@@ -1933,7 +1957,7 @@ void CommandHook(void* commander, unsigned code) {
             RecordFirstEyeQueryResults(static_cast<std::uint8_t*>(commander));
         }
     }
-    if (code == 0 && gUmbraQueryWait.load(std::memory_order_relaxed) == 0) {
+    if (code == 0 && (gUmbraQueryWait.load(std::memory_order_relaxed) == 0 || SpectatorSkipsQueryWait())) {
         *At<float*>(kUmbraResolveStartRva) -= 4.0f;
     }
     QueryPerformanceCounter(&end);
@@ -1965,7 +1989,7 @@ int GetQueryDataHook(void* rhi, void* query, void* out, unsigned size, int wait)
     gQueryReads[slot].fetch_add(1, std::memory_order_relaxed);
     if (wait != 0) {
         gQueryReadsWait[slot].fetch_add(1, std::memory_order_relaxed);
-        if (t_renderIndex >= 1 && gUe3QueryWait.load(std::memory_order_relaxed) == 0) {
+        if (t_renderIndex >= 1 && (gUe3QueryWait.load(std::memory_order_relaxed) == 0 || SpectatorSkipsQueryWait())) {
             gQueryWaitsSkipped.fetch_add(1, std::memory_order_relaxed);
             wait = 0;
         }

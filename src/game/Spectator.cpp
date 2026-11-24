@@ -153,6 +153,13 @@ bool gHavePointed = false;
 unsigned gPointsSinceStats = 0;    // re-points since the last heartbeat
 
 // The camera: settings, the console's overrides, the follow.
+// [Spectator] queryWait (2026-11-23): on the sequels the capture keeps its own Umbra query, and the frame's occlusion reads waited
+// for the GPU (ME2: 7 ms of render thread; its default skips them). LE1's capture has none (plugin/UiWorldFigure): never sent.
+#if defined(MEVR_GAME_LE1)
+constexpr bool kQueryWaitMatters = false;
+#else
+constexpr bool kQueryWaitMatters = true;
+#endif
 std::optional<bool> gEnabledOverride;      // `mevr spectator on|off`, until [Spectator] enabled changes
 std::optional<sp::Camera> gCameraOverride; // `head`, `at`, `follow`, until [Spectator] camera changes
 bool gLastIniEnabled = false;
@@ -803,7 +810,8 @@ void Tick(float deltaSeconds, Link const& link) {
         out.tanHalfX = sp::TanHalfX(gState.fovDeg);
         out.tanHalfY = sp::TanHalfY(gState.fovDeg, static_cast<int>(out.width), static_cast<int>(out.height));
         out.pose = shown.pose;
-        out.flags = (settings.mirror ? sp::kFlagMirror : 0u) | (settings.layers && shown.poseValid ? sp::kFlagLayers : 0u);
+        out.flags = (settings.mirror ? sp::kFlagMirror : 0u) | (settings.layers && shown.poseValid ? sp::kFlagLayers : 0u) |
+                    (settings.queryWait || !kQueryWaitMatters ? 0u : sp::kFlagNoQueryWait);
         out.presentHz = settings.presentHz;
         out.fovDeg = gState.fovDeg;
         status = std::format("capturing: {}x{}, the {} camera{}", out.width, out.height, out.camera == sp::kHead ? "head" : "free",

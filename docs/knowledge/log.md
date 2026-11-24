@@ -60,3 +60,6 @@
 
 ## 2026-11-22
 * **Create**: [Work streams](workstreams/index.md), at the owner's stop for the day: [the status report](workstreams/status-2026-11-22.md), [how lanes are run](workstreams/how-we-run-lanes.md) and a page per active stream (conversations, cutscenes, no authored Shepard, scene actions, traversal, hands, release).
+
+## 2026-11-23
+* **Create**: [MEVR_WITH_HALCYON is ME1's host only](gotchas/halcyon-host-macros-per-game.md), after the streamer view's occlusion-wait skip compiled out of the sequels' hosts and two runs measured nothing.

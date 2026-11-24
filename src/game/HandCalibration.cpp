@@ -2182,6 +2182,14 @@ std::string gCockpitText;
 // [Spectator] (research/49).
 vr::spectator::Settings ReadSpectator(Ini const& ini) {
     vr::spectator::Settings s;
+    // Per-game defaults (2026-11-23, measured at one replayed pose on the fake headset, research/49 "The sequels' cost"): ME2's
+    // frame keeps 90 fps with the capture at 60 once the occlusion waits are skipped (71 with them); ME3's eyes alone take 10.7
+    // of its 11.1 ms, skipping the waits draws a third more and is slower, so ME3 keeps them and captures at 30 (75 fps; 70 at 60).
+#if defined(MEVR_GAME_LE2)
+    s.queryWait = false;
+#elif defined(MEVR_GAME_LE3)
+    s.captureHz = 30.0f;
+#endif
     double value = 0.0;
     auto const flag = [&](char const* key, bool& into) {
         if (Number(ini, "Spectator", key, value)) {
@@ -2214,6 +2222,7 @@ vr::spectator::Settings ReadSpectator(Ini const& ini) {
     number("near", s.nearUnits, 1.0, 500.0);
     number("far", s.farUnits, 0.0, 10000000.0);
     flag("post", s.postProcess);
+    flag("queryWait", s.queryWait);
     flag("mirror", s.mirror);
     flag("layers", s.layers);
     flag("viewActor", s.viewActor);
@@ -2246,7 +2255,7 @@ std::string Describe(vr::spectator::Settings const& s) {
         return "off ([Spectator] enabled = 0)";
     }
     return std::format("on: {}x{} {} render target, {} across, the {} camera{}, post process {}, near plane {:.0f} units, "
-                       "the desktop window {} at {}, our layers {}, view actor {}, head hidden {}",
+                       "the desktop window {} at {}, our layers {}, view actor {}, head hidden {}, the Umbra query wait {}",
         s.width, s.height, s.floatTarget ? "float (FloatRGB)" : "8-bit (A8R8G8B8)",
         s.fovAuto ? std::format("the headset's field (auto, at most {:.0f} degrees; {:.0f} until known)", s.fovMaxDeg, s.fovDeg)
                   : std::format("{:.0f} degrees", s.fovDeg),
@@ -2255,7 +2264,7 @@ std::string Describe(vr::spectator::Settings const& s) {
         s.nearUnits, s.mirror ? "shows it" : "keeps Halcyon's mirror",
         s.presentHz > 0.0f ? std::format("about {:.0f} Hz", s.presentHz) : std::string("Halcyon's mirror rate"),
         s.layers ? "composited in" : "left out", s.viewActor ? "the pawn" : "untouched",
-        s.hideHead ? "for the head camera" : "never");
+        s.hideHead ? "for the head camera" : "never", s.queryWait ? "the game's" : "skipped while capturing");
 }
 
 vr::spectator::Settings gSpectator;

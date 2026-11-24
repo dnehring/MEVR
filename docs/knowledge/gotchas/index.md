@@ -57,3 +57,4 @@
 * [The Bash tool collapses doubled backslashes in a heredoc](bash-heredoc-backslashes.md) - An inline edit script loses one backslash of each pair, so searches for C++ `"\n"` literals match nothing; write the script to a file.
 * [Python reading stdin from the Bash tool opens its REPL and hangs the call](bash-python-stdin-repl.md) - `python -` or `< /dev/null` (NUL, a character device) looks interactive; the call loops on `_pyrepl` errors until it times out; run scripts from files.
 * [Windows.h defines macros that eat ordinary identifiers](windows-h-macros.md) - `SetProp`, `far`, `near`, `min`, `max`... rewrite a name of ours, so one build breaks and another doesn't; bitten three times on 2026-11-04.
+* [MEVR_WITH_HALCYON is ME1's host only](halcyon-host-macros-per-game.md) - The sequels' hosts define `MEVR_WITH_HALCYON_LE2`/`_LE3`; a shared host block under the ME1 guard compiles out of them silently.

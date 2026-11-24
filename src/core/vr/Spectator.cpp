@@ -232,6 +232,11 @@ Frame Latest(std::uint64_t maxAgeMs) {
     return copy;
 }
 
+bool NoQueryWaitNow() {
+    Frame const latest = Latest(250);
+    return latest.state == kCapturing && (latest.flags & kFlagNoQueryWait) != 0;
+}
+
 std::optional<Frame> BySequence(std::uint64_t sequence) {
     std::lock_guard lock(gMutex);
     if (sequence == 0 || sequence > gSequence || gSequence - sequence >= kHistory) {
