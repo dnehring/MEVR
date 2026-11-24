@@ -63,3 +63,4 @@
 
 ## 2026-11-23
 * **Create**: [MEVR_WITH_HALCYON is ME1's host only](gotchas/halcyon-host-macros-per-game.md), after the streamer view's occlusion-wait skip compiled out of the sequels' hosts and two runs measured nothing.
+* **Create**: [A button the mod claims on its press reaches the game for one frame](gotchas/pad-claim-a-tick-late.md), after ME2's biotic gestures were all refused for a cooldown the leaked LB had started (research/88 section 11).

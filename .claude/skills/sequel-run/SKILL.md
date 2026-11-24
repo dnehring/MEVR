@@ -82,6 +82,8 @@ replayed B (`tools/owner-calibration.ps1` `Close-FirstRunMenuLe2`) or your check
 ## 5. The checks (open stretch, a save loaded; results in the stretch's session folder)
 
 - `powers.ps1` - the left-hand power wheel: look, every tile picked and equipped, tap mode, the coach card.
+- `biotics.ps1 [-Drone]` - biotics by gesture: every gesture replayed alone, each assigned one cast at a target (ME2: `-Drone`;
+  the class from `tools/qa-combos/specs/le2-adept-biotic-gestures.json`). ME3's loaded saves have no hostile: casts unproven there.
 - `melee.ps1` - ME1's melee gesture on ME2 and its reload on an empty magazine; `melee-b.ps1` - B never reaches the game's melee (call trace plus canary).
 - `holsters.ps1` - grabs at the shoulder and hip, let-go holsters, the trigger refused with the weapon away (ME3 too).
 - `vault.ps1 [-Runs 3] [-Mode tap|go|single]` - the vault fixture at Save 4's spaceport (CoverLink_10).

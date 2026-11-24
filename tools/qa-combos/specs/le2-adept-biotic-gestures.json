@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "le2-adept-biotic-gestures",
+  "game": "LE2",
+  "description": "ME2: the VR career's Freedom's Progress save made an Adept with all five of its biotics at rank 1, for biotics by gesture (research/88 section 10): tools/le2-halcyon-run/biotics.ps1 -Drone equips the Biotics tile and replays every gesture (lift Singularity, push Throw, pull Pull, fist punch Warp, fist slam Shockwave).",
+  "base": {"save": "VR_31_Soldier_141126_336072f/Save_0004.pcsav"},
+  "class": "Adept",
+  "powers": [{"name": "ThrowProjectile", "rank": 1}, {"name": "PullProjectile", "rank": 1}, {"name": "Singularity", "rank": 1},
+             {"name": "WarpProjectile", "rank": 1}, {"name": "Shockwave", "rank": 1}],
+  "level": {"map": "BioP_ProFre"},
+  "probe": "status"
+}

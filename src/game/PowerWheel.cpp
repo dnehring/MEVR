@@ -606,6 +606,7 @@ std::array<std::uint64_t, bio::kGestures> gBioCasts{}, gBioRefused{};
 // free; with the hand on the gun's foregrip (or the mode off) the squad's weapon wheel's, as always.
 bool gBioTriggerDown = false;
 bool gBioTriggerOwned = false;
+bool gBioTriggerArmed = false;  // a pull now would be the biotics' (the hand free, Biotics equipped, on foot): no LB or LT yet
 double gBioUnfocusedAt = -1e9;     // the last "a motion without the trigger" line
 std::string gBioLast = "none";
 
@@ -2313,9 +2314,11 @@ void Tick(double deltaSeconds, Link const& link) {
     vr::controllers::Hand const& left = controllers.left;
     {
         bool const down = controllers.active && (gBioTriggerDown ? left.trigger > 0.3f : left.trigger >= 0.5f);
+        // Armed: a pull now would be the biotics' (so the game gets no LB or LT from it even on its first frame: AdjustPad).
+        gBioTriggerArmed = gBiotics && gBioSettings.on && gBioSettings.requireTrigger && onFoot && !link.menuOpen && !gMachine.open &&
+                           !gHeldAfter && !support_grip::Held() && !squad_weapons::IsOpen();
         if (down && !gBioTriggerDown) {
-            gBioTriggerOwned = gBiotics && gBioSettings.on && gBioSettings.requireTrigger && onFoot && !link.menuOpen &&
-                               !gMachine.open && !gHeldAfter && !support_grip::Held() && !squad_weapons::IsOpen();
+            gBioTriggerOwned = gBioTriggerArmed;
             if (gBioTriggerOwned) {
                 log::Info("power wheel: biotics: the left trigger is the focus (the hand free; on the foregrip it would be the weapon wheel's)");
                 if (link.haptic != nullptr && s.haptic > 0.0f) link.haptic(0, 0.015f, s.haptic * 0.5f);
@@ -2599,8 +2602,11 @@ void AdjustPad(gamepad::Options& options) {
     if (gMachine.open) {
         options.powerWheel = true;  // the left stick, L3, X, the left trigger and grip are its own
     }
-    if (gBioTriggerOwned) {
-        // The biotics' focus: the game sees neither LB (the weapon wheel's hold, ME1's tap swap) nor LT from this pull.
+    if (gBioTriggerOwned || (gBioTriggerArmed && !gBioTriggerDown)) {
+        // The biotics' focus: the game sees neither LB (the weapon wheel's hold, ME1's tap swap, ME2's power shortcut) nor LT
+        // from this pull. Withheld before the pull too while the hand is free (armed): the host builds the pad from the flags
+        // of the mod's last tick, so a pull claimed only on its first tick reached the game as LB for that frame, which on ME2
+        // cast the game's mapped power and spent the shared cooldown under every gesture (research/88 section 11).
         options.leftTriggerShoulder = false;
         options.leftTrigger = false;
     }

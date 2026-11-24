@@ -32,6 +32,8 @@
 * [A key binding's exec function reaches the script through ProcessEvent, never through a script call](binding-execs-come-through-process-event.md) - A CallFunction skip on StormOn (A held) never ran: ME1's faster-run sprint never started from 2026-11-06 to 2026-11-16 (the game's own sprint ran); undo the exec's effect in post-handlers on both hooks, or intervene in what it calls; bitten 2026-11-14 (ME2's TryAcquireCover) and 2026-11-16.
 * [ME3's area map closes by an animation its B starts, and every B before the end starts it again](me3-area-map-b-restarts-close.md) - The rail's Close backed out of the map 8 times and left the Mission Computer up: B every 12 ticks (about 0.2 s) restarted the map's 0.24 s close; ME3's back-out now gives each screen one B and waits for the next; bitten 2026-11-16 and 2026-11-17.
 
+* [A button the mod claims on its press reaches the game for one frame](pad-claim-a-tick-late.md) - the host builds the pad from the mod's previous tick's flags: the biotics' trigger, claimed on the pull, was LB for one frame and on ME2 cast the game's mapped power under every gesture; claim a button while it would be yours, before the press; bitten 2026-11-23.
+
 # Launching and measuring
 
 * [With Windows HDR on, the Legendary Edition renders a float scRGB frame that Halcyon's renderers were never built for](windows-hdr-desktop.md) - A blue headset image (LE1, 2026-10-08), black or identical eyes and the UI off its panel (ME2), launch trouble reported by players with HDR monitors; both games answer the game's HDR question SDR by default (`[Colour] hdrDisplay = -1`) and stay 8-bit; the owner's monitor restart happened before our mods; bitten 2026-10-08 and 2026-11-14.

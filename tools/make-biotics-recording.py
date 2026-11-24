@@ -5,7 +5,12 @@ makes them with the left trigger held from 0.5 s before each motion (the focus),
 right hand rests at the chest. Each motion is about 1.3 s after its segment starts (the script prints where each begins).
 The format is tools/make-walk-recording.py's v1 frame. Poses: recentered LOCAL space, head at the origin looking -Z.
 
-    python tools/make-biotics-recording.py out.mevrrec [hz]
+    python tools/make-biotics-recording.py out.mevrrec [hz] [--only lift,push,...] [--rest S] [--lead S] [--yaw DEG]
+
+--only: just these gestures, in this order (names: lift push pull slam shield fistpush fistlift fistpull fistslam
+lift-no-trigger); --rest: S more seconds at rest after each (the sequels' shared cooldown); --lead: the rest before the first
+(default 3); --yaw: the whole recording (head and hands) turned DEG about the vertical (positive to the left, as
+tools/make-power-recording.py), to face a target the view doesn't.
     tools/replay.ps1 -Path out.mevrrec -Inputs          (with Biotics equipped: tools/biotics-check-le1.ps1 does it all on ME1)
 """
 import math
@@ -81,8 +86,11 @@ def shield():
     return "shield", keys, 3.8
 
 
-PLAN = [
-    ("rest", [(0.0, REST, NEUTRAL, 0.0, 0.0), (3.0, REST, NEUTRAL, 0.0, 0.0)], 3.0),
+def rest(seconds):
+    return ("rest", [(0.0, REST, NEUTRAL, 0.0, 0.0), (seconds, REST, NEUTRAL, 0.0, 0.0)], seconds)
+
+
+GESTURES = [
     gesture("lift", LOW, RAISED, PALM_UP, PALM_UP, 0.30),
     gesture("push", REST, PUSHED, NEUTRAL, NEUTRAL, 0.15),
     gesture("pull", OUT, IN, NEUTRAL, NEUTRAL, 0.20),
@@ -93,8 +101,26 @@ PLAN = [
     gesture("fistpull", OUT, IN, NEUTRAL, NEUTRAL, 0.20, grip=1.0),
     gesture("fistslam", HIGH, SLAMMED, NEUTRAL, NEUTRAL, 0.25, grip=1.0),
     gesture("lift-no-trigger", LOW, RAISED, PALM_UP, PALM_UP, 0.30, trigger=False),
-    ("rest", [(0.0, REST, NEUTRAL, 0.0, 0.0), (3.0, REST, NEUTRAL, 0.0, 0.0)], 3.0),
 ]
+
+
+def qmul(a, b):
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return (aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz)
+
+
+def turned(pose, yaw):
+    """An xyzw + xyz pose turned about +Y by yaw radians (positive to the left: -Z toward -X)."""
+    c, s = math.cos(yaw), math.sin(yaw)
+    q = qmul((0.0, math.sin(yaw / 2), 0.0, math.cos(yaw / 2)), pose[:4])
+    x, y, z = pose[4:]
+    return (*q, x * c + z * s, y, -x * s + z * c)
+
+
+def option(name, default):
+    return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
 
 
 def sample(keys, t):
@@ -109,8 +135,24 @@ def sample(keys, t):
 
 
 def main():
-    out = sys.argv[1]
-    hz = float(sys.argv[2]) if len(sys.argv) > 2 else 90.0
+    taken = {i + 1 for i, a in enumerate(sys.argv) if a in ("--only", "--rest", "--lead", "--yaw")}
+    args = [a for i, a in enumerate(sys.argv) if i > 0 and not a.startswith("--") and i not in taken]
+    if not args:
+        print(__doc__)
+        return 2
+    out = args[0]
+    hz = float(args[1]) if len(args) > 1 else 90.0
+    by_name = {g[0]: g for g in GESTURES}
+    only = option("--only", "")
+    chosen = [by_name[n.strip()] for n in only.split(",")] if only else GESTURES
+    extra = float(option("--rest", "0"))
+    yaw = math.radians(float(option("--yaw", "0")))
+    PLAN = [rest(float(option("--lead", "3")))]
+    for g in chosen:
+        PLAN.append(g)
+        if extra > 0:
+            PLAN.append(rest(extra))
+    PLAN.append(rest(3.0))
     ipd = 0.064
     fov = (-0.785, 0.785, 0.785, -0.785)
     head = (0.0, 0.0, 0.0, 1.0)
@@ -127,14 +169,18 @@ def main():
             for j in range(n):
                 t = j / hz
                 pos, q, trig, grip = sample(keys, t)
-                lh = (*q, *pos)
+                lh = turned((*q, *pos), yaw)
+                rh = turned(right_hand, yaw)
+                eye_l = turned((*head, -ipd / 2, 0.0, 0.0), yaw)
+                eye_r = turned((*head, ipd / 2, 0.0, 0.0), yaw)
                 tt = base + t
-                f.write(FRAME.pack(int(tt * 1e9), 1 | 2, *head, -ipd / 2, 0.0, 0.0, *fov, *head, ipd / 2, 0.0, 0.0, *fov,
+                f.write(FRAME.pack(int(tt * 1e9), 1 | 2, *eye_l, *fov, *eye_r, *fov,
                                    valid, trig, grip, 0.0, 0.0, *lh, *lh,
-                                   valid, 0.0, 0.0, 0.0, 0.0, *right_hand, *right_hand))
+                                   valid, 0.0, 0.0, 0.0, 0.0, *rh, *rh))
             base += n / hz
-    print(f"{out}: {total:.1f} s: " + ", ".join(f"{n} at {s:.1f} s" for n, s in starts))
+    print(f"{out}: {total:.1f} s: " + ", ".join(f"{n} at {s:.1f} s" for n, s in starts if n != "rest"))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

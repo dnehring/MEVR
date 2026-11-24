@@ -303,6 +303,57 @@ The run before it, with the soldiers 80 degrees off the view and nothing locked,
 with `... needs a locked enemy` and cast the rest: the pull's Singularity and the fist lift's Stasis landed at the place the
 gaze met the ground (both `Aim::Place` in the power table, as for the wheel's push).
 
-Not checked here: ME2 and ME3 (their runs: `tools/le2-halcyon-run/powers.ps1` takes a replay; a sequel version of the run
-script is the next step), the hand's glow and ring (section 8) in a snapshot timed to the focus, and anything a person feels:
-the thresholds' comfort in the headset stays on notes/headset-checklist.md.
+Not checked here: the hand's glow and ring (section 8) in a snapshot timed to the focus, and anything a person feels: the
+thresholds' comfort in the headset stays on notes/headset-checklist.md. ME2 and ME3: section 11.
+
+## 11. ME2 and ME3: the left trigger's first frame, and the runs (2026-11-23)
+
+**The bug the runs found.** The first ME2 run (stretch `20261123-220009-636-LE2-biotics`, an Adept from
+`tools/qa-combos/specs/le2-adept-biotic-gestures.json`, a drone brought 10 m ahead for each targeted gesture) recognised every
+gesture, but each one with a power was refused with `... is still cooling down (91% to go)` though nothing of ours had cast: the
+game's PowerWheel panel was created 3 ms after `the left trigger is the focus`, and 0.6 s later the shared cooldown (about 6.6 s
+on an Adept at rank 1) stood at 91%. The cause: `gBioTriggerOwned` was decided on the pull's first tick, but the host builds the
+pad from the flags the mod sent on its **previous** tick (`plugin/PadMerge` `Options`), so the pull's first frame reached the game
+as LB. On ME2 that cast the game's mapped power and started the shared cooldown under every gesture; on ME1 it was a weapon-swap
+tap nobody saw. The fix (`game/PowerWheel`): `gBioTriggerArmed`, the same conditions without the pull (Biotics equipped, on foot,
+no menu, the wheel shut, the hand off the gun, the squad's wheel shut), is decided every tick, and `AdjustPad` withholds LB and
+LT while armed and not pulled, as well as while owned. A pull that began while not armed (the hand on the foregrip) stays the
+game's LB to its end.
+
+**How the sequels are run.** `tools/le2-halcyon-run/biotics.ps1 -Holder <you> [-Game LE3] [-Drone]` in an open stretch with the
+class set up (`tools/qa-combos/run.ps1 -Spec ...`): it equips the Biotics tile through the wheel's console, then for each gesture
+writes `tools/make-biotics-recording.py <out> --only <gesture> --lead 1.5 [--yaw <deg>]`, brings a target (ME2 `-Drone`: the
+level's drone factory, as `powers.ps1 -Drone`; otherwise the recording is turned to the nearest non-squad pawn the lock's scan
+lists), replays it with its inputs, reads `mevr powerwheel biotics`' per-gesture counts before and after, and waits `-RestS` (9 s)
+for the shared cooldown. Verdicts in the stretch's `biotics-<time>\verdicts.txt`. The generator's `--only`, `--rest`, `--lead`
+and `--yaw` (positive to the left, as `make-power-recording.py`) came with it.
+
+**ME2 with the fix** (stretch `20261123-225834-456-LE2-biotics`, Freedom's Progress, restore: 0 differences): 10 of 10.
+
+| Gesture | Power (auto) | In the game |
+| --- | --- | --- |
+| lift | Singularity | `Singularity at SFXPawn_AssaultDrone_0 ... started` |
+| push | Throw | `Throw at SFXPawn_AssaultDrone_3 ... started` |
+| pull | Pull | `Pull at SFXPawn_AssaultDrone_1 ... started` |
+| slam | Slam (in the loaded save's roster) | `Slam at SFXPawn_AssaultDrone_2 ... started` |
+| shield | nothing (no Barrier) | refused: nothing assigned |
+| fist punch | Warp | `Warp at SFXPawn_AssaultDrone_5 ... started` |
+| fist lift | nothing (Shockwave went to the fist slam first: `kResolveOrder`) | refused: nothing assigned |
+| fist yank | nothing (no Reave or Dominate) | refused: nothing assigned |
+| fist slam | Shockwave | `Shockwave at SFXPawn_AssaultDrone_4 ... started` |
+| lift without the trigger | | not cast |
+
+ME2's labels (`ThrowProjectile`, `PullProjectile`, `WarpProjectile`) resolved to the auto candidates' `Throw`, `Pull`, `Warp`.
+
+**ME3** (stretches `20261123-230620-262-LE3-biotics` and `20261123-231741-953-LE3-biotics`, an Adept from
+`specs/le3-adept-biotic-gestures.json` in Firebase Dagger's map, the fixed build; restore: 0 differences): the assignment as
+designed (lift Singularity, push Throw, pull Pull, fist punch Warp, fist lift Stasis, fist slam Shockwave; slam, shield and fist
+yank nothing), every gesture recognised, the unassigned ones refused by name and the lift without the trigger not cast; but every
+assigned one ended in `... needs a locked enemy`: the loaded save has one pawn, Shepard (research/88-qa-combinations section 6:
+the fight's enemies come from the map's start; `me3-combat.ps1`'s `open BioP_SPDish` brings them but puts the career's Soldier
+back, and ME3 can't load a missing power class at run time; `mevr classes` and `mevr crowd` are ME1's). **A cast at a target on
+ME3 is not shown yet**: it needs an ME3 hostile with the class's powers in place (a save written before the encounter's trigger,
+or the map's spawn sequence fired after the load).
+
+The fixed build ran on ME2 and ME3 from a worktree (`prep.ps1 -BuildDir`); ME1's run (section 10) was before the fix and passed
+anyway (its LB tap only swaps weapons). Not checked: ME1 again with the fix (its next run), the headset.

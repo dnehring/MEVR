@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "le3-adept-biotic-gestures",
+  "game": "LE3",
+  "description": "ME3: the private quicksave in Firebase Dagger's fight made an Adept with its six biotics at rank 1, for biotics by gesture (research/88 section 10): tools/le2-halcyon-run/biotics.ps1 -Game LE3 equips the Biotics tile and replays every gesture at the Cerberus troopers (lift Singularity, push Throw, pull Pull, fist punch Warp, fist lift Stasis, fist slam Shockwave).",
+  "base": {"save": "%LOCALAPPDATA%/MEVR/qa-combos/fixtures/me3-spdish-fight-QuickSave.pcsav", "career": "John_12_Vanguard_021024_46e6e39"},
+  "class": "Adept",
+  "powers": [{"name": "Throw", "rank": 1}, {"name": "Pull", "rank": 1}, {"name": "Singularity", "rank": 1}, {"name": "Warp", "rank": 1},
+             {"name": "Shockwave", "rank": 1}, {"name": "Stasis", "rank": 1}],
+  "level": {"map": "Biop_SPDish"},
+  "console": ["god"],
+  "probe": "status"
+}
