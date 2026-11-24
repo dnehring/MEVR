@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "le3-adept-biotics-audit",
+  "game": "LE3",
+  "description": "ME3: the private quicksave in Firebase Dagger's fight (tools/qa-combos fixtures, research/88 section 6) made an Adept with its biotic powers (Warp, Throw, Pull, Singularity, Shockwave, Cluster Grenade, Stasis) and the Vanguard's Nova (Discharge) at rank 1, for the power VFX audit (tools/power-vfx-audit.ps1, research/86 section 10).",
+  "base": {"save": "%LOCALAPPDATA%/MEVR/qa-combos/fixtures/me3-spdish-fight-QuickSave.pcsav", "career": "John_12_Vanguard_021024_46e6e39"},
+  "class": "Adept",
+  "powers": [
+    {"name": "Warp", "rank": 1},
+    {"name": "Throw", "rank": 1},
+    {"name": "Pull", "rank": 1},
+    {"name": "Singularity", "rank": 1},
+    {"name": "Shockwave", "rank": 1},
+    {"name": "BioticGrenade", "rank": 1},
+    {"name": "Stasis", "rank": 1},
+    {"name": "Discharge", "rank": 1}
+  ],
+  "level": {"map": "Biop_SPDish"},
+  "console": ["god"],
+  "probe": "status"
+}

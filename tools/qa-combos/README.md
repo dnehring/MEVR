@@ -91,6 +91,10 @@ grants, the wheel's equip, `mevr qa status` checked, a snapshot, and with `probe
 -OnlyPower <it>`, a replayed left hand's lock and push, with Freedom's Progress's drone factory for a hostile; ME1: the head-aimed
 lock and the console's push). Results in the stretch's `qa-combos-<time>\<spec id>\` and its `summary.txt`.
 
+**The power VFX audit** (research/86 section 10) runs on top of a combination: `specs/le{1,2,3}-*biotics-audit.json` set up
+here, then `tools/power-vfx-audit.ps1 -Game <G> -Holder <you>` casts every power of the wheel and freezes the game at the same
+moments after each (`mevr powerwheel freeze`), both eyes snapshotted; `tools/vfx-audit-sheet.py` makes the contact sheets.
+
 Rules: one game run at a time (`run-lock.ps1`); the saves and settings are backed up by prep (ME2/ME3) or the fake-headset session
 (ME1) and put back after; a generated save is game data: it lives in the career folder for the run and is moved aside by restore,
 never committed.

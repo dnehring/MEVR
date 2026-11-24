@@ -867,3 +867,116 @@ panel or a menu. The kit, `plugin/Vfx` and `plugin/VfxDraw` are unchanged.
 
 **Not yet:** ME3's Charge feed (`SFXPowerCustomAction_BioticCharge`) and its view's sweep; ME1's power-wheel feed and its depth
 (the one-Draw capture); the effect's frame cost in the GPU; the headset.
+
+## 10. The audit: the games' own biotic effects as the headset shows them (2026-11-24)
+
+The owner, 2026-11-24: "I think we'll be keeping the games charge effect and ours is an addition. For throw and pull I'd
+actually see if we can reference the vfx for mass effect Andromeda if the base game doesn't already have a good baseline to
+augment. Let's have you run the audit first, then bolt."
+
+So:
+- **The game's own Charge stays, and ours is added to it.** T59's "replace the game's departure" is dropped.
+- **Andromeda is the reference for how Throw and Pull look.** We take the look only; none of its files.
+- **The order:** the audit first, then the bolt (shape A).
+
+### 10.1 How it was run (repeatable, unattended, about 2 minutes a power)
+
+1. **A combination per game** (tools/qa-combos, research/88):
+   - **ME2,** `specs/le2-adept-biotics-audit.json`: Save 4 made an Adept with Throw, Pull, Warp, Singularity and Shockwave, plus the bonus powers Barrier, Slam, Reave, Stasis and Dominate.
+   - **ME3,** `specs/le3-adept-biotics-audit.json`: the Firebase Dagger quicksave made an Adept with Warp, Throw, Pull, Singularity, Shockwave, Cluster Grenade and Stasis. The Vanguard's Nova (`Discharge`) doesn't load on an Adept.
+   - **ME1,** `specs/le1-biotics-audit.json`: UNC20, with the bonus talents Throw 49, Lift 50, Warp 56, Singularity 57, Barrier 63 and Stasis 64, and three hostile soldiers from `mevr spawnpawn`.
+2. **`tools/power-vfx-audit.ps1 -Game LE1|LE2|LE3 -Holder <you> [-Powers ...] [-Moments ...] [-Pitch deg]`** casts every power on the wheel in turn. After each cast it freezes the game at the same moments and snapshots both eyes at each. It uses three new test-only commands in `game/PowerWheel`:
+   - **`mevr powerwheel freeze <s> ...`** pauses the game at those moments after every cast the module makes.
+     - The moments are on the world's clock (`WorldInfo.TimeSeconds`), which stops while the game is paused.
+     - The status JSON's `castFreeze` counts the freezes.
+   - **`mevr powerwheel biotics off|on|auto`** turns biotics by gesture off for the session, so every biotic power gets its own tile and the push casts it. It is never written to the settings file.
+   - **`mevr powerwheel anyplace on|off`** lets a target power with no enemy locked fly to where the hand's ray lands.
+     - ME3's loaded fixture has no live enemies (research/88 section 6), so this is how ME3 casts at all.
+     - With it on, ME3's own range check is left to the game.
+
+   How each game gets a target:
+   - **ME2:** the level's drone factory makes a drone, the script brings it 10 m ahead and pushes at once, because the squad shoots it within seconds.
+   - **ME1:** Shepard is turned to the nearest pawn the lock lists (`mevr qa place`).
+   - **ME3:** the casts go to a point on the floor 7 m ahead. `-Pitch -12` tips the hand's ray down so it lands.
+
+   Only the left hand is replayed (`tools/make-power-recording.py`), held raised 0.45 m ahead, 0.20 m left and 0.10 m down; the right hand isn't replayed.
+3. **`python tools/vfx-audit-sheet.py <audit folder> [--width] [--crop x0,y0,x1,y1] [--power]`** makes a contact sheet per power: each frozen moment's two eyes side by side. The sheets are game imagery, so they stay in the run folder.
+4. **The runs,** all under `%LOCALAPPDATA%\MEVR\sessions`:
+   - ME2: `20261123-233546-699-LE2-vfxaudit` (`vfx-audit-233952`, `-234227`, `-000132`).
+   - ME3: `20261124-000803-668-LE3-vfxaudit` (`vfx-audit-002315`, `-002508`).
+   - ME1: `2026-11-24_00-34-48-vfxaudit\vfx-audit`.
+
+   Every stretch was restored with 0 differences. On ME1, 25 saves were unchanged and 3 restored.
+
+### 10.2 What the eyes show
+
+Both eyes agree in every frame of every game. The games' effects are placed in the world; no effect showed in one eye only.
+What differs between the games is where the effects start and what comes near the face.
+
+| | where the cast starts | what flies | near the face | verdict |
+|---|---|---|---|---|
+| **ME1** | The caster crust on the tracked left hand (a purple crackle, 0.3-0.9 s). Stasis's beam leaves the hand. | **Nothing.** Throw, Lift, Warp and Singularity just appear at the target 0.6-0.85 s after the cast. | **Throw and Lift fill both eyes with pink flecks for 0.1-0.3 s. Warp, Singularity and Stasis lay a grey haze over the upper view for up to 0.9 s.** Both come from the appearance's framebuffer effect. | The bolt is ours to draw. The framebuffer effect has to go in VR. |
+| **ME2** | The charge burns on the tracked left arm (0.05-0.35 s). | The projectile leaves **Shepard's animated body**: Throw from his open right hand; Pull, Warp, Singularity and Reave from his chest. | **The cast animation brings the torso (Pull, Warp, Reave, Singularity) or the right arm (Throw) in front of the eyes at 0.3-0.5 s.** Throw's refraction sphere passes right in front of the eyes at 0.33 s and magnifies what is behind it, like a lens. Pull's bright cone shoots out of the chest. Warp darkens the whole view for 0.3-0.5 s. | The projectile should start at the tracked palm. The body's cast motion is T55's. |
+| **ME3** | The tracked left hand: Throw's orb appears at the fingertips at 0.32 s, and Pull, Warp and Singularity start from the same place. | The projectiles fly out from the hand, as they should. | **Shockwave's first eruption, 1-2 m ahead, whites out about 80% of both eyes at 0.3-0.4 s. Warp hitting a point 7 m away whites out about 60% at 0.42 s. Pull's release draws a horizontal flare streak across the whole width.** The cast animation takes the right arm off the rifle and sweeps it across the lower view (0.2-0.8 s). The Cluster Grenade appears mid-air 4 m out, so its throw isn't seen. | The origin is right. The flashes need taming. |
+
+These looked fine in all three games:
+- **The effects at the target:** Slam, Stasis's bubble, Reave's swirl, Pull's lift and Singularity's field.
+- **Barrier:** a sheen on the arms and the gun; on ME1 also a ripple along the floor around the player.
+- **Shockwave's eruptions** further out.
+
+### 10.3 What it means for the kits
+
+1. **The bolt is the first kit after the dash,** as planned. That's shape A: Throw, Pull, Warp, Lash and Flare, plus Singularity's flight. Each game needs something different:
+   - **ME1:** ours **is** the projectile. The existing prototype flies the enemy version's effect from the hand (`mevr powerwheel bolt`).
+   - **ME2:** the game's own projectile must start at the tracked palm instead of Shepard's chest: its spawn is moved, the way ME1's grenade is re-aimed from the hand. Then ours is added to it.
+   - **ME3:** the game's projectile already starts at the hand, so ours is simply added.
+   - **Our part, after Andromeda's look (10.4):**
+     - a compact charge on the palm;
+     - a release that opens beyond the hand;
+     - a comet core with a short tail, riding the projectile;
+     - for Pull, a tether, and the hand crackling while the target is held;
+     - an impact burst that never whites out the view.
+2. **Flashes that fill the view are a VR comfort problem of their own,** and get a kit of their own after the bolt:
+   - ME1's framebuffer effect: off for the player's casts in VR.
+   - ME3's Shockwave and Warp blowouts, and Pull's frame-wide streak: their brightness and size capped near the eyes.
+3. **The cast animations still play on the first-person body** (rule 33, T55): ME2's torso and right arm, ME3's right arm. That's T55's own work, not a VFX change.
+
+### 10.4 Andromeda's Throw and Pull, as a reference (the look only)
+
+The sources:
+- **Gameplay footage, watched frame by frame:** randomChievos' Andromeda biotic showcase (youtube.com/watch?v=COltde0OCAg). Pull is at 0:18.8-0:19.6 and 0:33-0:35, Throw at 1:29.9-1:30.6.
+- **Fextralife's power pages.**
+
+Colours were read by eye from compressed video, so treat them as ±10%.
+
+- **Throw:**
+  - **Wind-up:** almost none.
+  - **The palm:** a palm-out push flares a compact orb at the palm for 0.1-0.2 s. It is a white-cyan core (#E6F4FF) in an electric-blue halo (#3D6BFF-#4C7DFF) with a violet fringe (#6A4BFF).
+  - **Release:** a short fan of streaks, about 1 m long, opens forward.
+  - **Flight:** a comet about 0.4-0.5 m across, with a short tail, flies at about 40-60 m/s and curves round cover to a locked target.
+  - **Impact:** a translucent burst about 2 m across lasts 0.15-0.2 s. It has a pale centre (#CFE6FF), a streaky blue shell (#5A8CFF) and a violet rim (#7A5CFF).
+  - **After:** a faint violet haze along the path fades by 0.5 s.
+- **Pull:**
+  - **Release:** with the palm forward, a flowing ribbon of pale cyan-blue light (#9FD4FF core, #4A86FF edges) reaches from the palm to the target in about 0.2 s.
+  - **Hit:** a cyan-white flash, with electric filaments wrapping the body.
+  - **The gesture:** **the hand closes into a fist and yanks back.**
+  - **The held target:** it floats 1-2 m up with a pale lavender rim light and wisps coming off its limbs. **The caster's hand crackles blue-violet the whole time the target is held.**
+- **For VR:**
+  - Start everything at the tracked palm, and keep the palm's flare under 0.15 m.
+  - Start the release fan 0.3 m beyond the hand.
+  - No screen-space bloom or streaks: use lights and emissive cards in the world instead.
+  - Do the distortion per eye, against depth.
+  - Give the hand effect more detail than the impact: it is seen at 0.5 m.
+
+### 10.5 Tool notes (what bit while building the audit)
+
+- **ME2's drones:**
+  - A drone placed by `mevr setloc` right after its factory made it sometimes flew back before the lock saw it.
+  - The squad shoots a drone within 2-3 s.
+  - So the script places the drone and pushes at once, and repeats until a cast takes.
+- **ME3:**
+  - The fight's own map (`open BioP_SPDish`, me3-combat.ps1) has enemies, but it forces a Soldier.
+  - The Adept's powers can't be loaded onto that Soldier at run time. There is no `SFXEngine.LoadSeekFreeObject`, and `SFXPower_Throw.pcc` and the others are separate seek-free packages.
+  - The Adept's quicksave has the powers but no live encounter. Hence the casts at a point.
+- **ME1's QA check** reads the wheel's roster before the wheel has ever been opened, so the roster is empty and it reports "MISS power ...". The audit opens the wheel and finds all six powers.
+- **Replay length:** each frozen moment's snapshot takes about 10 s of real time, so the replayed hold has to be long enough to outlast them all.

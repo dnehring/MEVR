@@ -14,6 +14,7 @@
 #include "engine/GameAdapter.hpp"
 #include "engine/ProcessEvent.hpp"
 #include "engine/SettingsFile.hpp"
+#include "game/ConsoleRequest.hpp"
 #include "game/HeadTracking.hpp"
 #include "game/Le3Powers.hpp"
 #include "game/OmniTool.hpp"
@@ -205,6 +206,7 @@ constexpr bio::Game kBioGame = bio::Game::LE2;
 constexpr bio::Game kBioGame = bio::Game::LE1;
 #endif
 std::uint64_t gSettingsAtMs = 0;
+int gBioOverride = -1;   // `mevr powerwheel biotics on|off|auto` (tests, this session only): -1 the setting, 0 off, 1 on
 std::string gSettingsText;
 bool gTriedAppend = false;
 
@@ -313,6 +315,9 @@ void RefreshSettings() {
         if (auto const v = ini::Get(loaded.file, "PowerWheel", bio::Key(bio::FromIndex(g))); v && !v->empty()) {
             keys[static_cast<std::size_t>(g)] = *v;
         }
+    }
+    if (gBioOverride >= 0) {
+        b.on = gBioOverride == 1;   // `mevr powerwheel biotics on|off` (tests, this session only)
     }
     gBioSettings = b;
     gBioKeys = keys;
@@ -843,7 +848,20 @@ std::string gLastCast = "none";
 std::string gLockWhy = "not started";
 bool gConsolePush = false;  // `mevr powerwheel push`: a push now
 bool gAimHead = false;      // `mevr powerwheel aimhead on` (tests): the head's ray stands in for the left hand's
+bool gAnyPlace = false;     // `mevr powerwheel anyplace on` (tests, the VFX audit): a target power with no enemy locked flies to the place
 double gGripAt = -1e9;      // the left grip last squeezed (a grenade's throw, a squad order: no push for 0.4 s after)
+// `mevr powerwheel freeze <s> ...` (test only; the VFX audit, research/86 section 10): the game paused at those moments after
+// every cast this module makes (the push, a gesture, a biotic), on the world's clock (WorldInfo.TimeSeconds, which stops while
+// paused), so a script snapshots the game's own effect of each power at the same moments; `freeze off`. PowerVfx's `mevr vfx
+// freeze` does the same on the Charge's own clock.
+ue3::FieldRef gFreezeWorldInfo{"Engine.Actor", "WorldInfo", ue3::kEveryGame};
+ue3::FieldRef gFreezeTimeSeconds{"Engine.WorldInfo", "TimeSeconds", ue3::kEveryGame};
+std::vector<double> gCastFreezeAt;
+std::size_t gCastFreezeNext = 0;
+double gCastWorldS = -1.0;           // the world's clock at the last cast (-1: none to freeze)
+std::uint64_t gCastFreezes = 0;
+double gLastCastFreezeS = -1.0;      // the moment of the last freeze, seconds after its cast
+std::string gCastFreezePower = "none";
 // The last scan's counts (`mevr powerwheel lock`): pawns walked, alive and awake, within range and a cone, hostile.
 int gScanPawns = 0, gScanAwake = 0, gScanNear = 0, gScanHostile = 0;
 std::string gScanNote;
@@ -1051,6 +1069,48 @@ std::string NameOf(ue3::Object* object) {
     return object != nullptr ? ue3::runtime::Get().NameText(object) : std::string("nothing");
 }
 
+std::optional<double> WorldSeconds(ue3::Object const* actor) {
+    ue3::Object* const world = actor != nullptr ? gFreezeWorldInfo.Read<ue3::Object*>(actor).value_or(nullptr) : nullptr;
+    auto const t = world != nullptr ? gFreezeTimeSeconds.Read<float>(world) : std::nullopt;
+    return t ? std::optional<double>(static_cast<double>(*t)) : std::nullopt;
+}
+
+// A cast began: the freeze's clock starts (test only).
+void NoteCastForFreeze(ue3::Object const* controller, Power const& power) {
+    if (gCastFreezeAt.empty()) {
+        return;
+    }
+    if (auto const t = WorldSeconds(controller)) {
+        gCastWorldS = *t;
+        gCastFreezeNext = 0;
+        gCastFreezePower = power.label;
+    }
+}
+
+// The game paused at the next moment after the last cast (test only), as the console's `pause` does.
+void TickCastFreeze(ue3::Object const* controller) {
+    if (gCastWorldS < 0.0 || gCastFreezeNext >= gCastFreezeAt.size()) {
+        return;
+    }
+    auto const now = WorldSeconds(controller);
+    if (!now) {
+        return;
+    }
+    double const elapsed = *now - gCastWorldS;
+    if (elapsed < gCastFreezeAt[gCastFreezeNext]) {
+        return;
+    }
+    std::string output;
+    bool const ran = console_request::RunCommand("pause", &output);
+    ++gCastFreezes;
+    gLastCastFreezeS = elapsed;
+    log::Info("power wheel: {}'s cast frozen at {:.3f} s for a snapshot (asked {:.3f}; the console's pause ran {})", gCastFreezePower, elapsed,
+        gCastFreezeAt[gCastFreezeNext], ran);
+    while (gCastFreezeNext < gCastFreezeAt.size() && elapsed >= gCastFreezeAt[gCastFreezeNext]) {
+        ++gCastFreezeNext;
+    }
+}
+
 // The game's own "cast this at that" (research/55 section 2): SetCurrentPower, AcquireActive(BioActivePower), then the
 // running power's SetTargetActor and SetTargetLocation.
 bool Cast(ue3::Object* controller, Power const& power, ue3::Object* target, std::optional<engine::UnrealVector> const& at) {
@@ -1077,7 +1137,8 @@ bool Cast(ue3::Object* controller, Power const& power, ue3::Object* target, std:
     if (target == nullptr && power.info->aim != pw::Aim::None) {
         auto const origin = player::Location(pawn);
         auto const delta = origin && at ? Minus(*at, {origin->x, origin->y, origin->z}) : engine::UnrealVector{};
-        if (!origin || !at || !le3_powers::LocationInRange(power.object, std::sqrt(Dot3(delta, delta)))) {
+        // (`mevr powerwheel anyplace on`, the VFX audit: the game's own CanUsePower decides alone)
+        if (!origin || !at || (!gAnyPlace && !le3_powers::LocationInRange(power.object, std::sqrt(Dot3(delta, delta))))) {
             gLastCast = "Power location is outside its native range";
             return false;
         }
@@ -1139,6 +1200,9 @@ bool Cast(ue3::Object* controller, Power const& power, ue3::Object* target, std:
 #else
         ok ? "started" : "the game refused it");
 #endif
+    if (ok) {
+        NoteCastForFreeze(controller, power);
+    }
     return ok;
 }
 
@@ -1962,7 +2026,7 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
         }
     }
     gTarget = target;
-    if (target == nullptr && ready->info->aim == pw::Aim::Place && raised) {
+    if (target == nullptr && (ready->info->aim == pw::Aim::Place || (gAnyPlace && ready->info->aim == pw::Aim::Target)) && raised) {
         gPlace = Land(pawn, origin, direction, s.rangeM * upm);
     }
 
@@ -2002,6 +2066,8 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
             case pw::Aim::Target:
                 if (target != nullptr) {
                     ok = Cast(controller, *ready, target, Plus(gTargetAt, {0.0, 0.0, kChestUnits}));
+                } else if (gAnyPlace && gPlace) {
+                    ok = Cast(controller, *ready, nullptr, gPlace);   // (tests: `mevr powerwheel anyplace on`)
                 } else {
                     tried = false;
                     Refuse(link, std::format("{} needs a locked enemy", ready->info->name));
@@ -2297,6 +2363,7 @@ void Tick(double deltaSeconds, Link const& link) {
 
     ue3::Object* const controller = ue3::runtime::Up() ? player::Controller() : nullptr;
     ue3::Object* const pawn = controller != nullptr ? player::BioPawn(controller) : nullptr;
+    TickCastFreeze(controller);
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     auto* const manager = pawn != nullptr ? gPowerManager.Read<ue3::Object*>(pawn).value_or(nullptr) : nullptr;
     if (pawn != gLe2SelectionPawn || manager != gLe2SelectionManager) {
@@ -2655,6 +2722,36 @@ std::string Console(std::string_view args) {
         gConsolePush = true;
         return "power wheel: a push on the next tick (casts the equipped power at the lock)";
     }
+    if (verb == "freeze") {
+        std::vector<double> at;
+        std::string word;
+        bool off = false;
+        while (words >> word) {
+            if (word == "off") {
+                off = true;
+                break;
+            }
+            if (auto const v = ini::Number(word); v && *v >= 0.0) {
+                at.push_back(*v);
+            }
+        }
+        if (off || !at.empty()) {
+            std::sort(at.begin(), at.end());
+            gCastFreezeAt = off ? std::vector<double>{} : std::move(at);
+            gCastWorldS = -1.0;   // from the next cast on
+            gCastFreezeNext = 0;
+        }
+        std::string list;
+        for (double const v : gCastFreezeAt) list += std::format(" {:.3f}", v);
+        return gCastFreezeAt.empty() ? std::string("power wheel: no freeze after casts")
+                                     : std::format("power wheel: the game paused at{} s after every cast ({} freezes so far)", list, gCastFreezes);
+    }
+    if (verb == "anyplace") {
+        std::string state;
+        words >> state;
+        gAnyPlace = state != "off";
+        return std::format("power wheel: a target power with no enemy locked {} (tests)", gAnyPlace ? "flies to where the ray lands" : "is refused");
+    }
     if (verb == "aimhead") {
         std::string state;
         words >> state;
@@ -2699,6 +2796,12 @@ std::string Console(std::string_view args) {
         // `mevr powerwheel biotics`: the assignment; `mevr powerwheel biotic <lift|push|pull|shield>`: that gesture now (tests).
         std::string which;
         words >> which;
+        if (verb == "biotics" && (which == "on" || which == "off" || which == "auto")) {
+            // (tests, this session only, never written: the VFX audit casts every biotic power from its own tile)
+            gBioOverride = which == "auto" ? -1 : which == "on" ? 1 : 0;
+            gSettingsAtMs = 0;  // read again on the next tick
+            return std::format("power wheel: biotics by gesture {} for this session (tests)", which == "auto" ? "as the setting says" : which);
+        }
         if (!which.empty()) {
             for (int g = 0; g < bio::kGestures; ++g) {
                 if (which == bio::Name(bio::FromIndex(g))) {
@@ -2795,7 +2898,8 @@ std::string StatusJson() {
                        "\"hand\": [{}, {}], \"pose\": [{}, {}, {}], \"equipped\": {}, \"mappedPower\": {}, \"last\": {}, \"opened\": {}, "
                        "\"equips\": {}, \"cancels\": {}, \"picks\": {}, \"gesture\": {}, \"gestureTarget\": [{}, {}, {}], "
                        "\"lock\": {{\"why\": {}, \"target\": {}, \"automatic\": {}, \"seen\": {}, \"locks\": {}, "
-        "\"pushes\": {}, \"casts\": {}, \"refused\": {}, \"lastCast\": {}}}, \"biotics\": {}}}",
+        "\"pushes\": {}, \"casts\": {}, \"refused\": {}, \"lastCast\": {}}}, \"castFreeze\": {{\"moments\": {}, \"freezes\": {}, "
+        "\"last\": {}, \"power\": {}}}, \"biotics\": {}}}",
         gSettings.on ? "true" : "false", json::JsonString(gWhy), gMachine.open ? "true" : "false", gMachine.toggled ? "true" : "false",
         gMachine.serial, roster, gMachine.selected, json::JsonNumber(gView.hand.x), json::JsonNumber(gView.hand.y),
         json::JsonNumber(gView.pose.position.x), json::JsonNumber(gView.pose.position.y), json::JsonNumber(gView.pose.position.z),
@@ -2803,7 +2907,8 @@ std::string StatusJson() {
         gPicks, json::JsonString(gEquipped.empty() ? "none" : pw::Name(pw::SelfGestureFor(gEquipped.c_str()))),
         json::JsonNumber(gSelfView.target.x), json::JsonNumber(gSelfView.target.y), json::JsonNumber(gSelfView.target.z),
         json::JsonString(gLockWhy), json::JsonString(NameOf(gTarget)), gTarget != nullptr && gLock.automatic ? "true" : "false", gSeen.size(), gLocks, gPushes, gCastCount, gRefused,
-        json::JsonString(gLastCast),
+        json::JsonString(gLastCast), gCastFreezeAt.size(), gCastFreezes, json::JsonNumber(gLastCastFreezeS),
+        json::JsonString(gCastFreezePower),
         std::format("{{\"on\": {}, \"equipped\": {}, \"focus\": {}, \"powers\": {}, \"casts\": [{}], \"refused\": [{}], "
                     "\"last\": {}}}",
             gBioSettings.on ? "true" : "false", gBiotics ? "true" : "false", gBioTriggerOwned ? "true" : "false",

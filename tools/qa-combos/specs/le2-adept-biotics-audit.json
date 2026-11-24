@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "le2-adept-biotics-audit",
+  "game": "LE2",
+  "description": "ME2: the VR career's Freedom's Progress save made an Adept with every biotic power the game has (the Adept's five and the bonus Barrier, Slam, Reave, Stasis and Dominate) at rank 1, for the power VFX audit (tools/power-vfx-audit.ps1, research/86 section 10): each cast frozen at the same moments in both eyes.",
+  "base": {"save": "VR_31_Soldier_141126_336072f/Save_0004.pcsav"},
+  "class": "Adept",
+  "powers": [
+    {"name": "ThrowProjectile", "rank": 1},
+    {"name": "PullProjectile", "rank": 1},
+    {"name": "WarpProjectile", "rank": 1},
+    {"name": "Singularity", "rank": 1},
+    {"name": "Shockwave", "rank": 1},
+    {"name": "Barrier", "rank": 1},
+    {"name": "Slam", "rank": 1},
+    {"name": "Reave", "rank": 1},
+    {"name": "StasisNew", "rank": 1},
+    {"name": "Dominate", "rank": 1}
+  ],
+  "level": {"map": "BioP_ProFre"},
+  "probe": "status"
+}

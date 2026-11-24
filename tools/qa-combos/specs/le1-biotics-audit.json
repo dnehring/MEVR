@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "id": "le1-biotics-audit",
+  "game": "LE1",
+  "description": "ME1: the loaded Soldier at UNC20 (the Mako's landing, tools/mako-start.ps1) given the six biotic powers as bonus talents (Throw, Lift, Warp, Singularity, Barrier, Stasis) at rank 1, with hostile soldiers mevr spawnpawn puts ahead, for the power VFX audit (tools/power-vfx-audit.ps1 -Game LE1, research/86 section 10).",
+  "class": "Soldier",
+  "powers": [
+    {"name": "Throw", "bonusId": 49, "rank": 1},
+    {"name": "Lift", "bonusId": 50, "rank": 1},
+    {"name": "Warp", "bonusId": 56, "rank": 1},
+    {"name": "Singularity", "bonusId": 57, "rank": 1},
+    {"name": "Barrier", "bonusId": 63, "rank": 1},
+    {"name": "Stasis", "bonusId": 64, "rank": 1}
+  ],
+  "level": {"map": "BIOA_UNC20", "via": "open"},
+  "console": ["god", "mevr spawnpawn BIOA_UNC_C.Mercenary.MIN_MercenaryHumanMaleRocketSoldier 3 12 2.5 hostile"],
+  "probe": "status"
+}
