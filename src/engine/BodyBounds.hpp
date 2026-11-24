@@ -25,7 +25,7 @@ bool Install(hook::Context& init);
 bool Uninstall(hook::Context& init, bool waitForCalls);
 bool Installed();
 
-inline constexpr int kMaxMeshes = 8;
+inline constexpr int kMaxMeshes = 16;  // the body, its pose followers, the held weapon and what hangs on its bones
 // The meshes whose bounds grow by `padUnits` on every side as the engine computes them (count 0 or a pad of 0: none).
 // Game thread.
 void Pad(void const* const* meshes, int count, float padUnits);

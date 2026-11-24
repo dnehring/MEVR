@@ -1,12 +1,12 @@
 ---
 type: Gotcha
-title: The culling camera sits ahead of the first-person eye, so the player's own body is culled while in view
+title: The culling camera sits ahead of the first-person eye, so the player's own body and held gun are culled while in view
 description: The engine culls with the game's camera; Halcyon draws the eye behind it by the render-side view offset (0.43 m with the shipped "view back" framing, plus the lean), so Umbra's frustum misses the body's tight box right under the eye at some head angles; the body, arms and hands vanish and come back with the pose
 tags: [first-person, rendering, umbra, vrik, mod]
 status: stable
 timestamp: 2026-11-10T18:05:00Z
 generated: { by: claude-code/fable-5.2, at: 2026-11-10T18:05:00Z }
-bitten: [2026-11-06, 2026-11-10]
+bitten: [2026-11-06, 2026-11-10, 2026-11-23]
 ---
 
 # Symptom
@@ -15,7 +15,9 @@ In first person the player's own body (arms, hands, chest) is missing although e
 shows depends on where the head points and on the pose a moment earlier. At the Council's podium it was gone for a whole
 conversation when facing the Council and looking down 50 degrees, there when turned 30 degrees aside or looking down 65,
 and it stayed once it had been seen. Earlier wordings: "the arms and gun dropped out after a look up and back" (the
-owner's QA, 2026-11-06, then put down to the one-Draw window); "no body is drawn in any scene in the world" (2026-11-10).
+owner's QA, 2026-11-06, then put down to the one-Draw window); "no body is drawn in any scene in the world" (2026-11-10);
+"the weapon collides with the body and isn't rendered, so they have to hold it a little farther out" (a player's report,
+2026-11-23: the held gun at the chest, its own box never padded).
 The mesh's `LastRenderTime` stands still; `UMBRA OCCLUSIONCULLING` and `TOGGLEOCCLUSION` change nothing.
 
 # Cause
@@ -46,6 +48,12 @@ settings; `game/ArmIk` `ProtectBodyBounds` names the meshes and the pad each tic
 Umbra hand-over again, so Umbra's box holds the culling camera whenever the eye can see the body. Bounds still holding
 our last result are not padded twice (the engine's function can return without computing). Log `body bounds: the body's
 boxes are padded by N units`.
+
+Since 2026-11-23 the held weapon's mesh (`weapon::HeldMesh()`) and every skeletal mesh hanging on the body's bones
+(`SkeletalMeshComponent.Attachments`: holstered guns, a prop in a hand) are padded too, up to 16 meshes: the gun hangs on
+`Prop01` under the wrist, is no pose follower, and kept its tight box. `mevr armik bounds [on|off]` switches them (off is
+the broken run) and prints the gun mesh's box and how long ago it was drawn; the log line counts them (`N meshes (1 the held
+weapon's, M more on its bones)`).
 
 Padding `Bounds` alone is not enough (Umbra keeps the tight box), and forcing the component update does nothing (the
 bounds were never stale).

@@ -11,7 +11,7 @@ keeping the run (research/29 "The legs keep the run"): replay it with its inputs
         [--plan forward:14,stand:600] [--hands chest|view|sides] [--hand-yaw DEG] [--fire EVERY[:HOLD]] [--crouch-drop M]
         [--lean-drop M] [--lean-forward M] [--reach-drop M] [--reach-forward M] [--reach-hand AHEAD,DOWN]
         [--stand-eye M] [--ease S] [--step-right M] [--step-forward M]
-        [--tracking both|left|right|none] [--sweep HZ[:M]]
+        [--tracking both|left|right|none] [--sweep HZ[:M]] [--hands-at SIDE,DOWN,AHEAD]
     tools/replay.ps1 -Path out.mevrrec -Loop -Inputs
 
 segment: seconds per stick direction (default 3). --yaw: the head (and the hands) turned DEG degrees right in the room.
@@ -135,6 +135,9 @@ def main():
         print("--tracking both|left|right|none")
         return 2
     hands = sys.argv[sys.argv.index("--hands") + 1] if "--hands" in sys.argv else "chest"
+    # --hands-at SIDE,DOWN,AHEAD: both hands at these metres from the eyes instead (a gun held close at the chest: the
+    # culling check of 2026-11-23, gotchas/culling-camera-ahead-of-the-eye).
+    hands_at = tuple(float(v) for v in sys.argv[sys.argv.index("--hands-at") + 1].split(",")) if "--hands-at" in sys.argv else None
     hand_yaw = option("--hand-yaw", 0.0)
     fire_text = sys.argv[sys.argv.index("--fire") + 1] if "--fire" in sys.argv else ""
     fire_every = float(fire_text.split(":")[0]) if fire_text else 0.0
@@ -156,7 +159,7 @@ def main():
     taken = {i + 1 for i, a in enumerate(sys.argv) if a in ("--yaw", "--pitch", "--eye-height", "--stick", "--plan", "--hands", "--hand-yaw", "--fire",
                                                              "--crouch-drop", "--lean-drop", "--lean-forward", "--tracking",
                                                              "--reach-drop", "--reach-forward", "--reach-hand", "--stand-eye", "--ease",
-                                                             "--step-right", "--step-forward", "--sweep")}
+                                                             "--step-right", "--step-forward", "--sweep", "--hands-at")}
     sweep_text = sys.argv[sys.argv.index("--sweep") + 1] if "--sweep" in sys.argv else ""
     sweep_hz = float(sweep_text.split(":")[0]) if sweep_text else 0.0
     sweep_m = float(sweep_text.split(":")[1]) if ":" in sweep_text else 0.30
@@ -180,6 +183,8 @@ def main():
 
     eyes = [(*head, side * ipd / 2 * right[0], eye_h, side * ipd / 2 * right[2]) for side in (-1, 1)]
     side_m, down, ahead_m = {"view": (0.09, 0.08, 0.25), "sides": (0.24, 0.62, 0.02)}.get(hands, (0.15, 0.35, 0.30))
+    if hands_at is not None:
+        side_m, down, ahead_m = hands_at
     left_hand = (*hand_q, *at(-side_m, -down, ahead_m))
     right_hand = (*head_orientation(yaw + hand_yaw, 0.0), *at(side_m, -down, ahead_m))
     # A reach's right hand: stretched out to a person's chest, from the standing eyes (not moved with the head).

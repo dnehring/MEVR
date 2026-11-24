@@ -202,6 +202,13 @@ ue3::Name gBoundsPawnName;
 void const* gBoundsWorld = nullptr;
 bool gBoundsWarned = false;
 float gBoundsPadLogged = 0.0f;  // the pad last logged (units)
+int gBoundsExtraLogged = -1;   // the weapon and attached meshes padded when last logged
+bool gAttachedBounds = true;   // `mevr armik bounds off`: the held weapon and what hangs on the body unpadded (the broken run)
+ue3::FieldRef gPrimitiveLastRender{"Engine.PrimitiveComponent", "LastRenderTime", ue3::kEveryGame};
+ue3::FieldRef gPrimitiveBounds{"Engine.PrimitiveComponent", "Bounds", ue3::kEveryGame};
+ue3::FieldRef gPrimitiveExtent{gPrimitiveBounds, "BoxExtent"};
+ue3::FieldRef gActorWorldInfo{"Engine.Actor", "WorldInfo", ue3::kEveryGame};
+ue3::FieldRef gWorldTimeSeconds{"Engine.WorldInfo", "TimeSeconds", ue3::kEveryGame};
 bool gLegsStood = false;        // the standing legs are on (logged once per stretch)
 bool gSceneLegs = true;         // `mevr convo legs on|off` (SetSceneLegs): off is the broken run
 bool gLegsPlanted = false;      // the feet planted standing still (logged once per stretch)
@@ -292,6 +299,29 @@ void ProtectBodyBounds(Body const& body) {
             }
         }
     }
+    // What hangs on the body's bones is culled by its own box: the gun in the hand (on Prop01 under the wrist), the holstered
+    // guns, a prop in a hand. Held at the chest, right under the eye, the gun's tight box lay behind the culling camera and the
+    // gun was not drawn until it was held further out (2026-11-23's report; gotchas/culling-camera-ahead-of-the-eye). They are
+    // padded like the body. Only skeletal meshes (the hook is the skeletal component's UpdateBounds), and no field written on
+    // them: bConsiderAllBodiesForBounds is the body's physics asset's question.
+    auto const addPadded = [&](ue3::Object const* mesh) {
+        if (mesh == nullptr || paddedCount >= engine::body_bounds::kMaxMeshes || !ue3::runtime::IsAlive(mesh) ||
+            !ue3::IsA(mesh, gSkeletalComponent)) {
+            return false;
+        }
+        for (int i = 0; i < paddedCount; ++i) {
+            if (padded[i] == mesh) return false;
+        }
+        padded[paddedCount++] = mesh;
+        return true;
+    };
+    bool const weaponPadded = gAttachedBounds && addPadded(weapon::HeldMesh());
+    int attachedPadded = 0;
+    if (gAttachedBounds) {
+        for (engine::skeleton::Attached const& a : engine::skeleton::Attachments(body.mesh, engine::body_bounds::kMaxMeshes)) {
+            if (addPadded(a.component)) ++attachedPadded;
+        }
+    }
     // The engine culls with the game's camera, and the eye is drawn behind it by the render-side view offset (the "view
     // back" framing and the lean, GPU matrices only): the body's boxes grow by that distance, so a body the eye can see is
     // never outside the culling frustum (engine/BodyBounds; research/69 "The culling camera is ahead of the eye").
@@ -302,11 +332,14 @@ void ProtectBodyBounds(Body const& body) {
                                          view.offsetUp * view.offsetUp) + 15.0f);
     }
     engine::body_bounds::Pad(padded, paddedCount, pad);
-    if (engine::body_bounds::Installed() && pad > 0.0f && std::fabs(pad - gBoundsPadLogged) > 20.0f) {
+    int const extra = (weaponPadded ? 1 : 0) + attachedPadded;
+    if (engine::body_bounds::Installed() && pad > 0.0f &&
+        (std::fabs(pad - gBoundsPadLogged) > 20.0f || extra != gBoundsExtraLogged)) {
         log::Info("body bounds: the body's boxes are padded by {:.0f} units: the culling camera is that far from the eye "
-                  "(the view offset {:.0f}/{:.0f}/{:.0f} forward/right/up), {} meshes",
-            pad, view.offsetForward, view.offsetRight, view.offsetUp, paddedCount);
+                  "(the view offset {:.0f}/{:.0f}/{:.0f} forward/right/up), {} meshes ({} the held weapon's, {} more on its bones)",
+            pad, view.offsetForward, view.offsetRight, view.offsetUp, paddedCount, weaponPadded ? 1 : 0, attachedPadded);
         gBoundsPadLogged = pad;
+        gBoundsExtraLogged = extra;
     }
 }
 
@@ -2184,13 +2217,34 @@ std::string Command(std::string const& args) {
         return std::format("arm IK: the hands' goals in the drawn frame {}; {} ticks predicted, {} refused by the limits",
             gNextFrameOn ? "on" : "off", gNextFramePredicted, gNextFrameRefused);
     }
+    if (verb == "bounds") {  // `mevr armik bounds [on|off]`: the held weapon's box padded like the body's, and whether it is drawn
+        if (rule == "on" || rule == "off") {
+            gAttachedBounds = rule == "on";
+            log::Info("body bounds: the held weapon and what hangs on the body {} (the console)", gAttachedBounds ? "padded" : "not padded (the broken run)");
+        }
+        std::string text = std::format("body bounds: the held weapon and what hangs on the body {}", gAttachedBounds ? "padded" : "not padded");
+        ue3::Object* const mesh = weapon::HeldMesh();
+        if (mesh == nullptr) {
+            return text + "; no weapon in the hand";
+        }
+        ue3::Object* const pawn = player::Pawn(player::Controller());
+        ue3::Object* const world = pawn != nullptr && ue3::runtime::IsAlive(pawn) ? gActorWorldInfo.Read<ue3::Object*>(pawn).value_or(nullptr) : nullptr;
+        auto const now = world != nullptr ? gWorldTimeSeconds.Read<float>(world) : std::nullopt;
+        auto const drawn = gPrimitiveLastRender.Read<float>(mesh);
+        void const* const bounds = gPrimitiveBounds.Address(mesh);  // BoxExtent is a field of the Bounds struct, not of the mesh
+        auto const extent = bounds != nullptr ? gPrimitiveExtent.Read<ue3::Vector>(bounds) : std::nullopt;
+        text += std::format("; the weapon's mesh {}", ue3::runtime::FullName(mesh));
+        if (extent) text += std::format(", its box {:.1f} x {:.1f} x {:.1f} units", 2 * extent->x, 2 * extent->y, 2 * extent->z);
+        if (now && drawn) text += std::format(", drawn {:.2f} s ago", *now - *drawn);
+        return text;
+    }
     if (verb == "trace") {  // `mevr armik trace <seconds> [label]` (research/84)
         std::string rest;
         std::getline(words, rest);
         return hands_trace::Command(rule + rest);
     }
     if (verb != "step") {
-        return "usage: mevr armik step [off|camera] [units] | next [on|off] | trace <seconds> [label]";
+        return "usage: mevr armik step [off|camera] [units] | next [on|off] | bounds [on|off] | trace <seconds> [label]";
     }
     bp::StepSettings settings = bp::GetStepSettings();
     if (!rule.empty()) {
