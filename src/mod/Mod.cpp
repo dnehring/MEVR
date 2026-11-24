@@ -52,6 +52,7 @@
 #include "game/CombatStance.hpp"
 #include "game/Sprint.hpp"
 #include "game/PowerVfx.hpp"
+#include "core/vr/VfxBolt.hpp"
 #include "core/vr/VfxDash.hpp"
 #include "game/Comfort.hpp"
 #include "game/ConsoleRequest.hpp"
@@ -1037,6 +1038,10 @@ mevr::game::power_vfx::Link PowerVfxLink() {
     auto const publishHand = VfxHandPublisher(gHost);
     if (publishHand != nullptr && gHost->vfxHandSize == sizeof(mevr::vr::vfx::HandEvent)) {
         link.publishHand = publishHand;   // the biotic hand (research/88 section 7)
+    }
+    auto const publishBolt = VfxBoltPublisher(gHost);
+    if (publishBolt != nullptr && gHost->vfxBoltSize == sizeof(mevr::vr::vfx::bolt::Event)) {
+        link.publishBolt = publishBolt;   // the bolt (research/86 section 10.7)
     }
     return link;
 }

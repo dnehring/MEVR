@@ -3,7 +3,9 @@
 #include "game/PowerVfx.hpp"
 
 #include "core/Log.hpp"
+#include "core/vr/Controllers.hpp"
 #include "core/vr/SettingsFile.hpp"
+#include "core/vr/VfxBolt.hpp"
 #include "core/vr/VfxDash.hpp"
 #include "engine/CallFunction.hpp"
 #include "engine/ProcessEvent.hpp"
@@ -24,9 +26,11 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <format>
 #include <optional>
 #include <sstream>
@@ -90,6 +94,7 @@ std::optional<double> WorldSeconds(ue3::Object const* actor) {
 bool gStarted = false;
 bool gWatching = false;   // the StartPhase handler is registered (the game's charge is fed)
 bool gOn = false;
+bool gBoltFeed = false;   // [Vfx] bolt (off until the headset check), or `mevr vfx bolt feed on|off` (game/PowerVfxBolt.inc)
 
 double NowS() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -546,7 +551,8 @@ void LoadSettings() {
     loaded = true;
     std::wstring const path = engine::SettingsFile().wstring();
     gOn = vr::settings_file::Int(L"Vfx", L"dash", 0, path.c_str()) != 0;  // off until the headset and the depth capture (research/86 9.7)
-    log::Info("power vfx: [Vfx] dash = {}", gOn ? 1 : 0);
+    gBoltFeed = vr::settings_file::Int(L"Vfx", L"bolt", 0, path.c_str()) != 0;  // off until the headset (research/86 10.7)
+    log::Info("power vfx: [Vfx] dash = {}, bolt = {}", gOn ? 1 : 0, gBoltFeed ? 1 : 0);
 }
 
 // The left hand's grip pose's axes (OpenXR's grip: +X out of the left palm, -Z along the controller toward the fingers).
@@ -557,6 +563,45 @@ XrVector3f RotateBy(XrQuaternionf q, XrVector3f v) {
     XrVector3f const t2{t.x * 2.0f, t.y * 2.0f, t.z * 2.0f};
     XrVector3f const c = cross(u, t2);
     return {v.x + q.w * t2.x + c.x, v.y + q.w * t2.y + c.y, v.z + q.w * t2.z + c.z};
+}
+
+// The drawn left hand (first person): its wrist and elbow (1), and with the finger roots the hand's own direction and palm (2).
+// 0: not drawn (no first-person arms), `fingers` and `palm` untouched.
+int DrawnLeftHand(engine::TrackingFrame const& frame, XrVector3f& wrist, XrVector3f& elbow, XrVector3f& fingers, XrVector3f& palm) {
+    kit::DashEvent body;
+    if (!FillBody(body, frame)) {
+        return 0;
+    }
+    wrist = body.leftWrist;
+    elbow = body.leftElbow;
+    // The drawn hand's own direction and palm (the game's hand model sits 90 degrees off the controller's grip): from the
+    // wrist to the middle finger's root, the palm's normal across the index and the pinky.
+    ue3::Object* const pawn = player::BioPawn(player::Controller());
+    ue3::Object* const mesh = pawn != nullptr ? player::Mesh(pawn) : nullptr;
+    if (mesh == nullptr || gBones.lmid < 0 || gBones.lidx < 0 || gBones.lpink < 0) {
+        return 1;
+    }
+    namespace sk = engine::skeleton;
+    auto const mid = sk::BoneLocation(mesh, gBones.lmid, sk::Space::World);
+    auto const idx = sk::BoneLocation(mesh, gBones.lidx, sk::Space::World);
+    auto const pink = sk::BoneLocation(mesh, gBones.lpink, sk::Space::World);
+    if (!mid || !idx || !pink) {
+        return 1;
+    }
+    XrVector3f const m = engine::ToTracking(frame, *mid);
+    XrVector3f const i = engine::ToTracking(frame, *idx);
+    XrVector3f const p = engine::ToTracking(frame, *pink);
+    XrVector3f const f{m.x - wrist.x, m.y - wrist.y, m.z - wrist.z};
+    XrVector3f const across{i.x - p.x, i.y - p.y, i.z - p.z};
+    XrVector3f const n{f.y * across.z - f.z * across.y, f.z * across.x - f.x * across.z, f.x * across.y - f.y * across.x};
+    float const fl = std::sqrt(f.x * f.x + f.y * f.y + f.z * f.z);
+    float const nl = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+    if (fl <= 0.02f || nl <= 1e-4f) {
+        return 1;
+    }
+    fingers = {f.x / fl, f.y / fl, f.z / fl};
+    palm = {n.x / nl, n.y / nl, n.z / nl};
+    return 2;
 }
 
 // The biotic hand's event: the look from game/PowerWheel, the hand where it's drawn (the arm's bones, else the controller).
@@ -587,37 +632,10 @@ void PublishHand(Link const& link) {
     h.palm = RotateBy(q, {1.0f, 0.0f, 0.0f});
     h.fingers = RotateBy(q, {0.0f, 0.0f, -1.0f});
     // The drawn arm's wrist and elbow (first person); else the controller's grip as the wrist, the elbow 0.28 m back along it.
-    kit::DashEvent body;
     std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
-    if (frame && FillBody(body, *frame)) {
-        h.wrist = body.leftWrist;
-        h.elbow = body.leftElbow;
-        h.bones = 1;
-        // The drawn hand's own direction and palm (the game's hand model sits 90 degrees off the controller's grip): from the
-        // wrist to the middle finger's root, the palm's normal across the index and the pinky.
-        ue3::Object* const pawn = player::BioPawn(player::Controller());
-        ue3::Object* const mesh = pawn != nullptr ? player::Mesh(pawn) : nullptr;
-        if (mesh != nullptr && gBones.lmid >= 0 && gBones.lidx >= 0 && gBones.lpink >= 0) {
-            namespace sk = engine::skeleton;
-            auto const mid = sk::BoneLocation(mesh, gBones.lmid, sk::Space::World);
-            auto const idx = sk::BoneLocation(mesh, gBones.lidx, sk::Space::World);
-            auto const pink = sk::BoneLocation(mesh, gBones.lpink, sk::Space::World);
-            if (mid && idx && pink) {
-                XrVector3f const m = engine::ToTracking(*frame, *mid);
-                XrVector3f const i = engine::ToTracking(*frame, *idx);
-                XrVector3f const p = engine::ToTracking(*frame, *pink);
-                XrVector3f const f{m.x - h.wrist.x, m.y - h.wrist.y, m.z - h.wrist.z};
-                XrVector3f const across{i.x - p.x, i.y - p.y, i.z - p.z};
-                XrVector3f const n{f.y * across.z - f.z * across.y, f.z * across.x - f.x * across.z, f.x * across.y - f.y * across.x};
-                float const fl = std::sqrt(f.x * f.x + f.y * f.y + f.z * f.z);
-                float const nl = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
-                if (fl > 0.02f && nl > 1e-4f) {
-                    h.fingers = {f.x / fl, f.y / fl, f.z / fl};
-                    h.palm = {n.x / nl, n.y / nl, n.z / nl};
-                    h.bones = 2;
-                }
-            }
-        }
+    int const bones = frame ? DrawnLeftHand(*frame, h.wrist, h.elbow, h.fingers, h.palm) : 0;
+    if (bones > 0) {
+        h.bones = static_cast<std::uint8_t>(bones);
     } else {
         XrVector3f const p = gHandIn.grip.position;
         h.wrist = {p.x - h.fingers.x * 0.05f, p.y - h.fingers.y * 0.05f, p.z - h.fingers.z * 0.05f};
@@ -626,6 +644,8 @@ void PublishHand(Link const& link) {
     link.publishHand(&h);
     gHandShown = true;
 }
+
+#include "game/PowerVfxBolt.inc"
 
 }  // namespace
 
@@ -667,6 +687,7 @@ void SetBioticHand(BioticHand const& hand) {
 
 void Tick(double, Link const& link) {
     PublishHand(link);
+    TickBolts(link);
     if ((gOn || Armed() || gChargeDrones) && gWatching && NowS() > gOverrideCheckS) {
         gOverrideCheckS = NowS() + 1.0;
         HookOverride();
@@ -777,6 +798,10 @@ void Tick(double, Link const& link) {
 }
 
 void LogStats() {
+    if (gBoltCasts > 0) {
+        log::Info("power vfx: bolts: {} casts noted ({} of no bolt kind), {} bolts, {} rode the game's projectile; feed {}; last: {}",
+            gBoltCasts, gBoltNoKind, gBoltStarted, gBoltProjectiles, gBoltFeed ? "on" : "off", gLastBolt);
+    }
     if (gCasts == 0 && !gDash.active) {
         return;
     }
@@ -784,15 +809,95 @@ void LogStats() {
         gDash.active ? std::format(", dash {} running ({} events sent)", gDash.serial, gDash.sent) : std::string());
 }
 
+void NoteBoltCast(BoltCast const& cast) {
+    LoadSettings();
+    ++gBoltCasts;
+    kit::bolt::Kind kind = kit::bolt::Kind::Throw;
+    float hold = 0.0f;
+    if (cast.power == nullptr || !kit::bolt::KindOfPower(cast.power, &kind, &hold)) {
+        ++gBoltNoKind;
+        return;
+    }
+    if (!gBoltFeed) {
+        return;
+    }
+    BoltRun& run = *NewBoltRun();
+    run.kind = kind;
+    run.holdS = hold;
+    run.power = cast.power;
+    if (cast.target != nullptr) {
+        run.target = ue3::Kept(cast.target);
+    }
+    run.at = {cast.at[0], cast.at[1], cast.at[2]};
+    run.from = {cast.from[0], cast.from[1], cast.from[2]};
+    run.lastWorldS = WorldSeconds(player::Pawn(player::Controller())).value_or(-1.0);
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+    // The sequels fly a projectile of their own (research/86 section 10.2): ours charges in the palm until it is seen, then rides it.
+#if defined(MEVR_GAME_LE3)
+    run.waitProjectileS = 0.9f;
+    run.speedMS = 30.0f;   // ME3's power projectiles (research/86 section 4)
+#else
+    run.waitProjectileS = 1.0f;
+    run.speedMS = 25.0f;   // [verify]
+#endif
+    run.releaseS = 0.05f;
+#else
+    // ME1 flies nothing (section 10.2): ours leaves the palm almost at once and arrives as the game releases the power.
+    float const release = cast.releaseS > 0.0 ? static_cast<float>(cast.releaseS) : 0.55f;
+    run.releaseS = std::clamp(release * 0.25f, 0.08f, 0.15f);
+    run.impactS = std::max(release, run.releaseS + 0.1f);
+#endif
+    gLastBolt = std::format("{} {} ({}) at {}", run.serial, run.power, kit::bolt::Name(kind),
+        cast.target != nullptr ? ClassNameOf(cast.target) : std::string("a place"));
+    log::Info("power vfx: bolt {}: release {:.2f} s, {}", gLastBolt, run.releaseS,
+        run.impactS > 0.0f ? std::format("the hit at {:.2f} s (the game's release)", run.impactS)
+                           : std::format("riding the game's projectile once seen (else alone at {:.0f} m/s after {:.1f} s)", run.speedMS,
+                                 run.waitProjectileS));
+}
+
+void NoteBoltRelease() {
+    BoltRun* last = nullptr;
+    for (BoltRun& run : gBoltRuns) {
+        if (run.active && !run.test && (last == nullptr || run.serial > last->serial)) {
+            last = &run;
+        }
+    }
+    if (last == nullptr || last->impactS < 0.0f) {
+        return;
+    }
+    float const now = static_cast<float>(last->clockS);
+    float const was = last->impactS;
+    last->impactS = std::max(now, last->releaseS + 0.05f);
+    log::Info("power vfx: bolt {} ({}): the game released the power at {:.2f} s (expected {:.2f}): the bolt arrives now", last->serial,
+        last->power, now, was);
+}
+
+bool BoltFeedOn() {
+    LoadSettings();
+    return gBoltFeed;
+}
+
 std::string StatusJson() {
     std::string at;
     for (double const s : gFreezeAt) {
         at += std::format("{}{:.3f}", at.empty() ? "" : ", ", s);
     }
+    std::string runs;
+    for (BoltRun const& run : gBoltRuns) {
+        if (!run.active) continue;
+        runs += std::format("{}{{\"serial\": {}, \"power\": \"{}\", \"kind\": \"{}\", \"clock\": {:.3f}, \"release\": {:.3f}, \"impact\": {:.3f}, "
+                            "\"projectile\": {}, \"sent\": {}, \"test\": {}}}",
+            runs.empty() ? "" : ", ", run.serial, run.power, kit::bolt::Name(run.kind), run.clockS, run.releaseS, run.impactS,
+            run.projectileSeen ? (run.projectileGone ? "\"gone\"" : "\"seen\"") : "null", run.sent, run.test ? "true" : "false");
+    }
+    std::string const bolt = std::format("{{\"feed\": {}, \"casts\": {}, \"noKind\": {}, \"started\": {}, \"projectiles\": {}, \"runs\": [{}], "
+                                         "\"last\": \"{}\"}}",
+        gBoltFeed ? "true" : "false", gBoltCasts, gBoltNoKind, gBoltStarted, gBoltProjectiles, runs, gLastBolt);
     return std::format("{{\"on\": {}, \"watching\": {}, \"phases\": {}, \"dashes\": {}, \"refused\": {}, \"active\": {}, \"serial\": {}, "
-                       "\"test\": {}, \"sent\": {}, \"freezeAt\": [{}], \"freezes\": {}, \"lastFreeze\": {{\"serial\": {}, \"at\": {:.3f}}}}}",
+                       "\"test\": {}, \"sent\": {}, \"freezeAt\": [{}], \"freezes\": {}, \"lastFreeze\": {{\"serial\": {}, \"at\": {:.3f}}}, "
+                       "\"bolt\": {}}}",
         gOn ? "true" : "false", gWatching ? "true" : "false", gCasts, gConfirmed, gRefused, gDash.active ? "true" : "false",
-        gDash.serial, gDash.test ? "true" : "false", gDash.sent, at, gFreezes, gLastFreezeSerial, gLastFreezeS);
+        gDash.serial, gDash.test ? "true" : "false", gDash.sent, at, gFreezes, gLastFreezeSerial, gLastFreezeS, bolt);
 }
 
 std::string Command(std::string_view args) {
@@ -960,6 +1065,71 @@ std::string Command(std::string_view args) {
         return std::format("power vfx: the game's charge {} ({})", gOn ? "feeds the host's dash" : "isn't fed (the game's own effects only)",
             gWatching ? "the StartPhase handler is in" : "no StartPhase handler: the function wasn't found");
     }
+    if (verb == "bolt") {
+        std::string what;
+        words >> what;
+        if (what == "feed") {
+            std::string value;
+            words >> value;
+            LoadSettings();
+            gBoltFeed = value != "off";
+            return std::format("power vfx: the bolt feed {} (casts of Throw, Pull, Warp, Lift, Lash, Flare and Singularity)",
+                gBoltFeed ? "on" : "off");
+        }
+        kit::bolt::Kind kind = kit::bolt::Kind::Throw;
+        float hold = 0.0f;
+        if (!kit::bolt::KindOfPower(what, &kind, &hold)) {
+            return "power vfx: mevr vfx bolt <throw|pull|warp> [metres] [at <seconds> [holdS]] | feed on|off";
+        }
+        double metres = 8.0;
+        std::string word;
+        double holdAt = -1.0, holdS = 6.0;
+        while (words >> word) {
+            if (word == "at") {
+                words >> holdAt;
+                words >> holdS;
+                holdS = holdS > 0.5 && holdS < 60.0 ? holdS : 6.0;
+            } else {
+                double const m = std::atof(word.c_str());
+                metres = m > 0.5 && m < 60.0 ? m : metres;
+            }
+        }
+        std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
+        ue3::Object* const pawn = player::Pawn(player::Controller());
+        if (!frame || pawn == nullptr) {
+            return "power vfx: no view or player pawn to cast a bolt from";
+        }
+        // From the left palm (the replayed or tracked hand; else 0.45 m ahead, 0.20 m left, 0.15 m down of the eyes) to a point
+        // `metres` ahead along the view's flat facing, 0.45 m under the eyes.
+        XrPosef const head = frame->head;
+        XrVector3f const fwd = RotateBy(head.orientation, {0.0f, 0.0f, -1.0f});
+        float const flat = std::sqrt(fwd.x * fwd.x + fwd.z * fwd.z);
+        XrVector3f const ahead = flat > 1e-3f ? XrVector3f{fwd.x / flat, 0.0f, fwd.z / flat} : XrVector3f{0.0f, 0.0f, -1.0f};
+        XrVector3f const right{-ahead.z, 0.0f, ahead.x};
+        XrVector3f const from{head.position.x + ahead.x * 0.45f - right.x * 0.20f, head.position.y - 0.15f,
+                              head.position.z + ahead.z * 0.45f - right.z * 0.20f};
+        XrVector3f const to{head.position.x + ahead.x * static_cast<float>(metres), head.position.y - 0.45f,
+                            head.position.z + ahead.z * static_cast<float>(metres)};
+        LoadSettings();
+        BoltRun& run = *NewBoltRun();
+        run.test = true;
+        run.kind = kind;
+        run.holdS = hold;
+        run.power = std::string("test ") + kit::bolt::Name(kind);
+        run.from = engine::ToWorld(*frame, from);
+        run.at = engine::ToWorld(*frame, to);
+        run.lastWorldS = WorldSeconds(pawn).value_or(-1.0);
+        run.releaseS = 0.30f;
+        run.speedMS = 40.0f;
+        if (holdAt >= 0.0) {
+            run.holdAt = holdAt;
+            run.holdUntilS = NowS() + holdS;
+        }
+        gLastBolt = std::format("{} {} (a test, {:.1f} m)", run.serial, run.power, metres);
+        return std::format("power vfx: bolt {} ({}) from the palm to {:.1f} m ahead{}{}", run.serial, kit::bolt::Name(kind), metres,
+            holdAt >= 0.0 ? std::format(", held at {:.2f} s for {:.0f} s", holdAt, holdS) : std::string(),
+            gBoltFeed ? "" : " (the feed of real casts is off: `mevr vfx bolt feed on`)");
+    }
     if (verb == "freeze") {
         std::vector<double> at;
         std::string word;
@@ -997,12 +1167,16 @@ std::string Command(std::string_view args) {
         return "power vfx: the running dash ends";
     }
     return "power vfx: " + StatusJson() +
-           "\nmevr vfx dash [metres] [at <seconds> [holdS]] [stay] | feed on|off | freeze <s> ... | freeze off | givecharge | "
+           "\nmevr vfx dash [metres] [at <seconds> [holdS]] [stay] | bolt <throw|pull|warp> [metres] [at <s> [holdS]] | bolt feed on|off | "
+           "feed on|off | freeze <s> ... | freeze off | givecharge | "
            "chargedrones on|off | off | status";
 }
 
 void Shutdown(Link const& link) {
     End(link, "shutdown");
+    for (BoltRun& run : gBoltRuns) {
+        EndBolt(link, run, "shutdown");
+    }
 }
 
 } // namespace mevr::game::power_vfx

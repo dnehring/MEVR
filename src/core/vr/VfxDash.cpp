@@ -348,6 +348,10 @@ void AddWave(Frame& out, Wave const& w) {
 
 }  // namespace
 
+Palette PaletteOf(Settings const& settings) {
+    return {settings.hot, settings.bright, settings.biotic, settings.deep, settings.smoke};
+}
+
 Colour Heat(Settings const& s, float h) {
     h = Clamp01(h);
     auto mix = [](Colour a, Colour b, float t) { return Colour{a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1.0f}; };

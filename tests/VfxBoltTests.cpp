@@ -165,6 +165,40 @@ void TestNearImpactIsSmaller() {
     CHECK(biggest({0.0f, 1.4f, -1.5f}) < 0.5f);
 }
 
+void TestKindOfPower() {
+    bolt::Kind k = bolt::Kind::Warp;
+    float hold = -1.0f;
+    CHECK(bolt::KindOfPower("Throw", &k, &hold) && k == bolt::Kind::Throw && hold == 0.0f);
+    CHECK(bolt::KindOfPower("pull", &k, &hold) && k == bolt::Kind::Pull && hold > 1.0f);
+    CHECK(bolt::KindOfPower("Lift", &k, &hold) && k == bolt::Kind::Pull && hold > 1.0f);
+    CHECK(bolt::KindOfPower("Lash", &k, &hold) && k == bolt::Kind::Pull && hold == 0.0f);
+    CHECK(bolt::KindOfPower("Singularity", &k, nullptr) && k == bolt::Kind::Warp);
+    CHECK(bolt::KindOfPower("FLARE", &k, nullptr) && k == bolt::Kind::Warp);
+    CHECK(!bolt::KindOfPower("Warp Ammo", &k, nullptr));
+    CHECK(!bolt::KindOfPower("Stasis", &k, nullptr));
+    CHECK(!bolt::KindOfPower("", &k, nullptr));
+}
+
+void TestPalettesTagged() {
+    // A bolt's sprites and ribbons carry its kind's palette, and the frame holds it (the dash and the hand keep palette 0).
+    for (int kind = 0; kind < 3; ++kind) {
+        vfx::Frame f;
+        f.sprites.push_back({});
+        bolt::Evaluate(Make(static_cast<bolt::Kind>(kind), 0.45f), 0.0f, kEyes, vfx::Settings{}, bolt::Look{}, f);
+        CHECK(f.sprites.size() > 1);
+        CHECK(f.sprites[0].palette == 0);
+        bool tagged = true;
+        for (std::size_t i = 1; i < f.sprites.size(); ++i) tagged = tagged && f.sprites[i].palette == 1 + kind;
+        for (auto const& tr : f.trails) tagged = tagged && tr.palette == 1 + kind;
+        CHECK(tagged);
+        CHECK((f.palettesSet & (1u << (1 + kind))) != 0);
+    }
+    // Pull's palette differs from the dash's; Throw's is the dash's.
+    vfx::Frame f;
+    bolt::Evaluate(Make(bolt::Kind::Pull, 0.45f), 0.0f, kEyes, vfx::Settings{}, bolt::Look{}, f);
+    CHECK(f.palettes[2].bright.g != vfx::Settings{}.bright.g);
+}
+
 void TestCleanEnd() {
     bolt::Event e = Make(bolt::Kind::Warp, 0.0f);
     e.gameSeconds = bolt::TimelineOf(e).end + 0.01f;
@@ -189,6 +223,8 @@ int RunVfxBoltTests() {
     TestNothingInTheFace();
     TestNearImpactIsSmaller();
     TestCleanEnd();
+    TestKindOfPower();
+    TestPalettesTagged();
     std::printf("vfx bolt tests: %s\n", gFailures == 0 ? "ok" : "FAILED");
     return gFailures;
 }

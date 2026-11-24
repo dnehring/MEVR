@@ -43,6 +43,7 @@ cbuffer Frame : register(b0) {
     float4 depthInfo;     // the engine's device depth d = x + y / z (z in game units, z of them a metre); y 0: metres already
     float4 depthUv;       // xy the part of the depth texture the viewport covers (its top left)
     float4 move;          // the player's move (research/86 9.11): xy where the dash heads in the viewport (uv), z tunnel, w streak
+    float4 palAlt[15];    // the frame's palettes 1..3 (a kit's own colours: the bolt's kinds), each hot, bright, biotic, deep, smoke
 };
 cbuffer PassParams : register(b1) {
     float4 texel;         // xy the source's texel, zw the destination's size
@@ -60,11 +61,12 @@ struct SpriteGpu {
     float seed;
     float heat;
     float distort;
-    float3 pad;
+    uint palette;         // 0 the draw's (palHot ..), 1..3 palAlt's
+    float2 pad;
 };
 struct TrailGpu {
     float4 pts[8];
-    float4 info;          // x width, y heat, z opacity
+    float4 info;          // x width, y heat, z opacity, w palette
 };
 StructuredBuffer<SpriteGpu> sprites : register(t0);
 Texture2D<float4> sceneColour : register(t1);
@@ -108,14 +110,25 @@ float DepthTest(float2 svpos, float depth, float tolerance) {
     return saturate((SceneDepthAt(Pixel(svpos)) - depth + tolerance) / 0.05);
 }
 
-// The palette by heat (1 white-hot .. 0 the dark-energy smoke).
-float3 Heat(float h) {
-    h = saturate(h);
-    if (h >= 0.75) return lerp(palBright.rgb, palHot.rgb, (h - 0.75) / 0.25);
-    if (h >= 0.45) return lerp(palBiotic.rgb, palBright.rgb, (h - 0.45) / 0.30);
-    if (h >= 0.15) return lerp(palDeep.rgb, palBiotic.rgb, (h - 0.15) / 0.30);
-    return lerp(palSmoke.rgb, palDeep.rgb, h / 0.15);
+// A palette's colour (`which`: 0 hot, 1 bright, 2 biotic, 3 deep, 4 smoke): palette 0 the draw's, 1..3 the frame's own.
+float3 Pal(uint p, uint which) {
+    if (p >= 1 && p <= 3) return palAlt[(p - 1) * 5 + which].rgb;
+    if (which == 0) return palHot.rgb;
+    if (which == 1) return palBright.rgb;
+    if (which == 2) return palBiotic.rgb;
+    if (which == 3) return palDeep.rgb;
+    return palSmoke.rgb;
 }
+
+// The palette by heat (1 white-hot .. 0 the dark-energy smoke).
+float3 Heat(float h, uint p) {
+    h = saturate(h);
+    if (h >= 0.75) return lerp(Pal(p, 1), Pal(p, 0), (h - 0.75) / 0.25);
+    if (h >= 0.45) return lerp(Pal(p, 2), Pal(p, 1), (h - 0.45) / 0.30);
+    if (h >= 0.15) return lerp(Pal(p, 3), Pal(p, 2), (h - 0.15) / 0.30);
+    return lerp(Pal(p, 4), Pal(p, 3), h / 0.15);
+}
+float3 Heat(float h) { return Heat(h, 0); }
 
 float NearEyeFade(float depth) { return smoothstep(0.25, 0.70, depth); }
 float StreamNearFade(float depth) { return smoothstep(0.40, 1.60, depth); }
@@ -133,6 +146,7 @@ struct SpriteOut {
     nointerpolation uint kind : KIND;
     nointerpolation float4 extra : TEXCOORD2;  // x life, y seed, z heat, w distort
     float depth : TEXCOORD1;
+    nointerpolation uint palette : PALETTE;
 };
 static const float2 kCorners[6] = { float2(-1, -1), float2(1, -1), float2(1, 1), float2(-1, -1), float2(1, 1), float2(-1, 1) };
 
@@ -182,6 +196,7 @@ SpriteOut SpriteVS(uint id : SV_VertexID) {
     o.kind = s.kind;
     o.extra = float4(s.life, s.seed, s.heat, s.distort);
     o.depth = -vp.z;
+    o.palette = s.palette;
     return o;
 }
 
@@ -203,7 +218,7 @@ Out2 SpritePS(SpriteOut i) {
         float flick = 0.75 + 0.25 * sin(params.x * 60.0 + i.extra.y * 40.0);
         float glow = exp(-r2 * 5.0) * saturate(1.0 - r2);
         float core = exp(-r2 * 45.0);
-        o.light = float4((i.colour.rgb * glow * 0.6 + palHot.rgb * core * 1.4) * a * flick, 0.0);
+        o.light = float4((i.colour.rgb * glow * 0.6 + Pal(i.palette, 0) * core * 1.4) * a * flick, 0.0);
         return o;
     }
     if (kind == 5) {
@@ -219,7 +234,7 @@ Out2 SpritePS(SpriteOut i) {
         float core = exp(-c.y * c.y * 40.0);
         float halo = exp(-c.y * c.y * 5.0);
         float head = pow(saturate(t), 12.0) * core;
-        float3 light = i.colour.rgb * (core * 0.50 + halo * 0.10) * along + palHot.rgb * head * 0.35;
+        float3 light = i.colour.rgb * (core * 0.50 + halo * 0.10) * along + Pal(i.palette, 0) * head * 0.35;
         o.light = float4(light * a, 0.0);
         return o;
     }
@@ -250,9 +265,9 @@ Out2 SpritePS(SpriteOut i) {
     if (m <= 0.0) discard;
     float excess = saturate((density - erode) * 2.2);
     float heat = i.extra.z * (0.30 + 0.70 * excess);
-    float3 light = Heat(heat) * (0.04 + 0.55 * pow(excess, 1.5)) * m;
+    float3 light = Heat(heat, i.palette) * (0.04 + 0.55 * pow(excess, 1.5)) * m;
     float cover = m * (1.0 - excess) * 0.45;
-    o.light = float4((light + palSmoke.rgb * cover) * a, cover * a);
+    o.light = float4((light + Pal(i.palette, 4) * cover) * a, cover * a);
     o.offset = (float2(n1, n2) * 2.0 - 1.0) * i.extra.w * m * a * counts.w;
     return o;
 }
@@ -304,7 +319,8 @@ Out2 TrailPS(TrailOut i) {
     float halo = exp(-y * y * 4.0);
     float heat = i.info.y * (1.0 - 0.8 * along);
     float fadeTail = pow(saturate(1.0 - along), 1.6);
-    float3 light = Heat(heat) * (core * 0.55 + halo * 0.12) * fadeTail + palHot.rgb * core * pow(saturate(1.0 - along * 4.0), 3.0) * 0.25;
+    uint p = (uint)(i.info.w + 0.5);
+    float3 light = Heat(heat, p) * (core * 0.55 + halo * 0.12) * fadeTail + Pal(p, 0) * core * pow(saturate(1.0 - along * 4.0), 3.0) * 0.25;
     o.light = float4(light * i.info.z * fade * StreamNearFade(i.depth), 0.0);
     return o;
 }
@@ -545,6 +561,7 @@ struct Constants {
     float depthInfo[4];
     float depthUv[4];
     float move[4];
+    float palAlt[15][4];
 };
 static_assert(sizeof(Constants) % 16 == 0);
 
@@ -564,7 +581,8 @@ struct SpriteGpu {
     float seed;
     float heat;
     float distort;
-    float pad[3];
+    std::uint32_t palette;
+    float pad[2];
 };
 static_assert(sizeof(SpriteGpu) == 80);
 
@@ -1002,6 +1020,15 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
     SetColour(c.palBiotic, settings.biotic);
     SetColour(c.palDeep, settings.deep);
     SetColour(c.palSmoke, settings.smoke);
+    for (int p = 1; p < vr::vfx::kPalettes; ++p) {
+        vr::vfx::Palette const pal = (frame.palettesSet & (1u << p)) != 0 ? frame.palettes[static_cast<std::size_t>(p)] : vr::vfx::PaletteOf(settings);
+        int const k = (p - 1) * 5;
+        SetColour(c.palAlt[k + 0], pal.hot);
+        SetColour(c.palAlt[k + 1], pal.bright);
+        SetColour(c.palAlt[k + 2], pal.biotic);
+        SetColour(c.palAlt[k + 3], pal.deep);
+        SetColour(c.palAlt[k + 4], pal.smoke);
+    }
     int const waves = std::clamp(frame.waveCount, 0, vr::vfx::kMaxWaves);
     for (int k = 0; k < waves; ++k) {
         vr::vfx::Wave const& w = frame.waves[static_cast<std::size_t>(k)];
@@ -1068,6 +1095,7 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
             g.seed = s.seed;
             g.heat = s.heat;
             g.distort = s.distort;
+            g.palette = s.palette < vr::vfx::kPalettes ? s.palette : 0u;
         }
         context->Unmap(sprites_.Get(), 0);
     }
@@ -1084,7 +1112,7 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
                 XrVector3f const p = t.points[static_cast<std::size_t>(k)];
                 Set4(g.pts[k], p.x, p.y, p.z, 1.0f);
             }
-            Set4(g.info, t.width, t.heat, t.opacity, 0.0f);
+            Set4(g.info, t.width, t.heat, t.opacity, static_cast<float>(t.palette < vr::vfx::kPalettes ? t.palette : 0));
         }
         context->Unmap(trails_.Get(), 0);
     }

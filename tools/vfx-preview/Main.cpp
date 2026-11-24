@@ -300,7 +300,7 @@ bool Bolt(ID3D11DeviceContext* context, ID3D11Device* device, Room& room, Target
     vd::Look const& look, std::string const& kindName, float distance, std::filesystem::path const& out) {
     namespace bolt = mevr::vr::vfx::bolt;
     bolt::Kind const kind = kindName == "pull" ? bolt::Kind::Pull : kindName == "warp" ? bolt::Kind::Warp : bolt::Kind::Throw;
-    vfx::Settings const settings = bolt::Palette(kind, base);
+    vfx::Settings const settings = base;  // the bolt's own colours travel with its frame (Frame::palettes), as in the game
     XrVector3f const eyes{0.0f, 1.65f, 0.0f};
     bolt::Event e;
     e.active = 1;

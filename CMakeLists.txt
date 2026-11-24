@@ -562,10 +562,13 @@ set(MEVR_MOD_SOURCES
     src/game/Sprint.cpp
     src/game/PowerVfx.cpp
     src/game/PowerVfx.hpp
+    src/game/PowerVfxBolt.inc
     src/game/QaCombo.cpp
     src/game/QaCombo.hpp
     src/core/vr/VfxDash.cpp
     src/core/vr/VfxDash.hpp
+    src/core/vr/VfxBolt.cpp
+    src/core/vr/VfxBolt.hpp
     src/game/CombatStance.hpp
     src/game/ConsoleRequest.cpp
     src/game/ConsoleRequest.hpp
@@ -983,6 +986,8 @@ set(MEVR_HALCYON_HOST_SOURCES
     src/plugin/VfxDraw.hpp
     src/core/vr/VfxDash.cpp
     src/core/vr/VfxDash.hpp
+    src/core/vr/VfxBolt.cpp
+    src/core/vr/VfxBolt.hpp
     src/plugin/PadMerge.cpp
     src/plugin/PadMerge.hpp
     src/plugin/FloorLock.cpp
@@ -1177,6 +1182,7 @@ function(mevr_add_plugin game)
             src/plugin/HdrDisplayPolicy.cpp src/plugin/HdrDisplayPolicy.hpp
             # The power VFX (research/86 section 9.7, T59): ME2's renderer calls MevrSeams::EyeEffects.
             src/plugin/Vfx.cpp src/plugin/Vfx.hpp src/plugin/VfxDraw.cpp src/plugin/VfxDraw.hpp src/core/vr/VfxDash.cpp src/core/vr/VfxDash.hpp
+            src/core/vr/VfxBolt.cpp src/core/vr/VfxBolt.hpp
             src/plugin/Voice.cpp src/plugin/Voice.hpp src/plugin/VoiceModel.cpp src/plugin/VoiceModel.hpp
             src/halcyon/le2/mevr_bridge.h src/core/CallQueue.hpp src/plugin/GameThreadCalls.cpp src/plugin/GameThreadCalls.hpp
             src/game/GamepadMapping.cpp src/game/GamepadMapping.hpp
@@ -1268,7 +1274,7 @@ function(mevr_add_plugin game)
         set(with_halcyon_le3 ON)
         # One shared controller/floor/input/capture implementation. Gameplay/UI service ports are separate gates.
         list(APPEND host_sources src/plugin/HalcyonLe3.cpp src/plugin/HalcyonLe3.hpp src/plugin/Seams.cpp src/halcyon/MevrSeams.h
-            src/plugin/Vfx.cpp src/plugin/VfxDraw.cpp src/core/vr/VfxDash.cpp   # the power VFX (research/86 sections 9.7, 9.12: LE3's renderer calls EyeEffects)
+            src/plugin/Vfx.cpp src/plugin/VfxDraw.cpp src/core/vr/VfxDash.cpp src/core/vr/VfxBolt.cpp   # the power VFX (research/86 sections 9.7, 9.12: LE3's renderer calls EyeEffects)
             src/plugin/KeptLocks.cpp src/plugin/KeptLocks.hpp   # the quit-time lock guard, as LE1's (research/36)
             src/plugin/RecenterTilt.cpp src/plugin/RecenterTilt.hpp src/core/vr/Recenter.cpp src/core/vr/Recenter.hpp
             src/plugin/Le3SceneCapture.cpp src/plugin/Le3SceneCapture.hpp src/plugin/SceneCaptureTarget.hpp

@@ -97,6 +97,9 @@ namespace vr::vfx {
 struct DashEvent;
 struct HandEvent;
 }
+namespace vr::vfx::bolt {
+struct Event;
+}
 
 // Fields are only ever appended: a mod reads the fields of every version up to the host's (and
 // its own), so a newer mod still runs on an older host, without what the older host lacks.
@@ -105,7 +108,7 @@ struct HandEvent;
 // `controllers`. The controller-aim branch had {view, setHandAim}; the review-fix branch (commit
 // f95d01d) had {u32 controllerStateSize, setProcessEventCallback}. Version 4 is their merge. So a
 // mod reads nothing past `controllers` from a v3 host: `view` and `setHandAim` only from v4 on.
-inline constexpr int kHostServicesVersion = 47;
+inline constexpr int kHostServicesVersion = 48;
 
 // HostServices::mainMenu's bits (v16).
 inline constexpr std::uint32_t kMainMenuOpen = 1u;   // our main menu is open
@@ -491,6 +494,14 @@ struct HostServices {
     // the streamer view's full field ([Spectator] fovDeg = auto, 2026-11-23). False while none is known (no frame in 2 s). Any
     // thread.
     bool (*eyeFovs)(XrFovf* leftRight) = nullptr;
+
+    // v48: the power VFX's bolt (core/vr/VfxBolt's Event; research/86 section 10.7, T59): while a bolt power the player cast runs
+    // (Throw, Pull, Warp; Lift, Singularity, Lash and Flare as their nearest kind) the mod sends each game tick its clock, the drawn
+    // left palm, the game's projectile when it is seen and the target (tracking space); once with active = 0 when it ends. The host
+    // keeps two by serial and draws them into each eye with the dash's renderer while under 250 ms old. The mod sends only if
+    // vfxBoltSize matches its sizeof(bolt::Event). Null forgets them. Any thread.
+    std::uint32_t vfxBoltSize = 0;
+    void (*setVfxBolt)(vr::vfx::bolt::Event const* event) = nullptr;
 };
 
 // The host's v47 eye fields, or null from an older host (the streamer view then renders at [Spectator] fovDeg).
@@ -498,6 +509,13 @@ inline auto EyeFovsService(HostServices const* host) -> bool (*)(XrFovf*) {
     return host != nullptr && host->version >= 47 &&
         host->servicesSize >= offsetof(HostServices, eyeFovs) + sizeof(HostServices::eyeFovs)
         ? host->eyeFovs : nullptr;
+}
+
+// The host's v48 bolt publisher, or null from an older host (the casts then show only the game's own effects).
+inline auto VfxBoltPublisher(HostServices const* host) -> void (*)(vr::vfx::bolt::Event const*) {
+    return host != nullptr && host->version >= 48 &&
+        host->servicesSize >= offsetof(HostServices, setVfxBolt) + sizeof(HostServices::setVfxBolt)
+        ? host->setVfxBolt : nullptr;
 }
 
 // The host's v45 dash publisher, or null from an older host (the dash then shows only the game's own effects).

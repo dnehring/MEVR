@@ -4,6 +4,7 @@
 #include "core/vr/VfxDash.hpp"
 
 #include <cstdint>
+#include <string_view>
 
 // The power VFX's second kit: the bolt (research/86 shape A and section 10; docs/trilogy-plan.md T59): Throw, Pull and Warp
 // from the player's tracked palm to what they hit. Its look follows Andromeda's Throw and Pull as a reference (research/86 section
@@ -22,6 +23,11 @@ namespace mevr::vr::vfx::bolt {
 
 enum class Kind : std::uint8_t { Throw = 0, Pull = 1, Warp = 2 };
 char const* Name(Kind kind);  // "throw", "pull", "warp"
+
+// The kind a player's power is drawn as, by its shown name (core/vr/PowerWheel's table, any case): Throw; Pull, Lift and Lash as
+// Pull (Pull and Lift hold the target: `holdS`, the seconds the hold is drawn); Warp, Flare and Singularity's flight as Warp.
+// False: the power flies no bolt (Stasis, Reave, Shockwave, the shields...).
+bool KindOfPower(std::string_view name, Kind* kind, float* holdS);
 
 // What the mod sends each tick while a bolt runs (plain data, size-checked by the host).
 struct Event {

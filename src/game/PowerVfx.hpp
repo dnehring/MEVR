@@ -10,6 +10,12 @@ namespace mevr::vr::vfx {
 struct DashEvent;
 struct HandEvent;
 }
+namespace mevr::vr::vfx::bolt {
+struct Event;
+}
+namespace mevr::ue3 {
+struct Object;
+}
 
 // The power VFX's feed from the game (research/86 section 9.7, docs/trilogy-plan.md T59): the player's Biotic Charge, as the
 // host's dash kit (core/vr/VfxDash) needs it. ME2 so far (SFXPowerScript_BioticCharge, in the level package BioP_Char); ME3's
@@ -30,14 +36,35 @@ struct HandEvent;
 //     go of the caster), one last event with active = 0.
 // The pawn's jump at the teleport is logged against TeleportDelay (the clock's [verify]). Settings: [Vfx] dash (0: off until the headset check and the depth capture apart from the depth layer). Logs
 // `power vfx:`; snapshot `"mod"."powerVfx"`; `mevr vfx [dash [metres] [at <s> [holdS]] | off | status]` (a dash in front of the player without
-// the power: the host's layer on any save). Game thread.
+// the power: the host's layer on any save); `mevr vfx bolt <throw|pull|warp> [metres] [at <s> [holdS]] | bolt feed on|off`
+// (a bolt from the palm to a point ahead, without a power). Game thread.
 namespace mevr::game::power_vfx {
 
 struct Link {
     void (*publish)(vr::vfx::DashEvent const* event) = nullptr;  // HostServices v45, or null (an older host: nothing sent)
     void (*haptic)(int hand, float seconds, float amplitude) = nullptr;  // HostServices::hapticPulse, or null
     void (*publishHand)(vr::vfx::HandEvent const* hand) = nullptr;  // HostServices v46, or null (no glow, no ring)
+    void (*publishBolt)(vr::vfx::bolt::Event const* event) = nullptr;  // HostServices v48, or null (no bolt)
 };
+
+// The bolt (research/86 section 10.7; core/vr/VfxBolt): each accepted cast of a bolt power (Throw, Pull, Warp; Lift, Lash, Flare
+// and Singularity as their nearest kind: bolt::KindOfPower) starts one, sent to the host each tick with the caster's clock, the
+// drawn left palm (else the left controller's grip, else `from`), the target (the locked actor's centre while it lives, else the
+// point), and on the sequels the game's own projectile once seen (its end is the hit; until then the charge holds in the palm).
+// ME1 flies nothing of the game's: ours leaves the palm at once and arrives as the game releases the power (its learned delay,
+// corrected by NoteRelease). [Vfx] bolt (0 by default until the headset check). Game thread.
+struct BoltCast {
+    char const* power = "";          // the power's shown name (core/vr/PowerWheel's table)
+    ue3::Object* target = nullptr;   // the locked actor, or null (a place)
+    double at[3]{};                  // the world point it was cast at (game units)
+    double from[3]{};                // where it leaves when no drawn or tracked left hand is known (world)
+    double releaseS = -1.0;          // ME1: the learned delay from the cast to the game's release (-1: unknown)
+};
+void NoteBoltCast(BoltCast const& cast);
+// ME1: the game released the power the last cast started (BioPawn.ReleasePower): our bolt arrives now.
+void NoteBoltRelease();
+// [Vfx] bolt (or `mevr vfx bolt feed on`): the bolts are fed (ME1's prototype enemy-effect bolt then stands down).
+bool BoltFeedOn();
 
 // The biotic hand (research/88 section 7): what game/PowerWheel's Biotics mode shows this tick (biotics::StepLook's glow,
 // flare and ring, the left controller's grip), published by Tick with the drawn arm's wrist and elbow. Game thread.

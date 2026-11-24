@@ -2522,7 +2522,8 @@ bool Install(hook::Context& init) {
     if (!gSharePassReady && haveRender &&
         (vr::settings_file::Int(L"Stereo", L"submitDepth", 0, mevr::host::SettingsPath().c_str()) != 0 ||
          (vr::settings_file::Int(L"Vfx", L"on", 1, mevr::host::SettingsPath().c_str()) != 0 &&
-          vr::settings_file::Int(L"Vfx", L"dash", 0, mevr::host::SettingsPath().c_str()) != 0)) &&
+          (vr::settings_file::Int(L"Vfx", L"dash", 0, mevr::host::SettingsPath().c_str()) != 0 ||
+           vr::settings_file::Int(L"Vfx", L"bolt", 0, mevr::host::SettingsPath().c_str()) != 0))) &&
         LeverReady("the depth layer's taps", {{row::kForeground, kForegroundRva}, {row::kFinish, kFinishRva}},
             kLayout.sceneRendererVerified && kLayout.depthTapsVerified)) {
         auto* const foreground = init.ResolveTyped<tForeground>(kForegroundRva);

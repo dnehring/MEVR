@@ -5,6 +5,7 @@
 #include "core/Log.hpp"
 #include "core/vr/DepthLayer.hpp"
 #include "core/vr/SettingsFile.hpp"
+#include "core/vr/VfxBolt.hpp"
 #include "core/vr/VfxDash.hpp"
 #include "plugin/DepthCapture.hpp"
 #include "plugin/MetricStereo.hpp"
@@ -45,6 +46,16 @@ kit::HandEvent gHand{};      // the biotic hand (v46 setVfxHand), under gMutex
 std::uint64_t gHandMs = 0;
 bool gHaveHand = false;
 bool gToldHand = false;
+// The bolts (v48 setVfxBolt), under gMutex: two slots, each the latest event of one serial.
+constexpr int kBoltSlots = 2;
+struct BoltSlot {
+    kit::bolt::Event event{};
+    std::uint64_t ms = 0;
+    bool have = false;
+};
+BoltSlot gBolts[kBoltSlots];
+std::uint32_t gLoggedBolt[kBoltSlots] = {};
+std::atomic<std::uint64_t> gBoltsSeen{0};
 std::atomic<std::uint64_t> gWantDepthUntilMs{0};   // the depth capture runs until then (a fresh, active dash)
 
 struct Settings {
@@ -123,6 +134,7 @@ std::uint32_t gFrameSerial = 0;
 bool gFrameValid = false;
 bool gFrameDash = false;   // the frame holds the dash's kit
 bool gFrameHand = false;   // ... and the biotic hand's
+bool gFrameBolts = false;  // ... and a bolt's
 
 // What it did, for the log and the snapshot.
 std::atomic<std::uint64_t> gDraws{0};
@@ -273,6 +285,35 @@ void SetHand(kit::HandEvent const* hand) {
     }
 }
 
+void SetBolt(kit::bolt::Event const* event) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    if (event == nullptr || event->size != sizeof(kit::bolt::Event)) {
+        for (BoltSlot& slot : gBolts) slot.have = false;
+        return;
+    }
+    std::uint64_t const now = NowMs();
+    // Its own slot (the same serial), else a free or stale one, else the older.
+    int pick = -1;
+    for (int i = 0; i < kBoltSlots && pick < 0; ++i) {
+        if (gBolts[i].have && gBolts[i].event.serial == event->serial) pick = i;
+    }
+    for (int i = 0; i < kBoltSlots && pick < 0; ++i) {
+        if (!gBolts[i].have || gBolts[i].event.active == 0 || now - gBolts[i].ms > kFreshMs) pick = i;
+    }
+    if (pick < 0) {
+        pick = gBolts[0].ms <= gBolts[1].ms ? 0 : 1;
+    }
+    if (!gBolts[pick].have || gBolts[pick].event.serial != event->serial) {
+        ++gBoltsSeen;
+    }
+    gBolts[pick].event = *event;
+    gBolts[pick].ms = now;
+    gBolts[pick].have = true;
+    if (event->active != 0) {
+        gWantDepthUntilMs.store(std::max(gWantDepthUntilMs.load(), now + 500));
+    }
+}
+
 void ViewMove(bool replay, float const camera[3], float out[3]) {
     // Game thread only (the view hook): the hold's state is this thread's. The settings are the render thread's first stereo
     // frame's (long before a cast).
@@ -368,6 +409,7 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
     kit::HandEvent hand;
     std::uint64_t handMs = 0;
     bool haveEvent = false, haveHand = false;
+    BoltSlot bolts[kBoltSlots];
     {
         std::lock_guard<std::mutex> lock(gMutex);
         haveEvent = gHaveEvent;
@@ -376,16 +418,24 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
         haveHand = gHaveHand;
         hand = gHand;
         handMs = gHandMs;
+        for (int i = 0; i < kBoltSlots; ++i) bolts[i] = gBolts[i];
     }
     bool dashLive = gSettings.on && haveEvent && event.active != 0 && now - eventMs <= kFreshMs;
     bool const handLive = gSettings.on && haveHand && hand.visible != 0 && now - handMs <= kFreshMs;
-    if (!dashLive && !handLive) {
+    bool boltLive[kBoltSlots] = {};
+    bool anyBolt = false;
+    for (int i = 0; i < kBoltSlots; ++i) {
+        boltLive[i] = gSettings.on && bolts[i].have && bolts[i].event.active != 0 && now - bolts[i].ms <= kFreshMs;
+        anyBolt = anyBolt || boltLive[i];
+    }
+    if (!dashLive && !handLive && !anyBolt) {
         return;
     }
     auto const started = std::chrono::steady_clock::now();
     // One evaluation a frame: the second eye reuses the first's (both eyes see the same particles). The dash's kit, then the
     // biotic hand's added to the same frame.
     if (!gFrameValid || gFrameSerial != event.serial || eye == 0 || now - gFrameMs > kSameFrameMs) {
+        gFrame.palettesSet = 0;
         if (dashLive) {
             float const ahead = event.running != 0 ? static_cast<float>(now - eventMs) / 1000.0f : 0.0f;
             kit::Evaluate(kit::ToInput(event, ahead, pose.position), gKit, gFrame);
@@ -407,12 +457,21 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
         if (handLive) {
             kit::EvaluateHand(hand, static_cast<float>(static_cast<double>(now % 100000) / 1000.0), gKit, gFrame);
         }
+        // The bolts, each in its own kind's palette (the frame carries it), their clocks run on between the mod's ticks.
+        std::size_t const before = gFrame.sprites.size() + gFrame.trails.size();
+        for (int i = 0; i < kBoltSlots; ++i) {
+            if (!boltLive[i]) continue;
+            kit::bolt::Event const& b = bolts[i].event;
+            float const ahead = b.running != 0 ? static_cast<float>(now - bolts[i].ms) / 1000.0f : 0.0f;
+            kit::bolt::Evaluate(b, ahead, pose.position, gKit, kit::bolt::Look{}, gFrame);
+        }
+        gFrameBolts = gFrame.sprites.size() + gFrame.trails.size() > before;
         gFrameMs = now;
         gFrameSerial = event.serial;
         gFrameValid = true;
     }
     dashLive = gFrameDash;
-    if (!dashLive && !gFrameHand) {
+    if (!dashLive && !gFrameHand && !gFrameBolts) {
         return;
     }
     ComPtr<ID3D11Device> device;
@@ -494,6 +553,18 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
         log::Info("vfx: the biotic hand drawn (eye {} {}x{}, {} sprites with the ring's {} segments, glow {:.2f}, {:.3f} ms)", eye, desc.Width,
             desc.Height, gFrame.sprites.size(), static_cast<int>(hand.ring), hand.glow, ms);
     }
+    for (int i = 0; i < kBoltSlots; ++i) {
+        if (gFrameBolts && boltLive[i] && bolts[i].event.serial != gLoggedBolt[i]) {
+            gLoggedBolt[i] = bolts[i].event.serial;
+            kit::bolt::Event const& b = bolts[i].event;
+            float const d = std::sqrt((b.target.x - b.palm.x) * (b.target.x - b.palm.x) + (b.target.y - b.palm.y) * (b.target.y - b.palm.y) +
+                                      (b.target.z - b.palm.z) * (b.target.z - b.palm.z));
+            log::Info("vfx: bolt {} ({}) drawn (eye {} {}x{}, the frame's {} sprites and {} ribbons, {:.1f} m to the target, release {:.2f} s, "
+                      "{}, {:.3f} ms)", b.serial, kit::bolt::Name(static_cast<kit::bolt::Kind>(b.kind <= 2 ? b.kind : 0)), eye, desc.Width,
+                desc.Height, gFrame.sprites.size(), gFrame.trails.size(), d, b.releaseS,
+                b.haveProjectile != 0 ? "riding the game's projectile" : "on its own flight", ms);
+        }
+    }
     if (dashLive && event.serial != gLoggedSerial) {
         gLoggedSerial = event.serial;
         log::Info("vfx: dash {} drawn (eye {} {}x{}, {} sprites, {} ribbons, {} lights, {} waves, {:.2f} m, {:.3f} ms)", event.serial, eye,
@@ -520,7 +591,22 @@ std::string StatusJson() {
             event.serial, event.active, now - eventMs, event.gameSeconds, event.a.x, event.a.y, event.a.z, event.b.x, event.b.y, event.b.z,
             event.bodyValid != 0 ? "true" : "false");
     }
-    return std::format("{{\"on\": {}, \"dash\": {}, \"draws\": {}, \"renderer\": {}}}", gSettings.on ? "true" : "false", dash, gDraws.load(),
+    std::string bolts = "[";
+    {
+        std::lock_guard<std::mutex> lock(gMutex);
+        for (int i = 0; i < kBoltSlots; ++i) {
+            if (!gBolts[i].have) continue;
+            kit::bolt::Event const& b = gBolts[i].event;
+            bolts += std::format("{}{{\"serial\": {}, \"kind\": \"{}\", \"active\": {}, \"ageMs\": {}, \"gameSeconds\": {:.3f}, "
+                                 "\"projectile\": {}, \"palm\": [{:.3f}, {:.3f}, {:.3f}], \"target\": [{:.3f}, {:.3f}, {:.3f}]}}",
+                bolts.size() > 1 ? ", " : "", b.serial, kit::bolt::Name(static_cast<kit::bolt::Kind>(b.kind <= 2 ? b.kind : 0)), b.active,
+                now - gBolts[i].ms, b.gameSeconds, b.haveProjectile != 0 ? "true" : "false", b.palm.x, b.palm.y, b.palm.z, b.target.x, b.target.y,
+                b.target.z);
+        }
+    }
+    bolts += "]";
+    return std::format("{{\"on\": {}, \"dash\": {}, \"bolts\": {}, \"boltsSeen\": {}, \"draws\": {}, \"renderer\": {}}}",
+        gSettings.on ? "true" : "false", dash, bolts, gBoltsSeen.load(), gDraws.load(),
         gGpu.renderer.Ready() ? "\"ready\"" : gGpu.failed ? "\"failed\"" : "\"not started\"");
 }
 

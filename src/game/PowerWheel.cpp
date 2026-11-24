@@ -1397,6 +1397,24 @@ void StartBolt(Power const& power, engine::UnrealVector const& from, engine::Unr
     log::Info("power wheel: bolt {}", gLastBolt);
 }
 
+// Each accepted cast of an aimed power: the power VFX's bolt (game/PowerVfx, research/86 section 10.7) on every game, and on ME1
+// the prototype's enemy-effect bolt while that feed is off. The release's timing is learned from it either way.
+void CastBolt(Power const& power, engine::UnrealVector const& from, engine::UnrealVector const& to, ue3::Object* target) {
+    gPushCastAt = gClock;
+    gPushCastPower = power.label;
+    power_vfx::BoltCast cast;
+    cast.power = power.info != nullptr ? power.info->name : "";
+    cast.target = target;
+    cast.at[0] = to.x, cast.at[1] = to.y, cast.at[2] = to.z;
+    cast.from[0] = from.x, cast.from[1] = from.y, cast.from[2] = from.z;
+    auto const learned = gReleaseDelay.find(power.label);
+    cast.releaseS = learned != gReleaseDelay.end() ? learned->second : -1.0;
+    power_vfx::NoteBoltCast(cast);
+    if (gBoltOn && !power_vfx::BoltFeedOn()) {
+        StartBolt(power, from, to);
+    }
+}
+
 void TickBolt() {
     if (!gBolt) {
         return;
@@ -1425,6 +1443,7 @@ void TickBolt() {
         double& d = gReleaseDelay[gPushCastPower];
         d = d > 0.0 ? 0.5 * d + 0.5 * (gClock - gPushCastAt) : gClock - gPushCastAt;
         gPushCastPower.clear();  // only the first release after a cast
+        power_vfx::NoteBoltRelease();  // the power VFX's bolt arrives now (research/86 section 10.7)
     }
     gReleasedSinceCast = true;
     log::Info("power wheel: {} released the power {:.2f} s after our cast{}", gReleaseByMod ? "the mod (the weapon is away)" : "the game",
@@ -1882,8 +1901,8 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
                     ++gBioCasts[g];
                     AfterCast(*slot, pawn);
                     gBioReadAt = -1e9;  // its cooldown at once
-                    if (slot->info->aim != pw::Aim::None && gBoltOn && hand && at) {
-                        StartBolt(*slot, Plus(origin, Scaled(direction, 0.06 * upm)), *at);
+                    if (slot->info->aim != pw::Aim::None && hand && at) {
+                        CastBolt(*slot, Plus(origin, Scaled(direction, 0.06 * upm)), *at, castTarget);
                     }
                 }
                 if (shieldCast) {
@@ -2098,7 +2117,7 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
                 if (ok) {
                     AfterCast(*ready, pawn);
                 }
-                if (ok && ready->info->aim != pw::Aim::None && gBoltOn) {
+                if (ok && ready->info->aim != pw::Aim::None && (target != nullptr || gPlace)) {
                     // The bolt leaves 6 cm ahead of the hand (the test hand with `aimhead`: held out low and left).
                     engine::UnrealVector from = Plus(origin, Scaled(direction, 0.06 * upm));
                     if (!hand) {
@@ -2106,7 +2125,7 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
                         from = engine::ToWorld(*frame, XrVector3f{view.head.position.x + offset.x, view.head.position.y + offset.y,
                                                                   view.head.position.z + offset.z});
                     }
-                    StartBolt(*ready, from, target != nullptr ? Plus(gTargetAt, {0.0, 0.0, kChestUnits}) : *gPlace);
+                    CastBolt(*ready, from, target != nullptr ? Plus(gTargetAt, {0.0, 0.0, kChestUnits}) : *gPlace, target);
                 }
                 CastFeedback(link, ok);
             }

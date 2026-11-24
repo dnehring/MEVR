@@ -114,6 +114,15 @@ struct Settings {
 // The palette at a heat in [0, 1] (alpha 1).
 Colour Heat(Settings const& settings, float heat);
 
+// A kit's own colours, by heat (as Settings' hot .. smoke). A frame's sprites and ribbons each name theirs (`palette`): 0 the
+// draw's Settings, 1.. the frame's `palettes[i]` (the bolt's kinds: core/vr/VfxBolt), so the dash, the biotic hand and a bolt of
+// another colour are drawn together in one pass.
+struct Palette {
+    Colour hot, bright, biotic, deep, smoke;
+};
+inline constexpr int kPalettes = 4;
+Palette PaletteOf(Settings const& settings);
+
 // Spark: a mote. Shard / Reform: a needle streak along its motion. Wisp: a soft flame of noise eaten away as it ages (`life`),
 // coloured by its own density and heat. Haze: no light, only a shimmer of what is behind it (`distort`). Point: a soft dot of its
 // own colour (the projection's body).
@@ -131,6 +140,7 @@ struct Sprite {
     float seed = 0.0f;          // 0..1, the sprite's own noise
     float heat = 1.0f;          // wisps: the heat of their densest part
     float distort = 0.0f;       // how much it bends what is behind it, 0..1
+    std::uint8_t palette = 0;   // 0 the draw's Settings, else Frame::palettes[palette]
 };
 
 // A ribbon: a particle's path sampled back in time (the kit is stateless: its places are functions of time), points[0] the head.
@@ -140,6 +150,7 @@ struct Trail {
     float width = 0.0f;         // at the head; tapers to the tail
     float heat = 1.0f;          // at the head; cools to the tail
     float opacity = 0.0f;
+    std::uint8_t palette = 0;   // as Sprite's
 };
 
 // A light the effect throws on the room (the renderer adds it to what the eye sees, from the scene's depth).
@@ -236,6 +247,8 @@ struct Frame {
     float streak = 0.0f;        // the world streaking toward `travel` (move::Speed), 0..1
     XrVector3f travel{0.0f, 0.0f, -1.0f};  // the way the dash goes (A to B along the floor, unit)
     bool done = false;  // past EndTime: nothing more to draw
+    std::array<Palette, kPalettes> palettes{};  // [1..]: the colours a kit set for its own sprites and ribbons ([0] unused)
+    std::uint32_t palettesSet = 0;              // bit i: palettes[i] is set (else the draw's Settings)
 };
 
 void Evaluate(Input const& in, Settings const& settings, Frame& out);

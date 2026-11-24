@@ -115,6 +115,36 @@ Timeline TimelineOf(Event const& e) {
     return tl;
 }
 
+bool KindOfPower(std::string_view name, Kind* kind, float* holdS) {
+    auto is = [&](std::string_view word) {
+        if (name.size() != word.size()) return false;
+        for (std::size_t i = 0; i < name.size(); ++i) {
+            char a = name[i], b = word[i];
+            if (a >= 'A' && a <= 'Z') a = static_cast<char>(a - 'A' + 'a');
+            if (b >= 'A' && b <= 'Z') b = static_cast<char>(b - 'A' + 'a');
+            if (a != b) return false;
+        }
+        return true;
+    };
+    Kind k = Kind::Throw;
+    float hold = 0.0f;
+    if (is("throw")) {
+        k = Kind::Throw;
+    } else if (is("pull") || is("lift")) {
+        k = Kind::Pull;
+        hold = 2.5f;  // the target floats a few seconds (by rank); the wreath is drawn this long
+    } else if (is("lash")) {
+        k = Kind::Pull;
+    } else if (is("warp") || is("flare") || is("singularity")) {
+        k = Kind::Warp;
+    } else {
+        return false;
+    }
+    if (kind != nullptr) *kind = k;
+    if (holdS != nullptr) *holdS = hold;
+    return true;
+}
+
 Settings Palette(Kind kind, Settings const& base) {
     Settings s = base;
     switch (kind) {
@@ -241,7 +271,7 @@ void Evaluate(Event const& e, float ahead, XrVector3f eyes, Settings const& base
     XrVector3f const back = Normalize(Sub(e.palm, head), Mul(toTarget, -1.0f));
     if (flying) {
         float const dEyes = Length(Sub(head, eyes));
-        float const near = Ss(look.faceClearM, look.nearHaloM, dEyes);
+        float const awayFromEyes = Ss(look.faceClearM, look.nearHaloM, dEyes);
         Sprite core;
         core.kind = SpriteKind::Spark;
         core.pos = head;
@@ -253,8 +283,8 @@ void Evaluate(Event const& e, float ahead, XrVector3f eyes, Settings const& base
         glow.colour = Scaled(Heat(s, 0.85f), 1.0f, 0.8f);
         out.sprites.push_back(glow);
         Sprite halo = core;
-        halo.size = look.cometHaloM * (0.4f + 0.6f * near);
-        halo.colour = Scaled(s.bright, 0.5f, 0.55f * near);
+        halo.size = look.cometHaloM * (0.4f + 0.6f * awayFromEyes);
+        halo.colour = Scaled(s.bright, 0.5f, 0.55f * awayFromEyes);
         out.sprites.push_back(halo);
         // Its body flickers like flame: quick wisps round the head, stretched back along the way it flies.
         for (int i = 0; i < 6; ++i) {
@@ -271,7 +301,7 @@ void Evaluate(Event const& e, float ahead, XrVector3f eyes, Settings const& base
             sp.life = 0.2f + 0.5f * age;
             sp.seed = Hash(id, 30);
             sp.heat = 0.95f;
-            sp.colour = {1.0f, 1.0f, 1.0f, 0.7f * near * (1.0f - Ss(0.6f, 1.0f, age))};
+            sp.colour = {1.0f, 1.0f, 1.0f, 0.7f * awayFromEyes * (1.0f - Ss(0.6f, 1.0f, age))};
             sp.distort = 0.2f;
             out.sprites.push_back(sp);
         }
@@ -281,7 +311,7 @@ void Evaluate(Event const& e, float ahead, XrVector3f eyes, Settings const& base
         haze.size = look.cometHaloM * 1.4f;
         haze.seed = Hash(salt, 21);
         haze.life = 0.3f;
-        haze.distort = 0.5f * near;
+        haze.distort = 0.5f * awayFromEyes;
         haze.colour = {0.0f, 0.0f, 0.0f, 1.0f};
         out.sprites.push_back(haze);
         // The tail: ribbons twisting back along the way it came.
@@ -351,7 +381,7 @@ void Evaluate(Event const& e, float ahead, XrVector3f eyes, Settings const& base
                 out.sprites.push_back(sp);
             }
         }
-        AddLight(out, head, s.bright, s.streamLight * 0.5f * near, 3.0f);
+        AddLight(out, head, s.bright, s.streamLight * 0.5f * awayFromEyes, 3.0f);
     }
 
     // The way it went: a faint haze along the path, each part fading half a second after the head passed it.
@@ -517,6 +547,12 @@ void Evaluate(Event const& e, float ahead, XrVector3f eyes, Settings const& base
     }
 
     KeepOffFace(out, sprite0, trail0, eyes, look);
+    // Its colours go with the frame, so a bolt of another kind than the dash or the hand is drawn in the same pass.
+    std::uint8_t const palette = static_cast<std::uint8_t>(1 + static_cast<int>(kind));
+    out.palettes[palette] = PaletteOf(s);
+    out.palettesSet |= 1u << palette;
+    for (std::size_t i = sprite0; i < out.sprites.size(); ++i) out.sprites[i].palette = palette;
+    for (std::size_t i = trail0; i < out.trails.size(); ++i) out.trails[i].palette = palette;
 }
 
 }  // namespace mevr::vr::vfx::bolt

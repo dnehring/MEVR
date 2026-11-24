@@ -59,6 +59,7 @@
 #if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
 #include "core/vr/Spectator.hpp"  // the streamer view, every host (research/49)
 #include "core/vr/Traversal.hpp"
+#include "core/vr/VfxBolt.hpp"
 #include "core/vr/VfxDash.hpp"
 #include "plugin/TraversalCue.hpp"
 #include "plugin/Vfx.hpp"
@@ -655,6 +656,8 @@ HostServices BuildServices() {
     services.setVfx = &vfx::Set;
     services.vfxHandSize = static_cast<std::uint32_t>(sizeof(vr::vfx::HandEvent));   // v46: the biotic hand (research/88 section 7)
     services.setVfxHand = &vfx::SetHand;
+    services.vfxBoltSize = static_cast<std::uint32_t>(sizeof(vr::vfx::bolt::Event));  // v48: the bolt (research/86 section 10.7)
+    services.setVfxBolt = &vfx::SetBolt;
 #endif
 #if defined(MEVR_WITH_HALCYON_LE2)
     services.motionBlurProtected = &motion_blur_guard::ProtectsGameplay;  // the menu-return reapply stands down while it protects

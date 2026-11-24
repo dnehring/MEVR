@@ -11,6 +11,9 @@ namespace mevr::vr::vfx {
 struct DashEvent;
 struct HandEvent;
 }
+namespace mevr::vr::vfx::bolt {
+struct Event;
+}
 
 // The power VFX in the game (research/86 section 9.7, docs/trilogy-plan.md T59): the host's side of the dash kit. The mod sends
 // the running dash each game tick (HostServices v45 setVfx, core/vr/VfxDash's DashEvent); right after a world eye's colour went
@@ -27,6 +30,9 @@ namespace mevr::host::vfx {
 void Set(vr::vfx::DashEvent const* event);
 // HostServices v46 setVfxHand: the biotic hand this tick (research/88 section 7), drawn while under 250 ms old. Any thread.
 void SetHand(vr::vfx::HandEvent const* hand);
+// HostServices v48 setVfxBolt: a running bolt this tick (core/vr/VfxBolt; research/86 section 10.7), kept by its serial in one
+// of two slots (ME3's Double Throw), drawn while under 250 ms old, each in its own palette. Null forgets both. Any thread.
+void SetBolt(vr::vfx::bolt::Event const* event);
 
 // Render thread: draws the fresh dash into `image` (an eye's swapchain image, just filled) as the eye at `pose` with `fov` sees
 // it. `pass` the render pass the colour came from (its depth: 0 the left eye's render, 1 the right's). Nothing while no dash is
@@ -43,7 +49,7 @@ bool Enabled();
 // Render thread, each stereo frame of a renderer that calls DrawEye only while an effect runs (LE1's, through
 // MevrSeams::EyeEffectsWanted): reads the settings and starts the shaders' compile once, as DrawEye's first call does.
 void Prepare();
-// The VFX want the eyes' depth captured now: on, and a dash fresh (sent in the last half second). Any thread.
+// The VFX want the eyes' depth captured now: on, and a dash, a lit hand or a bolt fresh (sent in the last half second). Any thread.
 bool WantsDepth();
 
 // {"on": ..., "dash": {...} or null, "draws": N, ...}
