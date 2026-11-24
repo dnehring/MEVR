@@ -105,10 +105,54 @@ char const* Name(Kind kind) {
     return "throw";
 }
 
+XrVector3f PathAt(Event const& e, float u) {
+    u = Clamp01(u);
+    if (e.curved == 0) {
+        return Lerp(e.palm, e.target, u);
+    }
+    float const v = 1.0f - u;
+    return Add(Add(Mul(e.palm, v * v), Mul(e.bend, 2.0f * v * u)), Mul(e.target, u * u));
+}
+
+float PathLength(Event const& e) {
+    if (e.curved == 0) {
+        return Length(Sub(e.target, e.palm));
+    }
+    float total = 0.0f;
+    XrVector3f previous = e.palm;
+    for (int i = 1; i <= 16; ++i) {
+        XrVector3f const p = PathAt(e, static_cast<float>(i) / 16.0f);
+        total += Length(Sub(p, previous));
+        previous = p;
+    }
+    return total;
+}
+
+namespace {
+// The nearest point of the way to `p`, as its u (sampled).
+float NearestU(Event const& e, XrVector3f p) {
+    if (e.curved == 0) {
+        XrVector3f const line = Sub(e.target, e.palm);
+        float const l2 = Dot(line, line);
+        return l2 > 1e-8f ? Clamp01(Dot(Sub(p, e.palm), line) / l2) : 1.0f;
+    }
+    float best = 1e30f, bestU = 0.0f;
+    for (int i = 0; i <= 32; ++i) {
+        float const u = static_cast<float>(i) / 32.0f;
+        float const d = Length(Sub(PathAt(e, u), p));
+        if (d < best) {
+            best = d;
+            bestU = u;
+        }
+    }
+    return bestU;
+}
+}  // namespace
+
 Timeline TimelineOf(Event const& e) {
     Timeline tl;
     tl.release = std::max(0.0f, e.releaseS);
-    float const distance = Length(Sub(e.target, e.palm));
+    float const distance = PathLength(e);
     float const flight = std::clamp(distance / std::max(5.0f, e.speedMS), 0.03f, 3.0f);
     tl.arrive = e.impactS >= tl.release ? e.impactS : tl.release + flight;
     tl.end = tl.arrive + std::max(0.6f, (e.kind == static_cast<std::uint8_t>(Kind::Pull) ? e.holdS : 0.0f) + 0.3f);
@@ -174,7 +218,7 @@ XrVector3f HeadAt(Event const& e, Timeline const& tl, float t, bool* flying) {
     if (t >= tl.arrive) return e.target;
     if (e.haveProjectile != 0) return e.projectile;
     float const u = Clamp01((t - tl.release) / std::max(1e-3f, tl.arrive - tl.release));
-    return Lerp(e.palm, e.target, u);
+    return PathAt(e, u);
 }
 
 void Evaluate(Event const& e, float ahead, XrVector3f eyes, Settings const& base, Look const& look, Frame& out) {
@@ -193,6 +237,12 @@ void Evaluate(Event const& e, float ahead, XrVector3f eyes, Settings const& base
     XrVector3f const palmOut = Normalize(e.palmOut);
     XrVector3f const toTarget = Normalize(Sub(e.target, e.palm), palmOut);
     Axis const axis = AxisOf(toTarget);
+    // A curved way (round cover): the release opens along its first part, the burst along the way it arrives.
+    bool const curved = e.curved != 0;
+    XrVector3f const startDir = curved ? Normalize(Sub(e.bend, e.palm), toTarget) : toTarget;
+    XrVector3f const arriveDir = curved ? Normalize(Sub(e.target, e.bend), toTarget) : toTarget;
+    Axis const startAxis = curved ? AxisOf(startDir) : axis;
+    Axis const arriveAxis = curved ? AxisOf(arriveDir) : axis;
     XrVector3f const orbAt = Add(e.palm, Mul(palmOut, 0.035f));
     std::uint32_t const salt = e.serial * 2654435761u;
 
@@ -249,7 +299,7 @@ void Evaluate(Event const& e, float ahead, XrVector3f eyes, Settings const& base
             std::uint32_t const id = static_cast<std::uint32_t>(i) + 1000u + salt;
             float const r = spread * std::sqrt(Hash(id, 11));
             float const a = 2.0f * kPi * Hash(id, 12);
-            XrVector3f const dir = Normalize(Add(toTarget, Around(axis, a, r)));
+            XrVector3f const dir = Normalize(Add(startDir, Around(startAxis, a, r)));
             XrVector3f const start = Add(e.palm, Mul(dir, look.fanStartM));
             Sprite sp;
             sp.kind = SpriteKind::Shard;
@@ -261,14 +311,24 @@ void Evaluate(Event const& e, float ahead, XrVector3f eyes, Settings const& base
             sp.seed = Hash(id, 14);
             if (sp.colour.a > 0.01f) out.sprites.push_back(sp);
         }
-        AddLight(out, Add(e.palm, Mul(toTarget, 0.4f)), s.hot, 1.0f - Ss(0.0f, 0.15f, tr), 2.5f);
+        AddLight(out, Add(e.palm, Mul(startDir, 0.4f)), s.hot, 1.0f - Ss(0.0f, 0.15f, tr), 2.5f);
     }
 
     // 3. The flight: the comet riding the projectile.
     bool flying = false;
     XrVector3f const head = HeadAt(e, tl, t, &flying);
     float const travelled = Length(Sub(head, e.palm));
-    XrVector3f const back = Normalize(Sub(e.palm, head), Mul(toTarget, -1.0f));
+    // Where the head is along the way (a curve: its nearest point; the projectile may stand a little off it) and back along it.
+    float const headU = NearestU(e, head);
+    float const pathLength = std::max(1e-3f, PathLength(e));
+    XrVector3f const headOff = Sub(head, PathAt(e, headU));
+    XrVector3f const back = curved ? Normalize(Sub(PathAt(e, headU - 0.03f), PathAt(e, headU + 0.01f)), Mul(toTarget, -1.0f))
+                                   : Normalize(Sub(e.palm, head), Mul(toTarget, -1.0f));
+    // A point `metres` back along the way from the head (attached to the head).
+    auto behind = [&](float metres) {
+        if (!curved) return Add(head, Mul(back, metres));
+        return Add(PathAt(e, headU - metres / pathLength), headOff);
+    };
     if (flying) {
         float const dEyes = Length(Sub(head, eyes));
         float const awayFromEyes = Ss(look.faceClearM, look.nearHaloM, dEyes);
@@ -323,7 +383,7 @@ void Evaluate(Event const& e, float ahead, XrVector3f eyes, Settings const& base
             Trail tr;
             for (int j = 0; j < kTrailPoints; ++j) {
                 float const f = static_cast<float>(j) / static_cast<float>(kTrailPoints - 1);
-                XrVector3f const along = Add(head, Mul(back, tail * f * (0.6f + 0.4f * Hash(id, 25))));
+                XrVector3f const along = behind(tail * f * (0.6f + 0.4f * Hash(id, 25)));
                 tr.points[static_cast<std::size_t>(j)] = Add(along, Around(axis, angle0 + 3.0f * f, radius * (0.3f + 0.7f * f)));
             }
             tr.width = s.trailWidth * 2.2f * (0.7f + 0.6f * Hash(id, 26));
@@ -341,7 +401,8 @@ void Evaluate(Event const& e, float ahead, XrVector3f eyes, Settings const& base
             XrVector3f const drift = Add(Around(axis, 2.0f * kPi * Hash(id, 32), 0.08f * age), Mul(kUp, 0.03f * age));
             Sprite sp;
             sp.kind = SpriteKind::Spark;
-            sp.pos = Add(e.haveProjectile != 0 ? Add(head, Mul(back, travelled * Clamp01((t - shedAt) / std::max(1e-3f, t - tl.release)))) : from, drift);
+            float const shedBack = (curved ? headU * pathLength : travelled) * Clamp01((t - shedAt) / std::max(1e-3f, t - tl.release));
+            sp.pos = Add(e.haveProjectile != 0 ? behind(shedBack) : from, drift);
             sp.size = s.sparkSize * (0.5f + 0.6f * Hash(id, 33));
             sp.colour = Scaled(Heat(s, 0.85f - 0.4f * age), 1.0f, 1.0f - Ss(0.5f, 1.0f, age));
             sp.seed = Hash(id, 34);
@@ -355,7 +416,9 @@ void Evaluate(Event const& e, float ahead, XrVector3f eyes, Settings const& base
                     float const f = static_cast<float>(j) / static_cast<float>(kTrailPoints - 1);
                     float const amp = 0.035f * std::sin(kPi * f);
                     float const phase = t * 18.0f + f * 6.0f + static_cast<float>(i) * 2.1f;
-                    tr.points[static_cast<std::size_t>(j)] = Add(Lerp(orbAt, head, f), Around(axis, phase, amp));
+                    XrVector3f const on = curved ? Add(Add(PathAt(e, headU * f), Mul(Sub(orbAt, e.palm), 1.0f - f)), Mul(headOff, f))
+                                                 : Lerp(orbAt, head, f);
+                    tr.points[static_cast<std::size_t>(j)] = Add(on, Around(axis, phase, amp));
                 }
                 tr.width = s.trailWidth * (i == 0 ? 2.0f : 1.2f);
                 tr.heat = 0.95f;
@@ -386,7 +449,6 @@ void Evaluate(Event const& e, float ahead, XrVector3f eyes, Settings const& base
 
     // The way it went: a faint haze along the path, each part fading half a second after the head passed it.
     if (t >= tl.release && t <= tl.arrive + 0.5f) {
-        float const pathLength = Length(Sub(e.target, e.palm));
         for (int i = 0; i < 12; ++i) {
             float const f = (static_cast<float>(i) + 0.5f) / 12.0f;
             float const passedAt = tl.release + f * (tl.arrive - tl.release);
@@ -395,8 +457,8 @@ void Evaluate(Event const& e, float ahead, XrVector3f eyes, Settings const& base
             std::uint32_t const id = static_cast<std::uint32_t>(i) + 5000u + salt;
             Sprite sp;
             sp.kind = SpriteKind::Wisp;
-            sp.pos = Add(Lerp(e.palm, e.target, f), Around(axis, 2.0f * kPi * Hash(id, 51), 0.03f));
-            sp.velocity = Mul(toTarget, 1.0f);
+            sp.pos = Add(PathAt(e, f), Around(axis, 2.0f * kPi * Hash(id, 51), 0.03f));
+            sp.velocity = curved ? Normalize(Sub(PathAt(e, f + 0.02f), PathAt(e, f - 0.02f)), toTarget) : toTarget;
             sp.stretch = 2.5f;
             sp.size = std::min(0.12f, 0.02f + 0.01f * pathLength) * (1.0f + age);
             sp.life = age;
@@ -411,7 +473,7 @@ void Evaluate(Event const& e, float ahead, XrVector3f eyes, Settings const& base
     // 4. The impact: a burst on the struck side, opening away from the player; nearer than `burstNearM` it is smaller and dimmer.
     if (t >= tl.arrive && t <= tl.arrive + 0.6f) {
         float const ti = t - tl.arrive;
-        XrVector3f const c = Sub(e.target, Mul(toTarget, 0.5f));  // the struck side: a body is about 0.35 m deep
+        XrVector3f const c = Sub(e.target, Mul(arriveDir, 0.5f));  // the struck side: a body is about 0.35 m deep
         float const scale = std::clamp(Length(Sub(c, eyes)) / look.burstNearM, 0.25f, 1.0f);
         float const flash = Ss(0.0f, 0.02f, ti) * (1.0f - Ss(0.03f, 0.16f, ti));
         if (flash > 0.0f) {
@@ -431,7 +493,7 @@ void Evaluate(Event const& e, float ahead, XrVector3f eyes, Settings const& base
             float const life = 0.25f + 0.30f * Hash(id, 61);
             if (ti > life) continue;
             float const theta = 1.35f * std::sqrt(Hash(id, 62));
-            XrVector3f dir = Add(Mul(toTarget, std::cos(theta)), Around(axis, 2.0f * kPi * Hash(id, 63), std::sin(theta)));
+            XrVector3f dir = Add(Mul(arriveDir, std::cos(theta)), Around(arriveAxis, 2.0f * kPi * Hash(id, 63), std::sin(theta)));
             dir = Normalize(Add(dir, Mul(kUp, 0.2f)));
             float const v0 = (5.0f + 7.0f * Hash(id, 64)) * scale;
             float const drag = 4.0f;
@@ -453,7 +515,7 @@ void Evaluate(Event const& e, float ahead, XrVector3f eyes, Settings const& base
             float const life = 0.5f + 0.3f * Hash(id, 71);
             if (ti > life) continue;
             float const theta = 1.4f * std::sqrt(Hash(id, 72));
-            XrVector3f const dir = Normalize(Add(Mul(toTarget, std::cos(theta)), Around(axis, 2.0f * kPi * Hash(id, 73), std::sin(theta))));
+            XrVector3f const dir = Normalize(Add(Mul(arriveDir, std::cos(theta)), Around(arriveAxis, 2.0f * kPi * Hash(id, 73), std::sin(theta))));
             float const travel = 2.0f * scale * (1.0f - std::exp(-3.0f * ti)) / 3.0f;
             float const age = ti / life;
             Sprite sp;
@@ -471,7 +533,7 @@ void Evaluate(Event const& e, float ahead, XrVector3f eyes, Settings const& base
         }
         Wave w;
         w.centre = c;
-        w.normal = Mul(toTarget, -1.0f);
+        w.normal = Mul(arriveDir, -1.0f);
         w.radius = 0.15f + look.burstRadiusM * scale * std::sqrt(Ss(0.0f, 0.3f, ti));
         w.width = 0.4f * scale;
         w.distort = 1.0f - Ss(0.05f, 0.4f, ti);
@@ -498,7 +560,8 @@ void Evaluate(Event const& e, float ahead, XrVector3f eyes, Settings const& base
             Trail tr;
             for (int j = 0; j < kTrailPoints; ++j) {
                 float const f = static_cast<float>(j) / static_cast<float>(kTrailPoints - 1);
-                tr.points[static_cast<std::size_t>(j)] = Add(Lerp(orbAt, e.target, f), Around(axis, th * 9.0f + f * 5.0f, 0.04f * std::sin(kPi * f)));
+                XrVector3f const on = curved ? Add(PathAt(e, f), Mul(Sub(orbAt, e.palm), 1.0f - f)) : Lerp(orbAt, e.target, f);
+                tr.points[static_cast<std::size_t>(j)] = Add(on, Around(axis, th * 9.0f + f * 5.0f, 0.04f * std::sin(kPi * f)));
             }
             tr.width = s.trailWidth * 1.2f;
             tr.heat = 0.8f;

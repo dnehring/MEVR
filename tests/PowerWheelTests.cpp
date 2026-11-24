@@ -610,6 +610,17 @@ void TestLock() {
     CHECK(pw::UpdateLock(blocked, {C{5, 2.0f, 10.0f, true}}, 1.8, s) == 5 && blocked.blockedSince < 0.0);
     // Gone from the list (dead, out of the scan): let go.
     CHECK(pw::UpdateLock(blocked, {}, 1.9, s) == 0 && blocked.target == 0);
+    // Round cover (research/86 section 10.10): with coverS, a locked enemy that goes behind cover stays locked that long, and a
+    // hidden one is still never taken in the first place.
+    pw::LockSettings cover = s;
+    cover.coverS = 3.0f;
+    pw::LockState hidden;
+    CHECK(pw::UpdateLock(hidden, {C{6, 2.0f, 10.0f, true}}, 0.0, cover) == 6);
+    CHECK(pw::UpdateLock(hidden, {C{6, 3.0f, 10.0f, false}}, 0.5, cover) == 6);
+    CHECK(pw::UpdateLock(hidden, {C{6, 3.0f, 10.0f, false}}, 3.4, cover) == 6);
+    CHECK(pw::UpdateLock(hidden, {C{6, 3.0f, 10.0f, false}}, 3.6, cover) == 0);
+    pw::LockState never;
+    CHECK(pw::UpdateLock(never, {C{6, 1.0f, 10.0f, false}}, 0.0, cover) == 0);
 }
 
 // The automatic resolver: nothing pointed at, the hostile the hand (within 30 degrees) and the gaze (within 20) agree on best;

@@ -46,6 +46,11 @@ struct Event {
     XrVector3f palmOut{0.0f, 0.0f, -1.0f};  // out of the palm (unit)
     XrVector3f projectile{};         // the game's projectile now (haveProjectile)
     XrVector3f target{};             // what it flies to: the target's centre, or the place
+    // Round cover (core/vr/PowerArc, research/86 section 10.10): the flight is the quadratic curve from the palm through
+    // `bend` to the target, else the straight line. The game's projectile, where it is seen, flies the same curve (steered).
+    XrVector3f bend{};
+    std::uint8_t curved = 0;
+    std::uint8_t padding[3] = {};
 };
 
 // The bolt's clock: when it leaves the hand, when it arrives, when nothing more is drawn.
@@ -79,8 +84,12 @@ struct Look {
 // seconds after the event was sent, with the eyes at `eyes`. Sets nothing when the event isn't active or is over.
 void Evaluate(Event const& event, float ahead, XrVector3f eyes, Settings const& settings, Look const& look, Frame& out);
 
-// Where the comet's head is at game time `t` (the game's projectile while it is seen and flying, else the straight flight from
-// the palm to the target), and whether it is flying then.
+// Where the comet's head is at game time `t` (the game's projectile while it is seen and flying, else the flight from the palm
+// to the target: the curve through `bend` when `curved`, else the straight line), and whether it is flying then.
 XrVector3f HeadAt(Event const& event, Timeline const& timeline, float t, bool* flying = nullptr);
+
+// The way it flies, at u in [0, 1] from the palm to the target (the curve when `curved`), and its length (metres).
+XrVector3f PathAt(Event const& event, float u);
+float PathLength(Event const& event);
 
 }  // namespace mevr::vr::vfx::bolt

@@ -15,6 +15,8 @@ struct BoltRun {
     ue3::Kept target;                // the locked actor (its centre followed each tick)
     engine::UnrealVector at{};       // the world point it was cast at (a place, or the target's chest then)
     engine::UnrealVector from{};     // where it leaves when no drawn hand is known (world)
+    bool curved = false;             // round cover (game/PowerArc): the way bends through `bend` (world)
+    engine::UnrealVector bend{};
     double clockS = 0.0;             // the caster's clock since the cast (game time times its dilation)
     double lastWorldS = -1.0;
     float releaseS = 0.30f;
@@ -110,6 +112,10 @@ void SendBolt(Link const& link, BoltRun& run, bool active) {
         e.speedMS = run.speedMS;
         e.impactS = run.impactS;
         e.holdS = run.holdS;
+        if (run.curved) {
+            e.curved = 1;
+            e.bend = engine::ToTracking(*frame, run.bend);
+        }
         if (ue3::Object* const projectile = run.projectile.Live(); projectile != nullptr && !run.projectileGone) {
             if (auto const p = player::Location(projectile)) {
                 e.haveProjectile = 1;
@@ -208,6 +214,10 @@ void TickBolts(Link const& link) {
         if (auto const frame = view_anchor::Current()) {
             probe.palm = engine::ToTracking(*frame, run.from);
             probe.target = engine::ToTracking(*frame, BoltTargetWorld(run));
+            if (run.curved) {
+                probe.curved = 1;
+                probe.bend = engine::ToTracking(*frame, run.bend);
+            }
         }
         if (run.clockS > static_cast<double>(kit::bolt::TimelineOf(probe).end) + 0.1 &&
             (run.waitProjectileS <= 0.0f || run.projectileGone || run.clockS > run.waitProjectileS + 3.0)) {

@@ -247,6 +247,9 @@ struct LockSettings {
     float keepDeg = 16.0f;      // ...and kept until it leaves this
     float rangeM = 35.0f;
     float graceS = 0.35f;       // the line of sight may be blocked this long before the lock lets go
+    // Round cover (research/86 section 10.10, [PowerWheel] lockCoverS): with the bolt's arc on, a locked enemy that goes behind
+    // cover stays locked this long (the longer of the two counts), so the push still has it to curve round to. 0: graceS only.
+    float coverS = 0.0f;
     float reachM = 0.20f;       // the hand this far ahead of the eyes (the arm raised) before anything is locked
     float pushSpeedMS = 1.6f;   // the left hand's speed along its ray that casts...
     float pushTravelM = 0.10f;  // ...over at least this travel
@@ -276,7 +279,7 @@ struct LockState {
 };
 // One step. The current target is kept while it stays in its cone (pointed: keepDeg of the hand; automatic: autoHandDeg of
 // the hand or autoGazeDeg of the gaze, plus kAutoKeepMarginDeg) and range, and its line of sight hasn't been blocked for
-// graceS; an automatic one gives way to any other hostile pointed at (within acquireDeg). Else the best visible hostile
+// graceS (or coverS, the longer); an automatic one gives way to any other hostile pointed at (within acquireDeg). Else the best visible hostile
 // within acquireDeg of the hand is taken (the smallest angle, a nearer one winning a near tie: 0.05 degree per metre);
 // else, with autoLock, the best visible one within autoHandDeg of the hand or autoGazeDeg of the gaze (the least hand +
 // gaze angle, 0.1 degree per metre). The same hostile taken again keeps its `since`. Returns the target (0: none).

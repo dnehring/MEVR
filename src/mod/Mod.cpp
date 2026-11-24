@@ -51,6 +51,7 @@
 #include "game/CameraProbe.hpp"
 #include "game/CombatStance.hpp"
 #include "game/Sprint.hpp"
+#include "game/PowerArc.hpp"
 #include "game/PowerVfx.hpp"
 #include "core/vr/VfxBolt.hpp"
 #include "core/vr/VfxDash.hpp"
@@ -396,6 +397,7 @@ void TryInstallScriptHooks() {
     game::combat_stance::TryStartup();  // the weapon drawn, like exploring (research/38)
     game::sprint::TryStartup();  // the sprint button as a faster run (skip handlers, before the hook)
     gPowerVfxOn = game::power_vfx::TryStartup();  // the Biotic Charge's dash for the host's power VFX (research/86 section 9.7)
+    game::power_arc::TryStartup();  // the sequels' projectiles steered round cover (research/86 section 10.10)
     game::squad_weapons::TryStartup();  // likewise for the squad weapon menu
     game::throwables::TryStartup();  // and physical grenades and melee (registers its launch handlers)
     game::vent::TryStartup();  // and the physical vent of a hot gun (research/45)
@@ -1537,6 +1539,7 @@ void PublishStatus() {
         full += ", \"conversationExit\": " + game::conversation_exit::StatusJson();
         full += ", \"knockdown\": " + game::knockdown::SnapshotJson();
         full += ", \"powerVfx\": " + game::power_vfx::StatusJson();  // research/86 section 9.7
+        full += ", \"powerArc\": " + game::power_arc::StatusJson();  // research/86 section 10.10
         full += ", \"traversal\": " + game::traversal::StatusJson() + "}";
     }
     gHost->setStatus(full.c_str());
@@ -1691,6 +1694,7 @@ void Heartbeat() {
         game::knockdown::LogStats();
         game::sprint::LogStats();
         game::power_vfx::LogStats();
+        game::power_arc::LogStats();
         game::fingers::LogStats();
         game::comfort::LogStats();
         game::interact::LogStats();
@@ -2058,6 +2062,10 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
             }
             game::power_vfx::Tick(deltaSeconds, PowerVfxLink());
         }
+        if (game::power_arc::WatchesGame()) {
+            EnsureCallFunctionHook();  // ME3's spawn and both games' hits come through script calls
+        }
+        game::power_arc::Tick(deltaSeconds);  // the steered projectiles (research/86 section 10.10)
         if (gTraversalOn) {
             EnsureCallFunctionHook();  // the climb/mantle custom action's script calls (game/traversal)
             game::traversal::Tick(deltaSeconds, TraversalLink());
@@ -2343,6 +2351,7 @@ MEVR_MOD_API void MevrModShutdown() {
     game::camera_probe::Shutdown();
     game::sprint::Shutdown();  // the run speed back
     game::power_vfx::Shutdown(PowerVfxLink());  // the host's dash forgotten
+    game::power_arc::Shutdown();  // a steered projectile's seeking back
     game::combat_stance::Shutdown();  // the game's speed ramp and animation rates back, the pre-stage stopped
     game::fingers::Shutdown();
     game::call_trace::Shutdown();

@@ -836,6 +836,8 @@ void NoteBoltCast(BoltCast const& cast) {
     }
     run.at = {cast.at[0], cast.at[1], cast.at[2]};
     run.from = {cast.from[0], cast.from[1], cast.from[2]};
+    run.curved = cast.curved;
+    run.bend = {cast.bend[0], cast.bend[1], cast.bend[2]};
     run.lastWorldS = WorldSeconds(player::Pawn(player::Controller())).value_or(-1.0);
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     // The sequels fly a projectile of their own (research/86 section 10.2): ours charges in the palm until it is seen, then rides it.
@@ -853,8 +855,8 @@ void NoteBoltCast(BoltCast const& cast) {
     run.releaseS = std::clamp(release * 0.25f, 0.08f, 0.15f);
     run.impactS = std::max(release, run.releaseS + 0.1f);
 #endif
-    gLastBolt = std::format("{} {} ({}) at {}", run.serial, run.power, kit::bolt::Name(kind),
-        cast.target != nullptr ? ClassNameOf(cast.target) : std::string("a place"));
+    gLastBolt = std::format("{} {} ({}) at {}{}", run.serial, run.power, kit::bolt::Name(kind),
+        cast.target != nullptr ? ClassNameOf(cast.target) : std::string("a place"), run.curved ? ", round cover" : "");
     log::Info("power vfx: bolt {}: release {:.2f} s, {}", gLastBolt, run.releaseS,
         run.impactS > 0.0f ? std::format("the hit at {:.2f} s (the game's release)", run.impactS)
                            : std::format("riding the game's projectile once seen (else alone at {:.0f} m/s after {:.1f} s)", run.speedMS,

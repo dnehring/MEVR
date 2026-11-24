@@ -421,7 +421,7 @@ std::uint64_t UpdateLock(LockState& state, std::vector<LockCandidate> const& can
             if (state.blockedSince < 0.0) {
                 state.blockedSince = time;
             }
-            keep = time - state.blockedSince <= settings.graceS;
+            keep = time - state.blockedSince <= std::max(settings.graceS, settings.coverS);
         } else if (keep) {
             state.blockedSince = -1.0;
         }

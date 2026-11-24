@@ -11,6 +11,11 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   Singularity), a bolt of biotic light gathers in your left palm and flies to the target, each power in its own colours; Pull's
   and Lift's ribbon stays on the target while it floats. On Mass Effect 2 the game's own projectile now starts from your left hand,
   not from Shepard's body. `[Vfx] bolt = 0` turns it off.
+- **Biotics curve round cover (all three games).** Throw, Pull, Warp and the other aimed biotics now find their own way to an
+  enemy behind cover: round the side, over the top or hooking in behind it, the gentlest way the level leaves. On Mass Effect 2
+  and 3 the game's own projectile flies that way too, so it hits. An enemy you had locked stays locked for 3 seconds after ducking
+  out of sight, and a push with nothing locked now goes for the enemy nearest your hand's line (within 25 degrees) instead of
+  being refused. `[PowerWheel] arc = 0` and `seekDeg = 0` give the games' straight lines back.
 - **A streamer desktop for recording and streaming (all three games).** Display > Streamer desktop turns the game's window on your PC
   into a steady 16:9 picture of what you see in the headset, as wide as your headset's field of view (or 100, 90 or 85 degrees),
   with your hands, the gun, the HUD, the omni-tool's screens and the other things around you in VR drawn where you see them,

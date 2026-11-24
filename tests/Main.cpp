@@ -12255,6 +12255,8 @@ int RunBioticGestureTests();
 int RunVfxDashTests();
 // tests/VfxBoltTests.cpp: the bolt kit (core/vr/VfxBolt, research/86 section 10).
 int RunVfxBoltTests();
+// tests/PowerArcTests.cpp: the bolt's way round cover (core/vr/PowerArc, research/86 section 10.10).
+int RunPowerArcTests();
 // tests/MetricStereoSequelTests.cpp: life-size stereo on the sequels (research/30 section 9).
 int RunMetricStereoSequelTests();
 // tests/VoiceMenuTests.cpp: the main menu's Voice page (research/54 "The menu's Voice page").
@@ -12532,6 +12534,7 @@ int main() {
     gFailures += RunBioticGestureTests();
     gFailures += RunVfxDashTests();
     gFailures += RunVfxBoltTests();
+    gFailures += RunPowerArcTests();
     gFailures += RunMetricStereoSequelTests();
     gFailures += RunVoiceMenuTests();
     gFailures += RunSquadPlaceTests();

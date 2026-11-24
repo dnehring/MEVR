@@ -59,6 +59,10 @@ struct BoltCast {
     double at[3]{};                  // the world point it was cast at (game units)
     double from[3]{};                // where it leaves when no drawn or tracked left hand is known (world)
     double releaseS = -1.0;          // ME1: the learned delay from the cast to the game's release (-1: unknown)
+    // Round cover (game/PowerArc, research/86 section 10.10): the way is the curve from the palm through `bend` (world) to the
+    // target, else the straight line.
+    bool curved = false;
+    double bend[3]{};
 };
 void NoteBoltCast(BoltCast const& cast);
 // ME1: the game released the power the last cast started (BioPawn.ReleasePower): our bolt arrives now.

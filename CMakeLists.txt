@@ -563,6 +563,10 @@ set(MEVR_MOD_SOURCES
     src/game/PowerVfx.cpp
     src/game/PowerVfx.hpp
     src/game/PowerVfxBolt.inc
+    src/game/PowerArc.cpp
+    src/game/PowerArc.hpp
+    src/core/vr/PowerArc.cpp
+    src/core/vr/PowerArc.hpp
     src/game/QaCombo.cpp
     src/game/QaCombo.hpp
     src/core/vr/VfxDash.cpp
@@ -1618,6 +1622,8 @@ if (MEVR_BUILD_TESTS)
         src/core/vr/VfxDash.cpp
         tests/VfxBoltTests.cpp
         src/core/vr/VfxBolt.cpp
+        tests/PowerArcTests.cpp
+        src/core/vr/PowerArc.cpp
         tests/MetricStereoSequelTests.cpp
         tests/VoiceMenuTests.cpp
         tests/SquadPlaceTests.cpp

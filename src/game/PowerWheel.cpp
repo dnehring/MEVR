@@ -18,6 +18,7 @@
 #include "game/HeadTracking.hpp"
 #include "game/Le3Powers.hpp"
 #include "game/OmniTool.hpp"
+#include "game/PowerArc.hpp"
 #include "game/PowerVfx.hpp"
 #include "game/SequelPowers.hpp"
 #include "game/Player.hpp"
@@ -158,6 +159,16 @@ constexpr char kBlock[] =
     "autoLock = 1\n"
     "autoLockHandDeg = 30\n"
     "autoLockGazeDeg = 20\n"
+    "; Round cover (research/86 section 10.10): arc 1: a cast at an enemy behind cover curves round it, over it or in behind it,\n"
+    "; the gentlest clear way the level leaves (your bolt on every game; on ME2 and ME3 the game's own projectile too); 0: the\n"
+    "; straight line, as the games fly it. arcOver 0: never over the top. arcMaxBendM: the widest swing off the straight line.\n"
+    "; lockCoverS: a locked enemy that ducks behind cover stays locked this long. seekDeg: a push with nothing locked takes the\n"
+    "; enemy nearest your hand's line within this many degrees, seen or behind cover, if a way reaches it (0: off).\n"
+    "arc = 1\n"
+    "arcOver = 1\n"
+    "arcMaxBendM = 9\n"
+    "lockCoverS = 3\n"
+    "seekDeg = 25\n"
     "; selfGestures 1: the powers that aim at nothing are cast by a gesture of the open left hand, not the push: the palm on\n"
 #if defined(MEVR_GAME_LE3)
     "; your chest (native buffs), slapped onto your drawn gun (ammo powers), or raised above your head (Unity).\n"
@@ -192,6 +203,8 @@ constexpr char kBlock[] =
 
 pw::Settings gSettings;
 pw::LockSettings gLockSettings;
+float gSeekDeg = 25.0f;             // [PowerWheel] seekDeg: a push with nothing locked seeks within this of the hand's ray (0: off)
+int gArcOverride = -1;              // `mevr powerwheel arc on|off|auto` (tests, this session only): -1 the setting
 bool gSelfGestures = true;          // [PowerWheel] selfGestures: the self-cast powers by their gestures, not the push
 namespace bio = vr::biotics;
 bio::Settings gBioSettings;         // [PowerWheel] biotics and the gestures' thresholds (research/88)
@@ -280,6 +293,23 @@ void RefreshSettings() {
     flag("autoLock", l.autoLock);
     number("autoLockHandDeg", l.autoHandDeg, 0.0f, 60.0f);
     number("autoLockGazeDeg", l.autoGazeDeg, 0.0f, 60.0f);
+    vr::power_arc::Settings a = power_arc::Current();
+    a.on = true;
+    a.over = true;
+    a.maxBendM = 9.0f;
+    flag("arc", a.on);
+    flag("arcOver", a.over);
+    number("arcMaxBendM", a.maxBendM, 1.0f, 20.0f);
+    if (gArcOverride >= 0) {
+        a.on = gArcOverride == 1;
+    }
+    float coverS = 3.0f;
+    number("lockCoverS", coverS, 0.0f, 10.0f);
+    l.coverS = a.on ? coverS : 0.0f;
+    float seekDeg = 25.0f;
+    number("seekDeg", seekDeg, 0.0f, 45.0f);
+    gSeekDeg = seekDeg;
+    power_arc::Configure(a);
     bool selfGestures = true;
     flag("selfGestures", selfGestures);
     gSelfGestures = selfGestures;
@@ -326,6 +356,9 @@ void RefreshSettings() {
     std::string const lockText = l.on ? std::format("; the lock within {:.0f} deg (kept to {:.0f}), {:.0f} m, the arm {:.2f} m out; a push "
                                                                "of {:.1f} m/s over {:.2f} m casts; automatic lock {}", l.acquireDeg, l.keepDeg, l.rangeM, l.reachM, l.pushSpeedMS, l.pushTravelM,
                                                     l.autoLock ? std::format("within {:.0f} deg of the hand or {:.0f} of the gaze", l.autoHandDeg, l.autoGazeDeg) : std::string("off"))
+                                             + (a.on ? std::format("; round cover: the gentlest clear arc{}, swings up to {:.0f} m, a lock kept {:.1f} s behind cover, a push "
+                                                                   "with nothing locked seeks within {:.0f} deg", a.over ? " (over the top too)" : "", a.maxBendM, l.coverS, gSeekDeg)
+                                                     : std::string("; the straight line (arc = 0)"))
                                            : std::string("; no lock or push (lock = 0)");
     std::string bioKeys;
     for (int g = 0; g < bio::kGestures; ++g) {
@@ -1069,6 +1102,45 @@ std::string NameOf(ue3::Object* object) {
     return object != nullptr ? ue3::runtime::Get().NameText(object) : std::string("nothing");
 }
 
+// A push (or a biotic gesture) with nothing locked (research/86 section 10.10, [PowerWheel] seekDeg): the scanned enemy nearest
+// the hand's ray within seekDeg (with `gazeToo`, the biotic gestures that don't point the hand: or the gaze), seen or behind
+// cover, that a way reaches (game/PowerArc: straight, or round its cover); the nearer first (a nearer one winning a near tie),
+// three tried at most. The way it found comes with it.
+struct Sought {
+    Seen seen;
+    power_arc::Plan way;
+};
+std::optional<Sought> Seek(ue3::Object* pawn, engine::UnrealVector const& from, engine::UnrealVector const& direction, bool gazeToo = false) {
+    if (gSeekDeg <= 0.0f || !power_arc::Current().on || pawn == nullptr) {
+        return std::nullopt;
+    }
+    auto angle = [gazeToo](Seen const& seen) { return gazeToo ? std::min(seen.angleDeg, seen.gazeDeg) : seen.angleDeg; };
+    std::vector<Seen const*> order;
+    for (Seen const& seen : gSeen) {
+        if (angle(seen) <= gSeekDeg && seen.distanceM <= gLockSettings.rangeM) {
+            order.push_back(&seen);
+        }
+    }
+    std::sort(order.begin(), order.end(), [&](Seen const* a, Seen const* b) {
+        return angle(*a) + 0.05f * a->distanceM < angle(*b) + 0.05f * b->distanceM;
+    });
+    int tried = 0;
+    for (Seen const* seen : order) {
+        if (++tried > 3) {
+            break;
+        }
+        power_arc::Plan way = power_arc::Find(pawn, from, Plus(seen->at, {0.0, 0.0, kChestUnits}), seen->pawn, direction);
+        if (way.found) {
+            log::Info("power wheel: nothing locked: the push seeks {} ({:.1f} m, {:.1f} deg from the hand's ray, {}): {}", NameOf(seen->pawn),
+                seen->distanceM, seen->angleDeg, seen->visible ? "in sight" : "behind cover", way.Describe());
+            return Sought{*seen, way};
+        }
+        log::Info("power wheel: nothing locked: {} ({:.1f} m, {:.1f} deg from the hand's ray) has no way to it: {}", NameOf(seen->pawn),
+            seen->distanceM, seen->angleDeg, way.Describe());
+    }
+    return std::nullopt;
+}
+
 std::optional<double> WorldSeconds(ue3::Object const* actor) {
     ue3::Object* const world = actor != nullptr ? gFreezeWorldInfo.Read<ue3::Object*>(actor).value_or(nullptr) : nullptr;
     auto const t = world != nullptr ? gFreezeTimeSeconds.Read<float>(world) : std::nullopt;
@@ -1399,7 +1471,8 @@ void StartBolt(Power const& power, engine::UnrealVector const& from, engine::Unr
 
 // Each accepted cast of an aimed power: the power VFX's bolt (game/PowerVfx, research/86 section 10.7) on every game, and on ME1
 // the prototype's enemy-effect bolt while that feed is off. The release's timing is learned from it either way.
-void CastBolt(Power const& power, engine::UnrealVector const& from, engine::UnrealVector const& to, ue3::Object* target) {
+void CastBolt(Power const& power, engine::UnrealVector const& from, engine::UnrealVector const& to, ue3::Object* target,
+    power_arc::Plan const* way = nullptr) {
     gPushCastAt = gClock;
     gPushCastPower = power.label;
     power_vfx::BoltCast cast;
@@ -1409,6 +1482,10 @@ void CastBolt(Power const& power, engine::UnrealVector const& from, engine::Unre
     cast.from[0] = from.x, cast.from[1] = from.y, cast.from[2] = from.z;
     auto const learned = gReleaseDelay.find(power.label);
     cast.releaseS = learned != gReleaseDelay.end() ? learned->second : -1.0;
+    if (way != nullptr && way->found && way->arc.curved()) {
+        cast.curved = true;
+        cast.bend[0] = way->arc.control.x, cast.bend[1] = way->arc.control.y, cast.bend[2] = way->arc.control.z;
+    }
     power_vfx::NoteBoltCast(cast);
     if (gBoltOn && !power_vfx::BoltFeedOn()) {
         StartBolt(power, from, to);
@@ -1861,6 +1938,17 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
             ue3::Object* castTarget = nullptr;
             std::optional<engine::UnrealVector> at;
             bool aimed = true;
+            engine::UnrealVector const boltFrom = Plus(origin, Scaled(direction, 0.06 * upm));
+            std::optional<power_arc::Plan> way;
+            if (target == nullptr && (slot->info->aim == pw::Aim::Target || (slot->info->aim == pw::Aim::Place && !gPlace))) {
+                // Nothing locked: the gesture seeks as the push does (research/86 section 10.10).
+                if (auto found = Seek(pawn, boltFrom, direction, fired != bio::Gesture::Push && fired != bio::Gesture::FistPush)) {
+                    target = found->seen.pawn;
+                    gTarget = target;
+                    gTargetAt = found->seen.at;
+                    way = found->way;
+                }
+            }
             switch (slot->info->aim) {
             case pw::Aim::Target:
                 if (target != nullptr) {
@@ -1883,6 +1971,9 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
             case pw::Aim::None:
                 break;
             }
+            if (aimed && at && !way && slot->info->aim != pw::Aim::None) {
+                way = power_arc::Find(pawn, boltFrom, *at, castTarget, direction);
+            }
             if (!aimed) {
                 refuse(std::format("{} ({}) needs a locked enemy", slot->info->name, bio::Name(fired)), "No target");
             } else {
@@ -1901,8 +1992,11 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
                     ++gBioCasts[g];
                     AfterCast(*slot, pawn);
                     gBioReadAt = -1e9;  // its cooldown at once
+                    if (slot->info->aim != pw::Aim::None && at && way) {
+                        power_arc::Fly(*way, castTarget, slot->label);
+                    }
                     if (slot->info->aim != pw::Aim::None && hand && at) {
-                        CastBolt(*slot, Plus(origin, Scaled(direction, 0.06 * upm)), *at, castTarget);
+                        CastBolt(*slot, boltFrom, *at, castTarget, way ? &*way : nullptr);
                     }
                 }
                 if (shieldCast) {
@@ -2081,11 +2175,38 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
         } else {
             bool ok = false;
             bool tried = true;
+            // The bolt leaves 6 cm ahead of the hand (the test hand with `aimhead`: held out low and left); its way to the target
+            // is planned from there (game/PowerArc: straight, or round cover), and a push with nothing locked seeks.
+            engine::UnrealVector from = Plus(origin, Scaled(direction, 0.06 * upm));
+            if (!hand) {
+                XrVector3f const offset = RotateXr(view.head.orientation, {-0.15f, -0.20f, -0.40f});
+                from = engine::ToWorld(*frame, XrVector3f{view.head.position.x + offset.x, view.head.position.y + offset.y,
+                                                          view.head.position.z + offset.z});
+            }
+            std::optional<power_arc::Plan> way;
+            auto seek = [&]() {
+                if (auto found = Seek(pawn, from, direction)) {
+                    target = found->seen.pawn;
+                    gTarget = target;
+                    gTargetAt = found->seen.at;
+                    way = found->way;
+                }
+            };
+            auto plan = [&](ue3::Object* at, engine::UnrealVector const& to) {
+                if (!way) {
+                    way = power_arc::Find(pawn, from, to, at, direction);
+                }
+            };
             switch (ready->info->aim) {
             case pw::Aim::Target:
+                if (target == nullptr && !(gAnyPlace && gPlace)) {
+                    seek();
+                }
                 if (target != nullptr) {
+                    plan(target, Plus(gTargetAt, {0.0, 0.0, kChestUnits}));
                     ok = Cast(controller, *ready, target, Plus(gTargetAt, {0.0, 0.0, kChestUnits}));
                 } else if (gAnyPlace && gPlace) {
+                    plan(nullptr, *gPlace);
                     ok = Cast(controller, *ready, nullptr, gPlace);   // (tests: `mevr powerwheel anyplace on`)
                 } else {
                     tried = false;
@@ -2093,9 +2214,14 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
                 }
                 break;
             case pw::Aim::Place:
+                if (target == nullptr && !gPlace) {
+                    seek();
+                }
                 if (target != nullptr) {
+                    plan(target, Plus(gTargetAt, {0.0, 0.0, kChestUnits}));
                     ok = Cast(controller, *ready, target, Plus(gTargetAt, {0.0, 0.0, kChestUnits}));
                 } else if (gPlace) {
+                    plan(nullptr, *gPlace);
                     ok = Cast(controller, *ready, nullptr, gPlace);
                 } else {
                     tried = false;
@@ -2118,14 +2244,10 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
                     AfterCast(*ready, pawn);
                 }
                 if (ok && ready->info->aim != pw::Aim::None && (target != nullptr || gPlace)) {
-                    // The bolt leaves 6 cm ahead of the hand (the test hand with `aimhead`: held out low and left).
-                    engine::UnrealVector from = Plus(origin, Scaled(direction, 0.06 * upm));
-                    if (!hand) {
-                        XrVector3f const offset = RotateXr(view.head.orientation, {-0.15f, -0.20f, -0.40f});
-                        from = engine::ToWorld(*frame, XrVector3f{view.head.position.x + offset.x, view.head.position.y + offset.y,
-                                                                  view.head.position.z + offset.z});
+                    if (way) {
+                        power_arc::Fly(*way, target, ready->label);
                     }
-                    CastBolt(*ready, from, target != nullptr ? Plus(gTargetAt, {0.0, 0.0, kChestUnits}) : *gPlace, target);
+                    CastBolt(*ready, from, target != nullptr ? Plus(gTargetAt, {0.0, 0.0, kChestUnits}) : *gPlace, target, way ? &*way : nullptr);
                 }
                 CastFeedback(link, ok);
             }
@@ -2764,6 +2886,34 @@ std::string Console(std::string_view args) {
         for (double const v : gCastFreezeAt) list += std::format(" {:.3f}", v);
         return gCastFreezeAt.empty() ? std::string("power wheel: no freeze after casts")
                                      : std::format("power wheel: the game paused at{} s after every cast ({} freezes so far)", list, gCastFreezes);
+    }
+    if (verb == "arc") {
+        std::string what;
+        words >> what;
+        if (what == "on" || what == "off" || what == "auto") {
+            gArcOverride = what == "auto" ? -1 : what == "on" ? 1 : 0;
+            gSettingsAtMs = 0;  // read again on the next tick
+            return std::format("power wheel: the way round cover {} (this session)", what == "auto" ? "as the setting says" : what);
+        }
+        if (what == "force") {
+            std::string side;
+            float bend = 0.3f;
+            words >> side >> bend;
+            return power_arc::Force(side, bend);
+        }
+        if (what == "find") {
+            double maxM = 12.0;
+            words >> maxM;
+            std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
+            ue3::Object* const pawn = ue3::runtime::Up() ? player::Pawn(player::Controller()) : nullptr;
+            if (!frame || pawn == nullptr) {
+                return std::format("power arc: find: no {}", !frame ? "head-tracked view" : "player pawn");
+            }
+            // From where the bolt leaves: about a palm below and ahead of the eyes.
+            engine::UnrealVector const from{frame->headWorld.x, frame->headWorld.y, frame->headWorld.z - 30.0};
+            return power_arc::FindBehindCover(pawn, from, std::clamp(maxM, 4.0, 34.0));
+        }
+        return "power arc: " + power_arc::StatusJson();
     }
     if (verb == "anyplace") {
         std::string state;

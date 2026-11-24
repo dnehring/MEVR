@@ -1814,6 +1814,16 @@ switching frameworks.
   by ME2's `BioActivePower.SpawnProjectile` event (moved there to the palm with `SetLocation`) and ME3's
   `SFXPowerCustomAction.ReleaseProjectilePower` (both pooled: a run takes only one spawned within 4 m of the player while it
   waits), the hit their `Explode`. `mevr vfx bolt <throw|pull|warp> [m] [at <s> [holdS]]` tests it without a power.
+  **Round cover, automatic** (research/86 section 10.10, the owner 2026-11-24; `core/vr/PowerArc`, `game/PowerArc`): each aimed
+  cast's way from the palm to the chest is the straight line if clear, else the gentlest clear curve left, right, over or hooking
+  in late (`Engine.Actor.Trace` with actors, a 12-unit box, the target not counted; at most 220 traces); the bolt draws it
+  (`bolt::Event::bend`, `curved`) and on the sequels the game's projectile flies it (its own seeking off: ME2 `AcquiredTarget`,
+  ME3 `bSeekingEnabled`; its `Velocity` set each tick by `power_arc::Steer`). A lock survives cover 3 s (`lockCoverS`), and a push
+  with nothing locked seeks within `seekDeg` 25 (seen or behind cover, if a way reaches it). `[PowerWheel] arc`, `arcOver`,
+  `arcMaxBendM`; `mevr powerwheel arc [on|off|auto | find [maxM] | force <left|right|over> <bend> | force off]` (find: a point
+  behind cover near the player; force: every way that curve, to check the steering without cover); `tools/power-vfx-audit.ps1
+  -DroneAt "x y z"`; log `power arc:` (each cast's target's physics, ME2/ME3 health and shields, 1.2 s later). Seen on the fake
+  headset: ME2's projectile over cover onto a drone's chest, ME3's steered at a place.
 - Players' installer ([research/33](research/33-installer.md)): `MEVR-Setup.exe` (`tools/setup`, the in-game menu's
   RmlUi glass style; pages Welcome, Install, Optional content, Settings, Repair, Uninstall, Launch) over `src/install`
   (unit-tested): finds the game (Steam, EA app, a picked folder), checks the exe version and the OpenXR runtime,

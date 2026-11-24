@@ -22,6 +22,8 @@ param(
     [switch]$NoDrone,
     [double]$CooldownS = 9.0,      # the wait between casts, at most (each power's own cooldown is read; ME2's is shared)
     [double]$Pitch = 0.0,          # the left hand's ray pitched (degrees, negative down) so a place lands on the floor ahead
+    [string]$DroneAt = '',         # ME2: the drone put at this world spot ("x y z") before each cast instead of 10 m ahead (round
+                                   # cover: a spot behind a wall from `mevr powerwheel arc find`, research/86 section 10.10)
     [string]$Out = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -92,6 +94,7 @@ $script:factory = 0
 function DroneCast([double[]]$e, $before) {
     $n = [Math]::Sqrt($e[3] * $e[3] + $e[4] * $e[4])
     $spot = '{0:F0} {1:F0} {2:F0}' -f ($e[0] + 1000 * $e[3] / $n), ($e[1] + 1000 * $e[4] / $n), ($e[2] + 40)
+    if ($DroneAt) { $spot = $DroneAt }
     for ($try = 0; $try -lt 10; ++$try) {
         $drones = @([regex]::Matches((Ask 'mevr instances SFXGame.SFXPawn SFXPawn_AssaultDrone'), '\n\[(\d+)\] \S+ \S+ at '))
         if ($drones.Count -gt 0) {

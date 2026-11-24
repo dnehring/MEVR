@@ -212,6 +212,48 @@ void TestCleanEnd() {
     CHECK(Run(wrongSize).sprites.empty());
 }
 
+// A curved way round cover (core/vr/PowerArc, research/86 section 10.10): the comet flies the curve when no projectile is seen,
+// its tail lies back along the curve, Pull's tether follows it, and the burst opens along the way it arrived.
+void TestCurvedWay() {
+    bolt::Event e = Make(bolt::Kind::Pull, 0.0f);
+    e.curved = 1;
+    e.bend = {3.0f, 1.3f, -5.0f};  // a swing 1.5 m to the right at the middle
+    float const chord = Length(Sub(e.target, e.palm));
+    CHECK(bolt::PathLength(e) > chord + 0.2f);
+    bolt::Timeline const tl = bolt::TimelineOf(e);
+    CHECK(tl.arrive > 0.30f + chord / 40.0f);  // the curve is longer
+    float const mid = 0.5f * (tl.release + tl.arrive);
+    XrVector3f const head = bolt::HeadAt(e, tl, mid);
+    CHECK(head.x > 1.0f);                       // off the straight line (x -0.2 .. 0), to the right
+    CHECK(Length(Sub(head, bolt::PathAt(e, 0.5f))) < 0.05f);
+    e.gameSeconds = mid;
+    vfx::Frame const f = Run(e);
+    CHECK(!f.trails.empty());
+    // Every tail and tether point lies near the curve (its twist and the tether's wave are a few cm).
+    float worst = 0.0f;
+    for (auto const& tr : f.trails) {
+        for (auto const& p : tr.points) {
+            float nearest = 1e9f;
+            for (int i = 0; i <= 200; ++i) nearest = std::min(nearest, Length(Sub(bolt::PathAt(e, i / 200.0f), p)));
+            worst = std::max(worst, nearest);
+        }
+    }
+    CHECK(worst < 0.12f);
+    // The burst: on the side it came from (from the bend), not the palm's: its core 0.5 m back along the way it arrived.
+    bolt::Event hit = e;
+    hit.gameSeconds = tl.arrive + 0.05f;
+    vfx::Frame const b = Run(hit);
+    XrVector3f const in = Sub(e.target, e.bend);
+    float const inLength = Length(in);
+    XrVector3f const struck{e.target.x - in.x / inLength * 0.5f, e.target.y - in.y / inLength * 0.5f, e.target.z - in.z / inLength * 0.5f};
+    bool core = false;
+    for (auto const& sp : b.sprites) {
+        core = core || (sp.kind == vfx::SpriteKind::Spark && Length(Sub(sp.pos, struck)) < 1e-3f);
+    }
+    CHECK(core);
+    CHECK(struck.x > e.target.x + 0.2f);
+}
+
 }  // namespace
 
 int RunVfxBoltTests() {
@@ -225,6 +267,7 @@ int RunVfxBoltTests() {
     TestCleanEnd();
     TestKindOfPower();
     TestPalettesTagged();
+    TestCurvedWay();
     std::printf("vfx bolt tests: %s\n", gFailures == 0 ? "ok" : "FAILED");
     return gFailures;
 }

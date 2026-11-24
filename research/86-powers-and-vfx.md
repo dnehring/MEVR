@@ -1194,3 +1194,85 @@ What can be built on it, for the owner to choose (asked 2026-11-24):
   `InitializeRotation`); (c) both: the push's side picks the side, the automatic search when that arc is blocked.
 - **Locks through cover:** a locked enemy that ducks behind cover stays locked for a few seconds, so the curve has somewhere
   to go.
+
+### 10.10 Round cover, automatic (2026-11-24)
+
+The owner, after section 10.9: "Let's focus on automatic". So the bolt finds its own way round cover, Andromeda's way, with no
+hand shaping; the seeking at the push and the lock through cover came with it, since an arc needs an enemy to go round to.
+Built:
+
+1. **The search** (`core/vr/PowerArc`, unit-tested in `tests/PowerArcTests.cpp`): from the palm to the target's chest, the
+   straight line first (one trace), then quadratic curves (start, one control point, end) at bends 0.18, 0.32, 0.48, 0.66 and
+   0.85 of the line's length (the control point's offset; the curve's widest swing is half of it, capped at `arcMaxBendM`, 9 m),
+   each tried to the left, the right, over, over-and-left and over-and-right (`arcOver`), each as a middle bend and a late one
+   (the control point 72% of the way: a hook round cover just in front of the target). The gentlest clear one wins; at the same
+   bend the side the hand's ray leans to across the line goes first. Every curve is traced in 8 pieces from its start; the first
+   blocked piece ends it; at most 220 traces (a hitch's bound). No way: the straight line, as the games fly it.
+2. **The traces** (`game/PowerArc`): `Engine.Actor.Trace` from the player's pawn with actors and a 12-unit box (the
+   projectile's size); clear when it meets nothing, the target itself, or the level within 29 units of the way's end (the
+   arrival: a place lies on a surface, and every cast at the floor was "no clear way" until ME3's run showed it). A squadmate in
+   the way blocks (the game's projectile would go off on them).
+3. **The lock through cover** (`core/vr/PowerWheel` `LockSettings::coverS`, `[PowerWheel] lockCoverS` 3): a locked enemy hidden
+   from the hand stays locked 3 s (0.35 s before, `lockGraceS`); a hidden one is still never taken in the first place.
+4. **Seeking at the push** (`game/PowerWheel` `Seek`, `[PowerWheel] seekDeg` 25): a push (or a biotic gesture) of an aimed power
+   with nothing locked takes the scanned enemy nearest the hand's ray within 25 degrees, seen or not, if a way reaches it (three
+   tried at most); before, it was refused ("needs a locked enemy"). A place power still lands where the ray meets the level, and
+   seeks only when the ray meets nothing.
+5. **The bolt flies the curve** (`core/vr/VfxBolt`: `Event::bend`, `curved`; the size changed, host and mod deploy together):
+   the comet, its tail, the haze along the way and Pull's tether follow the curve; the release's fan opens along its first part,
+   the burst on the side it arrives from.
+6. **The sequels' projectile flies it too** (`game/PowerArc`): the cast arms the module; the projectile the player's cast spawns
+   within 1.5 s and 4 m of the player (the same spawn calls as section 10.7) is taken: its own seeking is switched off for the
+   flight (ME2's `SFXProjectile_Power_Seeking.AcquiredTarget` set to None, ME3's `SFXProjectile_PowerCustomAction_Seeking.
+   bSeekingEnabled` cleared: their `Tick` would set `Velocity` toward the target every tick; both are fields of content classes,
+   read by name on the projectile's own class), and each tick of the mod its `Velocity` takes it along the curve at its own
+   `MaxSpeed` (`power_arc::Steer`: onto the curve from wherever it was spawned, then straight at the target's chest past the
+   curve's end; the curve's end follows the target), so it touches the enemy and goes off there. At the curve's end, a flight
+   that hasn't gone off within 0.03 s is handed back: a cast at an enemy gets its seeking back as it was (the game's own arrival
+   touches the target: ME3's `Timer`, ME2's `bExplodeNextFrame`), a cast at a place gets the projectile's own `Explode` called at
+   the point (ME3's steered projectile hovered at a place on the floor and never went off by itself). Its Explode is logged with
+   its distance from the target's chest (or the way's end), and the target's `Physics` 0.6 s later.
+7. **ME1** flies nothing of the game's: the curve is the bolt's alone; whether ME1 lands a power on an enemy it can't see is still
+   [verify] (below).
+
+Settings (`[PowerWheel]`; a fresh file's block says them): `arc = 1`, `arcOver = 1`, `arcMaxBendM = 9`, `lockCoverS = 3`,
+`seekDeg = 25`. Console: `mevr powerwheel arc [on|off|auto | find [maxM]]` (`find`: round the player, a spot 2 m behind a wall
+2.5-10 m out on open floor with a way round it, for tests); `tools/power-vfx-audit.ps1 -DroneAt "x y z"` puts ME2's drone there
+before each push. Logs `power arc:`, `power wheel: nothing locked: the push seeks ...`; snapshot `"mod"."powerArc"`.
+
+**Balance:** reaching enemies wholly behind cover makes the aimed biotics stronger than in the base games (most on ME1, whose
+powers never needed a line of flight). `arc = 0` and `seekDeg = 0` are the games' rules.
+
+Test tools: `mevr powerwheel arc find [maxM]` (points round the player, 4 m out to maxM, at chest height over the ground under
+them, hidden from the eyes and 0.5 m round them, with a way round: the gentlest is the answer), `mevr powerwheel arc force
+<left|right|over> <bend> | off` (every way planned is that curve where it is clear: the steering checked without cover), and
+the target's physics (the sequels: health and shields too) logged 1.2 s after every cast (`power arc: <power> cast <way>: its
+target ... physics A -> B, health ..., shields ...`).
+
+**Seen in the games (fake headset):**
+- **ME2** (session `20261124-134325-228-LE2-arccover`, Save 4's spaceport, the Adept combination; `arc find 16` found a point
+  14 m out behind the edge of the platform; the drone put there before each push, `tools/power-vfx-audit.ps1 -DroneAt`): the
+  search ran against the level in 0.1-0.5 ms (33-220 traces). Throw: the drone (13.3 m) was locked from the hand (the lock's
+  thin line saw it), but the 12-unit box clipped the cover's top, so the way was **round over (bend 0.48, late; 27 arcs, 178
+  traces, 0.4 ms)**; the game's projectile (`SFXProjectile_Power_SuperSeeking`) was taken at its spawn, its `AcquiredTarget`
+  switched off, steered over at 2000 units/s for 20 ticks and **went off 0.02 m from the drone's chest** (0.64 s after it was
+  taken, 0.94 s after the cast). The bolt lobbed with it: high over the cover at 0.46 s, coming down onto the drone at 0.62 s
+  (both eyes). Warp's drone had risen into plain sight: straight (1 trace). The drone's physics didn't change for either (a
+  drone isn't thrown; health and shields are logged since). With the finder's stricter test (hidden from every line round the
+  eyes and 1 m higher) the spaceport offered only points deep behind buildings, none with a way round within 9 m: their casts
+  fly straight, as the games' do.
+- **ME1** (sessions `2026-11-24_13-54-21-le1-arc`, `..._13-58-19-le1-arc2`, `..._14-01-44-le1-arc3`): UNC20's landing has
+  nothing that hides a point within 30 m (open hillside), so the check found no spot; not seen.
+- **ME3** (sessions `20261124-140613-379-LE3-arccover3` to `20261124-142643-535-LE3-arccover3`, the Adept in Firebase Dagger's
+  fight; no trooper came within the scan, so Throw and Pull were cast at the floor 5.7 m ahead, `anyplace on`, with `arc force
+  left 0.35`): the search ran on ME3's level (`arc find 20`: 30 points hidden, 29 with a way round, at most 0.4 ms). The game's
+  projectile (`SFXProjectile_PowerCustomAction_SuperSeeking`) was taken at its spawn, its `bSeekingEnabled` switched off,
+  steered left at 3000 units/s, and went off 0.16 m from the way's end 0.45 s after the cast (0.42 s straight). The runs found
+  three bugs, fixed before the last: a hit at the way's end counted as cover (every place cast "no clear way"); the arm window
+  counted real seconds, so a test's freezes expired it before the spawn (now the game's clock); and the hand-back at the end
+  set ME3's `bSeekingEnabled` to true where the place cast had it false (now put back as it was), while a steered projectile at
+  a place never went off by itself (now its own `Explode` there).
+
+**Not yet:** the headset; seeking an enemy wholly hidden from the hand, on any game (ME2's drone was locked from the hand, ME3's
+troopers stayed out of the scan); whether a curved hit takes on the target (drones were neither thrown nor visibly hurt; the
+health and shields are logged since); ME1 on a level with cover, and whether ME1's power lands on an enemy it can't see.

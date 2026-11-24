@@ -172,6 +172,7 @@
     "game/Player",
     "game/PoseCovers",
     "game/Posture",
+    "game/PowerArc",
     "game/PowerVfx",
     "game/PowerWheel",
     "game/QaCombo",
@@ -461,6 +462,7 @@
     "game/Player",
     "game/PoseCovers",
     "game/Posture",
+    "game/PowerArc",
     "game/PowerVfx",
     "game/PowerWheel",
     "game/QaCombo",
@@ -753,6 +755,7 @@
     "game/Player",
     "game/PoseCovers",
     "game/Posture",
+    "game/PowerArc",
     "game/PowerVfx",
     "game/PowerWheel",
     "game/QaCombo",
@@ -2929,6 +2932,29 @@
     }
    },
    "namespace": "game::posture"
+  },
+  "game/PowerArc": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::power_arc"
   },
   "game/PowerVfx": {
    "games": {
