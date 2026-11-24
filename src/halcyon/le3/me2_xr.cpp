@@ -1243,7 +1243,8 @@ bool EnsureAerHistory(ID3D11Texture2D* src) noexcept
 // shiftPx != 0 shifts the copied image horizontally inside the eye texture ([SFRCONV] convergence).
 // [MEVR] Shared copy policy fills unshifted first, then shifts: the vacated strip is never stale.
 // shiftPx == 0 takes the validated raw copy or required HDR conversion.
-bool CopyTextureToEyeFullFrame(int eye, ID3D11Texture2D* src, int shiftPx, EyeContentTag const* tag = nullptr) noexcept
+bool CopyTextureToEyeFullFrame(int eye, ID3D11Texture2D* src, int shiftPx, EyeContentTag const* tag = nullptr,
+                               bool mevrEffects = false) noexcept   // [MEVR] research/86 9.12: a head-tracked world eye
 {
     if (eye < 0 || eye > 1 || src == nullptr || g_aerSwap[eye] == nullptr || !g_eyeOwnership[eye].MayAcquire()) return false;
     ::MevrSeams::OnEyeSource(eye, src); // [MEVR]
@@ -1258,6 +1259,14 @@ bool CopyTextureToEyeFullFrame(int eye, ID3D11Texture2D* src, int shiftPx, EyeCo
         // [MEVR] HDR format conversion and the shared headset colour profile.
         // False means the image was not copied; no incompatible-copy fallback.
         copied = ::MevrSeams::CopyIntoImage(g_ctx, g_aerImages[eye][idx], src, shiftPx, eye);
+        // [MEVR] research/86 9.12: the power VFX drawn into a world eye, with the pose and FOV it is submitted with (as ME2's)
+        if (copied && mevrEffects && tag != nullptr)
+        {
+            const float mevrPose[7] = { tag->pose.position.x, tag->pose.position.y, tag->pose.position.z,
+                                        tag->pose.orientation.x, tag->pose.orientation.y, tag->pose.orientation.z, tag->pose.orientation.w };
+            const float mevrFov[4] = { tag->fov.angleLeft, tag->fov.angleRight, tag->fov.angleUp, tag->fov.angleDown };
+            ::MevrSeams::EyeEffects(g_ctx, eye, g_aerImages[eye][idx], mevrPose, mevrFov);
+        }
     }
     if (copied) ::MevrSeams::OnEyeCopied(eye, g_aerImages[eye][idx], idx, 0, 0); // [MEVR] only successful copies are reported
     XrSwapchainImageReleaseInfo ri = {}; ri.type = XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO_VALUE;
@@ -2345,8 +2354,9 @@ void RunFrame() noexcept
             if (!mevrHoldWorldUi) {
                 // [MEVR] research/85: a remote shot on the 3D screen at half the game's rate (held copies; plugin/FootageHold)
                 ::MevrSeams::FootageSources(g_ctx, &leftSrc, &rightSrc, capSeq, mevrScreenNow);
-                CopyTextureToEyeFullFrame(swap ? 1 : 0, leftSrc,  +convPx, &uploadTag[swap ? 1 : 0]);
-                CopyTextureToEyeFullFrame(swap ? 0 : 1, rightSrc, -convPx, &uploadTag[swap ? 0 : 1]);
+                const bool mevrEffects = !mevrScreenNow && !sfrLockedCine;   // [MEVR] research/86 9.12: not the 3D or a head-locked screen
+                CopyTextureToEyeFullFrame(swap ? 1 : 0, leftSrc,  +convPx, &uploadTag[swap ? 1 : 0], mevrEffects);
+                CopyTextureToEyeFullFrame(swap ? 0 : 1, rightSrc, -convPx, &uploadTag[swap ? 0 : 1], mevrEffects);
             }
 
             // [MEVR] Actual pass-zero/pass-one images on the shared stereo cinema screen.

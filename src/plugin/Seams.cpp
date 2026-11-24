@@ -139,6 +139,16 @@ void EyeEffects(ID3D11DeviceContext* context, int eye, ID3D11Texture2D* image, c
     }
 }
 
+// Whether the power VFX may draw this frame (plugin/Vfx): LE1 then holds its pair's eyes for EyeEffects at the submit.
+bool EyeEffectsWanted() noexcept {
+    try {
+        mevr::host::vfx::Prepare();
+        return mevr::host::vfx::WantsDepth();
+    } catch (...) {
+        return false;
+    }
+}
+
 // The dash's sweep of the view (plugin/Vfx).
 void ViewMoveOffset(bool replay, const float camera[3], float out[3]) noexcept {
     if (out == nullptr) {

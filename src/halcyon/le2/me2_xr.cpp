@@ -1195,7 +1195,8 @@ bool EnsureAerHistory(ID3D11Texture2D* src) noexcept
 // shiftPx > 0 moves the copied image content toward +x (right), < 0 toward - x (left); 0 = plain full copy
 // (byte-identical to the old behaviour, so every non-convergence caller is unchanged). Used by the SFR
 // submit to apply convergence AFTER compositing - see [SFRCONV DECOUPLE] in calcview_hook.cpp.
-bool CopyTextureToEyeFullFrame(int eye, ID3D11Texture2D* src, int shiftPx = 0, EyeContentTag const* tag = nullptr) noexcept
+bool CopyTextureToEyeFullFrame(int eye, ID3D11Texture2D* src, int shiftPx = 0, EyeContentTag const* tag = nullptr,
+                               bool mevrEffects = false) noexcept   // [MEVR] research/86 9.12: a head-tracked world eye
 {
     if (eye < 0 || eye > 1 || src == nullptr || g_aerSwap[eye] == nullptr || !g_eyeOwnership[eye].MayAcquire()) return false;
 #if defined(MEVR_ASI)
@@ -1221,7 +1222,7 @@ bool CopyTextureToEyeFullFrame(int eye, ID3D11Texture2D* src, int shiftPx = 0, E
         // never permission to issue an incompatible raw copy or report a filled eye.
         copied = ::MevrSeams::CopyIntoImage(g_ctx, dst, src, shiftPx, eye);
         // [MEVR] research/86 section 9.7: the power VFX drawn into a world eye, with the pose and FOV it is submitted with
-        if (copied && tag != nullptr)
+        if (copied && mevrEffects && tag != nullptr)
         {
             const float mevrPose[7] = { tag->pose.position.x, tag->pose.position.y, tag->pose.position.z,
                                         tag->pose.orientation.x, tag->pose.orientation.y, tag->pose.orientation.z, tag->pose.orientation.w };
@@ -2453,8 +2454,9 @@ void RunFrame() noexcept
                 // from every second new capture; plugin/FootageHold).
                 ::MevrSeams::FootageSources(g_ctx, &leftSrc, &rightSrc, capSeq, mevrScreenNow);
 #endif
-                CopyTextureToEyeFullFrame(swap ? 1 : 0, leftSrc,  +convPx, &uploadTag[swap ? 1 : 0]);
-                CopyTextureToEyeFullFrame(swap ? 0 : 1, rightSrc, -convPx, &uploadTag[swap ? 0 : 1]);
+                const bool mevrEffects = !mevrScreenNow && !sfrLockedCine;   // [MEVR] research/86 9.12: not the 3D or a head-locked screen
+                CopyTextureToEyeFullFrame(swap ? 1 : 0, leftSrc,  +convPx, &uploadTag[swap ? 1 : 0], mevrEffects);
+                CopyTextureToEyeFullFrame(swap ? 0 : 1, rightSrc, -convPx, &uploadTag[swap ? 0 : 1], mevrEffects);
                 {
                     static float s_lastLoggedConv = -999.0f;
                     if (conv != s_lastLoggedConv)   // log only when the slider actually changes

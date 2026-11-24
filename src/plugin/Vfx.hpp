@@ -14,7 +14,7 @@ struct HandEvent;
 
 // The power VFX in the game (research/86 section 9.7, docs/trilogy-plan.md T59): the host's side of the dash kit. The mod sends
 // the running dash each game tick (HostServices v45 setVfx, core/vr/VfxDash's DashEvent); right after a world eye's colour went
-// into its swapchain image (MevrSeams::EyeEffects, ME2's renderer so far) the kit is evaluated for that moment and drawn into the
+// into its swapchain image (MevrSeams::EyeEffects, every game's renderer) the kit is evaluated for that moment and drawn into the
 // image by plugin/VfxDraw, as the eye sees it with the pose and FOV the image is submitted with: the scene's picture copied out
 // of the image, the effect, its bloom, its distortion and its light on the room composited back. Occlusion and the light on the
 // room need the eye's depth: the per-eye depth capture's world depth (plugin/DepthCapture.hpp), copied while a dash runs (the
@@ -40,6 +40,9 @@ void ViewMove(bool replay, float const camera[3], float out[3]);
 
 // [Vfx] on (read once). Any thread.
 bool Enabled();
+// Render thread, each stereo frame of a renderer that calls DrawEye only while an effect runs (LE1's, through
+// MevrSeams::EyeEffectsWanted): reads the settings and starts the shaders' compile once, as DrawEye's first call does.
+void Prepare();
 // The VFX want the eyes' depth captured now: on, and a dash fresh (sent in the last half second). Any thread.
 bool WantsDepth();
 

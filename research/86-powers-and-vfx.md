@@ -820,3 +820,50 @@ options went to them (a dash, a biotic blink, the instant snap); they chose the 
    (`DashEvent::running`, 0 while the game is paused or a test moment is held: nothing runs on), and the wait counts the dash's own
    clock (`HoldInput::clock`; `TestMove`'s pause case: 3 s paused at the sweep's end, the view stays at B, no step after).
    `vfx: move:` traces the hold frame by frame for each dash (240 lines at most, a pause's repeats left out).
+
+### 9.12 The renderer in ME1's and ME3's eyes (2026-11-23)
+
+Every renderer now calls `MevrSeams::EyeEffects` for its head-tracked world eyes, with the pose and FOV each eye image is
+submitted with; never for the 3D cinema screen, a head-locked cinematic (Halcyon's VR cine with head tracking off), the flat
+panel or a menu. The kit, `plugin/Vfx` and `plugin/VfxDraw` are unchanged.
+
+1. **ME3** (`src/halcyon/le3/me2_xr.cpp`, as ME2's): `CopyTextureToEyeFullFrame` calls the seam right after `CopyIntoImage`,
+   with its tag's pose and FOV, when its new argument `mevrEffects` is set. Only the Stereo 2 pair's two copies set it:
+   `!mevrScreenNow && !sfrLockedCine`. The AER paths and the flat panel pass nothing.
+   - ME2's call (`src/halcyon/le2/me2_xr.cpp`) now has the same argument and the same rule. Before, any copy with a tag drew
+     the effect, the 3D screen's eye images included (a dash during a cutscene can't happen; a test dash could).
+2. **ME1** (`src/halcyon/le1/xr_session.cpp`): its eyes are filled before the pose they are declared with is known. The copy
+   (`CopyStereoPassCaptureToEyes`) runs early in `RunFrame`; the pose tag (the delayed rendered-at pose, the frozen tag of a held
+   pair) is chosen about 600 lines later, just before the projection views are built, and its history and lane latch are
+   statics of that block, so it can't be worked out twice. So:
+   - `MevrSeams::EyeEffectsWanted()` (new, `plugin/Seams.cpp`: `vfx::Prepare()` then `vfx::WantsDepth()`: on, and a dash or
+     the biotic hand fresh) is asked on each Stereo 2 frame that isn't the 3D screen or a head-locked cine.
+   - While it says yes, the pair's two images stay acquired after their fill (`MevrReleaseEyeImage` in the raw copy and the blit,
+     `g_mevrEffectsHold`).
+   - After the projection views' loop, `MevrEyeEffectsSubmit` draws the effect into each held image with its view's declared
+     pose and its FOV before the runtime's crop (the image's whole window: the crop only narrows the rect), then releases it.
+     The release still comes before xrEndFrame and before anything reads the images: the test loop's snapshot and the scope's
+     copy, which tap the release, see the effect.
+   - Every other frame releases at once, as upstream: players without a dash run exactly upstream's order.
+   - `vfx::Prepare()` (new in `plugin/Vfx`: the settings and the shaders' compile, once) because ME1 calls `DrawEye` only while a
+     dash runs; without it the first dash of a session would draw nothing until the compile (about 0.4 s) finished.
+   - ME1 has no eye depth for it (`capture::OffersPeek` false): the effect is drawn over everything and lights nothing.
+3. **The mods** already sent the dash on every game: `game/PowerVfx` is built for all three, HostServices v45 `setVfx` is
+   served by all three hosts, and `mevr vfx` is in each game's console. Only ME2 feeds a real cast; ME3's view hook doesn't call
+   `ViewMoveOffset`, so a running test dash on ME3 isn't swept.
+
+**Seen on the fake headset** (`mevr vfx dash 8 at 0.6 <holdS>`, then `at 1.3`, each with `tools/snapshot.ps1 -Delay`):
+- ME3 (`prep.ps1 -Game LE3 -RendererPreview`, `John_12_Vanguard_021024_46e6e39\Save_0031.pcsav`, the Normandy's corridor):
+  at 0.6 s the body of light lunging down the corridor with the stream and the floor's grating bent under it, in both eyes, a
+  consistent pair; at 1.3 s the burst over the CIC's table, its shock front bending the picture; nothing after the dash.
+  394-606 eye draws every 10 s while held (the game at 15-42 fps), 0.08-0.36 ms of the render thread an eye (the first draw 87
+  ms: the renderer's resources), no eye depth (the depth taps hook at attach only with `[Vfx] dash = 1`). Snapshots `2026-11-23_17-02-33-882`,
+  `17-03-00-238`, `17-03-25-769` (none) in `%LOCALAPPDATA%\MEVR\snapshots`.
+- ME1 (`tools/fake-headset-session.ps1`, the development build from build-trilogy, session
+  `2026-11-23_17-06-42-vfx-seams-le1`): the shaders compiled at the first Stereo 2 frame (427 ms, on the worker), the same
+  body and stream in both eyes at 0.6 s, the burst at 1.3 s; 414 eye draws in the 6 s held dash, the first 36 ms, the rest
+  0.86 ms of the render thread on average. The snapshots (taken at the release) show it: `2026-11-23_17-08-58-559`, `17-09-15-668`,
+  `17-09-26-728` (none).
+
+**Not yet:** ME3's Charge feed (`SFXPowerCustomAction_BioticCharge`) and its view's sweep; ME1's power-wheel feed and its depth
+(the one-Draw capture); the effect's frame cost in the GPU; the headset.

@@ -71,6 +71,11 @@ std::atomic_bool g_flatCineCopyActive{false};
 // read at tag time. A held (stale) pair means the pixels did not move; the tag must not either.
 bool g_sfrPairFreshThisFrame = false;
 bool g_mevrScreenThisFrame = false;   // [MEVR] research/85: the 3D cinema screen shows this present (the footage hold)
+// [MEVR] research/86 section 9.12: while a power effect runs (MevrSeams::EyeEffectsWanted) the Stereo 2 pair's two images stay
+// acquired after their fill, until the submit knows the pose and FOV they are declared with (the pose tag is chosen after the
+// copies); MevrEyeEffectsSubmit then draws the effect into them (MevrSeams::EyeEffects) and releases them. Otherwise as upstream.
+bool g_mevrEffectsHold = false;                // set around the pair's two copies
+ID3D11Texture2D* g_mevrEffectsImage[2] = {};   // that eye's filled image, still acquired
 // [CAPTUREPOSE] Arm metadata carried by the exact captured pair selected for this submit. Unlike
 // RenderHook::GetPairArmSeq(), this cannot race ahead to a later render after the pixels were copied.
 uint64_t g_sfrPairArmThisFrame = 0;
@@ -1112,6 +1117,42 @@ float AtlasColorScale() noexcept
 }
 // ---- end [MEVR] HDR helpers ------------------------------------------------------------------------
 
+// [MEVR] research/86 section 9.12: an eye image's release after its fill, or (`filled`, during the pair's hold) kept acquired
+// for the power effect at the submit.
+void MevrReleaseEyeImage(int eye, ID3D11Texture2D* filled) noexcept
+{
+    if (g_mevrEffectsHold && filled != nullptr && g_mevrEffectsImage[eye] == nullptr)
+    {
+        g_mevrEffectsImage[eye] = filled;
+        return;
+    }
+    XrSwapchainImageReleaseInfo ri = {};
+    ri.type = XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO_VALUE;
+    g_fn.releaseSwapchainImage(g_eyes[eye].swapchain, &ri);
+}
+// [MEVR] research/86 section 9.12: the held eyes, the effect drawn into each as the view it is declared with sees it (`views`
+// null: none; `fov` the image's whole window), then released.
+void MevrEyeEffectsSubmit(const XrCompositionLayerProjectionView* views, const XrFovf* fov) noexcept
+{
+    for (int e = 0; e < 2; ++e)
+    {
+        ID3D11Texture2D* const image = g_mevrEffectsImage[e];
+        if (image == nullptr) continue;
+        g_mevrEffectsImage[e] = nullptr;
+        if (views != nullptr && fov != nullptr)
+        {
+            const XrPosef& p = views[e].pose;
+            const float pose[7] = {p.position.x, p.position.y, p.position.z,
+                                   p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w};
+            const float window[4] = {fov[e].angleLeft, fov[e].angleRight, fov[e].angleUp, fov[e].angleDown};
+            MevrSeams::EyeEffects(g_context, e, image, pose, window);
+        }
+        XrSwapchainImageReleaseInfo ri = {};
+        ri.type = XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO_VALUE;
+        if (g_eyes[e].swapchain != nullptr) g_fn.releaseSwapchainImage(g_eyes[e].swapchain, &ri);
+    }
+}
+
 bool CopyTextureToEyeFullFrame(int eye, ID3D11Texture2D* src, float sourceX = 0.0f) noexcept
 {
     if (eye < 0 || eye > 1 || g_eyes[eye].swapchain == nullptr || g_context == nullptr || src == nullptr) return false;
@@ -1157,9 +1198,7 @@ bool CopyTextureToEyeFullFrame(int eye, ID3D11Texture2D* src, float sourceX = 0.
         g_context->CopyResource(g_eyes[eye].images[index], src);
         copied = true;
     }
-    XrSwapchainImageReleaseInfo ri = {};
-    ri.type = XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO_VALUE;
-    g_fn.releaseSwapchainImage(g_eyes[eye].swapchain, &ri);
+    MevrReleaseEyeImage(eye, copied ? g_eyes[eye].images[index] : nullptr);   // [MEVR] research/86 9.12: or held for an effect
     return copied;
 }
 
@@ -1789,9 +1828,7 @@ bool BlitTextureToEyeWithFill(int eye, ID3D11Texture2D* src, float sourceVScale,
         drew = true;
     }
 
-    XrSwapchainImageReleaseInfo ri = {};
-    ri.type = XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO_VALUE;
-    g_fn.releaseSwapchainImage(g_eyes[eye].swapchain, &ri);
+    MevrReleaseEyeImage(eye, drew ? g_eyes[eye].images[index] : nullptr);   // [MEVR] research/86 9.12: or held for an effect
     return drew;
 }
 
@@ -2335,7 +2372,7 @@ void CopyGameFrameToEye(int eye, ID3D11Texture2D* backBuffer) noexcept
     CopyTextureToEye(eye, backBuffer);
 }
 
-bool CopyStereoPassCaptureToEyes() noexcept
+bool CopyStereoPassCaptureToEyes(bool mevrEffects = false) noexcept   // [MEVR] research/86 9.12: hold the pair for an effect
 {
     ID3D11Texture2D* left = nullptr;
     ID3D11Texture2D* right = nullptr;
@@ -2433,6 +2470,8 @@ bool CopyStereoPassCaptureToEyes() noexcept
         ID3D11Texture2D* mevrRight = right;
         MevrSeams::FootageSources(g_context, &mevrLeft, &mevrRight, pairCount, g_mevrScreenThisFrame);
         ID3D11Texture2D* src0 = mevrLeft;
+        MevrEyeEffectsSubmit(nullptr, nullptr);   // [MEVR] research/86 9.12: nothing held from before; this pair's two held while
+        g_mevrEffectsHold = mevrEffects;          // an effect runs, for MevrEyeEffectsSubmit at the submit
         if (sfrRelief)
         {
             ID3D11Texture2D* warped = MELEVR::D3DCapture::RenderReliefFull(mevrLeft, eyeForPass0 == 0 ? 1.0f : -1.0f);
@@ -2446,6 +2485,7 @@ bool CopyStereoPassCaptureToEyes() noexcept
             if (warped != nullptr) src1 = warped;
         }
         CopyTextureToEyeFullFrame(eyeForPass1, src1, +convHalfU);   // pass1 = right-signed conv (ME2 pass-fixed)
+        g_mevrEffectsHold = false;   // [MEVR]
     }
     --s_holdFramesRemaining;
 
@@ -5118,7 +5158,8 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
                 CopyTextureToEyeFullFrame(1, right != nullptr ? right : backBuffer); // right = depth-synthesized
                 submitted = true;
             }
-            else if (sfr2Active && CopyStereoPassCaptureToEyes())
+            else if (sfr2Active && CopyStereoPassCaptureToEyes(!mevrCineScreen && !(vrCineActive && !cfg.cineHeadTracking) &&
+                                                               MevrSeams::EyeEffectsWanted()))   // [MEVR] research/86 9.12
             {
                 // Stereo 2 (SFR): pass0 -> left eye, pass1 -> right eye. Only in mode 4, so plain Mono
                 // can never pick up a stale captured pair.
@@ -5673,6 +5714,7 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
     }
 
     XrCompositionLayerProjectionView projViews[2] = {};
+    XrFovf mevrEffectsFov[2] = {};   // [MEVR] research/86 9.12: each eye image's whole window as declared, before the crop below
     const uint64_t viewFillLog = ++g_viewFillLogCounter;
     // [MEVR] life-size stereo: the render record the eyes' images come from (the submitted pair's, or for a
     // live-mono fallback the newest latch).
@@ -5744,6 +5786,7 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
         const XrFovf hmdEyeFov = headValid ? g_subViews[e].fov : viewFov;
         projViews[e].pose = viewPose;
         projViews[e].fov = viewFov;
+        mevrEffectsFov[e] = viewFov;   // [MEVR]
         // Stage-1: if the sharp stereo path filled g_stereoEyes this frame, submit THOSE (half-size, 1:1 = sharp);
         // otherwise (AER / DIBR / mono / fallback) submit g_eyes exactly as before -> those modes are untouched.
         const bool useStereoSw = usedSharpStereo && g_stereoEyes[e].swapchain != nullptr;
@@ -5818,6 +5861,9 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
                     std::to_string(projViews[e].subImage.imageRect.offset.y));
         }
     }
+    // [MEVR] research/86 section 9.12: the eyes held for a power effect get it as the pose and FOV they are declared with see it
+    // (the whole image's window: the runtime's crop above only narrows the rect), then their release, before anything reads them
+    MevrEyeEffectsSubmit(projViews, mevrEffectsFov);
 
     // [MEVR] Reuse only a world projection belonging to these swapchains; a recreated session must earn one again.
     static XrCompositionLayerProjectionView mevrCleanViews[2] = {};

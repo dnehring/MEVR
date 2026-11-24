@@ -346,6 +346,13 @@ bool WantsDepth() {
     return gSettings.on && NowMs() < gWantDepthUntilMs.load();
 }
 
+void Prepare() {
+    LoadSettings();
+    if (gSettings.on) {
+        StartCompile();  // once (LE1 calls DrawEye only while a dash runs: research/86 section 9.12)
+    }
+}
+
 void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* image, XrPosef const& pose, XrFovf const& fov) {
     if (context == nullptr || image == nullptr) {
         return;

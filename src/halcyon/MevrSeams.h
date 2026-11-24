@@ -422,9 +422,14 @@ void FirstEyeColourCaptured(ID3D11DeviceContext* context, std::uint64_t sequence
 // Present thread, right after a world eye's colour went into its swapchain image (before the image is released): the power
 // VFX drawn into it, as the eye sees them with the pose and FOV the image is submitted with (`pose`: position x, y, z then
 // orientation x, y, z, w; `fov`: left, right, up, down in radians; the projection layer's space). Only for the head-tracked
-// stereo pair's eyes (not the flat panel, the cinema screen or a menu). Returns at once while no effect runs. Called by LE2's
-// renderer; not by LE1 or LE3 yet.
+// stereo pair's eyes (not the flat panel, the cinema screen or a menu). Returns at once while no effect runs. Called by every
+// renderer: LE2's and LE3's after each eye's copy, LE1's at its submit for the eyes EyeEffectsWanted held (research/86 9.12).
 void EyeEffects(ID3D11DeviceContext* context, int eye, ID3D11Texture2D* image, const float pose[7], const float fov[4]) noexcept;
+// Present thread, each Stereo 2 frame of a renderer that fills its eyes before it knows the pose they are declared with (LE1's:
+// its pose tag is chosen after the copies): whether a power effect may draw (on, and a dash or the biotic hand fresh), so the pair's two
+// images stay acquired until the submit has their pose and FOV for EyeEffects. Its first call reads the settings and starts the
+// shaders' compile (as EyeEffects' first call does). A few atomic reads while no effect runs.
+bool EyeEffectsWanted() noexcept;
 
 // Game thread, the view hook's eye translation (next to FloorViewTranslation): the player's move through a power that carries
 // them (Biotic Charge's dash; research/86 section 9.11): `out` the offset in world units to add to the game's camera at `camera`

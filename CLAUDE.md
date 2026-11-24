@@ -1780,9 +1780,11 @@ switching frameworks.
   what the player casts, host-led, a modern blend true to Mass Effect, the owner's Jupiter's Stone work as MIT): the first kit is
   Biotic Charge's dash, `core/vr/VfxDash` (stateless: a frame is a function of the time and the dash; unit-tested),
   `plugin/VfxDraw` (D3D11: an RGBA16F effect buffer, an RG16F distortion buffer, a five-level bloom, the effect's light on the room
-  from the eye's depth, a composite that never passes white), offline `mevr-vfx-preview <folder> [--distort uv] [--bloom k]`. In ME2's
-  eyes through `plugin/Vfx` at the seam `MevrSeams::EyeEffects` (after each stereo eye's copy, with the pose and FOV it's submitted
-  with; its own device context state; shaders compiled on a worker), fed by `game/PowerVfx` (HostServices v45 `setVfx`, the charge
+  from the eye's depth, a composite that never passes white), offline `mevr-vfx-preview <folder> [--distort uv] [--bloom k]`. In every
+  game's eyes through `plugin/Vfx` at the seam `MevrSeams::EyeEffects` (ME2's and ME3's after each head-tracked stereo eye's copy;
+  ME1's at its submit, its Stereo 2 pair kept acquired while `EyeEffectsWanted`, since its pose tag is chosen after the copies:
+  research/86 section 9.12; never the 3D or a head-locked screen; with the pose and FOV the eye is submitted with; its own device
+  context state; shaders compiled on a worker), fed by `game/PowerVfx` (HostServices v45 `setVfx`, the charge
   script seen through `BioPowerScript.StartPhase`, its clock the caster's: the world's `TimeSeconds` times its `CustomTimeDilation`;
   `[Vfx] dash = 0` by default until the headset check, `mevr vfx feed on|off` live). `mevr vfx dash <m> [at <game s> [holdS]]
   [stay]` tests it without the power (the pawn moved to B at TeleportDelay unless held or `stay`); `[Vfx] on`, `bloom`, `distortUv`,
