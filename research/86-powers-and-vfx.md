@@ -1152,3 +1152,45 @@ moved. The dash stays off (`[Vfx] dash = 0`).
   0.55 s (research/55 measured the game's release at about 0.58 s) [verify in play].
 
 **Not yet:** the headset; ME1's release timing without freezes; ME3's second projectile; the flashes kit.
+
+### 10.9 Seeking and curving round cover: what the games do (2026-11-24, before a design)
+
+The owner, 2026-11-24: "I know in mass effect the bolt may be allowed to fire at nothing, I'm curious if we can improve that
+behavior so that it can auto lock on a target/heat seeking missile. In mass effect Andromeda the bolt may curve around
+obstacles to strike the enemy if they're behind cover." What is there now, read from the games' scripts (the player's own game
+files, decompiled locally, not kept here) and our code:
+
+1. **ME2** (`SFXGameContent_Powers.SFXProjectile_Power_Seeking` / `_SuperSeeking`, in `BioP_Char`): the projectile seeks only
+   when the cast carries a target (`TargetActor`) its `CanLockOn` admits (a hostile `BioPawn`, or a combat-targetable `KActor`:
+   no line-of-sight test). It then flies a circular arc onto the target's aim node: `AcquireTarget` sets `InterpRate` from the
+   chord's arc length, and `Tick` slerps from `StartRotation` to the target's direction by `InterpRate * TimeAlive`. The Super
+   version's `InitializeRotation` starts it at the camera's rotation plus twice the camera's offset from the target's direction,
+   so aiming to one side of an enemy sends the projectile out further that side and back onto it: ME2's own "curve round cover",
+   a player's skill, not a path search. The camera is `PlayerCamera.CameraCache.POV` (the projectile's `CameraLocation` /
+   `CameraRotation`, used when zero). With no target it flies straight.
+2. **ME3** (`SFXGameContent.SFXProjectile_PowerCustomAction_Seeking` / `_SuperSeeking`, in each power's package): the same idea.
+   `CanLockOn` admits hostiles, `SFXPlaceable`s and combat-targetable `KActor`s (no sight test); `InitializeRotation` offsets the
+   start from the camera's rotation away from the target (scaled by distance: `OffsetAimMinDistance`/`OffsetAimMaxDistance`,
+   capped at `MaxAngleOffset`, less downward: `DownwardPitchScale*`), and `TickAimRotation` bends onto the target harder as it
+   nears (`ApexDist`, `CornerStrength`, `InterpRate`, `UpperBound`). An evade (`PawnEvadedPower`) drops the target. No target:
+   straight.
+3. **Neither game looks for a clear path.** The arc is fixed by the start; one that meets the cover bursts on it.
+4. **ME1** flies nothing: the power lands on its target at the game's release. Whether ME1 lets a power land on an enemy it
+   can't see is [verify].
+5. **Ours** (`game/PowerWheel`, `[PowerWheel] lock*`): the push refuses a target power (Throw, Lift, Warp; the sequels' Throw,
+   Pull, Warp, Slam, Reave, Stasis) with nothing locked ("needs a locked enemy"), and so do the biotics gestures. The lock takes
+   a hostile within 9 degrees of the left hand's ray (kept to 16), or with `autoLock` the best within 30 degrees of the hand or
+   20 of the gaze, only in sight from the hand (`Actor.FastTrace`), and lets go after 0.35 s hidden (`lockGraceS`). So a bolt
+   never flies at nothing in VR, and never at an enemy wholly behind cover. The sequels' casts pass the lock's target, so their
+   projectiles seek; their curve's start comes from the game's camera (in VR the head's view), not the hand.
+
+What can be built on it, for the owner to choose (asked 2026-11-24):
+- **Seeking at the push:** with nothing locked, the push takes the best enemy in a cone round the push's direction (seen or
+  not) instead of refusing; with nobody there it flies straight and bursts where it lands.
+- **The curve:** (a) automatic, Andromeda's way: at the push, arcs to the left, right and over are traced against the level
+  (`Actor.Trace`) from the palm to the target and the gentlest clear one is flown, by our bolt and, on the sequels, by the
+  game's projectile (its start rotation set so its own arc is that one, or moved along ours); (b) the hand shapes it: the games'
+  own rule fed from the hand's push instead of the camera (the projectile's `CameraLocation`/`CameraRotation` set before
+  `InitializeRotation`); (c) both: the push's side picks the side, the automatic search when that arc is blocked.
+- **Locks through cover:** a locked enemy that ducks behind cover stays locked for a few seconds, so the curve has somewhere
+  to go.
