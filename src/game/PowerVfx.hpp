@@ -52,7 +52,7 @@ struct Link {
 // drawn left palm (else the left controller's grip, else `from`), the target (the locked actor's centre while it lives, else the
 // point), and on the sequels the game's own projectile once seen (its end is the hit; until then the charge holds in the palm).
 // ME1 flies nothing of the game's: ours leaves the palm at once and arrives as the game releases the power (its learned delay,
-// corrected by NoteRelease). [Vfx] bolt (0 by default until the headset check). Game thread.
+// corrected by NoteRelease). [Vfx] bolt (1 by default since 2026-11-24). Game thread.
 struct BoltCast {
     char const* power = "";          // the power's shown name (core/vr/PowerWheel's table)
     ue3::Object* target = nullptr;   // the locked actor, or null (a place)

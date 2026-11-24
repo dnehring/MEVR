@@ -7,6 +7,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Biotics you see leave your hand (all three games).** When you cast Throw, Pull or Warp (and Lift, Lash, Flare or
+  Singularity), a bolt of biotic light gathers in your left palm and flies to the target, each power in its own colours; Pull's
+  and Lift's ribbon stays on the target while it floats. On Mass Effect 2 the game's own projectile now starts from your left hand,
+  not from Shepard's body. `[Vfx] bolt = 0` turns it off.
 - **A streamer desktop for recording and streaming (all three games).** Display > Streamer desktop turns the game's window on your PC
   into a steady 16:9 picture of what you see in the headset, as wide as your headset's field of view (or 100, 90 or 85 degrees),
   with your hands, the gun, the HUD, the omni-tool's screens and the other things around you in VR drawn where you see them,

@@ -1040,8 +1040,9 @@ and 0.15 m down (the audit's replayed hand).
 
 ### 10.7 The bolt in the games (2026-11-24)
 
-The bolt is wired into the three hosts and the three mods. **`[Vfx] bolt = 0` by default** until the headset check (as the
-dash); `mevr vfx bolt feed on` turns it on live.
+The bolt is wired into the three hosts and the three mods. **`[Vfx] bolt = 1` by default since 2026-11-24** (the owner: "Turn it
+on by default"; it was 0 until then, as the dash still is); `mevr vfx bolt feed off` turns it off live. Section 10.8 says what the
+default changed.
 
 **What was built:**
 1. **One pass for every effect's colours.** `vfx::Frame` carries up to three palettes of its own (`Frame::palettes`,
@@ -1105,10 +1106,49 @@ dash); `mevr vfx bolt feed on` turns it on live.
     moments may be why), so the arrival kept the default 0.55 s **[verify]** against a run without freezes.
 
 **The first draw of a session costs 18-19 ms** of the render thread (the renderer's resources made on first use; later draws
-0.2-2 ms). It is the same for the dash; warming it at the first stereo frame is a follow-up.
+0.2-2 ms). It is the same for the dash. Since section 10.8 the renderer warms up once, at load, and the first cast pays nothing.
 
 **Not yet:**
 - The headset.
-- ME3 with the eye's depth (a run prepared with the depth taps: `prep.ps1` has no switch for `[Vfx] bolt` yet).
+- ~~ME3 with the eye's depth~~: seen with the default on (section 10.8).
 - ME3's second projectile of a Double Throw or Pull (`SFXPowerCustomAction_MultiProjectile.ReleaseSecondProjectile`) as a second bolt.
 - The flashes kit (ME1's framebuffer effect off, ME3's blowouts capped near the eyes).
+
+### 10.8 On by default (2026-11-24)
+
+The owner, after section 10.7: "Turn it on by default". So `[Vfx] bolt` is 1 by default: `game/PowerVfx`'s `LoadSettings`, and
+`plugin/RenderLevers`, which reads the same key at attach. No settings file had the key (nothing ever wrote it), so nothing is
+moved. The dash stays off (`[Vfx] dash = 0`).
+
+**What the default changes:**
+1. **The sequels' depth taps are hooked at attach for every player** (`plugin/RenderLevers`: `[Vfx] on` and `bolt = 1`): the
+   foreground pass and the scene render's finish, on ME2 and ME3. They copy only while a bolt or a dash is fresh. ME3 had never
+   run with them hooked (lane DEP5 built them, not run); it has now (below).
+2. **The renderer warms up once** (`plugin/Vfx`: `WarmFrame`, `gWarmed`). The first draw of a session made the renderer's
+   resources and paid the driver's first use of each shader at the player's first cast (18-19 ms of the render thread, section
+   10.7). Now, as soon as the shaders are compiled (a worker starts them at the first stereo frame), the next eye with nothing
+   to show is drawn once with an invisible frame: one sprite and one ribbon 2 m behind the eye, no depth, nothing lit. With no
+   effect the composite gives the eye its own picture back (`saturate(scene)`). The dash's arrowhead and wave shaders aren't
+   warmed (the dash is off). Log `vfx: the renderer warmed up on eye N (WxH: X ms of the render thread, once, ...)`.
+
+**Seen on the fake headset, nothing switched on by hand:**
+- **ME3** (session `20261124-112300-715-LE3-boltdefault3`, the Adept's save, casts at the floor 6 m ahead): the taps hooked at
+  attach (`render levers: the depth layer's taps are hooked on LE3`); the renderer warmed in 24.4 ms while the save loaded; the
+  first bolt drew in 0.25 ms; 424 of the 426 eye draws in its 10 s window had the eye's depth, the first ME3 bolts with it (the
+  comet in flight at 0.32 s). The projectile was seen 0.26 s after the
+  cast and went off at 0.42 s.
+- **ME2** (session `20261124-112838-642-LE2-boltdefault2`, Save 4 with the Adept combination, drones 10 m ahead): warmed in
+  18.4 ms; the first bolt drew in 0.27 ms, with the eye's depth; the projectile moved 0.49 m to the left palm when seen at 0.29 s
+  and went off at 0.71 s. This launch's "VR session ready" line never reached Halcyon's log although frames ran
+  (`testloop.status` `framesRunning`), while the mod's line from the same call (`OnSessionCreated`, just before it) is in the
+  mod's log: a write lost while the file was busy, most likely [verify if it recurs]. `launch.ps1` then stops waiting for the
+  marker; the run was continued by hand on the same launch.
+- **ME1** (sessions `2026-11-24_11-36-59-le1-bolt-default` and `2026-11-24_11-41-44-le1-bolt-warm`, UNC20 with the biotics
+  as bonus talents): ME1 calls `DrawEye` only while an effect is wanted (section 9.12), so the first try warmed up only after
+  the first bolt, which still took 18.2 ms. Now `MevrSeams::EyeEffectsWanted` also answers yes while the warm-up waits
+  (`vfx::WarmPending`: on, the shaders compiled, not warmed yet), which hands it that one frame: warmed in 19.5 ms during the
+  load, the first bolt then 0.10 ms. Throw and Lift flew from the palm to the target, under ME1's own pink framebuffer effect
+  (the flashes kit's). `BioPawn.ReleasePower` was again not seen during the audit's casts, so they arrived at the default
+  0.55 s (research/55 measured the game's release at about 0.58 s) [verify in play].
+
+**Not yet:** the headset; ME1's release timing without freezes; ME3's second projectile; the flashes kit.

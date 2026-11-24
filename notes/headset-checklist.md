@@ -207,11 +207,12 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   above your head, held (Unity). Do they cast when you mean them and never by accident (a hand resting on the chest,
   reaching for the foregrip)? Tech powers (and Shield Boost, Unity, Immunity, Adrenaline Burst) show the omni-tool gauntlet on
   your left forearm while aimed or gestured: does the game also show one on the gun hand? (research/55 section 10)
-- [ ] Cast Throw at an enemy (or Warp, Lift or Stasis where enemies in the level use them): a translucent blue biotic hand
-  flies from your left hand and lands as the game's hit does. Is it the right size and brightness at your hand, and facing
-  the right way? Where no enemy uses the power (Singularity, tech powers) the bolt is the power's own charge or omni-tool
-  effect instead: does that read as the power? Cast with your gun out in the right hand too: the left hand alone must cast,
-  and the right arm stays on the gun. (research/55 section 9, a prototype built 2026-11-05)
+- [ ] **The power VFX's bolt, every game, on by default since 2026-11-24** (research/86 sections 10.7-10.8): cast Throw, Pull
+  (or Lift) and Warp at an enemy with your left hand. A charge gathers in your palm and a bolt flies to the target in that
+  power's colours; Pull's and Lift's ribbon stays on the target while it floats. Is it the right size and brightness at your
+  hand and at 10 m? Does it leave your palm (on ME2 the game's own projectile now starts there too)? Does it hide behind walls
+  on ME2 and ME3? Any hitch at the first cast of a session? Cast with your gun out in the right hand too. (ME1's older
+  enemy-effect hand, research/55 section 9, stands down while the bolt is on.)
 - [ ] Hold the right stick click 0.3 s: the game's own power wheel opens, steers with the right stick, closes when you let
   go. A quick click does nothing; a double-click still recenters. (research/19 "Hold only")
 

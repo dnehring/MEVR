@@ -146,7 +146,7 @@ void EyeEffects(ID3D11DeviceContext* context, int eye, ID3D11Texture2D* image, c
 bool EyeEffectsWanted() noexcept {
     try {
         mevr::host::vfx::Prepare();
-        return mevr::host::vfx::WantsDepth();
+        return mevr::host::vfx::WantsDepth() || mevr::host::vfx::WarmPending();  // the warm-up's one frame (research/86 10.8)
     } catch (...) {
         return false;
     }

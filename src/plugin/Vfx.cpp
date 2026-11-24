@@ -143,6 +143,30 @@ double gWindowCpuMs = 0.0;
 std::uint64_t gWindowStartMs = 0;
 std::uint32_t gLoggedSerial = 0;
 bool gToldFormat = false, gToldNoDepth = false, gToldDepth = false;
+// The first draw of a session made the renderer's resources and paid the driver's first use of each shader: 18-19 ms of the
+// render thread at a player's first cast (research/86 section 10.7). So the renderer draws once as soon as its shaders are
+// compiled, on a frame with nothing to show, an invisible frame (one sprite and one ribbon behind the eye, nothing lit: the
+// composite gives the eye its own picture back), and logs what it cost.
+bool gWarmed = false;
+
+void WarmFrame(XrPosef const& pose, kit::Frame& frame) {
+    frame = {};
+    XrQuaternionf const q = pose.orientation;
+    // The view's +Z (behind the eye), turned into the world: 2 m back, so nothing reaches the eye's picture.
+    XrVector3f const back{2.0f * (2.0f * (q.x * q.z + q.w * q.y)), 2.0f * (2.0f * (q.y * q.z - q.w * q.x)),
+                          2.0f * (1.0f - 2.0f * (q.x * q.x + q.y * q.y))};
+    XrVector3f const at{pose.position.x + back.x, pose.position.y + back.y, pose.position.z + back.z};
+    kit::Sprite sprite;
+    sprite.pos = at;
+    sprite.size = 0.001f;
+    sprite.colour = {0.0f, 0.0f, 0.0f, 0.0f};
+    frame.sprites.push_back(sprite);
+    kit::Trail trail;
+    trail.points.fill(at);
+    trail.width = 0.001f;
+    trail.opacity = 0.0f;
+    frame.trails.push_back(trail);
+}
 std::string gLastWhy;
 
 // The colour view a shader reads and writes this image through: 8-bit images through their sRGB view (linear light in the
@@ -387,6 +411,10 @@ bool WantsDepth() {
     return gSettings.on && NowMs() < gWantDepthUntilMs.load();
 }
 
+bool WarmPending() {
+    return gSettings.on && !gWarmed && gCompile.load() == 2;
+}
+
 void Prepare() {
     LoadSettings();
     if (gSettings.on) {
@@ -428,13 +456,21 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
         boltLive[i] = gSettings.on && bolts[i].have && bolts[i].event.active != 0 && now - bolts[i].ms <= kFreshMs;
         anyBolt = anyBolt || boltLive[i];
     }
+    bool warm = false;
     if (!dashLive && !handLive && !anyBolt) {
-        return;
+        if (gWarmed || !gSettings.on || gCompile.load() != 2) {
+            return;
+        }
+        gWarmed = true;  // one try
+        warm = true;
     }
     auto const started = std::chrono::steady_clock::now();
     // One evaluation a frame: the second eye reuses the first's (both eyes see the same particles). The dash's kit, then the
     // biotic hand's added to the same frame.
-    if (!gFrameValid || gFrameSerial != event.serial || eye == 0 || now - gFrameMs > kSameFrameMs) {
+    if (warm) {
+        WarmFrame(pose, gFrame);
+        gFrameValid = false;  // the next frame with something to show evaluates afresh
+    } else if (!gFrameValid || gFrameSerial != event.serial || eye == 0 || now - gFrameMs > kSameFrameMs) {
         gFrame.palettesSet = 0;
         if (dashLive) {
             float const ahead = event.running != 0 ? static_cast<float>(now - eventMs) / 1000.0f : 0.0f;
@@ -471,7 +507,7 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
         gFrameValid = true;
     }
     dashLive = gFrameDash;
-    if (!dashLive && !gFrameHand && !gFrameBolts) {
+    if (!warm && !dashLive && !gFrameHand && !gFrameBolts) {
         return;
     }
     ComPtr<ID3D11Device> device;
@@ -505,7 +541,7 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
     inputs.timeS = static_cast<float>(static_cast<double>(now % 100000) / 1000.0);
     depth_layer::capture::Peek peek;
     float unitsPerMetre = 0.0f;
-    if (depth_layer::capture::PeekWorld(pass, GetTickCount64(), &peek) && peek.haveTerms && metric_stereo::RenderScale(&unitsPerMetre) &&
+    if (!warm && depth_layer::capture::PeekWorld(pass, GetTickCount64(), &peek) && peek.haveTerms && metric_stereo::RenderScale(&unitsPerMetre) &&
         unitsPerMetre > 0.0f) {
         vr::depth_layer::Range const range = vr::depth_layer::FromProjection(peek.terms, unitsPerMetre);
         if (range.valid && range.b != 0.0) {
@@ -517,7 +553,9 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
             inputs.depthUv[1] = peek.height > 0 ? std::min(1.0f, static_cast<float>(peek.usedHeight) / static_cast<float>(peek.height)) : 1.0f;
         }
     }
-    if (inputs.sceneDepth == nullptr && !gToldNoDepth) {
+    if (warm) {
+        // the warm-up's frame has no depth and says nothing about it
+    } else if (inputs.sceneDepth == nullptr && !gToldNoDepth) {
         gToldNoDepth = true;
         log::Info("vfx: no eye depth for the power VFX yet (the capture copies from the frame after a dash's first event; a frame "
                   "without it is drawn over everything and lights nothing)");
@@ -544,6 +582,11 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
     context1->SwapDeviceContextState(previous.Get(), nullptr);
 
     double const ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+    if (warm) {
+        log::Info("vfx: the renderer warmed up on eye {} ({}x{}: {:.1f} ms of the render thread, once, with nothing to show; the "
+                  "first effect then draws at its usual cost)", eye, desc.Width, desc.Height, ms);
+        return;
+    }
     ++gDraws;
     ++gWindowDraws;
     gWindowWithDepth += inputs.sceneDepth != nullptr ? 1 : 0;

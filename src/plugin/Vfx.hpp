@@ -51,6 +51,9 @@ bool Enabled();
 void Prepare();
 // The VFX want the eyes' depth captured now: on, and a dash, a lit hand or a bolt fresh (sent in the last half second). Any thread.
 bool WantsDepth();
+// Render thread: the renderer's one warm-up (DrawEye with nothing to show, research/86 section 10.8) waits for an eye: its shaders
+// are compiled and it hasn't drawn yet. A renderer that calls DrawEye only while an effect runs (LE1's) hands it one frame then.
+bool WarmPending();
 
 // {"on": ..., "dash": {...} or null, "draws": N, ...}
 std::string StatusJson();

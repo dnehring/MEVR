@@ -94,7 +94,7 @@ std::optional<double> WorldSeconds(ue3::Object const* actor) {
 bool gStarted = false;
 bool gWatching = false;   // the StartPhase handler is registered (the game's charge is fed)
 bool gOn = false;
-bool gBoltFeed = false;   // [Vfx] bolt (off until the headset check), or `mevr vfx bolt feed on|off` (game/PowerVfxBolt.inc)
+bool gBoltFeed = true;    // [Vfx] bolt (on by default since 2026-11-24, the owner), or `mevr vfx bolt feed on|off` (game/PowerVfxBolt.inc)
 
 double NowS() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -551,7 +551,7 @@ void LoadSettings() {
     loaded = true;
     std::wstring const path = engine::SettingsFile().wstring();
     gOn = vr::settings_file::Int(L"Vfx", L"dash", 0, path.c_str()) != 0;  // off until the headset and the depth capture (research/86 9.7)
-    gBoltFeed = vr::settings_file::Int(L"Vfx", L"bolt", 0, path.c_str()) != 0;  // off until the headset (research/86 10.7)
+    gBoltFeed = vr::settings_file::Int(L"Vfx", L"bolt", 1, path.c_str()) != 0;  // on by default (the owner, 2026-11-24; research/86 10.7)
     log::Info("power vfx: [Vfx] dash = {}, bolt = {}", gOn ? 1 : 0, gBoltFeed ? 1 : 0);
 }
 

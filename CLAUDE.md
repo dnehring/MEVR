@@ -1806,7 +1806,8 @@ switching frameworks.
   and the override is what runs). ME2's Charge targets the game's own selection, so the hand wheel's push puts the lock's target
   there for its `ActivatePower` call; drones refuse it (`mevr vfx chargedrones on` for tests on Save 4). Logs `vfx:`, `power
   vfx:`; snapshots `"vfx"`, `"mod"."powerVfx"`. **The bolt** (research/86 sections 10.6-10.7; `core/vr/VfxBolt`, HostServices v48
-  `setVfxBolt`, `game/PowerVfxBolt.inc`; `[Vfx] bolt = 0` by default until the headset check, `mevr vfx bolt feed on` live): every
+  `setVfxBolt`, `game/PowerVfxBolt.inc`; `[Vfx] bolt = 1` by default since 2026-11-24 (the owner), `mevr vfx bolt feed off` live; so
+  the sequels' depth taps hook at attach for every player, and the renderer warms up once before the first cast): every
   accepted cast of Throw, Pull, Warp (Lift, Lash as Pull; Flare, Singularity as Warp: `bolt::KindOfPower`) charges in the drawn
   left palm and flies to the target in its kind's colours (each sprite and ribbon names its palette, `Frame::palettes`: one pass
   for every effect). ME1's arrives at the game's release (`NoteBoltRelease`); the sequels' ride their own projectile, handed over
