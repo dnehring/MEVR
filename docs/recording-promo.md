@@ -14,7 +14,7 @@ captures 60.
 
 ## Turn it on
 
-In the game: our menu's **Display > Streamer view**, and **Streamer field of view** (Headset, 100, 90 or 85 degrees).
+In the game: our menu's **Display > Streamer desktop**, and **Streamer desktop field of view** (Headset, 100, 90 or 85 degrees).
 
 Or in `%LOCALAPPDATA%\MEVR\settings.ini` (the three games' settings file):
 
