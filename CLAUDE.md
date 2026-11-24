@@ -582,7 +582,7 @@ switching frameworks.
   `pawn.Location.z - CylinderComponent.CollisionHeight + unitsPerMeter * live STAGE/LOCAL_FLOOR eye height`, independent of
   recenter posture, animated camera bones, mode offsets and vertical framing. Both eyes share the correction before metric
   eye offsets and head look; `HostServices` v34 publishes the corrected centre/pose to ViewAnchor, IK and sights (host and mod
-  deploy together; current HostServices v46). `[Body] floorLock = 1` by default; file-only `0` opts out. The temporary
+  deploy together; current HostServices v48). `[Body] floorLock = 1` by default; file-only `0` opts out. The temporary
   0.1.0 default-off workaround is superseded by the held-camera fix (2026-11-07): world UI, conversations and map holds
   capture `corrected centre Z - common framing Z` using the captured camera's rotation, then framing is added once.
   A wrist/conversation hold retains its on-foot scale factor and cylinder-floor pivot, despite mode 7/5 disabling fresh correction.
@@ -1805,7 +1805,14 @@ switching frameworks.
   `SFXPowerManager.AddPower`. The feed hooks the charge's own `SFXPowerScript_BioticCharge.StartPhase` (an event: ProcessEvent,
   and the override is what runs). ME2's Charge targets the game's own selection, so the hand wheel's push puts the lock's target
   there for its `ActivatePower` call; drones refuse it (`mevr vfx chargedrones on` for tests on Save 4). Logs `vfx:`, `power
-  vfx:`; snapshots `"vfx"`, `"mod"."powerVfx"`.
+  vfx:`; snapshots `"vfx"`, `"mod"."powerVfx"`. **The bolt** (research/86 sections 10.6-10.7; `core/vr/VfxBolt`, HostServices v48
+  `setVfxBolt`, `game/PowerVfxBolt.inc`; `[Vfx] bolt = 0` by default until the headset check, `mevr vfx bolt feed on` live): every
+  accepted cast of Throw, Pull, Warp (Lift, Lash as Pull; Flare, Singularity as Warp: `bolt::KindOfPower`) charges in the drawn
+  left palm and flies to the target in its kind's colours (each sprite and ribbon names its palette, `Frame::palettes`: one pass
+  for every effect). ME1's arrives at the game's release (`NoteBoltRelease`); the sequels' ride their own projectile, handed over
+  by ME2's `BioActivePower.SpawnProjectile` event (moved there to the palm with `SetLocation`) and ME3's
+  `SFXPowerCustomAction.ReleaseProjectilePower` (both pooled: a run takes only one spawned within 4 m of the player while it
+  waits), the hit their `Explode`. `mevr vfx bolt <throw|pull|warp> [m] [at <s> [holdS]]` tests it without a power.
 - Players' installer ([research/33](research/33-installer.md)): `MEVR-Setup.exe` (`tools/setup`, the in-game menu's
   RmlUi glass style; pages Welcome, Install, Optional content, Settings, Repair, Uninstall, Launch) over `src/install`
   (unit-tested): finds the game (Steam, EA app, a picked folder), checks the exe version and the OpenXR runtime,

@@ -29,6 +29,7 @@ struct BoltRun {
     double holdUntilS = 0.0;         // ... until then (real time)
     std::uint32_t sent = 0;
     double lastSentClock = -1.0;
+    std::uint64_t spawnSeq = 0;      // the sequels' spawn count as the run began (a projectile spawned since is its own)
 };
 std::array<BoltRun, 2> gBoltRuns;
 std::uint32_t gBoltSerial = 0;
@@ -80,8 +81,8 @@ engine::UnrealVector BoltTargetWorld(BoltRun& run) {
     return run.at;
 }
 
-// Each game's projectile (FindProjectile): ME1 flies none (ours is it); the sequels' are looked for until seen.
-ue3::Object* FindBoltProjectile(BoltRun const& run);
+// Each game's projectile: ME1 flies none (ours is it); the sequels' are handed over at their spawn (below).
+ue3::Object* FindBoltProjectile(BoltRun& run);
 
 void SendBolt(Link const& link, BoltRun& run, bool active) {
     if (link.publishBolt == nullptr) {
@@ -239,7 +240,160 @@ BoltRun* NewBoltRun() {
     return pick;
 }
 
-// The game's projectile for a run: ME1 has none; the sequels' adapters below.
-ue3::Object* FindBoltProjectile(BoltRun const&) {
-    return nullptr;
+// ---- The sequels' own projectiles (research/86 section 10.7; found in the games' scripts, 2026-11-24) ----------------------
+// ME2: SFXGame.BioActivePower.SpawnProjectile, an event the power's native code sends (ProcessEvent), returns the projectile
+// (SFXProjectile_Power_SuperSeeking for Throw, Pull and Warp at 2000 units/s, _Singularity at 1250), already initialised and
+// seeking; its native start is the caster's right wrist or chest, so it is moved to the palm there, before the frame is drawn.
+// ME3: SFXGame.SFXPowerCustomAction.ReleaseProjectilePower, a script call, returns it (SuperSeeking, 3000 units/s; Lash 4000),
+// started at the right wrist's bone: ridden as it is. Both games pool their projectiles (a later cast may reuse the same actor),
+// so a run keeps only the one handed to it. Their Explode (a touch or a wall, then the power's impact) is the hit; a projectile
+// hidden or gone counts too.
+#if defined(MEVR_GAME_LE2)
+ue3::FunctionRef gBoltSpawnFn{"SFXGame.BioActivePower.SpawnProjectile", ue3::kEveryGame};
+ue3::FunctionRef gBoltExplodeFn{"SFXGame.SFXProjectile_Power.Explode", ue3::kEveryGame};
+#elif defined(MEVR_GAME_LE3)
+ue3::FunctionRef gBoltSpawnFn{"SFXGame.SFXPowerCustomAction.ReleaseProjectilePower", ue3::kEveryGame};
+ue3::FunctionRef gBoltExplodeFn{"SFXGame.SFXProjectile_PowerCustomAction.Explode", ue3::kEveryGame};
+#endif
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+ue3::FieldRef gBoltSpawnReturn{gBoltSpawnFn, "ReturnValue"};
+#endif
+bool gBoltHooked = false;          // the spawn's handlers are in (the sequels)
+ue3::Kept gBoltSpawned;            // the last projectile the player's cast spawned near the player ...
+std::uint64_t gBoltSpawnedSeq = 0; // ... and its number
+std::uint64_t gBoltSpawns = 0, gBoltSpawnsFar = 0, gBoltExplodes = 0, gBoltMoved = 0;
+
+// The newest run still waiting for the game's projectile.
+BoltRun* WaitingRun() {
+    BoltRun* run = nullptr;
+    for (BoltRun& r : gBoltRuns) {
+        if (r.active && !r.test && r.waitProjectileS > 0.0f && !r.projectileSeen && (run == nullptr || r.serial > run->serial)) {
+            run = &r;
+        }
+    }
+    return run;
+}
+
+#if defined(MEVR_GAME_LE2)
+// ME2: the projectile put at the drawn left palm (6 cm out of it, toward the target), keeping its velocity and its seeking.
+void MoveToPalm(BoltRun& run, ue3::Object* projectile) {
+    std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
+    ue3::Function* const fn = gSetLocation.Get();
+    auto const before = player::Location(projectile);
+    if (!frame || fn == nullptr || !before) {
+        return;
+    }
+    XrVector3f const fallback = engine::ToTracking(*frame, run.from);
+    XrVector3f const target = engine::ToTracking(*frame, BoltTargetWorld(run));
+    XrVector3f toward{target.x - fallback.x, target.y - fallback.y, target.z - fallback.z};
+    float const tl = std::sqrt(toward.x * toward.x + toward.y * toward.y + toward.z * toward.z);
+    toward = tl > 1e-4f ? XrVector3f{toward.x / tl, toward.y / tl, toward.z / tl} : XrVector3f{0.0f, 0.0f, -1.0f};
+    XrVector3f centre{}, out{};
+    PalmNow(*frame, fallback, toward, centre, out);
+    XrVector3f const start{centre.x + toward.x * 0.06f, centre.y + toward.y * 0.06f, centre.z + toward.z * 0.06f};
+    engine::UnrealVector const to = engine::ToWorld(*frame, start);
+    ue3::Params parms(ue3::runtime::Get(), fn);
+    parms.Set("NewLocation", ue3::Vector{static_cast<float>(to.x), static_cast<float>(to.y), static_cast<float>(to.z)});
+    ue3::runtime::Call(projectile, fn, parms);  // an opcode native: through runtime::Call (gotchas/process-event-skips-opcode-natives)
+    bool const moved = parms.ReturnBool().value_or(false);
+    gBoltMoved += moved ? 1 : 0;
+    double const dx = to.x - before->x, dy = to.y - before->y, dz = to.z - before->z;
+    log::Info("power vfx: bolt {} ({}): the game's projectile moved from where the game started it to the left palm, {:.2f} m{}", run.serial,
+        run.power, std::sqrt(dx * dx + dy * dy + dz * dz) / frame->unitsPerMeter, moved ? "" : " (SetLocation refused it)");
+}
+#endif
+
+// A projectile the game just spawned (game thread, inside the spawn's call): the waiting run's if it starts near the player.
+void NoteSpawned(ue3::Object* projectile) {
+    if (projectile == nullptr || !gBoltFeed) {
+        return;
+    }
+    ++gBoltSpawns;
+    BoltRun* const run = WaitingRun();
+    if (run == nullptr) {
+        return;
+    }
+    ue3::Object* const pawn = player::Pawn(player::Controller());
+    auto const at = player::Location(projectile);
+    auto const me = pawn != nullptr ? player::Location(pawn) : std::nullopt;
+    if (!at || !me) {
+        return;
+    }
+    double const dx = at->x - me->x, dy = at->y - me->y, dz = at->z - me->z;
+    double const metres = std::sqrt(dx * dx + dy * dy + dz * dz) / engine::kUnitsPerMeter;
+    if (metres > 4.0) {
+        ++gBoltSpawnsFar;  // another caster's (an enemy's or a squadmate's)
+        return;
+    }
+#if defined(MEVR_GAME_LE2)
+    MoveToPalm(*run, projectile);
+#endif
+    gBoltSpawned = ue3::Kept(projectile);
+    ++gBoltSpawnedSeq;
+}
+
+void OnBoltSpawnEvent(ue3::Object*, ue3::Function*, void* parms, void*) {
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+    ue3::Object** const p = parms != nullptr ? gBoltSpawnReturn.In<ue3::Object*>(parms) : nullptr;
+    NoteSpawned(p != nullptr ? *p : nullptr);
+#else
+    (void)parms;
+#endif
+}
+
+void OnBoltSpawnCall(ue3::Object*, ue3::Function*, void* result) {
+    NoteSpawned(result != nullptr ? *static_cast<ue3::Object**>(result) : nullptr);
+}
+
+// The projectile's Explode: the hit, for the run it belongs to.
+void OnBoltExplode(ue3::Object* context, ue3::Function*, void*) {
+    ++gBoltExplodes;
+    for (BoltRun& run : gBoltRuns) {
+        if (!run.active || !run.projectileSeen || run.projectileGone || run.projectile.Raw() != context || run.projectile.Live() == nullptr) {
+            continue;
+        }
+        run.projectileGone = true;
+        run.impactS = static_cast<float>(run.clockS);
+        if (auto const at = player::Location(context)) {
+            run.projectileLast = {at->x, at->y, at->z};
+            if (run.target.Live() == nullptr) {
+                run.at = run.projectileLast;  // a place: the hit is where the projectile went off
+            }
+        }
+        log::Info("power vfx: bolt {} ({}): the game's projectile went off {:.2f} s after the cast (the hit)", run.serial, run.power,
+            run.clockS);
+    }
+}
+void OnBoltExplodeEvent(ue3::Object* context, ue3::Function* function, void*, void*) {
+    OnBoltExplode(context, function, nullptr);
+}
+
+// The spawn's and the hit's handlers (the sequels; at startup, before the hooks go in).
+void HookBolts() {
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+    ue3::Function* const spawn = gBoltSpawnFn.Get();
+    ue3::Function* const explode = gBoltExplodeFn.Get();
+    if (spawn == nullptr) {
+        log::Info("power vfx: {} not found: the bolts fly alone, without the game's projectile", gBoltSpawnFn.Path());
+        return;
+    }
+    engine::process_event::AddPostHandler(spawn, &OnBoltSpawnEvent);
+    engine::call_function::AddPostHandler(spawn, &OnBoltSpawnCall);
+    if (explode != nullptr) {
+        engine::process_event::AddPostHandler(explode, &OnBoltExplodeEvent);
+        engine::call_function::AddPostHandler(explode, &OnBoltExplode);
+    }
+    gBoltHooked = true;
+    log::Info("power vfx: the bolts ride the game's projectiles ({}, the hit at {}; [Vfx] bolt = {})", gBoltSpawnFn.Path(),
+        explode != nullptr ? gBoltExplodeFn.Path() : "its end", gBoltFeed ? 1 : 0);
+#endif
+}
+
+// The projectile the player's cast spawned since the run began, once.
+ue3::Object* FindBoltProjectile(BoltRun& run) {
+    if (gBoltSpawnedSeq == run.spawnSeq) {
+        return nullptr;
+    }
+    run.spawnSeq = gBoltSpawnedSeq;
+    return gBoltSpawned.Live();
 }

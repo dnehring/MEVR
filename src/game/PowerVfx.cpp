@@ -658,6 +658,7 @@ bool TryStartup() {
         return false;
     }
     gStarted = true;
+    HookBolts();  // the sequels' projectiles for the bolt (research/86 section 10.7), whatever the charge's state
     ue3::Function* const start = gStartPhase.Get();
     if (start == nullptr) {
         log::Info("power vfx: {} not found: no dash from the game's charge (`mevr vfx dash` still tests the host's layer)", gStartPhase.Path());
@@ -677,7 +678,7 @@ bool TryStartup() {
 }
 
 bool WatchesGame() {
-    return gWatching && (gOn || Armed());
+    return (gWatching && (gOn || Armed())) || (gBoltHooked && gBoltFeed);  // the bolts' spawn and hit come through script calls
 }
 
 void SetBioticHand(BioticHand const& hand) {
@@ -798,9 +799,13 @@ void Tick(double, Link const& link) {
 }
 
 void LogStats() {
-    if (gBoltCasts > 0) {
-        log::Info("power vfx: bolts: {} casts noted ({} of no bolt kind), {} bolts, {} rode the game's projectile; feed {}; last: {}",
-            gBoltCasts, gBoltNoKind, gBoltStarted, gBoltProjectiles, gBoltFeed ? "on" : "off", gLastBolt);
+    static std::uint64_t loggedCasts = 0, loggedProjectiles = 0, loggedExplodes = 0;
+    if (gBoltCasts > 0 && (gBoltCasts != loggedCasts || gBoltProjectiles != loggedProjectiles || gBoltExplodes != loggedExplodes)) {
+        loggedCasts = gBoltCasts, loggedProjectiles = gBoltProjectiles, loggedExplodes = gBoltExplodes;  // only when something changed
+        log::Info("power vfx: bolts: {} casts noted ({} of no bolt kind), {} bolts, {} rode the game's projectile ({} spawns seen, {} "
+                  "far from the player, {} moved to the palm, {} went off); feed {}; last: {}",
+            gBoltCasts, gBoltNoKind, gBoltStarted, gBoltProjectiles, gBoltSpawns, gBoltSpawnsFar, gBoltMoved, gBoltExplodes,
+            gBoltFeed ? "on" : "off", gLastBolt);
     }
     if (gCasts == 0 && !gDash.active) {
         return;
@@ -825,6 +830,7 @@ void NoteBoltCast(BoltCast const& cast) {
     run.kind = kind;
     run.holdS = hold;
     run.power = cast.power;
+    run.spawnSeq = gBoltSpawnedSeq;
     if (cast.target != nullptr) {
         run.target = ue3::Kept(cast.target);
     }
@@ -1125,6 +1131,7 @@ std::string Command(std::string_view args) {
             run.holdAt = holdAt;
             run.holdUntilS = NowS() + holdS;
         }
+        run.spawnSeq = gBoltSpawnedSeq;
         gLastBolt = std::format("{} {} (a test, {:.1f} m)", run.serial, run.power, metres);
         return std::format("power vfx: bolt {} ({}) from the palm to {:.1f} m ahead{}{}", run.serial, kit::bolt::Name(kind), metres,
             holdAt >= 0.0 ? std::format(", held at {:.2f} s for {:.0f} s", holdAt, holdS) : std::string(),

@@ -1022,7 +1022,7 @@ biotic hand therefore needs a draw of its own in `plugin/Vfx` (the host stage).
 and large frames: the charge, the release, the flight, the impact, and Pull's hold. The palm is raised 0.45 m ahead, 0.20 m left
 and 0.15 m down (the audit's replayed hand).
 
-**Not yet** (in order):
+**Not yet** (in order; items 1-3 were built the same day, section 10.7):
 1. The host: `plugin/Vfx` holds the bolts (two at once, for ME3's Double Throw) and draws each with its palette; a HostServices slot
    `setVfxBolt`, so host and mod deploy together.
 2. The mod's feed in `game/PowerVfx`:
@@ -1037,3 +1037,78 @@ and 0.15 m down (the audit's replayed hand).
 3. **ME2's own projectile from the tracked palm:** the projectile actor's place and velocity set at its spawn, as ME1's grenade is
    re-aimed from the hand.
 4. The game run of each kind, frozen with `tools/power-vfx-audit.ps1` beside the game's own effect. Then the headset.
+
+### 10.7 The bolt in the games (2026-11-24)
+
+The bolt is wired into the three hosts and the three mods. **`[Vfx] bolt = 0` by default** until the headset check (as the
+dash); `mevr vfx bolt feed on` turns it on live.
+
+**What was built:**
+1. **One pass for every effect's colours.** `vfx::Frame` carries up to three palettes of its own (`Frame::palettes`,
+   `palettesSet`), and every sprite and ribbon names its palette (`Sprite::palette`, `Trail::palette`: 0 the draw's
+   `Settings`). `bolt::Evaluate` tags what it adds with its kind's palette (1 Throw, 2 Pull, 3 Warp). The renderer's shaders take
+   the palette per sprite (`SpriteGpu::palette`, `TrailGpu::info.w`, the constants' `palAlt[15]`). So the dash, the biotic hand
+   and bolts of different kinds share one draw. Seen in ME2 with a Pull and a Warp drawn in the same frame.
+2. **The host** (`plugin/Vfx`): HostServices v48 `setVfxBolt(bolt::Event const*)` (with `vfxBoltSize`). Two slots, each kept by
+   its event's serial (ME3's Double Throw may need two); drawn while under 250 ms old; the clock runs on between the mod's
+   ticks while `running`. The depth taps (`plugin/RenderLevers`) now also hook at attach for `[Vfx] bolt = 1`. Logs
+   `vfx: bolt N (kind) drawn (...)`; the snapshot's `"vfx"."bolts"`.
+3. **The mod's feed** (`game/PowerVfx`, `game/PowerVfxBolt.inc`):
+   - `game/PowerWheel`'s two cast sites (the push, the biotics gestures) call `CastBolt`, which calls
+     `power_vfx::NoteBoltCast` for every accepted cast of an aimed power. `bolt::KindOfPower` (unit-tested) maps the shown name:
+     Throw; Pull, Lift (both held 2.5 s) and Lash as Pull; Warp, Flare and Singularity as Warp. Others fly no bolt.
+   - Each tick: the clock is the caster's (the world's `TimeSeconds` times `CustomTimeDilation`; a pause stops it). The palm is
+     the drawn left hand (`DrawnLeftHand`, factored out of the biotic hand: the wrist, along the fingers 7.5 cm, 2.5 cm out of
+     the palm), else the left controller's grip, else the cast's origin. The target is the locked actor's centre while it
+     lives, else the point.
+   - **ME1** flies nothing of the game's: our bolt leaves the palm at a quarter of the learned cast-to-release delay (0.08-0.15 s)
+     and arrives at the release itself (`impactS`). `BioPawn.ReleasePower` (`NoteBoltRelease`) moves the arrival to the
+     moment the game really released it. With the feed on, the prototype's enemy-effect bolt (research/55 section 9) stands down.
+   - **The sequels** fly a projectile of their own. The charge holds in the palm until it is seen (at most 1.0 s on ME2, 0.9 s on
+     ME3, then ours flies alone), then rides it; its Explode (or its end) is the hit. Found in the games' scripts:
+     - ME2: `SFXGame.BioActivePower.SpawnProjectile` is an event (ProcessEvent) and returns the projectile
+       (`SFXProjectile_Power_SuperSeeking` for Throw, Pull and Warp at 2000 units/s; `_Singularity` at 1250). Its hit:
+       `SFXGame.SFXProjectile_Power.Explode`.
+     - ME3: `SFXGame.SFXPowerCustomAction.ReleaseProjectilePower` is a script call and returns it
+       (`SFXProjectile_PowerCustomAction_SuperSeeking`, 3000 units/s; Lash 4000). Its hit:
+       `SFXGame.SFXProjectile_PowerCustomAction.Explode`.
+     - Both games pool their projectiles: a later cast may reuse the same actor, and `PostBeginPlay` fires only for a new one.
+       A run takes only the projectile handed over while it waits, and only one that starts within 4 m of the player (not an
+       enemy's or a squadmate's).
+     - The game data names `RightWrist` as the start bone in both games (ME2's appearances' `nmProjectileAttachPoint`, ME3's
+       `ProjectileAttachPoint` default) **[verify which bone ME2's native reads]**.
+4. **ME2's projectile from the palm:** inside `SpawnProjectile`'s call, before the frame is drawn, the projectile is put at the
+   palm (6 cm out of it toward the target) with the game's own `Actor.SetLocation`. Its velocity and its seeking are kept, so
+   it still curves onto the target. ME3's starts at the hand already and is left alone.
+5. **The test:** `mevr vfx bolt <throw|pull|warp> [metres] [at <s> [holdS]]` flies one from the palm (or 0.45 m ahead, 0.20 m
+   left and 0.15 m down of the eyes) to a point ahead, without a power; `mevr vfx status`'s `"bolt"` lists the runs.
+
+**Seen in the games (fake headset, 2026-11-24):**
+- **ME2** (session `20261124-075354-387-LE2-bolt`, Save 4 with the Adept combination, a drone 10 m ahead):
+  - The test bolts: Throw mid-flight in both eyes with the eye's depth; a Pull held on its point and a Warp in flight drawn in
+    one frame, each in its own colours.
+  - Real casts of Throw, Pull and Warp, frozen at 0.20, 0.40, 0.55, 0.75 and 1.10 s (`tools/power-vfx-audit.ps1`, the feed on):
+    each projectile seen 0.29 s after the cast and moved 0.49 m to the left palm; each went off 0.74-0.75 s after the cast. The
+    comet flies from the left hand to the drone with the game's projectile, Pull's ribbon runs from the palm to it and stays on
+    the floating drone. The right arm still swings the gun across the view at 0.40 s (T55's work).
+- **ME3** (session `20261124-080442-923-LE3-bolt3`, the Adept's save, casts at the floor 6 m ahead, no eye depth in this run: the
+  preview's settings text is protected, so the feed was turned on from the console and the depth taps weren't hooked):
+  each projectile seen 0.26-0.27 s after the cast and went off 0.39-0.43 s; ours rode it from the left hand. Warp's own white
+  blowout still fills the view up close (the flashes kit).
+- **ME1** (session `2026-11-24_08-11-06-le1-bolt`, UNC20 with the biotics as bonus talents and a hostile soldier ahead, the
+  development build without eye depth on ME1):
+  - The test Throw held mid-flight in both eyes.
+  - Real casts of Throw and Lift, frozen at 0.10, 0.30, 0.45, 0.60 and 0.85 s: the comet leaves the left hand at 0.14 s, flies
+    to the soldier and bursts at 0.55 s; Lift's ribbon and glow hold on him. Warp found nobody left to lock (Lift had thrown
+    him). The first frame is ME1's own pink framebuffer effect over the whole view (the flashes kit).
+  - **`BioPawn.ReleasePower` wasn't seen in this run** (no `released the power` line; the console's pauses between the
+    moments may be why), so the arrival kept the default 0.55 s **[verify]** against a run without freezes.
+
+**The first draw of a session costs 18-19 ms** of the render thread (the renderer's resources made on first use; later draws
+0.2-2 ms). It is the same for the dash; warming it at the first stereo frame is a follow-up.
+
+**Not yet:**
+- The headset.
+- ME3 with the eye's depth (a run prepared with the depth taps: `prep.ps1` has no switch for `[Vfx] bolt` yet).
+- ME3's second projectile of a Double Throw or Pull (`SFXPowerCustomAction_MultiProjectile.ReleaseSecondProjectile`) as a second bolt.
+- The flashes kit (ME1's framebuffer effect off, ME3's blowouts capped near the eyes).

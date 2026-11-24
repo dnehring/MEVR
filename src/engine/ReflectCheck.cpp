@@ -2612,6 +2612,8 @@ void CheckFunctions() {
         "SFXGame.BioPawn.IsPerformingBlockingAction",
         "SFXGame.BioPlayerInput.ActivatePower",
         "SFXGame.BioPowerScript.StartPhase",              // game/PowerVfx: a power's phases (the charge's override is content)
+        "SFXGame.BioActivePower.SpawnProjectile",         // game/PowerVfx's bolt: the power's projectile (its ReturnValue) ...
+        "SFXGame.SFXProjectile_Power.Explode",            // ... and its hit (research/86 section 10.7)
         "SFXGame.SFXEngine.LoadSeekFreeObject",           // ... `mevr vfx givecharge`: the Vanguard's class package,
         "SFXGame.SFXPowerManager.AddPower",               //     the Charge given with the game's own AddPower
         "SFXGame.BioPawn.GetCurrentHealth",
@@ -4243,6 +4245,9 @@ void CheckFunctions() {
     CheckFunction("SFXGame.BioPlayerController.HenchmanOrderAttackTarget");
     CheckFunction("SFXGame.SFXPowerCustomActionBase.IsEnabled");
     CheckFunction("SFXGame.SFXPowerCustomActionBase.CanUsePower");
+    // game/PowerVfx's bolt (research/86 section 10.7): the power's projectile (its ReturnValue) and its hit
+    CheckFunction("SFXGame.SFXPowerCustomAction.ReleaseProjectilePower");
+    CheckFunction("SFXGame.SFXProjectile_PowerCustomAction.Explode");
     CheckFunction("SFXGame.SFXAI_NativeBase.IsEnabled");
     CheckNativeTarget("SFXGame.BioPlayerController.SquadOrderUsePower");
     CheckNativeTarget("SFXGame.BioPawn.GetActorGameName");

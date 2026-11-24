@@ -49,12 +49,12 @@ rows the change touches.
 ## Totals
 
 <!-- parity:totals -->
-96 rows.
+97 rows.
 
 | game | shared | adapted | forked | missing | n/a | present and verified (V) | present, unverified (U) |
 |---|---|---|---|---|---|---|---|
-| LE2 | 19 | 57 | 2 | 12 | 5 | 60 | 18 |
-| LE3 | 19 | 56 | 3 | 10 | 7 | 37 | 41 |
+| LE2 | 20 | 57 | 2 | 12 | 5 | 61 | 18 |
+| LE3 | 20 | 56 | 3 | 10 | 7 | 38 | 41 |
 
 Cells not in the ledger's form (`**kind** V|U ...`):
 
@@ -291,6 +291,7 @@ The [technique groups](#renderer-techniques-by-group) summary follows the table.
 | G57 | The game's wheels cut onto a hand quad (`core/vr/WheelCrop`, `setWheelPanel`, the native squad-wheel style) | **shared** U: `plugin/WheelPanel` (LE1's code moved out of `HalcyonOverlays.cpp`, lane AU1, 2026-11-18) composed by `SequelOverlays.cpp`; the wheel's mode through `engine/GameAdapter.hpp`; not seen in the game | **shared** U: the same | With G30. Check: a snapshot with the game's weapon wheel up shows a `wheel` layer at the left hand and `[MEVR-WHEEL] measured`. |
 | G58 | VR sprint (`game/Sprint`, `core/vr/Sprint`) | **shared** V: one module and rule for the three (lane GR, 2026-11-16, the owner's "Unified sprint"): `SFXGameModeDefault.StormOn` runs (the binding's hold reaches it through ProcessEvent), its intent `BioPlayerController.bWantsToStorm` is withdrawn by both hooks' post-handlers, the faster run raises `GroundSpeed`/`CombatGroundSpeed` by `StormSpeed` over `Pawn.GetMaxSpeed`; ME2's adapter: not in the game's own cover. No ME2 fact forces the native Storm. Run on the fake headset (Save 4): withdrawn, x1.31, peak 525 u/s, the run 400 u/s; research/trilogy-sprint.md. ME1 too (the old skip never fired since 11-06) | **shared** V: the same, with ME3's native admission (`player::MovementRefused`, `IsStormDisabled`, the fresh-owner check); Save 31: withdrawn, x1.12, peak 450 u/s | The sprint's heading and feel in a headset on each game; ME3 off the Normandy; a sprint with a weapon drawn. |
 | G59 | Hand contact with other characters (`game/HandContact`, `core/ik/HandContact`, `engine/BonePose` `ApplyContact`; research/73) | **shared** U: one module and core for the three (2026-11-18, the owner's design: the drawn hand stops at a person's body and slides along it, a buzz, nobody pushed); built, unit-tested (tests/HandContactTests.cpp on ME1's human rig, which is ME2's); not run in a game | **shared** U: the same; ME3's NPC rigs' bone names unchecked | All: on the fake headset beside a squadmate with a hand replay, `mevr contact people` (12+ capsules a side) and a snapshot's `mod.handContact.hands[*].touching` with the drawn wrist off its controller; then the headset (research/73 section 3). |
+| G60 | The power VFX's bolt (`core/vr/VfxBolt`, `game/PowerVfxBolt.inc`, `plugin/Vfx`; HostServices v48 `setVfxBolt`; research/86 sections 10.6-10.7, T59): ME1 V on the fake headset, real Throw and Lift casts frozen in both eyes (session `2026-11-24_08-11-06-le1-bolt`), its arrival at the game's release, which wasn't seen in that run [verify] | **shared** V: Throw, Pull and Warp cast at a drone, the game's projectile (`BioActivePower.SpawnProjectile`) seen 0.29 s after each cast and moved 0.49 m to the left palm, the hit (`SFXProjectile_Power.Explode`) at 0.75 s, frozen at five moments in both eyes, with the eye's depth (session `20261124-075354-387-LE2-bolt`) | **shared** V: the same three cast at the floor, the projectile (`SFXPowerCustomAction.ReleaseProjectilePower`) seen at 0.27 s and ridden from the hand, the hit at 0.40 s; no eye depth in that run (session `20261124-080442-923-LE3-bolt3`) | `[Vfx] bolt = 0` until the headset; then ME3 with the eye's depth, ME1's release timing without freezes, ME3's second projectile, the flashes kit. |
 
 ### Sequel-only systems
 
@@ -647,9 +648,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 78 | 74 | 61 | run 82, out 4, ungated 29, unreferenced 7, unbuilt 4 | 29 of 66 | 90 |
-| LE2 | halcyon-le2 | 78 | 64 | 58 | run 72, ready 8, out 14, ungated 26, unreferenced 2, unbuilt 4 | 59 of 66 | 4 |
-| LE3 | halcyon-le3 | 80 | 65 | 60 | run 71, ready 8, out 13, ungated 28, unreferenced 3, unbuilt 3 | 59 of 66 | 2 |
+| LE1 | halcyon-le1 | 78 | 75 | 62 | run 82, out 4, ungated 29, unreferenced 7, unbuilt 4 | 29 of 66 | 90 |
+| LE2 | halcyon-le2 | 78 | 65 | 59 | run 72, ready 8, out 14, ungated 26, unreferenced 2, unbuilt 4 | 59 of 66 | 4 |
+| LE3 | halcyon-le3 | 80 | 66 | 61 | run 71, ready 8, out 13, ungated 28, unreferenced 3, unbuilt 3 | 59 of 66 | 2 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -766,7 +767,7 @@ defined in the tool's header:
 ### Host core files per game
 
 <!-- parity:core -->
-In all three hosts (62): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `Version`, `Window`, `d3d11/ShaderReflect`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/DepthLayer`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Haptics`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/Spectator`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Traversal`, `vr/Upscale`, `vr/VfxDash`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`.
+In all three hosts (63): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `Version`, `Window`, `d3d11/ShaderReflect`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/DepthLayer`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Haptics`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/Spectator`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Traversal`, `vr/Upscale`, `vr/VfxBolt`, `vr/VfxDash`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`.
 
 | src/core (host) | LE1 | LE2 | LE3 |
 |---|---|---|---|
@@ -843,6 +844,7 @@ Helpers applied, in order:
 | `setTraversal` | WithTraversal | WithTraversal | WithTraversal |
 | `setTraversalPresentation` | - | - | BuildServices |
 | `setVfx` | BuildServices | BuildServices | BuildServices |
+| `setVfxBolt` | BuildServices | BuildServices | BuildServices |
 | `setVfxHand` | BuildServices | BuildServices | BuildServices |
 | `setVignette` | WithVignette | WithVignette | WithVignette |
 | `setVoiceKeyterms` | WithVoice | WithVoice | WithVoice |
