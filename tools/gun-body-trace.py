@@ -104,6 +104,30 @@ def main(argv):
     out["wristToGripOnFootCm"] = wrist_gap(lambda r: r["seated"] == "0", "grip")
     out["wristToGripMannedCm"] = wrist_gap(lambda r: r["seated"] == "1" and r["posed"] == "1", "grip")
     out["wristToHandleMannedCm"] = wrist_gap(lambda r: r["seated"] == "1" and r["posed"] == "1", "handle")
+    # Section 14: the drawn fists on the gun's grips (the sockets as drawn; the handles where this tick's turn puts them) while a
+    # hand is fully on its handle, and the body's motion while a hand glides on or off (its weight between 0 and 1).
+    if "lfistX" in rows[0]:
+        def fist_gap(target, full=True):
+            gaps = {"l": [], "r": []}
+            for row in rows:
+                for side in ("l", "r"):
+                    w = float(row[side + "weight"])
+                    if (full and w < 0.999) or (not full and w <= 0.0):
+                        continue
+                    f, g = vec(row, side + "fist"), vec(row, side + target)
+                    if valid(f) and valid(g):
+                        gaps[side].append(length(sub(f, g)))
+            return {k: stats(v) for k, v in gaps.items()}
+        out["fistToSocketHeldCm"] = fist_gap("sock")
+        out["fistToHandleHeldCm"] = fist_gap("handle")
+        out["wristToSocketHeldCm"] = {}
+        for side, bone in (("l", "lwrist"), ("r", "rwrist")):
+            out["wristToSocketHeldCm"][side] = stats([length(sub(vec(r, bone), vec(r, side + "sock"))) for r in rows
+                                                     if float(r[side + "weight"]) >= 0.999 and valid(vec(r, side + "sock"))])
+        gliding = [residual(rows[i - 1], rows[i])[0] for i in range(1, len(rows))
+                   if any(0.0 < float(rows[i][s + "weight"]) < 1.0 or 0.0 < float(rows[i - 1][s + "weight"]) < 1.0 for s in ("l", "r"))]
+        out["glideTickResidualCm"] = stats(gliding)
+        out["heldTicks"] = {s: sum(1 for r in rows if float(r[s + "weight"]) >= 0.999) for s in ("l", "r")}
     weights = [float(r["drivingWeight"]) for r in rows if r["seated"] == "1" and float(r["drivingWeight"]) >= 0.0]
     out["drivingWeightManned"] = stats(weights)
     out["mannedTicks"] = sum(1 for r in rows if r["seated"] == "1")

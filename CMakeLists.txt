@@ -352,6 +352,8 @@ set(MEVR_MOD_SOURCES
     src/core/ik/ArmPose.hpp
     src/core/ik/HandFrame.cpp
     src/core/ik/HandFrame.hpp
+    src/core/ik/HandleHold.cpp
+    src/core/ik/HandleHold.hpp
     src/core/ik/BodySlots.cpp
     src/core/ik/BodySlots.hpp
     src/core/ik/BoneNames.cpp
@@ -1741,6 +1743,7 @@ if (MEVR_BUILD_TESTS)
         src/core/ik/ArmPose.cpp
         src/core/ik/BodySlots.cpp
         src/core/ik/HandFrame.cpp
+        src/core/ik/HandleHold.cpp
         src/core/ik/BoneNames.cpp
         src/core/ik/CameraHook.cpp
         src/core/ik/Fingers.cpp

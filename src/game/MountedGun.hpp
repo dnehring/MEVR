@@ -3,6 +3,7 @@
 
 #include "core/vr/AimRay.hpp"
 #include "core/vr/Floor.hpp"
+#include "core/vr/GunSeat.hpp"
 #include "ue3/Types.hpp"
 
 #include <optional>
@@ -67,6 +68,18 @@ bool Seated();
 ue3::Object* BodyPawn();
 // The view stands at the gun in first person this tick (the seat placed, [MountedGun] firstPerson).
 bool FirstPerson();
+// The hands on the handles (the owner, 2026-11-25: "hands behave like the Mako's controls"; research/le3-mounted-guns.md section 14;
+// [MountedGun] handsOnHandles, handleBlendS, handleAxis): while a hand holds one of the gun's grips (manned, or closed on it on
+// foot before the other), game/ArmIk draws it closed on the grip (core/ik/HandleHold: the fist's middle on `point`, the hand turned
+// onto `axis`), `weight` easing 0 to 1 at the grab and back at the release (the last place kept meanwhile). Side by the controller's
+// role (0 left, 1 right); weight 0: the controller's hand as on foot.
+struct HandleHold {
+    double weight = 0.0;
+    vr::gun_seat::Vec point;  // world
+    bool hasAxis = false;
+    vr::gun_seat::Vec axis;   // world, unit
+};
+HandleHold HeldHandle(int side);
 
 struct Motion {
     bool seated = false;  // a mounted gun is manned

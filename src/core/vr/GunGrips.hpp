@@ -319,4 +319,28 @@ char const* Describe(BodyWhy why);
 // placement by a camera still on its way.
 HandBackSettings ShutDownHandBack();
 
+// ---- The owner's answers (section 14, 2026-11-25): walk up manually, the hands on the handles --------------------------------
+
+// The game's A on a mounted gun (SFXVehicle_MountedGun.Used: custom action 13, which walks Shepard to the gun, then DriverEnter)
+// never walks Shepard in VR on foot: within the walk-up's reach A mans the gun where the player stands, the walk-up's way (its
+// TryToDrive, as both grips would); further away it is refused (the refusal buzz and a log line: walk up to it).
+struct UseInput {
+    bool ours = false;        // the mod's own call (the console's `mevr mountgun enter`, the grab's grabRoute = use): the game's route
+    bool vrOnFoot = false;    // on foot with a head-tracked view of the player's own (no held view, no menu)
+    bool walkUpOn = false;    // [MountedGun] grabToMan, firstPerson and grips: the walk-up exists to man it with
+    bool manned = false;      // the gun has a driver already (Used does nothing then)
+    double gripsFromEyesM = -1.0;  // flat: the eyes to the nearer of the gun's two grips; < 0 the grips weren't found
+};
+struct UseSettings {
+    bool fromAfar = false;    // [MountedGun] useFromAfar: 1 keeps the game's old walk-to-gun
+    double reachM = 0.9;      // [MountedGun] useReachM: the grips this near the eyes (flat) are within the hands' reach
+};
+enum class UseStep : std::uint8_t {
+    Game,     // the game's own route runs (not VR on foot, the setting, the mod's call, no grips to man it by)
+    ManHere,  // the walk-up's manning where the player stands; the game's walk ended as it started
+    Refuse,   // too far: the walk ended as it started, the refusal buzz
+};
+UseStep DecideUse(UseInput const& in, UseSettings const& settings);
+char const* Describe(UseStep step);
+
 } // namespace mevr::vr::gun_grips

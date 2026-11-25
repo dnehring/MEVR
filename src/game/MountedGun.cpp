@@ -7,6 +7,8 @@
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
 #include "core/WriteJournal.hpp"
+#include "core/ik/BodySlots.hpp"
+#include "core/ik/HandleHold.hpp"
 #include "core/vr/Comfort.hpp"
 #include "core/vr/Controllers.hpp"
 #include "core/vr/GunGrips.hpp"
@@ -18,6 +20,7 @@
 #include "engine/SettingsFile.hpp"
 #include "engine/Skeleton.hpp"
 #include "engine/XrToUnreal.hpp"
+#include "game/Fingers.hpp"
 #include "game/HeadTracking.hpp"
 #include "game/Player.hpp"
 #include "game/ViewAnchor.hpp"
@@ -145,8 +148,20 @@ struct Settings {
     float bodyApartM = 1.0f;   // [MountedGun] bodyApartM: a driver further from the eyes than this isn't posed (a script's possession)
     bool bodyRebase = true;    // [MountedGun] bodyRebase: the driver based on the gun actor, not its turning Socket_Synch
     bool drivingPose = false;  // [MountedGun] drivingPose: 1 keeps the game's 'Driving' blend (the authored gunner pose) under the pipeline
+    // The owner's answers (section 14, 2026-11-25). 1: "hands behave like the Mako's controls": a hand on a grip is drawn closed on
+    // it (core/ik/HandleHold, the Mako's mechanism), eased in and out over handleBlendS; its axis the grip socket's handleAxis
+    // (x, y, z or none: the fist's middle only, the hand turned as the controller). 2: "walk up manually": A never walks Shepard
+    // in VR on foot; within useReachM (flat, the eyes to the nearer grip) it mans the gun where he stands, further it is refused.
+    bool handsOnHandles = true;  // [MountedGun] handsOnHandles
+    float handleBlendS = 0.25f;  // [MountedGun] handleBlendS
+    int handleAxis = 2;          // [MountedGun] handleAxis: the grip socket's z (measured on the tower gun, section 14.3); -1 none
+    bool useFromAfar = false;    // [MountedGun] useFromAfar: 1 the game's old walk-to-gun
+    float useReachM = 0.9f;      // [MountedGun] useReachM
 };
 Settings gSettings;
+std::optional<bool> gHandlesOverride;   // `mevr mountgun handles on|off`
+std::optional<bool> gAfarOverride;      // `mevr mountgun afar on|off`
+std::optional<int> gAxisOverride;       // `mevr mountgun handleaxis x|y|z|none`
 std::optional<bool> gBodyOverride;      // `mevr mountgun body on|off`
 std::optional<bool> gHandOverride;      // `mevr mountgun hand on|off` (this session)
 std::optional<bool> gVignetteOverride;  // `mevr mountgun vignette on|off`
@@ -260,7 +275,23 @@ void RefreshSettings() {
     if (gVignetteOverride) s.vignette = *gVignetteOverride;
     if (gFpOverride) s.firstPerson = *gFpOverride;
     if (gGripsOverride) s.grips = *gGripsOverride;
-    std::string const text = std::format("body {} (Shepard the player's body at the gun as on foot; apart {:.1f} m, rebase {}, the game's "
+    if (auto const v = ini::GetNumber(loaded.file, "MountedGun", "handsOnHandles")) s.handsOnHandles = *v != 0.0;
+    if (auto const v = ini::GetNumber(loaded.file, "MountedGun", "handleBlendS")) s.handleBlendS = static_cast<float>(std::clamp(*v, 0.0, 2.0));
+    if (auto const v = ini::Get(loaded.file, "MountedGun", "handleAxis")) {
+        std::string const a = Lowered(*v);
+        s.handleAxis = a == "none" || a == "0" ? -1 : a == "x" ? 0 : a == "y" ? 1 : a == "z" ? 2 : s.handleAxis;
+    }
+    if (auto const v = ini::GetNumber(loaded.file, "MountedGun", "useFromAfar")) s.useFromAfar = *v != 0.0;
+    if (auto const v = ini::GetNumber(loaded.file, "MountedGun", "useReachM")) s.useReachM = static_cast<float>(std::clamp(*v, 0.3, 10.0));
+    if (gHandlesOverride) s.handsOnHandles = *gHandlesOverride;
+    if (gAxisOverride) s.handleAxis = *gAxisOverride;
+    if (gAfarOverride) s.useFromAfar = *gAfarOverride;
+    std::string const answers = std::format("handsOnHandles {} (each hand on a grip closed on it as on the Mako's controls, eased in {:.2f} s; "
+                                            "the grip's axis {}), useFromAfar {} (1: A walks Shepard to the gun; 0: within {:.2f} m of the grips "
+                                            "it mans the gun where he stands, further refused); ",
+        s.handsOnHandles ? 1 : 0, s.handleBlendS, s.handleAxis < 0 ? std::string("none") : std::format("the socket's {}", "xyz"[s.handleAxis]),
+        s.useFromAfar ? 1 : 0, s.useReachM);
+    std::string const text = answers + std::format("body {} (Shepard the player's body at the gun as on foot; apart {:.1f} m, rebase {}, the game's "
                                          "driving pose {}), "
                                          "grabToMan {} (both hands squeezed at an unmanned gun's grips on foot man it, the view where the "
                                          "head is; grabRoute {}), releaseLeaves {} (both let go {:.1f} s leaves it); "
@@ -544,6 +575,33 @@ std::optional<gg::Vec> SocketWorld(ue3::Object* mesh, char const* name) {
     return std::nullopt;
 }
 
+// A socket's place and turn in the world (the turn: its bone's, then the socket's own relative rotation, then the mesh's).
+struct SocketPose {
+    gg::Vec at;
+    ik::Quat rotation;
+};
+std::optional<SocketPose> SocketFrame(ue3::Object* mesh, char const* name) {
+    if (mesh == nullptr) return std::nullopt;
+    for (auto const& socket : engine::skeleton::Sockets(mesh)) {
+        ue3::Name n;
+        std::memcpy(&n, &socket.name, sizeof n);
+        if (Lowered(ue3::runtime::NameText(n)) != Lowered(name)) continue;
+        std::span<engine::skeleton::BoneAtom> const pose = engine::skeleton::SpaceBases(mesh);
+        int const bone = socket.socket.bone;
+        if (bone < 0 || bone >= static_cast<int>(pose.size())) return std::nullopt;
+        ik::Transform const b = engine::skeleton::ToTransform(pose[static_cast<std::size_t>(bone)]);
+        ik::Affine const toWorld = engine::skeleton::LocalToWorld(mesh);
+        auto const meshTurn = ik::RotationOf(toWorld, 0.05);
+        if (!meshTurn) return std::nullopt;
+        ik::Vec3 const world = ik::TransformPoint(toWorld, b.translation + ik::Rotate(b.rotation, socket.socket.relative.translation));
+        return SocketPose{{world.x, world.y, world.z}, ik::Normalize(*meshTurn * b.rotation * socket.socket.relative.rotation)};
+    }
+    return std::nullopt;
+}
+char const* HandleSocket(int handle) {
+    return handle == gg::kLeft ? "Socket_LHand" : "Socket_RHand";
+}
+
 // The bone oSkelControlGun turns (the gun mesh's AnimTree: the SkelControlLists entry whose chain holds it): the pivot. With
 // `field` oSkelControlShield: the bone the gun yaws about (the Gun bone orbits it, section 12).
 int FindPivotBone(ue3::Object* gun, ue3::Object* mesh, std::string& name, ue3::FieldRef& field = gGunControl) {
@@ -819,10 +877,14 @@ struct BodyTrace {
     double seconds = 0.0;
     ue3::Kept mesh;
     std::array<int, 8> bones{};
+    std::array<int, 2> middle{-1, -1};  // each hand's middle finger base: the drawn fist's middle (section 14)
     unsigned long long rows = 0;
 };
 BodyTrace gTraceBody;
 constexpr std::array<char const*, 8> kTraceBoneLabels{"head", "neck", "pelvis", "chest", "lwrist", "rwrist", "lankle", "rankle"};
+
+ue3::Object* TraceGunMesh();   // the gun manned, else the one walked up to (section 14's trace)
+double HandWeight(int side);    // a hand's weight on the gun's handle (section 14)
 
 void BodyTraceClose(char const* why) {
     if (gTraceBody.file == nullptr) return;
@@ -848,7 +910,9 @@ std::string BodyTraceStart(double seconds, std::string label) {
     std::string header = "t,mode,seated,posed,drivingWeight,eyeX,eyeY,eyeZ,pawnX,pawnY,pawnZ,pawnYaw,camX,camY,camZ,camYaw";
     for (char const* b : kTraceBoneLabels) header += std::format(",{0}X,{0}Y,{0}Z", b);
     for (char const* g : {"lgrip", "rgrip", "lhandle", "rhandle"}) header += std::format(",{0}X,{0}Y,{0}Z", g);
-    header += '\n';
+    // Section 14: the gun's grip sockets as last drawn, each hand's drawn fist's middle, the hands' weight on the handles.
+    for (char const* g : {"lsock", "rsock", "lfist", "rfist"}) header += std::format(",{0}X,{0}Y,{0}Z", g);
+    header += ",lweight,rweight\n";
     std::fputs(header.c_str(), f);
     gTraceBody.file = f;
     gTraceBody.path = ini::Utf8(std::filesystem::path(file));
@@ -877,6 +941,7 @@ void BodyTraceTick(ue3::Object* controller) {
                 BoneNamed(*skeleton, {"spine3", "spine2", "chest", "upperback"}), BoneNamed(*skeleton, {"leftwrist", "l_wrist", "lefthand", "l_hand"}),
                 BoneNamed(*skeleton, {"rightwrist", "r_wrist", "righthand", "r_hand"}), BoneNamed(*skeleton, {"leftankle", "l_ankle", "leftfoot", "l_foot"}),
                 BoneNamed(*skeleton, {"rightankle", "r_ankle", "rightfoot", "r_foot"})};
+            gTraceBody.middle = {BoneNamed(*skeleton, {"leftmiddlefinger"}), BoneNamed(*skeleton, {"rightmiddlefinger"})};
         }
     }
     std::optional<engine::TrackingFrame> const frame = view_anchor::BodyFrame();
@@ -906,7 +971,31 @@ void BodyTraceTick(ue3::Object* controller) {
         gg::Vec const w = gSeated ? gGripOut.handleWorld[static_cast<std::size_t>(h)] : gg::Vec{};
         row += std::format(",{:.2f},{:.2f},{:.2f}", w.x, w.y, w.z);
     }
-    row += '\n';
+    ue3::Object* const gunMesh = TraceGunMesh();
+    for (int h = 0; h < 2; ++h) {
+        gg::Vec const w = gunMesh != nullptr ? SocketWorld(gunMesh, HandleSocket(h)).value_or(gg::Vec{}) : gg::Vec{};
+        row += std::format(",{:.2f},{:.2f},{:.2f}", w.x, w.y, w.z);
+    }
+    // The drawn fist's middle (core/ik/HandleHold's: 0.8 of the way to the middle knuckle, 0.35 of that palmward), from the drawn
+    // hand bone, its middle finger and the palm's side game/fingers measured.
+    std::span<engine::skeleton::BoneAtom> const pose = engine::skeleton::SpaceBases(mesh);
+    ik::Affine const toWorld = engine::skeleton::LocalToWorld(mesh);
+    auto const meshTurn = ik::RotationOf(toWorld, 0.05);
+    for (int side : {0, 1}) {
+        int const hand = gTraceBody.bones[static_cast<std::size_t>(4 + side)];
+        int const middle = gTraceBody.middle[static_cast<std::size_t>(side)];
+        auto const palm = fingers::PalmNormal(player::SkeletalMesh(mesh), side);
+        gg::Vec w{};
+        if (meshTurn && palm && hand >= 0 && middle >= 0 && hand < static_cast<int>(pose.size()) && middle < static_cast<int>(pose.size())) {
+            ik::Transform const hb = engine::skeleton::ToTransform(pose[static_cast<std::size_t>(hand)]);
+            ik::Vec3 const knuckle = ik::Rotate(ik::Conjugate(hb.rotation),
+                engine::skeleton::ToTransform(pose[static_cast<std::size_t>(middle)]).translation - hb.translation);
+            ik::Vec3 const fist = ik::TransformPoint(toWorld, hb.translation + ik::Rotate(hb.rotation, ik::handle_hold::FistInHand(knuckle, *palm)));
+            w = {fist.x, fist.y, fist.z};
+        }
+        row += std::format(",{:.2f},{:.2f},{:.2f}", w.x, w.y, w.z);
+    }
+    row += std::format(",{:.3f},{:.3f}\n", HandWeight(0), HandWeight(1));
     std::fputs(row.c_str(), gTraceBody.file);
     ++gTraceBody.rows;
 }
@@ -1481,7 +1570,8 @@ void FindNear(ue3::Object* pawn) {
 // The view frozen at the grab: the camera that shows the on-foot eyes (with the floor lock's height, which the vehicle's view
 // doesn't get) through the renderer's head offsets of that frame, kept in the gun actor's frame. The grips in the gun's aim
 // frame (as PlaceSeat derives them), the gun's aim as it stands. Then the game's own route mans it.
-bool Man(ue3::Object* controller, ue3::Object* pawn, ue3::Object* gun, engine::TrackingFrame const& frame) {
+int gOurUse = 0;  // > 0 while the mod calls the gun's Used itself (the console's enter, grabRoute = use): the game's route (section 14)
+bool Man(ue3::Object* controller, ue3::Object* pawn, ue3::Object* gun, engine::TrackingFrame const& frame, bool byA = false) {
     vr::host_view::State const view = vr::host_view::Latest(1000);
     auto const pov = player::CameraPov(player::Camera(controller));
     auto const gunAt = player::Location(gun);
@@ -1524,7 +1614,7 @@ bool Man(ue3::Object* controller, ue3::Object* pawn, ue3::Object* gun, engine::T
     gHoldWrite.on = true;
     gHoldWrite.camera = {cam, camYaw, camPitch};
     // The game's own route: Used (A's: the enter action, then DriverEnter) or TryToDrive (straight in).
-    bool const byUse = gSettings.grabByUse;
+    bool const byUse = gSettings.grabByUse && !byA;  // A's manning in reach is the walk-up's: TryToDrive, never A's walk again
     ue3::Function* const fn = byUse ? gUsed.Get() : gTryToDrive.Get();
     auto const shepardBefore = player::Location(pawn);
     bool called = false;
@@ -1532,13 +1622,16 @@ bool Man(ue3::Object* controller, ue3::Object* pawn, ue3::Object* gun, engine::T
     if (fn != nullptr) {
         ue3::Params parms(ue3::runtime::Get(), fn);
         parms.Set(byUse ? "User" : "P", pawn);
+        ++gOurUse;
         called = ue3::runtime::Call(gun, fn, parms);
+        --gOurUse;
         if (parms.ReturnSpec() != nullptr) returned = parms.ReturnBool().value_or(false) ? "1" : "0";
     }
-    log::Info("mounted gun: both hands closed on the grips of {}: manned through its {} (called {}, returned {}); the view held where "
+    log::Info("mounted gun: {} {}: manned through its {} (called {}, returned {}); the view held where "
               "the head is (eyes {:.0f} {:.0f} {:.0f}, the game's camera {:.1f} cm off the camera that keeps them, the floor lock's "
               "correction {:+.1f}), the gun at yaw {:+.1f} pitch {:+.1f} from its facing, the grips {:.0f} and {:.0f} cm from the pivot {}",
-        gWalk.nearName, byUse ? "Used (A's route)" : "TryToDrive", called ? 1 : 0, returned, gWalk.heldEye.x, gWalk.heldEye.y,
+        byA ? "A within reach of the grips of" : "both hands closed on the grips of", gWalk.nearName, byUse ? "Used (A's route)" : "TryToDrive",
+        called ? 1 : 0, returned, gWalk.heldEye.x, gWalk.heldEye.y,
         gWalk.heldEye.z, std::hypot(cam.x - pov->location->x, cam.y - pov->location->y, cam.z - pov->location->z) / engine::kUnitsPerMeter * 100.0,
         view.floorCorrection, gWalk.seedYaw, gWalk.seedPitch,
         std::hypot(gWalk.handles[0].x, gWalk.handles[0].y, gWalk.handles[0].z) / engine::kUnitsPerMeter * 100.0,
@@ -1755,6 +1848,182 @@ void StepHandBack(ue3::Object* controller, ue3::Object* pawn, bool onFoot, doubl
 // SFXVehicle_MountedGun.PlaceExitingDriver (post, CallFunction: Vehicle.DriverLeave calls it from script): it has just started the
 // driver's exit animation (custom action 14). With the body kept (the player's gun, his body posed at it) the animation is ended in
 // the same call, before a frame of it is drawn or moves him: the player is simply on foot where he stands (section 13).
+// ---- The owner's answers (research/le3-mounted-guns.md section 14) -------------------------------------------------------------
+
+// 1. The hands on the handles: each hand that holds a grip (manned: gGripOut's holds, the gun's handles where this tick's turn puts
+// them; on foot: the walk-up's closed hand on the live grip socket) is drawn closed on it by game/ArmIk (HeldHandle), eased in and
+// out (core/ik/HandleHold's Blend); after the release the last place is kept while the hand eases back to its controller.
+struct HandOnHandle {
+    ik::handle_hold::Blend blend;
+    double weight = 0.0;
+    int handle = -1;
+    gg::Vec point;
+    bool hasAxis = false;
+    gg::Vec axis;
+    bool holding = false;
+    unsigned holds = 0;
+};
+std::array<HandOnHandle, 2> gHands;
+
+// The grip socket's chosen axis in the world ([MountedGun] handleAxis), if it can be read.
+std::optional<gg::Vec> HandleAxisWorld(ue3::Object* gunMesh, int handle) {
+    if (gSettings.handleAxis < 0 || handle < 0) return std::nullopt;
+    auto const frame = SocketFrame(gunMesh, HandleSocket(handle));
+    if (!frame) return std::nullopt;
+    ik::Vec3 const unit[3] = {{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
+    ik::Vec3 const a = ik::Rotate(frame->rotation, unit[std::clamp(gSettings.handleAxis, 0, 2)]);
+    return gg::Vec{a.x, a.y, a.z};
+}
+
+void StepHands(double dt) {
+    char const* const sideNames[2] = {"left", "right"};
+    ik::handle_hold::BlendSettings const blend{gSettings.handleBlendS, gSettings.handleBlendS};
+    for (int side : {gg::kLeft, gg::kRight}) {
+        auto const us = static_cast<std::size_t>(side);
+        HandOnHandle& h = gHands[us];
+        int handle = -1;
+        gg::Vec point;
+        ue3::Object* mesh = nullptr;
+        if (gSettings.handsOnHandles && gSettings.body) {
+            if (gSeated && gFp && gBody.decision.posed && gGripOut.holds[us] >= 0) {
+                handle = gGripOut.holds[us];
+                point = gGripOut.handleWorld[static_cast<std::size_t>(handle)];
+                mesh = gSeat.gunMesh.Live();
+            } else if (gSeated && gAdopt.pending && h.holding) {
+                handle = h.handle;  // the grab's seat, before its first grip step adopts the hands: as they were
+                point = h.point;
+                mesh = gSeat.gunMesh.Live();
+            } else if (!gSeated && (gWalk.active || gWalk.pending) && gWalk.walk.Closed()[us] >= 0) {
+                handle = gWalk.walk.Closed()[us];
+                ue3::Object* const gun = gWalk.pending ? gWalk.gun.Live() : gWalk.nearGun.Live();
+                mesh = gun != nullptr ? player::Mesh(gun) : nullptr;
+                auto const live = mesh != nullptr ? SocketWorld(mesh, HandleSocket(handle)) : std::nullopt;
+                if (live) point = *live;
+                else handle = -1;
+            }
+        }
+        bool const holding = handle >= 0;
+        if (holding) {
+            h.point = point;
+            auto const axis = HandleAxisWorld(mesh, handle);
+            h.hasAxis = axis.has_value();
+            if (axis) h.axis = *axis;
+        }
+        if (holding != h.holding || (holding && handle != h.handle)) {
+            if (holding) ++h.holds;
+            log::Info("mounted gun: hands: the {} hand {} ({:.0f}% on it)", sideNames[side],
+                holding ? std::format("closes on the gun's {} grip: drawn on it as on the Mako's controls, eased in {:.2f} s{}",
+                              sideNames[handle == gg::kLeft ? 0 : 1], gSettings.handleBlendS,
+                              h.hasAxis ? std::format(", turned onto the socket's {} axis", "xyz"[std::clamp(gSettings.handleAxis, 0, 2)])
+                                        : std::string(", turned as the controller"))
+                        : std::format("lets go: back to its controller in {:.2f} s", gSettings.handleBlendS),
+                h.weight * 100.0);
+        }
+        h.holding = holding;
+        if (holding) h.handle = handle;
+        h.weight = h.blend.Step(dt, holding, blend);
+    }
+}
+
+ue3::Object* TraceGunMesh() {
+    ue3::Object* const gun = gSeated ? gGun.Live() : gWalk.nearGun.Live();
+    return gun != nullptr ? player::Mesh(gun) : nullptr;
+}
+double HandWeight(int side) {
+    return side == 0 || side == 1 ? gHands[static_cast<std::size_t>(side)].weight : 0.0;
+}
+
+// 2. Walk up manually: the game's A on a gun (its Used: custom action 13 walks Shepard to it) never walks him in VR on foot. A
+// ProcessEvent post-handler (Used comes from native code): the walk that Used just started is ended as it started (no tick has
+// moved him), then within reach the walk-up's manning where he stands (next mod tick: Man(byA)), else the refusal buzz.
+ue3::FieldRef gUsedUser{gUsed, "User"};
+struct UseRequest {
+    bool pending = false;
+    ue3::Kept gun;
+    ue3::Kept pawn;
+    ULONGLONG atMs = 0;
+} gUseRequest;
+struct UseCounts {
+    unsigned game = 0, manned = 0, refused = 0;
+    gg::UseStep last = gg::UseStep::Game;
+    double lastM = -1.0;
+} gUseCounts;
+
+void OnUsed(ue3::Object* context, ue3::Function* /*function*/, void* parms, void* /*result*/) {
+    if (!IsGun(context) || parms == nullptr) return;
+    ue3::Object* const user = gUsedUser.Read<ue3::Object*>(parms).value_or(nullptr);
+    ue3::Object* const controller = player::Controller();
+    if (user == nullptr || controller == nullptr || user != player::Pawn(controller)) return;  // an AI's or another's use: the game's
+    auto const mode = head_tracking::GameMode();
+    std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
+    vr::controllers::State const controllers = vr::controllers::Latest();
+    gg::UseInput in;
+    in.ours = gOurUse > 0;
+    in.vrOnFoot = mode && engine::adapter::GameMode(*mode) == engine::adapter::Mode::OnFoot && frame.has_value() && !view_anchor::Held() &&
+                  !gLink.mainMenuOpen && controllers.active;
+    in.walkUpOn = gSettings.grabToMan && gSettings.firstPerson && gSettings.grips;
+    in.manned = gDriver.Read<ue3::Object*>(context).value_or(nullptr) != nullptr;
+    std::array<gg::Vec, 2> grips{};
+    if (frame && GripsOf(context, grips)) {
+        double best = 1e18;
+        for (gg::Vec const& g : grips) best = std::min(best, std::hypot(g.x - frame->headWorld.x, g.y - frame->headWorld.y));
+        in.gripsFromEyesM = best / frame->unitsPerMeter;
+    }
+    gg::UseStep const step = gg::DecideUse(in, gg::UseSettings{gSettings.useFromAfar, gSettings.useReachM});
+    gUseCounts.last = step;
+    gUseCounts.lastM = in.gripsFromEyesM;
+    std::string const gun = ue3::runtime::FullName(context);
+    if (step == gg::UseStep::Game) {
+        ++gUseCounts.game;
+        if (!in.ours) {
+            log::Info("mounted gun: A on {}: {} ({})", gun, gg::Describe(step),
+                !in.vrOnFoot ? "not VR on foot" : gSettings.useFromAfar ? "[MountedGun] useFromAfar 1" : !in.walkUpOn ? "the walk-up is off"
+                : in.manned ? "manned already" : "no grip sockets to man it by");
+        }
+        return;
+    }
+    // The walk Used started (custom action 13, SFXCustomAction_EnterMountedGun) ended before any tick: Shepard hasn't moved.
+    int const action = gCurrentCustomAction.Read<std::int32_t>(user).value_or(0);
+    bool ended = false;
+    if (action != 0) {
+        if (ue3::Function* const fn = gTerminateCustomAction.Get()) {
+            ue3::Params p(ue3::runtime::Get(), fn);
+            ended = p.Valid() && ue3::runtime::Call(user, fn, p);
+        }
+    }
+    if (step == gg::UseStep::Refuse) {
+        ++gUseCounts.refused;
+        ik::body_slots::Buzz const buzz = ik::body_slots::Refused(1.0);
+        Haptic(gg::kRight, buzz.seconds, buzz.amplitude);
+        log::Info("mounted gun: A from {:.1f} m: walk up to it (the grips are {:.1f} m from the eyes, within {:.2f} m A mans it; the game's "
+                  "walk to {} (custom action {}) {})", in.gripsFromEyesM, in.gripsFromEyesM, gSettings.useReachM, gun, action,
+            ended ? "ended as it started" : action == 0 ? "not started" : "NOT ended");
+        return;
+    }
+    ++gUseCounts.manned;
+    gUseRequest = UseRequest{true, ue3::Kept(context), ue3::Kept(user), GetTickCount64()};
+    log::Info("mounted gun: A within {:.2f} m of {}'s grips ({:.2f} m): manned where the player stands, the walk-up's way (the game's walk, "
+              "custom action {}, {})", gSettings.useReachM, gun, in.gripsFromEyesM, action, ended ? "ended as it started" : action == 0 ? "not started" : "NOT ended");
+}
+
+// The next on-foot tick after an A in reach: the walk-up's manning (the view held where the head is, TryToDrive).
+void StepUseRequest(ue3::Object* controller, ue3::Object* pawn) {
+    if (!gUseRequest.pending) return;
+    UseRequest const r = std::exchange(gUseRequest, UseRequest{});
+    ue3::Object* const gun = r.gun.Live();
+    if (gun == nullptr || pawn == nullptr || pawn != r.pawn.Live() || GetTickCount64() - r.atMs > 1000 || gWalk.pending) return;
+    std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
+    if (!frame || !GripsOf(gun, gWalk.grips)) {
+        log::Info("mounted gun: A's manning of {} given up (no on-foot view or grips)", ue3::runtime::FullName(gun));
+        return;
+    }
+    gWalk.walk.Reset();  // no hand on a grip: the hands take them when they reach them
+    gWalk.nearGun = ue3::Kept(gun);
+    gWalk.nearName = ue3::runtime::FullName(gun);
+    gWalk.nearGrips = true;
+    Man(controller, pawn, gun, *frame, true);
+}
+
 void OnPlaceExitingDriver(ue3::Object* context, ue3::Function* /*function*/, void* /*result*/) {
     if (!gSettings.body || context == nullptr || context != gGun.Raw() || !gBody.decision.posed) return;
     ue3::Object* const driver = gDriver.Read<ue3::Object*>(context).value_or(nullptr);
@@ -1786,6 +2055,9 @@ bool TryStartup() {
         if (ue3::Function* const place = gPlaceExitingDriver.Get()) {
             engine::call_function::AddPostHandler(place, &OnPlaceExitingDriver);  // the exit animation ended with the body kept
         }
+        if (ue3::Function* const used = gUsed.Get()) {
+            engine::process_event::AddPostHandler(used, &OnUsed);  // A never walks Shepard in VR on foot (section 14)
+        }
         if (ue3::Function* const update = gUpdateCamera.Get()) {
             engine::process_event::AddPostHandler(update, &OnUpdateCamera);  // the view at the gun (inert unless seated in first person)
         }
@@ -1797,7 +2069,7 @@ bool TryStartup() {
     return true;
 }
 
-void Tick(double deltaSeconds, Link const& link) {
+static void TickMain(double deltaSeconds, Link const& link) {
     if (!ue3::runtime::Up()) {
         return;
     }
@@ -1865,6 +2137,7 @@ void Tick(double deltaSeconds, Link const& link) {
     if (!seated) {
         StepHandBack(controller, pawn, onFoot, deltaSeconds);
         if (onFoot && !gHandBack.Active()) {
+            StepUseRequest(controller, pawn);
             StepWalkUp(controller, pawn, link, deltaSeconds);
         } else if (!onFoot && gWalk.pending && GetTickCount64() - gWalk.grabMs > kPendingMaxMs) {
             log::Info("mounted gun: the grab on {} ended in game mode {}, not the gun's: the view is the player's again", gWalk.nearName, mode.value_or(255));
@@ -1997,6 +2270,18 @@ void Tick(double deltaSeconds, Link const& link) {
     ++gCounts.aims;
 }
 
+void Tick(double deltaSeconds, Link const& link) {
+    TickMain(deltaSeconds, link);
+    if (ue3::runtime::Up()) StepHands(deltaSeconds);  // after this tick's grips: the handles where the gun's turn puts them
+}
+
+HandleHold HeldHandle(int side) {
+    if (side < 0 || side > 1) return {};
+    HandOnHandle const& h = gHands[static_cast<std::size_t>(side)];
+    if (!(h.weight > 0.0)) return {};
+    return HandleHold{h.weight, h.point, h.hasAxis, h.axis};
+}
+
 bool Seated() {
     return gSeated;
 }
@@ -2081,7 +2366,14 @@ std::string StatusJson() {
         gSettings.body ? "true" : "false", gBody.decision.posed ? "true" : "false", gBody.decision.hidden ? "true" : "false",
         gg::Describe(gBody.decision.why), gBody.driverFromEyesM, gBody.driving.size(), gBody.drivingSets,
         gBody.rebasedOn.Live() != nullptr ? "true" : "false", gBody.posedTicks, gBody.haveFootView ? "true" : "false");
-    return base + "," + FirstPersonJson() + "," + walk + "," + body + "}";
+    std::string const answers = std::format("\"handles\":{{\"setting\":{},\"blendS\":{:.2f},\"axis\":{},\"weight\":[{:.3f},{:.3f}],"
+                                            "\"holding\":[{},{}],\"holds\":[{},{}]}},\"use\":{{\"fromAfar\":{},\"reachM\":{:.2f},\"game\":{},"
+                                            "\"manned\":{},\"refused\":{},\"last\":\"{}\",\"lastM\":{:.2f}}}",
+        gSettings.handsOnHandles ? "true" : "false", gSettings.handleBlendS, gSettings.handleAxis, gHands[0].weight, gHands[1].weight,
+        gHands[0].holding ? "true" : "false", gHands[1].holding ? "true" : "false", gHands[0].holds, gHands[1].holds,
+        gSettings.useFromAfar ? "true" : "false", gSettings.useReachM, gUseCounts.game, gUseCounts.manned, gUseCounts.refused,
+        gg::Describe(gUseCounts.last), gUseCounts.lastM);
+    return base + "," + FirstPersonJson() + "," + walk + "," + body + "," + answers + "}";
 }
 
 // `mevr mountgun near`: the unmanned guns within reach of the player's pawn, their grips in the world and in tracking space (the
@@ -2287,7 +2579,7 @@ std::string Stream(std::string const& package, bool on) {
     return std::format("no streaming level {}; the world's: {}", package, names);
 }
 
-std::string Place(ue3::Object* gun) {
+std::string Place(ue3::Object* gun, double metres = 1.2) {
     ue3::Object* const pawn = player::Pawn(player::Controller());
     ue3::Function* const setLocation = gSetLocation.Get();
     auto const at = player::Location(gun);
@@ -2295,9 +2587,10 @@ std::string Place(ue3::Object* gun) {
     if (pawn == nullptr || setLocation == nullptr || !at || !rot) {
         return "mevr mountgun place: no pawn, gun place or Actor.SetLocation";
     }
-    // 1.2 m behind the gun (its facing is where it points) and half a metre up: Shepard lands on its platform.
+    // 1.2 m (or `metres`) behind the gun (its facing is where it points) and half a metre up: Shepard lands on its platform.
     engine::UnrealVector const back = engine::ToBasis(engine::UnrealRotation{0, rot->yaw, 0}).forward;
-    ue3::Vector const to{static_cast<float>(at->x - back.x * 120.0), static_cast<float>(at->y - back.y * 120.0), at->z + 50.0f};
+    double const units = std::clamp(metres, 0.3, 20.0) * engine::kUnitsPerMeter;
+    ue3::Vector const to{static_cast<float>(at->x - back.x * units), static_cast<float>(at->y - back.y * units), at->z + 50.0f};
     ue3::Params parms(ue3::runtime::Get(), setLocation);
     parms.Set("NewLocation", to);
     bool const called = ue3::runtime::Call(pawn, setLocation, parms);
@@ -2348,14 +2641,30 @@ std::string Command(std::string const& rest) {
         words >> package >> value;
         return Stream(package, !(value == "off" || value == "0"));
     }
-    if (verb == "place" || verb == "enter" || verb == "drive") {
+    if (verb == "place" || verb == "enter" || verb == "drive" || verb == "use") {
         std::string error;
         ue3::Object* const gun = GunAt(words, error);
         if (gun == nullptr) {
             return error;
         }
-        if (verb == "place") return Place(gun);
-        if (verb == "enter") return CallOnGun(gun, gUsed, "User", "Used");  // the game's own use: custom action 13, then DriverEnter
+        if (verb == "place") {  // `place [n] [metres]`
+            std::string metres;
+            words >> metres;
+            return Place(gun, ini::Number(metres).value_or(1.2));
+        }
+        if (verb == "enter") {  // the game's own use: custom action 13, then DriverEnter (the mod's call: never refused, section 14)
+            ++gOurUse;
+            std::string const text = CallOnGun(gun, gUsed, "User", "Used");
+            --gOurUse;
+            return text;
+        }
+        if (verb == "use") {  // Used as A calls it: in VR on foot it mans the gun where the player stands or is refused (section 14)
+            unsigned const before = gUseCounts.game + gUseCounts.manned + gUseCounts.refused;
+            std::string const text = CallOnGun(gun, gUsed, "User", "Used");
+            bool const seen = gUseCounts.game + gUseCounts.manned + gUseCounts.refused != before;
+            return text + (seen ? std::format("; {} (the grips {:.2f} m from the eyes)", gg::Describe(gUseCounts.last), gUseCounts.lastM)
+                                : std::string("; not seen by the A rule (not the player's use?)"));
+        }
         return CallOnGun(gun, gTryToDrive, "P", "TryToDrive");               // straight in, no enter animation
     }
     if (verb == "exit") {
@@ -2460,8 +2769,64 @@ std::string Command(std::string const& rest) {
         RefreshSettings();
         return std::format("mevr mountgun {}: {}", verb, verb == "hand" ? (gSettings.handAim ? "on" : "off") : (gSettings.vignette ? "on" : "off"));
     }
-    return "usage: mevr mountgun [status | list | near | grab on|off|auto | stream <package> [off] | place [n] | enter [n] | drive [n] | exit | aim <yawDeg> [pitchDeg] | "
-           "aim off | fire <seconds> | hand on|off|auto | vignette on|off|auto | fp on|off|auto | grips on|off|auto | body on|off|auto | "
+    if (verb == "handles" || verb == "afar") {
+        std::string value;
+        words >> value;
+        std::optional<bool>& override = verb == "handles" ? gHandlesOverride : gAfarOverride;
+        if (value == "on") override = true;
+        else if (value == "off") override = false;
+        else override.reset();
+        gSettingsMs = 0;
+        RefreshSettings();
+        return std::format("mevr mountgun {}: {}", verb, verb == "handles" ? (gSettings.handsOnHandles ? "the hands drawn on the handles" : "the hands on the controllers")
+                                                                          : (gSettings.useFromAfar ? "A walks Shepard to the gun (the game's)" : "A mans it within reach, else refused"));
+    }
+    if (verb == "handleaxis") {
+        std::string value;
+        words >> value;
+        value = Lower(value);
+        if (value == "auto") gAxisOverride.reset();
+        else gAxisOverride = value == "x" ? 0 : value == "y" ? 1 : value == "z" ? 2 : -1;
+        gSettingsMs = 0;
+        RefreshSettings();
+        return std::format("mevr mountgun handleaxis: {}", gSettings.handleAxis < 0 ? std::string("none (the hand turned as the controller)")
+                                                                                   : std::format("the grip socket's {}", "xyz"[gSettings.handleAxis]));
+    }
+    if (verb == "sockets") {
+        // Each grip socket's place and axes, in the world and in the gun's aim frame (x along the barrel, y right, z up): which axis
+        // runs along the handle (section 14's [MountedGun] handleAxis).
+        ue3::Object* gun = gGun.Live();
+        if (gun == nullptr) gun = gWalk.nearGun.Live();
+        if (gun == nullptr) {
+            std::string error;
+            gun = GunAt(words, error);
+            if (gun == nullptr) return error;
+        }
+        ue3::Object* const mesh = player::Mesh(gun);
+        auto const gunRot = player::Rotation(gun);
+        std::string pivotName;
+        int const pivot = FindPivotBone(gun, mesh, pivotName);
+        auto const pivotAt = BoneWorld(mesh, pivot);
+        if (mesh == nullptr || !gunRot || !pivotAt) return "mevr mountgun sockets: no gun mesh or pivot";
+        auto const [aimYaw, aimPitch] = GameAim(gun, *pivotAt, gunRot->yaw * kDegPerUnit);
+        std::string text = std::format("mevr mountgun sockets: {} (the aim yaw {:.1f} pitch {:.1f}, pivot {})", ue3::runtime::FullName(gun), aimYaw, aimPitch, pivotName);
+        for (char const* name : {"Socket_LHand", "Socket_RHand", "Socket_Synch", "Socket_Gun"}) {
+            auto const f = SocketFrame(mesh, name);
+            if (!f) continue;
+            gg::Vec const local = gg::ToLocal(*pivotAt, aimYaw, aimPitch, f->at);
+            text += std::format("\n  {}: world {:.1f} {:.1f} {:.1f}, in the gun's frame {:+.1f} {:+.1f} {:+.1f}", name, f->at.x, f->at.y, f->at.z, local.x, local.y, local.z);
+            ik::Vec3 const unit[3] = {{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
+            for (int a = 0; a < 3; ++a) {
+                ik::Vec3 const w = ik::Rotate(f->rotation, unit[a]);
+                gg::Vec const l = gg::ToLocal({0.0, 0.0, 0.0}, aimYaw, aimPitch, {w.x, w.y, w.z});
+                text += std::format("; {} ({:+.2f} {:+.2f} {:+.2f})", "xyz"[a], l.x, l.y, l.z);
+            }
+        }
+        return text;
+    }
+    return "usage: mevr mountgun [status | list | near | grab on|off|auto | stream <package> [off] | place [n] | enter [n] | use [n] | drive [n] | exit | "
+           "aim <yawDeg> [pitchDeg] | aim off | fire <seconds> | hand on|off|auto | vignette on|off|auto | fp on|off|auto | grips on|off|auto | "
+           "body on|off|auto | handles on|off|auto | handleaxis x|y|z|none|auto | afar on|off|auto | sockets [n] | "
            "bodytrace <seconds> [label] | seat | swing <yawDeg> [pitchDeg] | bones]";
 }
 

@@ -490,4 +490,18 @@ HandBackSettings ShutDownHandBack() {
     return s;
 }
 
+UseStep DecideUse(UseInput const& in, UseSettings const& settings) {
+    if (in.ours || !in.vrOnFoot || settings.fromAfar || !in.walkUpOn || in.manned || !(in.gripsFromEyesM >= 0.0)) return UseStep::Game;
+    return in.gripsFromEyesM <= std::max(0.0, settings.reachM) ? UseStep::ManHere : UseStep::Refuse;
+}
+
+char const* Describe(UseStep step) {
+    switch (step) {
+    case UseStep::Game: return "the game's own route";
+    case UseStep::ManHere: return "manned where the player stands (the walk-up's way)";
+    case UseStep::Refuse: return "refused: walk up to it";
+    }
+    return "?";
+}
+
 } // namespace mevr::vr::gun_grips

@@ -9,6 +9,7 @@
 #include "core/ik/CameraHook.hpp"
 #include "core/ik/GoalStep.hpp"
 #include "core/ik/HandFrame.hpp"
+#include "core/ik/HandleHold.hpp"
 #include "core/ik/TorsoPose.hpp"
 #include "core/ik/TouchReference.hpp"
 #include "core/vr/Calibration.hpp"
@@ -1009,10 +1010,9 @@ void LogAnchor(hand_targets::Targets const& targets) {
 // chair; here the legs reach the heels with the knees toward the layout's knees, and the hands go where the controllers are,
 // on a held control's grip. The torso keeps the animation's.
 std::uint64_t gSeatReachLogMs = 0;
-// Where a closed fist's middle sits in the hand: this share of the way from the wrist to the middle knuckle, and this share of
-// that length toward the palm (a fist around a 4 cm handle).
-constexpr double kFistAlongKnuckle = 0.8;
-constexpr double kFistPalmward = 0.35;
+// Where a closed fist's middle sits in the hand, and the wrist that puts it on a handle: core/ik/HandleHold, one mechanism for the
+// Mako's controls, the controller's own handle on foot and ME3's mounted guns' grips (research/le3-mounted-guns.md section 14).
+namespace handle_hold = ik::handle_hold;
 // On foot, each empty hand's placement as last logged: 1 the handle in the fist ([Hands] fistOnGrip), 0 the old wrist, -1 neither.
 std::array<int, 2> gFistLogged{-1, -1};
 constexpr float kHeldIndexCurl = 0.5f;  // a held handle's index: at least this much of the trigger's curl
@@ -1183,8 +1183,7 @@ void DriveSeated(cockpit_probe::Seat const& seat, bool poseHands = true) {
                         ik::Transform const handBone = engine::skeleton::ToTransform(pose[static_cast<std::size_t>(chain->hand)]);
                         ik::Vec3 const knuckle = ik::Rotate(ik::Conjugate(handBone.rotation),
                             engine::skeleton::ToTransform(pose[static_cast<std::size_t>(middle)]).translation - handBone.translation);
-                        ik::Vec3 const fist = knuckle * kFistAlongKnuckle + *palm * (ik::Length(knuckle) * kFistPalmward);
-                        arm.wrist = toComponent(seat.grip[side]) - ik::Rotate(arm.rotation, fist);
+                        arm.wrist = handle_hold::WristForFist(toComponent(seat.grip[side]), arm.rotation, handle_hold::FistInHand(knuckle, *palm));
                     }
                 }
             }
@@ -1669,10 +1668,10 @@ void Drive(double deltaSeconds) {
                     ik::Transform const handBone = engine::skeleton::ToTransform(pose[static_cast<std::size_t>(chain->hand)]);
                     ik::Vec3 const knuckle = ik::Rotate(ik::Conjugate(handBone.rotation),
                         engine::skeleton::ToTransform(pose[static_cast<std::size_t>(middle)]).translation - handBone.translation);
-                    ik::Vec3 const fist = knuckle * kFistAlongKnuckle + *palm * (ik::Length(knuckle) * kFistPalmward);
+                    ik::Vec3 const fist = handle_hold::FistInHand(knuckle, *palm);
                     engine::UnrealVector const g = engine::ToWorld(targets.body, tracked.grip.position);
                     ik::Vec3 const before = arm.wrist;
-                    arm.wrist = ik::TransformPoint(*worldToComponent, {g.x, g.y, g.z}) - ik::Rotate(arm.rotation, fist);
+                    arm.wrist = handle_hold::WristForFist(ik::TransformPoint(*worldToComponent, {g.x, g.y, g.z}), arm.rotation, fist);
                     if (gFistLogged[side] != 1) {
                         gFistLogged[side] = 1;
                         log::Info("arm IK: {} hand: the controller's handle in the fist ([Hands] fistOnGrip): the fist's middle "
@@ -1687,6 +1686,36 @@ void Drive(double deltaSeconds) {
                                                         : "no tracked grip or finger bones");
                 }
             }
+#if defined(MEVR_GAME_LE3)
+            // A hand on a mounted gun's handle (the owner, 2026-11-25: "hands behave like the Mako's controls";
+            // research/le3-mounted-guns.md section 14): the Mako's held control on the on-foot body, the hand turned onto the handle's
+            // axis about its grip and the fist's middle on the handle, wherever the controller is; eased in at the grab and out at the
+            // release by game/MountedGun's weight, so the drawn hand glides on and off (never a jump).
+            if (mounted_gun::HandleHold const held = mounted_gun::HeldHandle(role); held.weight > 0.0 && arm.hasRotation && gAnatomy[side]) {
+                int const middle = info->fingers[side][0];
+                std::optional<ik::Vec3> const palm = fingers::PalmNormal(info->asset, side);
+                int const count = static_cast<int>(pose.size());
+                if (palm && middle >= 0 && middle < count && chain->hand >= 0 && chain->hand < count) {
+                    ik::Transform const handBone = engine::skeleton::ToTransform(pose[static_cast<std::size_t>(chain->hand)]);
+                    ik::Vec3 const knuckle = ik::Rotate(ik::Conjugate(handBone.rotation),
+                        engine::skeleton::ToTransform(pose[static_cast<std::size_t>(middle)]).translation - handBone.translation);
+                    ik::Quat onHandle = arm.rotation;
+                    if (held.hasAxis) {
+                        ik::Vec3 const axis = ik::TransformDirection(*worldToComponent, {held.axis.x, held.axis.y, held.axis.z});
+                        if (ik::Length(axis) > 1e-6) onHandle = handle_hold::HandBoneOnAxis(arm.rotation, *gAnatomy[side], axis);
+                    }
+                    ik::Vec3 const point = ik::TransformPoint(*worldToComponent, {held.point.x, held.point.y, held.point.z});
+                    handle_hold::Pose const mixed = handle_hold::Mix({arm.wrist, arm.rotation},
+                        {handle_hold::WristForFist(point, onHandle, handle_hold::FistInHand(knuckle, *palm)), onHandle}, held.weight);
+                    arm.wrist = mixed.wrist;
+                    arm.rotation = mixed.rotation;
+                    arm.reachScale += (1.0 - arm.reachScale) * held.weight;  // on the handle 1:1 (the Mako's hands are never reach-scaled)
+                    driven += std::format("{}{} hand on the gun's handle{}", driven.empty() ? "" : ", ", kSideNames[side],
+                        held.weight < 1.0 ? std::format(" ({:.0f}%)", held.weight * 100.0) : std::string());
+                    continue;
+                }
+            }
+#endif
             driven += driven.empty() ? kSideNames[side] : std::string(" and ") + kSideNames[side];
         }
         // A left hand holding the gun scales like the gun hand, so the line between them (two-hand aim)
@@ -1789,7 +1818,23 @@ void Drive(double deltaSeconds) {
         fingerInputs.leftOnGun = support_grip::Held();
         fingerInputs.gunSide = gunArm;
         // The fingers are Shepard's: each hand's from its own (physical) controller.
+#if defined(MEVR_GAME_LE3)
+        vr::controllers::State fingerState = vr::handedness::Physical(controllers);
+        // A hand on a mounted gun's handle closes round it as on the Mako's (DriveSeated): the grip full, the index curled at least
+        // half round the handle (the trigger still curls it further), never lifted off to point; eased with the hand's weight.
+        for (int side : {kLeft, kRight}) {
+            double const w = mounted_gun::HeldHandle(vr::handedness::RoleOfBody(side, gunInLeft)).weight;
+            if (!(w > 0.0)) continue;
+            vr::controllers::Hand& h = side == kLeft ? fingerState.left : fingerState.right;
+            float const wf = static_cast<float>(std::min(1.0, w));
+            h.squeeze += (1.0f - h.squeeze) * wf;
+            h.trigger = std::max(h.trigger, kHeldIndexCurl * wf);
+            if (wf >= 0.5f) h.triggerTouch = true;
+        }
+        fingers::Fill(request, fingerSkeleton, pose, fingerState, fingerInputs);
+#else
         fingers::Fill(request, fingerSkeleton, pose, vr::handedness::Physical(controllers), fingerInputs);
+#endif
         if (!driven.empty()) {
             driven += " following the controllers";
             if (request.torso.enabled) {

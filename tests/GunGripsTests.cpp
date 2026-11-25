@@ -6,6 +6,8 @@
 // carried by a moving base.
 
 #include "core/vr/GunGrips.hpp"
+#include "core/ik/HandFrame.hpp"
+#include "core/ik/HandleHold.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -553,6 +555,143 @@ void ShutDownHandBackRules() {
     CHECK(movedPlaced && Near(o.moveX, 40.0, 1e-9) && Near(o.moveY, -20.0, 1e-9) && t >= s.matchWaitS && t < s.matchWaitS + 0.1);
 }
 
+// The owner's answer 2 (section 14): A never walks Shepard in VR on foot; within reach it mans the gun where he stands, further
+// away it is refused; the mod's own calls, a desktop player, the setting and a gun without grips keep the game's route.
+void UseRules() {
+    gg::UseInput in;
+    in.vrOnFoot = true;
+    in.walkUpOn = true;
+    in.gripsFromEyesM = 0.6;
+    gg::UseSettings s;
+    CHECK(gg::DecideUse(in, s) == gg::UseStep::ManHere);
+    in.gripsFromEyesM = 0.9;
+    CHECK(gg::DecideUse(in, s) == gg::UseStep::ManHere);  // the reach's edge counts
+    in.gripsFromEyesM = 0.91;
+    CHECK(gg::DecideUse(in, s) == gg::UseStep::Refuse);
+    in.gripsFromEyesM = 3.0;
+    CHECK(gg::DecideUse(in, s) == gg::UseStep::Refuse);
+    gg::UseInput o = in;
+    o.ours = true;  // `mevr mountgun enter`, grabRoute = use
+    CHECK(gg::DecideUse(o, s) == gg::UseStep::Game);
+    o = in;
+    o.vrOnFoot = false;  // the desktop game, a held view, our menu
+    CHECK(gg::DecideUse(o, s) == gg::UseStep::Game);
+    o = in;
+    o.walkUpOn = false;  // grabToMan, firstPerson or grips off: the game's third-person gun as before
+    CHECK(gg::DecideUse(o, s) == gg::UseStep::Game);
+    o = in;
+    o.manned = true;
+    CHECK(gg::DecideUse(o, s) == gg::UseStep::Game);
+    o = in;
+    o.gripsFromEyesM = -1.0;  // no grip sockets: nothing to man it by, the game's route (logged)
+    CHECK(gg::DecideUse(o, s) == gg::UseStep::Game);
+    gg::UseSettings afar;
+    afar.fromAfar = true;  // [MountedGun] useFromAfar = 1: the old walk-to-gun
+    CHECK(gg::DecideUse(in, afar) == gg::UseStep::Game);
+    gg::UseSettings wide;
+    wide.reachM = 4.0;
+    CHECK(gg::DecideUse(in, wide) == gg::UseStep::ManHere);
+}
+
+namespace hh = mevr::ik::handle_hold;
+namespace mik = mevr::ik;
+
+mik::Quat AxisAngle(mik::Vec3 axis, double degrees) {
+    double const l = mik::Length(axis);
+    double const h = degrees * 3.14159265358979323846 / 360.0;
+    double const s = std::sin(h) / l;
+    return {axis.x * s, axis.y * s, axis.z * s, std::cos(h)};
+}
+
+bool NearV(mik::Vec3 a, mik::Vec3 b, double tolerance) {
+    return mik::Length(a - b) <= tolerance;
+}
+
+// The owner's answer 1 (section 14): the drawn hand closed on the handle as on the Mako's controls (one shared mechanism).
+void HandleHoldRules() {
+    // The fist's middle: the Mako's and fistOnGrip's formula exactly (0.8 of the way to the middle knuckle, 0.35 of that palmward).
+    mik::Vec3 const knuckle{9.0, 0.5, -0.3};
+    mik::Vec3 const palm{0.0, 0.0, -1.0};
+    mik::Vec3 const fist = hh::FistInHand(knuckle, palm);
+    CHECK(NearV(fist, knuckle * 0.8 + palm * (mik::Length(knuckle) * 0.35), 1e-12));
+    // The wrist that puts it on the handle, for any turn of the hand.
+    mik::Quat const turned = AxisAngle({0.3, -1.0, 0.4}, 73.0);
+    mik::Vec3 const handle{120.0, -40.0, 95.0};
+    mik::Vec3 const wrist = hh::WristForFist(handle, turned, fist);
+    CHECK(NearV(wrist + mik::Rotate(turned, fist), handle, 1e-9));
+    // The hand onto the handle's axis: the same as the Mako's sequence (the drawn grip aligned in the world, HandFromGrip with no trim
+    // after), done on the hand bone in component space (the axis taken into it), for several hands, trims and component turns.
+    mik::Quat const anatomy = AxisAngle({0.2, 0.9, -0.1}, 37.0);
+    mik::Quat const trims[] = {mik::Quat{}, mik::GripTrim(90.0, 0.0, 0.0), mik::GripTrim(-20.0, 15.0, 30.0)};
+    mik::Quat const components[] = {mik::Quat{}, AxisAngle({0.0, 0.0, 1.0}, 140.0), AxisAngle({1.0, 0.4, 0.2}, -55.0)};
+    mik::Quat const hands[] = {mik::Quat{}, AxisAngle({0.0, 1.0, 0.0}, 50.0), AxisAngle({-0.5, 0.2, 1.0}, 120.0)};
+    mik::Vec3 const axes[] = {{0.0, 0.0, 1.0}, {0.0, 1.0, 0.0}, {0.4, -0.3, 0.85}};
+    double worst = 0.0;
+    for (mik::Quat const& trim : trims) {
+        for (mik::Quat const& c : components) {
+            for (mik::Quat const& hand : hands) {
+                for (mik::Vec3 const& a : axes) {
+                    // The Mako (game/ArmIk DriveSeated): world.
+                    mik::Quat const drawn = mik::Normalize(hand * trim);
+                    // A thumb side exactly across the axis can go either way round (either sign of zero): not a case to compare.
+                    if (std::fabs(mik::Dot(mik::Rotate(drawn, {0.0, 0.0, 1.0}), mik::Normalize(a))) < 0.05) continue;
+                    mik::Quat const mako = mik::HandFromGrip(mik::Normalize(mik::Conjugate(c) * mik::AlignGripToAxis(drawn, a)), mik::Quat{}, anatomy);
+                    // The shared one: from the hand bone as the free path draws it, in component space.
+                    mik::Quat const free = mik::HandFromGrip(mik::Normalize(mik::Conjugate(c) * hand), trim, anatomy);
+                    mik::Quat const shared = hh::HandBoneOnAxis(free, anatomy, mik::Rotate(mik::Conjugate(c), a));
+                    worst = std::max(worst, mik::AngleBetween(mako, shared));
+                }
+            }
+        }
+    }
+    CHECK(worst < 1e-6);
+    // The thumb side ends along the axis (or against it).
+    {
+        mik::Quat const free = mik::HandFromGrip(hands[2], trims[2], anatomy);
+        mik::Vec3 const axis = mik::Normalize(axes[2]);
+        mik::Quat const on = hh::HandBoneOnAxis(free, anatomy, axis);
+        mik::Quat const anatomyInGrip = mik::FromAxes({1.0, 0.0, 0.0}, {0.0, 0.0, 1.0}, {0.0, -1.0, 0.0});
+        mik::Vec3 const thumb = mik::Rotate(on * anatomy * mik::Conjugate(anatomyInGrip), {0.0, 0.0, 1.0});
+        CHECK(std::fabs(std::fabs(mik::Dot(thumb, axis)) - 1.0) < 1e-9);
+    }
+    // The mix: its ends exactly, the place straight between, the turn the short way.
+    hh::Pose const a{{0.0, 0.0, 0.0}, mik::Quat{}};
+    hh::Pose const b{{10.0, -4.0, 2.0}, AxisAngle({0.0, 0.0, 1.0}, 80.0)};
+    hh::Pose const m0 = hh::Mix(a, b, 0.0), m1 = hh::Mix(a, b, 1.0), mh = hh::Mix(a, b, 0.5);
+    CHECK(NearV(m0.wrist, a.wrist, 1e-12) && mik::AngleBetween(m0.rotation, a.rotation) < 1e-9);
+    CHECK(NearV(m1.wrist, b.wrist, 1e-12) && mik::AngleBetween(m1.rotation, b.rotation) < 1e-9);
+    CHECK(NearV(mh.wrist, {5.0, -2.0, 1.0}, 1e-9) && Near(mik::AngleBetween(mh.rotation, a.rotation) * 180.0 / 3.14159265358979323846, 40.0, 1e-6));
+    CHECK(NearV(hh::Mix(a, b, 7.0).wrist, b.wrist, 1e-12) && NearV(hh::Mix(a, b, -1.0).wrist, a.wrist, 1e-12));
+    // The ease: 0 to 1 in inS, monotone, never a step above 1.5 x dt / inS of the way (a 14 cm gap at the grab's reach, 90 Hz, 0.25
+    // s: at most 0.93 cm a tick); held still at 1; back in outS; a reversal half way goes back from where it is.
+    hh::Blend blend;
+    hh::BlendSettings const s;
+    double const dt = 1.0 / 90.0;
+    double prev = 0.0, worstStep = 0.0, t = 0.0;
+    while (blend.Weight() < 1.0 && t < 2.0) {
+        double const w = blend.Step(dt, true, s);
+        CHECK(w >= prev);
+        worstStep = std::max(worstStep, w - prev);
+        prev = w;
+        t += dt;
+    }
+    CHECK(Near(t, s.inS, dt + 1e-9) && worstStep <= 1.5 * dt / s.inS + 1e-9);
+    CHECK(blend.Step(dt, true, s) == 1.0);
+    for (int i = 0; i < 12; ++i) blend.Step(dt, false, s);  // half way back
+    double const half = blend.Weight();
+    CHECK(half > 0.3 && half < 0.8);
+    double const again = blend.Step(dt, true, s);
+    CHECK(again > half && again - half <= 1.5 * dt / s.inS + 1e-9);  // turned round where it was: no jump
+    t = 0.0;
+    while (blend.Weight() > 0.0 && t < 2.0) {
+        blend.Step(dt, false, s);
+        t += dt;
+    }
+    CHECK(blend.Weight() == 0.0 && t <= s.outS + dt + 1e-9);
+    hh::Blend snap;
+    CHECK(snap.Step(dt, true, hh::BlendSettings{0.0, 0.0}) == 1.0 && snap.Step(dt, false, hh::BlendSettings{0.0, 0.0}) == 0.0);
+}
+
 } // namespace
 
 int RunGunGripsTests() {
@@ -569,6 +708,8 @@ int RunGunGripsTests() {
     HandBackRules();
     BodyRules();
     ShutDownHandBackRules();
+    UseRules();
+    HandleHoldRules();
     std::printf("gun grips: %s\n", gFailures == 0 ? "ok" : "FAILED");
     return gFailures;
 }
