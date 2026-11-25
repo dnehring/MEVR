@@ -824,6 +824,16 @@ These unblock the most: almost every other entry gets smaller once they land.
   Geth gun reached by its own Kismet possession (15 m/s, first person taken). **ME3's comfort vignette fixed** (`game/Le3Traversal`
   zeroed it every tick; research/le3-mounted-guns.md section 9). **Left:** the owner's detail options (section 10: hands on the
   grips, the pad's RT, reload, dismount, the vignette on the rides), the chase through to its end, the headset.
+- **Walk up and grip, built, on by default** (lane T35GRIP, 2026-11-25, research/le3-mounted-guns.md section 12; `core/vr/GunGrips`
+  `WalkUp`, `Grips::Adopt`, `LeaveTimer`, `HandBack`, `CameraForEye`/`HoldSeat`, unit-tested; `[MountedGun] grabToMan`,
+  `releaseLeaves`, `releaseLeaveS`, `grabRoute`): on foot both hands squeezed at an unmanned gun's two grips man it through the
+  gun's own `TryToDrive` (A's route's last step, the enter animation skipped) the same tick, the view held where the head was (the
+  floor lock's correction carried into the vehicle's view), the hands holding the grips from where they are; both let go 0.5 s
+  leaves through its own `DriverLeave(false)` where `bAllowedToLeave`, and Shepard is placed under the held view before it is let
+  go. The grips now yaw about the gun's `Shield` bone (the `Gun` bone orbits it 10.7 cm out). Seen on the fake headset at the
+  Rannoch N7 tower gun with replayed hands (`mounted-gun.ps1 -NoEnter`, `mevr mountgun near`): the eye images 0 px apart across
+  the grab, the swing, the leave and the hand-back. Section 8's seat stays for A from further away and the scripted moving
+  guns. **Left:** the owner's yes to letting go leaving and to `drive` (section 12.4), arms on the grips (option A2), the headset.
 
 #### T36 The game's pause without window focus [G45]
 - **State:** LE1 done · LE2 check first · LE3 check first

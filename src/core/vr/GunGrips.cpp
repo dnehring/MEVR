@@ -26,6 +26,19 @@ Axes AxesOf(double yawDeg, double pitchDeg) {
     return {{cp * cy, cp * sy, sp}, {-sy, cy, 0.0}, {-sp * cy, -sp * sy, cp}};
 }
 
+// A hand about the gun: its azimuth about the yaw axis (the yaw centre where one is given, else the pivot) and its flat distance
+// from it, its elevation about the pivot (the pitch axis).
+struct HandAngles {
+    double azimuth = 0.0;
+    double elevation = 0.0;
+    double flatYaw = 0.0;
+};
+HandAngles AnglesOf(Input const& in, Vec const& grip) {
+    Vec const v = Sub(grip, in.pivot);
+    Vec const c = in.hasYawCentre ? Sub(grip, in.yawCentre) : v;
+    return {std::atan2(c.y, c.x) / kDeg, std::atan2(v.z, std::hypot(v.x, v.y)) / kDeg, std::hypot(c.x, c.y)};
+}
+
 // A step of `value` toward `target`: the smoothing, then the slew limit.
 double Approach(double value, double target, double dt, Settings const& s, bool wrap) {
     double const diff = wrap ? Wrap(target - value) : target - value;
@@ -73,6 +86,37 @@ void Grips::Reset() {
     squeezed_ = {};
     near_ = {};
     trigger_ = {};
+}
+
+int Grips::Adopt(Input const& in, std::array<int, 2> const& handleOf) {
+    double const upm = in.unitsPerMeter > 0.0 ? in.unitsPerMeter : 100.0;
+    int const handleCount = std::clamp(in.handleCount, 0, 2);
+    int count = 0;
+    for (int i = 0; i < 2; ++i) {
+        auto const ui = static_cast<std::size_t>(i);
+        Hand const& hand = in.hands[ui];
+        int const h = handleOf[ui];
+        Hold& hold = holds_[ui];
+        hold = Hold{};
+        if (!hand.tracked || h < 0 || h >= handleCount || hand.squeeze < kGripOff || holds_[ui ^ 1u].handle == h) {
+            squeezed_[ui] = hand.tracked && hand.squeeze >= kGripOff;
+            continue;
+        }
+        HandAngles const a = AnglesOf(in, hand.grip);
+        double const flat = a.flatYaw;
+        hold.handle = h;
+        hold.yaw0 = hold.lastYaw = yaw_;
+        hold.pitch0 = hold.lastPitch = pitch_;
+        hold.azimuth0 = a.azimuth;
+        hold.elevation0 = a.elevation;
+        hold.sign = in.handles[static_cast<std::size_t>(h)].x < 0.0 ? -1.0 : 1.0;
+        hold.yawValid = flat >= kMinFlatM * upm;
+        squeezed_[ui] = true;
+        near_[ui] = false;
+        trigger_[ui] = hand.trigger >= kTriggerOn;
+        ++count;
+    }
+    return count;
 }
 
 Output Grips::Step(Input const& in, Settings const& s) {
@@ -127,13 +171,13 @@ Output Grips::Step(Input const& in, Settings const& s) {
             if (isNear && !near_[ui]) out.events[ui] = Event::Near;
             near_[ui] = isNear;
             if (hold.handle < 0 && isNear && squeezed_[ui] && !wasSqueezed) {
-                Vec const v = Sub(hand.grip, in.pivot);
-                double const flat = std::hypot(v.x, v.y);
+                HandAngles const a = AnglesOf(in, hand.grip);
+                double const flat = a.flatYaw;
                 hold.handle = nearest;
                 hold.yaw0 = hold.lastYaw = yaw_;
                 hold.pitch0 = hold.lastPitch = pitch_;
-                hold.azimuth0 = std::atan2(v.y, v.x) / kDeg;
-                hold.elevation0 = std::atan2(v.z, flat) / kDeg;
+                hold.azimuth0 = a.azimuth;
+                hold.elevation0 = a.elevation;
                 hold.sign = in.handles[static_cast<std::size_t>(nearest)].x < 0.0 ? -1.0 : 1.0;
                 hold.yawValid = flat >= kMinFlatM * upm;
                 out.events[ui] = Event::Grabbed;
@@ -152,10 +196,10 @@ Output Grips::Step(Input const& in, Settings const& s) {
             if (hold.handle < 0) continue;
             Hand const& hand = in.hands[ui];
             if (hand.tracked) {
-                Vec const v = Sub(hand.grip, in.pivot);
-                double const flat = std::hypot(v.x, v.y);
-                double const azimuth = std::atan2(v.y, v.x) / kDeg;
-                double const elevation = std::atan2(v.z, flat) / kDeg;
+                HandAngles const a = AnglesOf(in, hand.grip);
+                double const flat = a.flatYaw;
+                double const azimuth = a.azimuth;
+                double const elevation = a.elevation;
                 if (flat >= kMinFlatM * upm) {
                     if (!hold.yawValid) {  // taken on the axis: its yaw counts from here
                         hold.yawValid = true;
@@ -223,7 +267,183 @@ Camera SeatCamera(Seat const& seat, Vec const& gunLocation, double gunYawDeg) {
     camera.location = {gunLocation.x + seat.cameraLocal.x * c - seat.cameraLocal.y * s,
         gunLocation.y + seat.cameraLocal.x * s + seat.cameraLocal.y * c, gunLocation.z + seat.cameraLocal.z};
     camera.yawDeg = Wrap(gunYawDeg + seat.cameraYawLocalDeg);
+    camera.pitchDeg = seat.cameraPitchDeg;
     return camera;
+}
+
+Vec CameraForEye(Vec const& eye, double yawDeg, double pitchDeg, Vec const& offset) {
+    Axes const a = AxesOf(yawDeg, pitchDeg);
+    return {eye.x - (a.forward.x * offset.x + a.right.x * offset.y + a.up.x * offset.z),
+        eye.y - (a.forward.y * offset.x + a.right.y * offset.y + a.up.y * offset.z),
+        eye.z - (a.forward.z * offset.x + a.right.z * offset.y + a.up.z * offset.z)};
+}
+
+Seat HoldSeat(Vec const& cameraWorld, double cameraYawDeg, double cameraPitchDeg, Vec const& gunLocation, double gunYawDeg) {
+    double const gc = std::cos(gunYawDeg * kDeg), gs = std::sin(gunYawDeg * kDeg);
+    Vec const d = Sub(cameraWorld, gunLocation);
+    Seat seat;
+    seat.cameraLocal = {d.x * gc + d.y * gs, -d.x * gs + d.y * gc, d.z};
+    seat.cameraYawLocalDeg = Wrap(cameraYawDeg - gunYawDeg);
+    seat.cameraPitchDeg = std::isfinite(cameraPitchDeg) ? cameraPitchDeg : 0.0;
+    return seat;
+}
+
+// ---- Walk up and grip ------------------------------------------------------------------------------------------------------
+
+void WalkUp::Reset() {
+    *this = WalkUp{};
+}
+
+WalkUpOutput WalkUp::Step(WalkUpInput const& in, WalkUpSettings const& s) {
+    WalkUpOutput out;
+    int const handleCount = std::clamp(in.handleCount, 0, 2);
+    if (!in.active || handleCount < 2) {
+        for (int i = 0; i < 2; ++i) {
+            if (closed_[static_cast<std::size_t>(i)] >= 0) out.events[static_cast<std::size_t>(i)] = Event::Released;
+        }
+        Reset();
+        return out;
+    }
+    double const upm = in.unitsPerMeter > 0.0 ? in.unitsPerMeter : 100.0;
+    double const grab = std::max(0.0, s.grabRadiusM) * upm;
+    double const keep = std::max(s.grabRadiusM, s.keepRadiusM) * upm;
+    for (int i = 0; i < 2; ++i) {
+        auto const ui = static_cast<std::size_t>(i);
+        Hand const& hand = in.hands[ui];
+        bool const wasSqueezed = squeezed_[ui];
+        if (!hand.tracked) {
+            if (closed_[ui] >= 0) out.events[ui] = Event::Released;
+            closed_[ui] = -1;
+            squeezed_[ui] = false;
+            near_[ui] = false;
+            continue;
+        }
+        squeezed_[ui] = squeezed_[ui] ? hand.squeeze >= kGripOff : hand.squeeze >= kGripOn;
+        if (closed_[ui] >= 0) {
+            double const d = Length(Sub(hand.grip, in.handles[static_cast<std::size_t>(closed_[ui])]));
+            if (!squeezed_[ui] || d > keep) {
+                closed_[ui] = -1;
+                out.events[ui] = Event::Released;
+            }
+            continue;
+        }
+        int nearest = -1;
+        double best = grab;
+        for (int h = 0; h < handleCount; ++h) {
+            if (closed_[ui ^ 1u] == h) continue;
+            double const d = Length(Sub(hand.grip, in.handles[static_cast<std::size_t>(h)]));
+            if (d <= best) {
+                best = d;
+                nearest = h;
+            }
+        }
+        bool const isNear = nearest >= 0;
+        if (isNear && !near_[ui]) out.events[ui] = Event::Near;
+        near_[ui] = isNear;
+        if (isNear && squeezed_[ui] && !wasSqueezed) {
+            closed_[ui] = nearest;
+            near_[ui] = false;
+            out.events[ui] = Event::Grabbed;
+        }
+    }
+    for (int i = 0; i < 2; ++i) {
+        out.closed[static_cast<std::size_t>(i)] = closed_[static_cast<std::size_t>(i)];
+        out.atHandle[static_cast<std::size_t>(i)] = near_[static_cast<std::size_t>(i)];
+    }
+    if (!manned_ && closed_[0] >= 0 && closed_[1] >= 0 && closed_[0] != closed_[1]) {
+        manned_ = true;
+        out.man = true;
+    }
+    return out;
+}
+
+void LeaveTimer::Reset() {
+    *this = LeaveTimer{};
+}
+
+LeaveStep LeaveTimer::Step(double deltaSeconds, bool held, bool allowed, LeaveSettings const& s) {
+    double const dt = std::clamp(std::isfinite(deltaSeconds) ? deltaSeconds : 0.0, 0.0, 0.25);
+    if (held) {
+        everHeld_ = true;
+        answered_ = false;  // held again after a locked-in let-go: a new let-go is a new question
+        releasedS_ = 0.0;
+        return LeaveStep::Holding;
+    }
+    if (!everHeld_ || answered_) return LeaveStep::Idle;
+    releasedS_ += dt;
+    if (releasedS_ < std::max(0.0, s.afterS)) return LeaveStep::Counting;
+    answered_ = true;
+    return s.releaseLeaves && allowed ? LeaveStep::Leave : LeaveStep::LockedIn;
+}
+
+void HandBack::Start() {
+    Reset();
+    active_ = true;
+}
+
+HandBackOutput HandBack::Step(HandBackInput const& in, HandBackSettings const& s) {
+    HandBackOutput out;
+    if (!active_) return out;
+    double const dt = std::clamp(std::isfinite(in.deltaSeconds) ? in.deltaSeconds : 0.0, 0.0, 0.25);
+    double const upm = in.unitsPerMeter > 0.0 ? in.unitsPerMeter : 100.0;
+    t_ += dt;
+    sinceTryS_ += dt;
+    out.write = true;
+    out.camera = {in.held, in.heldYawDeg, in.heldPitchDeg};
+    auto finish = [&](bool eased, bool timedOut) {
+        out.write = false;
+        out.done = true;
+        out.eased = eased;
+        out.timedOut = timedOut;
+        active_ = false;
+    };
+    if (t_ >= s.maxS) {
+        finish(false, true);
+        return out;
+    }
+    if (!in.onFoot) {
+        stillS_ = onFootS_ = 0.0;
+        return out;  // the exit still runs (the gun's mode, its exit action): hold
+    }
+    onFootS_ += dt;
+    stillS_ = in.pawnStill ? stillS_ + dt : 0.0;
+    if (!in.gameValid) return out;
+    double const dx = in.held.x - in.game.x, dy = in.held.y - in.game.y;
+    double const flatM = std::hypot(dx, dy) / upm;
+    double const yawOff = Wrap(in.heldYawDeg - in.gameYawDeg);
+    if (easeT_ >= 0.0) {
+        easeT_ += dt;
+        double const k = s.easeS > 1e-4 ? std::clamp(easeT_ / s.easeS, 0.0, 1.0) : 1.0;
+        double const e = k * k * (3.0 - 2.0 * k);
+        // From the held camera toward the game's, which keeps moving with the pawn: the last frames are the game's.
+        out.camera.location = {in.held.x + (in.game.x - in.held.x) * e, in.held.y + (in.game.y - in.held.y) * e,
+            in.held.z + (in.game.z - in.held.z) * e};
+        out.camera.yawDeg = Wrap(in.heldYawDeg + Wrap(in.gameYawDeg - in.heldYawDeg) * e);
+        out.camera.pitchDeg = in.heldPitchDeg + (in.gamePitchDeg - in.heldPitchDeg) * e;
+        if (k >= 1.0) finish(true, false);
+        return out;
+    }
+    if (flatM <= s.matchM && std::abs(yawOff) <= s.matchDeg) {
+        matchedS_ += dt;
+        if (tries_ > 0 || matchedS_ >= 0.1) finish(false, false);  // the same view: let go at once
+        return out;
+    }
+    matchedS_ = 0.0;
+    bool const settled = stillS_ >= s.settleS || onFootS_ >= s.settleMaxS;
+    if (!settled) return out;
+    if (tries_ < s.tries) {
+        if (sinceTryS_ >= s.tryGapS) {
+            out.place = true;
+            out.moveX = dx;
+            out.moveY = dy;
+            out.turnDeg = yawOff;
+            ++tries_;
+            sinceTryS_ = 0.0;
+        }
+        return out;
+    }
+    if (sinceTryS_ >= s.tryGapS) easeT_ = 0.0;  // the last try had its chance: ease the rest
+    return out;
 }
 
 } // namespace mevr::vr::gun_grips

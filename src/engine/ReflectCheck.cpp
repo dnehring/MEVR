@@ -3656,6 +3656,10 @@ void CheckLe3MountedGun() {
     CheckFunction("Engine.PrimitiveComponent.SetHidden");
     PARAM(UPrimitiveComponent_execSetHidden_Parms, "Engine.PrimitiveComponent.SetHidden", NewHidden);
     CheckFunction("Engine.Camera.UpdateCamera");
+    // Walk up and grip (section 12): the hand-back's turn of the controller and the pawn.
+    CheckField("Engine.Actor", "Rotation", SDK_FIELD(AActor, Rotation));
+    CheckFunction("Engine.Actor.SetRotation");
+    PARAM(AActor_execSetRotation_Parms, "Engine.Actor.SetRotation", NewRotation);
 }
 
 void CheckLe3PhysicalCover() {

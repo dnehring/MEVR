@@ -981,6 +981,12 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
 ### ME3's mounted guns (lane T35, 2026-11-25; research/le3-mounted-guns.md)
+- [ ] Walk up and grip (on by default, lane T35GRIP; research/le3-mounted-guns.md section 12): at the Rannoch N7 tower gun
+      (`mounted-gun.ps1 -Gun static -NoEnter`: Shepard on foot behind it) walk to the gun, a tick as each hand reaches a grip,
+      squeeze both: the gun is yours at once and the view does not move at all (no fade, no jump, no seat), swing and fire it;
+      let go of both: after half a second you are on foot where you stand, the view again without a jump (about a second of the
+      game's exit runs first). Is letting go to leave right, or should only the stick leave (`releaseLeaves = 0`)? Is it
+      acceptable that nothing of Shepard is drawn while manned (option A2: arms on the grips)? Does a grab with a gun drawn work?
 - [ ] First person at the gun (on by default, lane T35FP; research/le3-mounted-guns.md section 8): at the Rannoch N7 tower gun
       (`mounted-gun.ps1 -Gun static`) the view stands behind the gun at your own height, facing it, Shepard not drawn; reach for the
       two grips (a tick when a hand is at one), squeeze: both taken (a click); swing the gun by moving the hands (left: the muzzle

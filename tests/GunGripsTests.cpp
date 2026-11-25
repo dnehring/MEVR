@@ -200,6 +200,258 @@ void SeatPlacement() {
     CHECK(Near(d0, d1, 1e-6));
 }
 
+// Walk up and grip (section 12): both grips closed by fresh squeezes mans the gun once; a squeeze held while arriving, one hand
+// alone, a hand carried off its grip don't; the hands then adopted as holds without a squeeze edge and without moving the gun.
+void WalkUpAndAdopt() {
+    gg::WalkUp walk;
+    gg::WalkUpSettings const s;
+    gg::WalkUpInput in;
+    in.active = true;
+    in.deltaSeconds = 1.0 / 90.0;
+    in.handles = {gg::Vec{-60.0, -25.0, 90.0}, gg::Vec{-60.0, 25.0, 90.0}};
+    // The left hand arrives already squeezed: it doesn't close on the grip.
+    in.hands[gg::kLeft] = {true, {-200.0, -25.0, 90.0}, 1.0f, 0.0f};
+    walk.Step(in, s);
+    in.hands[gg::kLeft].grip = {-62.0, -24.0, 91.0};
+    gg::WalkUpOutput o = walk.Step(in, s);
+    CHECK(o.closed[gg::kLeft] == -1 && o.atHandle[gg::kLeft] && o.events[gg::kLeft] == gg::Event::Near);
+    // Let go and squeeze again there: closed on the left grip, not manned with one hand.
+    in.hands[gg::kLeft].squeeze = 0.0f;
+    walk.Step(in, s);
+    in.hands[gg::kLeft].squeeze = 1.0f;
+    o = walk.Step(in, s);
+    CHECK(o.closed[gg::kLeft] == 0 && o.events[gg::kLeft] == gg::Event::Grabbed && !o.man);
+    // The right hand at the right grip, squeezed: manned, once.
+    in.hands[gg::kRight] = {true, {-58.0, 26.0, 89.0}, 0.0f, 0.0f};
+    walk.Step(in, s);
+    in.hands[gg::kRight].squeeze = 1.0f;
+    o = walk.Step(in, s);
+    CHECK(o.man && o.closed[gg::kRight] == 1);
+    CHECK(!walk.Step(in, s).man);
+    // The same right hand can't take the grip the left closed on: it takes the free one, or none.
+    gg::WalkUp other;
+    gg::WalkUpInput both = in;
+    both.hands[gg::kLeft] = {true, {-60.0, -25.0, 90.0}, 0.0f, 0.0f};
+    both.hands[gg::kRight] = {true, {-60.0, -20.0, 90.0}, 0.0f, 0.0f};  // nearer the LEFT grip too
+    other.Step(both, s);
+    both.hands[gg::kLeft].squeeze = 1.0f;
+    other.Step(both, s);
+    both.hands[gg::kRight].squeeze = 1.0f;
+    o = other.Step(both, s);
+    CHECK(o.closed[gg::kLeft] == 0 && o.closed[gg::kRight] == -1 && !o.man);  // 45 cm from the right grip: out of reach
+    // A closed hand carried off its grip (on foot the gun doesn't follow) lets go.
+    gg::WalkUp drift;
+    gg::WalkUpInput d = in;
+    d.hands[gg::kRight] = {true, {-500.0, 0.0, 0.0}, 0.0f, 0.0f};
+    d.hands[gg::kLeft] = {true, {-60.0, -25.0, 90.0}, 0.0f, 0.0f};
+    drift.Step(d, s);
+    d.hands[gg::kLeft].squeeze = 1.0f;
+    CHECK(drift.Step(d, s).closed[gg::kLeft] == 0);
+    d.hands[gg::kLeft].grip = {-60.0, -60.0, 90.0};
+    o = drift.Step(d, s);
+    CHECK(o.closed[gg::kLeft] == -1 && o.events[gg::kLeft] == gg::Event::Released);
+    // Inactive (a menu, off foot): nothing closed.
+    in.active = false;
+    o = walk.Step(in, s);
+    CHECK(o.closed[0] == -1 && o.closed[1] == -1 && !o.man);
+
+    // The adopted holds: no edge needed, the gun doesn't move, and the swing works from there.
+    gg::Grips grips;
+    gg::Settings const st = Instant();
+    gg::Input g = Gun();
+    grips.Seed(12.0, 3.0);
+    gg::Output first = grips.Step(g, st);
+    g.hands[gg::kLeft] = {true, first.handleWorld[0], 1.0f, 0.0f};
+    g.hands[gg::kRight] = {true, first.handleWorld[1], 1.0f, 0.0f};
+    CHECK(grips.Adopt(g, {0, 1}) == 2);
+    gg::Output held = grips.Step(g, st);
+    CHECK(held.held && held.holds[gg::kLeft] == 0 && held.holds[gg::kRight] == 1);
+    CHECK(Near(held.yawDeg, 12.0, 1e-6) && Near(held.pitchDeg, 3.0, 1e-6));
+    gg::Vec const local0 = gg::ToLocal(g.pivot, 12.0, 3.0, first.handleWorld[0]);
+    gg::Vec const local1 = gg::ToLocal(g.pivot, 12.0, 3.0, first.handleWorld[1]);
+    g.hands[gg::kLeft].grip = gg::ToWorld(g.pivot, 22.0, 3.0, local0);
+    g.hands[gg::kRight].grip = gg::ToWorld(g.pivot, 22.0, 3.0, local1);
+    CHECK(Near(grips.Step(g, st).yawDeg, 22.0, 0.05));
+    // A hand whose squeeze is off isn't adopted; one adopted hand only.
+    gg::Grips one;
+    g.hands[gg::kLeft].squeeze = 0.0f;
+    CHECK(one.Adopt(g, {0, 1}) == 1);
+    CHECK(one.Step(g, st).holds[gg::kLeft] == -1);
+}
+
+// ME3's guns yaw about the Shield bone while the Gun bone (the pivot, the handles' frame) orbits it 10.7 cm out (measured at the
+// Rannoch tower gun, section 12): hands carried with the true turn give that turn; a sideways move turns the gun by the hands'
+// azimuth about the true axis (about the orbiting pivot it fed back).
+void OrbitingPivot() {
+    gg::Vec const centre{0.0, 0.0, 100.0};
+    auto bone = [&](double yawDeg) { return gg::ToWorld(centre, yawDeg, 0.0, {10.7, 0.0, 30.0}); };
+    gg::Settings const s = Instant();
+    for (bool useCentre : {true, false}) {
+        gg::Grips grips;
+        gg::Input in = Gun();
+        in.hasYawCentre = useCentre;
+        in.yawCentre = centre;
+        in.pivot = bone(0.0);
+        in.handles = {gg::Vec{-33.0, -10.8, 9.5}, gg::Vec{-33.0, 10.8, 9.5}};
+        gg::Output o = grips.Step(in, s);
+        in.hands[gg::kLeft] = {true, o.handleWorld[0], 1.0f, 0.0f};
+        in.hands[gg::kRight] = {true, o.handleWorld[1], 1.0f, 0.0f};
+        CHECK(grips.Adopt(in, {0, 1}) == 2);
+        // The hands where the handles are with the gun truly turned 20 degrees (the bone carried round the centre).
+        in.hands[gg::kLeft].grip = gg::ToWorld(bone(20.0), 20.0, 0.0, in.handles[0]);
+        in.hands[gg::kRight].grip = gg::ToWorld(bone(20.0), 20.0, 0.0, in.handles[1]);
+        for (int i = 0; i < 40; ++i) {
+            in.pivot = bone(grips.Yaw());  // the game poses the bone from the aim we wrote
+            o = grips.Step(in, s);
+        }
+        // Rigid: both ways find the turn (it is a fixed point either way).
+        CHECK(Near(o.yawDeg, 20.0, 0.05));
+        if (useCentre) {
+            CHECK(Near(o.handleWorld[1].x, in.hands[gg::kRight].grip.x, 0.1) && Near(o.handleWorld[1].y, in.hands[gg::kRight].grip.y, 0.1));
+        }
+    }
+    // The replay's swing: both hands moved 10 cm sideways (a translation, not the gun's turn). About the yaw centre the turn is
+    // the hands' mean azimuth change about it; about the orbiting pivot it fed back a little.
+    double turned[2] = {0.0, 0.0};
+    double expected = 0.0;
+    for (bool useCentre : {true, false}) {
+        gg::Grips grips;
+        gg::Input in = Gun();
+        in.hasYawCentre = useCentre;
+        in.yawCentre = centre;
+        in.pivot = bone(0.0);
+        in.handles = {gg::Vec{-33.0, -10.8, 9.5}, gg::Vec{-33.0, 10.8, 9.5}};
+        gg::Output o = grips.Step(in, s);
+        std::array<gg::Vec, 2> const start{o.handleWorld[0], o.handleWorld[1]};
+        in.hands[gg::kLeft] = {true, start[0], 1.0f, 0.0f};
+        in.hands[gg::kRight] = {true, start[1], 1.0f, 0.0f};
+        grips.Adopt(in, {0, 1});
+        expected = 0.0;
+        for (int h = 0; h < 2; ++h) {
+            gg::Vec const moved{start[static_cast<std::size_t>(h)].x, start[static_cast<std::size_t>(h)].y - 10.0, start[static_cast<std::size_t>(h)].z};
+            in.hands[static_cast<std::size_t>(h)].grip = moved;
+            expected += gg::Wrap((std::atan2(moved.y - centre.y, moved.x - centre.x) -
+                                  std::atan2(start[static_cast<std::size_t>(h)].y - centre.y, start[static_cast<std::size_t>(h)].x - centre.x)) *
+                                 180.0 / 3.14159265358979323846) / 2.0;
+        }
+        for (int i = 0; i < 60; ++i) {
+            in.pivot = bone(grips.Yaw());
+            o = grips.Step(in, s);
+        }
+        turned[useCentre ? 0 : 1] = o.yawDeg;
+    }
+    CHECK(Near(turned[0], expected, 0.05));
+    CHECK(std::fabs(turned[1]) > std::fabs(expected) + 0.5);  // 21.5 for 20.5 here: a degree of feedback
+}
+
+void LeaveRules() {
+    gg::LeaveTimer t;
+    gg::LeaveSettings s;
+    double const dt = 0.1;
+    CHECK(t.Step(dt, false, true, s) == gg::LeaveStep::Idle);  // never held: nothing to leave
+    CHECK(t.Step(dt, true, true, s) == gg::LeaveStep::Holding);
+    CHECK(t.Step(dt, false, true, s) == gg::LeaveStep::Counting);
+    CHECK(t.Step(dt, true, true, s) == gg::LeaveStep::Holding);  // a regrip resets the count
+    gg::LeaveStep last = gg::LeaveStep::Idle;
+    int leaves = 0;
+    for (int i = 0; i < 10; ++i) {
+        last = t.Step(dt, false, true, s);
+        leaves += last == gg::LeaveStep::Leave ? 1 : 0;
+    }
+    CHECK(leaves == 1 && last == gg::LeaveStep::Idle);
+    // A gun that keeps the player: only let go, once; held and let go again: asked again.
+    gg::LeaveTimer locked;
+    locked.Step(dt, true, false, s);
+    int lockedIn = 0;
+    for (int i = 0; i < 10; ++i) lockedIn += locked.Step(dt, false, false, s) == gg::LeaveStep::LockedIn ? 1 : 0;
+    CHECK(lockedIn == 1);
+    locked.Step(dt, true, false, s);
+    lockedIn = 0;
+    for (int i = 0; i < 10; ++i) lockedIn += locked.Step(dt, false, false, s) == gg::LeaveStep::LockedIn ? 1 : 0;
+    CHECK(lockedIn == 1);
+    // The setting off: never a leave.
+    gg::LeaveTimer off;
+    gg::LeaveSettings no = s;
+    no.releaseLeaves = false;
+    off.Step(dt, true, true, no);
+    bool left = false;
+    for (int i = 0; i < 10; ++i) left = left || off.Step(dt, false, true, no) == gg::LeaveStep::Leave;
+    CHECK(!left);
+}
+
+// The walk-up hold: the camera that shows the on-foot eyes, kept in the gun's frame; the hand-back on foot.
+void HoldView() {
+    gg::Vec const eye{500.0, -200.0, 170.0};
+    gg::Vec const offset{12.0, -4.0, 6.0};
+    for (double pitch : {0.0, 10.0}) {
+        gg::Vec const cam = gg::CameraForEye(eye, 40.0, pitch, offset);
+        // The renderer's head: the camera plus the offset along its axes.
+        gg::Vec const head = gg::ToWorld(cam, 40.0, pitch, offset);
+        CHECK(Near(head.x, eye.x, 1e-6) && Near(head.y, eye.y, 1e-6) && Near(head.z, eye.z, 1e-6));
+        gg::Seat const seat = gg::HoldSeat(cam, 40.0, pitch, {450.0, -100.0, 120.0}, -30.0);
+        gg::Camera const back = gg::SeatCamera(seat, {450.0, -100.0, 120.0}, -30.0);
+        CHECK(Near(back.location.x, cam.x, 1e-6) && Near(back.location.y, cam.y, 1e-6) && Near(back.location.z, cam.z, 1e-6));
+        CHECK(Near(back.yawDeg, 40.0, 1e-6) && Near(back.pitchDeg, pitch, 1e-9));
+    }
+}
+
+void HandBackRules() {
+    gg::HandBackSettings const s;
+    gg::HandBackInput in;
+    in.deltaSeconds = 0.05;
+    in.held = {100.0, 0.0, 150.0};
+    in.heldYawDeg = 10.0;
+    in.gameValid = true;
+    in.game = {60.0, 20.0, 150.0};  // the exit put Shepard 45 cm off
+    in.gameYawDeg = 0.0;
+    gg::HandBack hb;
+    hb.Start();
+    // Still in the gun's mode: the held camera is written, nothing placed.
+    gg::HandBackOutput o = hb.Step(in, s);
+    CHECK(o.write && !o.place && Near(o.camera.location.x, 100.0, 1e-9));
+    // On foot, the exit animation still moving: held.
+    in.onFoot = true;
+    in.pawnStill = false;
+    o = hb.Step(in, s);
+    CHECK(o.write && !o.place);
+    // Still for the settle time: placed by the offset and the yaw.
+    in.pawnStill = true;
+    bool placed = false;
+    for (int i = 0; i < 8 && !placed; ++i) {
+        o = hb.Step(in, s);
+        placed = o.place;
+    }
+    CHECK(placed && Near(o.moveX, 40.0, 1e-9) && Near(o.moveY, -20.0, 1e-9) && Near(o.turnDeg, 10.0, 1e-9) && o.write);
+    // The game's camera now where the held one is: let go at once, no ease.
+    in.game = {100.5, 0.5, 140.0};
+    in.gameYawDeg = 10.3;
+    o = hb.Step(in, s);
+    CHECK(o.done && !o.write && !o.eased && !hb.Active());
+    // A pawn that won't go there: after the tries, eased to the game's camera.
+    gg::HandBack stuck;
+    stuck.Start();
+    gg::HandBackInput st = in;
+    st.game = {60.0, 20.0, 150.0};
+    st.gameYawDeg = 0.0;
+    int places = 0;
+    bool eased = false;
+    gg::HandBackOutput last;
+    for (int i = 0; i < 200 && stuck.Active(); ++i) {
+        last = stuck.Step(st, s);
+        places += last.place ? 1 : 0;
+        eased = eased || (last.write && last.camera.location.x < 99.0 && last.camera.location.x > 61.0);
+    }
+    CHECK(places == s.tries && eased && last.done && last.eased);
+    // Never longer than maxS, whatever happens.
+    gg::HandBack forever;
+    forever.Start();
+    gg::HandBackInput f = in;
+    f.onFoot = false;
+    bool timedOut = false;
+    for (int i = 0; i < 200 && forever.Active(); ++i) timedOut = forever.Step(f, s).timedOut;
+    CHECK(timedOut && !forever.Active());
+}
+
 } // namespace
 
 int RunGunGripsTests() {
@@ -209,6 +461,11 @@ int RunGunGripsTests() {
     TwoHandsAndLimits();
     SlewAndGrace();
     SeatPlacement();
+    WalkUpAndAdopt();
+    OrbitingPivot();
+    LeaveRules();
+    HoldView();
+    HandBackRules();
     std::printf("gun grips: %s\n", gFailures == 0 ? "ok" : "FAILED");
     return gFailures;
 }

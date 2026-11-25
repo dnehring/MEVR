@@ -42,7 +42,9 @@ What `mounted-gun.ps1` does, step by step (each a console line; `tools\console.p
    (`SFXCustomAction_EnterMountedGun`), then `DriverEnter`. (`drive <n>` is `TryToDrive`, straight in, no animation.)
 8. It records `mevr state`, `mevr mountgun status`, `mevr reticles` and a snapshot of both eyes.
 
-Other console verbs: `mevr mountgun exit` (`DriverLeave(true)`, forced even where the gun locks the player in), `aim <yawDeg>
+With `-NoEnter` the script stops after step 5 and prints `mevr mountgun near` (the walk-up grab's fixture, section 12).
+Other console verbs: `mevr mountgun near` (unmanned guns near and their grips in tracking space), `grab on|off|auto` (the walk-up
+grab this session), `exit` (`DriverLeave(true)`, forced even where the gun locks the player in), `aim <yawDeg>
 [pitchDeg] | aim off` (a stand-in for the hand: the gun's facing turned by these, from the camera), `fire <s>` (`Controller.bFire`
 held), `hand on|off|auto`, `vignette on|off|auto` (the settings for this session). Code: `src/game/MountedGun.cpp`.
 
@@ -208,7 +210,7 @@ the details still the owner's to choose. Session `20261125-083720-272-LE3-mountg
 9. **The grips each tick** (`StepGrips` -> `gg::Grips::Step`): the controllers' grip poses mapped into the world through
    `view_anchor::SeatView()` (the camera written above); a grip squeeze (0.6 on, 0.4 off, the pad's latch) within 0.14 m of a
    grip takes it (a squeeze held while arriving doesn't); held grips turn the gun rigidly about the pivot: a hand's azimuth
-   around the pivot is the yaw, its elevation the pitch, with the grip's side (behind the pivot a raised hand lowers the muzzle);
+   around the yaw axis (the `Shield` bone since section 12's step 7; the pivot before) is the yaw, its elevation the pitch, with the grip's side (behind the pivot a raised hand lowers the muzzle);
    both hands averaged; clamped to `YawClamp` (0: all round) and `MaxPitchAngle` (else 35 up and down); slewed at 240 deg/s with
    a 0.04 s smoothing. Let go: the gun stays where it points. Tracking lost (or the view's frame for a moment): 0.5 s grace.
 10. **The aim**: from the pivot along the barrel (`gg::Forward`), traced (`Engine.Actor.Trace` on the gun, Shepard passed
@@ -290,6 +292,101 @@ logic). Section 8's seat placement stays only where the player didn't walk up: a
 two moving guns the script possesses. Letting go of both grips leaves the gun (where the game allows it, `bAllowedToLeave`),
 the player on foot where they stand: the building lane's reading of the direction, to be confirmed by the owner.
 
+Built by lane T35GRIP (2026-11-25), on by default; session `20261125-110155-199-LE3-walkup-grip` (its `logs\LE3MEVR.log`, the
+`walkup-a/b/c-*` folders: console, plan, recordings).
+
+### 12.1 Files and settings
+
+| Piece | Where |
+|---|---|
+| Rules (game-independent, unit-tested) | `src/core/vr/GunGrips.hpp/.cpp`: `WalkUp` (the grab on foot), `Grips::Adopt` (the hands held from where they are), `LeaveTimer` (let go to leave), `CameraForEye` and `HoldSeat` (the view held), `HandBack` (the view handed back on foot), `Input::yawCentre` (the true yaw axis); tests `tests/GunGripsTests.cpp` (`WalkUpAndAdopt`, `OrbitingPivot`, `LeaveRules`, `HoldView`, `HandBackRules`) |
+| ME3 adapter | `src/game/MountedGun.cpp`: `FindNear`, `GripsOf`, `StepWalkUp`, `Man`, `BeginWalkUpSeat`, `CheckWalkUpEyes`, `StartHandBack`, `StepHandBack`, `OnUpdateCamera` (now also writes the walk-up hold off the gun's mode), `StepGrips` (adoption, the leave timer, the yaw centre), `Near` |
+| Reflection rows | `engine/ReflectCheck.cpp` `CheckLe3MountedGun`: `Engine.Actor.Rotation`, `Engine.Actor.SetRotation` (`NewRotation`) |
+| Settings (`[MountedGun]`) | `grabToMan` 1 (needs `firstPerson` and `grips`), `releaseLeaves` 1, `releaseLeaveS` 0.5, `grabRoute` `drive` (or `use`); `grabRadiusM` (0.14) is the grab's reach as before |
+| Console | `mevr mountgun near` (the unmanned guns within 8 m, their grips in the world and in the on-foot view's tracking space: `tracking X@Y@Z`, what `make-walk-recording.py`'s `lat@`/`rat@` take), `grab on\|off\|auto`; `bones` now prints each bone's world place; `status` has a `walkUp` block |
+| Fixture | `tools/le2-halcyon-run/mounted-gun.ps1 -Gun static -NoEnter`: Shepard on foot 1.2 m behind the tower gun, then `mevr mountgun near` |
+
+### 12.2 What happens, step by step
+
+1. **On foot** (game mode 0, the player's own pawn, `view_anchor::Current()` a head-tracked frame not held by a wrist screen,
+   controllers active, our menu closed, `grabToMan`, `firstPerson` and `grips` on): every 2 s the level's guns are listed
+   (`Guns()`, cached); each tick the nearest one with no `Vehicle.Driver`, not `bHidden`, within 4 m flat and 2.5 m in height of the
+   pawn is "near" (logged once: `mounted gun: walking up to ...`), its grips the gun mesh's `Socket_LHand`/`Socket_RHand` in the
+   world (`SocketWorld`).
+2. **The grab** (`gg::WalkUp`): each hand's grip pose mapped into the world through the on-foot frame; a squeeze (0.6 on, 0.4
+   off) that rises within `grabRadiusM` of a grip closes the hand on it (a squeeze already held while arriving doesn't; the other
+   hand's grip is taken); a closed hand carried more than `max(0.30, 2 x grabRadiusM)` off it, or opened, lets go. A tick when a
+   hand comes within reach, a click on the close. Both grips closed: `man`, once.
+3. **The view frozen** (`Man`): the eyes on foot `E0 = frame.headWorld` (the floor lock's corrected height, `centreZ`), the
+   renderer's head offsets of that sample (`host_view` `offsetForward/Right/Up`) and the game camera's rotation give the camera
+   that shows the same eyes without the floor lock's correction (the vehicle's view gets none: `floorWorld` is game mode 0 only):
+   `gg::CameraForEye(E0, yaw, pitch, offsets)`; kept in the gun actor's yaw frame (`gg::HoldSeat`), written into
+   `CameraCache.POV` from that tick on (`OnUpdateCamera`, journalled `MountedGun.povLocation`/`povRotation`). Measured: the game's
+   camera was 32.3 cm off the held one at the grab, all of it the floor lock's correction (+32.3).
+4. **The grips** in the gun's aim frame about the pivot (the `Gun` bone): the barrel's yaw from the grips' midpoint through the
+   pivot, the pitch from `oSkelControlGun`'s target (as `PlaceSeat`); the gun's aim seeded as it stands (`Seed(yaw - facing,
+   pitch)`), so nothing moves. Shepard's meshes hidden (`hideBody`).
+5. **Manned through the game's own route**: `grabRoute = drive` calls `SFXVehicle_MountedGun.TryToDrive(Shepard)`. A call trace
+   of A's route (`Used`) showed it ends there: `Used` -> `SFXCustomAction_EnterMountedGun` (one animation) -> at its end
+   `BodyStanceAnimEndNotification` -> `SFXVehicle_MountedGun.TryToDrive` -> `Vehicle.TryToDrive` -> `CanEnterVehicle` ->
+   `DriverEnter`. So `drive` is A's route without the enter animation (never seen in first person): manned 0.01-0.03 s after the
+   grab; `use` (the whole route) took 0.86 s, the view held and Shepard hidden meanwhile, the gun not yet turnable. No mode 1
+   within 3 s: the grab is given up and the view is the player's again.
+6. **In the gun** (`BeginWalkUpSeat`): the seat is the held view (`walkUp`, `anchorActor`: kept about the gun actor's place, not
+   the pivot bone, which the shield's turn carries); no settle, no placement; the first grip step adopts both hands on the grips
+   they closed on (`Grips::Adopt`: their hold starts where they are, no squeeze edge). A recenter doesn't move a walk-up seat.
+   `CheckWalkUpEyes` logs the eyes the gun's view (`view_anchor::SeatView()`) shows against where the on-foot frame put the same
+   head, 0.5 s and 2 s in.
+7. **The yaw axis**: ME3's guns yaw about the `Shield` bone (`oSkelControlShield`'s); the `Gun` bone orbits it 10.7 cm out (`mevr
+   mountgun bones` at swing 0 and 40: `Shield` stayed at 8683.1 10614.4, `Gun` went from 8683.1 10603.7 to 8690.0 10606.2, 10.7
+   cm from it both times, 40 degrees round). The hands' azimuth is now measured about `Shield` (`gg::Input::yawCentre`, found as
+   the pivot is, through `oSkelControlShield`), their elevation about `Gun` (the pitch axis), the handles' world places from `Gun`.
+   Section 8's seat takes it too.
+8. **Let go to leave** (`gg::LeaveTimer`, walk-up seats only): both hands off the grips for `releaseLeaveS` calls the gun's own
+   `DriverLeave(false)` (its `SFXCustomAction_ExitMountedGun`, as the stick's) where `bAllowedToLeave`; a gun that keeps the player
+   is only let go (`mounted gun: both hands off the grips: the gun stays manned (this gun keeps the player ...)`), as with
+   `releaseLeaves = 0`.
+9. **The hand-back** (`gg::HandBack`, when a walk-up seat ends, whatever ended it): the last camera written at the gun is held
+   (and Shepard hidden) until game mode 0 with Shepard as the pawn and him still for 0.25 s (the exit animation, about 0.9 s; at
+   most 2.5 s); then Shepard is moved by the flat difference between the held camera and the game's own on-foot camera (read in
+   `OnUpdateCamera` before our write) with `Actor.SetLocation`, the controller's `Rotation` yaw and the pawn (`Actor.SetRotation`)
+   turned by the yaw's difference, up to 3 tries 0.15 s apart; once the game's camera is within 3 cm and 1.5 degrees the hold is
+   let go at once (no ease); else eased over 0.35 s onto the game's camera; never longer than 5 s. No grab for 1.5 s after.
+
+### 12.3 Measured on the fake headset (2026-11-25, the Rannoch N7 tower gun)
+
+The replay (`walkup-*\grab.mevrrec`, `make-walk-recording.py --hands view --plan`): stand 3 s; both hands at the grips' tracking
+points from `mevr mountgun near` 5 s; squeezed (`lgrip+grip`) 7 s; moved 10 cm left 6 s; the LEFT trigger 3 s; let go at the
+grips 8 s; stand 6 s. Shepard placed with `mevr mountgun place 1`, faced to the gun (`Steer-Face -90 -NoCheck`). Three runs: a
+(`grabRoute use`, before the yaw axis fix), b (`drive`, set in the file), c (the shipped defaults).
+
+| Check | Result |
+|---|---|
+| The grab | both grips closed on the squeeze at them; manned 0.86 s after (a, `Used`), 0.03 s (b), 0.01 s (c); `walked up: 2 of 2 hands hold the grips ... 0.0 cm from its grip` |
+| The view at the grab and in the gun | the mod's own measure 0.0 cm at 0.5 s and 2 s (all runs). The eye images: phase correlation of the top 40% of `-left-world.png` (sky and structures, no gun or hands) between consecutive snapshots: **0 px, 0 px** shift at standing -> at the grips -> manned -> swung -> left -> on foot after, every run (mean difference 2.2-2.5 grey levels across the grab, 4.4-4.8 where the replay's hands enter or leave the picture). Snapshots a `2026-11-25_11-08-26-313` (at the grips) and `11-08-33-375` (manned), b `11-16-28-118`/`11-16-35-177`, c `11-18-52-715`/`11-18-59-780`: the same framing; on foot Shepard's arms and rifle drawn, manned nothing of him, the gun's grips in front |
+| The swing | 10 cm of both hands to the left: the muzzle right, +25.5 degrees about the moving `Gun` bone with the gun aimed 18.8 degrees down (a), +20.4 with the yaw axis and the gun level (b, c; the unit test's same geometry: 20.5 about the axis, 21.5 about the orbiting bone); snapshot c `11-19-05-832` |
+| Fire | the left trigger on a grip: 92 ticks of fire, the shots `aimed by the grips (the barrel)` (c: toward `StaticMeshCollectionActor_1383` 39.7 m out) |
+| Let go | `both hands off the grips 0.5 s: leaving ... DriverLeave(false) (called 1, returned 1)`, game mode 0 at once |
+| The hand-back | Shepard moved 30.0 cm (a), 25.4 (b), 25.3 (c) and turned 0.1-0.2 degrees, one try; `the game's own camera stands where the view was: 0.94-0.95 s after the exit (0.1 cm from the held view)`; Shepard shown again; snapshots a `11-08-48-499`, c `11-19-14-904` (on foot, his arms back, the gun left where it pointed) |
+| Section 8's seat (A from `mevr mountgun enter 1`) | unchanged: `first person at ... (the enter animation settled)`, the yaw bone named in the bones line |
+
+### 12.4 For the owner
+
+- **Let go to leave** (`releaseLeaves`, on): our reading of "less on the bespoke first person mode". The alternative is the
+  game's stick-back exit only (`releaseLeaves = 0`), letting go then leaves the gun where it points.
+- **`grabRoute = drive`** (on): the gun's own `TryToDrive`, A's last step; the enter animation is skipped (never seen). `use` runs
+  A's whole route (0.86 s before the gun turns).
+- **Hands and body on the gun** (section 10's option A): on foot Shepard's arms are drawn under the controllers (arm IK on the
+  player's pawn); manned, the controller's pawn is the gun and Shepard its driver, placed by `DriverEnter` at the gun's
+  `Socket_Synch` in the authored pose, so arm IK (which drives the player's pawn) stands down and his body can't simply stay drawn
+  under the player: it is hidden. Arms on the grips need arm IK driving the driver's mesh with the seat's frame (option A2).
+- **The exit animation** (about 0.9 s) still runs between the let-go and the hand-back; the view is held through it and Shepard
+  hidden. Skipping it (`DriverLeave(true)`, forced) would also skip the game's `bAllowedToLeave` check: not done.
+- **A grab with a gun drawn**: the right grip holds the drawn weapon (holsters' `gripHolds`); the grab needs a fresh squeeze at the
+  grip, so the weapon is let go first (it goes back after `releaseGrace`). Not seen in the game.
+- Not run: a gun that refuses (`CanEnterVehicle` false: the 3 s give-up), the moving guns walked up to (they are script-possessed),
+  a recenter while manned by a grab, the headset.
+
 ## 11. Not done, and how to check
 
 - The Rannoch N7 shuttle ride as its own script plays it (`TurretPossessionControl`, the shuttle's camera actors); the
@@ -297,6 +394,7 @@ the player on foot where they stand: the building lane's reading of the directio
   barrel-from-the-grips rule (section 8.2 step 4) came after that ride: not yet seen on the Geth gun.
 - The other static guns (research/90's table); the AI's use of a gun the player left.
 - The headset: the ring's place and the prototype's feel (notes/headset-checklist.md).
-- Hands on the grips: nothing of Shepard is drawn at the gun (section 10, option A).
+- Hands on the grips: nothing of Shepard is drawn at the gun (section 10, option A; section 12.4).
+- The walk-up grab (section 12) in the headset; a refused grab, a recenter while manned by a grab.
 - The banking base: the seat and the grips are kept in the gun's yaw frame about its pivot; a shuttle's pitch and roll move the
   drawn grips a little off the computed ones (section 8.5).

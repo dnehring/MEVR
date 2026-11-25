@@ -8,18 +8,22 @@
 # map's own autosave lands in the career's folder, which the stretch's restore puts back. Results in the stretch's session
 # folder, mounted-gun-<time>\.
 #
-#   tools\le2-halcyon-run\mounted-gun.ps1 -Holder <you> [-Gun static|shuttle] [-NoOpen] [-HandAim] [-TestAim '35 8'] [-Fire 2]
+#   tools\le2-halcyon-run\mounted-gun.ps1 -Holder <you> [-Gun static|shuttle] [-NoOpen] [-NoEnter] [-HandAim] [-TestAim '35 8'] [-Fire 2]
 #
 # -Gun static: BioD_GthN7a_310Turret's upper gun (SFXVehicle_MountedGun_Content_1, on the tower; allowed to leave).
 # -Gun shuttle: BioD_GthN7a_450Shuttle2's gun, hard-attached to the circling shuttle SFXStuntActor_14 (locked in); the circling
 #   matinee (ShuttleCirclingSequence.SeqAct_Interp_1) is played with `mevr activate` so the base moves.
 # -NoOpen: the map is already open and on foot (a second gun in the same stretch).
+# -NoEnter: stop with Shepard on foot behind the gun (the walk-up grab's fixture, section 12): `mevr mountgun near` gives its grips
+#   in tracking space for a replay's `lat@`/`rat@` (tools/make-walk-recording.py; read them with a replay running, so the frame
+#   is the replayed head's).
 # -HandAim: the prototype on for this session (`mevr mountgun hand on`); -TestAim 'yaw pitch': the console's stand-in for the
 #   hand (no tracked controller needed); -Fire s: Controller.bFire held s seconds after it.
 param(
     [Parameter(Mandatory)][string]$Holder,
     [ValidateSet('static', 'shuttle')][string]$Gun = 'static',
     [switch]$NoOpen,
+    [switch]$NoEnter,
     [switch]$HandAim,
     [string]$TestAim = '',
     [double]$Fire = 0
@@ -92,6 +96,11 @@ if ($Gun -eq 'shuttle') {
     if ($interps -match '\[(\d+)\] SeqAct_Interp \S+ShuttleCirclingSequence\.SeqAct_Interp_1') { Write-Output (Ask "mevr activate $($Matches[1]) 0") }
     Start-Sleep -Seconds 2
     $n = GunIndex $match
+}
+if ($NoEnter) {
+    Write-Output (Ask 'mevr mountgun near')
+    Write-Output "on foot behind gun $n; results: $out"
+    return
 }
 Write-Output (Ask "mevr mountgun enter $n")
 WaitMode 1 20 'game mode 1 (the gun manned)'

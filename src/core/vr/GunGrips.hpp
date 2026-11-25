@@ -56,7 +56,11 @@ struct Input {
     double deltaSeconds = 0.0;
     bool active = false;        // first person at the gun with grip operation on: else every hold ends, nothing fires
     double unitsPerMeter = 100.0;
-    Vec pivot;                  // the gun's turn centre in the world (the look-at control's bone)
+    Vec pivot;                  // the gun's turn centre in the world (the look-at control's bone: the pitch axis, the handles' frame)
+    // Where the gun yaws about, if not the pivot (ME3's guns: the Shield bone; the Gun bone orbits it 10.7 cm out, so a hand's
+    // azimuth about the moving Gun bone was measured about the wrong axis and fed back into the yaw a little; section 12).
+    bool hasYawCentre = false;
+    Vec yawCentre;
     double baseYawDeg = 0.0;    // the gun's centre facing (its actor's yaw): the yaw clamp is about it
     std::array<Vec, 2> handles{};  // each handle in the gun's aim frame relative to the pivot (x along the barrel, y right, z up)
     int handleCount = 2;
@@ -93,6 +97,10 @@ public:
     Output Step(Input const& in, Settings const& settings);
     // The gun's current aim (relative to its base facing): where a first hold starts from (no jerk at the grab).
     void Seed(double yawDeg, double pitchDeg);
+    // The hands already closed on the handles (the walk-up grab, section 12): each tracked hand whose squeeze is still on
+    // (kGripOff) holds `handleOf[hand]` (-1: none) from where it is now, as if it had just grabbed it there: no squeeze edge
+    // needed, nothing moves. The number of hands that now hold.
+    int Adopt(Input const& in, std::array<int, 2> const& handleOf);
     void Reset();
     double Yaw() const { return yaw_; }
     double Pitch() const { return pitch_; }
@@ -136,6 +144,7 @@ struct SeatInput {
 struct Seat {
     Vec cameraLocal;           // the camera's offset from the gun actor, in the actor's yaw frame
     double cameraYawLocalDeg = 0.0;
+    double cameraPitchDeg = 0.0;  // the camera's pitch (0: level, the seat; the walk-up hold keeps the on-foot camera's)
 };
 // At the seat's start: the camera put so the head (headOffset from the camera, turned headYawDeg from it) is at `eye` and the
 // floor plus eyeHeightM, and faces faceYawDeg.
@@ -144,7 +153,131 @@ Seat PlaceSeat(SeatInput const& in);
 struct Camera {
     Vec location;
     double yawDeg = 0.0;
+    double pitchDeg = 0.0;
 };
 Camera SeatCamera(Seat const& seat, Vec const& gunLocation, double gunYawDeg);
+
+// ---- Walk up and grip (section 12; the owner, 2026-11-25: "walk up to the turret and grip it with both hands and can
+// immediately use it") ---------------------------------------------------------------------------------------------------------
+
+// The camera that puts the renderer's head at `eye`: the renderer builds the head on the camera plus `offset` along the camera's
+// axes (forward, right, up; FRotationMatrix's, roll 0), so the camera is the eye less that offset. The walk-up hold: the eyes on
+// foot at the grab (with the floor lock's correction, which the vehicle's view doesn't get) and that frame's offsets give the
+// camera that shows the same eyes in the gun.
+Vec CameraForEye(Vec const& eye, double yawDeg, double pitchDeg, Vec const& offset);
+// The inverse of SeatCamera: a world camera kept in a gun actor's frame (the walk-up hold: fixed in the world for a static gun,
+// carried by its base if it moves).
+Seat HoldSeat(Vec const& cameraWorld, double cameraYawDeg, double cameraPitchDeg, Vec const& gunLocation, double gunYawDeg);
+
+struct WalkUpSettings {
+    double grabRadiusM = 0.14;  // a squeeze this close to a handle closes the hand on it
+    double keepRadiusM = 0.30;  // a closed hand carried further than this off its handle (on foot the gun doesn't follow) lets go
+};
+
+struct WalkUpInput {
+    double deltaSeconds = 0.0;
+    bool active = false;          // on foot, head-tracked, controllers, our menu closed, the setting on, an unmanned gun near
+    double unitsPerMeter = 100.0;
+    std::array<Vec, 2> handles{};  // the gun's grips in the world (0 its left, 1 its right)
+    int handleCount = 2;
+    std::array<Hand, 2> hands{};
+};
+
+struct WalkUpOutput {
+    std::array<int, 2> closed{-1, -1};   // the handle each hand has closed on (-1: none)
+    std::array<bool, 2> atHandle{};      // within reach of a handle it hasn't closed on
+    std::array<Event, 2> events{};       // Near, Grabbed (closed on one), Released
+    bool man = false;                    // this step both hands closed on the two grips: man the gun (once)
+};
+
+// Walking up to an unmanned gun on foot: a hand closes on a grip with a squeeze there (a squeeze held while arriving doesn't
+// count, as Grips'); both grips closed is the gun's: `man` once, then nothing until Reset (the caller resets when the gun is
+// left or another gun is near). Each hand takes the nearest grip the other hand hasn't closed on.
+class WalkUp {
+public:
+    WalkUpOutput Step(WalkUpInput const& in, WalkUpSettings const& settings);
+    void Reset();
+    std::array<int, 2> Closed() const { return {closed_[0], closed_[1]}; }
+
+private:
+    std::array<int, 2> closed_{-1, -1};
+    std::array<bool, 2> squeezed_{};
+    std::array<bool, 2> near_{};
+    bool manned_ = false;
+};
+
+// Letting go to leave (section 12, [MountedGun] releaseLeaves): after the gun has been held, both hands off it for `afterS`
+// leaves it, where the gun allows it; a gun that keeps the player (bAllowedToLeave false: the moving guns) is only let go.
+struct LeaveSettings {
+    bool releaseLeaves = true;
+    double afterS = 0.5;
+};
+enum class LeaveStep : std::uint8_t { Holding, Counting, Leave, LockedIn, Idle };
+class LeaveTimer {
+public:
+    // `held`: any hand holds a grip this tick. `allowed`: the gun lets the player leave. Leave (once) or LockedIn (once) when
+    // the hands have been off for afterS; Idle before the first hold and after the answer, until Reset.
+    LeaveStep Step(double deltaSeconds, bool held, bool allowed, LeaveSettings const& settings);
+    void Reset();
+    double ReleasedS() const { return releasedS_; }
+
+private:
+    bool everHeld_ = false;
+    bool answered_ = false;
+    double releasedS_ = 0.0;
+};
+
+// The view handed back to the game on foot after a walk-up gun is left (section 12): the held camera written until the pawn
+// has been placed so the game's own on-foot camera stands where the held one does (flat; the floor lock gives the height), then
+// let go at once; if the place can't be reached (the pawn wouldn't go there), eased from the held camera to the game's.
+struct HandBackSettings {
+    double matchM = 0.03;        // the game's camera this close (flat) and...
+    double matchDeg = 1.5;       // ...this close in yaw: the same view, let go
+    double settleS = 0.25;       // the pawn still this long (the exit animation over) before it is placed
+    double settleMaxS = 2.5;     // ...or after this long
+    int tries = 3;               // placements before the ease
+    double tryGapS = 0.15;
+    double easeS = 0.35;
+    double maxS = 5.0;           // the hold never outlasts this
+};
+struct HandBackInput {
+    double deltaSeconds = 0.0;
+    bool onFoot = false;          // game mode 0 with the player's own pawn again
+    bool pawnStill = false;       // the pawn moved under a unit this tick
+    double unitsPerMeter = 100.0;
+    Vec held;                     // the held camera (world)
+    double heldYawDeg = 0.0;
+    double heldPitchDeg = 0.0;
+    bool gameValid = false;       // the game's own camera this tick (before the hold wrote over it)
+    Vec game;
+    double gameYawDeg = 0.0;
+    double gamePitchDeg = 0.0;
+};
+struct HandBackOutput {
+    bool write = false;           // write `camera` over the game's this tick
+    Camera camera;
+    bool place = false;           // move the pawn by (moveX, moveY) and turn the controller by turnDeg now
+    double moveX = 0.0, moveY = 0.0, turnDeg = 0.0;
+    bool done = false;            // handed back (once): stop writing
+    bool eased = false;           // ...by the ease, not a match
+    bool timedOut = false;
+};
+class HandBack {
+public:
+    void Start();
+    bool Active() const { return active_; }
+    HandBackOutput Step(HandBackInput const& in, HandBackSettings const& settings);
+    void Reset() { *this = HandBack{}; }
+
+private:
+    bool active_ = false;
+    double t_ = 0.0;
+    double stillS_ = 0.0;
+    double onFootS_ = 0.0;
+    int tries_ = 0;
+    double sinceTryS_ = 1e9;
+    double easeT_ = -1.0;  // >= 0 while easing
+    double matchedS_ = 0.0;
+};
 
 } // namespace mevr::vr::gun_grips
