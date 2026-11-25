@@ -7,6 +7,8 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Fixed: Thespian mode's switch in the menu jumped back to off.** Turning on Speak Shepard's lines on the Voice page turned
+  the mode on but showed the switch off again a moment later. The menu now shows every setting as the game uses it.
 - **Biotics you see leave your hand (all three games).** When you cast Throw, Pull or Warp (and Lift, Lash, Flare or
   Singularity), a bolt of biotic light gathers in your left palm and flies to the target, each power in its own colours; Pull's
   and Lift's ribbon stays on the target while it floats. On Mass Effect 2 the game's own projectile now starts from your left hand,

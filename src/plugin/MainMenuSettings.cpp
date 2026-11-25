@@ -157,7 +157,7 @@ std::string Fixed(std::string const& text, int decimals) {
 
 // The settings file's sections as they are now, with the edits not yet written on top.
 struct Ini {
-    std::map<std::string, std::map<std::string, std::string>> sections;
+    std::map<std::string, std::map<std::string, std::string>, mevr::ini::CaseLess> sections;
     ms::PendingWrites const* pending = nullptr;
 
     std::optional<std::string> Get(char const* section, char const* key) const {
@@ -284,12 +284,14 @@ void Settings::Read(menu::Values& v) {
     Ini ini;
     ini.pending = &pending_;
     if (!path.empty()) {
-        // Every section a row below reads (WorldUi was missing: the Hacking screen row fell back to its default after a write).
-        // A section missing here makes its rows snap back to their defaults after a write (the Hacking row's bug, f1f8d8b).
-        for (wchar_t const* s : {L"Hands", L"Holsters", L"Controls", L"Throwables", L"Sights", L"Camera", L"Arms", L"Menu", L"Comfort",
-                                 L"Upscale", L"Cinematics", L"WorldUi", L"Galaxy", L"Hud", L"Interact", L"Vent", L"Mako", L"Cockpit",
-                                 L"Squad", L"Performance", L"SystemSettings", L"Voice", L"Display", L"PowerWheel", L"Audio"}) {
-            ini.sections[Narrow(s)] = ReadSection(path, s);
+        // The whole file, as this game sees it (its [<section>.<GAME>] keys on top), as the mod reads it. Until 2026-11-24 this
+        // was a list of sections, and a row whose section wasn't on it snapped back to its default after a write while the
+        // setting itself took effect: the Hacking row (WorldUi, f1f8d8b), then Thespian mode's switch.
+        for (auto const& [section, keys] : vr::settings_file::Load(std::filesystem::path(path)).file) {
+            auto& into = ini.sections[section];
+            for (auto const& [key, value] : keys) {
+                into[Lower(key)] = value;
+            }
         }
     }
     auto flag = [&](char const* key, bool value) { v.numbers[key] = value ? 1.0f : 0.0f; };
