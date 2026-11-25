@@ -215,8 +215,9 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   enemy-effect hand, research/55 section 9, stands down while the bolt is on.)
 - [ ] **Biotics round cover, every game** (research/86 section 10.10): lock an enemy, let it duck behind cover (or push toward
   one you can't see, within about 25 degrees of your hand's line) and cast Throw, Pull or Warp. Does the bolt curve round the
-  side or over the top and hit? On ME2 and ME3, does the enemy react (thrown, lifted)? On ME1, does the power land at all on an
-  enemy Shepard can't see? Does the curve look natural, or too wide? Does a lock that stays 3 s behind cover feel right?
+  side or over the top and hit? Does the curve look natural, or too wide? Does a lock that stays 3 s behind cover feel right? Does
+  pointing at the cover an enemy hides behind (ME3's powers especially) go for the enemy when you mean it, and onto the surface
+  when you mean that? (Hidden enemies sought, curved round and hit on all three games on the fake headset: research/86 10.10.1.)
 - [ ] Hold the right stick click 0.3 s: the game's own power wheel opens, steers with the right stick, closes when you let
   go. A quick click does nothing; a double-click still recenters. (research/19 "Hold only")
 

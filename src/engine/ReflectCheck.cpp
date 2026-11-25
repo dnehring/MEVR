@@ -3121,6 +3121,7 @@ void CheckSequelWalk() {
     CheckFunction("SFXGame.BioPawn.GetWalkingSpeedMode");
     CheckParam("SFXGame.BioPawn.GetWalkingSpeedMode", "ReturnValue", SDK_AT(0, 1));
     CheckFunction("Engine.Pawn.CreateInventory");  // `mevr give` (game/ConsoleRequest), a test fixture's weapon
+    CheckFunction("Engine.Pawn.SpawnDefaultController");  // `mevr spawnarch` (game/ConsoleRequest), a fixture's enemy
     // The speed from the push (game/CombatStance, research/38): ME2's move function, its output and the push it reads.
     CheckFunctionsNamed("PlayerMoveCombatOrExplore");
     CheckField("SFXGame.BioPawn", "fMoveMag", SDK_FIELD(ABioPawn, fMoveMag));

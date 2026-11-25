@@ -143,6 +143,8 @@ struct Steered {
     bool seekRestored = false;
     int ticks = 0;
     std::uint8_t physicsBefore = 255;
+    float health = -1.0f, shields = -1.0f;  // the target's in the last tick before the Explode (the squad's fire apart)
+    std::string hit;                        // what the Explode's own call did to them
     std::string result;
 };
 std::array<Steered, 2> gFlights;
@@ -157,9 +159,20 @@ struct Watch {
     std::uint8_t before = 255;
     float health = -1.0f, shields = -1.0f;
     double atS = 0.0;
+    double atWorldS = -1.0;  // the game's clock at the cast (-1: unknown, the real clock instead)
 };
 
-// The target's health or shields (the sequels' BioPawn), or -1.
+#if !defined(MEVR_GAME_LE2) && !defined(MEVR_GAME_LE3)
+// ME1's: the behaviour's attributes and shield (game/VrCover's chain for Shepard; a field refused on another class reads -1).
+ue3::FieldRef gVitalBehavior{"SFXGame.BioPawn", "m_oBehavior"};
+ue3::FieldRef gVitalAttributes{"SFXGame.BioEpicPawnBehavior", "m_PawnAttributes"};
+ue3::FieldRef gVitalHealth{"SFXGame.BioAttributesEpicPawn", "m_HealthCurrent"};
+ue3::FieldRef gVitalShield{"SFXGame.BioActorBehavior", "m_oShield"};
+ue3::FieldRef gVitalShieldAttributes{"SFXGame.BioShield", "m_pAttributes"};
+ue3::FieldRef gVitalShieldCapacity{"SFXGame.BioAttributesShield", "m_DamageCapacity"};
+#endif
+
+// The target's health or shields, or -1.
 float Vital(ue3::Object* pawn, bool shields) {
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     ue3::Function* const fn = shields ? gShieldsFn.Get() : gHealthFn.Get();
@@ -170,18 +183,30 @@ float Vital(ue3::Object* pawn, bool shields) {
     ue3::runtime::Call(pawn, fn, parms);
     return parms.Return<float>().value_or(-1.0f);
 #else
-    (void)pawn, (void)shields;
-    return -1.0f;
+    if (pawn == nullptr || !player::IsBioPawn(pawn)) {
+        return -1.0f;
+    }
+    ue3::Object* const behavior = gVitalBehavior.Read<ue3::Object*>(pawn).value_or(nullptr);
+    if (behavior == nullptr) {
+        return -1.0f;
+    }
+    if (shields) {
+        ue3::Object* const shield = gVitalShield.Read<ue3::Object*>(behavior).value_or(nullptr);
+        ue3::Object* const attributes = shield != nullptr ? gVitalShieldAttributes.Read<ue3::Object*>(shield).value_or(nullptr) : nullptr;
+        return attributes != nullptr ? gVitalShieldCapacity.Read<float>(attributes).value_or(-1.0f) : -1.0f;
+    }
+    ue3::Object* const attributes = gVitalAttributes.Read<ue3::Object*>(behavior).value_or(nullptr);
+    return attributes != nullptr ? gVitalHealth.Read<float>(attributes).value_or(-1.0f) : -1.0f;
 #endif
 }
 std::array<Watch, 4> gWatches;
-std::uint64_t gWatched = 0, gMoved = 0;
+std::uint64_t gWatched = 0, gMoved = 0, gWatchSerial = 0, gSeeks = 0;
 
 std::uint64_t gPlans = 0, gStraight = 0, gCurved = 0, gNoWay = 0, gTraces = 0, gGaveUp = 0;
 std::uint64_t gExplodeCalls = 0;
 std::uint64_t gArmedCount = 0, gTaken = 0, gNotTaken = 0, gWentOff = 0, gOnTarget = 0, gRestored = 0, gNoSeekingField = 0;
 double gWorstMs = 0.0;
-std::string gLastPlan = "none", gLastFlight = "none";
+std::string gLastPlan = "none", gLastFlight = "none", gLastSeek = "none", gLastWatch = "none";
 bool gStarted = false;
 bool gHooked = false;
 bool gForced = false;              // `arc force` (tests)
@@ -226,8 +251,8 @@ void SwitchSeeking(Steered& f, ue3::Object* projectile, bool on) {
 void EndFlight(Steered& f, std::string const& why) {
     if (!f.active) return;
     f.result = why;
-    gLastFlight = std::format("{} {} ({}): {}; {} ticks steered, nearest {:.2f} m from the target's chest", f.serial, f.power,
-        arc::Name(f.arc.side), why, f.ticks, f.nearestM < 1e8 ? f.nearestM : -1.0);
+    gLastFlight = std::format("{} {} ({}): {}{}; {} ticks steered, nearest {:.2f} m from the target's chest", f.serial, f.power,
+        arc::Name(f.arc.side), why, f.hit.empty() ? std::string() : "; " + f.hit, f.ticks, f.nearestM < 1e8 ? f.nearestM : -1.0);
     log::Info("power arc: flight {}", gLastFlight);
     f = {};
 }
@@ -325,6 +350,15 @@ void OnExplode(ue3::Object* context, ue3::Function*, void*) {
         }
         bool const onTarget = fromTarget >= 0.0 && fromTarget < 1.2;
         gOnTarget += onTarget ? 1 : 0;
+        // What the hit itself did (the tick before against right after the Explode's call: the squad's fire in between is
+        // at most a frame's).
+        if (ue3::Object* const t = f.target.Live(); t != nullptr && (f.health >= 0.0f || f.shields >= 0.0f)) {
+            float const health = Vital(t, false);
+            float const shields = Vital(t, true);
+            f.hit = std::format("in the Explode's call its target's shields {:.0f} -> {:.0f}, health {:.0f} -> {:.0f}", f.shields, shields,
+                f.health, health);
+            log::Info("power arc: flight {} ({}): {}", f.serial, f.power, f.hit);
+        }
         log::Info("power arc: flight {} ({}, {}): the projectile went off {:.2f} s after it was taken, {}", f.serial, f.power,
             arc::Name(f.arc.side), f.age,
             fromTarget < 0.0 ? std::string("(its target gone)")
@@ -351,6 +385,10 @@ void TickFlight(Steered& f) {
     if (p == nullptr || gHidden.ReadBool(p).value_or(false)) {
         EndFlight(f, "the projectile is gone (hidden or freed) without an Explode seen");
         return;
+    }
+    if (ue3::Object* const t = f.target.Live()) {
+        f.health = Vital(t, false);
+        f.shields = Vital(t, true);
     }
     // The projectile's clock: the world's, times its own dilation (physics moves it by the same).
     std::optional<double> const world = WorldSeconds(p);
@@ -635,6 +673,8 @@ void Fly(Plan const& plan, ue3::Object* target, std::string const& power) {
         slot->health = Vital(target, false);
         slot->shields = Vital(target, true);
         slot->atS = NowS();
+        // On the game's clock (the fixtures pause the game for snapshots mid-flight: 1.2 s of real time came before the hit).
+        slot->atWorldS = WorldSeconds(player::Pawn(player::Controller())).value_or(-1.0);
     }
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     if (!plan.found || !plan.arc.curved() || !gHooked) {
@@ -704,8 +744,13 @@ void Tick(double) {
             TickFlight(f);
         }
     }
+    std::optional<double> const worldNow = WorldSeconds(player::Pawn(player::Controller()));
     for (Watch& w : gWatches) {
-        if (!w.active || NowS() - w.atS < 1.2) {
+        if (!w.active) {
+            continue;
+        }
+        double const age = worldNow && w.atWorldS >= 0.0 ? *worldNow - w.atWorldS : NowS() - w.atS;
+        if (age < 1.2 && NowS() - w.atS < 120.0) {
             continue;
         }
         ue3::Object* const t = w.target.Live();
@@ -716,10 +761,13 @@ void Tick(double) {
                              (w.shields >= 0.0f && shields < w.shields - 0.01f);
         ++gWatched;
         gMoved += reacted ? 1 : 0;
-        log::Info("power arc: {} cast {}: its target {} physics {} -> {}{}{} 1.2 s later ({})", w.power, w.way, NameOf(t), static_cast<int>(w.before),
-            static_cast<int>(now), w.health >= 0.0f ? std::format(", health {:.0f} -> {:.0f}", w.health, health) : std::string(),
+        gLastWatch = std::format("{} cast {}: its target {} physics {} -> {}{}{} 1.2 s later ({})", w.power, w.way, NameOf(t),
+            static_cast<int>(w.before), static_cast<int>(now),
+            w.health >= 0.0f ? std::format(", health {:.0f} -> {:.0f}", w.health, health) : std::string(),
             w.shields >= 0.0f ? std::format(", shields {:.0f} -> {:.0f}", w.shields, shields) : std::string(),
             t == nullptr ? "it's gone" : reacted ? "it reacted" : "no change");
+        ++gWatchSerial;
+        log::Info("power arc: {}", gLastWatch);
         w = {};
     }
 }
@@ -736,10 +784,15 @@ std::string StatusJson() {
     return std::format("{{\"on\": {}, \"over\": {}, \"maxBendM\": {:.1f}, \"hooked\": {}, \"plans\": {}, \"straight\": {}, \"curved\": {}, "
                        "\"noWay\": {}, \"traces\": {}, \"gaveUp\": {}, \"worstMs\": {:.2f}, \"armed\": {}, \"taken\": {}, \"notTaken\": {}, "
                        "\"wentOff\": {}, \"onTarget\": {}, \"seekingRestored\": {}, \"noSeekingField\": {}, \"watched\": {}, \"reacted\": {}, \"lastPlan\": \"{}\", "
-                       "\"lastFlight\": \"{}\", \"flights\": [{}]}}",
+                       "\"lastFlight\": \"{}\", \"seeks\": {}, \"lastSeek\": \"{}\", \"watchSerial\": {}, \"lastWatch\": \"{}\", \"flights\": [{}]}}",
         gSettings.on ? "true" : "false", gSettings.over ? "true" : "false", gSettings.maxBendM, gHooked ? "true" : "false", gPlans, gStraight,
         gCurved, gNoWay, gTraces, gGaveUp, gWorstMs, gArmedCount, gTaken, gNotTaken, gWentOff, gOnTarget, gRestored, gNoSeekingField,
-        gWatched, gMoved, gLastPlan, gLastFlight, flights);
+        gWatched, gMoved, gLastPlan, gLastFlight, gSeeks, gLastSeek, gWatchSerial, gLastWatch, flights);
+}
+
+void NoteSeek(std::string const& line) {
+    ++gSeeks;
+    gLastSeek = line;
 }
 
 void LogStats() {

@@ -1042,7 +1042,8 @@ void Scan(ue3::Object* pawn, engine::UnrealVector const& origin, engine::UnrealV
         float const distanceM = static_cast<float>(length / upm);
         float const angle = AngleTo(origin, direction, point);
         float const gazeAngle = AngleTo(eye, gaze, point);
-        if (distanceM <= s.rangeM && gScanNote.size() < 900) {  // `mevr powerwheel lock`: the awake pawns in range
+        bool const noted = distanceM <= s.rangeM && gScanNote.size() < 900;
+        if (noted) {  // `mevr powerwheel lock`: the awake pawns in range
             gScanNote += std::format("\n    {} at ({:.0f}, {:.0f}, {:.0f}): {:.1f} m, {:.1f} deg from the ray, {:.1f} from the gaze",
                 ue3::runtime::Get().NameText(p), at->x, at->y, at->z, distanceM, angle, gazeAngle);
         }
@@ -1069,6 +1070,9 @@ void Scan(ue3::Object* pawn, engine::UnrealVector const& origin, engine::UnrealV
             parms.Set("TraceStart", ToVector(origin));
             ue3::runtime::Call(pawn, trace, parms);
             seen.visible = parms.ReturnBool().value_or(false);
+        }
+        if (noted) {
+            gScanNote += seen.visible ? ", hostile, in sight of the ray" : ", hostile, behind cover from the ray";
         }
         gSeen.push_back(seen);
     }
@@ -1110,14 +1114,19 @@ struct Sought {
     Seen seen;
     power_arc::Plan way;
 };
-std::optional<Sought> Seek(ue3::Object* pawn, engine::UnrealVector const& from, engine::UnrealVector const& direction, bool gazeToo = false) {
+// `behindM` (a place power whose ray met the level that far away): only an enemy hidden from the hand and more than a metre
+// beyond the surface the ray met: the player aimed at the cover it hides behind (ME3's aimed powers are all place powers, and
+// against a hidden enemy the ray always meets its cover first).
+std::optional<Sought> Seek(ue3::Object* pawn, engine::UnrealVector const& from, engine::UnrealVector const& direction, bool gazeToo = false,
+    std::optional<float> behindM = std::nullopt) {
     if (gSeekDeg <= 0.0f || !power_arc::Current().on || pawn == nullptr) {
         return std::nullopt;
     }
     auto angle = [gazeToo](Seen const& seen) { return gazeToo ? std::min(seen.angleDeg, seen.gazeDeg) : seen.angleDeg; };
     std::vector<Seen const*> order;
     for (Seen const& seen : gSeen) {
-        if (angle(seen) <= gSeekDeg && seen.distanceM <= gLockSettings.rangeM) {
+        if (angle(seen) <= gSeekDeg && seen.distanceM <= gLockSettings.rangeM &&
+            (!behindM || (!seen.visible && seen.distanceM > *behindM + 1.0f))) {
             order.push_back(&seen);
         }
     }
@@ -1131,12 +1140,22 @@ std::optional<Sought> Seek(ue3::Object* pawn, engine::UnrealVector const& from, 
         }
         power_arc::Plan way = power_arc::Find(pawn, from, Plus(seen->at, {0.0, 0.0, kChestUnits}), seen->pawn, direction);
         if (way.found) {
-            log::Info("power wheel: nothing locked: the push seeks {} ({:.1f} m, {:.1f} deg from the hand's ray, {}): {}", NameOf(seen->pawn),
-                seen->distanceM, seen->angleDeg, seen->visible ? "in sight" : "behind cover", way.Describe());
+            std::string const line = std::format("nothing locked: the push seeks {} ({:.1f} m, {:.1f} deg from the hand's ray, {}): {}",
+                NameOf(seen->pawn), seen->distanceM, seen->angleDeg, seen->visible ? "in sight" : "behind cover", way.Describe());
+            log::Info("power wheel: {}", line);
+            power_arc::NoteSeek(line);
             return Sought{*seen, way};
         }
-        log::Info("power wheel: nothing locked: {} ({:.1f} m, {:.1f} deg from the hand's ray) has no way to it: {}", NameOf(seen->pawn),
-            seen->distanceM, seen->angleDeg, way.Describe());
+        std::string const line = std::format("nothing locked: {} ({:.1f} m, {:.1f} deg from the hand's ray, {}) has no way to it: {}",
+            NameOf(seen->pawn), seen->distanceM, seen->angleDeg, seen->visible ? "in sight" : "behind cover", way.Describe());
+        log::Info("power wheel: {}", line);
+        power_arc::NoteSeek(line);
+    }
+    if (order.empty()) {
+        power_arc::NoteSeek(behindM ? std::format("nothing locked: the ray met the level {:.1f} m away, no hostile hidden behind it within "
+                                                  "{:.0f} deg ({} scanned): the power goes there", *behindM, gSeekDeg, gSeen.size())
+                                    : std::format("nothing locked: no hostile within {:.0f} deg of the hand's ray ({} scanned)", gSeekDeg,
+                                          gSeen.size()));
     }
     return std::nullopt;
 }
@@ -1940,9 +1959,14 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
             bool aimed = true;
             engine::UnrealVector const boltFrom = Plus(origin, Scaled(direction, 0.06 * upm));
             std::optional<power_arc::Plan> way;
-            if (target == nullptr && (slot->info->aim == pw::Aim::Target || (slot->info->aim == pw::Aim::Place && !gPlace))) {
-                // Nothing locked: the gesture seeks as the push does (research/86 section 10.10).
-                if (auto found = Seek(pawn, boltFrom, direction, fired != bio::Gesture::Push && fired != bio::Gesture::FistPush)) {
+            if (target == nullptr && slot->info->aim != pw::Aim::None) {
+                // Nothing locked: the gesture seeks as the push does (research/86 section 10.10); a place power whose ray met the
+                // level takes only an enemy hidden behind that surface.
+                std::optional<float> behindM;
+                if (slot->info->aim == pw::Aim::Place && gPlace) {
+                    behindM = static_cast<float>(std::sqrt(Dot3(Minus(*gPlace, origin), Minus(*gPlace, origin))) / upm);
+                }
+                if (auto found = Seek(pawn, boltFrom, direction, fired != bio::Gesture::Push && fired != bio::Gesture::FistPush, behindM)) {
                     target = found->seen.pawn;
                     gTarget = target;
                     gTargetAt = found->seen.at;
@@ -2184,8 +2208,8 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
                                                           view.head.position.z + offset.z});
             }
             std::optional<power_arc::Plan> way;
-            auto seek = [&]() {
-                if (auto found = Seek(pawn, from, direction)) {
+            auto seek = [&](std::optional<float> behindM = std::nullopt) {
+                if (auto found = Seek(pawn, from, direction, false, behindM)) {
                     target = found->seen.pawn;
                     gTarget = target;
                     gTargetAt = found->seen.at;
@@ -2214,8 +2238,10 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
                 }
                 break;
             case pw::Aim::Place:
-                if (target == nullptr && !gPlace) {
-                    seek();
+                if (target == nullptr) {
+                    // The ray met nothing: seek. It met the level: an enemy hidden behind that surface goes before it.
+                    seek(gPlace ? std::optional<float>(static_cast<float>(std::sqrt(Dot3(Minus(*gPlace, origin), Minus(*gPlace, origin))) / upm))
+                                : std::nullopt);
                 }
                 if (target != nullptr) {
                     plan(target, Plus(gTargetAt, {0.0, 0.0, kChestUnits}));

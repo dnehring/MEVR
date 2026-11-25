@@ -1216,8 +1216,10 @@ Built:
    from the hand stays locked 3 s (0.35 s before, `lockGraceS`); a hidden one is still never taken in the first place.
 4. **Seeking at the push** (`game/PowerWheel` `Seek`, `[PowerWheel] seekDeg` 25): a push (or a biotic gesture) of an aimed power
    with nothing locked takes the scanned enemy nearest the hand's ray within 25 degrees, seen or not, if a way reaches it (three
-   tried at most); before, it was refused ("needs a locked enemy"). A place power still lands where the ray meets the level, and
-   seeks only when the ray meets nothing.
+   tried at most); before, it was refused ("needs a locked enemy"). A place power seeks when the ray meets nothing; **where the
+   ray meets the level, only an enemy hidden from the hand more than a metre beyond that surface** goes before the place (the
+   player aimed at the cover it hides behind), else the power lands where the ray met (section 10.10.1: ME3's aimed powers are all
+   place powers, and against a hidden enemy the ray always meets its cover first; until then ME3 cast at the wall).
 5. **The bolt flies the curve** (`core/vr/VfxBolt`: `Event::bend`, `curved`; the size changed, host and mod deploy together):
    the comet, its tail, the haze along the way and Pull's tether follow the curve; the release's fan opens along its first part,
    the burst on the side it arrives from.
@@ -1273,6 +1275,103 @@ target ... physics A -> B, health ..., shields ...`).
   set ME3's `bSeekingEnabled` to true where the place cast had it false (now put back as it was), while a steered projectile at
   a place never went off by itself (now its own `Explode` there).
 
-**Not yet:** the headset; seeking an enemy wholly hidden from the hand, on any game (ME2's drone was locked from the hand, ME3's
-troopers stayed out of the scan); whether a curved hit takes on the target (drones were neither thrown nor visibly hurt; the
-health and shields are logged since); ME1 on a level with cover, and whether ME1's power lands on an enemy it can't see.
+**Not yet (as of the runs above; section 10.10.1 took the next two):** the headset; seeking an enemy wholly hidden from the hand,
+on any game (ME2's drone was locked from the hand, ME3's troopers stayed out of the scan); whether a curved hit takes on the target
+(drones were neither thrown nor visibly hurt; the health and shields are logged since); ME1 on a level with cover, and whether
+ME1's power lands on an enemy it can't see.
+
+#### 10.10.1 The hidden-enemy fixture (2026-11-24)
+
+The owner chose a fixture over the headset for the case the runs above missed: an enemy wholly hidden from the hand and the eyes.
+`tools/power-arc-cover.ps1 -Game LE1|LE2|LE3 -Holder <you>` runs inside an open stretch with the class's powers set up (ME2:
+Save 4 and `specs/le2-adept-biotics-audit.json`; ME3: the fight fixture and the le3 adept spec; ME1: a fake-headset session
+after `specs/le1-biotics-audit.json`):
+
+1. **The spot:** `mevr powerwheel arc find <FindM>` round the player (hidden from the head and 0.5 m round it, a way round it);
+   else Shepard moved to each of `-Places`, or 7 m from each of the level's `-CoverPlaces N` nearest `Engine.CoverLink`s in four
+   ways, until one has a spot. Shepard turned to face it (`mevr qa place`).
+2. **The enemy there before each push:** the sequels move one of the level's own (`mevr instances <Class> <text>` +
+   `mevr setloc <n> x y z`; ME2's drones from the level's own factory when none is alive, `mevr activate`); ME1 spawns one
+   (`mevr spawnpawn <ActorType> 1 <m> 0 hostile`, along Shepard's facing). One the lock's scan no longer lists (dead, dormant)
+   is never moved again.
+3. **Hidden, checked by the game:** `mevr powerwheel lock`'s scan says of each hostile "in sight of the ray" or "behind cover
+   from the ray" (the lock's own `FastTrace` from the palm, added for this); the push goes only with the enemy behind cover and
+   nothing locked, else the next try (6 at most; the later ones at a crouched height).
+4. **The push:** the left arm raised by a replayed recording, `mevr powerwheel push`; the game paused at `-Moments` after the cast
+   for both eyes' snapshots (`powerwheel freeze`).
+5. **The answer** from `mevr powerwheel arc` (no log reading): `lastSeek` (the push's seek: the enemy, "behind cover", the way),
+   `lastFlight` (the sequels: the steered projectile's Explode, its distance from the chest, and **what the Explode's own call
+   did**: the target's shields and health in the tick before it against right after it, so the squad's fire is kept apart; the
+   squad shot Save 4's drones throughout), `lastWatch` (shields, health and physics 1.2 **game** seconds after the cast: the
+   watch counted real seconds until this run, and the fixture's freezes made it read the target before the hit).
+   `<out>\cover.md` and `cover.json`: hidden, curved, the game's projectile on it, took effect, per power.
+
+**ME2** (session `20261124-181814-420-LE2-archidden`, Save 4's spaceport, the Adept): the spot 15.7 m out at yaw 210 behind the
+platform's edge; each drone moved there showed "behind cover from the ray" with nothing locked. Every push sought it:
+"nothing locked: the push seeks SFXPawn_AssaultDrone_N (15.7 m, 8.4 deg from the hand's ray, behind cover): round over (bend
+0.18; 6 arcs, 27-28 traces, 0.1 ms)". The game's projectile, steered over 55-57 ticks, went off 0.28-0.65 m from the chest, and
+in the Explode's own call:
+
+| power | shields | health | then |
+|---|---|---|---|
+| Throw | 23 -> 0 | 1 -> -11 | killed, physics 0 -> 10 (ragdoll) |
+| Pull | 180 -> 146 | 1 -> 1 | not lifted (ME2's Pull moves no target with shields up: the game's rule) |
+| Warp | 180 -> 16 | 1 -> 1 | |
+
+(Earlier passes the same afternoon, before the hit was measured in the Explode's call: Throw 157 -> 56 and Warp 180 -> 14 over
+1.2 s, sessions `20261124-181011-916-LE2-archidden` and `20261124-181439-085-LE2-archidden`.) So on ME2 a power cast at an enemy
+the player can't see reaches it round the cover and does what it does to a seen one. Two bugs of the fixture's own, fixed: the
+lock's answer "target nothing;" was compared with its semicolon (no push in the first pass), and a drone killed by the first
+cast was moved behind cover for the next (now never again).
+
+**ME3** (session `20261124-185028-879-LE3-archidden3`, the Adept quicksave in Firebase Dagger; Shepard alone on the map, so
+every change to the trooper is the cast's). The way there, each step a finding:
+- A loaded ME3 save has no live encounter (research/88 section 6): the scan listed one pawn, Shepard. The map's two
+  `SFXSeqAct_AIFactory2`s (`spawn_Ennemies_navpoint_01/02` in `BioD_MPDish_100SP`) took `ForceActivateInput(0)` and made nobody.
+  The fight fixture by console (`me3-combat.ps1`, live troopers) makes Shepard the map's Soldier, whose wheel has no aimed power
+  (Adrenaline Rush, Incendiary Ammo, Unity), and the biotics can't be granted there ("not loaded").
+- **`mevr spawnarch <n> x y z [yawDeg] [noai]`** (new, the sequels; `game/ConsoleRequest`): `Engine.Actor.Spawn` with a pawn
+  archetype in memory as its `ActorTemplate` (the quicksave carries `Char_Enemies.Archetypes.Cerberus.AssaultTrooper`),
+  `Engine.Pawn.SpawnDefaultController`, then the level's combat squad's own `AddMember` (`BioSquadCombat_2`): ME3's hostility
+  is the squad's (`BioPawn.Squad`), so a trooper without one was "hostile to the player: false", and without its controller too.
+- With its AI the trooper walked into sight between a move and a push, and once seen my own lock kept it through cover for 3 s
+  (`lockCoverS`): the fixture now spawns it behind the cover and pushes in the same console request (one tick); the seek's line
+  says whether it was hidden.
+- **ME3's aimed powers are all place powers** (`Le3Power`: `Aim::Place` for everything not a buff), and the push sought only
+  when the hand's ray met nothing: against a hidden enemy the ray meets its cover, so ME3 cast at the wall and its own range
+  check refused it ("Power location is outside its native range"). Fixed for every game (item 4 above): where the ray meets the
+  level, an enemy hidden from the hand more than a metre beyond that surface, within `seekDeg`, goes before the place.
+
+Then, each push with nothing locked at a trooper spawned 9.6 m out behind the cover (2 degrees off the hand's ray):
+
+| power | the seek | the game's projectile | 1.2 game seconds after the cast |
+|---|---|---|---|
+| Throw | behind cover: round left (bend 0.18; 2 arcs, 9 traces) | steered 26 ticks, went off 0.43 m from the chest | thrown (physics 1 -> 10), health 251 -> 85 |
+| Pull | the same | went off 0.37 m from the chest | pulled (physics 1 -> 10), health 251 -> 190 |
+| Warp | the same | went off 0.48 m from the chest | health 251 -> 60 |
+
+ME3's damage comes after the Explode's call (its health was unchanged inside it, unlike ME2's), so the 1.2 s watch is its measure.
+
+**ME1** (fake-headset sessions `2026-11-24_18-59-14-archidden1` to `2026-11-24_19-09-54-archidden1`, UNC20 with the six biotics as
+bonus talents; ME1 flies nothing of the game's, so the answer is the target's own state):
+- UNC20's landing has nothing that hides a point within 30 m and **the level has no `Engine.CoverLink` at all** (an uncharted
+  world): `-DensityPlaces 6` drops Shepard (god mode) 8 m beside each of `mevr density 3000`'s densest mesh cells; the first, a
+  rock formation near (101300, 49500), gave a spot 16 m out at yaw 150 with a late hook round the right.
+- `mevr spawnpawn` makes the mercenary at Shepard's height along his facing: one fell 14 m off the ledge there, 32 degrees below
+  the hand's ray (outside `seekDeg`). **`mevr setloc <n> x y z`** (new on ME1: the n-th object `instances` listed; the sequels had
+  it) puts it on the spot. Seen on its way, it is locked, and the lock holds through cover 3 s: the fixture waits that out, and
+  moves an earlier cast's enemy that a throw left lying in sight (holding the lock) 60 m away.
+- The watch reads ME1's health and shields now (`game/PowerArc` `Vital`: the behaviour's `m_PawnAttributes.m_HealthCurrent` and
+  `m_oShield.m_pAttributes.m_DamageCapacity`, game/VrCover's chain).
+
+| power | the seek (nothing locked, the mercenary behind cover) | 1.2 game seconds after the cast |
+|---|---|---|
+| Throw | 15.8 m, 11.6 deg off the ray: round right (bend 0.18, late; 5 arcs, 17 traces) | thrown (physics 1 -> 10), health 45 -> 41, shields 60 -> 60 |
+| Lift | 15.7 m, 14.5 deg: round over (bend 0.18; 6 arcs, 18 traces) | lifted (physics 1 -> 10), health 45 -> 45 |
+| Warp | 15.8 m, 11.7 deg: round right (bend 0.18, late) | health 45 -> 39 |
+
+So **ME1 lands a power on an enemy it can't see** (its powers need no line of flight; the bolt is the only thing that curves).
+Earlier in the same runs Throw was seen once on a mercenary standing off the spot (`2026-11-24_18-59-14`: thrown, no health yet).
+
+**Not yet:** the headset (the curve as a player sees it, the seek's 25 degrees and the place rule's feel); enemies that move
+while a power flies (every fixture's enemy stood still or had just spawned); ME3's projectile against a moving trooper.

@@ -1567,21 +1567,36 @@ std::optional<std::string> RunOurs(ue3::Object* pc, std::string const& line) {
         return out;
     }
     if (verb == "setloc") {
-        ue3::Vector to{};
-        if (!(words >> to.x >> to.y >> to.z)) {
-            return std::string("usage: mevr setloc X Y Z");
+        // "mevr setloc X Y Z" moves the player; "mevr setloc <n> X Y Z" the n-th object `find`/`instances`/`spawnpawn` listed
+        // (tools/power-arc-cover.ps1: a spawned enemy put on its spot behind cover).
+        std::vector<float> numbers;
+        for (float v = 0.0f; words >> v;) {
+            numbers.push_back(v);
         }
+        if (numbers.size() != 3 && numbers.size() != 4) {
+            return std::string("usage: mevr setloc [n] X Y Z");
+        }
+        ue3::Object* actor = pawn;
+        if (numbers.size() == 4) {
+            std::size_t const index = static_cast<std::size_t>(std::max(0.0f, numbers[0]));
+            if (index >= gFound.size() || !ue3::runtime::Get().IsAlive(gFound[index])) {
+                return std::format("mevr setloc: no object {} (mevr instances first)", index);
+            }
+            actor = gFound[index];
+            numbers.erase(numbers.begin());
+        }
+        ue3::Vector const to{numbers[0], numbers[1], numbers[2]};
         ue3::Function* const setLocation = gSetLocationRef.Get();
         if (setLocation == nullptr) {
             return std::string("(Engine.Actor.SetLocation not found)");
         }
         ue3::Params parms(ue3::runtime::Get(), setLocation);
         parms.Set("NewLocation", to);
-        ue3::runtime::Call(pawn, setLocation, parms);  // the native through ProcessEvent (game thread: this tick)
-        write_journal::Wrote("ConsoleRequest.SetLocation", pawn, 0);
-        std::optional<ue3::Vector> const at = player::Location(pawn);
+        ue3::runtime::Call(actor, setLocation, parms);  // the native through ProcessEvent (game thread: this tick)
+        write_journal::Wrote("ConsoleRequest.SetLocation", actor, 0);
+        std::optional<ue3::Vector> const at = player::Location(actor);
         std::optional<bool> const ok = parms.Return<bool>();
-        std::snprintf(text, sizeof(text), "%s returned %s: now %.1f %.1f %.1f", ue3::runtime::Get().FullName(pawn).c_str(),
+        std::snprintf(text, sizeof(text), "%s returned %s: now %.1f %.1f %.1f", ue3::runtime::Get().FullName(actor).c_str(),
                       ok ? (*ok ? "true" : "false") : "?", at ? at->x : 0.0f, at ? at->y : 0.0f, at ? at->z : 0.0f);
         return std::string(text);
     }
@@ -1760,6 +1775,105 @@ std::string SetLocationLe2(std::istringstream& words) {
     std::optional<ue3::Vector> const at = player::Location(actor);
     return std::format("{}.SetLocation called {}, returned {}: now {:.0f} {:.0f} {:.0f}", r.FullName(actor), called,
         parms.ReturnBool().value_or(false), at ? at->x : 0.0f, at ? at->y : 0.0f, at ? at->z : 0.0f);
+}
+
+// "mevr spawnarch <n> X Y Z [yawDeg]" on the sequels (tests: tools/power-arc-cover.ps1): an actor spawned from the n-th object
+// `mevr instances` found as its template (Engine.Actor.Spawn's ActorTemplate: a pawn archetype in memory, e.g. ME3's
+// Char_Enemies.Archetypes.Cerberus.AssaultTrooper, which a loaded save carries without its encounter), and a pawn given its
+// default controller (Engine.Pawn.SpawnDefaultController: the archetype's AI). Says what it made and whether it's hostile.
+ue3::FunctionRef gLe2Spawn{"Engine.Actor.Spawn", ue3::kEveryGame};
+ue3::FunctionRef gLe2SpawnController{"Engine.Pawn.SpawnDefaultController", ue3::kEveryGame};
+
+std::string SpawnArchetypeLe2(ue3::Object* pc, std::istringstream& words) {
+    std::size_t index = 0;
+    ue3::Vector to{};
+    float yawDeg = 0.0f;
+    if (!(words >> index >> to.x >> to.y >> to.z)) {
+        return "usage: mevr spawnarch <n> X Y Z [yawDeg] [noai] (n from mevr instances: the template)";
+    }
+    words >> yawDeg;
+    std::string mode;
+    words >> mode;
+    bool const noAi = mode == "noai";  // stays where it's put (a fixture's enemy behind cover; its squad still makes it hostile)
+    ue3::Reflection& r = ue3::runtime::Get();
+    ue3::Function* const spawn = gLe2Spawn.Get();
+    if (index >= gFoundLe2.size() || !r.IsAlive(gFoundLe2[index])) {
+        return std::format("mevr spawnarch: no object {} (mevr instances first)", index);
+    }
+    if (spawn == nullptr || pc == nullptr) {
+        return "mevr spawnarch: Engine.Actor.Spawn or the player controller not found";
+    }
+    ue3::Object* const source = gFoundLe2[index];
+    ue3::Rotator const face{0, static_cast<std::int32_t>(std::lround(yawDeg * 65536.0 / 360.0)) & 0xFFFF, 0};
+    ue3::Params p(r, spawn);
+    bool const set = p.Set("SpawnClass", r.ClassOf(source)) && p.Set("SpawnLocation", to) && p.Set("SpawnRotation", face) &&
+                     p.Set("ActorTemplate", source) && p.SetBool("bNoCollisionFail", true);
+    if (!set) {
+        return "mevr spawnarch: Spawn's parameters couldn't be set";
+    }
+    ue3::runtime::Call(pc, spawn, p);
+    ue3::Object* const made = p.Return<ue3::Object*>().value_or(nullptr);
+    write_journal::Wrote("ConsoleRequest.SpawnArchetype", made, 0);
+    if (made == nullptr) {
+        return std::format("mevr spawnarch: Spawn({}) gave no actor", r.FullName(source));
+    }
+    std::string out = std::format("mevr spawnarch: {} from {}", r.FullName(made), r.FullName(source));
+    if (ue3::Function* const ai = gLe2SpawnController.Get(); ai != nullptr && player::IsBioPawn(made) && !noAi) {
+        ue3::Params c(r, ai);
+        out += std::format("; SpawnDefaultController called {}", ue3::runtime::Call(made, ai, c));
+    } else if (noAi) {
+        out += "; no controller (noai)";
+    }
+    // Its side is its squad (a pawn without one is nobody's enemy): the level's first combat squad, else any squad not the
+    // player's, through the squad's own AddMember (as the level's AI factories do).
+    if (player::IsBioPawn(made)) {
+        ue3::Class* const squadClass = r.FindClass("SFXGame.BioBaseSquad");
+        ue3::Object* const me = player::Pawn(pc);
+        ue3::Object* playerSquad = nullptr;
+        if (me != nullptr) {
+            if (auto const info = r.PropertyOf(r.ClassOf(me), "Squad")) {
+                std::memcpy(&playerSquad, reinterpret_cast<std::uint8_t const*>(me) + info->offset, sizeof playerSquad);
+            }
+        }
+        ue3::Object* combat = nullptr;
+        ue3::Object* other = nullptr;
+        for (std::int32_t i = 0, n = r.ObjectCount(); squadClass != nullptr && i < n && combat == nullptr; ++i) {
+            ue3::Object* const o = r.ObjectAt(i);
+            if (o == nullptr || !r.IsAlive(o) || o == playerSquad || !r.IsA(o, squadClass) || r.FullName(o).find("Default__") != std::string::npos ||
+                r.FullName(o).find(".TheWorld.") == std::string::npos) {
+                continue;
+            }
+            if (r.NameText(r.ClassOf(o)).find("Combat") != std::string::npos) {
+                combat = o;
+            } else if (other == nullptr) {
+                other = o;
+            }
+        }
+        ue3::Object* const squad = combat != nullptr ? combat : other;
+        ue3::Function* const add = squad != nullptr ? r.FindFunction(r.ClassOf(squad), "AddMember") : nullptr;
+        if (add != nullptr) {
+            ue3::Params a(r, add);
+            a.Set("Pawn", made);
+            a.SetBool("bCheckPlaypens", false);
+            out += std::format("; {}.AddMember called {}", r.NameText(squad), ue3::runtime::Call(squad, add, a));
+        } else {
+            out += "; no squad to join";
+        }
+    }
+    if (ue3::Function* const hostile = r.FindFunction(r.ClassOf(made), "IsHostile")) {
+        ue3::Object* const me = player::Pawn(pc);
+        if (me != nullptr) {
+            ue3::Params h(r, hostile);
+            h.Set("Other", me);
+            ue3::runtime::Call(made, hostile, h);
+            out += std::format("; hostile to the player: {}", h.ReturnBool().value_or(false));
+        }
+    }
+    if (auto const at = player::Location(made)) {
+        out += std::format("; at {:.0f} {:.0f} {:.0f}", at->x, at->y, at->z);
+    }
+    log::Info("console: {}", out);
+    return out;
 }
 
 std::string ActivateLe2(std::istringstream& words) {
@@ -2157,6 +2271,7 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
     if (verb == "instances") return InstancesLe2(words);  // a scene's Kismet start (ME2's lines; the conversations' fixtures, lane FPC3)
     if (verb == "activate") return ActivateLe2(words);
     if (verb == "setloc") return SetLocationLe2(words);
+    if (verb == "spawnarch") return SpawnArchetypeLe2(pc, words);  // a fixture's enemy from a pawn archetype (tools/power-arc-cover.ps1)
     if (verb == "vslot") return VslotLe2(words);  // a live object's C++ vtable slot
     if (verb == "sprint") return sprint::StatusJson();  // game/Sprint: one sprint for the trilogy
     if (verb == "weaponprobe") return WeaponProbeLe3(pc);
@@ -2424,6 +2539,9 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
     }
     if (verb == "setloc") {
         return SetLocationLe2(words);
+    }
+    if (verb == "spawnarch") {
+        return SpawnArchetypeLe2(pc, words);  // a fixture's enemy from a pawn archetype (tools/power-arc-cover.ps1)
     }
     if (verb == "vslot") {
         return VslotLe2(words);  // a live object's C++ vtable slot (ME2's ModifyPropertyPawn Activated, lane EXIT3)

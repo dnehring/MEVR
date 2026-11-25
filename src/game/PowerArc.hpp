@@ -48,6 +48,10 @@ Plan Find(ue3::Object* pawn, engine::UnrealVector const& from, engine::UnrealVec
 // An accepted cast flies `plan` (a curved one: the sequels' projectile is steered; a straight one: nothing to do).
 void Fly(Plan const& plan, ue3::Object* target, std::string const& power);
 
+// The last push's seek with nothing locked, as game/PowerWheel logged it (StatusJson's "lastSeek", for the fixtures:
+// tools/power-arc-cover.ps1).
+void NoteSeek(std::string const& line);
+
 // `mevr powerwheel arc find [maxM]` (tests): points round the player every 15 degrees from 4 m out to maxM, at `from`'s height and
 // 0.6 m lower, hidden from `from` and 0.5 m round it (and 0.4 m higher: a head), not buried, a floor below; of those (30 at most) the one with the gentlest way
 // round: "find: yaw Y deg, the point (x, y, z) D m out behind cover: <the way>", else what was found.

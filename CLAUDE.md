@@ -1824,8 +1824,19 @@ animated bend taken out of each joint down to 6 degrees, never past straight; a 
   with nothing locked seeks within `seekDeg` 25 (seen or behind cover, if a way reaches it). `[PowerWheel] arc`, `arcOver`,
   `arcMaxBendM`; `mevr powerwheel arc [on|off|auto | find [maxM] | force <left|right|over> <bend> | force off]` (find: a point
   behind cover near the player; force: every way that curve, to check the steering without cover); `tools/power-vfx-audit.ps1
-  -DroneAt "x y z"`; log `power arc:` (each cast's target's physics, ME2/ME3 health and shields, 1.2 s later). Seen on the fake
-  headset: ME2's projectile over cover onto a drone's chest, ME3's steered at a place.
+  -DroneAt "x y z"`; log `power arc:` (each cast's target's physics, health and shields 1.2 game seconds later, and on the sequels
+  what the Explode's own call did; `mevr powerwheel arc`'s `lastSeek`, `lastFlight`, `lastWatch`). **A place power** (ME3's aimed
+  powers all are, ME1's Singularity, Stasis...) whose ray meets the level takes an enemy hidden from the hand more than a metre
+  beyond that surface instead of the surface (ME3 cast at the wall until 2026-11-24). **The hidden-enemy fixture:
+  `tools/power-arc-cover.ps1 -Game LE1|LE2|LE3 -Holder <you>`** (inside an open stretch with the class's powers; research/86
+  10.10.1): a spot from `arc find` (`-Places`, `-CoverPlaces N` beside CoverLinks, `-DensityPlaces N` beside dense mesh cells), an
+  enemy there (ME2: the level's drones moved, its factories fired, `-Spawn`; ME3: `mevr spawnarch <n> x y z [yaw] [noai]`, a pawn
+  archetype spawned, its controller and the level's combat squad's `AddMember`, pushed in the same tick, `-Template`; ME1:
+  `spawnpawn` then `mevr setloc <n> x y z`), the lock's scan checked ("behind cover from the ray", nothing locked), a push per
+  power; `cover.md`/`cover.json` say hidden, curved, the game's projectile on it, took effect. Seen on the fake headset on all three
+  games: Throw, Pull/Lift and Warp sought an enemy wholly hidden from the hand, curved round or over its cover and took effect
+  (ME2 drones: Throw killed one inside its Explode, Warp shields 180 to 16; ME3 troopers: thrown, health 251 to 85, 190, 60; ME1
+  mercenaries: thrown, lifted, Warp health 45 to 39).
 - Players' installer ([research/33](research/33-installer.md)): `MEVR-Setup.exe` (`tools/setup`, the in-game menu's
   RmlUi glass style; pages Welcome, Install, Optional content, Settings, Repair, Uninstall, Launch) over `src/install`
   (unit-tested): finds the game (Steam, EA app, a picked folder), checks the exe version and the OpenXR runtime,
