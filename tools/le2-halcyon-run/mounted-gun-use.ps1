@@ -4,16 +4,17 @@
 # mod sees VR on foot with controllers) and Shepard placed behind the tower gun:
 #   1. from afar (-FarM, 3 m behind the gun): the gun's Used as A calls it (`mevr mountgun use`, then the replay's own A button):
 #      refused, Shepard not moved, still on foot;
-#   2. within reach (1.2 m behind, the walk-up fixture's place): manned where he stands (game mode 1, the walk-up seat, the eyes
-#      unmoved), snapshots looking down at the gun; the hands then reach the grips and squeeze (they close on them: section 14's
-#      hands), let go (the turret shuts down).
+#   2. within reach (-NearM, 0.9 m behind the gun: its grips about 0.7 m from the eyes, within useReachM): manned where he stands
+#      (game mode 1, the walk-up seat, the eyes unmoved), snapshots looking down at the gun; the hands then reach the grips and
+#      squeeze (they close on them: section 14's hands), let go (the turret shuts down).
 # Results (console, snapshots, the body trace and its judgement) in the stretch's session folder, gun-use-<tag>-<time>\.
 #
-#   tools\le2-halcyon-run\mounted-gun-use.ps1 -Holder <you> [-Gun 1] [-FarM 3] [-Pitch -35] [-Tag a]
+#   tools\le2-halcyon-run\mounted-gun-use.ps1 -Holder <you> [-Gun 1] [-FarM 3] [-NearM 0.9] [-Pitch -35] [-Tag a]
 param(
     [Parameter(Mandatory)][string]$Holder,
     [int]$Gun = 1,
     [double]$FarM = 3.0,
+    [double]$NearM = 0.9,
     [double]$Pitch = -35,
     [string]$Tag = 'a'
 )
@@ -86,7 +87,7 @@ Ask 'mevr mountgun status' | Out-Null
 StopReplay
 
 # 2. Within reach: manned where he stands.
-Ask "mevr mountgun place $Gun" | Out-Null
+Ask "mevr mountgun place $Gun $NearM" | Out-Null
 Start-Sleep -Seconds 2
 Ask "set SFXPlayerController Rotation (Pitch=0,Yaw=$yaw,Roll=0)" | Out-Null
 $down = Join-Path $out 'stand-down.mevrrec'
@@ -117,7 +118,8 @@ if ($l -and $r) {
     StopReplay
     Replay $grab
     $t0 = Get-Date
-    foreach ($k in [ordered]@{ 'reach-gripped' = 8.0; 'reach-swung' = 13.0; 'reach-after' = 24.0 }.GetEnumerator()) {
+    $phases = [ordered]@{ 'reach-gripped' = 8.0; 'reach-swung' = 13.0; 'reach-after' = 24.0 }
+    foreach ($k in $phases.GetEnumerator()) {
         $wait = $k.Value - ((Get-Date) - $t0).TotalSeconds
         if ($wait -gt 0) { Start-Sleep -Milliseconds ([int]($wait * 1000)) }
         Snap $k.Key

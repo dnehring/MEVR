@@ -3680,6 +3680,9 @@ void CheckLe3MountedGun() {
     CheckFunction("SFXGame.SFXVehicle_MountedGun.PlaceExitingDriver");
     CheckFunction("SFXGame.BioPawn.TerminateCurrentCustomAction");
     CheckField("SFXGame.BioPawn", "CurrentCustomAction", SDK_FIELD(ABioPawn, CurrentCustomAction));
+    // The owner's answers (research/le3-mounted-guns.md section 14): `mevr mountgun sockets` reads whether the gun mesh is drawn.
+    CheckField("Engine.PrimitiveComponent", "LastRenderTime", SDK_FIELD(UPrimitiveComponent, LastRenderTime));
+    CheckField("Engine.WorldInfo", "TimeSeconds", SDK_FIELD(AWorldInfo, TimeSeconds));
 }
 
 void CheckLe3PhysicalCover() {

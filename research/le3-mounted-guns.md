@@ -489,17 +489,134 @@ left 6 s, the left trigger 3 s, let go 8 s, stand 7 s; `mevr mountgun bodytrace 
 
 ### 13.5 Not covered, for the owner
 
-- **A from afar still plays the game's enter animation on foot** (custom action 13 walks Shepard to the gun in mode 0, the body
+- **A from afar still plays the game's enter animation on foot** (answered, section 14: A now mans the gun where the player stands within `useReachM`, else it is refused; `useFromAfar = 1` keeps this) (custom action 13 walks Shepard to the gun in mode 0, the body
   pipeline on top of it) before the seat; and its seat is 35 cm behind the grips while the driver stands at `Socket_Synch`, so its
   shut-down moves him 38 cm under the view after 1.5 s. Making A man the gun the walk-up way (`TryToDrive` where the player stands)
   is a small change but a new behaviour of A: the owner's call.
 - **The script-possessed moving guns** (Rannoch chase, N7 shuttle): not run with the body. Their driver can be far from the seat
   (20.8 m right after the chase's possession, section 8): beyond `bodyApartM` he is hidden as before; near, the same mechanism poses
   him. Their locked-in rule only lets go.
-- **The cue**: one thump in both hands at the shut-down; the gun is left where it points (no settling animation).
-- **The right hand's rifle**: the game hides the drawn weapon at DriverEnter and shows it at the exit; the right hand goes from the
+- **The cue** (confirmed by the owner, section 14): one thump in both hands at the shut-down; the gun is left where it points (no settling animation).
+- **The right hand's rifle** (accepted by the owner, section 14): the game hides the drawn weapon at DriverEnter and shows it at the exit; the right hand goes from the
   rifle's hold to the empty hand and back (7.7 cm of the wrist). Holstering it at the grab would be another owner choice.
 - Not run: a recenter while manned with the body, a physical crouch at the gun, the headset.
+
+**Answered by the owner (2026-11-25), section 14:** A never walks Shepard in VR (within reach it mans the gun where he stands,
+further it is refused); the hands close on the handles as on the Mako's controls; the rifle hidden while manned is accepted; one
+thump at the shut-down is confirmed.
+
+## 14. The owner's answers: hands on the handles, walk up manually (2026-11-25)
+
+The owner answered section 13.5's questions the same day:
+
+1. **"Hands behave like the Mako's controls."** While a hand holds a handle, Shepard's drawn hand is closed on that handle (the
+   fist on the grip's axis) and the gun follows the hands. Before this, the drawn wrists sat 18.5 / 9.8 cm from the handles
+   (section 13.4): the hands were the controllers' and the swing followed only their azimuth.
+2. **"Walk up manually."** The game's A on a gun (`Used` -> custom action 13, which walks Shepard to it) must never walk Shepard in
+   VR on foot: within the walk-up's reach A mans it where he stands, further away it is refused.
+3. **The rifle hidden while manned** (the game's DriverEnter hides it; the right hand goes from the rifle's hold to the empty hand
+   and back): accepted. **One thump at the shut-down**: confirmed. Nothing changed for either.
+
+Built by lane T35HANDS (2026-11-25), on by default; session `20261125-145741-892-LE3-hands` (its `gun-body-hd/he-*`, `gun-use-u1/u2-*`,
+`hold-*` and `probe-*` folders: console, plans, recordings, the body traces and their judgements; `logs\LE3MEVR.log`).
+
+### 14.1 Files and settings
+
+| Piece | Where |
+|---|---|
+| The held-handle mechanism, shared (game-independent, unit-tested) | `src/core/ik/HandleHold.hpp/.cpp` (`ik::handle_hold`): `FistInHand` (0.8 of the way from the wrist to the middle knuckle, 0.35 of that palmward: the Mako's constants, moved here), `WristForFist` (the wrist that puts that fist's middle on a point), `HandBoneOnAxis` (the drawn hand turned the least way onto a handle's axis: the Mako's `AlignGripToAxis` sequence expressed on the hand bone), `Mix` (the place straight, the turn by `Slerp`), `Blend` (the ease on and off, smoothstep of a linear clock); tests `tests/GunGripsTests.cpp` `HandleHoldRules` (the Mako's world-space sequence and the shared one agree to 1e-6 rad over 81 hands, trims, component turns and axes) |
+| Its users | `game/ArmIk.cpp`: `DriveSeated` (the Mako's held controls) and the on-foot `fistOnGrip` now call `FistInHand`/`WristForFist` (the same arithmetic as before, ME1's Mako and fists unchanged in behaviour); on ME3 the on-foot arm path, after each arm's own goal, mixes it toward the handle by `mounted_gun::HeldHandle(role)` (`#if MEVR_GAME_LE3`), and the fingers' fill closes the held hand (squeeze 1, the index at least 0.5 curled, touching), eased by the same weight |
+| The A rule (unit-tested) | `src/core/vr/GunGrips.hpp/.cpp` `DecideUse` (`UseInput`, `UseSettings`, `UseStep`, `Describe`); tests `UseRules` |
+| ME3 adapter | `game/MountedGun.cpp`: `StepHands` (each hand's held handle and its weight, after this tick's grips), `HeldHandle`, `HandleAxisWorld`, `SocketFrame` (a socket's place and turn), `OnUsedScript` (a CallFunction post-handler on `SFXVehicle_MountedGun.Used`: the game's A), `OnUsed` (a ProcessEvent post-handler on the same: native callers, the console), `HandleUse`, `StepUseRequest` (A's manning on the next on-foot tick, `Man(.., byA = true)`: TryToDrive) |
+| The frozen gun (a fix to section 13) | `game/PoseCovers.cpp` (`#if MEVR_GAME_LE3`): the look-at covers are the player's body's, never a mounted gun's (14.2 step 5) |
+| Settings (`[MountedGun]`) | `handsOnHandles` 1; `handleBlendS` 0.25; `handleAxis` x (the grip socket's x axis: the gun's down; `y`, `z`, `none`); `useFromAfar` 0 (1: the game's walk-to-gun, section 8's seat after it); `useReachM` 0.9 |
+| Console | `mevr mountgun use [n]` (the gun's `Used` as A calls it, through the A rule), `enter [n]` (the game's route, never refused: tests), `place [n] [metres]` (refused while the controller's pawn is a gun), `handles on\|off\|auto`, `handleaxis x\|y\|z\|none\|auto`, `afar on\|off\|auto`, `sockets [n]` (each socket's bone, place and axes in the gun's frame, the driver's hands as drawn, how long ago the gun mesh was drawn); `status` has `handles` and `use` blocks |
+| The trace | `mevr mountgun bodytrace` rows grew `lsock/rsock` (the grip sockets as drawn), `lfist/rfist` (each drawn fist's middle), `lweight/rweight`; `tools/gun-body-trace.py` adds `fistToSocketHeldCm`, `fistToHandleHeldCm`, `wristToSocketHeldCm`, `glideTickResidualCm`, `heldTicks` |
+| The checks | `tools/le2-halcyon-run/mounted-gun-body.ps1 -Holder <you> -BehindM 0.9 [-Pitch -45]` (new `-BehindM`; 1.2 as before), `tools/le2-halcyon-run/mounted-gun-use.ps1 -Holder <you> [-FarM 3] [-NearM 0.9]` (new) |
+
+### 14.2 What happens, step by step
+
+1. **Which hand holds which handle** (`StepHands`, after the tick's grips, every tick): manned in first person with the body posed,
+   the hand's `gGripOut.holds[side]` and the handle where this tick's turn puts it (`gGripOut.handleWorld`); on foot, a walk-up
+   hand closed on a grip before the other (`gWalk.walk.Closed()`) and the live socket; between the grab and the seat's first grip
+   step (the adoption) the hand keeps what it had. The handle's axis is the grip socket's `handleAxis` axis in the world
+   (`SocketFrame`: the bone's turn, the socket's relative turn, the mesh's).
+2. **The weight** (`ik::handle_hold::Blend`, `handleBlendS` both ways): 0 to 1 while held, back to 0 after; smoothstep of a linear
+   clock, so no tick moves the hand more than 1.5 x dt / 0.25 s of the way (a 14 cm gap, the grab's reach, at 90 Hz: 0.93 cm a
+   tick); a reversal half way goes back from where it is. **Why a blend, and why the same time both ways:** the grab closes a hand
+   that may be up to `grabRadiusM` (14 cm) off its handle and turned any way; snapping it on would be the one visible jump the
+   section 13 rule forbids. At the release the hands ease back to the controllers while `releaseLeaveS` (0.5 s) counts, so the
+   shut-down finds them already on the controllers: the body's move across the shut-down stays the section 13 one. After the
+   release the last handle place is kept for the ease (the gun stays where it points).
+3. **The hand on the handle** (game/ArmIk, on the on-foot path that poses the gun's driver): after the arm's own goal (the
+   controller's wrist and hand, the fist on the controller's grip), `HandBoneOnAxis` turns the drawn hand onto the handle's axis (the
+   thumb side along it, the least turn) and `WristForFist` puts the fist's middle on the handle; `Mix` takes the arm's goal there by
+   the weight; the arm-length reach scale goes to 1 by the weight (the Mako's held controls are never reach-scaled). The controller a
+   few centimetres off doesn't move the drawn hand: it stays on its handle, the elbow takes the difference (arm IK's stretch limit,
+   1.25 of the arm, still applies).
+4. **The fingers**: the held hand's grip at 1 and its index at least half curled and touching, eased by the weight; the trigger
+   still curls the index further (the left trigger fires).
+5. **The gun follows the hands** (unchanged law, now visible): the swing is section 8's rigid turn (the hands' azimuth about the
+   `Shield` bone is the yaw, their elevation about the `Gun` bone the pitch, both hands averaged). **The drawn gun had not turned at
+   all while manned with the body kept** (section 13's runs: the gun model sat at its centre while the mod logged yaw +20): the
+   player's look-at covers (`game/PoseCovers`, research/76 Phase 1: the player's tree's `SkelControlLookAt`s held at strength 0
+   through `UpdateSkelPose`) took `player::Pawn(controller)`, which is the gun while manned, and froze the gun's own
+   `oSkelControlGun`/`oSkelControlShield`. Measured: the grip sockets (on the `Gun` bone, bone 4) stayed put through a 20 degree
+   swing while held and jumped to the swung place at the shut-down; `mevr mountgun body off` let the gun turn at once. Now the covers
+   take the gun's posed driver (`mounted_gun::BodyPawn()`) when the controller's pawn isn't a BioPawn.
+6. **A on a gun** (`HandleUse`): the game's A is `BioPlayerController.TryUse` -> `ActivateUseModule` -> `SFXVehicle_MountedGun.Used`
+   **from script** (`mevr calltrace`: a CallFunction, so the ProcessEvent post-handler alone never saw it; section 12's "event Used <-
+   native code" was the grab's own `grabRoute = use` call). Both hooks decide once per call (50 ms per gun). `gg::DecideUse`: the
+   mod's own calls, a desktop or held view, `useFromAfar 1`, the walk-up off (`grabToMan`, `firstPerson`, `grips`), a manned gun or
+   one without grip sockets keep the game's route. Otherwise the walk `Used` just started (custom action 13,
+   `SFXCustomAction_EnterMountedGun`) is ended before any tick (`BioPawn.TerminateCurrentCustomAction`; its `StopCustomAction` clears
+   the end notification that would call `TryToDrive`), Shepard not moved; then the nearer grip's flat distance from the eyes against
+   `useReachM`: within it, the next on-foot tick mans the gun the walk-up way (`Man(.., byA)`: the view held where the head is,
+   `TryToDrive`, the body posed, no hand on a grip yet: the hands take the grips when they reach them, the shut-down waits for a
+   first hold); beyond it, the refusal buzz (`ik::body_slots::Refused`: 0.12 s at 0.3 in the right hand) and `mounted gun: A from N m:
+   walk up to it`. Kismet-possessed guns (`SeqAct_Possess`) never pass through `Used`: untouched.
+
+### 14.3 Measured on the fake headset (2026-11-25, the Rannoch N7 tower gun)
+
+**The handle's axis.** `mevr mountgun sockets` on the tower gun: `Socket_LHand`/`Socket_RHand` on the `Gun` bone at (-33.0, -/+10.8,
++9.5) units in the gun's aim frame about the `Gun` pivot; the socket's x axis is the gun's down, y its back, z its right. The game's
+gunner (entered with `mevr mountgun enter`, the body off) holds the right grip with the fingers forward and the thumb side up
+(+0.07 -0.02 +1.00 in the gun's frame): upright handles, so `handleAxis = x`. Looking down at the gun (snapshot
+`2026-11-25_15-24-46-604`, crops of it and of `15-25-00-679`): the two handles are the lower ends of the arms that hang from the
+back of the gun, and the fists close round them, thumbs up. With `z` the hands sit across the handles.
+
+**The fixture's reach.** `mounted-gun-body.ps1` as before (`-BehindM 1.2`) puts the grips 0.95 m ahead of the eyes: further than
+Shepard's stretched arm (1.25 x 55 cm from the shoulder); with the hands on the handles the left wrist stopped 7.6 cm short ("out of
+reach" in arm IK's log). A player would step closer: the measures below are at `-BehindM 0.9` (the grips 0.6-0.7 m ahead).
+
+| Check | Result (runs hd level head, he head pitched -45; hold-h4x) |
+|---|---|
+| Drawn fists to the drawn grip sockets while held | median **0.0 cm**, p95 0.41-0.46, max 0.70 (left and right; 1366-1399 ticks each), through the swing and with the controllers 4-5 cm off the handles (hold-h4x: median 0.0, p95 0.01, max 0.50) |
+| Drawn fists to the handles computed for this tick | 0.0 cm (the writer's goal reached exactly) |
+| Drawn wrists to the handles | 5.5 / 4.5 cm (left/right, median): the wrist behind a fist on the handle (section 13: 18.5 / 9.8) |
+| The body across the grab (one tick, less the eyes) | **0.04-0.05 cm**; across the shut-down 0.15-0.21 cm (section 13: 0.02-0.08, 1.03-1.06) |
+| The glide on and off (every tick with a weight between 0 and 1) | median 0.43-0.45 cm, p95 0.79-0.92 cm a tick; the one larger value (7.6 cm, right wrist) is the rifle hidden at DriverEnter, section 13.4's known 7.7 cm |
+| The eyes | 0.0 cm across the grab and the shut-down; the walk-up's check 0.0 cm at 0.5 s and 2 s |
+| The 'Driving' blend while manned | 0.00 in every tick |
+| The gun turning | the sockets follow the swing while held (they stood still before the PoseCovers fix: hold-h1/h2off/h3); snapshot `2026-11-25_15-35-44-690` (manned, firing, head down: the gun swung, both fists on the handles) |
+| A from afar, the console's `use` (2.3 m to the grips) | `mounted gun: A from 2.3 m: walk up to it ... (custom action 13) ended as it started`; Shepard at the same place before and after (8683 10907 1743), game mode 0 (gun-use-u1, u2) |
+| A from afar, the replay's A button (1.0 m: placed 1.6 m behind the gun) | the same refusal through the script route; not moved, mode 0. From 2.0 m behind the game's use selection didn't offer the gun (nothing called) |
+| A within reach (0.26-0.27 m: placed 0.9 m behind), both routes | `A within 0.90 m ...: manned where the player stands, the walk-up's way (the game's walk, custom action 13, ended as it started)`, `manned through its TryToDrive`, mode 1 0.00 s after; the eyes 0.0 cm at 0.5 s and 2 s; then the hands reached the grips and closed on them (fists 0.0 cm median, max 0.5-0.6) and the let-go shut it down (gun-use-u2) |
+| `mevr mountgun afar on` (`useFromAfar = 1`), the replay's A from 1.0 m | `A on ...: the game's own route ([MountedGun] useFromAfar 1)`, manned 0.81 s later through the enter action, section 8's seat with the body kept |
+
+### 14.4 For the owner, and what is not verified
+
+- **`useReachM` 0.9 m** (flat, the eyes to the nearer grip): a comfortable reach with a small lean, plus the grab's 14 cm. The
+  walk-up fixture's old place (grips 0.95-1.0 m ahead) is just beyond it, so A there is refused while both grips can still be
+  grabbed (the grab is by the hands, not by this distance). 1.0 would admit it.
+- **`handleAxis = x`** is read from the tower gun's sockets and its authored gunner; the Rannoch shuttle gun and the Geth chase gun
+  share the bones and sockets (section 8.2 step 3) but their axes were not looked at.
+- **The ease** (`handleBlendS` 0.25 s both ways) is a choice: a shorter one is snappier, a longer one floats. The Mako's controls
+  snap (their grab is at the handle); here the grab can be 14 cm off.
+- **A beyond the game's own use range** does nothing (the game offers nothing to use); within it and beyond `useReachM` the refusal
+  is a buzz and a log line only: no on-screen hint yet.
+- Not run: the moving guns with the hands (their hands follow the same code), a hand let go by tracking loss (the 0.5 s grace keeps
+  it on the handle), the headset.
 
 ## 11. Not done, and how to check
 
@@ -508,7 +625,7 @@ left 6 s, the left trigger 3 s, let go 8 s, stand 7 s; `mevr mountgun bodytrace 
   barrel-from-the-grips rule (section 8.2 step 4) came after that ride: not yet seen on the Geth gun.
 - The other static guns (research/90's table); the AI's use of a gun the player left.
 - The headset: the ring's place and the prototype's feel (notes/headset-checklist.md).
-- Hands on the grips: done by section 13 (the body never leaves); A's enter animation and the moving guns' bodies are section 13.5's.
+- Hands on the grips: done by section 13 (the body never leaves) and section 14 (the fists on the handles, A never walks Shepard); the moving guns' bodies and hands are still section 13.5's.
 - The walk-up grab (section 12) in the headset; a refused grab, a recenter while manned by a grab.
 - The banking base: the seat and the grips are kept in the gun's yaw frame about its pivot; a shuttle's pitch and roll move the
   drawn grips a little off the computed ones (section 8.5).

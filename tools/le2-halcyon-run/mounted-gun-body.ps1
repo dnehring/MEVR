@@ -11,13 +11,16 @@
 #   tools\le2-halcyon-run\mounted-gun-body.ps1 -Holder <you> [-Gun 1] [-Pitch -35] [-Tag a]
 #
 # -Gun: `mevr mountgun list`'s number of the gun (the tower gun 1 in BioD_GthN7a_310Turret). -Pitch: the replayed head pitched
-# (+ up; -35 shows the body and the hands on the grips). -NoFace: Shepard isn't turned to the gun's facing first.
+# (+ up; -35 shows the body and the hands on the grips). -NoFace: Shepard isn't turned to the gun's facing first. -BehindM: where
+# Shepard stands behind the gun (1.2: the grips 0.95 m ahead of the eyes, past a standing arm's reach, so the replayed hands are
+# further than the drawn arms reach; 0.9: the grips about 0.7 m ahead, research/le3-mounted-guns.md section 14).
 param(
     [Parameter(Mandatory)][string]$Holder,
     [int]$Gun = 1,
     [double]$Pitch = 0,
     [string]$Tag = 'a',
-    [switch]$NoFace
+    [switch]$NoFace,
+    [double]$BehindM = 1.2
 )
 $ErrorActionPreference = 'Stop'
 $W = (Resolve-Path "$PSScriptRoot\..\..").Path
@@ -57,7 +60,7 @@ $list = Ask 'mevr mountgun list'
 $yaw = $null
 foreach ($line in ($list -split "`n")) { if ($line -match "^\[$Gun\] .* yaw (-?\d+);") { $yaw = [int]$Matches[1] } }
 if ($null -eq $yaw) { throw "no gun $Gun in mevr mountgun list (see $out\console.txt)" }
-Ask "mevr mountgun place $Gun" | Out-Null  # 1.2 m behind the gun on its platform, as mounted-gun.ps1 put him
+Ask "mevr mountgun place $Gun $BehindM" | Out-Null  # behind the gun on its platform (1.2 m: as mounted-gun.ps1 put him)
 Start-Sleep -Seconds 2
 if (-not $NoFace) { Ask "set SFXPlayerController Rotation (Pitch=0,Yaw=$yaw,Roll=0)" | Out-Null }
 $stand = Join-Path $out 'stand.mevrrec'

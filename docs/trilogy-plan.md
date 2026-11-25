@@ -793,8 +793,8 @@ These unblock the most: almost every other entry gets smaller once they land.
   (2026-11-17); ME3's default, DEF2 (2026-11-17).
 
 #### T35 Vehicles: the Mako, the Hammerhead, the Atlas [G44]
-- **State:** LE1 done · LE2 later · LE3 mounted guns built (first person, the grips, the body kept; fake headset), the Atlas later
-- **Lives in:** `game/Mako*`, `game/Cockpit*`, `core/vr/MakoControls`, `core/vr/CockpitPanel`; ME3's mounted guns `game/MountedGun`, `core/vr/GunGrips`, `core/vr/GunSeat`.
+- **State:** LE1 done · LE2 later · LE3 mounted guns built (first person, the grips, the body kept, the hands on the handles, A never walks; fake headset), the Atlas later
+- **Lives in:** `game/Mako*`, `game/Cockpit*`, `core/vr/MakoControls`, `core/vr/CockpitPanel`; ME3's mounted guns `game/MountedGun`, `core/vr/GunGrips`, `core/vr/GunSeat`; the held-handle mechanism `core/ik/HandleHold` (shared with the Mako).
 - **Why later:** the owner put the Hammerhead in a pass of its own after ME2's first release (rule 13): the Mako's
   control geometry and panel code, not its physics writes. ME3 has no player vehicle; its Atlas and mounted guns need a
   safe fallback so they can't enter Shepard's input path, which is part of ME3's campaign pass (T52).
@@ -850,6 +850,18 @@ These unblock the most: almost every other entry gets smaller once they land.
   the fake headset at the Rannoch N7 tower gun (`mounted-gun-body.ps1`): bones 0.02-0.08 cm across the grab and 1.0 cm across the
   shut-down (less the eyes' motion), the 'Driving' weight 0 all the while, the arms on the grips in the eye images. **Left:** A from
   afar still plays the game's enter animation (section 13.5), the moving guns with the body, the headset.
+- **The owner's answers, built, on by default** (lane T35HANDS, 2026-11-25; research/le3-mounted-guns.md section 14;
+  `core/ik/HandleHold` shared with ME1's Mako controls and `fistOnGrip`, `core/vr/GunGrips` `DecideUse`, unit-tested; `[MountedGun]
+  handsOnHandles`, `handleBlendS`, `handleAxis`, `useFromAfar`, `useReachM`): a hand on a grip is drawn closed on it as on the Mako's
+  controls (the fist's middle on the handle, the hand onto the grip socket's axis, the fingers closed), eased on and off over 0.25 s,
+  wherever the controller is; the drawn gun now turns with the hands (the player's look-at covers had frozen the gun's own look-at
+  controls while manned: `game/PoseCovers` takes the gun's driver). The game's A never walks Shepard: its `Used` (from script,
+  `ActivateUseModule`) has the walk it starts ended at once, then within 0.9 m of the grips the gun is manned where he stands
+  (`TryToDrive`, the walk-up's way), further the refusal buzz; `useFromAfar = 1` keeps the old walk. The rifle hidden while manned
+  and the one thump at the shut-down: the owner's yes. Seen on the fake headset at the Rannoch N7 tower gun: the drawn fists 0.0 cm
+  (median, p95 0.4, max 0.7) from the drawn grips through the swing, the body 0.04-0.05 cm across the grab, the glide under 1 cm a
+  tick, the eyes 0.0 cm; A from 1.0 and 2.3 m refused with Shepard unmoved, A within reach manned in place. **Left:** the moving
+  guns' hands and bodies, the headset.
 
 #### T36 The game's pause without window focus [G45]
 - **State:** LE1 done · LE2 check first · LE3 check first

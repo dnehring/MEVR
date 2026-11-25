@@ -987,12 +987,18 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
 ### ME3's mounted guns (lane T35, 2026-11-25; research/le3-mounted-guns.md)
+- [ ] The hands on the handles and A (on by default, lane T35HANDS; research/le3-mounted-guns.md section 14): at the Rannoch N7
+      tower gun walk up and grip both handles: your hands glide onto the handles in a quarter second and close round them, thumbs
+      up (is that the handle's real shape, `[MountedGun] handleAxis = x`, or should it be `z`?); swing the gun: it turns with your
+      hands and they stay on the handles even with the controllers a little off; let go: they glide back to your controllers. Is the
+      glide (`handleBlendS` 0.25) right? Then press A standing within arm's reach: the gun is yours where you stand, no walk; from two
+      steps back: a buzz, nothing moves (is 0.9 m, `useReachM`, the right reach? does the refusal need a visible hint?).
 - [ ] The body never leaves (on by default, lane T35BODY; research/le3-mounted-guns.md section 13): at the Rannoch N7 tower gun
       (`mounted-gun.ps1 -Gun static -NoEnter`) walk up and grip both handles: your arms stay on the grips, look down: your body
       is where it was, nothing jumps or plays an animation as the gun becomes yours; swing and fire; let go of both: one thump, the
       turret shuts down, you are on foot where you stand, no animation, the view never moves. Does the right hand's rifle vanishing
-      while manned (the game hides it) feel wrong? Is the thump the right cue? Then with A from a few metres (section 13.5): the
-      game's walk to the gun still plays first: acceptable, or should A man it where you stand?
+      while manned (the game hides it) feel wrong? (The owner answered 2026-11-25: the rifle hidden is fine, the thump is the cue,
+      A never walks: section 14.)
 - [ ] Walk up and grip (on by default, lane T35GRIP; research/le3-mounted-guns.md section 12): at the Rannoch N7 tower gun
       (`mounted-gun.ps1 -Gun static -NoEnter`: Shepard on foot behind it) walk to the gun, a tick as each hand reaches a grip,
       squeeze both: the gun is yours at once and the view does not move at all (no fade, no jump, no seat), swing and fire it;

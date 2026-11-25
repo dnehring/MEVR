@@ -4,6 +4,9 @@
 #include "core/Log.hpp"
 #include "engine/BonePose.hpp"
 #include "game/Player.hpp"
+#if defined(MEVR_GAME_LE3)
+#include "game/MountedGun.hpp"
+#endif
 #include "ue3/Handles.hpp"
 #include "ue3/Runtime.hpp"
 
@@ -228,7 +231,13 @@ std::string StatsText(bp::CoverOwner owner, Part const& part) {
 void Tick(bool firstPerson, bool stepsWanted) {
     if (!ue3::runtime::Up()) return;
     ue3::Object* const controller = player::Controller();
-    ue3::Object* const pawn = controller != nullptr ? player::Pawn(controller) : nullptr;
+    ue3::Object* pawn = controller != nullptr ? player::Pawn(controller) : nullptr;
+#if defined(MEVR_GAME_LE3)
+    // A manned mounted gun (research/le3-mounted-guns.md section 14.2): the controller's pawn is the gun, whose own look-at controls
+    // (oSkelControlGun, oSkelControlShield) are what turn its model; covering them as "the player's look-at chain" froze the drawn
+    // gun at its centre while the grips swung it. The covers are the player's body's: the gun's driver while it is posed, else none.
+    if (pawn != nullptr && !player::IsBioPawn(pawn)) pawn = mounted_gun::BodyPawn();
+#endif
     ue3::Object* const mesh = pawn != nullptr && ue3::runtime::IsAlive(pawn) ? player::Mesh(pawn) : nullptr;
     ue3::Object* tree = mesh != nullptr ? gAnimations.Read<ue3::Object*>(mesh).value_or(nullptr) : nullptr;
     if (tree != nullptr && !ue3::IsA(tree, gAnimTree)) tree = nullptr;

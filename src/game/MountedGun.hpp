@@ -40,6 +40,10 @@
 //   for a gun entered with A and the script-possessed moving guns.
 // - The body never leaves (section 13, [MountedGun] body): BodyPawn() above; with body = 0 the old rule hides Shepard
 //   ([MountedGun] hideBody) and the let-go leaves through DriverLeave(false).
+// - The owner's answers (section 14): a hand on a grip is drawn closed on it as on the Mako's controls (HeldHandle below,
+//   core/ik/HandleHold; [MountedGun] handsOnHandles, handleBlendS, handleAxis); the game's A (Used, from script or native) never
+//   walks Shepard in VR on foot: its walk ended at once, the gun manned where he stands within useReachM of the grips (TryToDrive),
+//   else the refusal buzz ([MountedGun] useFromAfar 1: the game's walk).
 // - The vignette for a moving base, OFF by default ([MountedGun] vignette = 0, research/90 question 3): the gun's speed and
 //   yaw rate from its positions (core/vr/GunSeat VelocityFrom, core/vr/Comfort VehicleMotion); game/comfort reads Motion().
 // ME3 only: the class exists there alone, so the module and its callers are inside MEVR_GAME_LE3 (ME1's compiled code is
@@ -95,8 +99,8 @@ bool ShotRotation(ue3::Rotator const& game, ue3::Rotator& out);
 // For game/hand_aim's AimRay(): the controller's ray in tracking space while it aims the gun.
 std::optional<vr::aim_ray::Ray> AimRay();
 
-// `mevr mountgun [status | list | near | grab on|off|auto | place [n] | enter [n] | drive [n] | exit | stream <package> [off] | aim <yawDeg> <pitchDeg> | aim off |
-// fire <seconds> | hand on|off|auto | vignette on|off|auto | fp on|off|auto | grips on|off|auto | seat | swing <yawDeg> <pitchDeg> | bones]` (ME3's console; research/le3-mounted-guns.md "Reaching a gun").
+// `mevr mountgun [status | list | near | grab on|off|auto | place [n] [metres] | enter [n] | drive [n] | exit | stream <package> [off] | aim <yawDeg> <pitchDeg> | aim off |
+// fire <seconds> | hand on|off|auto | vignette on|off|auto | fp on|off|auto | grips on|off|auto | seat | swing <yawDeg> <pitchDeg> | bones | use [n] | handles|afar on|off|auto | handleaxis x|y|z|none|auto | sockets [n]]` (ME3's console; research/le3-mounted-guns.md "Reaching a gun").
 std::string Command(std::string const& rest);
 std::string StatusJson();
 void LogStats();

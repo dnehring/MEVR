@@ -116,6 +116,9 @@ ue3::FunctionRef gSetBase{"Engine.Actor.SetBase", ue3::kEveryGame};
 ue3::FunctionRef gPlaceExitingDriver{"SFXGame.SFXVehicle_MountedGun.PlaceExitingDriver", ue3::kEveryGame};
 ue3::FunctionRef gTerminateCustomAction{"SFXGame.BioPawn.TerminateCurrentCustomAction", ue3::kEveryGame};
 ue3::FieldRef gCurrentCustomAction{"SFXGame.BioPawn", "CurrentCustomAction", ue3::kEveryGame};
+// `mevr mountgun sockets`: whether the gun's mesh is drawn (its skeleton is only posed while it is).
+ue3::FieldRef gMeshLastRender{"Engine.PrimitiveComponent", "LastRenderTime", ue3::kEveryGame};
+ue3::FieldRef gWorldTime{"Engine.WorldInfo", "TimeSeconds", ue3::kEveryGame};
 
 struct Settings {
     bool handAim = false;      // [MountedGun] handAim: the prototype (research/90 question 1, not chosen yet)
@@ -154,7 +157,7 @@ struct Settings {
     // in VR on foot; within useReachM (flat, the eyes to the nearer grip) it mans the gun where he stands, further it is refused.
     bool handsOnHandles = true;  // [MountedGun] handsOnHandles
     float handleBlendS = 0.25f;  // [MountedGun] handleBlendS
-    int handleAxis = 2;          // [MountedGun] handleAxis: the grip socket's z (measured on the tower gun, section 14.3); -1 none
+    int handleAxis = 0;          // [MountedGun] handleAxis: the grip socket's x, the gun's down: upright handles held as the game's gunner does, thumb up (section 14.3); -1 none
     bool useFromAfar = false;    // [MountedGun] useFromAfar: 1 the game's old walk-to-gun
     float useReachM = 0.9f;      // [MountedGun] useReachM
 };
@@ -579,6 +582,7 @@ std::optional<gg::Vec> SocketWorld(ue3::Object* mesh, char const* name) {
 struct SocketPose {
     gg::Vec at;
     ik::Quat rotation;
+    int bone = -1;
 };
 std::optional<SocketPose> SocketFrame(ue3::Object* mesh, char const* name) {
     if (mesh == nullptr) return std::nullopt;
@@ -594,7 +598,7 @@ std::optional<SocketPose> SocketFrame(ue3::Object* mesh, char const* name) {
         auto const meshTurn = ik::RotationOf(toWorld, 0.05);
         if (!meshTurn) return std::nullopt;
         ik::Vec3 const world = ik::TransformPoint(toWorld, b.translation + ik::Rotate(b.rotation, socket.socket.relative.translation));
-        return SocketPose{{world.x, world.y, world.z}, ik::Normalize(*meshTurn * b.rotation * socket.socket.relative.rotation)};
+        return SocketPose{{world.x, world.y, world.z}, ik::Normalize(*meshTurn * b.rotation * socket.socket.relative.rotation), bone};
     }
     return std::nullopt;
 }
@@ -1949,11 +1953,32 @@ struct UseCounts {
     double lastM = -1.0;
 } gUseCounts;
 
+void HandleUse(ue3::Object* context, ue3::Object* user);
+
+// The game's A: BioPlayerController.TryUse -> ActivateUseModule calls Used from script (a CallFunction; measured with mevr calltrace,
+// section 14.3), the player's pawn the user.
+void OnUsedScript(ue3::Object* context, ue3::Function* /*function*/, void* /*result*/) {
+    if (!IsGun(context)) return;
+    ue3::Object* const controller = player::Controller();
+    HandleUse(context, controller != nullptr ? player::Pawn(controller) : nullptr);
+}
+// Used from native code (ProcessEvent: the console's `mevr mountgun use`/`enter`, the grab's grabRoute = use).
 void OnUsed(ue3::Object* context, ue3::Function* /*function*/, void* parms, void* /*result*/) {
     if (!IsGun(context) || parms == nullptr) return;
-    ue3::Object* const user = gUsedUser.Read<ue3::Object*>(parms).value_or(nullptr);
+    HandleUse(context, gUsedUser.Read<ue3::Object*>(parms).value_or(nullptr));
+}
+
+ue3::Object const* gUseHandledGun = nullptr;
+ULONGLONG gUseHandledMs = 0;
+
+void HandleUse(ue3::Object* context, ue3::Object* user) {
     ue3::Object* const controller = player::Controller();
     if (user == nullptr || controller == nullptr || user != player::Pawn(controller)) return;  // an AI's or another's use: the game's
+    // One call seen by both hooks (a ProcessEvent of a script function can also pass the CallFunction hook): decided once.
+    ULONGLONG const nowMs = GetTickCount64();
+    if (context == gUseHandledGun && nowMs - gUseHandledMs < 50) return;
+    gUseHandledGun = context;
+    gUseHandledMs = nowMs;
     auto const mode = head_tracking::GameMode();
     std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
     vr::controllers::State const controllers = vr::controllers::Latest();
@@ -2056,7 +2081,8 @@ bool TryStartup() {
             engine::call_function::AddPostHandler(place, &OnPlaceExitingDriver);  // the exit animation ended with the body kept
         }
         if (ue3::Function* const used = gUsed.Get()) {
-            engine::process_event::AddPostHandler(used, &OnUsed);  // A never walks Shepard in VR on foot (section 14)
+            engine::process_event::AddPostHandler(used, &OnUsed);         // A never walks Shepard in VR on foot (section 14): native callers
+            engine::call_function::AddPostHandler(used, &OnUsedScript);   // ...and the game's own A (ActivateUseModule, script)
         }
         if (ue3::Function* const update = gUpdateCamera.Get()) {
             engine::process_event::AddPostHandler(update, &OnUpdateCamera);  // the view at the gun (inert unless seated in first person)
@@ -2587,6 +2613,9 @@ std::string Place(ue3::Object* gun, double metres = 1.2) {
     if (pawn == nullptr || setLocation == nullptr || !at || !rot) {
         return "mevr mountgun place: no pawn, gun place or Actor.SetLocation";
     }
+    if (IsGun(pawn)) {
+        return "mevr mountgun place: the controller's pawn is a gun (manned, or its exit not over yet): nothing moved";  // it moved the gun once
+    }
     // 1.2 m (or `metres`) behind the gun (its facing is where it points) and half a metre up: Shepard lands on its platform.
     engine::UnrealVector const back = engine::ToBasis(engine::UnrealRotation{0, rot->yaw, 0}).forward;
     double const units = std::clamp(metres, 0.3, 20.0) * engine::kUnitsPerMeter;
@@ -2810,16 +2839,44 @@ std::string Command(std::string const& rest) {
         if (mesh == nullptr || !gunRot || !pivotAt) return "mevr mountgun sockets: no gun mesh or pivot";
         auto const [aimYaw, aimPitch] = GameAim(gun, *pivotAt, gunRot->yaw * kDegPerUnit);
         std::string text = std::format("mevr mountgun sockets: {} (the aim yaw {:.1f} pitch {:.1f}, pivot {})", ue3::runtime::FullName(gun), aimYaw, aimPitch, pivotName);
+        {
+            ue3::Object* const info = gWorldInfo.Read<ue3::Object*>(gun).value_or(nullptr);
+            float const now = info != nullptr ? gWorldTime.Read<float>(info).value_or(-1.0f) : -1.0f;
+            float const drawn = gMeshLastRender.Read<float>(mesh).value_or(-1.0f);
+            text += std::format("; the gun mesh last drawn {:.2f} s ago (world time {:.1f})", now - drawn, now);
+        }
         for (char const* name : {"Socket_LHand", "Socket_RHand", "Socket_Synch", "Socket_Gun"}) {
             auto const f = SocketFrame(mesh, name);
             if (!f) continue;
             gg::Vec const local = gg::ToLocal(*pivotAt, aimYaw, aimPitch, f->at);
-            text += std::format("\n  {}: world {:.1f} {:.1f} {:.1f}, in the gun's frame {:+.1f} {:+.1f} {:+.1f}", name, f->at.x, f->at.y, f->at.z, local.x, local.y, local.z);
+            text += std::format("\n  {} (bone {}): world {:.1f} {:.1f} {:.1f}, in the gun's frame {:+.1f} {:+.1f} {:+.1f}", name, f->bone, f->at.x, f->at.y, f->at.z, local.x, local.y, local.z);
             ik::Vec3 const unit[3] = {{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
             for (int a = 0; a < 3; ++a) {
                 ik::Vec3 const w = ik::Rotate(f->rotation, unit[a]);
                 gg::Vec const l = gg::ToLocal({0.0, 0.0, 0.0}, aimYaw, aimPitch, {w.x, w.y, w.z});
                 text += std::format("; {} ({:+.2f} {:+.2f} {:+.2f})", "xyz"[a], l.x, l.y, l.z);
+            }
+        }
+        // The driver's hands as drawn now (the game's authored grip when he entered with A and the body isn't posed): where the
+        // fingers point (the wrist to the middle knuckle) and the thumb side (the pinky's knuckle to the index's), in the gun's frame.
+        ue3::Object* const driver = gDriver.Read<ue3::Object*>(gun).value_or(nullptr);
+        ue3::Object* const body = driver != nullptr ? player::Mesh(driver) : nullptr;
+        if (auto const skeleton = body != nullptr ? engine::skeleton::ReadRefSkeleton(body) : std::nullopt) {
+            for (int side : {0, 1}) {
+                std::string const p = side == 0 ? "left" : "right";
+                auto const wrist = BoneWorld(body, BoneNamed(*skeleton, {(p + "wrist").c_str()}));
+                auto const middle = BoneWorld(body, BoneNamed(*skeleton, {(p + "middlefinger").c_str()}));
+                auto const index = BoneWorld(body, BoneNamed(*skeleton, {(p + "indexfinger").c_str()}));
+                auto const pinky = BoneWorld(body, BoneNamed(*skeleton, {(p + "pinkfinger").c_str()}));
+                if (!wrist || !middle || !index || !pinky) continue;
+                auto const dir = [&](gg::Vec const& a, gg::Vec const& b) {
+                    gg::Vec const l = gg::ToLocal({0.0, 0.0, 0.0}, aimYaw, aimPitch, {b.x - a.x, b.y - a.y, b.z - a.z});
+                    double const n = std::max(1e-6, std::sqrt(l.x * l.x + l.y * l.y + l.z * l.z));
+                    return std::format("({:+.2f} {:+.2f} {:+.2f})", l.x / n, l.y / n, l.z / n);
+                };
+                gg::Vec const wl = gg::ToLocal(*pivotAt, aimYaw, aimPitch, *wrist);
+                text += std::format("\n  the driver's {} hand: wrist {:+.1f} {:+.1f} {:+.1f}, fingers {}, thumb side {}", p, wl.x, wl.y, wl.z,
+                    dir(*wrist, *middle), dir(*pinky, *index));
             }
         }
         return text;
