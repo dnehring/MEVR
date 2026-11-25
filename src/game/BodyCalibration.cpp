@@ -4,6 +4,7 @@
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
 #include "core/vr/CalibrationFile.hpp"
+#include "core/vr/Controllers.hpp"
 #include "core/vr/TestRequest.hpp"
 
 #include "engine/GameAdapter.hpp"
@@ -282,7 +283,9 @@ cal::PlayPosition Position() {
 }
 
 std::optional<cal::Stance> StanceFor(int weaponType) {
-    if (!Usable() || weaponType < 0 || weaponType > 3) {
+    // The gun stances are the right grip's (research/25). With the gun in the left hand (research/89) the runtime's aim pose
+    // stands in for them, as it does for an uncalibrated controller.
+    if (!Usable() || weaponType < 0 || weaponType > 3 || vr::controllers::Latest().gunInLeft) {
         return std::nullopt;
     }
     if (weaponType == 0) {
@@ -299,7 +302,7 @@ bool StanceBorrowed(int weaponType) {
 }
 
 std::optional<cal::Stance> TwoHanded() {
-    if (!Usable() || !gValues.rifle || !gValues.rifle->hasLeft) {
+    if (!Usable() || !gValues.rifle || !gValues.rifle->hasLeft || vr::controllers::Latest().gunInLeft) {
         return std::nullopt;
     }
     return gValues.rifle;

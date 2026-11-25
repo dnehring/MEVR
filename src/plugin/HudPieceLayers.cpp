@@ -6,6 +6,7 @@
 
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
+#include "core/vr/Handedness.hpp"
 #include "core/vr/Controllers.hpp"
 #include "core/vr/InteractLabel.hpp"
 #include "plugin/Renderer.hpp"
@@ -218,7 +219,7 @@ Plan Decide(Frame const& frame, std::uint64_t nowMs, hud_panel::Masks& masks) {
     plan.wrist.cropByHand = hud.wristCrop.Valid();
     plan.wrist.widthM = hud.wristWidthM;
     if (plan.wrist.leftTracked) {
-        plan.wrist.position = hp::WristPoint(controllers.left.grip, hud.wristOffset);
+        plan.wrist.position = hp::WristPoint(controllers.left.grip, vr::handedness::OtherHandOffset(hud.wristOffset, controllers.gunInLeft));
     }
     plan.gun.wanted = allowed && hud.gunStatus && pieces.gunVisible && !GunRefused();
     plan.gun.px = hp::ToPixels(hp::GunCrop(hud, frame.panelWidth, frame.panelHeight, frame.layout), frame.panelWidth,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "core/ik/Ik.hpp"
 #include "core/vr/Floor.hpp"
 #include "game/GamepadMapping.hpp"
 
@@ -101,6 +102,13 @@ bool SeatedWeaponWheel();
 // The measuring loop's draw (`mevr weapon <pistol|shotgun|assault|sniper>` through tools/console.ps1, game/ConsoleRequest):
 // the holsters' own draw of a carried weapon, no grab, no haptics. Returns what happened, for the console's result.
 std::string DrawByName(std::string_view name);
+// For game/GunHand (research/89): the slots were live this tick (on foot, VR, tracked controllers, the game read); a weapon is in
+// the gun hand; the slot whose sphere holds `grip` (a controller's grip, tracking space as the slots are) and carries its weapon,
+// nearest first (-1: none); a slot's name for logs.
+bool SlotsLive();
+bool WeaponInHand();
+int FreeHandSlot(ik::Vec3 const& grip);
+std::string SlotName(int slot);
 // For the test loop's mod status: a JSON object.
 std::string StatusJson();
 void LogStats();

@@ -396,8 +396,10 @@ void Tick(double deltaSeconds, Link const& link) {
         double const upm = frame->unitsPerMeter;
         engine::Basis const head = engine::OrientationToWorld(*frame, frame->head.orientation);
         engine::UnrealVector const eyes = engine::ToWorld(*frame, frame->head.position);
-        engine::UnrealVector const ear{eyes.x - head.right.x * s.earSideM * upm - head.up.x * s.earDownM * upm,
-            eyes.y - head.right.y * s.earSideM * upm - head.up.y * s.earDownM * upm, eyes.z - head.right.z * s.earSideM * upm - head.up.z * s.earDownM * upm};
+        // The gun in the left hand (research/89): the free hand is the right one, so the radio is at the right ear.
+        auto const side = c.gunInLeft ? -s.earSideM : s.earSideM;
+        engine::UnrealVector const ear{eyes.x - head.right.x * side * upm - head.up.x * s.earDownM * upm,
+            eyes.y - head.right.y * side * upm - head.up.y * s.earDownM * upm, eyes.z - head.right.z * side * upm - head.up.z * s.earDownM * upm};
         engine::UnrealVector const hand = engine::ToWorld(*frame, c.left.grip.position);
         double const dx = hand.x - ear.x, dy = hand.y - ear.y, dz = hand.z - ear.z;
         gHandToEarM = static_cast<float>(std::sqrt(dx * dx + dy * dy + dz * dz) / upm);

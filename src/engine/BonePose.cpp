@@ -5,6 +5,7 @@
 #include "core/Log.hpp"
 #include "core/WriteJournal.hpp"
 #include "core/vr/CombatStance.hpp"
+#include "core/ik/HandMirror.hpp"
 #include "core/ik/PoseGraft.hpp"
 #include "core/ik/Stepping.hpp"
 #include "core/ik/TwoHand.hpp"
@@ -148,6 +149,10 @@ ULONGLONG gSceneProgressMs = 0;
 Mesh const* gFingersMesh = nullptr;
 FingersSample gFingers;
 ULONGLONG gFingersTimeMs = 0;
+// The gun in the left hand: the right hand bone the gun hangs on as written (MirroredGunHand), under gSampleLock.
+Mesh const* gMirrorMesh = nullptr;
+ik::Transform gMirrorHand;
+ULONGLONG gMirrorTimeMs = 0;
 // The gun kick each call left in the pose (WrittenGunKicks). tKick is this call's, set by Write once it wrote (the hook's thread).
 KickSamples gKicks;
 thread_local KickSample tKick;
@@ -400,6 +405,28 @@ std::optional<ik::Transform> StepSince(Request const& request, Mesh const* mesh,
     return step.toNow;
 }
 
+// The gun's bones for the left hand (Request::mirror) as published: in range, the same names, the first hanging on the right
+// hand bone and each other one below an earlier one.
+bool MirrorBonesMatch(Mesh* mesh, Request const& request, int count, int rightHand) {
+    Mirror const& m = request.mirror;
+    if (m.gunCount <= 0 || m.gunCount > kMaxGunBones || rightHand < 0 || rightHand >= count) {
+        return false;
+    }
+    for (int k = 0; k < m.gunCount; ++k) {
+        int const bone = m.gunBones[static_cast<std::size_t>(k)];
+        if (bone < 0 || bone >= count || skeleton::RefBoneKey(mesh, bone) != m.gunKeys[static_cast<std::size_t>(k)]) {
+            return false;
+        }
+        int const parent = request.parents[static_cast<std::size_t>(bone)];
+        bool const hangs = k == 0 ? parent == rightHand
+                                  : std::find(m.gunBones.begin(), m.gunBones.begin() + k, parent) != m.gunBones.begin() + k;
+        if (!hangs) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Copies the request for `self`, or false if there's nothing to write for it.
 bool TakeRequest(Mesh const* self, Request& copy) {
     void const* const owner = OwnerOf(self);
@@ -437,6 +464,7 @@ bool TakeRequest(Mesh const* self, Request& copy) {
         // assist and the calibrated stance's move of the gun never reached the pose (found 2026-10-31, research/43).
         copy.gunShift = gRequest.gunShift;
         copy.gunKick = gRequest.gunKick;  // a new field must be copied here (see gunShift above)
+        copy.mirror = gRequest.mirror;
         copy.fingers = gRequest.fingers;
         copy.legs = gRequest.legs;
         copy.keep.assign(gRequest.keep.begin(), gRequest.keep.end());
@@ -481,8 +509,10 @@ constexpr double kOtherHandEaseS = 0.25;
 // people and the walls together, so a barrel stops at a body or a wall. A left hand the support grip holds on the gun moves by
 // as much as the right (one gun) and its own contact isn't measured; a free left hand stops at the gun too
 // (Contact::otherHand). Where each hand was pushed to is kept for the next call (the side it came from: core/ik/HandContact).
+// `mirrored`: the goals are in role order with the gun in the left hand (Request::mirror), so a role's palm is measured on the
+// other side's hand bones.
 void ApplyContact(Request const& request, std::span<ik::Transform const> pose, bool support, std::array<bool, 2> const& haveGoal,
-    std::array<ik::ArmGoal, 2>& goals, ContactSample& sample, double deltaTime) {
+    std::array<ik::ArmGoal, 2>& goals, ContactSample& sample, double deltaTime, bool mirrored) {
     namespace hc = ik::hand_contact;
     thread_local std::optional<ik::Vec3> tPreviousLeft;
     thread_local std::optional<hc::Held> tPreviousRight;
@@ -492,14 +522,16 @@ void ApplyContact(Request const& request, std::span<ik::Transform const> pose, b
     bool const leftOnGun = support && request.support.hold != 0;
     double const radius = contact.handRadius;
     auto const usable = [&](int side) {
-        return haveGoal[side] && request.arms[side].target == Target::Component && contact.hands[side] && radius > 0.0;
+        int const bodySide = mirrored ? 1 - side : side;
+        return haveGoal[side] && request.arms[bodySide].target == Target::Component && contact.hands[bodySide] && radius > 0.0;
     };
     // The palm, not the wrist joint: halfway to the middle finger's knuckle as the animation holds the hand, turned with the
     // goal's rotation (the fingers module's bones; without them the wrist itself).
     auto const palmOf = [&](int side) {
         ik::Vec3 palm;
-        int const handBone = request.arms[side].chain.hand;
-        int const knuckle = request.fingers.hands[side].bones.fingers[2].joints[0];
+        int const bodySide = mirrored ? 1 - side : side;
+        int const handBone = request.arms[bodySide].chain.hand;
+        int const knuckle = request.fingers.hands[bodySide].bones.fingers[2].joints[0];
         if (goals[side].hasRotation && handBone >= 0 && knuckle >= 0 && static_cast<std::size_t>(handBone) < pose.size() &&
             static_cast<std::size_t>(knuckle) < pose.size()) {
             ik::Transform const& h = pose[static_cast<std::size_t>(handBone)];
@@ -518,7 +550,7 @@ void ApplyContact(Request const& request, std::span<ik::Transform const> pose, b
     // The gun on the right hand's final goal (the support grip, the sight shift and the kick in it).
     std::optional<hc::Gun> gun;
     if (contact.gun && haveGoal[1] && goals[1].hasRotation && request.arms[1].target == Target::Component) {
-        int const handBone = request.arms[1].chain.hand;
+        int const handBone = request.arms[1].chain.hand;  // the right hand bone the gun hangs on (its scale), mirrored or not
         double const handScale = handBone >= 0 && static_cast<std::size_t>(handBone) < pose.size() &&
                                          pose[static_cast<std::size_t>(handBone)].scale > 1e-6
                                      ? pose[static_cast<std::size_t>(handBone)].scale
@@ -974,6 +1006,22 @@ void Write(Mesh* self, float deltaTime) {
         gSceneHandsSampleTimeMs = GetTickCount64();
         ReleaseSRWLockExclusive(&gSampleLock);
     }
+    // The gun in the left hand (research/89, Request::mirror): the gun hand's goal (on Shepard's left arm, with a right hand's
+    // rotation) and the free hand's into role order, for the support grip, the sight assist, the kick and the contact below,
+    // which work as for a right hand; the hands are mirrored back onto Shepard's arms after them. Off: nothing changes.
+    Mirror const& mirror = request.mirror;
+    bool const mirrored = mirror.enabled && haveGoal[0] && goals[0].hasRotation && MirrorBonesMatch(mesh, request, count, rightHand) &&
+        ik::hand_mirror::GunPlane(ik::Transform{}, mirror.barrel, mirror.up, mirror.muzzle).has_value();
+    if (mirror.enabled && !mirrored) {
+        Reject("the gun in the left hand: its bones or its grip don't match (nothing written)");
+        return;
+    }
+    ik::ArmGoal freeOwn;  // the free hand's own goal (Shepard's right arm), before the support grip ties it to the gun
+    if (mirrored) {
+        std::swap(goals[0], goals[1]);
+        std::swap(haveGoal[0], haveGoal[1]);
+        freeOwn = goals[0];
+    }
     bool const support = request.support.enabled && haveGoal[0] && haveGoal[1] && goals[1].hasRotation &&
         request.arms[0].target == Target::Component && request.arms[1].target == Target::Component;
     // The sight alignment assist: the gun (the right hand) moves, and the left hand with it as far as it
@@ -1016,12 +1064,49 @@ void Write(Mesh* self, float deltaTime) {
         ContactSample contactSample;
         contactSample.capsules = static_cast<int>(request.contact.capsules.size());
         contactSample.walls = static_cast<int>(request.contact.walls.size());
-        ApplyContact(request, pose, support, haveGoal, goals, contactSample, deltaTime);
+        ApplyContact(request, pose, support, haveGoal, goals, contactSample, deltaTime, mirrored);
         AcquireSRWLockExclusive(&gSampleLock);
         gContactMesh = self;
         gContact = contactSample;
         gContactTimeMs = GetTickCount64();
         ReleaseSRWLockExclusive(&gSampleLock);
+    }
+    // The gun in the left hand: the hands mirrored in the gun's plane of symmetry (core/ik/HandMirror), back onto Shepard's arms.
+    // The right hand that would hold the gun at the gun hand's goal becomes his LEFT hand there; the gun stays where that right
+    // hand carries it, moved by what the reflection moved the wrist; the support grip's left hand on the foregrip becomes his right
+    // hand on the mirrored foregrip, as far as the grip holds, else his right hand is at its own goal (the contact's push in it).
+    std::optional<ik::Transform> gunHand;  // the right hand bone the gun hangs on (component space, unscaled)
+    if (mirrored) {
+        double const handScale = pose[rightHand].scale > 1e-6 ? pose[rightHand].scale : 1.0;
+        ik::ArmGoal const gun = goals[1];
+        ik::Transform hand{gun.rotation, gun.wrist, handScale};
+        std::optional<ik::hand_mirror::Plane> plane = ik::hand_mirror::GunPlane(hand, mirror.barrel, mirror.up, mirror.muzzle);
+        if (!plane) {
+            Reject("the gun in the left hand: no gun plane (nothing written)");
+            return;
+        }
+        ik::Transform const leftOnGun = ik::hand_mirror::MirrorHand(*plane, hand, mirror.anatomyRight, mirror.anatomyLeft);
+        ik::Vec3 const offset = gun.wrist - leftOnGun.translation;
+        hand.translation = hand.translation + offset;
+        plane->point = plane->point + offset;
+        ik::ArmGoal left = gun;
+        left.rotation = leftOnGun.rotation;
+        left.hasRotation = true;
+        double const blend = support ? std::clamp(std::isfinite(request.support.blend) ? request.support.blend : 0.0, 0.0, 1.0) : 0.0;
+        ik::ArmGoal right = blend > 0.0 ? freeOwn : goals[0];
+        if (blend > 0.0 && haveGoal[0]) {
+            ik::Vec3 const onGun = ik::hand_mirror::ReflectPoint(*plane, goals[0].wrist + offset);
+            right.wrist = freeOwn.wrist + (onGun - freeOwn.wrist) * blend;
+            if (request.support.hasRotation && goals[0].hasRotation) {
+                ik::Quat const held = ik::hand_mirror::MirrorHandRotation(*plane, goals[0].rotation, mirror.anatomyLeft, mirror.anatomyRight);
+                right.rotation = freeOwn.hasRotation ? ik::Slerp(freeOwn.rotation, held, blend) : held;
+                right.hasRotation = true;
+            }
+        }
+        goals[0] = left;
+        goals[1] = right;
+        std::swap(haveGoal[0], haveGoal[1]);
+        gunHand = hand;
     }
     bool rightPosed = false;
     for (int side : {0, 1}) {
@@ -1031,8 +1116,8 @@ void Write(Mesh* self, float deltaTime) {
         }
         ik::ArmGoal const& goal = goals[side];
         ik::ArmResult const result = ik::PoseArm(pose, request.parents, arm.chain, side, body, goal);
-        if (side == 0 && support) {
-            supportSample.leftErrorUnits = ik::Length(pose[leftHand].translation - goal.wrist);
+        if (side == (mirrored ? 1 : 0) && support) {
+            supportSample.leftErrorUnits = ik::Length(pose[arm.chain.hand].translation - goal.wrist);
         }
         torso.stretch[side] = result.stretch;
         AcquireSRWLockExclusive(&gSampleLock);
@@ -1045,9 +1130,28 @@ void Write(Mesh* self, float deltaTime) {
         first = (std::min)(first, arm.chain.upper);
         rightPosed = rightPosed || side == 1;
     }
+    // The gun in the left hand: the gun where the right hand it hangs on would carry it (its bones' places relative to Shepard's
+    // right hand are the animation's: the arm solve carried them rigidly).
+    if (gunHand) {
+        std::array<ik::Transform, kMaxGunBones> relative{};
+        for (int k = 0; k < mirror.gunCount; ++k) {
+            relative[static_cast<std::size_t>(k)] = ik::Relative(pose[mirror.gunBones[static_cast<std::size_t>(k)]], pose[rightHand]);
+        }
+        for (int k = 0; k < mirror.gunCount; ++k) {
+            pose[mirror.gunBones[static_cast<std::size_t>(k)]] = ik::Compose(relative[static_cast<std::size_t>(k)], *gunHand);
+        }
+        first = (std::min)(first, mirror.gunBones[0]);
+    }
     // What this call leaves of the kick in the pose (set as the call's sample once the pose is written, below).
     KickSample kickSample;
-    if (rightPosed && rightHand >= 0 && rightHand < count) {
+    if (gunHand) {
+        kickSample.posed = true;
+        kickSample.hand = gunHand->rotation;
+        if (kick) {
+            kickSample.kicked = true;
+            kickSample.kick = ik::gun_kick::ToWritten(*kick, gunHand->translation);
+        }
+    } else if (rightPosed && rightHand >= 0 && rightHand < count) {
         kickSample.posed = true;
         kickSample.hand = pose[rightHand].rotation;
         if (kick) {
@@ -1210,6 +1314,18 @@ void Write(Mesh* self, float deltaTime) {
             w.pivot = ik::Apply(*step, w.pivot);
             w.translation = ik::Rotate(step->rotation, w.translation);
         }
+    }
+    if (gunHand) {
+        // The right hand bone the gun hangs on as written: scaled like the pose and in this call's frame (MirroredGunHand).
+        ik::Transform written = scale.Active() ? ik::body_scale::Apply(scale, *gunHand) : *gunHand;
+        if (step) {
+            written = ik::Compose(written, *step);
+        }
+        AcquireSRWLockExclusive(&gSampleLock);
+        gMirrorMesh = self;
+        gMirrorHand = written;
+        gMirrorTimeMs = GetTickCount64();
+        ReleaseSRWLockExclusive(&gSampleLock);
     }
     for (int i = first; i < count; ++i) {
         if (std::find(request.keep.begin(), request.keep.end(), i) == request.keep.end()) {
@@ -2298,6 +2414,14 @@ std::optional<ContactSample> LatestContact() {
     ContactSample const sample = gContact;
     ReleaseSRWLockShared(&gSampleLock);
     return fresh ? std::optional<ContactSample>(sample) : std::nullopt;
+}
+
+std::optional<ik::Transform> MirroredGunHand(ue3::Object const* mesh) {
+    AcquireSRWLockShared(&gSampleLock);
+    bool const fresh = mesh != nullptr && gMirrorMesh == mesh && GetTickCount64() - gMirrorTimeMs <= 500;
+    ik::Transform const hand = gMirrorHand;
+    ReleaseSRWLockShared(&gSampleLock);
+    return fresh ? std::optional<ik::Transform>(hand) : std::nullopt;
 }
 
 std::optional<FingersSample> LatestFingers() {

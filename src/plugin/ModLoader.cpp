@@ -39,6 +39,7 @@
 #include "core/vr/AimRay.hpp"
 #include "core/vr/Controllers.hpp"
 #include "core/vr/Floor.hpp"
+#include "core/vr/Handedness.hpp"
 #include "core/vr/HostView.hpp"
 #include "core/vr/HudPieces.hpp"
 #include "core/vr/InteractLabel.hpp"
@@ -193,14 +194,19 @@ bool HostStatusWanted() {
 void HostSetStatus(char const* json) {
     testloop::SetModStatus(json);
 }
+// The mod asks by role (the gun hand is `right`, core/vr/Handedness): with the gun in the left hand the controller is the other.
 void HostHapticPulse(int hand, float seconds, float amplitude) {
-    xr_host::RequestHaptic(hand, seconds, amplitude);
+    xr_host::RequestHaptic(vr::handedness::PhysicalOfRole(hand), seconds, amplitude);
 }
 void HostHapticPulseHz(int hand, float seconds, float amplitude, float frequencyHz) {
-    xr_host::RequestHaptic(hand, seconds, amplitude, frequencyHz);
+    xr_host::RequestHaptic(vr::handedness::PhysicalOfRole(hand), seconds, amplitude, frequencyHz);
 }
 void HostHapticContinuous(int hand, float amplitude, float frequencyHz, float seconds) {
-    xr_host::RequestContinuousHaptic(hand, amplitude, frequencyHz, seconds);
+    xr_host::RequestContinuousHaptic(vr::handedness::PhysicalOfRole(hand), amplitude, frequencyHz, seconds);
+}
+// v49: the mod's wish for the gun hand (research/89), published with the next sample while fresh.
+void HostSetGunHand(int gunInLeft) {
+    vr::handedness::SetWish(gunInLeft != 0, GetTickCount64());
 }
 void HostFloor(vr::floor::State* out) {
     xr_host::Floor(out);
@@ -218,6 +224,7 @@ HostServices WithRenderer(HostServices services) {
     services.hapticPulse = &HostHapticPulse;
     services.hapticPulseHz = &HostHapticPulseHz;
     services.hapticContinuous = &HostHapticContinuous;
+    services.setGunHand = &HostSetGunHand;
     services.floorStateSize = static_cast<std::uint32_t>(sizeof(vr::floor::State));
     services.floor = &HostFloor;
     // The game's crosshair hidden while the hand reticle stands in for it (game/ScreenReticle; both renderers' layers ask).

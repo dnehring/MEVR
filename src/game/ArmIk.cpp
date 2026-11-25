@@ -13,6 +13,7 @@
 #include "core/ik/TouchReference.hpp"
 #include "core/vr/Calibration.hpp"
 #include "core/vr/Controllers.hpp"
+#include "core/vr/Handedness.hpp"
 #include "game/BodyCalibration.hpp"
 #include "game/BodyFollow.hpp"
 #include "game/BodyScale.hpp"
@@ -110,6 +111,9 @@ struct SkeletonInfo {
     std::array<int, 2> eyes{-1, -1};
     // LHIK: the off-hand IK goal (under Prop01 under RightWrist; research/14), -1: not found.
     int lhik = -1;
+    // The gun in the left hand (research/89): the bone the gun hangs on under the right hand (Prop01: the right hand's child
+    // that LHIK hangs below, else by name) and everything below it, parents first. Empty: the gun can't change hands.
+    std::vector<int> gunBones;
     // The camera hook bones (`Camera`, `God`; research/18): the writer never writes them.
     std::vector<int> cameraHooks;
 };
@@ -129,6 +133,7 @@ LayoutCheck gLayout;
 // skeleton from the finger bases, so a controller grip maps to the hand the same way every time.
 std::array<std::optional<ik::Quat>, 2> gAnatomy;
 std::array<bool, 2> gAnatomyTried{};
+bool gGunCanChangeHands = false;  // both hands' frames and the gun's bones known (the gun in the left hand, research/89)
 
 // A hand's anatomical frame in its bone's axes, from the finger bases' positions relative to the
 // hand bone (rigid children, so any pose will do). Logged once per skeleton and hand.
@@ -567,6 +572,38 @@ SkeletonInfo const* Skeleton(ue3::Object* mesh) {
         info.torso ? spine : std::string("not found"), named(info.torso ? info.torso->collars[kLeft] : -1),
         named(info.torso ? info.torso->collars[kRight] : -1), named(info.eyes[kLeft]), named(info.eyes[kRight]), named(info.lhik));
     LogCameraHooks(info);
+    // The gun's bones (the gun in the left hand): Prop01 and what hangs on it.
+    if (info.arms[kRight]) {
+        int const boneCount = static_cast<int>(info.bones.parents.size());
+        int const hand = info.arms[kRight]->hand;
+        int root = -1;
+        for (int bone = info.lhik; bone >= 0 && bone < boneCount && root < 0; bone = info.bones.parents[static_cast<std::size_t>(bone)]) {
+            if (info.bones.parents[static_cast<std::size_t>(bone)] == hand) {
+                root = bone;
+            }
+        }
+        for (int i = 0; i < boneCount && root < 0; ++i) {
+            if (_stricmp(info.bones.names[static_cast<std::size_t>(i)].c_str(), "Prop01") == 0 &&
+                info.bones.parents[static_cast<std::size_t>(i)] == hand) {
+                root = i;
+            }
+        }
+        if (root >= 0) {
+            info.gunBones.push_back(root);
+            for (int i = root + 1; i < boneCount; ++i) {
+                if (std::find(info.gunBones.begin(), info.gunBones.end(), info.bones.parents[static_cast<std::size_t>(i)]) !=
+                    info.gunBones.end()) {
+                    info.gunBones.push_back(i);
+                }
+            }
+            if (info.gunBones.size() > static_cast<std::size_t>(engine::bone_pose::kMaxGunBones)) {
+                info.gunBones.clear();
+            }
+        }
+        log::Info("arm IK: the gun's bones for the left hand: {}", info.gunBones.empty()
+                ? std::string("none found (the gun stays in the right hand)")
+                : std::format("{} from {}", info.gunBones.size(), info.bones.names[static_cast<std::size_t>(info.gunBones.front())]));
+    }
     gSkeleton = std::move(info);
     return &*gSkeleton;
 }
@@ -735,19 +772,31 @@ std::optional<support_grip::NativeIkSample> NativeLeftArmIk(ue3::Object* mesh) {
 // support request. LHIK hangs below the right hand (Prop01), so our write carries it rigidly: its
 // place in the hand's axes is the animation's either way.
 bool RequestSupport(ue3::Object* mesh, SkeletonInfo const& info, std::span<engine::skeleton::BoneAtom const> pose,
-    weapon::Grip const& grip, ik::Vec3 const& up, hand_targets::Targets const& targets, engine::bone_pose::Request& request) {
+    weapon::Grip const& grip, ik::Vec3 const& up, hand_targets::Targets const& targets, engine::bone_pose::Request& request,
+    bool gunInLeft) {
     int const right = info.arms[kRight]->hand;
     int const count = static_cast<int>(pose.size());
     if (right < 0 || right >= count) {
         return false;
     }
+    // The gun in the left hand (research/89): the request's arms are Shepard's, the gun on his left one; the gun hangs on the
+    // right hand the writer carried it with (MirroredGunHand), his own right hand being the free one.
+    int const gunArm = gunInLeft ? kLeft : kRight;
+    int const offArm = gunInLeft ? kRight : kLeft;
     support_grip::Candidates c;
     c.gun = weapon::Key();
     c.barrel = grip.barrel;
     c.muzzle = grip.muzzle;
     c.up = up;
     c.socket = weapon::OffHandSocketInHand();
-    ik::Transform const hand = engine::skeleton::ToTransform(pose[right]);
+    ik::Transform hand = engine::skeleton::ToTransform(pose[right]);
+    if (gunInLeft) {
+        auto const carried = engine::bone_pose::MirroredGunHand(mesh);
+        if (!carried) {
+            return false;  // not written in the left hand yet: the right hand isn't where the gun is
+        }
+        hand = *carried;
+    }
     if (info.lhik >= 0 && info.lhik < count) {
         c.lhik = ik::Relative(engine::skeleton::ToTransform(pose[info.lhik]), hand).translation;
     }
@@ -757,8 +806,8 @@ bool RequestSupport(ue3::Object* mesh, SkeletonInfo const& info, std::span<engin
     c.nativeIk = NativeLeftArmIk(mesh);
     support_grip::Measure(c);
     auto const foregrip = support_grip::Current();
-    if (!foregrip || !targets.hands[kLeft].valid || request.arms[kLeft].target != engine::bone_pose::Target::Component ||
-        !request.arms[kRight].hasRotation) {
+    if (!foregrip || !targets.hands[kLeft].valid || request.arms[offArm].target != engine::bone_pose::Target::Component ||
+        !request.arms[gunArm].hasRotation) {
         return false;
     }
     engine::bone_pose::Support& s = request.support;
@@ -769,7 +818,7 @@ bool RequestSupport(ue3::Object* mesh, SkeletonInfo const& info, std::span<engin
     s.hasRotation = foregrip->hasRotation;
     s.twoHandAim = foregrip->twoHandAim;
     s.blend = support_grip::Blend();
-    double const reach = request.arms[kLeft].reachScale;
+    double const reach = request.arms[offArm].reachScale;
     s.unitsPerMeter = targets.body.unitsPerMeter * (std::isfinite(reach) && reach > 0.0 ? reach : 1.0);
     // The grab zone: a capsule along the gun, not just a point at the foregrip (support_grip::Zone).
     support_grip::Zone const zone = support_grip::CurrentZone();
@@ -1470,8 +1519,23 @@ void Drive(double deltaSeconds) {
         std::array<double, 2> fullReach{1.0, 1.0};
         std::array<double, 2> reachWeight{1.0, 1.0};
         std::optional<ik::Vec3> stanceShift;  // the calibrated sight line's move of the gun (component units)
+        // The gun in the left hand (research/89, core/vr/Handedness): the controllers come in role order (`right` the gun hand);
+        // each of Shepard's arms (`side`) follows its role's controller, the gun on his left arm, its hold a right hand's (the
+        // writer mirrors it). Otherwise role == side.
+        bool const gunInLeft = controllers.gunInLeft;
+        int const gunArm = gunInLeft ? kLeft : kRight;
+        int const offArm = gunInLeft ? kRight : kLeft;
+        if (gunInLeft) {
+            for (int side : {kLeft, kRight}) {  // the hold is a right hand's: both frames, whichever arm comes first
+                if (!gAnatomyTried[side] && arms[side]) {
+                    gAnatomyTried[side] = true;
+                    gAnatomy[side] = HandAnatomy(*info, pose, side, arms[side]->hand);
+                }
+            }
+        }
         for (int side : {kLeft, kRight}) {
-            hand_targets::Hand const& hand = targets.hands[side];
+            int const role = vr::handedness::RoleOfBody(side, gunInLeft);
+            hand_targets::Hand const& hand = targets.hands[role];
             auto const& chain = arms[side];
             if (!hand.valid || !chain || torsoOnly) {
                 continue;  // (torsoOnly: the scene's animation keeps his arms)
@@ -1490,7 +1554,7 @@ void Drive(double deltaSeconds) {
                 fullReach[side] = std::abs(bodyScale - 1.0) > ik::body_scale::kOffWithin
                     ? 1.0
                     : std::clamp(gLayout.lengths[side] / (player * targets.body.unitsPerMeter), kMinReachScale, kMaxReachScale);
-                vr::controllers::Hand const& tracked = side == kLeft ? controllers.left : controllers.right;
+                vr::controllers::Hand const& tracked = role == kLeft ? controllers.left : controllers.right;
                 if (controllers.active && tracked.gripValid) {
                     XrVector3f const& g = tracked.grip.position;
                     XrVector3f const& h = targets.head.position;
@@ -1507,10 +1571,11 @@ void Drive(double deltaSeconds) {
             // reference frame's forward), and its top is the hand's thumb side turned to the
             // controller's up, so its roll follows the wrist. The weapon model's own axes don't
             // decide the roll (core/ik GunUpInHand, HandForBarrel; game/weapon's grip).
-            if (side == kRight && componentRotation && (hand.hasAim || hand.hasRotation)) {
+            // With the gun in the left hand the gun hand's arm is the left one, its hold still a right hand's (mirrored by the writer).
+            if (role == kRight && componentRotation && (hand.hasAim || hand.hasRotation)) {
                 if (auto const grip = weapon::RightHandGrip()) {
-                    auto const upInHand = gAnatomy[side]
-                        ? ik::GunUpInHand(grip->barrel, *gAnatomy[side], hand_calibration::GunRoll())
+                    auto const upInHand = gAnatomy[kRight]
+                        ? ik::GunUpInHand(grip->barrel, *gAnatomy[kRight], hand_calibration::GunRoll())
                         : std::nullopt;
                     LogGunHold(*grip, upInHand);
                     // Calibrated (research/25): the barrel along the sight line the player aimed the orb along, in the
@@ -1541,7 +1606,7 @@ void Drive(double deltaSeconds) {
                 }
             }
             if (!arm.hasRotation && hand.hasRotation && componentRotation && gAnatomy[side]) {
-                vr::controllers::Hand const& tracked = side == kLeft ? controllers.left : controllers.right;
+                vr::controllers::Hand const& tracked = role == kLeft ? controllers.left : controllers.right;
                 if (auto const neutral = body_calibration::HandTrim(side); neutral && controllers.active && tracked.gripValid) {
                     // Calibrated (research/25 section 10): the relaxed hand's frame is grip * its neutral trim; the [Hands] hand
                     // angle trims around it (identity at its 90/0/0 default).
@@ -1590,12 +1655,12 @@ void Drive(double deltaSeconds) {
         }
         // A left hand holding the gun scales like the gun hand, so the line between them (two-hand aim)
         // isn't bent by the face rule: at the cheek both are 1:1.
-        if (double const blend = support_grip::Blend(); blend > 0.0 && request.arms[kLeft].target == engine::bone_pose::Target::Component) {
-            double const weight = reachWeight[kLeft] + (reachWeight[kRight] - reachWeight[kLeft]) * blend;
-            request.arms[kLeft].reachScale = ik::ScaledReach(fullReach[kLeft], weight);
+        if (double const blend = support_grip::Blend(); blend > 0.0 && request.arms[offArm].target == engine::bone_pose::Target::Component) {
+            double const weight = reachWeight[offArm] + (reachWeight[gunArm] - reachWeight[offArm]) * blend;
+            request.arms[offArm].reachScale = ik::ScaledReach(fullReach[offArm], weight);
         }
         if (heldGrip && heldUp && arms[kLeft] && arms[kRight]) {
-            supportRequested = RequestSupport(mesh, *info, pose, *heldGrip, *heldUp, targets, request);
+            supportRequested = RequestSupport(mesh, *info, pose, *heldGrip, *heldUp, targets, request, gunInLeft);
             if (supportRequested && componentRotation) {
                 CalibrateSupport(request, targets, controllers, *worldToComponent, *componentRotation);
             }
@@ -1613,6 +1678,31 @@ void Drive(double deltaSeconds) {
             engine::UnrealVector const a = engine::ToWorld(targets.body, p);
             engine::UnrealVector const b = engine::ToWorld(targets.body, {p.x + shift.x, p.y + shift.y, p.z + shift.z});
             request.gunShift = request.gunShift + ik::TransformDirection(*worldToComponent, {b.x - a.x, b.y - a.y, b.z - a.z});
+        }
+        // The gun in the left hand (research/89): the writer mirrors the right hand's hold onto Shepard's left hand
+        // (engine::bone_pose::Mirror). Without both hands' frames or the gun's bones it can't: the left hand holds no gun then
+        // (its arm still follows), and game/GunHand doesn't hand it the gun again (GunCanChangeHands).
+        gGunCanChangeHands = gAnatomy[kLeft].has_value() && gAnatomy[kRight].has_value() && !info->gunBones.empty();
+        if (gunInLeft && gunAimed && heldGrip && heldUp) {
+            if (gGunCanChangeHands) {
+                engine::bone_pose::Mirror& m = request.mirror;
+                m.enabled = true;
+                m.anatomyLeft = *gAnatomy[kLeft];
+                m.anatomyRight = *gAnatomy[kRight];
+                m.barrel = heldGrip->barrel;
+                m.up = *heldUp;
+                m.muzzle = heldGrip->muzzle;
+                m.gunCount = static_cast<int>(info->gunBones.size());
+                for (int k = 0; k < m.gunCount; ++k) {
+                    m.gunBones[static_cast<std::size_t>(k)] = info->gunBones[static_cast<std::size_t>(k)];
+                    m.gunKeys[static_cast<std::size_t>(k)] = info->bones.keys[static_cast<std::size_t>(info->gunBones[static_cast<std::size_t>(k)])];
+                }
+            } else {
+                request.arms[gunArm].hasRotation = false;
+                request.support = {};
+                gunAimed = false;
+                supportRequested = false;
+            }
         }
         // The shot's kick of the gun in the hand (game/gun_kick, research/24 section 8): the writer turns and moves the right
         // hand's goal by it after the support grip; game/weapon takes it back out of its readings (visual only).
@@ -1635,8 +1725,8 @@ void Drive(double deltaSeconds) {
             g.muzzle[0] = heldGrip->muzzle.x;
             g.muzzle[1] = heldGrip->muzzle.y;
             g.muzzle[2] = heldGrip->muzzle.z;
-            int const hand = arms[kRight]->hand;
-            int const upper = arms[kRight]->upper;
+            int const hand = arms[kRight]->hand;  // the right hand bone the gun hangs on (its scale), whichever hand holds it
+            int const upper = arms[gunArm] ? arms[gunArm]->upper : -1;  // the shoulder of the arm that holds it
             if (hand >= 0 && static_cast<std::size_t>(hand) < pose.size()) {
                 double const s = engine::skeleton::ToTransform(pose[static_cast<std::size_t>(hand)]).scale;
                 g.handScale = s > 1e-6 && std::isfinite(s) ? s : 1.0;
@@ -1661,7 +1751,9 @@ void Drive(double deltaSeconds) {
         fingerInputs.firstPerson = targets.anchor == hand_targets::Anchor::View;
         fingerInputs.weaponDrawn = gunAimed || weapon::Key() != 0;
         fingerInputs.leftOnGun = support_grip::Held();
-        fingers::Fill(request, fingerSkeleton, pose, controllers, fingerInputs);
+        fingerInputs.gunSide = gunArm;
+        // The fingers are Shepard's: each hand's from its own (physical) controller.
+        fingers::Fill(request, fingerSkeleton, pose, vr::handedness::Physical(controllers), fingerInputs);
         if (!driven.empty()) {
             driven += " following the controllers";
             if (request.torso.enabled) {
@@ -1670,7 +1762,8 @@ void Drive(double deltaSeconds) {
             if (gunAimed) {
                 driven += supportRequested && support_grip::Held()
                     ? " (both hands on the gun: the barrel between them)"
-                    : " (the right hand points the gun's barrel along the controller's aim)";
+                    : gunInLeft ? " (the left hand points the gun's barrel along the controller's aim)"
+                                : " (the right hand points the gun's barrel along the controller's aim)";
             }
         }
     }
@@ -2003,6 +2096,10 @@ bool RightHandAimsGun() {
 
 bool SupportRequested() {
     return gEnabled && gSupportRequested;
+}
+
+bool GunCanChangeHands() {
+    return gEnabled && gGunCanChangeHands;
 }
 
 std::optional<double> TorsoYaw() {

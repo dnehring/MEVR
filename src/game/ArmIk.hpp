@@ -41,6 +41,9 @@ bool RightHandAimsGun();
 // This tick's request asks the writer for the two-handed grip (a settled foregrip on the aimed gun,
 // the left controller followed): game/support_grip's distance and blend are about this gun.
 bool SupportRequested();
+// Both of Shepard's hands' frames and the gun's bones (Prop01 and what hangs on it) are known: the writer can mirror the gun's
+// hold onto his left hand (research/89). game/GunHand gives the left hand the gun only then.
+bool GunCanChangeHands();
 // The torso's heading this tick (OpenXR yaw in tracking space, ik::BodyYaw's convention), while arm
 // IK turns the torso to it (game/holsters hangs the body slots off it). Nullopt otherwise.
 std::optional<double> TorsoYaw();

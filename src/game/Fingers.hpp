@@ -39,7 +39,8 @@ struct Skeleton {
 struct Inputs {
     bool firstPerson = false;  // arm IK places the hands in the view's own frame
     bool weaponDrawn = false;  // a verified ranged weapon hangs in the right hand (or arm IK aims it this tick)
-    bool leftOnGun = false;    // the support grip holds the foregrip
+    bool leftOnGun = false;    // the support grip holds the foregrip (the free hand: the other side from gunSide)
+    int gunSide = 1;           // the body side whose hand holds the gun (0 left with the gun in the left hand, research/89)
 };
 
 // Fills `request.fingers` for this tick (hands it can't drive stay disabled, the status says why).

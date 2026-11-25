@@ -31,6 +31,7 @@
 #include "core/vr/FrameProbe.hpp"
 #include "core/vr/GalaxyHologram.hpp"
 #include "core/vr/GalaxyMap.hpp"
+#include "core/vr/Handedness.hpp"
 #include "core/vr/HudPieces.hpp"
 #include "core/vr/MakoControls.hpp"
 #include "core/vr/InteractLabel.hpp"
@@ -821,7 +822,7 @@ unsigned OverlayLayers(OverlayFrame const& frame, void const** layersOut, unsign
         // The left wrist (where the HUD's wrist piece sits): a screen marked for it is projected from there (research/53 section 6).
         std::optional<XrVector3f> wrist;
         if (pieceControllers.active && pieceControllers.left.gripValid) {
-            wrist = hp::WristPoint(pieceControllers.left.grip, hud.wristOffset);
+            wrist = hp::WristPoint(pieceControllers.left.grip, mevr::vr::handedness::OtherHandOffset(hud.wristOffset, pieceControllers.gunInLeft));
         }
         worldShown = mevr::host::world_ui::Current(ToVec(frame.headPosition), ToQuat(frame.headOrientation), frame.headValid, hud_panel::Width(),
             hud_panel::Height(), wrist);
@@ -1065,7 +1066,7 @@ unsigned OverlayLayers(OverlayFrame const& frame, void const** layersOut, unsign
         wrist.wanted = wristWanted && panelShown && wristPx.width > 0 && count < capacity;
         wrist.px = wristPx;
         if (wrist.wanted) {
-            wrist.position = hp::WristPoint(pieceControllers.left.grip, hud.wristOffset);
+            wrist.position = hp::WristPoint(pieceControllers.left.grip, mevr::vr::handedness::OtherHandOffset(hud.wristOffset, pieceControllers.gunInLeft));
         }
         wrist.widthM = hud.wristWidthM;
         wrist.cropByHand = hud.wristCrop.Valid();
@@ -1320,7 +1321,7 @@ unsigned OverlayLayers(OverlayFrame const& frame, void const** layersOut, unsign
         rail.display = mevr::vr::world_ui::LatestEmitter(400);  // the mod sends it every tick while the rail stands alone
         if (pieceControllers.active && pieceControllers.left.gripValid) {
             rail.wristValid = true;
-            rail.wrist = hp::WristPoint(pieceControllers.left.grip, hud.wristOffset);
+            rail.wrist = hp::WristPoint(pieceControllers.left.grip, mevr::vr::handedness::OtherHandOffset(hud.wristOffset, pieceControllers.gunInLeft));
         }
         if (pieces.bodyValid) {
             rail.body = mevr::vr::omni_rail::Body{pieces.leftWrist, pieces.leftElbow, pieces.rightIndex1, pieces.rightIndex2};

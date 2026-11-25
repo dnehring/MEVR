@@ -15,6 +15,7 @@
 #include "core/vr/Controllers.hpp"
 #include "core/vr/Floor.hpp"
 #include "core/vr/FrameProbe.hpp"
+#include "core/vr/Handedness.hpp"
 #include "core/vr/Haptics.hpp"
 #include "core/vr/HostView.hpp"
 #include "core/vr/ScopeCapture.hpp"
@@ -253,9 +254,16 @@ void OnFrameBegun(void* session, void* space, std::int64_t predictedDisplayTime)
     auto published = mevr::host::calibration::Active() || (menuTakes && !liveAdjustment) ? mevr::host::calibration::Hidden(state)
         : mevr::vr::manual_calibration::Apply(state, manual);
     if (liveAdjustment) published = mevr::vr::live_calibration::PosesOnly(published);
+    // The gun in the left hand (research/89, core/vr/Handedness): everything after this sees the controllers in role order,
+    // the gun hand as `right`, the sticks and the menu button on their own controllers. The calibration and our menu above
+    // took the physical sample. The mod asks for it only with a gun out on foot (game/GunHand), so the Mako's lever and stick,
+    // menus and scenes keep their sides; a wish older than 1.5 s (a load, the mod reloading) is dropped.
+    bool const gunInLeft = mevr::vr::handedness::Wanted(GetTickCount64());
+    published = mevr::vr::handedness::ToRoles(published, gunInLeft);
+    mevr::vr::handedness::NotePublished(gunInLeft);
     mevr::vr::controllers::Publish(published);
     TickCameraAlign();
-    if (state.active && state.right.aimValid) {
+    if (published.active && published.right.aimValid) {
         gRightAimTrackedMs.store(GetTickCount64(), std::memory_order_relaxed);
     }
     gFrames.fetch_add(1, std::memory_order_relaxed);

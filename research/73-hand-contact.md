@@ -135,6 +135,8 @@ the gun stops at people and walls, the free hand stops at the gun, and the shots
 
 ### 5.4 Next (the owner said "move forward with your recommendations": this order)
 
+- **Done 2026-11-24: research/89** (the owner: "flip the squad powers and mirror them"; the pass is "both hands on the gun, let
+  go with the gun hand", since the support grip's zone covers the handle). What was planned:
 - **Either hand holds the gun, switchable** (a large step): the geometry is on the unmerged branch `left-hand-mode`
   (research/61: the gun hung on `Prop01` under the right wrist is mirrored into the left hand in the gun's plane of symmetry,
   `core/ik/HandMirror`; the holster slots, fingers and omni-tool mirrored; a left-hand calibration), 1,608 commits behind main,

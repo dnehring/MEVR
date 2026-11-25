@@ -72,6 +72,7 @@
 #include "game/GunKick.hpp"
 #include "game/AnimDriver.hpp"
 #include "game/Hair.hpp"
+#include "game/GunHand.hpp"
 #include "game/HandContact.hpp"
 #include "game/HandAim.hpp"
 #include "game/HandTargets.hpp"
@@ -1533,6 +1534,7 @@ void PublishStatus() {
         full += ", \"sceneAction\": " + game::scene_action::Json();  // research/75-scene-actions.md
 #endif
         full += ", \"handContact\": " + game::hand_contact::StatusJson();
+        full += ", \"gunHand\": " + game::gun_hand::StatusJson();
         full += ", \"bodyBase\": " + game::body_base::StatusJson();
         full += ", \"hair\": " + game::hair::StatusJson();
         full += ", \"animDriver\": " + game::anim_driver::StatusJson();
@@ -1688,6 +1690,7 @@ void Heartbeat() {
         game::traversal::LogStats();
         game::gun_kick::LogStats();
         game::hand_contact::LogStats();
+        game::gun_hand::LogStats();
         game::hair::LogStats();
         game::combat_stance::LogStats();
         game::pose_covers::LogStats();
@@ -2056,6 +2059,9 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         game::voice::Tick(deltaSeconds, VoiceLink());  // before the flat orders: the radio claims its squeeze
         game::squad_orders::Tick(deltaSeconds, SquadOrdersLink());
         game::squad_place::Tick(deltaSeconds, SquadPlaceLink());  // the right B's arc: a move through the same dispatcher
+        // Which hand holds the gun (research/89): after every feature that claims the free hand's squeeze this tick; the host
+        // swaps the hands in its next sample while the gun is in the left.
+        game::gun_hand::Tick(deltaSeconds, {GunHandPublisher(gHost)});
         if (gPowerVfxOn) {
             if (game::power_vfx::WatchesGame()) {
                 EnsureCallFunctionHook();  // the charge's phases come through script calls (BioPowerScript.StartPhase)
@@ -2365,6 +2371,7 @@ MEVR_MOD_API void MevrModShutdown() {
     ++gActionGeneration;
     game::gun_kick::Shutdown();
     game::hand_contact::Shutdown();
+    game::gun_hand::Shutdown({GunHandPublisher(gHost)});
     game::anim_driver::Shutdown();
     game::hair::Shutdown();
     if (gHost != nullptr && MEVR_HOST_HAS(setVignette) && gHost->setVignette != nullptr) {

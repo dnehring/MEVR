@@ -4,6 +4,7 @@
 #include "core/Log.hpp"
 #include "core/WriteJournal.hpp"
 #include "core/ik/ArmPose.hpp"
+#include "core/vr/Controllers.hpp"
 #include "engine/BonePose.hpp"
 #include "engine/Engine.hpp"
 #include "engine/Skeleton.hpp"
@@ -576,6 +577,18 @@ void Verify(Live const& live, Resolved& r) {
     DescribeForSupport(live, r);
 }
 
+// The right hand bone the gun hangs on, as written: Shepard's own, or with the gun in the left hand (research/89) the one the bone
+// writer carried the gun with (engine::bone_pose::MirroredGunHand), his own right hand being the free one then. Before the
+// writer's first such write the gun still rides on his right hand: that one.
+ik::Transform GunHand(ue3::Object const* body, std::span<engine::skeleton::BoneAtom const> pose, int hand) {
+    if (vr::controllers::Latest().gunInLeft) {
+        if (auto const carried = engine::bone_pose::MirroredGunHand(body)) {
+            return *carried;
+        }
+    }
+    return engine::skeleton::ToTransform(pose[static_cast<std::size_t>(hand)]);
+}
+
 // The grip: muzzle, barrel and up in the right hand bone's axes, measured while the hand holds
 // still (so a weapon updated before or after the hand reads the same) and kept once it settles.
 void MeasureGrip(Live const& live, Body const& body, Muzzle const& muzzle) {
@@ -583,7 +596,7 @@ void MeasureGrip(Live const& live, Body const& body, Muzzle const& muzzle) {
     if (body.hand < 0 || static_cast<std::size_t>(body.hand) >= pose.size()) {
         return;
     }
-    ik::Transform const hand = engine::skeleton::ToTransform(pose[body.hand]);
+    ik::Transform const hand = GunHand(live.body, pose, body.hand);
     ik::Affine const bodyToWorld = engine::skeleton::LocalToWorld(live.body);
     auto const worldToBody = ik::InverseAffine(bodyToWorld);
     if (!worldToBody) {
@@ -1121,7 +1134,7 @@ std::optional<ik::Vec3> OffHandSocketInHand() {
     if (!worldToBody) {
         return std::nullopt;
     }
-    ik::Transform const hand = engine::skeleton::ToTransform(pose[gBody->hand]);
+    ik::Transform const hand = GunHand(live->body, pose, gBody->hand);
     double const inverseScale = hand.scale > 1e-6 ? 1.0 / hand.scale : 1.0;
     return ik::Rotate(ik::Conjugate(hand.rotation), ik::TransformPoint(*worldToBody, world) - hand.translation) * inverseScale;
 #else

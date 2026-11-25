@@ -38,6 +38,10 @@ struct State {
     bool active = false;
     std::uint64_t sequence = 0;  // increments with every published sample
     std::uint64_t timeMs = 0;    // GetTickCount64 when sampled
+    // The gun in the left hand (core/vr/Handedness, research/89): the sample is in ROLE order, `right` the gun hand (the
+    // physical left controller) and `left` the free hand, every button, grip, trigger and pose with its hand, the sticks
+    // and the menu button left on their own controllers. False: the controllers as they are.
+    bool gunInLeft = false;
 };
 
 void Publish(State const& state);

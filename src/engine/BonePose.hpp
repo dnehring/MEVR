@@ -145,6 +145,33 @@ struct GunKick {
 // of `handRadius` pushed out of them right before the arm is solved, so the drawn hand stops at a body and slides along it
 // while the controller goes on. A left hand the support grip holds on the gun moves with the right instead (the gun is one
 // thing). Nobody is moved.
+// The gun in the player's LEFT hand (research/89, core/ik/HandMirror; ported from the left-hand-mode branch's research/61). The
+// game's animations hang every gun on Prop01 under the right wrist, so the request is made as for a right hand, in ROLE order:
+// `arms[0]` (Shepard's left arm) holds the gun hand's goal with the rotation a RIGHT hand holding the gun there would have,
+// `arms[1]` (Shepard's right arm) the free hand's goal and its own rotation; `support`, `gunShift`, `gunKick` and `contact` as
+// for a right hand. The writer swaps the two goals into role order, runs the support grip, the shift, the kick and the contact
+// as it always does, then mirrors the hands in the gun's plane of symmetry: Shepard's left wrist goes to the gun hand's goal, his
+// left hand the mirror image of the right hand that would hold the gun there; the gun (`gunBones`: Prop01 and what hangs on it,
+// LHIK included) where that right hand would carry it; his right hand on the mirrored foregrip as far as the support grip
+// holds, else at its own goal. Off: nothing of this runs. Checked by the bones' names like the chains'.
+inline constexpr int kMaxGunBones = 16;
+struct Mirror {
+    bool enabled = false;
+    ik::Quat anatomyLeft;   // each hand's anatomical frame in its bone's axes (core/ik/HandFrame's AnatomyInHand)
+    ik::Quat anatomyRight;
+    ik::Vec3 barrel;  // the gun in the right hand bone's axes (game/weapon's grip): its barrel, its top (ik::GunUpInHand),
+    ik::Vec3 up;      // its muzzle (unscaled units)
+    ik::Vec3 muzzle;
+    std::array<int, kMaxGunBones> gunBones{};  // parents first; gunBones[0] hangs on the right hand bone
+    std::array<std::uint64_t, kMaxGunBones> gunKeys{};
+    int gunCount = 0;
+};
+
+// What the writer did with Request::mirror on its last write, within half a second: the right hand bone the gun hangs on as
+// written (component space, scaled like the pose, in the call's frame), for readers measuring the gun in that hand (game/weapon's
+// grip, the support grip's foregrip), since Shepard's own right hand is on the foregrip or free then.
+std::optional<ik::Transform> MirroredGunHand(ue3::Object const* mesh);
+
 //   The gun (research/73 section 5, 2026-11-24): with `gun` the right hand's palm and the gun it holds are one rigid thing pushed
 // out of the people and out of `walls` (the surfaces game/hand_contact's traces found along the arm and the gun this tick), so a
 // barrel stops at a body or a wall instead of the hand alone; the shots follow the drawn gun (game/weapon takes only the kick
@@ -270,6 +297,7 @@ struct Request {
     // two-hand line doesn't turn; a free left hand stays. Zero: none.
     ik::Vec3 gunShift;
     GunKick gunKick;
+    Mirror mirror;  // the gun in the left hand (research/89); off: as before
     Fingers fingers;
     std::array<Leg, 2> legs;  // 0 left, 1 right
 

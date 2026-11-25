@@ -11,6 +11,12 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   chest and the gun stops at the surface and slides along it while your hand goes on, with a buzz, like your empty hand does
   with people. Your shots leave the gun where you see it. Your other hand rests on the barrel instead of passing through it,
   and still takes the foregrip when you squeeze. `[HandContact] gun = 0` (or `walls = 0`, `otherHand = 0`) turns it off.
+- **Hold your gun in either hand (all three games).** With your weapon away, squeeze the left grip at a holster to draw with
+  your left hand. To swap hands, hold the gun with both hands and let go with the one holding it: the other keeps it. While
+  your left hand holds the gun the controls mirror: the left trigger fires, X uses, Y sends the squad, the right trigger is
+  the squad's weapon wheel and the biotics' focus, A opens the power wheel at your right hand, and the grenades and the voice
+  radio move to the right hand; walking and turning stay on their sticks. Holster the gun and everything is as before.
+  `[Controls] eitherHand = 0` keeps the gun in your right hand.
 - **Fixed: Thespian mode's switch in the menu jumped back to off.** Turning on Speak Shepard's lines on the Voice page turned
   the mode on but showed the switch off again a moment later. The menu now shows every setting as the game uses it.
 - **Biotics you see leave your hand (all three games).** When you cast Throw, Pull or Warp (and Lift, Lash, Flare or

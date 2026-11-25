@@ -221,7 +221,7 @@ void Fill(engine::bone_pose::Request& request, Skeleton const& skeleton, std::sp
             state.why = "controller not tracked";
             continue;
         }
-        if (side == kLeft && in.weaponDrawn && in.leftOnGun) {
+        if (side != in.gunSide && in.weaponDrawn && in.leftOnGun) {
             state.mode = Mode::Held;
             state.why = "on the foregrip (as animated)";
             continue;  // the animation's hold: nothing written for this hand
@@ -231,7 +231,7 @@ void Fill(engine::bone_pose::Request& request, Skeleton const& skeleton, std::sp
         controller.squeeze = state.squeeze;
         controller.triggerTouch = state.triggerTouch;
         controller.thumbTouch = state.thumbTouch;
-        if (side == kRight && in.weaponDrawn) {
+        if (side == in.gunSide && in.weaponDrawn) {
             state.mode = Mode::Gun;
             state.why = state.triggerTouch >= 0.0 ? "holding the gun: the index finger off the trigger until it touches it"
                                                   : "holding the gun: the index finger off the trigger until it's squeezed";

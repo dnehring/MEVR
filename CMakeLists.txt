@@ -364,6 +364,8 @@ set(MEVR_MOD_SOURCES
     src/core/ik/GoalStep.hpp
     src/core/ik/HandContact.cpp
     src/core/ik/HandContact.hpp
+    src/core/ik/HandMirror.cpp
+    src/core/ik/HandMirror.hpp
     src/core/ik/Clip.cpp
     src/core/ik/BodySpheres.cpp
     src/core/ik/BodyStandIn.cpp
@@ -421,6 +423,10 @@ set(MEVR_MOD_SOURCES
     src/core/vr/GameMenuRequest.cpp
     src/core/vr/GameMenuRequest.hpp
     src/core/vr/Controllers.cpp
+    src/core/vr/Handedness.cpp
+    src/core/vr/Handedness.hpp
+    src/core/vr/GunHand.cpp
+    src/core/vr/GunHand.hpp
     src/core/vr/Controllers.hpp
     src/core/vr/Floor.hpp
     src/core/vr/HostView.cpp
@@ -628,6 +634,8 @@ set(MEVR_MOD_SOURCES
     src/game/HairLook.hpp
     src/game/HandContact.cpp
     src/game/HandContact.hpp
+    src/game/GunHand.cpp
+    src/game/GunHand.hpp
     src/game/HandsTrace.cpp
     src/game/HandsTrace.hpp
     src/game/HandAim.cpp
@@ -831,6 +839,8 @@ set(MEVR_HALCYON_HOST_SOURCES
     src/core/vr/GameMenuRequest.cpp
     src/core/vr/GameMenuRequest.hpp
     src/core/vr/Controllers.cpp
+    src/core/vr/Handedness.cpp
+    src/core/vr/Handedness.hpp
     src/core/vr/Controllers.hpp
     src/core/vr/Floor.hpp
     src/core/vr/FrameProbe.cpp
@@ -1191,6 +1201,7 @@ function(mevr_add_plugin game)
             src/halcyon/le2/mevr_bridge.h src/core/CallQueue.hpp src/plugin/GameThreadCalls.cpp src/plugin/GameThreadCalls.hpp
             src/game/GamepadMapping.cpp src/game/GamepadMapping.hpp
             src/core/vr/Controllers.cpp src/core/vr/Controllers.hpp src/core/xr/Input.cpp src/core/xr/Input.hpp
+            src/core/vr/Handedness.cpp src/core/vr/Handedness.hpp   # the gun in either hand: the sample in role order (research/89)
             src/plugin/Renderer.hpp src/plugin/RendererLe2.cpp
             # The motion controllers as the game's pad with the mod's flags (plugin/PadMerge, LE1's mapping).
             src/plugin/PadMerge.cpp src/plugin/PadMerge.hpp
@@ -1291,6 +1302,7 @@ function(mevr_add_plugin game)
             src/plugin/TestLoop.cpp src/plugin/Swapchains.cpp src/plugin/EyeCopy.cpp src/plugin/Colour.cpp
             src/plugin/Upscale.cpp src/plugin/Upscale.hpp src/core/vr/Upscale.cpp src/core/vr/Upscale.hpp ${MEVR_FSR_EMBEDDED}
             src/game/GamepadMapping.cpp src/core/vr/Controllers.cpp src/core/xr/Input.cpp src/core/xr/Floor.cpp
+            src/core/vr/Handedness.cpp src/core/vr/Handedness.hpp   # the gun in either hand: the sample in role order (research/89)
             src/core/vr/Haptics.cpp src/core/vr/FloorLock.cpp src/core/vr/Calibration.cpp src/core/vr/Comfort.cpp
             src/core/vr/CombatStance.cpp   # the constant eye (MevrSeams::ConstantFpEye, research/38 B)
             src/core/vr/AimRay.cpp src/core/vr/HostView.cpp src/core/vr/ImageConvert.cpp src/core/vr/LayerComposite.cpp
@@ -1679,6 +1691,7 @@ if (MEVR_BUILD_TESTS)
         tests/TraversalTests.cpp
         tests/GoalStepTests.cpp
         tests/HandContactTests.cpp
+        tests/GunHandTests.cpp
         tests/ClipTests.cpp
         tests/BodySpheresTests.cpp
         tests/BodyStandInTests.cpp
@@ -1718,6 +1731,9 @@ if (MEVR_BUILD_TESTS)
         src/core/ik/Fingers.cpp
         src/core/ik/GoalStep.cpp
         src/core/ik/HandContact.cpp
+        src/core/ik/HandMirror.cpp
+        src/core/vr/Handedness.cpp
+        src/core/vr/GunHand.cpp
         src/core/ik/Clip.cpp
         src/core/ik/BodySpheres.cpp
         src/core/ik/BodyStandIn.cpp

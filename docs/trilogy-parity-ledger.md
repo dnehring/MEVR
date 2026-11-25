@@ -49,12 +49,12 @@ rows the change touches.
 ## Totals
 
 <!-- parity:totals -->
-98 rows.
+99 rows.
 
 | game | shared | adapted | forked | missing | n/a | present and verified (V) | present, unverified (U) |
 |---|---|---|---|---|---|---|---|
-| LE2 | 21 | 57 | 2 | 12 | 5 | 62 | 18 |
-| LE3 | 21 | 56 | 3 | 10 | 7 | 39 | 41 |
+| LE2 | 22 | 57 | 2 | 12 | 5 | 62 | 19 |
+| LE3 | 22 | 56 | 3 | 10 | 7 | 39 | 42 |
 
 Cells not in the ledger's form (`**kind** V|U ...`):
 
@@ -293,6 +293,7 @@ The [technique groups](#renderer-techniques-by-group) summary follows the table.
 | G59 | Hand contact with other characters (`game/HandContact`, `core/ik/HandContact`, `engine/BonePose` `ApplyContact`; research/73) | **shared** U: one module and core for the three (2026-11-18, the owner's design: the drawn hand stops at a person's body and slides along it, a buzz, nobody pushed); built, unit-tested (tests/HandContactTests.cpp on ME1's human rig, which is ME2's); not run in a game. Since 2026-11-24 the gun in the hand too (research/73 section 5: the gun a capsule moved with the palm out of people and walls, walls from two traces a tick, the free hand stops at the gun; built, unit-tested, not run in a game) | **shared** U: the same; ME3's NPC rigs' bone names unchecked | All: on the fake headset beside a squadmate with a hand replay, `mevr contact people` (12+ capsules a side) and a snapshot's `mod.handContact.hands[*].touching` with the drawn wrist off its controller; the gun pushed into a wall and through a squadmate (research/73 section 5.3); then the headset (research/73 section 3). |
 | G60 | The power VFX's bolt (`core/vr/VfxBolt`, `game/PowerVfxBolt.inc`, `plugin/Vfx`; HostServices v48 `setVfxBolt`; research/86 sections 10.6-10.7, T59): ME1 V on the fake headset, real Throw and Lift casts frozen in both eyes (session `2026-11-24_08-11-06-le1-bolt`), its arrival at the game's release, which wasn't seen in that run [verify] | **shared** V: Throw, Pull and Warp cast at a drone, the game's projectile (`BioActivePower.SpawnProjectile`) seen 0.29 s after each cast and moved 0.49 m to the left palm, the hit (`SFXProjectile_Power.Explode`) at 0.75 s, frozen at five moments in both eyes, with the eye's depth (session `20261124-075354-387-LE2-bolt`) | **shared** V: the same three cast at the floor, the projectile (`SFXPowerCustomAction.ReleaseProjectilePower`) seen at 0.27 s and ridden from the hand, the hit at 0.40 s (session `20261124-080442-923-LE3-bolt3`); with the eye's depth since the default (session `20261124-112300-715-LE3-boltdefault3`) | On by default since 2026-11-24 (research/86 section 10.8: the sequels' depth taps at attach, the renderer warmed at load); the headset, ME1's release timing without freezes, ME3's second projectile, the flashes kit. |
 | G61 | Biotics round cover, automatic (`core/vr/PowerArc`, `game/PowerArc`, `game/PowerWheel` `Seek`, `bolt::Event::bend`; research/86 sections 10.10-10.11, T59): the gentlest clear curve from the palm (left, right, over, a late hook), a lock kept 3 s behind cover, a push with nothing locked seeking within 25 degrees; enemy first (section 10.11: every aimed power takes the lock, else the sought enemy, else a place power's spot; the marker shows it before the push, a hidden one with its own look); fixture `tools/power-arc-cover.ps1`; ME1 V: the bolt draws the curve (no projectile of the game's); mercenaries wholly hidden behind UNC20's rocks sought round or over and hit: Throw thrown, Lift lifted, Warp health 45 to 39 (sessions `2026-11-24_19-04-48-archidden1`, `..._19-09-54-archidden1`); enemy first: the marker showed the hidden mercenary 4.5-7 s before each push and the push took it, Throw killed it, Lift lifted it (session `2026-11-24_22-03-49-efirst1`) | **shared** V: drones wholly hidden from the hand sought, the game's projectile steered over (`AcquiredTarget` off), gone off 0.28-0.65 m from the chest; in the Explode's call Throw killed one, Pull shields 180 to 146, Warp 180 to 16 (session `20261124-181814-420-LE2-archidden`); enemy first: the marker showed the hidden drone 3.4-15 s before each push and the push took it, Throw, Pull (lifted, killed) and Warp (shields 180 to 14) (sessions `20261124-213104-525-LE2-archidden`, `20261124-214825-597-LE2-archidden`) | **shared** V: troopers spawned behind cover (`mevr spawnarch`) sought round the left, the game's projectile steered (`bSeekingEnabled` off), gone off 0.37-0.48 m from the chest: Throw thrown, health 251 to 85, Pull 251 to 190, Warp 251 to 60 (session `20261124-185028-879-LE3-archidden3`); enemy first: each push on the tick the marker showed the hidden trooper took it, Throw 251 to 144, Warp 251 to 60, Pull 251 to 201 (sessions `20261124-215622-949-LE3-archidden3`, `20261124-220058-088-LE3-archidden3`) | The headset; an enemy moving while the power flies. |
+| G62 | The gun in either hand (`game/GunHand`, `core/vr/GunHand`, `core/vr/Handedness`, `core/ik/HandMirror`, `engine/BonePose` `Mirror`; HostServices v49 `setGunHand`; research/89; the owner 2026-11-24: the squad's and the powers' controls mirror to the free hand): the free hand draws at a holster, a pass by letting go with the gun hand while both hold it; the host publishes the controllers in role order (the sticks kept), the writer mirrors the hold onto Shepard's left arm (ported from the unmerged left-hand-mode branch); built, unit-tested (tests/GunHandTests.cpp), not run in a game | **shared** U: the same (ME2's Prop01 under the right wrist, research/le2-vrik.md) | **shared** U: the same; ME3's Prop01 [verify] | All: on the fake headset `mevr gunhand left` with a gun drawn and a hand replay, the snapshot's left hand on the gun; a replayed left-grip draw at a holster (research/89 section 6); then the headset. |
 
 ### Sequel-only systems
 
@@ -649,9 +650,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 78 | 75 | 62 | run 83, out 4, ungated 29, unreferenced 7, unbuilt 4 | 29 of 66 | 90 |
-| LE2 | halcyon-le2 | 78 | 65 | 59 | run 73, ready 8, out 14, ungated 26, unreferenced 2, unbuilt 4 | 59 of 66 | 4 |
-| LE3 | halcyon-le3 | 80 | 66 | 61 | run 72, ready 8, out 13, ungated 28, unreferenced 3, unbuilt 3 | 59 of 66 | 2 |
+| LE1 | halcyon-le1 | 78 | 76 | 63 | run 83, out 4, ungated 30, unreferenced 7, unbuilt 4 | 29 of 66 | 90 |
+| LE2 | halcyon-le2 | 78 | 66 | 60 | run 73, ready 8, out 14, ungated 27, unreferenced 2, unbuilt 4 | 59 of 66 | 4 |
+| LE3 | halcyon-le3 | 80 | 67 | 62 | run 72, ready 8, out 13, ungated 29, unreferenced 3, unbuilt 3 | 59 of 66 | 2 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -768,7 +769,7 @@ defined in the tool's header:
 ### Host core files per game
 
 <!-- parity:core -->
-In all three hosts (63): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `Version`, `Window`, `d3d11/ShaderReflect`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/DepthLayer`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Haptics`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/Spectator`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Traversal`, `vr/Upscale`, `vr/VfxBolt`, `vr/VfxDash`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`.
+In all three hosts (64): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `Version`, `Window`, `d3d11/ShaderReflect`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/DepthLayer`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Handedness`, `vr/Haptics`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/Spectator`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Traversal`, `vr/Upscale`, `vr/VfxBolt`, `vr/VfxDash`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`.
 
 | src/core (host) | LE1 | LE2 | LE3 |
 |---|---|---|---|
@@ -828,6 +829,7 @@ Helpers applied, in order:
 | `setGalaxyHologram` | WithGalaxyHologram | WithGalaxyHologram | WithGalaxyHologram |
 | `setGalaxyMap` | WithGalaxyMap | - | - |
 | `setGameMenuOffers` | - | WithMenus | WithMenus |
+| `setGunHand` | WithRenderer | WithRenderer | WithRenderer |
 | `setHandAim` | WithRenderer | WithRenderer | WithRenderer |
 | `setHudPieces` | WithHudPieces | WithHudPieces | WithHudPieces |
 | `setInteractLabel` | WithInteractLabel | BuildServices | BuildServices |
@@ -930,6 +932,7 @@ Helpers applied, in order:
 | `game/GamepadBridge` | ungated | ungated | ungated |
 | `game/GamepadMapping` | ungated | ungated | ungated |
 | `game/GuiCursor` | run | run | run |
+| `game/GunHand` | ungated | ungated | ungated |
 | `game/GunKick` | run | run | run |
 | `game/Hair` | run | run | run |
 | `game/HairLook` | run | run | run |

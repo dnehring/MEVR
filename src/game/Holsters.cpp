@@ -1836,6 +1836,43 @@ double SecondsSinceDraw() {
     return gSinceDraw;
 }
 
+bool SlotsLive() {
+    return gActive;
+}
+
+bool WeaponInHand() {
+    return gActive && Held() != Weapon::None;
+}
+
+int FreeHandSlot(ik::Vec3 const& grip) {
+    if (!gActive) {
+        return -1;
+    }
+    hand_calibration::Holsters const settings = hand_calibration::GetHolsters();
+    int best = -1;
+    double bestDistance = 1e9;
+    for (int i = 0; i < kUsed; ++i) {
+        slots::Slot const& slot = settings.layout.slots[i];
+        if (slot.weapon == Weapon::None || !Carries(slot.weapon)) {
+            continue;
+        }
+        double const d = ik::Length(grip - gCenters[i]);
+        if (d <= slot.radius && d < bestDistance) {
+            best = i;
+            bestDistance = d;
+        }
+    }
+    return best;
+}
+
+std::string SlotName(int slot) {
+    if (slot < 0 || slot >= kUsed) {
+        return "-";
+    }
+    hand_calibration::Holsters const settings = hand_calibration::GetHolsters();
+    return std::format("{} ({})", settings.layout.slots[slot].name, slots::Name(settings.layout.slots[slot].weapon));
+}
+
 std::string StatusJson() {
     namespace json = vr::test_request;
     hand_calibration::Holsters const settings = hand_calibration::GetHolsters();

@@ -735,6 +735,12 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   at the surface and slides while your hand goes on, and the shots leave the gun where it is drawn. Rest the left hand on the
   barrel: it stays on top instead of sinking in, and still takes the foregrip on a squeeze. Does a gun stopped at a wall read
   as solid, or as lag? Any wall where there is none (`mevr contact`: "a wall in the gun's way" in open space)?
+- [ ] 2026-11-24 the gun in either hand (research/89; `[Controls] eitherHand = 1` by default, every game): with the weapon
+  away draw with the left grip at each holster; pass a rifle and a pistol both ways (both hands on it, let go with the gun
+  hand); fight with the gun in the left hand: the left trigger fires, X uses, Y sends the squad, the right trigger is the
+  squad's wheel, A opens the power wheel at the right hand, grenades and the radio on the right; the sticks unchanged; the
+  buzz in the hand that holds the gun. Does the left hand's hold look right (fingers round the grip, not inside the gun)? Are
+  the mirrored buttons the right mirror, or should some stay put?
 - [ ] 2026-11-18 the eyes inside the body (research/29 "The eyes inside the body"; `[Hands] crouchBody = 1`, on by default,
   read live): squat a little (10-30 cm, not deep enough for the game's crouch), bend at the waist to look at the floor, and
   look straight down at your chest, standing and squatting. You should see Shepard's chest and legs below you with his
@@ -914,6 +920,9 @@ Ask Claude to run them when the machine is free; each is a console command, a sn
 - The gun's contact (research/73 section 5.3, 2026-11-24): with a gun drawn and a hand replay pushing the right hand into a
   wall a metre away, `mevr contact` says "a wall in the gun's way" and the right hand "its gun at the wall", the snapshot's
   drawn muzzle sits at the wall; the first-walls log names a level actor, never the player's own gun.
+- The gun in either hand (research/89 section 6): `mevr gunhand left` with a gun drawn and a hand replay: the snapshot's left
+  hand holds the gun along the left controller's aim; a replay squeezing the left grip at the left hip with the weapon away
+  logs "gun hand: the left hand draws at hipLeft" and the holsters' draw; on ME1, ME2 and ME3 (ME3's Prop01 [verify]).
 - ME2's vault with the gun held (lane C2): `tools/le2-halcyon-run/vault.ps1 -Runs 3 -Mode tap` again on main after dc7c6f98
   (every tick's wrists within 0.15 m; 0.08 m at most on 2026-11-15), and `-Support`: the two-handed hold is refused by the
   game (the support grip's LT zooms the gun, `CanPerformMantle` tests it).

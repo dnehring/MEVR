@@ -27,6 +27,7 @@
 #include "core/vr/CombatStance.hpp"
 #include "core/vr/ConversationWorld.hpp"
 #include "core/vr/Controllers.hpp"
+#include "core/vr/Handedness.hpp"
 #include "core/vr/HostView.hpp"
 #include "core/vr/InteractLabel.hpp"
 #include "engine/GameAdapter.hpp"
@@ -402,7 +403,12 @@ void OnFrameBegun(void* session, void* space, std::int64_t predictedDisplayTime)
     }
     // Our main menu and the guided calibration take the controllers while they're up (plugin/MenusLe2, M4). An inactive
     // sample is published too: it must replace the last active one (focus lost, a controller unplugged, a replay's end).
-    mevr::vr::controllers::Publish(mevr::host::menus_le2::OnFrameBegun(xrSession, xrSpace, time, live, state, focused));
+    // In role order while the gun is in the left hand (research/89, core/vr/Handedness), as on LE1: the menus took the
+    // physical sample.
+    bool const gunInLeft = mevr::vr::handedness::Wanted(GetTickCount64());
+    mevr::vr::handedness::NotePublished(gunInLeft);
+    mevr::vr::controllers::Publish(mevr::vr::handedness::ToRoles(
+        mevr::host::menus_le2::OnFrameBegun(xrSession, xrSpace, time, live, state, focused), gunInLeft));
     if (mevr::host::xr_host::InputReady() && !sb::gToldFirstSync) {
         sb::gToldFirstSync = true;
         mevr::log::Info("{}: first controller sync (session {}focused)", sb::game::Get().log, focused ? "" : "not ");

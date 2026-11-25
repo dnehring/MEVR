@@ -108,7 +108,7 @@ struct Event;
 // `controllers`. The controller-aim branch had {view, setHandAim}; the review-fix branch (commit
 // f95d01d) had {u32 controllerStateSize, setProcessEventCallback}. Version 4 is their merge. So a
 // mod reads nothing past `controllers` from a v3 host: `view` and `setHandAim` only from v4 on.
-inline constexpr int kHostServicesVersion = 48;
+inline constexpr int kHostServicesVersion = 49;
 
 // HostServices::mainMenu's bits (v16).
 inline constexpr std::uint32_t kMainMenuOpen = 1u;   // our main menu is open
@@ -502,7 +502,20 @@ struct HostServices {
     // vfxBoltSize matches its sizeof(bolt::Event). Null forgets them. Any thread.
     std::uint32_t vfxBoltSize = 0;
     void (*setVfxBolt)(vr::vfx::bolt::Event const* event) = nullptr;
+
+    // v49: the gun in either hand (core/vr/Handedness, game/GunHand; research/89): each game tick the mod says whether the gun is
+    // in the player's left hand. While that wish is fresh (handedness::kWishFreshMs) the host publishes the controllers in role
+    // order (the gun hand as `right`, the sticks and the menu button on their own controllers, State::gunInLeft set), and the
+    // mod's vibrations for a role go to that role's controller. Any thread.
+    void (*setGunHand)(int gunInLeft) = nullptr;
 };
+
+// The host's v49 gun hand, or null from an older host (the gun then stays in the right hand).
+inline auto GunHandPublisher(HostServices const* host) -> void (*)(int) {
+    return host != nullptr && host->version >= 49 &&
+        host->servicesSize >= offsetof(HostServices, setGunHand) + sizeof(HostServices::setGunHand)
+        ? host->setGunHand : nullptr;
+}
 
 // The host's v47 eye fields, or null from an older host (the streamer view then renders at [Spectator] fovDeg).
 inline auto EyeFovsService(HostServices const* host) -> bool (*)(XrFovf*) {

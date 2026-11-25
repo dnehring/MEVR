@@ -437,9 +437,11 @@ void FillGun(engine::bone_pose::Request& request, ue3::Object* playerPawn, HeldG
         gGun.status = "standing by: not first person";
         return;
     }
-    engine::bone_pose::Arm const& arm = request.arms[1];
+    // The gun hand's goal: Shepard's right arm, or with the gun in the left hand (research/89, Request::mirror) his left one,
+    // which then holds the rotation a right hand holding the gun there would have.
+    engine::bone_pose::Arm const& arm = request.arms[request.mirror.enabled ? 0 : 1];
     if (arm.target != engine::bone_pose::Target::Component || !arm.hasRotation) {
-        gGun.status = "standing by: the right hand isn't aimed by its controller";
+        gGun.status = "standing by: the gun hand isn't aimed by its controller";
         return;
     }
     double const perWorld = ik::Length(ik::TransformDirection(worldToComponent, {1.0, 0.0, 0.0}));

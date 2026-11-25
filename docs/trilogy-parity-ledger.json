@@ -35,6 +35,7 @@
     "vr/GameMenuRequest",
     "vr/GamePointer",
     "vr/GuiEvents",
+    "vr/Handedness",
     "vr/Haptics",
     "vr/HostView",
     "vr/HudPieces",
@@ -142,6 +143,7 @@
     "game/GamepadBridge",
     "game/GamepadMapping",
     "game/GuiCursor",
+    "game/GunHand",
     "game/GunKick",
     "game/Hair",
     "game/HairLook",
@@ -333,6 +335,7 @@
     "vr/GameMenuRequest",
     "vr/GamePointer",
     "vr/GuiEvents",
+    "vr/Handedness",
     "vr/Haptics",
     "vr/HostView",
     "vr/HudPieces",
@@ -432,6 +435,7 @@
     "game/GamepadBridge",
     "game/GamepadMapping",
     "game/GuiCursor",
+    "game/GunHand",
     "game/GunKick",
     "game/Hair",
     "game/HairLook",
@@ -624,6 +628,7 @@
     "vr/GameMenuRequest",
     "vr/GamePointer",
     "vr/GuiEvents",
+    "vr/Handedness",
     "vr/Haptics",
     "vr/HostView",
     "vr/HudPieces",
@@ -724,6 +729,7 @@
     "game/GamepadBridge",
     "game/GamepadMapping",
     "game/GuiCursor",
+    "game/GunHand",
     "game/GunKick",
     "game/Hair",
     "game/HairLook",
@@ -2219,6 +2225,29 @@
     }
    },
    "namespace": "game::gui_cursor"
+  },
+  "game/GunHand": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    }
+   },
+   "namespace": "game::gun_hand"
   },
   "game/GunKick": {
    "games": {
@@ -4500,6 +4529,7 @@
     "setFloorLockSample": "WithFloorLock",
     "setGalaxyHologram": "WithGalaxyHologram",
     "setGalaxyMap": "WithGalaxyMap",
+    "setGunHand": "WithRenderer",
     "setHandAim": "WithRenderer",
     "setHudPieces": "WithHudPieces",
     "setInteractLabel": "WithInteractLabel",
@@ -4588,6 +4618,7 @@
     "setFloorLockSample": "WithFloorLock",
     "setGalaxyHologram": "WithGalaxyHologram",
     "setGameMenuOffers": "WithMenus",
+    "setGunHand": "WithRenderer",
     "setHandAim": "WithRenderer",
     "setHudPieces": "WithHudPieces",
     "setInteractLabel": "BuildServices",
@@ -4668,6 +4699,7 @@
     "setFloorLockSample": "WithFloorLock",
     "setGalaxyHologram": "WithGalaxyHologram",
     "setGameMenuOffers": "WithMenus",
+    "setGunHand": "WithRenderer",
     "setHandAim": "WithRenderer",
     "setHudPieces": "WithHudPieces",
     "setInteractLabel": "BuildServices",
