@@ -170,6 +170,7 @@
     "game/MakoGunner",
     "game/Melee",
     "game/MenuPause",
+    "game/MountedGun",
     "game/OmniTool",
     "game/Player",
     "game/PoseCovers",
@@ -462,6 +463,7 @@
     "game/MakoGunner",
     "game/Melee",
     "game/MenuPause",
+    "game/MountedGun",
     "game/OmniTool",
     "game/Player",
     "game/PoseCovers",
@@ -757,6 +759,7 @@
     "game/MakoGunner",
     "game/Melee",
     "game/MenuPause",
+    "game/MountedGun",
     "game/OmniTool",
     "game/Player",
     "game/PoseCovers",
@@ -2869,6 +2872,29 @@
     }
    },
    "namespace": "game::menu_pause"
+  },
+  "game/MountedGun": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::mounted_gun"
   },
   "game/OmniTool": {
    "games": {

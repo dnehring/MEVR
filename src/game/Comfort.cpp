@@ -11,6 +11,7 @@
 #include "game/HandCalibration.hpp"
 #include "game/HeadTracking.hpp"
 #include "game/Mako.hpp"
+#include "game/MountedGun.hpp"
 #include "game/PowerWheel.hpp"
 #include "game/Player.hpp"
 #include "game/SquadWeapons.hpp"
@@ -396,9 +397,26 @@ void Tick(double deltaSeconds, Link const& link) {
 
     // The vignette: while the stick turns the player (ours or the game's), or moves him; and after each snap. In the
     // Mako (research/44, [Mako] vignette): while the vehicle turns or drives (game/mako measures its yaw rate and speed).
+    // ME3's mounted guns on a moving base (research/le3-mounted-guns.md; [MountedGun] vignette, off by default): the same
+    // vehicle rule from the gun's motion.
+#if defined(MEVR_GAME_LE3)
+    // ME3's renderer calls only game mode 0 a world view (link.headTrackedView): a seat's own view stands in (SeatView).
+    mako::Motion vehicle = mako::CurrentMotion();
+    bool seatView = false;
+    if (mounted_gun::Motion const gun = mounted_gun::CurrentMotion(); gun.seated && !vehicle.inVehicle) {
+        vehicle.inVehicle = true;
+        vehicle.wanted = gun.wanted;
+        vehicle.moving = gun.moving;
+        vehicle.turning = gun.turning;
+        seatView = gun.view;
+    }
+    bool const inMako = vehicle.inVehicle && vehicle.wanted;
+    bool const inPlay = (link.headTrackedView || seatView) && !link.mainMenuOpen && (onFoot || inMako) && !squad && tracked;
+#else
     mako::Motion const vehicle = mako::CurrentMotion();
     bool const inMako = vehicle.inVehicle && vehicle.wanted;
     bool const inPlay = link.headTrackedView && !link.mainMenuOpen && (onFoot || inMako) && !squad && tracked;
+#endif
     bool const turning = inPlay && (onFoot ? (gOwn ? (gSettings.turn == cf::TurnStyle::Smooth ? turnedThisTick : false)
                                                    : cf::StickTurns(stickX, gSettings))
                                            : vehicle.turning);

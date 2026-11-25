@@ -369,12 +369,17 @@ unsigned OverlayLayers(const OverlayFrame& frame, const void** layersOut, unsign
     gameplay.menuOpen = ctx.menuOpen;
     // The ring while the right controller aims weapons, LE1's rule on both sequels (ME3 also wanted a fresh aim ray until
     // 2026-11-16: the mod sends one every tick it reports hand aim, so that only differed with a host and mod that don't match).
+    bool ringShown = false;
     count = mevr::host::sequel_weapon_layers::Layers(gameplay, device, sb::game::OverlayReticleMode(ctx), layersOut, count,
-        capacity, sb::ControllerAimActive());
+        capacity, sb::ControllerAimActive(), &ringShown);
     // The game's own crosshair hidden where the ring replaces it (capability screenReticleHide; a no-op without it). Native
-    // hiding stays each renderer's verified adapter, separate from the shared ring's drawing.
-    mevr::host::renderer::SetScreenReticleHidden(
-        mevr::host::renderer::Hud().handReticle && mevr::engine::adapter::IsHudGameplayMode(lastGameMode));
+    // hiding stays each renderer's verified adapter, separate from the shared ring's drawing. In a seat (a vehicle, ME3's
+    // mounted guns and Atlas) the ring shows only on a ray the mod publishes for it, so the crosshair is hidden only while
+    // the ring is drawn: ME3's mounted gun showed neither (research/le3-mounted-guns.md "The crosshair", 2026-11-25).
+    auto const seatMode = mevr::engine::adapter::GameMode(lastGameMode);
+    bool const inSeat = seatMode == mevr::engine::adapter::Mode::Vehicle || seatMode == mevr::engine::adapter::Mode::Atlas;
+    mevr::host::renderer::SetScreenReticleHidden(mevr::host::renderer::Hud().handReticle &&
+        mevr::engine::adapter::IsHudGameplayMode(lastGameMode) && (!inSeat || ringShown));
 
     // Traversal's cue at the obstacle and its blink (plugin/TraversalCue, research/le2-traversal.md): the blink over the
     // world's layers, under the menus. On any world frame: the mod sends a cue only on foot and a blink only through its own

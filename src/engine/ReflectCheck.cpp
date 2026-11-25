@@ -3609,6 +3609,42 @@ void CheckLe3ScreenReticle() {
     CheckField("SFXGame.SFXWeapon_NativeBase", "bIsZoomed", SDK_BOOL(ASFXWeapon_NativeBase, bIsZoomed));
 }
 
+// game/MountedGun (research/le3-mounted-guns.md): the manned gun, its look-at controls, the fixture's enter, leave and fire.
+void CheckLe3MountedGun() {
+    CheckClass<ASFXVehicle_MountedGun>("SFXGame.SFXVehicle_MountedGun");
+    CheckClass<AWorldInfo>("Engine.WorldInfo");
+    CheckField("Engine.Vehicle", "Driver", SDK_FIELD(AVehicle, Driver));
+    // The SDK's struct for this class packs 4 bytes short from Loadout on (offsetof gives 0x77C for oSkelControlGun); the
+    // offsets its own header comments give (0x780, 0x788, 0x7DC) are the game's, and ours: those are the reference here.
+    CheckField("SFXGame.SFXVehicle_MountedGun", "bAllowedToLeave", Sdk{0x7DC, 0x4u, 4});
+    CheckField("SFXGame.SFXVehicle_MountedGun", "bForceTightAim", Sdk{0x7DC, 0x20u, 4});
+    CheckField("SFXGame.SFXVehicle_MountedGun", "oSkelControlGun", SDK_AT(0x780, 8));
+    CheckField("SFXGame.SFXVehicle_MountedGun", "oSkelControlShield", SDK_AT(0x788, 8));
+    CheckField("Engine.SkelControlLookAt", "TargetLocation", SDK_FIELD(USkelControlLookAt, TargetLocation));
+    CheckField("Engine.Actor", "Base", SDK_FIELD(AActor, Base));
+    CheckField("Engine.Actor", "bHidden", SDK_BOOL(AActor, bHidden));
+    CheckField("Engine.Actor", "WorldInfo", SDK_FIELD(AActor, WorldInfo));
+    CheckField("Engine.WorldInfo", "StreamingLevels", SDK_FIELD(AWorldInfo, StreamingLevels));
+    CheckField("Engine.LevelStreaming", "PackageName", SDK_FIELD(ULevelStreaming, PackageName));
+    CheckField("Engine.LevelStreaming", "LoadedLevel", SDK_FIELD(ULevelStreaming, LoadedLevel));
+    CheckField("Engine.LevelStreaming", "bShouldBeLoaded", SDK_BOOL(ULevelStreaming, bShouldBeLoaded));
+    CheckField("Engine.LevelStreaming", "bShouldBeVisible", SDK_BOOL(ULevelStreaming, bShouldBeVisible));
+    CheckField("Engine.LevelStreaming", "bIsVisible", SDK_BOOL(ULevelStreaming, bIsVisible));
+    CheckField("Engine.Controller", "bFire", SDK_FIELD(AController, bFire));
+    CheckFunction("SFXGame.SFXVehicle_MountedGun.Tick");
+    PARAM(ASFXVehicle_MountedGun_execTick_Parms, "SFXGame.SFXVehicle_MountedGun.Tick", DeltaTime);
+    CheckFunction("SFXGame.SFXVehicle_MountedGun.Used");
+    PARAM(ASFXVehicle_MountedGun_execUsed_Parms, "SFXGame.SFXVehicle_MountedGun.Used", User);
+    CheckFunction("SFXGame.SFXVehicle_MountedGun.TryToDrive");
+    PARAM(ASFXVehicle_MountedGun_execTryToDrive_Parms, "SFXGame.SFXVehicle_MountedGun.TryToDrive", P);
+    PARAM(ASFXVehicle_MountedGun_execTryToDrive_Parms, "SFXGame.SFXVehicle_MountedGun.TryToDrive", ReturnValue);
+    CheckFunction("SFXGame.SFXVehicle_MountedGun.DriverLeave");
+    PARAM(ASFXVehicle_MountedGun_execDriverLeave_Parms, "SFXGame.SFXVehicle_MountedGun.DriverLeave", bForceLeave);
+    PARAM(ASFXVehicle_MountedGun_execDriverLeave_Parms, "SFXGame.SFXVehicle_MountedGun.DriverLeave", ReturnValue);
+    CheckFunction("Engine.Actor.SetLocation");
+    PARAM(AActor_execSetLocation_Parms, "Engine.Actor.SetLocation", NewLocation);
+}
+
 void CheckLe3PhysicalCover() {
     CheckClass<ACoverLink>("Engine.CoverLink");
     CheckClass<ASFXPawn_PlayerParty>("SFXGame.SFXPawn_PlayerParty");
@@ -4907,6 +4943,7 @@ bool Run(hook::Context& context) {
     CheckLe3OmniTool();
     CheckLe3WorldUi();
     CheckLe3ScreenReticle();
+    CheckLe3MountedGun();
 #endif
 #if defined(MEVR_GAME_LE2)
     CheckTraversal();

@@ -573,6 +573,8 @@ set(MEVR_MOD_SOURCES
     src/game/PowerArc.hpp
     src/core/vr/PowerArc.cpp
     src/core/vr/PowerArc.hpp
+    src/core/vr/GunSeat.cpp
+    src/core/vr/GunSeat.hpp
     src/game/QaCombo.cpp
     src/game/QaCombo.hpp
     src/core/vr/VfxDash.cpp
@@ -672,6 +674,8 @@ set(MEVR_MOD_SOURCES
     src/game/MakoControls.cpp
     src/game/MakoControls.hpp
     src/game/Mako.hpp
+    src/game/MountedGun.cpp
+    src/game/MountedGun.hpp
     src/game/Holsters.cpp
     src/game/Holsters.hpp
     src/game/FocusPause.cpp
@@ -1636,6 +1640,8 @@ if (MEVR_BUILD_TESTS)
         src/core/vr/VfxBolt.cpp
         tests/PowerArcTests.cpp
         src/core/vr/PowerArc.cpp
+        tests/GunSeatTests.cpp
+        src/core/vr/GunSeat.cpp
         tests/MetricStereoSequelTests.cpp
         tests/VoiceMenuTests.cpp
         tests/SquadPlaceTests.cpp

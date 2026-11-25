@@ -7,7 +7,8 @@
 #include <Windows.h>
 namespace mevr::host::sequel_weapon_layers {
 unsigned Layers(MevrSeams::OverlayFrame const& frame, ID3D11Device* device, int reticleMode,
-    void const** layersOut, unsigned count, unsigned capacity, bool handAim) noexcept {
+    void const** layersOut, unsigned count, unsigned capacity, bool handAim, bool* ringShown) noexcept {
+    if (ringShown) *ringShown = false;
     if (!layersOut || count >= capacity) return count;
     // The gun's sights (plugin/SightLayers, LE1's): worked out before the ring, which hides while an eye looks through the
     // sight (held 0.3 s, as LE1's HalcyonOverlays); their quads go on top of the ring's.
@@ -62,6 +63,7 @@ unsigned Layers(MevrSeams::OverlayFrame const& frame, ID3D11Device* device, int 
         reticle.distanceM = cfg.handReticleDistanceM;
         reticle.sizeDeg = cfg.handReticleSizeDeg;
         XrCompositionLayerQuad const* const ring = mevr::host::hand_reticle::Layer(reticle);
+        if (ringShown) *ringShown = ring != nullptr;
         if (ring != nullptr && count < capacity) {
             layersOut[count++] = ring;
         }

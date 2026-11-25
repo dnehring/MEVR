@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "game/ConsoleRequest.hpp"
 #include "game/Knockdown.hpp"
+#include "game/MountedGun.hpp"
 #include "game/ArmIk.hpp"
 #include "game/CameraProbe.hpp"
 #include "game/CameraShake.hpp"
@@ -2353,6 +2354,7 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
     if (verb == "reload") { std::string rest; std::getline(words, rest); return reload::Command(rest); }
     if (verb == "omni") { std::string which; words >> which; return game_menu_request::Inject(which); }
     if (verb == "reticles") return screen_reticle::Command();  // the crosshair's movie, what it shows, whether it is hidden
+    if (verb == "mountgun") { std::string rest; std::getline(words, rest); return mounted_gun::Command(rest); }  // research/le3-mounted-guns.md
     if (verb == "spectator") { std::string rest; std::getline(words, rest); return spectator::Command(rest); }  // the streamer view (research/49)
     if (verb == "vfx") { std::string rest; std::getline(words, rest); return power_vfx::Command(rest); }  // research/86 section 9.7
     if (verb == "qa") { std::string rest; std::getline(words, rest); return qa_combo::Command(rest); }  // research/88, tools/qa-combos
@@ -2362,7 +2364,7 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
         std::string rest; std::getline(words, rest);
         return verb == "guimouse" ? gui_cursor::Command(rest) : gui_cursor::KeyCommand(rest);
     }
-    return std::string("unknown on ME3: mevr load <career> <save name> <index> <type> | mevr savedesc | mevr state | mevr instances <Package.Class> [text] | mevr activate <n> [input] | mevr setloc <n> X Y Z | mevr weaponprobe | mevr galaxy state | mevr melee | mevr traversal | mevr powerwheel | mevr place ... | mevr squad | mevr say ... | mevr order ... | mevr context | mevr weapon <family> | mevr give <class> | mevr loadout <type> [steps] [all] | mevr loco [set <field> <value>] | mevr reload | mevr omni | mevr omnitool | mevr worldui | mevr guimouse | mevr guikey | mevr thespian | mevr cover | mevr camera trace | mevr armik | mevr reticles | mevr spectator ... | mevr vfx ... | mevr qa status|power|rank");
+    return std::string("unknown on ME3: mevr load <career> <save name> <index> <type> | mevr savedesc | mevr state | mevr instances <Package.Class> [text] | mevr activate <n> [input] | mevr setloc <n> X Y Z | mevr weaponprobe | mevr galaxy state | mevr melee | mevr traversal | mevr powerwheel | mevr place ... | mevr squad | mevr say ... | mevr order ... | mevr context | mevr weapon <family> | mevr give <class> | mevr loadout <type> [steps] [all] | mevr loco [set <field> <value>] | mevr reload | mevr omni | mevr omnitool | mevr worldui | mevr guimouse | mevr guikey | mevr thespian | mevr cover | mevr camera trace | mevr armik | mevr reticles | mevr mountgun ... | mevr spectator ... | mevr vfx ... | mevr qa status|power|rank");
 }
 #endif
 #endif // shared sequel save/state requests

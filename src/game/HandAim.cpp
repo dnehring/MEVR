@@ -13,6 +13,7 @@
 #include "game/BodyCalibration.hpp"
 #include "game/HeadTracking.hpp"
 #include "game/Mako.hpp"
+#include "game/MountedGun.hpp"
 #include "game/Player.hpp"
 #include "game/Sights.hpp"
 #include "game/ViewAnchor.hpp"
@@ -278,6 +279,15 @@ void Apply(ue3::Object* context, ue3::Rotator* result, char const* tag) {
         write_journal::Wrote("HandAim.aim (Mako)", result);
         gLastPath = Path::Game;
         gLastRayValid = false;
+#if defined(MEVR_GAME_LE3)
+    } else if (mounted_gun::ShotRotation(*result, rotation)) {
+        // ME3's mounted guns (research/le3-mounted-guns.md; a prototype, [MountedGun] handAim): the gun's shots toward what the
+        // right controller's ray hits, from where the weapon starts them. Only while the hand aims a manned gun (game mode 1).
+        *result = rotation;
+        write_journal::Wrote("HandAim.aim (mounted gun)", result);
+        gLastPath = Path::Game;
+        gLastRayValid = false;
+#endif
     } else if (HandRotation(*result, rotation)) {
         *result = rotation;
         write_journal::Wrote(tag, result);
@@ -681,6 +691,19 @@ vr::aim_ray::Ray AimRay() {
             return *turret;
         }
     }
+#if defined(MEVR_GAME_LE3)
+    if (auto const gun = mounted_gun::AimRay()) {
+        // ME3's mounted guns (research/le3-mounted-guns.md; the prototype): the ray that aims the manned gun, for the host's ring
+        // in the vehicle mode.
+        gRayStatus = "the mounted gun's aim ray";
+        if (gRayStatus != gLoggedRayStatus) {
+            log::Info("hand aim: aim ray {}", gRayStatus);
+            gLoggedRayStatus = gRayStatus;
+        }
+        gRaysPublished.fetch_add(1, std::memory_order_relaxed);
+        return *gun;
+    }
+#endif
     char const* why = gEnabled ? WhyNoBarrel() : "hand aim off";
     std::optional<weapon::Muzzle> muzzle;
     std::optional<engine::TrackingFrame> frame;

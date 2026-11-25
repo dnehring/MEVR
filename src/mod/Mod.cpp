@@ -90,6 +90,7 @@
 #include "game/GalaxyProjectorFlow.hpp"  // the ray's haptics (game/GalaxyRay)
 #endif
 #include "game/Mako.hpp"
+#include "game/MountedGun.hpp"
 #include "game/Holsters.hpp"
 #include "game/CockpitProbe.hpp"
 #include "game/FocusPause.hpp"
@@ -407,6 +408,9 @@ void TryInstallScriptHooks() {
     game::vr_cover::TryStartup();  // the game's cover protection for a VR player (research/23 section 6: answer handlers, before the hook)
     gHandAimAvailable = game::hand_aim::TryStartup();
     game::mako::TryStartup(*gInit);  // the turret's aim and the firing weapon's muzzle
+#if defined(MEVR_GAME_LE3)
+    game::mounted_gun::TryStartup();  // ME3's mounted guns (research/le3-mounted-guns.md): the gun Tick's post-handler
+#endif
     game::mako_controls::TryStartup();  // the Mako's physical lever and stick (research/46: the SetInputs handlers)
     game::cockpit_probe::TryStartup();  // the cockpit riding in the Mako (research/47: a camera-update handler, inert until asked)
     game::focus_pause::TryStartup();  // [Game] pauseUnfocused (research/47: a BioWorldInfo.Tick handler)
@@ -1542,6 +1546,9 @@ void PublishStatus() {
         full += ", \"knockdown\": " + game::knockdown::SnapshotJson();
         full += ", \"powerVfx\": " + game::power_vfx::StatusJson();  // research/86 section 9.7
         full += ", \"powerArc\": " + game::power_arc::StatusJson();  // research/86 section 10.10
+#if defined(MEVR_GAME_LE3)
+        full += ", \"mountedGun\": " + game::mounted_gun::StatusJson();  // research/le3-mounted-guns.md
+#endif
         full += ", \"traversal\": " + game::traversal::StatusJson() + "}";
     }
     gHost->setStatus(full.c_str());
@@ -1714,6 +1721,9 @@ void Heartbeat() {
         game::squad_ack::LogStats();
         game::voice::LogStats();
         game::mako::LogStats();
+#if defined(MEVR_GAME_LE3)
+        game::mounted_gun::LogStats();
+#endif
         game::mako_gunner::LogStats();
         game::mako_controls::LogStats();
         game::spectator::LogStats();
@@ -1971,6 +1981,16 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         // The Mako (research/44): the controller's aim for the turret and the vehicle's motion, before comfort reads it
         // for the vignette and hand aim publishes the ray.
         game::mako::Tick(deltaSeconds, MakoLink());
+#if defined(MEVR_GAME_LE3)
+        {
+            // ME3's mounted guns (research/le3-mounted-guns.md): the seat, its base's motion, the hand's aim (a prototype, off).
+            game::mako::Link const vehicle = MakoLink();
+            game::mounted_gun::Tick(deltaSeconds, {vehicle.headTrackedView, vehicle.mainMenuOpen});
+            if (game::mounted_gun::AimRay()) {
+                EnsureCallFunctionHook();  // the gun's shots are aimed in the script hook (game/hand_aim)
+            }
+        }
+#endif
         if (game::mako::GunnerAiming()) {
             EnsureCallFunctionHook();  // the gunner's shots are aimed in the script hook (game/hand_aim), controllers or not
         }
@@ -2381,6 +2401,9 @@ MEVR_MOD_API void MevrModShutdown() {
     // The physical controls: throttle and steering zero, the picture gone. Their pad flags went with setSupportGrip's reset above.
     game::mako_controls::Shutdown(exiting, gHost != nullptr && MEVR_HOST_HAS(setMakoControls) ? gHost->setMakoControls : nullptr);
     game::mako::Shutdown();  // the turret's pose seam cleared, the vehicle forgotten
+#if defined(MEVR_GAME_LE3)
+    game::mounted_gun::Shutdown();  // a held test fire let go, the gun forgotten
+#endif
     game::mako_gunner::Shutdown();  // the gunner's triggers let go
     game::body_calibration::Shutdown();
     game::menu_pause::Shutdown(exiting);  // unpauses the game if the main menu paused it

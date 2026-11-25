@@ -73,6 +73,10 @@ a level allows it (`SFXSeqAct_SetMountedGunAIUsable`). Placed guns are `SFXVehic
 | Omega DLC | `BioD_Omg02A_900Siege` | 1 | `E04_ObjUpdate` possesses the player |
 | N7 on a multiplayer map [verify] | `BioD_MPDish_200SP` | the class and its camera are loaded, no placed `_Content` | [verify] whether a gun is spawned |
 
+**In the game (2026-11-25):** [research/le3-mounted-guns.md](le3-mounted-guns.md): the Rannoch N7 guns reached by script
+(`tools/le2-halcyon-run/mounted-gun.ps1`), game mode 1 confirmed, the gun's third-person camera, the controls traced, the
+crosshair fix and a hand-aim prototype (off).
+
 ### 2. Mounted guns on a moving base
 
 Both guns are hard-attached (`bHardAttach = true`) to something that moves, and lock the player in (`bAllowedToLeave = false`).

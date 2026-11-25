@@ -35,6 +35,12 @@ void Hold(std::optional<engine::TrackingFrame> frame,
 bool Held();
 // The held frame's cylinder floor for IK's scale pivot; never teaches a new standing reference during a hold.
 vr::host_view::State FloorReference();
+#if defined(MEVR_GAME_LE3)
+// A gun seat's frame (game/MountedGun, research/le3-mounted-guns.md): the host's latest view on the game camera as Current()
+// maps it, though ME3's renderer doesn't call a vehicle's view a world view (me2_xr.cpp MevrPublishView: game mode 0 only, so
+// the on-foot modules stand down there). Fresh (250 ms) and not held; nullopt otherwise. Game thread.
+std::optional<engine::TrackingFrame> SeatView();
+#endif
 // Heartbeat (host renderer only): what the host's latest view says.
 void LogStats();
 void Shutdown();

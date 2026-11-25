@@ -168,6 +168,25 @@ std::optional<engine::TrackingFrame> Current() {
     return gUseHostView ? FromHost() : FromOurRenderer();
 }
 
+#if defined(MEVR_GAME_LE3)
+std::optional<engine::TrackingFrame> SeatView() {
+    if (gHeld || !gUseHostView) {
+        return std::nullopt;
+    }
+    vr::host_view::State const view = vr::host_view::Latest();
+    if (view.sequence == 0 || GetTickCount64() - view.timeMs > 250) {
+        return std::nullopt;
+    }
+    auto const game = GameCamera();
+    if (!game) {
+        return std::nullopt;
+    }
+    engine::UnrealRotation const camera{game->rotation.pitch, game->rotation.yaw, game->rotation.roll};
+    return engine::FromCameraView({game->location.x, game->location.y, game->location.z}, camera, {view.lookPitch, view.lookYaw, 0},
+        {view.offsetForward, view.offsetRight, view.offsetUp}, view.head, view.unitsPerMeter);
+}
+#endif
+
 void Hold(std::optional<engine::TrackingFrame> frame, std::optional<vr::host_view::State> floorReference) {
     // A reference passed with the hold is taken every call, not only at its start: a scene's floor follows its place (a ride, a
     // teleport; ConversationWorld's HeldFloorView). Without one, the hold keeps the live view of when it began.

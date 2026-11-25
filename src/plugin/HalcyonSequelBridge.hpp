@@ -125,7 +125,8 @@ void OverlayBegin(MevrSeams::OverlayFrame const& frame, bool usable) noexcept;
 // The game has something for the interaction label on this on-foot frame (ME2: no screen of ours on the panel; ME3: the
 // mod's label is visible and has a measured crop).
 bool OverlayLabel(OverlayContext const& context) noexcept;
-// The hand reticle's context for plugin/SequelWeaponLayers: 0 on foot, 1 a verified turret aim ray, -1 disallowed.
+// The hand reticle's context for plugin/SequelWeaponLayers: 0 on foot, the game's vehicle mode (ME2 4, ME3 1: the ring only on a ray the
+// mod publishes for it, plugin/HandReticle), -1 disallowed.
 int OverlayReticleMode(OverlayContext const& context) noexcept;
 // The game's own part between the squad's layers and our menus' (ME2: its galaxy table as the pointer's surface; ME3: its
 // galaxy window's layers). Returns the new count.

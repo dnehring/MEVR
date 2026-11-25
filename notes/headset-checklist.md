@@ -980,6 +980,16 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 [docs/trilogy-plan.md](../docs/trilogy-plan.md) "Headset-only checks"; T-numbers are its features. ME2's earlier lines
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
+### ME3's mounted guns (lane T35, 2026-11-25; research/le3-mounted-guns.md)
+- [ ] Reach the Rannoch N7 tower gun with `tools/le2-halcyon-run/mounted-gun.ps1` (no save needed). As shipped: the game's own
+      `( )` crosshair is visible on the HUD over Shepard's shoulder (it was hidden with nothing in its place), the right stick
+      aims, the trigger fires, X reloads, the left stick pulled back leaves the gun. Is the third-person view behind Shepard
+      bearable in the headset?
+- [ ] The prototype, `mevr mountgun hand on` (or `[MountedGun] handAim = 1`): the ring where the right hand points, the gun
+      turning to it while the view stays still, shots landing at the ring. Better than the stick? (research/90 question 1.)
+- [ ] `[MountedGun] vignette = 1` with `[Comfort] vignette = 1` on the Rannoch N7 shuttle gun (`-Gun shuttle -NoOpen`): ME3 drew
+      no vignette at all on the fake headset (on foot either); check whether it draws in the headset before judging it.
+
 ### The clouds, the line and the drop; the formation (lane FPC9, 2026-11-22; research/69 item 46)
 - [ ] ME1, the comm room's transmission after Anderson's briefing (first person on): you stay in the comm room, never in the
       sky. It is filmed in the room (lane CUT1, research/85 section 2), so it plays in first person: the Eden Prime footage on

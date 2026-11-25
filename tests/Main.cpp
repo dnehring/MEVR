@@ -12296,6 +12296,8 @@ int RunVfxDashTests();
 int RunVfxBoltTests();
 // tests/PowerArcTests.cpp: the bolt's way round cover (core/vr/PowerArc, research/86 section 10.10).
 int RunPowerArcTests();
+// tests/GunSeatTests.cpp: a gun the player mans (core/vr/GunSeat, research/le3-mounted-guns.md).
+int RunGunSeatTests();
 // tests/MetricStereoSequelTests.cpp: life-size stereo on the sequels (research/30 section 9).
 int RunMetricStereoSequelTests();
 // tests/VoiceMenuTests.cpp: the main menu's Voice page (research/54 "The menu's Voice page").
@@ -12575,6 +12577,7 @@ int main() {
     gFailures += RunVfxDashTests();
     gFailures += RunVfxBoltTests();
     gFailures += RunPowerArcTests();
+    gFailures += RunGunSeatTests();
     gFailures += RunMetricStereoSequelTests();
     gFailures += RunVoiceMenuTests();
     gFailures += RunSquadPlaceTests();

@@ -800,6 +800,15 @@ These unblock the most: almost every other entry gets smaller once they land.
   taxi chase (a possessed hover taxi), Arrival's LOKI possession and Tuchanka's shooting minigame. ME3's London Mako is a
   scripted set piece, not a player turret. The note gives each level's package and script, the shared pieces, three owner
   questions and the order for lanes.
+- **ME3's mounted guns, first run** (lane T35, 2026-11-25, [research/le3-mounted-guns.md](../research/le3-mounted-guns.md)):
+  reached by script (`tools/le2-halcyon-run/mounted-gun.ps1`: `BioP_GthN7a` by console, the gun's chunk streamed with `mevr
+  mountgun stream`, the gun's own `Used`); game mode 1, the gun the pawn, the game's third-person gun camera in stereo; every
+  on-foot system stood down. **Fixed (the safe fallback):** the crosshair was hidden with no ring in its place in a seat; the
+  sequels' host now hides it there only while the hand reticle is drawn (ME2's Hammerhead and ME3's Atlas take the same rule,
+  not run). **Prototype, off** (`[MountedGun] handAim`, `vignette`; `core/vr/GunSeat`, `game/MountedGun`): the right hand's ray
+  aims the shots and turns the gun model, the view stays the game's; measured working on the fake headset. **Left:** the owner's
+  questions (the view, the aim, the left trigger, rail rides; the note's section 6), the rail rides as their scripts play them,
+  ME3's vignette (never drawn on ME3, on foot either), the headset.
 
 #### T36 The game's pause without window focus [G45]
 - **State:** LE1 done · LE2 check first · LE3 check first
