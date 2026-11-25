@@ -279,6 +279,17 @@ The direction is built as above. These are the lane's proposals; nothing beyond 
 - **G. The vignette on moving guns** (`[MountedGun] vignette`): off; the chase runs at 15 m/s (well past the Mako's 150 u/s).
   **Recommendation: on for the two rail rides**, after a headset try.
 
+## 12. The owner's second direction: walk up and grip (2026-11-25)
+
+After section 8 landed the owner asked for something more VR-native: "where we walk up to the turret and grip it with both
+hands and can immediately use it, less on the bespoke first person mode." So the gun is no longer a mode the player is moved
+into: on foot the player walks to an unmanned gun, closes both hands on its grips (the gun's own `Socket_LHand`/`Socket_RHand`),
+and the gun is theirs at once, the view staying where the player's head is (no seat placed 35 cm behind the grips, no settle
+wait: the hands are already on the grips). The game's own man-the-gun route is called underneath (game mode 1 stays the game's
+logic). Section 8's seat placement stays only where the player didn't walk up: a gun entered with A from further away, and the
+two moving guns the script possesses. Letting go of both grips leaves the gun (where the game allows it, `bAllowedToLeave`),
+the player on foot where they stand: the building lane's reading of the direction, to be confirmed by the owner.
+
 ## 11. Not done, and how to check
 
 - The Rannoch N7 shuttle ride as its own script plays it (`TurretPossessionControl`, the shuttle's camera actors); the

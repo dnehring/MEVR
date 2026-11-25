@@ -811,6 +811,9 @@ These unblock the most: almost every other entry gets smaller once they land.
   ME3's vignette (never drawn on ME3, on foot either), the headset.
 - **The owner's direction (2026-11-25):** every mounted gun, the moving ones included, is a first-person experience where the
   player physically operates the turret: eyes at the gun, no authored Shepard, the gun swung by the hands on its grips.
+  **Refined the same day** (research/le3-mounted-guns.md section 12): VR-native, not a mode the player is moved into: walk up to
+  an unmanned gun, close both hands on its grips and it is yours at once, the view staying where your head is; the seat
+  placement only where the player didn't walk up (A from further away, the scripted moving guns).
 - **Built, on by default** (lane T35FP, 2026-11-25, research/le3-mounted-guns.md sections 7-10; `core/vr/GunGrips` shared and
   unit-tested, `game/MountedGun` ME3's adapter; `[MountedGun] firstPerson`, `grips`, `hideBody`): once the enter animation settles
   the view stands 35 cm behind the gun's own grip sockets at the player's eye height over the gunner's floor, carried by a moving
