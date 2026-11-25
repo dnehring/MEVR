@@ -145,6 +145,7 @@
     "game/GuiCursor",
     "game/GunHand",
     "game/GunKick",
+    "game/GunToss",
     "game/Hair",
     "game/HairLook",
     "game/HandAim",
@@ -438,6 +439,7 @@
     "game/GuiCursor",
     "game/GunHand",
     "game/GunKick",
+    "game/GunToss",
     "game/Hair",
     "game/HairLook",
     "game/HandAim",
@@ -733,6 +735,7 @@
     "game/GuiCursor",
     "game/GunHand",
     "game/GunKick",
+    "game/GunToss",
     "game/Hair",
     "game/HairLook",
     "game/HandAim",
@@ -2274,6 +2277,29 @@
     }
    },
    "namespace": "game::gun_kick"
+  },
+  "game/GunToss": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::gun_toss"
   },
   "game/Hair": {
    "games": {

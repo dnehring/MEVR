@@ -17,6 +17,11 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   the squad's weapon wheel and the biotics' focus, A opens the power wheel at your right hand, and the grenades and the voice
   radio move to the right hand; walking and turning stay on their sticks. Holster the gun and everything is as before.
   `[Controls] eitherHand = 0` keeps the gun in your right hand.
+- **Experimental: toss, flip and catch your gun (all three games, off by default).** With `[GunToss] on = 1`, let go of
+  the gun with a throw or a flick of the wrist and it flies, spins and bounces; squeeze either grip as it comes to your hand to
+  catch it (the hand that catches it holds the gun from then on), or pick it up from where it fell. Nothing fires while it's out
+  of your hand. Left lying, it goes back to its holster after 4 seconds or once you walk 2 m away. A gentle let-go puts the gun
+  back in its holster as before.
 - **Fixed: Thespian mode's switch in the menu jumped back to off.** Turning on Speak Shepard's lines on the Voice page turned
   the mode on but showed the switch off again a moment later. The menu now shows every setting as the game uses it.
 - **Biotics you see leave your hand (all three games).** When you cast Throw, Pull or Warp (and Lift, Lash, Flare or

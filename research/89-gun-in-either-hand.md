@@ -5,9 +5,9 @@ The owner, 2026-11-24: guns "could be switched to be left or right-handed instea
 right-handed ... pull from the holster something like a shotgun and be able to switch it", leaning into Half-Life: Alyx;
 then, asked what the free hand's controls do while the left hand holds the gun: "I think it would be reasonable to flip the
 squad powers and mirror them". Step 2 of the order in research/73 section 5.4 (step 1, the gun's collision, is research/73
-section 5; step 3, the gun as a prop, is section 8 below). Built 2026-11-24 on every game, on by default; unit-tested; **run on
-ME1's fake headset the same night** (section 6: the pass, the left-hand hold, the holster, the left hand's own draw), the rest
-[verify] (section 7).
+section 5; step 3, the gun as a prop, is section 9 below: built 2026-11-25, off by default). Built 2026-11-24 on every game, on
+by default; unit-tested; **run on ME1's fake headset the same night** (section 6: the pass, the left-hand hold, the holster, the
+left hand's own draw), the rest [verify] (section 7).
 
 ## 1. What the player does
 
@@ -146,9 +146,79 @@ ME2 and ME3.
 
 ## 8. Next: the gun as a prop (step 3)
 
-A toss, a flip, a catch, a drop, on top of this: our own flight (the release velocity from `core/ik/Throwing`'s history and
-the controller's turn, gravity, `Engine.Actor.Trace` for bounces and rest), `Prop01` written to the flying gun (it is culled by
-its own padded box, game/ArmIk), an assisted catch by either grip within about 10 cm (the catching hand becomes the gun hand
-through game/GunHand), the game's weapon left drawn (nothing fires while it flies; switches and holsters bring it back; a
-cinematic or a level change puts it in its holster); a dropped gun lies where it fell and goes back to its holster after a few
-seconds or 2 m away.
+The plan of 2026-11-24 (a toss, a flip, a catch, a drop on our own flight, `Prop01` written to the flying gun, an assisted
+catch by either grip, the game's weapon left drawn, a dropped gun back to its holster after a few seconds or 2 m away): the
+owner's "Yes, start it" (2026-11-25). Built as section 9.
+
+## 9. The gun as a prop (built 2026-11-25)
+
+**Off by default until the headset check** (`[GunToss] on = 1`; the owner's rule for a new control flow, memory "ask before
+interaction designs": the let-go that tosses is new). Every game; unit-tested (`tests/GunTossTests.cpp`); section 9.4 the run.
+
+### 9.1 What the player does
+
+- **Toss it:** with the gun out on foot, let go of the grip with a throw (the hand at 1.6 m/s or faster, `tossSpeedMS`) or a
+  flick of the wrist (540 degrees a second or faster, `tossSpinDegS`: a flip), away from a holster and with the other hand off
+  the gun. A slower let-go is the holsters' as ever (back to its holster after `releaseGrace`); a let-go at the gun's own slot
+  holsters it; a let-go with both hands on the gun is the pass (section 1).
+- **Catch it:** squeeze either grip as the gun comes to that hand: its handle (from the wrist bone 60% of the way to the
+  muzzle) within 10 cm of the controller (`catchRadiusM`), the squeeze up to 0.15 s early (`catchBufferS`). A grip already
+  held as it was tossed never catches (a fresh squeeze only). The hand that threw it can't catch it in its first 0.12 s (the
+  grip's own bounce). The other hand's catch makes it the gun hand (section 1's controls move with it), with `eitherHand`.
+- **Pick it up** where it fell: a fresh squeeze with the handle within 14 cm (`pickupRadiusM`).
+- **Leave it:** lying 4 s (`returnS`), or the player 2 m away (`returnDistanceM`), or 5 s in the air without landing: it goes
+  back to its holster (the holsters' let-go return, below); it lies where it is until the game has put it away.
+- **Nothing fires** while it's out of the hand (the gun hand's trigger kept from the game); a switch, a cinematic, a load,
+  anything that puts the gun away ends the toss at once (the gun is the game's again).
+- Haptics: a tick in the throwing hand, a click in the catching hand, a tap in the nearer hand when it hits something fast.
+
+### 9.2 How it works
+
+- **The rules and the flight: `core/ik/GunToss`** (`Machine`: `Toss` from a `Release`, `Update` each tick with the hands and
+  a trace callback; phases `Held`, `Flying`, `Resting`, `Caught`, `Returning`). The gun is a rigid body: its "carrier" (the
+  bone it hangs on, Shepard's right hand bone, as game/weapon's grip measures the gun in it: `barrel`, `up`, `muzzle`), its
+  centre of mass 40% of the way up the bore, the release velocity at the centre of mass the controller's plus the wrist's turn
+  times the lever (`velocity + spin x (com - grip)`), gravity 9.81 m/s². One trace a tick from the centre of mass to its next
+  place plus the gun's half thickness (`gunRadiusM` 0.03); a hit sets it a half thickness off the surface, turns the speed into
+  it back by `restitution` (0.25) and takes `friction` (0.45) of the speed along it, the spin to 0.6; slower than 0.35 m/s on
+  a floor (normal z > 0.6) it rests, turned onto its side over 0.15 s (`RestRotation`: its side along the normal, the bore along
+  the floor where it pointed). A catch freezes the carrier and moves it with the catching hand while the weight eases 1 to 0
+  over `blendS` (0.12 s, smoothstep), then `Done`.
+- **The game: `game/GunToss`.** `Update` runs inside arm IK's drive (first person, the controllers) with the tracking frame, the
+  mesh's transform and the drawn carrier (the right hand bone as drawn, or `MirroredGunHand` with the gun in the left hand). It
+  keeps each physical hand's world place (a `throwing::MotionHistory` in world metres: the walk and the turns count, the gun
+  inherits them) and turn (world quaternions, the fastest pair 30 ms or more apart in the last 120 ms). The release: its own
+  latch of the gun hand's grip (role order) going open with the weapon in hand (`holsters::WeaponInHand`, `weapon::Key`), the
+  holsters live, the hand in no slot, no support grip, the grip measured, the gun's bones known. The trace: `Engine.Actor.Trace`
+  from the player's pawn with actors, pawns and the player's own things passed over (hand contact's rule). The catch by the
+  other hand calls `gun_hand::CaughtBy` (core/vr/GunHand `Machine::Take`), and the holsters wait until the host publishes the
+  swap (0.3 s at most).
+- **The gun drawn where it flies: `engine::bone_pose::Request::prop`.** Arm IK puts the carrier into the request in the frame
+  the mesh will be drawn in (its world place kept: the mesh's move over the last tick repeated, as the goals' frame of
+  research/84 is predicted), with the gun's bones (`SkeletonInfo::gunBones`: Prop01 and what hangs on it, the same as the
+  mirror's) and the weight. The writer, after the arms (and the mirror), moves those bones rigidly from where the hand carries
+  them to the carrier, blended by the weight (`PropBonesMatch` checks their names; `PropWrites()` counts). The body scale
+  unscales the carrier with the goals.
+- **What stands down while it's out of the hand** (`gun_toss::OutOfHand`): arm IK's hold (both hands empty hands; the fingers
+  too), so the support grip, the sight shift, the kick and the gun's contact have nothing to work on; `weapon::SetOutOfHand`
+  pauses game/weapon's readings (`ReadHeld` answers nothing: the aim, the sights, the scope and the kick stand down) and its grip
+  measurement (the grip is kept); `gamepad::Options::rightTrigger = false` (`kFlagNoRightTrigger`, bit 29, inverted: an older
+  mod keeps RT) keeps the gun hand's trigger from the game; the holsters skip their machine (`gun_toss::HoldsForHolsters`:
+  flying or lying, or a catch by the other hand until the swap), so a let-go's return never starts and a squeeze is never a
+  holster's. When it is to go back (`Returning`) the holsters go on with the grip open and their own let-go return puts it
+  away (`TryHolster`, or ME2's own last step in a fight); a grip held then waits for its let-go.
+- Arm IK not driving the hands for 0.3 s (a scene, a menu, third person) ends the toss (`gun_toss::Tick`).
+
+### 9.3 Settings, console, logs
+
+`[GunToss]` in the settings file (appended once): `on` (0), `tossSpeedMS` 1.6, `tossSpinDegS` 540, `catchRadiusM` 0.10,
+`catchBufferS` 0.15, `returnS` 4, `returnDistanceM` 2; file-only `pickupRadiusM` 0.14, `restitution`, `friction`. Console
+`mevr guntoss [status | on | off | auto | throw <m/s ahead> [spin deg/s] [m/s up] | drop | returns <s>|auto]`: `throw` and
+`drop` make the next let-go of the gun a toss with that velocity (ahead along the view, spinning about the gun's side), for tests
+without controllers; the status gives the handle's place in tracking space (for a replayed hand: `make-walk-recording.py`'s
+`rat@`/`lat@`). Logs `gun toss:`, `weapon: the gun is out of the hand`, `holsters: the gun is out of the hand (tossed): the
+holsters wait`; snapshot `"mod"."gunToss"` (phase, place, weight, counts).
+
+### 9.4 In the game
+
+Not run yet.

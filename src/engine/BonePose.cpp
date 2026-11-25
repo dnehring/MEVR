@@ -76,6 +76,7 @@ std::atomic<bool> gBroken{false};  // an access violation in the writer: writes 
 std::atomic<unsigned> gCalls{0};
 std::atomic<unsigned> gPlayerCalls{0};
 std::atomic<unsigned> gWrites{0};
+std::atomic<std::uint64_t> gPropWrites{0};  // writes that put the tossed gun where it flies or lies (Request::prop)
 // The unscaled body (research/58): the last write's eye height and floor (UnscaledBody), under gSampleLock.
 Unscaled gUnscaled;
 std::uint64_t gUnscaledMs = 0;
@@ -407,24 +408,35 @@ std::optional<ik::Transform> StepSince(Request const& request, Mesh const* mesh,
 
 // The gun's bones for the left hand (Request::mirror) as published: in range, the same names, the first hanging on the right
 // hand bone and each other one below an earlier one.
-bool MirrorBonesMatch(Mesh* mesh, Request const& request, int count, int rightHand) {
-    Mirror const& m = request.mirror;
-    if (m.gunCount <= 0 || m.gunCount > kMaxGunBones || rightHand < 0 || rightHand >= count) {
+bool GunBonesMatch(Mesh* mesh, Request const& request, std::array<int, kMaxGunBones> const& bones,
+    std::array<std::uint64_t, kMaxGunBones> const& keys, int gunCount, int count, int rightHand) {
+    if (gunCount <= 0 || gunCount > kMaxGunBones || rightHand < 0 || rightHand >= count) {
         return false;
     }
-    for (int k = 0; k < m.gunCount; ++k) {
-        int const bone = m.gunBones[static_cast<std::size_t>(k)];
-        if (bone < 0 || bone >= count || skeleton::RefBoneKey(mesh, bone) != m.gunKeys[static_cast<std::size_t>(k)]) {
+    for (int k = 0; k < gunCount; ++k) {
+        int const bone = bones[static_cast<std::size_t>(k)];
+        if (bone < 0 || bone >= count || skeleton::RefBoneKey(mesh, bone) != keys[static_cast<std::size_t>(k)]) {
             return false;
         }
         int const parent = request.parents[static_cast<std::size_t>(bone)];
         bool const hangs = k == 0 ? parent == rightHand
-                                  : std::find(m.gunBones.begin(), m.gunBones.begin() + k, parent) != m.gunBones.begin() + k;
+                                  : std::find(bones.begin(), bones.begin() + k, parent) != bones.begin() + k;
         if (!hangs) {
             return false;
         }
     }
     return true;
+}
+
+bool MirrorBonesMatch(Mesh* mesh, Request const& request, int count, int rightHand) {
+    Mirror const& m = request.mirror;
+    return GunBonesMatch(mesh, request, m.gunBones, m.gunKeys, m.gunCount, count, rightHand);
+}
+
+// The gun as a prop (Request::prop): the same check of its bones.
+bool PropBonesMatch(Mesh* mesh, Request const& request, int count, int rightHand) {
+    Prop const& p = request.prop;
+    return GunBonesMatch(mesh, request, p.gunBones, p.gunKeys, p.gunCount, count, rightHand);
 }
 
 // Copies the request for `self`, or false if there's nothing to write for it.
@@ -465,6 +477,7 @@ bool TakeRequest(Mesh const* self, Request& copy) {
         copy.gunShift = gRequest.gunShift;
         copy.gunKick = gRequest.gunKick;  // a new field must be copied here (see gunShift above)
         copy.mirror = gRequest.mirror;
+        copy.prop = gRequest.prop;
         copy.fingers = gRequest.fingers;
         copy.legs = gRequest.legs;
         copy.keep.assign(gRequest.keep.begin(), gRequest.keep.end());
@@ -733,6 +746,9 @@ void Write(Mesh* self, float deltaTime) {
         request.support.calibratedSpan = bs::UnscaleVector(scale, request.support.calibratedSpan);
         request.gunShift = bs::UnscaleVector(scale, request.gunShift);
         request.gunKick.backUnits = bs::UnscaleLength(scale, request.gunKick.backUnits);
+        // The tossed gun's bone: where the scale (applied to every bone after the solves) puts it back, its own scale with it.
+        request.prop.carrier.translation = bs::Unscale(scale, request.prop.carrier.translation);
+        request.prop.carrier.scale = bs::UnscaleLength(scale, request.prop.carrier.scale);
         for (Leg& leg : request.legs) {
             leg.ankle = bs::Unscale(scale, leg.ankle);
             leg.knee = bs::Unscale(scale, leg.knee);
@@ -1141,6 +1157,30 @@ void Write(Mesh* self, float deltaTime) {
             pose[mirror.gunBones[static_cast<std::size_t>(k)]] = ik::Compose(relative[static_cast<std::size_t>(k)], *gunHand);
         }
         first = (std::min)(first, mirror.gunBones[0]);
+    }
+    // The gun as a prop (research/89 section 9, Request::prop): its bones moved rigidly from where the hand carries them (the
+    // right hand bone, or the mirrored hand above) to the tossed gun's place, as far as the weight says.
+    if (Prop const& prop = request.prop; prop.enabled) {
+        if (!PropBonesMatch(mesh, request, count, rightHand)) {
+            Reject("the tossed gun: its bones don't match (it stays in the hand)");
+        } else if (std::isfinite(prop.carrier.translation.x) && std::isfinite(prop.carrier.translation.y) &&
+                   std::isfinite(prop.carrier.translation.z) && prop.carrier.scale > 1e-6) {
+            ik::Transform const carried = gunHand ? *gunHand : pose[rightHand];
+            double const w = std::clamp(std::isfinite(prop.weight) ? prop.weight : 0.0, 0.0, 1.0);
+            ik::Transform placed;
+            placed.rotation = ik::Slerp(carried.rotation, ik::Normalize(prop.carrier.rotation), w);
+            placed.translation = carried.translation + (prop.carrier.translation - carried.translation) * w;
+            placed.scale = carried.scale + (prop.carrier.scale - carried.scale) * w;
+            std::array<ik::Transform, kMaxGunBones> relative{};
+            for (int k = 0; k < prop.gunCount; ++k) {
+                relative[static_cast<std::size_t>(k)] = ik::Relative(pose[prop.gunBones[static_cast<std::size_t>(k)]], carried);
+            }
+            for (int k = 0; k < prop.gunCount; ++k) {
+                pose[prop.gunBones[static_cast<std::size_t>(k)]] = ik::Compose(relative[static_cast<std::size_t>(k)], placed);
+            }
+            first = (std::min)(first, prop.gunBones[0]);
+            gPropWrites.fetch_add(1, std::memory_order_relaxed);
+        }
     }
     // What this call leaves of the kick in the pose (set as the call's sample once the pose is written, below).
     KickSample kickSample;
@@ -2486,6 +2526,10 @@ std::optional<SceneHandsSample> LatestSceneHands() {
 
 std::uint64_t TotalWrites() {
     return gTotalWrites.load(std::memory_order_relaxed);
+}
+
+std::uint64_t PropWrites() {
+    return gPropWrites.load(std::memory_order_relaxed);
 }
 
 void LogStats() {

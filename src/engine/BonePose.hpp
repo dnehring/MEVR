@@ -167,6 +167,20 @@ struct Mirror {
     int gunCount = 0;
 };
 
+// The gun as a prop (research/89 section 9, game/GunToss): the gun out of the hand, tossed or lying. After the arms are posed
+// (and the gun in the left hand mirrored), the gun's bones (Prop01 and what hangs on it: `gunBones` as in Mirror) are moved
+// rigidly from where the hand carries them to where `carrier` puts the bone they hang on (component space, the scaled world
+// like the goals: the writer unscales it with them), blended by `weight` (1: all of it; less while a catch eases the gun into
+// the hand). Checked by the bones' names like the chains'. Off: nothing of this runs.
+struct Prop {
+    bool enabled = false;
+    ik::Transform carrier;
+    double weight = 1.0;
+    std::array<int, kMaxGunBones> gunBones{};
+    std::array<std::uint64_t, kMaxGunBones> gunKeys{};
+    int gunCount = 0;
+};
+
 // What the writer did with Request::mirror on its last write, within half a second: the right hand bone the gun hangs on as
 // written (component space, scaled like the pose, in the call's frame), for readers measuring the gun in that hand (game/weapon's
 // grip, the support grip's foregrip), since Shepard's own right hand is on the foregrip or free then.
@@ -298,6 +312,7 @@ struct Request {
     ik::Vec3 gunShift;
     GunKick gunKick;
     Mirror mirror;  // the gun in the left hand (research/89); off: as before
+    Prop prop;      // the gun out of the hand (research/89 section 9); off: as before
     Fingers fingers;
     std::array<Leg, 2> legs;  // 0 left, 1 right
 
@@ -589,6 +604,8 @@ void LogFirstWrite();
 // Poses written since the hook went in (any thread; never reset by the heartbeat): a caller
 // compares it across ticks to know the pose it asked for is being written.
 std::uint64_t TotalWrites();
+// Writes that put the tossed gun where it flies or lies (Request::prop), since the hook went in.
+std::uint64_t PropWrites();
 // Heartbeat: calls, writes, rejections, the latest before/after per arm, and how often a solve
 // moved a kept bone (Request::keep; kept animated anyway).
 void LogStats();

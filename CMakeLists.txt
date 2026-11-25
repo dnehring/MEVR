@@ -366,6 +366,8 @@ set(MEVR_MOD_SOURCES
     src/core/ik/HandContact.hpp
     src/core/ik/HandMirror.cpp
     src/core/ik/HandMirror.hpp
+    src/core/ik/GunToss.cpp
+    src/core/ik/GunToss.hpp
     src/core/ik/Clip.cpp
     src/core/ik/BodySpheres.cpp
     src/core/ik/BodyStandIn.cpp
@@ -640,6 +642,8 @@ set(MEVR_MOD_SOURCES
     src/game/HandContact.hpp
     src/game/GunHand.cpp
     src/game/GunHand.hpp
+    src/game/GunToss.cpp
+    src/game/GunToss.hpp
     src/game/HandsTrace.cpp
     src/game/HandsTrace.hpp
     src/game/HandAim.cpp
@@ -1702,6 +1706,7 @@ if (MEVR_BUILD_TESTS)
         tests/GoalStepTests.cpp
         tests/HandContactTests.cpp
         tests/GunHandTests.cpp
+        tests/GunTossTests.cpp
         tests/ClipTests.cpp
         tests/BodySpheresTests.cpp
         tests/BodyStandInTests.cpp
@@ -1743,6 +1748,7 @@ if (MEVR_BUILD_TESTS)
         src/core/ik/HandContact.cpp
         src/core/ik/HandMirror.cpp
         src/core/vr/Handedness.cpp
+        src/core/ik/GunToss.cpp
         src/core/vr/GunHand.cpp
         src/core/ik/Clip.cpp
         src/core/ik/BodySpheres.cpp

@@ -23,6 +23,10 @@ struct Link {
 void Tick(double deltaSeconds, Link const& link);
 // The gun is in the left hand (what the host was last told).
 bool GunInLeft();
+// Either hand may hold the gun now ([Controls] eitherHand, a host that swaps the hands, the writer able to mirror the hold).
+bool EitherHand();
+// The tossed gun was caught by that physical hand (game/GunToss): it is the gun hand from the host's next sample on.
+void CaughtBy(bool left);
 std::string Command(std::string const& args);
 std::string StatusJson();
 void LogStats();

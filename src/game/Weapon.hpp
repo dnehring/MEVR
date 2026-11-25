@@ -73,6 +73,10 @@ std::optional<Muzzle> CurrentAsDrawn();
 std::optional<engine::UnrealVector> ToDrawn(engine::UnrealVector const& world);
 // The grip, once measured for the weapon held in the right hand.
 std::optional<Grip> RightHandGrip();
+// The gun is out of the hand (game/GunToss: tossed, lying, or easing back into the hand): its readings (Current, CurrentAsDrawn,
+// ToDrawn, ModelInGunFrame, BoneWorld) answer nothing, so the aim, the sights and the kick stand down, and the grip isn't
+// measured again (the gun's bones aren't on the hand). The grip and the weapon's identity stay.
+void SetOutOfHand(bool out);
 // The verified weapon in the right hand, as an identity to compare (0: none).
 std::uintptr_t Key();
 // The same weapon as an object (the SFXGame.BioWeaponRanged), checked alive this tick, for a feature that reads or

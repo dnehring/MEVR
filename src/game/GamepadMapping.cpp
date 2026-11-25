@@ -344,7 +344,7 @@ std::uint32_t ToFlags(Options const& options) {
            (options.cockpitLook ? kFlagCockpitLook : 0u) | (options.physicalCrouch ? kFlagPhysicalCrouch : 0u) |
            (options.powerWheel ? kFlagPowerWheel : 0u) | (options.modPowerHold ? kFlagModPowerHold : 0u) |
            (options.squadPlace ? kFlagSquadPlace : 0u) | (options.handPowerWheel ? kFlagHandPowerWheel : 0u) |
-           (options.modCrouchClick ? kFlagModCrouchClick : 0u) |
+           (options.modCrouchClick ? kFlagModCrouchClick : 0u) | (options.rightTrigger ? 0u : kFlagNoRightTrigger) |
            ((static_cast<std::uint32_t>(options.wheelStick) << kWheelStickShift) & kWheelStickMask) |
            ((static_cast<std::uint32_t>(options.rbSource) << kRbSourceShift) & kRbSourceMask);
 }
@@ -373,6 +373,7 @@ Options FromFlags(float distance, float acquire, float release, std::uint32_t fl
     options.modPowerHold = (flags & kFlagModPowerHold) != 0;
     options.squadPlace = (flags & kFlagSquadPlace) != 0;
     options.modCrouchClick = (flags & kFlagModCrouchClick) != 0;
+    options.rightTrigger = (flags & kFlagNoRightTrigger) == 0;
     std::uint32_t const stick = (flags & kWheelStickMask) >> kWheelStickShift;
     options.wheelStick = stick <= static_cast<std::uint32_t>(WheelStick::Either) ? static_cast<WheelStick>(stick) : WheelStick::Right;
     std::uint32_t const source = (flags & kRbSourceMask) >> kRbSourceShift;
@@ -484,7 +485,7 @@ XINPUT_GAMEPAD FromControllers(vr::controllers::State const& input, Latches& lat
         pad.sThumbRX = pad.sThumbRY = 0;  // squad placement's selector (game/SquadPlace) while B is held
     }
     pad.bLeftTrigger = options.leftTrigger && !options.leftTriggerShoulder ? ToTrigger(l.trigger) : BYTE{0};
-    pad.bRightTrigger = ToTrigger(r.trigger);
+    pad.bRightTrigger = options.rightTrigger ? ToTrigger(r.trigger) : BYTE{0};
 
     WORD buttons = 0;
     bool const leftGrip = Latch(latches.leftGrip, l.squeeze);

@@ -181,6 +181,21 @@ bool GunInLeft() {
     return gWish;
 }
 
+bool EitherHand() {
+    return gSettings.on && !gToldNoHost && !gOverride && arm_ik::GunCanChangeHands();
+}
+
+void CaughtBy(bool left) {
+    if (gOverride || (left && !EitherHand())) {
+        return;
+    }
+    if (left != gMachine.GunInLeft()) {
+        gLastEvent = std::format("caught by the {} hand", Hand(left));
+        log::Info("gun hand: the {} hand caught the tossed gun: it is the gun hand now", Hand(left));
+    }
+    gMachine.Take(left);
+}
+
 std::string Command(std::string const& args) {
     std::istringstream words(args);
     std::string verb;

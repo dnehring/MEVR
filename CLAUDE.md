@@ -602,6 +602,16 @@ switching frameworks.
   left hand (the runtime aim pose). `mevr gunhand [status|left|right|auto]`; logs `gun hand:`; snapshot `"mod"."gunHand"`.
   Seen on ME1's fake headset 2026-11-24 (research/89 section 6: the pass, the left-hand hold, the left hand's own draw at a
   holster; replays with `make-walk-recording.py`'s `lgrip` and `lat@X@Y@Z`); firing left-handed, ME2 and ME3 not yet.
+  **The gun as a prop** (research/89 section 9, 2026-11-25, the owner's "Yes, start it"; **off by default**, `[GunToss] on`;
+  rules and flight `core/ik/GunToss`, unit-tested; `game/GunToss`): a let-go of the gun at 1.6 m/s or a wrist flick at 540
+  degrees a second (away from a holster, alone on the gun) tosses it: our own rigid body under gravity, one `Engine.Actor.Trace`
+  a tick for its bounces, at rest on its side; a fresh squeeze of either grip with its handle within 10 cm (0.15 s early allowed;
+  14 cm lying) catches it, the other hand becoming the gun hand (`gun_hand::CaughtBy`); lying 4 s or 2 m away it goes back to
+  its holster by the holsters' own let-go return. The gun's bones are written where it flies (`bone_pose::Request::prop`, in the
+  frame the mesh is drawn in, blended out over 0.12 s at a catch); meanwhile both hands are empty, `weapon::SetOutOfHand` pauses
+  the aim, sights and kick, the holsters skip their machine (`gun_toss::HoldsForHolsters`) and the gun hand's trigger is kept
+  from the game (`gamepad::Options::rightTrigger`, `kFlagNoRightTrigger` bit 29: a host change). `mevr guntoss [status | on |
+  off | auto | throw <m/s> [spin] [up] | drop | returns <s>]`; logs `gun toss:`; snapshot `"mod"."gunToss"`.
 - LE1 body at the player's size ([research/58](research/58-body-scale.md), floor lock 2026-11-07; `core/ik/BodyScale`,
   `core/vr/FloorLock`, `plugin/FloorLock`, `game/BodyScale`): ordinary on-foot first person puts the common eye centre at
   `pawn.Location.z - CylinderComponent.CollisionHeight + unitsPerMeter * live STAGE/LOCAL_FLOOR eye height`, independent of

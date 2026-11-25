@@ -20,6 +20,7 @@
 #include "game/CockpitProbe.hpp"
 #include "game/Fingers.hpp"
 #include "game/GunKick.hpp"
+#include "game/GunToss.hpp"
 #include "game/BodyBase.hpp"
 #include "game/HandContact.hpp"
 #include "game/HandsTrace.hpp"
@@ -1547,6 +1548,27 @@ void Drive(double deltaSeconds) {
                 }
             }
         }
+        // The gun as a prop (game/GunToss, research/89 section 9): a let-go that tosses it, its flight, a catch. While it's out of
+        // the hand, both hands are empty hands (no hold, no support grip, no sight shift, no kick, no gun contact).
+        {
+            gun_toss::Frame toss;
+            toss.deltaSeconds = deltaSeconds;
+            toss.pawn = body->pawn;
+            toss.componentToWorld = componentToWorld;
+            toss.tracking = targets.body;
+            toss.controllers = controllers;
+            int const gunBone = arms[kRight] ? arms[kRight]->hand : -1;  // the right hand bone the gun hangs on
+            if (gunInLeft) {
+                toss.drawnCarrier = engine::bone_pose::MirroredGunHand(mesh);
+            } else if (gunBone >= 0 && static_cast<std::size_t>(gunBone) < pose.size()) {
+                toss.drawnCarrier = engine::skeleton::ToTransform(pose[static_cast<std::size_t>(gunBone)]);
+            }
+            toss.canCarry = !info->gunBones.empty() && arms[kRight].has_value();
+            toss.firstPerson = targets.source == hand_targets::Source::Controllers && targets.anchor == hand_targets::Anchor::View &&
+                !torsoOnly;
+            gun_toss::Update(toss);
+        }
+        bool const tossed = gun_toss::OutOfHand();
         for (int side : {kLeft, kRight}) {
             int const role = vr::handedness::RoleOfBody(side, gunInLeft);
             hand_targets::Hand const& hand = targets.hands[role];
@@ -1586,7 +1608,7 @@ void Drive(double deltaSeconds) {
             // controller's up, so its roll follows the wrist. The weapon model's own axes don't
             // decide the roll (core/ik GunUpInHand, HandForBarrel; game/weapon's grip).
             // With the gun in the left hand the gun hand's arm is the left one, its hold still a right hand's (mirrored by the writer).
-            if (role == kRight && componentRotation && (hand.hasAim || hand.hasRotation)) {
+            if (role == kRight && !tossed && componentRotation && (hand.hasAim || hand.hasRotation)) {
                 if (auto const grip = weapon::RightHandGrip()) {
                     auto const upInHand = gAnatomy[kRight]
                         ? ik::GunUpInHand(grip->barrel, *gAnatomy[kRight], hand_calibration::GunRoll())
@@ -1763,7 +1785,7 @@ void Drive(double deltaSeconds) {
         fingerSkeleton.hands = {arms[kLeft] ? arms[kLeft]->hand : -1, arms[kRight] ? arms[kRight]->hand : -1};
         fingers::Inputs fingerInputs;
         fingerInputs.firstPerson = targets.anchor == hand_targets::Anchor::View;
-        fingerInputs.weaponDrawn = gunAimed || weapon::Key() != 0;
+        fingerInputs.weaponDrawn = gunAimed || (weapon::Key() != 0 && !tossed);  // tossed: both hands empty
         fingerInputs.leftOnGun = support_grip::Held();
         fingerInputs.gunSide = gunArm;
         // The fingers are Shepard's: each hand's from its own (physical) controller.
@@ -2039,6 +2061,35 @@ void Drive(double deltaSeconds) {
             }
         } else {
             ++gNextFrameRefused;
+        }
+    }
+    // The tossed gun (game/GunToss): the bone it hangs on where it flies or lies, in the frame the mesh will be drawn in. Its place
+    // in the world is kept: the mesh's move over the last tick repeated (the goals above ride the view instead).
+    if (std::optional<gun_toss::Pose> const prop = gun_toss::Prop(); prop && !info->gunBones.empty() && arms[kRight] &&
+        info->gunBones.size() <= static_cast<std::size_t>(engine::bone_pose::kMaxGunBones)) {
+        ik::Affine drawnAt = componentToWorld;
+        if (gNextFrameOn && ridesView && lastTick.valid && lastTick.mesh == mesh) {
+            double const share = ik::NextTickShare(deltaSeconds, gExpectedTick > 0.0 ? gExpectedTick : deltaSeconds);
+            for (int c = 0; c < 3; ++c) {
+                drawnAt.m[3][c] += (componentToWorld.m[3][c] - lastTick.componentToWorld.m[3][c]) * share;
+            }
+        }
+        auto const toDrawn = ik::InverseAffine(drawnAt);
+        auto const drawnRotation = ik::RotationOf(drawnAt);
+        double const drawnScale = ik::Length(ik::TransformDirection(drawnAt, {1.0, 0.0, 0.0}));
+        if (toDrawn && drawnRotation && drawnScale > 1e-6) {
+            engine::bone_pose::Prop& p = request.prop;
+            p.enabled = true;
+            p.carrier.rotation = ik::Normalize(ik::Conjugate(*drawnRotation) * prop->carrier.rotation);
+            p.carrier.translation = ik::TransformPoint(*toDrawn, prop->carrier.translation);
+            p.carrier.scale = prop->carrier.scale / drawnScale;
+            p.weight = prop->weight;
+            p.gunCount = static_cast<int>(info->gunBones.size());
+            for (int k = 0; k < p.gunCount; ++k) {
+                int const bone = info->gunBones[static_cast<std::size_t>(k)];
+                p.gunBones[static_cast<std::size_t>(k)] = bone;
+                p.gunKeys[static_cast<std::size_t>(k)] = info->bones.keys[static_cast<std::size_t>(bone)];
+            }
         }
     }
     gNextFrame = {ridesView, mesh, componentToWorld, headNow, viewNow, remainingNow};
