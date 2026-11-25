@@ -478,7 +478,7 @@ These unblock the most: almost every other entry gets smaller once they land.
   the squad's and the powers' controls mirror to the free hand): draw with the free hand at a holster, pass the gun by letting
   go with the gun hand while both hold it; the host publishes the controllers in role order (HostServices v49), the writer
   mirrors the hold onto Shepard's left arm; every game, on by default (`[Controls] eitherHand`), unit-tested, not run in a
-  game. Next in the owner's order: the gun as a prop (toss, flip, catch, drop; research/89 section 7).
+  game. Next in the owner's order: the gun as a prop (toss, flip, catch, drop; research/89 section 8). Both seen on ME1's fake headset 2026-11-24 (research/73 section 5.3: the gun held off a door; research/89 section 6: the pass, the left-hand hold, the left hand's own draw).
 - **Shared since 2026-11-18 (lane ANC, the owner's ME2 session's "almost magnetic" cover):** a crouch keeps first person
   (`ik::FirstPersonAnchor`: with the floor lock, or a crouch on foot out of cover, only the horizontal distance to Shepard's
   animated head decides; ME2's crouch had put his head 75 units from the view and arm IK's third-person anchor dropped the drawn

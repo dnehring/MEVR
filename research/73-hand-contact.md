@@ -119,10 +119,15 @@ the gun stops at people and walls, the free hand stops at the gun, and the shots
 
 ### 5.3 [verify]
 
-1. **In a game** (fake headset): a replay with the gun drawn and the right hand pushed forward into a wall (a recording made
-   with `tools/make-walk-recording.py --hands view` and the hands moved forward, standing a metre from a wall), then
-   `mevr contact`: "a wall in the gun's way", the right hand "its gun at the wall", and a snapshot with the drawn muzzle at the
-   wall while the controller is past it. Then beside a squadmate with the barrel swept through them.
+1. **In a game: the wall, seen on ME1's fake headset (2026-11-24,** session `2026-11-24_23-49-07-gunwall`, the Citadel save before
+   the Lower Markets' locked door): the pistol drawn, the hands held 0.50 m ahead (`make-walk-recording.py --hands-at
+   0.09,0.10,0.50 --grip`, `--plan stand:3,forward:3,stand:60`) and Shepard walked into the door: `the gun: on: a wall in the
+   gun's way (1 traces)` (the arm's line met the door), `right hand: its gun at the wall (51.4 cm in, the hand kept 51.4 cm out)`;
+   the snapshot's right wrist 0.58 m off its controller, out of view, the left at its controller. In the 30 s before, with
+   nothing in reach, 5,184 traces in 2,592 ticks found no wall and passed nothing over. **Open (the headset's):** a controller
+   that far past a wall pulls the drawn hand back to the face; whether past some distance the gun should rather stay with the
+   hand (a limit on the hold-off) is the owner's call. **Still not seen:** the gun against a person (nobody was within 2.5 m)
+   and the free hand on the gun.
 2. **What the traces hit**: the first-walls log names the actors; check that nothing of the player's own (the held gun, a
    holstered one, the omni-tool's effects) or a trigger volume is taken for a wall. A false wall shows as the gun pushed with
    nothing in front of it.

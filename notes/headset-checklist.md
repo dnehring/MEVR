@@ -917,12 +917,10 @@ Ask Claude to run them when the machine is free; each is a console command, a sn
 - Hand contact (research/73 section 3, 2026-11-18): beside a squadmate with a hand replay held into them, `mevr contact
   people` lists them with 12+ capsules a side, and a snapshot shows `mod.handContact.hands[*].touching` and the drawn wrist
   off its controller; on ME1, ME2 and ME3.
-- The gun's contact (research/73 section 5.3, 2026-11-24): with a gun drawn and a hand replay pushing the right hand into a
-  wall a metre away, `mevr contact` says "a wall in the gun's way" and the right hand "its gun at the wall", the snapshot's
-  drawn muzzle sits at the wall; the first-walls log names a level actor, never the player's own gun.
-- The gun in either hand (research/89 section 6): `mevr gunhand left` with a gun drawn and a hand replay: the snapshot's left
-  hand holds the gun along the left controller's aim; a replay squeezing the left grip at the left hip with the weapon away
-  logs "gun hand: the left hand draws at hipLeft" and the holsters' draw; on ME1, ME2 and ME3 (ME3's Prop01 [verify]).
+- The gun's contact (research/73 section 5.3): the wall seen on ME1 2026-11-24; still to do on the fake headset: the gun swept
+  through a squadmate standing beside the player, the free hand resting on the barrel, and ME2/ME3.
+- The gun in either hand (research/89 sections 6-7): the pass, the left-hand hold, the holster and the left hand's own draw
+  seen on ME1 2026-11-24; still to do: a shot from the left hand, the mirrored buttons, and ME2/ME3 (ME3's Prop01 [verify]).
 - ME2's vault with the gun held (lane C2): `tools/le2-halcyon-run/vault.ps1 -Runs 3 -Mode tap` again on main after dc7c6f98
   (every tick's wrists within 0.15 m; 0.08 m at most on 2026-11-15), and `-Support`: the two-handed hold is refused by the
   game (the support grip's LT zooms the gun, `CanPerformMantle` tests it).

@@ -5,8 +5,9 @@ The owner, 2026-11-24: guns "could be switched to be left or right-handed instea
 right-handed ... pull from the holster something like a shotgun and be able to switch it", leaning into Half-Life: Alyx;
 then, asked what the free hand's controls do while the left hand holds the gun: "I think it would be reasonable to flip the
 squad powers and mirror them". Step 2 of the order in research/73 section 5.4 (step 1, the gun's collision, is research/73
-section 5; step 3, the gun as a prop, is section 7 below). Built 2026-11-24 on every game, on by default; unit-tested, **not
-yet run in a game** ([verify], section 6).
+section 5; step 3, the gun as a prop, is section 8 below). Built 2026-11-24 on every game, on by default; unit-tested; **run on
+ME1's fake headset the same night** (section 6: the pass, the left-hand hold, the holster, the left hand's own draw), the rest
+[verify] (section 7).
 
 ## 1. What the player does
 
@@ -111,20 +112,39 @@ tests `tests/GunHandTests.cpp` (the role swap, the rules, the mirror).
 - **The sequels' Hammerhead and ME3:** the mod asks for the left hand only on foot with a gun out; ME3's skeleton's `Prop01`
   is [verify] (without it the warning, and the right hand).
 
-## 6. [verify]
+## 6. In the game (ME1, fake headset, 2026-11-24)
 
-1. **In a game** (fake headset): `mevr gunhand left` with a gun drawn and a hand replay: the snapshot's left hand holds the
-   gun (the drawn left wrist at the left controller, the muzzle along its aim), the shots leave the gun, the right trigger is
-   the squad's, `mevr gunhand` says "the gun hand is the left". Then a replay that squeezes the left grip at the left hip with
-   the weapon away: "gun hand: the left hand draws at hipLeft", the holsters' draw, the shotgun in the left hand.
-2. **The pass** in a replay: both hands on a rifle, the right grip let go: "the gun passes to the left hand", no return.
-3. **The mirrored hold looks right** on ME1's and ME2's rigs (the left hand wraps the grip, not inside the gun) and the
-   fingers (the gun rule on the left hand) close on it.
-4. **Haptics** reach the hand that holds the gun (the kick's pulse, a holster's buzz).
-5. **Headset:** drawing with either hand, passing, and the mirrored controls in a fight: is "X uses, Y the squad arc, A the
-   power wheel" while the left hand holds the gun the right mirror, or should some buttons stay put?
+Session `%LOCALAPPDATA%\MEVR\sessions\2026-11-24_23-45-25-gunhand` (main 462e8310, the players' build; the Citadel save the game
+continues, before the Lower Markets' locked door; run script: draw, pass, hold, holster, draw with the left hand; replays from
+`make-walk-recording.py` with its new `lgrip` and `lat@X@Y@Z` parts). `arm IK: the gun's bones for the left hand: 2 from Prop01`;
+no writer rejection.
 
-## 7. Next: the gun as a prop (step 3)
+1. **The right hand draws** (`--grip`, `mevr weapon pistol`): the pistol in the right hand, `gun hand: the gun hand is the
+   right`, the gun's two traces a tick running (research/73 section 5).
+2. **The pass, by itself:** switching the replay to one with the left grip held and the right let go, with the pistol out, the
+   support grip took the left hand and the rule passed the gun: `gun hand: the gun passes to the left hand (both hands held it,
+   the right let go)`. Then `mevr gunhand left` held it. The snapshot: **the pistol in Shepard's left hand, his fingers round
+   the grip, the right hand free; the wrist HUD (health, medi-gel) on his right wrist and the gun's panel on the gun**
+   (`2026-11-24_23-47-46-976`). The host published `left`, the left grip held the gun (`gun grip down`).
+3. **Let go, back to the rules:** the gun went back to its holster and the right hand was the gun hand again.
+4. **The left hand draws by itself:** the left hand put at the holsters' left shoulder slot (from the snapshot's slot centres),
+   then a new left squeeze: `gun hand: the left hand draws at shoulderLeft (sniper rifle): it is the gun hand now`, the holsters
+   drew it as for any grab, the sniper rifle in the left hand (`2026-11-24_23-48-13-103`).
+
+Saves 28 unchanged, the settings restored. Not run: the left trigger firing (no shot fired), the mirrored buttons, the haptics,
+ME2 and ME3.
+
+## 7. [verify]
+
+1. **Firing from the left hand** and the shots leaving the gun's muzzle; the left trigger's squad wheel moved to the right.
+2. **The mirrored buttons in play** (X uses, Y's squad arc, A's power wheel at the right palm, the grenade and radio on the
+   right) and the vibrations in the hand that holds the gun.
+3. **ME2 and ME3** (ME3's Prop01 [verify]).
+4. **Headset:** drawing with either hand, passing, and the mirrored controls in a fight: is "X uses, Y the squad arc, A the
+   power wheel" while the left hand holds the gun the right mirror, or should some buttons stay put? Does the left hand's hold
+   look right up close?
+
+## 8. Next: the gun as a prop (step 3)
 
 A toss, a flip, a catch, a drop, on top of this: our own flight (the release velocity from `core/ik/Throwing`'s history and
 the controller's turn, gravity, `Engine.Actor.Trace` for bounces and rest), `Prop01` written to the flying gun (it is culled by

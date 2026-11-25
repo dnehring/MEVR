@@ -584,7 +584,8 @@ switching frameworks.
   pawns and the player's own things passed over), each a `Wall` that holds off only what its trace showed beyond it (the
   arm's: the palm and the whole gun; the gun's: the gun from the hit on); the free left hand stops at the gun (not while the
   support grip holds or blends it; eased back in over 0.25 s). The shots follow the drawn gun (game/weapon takes only the
-  kick out), so a gun stopped at a wall shoots from where it is drawn. `mevr contact gun|walls|otherhand on|off|auto`.
+  kick out), so a gun stopped at a wall shoots from where it is drawn. `mevr contact gun|walls|otherhand on|off|auto`. Seen on ME1's fake
+  headset 2026-11-24 (a pistol held off a locked door, research/73 section 5.3); people and the free hand not yet.
 - **The gun in either hand** (every game, research/89, the owner 2026-11-24: "flip the squad powers and mirror them";
   `game/GunHand`, rules `core/vr/GunHand`, roles `core/vr/Handedness`, the hold `core/ik/HandMirror` + `engine/BonePose`
   `Mirror` ported from the unmerged `left-hand-mode` branch; `[Controls] eitherHand` 1): with the weapon away the free hand's
@@ -599,7 +600,8 @@ switching frameworks.
   plane (Prop01's subtree carried by a virtual right hand, `MirroredGunHand` for game/weapon's grip and the support grip);
   the fingers from the physical controllers (`Physical()`, `gunSide`); the right-grip calibration stances give none for the
   left hand (the runtime aim pose). `mevr gunhand [status|left|right|auto]`; logs `gun hand:`; snapshot `"mod"."gunHand"`.
-  Not yet run in a game.
+  Seen on ME1's fake headset 2026-11-24 (research/89 section 6: the pass, the left-hand hold, the left hand's own draw at a
+  holster; replays with `make-walk-recording.py`'s `lgrip` and `lat@X@Y@Z`); firing left-handed, ME2 and ME3 not yet.
 - LE1 body at the player's size ([research/58](research/58-body-scale.md), floor lock 2026-11-07; `core/ik/BodyScale`,
   `core/vr/FloorLock`, `plugin/FloorLock`, `game/BodyScale`): ordinary on-foot first person puts the common eye centre at
   `pawn.Location.z - CylinderComponent.CollisionHeight + unitsPerMeter * live STAGE/LOCAL_FLOOR eye height`, independent of

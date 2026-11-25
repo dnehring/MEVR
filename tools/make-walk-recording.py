@@ -62,7 +62,9 @@ galaxy map's ship so). Three more parts for a fight (tools/walk-to.ps1, tools/le
 the right grip for that segment (a gun drawn by a holster stays in the hand; a segment without it lets go, unlike --grip, which
 holds it throughout), `turn@X` pushes the right stick X (-1..1: the game's own turn, [Comfort] turn = game) and `aim@YAW@PITCH`
 points the right controller YAW degrees right of and PITCH degrees above where the head faces (the hand aims, the head stays):
-`stand+grip+aim@20@15+rt:0.3` fires once at something 20 degrees right and 15 up.
+`stand+grip+aim@20@15+rt:0.3` fires once at something 20 degrees right and 15 up. For the left hand: `lgrip` holds the left
+grip for that segment, and `lat@X@Y@Z` puts the left hand at a tracking-space point (a holster's centre as a snapshot's
+`mod.holsters` gives it): `stand:2,lat@-0.2@-0.8@0.1:1,lat@-0.2@-0.8@0.1+lgrip:20` is a left-hand draw at that slot (research/89).
 
 ME1's double-tap uses `r3` instead. These are actual mapped inputs, not a direct recenter
 request; native button side effects still apply. `--live-head` leaves head tracking to
@@ -196,8 +198,8 @@ def main():
         """'forward+lt' or 'stick@45@0.5+a': the name as given, the stick of the part that moves it."""
         sx = sy = 0.0
         for part in text.strip().split("+"):
-            if part.startswith(("turn@", "aim@")) or part == "grip":
-                continue  # the right hand's parts (frame by frame below), never the left stick
+            if part.startswith(("turn@", "aim@", "lat@")) or part in ("grip", "lgrip"):
+                continue  # the hands' parts (frame by frame below), never the left stick
             if part.startswith("stick@"):
                 fields = part.split("@")
                 angle = math.radians(float(fields[1]))
@@ -259,6 +261,10 @@ def main():
                     aim_pitch = float(fields[2]) if len(fields) > 2 else 0.0
                     hand = (*head_orientation(yaw + hand_yaw + float(fields[1]), aim_pitch), *right_hand[4:])
             e0, e1, lh, rh = lowered(eyes[0]), lowered(eyes[1]), lowered(left_hand), lowered(hand)
+            for part in parts:
+                if part.startswith("lat@"):  # the left hand at a tracking-space point (a holster's centre from a snapshot)
+                    x, y, z = (float(v) for v in part.split("@")[1:4])
+                    lh = (*lh[:4], x, y, z)
             if sweep_hz > 0.0:  # both hands swept left and right together (research/84: the stutter while walking)
                 dx = 0.5 * sweep_m * math.sin(2.0 * math.pi * sweep_hz * t)
                 lh = (*lh[:4], lh[4] + dx * right[0], lh[5], lh[6] + dx * right[2])
@@ -270,7 +276,7 @@ def main():
                                (valid if tracking in ("both", "left") else 0) | (8 if parts & {"back-button", "start-button"} else 0) | (2 if "x" in parts else 0)
                                | (1 if "l3" in parts else 0),
                                1.0 if "lt" in parts else 0.0,
-                               1.0 if "back-button" in parts else 0.0, sx * stick, sy * stick, *lh, *lh,
+                               1.0 if parts & {"back-button", "lgrip"} else 0.0, sx * stick, sy * stick, *lh, *lh,
                                (valid if tracking in ("both", "right") else 0) | (2 if parts & {"a", "sprint"} else 0) | (1 if "r3" in parts else 0) | (4 if "b" in parts else 0),
                                trigger, seg_grip, turn_x, 0.0, *rh, *rh))
             if floor_payload:  # the eyes over the floor: standing plus this frame's drop
