@@ -387,6 +387,17 @@ grips 8 s; stand 6 s. Shepard placed with `mevr mountgun place 1`, faced to the 
 - Not run: a gun that refuses (`CanEnterVehicle` false: the 3 s give-up), the moving guns walked up to (they are script-possessed),
   a recenter while manned by a grab, the headset.
 
+## 13. The owner's third direction: the body never leaves (2026-11-25)
+
+After section 12 the owner answered: "We need to show our body and make sure it's a consistent experience where it behaves as
+if my skeleton never left. This is vital to make it feel realistic. Letting go with both hands would trigger the turret to
+'shut down'." So: (1) the player's tracked body (arm IK to the controllers, body follow, the legs, body scale, floor lock:
+everything it does on foot) stays drawn and behaves exactly as on foot while a gun is manned, the hands on the grips being the
+controllers' hands; nothing of the driver's authored pose, enter or exit animation is ever seen (rule 33, research/76). (2) Letting
+go of both grips shuts the turret down: the gun is released and the player is simply on foot, with no exit animation and no
+held view between (section 12.4's 0.9 s goes). `releaseLeaves = 1` is the owner's yes. Section 10's option A and section 12.4's
+"hands and body" open point are settled by this.
+
 ## 11. Not done, and how to check
 
 - The Rannoch N7 shuttle ride as its own script plays it (`TurretPossessionControl`, the shuttle's camera actors); the
