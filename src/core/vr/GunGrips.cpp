@@ -429,6 +429,7 @@ HandBackOutput HandBack::Step(HandBackInput const& in, HandBackSettings const& s
         return out;
     }
     matchedS_ = 0.0;
+    if (onFootS_ < s.matchWaitS) return out;  // the game's camera may still be on its way under the held view: hold
     bool const settled = stillS_ >= s.settleS || onFootS_ >= s.settleMaxS;
     if (!settled) return out;
     if (tries_ < s.tries) {
@@ -444,6 +445,49 @@ HandBackOutput HandBack::Step(HandBackInput const& in, HandBackSettings const& s
     }
     if (sinceTryS_ >= s.tryGapS) easeT_ = 0.0;  // the last try had its chance: ease the rest
     return out;
+}
+
+BodyDecision DecideBody(BodyInput const& in, BodySettings const& s) {
+    BodyDecision out;
+    auto stand = [&](BodyWhy why) {
+        out.posed = false;
+        out.why = why;
+        // In first person at the gun a driver the pipeline doesn't pose shows the game's authored gunner: hidden (the old rule).
+        // A frame missing for a moment (a hitch) is not a reason to hide him: the next tick poses him again.
+        out.hidden = in.seated && in.firstPerson && s.hideFallback && why != BodyWhy::NoFrame && why != BodyWhy::NoDriver;
+        return out;
+    };
+    if (!in.seated) return stand(BodyWhy::NotSeated);
+    if (!in.setting) return stand(BodyWhy::Off);
+    if (!in.firstPerson) return stand(BodyWhy::NotFirstPerson);
+    if (!in.driver) return stand(BodyWhy::NoDriver);
+    if (!std::isfinite(in.driverFromEyesM) || in.driverFromEyesM > std::max(0.0, s.maxApartM)) return stand(BodyWhy::TooFar);
+    if (!in.frame) return stand(BodyWhy::NoFrame);
+    out.posed = true;
+    out.hidden = false;
+    out.why = BodyWhy::Posed;
+    return out;
+}
+
+char const* Describe(BodyWhy why) {
+    switch (why) {
+    case BodyWhy::Posed: return "the body is the player's at the gun (posed as on foot)";
+    case BodyWhy::Off: return "[MountedGun] body 0";
+    case BodyWhy::NotSeated: return "no gun manned";
+    case BodyWhy::NotFirstPerson: return "the view isn't at the gun yet";
+    case BodyWhy::NoDriver: return "the gun has no driver with a skeleton";
+    case BodyWhy::NoFrame: return "no fresh view frame at the gun";
+    case BodyWhy::TooFar: return "the driver stands too far from the eyes (a script's possession)";
+    }
+    return "?";
+}
+
+HandBackSettings ShutDownHandBack() {
+    HandBackSettings s;
+    s.settleS = 0.0;     // no exit animation to wait out: the pawn was put back where it stood
+    s.settleMaxS = 0.0;
+    s.matchWaitS = 1.5;  // ...but the game's camera blends from the gun's to the on-foot one: wait for it, don't chase it
+    return s;
 }
 
 } // namespace mevr::vr::gun_grips

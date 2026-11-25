@@ -788,7 +788,7 @@ These unblock the most: almost every other entry gets smaller once they land.
   (2026-11-17); ME3's default, DEF2 (2026-11-17).
 
 #### T35 Vehicles: the Mako, the Hammerhead, the Atlas [G44]
-- **State:** LE1 done · LE2 later · LE3 mounted guns built (first person, the grips; fake headset), the Atlas later
+- **State:** LE1 done · LE2 later · LE3 mounted guns built (first person, the grips, the body kept; fake headset), the Atlas later
 - **Lives in:** `game/Mako*`, `game/Cockpit*`, `core/vr/MakoControls`, `core/vr/CockpitPanel`; ME3's mounted guns `game/MountedGun`, `core/vr/GunGrips`, `core/vr/GunSeat`.
 - **Why later:** the owner put the Hammerhead in a pass of its own after ME2's first release (rule 13): the Mako's
   control geometry and panel code, not its physics writes. ME3 has no player vehicle; its Atlas and mounted guns need a
@@ -834,6 +834,17 @@ These unblock the most: almost every other entry gets smaller once they land.
   Rannoch N7 tower gun with replayed hands (`mounted-gun.ps1 -NoEnter`, `mevr mountgun near`): the eye images 0 px apart across
   the grab, the swing, the leave and the hand-back. Section 8's seat stays for A from further away and the scripted moving
   guns. **Left:** the owner's yes to letting go leaving and to `drive` (section 12.4), arms on the grips (option A2), the headset.
+- **The body never leaves, built, on by default** (lane T35BODY, 2026-11-25, the owner's third direction; research/le3-mounted-guns.md
+  section 13; `core/vr/GunGrips` `DecideBody`/`ShutDownHandBack`, unit-tested; `game/ViewAnchor`'s gun body seam, ME3 only;
+  `[MountedGun] body`, `bodyApartM`, `bodyRebase`, `drivingPose`): the gun is still possessed as the game does (its fire, HUD, Kismet
+  and damage effect are its possession), and Shepard, its driver, is the player's body as on foot: game/ArmIk poses him in the seat's
+  view (arm IK to the controllers, body follow, legs, body scale, fingers, hand contact), his AnimTree's 'Driving' blend kept at
+  the on-foot tree, based on the gun actor instead of its turning `Socket_Synch`. Letting go of both grips shuts the turret down:
+  the game's own forced exit `DriverLeave(true)` after the `bAllowedToLeave` check, its exit animation (custom action 14, started by
+  `PlaceExitingDriver`) ended as it starts, Shepard where he stood, the view released once the game's camera stands under it. Seen on
+  the fake headset at the Rannoch N7 tower gun (`mounted-gun-body.ps1`): bones 0.02-0.08 cm across the grab and 1.0 cm across the
+  shut-down (less the eyes' motion), the 'Driving' weight 0 all the while, the arms on the grips in the eye images. **Left:** A from
+  afar still plays the game's enter animation (section 13.5), the moving guns with the body, the headset.
 
 #### T36 The game's pause without window focus [G45]
 - **State:** LE1 done · LE2 check first · LE3 check first

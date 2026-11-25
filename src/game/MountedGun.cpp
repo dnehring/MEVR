@@ -13,6 +13,7 @@
 #include "core/vr/GunSeat.hpp"
 #include "core/vr/HostView.hpp"
 #include "engine/GameAdapter.hpp"
+#include "engine/CallFunction.hpp"
 #include "engine/ProcessEvent.hpp"
 #include "engine/SettingsFile.hpp"
 #include "engine/Skeleton.hpp"
@@ -28,12 +29,16 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <array>
+#include <cstdio>
+#include <filesystem>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <format>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace mevr::game::mounted_gun {
@@ -88,6 +93,26 @@ ue3::FunctionRef gUpdateCamera{"Engine.Camera.UpdateCamera", ue3::kEveryGame};
 // Walk up and grip (section 12): the hand-back turns the controller and the pawn to the held view's facing.
 ue3::FieldRef gActorRotation{"Engine.Actor", "Rotation", ue3::kEveryGame};
 ue3::FunctionRef gSetRotation{"Engine.Actor.SetRotation", ue3::kEveryGame};
+// The body never leaves (section 13): the driver's AnimTree's 'Driving' blend (SFXVehicle_MountedGun.DriverEnter sets it to 1:
+// the authored gunner pose) put back to the on-foot tree, and his base (DriverEnter's SetBase on the gun mesh's Socket_Synch)
+// moved to the gun actor itself so the gun's turn doesn't carry him.
+ue3::FieldRef gBlendChildren{"Engine.AnimNodeBlendBase", "Children", ue3::kEveryGame};
+ue3::FieldRef gBlendChildAnim{gBlendChildren, "Anim"};
+ue3::FieldRef gNodeName{"Engine.AnimNode", "NodeName", ue3::kEveryGame};
+ue3::ClassRef gAnimNodeBlendBase{"Engine.AnimNodeBlendBase", ue3::kEveryGame};
+ue3::ClassRef gAnimNodeBlend{"Engine.AnimNodeBlend", ue3::kEveryGame};
+ue3::FieldRef gChild2Weight{"Engine.AnimNodeBlend", "Child2Weight", ue3::kEveryGame};
+ue3::FieldRef gChild2WeightTarget{"Engine.AnimNodeBlend", "Child2WeightTarget", ue3::kEveryGame};
+ue3::FunctionRef gSetBlendTarget{"Engine.AnimNodeBlend.SetBlendTarget", ue3::kEveryGame};
+ue3::FieldRef gBaseSkelComponent{"Engine.Actor", "BaseSkelComponent", ue3::kEveryGame};
+ue3::FieldRef gBaseBoneName{"Engine.Actor", "BaseBoneName", ue3::kEveryGame};
+ue3::FunctionRef gSetBase{"Engine.Actor.SetBase", ue3::kEveryGame};
+// The exit's animation: SFXVehicle_MountedGun.PlaceExitingDriver (inside Vehicle.DriverLeave, every exit, forced or not) starts the
+// driver's custom action 14 (SFXCustomAction_ExitMountedGun: a body stance with root motion that carried Shepard 1.75 m in its
+// first frame); with the body kept it is ended in the same call (BioPawn.TerminateCurrentCustomAction, its InterruptCustomAction).
+ue3::FunctionRef gPlaceExitingDriver{"SFXGame.SFXVehicle_MountedGun.PlaceExitingDriver", ue3::kEveryGame};
+ue3::FunctionRef gTerminateCustomAction{"SFXGame.BioPawn.TerminateCurrentCustomAction", ue3::kEveryGame};
+ue3::FieldRef gCurrentCustomAction{"SFXGame.BioPawn", "CurrentCustomAction", ue3::kEveryGame};
 
 struct Settings {
     bool handAim = false;      // [MountedGun] handAim: the prototype (research/90 question 1, not chosen yet)
@@ -114,8 +139,15 @@ struct Settings {
     // CanEnterVehicle, then DriverEnter; manned the same tick) | use (Used, A's whole route: the enter action's 0.86 s animation
     // first, unseen in first person, the view held meanwhile).
     bool grabByUse = false;
+    // The body never leaves (section 13; the owner, 2026-11-25: "it behaves as if my skeleton never left"): Shepard, the gun's
+    // driver, posed as on foot while manned; the let-go shuts the turret down (no exit animation, no held view between).
+    bool body = true;          // [MountedGun] body (0: the old rule, hideBody)
+    float bodyApartM = 1.0f;   // [MountedGun] bodyApartM: a driver further from the eyes than this isn't posed (a script's possession)
+    bool bodyRebase = true;    // [MountedGun] bodyRebase: the driver based on the gun actor, not its turning Socket_Synch
+    bool drivingPose = false;  // [MountedGun] drivingPose: 1 keeps the game's 'Driving' blend (the authored gunner pose) under the pipeline
 };
 Settings gSettings;
+std::optional<bool> gBodyOverride;      // `mevr mountgun body on|off`
 std::optional<bool> gHandOverride;      // `mevr mountgun hand on|off` (this session)
 std::optional<bool> gVignetteOverride;  // `mevr mountgun vignette on|off`
 std::optional<bool> gFpOverride;        // `mevr mountgun fp on|off`
@@ -218,17 +250,25 @@ void RefreshSettings() {
     if (auto const v = ini::GetNumber(loaded.file, "MountedGun", "releaseLeaves")) s.releaseLeaves = *v != 0.0;
     if (auto const v = ini::GetNumber(loaded.file, "MountedGun", "releaseLeaveS")) s.releaseLeaveS = static_cast<float>(std::clamp(*v, 0.1, 5.0));
     if (auto const v = ini::Get(loaded.file, "MountedGun", "grabRoute")) s.grabByUse = Lowered(*v).find("drive") == std::string::npos;
+    if (auto const v = ini::GetNumber(loaded.file, "MountedGun", "body")) s.body = *v != 0.0;
+    if (auto const v = ini::GetNumber(loaded.file, "MountedGun", "bodyApartM")) s.bodyApartM = static_cast<float>(std::clamp(*v, 0.2, 5.0));
+    if (auto const v = ini::GetNumber(loaded.file, "MountedGun", "bodyRebase")) s.bodyRebase = *v != 0.0;
+    if (auto const v = ini::GetNumber(loaded.file, "MountedGun", "drivingPose")) s.drivingPose = *v != 0.0;
+    if (gBodyOverride) s.body = *gBodyOverride;
     if (gGrabOverride) s.grabToMan = *gGrabOverride;
     if (gHandOverride) s.handAim = *gHandOverride;
     if (gVignetteOverride) s.vignette = *gVignetteOverride;
     if (gFpOverride) s.firstPerson = *gFpOverride;
     if (gGripsOverride) s.grips = *gGripsOverride;
-    std::string const text = std::format("grabToMan {} (both hands squeezed at an unmanned gun's grips on foot man it, the view where the "
+    std::string const text = std::format("body {} (Shepard the player's body at the gun as on foot; apart {:.1f} m, rebase {}, the game's "
+                                         "driving pose {}), "
+                                         "grabToMan {} (both hands squeezed at an unmanned gun's grips on foot man it, the view where the "
                                          "head is; grabRoute {}), releaseLeaves {} (both let go {:.1f} s leaves it); "
                                          "firstPerson {} (the view at the gun's grips), grips {} (the hands on them swing it; grab within "
                                          "{:.2f} m, slew {:.0f} deg/s, {} fires), hideBody {}, kickDeg {:.1f}, haptics {}; handAim {} (the right "
                                          "controller's ray aims it, without the grips: a prototype, off by default), vignette {} (a moving "
                                          "gun's comfort vignette), aimRangeM {:.0f}, moveSpeed {:.0f}, turnRate {:.0f}",
+        s.body ? 1 : 0, s.bodyApartM, s.bodyRebase ? 1 : 0, s.drivingPose ? 1 : 0,
         s.grabToMan ? 1 : 0, s.grabByUse ? "use (the gun's Used)" : "drive (TryToDrive)", s.releaseLeaves ? 1 : 0, s.releaseLeaveS,
         s.firstPerson ? 1 : 0, s.grips ? 1 : 0, s.grabRadiusM, s.slewDegS, s.eitherHandFires ? "either holding hand's trigger" : "the right trigger",
         s.hideBody ? 1 : 0, s.kickDeg, s.haptics ? 1 : 0, s.handAim ? 1 : 0, s.vignette ? 1 : 0, s.aimRangeM, s.moveSpeed, s.turnRate);
@@ -434,6 +474,7 @@ struct Adopt {
 } gAdopt;
 gg::LeaveTimer gLeave;
 ULONGLONG gLeaveAskedMs = 0;
+bool gShutDown = false;  // the let-go shut the turret down (section 13): its hand-back needs no exit animation's wait
 gg::Grips gGrips;
 gg::Output gGripOut;
 bool gFp = false;          // the view at the gun this tick
@@ -445,6 +486,7 @@ ue3::Kept gHiddenDriver;
 unsigned gPovWrites = 0;
 std::string gBonesText;    // `mevr mountgun bones`
 void (*gHaptic)(int, float, float) = nullptr;
+Link gLink;  // this tick's (the grab's gun body reads the floor sample)
 
 struct GripCounts {
     unsigned grabs = 0;
@@ -569,6 +611,304 @@ void SetBodyHidden(ue3::Object* driver, bool hidden) {
     }
     gHiddenDriver = ue3::Kept(driver);
     log::Info("mounted gun: Shepard's {} meshes hidden while the view stands at the gun ([MountedGun] hideBody)", gHiddenParts.size());
+}
+
+// The view handed back on foot after a seat (section 12; the hand-back), declared here for the body's step.
+gg::HandBack gHandBack;
+struct BackState {
+    ue3::Kept pawn;
+    gg::Camera held;
+    gs::Vec prev;
+    bool havePrev = false;
+    std::string gun;
+    ULONGLONG startMs = 0;
+    unsigned places = 0;
+    double lastOffCm = -1.0;
+} gBack;
+
+// ---- The body never leaves (research/le3-mounted-guns.md section 13) ------------------------------------------------------
+// While a gun is manned in first person the body pipeline (game/ArmIk through view_anchor's gun body) poses Shepard, the gun's
+// driver, as on foot; here only what the game's DriverEnter changed on him is undone for that: his AnimTree's 'Driving' blend
+// (the authored gunner pose) back at the on-foot tree, his base (the gun mesh's Socket_Synch) moved to the gun actor itself.
+
+struct BodyState {
+    gg::BodyDecision decision;
+    bool logged = false;
+    gg::BodyWhy loggedWhy = gg::BodyWhy::NotSeated;
+    ue3::Kept driver;                // posed this tick
+    ue3::Kept mesh;                  // the mesh whose 'Driving' blends are listed
+    std::vector<ue3::Kept> driving;
+    bool drivingSet = false;         // a 'Driving' blend moved to the on-foot tree by us (put back if we let go while manned)
+    unsigned drivingSets = 0;
+    ue3::Kept rebasedOn;             // the gun the driver was looked at for a rebase this seat
+    double driverFromEyesM = -1.0;
+    vr::host_view::State footView;   // the last on-foot host view with the floor locked: the gun body's floor reference
+    bool haveFootView = false;
+    unsigned long long posedTicks = 0;
+    unsigned exitsEnded = 0;
+    bool byGrab = false;  // Man() posed him this tick (the gun just manned by the grab; the seat is taken next tick)
+};
+BodyState gBody;
+
+// Every AnimNodeBlend named `want` (lowercase) in the mesh's AnimTree (the tree walked through AnimNodeBlendBase.Children).
+std::vector<ue3::Kept> FindNamedBlends(ue3::Object* mesh, std::string const& want) {
+    std::vector<ue3::Kept> out;
+    ue3::Object* const tree = mesh != nullptr ? gAnimations.Read<ue3::Object*>(mesh).value_or(nullptr) : nullptr;
+    if (tree == nullptr) return out;
+    std::vector<ue3::Object*> stack{tree};
+    std::vector<ue3::Object*> seen;
+    while (!stack.empty() && seen.size() < 2048) {
+        ue3::Object* const node = stack.back();
+        stack.pop_back();
+        if (node == nullptr || !ue3::runtime::IsAlive(node) || std::find(seen.begin(), seen.end(), node) != seen.end()) continue;
+        seen.push_back(node);
+        if (ue3::IsA(node, gAnimNodeBlend)) {
+            if (auto const name = gNodeName.Read<ue3::Name>(node); name && Lowered(ue3::runtime::NameText(*name)) == want) out.emplace_back(node);
+        }
+        if (!ue3::IsA(node, gAnimNodeBlendBase)) continue;
+        auto const children = gBlendChildren.ElementsOf(node);
+        if (!children) continue;
+        for (std::int32_t i = 0; i < children->count && i < 64; ++i) {
+            stack.push_back(gBlendChildAnim.Read<ue3::Object*>(children->At(i)).value_or(nullptr));
+        }
+    }
+    return out;
+}
+
+bool SetBlend(ue3::Object* node, float target) {
+    ue3::Function* const fn = gSetBlendTarget.Get();
+    if (fn == nullptr || node == nullptr) return false;
+    ue3::Params p(ue3::runtime::Get(), fn);
+    return p.Valid() && p.Set("BlendTarget", target) && p.Set("BlendTime", 0.0f) && ue3::runtime::Call(node, fn, p);
+}
+
+// The driver's 'Driving' blend at the on-foot tree (0) whenever the game has it anywhere else (DriverEnter sets it to 1).
+void HoldDriving(ue3::Object* driver) {
+    if (gSettings.drivingPose) return;
+    ue3::Object* const mesh = player::Mesh(driver);
+    if (mesh == nullptr) return;
+    if (gBody.mesh.Live() != mesh) {
+        gBody.mesh = ue3::Kept(mesh);
+        gBody.driving = FindNamedBlends(mesh, "driving");
+        log::Info("mounted gun: body: {} 'Driving' blend{} in {}'s AnimTree (DriverEnter's authored gunner pose): kept at the on-foot tree",
+            gBody.driving.size(), gBody.driving.size() == 1 ? "" : "s", ue3::runtime::FullName(driver));
+    }
+    for (ue3::Kept const& kept : gBody.driving) {
+        ue3::Object* const node = kept.Live();
+        if (node == nullptr) continue;
+        float const target = gChild2WeightTarget.Read<float>(node).value_or(0.0f);
+        float const weight = gChild2Weight.Read<float>(node).value_or(0.0f);
+        if (target <= 0.001f && weight <= 0.001f) continue;
+        if (SetBlend(node, 0.0f)) {
+            gBody.drivingSet = true;
+            if (++gBody.drivingSets <= 3) {
+                log::Info("mounted gun: body: the 'Driving' blend set back to the on-foot tree (it was at target {:.2f}, weight {:.2f})", target, weight);
+            }
+        }
+    }
+}
+
+// The game's 'Driving' blend given back (the body let go while the gun is still manned: [MountedGun] body 0 from the console).
+void RestoreDriving() {
+    if (!gBody.drivingSet) return;
+    gBody.drivingSet = false;
+    unsigned restored = 0;
+    for (ue3::Kept const& kept : gBody.driving) {
+        if (ue3::Object* const node = kept.Live(); node != nullptr && SetBlend(node, 1.0f)) ++restored;
+    }
+    log::Info("mounted gun: body: the 'Driving' blend given back to the game ({} of {})", restored, gBody.driving.size());
+}
+
+// DriverEnter bases the driver on the gun mesh's Socket_Synch: on the gun's turning bone his place and facing would swing with
+// the gun. Based on the gun actor itself (Actor.SetBase keeps where he stands; a moving base still carries the gun and him), once
+// a seat.
+void Rebase(ue3::Object* gun, ue3::Object* driver) {
+    if (!gSettings.bodyRebase || gBody.rebasedOn.Live() == gun) return;
+    gBody.rebasedOn = ue3::Kept(gun);
+    ue3::Object* const base = gBase.Read<ue3::Object*>(driver).value_or(nullptr);
+    ue3::Object* const skel = gBaseSkelComponent.Read<ue3::Object*>(driver).value_or(nullptr);
+    auto const bone = gBaseBoneName.Read<ue3::Name>(driver);
+    std::string const boneText = bone ? ue3::runtime::NameText(*bone) : std::string("?");
+    if (base != gun || (skel == nullptr && (!bone || bone->index == 0))) {
+        log::Info("mounted gun: body: Shepard is based on {} (bone {}): not rebased", ue3::runtime::FullName(base), boneText);
+        return;
+    }
+    ue3::Function* const fn = gSetBase.Get();
+    auto const before = player::Location(driver);
+    bool called = false;
+    if (fn != nullptr) {
+        ue3::Params p(ue3::runtime::Get(), fn);
+        called = p.Valid() && p.Set("NewBase", gun) && ue3::runtime::Call(driver, fn, p);
+    }
+    auto const after = player::Location(driver);
+    double const moved = before && after ? std::hypot(after->x - before->x, after->y - before->y, after->z - before->z) : -1.0;
+    log::Info("mounted gun: body: Shepard based on {} itself instead of its mesh's {} (SetBase called {}; he moved {:.1f} cm by it): the "
+              "gun's turn doesn't carry him", ue3::runtime::FullName(gun), boneText, called ? 1 : 0, moved);
+}
+
+// The gun body's floor reference (ArmIk's body scale pivot): the last on-foot view's, floor locked at the driver's own floor.
+vr::host_view::State GunFloor(ue3::Object* driver, Link const& link) {
+    vr::host_view::State f = gBody.haveFootView ? gBody.footView : vr::host_view::State{};
+    f.valid = true;
+    f.floorLocked = true;
+    ue3::Object* const cylinder = gCylinder.Read<ue3::Object*>(driver).value_or(nullptr);
+    auto const height = cylinder != nullptr ? gCollisionHeight.Read<float>(cylinder) : std::nullopt;
+    if (auto const at = player::Location(driver); at && height && *height > 10.0f && *height < 300.0f) f.pawnFloorZ = at->z - *height;
+    if (!gBody.haveFootView && link.floor && link.floor->valid) f.stageEyeM = link.floor->eyeHeight;
+    return f;
+}
+
+// This tick: pose the driver (the body pipeline's gun body) or not, and why.
+void StepBody(bool seated, bool fp, ue3::Object* gun, ue3::Object* driver, Link const& link) {
+    // The grab's tick: Man() posed him already, the seat is taken on the next tick (the game's mode may still read on foot).
+    if (std::exchange(gBody.byGrab, false) && !seated && view_anchor::GunBody()) return;
+    std::optional<engine::TrackingFrame> const seatFrame = seated ? view_anchor::SeatView() : std::nullopt;
+    gg::BodyInput in;
+    in.setting = gSettings.body;
+    in.seated = seated;
+    in.firstPerson = fp;
+    in.driver = driver != nullptr && ue3::runtime::IsAlive(driver) && player::IsBioPawn(driver) && player::Mesh(driver) != nullptr;
+    in.frame = seatFrame.has_value();
+    gBody.driverFromEyesM = -1.0;
+    if (in.driver && seatFrame) {
+        if (auto const at = player::Location(driver)) {
+            gBody.driverFromEyesM = std::hypot(at->x - seatFrame->headWorld.x, at->y - seatFrame->headWorld.y) / engine::kUnitsPerMeter;
+            in.driverFromEyesM = gBody.driverFromEyesM;
+        }
+    }
+    gBody.decision = gg::DecideBody(in, gg::BodySettings{gSettings.bodyApartM, gSettings.hideBody});
+    if (!gBody.logged || gBody.decision.why != gBody.loggedWhy) {
+        if (seated || gBody.logged) {
+            log::Info("mounted gun: body: {}{}{}", gg::Describe(gBody.decision.why),
+                gBody.driverFromEyesM >= 0.0 ? std::format(" (the driver {:.2f} m from the eyes)", gBody.driverFromEyesM) : std::string(),
+                gBody.decision.hidden ? ": hidden ([MountedGun] hideBody)" : "");
+        }
+        gBody.logged = true;
+        gBody.loggedWhy = gBody.decision.why;
+    }
+    if (gBody.decision.posed) {
+        Rebase(gun, driver);
+        HoldDriving(driver);
+        view_anchor::SetGunBody(true, GunFloor(driver, link));
+        gBody.driver = ue3::Kept(driver);
+        ++gBody.posedTicks;
+        return;
+    }
+    if (seated && (gBody.decision.why == gg::BodyWhy::Off || gBody.decision.why == gg::BodyWhy::TooFar)) RestoreDriving();
+    // After the gun is left, while the hand-back holds the view (the game's camera blending from the gun's to the on-foot one), the
+    // body stays posed in the held view's frame: measured, the on-foot path's fresh first-person decision against a camera still
+    // on its way drew the body around the animation's head for 3 ticks (52 cm off). Then the on-foot frame is the same view.
+    if (!seated && gSettings.body && gHandBack.Active() && view_anchor::GunBody()) {
+        if (ue3::Object* const shepard = gBack.pawn.Live()) {
+            view_anchor::SetGunBody(true, GunFloor(shepard, link));
+            gBody.driver = ue3::Kept(shepard);
+            return;
+        }
+    }
+    view_anchor::SetGunBody(false);
+    gBody.driver = ue3::Kept();
+}
+
+// `mevr mountgun bodytrace <seconds> [label]` (section 13's measure): one CSV row a mod tick of the body the player sees (the gun's
+// driver while posed, else the player's pawn), in the world: the eyes the body is posed for, the pawn, eight bones, the
+// controllers' grips and the gun's handles, the 'Driving' blend's weight, the camera. %LOCALAPPDATA%\MEVR\gun-body-<stamp>.csv.
+struct BodyTrace {
+    std::FILE* file = nullptr;
+    std::string path;
+    ULONGLONG startMs = 0;
+    double seconds = 0.0;
+    ue3::Kept mesh;
+    std::array<int, 8> bones{};
+    unsigned long long rows = 0;
+};
+BodyTrace gTraceBody;
+constexpr std::array<char const*, 8> kTraceBoneLabels{"head", "neck", "pelvis", "chest", "lwrist", "rwrist", "lankle", "rankle"};
+
+void BodyTraceClose(char const* why) {
+    if (gTraceBody.file == nullptr) return;
+    std::fclose(gTraceBody.file);
+    log::Info("mounted gun: body trace {} ({} rows): {}", why, gTraceBody.rows, gTraceBody.path);
+    gTraceBody = BodyTrace{};
+}
+
+std::string BodyTraceStart(double seconds, std::string label) {
+    BodyTraceClose("replaced");
+    label.erase(std::remove_if(label.begin(), label.end(), [](char c) { return !std::isalnum(static_cast<unsigned char>(c)) && c != '-'; }),
+        label.end());
+    wchar_t buffer[MAX_PATH] = {};
+    if (GetEnvironmentVariableW(L"LOCALAPPDATA", buffer, MAX_PATH) == 0) return "mevr mountgun bodytrace: no LOCALAPPDATA";
+    std::wstring const folder = std::wstring(buffer) + L"\\MEVR";
+    CreateDirectoryW(folder.c_str(), nullptr);
+    SYSTEMTIME st{};
+    GetLocalTime(&st);
+    std::wstring const file = folder + std::format(L"\\gun-body-{:04}-{:02}-{:02}_{:02}-{:02}-{:02}{}{}.csv", st.wYear, st.wMonth, st.wDay,
+        st.wHour, st.wMinute, st.wSecond, label.empty() ? L"" : L"-", std::wstring(label.begin(), label.end()));
+    std::FILE* f = nullptr;
+    if (_wfopen_s(&f, file.c_str(), L"w") != 0 || f == nullptr) return "mevr mountgun bodytrace: can't write the trace file";
+    std::string header = "t,mode,seated,posed,drivingWeight,eyeX,eyeY,eyeZ,pawnX,pawnY,pawnZ,pawnYaw,camX,camY,camZ,camYaw";
+    for (char const* b : kTraceBoneLabels) header += std::format(",{0}X,{0}Y,{0}Z", b);
+    for (char const* g : {"lgrip", "rgrip", "lhandle", "rhandle"}) header += std::format(",{0}X,{0}Y,{0}Z", g);
+    header += '\n';
+    std::fputs(header.c_str(), f);
+    gTraceBody.file = f;
+    gTraceBody.path = ini::Utf8(std::filesystem::path(file));
+    gTraceBody.seconds = seconds;
+    gTraceBody.startMs = GetTickCount64();
+    log::Info("mounted gun: body trace for {:.0f} s: {}", seconds, gTraceBody.path);
+    return std::format("mevr mountgun bodytrace: {:.0f} s to {}", seconds, gTraceBody.path);
+}
+
+void BodyTraceTick(ue3::Object* controller) {
+    if (gTraceBody.file == nullptr) return;
+    double const t = (GetTickCount64() - gTraceBody.startMs) / 1000.0;
+    if (t >= gTraceBody.seconds) {
+        BodyTraceClose("done");
+        return;
+    }
+    ue3::Object* body = gBody.driver.Live();
+    if (body == nullptr) body = player::BioPawn(controller);
+    ue3::Object* const mesh = body != nullptr ? player::Mesh(body) : nullptr;
+    if (mesh == nullptr) return;
+    if (gTraceBody.mesh.Live() != mesh) {
+        gTraceBody.mesh = ue3::Kept(mesh);
+        gTraceBody.bones.fill(-1);
+        if (auto const skeleton = engine::skeleton::ReadRefSkeleton(mesh)) {
+            gTraceBody.bones = {BoneNamed(*skeleton, {"head"}), BoneNamed(*skeleton, {"neck", "neck1"}), BoneNamed(*skeleton, {"pelvis", "hips"}),
+                BoneNamed(*skeleton, {"spine3", "spine2", "chest", "upperback"}), BoneNamed(*skeleton, {"leftwrist", "l_wrist", "lefthand", "l_hand"}),
+                BoneNamed(*skeleton, {"rightwrist", "r_wrist", "righthand", "r_hand"}), BoneNamed(*skeleton, {"leftankle", "l_ankle", "leftfoot", "l_foot"}),
+                BoneNamed(*skeleton, {"rightankle", "r_ankle", "rightfoot", "r_foot"})};
+        }
+    }
+    std::optional<engine::TrackingFrame> const frame = view_anchor::BodyFrame();
+    auto const mode = head_tracking::GameMode();
+    float drivingWeight = -1.0f;
+    for (ue3::Kept const& k : gBody.driving) {
+        if (ue3::Object* const node = k.Live()) drivingWeight = std::max(drivingWeight, gChild2Weight.Read<float>(node).value_or(-1.0f));
+    }
+    auto const at = player::Location(body).value_or(ue3::Vector{});
+    auto const rot = player::Rotation(body).value_or(ue3::Rotator{});
+    auto const pov = player::CameraPov(player::Camera(controller));
+    gg::Vec const eye = frame ? V(frame->headWorld) : gg::Vec{};
+    std::string row = std::format("{:.3f},{},{},{},{:.3f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{},{:.2f},{:.2f},{:.2f},{}", t, mode.value_or(255),
+        gSeated ? 1 : 0, gBody.decision.posed ? 1 : 0, drivingWeight, eye.x, eye.y, eye.z, at.x, at.y, at.z, rot.yaw,
+        pov && pov->location ? pov->location->x : 0.0f, pov && pov->location ? pov->location->y : 0.0f, pov && pov->location ? pov->location->z : 0.0f,
+        pov && pov->rotation ? pov->rotation->yaw : 0);
+    for (int b : gTraceBody.bones) {
+        gg::Vec const w = BoneWorld(mesh, b).value_or(gg::Vec{});
+        row += std::format(",{:.2f},{:.2f},{:.2f}", w.x, w.y, w.z);
+    }
+    vr::controllers::State const controllers = vr::controllers::Latest();
+    for (vr::controllers::Hand const* h : {&controllers.left, &controllers.right}) {
+        gg::Vec const w = frame && controllers.active && h->gripValid ? V(engine::ToWorld(*frame, h->grip.position)) : gg::Vec{};
+        row += std::format(",{:.2f},{:.2f},{:.2f}", w.x, w.y, w.z);
+    }
+    for (int h = 0; h < 2; ++h) {
+        gg::Vec const w = gSeated ? gGripOut.handleWorld[static_cast<std::size_t>(h)] : gg::Vec{};
+        row += std::format(",{:.2f},{:.2f},{:.2f}", w.x, w.y, w.z);
+    }
+    row += '\n';
+    std::fputs(row.c_str(), gTraceBody.file);
+    ++gTraceBody.rows;
 }
 
 // The seat from the authored pose (once settled) or the defaults: the pivot, the handles in the gun's aim frame, the gunner's
@@ -746,6 +1086,9 @@ bool PlaceSeat(ue3::Object* gun, ue3::Object* driver, Link const& link, char con
 // The enter animation settles: the authored wrists still for kStillS after kSettleMinS (or kSettleMaxS).
 void StepSettle(ue3::Object* gun, ue3::Object* driver, Link const& link, double dt) {
     gSeat.settleS += dt;
+    // The body kept (section 13): the hands are the player's, nothing of the authored pose is read: the seat at once (the gun's own
+    // grip sockets place it).
+    if (gSettings.body && PlaceSeat(gun, driver, link, "the body kept: no settle wait")) return;
     ue3::Object* const body = driver != nullptr ? player::Mesh(driver) : nullptr;
     auto const skeleton = body != nullptr ? engine::skeleton::ReadRefSkeleton(body) : std::nullopt;
     bool still = false;
@@ -889,14 +1232,52 @@ void StepGrips(ue3::Object* gun, Link const& link, double dt, std::optional<engi
     }
     gg::Output const out = gGrips.Step(in, settings);
     gGripOut = out;
-    // Letting go to leave (walk-up seats only; [MountedGun] releaseLeaves).
-    if (gSeat.walkUp) {
+    // Letting go to leave ([MountedGun] releaseLeaves): walk-up seats, and with the body kept every first-person seat (the owner's
+    // rule, section 13: letting go of both shuts the turret down).
+    if (gSeat.walkUp || gSettings.body) {
         gg::LeaveSettings ls;
         ls.releaseLeaves = gSettings.releaseLeaves;
         ls.afterS = gSettings.releaseLeaveS;
         bool const allowed = gAllowedToLeave.ReadBool(gun).value_or(true);
         gg::LeaveStep const step = gLeave.Step(dt, out.held, allowed, ls);
-        if (step == gg::LeaveStep::Leave) {
+        if (step == gg::LeaveStep::Leave && gSettings.body) {
+            // The turret shuts down (section 13): the game's own forced exit, as its ExitVehicle and the stick's (both
+            // DriverLeave(true) after their own bAllowedToLeave check, which the LeaveTimer made with `allowed`): no exit animation.
+            // The engine's PlaceExitingDriver puts the driver elsewhere: he goes back where he stood just before the call, facing as
+            // he did, so the body and the view stay where they are.
+            ue3::Object* const shepard = gDriver.Read<ue3::Object*>(gun).value_or(nullptr);
+            auto const at = shepard != nullptr ? player::Location(shepard) : std::nullopt;
+            auto const facing = shepard != nullptr ? player::Rotation(shepard) : std::nullopt;
+            ue3::Function* const fn = gDriverLeave.Get();
+            bool called = false, returned = false;
+            if (fn != nullptr) {
+                ue3::Params parms(ue3::runtime::Get(), fn);
+                parms.SetBool("bForceLeave", true);
+                called = ue3::runtime::Call(gun, fn, parms);
+                returned = parms.ReturnBool().value_or(false);
+            }
+            gLeaveAskedMs = GetTickCount64();
+            double movedCm = -1.0;
+            bool back = false;
+            if (returned && shepard != nullptr && ue3::runtime::IsAlive(shepard) && at) {
+                if (auto const placed = player::Location(shepard)) {
+                    movedCm = std::hypot(placed->x - at->x, placed->y - at->y, placed->z - at->z) / engine::kUnitsPerMeter * 100.0;
+                }
+                if (ue3::Function* const set = gSetLocation.Get()) {
+                    ue3::Params p(ue3::runtime::Get(), set);
+                    back = p.Set("NewLocation", *at) && ue3::runtime::Call(shepard, set, p) && p.ReturnBool().value_or(false);
+                }
+                if (ue3::Function* const turn = gSetRotation.Get(); turn != nullptr && facing) {
+                    ue3::Params p(ue3::runtime::Get(), turn);
+                    if (p.Set("NewRotation", *facing)) ue3::runtime::Call(shepard, turn, p);
+                }
+                gShutDown = true;
+            }
+            for (int side : {gg::kLeft, gg::kRight}) Haptic(side, 0.09f, 0.8f);  // the turret's shut-down: one thump in both hands
+            log::Info("mounted gun: both hands off the grips {:.1f} s: {} shut down through its own forced exit DriverLeave(true) (bAllowedToLeave "
+                      "checked first; called {}, returned {}): the engine had put Shepard {:.1f} cm away, put back where he stood ({})",
+                gLeave.ReleasedS(), gGunName, called ? 1 : 0, returned ? 1 : 0, movedCm, back ? "SetLocation took" : "SetLocation refused");
+        } else if (step == gg::LeaveStep::Leave) {
             ue3::Function* const fn = gDriverLeave.Get();
             bool called = false, returned = false;
             if (fn != nullptr) {
@@ -1041,18 +1422,6 @@ struct WalkUpState {
     ULONGLONG noGrabUntil = 0;
 } gWalk;
 
-gg::HandBack gHandBack;
-struct BackState {
-    ue3::Kept pawn;
-    gg::Camera held;
-    gs::Vec prev;
-    bool havePrev = false;
-    std::string gun;
-    ULONGLONG startMs = 0;
-    unsigned places = 0;
-    double lastOffCm = -1.0;
-} gBack;
-
 // The level's live mounted guns, listed every kScanMs (Guns() walks the object table).
 std::vector<ue3::Object*> CachedGuns() {
     ULONGLONG const now = GetTickCount64();
@@ -1157,6 +1526,7 @@ bool Man(ue3::Object* controller, ue3::Object* pawn, ue3::Object* gun, engine::T
     // The game's own route: Used (A's: the enter action, then DriverEnter) or TryToDrive (straight in).
     bool const byUse = gSettings.grabByUse;
     ue3::Function* const fn = byUse ? gUsed.Get() : gTryToDrive.Get();
+    auto const shepardBefore = player::Location(pawn);
     bool called = false;
     std::string returned = "none";
     if (fn != nullptr) {
@@ -1178,6 +1548,22 @@ bool Man(ue3::Object* controller, ue3::Object* pawn, ue3::Object* gun, engine::T
         gWalk.pending = false;
         gHoldWrite.on = false;
         return false;
+    }
+    // The body kept (section 13): DriverEnter ran inside that call (TryToDrive) and set the driver's 'Driving' blend and his base on
+    // the gun's Socket_Synch; both undone before the frame is drawn, so the authored gunner pose is never shown, not for a frame.
+    if (gSettings.body && gDriver.Read<ue3::Object*>(gun).value_or(nullptr) == pawn) {
+        auto const after = player::Location(pawn);
+        log::Info("mounted gun: body: DriverEnter left Shepard {:.1f} cm from where he stood",
+            shepardBefore && after ? std::hypot(after->x - shepardBefore->x, after->y - shepardBefore->y, after->z - shepardBefore->z) /
+                                         engine::kUnitsPerMeter * 100.0 : -1.0);
+        Rebase(gun, pawn);
+        HoldDriving(pawn);
+        // This tick's arm IK (after this module's tick) poses him already: the gun is the controller's pawn now, so without the gun
+        // body its PlayerBody() found none and the frame drawn next showed the animation's arms for one tick (65 cm off the hands).
+        gBody.driver = ue3::Kept(pawn);
+        gBody.decision = gg::BodyDecision{true, false, gg::BodyWhy::Posed};
+        gBody.byGrab = true;
+        view_anchor::SetGunBody(true, GunFloor(pawn, gLink), frame);
     }
     return true;
 }
@@ -1299,7 +1685,9 @@ void StartHandBack(ue3::Object* shepard) {
     gHoldWrite.on = true;
     gHoldWrite.camera = gBack.held;
     gWalk.noGrabUntil = GetTickCount64() + kRegrabMs;
-    log::Info("mounted gun: left {}: the view held where the head is until Shepard stands on foot under it", gGunName);
+    log::Info("mounted gun: left {}{}: the view held where the head is until Shepard stands on foot under it", gGunName,
+        gShutDown ? " (shut down by the let-go)" : "");
+    gShutDown = false;
 }
 
 // After a walk-up gun is left: the held view until the game's own on-foot camera stands where it is (the pawn placed by the
@@ -1325,7 +1713,8 @@ void StepHandBack(ue3::Object* controller, ue3::Object* pawn, bool onFoot, doubl
     in.gameYawDeg = gGameCam.camera.yawDeg;
     in.gamePitchDeg = gGameCam.camera.pitchDeg;
     if (in.gameValid) gBack.lastOffCm = std::hypot(in.held.x - in.game.x, in.held.y - in.game.y) / engine::kUnitsPerMeter * 100.0;
-    gg::HandBackOutput const out = gHandBack.Step(in, gg::HandBackSettings{});
+    // The body kept (section 13): no exit animation to wait out (the game's forced exit plays none, the shut-down put Shepard back).
+    gg::HandBackOutput const out = gHandBack.Step(in, gSettings.body ? gg::ShutDownHandBack() : gg::HandBackSettings{});
     if (out.place && shepard != nullptr && at) {
         ++gBack.places;
         bool moved = false;
@@ -1363,6 +1752,26 @@ void StepHandBack(ue3::Object* controller, ue3::Object* pawn, bool onFoot, doubl
     }
 }
 
+// SFXVehicle_MountedGun.PlaceExitingDriver (post, CallFunction: Vehicle.DriverLeave calls it from script): it has just started the
+// driver's exit animation (custom action 14). With the body kept (the player's gun, his body posed at it) the animation is ended in
+// the same call, before a frame of it is drawn or moves him: the player is simply on foot where he stands (section 13).
+void OnPlaceExitingDriver(ue3::Object* context, ue3::Function* /*function*/, void* /*result*/) {
+    if (!gSettings.body || context == nullptr || context != gGun.Raw() || !gBody.decision.posed) return;
+    ue3::Object* const driver = gDriver.Read<ue3::Object*>(context).value_or(nullptr);
+    if (driver == nullptr || driver != gBody.driver.Raw() || !ue3::runtime::IsAlive(driver)) return;
+    int const action = gCurrentCustomAction.Read<std::int32_t>(driver).value_or(0);
+    bool ended = false;
+    if (action != 0) {
+        if (ue3::Function* const fn = gTerminateCustomAction.Get()) {
+            ue3::Params p(ue3::runtime::Get(), fn);
+            ended = p.Valid() && ue3::runtime::Call(driver, fn, p);
+        }
+    }
+    ++gBody.exitsEnded;
+    log::Info("mounted gun: body: the exit's animation (custom action {}) ended as it started ({}): no exit animation on the player's body",
+        action, ended ? "TerminateCurrentCustomAction" : action == 0 ? "none started" : "NOT ended");
+}
+
 } // namespace
 
 bool TryStartup() {
@@ -1374,6 +1783,9 @@ bool TryStartup() {
     }
     if (ue3::Function* const tick = gGunTick.Get()) {
         engine::process_event::AddPostHandler(tick, &OnGunTick);
+        if (ue3::Function* const place = gPlaceExitingDriver.Get()) {
+            engine::call_function::AddPostHandler(place, &OnPlaceExitingDriver);  // the exit animation ended with the body kept
+        }
         if (ue3::Function* const update = gUpdateCamera.Get()) {
             engine::process_event::AddPostHandler(update, &OnUpdateCamera);  // the view at the gun (inert unless seated in first person)
         }
@@ -1391,13 +1803,15 @@ void Tick(double deltaSeconds, Link const& link) {
     }
     RefreshSettings();
     gHaptic = link.haptic;
+    gLink = link;
     ue3::Object* const controller = player::Controller();
     ue3::Object* const pawn = controller != nullptr ? player::Pawn(controller) : nullptr;
     auto const mode = head_tracking::GameMode();
     bool const seated = mode && engine::adapter::GameMode(*mode) == engine::adapter::Mode::Vehicle && IsGun(pawn);
     bool const onFoot = mode && engine::adapter::GameMode(*mode) == engine::adapter::Mode::OnFoot && pawn != nullptr && !IsGun(pawn);
     if (seated != gSeated || (seated && pawn != gGun.Raw())) {
-        bool const leftWalkUp = gSeated && gSeat.walkUp;
+        // The view handed back on foot after a walk-up seat, and with the body kept after any first-person seat (section 13).
+        bool const leftWalkUp = gSeated && (gSeat.walkUp || (gSettings.body && gFp));
         ue3::Object* const leftDriver = gSeated ? gDriver.Read<ue3::Object*>(gGun.Live()).value_or(nullptr) : nullptr;
         if (seated) {
             gGun = ue3::Kept(pawn);
@@ -1427,6 +1841,14 @@ void Tick(double deltaSeconds, Link const& link) {
         gShotsSeen = gShotsTotal;
         gAdopt = Adopt{};
         gLeave.Reset();
+        gBody.driver = ue3::Kept();
+        if (!seated || gBody.rebasedOn.Raw() != pawn) {  // (a grab's Man() did this gun's at once: kept)
+            gBody.rebasedOn = ue3::Kept();
+            gBody.mesh = ue3::Kept();
+            gBody.driving.clear();
+            gBody.drivingSet = false;  // (leaving: DriverLeave puts the blend back itself)
+            gBody.drivingSets = 0;
+        }
         // The gun a grab manned: its view goes on where the head was (no seat placed, no settle).
         if (seated && gWalk.pending && pawn == gWalk.gun.Raw() && gSettings.firstPerson) {
             BeginWalkUpSeat(pawn);
@@ -1482,12 +1904,23 @@ void Tick(double deltaSeconds, Link const& link) {
     }
     gFp = fp;
     CheckWalkUpEyes();
-    // Shepard hidden at the gun, and from a grab until the hand-back on foot is over (his authored enter and exit never seen).
+    // The body never leaves (section 13): the on-foot floor reference kept for the gun body, then the driver posed (or not) this tick.
+    if (onFoot) {
+        if (vr::host_view::State const v = vr::host_view::Latest(); v.valid && v.floorLocked) {
+            gBody.footView = v;
+            gBody.haveFootView = true;
+        }
+    }
+    StepBody(seated, fp, seated ? pawn : nullptr, driver, link);
+    BodyTraceTick(controller);
+    // Without the body kept ([MountedGun] body 0, or a driver too far from the eyes): Shepard hidden at the gun, and from a grab until
+    // the hand-back on foot is over (his authored enter and exit never seen). With it, nothing is hidden: the body is the player's.
+    bool const hideOnFoot = !gSettings.body && (gWalk.pending || gHandBack.Active()) && gSettings.hideBody;
     ue3::Object* const bodyOwner = seated ? driver : (gWalk.pending || gHandBack.Active()) ? gWalk.shepard.Live() : nullptr;
     if (!seated && gHandBack.Active() && bodyOwner == nullptr) {
-        SetBodyHidden(gBack.pawn.Live(), gSettings.hideBody);
+        SetBodyHidden(gBack.pawn.Live(), hideOnFoot);
     } else {
-        SetBodyHidden(bodyOwner, (fp || gWalk.pending || gHandBack.Active()) && gSettings.hideBody);
+        SetBodyHidden(bodyOwner, seated ? gBody.decision.hidden : hideOnFoot);
     }
     if (!(seated && gSettings.grips && fp)) {
         gGripFire = false;
@@ -1572,6 +2005,10 @@ bool FirstPerson() {
     return gFp;
 }
 
+ue3::Object* BodyPawn() {
+    return view_anchor::GunBody() ? gBody.driver.Live() : nullptr;
+}
+
 Motion CurrentMotion() {
     return gMotionNow;
 }
@@ -1630,7 +2067,7 @@ std::string StatusJson() {
         gAim.target.x, gAim.target.y, gAim.target.z, gMotionResult.speed, gMotionResult.yawRate, gMotionResult.moving ? "true" : "false",
         gMotionResult.turning ? "true" : "false", gShotsTotal, gSeatsTotal);
     base.pop_back();  // the closing brace: the first person's block goes in
-    std::string const walk = std::format("\"walkUp\":{{\"setting\":{},\"releaseLeaves\":{},\"releaseLeaveS\":{:.2f},\"route\":\"{}\",\"active\":{},"
+    std::string const walk = std::format("\"walkUp\":{{\"setting\":{},\"releaseLeaves\":{},\"releaseAfterS\":{:.2f},\"route\":\"{}\",\"active\":{},"
                                          "\"near\":\"{}\",\"nearM\":{:.2f},\"nearGrips\":{},\"closed\":[{},{}],\"atHandle\":[{},{}],\"pending\":{},"
                                          "\"seat\":{},\"grabs\":{},\"eyeOffCm\":{:.2f},\"handBack\":{},\"handBackPlaces\":{},\"handBackOffCm\":{:.2f},"
                                          "\"holdWrite\":{}}}",
@@ -1639,7 +2076,12 @@ std::string StatusJson() {
         gWalk.out.atHandle[0] ? "true" : "false", gWalk.out.atHandle[1] ? "true" : "false", gWalk.pending ? "true" : "false",
         gSeat.walkUp ? "true" : "false", gWalk.grabs, gWalk.eyeOffCm, gHandBack.Active() ? "true" : "false", gBack.places, gBack.lastOffCm,
         gHoldWrite.on ? "true" : "false");
-    return base + "," + FirstPersonJson() + "," + walk + "}";
+    std::string const body = std::format("\"body\":{{\"setting\":{},\"posed\":{},\"hidden\":{},\"why\":\"{}\",\"driverFromEyesM\":{:.2f},"
+                                         "\"drivingBlends\":{},\"drivingSets\":{},\"rebased\":{},\"posedTicks\":{},\"haveFootView\":{}}}",
+        gSettings.body ? "true" : "false", gBody.decision.posed ? "true" : "false", gBody.decision.hidden ? "true" : "false",
+        gg::Describe(gBody.decision.why), gBody.driverFromEyesM, gBody.driving.size(), gBody.drivingSets,
+        gBody.rebasedOn.Live() != nullptr ? "true" : "false", gBody.posedTicks, gBody.haveFootView ? "true" : "false");
+    return base + "," + FirstPersonJson() + "," + walk + "," + body + "}";
 }
 
 // `mevr mountgun near`: the unmanned guns within reach of the player's pawn, their grips in the world and in tracking space (the
@@ -1763,6 +2205,12 @@ void Shutdown() {
     gLastWrittenValid = false;
     gAdopt = Adopt{};
     gLeave.Reset();
+    // The body: the game's driving pose given back if the mod goes while a gun is manned, the body pipeline's gun frame dropped.
+    RestoreDriving();
+    view_anchor::SetGunBody(false);
+    BodyTraceClose("the mod's shutdown");
+    gBody = BodyState{};
+    gShutDown = false;
 }
 
 // ---- The console (research/le3-mounted-guns.md "Reaching a gun") ---------------------------------------------------------
@@ -1986,6 +2434,21 @@ std::string Command(std::string const& rest) {
         }
         return text;
     }
+    if (verb == "body") {
+        std::string value;
+        words >> value;
+        if (value == "on") gBodyOverride = true;
+        else if (value == "off") gBodyOverride = false;
+        else gBodyOverride.reset();
+        gSettingsMs = 0;
+        RefreshSettings();
+        return std::format("mevr mountgun body: the body kept at the gun {} ({})", gSettings.body ? "on" : "off", gg::Describe(gBody.decision.why));
+    }
+    if (verb == "bodytrace") {
+        std::string word, label;
+        words >> word >> label;
+        return BodyTraceStart(std::clamp(ini::Number(word).value_or(10.0), 1.0, 120.0), label);
+    }
     if (verb == "hand" || verb == "vignette") {
         std::string value;
         words >> value;
@@ -1998,8 +2461,8 @@ std::string Command(std::string const& rest) {
         return std::format("mevr mountgun {}: {}", verb, verb == "hand" ? (gSettings.handAim ? "on" : "off") : (gSettings.vignette ? "on" : "off"));
     }
     return "usage: mevr mountgun [status | list | near | grab on|off|auto | stream <package> [off] | place [n] | enter [n] | drive [n] | exit | aim <yawDeg> [pitchDeg] | "
-           "aim off | fire <seconds> | hand on|off|auto | vignette on|off|auto | fp on|off|auto | grips on|off|auto | seat | swing <yawDeg> "
-           "[pitchDeg] | bones]";
+           "aim off | fire <seconds> | hand on|off|auto | vignette on|off|auto | fp on|off|auto | grips on|off|auto | body on|off|auto | "
+           "bodytrace <seconds> [label] | seat | swing <yawDeg> [pitchDeg] | bones]";
 }
 
 } // namespace mevr::game::mounted_gun

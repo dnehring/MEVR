@@ -103,7 +103,7 @@ void Tick(ue3::Object* mesh, double deltaSeconds) {
     }
     Goals const goals = gGoals;
     gGoals.valid = false;  // used once: the next row needs this tick's
-    auto frame = view_anchor::Current();
+    auto frame = view_anchor::BodyFrame();
     if (frame && goals.valid) {
         frame->unitsPerMeter = goals.frame.unitsPerMeter;  // the scale arm IK mapped the controllers at (hand_targets::Current)
     }

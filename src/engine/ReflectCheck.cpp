@@ -3660,6 +3660,26 @@ void CheckLe3MountedGun() {
     CheckField("Engine.Actor", "Rotation", SDK_FIELD(AActor, Rotation));
     CheckFunction("Engine.Actor.SetRotation");
     PARAM(AActor_execSetRotation_Parms, "Engine.Actor.SetRotation", NewRotation);
+    // The body never leaves (section 13): the driver's 'Driving' blend kept at the on-foot tree, his base moved to the gun actor.
+    CheckClass<UAnimNodeBlendBase>("Engine.AnimNodeBlendBase");
+    CheckClass<UAnimNodeBlend>("Engine.AnimNodeBlend");
+    CheckField("Engine.AnimNodeBlendBase", "Children", SDK_FIELD(UAnimNodeBlendBase, Children));
+    CheckElement("Engine.AnimNodeBlendBase", "Children", sizeof(FAnimBlendChild));
+    CheckPath("Engine.AnimNodeBlendBase", {"Children", "Anim"}, SDK_FIELD(FAnimBlendChild, Anim));
+    CheckField("Engine.AnimNode", "NodeName", SDK_FIELD(UAnimNode, NodeName));
+    CheckField("Engine.AnimNodeBlend", "Child2Weight", SDK_FIELD(UAnimNodeBlend, Child2Weight));
+    CheckField("Engine.AnimNodeBlend", "Child2WeightTarget", SDK_FIELD(UAnimNodeBlend, Child2WeightTarget));
+    CheckFunction("Engine.AnimNodeBlend.SetBlendTarget");
+    PARAM(UAnimNodeBlend_execSetBlendTarget_Parms, "Engine.AnimNodeBlend.SetBlendTarget", BlendTarget);
+    PARAM(UAnimNodeBlend_execSetBlendTarget_Parms, "Engine.AnimNodeBlend.SetBlendTarget", BlendTime);
+    CheckField("Engine.Actor", "BaseSkelComponent", SDK_FIELD(AActor, BaseSkelComponent));
+    CheckField("Engine.Actor", "BaseBoneName", SDK_FIELD(AActor, BaseBoneName));
+    CheckFunction("Engine.Actor.SetBase");
+    PARAM(AActor_execSetBase_Parms, "Engine.Actor.SetBase", NewBase);
+    // ...and the exit's animation (custom action 14, started by PlaceExitingDriver) ended as it starts.
+    CheckFunction("SFXGame.SFXVehicle_MountedGun.PlaceExitingDriver");
+    CheckFunction("SFXGame.BioPawn.TerminateCurrentCustomAction");
+    CheckField("SFXGame.BioPawn", "CurrentCustomAction", SDK_FIELD(ABioPawn, CurrentCustomAction));
 }
 
 void CheckLe3PhysicalCover() {

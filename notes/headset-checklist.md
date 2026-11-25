@@ -981,6 +981,12 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
 ### ME3's mounted guns (lane T35, 2026-11-25; research/le3-mounted-guns.md)
+- [ ] The body never leaves (on by default, lane T35BODY; research/le3-mounted-guns.md section 13): at the Rannoch N7 tower gun
+      (`mounted-gun.ps1 -Gun static -NoEnter`) walk up and grip both handles: your arms stay on the grips, look down: your body
+      is where it was, nothing jumps or plays an animation as the gun becomes yours; swing and fire; let go of both: one thump, the
+      turret shuts down, you are on foot where you stand, no animation, the view never moves. Does the right hand's rifle vanishing
+      while manned (the game hides it) feel wrong? Is the thump the right cue? Then with A from a few metres (section 13.5): the
+      game's walk to the gun still plays first: acceptable, or should A man it where you stand?
 - [ ] Walk up and grip (on by default, lane T35GRIP; research/le3-mounted-guns.md section 12): at the Rannoch N7 tower gun
       (`mounted-gun.ps1 -Gun static -NoEnter`: Shepard on foot behind it) walk to the gun, a tick as each hand reaches a grip,
       squeeze both: the gun is yours at once and the view does not move at all (no fade, no jump, no seat), swing and fire it;

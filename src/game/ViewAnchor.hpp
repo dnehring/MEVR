@@ -40,6 +40,27 @@ vr::host_view::State FloorReference();
 // maps it, though ME3's renderer doesn't call a vehicle's view a world view (me2_xr.cpp MevrPublishView: game mode 0 only, so
 // the on-foot modules stand down there). Fresh (250 ms) and not held; nullopt otherwise. Game thread.
 std::optional<engine::TrackingFrame> SeatView();
+// The body never leaves at a manned gun (game/MountedGun, research/le3-mounted-guns.md section 13): while on, the body pipeline
+// (arm IK, the body follow, the body scale, hand contact, the hands' measures) poses Shepard, the gun's driver, in the seat's view
+// frame (SeatView: the view written at the gun plus the live head), with the on-foot floor reference `floor` (floor locked at the
+// driver's floor) and the on-foot scale kept, as through a held view. Only these Body* accessors see it: Current() stays empty
+// in the gun's mode, so the on-foot interaction modules (holsters, throwables, powers...) stay down. Game thread.
+// `frame`: the frame for this tick only (the grab's: DriverEnter ran inside the mod's tick, before the seat's view is written, so
+// the on-foot frame stands in until the next call), else the live seat view.
+void SetGunBody(bool on, vr::host_view::State const& floor = {}, std::optional<engine::TrackingFrame> const& frame = std::nullopt);
+bool GunBody();
+// The frame the player's body is posed in: the gun body's seat view, else Current().
+std::optional<engine::TrackingFrame> BodyFrame();
+// Held() for the body pipeline: a held view, or the gun body (its view is written by the mod, not the game's own camera).
+bool BodyHeld();
+// FloorReference() for the body pipeline: the gun body's floor while it is on.
+vr::host_view::State BodyFloorReference();
+#else
+// ME1 and ME2: no mounted gun, the body pipeline's accessors are the plain ones (their compiled code unchanged).
+inline std::optional<engine::TrackingFrame> BodyFrame() { return Current(); }
+inline bool BodyHeld() { return Held(); }
+inline vr::host_view::State BodyFloorReference() { return FloorReference(); }
+inline bool GunBody() { return false; }
 #endif
 // Heartbeat (host renderer only): what the host's latest view says.
 void LogStats();

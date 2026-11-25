@@ -239,6 +239,10 @@ struct HandBackSettings {
     double tryGapS = 0.15;
     double easeS = 0.35;
     double maxS = 5.0;           // the hold never outlasts this
+    // On foot, the game's camera this long to come under the held view by itself before anything is placed (the shut-down: the
+    // pawn wasn't moved, but ME3's camera blends from the gun's third-person camera to the on-foot one for about half a second;
+    // placing the pawn by a mid-blend camera moved Shepard 1.4 m). 0: place as soon as the pawn has settled.
+    double matchWaitS = 0.0;
 };
 struct HandBackInput {
     double deltaSeconds = 0.0;
@@ -279,5 +283,40 @@ private:
     double easeT_ = -1.0;  // >= 0 while easing
     double matchedS_ = 0.0;
 };
+
+// ---- The body never leaves (section 13; the owner, 2026-11-25: "it behaves as if my skeleton never left"; "letting go with both
+// hands would trigger the turret to 'shut down'") ------------------------------------------------------------------------------
+
+// While a gun is manned the game's controller possesses the gun and Shepard is its Driver (DriverEnter: hard-attached to the
+// gun's Socket_Synch, its AnimTree's 'Driving' blend at the authored gunner pose). The body pipeline (arm IK to the controllers,
+// the body follow, the legs, the body scale, the fingers, hand contact) poses that driver exactly as on foot, in the seat's view
+// frame, whenever this says so; otherwise the old rule hides him (no authored Shepard in first person, research/76).
+struct BodyInput {
+    bool setting = true;           // [MountedGun] body
+    bool seated = false;           // a gun manned (the controller's pawn is the gun)
+    bool firstPerson = false;      // the view stands at the gun (a walk-up hold or a placed seat)
+    bool driver = false;           // the gun's Driver is a pawn with a skeleton the body pipeline can pose
+    bool frame = false;            // the seat's view frame is fresh
+    double driverFromEyesM = 0.0;  // flat: the driver's place (the pawn's location) from the view's eyes
+};
+struct BodySettings {
+    double maxApartM = 1.0;    // the driver further than this from the eyes (a script's possession from 20 m away) isn't posed
+    bool hideFallback = true;  // [MountedGun] hideBody: where it isn't posed in first person, the driver is hidden
+};
+enum class BodyWhy : std::uint8_t { Posed, Off, NotSeated, NotFirstPerson, NoDriver, NoFrame, TooFar };
+struct BodyDecision {
+    bool posed = false;   // the body pipeline poses the driver this tick
+    bool hidden = false;  // the driver's meshes hidden instead
+    BodyWhy why = BodyWhy::NotSeated;
+};
+BodyDecision DecideBody(BodyInput const& in, BodySettings const& settings);
+char const* Describe(BodyWhy why);
+
+// The turret shut down (both grips let go for LeaveSettings::afterS on a gun that lets the player leave): the game's own forced
+// exit (SFXGameModeVehicle.ExitVehicle's: DriverLeave(true) once bAllowedToLeave is checked here), with no exit animation; the
+// pawn left where it stands (the exit's animation ended as it starts); the view held only until the game's camera, blending from
+// the gun's to the on-foot one, stands under it (matchWaitS), then let go at once: no wait for an exit animation (settleS 0), no
+// placement by a camera still on its way.
+HandBackSettings ShutDownHandBack();
 
 } // namespace mevr::vr::gun_grips

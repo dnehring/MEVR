@@ -39,6 +39,9 @@
 #include "game/WorldUi.hpp"
 #include "game/ViewAnchor.hpp"
 #include "game/ConversationWorld.hpp"
+#if defined(MEVR_GAME_LE3)
+#include "game/MountedGun.hpp"
+#endif
 #include "ue3/Handles.hpp"
 
 #include <algorithm>
@@ -332,7 +335,7 @@ void ProtectBodyBounds(Body const& body) {
     // never outside the culling frustum (engine/BodyBounds; research/69 "The culling camera is ahead of the eye").
     vr::host_view::State const view = vr::host_view::Latest();
     float pad = 0.0f;
-    if (view.valid) {
+    if (view.valid || view_anchor::GunBody()) {  // (a manned gun's view isn't a world view to the host, the offsets are its)
         pad = std::min(150.0f, std::sqrt(view.offsetForward * view.offsetForward + view.offsetRight * view.offsetRight +
                                          view.offsetUp * view.offsetUp) + 15.0f);
     }
@@ -349,7 +352,12 @@ void ProtectBodyBounds(Body const& body) {
 }
 
 std::optional<Body> PlayerBody() {
-    ue3::Object* const pawn = player::BioPawn(player::Controller());
+    ue3::Object* pawn = player::BioPawn(player::Controller());
+#if defined(MEVR_GAME_LE3)
+    // A manned mounted gun with the body kept (research/le3-mounted-guns.md section 13): the controller's pawn is the gun, Shepard
+    // its driver; his body is the player's as on foot.
+    if (pawn == nullptr) pawn = mounted_gun::BodyPawn();
+#endif
     ue3::Object* const mesh = player::Mesh(pawn);
     if (pawn == nullptr || mesh == nullptr || player::SkeletalMesh(mesh) == nullptr) {
         return std::nullopt;
@@ -366,6 +374,10 @@ bool OnFoot() {
     std::optional<std::uint8_t> const mode = player::GameMode(player::Controller());
     if (!mode) return false;
     if (*mode == kGameModeOnFoot || world_ui::WristScreenUp() || conversation_world::InWorld()) return true;
+#if defined(MEVR_GAME_LE3)
+    // A manned mounted gun with the body kept (research/le3-mounted-guns.md section 13): the player stands at its grips as on foot.
+    if (view_anchor::GunBody() && mounted_gun::BodyPawn() != nullptr) return true;
+#endif
     // A seat in a held scene (research/76 section 11): the player's upper body over the seat's frame, as on foot (the head drive
     // stands down while he sits, so without this the seated body was the animation's in a cinematic mode).
     conversation_world::BodyAwayState const away = conversation_world::BodyAway();
@@ -1288,7 +1300,7 @@ void Drive(double deltaSeconds) {
             gLastBodyScale = {};
         }
         gBodyTrackingSpace = menuIdentity;
-    } else {
+    } else if (!view_anchor::GunBody()) {  // (a manned gun's body keeps the on-foot identity: no re-anchor when it's left)
         gBodyTrackingSpace.reset();
     }
 
@@ -1334,14 +1346,16 @@ void Drive(double deltaSeconds) {
     bool viewHeightIsPlayers = false;
     {
         vr::host_view::State const hostView = vr::host_view::Latest();
-        bool const floorLocked = hostView.valid && hostView.floorLocked && !view_anchor::Held();
+        bool const floorLocked = hostView.valid && hostView.floorLocked && !view_anchor::BodyHeld();
         vr::floor_lock::PawnSample const pawnSample = player::FloorLockSample();
         bool const crouched = posture::PhysicallyCrouched() || player::Crouched(body->pawn).value_or(false);
-        viewHeightIsPlayers = floorLocked || (crouched && pawnSample.onFoot && !pawnSample.cover);
+        // A manned gun with the body kept: the view written at the gun carries the floor-locked eye of the grab (ME3, section 13).
+        viewHeightIsPlayers = floorLocked || (crouched && pawnSample.onFoot && !pawnSample.cover) || view_anchor::GunBody();
     }
     // A seat (research/76 section 11: the view stays while he sits down, then moves once) and a native traversal move under the
     // base (section 11.4: the level view while the vault's pose carries his head a metre away) are first person too.
-    bool const seatOrMove = scene.seatCapture || scene.seatedBody || body_base::TraversalBody();
+    // A manned gun with the body kept (ME3, research/le3-mounted-guns.md section 13): the view's frame, whatever his head does.
+    bool const seatOrMove = scene.seatCapture || scene.seatedBody || body_base::TraversalBody() || view_anchor::GunBody();
     hand_targets::Targets const targets =
         hand_targets::Current(headBone, bodyAway || headDrives || seatOrMove, headOnlyEligible, viewHeightIsPlayers);
     gFirstPersonMs = targets.source == hand_targets::Source::Controllers && targets.anchor == hand_targets::Anchor::View ? GetTickCount64() : 0;
@@ -1364,7 +1378,7 @@ void Drive(double deltaSeconds) {
     // The view hangs on the camera's bone: first person on foot with the game's own camera (a held view, a conversation shown
     // in the world or a scripted walk, stays where it is held whatever the bone does).
     request.frame.viewOnAnchor = targets.source == hand_targets::Source::Controllers && targets.anchor == hand_targets::Anchor::View &&
-        !view_anchor::Held() && !bodyAway;
+        !view_anchor::BodyHeld() && !bodyAway;
     if (std::span<engine::skeleton::BoneAtom const> const bases = engine::skeleton::SpaceBases(mesh);
         static_cast<int>(bases.size()) == info->boneCount) {
         for (int bone : info->cameraHooks) {
@@ -1452,7 +1466,7 @@ void Drive(double deltaSeconds) {
         {
             ik::Vec3 const view = ik::TransformPoint(*worldToComponent, {targets.headWorld.x, targets.headWorld.y, targets.headWorld.z});
             if (auto const unscaled = engine::bone_pose::UnscaledBody()) {
-                auto const hostView = view_anchor::FloorReference();
+                auto const hostView = view_anchor::BodyFloorReference();
                 std::optional<double> shepardEyeM;
                 double pivotZ = unscaled->floorZ;
                 bool worldReference = false;  // Shepard's standing eye height in metres of world units (else component units)
@@ -1489,7 +1503,7 @@ void Drive(double deltaSeconds) {
                             kCrouchDropMarginMeters * perMeter);
                     }
                 }
-                if (view_anchor::Held() && !gHoldScaleLogged) {
+                if (view_anchor::BodyHeld() && !gHoldScaleLogged) {
                     gHoldScaleLogged = true;
                     log::Info("floor lock: IK hold start: live locked {}, saved locked {}, floor Z {:.3f}, "
                               "component pivot Z {:.3f}, body scale {:.4f}",
@@ -1840,7 +1854,7 @@ void Drive(double deltaSeconds) {
         in.crouched = posture::PhysicallyCrouched() || player::Crouched(body->pawn).value_or(false);
         in.weaponKey = weapon::Key();
         in.scene = scene.on || headDrives;
-        in.learnable = !view_anchor::Held() && !gOverlayMenu.open;
+        in.learnable = !view_anchor::BodyHeld() && !gOverlayMenu.open;
         in.seatCapture = scene.seatCapture;
         in.seatedBody = scene.seatedBody;
         in.seatSerial = scene.seatSerial;
@@ -2058,7 +2072,7 @@ void Tick(float deltaSeconds, OverlayMenu const& menu) {
         engine::bone_pose::SetSceneHands(std::nullopt);
         gSceneHandsSet = false;
     }
-    if (!view_anchor::Held()) gHoldScaleLogged = false;
+    if (!view_anchor::BodyHeld()) gHoldScaleLogged = false;
     // The writer wrote the player's pose since the last tick: what was published is being shown.
     std::uint64_t const writes = engine::bone_pose::TotalWrites();
     bool const written = writes != gLastWrites;
@@ -2173,7 +2187,7 @@ std::optional<ik::Vec3> AnimatedHeadScaledAboutView() {
 
 std::optional<HandsPlaced> MeasureHands() {
     vr::controllers::State const controllers = vr::controllers::Latest();
-    auto const frame = view_anchor::Current();
+    auto const frame = view_anchor::BodyFrame();
     auto const body = PlayerBody();
     if (!controllers.active || !frame || !body) {
         return std::nullopt;
@@ -2235,7 +2249,7 @@ std::string HandsJson() {
             chest = std::format("[{:.2f}, {:.2f}, {:.2f}]", c.x, c.y, c.z);
         }
         vr::controllers::State const controllers = vr::controllers::Latest();
-        if (auto const frame = view_anchor::Current(); frame && controllers.active && controllers.left.gripValid && controllers.right.gripValid) {
+        if (auto const frame = view_anchor::BodyFrame(); frame && controllers.active && controllers.left.gripValid && controllers.right.gripValid) {
             XrPosef const& head = frame->head;
             ik::Quat const toHead = ik::Conjugate({head.orientation.x, head.orientation.y, head.orientation.z, head.orientation.w});
             auto inHead = [&](XrVector3f const& p) {

@@ -37,7 +37,7 @@ Targets Current(std::optional<engine::UnrealVector> const& animatedHead, bool in
     }
     // The controllers are tracked in the head's space; the view anchor says where that space is
     // in the world for the view being shown (none in menus, the flat screen or without tracking).
-    auto const anchor = view_anchor::Current();
+    auto const anchor = view_anchor::BodyFrame();  // Current(), or a manned gun's seat view while the body stays (ME3)
     vr::controllers::State const controllers = vr::controllers::Latest();
     if (!anchor) {
         ResetTracking();
@@ -46,7 +46,7 @@ Targets Current(std::optional<engine::UnrealVector> const& animatedHead, bool in
     bool const headOnly = allowHeadOnly &&
         (!controllers.active || (!controllers.left.gripValid && !controllers.right.gripValid));
     if ((!controllers.active && !headOnly) ||
-        (headOnly && (view_anchor::Held() || !vr::host_view::Latest().valid))) return targets;
+        (headOnly && (view_anchor::BodyHeld() || !vr::host_view::Latest().valid))) return targets;
     targets.source = headOnly ? Source::HeadOnly : Source::Controllers;
     // The scale the player sees the world at (Halcyon: 50 units per meter, its lean and its eye
     // separation), so the hands land where the player sees the controllers. Mapping them at 100

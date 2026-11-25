@@ -174,7 +174,7 @@ double Step(double viewAboveFloor, double unitsPerMeter, double deltaSeconds,
     ReadSettings();
     // A GUI/conversation is not a new standing sample. Keep the exact on-foot factor when its view is held;
     // the live host floorLocked gate correctly goes false outside mode 0 and mustn't select the legacy estimator.
-    if (view_anchor::Held()) return g.s;
+    if (view_anchor::BodyHeld()) return g.s;  // (and a manned gun with the body kept: research/le3-mounted-guns.md section 13)
     ++g.steps;
     g.unitsPerMeter = unitsPerMeter > 0.0 ? unitsPerMeter : g.unitsPerMeter;
     bool const crouched = posture::PhysicallyCrouched();
@@ -289,7 +289,7 @@ std::string StatusJson() {
         g.why, g.floorReference ? standing(g.referenceShepard) : meters(g.shepardEye),
         g.floorReference ? standing(g.referencePlayer) : meters(g.viewEye), g.reference,
         g.referencePlayer ? std::format("{:.4f}", *g.referencePlayer) : "null",
-        g.referenceShepard ? std::format("{:.4f}", *g.referenceShepard) : "null", view_anchor::Held());
+        g.referenceShepard ? std::format("{:.4f}", *g.referenceShepard) : "null", view_anchor::BodyHeld());
 }
 
 void LogStats() {

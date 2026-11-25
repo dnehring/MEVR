@@ -7,8 +7,10 @@
 
 #include "core/vr/GunGrips.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <string>
 
 namespace {
 
@@ -452,6 +454,105 @@ void HandBackRules() {
     CHECK(timedOut && !forever.Active());
 }
 
+// The body never leaves (section 13): who poses the driver, who hides him.
+void BodyRules() {
+    gg::BodySettings const s;
+    gg::BodyInput in;
+    in.seated = true;
+    in.firstPerson = true;
+    in.driver = true;
+    in.frame = true;
+    in.driverFromEyesM = 0.3;  // the walk-up: Shepard stays where he stood, under the eyes
+    gg::BodyDecision d = gg::DecideBody(in, s);
+    CHECK(d.posed && !d.hidden && d.why == gg::BodyWhy::Posed);
+    // On foot: nothing of the gun's.
+    gg::BodyInput foot = in;
+    foot.seated = false;
+    d = gg::DecideBody(foot, s);
+    CHECK(!d.posed && !d.hidden && d.why == gg::BodyWhy::NotSeated);
+    // The setting off: the old rule (hidden in first person).
+    gg::BodyInput off = in;
+    off.setting = false;
+    d = gg::DecideBody(off, s);
+    CHECK(!d.posed && d.hidden && d.why == gg::BodyWhy::Off);
+    gg::BodySettings shown = s;
+    shown.hideFallback = false;
+    CHECK(!gg::DecideBody(off, shown).hidden);
+    // A script's possession from 20 m away: never posed (the body would be drawn 20 m from the player), hidden.
+    gg::BodyInput distant = in;
+    distant.driverFromEyesM = 20.8;
+    d = gg::DecideBody(distant, s);
+    CHECK(!d.posed && d.hidden && d.why == gg::BodyWhy::TooFar);
+    distant.driverFromEyesM = std::nan("");
+    CHECK(gg::DecideBody(distant, s).why == gg::BodyWhy::TooFar);
+    // Before the view is at the gun (the third-person gun camera, a seat still settling): neither posed nor hidden.
+    gg::BodyInput third = in;
+    third.firstPerson = false;
+    d = gg::DecideBody(third, s);
+    CHECK(!d.posed && !d.hidden && d.why == gg::BodyWhy::NotFirstPerson);
+    // A view frame missing for a tick (a hitch): not posed this tick, but never hidden for it (no flicker).
+    gg::BodyInput hitch = in;
+    hitch.frame = false;
+    d = gg::DecideBody(hitch, s);
+    CHECK(!d.posed && !d.hidden && d.why == gg::BodyWhy::NoFrame);
+    CHECK(std::string(gg::Describe(gg::BodyWhy::Posed)).find("player") != std::string::npos);
+}
+
+// The shut-down's hand-back: the pawn already put back where it stood, so no wait for an exit animation: the held view goes as
+// soon as the game's own camera stands under it (0.1 s), nothing placed.
+void ShutDownHandBackRules() {
+    gg::HandBackSettings const s = gg::ShutDownHandBack();
+    CHECK(s.settleS == 0.0 && s.settleMaxS == 0.0 && s.matchWaitS > 0.5);
+    gg::HandBackInput in;
+    in.deltaSeconds = 1.0 / 60.0;
+    in.held = {100.0, 0.0, 150.0};
+    in.heldYawDeg = 10.0;
+    in.gameValid = true;
+    in.onFoot = true;
+    in.game = {100.4, -0.3, 120.0};  // the floor lock gives the height: only the flat place and the yaw count
+    in.gameYawDeg = 10.2;
+    gg::HandBack hb;
+    hb.Start();
+    double t = 0.0;
+    bool placed = false;
+    gg::HandBackOutput o;
+    for (int i = 0; i < 60 && hb.Active(); ++i) {
+        o = hb.Step(in, s);
+        placed = placed || o.place;
+        t += in.deltaSeconds;
+    }
+    CHECK(o.done && !o.eased && !placed && t <= 0.13);
+    // The game's camera blending from the gun's third-person camera (1.4 m behind) to the on-foot one over 0.5 s: nothing is
+    // placed by the mid-blend camera, the hold ends when it arrives.
+    gg::HandBack blend;
+    blend.Start();
+    gg::HandBackInput b = in;
+    placed = false;
+    t = 0.0;
+    for (int i = 0; i < 120 && blend.Active(); ++i) {
+        double const k = std::min(1.0, t / 0.5);
+        b.game = {100.4 + (1.0 - k) * -140.0, -0.3, 150.0};
+        o = blend.Step(b, s);
+        placed = placed || o.place;
+        t += b.deltaSeconds;
+    }
+    CHECK(o.done && !o.eased && !placed && t > 0.5 && t < 0.7);
+    // A pawn the exit left elsewhere for good: after the wait, placed (even while it still moves), no settle wait.
+    gg::HandBack moved;
+    moved.Start();
+    gg::HandBackInput m = in;
+    m.game = {60.0, 20.0, 150.0};
+    m.pawnStill = false;
+    bool movedPlaced = false;
+    t = 0.0;
+    for (int i = 0; i < 200 && moved.Active() && !movedPlaced; ++i) {
+        o = moved.Step(m, s);
+        movedPlaced = o.place;
+        t += m.deltaSeconds;
+    }
+    CHECK(movedPlaced && Near(o.moveX, 40.0, 1e-9) && Near(o.moveY, -20.0, 1e-9) && t >= s.matchWaitS && t < s.matchWaitS + 0.1);
+}
+
 } // namespace
 
 int RunGunGripsTests() {
@@ -466,6 +567,8 @@ int RunGunGripsTests() {
     LeaveRules();
     HoldView();
     HandBackRules();
+    BodyRules();
+    ShutDownHandBackRules();
     std::printf("gun grips: %s\n", gFailures == 0 ? "ok" : "FAILED");
     return gFailures;
 }

@@ -33,9 +33,12 @@
 //   immediately use it"; research/le3-mounted-guns.md section 12; [MountedGun] grabToMan, releaseLeaves, releaseLeaveS,
 //   grabRoute): on foot, both hands squeezed at an unmanned gun's Socket_LHand/Socket_RHand (core/vr/GunGrips WalkUp) man it
 //   through its own TryToDrive (A's route's last step), the view held where the head was (CameraForEye/HoldSeat: no seat, no
-//   settle), the hands adopted on the grips (Grips::Adopt); both let go for releaseLeaveS leaves through its own
-//   DriverLeave(false) where bAllowedToLeave (LeaveTimer), and Shepard is placed under the held view before it is let go
-//   (HandBack). The seat above stays for a gun entered with A and the script-possessed moving guns.
+//   settle), the hands adopted on the grips (Grips::Adopt); both let go for releaseLeaveS shuts the turret down (section 13):
+//   where bAllowedToLeave (LeaveTimer), the game's own forced exit DriverLeave(true) (its ExitVehicle's route: no exit
+//   animation), Shepard put back where he stood, the view handed back at once (HandBack, ShutDownHandBack). The seat above stays
+//   for a gun entered with A and the script-possessed moving guns.
+// - The body never leaves (section 13, [MountedGun] body): BodyPawn() above; with body = 0 the old rule hides Shepard
+//   ([MountedGun] hideBody) and the let-go leaves through DriverLeave(false).
 // - The vignette for a moving base, OFF by default ([MountedGun] vignette = 0, research/90 question 3): the gun's speed and
 //   yaw rate from its positions (core/vr/GunSeat VelocityFrom, core/vr/Comfort VehicleMotion); game/comfort reads Motion().
 // ME3 only: the class exists there alone, so the module and its callers are inside MEVR_GAME_LE3 (ME1's compiled code is
@@ -56,6 +59,12 @@ void Tick(double deltaSeconds, Link const& link);
 
 // The player mans a mounted gun now (game mode 1, the pawn an SFXVehicle_MountedGun).
 bool Seated();
+// The body never leaves (the owner, 2026-11-25; research/le3-mounted-guns.md section 13; [MountedGun] body, on by default): while
+// a gun is manned in first person, Shepard (its driver) is the player's body as on foot: game/ArmIk poses him (arm IK to the
+// controllers, the body follow and legs, the body scale, fingers, hand contact) in view_anchor's gun-body frame; this module keeps
+// his AnimTree's 'Driving' blend (the authored gunner pose) at the on-foot tree and bases him on the gun actor, not its turning
+// Socket_Synch. The driver posed this tick, else nullptr.
+ue3::Object* BodyPawn();
 // The view stands at the gun in first person this tick (the seat placed, [MountedGun] firstPerson).
 bool FirstPerson();
 

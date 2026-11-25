@@ -398,6 +398,109 @@ go of both grips shuts the turret down: the gun is released and the player is si
 held view between (section 12.4's 0.9 s goes). `releaseLeaves = 1` is the owner's yes. Section 10's option A and section 12.4's
 "hands and body" open point are settled by this.
 
+Built by lane T35BODY (2026-11-25), on by default (`[MountedGun] body = 1`); session `20261125-123908-576-LE3-gun-body` (its
+`gun-body-a..e-*` folders: console, plan, recordings, the body trace and its judgement).
+
+### 13.1 The approach, and why (what the game does, read from its script)
+
+Two ways were weighed: (a) never possess the gun (keep the human pawn as the controller's pawn and drive the gun ourselves), (b)
+possess as the game does and pose the driver. (b) was chosen, because:
+
+- Levels possess the player onto guns by their own Kismet (`SeqAct_Possess` on Earth's barricade, Omega's siege, Thessia's bridge,
+  the Rannoch chase; research/90 section 1): those enter game mode 1 whatever the grab does, so (a) would still need (b) there.
+- The gun's game logic is its possession: `SFXVehicle_MountedGun.Tick` returns at once with no `Controller` (no look-at, no fire),
+  its weapon's shots credit `Instigator.Controller` (kills, XP), the HUD shows its ammo and heat only in the vehicle mode, the
+  hint system's `EnterTurret`/`ExitTurret`, the `CAMGDamageReduction` effect `DriverEnter` puts on the player. (a) would rebuild all
+  of it, and the on-foot interaction modules (holsters, grenades, powers, the squad's LB) would wake at the gun.
+- What possession does to Shepard is small and undoable (the game's script, `conversation-scan --script`, game data in
+  `scratch/t35body/`): `SFXVehicle_MountedGun.DriverEnter` hides his weapon, sets the hint and the damage effect, calls
+  `Vehicle.DriverEnter` (`Pawn.StartDriving` -> `Vehicle.AttachDriver`: collision off, hard attach, `PHYS_None`, **no SetLocation**
+  for a visible driver), then `SetBase(Self, , Mesh, 'Socket_Synch')`, registers `DriverAnimInfo.AnimSet` and sets his AnimTree's
+  `AnimNodeBlend` named **'Driving'** to 1 (the authored gunner pose). Measured: `TryToDrive` (the walk-up's route) left Shepard
+  **0.0 cm** from where he stood; `Socket_Synch` is on the gun's `Shield` bone (the yaw bone: it would carry him round as the gun
+  swings).
+- Every exit goes through `Vehicle.DriverLeave` -> `SFXVehicle_MountedGun.PlaceExitingDriver`, which `SetBase(None)`s him, shows his
+  weapon and **starts custom action 14 (`SFXCustomAction_ExitMountedGun`)**: a body stance with root motion. That is the 0.9 s exit
+  animation of section 12; measured, its first frame carried Shepard 1.75 m (run a). The game's own exits (`SFXGameModeVehicle.
+  ExitVehicle`, the stick pulled back in the gun's `Tick`, `TryRoll`) all call `DriverLeave(TRUE)` after their own
+  `bAllowedToLeave` check; `DriverLeave(false)` only adds `GameInfo.CanLeaveVehicle`.
+
+### 13.2 Files and settings
+
+| Piece | Where |
+|---|---|
+| Rules (unit-tested) | `src/core/vr/GunGrips.hpp/.cpp`: `DecideBody` (`BodyInput`, `BodySettings`, `BodyWhy`, `Describe`), `ShutDownHandBack` and `HandBackSettings::matchWaitS`; tests `tests/GunGripsTests.cpp` `BodyRules`, `ShutDownHandBackRules` |
+| The body pipeline's seam (ME3 only) | `game/ViewAnchor`: `SetGunBody(on, floor, frame)`, `GunBody()`, `BodyFrame()`, `BodyHeld()`, `BodyFloorReference()`; on ME1/ME2 they are inline `Current()`, `Held()`, `FloorReference()`, false (their compiled code unchanged) |
+| Body pipeline call sites | `game/ArmIk.cpp` (`PlayerBody()` takes `mounted_gun::BodyPawn()` when the controller's pawn isn't a BioPawn; `OnFoot()`; the bounds pad; `viewHeightIsPlayers`; the tracking-space identity kept; `seatOrMove` includes the gun body; `BodyHeld`/`BodyFloorReference`/`BodyFrame` where `Held`/`FloorReference`/`Current` were), `game/HandTargets.cpp`, `game/BodyScale.cpp`, `game/HandsTrace.cpp` |
+| ME3 adapter | `game/MountedGun.cpp`: `StepBody`, `HoldDriving`/`RestoreDriving`/`FindNamedBlends`, `Rebase`, `GunFloor`, `OnPlaceExitingDriver` (a CallFunction post-handler), the shut-down in `StepGrips`, the grab's pose in `Man()`, `BodyPawn()`, `mevr mountgun body on\|off\|auto`, `bodytrace <s> [label]`; status block `"body"` |
+| Reflection rows | `engine/ReflectCheck.cpp` `CheckLe3MountedGun`: `AnimNodeBlendBase.Children` (element, `Anim`), `AnimNode.NodeName`, `AnimNodeBlend.Child2Weight`/`Child2WeightTarget`/`SetBlendTarget`, `Actor.BaseSkelComponent`/`BaseBoneName`/`SetBase`, `SFXVehicle_MountedGun.PlaceExitingDriver`, `BioPawn.TerminateCurrentCustomAction`, `BioPawn.CurrentCustomAction` (1236 of 1236 agree) |
+| Settings (`[MountedGun]`) | `body` 1; `bodyApartM` 1.0 (a driver further from the eyes isn't posed: hidden as before); `bodyRebase` 1; `drivingPose` 0 (1 keeps the game's 'Driving' blend); `hideBody` 1 now only where the body isn't posed (`body = 0`, too far) |
+| The check | `tools/le2-halcyon-run/mounted-gun-body.ps1 -Holder <you> [-Gun 1] [-Pitch -45] [-Tag x]` after `mounted-gun.ps1 -Gun static -NoEnter`; judged by `tools/gun-body-trace.py <csv>` |
+
+### 13.3 What happens, step by step
+
+1. **The grab** (section 12's `Man`): after `TryToDrive` returns (DriverEnter ran inside it), with `body` on and the gun's driver
+   the player's pawn: `Rebase` (`Actor.SetBase(gun)`: based on the gun actor, not its `Shield` bone; he stays where he is),
+   `HoldDriving` (every `AnimNodeBlend` named `Driving` in his AnimTree found once through `AnimNodeBlendBase.Children`, and
+   `SetBlendTarget(0, 0)` whenever its target or weight is above 0), then `view_anchor::SetGunBody(true, GunFloor(..), frame)`
+   with the on-foot frame of the grab for this one tick: arm IK, later in the same mod tick, poses him already (without it the
+   next frame drew the animation's arms, 58-65 cm off the hands, run a/b).
+2. **Each tick while manned** (`StepBody`): `gg::DecideBody` from the setting, the seat (game mode 1, the gun the pawn), the view at
+   the gun (`gFp`), the driver (a BioPawn with a mesh), the seat's view frame (`view_anchor::SeatView`, fresh), the driver's flat
+   distance from the eyes (`bodyApartM`). Posed: `Rebase` once a seat, `HoldDriving`, `SetGunBody(true, GunFloor(driver))`.
+   `GunFloor` is the last on-foot host view with the floor locked, `pawnFloorZ` the driver's own cylinder floor.
+3. **The body pipeline** (game/ArmIk on the driver): `PlayerBody()` = the driver; `OnFoot()` true; the targets in `BodyFrame()` (the
+   seat's view: the view written at the gun plus the live head) with the view's anchor (`seatOrMove`) and the player's height;
+   the body scale kept at the on-foot factor (`BodyHeld`, as a held view); the scale's pivot on `BodyFloorReference()`; the culling
+   pad from the view's offsets; the body follow's tracking-space identity kept, so nothing re-anchors at the grab or the exit.
+   Fingers, hand contact, the legs and the feet are the on-foot ones. His weapon is hidden by the game's DriverEnter, so the right
+   hand is the empty hand (its wrist 7.7 cm from the rifle-holding one) until the exit shows the weapon again.
+4. **The shut-down** (`StepGrips`, the `LeaveTimer`'s Leave: both hands off `releaseLeaveS` on a gun with `bAllowedToLeave`):
+   `DriverLeave(true)`, the game's own forced exit (as `ExitVehicle` and the stick), the permission checked first by the timer;
+   inside it `OnPlaceExitingDriver` (CallFunction post-handler on `SFXVehicle_MountedGun.PlaceExitingDriver`) ends custom action
+   14 as it starts with `BioPawn.TerminateCurrentCustomAction` (any exit while the body is posed: the stick's too); Shepard is set
+   back where he stood before the call (he wasn't moved: 0.0 cm) and faced as before; one thump in both hands (0.09 s, 0.8). A gun
+   that keeps the player (`bAllowedToLeave` 0: the moving guns) is only let go.
+5. **The hand-back** (after any first-person seat with the body kept): the held view is written until ME3's camera, blending from
+   the gun's third-person camera to the on-foot one, stands under it (`ShutDownHandBack`: no settle wait, `matchWaitS` 1.5 s
+   before anything is placed: placing by a mid-blend camera had moved Shepard 1.4 m, run b); the body stays posed in the held
+   view's frame meanwhile. Then the view is the game's again, unmoved.
+
+### 13.4 Measured on the fake headset (2026-11-25, the Rannoch N7 tower gun)
+
+`mounted-gun-body.ps1`: Shepard placed 1.2 m behind the gun, faced to it; a replay with tracked hands (`make-walk-recording.py
+--hands view --plan`): stand 4 s, the hands at the grips' tracking points from `mevr mountgun near` 5 s, squeezed 7 s, carried 10 cm
+left 6 s, the left trigger 3 s, let go 8 s, stand 7 s; `mevr mountgun bodytrace 44` throughout. Runs a-c were the iterations
+(the fixes above), d and e the final code (e with the head pitched -45 degrees).
+
+| Check | Result (runs d, e) |
+|---|---|
+| The body across the grab (each of 8 bones' one-tick move less the eyes') | **0.08 cm** (d), **0.02 cm** (e); before the fixes 65 cm (one tick of the animation's arms) |
+| The body across the shut-down | **1.06 cm** (d), **1.03 cm** (e); before the fixes 177 cm (the exit's root motion), then 52 cm for 3 ticks (a fresh first-person decision) |
+| Within 3 ticks of either | at most 8.4 cm, the right wrist only: the hand switching between the rifle's hold and the empty hand as the game hides and shows the weapon |
+| Tick to tick while manned | median 0.05 cm, p95 0.39 cm (on foot before: 0.05 / 0.12); larger ticks only where the replay steps the hands |
+| The 'Driving' blend while manned | weight 0.00 in 508 of 508 ticks (DriverEnter had it at 1.00) |
+| Drawn wrists to the controllers' grips | on foot 7.0 / 7.0 cm; manned 9.6 / 4.5 cm (left/right, median; the empty hand's wrist sits differently from the rifle hold) |
+| Drawn wrists to the gun's handles while manned | 18.5 / 9.8 cm (median; the swing turns the gun so the handles follow the hands' azimuth, not their radius) |
+| The eyes | moved 0.0 cm across the grab and the shut-down; the walk-up's own check 0.0 cm at 0.5 s and 2 s |
+| The shut-down | `the exit's animation (custom action 14) ended as it started`; `the engine had put Shepard 0.0 cm away`; the hand-back `the game's own camera stands where the view was: 0.84 s after the exit (0.3 cm from the held view), 0 placements` |
+| Snapshots | manned, level head: Shepard's arms on the gun's rear grips (`2026-11-25_12-58-41-421`); after the shut-down: on foot, the rifle back in his hand, the gun left swung, the same framing (`12-59-01-611`); manned, looking down: arms, hands on the grips, his chest, no head in view (`13-00-59-884`) |
+| A from afar (section 8's seat, `mevr mountgun enter 1`) | posed (`driverFromEyesM` 0.03: the enter animation brings him to `Socket_Synch`), the seat placed at once with the body kept (no settle wait); snapshot looking down `13-02-14-610`; the forced exit ended custom action 14, the hand-back placed him 38 cm under the held view after the 1.5 s wait |
+
+### 13.5 Not covered, for the owner
+
+- **A from afar still plays the game's enter animation on foot** (custom action 13 walks Shepard to the gun in mode 0, the body
+  pipeline on top of it) before the seat; and its seat is 35 cm behind the grips while the driver stands at `Socket_Synch`, so its
+  shut-down moves him 38 cm under the view after 1.5 s. Making A man the gun the walk-up way (`TryToDrive` where the player stands)
+  is a small change but a new behaviour of A: the owner's call.
+- **The script-possessed moving guns** (Rannoch chase, N7 shuttle): not run with the body. Their driver can be far from the seat
+  (20.8 m right after the chase's possession, section 8): beyond `bodyApartM` he is hidden as before; near, the same mechanism poses
+  him. Their locked-in rule only lets go.
+- **The cue**: one thump in both hands at the shut-down; the gun is left where it points (no settling animation).
+- **The right hand's rifle**: the game hides the drawn weapon at DriverEnter and shows it at the exit; the right hand goes from the
+  rifle's hold to the empty hand and back (7.7 cm of the wrist). Holstering it at the grab would be another owner choice.
+- Not run: a recenter while manned with the body, a physical crouch at the gun, the headset.
+
 ## 11. Not done, and how to check
 
 - The Rannoch N7 shuttle ride as its own script plays it (`TurretPossessionControl`, the shuttle's camera actors); the
@@ -405,7 +508,7 @@ held view between (section 12.4's 0.9 s goes). `releaseLeaves = 1` is the owner'
   barrel-from-the-grips rule (section 8.2 step 4) came after that ride: not yet seen on the Geth gun.
 - The other static guns (research/90's table); the AI's use of a gun the player left.
 - The headset: the ring's place and the prototype's feel (notes/headset-checklist.md).
-- Hands on the grips: nothing of Shepard is drawn at the gun (section 10, option A; section 12.4).
+- Hands on the grips: done by section 13 (the body never leaves); A's enter animation and the moving guns' bodies are section 13.5's.
 - The walk-up grab (section 12) in the headset; a refused grab, a recenter while manned by a grab.
 - The banking base: the seat and the grips are kept in the gun's yaw frame about its pivot; a shuttle's pitch and roll move the
   drawn grips a little off the computed ones (section 8.5).

@@ -187,6 +187,31 @@ std::optional<engine::TrackingFrame> SeatView() {
     return engine::FromCameraView({game->location.x, game->location.y, game->location.z}, camera, {view.lookPitch, view.lookYaw, 0},
         {view.offsetForward, view.offsetRight, view.offsetUp}, view.head, view.unitsPerMeter);
 }
+
+namespace {
+bool gGunBody = false;
+vr::host_view::State gGunFloor;
+std::optional<engine::TrackingFrame> gGunFrame;
+} // namespace
+
+void SetGunBody(bool on, vr::host_view::State const& floor, std::optional<engine::TrackingFrame> const& frame) {
+    gGunBody = on;
+    gGunFloor = on ? floor : vr::host_view::State{};
+    gGunFrame = on ? frame : std::nullopt;
+}
+
+bool GunBody() { return gGunBody; }
+
+std::optional<engine::TrackingFrame> BodyFrame() {
+    if (gGunBody) return gGunFrame ? gGunFrame : SeatView();
+    return Current();
+}
+
+bool BodyHeld() { return gGunBody || Held(); }
+
+vr::host_view::State BodyFloorReference() {
+    return gGunBody ? gGunFloor : FloorReference();
+}
 #endif
 
 void Hold(std::optional<engine::TrackingFrame> frame, std::optional<vr::host_view::State> floorReference) {
@@ -223,6 +248,9 @@ void Shutdown() {
     gHeld.reset();
     gHeldFloor = {};
     gTurn = {};
+#if defined(MEVR_GAME_LE3)
+    SetGunBody(false);
+#endif
     vr::host_view::Reset();
 }
 
