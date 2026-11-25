@@ -455,6 +455,12 @@ bool TakeRequest(Mesh const* self, Request& copy) {
         copy.basePose.weights = gRequest.basePose.weights;
         copy.basePose.capture = gRequest.basePose.capture;
         copy.contact.hands = gRequest.contact.hands;
+        copy.contact.gun = gRequest.contact.gun;
+        copy.contact.gunBarrel = gRequest.contact.gunBarrel;
+        copy.contact.gunMuzzle = gRequest.contact.gunMuzzle;
+        copy.contact.gunRadius = gRequest.contact.gunRadius;
+        copy.contact.walls.assign(gRequest.contact.walls.begin(), gRequest.contact.walls.end());
+        copy.contact.otherHand = gRequest.contact.otherHand;
     }
     ReleaseSRWLockShared(&gRequestLock);
     if (stale != nullptr) {
@@ -466,25 +472,31 @@ bool TakeRequest(Mesh const* self, Request& copy) {
     return matches;
 }
 
+// How long the free left hand's hold-off from the gun takes to come back after the support grip let go (its blend out ended):
+// the hand left on the foregrip sits inside the gun's capsule, and a full push at once would throw it 7 cm in a frame.
+constexpr double kOtherHandEaseS = 0.25;
+
 // Hand contact (Request::contact, research/73): each enabled hand's final goal pushed out of the people near the player,
-// sliding along them. A left hand the support grip holds on the gun moves by as much as the right (one gun); its own contact
-// isn't measured. The point each hand was pushed to is kept for the next call (the side it came from: core/ik/HandContact).
+// sliding along them. The right hand and the gun it holds are one rigid thing (Contact::gun, section 5): pushed out of the
+// people and the walls together, so a barrel stops at a body or a wall. A left hand the support grip holds on the gun moves by
+// as much as the right (one gun) and its own contact isn't measured; a free left hand stops at the gun too
+// (Contact::otherHand). Where each hand was pushed to is kept for the next call (the side it came from: core/ik/HandContact).
 void ApplyContact(Request const& request, std::span<ik::Transform const> pose, bool support, std::array<bool, 2> const& haveGoal,
-    std::array<ik::ArmGoal, 2>& goals, ContactSample& sample) {
+    std::array<ik::ArmGoal, 2>& goals, ContactSample& sample, double deltaTime) {
     namespace hc = ik::hand_contact;
-    thread_local std::array<std::optional<ik::Vec3>, 2> tPrevious;
+    thread_local std::optional<ik::Vec3> tPreviousLeft;
+    thread_local std::optional<hc::Held> tPreviousRight;
+    thread_local double tOtherHandWeight = 1.0;
+    thread_local std::vector<hc::Capsule> tLeftObstacles;
     Contact const& contact = request.contact;
     bool const leftOnGun = support && request.support.hold != 0;
     double const radius = contact.handRadius;
-    for (int side : {1, 0}) {
-        bool const usable = haveGoal[side] && request.arms[side].target == Target::Component && contact.hands[side] &&
-                            !contact.capsules.empty() && radius > 0.0;
-        if (!usable || (side == 0 && leftOnGun)) {
-            tPrevious[side].reset();
-            continue;
-        }
-        // The palm, not the wrist joint: halfway to the middle finger's knuckle as the animation holds the hand, turned with the
-        // goal's rotation (the fingers module's bones; without them the wrist itself).
+    auto const usable = [&](int side) {
+        return haveGoal[side] && request.arms[side].target == Target::Component && contact.hands[side] && radius > 0.0;
+    };
+    // The palm, not the wrist joint: halfway to the middle finger's knuckle as the animation holds the hand, turned with the
+    // goal's rotation (the fingers module's bones; without them the wrist itself).
+    auto const palmOf = [&](int side) {
         ik::Vec3 palm;
         int const handBone = request.arms[side].chain.hand;
         int const knuckle = request.fingers.hands[side].bones.fingers[2].joints[0];
@@ -496,29 +508,98 @@ void ApplyContact(Request const& request, std::span<ik::Transform const> pose, b
                 palm = ik::Rotate(goals[side].rotation, local) * 0.5;
             }
         }
-        ik::Vec3 const wanted = goals[side].wrist + palm;
-        std::optional<ik::Vec3> previous = tPrevious[side];
-        if (previous && ik::Length(*previous - wanted) > radius * 8.0) {
+        return palm;
+    };
+    auto const partOf = [&](int capsule) {
+        return capsule >= 0 && static_cast<std::size_t>(capsule) < contact.capsules.size()
+            ? contact.capsules[static_cast<std::size_t>(capsule)].part
+            : hc::Part::None;
+    };
+    // The gun on the right hand's final goal (the support grip, the sight shift and the kick in it).
+    std::optional<hc::Gun> gun;
+    if (contact.gun && haveGoal[1] && goals[1].hasRotation && request.arms[1].target == Target::Component) {
+        int const handBone = request.arms[1].chain.hand;
+        double const handScale = handBone >= 0 && static_cast<std::size_t>(handBone) < pose.size() &&
+                                         pose[static_cast<std::size_t>(handBone)].scale > 1e-6
+                                     ? pose[static_cast<std::size_t>(handBone)].scale
+                                     : 1.0;
+        gun = hc::GunOnHand(goals[1].wrist, goals[1].rotation, contact.gunBarrel, contact.gunMuzzle, handScale, contact.gunRadius,
+            contact.gunRadius);
+    }
+    sample.gun = gun.has_value();
+    // The right hand and its gun.
+    if (usable(1) && (!contact.capsules.empty() || !contact.walls.empty())) {
+        ik::Vec3 const wanted = goals[1].wrist + palmOf(1);
+        std::optional<hc::Held> previous = tPreviousRight;
+        if (previous && ik::Length(previous->palm - wanted) > radius * 8.0) {
             previous.reset();  // far from where the hand is now (a jump, a teleport): no side to keep
         }
-        hc::Result const result = hc::PushOut(wanted, radius, contact.capsules, previous);
-        ContactHand& hand = sample.hands[side];
+        hc::HeldResult const result = hc::PushOutHeld(wanted, radius, gun, contact.capsules, contact.walls, previous);
+        ContactHand& hand = sample.hands[1];
         hand.handRadius = radius;
-        if (!result.touching) {
-            tPrevious[side].reset();
-            continue;
+        if (result.touching) {
+            goals[1].wrist = goals[1].wrist + result.delta;
+            tPreviousRight = result.placed;
+            hand.touching = true;
+            hand.depth = result.depth;
+            hand.moved = ik::Length(result.delta);
+            hand.byGun = result.byGun;
+            hand.part = result.wall >= 0 ? hc::Part::Wall : partOf(result.capsule);
+            if (gun) {
+                gun = result.placed.gun;
+            }
+            if (leftOnGun && haveGoal[0]) {
+                goals[0].wrist = goals[0].wrist + result.delta;
+            }
+        } else {
+            tPreviousRight.reset();
         }
-        ik::Vec3 const delta = result.point - wanted;
-        goals[side].wrist = result.point - palm;
-        tPrevious[side] = result.point;
-        hand.touching = true;
-        hand.depth = result.depth;
-        hand.moved = ik::Length(delta);
-        hand.part = result.capsule >= 0 ? contact.capsules[static_cast<std::size_t>(result.capsule)].part : hc::Part::None;
-        if (side == 1 && leftOnGun && haveGoal[0]) {
-            goals[0].wrist = goals[0].wrist + delta;
-        }
+    } else {
+        tPreviousRight.reset();
     }
+    // The left hand: the people, and the gun unless the support grip holds the hand on it or still blends it out.
+    bool const supportBusy = leftOnGun || (support && std::isfinite(request.support.blend) && request.support.blend > 0.0);
+    double const dt = std::isfinite(deltaTime) && deltaTime > 0.0 ? (std::min)(deltaTime, 0.1) : 0.0;
+    tOtherHandWeight = supportBusy ? 0.0 : (std::min)(1.0, tOtherHandWeight + dt / kOtherHandEaseS);
+    bool const gunInTheWay = contact.otherHand && gun.has_value() && !supportBusy;
+    if (!usable(0) || leftOnGun || (contact.capsules.empty() && !gunInTheWay)) {
+        tPreviousLeft.reset();
+        return;
+    }
+    ik::Vec3 const palm = palmOf(0);
+    ik::Vec3 const wanted = goals[0].wrist + palm;
+    std::optional<ik::Vec3> previous = tPreviousLeft;
+    if (previous && ik::Length(*previous - wanted) > radius * 8.0) {
+        previous.reset();
+    }
+    tLeftObstacles.assign(contact.capsules.begin(), contact.capsules.end());
+    int gunIndex = -1;
+    if (gunInTheWay) {
+        gunIndex = static_cast<int>(tLeftObstacles.size());
+        tLeftObstacles.push_back({gun->a, gun->b, gun->radius, hc::Part::Gun});
+    }
+    hc::Result result = hc::PushOut(wanted, radius, tLeftObstacles, previous);
+    if (result.touching && gunIndex >= 0 && tOtherHandWeight < 1.0) {
+        // Eased in after the support grip let go: between the people's hold-off alone and the gun's too.
+        hc::Result people;
+        people.point = wanted;
+        if (!contact.capsules.empty()) {
+            people = hc::PushOut(wanted, radius, contact.capsules, previous);
+        }
+        result.point = people.point + (result.point - people.point) * tOtherHandWeight;
+    }
+    ContactHand& hand = sample.hands[0];
+    hand.handRadius = radius;
+    if (!result.touching) {
+        tPreviousLeft.reset();
+        return;
+    }
+    goals[0].wrist = result.point - palm;
+    tPreviousLeft = result.point;
+    hand.touching = true;
+    hand.depth = result.depth;
+    hand.moved = ik::Length(result.point - wanted);
+    hand.part = result.capsule == gunIndex && gunIndex >= 0 ? hc::Part::Gun : partOf(result.capsule);
 }
 
 void Write(Mesh* self, float deltaTime) {
@@ -632,6 +713,10 @@ void Write(Mesh* self, float deltaTime) {
             capsule.radius = bs::UnscaleLength(scale, capsule.radius);
         }
         request.contact.handRadius = bs::UnscaleLength(scale, request.contact.handRadius);
+        request.contact.gunRadius = bs::UnscaleLength(scale, request.contact.gunRadius);
+        for (ik::hand_contact::Wall& wall : request.contact.walls) {
+            wall.point = bs::Unscale(scale, wall.point);  // a uniform scale: the normal stays
+        }
     }
     // The whole animated pose (AnimatedPose) and, for the mod's learning, each bone in its parent's frame (the base pose).
     {
@@ -930,7 +1015,8 @@ void Write(Mesh* self, float deltaTime) {
     if (request.contact.enabled) {
         ContactSample contactSample;
         contactSample.capsules = static_cast<int>(request.contact.capsules.size());
-        ApplyContact(request, pose, support, haveGoal, goals, contactSample);
+        contactSample.walls = static_cast<int>(request.contact.walls.size());
+        ApplyContact(request, pose, support, haveGoal, goals, contactSample, deltaTime);
         AcquireSRWLockExclusive(&gSampleLock);
         gContactMesh = self;
         gContact = contactSample;

@@ -38,6 +38,9 @@ ue3::FieldRef gWorldInfo{"Engine.Actor", "WorldInfo", ue3::kEveryGame};
 ue3::FieldRef gPawnList{"Engine.WorldInfo", "PawnList", ue3::kEveryGame};
 ue3::FieldRef gNextPawn{"Engine.Pawn", "NextPawn", ue3::kEveryGame};
 ue3::FieldRef gHidden{"Engine.Actor", "bHidden", ue3::kEveryGame};
+ue3::FieldRef gOwner{"Engine.Actor", "Owner", ue3::kEveryGame};
+ue3::FunctionRef gTrace{"Engine.Actor.Trace", ue3::kEveryGame};
+ue3::ClassRef gPawnClass{"Engine.Pawn", ue3::kEveryGame};
 
 constexpr char kBlock[] =
     "\n"
@@ -46,11 +49,17 @@ constexpr char kBlock[] =
     "; and slides along it instead of passing through, while your controller goes on; the hand buzzes on contact. Nobody is\n"
     "; pushed. on = 0 turns it off. handRadiusM: the hand's size (metres); rangeM: how far from Shepard people are checked;\n"
     "; maxPeople: at most this many, nearest first; haptic = 0: no buzz.\n"
+    "; The gun in your hand (section 5): gun = 1 stops the gun too at people and, with walls = 1, at walls and crates (your shots\n"
+    "; come from the gun as drawn); otherHand = 1 stops your free hand at the gun; gunRadiusM: the gun's thickness (metres).\n"
     "on = 1\n"
     "handRadiusM = 0.045\n"
     "rangeM = 2.5\n"
     "maxPeople = 8\n"
-    "haptic = 1\n";
+    "haptic = 1\n"
+    "gun = 1\n"
+    "walls = 1\n"
+    "otherHand = 1\n"
+    "gunRadiusM = 0.025\n";
 
 struct Settings {
     bool on = true;
@@ -58,9 +67,17 @@ struct Settings {
     double rangeM = 2.5;
     int maxPeople = 8;
     bool haptic = true;
+    bool gun = true;
+    bool walls = true;
+    bool otherHand = true;
+    double gunRadiusM = 0.025;
+    bool operator==(Settings const&) const = default;
 };
 Settings gSettings;
 std::optional<bool> gOverride;  // `mevr contact on|off`
+std::optional<bool> gGunOverride;    // `mevr contact gun on|off`
+std::optional<bool> gWallsOverride;  // `mevr contact walls on|off`
+std::optional<bool> gOtherOverride;  // `mevr contact otherhand on|off`
 std::uint64_t gSettingsAtMs = 0;
 bool gTriedAppend = false;
 
@@ -97,16 +114,37 @@ void RefreshSettings() {
     if (auto const v = ini::GetNumber(loaded.file, "HandContact", "haptic")) {
         s.haptic = *v != 0.0;
     }
+    if (auto const v = ini::GetNumber(loaded.file, "HandContact", "gun")) {
+        s.gun = *v != 0.0;
+    }
+    if (auto const v = ini::GetNumber(loaded.file, "HandContact", "walls")) {
+        s.walls = *v != 0.0;
+    }
+    if (auto const v = ini::GetNumber(loaded.file, "HandContact", "otherHand")) {
+        s.otherHand = *v != 0.0;
+    }
+    if (auto const v = ini::GetNumber(loaded.file, "HandContact", "gunRadiusM")) {
+        s.gunRadiusM = std::clamp(*v, 0.005, 0.08);
+    }
     if (gOverride) {
         s.on = *gOverride;
     }
+    if (gGunOverride) {
+        s.gun = *gGunOverride;
+    }
+    if (gWallsOverride) {
+        s.walls = *gWallsOverride;
+    }
+    if (gOtherOverride) {
+        s.otherHand = *gOtherOverride;
+    }
     static bool logged = false;
-    bool const changed = s.on != gSettings.on || s.handRadiusM != gSettings.handRadiusM || s.rangeM != gSettings.rangeM ||
-                         s.maxPeople != gSettings.maxPeople || s.haptic != gSettings.haptic;
-    if (!logged || changed) {
+    if (!logged || !(s == gSettings)) {
         logged = true;
-        log::Info("hand contact: {} (hand {:.1f} cm, people within {:.1f} m, at most {}, buzz {})", s.on ? "on" : "off",
-            s.handRadiusM * 100.0, s.rangeM, s.maxPeople, s.haptic ? "on" : "off");
+        log::Info("hand contact: {} (hand {:.1f} cm, people within {:.1f} m, at most {}, buzz {}; the gun {}{}{}, {:.1f} cm thick)",
+            s.on ? "on" : "off", s.handRadiusM * 100.0, s.rangeM, s.maxPeople, s.haptic ? "on" : "off",
+            s.gun ? "stops at people" : "passes through", s.gun && s.walls ? " and walls" : "",
+            s.gun && s.otherHand ? ", the free hand stops at it" : "", s.gunRadiusM * 100.0);
     }
     gSettings = s;
 }
@@ -159,7 +197,29 @@ struct Period {
     double deepestM = 0.0;
     double mostMovedM = 0.0;
     hc::Part part = hc::Part::None;
+    int gunTouches = 0;   // of the touches, the gun's (the right hand's)
+    int wallTouches = 0;  // ...and at a wall
+    int onGun = 0;        // the free hand's touches of the gun (the left)
 };
+// The gun's part this tick and over the heartbeat's period.
+struct GunState {
+    std::string status = "not run yet";
+    bool inRequest = false;  // this tick's request has the gun
+    int traces = 0;          // this tick's
+    int walls = 0;
+};
+GunState gGun;
+struct GunPeriod {
+    int ticks = 0;         // ticks with the gun in the request
+    int traces = 0;
+    int armWalls = 0;      // walls the arm's trace found (the hand beyond a surface)
+    int gunWalls = 0;      // ...the gun's trace found
+    int insideStarts = 0;  // traces that began inside something (no wall from them)
+    int pawnsPassed = 0;   // pawns a trace passed over (people are the capsules)
+    int ownPassed = 0;     // the player's own things it passed over
+};
+GunPeriod gGunPeriod;
+int gWallLogs = 0;  // the first walls met, by what (at most a few lines a session)
 std::array<Period, 2> gPeriod;
 std::array<bool, 2> gTouching{false, false};
 std::array<std::uint64_t, 2> gLastPulseMs{0, 0};
@@ -264,6 +324,191 @@ void Fill(engine::bone_pose::Request& request, ue3::Object* playerPawn, ik::Affi
                                       : std::format("on: nobody within {:.1f} m", gSettings.rangeM);
 }
 
+namespace {
+
+ik::Vec3 V(ue3::Vector v) {
+    return {static_cast<double>(v.x), static_cast<double>(v.y), static_cast<double>(v.z)};
+}
+
+ue3::Vector U(ik::Vec3 v) {
+    return {static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z)};
+}
+
+struct WallHit {
+    ik::Vec3 at;
+    ik::Vec3 normal;
+    ue3::Object* actor = nullptr;
+};
+
+// The first surface of the world on the line from `from` to `to` (world), as `tracer`'s Actor.Trace with actors sees it: a crate
+// or a door counts, a pawn is passed over (people are the capsules), and so are the player's own things (what `tracer` owns: the
+// gun, the holstered weapons). Nullopt for a clear line, or one that began inside something (it answers its start: no surface).
+std::optional<WallHit> TraceWall(ue3::Object* tracer, ik::Vec3 from, ik::Vec3 to) {
+    ue3::Function* const fn = gTrace.Get();
+    double const length = ik::Length(to - from);
+    if (fn == nullptr || tracer == nullptr || !(length > 0.5)) {
+        return std::nullopt;
+    }
+    ik::Vec3 const dir = (to - from) * (1.0 / length);
+    ik::Vec3 start = from;
+    ue3::Class* const pawnClass = gPawnClass.Get();
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        ue3::Params p(ue3::runtime::Get(), fn);
+        if (!p.Valid()) {
+            return std::nullopt;
+        }
+        p.Set("TraceStart", U(start));
+        p.Set("TraceEnd", U(to));
+        p.SetBool("bTraceActors", true);
+        ++gGun.traces;
+        ++gGunPeriod.traces;
+        if (!ue3::runtime::Call(tracer, fn, p)) {
+            return std::nullopt;
+        }
+        ue3::Object* const actor = p.Return<ue3::Object*>().value_or(nullptr);
+        if (actor == nullptr) {
+            return std::nullopt;
+        }
+        std::optional<ue3::Vector> const hit = p.Get<ue3::Vector>("HitLocation");
+        std::optional<ue3::Vector> const normal = p.Get<ue3::Vector>("HitNormal");
+        if (!hit || !normal) {
+            return std::nullopt;
+        }
+        ik::Vec3 const at = V(*hit);
+        bool const pawn = pawnClass != nullptr && ue3::runtime::Get().IsA(actor, pawnClass);
+        bool const own = actor == tracer || gOwner.Read<ue3::Object*>(actor).value_or(nullptr) == tracer;
+        if (pawn || own) {
+            ++(pawn ? gGunPeriod.pawnsPassed : gGunPeriod.ownPassed);
+            // On past it (2 units beyond where the line met it).
+            ik::Vec3 const next = at + dir * 2.0;
+            if (ik::Dot(to - next, dir) <= 0.5) {
+                return std::nullopt;
+            }
+            start = next;
+            continue;
+        }
+        if (ik::Length(at - start) < 0.5) {
+            ++gGunPeriod.insideStarts;
+            return std::nullopt;
+        }
+        ik::Vec3 n = V(*normal);
+        double const nl = ik::Length(n);
+        if (!(nl > 0.5)) {
+            return std::nullopt;
+        }
+        n = n * (1.0 / nl);
+        if (ik::Dot(n, dir) > 0.0) {
+            n = n * -1.0;  // a surface seen from behind: out toward where the line came from
+        }
+        return WallHit{at, n, actor};
+    }
+    return std::nullopt;
+}
+
+void LogWall(char const* which, WallHit const& hit, double cm) {
+    if (gWallLogs >= 6) {
+        return;
+    }
+    ++gWallLogs;
+    log::Info("hand contact: the {} met {} ({:.1f} cm in; normal {:.2f} {:.2f} {:.2f})", which, ue3::runtime::FullName(hit.actor), cm,
+        hit.normal.x, hit.normal.y, hit.normal.z);
+}
+
+} // namespace
+
+void NoGun(char const* why) {
+    gGun.inRequest = false;
+    gGun.traces = 0;
+    gGun.walls = 0;
+    gGun.status = why;
+}
+
+void FillGun(engine::bone_pose::Request& request, ue3::Object* playerPawn, HeldGun const& held, ik::Affine const& componentToWorld,
+    ik::Affine const& worldToComponent, bool firstPerson) {
+    RefreshSettings();
+    gGun.inRequest = false;
+    gGun.traces = 0;
+    gGun.walls = 0;
+    if (!gSettings.on || !gSettings.gun) {
+        gGun.status = !gSettings.on ? "off (hand contact off)" : gGunOverride ? "off (mevr contact gun off)" : "off ([HandContact] gun = 0)";
+        return;
+    }
+    if (!firstPerson || playerPawn == nullptr) {
+        gGun.status = "standing by: not first person";
+        return;
+    }
+    engine::bone_pose::Arm const& arm = request.arms[1];
+    if (arm.target != engine::bone_pose::Target::Component || !arm.hasRotation) {
+        gGun.status = "standing by: the right hand isn't aimed by its controller";
+        return;
+    }
+    double const perWorld = ik::Length(ik::TransformDirection(worldToComponent, {1.0, 0.0, 0.0}));
+    double const toComponent = perWorld > 1e-6 && std::isfinite(perWorld) ? perWorld : 1.0;
+    double const unitsPerMeterHere = engine::kUnitsPerMeter * toComponent;
+    double const radius = gSettings.gunRadiusM * unitsPerMeterHere;
+    ik::Vec3 const barrel{held.barrel[0], held.barrel[1], held.barrel[2]};
+    ik::Vec3 const muzzle{held.muzzle[0], held.muzzle[1], held.muzzle[2]};
+    // Where the writer will put the gun before any contact: the goal with the sight's and the stance's shift (the kick aside).
+    ik::Vec3 const wrist = arm.wrist + request.gunShift;
+    std::optional<hc::Gun> const gun = hc::GunOnHand(wrist, arm.rotation, barrel, muzzle, held.handScale, radius, radius);
+    if (!gun) {
+        gGun.status = "standing by: the gun's grip doesn't put a muzzle ahead of the hand";
+        return;
+    }
+    request.contact.gun = true;
+    request.contact.gunBarrel = barrel;
+    request.contact.gunMuzzle = muzzle;
+    request.contact.gunRadius = radius;
+    request.contact.otherHand = gSettings.otherHand;
+    if (!(request.contact.handRadius > 0.0)) {
+        request.contact.handRadius = gSettings.handRadiusM * unitsPerMeterHere;
+    }
+    request.contact.enabled = true;
+    gGun.inRequest = true;
+    ++gGunPeriod.ticks;
+    if (!gSettings.walls) {
+        gGun.status = gWallsOverride ? "on: people only (mevr contact walls off)" : "on: people only ([HandContact] walls = 0)";
+        return;
+    }
+    // The walls: the arm's line from the shoulder to the hand, then the gun's from the hand along the bore past the muzzle (the
+    // muzzle's rounded end). A surface on the arm's line holds off the palm and all of the gun; on the gun's, the gun from there on.
+    ik::Vec3 const wristW = ik::TransformPoint(componentToWorld, wrist);
+    ik::Vec3 const aW = ik::TransformPoint(componentToWorld, gun->a);
+    ik::Vec3 const bW = ik::TransformPoint(componentToWorld, gun->b);
+    ik::Vec3 const boreW = bW - aW;
+    double const boreLength = ik::Length(boreW);
+    auto const toComponentWall = [&](WallHit const& hit, bool palm, double gunFrom) {
+        hc::Wall wall;
+        wall.point = ik::TransformPoint(worldToComponent, hit.at);
+        wall.normal = ik::Normalize(ik::TransformDirection(worldToComponent, hit.normal), {0.0, 0.0, 1.0});
+        wall.palm = palm;
+        wall.gunFrom = gunFrom;
+        request.contact.walls.push_back(wall);
+        ++gGun.walls;
+    };
+    bool armBlocked = false;
+    if (held.shoulderValid) {
+        ik::Vec3 const shoulderW = ik::TransformPoint(componentToWorld, {held.shoulder[0], held.shoulder[1], held.shoulder[2]});
+        if (std::optional<WallHit> const hit = TraceWall(playerPawn, shoulderW, wristW)) {
+            armBlocked = true;
+            toComponentWall(*hit, true, 0.0);
+            ++gGunPeriod.armWalls;
+            LogWall("arm's line to the gun hand", *hit, ik::Length(wristW - hit->at) / engine::kUnitsPerMeter * 100.0);
+        }
+    }
+    if (!armBlocked && boreLength > 1.0) {
+        ik::Vec3 const end = bW + boreW * (gSettings.gunRadiusM * engine::kUnitsPerMeter / boreLength);
+        if (std::optional<WallHit> const hit = TraceWall(playerPawn, wristW, end)) {
+            double const along = std::clamp(ik::Dot(hit->at - aW, boreW) / (boreLength * boreLength), 0.0, 1.0);
+            toComponentWall(*hit, false, along);
+            ++gGunPeriod.gunWalls;
+            LogWall("gun", *hit, ik::Length(end - hit->at) / engine::kUnitsPerMeter * 100.0);
+        }
+    }
+    gGun.status = gGun.walls > 0 ? std::format("on: a wall in the gun's way ({} traces)", gGun.traces)
+                                 : std::format("on: people and walls ({} traces, nothing in the way)", gGun.traces);
+}
+
 void Tick(double /*deltaSeconds*/, Haptics const& haptics) {
     std::optional<engine::bone_pose::ContactSample> const sample = engine::bone_pose::LatestContact();
     std::uint64_t const now = GetTickCount64();
@@ -276,6 +521,9 @@ void Tick(double /*deltaSeconds*/, Haptics const& haptics) {
             if (!gTouching[side]) {
                 ++period.touches;
                 ++gTotalTouches;
+                period.gunTouches += hand.byGun ? 1 : 0;
+                period.wallTouches += hand.part == hc::Part::Wall ? 1 : 0;
+                period.onGun += hand.part == hc::Part::Gun ? 1 : 0;
             }
             period.deepestM = (std::max)(period.deepestM, hand.depth * toMeters);
             if (hand.moved * toMeters >= period.mostMovedM) {
@@ -323,12 +571,31 @@ std::string Command(std::string const& args) {
     }
     if (verb == "auto") {
         gOverride.reset();
+        gGunOverride.reset();
+        gWallsOverride.reset();
+        gOtherOverride.reset();
         gSettingsAtMs = 0;
         RefreshSettings();
-        return std::format("hand contact as [HandContact] says: {}", gSettings.on ? "on" : "off");
+        return std::format("hand contact as [HandContact] says: {}, the gun {}, walls {}, the free hand at the gun {}",
+            gSettings.on ? "on" : "off", gSettings.gun ? "on" : "off", gSettings.walls ? "on" : "off", gSettings.otherHand ? "on" : "off");
+    }
+    if (verb == "gun" || verb == "walls" || verb == "otherhand") {
+        std::string state;
+        words >> state;
+        std::optional<bool>& override = verb == "gun" ? gGunOverride : verb == "walls" ? gWallsOverride : gOtherOverride;
+        if (state == "on" || state == "off") {
+            override = state == "on";
+        } else if (state == "auto") {
+            override.reset();
+        } else {
+            return std::format("mevr contact {} on|off|auto", verb);
+        }
+        gSettingsAtMs = 0;
+        RefreshSettings();
+        return std::format("hand contact: {} {} ({})", verb, state, state == "auto" ? "as [HandContact] says" : "until auto or a reload");
     }
     if (verb.empty() || verb == "people" || verb == "status") {
-        std::string out = "hand contact: " + gStatus;
+        std::string out = "hand contact: " + gStatus + "\n  the gun: " + gGun.status;
         for (Person const& p : gPeople) {
             out += std::format("\n  {:#x} at {:.2f} m: {} parts, {} capsules", reinterpret_cast<std::uintptr_t>(p.pawn), p.distanceM,
                 p.parts, p.capsules);
@@ -338,29 +605,38 @@ std::string Command(std::string const& args) {
                 auto const& h = sample->hands[side];
                 double const toMeters = h.handRadius > 0.0 ? gSettings.handRadiusM / h.handRadius : 0.0;
                 out += std::format("\n  {} hand: {}", side == 0 ? "left" : "right",
-                    h.touching ? std::format("touching the {} ({:.1f} cm in, the hand kept {:.1f} cm out)", hc::PartName(h.part),
-                                     h.depth * toMeters * 100.0, h.moved * toMeters * 100.0)
+                    h.touching ? std::format("{} the {} ({:.1f} cm in, the hand kept {:.1f} cm out)", h.byGun ? "its gun at" : "touching",
+                                     hc::PartName(h.part), h.depth * toMeters * 100.0, h.moved * toMeters * 100.0)
                                : std::string("free"));
             }
+            out += std::format("\n  the writer: {} capsules, {} walls, the gun {}", sample->capsules, sample->walls,
+                sample->gun ? "on the right hand's goal" : "not in it");
         } else {
             out += "\n  the writer reported no contact step (arm IK not writing, or nobody nearby)";
         }
         return out;
     }
-    return "mevr contact [on|off|auto|people]";
+    return "mevr contact [on|off|auto|people | gun|walls|otherhand on|off|auto]";
 }
 
 std::string StatusJson() {
     std::string out = std::format("{{\"on\": {}, \"status\": \"{}\", \"people\": {}, \"capsules\": {}, \"touching\": [{}, {}], \"touches\": {}",
         gSettings.on ? "true" : "false", gStatus, gPeople.size(), gLastCapsules, gTouching[0] ? "true" : "false",
         gTouching[1] ? "true" : "false", gTotalTouches);
+    out += std::format(", \"gun\": {{\"on\": {}, \"walls\": {}, \"otherHand\": {}, \"radiusM\": {:.3f}, \"inRequest\": {}, \"traces\": {}, "
+                       "\"wallsFound\": {}, \"status\": \"{}\"}}",
+        gSettings.gun ? "true" : "false", gSettings.walls ? "true" : "false", gSettings.otherHand ? "true" : "false", gSettings.gunRadiusM,
+        gGun.inRequest ? "true" : "false", gGun.traces, gGun.walls, gGun.status);
     if (auto const sample = engine::bone_pose::LatestContact()) {
+        out += std::format(", \"writer\": {{\"capsules\": {}, \"walls\": {}, \"gun\": {}}}", sample->capsules, sample->walls,
+            sample->gun ? "true" : "false");
         out += ", \"hands\": [";
         for (int side : {0, 1}) {
             auto const& h = sample->hands[side];
             double const toMeters = h.handRadius > 0.0 ? gSettings.handRadiusM / h.handRadius : 0.0;
-            out += std::format("{}{{\"touching\": {}, \"depthM\": {:.3f}, \"movedM\": {:.3f}, \"part\": \"{}\"}}", side == 0 ? "" : ", ",
-                h.touching ? "true" : "false", h.depth * toMeters, h.moved * toMeters, hc::PartName(h.part));
+            out += std::format("{}{{\"touching\": {}, \"depthM\": {:.3f}, \"movedM\": {:.3f}, \"part\": \"{}\", \"byGun\": {}}}",
+                side == 0 ? "" : ", ", h.touching ? "true" : "false", h.depth * toMeters, h.moved * toMeters, hc::PartName(h.part),
+                h.byGun ? "true" : "false");
         }
         out += "]";
     }
@@ -374,12 +650,26 @@ void LogStats() {
         Period const& p = gPeriod[side];
         hands += std::format("; {} hand {} touch(es)", side == 0 ? "left" : "right", p.touches);
         if (p.touches > 0) {
-            hands += std::format(" (deepest {:.1f} cm, held off up to {:.1f} cm at the {})", p.deepestM * 100.0, p.mostMovedM * 100.0,
+            hands += std::format(" (deepest {:.1f} cm, held off up to {:.1f} cm at the {}", p.deepestM * 100.0, p.mostMovedM * 100.0,
                 hc::PartName(p.part));
+            if (p.gunTouches > 0 || p.wallTouches > 0) {
+                hands += std::format("; {} by the gun, {} at a wall", p.gunTouches, p.wallTouches);
+            }
+            if (p.onGun > 0) {
+                hands += std::format("; {} on the gun", p.onGun);
+            }
+            hands += ")";
         }
     }
-    log::Info("    hand contact: {}{}", gStatus, hands);
+    GunPeriod const& g = gGunPeriod;
+    std::string const gun = g.ticks > 0
+        ? std::format("; the gun: in {} ticks, {} traces, walls on the arm's line {} and the gun's {}, {} began inside, {} pawns and {} of "
+                      "the player's own passed over",
+              g.ticks, g.traces, g.armWalls, g.gunWalls, g.insideStarts, g.pawnsPassed, g.ownPassed)
+        : "; the gun: " + gGun.status;
+    log::Info("    hand contact: {}{}{}", gStatus, hands, gun);
     gPeriod = {};
+    gGunPeriod = {};
 }
 
 void Shutdown() {

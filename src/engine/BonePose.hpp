@@ -145,11 +145,21 @@ struct GunKick {
 // of `handRadius` pushed out of them right before the arm is solved, so the drawn hand stops at a body and slides along it
 // while the controller goes on. A left hand the support grip holds on the gun moves with the right instead (the gun is one
 // thing). Nobody is moved.
+//   The gun (research/73 section 5, 2026-11-24): with `gun` the right hand's palm and the gun it holds are one rigid thing pushed
+// out of the people and out of `walls` (the surfaces game/hand_contact's traces found along the arm and the gun this tick), so a
+// barrel stops at a body or a wall instead of the hand alone; the shots follow the drawn gun (game/weapon takes only the kick
+// back out). With `otherHand` the free left hand also stops at the gun (not while the support grip holds it or blends out).
 struct Contact {
     bool enabled = false;
     std::vector<ik::hand_contact::Capsule> capsules;
     double handRadius = 0.0;  // component units
     std::array<bool, 2> hands{true, true};
+    bool gun = false;
+    ik::Vec3 gunBarrel;       // the bore's direction in the right hand bone's axes (game/weapon's grip)
+    ik::Vec3 gunMuzzle;       // the muzzle from the right hand bone, in its axes, unscaled (as Support::muzzle)
+    double gunRadius = 0.0;   // component units (the scaled world, like handRadius)
+    std::vector<ik::hand_contact::Wall> walls;  // component space, the scaled world (like the capsules)
+    bool otherHand = false;
 };
 
 // A leg (ik::FindLegChain: hip, knee, ankle) posed by the same two-bone solve as an arm: the ankle to `ankle`, the knee
@@ -647,11 +657,14 @@ struct ContactHand {
     double depth = 0.0;         // how far the controller's point went into a body (unscaled component units)
     double handRadius = 0.0;    // the hand's radius in the same units
     double moved = 0.0;         // how far the drawn hand was moved off its goal
-    ik::hand_contact::Part part = ik::hand_contact::Part::None;  // what it touched (the deepest)
+    ik::hand_contact::Part part = ik::hand_contact::Part::None;  // what it touched (the deepest; Wall, or Gun for the other hand)
+    bool byGun = false;         // the gun in this hand made that touch (not the palm)
 };
 struct ContactSample {
     std::array<ContactHand, 2> hands;
     int capsules = 0;
+    int walls = 0;
+    bool gun = false;  // the right hand's gun took part (Contact::gun and a gun on the hand's goal)
 };
 std::optional<ContactSample> LatestContact();
 

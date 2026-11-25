@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace mevr::ik::hand_contact {
 namespace {
@@ -55,6 +56,8 @@ char const* PartName(Part part) {
     case Part::Thigh: return "thigh";
     case Part::Shin: return "shin";
     case Part::Foot: return "foot";
+    case Part::Gun: return "gun";
+    case Part::Wall: return "wall";
     }
     return "?";
 }
@@ -110,7 +113,9 @@ double RadiusMeters(Part part) {
     case Part::Thigh: return 0.085;
     case Part::Shin: return 0.06;
     case Part::None:
-    case Part::Foot: break;
+    case Part::Foot:
+    case Part::Gun:
+    case Part::Wall: break;
     }
     return 0.0;
 }
@@ -264,6 +269,229 @@ Result PushOut(Vec3 point, double handRadius, std::span<Capsule const> capsules,
         result.normal = Normalize(away, {0.0, 0.0, 1.0});
     }
     return result;
+}
+
+SegmentPair ClosestBetweenSegments(Vec3 p0, Vec3 p1, Vec3 q0, Vec3 q1) {
+    // The two lines' closest points, each clamped to its segment and the other recomputed for it.
+    constexpr double kEps = 1e-12;
+    Vec3 const d1 = p1 - p0;
+    Vec3 const d2 = q1 - q0;
+    Vec3 const r = p0 - q0;
+    double const a = Dot(d1, d1);
+    double const e = Dot(d2, d2);
+    double const f = Dot(d2, r);
+    SegmentPair out;
+    if (a <= kEps && e <= kEps) {
+        out.s = out.t = 0.0;
+    } else if (a <= kEps) {
+        out.s = 0.0;
+        out.t = std::clamp(f / e, 0.0, 1.0);
+    } else {
+        double const c = Dot(d1, r);
+        if (e <= kEps) {
+            out.t = 0.0;
+            out.s = std::clamp(-c / a, 0.0, 1.0);
+        } else {
+            double const b = Dot(d1, d2);
+            double const denominator = a * e - b * b;
+            out.s = denominator > kEps ? std::clamp((b * f - c * e) / denominator, 0.0, 1.0) : 0.0;
+            out.t = (b * out.s + f) / e;
+            if (out.t < 0.0) {
+                out.t = 0.0;
+                out.s = std::clamp(-c / a, 0.0, 1.0);
+            } else if (out.t > 1.0) {
+                out.t = 1.0;
+                out.s = std::clamp((b - c) / a, 0.0, 1.0);
+            }
+        }
+    }
+    out.onP = p0 + d1 * out.s;
+    out.onQ = q0 + d2 * out.t;
+    return out;
+}
+
+namespace {
+
+Gun Moved(Gun const& gun, Vec3 delta) {
+    return {gun.a + delta, gun.b + delta, gun.radius};
+}
+
+// How far the held thing is into `wall` with the move `delta` (positive: in by that much).
+double WallDepth(Wall const& wall, Vec3 normal, Vec3 palm, double palmRadius, std::optional<Gun> const& gun, Vec3 delta) {
+    double depth = -std::numeric_limits<double>::infinity();
+    if (wall.palm) {
+        depth = (std::max)(depth, palmRadius - Dot(palm + delta - wall.point, normal));
+    }
+    if (gun && gun->radius > 0.0 && wall.gunFrom <= 1.0) {
+        // Linear along the gun: the deepest point of its part beyond the surface is one of that part's ends.
+        double const from = std::clamp(wall.gunFrom, 0.0, 1.0);
+        Vec3 const start = gun->a + (gun->b - gun->a) * from + delta;
+        Vec3 const end = gun->b + delta;
+        depth = (std::max)({depth, gun->radius - Dot(start - wall.point, normal), gun->radius - Dot(end - wall.point, normal)});
+    }
+    return depth;
+}
+
+// The way out of a capsule for the gun whose closest points to its axis are `onGun` and `onAxis`: away from the axis, or (the
+// axes crossing) across both.
+Vec3 OutOfCapsule(Vec3 onGun, Vec3 onAxis, Gun const& gun, Capsule const& c) {
+    Vec3 const away = onGun - onAxis;
+    double const distance = Length(away);
+    if (distance > 1e-9) {
+        return away * (1.0 / distance);
+    }
+    Vec3 const across = Cross(gun.b - gun.a, c.b - c.a);
+    return Length(across) > 1e-9 ? Normalize(across, {0.0, 0.0, 1.0}) : Across(c.b - c.a);
+}
+
+} // namespace
+
+HeldResult PushOutHeld(Vec3 palm, double palmRadius, std::optional<Gun> const& gun, std::span<Capsule const> capsules,
+    std::span<Wall const> walls, std::optional<Held> const& previous) {
+    HeldResult result;
+    result.placed = {palm, gun};
+    bool const gunUsable = gun && Finite(gun->a) && Finite(gun->b) && std::isfinite(gun->radius) && gun->radius > 0.0;
+    std::optional<Gun> const held = gunUsable ? gun : std::nullopt;
+    if (!Finite(palm) || (capsules.empty() && walls.empty())) {
+        return result;
+    }
+    palmRadius = std::isfinite(palmRadius) && palmRadius > 0.0 ? palmRadius : 0.0;
+    // How deep the wanted place is into each thing (the haptics' measure), and which was deepest.
+    for (std::size_t k = 0; k < capsules.size(); ++k) {
+        Capsule const& c = capsules[k];
+        double const palmOverlap = palmRadius > 0.0 ? c.radius + palmRadius - Length(palm - ClosestOnSegment(palm, c.a, c.b)) : 0.0;
+        if (palmOverlap > result.depth) {
+            result.depth = palmOverlap;
+            result.capsule = static_cast<int>(k);
+            result.wall = -1;
+            result.byGun = false;
+        }
+        if (held) {
+            SegmentPair const pair = ClosestBetweenSegments(held->a, held->b, c.a, c.b);
+            double const gunOverlap = c.radius + held->radius - Length(pair.onP - pair.onQ);
+            if (gunOverlap > result.depth) {
+                result.depth = gunOverlap;
+                result.capsule = static_cast<int>(k);
+                result.wall = -1;
+                result.byGun = true;
+            }
+        }
+    }
+    for (std::size_t k = 0; k < walls.size(); ++k) {
+        Wall const& w = walls[k];
+        if (!Finite(w.point) || !Finite(w.normal) || Length(w.normal) < 1e-9) {
+            continue;
+        }
+        Vec3 const n = Normalize(w.normal, {0.0, 0.0, 1.0});
+        double const palmDepth = w.palm ? palmRadius - Dot(palm - w.point, n) : -1.0;
+        double const depth = WallDepth(w, n, palm, palmRadius, held, {});
+        if (depth > result.depth) {
+            result.depth = depth;
+            result.capsule = -1;
+            result.wall = static_cast<int>(k);
+            result.byGun = depth > palmDepth + 1e-9;
+        }
+    }
+    if (result.capsule < 0 && result.wall < 0) {
+        return result;
+    }
+    result.touching = true;
+    Vec3 delta;
+    bool const usePrevious = previous.has_value() && Finite(previous->palm);
+    for (int pass = 0; pass < 6; ++pass) {
+        bool moved = false;
+        for (std::size_t k = 0; k < capsules.size(); ++k) {
+            Capsule const& c = capsules[k];
+            bool const deepest = result.wall < 0 && static_cast<int>(k) == result.capsule;
+            // The palm.
+            if (palmRadius > 0.0) {
+                Vec3 const at = palm + delta;
+                double const need = c.radius + palmRadius;
+                Vec3 const onAxis = ClosestOnSegment(at, c.a, c.b);
+                Vec3 const away = at - onAxis;
+                double const distance = Length(away);
+                if (distance < need - 1e-9) {
+                    Vec3 normal = distance > 1e-9 ? away * (1.0 / distance) : Across(c.b - c.a);
+                    if (usePrevious) {
+                        Vec3 const before = previous->palm - ClosestOnSegment(previous->palm, c.a, c.b);
+                        double const beforeLength = Length(before);
+                        if (beforeLength > 1e-9 && (Dot(normal, before) < 0.0 || distance <= 1e-9)) {
+                            normal = before * (1.0 / beforeLength);
+                        }
+                    }
+                    delta = delta + normal * (need - Dot(at - onAxis, normal));
+                    if (deepest && !result.byGun) {
+                        result.normal = normal;
+                    }
+                    moved = true;
+                }
+            }
+            // The gun.
+            if (held) {
+                Gun const g = Moved(*held, delta);
+                double const need = c.radius + g.radius;
+                SegmentPair const pair = ClosestBetweenSegments(g.a, g.b, c.a, c.b);
+                double const distance = Length(pair.onP - pair.onQ);
+                if (distance < need - 1e-9) {
+                    Vec3 normal = OutOfCapsule(pair.onP, pair.onQ, g, c);
+                    if (usePrevious && previous->gun && Finite(previous->gun->a) && Finite(previous->gun->b)) {
+                        SegmentPair const before = ClosestBetweenSegments(previous->gun->a, previous->gun->b, c.a, c.b);
+                        Vec3 const side = before.onP - before.onQ;
+                        double const sideLength = Length(side);
+                        if (sideLength > 1e-9 && (Dot(normal, side) < 0.0 || distance <= 1e-9)) {
+                            normal = side * (1.0 / sideLength);
+                        }
+                    }
+                    // Out along `normal` until the gun's axis is `need` from the capsule's (one step; the passes settle the rest).
+                    delta = delta + normal * (need - Dot(pair.onP - pair.onQ, normal));
+                    if (deepest && result.byGun) {
+                        result.normal = normal;
+                    }
+                    moved = true;
+                }
+            }
+        }
+        for (std::size_t k = 0; k < walls.size(); ++k) {
+            Wall const& w = walls[k];
+            if (!Finite(w.point) || !Finite(w.normal) || Length(w.normal) < 1e-9) {
+                continue;
+            }
+            Vec3 const n = Normalize(w.normal, {0.0, 0.0, 1.0});
+            double const depth = WallDepth(w, n, palm, palmRadius, held, delta);
+            if (depth > 1e-9) {
+                delta = delta + n * depth;
+                if (static_cast<int>(k) == result.wall) {
+                    result.normal = n;
+                }
+                moved = true;
+            }
+        }
+        if (!moved) {
+            break;
+        }
+    }
+    if (Length(result.normal) < 0.5) {
+        result.normal = Normalize(delta, {0.0, 0.0, 1.0});
+    }
+    result.delta = delta;
+    result.placed.palm = palm + delta;
+    result.placed.gun = held ? std::optional<Gun>(Moved(*held, delta)) : std::nullopt;
+    return result;
+}
+
+std::optional<Gun> GunOnHand(Vec3 wrist, Quat rotation, Vec3 barrelInHand, Vec3 muzzleInHand, double handScale, double radius,
+    double minLength) {
+    if (!Finite(wrist) || !Finite(barrelInHand) || !Finite(muzzleInHand) || !std::isfinite(handScale) || !(handScale > 0.0) ||
+        !std::isfinite(radius) || !(radius > 0.0) || !(Length(barrelInHand) > 1e-9)) {
+        return std::nullopt;
+    }
+    Vec3 const barrel = Normalize(Rotate(rotation, barrelInHand), {1.0, 0.0, 0.0});
+    Vec3 const muzzle = wrist + Rotate(rotation, muzzleInHand * handScale);
+    double const ahead = Dot(muzzle - wrist, barrel);
+    if (!Finite(muzzle) || !(ahead >= minLength)) {
+        return std::nullopt;
+    }
+    return Gun{muzzle - barrel * ahead, muzzle, radius};
 }
 
 double PressAmplitude(double depth, double handRadius, double minAmplitude, double maxAmplitude) {

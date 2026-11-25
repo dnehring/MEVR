@@ -1353,6 +1353,7 @@ void Drive(double deltaSeconds) {
     std::string driven;
     bool gunAimed = false;
     bool supportRequested = false;
+    std::optional<hand_contact::HeldGun> heldGun;  // the gun aimed by the right hand, for hand contact (research/73 section 5)
     if (targets.source == hand_targets::Source::DesktopTest) {
         if (!arms[kRight]) {
             return Stop("desktop test: no usable right arm chain in the skeleton");
@@ -1624,6 +1625,31 @@ void Drive(double deltaSeconds) {
                 request.gunKick.backUnits = kick.backM * targets.body.unitsPerMeter;
             }
         }
+        // The gun for hand contact (research/73 section 5): its bore in the hand, the drawn hand's scale, the shoulder its arm's
+        // line starts from (the walls' trace).
+        if (gunAimed && heldGrip && arms[kRight]) {
+            hand_contact::HeldGun g;
+            g.barrel[0] = heldGrip->barrel.x;
+            g.barrel[1] = heldGrip->barrel.y;
+            g.barrel[2] = heldGrip->barrel.z;
+            g.muzzle[0] = heldGrip->muzzle.x;
+            g.muzzle[1] = heldGrip->muzzle.y;
+            g.muzzle[2] = heldGrip->muzzle.z;
+            int const hand = arms[kRight]->hand;
+            int const upper = arms[kRight]->upper;
+            if (hand >= 0 && static_cast<std::size_t>(hand) < pose.size()) {
+                double const s = engine::skeleton::ToTransform(pose[static_cast<std::size_t>(hand)]).scale;
+                g.handScale = s > 1e-6 && std::isfinite(s) ? s : 1.0;
+            }
+            if (upper >= 0 && static_cast<std::size_t>(upper) < pose.size()) {
+                ik::Vec3 const at = engine::skeleton::ToTransform(pose[static_cast<std::size_t>(upper)]).translation;
+                g.shoulder[0] = at.x;
+                g.shoulder[1] = at.y;
+                g.shoulder[2] = at.z;
+                g.shoulderValid = std::isfinite(at.x) && std::isfinite(at.y) && std::isfinite(at.z);
+            }
+            heldGun = g;
+        }
         // The fingers (game/fingers, research/43): on the hands as they will be written, from this tick's controllers.
         fingers::Skeleton fingerSkeleton;
         fingerSkeleton.asset = info->asset;
@@ -1691,6 +1717,7 @@ void Drive(double deltaSeconds) {
             gSceneHandsSet = true;
         }
         gunAimed = supportRequested = false;
+        heldGun.reset();
         fingers::Stop("a scene: the player's head drives Shepard's body, his arms the scene's");
         driven = gSceneArms == SceneArms::Blend
             ? "the player's head drives Shepard's body in a held scene (his arms the scene's, retargeted onto his head by what they're near)"
@@ -1845,6 +1872,13 @@ void Drive(double deltaSeconds) {
         GetTickCount64());
     // The people near the player as capsules for the writer: the hands stop at their bodies (research/73).
     hand_contact::Fill(request, body->pawn, *worldToComponent, targets.anchor == hand_targets::Anchor::View);
+    // ...and the gun in the right hand stops at them and at the walls (research/73 section 5).
+    if (heldGun) {
+        hand_contact::FillGun(request, body->pawn, *heldGun, componentToWorld, *worldToComponent,
+            targets.anchor == hand_targets::Anchor::View);
+    } else {
+        hand_contact::NoGun("standing by: no gun aimed by the right hand");
+    }
     fillBase();
     // The goals in the frame the mesh is drawn in (core/ik/GoalStep GoalsInNextFrame, research/84): the next frame's pose update
     // writes them before the game moves and turns the actor, and the view follows its move but not its turn (nor the mesh's own

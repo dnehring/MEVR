@@ -471,7 +471,12 @@ These unblock the most: almost every other entry gets smaller once they land.
   player stands brings the body up to the view, the hands on the controllers (research/29 "The body up to a standing head").
 - **Shared since 2026-11-18:** hand contact with other characters (`game/HandContact`, `[HandContact]`, research/73, ledger
   G59; the owner's design): the drawn hand stops at a person's body and slides along it while the controller goes on, a buzz
-  on contact, nobody pushed; every game, on by default, built and unit-tested, not yet run in a game.
+  on contact, nobody pushed; every game, on by default, built and unit-tested, not yet run in a game. **Since 2026-11-24 the
+  gun in the hand** (research/73 section 5; the owner: "Alyx-like" collision, "move forward with your recommendations"): the
+  gun stops at people and walls with the hand, the free hand stops at the gun, the shots come from the drawn gun; every game,
+  on by default, unit-tested, not run in a game. Next in the owner's order (research/73 section 5.4): either hand holds the
+  gun, switchable (the `left-hand-mode` branch's geometry re-ported; open: what the left trigger, X, the biotics' focus and
+  B's arc do while the left hand holds it), then the gun as a prop (toss, flip, catch, drop).
 - **Shared since 2026-11-18 (lane ANC, the owner's ME2 session's "almost magnetic" cover):** a crouch keeps first person
   (`ik::FirstPersonAnchor`: with the floor lock, or a crouch on foot out of cover, only the horizontal distance to Shepard's
   animated head decides; ME2's crouch had put his head 75 units from the view and arm IK's third-person anchor dropped the drawn

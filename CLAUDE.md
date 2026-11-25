@@ -575,8 +575,16 @@ switching frameworks.
   thighs, shins; fingers, face, props, helpers, twist bones never), in arm IK's request (`Request::contact`, component space,
   unscaled with the goals); the writer (`engine/BonePose` `ApplyContact`, after the gun kick, before `PoseArm`) pushes each
   hand's palm sphere out of them, keeping the side it came from, a support-held left hand moving with the right. The
-  controller is untouched (aim, shots, holsters). A click on contact and a hum while pressed. Nobody is pushed. Log `hand
+  controller is untouched (holsters, gestures). A click on contact and a hum while pressed. Nobody is pushed. Log `hand
   contact:`; snapshot `"mod"."handContact"`; `mevr contact [on|off|auto|people]` on all three games. Not yet run in a game.
+  **The gun in the hand too** (research/73 section 5, 2026-11-24, the owner's "Alyx-like" collision; `[HandContact] gun`,
+  `walls`, `otherHand` 1, `gunRadiusM` 0.025): the gun is a capsule along its bore (`ik::hand_contact::GunOnHand`, from
+  `weapon::Grip`) moved with the palm as one rigid thing out of people and walls (`PushOutHeld`); walls are two
+  `Engine.Actor.Trace`s a tick (`FillGun`: the right upper arm to the wrist, then the wrist along the gun past the muzzle;
+  pawns and the player's own things passed over), each a `Wall` that holds off only what its trace showed beyond it (the
+  arm's: the palm and the whole gun; the gun's: the gun from the hit on); the free left hand stops at the gun (not while the
+  support grip holds or blends it; eased back in over 0.25 s). The shots follow the drawn gun (game/weapon takes only the
+  kick out), so a gun stopped at a wall shoots from where it is drawn. `mevr contact gun|walls|otherhand on|off|auto`.
 - LE1 body at the player's size ([research/58](research/58-body-scale.md), floor lock 2026-11-07; `core/ik/BodyScale`,
   `core/vr/FloorLock`, `plugin/FloorLock`, `game/BodyScale`): ordinary on-foot first person puts the common eye centre at
   `pawn.Location.z - CylinderComponent.CollisionHeight + unitsPerMeter * live STAGE/LOCAL_FLOOR eye height`, independent of

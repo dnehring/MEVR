@@ -8,6 +8,7 @@ a haptic pulse on contact; nobody is pushed** (the other choices were "also nudg
 Boneworks-lite games do the same for hands against the world.
 
 Built 2026-11-18, every game, on by default (`[HandContact] on = 1`). Not yet seen in a game or the headset ([verify] below).
+Since 2026-11-24 the gun in the hand stops at people and walls too, and the free hand at the gun (section 5).
 
 ## 1. What it does
 
@@ -57,8 +58,93 @@ Built 2026-11-18, every game, on by default (`[HandContact] on = 1`). Not yet se
    Radii are an adult human's; a krogan's hump and an elcor are far bigger.
 3. **Stale poses**: a person whose mesh hasn't been posed lately (off screen) keeps last frame's bones. Near the player they
    are on screen, but a person just behind the player may lag.
-4. **Hands against the player's own body, and against the world** (walls, crates): not part of this. The same `PushOut`
-   would take world geometry as boxes or traces later.
+4. **Hands against the player's own body, and against the world** (walls, crates): the gun hand stops at walls since
+   2026-11-24 (section 5); the free hand against walls and either hand against the player's own body are still not done.
 5. **Who's in reach**: Shepard's `Location` within 2.5 m; a very tall or long pawn (the Thresher Maw, the Mako) is out of scope.
 6. **Headset**: whether the hand stopping feels right (sliding along a body, no snap), whether the hum is too strong, and
-   whether holding the gun into someone looks wrong (the gun stops too; the aim still follows the controller).
+   whether holding the gun into someone looks wrong. (Until section 5 only the palm stopped, and the gun with it; the barrel
+   itself went through people. The shots always followed the drawn gun: game/weapon takes only the kick back out.)
+
+## 5. The gun in the hand (2026-11-24)
+
+The owner, 2026-11-24, on "something closer to real collisions when it comes to guns not passing through hands or passing
+through NPCs", "very much leaning into Half-Life Alyx based systems", then "Let's move forward with your recommendations":
+the gun stops at people and walls, the free hand stops at the gun, and the shots come from the gun as drawn. Built
+2026-11-24 on every game, on by default with hand contact; unit-tested, **not yet run in a game** ([verify] below).
+
+### 5.1 What it does
+
+- **The gun is a capsule on the hand** (`ik::hand_contact::GunOnHand`): the bore line from the point beside the right hand
+  bone (the bore's closest point to the wrist) to the muzzle, from game/weapon's grip (`weapon::Grip::barrel`, `muzzle`, in the
+  hand bone's axes, unscaled) times the drawn hand bone's scale, `[HandContact] gunRadiusM` thick (2.5 cm). The stock behind
+  the hand is not part of it (it rests on the player's shoulder).
+- **The palm and the gun are one rigid thing** (`ik::hand_contact::PushOutHeld`): one translation moves both out of every
+  person's capsules (the palm sphere as before; the gun by the closest points between its axis and the capsule's,
+  `ClosestBetweenSegments`) and out of the walls, sliding along them, six passes. A barrel pushed past someone's arm keeps the
+  side it came from (the last call's placed palm and gun, `Held`), as the hand does. A left hand the support grip holds moves
+  with it.
+- **Walls come from two traces a tick** (game/HandContact `FillGun`, `TraceWall`: `Engine.Actor.Trace` on the player's pawn,
+  `bTraceActors` true so crates and doors count): the arm's line from the right upper arm bone (as drawn last frame) to the
+  wrist goal, then, if that one is clear, the gun's line from the wrist to the muzzle plus the gun's radius. A pawn the line
+  meets is passed over (people are the capsules), and so are the player's own things (`Actor.Owner` the pawn: the held and
+  holstered weapons): the trace goes on 2 units past it, three tries at most. A trace that began inside something answers its
+  start (research/79 section 6.4) and gives no wall. A hit is a `Wall`: the plane through the hit with its normal (turned
+  toward the trace's start), and what the trace showed beyond it: the arm's wall holds off the palm and the whole gun
+  (`palm = true`, `gunFrom = 0`); the gun's wall holds off the gun from the hit on (`gunFrom` = the hit projected on the bore,
+  0..1). So a gun pointed down into a table lifts as far as its muzzle went in, and the hand beside the table is never lifted
+  to the table's plane (tests/HandContactTests.cpp `GunPush`).
+- **The free left hand stops at the gun** (`[HandContact] otherHand`): its palm is pushed out of the people and the gun's
+  capsule (`Part::Gun`), from the gun's final place, so it rests on the barrel instead of passing through it. Not while the
+  support grip holds it or blends it out (`Support::blend` > 0); after that the gun's hold-off comes back over 0.25 s
+  (`kOtherHandEaseS`), so a hand let go on the foregrip doesn't jump 7 cm in a frame.
+- **The shots come from the drawn gun.** game/hand_aim's barrel path reads `weapon::Current()`, the drawn muzzle with only the
+  kick taken out (`bone_pose::WrittenGunKicks` pivots on the written hand, so a contact move stays in), and the sight line
+  converges from it: a gun stopped at a wall or a body shoots from where it is drawn. Nothing changed for that.
+- **Order in the writer** (`engine/BonePose` `ApplyContact`, after the support grip, the sight shift and the gun kick, before
+  `PoseArm`): the right hand and its gun first, then the left hand against the people and the gun as it ended up.
+- **Haptics:** the hand whose palm or gun touches buzzes as before (a click on contact, a hum while pressed); the left hand
+  buzzes on the gun too.
+
+### 5.2 Settings, logs, tools
+
+- `[HandContact]` (appended once, the block now lists them): `gun` 1, `walls` 1, `otherHand` 1, `gunRadiusM` 0.025. A file
+  with the section already gets the defaults without the lines.
+- Console: `mevr contact gun|walls|otherhand on|off|auto` (until auto or a reload); `mevr contact` shows the gun's state,
+  each hand's touch ("its gun at the wall"), and the writer's capsules, walls and whether the gun was on the hand's goal.
+- Log: the settings line names the gun's parts; the heartbeat adds per hand how many touches were the gun's and at a wall
+  (and the left hand's on the gun), and for the gun: ticks, traces, walls on the arm's line and the gun's, traces that began
+  inside, pawns and own things passed over; the first six walls met are named (`hand contact: the gun met <actor> ...`).
+- Snapshot `"mod"."handContact"`: `gun` (on, walls, otherHand, radiusM, inRequest, traces, wallsFound, status), `writer`
+  (capsules, walls, gun), and each hand's `byGun`.
+
+### 5.3 [verify]
+
+1. **In a game** (fake headset): a replay with the gun drawn and the right hand pushed forward into a wall (a recording made
+   with `tools/make-walk-recording.py --hands view` and the hands moved forward, standing a metre from a wall), then
+   `mevr contact`: "a wall in the gun's way", the right hand "its gun at the wall", and a snapshot with the drawn muzzle at the
+   wall while the controller is past it. Then beside a squadmate with the barrel swept through them.
+2. **What the traces hit**: the first-walls log names the actors; check that nothing of the player's own (the held gun, a
+   holstered one, the omni-tool's effects) or a trigger volume is taken for a wall. A false wall shows as the gun pushed with
+   nothing in front of it.
+3. **Thin things**: a railing or a pole the bore's line misses by a centimetre isn't seen (the trace has no thickness): the
+   barrel's side can still pass into its edge. A thick wall seen at a glancing angle is right.
+4. **Point-blank shots**: the muzzle held at an enemy's body stays out of the body's capsules but inside its collision
+   cylinder; whether the game's shot trace from there registers the hit is [verify] (it was no better before).
+5. **Headset**: whether a gun that stops at a wall while the hand goes on reads as solid or as lag, and whether the left hand
+   resting on the barrel gets in the way of reaching for the foregrip.
+
+### 5.4 Next (the owner said "move forward with your recommendations": this order)
+
+- **Either hand holds the gun, switchable** (a large step): the geometry is on the unmerged branch `left-hand-mode`
+  (research/61: the gun hung on `Prop01` under the right wrist is mirrored into the left hand in the gun's plane of symmetry,
+  `core/ik/HandMirror`; the holster slots, fingers and omni-tool mirrored; a left-hand calibration), 1,608 commits behind main,
+  so its design and core files are re-ported, not rebased. The difference: the branch is a fixed setting that swaps everything,
+  sticks included; switching mid-fight moves the gun hand's roles (fire, aim, sights, kick, the support grip on the other
+  hand) while the sticks and face buttons stay where they are; either grip draws at any slot; the free hand takes the gun by
+  its grip and the other lets go. **Open, the owner's:** what the left trigger, X (the power wheel), the biotics' focus and B's
+  arc do while the left hand holds the gun ("the free hand casts" moves them to the free hand; or the powers stay on the left).
+- **The gun as a prop** (toss, flip, catch, drop; on top of the above): our own flight (the release velocity from
+  `core/ik/Throwing`'s history and the controller's turn, gravity, traces for bounces and rest), `Prop01` written to the flying
+  gun (the gun is culled by its own padded box, game/ArmIk), an assisted catch by either grip within about 10 cm, the game's
+  weapon left drawn (nothing fires while it flies; switches and holsters bring it back; a cinematic or a level change puts it in
+  its holster); a dropped gun lies where it fell and goes back to its holster after a few seconds or 2 m away.

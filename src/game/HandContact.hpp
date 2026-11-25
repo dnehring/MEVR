@@ -22,11 +22,32 @@ struct Object;
 // touches buzzes (a click on contact, a hum while pressed, stronger the deeper the controller goes). Settings `[HandContact]`
 // in `ASI\<GAME>MEVR.ini` (appended once): on, handRadiusM, rangeM, maxPeople, haptic. Logs `hand contact:`; snapshot
 // `"mod"."handContact"`; console `mevr contact [on|off|auto|people]`. Game thread.
+//   The gun (research/73 section 5, the owner's "Alyx-like" collision, 2026-11-24): with a gun in the right hand, the gun is a
+// capsule along its bore moved with the hand, so it stops at people too; two traces a tick (`Engine.Actor.Trace` from the right
+// shoulder to the hand, and from the hand along the gun past its muzzle; pawns passed over, the people are the capsules) find the
+// walls in its way, and the hand and gun stop there; the free left hand stops at the gun. The shots follow the drawn gun (only
+// the kick is taken back out of it, game/weapon), so what the player sees is what they shoot. `[HandContact] gun`, `walls`,
+// `otherHand`, `gunRadiusM`; `mevr contact gun|walls|otherhand on|off|auto`.
 namespace mevr::game::hand_contact {
 
 // Arm IK (game/arm_ik's Drive), once the hands' goals are set and before the request is published: fills request.contact
 // (or leaves it off). `firstPerson`: the hands follow the controllers in the view (not the desktop test, not third person).
 void Fill(engine::bone_pose::Request& request, ue3::Object* playerPawn, ik::Affine const& worldToComponent, bool firstPerson);
+
+// The gun the right hand holds, as arm IK aims it (after Fill, before the request is published).
+struct HeldGun {
+    double barrel[3] = {1.0, 0.0, 0.0};  // the bore's direction in the right hand bone's axes (game/weapon's grip)
+    double muzzle[3] = {0.0, 0.0, 0.0};  // the muzzle from the hand bone, in its axes, unscaled
+    double handScale = 1.0;              // the drawn hand bone's scale (the body's scale in it)
+    double shoulder[3] = {0.0, 0.0, 0.0};  // the right upper arm's bone as drawn (component space)
+    bool shoulderValid = false;
+};
+// Adds the gun to request.contact and the walls in its way (the right arm's goal and request.gunShift say where it will be). Off
+// unless [HandContact] on and gun, first person, the right arm's goal in component space with a rotation.
+void FillGun(engine::bone_pose::Request& request, ue3::Object* playerPawn, HeldGun const& gun, ik::Affine const& componentToWorld,
+    ik::Affine const& worldToComponent, bool firstPerson);
+// Leaves the gun out this tick (no gun aimed): for the status.
+void NoGun(char const* why);
 
 // Each mod tick after arm IK: the pulses for the writer's last contact. The host's haptic functions (null: none).
 struct Haptics {

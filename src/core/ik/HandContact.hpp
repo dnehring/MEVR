@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/ik/Ik.hpp"
+#include "core/ik/Rigid.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -16,8 +17,9 @@
 // (PushOut) right before the arm is solved (engine/BonePose). Engine-agnostic; tested offline (tests/HandContactTests.cpp).
 namespace mevr::ik::hand_contact {
 
-// A body part: what it is decides its thickness.
-enum class Part : std::uint8_t { None, Spine, Collar, Neck, Head, UpperArm, Forearm, Hand, Thigh, Shin, Foot };
+// A body part: what it is decides its thickness. Gun and Wall are what else a hand can touch (the held gun, a surface of the
+// world; research/73 section 5): never a bone's part.
+enum class Part : std::uint8_t { None, Spine, Collar, Neck, Head, UpperArm, Forearm, Hand, Thigh, Shin, Foot, Gun, Wall };
 char const* PartName(Part part);
 // The part a bone's name says it starts (LeftShoulder starts the upper arm, LeftElbow the forearm), or None: a bone the
 // colliders never use (fingers, face, props, IK and camera helpers, twist bones, the root).
@@ -62,6 +64,64 @@ struct Result {
 // returned last time (same space) if the hand was in contact then: a hand pushed past a capsule's axis stays on the side
 // it came from instead of popping through to the far side.
 Result PushOut(Vec3 point, double handRadius, std::span<Capsule const> capsules, std::optional<Vec3> previous = std::nullopt);
+
+// The closest points of the segments p0-p1 and q0-q1: `s` and `t` how far along each (0..1), `onP` and `onQ` the points.
+struct SegmentPair {
+    double s = 0.0;
+    double t = 0.0;
+    Vec3 onP;
+    Vec3 onQ;
+};
+SegmentPair ClosestBetweenSegments(Vec3 p0, Vec3 p1, Vec3 q0, Vec3 q1);
+
+// ---- The gun in the hand (research/73 section 5, the owner's "Alyx-like" collision, 2026-11-24) ----------------------------
+// The held gun as a capsule along its bore, from `a` (beside the hand) to `b` (the muzzle), `radius` thick.
+struct Gun {
+    Vec3 a;
+    Vec3 b;
+    double radius = 0.0;
+};
+
+// A surface of the world in the way (game/hand_contact's traces along the arm and the gun): the plane through `point` with
+// `normal` (unit) pointing out of it, toward the player. A trace only shows what lies beyond the surface on its own line, so a
+// wall holds off only those parts: the palm (the arm's trace reached the hand through it), and the gun from `gunFrom` along it
+// (0 at `a`, 1 at the muzzle; past 1: none of it). So a gun pointed down into a table comes up as far as its muzzle went in,
+// and the hand beside the table is never lifted to the table's plane.
+struct Wall {
+    Vec3 point;
+    Vec3 normal;
+    bool palm = false;
+    double gunFrom = 2.0;
+};
+
+// Where the hand and its gun were put (PushOutHeld's), kept for the next call's side.
+struct Held {
+    Vec3 palm;
+    std::optional<Gun> gun;
+};
+
+struct HeldResult {
+    Vec3 delta;             // how far the hand, and the gun on it, were moved (add it to the wrist)
+    bool touching = false;  // something held them off
+    double depth = 0.0;     // the deepest overlap at the wanted place (the haptics' measure)
+    int capsule = -1;       // the deepest touch was this capsule...
+    int wall = -1;          // ...or this wall
+    bool byGun = false;     // ...made by the gun, not the palm
+    Vec3 normal;            // the way the deepest touch pushed (unit), when touching
+    Held placed;            // where the palm and the gun ended up
+};
+
+// The palm (a sphere of `palmRadius` at `palm`) and the gun on it (if any) are one rigid thing: moved by one translation out of
+// the capsules (people) and the walls, sliding along them, as PushOut moves a hand. `previous` (the last call's `placed`, while
+// touching) keeps the side of a capsule each came from, so a barrel pushed past someone's arm stays on the near side.
+HeldResult PushOutHeld(Vec3 palm, double palmRadius, std::optional<Gun> const& gun, std::span<Capsule const> capsules,
+    std::span<Wall const> walls, std::optional<Held> const& previous = std::nullopt);
+
+// The gun's capsule for a hand bone at `wrist` with `rotation`, holding a gun whose barrel (unit) and muzzle (from the hand bone)
+// are `barrelInHand` and `muzzleInHand` in the bone's axes, times `handScale`: the bore line from the point beside the wrist to
+// the muzzle. Nullopt for a muzzle under `minLength` ahead of the wrist along the bore, or anything not finite.
+std::optional<Gun> GunOnHand(Vec3 wrist, Quat rotation, Vec3 barrelInHand, Vec3 muzzleInHand, double handScale, double radius,
+    double minLength);
 
 // The pulse while touching (core of the haptics; game/HandContact plays it): the overlap as a share of the hand's radius
 // to an amplitude between `minAmplitude` and `maxAmplitude`.

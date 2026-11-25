@@ -4145,10 +4145,12 @@ void CheckFunctions() {
     // aimed fire, the lens part hidden
     CheckFunction("Engine.Actor.Trace");
     PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", HitLocation);
+    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", HitNormal);  // game/HandContact: the walls in the gun's way (research/73 section 5)
     PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceEnd);
     PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceStart);
     PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", bTraceActors);
     PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", ReturnValue);
+    CheckField("Engine.Actor", "Owner", SDK_FIELD(AActor, Owner));  // game/HandContact: the player's own things, passed over
     CheckFunction("SFXGame.SFXWeapon.GetPlayerAimError");
     PARAM(ASFXWeapon_execGetPlayerAimError_Parms, "SFXGame.SFXWeapon.GetPlayerAimError", Accuracy);
     PARAM(ASFXWeapon_execGetPlayerAimError_Parms, "SFXGame.SFXWeapon.GetPlayerAimError", ReturnValue);

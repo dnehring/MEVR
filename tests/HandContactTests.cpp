@@ -191,6 +191,99 @@ void Push() {
     CHECK(!bad.touching);
 }
 
+void Segments() {
+    // Crossing: the closest points are where the lines pass.
+    hc::SegmentPair const cross = hc::ClosestBetweenSegments({0.0, 0.0, 0.0}, {10.0, 0.0, 0.0}, {5.0, -5.0, 3.0}, {5.0, 5.0, 3.0});
+    CHECK(Near(cross.onP, {5.0, 0.0, 0.0}) && Near(cross.onQ, {5.0, 0.0, 3.0}) && Near(cross.s, 0.5) && Near(cross.t, 0.5));
+    // Parallel: some pair at their distance apart.
+    hc::SegmentPair const parallel = hc::ClosestBetweenSegments({0.0, 0.0, 0.0}, {10.0, 0.0, 0.0}, {2.0, 4.0, 0.0}, {8.0, 4.0, 0.0});
+    CHECK(Near(ik::Length(parallel.onP - parallel.onQ), 4.0));
+    // In line, apart: the near ends.
+    hc::SegmentPair const ends = hc::ClosestBetweenSegments({0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {5.0, 0.0, 0.0}, {6.0, 0.0, 0.0});
+    CHECK(Near(ends.onP, {1.0, 0.0, 0.0}) && Near(ends.onQ, {5.0, 0.0, 0.0}));
+    // A point segment.
+    hc::SegmentPair const point = hc::ClosestBetweenSegments({3.0, 3.0, 0.0}, {3.0, 3.0, 0.0}, {0.0, 0.0, 0.0}, {10.0, 0.0, 0.0});
+    CHECK(Near(point.onQ, {3.0, 0.0, 0.0}));
+}
+
+// The gun in the hand (research/73 section 5): the palm and the gun moved together out of people and walls.
+void GunPush() {
+    std::vector<hc::Capsule> const body{{{0.0, 0.0, 0.0}, {0.0, 0.0, 100.0}, 13.0, hc::Part::Spine}};
+    std::vector<hc::Wall> const noWalls;
+    ik::Vec3 const palmOut{60.0, 0.0, 50.0};
+    // The muzzle poked into a body, the hand outside it: the gun (and the hand) back out until the muzzle is at the surface.
+    hc::Gun const poke{{40.0, 0.0, 55.0}, {8.0, 0.0, 55.0}, 2.5};
+    hc::HeldResult const poked = hc::PushOutHeld(palmOut, 5.0, poke, body, noWalls);
+    CHECK(poked.touching && poked.byGun && poked.capsule == 0 && poked.wall == -1);
+    CHECK(Near(poked.delta, {7.5, 0.0, 0.0}) && Near(poked.depth, 7.5));
+    CHECK(Near(poked.placed.gun->b, {15.5, 0.0, 55.0}) && Near(poked.normal, {1.0, 0.0, 0.0}));
+    // A barrel across someone's body: out to the side it is on.
+    hc::Gun const across{{-30.0, 10.0, 50.0}, {30.0, 10.0, 50.0}, 2.5};
+    hc::HeldResult const swept = hc::PushOutHeld({-40.0, 10.0, 45.0}, 5.0, across, body, noWalls);
+    CHECK(swept.touching && Near(swept.delta, {0.0, 5.5, 0.0}));
+    // Past the axis: kept on the side it came from.
+    hc::Gun const past{{-30.0, -3.0, 50.0}, {30.0, -3.0, 50.0}, 2.5};
+    hc::Held before{{-40.0, 20.0, 45.0}, hc::Gun{{-30.0, 20.0, 50.0}, {30.0, 20.0, 50.0}, 2.5}};
+    hc::HeldResult const kept = hc::PushOutHeld({-40.0, -3.0, 45.0}, 5.0, past, body, noWalls, before);
+    CHECK(kept.touching && Near(kept.placed.gun->a.y, 15.5, 1e-6));
+    hc::HeldResult const popped = hc::PushOutHeld({-40.0, -3.0, 45.0}, 5.0, past, body, noWalls);
+    CHECK(popped.touching && Near(popped.placed.gun->a.y, -15.5, 1e-6));
+    // Clear of everything: untouched.
+    hc::Gun const clear{{40.0, 0.0, 55.0}, {20.0, 0.0, 55.0}, 2.5};
+    hc::HeldResult const free = hc::PushOutHeld(palmOut, 5.0, clear, body, noWalls);
+    CHECK(!free.touching && Near(free.delta, {0.0, 0.0, 0.0}) && Near(free.depth, 0.0));
+
+    // A wall the gun's own trace met three quarters along it, head on: back until the muzzle's end is at the wall.
+    std::vector<hc::Capsule> const nobody;
+    std::vector<hc::Wall> const wall{{{50.0, 0.0, 0.0}, {-1.0, 0.0, 0.0}, false, 0.75}};
+    hc::Gun const into{{20.0, 0.0, 0.0}, {60.0, 0.0, 0.0}, 2.5};
+    hc::HeldResult const stopped = hc::PushOutHeld({15.0, 0.0, -5.0}, 5.0, into, nobody, wall);
+    CHECK(stopped.touching && stopped.byGun && stopped.wall == 0 && Near(stopped.delta, {-12.5, 0.0, 0.0}));
+    CHECK(Near(stopped.normal, {-1.0, 0.0, 0.0}));
+    // A table top (z = 0, facing up) the gun points down into from halfway along it: the gun comes up as far as its muzzle went
+    // in; the palm, which the trace didn't show beyond the surface, never counts (it would have lifted the hand twice as far).
+    std::vector<hc::Wall> const table{{{15.0, 0.0, 0.0}, {0.0, 0.0, 1.0}, false, 0.5}};
+    hc::Gun const down{{0.0, 0.0, 5.0}, {30.0, 0.0, -5.0}, 2.5};
+    hc::HeldResult const lifted = hc::PushOutHeld({-5.0, 0.0, -10.0}, 5.0, down, nobody, table);
+    CHECK(lifted.touching && Near(lifted.delta, {0.0, 0.0, 7.5}));
+    // The arm's trace met a wall before the hand: the palm and all of the gun held off it.
+    std::vector<hc::Wall> const armWall{{{50.0, 0.0, 0.0}, {-1.0, 0.0, 0.0}, true, 0.0}};
+    hc::Gun const through{{55.0, 0.0, 3.0}, {95.0, 0.0, 3.0}, 2.5};
+    hc::HeldResult const back = hc::PushOutHeld({55.0, 0.0, 0.0}, 5.0, through, nobody, armWall);
+    CHECK(back.touching && Near(back.delta, {-47.5, 0.0, 0.0}));
+    // Only the palm (no gun): the hand alone at the wall.
+    hc::HeldResult const bare = hc::PushOutHeld({55.0, 0.0, 0.0}, 5.0, std::nullopt, nobody, armWall);
+    CHECK(bare.touching && !bare.byGun && Near(bare.delta, {-10.0, 0.0, 0.0}));
+    // A person and a wall at once: clear of both.
+    std::vector<hc::Wall> const behind{{{20.0, 0.0, 0.0}, {-1.0, 0.0, 0.0}, false, 0.0}};
+    hc::Gun const both{{-25.0, 12.0, 50.0}, {25.0, 12.0, 50.0}, 2.5};
+    hc::HeldResult const clearOfBoth = hc::PushOutHeld({-30.0, 12.0, 45.0}, 5.0, both, body, behind);
+    CHECK(clearOfBoth.touching);
+    if (clearOfBoth.placed.gun) {
+        hc::Gun const& g = *clearOfBoth.placed.gun;
+        hc::SegmentPair const pair = hc::ClosestBetweenSegments(g.a, g.b, body[0].a, body[0].b);
+        CHECK(ik::Length(pair.onP - pair.onQ) >= 13.0 + 2.5 - 1e-3);
+        CHECK(g.b.x <= 20.0 - 2.5 + 1e-3);
+    }
+    // Not finite: untouched.
+    hc::HeldResult const bad = hc::PushOutHeld({std::nan(""), 0.0, 0.0}, 5.0, into, nobody, wall);
+    CHECK(!bad.touching);
+
+    // The gun on a hand: the bore from beside the wrist to the muzzle, scaled with the hand.
+    auto const gun = hc::GunOnHand({10.0, 0.0, 0.0}, ik::Quat{}, {1.0, 0.0, 0.0}, {30.0, 0.0, 6.0}, 1.0, 2.5, 5.0);
+    CHECK(gun && Near(gun->a, {10.0, 0.0, 6.0}) && Near(gun->b, {40.0, 0.0, 6.0}) && Near(gun->radius, 2.5));
+    auto const big = hc::GunOnHand({0.0, 0.0, 0.0}, ik::Quat{}, {1.0, 0.0, 0.0}, {30.0, 0.0, 6.0}, 2.0, 2.5, 5.0);
+    CHECK(big && Near(big->a, {0.0, 0.0, 12.0}) && Near(big->b, {60.0, 0.0, 12.0}));
+    CHECK(!hc::GunOnHand({0.0, 0.0, 0.0}, ik::Quat{}, {1.0, 0.0, 0.0}, {30.0, 0.0, 6.0}, 1.0, 2.5, 40.0));
+    CHECK(!hc::GunOnHand({0.0, 0.0, 0.0}, ik::Quat{}, {0.0, 0.0, 0.0}, {30.0, 0.0, 6.0}, 1.0, 2.5, 5.0));
+
+    // The other hand against the gun (its capsule among the people's): out of the barrel, below it.
+    std::vector<hc::Capsule> const onGun{{{0.0, 0.0, 6.0}, {30.0, 0.0, 6.0}, 2.5, hc::Part::Gun}};
+    hc::Result const other = hc::PushOut({15.0, 0.0, 3.0}, 4.5, onGun);
+    CHECK(other.touching && Near(other.point, {15.0, 0.0, -1.0}));
+    CHECK(std::string(hc::PartName(hc::Part::Gun)) == "gun" && std::string(hc::PartName(hc::Part::Wall)) == "wall");
+}
+
 void Haptics() {
     CHECK(Near(hc::PressAmplitude(0.0, 5.0), 0.0));
     CHECK(Near(hc::PressAmplitude(0.001, 5.0), 0.15, 1e-3));
@@ -207,6 +300,8 @@ int RunHandContactTests() {
     Parts();
     Capsules();
     Push();
+    Segments();
+    GunPush();
     Haptics();
     std::printf("hand contact tests: %s\n", gFailures == 0 ? "ok" : "FAILED");
     return gFailures;
