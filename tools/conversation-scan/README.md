@@ -75,6 +75,19 @@ python tools/power-census.py show le3 SFXPowerCustomAction_Warp
 
 ME1 9 s, ME2 15 s, ME3 23 s. Game data (names, numbers, asset paths): keep it in scratch.
 
+## Class census (all three games)
+
+Which packages hold which classes (research/90, the sequels' vehicles and mounted weapons): one JSON line per package entry,
+export or import, whose class (or, for a class object, its own name) matches a case-insensitive regex, with `package`, `dlc`
+(the DLC folder or `base`), `kind`, `class`, `path` and an export's `archetype`. Default objects are left out.
+
+```powershell
+conversation-scan <Game>\ME3\BioGame scratch\veh\le3.jsonl --class-census "vehicle|turret|atlas|possess" --game LE3 [--only <file text>] [--threads 8]
+```
+
+ME2 24 s over 6,543 packages. Follow a hit with `--class-dump <Class> --only <package>` for its properties. Game data: keep it
+in scratch.
+
 ## LE2 commands
 
 Pass the installed LE2 `CookedPCConsole` directory as `<cooked>`. Choose a new private output for every command; pass `--lex-dir` if the build's recorded path is unavailable.

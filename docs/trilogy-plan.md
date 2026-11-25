@@ -793,6 +793,13 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Why later:** the owner put the Hammerhead in a pass of its own after ME2's first release (rule 13): the Mako's
   control geometry and panel code, not its physics writes. ME3 has no player vehicle; its Atlas and mounted guns need a
   safe fallback so they can't enter Shepard's input path, which is part of ME3's campaign pass (T52).
+- **Where they are** (2026-11-25, [research/90](../research/90-sequel-vehicles-and-mounted-weapons.md), a census of the game
+  files): ME3's mounted guns (game mode 1, `SFXVehicle_MountedGun`) in 9 static places and 2 moving ones (Priority: Rannoch's
+  chase, the Rannoch N7 shuttle), the player's Atlas (Cerberus HQ's hangar, Grissom Academy's dock bay) and Leviathan's
+  surface and diving Atlas, Rannoch's targeting laser; ME2's Hammerhead (Firewalker 6 levels, Overlord 3), Shadow Broker's
+  taxi chase (a possessed hover taxi), Arrival's LOKI possession and Tuchanka's shooting minigame. ME3's London Mako is a
+  scripted set piece, not a player turret. The note gives each level's package and script, the shared pieces, three owner
+  questions and the order for lanes.
 
 #### T36 The game's pause without window focus [G45]
 - **State:** LE1 done · LE2 check first · LE3 check first

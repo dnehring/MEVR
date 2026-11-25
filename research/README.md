@@ -77,6 +77,7 @@ and what is still unverified. The [docs/](../docs) folder holds the conclusions.
 | [sources.md](sources.md) | Every URL consulted | 2026-10-07 |
 | [86-powers-and-vfx.md](86-powers-and-vfx.md) | The trilogy's biotic and tech powers sorted by how they attack (the power census from the games' data), and bringing in our own VFX: Jupiter's Stone's effects, their licences, what LE can run, native vs our own renderer | 2026-11-23 |
 | [87-headset-shimmer.md](87-headset-shimmer.md) | Shimmer in the headset, measured on ME1: FSR 1's RCAS sharpening at 0.85 is most of it, full size (Quality) the calmest, FXAA needed at every size, what no setting fixes; the sub-pixel shimmer measure | 2026-11-23 |
+| [90-sequel-vehicles-and-mounted-weapons.md](90-sequel-vehicles-and-mounted-weapons.md) | Every vehicle, mech, mounted gun and special weapon Shepard uses in ME2 and ME3, from a census of the game files (`--class-census`): ME3's mounted guns (static and on moving bases), the player's Atlas and Leviathan's, Rannoch's laser; ME2's Hammerhead levels, the Shadow Broker taxi chase, Arrival's LOKI, Tuchanka's minigame; the shared pieces and the order for lanes | 2026-11-25 |
 
 ## Conventions
 
