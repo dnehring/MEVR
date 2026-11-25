@@ -135,6 +135,13 @@ shuttle we forced (under 1 m/s, under 1 deg/s) would not reach the Mako's thresh
 
 ## 6. For the owner (research/90 questions 1 and 3), with what was measured
 
+**The owner's answer (2026-11-25):** "For the mounted guns, I would expect these to be first person experiences where we are
+physically operating the turrets." So questions 1 and 2 are settled as (b) and (c), for every mounted gun, the two moving
+ones included: the player's eyes at the gun, the authored seated/standing Shepard never shown (rule 33), and the gun turned by
+the player's hands on its grips, not by the stick or a ray. The hand-ray prototype stays a fallback setting. Open details
+(which hand fires, dismount, reload, the left trigger) are the building lane's proposals, shown to the owner before any
+default.
+
 1. **The view.** The game shows the gun in third person, 1.5 m behind Shepard's back (snapshots above): in VR the player
    floats behind his own body, looking past his shoulder. Options: (a) keep it (works today, as the game made it); (b) first
    person at the gun: the eyes at Shepard's head, his authored seated pose hidden as the rule "no authored Shepard in first

@@ -809,6 +809,9 @@ These unblock the most: almost every other entry gets smaller once they land.
   aims the shots and turns the gun model, the view stays the game's; measured working on the fake headset. **Left:** the owner's
   questions (the view, the aim, the left trigger, rail rides; the note's section 6), the rail rides as their scripts play them,
   ME3's vignette (never drawn on ME3, on foot either), the headset.
+- **The owner's direction (2026-11-25):** every mounted gun, the moving ones included, is a first-person experience where the
+  player physically operates the turret: eyes at the gun, no authored Shepard, the gun swung by the hands on its grips. Next
+  lane: build that (research/le3-mounted-guns.md section 6).
 
 #### T36 The game's pause without window focus [G45]
 - **State:** LE1 done · LE2 check first · LE3 check first
