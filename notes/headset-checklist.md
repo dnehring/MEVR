@@ -981,6 +981,15 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
 ### ME3's mounted guns (lane T35, 2026-11-25; research/le3-mounted-guns.md)
+- [ ] First person at the gun (on by default, lane T35FP; research/le3-mounted-guns.md section 8): at the Rannoch N7 tower gun
+      (`mounted-gun.ps1 -Gun static`) the view stands behind the gun at your own height, facing it, Shepard not drawn; reach for the
+      two grips (a tick when a hand is at one), squeeze: both taken (a click); swing the gun by moving the hands (left: the muzzle
+      right; down: the muzzle up), it stops at the game's limits, it feels heavy but not laggy (`slewDegS`); either trigger on a
+      grip fires along the barrel, the ring where the barrel points, a pulse per shot; let go: the gun stays. Is the place right
+      (the grips at a natural reach, `grabRadiusM`)? Is the missing body/hands acceptable (option A)?
+- [ ] On the shuttle gun (`-Gun shuttle -NoOpen`) and the Priority: Rannoch chase (section 8.4): the view rides the base without
+      sickness; with `mevr mountgun vignette on`, is the vignette wanted there (option G)?
+- [ ] ME3's comfort vignette on foot (`[Comfort] vignette = 1`, fixed: section 9): drawn while turning or walking.
 - [ ] Reach the Rannoch N7 tower gun with `tools/le2-halcyon-run/mounted-gun.ps1` (no save needed). As shipped: the game's own
       `( )` crosshair is visible on the HUD over Shepard's shoulder (it was hidden with nothing in its place), the right stick
       aims, the trigger fires, X reloads, the left stick pulled back leaves the gun. Is the third-person view behind Shepard

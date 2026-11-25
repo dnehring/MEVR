@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+// A mounted gun swung by the player's hands on its grips (research/le3-mounted-guns.md section 8; the owner, 2026-11-25: "first
+// person experiences where we are physically operating the turrets"). Game-independent and unit-tested (tests/GunGripsTests.cpp);
+// ME3's adapter is game/MountedGun. Two parts:
+//   - Grips: a grip squeeze at a handle grabs it; while one or both handles are held the gun turns about its pivot so the held
+//     handles follow the hands (a rigid turn: the hand's azimuth around the pivot is the gun's yaw, its elevation the pitch, with
+//     the sign of where the handle sits: behind the pivot a raised hand lowers the muzzle), clamped to the gun's own limits and
+//     slewed at a heavy gun's rate; let go, the gun stays where it points. The trigger of a hand on a handle fires.
+//   - Seat: where the player's view stands at the gun (the game's camera placed so the tracked head lands at the gunner's eyes,
+//     at the player's own eye height over the gun's floor, facing the gun as the player faced when he took it), kept in the gun's
+//     base frame so a moving base carries it.
+// Unreal units and axes (x forward, y right, z up; yaw + turns right, pitch + up), angles in degrees here.
+
+#include "core/vr/GunSeat.hpp"
+
+#include <array>
+#include <cstdint>
+
+namespace mevr::vr::gun_grips {
+
+using Vec = gun_seat::Vec;
+
+// The pad mapping's grip latch (vr::mako_controls' kGripOn/Off: the same squeeze everywhere) and the trigger's.
+inline constexpr float kGripOn = 0.6f;
+inline constexpr float kGripOff = 0.4f;
+inline constexpr float kTriggerOn = 0.6f;
+inline constexpr float kTriggerOff = 0.4f;
+// A hand tracked again within this long keeps its handle.
+inline constexpr double kTrackingGraceS = 0.5;
+// A hand nearer than this (flat) to the pivot's vertical axis gives no yaw (its azimuth is noise).
+inline constexpr double kMinFlatM = 0.08;
+
+inline constexpr int kLeft = 0;
+inline constexpr int kRight = 1;
+
+struct Settings {
+    double grabRadiusM = 0.14;    // a grip this close to a handle can take it
+    double yawClampDeg = 0.0;     // half the gun's yaw range about its base facing (the game's YawClamp); 0: all round
+    double pitchUpDeg = 35.0;     // how far the muzzle rises / drops from level (the game's MaxPitchAngle for both, when known)
+    double pitchDownDeg = 35.0;
+    double slewDegS = 240.0;      // the gun's fastest turn (a heavy gun lags a fast hand a little)
+    double followS = 0.04;        // the turn's smoothing time constant
+    bool eitherHandFires = true;  // the trigger of either hand on a handle fires; false: only the right hand's
+};
+
+struct Hand {
+    bool tracked = false;
+    Vec grip;              // the controller's grip pose in the world
+    float squeeze = 0.0f;  // 0..1
+    float trigger = 0.0f;  // 0..1
+};
+
+struct Input {
+    double deltaSeconds = 0.0;
+    bool active = false;        // first person at the gun with grip operation on: else every hold ends, nothing fires
+    double unitsPerMeter = 100.0;
+    Vec pivot;                  // the gun's turn centre in the world (the look-at control's bone)
+    double baseYawDeg = 0.0;    // the gun's centre facing (its actor's yaw): the yaw clamp is about it
+    std::array<Vec, 2> handles{};  // each handle in the gun's aim frame relative to the pivot (x along the barrel, y right, z up)
+    int handleCount = 2;
+    std::array<Hand, 2> hands{};
+};
+
+enum class Event : std::uint8_t { None, Near, Grabbed, Released };
+
+struct Output {
+    double yawDeg = 0.0;    // the gun's aim relative to its base facing
+    double pitchDeg = 0.0;  // ...and from level
+    std::array<int, 2> holds{-1, -1};      // which handle each hand holds (-1: none)
+    std::array<bool, 2> atHandle{};        // each hand within reach of a handle it does not hold (never `near`: a Windows.h macro)
+    std::array<Event, 2> events{};         // this step, per hand (for the haptics and the log)
+    std::array<Vec, 2> handleWorld{};      // where the handles are now (after this step's turn)
+    bool held = false;      // any handle held
+    bool fire = false;      // a holding hand's trigger is pulled
+    double targetYawDeg = 0.0;   // where the hands want it (before the slew)
+    double targetPitchDeg = 0.0;
+};
+
+// The world point of a gun-frame offset `local` for a gun turned to `yawDeg` (world) and `pitchDeg`: FRotationMatrix's axes
+// (forward (cp cy, cp sy, sp), right (-sy, cy, 0), up (-sp cy, -sp sy, cp)).
+Vec ToWorld(Vec const& pivot, double yawDeg, double pitchDeg, Vec const& local);
+// The inverse: a world point in the gun's frame.
+Vec ToLocal(Vec const& pivot, double yawDeg, double pitchDeg, Vec const& world);
+// The world direction of the barrel at that aim.
+Vec Forward(double yawDeg, double pitchDeg);
+// `deg` to (-180, 180].
+double Wrap(double deg);
+
+class Grips {
+public:
+    Output Step(Input const& in, Settings const& settings);
+    // The gun's current aim (relative to its base facing): where a first hold starts from (no jerk at the grab).
+    void Seed(double yawDeg, double pitchDeg);
+    void Reset();
+    double Yaw() const { return yaw_; }
+    double Pitch() const { return pitch_; }
+
+private:
+    struct Hold {
+        int handle = -1;
+        double yaw0 = 0.0;     // the gun's aim when this hand took hold
+        double pitch0 = 0.0;
+        double azimuth0 = 0.0; // the hand around the pivot then (world yaw)
+        double elevation0 = 0.0;
+        double sign = -1.0;    // -1: the handle behind the pivot (a raised hand lowers the muzzle)
+        bool yawValid = true;
+        double lostS = 0.0;    // untracked for this long
+        double lastYaw = 0.0;  // this hand's last wanted aim (kept while untracked or on the axis)
+        double lastPitch = 0.0;
+    };
+    std::array<Hold, 2> holds_{};
+    std::array<bool, 2> squeezed_{};  // the latch
+    std::array<bool, 2> near_{};
+    std::array<bool, 2> trigger_{};
+    double yaw_ = 0.0;
+    double pitch_ = 0.0;
+};
+
+// ---- The seat: where the game's camera stands so the head lands at the gunner's eyes --------------------------------------
+
+struct SeatInput {
+    Vec eye;                    // the gunner's eyes in the world (only x and y count)
+    double floorZ = 0.0;        // the floor the gunner stands on
+    double eyeHeightM = 1.65;   // the player's own eye height over the floor now (the headset's floor sample)
+    double unitsPerMeter = 100.0;
+    double headYawDeg = 0.0;    // the head's yaw in the view relative to the camera (the renderer's head look, + right)
+    Vec headOffset;             // the renderer's head translation from the camera along the camera's axes (x forward, y right, z up), units
+    double gunYawDeg = 0.0;     // the gun actor's yaw and place now (the frame the seat is kept in)
+    Vec gunLocation;
+    double faceYawDeg = 0.0;    // where the head should face (world yaw): the gun's centre facing
+};
+
+// The seat, in the gun actor's frame: the camera's place and yaw relative to it.
+struct Seat {
+    Vec cameraLocal;           // the camera's offset from the gun actor, in the actor's yaw frame
+    double cameraYawLocalDeg = 0.0;
+};
+// At the seat's start: the camera put so the head (headOffset from the camera, turned headYawDeg from it) is at `eye` and the
+// floor plus eyeHeightM, and faces faceYawDeg.
+Seat PlaceSeat(SeatInput const& in);
+// Each tick: the camera's world place and yaw for a gun actor at `gunLocation` facing `gunYawDeg` (a moving base carries it).
+struct Camera {
+    Vec location;
+    double yawDeg = 0.0;
+};
+Camera SeatCamera(Seat const& seat, Vec const& gunLocation, double gunYawDeg);
+
+} // namespace mevr::vr::gun_grips

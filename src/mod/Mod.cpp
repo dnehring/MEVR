@@ -1985,7 +1985,14 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         {
             // ME3's mounted guns (research/le3-mounted-guns.md): the seat, its base's motion, the hand's aim (a prototype, off).
             game::mako::Link const vehicle = MakoLink();
-            game::mounted_gun::Tick(deltaSeconds, {vehicle.headTrackedView, vehicle.mainMenuOpen});
+            game::mounted_gun::Link gunLink;
+            gunLink.headTrackedView = vehicle.headTrackedView;
+            gunLink.mainMenuOpen = vehicle.mainMenuOpen;
+            gunLink.floor = HostFloor();  // the player's eye height at the gun (research/le3-mounted-guns.md section 8)
+            if (gHostOwnsVr && gHost->version >= 9) {
+                gunLink.haptic = gHost->hapticPulse;
+            }
+            game::mounted_gun::Tick(deltaSeconds, gunLink);
             if (game::mounted_gun::AimRay()) {
                 EnsureCallFunctionHook();  // the gun's shots are aimed in the script hook (game/hand_aim)
             }

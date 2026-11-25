@@ -204,6 +204,11 @@ void LogStats(double now, bool force) {
 } // namespace
 
 void SetTarget(float amount) {
+    static bool toldFirst = false;
+    if (!toldFirst && std::isfinite(amount) && amount > 0.0f) {
+        toldFirst = true;
+        log::Info("vignette: the mod first asked for it ({:.0f}%)", amount * 100.0f);
+    }
     gTarget.store(std::isfinite(amount) ? std::clamp(amount, 0.0f, 1.0f) : 0.0f, std::memory_order_relaxed);
     gTargetMs.store(GetTickCount64(), std::memory_order_relaxed);
 }
@@ -223,6 +228,16 @@ XrCompositionLayerQuad const* Layer(Frame const& frame) {
     }
     bool const drawable = frame.worldFrame && !frame.menuOpen && frame.fovValid && frame.session != XR_NULL_HANDLE &&
         frame.context != nullptr;
+    if (!drawable && target > 0.0f) {
+        // Wanted but not drawn: say why, at most every 10 s (ME3 drew none for months: research/le3-mounted-guns.md section 9).
+        static std::uint64_t toldMs = 0;
+        if (std::uint64_t const nowMs = GetTickCount64(); toldMs == 0 || nowMs - toldMs > 10000) {
+            toldMs = nowMs;
+            log::Info("vignette: {:.0f}% wanted but not drawn: world frame {}, menu {}, field of view {}, session {}, context {}", target * 100.0f,
+                frame.worldFrame ? 1 : 0, frame.menuOpen ? 1 : 0, frame.fovValid ? 1 : 0, frame.session != XR_NULL_HANDLE ? 1 : 0,
+                frame.context != nullptr ? 1 : 0);
+        }
+    }
     if (!drawable) {
         target = 0.0f;
         gFade.value = 0.0f;  // a menu or a flat screen: gone at once, and back from nothing afterwards

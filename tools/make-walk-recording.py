@@ -65,6 +65,8 @@ points the right controller YAW degrees right of and PITCH degrees above where t
 `stand+grip+aim@20@15+rt:0.3` fires once at something 20 degrees right and 15 up. For the left hand: `lgrip` holds the left
 grip for that segment, and `lat@X@Y@Z` puts the left hand at a tracking-space point (a holster's centre as a snapshot's
 `mod.holsters` gives it): `stand:2,lat@-0.2@-0.8@0.1:1,lat@-0.2@-0.8@0.1+lgrip:20` is a left-hand draw at that slot (research/89).
+`rat@X@Y@Z` does the same for the right hand (a mounted gun's handles from `mevr mountgun status`'s `handlesTracking`, with `grip`
+and `lgrip` squeezing them and `rt` firing: research/le3-mounted-guns.md section 8).
 
 ME1's double-tap uses `r3` instead. These are actual mapped inputs, not a direct recenter
 request; native button side effects still apply. `--live-head` leaves head tracking to
@@ -198,7 +200,7 @@ def main():
         """'forward+lt' or 'stick@45@0.5+a': the name as given, the stick of the part that moves it."""
         sx = sy = 0.0
         for part in text.strip().split("+"):
-            if part.startswith(("turn@", "aim@", "lat@")) or part in ("grip", "lgrip"):
+            if part.startswith(("turn@", "aim@", "lat@", "rat@")) or part in ("grip", "lgrip"):
                 continue  # the hands' parts (frame by frame below), never the left stick
             if part.startswith("stick@"):
                 fields = part.split("@")
@@ -265,6 +267,9 @@ def main():
                 if part.startswith("lat@"):  # the left hand at a tracking-space point (a holster's centre from a snapshot)
                     x, y, z = (float(v) for v in part.split("@")[1:4])
                     lh = (*lh[:4], x, y, z)
+                elif part.startswith("rat@"):  # the right hand at a tracking-space point (a mounted gun's handle)
+                    x, y, z = (float(v) for v in part.split("@")[1:4])
+                    rh = (*rh[:4], x, y, z)
             if sweep_hz > 0.0:  # both hands swept left and right together (research/84: the stutter while walking)
                 dx = 0.5 * sweep_m * math.sin(2.0 * math.pi * sweep_hz * t)
                 lh = (*lh[:4], lh[4] + dx * right[0], lh[5], lh[6] + dx * right[2])

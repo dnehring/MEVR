@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/vr/AimRay.hpp"
+#include "core/vr/Floor.hpp"
 #include "ue3/Types.hpp"
 
 #include <optional>
@@ -20,6 +21,14 @@
 //   Tick writing oSkelControlGun's (and oSkelControlShield's) TargetLocation after the script (journalled), the ring on the
 //   ray through AimRay (the host draws it in the vehicle mode on the mod's ray). The camera (ControlRotation) stays the
 //   game's, so the world never swings with the hand.
+// - First person at the gun with the hands on its grips, ON by default (the owner, 2026-11-25: "first person experiences where
+//   we are physically operating the turrets"; research/le3-mounted-guns.md section 8; [MountedGun] firstPerson, grips): once
+//   the enter animation has settled, the gunner's place is taken from the game's own authored pose (Shepard's head and wrists
+//   on the gun: its logic, never its motion), the view stands there at the player's own eye height (a Camera.UpdateCamera
+//   post-handler writes CameraCache.POV; the head tracked on top, carried by a moving base), Shepard's meshes are hidden
+//   ([MountedGun] hideBody; research/76's rule), and core/vr/GunGrips swings the gun about its look-at bone from the hands on the
+//   grips (a grip squeeze at a handle, the trigger of a holding hand fires); shots along the barrel, the ring on it, a kick of the
+//   model and a pulse per shot.
 // - The vignette for a moving base, OFF by default ([MountedGun] vignette = 0, research/90 question 3): the gun's speed and
 //   yaw rate from its positions (core/vr/GunSeat VelocityFrom, core/vr/Comfort VehicleMotion); game/comfort reads Motion().
 // ME3 only: the class exists there alone, so the module and its callers are inside MEVR_GAME_LE3 (ME1's compiled code is
@@ -29,6 +38,8 @@ namespace mevr::game::mounted_gun {
 struct Link {
     bool headTrackedView = false;  // the host shows a head-tracked world view
     bool mainMenuOpen = false;     // our VR main menu
+    std::optional<vr::floor::State> floor;  // the headset's eyes over the real floor (HostServices::floor)
+    void (*haptic)(int hand, float seconds, float amplitude) = nullptr;  // 0 left, 1 right
 };
 
 // Registers the gun Tick post-handler. Call before ProcessEvent is installed; false until the script packages are there.
@@ -38,6 +49,8 @@ void Tick(double deltaSeconds, Link const& link);
 
 // The player mans a mounted gun now (game mode 1, the pawn an SFXVehicle_MountedGun).
 bool Seated();
+// The view stands at the gun in first person this tick (the seat placed, [MountedGun] firstPerson).
+bool FirstPerson();
 
 struct Motion {
     bool seated = false;  // a mounted gun is manned
@@ -54,7 +67,7 @@ bool ShotRotation(ue3::Rotator const& game, ue3::Rotator& out);
 std::optional<vr::aim_ray::Ray> AimRay();
 
 // `mevr mountgun [status | list | place [n] | enter [n] | drive [n] | exit | stream <package> [off] | aim <yawDeg> <pitchDeg> | aim off |
-// fire <seconds> | hand on|off|auto | vignette on|off|auto]` (ME3's console; research/le3-mounted-guns.md "Reaching a gun").
+// fire <seconds> | hand on|off|auto | vignette on|off|auto | fp on|off|auto | grips on|off|auto | seat | swing <yawDeg> <pitchDeg> | bones]` (ME3's console; research/le3-mounted-guns.md "Reaching a gun").
 std::string Command(std::string const& rest);
 std::string StatusJson();
 void LogStats();

@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# ME3's mounted guns in VR: what they are in the game, the safe fallback, the hand-aim prototype
+# ME3's mounted guns in VR: what they are in the game, first person at the gun, its grips, the vignette
 
 2026-11-25, lane T35 (trilogy plan T35, [research/90](90-sequel-vehicles-and-mounted-weapons.md) item 1 and 2). The first run of a
 mounted gun under the mod: how to reach one by script, what game mode, pawn, camera, crosshair, controls and on-foot systems do
@@ -128,9 +128,9 @@ aimed again and the crosshair came back (`[MEVR-CROSSHAIR] restore ... alpha 100
 (a hard-attached gun's `Velocity` is 0; `gun_seat::VelocityFrom`, a step over 0.25 s is never speed) through ME1's
 `vr::comfort::VehicleMotion` with `[MountedGun] moveSpeed` (150 u/s) and `turnRate` (20 deg/s), the Mako's; `game/Comfort` takes
 it as the Mako's motion, with the seat's view standing in for the world view. Measured with the thresholds lowered (10 u/s): the
-mod wanted the vignette at 60% in 446 of 446 ticks while the shuttle moved. **The ME3 renderer draws no vignette at all**, on foot
-either (the mod wanted 60% for 218 ticks of a replayed walk; no `vignette` swapchain was ever made): a separate, older defect
-of the comfort vignette on ME3 (plugin/Vignette through `SequelOverlays`), for the comfort lane. At the game's real speeds the
+mod wanted the vignette at 60% in 446 of 446 ticks while the shuttle moved. **The ME3 renderer drew no vignette at all**, on foot
+either (the mod wanted 60% for 218 ticks of a replayed walk; no `vignette` swapchain was ever made): fixed by the next lane, a
+mod-side bug in `game/Le3Traversal` (section 9). At the game's real speeds the
 shuttle we forced (under 1 m/s, under 1 deg/s) would not reach the Mako's thresholds.
 
 ## 6. For the owner (research/90 questions 1 and 3), with what was measured
@@ -156,10 +156,136 @@ default.
 4. **Moving guns.** The shuttle ride we could force is slow; the vignette rule is built and off; whether a rail ride goes to the
    cinema screen waits for one played with its own script (the chase in `BioD_Gth002_300Chase`, not reached yet).
 
-## 7. Not done, and how to check
+## 7. The owner's direction, built (lane T35FP, 2026-11-25)
 
-- The two rail rides as the script plays them (`SeqAct_Possess` / `TurretPossessionControl`, the shuttle's own camera actors);
-  Priority: Rannoch's chase (`BioP_Gth002`, `BioD_Gth002_300Chase`) not reached.
+"For the mounted guns, I would expect these to be first person experiences where we are physically operating the turrets."
+Built and on by default (the owner's yes is the direction itself; the barrel-from-the-grips rule checked at the tower gun: +0.3 deg, the game's own aim +0.3): first person at the gun, the gun swung by the hands on its
+grips, the trigger of a holding hand fires. Section 8 is the implementation guide, section 9 the ME3 vignette fix, section 10
+the details still the owner's to choose. Session `20261125-083720-272-LE3-mountgun-fp`.
+
+## 8. First person at the gun, the gun swung by its grips (ON by default)
+
+### 8.1 Files and settings
+
+| Piece | Where |
+|---|---|
+| Rules (game-independent, unit-tested) | `src/core/vr/GunGrips.hpp/.cpp`, `tests/GunGripsTests.cpp` (`RunGunGripsTests`); who aims: `core/vr/GunSeat`'s new `Aimer::Grips` (`AimInputs::grips`, checked right after `NotSeated`) |
+| ME3 adapter | `src/game/MountedGun.cpp` (`PlaceSeat`, `StepSettle`, `OnUpdateCamera`, `StepGrips`, `SetBodyHidden`, `KickedTarget`, `FirstPersonJson`); `mounted_gun::Link` grew `floor` and `haptic` (filled in `src/mod/Mod.cpp`) |
+| Reflection rows | `engine/ReflectCheck.cpp` `CheckLe3MountedGun`: `YawClamp`, `MaxPitchAngle`, `Pawn.CylinderComponent`, `CylinderComponent.CollisionHeight`, `SkeletalMeshComponent.Animations`, `AnimTree.SkelControlLists`, `SkelControlBase.NextControl`, `Actor.AllComponents`, `PrimitiveComponent.HiddenGame`, `PrimitiveComponent.SetHidden`, `Camera.UpdateCamera` |
+| Settings (`[MountedGun]`) | `firstPerson` 1, `grips` 1, `hideBody` 1, `grabRadiusM` 0.14, `slewDegS` 240, `eitherHandFires` 1, `kickDeg` 0.8, `haptics` 1; the older `handAim` 0 (the ray, used only with `grips = 0`), `vignette` 0, `aimRangeM`, `moveSpeed`, `turnRate` |
+| Console | `mevr mountgun fp on|off|auto`, `grips on|off|auto`, `seat` (take the seat again), `swing <yawDeg> [pitchDeg]` (the aim as if the hands had swung it), `bones` (the gun mesh's bones and sockets); `status` has a `firstPerson` block |
+| Replays | `tools/make-walk-recording.py` `rat@X@Y@Z` (new) and `lat@X@Y@Z` put the hands at tracking-space points: the `firstPerson.handlesTracking` of `mevr mountgun status` |
+
+### 8.2 What happens, step by step
+
+1. **Seated** (game mode 1, the pawn an `SFXVehicle_MountedGun`; the Geth chase gun `SFXVehicle_GethMountedGun_Content` is
+   one): the seat goes to `Settling`.
+2. **Settling** (`StepSettle`): the enter animation (custom action 13) moves Shepard's hands onto the grips; the seat is taken
+   once his `LeftWrist`/`RightWrist` stay within 1 unit a tick for 0.25 s, at least 1.2 s after entering, or after 3 s.
+3. **The pivot**: the bone `oSkelControlGun` turns, found in the gun mesh's AnimTree (`SkelControlLists`, the entry whose
+   `ControlHead` chain holds the control; its `BoneName`). Every gun seen: bones `God Root RootMini Shield Gun Camera`, sockets
+   `Socket_Synch Socket_LHand Socket_RHand Socket_Gun Cooldown`; the control turns `Gun` (bone 4).
+4. **The grips**: the gun's own `Socket_LHand`/`Socket_RHand` (world: the socket's bone pose from `SpaceBases`, its relative
+   offset, `LocalToWorld`); else Shepard's wrists moved 6 cm along the forearm into the palm; else defaults (60 cm behind the
+   pivot, 22 cm each side, 12 cm down). The barrel's yaw at that moment is the line from the grips' midpoint through the pivot
+   (the game's look-at target was stale after the chase's possession); the pitch the look-at's. Each grip is kept in the gun's
+   aim frame about the pivot (`gg::ToLocal`): on the Rannoch tower and shuttle guns (-33, +-10.8, +9.5) units.
+5. **The gunner's eyes**: 35 cm behind the grips' midpoint along the gun's centre facing (`Actor.Rotation.Yaw`, the centre of
+   the game's own `YawClamp`), facing it; the gun's aim is reset to that facing (`Grips::Seed(0, 0)`), so the grips stand in
+   front of the player whatever the game's camera aimed at (the shuttle's tight-aim camera had the barrel 95-100 degrees off,
+   into the cabin). Shepard's authored head is only compared (8 cm off on the shuttle when settled; 20.8 m away right after the
+   chase's possession: never trusted).
+6. **The floor**: Shepard's cylinder (`Location.Z - CollisionHeight`) when he stands within 1.2 m of the eyes and the grips are
+   0.8-1.8 m over it (the tower gun: 1.38 m); else the grips less 1.38 m. **The eye height** is the headset's own (the floor
+   sample, `HostServices::floor`), 1.65 m without one.
+7. **The camera** (`gg::PlaceSeat`): placed so the renderer's head (its head look `lookYaw` and lean offsets, from
+   `host_view::Latest()`) lands at the eyes, the eye height over the floor, facing the gun; kept in the pivot's yaw frame
+   (`gg::Seat`). Each `Camera.UpdateCamera` (ProcessEvent post-handler) writes `CameraCache.POV` from it with pitch and roll 0
+   (`gg::SeatCamera`; journalled `MountedGun.povLocation`/`povRotation`). The renderer adds the head on top; a moving base carries
+   the pivot, so the view rides it. A recenter (the floor sample's `recenters`) takes the seat again.
+8. **Shepard hidden**: every `MeshComponent` in his `AllComponents` not already hidden, through `PrimitiveComponent.SetHidden`
+   (4 meshes on the tower gun), shown again on leaving, `fp off`, a hot reload or the mod's shutdown.
+9. **The grips each tick** (`StepGrips` -> `gg::Grips::Step`): the controllers' grip poses mapped into the world through
+   `view_anchor::SeatView()` (the camera written above); a grip squeeze (0.6 on, 0.4 off, the pad's latch) within 0.14 m of a
+   grip takes it (a squeeze held while arriving doesn't); held grips turn the gun rigidly about the pivot: a hand's azimuth
+   around the pivot is the yaw, its elevation the pitch, with the grip's side (behind the pivot a raised hand lowers the muzzle);
+   both hands averaged; clamped to `YawClamp` (0: all round) and `MaxPitchAngle` (else 35 up and down); slewed at 240 deg/s with
+   a 0.04 s smoothing. Let go: the gun stays where it points. Tracking lost (or the view's frame for a moment): 0.5 s grace.
+10. **The aim**: from the pivot along the barrel (`gg::Forward`), traced (`Engine.Actor.Trace` on the gun, Shepard passed
+    through once); the gun model through the existing `SFXVehicle_MountedGun.Tick` post-handler (`oSkelControlGun` and
+    `oSkelControlShield`'s `TargetLocation`, the muzzle tipped up by `kickDeg` per shot, fading in about 0.1 s); the shots through
+    `game/hand_aim`'s `GetAdjustedAimFor` (`mounted_gun::ShotRotation`: from the camera's start projected onto the gun's plane toward
+    the aim point); the ring on the barrel's ray (`AimRay`), which hides the game's crosshair (section 3).
+11. **Fire**: a holding hand's trigger (0.6/0.4) holds `Controller.bFire` (journalled), so the left trigger fires too; the pad's
+    own RT still reaches the game. A pulse in the holding hands per shot, a tick at a grip, a click on the grab.
+
+### 8.3 Measured on the fake headset (2026-11-25)
+
+| Check | Result |
+|---|---|
+| The tower gun (`BioD_GthN7a_310Turret`, `SFXVehicle_MountedGun_Content_1`) | the seat taken 1.2 s after entering; eyes 1.75 m (the fake headset's STAGE) over the floor; both eyes at the gun behind its shield, Shepard hidden, the game's `( )` crosshair until a ray exists (snapshot `2026-11-25_08-43-31-132`) |
+| Grips replayed (`grips2.mevrrec`: hands at `handlesTracking`, squeezed, moved 10 cm left, lowered 6 cm, the LEFT trigger, let go) | both grips taken once, the gun at yaw +21.5 and pitch +9.7 (hands left: the muzzle right; hands down: the muzzle up; with the final code +15.5/+9.6, snapshot `2026-11-25_09-05-24-376`), 13 shots `aimed by the grips (the barrel)` from the left trigger alone, let go: the gun stayed at +21.5/+9.7 (snapshot `2026-11-25_08-47-36-736`: the gun turned, the ring where it points, the ammo 50 to 24) |
+| Hands moved 15 cm right with the grips (`grips.mevrrec`) | the gun at yaw -28.3, the view unturned (snapshot `2026-11-25_08-44-31-747`) |
+| A view frame missing for one tick (a hitch) | both grips had been let go and taken again 18 ms later; since then the view's loss is the grace (8.2 step 9) |
+| The shuttle gun (`BioD_GthN7a_450Shuttle2`, base `SFXStuntActor_14`, the circling matinee forced) | the view at the cabin's door behind the gun facing out (snapshot `2026-11-25_08-52-02-478`); grips swung -16.9, 13 shots, the vignette with `[MountedGun] vignette 1` and the thresholds lowered: 888 frames of 10 s |
+| Hot reload while seated | Shepard shown, the seat taken again 3 s later, hidden again |
+| Leaving (`mevr mountgun exit`) | `the view is the game's gun camera again`, Shepard's 4 meshes shown |
+
+### 8.4 Reaching the Priority: Rannoch chase (`BioP_Gth002`)
+
+`open BioP_Gth002` (game mode 9), `mevr omni party`, `mevr omni close`, the briefing's wheels picked until game mode 0 (as
+`mounted-gun.ps1`), `god`; `mevr mountgun stream BioA_Gth002_300` and `BioD_Gth002_300Chase` (the gun `SFXVehicle_GethMountedGun_Content_1`
+appears, hidden, on `InterpActor_1`); `mevr instances Engine.SeqAct_Interp Gth002_300Chase` and `mevr activate <n> 0` on
+`Matinee_Chase.SeqAct_Interp_2` (the chase), then `mevr instances Engine.SeqAct_Possess Gth002_300` and `mevr activate <n> 0` on
+`Matinee_Chase.Posses_Turret.SeqAct_Possess_0`: game mode 1 on the Geth gun, the base at 1478 u/s (15 m/s), turning 6.7 deg/s,
+first person taken (`mevr mountgun status`, 08:55). About 20 s later the chase ended (`the player left ...`), the game's
+`GameOver` panel came up (the chase lost: nobody fired) and the chunk unloaded; a second try from that state was refused by the
+squad screen. The chase is the script's own matinee, not our replay: the possession by its own Kismet action.
+
+### 8.5 Known limits
+
+- The grips and the seat are in the pivot's yaw frame: a base's pitch and roll (the shuttle banking) turn the real gun mesh and
+  its grips a little away from the computed grips; the camera stays level (comfort).
+- The pad's right trigger fires whether or not a hand holds a grip (the game's own RT); option C in section 10.
+- The ring is drawn on the barrel's ray; the game's crosshair returns while no ray is published (no tracked controller).
+
+## 9. The comfort vignette on ME3 (fixed, every ME3 vignette)
+
+The cause: `game/Le3Traversal.cpp` sent `setVignette(0)` on every tick it didn't own the vignette, after `game/Comfort` had sent
+its 60% in the same tick; the host's `plugin/Vignette` saw 0 nearly every frame (`vignette: shown in 1 frames of the last 41.5 s,
+peak 7%`). Now the traversal sends its mask only while its own mask runs and a single 0 when it ends (ME2's `Le2Traversal` rule).
+Measured: a replayed walk with `[Comfort] vignette = 1`, `vignetteWhen = move`: the vignette layer in the snapshot
+(`2026-11-25_08-40-14-462-vignette.png`), the edges darkened. The host now logs `vignette: the mod first asked for it (N%)` and,
+every 10 s at most, `vignette: N% wanted but not drawn: world frame .., menu .., field of view .., session .., context ..`.
+ME2's and ME1's compiled code paths for the vignette are unchanged (the edit is in ME3's traversal; the host's lines are logs).
+
+## 10. For the owner: the details of operating the guns
+
+The direction is built as above. These are the lane's proposals; nothing beyond the direction is on by default.
+
+- **A. Hands on the grips.** Nothing of Shepard is drawn at the gun (`hideBody`). Options: (1) as now; (2) Shepard's arms only,
+  posed by arm IK onto the grips and the controllers (ME1's seated Mako drive, `arm_ik::DriveSeated` with the seat's grips), the
+  rest of him hidden: needs `hand_targets` to map controllers through `view_anchor::SeatView()` and a way to hide all but the
+  arms; (3) the whole body with arm IK (the torso then plays the authored pose: against the rule). **Recommendation: (2)**, a
+  lane of its own.
+- **B. Which hand fires.** Either hand holding a grip (now, `eitherHandFires = 1`), or only the right (`0`).
+  **Recommendation: either.**
+- **C. The pad's RT.** Still the game's (fires with no grip held). Keep, or keep the right trigger from the game while a gun is
+  manned in first person so only a holding hand fires. **Recommendation: keep it from the game** (a host pad flag; not built).
+- **D. Reload.** X (the game's) as now; later a gesture (the left hand slapping the gun's top). **Recommendation: X for now.**
+- **E. Dismount.** The left stick pulled back (the game's) as now; or a grip-and-pull on a lever. **Recommendation: the stick.**
+- **F. The left trigger** while no grip is held: the game's LB (nothing on a gun). The gun's zoom (pad LT) stays unreachable;
+  with physical aim a zoom is a lens question, not a trigger. **Recommendation: leave it.**
+- **G. The vignette on moving guns** (`[MountedGun] vignette`): off; the chase runs at 15 m/s (well past the Mako's 150 u/s).
+  **Recommendation: on for the two rail rides**, after a headset try.
+
+## 11. Not done, and how to check
+
+- The Rannoch N7 shuttle ride as its own script plays it (`TurretPossessionControl`, the shuttle's camera actors); the
+  Priority: Rannoch chase was reached and ridden in first person (section 8.4) but not through to its end, and the
+  barrel-from-the-grips rule (section 8.2 step 4) came after that ride: not yet seen on the Geth gun.
 - The other static guns (research/90's table); the AI's use of a gun the player left.
 - The headset: the ring's place and the prototype's feel (notes/headset-checklist.md).
-- ME3's vignette drawing (section 5).
+- Hands on the grips: nothing of Shepard is drawn at the gun (section 10, option A).
+- The banking base: the seat and the grips are kept in the gun's yaw frame about its pivot; a shuttle's pitch and roll move the
+  drawn grips a little off the computed ones (section 8.5).

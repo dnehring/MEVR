@@ -570,10 +570,20 @@ void Tick(Link const& link, tv::Settings const& settings) {
     tv::Cue cue;
     float const mask = tv::MaskAmount(gSettings.mask, gSettings, gLife.phase == tv::ActionPhase::Started,
         Now() - gLife.startedAt, Now() - gLife.endedAt);
+    // The vignette is the comfort module's too (game/Comfort sets it earlier in the tick): the traversal writes it only while
+    // its own mask runs, and a 0 once when that ends. Writing 0 every tick put the comfort vignette out on every frame but the
+    // odd one: ME3 drew no comfort vignette at all until 2026-11-25 (research/le3-mounted-guns.md section 9; ME2's the same rule).
+    static bool maskOwned = false;
     if (gSettings.enabled && gLife.action != 0 && link.headTrackedView && !link.menuOpen && !link.authoredSeated) {
         cue.blink = gSettings.mask == tv::Mask::Blink ? mask : 0;
-        if (link.setVignette) link.setVignette(gSettings.mask == tv::Mask::Vignette ? mask : 0);
-    } else if (link.setVignette) link.setVignette(0);
+        if (gSettings.mask == tv::Mask::Vignette && link.setVignette) {
+            link.setVignette(mask);
+            maskOwned = true;
+        }
+    } else if (maskOwned) {
+        if (link.setVignette) link.setVignette(0);
+        maskOwned = false;
+    }
     // A ladder cue promises a discovered approach, not an admitted action. Native use rechecks collision at commit.
     // Only where a double A would act (the cue on by default since 2026-11-19: never a promise the opt-in double tap can't keep).
     if (gSettings.cue && link.le3DoubleTap && allowed && !Moving() && !input.useFirst) {

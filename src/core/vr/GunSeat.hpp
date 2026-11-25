@@ -18,10 +18,11 @@ struct Vec {
     double z = 0.0;
 };
 
-// Who aims the gun this tick, in the order the reasons are checked. Only Hand turns the gun and redirects its shots; every
+// Who aims the gun this tick, in the order the reasons are checked. Grips and Hand turn the gun and redirect its shots; every
 // other answer leaves the game's own aim (the view's: the right stick and the head-tracked camera).
 enum class Aimer : std::uint8_t {
     NotSeated,      // the player mans no gun (on foot, another vehicle, a menu mode)
+    Grips,          // first person at the gun: the hands on its grips swing it (core/vr/GunGrips; held where left otherwise)
     Off,            // [MountedGun] handAim = 0 (the default until the owner chooses the interaction)
     NoView,         // no head-tracked world view
     MainMenu,       // our VR menu is open
@@ -33,6 +34,7 @@ char const* Describe(Aimer aimer);
 
 struct AimInputs {
     bool seated = false;          // game mode 1 with an SFXVehicle_MountedGun pawn (the adapter's answer)
+    bool grips = false;           // first person at the gun with grip operation ([MountedGun] firstPerson and grips, the seat placed)
     bool handAim = false;         // the setting, or a console test aim
     bool headTrackedView = false;
     bool mainMenuOpen = false;

@@ -8,6 +8,8 @@
 #include "game/HeadTracking.hpp"
 #include "game/Player.hpp"
 
+#include <Windows.h>
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>

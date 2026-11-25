@@ -8,6 +8,7 @@ namespace mevr::vr::gun_seat {
 char const* Describe(Aimer aimer) {
     switch (aimer) {
     case Aimer::NotSeated: return "the player mans no gun";
+    case Aimer::Grips: return "the hands on the gun's grips swing it (first person at the gun)";
     case Aimer::Off: return "the game aims the gun (the view; [MountedGun] handAim = 0)";
     case Aimer::NoView: return "the game aims the gun (no head-tracked world view)";
     case Aimer::MainMenu: return "the game aims the gun (our menu is open)";
@@ -20,6 +21,7 @@ char const* Describe(Aimer aimer) {
 
 Aimer Decide(AimInputs const& in) {
     if (!in.seated) return Aimer::NotSeated;
+    if (in.grips) return Aimer::Grips;
     if (!in.handAim) return Aimer::Off;
     if (!in.headTrackedView) return Aimer::NoView;
     if (in.mainMenuOpen) return Aimer::MainMenu;

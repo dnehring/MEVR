@@ -3643,6 +3643,19 @@ void CheckLe3MountedGun() {
     PARAM(ASFXVehicle_MountedGun_execDriverLeave_Parms, "SFXGame.SFXVehicle_MountedGun.DriverLeave", ReturnValue);
     CheckFunction("Engine.Actor.SetLocation");
     PARAM(AActor_execSetLocation_Parms, "Engine.Actor.SetLocation", NewLocation);
+    // First person at the gun and its grips (research/le3-mounted-guns.md section 8).
+    CheckField("SFXGame.SFXVehicle_MountedGun", "YawClamp", SDK_AT(0x7C0, 4));
+    CheckField("SFXGame.SFXVehicle_MountedGun", "MaxPitchAngle", SDK_AT(0x7B4, 4));
+    CheckField("Engine.Pawn", "CylinderComponent", SDK_FIELD(APawn, CylinderComponent));
+    CheckField("Engine.CylinderComponent", "CollisionHeight", SDK_FIELD(UCylinderComponent, CollisionHeight));
+    CheckField("Engine.SkeletalMeshComponent", "Animations", SDK_FIELD(USkeletalMeshComponent, Animations));
+    CheckField("Engine.AnimTree", "SkelControlLists", SDK_FIELD(UAnimTree, SkelControlLists));
+    CheckField("Engine.SkelControlBase", "NextControl", SDK_FIELD(USkelControlBase, NextControl));
+    CheckField("Engine.Actor", "AllComponents", SDK_FIELD(AActor, AllComponents));
+    CheckField("Engine.PrimitiveComponent", "HiddenGame", SDK_BOOL(UPrimitiveComponent, HiddenGame));
+    CheckFunction("Engine.PrimitiveComponent.SetHidden");
+    PARAM(UPrimitiveComponent_execSetHidden_Parms, "Engine.PrimitiveComponent.SetHidden", NewHidden);
+    CheckFunction("Engine.Camera.UpdateCamera");
 }
 
 void CheckLe3PhysicalCover() {

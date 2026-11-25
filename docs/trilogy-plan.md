@@ -788,8 +788,8 @@ These unblock the most: almost every other entry gets smaller once they land.
   (2026-11-17); ME3's default, DEF2 (2026-11-17).
 
 #### T35 Vehicles: the Mako, the Hammerhead, the Atlas [G44]
-- **State:** LE1 done · LE2 later · LE3 later
-- **Lives in:** `game/Mako*`, `game/Cockpit*`, `core/vr/MakoControls`, `core/vr/CockpitPanel`.
+- **State:** LE1 done · LE2 later · LE3 mounted guns built (first person, the grips; fake headset), the Atlas later
+- **Lives in:** `game/Mako*`, `game/Cockpit*`, `core/vr/MakoControls`, `core/vr/CockpitPanel`; ME3's mounted guns `game/MountedGun`, `core/vr/GunGrips`, `core/vr/GunSeat`.
 - **Why later:** the owner put the Hammerhead in a pass of its own after ME2's first release (rule 13): the Mako's
   control geometry and panel code, not its physics writes. ME3 has no player vehicle; its Atlas and mounted guns need a
   safe fallback so they can't enter Shepard's input path, which is part of ME3's campaign pass (T52).
@@ -810,8 +810,17 @@ These unblock the most: almost every other entry gets smaller once they land.
   questions (the view, the aim, the left trigger, rail rides; the note's section 6), the rail rides as their scripts play them,
   ME3's vignette (never drawn on ME3, on foot either), the headset.
 - **The owner's direction (2026-11-25):** every mounted gun, the moving ones included, is a first-person experience where the
-  player physically operates the turret: eyes at the gun, no authored Shepard, the gun swung by the hands on its grips. Next
-  lane: build that (research/le3-mounted-guns.md section 6).
+  player physically operates the turret: eyes at the gun, no authored Shepard, the gun swung by the hands on its grips.
+- **Built, on by default** (lane T35FP, 2026-11-25, research/le3-mounted-guns.md sections 7-10; `core/vr/GunGrips` shared and
+  unit-tested, `game/MountedGun` ME3's adapter; `[MountedGun] firstPerson`, `grips`, `hideBody`): once the enter animation settles
+  the view stands 35 cm behind the gun's own grip sockets at the player's eye height over the gunner's floor, carried by a moving
+  base (`Camera.UpdateCamera` writes the POV); Shepard's meshes hidden; a grip squeeze at a grip takes it and the held grips swing
+  the gun about its look-at bone (clamped to the game's `YawClamp`/`MaxPitchAngle`); a holding hand's trigger fires along the
+  barrel; the ring on the barrel; a kick and a pulse per shot. Seen on the fake headset at the Rannoch N7 tower gun and the
+  shuttle gun with replayed hands (swing, fire from the left trigger, let go: the gun stays), and the Priority: Rannoch chase's
+  Geth gun reached by its own Kismet possession (15 m/s, first person taken). **ME3's comfort vignette fixed** (`game/Le3Traversal`
+  zeroed it every tick; research/le3-mounted-guns.md section 9). **Left:** the owner's detail options (section 10: hands on the
+  grips, the pad's RT, reload, dismount, the vignette on the rides), the chase through to its end, the headset.
 
 #### T36 The game's pause without window focus [G45]
 - **State:** LE1 done · LE2 check first · LE3 check first

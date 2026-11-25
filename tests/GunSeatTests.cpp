@@ -31,6 +31,12 @@ void Decide() {
     gs::AimInputs all;
     all.seated = all.handAim = all.headTrackedView = all.controllerTracked = all.anchor = true;
     CHECK(gs::Decide(all) == gs::Aimer::Hand);
+    gs::AimInputs gripped = all;
+    gripped.grips = true;
+    gripped.controllerTracked = false;
+    CHECK(gs::Decide(gripped) == gs::Aimer::Grips);  // first person at the gun: the grips, held where left without hands
+    gripped.seated = false;
+    CHECK(gs::Decide(gripped) == gs::Aimer::NotSeated);
     gs::AimInputs in = all;
     in.seated = false;
     CHECK(gs::Decide(in) == gs::Aimer::NotSeated);  // on foot nothing of the gun's ever aims

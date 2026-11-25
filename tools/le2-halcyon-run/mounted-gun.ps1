@@ -98,7 +98,7 @@ WaitMode 1 20 'game mode 1 (the gun manned)'
 if ($HandAim) { Write-Output (Ask 'mevr mountgun hand on') }
 if ($TestAim) { Write-Output (Ask "mevr mountgun aim $TestAim") }
 if ($Fire -gt 0) { Write-Output (Ask "mevr mountgun fire $Fire"); Start-Sleep -Seconds ([Math]::Ceiling($Fire) + 1) }
-Start-Sleep -Seconds 2
+Start-Sleep -Seconds 5  # first person at the gun takes its seat 1.2-3 s after entering (section 8)
 Write-Output (Ask 'mevr state')
 Write-Output (Ask 'mevr mountgun status')
 Write-Output (Ask 'mevr reticles')

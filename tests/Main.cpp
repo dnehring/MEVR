@@ -12298,6 +12298,8 @@ int RunVfxBoltTests();
 int RunPowerArcTests();
 // tests/GunSeatTests.cpp: a gun the player mans (core/vr/GunSeat, research/le3-mounted-guns.md).
 int RunGunSeatTests();
+// tests/GunGripsTests.cpp: a mounted gun swung by the hands on its grips (core/vr/GunGrips, research/le3-mounted-guns.md section 8).
+int RunGunGripsTests();
 // tests/MetricStereoSequelTests.cpp: life-size stereo on the sequels (research/30 section 9).
 int RunMetricStereoSequelTests();
 // tests/VoiceMenuTests.cpp: the main menu's Voice page (research/54 "The menu's Voice page").
@@ -12578,6 +12580,7 @@ int main() {
     gFailures += RunVfxBoltTests();
     gFailures += RunPowerArcTests();
     gFailures += RunGunSeatTests();
+    gFailures += RunGunGripsTests();
     gFailures += RunMetricStereoSequelTests();
     gFailures += RunVoiceMenuTests();
     gFailures += RunSquadPlaceTests();

@@ -575,6 +575,8 @@ set(MEVR_MOD_SOURCES
     src/core/vr/PowerArc.hpp
     src/core/vr/GunSeat.cpp
     src/core/vr/GunSeat.hpp
+    src/core/vr/GunGrips.cpp
+    src/core/vr/GunGrips.hpp
     src/game/QaCombo.cpp
     src/game/QaCombo.hpp
     src/core/vr/VfxDash.cpp
@@ -1642,6 +1644,8 @@ if (MEVR_BUILD_TESTS)
         src/core/vr/PowerArc.cpp
         tests/GunSeatTests.cpp
         src/core/vr/GunSeat.cpp
+        tests/GunGripsTests.cpp
+        src/core/vr/GunGrips.cpp
         tests/MetricStereoSequelTests.cpp
         tests/VoiceMenuTests.cpp
         tests/SquadPlaceTests.cpp
