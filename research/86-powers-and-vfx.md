@@ -1220,6 +1220,8 @@ Built:
    ray meets the level, only an enemy hidden from the hand more than a metre beyond that surface** goes before the place (the
    player aimed at the cover it hides behind), else the power lands where the ray met (section 10.10.1: ME3's aimed powers are all
    place powers, and against a hidden enemy the ray always meets its cover first; until then ME3 cast at the wall).
+   **Superseded the same evening by section 10.11 (enemy first):** every aimed power takes the sought enemy before a place, with
+   no "a metre behind the surface" condition, and the marker shows that enemy before the push.
 5. **The bolt flies the curve** (`core/vr/VfxBolt`: `Event::bend`, `curved`; the size changed, host and mod deploy together):
    the comet, its tail, the haze along the way and Pull's tether follow the curve; the release's fan opens along its first part,
    the burst on the side it arrives from.
@@ -1375,3 +1377,75 @@ Earlier in the same runs Throw was seen once on a mercenary standing off the spo
 
 **Not yet:** the headset (the curve as a player sees it, the seek's 25 degrees and the place rule's feel); enemies that move
 while a power flies (every fixture's enemy stood still or had just spawned); ME3's projectile against a moving trooper.
+
+### 10.11 Enemy first, shown before the push (2026-11-24)
+
+The owner, after the hidden-enemy runs: "I'm looking for something that would create the most consistency between the games and
+high confidence for the player so they can rely on these gestures". Section 10.10's place rule failed both: the same aim did
+different things on different games (ME2's aimed powers are all target powers, ME3's all place powers, ME1 has both), and its
+condition ("an enemy more than a metre beyond the surface the ray meets") is one a player can't judge. And a hidden enemy had no
+marker until the push picked it. The owner's yes ("Let's move forward with your recommendation") was for this:
+
+1. **One rule for every aimed power on every game** (`core/vr/PowerWheel` `PickAim`, unit-tested in `tests/PowerWheelTests.cpp`
+   `TestEnemyFirst`): the locked enemy; else the sought one (the hostile nearest the hand's ray within `seekDeg` 25, in sight or
+   behind cover, that a way round reaches); else, for a power that can land on a spot, where the hand's ray meets the level; else
+   nothing, and the push is refused with the refusal buzz. The power's kind matters only when no enemy is there.
+2. **The marker shows the answer before the push** (`game/PowerWheel` `UpdateSought`, `FillMarker`): with nothing locked the
+   sought enemy is kept current while the arm is raised (its place from each tick's scan; the search, `Seek`, again every 0.2 s;
+   held as it was through the wind-up, as the lock is), and the marker stands on it. The search order is core `SeekOrder`: within
+   seekDeg and range, the smallest angle first (0.05 degree per metre for a near tie), **the one shown last kept first** while it
+   stays within seekDeg + 5 degrees and no other beats it by 4 (the marker doesn't flick between two enemies the hand points
+   between). A search that finds no way to an enemy skips it for 1 s (a failing search costs up to 220 traces).
+3. **What it marks is what the push takes** (`TakeSought`): the push, or a biotic gesture, with nothing locked takes the enemy
+   the marker shows, its way planned again from the palm (the hand moved during the push), else the marker's own way; only when
+   nothing is shown does it search then. Its line says so: `power wheel: nothing locked: the push of Throw takes <enemy>, shown
+   0.84 s (12.1 m, 3.0 deg from the hand's ray, behind cover): round left (...)`, and it is `mevr powerwheel arc`'s `lastSeek`.
+4. **A hostile behind cover has a look of its own** (`LockView::hidden`, a byte of its old padding: the size is unchanged; host
+   `plugin/PowerWheelDraw` `DrawLock`): each bracket in two short pieces with a gap at the corner, a hollow ring at the chest
+   instead of the diamond, and an arch between the top brackets (the way round). In sight: the solid brackets and the diamond as
+   before; a place: the dashed ring with a cross. A locked enemy that ducks behind cover (kept 3 s, `lockCoverS`) changes to the
+   hidden look too. Offline: `mevr-power-wheel-preview`'s `lock-hidden.png`, `lock-hidden-cooling.png`. The host logs each
+   change of look: `power wheel: lock marker on a hostile behind cover at ...`.
+5. **The biotic gestures share one target**: the lift, pull and slam seek by the gaze too (their hand doesn't point), so every
+   gesture's preview and cast now does (the smaller of the hand's and the gaze's angle); before, the push gesture used the hand
+   alone. In the wheel's push the hand alone, as before.
+6. **The place marker only where a place cast can go**: the biotics' marker showed a place ring for a target power (ME2's Throw),
+   whose push is refused without an enemy; now `PickAim` decides the marker too.
+
+The trade-off, by design: an area power (Singularity, Stasis) aimed within 25 degrees of an enemy goes onto that enemy rather than
+the empty spot beside it. To place one on empty ground, point away from enemies; the marker shows which before the push.
+`seekDeg = 0` (no sought enemy: the lock or the place) and `arc = 0` (the games' straight lines, no seeking) stay the off
+switches.
+
+Status: `mevr powerwheel lock` (`the marker shows <pick>; the push would seek <enemy> (...)`, the searches' count and cost) and the
+status JSON's `lock.pick`, `lock.sought`, `lock.soughtHidden`, `soughtShows`, `soughtTaken`, `soughtSearches`, `soughtMsMax`;
+the heartbeat's `power wheel: enemy first: ...` line. Test verb: `mevr powerwheel push marked [s]` pushes on the first tick the
+marker shows a hostile behind cover with nothing locked (the fixture's push since: it proves the marker showed the enemy first).
+
+**Seen in the games (fake headset, `tools/power-arc-cover.ps1`, the push now `push marked`):**
+- **ME2** (sessions `20261124-213104-525-LE2-archidden` for Throw, `20261124-214825-597-LE2-archidden` for Pull and Warp; Save 4's
+  spaceport, the Adept, a drone 15.8 m out behind the platform's edge, 9.7 degrees off the hand's ray): before each push the
+  status said `the sought enemy: SFXPawn_AssaultDrone_N (behind cover)` and the host logged `lock marker on a hostile behind
+  cover`; each push took that drone (`takes SFXPawn_AssaultDrone_N, shown 3.37 s / 15.06 s / 3.52 s`), round over (bend 0.32,
+  70-74 traces, 0.2-0.5 ms), the game's projectile steered over and gone off 0.12-0.69 m from the chest: Throw shields 44 -> 9 in
+  its Explode's call; Pull lifted it (physics 0 -> 10), shields 67 -> 32, dead within 1.2 s; Warp shields 180 -> 14. The marker's
+  searches, every 0.2 s while the arm was raised: 0.01-0.06 ms each on average, 0.34 ms at most. The snapshot
+  (`2026-11-24_21-33-49-204-left.png`) shows the hidden look over the platform's edge, the Throw icon beside it.
+- **ME3** (sessions `20261124-215622-949-LE3-archidden3` and `20261124-220058-088-LE3-archidden3`; the Adept quicksave in Firebase
+  Dagger, a Cerberus trooper spawned 9.6 m out behind the cover with `push marked 1.5` in the same request): each push went on the
+  first tick the marker showed the trooper behind cover (`shown 0.00 s`) and took it, round left (bend 0.18, 9 traces): Throw
+  thrown (physics 1 -> 10), health 251 -> 144; Warp health 251 -> 60; Pull pulled (physics 1 -> 10), health 251 -> 201. In the first
+  session the Pull took the trooper Throw had thrown, still hidden 10.9 m out and shown 7.94 s, not the one just spawned: the rule
+  as built (the one shown first stays), though the fixture had expected the new one. The first session's Warp was accepted by
+  ME3 and never released a projectile; without the fixture's pauses (`-Moments ','`) it hit, so the freeze 0.25 s into the cast is
+  the suspect, not the rule.
+- **ME1** (fake-headset session `2026-11-24_22-03-49-efirst1`; UNC20 with the biotics as bonus talents, `-DensityPlaces 6`: the rock
+  formation's spot 16 m out at yaw 150; a mercenary spawned and put there before each push): the status before each push said
+  `the sought enemy: BioPawn_N (behind cover)` and each push took it, shown 7.02 s, 5.01 s and 4.51 s, round right (bend 0.18,
+  late; 17 traces, 0.1 ms): Throw thrown (physics 1 -> 10), health 45 -> -5, shields 60 -> 0; Lift lifted (physics 1 -> 10);
+  Warp health 45 -> 39. The snapshot (`2026-11-24_22-06-30-980-left.png`) shows the hidden look on the ridge the mercenary hides
+  behind, the game's own target name above it.
+- Two things of the runs' own, fixed: the scan's text for `mevr powerwheel lock` stopped at 900 characters, so with several
+  drones in range the one moved behind the cover wasn't listed and the fixture took it for dead (now 6000); and ME2's
+  launcher's settings wait ended before the power wheel appended its block (arm IK's hook took 3.5 s to go in), so two loads in a
+  row were refused (`gotchas/mod-settings-appended-after-xr-ready`: the wait also needs `power wheel: settings:` now).

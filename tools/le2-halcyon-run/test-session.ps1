@@ -532,7 +532,7 @@ try {
         $modBin = Join-Path $root 'mod-settings'; New-Item -ItemType Directory (Join-Path $modBin 'ASI') | Out-Null
         $modIni = Join-Path $modBin 'ASI\LE2MEVR.ini'; $modLog = Join-Path $modBin 'LE2MEVR.log'
         [IO.File]::WriteAllText($modIni, "[Debug]`r`nopenxrRuntime = C:\synthetic\steamxr_win64.json`r`n")
-        $modMarkers = "hands: calibration pitch 90.0`r`ncolour: profile auto`r`n"
+        $modMarkers = "hands: calibration pitch 90.0`r`ncolour: profile auto`r`npower wheel: settings: X opens it`r`n"
         $modOld = "[last launch] $modMarkers"
         [IO.File]::WriteAllText($modLog, $modOld)
         $modBefore = @{}; $modBefore[$modLog] = $modOld

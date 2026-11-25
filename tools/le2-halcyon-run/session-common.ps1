@@ -804,7 +804,7 @@ function Wait-RunModSettings([string]$Path, [string[]]$Logs, [hashtable]$Before,
     # hashes. This is no exception for load.ps1: any change during a load still refuses it. Not settled within the
     # bound: the result says so and the caller warns. Gotcha mod-settings-appended-after-xr-ready.
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    $markers = @('hands: calibration pitch ', 'colour: profile ')
+    $markers = @('hands: calibration pitch ', 'colour: profile ', 'power wheel: settings: ')
     $markerLog = $null; $markersAtMs = $null; $previous = $null
     $first = Get-RunFileStamp $Path
     $stamp = $first

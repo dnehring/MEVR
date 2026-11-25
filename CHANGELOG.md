@@ -21,9 +21,14 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   enemy behind cover: round the side, over the top or hooking in behind it, the gentlest way the level leaves. On Mass Effect 2
   and 3 the game's own projectile flies that way too, so it hits. An enemy you had locked stays locked for 3 seconds after ducking
   out of sight, and a push with nothing locked now goes for the enemy nearest your hand's line (within 25 degrees) instead of
-  being refused. Pointing at the cover an enemy hides behind counts too: a power that can land on a spot goes for the enemy
-  behind that surface instead of the surface (on Mass Effect 3, where every aimed power is such a power, they used to hit the
-  wall). `[PowerWheel] arc = 0` and `seekDeg = 0` give the games' straight lines back.
+  being refused. `[PowerWheel] arc = 0` and `seekDeg = 0` give the games' straight lines back.
+- **One aiming rule for every power, and you see the target before you push (all three games).** Every aimed power goes to the
+  enemy you have locked; else to the enemy nearest your hand's line (within 25 degrees), even one behind cover; only when no
+  enemy is there does a power that can land on a spot (Singularity, Stasis, all of Mass Effect 3's aimed powers) go where your
+  hand points, and a power that needs an enemy is refused with a buzz. The marker always sits on what your push will hit: solid
+  brackets on an enemy you can see, broken brackets with an arch over them on one behind cover, a dashed ring on a spot. To put
+  an area power on empty ground, point away from enemies. (Before, the same aim could hit the wall on Mass Effect 3 and the enemy
+  on Mass Effect 2, and an enemy behind cover had no marker until you pushed.)
 - **A streamer desktop for recording and streaming (all three games).** Display > Streamer desktop turns the game's window on your PC
   into a steady 16:9 picture of what you see in the headset, as wide as your headset's field of view (or 100, 90 or 85 degrees),
   with your hands, the gun, the HUD, the omni-tool's screens and the other things around you in VR drawn where you see them,

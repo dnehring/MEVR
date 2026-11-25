@@ -285,6 +285,25 @@ struct LockState {
 // gaze angle, 0.1 degree per metre). The same hostile taken again keeps its `since`. Returns the target (0: none).
 std::uint64_t UpdateLock(LockState& state, std::vector<LockCandidate> const& candidates, double time, LockSettings const& settings);
 
+// ---- Enemy first (research/86 section 10.11; the owner, 2026-11-24: "the most consistency between the games and high confidence
+// for the player") ----------------------------------------------------------------------------------------------------------
+// One rule for every aimed power on every game, and the marker shows its answer before the push: the locked hostile; else the one
+// the push seeks (the hostile nearest the hand's ray within seekDeg, in sight or behind cover, that a way round reaches); else, for
+// a power that can land on a spot, where the hand's ray meets the level; else nothing (the push is refused). A place power aimed
+// near an enemy goes to the enemy: to put one on empty ground, point away from enemies (the marker says which before the push).
+enum class AimPick : std::uint8_t { None, Locked, Sought, Place };
+AimPick PickAim(Aim aim, bool locked, bool sought, bool place);
+char const* Name(AimPick pick);
+
+// The order the seek tries hostiles in: within seekDeg (of the hand's ray; with `gazeToo` the smaller of that and the gaze's
+// angle) and rangeM, in sight or not, the smallest angle first (a nearer one winning a near tie: 0.05 degree per metre). The one
+// the marker showed last (`shown`, 0: none) goes first while it stays within seekDeg + kSeekKeepMarginDeg and no other beats it
+// by kSeekSwitchDeg, so the marker doesn't flick between two hostiles the hand points between.
+inline constexpr float kSeekKeepMarginDeg = 5.0f;
+inline constexpr float kSeekSwitchDeg = 4.0f;
+std::vector<std::uint64_t> SeekOrder(std::vector<LockCandidate> const& candidates, std::uint64_t shown, float seekDeg, float rangeM,
+    bool gazeToo);
+
 // The push that casts: the left hand moved along its own ray at pushSpeedMS or more over the last 0.12 s, at least
 // pushTravelM of it. Once fired, it re-arms when the hand slows below 40% of that speed, and fires no sooner than
 // cooldownS after the last.
@@ -309,8 +328,9 @@ struct LockView {
     std::uint8_t ready = 0;       // the power can be cast now (else cooling down or blocked: drawn dim)
     std::uint8_t discipline = 0;
     std::uint8_t casts = 0;       // + 1 at each cast (a flash)
-    std::uint8_t onActor = 1;     // on a locked hostile (else where a place power would land)
-    std::uint8_t padding[3] = {};
+    std::uint8_t onActor = 1;     // on a hostile, locked or the one the push would seek (else where a place power would land)
+    std::uint8_t hidden = 0;      // that hostile is behind cover from the hand: the push curves round to it (a look of its own)
+    std::uint8_t padding[2] = {};
     std::int32_t icon = 0;
     XrVector3f target{};          // the locked hostile's chest, tracking space
     float sizeDeg = 6.0f;         // its angular size

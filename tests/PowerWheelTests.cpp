@@ -649,6 +649,48 @@ void TestAutoLock() {
     CHECK(pw::UpdateLock(drift, {C{6, 37.0f, 10.0f, true, 27.0f}}, 0.1, s) == 0);
 }
 
+// Enemy first (research/86 section 10.11): the lock, else the sought enemy, else a place power's spot, else nothing; and the seek's
+// order, steady for the marker.
+void TestEnemyFirst() {
+    using pw::AimPick;
+    // Every aimed power: a lock wins, then a sought enemy, whatever the power's kind.
+    CHECK(pw::PickAim(pw::Aim::Target, true, true, true) == AimPick::Locked);
+    CHECK(pw::PickAim(pw::Aim::Place, true, true, true) == AimPick::Locked);
+    CHECK(pw::PickAim(pw::Aim::Target, false, true, true) == AimPick::Sought);
+    CHECK(pw::PickAim(pw::Aim::Place, false, true, true) == AimPick::Sought);  // a place power aimed near an enemy: the enemy
+    // No enemy: a place power's spot; a target power has nothing.
+    CHECK(pw::PickAim(pw::Aim::Place, false, false, true) == AimPick::Place);
+    CHECK(pw::PickAim(pw::Aim::Target, false, false, true) == AimPick::None);
+    CHECK(pw::PickAim(pw::Aim::Place, false, false, false) == AimPick::None);
+    CHECK(pw::PickAim(pw::Aim::None, true, true, true) == AimPick::None);  // a self-cast power aims at nothing
+    CHECK(std::string(pw::Name(AimPick::Sought)) == "the sought enemy");
+
+    // The order: within 25 degrees and range, in sight or not, the smallest angle first, a near tie to the nearer.
+    std::vector<C> const field{C{1, 12.0f, 10.0f, false}, C{2, 4.0f, 20.0f, false}, C{3, 30.0f, 5.0f, true}, C{4, 2.0f, 40.0f, false},
+        C{5, 4.5f, 5.0f, true}};
+    std::vector<pw::LockCandidate> const cands(field.begin(), field.end());
+    std::vector<std::uint64_t> order = pw::SeekOrder(cands, 0, 25.0f, 35.0f, false);
+    CHECK(order.size() == 3 && order[0] == 5 && order[1] == 2 && order[2] == 1);  // 5 (4.75) before 2 (5.0); 3 too far off, 4 out of range
+    // The gaze counts with gazeToo: the smaller of the two angles.
+    std::vector<pw::LockCandidate> const gazed{C{6, 40.0f, 10.0f, false, 3.0f}, C{7, 10.0f, 10.0f, false, 30.0f}};
+    order = pw::SeekOrder(gazed, 0, 25.0f, 35.0f, true);
+    CHECK(order.size() == 2 && order[0] == 6 && order[1] == 7);
+    CHECK(pw::SeekOrder(gazed, 0, 25.0f, 35.0f, false).size() == 1);
+    // The one shown stays first while no other beats it by 4 degrees, and within 25 + 5 degrees...
+    std::vector<pw::LockCandidate> const between{C{8, 10.0f, 10.0f, false}, C{9, 7.0f, 10.0f, false}};
+    order = pw::SeekOrder(between, 8, 25.0f, 35.0f, false);
+    CHECK(order.size() == 2 && order[0] == 8 && order[1] == 9);
+    // ...a clear winner takes over...
+    std::vector<pw::LockCandidate> const winner{C{8, 10.0f, 10.0f, false}, C{9, 5.0f, 10.0f, false}};
+    CHECK(pw::SeekOrder(winner, 8, 25.0f, 35.0f, false).front() == 9);
+    // ...and it's kept just past seekDeg (28 degrees), not past the margin (31), nor out of range.
+    CHECK(pw::SeekOrder({C{8, 28.0f, 10.0f, false}}, 8, 25.0f, 35.0f, false) == std::vector<std::uint64_t>{8});
+    CHECK(pw::SeekOrder({C{8, 31.0f, 10.0f, false}}, 8, 25.0f, 35.0f, false).empty());
+    CHECK(pw::SeekOrder({C{8, 5.0f, 40.0f, false}}, 8, 25.0f, 35.0f, false).empty());
+    // Nothing within the cone: empty.
+    CHECK(pw::SeekOrder({C{3, 30.0f, 5.0f, true}}, 0, 25.0f, 35.0f, false).empty());
+}
+
 // The push: the hand along its own ray, fast and far enough over the last 0.12 s; once, until it slows; the cooldown.
 void TestPush() {
     pw::LockSettings const s;  // 1.6 m/s over 0.10 m, cooldown 0.6 s
@@ -1324,6 +1366,7 @@ int RunPowerWheelTests() {
     TestPowerWheelWatch();
     TestLock();
     TestAutoLock();
+    TestEnemyFirst();
     TestPush();
     TestLockView();
     TestSelfCast();

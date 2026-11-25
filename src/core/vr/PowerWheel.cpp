@@ -465,6 +465,59 @@ std::uint64_t UpdateLock(LockState& state, std::vector<LockCandidate> const& can
     return state.target;
 }
 
+AimPick PickAim(Aim aim, bool locked, bool sought, bool place) {
+    if (aim == Aim::None) {
+        return AimPick::None;
+    }
+    if (locked) {
+        return AimPick::Locked;
+    }
+    if (sought) {
+        return AimPick::Sought;
+    }
+    return aim == Aim::Place && place ? AimPick::Place : AimPick::None;
+}
+
+char const* Name(AimPick pick) {
+    switch (pick) {
+    case AimPick::Locked: return "the locked enemy";
+    case AimPick::Sought: return "the sought enemy";
+    case AimPick::Place: return "the place";
+    case AimPick::None: break;
+    }
+    return "nothing";
+}
+
+std::vector<std::uint64_t> SeekOrder(std::vector<LockCandidate> const& candidates, std::uint64_t shown, float seekDeg, float rangeM,
+    bool gazeToo) {
+    auto angle = [gazeToo](LockCandidate const& c) { return gazeToo ? std::min(c.angleDeg, c.gazeDeg) : c.angleDeg; };
+    auto score = [&](LockCandidate const& c) { return angle(c) + 0.05f * c.distanceM; };
+    std::vector<LockCandidate const*> order;
+    LockCandidate const* kept = nullptr;
+    for (LockCandidate const& c : candidates) {
+        if (c.distanceM > rangeM) {
+            continue;
+        }
+        if (c.id == shown && shown != 0 && angle(c) <= seekDeg + kSeekKeepMarginDeg) {
+            kept = &c;
+        }
+        if (angle(c) <= seekDeg) {
+            order.push_back(&c);
+        }
+    }
+    std::stable_sort(order.begin(), order.end(), [&](LockCandidate const* a, LockCandidate const* b) { return score(*a) < score(*b); });
+    std::vector<std::uint64_t> ids;
+    if (kept != nullptr && (order.empty() || order.front() == kept || score(*kept) - score(*order.front()) <= kSeekSwitchDeg)) {
+        ids.push_back(kept->id);
+    }
+    for (LockCandidate const* c : order) {
+        if (ids.empty() || c->id != ids.front()) {
+            ids.push_back(c->id);
+        }
+    }
+    return ids;
+}
+
 bool StepPush(Push& push, double time, XrVector3f hand, XrVector3f forward, LockSettings const& settings, bool canFire) {
     constexpr double kWindowS = 0.12;
     constexpr int kMax = 16;

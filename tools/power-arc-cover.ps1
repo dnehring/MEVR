@@ -5,6 +5,10 @@
 # must seek it (the push's seek: "behind cover"), fly a curved way round it (game/PowerArc) and take effect on it: its health,
 # shields or physics 1.2 game seconds after the cast (`mevr powerwheel arc`'s lastWatch), and on the sequels the game's own
 # projectile, steered, going off on it (lastFlight). A cast whose enemy was in sight after all is reported so and tried again.
+# Enemy first (research/86 section 10.11): the marker must show that enemy, behind cover, before the push, and the push take it:
+# the push is `mevr powerwheel push marked`, which fires on the first tick the marker shows a hostile behind cover; the row's
+# marker column is the status just before, and "took the marked one" the push's own line ("takes <enemy>, shown N s"). The first
+# power's marker is snapshotted (<stamp>-left.png: the broken brackets with the arch).
 #
 # Run it inside an open stretch with the class's powers set up (the game must be the only one running, the run lock yours):
 #   ME2: tools\le2-halcyon-run\prep.ps1, launch.ps1, load.ps1 (Save 4); tools\qa-combos\run.ps1 -Spec
@@ -128,6 +132,7 @@ function Face([double]$yaw) {
 # The enemy at the spot: the sequels move one of the level's (the n-th alive one, by try), ME1 spawns one there. Its name or $null.
 $script:factory = 0
 $script:gone = @()     # enemies the scan no longer lists (dead, dormant): never moved again
+$script:markerShot = $null
 function PutEnemy($spot, [int]$try, [double]$dropUnits) {
     $z = $spot.z - $dropUnits
     if ($Game -eq 'LE1') {
@@ -165,10 +170,11 @@ function PutEnemy($spot, [int]$try, [double]$dropUnits) {
         $templates = @([regex]::Matches((Ask "mevr instances $Template"), '\n\[(\d+)\] \S+ (\S+)') |
             Where-Object { $_.Groups[2].Value -notmatch '\.TheWorld\.' })
         if ($templates.Count -gt 0) {
-            # Spawned and pushed in the same tick: with its AI a trooper walked into sight between a move and a push (and once
-            # seen it stays locked through cover), without it it's nobody's enemy. The seek's line says whether it was hidden.
+            # Spawned with the push armed for the marker (`push marked`: the first tick the marker shows a hostile behind cover):
+            # with its AI a trooper walked into sight within a second of a move (and once seen it stays locked through cover),
+            # without it it's nobody's enemy. The push's line says what the marker showed and for how long.
             $made = AskTogether @(('mevr spawnarch {0} {1:F0} {2:F0} {3:F0} {4:F0}' -f $templates[0].Groups[1].Value, $spot.x, $spot.y, $z,
-                ($spot.yaw + 180)), 'mevr powerwheel push')
+                ($spot.yaw + 180)), 'mevr powerwheel push marked 1.5')
             [Console]::Out.WriteLine("  $made")
             $m = [regex]::Match($made, 'mevr spawnarch: \S+ (\S+) from')
             if ($m.Success) { $script:pushed = $true; return ($m.Groups[1].Value -split '\.')[-1] }
@@ -251,8 +257,8 @@ if ($again.ContainsKey('yaw')) { $spot = $again }
 $report.Add("Spot: Shepard facing yaw $($spot.yaw) deg; the enemy at ($($spot.x), $($spot.y), $($spot.z)), $($spot.m) m out; the way found " +
     "from the head: $($spot.way).")
 $report.Add('')
-$report.Add('| power | enemy | hand''s scan | lock | seek | way | flight | effect |')
-$report.Add('|---|---|---|---|---|---|---|---|')
+$report.Add('| power | enemy | hand''s scan | lock | marker before the push | seek | way | flight | effect |')
+$report.Add('|---|---|---|---|---|---|---|---|---|')
 
 Ask 'mevr powerwheel open' | Out-Null
 Start-Sleep -Milliseconds 1500
@@ -284,14 +290,16 @@ try {
             $arcBefore = Arc
             $before = Status
             $script:pushed = $false
+            $marker = ''
             $name = PutEnemy $spot $try $drop
             if (-not $name) { "  try ${try}: no enemy to put there"; Start-Sleep -Seconds 2; continue }
             if ($script:pushed) {
                 # Spawned and pushed in one tick (ME3's template): the seek says whether it was hidden; the next try or power
                 # spawns a fresh one (this one's AI walks it out of the cover).
                 $script:gone += $name
-                $scan = @{ target = '(not asked: pushed in the spawn''s tick)'; state = 'spawned'; line = '(spawned behind the cover and pushed in the same tick)' }
-                "  try ${try}: $name spawned and pushed in one tick"
+                $scan = @{ target = '(not asked: spawned with the push armed)'; state = 'spawned'; line = '(spawned behind the cover, the push armed for the marker)' }
+                $marker = '(spawned with the push armed for the marker: the push''s line says what it showed)'
+                "  try ${try}: $name spawned with the push armed for the marker"
             } else {
                 $scan = Scan $name
                 if ($scan.target -notin @('nothing', '?', $name)) {
@@ -319,9 +327,15 @@ try {
                 "  try ${try}: $name; scan: $($scan.state) ($($scan.line)); locked: $($scan.target)"
                 if ($scan.state -eq 'absent') { $script:gone += $name }
                 if ($scan.state -ne 'behind' -or $scan.target -ne 'nothing') { Start-Sleep -Milliseconds 500; continue }
+                if (-not $script:markerShot) {
+                    $json = Shot ('arccover-{0}-marker' -f (Norm $power))
+                    if ($json) { $script:markerShot = $json.FullName -replace '\.json$', '-left.png'; "  the marker: $script:markerShot" }
+                }
                 $arcBefore = Arc
                 $before = Status
-                Ask 'mevr powerwheel push' | Out-Null
+                $marker = '{0}: {1}{2}' -f $before.lock.pick, $before.lock.sought, $(if ($before.lock.soughtHidden) { ' (behind cover)' } else { '' })
+                "  the marker shows $marker"
+                Ask 'mevr powerwheel push marked 2' | Out-Null
             }
             $deadline = (Get-Date).AddSeconds(4)
             do { Start-Sleep -Milliseconds 200; $s = Status } while ($s.lock.casts -le $before.lock.casts -and (Get-Date) -lt $deadline)
@@ -350,20 +364,22 @@ try {
             $flight = if ($Game -eq 'LE1') { '(ME1: the bolt only)' } elseif ($a.lastFlight -ne $arcBefore.lastFlight) { $a.lastFlight } else { '(no steered flight)' }
             $watch = if ($a.watchSerial -gt $arcBefore.watchSerial) { $a.lastWatch } else { '(no watch)' }
             $row = [pscustomobject]@{
-                power = $power; enemy = $name; scan = $scan.line; lock = $scan.target; seek = $seek; way = $a.lastPlan
+                power = $power; enemy = $name; scan = $scan.line; lock = $scan.target; marker = $marker; seek = $seek; way = $a.lastPlan
                 flight = $flight; watch = $watch; pictures = ($pictures -join ' ')
                 hidden = $seek -match 'behind cover'; curved = $seek -match ': round '
+                tookMarked = $seek -match ('takes ' + [regex]::Escape($name) + ', shown')
                 wentOff = $flight -match 'on its target|went off'; effect = $watch -match 'it reacted|it''s gone'
             }
+            "  marker: $marker"
             "  seek: $seek"
             "  flight: $flight"
             "  effect: $watch"
         }
         if ($row) {
             $results += $row
-            $report.Add("| $($row.power) | $($row.enemy) | $($row.scan) | $($row.lock) | $($row.seek) | $($row.way) | $($row.flight) | $($row.watch) |")
+            $report.Add("| $($row.power) | $($row.enemy) | $($row.scan) | $($row.lock) | $($row.marker) | $($row.seek) | $($row.way) | $($row.flight) | $($row.watch) |")
         } else {
-            $report.Add("| $power | - | no try found the enemy behind cover with nothing locked ($Tries tries) | | | | | |")
+            $report.Add("| $power | - | no try found the enemy behind cover with nothing locked ($Tries tries) | | | | | | |")
         }
         Start-Sleep -Seconds 1
         Tool 'replay.ps1' @('-Stop') | Out-Null
@@ -380,9 +396,10 @@ try {
     Tool 'replay.ps1' @('-Stop') | Out-Null
     $report.Add('')
     foreach ($r in $results) {
-        $report.Add("- $($r.power): hidden $($r.hidden), curved $($r.curved), the game's projectile on it $($r.wentOff), took effect $($r.effect); " +
-            "pictures: $($r.pictures)")
+        $report.Add("- $($r.power): hidden $($r.hidden), the push took the marked one $($r.tookMarked), curved $($r.curved), the game's " +
+            "projectile on it $($r.wentOff), took effect $($r.effect); pictures: $($r.pictures)")
     }
+    if ($script:markerShot) { $report.Add("- The marker before the first push: $script:markerShot") }
     $report | Set-Content -LiteralPath (Join-Path $Out 'cover.md') -Encoding utf8
     $results | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $Out 'cover.json') -Encoding utf8
 }

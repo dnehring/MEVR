@@ -215,9 +215,12 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   enemy-effect hand, research/55 section 9, stands down while the bolt is on.)
 - [ ] **Biotics round cover, every game** (research/86 section 10.10): lock an enemy, let it duck behind cover (or push toward
   one you can't see, within about 25 degrees of your hand's line) and cast Throw, Pull or Warp. Does the bolt curve round the
-  side or over the top and hit? Does the curve look natural, or too wide? Does a lock that stays 3 s behind cover feel right? Does
-  pointing at the cover an enemy hides behind (ME3's powers especially) go for the enemy when you mean it, and onto the surface
-  when you mean that? (Hidden enemies sought, curved round and hit on all three games on the fake headset: research/86 10.10.1.)
+  side or over the top and hit? Does the curve look natural, or too wide? Does a lock that stays 3 s behind cover feel right?
+  **Enemy first** (research/86 section 10.11): with the arm raised, does the marker always sit on what the push then hits (solid
+  brackets on an enemy in sight, broken brackets with an arch on one behind cover, a dashed ring on a spot), on all three games?
+  Is the hidden look clear at a glance, and is it steady (no flicking between two enemies)? Can you put Singularity or Stasis on
+  empty ground by pointing away from enemies? (Hidden enemies sought, curved round and hit on all three games on the fake
+  headset: research/86 10.10.1 and 10.11.)
 - [ ] Hold the right stick click 0.3 s: the game's own power wheel opens, steers with the right stick, closes when you let
   go. A quick click does nothing; a double-click still recenters. (research/19 "Hold only")
 

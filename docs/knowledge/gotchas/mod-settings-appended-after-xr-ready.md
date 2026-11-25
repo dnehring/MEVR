@@ -6,7 +6,7 @@ tags: [test-loop, runner, settings, le2]
 status: stable
 timestamp: 2026-11-17T09:20:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-11-17T09:20:00Z }
-bitten: [2026-11-15, 2026-11-16, 2026-11-17, 2026-11-19]
+bitten: [2026-11-15, 2026-11-16, 2026-11-17, 2026-11-19, 2026-11-24]
 ---
 
 # Symptom
@@ -51,7 +51,8 @@ also in the session's `mod-settings.txt`, and the settled file in `effective-mod
 
 `launch.ps1`, in ME2's VR mode, waits after the XR marker (`Wait-RunModSettings` in
 `tools/le2-halcyon-run/session-common.ps1`, 2026-11-17): this launch's `hands: calibration pitch` and `colour: profile`
-lines in the mod's log (HandCalibration logs its pitch after its appends and migrations), then 3 s without a write to the
+lines in the mod's log (HandCalibration logs its pitch after its appends and migrations; since 2026-11-24 also `power wheel:
+settings: `), then 3 s without a write to the
 file, at most 90 s. It reads only the file's attributes (length, last write), so its polls can't make an append fail the
 way a reader without write sharing can. A timeout warns and returns: the protection stays where it was. `load.ps1` is
 unchanged in what it accepts: any change to a recorded artifact during a load, an appended settings block included,
@@ -63,6 +64,11 @@ load again; give it its default in `HandCalibration`'s first `Refresh` or append
 `load.ps1`'s check. It came back on 2026-11-19 with both kinds: `game/HandContact` appends `[HandContact]` only once controllers
 are tracked (left as it is: once per fresh file, and a load with the hands already replayed passes), and `game/BodyScale` saved a key
 per load for ME2's run-time mesh (fixed: `MeshKey` gives a `Transient.` mesh no key, research/le2-reload-crash.md).
+It came back on 2026-11-24 (two loads in a row refused, sessions `20261124-214214-958-LE2-archidden` and
+`20261124-214442-839-LE2-archidden`): arm IK's hook of `USkeletalMeshComponent::UpdateBounds` took 3.5 s to go in, after the
+two markers, so the wait's 3 s of quiet passed before `game/PowerWheel` and `game/VrCover` appended their blocks, 1 s after
+`load.ps1` froze its hashes. The wait now also needs this launch's `power wheel: settings: ` line (logged right after the power
+wheel's append; VrCover's comes within 60 ms of it).
 
 # Citations
 

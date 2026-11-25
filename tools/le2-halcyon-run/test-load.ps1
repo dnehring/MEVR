@@ -127,7 +127,7 @@ Case 'first-run settings appends are waited out before the freeze; any change du
         $settled = Wait-RunModSettings $ini @($log) @{} $started {
             $polls.n++
             if ($polls.n -eq 1) { [IO.File]::AppendAllText($ini, "[Controls]`r`nsupportZone = capsule`r`n[Reload]`r`nenabled = 0`r`n") }
-            if ($polls.n -eq 2) { [IO.File]::AppendAllText($log, "hands: calibration pitch 90.0`r`ncolour: profile auto`r`n") }
+            if ($polls.n -eq 2) { [IO.File]::AppendAllText($log, "hands: calibration pitch 90.0`r`ncolour: profile auto`r`npower wheel: settings: X opens it`r`n") }
         } -TimeoutSeconds 10 -QuietMilliseconds 400 -PollMilliseconds 50
         Check ($settled.settled -and [IO.File]::ReadAllText($ini).StartsWith($prep + '[Controls]'))
         # load.ps1 freezes after that: an unchanged run passes.

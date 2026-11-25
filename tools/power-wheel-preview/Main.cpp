@@ -407,6 +407,12 @@ int main(int argc, char** argv) {
         cooling.ready = false;
         cooling.cooldown = 0.35f;
         lock(cooling, "lock-cooling");
+        draw::LockDrawView hidden = v;  // the push would seek it behind cover (research/86 section 10.11)
+        hidden.hidden = true;
+        lock(hidden, "lock-hidden");
+        draw::LockDrawView hiddenCooling = cooling;
+        hiddenCooling.hidden = true;
+        lock(hiddenCooling, "lock-hidden-cooling");
         draw::LockDrawView place = v;
         place.onActor = false;
         place.icon = IconId(gpu, I::Singularity);

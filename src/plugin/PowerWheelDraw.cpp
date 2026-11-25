@@ -1001,7 +1001,35 @@ void DrawLock(ImDrawList* dl, LockDrawView const& view) {
     Theme const theme = view.ready ? Chosen() : Omni();
     float const alpha = view.ready ? 1.0f : 0.70f;
     float const closed = size * kLockBox * 0.5f;  // the brackets' half box, closed
-    if (view.onActor) {
+    if (view.onActor && view.hidden) {
+        // Behind cover: each bracket two short pieces with a gap at the corner, a hollow ring at the chest and an arc over the
+        // box (the way round), closing in as the brackets do.
+        float const half = closed * (1.0f + 0.5f * (1.0f - Ease(view.lockedFor / 0.18f)));
+        float const arm = closed * 0.42f;
+        float const gap = arm * 0.30f;
+        for (int sx = -1; sx <= 1; sx += 2) {
+            for (int sy = -1; sy <= 1; sy += 2) {
+                float const fx = static_cast<float>(sx);
+                float const fy = static_cast<float>(sy);
+                ImVec2 const corner{c.x + fx * half, c.y + fy * half};
+                std::array<std::array<ImVec2, 2>, 2> const pieces{{{ImVec2{corner.x, corner.y - fy * arm}, ImVec2{corner.x, corner.y - fy * gap}},
+                    {ImVec2{corner.x - fx * gap, corner.y}, ImVec2{corner.x - fx * arm, corner.y}}}};
+                for (auto const& piece : pieces) {
+                    dl->AddLine(piece[0], piece[1], WithAlpha(theme.border, alpha), 6.0f);
+                    dl->AddLine(piece[0], piece[1], WithAlpha(theme.borderCore, alpha), 2.0f);
+                }
+            }
+        }
+        dl->AddCircle(c, 8.0f, WithAlpha(theme.border, alpha), 24, 4.0f);
+        dl->AddCircle(c, 8.0f, WithAlpha(theme.borderCore, alpha), 24, 1.5f);
+        // The arch between the top brackets, above the box's edge only.
+        ImVec2 const hump{c.x, c.y - half * 0.55f};
+        float const humpR = half * 0.62f;
+        dl->PathArcTo(hump, humpR, -kPi * 0.74f, -kPi * 0.26f, 24);
+        dl->PathStroke(WithAlpha(theme.border, alpha * 0.85f), 0, 5.0f);
+        dl->PathArcTo(hump, humpR, -kPi * 0.74f, -kPi * 0.26f, 24);
+        dl->PathStroke(WithAlpha(theme.borderCore, alpha), 0, 1.5f);
+    } else if (view.onActor) {
         // The brackets close in from half again as wide over 0.18 s.
         float const half = closed * (1.0f + 0.5f * (1.0f - Ease(view.lockedFor / 0.18f)));
         float const arm = closed * 0.42f;

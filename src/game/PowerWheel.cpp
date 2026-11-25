@@ -162,8 +162,9 @@ constexpr char kBlock[] =
     "; Round cover (research/86 section 10.10): arc 1: a cast at an enemy behind cover curves round it, over it or in behind it,\n"
     "; the gentlest clear way the level leaves (your bolt on every game; on ME2 and ME3 the game's own projectile too); 0: the\n"
     "; straight line, as the games fly it. arcOver 0: never over the top. arcMaxBendM: the widest swing off the straight line.\n"
-    "; lockCoverS: a locked enemy that ducks behind cover stays locked this long. seekDeg: a push with nothing locked takes the\n"
-    "; enemy nearest your hand's line within this many degrees, seen or behind cover, if a way reaches it (0: off).\n"
+    "; lockCoverS: a locked enemy that ducks behind cover stays locked this long. seekDeg: with nothing locked, every aimed power\n"
+    "; takes the enemy nearest your hand's line within this many degrees, seen or behind cover, if a way reaches it, before a spot\n"
+    "; on the level; the marker shows it before you push (0: off).\n"
     "arc = 1\n"
     "arcOver = 1\n"
     "arcMaxBendM = 9\n"
@@ -357,7 +358,7 @@ void RefreshSettings() {
                                                                "of {:.1f} m/s over {:.2f} m casts; automatic lock {}", l.acquireDeg, l.keepDeg, l.rangeM, l.reachM, l.pushSpeedMS, l.pushTravelM,
                                                     l.autoLock ? std::format("within {:.0f} deg of the hand or {:.0f} of the gaze", l.autoHandDeg, l.autoGazeDeg) : std::string("off"))
                                              + (a.on ? std::format("; round cover: the gentlest clear arc{}, swings up to {:.0f} m, a lock kept {:.1f} s behind cover, a push "
-                                                                   "with nothing locked seeks within {:.0f} deg", a.over ? " (over the top too)" : "", a.maxBendM, l.coverS, gSeekDeg)
+                                                                   "with nothing locked seeks within {:.0f} deg, enemy first, shown before the push", a.over ? " (over the top too)" : "", a.maxBendM, l.coverS, gSeekDeg)
                                                      : std::string("; the straight line (arc = 0)"))
                                            : std::string("; no lock or push (lock = 0)");
     std::string bioKeys;
@@ -874,12 +875,14 @@ constexpr double kWindUpS = 1.5;  // a lock is kept this long with the arm lower
 std::vector<Seen> gSeen;
 ue3::Object* gTarget = nullptr;
 engine::UnrealVector gTargetAt{};
+bool gTargetVisible = true;   // the locked hostile in sight of the hand at the last scan (else the marker's look behind cover)
 std::optional<engine::UnrealVector> gPlace;  // where a place power would land (no target)
 std::uint8_t gCasts = 0;
 std::uint64_t gCastCount = 0, gRefused = 0, gLocks = 0, gPushes = 0;
 std::string gLastCast = "none";
 std::string gLockWhy = "not started";
 bool gConsolePush = false;  // `mevr powerwheel push`: a push now
+double gPushMarkedUntil = 0.0;  // `mevr powerwheel push marked [s]` (tests): a push once the marker shows a hostile behind cover
 bool gAimHead = false;      // `mevr powerwheel aimhead on` (tests): the head's ray stands in for the left hand's
 bool gAnyPlace = false;     // `mevr powerwheel anyplace on` (tests, the VFX audit): a target power with no enemy locked flies to the place
 double gGripAt = -1e9;      // the left grip last squeezed (a grenade's throw, a squad order: no push for 0.4 s after)
@@ -1042,7 +1045,7 @@ void Scan(ue3::Object* pawn, engine::UnrealVector const& origin, engine::UnrealV
         float const distanceM = static_cast<float>(length / upm);
         float const angle = AngleTo(origin, direction, point);
         float const gazeAngle = AngleTo(eye, gaze, point);
-        bool const noted = distanceM <= s.rangeM && gScanNote.size() < 900;
+        bool const noted = distanceM <= s.rangeM && gScanNote.size() < 6000;
         if (noted) {  // `mevr powerwheel lock`: the awake pawns in range
             gScanNote += std::format("\n    {} at ({:.0f}, {:.0f}, {:.0f}): {:.1f} m, {:.1f} deg from the ray, {:.1f} from the gaze",
                 ue3::runtime::Get().NameText(p), at->x, at->y, at->z, distanceM, angle, gazeAngle);
@@ -1106,58 +1109,212 @@ std::string NameOf(ue3::Object* object) {
     return object != nullptr ? ue3::runtime::Get().NameText(object) : std::string("nothing");
 }
 
-// A push (or a biotic gesture) with nothing locked (research/86 section 10.10, [PowerWheel] seekDeg): the scanned enemy nearest
-// the hand's ray within seekDeg (with `gazeToo`, the biotic gestures that don't point the hand: or the gaze), seen or behind
-// cover, that a way reaches (game/PowerArc: straight, or round its cover); the nearer first (a nearer one winning a near tie),
-// three tried at most. The way it found comes with it.
+// Enemy first (research/86 sections 10.10-10.11, [PowerWheel] seekDeg; the owner, 2026-11-24): with nothing locked, the scanned
+// enemy nearest the hand's ray within seekDeg (with `gazeToo`, the biotic gestures, some of which don't point the hand: or the
+// gaze), in sight or behind cover, that a way reaches (game/PowerArc: straight, or round its cover), in core SeekOrder's order
+// (the one the marker shows first while nothing clearly beats it), three tried at most. The way it found comes with it. Every
+// aimed power takes it before a place on the level, on every game.
 struct Sought {
     Seen seen;
     power_arc::Plan way;
 };
-// `behindM` (a place power whose ray met the level that far away): only an enemy hidden from the hand and more than a metre
-// beyond the surface the ray met: the player aimed at the cover it hides behind (ME3's aimed powers are all place powers, and
-// against a hidden enemy the ray always meets its cover first).
-std::optional<Sought> Seek(ue3::Object* pawn, engine::UnrealVector const& from, engine::UnrealVector const& direction, bool gazeToo = false,
-    std::optional<float> behindM = std::nullopt) {
+// The hostile the push would seek now: the marker shows it before the push, and the push takes it (game thread).
+struct SoughtNow {
+    ue3::Object* pawn = nullptr;
+    Seen seen;
+    power_arc::Plan way;
+    double since = 0.0;      // shown since (the brackets close in)
+    double searched = -1e9;  // the last search (every kSoughtRefreshS)
+};
+SoughtNow gSought;
+constexpr double kSoughtRefreshS = 0.2;
+constexpr double kNoWayRetryS = 1.0;  // a hostile no way reached isn't searched again for the marker this long
+std::vector<std::pair<ue3::Object*, double>> gNoWay;
+std::uint64_t gSoughtSearches = 0, gSoughtShows = 0, gSoughtTaken = 0;
+double gSoughtMsMax = 0.0, gSoughtMsSum = 0.0;
+std::string gSoughtLast = "none";
+
+bool NoWayLately(ue3::Object* pawn) {
+    for (auto const& [p, at] : gNoWay) {
+        if (p == pawn && gClock - at < kNoWayRetryS) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void NoteNoWay(ue3::Object* pawn) {
+    std::erase_if(gNoWay, [&](auto const& e) { return e.first == pawn || gClock - e.second >= kNoWayRetryS; });
+    gNoWay.emplace_back(pawn, gClock);
+}
+
+// `preview`: the marker's search (quiet; a hostile no way reached lately skipped); else the cast's own (each try logged, its
+// line noted for the fixtures: tools/power-arc-cover.ps1).
+std::optional<Sought> Seek(ue3::Object* pawn, engine::UnrealVector const& from, engine::UnrealVector const& direction, bool gazeToo,
+    bool preview) {
     if (gSeekDeg <= 0.0f || !power_arc::Current().on || pawn == nullptr) {
         return std::nullopt;
     }
-    auto angle = [gazeToo](Seen const& seen) { return gazeToo ? std::min(seen.angleDeg, seen.gazeDeg) : seen.angleDeg; };
-    std::vector<Seen const*> order;
+    std::vector<pw::LockCandidate> candidates;
     for (Seen const& seen : gSeen) {
-        if (angle(seen) <= gSeekDeg && seen.distanceM <= gLockSettings.rangeM &&
-            (!behindM || (!seen.visible && seen.distanceM > *behindM + 1.0f))) {
-            order.push_back(&seen);
-        }
+        candidates.push_back({reinterpret_cast<std::uint64_t>(seen.pawn), seen.angleDeg, seen.gazeDeg, seen.distanceM, seen.visible});
     }
-    std::sort(order.begin(), order.end(), [&](Seen const* a, Seen const* b) {
-        return angle(*a) + 0.05f * a->distanceM < angle(*b) + 0.05f * b->distanceM;
-    });
+    std::vector<std::uint64_t> const order =
+        pw::SeekOrder(candidates, reinterpret_cast<std::uint64_t>(gSought.pawn), gSeekDeg, gLockSettings.rangeM, gazeToo);
+    double ms = 0.0;
     int tried = 0;
-    for (Seen const* seen : order) {
+    std::optional<Sought> found;
+    for (std::uint64_t const id : order) {
+        Seen const* seen = nullptr;
+        for (Seen const& s : gSeen) {
+            if (reinterpret_cast<std::uint64_t>(s.pawn) == id) {
+                seen = &s;
+            }
+        }
+        if (seen == nullptr || (preview && NoWayLately(seen->pawn))) {
+            continue;
+        }
         if (++tried > 3) {
             break;
         }
         power_arc::Plan way = power_arc::Find(pawn, from, Plus(seen->at, {0.0, 0.0, kChestUnits}), seen->pawn, direction);
+        ms += way.ms;
+        std::string const where = std::format("{} ({:.1f} m, {:.1f} deg from the hand's ray, {:.1f} from the gaze, {})", NameOf(seen->pawn),
+            seen->distanceM, seen->angleDeg, seen->gazeDeg, seen->visible ? "in sight" : "behind cover");
         if (way.found) {
-            std::string const line = std::format("nothing locked: the push seeks {} ({:.1f} m, {:.1f} deg from the hand's ray, {}): {}",
-                NameOf(seen->pawn), seen->distanceM, seen->angleDeg, seen->visible ? "in sight" : "behind cover", way.Describe());
+            if (!preview) {
+                std::string const line = std::format("nothing locked: the push seeks {}: {}", where, way.Describe());
+                log::Info("power wheel: {}", line);
+                power_arc::NoteSeek(line);
+            }
+            found = Sought{*seen, way};
+            break;
+        }
+        NoteNoWay(seen->pawn);
+        if (!preview) {
+            std::string const line = std::format("nothing locked: {} has no way to it: {}", where, way.Describe());
             log::Info("power wheel: {}", line);
             power_arc::NoteSeek(line);
-            return Sought{*seen, way};
         }
-        std::string const line = std::format("nothing locked: {} ({:.1f} m, {:.1f} deg from the hand's ray, {}) has no way to it: {}",
-            NameOf(seen->pawn), seen->distanceM, seen->angleDeg, seen->visible ? "in sight" : "behind cover", way.Describe());
+    }
+    if (preview) {
+        ++gSoughtSearches;
+        gSoughtMsSum += ms;
+        gSoughtMsMax = std::max(gSoughtMsMax, ms);
+    } else if (order.empty()) {
+        power_arc::NoteSeek(std::format("nothing locked: no hostile within {:.0f} deg of the hand's ray{} ({} scanned)", gSeekDeg,
+            gazeToo ? " or the gaze" : "", gSeen.size()));
+    }
+    return found;
+}
+
+void ClearSought(char const* why) {
+    if (gSought.pawn != nullptr) {
+        gSoughtLast = std::format("{} no longer ({})", NameOf(gSought.pawn), why);
+        log::Info("power wheel: the push no longer seeks {} ({})", NameOf(gSought.pawn), why);
+    }
+    gSought.pawn = nullptr;
+    gSought.searched = -1e9;
+}
+
+// Each tick the lock runs: with nothing locked (`locked` false) and an aimed power, the hostile the push would seek now, kept
+// current (its place from this tick's scan, searched again every kSoughtRefreshS; `hold`: the arm pulled back to push, kept as it
+// was). The marker shows it; the push and the biotic gestures take it.
+void UpdateSought(ue3::Object* pawn, engine::UnrealVector const& from, engine::UnrealVector const& direction, bool gazeToo, bool wanted,
+    bool locked, bool hold) {
+    if (!wanted || locked) {
+        ClearSought(!wanted ? "no aimed power, or not raised" : "an enemy is locked");
+        return;
+    }
+    if (gSought.pawn != nullptr && !ue3::runtime::IsAlive(gSought.pawn)) {
+        ClearSought("gone");
+    }
+    if (hold && gSought.pawn != nullptr) {
+        return;
+    }
+    if (gSought.pawn != nullptr) {
+        bool still = false;
+        for (Seen const& seen : gSeen) {
+            if (seen.pawn == gSought.pawn) {
+                gSought.seen = seen;
+                still = true;
+            }
+        }
+        if (!still) {
+            ClearSought("out of the scan: dead, dormant, out of range or far off the ray");
+        }
+    }
+    if (gClock - gSought.searched < kSoughtRefreshS) {
+        return;
+    }
+    gSought.searched = gClock;
+    std::optional<Sought> found = Seek(pawn, from, direction, gazeToo, true);
+    if (!found) {
+        ClearSought("none within reach of the hand's ray now");
+        gSought.searched = gClock;
+        return;
+    }
+    if (found->seen.pawn != gSought.pawn) {
+        gSought.since = gClock;
+        ++gSoughtShows;
+        gSoughtLast = std::format("{} ({:.1f} m, {:.1f} deg from the hand's ray, {}): {}", NameOf(found->seen.pawn), found->seen.distanceM,
+            found->seen.angleDeg, found->seen.visible ? "in sight" : "behind cover", found->way.Describe());
+        log::Info("power wheel: nothing locked: the push would seek {}", gSoughtLast);
+    }
+    gSought.pawn = found->seen.pawn;
+    gSought.seen = found->seen;
+    gSought.way = found->way;
+}
+
+// A cast with nothing locked takes the hostile the marker shows (its way planned again from the hand now, else the marker's), else
+// what a search finds now; `what` names the cast for the log.
+std::optional<Sought> TakeSought(ue3::Object* pawn, engine::UnrealVector const& from, engine::UnrealVector const& direction, bool gazeToo,
+    std::string const& what) {
+    if (gSought.pawn != nullptr && ue3::runtime::IsAlive(gSought.pawn)) {
+        Sought out{gSought.seen, power_arc::Find(pawn, from, Plus(gSought.seen.at, {0.0, 0.0, kChestUnits}), gSought.pawn, direction)};
+        bool const fresh = out.way.found;
+        if (!fresh) {
+            out.way = gSought.way;  // the hand moved off the way the marker's search found: that one still starts near the palm
+        }
+        ++gSoughtTaken;
+        std::string const line = std::format("nothing locked: {} takes {}, shown {:.2f} s ({:.1f} m, {:.1f} deg from the hand's ray, {}): {}{}",
+            what, NameOf(out.seen.pawn), gClock - gSought.since, out.seen.distanceM, out.seen.angleDeg,
+            out.seen.visible ? "in sight" : "behind cover", out.way.Describe(), fresh ? "" : " (the marker's way: none from the hand now)");
         log::Info("power wheel: {}", line);
         power_arc::NoteSeek(line);
+        return out;
     }
-    if (order.empty()) {
-        power_arc::NoteSeek(behindM ? std::format("nothing locked: the ray met the level {:.1f} m away, no hostile hidden behind it within "
-                                                  "{:.0f} deg ({} scanned): the power goes there", *behindM, gSeekDeg, gSeen.size())
-                                    : std::format("nothing locked: no hostile within {:.0f} deg of the hand's ray ({} scanned)", gSeekDeg,
-                                          gSeen.size()));
+    return Seek(pawn, from, direction, gazeToo, false);
+}
+
+pw::AimPick gPick = pw::AimPick::None;  // what the marker shows this tick (`mevr powerwheel lock`, the status's lock.pick)
+
+// The marker the host draws (HostServices v29) shows the push's target before the push, by core PickAim: the locked enemy, else
+// the one the push would seek, else where a place power would land; a hostile behind cover from the hand has a look of its own
+// (the push curves round to it). What it marks is what the push takes.
+void FillMarker(pw::LockView& marker, Power const& power, std::uint8_t discipline, ue3::Object* locked, engine::TrackingFrame const& frame) {
+    pw::Aim const aim = gAnyPlace && power.info->aim == pw::Aim::Target ? pw::Aim::Place : power.info->aim;  // (tests: anyplace)
+    gPick = pw::PickAim(aim, locked != nullptr, gSought.pawn != nullptr, gPlace.has_value());
+    if (gPick == pw::AimPick::None) {
+        return;
     }
-    return std::nullopt;
+    bool const onActor = gPick != pw::AimPick::Place;
+    marker.active = 1;
+    marker.ready = power.enabled && power.cooldown <= 0.0f ? 1 : 0;
+    marker.discipline = discipline;
+    marker.casts = gCasts;
+    marker.onActor = onActor ? 1 : 0;
+    marker.hidden = !onActor ? 0 : gPick == pw::AimPick::Locked ? (gTargetVisible ? 0 : 1) : (gSought.seen.visible ? 0 : 1);
+    marker.icon = power.info->icon;
+    engine::UnrealVector const at = gPick == pw::AimPick::Locked   ? Plus(gTargetAt, {0.0, 0.0, kChestUnits})
+                                    : gPick == pw::AimPick::Sought ? Plus(gSought.seen.at, {0.0, 0.0, kChestUnits})
+                                                                   : *gPlace;
+    marker.target = engine::ToTracking(frame, at);
+    marker.sizeDeg = onActor ? 6.0f : 4.0f;
+    marker.lockedFor = gPick == pw::AimPick::Locked   ? static_cast<float>(gClock - gLock.since)
+                       : gPick == pw::AimPick::Sought ? static_cast<float>(gClock - gSought.since)
+                                                      : 0.0f;
+    marker.cooldown = power.cooldown;
 }
 
 std::optional<double> WorldSeconds(ue3::Object const* actor) {
@@ -1707,6 +1864,7 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
     };
     gSeen.clear();
     gPlace.reset();
+    gPick = pw::AimPick::None;
     gOmniAiming = false;
     gSelfView = {};
     bool const pushAsked = gConsolePush;
@@ -1720,6 +1878,7 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
         gLockWhy = why;
         gLock = {};
         gTarget = nullptr;
+        ClearSought(why);
         publish();
     };
     if (!gBioSettings.on) {
@@ -1816,6 +1975,7 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
         if (reinterpret_cast<std::uint64_t>(seen.pawn) == id) {
             target = seen.pawn;
             gTargetAt = seen.at;
+            gTargetVisible = seen.visible;
             if (target != gTarget) {
                 ++gLocks;
                 log::Info("power wheel: biotics locked on {} ({:.1f} m, {:.1f} deg from the left hand's ray, {:.1f} from the gaze; {})",
@@ -1828,9 +1988,17 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
         }
     }
     gTarget = target;
-    if (target == nullptr && targeted != nullptr) {
+    ue3::Object* const locked = target;
+    // Enemy first (research/86 section 10.11): with nothing locked, the hostile a gesture would seek, kept current for the marker.
+    // The gestures that don't point the hand (lift, pull, slam) seek by the gaze too, so all of them do: one target for the marker.
+    engine::UnrealVector const boltFrom = Plus(origin, Scaled(direction, 0.06 * upm));
+    UpdateSought(pawn, boltFrom, direction, true, targeted != nullptr, locked != nullptr, false);
+    auto landing = [&]() {
         // Where a place power lands: along the hand's ray with the arm out, else along the gaze.
-        gPlace = raised ? Land(pawn, origin, direction, s.rangeM * upm) : Land(pawn, eye, gaze, s.rangeM * upm);
+        return raised ? Land(pawn, origin, direction, s.rangeM * upm) : Land(pawn, eye, gaze, s.rangeM * upm);
+    };
+    if (target == nullptr && gSought.pawn == nullptr && targeted != nullptr) {
+        gPlace = landing();
     }
 
     // The push: StepPush as for any equipped power. The grip doesn't stop it here: the core tells the open push from the
@@ -1957,20 +2125,16 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
             ue3::Object* castTarget = nullptr;
             std::optional<engine::UnrealVector> at;
             bool aimed = true;
-            engine::UnrealVector const boltFrom = Plus(origin, Scaled(direction, 0.06 * upm));
             std::optional<power_arc::Plan> way;
             if (target == nullptr && slot->info->aim != pw::Aim::None) {
-                // Nothing locked: the gesture seeks as the push does (research/86 section 10.10); a place power whose ray met the
-                // level takes only an enemy hidden behind that surface.
-                std::optional<float> behindM;
-                if (slot->info->aim == pw::Aim::Place && gPlace) {
-                    behindM = static_cast<float>(std::sqrt(Dot3(Minus(*gPlace, origin), Minus(*gPlace, origin))) / upm);
-                }
-                if (auto found = Seek(pawn, boltFrom, direction, fired != bio::Gesture::Push && fired != bio::Gesture::FistPush, behindM)) {
+                // Nothing locked: enemy first (research/86 section 10.11), whatever the power's kind: the hostile the marker
+                // shows, else what a search finds now; only then a place power's spot.
+                if (auto found = TakeSought(pawn, boltFrom, direction, true, std::format("the {}", bio::Name(fired)))) {
                     target = found->seen.pawn;
-                    gTarget = target;
                     gTargetAt = found->seen.at;
                     way = found->way;
+                } else if (slot->info->aim == pw::Aim::Place && !gPlace) {
+                    gPlace = landing();
                 }
             }
             switch (slot->info->aim) {
@@ -1999,7 +2163,9 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
                 way = power_arc::Find(pawn, boltFrom, *at, castTarget, direction);
             }
             if (!aimed) {
-                refuse(std::format("{} ({}) needs a locked enemy", slot->info->name, bio::Name(fired)), "No target");
+                refuse(std::format("{} ({}) needs an enemy: none locked, and none within {:.0f} deg of the hand or the gaze that a way "
+                                   "reaches", slot->info->name, bio::Name(fired), gSeekDeg),
+                    "No target");
             } else {
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
                 // The sequels cast the selected power (ME3's Cast checks it): this one for the call, the push's put back after.
@@ -2038,19 +2204,8 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
         }
     }
 
-    // The marker: on the locked enemy, or where a place power would land.
-    if (targeted != nullptr && (target != nullptr || gPlace)) {
-        marker.active = 1;
-        marker.ready = targeted->enabled && targeted->cooldown <= 0.0f ? 1 : 0;
-        marker.discipline = 0;
-        marker.casts = gCasts;
-        marker.onActor = target != nullptr ? 1 : 0;
-        marker.icon = targeted->info->icon;
-        engine::UnrealVector const at = target != nullptr ? Plus(gTargetAt, {0.0, 0.0, kChestUnits}) : *gPlace;
-        marker.target = engine::ToTracking(*frame, at);
-        marker.sizeDeg = target != nullptr ? 6.0f : 4.0f;
-        marker.lockedFor = target != nullptr ? static_cast<float>(gClock - gLock.since) : 0.0f;
-        marker.cooldown = targeted->cooldown;
+    if (targeted != nullptr) {
+        FillMarker(marker, *targeted, 0, locked, *frame);
     }
     publish();
 }
@@ -2070,6 +2225,7 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
     };
     gSeen.clear();
     gPlace.reset();
+    gPick = pw::AimPick::None;
     gOmniAiming = false;
     gSelfView = {};
     bool const pushAsked = gConsolePush;
@@ -2107,6 +2263,7 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
         gLockWhy = why;
         gLock = {};
         gTarget = nullptr;
+        ClearSought(why);
         publish();
         return;
     }
@@ -2151,6 +2308,7 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
         if (reinterpret_cast<std::uint64_t>(seen.pawn) == id) {
             target = seen.pawn;
             gTargetAt = seen.at;
+            gTargetVisible = seen.visible;
             if (target != gTarget) {
                 ++gLocks;
                 log::Info("power wheel: {} locked on {} ({:.1f} m, {:.1f} deg from the left hand's ray, {:.1f} from the gaze; {})",
@@ -2163,12 +2321,37 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
         }
     }
     gTarget = target;
-    if (target == nullptr && (ready->info->aim == pw::Aim::Place || (gAnyPlace && ready->info->aim == pw::Aim::Target)) && raised) {
+    ue3::Object* const locked = target;
+    // The bolt leaves 6 cm ahead of the hand (the test hand with `aimhead`: held out low and left); its way to the target is planned
+    // from there (game/PowerArc: straight, or round cover).
+    engine::UnrealVector from = Plus(origin, Scaled(direction, 0.06 * upm));
+    if (!hand) {
+        XrVector3f const offset = RotateXr(view.head.orientation, {-0.15f, -0.20f, -0.40f});
+        from = engine::ToWorld(*frame, XrVector3f{view.head.position.x + offset.x, view.head.position.y + offset.y,
+                                                  view.head.position.z + offset.z});
+    }
+    // Enemy first (research/86 section 10.11): with nothing locked, the hostile the push would seek, kept current for the marker
+    // (held as it was through the wind-up, as the lock is).
+    bool const holdSought = hand && !raised && gClock - gRaisedAt <= kWindUpS;
+    UpdateSought(pawn, from, direction, false, ready->info->aim != pw::Aim::None && (raised || holdSought), locked != nullptr, holdSought);
+    bool const canLand = ready->info->aim == pw::Aim::Place || (gAnyPlace && ready->info->aim == pw::Aim::Target);
+    if (target == nullptr && gSought.pawn == nullptr && canLand && raised) {
         gPlace = Land(pawn, origin, direction, s.rangeM * upm);
     }
 
     // The push: an open left hand (no grip: a grenade's throw or a squad order's point isn't a cast), the arm raised.
     bool pushed = pushAsked;
+    if (gPushMarkedUntil > 0.0) {
+        if (locked == nullptr && gSought.pawn != nullptr && !gSought.seen.visible) {
+            pushed = true;
+            gPushMarkedUntil = 0.0;
+            log::Info("power wheel: push marked: the marker shows {} behind cover ({:.2f} s): pushed", NameOf(gSought.pawn), gClock - gSought.since);
+        } else if (gClock > gPushMarkedUntil) {
+            gPushMarkedUntil = 0.0;
+            log::Info("power wheel: push marked: no hostile behind cover shown in time (locked {}, sought {})", NameOf(locked),
+                NameOf(gSought.pawn));
+        }
+    }
     if (controllers.active && controllers.left.squeeze > 0.5f) {
         gGripAt = gClock;
     }
@@ -2199,21 +2382,16 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
         } else {
             bool ok = false;
             bool tried = true;
-            // The bolt leaves 6 cm ahead of the hand (the test hand with `aimhead`: held out low and left); its way to the target
-            // is planned from there (game/PowerArc: straight, or round cover), and a push with nothing locked seeks.
-            engine::UnrealVector from = Plus(origin, Scaled(direction, 0.06 * upm));
-            if (!hand) {
-                XrVector3f const offset = RotateXr(view.head.orientation, {-0.15f, -0.20f, -0.40f});
-                from = engine::ToWorld(*frame, XrVector3f{view.head.position.x + offset.x, view.head.position.y + offset.y,
-                                                          view.head.position.z + offset.z});
-            }
             std::optional<power_arc::Plan> way;
-            auto seek = [&](std::optional<float> behindM = std::nullopt) {
-                if (auto found = Seek(pawn, from, direction, false, behindM)) {
+            // Nothing locked: enemy first (research/86 section 10.11), whatever the power's kind: the hostile the marker shows,
+            // else what a search finds now.
+            auto seek = [&]() {
+                if (auto found = TakeSought(pawn, from, direction, false, std::format("the push of {}", ready->info->name))) {
                     target = found->seen.pawn;
-                    gTarget = target;
                     gTargetAt = found->seen.at;
                     way = found->way;
+                } else if (canLand && !gPlace && raised) {
+                    gPlace = Land(pawn, origin, direction, s.rangeM * upm);
                 }
             };
             auto plan = [&](ue3::Object* at, engine::UnrealVector const& to) {
@@ -2223,7 +2401,7 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
             };
             switch (ready->info->aim) {
             case pw::Aim::Target:
-                if (target == nullptr && !(gAnyPlace && gPlace)) {
+                if (target == nullptr) {
                     seek();
                 }
                 if (target != nullptr) {
@@ -2234,14 +2412,13 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
                     ok = Cast(controller, *ready, nullptr, gPlace);   // (tests: `mevr powerwheel anyplace on`)
                 } else {
                     tried = false;
-                    Refuse(link, std::format("{} needs a locked enemy", ready->info->name));
+                    Refuse(link, std::format("{} needs an enemy: none locked, and none within {:.0f} deg of the hand's ray that a way "
+                                             "reaches", ready->info->name, gSeekDeg));
                 }
                 break;
             case pw::Aim::Place:
                 if (target == nullptr) {
-                    // The ray met nothing: seek. It met the level: an enemy hidden behind that surface goes before it.
-                    seek(gPlace ? std::optional<float>(static_cast<float>(std::sqrt(Dot3(Minus(*gPlace, origin), Minus(*gPlace, origin))) / upm))
-                                : std::nullopt);
+                    seek();  // an enemy before the spot the ray meets
                 }
                 if (target != nullptr) {
                     plan(target, Plus(gTargetAt, {0.0, 0.0, kChestUnits}));
@@ -2251,7 +2428,8 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
                     ok = Cast(controller, *ready, nullptr, gPlace);
                 } else {
                     tried = false;
-                    Refuse(link, std::format("{}: no enemy locked and the hand's ray meets nothing in range", ready->info->name));
+                    Refuse(link, std::format("{}: no enemy locked or within {:.0f} deg of the hand's ray with a way to it, and the ray "
+                                             "meets nothing in range", ready->info->name, gSeekDeg));
                 }
                 break;
             case pw::Aim::None:
@@ -2380,22 +2558,10 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
         ConfirmGesture(link, ok, reason);
         LogGesture(selfStep.attempt, ready->label, gesture, ok ? "cast" : "refused: " + reason);
     }
-    gOmniAiming = UsesOmniTool(*ready) && (gSelfProgress > 0.0f || (ready->info->aim != pw::Aim::None && raised && (target != nullptr || gPlace)));
+    gOmniAiming = UsesOmniTool(*ready) &&
+                  (gSelfProgress > 0.0f || (ready->info->aim != pw::Aim::None && raised && (target != nullptr || gSought.pawn != nullptr || gPlace)));
 
-    // The marker: on the locked enemy, or where a place power would land.
-    if (target != nullptr || gPlace) {
-        marker.active = 1;
-        marker.ready = ready->enabled && ready->cooldown <= 0.0f ? 1 : 0;
-        marker.discipline = ready->info->discipline;
-        marker.casts = gCasts;
-        marker.onActor = target != nullptr ? 1 : 0;
-        marker.icon = ready->info->icon;
-        engine::UnrealVector const at = target != nullptr ? Plus(gTargetAt, {0.0, 0.0, kChestUnits}) : *gPlace;
-        marker.target = engine::ToTracking(*frame, at);
-        marker.sizeDeg = target != nullptr ? 6.0f : 4.0f;
-        marker.lockedFor = target != nullptr ? static_cast<float>(gClock - gLock.since) : 0.0f;
-        marker.cooldown = ready->cooldown;
-    }
+    FillMarker(marker, *ready, ready->info->discipline, locked, *frame);
     publish();
 }
 
@@ -2886,6 +3052,15 @@ std::string Console(std::string_view args) {
         return "power wheel: closing";
     }
     if (verb == "push") {
+        std::string word;
+        if (words >> word && word == "marked") {
+            // (tests: tools/power-arc-cover.ps1) A push on the first tick the marker shows a hostile behind cover with nothing locked,
+            // within the seconds given: what the marker showed is what the push takes.
+            double seconds = 2.0;
+            words >> seconds;
+            gPushMarkedUntil = gClock + std::clamp(seconds, 0.1, 30.0);
+            return std::format("power wheel: a push once the marker shows a hostile behind cover (within {:.1f} s)", seconds);
+        }
         gConsolePush = true;
         return "power wheel: a push on the next tick (casts the equipped power at the lock)";
     }
@@ -3025,6 +3200,9 @@ std::string Console(std::string_view args) {
     if (verb == "lock") {
         std::string out = std::format("power wheel: lock {}; target {}{}; place {}; last cast: {}", gLockWhy, NameOf(gTarget), gTarget != nullptr && gLock.automatic ? " (automatic)" : "",
             gPlace ? std::format("({:.0f}, {:.0f}, {:.0f})", gPlace->x, gPlace->y, gPlace->z) : std::string("none"), gLastCast);
+        out += std::format("\n  the marker shows {}; the push would seek {} (shown {}, taken {}; {} searches, {:.2f} ms each, {:.2f} at most)",
+            pw::Name(gPick), gSought.pawn != nullptr ? gSoughtLast : std::string("nothing"), gSoughtShows, gSoughtTaken, gSoughtSearches,
+            gSoughtSearches > 0 ? gSoughtMsSum / static_cast<double>(gSoughtSearches) : 0.0, gSoughtMsMax);
         out += std::format("\n  last scan: {} pawns, {} awake, {} near the ray or gaze and in range, {} hostile{}", gScanPawns, gScanAwake,
             gScanNear, gScanHostile, gScanNote);
         for (Seen const& seen : gSeen) {
@@ -3093,7 +3271,8 @@ std::string StatusJson() {
                        "\"hand\": [{}, {}], \"pose\": [{}, {}, {}], \"equipped\": {}, \"mappedPower\": {}, \"last\": {}, \"opened\": {}, "
                        "\"equips\": {}, \"cancels\": {}, \"picks\": {}, \"gesture\": {}, \"gestureTarget\": [{}, {}, {}], "
                        "\"lock\": {{\"why\": {}, \"target\": {}, \"automatic\": {}, \"seen\": {}, \"locks\": {}, "
-        "\"pushes\": {}, \"casts\": {}, \"refused\": {}, \"lastCast\": {}}}, \"castFreeze\": {{\"moments\": {}, \"freezes\": {}, "
+        "\"pushes\": {}, \"casts\": {}, \"refused\": {}, \"lastCast\": {}, \"pick\": {}, \"sought\": {}, \"soughtHidden\": {}, "
+        "\"soughtShows\": {}, \"soughtTaken\": {}, \"soughtSearches\": {}, \"soughtMsMax\": {}}}, \"castFreeze\": {{\"moments\": {}, \"freezes\": {}, "
         "\"last\": {}, \"power\": {}}}, \"biotics\": {}}}",
         gSettings.on ? "true" : "false", json::JsonString(gWhy), gMachine.open ? "true" : "false", gMachine.toggled ? "true" : "false",
         gMachine.serial, roster, gMachine.selected, json::JsonNumber(gView.hand.x), json::JsonNumber(gView.hand.y),
@@ -3102,7 +3281,9 @@ std::string StatusJson() {
         gPicks, json::JsonString(gEquipped.empty() ? "none" : pw::Name(pw::SelfGestureFor(gEquipped.c_str()))),
         json::JsonNumber(gSelfView.target.x), json::JsonNumber(gSelfView.target.y), json::JsonNumber(gSelfView.target.z),
         json::JsonString(gLockWhy), json::JsonString(NameOf(gTarget)), gTarget != nullptr && gLock.automatic ? "true" : "false", gSeen.size(), gLocks, gPushes, gCastCount, gRefused,
-        json::JsonString(gLastCast), gCastFreezeAt.size(), gCastFreezes, json::JsonNumber(gLastCastFreezeS),
+        json::JsonString(gLastCast), json::JsonString(pw::Name(gPick)), json::JsonString(NameOf(gSought.pawn)),
+        gSought.pawn != nullptr && !gSought.seen.visible ? "true" : "false", gSoughtShows, gSoughtTaken, gSoughtSearches,
+        json::JsonNumber(gSoughtMsMax), gCastFreezeAt.size(), gCastFreezes, json::JsonNumber(gLastCastFreezeS),
         json::JsonString(gCastFreezePower),
         std::format("{{\"on\": {}, \"equipped\": {}, \"focus\": {}, \"powers\": {}, \"casts\": [{}], \"refused\": [{}], "
                     "\"last\": {}}}",
@@ -3115,6 +3296,11 @@ void LogStats() {
     log::Info("power wheel: {}; opened {}, equipped {}, closed unequipped {}, picks {}; last equipped {}; lock {}: {} locks, {} pushes, "
               "{} casts, {} refused; last: {}", gWhy, gOpened, gEquips, gCancels, gPicks, gEquipped.empty() ? "none" : gEquipped, gLockWhy,
         gLocks, gPushes, gCastCount, gRefused, gLastCast);
+    if (gSoughtSearches > 0) {
+        log::Info("power wheel: enemy first: {} hostiles shown as the push's with nothing locked, {} taken by a cast; the marker's "
+                  "searches {} ({:.2f} ms each, {:.2f} at most); last: {}", gSoughtShows, gSoughtTaken, gSoughtSearches,
+            gSoughtMsSum / static_cast<double>(gSoughtSearches), gSoughtMsMax, gSoughtLast);
+    }
     if (gBioSettings.on) {
         log::Info("power wheel: biotics by gesture {}: {}; casts (lift push pull shield slam, fist lift push pull slam) {}, refused {}; "
                   "last: {}",
@@ -3141,6 +3327,10 @@ void Shutdown(Link const& link) {
     gFullRoster.clear();
     gPage = {};
     gRosterChanged = false;
+    gSought = {};
+    gNoWay.clear();
+    gTarget = nullptr;
+    gLock = {};
 }
 
 }  // namespace mevr::game::power_wheel

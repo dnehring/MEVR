@@ -89,6 +89,7 @@ bool gSquadLogged = false;
 std::uint8_t gLockCasts = 0;    // the casts counter last seen
 std::uint64_t gLockCastMs = 0;  // when it last went up
 bool gLockShown = false;        // the marker was up last frame (logs each showing's first)
+int gLockKind = -1;             // what it last showed: 0 a place, 1 a hostile in sight, 2 one behind cover (a change is logged)
 bool gLoggedLockSize = false;
 std::uint64_t gLockStartMs = 0;  // for its turning ring
 XrSession gSession = XR_NULL_HANDLE;
@@ -345,6 +346,7 @@ int LockLayer(Frame const& frame, XrCompositionLayerQuad const** out, int capaci
     draw::LockDrawView v;
     v.ready = lock.ready != 0;
     v.onActor = lock.onActor != 0;
+    v.hidden = lock.hidden != 0;
     v.lockedFor = lock.lockedFor;
     v.cooldown = lock.cooldown;
     v.sinceCast = gLockCastMs != 0 ? static_cast<float>(now - gLockCastMs) / 1000.0f : -1.0f;
@@ -363,14 +365,16 @@ int LockLayer(Frame const& frame, XrCompositionLayerQuad const** out, int capaci
     gLock.quad.pose = placed.pose;
     gLock.quad.size = {placed.width, placed.height};
     out[0] = &gLock.quad;
-    if (!gLockShown) {
+    int const kind = lock.onActor == 0 ? 0 : lock.hidden != 0 ? 2 : 1;
+    if (!gLockShown || kind != gLockKind) {
         gLockShown = true;
+        gLockKind = kind;
         float const dx = lock.target.x - frame.head.x;
         float const dy = lock.target.y - frame.head.y;
         float const dz = lock.target.z - frame.head.z;
         log::Info("power wheel: lock marker {} at ({:.2f}, {:.2f}, {:.2f}) m, {:.1f} m from the eyes, {:.2f} m across ({})",
-            lock.onActor != 0 ? "on a hostile" : "where the power would land", lock.target.x, lock.target.y, lock.target.z,
-            std::sqrt(dx * dx + dy * dy + dz * dz), placed.width, lock.ready != 0 ? "ready" : "not ready");
+            kind == 2 ? "on a hostile behind cover" : kind == 1 ? "on a hostile" : "where the power would land", lock.target.x,
+            lock.target.y, lock.target.z, std::sqrt(dx * dx + dy * dy + dz * dz), placed.width, lock.ready != 0 ? "ready" : "not ready");
     }
     return 1;
 }
