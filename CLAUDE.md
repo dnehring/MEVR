@@ -1148,7 +1148,9 @@ switching frameworks.
 - LE1 fingers ([research/43](research/43-fingers.md), `core/ik/Fingers`, `game/Fingers`; `[Hands] fingers`, `fingerCurlDeg` 70): first
   person with tracked controllers, each hand's index curls with its trigger and the other fingers with its grip (thumb x 0.35),
   applied in `engine/BonePose` after arm IK (`Request::fingers`, inside its one journalled SpaceBases write). Weapon drawn: the right
-  hand keeps the animation's grip but the index rests off the trigger (-0.5 curl) until squeezed; the left hand on the foregrip is
+  hand keeps the animation's grip but the index lies straight along the frame off the trigger (`Curl::straighten`: the
+animated bend taken out of each joint down to 6 degrees, never past straight; a fixed -0.5 curl bent it backward until
+2026-11-24) until touched or squeezed; the left hand on the foregrip is
   untouched. **Touch sensors** (research/43 "Touch sensors", 2026-11-04, `[Hands] fingerTouch`): Touch and Index controllers report
   a finger on the trigger and a thumb on the stick/buttons/thumb rest (`core/xr/Input`'s optional `trigger_touch`/`thumb_touch`
   actions, suggested with a fallback without them; `vr::controllers::Hand::triggerTouch[Known]`, `thumbTouch[Known]`, so host and mod

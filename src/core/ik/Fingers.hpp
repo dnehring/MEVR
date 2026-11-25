@@ -63,11 +63,16 @@ struct HandAxes {
 std::optional<HandAxes> MeasureAxes(std::span<Transform const> pose, HandBones const& bones);
 
 // How far each finger curls, -1..1: 1 is `fullCurlDegrees` at every joint toward the palm, negative extends
-// (an index finger lifted off a trigger). The thumb's turn is scaled by kThumbScale.
+// (an index finger pointing). The thumb's turn is scaled by kThumbScale.
+// `straighten` (0..1) first takes that much of the animated pose's own bend out of each joint, down to
+// kRelaxedBendDegrees and never past straight (a finger lifted off the gun's trigger lies along the frame, as a real one
+// does, whatever the grip animation curled it to; a fixed negative curl bent it backward, 2026-11-24).
 struct Curl {
     std::array<double, kFingerCount> finger{};
+    std::array<double, kFingerCount> straighten{};
 };
 inline constexpr double kThumbScale = 0.35;
+inline constexpr double kRelaxedBendDegrees = 6.0;
 
 // Turns each finger's joints by curl x degrees about their flexion axes (through each joint's own origin, so the
 // knuckle stays put), carrying every bone below each joint (chain or not), in parent-first order. Writes into
@@ -99,13 +104,12 @@ enum class Rule {
 //   Free: index = the trigger, or with the trigger's sensor kIndexPoint (lifted: pointing) easing to kIndexOnTrigger
 //         (resting on it) and from there to 1 with the pull; middle, ring, pinky = the grip; thumb = the grip, or with
 //         its sensor kThumbUp (lifted: an open hand, or a thumbs-up in a fist) easing to at least kThumbOnRest.
-//   Gun:  index = -kIndexOffTrigger (along the frame) easing to 0 (the animation's finger on the trigger) as the trigger
-//         is touched, or without a sensor as it is pulled; the others 0 (as animated).
+//   Gun:  index straightened (straighten 1: along the frame) easing to the animation's finger on the trigger
+//         (straighten 0) as the trigger is touched, or without a sensor as it is pulled; the others as animated.
 // A pressed trigger counts as touched (a pull of 0.05 is a full touch), whatever its sensor says.
 Curl FromController(Rule rule, Controller const& controller);
 inline constexpr double kIndexPoint = -0.15;
 inline constexpr double kIndexOnTrigger = 0.25;
-inline constexpr double kIndexOffTrigger = 0.5;
 inline constexpr double kThumbUp = -0.8;
 inline constexpr double kThumbOnRest = 0.5;
 

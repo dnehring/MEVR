@@ -12121,6 +12121,44 @@ void TestFingers() {
     CHECK(fg::Apply(off, parents, bones, *axes, lifted, 70.0) == 4);
     CHECK(tipOverPalm(off) < tipOverPalm(pose));
     CHECK(AngleBetween(off[5].rotation, Normalize(fg::AboutAxis(Rotate(hand.rotation, axes->axis[fg::kIndex]), -35.0) * pose[5].rotation)) < 1e-9);
+    // Straightened (the index lifted off the gun's trigger): the animated bend taken out of each joint down to the relaxed
+    // bend, never past straight (a fixed negative curl bent a gun grip's finger backward, 2026-11-24).
+    {
+        auto const fingerLine = [](std::vector<Transform> const& p) {
+            double segments = 0.0;
+            for (auto const [a, b] : {std::pair{5, 6}, std::pair{6, 7}, std::pair{7, 18}}) {
+                segments += Length(p[static_cast<std::size_t>(b)].translation - p[static_cast<std::size_t>(a)].translation);
+            }
+            return Length(p[18].translation - p[5].translation) / segments;  // 1: a straight finger
+        };
+        fg::Curl along;
+        along.straighten[fg::kIndex] = 1.0;
+        std::vector<Transform> straightened = pose;
+        CHECK(fg::Apply(straightened, parents, bones, *axes, along, 70.0) == 4);
+        CHECK(fingerLine(straightened) > fingerLine(pose) && fingerLine(straightened) > 0.99);
+        // Already straight: a second pass leaves it be (nothing over the relaxed bend to take out).
+        std::vector<Transform> again = straightened;
+        fg::Apply(again, parents, bones, *axes, along, 70.0);
+        for (std::size_t i = 0; i < again.size(); ++i) {
+            CHECK(NearT(again[i], straightened[i], 1e-9));
+        }
+        // From a fist it opens to the same straight finger, not back past it.
+        std::vector<Transform> fromFist = fist;
+        fg::Apply(fromFist, parents, bones, *axes, along, 70.0);
+        CHECK(fingerLine(fromFist) > 0.99);
+        CHECK(Dot(Rotate(Conjugate(hand.rotation), fromFist[18].translation - fromFist[5].translation), axes->palm) >
+              Dot(Rotate(Conjugate(hand.rotation), off[18].translation - off[5].translation), axes->palm));
+        // Half of it: in between.
+        fg::Curl half;
+        half.straighten[fg::kIndex] = 0.5;
+        std::vector<Transform> halfway = pose;
+        fg::Apply(halfway, parents, bones, *axes, half, 70.0);
+        CHECK(fingerLine(halfway) > fingerLine(pose) && fingerLine(halfway) < fingerLine(straightened));
+        // Only the index moved.
+        for (int bone : {2, 3, 4, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17}) {
+            CHECK(NearT(straightened[static_cast<std::size_t>(bone)], pose[static_cast<std::size_t>(bone)], 0.0));
+        }
+    }
     // The thumb closes toward the middle finger's first joint; a curl past 1 is clamped.
     CHECK(Length(fist[4].translation - fist[9].translation) < Length(pose[4].translation - pose[9].translation));
     fg::Curl over;
@@ -12195,9 +12233,10 @@ void TestFingers() {
         fg::Curl const c = curlOf(fg::Rule::Free, 0.3, 0.8, -1.0, -1.0);
         CHECK(sameCurl(c.finger[fg::kIndex], 0.3) && sameCurl(c.finger[fg::kMiddle], 0.8) && sameCurl(c.finger[fg::kRing], 0.8) &&
               sameCurl(c.finger[fg::kPinky], 0.8) && sameCurl(c.finger[fg::kThumb], 0.8));
-        CHECK(sameCurl(curlOf(fg::Rule::Gun, 0.0, 1.0, -1.0, -1.0).finger[fg::kIndex], -0.5));
-        CHECK(sameCurl(curlOf(fg::Rule::Gun, 0.5, 1.0, -1.0, -1.0).finger[fg::kIndex], -0.25));
-        CHECK(sameCurl(curlOf(fg::Rule::Gun, 1.0, 1.0, -1.0, -1.0).finger[fg::kIndex], 0.0));
+        CHECK(sameCurl(curlOf(fg::Rule::Gun, 0.0, 1.0, -1.0, -1.0).straighten[fg::kIndex], 1.0));
+        CHECK(sameCurl(curlOf(fg::Rule::Gun, 0.5, 1.0, -1.0, -1.0).straighten[fg::kIndex], 0.5));
+        CHECK(sameCurl(curlOf(fg::Rule::Gun, 1.0, 1.0, -1.0, -1.0).straighten[fg::kIndex], 0.0));
+        CHECK(curlOf(fg::Rule::Gun, 0.0, 1.0, -1.0, -1.0).finger[fg::kIndex] == 0.0);  // never bent past straight
         fg::Curl const gun = curlOf(fg::Rule::Gun, 0.2, 1.0, -1.0, -1.0);
         CHECK(gun.finger[fg::kThumb] == 0.0 && gun.finger[fg::kMiddle] == 0.0 && gun.finger[fg::kRing] == 0.0 && gun.finger[fg::kPinky] == 0.0);
     }
@@ -12223,10 +12262,10 @@ void TestFingers() {
         CHECK(sameCurl(thumbsUp.finger[fg::kIndex], 1.0) && sameCurl(thumbsUp.finger[fg::kPinky], 1.0) && thumbsUp.finger[fg::kThumb] < 0.0);
     }
     // On the gun with a sensor: along the frame until touched, then on the trigger as animated, whatever the pull.
-    CHECK(sameCurl(curlOf(fg::Rule::Gun, 0.0, 1.0, 0.0, 0.0).finger[fg::kIndex], -fg::kIndexOffTrigger));
-    CHECK(sameCurl(curlOf(fg::Rule::Gun, 0.0, 1.0, 1.0, 0.0).finger[fg::kIndex], 0.0));
-    CHECK(sameCurl(curlOf(fg::Rule::Gun, 0.0, 1.0, 0.5, 0.0).finger[fg::kIndex], -fg::kIndexOffTrigger / 2.0));
-    CHECK(sameCurl(curlOf(fg::Rule::Gun, 0.6, 1.0, 0.0, 0.0).finger[fg::kIndex], 0.0));  // pulled, the sensor late: on it
+    CHECK(sameCurl(curlOf(fg::Rule::Gun, 0.0, 1.0, 0.0, 0.0).straighten[fg::kIndex], 1.0));
+    CHECK(sameCurl(curlOf(fg::Rule::Gun, 0.0, 1.0, 1.0, 0.0).straighten[fg::kIndex], 0.0));
+    CHECK(sameCurl(curlOf(fg::Rule::Gun, 0.0, 1.0, 0.5, 0.0).straighten[fg::kIndex], 0.5));
+    CHECK(sameCurl(curlOf(fg::Rule::Gun, 0.6, 1.0, 0.0, 0.0).straighten[fg::kIndex], 0.0));  // pulled, the sensor late: on it
     CHECK(curlOf(fg::Rule::Gun, 0.0, 1.0, 0.0, 0.0).finger[fg::kThumb] == 0.0);    // the thumb keeps the animated grip
     // Out-of-range inputs are clamped.
     CHECK(sameCurl(curlOf(fg::Rule::Free, 2.0, -1.0, 3.0, 5.0).finger[fg::kIndex], 1.0));

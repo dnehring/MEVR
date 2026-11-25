@@ -256,18 +256,51 @@ int Apply(std::span<Transform> pose, std::span<int const> parents, HandBones con
     for (int f = 0; f < kFingerCount; ++f) {
         Chain const& chain = bones.fingers[static_cast<std::size_t>(f)];
         double const amount = curl.finger[static_cast<std::size_t>(f)];
-        if (chain.count < 1 || !axes.valid[static_cast<std::size_t>(f)] || !std::isfinite(amount) || amount == 0.0) {
+        double const straighten = curl.straighten[static_cast<std::size_t>(f)];
+        bool const doStraighten = std::isfinite(straighten) && straighten > 0.0;
+        if (chain.count < 1 || !axes.valid[static_cast<std::size_t>(f)] || !std::isfinite(amount) || (amount == 0.0 && !doStraighten)) {
             continue;
         }
         double const degrees = std::clamp(amount, -1.0, 1.0) * fullCurlDegrees * (f == kThumb ? kThumbScale : 1.0);
-        if (degrees == 0.0) {
-            continue;
-        }
         int const knuckle = chain.joints[0];
         if (knuckle < 0 || knuckle >= count) {
             continue;
         }
         Vec3 const axisInComponent = Normalize(Rotate(hand, axes.axis[static_cast<std::size_t>(f)]));
+        // Each joint's own bend toward the palm in the pose as given (degrees, about the flexion axis): the angle from the
+        // bone before it (the hand's line to the knuckle, for the knuckle) to the bone it starts (to the next joint, or to
+        // the last joint's first child). Turning a joint carries everything below, so these stay each joint's own.
+        std::array<double, kJointsPerFinger> bend{};
+        if (doStraighten) {
+            auto const at = [&](int bone) { return pose[static_cast<std::size_t>(bone)].translation; };
+            auto const signedAbout = [&](Vec3 from, Vec3 to) {
+                from = from - axisInComponent * Dot(from, axisInComponent);
+                to = to - axisInComponent * Dot(to, axisInComponent);
+                if (Length(from) < 1e-6 || Length(to) < 1e-6) {
+                    return 0.0;
+                }
+                return std::atan2(Dot(Cross(from, to), axisInComponent), Dot(from, to)) * 180.0 / std::numbers::pi;
+            };
+            for (int k = 0; k < chain.count; ++k) {
+                int const joint = chain.joints[static_cast<std::size_t>(k)];
+                if (joint < 0 || joint >= count) {
+                    break;
+                }
+                int next = k + 1 < chain.count ? chain.joints[static_cast<std::size_t>(k + 1)] : -1;
+                if (next < 0) {
+                    auto const child = std::find(parents.begin(), parents.end(), joint);
+                    next = child == parents.end() ? -1 : static_cast<int>(child - parents.begin());
+                }
+                if (next < 0 || next >= count) {
+                    break;
+                }
+                int const before = k == 0 ? bones.hand : chain.joints[static_cast<std::size_t>(k - 1)];
+                bend[static_cast<std::size_t>(k)] = signedAbout(at(joint) - at(before), at(next) - at(joint));
+            }
+        }
+        if (degrees == 0.0 && std::all_of(bend.begin(), bend.end(), [](double b) { return b <= kRelaxedBendDegrees; })) {
+            continue;
+        }
         // Everything under the knuckle, as local transforms, so turning a joint carries all of it.
         std::vector<int> const sub = Subtree(parents, knuckle);
         std::vector<int> const subParents = ParentsOf(parents, sub);
@@ -288,7 +321,10 @@ int Apply(std::span<Transform> pose, std::span<int const> parents, HandBones con
             // R' = R * Q(axis in R's frame) == Q(axis) * R.
             Vec3 const axisLocal = Rotate(Conjugate(pose[static_cast<std::size_t>(joint)].rotation), axisInComponent);
             Transform& local = locals[static_cast<std::size_t>(at - sub.begin())];
-            local.rotation = Normalize(local.rotation * AboutAxis(axisLocal, degrees));
+            double const unbend = doStraighten
+                ? std::clamp(straighten, 0.0, 1.0) * std::max(0.0, bend[static_cast<std::size_t>(k)] - kRelaxedBendDegrees)
+                : 0.0;
+            local.rotation = Normalize(local.rotation * AboutAxis(axisLocal, degrees - unbend));
         }
         if (ApplyRelative(pose, sub, subParents, locals)) {
             written += static_cast<int>(sub.size());
@@ -308,7 +344,7 @@ Curl FromController(Rule rule, Controller const& c) {
     if (rule == Rule::Gun) {
         // Without a sensor the pull itself brings the finger onto the trigger (research/43's first rule).
         double const on = triggerSensor ? onTrigger : trigger;
-        curl.finger[kIndex] = -kIndexOffTrigger * (1.0 - on);
+        curl.straighten[kIndex] = 1.0 - on;
         return curl;
     }
     curl.finger[kIndex] = triggerSensor ? lerp(kIndexPoint, lerp(kIndexOnTrigger, 1.0, trigger), onTrigger) : trigger;

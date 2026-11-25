@@ -287,14 +287,18 @@ std::string StatusJson() {
         for (double c : state.curl.finger) {
             curl += std::format("{}{}", curl.empty() ? "" : ", ", json::JsonNumber(c));
         }
+        std::string straighten;
+        for (double s : state.curl.straighten) {
+            straighten += std::format("{}{}", straighten.empty() ? "" : ", ", json::JsonNumber(s));
+        }
         fg::HandBones const& bones = gFound.bones[static_cast<std::size_t>(side)];
         std::optional<fg::HandAxes> const& axes = gFound.axes[static_cast<std::size_t>(side)];
         auto const weight = [](double w) { return w >= 0.0 ? json::JsonNumber(w) : std::string("null"); };
         hands += std::format("\"{}\": {{\"mode\": {}, \"why\": {}, \"trigger\": {}, \"grip\": {}, \"triggerTouch\": {}, "
-                             "\"thumbTouch\": {}, \"curl\": [{}], \"fingersFound\": {}, "
+                             "\"thumbTouch\": {}, \"curl\": [{}], \"straighten\": [{}], \"fingersFound\": {}, "
                              "\"axes\": {}, \"palmFromThumb\": {}, \"bonesWritten\": {}, \"skipped\": {}}}{}",
             kSideNames[side], json::JsonString(Name(state.mode)), json::JsonString(state.why), json::JsonNumber(state.trigger),
-            json::JsonNumber(state.squeeze), weight(state.triggerTouch), weight(state.thumbTouch), curl,
+            json::JsonNumber(state.squeeze), weight(state.triggerTouch), weight(state.thumbTouch), curl, straighten,
             bones.hand >= 0 ? bones.Found() : 0, axes ? "true" : "false",
             axes && axes->palmFromThumb ? "true" : "false", written ? written->bonesWritten[static_cast<std::size_t>(side)] : 0,
             written && written->skipped[static_cast<std::size_t>(side)] ? "true" : "false", side == kLeft ? ", " : "");
