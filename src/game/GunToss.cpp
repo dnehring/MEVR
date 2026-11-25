@@ -71,6 +71,8 @@ constexpr std::uint64_t kSwapWaitMs = 300;  // a catch by the other hand: the ho
 gt::Settings gSettings;
 std::optional<bool> gOverride;  // `mevr guntoss on|off`
 std::optional<double> gReturnOverride;  // `mevr guntoss returns <s>`: how long it lies before going back (tests)
+std::optional<double> gFreezeAt;        // `mevr guntoss freeze at <s>`: a flight held still from then on (tests)
+bool gFrozen = false;
 std::uint64_t gSettingsAtMs = 0;
 bool gTriedAppend = false;
 
@@ -441,6 +443,14 @@ void Update(Frame const& f) {
             to.grip = V(engine::ToWorld(f.tracking, hand.grip.position));
             to.gripDown = gGrip[static_cast<std::size_t>(h)];
         }
+        // `mevr guntoss freeze at <s>` (tests): the flight held still from that moment, for snapshots of it in the air.
+        if (gFreezeAt && gMachine.FlightSeconds() >= *gFreezeAt && gMachine.CurrentPhase() == gt::Phase::Flying) {
+            if (!gFrozen) {
+                gFrozen = true;
+                log::Info("gun toss: the flight held still {:.2f} s in (mevr guntoss freeze)", gMachine.FlightSeconds());
+            }
+            in.deltaSeconds = 0.0;
+        }
         ue3::Object* const pawn = f.pawn;
         gt::Step const step = gMachine.Update(in, [pawn](ik::Vec3 from, ik::Vec3 to) { return TraceWorld(pawn, from, to); }, gSettings);
         switch (step.event) {
@@ -479,7 +489,7 @@ void Update(Frame const& f) {
             ++gTotal.returns;
             gLastEvent = "back to its holster";
             log::Info("gun toss: the gun goes back to its holster ({}): the holsters put it away as for any let-go",
-                gMachine.FlightSeconds() > gSettings.maxFlightS ? "too long in the air" : "left lying");
+                !gMachine.Lying() ? "too long in the air" : "left lying, or you walked away from it");
             break;
         case gt::Event::Done:
             if (step.hand < 0) {
@@ -575,6 +585,23 @@ std::string Command(std::string const& args) {
         RefreshSettings();
         return std::format("gun toss: back to [GunToss] on ({})", gSettings.on ? "on" : "off");
     }
+    if (verb == "freeze") {
+        std::string what;
+        double at = 0.0;
+        words >> what >> at;
+        if (what == "at" && at >= 0.0) {
+            gFreezeAt = at;
+            gFrozen = false;
+            return std::format("gun toss: the next flight is held still {:.2f} s in (until mevr guntoss freeze off)", at);
+        }
+        gFreezeAt.reset();
+        gFrozen = false;
+        return "gun toss: flights run freely";
+    }
+    if (verb == "end") {
+        End("mevr guntoss end: the gun is back in the hand");
+        return "gun toss: ended (the gun is the hand's again)";
+    }
     if (verb == "returns") {
         std::string value;
         words >> value;
@@ -625,7 +652,8 @@ std::string Command(std::string const& args) {
         }
         return text;
     }
-    return "mevr guntoss [status | on | off | auto | throw <m/s forward> [spin deg/s] [m/s up] | drop]";
+    return "mevr guntoss [status | on | off | auto | throw <m/s forward> [spin deg/s] [m/s up] | drop | end | returns <s>|auto | "
+           "freeze at <s> | freeze off]";
 }
 
 std::string StatusJson() {

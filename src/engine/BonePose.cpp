@@ -1149,6 +1149,14 @@ void Write(Mesh* self, float deltaTime) {
     // The gun in the left hand: the gun where the right hand it hangs on would carry it (its bones' places relative to Shepard's
     // right hand are the animation's: the arm solve carried them rigidly).
     if (gunHand) {
+        // Out of reach (the arm at its stretch short of the goal: a gun picked up from the floor without crouching), the gun stays
+        // in the drawn left hand: moved by the gap between that wrist as solved and its goal (the solve keeps the hand's rotation).
+        if (haveGoal[0] && leftHand >= 0 && leftHand < count) {
+            ik::Vec3 const gap = pose[static_cast<std::size_t>(leftHand)].translation - goals[0].wrist;
+            if (std::isfinite(gap.x) && std::isfinite(gap.y) && std::isfinite(gap.z) && ik::Length(gap) > 0.01) {
+                gunHand->translation = gunHand->translation + gap;
+            }
+        }
         std::array<ik::Transform, kMaxGunBones> relative{};
         for (int k = 0; k < mirror.gunCount; ++k) {
             relative[static_cast<std::size_t>(k)] = ik::Relative(pose[mirror.gunBones[static_cast<std::size_t>(k)]], pose[rightHand]);

@@ -219,6 +219,38 @@ without controllers; the status gives the handle's place in tracking space (for 
 `rat@`/`lat@`). Logs `gun toss:`, `weapon: the gun is out of the hand`, `holsters: the gun is out of the hand (tossed): the
 holsters wait`; snapshot `"mod"."gunToss"` (phase, place, weight, counts).
 
-### 9.4 In the game
+### 9.4 In the game (ME1, fake headset, 2026-11-25)
 
-Not run yet.
+Sessions `%LOCALAPPDATA%\MEVR\sessions\2026-11-25_14-33-29-guntoss`, `..._14-39-53-guntoss2`, `..._14-43-56-guntoss3`,
+`..._14-49-16-guntoss4` (the players' build of the worktree commit 2625551f and its fixes; the Citadel save the game continues, the
+Lower Markets' locked door ahead; replayed hands from `make-walk-recording.py`: `--hands view` with the right grip held, then a
+recording that opens it; `mevr guntoss throw` gave each let-go its velocity, the fake headset's hands being still). No writer
+rejection; saves unchanged.
+
+1. **The flight.** `throw 0 540 2.5` (2.5 m/s up, flipping): `the gun leaves the right hand at 2.50 m/s ... turning 540
+   degrees a second`, both hands open and empty, the weapon's readings paused, the holsters waiting. Held still 0.25 s in
+   (`freeze at 0.25`): **the pistol in the air above the open right hand, turned about 135 degrees** (snapshot
+   `2026-11-25_14-42-17-747`). Let go on, it fell to the floor: `lies still after 1.20 s and 3 bounces`. The first run's flip at
+   720 degrees a second and the same throw was not caught: the wrist's turn times the lever to the centre of mass (15 units)
+   carried it 0.5 m sideways off the hand in its 0.5 s up and down, as the physics says.
+2. **The catch.** `throw 0 0 2.5` and a recording that opens the grip for 0.42 s and squeezes again: **`caught by the right
+   hand after 0.48 s`** (the arithmetic: back within 10 cm at 0.465 s), the pistol back in the fist with its panel and the
+   reticle (snapshot `2026-11-25_14-42-39-805`).
+3. **Lying on the floor.** `throw 1.2 0 1.0`: 1.56 m/s, landed 1.4 m ahead after 1.10 s and 3 bounces, **flat on its side**
+   (snapshot `2026-11-25_14-42-58-917`, looking down 45 degrees); `mevr guntoss` gave its handle in tracking space
+   (0.063, -1.765, -1.39).
+4. **Picked up by the right hand:** a replayed right hand there (`rat@...`) and a fresh squeeze: `picked up by the right hand
+   after 10.54 s`, the pistol in his hand reaching for the floor (`2026-11-25_14-46-29-152`).
+5. **Picked up by the left hand:** `lat@...` and `lgrip`: `gun hand: the left hand caught the tossed gun: it is the gun hand
+   now`; the holsters waited for the swap and went on with the grip held. The snapshot showed a gap of the step-2 hold, not of
+   the toss: with the controller on the floor and the replayed player standing, Shepard's left arm stopped at its stretch and the
+   mirrored gun was drawn at the controller (the goal), not in the drawn hand. Fixed in the writer: the mirrored gun moves by the
+   gap between the left wrist as solved and its goal (section 2's mirror; the right hand's gun always hangs on the drawn hand).
+   Checked in `..._14-49-16-guntoss4`: picked up by the left hand again, **the pistol in his stretched left hand**
+   (`2026-11-25_14-51-49-852`).
+6. **Back to its holster.** With `returnS` 4: lying 4 s, `the gun goes back to its holster (left lying ...)`, the holsters went
+   on with the grip open, `let go 0.20 s ago away from hipRight: the pistol goes back in its holster (TryHolster)`, `over (the
+   game put the gun away)`.
+
+Not run: a real throw's velocity estimate (the fake headset's hands don't move: every toss was `mevr guntoss throw`), the
+trigger kept from the game while it flies, haptics, a bounce off a wall, ME2 and ME3.

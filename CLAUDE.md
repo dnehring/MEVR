@@ -611,7 +611,9 @@ switching frameworks.
   frame the mesh is drawn in, blended out over 0.12 s at a catch); meanwhile both hands are empty, `weapon::SetOutOfHand` pauses
   the aim, sights and kick, the holsters skip their machine (`gun_toss::HoldsForHolsters`) and the gun hand's trigger is kept
   from the game (`gamepad::Options::rightTrigger`, `kFlagNoRightTrigger` bit 29: a host change). `mevr guntoss [status | on |
-  off | auto | throw <m/s> [spin] [up] | drop | returns <s>]`; logs `gun toss:`; snapshot `"mod"."gunToss"`.
+  off | auto | throw <m/s> [spin] [up] | drop | end | returns <s> | freeze at <s>]`; logs `gun toss:`; snapshot `"mod"."gunToss"`.
+  Seen on ME1's fake headset 2026-11-25 (research/89 section 9.4: a flip held in the air, a catch by the same hand, pick-ups by
+  either hand, back to its holster); a real throw's velocity, the haptics, ME2 and ME3 not yet.
 - LE1 body at the player's size ([research/58](research/58-body-scale.md), floor lock 2026-11-07; `core/ik/BodyScale`,
   `core/vr/FloorLock`, `plugin/FloorLock`, `game/BodyScale`): ordinary on-foot first person puts the common eye centre at
   `pawn.Location.z - CylinderComponent.CollisionHeight + unitsPerMeter * live STAGE/LOCAL_FLOOR eye height`, independent of

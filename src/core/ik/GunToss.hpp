@@ -135,6 +135,7 @@ public:
     bool OutOfHand() const { return phase_ != Phase::Held && phase_ != Phase::Caught; }
     bool Active() const { return phase_ != Phase::Held; }
     double FlightSeconds() const { return flight_; }
+    bool Lying() const { return lying_; }  // it came to rest (Resting, or Returning from where it lies)
     int Bounces() const { return bounces_; }
     int ThrownBy() const { return thrownBy_; }
 
