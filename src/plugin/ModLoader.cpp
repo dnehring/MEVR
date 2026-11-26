@@ -293,7 +293,15 @@ void HostSetHudPieces(vr::hud_pieces::Pieces const* pieces) {
     }
 }
 HostServices WithHudPieces(HostServices services) {
-    if (!renderer::Capabilities().hudPieces) {
+    // ME3 cuts no pieces out of its HUD yet (capability hudPieces false: SequelOverlays draws none), but its overlays read the
+    // same publication for the omni-tool's wrist tap, as ME1's and ME2's: Shepard's drawn arms (the target on his forearm, his
+    // fingertip) and whether a gun is out (plugin/MenusLe2; lane OMN1, research/57 section 10).
+#if defined(MEVR_WITH_HALCYON_LE3)
+    constexpr bool kForTheWristTap = true;
+#else
+    constexpr bool kForTheWristTap = false;
+#endif
+    if (!renderer::Capabilities().hudPieces && !kForTheWristTap) {
         return services;
     }
     services.hudPiecesSize = static_cast<std::uint32_t>(sizeof(vr::hud_pieces::Pieces));

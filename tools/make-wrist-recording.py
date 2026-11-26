@@ -29,6 +29,10 @@ index, which arm IK puts 11-20 cm from the controllers' points above. Two flags 
                  snapshot shows (A + T - P), and each tap sweeps 0.04 m on through it (so a short or long miss along the
                  approach still passes within the 0.04 m a tap needs). With --probe too: the probe holds beside the corrected
                  point (a second probe refines it).
+  --menu T,T    the left controller's menu button held 0.2 s at these times (the game's Start: its pause menu, the Mission
+                 Computer on ME3; replay with -Inputs). The owner opened the menu so in ME3 (2026-11-26, research/57 section 10).
+  --fov L,R,U,D  each eye's field in degrees (default -45,45,45,-45); the right eye mirrors L and R. With replay -Fovs the
+                 fake headset renders it: the owner's Quest over Virtual Desktop is -54,40,44,-55 (left eye).
 A weapon drawn refuses the tap ("a weapon is drawn (holster it first)"): holster first (ME2: `mevr omni holster` on the
 console). Without the flags the recording is the one this tool always wrote."""
 import json
@@ -98,6 +102,22 @@ def main():
             sys.exit("--body needs a snapshot's JSON")
         body = args[i + 1]
         del args[i:i + 2]
+    menus = []
+    if "--menu" in args:
+        i = args.index("--menu")
+        if i + 1 >= len(args):
+            sys.exit("--menu needs times")
+        menus = [float(x) for x in args[i + 1].split(",") if x.strip()]
+        del args[i:i + 2]
+    fov_deg = None
+    if "--fov" in args:
+        i = args.index("--fov")
+        if i + 1 >= len(args):
+            sys.exit("--fov needs L,R,U,D degrees")
+        fov_deg = [float(x) for x in args[i + 1].split(",")]
+        if len(fov_deg) != 4:
+            sys.exit("--fov needs four numbers: L,R,U,D degrees")
+        del args[i:i + 2]
     out = args[1]
     seconds = float(args[2]) if len(args) > 2 else 60.0
     tap_times = args[3] if len(args) > 3 else "4"
@@ -112,6 +132,10 @@ def main():
     hz = 90.0
     ipd = 0.064
     fov = (-0.785, 0.785, 0.785, -0.785)  # left, right, up, down (radians)
+    fov_right = fov
+    if fov_deg is not None:
+        fov = tuple(math.radians(v) for v in fov_deg)
+        fov_right = (-fov[1], -fov[0], fov[2], fov[3])  # the right eye mirrors the left's sides
     # The left hand: low at the side, then raised before the chest, the wrist's back up (a watch read).
     left_rest = (-0.22, eye_h - 0.60, -0.15)
     left_up = (-0.10, eye_h - 0.32, -0.34)
@@ -184,9 +208,10 @@ def main():
         right_aim = (*IDENTITY, *right)
         buttons = (1 << 4) | (1 << 5)  # gripValid, aimValid
         b_down = any(0.0 <= t - p < 0.2 for p in presses)  # the right controller's B (secondary), with replay -Inputs
+        menu_down = any(0.0 <= t - p < 0.2 for p in menus)  # the left controller's menu button (bit 3), with replay -Inputs
         frame = FRAME.pack(int(t * 1e9), 3,
-                           *eyes[0], *fov, *eyes[1], *fov,
-                           buttons, 0.0, 0.0, 0.0, 0.0, *left_grip, *left_aim,
+                           *eyes[0], *fov, *eyes[1], *fov_right,
+                           buttons | ((1 << 3) if menu_down else 0), 0.0, 0.0, 0.0, 0.0, *left_grip, *left_aim,
                            buttons | ((1 << 2) if b_down else 0), 0.0, 0.0, 0.0, 0.0, *right_grip, *right_aim)
         frames.append(frame)
     header = HEADER.pack(MAGIC, 1, HEADER.size, FRAME.size, 0, int(time.time() * 1000))
