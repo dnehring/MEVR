@@ -216,6 +216,12 @@ held, and A only on the stick. The game's own controls come back when you get ou
 `[Cockpit] enabled = 0` keeps the game's chase camera (the lever and stick then show as two flat markers at your knees);
 `[Mako] controls = 0` keeps the game's own controls.
 
+### In the Hammerhead (Mass Effect 2)
+
+The LE2 release includes the first-person cockpit for the Firewalker mission `BioD_N7DriveBy`. In **Controls → Hammerhead cockpit**, choose the cockpit or chase camera, power the forward display, and adjust driver eye height, grip radius, throttle travel and steering response. Recenter while seated. The two lower nose panes remain physical glass when the blue display powers down.
+
+Setup fits the cockpit to the original Firewalker mission. Repair reapplies it after a game-file verification. Uninstall restores the original mission and its DLC index entry. Other Hammerhead maps use their existing camera.
+
 ## Optional content: voice orders
 
 Ordering your squad by voice (hold the left grip at your left ear, speak, let go) needs a speech recognizer and its

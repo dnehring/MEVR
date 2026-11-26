@@ -13,6 +13,9 @@
 #include "engine/Engine.hpp"
 #include "engine/ClipPose.hpp"
 #include "engine/HairPose.hpp"
+#if defined(MEVR_GAME_LE2)
+#include "game/FirewalkerCrewPose.hpp"
+#endif
 #include "engine/Skeleton.hpp"
 #include "ue3/Runtime.hpp"
 
@@ -2097,9 +2100,12 @@ void UpdateSkelPoseHook(Mesh* self, float deltaTime, unsigned tickFaceFx, unsign
             PartPost(self);  // the vent's rack: one part of the held gun moved (research/45 section 6)
         }
         if (clip_pose::Wants(self)) {
-        clip_pose::AfterPose(self, deltaTime);  // a generated clip first: the hair then reacts to it
-    }
-    if (hair_pose::Wants(self)) {
+            clip_pose::AfterPose(self, deltaTime);  // a generated clip first: the hair then reacts to it
+        }
+#if defined(MEVR_GAME_LE2)
+        game::firewalker_crew::AfterPose(self);
+#endif
+        if (hair_pose::Wants(self)) {
             hair_pose::AfterPose(self, deltaTime);  // hair on simulated bone chains (docs/trilogy-hair-plan.md)
         }
         AfterUpdateSkelPose(self, deltaTime, caller);

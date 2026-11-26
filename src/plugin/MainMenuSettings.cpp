@@ -405,6 +405,17 @@ void Settings::Read(menu::Values& v) {
     flag("fingers", ini.Num("Hands", "fingers", 1.0f) != 0.0f);
     flag("vent", ini.Num("Vent", "enabled", 1.0f) != 0.0f);
     flag("mako_controls", ini.Num("Mako", "controls", 1.0f) != 0.0f);
+    flag("hh_cockpit", ini.Num("Experimental", "HammerheadFirstPerson", 1.f) != 0.f);
+    flag("hh_display", ini.Num("Experimental", "HammerheadOpticMode", 1.f) != 0.f);
+    flag("hh_hotas", ini.Num("Experimental", "HammerheadPhysicalHOTAS", 1.f) != 0.f);
+    v.numbers["hh_eye"] = std::clamp(ini.Num("Hammerhead", "eyeTrimM", 0.f), -.5f, .5f);
+    auto response = [&](char const* key, float fallback) {
+        return ini.Num("Hammerhead", key, ini.Num("Mako", key, fallback));
+    };
+    v.numbers["hh_grab"] = std::clamp(100.f * response("grabRadiusM", .10f), 2.f, 100.f);
+    v.numbers["hh_travel"] = std::clamp(100.f * response("throttleTravelM", .055f), 3.f, 60.f);
+    v.numbers["hh_tilt"] = std::clamp(response("stickTiltDeg", 20.f), 5.f, 60.f);
+    v.numbers["hh_dead"] = std::clamp(response("stickDeadZoneDeg", 4.f), 0.f, 30.f);
     flag("cockpit", ini.Num("Cockpit", "enabled", 1.0f) != 0.0f);
     // Hair and body physics (game/Hair re-reads [Hair] every second; its defaults: on, jiggle, clubJiggle 2, clubSize 1).
     flag("hair_physics", ini.Num("Hair", "on", 1.0f) != 0.0f);
@@ -1037,6 +1048,20 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         Put("Vent", "enabled", onOff("vent"), true);
     } else if (key == "mako_controls") {
         Put("Mako", "controls", onOff("mako_controls"), true);
+    } else if (key == "hh_cockpit") {
+        Put("Experimental", "HammerheadFirstPerson", onOff("hh_cockpit"), true);
+    } else if (key == "hh_display") {
+        Put("Experimental", "HammerheadOpticMode", onOff("hh_display"), true);
+    } else if (key == "hh_hotas") {
+        Put("Experimental", "HammerheadPhysicalHOTAS", onOff("hh_hotas"), true);
+    } else if (key == "hh_eye") {
+        Put("Hammerhead", "eyeTrimM", fixed(v.Number("hh_eye"), 2), final);
+    } else if (key == "hh_grab" || key == "hh_travel") {
+        bool const grab = key == "hh_grab";
+        Put("Hammerhead", grab ? "grabRadiusM" : "throttleTravelM", fixed(v.Number(grab ? "hh_grab" : "hh_travel") / 100.f, 3), final);
+    } else if (key == "hh_tilt" || key == "hh_dead") {
+        bool const tilt = key == "hh_tilt";
+        Put("Hammerhead", tilt ? "stickTiltDeg" : "stickDeadZoneDeg", fixed(v.Number(tilt ? "hh_tilt" : "hh_dead"), 0), final);
     } else if (key == "cockpit") {
         Put("Cockpit", "enabled", onOff("cockpit"), true);
     } else if (key == "hair_physics") {

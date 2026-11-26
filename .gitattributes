@@ -2,3 +2,4 @@
 # iteration (research/48). Clone with git-lfs installed, or these come down as pointer files.
 concept/assets/**/*.glb filter=lfs diff=lfs merge=lfs -text
 concept/assets/**/*.png filter=lfs diff=lfs merge=lfs -text
+assets/hammerhead/*.delta filter=lfs diff=lfs merge=lfs -text

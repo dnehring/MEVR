@@ -170,19 +170,24 @@ bool Consistent(File const& file) {
     return true;
 }
 
-std::optional<std::uint32_t> Find(File const& file, std::string_view name) {
+Entry const* FindEntry(File const& file, std::string_view name) {
     if (file.buckets.empty()) {
-        return std::nullopt;
+        return nullptr;
     }
     for (Entry const& e : file.buckets[BucketOf(file, name)]) {
         if (SameName(e.name, name)) {
-            return e.size;
+            return &e;
         }
     }
-    return std::nullopt;
+    return nullptr;
 }
 
-std::optional<std::uint32_t> Set(File& file, std::string_view name, std::uint32_t size) {
+std::optional<std::uint32_t> Find(File const& file, std::string_view name) {
+    auto const* entry = FindEntry(file, name);
+    return entry ? std::optional(entry->size) : std::nullopt;
+}
+
+std::optional<std::uint32_t> Set(File& file, std::string_view name, std::uint32_t size, std::optional<Digest> digest) {
     if (file.buckets.empty()) {
         return std::nullopt;
     }
@@ -190,11 +195,13 @@ std::optional<std::uint32_t> Set(File& file, std::string_view name, std::uint32_
     for (Entry& e : bucket) {
         if (SameName(e.name, name)) {
             std::uint32_t const before = e.size;
+            if (digest) e.sha1 = *digest;
             e.size = size;
             return before;
         }
     }
     Entry e;
+    if (digest) e.sha1 = *digest;
     e.size = size;
     e.name = std::string(name);
     bucket.push_back(std::move(e));

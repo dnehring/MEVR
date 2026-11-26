@@ -16,6 +16,7 @@
 #     payload\cockpit\*     the Mako's cockpit (research/47): BIOG_MEVR_Cockpit.pcc (-CockpitPackage, default the hull
 #                           packaging's build\cockpit-hull) and cockpit.txt (tools/cockpit/place.py --script); MEVR Setup
 #                           puts the package in CookedPCConsole with its PCConsoleTOC.bin entry. -NoCockpit leaves it out.
+#     payload\hammerhead\*  LE2 Firewalker mission and crew animation patches for MEVR Setup. -NoCockpit leaves these out.
 #     payload\voice\MEVR-Voice.dll  the voice orders' recognizer interface (research/54; statically linked with Moonshine
 #                           Voice's library, MIT: its licence goes in licenses\). MEVR Setup puts it in ASI\voice with the
 #                           mod; the runtime and models it needs are optional content the setup downloads (install/Voice,
@@ -443,6 +444,20 @@ if (-not $NoCockpit) {
     Invoke-Native { python (Join-Path $repo 'tools\cockpit\place.py') --script (Join-Path $cockpitDir 'cockpit.txt') }
     if ($LASTEXITCODE -ne 0) { throw 'place.py --script failed (it reads the hull manifest under concept/assets)' }
     Write-Output ("Cockpit: {0} ({1:N1} MB)" -f $CockpitPackage, ((Get-Item $CockpitPackage).Length / 1MB))
+}
+if (!$NoCockpit -and $Games -contains 'LE2') {
+    $hammerheadDir = New-Item -ItemType Directory -Force (Join-Path $payload 'hammerhead')
+    $hashes = @{
+        'Firewalker.delta' = 'CA70098807FA76FD0F564EFC35D170779EED67DB35D36E42C5F6586BF92CCB39'
+        'Terminal.delta' = '75B030022E0347467376FAFA66A27EC32137F281DA9898D7C298C04F6CED2C85'
+    }
+    foreach ($name in $hashes.Keys) {
+        $patch = Join-Path $repo "assets/hammerhead/$name"
+        if (!(Test-Path -LiteralPath $patch) -or (Get-FileHash -LiteralPath $patch).Hash -ne $hashes[$name]) {
+            Stop-Packaging "Missing reviewed Hammerhead asset $name. Run git lfs pull."
+        }
+        Copy-Item -LiteralPath $patch -Destination $hammerheadDir.FullName
+    }
 }
 $readme = Get-Content -Raw (Join-Path $repo 'docs\release-readme.md')
 $readme = $readme.Replace('<version>', $Version)

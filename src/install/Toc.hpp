@@ -21,10 +21,12 @@
 // The hash is Legendary Explorer's TOCCreator's (GPL-3.0, by way of tools/cockpit/package/Toc.cs): see NOTICE.md.
 namespace mevr::install::toc {
 
+using Digest = std::array<std::uint8_t, 20>;
+
 struct Entry {
     std::uint16_t flags = 0;
     std::uint32_t size = 0;
-    std::array<std::uint8_t, 20> sha1{};
+    Digest sha1{};
     std::string name;  // "BioGame\CookedPCConsole\X.pcc"
 };
 
@@ -40,10 +42,11 @@ std::string Serialize(File const& file);
 
 // Every entry in the bucket its name's hash gives: a TOC this code may edit.
 bool Consistent(File const& file);
+Entry const* FindEntry(File const& file, std::string_view name);
 // The size recorded for `name` (case-insensitive), if it's there.
 std::optional<std::uint32_t> Find(File const& file, std::string_view name);
 // `name` with `size`: its size changed, or a new entry in its hash's bucket (at the end). Returns the size it had before.
-std::optional<std::uint32_t> Set(File& file, std::string_view name, std::uint32_t size);
+std::optional<std::uint32_t> Set(File& file, std::string_view name, std::uint32_t size, std::optional<Digest> digest = {});
 // True if `name` was there.
 bool Remove(File& file, std::string_view name);
 

@@ -16,6 +16,7 @@
 
 #if defined(MEVR_WITH_HALCYON_LE2)
 #include "halcyon/le2/mevr_bridge.h"
+#include "plugin/FirewalkerHotas.hpp"
 #elif defined(MEVR_WITH_HALCYON_LE3)
 #include "halcyon/le3/mevr_bridge.h"
 #endif
@@ -452,6 +453,9 @@ void OnViewBuilt(bool worldView, bool headLook, bool headAim, int lookYawUU, int
     // view goes out from here, uncorrected, so the mod keeps its view.
     mevr::vr::floor::State floor;
     mevr::host::xr_host::Floor(&floor);
+#if defined(MEVR_WITH_HALCYON_LE2)
+    if (worldView) ME2VR::EngineProbe::SampleHammerheadSeatHeight(offsetUpUU, unitsPerMeter, floor.sessions, floor.recenters);
+#endif
     mevr::host::floor_lock::Queue(view, floor, floorWorld);
     std::uint64_t const now = GetTickCount64();
     if ((!worldView && sb::game::Get().invalidViewAtOnce) ||
@@ -533,13 +537,50 @@ DWORD MergeMotionControllers(DWORD index, XINPUT_STATE* state, DWORD result) noe
     if (index != 0 || state == nullptr) {
         return result;
     }
-    mevr::vr::controllers::State const controllers = mevr::vr::controllers::Latest();
+    mevr::vr::controllers::State controllers = mevr::vr::controllers::Latest();
     if (!controllers.active) {
         mevr::host::pad_merge::NoControllers();
     }
     std::lock_guard lock(sb::gPadMutex);
     int const mode = mevr::host::renderer::GameMode();
     bool const kept = sb::game::PadKeeps(mode);
+#if defined(MEVR_WITH_HALCYON_LE2)
+    static mevr::host::firewalker_hotas::Grips grips;
+    static std::uint64_t nextSettings{};
+    static bool hotasEnabled{};
+    static mevr::vr::mako_controls::Settings hotasSettings{};
+    const auto now = GetTickCount64();
+    mevr::vr::mako_controls::Seat modelSeat{};
+    bool haveModelSeat = false;
+    unsigned recenterCount{};
+    if (mode == 4 && controllers.active && !mevr::host::renderer::OwnMenuOpen() && !mevr::host::menus_le2::PadWanted()) {
+        if (now >= nextSettings) {
+            auto const& path = mevr::host::SettingsPath();
+            auto const file = mevr::vr::settings_file::Load(path).file;
+            hotasEnabled = mevr::ini::GetNumber(file, "Experimental", "HammerheadPhysicalHOTAS").value_or(1) != 0;
+            hotasSettings = mevr::host::firewalker_hotas::Response(file);
+            nextSettings = now + 1000;
+        }
+        ME2VR::EngineProbe::HammerheadBasis basis{};
+        if (hotasEnabled && ME2VR::EngineProbe::GetHammerheadBasis(basis)) {
+            const auto view = mevr::vr::host_view::Latest();
+            if (view.valid && view.unitsPerMeter > 0.f) {
+                modelSeat = mevr::host::firewalker_hotas::GripPositions(basis, view);
+                mevr::vr::floor::State floor;
+                mevr::host::xr_host::Floor(&floor);
+                recenterCount = floor.recenters;
+                haveModelSeat = true;
+            }
+        }
+    }
+    const auto hotas = grips.Sample(controllers, haveModelSeat ? &modelSeat : nullptr, recenterCount, now, hotasSettings);
+    const float anchors[] = {modelSeat.leverBase.x, modelSeat.leverBase.y, modelSeat.leverBase.z,
+                             modelSeat.stickBase.x, modelSeat.stickBase.y, modelSeat.stickBase.z};
+    ME2VR::EngineProbe::ReportHammerheadGrips(haveModelSeat, hotas.leverHeld, hotas.stickHeld,
+                                              hotas.throttle, hotas.steer, anchors);
+    if (hotas.leverHeld) (controllers.gunInLeft ? controllers.right : controllers.left).squeeze = 0;
+    if (hotas.stickHeld) (controllers.gunInLeft ? controllers.left : controllers.right).squeeze = 0;
+#endif
     if (!controllers.active && !kept && !mevr::host::menus_le2::PadWanted()) {  // our menu or the calibration has the pad (M4)
         return result;
     }
@@ -560,12 +601,19 @@ DWORD MergeMotionControllers(DWORD index, XINPUT_STATE* state, DWORD result) noe
     // The interrupts (M5.2, research/le2-cinema.md): in the conversation mode the triggers are the game's LT (Paragon) and
     // RT (Renegade), as on a pad; nothing of ours keeps them (pad_merge::ConversationTriggers).
     renderer.conversationTriggers = mevr::engine::adapter::IsConversationMode(mode);
+#if defined(MEVR_GAME_LE2)
+    renderer.vehicleControls = mode == 4;  // SFXGameModeVehicle owns LT boost, RT cannon and both sticks.
+#endif
     renderer.orbitalTriggers = sb::game::PadOrbitalTriggers(mode);
     if (controllers.active) {
         // The motion controllers with the mod's flags, merged over a real pad (plugin/PadMerge, LE1's mapping): the support
         // grip, the holsters' and the squad's grips, comfort's turn and walk. Both stick clicks are the chord (our menu,
         // MenusLe2's OnFrameBegun), kept from the game; R3 waits for L3 as L3 for R3 (the owner's L3 + R3 priority).
         pad = mevr::host::pad_merge::Merge(pad, controllers, renderer, GetTickCount64());
+#if defined(MEVR_WITH_HALCYON_LE2)
+        if (hotas.leverHeld) pad.sThumbLY = static_cast<SHORT>(std::lround(hotas.throttle * 32767.f));
+        if (hotas.stickHeld) pad.sThumbLX = static_cast<SHORT>(std::lround(hotas.steer * 32767.f));
+#endif
     }
     sb::game::PadMerged(mode, controllers.active, pad);
     // Neutral while our menu or the calibration has it; after, what was held then is kept from the game until let go.

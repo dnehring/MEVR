@@ -939,8 +939,8 @@ void DriveHeadLook(const XrView& centerView, XrView const* stereoViews = nullptr
     //   mode 0 OFF        = head does nothing in the vehicle.
     if (ME2VR::EngineProbe::IsInDrivableVehicle())
     {
-        ME2VR::EngineProbe::SkycarSeatPose seat{};
-        if (ME2VR::EngineProbe::GetSkycarSeatPose(seat))
+        ME2VR::EngineProbe::VehicleSeatPose seat{};
+        if (ME2VR::EngineProbe::GetVehicleSeatPose(seat))
         {
             // Cabin view uses the headset for looking and the original controls for driving.
             const float sensitivity = ME2VR::CalcViewHook::GetLookSensitivity();

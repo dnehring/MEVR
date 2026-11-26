@@ -127,6 +127,9 @@ inline bool IsAbsolutePath(std::string_view value) noexcept {
 //   6. a path: into that game's folder, by its key or by its value.
 // Everything else is shared: a change in any game's menu is a change in the three (the owner, 2026-11-18).
 inline char const* PerGame(std::string_view section, std::string_view key, std::string_view value = {}) {
+    if (Same(section, "Hammerhead") || (Same(section, "Experimental") && (Same(key, "HammerheadPhysicalHOTAS") || Same(key, "HammerheadFirstPerson") || Same(key, "HammerheadOpticMode")))) {
+        return "the ME2 Hammerhead cockpit and its driver calibration";
+    }
     if (Same(section, "Performance") || Same(section, "SystemSettings") || Same(section, "Upscale")) {
         return "a performance lever: each game's own, from its measurements";
     }

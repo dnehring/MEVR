@@ -704,6 +704,7 @@ Outcome Install(Layout const& layout, Payload const& payload, InstallOptions con
     if (spec.cockpit) {
         ok = ok && InstallCockpit(tx, payload);
     }
+    if (layout.game == GameId::LE2) ok = ok && InstallHammerhead(tx, payload);
     if (spec.voice) {
         ok = ok && InstallVoiceDll(tx, payload);
     }
@@ -1013,6 +1014,7 @@ Outcome Repair(Layout const& layout, Payload const& payload, std::function<void(
     if (spec.cockpit) {
         ok = InstallCockpit(tx, payload) && ok;
     }
+    if (layout.game == GameId::LE2) ok = InstallHammerhead(tx, payload) && ok;
     // The moving bodies' TOC entries after "verify files", or the bodies built again; never a reason for Repair to fail.
     if (spec.bodies) {
         std::size_t const errorsBefore = tx.Errors().size();

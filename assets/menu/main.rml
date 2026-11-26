@@ -260,6 +260,18 @@
 				<div class="note" data-if="!mako_bottom_available">Bottom requires the V2 cockpit package.</div></div>
 				<div class="seg"><button class="segb" data-class-on="mako_seat == 'top'" data-event-click="pick('mako_seat','top')">Top (V1)</button><button class="segb" data-if="mako_bottom_available" data-class-on="mako_seat == 'bottom'" data-event-click="pick('mako_seat','bottom')">Bottom (V2)</button></div></div>
 		</div>
+		<div class="group" data-if="le2 && !le3">
+			<div class="gtitle"><span>Hammerhead cockpit</span><div class="gline"/></div>
+            <div class="row"><div class="rl"><div class="rlab">Sit in the cockpit</div><div class="rdesc">Drive from Shepard’s seat in the fitted Firewalker mission.</div></div><button class="tog" data-class-on="hh_cockpit" data-event-click="toggle('hh_cockpit')"><div class="knob"/></button></div>
+            <div class="row"><div class="rl"><div class="rlab">Forward display</div><div class="rdesc">Power the blue display above the lower canopy panes.</div></div><button class="tog" data-class-on="hh_display" data-event-click="toggle('hh_display')"><div class="knob"/></button></div>
+			<div class="row"><div class="rl"><div class="rlab">Physical throttle and stick</div><div class="rdesc">Squeeze the left throttle to drive and the right stick to steer. Release either grip to use its thumbstick axis.</div></div><button class="tog" data-class-on="hh_hotas" data-event-click="toggle('hh_hotas')"><div class="knob"/></button></div>
+			<div class="hint">Sit comfortably and recenter to line up with Shepard’s eyes. Adjust eye height for a higher or lower driving position.</div>
+			<div class="srow"><div class="slab">Driver eye height</div><input type="range" min="-0.5" max="0.5" step="0.01" data-value="hh_eye"/><div class="sval">{{hh_eye_text}}</div></div>
+			<div class="srow"><div class="slab">Grab radius</div><input type="range" min="2" max="100" step="1" data-value="hh_grab"/><div class="sval">{{hh_grab_text}}</div></div>
+			<div class="srow"><div class="slab">Throttle travel</div><input type="range" min="3" max="60" step="0.5" data-value="hh_travel"/><div class="sval">{{hh_travel_text}}</div></div>
+			<div class="srow"><div class="slab">Steering tilt for full lock</div><input type="range" min="5" max="60" step="1" data-value="hh_tilt"/><div class="sval">{{hh_tilt_text}}</div></div>
+			<div class="srow"><div class="slab">Steering dead zone</div><input type="range" min="0" max="30" step="1" data-value="hh_dead"/><div class="sval">{{hh_dead_text}}</div></div>
+		</div>
 	</div>
 
 	<!-- ===================================================================================== Voice -->

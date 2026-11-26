@@ -643,8 +643,8 @@ void EnsureConvoFpOrigin(std::uintptr_t sv) noexcept
     // A build that disabled this in favour of the source write turned first-person conversations off
     // entirely (log: applied=0 skipped=0, the signature of this early return firing every frame).
     ME2VR::ConvoFp::EyePose pose{};
-    ME2VR::EngineProbe::SkycarSeatPose seat{};
-    const bool inSkycar = ME2VR::EngineProbe::GetSkycarSeatPose(seat);
+    ME2VR::EngineProbe::VehicleSeatPose seat{};
+    const bool inSkycar = ME2VR::EngineProbe::GetVehicleSeatPose(seat);
     if (inSkycar)
     {
         pose.x = seat.x; pose.y = seat.y; pose.z = seat.z; pose.baseYawDeg = seat.yawDeg;
@@ -1263,8 +1263,8 @@ void* __fastcall CalcViewDetour(void* lp, void* family, void* loc, void* rot, vo
     // Standing rule in this codebase: hook where the engine WRITES the value, not where it is
     // read. EnsureConvoFpOrigin still runs afterwards and simply finds nothing left to do (its deltas
     // go to zero), so it costs nothing and stays as a backstop if a path ever bypasses this.
-    ME2VR::EngineProbe::SkycarSeatPose skycarSeat{};
-    if (isP1 && loc != nullptr && rot != nullptr && ME2VR::EngineProbe::GetSkycarSeatPose(skycarSeat))
+    ME2VR::EngineProbe::VehicleSeatPose skycarSeat{};
+    if (isP1 && loc != nullptr && rot != nullptr && ME2VR::EngineProbe::GetVehicleSeatPose(skycarSeat))
     {
         ConvoFpWriteSourcePose(loc, rot, skycarSeat.x, skycarSeat.y, skycarSeat.z, skycarSeat.yawDeg, 0.0f);
     }

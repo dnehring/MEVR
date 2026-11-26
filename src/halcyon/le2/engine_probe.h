@@ -65,9 +65,17 @@ void GetAimSeedRem(int* yawUU, int* pitchUU) noexcept;
 // aim on stick), 2=camera-aim (head drives DriverViewYaw/Pitch = the chase camera).
 bool DriveVehicleAim(float headYawDeg, float headPitchDeg) noexcept;   // mode 2 write; true if it wrote
 bool IsInDrivableVehicle() noexcept;                                   // true while driving a vehicle
-struct SkycarSeatPose { float x, y, z, yawDeg; };
+struct VehicleSeatPose { float x, y, z, yawDeg; };
 void SetSkycarFirstPersonEnabled(bool enabled) noexcept;
-bool GetSkycarSeatPose(SkycarSeatPose& pose) noexcept;
+void UpdateHammerheadCockpit(bool enabled, int opticMode) noexcept;  // game thread, 0=open 1=film 2=opaque control
+bool GetVehicleSeatPose(VehicleSeatPose& pose) noexcept;
+// Eye attachment's three world-space axes (including component scale), sampled on the game thread.
+struct HammerheadBasis { float axes[3][3]; float eyeShiftWorldZ{}; };
+void SetHammerheadEyeTrim(float metres) noexcept;
+void SampleHammerheadSeatHeight(float upUU, float unitsPerMetre, unsigned sessions, unsigned recenters) noexcept;
+bool GetHammerheadBasis(HammerheadBasis &basis) noexcept;
+void ReportHammerheadGrips(bool active, bool lever, bool stick, float throttle, float steer,
+                          const float positions[6]) noexcept;
 int  GetVehicleHeadMode() noexcept;
 void SetVehicleHeadMode(int m) noexcept;
 // [VEHDIAG] pure-read: log ControlRotation vs DriverViewYaw/Pitch while driving (find the fire source).

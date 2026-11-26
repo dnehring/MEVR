@@ -68,6 +68,18 @@ std::string Hex(unsigned char const* bytes, std::size_t n) {
     return out;
 }
 
+std::optional<toc::Digest> ParseDigest(std::string_view hex) {
+    toc::Digest digest{};
+    if (hex.size() != digest.size() * 2) return {};
+    constexpr std::string_view digits = "0123456789abcdef";
+    for (std::size_t i = 0; i < digest.size(); ++i) {
+        auto high = digits.find(hex[2*i]), low = digits.find(hex[2*i+1]);
+        if (high == digits.npos || low == digits.npos) return {};
+        digest[i] = static_cast<std::uint8_t>(high * 16 + low);
+    }
+    return digest;
+}
+
 // SHA-256 over a stream of chunks (Windows CNG).
 class Hasher {
 public:
@@ -303,6 +315,8 @@ json::Value Manifest::ToJson() const {
                 if (t.before) {
                     te["before"] = static_cast<double>(*t.before);
                 }
+                if (t.beforeDigest) te["beforeSha1"] = Hex(t.beforeDigest->data(), t.beforeDigest->size());
+                if (t.afterDigest) te["afterSha1"] = Hex(t.afterDigest->data(), t.afterDigest->size());
                 te["after"] = static_cast<double>(t.after);
                 toc.Push(std::move(te));
             }
@@ -380,6 +394,9 @@ std::optional<Manifest> Manifest::FromJson(json::Value const& v) {
             if (te.Get("before").GetKind() == json::Value::Kind::Number) {
                 t.before = static_cast<std::uint32_t>(te.Number("before", 0));
             }
+            t.beforeDigest = ParseDigest(te.String("beforeSha1"));
+            t.afterDigest = ParseDigest(te.String("afterSha1"));
+            if ((te.Get("beforeSha1").IsString() && !t.beforeDigest) || (te.Get("afterSha1").IsString() && !t.afterDigest)) return {};
             t.after = static_cast<std::uint32_t>(te.Number("after", 0));
             if (!t.name.empty()) {
                 f.toc.push_back(std::move(t));
@@ -777,7 +794,7 @@ bool Transaction::EditIni(std::string_view relative, std::function<std::string(s
     return Save();
 }
 
-bool Transaction::SetTocEntry(std::string_view relative, std::string_view name, std::uint32_t size) {
+bool Transaction::SetTocEntry(std::string_view relative, std::string_view name, std::uint32_t size, std::optional<toc::Digest> digest) {
     fs::path const target = layout_.Full(relative);
     auto const bytes = ReadFile(target);
     auto file = bytes ? toc::Parse(*bytes) : std::nullopt;
@@ -789,8 +806,10 @@ bool Transaction::SetTocEntry(std::string_view relative, std::string_view name, 
         Fail(std::string(relative) + " isn't laid out as this setup expects: left as it is (the cockpit won't load)");
         return false;
     }
-    std::optional<std::uint32_t> const before = toc::Set(*file, name, size);
-    if (before && *before == size) {
+    auto const* prior = toc::FindEntry(*file, name);
+    auto const beforeDigest = prior && digest ? std::optional(prior->sha1) : std::nullopt;
+    auto const before = toc::Set(*file, name, size, digest);
+    if (before && *before == size && (!digest || beforeDigest == digest)) {
         Note(std::string(name) + " is already in " + std::string(relative));
     } else if (!WriteFileAtomic(target, toc::Serialize(*file))) {
         Fail("couldn't write " + std::string(relative) + WriteFailureHint(target));
@@ -808,8 +827,10 @@ bool Transaction::SetTocEntry(std::string_view relative, std::string_view name, 
     }
     auto const it = std::find_if(entry->toc.begin(), entry->toc.end(), [&](TocEdit const& t) { return t.name == name; });
     if (it == entry->toc.end()) {
-        entry->toc.push_back(TocEdit{std::string(name), before, size});  // the first `before` is the game's own
+        entry->toc.push_back(TocEdit{std::string(name), before, size, beforeDigest, digest});  // the first `before` is the game's own
     } else {
+        if (digest && !it->afterDigest) it->beforeDigest = beforeDigest;
+        it->afterDigest = digest;
         it->after = size;
     }
     return Save();
@@ -828,7 +849,10 @@ bool Transaction::RemoveTocEntry(std::string_view relative, std::string_view nam
     auto const bytes = ReadFile(target);
     auto file = bytes ? toc::Parse(*bytes) : std::nullopt;
     if (file) {
-        bool const changed = it->before ? toc::Set(*file, it->name, *it->before) != it->before : toc::Remove(*file, it->name);
+        auto const* current = toc::FindEntry(*file, it->name);
+        bool const digestChanged = current && it->beforeDigest && current->sha1 != *it->beforeDigest;
+        bool const changed = it->before ? (toc::Set(*file, it->name, *it->before, it->beforeDigest) != it->before || digestChanged)
+                                        : toc::Remove(*file, it->name);
         if (changed && !WriteFileAtomic(target, toc::Serialize(*file))) {
             Fail("couldn't take " + it->name + " out of " + std::string(relative) + WriteFailureHint(target));
             return false;
@@ -1061,7 +1085,7 @@ bool Transaction::Uninstall(bool keepUserData) {
             } else {
                 for (TocEdit const& t : f.toc) {
                     if (t.before) {
-                        toc::Set(*file, t.name, *t.before);
+                        toc::Set(*file, t.name, *t.before, t.beforeDigest);
                     } else {
                         toc::Remove(*file, t.name);
                     }
@@ -1126,7 +1150,8 @@ std::vector<std::string> Transaction::Verify() const {
             auto const bytes = ReadFile(target);
             auto const file = bytes ? toc::Parse(*bytes) : std::nullopt;
             for (TocEdit const& t : f.toc) {
-                if (!file || toc::Find(*file, t.name) != std::optional<std::uint32_t>(t.after)) {
+                auto const* current = file ? toc::FindEntry(*file, t.name) : nullptr;
+                if (!current || current->size != t.after || (t.afterDigest && current->sha1 != *t.afterDigest)) {
                     bad.push_back(f.path);
                     break;
                 }

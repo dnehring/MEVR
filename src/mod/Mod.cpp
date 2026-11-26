@@ -84,6 +84,7 @@
 #include "game/Le3GalaxyRetention.hpp"
 #include "game/Le3GalaxyCapture.hpp"
 #if defined(MEVR_GAME_LE2)
+#include "game/FirewalkerCrewPose.hpp"
 #include "game/Le2GalaxyCapture.hpp"
 #endif
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
@@ -2041,6 +2042,9 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         }
         game::hair::Tick(deltaSeconds);
         game::anim_driver::Tick(deltaSeconds);
+#if defined(MEVR_GAME_LE2)
+        if(game::firewalker_crew::Tick()) EnsureBonePoseHook();
+#endif
         // The power wheel at the left hand (research/55) before the squad's: a pinch that equips a power is never a squad pull.
         game::power_wheel::Tick(deltaSeconds, PowerWheelLink());
         game::squad_weapons::Tick(deltaSeconds, SquadLink());
@@ -2406,6 +2410,9 @@ MEVR_MOD_API void MevrModShutdown() {
     game::hand_contact::Shutdown();
     game::gun_hand::Shutdown({GunHandPublisher(gHost)});
     game::anim_driver::Shutdown();
+#if defined(MEVR_GAME_LE2)
+    game::firewalker_crew::Shutdown();
+#endif
     game::hair::Shutdown();
     if (gHost != nullptr && MEVR_HOST_HAS(setVignette) && gHost->setVignette != nullptr) {
         gHost->setVignette(0.0f);  // no vignette without the mod (the host also forgets on unload)

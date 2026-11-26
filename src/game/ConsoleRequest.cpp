@@ -27,6 +27,7 @@
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
 #include "engine/Engine.hpp"
+#include "engine/Skeleton.hpp"
 #include "ue3/Handles.hpp"
 #include "ue3/Memory.hpp"
 #include "game/CallTrace.hpp"
@@ -2371,6 +2372,150 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
 
 #if defined(MEVR_GAME_LE2)
 
+// Read-only Firewalker validation. Resolve the streamed mission class afresh:
+// a same-map load can replace every instance and its class.
+std::string HammerheadCrewReport(ue3::Object* pc) {
+    auto& r = ue3::runtime::Get();
+    constexpr char seatPath[] = "BioD_N7DriveBy.HH50CrewSeat";
+    auto* seatClass = r.FindClass(seatPath);
+    auto ref = [](char const* path, char const* field, ue3::Object* object) {
+        ue3::FieldRef f{path, field, ue3::kEveryGame};
+        return f.Read<ue3::Object*>(object).value_or(nullptr);
+    };
+    auto flag = [](char const* path, char const* field, ue3::Object* object) {
+        ue3::FieldRef f{path, field, ue3::kEveryGame};
+        return f.ReadBool(object).value_or(false);
+    };
+    auto full = [&](ue3::Object* object) { return object && r.IsAlive(object) ? r.FullName(object) : std::string("None"); };
+    auto* world = ref("Engine.Actor", "WorldInfo", pc);
+    auto* squad = ref("SFXGame.BioWorldInfo", "m_playerSquad", world);
+    ue3::FieldRef members{"SFXGame.BioBaseSquad", "Members", ue3::kEveryGame};
+    auto party = squad ? members.ElementsOf(squad) : std::nullopt;
+    std::string text = std::format("hhcrew: class {}; controller pawn {}; squad {}; roster size {}",
+        seatClass ? "loaded" : "missing", full(player::Pawn(pc)), full(squad), party ? party->count : 0);
+    auto* henchClass = r.FindClass("SFXGame.SFXPawn_Henchman");
+    auto* selectClass = r.FindClass("SFXGame.BioSFHandler_PartySelection");
+    auto* loadoutClass = r.FindClass("SFXGame.SFXSeqAct_ChooseLoadoutBase");
+    ue3::Object* plot = nullptr;
+    if (auto* get = r.FindFunction("SFXGame.BioWorldInfo.GetGlobalVariables")) {
+        ue3::Params read(r,get);
+        if (ue3::runtime::Call(world,get,read)) plot=read.Return<ue3::Object*>().value_or(nullptr);
+    }
+    for (int i = 0, n = r.ObjectCount(); i < n; ++i) {
+        auto* o = r.ObjectAt(i);
+        if (!o || !r.IsAlive(o)) continue;
+        bool seat = seatClass && r.IsA(o, seatClass);
+        bool hench = henchClass && r.IsA(o, henchClass);
+        if (loadoutClass && r.IsA(o,loadoutClass) && r.PathName(o).starts_with("BioP_N7DriveBy.TheWorld.PersistentLevel.")) {
+            ue3::FieldRef participants{"SFXGame.SFXSeqAct_ChooseLoadoutBase","AvailableHenchmen",ue3::kEveryGame};
+            auto rows=participants.ElementsOf(o,32);
+            text += "\nloadout "+r.PathName(o)+" selected=";
+            if (rows && rows->stride==sizeof(ue3::Name)) for(int k=0;k<rows->count;++k)
+                text += ue3::runtime::NameText(*static_cast<ue3::Name*>(rows->At(k)))+",";
+        }
+        if (selectClass && r.IsA(o,selectClass)) {
+            ue3::FieldRef table{"SFXGame.BioSFHandler_PartySelection","lstMemberInfo",ue3::kEveryGame};
+            ue3::FieldRef tag{table,"Tag"}, inParty{table,"InPartyLabel"};
+            ue3::FieldRef slotA{"SFXGame.BioSFHandler_PartySelection","m_nPartyMember1",ue3::kEveryGame};
+            ue3::FieldRef slotB{"SFXGame.BioSFHandler_PartySelection","m_nPartyMember2",ue3::kEveryGame};
+            auto rows = table.ElementsOf(o,32);
+            text += std::format("\nselector {} members={} indices={}/{} selected-by-plot=",r.PathName(o),rows?rows->count:0,slotA.Read<int>(o).value_or(-99),slotB.Read<int>(o).value_or(-99));
+            auto* test=r.FindFunction("SFXGame.BioGlobalVariableTable.GetBoolByName");
+            if (plot && test && rows) for (int j=0;j<rows->count;++j) {
+                auto label = inParty.Read<ue3::Name>(rows->At(j));
+                ue3::Params parms(r,test);
+                if (label && parms.Set("nmLabel",*label) && ue3::runtime::Call(plot,test,parms) && parms.ReturnBool().value_or(false))
+                    text += ue3::runtime::NameText(tag.Read<ue3::Name>(rows->At(j)).value_or(ue3::Name{}))+",";
+            }
+        }
+        if (!seat && !hench) continue;
+        auto path = r.FullName(o);
+        if (path.find("PersistentLevel.") == std::string::npos) continue;
+        if (hench) {
+            text += "\nhench " + path;
+            continue;
+        }
+        auto* cabin = ref(seatPath,"Cabin",o);
+        auto* body = ref(seatPath,"BodyView",o);
+        auto* menu = ref(seatPath,"Terminal",o);
+        text+="\nmenu asset="+full(ref("Engine.StaticMeshComponent","StaticMesh",menu));
+        ue3::FieldRef materials{"Engine.MeshComponent","Materials",ue3::kEveryGame};
+        if(auto list=materials.ElementsOf(menu,16);list && list->stride==sizeof(void*))for(int sub=0;sub<list->count;++sub)text+=" material="+full(*static_cast<ue3::Object**>(list->At(sub)));
+        auto* set=ref(seatPath,"ComputerAnimations",o);
+        auto* clip=ref(seatPath,"ComputerClip",o);
+        auto* node=ref("Engine.SkeletalMeshComponent","Animations",body);
+        ue3::FieldRef stage{seatPath,"AnimationStage",ue3::kEveryGame};
+        text+=std::format("\nanimation stage={} set={} clip={} node={} nodeMesh={} nodeClip={}",stage.Read<int>(o).value_or(-1),full(set),full(clip),full(node),full(ref("Engine.AnimObject","SkelComponent",node)),full(ref("Engine.AnimNodeSequence","AnimSeq",node)));
+        auto described=[&](char const* path,char const* field,ue3::Object* owner){
+            ue3::FieldRef f{path,field,ue3::kEveryGame}; auto rows=f.ElementsOf(owner,512);
+            struct Header{void* data;int size;int capacity;};auto header=f.Read<Header>(owner);
+            text+=std::format(" {}=({}/{}, {} data)",field,header?header->size:-1,header?header->capacity:-1,header&&header->data?"has":"no");
+            if(rows && rows->stride==sizeof(void*))for(int j=0;j<rows->count && j<8;++j)text+=" ["+full(*static_cast<ue3::Object**>(rows->At(j)))+"]";
+        };
+        described("Engine.SkeletalMeshComponent","AnimSets",body);described("Engine.AnimSet","Sequences",set);
+        ue3::FieldRef phase{seatPath,"AnimationTime",ue3::kEveryGame};
+        ue3::FieldRef samples{seatPath,"AnimationSamples",ue3::kEveryGame};
+        ue3::FieldRef selected{seatPath,"SelectedTag",ue3::kEveryGame};
+        ue3::FieldRef outfit{seatPath,"SelectedOutfit",ue3::kEveryGame};
+        ue3::FieldRef looks{seatPath,"Looks",ue3::kEveryGame};
+        auto catalog = looks.ElementsOf(o);
+        ue3::FieldRef timers{"Engine.Actor","Timers",ue3::kEveryGame};
+        auto timerRows=timers.ElementsOf(o,16);
+        text += std::format("\nseat timers={}",timerRows?timerRows->count:0);
+        if (timerRows) for (int k=0;k<timerRows->count;++k) {
+            ue3::FieldRef fn{timers,"FuncName"}, rate{timers,"Rate"}, count{timers,"Count"};
+            text += std::format(" {}={:.3f}/{:.3f}",ue3::runtime::NameText(fn.Read<ue3::Name>(timerRows->At(k)).value_or(ue3::Name{})),count.Read<float>(timerRows->At(k)).value_or(-1.f),rate.Read<float>(timerRows->At(k)).value_or(-1.f));
+        }
+        text += std::format("\n{} hammer={} cabin={} cabinHidden={} occupant={} mounted={} showing={} body={} skel={} hidden={} menu={} menuHidden={} phase={:.3f} samples={}",
+            path,full(ref(seatPath,"Hammerhead",o)),full(cabin),flag("Engine.PrimitiveComponent","HiddenGame",cabin),
+            full(ref(seatPath,"Occupant",o)), flag(seatPath,"Mounted",o),flag(seatPath,"Showing",o),
+            full(body),full(ref("Engine.SkeletalMeshComponent","SkeletalMesh",body)),flag("Engine.PrimitiveComponent","HiddenGame",body),
+            full(menu),flag("Engine.PrimitiveComponent","HiddenGame",menu),phase.Read<float>(o).value_or(-1.f),samples.Read<int>(o).value_or(-1));
+        text += std::format(" selected={} outfit={} appearances={} source={}",
+            ue3::runtime::NameText(selected.Read<ue3::Name>(o).value_or(ue3::Name{})),outfit.Read<int>(o).value_or(-1),
+            catalog ? catalog->count : 0,full(ref(seatPath,"TemplatePawn",o)));
+        for (char const* field : {"LeftBootWorld","RightBootWorld","LeftToeWorld","RightToeWorld"}) {
+            ue3::FieldRef joint{seatPath,field,ue3::kEveryGame};
+            if (auto at=joint.Read<ue3::Vector>(o))
+                text += std::format(" {}=({:.1f},{:.1f},{:.1f})",field,at->x,at->y,at->z);
+        }
+        if (flag(seatPath,"Showing",o) && body) {
+            auto actorSpace=cabin?ik::InverseAffine(engine::skeleton::LocalToWorld(cabin)):std::nullopt;
+            auto rig=engine::skeleton::ReadRefSkeleton(body);
+            if(actorSpace){auto model=engine::skeleton::LocalToWorld(body);auto point=ik::TransformPoint(*actorSpace,ik::TransformPoint(model,{}));
+                text+=std::format(" bodyRootCabin=({:.2f},{:.2f},{:.2f})",point.x,point.y,point.z);
+                for(auto axis:{ik::Vec3{1,0,0},ik::Vec3{0,1,0},ik::Vec3{0,0,1}}){auto v=ik::TransformDirection(*actorSpace,ik::TransformDirection(model,axis));text+=std::format(" axis=({:.2f},{:.2f},{:.2f})",v.x,v.y,v.z);}
+            }
+            if (actorSpace && rig) for (std::string const key : {"Pelvis","LeftAnkle","RightAnkle","LeftToe","RightToe","RightWrist","RightFinger21"}) {
+                auto index=std::find(rig->names.begin(),rig->names.end(),key);
+                if (index==rig->names.end()) continue;
+                auto w=engine::skeleton::BoneLocation(body,static_cast<int>(index-rig->names.begin()),engine::skeleton::Space::World);
+                if (w) {
+                    auto local=ik::TransformPoint(*actorSpace,{w->x,w->y,w->z});
+                    text += std::format(" {}Cabin=({:.2f},{:.2f},{:.2f})",key,local.x,local.y,local.z);
+                }
+            }
+        }
+    }
+    return text;
+}
+
+std::string SetHammerheadCrewMenu(bool enabled){
+    constexpr char path[]="BioD_N7DriveBy.HH50CrewSeat";auto& r=ue3::runtime::Get();auto* seatClass=r.FindClass(path);
+    auto* meshClass=r.FindClass("Engine.StaticMesh");auto* matClass=r.FindClass("Engine.MaterialInterface");
+    ue3::FieldRef toggle{path,"EnableTerminal",ue3::kEveryGame},menu{path,"Terminal",ue3::kEveryGame},show{path,"Showing",ue3::kEveryGame};
+    ue3::FieldRef asset{"Engine.StaticMeshComponent","StaticMesh",ue3::kEveryGame}, mats{"Engine.MeshComponent","Materials",ue3::kEveryGame};
+    std::vector<ue3::Object*> seats;
+    for(int i=0;seatClass && i<r.ObjectCount();++i){auto* seat=r.ObjectAt(i);if(!seat || !r.IsAlive(seat) || !r.IsA(seat,seatClass) || !show.ReadBool(seat).value_or(false))continue;
+        auto* panel=menu.Read<ue3::Object*>(seat).value_or(nullptr);auto* a=asset.Read<ue3::Object*>(panel).value_or(nullptr);auto list=mats.ElementsOf(panel,16);
+        if(enabled){if(!a || !r.IsAlive(a) || !meshClass || !r.IsA(a,meshClass) || !list || list->stride!=sizeof(void*) || list->count!=1)return "Terminal held: registered mesh or material slots are invalid";
+            auto* mat=*static_cast<ue3::Object**>(list->At(0));if(!mat || !r.IsAlive(mat) || !matClass || !r.IsA(mat,matClass))return "Terminal held: slot does not resolve to a game material";}
+        seats.push_back(seat);
+    }
+    int changed=0;for(auto* seat:seats)if(toggle.WriteBool(seat,enabled))++changed;
+    return std::format("Set visible-seat terminal switch {} on {} seats",enabled,changed);
+}
+
 // Our own lines on ME2 (LE1's are RunOurs'): "mevr load", "mevr savedesc", "mevr state". Nullopt for anything else.
 std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) {
     std::istringstream words(line);
@@ -2383,6 +2528,8 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
     if (verb == "calltrace") {
         return CallTraceCommand(words);
     }
+    if (verb == "hhcrew") return HammerheadCrewReport(pc);
+    if (verb == "hhcrewterminal") { int on=-1; words>>on; if(on<0 || on>1)return "Usage: mevr hhcrewterminal 0|1";return SetHammerheadCrewMenu(on!=0); }
     if (verb == "thespian") {
         std::string rest;
         std::getline(words, rest);

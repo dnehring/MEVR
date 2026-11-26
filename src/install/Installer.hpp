@@ -57,6 +57,10 @@ struct Payload {
     std::filesystem::path RigExe() const { return RigDir() / L"mevr-rig.exe"; }
     bool HasRig() const;
 };
+
+// Install or repair the optional LE2 mission patch from the release payload.
+bool InstallHammerhead(Transaction& tx, Payload const& payload);
+
 // `exeDir`\payload, or `exeDir` itself if it holds the files. nullopt when neither does (the copy installed in the
 // game's ASI folder has no payload: it can uninstall and add packs, not install or repair).
 std::optional<Payload> FindPayload(std::filesystem::path const& exeDir);

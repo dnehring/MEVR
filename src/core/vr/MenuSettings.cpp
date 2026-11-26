@@ -147,6 +147,14 @@ std::vector<Field> const& Schema() {
         {"fingers", Type::Flag, 1},        // [Hands] fingers (research/43)
         {"vent", Type::Flag, 1},           // [Vent] enabled (research/45)
         {"mako_controls", Type::Flag, 1},  // [Mako] controls: the lever and the stick (research/46)
+        {"hh_cockpit", Type::Flag, 1},
+        {"hh_display", Type::Flag, 1},
+        {"hh_hotas", Type::Flag, 1},
+        {"hh_eye", Type::Number, 0, "", -.5f, .5f, F::SignedCentimeters1},
+        {"hh_grab", Type::Number, 10, "", 2, 100, F::Centimeters1},
+        {"hh_travel", Type::Number, 5.5f, "", 3, 60, F::Centimeters1},
+        {"hh_tilt", Type::Number, 20, "", 5, 60, F::Degrees},
+        {"hh_dead", Type::Number, 4, "", 0, 30, F::Degrees},
         {"cockpit", Type::Flag, 1},        // [Cockpit] enabled (research/47)
         {"hair_physics", Type::Flag, 1},   // [Hair] on: hair and soft tissue move (docs/trilogy-hair-plan.md)
         {"body_jiggle", Type::Flag, 1},    // [Hair] jiggle: the female bodies' soft tissue (section 12)

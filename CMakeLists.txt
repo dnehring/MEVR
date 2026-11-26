@@ -516,6 +516,7 @@ set(MEVR_MOD_SOURCES
     src/engine/BonePose.cpp
     src/engine/BonePose.hpp
     src/engine/ClipPose.cpp
+    src/game/FirewalkerCrewPose.cpp
     src/engine/ClipPose.hpp
     src/engine/HairPose.cpp
     src/engine/HairPose.hpp
@@ -1199,6 +1200,8 @@ function(mevr_add_plugin game)
     if (MEVR_HALCYON AND game STREQUAL "LE2" AND NOT MEVR_LE2_DIAGNOSTIC)
         set(with_halcyon_le2 ON)
         list(APPEND host_sources src/plugin/HalcyonLe2.cpp src/plugin/HalcyonLe2.hpp src/plugin/HalcyonLe2Bridge.cpp
+            src/plugin/FirewalkerHotas.hpp src/core/vr/MakoControls.cpp src/engine/XrToUnreal.cpp
+            src/core/ik/Rigid.cpp src/core/ik/Ik.cpp
             src/plugin/KeptLocks.cpp src/plugin/KeptLocks.hpp   # the quit-time lock guard, as LE1's (research/36)
             src/plugin/MotionBlurGuard.cpp src/plugin/MotionBlurGuard.hpp   # ME1's and ME3's (research/le2-motion-blur-guard.md)
             src/plugin/HalcyonSequelBridge.cpp src/plugin/HalcyonSequelBridge.hpp src/plugin/SequelOverlays.cpp
@@ -1476,6 +1479,7 @@ add_library(mevr-install STATIC
     src/install/Http.hpp
     src/install/Ini.cpp
     src/install/Ini.hpp
+    src/install/Hammerhead.cpp
     src/install/Installer.cpp
     src/install/Installer.hpp
     src/install/Launch.cpp
@@ -1505,7 +1509,7 @@ add_library(mevr-install STATIC
 target_include_directories(mevr-install PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${MEVR_GENERATED_DIR})
 add_dependencies(mevr-install mevr-build-info)
 # dxgi: the problem report's GPU and driver (install/Report).
-target_link_libraries(mevr-install PUBLIC version bcrypt winhttp shell32 ole32 advapi32 dxgi)
+target_link_libraries(mevr-install PUBLIC version msdelta bcrypt winhttp shell32 ole32 advapi32 dxgi)
 target_compile_definitions(mevr-install PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
 target_compile_options(mevr-install PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
 

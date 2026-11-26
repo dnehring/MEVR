@@ -132,6 +132,7 @@
     "game/ConversationWorld",
     "game/DepthOfFieldHold",
     "game/Fingers",
+    "game/FirewalkerCrewPose",
     "game/FocusPause",
     "game/GalaxyDump",
     "game/GalaxyMap",
@@ -319,6 +320,8 @@
     "gfx/Raster",
     "gfx/Swf",
     "gfx/SwfFont",
+    "ik/Ik",
+    "ik/Rigid",
     "voice/ScriptMatch",
     "vr/AimRay",
     "vr/Calibration",
@@ -343,6 +346,7 @@
     "vr/ImageConvert",
     "vr/InteractLabel",
     "vr/LayerComposite",
+    "vr/MakoControls",
     "vr/MenuPointer",
     "vr/MetricStereo",
     "vr/OmniRail",
@@ -425,6 +429,7 @@
     "game/ConversationWorld",
     "game/DepthOfFieldHold",
     "game/Fingers",
+    "game/FirewalkerCrewPose",
     "game/FocusPause",
     "game/GalaxyDump",
     "game/GalaxyMap",
@@ -509,6 +514,7 @@
    ],
    "other": [
     "engine/CodeDump",
+    "engine/XrToUnreal",
     "game/GamepadMapping",
     "ue3/Pattern",
     "ue3/SafeNames"
@@ -720,6 +726,7 @@
     "game/ConversationWorld",
     "game/DepthOfFieldHold",
     "game/Fingers",
+    "game/FirewalkerCrewPose",
     "game/FocusPause",
     "game/GalaxyDump",
     "game/GalaxyMap",
@@ -1975,6 +1982,29 @@
     }
    },
    "namespace": "game::fingers"
+  },
+  "game/FirewalkerCrewPose": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    }
+   },
+   "namespace": "game::firewalker_crew"
   },
   "game/FocusPause": {
    "games": {

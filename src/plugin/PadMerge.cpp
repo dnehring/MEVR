@@ -152,7 +152,7 @@ XINPUT_GAMEPAD Merge(XINPUT_GAMEPAD const& real, vr::controllers::State const& c
     options.gateRightClick = renderer.gateRightClick;  // host-only, never across the boundary (lane D2's gate; LE1 false)
     options.keepPowerClick = renderer.keepPowerClick;  // host-only too (the sequels': their R3 opens the area map; LE1 false)
     options.keepCrouchClick = renderer.keepCrouchClick;  // host-only too (the sequels': their L3 is the map's; LE1 false)
-    if (renderer.conversationTriggers || renderer.orbitalTriggers) {
+    if (renderer.conversationTriggers || renderer.orbitalTriggers || renderer.vehicleControls) {
         options = ConversationTriggers(options);  // ME2's native LT/RT pair for interrupts and orbital scanning
     }
     if (renderer.conversationTriggers != gConversationTriggersLogged) {
@@ -227,7 +227,7 @@ XINPUT_GAMEPAD Merge(XINPUT_GAMEPAD const& real, vr::controllers::State const& c
         // mapping, gamepad::GateClick, so a chord pressed left first isn't a crouch.)
         pad.wButtons &= ~(XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB);
     }
-    if (renderer.conversationTriggers || renderer.orbitalTriggers) {
+    if (renderer.conversationTriggers || renderer.orbitalTriggers || renderer.vehicleControls) {
         return pad;  // native interrupts/scanning retain their trigger pair
     }
     if (renderer.ownsLeftTrigger != nullptr && renderer.ownsLeftTrigger()) {

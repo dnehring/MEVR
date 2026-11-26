@@ -74,6 +74,7 @@ struct Renderer {
     // The game's conversation mode is up and its triggers are the interrupts' (ME2: LT Paragon, RT Renegade; M5.2,
     // research/le2-cinema.md): ConversationTriggers below, and no trigger owner of the host's this poll. LE1 leaves it false.
     bool conversationTriggers = false;
+    bool vehicleControls = false;
 };
 
 // ME2's interrupts on the triggers (the owner, 2026-11-14: "the triggers, as ME2 has them on a pad"): in the conversation

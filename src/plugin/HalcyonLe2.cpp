@@ -97,12 +97,23 @@ void Attach() {
 void AfterTick(float deltaSeconds) {
     testloop::Tick(deltaSeconds);  // snapshot / recording keys and request files, as LE1's halcyon::Tick
     // [Body] floorLock, once a second (as LE1's halcyon::RefreshCameraSettings).
+    static bool hammerhead = false;
+    static int opticMode = 1;
     static ULONGLONG nextReadMs = 0;
     if (ULONGLONG const now = GetTickCount64(); now >= nextReadMs) {
         nextReadMs = now + 1000;
+        const auto settings = engine::SettingsFile();
+        if (!settings.empty()) {
+            hammerhead = mevr::vr::settings_file::Int(L"Experimental", L"HammerheadFirstPerson", 1, settings.c_str()) == 1;
+            opticMode = std::clamp(static_cast<int>(mevr::vr::settings_file::Int(L"Experimental", L"HammerheadOpticMode", 1, settings.c_str())), 0, 2);
+            auto const file = mevr::vr::settings_file::Load(settings).file;
+            ME2VR::EngineProbe::SetHammerheadEyeTrim(static_cast<float>(std::clamp(
+                ini::GetNumber(file, "Hammerhead", "eyeTrimM").value_or(0.0), -.50, .50)));
+        }
         floor_lock::RefreshSettings();
         sequel_bridge::RefreshConstantEye();  // [Hands] constantEye and crouchDrop, as LE1's RefreshCameraSettings
     }
+    ME2VR::EngineProbe::UpdateHammerheadCockpit(hammerhead, opticMode);
 }
 
 } // namespace mevr::host::halcyon_le2

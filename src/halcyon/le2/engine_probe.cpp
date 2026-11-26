@@ -6,6 +6,7 @@
 
 #include "calcview_hook.h"   // [AIMSEED] HeadLookYawUU/PitchUU (applied render-side look) for the look->aim handoff
 #include "logger.h"
+#include "d3d_capture.h"
 
 #include <Windows.h>
 
@@ -1705,15 +1706,445 @@ void SetSkycarFirstPersonEnabled(bool enabled) noexcept
     g_skycarFirstPerson.store(enabled, std::memory_order_release);
 }
 
-bool GetSkycarSeatPose(SkycarSeatPose& pose) noexcept
+// [MEVR] The staged Firewalker mission adds visual-only static components to the native
+// Chassis bone. Their common pivot is the modeled eye; the stock skelmesh remains the
+// simulation/collision component. These names and mode roles come from the PCC builder.
+namespace
 {
-    if (!g_skycarFirstPerson.load(std::memory_order_acquire)) return false;
+struct CabinPart
+{
+    std::uintptr_t component;
+    int role;
+};
+struct CabinView
+{
+    std::uintptr_t pawn{}, stock{};
+    int objectIndex{}, count{};
+    bool originalOwnerNoSee{}, hasAlarm{};
+    ULONGLONG nextHealthSample{};
+#if defined(MEVR_FIREWALKER_QA)
+    int lastActions{-1}, lastHullPct{-1};
+#endif
+    CabinPart parts[96]{};
+};
+CabinView gCabin{};
+SRWLOCK gCabinBasisLock = SRWLOCK_INIT;
+HammerheadBasis gCabinBasis{};
+std::atomic<float> gCabinEyeTrimM{0.0f};
+std::atomic<float> gCabinEyeShiftUU{0.0f};
+ULONGLONG gCabinBasisTime{};
+std::atomic<std::uintptr_t> gCabinEye{}, gCabinPawn{};
+int gCabinOpticMode = -1;
+bool gCabinAlarm = false;
+bool gCabinFlash = false;
+ULONGLONG gCabinAlarmSince = 0;
 
+bool IsLiveCabinPawn(const CabinView &v) noexcept
+{
+    if (!v.pawn || ActorIsDying(v.pawn))
+        return false;
+    auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    std::uintptr_t objects{}, registered{}, mesh{};
+    int count{}, currentIndex{};
+    return SafeReadPtr(base + kGObjectsRva, &objects) && SafeReadInt(base + kGObjectsRva + 8, &count) &&
+           v.objectIndex >= 0 && v.objectIndex < count && SafeReadInt(v.pawn + 8, &currentIndex) &&
+           currentIndex == v.objectIndex && SafeReadPtr(objects + v.objectIndex * sizeof(void *), &registered) &&
+           registered == v.pawn && SafeReadPtr(v.pawn + 0x458, &mesh) && mesh == v.stock;
+}
+
+bool FindCabin(std::uintptr_t pawn, CabinView &v) noexcept
+{
+    v = {};
+    char name[96]{};
+    if (!ClassNameOf(pawn, name, sizeof name) || std::strcmp(name, "SFXVehicleHover_Content_DLC_00_Shared") != 0)
+        return false;
+    std::uintptr_t stock{}, attachments{};
+    int count{}, flags{};
+    if (!SafeReadPtr(pawn + 0x458, &stock) || !SafeReadPtr(stock + 0x3bc, &attachments) ||
+        !SafeReadInt(stock + 0x3c4, &count) || count <= 0 || count > 256 || !SafeReadInt(stock + 0x168, &flags))
+        return false;
+    v.pawn = pawn;
+    v.stock = stock;
+    v.originalOwnerNoSee = (flags & 0x10) != 0;
+    if (!SafeReadInt(pawn + 8, &v.objectIndex) || !IsLiveCabinPawn(v))
+        return false;
+    int roles = 0;
+    for (int i = 0; i < count; ++i)
+    {
+        std::uintptr_t c{}, n{}, outer{};
+        if (!SafeReadPtr(attachments + 0x34 * i, &c) || !SafeReadPtr(c + 0x40, &outer) || outer != pawn ||
+            !SafeReadPtr(c + kObjNameOff, &n) || !ReadSfxName(n, name, sizeof name))
+            continue;
+        int role = !std::strcmp(name, "HH35Cabin")     ? 0
+                   : !std::strcmp(name, "HH35Film")    ? 1
+                   : !std::strcmp(name, "HH35Control") ? 2
+                   : !std::strcmp(name, "HH43Lamp")    ? 3
+                   : !std::strcmp(name, "HH43Alarm")   ? 4
+                   : !std::strcmp(name, "HH52Crown")   ? 5
+                                                       : -1;
+        if (role < 0)
+            continue;
+        if (!ClassNameOf(c, name, sizeof name) || std::strcmp(name, "StaticMeshComponent") || v.count >= 96)
+            return false;
+        v.parts[v.count++] = {c, role};
+        roles |= 1 << role;
+    }
+    v.hasAlarm = (roles & (1 << 4)) != 0;
+    return (roles & 7) == 7;
+}
+
+// Firewalker's Tick and TakeDamage both use Actor.GetModule(SFXModule_Damage).
+// Only the two permanent native definitions are cached. Re-fetch the instance when
+// sampling so a replacement module on the same pawn cannot leave a stale pointer.
+#if defined(MEVR_FIREWALKER_QA)
+std::wstring FirewalkerQaFile(const wchar_t *file)
+{
+    wchar_t dir[MAX_PATH]{};
+    const auto n = GetEnvironmentVariableW(L"LOCALAPPDATA", dir, MAX_PATH);
+    if (!n || n >= MAX_PATH) return {};
+    return std::wstring(dir) + L"\\MEVR\\" + file;
+}
+
+// Consume exactly one complete request. Exclusive open waits until the writer
+// closes it; delete-on-close prevents replay on the next sample or process launch.
+float ConsumeHullRequest()
+{
+    static const auto path = FirewalkerQaFile(L"firewalker-hull.request");
+    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ | DELETE, 0, nullptr,
+                                    OPEN_EXISTING, FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return -1.f;
+    char buf[24]{};
+    DWORD size{};
+    const bool ok = ReadFile(file, buf, sizeof(buf) - 1, &size, nullptr) && size < sizeof(buf) - 1;
+    CloseHandle(file);
+    if (!ok) return -1.f;
+    while (size && (buf[size-1] == '\n' || buf[size-1] == '\r')) buf[--size] = 0;
+    if (!std::strcmp(buf, "low")) return .2f;
+    if (!std::strcmp(buf, "recover")) return 1.f;
+    ME2VR::Log::Line("[MEVR] Firewalker QA ignored unknown hull request");
+    return -1.f;
+}
+#endif
+bool ReadCabinDamage(std::uintptr_t pawn, float &health, float &maximum
+#if defined(MEVR_FIREWALKER_QA)
+                     , bool qaEnabled, bool &forced
+#endif
+                     ) noexcept
+{
+    static void *getModule{}, *damageClass{};
+    __try
+    {
+        if (!getModule || !damageClass)
+        {
+            const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+            std::uintptr_t objects{};
+            int count{};
+            if (!SafeReadPtr(base + kGObjectsRva, &objects) || !objects ||
+                !SafeReadInt(base + kGObjectsRva + 8, &count) || count <= 0 || count > 5000000)
+                return false;
+            for (int i = 0; i < count && (!getModule || !damageClass); ++i)
+            {
+                std::uintptr_t object{}, id{}, outer{};
+                char name[96]{}, owner[96]{}, type[96]{};
+                if (!SafeReadPtr(objects + i * sizeof(void *), &object) || !object ||
+                    !SafeReadPtr(object + kObjNameOff, &id) || !ReadSfxName(id, name, sizeof name))
+                    continue;
+                const bool method = !std::strcmp(name, "GetModule");
+                if (!method && std::strcmp(name, "SFXModule_Damage")) continue;
+                if (!SafeReadPtr(object + 0x40, &outer) || !outer || !SafeReadPtr(outer + kObjNameOff, &id) ||
+                    !ReadSfxName(id, owner, sizeof owner) || !ClassNameOf(object, type, sizeof type))
+                    continue;
+                if (method && !std::strcmp(type, "Function") && !std::strcmp(owner, "Actor"))
+                    getModule = reinterpret_cast<void *>(object);
+                if (!method && !std::strcmp(type, "Class") && !std::strcmp(owner, "SFXGame"))
+                    damageClass = reinterpret_cast<void *>(object);
+            }
+        }
+        if (!getModule || !damageClass) return false;
+        struct { void *moduleClass; std::uintptr_t result; } args{damageClass, 0};
+        if (!MevrCallProcessEvent(reinterpret_cast<void *>(pawn), getModule, &args, sizeof args) || !args.result)
+            return false;
+        // SFXModule_Damage.CurrentHealth and SFXModule_Damage.MaxHealth.Value (FScaledFloat).
+        health = *reinterpret_cast<const volatile float *>(args.result + 0x118);
+        maximum = *reinterpret_cast<const volatile float *>(args.result + 0x6c + 0x20);
+        if (!std::isfinite(health) || !std::isfinite(maximum) || maximum <= 0.f) return false;
+#if defined(MEVR_FIREWALKER_QA)
+        if (qaEnabled)
+        {
+            const float fraction = ConsumeHullRequest();
+            if (fraction >= 0.f)
+            {
+                *reinterpret_cast<volatile float *>(args.result + 0x118) = maximum * fraction;
+                health = *reinterpret_cast<const volatile float *>(args.result + 0x118);
+                forced = true;
+            }
+        }
+#endif
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+bool ReadCabinEye(std::uintptr_t pawn, std::uintptr_t c, VehicleSeatPose &pose, HammerheadBasis *basis = nullptr) noexcept
+{
+    // UPrimitiveComponent.LocalToWorld is already updated from the animated chassis.
+    __try
+    {
+        auto m = reinterpret_cast<const volatile float *>(c + 0xc0);
+        std::uintptr_t stock{};
+        if (!SafeReadPtr(pawn + 0x458, &stock) || stock < 0x10000) return false;
+        auto chassis = reinterpret_cast<const volatile float *>(stock + 0xc0);
+        // The native FAttachment carries the eye offset from the stock Chassis bone.
+        // Use the mounted layout's offset so different seat positions share the same animation allowance.
+        std::uintptr_t attachments{};
+        int count{};
+        if (!SafeReadPtr(stock + 0x3bc, &attachments) || !attachments ||
+            !SafeReadInt(stock + 0x3c4, &count) || count <= 0 || count > 256)
+            return false;
+        const volatile float *offset = nullptr;
+        for (int i = 0; i < count; ++i) {
+            auto attachment = attachments + 0x34 * i;
+            std::uintptr_t part{};
+            if (SafeReadPtr(attachment, &part) && part == c) {
+                offset = reinterpret_cast<const volatile float *>(attachment + 0x10);
+                break;
+            }
+        }
+        if (!offset) return false;
+        // The checksum-guarded Firewalker skeletal mesh has an identity Chassis bind rotation.
+        const float x = 3.0562472f + offset[0], y = offset[1], z = 107.512146f + offset[2];
+        float errorSq = 0;
+        for (int i = 0; i < 3; ++i) {
+            float expected = chassis[12+i] + x * chassis[i] + y * chassis[4+i] + z * chassis[8+i];
+            float delta = m[12+i] - expected;
+            errorSq += delta * delta;
+        }
+        if (!(errorSq < 125.f * 125.f)) return false;
+        pose = {m[12], m[13], m[14], std::atan2(m[1], m[0]) * 57.2957795f};
+        if (basis)
+            for (int row = 0; row < 3; ++row)
+                for (int col = 0; col < 3; ++col)
+                    basis->axes[row][col] = m[4*row+col];
+        return std::isfinite(pose.x) && std::isfinite(pose.y) && std::isfinite(pose.z) &&
+               std::isfinite(pose.yawDeg) && m[0] * m[0] + m[1] * m[1] > .01f && std::abs(m[15] - 1.0f) < .001f;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+}
+} // namespace
+
+void UpdateHammerheadCockpit(bool enabled, int opticMode) noexcept
+{
+    std::uintptr_t pawn{};
+    if (enabled && !CalcViewHook::GetCinematic() && !D3DCapture::GetMenuMode() && InDrivableVehicle(&pawn))
+    {
+        // A cinematic can take the camera while the controller still possesses its vehicle.
+        std::uintptr_t pc{}, camera{}, target{}, pending{};
+        if (!SafeReadPtr(GetPrimaryLocalPlayer() + 0x68, &pc) || !SafeReadPtr(pc + 0x6A0, &camera) ||
+            !SafeReadPtr(camera + 0x410, &target) || !SafeReadPtr(camera + 0x448, &pending) ||
+            (target != pawn && target != pc) || (pending && pending != pawn && pending != pc))
+            pawn = 0;
+    }
+    VehicleSeatPose currentEye{};
+    HammerheadBasis basis{};
+    if (pawn && pawn == gCabin.pawn && !ReadCabinEye(pawn, gCabin.parts[0].component, currentEye, &basis)) pawn = 0;
+    if (pawn != gCabin.pawn)
+    {
+        gCabinPawn.store(0, std::memory_order_release);
+        gCabinEyeShiftUU.store(0.0f, std::memory_order_relaxed);
+        if (IsLiveCabinPawn(gCabin))
+        {
+            CabinView live{};
+            if (FindCabin(gCabin.pawn, live))
+            {
+                for (int i = 0; i < live.count; ++i)
+                    CallPrimSetHidden(live.parts[i].component, true);
+                FpSetOwnerNoSee(gCabin.stock, gCabin.originalOwnerNoSee);
+            }
+        }
+        gCabin = {};
+        gCabinOpticMode = -1;
+        gCabinAlarm = false;
+        gCabinFlash = false;
+    }
+    if (!pawn)
+        return;
+    if (!gCabin.pawn)
+    {
+        CabinView found{};
+        if (!FindCabin(pawn, found) || !FindPrimSetHiddenFn() || !FindSetOwnerNoSeeFn())
+            return;
+        VehicleSeatPose pose{};
+        if (!ReadCabinEye(pawn, found.parts[0].component, pose, &basis))
+            return;
+        gCabin = found;
+        FpSetOwnerNoSee(gCabin.stock, true);
+    }
+    const auto now = GetTickCount64();
+    bool sampleHealth = gCabin.hasAlarm;
+#if defined(MEVR_FIREWALKER_QA)
+    static const bool trace = [] {
+        wchar_t value[2]{};
+        const auto path = FirewalkerQaFile(L"firewalker-qa.enabled");
+        const auto attrs = GetFileAttributesW(path.c_str());
+        return (attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY)) ||
+               (GetEnvironmentVariableW(L"MEVR_FIREWALKER_QA", value, 2) == 1 && value[0] == L'1');
+    }();
+    if (trace)
+    {
+        sampleHealth = true;
+        // SFXVehicleHover's flags include the stop gates for its X/Z boost sounds.
+        // Keep those names explicit: the gates report the sound state, not a velocity.
+        int flags{};
+        std::uintptr_t miningNode{};
+        float mining[2]{}, thrust[2]{};
+        if (SafeReadInt(pawn + 0x93c, &flags) && SafeReadPtr(pawn + 0x890, &miningNode) &&
+            SafeReadFloat2(pawn + 0x918, mining) && SafeReadFloat2(pawn + 0x8d0, thrust))
+        {
+            const int state = (flags & 0x17) | (miningNode ? 32 : 0) | (mining[0] > 0.f ? 64 : 0);
+            if (state != gCabin.lastActions)
+            {
+                char line[256]{};
+                std::snprintf(line, sizeof line, "[MEVR] Firewalker QA fire=%d forwardBoostAudio=%d verticalBoostAudio=%d miningFailed=%d hasMiningNode=%d miningSeconds=%.2f thrust=%.1f/%.1f",
+                              !!(flags & 1), !(flags & 2), !(flags & 4), !!(flags & 16), !!miningNode,
+                              mining[0], thrust[0], thrust[1]);
+                ME2VR::Log::Line(line);
+                gCabin.lastActions = state;
+            }
+        }
+    }
+#endif
+    if (sampleHealth && now >= gCabin.nextHealthSample)
+    {
+        float health{}, maximum{};
+#if defined(MEVR_FIREWALKER_QA)
+        bool forced{};
+        const bool available = ReadCabinDamage(pawn, health, maximum, trace, forced);
+        if (forced)
+            ME2VR::Log::Line("[MEVR] Firewalker QA forced hull=" + std::to_string(health / maximum));
+#else
+        const bool available = ReadCabinDamage(pawn, health, maximum);
+#endif
+        gCabin.nextHealthSample = now + (available ? 200 : 2000);
+#if defined(MEVR_FIREWALKER_QA)
+        if (trace && available)
+        {
+            const int pct = static_cast<int>(std::lround(100.f * health / maximum));
+            if (pct != gCabin.lastHullPct)
+            {
+                ME2VR::Log::Line("[MEVR] Firewalker QA hull=" + std::to_string(health / maximum) +
+                                 " current=" + std::to_string(health) + " max=" + std::to_string(maximum));
+                gCabin.lastHullPct = pct;
+            }
+        }
+#endif
+        if (available && !gCabinAlarm && health / maximum < .30f) {
+            gCabinAlarm = true;
+            gCabinAlarmSince = now;
+            ME2VR::Log::Line("[MEVR] Firewalker critical hull: " + std::to_string(health) + "/" + std::to_string(maximum));
+        } else if (gCabinAlarm && (!available || health / maximum > .40f)) {
+            gCabinAlarm = false;
+        }
+    }
+    const bool flash = gCabinAlarm && (now - gCabinAlarmSince) % 1100 < 440;
+    if (gCabinOpticMode != opticMode || flash != gCabinFlash)
+    {
+        for (int i = 0; i < gCabin.count; ++i)
+        {
+            const auto part = gCabin.parts[i];
+            if (gCabinOpticMode == opticMode && part.role != 3 && part.role != 4) continue;
+            const bool visible = part.role == 3 ? !flash : part.role == 4 ? flash :
+                                 part.role == 5 ? opticMode == 0 :
+                                 part.role == 0 || part.role == opticMode;
+            CallPrimSetHidden(part.component, !visible);
+        }
+        gCabinFlash = flash;
+        if (gCabinOpticMode != opticMode) {
+            ME2VR::Log::Line("[MEVR] Firewalker cockpit attached; optic mode " + std::to_string(opticMode) + ", parts " +
+                             std::to_string(gCabin.count));
+        }
+        gCabinOpticMode = opticMode;
+    }
+    gCabinEye.store(gCabin.parts[0].component, std::memory_order_relaxed);
+    AcquireSRWLockExclusive(&gCabinBasisLock);
+    gCabinBasis = basis;
+    gCabinBasisTime = now;
+    ReleaseSRWLockExclusive(&gCabinBasisLock);
+    gCabinPawn.store(pawn, std::memory_order_release);
+}
+bool GetHammerheadBasis(HammerheadBasis &basis) noexcept
+{
+    if (!gCabinPawn.load(std::memory_order_acquire)) return false;
+    AcquireSRWLockShared(&gCabinBasisLock);
+    basis = gCabinBasis;
+    basis.eyeShiftWorldZ = gCabinEyeShiftUU.load(std::memory_order_relaxed);
+    const bool fresh = GetTickCount64() - gCabinBasisTime < 250;
+    ReleaseSRWLockShared(&gCabinBasisLock);
+    return fresh;
+}
+void SetHammerheadEyeTrim(float metres) noexcept
+{
+    gCabinEyeTrimM.store(metres, std::memory_order_relaxed);
+}
+
+// One sample per tracked XR frame. Establish the real driver's neutral sitting
+// posture at the authored eyes; subsequent head bob and lean remain one-to-one.
+void SampleHammerheadSeatHeight(float upUU, float unitsPerMetre, unsigned sessions, unsigned recenters) noexcept
+{
+    static std::uintptr_t owner{};
+    static unsigned lastSession{}, lastRecenter{};
+    static float neutralM{};
+    const auto pawn = gCabinPawn.load(std::memory_order_acquire);
+    if (!pawn) { owner = 0; return; }
+    if (!(unitsPerMetre > 0.0f) || !std::isfinite(upUU)) return;
+    if (owner != pawn || sessions != lastSession || recenters != lastRecenter) {
+        neutralM = upUU / unitsPerMetre;
+        owner = pawn;
+        lastSession = sessions;
+        lastRecenter = recenters;
+    }
+    gCabinEyeShiftUU.store((gCabinEyeTrimM.load(std::memory_order_relaxed) - neutralM) * unitsPerMetre,
+                           std::memory_order_relaxed);
+}
+void ReportHammerheadGrips(bool active, bool lever, bool stick, float throttle, float steer,
+                          const float positions[6]) noexcept
+{
+#if defined(MEVR_FIREWALKER_QA)
+    static const bool enabled = GetFileAttributesW(FirewalkerQaFile(L"firewalker-qa.enabled").c_str()) != INVALID_FILE_ATTRIBUTES;
+    if (!enabled) return;
+    static int last = 0;
+    const int state = active ? 1 + (lever ? 2 : 0) + (stick ? 4 : 0) +
+        8 * (4 + static_cast<int>(std::lround(throttle * 4))) + 72 * (4 + static_cast<int>(std::lround(steer * 4))) : 0;
+    if (state == last) return;
+    last = state;
+    char text[256]{};
+    std::snprintf(text, sizeof text, "[MEVR] Firewalker HOTAS active=%d lever=%d stick=%d LY=%.2f LX=%.2f grips=(%.4f,%.4f,%.4f)/(%.4f,%.4f,%.4f)",
+        active, lever, stick, throttle, steer, positions[0],positions[1],positions[2],positions[3],positions[4],positions[5]);
+    ME2VR::Log::Line(text);
+#endif
+}
+bool GetVehicleSeatPose(VehicleSeatPose &pose) noexcept
+{
+    const auto cabinPawn = gCabinPawn.load(std::memory_order_acquire);
+    const bool taxi = g_skycarFirstPerson.load(std::memory_order_acquire);
+    if (!cabinPawn && !taxi)
+        return false;
     std::uintptr_t pawn = 0;
-    if (!InDrivableVehicle(&pawn)) return false;
+    if (!InDrivableVehicle(&pawn))
+        return false;
+    if (cabinPawn && cabinPawn == pawn) {
+        if (CalcViewHook::GetCinematic() || D3DCapture::GetMenuMode() ||
+            !ReadCabinEye(pawn, gCabinEye.load(std::memory_order_relaxed), pose)) return false;
+        pose.z += gCabinEyeShiftUU.load(std::memory_order_relaxed);
+        return true;
+    }
+    if (!taxi)
+        return false;
     char className[96]{};
-    if (!ClassNameOf(pawn, className, sizeof(className)) ||
-        std::strcmp(className, "SFXVehicleHover_TaxiCab") != 0) return false;
+    if (!ClassNameOf(pawn, className, sizeof(className)) || std::strcmp(className, "SFXVehicleHover_TaxiCab") != 0)
+        return false;
 
     float position[3]{};
     int pitchUU = 0, yawUU = 0, rollUU = 0;

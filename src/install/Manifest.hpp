@@ -4,6 +4,7 @@
 #include "core/Json.hpp"
 #include "install/Game.hpp"
 #include "install/Ini.hpp"
+#include "install/Toc.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -32,6 +33,7 @@ struct TocEdit {
     std::string name;                    // "BioGame\CookedPCConsole\BIOG_MEVR_Cockpit.pcc"
     std::optional<std::uint32_t> before;  // its size before us; none: we added it
     std::uint32_t after = 0;             // the size we wrote
+    std::optional<toc::Digest> beforeDigest{}, afterDigest{};
 };
 
 struct FileEntry {
@@ -201,7 +203,7 @@ public:
     bool ReassertIni(std::string_view relative, std::string_view before);
     // Sets `name`'s entry in the TOC at `relative` to `size` (added if missing), recorded so uninstall takes it out again (or
     // puts back the size it had). Refuses a TOC whose entries aren't where our hash puts them.
-    bool SetTocEntry(std::string_view relative, std::string_view name, std::uint32_t size);
+    bool SetTocEntry(std::string_view relative, std::string_view name, std::uint32_t size, std::optional<toc::Digest> digest = {});
     // Takes our entry `name` out of the TOC at `relative` again (or puts back the size it had before us) and off the record.
     // Nothing when it isn't ours. False if the TOC can't be written.
     bool RemoveTocEntry(std::string_view relative, std::string_view name);
