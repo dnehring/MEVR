@@ -2290,7 +2290,9 @@ Use it to check VR changes yourself instead of asking the user what they see
 - **Read native code with Ghidra, not dumpbin:** `tools/ghidra/decompile.ps1 0xC621E0` (RVA,
   `exe+0x...` or a name; `-Search`, `-Rename`/`-Comment -Record`) prints C, callers, callees and
   vtable slots. Setup and the MCP server: [tools/ghidra/README.md](tools/ghidra/README.md). One
-  process at a time on the project (decompile.ps1 or the MCP server, never both).
+  process at a time on the project: each session's MCP server opens it at its first call and closes it after 10 idle
+  minutes (`tools/ghidra/mcp_server.py`, since 2026-11-26), so a "locked" answer means another session or decompile.ps1
+  has it now; the next call tries again (gotchas/ghidra-project-held-by-an-idle-session).
 
 - Windows PowerShell 5.1 turns native stderr (e.g. git progress) into errors under
   `$ErrorActionPreference = 'Stop'`. Check `$LASTEXITCODE` instead.

@@ -64,3 +64,6 @@
 ## 2026-11-23
 * **Create**: [MEVR_WITH_HALCYON is ME1's host only](gotchas/halcyon-host-macros-per-game.md), after the streamer view's occlusion-wait skip compiled out of the sequels' hosts and two runs measured nothing.
 * **Create**: [A button the mod claims on its press reaches the game for one frame](gotchas/pad-claim-a-tick-late.md), after ME2's biotic gestures were all refused for a cooldown the leaked LB had started (research/88 section 11).
+
+## 2026-11-26
+* **Create**: [The first session's Ghidra MCP server held the project for days](gotchas/ghidra-project-held-by-an-idle-session.md), after the owner called it a consistent problem: an idle session's server had held LE1's project since 11/23 and six later ones had failed at their starts; `tools/ghidra/mcp_server.py` shares it.

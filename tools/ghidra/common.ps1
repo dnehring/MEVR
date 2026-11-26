@@ -78,7 +78,7 @@ function Set-GhidraUserDirs {
 
 # A Ghidra project can be open in only one process. While it holds the project, Ghidra keeps a
 # <name>.lock file next to the .gpr and renews it every few seconds.
-$ProjectBusy = 'is open in another process (setup, seed, decompile or the MCP server); close that first'
+$ProjectBusy = 'is open in another process (setup, seed, decompile, or a session''s MCP server, which closes it after 10 minutes without a call); wait for that or close it first'
 function Assert-ProjectFree($g) {
     foreach ($name in "$($g.Project).lock", "$($g.Project).lock~") {
         $lock = Get-Item (Join-Path $GhidraRoot $name) -ErrorAction SilentlyContinue

@@ -33,8 +33,11 @@ MSIX redirection, which breaks Ghidra's script loader ("The data file must be in
 
 **One process at a time.** A Ghidra project can be open in only one process. `setup.ps1`,
 `seed.ps1`, `decompile.ps1` and the MCP server (`mcp.ps1`) each open it, so never run two at
-once; while the MCP server runs, the others stop with "is open in another process". Stop the MCP
-server first (Claude Code: `/mcp`), then decompile, then let the client start it again.
+once. Each Claude session runs its own MCP server, which opens the project at its first tool call
+and closes it after 10 minutes without one (`-IdleMinutes`), so sessions take turns: while one has
+it, the others' calls and `decompile.ps1` say it's locked, and a server's next call tries again.
+(Until 2026-11-26 a server held it from its session's start to its end, and one that started
+while it was locked failed for good: gotcha `ghidra-project-held-by-an-idle-session`.)
 
 ## Usage
 
@@ -116,11 +119,13 @@ Comments become plate comments, so the decompile shows where each name came from
 ## MCP server (GhidraMCP 2.0)
 
 `mcp.ps1` serves the same project to an MCP client through GhidraMCP's headless (PyGhidra) mode,
-with `--no-analyze` (the project is already analyzed and seeded). It runs
-`uvx --python 3.12 --from "ghidra-mcp[headless] @ file:///<wheel>" ghidra-mcp --headless
---binary <spliced exe> --project %LOCALAPPDATA%\MEVR\ghidra --project-name LE1 --no-analyze ...`,
-which reuses the existing `/MassEffect1.exe`. Renames and comments made through MCP tools are
-saved to the project when the server exits. `-Offline` resolves the wheel's dependencies from uv's
+with `--no-analyze` (the project is already analyzed and seeded). It runs our `mcp_server.py`
+(GhidraMCP's own server and tools, imported) with
+`uv run --no-project --python 3.12 --with "ghidra-mcp[headless] @ file:///<wheel>" python mcp_server.py
+--idle-minutes 10 --headless --binary <spliced exe> --project %LOCALAPPDATA%\MEVR\ghidra --project-name LE1 --no-analyze ...`,
+which reuses the existing `/MassEffect1.exe`. Ghidra's JVM starts with the server, the project
+opens at the first tool call and is saved and closed after `-IdleMinutes` (10) without a call;
+renames and comments made through MCP tools are saved then (and when the server exits). `-Offline` resolves the wheel's dependencies from uv's
 cache only. The wheel path defaults to
 `F:\downloads\ghidramcp-2.0\x\GhidraMCP-release-2-0\ghidra_mcp-2.0.0-py3-none-any.whl`
 (`$env:MEVR_GHIDRA_MCP_WHEEL`).
@@ -158,6 +163,6 @@ optional Decompiler Parameter ID and Aggressive Instruction Finder off (they're 
 | `restore_prologues.py` | Writes back hook-patched prologues LExSDKv2 records (run by `setup.ps1`) |
 | `seed.ps1`, `collect_symbols.py` | Gather and apply names |
 | `decompile.ps1` | Decompile / search / rename / comment |
-| `mcp.ps1` | GhidraMCP headless server on the project |
+| `mcp.ps1`, `mcp_server.py` | GhidraMCP headless server on the project, opened per use and closed when idle |
 | `symbols-le1.csv` | Our names (committed) |
 | `scripts/MevrPreAnalysis.java`, `MevrApplyNames.java`, `MevrDecompile.java` | Ghidra scripts (Java GhidraScripts, no extra installs) |

@@ -45,7 +45,10 @@ dumpNatives = 1` or `MEVR_DUMP_NATIVES=1`), LExSDKv2's RVA table and `tools/ghid
 
 **One process at a time on the project**: `decompile.ps1`, `setup.ps1`, `seed.ps1` and the GhidraMCP server (`mcp.ps1`, tools
 `mcp__ghidra__*`: `decompile_function_by_address` takes absolute `0x140...`, `search_functions_by_name`, `get_xrefs_to`,
-renames) each open it. Stop the MCP server (`/mcp`) before running the scripts. Call `get_program_info` first in MCP.
+renames) each open it. A session's MCP server opens it at its first call and closes it after 10 minutes without one
+(`tools/ghidra/mcp_server.py`), so a "locked" answer from either means another session or script has it now: try again
+later; a server started before 2026-11-26 holds it until its session ends (gotcha ghidra-project-held-by-an-idle-session
+says how to free it). Call `get_program_info` first in MCP.
 
 Cross-references on the spliced copy (byte scan; "0 references" is strong evidence, not proof):
 
