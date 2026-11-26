@@ -24,7 +24,7 @@
 namespace mevr::ik::gun_toss {
 
 struct Settings {
-    bool on = false;               // [GunToss] on: off by default until the headset check
+    bool on = true;                // [GunToss] on: on by default (the owner, 2026-11-25)
     double tossSpeedMS = 1.6;      // a let-go with the hand at least this fast is a toss
     double tossSpinDegS = 540.0;   // ...or the wrist turning at least this fast (a flip)
     double gravityMS2 = 9.81;

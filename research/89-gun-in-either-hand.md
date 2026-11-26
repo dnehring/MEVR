@@ -5,7 +5,7 @@ The owner, 2026-11-24: guns "could be switched to be left or right-handed instea
 right-handed ... pull from the holster something like a shotgun and be able to switch it", leaning into Half-Life: Alyx;
 then, asked what the free hand's controls do while the left hand holds the gun: "I think it would be reasonable to flip the
 squad powers and mirror them". Step 2 of the order in research/73 section 5.4 (step 1, the gun's collision, is research/73
-section 5; step 3, the gun as a prop, is section 9 below: built 2026-11-25, off by default). Built 2026-11-24 on every game, on
+section 5; step 3, the gun as a prop, is section 9 below: built 2026-11-25, on by default the same day). Built 2026-11-24 on every game, on
 by default; unit-tested; **run on ME1's fake headset the same night** (section 6: the pass, the left-hand hold, the holster, the
 left hand's own draw), the rest [verify] (section 7).
 
@@ -152,8 +152,9 @@ owner's "Yes, start it" (2026-11-25). Built as section 9.
 
 ## 9. The gun as a prop (built 2026-11-25)
 
-**Off by default until the headset check** (`[GunToss] on = 1`; the owner's rule for a new control flow, memory "ask before
-interaction designs": the let-go that tosses is new). Every game; unit-tested (`tests/GunTossTests.cpp`); section 9.4 the run.
+**On by default** (`[GunToss] on = 0` turns it off): built off by default (the owner's rule for a new control flow, memory "ask
+before interaction designs": the let-go that tosses is new), turned on the same day by the owner's "Turn it on now" after the
+fake-headset run, before a headset try (section 9.5). Every game; unit-tested (`tests/GunTossTests.cpp`); section 9.4 the run.
 
 ### 9.1 What the player does
 
@@ -211,7 +212,7 @@ interaction designs": the let-go that tosses is new). Every game; unit-tested (`
 
 ### 9.3 Settings, console, logs
 
-`[GunToss]` in the settings file (appended once): `on` (0), `tossSpeedMS` 1.6, `tossSpinDegS` 540, `catchRadiusM` 0.10,
+`[GunToss]` in the settings file (appended once): `on` (1; an older file's 0 moved to 1 once, marker `onMoved`), `tossSpeedMS` 1.6, `tossSpinDegS` 540, `catchRadiusM` 0.10,
 `catchBufferS` 0.15, `returnS` 4, `returnDistanceM` 2; file-only `pickupRadiusM` 0.14, `restitution`, `friction`. Console
 `mevr guntoss [status | on | off | auto | throw <m/s ahead> [spin deg/s] [m/s up] | drop | returns <s>|auto]`: `throw` and
 `drop` make the next let-go of the gun a toss with that velocity (ahead along the view, spinning about the gun's side), for tests
@@ -254,3 +255,13 @@ rejection; saves unchanged.
 
 Not run: a real throw's velocity estimate (the fake headset's hands don't move: every toss was `mevr guntoss throw`), the
 trigger kept from the game while it flies, haptics, a bounce off a wall, ME2 and ME3.
+
+### 9.5 On by default (2026-11-25)
+
+The owner, asked after section 9.4 whether to try it in the headset first: "Turn it on now". `ik::gun_toss::Settings::on` is
+true and the appended block writes `on = 1` with the marker `onMoved = 1`. A settings file that already had the first build's
+block (`on = 0`, appended by any game that ran it, the fake-headset runs included) is moved to 1 once by
+`vr::settings_file::MoveDefault(path, "GunToss", "on", "0", "1", "onMoved")` in `game/GunToss`'s `RefreshSettings`, the marker in
+the same write, so a 0 set later is the player's (log `gun toss: [GunToss] on 0 -> 1 (moved once ...)`). The risk taken on: a
+fast let-go meant as a holster now tosses (the threshold, 1.6 m/s or 540 degrees a second, is untested with real hands), and ME2
+and ME3 haven't run it; `notes/headset-checklist.md` has the check.

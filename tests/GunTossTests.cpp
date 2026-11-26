@@ -69,7 +69,7 @@ gt::Input HandsAt(Vec3 right, bool rightDown, Vec3 left = {0.0, 500.0, 150.0}, b
 
 void Rules() {
     gt::Settings s;
-    CHECK(!s.on);  // off by default until the headset check
+    CHECK(s.on);  // on by default (the owner, 2026-11-25)
     CHECK(!gt::IsToss(1.0, 200.0, s));
     CHECK(gt::IsToss(2.0, 0.0, s));
     CHECK(gt::IsToss(0.2, 720.0, s));

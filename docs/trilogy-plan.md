@@ -481,8 +481,9 @@ These unblock the most: almost every other entry gets smaller once they land.
   game. Both seen on ME1's fake headset 2026-11-24 (research/73 section 5.3: the gun held off a door; research/89 section 6: the pass, the left-hand hold, the left hand's own draw).
   **Since 2026-11-25 the gun as a prop** (research/89 section 9, the owner's "Yes, start it"; step 3 of the order): a fast
   let-go or a wrist flick tosses the gun, our own flight with the game's traces for its bounces, a fresh squeeze of either grip
-  near its handle catches it (the other hand then the gun hand), a gun left lying goes back to its holster; every game, **off by
-  default** until the headset check (`[GunToss] on`), unit-tested (core/ik/GunToss); seen on ME1's fake headset 2026-11-25
+  near its handle catches it (the other hand then the gun hand), a gun left lying goes back to its holster; every game, **on by
+  default** since the owner's "Turn it on now" the same day (`[GunToss] on`, research/89 section 9.5), unit-tested
+  (core/ik/GunToss); seen on ME1's fake headset 2026-11-25
   (research/89 section 9.4: the flight, a catch, pick-ups by either hand, back to its holster).
 - **Shared since 2026-11-18 (lane ANC, the owner's ME2 session's "almost magnetic" cover):** a crouch keeps first person
   (`ik::FirstPersonAnchor`: with the floor lock, or a crouch on foot out of cover, only the horizontal distance to Shepard's

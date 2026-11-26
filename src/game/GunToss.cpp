@@ -49,11 +49,12 @@ constexpr char kBlock[] =
     "; The gun as a prop (research/89 section 9): let go of the gun with a throw or a flick of the wrist and it flies; squeeze\n"
     "; either grip as it comes to your hand to catch it (the hand that catches it is the gun hand then), or pick it up from where\n"
     "; it fell. Nothing fires while it's out of your hand. Left lying, it goes back to its holster after returnS seconds or once you\n"
-    "; are returnDistanceM away. on = 1 turns it on (off until it has been tried in a headset). tossSpeedMS: how fast the hand must\n"
-    "; move at the let-go (m/s), tossSpinDegS: or how fast the wrist must turn (degrees a second); a slower let-go puts the gun\n"
-    "; back in its holster as ever. catchRadiusM: how near the gun's handle a squeezing hand must be; catchBufferS: how early the\n"
-    "; squeeze may come.\n"
-    "on = 0\n"
+    "; are returnDistanceM away. on = 0 turns it off (a let-go then always puts the gun back in its holster). tossSpeedMS: how\n"
+    "; fast the hand must move at the let-go (m/s), tossSpinDegS: or how fast the wrist must turn (degrees a second); a slower\n"
+    "; let-go puts the gun back in its holster as ever. catchRadiusM: how near the gun's handle a squeezing hand must be;\n"
+    "; catchBufferS: how early the squeeze may come. onMoved: an older file's on = 0 (the first build's default) moved to 1 once.\n"
+    "on = 1\n"
+    "onMoved = 1\n"
     "tossSpeedMS = 1.6\n"
     "tossSpinDegS = 540\n"
     "catchRadiusM = 0.10\n"
@@ -75,6 +76,7 @@ std::optional<double> gFreezeAt;        // `mevr guntoss freeze at <s>`: a fligh
 bool gFrozen = false;
 std::uint64_t gSettingsAtMs = 0;
 bool gTriedAppend = false;
+bool gTriedMove = false;
 
 gt::Machine gMachine;
 gt::Gun gGun;
@@ -146,13 +148,24 @@ void RefreshSettings() {
     }
     gSettingsAtMs = now;
     std::filesystem::path const path = engine::SettingsFile();
-    ini::Loaded const loaded = vr::settings_file::Load(path);
+    ini::Loaded loaded = vr::settings_file::Load(path);
     if (loaded.exists && loaded.file.find("GunToss") == loaded.file.end() && !gTriedAppend) {
         gTriedAppend = true;
         if (std::string const error = vr::settings_file::Append(path, kBlock); error.empty()) {
             log::Info("gun toss: added the [GunToss] defaults to {}", ini::Utf8(path));
         } else {
             log::Warn("gun toss: couldn't add the [GunToss] defaults to {} ({}); they apply", ini::Utf8(path), error);
+        }
+    } else if (loaded.exists && !gTriedMove && !ini::Get(loaded.file, "GunToss", "onMoved")) {
+        // The first build (2026-11-25) appended on = 0; the owner turned it on by default the same day. Moved once, with the
+        // marker in the same write, so a later 0 is the player's (core/vr/SettingsFile MoveDefault).
+        gTriedMove = true;
+        auto const moved = vr::settings_file::MoveDefault(path, "GunToss", "on", "0", "1", "onMoved");
+        if (moved.moved && !moved.from.empty()) {
+            log::Info("gun toss: [GunToss] on 0 -> 1 (moved once: the gun as a prop is on by default)");
+            loaded = vr::settings_file::Load(path);
+        } else if (!moved.error.empty()) {
+            log::Warn("gun toss: couldn't move [GunToss] on to 1 in {} ({})", ini::Utf8(path), moved.error);
         }
     }
     gt::Settings s;

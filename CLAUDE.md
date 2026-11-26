@@ -602,7 +602,8 @@ switching frameworks.
   left hand (the runtime aim pose). `mevr gunhand [status|left|right|auto]`; logs `gun hand:`; snapshot `"mod"."gunHand"`.
   Seen on ME1's fake headset 2026-11-24 (research/89 section 6: the pass, the left-hand hold, the left hand's own draw at a
   holster; replays with `make-walk-recording.py`'s `lgrip` and `lat@X@Y@Z`); firing left-handed, ME2 and ME3 not yet.
-  **The gun as a prop** (research/89 section 9, 2026-11-25, the owner's "Yes, start it"; **off by default**, `[GunToss] on`;
+  **The gun as a prop** (research/89 section 9, 2026-11-25, the owner's "Yes, start it"; **on by default** since the owner's
+  "Turn it on now" the same day, `[GunToss] on` (an older file's 0 moved once, marker `onMoved`);
   rules and flight `core/ik/GunToss`, unit-tested; `game/GunToss`): a let-go of the gun at 1.6 m/s or a wrist flick at 540
   degrees a second (away from a holster, alone on the gun) tosses it: our own rigid body under gravity, one `Engine.Actor.Trace`
   a tick for its bounces, at rest on its side; a fresh squeeze of either grip with its handle within 10 cm (0.15 s early allowed;
