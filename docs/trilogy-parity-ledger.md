@@ -651,9 +651,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 78 | 76 | 63 | run 83, out 4, ungated 30, unreferenced 9, unbuilt 4 | 29 of 66 | 90 |
-| LE2 | halcyon-le2 | 78 | 69 | 60 | run 73, ready 8, out 14, ungated 28, unreferenced 3, unbuilt 4 | 59 of 66 | 4 |
-| LE3 | halcyon-le3 | 80 | 67 | 62 | run 73, ready 8, out 13, ungated 29, unreferenced 4, unbuilt 3 | 59 of 66 | 2 |
+| LE1 | halcyon-le1 | 78 | 76 | 63 | run 84, out 4, ungated 30, unreferenced 9, unbuilt 4 | 29 of 66 | 90 |
+| LE2 | halcyon-le2 | 78 | 69 | 60 | run 74, ready 8, out 14, ungated 28, unreferenced 3, unbuilt 4 | 59 of 66 | 4 |
+| LE3 | halcyon-le3 | 80 | 67 | 62 | run 74, ready 8, out 13, ungated 29, unreferenced 4, unbuilt 3 | 59 of 66 | 2 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -947,6 +947,7 @@ Helpers applied, in order:
 | `game/HandsTrace` | ungated | ungated | ungated |
 | `game/HeadSim` | ungated | ungated | ungated |
 | `game/HeadTracking` | run | run | run |
+| `game/HitReaction` | run | run | run |
 | `game/HoloProbe` | run | out | out |
 | `game/Holsters` | run | run | run |
 | `game/HudPieces` | ungated | run | ungated |

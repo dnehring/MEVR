@@ -346,7 +346,7 @@ The questions lanes NAS2, NAS3, STEP1, STEP2 and SEAT1 left; every answer keeps 
 - **Scenes in the acted-on table where only Shepard gets hurt stay on the 3D screen** (Kasumi's failed pours, ME3's shuttle jolts:
   the rule follows the census kind; section 10.1).
 - **A conversation with one acted-on line goes to the screen whole** (no per-line switch).
-- **Flinches (`StandardImpact`) and ME2's on-fire reaction are not knockdowns** (section 10.2).
+- **Flinches (`StandardImpact`) and ME2's on-fire reaction are not knockdowns** (section 10.2). Since 2026-11-26 (the owner: "stop this behavior entirely") the flinches are refused for the player in VR first person on every game (lane HIT1, research/92; C4's additives on ME1 too).
 - **The walking legs' default stays the game's cycle** (`[Body] baseMovingLegs = animation`) until the owner's headset comparison
   with `steps` (research/79).
 - **The stepping legs keep their body drop** (up to 0.15 m at a walk, no foot slide) **and their short, quick run steps** (up to 3.4

@@ -1002,6 +1002,13 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 [docs/trilogy-plan.md](../docs/trilogy-plan.md) "Headset-only checks"; T-numbers are its features. ME2's earlier lines
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
+### No flinch when hit (lane HIT1, 2026-11-26; research/92)
+- [ ] In a firefight on ME1, ME2 and ME3, stand in the open with the weapon raised to the eye (a red dot or a scope) and get
+      shot: does the body, the gun and the view stay still at each hit, the sight on the eye, with a short buzz in both hands?
+      ME2: the shields breaking was the old flinch's strongest. Knockbacks and staggers still dip and hide the body. A/B:
+      `mevr flinch game` / `mevr flinch refuse`; `mevr flinch status` counts; a log `hit reaction: ... got through anyway` is a
+      missed path. ME1 is unmeasured.
+
 ### ME3's mounted guns (lane T35, 2026-11-25; research/le3-mounted-guns.md)
 - [ ] Drift (research/le3-mounted-guns.md section 16; none on the fake headset): at the Rannoch N7 tower gun hold both handles
       still for a minute, look around and lean, sweep the gun left and right a few times and come back to where you started, let

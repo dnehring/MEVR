@@ -7,6 +7,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **No flinch when you're hit (all three games).** In VR first person, Shepard's hit reaction no longer plays on your
+  body: the gun stays at your eye and the view stays still when you're shot. Knockdowns, damage and shields are the game's as
+  before; a short buzz in both hands tells you that you were hit. `[Body] hitReactions = 1` brings the game's flinch back,
+  `[Body] hitHaptic = 0` turns the buzz off.
 - **Throw your biotics like a ball (all three games).** You can let go of the left trigger partway through a biotic motion,
   the way you let go of a ball: if you held it as the motion began and let go no more than a quarter of a second before the
   motion counts, the power still casts. The same goes for a fist you open as you punch. `[PowerWheel] bioticFocusGraceS = 0`
