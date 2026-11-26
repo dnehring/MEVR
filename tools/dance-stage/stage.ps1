@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+﻿# SPDX-License-Identifier: MIT
 <#
 The dance stage in the running game (tools/dance-stage/README.md): the companions' romance-scene characters streamed into
 the Normandy, each in front of the player looping one of the clubs' exotic dances, wearing game/Hair's rigged body (so the
@@ -57,13 +57,14 @@ Start-Sleep -Seconds $StreamWaitS
 Run 'mevr hair bodies' | Out-Null   # the rigged stand-ins asked again for the new characters
 # Streaming a romance level in starts its scene (its level-loaded event): every matinee there stopped (input 2, Stop).
 foreach ($n in $names) {
-    $found = Run "mevr instances SeqAct_Interp $($cast[$n].level)"
-    $count = @($found | Select-String '^\[\d+\]').Count
+    $found = Run "mevr instances SeqAct_Interp $($cast[$n].level.ToLower())"
+    $count = ([regex]::Matches(($found -join "`n"), '(?m)^\[\d+\]')).Count
     if ($count -gt 0) {
         Run (0..($count - 1) | ForEach-Object { "mevr activate $_ 2" }) 30 | Out-Null
         "$n's scene: $count matinee(s) stopped"
     }
 }
+Start-Sleep -Seconds 1   # the scene's cinematic mode let go: the player's pawn is the controller's again
 
 if ($OnBed) {
     Run 'mevr dance stop' | Out-Null   # whoever danced is added again, now on the bed

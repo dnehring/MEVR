@@ -86,6 +86,8 @@ struct Dancer {
     ue3::Object* set = nullptr;   // the set we added to the body's AnimSets
     int slot = 0;
     int dance = 0;                // index into Dances()
+    ue3::Vector home{};           // where she stood when added (a romance scene stages her on the bed)
+    ue3::Rotator homeFacing{};
     double rate = 1.0;
 };
 std::vector<Dancer> gDancers;
@@ -405,6 +407,61 @@ void Place(Dancer& d) {
         return;
     }
     bool const bed = d.slot == kBedSlot;
+    if (bed) {
+        // The bed: the nearest surface 30-80 units over the player's floor within 2.5 m (a grid of downward traces), its middle
+        // (the hits within 1 m of the nearest one), facing the player. Her own spot can't be used: a romance level keeps its
+        // actors at the origin until its matinee moves them.
+        auto const floor = SurfaceUnder(pawn, d.actor, at->x, at->y, at->z);
+        if (!floor) {
+            log::Info("dance stage: no floor under the player: the bed can't be found");
+            return;
+        }
+        std::vector<ue3::Vector> hits;
+        float const step = 15.0f, reach = 250.0f;
+        for (float dx = -reach; dx <= reach; dx += step) {
+            for (float dy = -reach; dy <= reach; dy += step) {
+                if (dx * dx + dy * dy > reach * reach || dx * dx + dy * dy < 40.0f * 40.0f) continue;
+                auto const z = SurfaceUnder(pawn, d.actor, at->x + dx, at->y + dy, at->z);
+                if (z && *z - *floor >= 30.0f && *z - *floor <= 80.0f) hits.push_back({at->x + dx, at->y + dy, *z});
+            }
+        }
+        if (hits.empty()) {
+            log::Info("dance stage: no surface 30-80 units over the floor within 2.5 m: no bed found, she stays in slot 0");
+            d.slot = 0;
+            Place(d);
+            return;
+        }
+        auto dist2 = [&](ue3::Vector const& v) { return (v.x - at->x) * (v.x - at->x) + (v.y - at->y) * (v.y - at->y); };
+        ue3::Vector const nearest = *std::min_element(hits.begin(), hits.end(), [&](auto const& l, auto const& r) { return dist2(l) < dist2(r); });
+        double sx = 0, sy = 0, sz = 0;
+        int n = 0;
+        for (ue3::Vector const& h : hits) {
+            if ((h.x - nearest.x) * (h.x - nearest.x) + (h.y - nearest.y) * (h.y - nearest.y) > 100.0f * 100.0f) continue;
+            sx += h.x; sy += h.y; sz = std::max(sz, static_cast<double>(h.z)); ++n;
+        }
+        ue3::Vector to{static_cast<float>(sx / n), static_cast<float>(sy / n), 0.0f};
+        to.z = at->z + (static_cast<float>(sz) - *floor);
+        double const toward = std::atan2(at->y - to.y, at->x - to.x);
+        ue3::Rotator face{};
+        face.yaw = static_cast<std::int32_t>(std::lround(toward * 65536.0 / (2.0 * kPi))) & 0xFFFF;
+        bool const hide = false;
+        Call(gSetHidden, d.actor, [](ue3::Params& p, void const* a) { p.SetBool("bNewHidden", *static_cast<bool const*>(a)); }, &hide);
+        if (ue3::Vector* const place = gLocation.In<ue3::Vector>(d.actor)) {
+            *place = to;
+            write_journal::Wrote("DanceStage.location", d.actor, sizeof(ue3::Vector));
+        }
+        struct U {
+            bool collision, transform;
+        } u{false, true};
+        Call(gForceUpdate, d.actor, [](ue3::Params& p, void const* a) {
+            p.SetBool("bCollisionUpdate", static_cast<U const*>(a)->collision);
+            p.SetBool("bTransformOnly", static_cast<U const*>(a)->transform);
+        }, &u);
+        Call(gSetRotation, d.actor, [](ue3::Params& p, void const* a) { p.Set("NewRotation", *static_cast<ue3::Rotator const*>(a)); }, &face);
+        log::Info("dance stage: {} placed on the bed at ({:.0f}, {:.0f}, {:.0f}): {} of {} surface hits there, {:.0f} units over the floor",
+            PathOf(d.actor), to.x, to.y, to.z, n, hits.size(), sz - *floor);
+        return;
+    }
     int const side = bed || d.slot == 0 ? 0 : ((d.slot % 2 == 1) ? 1 : -1) * ((d.slot + 1) / 2);
     double const yaw = static_cast<double>(facing->yaw) * (2.0 * kPi / 65536.0) + side * kSlotDeg * kPi / 180.0;
     double const distanceM = bed ? kBedM : kArcM;
@@ -560,6 +617,8 @@ std::string Add(std::istringstream& words) {
         d.gesturesWas = gInMatinee.ReadBool(d.gestures).value_or(false);
         gInMatinee.WriteBool(d.gestures, true);  // the gestures stand down, as in a cutscene
     }
+    d.home = player::Location(c.actor).value_or(ue3::Vector{});
+    d.homeFacing = player::Rotation(c.actor).value_or(ue3::Rotator{});
     Place(d);
     Play(d, dances[static_cast<std::size_t>(dance)]);
     gDancers.push_back(d);
