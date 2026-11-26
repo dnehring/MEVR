@@ -71,6 +71,7 @@
 #include "game/GamepadMapping.hpp"
 #include "game/GunKick.hpp"
 #include "game/AnimDriver.hpp"
+#include "game/DanceStage.hpp"
 #include "game/Hair.hpp"
 #include "game/GunHand.hpp"
 #include "game/HandContact.hpp"
@@ -2046,6 +2047,7 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         }
         game::hair::Tick(deltaSeconds);
         game::anim_driver::Tick(deltaSeconds);
+        game::dance_stage::Tick(deltaSeconds);
 #if defined(MEVR_GAME_LE2)
         if(game::firewalker_crew::Tick()) EnsureBonePoseHook();
 #endif
@@ -2423,6 +2425,7 @@ MEVR_MOD_API void MevrModShutdown() {
     game::hand_contact::Shutdown();
     game::gun_hand::Shutdown({GunHandPublisher(gHost)});
     game::anim_driver::Shutdown();
+    game::dance_stage::Shutdown();
 #if defined(MEVR_GAME_LE2)
     game::firewalker_crew::Shutdown();
 #endif

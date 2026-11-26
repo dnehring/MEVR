@@ -1,0 +1,560 @@
+// SPDX-License-Identifier: MIT
+#include "game/DanceStage.hpp"
+
+#include "core/Log.hpp"
+#include "core/WriteJournal.hpp"
+#include "engine/GameAdapter.hpp"
+#include "engine/XrToUnreal.hpp"
+#include "game/Player.hpp"
+#include "ue3/Handles.hpp"
+#include "ue3/Memory.hpp"
+#include "ue3/Params.hpp"
+#include "ue3/Runtime.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <format>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace mevr::game::dance_stage {
+namespace {
+
+ue3::ClassRef gStuntClass{"SFXGame.SFXStuntActor", ue3::kEveryGame};
+ue3::FieldRef gStuntBody{"SFXGame.SFXStuntActor", "BodyMesh", ue3::kEveryGame};
+ue3::FieldRef gStuntHair{"SFXGame.SFXStuntActor", "HairMesh", ue3::kEveryGame};
+ue3::ClassRef gGesturesClass{"SFXGame.SFXModule_Gestures", ue3::kEveryGame};
+ue3::FieldRef gInMatinee{"SFXGame.SFXModule_Gestures", "m_bInMatinee", ue3::kEveryGame};
+ue3::ClassRef gSequenceClass{"Engine.AnimSequence", ue3::kEveryGame};
+ue3::ClassRef gAnimSetClass{"Engine.AnimSet", ue3::kEveryGame};
+ue3::FieldRef gSetSequences{"Engine.AnimSet", "Sequences", ue3::kEveryGame};
+ue3::FieldRef gSequenceName{"Engine.AnimSequence", "SequenceName", ue3::kEveryGame};
+ue3::FieldRef gSequenceLength{"Engine.AnimSequence", "SequenceLength", ue3::kEveryGame};
+ue3::ClassRef gNodeSequenceClass{"Engine.AnimNodeSequence", ue3::kEveryGame};
+ue3::FieldRef gNodeName{"Engine.AnimNode", "NodeName", ue3::kEveryGame};
+ue3::FieldRef gNodeSkel{"Engine.AnimObject", "SkelComponent", ue3::kEveryGame};
+ue3::FieldRef gMeshAnimSets{"Engine.SkeletalMeshComponent", "AnimSets", ue3::kEveryGame};
+ue3::FieldRef gMeshAnimSetUpdated{"Engine.SkeletalMeshComponent", "bAnimSetUpdated", ue3::kEveryGame};
+ue3::FieldRef gWorldInfo{"Engine.Actor", "WorldInfo", ue3::kEveryGame};
+ue3::FieldRef gHidden{"Engine.Actor", "bHidden", ue3::kEveryGame};
+ue3::FieldRef gLocation{"Engine.Actor", "Location", ue3::kEveryGame};
+ue3::FieldRef gPawnList{"Engine.WorldInfo", "PawnList", ue3::kEveryGame};
+ue3::FieldRef gNextPawn{"Engine.Pawn", "NextPawn", ue3::kEveryGame};
+ue3::FieldRef gPawnHair{"SFXGame.BioPawn", "m_oHairMesh", ue3::kEveryGame};
+ue3::FunctionRef gSetAnim{"Engine.AnimNodeSequence.SetAnim", ue3::kEveryGame};
+ue3::FunctionRef gPlayAnim{"Engine.AnimNodeSequence.PlayAnim", ue3::kEveryGame};
+ue3::FunctionRef gStopAnim{"Engine.AnimNodeSequence.StopAnim", ue3::kEveryGame};
+ue3::FunctionRef gSetLocation{"Engine.Actor.SetLocation", ue3::kEveryGame};
+ue3::FunctionRef gSetRotation{"Engine.Actor.SetRotation", ue3::kEveryGame};
+ue3::FunctionRef gSetHidden{"Engine.Actor.SetHidden", ue3::kEveryGame};
+ue3::FunctionRef gForceUpdate{"Engine.Actor.ForceUpdateComponents", ue3::kEveryGame};
+ue3::FunctionRef gDynamicLoadObject{"Core.Object.DynamicLoadObject", ue3::kEveryGame};
+
+constexpr double kPi = 3.14159265358979323846;
+constexpr double kArcM = 2.0;          // the dancers' distance from the player
+constexpr double kSlotDeg = 40.0;      // between slots: 0 ahead, 1 left, 2 right, 3 further left ...
+constexpr int kMaxDancers = 8;
+
+struct RawArray {
+    void* data;
+    std::int32_t count;
+    std::int32_t max;
+};
+
+struct Dancer {
+    ue3::Object* actor = nullptr;
+    ue3::Object* body = nullptr;
+    ue3::Object* node = nullptr;
+    ue3::Object* gestures = nullptr;
+    bool gesturesWas = false;
+    bool hiddenWas = false;
+    RawArray oldSets{};
+    void* ourSets = nullptr;
+    ue3::Object* set = nullptr;   // the set we added to the body's AnimSets
+    int slot = 0;
+    int dance = 0;                // index into Dances()
+    double rate = 1.0;
+};
+std::vector<Dancer> gDancers;
+ue3::Object const* gWorld = nullptr;
+ue3::Object* gLoadedSet = nullptr;
+
+std::string Lower(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
+std::string PathOf(ue3::Object const* o) {
+    return o != nullptr ? ue3::runtime::FullName(o) : std::string("none");
+}
+
+ue3::Object* PlayerPawn() {
+    ue3::Object* const controller = player::Controller();
+    return controller != nullptr ? player::Pawn(controller) : nullptr;
+}
+
+ue3::Object* PlayerWorld() {
+    ue3::Object* const pawn = PlayerPawn();
+    return pawn != nullptr ? gWorldInfo.Read<ue3::Object*>(pawn).value_or(nullptr) : nullptr;
+}
+
+bool Call(ue3::FunctionRef& ref, ue3::Object* on, void (*fill)(ue3::Params&, void const*), void const* arg) {
+    ue3::Function* const f = ref.Get();
+    if (f == nullptr || on == nullptr) {
+        return false;
+    }
+    ue3::Params p(ue3::runtime::Get(), f);
+    if (fill != nullptr) {
+        fill(p, arg);
+    }
+    return ue3::runtime::Call(on, f, p);
+}
+
+// The dances: sequences of an AnimSet (ours, `<package>.Dances`, first) whose name says dance.
+struct Dance {
+    ue3::Object* sequence;
+    ue3::Object* set;
+};
+std::vector<Dance> Dances() {
+    ue3::Reflection& r = ue3::runtime::Get();
+    std::vector<Dance> out;
+    ue3::Class* const setClass = gAnimSetClass.Get();
+    if (setClass == nullptr) {
+        return out;
+    }
+    auto add = [&](ue3::Object* set) {
+        auto const list = gSetSequences.ElementsOf(set, 4096);
+        if (!list) return;
+        for (std::int32_t k = 0; k < list->count; ++k) {
+            ue3::Object* const s = *static_cast<ue3::Object**>(list->At(k));
+            if (s == nullptr || !r.IsAlive(s) || Lower(PathOf(s)).find("danc") == std::string::npos) continue;
+            if (std::none_of(out.begin(), out.end(), [&](Dance const& d) {
+                    return gSequenceName.Read<ue3::Name>(d.sequence) == gSequenceName.Read<ue3::Name>(s);
+                })) {
+                out.push_back({s, set});
+            }
+        }
+    };
+    if (gLoadedSet != nullptr && r.IsAlive(gLoadedSet)) {
+        add(gLoadedSet);
+    }
+    for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
+        ue3::Object* const o = r.ObjectAt(i);
+        if (o != nullptr && o != gLoadedSet && r.IsAlive(o) && r.IsA(o, setClass) && PathOf(o).find("Default__") == std::string::npos) {
+            add(o);
+        }
+    }
+    return out;
+}
+
+std::string Load() {
+    ue3::Object* const controller = player::Controller();
+    if (controller == nullptr || gDynamicLoadObject.Get() == nullptr || gAnimSetClass.Get() == nullptr) {
+        return "mevr dance load: no player controller, or DynamicLoadObject/AnimSet not found";
+    }
+    std::string const path = std::string("MEVR_Dances_") + MEVR_GAME_NAME_A + ".Dances";
+    ue3::memory::OwnedString text(ue3::memory::Widen(path));
+    if (!text.Valid()) {
+        return "mevr dance load: the engine's allocator isn't known yet";
+    }
+    ue3::Params p(ue3::runtime::Get(), gDynamicLoadObject.Get());
+    if (!p.Set("ObjectName", text.Get()) || !p.Set("ObjectClass", static_cast<ue3::Object*>(gAnimSetClass.Get())) || !p.SetBool("MayFail", true)) {
+        return "mevr dance load: DynamicLoadObject's parameters couldn't be set";
+    }
+    ue3::runtime::Call(controller, gDynamicLoadObject.Get(), p);
+    gLoadedSet = p.Return<ue3::Object*>().value_or(nullptr);
+    if (gLoadedSet == nullptr) {
+        return "couldn't load " + path + " (tools/dance-stage/build.ps1 builds and installs it; the game must be restarted after an install: its TOC)";
+    }
+    std::string out = "loaded " + PathOf(gLoadedSet) + ":";
+    for (Dance const& d : Dances()) {
+        out += std::format("\n  {} ({:.1f} s)", PathOf(d.sequence), gSequenceLength.Read<float>(d.sequence).value_or(0.0f));
+    }
+    log::Info("dance stage: {}", out);
+    return out;
+}
+
+struct Character {
+    ue3::Object* actor = nullptr;
+    ue3::Object* body = nullptr;
+};
+
+// A stunt actor (ME3's conversation characters: the romance scenes' Liara and Miranda) or a pawn, by its name or meshes.
+Character Find(std::string const& what, ue3::Object* world) {
+    ue3::Reflection& r = ue3::runtime::Get();
+    std::string const key = Lower(what);
+    auto taken = [&](ue3::Object* a) {
+        return std::any_of(gDancers.begin(), gDancers.end(), [&](Dancer const& d) { return d.actor == a; });
+    };
+    if (ue3::Class* const cls = gStuntClass.Get()) {
+        for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
+            ue3::Object* const o = r.ObjectAt(i);
+            if (o == nullptr || !r.IsAlive(o) || !r.IsA(o, cls) || gWorldInfo.Read<ue3::Object*>(o).value_or(nullptr) != world || taken(o)) {
+                continue;
+            }
+            ue3::Object* const body = gStuntBody.Read<ue3::Object*>(o).value_or(nullptr);
+            ue3::Object* const hair = gStuntHair.Read<ue3::Object*>(o).value_or(nullptr);
+            std::string const text = Lower(PathOf(o) + " " + (body != nullptr ? PathOf(player::SkeletalMesh(body)) : "") + " " +
+                                           (hair != nullptr && r.IsAlive(hair) ? PathOf(player::SkeletalMesh(hair)) : ""));
+            if (body != nullptr && text.find(key) != std::string::npos) {
+                return {o, body};
+            }
+        }
+    }
+    ue3::Object* const playerPawn = PlayerPawn();
+    int guard = 0;
+    for (ue3::Object* p = gPawnList.Read<ue3::Object*>(world).value_or(nullptr); p != nullptr && guard < 512;
+         p = gNextPawn.Read<ue3::Object*>(p).value_or(nullptr), ++guard) {
+        if (!r.IsAlive(p)) {
+            break;  // a level torn down under us leaves freed pawns in the list (CLAUDE.md, LivePawns)
+        }
+        if (p == playerPawn || taken(p)) {
+            continue;
+        }
+        ue3::Object* const body = player::Mesh(p);
+        ue3::Object* const hair = player::IsBioPawn(p) ? gPawnHair.Read<ue3::Object*>(p).value_or(nullptr) : nullptr;
+        std::string const text = Lower(PathOf(p) + " " + (body != nullptr ? PathOf(player::SkeletalMesh(body)) : "") + " " +
+                                       (hair != nullptr && r.IsAlive(hair) ? PathOf(player::SkeletalMesh(hair)) : ""));
+        if (body != nullptr && text.find(key) != std::string::npos) {
+            return {p, body};
+        }
+    }
+    return {};
+}
+
+// The body's AnimNodeSequence a cutscene drives (MatineeAnim); the names of the others when there is none.
+ue3::Object* MatineeNode(ue3::Object* body, std::string* others) {
+    ue3::Reflection& r = ue3::runtime::Get();
+    ue3::Class* const cls = gNodeSequenceClass.Get();
+    if (cls == nullptr) {
+        return nullptr;
+    }
+    for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
+        ue3::Object* const o = r.ObjectAt(i);
+        if (o == nullptr || !r.IsAlive(o) || !r.IsA(o, cls) || gNodeSkel.Read<ue3::Object*>(o).value_or(nullptr) != body) {
+            continue;
+        }
+        auto const name = gNodeName.Read<ue3::Name>(o);
+        std::string const text = name ? ue3::runtime::NameText(*name) : std::string("?");
+        if (text == "MatineeAnim") {
+            return o;
+        }
+        if (others != nullptr && others->size() < 400) {
+            *others += " " + text;
+        }
+    }
+    return nullptr;
+}
+
+ue3::Object* Gestures(ue3::Object* actor) {
+    ue3::Reflection& r = ue3::runtime::Get();
+    ue3::Class* const cls = gGesturesClass.Get();
+    if (cls == nullptr) {
+        return nullptr;
+    }
+    for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
+        ue3::Object* const o = r.ObjectAt(i);
+        if (o != nullptr && r.IsAlive(o) && r.IsA(o, cls) && r.OuterOf(o) == actor) {
+            return o;
+        }
+    }
+    return nullptr;
+}
+
+RawArray* SetsOf(ue3::Object* body) {
+    return static_cast<RawArray*>(gMeshAnimSets.Address(body));
+}
+
+// The body's own sets plus `set` (ours, in engine memory), unless it already has it.
+bool AddSet(Dancer& d, ue3::Object* set) {
+    RawArray* const sets = SetsOf(d.body);
+    if (sets == nullptr) {
+        return false;
+    }
+    for (std::int32_t i = 0; i < sets->count; ++i) {
+        if (static_cast<ue3::Object**>(sets->data)[i] == set) {
+            return true;
+        }
+    }
+    bool const ours = d.ourSets != nullptr && sets->data == d.ourSets;
+    std::int32_t const count = std::clamp(sets->count, 0, 256);
+    void* const grown = ue3::memory::Malloc(static_cast<std::size_t>(count + 1) * sizeof(void*));
+    if (grown == nullptr) {
+        return false;
+    }
+    if (count > 0 && sets->data != nullptr) {
+        std::memcpy(grown, sets->data, static_cast<std::size_t>(count) * sizeof(void*));
+    }
+    static_cast<ue3::Object**>(grown)[count] = set;
+    if (!ours) {
+        d.oldSets = *sets;
+    }
+    *sets = RawArray{grown, count + 1, count + 1};
+    write_journal::Wrote("DanceStage.animSets", sets, sizeof(RawArray));
+    if (ours) {
+        ue3::memory::Free(d.ourSets);
+    }
+    d.ourSets = grown;
+    d.set = set;
+    gMeshAnimSetUpdated.WriteBool(d.body, true);
+    return true;
+}
+
+void Play(Dancer& d, Dance const& dance) {
+    AddSet(d, dance.set);
+    auto const name = gSequenceName.Read<ue3::Name>(dance.sequence);
+    if (!name) {
+        return;
+    }
+    ue3::Name const seqName = *name;
+    Call(gSetAnim, d.node, [](ue3::Params& p, void const* a) { p.Set("Sequence", *static_cast<ue3::Name const*>(a)); }, &seqName);
+    struct Args {
+        float rate;
+    } args{static_cast<float>(d.rate)};
+    Call(gPlayAnim, d.node, [](ue3::Params& p, void const* a) {
+        p.SetBool("bLoop", true);
+        p.Set("InRate", static_cast<Args const*>(a)->rate);
+        p.Set("StartTime", 0.0f);
+    }, &args);
+}
+
+// On the arc in front of the player, facing them.
+void Place(Dancer& d) {
+    ue3::Object* const pawn = PlayerPawn();
+    auto const at = pawn != nullptr ? player::Location(pawn) : std::nullopt;
+    auto const facing = pawn != nullptr ? player::Rotation(pawn) : std::nullopt;
+    if (!at || !facing) {
+        return;
+    }
+    int const side = d.slot == 0 ? 0 : ((d.slot % 2 == 1) ? 1 : -1) * ((d.slot + 1) / 2);
+    double const yaw = static_cast<double>(facing->yaw) * (2.0 * kPi / 65536.0) + side * kSlotDeg * kPi / 180.0;
+    ue3::Vector to = *at;
+    to.x += static_cast<float>(std::cos(yaw) * kArcM * engine::kUnitsPerMeter);
+    to.y += static_cast<float>(std::sin(yaw) * kArcM * engine::kUnitsPerMeter);
+    ue3::Rotator face{};
+    face.yaw = static_cast<std::int32_t>(std::lround((yaw + kPi) * 65536.0 / (2.0 * kPi))) & 0xFFFF;
+    bool const hide = false;
+    Call(gSetHidden, d.actor, [](ue3::Params& p, void const* a) { p.SetBool("bNewHidden", *static_cast<bool const*>(a)); }, &hide);
+    ue3::Params move(ue3::runtime::Get(), gSetLocation.Get());
+    bool placed = false;
+    if (gSetLocation.Get() != nullptr) {
+        move.Set("NewLocation", to);
+        ue3::runtime::Call(d.actor, gSetLocation.Get(), move);
+        placed = move.Return<bool>().value_or(false);
+    }
+    if (!placed) {
+        // SetLocation refuses a far move into another part of the level (game/Hair's bring): written directly.
+        if (ue3::Vector* const place = gLocation.In<ue3::Vector>(d.actor)) {
+            *place = to;
+            write_journal::Wrote("DanceStage.location", d.actor, sizeof(ue3::Vector));
+            struct U {
+                bool collision, transform;
+            } u{false, true};
+            Call(gForceUpdate, d.actor, [](ue3::Params& p, void const* a) {
+                p.SetBool("bCollisionUpdate", static_cast<U const*>(a)->collision);
+                p.SetBool("bTransformOnly", static_cast<U const*>(a)->transform);
+            }, &u);
+        }
+    }
+    Call(gSetRotation, d.actor, [](ue3::Params& p, void const* a) { p.Set("NewRotation", *static_cast<ue3::Rotator const*>(a)); }, &face);
+}
+
+void PutBack(Dancer& d) {
+    ue3::Reflection& r = ue3::runtime::Get();
+    if (d.node != nullptr && r.IsAlive(d.node)) {
+        Call(gStopAnim, d.node, nullptr, nullptr);
+    }
+    if (d.body != nullptr && r.IsAlive(d.body)) {
+        if (RawArray* const sets = SetsOf(d.body); sets != nullptr && d.ourSets != nullptr && sets->data == d.ourSets) {
+            *sets = d.oldSets;
+            write_journal::Wrote("DanceStage.animSets", sets, sizeof(RawArray));
+            gMeshAnimSetUpdated.WriteBool(d.body, true);
+            ue3::memory::Free(d.ourSets);
+        }
+    }
+    if (d.gestures != nullptr && r.IsAlive(d.gestures)) {
+        gInMatinee.WriteBool(d.gestures, d.gesturesWas);
+    }
+    if (d.actor != nullptr && r.IsAlive(d.actor) && d.hiddenWas) {
+        bool const hide = true;
+        Call(gSetHidden, d.actor, [](ue3::Params& p, void const* a) { p.SetBool("bNewHidden", *static_cast<bool const*>(a)); }, &hide);
+    }
+}
+
+void StopAll(char const* why) {
+    if (gDancers.empty()) {
+        return;
+    }
+    for (Dancer& d : gDancers) {
+        PutBack(d);
+    }
+    log::Info("dance stage: {} dancer(s) put back ({})", gDancers.size(), why);
+    gDancers.clear();
+}
+
+int FindDance(std::vector<Dance> const& dances, std::string const& what) {
+    if (what == "any") {
+        for (std::size_t i = 0; i < dances.size(); ++i) {
+            if (std::none_of(gDancers.begin(), gDancers.end(), [&](Dancer const& d) { return d.dance == static_cast<int>(i); })) {
+                return static_cast<int>(i);
+            }
+        }
+        return dances.empty() ? -1 : static_cast<int>(gDancers.size() % dances.size());
+    }
+    std::string const key = Lower(what);
+    for (std::size_t i = 0; i < dances.size(); ++i) {
+        if (Lower(PathOf(dances[i].sequence)).find(key) != std::string::npos) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+std::string Add(std::istringstream& words) {
+    std::string who, what;
+    int slot = -1;
+    double rate = 1.0;
+    words >> who >> what;
+    if (!(words >> slot)) slot = -1;
+    if (!(words >> rate)) rate = 1.0;
+    if (who.empty() || what.empty()) {
+        return "mevr dance add <who> <dance | any> [slot] [rate]";
+    }
+    if (!ue3::memory::Ready()) {
+        return "the engine's allocator isn't known yet";
+    }
+    ue3::Object* const world = PlayerWorld();
+    if (world == nullptr) {
+        return "no player in a world";
+    }
+    if (gWorld != world) {
+        StopAll("a new level");
+        gWorld = world;
+    }
+    if (static_cast<int>(gDancers.size()) >= kMaxDancers) {
+        return std::format("{} dancers already", kMaxDancers);
+    }
+    std::vector<Dance> const dances = Dances();
+    if (dances.empty()) {
+        return "no dance loaded: `mevr dance load` first";
+    }
+    int const dance = FindDance(dances, what);
+    if (dance < 0) {
+        return "no loaded dance holds '" + what + "' (`mevr dance list`)";
+    }
+    Character const c = Find(who, world);
+    if (c.actor == nullptr) {
+        return "no stunt actor or pawn (not already dancing) whose name or meshes hold '" + who + "' (stream her level in first)";
+    }
+    std::string others;
+    ue3::Object* const node = MatineeNode(c.body, &others);
+    if (node == nullptr) {
+        return PathOf(c.actor) + " has no MatineeAnim node on its body; its sequence nodes:" + (others.empty() ? " none" : others);
+    }
+    if (slot < 0) {
+        for (slot = 0; std::any_of(gDancers.begin(), gDancers.end(), [&](Dancer const& d) { return d.slot == slot; }); ++slot) {
+        }
+    }
+    Dancer d;
+    d.actor = c.actor;
+    d.body = c.body;
+    d.node = node;
+    d.slot = slot;
+    d.dance = dance;
+    d.rate = rate;
+    d.hiddenWas = gHidden.ReadBool(c.actor).value_or(false);
+    d.gestures = Gestures(c.actor);
+    if (d.gestures != nullptr) {
+        d.gesturesWas = gInMatinee.ReadBool(d.gestures).value_or(false);
+        gInMatinee.WriteBool(d.gestures, true);  // the gestures stand down, as in a cutscene
+    }
+    Place(d);
+    Play(d, dances[static_cast<std::size_t>(dance)]);
+    gDancers.push_back(d);
+    std::string const line = std::format("{} (body {}) dances {} in slot {} (rate {:.2f})", PathOf(d.actor), PathOf(player::SkeletalMesh(d.body)),
+        PathOf(dances[static_cast<std::size_t>(dance)].sequence), slot, rate);
+    log::Info("dance stage: {}", line);
+    return line;
+}
+
+} // namespace
+
+std::string Command(std::string const& args) {
+    std::istringstream words(args);
+    std::string verb;
+    words >> verb;
+    if (!ue3::runtime::Up()) {
+        return "dance stage: the reflection layer isn't up";
+    }
+    if (verb == "load") {
+        return Load();
+    }
+    if (verb == "list") {
+        std::string out;
+        for (Dance const& d : Dances()) {
+            out += std::format("\n  {} ({:.1f} s) in {}", PathOf(d.sequence), gSequenceLength.Read<float>(d.sequence).value_or(0.0f), PathOf(d.set));
+        }
+        return out.empty() ? std::string("no dance loaded (`mevr dance load`)") : "dances:" + out;
+    }
+    if (verb == "add") {
+        return Add(words);
+    }
+    if (verb == "next") {
+        std::vector<Dance> const dances = Dances();
+        if (dances.empty() || gDancers.empty()) {
+            return "nobody dances";
+        }
+        std::string out;
+        for (Dancer& d : gDancers) {
+            if (!ue3::runtime::IsAlive(d.node)) continue;
+            d.dance = (d.dance + 1) % static_cast<int>(dances.size());
+            Play(d, dances[static_cast<std::size_t>(d.dance)]);
+            out += std::format("\n  {} dances {}", PathOf(d.actor), PathOf(dances[static_cast<std::size_t>(d.dance)].sequence));
+        }
+        return "next:" + out;
+    }
+    if (verb == "stop") {
+        std::size_t const n = gDancers.size();
+        StopAll("mevr dance stop");
+        return std::format("{} dancer(s) put back", n);
+    }
+    if (verb.empty() || verb == "status") {
+        return StatusJson();
+    }
+    return "mevr dance [load | list | add <who> <dance|any> [slot] [rate] | next | stop | status]";
+}
+
+void Tick(double) {
+    if (gDancers.empty()) {
+        return;
+    }
+    ue3::Reflection& r = ue3::runtime::Get();
+    bool gone = PlayerWorld() != gWorld;
+    for (Dancer const& d : gDancers) {
+        gone = gone || !r.IsAlive(d.actor) || !r.IsAlive(d.body) || !r.IsAlive(d.node);
+    }
+    if (gone) {
+        gDancers.clear();  // a new level: its objects are gone (nothing of ours to put back in them)
+        log::Info("dance stage: the dancers are gone (a level change)");
+    }
+}
+
+std::string StatusJson() {
+    std::string out = std::format("{{\"dancers\": {}, \"set\": \"{}\", \"list\": [", gDancers.size(), PathOf(gLoadedSet));
+    for (std::size_t i = 0; i < gDancers.size(); ++i) {
+        Dancer const& d = gDancers[i];
+        out += std::format("{}{{\"actor\": \"{}\", \"slot\": {}, \"dance\": {}}}", i == 0 ? "" : ", ", PathOf(d.actor), d.slot, d.dance);
+    }
+    return out + "]}";
+}
+
+void Shutdown() {
+    StopAll("shutdown");
+    gLoadedSet = nullptr;
+}
+
+} // namespace mevr::game::dance_stage

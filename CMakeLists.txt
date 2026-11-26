@@ -641,6 +641,8 @@ set(MEVR_MOD_SOURCES
     src/game/GunKick.hpp
     src/game/AnimDriver.cpp
     src/game/AnimDriver.hpp
+    src/game/DanceStage.cpp
+    src/game/DanceStage.hpp
     src/game/Hair.cpp
     src/game/Hair.hpp
     src/game/HairLook.cpp
