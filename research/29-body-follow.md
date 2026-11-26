@@ -746,8 +746,15 @@ A view that keeps turning one way crosses 180 degrees from the animated shoulder
 turned +149 with the spine +30, at 181 (read as -179) the body turned -149 with the spine -30. The shoulders land on the view
 either way, but the hips and legs jump 60 degrees in one tick and the spine's twist changes sign, so the arms' roots and the
 upper body move under the hands. At a steady stick turn the crossing comes once a circle past the pawn, "every few seconds".
-The rule is every game's: any standing pawn that lets the view get half a circle from its facing crosses it (whether ME1's
-and ME2's standing pawns turn with the stick is [verify]).
+**It is general: every game, with the weapon away.** ME1's explore movement (section 1; research/38's table) turns the pawn
+only toward where the stick runs (`SetDesiredRotation(MoveRot)`) and, standing, keeps its rotation; only the combat movement
+(weapon drawn) faces the pawn to `ControlRotation`. So a holstered ME1 Shepard standing while the right stick turns stays put
+exactly as ME3's did, and the body follower meets the crossing once a circle. ME2's explore pawn faces its motion the same way
+(research/84 section 5: the combat pawn faces the view and never turns to its motion); the owner's ME2 sessions logged a
+standing pawn 102-116 degrees from the view (`install-check-2026-11-21_17-26-11-LE2`, `torso: ... pawn -8, ControlRotation
+-124 ... legs: standing`). With a weapon drawn on any game the pawn turns with the view, so the view never gets 180 degrees
+from it and the bug didn't show. (ME2's `BioPawn.m_bTurnInPlaceRequested` might turn a standing pawn somewhere past a limit;
+the logs show none up to 116 degrees.)
 
 **The fix:** `TorsoGoal::lastBodyTurnDegrees`, filled by the writer (engine/BonePose) from the last torso result of the same
 mesh within 500 ms. Of the wanted turn and that turn a full circle either way, the one whose body turn is nearest the last
@@ -757,5 +764,5 @@ before the crossing. Test `tests/Main.cpp` (the body-turn test's case 1b): a vie
 over a still pawn: with the last turn, at most 5 degrees of body turn a tick and the twist never changing sign; without it, a
 jump of more than 50 degrees and the twist flipping (the broken run).
 
-[verify] in the game: ME3 standing, the right stick held for more than a circle with a hands trace (`mevr armik trace`), the
+[verify] in the game: ME1 holstered and ME3 standing, the right stick held for more than a circle with a hands trace (`mevr armik trace`), the
 `seen` error and the torso's body turn per tick through the crossing; and in the headset (notes/headset-checklist.md section 2).

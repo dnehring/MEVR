@@ -700,8 +700,8 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   (`tools/voice-model/README.md`). (research/54 "The fine-tune")
 
 ## 2. Hands, body and the gun (session: VR mod for Mass Effect Legendary Edition)
-- [ ] 2026-11-26 **turning on the spot with the right stick** (research/29 "The turn past half a circle"; all three games, ME3
-  first): stand still with both hands in front and hold the right stick for two or three full circles, both ways: do the hands
+- [ ] 2026-11-26 **turning on the spot with the right stick** (research/29 "The turn past half a circle"; all three games, with
+  the weapon away: a drawn weapon turns Shepard with you): stand still with both hands in front and hold the right stick for two or three full circles, both ways: do the hands
   and the body stay steady, without the jump every few seconds? Look down at the legs and hips while turning: they should turn
   smoothly with you.
 - [ ] 2026-11-26 **quick grabs at the holsters** (research/19 section 14; all three games, the draw's wait ME1): reach for each
