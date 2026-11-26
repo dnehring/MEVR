@@ -65,6 +65,10 @@ ue3::FieldRef gLevelShouldLoad{"Engine.LevelStreaming", "bShouldBeLoaded", ue3::
 ue3::FieldRef gLevelShouldShow{"Engine.LevelStreaming", "bShouldBeVisible", ue3::kEveryGame};
 ue3::ClassRef gEventClass{"Engine.SequenceEvent", ue3::kEveryGame};
 ue3::FieldRef gEventEnabled{"Engine.SequenceEvent", "bEnabled", ue3::kEveryGame};
+ue3::ClassRef gSkelComponentClass{"Engine.SkeletalMeshComponent", ue3::kEveryGame};
+ue3::FieldRef gHiddenGame{"Engine.PrimitiveComponent", "HiddenGame", ue3::kEveryGame};
+ue3::FieldRef gComponentMesh{"Engine.SkeletalMeshComponent", "SkeletalMesh", ue3::kEveryGame};
+ue3::FunctionRef gComponentSetHidden{"Engine.PrimitiveComponent.SetHidden", ue3::kEveryGame};
 ue3::FunctionRef gTrace{"Engine.Actor.Trace", ue3::kEveryGame};
 ue3::FunctionRef gDynamicLoadObject{"Core.Object.DynamicLoadObject", ue3::kEveryGame};
 
@@ -451,6 +455,25 @@ void Play(Dancer& d, Dance const& dance) {
     }, &args);
 }
 
+// Every skeletal mesh component of hers shown: a romance scene's own Kismet shows them, and its events are off (the level
+// streamed by `mevr dance stream`). Says what each was.
+std::string ShowComponents(ue3::Object* actor) {
+    ue3::Reflection& r = ue3::runtime::Get();
+    std::string out;
+    ue3::Class* const cls = gSkelComponentClass.Get();
+    if (cls == nullptr) return out;
+    for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
+        ue3::Object* const o = r.ObjectAt(i);
+        if (o == nullptr || !r.IsAlive(o) || !r.IsA(o, cls) || r.OuterOf(o) != actor) continue;
+        bool const was = gHiddenGame.ReadBool(o).value_or(false);
+        ue3::Object* const mesh = gComponentMesh.Read<ue3::Object*>(o).value_or(nullptr);
+        bool const hide = false;
+        Call(gComponentSetHidden, o, [](ue3::Params& p, void const* a) { p.SetBool("NewHidden", *static_cast<bool const*>(a)); }, &hide);
+        out += std::format(" {}{}={}", PathOf(o).substr(PathOf(o).rfind('.') + 1), was ? "(was hidden)" : "", mesh != nullptr ? PathOf(mesh).substr(PathOf(mesh).rfind('.') + 1) : "no mesh");
+    }
+    return out;
+}
+
 // The surface under (x, y) from up to 1 m above z down to 2.5 m below it (world geometry and props; never a pawn or the
 // dancer herself), or nothing.
 std::optional<float> SurfaceUnder(ue3::Object* tracer, ue3::Object* self, float x, float y, float z) {
@@ -700,6 +723,8 @@ std::string Add(std::istringstream& words) {
         d.gesturesWas = gInMatinee.ReadBool(d.gestures).value_or(false);
         gInMatinee.WriteBool(d.gestures, true);  // the gestures stand down, as in a cutscene
     }
+    std::string const shown = ShowComponents(c.actor);
+    log::Info("dance stage: {}'s components:{}", PathOf(c.actor), shown);
     d.home = player::Location(c.actor).value_or(ue3::Vector{});
     d.homeFacing = player::Rotation(c.actor).value_or(ue3::Rotator{});
     Place(d);
@@ -740,6 +765,17 @@ std::string Command(std::string const& args) {
     }
     if (verb == "pending") {
         return std::format("{} level(s) still loading", gPending.size());
+    }
+    if (verb == "show") {
+        std::string who;
+        words >> who;
+        std::string const key = Lower(who);
+        for (Dancer& d : gDancers) {
+            if (Lower(PathOf(d.actor) + " " + PathOf(player::SkeletalMesh(d.body))).find(key) != std::string::npos) {
+                return PathOf(d.actor) + ":" + ShowComponents(d.actor);
+            }
+        }
+        return "nobody dancing holds '" + who + "'";
     }
     if (verb == "move") {
         std::string who, where;
