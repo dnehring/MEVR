@@ -920,8 +920,16 @@ These unblock the most: almost every other entry gets smaller once they land.
   Save 31 from the map, squad record, journal, Mission Computer, Codex (no page: the Mission Computer) and Equipment (none),
   the page switches, and after the game's own Start and `ShowAreaMap` (research/le3-native-gui.md "Close from the area
   map").
-- **Left, ME3:** the headset look; Holster on our menu's top bar (G21, greyed until lane WP's ME3 holster call).
-- **Who:** lane OM, OM2, OMX.
+- **Done, ME3 (lane OMN1, 2026-11-26; the owner's report: the tap never opened the rail on ME3):** the tap's target and fingertip
+  were the controllers' on ME3 (the mod's HUD pieces stood down there, so Shepard's arms never reached the host; the owner's
+  reaches stopped 4.6-4.7 cm short of the 4 cm). `game/HudPieces` now publishes the arms and the gun's state on ME3 and the LE3
+  host serves `setHudPieces` (no crops: `caps.hudPieces` stays false); a replayed tap on the drawn forearm opened and closed the
+  rail on Save 31, as on ME2 (Save 36). Also: at the owner's near-square render size the GUI mode's narrow FOV read as a
+  cinematic and every wrist screen stood over a flat CINEMATIC_MONO frame; a `[MEVR]` line in me2_xr.cpp drops `cine` while a
+  screen of ours owns the GUI mode (research/57 section 10).
+- **Left, ME3:** the headset look and the tap in the owner's hands (notes/headset-checklist.md "ME3's wrist tap"); Holster on our
+  menu's top bar (G21, greyed until lane WP's ME3 holster call).
+- **Who:** lane OM, OM2, OMX, OMN1.
 
 #### T39 The game's screens in the room and on the wrist, the pointer, the minigames [G23, G26, G24]
 - **State:** LE1 done · LE2 build · LE3 build

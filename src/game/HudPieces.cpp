@@ -60,11 +60,14 @@ char const* TypeName() {
 }
 
 #if defined(MEVR_GAME_LE3)
-// ME3 stands down, explicitly (docs/trilogy-parity-ledger.md G28 and "Found while auditing"): the LE3 host serves no
-// setHudPieces, and ME3's weapon panel and wrist status have no adapter yet (its HUD is SFXGUIMovie; the "native wrist crop"
-// of docs/me3-overall-goal-handoff.md L3-4). Until then nothing here falls back to ME1's placement (the muzzle offset, the
-// Mako's displays, ME1's bone names) or ME2's Ammo socket: the port chooses ME3's own.
-constexpr char kStandDown[] = "not on ME3 yet: no weapon-panel or wrist adapter for its HUD (the pieces stay on the HUD panel)";
+// ME3's HUD has no crops yet (docs/trilogy-parity-ledger.md G28; its HUD is SFXGUIMovie, the "native wrist crop" of
+// docs/me3-overall-goal-handoff.md L3-4): the LE3 host cuts no pieces (renderer::Capabilities().hudPieces false), so the
+// wrist status and the weapon panel stay on the HUD panel and nothing here places them by ME1's numbers. What ME3 does
+// publish (lane OMN1, 2026-11-26; research/57 section 10) is what the omni-tool's wrist tap reads from the same struct, as
+// on ME1 and ME2: Shepard's drawn arms (the target on his forearm, his index fingertip) and whether a gun is out (no tap).
+constexpr char kMe3Pieces[] = "on ME3 the wrist status and the weapon panel stay on the HUD panel (no ME3 crops yet); "
+                              "Shepard's drawn arms and whether a gun is out go to the omni-tool's wrist tap";
+bool gToldMe3 = false;
 #endif
 
 // Shepard's drawn arms for the omni-tool's wrist tap (research/57 section 3): the bones found once per skeleton asset.
@@ -85,7 +88,6 @@ std::uint64_t gIndex2Key = 0;
 XrVector3f gRightWrist{};
 std::optional<XrVector3f> gIndex2Native;
 
-#if !defined(MEVR_GAME_LE3)
 int BoneNamed(engine::skeleton::RefSkeleton const& skeleton, std::string_view name) {
     for (std::size_t i = 0; i < skeleton.names.size(); ++i) {
         if (skeleton.names[i] == name) {
@@ -170,19 +172,16 @@ void Publish(Link const& link, hp::Pieces const& pieces) {
         gSent = true;
     }
 }
-#endif  // !MEVR_GAME_LE3
 
 } // namespace
 
 void Tick(vr::aim_ray::Ray const& ray, Link const& link) {
 #if defined(MEVR_GAME_LE3)
-    (void)ray;
-    (void)link;
-    if (gWhy != kStandDown) {
-        gWhy = kStandDown;
-        log::Info("hud pieces: {}", kStandDown);
+    if (!gToldMe3) {
+        gToldMe3 = true;
+        log::Info("hud pieces: {}", kMe3Pieces);
     }
-#else
+#endif
     gSettings = hand_calibration::GetHud();
     ue3::Object* const controller = player::Controller();
     std::optional<std::uint8_t> const mode = controller != nullptr ? player::GameMode(controller) : std::nullopt;
@@ -244,6 +243,14 @@ void Tick(vr::aim_ray::Ray const& ray, Link const& link) {
         }
     }
     if (why != gWhy || gGunSocketMounted != wasSocketMounted) {
+#if defined(MEVR_GAME_LE3)
+        // No panel on ME3's gun (above): only the tap's weapon gate follows it.
+        if (why.empty()) {
+            log::Info("hud pieces: a {} is out: the omni-tool's wrist tap waits until it's holstered", TypeName());
+        } else if (gWhy.empty() && gSent) {
+            log::Info("hud pieces: no gun out for the wrist tap's gate ({})", why);
+        }
+#else
         if (why.empty() && gGunSocketMounted) {
             log::Info("hud pieces: the weapon panel rides beside the {}'s Ammo socket", TypeName());
         } else if (why.empty()) {
@@ -252,18 +259,26 @@ void Tick(vr::aim_ray::Ray const& ray, Link const& link) {
         } else if (gWhy.empty() && gSent) {
             log::Info("hud pieces: the weapon panel is back on the HUD ({})", why);
         }
+#endif
         gWhy = why;
     }
     (pieces.gunVisible ? gTicksShown : gTicksHidden) += 1;
+#if defined(MEVR_GAME_LE3)
+    if (link.publish == nullptr && !gToldNoHost) {
+        gToldNoHost = true;
+        log::Warn("hud pieces: the host doesn't take them (an LE3 host before lane OMN1): the omni-tool's wrist tap stays on the "
+                  "controllers and ignores a drawn gun; close the game and redeploy the host");
+    }
+#else
     if (link.publish == nullptr && gSettings.gunStatus && !gToldNoHost) {
         gToldNoHost = true;
         log::Warn("hud pieces: the host (services older than v22) can't show the weapon panel on the gun: close the game and "
                   "redeploy the host");
     }
+#endif
     cockpit_probe::FillHud(pieces);  // in the Mako's cockpit: its displays (research/47)
     FillBody(pieces, onFoot);
     Publish(link, pieces);
-#endif  // !MEVR_GAME_LE3
 }
 
 std::string StatusJson() {
@@ -299,7 +314,11 @@ void LogStats() {
         return;
     }
     if (gTicksShown > 0) {
+#if defined(MEVR_GAME_LE3)
+        log::Info("    hud pieces: a {} out (no wrist tap) for {} ticks{}", TypeName(), gTicksShown,
+#else
         log::Info("    hud pieces: the weapon panel on the {} for {} ticks{}", TypeName(), gTicksShown,
+#endif
             gTicksHidden > 0 ? std::format(", on the HUD for {} ({})", gTicksHidden, gWhy) : std::string());
     }
     gTicksShown = gTicksHidden = 0;

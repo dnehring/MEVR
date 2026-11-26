@@ -7,6 +7,12 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Fixed: tapping your wrist didn't open the omni-tool menu (Mass Effect 3).** In ME3 the tap's target and your fingertip
+  were placed at the controllers, not on Shepard's arm and finger as you see them, so a tap on his wrist stopped a few
+  centimetres short of counting. The target now sits on his drawn forearm and the tap is his drawn index fingertip, as in
+  ME1 and ME2, and a drawn gun keeps the tap off as there (holster first). Fixed with it: a game screen opened with the
+  controller's menu button (the Mission Computer, Save, the War Terminal) stood on your wrist in front of a flat, still copy
+  of the same menu; the world now stays around you in VR while the screen is up.
 - **No flinch when you're hit (all three games).** In VR first person, Shepard's hit reaction no longer plays on your
   body: the gun stays at your eye and the view stays still when you're shot. Knockdowns, damage and shields are the game's as
   before; a short buzz in both hands tells you that you were hit. `[Body] hitReactions = 1` brings the game's flinch back,

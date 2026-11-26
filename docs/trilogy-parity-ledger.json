@@ -130,6 +130,7 @@
     "game/ConversationExit",
     "game/ConversationFlow",
     "game/ConversationWorld",
+    "game/DanceStage",
     "game/DepthOfFieldHold",
     "game/Fingers",
     "game/FirewalkerCrewPose",
@@ -428,6 +429,7 @@
     "game/ConversationExit",
     "game/ConversationFlow",
     "game/ConversationWorld",
+    "game/DanceStage",
     "game/DepthOfFieldHold",
     "game/Fingers",
     "game/FirewalkerCrewPose",
@@ -726,6 +728,7 @@
     "game/ConversationExit",
     "game/ConversationFlow",
     "game/ConversationWorld",
+    "game/DanceStage",
     "game/DepthOfFieldHold",
     "game/Fingers",
     "game/FirewalkerCrewPose",
@@ -1939,6 +1942,29 @@
     }
    },
    "namespace": "game::conversation_world"
+  },
+  "game/DanceStage": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::dance_stage"
   },
   "game/DepthOfFieldHold": {
    "games": {
@@ -3926,6 +3952,15 @@
     "SFXGame.SFXStuntActor",
     "SFXGame.SFXStuntActor:BodyMesh",
     "SFXGame.SFXStuntActor:HairMesh"
+   ]
+  },
+  "game/DanceStage": {
+   "LE2": [
+    "SFXGame.SFXModule_Gestures",
+    "SFXGame.SFXStuntActor",
+    "SFXGame.SFXStuntActor:BodyMesh",
+    "SFXGame.SFXStuntActor:HairMesh",
+    "SFXGame.SFXStuntActor:HeadMesh"
    ]
   },
   "game/GameMenuRequest": {

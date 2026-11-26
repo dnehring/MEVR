@@ -1702,6 +1702,11 @@ void RunFrame() noexcept
         // shows in the world is no cinematic: the world in stereo as on foot, the view held at the player's place
         // (MevrSeams::WorldViewHoldBegin), the director's camera serving the game only; its UI on our HUD panel.
         if (::MevrSeams::ConversationWorldOrComing(gm)) cine = false;   // [MEVR] or one beginning this instant (armed on foot)
+        // [MEVR] A game screen of ours on the wrist or in the room owns the GUI mode (MevrSeams::WorldUiOwnsGui, the menu
+        // presentation's own rule in d3d_capture.cpp): no cinematic either. The GUI mode is no gameplay mode (the veto above
+        // covers 0..4), so under the owner's headset the game camera's narrow FOV there read as a cinematic and every wrist
+        // screen stood over the flat panel's mono frame (CINEMATIC_MONO; lane OMN1, research/57 section 10).
+        if (::MevrSeams::WorldUiOwnsGui(gm)) cine = false;
 #endif
         s_fovCine = cine;
 
