@@ -64,7 +64,23 @@ foreach ($n in $names) {
         "$n's scene: $count matinee(s) stopped"
     }
 }
-Start-Sleep -Seconds 1   # the scene's cinematic mode let go: the player's pawn is the controller's again
+# ... and its cinematic mode switched off (Disable, input 1), else the game stays on the 3D screen with the scene's music. That
+# drops Shepard at the world's origin: he is put back where he stood.
+$before = (Run 'mevr state') -join ' '
+foreach ($n in $names) {
+    $found = Run "mevr instances SeqAct_ToggleCinematicMode $($cast[$n].level.ToLower())"
+    $count = ([regex]::Matches(($found -join "`n"), '(?m)^\[\d+\]')).Count
+    if ($count -gt 0) { Run (0..($count - 1) | ForEach-Object { "mevr activate $_ 1" }) 30 | Out-Null }
+}
+Start-Sleep -Seconds 2
+$after = (Run 'mevr state') -join ' '
+if ($before -match 'at \((-?\d+), (-?\d+), (-?\d+)\)' -and $after -match 'at \(0, 0, 0\)') {
+    if ($before -match '(SFXPawn_Player\w+_\d+) at \((-?\d+), (-?\d+), (-?\d+)\)') {
+        $pawn = $Matches[1]; $x = $Matches[2]; $y = $Matches[3]; $z = $Matches[4]
+        Run @("mevr instances $($pawn -replace '_\d+$','') $pawn", "mevr setloc 0 $x $y $z") | Out-Null
+        "Shepard put back at ($x, $y, $z)"
+    }
+}
 
 if ($OnBed) {
     Run 'mevr dance stop' | Out-Null   # whoever danced is added again, now on the bed

@@ -411,10 +411,22 @@ void Place(Dancer& d) {
         // The bed: the nearest surface 30-80 units over the player's floor within 2.5 m (a grid of downward traces), its middle
         // (the hits within 1 m of the nearest one), facing the player. Her own spot can't be used: a romance level keeps its
         // actors at the origin until its matinee moves them.
-        auto const floor = SurfaceUnder(pawn, d.actor, at->x, at->y, at->z);
+        // The floor under the player, else the most common surface around (the player's own collision can answer the trace).
+        auto floor = SurfaceUnder(pawn, d.actor, at->x, at->y, at->z);
         if (!floor) {
-            log::Info("dance stage: no floor under the player: the bed can't be found");
-            return;
+            std::vector<float> around;
+            for (int k = 0; k < 16; ++k) {
+                double const a = k * kPi / 8.0;
+                if (auto z = SurfaceUnder(pawn, d.actor, at->x + static_cast<float>(60.0 * std::cos(a)), at->y + static_cast<float>(60.0 * std::sin(a)), at->z)) {
+                    around.push_back(*z);
+                }
+            }
+            if (around.empty()) {
+                log::Info("dance stage: no floor under or around the player: the bed can't be found");
+                return;
+            }
+            std::sort(around.begin(), around.end());
+            floor = around.front();  // the lowest: the floor, not the bed's edge
         }
         std::vector<ue3::Vector> hits;
         float const step = 15.0f, reach = 250.0f;
