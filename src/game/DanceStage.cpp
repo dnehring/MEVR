@@ -32,6 +32,11 @@ ue3::FieldRef gInMatinee{"SFXGame.SFXModule_Gestures", "m_bInMatinee", ue3::kEve
 ue3::ClassRef gSequenceClass{"Engine.AnimSequence", ue3::kEveryGame};
 ue3::ClassRef gAnimSetClass{"Engine.AnimSet", ue3::kEveryGame};
 ue3::FieldRef gSetSequences{"Engine.AnimSet", "Sequences", ue3::kEveryGame};
+ue3::FieldRef gSetTracks{"Engine.AnimSet", "TrackBoneNames", ue3::kEveryGame};
+ue3::FieldRef gSetTranslation{"Engine.AnimSet", "UseTranslationBoneNames", ue3::kEveryGame};
+ue3::ClassRef gSetDataClass{"Engine.BioAnimSetData", ue3::kEveryGame};
+ue3::FieldRef gDataTracks{"Engine.BioAnimSetData", "TrackBoneNames", ue3::kEveryGame};
+ue3::FieldRef gDataTranslation{"Engine.BioAnimSetData", "UseTranslationBoneNames", ue3::kEveryGame};
 ue3::FieldRef gSequenceName{"Engine.AnimSequence", "SequenceName", ue3::kEveryGame};
 ue3::FieldRef gSequenceLength{"Engine.AnimSequence", "SequenceLength", ue3::kEveryGame};
 ue3::ClassRef gNodeSequenceClass{"Engine.AnimNodeSequence", ue3::kEveryGame};
@@ -82,6 +87,14 @@ struct Dancer {
 std::vector<Dancer> gDancers;
 ue3::Object const* gWorld = nullptr;
 ue3::Object* gLoadedSet = nullptr;
+
+std::string Lower(std::string s);
+std::string PathOf(ue3::Object const* o);
+// Our set, still ours: a freed object's memory can hold another object (CLAUDE.md, ue3::Kept).
+bool SetLive() {
+    return gLoadedSet != nullptr && ue3::runtime::IsAlive(gLoadedSet) && ue3::runtime::Get().IsA(gLoadedSet, gAnimSetClass.Get()) &&
+           PathOf(gLoadedSet).find("MEVR_Dances_") != std::string::npos;
+}
 
 std::string Lower(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -139,7 +152,7 @@ std::vector<Dance> Dances() {
             }
         }
     };
-    if (gLoadedSet != nullptr && r.IsAlive(gLoadedSet)) {
+    if (SetLive()) {
         add(gLoadedSet);
     }
     for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
@@ -170,7 +183,46 @@ std::string Load() {
     if (gLoadedSet == nullptr) {
         return "couldn't load " + path + " (tools/dance-stage/build.ps1 builds and installs it; the game must be restarted after an install: its TOC)";
     }
-    std::string out = "loaded " + PathOf(gLoadedSet) + ":";
+    // The set as it came in, and filled from the package where it came in empty: the package's sequences (its own exports,
+    // loaded whole) and the set data's bone tracks, in engine memory (the set's own arrays were empty, 2026-11-26).
+    ue3::Reflection& r = ue3::runtime::Get();
+    std::string const prefix = Lower(std::string("MEVR_Dances_") + MEVR_GAME_NAME_A + ".");
+    std::vector<ue3::Object*> sequences;
+    ue3::Object* data = nullptr;
+    for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
+        ue3::Object* const o = r.ObjectAt(i);
+        if (o == nullptr || !r.IsAlive(o)) continue;
+        std::string const objectPath = Lower(PathOf(o));
+        if (objectPath.find(" " + prefix) == std::string::npos) continue;
+        if (r.IsA(o, gSequenceClass.Get())) sequences.push_back(o);
+        else if (gSetDataClass.Get() != nullptr && r.IsA(o, gSetDataClass.Get())) data = o;
+    }
+    auto count = [&](ue3::FieldRef& f, ue3::Object* o) {
+        RawArray const* const a = o != nullptr ? static_cast<RawArray const*>(f.Address(o)) : nullptr;
+        return a != nullptr ? a->count : -1;
+    };
+    auto fill = [&](ue3::FieldRef& f, void const* src, std::int32_t n, std::size_t stride) {
+        RawArray* const a = static_cast<RawArray*>(f.Address(gLoadedSet));
+        if (a == nullptr || a->count > 0 || n <= 0 || src == nullptr) return false;
+        void* const mem = ue3::memory::Malloc(static_cast<std::size_t>(n) * stride);
+        if (mem == nullptr) return false;
+        std::memcpy(mem, src, static_cast<std::size_t>(n) * stride);
+        *a = RawArray{mem, n, n};
+        write_journal::Wrote("DanceStage.setArray", a, sizeof(RawArray));
+        return true;
+    };
+    std::string facts = std::format(" (as loaded: {} sequence(s), {} track(s), {} translation bone(s); the package holds {} sequence(s), set data {})",
+        count(gSetSequences, gLoadedSet), count(gSetTracks, gLoadedSet), count(gSetTranslation, gLoadedSet), sequences.size(), data != nullptr ? "found" : "none");
+    if (fill(gSetSequences, sequences.data(), static_cast<std::int32_t>(sequences.size()), sizeof(ue3::Object*))) facts += "; sequences filled";
+    if (data != nullptr) {
+        if (RawArray const* const t = static_cast<RawArray const*>(gDataTracks.Address(data))) {
+            if (fill(gSetTracks, t->data, t->count, sizeof(ue3::Name))) facts += "; tracks filled";
+        }
+        if (RawArray const* const t = static_cast<RawArray const*>(gDataTranslation.Address(data))) {
+            if (fill(gSetTranslation, t->data, t->count, sizeof(ue3::Name))) facts += "; translation bones filled";
+        }
+    }
+    std::string out = "loaded " + PathOf(gLoadedSet) + facts + ":";
     for (Dance const& d : Dances()) {
         out += std::format("\n  {} ({:.1f} s)", PathOf(d.sequence), gSequenceLength.Read<float>(d.sequence).value_or(0.0f));
     }
@@ -438,9 +490,12 @@ std::string Add(std::istringstream& words) {
     if (static_cast<int>(gDancers.size()) >= kMaxDancers) {
         return std::format("{} dancers already", kMaxDancers);
     }
+    if (!SetLive()) {
+        Load();  // in the same tick as the add: nothing holds the set until a body's AnimSets does
+    }
     std::vector<Dance> const dances = Dances();
     if (dances.empty()) {
-        return "no dance loaded: `mevr dance load` first";
+        return "no dance loaded (`mevr dance load` says why)";
     }
     int const dance = FindDance(dances, what);
     if (dance < 0) {

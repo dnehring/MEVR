@@ -25,8 +25,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $console = Join-Path (Split-Path $PSScriptRoot) 'console.ps1'
 function Run([string[]]$lines, [int]$timeout = 20) {
+    $global:LASTEXITCODE = 0   # a stale code from an earlier command isn't the console's
     $out = & $console @lines -TimeoutSeconds $timeout
-    if ($LASTEXITCODE -ne 0) { throw "the console didn't answer: is the game running with the development build?" }
+    if ($LASTEXITCODE -ne 0 -or -not $out) { throw "the console didn't answer: is the game running with the development build?" }
     $out
 }
 
@@ -44,8 +45,11 @@ $cast = @{
 $names = if ($Who.Count) { $Who | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ } } else { @($cast.Keys) }
 foreach ($n in $names) { if (-not $cast.Contains($n)) { throw "no '$n' on $Game (have: $($cast.Keys -join ', '))" } }
 
-Run 'mevr dance load'
-foreach ($n in $names) { Run "mevr hair stream $($cast[$n].level) on" | Out-Null }
+foreach ($n in $names) {
+    Run "mevr hair stream $($cast[$n].level) on" | Out-Null
+    # The stream matches by name part: RomLiara also brought RomLiara2's Liara, standing on the player.
+    Run "mevr hair stream $($cast[$n].level)2 off" | Out-Null
+}
 "waiting $StreamWaitS s for the levels to stream in"
 Start-Sleep -Seconds $StreamWaitS
 Run 'mevr hair bodies' | Out-Null   # the rigged stand-ins asked again for the new characters
