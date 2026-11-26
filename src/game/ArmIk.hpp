@@ -61,6 +61,16 @@ std::optional<ik::Vec3> AnimatedHeadScaledAboutView();
 // takes this one: his drawn head is where our body follower put it, under the player (research/69 "The body that stayed at
 // the mark", 2026-11-13).
 std::optional<ik::Vec3> AnimatedHeadComponent();
+// A seat's upright head (research/76 section 12.4; the Mako's rule: the seat sets the eye, not the game's sit): from the animated
+// pose (unscaled component space, before our writes), the bottom spine joint and the head bone where an upright spine would hold
+// it, straight above that joint at the spine's own length (its bones' lengths summed, bottom to head); with the animated head
+// bone itself. nullopt: no fresh animated pose or no spine.
+struct SeatUpright {
+    ik::Vec3 bottom;
+    ik::Vec3 upright;
+    ik::Vec3 animated;
+};
+std::optional<SeatUpright> SeatUprightHeadComponent();
 
 // The scene's arms while the player's head drives Shepard in a held scene whose animation owns his arms (the sequels' moments,
 // conversation_world::BodyAwayState::torsoOnly; research/le2-conversations-in-world.md section 14): Blend (the default) retargets

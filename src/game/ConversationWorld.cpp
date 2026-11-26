@@ -4766,6 +4766,10 @@ Seat gSeat;
 // A seat is a place (research/76 Q2 (a), section 11; core cw::StepSeatPlace): the rule. `mevr convo seat follow` brings back the view
 // that follows his sit-down (gSeat, StepSeatFollow) for one session: the broken run.
 cw::SeatPlaceState gSeatPlace;
+// The seat's eye as the Mako's (StepSeat; research/76 section 12.4): how far the view went past the sit's head to his upright
+// seated head, taken back when he gets up. `mevr convo seat upright off` (the broken run): the sit's head, as before.
+ik::Vec3 gSeatUpright{};
+bool gSeatUprightOn = true;
 bool gSeatFollow = false;
 // The seat holds the stick (the old rule: once he sits; the place rule: from the sit-down's start to the cut up).
 bool SeatHoldsStick() {
@@ -5744,6 +5748,7 @@ void Begin(ue3::Object* conv, ue3::Object* controller) {
     gRide.logged = false;
     gSeat = {};
     gSeatPlace = {};
+    gSeatUpright = {};
     gEyeFixUnits = 0.0;
     gEyeFixLogged = false;
     gOpenedAtS = -1.0;
@@ -7099,7 +7104,31 @@ void StepSeat(ue3::Object* pawn, double dt) {
         return;
     }
     bool const down = step.cut == cw::SeatCut::Down;
-    ik::Vec3 const move{step.move.x, step.move.y, step.move.z};
+    ik::Vec3 move{step.move.x, step.move.y, step.move.z};
+    // The seat sets the eye, as the Mako's cockpit does (research/76 section 12.4; the owner, 2026-11-25: Chora's Den still showed
+    // his shoulder): the view goes to his head as an upright spine holds it over the seat's hips, not to the sit's own head (the
+    // dancer's seat leans him 0.5 m forward and down; the body then bent 62 degrees to reach the view). The same amount back up.
+    ik::Vec3 upright{};
+    if (down) {
+        if (auto const seat = arm_ik::SeatUprightHeadComponent(); seat && gSeatUprightOn) {
+            ik::Affine const toWorld = engine::skeleton::LocalToWorld(player::Mesh(pawn));
+            ik::Vec3 const delta = ik::TransformPoint(toWorld, seat->upright) - ik::TransformPoint(toWorld, seat->animated);
+            double const s = std::isfinite(scale) && scale > 0.0 ? scale : 1.0;
+            upright = delta * s;
+            if (!(ik::Length(upright) < 1.5 * kUnitsPerMeter)) {
+                upright = {};
+            }
+        }
+        gSeatUpright = upright;
+    } else {
+        move = move - gSeatUpright;
+        gSeatUpright = {};
+    }
+    move = move + upright;
+    if (ik::Length(upright) > 0.0) {
+        log::Info("convo: seat: the view at his upright seated head, {:.2f} m from the sit's ({:.2f} m flat, {:.2f} m up)",
+            ik::Length(upright) / kUnitsPerMeter, std::hypot(upright.x, upright.y) / kUnitsPerMeter, upright.z / kUnitsPerMeter);
+    }
     gC.hold = gC.hold + move;
     ++gC.cut;  // the host dips from black: the one move
     // His head follower: the seat is ours, not a jump of his.
@@ -9186,10 +9215,16 @@ std::string Command(std::string const& rest) {
                               : std::format("convo: the on-foot near plane kept from the eyes: {}", flag ? "off (the director's drawn)" : "on");
     }
     if (verb == "seat") {
-        // `mevr convo seat [place|follow]`: a seat is a place (the rule, research/76 section 11); follow is the broken run (the view
-        // follows his authored sit-down) for this session.
+        // `mevr convo seat [place|follow|upright on|off]`: a seat is a place (the rule, research/76 section 11); follow is the broken
+        // run (the view follows his authored sit-down) for this session; upright off: the view at the sit's own head (section 12.4).
         std::string w;
         words >> w;
+        if (w == "upright") {
+            std::string v;
+            words >> v;
+            if (v == "on" || v == "off") gSeatUprightOn = v == "on";
+            return std::format("convo: a seat's view at his upright seated head: {}", gSeatUprightOn ? "on (the rule)" : "off (the sit's head)");
+        }
         if (w == "place" || w == "follow") {
             gSeatFollow = w == "follow";
             gSeat = {};

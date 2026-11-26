@@ -1044,3 +1044,22 @@ from the sit (which was turned half round): the head bone within 1.5 cm of the h
 case (0.2-0.9 cm and 12.8-14.6 cm measured), both ankles on the floor, a seated player's hips at the seat's height and within
 0.05-0.10 m of the seat (0.25-0.38 m back for the ducked head), a standing player's hips up off the seat (23-53 cm, the legs
 straightening). `MEVR_SEATED_BODY_REPORT=1` prints each case.
+### 12.4 The seat sets the eye, as in the Mako (2026-11-25)
+
+The owner's run on `87352c52` (Chora's Den, the dancer's seat, standing in the room; snapshot `2026-11-25_23-17-20-526`): Shepard
+"still in a strange sitting position", his N7 shoulder plate filling the view. The log every 2 s: `Shepard's head bone 0.14 m from
+your eyes; his hips 0.52 m from under them, 0.54 m below` and `turn wanted -171 ... bend 62 deg`. The head bone was where it
+should be; the hips were half a metre behind the view and the spine bent 62 degrees to reach it.
+
+Why: section 11's view move (`StepSeat`) takes the view to Shepard's *animated seated head*, scaled to the player. The dancer's-seat
+sit leans him forward and down toward the stage, so the view inherited the authored lean, and section 12's body (`PlaceHips`, the
+hips on the seat, the spine reaching the head) could only lean as far to meet it. An anchor for the hips under the head (tried
+first) changes nothing: from under a head lower than the upright spine reaches, the reach rule slides the hips straight back.
+
+The Mako does it the other way round: the seat sets the eye (the cockpit's eye), the player's head only moves from there. So now:
+at the cut down, `arm_ik::SeatUprightHeadComponent()` reads the animated pose's bottom spine joint and puts the head straight above
+it at the spine's own length (its bones' lengths summed, head to bottom); the view's move is the old one plus the gap from the
+sit's head to that upright head (scaled as the move is; refused past 1.5 m), kept in `gSeatUpright` and taken back at the cut up.
+Log `convo: seat: the view at his upright seated head, N m from the sit's (N m flat, N m up)`. `mevr convo seat upright off` is the
+broken run (the sit's head, as before). [verify] in the headset: the shoulder out of the view, the hips under the eyes (the
+seated line's `hips N m from under them` near 0.1), the bend small.

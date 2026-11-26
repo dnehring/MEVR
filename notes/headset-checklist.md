@@ -715,7 +715,8 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   floor (knees up on a low seat or the floor), your arms on the controllers; lean forward, sideways and back: the spine follows,
   the hips stay on the seat unless you lean far; turn your head and shoulders: the body turns with you. The log says it every 2
   s: `arm IK: seated: Shepard's head bone N m from your eyes` (about 0.13 m on target). The Mako's seat should look exactly as
-  before.
+  before. Since 2026-11-25 (section 12.4) the view sits at his upright seated head over the seat, not the sit's leaning head:
+  the line should read `hips ~0.1 m from under them` and no `bend 62`; `mevr convo seat upright off` is the old view.
 - [ ] **ME2's vault keeps the base body** (research/76 section 11.4; `tools/le2-halcyon-run/vault.ps1`, the owner's barrier):
   vault looking down: the body stays under the level view, the legs tuck up over the barrier and come down on the far side, no
   third-person body for the 0.7 s of the move, the hands on the controllers; nothing pops at the start or the end. Compare with

@@ -2274,6 +2274,40 @@ std::optional<ik::Vec3> AnimatedHeadComponent() {
     return *animated;
 }
 
+std::optional<SeatUpright> SeatUprightHeadComponent() {
+    auto const animated = engine::bone_pose::AnimatedPose();
+    if (!animated || !gSkeleton || !gSkeleton->torso || gSkeleton->torso->spine.empty() || gSkeleton->head < 0) {
+        return std::nullopt;
+    }
+    SkeletonInfo const& info = *gSkeleton;
+    std::vector<ik::Transform> const& pose = animated->pose;
+    int const bottom = info.torso->spine.front();
+    int const count = static_cast<int>(pose.size());
+    if (count != info.boneCount || bottom < 0 || bottom >= count || info.head >= count ||
+        static_cast<int>(info.bones.parents.size()) != count) {
+        return std::nullopt;
+    }
+    // The spine's length: each bone's length from the head up its parents to the bottom joint.
+    double length = 0.0;
+    int bone = info.head;
+    for (int guard = 0; bone != bottom && bone >= 0 && guard < count; ++guard) {
+        int const parent = info.bones.parents[static_cast<std::size_t>(bone)];
+        if (parent < 0) {
+            return std::nullopt;  // the head isn't below the bottom spine joint
+        }
+        length += ik::Length(pose[static_cast<std::size_t>(bone)].translation - pose[static_cast<std::size_t>(parent)].translation);
+        bone = parent;
+    }
+    if (bone != bottom || !(length > 1.0)) {
+        return std::nullopt;
+    }
+    SeatUpright out;
+    out.bottom = pose[static_cast<std::size_t>(bottom)].translation;
+    out.upright = out.bottom + ik::Vec3{0.0, 0.0, length};  // the component's up (UE3: +Z)
+    out.animated = pose[static_cast<std::size_t>(info.head)].translation;
+    return out;
+}
+
 void SetSceneArms(SceneArms mode, std::optional<double> nearM, std::optional<double> farM, std::optional<double> swingS) {
     gSceneArms = mode;
     if (swingS && std::isfinite(*swingS) && *swingS >= 0.0) gSceneSwingS = *swingS;
