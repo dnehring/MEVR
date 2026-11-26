@@ -697,8 +697,8 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
 - [ ] 2026-11-26 **quick grabs at the holsters** (research/19 section 14; all three games, the draw's wait ME1): reach for each
   hip and shoulder fast and squeeze as your hand arrives or just as it starts to come away: does the gun come every time? Does
   anything draw that you didn't mean (a hand brushing a slot while the grip closes for something else)? Cast a power with the
-  weapon away, then grab the pistol and keep squeezing: the gun comes after about 3 s, with the click; let go before that and
-  you get the refusal buzz. After the session the log's `holsters: right hand entered/left` lines say where the hand sat
+  weapon away, then grab the pistol at once: the gun comes about half a second after the cast, with the click (it used to take
+  3.7 s, and a quick grab drew nothing). After the session the log's `holsters: right hand entered/left` lines say where the hand sat
   against each slot's centre.
 - [ ] **The hands while walking** (research/84, lane HAND1; all three games): hold both hands in front and sweep them left and
   right while walking with the stick, then change direction, strafe, back up and turn with the right stick: do the hands stay on

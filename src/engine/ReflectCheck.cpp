@@ -1207,6 +1207,13 @@ void CheckFields() {
     CheckField("SFXGame.BioActorBehavior", "m_oCurrentModalActive", SDK_FIELD(UBioActorBehavior, m_oCurrentModalActive));
     CheckField("SFXGame.BioActivePower", "m_ePowerState", SDK_FIELD(UBioActivePower, m_ePowerState));
     CheckField("SFXGame.BioActivePower", "m_oPower", SDK_FIELD(UBioActivePower, m_oPower));
+    // game/PowerWheel: a weapon-away cast's finished power, its animation flags cleared (research/19 section 14)
+    CheckField("SFXGame.BioActivePower", "m_bPlayCastingAnimation", SDK_BOOL(UBioActivePower, m_bPlayCastingAnimation));
+    CheckField("SFXGame.BioActivePower", "m_bPlayReleaseAnimation", SDK_BOOL(UBioActivePower, m_bPlayReleaseAnimation));
+    CheckField("SFXGame.BioActivePower", "m_bPlayUsingAnimation", SDK_BOOL(UBioActivePower, m_bPlayUsingAnimation));
+    CheckField("SFXGame.BioActivePower", "m_bCancelAnimations", SDK_BOOL(UBioActivePower, m_bCancelAnimations));
+    CheckField("SFXGame.BioActivePower", "m_bBlendInPowerAnimations", SDK_BOOL(UBioActivePower, m_bBlendInPowerAnimations));
+    CheckField("SFXGame.BioActivePower", "m_bBlendOutPowerAnimations", SDK_BOOL(UBioActivePower, m_bBlendOutPowerAnimations));
     // game/combat_stance (research/38): the AnimTree walk, the draw rate, the speed ramp, the walking speed.
     CheckField("Engine.AnimNode", "NodeName", SDK_FIELD(UAnimNode, NodeName));
     CheckField("Engine.AnimNode", "NodeTickTag", SDK_FIELD(UAnimNode, NodeTickTag));

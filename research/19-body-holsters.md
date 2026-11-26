@@ -1271,7 +1271,7 @@ animation ends it (the gun-out cast never held a draw up in the logs).
    the call. Not taken within 0.1 s: logged with what holds it up (`DrawBlocker`: the modal active, the power and its state)
    and asked again every 0.1 s while the grip holds it (the console's `mevr weapon` and the old mapping: whatever the grip),
    up to 4 s; given up (let go, or 4 s), the refusal buzz and `the <gun> never came out (...)`.
-2. **Tried and taken out: releasing the finished power's action.** `SFXGameModeDefault.TryHolster` (script), with a
+2. **Tried and taken out: releasing the finished power's action** (the real cause and its fix: below). `SFXGameModeDefault.TryHolster` (script), with a
    `BioActivePower` as the modal active, calls its `CancelPower(TRUE)` (which cancels only one still casting), then
    `BioActorBehavior.ReleaseActive()`, then `SetActionState(0)`. The same `ReleaseActive()` for a grab's draw blocked by a
    power in `BIO_POWER_FINISHED` returned false on all four casts of the fourth run and changed nothing (the gun came out
@@ -1299,15 +1299,27 @@ animation ends it (the gun-out cast never held a draw up in the logs).
 - A switch with the gun out (the pistol to the shotgun) took at once (0.25-0.31 s to the hand); no cast was in flight for it
   in these runs (the push found no enemy in view then), so a switch right after a cast is unmeasured.
 
-### Open
+### Why a weapon-away cast kept the pawn busy 3 s, and the fix (2026-11-26, later)
 
-- **A cast with the weapon away keeps the pawn busy 3.6-3.7 s** (`BioActivePower` in `BIO_POWER_FINISHED` from about 0.55
-  s, the modal active until then), against the casting animation's own end with the weapon out. A grab now waits that out
-  and draws, but a player who casts with the left hand and reaches for a holster waits about 3 s. What the gun-out animation
-  sends that the weapon-away cast doesn't (the pawn's `AnimNodePlayFinished`? a power-end notify), so the power wheel's
-  unarmed release (research/55 section 9) can send it too: read with Ghidra (`BioActivePower`'s tick and its natives:
-  `EndReleasePhase`, `EndUsingPhase`; `BioActorBehavior.ReleaseActive`'s refusal). `m_fMaxWaitTimeForAnimation` is 5.0 s
-  (BIOGame.ini), not the 3.1 s measured.
+Read with Ghidra (`tools/ghidra/decompile.ps1`): `BioActivePower`'s class registration (`exe+0xBD3F90`, "BioActivePower")
+names its constructor (`exe+0xBE0190`), which sets its vtable (`0x12D7F58`); against `BioActive`'s (`0x12D7330`) it overrides
+slots 0x2C0-0x408, among them 0x2E0, its per-tick update (`exe+0xBF11A0`, a state machine on `m_ePowerState`). In
+`BIO_POWER_FINISHED` it returns "not done" while any of six animation flags is set (`+0x11C` mask 0x3F0:
+`m_bPlayCastingAnimation`, `m_bPlayReleaseAnimation`, `m_bPlayUsingAnimation`, `m_bCancelAnimations`,
+`m_bBlendInPowerAnimations`, `m_bBlendOutPowerAnimations`), counting `+0xFC` up to a fixed **3.0 s**, then clears them itself
+and returns "done", and only then does the behaviour drop it as its modal active. With the gun out the casting animation's
+nodes clear the flags as it blends out; with the weapon away nothing plays, so every such cast waited the whole 3 s (0.55 s
+to finished + 3.1 s = the 3.6-3.7 s measured). (`m_fMaxWaitTimeForAnimation`, 5.0 s in BIOGame.ini, is another wait.)
+
+**The fix (game/PowerWheel, beside the mod's unarmed release, research/55 section 9):** after a cast with the weapon away,
+once the player's `BioActivePower` is `BIO_POWER_FINISHED`, the mod clears those six flags (journalled `WriteBool`s), as the
+update does when its 3 s run out; the next update ends the action. Log `power wheel: the weapon-away cast's power finished
+0.59 s after the cast: 4 of its animation flags cleared ...`; `mevr powerwheel unarmed finish on|off` (off: the game's 3 s).
+Measured (run 6): finished and cleared 0.59, 0.63 and 0.61 s after three casts; a draw asked 1.04 and 1.54 s after the cast
+in hand at once; one asked at 0.52 s (still casting) taken 0.17 s later; each Throw still threw its target (physics 1 to 10,
+damage) as before the fix.
+
+### Open
 - **The hip slots' place for the owner**: every entry in the 21:32 session was at the edge (0.12-0.14 m from the centre).
   The next session's `entered`/`left` lines say which way the hand sits (right, up, forward of the centre); move
   `[Holsters] hipRight`/`hipLeft` by that, if it's consistent.

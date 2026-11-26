@@ -1754,7 +1754,82 @@ bool WeaponOut(ue3::Object* pawn) {
 #endif
 }
 
+// ...and its finish (research/19 section 14, 2026-11-26): a finished BioActivePower stays the behaviour's modal active while
+// any of its animation flags (m_bPlayCastingAnimation ... m_bBlendOutPowerAnimations, +0x11C mask 0x3F0) is set: its update
+// (vtable slot 0x2E0, exe+0xBF11A0) waits for the casting animation to clear them, at most a fixed 3 s, then clears them
+// itself and lets the behaviour drop it. With the weapon away no casting animation plays, so the pawn stayed busy 3.6-3.7 s
+// after every such cast (no draw, no switch: the owner's grabs that drew nothing). Once the power is finished the mod clears
+// them, as the update does when its 3 s run out.
+ue3::FieldRef gModalActiveField{"SFXGame.BioActorBehavior", "m_oCurrentModalActive"};
+ue3::ClassRef gActivePowerClass{"SFXGame.BioActivePower"};
+ue3::FieldRef gPowerStateField{"SFXGame.BioActivePower", "m_ePowerState"};
+ue3::FieldRef gPowerAnimFlags[] = {
+    ue3::FieldRef{"SFXGame.BioActivePower", "m_bPlayCastingAnimation"},
+    ue3::FieldRef{"SFXGame.BioActivePower", "m_bPlayReleaseAnimation"},
+    ue3::FieldRef{"SFXGame.BioActivePower", "m_bPlayUsingAnimation"},
+    ue3::FieldRef{"SFXGame.BioActivePower", "m_bCancelAnimations"},
+    ue3::FieldRef{"SFXGame.BioActivePower", "m_bBlendInPowerAnimations"},
+    ue3::FieldRef{"SFXGame.BioActivePower", "m_bBlendOutPowerAnimations"},
+};
+constexpr std::uint8_t kPowerFinished = 4;  // EBioPowerState BIO_POWER_FINISHED
+constexpr double kUnarmedFinishWatchS = 6.0;
+bool gUnarmedFinish = true;          // `mevr powerwheel unarmed finish on|off` (tests: the game's own 3 s wait)
+double gUnarmedCastAt = -1.0;
+double gUnarmedWatchUntil = -1.0;
+unsigned gUnarmedFinishes = 0;       // casts whose finish the mod ended early
+
+void TickUnarmedFinish() {
+    if (gUnarmedWatchUntil < 0.0) {
+        return;
+    }
+    if (gClock > gUnarmedWatchUntil) {
+        log::Info("power wheel: the weapon-away cast's power never showed as finished within {:.0f} s (left to the game)",
+            kUnarmedFinishWatchS);
+        gUnarmedWatchUntil = -1.0;
+        return;
+    }
+    ue3::Object* const controller = player::Controller();
+    ue3::Object* const pawn = controller != nullptr ? player::BioPawn(controller) : nullptr;
+    if (pawn == nullptr || pawn != gUnarmedPawn) {
+        gUnarmedWatchUntil = -1.0;
+        return;
+    }
+    if (WeaponOut(pawn)) {
+        gUnarmedWatchUntil = -1.0;  // drawn after all: the gun's own animation clears the flags
+        return;
+    }
+    ue3::Object* const behavior = gBehavior.Read<ue3::Object*>(pawn).value_or(nullptr);
+    ue3::Object* const active = behavior != nullptr ? gModalActiveField.Read<ue3::Object*>(behavior).value_or(nullptr) : nullptr;
+    if (active == nullptr || !ue3::runtime::IsAlive(active) || !ue3::IsA(active, gActivePowerClass)) {
+        if (gClock - gUnarmedCastAt > 0.2) {
+            gUnarmedWatchUntil = -1.0;  // the power's action is over already
+        }
+        return;
+    }
+    if (gPowerStateField.Read<std::uint8_t>(active).value_or(0) != kPowerFinished) {
+        return;
+    }
+    int cleared = 0;
+    int unread = 0;
+    for (ue3::FieldRef& flag : gPowerAnimFlags) {
+        std::optional<bool> const set = flag.ReadBool(active);
+        if (!set) {
+            ++unread;
+        } else if (*set && flag.WriteBool(active, false)) {
+            ++cleared;
+        }
+    }
+    gUnarmedWatchUntil = -1.0;
+    if (cleared > 0) {
+        ++gUnarmedFinishes;
+    }
+    log::Info("power wheel: the weapon-away cast's power finished {:.2f} s after the cast: {} of its animation flags cleared{} "
+              "(no casting animation plays with the weapon away; the game would keep the pawn busy 3 s more)",
+        gClock - gUnarmedCastAt, cleared, unread > 0 ? std::format(", {} not found", unread) : std::string());
+}
+
 void TickUnarmedRelease() {
+    TickUnarmedFinish();
     if (gUnarmedReleaseAt < 0.0 || gClock < gUnarmedReleaseAt) {
         return;
     }
@@ -1824,6 +1899,8 @@ void AfterCast(Power const& power, ue3::Object* pawn) {
         auto const learned = gReleaseDelay.find(power.label);
         gUnarmedReleaseAt = gClock + (learned != gReleaseDelay.end() ? learned->second : kDefaultReleaseS);
         gUnarmedPawn = pawn;
+        gUnarmedCastAt = gClock;
+        gUnarmedWatchUntil = gUnarmedFinish ? gClock + kUnarmedFinishWatchS : -1.0;
     }
 #endif
 }
@@ -3167,6 +3244,14 @@ std::string Console(std::string_view args) {
 #else
         std::string state;
         words >> state;
+        if (state == "finish") {
+            // `mevr powerwheel unarmed finish on|off` (tests): its finished power's animation flags cleared, or the game's 3 s wait.
+            std::string which;
+            words >> which;
+            gUnarmedFinish = which != "off";
+            return std::format("power wheel: a weapon-away cast's finished power {} (ended early {} times)",
+                gUnarmedFinish ? "has its animation flags cleared at once" : "waits the game's 3 s", gUnarmedFinishes);
+        }
         gUnarmedRelease = state != "off";
         return std::format("power wheel: a cast with the weapon away {}", gUnarmedRelease ? "gets the release from the mod" : "is left to the game");
 #endif

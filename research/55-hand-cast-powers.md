@@ -501,6 +501,10 @@ the game's own holster toggle (`TryHolster` from the console; the holsters are i
   `mevr powerwheel unarmed on|off`; log `power wheel: the mod (the weapon is away) released the power ...`. Only our push's casts:
   the game's own wheel and mapped power still draw the weapon first, as in ME1. [verify] the casting animation with no gun and
   the self-cast powers (Barrier and the rest) this way.
+- **Its finish** (2026-11-26, research/19 section 14): the power, finished by about 0.55 s, stayed the pawn's modal active
+  3.1 s more (its update waits a fixed 3 s for casting-animation flags that only the gun-out animation clears), so no draw or
+  switch took for 3.6-3.7 s after every such cast; the mod now clears those flags once it's finished
+  (`mevr powerwheel unarmed finish on|off`; log `power wheel: the weapon-away cast's power finished ...`).
 - **The fallback bolt** (no enemy version loaded) flies the power's own charge (`Biotics_Charge_001`): standalone it shows as a
   translucent biotic forearm and open hand for a moment, then blue streaks along the flight (snapshots of Singularity's).
 

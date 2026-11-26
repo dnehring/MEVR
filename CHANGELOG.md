@@ -11,9 +11,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   draws: squeezing the grip just after your hand left it, or a moment before your hand got there. `[Holsters]
   grabBufferS = 0` turns it off.
 - **Fixed: a grab right after casting a power with your weapon away drew nothing (Mass Effect 1).** The controller buzzed
-  as if the gun came out, but the game was still busy with the power. Keep holding the grip and the gun now comes out as
-  soon as the game lets it (after a power cast with your weapon away that is still about 3.5 seconds after the cast); the
-  click in your hand comes with the gun, and if it never comes you feel the refusal buzz instead.
+  as if the gun came out, but the game kept you busy for 3 seconds after any power cast with your weapon away, waiting for
+  a casting animation that never plays without a gun. That wait is gone: you can draw about half a second after the cast. If
+  the game is still busy when you grab, the gun comes out as soon as it can while you hold the grip; the click in your hand
+  comes with the gun, and if it never comes you feel the refusal buzz instead.
 - **The gun toss is gone (all three games).** Letting go of your gun away from a holster no longer throws it or flips it:
   it goes back to its holster as it did before 0.4.1, however fast your hand moves. `[GunToss]` in the settings file does
   nothing now.
