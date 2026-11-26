@@ -395,24 +395,44 @@ std::uint64_t UpdateLock(LockState& state, std::vector<LockCandidate> const& can
     auto pointed = [&](LockCandidate const& c) {
         return c.visible && c.angleDeg <= settings.acquireDeg && c.distanceM <= settings.rangeM;
     };
+    // The gun aims at it: within `limit` of the held gun's barrel.
+    auto gunned = [&](LockCandidate const& c, float limit) {
+        return settings.gunDeg > 0.0f && c.visible && c.gunDeg <= limit && c.distanceM <= settings.rangeM;
+    };
     // The current target, while it stays in its cone and range and in sight (or blocked less than graceS).
     if (state.target != 0) {
         LockCandidate const* current = nullptr;
         bool otherPointed = false;
+        bool otherGunned = false;
         for (LockCandidate const& c : candidates) {
             if (c.id == state.target) {
                 current = &c;
-            } else if (pointed(c)) {
-                otherPointed = true;
+            } else {
+                otherPointed = otherPointed || pointed(c);
+                otherGunned = otherGunned || gunned(c, settings.gunDeg);
             }
         }
         bool keep = current != nullptr && current->distanceM <= settings.rangeM;
-        if (keep && state.automatic) {
-            keep = settings.autoLock && !otherPointed && !pointed(*current) &&
-                   (current->angleDeg <= settings.autoHandDeg + kAutoKeepMarginDeg || current->gazeDeg <= settings.autoGazeDeg + kAutoKeepMarginDeg);
-            if (current != nullptr && pointed(*current)) {
-                state.automatic = false;  // now pointed at: a pointed lock from here on, the same target
-                keep = true;
+        if (keep && (state.automatic || state.gun)) {
+            if (pointed(*current)) {
+                state.automatic = state.gun = false;  // now pointed at: a pointed lock from here on, the same target
+            } else if (otherPointed) {
+                keep = false;  // the left hand points at another
+            } else if (state.gun) {
+                if (gunned(*current, settings.gunDeg + kGunKeepMarginDeg)) {
+                    state.gunSeen = time;
+                } else {
+                    // The gun moved to another, or off it a while ago (lowered to cast: kept kGunHoldS).
+                    keep = !otherGunned && time - state.gunSeen <= kGunHoldS;
+                }
+            } else {
+                keep = settings.autoLock && !otherGunned &&
+                       (current->angleDeg <= settings.autoHandDeg + kAutoKeepMarginDeg || current->gazeDeg <= settings.autoGazeDeg + kAutoKeepMarginDeg);
+                if (keep && gunned(*current, settings.gunDeg)) {
+                    state.automatic = false;  // the gun came onto it: the gun's target from here on, the same target
+                    state.gun = true;
+                    state.gunSeen = time;
+                }
             }
         } else if (keep) {
             keep = current->angleDeg <= settings.keepDeg;
@@ -434,6 +454,7 @@ std::uint64_t UpdateLock(LockState& state, std::vector<LockCandidate> const& can
     // The best one pointed at.
     float bestScore = 1e9f;
     state.automatic = false;
+    state.gun = false;
     for (LockCandidate const& c : candidates) {
         if (!pointed(c)) {
             continue;
@@ -444,13 +465,28 @@ std::uint64_t UpdateLock(LockState& state, std::vector<LockCandidate> const& can
             state.target = c.id;
         }
     }
-    // Nothing pointed at: the automatic resolver.
+    // Nothing pointed at: the gun's target (the one being shot).
+    if (state.target == 0) {
+        for (LockCandidate const& c : candidates) {
+            if (!gunned(c, settings.gunDeg)) {
+                continue;
+            }
+            float const score = c.gunDeg + 0.05f * c.distanceM;
+            if (score < bestScore) {
+                bestScore = score;
+                state.target = c.id;
+                state.gun = true;
+                state.gunSeen = time;
+            }
+        }
+    }
+    // Nothing pointed at, the gun on none: the automatic resolver.
     if (state.target == 0 && settings.autoLock) {
         for (LockCandidate const& c : candidates) {
             if (!c.visible || c.distanceM > settings.rangeM || (c.angleDeg > settings.autoHandDeg && c.gazeDeg > settings.autoGazeDeg)) {
                 continue;
             }
-            float const score = c.angleDeg + c.gazeDeg + 0.1f * c.distanceM;
+            float const score = c.angleDeg + c.gazeDeg + kAutoNearDegPerM * c.distanceM;
             if (score < bestScore) {
                 bestScore = score;
                 state.target = c.id;
@@ -489,13 +525,28 @@ char const* Name(AimPick pick) {
 }
 
 std::vector<std::uint64_t> SeekOrder(std::vector<LockCandidate> const& candidates, std::uint64_t shown, float seekDeg, float rangeM,
-    bool gazeToo) {
+    bool gazeToo, float gunDeg) {
     auto angle = [gazeToo](LockCandidate const& c) { return gazeToo ? std::min(c.angleDeg, c.gazeDeg) : c.angleDeg; };
-    auto score = [&](LockCandidate const& c) { return angle(c) + 0.05f * c.distanceM; };
+    auto score = [&](LockCandidate const& c) { return angle(c) + kSeekNearDegPerM * c.distanceM; };
+    // The gun's targets first, nearest the barrel first (in sight or behind cover, as the seek).
+    std::vector<LockCandidate const*> gunned;
+    for (LockCandidate const& c : candidates) {
+        if (gunDeg > 0.0f && c.distanceM <= rangeM && c.gunDeg <= gunDeg) {
+            gunned.push_back(&c);
+        }
+    }
+    std::stable_sort(gunned.begin(), gunned.end(), [](LockCandidate const* a, LockCandidate const* b) {
+        return a->gunDeg + 0.05f * a->distanceM < b->gunDeg + 0.05f * b->distanceM;
+    });
+    std::vector<std::uint64_t> ids;
+    for (LockCandidate const* c : gunned) {
+        ids.push_back(c->id);
+    }
+    auto taken = [&](std::uint64_t id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); };
     std::vector<LockCandidate const*> order;
     LockCandidate const* kept = nullptr;
     for (LockCandidate const& c : candidates) {
-        if (c.distanceM > rangeM) {
+        if (c.distanceM > rangeM || taken(c.id)) {
             continue;
         }
         if (c.id == shown && shown != 0 && angle(c) <= seekDeg + kSeekKeepMarginDeg) {
@@ -506,12 +557,11 @@ std::vector<std::uint64_t> SeekOrder(std::vector<LockCandidate> const& candidate
         }
     }
     std::stable_sort(order.begin(), order.end(), [&](LockCandidate const* a, LockCandidate const* b) { return score(*a) < score(*b); });
-    std::vector<std::uint64_t> ids;
     if (kept != nullptr && (order.empty() || order.front() == kept || score(*kept) - score(*order.front()) <= kSeekSwitchDeg)) {
         ids.push_back(kept->id);
     }
     for (LockCandidate const* c : order) {
-        if (ids.empty() || c->id != ids.front()) {
+        if (!taken(c->id)) {
             ids.push_back(c->id);
         }
     }

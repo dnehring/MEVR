@@ -260,8 +260,19 @@ struct LockSettings {
     bool autoLock = true;
     float autoHandDeg = 30.0f;
     float autoGazeDeg = 20.0f;
+    // The gun's target (the owner, 2026-11-25: "firing at a nearby enemy but the biotic aim is still at the far away one";
+    // [PowerWheel] lockGunDeg, 0: off): nothing pointed at by the left hand, the hostile within gunDeg of the held gun's barrel
+    // (seen from its muzzle) is the target, before the automatic resolver and the seek's search.
+    float gunDeg = 5.0f;
 };
 inline constexpr float kAutoKeepMarginDeg = 6.0f;
+inline constexpr float kGunKeepMarginDeg = 3.0f;  // a gun target is kept within gunDeg + this...
+inline constexpr double kGunHoldS = 1.0;          // ...or this long after the gun last was (lowered to cast, it stays)
+// The near weight (2026-11-25): in the automatic resolver and the seek, each metre counts this many degrees, so a near enemy
+// a little off the line beats a far one on it (0.1 and 0.05 until then: 10 m was worth half a degree; 71% of the owner's
+// locks were automatic, their median 16.5 m away with waves 12 m out).
+inline constexpr float kAutoNearDegPerM = 1.0f;   // added to the hand's and the gaze's angles together
+inline constexpr float kSeekNearDegPerM = 0.6f;   // added to the one angle the seek uses
 
 // A hostile as the lock sees it this tick.
 struct LockCandidate {
@@ -270,19 +281,25 @@ struct LockCandidate {
     float gazeDeg = 180.0f;   // from the eyes' forward, as seen from the eyes
     float distanceM = 0.0f;
     bool visible = false;     // nothing between the hand and it
+    float gunDeg = 180.0f;    // from the held gun's barrel, seen from its muzzle (180: no gun in hand)
 };
 struct LockState {
     std::uint64_t target = 0;  // 0: none
     double since = 0.0;        // when it locked
     double blockedSince = -1.0;  // the line of sight blocked since (negative: clear)
     bool automatic = false;    // resolved automatically (nothing was pointed at)
+    bool gun = false;          // the gun's target (nothing pointed at, the gun aimed at it)
+    double gunSeen = -1e9;     // when the gun last aimed at it
 };
-// One step. The current target is kept while it stays in its cone (pointed: keepDeg of the hand; automatic: autoHandDeg of
-// the hand or autoGazeDeg of the gaze, plus kAutoKeepMarginDeg) and range, and its line of sight hasn't been blocked for
-// graceS (or coverS, the longer); an automatic one gives way to any other hostile pointed at (within acquireDeg). Else the best visible hostile
-// within acquireDeg of the hand is taken (the smallest angle, a nearer one winning a near tie: 0.05 degree per metre);
-// else, with autoLock, the best visible one within autoHandDeg of the hand or autoGazeDeg of the gaze (the least hand +
-// gaze angle, 0.1 degree per metre). The same hostile taken again keeps its `since`. Returns the target (0: none).
+// One step, in this order (the owner, 2026-11-25): pointed at by the left hand; else the gun's target; else the automatic
+// resolver. The current target is kept while it stays in its cone (pointed: keepDeg of the hand; the gun's: gunDeg +
+// kGunKeepMarginDeg of the gun, or kGunHoldS since it was; automatic: autoHandDeg of the hand or autoGazeDeg of the gaze,
+// plus kAutoKeepMarginDeg) and range, and its line of sight hasn't been blocked for graceS (or coverS, the longer); a gun's
+// or an automatic one gives way to any other hostile pointed at (within acquireDeg), an automatic one to the gun's target, a
+// gun's to another the gun now aims at. Else the best visible hostile within acquireDeg of the hand is taken (the smallest
+// angle, a nearer one winning a near tie: 0.05 degree per metre); else the visible one nearest the gun's barrel within gunDeg;
+// else, with autoLock, the best visible one within autoHandDeg of the hand or autoGazeDeg of the gaze (the least hand + gaze
+// angle, kAutoNearDegPerM per metre). The same hostile taken again keeps its `since`. Returns the target (0: none).
 std::uint64_t UpdateLock(LockState& state, std::vector<LockCandidate> const& candidates, double time, LockSettings const& settings);
 
 // ---- Enemy first (research/86 section 10.11; the owner, 2026-11-24: "the most consistency between the games and high confidence
@@ -295,14 +312,15 @@ enum class AimPick : std::uint8_t { None, Locked, Sought, Place };
 AimPick PickAim(Aim aim, bool locked, bool sought, bool place);
 char const* Name(AimPick pick);
 
-// The order the seek tries hostiles in: within seekDeg (of the hand's ray; with `gazeToo` the smaller of that and the gaze's
-// angle) and rangeM, in sight or not, the smallest angle first (a nearer one winning a near tie: 0.05 degree per metre). The one
-// the marker showed last (`shown`, 0: none) goes first while it stays within seekDeg + kSeekKeepMarginDeg and no other beats it
-// by kSeekSwitchDeg, so the marker doesn't flick between two hostiles the hand points between.
+// The order the seek tries hostiles in: first those within gunDeg of the held gun's barrel (0: none), nearest the barrel first
+// (the gun's target, in sight or behind cover); then those within seekDeg (of the hand's ray; with `gazeToo` the smaller of
+// that and the gaze's angle) and rangeM, in sight or not, the least angle + kSeekNearDegPerM per metre first. The one the
+// marker showed last (`shown`, 0: none) goes first among those while it stays within seekDeg + kSeekKeepMarginDeg and no other
+// beats it by kSeekSwitchDeg, so the marker doesn't flick between two hostiles the hand points between.
 inline constexpr float kSeekKeepMarginDeg = 5.0f;
 inline constexpr float kSeekSwitchDeg = 4.0f;
 std::vector<std::uint64_t> SeekOrder(std::vector<LockCandidate> const& candidates, std::uint64_t shown, float seekDeg, float rangeM,
-    bool gazeToo);
+    bool gazeToo, float gunDeg = 0.0f);
 
 // The push that casts: the left hand moved along its own ray at pushSpeedMS or more over the last 0.12 s, at least
 // pushTravelM of it. Once fired, it re-arms when the hand slows below 40% of that speed, and fires no sooner than

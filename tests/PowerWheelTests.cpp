@@ -670,7 +670,7 @@ void TestEnemyFirst() {
         C{5, 4.5f, 5.0f, true}};
     std::vector<pw::LockCandidate> const cands(field.begin(), field.end());
     std::vector<std::uint64_t> order = pw::SeekOrder(cands, 0, 25.0f, 35.0f, false);
-    CHECK(order.size() == 3 && order[0] == 5 && order[1] == 2 && order[2] == 1);  // 5 (4.75) before 2 (5.0); 3 too far off, 4 out of range
+    CHECK(order.size() == 3 && order[0] == 5 && order[1] == 2 && order[2] == 1);  // 5 (7.5) before 2 (16) and 1 (18): 0.6 a metre; 3 too far off, 4 out of range
     // The gaze counts with gazeToo: the smaller of the two angles.
     std::vector<pw::LockCandidate> const gazed{C{6, 40.0f, 10.0f, false, 3.0f}, C{7, 10.0f, 10.0f, false, 30.0f}};
     order = pw::SeekOrder(gazed, 0, 25.0f, 35.0f, true);
@@ -689,6 +689,76 @@ void TestEnemyFirst() {
     CHECK(pw::SeekOrder({C{8, 5.0f, 40.0f, false}}, 8, 25.0f, 35.0f, false).empty());
     // Nothing within the cone: empty.
     CHECK(pw::SeekOrder({C{3, 30.0f, 5.0f, true}}, 0, 25.0f, 35.0f, false).empty());
+}
+
+// The gun's target first (the owner, 2026-11-25: "firing at a nearby enemy but the biotic aim is still at the far away one"):
+// pointed at by the left hand, else the one the gun aims at, else the automatic resolver, which now weighs nearness 1 degree a
+// metre; and the seek puts the gun's target first.
+struct G : C {
+    G(std::uint64_t i, float hand, float metres, bool inSight, float gaze, float gun) : C(i, hand, metres, inSight, gaze) { gunDeg = gun; }
+};
+void TestGunFirst() {
+    pw::LockSettings const s;  // gunDeg 5
+    // Shooting the near one (8 m, 2 degrees off the barrel) while the gaze rests on a far one (30 m, 1 degree): the near one.
+    {
+        pw::LockState state;
+        CHECK(pw::UpdateLock(state, {G{1, 20.0f, 30.0f, true, 1.0f, 25.0f}, G{2, 28.0f, 8.0f, true, 15.0f, 2.0f}}, 0.0, s) == 2);
+        CHECK(state.gun && !state.automatic);
+    }
+    // No gun: the automatic resolver, the near one first now (hand 24 + gaze 10 + 8 m = 42 against 20 + 2 + 30 m = 52; with
+    // 0.1 a metre the far one won, 25 against 34.8).
+    {
+        pw::LockState state;
+        CHECK(pw::UpdateLock(state, {C{1, 20.0f, 30.0f, true, 2.0f}, C{2, 24.0f, 8.0f, true, 10.0f}}, 0.0, s) == 2 && state.automatic);
+    }
+    // The left hand pointed at one beats the gun's.
+    {
+        pw::LockState state;
+        CHECK(pw::UpdateLock(state, {G{1, 3.0f, 30.0f, true, 20.0f, 25.0f}, G{2, 28.0f, 8.0f, true, 15.0f, 2.0f}}, 0.0, s) == 1);
+        CHECK(!state.gun && !state.automatic);
+    }
+    // Kept while the gun stays within 5 + 3 degrees; the gun on another (off this one past 8): that one.
+    {
+        pw::LockState state;
+        CHECK(pw::UpdateLock(state, {G{2, 28.0f, 8.0f, true, 15.0f, 2.0f}, G{3, 20.0f, 10.0f, true, 12.0f, 20.0f}}, 0.0, s) == 2);
+        CHECK(pw::UpdateLock(state, {G{2, 28.0f, 8.0f, true, 15.0f, 7.0f}, G{3, 20.0f, 10.0f, true, 12.0f, 20.0f}}, 0.1, s) == 2);
+        CHECK(pw::UpdateLock(state, {G{2, 28.0f, 8.0f, true, 15.0f, 12.0f}, G{3, 20.0f, 10.0f, true, 12.0f, 1.0f}}, 0.2, s) == 3);
+        CHECK(state.gun && state.since == 0.2);
+    }
+    // The gun lowered to cast (no gun in hand): kept 1 s, then the automatic resolver's pick.
+    {
+        pw::LockState state;
+        CHECK(pw::UpdateLock(state, {G{2, 28.0f, 8.0f, true, 15.0f, 2.0f}, C{4, 10.0f, 20.0f, true, 3.0f}}, 0.0, s) == 2);
+        CHECK(pw::UpdateLock(state, {C{2, 28.0f, 8.0f, true, 15.0f}, C{4, 10.0f, 20.0f, true, 3.0f}}, 0.9, s) == 2);
+        std::uint64_t const after = pw::UpdateLock(state, {C{2, 28.0f, 8.0f, true, 15.0f}, C{4, 10.0f, 20.0f, true, 3.0f}}, 1.1, s);
+        CHECK(after != 0 && !state.gun && state.automatic);
+    }
+    // An automatic lock gives way to the gun's target; the gun's target then pointed at stays, now pointed.
+    {
+        pw::LockState state;
+        CHECK(pw::UpdateLock(state, {C{1, 20.0f, 30.0f, true, 1.0f}}, 0.0, s) == 1 && state.automatic);
+        CHECK(pw::UpdateLock(state, {C{1, 20.0f, 30.0f, true, 1.0f}, G{2, 28.0f, 8.0f, true, 15.0f, 2.0f}}, 0.1, s) == 2 && state.gun);
+        CHECK(pw::UpdateLock(state, {C{1, 20.0f, 30.0f, true, 1.0f}, G{2, 4.0f, 8.0f, true, 15.0f, 2.0f}}, 0.2, s) == 2);
+        CHECK(!state.gun && !state.automatic && state.since == 0.1);
+    }
+    // gunDeg 0: the gun counts for nothing.
+    {
+        pw::LockSettings off = s;
+        off.gunDeg = 0.0f;
+        pw::LockState state;
+        CHECK(pw::UpdateLock(state, {G{1, 20.0f, 30.0f, true, 1.0f, 25.0f}, G{2, 40.0f, 8.0f, true, 35.0f, 2.0f}}, 0.0, off) == 1);
+    }
+    // The seek: the gun's target first, even off the hand's cone and behind cover, even before the one the marker showed.
+    {
+        std::vector<pw::LockCandidate> const cands{C{1, 3.0f, 20.0f, false}, G{2, 40.0f, 6.0f, false, 40.0f, 2.0f}};
+        std::vector<std::uint64_t> order = pw::SeekOrder(cands, 1, 25.0f, 35.0f, false, 5.0f);
+        CHECK(order.size() == 2 && order[0] == 2 && order[1] == 1);
+        CHECK(pw::SeekOrder(cands, 1, 25.0f, 35.0f, false, 0.0f) == std::vector<std::uint64_t>{1});
+        // Two the gun is near: the one nearest the barrel first; out of range never.
+        std::vector<pw::LockCandidate> const two{G{3, 40.0f, 10.0f, false, 40.0f, 4.0f}, G{4, 40.0f, 12.0f, false, 40.0f, 1.0f},
+            G{5, 40.0f, 50.0f, false, 40.0f, 0.5f}};
+        CHECK((pw::SeekOrder(two, 0, 25.0f, 35.0f, false, 5.0f) == std::vector<std::uint64_t>{4, 3}));
+    }
 }
 
 // The push: the hand along its own ray, fast and far enough over the last 0.12 s; once, until it slows; the cooldown.
@@ -1367,6 +1437,7 @@ int RunPowerWheelTests() {
     TestLock();
     TestAutoLock();
     TestEnemyFirst();
+    TestGunFirst();
     TestPush();
     TestLockView();
     TestSelfCast();

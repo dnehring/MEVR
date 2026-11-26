@@ -155,10 +155,12 @@ constexpr char kBlock[] =
     "pushTravelM = 0.10\n"
     "pushCooldownS = 0.6\n"
     "; autoLock 1: nothing pointed at, the enemy within autoLockHandDeg of your hand's line or autoLockGazeDeg of where you look\n"
-    "; is locked by itself (the one both agree on best); pointing at another takes over.\n"
+    "; is locked by itself (the one both agree on best, a nearer one first); pointing at another takes over. lockGunDeg: nothing\n"
+    "; pointed at, the enemy your gun aims at (within this of its barrel) comes before that and before the search (0: off).\n"
     "autoLock = 1\n"
     "autoLockHandDeg = 30\n"
     "autoLockGazeDeg = 20\n"
+    "lockGunDeg = 5\n"
     "; Round cover (research/86 section 10.10): arc 1: a cast at an enemy behind cover curves round it, over it or in behind it,\n"
     "; the gentlest clear way the level leaves (your bolt on every game; on ME2 and ME3 the game's own projectile too); 0: the\n"
     "; straight line, as the games fly it. arcOver 0: never over the top. arcMaxBendM: the widest swing off the straight line.\n"
@@ -295,6 +297,7 @@ void RefreshSettings() {
     flag("autoLock", l.autoLock);
     number("autoLockHandDeg", l.autoHandDeg, 0.0f, 60.0f);
     number("autoLockGazeDeg", l.autoGazeDeg, 0.0f, 60.0f);
+    number("lockGunDeg", l.gunDeg, 0.0f, 20.0f);
     vr::power_arc::Settings a = power_arc::Current();
     a.on = true;
     a.over = true;
@@ -871,6 +874,7 @@ struct Seen {
     float gazeDeg = 180.0f;   // from the eyes' forward
     float distanceM = 0.0f;
     bool visible = false;
+    float gunDeg = 180.0f;    // from the held gun's barrel, seen from its muzzle (180: no gun in hand)
 };
 pw::LockState gLock;
 pw::Push gPush;
@@ -879,6 +883,16 @@ float gPushHeldReach = 0.0f;  // the farthest the hand got ahead of the eyes whi
 double gRaisedAt = -1e9;      // the arm last raised (the lock's wind-up)
 constexpr double kWindUpS = 1.5;  // a lock is kept this long with the arm lowered: point, pull back to the chest, push
 std::vector<Seen> gSeen;
+
+// The lock line's why: pointed at, the gun's target, or the automatic resolver's.
+char const* LockWhy() {
+    return gLock.gun         ? "your gun's target: nothing pointed at"
+           : gLock.automatic ? "resolved automatically: nothing pointed at"
+                             : "pointed at";
+}
+std::string GunText(Seen const& seen) {
+    return seen.gunDeg < 180.0f ? std::format("{:.1f} from the gun's barrel", seen.gunDeg) : std::string("no gun in hand");
+}
 ue3::Object* gTarget = nullptr;
 engine::UnrealVector gTargetAt{};
 bool gTargetVisible = true;   // the locked hostile in sight of the hand at the last scan (else the marker's look behind cover)
@@ -1012,6 +1026,9 @@ void Scan(ue3::Object* pawn, engine::UnrealVector const& origin, engine::UnrealV
 #endif
     float const handLimit = std::max(s.keepDeg, s.autoLock ? s.autoHandDeg + pw::kAutoKeepMarginDeg : 0.0f);
     float const gazeLimit = s.autoLock ? s.autoGazeDeg + pw::kAutoKeepMarginDeg : -1.0f;
+    // The held gun's barrel (the gun's target goes before the automatic resolver and the seek: the owner, 2026-11-25).
+    std::optional<weapon::Muzzle> const gun = s.gunDeg > 0.0f ? weapon::Current() : std::nullopt;
+    float const gunLimit = gun ? s.gunDeg + pw::kGunKeepMarginDeg : -1.0f;
     gSeen.clear();
     gScanPawns = gScanAwake = gScanNear = gScanHostile = 0;
     gScanNote = std::format("\n    the ray from ({:.0f}, {:.0f}, {:.0f}) along ({:.2f}, {:.2f}, {:.2f}); the eyes at ({:.0f}, {:.0f}, {:.0f}) looking along "
@@ -1051,12 +1068,14 @@ void Scan(ue3::Object* pawn, engine::UnrealVector const& origin, engine::UnrealV
         float const distanceM = static_cast<float>(length / upm);
         float const angle = AngleTo(origin, direction, point);
         float const gazeAngle = AngleTo(eye, gaze, point);
+        float const gunAngle = gun ? AngleTo(gun->location, gun->barrel, point) : 180.0f;
         bool const noted = distanceM <= s.rangeM && gScanNote.size() < 6000;
         if (noted) {  // `mevr powerwheel lock`: the awake pawns in range
-            gScanNote += std::format("\n    {} at ({:.0f}, {:.0f}, {:.0f}): {:.1f} m, {:.1f} deg from the ray, {:.1f} from the gaze",
-                ue3::runtime::Get().NameText(p), at->x, at->y, at->z, distanceM, angle, gazeAngle);
+            gScanNote += std::format("\n    {} at ({:.0f}, {:.0f}, {:.0f}): {:.1f} m, {:.1f} deg from the ray, {:.1f} from the gaze{}",
+                ue3::runtime::Get().NameText(p), at->x, at->y, at->z, distanceM, angle, gazeAngle,
+                gun ? std::format(", {:.1f} from the gun's barrel", gunAngle) : std::string());
         }
-        if (distanceM > s.rangeM || (angle > handLimit && gazeAngle > gazeLimit)) {
+        if (distanceM > s.rangeM || (angle > handLimit && gazeAngle > gazeLimit && gunAngle > gunLimit)) {
             continue;  // the cheap tests first
         }
         ++gScanNear;
@@ -1072,7 +1091,7 @@ void Scan(ue3::Object* pawn, engine::UnrealVector const& origin, engine::UnrealV
         }
 #endif
         ++gScanHostile;
-        Seen seen{p, {at->x, at->y, at->z}, angle, gazeAngle, distanceM, true};
+        Seen seen{p, {at->x, at->y, at->z}, angle, gazeAngle, distanceM, true, gunAngle};
         if (ue3::Function* const trace = gFastTraceFn.Get()) {
             ue3::Params parms(ue3::runtime::Get(), trace);
             parms.Set("TraceEnd", ToVector(point));
@@ -1163,10 +1182,11 @@ std::optional<Sought> Seek(ue3::Object* pawn, engine::UnrealVector const& from, 
     }
     std::vector<pw::LockCandidate> candidates;
     for (Seen const& seen : gSeen) {
-        candidates.push_back({reinterpret_cast<std::uint64_t>(seen.pawn), seen.angleDeg, seen.gazeDeg, seen.distanceM, seen.visible});
+        candidates.push_back({reinterpret_cast<std::uint64_t>(seen.pawn), seen.angleDeg, seen.gazeDeg, seen.distanceM, seen.visible, seen.gunDeg});
     }
     std::vector<std::uint64_t> const order =
-        pw::SeekOrder(candidates, reinterpret_cast<std::uint64_t>(gSought.pawn), gSeekDeg, gLockSettings.rangeM, gazeToo);
+        pw::SeekOrder(candidates, reinterpret_cast<std::uint64_t>(gSought.pawn), gSeekDeg, gLockSettings.rangeM, gazeToo,
+            gLockSettings.gunDeg);
     double ms = 0.0;
     int tried = 0;
     std::optional<Sought> found;
@@ -1969,7 +1989,7 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
     }
     std::vector<pw::LockCandidate> candidates;
     for (Seen const& seen : gSeen) {
-        candidates.push_back({reinterpret_cast<std::uint64_t>(seen.pawn), seen.angleDeg, seen.gazeDeg, seen.distanceM, seen.visible});
+        candidates.push_back({reinterpret_cast<std::uint64_t>(seen.pawn), seen.angleDeg, seen.gazeDeg, seen.distanceM, seen.visible, seen.gunDeg});
     }
     if (raised) {
         gRaisedAt = gClock;
@@ -1984,9 +2004,8 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
             gTargetVisible = seen.visible;
             if (target != gTarget) {
                 ++gLocks;
-                log::Info("power wheel: biotics locked on {} ({:.1f} m, {:.1f} deg from the left hand's ray, {:.1f} from the gaze; {})",
-                    NameOf(target), seen.distanceM, seen.angleDeg, seen.gazeDeg,
-                    gLock.automatic ? "resolved automatically: nothing pointed at" : "pointed at");
+                log::Info("power wheel: biotics locked on {} ({:.1f} m, {:.1f} deg from the left hand's ray, {:.1f} from the gaze, {}; {})",
+                    NameOf(target), seen.distanceM, seen.angleDeg, seen.gazeDeg, GunText(seen), LockWhy());
                 if (link.haptic != nullptr && gSettings.haptic > 0.0f) {
                     link.haptic(0, 0.02f, gSettings.haptic);
                 }
@@ -2305,7 +2324,7 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
     }
     std::vector<pw::LockCandidate> candidates;
     for (Seen const& seen : gSeen) {
-        candidates.push_back({reinterpret_cast<std::uint64_t>(seen.pawn), seen.angleDeg, seen.gazeDeg, seen.distanceM, seen.visible});
+        candidates.push_back({reinterpret_cast<std::uint64_t>(seen.pawn), seen.angleDeg, seen.gazeDeg, seen.distanceM, seen.visible, seen.gunDeg});
     }
     // The wind-up: with the arm lowered (pulled back to push) the lock stays on what was locked for kWindUpS; the scan
     // doesn't run then, so it would let go at once.
@@ -2322,9 +2341,8 @@ void TickLock(Link const& link, vr::host_view::State const& view, vr::controller
             gTargetVisible = seen.visible;
             if (target != gTarget) {
                 ++gLocks;
-                log::Info("power wheel: {} locked on {} ({:.1f} m, {:.1f} deg from the left hand's ray, {:.1f} from the gaze; {})",
-                    ready->info->name, NameOf(target), seen.distanceM, seen.angleDeg, seen.gazeDeg,
-                    gLock.automatic ? "resolved automatically: nothing pointed at" : "pointed at");
+                log::Info("power wheel: {} locked on {} ({:.1f} m, {:.1f} deg from the left hand's ray, {:.1f} from the gaze, {}; {})",
+                    ready->info->name, NameOf(target), seen.distanceM, seen.angleDeg, seen.gazeDeg, GunText(seen), LockWhy());
                 if (link.haptic != nullptr && gSettings.haptic > 0.0f) {
                     link.haptic(0, 0.02f, gSettings.haptic);
                 }
@@ -3209,7 +3227,8 @@ std::string Console(std::string_view args) {
         return out + "\n  last: " + gBioLast;
     }
     if (verb == "lock") {
-        std::string out = std::format("power wheel: lock {}; target {}{}; place {}; last cast: {}", gLockWhy, NameOf(gTarget), gTarget != nullptr && gLock.automatic ? " (automatic)" : "",
+        std::string out = std::format("power wheel: lock {}; target {}{}; place {}; last cast: {}", gLockWhy, NameOf(gTarget),
+            gTarget == nullptr ? "" : gLock.gun ? " (your gun's target)" : gLock.automatic ? " (automatic)" : "",
             gPlace ? std::format("({:.0f}, {:.0f}, {:.0f})", gPlace->x, gPlace->y, gPlace->z) : std::string("none"), gLastCast);
         out += std::format("\n  the marker shows {}; the push would seek {} (shown {}, taken {}; {} searches, {:.2f} ms each, {:.2f} at most)",
             pw::Name(gPick), gSought.pawn != nullptr ? gSoughtLast : std::string("nothing"), gSoughtShows, gSoughtTaken, gSoughtSearches,
@@ -3281,7 +3300,7 @@ std::string StatusJson() {
     return std::format("{{\"on\": {}, \"why\": {}, \"open\": {}, \"toggled\": {}, \"serial\": {}, \"roster\": [{}], \"selected\": {}, "
                        "\"hand\": [{}, {}], \"pose\": [{}, {}, {}], \"equipped\": {}, \"mappedPower\": {}, \"last\": {}, \"opened\": {}, "
                        "\"equips\": {}, \"cancels\": {}, \"picks\": {}, \"gesture\": {}, \"gestureTarget\": [{}, {}, {}], "
-                       "\"lock\": {{\"why\": {}, \"target\": {}, \"automatic\": {}, \"seen\": {}, \"locks\": {}, "
+                       "\"lock\": {{\"why\": {}, \"target\": {}, \"automatic\": {}, \"gun\": {}, \"seen\": {}, \"locks\": {}, "
         "\"pushes\": {}, \"casts\": {}, \"refused\": {}, \"lastCast\": {}, \"pick\": {}, \"sought\": {}, \"soughtHidden\": {}, "
         "\"soughtShows\": {}, \"soughtTaken\": {}, \"soughtSearches\": {}, \"soughtMsMax\": {}}}, \"castFreeze\": {{\"moments\": {}, \"freezes\": {}, "
         "\"last\": {}, \"power\": {}}}, \"biotics\": {}}}",
@@ -3291,7 +3310,8 @@ std::string StatusJson() {
         json::JsonString(gEquipped), json::JsonString(MappedPower(controller)), json::JsonString(gLastEvent), gOpened, gEquips, gCancels,
         gPicks, json::JsonString(gEquipped.empty() ? "none" : pw::Name(pw::SelfGestureFor(gEquipped.c_str()))),
         json::JsonNumber(gSelfView.target.x), json::JsonNumber(gSelfView.target.y), json::JsonNumber(gSelfView.target.z),
-        json::JsonString(gLockWhy), json::JsonString(NameOf(gTarget)), gTarget != nullptr && gLock.automatic ? "true" : "false", gSeen.size(), gLocks, gPushes, gCastCount, gRefused,
+        json::JsonString(gLockWhy), json::JsonString(NameOf(gTarget)), gTarget != nullptr && gLock.automatic ? "true" : "false",
+        gTarget != nullptr && gLock.gun ? "true" : "false", gSeen.size(), gLocks, gPushes, gCastCount, gRefused,
         json::JsonString(gLastCast), json::JsonString(pw::Name(gPick)), json::JsonString(NameOf(gSought.pawn)),
         gSought.pawn != nullptr && !gSought.seen.visible ? "true" : "false", gSoughtShows, gSoughtTaken, gSoughtSearches,
         json::JsonNumber(gSoughtMsMax), gCastFreezeAt.size(), gCastFreezes, json::JsonNumber(gLastCastFreezeS),

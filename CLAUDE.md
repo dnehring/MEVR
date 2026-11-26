@@ -1873,7 +1873,12 @@ animated bend taken out of each joint down to 6 degrees, never past straight; a 
   a way reaching it), else a place power's spot on the level, else is refused (core `PickAim`, `SeekOrder`: the one shown kept while
   nothing beats it by 4 degrees); the marker stands on that answer before the push (`game/PowerWheel` `UpdateSought` every 0.2 s,
   `TakeSought` at the cast: what it marks is what the push takes), an enemy behind cover with broken brackets, a hollow centre and
-  an arch (`LockView::hidden`, a padding byte: same size). The biotic gestures all seek by the gaze too. `mevr powerwheel lock`
+  an arch (`LockView::hidden`, a padding byte: same size). The biotic gestures all seek by the gaze too. **The gun's target
+  first** (research/86 section 10.12, the owner's yes 2026-11-25: "firing at a nearby enemy but the biotic aim is still at the
+  far away one"): pointed at by the left hand, else the hostile within `[PowerWheel] lockGunDeg` 5 of the held gun's barrel
+  (`weapon::Current`; `LockCandidate::gunDeg`, `LockState::gun`, kept 3 degrees wider or 1 s after the gun leaves it), else the
+  automatic resolver and the seek, which weigh nearness 1 and 0.6 degree a metre (`kAutoNearDegPerM`, `kSeekNearDegPerM`; were
+  0.1 and 0.05). `mevr powerwheel lock`
   (`the marker shows ...`), status `lock.pick`/`sought`/`soughtHidden`; `mevr powerwheel push marked [s]` (tests: a push once the
   marker shows a hostile behind cover). **The hidden-enemy fixture:
   `tools/power-arc-cover.ps1 -Game LE1|LE2|LE3 -Holder <you>`** (inside an open stretch with the class's powers; research/86

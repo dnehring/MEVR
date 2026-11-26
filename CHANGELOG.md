@@ -12,6 +12,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   punch you start from your chest stays a push or a punch, even if you squeeze the grip a moment before the trigger. The chest's
   marker and its tick in your hand show only when Barrier is on offer, not while you hold the trigger. A Barrier no longer
   holds back the push that follows it.
+- **Your powers go for the enemy you're shooting (all three games).** With a gun in one hand and a power in the other, a cast
+  (a push, or any biotic gesture) now takes the enemy your gun is aimed at, unless your other hand points at a different one. With
+  no gun aimed, a nearby enemy a little off your line now beats a far one straight ahead. The marker shows which before you cast.
+  `[PowerWheel] lockGunDeg = 0` turns the gun's part off.
 - **Biotic gestures follow your motion's main direction (all three games).** A punch that rises or falls on its way is a
   punch: on Mass Effect 1 it no longer comes out as Stasis (the fist lift) or as nothing (the fist slam). A lift or a slam,
   with an open hand or a fist, counts only when your hand goes up or down more than it moves forward.

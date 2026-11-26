@@ -1449,3 +1449,31 @@ marker shows a hostile behind cover with nothing locked (the fixture's push sinc
   drones in range the one moved behind the cover wasn't listed and the fixture took it for dead (now 6000); and ME2's
   launcher's settings wait ended before the power wheel appended its block (arm IK's hook took 3.5 s to go in), so two loads in a
   row were refused (`gotchas/mod-settings-appended-after-xr-ready`: the wait also needs `power wheel: settings:` now).
+
+### 10.12 The gun's target first (2026-11-25)
+
+The owner, after ME1's arena (pistol in the right hand, biotics in the left, waves 12 m out): "I would frequently be firing at a
+nearby enemy but the biotic aim is still at the far away one. The gaze based system likely needs to have improvements."
+
+**What the logs showed** (both sessions of 2026-11-25, every `power wheel: biotics locked on` line): 589 locks, 418 of them (71%)
+automatic ("nothing pointed at"), their median distance 16.5 m (230 over 15 m, 54 under 8 m) though the waves spawned 12 m out;
+the pointed ones' median 18.8 m. Two causes in the core: the automatic resolver ranked by the hand's and the gaze's angle with
+distance worth 0.1 degree a metre (the seek 0.05), so a far enemy near the line of sight beat a near one a little off it; and the
+gun in the other hand was never consulted (the pistol has no sight, so nothing even traced what it aimed at).
+
+**The rule since** (the owner's yes to the recommendation, the same day; core `UpdateLock`, `SeekOrder`, `tests/PowerWheelTests.cpp`
+`TestGunFirst`):
+
+1. The left hand pointed at a hostile (within `lockAcquireDeg` 9): that one, as before.
+2. Else the hostile within `[PowerWheel] lockGunDeg` 5 degrees of the held gun's barrel, seen from its muzzle (`game/PowerWheel`
+   `Scan` from `weapon::Current()`; `Seen::gunDeg`, `LockCandidate::gunDeg`; the scan keeps hostiles within 8 degrees of the barrel
+   whatever the hand's and the gaze's cones). Locked as the gun's (`LockState::gun`), kept while the barrel stays within 8 degrees
+   (`kGunKeepMarginDeg` 3) or for `kGunHoldS` 1 s after it leaves (a gun lowered to cast); the gun on another hostile takes it there;
+   an automatic lock gives way to it; the left hand pointing at another takes over.
+3. Else the automatic resolver, nearness weighed 1 degree a metre (`kAutoNearDegPerM`; hand 24 + gaze 10 + 8 m = 42 now beats
+   20 + 2 + 30 m = 52), and the seek (nothing locked: the marker's search and the cast's), the gun's targets first (in sight or
+   behind cover, nearest the barrel first), then the angle + 0.6 degree a metre (`kSeekNearDegPerM`).
+4. Else a place power's spot, else refused, as section 10.11.
+
+The lock line says which (`...; your gun's target: nothing pointed at`, and each hostile's angle from the barrel); `mevr powerwheel
+lock` names `(your gun's target)`; status `lock.gun`. `lockGunDeg = 0` turns the gun's part off. Not checked yet: in the headset.
