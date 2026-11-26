@@ -34,6 +34,25 @@ internal static class Dances
             return 2;
         }
         bool dump = args.Contains("--dump");
+        if (args.Contains("--compare"))
+        {
+            // mevr-rig dances <ours.pcc> <regex> <source.pcc> --compare: each matching sequence's bytes in both.
+            using var ours = MEPackageHandler.OpenMEPackage(positional[0], forceLoadFromDisk: true);
+            using var theirs = MEPackageHandler.OpenMEPackage(positional[2], forceLoadFromDisk: true);
+            var rx = new System.Text.RegularExpressions.Regex(positional[1], System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            Console.WriteLine($"ours {ours.Game} flags {ours.Flags}; theirs {theirs.Game} flags {theirs.Flags}");
+            foreach (var a in ours.Exports.Where(e => e.ClassName == "AnimSequence" && rx.IsMatch(e.ObjectName.Instanced)))
+            {
+                var b = theirs.Exports.FirstOrDefault(e => e.ClassName == "AnimSequence" && e.ObjectName.Instanced == a.ObjectName.Instanced);
+                if (b == null) continue;
+                byte[] ba = a.GetBinaryData(), bb = b.GetBinaryData();
+                int firstDiff = Enumerable.Range(0, Math.Min(ba.Length, bb.Length)).FirstOrDefault(i => ba[i] != bb[i], -1);
+                Console.WriteLine($"{a.ObjectName.Instanced}: data {a.DataSize}/{b.DataSize}, props end {a.propsEnd()}/{b.propsEnd()}, binary {ba.Length}/{bb.Length}, first difference {firstDiff}; objflags {a.ObjectFlags} / {b.ObjectFlags}; expflags {a.ExportFlags} / {b.ExportFlags}");
+                Console.WriteLine($"  ours:   {BitConverter.ToString(ba.Take(48).ToArray())}");
+                Console.WriteLine($"  theirs: {BitConverter.ToString(bb.Take(48).ToArray())}");
+            }
+            return 0;
+        }
         string outPath = Path.GetFullPath(positional[0]);
         var regex = new System.Text.RegularExpressions.Regex(positional[1], System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         Directory.CreateDirectory(Path.GetDirectoryName(outPath));
@@ -70,13 +89,13 @@ internal static class Dances
                 var dataRef = e.GetProperty<ObjectProperty>("m_pBioAnimSetData");
                 if (ourData == null && dataRef != null && package.GetEntry(dataRef.Value) is ExportEntry sourceData)
                 {
-                    EntryImporter.ImportAndRelinkEntries(EntryImporter.PortingOption.AddSingularAsChild, sourceData, pcc, set, true,
+                    EntryImporter.ImportAndRelinkEntries(EntryImporter.PortingOption.AddSingularAsChild, sourceData, pcc, null, true,
                         new RelinkerOptionsPackage { ImportExportDependencies = false }, out IEntry d2);
                     ourData = (ExportEntry)d2;
                     ourData.ExportFlags &= ~UnrealFlags.EExportFlags.ForcedExport;
                 }
                 var rop = new RelinkerOptionsPackage { ImportExportDependencies = false };
-                EntryImporter.ImportAndRelinkEntries(EntryImporter.PortingOption.AddSingularAsChild, e, pcc, set, true, rop, out IEntry entry);
+                EntryImporter.ImportAndRelinkEntries(EntryImporter.PortingOption.AddSingularAsChild, e, pcc, null, true, rop, out IEntry entry);
                 var sequence = (ExportEntry)entry;
                 sequence.ExportFlags &= ~UnrealFlags.EExportFlags.ForcedExport;
                 var seqProps = sequence.GetProperties();
@@ -85,7 +104,8 @@ internal static class Dances
                 sequence.WriteProperties(seqProps);
                 copied[name] = sequence;
                 float length = sequence.GetProperty<FloatProperty>("SequenceLength")?.Value ?? 0f;
-                Console.WriteLine($"  {name} ({length:F1} s) from {Path.GetFileName(source)}{(rop.RelinkReport.Count > 0 ? $", {rop.RelinkReport.Count} relink note(s)" : "")}");
+                Console.WriteLine($"  {name} ({length:F1} s) from {Path.GetFileName(source)}");
+                foreach (var note in rop.RelinkReport) Console.WriteLine($"    relink: {note.Message}");
             }
         }
         if (copied.Count == 0)
