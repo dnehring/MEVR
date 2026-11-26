@@ -5,24 +5,26 @@ the Normandy, each in front of the player looping one of the clubs' exotic dance
 jiggle applies). Run it with Shepard in the cabin (or anywhere on the Normandy: they come to the player). Needs the
 development build (the console request file) and MEVR_Dances_<GAME> installed (build.ps1).
 
-  tools/dance-stage/stage.ps1                         every companion this game has, each its own dance
-  tools/dance-stage/stage.ps1 -Who liara,traynor      some of them
+  tools/dance-stage/stage.ps1                         Liara (the one verified in the game; see README "Status")
+  tools/dance-stage/stage.ps1 -Who liara,traynor      others: not working yet (no spawn archetype and head worked out)
   tools/dance-stage/stage.ps1 -Dance pod_01           the same dance for all
   tools/dance-stage/stage.ps1 -Underwear              Ashley in the underwear body (NKDc) instead of her romance outfit
-  tools/dance-stage/stage.ps1 -Who liara -OnBed      on the bed about 1.1 m in front of you (stand at its side, facing it), a kneeling dance
+  tools/dance-stage/stage.ps1 -Who liara -OnBed      on the bed (doesn't work yet: README "Status")
+  tools/dance-stage/stage.ps1 -CycleS 0               keep one dance (default: the next one every 30 s)
   tools/dance-stage/stage.ps1 -Next                   every dancer to her next dance
-  tools/dance-stage/stage.ps1 -Stop                   everyone put back (animation, gestures, hidden)
+  tools/dance-stage/stage.ps1 -Stop                   everyone put back, the companions' levels unloaded
 #>
 param(
     [ValidateSet('LE3')][string]$Game = 'LE3',
-    [string[]]$Who = @(),
+    [string[]]$Who = @('liara'),
     [string]$Dance = 'any',
     [double]$Rate = 1.0,
     [switch]$Underwear,
     [switch]$OnBed,
     [switch]$Next,
     [switch]$Stop,
-    [int]$StreamWaitS = 8
+    [int]$StreamWaitS = 8,
+    [int]$CycleS = 30
 )
 $ErrorActionPreference = 'Stop'
 $console = Join-Path (Split-Path $PSScriptRoot) 'console.ps1'
@@ -33,7 +35,12 @@ function Run([string[]]$lines, [int]$timeout = 20) {
     $out
 }
 
-if ($Stop) { Run 'mevr dance stop'; return }
+if ($Stop) {
+    Run 'mevr dance stop'
+    # The companions' levels out again (their spawned characters stay until a load: harmless, never saved).
+    foreach ($level in 'biod_nor_130romliara', 'biod_nor_131romashley', 'biod_nor_135romtraynor') { Run "mevr hair stream $level off" | Out-Null }
+    return
+}
 if ($Next) { Run 'mevr dance next'; return }
 
 # Each companion: the streaming level her character lives in, and a word only her body's mesh path holds.
@@ -71,7 +78,6 @@ foreach ($n in $names) {
     if (-not $c.spawn) { continue }
     $state = (Run 'mevr state') -join ' '
     if ($state -notmatch ' at \((-?\d+), (-?\d+), (-?\d+)\)') { Write-Warning "no player place: $state"; continue }
-    $found = Run "mevr instances SFXStuntActor $($c.spawn)"
     $out = (Run @("mevr instances SFXStuntActor $($c.spawn)", "mevr spawnarch 0 $([int]$Matches[1] + 100) $($Matches[2]) $($Matches[3]) 0 noai")) -join "`n"
     if ($out -match 'spawnarch: SFXStuntActor (\S+) from') { $spawned[$n] = ($Matches[1] -replace '^.*\.PersistentLevel\.', 'PersistentLevel.'); "spawned $n as $($spawned[$n])" }
     else { Write-Warning "$n wasn't spawned: $out" }
@@ -92,4 +98,5 @@ foreach ($n in $names) {
     "$n dances ($($c.note))"
     ++$slot
 }
+Run ("mevr dance cycle " + $(if ($CycleS -gt 0) { $CycleS } else { 'off' }))
 Run 'mevr dance status'
