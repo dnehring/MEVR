@@ -272,6 +272,7 @@ bool gBoltHooked = false;          // the spawn's handlers are in (the sequels)
 ue3::Kept gBoltSpawned;            // the last projectile the player's cast spawned near the player ...
 std::uint64_t gBoltSpawnedSeq = 0; // ... and its number
 std::uint64_t gBoltSpawns = 0, gBoltSpawnsFar = 0, gBoltExplodes = 0, gBoltMoved = 0;
+std::uint64_t gPlayerSpawns = 0;   // spawned within 4 m of the player, whatever the bolt feed (PlayerProjectileSpawns)
 
 // The newest run still waiting for the game's projectile.
 BoltRun* WaitingRun() {
@@ -315,22 +316,28 @@ void MoveToPalm(BoltRun& run, ue3::Object* projectile) {
 
 // A projectile the game just spawned (game thread, inside the spawn's call): the waiting run's if it starts near the player.
 void NoteSpawned(ue3::Object* projectile) {
-    if (projectile == nullptr || !gBoltFeed) {
-        return;
-    }
-    ++gBoltSpawns;
-    BoltRun* const run = WaitingRun();
-    if (run == nullptr) {
+    if (projectile == nullptr) {
         return;
     }
     ue3::Object* const pawn = player::Pawn(player::Controller());
     auto const at = player::Location(projectile);
     auto const me = pawn != nullptr ? player::Location(pawn) : std::nullopt;
-    if (!at || !me) {
+    double metres = 1e9;
+    if (at && me) {
+        double const dx = at->x - me->x, dy = at->y - me->y, dz = at->z - me->z;
+        metres = std::sqrt(dx * dx + dy * dy + dz * dz) / engine::kUnitsPerMeter;
+        if (metres <= 4.0) {
+            ++gPlayerSpawns;  // the biotic hand's release thump (game/PowerWheel), whatever the bolt feed
+        }
+    }
+    if (!gBoltFeed) {
         return;
     }
-    double const dx = at->x - me->x, dy = at->y - me->y, dz = at->z - me->z;
-    double const metres = std::sqrt(dx * dx + dy * dy + dz * dz) / engine::kUnitsPerMeter;
+    ++gBoltSpawns;
+    BoltRun* const run = WaitingRun();
+    if (run == nullptr || !at || !me) {
+        return;
+    }
     if (metres > 4.0) {
         ++gBoltSpawnsFar;  // another caster's (an enemy's or a squadmate's)
         return;

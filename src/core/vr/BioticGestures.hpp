@@ -47,6 +47,12 @@ Gesture Fisted(Gesture gesture);
 struct Settings {
     bool on = true;             // [PowerWheel] biotics: the wheel offers the Biotics tile (on by default: the owner, 2026-11-23)
     bool requireTrigger = true; // [PowerWheel] bioticTrigger: the motions only with the left trigger held (the focus)
+    // Let go partway, like a ball thrown (the owner, 2026-11-26: "I would start the drag and then almost let go halfway through
+    // the cast"; research/88 section 13): a motion still casts when the trigger was held as it began (for at least focusMinS) and
+    // let go at most focusGraceS before the motion is recognized; the same for a fist opened partway through a fist's motion.
+    // A push of 30-40 cm is recognized 0-40 ms after its half-way point. 0: hold it through, as before.
+    float focusGraceS = 0.25f;
+    float focusMinS = 0.1f;
     // Lift: the hand starts at least liftLowM below the eyes with the palm up (its normal within acos(liftPalmUp) of up), and
     // rises liftSpeedMS or faster over the last 0.15 s, at least liftTravelM above where it was low, the palm still up.
     float liftLowM = 0.30f;
@@ -101,8 +107,10 @@ struct Input {
     // The grip is ours to read (the shield's squeeze, the fist layer's fist): nothing else took this squeeze (ME1's grenade at
     // the left chest, the gun's foregrip, the vent, the radio).
     bool gripFree = true;
-    // The push, as StepPush decided it this tick (the push keeps its own detector and settings).
+    // The push, as StepPush decided it this tick (the push keeps its own detector and settings), and how far it is toward
+    // firing (Push::progress, the wind-up's).
     bool pushFired = false;
+    float pushProgress = 0.0f;
 };
 
 struct Sample {
@@ -129,6 +137,11 @@ struct State {
     double shieldLeft = -1e9;   // when the hand last left the chest point
     bool gripDown = false;      // latched with hysteresis
     double lastFocus = -1e9;    // when the trigger was last held
+    bool focusOn = false;       // held last tick
+    double focusSince = -1e9;   // when the latest hold of the trigger began
+    bool fistOn = false;        // the fist layer's fist last tick: the grip past 0.6, free, with the focus
+    double fistSince = -1e9;    // when the latest such fist began
+    double lastFist = -1e9;     // when the hand was last such a fist
     double lastShield = -1e9;   // the shield's last cast (its own cooldown)
     bool shieldOffered = false; // last tick's Step::shieldOffered
     bool shieldPending = false; // squeezed on the chest, waiting out shieldHoldS
@@ -145,6 +158,14 @@ struct Step {
     bool shieldEntered = false;
     // A squeeze on the chest that didn't become the shield, and why ("the trigger came: a fist" ...); null when none.
     char const* shieldDropped = nullptr;
+    // The wind-up (research/88 section 13): the motion furthest on its way to casting, 0..1 of its thresholds, among those that
+    // would cast now (the focus held or within its grace, the hand's shape right, not held back by the cooldown or the arm's
+    // return); the shield's hold too. None and 0 when no motion is under way.
+    Gesture building = Gesture::None;
+    float progress = 0.0f;
+    // The gesture fired on the grace: the trigger (or a fist's grip) let go `releasedS` before it was recognized.
+    bool graced = false;
+    float releasedS = 0.0f;
     bool inShield = false;
     float shieldDistanceM = 1e9f;
     float palmUp = 0.0f;

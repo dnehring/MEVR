@@ -205,14 +205,30 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
     out.ahead = now.ahead;
     Sample const* const latest = &state.samples[static_cast<std::size_t>(state.count - 1)];
 
-    // The hand's shape through a motion's window: open (no grip at its start or now) is the open hand's gesture, a fist (the
-    // grip held at both, ours to read) the fist layer's; anything else (closed or opened midway) none.
+    // The trigger's hold and the fist layer's fist, for the grace (a motion let go partway, research/88 section 13).
+    if (in.focus && !state.focusOn) state.focusSince = in.time;
+    state.focusOn = in.focus;
+    if (in.focus) state.lastFocus = in.time;
+    bool const fistNow = in.grip > 0.6f && in.gripFree;
+    bool const layerFist = fistNow && (in.focus || !s.requireTrigger);  // the shield's squeeze (no trigger) is no fist here
+    if (layerFist && !state.fistOn) state.fistSince = in.time;
+    state.fistOn = layerFist;
+    if (layerFist) state.lastFist = in.time;
+    bool const fistRecent = s.focusGraceS > 0.0f && !fistNow && in.time - state.lastFist <= s.focusGraceS;
+
+    // The hand's shape through a motion's window: a fist (the grip held as the window began and now, ours to read; or a fist
+    // with the focus, held from before the window, opened within the grace) is the fist layer's; open (no grip at the window's
+    // start nor now, and no such fist within the grace) the open hand's; anything else (closed midway) none.
     enum class Shape { None, Open, Fist };
     auto shape = [&](double window) {
         Sample const* const start = At(state, in.time - window);
         if (start == nullptr) return Shape::None;
-        if (start->grip < 0.3f && in.grip < 0.3f) return Shape::Open;
-        if (start->grip > 0.6f && in.grip > 0.6f && start->gripFree && in.gripFree) return Shape::Fist;
+        if (fistNow) {
+            if (start->grip > 0.6f && start->gripFree) return Shape::Fist;
+        } else if (fistRecent && state.fistSince <= in.time - window && state.lastFist - state.fistSince >= s.focusMinS) {
+            return Shape::Fist;  // opened partway: the grace
+        }
+        if (start->grip < 0.3f && in.grip < 0.3f && !fistRecent) return Shape::Open;
         return Shape::None;
     };
     // The motions' cooldown among themselves; the shield's is its own (a shield never holds back a push, nor a push the shield).
@@ -220,11 +236,15 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
     auto switching = [&](Gesture gesture) {
         return state.last != Gesture::None && state.last != gesture && in.time - state.lastMotion < s.switchS;
     };
-    // The focus held through the motion: now and where its window starts (pulled as the motion began is enough).
+    // The focus held through the motion: now and where its window starts (pulled as the motion began is enough); or let go
+    // partway (the grace: held at least focusMinS, from before the motion's window, let go at most focusGraceS ago).
     auto focused = [&](double window) {
         if (!s.requireTrigger) return true;
         Sample const* const start = At(state, in.time - window);
-        return in.focus && start != nullptr && start->focus;
+        if (start == nullptr) return false;
+        if (in.focus) return start->focus;
+        return s.focusGraceS > 0.0f && in.time - state.lastFocus <= s.focusGraceS && state.focusSince <= in.time - window &&
+               state.lastFocus - state.focusSince >= s.focusMinS;
     };
     auto fire = [&](Gesture gesture) {
         out.fired = gesture;
@@ -249,7 +269,24 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
             return false;
         }
         fire(gesture);
+        if (s.requireTrigger && !in.focus) {
+            out.graced = true;
+            out.releasedS = static_cast<float>(in.time - state.lastFocus);
+        }
+        if (IsFist(gesture) && !fistNow) {
+            out.graced = true;
+            out.releasedS = std::max(out.releasedS, static_cast<float>(in.time - state.lastFist));
+        }
         return true;
+    };
+    // The wind-up: the motion furthest on its way to casting, among those that would cast now.
+    auto consider = [&](Gesture gesture, float progress, double window) {
+        if (!(progress > 0.0f) || !focused(window) || cooling || switching(gesture)) return;
+        progress = std::min(progress, 1.0f);
+        if (progress > out.progress) {
+            out.progress = progress;
+            out.building = gesture;
+        }
     };
 
     // The shield: the grip alone, the hand still on the chest, held a moment (the owner, 2026-11-25).
@@ -260,7 +297,6 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
     if (!inShield && state.inShield) state.shieldLeft = in.time;
     state.inShield = inShield;
     out.inShield = inShield;
-    if (in.focus) state.lastFocus = in.time;
     // The trigger held now or a moment ago: the chest is a push's or a punch's start, never the shield's.
     bool const focusNear = s.requireTrigger && in.time - state.lastFocus <= s.shieldFocusClearS;
     bool const onChest = inShield || (s.shieldWindowS > 0.0f && in.time - state.shieldLeft <= s.shieldWindowS);
@@ -302,11 +338,20 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
                 fire(Gesture::Shield);
                 return out;
             }
+        } else if (in.time - state.lastShield >= s.cooldownS) {
+            // The hold's own wind-up.
+            out.building = Gesture::Shield;
+            out.progress = std::clamp(static_cast<float>((in.time - state.shieldSqueezedAt) / std::max(s.shieldHoldS, 1e-3f)), 0.0f, 1.0f);
         }
     }
 
     // The push (its own detector).
     bool pushArmed = true;
+    if (in.pushProgress > 0.0f) {
+        if (Shape const hand = shape(kPullWindowS); hand != Shape::None) {
+            consider(hand == Shape::Fist ? Gesture::FistPush : Gesture::Push, in.pushProgress, kPullWindowS);
+        }
+    }
     if (in.pushFired) {
         Shape const hand = shape(kPullWindowS);
         if (hand != Shape::None && matched(hand == Shape::Fist ? Gesture::FistPush : Gesture::Push, kPullWindowS, pushArmed)) return out;
@@ -329,6 +374,11 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
         float const travel = farthest - now.ahead;
         float const drop = std::abs(farthestY - now.hand.y);
         Shape const hand = shape(kPullWindowS);
+        if (state.pullArmed && hand != Shape::None && farthest >= s.pullReachM && speed > 0.0f && travel > 0.0f &&
+            drop < std::max(travel, 0.03f)) {
+            consider(hand == Shape::Fist ? Gesture::FistPull : Gesture::Pull, std::min(speed / s.pullSpeedMS, travel / s.pullTravelM),
+                kPullWindowS);
+        }
         if (state.pullArmed && hand != Shape::None && farthest >= s.pullReachM && travel >= s.pullTravelM &&
             speed >= s.pullSpeedMS && drop < travel) {
             if (matched(hand == Shape::Fist ? Gesture::FistPull : Gesture::Pull, kPullWindowS, state.pullArmed)) return out;
@@ -353,6 +403,16 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
             if (in.time - sample.time > kLiftLowWithinS) continue;
             if (sample.below >= s.liftLowM && (fist || sample.palmUp >= s.liftPalmUp)) lowest = std::min(lowest, sample.hand.y);
             if (sample.below <= s.slamHighM && (fist || sample.palmUp <= -s.liftPalmUp)) highest = std::max(highest, sample.hand.y);
+        }
+        if (state.slamArmed && hand != Shape::None && highest > -1e8f && -speed > 0.0f && downright &&
+            (fist || now.palmUp <= -s.liftPalmUp * 0.6f)) {
+            consider(fist ? Gesture::FistSlam : Gesture::Slam, std::min(-speed / s.slamSpeedMS, (highest - now.hand.y) / s.slamTravelM),
+                kLiftWindowS);
+        }
+        if (state.liftArmed && hand != Shape::None && lowest < 1e8f && speed > 0.0f && upright &&
+            (fist || now.palmUp >= s.liftPalmUp * 0.6f)) {
+            consider(fist ? Gesture::FistLift : Gesture::Lift, std::min(speed / s.liftSpeedMS, (now.hand.y - lowest) / s.liftTravelM),
+                kLiftWindowS);
         }
         if (!state.slamArmed && -speed < s.slamSpeedMS * 0.4f) state.slamArmed = true;
         if (state.slamArmed && hand != Shape::None && highest > -1e8f && highest - now.hand.y >= s.slamTravelM &&

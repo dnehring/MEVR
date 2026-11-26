@@ -896,6 +896,10 @@ void NoteBoltRelease() {
         last->power, now, was);
 }
 
+std::uint64_t PlayerProjectileSpawns() {
+    return gPlayerSpawns;
+}
+
 bool BoltFeedOn() {
     LoadSettings();
     return gBoltFeed;

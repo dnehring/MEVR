@@ -3,6 +3,7 @@
 
 #include <openxr/openxr.h>
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -67,6 +68,9 @@ struct BoltCast {
 void NoteBoltCast(BoltCast const& cast);
 // ME1: the game released the power the last cast started (BioPawn.ReleasePower): our bolt arrives now.
 void NoteBoltRelease();
+// The sequels: how many power projectiles the game has spawned within 4 m of the player (the player's casts; game thread).
+// game/PowerWheel's biotic hand feels its power leave by this count's change (research/88 section 13). 0 on ME1.
+std::uint64_t PlayerProjectileSpawns();
 // [Vfx] bolt (or `mevr vfx bolt feed on`): the bolts are fed (ME1's prototype enemy-effect bolt then stands down).
 bool BoltFeedOn();
 

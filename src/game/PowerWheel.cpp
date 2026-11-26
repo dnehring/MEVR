@@ -7,6 +7,7 @@
 #include "core/Log.hpp"
 #include "core/WriteJournal.hpp"
 #include "core/vr/BioticGestures.hpp"
+#include "core/vr/BioticHaptics.hpp"
 #include "core/vr/Controllers.hpp"
 #include "core/vr/FootControls.hpp"
 #include "core/vr/HostView.hpp"
@@ -192,9 +193,14 @@ constexpr char kBlock[] =
     "; cast a second set (bioticFist*). The lock picks the target as for the push. bioticTrigger 0: the motions without the\n"
     "; trigger. bioticLift, bioticPush, bioticPull, bioticShield, bioticSlam and bioticFistLift, bioticFistPush, bioticFistPull,\n"
     "; bioticFistSlam say which power each casts: auto (this game's own: research/88), none, or a power's label from\n"
-    "; `mevr powerwheel roster`.\n"
+    "; `mevr powerwheel roster`. bioticFocusGraceS: a motion still casts when the trigger (or a fist's grip) was let go\n"
+    "; partway, at most this long before it's recognized, like a ball thrown (0: hold it through). bioticHaptics 1: the hand\n"
+    "; feels each gesture its own way (research/88 section 13): a wind-up as the motion builds, a snap as it casts, a thump as\n"
+    "; the power leaves the hand, a click as the trigger takes the focus and a heavier one as the fist closes; 0 the plain ticks.\n"
     "biotics = 1\n"
     "bioticTrigger = 1\n"
+    "bioticFocusGraceS = 0.25\n"
+    "bioticHaptics = 1\n"
     "bioticLift = auto\n"
     "bioticPush = auto\n"
     "bioticPull = auto\n"
@@ -212,6 +218,8 @@ int gArcOverride = -1;              // `mevr powerwheel arc on|off|auto` (tests,
 bool gSelfGestures = true;          // [PowerWheel] selfGestures: the self-cast powers by their gestures, not the push
 namespace bio = vr::biotics;
 bio::Settings gBioSettings;         // [PowerWheel] biotics and the gestures' thresholds (research/88)
+namespace bh = vr::biotics::haptics;
+bool gBioHapticsOn = true;          // [PowerWheel] bioticHaptics: the hand feels each gesture (research/88 section 13)
 std::array<std::string, bio::kGestures> gBioKeys{"auto", "auto", "auto", "auto", "auto", "auto", "auto", "auto", "auto"};  // bioticLift ... bioticFistSlam
 static_assert(bio::kGestures == pw::kCoachGestures, "the how-to card's rows are the gestures");
 bool gBioMoveTried = false;         // biotics 0 -> 1 moved once (the owner's default of 2026-11-23)
@@ -329,6 +337,11 @@ void RefreshSettings() {
     bio::Settings b;
     flag("biotics", b.on);
     flag("bioticTrigger", b.requireTrigger);
+    number("bioticFocusGraceS", b.focusGraceS, 0.0f, 1.0f);
+    number("bioticFocusMinS", b.focusMinS, 0.0f, 0.5f);
+    bool bioHaptics = true;
+    flag("bioticHaptics", bioHaptics);
+    gBioHapticsOn = bioHaptics;
     number("bioticSlamHighM", b.slamHighM, -0.3f, 0.5f);
     number("bioticSlamSpeedMS", b.slamSpeedMS, 0.3f, 6.0f);
     number("bioticSlamTravelM", b.slamTravelM, 0.05f, 0.8f);
@@ -655,6 +668,18 @@ bool gBioTriggerDown = false;
 bool gBioTriggerOwned = false;
 bool gBioTriggerArmed = false;  // a pull now would be the biotics' (the hand free, Biotics equipped, on foot): no LB or LT yet
 double gBioUnfocusedAt = -1e9;     // the last "a motion without the trigger" line
+// The biotic hand's haptics (core/vr/BioticHaptics, research/88 section 13).
+bh::State gBioFeel;
+bool gBioFocusTaken = false;       // the trigger became the focus this tick: its click
+bool gBioFistHeld = false;         // the fist closed with the focus (its click once a closing)
+bio::Gesture gBioReleaseFor = bio::Gesture::None;  // the last cast's gesture, until the game releases its power
+double gBioCastAt = -1e9;
+bio::Gesture gBioReleased = bio::Gesture::None;    // ME1: the game released it (BioPawn.ReleasePower): its thump this tick
+std::uint64_t gBioSpawnsSeen = 0;  // the sequels: the player's projectiles seen (power_vfx::PlayerProjectileSpawns)
+bio::Gesture gBioWound = bio::Gesture::None;       // the wind-up under way, and its peak (a near miss is logged)
+float gBioWoundPeak = 0.0f;
+double gBioWoundLoggedAt = -1e9;
+std::uint64_t gBioGraced = 0, gBioNearMisses = 0;
 double gBioShieldDroppedAt = -1e9; // the last "a squeeze on the chest, no shield" line
 std::string gBioLast = "none";
 
@@ -1723,6 +1748,10 @@ void TickBolt() {
         d = d > 0.0 ? 0.5 * d + 0.5 * (gClock - gPushCastAt) : gClock - gPushCastAt;
         gPushCastPower.clear();  // only the first release after a cast
         power_vfx::NoteBoltRelease();  // the power VFX's bolt arrives now (research/86 section 10.7)
+        if (gBioReleaseFor != bio::Gesture::None && gClock - gBioCastAt < 3.0) {
+            gBioReleased = gBioReleaseFor;  // the biotic hand's release thump (research/88 section 13)
+        }
+        gBioReleaseFor = bio::Gesture::None;
     }
     gReleasedSinceCast = true;
     log::Info("power wheel: {} released the power {:.2f} s after our cast{}", gReleaseByMod ? "the mod (the weapon is away)" : "the game",
@@ -1905,11 +1934,12 @@ void AfterCast(Power const& power, ue3::Object* pawn) {
 #endif
 }
 
-void CastFeedback(Link const& link, bool ok) {
+// `buzz` false: the cast is counted, its feel is the caller's (the biotics' commit, core/vr/BioticHaptics).
+void CastFeedback(Link const& link, bool ok, bool buzz = true) {
     if (ok) {
         ++gCastCount;
         ++gCasts;
-        if (link.haptic != nullptr && gSettings.haptic > 0.0f) {
+        if (buzz && link.haptic != nullptr && gSettings.haptic > 0.0f) {
             link.haptic(0, 0.08f, std::min(1.0f, gSettings.haptic * 2.0f));
         }
     } else if (link.haptic != nullptr && gSettings.haptic > 0.0f) {
@@ -1954,6 +1984,28 @@ void TickConfirmation(Link const& link, vr::controllers::State const& controller
     }
 }
 
+// The biotic hand's haptics on the left controller (core/vr/BioticHaptics), at the [PowerWheel] haptic strength (its cues are
+// made for the default 0.35).
+void PlayBioFeel(Link const& link, bh::Input const& in) {
+    if (!gBioHapticsOn || gSettings.haptic <= 0.0f) {
+        return;
+    }
+    bh::Output const out = bh::Step(gBioFeel, in);
+    float const scale = gSettings.haptic / pw::Settings{}.haptic;
+    if (out.continuous && link.hapticContinuous != nullptr) {
+        float const amplitude = std::clamp(out.amplitude * scale, 0.0f, 1.0f);
+        link.hapticContinuous(0, amplitude, out.frequency, amplitude > 0.0f ? 0.15f : 0.0f);  // asked again each tick
+    }
+    if (out.pulse) {
+        float const amplitude = std::clamp(out.beat.amplitude * scale, 0.0f, 1.0f);
+        if (link.hapticHz != nullptr) {
+            link.hapticHz(0, out.beat.seconds, amplitude, out.beat.frequency);
+        } else if (link.haptic != nullptr) {
+            link.haptic(0, out.beat.seconds, amplitude);
+        }
+    }
+}
+
 // The Biotics tile's casts (research/88): the lock as the push's, the four gestures of core/vr/BioticGestures, each casting its
 // assigned power through the same Cast as the push.
 void TickBiotics(Link const& link, vr::host_view::State const& view, vr::controllers::State const& controllers, ue3::Object* controller,
@@ -1978,6 +2030,10 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
         bio::Input lost;
         lost.time = gClock;
         bio::StepGestures(gBioState, lost, gBioSettings);  // no motion carries over the gap
+        bh::Input quiet;
+        quiet.time = gClock;
+        quiet.stop = true;
+        PlayBioFeel(link, quiet);
         gLockWhy = why;
         gLock = {};
         gTarget = nullptr;
@@ -2124,12 +2180,69 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
 #endif
     in.gripFree = !grenade && !vent::ClaimedLeft() && !voice::ClaimedLeft() && !support_grip::Held();
     in.pushFired = pushed;
+    in.pushProgress = hand ? gPush.progress : 0.0f;
     bio::Step const step = bio::StepGestures(gBioState, in, gBioSettings);
     bio::Gesture const fired = asked != bio::Gesture::None ? asked : step.fired;
     if (step.unfocused != bio::Gesture::None && gClock - gBioUnfocusedAt > 2.0) {
         gBioUnfocusedAt = gClock;
-        log::Info("power wheel: biotics: a {} without the left trigger held: not cast (hold it through the motion; bioticTrigger = 0 "
-                  "casts without)", bio::Name(step.unfocused));
+        log::Info("power wheel: biotics: a {} without the left trigger held: not cast (hold it as the motion begins; let go no "
+                  "sooner than {:.2f} s before it's recognized, bioticFocusGraceS; bioticTrigger = 0 casts without)",
+            bio::Name(step.unfocused), gBioSettings.focusGraceS);
+    }
+    if (step.graced && step.fired != bio::Gesture::None) {
+        ++gBioGraced;
+        log::Info("power wheel: biotics: the {} counted though the {} was let go {:.2f} s before it was recognized (the grace, "
+                  "bioticFocusGraceS {:.2f})", bio::Name(step.fired), bio::IsFist(step.fired) && in.focus ? "fist" : "trigger",
+            step.releasedS, gBioSettings.focusGraceS);
+    }
+    // The hand's feel this tick (research/88 section 13), sent at the end once the cast's outcome is known.
+    bh::Input feel;
+    feel.time = gClock;
+    feel.focusTaken = gBioFocusTaken;
+    gBioFocusTaken = false;
+    if (bool const fist = in.focus && in.grip > 0.6f && in.gripFree; fist && !gBioFistHeld) {
+        feel.fistClosed = true;
+        gBioFistHeld = true;
+    } else if (gBioFistHeld && (!in.focus || in.grip < 0.3f || !in.gripFree)) {
+        gBioFistHeld = false;
+    }
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+    if (std::uint64_t const spawns = power_vfx::PlayerProjectileSpawns(); spawns != gBioSpawnsSeen) {
+        gBioSpawnsSeen = spawns;  // the game's projectile left the hand
+        if (gBioReleaseFor != bio::Gesture::None && gClock - gBioCastAt < 2.0) {
+            feel.released = gBioReleaseFor;
+        }
+        gBioReleaseFor = bio::Gesture::None;
+    }
+#else
+    feel.released = gBioReleased;
+    gBioReleased = bio::Gesture::None;
+#endif
+    if (step.building != bio::Gesture::None) {
+        // The wind-up only for a gesture whose power would cast now: assigned, available, ready, with a target where it needs one.
+        auto const& slot = gBioPowers[static_cast<std::size_t>(bio::Index(step.building))];
+        bool const ready = slot && slot->enabled && slot->cooldown <= 0.0f &&
+                           (slot->info->aim != pw::Aim::Target || gTarget != nullptr || gSought.pawn != nullptr);
+        if (ready) {
+            feel.building = step.building;
+            feel.progress = step.progress;
+        }
+    }
+    // A near miss (wound up past half, then nothing cast) is logged: the thresholds' tuning (research/88 section 13).
+    if (feel.building != bio::Gesture::None && (feel.building == gBioWound || gBioWound == bio::Gesture::None)) {
+        gBioWound = feel.building;
+        gBioWoundPeak = std::max(gBioWoundPeak, feel.progress);
+    } else if (gBioWound != bio::Gesture::None) {
+        if (fired == bio::Gesture::None && gBioWoundPeak >= 0.5f) {
+            ++gBioNearMisses;
+            if (gClock - gBioWoundLoggedAt > 1.0) {
+                gBioWoundLoggedAt = gClock;
+                log::Info("power wheel: biotics: a {} wound up to {:.0f}% of its thresholds and stopped: not cast", bio::Name(gBioWound),
+                    gBioWoundPeak * 100.0f);
+            }
+        }
+        gBioWound = feel.building;
+        gBioWoundPeak = feel.progress;
     }
     if (step.refused != bio::Gesture::None) {
         log::Info("power wheel: biotics: a {} held back (another cast {:.2f} s ago: the cooldown, or the arm's return after a {})",
@@ -2303,13 +2416,27 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
                     } else {
                         ++gRefused;
                     }
-                    ConfirmGesture(link, ok, ok ? std::string() : std::string("Not available now"));
+                    ConfirmGesture(link, ok, ok ? std::string() : std::string("Not available now"));  // the shield's own two beats
+                    if (ok) {
+                        feel.committed = fired;  // no snap of its own: its hold's hum stops
+                    }
                 } else {
-                    CastFeedback(link, ok);
+                    CastFeedback(link, ok, !gBioHapticsOn);
+                    if (ok) {
+                        feel.committed = fired;  // its snap (core/vr/BioticHaptics)
+                        gBioReleaseFor = fired;  // and its thump when the game's power leaves the hand
+                        gBioCastAt = gClock;
+                    }
                 }
             }
         }
     }
+
+    if (fired != bio::Gesture::None) {
+        gBioWound = bio::Gesture::None;  // spent: no near miss
+        gBioWoundPeak = 0.0f;
+    }
+    PlayBioFeel(link, feel);
 
     if (targeted != nullptr) {
         FillMarker(marker, *targeted, 0, locked, *frame);
@@ -2827,7 +2954,11 @@ void Tick(double deltaSeconds, Link const& link) {
             gBioTriggerOwned = gBioTriggerArmed;
             if (gBioTriggerOwned) {
                 log::Info("power wheel: biotics: the left trigger is the focus (the hand free; on the foregrip it would be the weapon wheel's)");
-                if (link.haptic != nullptr && s.haptic > 0.0f) link.haptic(0, 0.015f, s.haptic * 0.5f);
+                if (gBioHapticsOn) {
+                    gBioFocusTaken = true;  // its click (core/vr/BioticHaptics), played by TickBiotics this tick
+                } else if (link.haptic != nullptr && s.haptic > 0.0f) {
+                    link.haptic(0, 0.015f, s.haptic * 0.5f);
+                }
             }
         } else if (!down) {
             gBioTriggerOwned = false;
@@ -3298,8 +3429,10 @@ std::string Console(std::string_view args) {
         ue3::Object* const controller = ue3::runtime::Up() ? player::Controller() : nullptr;
         ue3::Object* const pawn = controller != nullptr ? player::BioPawn(controller) : nullptr;
         auto const assigned = pawn != nullptr ? AssignBiotics(ReadRoster(pawn, false)) : decltype(gBioPowers){};
-        std::string out = std::format("power wheel: biotics by gesture {}, {}; {}", gBioSettings.on ? "on" : "off (biotics = 0)",
-            gBiotics ? "equipped" : "not equipped", DescribeBiotics(assigned));
+        std::string out = std::format("power wheel: biotics by gesture {}, {}; {}; the grace {:.2f} s ({} casts on it), the hand's "
+                                      "feel {} ({} wound up past half and not cast)",
+            gBioSettings.on ? "on" : "off (biotics = 0)", gBiotics ? "equipped" : "not equipped", DescribeBiotics(assigned),
+            gBioSettings.focusGraceS, gBioGraced, gBioHapticsOn ? "on" : "off (bioticHaptics = 0)", gBioNearMisses);
         for (int g = 0; g < bio::kGestures; ++g) {
             bio::Gesture const gesture = bio::FromIndex(g);
             out += std::format("\n  {}: {} ([PowerWheel] {} = {}; auto tries", bio::Name(gesture), bio::HowTo(gesture), bio::Key(gesture),

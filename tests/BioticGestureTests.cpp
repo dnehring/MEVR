@@ -41,6 +41,13 @@ struct Run {
     std::vector<bio::Gesture> refused;
     std::vector<bio::Gesture> unfocused;
     bool focus = true;  // the left trigger held (the biotic focus)
+    float pushProgress = 0.0f;  // the push's own detector's progress (core/vr/PowerWheel's Push::progress)
+    int graced = 0;             // casts on the grace (the trigger or the fist let go partway)
+    float releasedS = 0.0f;     // the last such cast's
+    // The wind-up seen before the first cast: the gesture building furthest, its peak, and the ticks it was seen.
+    bio::Gesture building = bio::Gesture::None;
+    float buildingPeak = 0.0f;
+    int buildingTicks = 0;
 
     bio::Step Tick(XrVector3f hand, XrQuaternionf palm, float grip = 0.0f, bool push = false, bool gripFree = true) {
         bio::Input in;
@@ -51,8 +58,20 @@ struct Run {
         in.grip = grip;
         in.gripFree = gripFree;
         in.pushFired = push;
+        in.pushProgress = pushProgress;
         in.focus = focus;
         bio::Step const step = bio::StepGestures(state, in, settings);
+        if (step.graced) {
+            ++graced;
+            releasedS = step.releasedS;
+        }
+        if (fired.empty() && step.building != bio::Gesture::None && step.fired == bio::Gesture::None) {
+            if (step.progress > buildingPeak) {
+                buildingPeak = step.progress;
+                building = step.building;
+            }
+            ++buildingTicks;
+        }
         if (step.fired != bio::Gesture::None) fired.push_back(step.fired);
         if (step.refused != bio::Gesture::None) refused.push_back(step.refused);
         if (step.unfocused != bio::Gesture::None) unfocused.push_back(step.unfocused);
@@ -731,11 +750,180 @@ void TestLook() {
 
 }  // namespace
 
+// Let go partway, like a ball thrown (the owner, 2026-11-26; research/88 section 13): the grace.
+void TestGrace() {
+    // A lift with the trigger let go partway (after 0.07 s of a 0.2 s raise): cast, on the grace.
+    {
+        Run r;
+        r.Hold({-0.2f, 1.2f, -0.3f}, kPalmUp, 0.2);
+        r.Move({-0.2f, 1.2f, -0.3f}, {-0.2f, 1.305f, -0.3f}, kPalmUp, 0.07);
+        r.focus = false;
+        r.Move({-0.2f, 1.305f, -0.3f}, {-0.2f, 1.5f, -0.3f}, kPalmUp, 0.13);
+        CHECK(r.Count(bio::Gesture::Lift) == 1);
+        CHECK(r.graced == 1);
+        CHECK(r.releasedS > 0.0f && r.releasedS <= r.settings.focusGraceS);
+    }
+    // The same with the grace off (bioticFocusGraceS 0): held through, as before, so nothing.
+    {
+        Run r;
+        r.settings.focusGraceS = 0.0f;
+        r.Hold({-0.2f, 1.2f, -0.3f}, kPalmUp, 0.2);
+        r.Move({-0.2f, 1.2f, -0.3f}, {-0.2f, 1.305f, -0.3f}, kPalmUp, 0.07);
+        r.focus = false;
+        r.Move({-0.2f, 1.305f, -0.3f}, {-0.2f, 1.5f, -0.3f}, kPalmUp, 0.13);
+        CHECK(r.fired.empty());
+        CHECK(!r.unfocused.empty());
+    }
+    // Let go long before the motion (0.4 s): nothing.
+    {
+        Run r;
+        r.Hold({-0.2f, 1.2f, -0.3f}, kPalmUp, 0.2);
+        r.focus = false;
+        r.Hold({-0.2f, 1.2f, -0.3f}, kPalmUp, 0.4);
+        r.Move({-0.2f, 1.2f, -0.3f}, {-0.2f, 1.5f, -0.3f}, kPalmUp, 0.2);
+        CHECK(r.fired.empty());
+    }
+    // A tap of the trigger (0.05 s) just before a motion: not a focus, nothing.
+    {
+        Run r;
+        r.focus = false;
+        r.Hold({-0.2f, 1.2f, -0.3f}, kPalmUp, 0.2);
+        r.focus = true;
+        r.Hold({-0.2f, 1.2f, -0.3f}, kPalmUp, 0.05);
+        r.focus = false;
+        r.Move({-0.2f, 1.2f, -0.3f}, {-0.2f, 1.5f, -0.3f}, kPalmUp, 0.2);
+        CHECK(r.fired.empty());
+    }
+    // The push let go 0.06 s before its detector fires: cast.
+    {
+        Run r;
+        r.Hold({-0.15f, 1.4f, -0.4f}, kPalmSide, 0.2);
+        r.focus = false;
+        r.Hold({-0.15f, 1.4f, -0.4f}, kPalmSide, 0.06);
+        r.Tick({-0.15f, 1.4f, -0.5f}, kPalmSide, 0.0f, true);
+        CHECK(r.Count(bio::Gesture::Push) == 1);
+        CHECK(r.graced == 1);
+    }
+    // A punch with the fist opened and the trigger let go partway (the hand opening as it throws): still the punch, not the
+    // open push.
+    {
+        Run r;
+        HoldFist(r, {-0.15f, 1.4f, -0.4f}, kPalmSide, 0.2);
+        r.focus = false;
+        r.Hold({-0.15f, 1.4f, -0.45f}, kPalmSide, 0.05);
+        r.Tick({-0.15f, 1.4f, -0.5f}, kPalmSide, 0.0f, true);
+        CHECK(r.Count(bio::Gesture::FistPush) == 1);
+        CHECK(r.Count(bio::Gesture::Push) == 0);
+    }
+    // The fist opened partway with the trigger still held: the punch.
+    {
+        Run r;
+        HoldFist(r, {-0.15f, 1.4f, -0.4f}, kPalmSide, 0.2);
+        r.Hold({-0.15f, 1.4f, -0.45f}, kPalmSide, 0.05);
+        r.Tick({-0.15f, 1.4f, -0.5f}, kPalmSide, 0.0f, true);
+        CHECK(r.Count(bio::Gesture::FistPush) == 1);
+        CHECK(r.Count(bio::Gesture::Push) == 0);
+    }
+    // The shield's squeeze (no trigger), then the trigger and an open push 0.15 s after the grip let go: the push, not the
+    // punch (the shield's squeeze is no fist of the fist layer).
+    {
+        Run r;
+        r.focus = false;
+        XrVector3f const chest = bio::ShieldCentre(kHead, r.settings);
+        r.Hold(chest, kPalmSide, 0.5);
+        r.Hold(chest, kPalmSide, 0.25, 0.9f);
+        CHECK(r.Count(bio::Gesture::Shield) == 1);
+        r.focus = true;
+        r.Hold({-0.15f, 1.4f, -0.4f}, kPalmSide, 0.15);
+        r.Tick({-0.15f, 1.4f, -0.5f}, kPalmSide, 0.0f, true);
+        CHECK(r.Count(bio::Gesture::Push) == 1);
+        CHECK(r.Count(bio::Gesture::FistPush) == 0);
+    }
+}
+
+// The wind-up: the motion's progress before it casts (research/88 section 13).
+void TestWindUp() {
+    // A lift builds before it casts: seen as the lift, past half its thresholds, over several ticks.
+    {
+        Run r;
+        r.Hold({-0.2f, 1.2f, -0.3f}, kPalmUp, 0.2);
+        r.Move({-0.2f, 1.2f, -0.3f}, {-0.2f, 1.5f, -0.3f}, kPalmUp, 0.2);
+        CHECK(r.Count(bio::Gesture::Lift) == 1);
+        CHECK(r.building == bio::Gesture::Lift);
+        CHECK(r.buildingPeak >= 0.5f && r.buildingPeak < 1.0f);
+        CHECK(r.buildingTicks >= 3);
+    }
+    // The pull and the slam build too.
+    {
+        Run r;
+        r.Hold({-0.15f, 1.4f, -0.5f}, kPalmSide, 0.2);
+        r.Move({-0.15f, 1.4f, -0.5f}, {-0.15f, 1.4f, -0.15f}, kPalmSide, 0.15);
+        CHECK(r.Count(bio::Gesture::Pull) == 1);
+        CHECK(r.building == bio::Gesture::Pull);
+    }
+    {
+        Run r;
+        r.Hold({-0.2f, 1.7f, -0.35f}, kPalmDown, 0.2);
+        r.Move({-0.2f, 1.7f, -0.35f}, {-0.2f, 1.2f, -0.35f}, kPalmDown, 0.25);
+        CHECK(r.Count(bio::Gesture::Slam) == 1);
+        CHECK(r.building == bio::Gesture::Slam);
+    }
+    // Without the trigger nothing builds (it wouldn't cast).
+    {
+        Run r;
+        r.focus = false;
+        r.Hold({-0.2f, 1.2f, -0.3f}, kPalmUp, 0.2);
+        r.Move({-0.2f, 1.2f, -0.3f}, {-0.2f, 1.5f, -0.3f}, kPalmUp, 0.2);
+        CHECK(r.buildingTicks == 0);
+    }
+    // The push's own progress comes through: the open hand's push, a fist's punch.
+    {
+        Run r;
+        r.Hold({-0.15f, 1.4f, -0.4f}, kPalmSide, 0.2);
+        r.pushProgress = 0.6f;
+        bio::Step const step = r.Tick({-0.15f, 1.4f, -0.42f}, kPalmSide);
+        CHECK(step.building == bio::Gesture::Push);
+        CHECK(std::abs(step.progress - 0.6f) < 1e-4f);
+    }
+    {
+        Run r;
+        HoldFist(r, {-0.15f, 1.4f, -0.4f}, kPalmSide, 0.2);
+        r.pushProgress = 0.7f;
+        bio::Step const step = r.Tick({-0.15f, 1.4f, -0.42f}, kPalmSide, 0.9f);
+        CHECK(step.building == bio::Gesture::FistPush);
+    }
+    // Held back by the cooldown just after a cast: nothing builds.
+    {
+        Run r;
+        r.Hold({-0.15f, 1.4f, -0.4f}, kPalmSide, 0.2);
+        r.Tick({-0.15f, 1.4f, -0.5f}, kPalmSide, 0.0f, true);
+        CHECK(r.Count(bio::Gesture::Push) == 1);
+        r.pushProgress = 0.8f;
+        bio::Step const step = r.Tick({-0.15f, 1.4f, -0.52f}, kPalmSide);
+        CHECK(step.building == bio::Gesture::None);
+    }
+    // The shield's hold builds from the squeeze to its cast.
+    {
+        Run r;
+        r.focus = false;
+        XrVector3f const chest = bio::ShieldCentre(kHead, r.settings);
+        r.Hold(chest, kPalmSide, 0.5);
+        r.Tick(chest, kPalmSide, 0.9f);
+        bio::Step const step = r.Tick(chest, kPalmSide, 0.9f);
+        CHECK(step.building == bio::Gesture::Shield);
+        CHECK(step.progress > 0.0f && step.progress < 1.0f);
+        r.Hold(chest, kPalmSide, 0.2, 0.9f);
+        CHECK(r.Count(bio::Gesture::Shield) == 1);
+    }
+}
+
 int RunBioticGestureTests() {
     gFailures = 0;
     TestLift();
     TestPull();
     TestFocus();
+    TestGrace();
+    TestWindUp();
     TestSlam();
     TestFist();
     TestShield();

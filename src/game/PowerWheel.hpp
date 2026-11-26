@@ -29,6 +29,10 @@ struct Link {
     void (*publish)(vr::power_wheel::View const* view) = nullptr;  // v28 setPowerWheel; null: an older host (no wheel)
     void (*publishLock)(vr::power_wheel::LockView const* view) = nullptr;  // v29 setPowerLock; null: no marker (the lock still works)
     void (*haptic)(int hand, float seconds, float amplitude) = nullptr;
+    // The biotic hand's feel (core/vr/BioticHaptics): a pulse at a frequency, a hum kept alive by asking each tick; null on a
+    // host before HostServices v10 (the plain pulse then).
+    void (*hapticHz)(int hand, float seconds, float amplitude, float frequencyHz) = nullptr;
+    void (*hapticContinuous)(int hand, float amplitude, float frequencyHz, float seconds) = nullptr;
     bool menuOpen = false;
 };
 

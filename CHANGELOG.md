@@ -7,6 +7,15 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Throw your biotics like a ball (all three games).** You can let go of the left trigger partway through a biotic motion,
+  the way you let go of a ball: if you held it as the motion began and let go no more than a quarter of a second before the
+  motion counts, the power still casts. The same goes for a fist you open as you punch. `[PowerWheel] bioticFocusGraceS = 0`
+  brings back holding the trigger through the whole motion.
+- **Every biotic gesture has its own feel (all three games).** Your left hand feels a biotic before it casts: a hum builds as
+  your motion closes in on a gesture, each gesture snaps in its own rhythm as it casts, and a thump follows when the power
+  leaves your hand. A push hums smoothly, a pull tugs, a slam trembles, and fist gestures feel heavier and lower than
+  open-hand ones. Pulling the trigger clicks, and closing your fist clicks harder. The hum only plays when the power is ready
+  and has a target, so it means the cast will happen. `[PowerWheel] bioticHaptics = 0` brings back the old ticks.
 - **Quick grabs at your holsters draw the gun (all three games).** A grab that misses the holster by a moment still
   draws: squeezing the grip just after your hand left it, or a moment before your hand got there. `[Holsters]
   grabBufferS = 0` turns it off.

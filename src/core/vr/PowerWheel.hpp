@@ -333,6 +333,9 @@ struct Push {
     double lastFire = -1e9;
     bool held = false;     // fast enough, but not allowed to cast yet (the arm still in): kept armed, the push goes on
     int heldMissed = 0;    // pushes that slowed down while held (ended without the arm out): one more each
+    // How far the push is on its way to firing, 0..1 (the lesser of its speed and its travel over their thresholds; 0 while it
+    // isn't armed, the hand still, or it moves back): the biotics' wind-up (core/vr/BioticGestures, research/88 section 13).
+    float progress = 0.0f;
 };
 // `canFire` false (the arm not yet raised): a push fast enough is HELD, not spent, so a push that starts with the hand at the
 // chest casts the moment the arm is out (the owner's QA, 2026-11-07: "I would start with my arm tucked closer to my chest and

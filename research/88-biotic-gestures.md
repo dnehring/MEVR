@@ -415,3 +415,77 @@ is a push or a punch whatever it does up or down; a fist lift drifting 8 cm forw
 (TestFist's four new cases). The pull already needed its drop under its travel.
 
 Not checked yet: the shield's 0.15 s hold, the trigger rule and the main-direction rule in the headset (the owner's next try).
+
+## 13. Let go like a ball; a feel for every gesture (2026-11-26, the owner)
+
+The owner after the arena: "I would start the drag and then almost let go halfway through the cast, because that's almost what
+I expect. It's as if you're like throwing a ball", and asked for haptics "to correspond with different modes", the gesture felt
+"before we actually do the biotic, just so we have a better sense of confidence on what's going to happen". Their answers to
+the options the same day: **the grace window**; **all four cues, "in different combinations depending upon the biotic in
+question"**; **a wind-up of its own per gesture**.
+
+**Why a throw let go halfway cast nothing.** Every motion needed the trigger held at the tick it was recognized (`focused()`:
+`in.focus` now and at the window's start). A minimum-jerk push (a model of the hand's travel, run through the push detector's rule: 1.6 m/s over
+its 0.12 s window, 0.10 m of it) is recognized here:
+
+| push | peak speed | recognized at | of the way | after the half-way point |
+| --- | --- | --- | --- | --- |
+| 30 cm in 0.2 s | 2.8 m/s | 111 ms | 60% | 11 ms |
+| 30 cm in 0.3 s | 1.9 m/s | 189 ms | 73% | 39 ms |
+| 40 cm in 0.2 s | 3.8 m/s | 89 ms | 40% | -11 ms |
+| 40 cm in 0.3 s | 2.5 m/s | 156 ms | 53% | 6 ms |
+| 40 cm in 0.4 s | 1.9 m/s | 222 ms | 60% | 22 ms |
+
+(20 cm pushes, and 30 cm in 0.4 s, are never recognized.) A trigger let go at the half-way point, as a ball is, comes 0-40 ms
+before the cast's tick: refused as "a push without the left trigger held". The arena's log (only what the transcript kept: the
+line is rate-limited to one in 2 s) had at least 9 pushes, 4 pulls and a fist pull refused so.
+
+**The grace** (`core/vr/BioticGestures`, `Settings::focusGraceS` 0.25, `focusMinS` 0.1; `[PowerWheel] bioticFocusGraceS`,
+`bioticFocusMinS`; tests `TestGrace`):
+
+1. A motion counts as focused when the trigger is held now and at its window's start (as before), or when it was let go at most
+   `focusGraceS` before the motion is recognized, after a hold of at least `focusMinS` that began before the motion's window
+   (`State::focusSince`, `lastFocus`). A tap (under 0.1 s) is no focus; a trigger let go 0.4 s before is none.
+2. The same for the fist: a fist with the focus (`State::fistSince`, `lastFist`: the grip past 0.6, free, with the trigger)
+   opened within the grace still makes the motion the fist layer's (a punch thrown open is the punch, not the open push), and
+   while such a fist is that recent the motion is not the open hand's. The shield's squeeze (no trigger) is no such fist: a push
+   0.15 s after a Barrier is the push.
+3. `Step::graced`, `releasedS`; logged `power wheel: biotics: the <gesture> counted though the trigger was let go N s before it
+   was recognized (the grace ...)`. 0 is the old rule.
+
+**The wind-up** (`Step::building`, `Step::progress`): each detector says how far its motion is toward firing, the lesser of its
+speed and its travel over their thresholds (the push from `pw::Push::progress`, `StepPush`; the pull with the arm out, the lift
+and the slam from where the hand was low or high, upright; the shield's hold from the squeeze), only where the motion would cast
+(focused or within the grace, the hand's shape right, not held back by the cooldown or the arm's return). The furthest wins.
+`game/PowerWheel` passes it on only for a gesture whose power is assigned, available, ready, and has a target where it needs
+one (the lock or the sought hostile), so the hum means "this will cast". A wind-up past half that ends with nothing cast is
+logged once a second: `power wheel: biotics: a <gesture> wound up to N% of its thresholds and stopped: not cast` (the
+thresholds' tuning; counted in `mevr powerwheel biotics`).
+
+**The feel** (`core/vr/BioticHaptics`, tests `tests/BioticHapticsTests.cpp`; `[PowerWheel] bioticHaptics` 1, 0 the plain
+ticks; strengths at `haptic` 0.35, scaled by it; played on the left controller through HostServices `hapticPulseHz` and
+`hapticContinuous`, both since v10, so no host change):
+
+| gesture (ME1's power) | wind-up | commit (the cast) | release (the power leaves the hand) |
+| --- | --- | --- | --- |
+| push (Throw) | smooth hum rising 160-240 Hz | one sharp snap | a push-off |
+| pull (Singularity; the sequels' Pull) | low pulsing tug, 9 Hz | two tugs | a slow swell |
+| lift (Lift; the sequels' Singularity) | light hum rising 220-320 Hz | three rising ticks | a soft float |
+| slam (the sequels' Slam) | falling tremble, 16 Hz | one heavy thud | none (lands at once) |
+| shield (Barrier) | a swell through the 0.15 s hold | the chest's own two beats (unchanged) | none |
+| fist push (Warp; Charge) | rough hum, 22 Hz | a hard punch and its kick | a thump |
+| fist lift (Stasis) | a rising whine 260-340 Hz | a crisp freeze, two clicks | a tick |
+| fist pull (Reave, Dark Channel) | slow deep pulse, 6 Hz | a draining three-beat rumble | a deep thump |
+| fist slam (Nova, Shockwave) | heavy tremble, 18 Hz | a double impact | none |
+
+The layers: a click when the trigger takes the focus (replacing the 15 ms tick at 0.18, too faint to feel), a heavier, lower
+one when the fist closes with it. Open-hand gestures are lighter and higher, the fist layer's heavier and lower
+(`TestFeels` holds every pair to it). Rhythm and strength carry each feel; the frequencies are hints a runtime may flatten
+(Virtual Desktop's is untested). Rules: one beat a tick; a commit (priority 3) and a release (2) are never cut short by a click
+(1); the hum holds off 0.3 s after a commit (the arm's return), rises in 0.02 s, fades in about 0.15 s, and a stop is sent once.
+The release: ME1's `BioPawn.ReleasePower` after a gesture's cast (within 3 s; `OnReleasePower`); the sequels' power projectile
+spawned within 4 m of the player (`power_vfx::PlayerProjectileSpawns`, within 2 s of the cast; powers with no projectile have
+none). The lock's tick, the ready-again tick, the shield's chest tick and the refusal buzz are as they were.
+
+Not checked yet: all of it in the headset (the owner's next try): whether the grace's 0.25 s feels right for a throw, whether
+the nine feels can be told apart on a Quest over Virtual Desktop, and whether a near miss's hum (wound up, not cast) helps.

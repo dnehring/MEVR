@@ -785,6 +785,12 @@ mevr::game::power_wheel::Link PowerWheelLink() {
         gHost->powerWheelSize == sizeof(vr::power_wheel::View)) {
         link.publish = gHost->setPowerWheel;
         link.haptic = gHost->hapticPulse;
+        if (MEVR_HOST_HAS(hapticPulseHz)) {
+            link.hapticHz = gHost->hapticPulseHz;
+        }
+        if (MEVR_HOST_HAS(hapticContinuous)) {
+            link.hapticContinuous = gHost->hapticContinuous;
+        }
         if (MEVR_HOST_HAS(setPowerLock) && gHost->setPowerLock != nullptr && gHost->powerLockSize == sizeof(vr::power_wheel::LockView)) {
             link.publishLock = gHost->setPowerLock;
         }

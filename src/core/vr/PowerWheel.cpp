@@ -595,12 +595,16 @@ bool StepPush(Push& push, double time, XrVector3f hand, XrVector3f forward, Lock
     }
     XrVector3f const f = Normalized(forward, {0.0f, 0.0f, -1.0f});
     double const dt = time - push.times[0];
+    push.progress = 0.0f;
     if (push.count < 2 || dt < 0.03) {
         return false;
     }
     XrVector3f const moved = Sub(hand, push.hands[0]);
     float const travel = moved.x * f.x + moved.y * f.y + moved.z * f.z;
     float const speed = static_cast<float>(travel / dt);
+    if (push.armed && travel > 0.0f && settings.pushSpeedMS > 0.0f && settings.pushTravelM > 0.0f) {
+        push.progress = std::clamp(std::min(speed / settings.pushSpeedMS, travel / settings.pushTravelM), 0.0f, 1.0f);
+    }
     if (!push.armed) {
         if (speed < settings.pushSpeedMS * 0.4f) {
             push.armed = true;

@@ -12291,6 +12291,8 @@ int RunGfxTests();
 int RunPowerWheelTests();
 // tests/BioticGestureTests.cpp: biotics by gesture (core/vr/BioticGestures, research/88).
 int RunBioticGestureTests();
+// tests/BioticHapticsTests.cpp: the biotic hand's haptics (core/vr/BioticHaptics, research/88 section 13).
+int RunBioticHapticsTests();
 int RunVfxDashTests();
 // tests/VfxBoltTests.cpp: the bolt kit (core/vr/VfxBolt, research/86 section 10).
 int RunVfxBoltTests();
@@ -12580,6 +12582,7 @@ int main() {
     gFailures += RunGfxTests();
     gFailures += RunPowerWheelTests();
     gFailures += RunBioticGestureTests();
+    gFailures += RunBioticHapticsTests();
     gFailures += RunVfxDashTests();
     gFailures += RunVfxBoltTests();
     gFailures += RunPowerArcTests();

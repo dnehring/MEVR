@@ -174,6 +174,12 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   centre and the grip squeezed (Barrier). Can you make a fist motion without the open one firing, and the other way round? Do they cast when meant, never when not (lowering
   the arm, a push's return, reaching for the gun, a grenade at the left chest on ME1)? With the hand on the foregrip, does the
   trigger still open the weapon wheel? The log's `power wheel: biotics ...` lines name each cast, refusal and held-back motion.
+- [ ] Biotics thrown like a ball, and their feel (2026-11-26, research/88 section 13; every game): let go of the trigger halfway
+  through a push, a pull or a punch: does it still cast, every time, and never on a trigger let go well before the motion? Is
+  0.25 s (`bioticFocusGraceS`) right? Each gesture's feel on a Quest over Virtual Desktop: does the hum build before the cast,
+  can you tell the nine apart (a push's smooth hum, a pull's tug, a slam's tremble, the fist layer heavier), the snap at the
+  cast, the thump as the power leaves the hand (ME1 about half a second later), the focus's and the fist's clicks? Too strong,
+  too weak (`haptic`)? The log: `... counted though the trigger was let go`, `... wound up to N% ... not cast`.
 - [ ] X only selects powers on foot (tap and hold); a grip at the left chest throws on a fast release; X still works in Mako/menus/conversations; check Overkill disabled diagnostics with assault rifle drawn/holstered (2026-11-07, x-button; research/55 section 6).
 - [ ] Self-cast confirmation (2026-11-07, power-confirmation; research/55 section 10): equip Overkill/Marksman with a rifle
   and pistol; find the orange target on the gun's receiver/barrel, approach to cyan, slap fast and touch slowly (0.35 s
