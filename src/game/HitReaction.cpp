@@ -268,6 +268,13 @@ void Tick(float deltaSeconds, Link const& link) {
 #endif
 #if !defined(MEVR_GAME_LE1)
     // A flinch that started anyway (a start that never asks CanDoCustomAction): counted and named, the fix's own check.
+    // A flinch already running when the refusal began (the broken run switched off mid-flinch) is not one that got through.
+    static bool wasRefusing = false;
+    if (refusing && !wasRefusing) {
+        ue3::Object* const action = CurrentAction();
+        gLastGotThrough = action != nullptr && Judge(action).flinch ? Judge(action).name : std::string();
+    }
+    wasRefusing = refusing;
     if (refusing) {
         if (ue3::Object* const action = CurrentAction()) {
             Verdict& v = Judge(action);
@@ -341,10 +348,11 @@ std::string Console(std::string_view args) {
         // type: the game's whole path to the flinch, health and shields included.
         double damage = 0.0;
         std::size_t index = 0;
-        words >> damage >> index;
+        std::string typePath;  // optional: a damage type class ("SFXGame.SFXDamageType_AssaultRifle"; ME3's weapons list none)
+        words >> damage >> index >> typePath;
         auto const pawns = OtherPawns();
         if (damage <= 0.0 || index >= pawns.size() || gPawn == nullptr) {
-            return std::format("usage: mevr flinch hit <damage> <n> (n of the {} pawns `mevr flinch pawns` lists)", pawns.size());
+            return std::format("usage: mevr flinch hit <damage> <n> [damage type class] (n of the {} pawns `mevr flinch pawns` lists)", pawns.size());
         }
         ue3::Object* const shooter = pawns[index];
         ue3::Object* const instigator = gPawnController.Read<ue3::Object*>(shooter).value_or(nullptr);
@@ -357,6 +365,10 @@ std::string Console(std::string_view args) {
             if (list && list->count > 0 && list->stride == static_cast<std::int32_t>(sizeof(void*))) {
                 type = *static_cast<ue3::Object**>(list->At(0));
             }
+        }
+        if (!typePath.empty()) {
+            type = reinterpret_cast<ue3::Object*>(ue3::runtime::Get().FindClass(typePath));
+            if (type == nullptr) return std::format("hit reaction: no class {}", typePath);
         }
         auto const self = gLocation.Read<ue3::Vector>(gPawn);
         auto const from = gLocation.Read<ue3::Vector>(shooter);
@@ -405,7 +417,7 @@ std::string Console(std::string_view args) {
     }
 #endif
     return std::format("hit reaction: {}; {} ({}), first person {}; refused {}, let through {}, got through anyway {}, pulses {}; the "
-                       "last refused {}; usage: mevr flinch [refuse|game|auto|pawns|hit <damage> <n>|play <id>]",
+                       "last refused {}; usage: mevr flinch [refuse|game|auto|pawns|hit <damage> <n> [type]|play <id>]",
         gWhy, Refusing() ? "the flinch refused" : "the game's flinch", gOverride ? "this session" : "[Body] hitReactions",
         gFirstPerson ? "yes" : "no", gRefused, gLetThrough, gGotThrough, gPulses, gLastRefused.empty() ? "-" : gLastRefused);
 }
