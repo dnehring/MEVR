@@ -618,6 +618,37 @@ reach" in arm IK's log). A player would step closer: the measures below are at `
 - Not run: the moving guns with the hands (their hands follow the same code), a hand let go by tracking loss (the 0.5 s grace keeps
   it on the handle), the headset.
 
+## 15. The moving guns keep the player (2026-11-25)
+
+The owner, the same evening: "For moving shuttle scenes we would expect to not be able to leave. So we don't need to grip, the
+gun will stop engaging but we can't physically move in those cases." So on the guns the level puts the player on while they
+ride something (research/90 section 2: the Priority: Rannoch chase's Geth gun on `InterpActor_1`, the N7 shuttle gun on
+`SFXStuntActor_14`), letting go of the grips is not a way off:
+
+- **Letting go idles the gun.** The hands open, the gun stops firing (`Controller.bFire` is held only by a holding hand's
+  trigger, section 8.2 step 11) and stays where it points; the player stays on it. No shut-down, no thump, no exit: the leave
+  timer answers `LockedIn` once per let-go (log `mounted gun: both hands off the grips: the gun stays manned and idles, no fire,
+  held where it points (this gun keeps the player: ...)`). Gripping again takes it up at once.
+- **Nothing moves the player off it.** The game's own exits (the left stick pulled back, `TryRoll` sideways, `ExitVehicle`) run
+  only with `bAllowedToLeave`, which both moving guns have false; the level takes the player off (`Unpossess_Turret`). Head
+  tracking stays (the seat's view plus the live head, section 8.2 step 7), as for every authored seated scene.
+
+### 15.1 The rule (`vr::gun_grips::KeepsPlayer`, unit-tested: `tests/GunGripsTests.cpp` `KeepRules`)
+
+A gun keeps the player when any of these holds (`gg::Keep`): `bAllowedToLeave` is 0 (`NotAllowed`: both moving guns, Earth's
+barricade); it is hard-attached (`Actor.bHardAttach`) to a `Base` that isn't `bStatic` (`MovingBase`: a shuttle, a matinee's
+actor, even standing still at the let-go); or its base was measured moving over 30 u/s while manned (`MovingBase`). Until
+section 15 only the first counted; the other two keep a moving gun whose level left `bAllowedToLeave` set from being shut down
+in mid-ride. `game/MountedGun`'s `KeepOf` reads them (ReflectCheck rows `Engine.Actor.bHardAttach`, `bStatic` in
+`CheckLe3MountedGun`) and feeds the leave timer `allowed = Free`. `the player mans ...` names the answer; `mevr mountgun status`
+has `"keeps"`.
+
+### 15.2 Not verified
+
+- Both moving guns have `bAllowedToLeave` false in the data (research/90), so they were locked in before this rule as well; the
+  hard-attach and measured-motion branches are exercised by the unit test only.
+- The rides themselves with the hands and the body (section 13.5) and the headset: not run.
+
 ## 11. Not done, and how to check
 
 - The Rannoch N7 shuttle ride as its own script plays it (`TurretPossessionControl`, the shuttle's camera actors); the
@@ -625,7 +656,7 @@ reach" in arm IK's log). A player would step closer: the measures below are at `
   barrel-from-the-grips rule (section 8.2 step 4) came after that ride: not yet seen on the Geth gun.
 - The other static guns (research/90's table); the AI's use of a gun the player left.
 - The headset: the ring's place and the prototype's feel (notes/headset-checklist.md).
-- Hands on the grips: done by section 13 (the body never leaves) and section 14 (the fists on the handles, A never walks Shepard); the moving guns' bodies and hands are still section 13.5's.
+- Hands on the grips: done by section 13 (the body never leaves) and section 14 (the fists on the handles, A never walks Shepard); the moving guns keep the player (section 15); their bodies and hands are still section 13.5's.
 - The walk-up grab (section 12) in the headset; a refused grab, a recenter while manned by a grab.
 - The banking base: the seat and the grips are kept in the gun's yaw frame about its pivot; a shuttle's pitch and roll move the
   drawn grips a little off the computed ones (section 8.5).

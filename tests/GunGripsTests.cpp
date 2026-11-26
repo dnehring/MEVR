@@ -593,6 +593,32 @@ void UseRules() {
     CHECK(gg::DecideUse(in, wide) == gg::UseStep::ManHere);
 }
 
+// Section 15: a moving gun keeps the player; letting go only idles it (the leave timer answers LockedIn, never Leave).
+void KeepRules() {
+    gg::KeepInput k;
+    CHECK(gg::KeepsPlayer(k) == gg::Keep::Free);  // the Rannoch tower gun: static, leave allowed
+    k.allowedToLeave = false;
+    CHECK(gg::KeepsPlayer(k) == gg::Keep::NotAllowed);  // both moving guns (and Earth's barricade)
+    k = gg::KeepInput{};
+    k.movableBase = true;  // hard-attached to a shuttle or a matinee's actor, even standing still at the let-go
+    CHECK(gg::KeepsPlayer(k) == gg::Keep::MovingBase);
+    k = gg::KeepInput{};
+    k.measuredMoving = true;
+    CHECK(gg::KeepsPlayer(k) == gg::Keep::MovingBase);
+    // Fed to the leave timer as `allowed`: a kept gun let go never leaves.
+    gg::LeaveTimer t;
+    gg::LeaveSettings s;
+    bool const allowed = gg::KeepsPlayer(k) == gg::Keep::Free;
+    CHECK(t.Step(0.1, true, allowed, s) == gg::LeaveStep::Holding);
+    int leaves = 0, locked = 0;
+    for (int i = 0; i < 20; ++i) {
+        gg::LeaveStep const step = t.Step(0.1, false, allowed, s);
+        leaves += step == gg::LeaveStep::Leave ? 1 : 0;
+        locked += step == gg::LeaveStep::LockedIn ? 1 : 0;
+    }
+    CHECK(leaves == 0 && locked == 1);
+}
+
 namespace hh = mevr::ik::handle_hold;
 namespace mik = mevr::ik;
 
@@ -709,6 +735,7 @@ int RunGunGripsTests() {
     BodyRules();
     ShutDownHandBackRules();
     UseRules();
+    KeepRules();
     HandleHoldRules();
     std::printf("gun grips: %s\n", gFailures == 0 ? "ok" : "FAILED");
     return gFailures;

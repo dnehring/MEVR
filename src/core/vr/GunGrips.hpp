@@ -343,4 +343,17 @@ enum class UseStep : std::uint8_t {
 UseStep DecideUse(UseInput const& in, UseSettings const& settings);
 char const* Describe(UseStep step);
 
+// The guns that keep the player (section 15; the owner, 2026-11-25: "for moving shuttle scenes we would expect to not be able to
+// leave"): a gun the game won't let go of (bAllowedToLeave 0: both moving guns), or one on a moving base (hard-attached to a base
+// that isn't static, or measured moving while manned), is never left by letting go: the hands off it, it stops firing and holds
+// where it points; the player stays on it (the game's own exits refuse, the left stick moves nobody) until the level takes him off.
+struct KeepInput {
+    bool allowedToLeave = true;  // SFXVehicle_MountedGun.bAllowedToLeave
+    bool movableBase = false;    // hard-attached (bHardAttach) to a Base that isn't bStatic: a shuttle, a matinee's InterpActor
+    bool measuredMoving = false; // the base was measured moving while manned (over 30 u/s)
+};
+enum class Keep : std::uint8_t { Free, NotAllowed, MovingBase };
+Keep KeepsPlayer(KeepInput const& in);
+char const* Describe(Keep keep);
+
 } // namespace mevr::vr::gun_grips

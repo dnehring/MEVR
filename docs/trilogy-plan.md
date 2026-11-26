@@ -862,6 +862,11 @@ These unblock the most: almost every other entry gets smaller once they land.
   (median, p95 0.4, max 0.7) from the drawn grips through the swing, the body 0.04-0.05 cm across the grab, the glide under 1 cm a
   tick, the eyes 0.0 cm; A from 1.0 and 2.3 m refused with Shepard unmoved, A within reach manned in place. **Left:** the moving
   guns' hands and bodies, the headset.
+- **The moving guns keep the player** (2026-11-25, the owner: "for moving shuttle scenes we would expect to not be able to leave";
+  research/le3-mounted-guns.md section 15; `core/vr/GunGrips` `KeepsPlayer`, unit-tested): a gun with `bAllowedToLeave` 0, or
+  hard-attached to a base that isn't static, or measured moving, is never shut down by letting go: the hands off it, it idles (no
+  fire, held where it points) and the player stays on it until the level takes him off. **Left:** the rides with the hands and the
+  body, the headset.
 
 #### T36 The game's pause without window focus [G45]
 - **State:** LE1 done · LE2 check first · LE3 check first

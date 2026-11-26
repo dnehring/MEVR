@@ -62,6 +62,8 @@ ue3::FieldRef gGunControl{"SFXGame.SFXVehicle_MountedGun", "oSkelControlGun", ue
 ue3::FieldRef gShieldControl{"SFXGame.SFXVehicle_MountedGun", "oSkelControlShield", ue3::kEveryGame};
 ue3::FieldRef gLookAtTarget{"Engine.SkelControlLookAt", "TargetLocation", ue3::kEveryGame};
 ue3::FieldRef gBase{"Engine.Actor", "Base", ue3::kEveryGame};
+ue3::FieldRef gHardAttach{"Engine.Actor", "bHardAttach", ue3::kEveryGame};  // section 15: a gun on a moving base keeps the player
+ue3::FieldRef gActorStatic{"Engine.Actor", "bStatic", ue3::kEveryGame};
 ue3::FieldRef gHidden{"Engine.Actor", "bHidden", ue3::kEveryGame};
 ue3::FieldRef gWorldInfo{"Engine.Actor", "WorldInfo", ue3::kEveryGame};
 ue3::FieldRef gStreamingLevels{"Engine.WorldInfo", "StreamingLevels", ue3::kEveryGame};
@@ -445,15 +447,28 @@ bool BuildAim(ue3::Object* controller, ue3::Object* gun, Aim& aim, std::optional
     return true;
 }
 
+// Section 15 (the owner, 2026-11-25: "for moving shuttle scenes we would expect to not be able to leave"): does this gun keep the
+// player? Not allowed to leave, hard-attached to a base that isn't static (a shuttle, a matinee's InterpActor), or measured moving.
+gg::Keep KeepOf(ue3::Object* gun) {
+    gg::KeepInput in;
+    in.allowedToLeave = gAllowedToLeave.ReadBool(gun).value_or(true);
+    ue3::Object* const base = gBase.Read<ue3::Object*>(gun).value_or(nullptr);
+    in.movableBase = base != nullptr && ue3::runtime::IsAlive(base) && gHardAttach.ReadBool(gun).value_or(false) &&
+                     !gActorStatic.ReadBool(base).value_or(true);
+    in.measuredMoving = gMovingBase;
+    return gg::KeepsPlayer(in);
+}
+
 void NoteSeat(ue3::Object* gun, ue3::Object* controller) {
     ue3::Object* const base = gBase.Read<ue3::Object*>(gun).value_or(nullptr);
     gMovingBase = false;  // set once the gun is measured moving (a hard-attached gun on a matinee or a stunt actor)
     gBaseName = base != nullptr ? ue3::runtime::FullName(base) : std::string("none");
     ue3::Object* const driver = gDriver.Read<ue3::Object*>(gun).value_or(nullptr);
     auto const at = player::Location(gun);
-    log::Info("mounted gun: the player mans {} (base {}{}, allowed to leave {}, forced tight aim {}, driver {}, at {:.0f} {:.0f} {:.0f}; "
-              "game mode {}, the controller's pawn is the gun, Shepard its driver)",
-        gGunName, gBaseName, "", gAllowedToLeave.ReadBool(gun).value_or(true) ? 1 : 0,
+    log::Info("mounted gun: the player mans {} (base {}, hard-attached {}, allowed to leave {}: {}, forced tight aim {}, driver {}, at {:.0f} "
+              "{:.0f} {:.0f}; game mode {}, the controller's pawn is the gun, Shepard its driver)",
+        gGunName, gBaseName, gHardAttach.ReadBool(gun).value_or(false) ? 1 : 0, gAllowedToLeave.ReadBool(gun).value_or(true) ? 1 : 0,
+        gg::Describe(KeepOf(gun)),
         gForceTightAim.ReadBool(gun).value_or(false) ? 1 : 0, ue3::runtime::FullName(driver), at ? at->x : 0.0f, at ? at->y : 0.0f,
         at ? at->z : 0.0f, head_tracking::GameMode().value_or(255));
     (void)controller;
@@ -1331,7 +1346,8 @@ void StepGrips(ue3::Object* gun, Link const& link, double dt, std::optional<engi
         gg::LeaveSettings ls;
         ls.releaseLeaves = gSettings.releaseLeaves;
         ls.afterS = gSettings.releaseLeaveS;
-        bool const allowed = gAllowedToLeave.ReadBool(gun).value_or(true);
+        gg::Keep const keep = KeepOf(gun);  // section 15: a moving gun keeps the player; letting go only idles it
+        bool const allowed = keep == gg::Keep::Free;
         gg::LeaveStep const step = gLeave.Step(dt, out.held, allowed, ls);
         if (step == gg::LeaveStep::Leave && gSettings.body) {
             // The turret shuts down (section 13): the game's own forced exit, as its ExitVehicle and the stick's (both
@@ -1383,8 +1399,8 @@ void StepGrips(ue3::Object* gun, Link const& link, double dt, std::optional<engi
             log::Info("mounted gun: both hands off the grips {:.1f} s: leaving {} through its own DriverLeave(false) (called {}, returned {}; "
                       "[MountedGun] releaseLeaves)", gLeave.ReleasedS(), gGunName, called ? 1 : 0, returned ? 1 : 0);
         } else if (step == gg::LeaveStep::LockedIn) {
-            log::Info("mounted gun: both hands off the grips{}: the gun stays manned ({})", "",
-                gSettings.releaseLeaves ? "this gun keeps the player: bAllowedToLeave 0" : "[MountedGun] releaseLeaves 0");
+            log::Info("mounted gun: both hands off the grips: the gun stays manned and idles, no fire, held where it points ({})",
+                gSettings.releaseLeaves ? std::string("this gun ") + gg::Describe(keep) : std::string("[MountedGun] releaseLeaves 0"));
         }
     }
     for (int side : {gg::kLeft, gg::kRight}) {
@@ -2370,10 +2386,12 @@ std::optional<vr::aim_ray::Ray> AimRay() {
 std::string FirstPersonJson();
 
 std::string StatusJson() {
-    std::string base = std::format("{{\"seated\":{},\"gun\":\"{}\",\"movingBase\":{},\"base\":\"{}\",\"aimer\":\"{}\",\"handAim\":{},\"vignette\":{},"
+    ue3::Object* const kept = gSeated ? gGun.Live() : nullptr;
+    std::string base = std::format("{{\"seated\":{},\"gun\":\"{}\",\"keeps\":\"{}\",\"movingBase\":{},\"base\":\"{}\",\"aimer\":\"{}\",\"handAim\":{},\"vignette\":{},"
                        "\"testAim\":{},\"aim\":{{\"valid\":{},\"hit\":{},\"what\":\"{}\",\"target\":[{:.0f},{:.0f},{:.0f}]}},"
                        "\"motion\":{{\"speed\":{:.1f},\"yawRate\":{:.1f},\"moving\":{},\"turning\":{}}},\"shots\":{},\"seats\":{}}}",
-        gSeated ? "true" : "false", gGunName, gMovingBase ? "true" : "false", gBaseName, gs::Describe(gAimer), gSettings.handAim ? "true" : "false",
+        gSeated ? "true" : "false", gGunName, kept != nullptr ? gg::Describe(KeepOf(kept)) : "", gMovingBase ? "true" : "false", gBaseName,
+        gs::Describe(gAimer), gSettings.handAim ? "true" : "false",
         gSettings.vignette ? "true" : "false", gTestAim.on ? "true" : "false", gAim.valid ? "true" : "false", gAim.hit ? "true" : "false", gAim.what,
         gAim.target.x, gAim.target.y, gAim.target.z, gMotionResult.speed, gMotionResult.yawRate, gMotionResult.moving ? "true" : "false",
         gMotionResult.turning ? "true" : "false", gShotsTotal, gSeatsTotal);

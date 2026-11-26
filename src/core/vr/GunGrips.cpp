@@ -504,4 +504,19 @@ char const* Describe(UseStep step) {
     return "?";
 }
 
+Keep KeepsPlayer(KeepInput const& in) {
+    if (!in.allowedToLeave) return Keep::NotAllowed;
+    if (in.movableBase || in.measuredMoving) return Keep::MovingBase;
+    return Keep::Free;
+}
+
+char const* Describe(Keep keep) {
+    switch (keep) {
+    case Keep::Free: return "the player may leave it";
+    case Keep::NotAllowed: return "keeps the player: bAllowedToLeave 0";
+    case Keep::MovingBase: return "keeps the player: a moving base";
+    }
+    return "?";
+}
+
 } // namespace mevr::vr::gun_grips

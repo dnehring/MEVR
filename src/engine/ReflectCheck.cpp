@@ -3622,6 +3622,8 @@ void CheckLe3MountedGun() {
     CheckField("SFXGame.SFXVehicle_MountedGun", "oSkelControlShield", SDK_AT(0x788, 8));
     CheckField("Engine.SkelControlLookAt", "TargetLocation", SDK_FIELD(USkelControlLookAt, TargetLocation));
     CheckField("Engine.Actor", "Base", SDK_FIELD(AActor, Base));
+    CheckField("Engine.Actor", "bHardAttach", SDK_BOOL(AActor, bHardAttach));  // section 15: a gun on a moving base keeps the player
+    CheckField("Engine.Actor", "bStatic", SDK_BOOL(AActor, bStatic));
     CheckField("Engine.Actor", "bHidden", SDK_BOOL(AActor, bHidden));
     CheckField("Engine.Actor", "WorldInfo", SDK_FIELD(AActor, WorldInfo));
     CheckField("Engine.WorldInfo", "StreamingLevels", SDK_FIELD(AWorldInfo, StreamingLevels));
