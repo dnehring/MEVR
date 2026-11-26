@@ -825,6 +825,9 @@ struct ClubScan {
 ClubScan gClub;
 std::unordered_set<ue3::Object*> gClubLogged;  // the club's people logged this level
 
+// Dancers anywhere (game/DanceStage): treated as a club's people wherever they dance (its size and jiggle).
+std::vector<ue3::Object*> gDancers;
+
 bool InClubPath(std::string const& lowerPath) {
     return ik::club::InClub(lowerPath, gSettings.clubLevels);
 }
@@ -1438,7 +1441,8 @@ void Tick(double /*deltaSeconds*/) {
         // wears her body's club copy (the dancers' baked shape) where the index has one.
         std::string const actorPath = person.pawn != nullptr ? Lower(PathOf(person.pawn)) : std::string();
         std::string const meshPath = person.body != nullptr ? Lower(PathOf(GameMesh(person.body))) : std::string();
-        person.club = person.body != nullptr && inClub && InClubPath(actorPath) && ik::club::FemaleBody(meshPath);
+        bool const dancer = person.pawn != nullptr && std::find(gDancers.begin(), gDancers.end(), person.pawn) != gDancers.end();
+        person.club = person.body != nullptr && ((inClub && InClubPath(actorPath)) || dancer) && ik::club::FemaleBody(meshPath);
         // The body first (a rigged body carries the hair chains and soft-tissue bones the hair and jiggle stages drive), its
         // followers re-attached to it, then the hair.
         if (ApplyStandIn(person.body, player::SkeletalMesh(person.body), true, person.club && gSettings.clubSize)) {
@@ -1914,6 +1918,10 @@ void LogStats() {
     }
     log::Info("    hair: {}; {} stand-in(s){}{}", gStatus, gSwapped.size(), detail, stats.broken ? "; the stage STOPPED" : "");
     hp::ResetPeriod();
+}
+
+void SetDancers(std::vector<ue3::Object*> const& actors) {
+    gDancers = actors;
 }
 
 void Shutdown() {

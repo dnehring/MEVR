@@ -5,6 +5,7 @@
 #include "core/WriteJournal.hpp"
 #include "engine/GameAdapter.hpp"
 #include "engine/XrToUnreal.hpp"
+#include "game/Hair.hpp"
 #include "game/Player.hpp"
 #include "ue3/Handles.hpp"
 #include "ue3/Memory.hpp"
@@ -106,8 +107,17 @@ struct Dancer {
     ue3::Vector home{};           // where she stood when added (a romance scene stages her on the bed)
     ue3::Rotator homeFacing{};
     double rate = 1.0;
+    double sinceChangeS = 0.0;    // the cycle's clock
 };
 std::vector<Dancer> gDancers;
+double gCycleS = 30.0;            // `mevr dance cycle <s>|off`: each dancer to the next dance this often (0: never)
+
+// game/Hair treats our dancers as a club's people (its size and jiggle).
+void PublishDancers() {
+    std::vector<ue3::Object*> actors;
+    for (auto const& d : gDancers) actors.push_back(d.actor);
+    hair::SetDancers(actors);
+}
 ue3::Object const* gWorld = nullptr;
 ue3::Object* gLoadedSet = nullptr;
 // Levels asked in by `mevr dance stream`: loaded hidden, their Kismet events switched off, then shown, so a romance level's
@@ -646,6 +656,7 @@ void StopAll(char const* why) {
     }
     log::Info("dance stage: {} dancer(s) put back ({})", gDancers.size(), why);
     gDancers.clear();
+    PublishDancers();
 }
 
 int FindDance(std::vector<Dance> const& dances, std::string const& what) {
@@ -736,6 +747,7 @@ std::string Add(std::istringstream& words) {
     Place(d);
     Play(d, dances[static_cast<std::size_t>(dance)]);
     gDancers.push_back(d);
+    PublishDancers();
     std::string const line = std::format("{} (body {}) dances {} in slot {} (rate {:.2f})", PathOf(d.actor), PathOf(player::SkeletalMesh(d.body)),
         PathOf(dances[static_cast<std::size_t>(dance)].sequence), slot, rate);
     log::Info("dance stage: {}", line);
@@ -844,6 +856,12 @@ std::string Command(std::string const& args) {
         }
         return "mevr dance move <who> <slot | bed>: nobody dancing holds '" + who + "'";
     }
+    if (verb == "cycle") {
+        std::string what;
+        words >> what;
+        gCycleS = what == "off" ? 0.0 : std::max(5.0, std::atof(what.c_str()));
+        return gCycleS > 0.0 ? std::format("each dancer goes on to the next dance every {:.0f} s", gCycleS) : std::string("the dances no longer change by themselves");
+    }
     if (verb == "next") {
         std::vector<Dance> const dances = Dances();
         if (dances.empty() || gDancers.empty()) {
@@ -853,6 +871,7 @@ std::string Command(std::string const& args) {
         for (Dancer& d : gDancers) {
             if (!ue3::runtime::IsAlive(d.node)) continue;
             d.dance = (d.dance + 1) % static_cast<int>(dances.size());
+            d.sinceChangeS = 0.0;
             Play(d, dances[static_cast<std::size_t>(d.dance)]);
             out += std::format("\n  {} dances {}", PathOf(d.actor), PathOf(dances[static_cast<std::size_t>(d.dance)].sequence));
         }
@@ -883,7 +902,22 @@ void Tick(double deltaSeconds) {
     }
     if (gone) {
         gDancers.clear();  // a new level: its objects are gone (nothing of ours to put back in them)
+        PublishDancers();
         log::Info("dance stage: the dancers are gone (a level change)");
+        return;
+    }
+    if (gCycleS > 0.0) {
+        std::vector<Dance> dances;
+        for (Dancer& d : gDancers) {
+            d.sinceChangeS += deltaSeconds;
+            if (d.sinceChangeS < gCycleS) continue;
+            if (dances.empty()) dances = Dances();
+            if (dances.empty()) break;
+            d.sinceChangeS = 0.0;
+            d.dance = (d.dance + 1) % static_cast<int>(dances.size());
+            Play(d, dances[static_cast<std::size_t>(d.dance)]);
+            log::Info("dance stage: {} goes on to {}", PathOf(d.actor), PathOf(dances[static_cast<std::size_t>(d.dance)].sequence));
+        }
     }
 }
 
