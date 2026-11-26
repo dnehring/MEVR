@@ -9,6 +9,7 @@ development build (the console request file) and MEVR_Dances_<GAME> installed (b
   tools/dance-stage/stage.ps1 -Who liara,traynor      some of them
   tools/dance-stage/stage.ps1 -Dance pod_01           the same dance for all
   tools/dance-stage/stage.ps1 -Underwear              Ashley in the underwear body (NKDc) instead of her romance outfit
+  tools/dance-stage/stage.ps1 -Who liara -OnBed      on the bed about 1.1 m in front of you (stand at its side, facing it), a kneeling dance
   tools/dance-stage/stage.ps1 -Next                   every dancer to her next dance
   tools/dance-stage/stage.ps1 -Stop                   everyone put back (animation, gestures, hidden)
 #>
@@ -18,6 +19,7 @@ param(
     [string]$Dance = 'any',
     [double]$Rate = 1.0,
     [switch]$Underwear,
+    [switch]$OnBed,
     [switch]$Next,
     [switch]$Stop,
     [int]$StreamWaitS = 8
@@ -53,11 +55,25 @@ foreach ($n in $names) {
 "waiting $StreamWaitS s for the levels to stream in"
 Start-Sleep -Seconds $StreamWaitS
 Run 'mevr hair bodies' | Out-Null   # the rigged stand-ins asked again for the new characters
+# Streaming a romance level in starts its scene (its level-loaded event): every matinee there stopped (input 2, Stop).
+foreach ($n in $names) {
+    $found = Run "mevr instances SeqAct_Interp $($cast[$n].level)"
+    $count = @($found | Select-String '^\[\d+\]').Count
+    if ($count -gt 0) {
+        Run (0..($count - 1) | ForEach-Object { "mevr activate $_ 2" }) 30 | Out-Null
+        "$n's scene: $count matinee(s) stopped"
+    }
+}
 
+if ($OnBed) {
+    Run 'mevr dance stop' | Out-Null   # whoever danced is added again, now on the bed
+    if ($Dance -eq 'any') { $Dance = 'kneeling' }
+}
 $slot = 0
 foreach ($n in $names) {
     $c = $cast[$n]
-    $answer = Run "mevr dance add $($c.key) $Dance $slot $Rate"
+    $where = if ($OnBed -and $slot -eq 0) { 'bed' } else { "$slot" }
+    $answer = Run "mevr dance add $($c.key) $Dance $where $Rate"
     $answer
     if ($answer -notmatch ' dances ') { Write-Warning "$n didn't start: $($answer -join ' ')"; continue }
     if ($Underwear -and $c.underwear) {

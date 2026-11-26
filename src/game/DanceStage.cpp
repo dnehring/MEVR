@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstring>
 #include <format>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -57,12 +58,15 @@ ue3::FunctionRef gSetLocation{"Engine.Actor.SetLocation", ue3::kEveryGame};
 ue3::FunctionRef gSetRotation{"Engine.Actor.SetRotation", ue3::kEveryGame};
 ue3::FunctionRef gSetHidden{"Engine.Actor.SetHidden", ue3::kEveryGame};
 ue3::FunctionRef gForceUpdate{"Engine.Actor.ForceUpdateComponents", ue3::kEveryGame};
+ue3::FunctionRef gTrace{"Engine.Actor.Trace", ue3::kEveryGame};
 ue3::FunctionRef gDynamicLoadObject{"Core.Object.DynamicLoadObject", ue3::kEveryGame};
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kArcM = 2.0;          // the dancers' distance from the player
 constexpr double kSlotDeg = 40.0;      // between slots: 0 ahead, 1 left, 2 right, 3 further left ...
 constexpr int kMaxDancers = 8;
+constexpr int kBedSlot = -2;           // `bed`: on what stands ~1.1 m ahead of the player (the cabin's bed), facing them
+constexpr double kBedM = 1.1;
 
 struct RawArray {
     void* data;
@@ -374,7 +378,25 @@ void Play(Dancer& d, Dance const& dance) {
     }, &args);
 }
 
-// On the arc in front of the player, facing them.
+// The surface under (x, y) from up to 1 m above z down to 2.5 m below it (world geometry and props; never a pawn or the
+// dancer herself), or nothing.
+std::optional<float> SurfaceUnder(ue3::Object* tracer, ue3::Object* self, float x, float y, float z) {
+    ue3::Function* const fn = gTrace.Get();
+    if (fn == nullptr || tracer == nullptr) return std::nullopt;
+    ue3::Params p(ue3::runtime::Get(), fn);
+    if (!p.Valid()) return std::nullopt;
+    p.Set("TraceStart", ue3::Vector{x, y, z + 100.0f});
+    p.Set("TraceEnd", ue3::Vector{x, y, z - 250.0f});
+    p.SetBool("bTraceActors", true);
+    if (!ue3::runtime::Call(tracer, fn, p)) return std::nullopt;
+    ue3::Object* const hit = p.Return<ue3::Object*>().value_or(nullptr);
+    if (hit == nullptr || hit == self || player::IsBioPawn(hit)) return std::nullopt;
+    auto const at = p.Get<ue3::Vector>("HitLocation");
+    return at ? std::optional<float>(at->z) : std::nullopt;
+}
+
+// On the arc in front of the player (or on the bed ahead), facing them, at the height of the surface there: the player's own
+// height above their floor kept (whatever the actor's origin is, it stands as the player's does).
 void Place(Dancer& d) {
     ue3::Object* const pawn = PlayerPawn();
     auto const at = pawn != nullptr ? player::Location(pawn) : std::nullopt;
@@ -382,11 +404,20 @@ void Place(Dancer& d) {
     if (!at || !facing) {
         return;
     }
-    int const side = d.slot == 0 ? 0 : ((d.slot % 2 == 1) ? 1 : -1) * ((d.slot + 1) / 2);
+    bool const bed = d.slot == kBedSlot;
+    int const side = bed || d.slot == 0 ? 0 : ((d.slot % 2 == 1) ? 1 : -1) * ((d.slot + 1) / 2);
     double const yaw = static_cast<double>(facing->yaw) * (2.0 * kPi / 65536.0) + side * kSlotDeg * kPi / 180.0;
+    double const distanceM = bed ? kBedM : kArcM;
     ue3::Vector to = *at;
-    to.x += static_cast<float>(std::cos(yaw) * kArcM * engine::kUnitsPerMeter);
-    to.y += static_cast<float>(std::sin(yaw) * kArcM * engine::kUnitsPerMeter);
+    to.x += static_cast<float>(std::cos(yaw) * distanceM * engine::kUnitsPerMeter);
+    to.y += static_cast<float>(std::sin(yaw) * distanceM * engine::kUnitsPerMeter);
+    auto const playerFloor = SurfaceUnder(pawn, d.actor, at->x, at->y, at->z);
+    auto const there = SurfaceUnder(pawn, d.actor, to.x, to.y, at->z);
+    if (playerFloor && there) {
+        to.z = at->z + (*there - *playerFloor);
+    }
+    log::Info("dance stage: {} placed {} at ({:.0f}, {:.0f}, {:.0f}){}", PathOf(d.actor), bed ? "on the bed" : std::format("in slot {}", d.slot),
+        to.x, to.y, to.z, playerFloor && there ? std::format(", {:.0f} units over the player's floor", *there - *playerFloor) : std::string(", no surface found: the player's height"));
     ue3::Rotator face{};
     face.yaw = static_cast<std::int32_t>(std::lround((yaw + kPi) * 65536.0 / (2.0 * kPi))) & 0xFFFF;
     bool const hide = false;
@@ -470,8 +501,10 @@ std::string Add(std::istringstream& words) {
     std::string who, what;
     int slot = -1;
     double rate = 1.0;
-    words >> who >> what;
-    if (!(words >> slot)) slot = -1;
+    std::string slotText;
+    words >> who >> what >> slotText;
+    if (slotText == "bed") slot = kBedSlot;
+    else if (!slotText.empty() && std::isdigit(static_cast<unsigned char>(slotText[0]))) slot = std::atoi(slotText.c_str());
     if (!(words >> rate)) rate = 1.0;
     if (who.empty() || what.empty()) {
         return "mevr dance add <who> <dance | any> [slot] [rate]";
@@ -510,7 +543,7 @@ std::string Add(std::istringstream& words) {
     if (node == nullptr) {
         return PathOf(c.actor) + " has no MatineeAnim node on its body; its sequence nodes:" + (others.empty() ? " none" : others);
     }
-    if (slot < 0) {
+    if (slot == -1) {
         for (slot = 0; std::any_of(gDancers.begin(), gDancers.end(), [&](Dancer const& d) { return d.slot == slot; }); ++slot) {
         }
     }
@@ -557,6 +590,19 @@ std::string Command(std::string const& args) {
     }
     if (verb == "add") {
         return Add(words);
+    }
+    if (verb == "move") {
+        std::string who, where;
+        words >> who >> where;
+        std::string const key = Lower(who);
+        for (Dancer& d : gDancers) {
+            std::string const text = Lower(PathOf(d.actor) + " " + PathOf(player::SkeletalMesh(d.body)));
+            if (!key.empty() && text.find(key) == std::string::npos) continue;
+            d.slot = where == "bed" ? kBedSlot : std::atoi(where.c_str());
+            Place(d);
+            return PathOf(d.actor) + (d.slot == kBedSlot ? " moved onto the bed" : std::format(" moved to slot {}", d.slot));
+        }
+        return "mevr dance move <who> <slot | bed>: nobody dancing holds '" + who + "'";
     }
     if (verb == "next") {
         std::vector<Dance> const dances = Dances();
