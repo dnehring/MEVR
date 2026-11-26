@@ -39,7 +39,8 @@ if ($Next) { Run 'mevr dance next'; return }
 # Each companion: the streaming level her character lives in, and a word only her body's mesh path holds.
 $cast = @{
     LE3 = [ordered]@{
-        liara   = @{ level = 'BioD_Nor_130RomLiara';  key = 'liad';  note = 'nude (LIAd, her romance scene)' }
+        liara   = @{ level = 'BioD_Nor_130RomLiara';  key = 'liad';  note = 'nude (LIAd, her romance scene)'
+                     spawn = 'LiaraN_NC_Conv'; head = 'PROLiara_R.Liara.ASA_HED_PROBASE_MDL'; headMat = 'ASA_HED_PROLiara_Mat_1a' }
         ashley  = @{ level = 'BioD_Nor_131RomAshley'; key = 'ashc';  note = 'her romance outfit (ASHc)'; underwear = 'BIOG_HMF_ARM_NKD_R.NKDc.HMF_ARM_NKDc_MDL' }
         traynor = @{ level = 'BioD_Nor_135RomTraynor'; key = 'nkdc'; note = 'underwear (NKDc, her romance scene)' }
     }
@@ -62,13 +63,28 @@ if ($OnBed) {
     Run 'mevr dance stop' | Out-Null   # whoever danced is added again, now on the bed
     if ($Dance -eq 'any') { $Dance = 'kneeling' }
 }
+# A companion with a `spawn` archetype is a fresh actor spawned from it next to Shepard (the level's own character is only
+# assembled by her scene: no head, hidden), her head put on by the mod.
+$spawned = @{}
+foreach ($n in $names) {
+    $c = $cast[$n]
+    if (-not $c.spawn) { continue }
+    $state = (Run 'mevr state') -join ' '
+    if ($state -notmatch ' at \((-?\d+), (-?\d+), (-?\d+)\)') { Write-Warning "no player place: $state"; continue }
+    $found = Run "mevr instances SFXStuntActor $($c.spawn)"
+    $out = (Run @("mevr instances SFXStuntActor $($c.spawn)", "mevr spawnarch 0 $([int]$Matches[1] + 100) $($Matches[2]) $($Matches[3]) 0 noai")) -join "`n"
+    if ($out -match 'spawnarch: SFXStuntActor (\S+) from') { $spawned[$n] = ($Matches[1] -replace '^.*\.PersistentLevel\.', 'PersistentLevel.'); "spawned $n as $($spawned[$n])" }
+    else { Write-Warning "$n wasn't spawned: $out" }
+}
 $slot = 0
 foreach ($n in $names) {
     $c = $cast[$n]
+    if ($spawned[$n]) { $c = $c.Clone(); $c.key = $spawned[$n] }
     $where = if ($OnBed -and $slot -eq 0) { 'bed' } else { "$slot" }
     $answer = Run "mevr dance add $($c.key) $Dance $where $Rate"
     $answer
     if ($answer -notmatch ' dances ') { Write-Warning "$n didn't start: $($answer -join ' ')"; continue }
+    if ($c.head) { Run "mevr dance head $($c.key) $($c.head) $($c.headMat)" }
     if ($Underwear -and $c.underwear) {
         # game/Hair puts her head and hair back on the other body and swaps in its rigged stand-in.
         Run "mevr hair body $($c.key) $($c.underwear)"

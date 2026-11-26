@@ -69,6 +69,12 @@ ue3::ClassRef gSkelComponentClass{"Engine.SkeletalMeshComponent", ue3::kEveryGam
 ue3::FieldRef gHiddenGame{"Engine.PrimitiveComponent", "HiddenGame", ue3::kEveryGame};
 ue3::FieldRef gComponentMesh{"Engine.SkeletalMeshComponent", "SkeletalMesh", ue3::kEveryGame};
 ue3::FunctionRef gComponentSetHidden{"Engine.PrimitiveComponent.SetHidden", ue3::kEveryGame};
+ue3::FieldRef gStuntHead{"SFXGame.SFXStuntActor", "HeadMesh", ue3::kEveryGame};
+ue3::ClassRef gSkelMeshClass{"Engine.SkeletalMesh", ue3::kEveryGame};
+ue3::ClassRef gMaterialInterfaceClass{"Engine.MaterialInterface", ue3::kEveryGame};
+ue3::FunctionRef gSetSkeletalMesh{"Engine.SkeletalMeshComponent.SetSkeletalMesh", ue3::kEveryGame};
+ue3::FunctionRef gSetParentAnim{"Engine.SkeletalMeshComponent.SetParentAnimComponent", ue3::kEveryGame};
+ue3::FunctionRef gSetMaterial{"Engine.PrimitiveComponent.SetMaterial", ue3::kEveryGame};
 ue3::FunctionRef gTrace{"Engine.Actor.Trace", ue3::kEveryGame};
 ue3::FunctionRef gDynamicLoadObject{"Core.Object.DynamicLoadObject", ue3::kEveryGame};
 
@@ -765,6 +771,54 @@ std::string Command(std::string const& args) {
     }
     if (verb == "pending") {
         return std::format("{} level(s) still loading", gPending.size());
+    }
+    if (verb == "head") {
+        // mevr dance head <who> <head mesh text> [material text]: a head on a dancer whose head the game never assembled (a stunt
+        // actor spawned from a conversation archetype, its romance scene's Kismet off): the loaded mesh and material whose
+        // paths hold the texts, the head following the body's pose.
+        std::string who, meshText, matText;
+        words >> who >> meshText >> matText;
+        ue3::Reflection& r = ue3::runtime::Get();
+        auto find = [&](ue3::Class* cls, std::string const& text) -> ue3::Object* {
+            if (cls == nullptr || text.empty()) return nullptr;
+            std::string const key = Lower(text);
+            for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
+                ue3::Object* const o = r.ObjectAt(i);
+                if (o != nullptr && r.IsAlive(o) && r.IsA(o, cls) && Lower(PathOf(o)).find(key) != std::string::npos &&
+                    PathOf(o).find("Default__") == std::string::npos) return o;
+            }
+            return nullptr;
+        };
+        std::string const key = Lower(who);
+        for (Dancer& d : gDancers) {
+            if (Lower(PathOf(d.actor) + " " + PathOf(player::SkeletalMesh(d.body))).find(key) == std::string::npos) continue;
+            ue3::Object* const head = gStuntHead.Read<ue3::Object*>(d.actor).value_or(nullptr);
+            ue3::Object* const mesh = find(gSkelMeshClass.Get(), meshText);
+            ue3::Object* const mat = find(gMaterialInterfaceClass.Get(), matText);
+            if (head == nullptr || mesh == nullptr) {
+                return std::format("no head component ({}) or no loaded mesh holds '{}'", head != nullptr ? "found" : "none", meshText);
+            }
+            ue3::Params m(r, gSetSkeletalMesh.Get());
+            m.Set("NewMesh", mesh);
+            m.SetBool("bKeepSpaceBases", false);
+            ue3::runtime::Call(head, gSetSkeletalMesh.Get(), m);
+            if (mat != nullptr && gSetMaterial.Get() != nullptr) {
+                ue3::Params q(r, gSetMaterial.Get());
+                q.Set<std::int32_t>("ElementIndex", 0);
+                q.Set<ue3::Object*>("Material", mat);
+                ue3::runtime::Call(head, gSetMaterial.Get(), q);
+            }
+            if (gSetParentAnim.Get() != nullptr) {
+                ue3::Params a(r, gSetParentAnim.Get());
+                a.Set("NewParentAnimComp", d.body);
+                ue3::runtime::Call(head, gSetParentAnim.Get(), a);
+            }
+            bool const hide = false;
+            Call(gComponentSetHidden, head, [](ue3::Params& p, void const* x) { p.SetBool("NewHidden", *static_cast<bool const*>(x)); }, &hide);
+            write_journal::Wrote("DanceStage.head", head, 0);
+            return std::format("{}: head {} with {}", PathOf(d.actor), PathOf(mesh), mat != nullptr ? PathOf(mat) : std::string("its own material"));
+        }
+        return "nobody dancing holds '" + who + "'";
     }
     if (verb == "show") {
         std::string who;
