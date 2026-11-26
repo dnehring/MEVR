@@ -86,6 +86,13 @@ struct TorsoGoal {
     double legsWeight = 0.0;
     double legsTurnDegrees = 0.0;
     double legsTwistDegrees = 60.0;
+    // The body's turn the last solve of this mesh gave (TorsoResult::bodyTurnDegrees), or NaN for none. A view turned
+    // past 180 degrees from the animated shoulders (the right stick's turn with a pawn that doesn't turn standing: ME3's)
+    // is the same direction on either side, but the rule above takes the short side: at the crossing the body jumped
+    // twice the spine's twist limit and the twist changed sign (the owner, 2026-11-26: the hands "reset" every few seconds
+    // of a turn). With it, of the facing turn and that turn a full circle either way, the one whose body turn is nearest
+    // this one is used: the body goes on turning the way it went.
+    double lastBodyTurnDegrees = std::numeric_limits<double>::quiet_NaN();
     // Standing still, the feet planted (research/72, 2026-11-14): LE1's idle animation moves the body bone itself (Root, at
     // hip height) 2-3 cm in the mesh's space, up to 16 cm in an idle fidget, with the feet planted. With `bodyMoves` the
     // slide puts that bone at `bodyAt` whatever the animation did, which keeps the hips still and makes the feet slide the

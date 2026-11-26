@@ -1509,6 +1509,32 @@ void TestBodyFollow() {
         CHECK(NearT(pose[0], before[0], 0.0) && NearT(pose[1], before[1], 0.0) && NearT(pose[rig.camera], before[rig.camera], 0.0));
     }
 
+    // 1b. The right stick's turn standing, a full circle and more, with a pawn that doesn't turn (ME3's; the owner, 2026-11-26:
+    // the hands "reset" every few seconds of a turn). Without the last turn the short side flips at 180 degrees: the body jumps
+    // 60 degrees and the twist changes sign. With it the body goes on turning the way it went, 5 degrees a tick at most.
+    for (bool const remember : {false, true}) {
+        TorsoGoal goal;
+        goal.reference = {head, -1};
+        goal.head = before[head].translation;
+        goal.body = pelvis;
+        goal.maxTwistDegrees = 30.0;
+        double lastTurn = 0.0, biggestStep = 0.0;
+        bool twistFlipped = false;
+        double lastTwist = 0.0;
+        for (double view = 0.0; view <= 420.0; view += 5.0) {
+            goal.forward = Rotate(AxisAngleQ(0, 0, 1, view), {1, 0, 0});
+            goal.lastBodyTurnDegrees = remember ? lastTurn : std::numeric_limits<double>::quiet_NaN();
+            std::vector<Transform> pose = before;
+            TorsoResult const r = PoseTorso(pose, rig.parents, *chain, *left, *right, body, goal);
+            CHECK(r.ok && facingError(r, goal.forward) < 2.0);
+            biggestStep = (std::max)(biggestStep, std::abs(std::remainder(r.bodyTurnDegrees - lastTurn, 360.0)));
+            twistFlipped = twistFlipped || (view > 40.0 && lastTwist * r.twistDegrees < 0.0);
+            lastTurn = r.bodyTurnDegrees;
+            lastTwist = r.twistDegrees;
+        }
+        CHECK(remember ? biggestStep <= 5.0 + 1e-6 && !twistFlipped : biggestStep > 50.0 && twistFlipped);
+    }
+
     // 2. The view isn't where the animation put Shepard's head: Halcyon's camera hangs off the animated
     // `Camera` bone plus per-state offsets, and wandered -21..+25 units forward of the head bone within
     // minutes (LE1MEVR.log, 2026-10-23 00:14-00:18). The hands are mapped from the view, so the old relative

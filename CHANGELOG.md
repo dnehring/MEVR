@@ -7,6 +7,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **No jump of the body or hands while you turn on the spot (all three games).** Turning with the right stick while standing,
+  Shepard's body no longer swings to the other side once you've turned half a circle from where he faced: it goes on turning
+  with you, and your arms and hands stay steady through the whole turn.
 - **Fixed: tapping your wrist didn't open the omni-tool menu (Mass Effect 3).** In ME3 the tap's target and your fingertip
   were placed at the controllers, not on Shepard's arm and finger as you see them, so a tap on his wrist stopped a few
   centimetres short of counting. The target now sits on his drawn forearm and the tap is his drawn index fingertip, as in

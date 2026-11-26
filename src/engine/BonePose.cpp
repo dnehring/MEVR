@@ -918,6 +918,13 @@ void Write(Mesh* self, float deltaTime) {
                 }
                 goal.seatMaxRise = std::isfinite(rise) ? (std::max)(0.0, rise) : 0.0;
             }
+            // The body's last turn on this mesh (TorsoGoal::lastBodyTurnDegrees): a view past 180 degrees from the animated
+            // shoulders keeps turning the body the way it went, not flipping it to the other side.
+            AcquireSRWLockShared(&gSampleLock);
+            if (gLatestTorsoMesh == self && GetTickCount64() - gLatestTorsoTimeMs <= kMaxRequestAgeMs) {
+                goal.lastBodyTurnDegrees = gLatestTorso.bodyTurnDegrees;
+            }
+            ReleaseSRWLockShared(&gSampleLock);
             torso.result = ik::PoseTorso(pose, request.parents, t.chain, request.arms[0].chain, request.arms[1].chain, body, goal);
             if (!torso.result.ok) {
                 Reject(torso.result.error);

@@ -730,3 +730,32 @@ prints the two "ME2's run" tables.
 than his idle (a run's bob past the slack, an idle fidget) no longer lowers the body below the player's head. [verify] in the game:
 `tools/le2-halcyon-run/crouch-anchor.ps1 -Phases run` (ME2, not run): no `crouching with you: the body down N cm` past 3 cm while
 running and backing up with the head standing.
+
+## The turn past half a circle (2026-11-26)
+
+The owner, 2026-11-26, after an ME3 session on a Quest 3 (Virtual Desktop): turning with the right stick, the hands "kind of
+like reset position every few seconds during the turn".
+
+**What the log showed** (`LE3MEVR.log`, 14:13:25-14:13:46): standing, the right stick turned ControlRotation from 25 through
+65, 105 to -166 degrees while the pawn's yaw stayed -30 the whole time (`torso: large correction ... pawn -30, ControlRotation
+105 ... turn wanted 139 = body 109 + spine 30`): ME3's standing pawn doesn't turn with the stick, so the body follower turns
+Shepard's whole body (the `Root` subtree) under the view by everything past the spine's 30 degrees.
+
+**The cause** (core/ik/TorsoPose `PoseTorso`): the wanted turn is `SignedAngle(animatedFacing, wantedFacing)`, in (-180, 180].
+A view that keeps turning one way crosses 180 degrees from the animated shoulders, and the short side changes: at 179 the body
+turned +149 with the spine +30, at 181 (read as -179) the body turned -149 with the spine -30. The shoulders land on the view
+either way, but the hips and legs jump 60 degrees in one tick and the spine's twist changes sign, so the arms' roots and the
+upper body move under the hands. At a steady stick turn the crossing comes once a circle past the pawn, "every few seconds".
+The rule is every game's: any standing pawn that lets the view get half a circle from its facing crosses it (whether ME1's
+and ME2's standing pawns turn with the stick is [verify]).
+
+**The fix:** `TorsoGoal::lastBodyTurnDegrees`, filled by the writer (engine/BonePose) from the last torso result of the same
+mesh within 500 ms. Of the wanted turn and that turn a full circle either way, the one whose body turn is nearest the last
+one is used (a tie keeps the short side), so the body goes on turning the way it went; turning back, it comes back the same
+way, and once the view is within 30 degrees of the animated shoulders again it is the old rule exactly. Nothing changes
+before the crossing. Test `tests/Main.cpp` (the body-turn test's case 1b): a view turned 0 to 420 degrees in 5-degree ticks
+over a still pawn: with the last turn, at most 5 degrees of body turn a tick and the twist never changing sign; without it, a
+jump of more than 50 degrees and the twist flipping (the broken run).
+
+[verify] in the game: ME3 standing, the right stick held for more than a circle with a hands trace (`mevr armik trace`), the
+`seen` error and the torso's body turn per tick through the crossing; and in the headset (notes/headset-checklist.md section 2).

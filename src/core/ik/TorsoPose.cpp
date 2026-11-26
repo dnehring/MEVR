@@ -277,8 +277,25 @@ TorsoResult PoseTorso(std::span<Transform> pose, std::span<int const> parents, T
     Vec3 const animatedBody = goal.body >= 0 && goal.body < count ? base[goal.body].translation : Vec3{};
     if (goal.body >= 0) {
         if (goal.bodyTurns) {
+            auto const excessOf = [maxTwist](double total) {
+                return std::abs(total) > maxTwist ? std::copysign(std::abs(total) - maxTwist, total) : 0.0;
+            };
             double const total = result.wantedTurnDegrees / kDegrees;
-            double const excess = std::abs(total) > maxTwist ? std::copysign(std::abs(total) - maxTwist, total) : 0.0;
+            double excess = excessOf(total);
+            // Past 180 degrees the way the body went (TorsoGoal::lastBodyTurnDegrees): of the turn and that turn a circle
+            // either way, the body turn nearest the last one (a tie keeps the short side).
+            if (std::isfinite(goal.lastBodyTurnDegrees)) {
+                double const last = goal.lastBodyTurnDegrees / kDegrees;
+                double nearest = std::abs(Wrap(excess - last));
+                for (double const circle : {-2.0 * std::numbers::pi, 2.0 * std::numbers::pi}) {
+                    double const other = excessOf(total + circle);
+                    double const gap = std::abs(Wrap(other - last));
+                    if (gap + 1e-9 < nearest) {
+                        nearest = gap;
+                        excess = Wrap(other);
+                    }
+                }
+            }
             result.standingTurnDegrees = excess * kDegrees;
             // Moving, the legs keep the pawn's facing (legsTurnDegrees from it); blended the short way round.
             double const turn = legsWeight > 0.0 ? Wrap(excess + legsWeight * Wrap(goal.legsTurnDegrees / kDegrees - excess)) : excess;
