@@ -31,8 +31,12 @@ the eyes, 0.25 m ahead and 0.09 m to each side: 0.28 m from the eyes, inside [Ha
 sit on the controllers unscaled by the arm-length calibration; the wrists, 7 cm behind the grips, 24 degrees down and 27 to
 the side), or sides (0.62 m under the eyes, 0.24 m to each side, 0.02 m ahead: the arms down at the sides, out of a look
 straight down at the feet; the stepping legs' snapshots, research/79 section 6.4). At 0.40 m ahead the hands were reach-scaled 0.16 m low, cut off at the snapshot's bottom edge (2026-11-13).
+A `look@YAW@PITCH[@RIGHT@UP@AHEAD]` part turns the head alone (degrees, + right and up) and moves it (metres) with the hands
+where they are (a mounted gun's drift with the head moving, research/le3-mounted-guns.md section 16).
 --sweep HZ[:M]: both hands swept left and right together at HZ, M metres end to end (default 0.30), along the head's flat
-right axis, a sine of the recording's time (the hands' stutter while walking, research/84).
+right axis, a sine of the recording's time (the hands' stutter while walking, research/84). A plan with `sweep` segments
+(`lat@..+rat@..+lgrip+grip+sweep:60`) sweeps only in those, each from its own start (a mounted gun's drift check,
+research/le3-mounted-guns.md section 16).
 --tracking: which controllers have valid grip/aim poses (default both); none clears the recording's controller-active
 flag while retaining the recorded head. The current replay adapter forces active=true while replaying, so none tests
 invalid grips/aims; stop replay to test genuinely inactive controllers on the null headset. Use without replay -Inputs
@@ -200,7 +204,7 @@ def main():
         """'forward+lt' or 'stick@45@0.5+a': the name as given, the stick of the part that moves it."""
         sx = sy = 0.0
         for part in text.strip().split("+"):
-            if part.startswith(("turn@", "aim@", "lat@", "rat@")) or part in ("grip", "lgrip"):
+            if part.startswith(("turn@", "aim@", "lat@", "rat@", "look@")) or part in ("grip", "lgrip", "sweep"):
                 continue  # the hands' parts (frame by frame below), never the left stick
             if part.startswith("stick@"):
                 fields = part.split("@")
@@ -230,6 +234,7 @@ def main():
             return -reach_drop, reach_forward, 1.0, 0.0
         return 0.0, 0.0, 0.0, 0.0
 
+    sweep_segments = any("sweep" in seg[0].split("+") for seg, _ in steps) if "--plan" in sys.argv else False
     frames = []  # the segment of each frame, its index in the plan and the seconds since it began
     for k, (seg, seconds) in enumerate(steps):
         frames += [(seg, k, j / hz) for j in range(int(seconds * hz))]
@@ -264,14 +269,25 @@ def main():
                     hand = (*head_orientation(yaw + hand_yaw + float(fields[1]), aim_pitch), *right_hand[4:])
             e0, e1, lh, rh = lowered(eyes[0]), lowered(eyes[1]), lowered(left_hand), lowered(hand)
             for part in parts:
+                if part.startswith("look@"):  # the head alone turned and moved, the hands where they are (a mounted gun's drift)
+                    fields = [float(v) for v in part.split("@")[1:]] + [0.0] * 5
+                    dyaw, dpitch, dright, dup, dahead = fields[:5]
+                    q = head_orientation(yaw + dyaw, pitch + dpitch)
+                    cy, sy = math.cos(math.radians(yaw + dyaw)), math.sin(math.radians(yaw + dyaw))
+                    centre = at(dright, dup, dahead)
+                    e0, e1 = ((*q, centre[0] + side * ipd / 2 * cy, centre[1], centre[2] + side * ipd / 2 * sy) for side in (-1, 1))
+            for part in parts:
                 if part.startswith("lat@"):  # the left hand at a tracking-space point (a holster's centre from a snapshot)
                     x, y, z = (float(v) for v in part.split("@")[1:4])
                     lh = (*lh[:4], x, y, z)
                 elif part.startswith("rat@"):  # the right hand at a tracking-space point (a mounted gun's handle)
                     x, y, z = (float(v) for v in part.split("@")[1:4])
                     rh = (*rh[:4], x, y, z)
-            if sweep_hz > 0.0:  # both hands swept left and right together (research/84: the stutter while walking)
-                dx = 0.5 * sweep_m * math.sin(2.0 * math.pi * sweep_hz * t)
+            # A plan with `sweep` segments sweeps only in those, each from its own start (a mounted gun's drift check, research/
+            # le3-mounted-guns.md section 16); else the whole recording.
+            sweep_now = sweep_hz > 0.0 and ("sweep" in parts or not sweep_segments)
+            if sweep_now:  # both hands swept left and right together (research/84: the stutter while walking)
+                dx = 0.5 * sweep_m * math.sin(2.0 * math.pi * sweep_hz * (since if sweep_segments else t))
                 lh = (*lh[:4], lh[4] + dx * right[0], lh[5], lh[6] + dx * right[2])
                 rh = (*rh[:4], rh[4] + dx * right[0], rh[5], rh[6] + dx * right[2])
             if w > 0.0:  # the right hand out toward the person

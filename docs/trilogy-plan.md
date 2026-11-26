@@ -867,6 +867,10 @@ These unblock the most: almost every other entry gets smaller once they land.
   hard-attached to a base that isn't static, or measured moving, is never shut down by letting go: the hands off it, it idles (no
   fire, held where it points) and the player stays on it until the level takes him off. **Left:** the rides with the hands and the
   body, the headset.
+- **Drift, an early test** (2026-11-25, the owner: other mods' stationary turrets drift; research/le3-mounted-guns.md section 16;
+  `tools/le2-halcyon-run/mounted-gun-drift.ps1`, `tools/gun-drift.py`): none at the Rannoch tower gun on the fake headset: hands
+  still 86 s, the head alone turning and leaning, 15 sweeps, 6 regrabs and 64 s idle all left the aim within 0.06 degrees and the
+  eyes and fists within 0.01 cm. **Left:** real tracking in the headset, the moving guns.
 
 #### T36 The game's pause without window focus [G45]
 - **State:** LE1 done · LE2 check first · LE3 check first

@@ -931,7 +931,9 @@ std::string BodyTraceStart(double seconds, std::string label) {
     for (char const* g : {"lgrip", "rgrip", "lhandle", "rhandle"}) header += std::format(",{0}X,{0}Y,{0}Z", g);
     // Section 14: the gun's grip sockets as last drawn, each hand's drawn fist's middle, the hands' weight on the handles.
     for (char const* g : {"lsock", "rsock", "lfist", "rfist"}) header += std::format(",{0}X,{0}Y,{0}Z", g);
-    header += ",lweight,rweight\n";
+    // Drift (section 16): the grips' aim (yaw from the gun's facing, pitch), its target, whether a hand holds it, the gun actor's
+    // place and yaw.
+    header += ",lweight,rweight,gunYaw,gunPitch,targetYaw,targetPitch,held,gunX,gunY,gunZ,gunActorYaw\n";
     std::fputs(header.c_str(), f);
     gTraceBody.file = f;
     gTraceBody.path = ini::Utf8(std::filesystem::path(file));
@@ -1014,7 +1016,13 @@ void BodyTraceTick(ue3::Object* controller) {
         }
         row += std::format(",{:.2f},{:.2f},{:.2f}", w.x, w.y, w.z);
     }
-    row += std::format(",{:.3f},{:.3f}\n", HandWeight(0), HandWeight(1));
+    row += std::format(",{:.3f},{:.3f}", HandWeight(0), HandWeight(1));
+    ue3::Object* const tracedGun = gSeated ? gGun.Live() : nullptr;
+    auto const gunAt = tracedGun != nullptr ? player::Location(tracedGun) : std::nullopt;
+    auto const gunRot = tracedGun != nullptr ? player::Rotation(tracedGun) : std::nullopt;
+    row += std::format(",{:.4f},{:.4f},{:.4f},{:.4f},{},{:.2f},{:.2f},{:.2f},{}\n", gSeated ? gGripOut.yawDeg : 0.0,
+        gSeated ? gGripOut.pitchDeg : 0.0, gSeated ? gGripOut.targetYawDeg : 0.0, gSeated ? gGripOut.targetPitchDeg : 0.0,
+        gSeated && gGripOut.held ? 1 : 0, gunAt ? gunAt->x : 0.0f, gunAt ? gunAt->y : 0.0f, gunAt ? gunAt->z : 0.0f, gunRot ? gunRot->yaw : 0);
     std::fputs(row.c_str(), gTraceBody.file);
     ++gTraceBody.rows;
 }
@@ -2803,7 +2811,7 @@ std::string Command(std::string const& rest) {
     if (verb == "bodytrace") {
         std::string word, label;
         words >> word >> label;
-        return BodyTraceStart(std::clamp(ini::Number(word).value_or(10.0), 1.0, 120.0), label);
+        return BodyTraceStart(std::clamp(ini::Number(word).value_or(10.0), 1.0, 600.0), label);
     }
     if (verb == "hand" || verb == "vignette") {
         std::string value;

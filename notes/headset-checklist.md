@@ -987,6 +987,9 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
 ### ME3's mounted guns (lane T35, 2026-11-25; research/le3-mounted-guns.md)
+- [ ] Drift (research/le3-mounted-guns.md section 16; none on the fake headset): at the Rannoch N7 tower gun hold both handles
+      still for a minute, look around and lean, sweep the gun left and right a few times and come back to where you started, let
+      go of one hand and take it again: does the gun ever creep, or end up pointing elsewhere with your hands back where they were?
 - [ ] The hands on the handles and A (on by default, lane T35HANDS; research/le3-mounted-guns.md section 14): at the Rannoch N7
       tower gun walk up and grip both handles: your hands glide onto the handles in a quarter second and close round them, thumbs
       up (is that the handle's real shape, `[MountedGun] handleAxis = x`, or should it be `z`?); swing the gun: it turns with your

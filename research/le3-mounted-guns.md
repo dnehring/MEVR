@@ -649,6 +649,59 @@ has `"keeps"`.
   hard-attach and measured-motion branches are exercised by the unit test only.
 - The rides themselves with the hands and the body (section 13.5) and the headset: not run.
 
+## 16. Drift (2026-11-25, an early test)
+
+The owner: other VR mods' stationary turrets drift. Drift is a change with nothing moving that should move it: the gun's aim,
+the view or the body creeping off while the hands are still, or the gun not coming back to the same aim when the hands come
+back to the same place. Measured at the Rannoch N7 tower gun on the fake headset with replayed hands; **none found**.
+
+### 16.1 Why the design shouldn't drift (read from the code)
+
+- **The aim is absolute from the grab, not integrated.** Each hold keeps the gun's yaw and pitch and the hand's azimuth and
+  elevation at the grab (`gg::Grips::Step`, `Hold::yaw0`/`azimuth0`/`pitch0`/`elevation0`); each tick the wanted aim is that
+  plus the hand's angle since, so a hand back where it was wants the aim it had. Nothing accumulates (the unwrapping step only
+  keeps a hand carried past half round turning the same way).
+- **The hands are mapped through a frame that doesn't turn with the gun.** The walk-up seat is kept about the gun actor's place,
+  not the turning pivot or `Socket_Synch` (section 12, `anchorActor`); the yaw is measured about the `Shield` bone (the yaw
+  axis), so turning the gun doesn't move the point the hands are measured around. A frame carried by the turning part would
+  feed the gun's turn back into the hands' angle: the usual cause of a turret that turns by itself.
+- **The game's own aim doesn't take over.** The gun's `Tick` post-handler writes its look-at controls from the grips every tick,
+  held or not (section 8.2 step 10), so the game's camera and `Controller.Rotation` never steer it.
+
+### 16.2 The check
+
+`tools/le2-halcyon-run/mounted-gun-drift.ps1 -Holder <you> [-HoldS 90] [-HeadCycles 2] [-SweepS 60] [-Regrabs 3] [-IdleS 5]`
+after `mounted-gun.ps1 -Gun static -NoEnter`: a replay walks the hands to the grips and closes them (the walk-up grab, Shepard
+0.9 m behind), holds them still for HoldS; HeadCycles of the head alone (hands still) looking 60 degrees left, 60 right, 40 down,
+leaning 15 cm ahead and 10 cm right, level, 5 s each; a sweep of both hands 30 cm end to end at 0.25 Hz for SweepS; still 20 s;
+each hand let go and taken again in turn, Regrabs times; still 20 s; both let go and IdleS with the hands away. `mevr mountgun
+bodytrace` (now up to 600 s; new columns `gunYaw gunPitch targetYaw targetPitch held gunX gunY gunZ gunActorYaw`) writes every
+tick, `tools/gun-drift.py` judges it: each still phase's change from its first to its last second, each against the first hold,
+the head phase's largest change, the sweep's turning points (where the hands stand still for a moment: at its centre the hands
+cross at ~14 degrees a second of the gun, and a tick's timing is half a degree), each regrab, and the idle. The plan's new parts
+are `make-walk-recording.py`'s `sweep` segments and `look@YAW@PITCH[@RIGHT@UP@AHEAD]` (the head alone).
+
+### 16.3 Measured (2026-11-25, session `20261125-182837-927-LE3-halcyon`, runs d2-d4)
+
+| Check | Result |
+|---|---|
+| Hands still 86 s (d2) | the aim 0.0000 degrees of range (yaw and pitch), the eyes in the gun's frame 0.000 cm, the drawn fists on the drawn grips 0.00 cm all through, the body against the eyes 0.25-0.32 cm (the idle breathing) |
+| 15 sweeps, 30 cm, 34.5 degrees each way (d2) | at the 15 right and 15 left turning points (the hands within 0.06 cm of the first's place) the aim within 0.04 / 0.06 degrees of the first, the last 0.011 / -0.008; the hands' wanted aim within 0.06 / 0.10 |
+| Still after the sweep, after 6 regrabs (d2) | the aim, the eyes, the fists and the controllers to the handles 0.000 against the first hold |
+| Each regrab, one hand at a time (d2) | the aim +0.000 degrees, the controller to its handle +0.000 cm |
+| The head alone, 2 cycles (d3) | the aim at most 0.005 degrees off the first hold, the drawn grips' bearing 0.02, the fists 0.01 cm, the controllers to their handles 0.001 cm; the eyes follow the head (the lean 15 cm, back to 0.000 cm) |
+| Both hands off 64 s, `releaseLeaves 0` (d4: as a moving gun that keeps the player idles) | the gun stayed manned, the aim and the drawn grips' bearing 0.0000 degrees of range |
+
+The body after a lean comes back to the head over about 5 s (the pelvis 4-8 cm off just after a lean, 0.01 cm 20 s later):
+body follow's own return (research/29), not the gun's.
+
+### 16.4 Not covered
+
+- Real controllers: tracking noise jitters the aim (an absolute mapping passes it through, nothing accumulates); a player who
+  shuffles in the room takes the gun along, as hands on a real gun would. Only the headset shows how either feels.
+- A recenter while manned retakes the seat (section 8.2 step 7): a jump by design, not a creep; not measured here.
+- The moving guns (a base that turns and banks, section 8.5): not run.
+
 ## 11. Not done, and how to check
 
 - The Rannoch N7 shuttle ride as its own script plays it (`TurretPossessionControl`, the shuttle's camera actors); the
