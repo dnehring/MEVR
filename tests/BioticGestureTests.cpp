@@ -341,6 +341,39 @@ void TestFist() {
         MoveFist(r, {-0.2f, 1.7f, -0.35f}, {-0.2f, 1.2f, -0.35f}, kPalmSide, 0.25);
         CHECK(r.fired.empty());
     }
+    // A punch from low that rises on its way (0.4 m forward, 0.2 m up in 0.15 s: fast enough for the lift): the punch, no
+    // fist lift (the owner's ME1 session, 2026-11-25: 15 of 16 Stasis casts were punches caught as the fist lift).
+    {
+        Run r;
+        HoldFist(r, {-0.15f, 1.2f, -0.2f}, kPalmSide, 0.3);
+        MoveFist(r, {-0.15f, 1.2f, -0.2f}, {-0.15f, 1.4f, -0.6f}, kPalmSide, 0.15);
+        r.Tick({-0.15f, 1.4f, -0.62f}, kPalmSide, 0.9f, true);
+        CHECK(r.Count(bio::Gesture::FistLift) == 0);
+        CHECK(r.Count(bio::Gesture::FistPush) == 1);
+    }
+    // A punch from high that falls on its way (0.45 m forward, 0.3 m down in 0.2 s): the punch, no fist slam.
+    {
+        Run r;
+        HoldFist(r, {-0.15f, 1.7f, -0.2f}, kPalmSide, 0.3);
+        MoveFist(r, {-0.15f, 1.7f, -0.2f}, {-0.15f, 1.4f, -0.65f}, kPalmSide, 0.2);
+        r.Tick({-0.15f, 1.4f, -0.67f}, kPalmSide, 0.9f, true);
+        CHECK(r.Count(bio::Gesture::FistSlam) == 0);
+        CHECK(r.Count(bio::Gesture::FistPush) == 1);
+    }
+    // A fist lift that drifts forward a little (0.3 m up, 0.08 m forward): still the lift.
+    {
+        Run r;
+        HoldFist(r, {-0.2f, 1.2f, -0.3f}, kPalmUp, 0.2);
+        MoveFist(r, {-0.2f, 1.2f, -0.3f}, {-0.2f, 1.5f, -0.38f}, kPalmUp, 0.2);
+        CHECK(r.Count(bio::Gesture::FistLift) == 1);
+    }
+    // The open hand's lift the same: a palm-up hand swept forward and up is no lift.
+    {
+        Run r;
+        r.Hold({-0.2f, 1.2f, -0.2f}, kPalmUp, 0.2);
+        r.Move({-0.2f, 1.2f, -0.2f}, {-0.2f, 1.45f, -0.65f}, kPalmUp, 0.18);
+        CHECK(r.Count(bio::Gesture::Lift) == 0);
+    }
     CHECK(bio::IsFist(bio::Gesture::FistPull) && !bio::IsFist(bio::Gesture::Pull));
     CHECK(bio::Fisted(bio::Gesture::Slam) == bio::Gesture::FistSlam && bio::Fisted(bio::Gesture::Shield) == bio::Gesture::Shield);
 }

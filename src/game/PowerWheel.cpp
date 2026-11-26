@@ -329,6 +329,7 @@ void RefreshSettings() {
     number("bioticSlamHighM", b.slamHighM, -0.3f, 0.5f);
     number("bioticSlamSpeedMS", b.slamSpeedMS, 0.3f, 6.0f);
     number("bioticSlamTravelM", b.slamTravelM, 0.05f, 0.8f);
+    number("bioticLiftUpright", b.liftUpright, 0.0f, 4.0f);
     number("bioticLiftLowM", b.liftLowM, 0.0f, 0.8f);
     number("bioticLiftPalmUp", b.liftPalmUp, 0.0f, 0.95f);
     number("bioticLiftSpeedMS", b.liftSpeedMS, 0.3f, 5.0f);

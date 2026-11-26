@@ -12,6 +12,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   punch you start from your chest stays a push or a punch, even if you squeeze the grip a moment before the trigger. The chest's
   marker and its tick in your hand show only when Barrier is on offer, not while you hold the trigger. A Barrier no longer
   holds back the push that follows it.
+- **Biotic gestures follow your motion's main direction (all three games).** A punch that rises or falls on its way is a
+  punch: on Mass Effect 1 it no longer comes out as Stasis (the fist lift) or as nothing (the fist slam). A lift or a slam,
+  with an open hand or a fist, counts only when your hand goes up or down more than it moves forward.
 - **Your gun no longer goes through people and walls (all three games).** Push the muzzle into a wall, a crate or someone's
   chest and the gun stops at the surface and slides along it while your hand goes on, with a buzz, like your empty hand does
   with people. Your shots leave the gun where you see it. Your other hand rests on the barrel instead of passing through it,

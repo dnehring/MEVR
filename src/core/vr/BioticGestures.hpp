@@ -59,6 +59,10 @@ struct Settings {
     float slamHighM = 0.10f;
     float slamSpeedMS = 1.4f;
     float slamTravelM = 0.25f;
+    // The lift's and the slam's main direction (the owner, 2026-11-25: a punch that rose came out as the fist lift's Stasis,
+    // one that fell as the fist slam): over the last 0.15 s the hand rose (fell) at least liftUpright times as far as it moved
+    // across (flat). A motion mostly forward is a push or a punch, whatever it does up or down on the way.
+    float liftUpright = 1.0f;
     // Pull: the hand at least pullReachM ahead of the eyes (as seen flat) when it starts, then moved toward the body (flat)
     // at pullSpeedMS or faster over the last 0.12 s, at least pullTravelM of it.
     float pullReachM = 0.35f;

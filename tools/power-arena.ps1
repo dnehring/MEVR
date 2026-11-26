@@ -17,6 +17,8 @@
 #                                            it). With -Here or -Refill in a running arena too. Counts the living by `mevr
 #                                            context` (VR on foot).
 #   tools/power-arena.ps1 -Refill -Waves -NoCooldown   waves, and every power's cooldown zeroed each second
+#   tools/power-arena.ps1 -Refill -Waves -Continue -WaveSize 12   a restarted loop: the hostiles alive are this wave, the
+#                                            next one -WaveGrow larger than -WaveSize
 #   tools/power-arena.ps1 -Restore           after closing the game: the saves and settings put back from the last backup
 #
 # The powers given: the six biotics (Throw, Lift, Warp, Singularity, Barrier, Stasis) and Overload, as bonus talents.
@@ -41,7 +43,10 @@ param(
     [double]$WaveGapS = 3,    # the breather between a wave's last kill and the next
     [int]$MaxAlive = 40,      # a wave is cut so the living never pass this
     [int]$WaveCount = 0,      # 0: until the game closes
-    [switch]$NoCooldown       # with -Waves: every power's cooldown zeroed each second (`set BioPower m_fCooldownRemaining 0`)
+    [switch]$NoCooldown,      # with -Waves: every power's cooldown zeroed each second (`set BioPower m_fCooldownRemaining 0`)
+    [switch]$Continue,        # with -Waves in a running fight: the hostiles alive are wave 1 (its size -WaveSize for the count)
+    [double]$WaveDistanceM = 12, # -Waves: each wave this far out (20 m hung part of a ring over UNC20's drop: they fell)
+    [switch]$AllDistances     # -Waves: count hostiles beyond 30 m too (by default only the near and mid bands count)
 )
 $ErrorActionPreference = 'Stop'
 
@@ -94,11 +99,11 @@ function Wait-Mode([int]$mode, [int]$seconds) {
     }
     return $null
 }
-function Spawn-Row([int]$n = $Count) {
+function Spawn-Row([int]$n = $Count, [double]$at = $DistanceM) {
     $layout = if ($Row) { 'hostile' } else { 'hostile,ring' }
-    $out = Invoke-Console @("mevr spawnpawn $Type $n $DistanceM $SpreadM $layout")
+    $out = Invoke-Console @("mevr spawnpawn $Type $n $at $SpreadM $layout")
     $made = ([regex]::Matches($out, 'hostile, ChangeSquads\(\w+\) true')).Count
-    Write-Host ("spawned $made of $n hostile soldiers $DistanceM m " + $(if ($Row) { 'ahead' } else { 'around you' }))
+    Write-Host ("spawned $made of $n hostile soldiers $at m " + $(if ($Row) { 'ahead' } else { 'around you' }))
     if ($made -eq 0) { Write-Warning $out }
     return $made
 }
@@ -107,7 +112,12 @@ function Get-Alive([string]$out = (Invoke-Console @('mevr context'))) {
     # the console doesn't answer.
     if ($out -notmatch '(?m)^NOW ') { return -1 }
     $n = 0
-    foreach ($g in [regex]::Matches($out, '(?m)^E\d+ .*? x(\d+) \|')) { $n += [int]$g.Groups[1].Value }
+    # Only groups within 30 m (the context's near and mid bands): soldiers that fell off a ledge or the level's own on a
+    # far rise can't be reached, and held a wave up for good (2026-11-25).
+    foreach ($g in [regex]::Matches($out, '(?m)^E\d+ .*? x(\d+) \| \S+ (\S+) ')) {
+        if (-not $AllDistances -and $g.Groups[2].Value -eq 'far') { continue }
+        $n += [int]$g.Groups[1].Value
+    }
     return $n
 }
 function Run-Waves {
@@ -116,6 +126,8 @@ function Run-Waves {
     $peak = 0               # the most alive counted since it came (the context counts a spawn a moment late)
     $down = 0               # hostiles down since it came: the peak less the living
     $cleared = $null        # when the last wave was cleared (its count down), for the breather
+    $before = 0             # the living as it came
+    $visible = $true        # its soldiers counted (the context is a few seconds late with new ones)
     $last = [datetime]::MinValue
     $first = $null          # the first wave's time
     $everCounted = $false   # a hostile counted since: else the context can't see them (VR off, the module off)
@@ -136,8 +148,17 @@ function Run-Waves {
             Write-Warning "waves: the squad context counted no hostile in the 20 s after the first wave (is VR on? [SquadContext] enabled?): stopping"
             return
         }
+        if ($wave -eq 0 -and $Continue) {
+            # The hostiles already alive are the current wave (a restarted loop in a running fight).
+            $wave = 1; $made = $alive; $before = 0; $peak = $alive; $visible = $true; $down = 0; $last = Get-Date; $first = $last
+            Write-Host ("waves: the {0} alive are wave 1; the next ({1}) once they're down" -f $alive, ($WaveSize + $WaveGrow))
+            continue
+        }
         if ($wave -gt 0) {
-            if (((Get-Date) - $last).TotalSeconds -lt 2) { continue }   # the context counts a new wave within a second or so
+            if (-not $visible) {
+                # The squad context counts a new wave's soldiers 3-6 s late (seen 2026-11-25): no downs until they show.
+                if ($alive -gt $before -or ((Get-Date) - $last).TotalSeconds -ge 15) { $visible = $true } else { continue }
+            }
             $peak = [Math]::Max($peak, $alive)
             $nowDown = [Math]::Max(0, $peak - $alive)
             if ($nowDown -ne $down) {
@@ -154,9 +175,11 @@ function Run-Waves {
         if ($size -le 0) { continue }
         ++$wave
         Write-Host ("wave {0} ({1:HH:mm:ss}, {2} alive): " -f $wave, (Get-Date), $alive) -NoNewline
-        $made = Spawn-Row $size
+        $made = Spawn-Row $size $WaveDistanceM
         if ($made -le 0) { $made = $size }   # the console's answer unread: count the wave as asked
-        $peak = $alive + $made
+        $before = $alive    # the living before it came: its soldiers show once the count passes this
+        $peak = $alive
+        $visible = $false
         $down = 0
         $cleared = $null
         $last = Get-Date
@@ -181,9 +204,10 @@ if ($Restore) {
 }
 
 if ($Refill) {
+    if ($Waves) { Run-Waves; exit 0 }   # the loop waits out a menu, the Mako or a conversation itself
     $m = Get-Mode
     if (-not $m -or $m.mode -ne 0) { throw "not on foot in the game (mevr vehicle: $($m.map) mode $($m.mode))" }
-    if ($Waves) { Run-Waves } else { $null = Spawn-Row }
+    $null = Spawn-Row
     exit 0
 }
 

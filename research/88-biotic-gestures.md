@@ -400,4 +400,18 @@ kind) fly none (`throw, pull, warp` or `all` is the bolt as it was; `none` none)
 counted from the squad context's groups, the peak since the wave less the living), 3 s after (`-WaveGapS`); `-WaveEveryS` > 0
 adds a timer; `-NoCooldown` zeroes every `BioPower.m_fCooldownRemaining` each second through the console's `set`.
 
-Not checked yet: the shield's 0.15 s hold and the trigger rule in the headset (the owner's next try).
+**The fist layer by the motion's main direction** (the owner: "fist pull almost is triggering stasis instead of fist lift";
+both sessions' logs read for every `power wheel: biotics:` line with what matched within 0.6 s after it):
+131 fist detections: fist pull 30 (ME1 has no power for it: nothing cast), fist push 17, fist lift 16, fist slam 12 (nothing
+assigned either). **15 of the 16 fist lifts (Stasis) were followed 0.01-0.4 s later by a fist push held back by the switch
+gate**, and 10 of the 12 fist slams the same: a punch from low that rose on its way crossed the lift's threshold (0.15 m up at
+1 m/s, no palm rule for a fist) before the push detector's (1.6 m/s over 0.10 m along the aim ray), one from high the slam's;
+only 3 fist pulls had a fist lift before them. Each detector fires on its own threshold, first come first served, and a real
+arm's motion is never along one axis.
+
+Since: the lift and the slam (open hand and fist) need the main direction too: over their 0.15 s window the hand rose (fell)
+at least `liftUpright` (1.0, `[PowerWheel] bioticLiftUpright`) times as far as it moved across, flat. A motion mostly forward
+is a push or a punch whatever it does up or down; a fist lift drifting 8 cm forward over 30 cm up is still the lift
+(TestFist's four new cases). The pull already needed its drop under its travel.
+
+Not checked yet: the shield's 0.15 s hold, the trigger rule and the main-direction rule in the headset (the owner's next try).

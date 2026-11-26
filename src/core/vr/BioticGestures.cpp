@@ -341,6 +341,11 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
         float const speed = static_cast<float>((now.hand.y - before->hand.y) / dt);  // + up
         Shape const hand = shape(kLiftWindowS);
         bool const fist = hand == Shape::Fist;  // a fist's palm faces anywhere: no palm rule
+        // The main direction over the window: up or down more than across (a rising or falling punch is a punch).
+        float const across = std::hypot(now.hand.x - before->hand.x, now.hand.z - before->hand.z);
+        float const rise = now.hand.y - before->hand.y;
+        bool const upright = rise >= s.liftUpright * across;
+        bool const downright = -rise >= s.liftUpright * across;
         float lowest = 1e9f;
         float highest = -1e9f;
         for (int i = 0; i < state.count; ++i) {
@@ -351,12 +356,12 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
         }
         if (!state.slamArmed && -speed < s.slamSpeedMS * 0.4f) state.slamArmed = true;
         if (state.slamArmed && hand != Shape::None && highest > -1e8f && highest - now.hand.y >= s.slamTravelM &&
-            -speed >= s.slamSpeedMS && (fist || now.palmUp <= -s.liftPalmUp * 0.6f)) {
+            -speed >= s.slamSpeedMS && downright && (fist || now.palmUp <= -s.liftPalmUp * 0.6f)) {
             if (matched(fist ? Gesture::FistSlam : Gesture::Slam, kLiftWindowS, state.slamArmed)) return out;
         }
         if (!state.liftArmed && speed < s.liftSpeedMS * 0.4f) state.liftArmed = true;
         if (state.liftArmed && hand != Shape::None && lowest < 1e8f && now.hand.y - lowest >= s.liftTravelM &&
-            speed >= s.liftSpeedMS && (fist || now.palmUp >= s.liftPalmUp * 0.6f)) {
+            speed >= s.liftSpeedMS && upright && (fist || now.palmUp >= s.liftPalmUp * 0.6f)) {
             if (matched(fist ? Gesture::FistLift : Gesture::Lift, kLiftWindowS, state.liftArmed)) return out;
         }
     }

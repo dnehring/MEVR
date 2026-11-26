@@ -1810,7 +1810,8 @@ animated bend taken out of each joint down to 6 degrees, never past straight; a 
   weapon wheel's), the lift (low, palm up, raised), push, pull (arm out, yanked in) and slam (high, palm down, brought down) cast
   them, the same with a fist too the fist layer (`bioticFist*`: Warp, Stasis, Charge, Reave, Nova, Shockwave by game), and the
   grip alone, the hand still on the chest for 0.15 s, the trigger off then and 0.4 s before, the shield (the owner, 2026-11-25:
-  a push from the chest came out as Barrier; its tick and target only then, its own cooldown; research/88 section 12;
+  a push from the chest came out as Barrier; its tick and target only then, its own cooldown; research/88 section 12; a lift
+  or slam only when the hand rose or fell at least as far as it moved across, `bioticLiftUpright` 1: a rising punch is a punch;
   `core/vr/BioticGestures`, `TickBiotics`, `Coach::Biotics` card);
   `bioticLift`/`Push`/`Pull`/`Shield`/`Slam = auto | none | <label>` (ME1 Lift, Throw, Singularity, Barrier; the sequels
   Singularity, Throw, Pull, Barrier, Slam); `mevr powerwheel biotics`, `biotic <gesture>`. **The hand glows with the focus, the
