@@ -7,6 +7,8 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+## 0.4.1 (2026-11-25)
+
 - **Barrier by gesture no longer gets in the way of your other biotics (all three games).** Barrier now comes only from the
   grip alone: squeeze it with your hand resting on your chest and hold it a moment, with the left trigger off. A push or a
   punch you start from your chest stays a push or a punch, even if you squeeze the grip a moment before the trigger. The chest's
