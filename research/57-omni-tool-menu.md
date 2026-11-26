@@ -590,3 +590,72 @@ SPDX: `every source file has an SPDX identifier`. OKF: `27 files, every concept 
 MSVC syntax-only /W4 /WX check with the project's SDK header/compile conventions. These are offline checks, not runtime
 reflection agreement or gauntlet coverage acceptance. No game launch, deploy, push, branch change, history rewrite or commit.
 The player's log is the runtime evidence; the new behavior remains headset QA.
+
+## 10. The wrist tap on ME3 (lane OMN1, 2026-11-26)
+
+**The owner's report (ME3, headset):** tapping the wrist showed the target but never opened the rail; the controller's menu
+button opened the game's menu, and over it "a slide over menu" (the rail sliding out beside a flat copy of the menu).
+
+### What the logs showed
+
+- The owner's `LE3MEVR.log` (13:35 and 13:49 sessions): `hud pieces: not on ME3 yet ...`, `omni-tool rail: touch from the
+  controller (no body)`, and every near reach `closest 4.6 cm` / `4.7 cm (a tap counts within 4.0 cm): no tap`. ME3's mod never
+  published `hud_pieces::Pieces` (the LE3 host didn't serve `setHudPieces`, `game/HudPieces` stood down by name), so the target
+  was `omni_rail::TargetPoint` at the controller's wrist point and the tip the controller's aim pose + 3.5 cm. The player aims
+  Shepard's drawn fingertip at the drawn arm; the two controllers' points then stop centimetres apart (the controllers touch).
+  ME1 and ME2 use the drawn arm (section 3) since 2026-11-05.
+- Halcyon's `ME3PassiveDxgiProbe.log`: every wrist screen in the owner's sessions (2026-11-19, 11-26) is
+  `[PRESENTATION] submit=CINEMATIC_MONO`; the fake headset's runs (11-17, 11-23) were `GAMEPLAY_STEREO`. me2_xr.cpp calls a frame
+  cinematic when the game camera's raw half-FOV is under 32 degrees, vetoed only in game modes 0..4; ME3's GUI mode is 9. The
+  owner's render size (0.85 of the eye, 2288x2448, near-square) gives the camera a 55.3-degree FOV (the mod's heartbeat `FOV 55.3`;
+  70.0 at the runner's default 3072x2216), so the GUI mode read as a cinematic and the flat panel showed the frame behind the wrist
+  screen and rail.
+- The rail beside a screen the game's own key opened is ME1's and ME2's design (section 2: it "also shows by itself beside any of
+  its screens the game's own keys or wheel opened"); checked on ME2 (Save 36, `mevr omni computer`: `shown beside the screen ...
+  slid out of the screen's right edge`). Only the flat frame behind it was wrong.
+
+### What changed (the steps, file by file)
+
+1. `src/game/HudPieces.cpp`: the LE3 early return is gone; ME3 runs the shared `Tick` (the gun's state from the aim ray, the arms
+   in `FillBody`: `LeftWrist`, `LeftElbow`, `RightIndexFinger1`, `RightIndexFinger2`, the same names on ME3's skeleton, bones 23,
+   22, 54, 55 on `HMM_ARM_CTHk_MDL`) and publishes it. ME3's own log lines say that no panel goes on the gun (`hud pieces: a pistol
+   is out: the omni-tool's wrist tap waits until it's holstered`); one line at start says the pieces stay on the HUD panel.
+   ME1's and ME2's object code is identical (`dumpbin /disasm` and `.rdata` of the LE1 and LE2 objects of `game/HudPieces.cpp` and
+   `plugin/ModLoader.cpp`, main against this lane: only the debug section's size differs).
+2. `src/plugin/ModLoader.cpp` `WithHudPieces`: serves `setHudPieces` on the LE3 host too (`kForTheWristTap`, a constexpr false
+   elsewhere). `caps.hudPieces` stays false on LE3, so `SequelOverlays` cuts and draws no piece; `MenusLe2` reads the arms into
+   `omni_rail::Frame::body` and `game_pointer::Frame::body`, and `pieces.gunVisible` into `rail.gunDrawn`, as on ME2.
+3. `src/halcyon/le3/me2_xr.cpp` (`[MEVR]`, after the `ConversationWorldOrComing` line): `if (MevrSeams::WorldUiOwnsGui(gm)) cine
+   = false;`, the rule d3d_capture.cpp's menu presentation already follows.
+4. `tools/make-wrist-recording.py`: `--menu T,T` (the left menu button, the game's Start, with replay `-Inputs`) and `--fov
+   L,R,U,D` (each eye's field, for replay `-Fovs`).
+
+### In the game (fake headset)
+
+Sessions `%LOCALAPPDATA%\MEVR\sessions\20261126-141600-041-LE3-omn1-me3`, `...-LE3-omn1-me3-owner-size`, `...-LE2-omn1-me2`;
+every restore `verification: 0 differences`, ME3's ASI folder and inis equal to a SHA-256 list taken before the first run.
+- ME3, Save 31: `hud pieces: the omni-tool tap's bones: LeftWrist 23, LeftElbow 22, RightIndexFinger1 54, RightIndexFinger2 55`,
+  `omni-tool rail: the tap's target is on Shepard's drawn forearm, the fingertip his`, `touch from Shepard's drawn fingertip`.
+  A `--probe` snapshot, then `--body` taps (`make-wrist-recording.py tap.mevrrec 40 6,24 0 wrist "" "" 0.06 --body probe.json`):
+  `the wrist tapped: open` (closest 3.7 cm), `closed` (3.8 cm), `open` again. The drawn target sat 7.6 cm from where the
+  controller's target would have been.
+- ME3 at the owner's size (`prep.ps1 -PreviewRenderSize 2288x2448 -Diagnostics`): the heartbeat's `FOV 55.3`; the menu button
+  replayed (`--menu 6`, the owner's Quest FOV `--fov -54,40,44,-55`, `-Inputs -Fovs`) opened the Mission Computer on the wrist:
+  `[CINETRACE] gm=9 ... cine=1 ... fov=55.3` and `CINEMATIC_MONO` for 34 ms, until the world UI owned the screen, then `cine=0`,
+  `SOURCE_WAIT`, `GAMEPLAY_STEREO` (78 ms later), held while the screen stood (snapshot `2026-11-26_14-28-16-419`: the Normandy in
+  stereo, the Mission Computer on the wrist, the target on the drawn forearm). Before the change the owner's logs stay
+  `CINEMATIC_MONO` for the screen's whole life.
+- ME2, Save 36 (the Normandy; Save 4 is a fight with the pistol drawn, `TryHolster` refused there, and the tap correctly refused
+  `a weapon is drawn`): the same taps opened and closed the rail on the drawn arm.
+
+### Not done, [verify]
+
+- The tap in a real hand (the replay's arm hangs from level controllers: its drawn fingertip lies 19-21 cm from the controller's
+  point, so the taps are aimed from a probe snapshot). A drawn-fingertip press on the rail's entries wasn't reached by script (the
+  rail rides the drawn display, which the synthetic arm moves); the entries open ME3's pages (`mevr omni journal`, `close`).
+- The first 34 ms of a screen the game opens itself (Start) are still flat: no reservation precedes it (the rail's requests reserve
+  the GUI mode, section 8). `game pointer: the flat screen is up` stays noted from that frame until the GUI mode ends.
+- ME3 stops animating every skeletal mesh while its window has no focus (`arm IK writeback: 0 UpdateSkelPose calls`): a replay run
+  must keep the game in front (ME1's `game/FocusPause` is LE1-only). In a headset session the game normally has focus.
+- On ME3 the engine's own `GetBoneLocation` of `RightIndexFinger2` differed 4.6 cm from SpaceBases in one snapshot (ME2: 0.01 mm);
+  the tap reads SpaceBases. Not investigated.

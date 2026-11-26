@@ -1009,6 +1009,16 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
       `mevr flinch game` / `mevr flinch refuse`; `mevr flinch status` counts; a log `hit reaction: ... got through anyway` is a
       missed path. ME1 is unmeasured.
 
+### ME3's wrist tap (lane OMN1, 2026-11-26; research/57 section 10)
+- [ ] On foot with the weapon holstered, raise the left wrist: the target (a small ring) sits on Shepard's drawn left forearm,
+      not at your controller. Tap it with Shepard's right index fingertip: the rail opens on the wrist; tap again: it closes.
+      The log's `omni-tool rail: the tap's target is on Shepard's drawn forearm, the fingertip his` and `a reach for the wrist
+      target (#n): closest x cm ... tapped`; a miss says how close it came and why. With a gun drawn the tap is refused (as ME2).
+- [ ] The controller's menu button (the Mission Computer), then Save or Load from it: the screen stands on the wrist with the
+      Normandy around you in stereo, no flat copy of the menu in front (Halcyon's log `[PRESENTATION] submit=GAMEPLAY_STEREO`
+      after at most a tenth of a second of `CINEMATIC_MONO`). The rail sliding out beside the screen is ME1's and ME2's design.
+- [ ] Touch the rail's entries with the drawn fingertip (Journal, Map): the page opens on the wrist.
+
 ### ME3's mounted guns (lane T35, 2026-11-25; research/le3-mounted-guns.md)
 - [ ] Drift (research/le3-mounted-guns.md section 16; none on the fake headset): at the Rannoch N7 tower gun hold both handles
       still for a minute, look around and lean, sweep the gun left and right a few times and come back to where you started, let
