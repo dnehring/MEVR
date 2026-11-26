@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "ue3/Types.hpp"
+
 #include <string>
+#include <vector>
 
 // Hair on simulated bone chains, every game (docs/trilogy-hair-plan.md section 4; research/trilogy-hair.md; the owner,
 // 2026-11-19: on by default, Miranda first, hands and our VRIK arms move it). Each tick: the visible people within
@@ -21,6 +24,8 @@ void Tick(double deltaSeconds);
 std::string Command(std::string const& args);
 std::string StatusJson();
 void LogStats();
+// Actors danced by game/DanceStage: a club's people wherever they are (the club size and jiggle, [Hair] club*).
+void SetDancers(std::vector<ue3::Object*> const& actors);
 void Shutdown();
 
 } // namespace mevr::game::hair
