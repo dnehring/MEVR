@@ -21,8 +21,19 @@ void Check(bool ok, int line) {
 }
 #define CHECK(x) Check((x), __LINE__)
 bool Protection() { ++protectionQueries; return protectedNow; }
+#if defined(MEVR_GAME_LE1)
+std::optional<settings::LiveShadows> liveShadows;
+std::optional<settings::LiveShadows> LiveShadowsNow() { return liveShadows; }
+#endif
 }
 namespace mevr::log { void Write(std::string_view, std::string_view) {} }
+#if defined(MEVR_GAME_LE1)
+// ReadLiveShadows' exe lookups: no exe in a test (unknown: the commands as before).
+namespace mevr::exe {
+Result const* Find(std::uint32_t) { return nullptr; }
+void* Resolve(std::uintptr_t) { return nullptr; }
+}
+#endif
 namespace mevr::engine { void const* World() { return nullptr; } }
 namespace mevr::game::head_tracking { std::optional<unsigned char> GameMode() { return std::nullopt; } }
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
@@ -117,6 +128,41 @@ int main() {
     write("[SystemSettings]\nAntiAliasing=True\n");  // menu saves identical values: nothing more than the shadows
     poll(0, true);
     CHECK(commands == shadowsAgain);
+    commands.clear();
+    // The game's live switches read first (2026-11-25: the 4 commands stalled 110-580 ms at every return): still off,
+    // nothing goes; one back on (the profile's ApplyGraphicsOptions), the 4 as before; unreadable, as before.
+    liveShadows = settings::LiveShadows{false, false};
+    settings::gLiveShadows = &LiveShadowsNow;
+    poll(7, true); poll(0, true);
+    CHECK(commands.empty() && !settings::gShadowsPending && !settings::gLeftGameplay);
+    poll(5, true); poll(0, true);
+    CHECK(commands.empty());
+    liveShadows = settings::LiveShadows{true, false};
+    poll(6, true); poll(0, true);
+    CHECK(commands == shadowsAgain);
+    commands.clear();
+    liveShadows = settings::LiveShadows{false, true};
+    poll(7, true); poll(0, true);
+    CHECK(commands == shadowsAgain);
+    commands.clear();
+    liveShadows.reset();
+    poll(7, true); poll(0, true);
+    CHECK(commands == shadowsAgain);
+    commands.clear();
+    // The player's own True in the file: live off isn't as wanted, so the keys go.
+    write("[SystemSettings]\nAntiAliasing=True\nDynamicShadows=True\n");
+    poll(0, true);
+    commands.clear();
+    liveShadows = settings::LiveShadows{false, false};
+    poll(7, true); poll(0, true);
+    CHECK(!commands.empty() && contains("scale set DynamicShadows True"));
+    commands.clear();
+    liveShadows = settings::LiveShadows{true, false};
+    poll(7, true); poll(0, true);
+    CHECK(commands.empty());
+    settings::gLiveShadows = nullptr;
+    write("[SystemSettings]\nAntiAliasing=True\n");
+    poll(0, true);
     commands.clear();
     write("[SystemSettings]\nAntiAliasing=True\nFoliageDrawRadiusMultiplier=0.75\n");
     poll(0, true);

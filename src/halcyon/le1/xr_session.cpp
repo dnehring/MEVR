@@ -2372,8 +2372,12 @@ void CopyGameFrameToEye(int eye, ID3D11Texture2D* backBuffer) noexcept
     CopyTextureToEye(eye, backBuffer);
 }
 
-bool CopyStereoPassCaptureToEyes(bool mevrEffects = false) noexcept   // [MEVR] research/86 9.12: hold the pair for an effect
+// [MEVR] research/30 "A flat screen's pair": set by CopyStereoPassCaptureToEyes when it refused the captured pair as no world pair.
+bool g_mevrFlatPairRefused = false;
+
+bool CopyStereoPassCaptureToEyes(bool mevrEffects = false, bool mevrRefuseFlatPair = false) noexcept   // [MEVR] research/86 9.12: hold the pair for an effect
 {
+    g_mevrFlatPairRefused = false;   // [MEVR]
     ID3D11Texture2D* left = nullptr;
     ID3D11Texture2D* right = nullptr;
     unsigned long long pairCount = 0;
@@ -2443,6 +2447,22 @@ bool CopyStereoPassCaptureToEyes(bool mevrEffects = false) noexcept   // [MEVR] 
         // (swap ignored). Upstream's pairs keep swap and the pass-bound convergence below.
         g_mevrPairRecordValid = MELEVR::RenderHook::GetMetricRecord(pairArm, &g_mevrPairRecord) ||
                                 MELEVR::RenderHook::GetLatestMetricRecord(&g_mevrPairRecord);
+        // [MEVR] research/30 "A flat screen's pair": with life-size stereo on, a pair planned in mode 0 was rendered while
+        // Stereo 2 wasn't rendering the world (the frame drawn for a flat screen, at its camera's lens). The first presents
+        // after a flat screen showed it as the world with upstream's divergent convergence: the previous scene, cross-eyed,
+        // for 1-3 frames at every flat -> VR switch (the owner, 2026-11-25). No world layer for it: the caller submits none.
+        if (mevrRefuseFlatPair && sfrCfg.sfr2Metric && g_mevrPairRecordValid && g_mevrPairRecord.mode == 0)
+        {
+            static unsigned long long s_flatPairsRefused = 0;
+            ++s_flatPairsRefused;
+            if (s_flatPairsRefused <= 4 || (s_flatPairsRefused % 100) == 0)
+                LogLine("[MEVR-STEREO] a flat screen's pair isn't shown as the world (rendered in mode 0, pair " +
+                        std::to_string(pairCount) + "; " + std::to_string(s_flatPairsRefused) + " refused this session)");
+            g_mevrFlatPairRefused = true;
+            left->Release();
+            right->Release();
+            return false;
+        }
         const bool mevrMetricPair = g_mevrPairRecordValid && g_mevrPairRecord.mode != 0;
         const int eyeForPass0 = mevrMetricPair ? g_mevrPairRecord.pass0Eye : (sfrCfg.sfr2SwapEyes ? 1 : 0);
         const int eyeForPass1 = 1 - eyeForPass0;
@@ -5159,12 +5179,18 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
                 submitted = true;
             }
             else if (sfr2Active && CopyStereoPassCaptureToEyes(!mevrCineScreen && !(vrCineActive && !cfg.cineHeadTracking) &&
-                                                               MevrSeams::EyeEffectsWanted()))   // [MEVR] research/86 9.12
+                                                               MevrSeams::EyeEffectsWanted(), headValid))   // [MEVR] research/86 9.12
             {
                 // Stereo 2 (SFR): pass0 -> left eye, pass1 -> right eye. Only in mode 4, so plain Mono
                 // can never pick up a stale captured pair.
                 submitted = true;
                 sfrPairSubmitted = true;   // [FREEZETAG] eyes hold the captured pair this present
+            }
+            else if (sfr2Active && g_mevrFlatPairRefused)
+            {
+                // [MEVR] research/30 "A flat screen's pair": the newest pair and the backbuffer are both the flat screen's
+                // frame. No world layer this present (black under the transition's dip) until the first pair for the world.
+                submitted = false;
             }
             else
             {
@@ -5879,7 +5905,7 @@ void RunFrame(IDXGISwapChain* gameSwapChain) noexcept
     }
 
     // [MEVR] life-size stereo: what this frame declares (the [MEVR-STEREO] submit line, the snapshot's "stereo").
-    if (sfr2Active && !forceFlatCine && headValid)
+    if (sfr2Active && !forceFlatCine && headValid && submitted)   // [MEVR] nothing submitted: nothing declared
     {
         float mevrPos[2][3], mevrQ[2][4], mevrFov[2][4];
         for (int e = 0; e < 2; ++e)

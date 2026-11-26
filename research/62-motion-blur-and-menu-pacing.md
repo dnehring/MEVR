@@ -212,3 +212,30 @@ function pointers before detours become callable.
 Related: [motion-blur gotcha](../docs/knowledge/gotchas/motion-blur-in-stereo.md),
 [settings precedence](../docs/knowledge/gotchas/system-settings-precedence.md),
 [performance experiments](35-performance-attempt-log.md), and [VDXR replay failures](61-vdxr-replay-rejections.md).
+
+## The shadows' return (2026-11-25)
+
+The owner reported CPU hiccups at "quite a lot of the transitions where it goes between different flat screens to 3d".
+In their session's `LE1MEVR.log`, every return to gameplay with the guard healthy logs `skipped menu-return reapply after
+mode N ... (the shadows alone again)` and then, in the same poll, `scale set DynamicShadows False, LightEnvironmentShadows
+False (...)`: the four commands between those two lines took 110-580 ms on the game thread (median about 160 ms; 17
+returns in 12 minutes, after modes 6, 7 and 8), shadows on or not.
+
+What turns them back on: `BioGamerProfile.ApplyGraphicsOptions` (`0x9FF380`) stores the profile's shadow option into
+both live switches, `GSystemSettings + 0x3EC` (DynamicShadows, `0x179614C`) and `+ 0x3F0` (LightEnvironmentShadows,
+`0x1796150`): two `mov [rip+X], eax` at `0x9FF473` and `0x9FF479`. The engine's settings table pairs those names with
+`this + 0x3EC` / `+ 0x3F0` beside MotionBlur's `+ 0x34` (the code at `0x8B8153`/`0x8B8169`), the same base as MotionBlur's
+known `0x1795D94`. Both are in `engine/Addresses.hpp` (Kind::Data, patterns from `tools/rva-patterns.py`).
+
+`game/SystemSettings` now reads the two UBOOLs (guarded, only when the exe gate found them at their RVAs) before sending
+the shadow keys after a return: as wanted (off, or the file's own values), nothing goes (log `back to gameplay after mode
+N: the shadows are still as wanted ...`, the first and every 10th); one on, the four commands as before (log `the game
+turned shadows back on`); unreadable or a sequel, as before. New level, settle, edits and the guard's fallback are
+unchanged. Tests: `tests/SystemSettingsTests.cpp`. [verify] in the game: which returns find them on (the log), and that
+no cinematic leaves shadows on in one eye with the switches reading off (the render thread's copy follows the game
+thread's switch through the settings propagation, research/62 above, but that is read from the code, not measured).
+
+The other stalls at those transitions are the game's own: the galaxy map's level streaming in at its opening (2.3 s with
+no log line from either thread, ending in `convo flow: scan (the streaming levels changed)`), out at its closing (1.1 s),
+and the arrival's levels after a docking cutscene (2.0 s). Nothing of ours runs in them; covering them is a frame loop of
+our own that keeps submitting while the game thread stalls (not built).

@@ -7,6 +7,12 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **No more cross-eyed flash after flat screens (Mass Effect 1).** Coming back to the world from a flat screen (the galaxy
+  map's travel movie, a menu, a flat cutscene), the first frames showed the screen's last picture as a 3D world with the
+  eyes pushed apart. Those frames are now black, under the usual fade.
+- **Shorter hitches after menus, maps and cutscenes (Mass Effect 1).** Returning to gameplay no longer re-sends the shadow
+  settings when the game hasn't turned shadows back on; each of those cost the game a tenth to half a second.
+
 ## 0.4.1 (2026-11-25)
 
 - **Barrier by gesture no longer gets in the way of your other biotics (all three games).** Barrier now comes only from the

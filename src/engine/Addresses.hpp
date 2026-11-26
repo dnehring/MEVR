@@ -102,6 +102,13 @@ inline constexpr std::uint32_t kAppFree = 0xF22F0;
 // UObject::GNatives (engine/NativesDump, the skeleton's GetBoneNames report; research/14, 34).
 inline constexpr std::uint32_t kGNatives = 0x16DD3C0;
 
+// GSystemSettings' live shadow switches (0x1795D60 + 0x3EC / + 0x3F0, UBOOLs): the settings table pairs DynamicShadows and
+// LightEnvironmentShadows with them (beside MotionBlur's +0x34), and BioGamerProfile.ApplyGraphicsOptions (0x9FF380) writes
+// the profile's shadow option into both. game/SystemSettings reads them before sending the shadow keys again after a
+// return to gameplay (research/62 "The shadows' return").
+inline constexpr std::uint32_t kDynamicShadowsSetting = 0x179614C;
+inline constexpr std::uint32_t kLightEnvironmentShadowsSetting = 0x1796150;
+
 // Blur/no-blur combined post-process variants. Local native-layout comparison: research/62.
 inline constexpr std::uint32_t kMotionBlurProxyRender = 0x279360;
 inline constexpr std::uint32_t kNoBlurProxyRender = 0x27A100;
@@ -189,6 +196,11 @@ inline constexpr Entry kTable[] = {
         "48 8B 0D ?? ?? ?? ?? 48 8B 01 44 8B C3 48 8B D7 48 8B 5C 24 30 48 83 C4 20 5F 48 FF 60 20",
         0, 0, "mod (engine strings)"},
     {"GNatives", kGNatives, Kind::Data, "74 13 0F B7 C0 48 8D 0D ?? ?? ?? ?? 48 8B 04 C1", 8, 0x102E31, "mod (diagnostics)"},
+    // ApplyGraphicsOptions' two stores of the profile's shadow option.
+    {"GSystemSettings.DynamicShadows", kDynamicShadowsSetting, Kind::Data,
+        "?? ?? 00 00 00 00 89 05 ?? ?? ?? ?? 89 05 ?? ?? ?? ?? F3 0F 11 05 ?? ??", 8, 0x9FF46D, "mod (system settings)"},
+    {"GSystemSettings.LightEnvironmentShadows", kLightEnvironmentShadowsSetting, Kind::Data,
+        "89 05 ?? ?? ?? ?? 89 05 ?? ?? ?? ?? F3 0F 11 05 ?? ?? ?? ?? 66 0F 6E 83", 8, 0x9FF473, "mod (system settings)"},
     // plugin/RenderLevers (research/22, 32, 35): its constants, mirrored.
     {"FSceneRenderer::Render", 0x76EE20, Kind::Function,
         "48 8B C4 55 41 56 41 57 48 8D 68 A1 48 81 EC C0 00 00 00 48 C7 45 17 FE FF FF FF 48 89 58 10 48", 0, 0, "render levers"},

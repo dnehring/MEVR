@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "game/SystemSettings.hpp"
 
+#include "core/Exe.hpp"
 #include "core/Log.hpp"
+#include "engine/Addresses.hpp"
 #include "engine/Engine.hpp"
 #include "engine/GameAdapter.hpp"
 #include "engine/SettingsFile.hpp"
@@ -61,6 +63,18 @@ int gLeftMode = -1;  // the last mode outside gameplay, for the log
 // morning on ME2) keeps the blur off natively, so the menu-return reapply was skipped whole, and with it the shadows a
 // cinematic had turned back on. Only the shadow keys go again (4 commands, not every boolean's ~153 ms: research/67).
 bool gShadowsPending = false;
+// The shadows' return (2026-11-25, the owner: CPU hiccups at the transitions between flat screens and the world): those 4
+// commands stalled the game thread 110-580 ms at every return to gameplay (17 returns in 12 minutes of the owner's session),
+// shadows on or not. ME1's live switches (engine/Addresses.hpp kDynamicShadowsSetting, kLightEnvironmentShadowsSetting: what
+// BioGamerProfile.ApplyGraphicsOptions writes the profile's shadow option into) are read first, and the keys go only if one
+// is on. Unknown (a sequel, an address the exe gate didn't find, an unreadable page): the commands as before.
+struct LiveShadows {
+    bool dynamic = false;
+    bool character = false;
+};
+std::optional<LiveShadows> ReadLiveShadows();
+std::optional<LiveShadows> (*gLiveShadows)() = &ReadLiveShadows;  // the tests put theirs here
+int gShadowsSkipped = 0;   // returns whose shadows were still off (logged at the first and every 10th)
 bool gGuardPolicyKnown = false;
 bool gMotionBlurProtected = false;
 bool gGuardFallbackPending = false;
@@ -79,6 +93,34 @@ bool ReplayByFile(fs::path const& path) {
     vr::settings_file::String(L"Performance", L"sharePass", L"", text, 32, path.wstring().c_str());
     int const sharePass = text[0] == L'\0' ? 5 : _wtoi(text);   // empty is the default (RenderLevers' rule), not 0
     return sharePass == 2 || sharePass == 3 || sharePass == 5;
+}
+
+#if defined(MEVR_GAME_LE1)
+bool ReadUbool(void const* address, bool* out) {
+    __try {
+        *out = *static_cast<std::uint32_t const volatile*>(address) != 0;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+#endif
+
+std::optional<LiveShadows> ReadLiveShadows() {
+#if defined(MEVR_GAME_LE1)
+    std::uint32_t const rvas[2] = {engine::addresses::kDynamicShadowsSetting, engine::addresses::kLightEnvironmentShadowsSetting};
+    bool values[2] = {};
+    for (int i = 0; i < 2; ++i) {
+        exe::Result const* const checked = exe::Find(rvas[i]);
+        void const* const address = checked != nullptr && exe::AtItsRva(checked->status) ? exe::Resolve(rvas[i]) : nullptr;
+        if (address == nullptr || !ReadUbool(address, &values[i])) {
+            return std::nullopt;
+        }
+    }
+    return LiveShadows{values[0], values[1]};
+#else
+    return std::nullopt;
+#endif
 }
 
 fs::path FilePath() {
@@ -307,6 +349,33 @@ void Poll(float elapsed, std::optional<unsigned char> mode, bool motionBlurProte
     };
     if (gApplied && same() && !newLevel && !settleDue && !backToGameplay && !gGuardFallbackPending) {
         if (shadowsNow) {
+            // The game's live switches already as wanted: nothing to send (the 4 commands cost 110-580 ms, above).
+            if (std::optional<LiveShadows> const live = gLiveShadows != nullptr ? gLiveShadows() : std::nullopt) {
+                bool asWanted = true;
+                for (Setting const& s : wanted) {
+                    bool const wantOn = SameKey(s.value, "True");
+                    if (SameKey(s.key, "DynamicShadows")) {
+                        asWanted = asWanted && live->dynamic == wantOn;
+                    } else if (SameKey(s.key, "LightEnvironmentShadows")) {
+                        asWanted = asWanted && live->character == wantOn;
+                    }
+                }
+                if (asWanted) {
+                    gShadowsPending = false;
+                    if (++gShadowsSkipped == 1 || gShadowsSkipped % 10 == 0) {
+                        log::Info("system settings: back to gameplay after mode {}: the shadows are still as wanted (the game's "
+                                  "own switches: dynamic {}, character {}), nothing sent ({} such returns)", gLeftMode,
+                                  live->dynamic ? "on" : "off", live->character ? "on" : "off", gShadowsSkipped);
+                    }
+                    gStamp = stamp;
+                    gHaveStamp = !ec;
+                    gReplayKnown = true;
+                    gSecondEyeIsReplay = secondEyeIsReplay;
+                    return;
+                }
+                log::Info("system settings: back to gameplay after mode {}: the game turned shadows back on (dynamic {}, "
+                          "character {})", gLeftMode, live->dynamic ? "on" : "off", live->character ? "on" : "off");
+            }
             // Only the shadow keys, as the full apply would send them (through the opposite, the wanted value last).
             std::string text;
             for (Setting const& s : wanted) {

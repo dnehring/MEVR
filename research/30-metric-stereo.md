@@ -477,3 +477,26 @@ The full account and implementation guide is [research/le3-flares-and-window.md]
 - **Decided (2026-11-17, lane DEF2):** ME3's defaults are mode 2 (`MetricEyeFrustum = 1`) with `flareWindow = 1` at
   3072x2216; `windowEyes` waits for a HUD check. Seen on Save 31 with the PS VR2's eyes: research/le3-flares-and-window.md
   section 5.
+
+## 10. A flat screen's pair (2026-11-25)
+
+**Symptom** (the owner, ME1 in the headset): "transitions from the map into the other screens ... for a brief moment we
+view our previous scene as if it's a 3d scene but it makes us go cross-eyed". The session's Halcyon log
+(`MELEVR_Log.txt`) shows it at every switch from a flat presentation back to the world or the 3D screen: `[VRSTATE] gm 9
+alive movie -> VR` (after the galaxy map's travel movie), `gm 7 alive -> FLAT panel` then `-> VR` (a menu opening), the
+3D screen's first frame after a flat cutscene. Each is followed by `[MEVR-STEREO] submit (pair rendered in mode 0)` with
+the flat camera's lens (fov +-32, +-27.6, +-17.5 degrees), then mode 1 or 2 within 15-105 ms: 13 such switches in 12
+minutes of play.
+
+**Cause:** the plan for a game frame is made at the Present before it, so the first Present that decides VR again submits
+the pair the game rendered while Stereo 2 wasn't rendering the world (plan mode 0: `!in.sfr2Active`). Its record says
+mode 0, so `CopyStereoPassCaptureToEyes` routed it as upstream's pair, with upstream's pass-bound convergence shift
+(`sfr2Convergence`, divergent: section 1), at the flat camera's place and lens: the previous scene, as the world, crossed.
+
+**Fix** (`[MEVR]` in `src/halcyon/le1/xr_session.cpp`): with `sfr2Metric` on and a located head, a captured pair whose
+record is mode 0 is refused (`g_mevrFlatPairRefused`; log `[MEVR-STEREO] a flat screen's pair isn't shown as the world`,
+the first 4 and every 100th), and that present submits no world layer and no live-mono fallback (the backbuffer is the
+same flat frame): black for those 1-3 frames, under the transition's dip from black where one runs. The declared-pose
+log (`NoteStereoSubmit`) now reports only submitted frames. `[Debug] upstreamStereo` isn't LE1's, and a pair rendered
+without a head pose is still shown when no head pose is located at submit. [verify] in the headset: the galaxy map's
+travel and return, a menu opening, a flat cutscene's end.
