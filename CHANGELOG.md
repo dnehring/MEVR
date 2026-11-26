@@ -7,6 +7,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **The gun toss is gone (all three games).** Letting go of your gun away from a holster no longer throws it or flips it:
+  it goes back to its holster as it did before 0.4.1, however fast your hand moves. `[GunToss]` in the settings file does
+  nothing now.
 - **No more cross-eyed flash after flat screens (Mass Effect 1).** Coming back to the world from a flat screen (the galaxy
   map's travel movie, a menu, a flat cutscene), the first frames showed the screen's last picture as a 3D world with the
   eyes pushed apart. Those frames are now black, under the usual fade.

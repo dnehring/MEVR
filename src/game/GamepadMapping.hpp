@@ -411,9 +411,6 @@ struct Options {
     // Squad placement's B is held (game/SquadPlace): the right stick steps its selector, so the game sees it centred (no turn,
     // no camera). Set only on foot.
     bool squadPlace = false;
-    // The gun hand's trigger reaches the game as RT (false: the gun is out of the hand, tossed or lying, game/GunToss: nothing
-    // fires while it flies). Travels across the boundary inverted (kFlagNoRightTrigger), so an older mod keeps it.
-    bool rightTrigger = true;
     SupportInput support;
 };
 
@@ -447,7 +444,6 @@ inline constexpr std::uint32_t kFlagModPowerHold = 1u << 25;     // Options::mod
 inline constexpr std::uint32_t kFlagSquadPlace = 1u << 26;       // Options::squadPlace (a v32 host of 2026-11-05 or later)
 inline constexpr std::uint32_t kFlagHandPowerWheel = 1u << 27;   // Options::handPowerWheel (2026-11-07)
 inline constexpr std::uint32_t kFlagModCrouchClick = 1u << 28;   // Options::modCrouchClick (2026-11-18)
-inline constexpr std::uint32_t kFlagNoRightTrigger = 1u << 29;   // !Options::rightTrigger (2026-11-25, the gun as a prop)
 std::uint32_t ToFlags(Options const& options);
 Options FromFlags(float distance, float acquire, float release, std::uint32_t flags);
 

@@ -73,7 +73,6 @@
 #include "game/AnimDriver.hpp"
 #include "game/Hair.hpp"
 #include "game/GunHand.hpp"
-#include "game/GunToss.hpp"
 #include "game/HandContact.hpp"
 #include "game/HandAim.hpp"
 #include "game/HandTargets.hpp"
@@ -1540,7 +1539,6 @@ void PublishStatus() {
 #endif
         full += ", \"handContact\": " + game::hand_contact::StatusJson();
         full += ", \"gunHand\": " + game::gun_hand::StatusJson();
-        full += ", \"gunToss\": " + game::gun_toss::StatusJson();
         full += ", \"bodyBase\": " + game::body_base::StatusJson();
         full += ", \"hair\": " + game::hair::StatusJson();
         full += ", \"animDriver\": " + game::anim_driver::StatusJson();
@@ -1700,7 +1698,6 @@ void Heartbeat() {
         game::gun_kick::LogStats();
         game::hand_contact::LogStats();
         game::gun_hand::LogStats();
-        game::gun_toss::LogStats();
         game::hair::LogStats();
         game::combat_stance::LogStats();
         game::pose_covers::LogStats();
@@ -2032,8 +2029,6 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         game::holsters::Tick(deltaSeconds, holsterLink);
         // The hands that touch someone buzz (research/73): the writer's last contact, after arm IK's tick.
         game::hand_contact::Tick(deltaSeconds, {holsterLink.haptic, holsterLink.hapticHz, holsterLink.hapticContinuous});
-        // The tossed gun's catches and bounces in the hands; a toss whose first person went away ends (research/89 section 9).
-        game::gun_toss::Tick(deltaSeconds, {holsterLink.hapticHz});
         // Hair that moves (docs/trilogy-hair-plan.md): the people near and their hair, for the pose hook's hair stage.
         if (game::hair::Wanted()) {
             EnsureBonePoseHook();
@@ -2404,7 +2399,6 @@ MEVR_MOD_API void MevrModShutdown() {
     game::gun_kick::Shutdown();
     game::hand_contact::Shutdown();
     game::gun_hand::Shutdown({GunHandPublisher(gHost)});
-    game::gun_toss::Shutdown();
     game::anim_driver::Shutdown();
     game::hair::Shutdown();
     if (gHost != nullptr && MEVR_HOST_HAS(setVignette) && gHost->setVignette != nullptr) {

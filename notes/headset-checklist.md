@@ -748,12 +748,6 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   squad's wheel, A opens the power wheel at the right hand, grenades and the radio on the right; the sticks unchanged; the
   buzz in the hand that holds the gun. Does the left hand's hold look right (fingers round the grip, not inside the gun)? Are
   the mirrored buttons the right mirror, or should some stay put?
-- [ ] 2026-11-25 the gun as a prop (research/89 section 9; **on by default** since the same day, `[GunToss] on = 0` off, every game): toss
-  a pistol up and catch it with the same hand; flick it into a flip and catch it; toss it across to the other hand (it is the
-  gun hand then); drop it and pick it up from the floor (crouch for it); leave it lying 4 s (back to its holster). Do the
-  thresholds feel right (1.6 m/s, 540 degrees a second: no toss when you only meant to holster; a real toss never ignored)? Is
-  the 10 cm catch forgiving enough, or too sticky? Does the flight look and feel like a gun (weight, spin, bounce)? It ships on
-  already: a let-go meant as a holster that tosses is the first thing to report.
 - [ ] 2026-11-18 the eyes inside the body (research/29 "The eyes inside the body"; `[Hands] crouchBody = 1`, on by default,
   read live): squat a little (10-30 cm, not deep enough for the game's crouch), bend at the waist to look at the floor, and
   look straight down at your chest, standing and squatting. You should see Shepard's chest and legs below you with his

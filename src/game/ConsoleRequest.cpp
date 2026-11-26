@@ -44,7 +44,6 @@
 #include "game/AnimDriver.hpp"
 #include "game/Hair.hpp"
 #include "game/GunHand.hpp"
-#include "game/GunToss.hpp"
 #include "game/HandContact.hpp"
 #include "game/CombatStance.hpp"
 #include "game/Holsters.hpp"
@@ -1651,11 +1650,6 @@ std::optional<std::string> RunOurs(ue3::Object* pc, std::string const& line) {
         std::getline(words, rest);
         return gun_hand::Command(rest);  // `mevr gunhand [status|left|right|auto]` (research/89, the gun in either hand)
     }
-    if (verb == "guntoss") {
-        std::string rest;
-        std::getline(words, rest);
-        return gun_toss::Command(rest);  // `mevr guntoss [status|on|off|auto|throw|drop]` (research/89 section 9, the gun as a prop)
-    }
     if (verb == "anim") {
         std::string rest;
         std::getline(words, rest);
@@ -2258,11 +2252,6 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
         std::getline(words, rest);
         return gun_hand::Command(rest);  // `mevr gunhand [status|left|right|auto]` (research/89, the gun in either hand)
     }
-    if (verb == "guntoss") {
-        std::string rest;
-        std::getline(words, rest);
-        return gun_toss::Command(rest);  // `mevr guntoss [status|on|off|auto|throw|drop]` (research/89 section 9, the gun as a prop)
-    }
     if (verb == "anim") {
         std::string rest;
         std::getline(words, rest);
@@ -2433,11 +2422,6 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
         std::string rest;
         std::getline(words, rest);
         return gun_hand::Command(rest);  // `mevr gunhand [status|left|right|auto]` (research/89, the gun in either hand)
-    }
-    if (verb == "guntoss") {
-        std::string rest;
-        std::getline(words, rest);
-        return gun_toss::Command(rest);  // `mevr guntoss [status|on|off|auto|throw|drop]` (research/89 section 9, the gun as a prop)
     }
     if (verb == "anim") {
         std::string rest;

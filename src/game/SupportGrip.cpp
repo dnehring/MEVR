@@ -10,7 +10,6 @@
 #include "game/CockpitPanel.hpp"
 #include "game/CockpitProbe.hpp"
 #include "game/Comfort.hpp"
-#include "game/GunToss.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/Holsters.hpp"
 #include "game/MakoControls.hpp"
@@ -300,7 +299,6 @@ void Tick(double deltaSeconds, bool requested) {
     squad_place::AdjustPad(options);  // the right stick is squad placement's selector while B is held
     mako_controls::AdjustPad(options);  // the Mako's lever and stick (research/46): a squeeze there is theirs, and their buttons
     cockpit_panel::AdjustPad(options);  // the cockpit's extraction handle (research/48 section 27): a squeeze there is the handle's
-    gun_toss::AdjustPad(options);  // the gun out of the hand (tossed): its hand's trigger kept from the game
     options.cockpitLook = cockpit_probe::Riding();  // the head looks round the cockpit in the Mako (research/47)
     options.physicalCrouch = posture::PhysicallyCrouched();  // the host's crouch camera keeps the real head's height
 #if !defined(MEVR_GAME_LE1)

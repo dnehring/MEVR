@@ -10,7 +10,6 @@
 #include "engine/GameAdapter.hpp"
 #include "game/ArmIk.hpp"
 #include "game/BodyCalibration.hpp"
-#include "game/GunToss.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/HeadTracking.hpp"
 #include "game/Le2Squad.hpp"
@@ -287,7 +286,6 @@ float gContactAmplitude = 0.0f;
 float gContactPeak = 0.0f;
 bool gToldReturnWaits = false;  // this return already said it waits for the trigger
 bool gToldReturnWaitsSwitch = false;  // ...or for the weapon switch
-bool gToldTossWait = false;  // the holsters wait for a tossed gun (game/GunToss)
 bool gReturnAtSlot = false;     // the return in progress was let go at the gun's own slot (no grace)
 // The eye height that scales the slots: the standing height from the floor, or the setting.
 slots::StandingHeight gStanding;
@@ -1672,23 +1670,6 @@ void Tick(double deltaSeconds, Link const& link) {
     input.releaseGrace = settings.releaseGrace;
     input.deltaSeconds = deltaSeconds;
     input.gripKept = gOwnGrip && link.rightGrip && (*link.rightGrip & 1u) != 0;
-    // The gun tossed (game/GunToss: flying, lying, or caught by the other hand until the host swaps the hands): the holsters
-    // wait, the machine as it was at the toss (the grip held). Caught, they go on with the grip held; left lying, with the grip
-    // open, so the let-go's return puts it away.
-    if (gun_toss::HoldsForHolsters()) {
-        if (!gToldTossWait) {
-            gToldTossWait = true;
-            log::Info("holsters: the gun is out of the hand (tossed): the holsters wait");
-        }
-        gNear = false;
-        Contact(link, {});
-        FollowPending(deltaSeconds);
-        return;
-    }
-    if (gToldTossWait) {
-        gToldTossWait = false;
-        log::Info("holsters: the gun is back with the holsters (the right grip {})", gOwnGrip ? "holds it" : "open: it goes back");
-    }
     slots::Step const step = gMachine.Update(input);
     gNear = step.nearby;
     if (!keptLost) {

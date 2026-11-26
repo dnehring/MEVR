@@ -154,4 +154,5 @@ the gun stops at people and walls, the free hand stops at the gun, and the shots
   `core/ik/Throwing`'s history and the controller's turn, gravity, traces for bounces and rest), `Prop01` written to the flying
   gun (the gun is culled by its own padded box, game/ArmIk), an assisted catch by either grip within about 10 cm, the game's
   weapon left drawn (nothing fires while it flies; switches and holsters bring it back; a cinematic or a level change puts it in
-  its holster); a dropped gun lies where it fell and goes back to its holster after a few seconds or 2 m away.
+  its holster); a dropped gun lies where it fell and goes back to its holster after a few seconds or 2 m away. Built 2026-11-25 and removed
+  2026-11-26 on the owner's word (research/89 section 9).

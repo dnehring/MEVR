@@ -312,7 +312,6 @@ void const* gGripCacheWorld = nullptr;
 
 bool gHeld = false;
 int gHeldBone = -1;
-bool gOutOfHand = false;  // game/GunToss: the gun's bones aren't on the hand (SetOutOfHand)
 std::optional<Grip> gGrip;
 std::optional<Grip> gLastMeasure;
 std::optional<Frame> gLastHand;
@@ -770,7 +769,7 @@ struct Reading {
 };
 
 std::optional<Reading> ReadHeld() {
-    if (!gResolved || !gResolved->verified || !gHeld || gOutOfHand) {
+    if (!gResolved || !gResolved->verified || !gHeld) {
         return std::nullopt;
     }
     std::string why;
@@ -915,13 +914,6 @@ void Tick(bool wanted) {
         SetStatus(std::format("{}: no pose", gResolved->name));
         return;
     }
-    if (gOutOfHand) {
-        // Tossed (game/GunToss): its bones are where it flies or lies, not on the hand. The grip stays as measured.
-        ResetGripMeasurement();
-        gFollow.lastExpected.reset();
-        SetStatus(std::format("{}: out of the hand (tossed), grip {}", gResolved->name, gGrip ? "kept" : "not measured"));
-        return;
-    }
     Muzzle const muzzle = ToMuzzle(*frame, engine::skeleton::LocalToWorld(live->mesh), gResolved->axis);
     MeasureGrip(*live, *body, muzzle);
     CheckFollow(*live, *body, *attachment, *frame);
@@ -976,18 +968,6 @@ std::optional<Grip> RightHandGrip() {
     return gGrip;
 #else
     return std::nullopt;
-#endif
-}
-
-void SetOutOfHand(bool out) {
-#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
-    if (out != gOutOfHand) {
-        log::Info("weapon: the gun is {} (game/GunToss): its readings {}", out ? "out of the hand" : "back in the hand",
-            out ? "pause, the grip kept" : "resume");
-    }
-    gOutOfHand = out;
-#else
-    (void)out;
 #endif
 }
 

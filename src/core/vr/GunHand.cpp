@@ -21,14 +21,6 @@ void Machine::Reset() {
     *this = Machine{};
 }
 
-void Machine::Take(bool left) {
-    left_ = left;
-    drawWait_ = -1.0;
-    candidate_ = -1;
-    away_ = 0.0;
-    gunWasDown_ = true;  // the catching grip is down: no let-go to see in the next sample
-}
-
 Step Machine::Update(Input const& in, Settings const& settings) {
     Step step;
     double const dt = std::isfinite(in.deltaSeconds) ? std::clamp(in.deltaSeconds, 0.0, 0.25) : 0.0;

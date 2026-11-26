@@ -57,8 +57,6 @@ public:
     Step Update(Input const& in, Settings const& settings);
     bool GunInLeft() const { return left_; }
     bool DrawWaiting() const { return drawWait_ >= 0.0; }
-    // The gun was caught by a hand (core/ik/GunToss): that physical hand is the gun hand now; no draw waits.
-    void Take(bool left);
     void Reset();
 
 private:
