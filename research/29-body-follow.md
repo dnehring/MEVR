@@ -764,5 +764,23 @@ before the crossing. Test `tests/Main.cpp` (the body-turn test's case 1b): a vie
 over a still pawn: with the last turn, at most 5 degrees of body turn a tick and the twist never changing sign; without it, a
 jump of more than 50 degrees and the twist flipping (the broken run).
 
-[verify] in the game: ME1 holstered and ME3 standing, the right stick held for more than a circle with a hands trace (`mevr armik trace`), the
-`seen` error and the torso's body turn per tick through the crossing; and in the headset (notes/headset-checklist.md section 2).
+**Seen in ME1 on the fake headset** (2026-11-26, session `%LOCALAPPDATA%\MEVR\sessions6-11-26_16-24-29-halfturn`, the career's
+quicksave, the weapon holstered with `mevr omni holster`; `tools/le2-halcyon-run/hands.ps1 -Game LE1 -Modes base,nohalf -Phases spin`:
+standing, the right stick at 0.8 for 12 s each way; the hands trace's new `bodyTurn`, `twist`, `wantedTurn` columns): ME1's standing
+pawn did not turn, and the wanted turn swept -180..180 degrees both ways (about 3,900 ticks a phase).
+
+| rule | body turn's biggest step a tick | twist sign changes | drawn wrist's step past the controller's |
+|---|---|---|---|
+| the fix (`halfturn on`) | 0.9 degrees | 0 | 0.4 cm |
+| the old rule (`halfturn off`, the broken run) | 60.3 degrees (149.8 -> -149.9 and back) | 2 (+30 -> -30, one per crossing) | 0.5 cm |
+
+The wrists stayed on the controllers in both (arm IK solves after the torso) and so did the collars (the shoulders land on the
+view on either side: 0.6 cm at most in component space); what jumped is everything between: the hips and legs 60 degrees and the
+spine's twist from one side to the other, which turns the chest under the shoulders and with it the upper arms' and elbows'
+directions (not traced). [verify] in the headset (notes/headset-checklist.md section 2): that this was what the owner saw as the
+hands "resetting"; ME3 by the same run (`-Game LE3`) when a stretch is open.
+
+**Why it was missed:** the body-turn tests posed single angles (90, 180 less half a degree, -135) and never a sequence across the
+crossing, and the rule had no state to test; research/84's measurements judged the wrists (which stay on the controllers) in moving
+ticks, its `turn` phase turned standing for 3 s only, and its runs on the sequels had a weapon drawn or a short turn. The spin phase
+and the torso columns now cover it.
