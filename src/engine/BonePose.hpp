@@ -625,6 +625,10 @@ std::optional<Hands> AnimatedHands();
 // The torso's last result (Request::torso enabled), within half a second (component space): what the
 // body turn, the slide and the spine did (research/29).
 std::optional<ik::TorsoResult> LatestTorso();
+// The body's turn past half a circle goes on the way it went (TorsoGoal::lastBodyTurnDegrees, research/29 "The turn past half
+// a circle"); off: the short side, as before 2026-11-26 (the broken run, `mevr armik halfturn off`).
+void SetHalfTurnMemory(bool on);
+bool HalfTurnMemory();
 
 // The seated legs' last write (Leg::seated, research/76 section 12), within half a second (component space, unscaled like the
 // pose): each leg's shape, hip and ankle goal, and the floor they reached for.

@@ -13,9 +13,12 @@
 #   strafe  right 3 s, left 3 s (stick 0.6)
 #   still   the walk with the hands held still (is it the walk or the hands?)
 #   turn    the right stick's turn 3 s standing, then walking forward while turning 4 s
+#   spin    standing, the right stick held 12 s one way, then 12 s the other (past half a circle from the pawn's facing: research/29
+#           "The turn past half a circle"; the trace's bodyTurn and twist columns show the body's turn tick by tick)
 # Modes: base (`mevr body base on`) and nobase (`off`): the base pose under the arms or the animation's (research/76 section 9);
 # nonext: the base on and the goals left in the goals' frame (`mevr armik next off`, the broken run of research/84's fix); the
-# other modes set `next on`.
+# other modes set `next on`. nohalf: the body's turn past half a circle on the short side (`mevr armik halfturn off`, the broken run of
+# research/29's fix); the other modes set `halfturn on`.
 # -Perf: a frame-timing capture (tools/perf-probe.ps1) through one walk of the first mode.
 param(
     [string]$Holder = '',
@@ -132,6 +135,7 @@ $first = $true
 foreach ($mode in $Modes) {
     Note (Ask $(if ($mode -eq 'nobase') { 'mevr body base off' } else { 'mevr body base on' }))
     Note (Ask $(if ($mode -eq 'nonext') { 'mevr armik next off' } else { 'mevr armik next on' }))
+    Note (Ask $(if ($mode -eq 'nohalf') { 'mevr armik halfturn off' } else { 'mevr armik halfturn on' }))
     Start-Sleep -Seconds 3
     if ($Phases -contains 'stand') { Phase $mode 'stand' 'stand:6' @('--sweep', $sweep) }
     if ($Phases -contains 'walk') { Phase $mode 'walk' 'stand:1,forward:4,stand:1,back:4,stand:1' @('--sweep', $sweep, '--stick', '0.5') -WithPerf:($Perf -and $first) }
@@ -139,10 +143,12 @@ foreach ($mode in $Modes) {
     if ($Phases -contains 'strafe') { Phase $mode 'strafe' 'stand:1,strafe right:3,stand:1,strafe left:3,stand:1' @('--sweep', $sweep, '--stick', '0.6') }
     if ($Phases -contains 'still') { Phase $mode 'still' 'stand:1,forward:4,stand:1,back:4,stand:1' @('--stick', '0.5') }
     if ($Phases -contains 'turn') { Phase $mode 'turn' 'stand:1,turn@0.6:3,stand:1,forward+turn@0.5:4,stand:1' @('--sweep', $sweep, '--stick', '0.5') }
+    if ($Phases -contains 'spin') { Phase $mode 'spin' 'stand:1,turn@0.8:12,stand:1,turn@-0.8:12,stand:1' @('--stick', '0.5') }
     $first = $false
 }
 Note (Ask 'mevr body base auto')
 Note (Ask 'mevr armik next on')
+Note (Ask 'mevr armik halfturn on')
 Note (Ask 'mevr armik step')
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $W 'tools\replay.ps1') -Stop | Out-Null
 $mine = @(ReadLog | Select-Object -Skip $from)

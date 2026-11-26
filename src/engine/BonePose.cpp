@@ -114,6 +114,7 @@ TorsoSample gTorso;
 Mesh const* gLatestTorsoMesh = nullptr;
 ik::TorsoResult gLatestTorso;
 ULONGLONG gLatestTorsoTimeMs = 0;
+std::atomic<bool> gHalfTurnMemory{true};
 // The seated legs' last write for LatestSeatedLegs.
 Mesh const* gSeatedLegsMesh = nullptr;
 SeatedLegs gSeatedLegs;
@@ -921,7 +922,8 @@ void Write(Mesh* self, float deltaTime) {
             // The body's last turn on this mesh (TorsoGoal::lastBodyTurnDegrees): a view past 180 degrees from the animated
             // shoulders keeps turning the body the way it went, not flipping it to the other side.
             AcquireSRWLockShared(&gSampleLock);
-            if (gLatestTorsoMesh == self && GetTickCount64() - gLatestTorsoTimeMs <= kMaxRequestAgeMs) {
+            if (gHalfTurnMemory.load(std::memory_order_relaxed) && gLatestTorsoMesh == self &&
+                GetTickCount64() - gLatestTorsoTimeMs <= kMaxRequestAgeMs) {
                 goal.lastBodyTurnDegrees = gLatestTorso.bodyTurnDegrees;
             }
             ReleaseSRWLockShared(&gSampleLock);
@@ -2533,6 +2535,14 @@ std::optional<SeatedLegs> LatestSeatedLegs() {
     SeatedLegs const result = gSeatedLegs;
     ReleaseSRWLockShared(&gSampleLock);
     return fresh ? std::optional<SeatedLegs>(result) : std::nullopt;
+}
+
+void SetHalfTurnMemory(bool on) {
+    gHalfTurnMemory.store(on, std::memory_order_relaxed);
+}
+
+bool HalfTurnMemory() {
+    return gHalfTurnMemory.load(std::memory_order_relaxed);
 }
 
 std::optional<ik::TorsoResult> LatestTorso() {

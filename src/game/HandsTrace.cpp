@@ -124,6 +124,12 @@ void Tick(ue3::Object* mesh, double deltaSeconds) {
     } else {
         row += ",,,,,,,";
     }
+    // The torso's last solve (research/29 "The turn past half a circle"): the body's turn, the spine's twist, the turn wanted.
+    if (auto const torso = engine::bone_pose::LatestTorso(); torso && torso->ok) {
+        row += std::format(",{:.2f},{:.2f},{:.2f}", torso->bodyTurnDegrees, torso->twistDegrees, torso->wantedTurnDegrees);
+    } else {
+        row += ",,,";
+    }
     for (int side : {0, 1}) {
         // Drawn: the pose the writer wrote into the frame just drawn, through the mesh's LocalToWorld as drawn.
         bool const same = usable && goals.valid && goals.mesh == mesh && goals.bones[side] >= 0;
@@ -181,7 +187,7 @@ std::string Command(std::string const& args) {
         return "arm IK: can't write the hands trace file";
     }
     std::string header = "t,dt,viewSeq,viewAgeMs,ctlSeq,ctlAgeMs,writes,basePose,goals,stepUnits,stepCorrected,meshX,meshY,meshZ,meshYaw,"
-                         "headX,headY,headZ";
+                         "headX,headY,headZ,bodyTurn,twist,wantedTurn";
     for (char const* side : {"l", "r"}) {
         for (char const* what : {"Drawn", "Goal", "Carried", "Ctl"}) {
             header += std::format(",{0}{1}X,{0}{1}Y,{0}{1}Z", side, what);

@@ -2550,6 +2550,15 @@ std::string Command(std::string const& args) {
         return std::format("arm IK: the hands' goals in the drawn frame {}; {} ticks predicted, {} refused by the limits",
             gNextFrameOn ? "on" : "off", gNextFramePredicted, gNextFrameRefused);
     }
+    if (verb == "halfturn") {  // `mevr armik halfturn [on|off]` (research/29 "The turn past half a circle")
+        if (rule == "on" || rule == "off") {
+            bp::SetHalfTurnMemory(rule == "on");
+            log::Info("arm IK: the body's turn past half a circle {} (the console)",
+                rule == "on" ? "goes on the way it went" : "takes the short side (the broken run)");
+        }
+        return std::format("arm IK: the body's turn past half a circle {}",
+            bp::HalfTurnMemory() ? "goes on the way it went" : "takes the short side (off)");
+    }
     if (verb == "bounds") {  // `mevr armik bounds [on|off]`: the held weapon's box padded like the body's, and whether it is drawn
         if (rule == "on" || rule == "off") {
             gAttachedBounds = rule == "on";
