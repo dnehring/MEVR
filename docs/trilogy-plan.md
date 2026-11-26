@@ -541,6 +541,11 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T25 Holsters, and only holsters draw [G08]
 - **State:** LE1 done · LE2 verify · LE3 build
+- **Quick grabs** (2026-11-26, research/19 section 14, the owner's "I had to be much slower and deliberate"): the grab buffer
+  (`[Holsters] grabBufferS`, every game, `core/ik/BodySlots`, unit-tested; seen on ME1's fake headset, late and early) and, on
+  ME1, a grab's draw followed until the game takes it (seen: after a Throw with the weapon away, out 3.6-3.7 s after the cast).
+  **Left:** the sequels' draw isn't followed yet (their click still comes at the call); the weapon-away cast's 3.6 s lockout
+  (research/19 section 14 "Open").
 - **Lives in:** `game/Holsters` (one module, each game's names in its adapter), `core/ik/BodySlots`.
 - **Done on ME2** (2026-11-16, research/le2-vrik.md "Holsters on the sequels"): the draw (`BioPlayerController.SwitchWeapon`,
   then `BioPawnBehavior.SetActionState(1)`), the holster (`SFXGameModeDefault.TryHolster`), the right grip holding the gun

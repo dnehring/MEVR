@@ -1233,3 +1233,83 @@ So, per game and hand state:
 A question left for the owner: on ME1 with both hands on the gun the pull is the game's LB (a quick pull is LB's tap,
 `TrySwapWeapon`, which swaps Shepard's weapon). The rule could open the wheel itself there too (drop `supportGrip` from
 `OpensWheel` on ME1); not changed without the owner's yes.
+
+## 14. Quick grabs that drew nothing (2026-11-26)
+
+The owner, after a headset session: "if I quickly did a grab on my body after the vibration positively registered that the
+gun wouldn't be drawn. I had to be much slower and deliberate."
+
+### What the session's log showed (`LE1MEVR.prev.log`, 21:32-21:52, the power arena at UNC20, standing)
+
+- 12 grabs drew (`grab at ...: drawing the ...`), 10 came out (`... is in hand after 0.03-0.16 s`). The two that didn't
+  (21:41:21.837 and 21:41:23.150, the pistol at `hipRight`) came 0.8 s and 2.1 s after a Throw cast **with the weapon away**
+  (21:41:21.020, released by the mod at 0.59 s: research/55 section 9); the third grab, 4.1 s after the cast, drew. Each of the
+  two had buzzed the draw's click, so it felt registered.
+- No `squeeze near a slot but in none` line in the whole session: every squeeze the holsters saw was in a slot. But a squeeze
+  past the near band (radius + 5 cm) logged nothing at all, so a grab that missed by a moment left no trace.
+- Every entry was at the slot's edge: `entered hipRight (pistol, 0.12-0.14 m from its center, radius 0.14)`, left at 0.19-0.20
+  m (radius + exitMargin). The hand never came within 12 cm of the hip slots' centre, so a grab there was one small outward
+  move from leaving the zone.
+
+### Why the game drew nothing
+
+`SFXGameModeDefault.SwitchToWeapon` (script, `SFXGame.pcc`; read with `tools/conversation-scan --script`, not copied here) with
+the weapon away changes the quick slot and asks the behaviour for the combat action state (`BioPawnBehavior.SetActionState(1)`,
+native); with a weapon out it starts a `BioActiveSelectWeapon` only if the behaviour is able to instigate. Neither path says
+whether it took. While the behaviour's `m_oCurrentModalActive` is a `BioActivePower`, both are refused, silently.
+
+Measured on the fake headset (2026-11-26, UNC20, `tools/power-arena.ps1 -Here -Count 16 -DistanceM 12`, Biotics equipped, a
+replayed stand, `mevr powerwheel biotic push` then `mevr weapon pistol`): after a Throw with the weapon away the power is
+`BIO_POWER_FINISHED` (`m_ePowerState` 4, `EBioPowerState`) by the release, 0.53-0.56 s after the cast, but it stays the modal
+active until 3.64-3.72 s after the cast (four casts); every draw before then was refused. With the weapon out the casting
+animation ends it (the gun-out cast never held a draw up in the logs).
+
+### The fix (game/Holsters, core/ik/BodySlots)
+
+1. **A grab's draw is followed until the game takes it** (ME1; `DrawWait`, `FollowDrawWait`): taken = the gun in hand, the
+   switch running, or (from holstered) the combat action state. The draw's click comes then (normally the next tick), not at
+   the call. Not taken within 0.1 s: logged with what holds it up (`DrawBlocker`: the modal active, the power and its state)
+   and asked again every 0.1 s while the grip holds it (the console's `mevr weapon` and the old mapping: whatever the grip),
+   up to 4 s; given up (let go, or 4 s), the refusal buzz and `the <gun> never came out (...)`.
+2. **Tried and taken out: releasing the finished power's action.** `SFXGameModeDefault.TryHolster` (script), with a
+   `BioActivePower` as the modal active, calls its `CancelPower(TRUE)` (which cancels only one still casting), then
+   `BioActorBehavior.ReleaseActive()`, then `SetActionState(0)`. The same `ReleaseActive()` for a grab's draw blocked by a
+   power in `BIO_POWER_FINISHED` returned false on all four casts of the fourth run and changed nothing (the gun came out
+   3.68-3.70 s after the cast as before), so the build doesn't call it. What ends that action is open (below).
+3. **The grab buffer** (`[Holsters] grabBufferS`, 0.2 s; gripHolds only: the old mapping's squeeze away from a slot is RB):
+   a new squeeze up to 0.2 s after the hand left a slot takes that slot's gun (`Buffered::Late`), and one begun up to 0.2 s
+   before the hand reached a slot, the grip still held, takes it on arrival (`Buffered::Early`); never a slot the gun was put
+   away in on that visit (a let-go at the gun's own slot), never a squeeze held from before (a carried gun passing a slot).
+   Unit-tested (`tests/HolsterGrabBufferTests.cpp`). The draw's line says so: `grab at hipRight (squeezed 0.18 s after your
+   hand left it: the grab buffer)`.
+4. **Each visit is logged** (`Visit`): the entry with the hand's offset from the centre in the body frame (`10 cm right, 0 cm
+   below, 0 cm ahead of its center`), the exit with the closest approach, where, and the grip's peak (`the grip at most 0.35
+   (a grab needs 0.60), nothing grabbed`), so the next session says whether a miss was the place or the squeeze, and which way
+   to move a slot.
+
+### In the game (fake headset, 2026-11-26)
+
+- Grab buffer, late: the hand 0.10 m from `hipRight`'s centre, out to 0.32 m, the grip 0.12 s later: `grab at hipRight
+  (squeezed 0.18 s after your hand left it: the grab buffer)`, the pistol in hand after 0.09 s (the tick is ~31 fps).
+- Grab buffer, early: the grip closed 0.24 m out, the hand at 0.05 m 0.1 s later: `(the squeeze began 0.10 s before your
+  hand got there: the grab buffer)`, in hand after 0.07 s.
+- The draw after an unarmed Throw (the retry): asked 0.5, 1.0, 1.6 and 2.6 s after the cast, out 3.64, 3.69, 3.72 and
+  3.64 s after it (`came out ... on try 27 / 26 / 20 / 11: the game had been busy (a power still running: BioPower ...
+  (m_ePowerState 4))`); the same with `ReleaseActive` first (run 4): 3.69, 3.70, 3.70, 3.68 s.
+- A switch with the gun out (the pistol to the shotgun) took at once (0.25-0.31 s to the hand); no cast was in flight for it
+  in these runs (the push found no enemy in view then), so a switch right after a cast is unmeasured.
+
+### Open
+
+- **A cast with the weapon away keeps the pawn busy 3.6-3.7 s** (`BioActivePower` in `BIO_POWER_FINISHED` from about 0.55
+  s, the modal active until then), against the casting animation's own end with the weapon out. A grab now waits that out
+  and draws, but a player who casts with the left hand and reaches for a holster waits about 3 s. What the gun-out animation
+  sends that the weapon-away cast doesn't (the pawn's `AnimNodePlayFinished`? a power-end notify), so the power wheel's
+  unarmed release (research/55 section 9) can send it too: read with Ghidra (`BioActivePower`'s tick and its natives:
+  `EndReleasePhase`, `EndUsingPhase`; `BioActorBehavior.ReleaseActive`'s refusal). `m_fMaxWaitTimeForAnimation` is 5.0 s
+  (BIOGame.ini), not the 3.1 s measured.
+- **The hip slots' place for the owner**: every entry in the 21:32 session was at the edge (0.12-0.14 m from the centre).
+  The next session's `entered`/`left` lines say which way the hand sits (right, up, forward of the centre); move
+  `[Holsters] hipRight`/`hipLeft` by that, if it's consistent.
+- [verify] in the headset: quick grabs at both hips and both shoulders, the grab buffer's feel (no draw the player didn't
+  mean: a hand brushing a slot with the grip closing for something else), the click arriving with the gun.

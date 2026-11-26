@@ -177,6 +177,9 @@ Controls GetControls();
 //                    0: the old mapping (the grip is RB except a squeeze at a slot)
 //   releaseGrace     seconds after letting go away from the gun's slot before it goes back (a new
 //                    squeeze in time keeps it; never while the trigger is held); negative: it stays out
+//   grabBufferS      with gripHolds: a grab that misses its slot by this many seconds still draws (squeezed just after
+//                    the hand left the slot, or just before it got there with the grip still held; research/19 "The
+//                    grab buffer"); 0: only a squeeze inside a slot
 //   powerWheel       with gripHolds: the control that opens the power wheel: r3 (default; held, the mod opens the
 //                    wheel and a tap does nothing, research/19 "Hold only") | y | x | b (RB: hold the wheel, tap the
 //                    mapped power) | none
@@ -216,6 +219,7 @@ struct Holsters {
     bool enabled = true;
     bool gripHolds = true;
     double releaseGrace = 0.3;
+    double grabBufferS = 0.2;
     gamepad::RbSource powerWheel = gamepad::RbSource::RightStickClick;
     bool weaponWheel = true;
     bool onlyHolstersDraw = true;

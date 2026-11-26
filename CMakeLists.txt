@@ -1666,6 +1666,7 @@ if (MEVR_BUILD_TESTS)
         tests/ReplayFloorTests.cpp
         tests/BodySlotsSeatedTests.cpp
         tests/BodySlotsSmgTests.cpp
+        tests/HolsterGrabBufferTests.cpp
         tests/FloorLockTests.cpp
         tests/ReloadGestureTests.cpp
         tests/ManualCalibrationTests.cpp

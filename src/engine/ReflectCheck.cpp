@@ -652,6 +652,7 @@ void CheckClasses() {
     CheckClass<UBioActorType>("SFXGame.BioActorType");
     CheckClass<ABioBaseSquad>("SFXGame.BioBaseSquad");
     CheckClass<UBioEquipment>("SFXGame.BioEquipment");
+    CheckClass<UBioActivePower>("SFXGame.BioActivePower");  // game/holsters: a power that holds up a grab's draw
     CheckClass<ABioWeapon>("SFXGame.BioWeapon");
     CheckClass<ABioWeaponRanged>("SFXGame.BioWeaponRanged");
     CheckClass<USFXWeaponStatsBase>("SFXGame.SFXWeaponStatsBase");  // the game's magnifications (research/21 section 16)
@@ -1202,6 +1203,10 @@ void CheckFields() {
     CheckField("SFXGame.BioWeaponVFXAppearance", "vfxCoolDown", SDK_FIELD(UBioWeaponVFXAppearance, vfxCoolDown));
     CheckField("SFXGame.BioWeaponVFXAppearance", "fCooldownPerSecond", SDK_FIELD(UBioWeaponVFXAppearance, fCooldownPerSecond));
     CheckField("SFXGame.BioPawnBehavior", "m_oEquipment", SDK_FIELD(UBioPawnBehavior, m_oEquipment));
+    // game/holsters (research/19 section 14): what keeps the pawn from drawing.
+    CheckField("SFXGame.BioActorBehavior", "m_oCurrentModalActive", SDK_FIELD(UBioActorBehavior, m_oCurrentModalActive));
+    CheckField("SFXGame.BioActivePower", "m_ePowerState", SDK_FIELD(UBioActivePower, m_ePowerState));
+    CheckField("SFXGame.BioActivePower", "m_oPower", SDK_FIELD(UBioActivePower, m_oPower));
     // game/combat_stance (research/38): the AnimTree walk, the draw rate, the speed ramp, the walking speed.
     CheckField("Engine.AnimNode", "NodeName", SDK_FIELD(UAnimNode, NodeName));
     CheckField("Engine.AnimNode", "NodeTickTag", SDK_FIELD(UAnimNode, NodeTickTag));

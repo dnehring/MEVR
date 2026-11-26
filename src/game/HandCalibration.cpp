@@ -285,6 +285,10 @@ constexpr char const* kHolstersBlock =
     "; gripHolds 0 = the old mapping: the right grip is RB, except a squeeze at a slot.\n"
     "gripHolds = 1\n"
     "releaseGrace = 0.2\n"
+    "; grabBufferS: with gripHolds 1, a grab that misses its slot by a moment still draws: a squeeze up to this many\n"
+    "; seconds after your hand left the slot, or one begun this long before it got there (still squeezed). 0 = only a\n"
+    "; squeeze inside the slot.\n"
+    "grabBufferS = 0.2\n"
     "powerWheel = r3\n"
     "; weaponWheel: 1 keeps the game's weapon wheel (LB: the left trigger, see leftTrigger) as a fallback;\n"
     "; 0 turns LB off while holsters are on. The wheel also picks your squad's weapons.\n"
@@ -1203,6 +1207,9 @@ Holsters ReadHolsters(Ini const& ini) {
     if (Number(ini, "Holsters", "releaseGrace", value)) {
         holsters.releaseGrace = value < 0.0 ? -1.0 : std::min(value, 5.0);
     }
+    if (Number(ini, "Holsters", "grabBufferS", value)) {
+        holsters.grabBufferS = std::clamp(value, 0.0, 0.5);
+    }
     if (Number(ini, "Holsters", "eyeHeightFromFloor", value)) {
         holsters.eyeHeightFromFloor = value != 0.0;
     }
@@ -1303,8 +1310,9 @@ Holsters ReadHolsters(Ini const& ini) {
 
 std::string Describe(Holsters const& h) {
     std::string const grip = h.gripHolds
-        ? std::format("the right grip holds the gun (let go elsewhere: back after {}), RB from {}",
-              h.releaseGrace >= 0.0 ? std::format("{:.2f} s", h.releaseGrace) : std::string("never"), gamepad::Name(h.powerWheel))
+        ? std::format("the right grip holds the gun (let go elsewhere: back after {}; a grab {:.2f} s off its slot still draws), "
+              "RB from {}", h.releaseGrace >= 0.0 ? std::format("{:.2f} s", h.releaseGrace) : std::string("never"), h.grabBufferS,
+              gamepad::Name(h.powerWheel))
         : std::string("the right grip is RB except a squeeze at a slot (gripHolds 0)");
     std::string text = std::format("{}, {}, weapon wheel {}, holster {}, {}, eye height {} (setting {:.2f} m), haptics {:.2f}; slots:",
         h.enabled ? "on" : "off", grip, h.weaponWheel ? "kept (LB)" : "off", static_cast<int>(h.holster),
@@ -3075,6 +3083,7 @@ void Refresh() {
     static constexpr NewKey kNewHolsterKeys[] = {
         {L"gripHolds", "gripHolds", L"1"},
         {L"releaseGrace", "releaseGrace", L"0.2"},
+        {L"grabBufferS", "grabBufferS", L"0.2"},  // 2026-11-26: a quick grab at a slot's edge drew nothing
         {L"powerWheel", "powerWheel", L"r3"},
         {L"eyeHeightFromFloor", "eyeHeightFromFloor", L"1"},
         {L"onlyHolstersDraw", "onlyHolstersDraw", L"1"},  // 2026-10-25

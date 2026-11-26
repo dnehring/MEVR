@@ -89,6 +89,12 @@ ue3::Function* gFireWeapon = nullptr;
 // (the owner, 2026-11-17, question 15: a refused draw is felt as a refusal on every game).
 ue3::FieldRef gPlayerInput{"Engine.PlayerController", "PlayerInput"};
 ue3::FunctionRef gIsCombatEnabledFn{"SFXGame.BioPlayerInput.IsCombatEnabled"};
+// What keeps a grab's draw from being taken (research/19 section 14): the behaviour's running modal
+// active, a power cast with the weapon away among them, which SwitchToWeapon's BioPawnBehavior.SetActionState(1) waits out.
+ue3::FieldRef gModalActive{"SFXGame.BioActorBehavior", "m_oCurrentModalActive"};
+ue3::ClassRef gBioActivePower{"SFXGame.BioActivePower"};
+ue3::FieldRef gPowerState{"SFXGame.BioActivePower", "m_ePowerState"};
+ue3::FieldRef gActivePowerPower{"SFXGame.BioActivePower", "m_oPower"};
 
 ue3::Function* gSwitchToWeapon = nullptr;
 ue3::Function* gTryHolster = nullptr;
@@ -335,6 +341,44 @@ struct Pending {
     double age = 0.0;
 };
 Pending gPending;
+
+#if defined(MEVR_GAME_LE1)
+// A grab's draw the game didn't take (research/19 section 14, 2026-11-26): ME1's SwitchToWeapon with the
+// weapon away only asks for the combat action state (BioPawnBehavior.SetActionState(1), a native), which the game refuses
+// silently while the pawn is busy, a power cast with the weapon away still running among them (the owner's session: grabs
+// 0.8 and 2.1 s after a Throw drew nothing, one at 4.1 s did, and each had buzzed as a draw). The draw's click now comes once
+// the game takes it (normally within a tick); not taken, it is asked again every kDrawRetryS while the grip holds it (the old
+// mapping: whatever the grip), up to kDrawWaitS, and given up with the refusal buzz.
+struct DrawWait {
+    bool active = false;
+    Weapon weapon = Weapon::None;
+    int quickSlot = -1;
+    std::string slot;
+    bool wasDrawn = false;  // a gun was out at the grab (a switch: taken once the switch runs or the new gun is in hand)
+    bool needsGrip = true;  // asked again only while the grip holds it (gripHolds); the old mapping's and the console's: always
+    double age = 0.0;
+    double sinceTry = 0.0;
+    int tries = 1;
+    bool told = false;
+    std::string blocker;
+};
+DrawWait gDrawWait;
+constexpr double kDrawTakenS = 0.1;  // a draw the game takes shows within this (the action state or the switch: 0.00-0.02 s)
+constexpr double kDrawRetryS = 0.1;
+constexpr double kDrawWaitS = 4.0;
+unsigned gDrawsWaited = 0;  // this heartbeat period: draws the game took only on a later try
+#endif
+
+// One visit of the right hand to a slot (logged when it leaves): how close it came, where, and how hard the grip squeezed,
+// so a grab that drew nothing says why (too far from the slot's middle, or the grip short of kGripOn).
+struct Visit {
+    int slot = -1;
+    double closest = 1e9;
+    ik::Vec3 at{};  // the hand's offset from the slot's centre at its closest: right, up, forward in the body frame (m)
+    float gripPeak = 0.0f;
+    bool acted = false;
+};
+Visit gVisit;
 
 // Heartbeat counters.
 unsigned gEntries = 0;
@@ -772,7 +816,8 @@ bool Carries(Weapon weapon) {
 }
 
 // The draw a grab asks for. False: refused here (the sequels: where the game's own draws are refused), felt as a refusal.
-bool Draw(Game const& game, Weapon weapon, char const* slot, Link const& link, double strength, bool holds) {
+bool Draw(Game const& game, Weapon weapon, char const* slot, std::string const& how, Link const& link, double strength,
+    bool holds) {
 #if !defined(MEVR_GAME_LE1)
     ue3::Object* const item = CarriedOfFamily(game.pawn, static_cast<int>(weapon));
     if (item == nullptr) {
@@ -794,10 +839,17 @@ bool Draw(Game const& game, Weapon weapon, char const* slot, Link const& link, d
     int const quickSlot = gCarried.slotOfType[static_cast<int>(weapon)];
     ue3::Params parms(ue3::runtime::Get(), gSwitchToWeapon);
     parms.Set("Slot", static_cast<std::uint8_t>(quickSlot));
-    log::Info("holsters: grab at {}: drawing the {} (SFXGameModeDefault.SwitchToWeapon({}); was {}{}){}", slot, slots::Name(weapon),
-        quickSlot, gCarried.drawn ? slots::Name(Held()) : "holstered", gCarried.switching ? ", the game is mid-switch" : "",
-        holds ? "; keep the grip squeezed to hold it" : "");
+    log::Info("holsters: grab at {}{}: drawing the {} (SFXGameModeDefault.SwitchToWeapon({}); was {}{}){}", slot, how,
+        slots::Name(weapon), quickSlot, gCarried.drawn ? slots::Name(Held()) : "holstered",
+        gCarried.switching ? ", the game is mid-switch" : "", holds ? "; keep the grip squeezed to hold it" : "");
     ue3::runtime::Call(game.mode, gSwitchToWeapon, parms);  // directly: never a generated wrapper
+    gDrawWait = {};
+    gDrawWait.active = true;
+    gDrawWait.weapon = weapon;
+    gDrawWait.quickSlot = quickSlot;
+    gDrawWait.slot = slot;
+    gDrawWait.wasDrawn = gCarried.drawn;
+    gDrawWait.needsGrip = holds;
 #else
     ue3::Object* const equipped = le2_squad::equippedWeapon.Read<ue3::Object*>(game.pawn).value_or(nullptr);
     bool const switches = equipped != item;
@@ -806,7 +858,7 @@ bool Draw(Game const& game, Weapon weapon, char const* slot, Link const& link, d
     ue3::Object* const behavior = gBehavior.Read<ue3::Object*>(game.pawn).value_or(nullptr);
     raises = !gCarried.drawn && behavior != nullptr && gSetActionState != nullptr;
 #endif
-    log::Info("holsters: grab at {}: drawing the {} ({}{}{}; was {}{}){}", slot, slots::Name(weapon),
+    log::Info("holsters: grab at {}{}: drawing the {} ({}{}{}; was {}{}){}", slot, how, slots::Name(weapon),
         switches ? "BioPlayerController.SwitchWeapon" : "", switches && raises ? ", " : "",
         raises ? "BioPawnBehavior.SetActionState(combat)" : switches ? "" : "already equipped and out",
         gCarried.drawn ? slots::Name(Held()) : "holstered", gCarried.switching ? ", the game is mid-switch" : "",
@@ -827,9 +879,85 @@ bool Draw(Game const& game, Weapon weapon, char const* slot, Link const& link, d
     gPending = {slots::Action::Draw, weapon, 0.0};
     gSinceDraw = 0.0;
     ++gDraws;
-    Pulse(link, slots::DrawClick(strength));
+#if !defined(MEVR_GAME_LE1)
+    Pulse(link, slots::DrawClick(strength));  // ME1's comes once the game takes the draw (FollowDrawWait)
+#endif
     return true;
 }
+
+#if defined(MEVR_GAME_LE1)
+// The pawn's behaviour's running modal active (nullptr: none).
+ue3::Object* ModalActive(Game const& game) {
+    ue3::Object* const behavior = gBehavior.Read<ue3::Object*>(game.pawn).value_or(nullptr);
+    ue3::Object* const active = behavior != nullptr ? gModalActive.Read<ue3::Object*>(behavior).value_or(nullptr) : nullptr;
+    return active != nullptr && ue3::runtime::IsAlive(active) ? active : nullptr;
+}
+
+// What keeps the pawn from drawing now, for the log.
+std::string DrawBlocker(Game const& game) {
+    ue3::Object* const active = ModalActive(game);
+    if (active == nullptr) {
+        return "no modal active on the pawn's behaviour";
+    }
+    if (ue3::IsA(active, gBioActivePower)) {
+        ue3::Object* const power = gActivePowerPower.Read<ue3::Object*>(active).value_or(nullptr);
+        return std::format("a power still running: {} (m_ePowerState {})",
+            power != nullptr ? ue3::runtime::FullName(power) : std::string("?"),
+            static_cast<int>(gPowerState.Read<std::uint8_t>(active).value_or(0xFF)));
+    }
+    return std::format("the behaviour's modal active {}", ue3::runtime::FullName(active));
+}
+
+// A grab's draw on its way (DrawWait): the click once the game takes it, else asked again while the grip holds it.
+void FollowDrawWait(Game const& game, Link const& link, double strength, double deltaSeconds) {
+    if (!gDrawWait.active) {
+        return;
+    }
+    double const dt = std::isfinite(deltaSeconds) ? std::max(deltaSeconds, 0.0) : 0.0;
+    gDrawWait.age += dt;
+    gDrawWait.sinceTry += dt;
+    bool const taken = Held() == gDrawWait.weapon || gCarried.switching || (!gDrawWait.wasDrawn && gCarried.drawn);
+    if (taken) {
+        Pulse(link, slots::DrawClick(strength));
+        if (gDrawWait.told) {
+            ++gDrawsWaited;
+            log::Info("holsters: the {} came out {:.2f} s after the grab at {}, on try {}: the game had been busy ({})",
+                slots::Name(gDrawWait.weapon), gDrawWait.age, gDrawWait.slot, gDrawWait.tries, gDrawWait.blocker);
+        }
+        gDrawWait = {};
+        return;
+    }
+    if (gDrawWait.age < kDrawTakenS) {
+        return;  // normally taken within a tick or two
+    }
+    if (!gDrawWait.told) {
+        gDrawWait.told = true;
+        gDrawWait.blocker = DrawBlocker(game);
+        log::Info("holsters: the game didn't take the grab's draw of the {} at {} ({}): asking again every {:.1f} s while you "
+                  "hold the grip, up to {:.0f} s", slots::Name(gDrawWait.weapon), gDrawWait.slot, gDrawWait.blocker, kDrawRetryS,
+            kDrawWaitS);
+    }
+    bool const holding = !gDrawWait.needsGrip || gOwnGrip;
+    if (!holding || gDrawWait.age > kDrawWaitS) {
+        ++gRefusals;
+        log::Info("holsters: the {} never came out ({} after {:.2f} s and {} tries; the game was busy: {}; now {})",
+            slots::Name(gDrawWait.weapon), holding ? "given up" : "you let go", gDrawWait.age, gDrawWait.tries, DrawBlocker(game),
+            gCarried.drawn ? std::format("holding the {}", slots::Name(Held())) : std::string("holstered"));
+        Pulse(link, slots::Refused(strength));
+        gDrawWait = {};
+        return;
+    }
+    if (gDrawWait.sinceTry >= kDrawRetryS && !gCarried.switching && gDrawWait.quickSlot >= 0 && gSwitchToWeapon != nullptr) {
+        gDrawWait.sinceTry = 0.0;
+        ++gDrawWait.tries;
+        ue3::Params parms(ue3::runtime::Get(), gSwitchToWeapon);
+        parms.Set("Slot", static_cast<std::uint8_t>(gDrawWait.quickSlot));
+        ue3::runtime::Call(game.mode, gSwitchToWeapon, parms);
+        gSinceDraw = 0.0;      // a gun that comes out now is the grab's, not one nobody asked for
+        gPending.age = 0.0;    // its "in hand after" counts from this try
+    }
+}
+#endif
 
 void Holster(Game const& game, Weapon weapon, std::string const& why, Link const& link, double strength) {
     if (!gCarried.drawn) {
@@ -1066,6 +1194,13 @@ void Inactive(std::string why, Link const& link) {
     gActive = false;
     gWasDrawnKnown = false;  // gCarried isn't read while inactive: a draw meanwhile isn't reported as unasked
     gDistances.fill(-1.0);
+#if defined(MEVR_GAME_LE1)
+    if (gDrawWait.active) {
+        log::Info("holsters: the grab's draw of the {} that waited for the game is dropped ({})", slots::Name(gDrawWait.weapon), why);
+        gDrawWait = {};
+    }
+#endif
+    gVisit = {};
     Contact(link, {});
     SetWhy(std::move(why));
 }
@@ -1309,7 +1444,7 @@ std::string DrawByName(std::string_view name) {
     if (!Carries(*weapon)) {
         return std::format("no {} is carried (the holsters haven't read the quick slots, or it isn't equipped)", slots::Name(*weapon));
     }
-    if (!Draw(*game, *weapon, "the console", Link{}, 0.0, false)) {
+    if (!Draw(*game, *weapon, "the console", "", Link{}, 0.0, false)) {
         return std::format("the {} wasn't drawn (the 'holsters:' log line says why)", slots::Name(*weapon));
     }
     return std::format("drawing the {}", slots::Name(*weapon));
@@ -1670,6 +1805,10 @@ void Tick(double deltaSeconds, Link const& link) {
     input.releaseGrace = settings.releaseGrace;
     input.deltaSeconds = deltaSeconds;
     input.gripKept = gOwnGrip && link.rightGrip && (*link.rightGrip & 1u) != 0;
+    input.grabBufferS = settings.grabBufferS;
+#if defined(MEVR_GAME_LE1)
+    FollowDrawWait(*game, link, settings.hapticAmplitude, deltaSeconds);
+#endif
     slots::Step const step = gMachine.Update(input);
     gNear = step.nearby;
     if (!keptLost) {
@@ -1688,19 +1827,48 @@ void Tick(double deltaSeconds, Link const& link) {
     double const strength = settings.hapticAmplitude;
 
     auto const name = [&settings](int slot) { return slot >= 0 ? settings.layout.slots[slot].name : "-"; };
+    // The hand's offset from a slot's centre in the body frame (right, up, forward), in centimetres for the log.
+    auto const offsetOf = [&hand](int slot) {
+        ik::Vec3 const d = hand - gCenters[slot];
+        return ik::Vec3{ik::Dot(d, slots::YawRight(gFrame.yaw)), d.y, ik::Dot(d, slots::YawForward(gFrame.yaw))};
+    };
+    auto const where = [](ik::Vec3 o) {
+        return std::format("{:.0f} cm {}, {:.0f} cm {}, {:.0f} cm {} of its center", std::abs(o.x) * 100.0, o.x >= 0.0 ? "right" : "left",
+            std::abs(o.y) * 100.0, o.y >= 0.0 ? "above" : "below", std::abs(o.z) * 100.0, o.z >= 0.0 ? "ahead" : "behind");
+    };
     if (step.left >= 0) {
-        log::Info("holsters: right hand left {} ({:.2f} m from its center)", name(step.left), input.distance[step.left]);
+        bool const visited = gVisit.slot == step.left;
+        log::Info("holsters: right hand left {} ({:.2f} m from its center){}", name(step.left), input.distance[step.left],
+            visited ? std::format("; closest {:.2f} m ({}), the grip at most {:.2f} (a grab needs {:.2f}){}", gVisit.closest,
+                          where(gVisit.at), gVisit.gripPeak, kGripOn, gVisit.acted ? "" : ", nothing grabbed")
+                    : std::string());
+        gVisit = {};
     }
     if (step.entered >= 0) {
         ++gEntries;
-        log::Info("holsters: right hand entered {} ({}, {:.2f} m from its center, radius {:.2f}){}", name(step.entered),
-            slots::Name(settings.layout.slots[step.entered].weapon), input.distance[step.entered],
+        log::Info("holsters: right hand entered {} ({}, {:.2f} m from its center: {}; radius {:.2f}){}", name(step.entered),
+            slots::Name(settings.layout.slots[step.entered].weapon), input.distance[step.entered], where(offsetOf(step.entered)),
             input.radius[step.entered], Carries(settings.layout.slots[step.entered].weapon) ? "" : ": you don't carry one");
         Pulse(link, slots::EnterEdge(strength));  // the edge; the contact buzz follows below
+        gVisit = {};
+        gVisit.slot = step.entered;
     }
+    if (int const in = gMachine.InSlot(); in >= 0 && gVisit.slot == in) {
+        if (input.distance[in] < gVisit.closest) {
+            gVisit.closest = input.distance[in];
+            gVisit.at = offsetOf(in);
+        }
+        gVisit.gripPeak = std::max(gVisit.gripPeak, right.squeeze);
+        gVisit.acted = gVisit.acted || step.action != slots::Action::None || (gOwnGrip && !newSqueeze && input.held != Weapon::None);
+    }
+    std::string const how = step.buffered == slots::Step::Buffered::Late
+        ? std::format(" (squeezed {:.2f} s after your hand left it: the grab buffer)", step.bufferedS)
+        : step.buffered == slots::Step::Buffered::Early
+        ? std::format(" (the squeeze began {:.2f} s before your hand got there: the grab buffer)", step.bufferedS)
+        : std::string();
     switch (step.action) {
     case slots::Action::Draw:
-        if (!Draw(*game, step.weapon, name(step.slot), link, strength, gHolds)) {
+        if (!Draw(*game, step.weapon, name(step.slot), how, link, strength, gHolds)) {
             gMachine.ForgetDraw();  // refused (the sequels): the release has nothing to send back
         }
         break;
@@ -1955,6 +2123,9 @@ void LogStats() {
     gLostHolds = gLostDraws = 0;
     gLostLongest = 0.0;
     gEntries = gDraws = gHolsters = gRefusals = gRefusedDraws = 0;
+#if defined(MEVR_GAME_LE1)
+    gDrawsWaited = 0;
+#endif
     gPowerOpens = gPowerRefused = 0;
     gNearest = 1e9;
     gNearestSlot = -1;
@@ -1993,6 +2164,11 @@ void Shutdown() {
     gLoggedEyeHeight = -1.0;
     gCarried = {};
     gPending = {};
+#if defined(MEVR_GAME_LE1)
+    gDrawWait = {};
+    gDrawsWaited = 0;
+#endif
+    gVisit = {};
     gSinceDraw = 1e9;
     gLoggedGrenadeHand = false;
     gDrawSkipReady = false;  // engine/call_function's handlers are cleared with the rest at unload

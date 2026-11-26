@@ -183,6 +183,27 @@ void Machine::Reset() {
     returnLeft_ = 0.0;
     returnWaited_ = 0.0;
     returnAwaitsDraw_ = false;
+    lastSlot_ = -1;
+    sinceLeft_ = 1e9;
+    lastSlotHolstered_ = false;
+    earlyAge_ = -1.0;
+}
+
+// gripHolds: a squeeze that takes `slot`'s gun: draws it, or takes the one that's out of it.
+void Machine::SqueezeAt(int slot, Input const& input, Step& step) {
+    Weapon const weapon = input.weapon[slot];
+    step.slot = slot;
+    step.weapon = weapon;
+    if (input.held != Weapon::None && input.held == weapon) {
+        step.action = Action::AlreadyHeld;
+    } else if (input.available[slot] && input.switchLosesHeld) {
+        step.action = Action::SwitchRefused;  // the weapon in hand stays: nothing on its way
+    } else if (input.available[slot]) {
+        step.action = Action::Draw;
+        drawn_ = weapon;
+    } else {
+        step.action = Action::Unavailable;
+    }
 }
 
 void Machine::UpdateHolding(Input const& input, Step& step) {
@@ -191,31 +212,46 @@ void Machine::UpdateHolding(Input const& input, Step& step) {
         step.slot = slot;
         step.weapon = weapon;
     };
+    double const buffer = std::isfinite(input.grabBufferS) ? std::max(input.grabBufferS, 0.0) : 0.0;
 
     // A new squeeze: in a slot it takes that slot's gun (draws it, or takes the one that's out of
     // it); anywhere else it takes hold of whatever is out. Either way a return in progress is over.
+    // The grab buffer: a squeeze just after the hand left a slot is taken as one in it (Late).
     if (input.newSqueeze) {
         bool const wasReturning = phase_ == Phase::Returning;
         Weapon const wasReturningGun = returning_;
         phase_ = Phase::Grab;
         drawn_ = Weapon::None;
         returning_ = Weapon::None;
-        if (inSlot_ >= 0) {
-            Weapon const weapon = input.weapon[inSlot_];
-            if (input.held != Weapon::None && input.held == weapon) {
-                act(Action::AlreadyHeld, inSlot_, weapon);
-            } else if (input.available[inSlot_] && input.switchLosesHeld) {
-                act(Action::SwitchRefused, inSlot_, weapon);  // the weapon in hand stays: nothing on its way
-            } else if (input.available[inSlot_]) {
-                act(Action::Draw, inSlot_, weapon);
-                drawn_ = weapon;
-            } else {
-                act(Action::Unavailable, inSlot_, weapon);
+        earlyAge_ = -1.0;
+        int slot = inSlot_;
+        if (slot < 0 && buffer > 0.0 && lastSlot_ >= 0 && sinceLeft_ <= buffer && !lastSlotHolstered_ && On(input, lastSlot_)) {
+            slot = lastSlot_;
+            step.buffered = Step::Buffered::Late;
+            step.bufferedS = sinceLeft_;
+        }
+        if (slot >= 0) {
+            SqueezeAt(slot, input, step);
+        } else {
+            if (wasReturning) {
+                act(Action::ReturnCancelled, -1, wasReturningGun);
+            } else if (step.nearby) {
+                act(Action::Missed, -1, Weapon::None);
             }
-        } else if (wasReturning) {
-            act(Action::ReturnCancelled, -1, wasReturningGun);
-        } else if (step.nearby) {
-            act(Action::Missed, -1, Weapon::None);
+            if (buffer > 0.0) {
+                earlyAge_ = 0.0;  // the hand may get to a slot in a moment, the grip still held
+            }
+        }
+    } else if (earlyAge_ >= 0.0) {
+        // The grab buffer: a squeeze begun just before the hand reached a slot, still held, is taken there on arrival (Early).
+        earlyAge_ += std::max(input.deltaSeconds, 0.0);
+        if (!input.gripDown || phase_ != Phase::Grab || earlyAge_ > buffer) {
+            earlyAge_ = -1.0;
+        } else if (step.entered >= 0 && inSlot_ >= 0) {
+            SqueezeAt(inSlot_, input, step);
+            step.buffered = Step::Buffered::Early;
+            step.bufferedS = earlyAge_;
+            earlyAge_ = -1.0;
         }
     }
 
@@ -233,6 +269,9 @@ void Machine::UpdateHolding(Input const& input, Step& step) {
         if (gun != Weapon::None && input.holster != Holster::Off) {
             bool const ownSlot = inSlot_ >= 0 && input.weapon[inSlot_] == gun;
             bool const emptySlot = inSlot_ >= 0 && !input.available[inSlot_] && input.holster == Holster::OwnOrEmptySlot;
+            if (ownSlot || emptySlot) {
+                lastSlotHolstered_ = true;  // put away here: a squeeze as the hand leaves isn't a draw from it again
+            }
             if ((ownSlot || emptySlot) && input.held == gun && !input.trigger && !input.switching) {
                 act(Action::Holster, inSlot_, gun);
             } else if (input.releaseGrace >= 0.0 || ownSlot || emptySlot) {
@@ -312,6 +351,16 @@ Step Machine::Update(Input const& input) {
         step.entered = inSlot_;
     }
     step.nearby = inSlot_ >= 0;
+    // The grab buffer's memory of the slot the hand was last in (a new visit forgets a put-away there).
+    if (inSlot_ >= 0) {
+        if (step.entered >= 0) {
+            lastSlotHolstered_ = false;
+        }
+        lastSlot_ = inSlot_;
+        sinceLeft_ = 0.0;
+    } else {
+        sinceLeft_ = std::min(sinceLeft_ + (std::isfinite(input.deltaSeconds) ? std::max(input.deltaSeconds, 0.0) : 0.0), 1e9);
+    }
     for (int i = 0; input.tracked && i < kSlots; ++i) {
         step.nearby = step.nearby || (On(input, i) && input.distance[i] <= input.radius[i] + input.exitMargin);
     }

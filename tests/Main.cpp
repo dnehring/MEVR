@@ -12328,6 +12328,8 @@ int RunCrouchAnchorTests();
 int RunReplayFloorTests();
 int RunBodySlotsSeatedTests();
 int RunBodySlotsSmgTests();
+// tests/HolsterGrabBufferTests.cpp: the holsters' grab buffer (core/ik/BodySlots, research/19 section 14).
+int RunHolsterGrabBufferTests();
 int RunFloorLockTests();
 int RunReloadGestureTests();
 int RunManualCalibrationTests();
@@ -12599,6 +12601,7 @@ int main() {
     gFailures += RunReplayFloorTests();
     gFailures += RunBodySlotsSeatedTests();
     gFailures += RunBodySlotsSmgTests();
+    gFailures += RunHolsterGrabBufferTests();
     gFailures += RunFloorLockTests();
     gFailures += RunReloadGestureTests();
     gFailures += RunManualCalibrationTests();

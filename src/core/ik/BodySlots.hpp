@@ -141,6 +141,11 @@ struct Input {
     // while the machine wasn't running (a menu, the power wheel, a conversation): with a gun out, it's
     // taken as held, so letting go still puts the gun away.
     bool gripKept = false;
+    // gripHolds: the grab buffer (research/19 section 14, 2026-11-26: a quick grab at a hip slot's edge drew nothing). A
+    // new squeeze up to this long after the hand left a slot takes that slot's gun (Buffered::Late), and one that began up
+    // to this long before the hand reached a slot, the grip still held, takes it on arrival (Buffered::Early). Never a
+    // slot the gun was just put away in on that visit. 0: only a squeeze inside a slot.
+    double grabBufferS = 0.2;
 };
 
 enum class Action {
@@ -179,6 +184,10 @@ struct Step {
     bool returnWaitsForTrigger = false;
     // gripHolds: ...or for the game's weapon switch (the draw's animation) to finish.
     bool returnWaitsForSwitch = false;
+    // The squeeze reached `slot` through the grab buffer (Input::grabBufferS), and how far apart they were (seconds).
+    enum class Buffered { None, Late, Early };
+    Buffered buffered = Buffered::None;
+    double bufferedS = 0.0;
 };
 
 class Machine {
@@ -198,6 +207,7 @@ public:
 
 private:
     void UpdateHolding(Input const& input, Step& step);
+    void SqueezeAt(int slot, Input const& input, Step& step);
 
     int inSlot_ = -1;
     Phase phase_ = Phase::Idle;
@@ -211,6 +221,12 @@ private:
     double returnLeft_ = 0.0;
     double returnWaited_ = 0.0;
     bool returnAwaitsDraw_ = false;  // let go before the drawn gun was out
+    // The grab buffer: the slot the hand was last in and the seconds since it left; whether the gun was put away there on
+    // that visit (no late draw from it then); a squeeze begun outside every slot and still held, its age (negative: none).
+    int lastSlot_ = -1;
+    double sinceLeft_ = 1e9;
+    bool lastSlotHolstered_ = false;
+    double earlyAge_ = -1.0;
 };
 // gripHolds: a let-go draw still on its way is waited for this long before the return gives up.
 inline constexpr double kReturnWaitForDrawSeconds = 2.0;
