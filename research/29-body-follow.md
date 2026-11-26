@@ -764,7 +764,7 @@ before the crossing. Test `tests/Main.cpp` (the body-turn test's case 1b): a vie
 over a still pawn: with the last turn, at most 5 degrees of body turn a tick and the twist never changing sign; without it, a
 jump of more than 50 degrees and the twist flipping (the broken run).
 
-**Seen in ME1 on the fake headset** (2026-11-26, session `%LOCALAPPDATA%\MEVR\sessions6-11-26_16-24-29-halfturn`, the career's
+**Seen in ME1 on the fake headset** (2026-11-26, session `%LOCALAPPDATA%\MEVR\sessions\2026-11-26_16-24-29-halfturn`, the career's
 quicksave, the weapon holstered with `mevr omni holster`; `tools/le2-halcyon-run/hands.ps1 -Game LE1 -Modes base,nohalf -Phases spin`:
 standing, the right stick at 0.8 for 12 s each way; the hands trace's new `bodyTurn`, `twist`, `wantedTurn` columns): ME1's standing
 pawn did not turn, and the wanted turn swept -180..180 degrees both ways (about 3,900 ticks a phase).
