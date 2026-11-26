@@ -472,6 +472,8 @@ set(MEVR_MOD_SOURCES
     src/core/vr/ActedOnTable.inc
     src/core/vr/Knockdown.cpp
     src/core/vr/Knockdown.hpp
+    src/core/vr/HitReaction.cpp
+    src/core/vr/HitReaction.hpp
     src/core/vr/ConversationExit.cpp
     src/core/vr/ConversationExit.hpp
     src/core/vr/SceneAction.cpp
@@ -722,6 +724,8 @@ set(MEVR_MOD_SOURCES
     src/game/ActedOn.hpp
     src/game/Knockdown.cpp
     src/game/Knockdown.hpp
+    src/game/HitReaction.cpp
+    src/game/HitReaction.hpp
     src/game/SceneWaits.hpp
     src/game/ConversationExit.cpp
     src/game/ConversationExit.hpp
@@ -1665,6 +1669,7 @@ if (MEVR_BUILD_TESTS)
         tests/EyesInBodyTests.cpp
         tests/HeadDriveTests.cpp
         tests/KnockdownTests.cpp
+        tests/HitReactionTests.cpp
         tests/SceneHandsTests.cpp
         tests/BasePoseTests.cpp
         tests/SeatedBodyTests.cpp
@@ -1825,6 +1830,7 @@ if (MEVR_BUILD_TESTS)
         src/core/vr/WorldUi.cpp
         src/core/vr/ConversationWorld.cpp
         src/core/vr/Knockdown.cpp
+        src/core/vr/HitReaction.cpp
         src/core/vr/ConversationExit.cpp
         src/core/vr/SceneAction.cpp
         src/core/vr/SoundPlace.cpp

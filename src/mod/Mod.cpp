@@ -134,6 +134,7 @@
 #include "game/Throwables.hpp"
 #include "game/Traversal.hpp"
 #include "game/Knockdown.hpp"
+#include "game/HitReaction.hpp"
 #include "game/Le3Traversal.hpp"
 #include "game/Melee.hpp"
 #include "game/Vent.hpp"
@@ -406,6 +407,7 @@ void TryInstallScriptHooks() {
     game::vent::TryStartup();  // and the physical vent of a hot gun (research/45)
     game::reload::TryStartup();  // the sequels' reload by hand (research/le2-vrik.md; ME1: n/a, it has the vent)
     game::posture::TryStartup();  // and physical cover and crouch
+    game::hit_reaction::TryStartup();  // the game's hit flinch refused for the player in VR (research/92: post-handlers, before the hook)
     game::vr_cover::TryStartup();  // the game's cover protection for a VR player (research/23 section 6: answer handlers, before the hook)
     gHandAimAvailable = game::hand_aim::TryStartup();
     game::mako::TryStartup(*gInit);  // the turret's aim and the firing weapon's muzzle
@@ -1551,6 +1553,7 @@ void PublishStatus() {
         full += ", \"animDriver\": " + game::anim_driver::StatusJson();
         full += ", \"conversationExit\": " + game::conversation_exit::StatusJson();
         full += ", \"knockdown\": " + game::knockdown::SnapshotJson();
+        full += ", \"hitReaction\": " + game::hit_reaction::SnapshotJson();
         full += ", \"powerVfx\": " + game::power_vfx::StatusJson();  // research/86 section 9.7
         full += ", \"powerArc\": " + game::power_arc::StatusJson();  // research/86 section 10.10
 #if defined(MEVR_GAME_LE3)
@@ -1709,6 +1712,7 @@ void Heartbeat() {
         game::combat_stance::LogStats();
         game::pose_covers::LogStats();
         game::knockdown::LogStats();
+        game::hit_reaction::LogStats();
         game::sprint::LogStats();
         game::power_vfx::LogStats();
         game::power_arc::LogStats();
@@ -2122,6 +2126,14 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
             knock.haptic = tl.haptic;
             game::knockdown::Tick(deltaSeconds, knock);
         }
+        // The game's hit flinch refused in VR first person (research/92): its handlers judge with this tick's facts.
+        {
+            if (gHostOwnsVr) EnsureCallFunctionHook();  // its post-handlers are CallFunction's
+            game::hit_reaction::Link hit;
+            hit.vr = gHostOwnsVr;
+            hit.haptic = TraversalLink().haptic;
+            game::hit_reaction::Tick(deltaSeconds, hit);
+        }
         {
             auto const floor = HostFloor();  // the cockpit takes a new seat at each recenter (research/47)
             game::cockpit_probe::Tick(floor ? std::optional<std::uint32_t>(floor->recenters) : std::nullopt);
@@ -2401,6 +2413,7 @@ MEVR_MOD_API void MevrModShutdown() {
     game::view_level::Shutdown();
     game::traversal::Shutdown();
     game::knockdown::Shutdown(exiting);
+    game::hit_reaction::Shutdown(exiting);
     gTraversalOn = false;
     game::melee::Shutdown();
     gMeleeOn = gMeleeRequests = gMeleeGestures = gMeleeHeavyGestures = gTraversalGestures = false;

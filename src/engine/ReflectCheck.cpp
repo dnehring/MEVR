@@ -4908,6 +4908,51 @@ void CheckKnockdown() {
 #endif
 }
 
+// game/HitReaction (lane HIT1, research/92-hit-flinch.md, every game): the hit flinch refused for the player in VR first person.
+void CheckHitReaction() {
+    CheckField("Engine.Pawn", "Health", SDK_FIELD(APawn, Health));
+    CheckField("Engine.Pawn", "Controller", SDK_FIELD(APawn, Controller));
+    CheckField("Engine.Actor", "WorldInfo", SDK_FIELD(AActor, WorldInfo));
+    CheckField("Engine.WorldInfo", "PawnList", SDK_FIELD(AWorldInfo, PawnList));
+    CheckField("Engine.Pawn", "NextPawn", SDK_FIELD(APawn, NextPawn));
+#if defined(MEVR_GAME_LE1)
+    CheckField("SFXGame.BioPawn", "m_oBehavior", SDK_FIELD(ABioPawn, m_oBehavior));
+    CheckFunction("SFXGame.BioPawnBehavior.PlayDamageAnim");
+    PARAM(UBioPawnBehavior_execPlayDamageAnim_Parms, "SFXGame.BioPawnBehavior.PlayDamageAnim", fDamage);
+    CheckField("SFXGame.BioPawnBehavior", "m_bPlayDamageAnim", SDK_BOOL(UBioPawnBehavior, m_bPlayDamageAnim));
+    CheckField("SFXGame.BioPawnBehavior", "m_fDamageAnimMag", SDK_FIELD(UBioPawnBehavior, m_fDamageAnimMag));
+#else
+    CheckFunction("SFXGame.BioCustomAction.CanDoCustomAction");
+    PARAM(UBioCustomAction_execCanDoCustomAction_Parms, "SFXGame.BioCustomAction.CanDoCustomAction", ReturnValue);
+#if defined(MEVR_GAME_LE2)
+    CheckField("SFXGame.BioCustomAction", "oPawn", SDK_FIELD(UBioCustomAction, oPawn));
+    CheckField("SFXGame.BioPawn", "bCanPlayPhysicsHitReactions", SDK_BOOL(ABioPawn, bCanPlayPhysicsHitReactions));
+    CheckField("SFXGame.SFXPlayerController", "CurrentCustomAction", SDK_FIELD(ASFXPlayerController, CurrentCustomAction));
+    CheckFunction("SFXGame.SFXPawn_Player.PlayAnimatedReaction");
+    PARAM(ASFXPawn_Player_execPlayAnimatedReaction_Parms, "SFXGame.SFXPawn_Player.PlayAnimatedReaction", CustomAction);
+    PARAM(ASFXPawn_Player_execPlayAnimatedReaction_Parms, "SFXGame.SFXPawn_Player.PlayAnimatedReaction", InstigatedBy);
+    PARAM(ASFXPawn_Player_execPlayAnimatedReaction_Parms, "SFXGame.SFXPawn_Player.PlayAnimatedReaction", bPlayImpact);
+#else
+    CheckField("SFXGame.BioCustomAction", "m_oPawn", SDK_FIELD(UBioCustomAction, m_oPawn));
+    CheckField("SFXGame.BioPawn", "CurrentCustomAction", SDK_FIELD(ABioPawn, CurrentCustomAction));
+    CheckFunction("SFXGame.BioPawn.StartCustomAction");
+    PARAM(ABioPawn_eventStartCustomAction_Parms, "SFXGame.BioPawn.StartCustomAction", NewAction);
+#endif
+    CheckClass<USFXCustomAction_DamageReaction>("SFXGame.SFXCustomAction_DamageReaction");
+    CheckFunction("SFXGame.BioPawn.GetCurrentCustomAction");
+    PARAM(ABioPawn_execGetCurrentCustomAction_Parms, "SFXGame.BioPawn.GetCurrentCustomAction", pAction);
+    CheckField("Engine.Pawn", "Weapon", SDK_FIELD(APawn, Weapon));
+    CheckField("Engine.Weapon", "InstantHitDamageTypes", SDK_FIELD(AWeapon, InstantHitDamageTypes));
+    CheckFunction("Engine.Actor.TakeDamage");
+    PARAM(AActor_eventTakeDamage_Parms, "Engine.Actor.TakeDamage", DamageAmount);
+    PARAM(AActor_eventTakeDamage_Parms, "Engine.Actor.TakeDamage", EventInstigator);
+    PARAM(AActor_eventTakeDamage_Parms, "Engine.Actor.TakeDamage", HitLocation);
+    PARAM(AActor_eventTakeDamage_Parms, "Engine.Actor.TakeDamage", Momentum);
+    PARAM(AActor_eventTakeDamage_Parms, "Engine.Actor.TakeDamage", DamageType);
+    PARAM(AActor_eventTakeDamage_Parms, "Engine.Actor.TakeDamage", DamageCauser);
+#endif
+}
+
 // game/SceneWaits (lane FPC5, every game): the level's touch events a scene may wait on, their triggers' collision and the check.
 void CheckSceneWaits() {
     CheckClass<USeqEvent_Touch>("Engine.SeqEvent_Touch");
@@ -5018,6 +5063,7 @@ bool Run(hook::Context& context) {
     CheckSceneWaits();
     CheckPoseCovers();
     CheckKnockdown();
+    CheckHitReaction();
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     CheckLeave();
 #endif

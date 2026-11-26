@@ -12314,6 +12314,8 @@ int RunEyesInBodyTests();
 int RunHeadDriveTests();
 // tests/KnockdownTests.cpp: a knockdown on foot hides the body under a dip (core/vr/Knockdown, research/76 section 9.2).
 int RunKnockdownTests();
+// tests/HitReactionTests.cpp: the game's hit flinch refused in VR first person (core/vr/HitReaction, research/92).
+int RunHitReactionTests();
 // tests/SceneHandsTests.cpp: the scene's hands retargeted onto the driven head (core/ik/SceneHands).
 int RunSceneHandsTests();
 // tests/BasePoseTests.cpp: the player's base pose (core/ik/BasePose, research/76).
@@ -12595,6 +12597,7 @@ int main() {
     gFailures += RunEyesInBodyTests();
     gFailures += RunHeadDriveTests();
     gFailures += RunKnockdownTests();
+    gFailures += RunHitReactionTests();
     gFailures += RunSceneHandsTests();
     gFailures += RunBasePoseTests();
     gFailures += RunSeatedBodyTests();
