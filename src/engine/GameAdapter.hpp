@@ -312,6 +312,17 @@ inline constexpr bool kActionCameras = true;
 inline constexpr bool kActionCameras = false;
 #endif
 
+// The hit flinch (game/HitReaction, research/92-hit-flinch.md): ME2's and ME3's custom actions name their pawn differently
+// (BioCustomAction.oPawn, m_oPawn); only ME2's BioPawn has the partial physics blend at a hit (DoPhysicsBodyImpact, gated by
+// bCanPlayPhysicsHitReactions). ME1 has no custom actions: its flinch is BioPawnBehavior.m_bPlayDamageAnim.
+#if defined(MEVR_GAME_LE2)
+inline constexpr char const* kCustomActionPawn = "oPawn";
+inline constexpr bool kPhysicsHitReactions = true;
+#elif defined(MEVR_GAME_LE3)
+inline constexpr char const* kCustomActionPawn = "m_oPawn";
+inline constexpr bool kPhysicsHitReactions = false;
+#endif
+
 // The shouldered gun (game/SupportGrip, game/ZoomedShots; the ME2 and ME3 audits' WPN-09, docs/trilogy-plan.md "Answered
 // 2026-11-18, later": option B). kSupportGripHoldsLt: both hands on the gun at the shoulder hold LT, the game's own aimed fire
 // (ME1: its accuracy, no camera of its own on a rifle). The sequels' LT is SFXGameModeDefault.TightAim -> SFXWeapon.SetZoomed
