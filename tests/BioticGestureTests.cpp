@@ -217,7 +217,7 @@ void TestFocus() {
         r.focus = false;
         XrVector3f const chest = bio::ShieldCentre(kHead, r.settings);
         r.Hold(chest, kPalmSide, 0.1);
-        r.Hold(chest, kPalmSide, 0.1, 0.9f);
+        r.Hold(chest, kPalmSide, 0.25, 0.9f);
         CHECK(r.Count(bio::Gesture::Shield) == 1);
     }
     CHECK(bio::NeedsFocus(bio::Gesture::Slam) && !bio::NeedsFocus(bio::Gesture::Shield));
@@ -350,13 +350,15 @@ void TestShield() {
     XrVector3f const chest = bio::ShieldCentre(kHead, s);
     CHECK(std::abs(chest.y - (1.70f - s.shieldBelowM)) < 1e-4f);
     CHECK(std::abs(chest.z + s.shieldAheadM) < 1e-4f);
-    // On the chest, the grip squeezed: the shield.
+    // On the chest, the grip squeezed and held a moment: the shield (not before shieldHoldS).
     {
         Run r;
         r.focus = false;  // the shield is made without the trigger
         bio::Step const entered = r.Tick(chest, kPalmSide);
-        CHECK(entered.shieldEntered);
+        CHECK(entered.shieldEntered && entered.shieldOffered);
         r.Hold(chest, kPalmSide, 0.1);
+        r.Hold(chest, kPalmSide, 0.1, 0.9f);
+        CHECK(r.Count(bio::Gesture::Shield) == 0);
         r.Hold(chest, kPalmSide, 0.1, 0.9f);
         CHECK(r.Count(bio::Gesture::Shield) == 1);
     }
@@ -368,21 +370,32 @@ void TestShield() {
         r.Hold({-0.3f, 1.2f, -0.4f}, kPalmSide, 0.1, 0.9f);
         CHECK(r.fired.empty());
     }
-    // A tap of the chest, then the grip 0.3 s later on the way out: the shield; 1 s later: nothing.
+    // A tap of the chest, then the grip 0.3 s later on the way out: no shield (the hand must be on the chest: the owner,
+    // 2026-11-25); with bioticShieldWindowS 0.6 (the old rule) the shield; 1 s later: nothing.
     {
         Run r;
         r.focus = false;  // the shield is made without the trigger
         r.Hold(chest, kPalmSide, 0.1);
         r.Hold({-0.3f, 1.2f, -0.4f}, kPalmSide, 0.3);
-        r.Hold({-0.3f, 1.2f, -0.4f}, kPalmSide, 0.1, 0.9f);
+        r.Hold({-0.3f, 1.2f, -0.4f}, kPalmSide, 0.25, 0.9f);
+        CHECK(r.fired.empty());
+    }
+    {
+        Run r;
+        r.focus = false;
+        r.settings.shieldWindowS = 0.6f;
+        r.Hold(chest, kPalmSide, 0.1);
+        r.Hold({-0.3f, 1.2f, -0.4f}, kPalmSide, 0.3);
+        r.Hold({-0.3f, 1.2f, -0.4f}, kPalmSide, 0.25, 0.9f);
         CHECK(r.Count(bio::Gesture::Shield) == 1);
     }
     {
         Run r;
-        r.focus = false;  // the shield is made without the trigger
+        r.focus = false;
+        r.settings.shieldWindowS = 0.6f;
         r.Hold(chest, kPalmSide, 0.1);
         r.Hold({-0.3f, 1.2f, -0.4f}, kPalmSide, 1.0);
-        r.Hold({-0.3f, 1.2f, -0.4f}, kPalmSide, 0.1, 0.9f);
+        r.Hold({-0.3f, 1.2f, -0.4f}, kPalmSide, 0.25, 0.9f);
         CHECK(r.fired.empty());
     }
     // A squeeze something else took (ME1's grenade at the left chest): no shield.
@@ -401,21 +414,70 @@ void TestShield() {
         r.Hold(chest, kPalmSide, 0.2, 0.9f);
         CHECK(r.fired.empty());
         r.Hold(chest, kPalmSide, 0.1, 0.0f);
-        r.Hold(chest, kPalmSide, 0.1, 0.9f);
+        r.Hold(chest, kPalmSide, 0.25, 0.9f);
         CHECK(r.Count(bio::Gesture::Shield) == 1);
     }
-    // The cooldown: a push 0.3 s after a shield is held back.
+    // The shield has its own cooldown: a push 0.3 s after a shield casts (it held pushes back until 2026-11-25).
     {
         Run r;
         r.focus = false;  // the shield is made without the trigger
         r.Hold(chest, kPalmSide, 0.1);
-        r.Hold(chest, kPalmSide, 0.1, 0.9f);
+        r.Hold(chest, kPalmSide, 0.25, 0.9f);
         r.focus = true;
         r.Hold({-0.15f, 1.4f, -0.5f}, kPalmSide, 0.2);
         r.Tick({-0.15f, 1.4f, -0.55f}, kPalmSide, 0.0f, true);
         CHECK(r.Count(bio::Gesture::Shield) == 1);
-        CHECK(r.Count(bio::Gesture::Push) == 0);
-        CHECK(!r.refused.empty() && r.refused.back() == bio::Gesture::Push);
+        CHECK(r.Count(bio::Gesture::Push) == 1);
+    }
+    // A push made from the chest with the trigger held: no tick, no target, no shield, the push casts.
+    {
+        Run r;
+        bool entered = false, offered = false;
+        for (double t = 0.0; t < 0.3; t += kTick) {
+            bio::Step const step = r.Tick(chest, kPalmSide);
+            entered = entered || step.shieldEntered;
+            offered = offered || step.shieldOffered;
+        }
+        r.Tick({chest.x, chest.y, chest.z - 0.12f}, kPalmSide, 0.0f, true);
+        CHECK(!entered && !offered);
+        CHECK(r.Count(bio::Gesture::Push) == 1 && r.Count(bio::Gesture::Shield) == 0);
+    }
+    // A punch from the chest: the grip closed first, the trigger 0.08 s later (it lags the grip in play): a fist, no shield.
+    {
+        Run r;
+        r.focus = false;
+        r.Hold(chest, kPalmSide, 0.5);
+        r.Hold(chest, kPalmSide, 0.08, 0.9f);
+        r.focus = true;
+        bool dropped = false;
+        for (double t = 0.0; t < 0.3; t += kTick) dropped = r.Tick(chest, kPalmSide, 0.9f).shieldDropped != nullptr || dropped;
+        r.Tick({chest.x, chest.y, chest.z - 0.12f}, kPalmSide, 0.9f, true);
+        CHECK(dropped);
+        CHECK(r.Count(bio::Gesture::Shield) == 0);
+        CHECK(r.Count(bio::Gesture::FistPush) == 1);
+    }
+    // The trigger let go just before the squeeze (the end of a push): no shield; after shieldFocusClearS it is one again.
+    {
+        Run r;
+        r.Hold(chest, kPalmSide, 0.2);
+        r.focus = false;
+        r.Hold(chest, kPalmSide, 0.2);
+        r.Hold(chest, kPalmSide, 0.3, 0.9f);
+        CHECK(r.Count(bio::Gesture::Shield) == 0);
+        r.Hold(chest, kPalmSide, 0.2);
+        r.Hold(chest, kPalmSide, 0.3, 0.9f);
+        CHECK(r.Count(bio::Gesture::Shield) == 1);
+    }
+    // The grip squeezed as the hand leaves the chest fast (a motion from the chest without the trigger yet): no shield.
+    {
+        Run r;
+        r.focus = false;
+        r.Hold(chest, kPalmSide, 0.5);
+        for (int i = 1; i <= 27; ++i) {
+            float const k = static_cast<float>(i) / 27.0f;
+            r.Tick({chest.x, chest.y, chest.z - 0.4f * k}, kPalmSide, 0.9f);  // 1.3 m/s forward, the grip closed
+        }
+        CHECK(r.Count(bio::Gesture::Shield) == 0);
     }
 }
 

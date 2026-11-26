@@ -18,7 +18,7 @@
 //   Pull    the arm out, the hand yanked back toward the body (the push's inverse);
 //   Slam    the hand high, palm down, brought down fast (the lift's inverse);
 // and, without the trigger:
-//   Shield  the hand on the chest and the grip squeezed (a tap of the chest, then the grip).
+//   Shield  the grip alone squeezed with the hand still on the chest (held a moment; the trigger never with it).
 // The fist layer (the owner, 2026-11-23): the same four motions with the grip closed too (trigger and grip held through
 // the motion) cast a second set, FistLift, FistPush, FistPull, FistSlam (no palm rule: a fist's palm faces anywhere).
 // Which power each gesture casts is per game and assignable (ME1 has Lift and no Pull or Slam, ME2 and ME3 Pull and Slam
@@ -67,14 +67,22 @@ struct Settings {
     // The arm's return: after a push, a pull, a lift or a slam, the other motions don't cast for switchS (a push's hand
     // coming back is no pull, a lift's coming down no slam).
     float switchS = 0.5f;
-    // Shield: the chest point under and ahead of the eyes (the self-cast chest's), the grip squeezed (past 0.6, from under
-    // 0.3) while the hand is in it or within shieldWindowS after it left. Never with the focus held (requireTrigger): a grip
-    // squeezed with the trigger held makes a fist for the fist layer.
+    // Shield: the grip alone on the chest (the owner, 2026-11-25: a push made from the chest came out as Barrier, or was held
+    // back by its cast). The chest point under and ahead of the eyes (the self-cast chest's); the grip squeezed (past 0.6,
+    // from under 0.3) with the hand in it (or within shieldWindowS after it left: 0, none, by default) and held there, still
+    // (under shieldStillMS), for shieldHoldS, the trigger untouched all along and for shieldFocusClearS before (requireTrigger:
+    // a grip squeezed with the trigger held, or the trigger coming within the hold, is a fist for the fist layer). Only then is
+    // the chest point the shield's: its tick and its target show (Step::shieldOffered).
     float shieldBelowM = 0.28f;
     float shieldAheadM = 0.14f;
     float shieldRadiusM = 0.12f;
-    float shieldWindowS = 0.6f;
-    float cooldownS = 0.6f;     // between any two casts by gesture
+    float shieldWindowS = 0.0f;
+    float shieldHoldS = 0.15f;
+    float shieldFocusClearS = 0.4f;
+    float shieldStillMS = 0.8f;
+    // Between two casts by gesture: the motions (push, pull, lift, slam, the fist layer's) among themselves, the shield on its
+    // own (a shield never holds back a push, nor a push the shield).
+    float cooldownS = 0.6f;
 };
 
 struct Input {
@@ -116,13 +124,23 @@ struct State {
     bool inShield = false;
     double shieldLeft = -1e9;   // when the hand last left the chest point
     bool gripDown = false;      // latched with hysteresis
+    double lastFocus = -1e9;    // when the trigger was last held
+    double lastShield = -1e9;   // the shield's last cast (its own cooldown)
+    bool shieldOffered = false; // last tick's Step::shieldOffered
+    bool shieldPending = false; // squeezed on the chest, waiting out shieldHoldS
+    double shieldSqueezedAt = -1e9;
 };
 
 struct Step {
     Gesture fired = Gesture::None;
     Gesture refused = Gesture::None;  // a motion that matched but the cooldown or the switch gate held it (logged)
     Gesture unfocused = Gesture::None;  // a motion that matched without the trigger held (logged: the trigger's hint)
-    bool shieldEntered = false;       // the hand came into the chest point this tick (a tick)
+    // The chest point is the shield's now (the hand in it, the trigger off for shieldFocusClearS): its target shows. Entered:
+    // it became so this tick (the tick in the hand), never while a push is made from the chest with the trigger held.
+    bool shieldOffered = false;
+    bool shieldEntered = false;
+    // A squeeze on the chest that didn't become the shield, and why ("the trigger came: a fist" ...); null when none.
+    char const* shieldDropped = nullptr;
     bool inShield = false;
     float shieldDistanceM = 1e9f;
     float palmUp = 0.0f;

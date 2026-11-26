@@ -1808,8 +1808,10 @@ animated bend taken out of each joint down to 6 degrees, never past straight; a 
   by gesture** (research/88, every game, on by default: `[PowerWheel] biotics`): one Biotics tile replaces the biotic powers the
   gestures cast; equipped, with the left trigger held and the hand off the gun (the focus; on the foregrip the trigger stays the
   weapon wheel's), the lift (low, palm up, raised), push, pull (arm out, yanked in) and slam (high, palm down, brought down) cast
-  them, the same with a fist too the fist layer (`bioticFist*`: Warp, Stasis, Charge, Reave, Nova, Shockwave by game), and without
-  the trigger the hand on the chest with the grip the shield (`core/vr/BioticGestures`, `TickBiotics`, `Coach::Biotics` card);
+  them, the same with a fist too the fist layer (`bioticFist*`: Warp, Stasis, Charge, Reave, Nova, Shockwave by game), and the
+  grip alone, the hand still on the chest for 0.15 s, the trigger off then and 0.4 s before, the shield (the owner, 2026-11-25:
+  a push from the chest came out as Barrier; its tick and target only then, its own cooldown; research/88 section 12;
+  `core/vr/BioticGestures`, `TickBiotics`, `Coach::Biotics` card);
   `bioticLift`/`Push`/`Pull`/`Shield`/`Slam = auto | none | <label>` (ME1 Lift, Throw, Singularity, Barrier; the sequels
   Singularity, Throw, Pull, Barrier, Slam); `mevr powerwheel biotics`, `biotic <gesture>`. **The hand glows with the focus, the
   wrist's ring is the timer** (the owner, 2026-11-23; research/88 section 8): an ember while the powers cool, full when ready, a
@@ -1848,7 +1850,8 @@ animated bend taken out of each joint down to 6 degrees, never past straight; a 
   vfx:`; snapshots `"vfx"`, `"mod"."powerVfx"`. **The bolt** (research/86 sections 10.6-10.7; `core/vr/VfxBolt`, HostServices v48
   `setVfxBolt`, `game/PowerVfxBolt.inc`; `[Vfx] bolt = 1` by default since 2026-11-24 (the owner), `mevr vfx bolt feed off` live; so
   the sequels' depth taps hook at attach for every player, and the renderer warms up once before the first cast): every
-  accepted cast of Throw, Pull, Warp (Lift, Lash as Pull; Flare, Singularity as Warp: `bolt::KindOfPower`) charges in the drawn
+  accepted cast of the kinds `[Vfx] boltPowers` lists (`throw` by default since 2026-11-25, the owner: only the throw kind;
+  `throw, pull, warp` as before: Throw, Pull, Warp; Lift, Lash as Pull; Flare, Singularity as Warp: `bolt::KindOfPower`) charges in the drawn
   left palm and flies to the target in its kind's colours (each sprite and ribbon names its palette, `Frame::palettes`: one pass
   for every effect). ME1's arrives at the game's release (`NoteBoltRelease`); the sequels' ride their own projectile, handed over
   by ME2's `BioActivePower.SpawnProjectile` event (moved there to the palm with `SetLocation`) and ME3's

@@ -9,7 +9,17 @@
 #   tools/power-arena.ps1 -Here              the game already running at UNC20 (a save loaded there): out of the Mako, god
 #                                            mode, powers, the squad awake, soldiers; no backup, no launch
 #   tools/power-arena.ps1 -Refill            the game already in the arena: more soldiers, nothing else
+#   tools/power-arena.ps1 -Waves             waves instead of one ring (the owner, 2026-11-25: "I kill 10, then wave 2 starts
+#                                            with 12"): wave 1 has -WaveSize soldiers, each later one -WaveGrow more; the next
+#                                            comes once as many hostiles as the last wave had are down (or none is left), a
+#                                            -WaveGapS breather after; -WaveEveryS > 0 also sends one after that long; never more
+#                                            than -MaxAlive alive. Runs until the game closes (or -WaveCount waves; Ctrl+C stops
+#                                            it). With -Here or -Refill in a running arena too. Counts the living by `mevr
+#                                            context` (VR on foot).
+#   tools/power-arena.ps1 -Refill -Waves -NoCooldown   waves, and every power's cooldown zeroed each second
 #   tools/power-arena.ps1 -Restore           after closing the game: the saves and settings put back from the last backup
+#
+# The powers given: the six biotics (Throw, Lift, Warp, Singularity, Barrier, Stasis) and Overload, as bonus talents.
 #
 # Opening UNC20 and the Mako's landing autosave into the career: always -Restore after the session (the backup is in
 # %LOCALAPPDATA%\MEVR\arena-backup\<stamp>, its path in latest.txt). The players' build needs [Debug] requests = 1 for the
@@ -23,7 +33,15 @@ param(
     [switch]$Here,
     [switch]$Restore,
     [switch]$NoPowers,
-    [switch]$Row              # a row ahead instead of a ring all around (Shepard leaves the Mako facing it)
+    [switch]$Row,             # a row ahead instead of a ring all around (Shepard leaves the Mako facing it)
+    [switch]$Waves,
+    [int]$WaveSize = 10,      # the first wave; each later one -WaveGrow more
+    [int]$WaveGrow = 2,
+    [double]$WaveEveryS = 0,  # > 0: also a wave this long after the last, however many are down
+    [double]$WaveGapS = 3,    # the breather between a wave's last kill and the next
+    [int]$MaxAlive = 40,      # a wave is cut so the living never pass this
+    [int]$WaveCount = 0,      # 0: until the game closes
+    [switch]$NoCooldown       # with -Waves: every power's cooldown zeroed each second (`set BioPower m_fCooldownRemaining 0`)
 )
 $ErrorActionPreference = 'Stop'
 
@@ -76,12 +94,76 @@ function Wait-Mode([int]$mode, [int]$seconds) {
     }
     return $null
 }
-function Spawn-Row {
+function Spawn-Row([int]$n = $Count) {
     $layout = if ($Row) { 'hostile' } else { 'hostile,ring' }
-    $out = Invoke-Console @("mevr spawnpawn $Type $Count $DistanceM $SpreadM $layout")
+    $out = Invoke-Console @("mevr spawnpawn $Type $n $DistanceM $SpreadM $layout")
     $made = ([regex]::Matches($out, 'hostile, ChangeSquads\(\w+\) true')).Count
-    Write-Host ("spawned $made of $Count hostile soldiers $DistanceM m " + $(if ($Row) { 'ahead' } else { 'around you' }))
+    Write-Host ("spawned $made of $n hostile soldiers $DistanceM m " + $(if ($Row) { 'ahead' } else { 'around you' }))
     if ($made -eq 0) { Write-Warning $out }
+    return $made
+}
+function Get-Alive([string]$out = (Invoke-Console @('mevr context'))) {
+    # The living hostiles: the squad context's groups (`E<id> <type> x<n> | ...`), read every 0.25 s on foot in VR; -1 when
+    # the console doesn't answer.
+    if ($out -notmatch '(?m)^NOW ') { return -1 }
+    $n = 0
+    foreach ($g in [regex]::Matches($out, '(?m)^E\d+ .*? x(\d+) \|')) { $n += [int]$g.Groups[1].Value }
+    return $n
+}
+function Run-Waves {
+    $wave = 0
+    $made = 0               # the last wave's soldiers
+    $peak = 0               # the most alive counted since it came (the context counts a spawn a moment late)
+    $down = 0               # hostiles down since it came: the peak less the living
+    $cleared = $null        # when the last wave was cleared (its count down), for the breather
+    $last = [datetime]::MinValue
+    $first = $null          # the first wave's time
+    $everCounted = $false   # a hostile counted since: else the context can't see them (VR off, the module off)
+    Write-Host ("waves: {0} first, each {1} more; the next once as many as the last wave had are down (or none is left), {2:N0} s after; at most {3} alive; Ctrl+C stops" -f $WaveSize, $WaveGrow, $WaveGapS, $MaxAlive)
+    if ($NoCooldown) { Write-Host 'waves: no cooldowns (every power ready again within a second)' }
+    while (Get-Process MassEffect1 -ErrorAction SilentlyContinue) {
+        Start-Sleep -Seconds $(if ($NoCooldown) { 1 } else { 2 })
+        # One console call a poll (console.ps1 has no lock: two callers at once would race on the request file).
+        $lines = @('mevr vehicle', 'mevr context')
+        if ($NoCooldown) { $lines += 'set BioPower m_fCooldownRemaining 0' }
+        $out = Invoke-Console $lines
+        $m = if ($out -match 'map (\S+), game mode (-?\d+),') { @{ map = $Matches[1]; mode = [int]$Matches[2] } } else { $null }
+        if (-not $m -or $m.mode -ne 0) { continue }   # a menu, a conversation, the Mako, a load: no wave
+        $alive = Get-Alive $out
+        if ($alive -lt 0) { continue }
+        if ($alive -gt 0) { $everCounted = $true }
+        elseif (-not $everCounted -and $first -and ((Get-Date) - $first).TotalSeconds -gt 20) {
+            Write-Warning "waves: the squad context counted no hostile in the 20 s after the first wave (is VR on? [SquadContext] enabled?): stopping"
+            return
+        }
+        if ($wave -gt 0) {
+            if (((Get-Date) - $last).TotalSeconds -lt 2) { continue }   # the context counts a new wave within a second or so
+            $peak = [Math]::Max($peak, $alive)
+            $nowDown = [Math]::Max(0, $peak - $alive)
+            if ($nowDown -ne $down) {
+                $down = $nowDown
+                Write-Host ("wave {0}: {1} of {2} down ({3} alive)" -f $wave, [Math]::Min($down, $made), $made, $alive)
+            }
+            $done = $down -ge $made -or $alive -eq 0
+            $timed = $WaveEveryS -gt 0 -and ((Get-Date) - $last).TotalSeconds -ge $WaveEveryS
+            if (-not $done -and -not $timed) { $cleared = $null; continue }
+            if ($done -and -not $cleared) { $cleared = Get-Date; Write-Host ("wave {0} cleared" -f $wave) }
+            if (-not $timed -and ((Get-Date) - $cleared).TotalSeconds -lt $WaveGapS) { continue }
+        }
+        $size = [Math]::Min($WaveSize + $wave * $WaveGrow, [Math]::Min(40, $MaxAlive - $alive))
+        if ($size -le 0) { continue }
+        ++$wave
+        Write-Host ("wave {0} ({1:HH:mm:ss}, {2} alive): " -f $wave, (Get-Date), $alive) -NoNewline
+        $made = Spawn-Row $size
+        if ($made -le 0) { $made = $size }   # the console's answer unread: count the wave as asked
+        $peak = $alive + $made
+        $down = 0
+        $cleared = $null
+        $last = Get-Date
+        if (-not $first) { $first = $last }
+        if ($WaveCount -gt 0 -and $wave -ge $WaveCount) { Write-Host "waves: $wave sent, done"; return }
+    }
+    Write-Host 'waves: the game closed'
 }
 
 if ($Restore) {
@@ -101,7 +183,7 @@ if ($Restore) {
 if ($Refill) {
     $m = Get-Mode
     if (-not $m -or $m.mode -ne 0) { throw "not on foot in the game (mevr vehicle: $($m.map) mode $($m.mode))" }
-    Spawn-Row
+    if ($Waves) { Run-Waves } else { $null = Spawn-Row }
     exit 0
 }
 
@@ -140,12 +222,12 @@ if (-not $m -or $m.map -ne 'BIOA_UNC20' -or $m.mode -ne 0) { throw "not on foot 
 # 4. God mode, the powers, the level's mercenaries awake, a row of ours.
 Invoke-Console @('god') | Out-Null
 if (-not $NoPowers) {
-    # Bonus talents: GiveBonusTalent then ScaleTalentByIncrement (research/55: Throw 49, Singularity 57, Barrier 63, Overload 84;
-    # the other powers' ids are still to be read from BIOG_2DA_Talents_X.Talent_BonusTalents).
+    # Bonus talents: GiveBonusTalent then ScaleTalentByIncrement (research/55; the ids as tools/qa-combos/specs/le1-biotics-audit.json:
+    # Throw 49, Lift 50, Warp 56, Singularity 57, Barrier 63, Stasis 64; Overload 84).
     $grant = @()
-    foreach ($id in 49, 57, 63, 84) { $grant += "GiveBonusTalent $id"; $grant += "ScaleTalentByIncrement $id 1" }
+    foreach ($id in 49, 50, 56, 57, 63, 64, 84) { $grant += "GiveBonusTalent $id"; $grant += "ScaleTalentByIncrement $id 1" }
     Invoke-Console $grant | Out-Null
-    Write-Host 'powers given: Throw, Singularity, Barrier, Overload (plus the class own)'
+    Write-Host 'powers given: Throw, Lift, Warp, Singularity, Barrier, Stasis, Overload (plus the class own)'
 }
 $list = Invoke-Console @('mevr instances BioSeqAct_ModifyPropertyPawn 00_DSG.TheWorld.PersistentLevel.Main_Sequence.BioSeq')
 if ($list -match '\[(\d+)\][^\n]*ModifyPropertyPawn_1\b') {
@@ -154,5 +236,10 @@ if ($list -match '\[(\d+)\][^\n]*ModifyPropertyPawn_1\b') {
 } else {
     Write-Warning "UNC20's wake action wasn't found: the spawned soldiers may stand idle"
 }
-Spawn-Row
+if ($Waves) {
+    Write-Host ("READY in {0:N0} s: put the headset on; the first wave comes now. After closing the game: tools/power-arena.ps1 -Restore" -f ((Get-Date) - $started).TotalSeconds)
+    Run-Waves
+    exit 0
+}
+$null = Spawn-Row
 Write-Host ("READY in {0:N0} s: put the headset on. More: tools/power-arena.ps1 -Refill. After closing the game: tools/power-arena.ps1 -Restore" -f ((Get-Date) - $started).TotalSeconds)

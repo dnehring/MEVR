@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 namespace mevr::vr::vfx::bolt {
 namespace {
@@ -187,6 +188,36 @@ bool KindOfPower(std::string_view name, Kind* kind, float* holdS) {
     if (kind != nullptr) *kind = k;
     if (holdS != nullptr) *holdS = hold;
     return true;
+}
+
+unsigned KindsFromList(std::string_view list) {
+    unsigned kinds = 0;
+    bool named = false;  // a word was read (so "none" is none, not the default)
+    std::size_t i = 0;
+    while (i < list.size()) {
+        while (i < list.size() && (list[i] == ',' || list[i] == ' ' || list[i] == '\t' || list[i] == ';')) ++i;
+        std::size_t const start = i;
+        while (i < list.size() && list[i] != ',' && list[i] != ' ' && list[i] != '\t' && list[i] != ';') ++i;
+        std::string word(list.substr(start, i - start));
+        for (char& c : word) {
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        }
+        if (word.empty()) continue;
+        if (word == "all") {
+            kinds |= 0x7u;
+            named = true;
+        } else if (word == "none") {
+            named = true;
+        } else {
+            for (Kind const k : {Kind::Throw, Kind::Pull, Kind::Warp}) {
+                if (word == Name(k)) {
+                    kinds |= 1u << static_cast<unsigned>(k);
+                    named = true;
+                }
+            }
+        }
+    }
+    return named ? kinds : kDefaultBoltKinds;
 }
 
 Settings Palette(Kind kind, Settings const& base) {

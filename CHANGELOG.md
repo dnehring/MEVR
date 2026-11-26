@@ -7,6 +7,11 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Barrier by gesture no longer gets in the way of your other biotics (all three games).** Barrier now comes only from the
+  grip alone: squeeze it with your hand resting on your chest and hold it a moment, with the left trigger off. A push or a
+  punch you start from your chest stays a push or a punch, even if you squeeze the grip a moment before the trigger. The chest's
+  marker and its tick in your hand show only when Barrier is on offer, not while you hold the trigger. A Barrier no longer
+  holds back the push that follows it.
 - **Your gun no longer goes through people and walls (all three games).** Push the muzzle into a wall, a crate or someone's
   chest and the gun stops at the surface and slides along it while your hand goes on, with a buzz, like your empty hand does
   with people. Your shots leave the gun where you see it. Your other hand rests on the barrel instead of passing through it,
@@ -24,10 +29,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   turns it off.
 - **Fixed: Thespian mode's switch in the menu jumped back to off.** Turning on Speak Shepard's lines on the Voice page turned
   the mode on but showed the switch off again a moment later. The menu now shows every setting as the game uses it.
-- **Biotics you see leave your hand (all three games).** When you cast Throw, Pull or Warp (and Lift, Lash, Flare or
-  Singularity), a bolt of biotic light gathers in your left palm and flies to the target, each power in its own colours; Pull's
-  and Lift's ribbon stays on the target while it floats. On Mass Effect 2 the game's own projectile now starts from your left hand,
-  not from Shepard's body. `[Vfx] bolt = 0` turns it off.
+- **Biotics you see leave your hand (all three games).** When you cast Throw, a bolt of biotic light gathers in your left palm
+  and flies to the target. `[Vfx] boltPowers = throw, pull, warp` gives Pull, Warp, Lift, Lash, Flare and Singularity theirs too,
+  each in its own colours (Pull's and Lift's ribbon stays on the target while it floats). On Mass Effect 2 the game's own
+  projectile now starts from your left hand, not from Shepard's body. `[Vfx] bolt = 0` turns it off.
 - **Biotics curve round cover (all three games).** Throw, Pull, Warp and the other aimed biotics now find their own way to an
   enemy behind cover: round the side, over the top or hooking in behind it, the gentlest way the level leaves. On Mass Effect 2
   and 3 the game's own projectile flies that way too, so it hits. An enemy you had locked stays locked for 3 seconds after ducking

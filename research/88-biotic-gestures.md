@@ -61,7 +61,7 @@ right free for the gun (the owner's rule of 2026-11-05):
 | Push | trigger held; the push the wheel has had since research/55 section 7 (`StepPush`: `pushSpeedMS` 1.6 m/s along the hand's ray over `pushTravelM` 0.10 m, cast once the arm is out) |
 | Pull | trigger held, hand open, the arm out (`bioticPullReachM` 0.35 m ahead of the eyes, flat), the hand brought in toward the body at `bioticPullSpeedMS` 1.4 m/s over the last 0.12 s and at least `bioticPullTravelM` 0.15 m, more level than down |
 | Slam | trigger held, hand open, high (at most `bioticSlamHighM` 0.10 m under the eyes, or above them) with the palm down (the lift's 57 degrees, of down), brought down `bioticSlamSpeedMS` 1.4 m/s over the last 0.15 s and at least `bioticSlamTravelM` 0.25 m, the palm still down |
-| Shield | no trigger: the hand on the chest point (the chest self-cast's: 0.28 m under the eyes, 0.14 m ahead, radius `bioticShieldRadiusM` 0.12 m) and a new grip squeeze there or within `bioticShieldWindowS` 0.6 s after leaving it |
+| Shield | the grip alone (since 2026-11-25, section 12): the hand on the chest point (the chest self-cast's: 0.28 m under the eyes, 0.14 m ahead, radius `bioticShieldRadiusM` 0.12 m), a new grip squeeze there with the hand still (`bioticShieldStillMS` 0.8 m/s), held there `bioticShieldHoldS` 0.15 s, the trigger off throughout and for `bioticShieldFocusClearS` 0.4 s before (`bioticShieldWindowS` 0: no squeeze after leaving the point; 0.6 was the old rule) |
 
 **The trigger, the biotic focus** (`bioticTrigger = 1`; 0 casts the motions without it). The trigger must be held where the
 motion's window starts and at its end, so a trigger pulled as the motion begins casts and one pulled at its end doesn't; a
@@ -357,3 +357,47 @@ or the map's spawn sequence fired after the load).
 
 The fixed build ran on ME2 and ME3 from a worktree (`prep.ps1 -BuildDir`); ME1's run (section 10) was before the fix and passed
 anyway (its LB tap only swaps weapons). Not checked: ME1 again with the fix (its next run), the headset.
+
+## 12. The shield only with the grip alone; the bolt only for the throw kind (2026-11-25, the owner's headset session)
+
+The owner played ME1's arena (`tools/power-arena.ps1 -Waves -NoCooldown`, UNC20, the six biotics as bonus talents, god mode) on
+the real headset (a Quest over Virtual Desktop) and said: the shield "is impacting throw and others since when I push from my
+chest, it won't always work with the biotic barrier, so that should only nudge when I'm only doing grip on chest", and "the
+biotic charge where it throws a bolt should only be on the throw types of abilities".
+
+**What the log showed** (`LE1MEVR.log`, 21:01-21:18; casts by gesture lift 4, push 37, pull 23, shield 4, fist lift 12, fist
+push 13; refused: slam 12, fist yank 25, fist slam 11, all for "no power assigned"):
+
+- The old shield rule took a squeeze up to `shieldWindowS` 0.6 s **after** the hand left the chest, and needed only the trigger
+  off at the squeeze's tick. A push or a punch wound up at the chest, the grip closing a moment before the trigger (the trigger
+  lagged the motion 0.2-0.5 s: 98 `a push without the left trigger held` lines, each followed by `the left trigger is the
+  focus`), came out as Barrier: at 21:10:21.504 the trigger counted, at 21:10:22.574 `shield ... Barrier ... started`, and the
+  Throw pushed at 21:10:24.794 `the game refused it`.
+- The shield started the gestures' one cooldown (0.6 s), so a real shield held back the next push (the old test "a push 0.3 s
+  after a shield is held back").
+- The chest point's tick ("the hand is on the chest") and its target showed whenever the hand came to the chest, the trigger
+  held or not: every push wound up from the chest buzzed as if it were the shield's.
+
+**The rule since** (`core/vr/BioticGestures` `StepGestures`, `tests/BioticGestureTests.cpp` TestShield):
+
+1. A new grip squeeze with the hand in the chest point, still (under `shieldStillMS` 0.8 m/s over the last 0.1 s), the trigger
+   not held and not held in the last `shieldFocusClearS` 0.4 s, starts a pending shield; it casts once the grip has been held
+   there `shieldHoldS` 0.15 s. The trigger coming, the hand moving off or leaving the point, the grip opening or the squeeze going
+   to something else (ME1's grenade) drop it, logged once a second: `power wheel: biotics: a squeeze on the chest, no shield:
+   <why>` (`Step::shieldDropped`).
+2. `shieldWindowS` 0 by default: no squeeze after the hand left the point (0.6 brings the old rule back).
+3. The shield has its own cooldown (`State::lastShield`); the motions keep theirs among themselves (`State::lastMotion`).
+4. `Step::shieldOffered` (the point is the shield's: the hand in it, the trigger off for `shieldFocusClearS`) drives the tick
+   (`shieldEntered` is its rising edge) and the target (`game/PowerWheel`: hidden while the trigger is held).
+
+**The bolt** (`core/vr/VfxBolt` `KindsFromList`, `game/PowerVfx` `NoteBoltCast`): `[Vfx] boltPowers` lists the kinds a cast flies
+a bolt for, `throw` by default: Throw's bolt only; Lift, Pull and Lash (the pull kind), Warp, Flare and Singularity (the warp
+kind) fly none (`throw, pull, warp` or `all` is the bolt as it was; `none` none). The heartbeat counts the casts left out.
+`mevr vfx bolt <kind>` still draws any kind for tests.
+
+**The arena's waves by kills** (the owner: "I kill 10, then wave 2 starts with 12"): `tools/power-arena.ps1 -Waves` sends
+10, then 12, 14 ... (`-WaveSize`, `-WaveGrow`), the next once as many hostiles as the last wave had are down (or none is left;
+counted from the squad context's groups, the peak since the wave less the living), 3 s after (`-WaveGapS`); `-WaveEveryS` > 0
+adds a timer; `-NoCooldown` zeroes every `BioPower.m_fCooldownRemaining` each second through the console's `set`.
+
+Not checked yet: the shield's 0.15 s hold and the trigger rule in the headset (the owner's next try).

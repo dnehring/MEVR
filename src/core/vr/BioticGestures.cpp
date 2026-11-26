@@ -176,10 +176,12 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
         // The hand lost: everything starts over (no motion across the gap).
         double const lastCast = state.lastCast;
         double const lastMotion = state.lastMotion;
+        double const lastShield = state.lastShield;
         Gesture const last = state.last;
         state = {};
         state.lastCast = lastCast;
         state.lastMotion = lastMotion;
+        state.lastShield = lastShield;
         state.last = last;
         return out;
     }
@@ -213,7 +215,8 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
         if (start->grip > 0.6f && in.grip > 0.6f && start->gripFree && in.gripFree) return Shape::Fist;
         return Shape::None;
     };
-    bool const cooling = in.time - state.lastCast < s.cooldownS;
+    // The motions' cooldown among themselves; the shield's is its own (a shield never holds back a push, nor a push the shield).
+    bool const cooling = in.time - state.lastMotion < s.cooldownS;
     auto switching = [&](Gesture gesture) {
         return state.last != Gesture::None && state.last != gesture && in.time - state.lastMotion < s.switchS;
     };
@@ -226,8 +229,12 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
     auto fire = [&](Gesture gesture) {
         out.fired = gesture;
         state.lastCast = in.time;
-        state.last = gesture;
-        if (gesture != Gesture::Shield) state.lastMotion = in.time;
+        if (gesture == Gesture::Shield) {
+            state.lastShield = in.time;
+        } else {
+            state.last = gesture;
+            state.lastMotion = in.time;
+        }
     };
     // A motion that matched: cast, or say why not. True when this tick is spent. `armed` is spent unless the trigger wasn't
     // held (then the same motion casts once it has been held through the window: pulled as the motion starts).
@@ -245,25 +252,56 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
         return true;
     };
 
-    // The shield: the chest point, then the grip.
+    // The shield: the grip alone, the hand still on the chest, held a moment (the owner, 2026-11-25).
     XrVector3f const centre = ShieldCentre(in.head, s);
     XrVector3f const d{in.hand.position.x - centre.x, in.hand.position.y - centre.y, in.hand.position.z - centre.z};
     out.shieldDistanceM = Length(d);
     bool const inShield = out.shieldDistanceM <= s.shieldRadiusM;
-    if (inShield && !state.inShield) out.shieldEntered = true;
     if (!inShield && state.inShield) state.shieldLeft = in.time;
     state.inShield = inShield;
     out.inShield = inShield;
+    if (in.focus) state.lastFocus = in.time;
+    // The trigger held now or a moment ago: the chest is a push's or a punch's start, never the shield's.
+    bool const focusNear = s.requireTrigger && in.time - state.lastFocus <= s.shieldFocusClearS;
+    bool const onChest = inShield || (s.shieldWindowS > 0.0f && in.time - state.shieldLeft <= s.shieldWindowS);
+    out.shieldOffered = onChest && !focusNear;
+    out.shieldEntered = out.shieldOffered && !state.shieldOffered;
+    state.shieldOffered = out.shieldOffered;
+    float handSpeed = 0.0f;  // over the last 0.1 s
+    if (Sample const* const before = At(state, in.time - 0.1); before != nullptr && before != latest) {
+        XrVector3f const moved{now.hand.x - before->hand.x, now.hand.y - before->hand.y, now.hand.z - before->hand.z};
+        handSpeed = Length(moved) / static_cast<float>(std::max(in.time - before->time, 1e-3));
+    }
+    bool const still = handSpeed <= s.shieldStillMS;
     bool const wasDown = state.gripDown;
     if (state.gripDown ? in.grip < 0.3f : in.grip > 0.6f) state.gripDown = !state.gripDown;
     bool const gripPressed = state.gripDown && !wasDown;
-    bool const fistMaking = s.requireTrigger && in.focus;  // with the focus held a squeeze is a fist, never the shield
-    if (gripPressed && in.gripFree && !fistMaking && (inShield || in.time - state.shieldLeft <= s.shieldWindowS)) {
-        if (cooling) {
-            out.refused = Gesture::Shield;
+    if (gripPressed && in.gripFree && out.shieldOffered) {
+        if (still) {
+            state.shieldPending = true;
+            state.shieldSqueezedAt = in.time;
         } else {
-            fire(Gesture::Shield);
-            return out;
+            out.shieldDropped = "the hand was moving (a motion from the chest, not the shield)";
+        }
+    }
+    if (state.shieldPending) {
+        char const* why = !state.gripDown       ? "the grip let go before the hold"
+                          : !in.gripFree        ? "the squeeze went to something else"
+                          : focusNear           ? "the trigger came: a fist, not the shield"
+                          : !onChest            ? "the hand left the chest"
+                          : !still              ? "the hand moved off (a motion from the chest, not the shield)"
+                                                : nullptr;
+        if (why != nullptr) {
+            state.shieldPending = false;
+            out.shieldDropped = why;
+        } else if (in.time - state.shieldSqueezedAt >= s.shieldHoldS) {
+            state.shieldPending = false;
+            if (in.time - state.lastShield < s.cooldownS) {
+                out.refused = Gesture::Shield;
+            } else {
+                fire(Gesture::Shield);
+                return out;
+            }
         }
     }
 

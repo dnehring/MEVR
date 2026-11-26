@@ -29,6 +29,13 @@ char const* Name(Kind kind);  // "throw", "pull", "warp"
 // False: the power flies no bolt (Stasis, Reave, Shockwave, the shields...).
 bool KindOfPower(std::string_view name, Kind* kind, float* holdS);
 
+// Which kinds a cast flies a bolt for ([Vfx] boltPowers): a list of kind names ("throw", "pull", "warp") or "all", any case,
+// separated by commas or spaces; bit (1 << Kind) each. The owner, 2026-11-25: only the throw kind by default ("throw";
+// "throw, pull, warp" is the bolt as it was). Unknown words are skipped; an empty or unreadable list is the default.
+constexpr unsigned kDefaultBoltKinds = 1u << static_cast<unsigned>(Kind::Throw);
+unsigned KindsFromList(std::string_view list);
+inline bool Flies(unsigned kinds, Kind kind) { return (kinds & (1u << static_cast<unsigned>(kind))) != 0; }
+
 // What the mod sends each tick while a bolt runs (plain data, size-checked by the host).
 struct Event {
     std::uint32_t size = sizeof(Event);

@@ -184,8 +184,9 @@ constexpr char kBlock[] =
     "; biotics 1: the wheel has one Biotics tile in place of the biotic powers below (research/88): with it equipped, each is\n"
     "; cast by a gesture of the left hand, no tile to pick. Hold the left trigger (with your hand off the gun; on the gun's\n"
     "; foregrip it's the weapon wheel's) and: the lift (the hand low, palm up, raised fast), the push (as above), the pull (the\n"
-    "; arm out, the hand yanked back toward you), the slam (the hand high, palm down, brought down fast). The shield: the hand\n"
-    "; on your chest, the grip squeezed (without the trigger). The fist layer: the same four motions with the grip closed too\n"
+    "; arm out, the hand yanked back toward you), the slam (the hand high, palm down, brought down fast). The shield: the grip\n"
+    "; alone squeezed with the hand still on your chest, a moment (bioticShieldHoldS; never with the trigger, nor within\n"
+    "; bioticShieldFocusClearS of it: a push or a punch from the chest). The fist layer: the same four motions with the grip closed too\n"
     "; cast a second set (bioticFist*). The lock picks the target as for the push. bioticTrigger 0: the motions without the\n"
     "; trigger. bioticLift, bioticPush, bioticPull, bioticShield, bioticSlam and bioticFistLift, bioticFistPush, bioticFistPull,\n"
     "; bioticFistSlam say which power each casts: auto (this game's own: research/88), none, or a power's label from\n"
@@ -338,6 +339,9 @@ void RefreshSettings() {
     number("bioticSwitchS", b.switchS, 0.0f, 2.0f);
     number("bioticShieldRadiusM", b.shieldRadiusM, 0.04f, 0.3f);
     number("bioticShieldWindowS", b.shieldWindowS, 0.0f, 2.0f);
+    number("bioticShieldHoldS", b.shieldHoldS, 0.0f, 1.0f);
+    number("bioticShieldFocusClearS", b.shieldFocusClearS, 0.0f, 2.0f);
+    number("bioticShieldStillMS", b.shieldStillMS, 0.1f, 5.0f);
     number("bioticCooldownS", b.cooldownS, 0.1f, 5.0f);
     b.shieldBelowM = pw::SelfCastSettings{}.chestBelowM;  // the self-cast chest's point
     b.shieldAheadM = pw::SelfCastSettings{}.chestAheadM;
@@ -647,6 +651,7 @@ bool gBioTriggerDown = false;
 bool gBioTriggerOwned = false;
 bool gBioTriggerArmed = false;  // a pull now would be the biotics' (the hand free, Biotics equipped, on foot): no LB or LT yet
 double gBioUnfocusedAt = -1e9;     // the last "a motion without the trigger" line
+double gBioShieldDroppedAt = -1e9; // the last "a squeeze on the chest, no shield" line
 std::string gBioLast = "none";
 
 std::string JoinCounts(std::array<std::uint64_t, bio::kGestures> const& counts, char const* separator) {
@@ -2033,6 +2038,10 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
         log::Info("power wheel: biotics: a {} held back (another cast {:.2f} s ago: the cooldown, or the arm's return after a {})",
             bio::Name(step.refused), gClock - gBioState.lastCast, bio::Name(gBioState.last));
     }
+    if (step.shieldDropped != nullptr && gClock - gBioShieldDroppedAt > 1.0) {
+        gBioShieldDroppedAt = gClock;
+        log::Info("power wheel: biotics: a squeeze on the chest, no shield: {}", step.shieldDropped);
+    }
     // The hand's glow and the wrist's ring (the owner, 2026-11-23): with the left trigger as the focus the hand glows, the glow
     // is the timer (an ember cooling, full ready) and a ring round the wrist fills as the powers recharge; a flare and a tick in
     // the left hand the moment they're ready again. Drawn by the host (game/PowerVfx publishes, HostServices v46).
@@ -2074,11 +2083,12 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
         power_vfx::SetBioticHand(shownHand);
     }
 
-    // The shield's point on the chest, shown like the chest gesture's while its power is ready.
+    // The shield's point on the chest, shown like the chest gesture's while its power is ready, and only while the chest is
+    // the shield's (the trigger off): a push or a punch made from the chest gets no target and no tick (the owner, 2026-11-25).
     if (auto const& shield = gBioPowers[static_cast<std::size_t>(bio::Index(bio::Gesture::Shield))]) {
         bool const ready = shield->enabled && shield->cooldown <= 0.0f;
-        gSelfView.look = !ready                        ? pw::SelfLook::Hidden
-                         : step.inShield               ? pw::SelfLook::InRange
+        gSelfView.look = !ready || gBioTriggerOwned    ? pw::SelfLook::Hidden
+                         : step.shieldOffered          ? pw::SelfLook::InRange
                          : step.shieldDistanceM < 0.25f ? pw::SelfLook::Near
                          : step.shieldDistanceM < 0.45f ? pw::SelfLook::Faint
                                                         : pw::SelfLook::Hidden;

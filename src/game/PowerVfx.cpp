@@ -95,6 +95,9 @@ bool gStarted = false;
 bool gWatching = false;   // the StartPhase handler is registered (the game's charge is fed)
 bool gOn = false;
 bool gBoltFeed = true;    // [Vfx] bolt (on by default since 2026-11-24, the owner), or `mevr vfx bolt feed on|off` (game/PowerVfxBolt.inc)
+// [Vfx] boltPowers: the kinds a cast flies a bolt for (the owner, 2026-11-25: the throw kind only; "throw, pull, warp" as before).
+unsigned gBoltKinds = kit::bolt::kDefaultBoltKinds;
+std::uint64_t gBoltUnlisted = 0;  // casts of a bolt kind boltPowers leaves out
 
 double NowS() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -552,7 +555,16 @@ void LoadSettings() {
     std::wstring const path = engine::SettingsFile().wstring();
     gOn = vr::settings_file::Int(L"Vfx", L"dash", 0, path.c_str()) != 0;  // off until the headset and the depth capture (research/86 9.7)
     gBoltFeed = vr::settings_file::Int(L"Vfx", L"bolt", 1, path.c_str()) != 0;  // on by default (the owner, 2026-11-24; research/86 10.7)
-    log::Info("power vfx: [Vfx] dash = {}, bolt = {}", gOn ? 1 : 0, gBoltFeed ? 1 : 0);
+    wchar_t kinds[128] = {};
+    vr::settings_file::String(L"Vfx", L"boltPowers", L"throw", kinds, 128, path.c_str());
+    std::string list;
+    for (wchar_t const* c = kinds; *c != 0; ++c) list += *c < 128 ? static_cast<char>(*c) : ' ';
+    gBoltKinds = kit::bolt::KindsFromList(list);
+    std::string named;
+    for (kit::bolt::Kind const k : {kit::bolt::Kind::Throw, kit::bolt::Kind::Pull, kit::bolt::Kind::Warp}) {
+        if (kit::bolt::Flies(gBoltKinds, k)) named += (named.empty() ? "" : ", ") + std::string(kit::bolt::Name(k));
+    }
+    log::Info("power vfx: [Vfx] dash = {}, bolt = {}, boltPowers = {}", gOn ? 1 : 0, gBoltFeed ? 1 : 0, named.empty() ? "none" : named);
 }
 
 // The left hand's grip pose's axes (OpenXR's grip: +X out of the left palm, -Z along the controller toward the fingers).
@@ -802,9 +814,9 @@ void LogStats() {
     static std::uint64_t loggedCasts = 0, loggedProjectiles = 0, loggedExplodes = 0;
     if (gBoltCasts > 0 && (gBoltCasts != loggedCasts || gBoltProjectiles != loggedProjectiles || gBoltExplodes != loggedExplodes)) {
         loggedCasts = gBoltCasts, loggedProjectiles = gBoltProjectiles, loggedExplodes = gBoltExplodes;  // only when something changed
-        log::Info("power vfx: bolts: {} casts noted ({} of no bolt kind), {} bolts, {} rode the game's projectile ({} spawns seen, {} "
-                  "far from the player, {} moved to the palm, {} went off); feed {}; last: {}",
-            gBoltCasts, gBoltNoKind, gBoltStarted, gBoltProjectiles, gBoltSpawns, gBoltSpawnsFar, gBoltMoved, gBoltExplodes,
+        log::Info("power vfx: bolts: {} casts noted ({} of no bolt kind, {} of a kind boltPowers leaves out), {} bolts, {} rode the "
+                  "game's projectile ({} spawns seen, {} far from the player, {} moved to the palm, {} went off); feed {}; last: {}",
+            gBoltCasts, gBoltNoKind, gBoltUnlisted, gBoltStarted, gBoltProjectiles, gBoltSpawns, gBoltSpawnsFar, gBoltMoved, gBoltExplodes,
             gBoltFeed ? "on" : "off", gLastBolt);
     }
     if (gCasts == 0 && !gDash.active) {
@@ -821,6 +833,10 @@ void NoteBoltCast(BoltCast const& cast) {
     float hold = 0.0f;
     if (cast.power == nullptr || !kit::bolt::KindOfPower(cast.power, &kind, &hold)) {
         ++gBoltNoKind;
+        return;
+    }
+    if (!kit::bolt::Flies(gBoltKinds, kind)) {
+        ++gBoltUnlisted;  // a bolt kind [Vfx] boltPowers leaves out (the throw kind only by default)
         return;
     }
     if (!gBoltFeed) {

@@ -177,6 +177,14 @@ void TestKindOfPower() {
     CHECK(!bolt::KindOfPower("Warp Ammo", &k, nullptr));
     CHECK(!bolt::KindOfPower("Stasis", &k, nullptr));
     CHECK(!bolt::KindOfPower("", &k, nullptr));
+    // [Vfx] boltPowers (the owner, 2026-11-25: the throw kind only by default).
+    CHECK(bolt::KindsFromList("") == bolt::kDefaultBoltKinds);
+    CHECK(bolt::Flies(bolt::KindsFromList("throw"), bolt::Kind::Throw) && !bolt::Flies(bolt::KindsFromList("throw"), bolt::Kind::Warp));
+    CHECK(!bolt::Flies(bolt::kDefaultBoltKinds, bolt::Kind::Pull) && !bolt::Flies(bolt::kDefaultBoltKinds, bolt::Kind::Warp));
+    CHECK(bolt::KindsFromList("Throw, Warp") == ((1u << 0) | (1u << 2)));
+    CHECK(bolt::KindsFromList("all") == 0x7u && bolt::KindsFromList("throw pull;warp") == 0x7u);
+    CHECK(bolt::KindsFromList("none") == 0u);
+    CHECK(bolt::KindsFromList("nonsense") == bolt::kDefaultBoltKinds);
 }
 
 void TestPalettesTagged() {
