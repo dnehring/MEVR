@@ -58,6 +58,13 @@ ue3::FunctionRef gSetLocation{"Engine.Actor.SetLocation", ue3::kEveryGame};
 ue3::FunctionRef gSetRotation{"Engine.Actor.SetRotation", ue3::kEveryGame};
 ue3::FunctionRef gSetHidden{"Engine.Actor.SetHidden", ue3::kEveryGame};
 ue3::FunctionRef gForceUpdate{"Engine.Actor.ForceUpdateComponents", ue3::kEveryGame};
+ue3::FieldRef gStreamingLevels{"Engine.WorldInfo", "StreamingLevels", ue3::kEveryGame};
+ue3::FieldRef gLevelPackage{"Engine.LevelStreaming", "PackageName", ue3::kEveryGame};
+ue3::FieldRef gLevelLoaded{"Engine.LevelStreaming", "LoadedLevel", ue3::kEveryGame};
+ue3::FieldRef gLevelShouldLoad{"Engine.LevelStreaming", "bShouldBeLoaded", ue3::kEveryGame};
+ue3::FieldRef gLevelShouldShow{"Engine.LevelStreaming", "bShouldBeVisible", ue3::kEveryGame};
+ue3::ClassRef gEventClass{"Engine.SequenceEvent", ue3::kEveryGame};
+ue3::FieldRef gEventEnabled{"Engine.SequenceEvent", "bEnabled", ue3::kEveryGame};
 ue3::FunctionRef gTrace{"Engine.Actor.Trace", ue3::kEveryGame};
 ue3::FunctionRef gDynamicLoadObject{"Core.Object.DynamicLoadObject", ue3::kEveryGame};
 
@@ -93,6 +100,14 @@ struct Dancer {
 std::vector<Dancer> gDancers;
 ue3::Object const* gWorld = nullptr;
 ue3::Object* gLoadedSet = nullptr;
+// Levels asked in by `mevr dance stream`: loaded hidden, their Kismet events switched off, then shown, so a romance level's
+// scene never starts (its level-loaded event put the game in its cinematic with its music, 2026-11-26).
+struct PendingLevel {
+    ue3::Object* streaming = nullptr;
+    std::string package;   // lower case
+    double waitedS = 0.0;
+};
+std::vector<PendingLevel> gPending;
 
 std::string Lower(std::string s);
 std::string PathOf(ue3::Object const* o);
@@ -168,6 +183,62 @@ std::vector<Dance> Dances() {
         }
     }
     return out;
+}
+
+std::string Stream(std::string const& package) {
+    ue3::Object* const world = PlayerWorld();
+    auto const levels = world != nullptr ? gStreamingLevels.ElementsOf(world) : std::nullopt;
+    if (!levels) {
+        return "no world with streaming levels";
+    }
+    std::string const want = Lower(package);
+    for (std::int32_t i = 0; i < levels->count; ++i) {
+        ue3::Object* const level = *static_cast<ue3::Object**>(levels->At(i));
+        auto const name = level != nullptr && ue3::runtime::IsAlive(level) ? gLevelPackage.Read<ue3::Name>(level) : std::nullopt;
+        if (!name || Lower(ue3::runtime::NameText(*name)) != want) {
+            continue;
+        }
+        bool const shown = gLevelShouldShow.ReadBool(level).value_or(false) && gLevelLoaded.Read<ue3::Object*>(level).value_or(nullptr) != nullptr;
+        if (shown) {
+            return package + " is already in and shown (its scene, if it had one, already ran: unload it and stream it again)";
+        }
+        gLevelShouldLoad.WriteBool(level, true);
+        gLevelShouldShow.WriteBool(level, false);
+        write_journal::Wrote("DanceStage.stream", level, 0);
+        gPending.push_back({level, want, 0.0});
+        return package + ": loading hidden; its events go off and it shows once loaded";
+    }
+    return "no streaming level named " + package + " in this world";
+}
+
+// A pending level once loaded: every SequenceEvent in its package disabled, then shown.
+void StepPending(double deltaSeconds) {
+    ue3::Reflection& r = ue3::runtime::Get();
+    for (auto it = gPending.begin(); it != gPending.end();) {
+        it->waitedS += deltaSeconds;
+        if (!r.IsAlive(it->streaming) || it->waitedS > 60.0) {
+            log::Info("dance stage: {} never loaded", it->package);
+            it = gPending.erase(it);
+            continue;
+        }
+        if (gLevelLoaded.Read<ue3::Object*>(it->streaming).value_or(nullptr) == nullptr) {
+            ++it;
+            continue;
+        }
+        int off = 0;
+        std::string const prefix = " " + it->package + ".";
+        if (ue3::Class* const cls = gEventClass.Get()) {
+            for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
+                ue3::Object* const o = r.ObjectAt(i);
+                if (o == nullptr || !r.IsAlive(o) || !r.IsA(o, cls) || Lower(PathOf(o)).find(prefix) == std::string::npos) continue;
+                if (gEventEnabled.WriteBool(o, false)) ++off;
+            }
+        }
+        write_journal::Wrote("DanceStage.events", it->streaming, 0);
+        gLevelShouldShow.WriteBool(it->streaming, true);
+        log::Info("dance stage: {} loaded: {} Kismet event(s) switched off, now shown", it->package, off);
+        it = gPending.erase(it);
+    }
 }
 
 std::string Load() {
@@ -662,6 +733,14 @@ std::string Command(std::string const& args) {
     if (verb == "add") {
         return Add(words);
     }
+    if (verb == "stream") {
+        std::string package;
+        words >> package;
+        return package.empty() ? std::string("mevr dance stream <streaming level's package>") : Stream(package);
+    }
+    if (verb == "pending") {
+        return std::format("{} level(s) still loading", gPending.size());
+    }
     if (verb == "move") {
         std::string who, where;
         words >> who >> where;
@@ -700,7 +779,10 @@ std::string Command(std::string const& args) {
     return "mevr dance [load | list | add <who> <dance|any> [slot] [rate] | next | stop | status]";
 }
 
-void Tick(double) {
+void Tick(double deltaSeconds) {
+    if (!gPending.empty()) {
+        StepPending(deltaSeconds);
+    }
     if (gDancers.empty()) {
         return;
     }
@@ -725,6 +807,7 @@ std::string StatusJson() {
 }
 
 void Shutdown() {
+    gPending.clear();
     StopAll("shutdown");
     gLoadedSet = nullptr;
 }
