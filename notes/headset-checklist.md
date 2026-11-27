@@ -700,6 +700,11 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   (`tools/voice-model/README.md`). (research/54 "The fine-tune")
 
 ## 2. Hands, body and the gun (session: VR mod for Mass Effect Legendary Edition)
+- [ ] 2026-11-26 **palms up** (research/14 "The forearm's twist", lane WRIST1; all three games, the owner's candy-wrapper wrist):
+  hold both hands up in front of you, weapon away, and turn them slowly palms down -> palms up -> back, then the same with a
+  gun in the right hand: does the wrist keep its thickness, with the forearm turning along its length? Is any twist now visible
+  half way up the forearm or at the elbow instead (say which armour Shepard wears: the meshes weight the forearm differently)?
+  Turn past palms up as far as you can: no sudden flip of the forearm. A/B: `mevr armik twist off` (the old wrist) / `on`.
 - [ ] 2026-11-26 **looking straight down at your chest** (research/29 "The collar cap"; ME3 first, where it was seen): when you
   can see "inside" Shepard's chest, say where you stand, how you lean and what armour he wears. On ME1 the N7 armour's neck is
   closed; `mevr collar on` puts a black disc in an open collar if one is found.

@@ -41,6 +41,8 @@ std::optional<Pov> CameraPov(ue3::Object* camera);
 // Actor.Location / Actor.Rotation.
 std::optional<ue3::Vector> Location(ue3::Object const* actor);
 std::optional<ue3::Rotator> Rotation(ue3::Object const* actor);
+// A pawn's CylinderComponent.CollisionHeight (half its height: its feet stand that far under its Location).
+std::optional<double> CollisionHalfHeight(ue3::Object* pawn);
 // Stable cylinder floor and actual on-foot camera ownership; reflection failures stand down.
 vr::floor_lock::PawnSample FloorLockSample();
 // Register before installing ProcessEvent handlers; refresh at the camera update as well as each mod tick.

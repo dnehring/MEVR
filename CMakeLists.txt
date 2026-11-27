@@ -350,6 +350,8 @@ set(MEVR_MOD_SOURCES
     src/core/ik/ArmLength.hpp
     src/core/ik/ArmPose.cpp
     src/core/ik/ArmPose.hpp
+    src/core/ik/ForearmTwist.cpp
+    src/core/ik/ForearmTwist.hpp
     src/core/ik/HandFrame.cpp
     src/core/ik/HandFrame.hpp
     src/core/ik/HandleHold.cpp
@@ -500,6 +502,8 @@ set(MEVR_MOD_SOURCES
     src/core/vr/SquadRetreat.hpp
     src/core/vr/VrCover.cpp
     src/core/vr/VrCover.hpp
+    src/core/vr/ScriptedCover.cpp
+    src/core/vr/ScriptedCover.hpp
     src/core/vr/SquadStanding.cpp
     src/core/vr/SquadStanding.hpp
     src/core/vr/SquadMenu.cpp
@@ -539,6 +543,8 @@ set(MEVR_MOD_SOURCES
     src/engine/CoverAcquire.hpp
     src/engine/SelectionGaze.cpp
     src/engine/SelectionGaze.hpp
+    src/engine/KismetCoverCheck.cpp
+    src/engine/KismetCoverCheck.hpp
     src/engine/Engine.cpp
     src/engine/Engine.hpp
     src/engine/GameAdapter.hpp
@@ -712,6 +718,8 @@ set(MEVR_MOD_SOURCES
     src/game/Posture.hpp
     src/game/VrCover.cpp
     src/game/VrCover.hpp
+    src/game/ScriptedCover.cpp
+    src/game/ScriptedCover.hpp
     src/game/Reflections.cpp
     src/game/Reflections.hpp
     src/game/ScopeParts.cpp
@@ -1715,6 +1723,8 @@ if (MEVR_BUILD_TESTS)
         tests/OmniRailMotionTests.cpp
         tests/SwapchainBudgetTests.cpp
         tests/VrCoverTests.cpp
+        tests/ScriptedCoverTests.cpp
+        src/core/vr/ScriptedCover.cpp
         tests/PerformanceModesTests.cpp
         tests/QuestPacingTests.cpp
         src/core/vr/GuiEvents.cpp
@@ -1731,6 +1741,7 @@ if (MEVR_BUILD_TESTS)
         tests/GoalStepTests.cpp
         tests/HandContactTests.cpp
         tests/GunHandTests.cpp
+        tests/ForearmTwistTests.cpp
         tests/ClipTests.cpp
         tests/BodySpheresTests.cpp
         tests/BodyStandInTests.cpp
@@ -1763,6 +1774,7 @@ if (MEVR_BUILD_TESTS)
         src/core/ik/ArmLength.cpp
         src/core/ik/BodyScale.cpp
         src/core/ik/ArmPose.cpp
+        src/core/ik/ForearmTwist.cpp
         src/core/ik/BodySlots.cpp
         src/core/ik/HandFrame.cpp
         src/core/ik/HandleHold.cpp

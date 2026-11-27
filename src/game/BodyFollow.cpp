@@ -417,6 +417,7 @@ bool Fill(hand_targets::Targets const& targets, ik::Affine const& worldToCompone
         if (conversation_world::BodyAwayState const away = conversation_world::BodyAway(); away.on) {
             goal.maxBodyShift = 1e12;
             goal.bodyRise = away.riseUnits * scale;
+            goal.bodyRiseFloorZ = away.riseFloorZ;
             gLast.mode = "first person: the whole body where the player stands, away from the pawn";
         }
         // The player's head drives Shepard in a held scene (the owner's "Your head drives him", 2026-11-20; cw::StepHeadDrive):

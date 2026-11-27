@@ -78,6 +78,8 @@ inline constexpr std::uint32_t kTryAcquireCover = 0xAB1430;
 inline constexpr std::uint32_t kCoverTrace = 0xAA92F0;
 // BioPlayerSelection's native UpdateSelection body (engine/SelectionGaze; research/40).
 inline constexpr std::uint32_t kUpdateSelection = 0xC79D70;
+// SFXSeqAct_IsPawnInCover's Activated (engine/KismetCoverCheck; research/23 section 9): the sequels only.
+inline constexpr std::uint32_t kIsPawnInCoverActivated = 0;
 // The conversation's one placement function (UBioConversation's vtable slot 0x2C0: an actor onto a stage mark, or a facing
 // alone) and BioWorldInfo's interruption of an ambient conversation (slot 0x9F0) (engine/ConversationHooks; research/69).
 inline constexpr std::uint32_t kConversationSetPositionRotator = 0xC862D0;
@@ -298,6 +300,9 @@ inline constexpr std::uint32_t kCoverTrace = 0;
 // takes the cone's origin from the outer controller's PlayerCamera (+0x6A0) CameraCache.POV.Location (+0x464) and its axis
 // from the controller's Actor.Rotation (+0x124).
 inline constexpr std::uint32_t kUpdateSelection = 0xAC0530;
+// SFXSeqAct_IsPawnInCover's Activated, its USequenceOp vtable slot 128 (vtable 0x13CE898; engine/KismetCoverCheck, research/23
+// section 9): the pawn's CurrentLink against the action's CoverLink Targets, output 0 Yes, 1 No.
+inline constexpr std::uint32_t kIsPawnInCoverActivated = 0xBC1D00;
 // engine/ConversationHooks on ME2 (research/le2-conversations-in-world.md section 2): BioConversation's placement is the
 // virtual at its vtable slot 0x2B8 (execSetPositionRotator 0xB4A320 and the stage's placement, 0xAF4E00, call it). The
 // class's own vtable (0x1252840, its InternalConstructor 0xA29410) holds _purecall there; a live conversation's vtable
@@ -359,6 +364,8 @@ inline constexpr Entry kTable[] = {
         "48 8B C4 44 89 40 18 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A8 48 81", 0, 0, "mod (arm IK)"},
     {"UBioPlayerSelection::FindCurrentSelectionTarget", kUpdateSelection, Kind::Function,
         "48 8B C4 48 89 48 08 55 53 57 41 54 41 55 41 56", 0, 0, "mod (interaction gaze)"},
+    {"USFXSeqAct_IsPawnInCover::Activated", kIsPawnInCoverActivated, Kind::Function,
+        "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 20 48 8B D9 48 8B 89", 0, 0, "mod (scripted cover)"},
     {"AActor::MoveWithInterpMoveTrack", kMoveWithInterpMoveTrack, Kind::Function, "48 8B C4 55 53 56 57 41 56 41 57 48 8D A8 58 FE", 0, 0,
         "mod (conversations in the world, moments)"},
     {"UBioConversation::SetPositionRotator", kConversationSetPositionRotator, Kind::Function,
@@ -572,6 +579,9 @@ inline constexpr std::uint32_t kTryAcquireCover = 0;
 inline constexpr std::uint32_t kCoverTrace = 0;
 // FindCurrentSelectionTarget body, void(this); research/le3-interaction-gaze.md.
 inline constexpr std::uint32_t kUpdateSelection = 0xA9BF90;
+// SFXSeqAct_IsPawnInCover's Activated, vtable slot 128 (vtable 0x14EB8D8), as ME2's (engine/KismetCoverCheck, research/23
+// section 9).
+inline constexpr std::uint32_t kIsPawnInCoverActivated = 0xC2E150;
 // engine/ConversationHooks on ME3 (research/le3-conversations-in-world.md section 3): the controller's placement, a direct
 // call with five arguments (controller, possibly null, actor, FVector*, FRotator*, dropToFloor), and the move track's,
 // its track's GetLocationAtTime at vtable slot 0x398 (LE1 0x390). ME3's interruption is the manager's
@@ -643,6 +653,8 @@ inline constexpr Entry kTable[] = {
         "mod (reflection), host (Halcyon LE3's game-thread queue)"},
     {"UBioPlayerSelection::FindCurrentSelectionTarget", kUpdateSelection, Kind::Function,
         "48 8B C4 48 89 48 08 55 56 57 41 54 41 55 41 57", 0, 0, "mod (interaction gaze)"},
+    {"USFXSeqAct_IsPawnInCover::Activated", kIsPawnInCoverActivated, Kind::Function,
+        "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 20 48 8B D9 48 8B 89", 0, 0, "mod (scripted cover)"},
     {"UBioConversationController::SetPositionRotator", kConversationSetPositionRotator, Kind::Function,
         "48 8B C4 55 57 48 8D 68 A9 48 81 EC B8 00 00 00", 0, 0, "mod (conversations in the world)"},
     {"AActor::MoveWithInterpMoveTrack", kMoveWithInterpMoveTrack, Kind::Function,

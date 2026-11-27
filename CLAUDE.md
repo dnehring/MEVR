@@ -236,6 +236,11 @@ hand actions become the player's through scene actions (research/75, T54).
   turn, the view's place and turn, `ik::NextTickShare`, `ik::NextYawTurn` from the `DesiredRotation`). `mevr armik next on|off`;
   `mevr armik trace <s> [label]` (game/HandsTrace: each drawn wrist against its goal and controller, per tick) with
   `tools/le2-halcyon-run/hands.ps1` (replayed walks with the hands swept, `make-walk-recording.py --sweep`) and `tools/hands-audit.py`.
+  **The forearm turns with the hand** (every game, research/14 "The forearm's twist", gotchas/rigid-forearm-candy-wrapper; the
+  owner's candy-wrapper wrist palms up, 2026-11-26): `ik::PoseArm` carries the forearm's subtree rigidly but turns
+  `<Side>ElbowTwist1/2` about the forearm by 0.45 and 0.9 of the roll the controller's hand adds (`core/ik/ForearmTwist`, the roll
+  by swing-twist of the hand's change on its forearm, continuous to 209 degrees); `[Hands] forearmTwist`, `mevr armik twist on|off|auto`, the hands
+  trace's `Twist*` columns, `tools/wrist-audit.py`, `tools/le2-halcyon-run/wrist.ps1`.
   **On an HDR display (this machine's) ME2's swap chain is R16G16B16A16_FLOAT in gameplay**, whatever `DesiredRange` says;
   Halcyon's ME2 renderer assumes 8 bits (its eye copies did nothing: black or stale eyes; no SFR left eye, no UI treatment):
   `plugin/EyeCopy` draws such a frame into the eyes, and `[Colour] hdrDisplay = -1` in `ASI\LE2MEVR.ini` answers the game's
@@ -448,6 +453,13 @@ switching frameworks.
   section 7.5; only ME2 has the rule): `SFXShield_Base.Tick`'s same two questions answered while the head is hidden from every
   awake hostile within 40 m, by cover within reachM from at least one (`vr::cover::Shelter`; `[Cover] recharge = 1`; `mevr cover
   regen [as <n>] | recharge on|off`; log `vr cover: the shields' wait before recharging: ...`).
+  **Level scripts that wait for the game's cover** (research/23 section 9, 2026-11-26; gotchas/script-waits-for-refused-game-state):
+  ME2's Lazarus tutorials (and ME3's checks of the kind) loop until the player is in the game's cover, which VR refuses;
+  `game/ScriptedCover` (rule `core/vr/ScriptedCover`) answers them from the body while `posture::RefusingCover()`: within
+  `[Cover] scriptedReachM` (1.0 m) of one of the asked cover's slots, not past it, crouched at low cover. The scripted checks
+  (`SFXSeqAct_IsInCover`, `SFXSeqCond_IsInCover`) through an answer handler on `BioPawn.IsInCover` inside a SequenceOp's
+  `Activated`; the native `SFXSeqAct_IsPawnInCover` (LE2 0xBC1D00, LE3 0xC2E150) through a post-hook on its Activated
+  (`engine/KismetCoverCheck`). `[Cover] scripted = 0` off; `mevr cover scripted [on|off|auto|test]`; logs `scripted cover:`.
   **One sprint for the trilogy** (the owner, 2026-11-16, "Unified sprint"; `game/Sprint`): the binding's `OnHold StormOn` reaches
   StormOn through ProcessEvent (a timer), so a CallFunction skip never saw it (the game's own sprint ran on ME1 from 2026-11-06 to
   11-16); now StormOn runs and its intent `BioPlayerController.bWantsToStorm` is withdrawn right after (both hooks' post-handlers),

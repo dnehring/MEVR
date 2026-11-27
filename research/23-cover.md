@@ -174,7 +174,7 @@ our deploy has first person on from launch.
   is the game's own `ShouldCrouch`, which lowers the skeleton and the collision as low cover's crouch
   does, and halves the noise Shepard makes (`BioPawn.m_fCrouchNoiseModifier` 0.5). Since 2026-11-05 VR cover gives the
   cut back with the head as the game's "leaning out" (section 6). Level scripts
-  (tutorial hints) weren't searched **[verify]**: none should wait for the player to take cover.
+  (tutorial hints) weren't searched: **refuted 2026-11-26**, ME2's and ME3's do wait for the player to take cover (section 9).
 - **[verify]** Whether the explore-mode stand on move input feels wrong in VR (crouch, then step: the
   game stands Shepard; the physical posture acts again only on the next stand and crouch).
 
@@ -768,3 +768,45 @@ Shepard as best we can."
   (the crouch button, as ME1's): crouch request accepted ...`, `halcyon bridge: first left stick click kept from the game ...`.
   Tests: `TestCrouchClick` (tests/PowerWheelTests.cpp). [verify] in the game: `tools/le2-halcyon-run/posture-walk.ps1 -Phases l3`
   (no `ShowAreaMap` in the call trace, the crouch toggling).
+
+## 9. Level scripts that wait for the game's cover (2026-11-26; ME2 and ME3)
+
+**The bug.** The owner, starting a new ME2 career in VR: Lazarus Station's cover tutorial says to take cover and nothing
+moves on. Section 5's open question ("none should wait for the player to take cover") was wrong. `[Hands] noCover = 0` for ME2
+did not help either: in that run A went to "uses the selected object first" every time (the gaze selection had a door), and
+TryAcquireCover was never reached. The scripts need the player to be in cover, not A to snap.
+
+**What waits (census of the installed games, `conversation-scan --class-census "IsInCover|InCover"` and `--sequence`):**
+
+| Game | Check | Kind | Where it blocks or matters |
+|---|---|---|---|
+| ME2 | `SFXGameContent.SFXSeqAct_IsInCover` (class in `BioD_ProCer_100RezRoom`) | script: `Activated` asks `BioPawn(Target).IsInCover()` (or the controller's pawn), output 0 "In Cover", 1 "Not In Cover" | `LS7_Cover_Tutorial_A`: after the door, a 0.01 s `SeqAct_Delay` loop on `SFXSeqAct_IsInCover_1` until "In Cover", then the canister explodes and the room goes on |
+| ME2 | `SFXGame.SFXSeqAct_IsPawnInCover` | native (below) | `biod_ProCer_110hallway` `LS15_VaultTutorial`, `BioD_ProCer_120Observe` `LS25_CoverTutorial` (both loop until "Yes"), the explosive-crate prefab (`Crate_Explosive01_Prefab`, a voice line only), and 50 more levels |
+| ME3 | `SFXGameContentLiveKismet.SFXSeqCond_IsInCover` | script: each pawn of its list, `IsInCover()` | `BioD_ProMar_*`, `BioD_Gth00*`, `BioD_Kro002_875Reaper`, `BioD_Cat002_600KLFight` |
+| ME3 | `SFXGame.SFXSeqAct_IsPawnInCover` | native | `BioD_ProEar_200`, `BioD_ProEar_400` (the Earth prologue), `BioD_Cat002_400Stalingrad` |
+
+**The native check** (Ghidra, both projects; the class found from its registration's name string, its constructor's vtable
+diffed against `SequenceAction`'s: slot 128 is the only override, `Activated`): LE2 `0xBC1D00` (vtable `0x13CE898`), LE3
+`0xC2E150` (vtable `0x14EB8D8`), the same logic. It takes `oTargetActor` (+0xF8) as a pawn, else as a controller's pawn; for
+each `Targets` entry that is a `CoverLink` it compares the pawn's `CurrentLink` with it and fires output 0 ("Yes") on a match,
+else output 1 ("No"). It never asks `IsInCover`. A VR player never has a `CurrentLink`, so it always says No.
+
+**The fix** (`game/ScriptedCover`, rule `core/vr/ScriptedCover`, unit-tested in `tests/ScriptedCoverTests.cpp`; hook
+`engine/KismetCoverCheck`): while the game's cover is refused (`posture::RefusingCover()`: VR on foot with noCover), a script's
+question about the player is answered from the body. The player is in cover at a slot when standing within `[Cover]
+scriptedReachM` (1.0 m, flat; within 1 m of its height) of the slot's place (`CoverLink.GetSlotLocation`), no more than 0.35 m
+past it toward the cover (`GetSlotRotation`'s yaw faces into it), and, at low cover (`CoverType` 2, CT_MidLevel), crouched
+(`Pawn.bIsCrouched`: the physical crouch, L3, a seated player's L3). High cover (1) takes a standing player.
+- The scripted checks: an `engine/call_function` answer handler on `BioPawn.IsInCover` (after VR cover's, which answers only
+  inside the damage code and the shield tick) says true for the player when the caller is a `SequenceOp` subclass's
+  `Activated` and the body is in cover at any slot within 4 m (the world's `WorldInfo.CoverList`, re-read every 0.5 s while
+  asked).
+- The native check: a post-hook on its `Activated`; when the game said No for the player's pawn and the body is in cover at
+  a slot of one of its `Targets`' links, output 0's `bHasImpulse` is set and output 1's cleared (journalled).
+- `[Cover] scripted = 0`: the game's own answers. `mevr cover scripted [on|off|auto | test]` (`test`: the verdict now, the
+  nearest slot, crouched or not). Logs `scripted cover:` (each change of what a check is told, with the slot and why; the
+  heartbeat's counts).
+
+**[verify] in the game:** the Lazarus tutorials (LS7, LS15, LS25) from a new career; ME3's Earth prologue; whether a script
+that asks "in cover" goes on to need more of the game's cover (a lean, a cover action, `CurrentLink`: ME3's
+`SFXSeqCond_IsInCover` adds the pawn's `CurrentLink` to an "Occupied Cover" list, empty for a VR player).

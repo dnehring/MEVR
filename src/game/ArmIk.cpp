@@ -172,6 +172,18 @@ std::optional<ik::Quat> HandAnatomy(SkeletonInfo const& info, std::span<engine::
     return anatomy;
 }
 
+// The forearm's twist (research/14 "The forearm's twist"): each hand's thumb side, for the writer to spread the hand's roll about
+// the forearm along its twist bones ([Hands] forearmTwist).
+int gForearmTwistOverride = -1;  // `mevr armik twist on|off|auto`: 1 on, 0 off, -1 the setting's
+void FillForearmTwist(engine::bone_pose::Request& request) {
+    request.forearmTwist = gForearmTwistOverride >= 0 ? gForearmTwistOverride != 0 : hand_calibration::ForearmTwist();
+    for (int side : {kLeft, kRight}) {
+        engine::bone_pose::Arm& arm = request.arms[static_cast<std::size_t>(side)];
+        arm.hasThumb = gAnatomy[side].has_value();
+        arm.thumbInHand = arm.hasThumb ? ik::Rotate(*gAnatomy[side], {0.0, 1.0, 0.0}) : ik::Vec3{};
+    }
+}
+
 // Once per grip (weapon): how the gun is held, against what its model's axes would have said.
 std::optional<weapon::Grip> gLoggedGrip;
 
@@ -387,6 +399,11 @@ bool OnFoot() {
     // A seat in a held scene (research/76 section 11): the player's upper body over the seat's frame, as on foot (the head drive
     // stands down while he sits, so without this the seated body was the animation's in a cinematic mode).
     conversation_world::BodyAwayState const away = conversation_world::BodyAway();
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+    // A held moment on the sequels (game/SequelConversationWorld: BodyAway().on): his body goes with the player, as ME1's moments
+    // (whose InWorld() above already covers them).
+    if (away.on) return true;
+#endif
     return away.headDrives || away.seatCapture || away.seatedBody;
 }
 
@@ -1247,6 +1264,7 @@ void DriveSeated(cockpit_probe::Seat const& seat, bool poseHands = true) {
     if (driven.empty()) {
         return Stop("seated: no leg chains and no hand targets");
     }
+    FillForearmTwist(request);
     engine::bone_pose::Publish(std::move(request));
 #if defined(MEVR_GAME_LE2)
     if (seat.skycar && hips && targets.source == hand_targets::Source::Controllers)
@@ -1351,14 +1369,11 @@ void Drive(double deltaSeconds) {
     } else if (info->head >= 0) {
         headBone = engine::skeleton::BoneLocation(mesh, info->head, engine::skeleton::Space::World);
     }
-#if defined(MEVR_GAME_LE1)
     // The view held away from Shepard's pawn (a scripted walk; research/69 "The body stays with the player") is first
     // person whatever the distance to his animated head: his body is drawn where the player stands (the body follower).
+    // Every game since 2026-11-26 (the owner's ME2 prologue: the walk with Joker had no body; research/76 section 2 B's note).
     conversation_world::BodyAwayState const away = conversation_world::BodyAway();
     bool const bodyAway = away.on;
-#else
-    bool const bodyAway = false;
-#endif
     // The player's head drives Shepard in a held scene (the owner's "Your head drives him", 2026-11-20; cw::StepHeadDrive): the
     // view's frame whatever his animated head does (a drink's matinee lays it on the bar, a metre in front of the eyes, where the
     // distance test put arm IK in its third person: the body stayed the animation's), every game.
@@ -2163,6 +2178,7 @@ void Drive(double deltaSeconds) {
         }
         hands_trace::NoteGoals(mesh, bones, componentToWorld, targets.body, atControllers, published);
     }
+    FillForearmTwist(request);
     engine::bone_pose::Publish(std::move(request));
     gStatus = "driving: " + driven;
     gGunAimed = gunAimed;
@@ -2590,6 +2606,28 @@ std::string Command(std::string const& args) {
         }
         return std::format("arm IK: the hands' goals in the drawn frame {}; {} ticks predicted, {} refused by the limits",
             gNextFrameOn ? "on" : "off", gNextFramePredicted, gNextFrameRefused);
+    }
+    if (verb == "twist") {  // `mevr armik twist [on|off|auto]` (research/14 "The forearm's twist"): off is the measured broken run
+        if (rule == "on" || rule == "off" || rule == "auto") {
+            gForearmTwistOverride = rule == "auto" ? -1 : rule == "on" ? 1 : 0;
+            log::Info("arm IK: the forearm's twist {} (the console)", rule == "auto" ? "as [Hands] forearmTwist says" : rule == "on" ? "on" : "off (the broken run: the whole roll at the wrist)");
+        }
+        constexpr double kDeg = 180.0 / std::numbers::pi;
+        std::string text = std::format("arm IK: the forearm's twist {} ([Hands] forearmTwist {})",
+            (gForearmTwistOverride >= 0 ? gForearmTwistOverride != 0 : hand_calibration::ForearmTwist()) ? "on" : "off",
+            hand_calibration::ForearmTwist() ? 1 : 0);
+        auto const samples = bp::LatestForearmTwist();
+        for (int side : {kLeft, kRight}) {
+            auto const& t = samples[static_cast<std::size_t>(side)].result;
+            if (!samples[static_cast<std::size_t>(side)].valid || !t.measured) {
+                text += std::format("; {} not measured ({})", side == kLeft ? "left" : "right", t.why != nullptr ? t.why : "not driven");
+                continue;
+            }
+            text += std::format("; {}: {:.0f} deg added (the hand {:.0f} from the neutral grip, animated {:.0f}), twist bones {:.0f}/{:.0f}, the wrist {:.0f}",
+                side == kLeft ? "left" : "right", t.added * kDeg, t.hand * kDeg, t.animated * kDeg, t.turned[0] * kDeg, t.turned[1] * kDeg,
+                t.atWrist * kDeg);
+        }
+        return text;
     }
     if (verb == "halfturn") {  // `mevr armik halfturn [on|off]` (research/29 "The turn past half a circle")
         if (rule == "on" || rule == "off") {

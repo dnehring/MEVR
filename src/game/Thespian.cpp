@@ -68,9 +68,17 @@ ue3::FieldRef gEntryList{"SFXGame.BioConversation", "m_EntryList", kDialogueReac
 ue3::FieldRef gEntryReplies{gEntryList, "ReplyListNew"};
 ue3::FieldRef gEntryReplyIndex{gEntryReplies, "nIndex"};
 ue3::FieldRef gReplyUnskippable{gReplyList, "bUnskippable"};
-#if defined(MEVR_GAME_LE3)
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
 ue3::FieldRef gReplyTextRef{gReplyList, "srText"};
+#endif
+#if defined(MEVR_GAME_LE3)
 ue3::FunctionRef gLocalizeReply{"SFXGame.SFXGUIMovie.GetUIString", kDialogueReach};
+#elif defined(MEVR_GAME_LE2)
+// ME2's GetReplyText answers an empty string (no script of ME2's calls it; the owner's prologue, 2026-11-26: every wheel stood
+// down as "a menu, every reply a label only"). Shepard's line is the reply node's srText, as text through the game info's
+// GetSimpleString (game/Le2Squad.hpp's route for names).
+ue3::FunctionRef gSimpleString{"SFXGame.SFXGame.GetSimpleString", kDialogueReach};  // static (stringref StrRef, bool bParse) -> string
+ue3::FieldRef gWorldGame{"Engine.WorldInfo", "Game", kDialogueReach};
 #endif
 ue3::FunctionRef gGetReplyText{"SFXGame.BioConversation.GetReplyText", kDialogueReach};                  // (int nIndex, bool bParse) -> string
 #if defined(MEVR_GAME_LE3)
@@ -325,6 +333,25 @@ std::string FullReplyText(ue3::Object* handler, void const* replyNode) {
     ue3::memory::FreeString(returned);
     return text;
 }
+#elif defined(MEVR_GAME_LE2)
+// The reply node's srText as text (the game info's GetSimpleString, parsed as the subtitles are); empty if any part is missing.
+std::string FullReplyText(void const* replyNode) {
+    auto const ref = replyNode != nullptr ? gReplyTextRef.Read<std::int32_t>(replyNode) : std::nullopt;
+    if (!ref || *ref <= 0 || gSimpleString.Get() == nullptr) return {};
+    ue3::Object* const controller = player::Controller();
+    ue3::Object* const world = controller != nullptr ? gActorWorldInfo.Read<ue3::Object*>(controller).value_or(nullptr) : nullptr;
+    ue3::Object* const game = world != nullptr && ue3::runtime::IsAlive(world) ? gWorldGame.Read<ue3::Object*>(world).value_or(nullptr) : nullptr;
+    if (game == nullptr || !ue3::runtime::IsAlive(game)) return {};
+    auto& r = ue3::runtime::Get();
+    ue3::Function* const f = r.FindFunction(r.ClassOf(game), "GetSimpleString");
+    if (f == nullptr) return {};
+    ue3::Params params(r, f);
+    if (!params.Valid() || !params.Set("StrRef", *ref) || !params.SetBool("bParse", true) || !ue3::runtime::Call(game, f, params)) return {};
+    auto returned = params.Return<ue3::FString>().value_or(ue3::FString{});
+    auto text = ue3::memory::Narrow(returned);
+    ue3::memory::FreeString(returned);
+    return text;
+}
 #endif
 
 template <class T>
@@ -401,6 +428,9 @@ std::optional<Live> ReadLive() {
         card.line = FullReplyText(live.handler, replies->At(card.reply));
 #else
         card.line = CallText(live.conversation, gGetReplyText, i, true);
+#if defined(MEVR_GAME_LE2)
+        if (sm::Tokens(card.line).empty() && replies) card.line = FullReplyText(replies->At(card.reply));
+#endif
 #endif
         if (replies) {
             if (void* const node = replies->At(card.reply)) {

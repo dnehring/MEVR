@@ -2884,6 +2884,8 @@ void CheckThespian() {
     CheckPath("SFXGame.BioConversation", {"m_EntryList", "ReplyListNew"}, SDK_AT(offsetof(FBioDialogEntryNode, ReplyListNew), 16));
     CheckPath("SFXGame.BioConversation", {"m_EntryList", "ReplyListNew", "nIndex"}, SDK_AT(offsetof(FBioDialogReplyListDetails, nIndex), 4));
     CheckPath("SFXGame.BioConversation", {"m_ReplyList", "bUnskippable"}, SDK_BOOL(FBioDialogReplyNode, bUnskippable));  // game/Thespian
+    // Shepard's line as the card's (ME2's GetReplyText answers nothing), through SFXGame.GetSimpleString (CheckLe2Squad's row).
+    CheckPath("SFXGame.BioConversation", {"m_ReplyList", "srText"}, SDK_AT(offsetof(FBioDialogReplyNode, srText), 4));
     CheckFunction("Engine.BioSFPanel.InvokeMethod");
     CheckFunction("SFXGame.BioConversation.GetEntryText");
     CheckFunction("SFXGame.BioConversation.GetReplyCategory");
@@ -4978,6 +4980,25 @@ void CheckHitReaction() {
 #endif
 }
 
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+// game/ScriptedCover (research/23 section 9): the level scripts' cover checks answered from the body.
+void CheckScriptedCover() {
+    CheckClass<USequenceOp>("Engine.SequenceOp");
+    CheckClass<USFXSeqAct_IsPawnInCover>("SFXGame.SFXSeqAct_IsPawnInCover");
+    CheckField("SFXGame.SFXSeqAct_IsPawnInCover", "oTargetActor", SDK_FIELD(USFXSeqAct_IsPawnInCover, oTargetActor));
+    CheckField("Engine.SequenceOp", "OutputLinks", SDK_FIELD(USequenceOp, OutputLinks));
+    CheckElement("Engine.SequenceOp", "OutputLinks", static_cast<long long>(sizeof(FSeqOpOutputLink)));
+    CheckPath("Engine.SequenceOp", {"OutputLinks", "bHasImpulse"}, SDK_BOOL(FSeqOpOutputLink, bHasImpulse));
+    CheckField("Engine.SequenceAction", "Targets", SDK_FIELD(USequenceAction, Targets));
+    CheckField("Engine.Controller", "Pawn", SDK_FIELD(AController, Pawn));
+    CheckField("Engine.Pawn", "bIsCrouched", SDK_BOOL(APawn, bIsCrouched));
+    CheckPath("Engine.CoverLink", {"Slots", "CoverType"}, SDK_FIELD(FCoverSlot, CoverType));
+    CheckFunction("SFXGame.BioPawn.IsInCover");
+    CheckFunction("Engine.CoverLink.GetSlotLocation");
+    CheckFunction("Engine.CoverLink.GetSlotRotation");
+}
+#endif
+
 // game/SceneWaits (lane FPC5, every game): the level's touch events a scene may wait on, their triggers' collision and the check.
 void CheckSceneWaits() {
     CheckClass<USeqEvent_Touch>("Engine.SeqEvent_Touch");
@@ -5084,6 +5105,7 @@ bool Run(hook::Context& context) {
     CheckSceneActions();
     CheckQaCombo();
     CheckSequelConversationCircle();
+    CheckScriptedCover();
 #endif
     CheckSceneWaits();
     CheckPoseCovers();
