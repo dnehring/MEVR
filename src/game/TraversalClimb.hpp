@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace mevr::ue3 {
 struct Object;
@@ -56,6 +57,8 @@ struct Adapter {
     char const* game = "";
     // The ladder whose approach node is nearest the pawn within `withinUnits` (flat), at the pawn's level; nullopt: none.
     std::optional<Ladder> (*nearest)(tv::Vec3 pawn, double withinUnits) = nullptr;
+    // Every ladder the loaded levels have, for the console's list (approach = the node, exit = its other end).
+    std::vector<Ladder> (*all)() = nullptr;
     // Why a climb may not start now (a menu, a scene, not walking, another action...); null: it may.
     char const* (*guard)() = nullptr;
     // The game's own start for this ladder: null when dispatched, else why it refused.
@@ -94,7 +97,7 @@ struct WorldSegment {
 std::vector<WorldSegment> const& WorldSegments();
 
 std::string StatusJson();
-// `mevr traversal climb ...`: status | dip|paced|ride|use|ini | ladders | route | grip left|right [s] | pull <m>
+// `mevr traversal climb ...`: status | dip|paced|ride|use|ini | ladders | route [withinM] | reach | grab [left|right]
 std::string Command(std::string const& args, Adapter const& adapter, Link const& link);
 void Shutdown(Adapter const& adapter);
 

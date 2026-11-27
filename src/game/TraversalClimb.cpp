@@ -486,7 +486,40 @@ std::string Command(std::string const& args, Adapter const& a, Link const& link)
         return std::format("traversal climb: the next tick grips the ladder near with the {} hand (as a grip on a rung would)",
             gGrabAsk == 0 ? "left" : "right");
     }
-    if (verb == "route" || verb == "ladders") {
+    if (verb == "reach") {
+        // Where the rungs of the ladder near are in tracking space (the view's frame now): a replay's `rat@X@Y@Z` puts the right
+        // controller's grip there (tools/make-walk-recording.py), the scripted grip on a rung of the fake headset's run.
+        std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
+        if (!frame || gRouteId == 0) {
+            return "traversal climb: no view frame or no ladder near (stand within reach of one first)";
+        }
+        std::string out;
+        int const rungs = tv::RungCount(gRoute);
+        for (int i = 0; i < rungs; ++i) {
+            tv::Segment const seg = tv::RungAt(gRoute, i);
+            tv::Vec3 const mid = (seg.a + seg.b) * 0.5;
+            double const over = (mid.z - (gRoute.fromTop ? gRoute.topFloor : gRoute.bottomFloor)) / kUnitsPerMeter;
+            if (over < -1.2 || over > 2.3) continue;
+            XrVector3f const t = engine::ToTracking(*frame, {mid.x, mid.y, mid.z});
+            out += std::format("{}rung {} ({:.2f} m over the floor): {:.3f}@{:.3f}@{:.3f}", out.empty() ? "" : "; ", i, over, t.x, t.y, t.z);
+        }
+        return std::format("traversal climb: {} (head at {:.3f}@{:.3f}@{:.3f}): {}", gNear ? gNear->name : "the ladder",
+            frame->head.position.x, frame->head.position.y, frame->head.position.z, out.empty() ? "no rung in reach" : out);
+    }
+    if (verb == "ladders") {
+        if (a.all == nullptr) return "traversal climb: this game's adapter lists no ladders";
+        std::optional<tv::Vec3> const pawn = a.pawn != nullptr ? a.pawn() : std::nullopt;
+        std::vector<Ladder> const all = a.all();
+        std::string out = std::format("traversal climb: {} ladder nodes", all.size());
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            Ladder const& l = all[i];
+            out += std::format("\n  {} {}: ({:.0f}, {:.0f}, {:.0f}) -> ({:.0f}, {:.0f}, {:.0f}), {:+.2f} m{}", i, l.name, l.approach.x,
+                l.approach.y, l.approach.z, l.exit.x, l.exit.y, l.exit.z, (l.exit.z - l.approach.z) / kUnitsPerMeter,
+                pawn ? std::format(", {:.1f} m from the pawn", tv::Length(l.approach - *pawn) / kUnitsPerMeter) : std::string());
+        }
+        return out;
+    }
+    if (verb == "route") {
         std::optional<tv::Vec3> const pawn = a.pawn != nullptr ? a.pawn() : std::nullopt;
         if (!pawn || a.nearest == nullptr) {
             return "traversal climb: no pawn or no adapter";
@@ -502,7 +535,7 @@ std::string Command(std::string const& args, Adapter const& a, Link const& link)
             l->name, tv::Name(r.kind), l->approach.x, l->approach.y, l->approach.z, l->exit.x, l->exit.y, l->exit.z,
             tv::LengthXY(l->approach - *pawn) / kUnitsPerMeter, RouteText(r, traced));
     }
-    return "usage: mevr traversal climb [status | dip | paced | ride | use | ini | grab [left|right] | route [withinM]]";
+    return "usage: mevr traversal climb [status | dip | paced | ride | use | ini | grab [left|right] | route [withinM] | reach]";
 }
 
 void Shutdown(Adapter const& a) {

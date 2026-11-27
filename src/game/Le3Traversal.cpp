@@ -191,6 +191,9 @@ tv::Kind KindOf(std::int32_t id) {
     case 47: return tv::Kind::LadderDown;
     case 30: return tv::Kind::JumpDown;
     case 54: case 55: case 56: case 57: return tv::Kind::Evade;
+    // The gap jump between two SFXNav_JumpNodes (A's TryStandingJump 29, a sprint's AutoUseFromStorm 28): observed as a floor
+    // move (D11 (a), research/81): the floor lock's hold and the base body through it; the game's own trigger stays.
+    case 28: case 29: return tv::Kind::GapJump;
     default: return tv::Kind::None;
     }
 }
@@ -360,7 +363,10 @@ char const* Guard(Link const& link, bool staged = true) {
     if (!gStarted || !ue3::runtime::Up()) return "reflection adapter not ready";
     if (staged && !gRequests) return "native requests/settings off (traversal requests on)";
     if (!gSettings.enabled) return "[Traversal] enabled = 0";
-    if (link.authoredSeated || link.menuOpen || !link.allowNativeTraversal || !link.allowNativeTraversal())
+    if (link.authoredSeated || link.menuOpen) return "scene/menu/focus/hand ownership denies traversal";
+    // The staged requests also want every control released (the double A's rule); a grip on a ladder is a closing grip, so the
+    // climb's start asks only the scene, the menu and the movement facts below.
+    if (staged && (!link.allowNativeTraversal || !link.allowNativeTraversal()))
         return "scene/menu/focus/hand ownership denies traversal";
     if (!gContext.pc || !gContext.pawn || !gContext.world || gContext.mode != 0) return "not ordinary Shepard gameplay";
     // The movement facts through the one admission read (game/Player `MovementRefused`), in this guard's order of reasons.
@@ -512,6 +518,26 @@ std::optional<climb::Ladder> ClimbNearest(tv::Vec3 pawn, double within) {
     best.name = ue3::runtime::FullName(bestNode);
     return best;
 }
+std::vector<climb::Ladder> ClimbAll() {
+    std::vector<climb::Ladder> out;
+    auto const nodes = gContext.world ? gLadders.ElementsOf(gContext.world) : std::nullopt;
+    if (!nodes || nodes->stride != 8) return out;
+    for (std::int32_t i = 0; i < nodes->count; ++i) {
+        auto* node = *static_cast<ue3::Object**>(nodes->At(i));
+        if (!ue3::runtime::IsAlive(node) || !ue3::IsA(node, gLadderClass)) continue;
+        auto* dest = Object(gLadderDest, node);
+        auto const at = player::Location(node);
+        auto const to = dest ? player::Location(dest) : std::nullopt;
+        if (!at || !to) continue;
+        climb::Ladder l;
+        l.id = reinterpret_cast<std::uintptr_t>(node);
+        l.approach = {at->x, at->y, at->z};
+        l.exit = {to->x, to->y, to->z};
+        l.name = ue3::runtime::FullName(node) + (gLadderDisabled.ReadBool(node) == true ? " (disabled)" : "");
+        out.push_back(std::move(l));
+    }
+    return out;
+}
 char const* ClimbGuard() { return Guard(gLink, false); }
 char const* ClimbCommit(climb::Ladder const& ladder) {
     auto* node = reinterpret_cast<ue3::Object*>(ladder.id);
@@ -586,6 +612,7 @@ climb::Adapter const& ClimbAdapter() {
         climb::Adapter a;
         a.game = "LE3";
         a.nearest = &ClimbNearest;
+        a.all = &ClimbAll;
         a.guard = &ClimbGuard;
         a.commit = &ClimbCommit;
         a.cancel = &ClimbCancel;
