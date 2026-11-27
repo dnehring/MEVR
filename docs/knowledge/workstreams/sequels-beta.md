@@ -144,6 +144,11 @@ At most two lanes at a time, one game run at a time (`tools/le2-halcyon-run/run-
   games (research/23 section 10.8): a bullet passes the pawn's cylinder (`BlockZeroExtent = false`) and tests the mesh's physics
   bodies at the posed bones, so the hitbox already is the drawn body; the sequels' enemies aim at the drawn chest. The hit-rate A/B
   that confirms it per game is 10.8.5; the owner's question is now whether anything beyond bullets should follow (10.8.4).
+- **B2's census (lane BETA4, 2026-11-27, offline; research/81 section 9):** by the levels' navigation graph (`--nav-graph`),
+  ME3's prologue, Mars and Menae have 18 places only a vault (6) or a climb-up (12) crosses, the first in the prologue's
+  climb-up tutorial; ladders (7), gap jumps (6) and drops (7) already have a route, the Citadel has nothing. ME3's double A is
+  opt-in and never asks for a climb-up. Recommended, for the owner's yes: on by default as ME2's once a lane adds the climb, the
+  step and the cue on ME3 (research/81 section 9.5), then B3's run-through of the 18 places.
 
 # Citations
 

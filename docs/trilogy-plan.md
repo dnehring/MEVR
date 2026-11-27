@@ -852,6 +852,22 @@ These unblock the most: almost every other entry gets smaller once they land.
   cover snapping is refused and the sprint withdraws the storm intent (`game/Le3Traversal.cpp`), so `TryEarlyMantle` is
   unlikely to be reached. Beta blocker B2: a census of the main path's mantle and climb nodes, ME2's double A with the step
   to the slot on ME3, on after the owner's yes.
+- **Lane BETA4 (2026-11-27, offline; research/81 section 9):** the census B2 asked for, by rule from the levels' own
+  navigation (the scanner's new `--nav-graph <BioP_package>`, `tools/conversation-scan/NavGraph.cs`: the persistent level and
+  every package it streams, its floor regions, each traversal reach spec judged a `bridge` when it is the only link between two
+  parts of 20 plain nodes or more, `unpathed` where the level built no navigation round it). **ME3's first hours need the double
+  A:** the prologue, Mars and Menae have 18 places only a vault (6: Earth 1, Mars 5) or a climb-up (12: Earth 3, Menae 9)
+  crosses, the first at the prologue's climb-up tutorial (`BioD_ProEar_200`); besides 7 ladders (covered by the grip and the
+  dip), 6 gap jumps (ME3's own A, `TryStandingJump`, reaches the game: nothing to build) and 7 drops (the AI's jump-down nodes;
+  the player walks off). The Citadel's first visit has no AI navigation and nothing to cross. ME3's double A is opt-in and asks
+  only a ladder or a vault, never a climb (`Le3Traversal::Tick`), with no step to the slot and no vault or climb cue. The Kismet
+  checks: the cover tutorials' `SFXSeqAct_IsPawnInCover` (4) and `SFXSeqCond_IsInCover` (3 of the player's) are ScriptedCover's;
+  `SFXSeqAct_ForcePlayerIntoCover` (11) calls `AcquireCover` itself (not refused; `game/Posture` leaves the cover) and blocks
+  nothing; the Mars cafeteria's `SFXSeqEvt_PerformedMeleeOverCover` can't fire in VR, but the same glass breaks by shots (the
+  level's `Shoot_Glass_Hint`) before a required vault; no node waits for a roll, a sprint or a mantle. **Recommended (the owner's
+  yes wanted): the double A on by default on ME3 as on ME2, after a lane adds the climb choice, ME2's step (`StepWalk`) and cue
+  on ME3 and leaves ladders to the grip, and B3's run-through crosses the 18 places** (research/81 sections 9.5 and 9.6). An
+  "optional" verdict is no proof: ME2's Freedom's Progress barrier, required in the headset, is optional by the AI's graph.
 - **Lives in:** `core/vr/Traversal`, `game/Traversal` (settings, commands, dispatch), `game/Le2Traversal.cpp` (ME2's
   observer since 2026-11-16), `game/Le3Traversal.cpp`, `plugin/TraversalCue`.
 - **Left:** ~~ME2's block moves to `game/Le2Traversal.cpp`~~ done 2026-11-16 (GF2, ledger Forks 4 step 1); both observers

@@ -161,6 +161,19 @@ def main():
                   'LE3 level sequence read (the Mars cafeteria glass waits for a melee over cover)')
             run([cooked, root / 'le3-empty-sequence.txt', '--game', 'LE3', '--sequence', stem + ':NoSuchSequenceAnywhere'], expected=1)
             check(hashlib.sha256((cooked / (stem + '.pcc')).read_bytes()).hexdigest() == before, 'LE3 package remains unchanged')
+            level = 'BioD_ProEar_200'
+            level_before = hashlib.sha256((cooked / (level + '.pcc')).read_bytes()).hexdigest()
+            graph = root / 'le3-nav.jsonl'
+            run([cooked, graph, '--game', 'LE3', '--nav-graph', 'BioP_ProEar', '--threads', '4'])
+            records = [json.loads(line) for line in graph.read_text(encoding='utf-8').splitlines()]
+            summary = records[-1]
+            check(summary['kind'] == 'summary' and summary['navPoints'] > 0 and summary['unresolvedEnds'] == 0
+                  and any(r['kind'] == 'package' and r['package'] == level for r in records),
+                  'LE3 navigation graph read through the streamed sub-levels')
+            check(any(r['kind'] == 'crossing' and r['package'] == level and r['move'] == 'ladder' and r['need'] == 'bridge'
+                      for r in records), 'LE3 prologue ladder judged a required crossing (research/81 section 9)')
+            run([cooked, root / 'le3-nav-missing.jsonl', '--game', 'LE3', '--nav-graph', 'BioP_NoSuchLevel'], expected=1)
+            check(hashlib.sha256((cooked / (level + '.pcc')).read_bytes()).hexdigest() == level_before, 'LE3 level package remains unchanged')
 
         if args.le1_cooked:
             output = root / 'le1.jsonl'

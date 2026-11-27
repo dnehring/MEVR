@@ -24,6 +24,7 @@ internal static class Program
             Console.Error.WriteLine("conversation-scan <CookedPCConsole> <out> --state-events <id,id,...> [--game LE2 --only <package>]   direct serialized state-transition elements");
             Console.Error.WriteLine("conversation-scan <BioGame> <out.jsonl> --hands-census [--game LE1|LE2|LE3] [--only <text>] [--threads n]  scripted scenes where Shepard's hands may act (research/74)");
             Console.Error.WriteLine("conversation-scan <BioGame> <out.jsonl> --traversal-census [--game LE1|LE2|LE3] [--only <text>] [--threads n]  ladders, cover moves and traversal classes (research/81)");
+            Console.Error.WriteLine("conversation-scan <BioGame> <out.jsonl> --nav-graph <BioP_package>[,<more>] [--game LE2|LE3] [--with-nodes] [--doors-shut] [--threads n]  a level's walking regions and the traversal moves it requires (research/81 section 9)");
             Console.Error.WriteLine("conversation-scan <BioGame> <out.jsonl> --power-census [--game LE1|LE2|LE3] [--threads n]  power classes, defaults, talent tables, power config (research/86)");
             Console.Error.WriteLine("conversation-scan <CookedPCConsole> <out.txt> --references <name,name,...>  which level objects point at those conversations");
             Console.Error.WriteLine("conversation-scan <CookedPCConsole> <out.txt> --class-dump <Class> [--only <file text>] [--with-defaults]  every object of a class, its properties (with its default objects)");
@@ -116,6 +117,12 @@ internal static class Program
             string threads = args.SkipWhile(a => a != "--threads").Skip(1).FirstOrDefault();
             return HandsCensus.Run(args[0], args[1], args.SkipWhile(a => a != "--only").Skip(1).FirstOrDefault(),
                 threads != null ? int.Parse(threads) : 4);
+        }
+        string navGraph = args.SkipWhile(a => a != "--nav-graph").Skip(1).FirstOrDefault();
+        if (navGraph != null)
+        {
+            string threads = args.SkipWhile(a => a != "--threads").Skip(1).FirstOrDefault();
+            return NavGraph.Run(args[0], args[1], navGraph, threads != null ? int.Parse(threads) : 4, args.Contains("--with-nodes"), args.Contains("--doors-shut"));
         }
         if (args.Contains("--traversal-census"))
         {

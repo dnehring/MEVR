@@ -32,6 +32,10 @@ Written as an implementation guide: a later lane should be able to build section
   pull (recommended as the option), a grab that rides the game's climb, or a use under a dip. All four are one build behind
   `[Traversal] climb` (section 3.2.3). Also how it is mounted and left, the weapon, and how far the hands collide with the world
   (section 3.2, docs/trilogy-plan.md T57 and its questions).
+- **ME3's first hours need the double A** (section 9, lane BETA4): by the levels' own navigation graph (`--nav-graph`) the
+  prologue, Mars and Menae have 18 places only a vault (6) or a climb-up (12) crosses, besides 7 ladders (the grip), 6 gap
+  jumps (ME3's own A) and 7 drops (walked off); ME3's double A is opt-in and never asks for a climb-up. Recommended: on by
+  default as ME2's, with ME2's step and cue, once a lane adds the climb and B3's run-through passes. The Citadel has nothing.
 
 ## 1. The census
 
@@ -606,3 +610,218 @@ over the landing, 0.97 m under the eyes (`jump down (dip): 3.02 m climbed in 0.5
    in the game folder (another session's): back the ASI folder up and put it back after a fake-headset session.
 4. ME3's gap jump on a map with `SFXNav_JumpNode`s (the census: 319 nodes in 51 packages); the sprint-in refusal.
 5. The rungs' spacing and the face against more ladder meshes (the prefabs `PREFAB_Ladders_2M`..`8M`; the census' places).
+
+## 9. ME3's first hours: what a player must cross (lane BETA4, 2026-11-27; offline)
+
+The owner's question (beta blocker B2, docs/knowledge/workstreams/sequels-beta.md): should ME3's double A (ME2's vault with the
+step to the slot) be on by default? Today ME3 has no default route over a vault or a climb-up: the double A is opt-in
+(`gTraversalGestures` false in `src/mod/Mod.cpp`, `gRequests` false in `game/Le3Traversal.cpp`), A at cover finds no cover
+(`[Hands] noCover` answers `SFXGameModeDefault.FindCover` false inside `TryAcquireCover`, `game/Posture`), so `TryCoverAction`
+(the climb and the mantle, in cover only) never runs and A's press falls to `TryRoll` (refused on foot in VR, research/76
+section 10.3), and the sprint withdraws the storm intent (`game/Sprint`), so neither the
+sprint's mantle (`BioPawn.TryEarlyMantle`) nor its jump (`AutoUseFromStorm`) runs. **Answer: yes, and it can't wait: the
+prologue's first minutes, Mars and Menae have 18 places where only a vault or a climb-up leads on (12 of them climb-ups, which
+ME3's double A never asks for today), besides ladders, gap jumps and drops that already have a route.** Read from the game
+files only (no game run); everything the game would have to show is **[verify]** (section 9.7) and belongs to B3's scripted
+run-through.
+
+### 9.1 How to repeat it (no game run, 4 s a level)
+
+The scanner's new read-only mode `--nav-graph` (`tools/conversation-scan/NavGraph.cs`, README "Navigation graph"). Build it
+privately as the skill `game-data-census` says, then:
+
+```powershell
+$g = "<Mass Effect Legendary Edition>\Game\ME3\BioGame"
+conversation-scan $g scratch\nav\proear.jsonl --game LE3 --nav-graph BioP_ProEar --threads 6      # Earth: 99 packages
+conversation-scan $g scratch\nav\promar.jsonl --game LE3 --nav-graph BioP_ProMar --threads 6      # Mars: 117
+conversation-scan $g scratch\nav\krogar.jsonl --game LE3 --nav-graph BioP_KroGar --threads 6      # Menae: 123
+conversation-scan $g scratch\nav\cithub.jsonl --game LE3 --nav-graph BioP_CitHub --threads 6      # the Citadel: 117
+```
+
+`--with-nodes` adds every nav point (`node`, with its region) and floor spec (`floor`), enough to follow a route between two
+nodes offline; `--doors-shut` walks no spec at a door marker (`SFXDoorMarker`: what a door the script keeps shut would cut). The
+console prints each `<move> <verdict>/<need>` count; a `crossing` record per traversal spec carries the answer (record list:
+the file's header). Check: `python -I tests/ConversationScanTests.py --scanner <yours> --lex-dir <lex> --le3-cooked
+"<ME3>\BioGame\CookedPCConsole"` (the prologue's 6.2 m ladder must come out a `bridge`). The outputs are game data: scratch only.
+The Kismet half (section 9.4) was read with the same scanner's `--class-census "Seq(Act|Cond|Evt)_"`, `--sequence <package>:`
+and `--script <Class.Function> --only <package>` (a level's own Kismet classes, `SFXGameContentLiveKismet.*`, are compiled into
+each level package: `--only` that package).
+
+### 9.2 The rule (by data, never per scene)
+
+1. **The levels.** The persistent level and every package it streams, transitively: ME3's `BioP_` streams its `BioA_`/`BioD_`
+   through a `BioTriggerStream`'s states (`VisibleChunkNames`, `LoadChunkNames`), and they stream the sub-levels the same way;
+   `LevelStreaming*.PackageName` and the streaming actions count too. A DLC's copy of a package replaces the base's
+   (`DLC_METR_Patch01` copies `BioD_ProEar_200`, `_300` and `BioD_KroGar_100Landing`; `DLC_HEN_PR` `BioP_Global`).
+2. **The graph.** Every placed NavigationPoint (`TheWorld.PersistentLevel.<name>` with a `NavGuid` or a `PathList`) is a node;
+   every placed `*ReachSpec` an edge from its `Start` to its `End` (`End.Actor` in the same package, else `End.Guid` matched to a
+   node's `NavGuid` in any streamed package, as the engine's cross-level fix-up does). On the three missions no end stayed
+   unresolved.
+3. **The floor.** `ReachSpec`, `ForcedReachSpec` and the cover moves that stay on the floor (`SlotToSlotReachSpec`,
+   `CoverSlipReachSpec`, `CoverTurnReachSpec`, `SwatTurnReachSpec`: a player out of cover walks those steps). A floor spec joins
+   its nodes both ways when its reverse exists, it rises at most 64 units or its slope is at most 0.7; otherwise it is a one-way
+   drop, followed downward only. A gap jump's two nodes also carry a plain `ReachSpec` (the path builder walked the gap over the
+   jump node's `PathBlockingVolume`): that spec is the jump, not floor. A plain spec beside a climb-up stays floor (25 on Earth,
+   34 on Mars, 182 on Menae: the builder found a walk there too). `ProscribedReachSpec` is never walked. A node no floor spec
+   reaches joins the nearest floor node of its package within 300 units flat and 64 up or down, never the other end of its own
+   move (1 to 7 nodes a mission: weapon benches).
+4. **Regions** are the floor's connected sets; a region's **plain nodes** are its nodes that are not a move's own node (jump,
+   jump-down, ladder, climb-wall nodes).
+5. **Each traversal spec** (`MantleReachSpec`: `vault`, or `climbUp` with `bClimbUp`; `SFXJumpReachSpec`: `gapJump`;
+   `SFXLadderReachSpec`: `ladder`; `SFXJumpDownReachSpec`: `jumpDown`; the AI's `SFXClimbWallReachSpec`,
+   `SFXLargeClimbReachSpec`, `SFXLargeMantleReachSpec`, `SFXBoostReachSpec`) gets a **need**:
+   - `bridge`: the player's moves between its two regions (every player kind, either way) are the only link, by floor or by
+     other moves, between two parts of the level holding at least 20 plain nodes each. **Required.**
+   - `unpathed`: one of its regions has no plain node: the move's nodes stand on a stretch the level built no AI navigation for
+     (ME3's scripted walks with Anderson). **Required by placement** where the level's own objective marks it (below).
+   - `perch` (it leads to a small region off the way: a table top, a ledge, a gondola's roof), `alternative` (other moves link
+     the same two areas), `optional` (the floor reaches its end), `ai` (an AI-only move).
+6. **Second evidence: the levels' accessibility objectives.** ME3's prologue places a sequence per move,
+   `SEQ_ACCESS<COVER|LADDER|DROP|JUMP><n>_OBJECTIVE` (an `SFXSeqAct_SetObjective` whose target is the move's node or a
+   `TargetPoint` at it, ended by the player touching a `BioTriggerVolume` past it). On Earth every unpathed move has one.
+7. **What "required" means.** The graph is the AI's. A script that moves the player (a teleport, an elevator, a cutscene, a
+   slide) can bypass a bridge, so `bridge` is a strong lower bound, not proof; doors only remove ways. **An `optional` verdict
+   is not proof either**: ME2's Freedom's Progress barrier (research/le2-traversal.md "The vault Freedom's Progress requires",
+   `CoverLink_5` slot 1), which the owner could not pass without the vault, is `walk` by this rule (`--nav-graph BioP_ProFre
+   --game LE2`): the AI's way runs round the barrier's west end through `BioD_ProFre_300Drones`' `PathNode_107` and
+   `PathNode_117`, closed for the player by something the path builder ignored **[verify: a blocking volume with
+   `bPathColliding` false, or a prop placed after the build]**. So optional vaults and climbs on ME3's main path may be required
+   too; only the game can say which.
+
+### 9.3 The census
+
+Required places (a place: one pair of regions; specs both ways counted once), from `--nav-graph`; `B` bridge, `U` unpathed.
+Heights are node to node (the ledge or drop itself is a little more).
+
+**Earth, `BioP_ProEar`** (99 packages, 749 nav points, 2,694 reach specs, 37 regions):
+
+| Package | Vault | Climb up | Gap jump | Ladder | Jump down |
+|---|---|---|---|---|---|
+| `BioD_ProEar_200` (with Anderson; tutorials `Seq_Tutorials_Cover_and_Climbup`, `Seq_Tutorials_Ladder`, `Seq_Tutorial_Jump`, `Seq_Tutorial_DropDown`) | 1 B (16 specs, low cover, 64 / 15 plain nodes) | 2 B (one ledge, 14 nodes on top, joining the 65- and 81-node areas: up 0.8 m) | 1 U (4.8 m, `SFXNav_JumpNode_8`/`_9`; `SEQ_ACCESSJUMP10_OBJECTIVE` marks `_9`) | 1 B (6.2 m, `SFXNav_LadderNode_4`/`_5`; the shooting tutorial's `SEQ_ACCESSLADDER10_OBJECTIVE` marks `_5`), 1 U (4.0 m, `_6`/`_7`; `Seq_200_Anderson_Movement`'s marks `_6`) | 1 U (2.9-3.2 m, `SFXNav_JumpDownNode_6`..`_13`; `SEQ_ACCESSDROP10_OBJECTIVE`'s `TargetPoint_16` 1.1 m off them) |
+| `BioD_ProEar_300` | - (8 specs optional) | - (12 optional) | - | - | - |
+| `BioD_ProEar_400` (the last stand; `Seq_Tutorial_Cover_And_Shoot`) | - (40 optional) | 1 B (10 specs, 157 / 183 plain nodes) | 1 U (4.1 m, `SFXNav_JumpNode_0`/`_2`/`_3`; `SEQ_ACCESSJUMP20_OBJECTIVE`'s `TargetPoint_6` 0.7 m off) | - | 1 (3.9-4.1 m from the jump's 7-node landing, `SFXNav_JumpDownNode_2`..`_11`; `SEQ_ACCESSDROP20_OBJECTIVE`'s `TargetPoint_3` 0.7 m off) |
+
+**Mars, `BioP_ProMar`** (117 packages, 3,570 nav points, 12,759 reach specs, 53 regions):
+
+| Package | Vault | Climb up | Gap jump | Ladder | Jump down |
+|---|---|---|---|---|---|
+| `BioD_ProMar_120Gatehouse` (the landing) | - (58 optional) | 2 perches | - | - | 1 (3.7-3.8 m, `SFXNav_JumpDownNode_4`/`_5`: the only way from the landing area, 14 plain nodes with `_110Shuttle`'s, into the gatehouse's 598) |
+| `BioD_ProMar_210Parking` (`QuickMantle_Tip`) | 1 B | - (12 optional) | 1 B (3.8 m, `SFXNav_JumpNode_3`..`_8`) | - | - (3 optional) |
+| `BioD_ProMar_240ExteriorWalk` | - | - | 1 B (3.8 m, `SFXNav_JumpNode_10`..`_17`, 20 specs) | 2 B (4.5 m down `SFXNav_LadderNode_2`/`_3`, then 8.5 m up `_0`/`_1`) | - |
+| `BioD_ProMar_310Cafeteria` | 1 B (18 specs: over the glass-topped counter of `Shootable_Glass`, its three glass trigger volumes on the same line) | 20 perches (table tops) | - | - | - |
+| `BioD_ProMar_530Gondolas` | 1 B (30 specs) | - | 1 B (3.8 m, `SFXNav_JumpNode_2`/`_3`, 44 / 51 plain nodes) | - | - |
+| `BioD_ProMar_620Security` | 1 perch (31 optional) | 2 perches | - | - | - |
+| `BioD_ProMar_710Chase` (`EVA_CoverSection_A`..`C`, `Escape_to_the_Ladder`) | 2 B (a chain of 15- to 19-node cover sections) | 1 perch | - | 2 U (6.1 m `SFXNav_LadderNode_0`/`_1`, 4.0 m `_2`/`_3`) | 1 U (2.0 m, `SFXNav_JumpDownNode_0`/`_1`) |
+| `_220MeleeHall`, `_230Lockers`, `_320Dormatories`, `_400Labs`, `_520_GStation` | optional only | optional only | - | - | - |
+
+**Menae, `BioP_KroGar`** (123 packages, 4,211 nav points, 15,373 reach specs, 43 regions):
+
+| Package | Vault | Climb up | Gap jump | Ladder | Jump down |
+|---|---|---|---|---|---|
+| `BioD_KroGar_200NorthCamp` | - | - (84 optional) | - | 1 B (3.05 m, one way up: `SFXNav_LadderNode_0` to `_1`, whose top has no `LadderDest`) | - |
+| `BioD_KroGar_300Tower` | - | - (90 optional) | - | 1 perch (3.8 m, `_6`/`_7`) | - |
+| `BioD_KroGar_500Gate` | - | 1 B (30 specs) | - | - | - |
+| `BioD_KroGar_600WalkA` (`Controlled_Slide`: a scripted slide with input off) | - (31 optional) | 4 B | 1 B (2.8-3.2 m, `SFXNav_JumpNode_7`..`_10`) | - | - |
+| `BioD_KroGar_700WalkB` | - | 2 B | - | - | 2 B (1.95 m, `SFXNav_JumpDownNode_0`..`_3`; 2.6-2.9 m, `_8`..`_11`), 1 U (4.0 m, `_4`/`_5`) |
+| `BioD_KroGar_800SouthCamp` | - (96 optional) | 2 B, 2 perches | - | - | - |
+| `_100Landing`, `_400Airstrip` | optional only | optional only | - | - | - |
+
+**The Citadel, `BioP_CitHub`** (117 packages, the first visit's `BioD_CitHub_000ProCit`, `_001ProCit`, `_002ProCit` among them, and
+the Embassy, Hospital, Presidium and Dock parts): **1 nav point, 0 reach specs**. The hub has no AI navigation and no traversal
+node at all: nothing to cross. Its only ladders (`BioA_CitHub_000BSP`, three of 8 m) are in a package neither `BioP_CitHub` nor
+`BioP_CitSam` streams.
+
+**Totals, the main path:** vault 6 places (Earth 1, Mars 5), climb up 12 (Earth 3, Menae 9), gap jump 6 (Earth 2, Mars 3,
+Menae 1), ladder 7 (Earth 2, Mars 4, Menae 1), jump down 7 (Earth 2, Mars 2, Menae 3).
+
+### 9.4 The Kismet checks that wait for game state VR refuses or routes differently
+
+| Node (count) | Where | What it gates | VR today | Missing |
+|---|---|---|---|---|
+| `SFXSeqAct_IsPawnInCover` (4, native) | `BioD_ProEar_200` `Seq_Tutorials_Cover_and_Climbup`, `Seq_200_Anderson_Movement.SEQ_ACCESSCOVER10_OBJECTIVE`; `BioD_ProEar_400` `Seq_Tutorial_Cover_And_Shoot` and its `SEQ_ACCESSCOVER10_OBJECTIVE` | the cover tutorials' hint steps (a counter, then the next hint and a plot flag) and an objective marker polled every 0.1 s (in cover: one marker, out: another); no level progress found waiting on them | `game/ScriptedCover` answers from the body near the asked cover's slots (`engine/KismetCoverCheck`, LE3 `0xC2E150`) | the hints' end in a headset **[verify]** |
+| `SFXSeqCond_IsInCover` (4) | `BioD_ProMar_220MeleeHall` `Melee_from_Cover_Tutorial` (2: its hints, and the step that plays its matinee and finishes the sequence), `BioD_ProMar_520_GStation` `Cover_Movement_Tutorial` (1); `BioD_ProMar_210Parking` `Power_Tutorial` (1: the squad's, `BioSeqAct_GetMembersOfSquad`) | tutorial steps; the squad's is AI | the player's three: the `BioPawn.IsInCover` answer handler inside a Kismet `Activated` (ScriptedCover); the condition also lists the pawn's cover link (none in VR) | whether `Melee_from_Cover_Tutorial`'s finish holds the hall's next step **[verify]** |
+| `SFXSeqAct_ForcePlayerIntoCover` (11) | `BioD_KroGar_500Gate` `Brute_Intro_Cutscene`; `BioD_ProEar_400` `Seq_Last_Stand_CombatA`; `_410Survivors` `Seq_Crashed_Chopper_Crew`; `_430FinalFight` `Seq_Last_StandCombatB` (2); `BioD_ProMar_120Gatehouse` `Soft_Weaponwheel_Tutorial`; `_210Parking` `Liara_Introduction` (3); `_520_GStation` `Cover_Movement_Tutorial` (2) | nothing waits: its output fires at once. Mostly after a matinee, a cinematic switch or a teleport, it draws a weapon if none is (`SetWeaponImmediatelyByClass`), puts the pawn on the slot (a trace down from it, `SetLocation`, `SetRotation`) and calls `BioPlayerController.AcquireCover` itself | **not refused**: `[Hands] noCover` answers `FindCover` only inside `TryAcquireCover`. Shepard is in the game's cover; `game/Posture` then leaves it as A does (`TryExitCover`, "taken ... by a script") **[verify on ME3]** | the forced draw against only-holsters-draw, and the teleport's look in the headset **[verify]**; nothing blocks |
+| `SFXSeqAct_AcquireCover` (1) | `BioD_ProMar_210Parking` `Power_Tutorial` | AI only: sets `bAcquireNewCover` on AI controllers | n/a | - |
+| `SFXSeqEvt_PerformedMeleeOverCover` (1) | `BioD_ProMar_310Cafeteria` `Shootable_Glass` | removes the counter glass's collision (`SeqAct_ChangeCollision`) and picks the nearest pane: **on the main path, before the cafeteria's required vault** | never fires (no game cover); the same glass takes damage events (`SeqEvent_TakeDamage` on its three `BioTriggerVolume`s, the hint sequence `Shoot_Glass_Hint`) | whether shooting it clears the collision as the melee does **[verify]**; then the vault needs the double A |
+| `BioSeqAct_ShowHint` (60) / `CancelHint` (51) | the tutorial sequences: Earth `Seq_Tutorial_Run`, `Seq_Tutorials_Cover_and_Climbup`, `Seq_Tutorials_Ladder`, `Seq_Tutorial_Jump`, `Seq_Tutorial_DropDown`, `SEQ_Tutorial_BasicMelee`, `SEQ_Tutorial_BasicShooting`, `Seq_ReloadTutorial`, `Seq_Tutorial_Cover_And_Shoot`; Mars `Soft_Weaponwheel_Tutorial.Weapon_Hints`, `Power_Tutorial`, `QuickMantle_Tip`, `Melee_from_Cover_Tutorial.Hints`, `Shoot_Glass_Hint`, `Cover_Movement_Tutorial.Hint_Popups`, `Introduce_Movement_Tutorial`, `EVA_CoverSection_A`..`C`, `EVA_RunFromVault`; Menae 1 | hints (string references; the sequence names say which move); none gates progress | shown as the game's own (pad wording) | - |
+| `SFXSeqAct_TogglePowerWheelTutorial` (1), `SFXSeqAct_ToggleTutorialTracking` (2) | Mars `Power_Tutorial`; the persistent `BioD_ProEar`, `BioD_ProMar` | tutorial bookkeeping | - | - |
+| `SeqAct_ToggleInput` (Mars 4 places, Menae 3) | Mars `Broken_Elevator`, `Henchman_Control_Tutorial`, `Cablecar2_GoToArchiveCore`, `Bossfight_NEW`; Menae `Shuttle_Entrance` (2), `Controlled_Slide` | scripted moves with the player's input off | the script moves the pawn | the slide's look **[verify]** |
+
+`Cover_Movement_Tutorial` (Mars, 1,724 sequence objects: `REF_CoverSlip_Left`/`_Right`, `REF_SwatTurn_Left`, `REF_PlayerCoverLocationMonitor`)
+teaches the cover slip and the swat turn, which VR can't do; its six door changes (`SFXSeqAct_SetDoorState`) follow the streaming,
+the auto-save and the turret's `RE_TURRET_DISABLED`, not the cover moves **[verify that no step waits for a slip]**. No node
+anywhere on the three missions waits for a roll, an evade, a sprint or a mantle: the only move event is the melee over cover.
+
+### 9.5 Each kind on ME3 in VR, and the double A's missing pieces
+
+- **Ladders (7):** the grip and the dip (`climb = dip`, section 8): covered. ME3's own walk-in stands down in VR
+  (`TickJumpDown`, which does nothing but the ladder walk-in, is skipped). The longest, Mars' 8.5 m, should take 1-1.5 s of
+  black at `dipPace` 6 (estimated from Firebase Dagger's 3 m: 3.1 s at the game's pace), under `dipMaxS` 2.5 **[verify]**. Menae's 3.05 m ladder has no way
+  down (its top has no `LadderDest`).
+- **Gap jumps (6):** A's first binding is `TryStandingJump` (native `FindJumpPoint`, then custom action 29) and A reaches the
+  game on foot in VR (`game/GamepadMapping`), so a plain A at the jump node jumps; `game/Le3Traversal` observes 28 and 29 as
+  `GapJump` (the floor lock's hold, the base body). Nothing to build **[verify FindJumpPoint's admission with the VR pawn's
+  facing, and the 3.8-4.8 m flight in the headset]**. The sprint's jump (`AutoUseFromStorm`) never runs in VR (no storm).
+- **Jump downs (7):** `SFXJumpDownReachSpec` is the AI's (`BioPawn.SpecialMoveTo_JumpDown` wants an AI controller; the native
+  `BioPlayerController.FindJumpDownPoint` has no script caller): the player is expected to walk off the edge **[verify that
+  ME3 lets the player fall there and how the floor lock and comfort take a 2-4 m fall]**. Nothing in the mod stands in the way.
+- **Vaults (6) and climb-ups (12): the double A, which is missing four pieces on ME3.**
+  1. **It never climbs.** `Le3Traversal::Tick` asks `Request(ladder ? "ladder" : "vault")`: a double A at a climb-up slot asks
+     `MantleCover` (custom action 31), which `CanPerformMantleSlow` refuses at a slot without `bCanMantle` **[verify]**. The
+     `climb` request (`FindCover(bWideCheck)`,
+     `BioPlayerController.CanPerformClimb`, `ClimbCover`, action 33) exists but nothing calls it. Choose by the found slot's
+     flags (`bCanClimbUp` before `bCanMantle`, ME3's own order in `TryCoverAction`), or ask the vault and then the climb.
+  2. **No step to the slot.** Out of cover `CanPerformMantleSlow` anchors on `FindCover(wide)`'s nearest slot only while the
+     pawn has no valid anchor; ME2 needed the step (`vr::traversal::StepWalk`, research/le2-traversal.md "The step to the
+     vault"). ME3 needs its adapter: the stick written for the walk and the admission asked every 0.05 s
+     (`CanPerformMantleSlow(out MantleInfo)` read-only; `CanPerformClimb` with `FindCover`'s answer).
+  3. **No cue for a vault or a climb** on ME3 (only the ladder's, and only with the opt-in): the shared `tv::Cue` with
+     `Kind::Vault`/`Kind::ClimbUp` at the slot, as ME2's.
+  4. **The ladder branch** predates the grip: with `climb` other than `use` a double A near a ladder should leave it to
+     `game/TraversalClimb` (or the two can start the same ladder).
+  Then the default: `le3DoubleTap` from the shared `[Traversal]` setting (on, as ME2's), `gRequests` on; `mevr traversal
+  gestures off` stays the off switch. `Guard`'s rules stay (no menu or scene, movement admitted, not storming, no reload or
+  zoom, every control released).
+
+**The lane, step by step** (each step its own commit; ME1's compiled code unchanged, ME2's `vault.ps1 -Runs 3` unchanged):
+
+1. `game/Le3Traversal.cpp`: a slot finder over `FindCover(wide)` (as `game/Le3Cover.inc` already calls it) giving the slot,
+   its `bCanMantle`/`bCanClimbUp` and its place; the double A asks `climb` or `vault` by it; ladders go to the grip.
+2. The step: `vr::traversal::StepWalk` (shared, unchanged) with ME3's stick write and the admission poll above; the same
+   settings (`stepTo`, `stepReachM` 1.5, `stepFacingDeg` 60).
+3. The cue from the same finder, published as ME2's (`plugin/TraversalCue`, no host change).
+4. Defaults on; `engine/ReflectCheck` rows for every new name (`CanPerformMantleSlow`, `MantleInfo`, the slot flags).
+5. The check (B3's run-through, the fixtures below): per place a replayed double A (`make-walk-recording.py --plan
+   stand:2,a:0.15,stand:0.1,a:0.15,stand:6`), then `traversal LE3:` lines naming the request, the game's action 31 or 33 and
+   its end, the pawn on the far side; the ladders by grip (`ladder.ps1`), the jumps by A, the drops by walking.
+
+**Fixtures (B3):** Earth `BioD_ProEar_200` (the climb-up tutorial's ledge, the vault, both ladders, the jump, the drop) and
+`_400` (the climb, the jump and the drop); Mars `_210Parking` (jump then vault), `_240ExteriorWalk` (both ladders, the jump),
+`_310Cafeteria` (shoot the glass, vault), `_530Gondolas`, `_710Chase`; Menae `_600WalkA` and `_700WalkB` (seven climbs, a jump,
+three drops). No save on this machine reaches them (section 1.3): a new career by script, or `open BioP_ProEar` /
+`BioP_ProMar` / `BioP_KroGar` with Shepard placed at a crossing (`mevr setloc`, the crossing's `fromAt` from `--nav-graph`).
+
+### 9.6 The recommendation (the owner's question)
+
+1. **Recommended: the double A on by default on ME3, as on ME2, once the lane above (climb, step, cue, ladder hand-off)
+   passes B3's run-through.** It is ME2's interaction unchanged (one press pattern, the same cue and step), so it adds no new
+   design; without it a VR player stops at the prologue's first ledge (`Seq_Tutorials_Cover_and_Climbup`) and again on Mars and
+   Menae. Cost: one lane (the step's ME3 adapter is most of it), then a sequel run.
+2. On by default as it is now: a vault at 6 places; the 12 climb-ups stay closed. Not enough.
+3. The game's own cover only at mantle and climb slots (A snaps there): against the no-snap rule for every game
+   (research/23); not recommended.
+4. A new trigger (walking into a slot vaults, like ME3's ladder walk-in): a new interaction, the owner's to choose (options
+   first), and it would undo D2's reason for refusing the walk-in.
+
+### 9.7 [verify]
+
+- That each `bridge` really blocks the player (a script may move him past), and which `optional` vaults and climbs the player
+  cannot walk round (ME2's barrier is optional by the graph); B3's run-through settles both.
+- The cafeteria glass broken by shots clears its collision as the melee over cover does.
+- How the player takes a jump down (walking off the edge), and the floor lock and comfort through a 2-4 m fall; the Mars
+  landing's drop into the gatehouse.
+- `FindJumpPoint` admitting a VR pawn at the six gap jumps (facing, distance), and the jump's flight in the headset.
+- `CanPerformMantleSlow` and `CanPerformClimb` out of cover: from how far, with which facing and whether the native climb test
+  reads the stick.
+- `ForcePlayerIntoCover`'s forced draw and teleport in the headset; `Melee_from_Cover_Tutorial` and `Cover_Movement_Tutorial`
+  not holding progress; Menae's `Controlled_Slide`.
