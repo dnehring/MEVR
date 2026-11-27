@@ -35,6 +35,10 @@ answer "no" forever, and nothing in the log says so.
 
 `game/ScriptedCover` (research/23 section 9) answers the level's cover checks from the body while the game's cover is refused.
 For any other refused state (a cover action, a roll, a camera mode), census its checks the same way before shipping the refusal.
+The other direction too: a script that *forces* the refused state (ME2's and ME3's `SFXSeqAct_ForcePlayerIntoCover` calls the
+controller's `AcquireCover`, even during a save's load) is refused at the game's entry for the VR player, its outputs left to the
+op (`game/ScriptedCover` `DecideEntry`, research/le2-tutorial-gates.md "Lane BETA5"). Census a forcing op's script before
+assuming the snapping refusal covers it: the snapping is refused only in the A press's path.
 
 # Citations
 

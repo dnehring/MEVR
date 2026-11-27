@@ -4996,6 +4996,30 @@ void CheckScriptedCover() {
     CheckFunction("SFXGame.BioPawn.IsInCover");
     CheckFunction("Engine.CoverLink.GetSlotLocation");
     CheckFunction("Engine.CoverLink.GetSlotRotation");
+    // A script's cover entry for the player refused (lane BETA5): the entry, the question answered inside it, the public
+    // AcquireCover `mevr cover scripted entry` calls (engine/GameAdapter.hpp kCoverEntryFunction).
+    PARAM(ABioPlayerController_execAcquireCover_Parms, "SFXGame.BioPlayerController.AcquireCover", CovInfo);
+    PARMS(ABioPlayerController_execAcquireCover_Parms, "SFXGame.BioPlayerController.AcquireCover");
+#if defined(MEVR_GAME_LE2)
+    PARAM(ABioPawn_execIsPerformingBlockingAction_Parms, engine::adapter::kCoverEntryGate, ReturnValue);
+    PARMS(ABioPawn_execIsPerformingBlockingAction_Parms, engine::adapter::kCoverEntryGate);
+#else
+    PARAM(ABioPlayerController_execInternal_AcquireCover_Parms, engine::adapter::kCoverEntryFunction, CovInfo);
+    PARAM(ABioPlayerController_execInternal_AcquireCover_Parms, engine::adapter::kCoverEntryFunction, SlotIdx);
+    PARMS(ABioPlayerController_execInternal_AcquireCover_Parms, engine::adapter::kCoverEntryFunction);
+    PARAM(APawn_execIsDead_Parms, engine::adapter::kCoverEntryGate, ReturnValue);
+    PARMS(APawn_execIsDead_Parms, engine::adapter::kCoverEntryGate);
+#endif
+}
+
+// game/ConsoleRequest's `mevr stream chunks | touch` on the sequels (lane BETA5): the streaming levels' load state.
+void CheckSequelStreaming() {
+    CheckField("Engine.WorldInfo", "StreamingLevels", SDK_FIELD(AWorldInfo, StreamingLevels));
+    CheckField("Engine.LevelStreaming", "PackageName", SDK_FIELD(ULevelStreaming, PackageName));
+    CheckField("Engine.LevelStreaming", "LoadedLevel", SDK_FIELD(ULevelStreaming, LoadedLevel));
+    CheckField("Engine.LevelStreaming", "bShouldBeLoaded", SDK_BOOL(ULevelStreaming, bShouldBeLoaded));
+    CheckField("Engine.LevelStreaming", "bShouldBeVisible", SDK_BOOL(ULevelStreaming, bShouldBeVisible));
+    CheckField("Engine.LevelStreaming", "bIsVisible", SDK_BOOL(ULevelStreaming, bIsVisible));
 }
 #endif
 
@@ -5106,6 +5130,7 @@ bool Run(hook::Context& context) {
     CheckQaCombo();
     CheckSequelConversationCircle();
     CheckScriptedCover();
+    CheckSequelStreaming();
 #endif
     CheckSceneWaits();
     CheckPoseCovers();

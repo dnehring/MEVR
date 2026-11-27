@@ -155,6 +155,25 @@ At most two lanes at a time, one game run at a time (`tools/le2-halcyon-run/run-
 - **B6:** the bypass opens by script on Save 4 (`mevr activate` of a `BioSeqAct_SkillGame_Bypass`) and stands on the wrist, but
   a replayed ray and trigger never moved the minigame movie's mouse (`mevr guimouse` (0, 0) before and after). Not fixed.
 
+# What lane BETA5 found (2026-11-27, one ME2 stretch on the fake headset)
+
+[research/le2-tutorial-gates.md](../../../research/le2-tutorial-gates.md) "Lane BETA5".
+
+- **The runner's trap (fixed):** a stretch ends with `tools/le2-halcyon-run/finish.ps1` from its finally (`-Stop` asked again
+  if it fails, then the restore whatever the stop said, every failure named); each `-Stop` asks three times over a minute. Used to
+  end this stretch: `verification: 0 differences`.
+- **Lazarus by its level states:** `ProCer_LevelState` (plot int 477) drives every room's tutorials; a save restores it with the
+  rooms' streaming, so `tools/le2-halcyon-run/lazarus-fixture.py` writes run fixtures at states 35, 65 and 85 (the save tool edits
+  the streaming flags now). Teleports don't stream ME2's rooms (by position, natively), and a pawn put in an unstreamed room falls.
+- **B1 gates:** LS35 (A with the gaze at the point of interest) and **LS36 (the heavy weapon by the game's weapon wheel: the left
+  trigger held, the left stick, A) pass**. **LS65's forced cover is refused** (`SFXSeqAct_ForcePlayerIntoCover`, ME2 and ME3, in
+  any game mode; it ran during a save's load and left the controller in a cover state). **Open:** LS65's Pull is Jacob's (a
+  squad power order: `SquadOrderUsePower` ran, no cast seen, T46), LS85's First Aid (the hand wheel's cast started, the tutorial's
+  `OnCastAt` on the player never fired). The shuttle and the Normandy were not reached.
+- **B6:** the GUI-event route reaches ME2's bypass handler, but the handler takes only the left stick's axes and its PC movie's
+  own mouse isn't moved by GuiKey: the sticks are the working fallback; the fingertip needs the pointer turned into stick input.
+- **Not done:** Freedom's Progress (the follower check, Veetor, a pre-Veetor fixture), the hitbox confirmation, Save 4's debt.
+
 # Citations
 
 - [docs/trilogy-plan.md](../../trilogy-plan.md) (T01-T61), [docs/trilogy-parity-ledger.md](../../trilogy-parity-ledger.md).

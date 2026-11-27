@@ -286,6 +286,20 @@ inline constexpr double kCrouchedHeadOutOfCoverUnits = 80.0;
 inline constexpr double kCrouchedHeadOutOfCoverUnits = 0.0;
 #endif
 
+// A script's cover entry for the player (game/ScriptedCover, lane BETA5, research/le2-tutorial-gates.md "LS65"): ME2's and
+// ME3's SFXSeqAct_ForcePlayerIntoCover (ME2's Lazarus LS65 and Freedom's Progress's heavy mech, ME3's BioD_Cat002_500Cathedral)
+// put Shepard at a slot and call BioPlayerController.AcquireCover. The function that enters the game's cover, and the question
+// without parameters inside it whose "yes" makes it return untouched: ME2's AcquireCover goes on only while
+// `BioPawn.IsPerformingBlockingAction() == FALSE`; ME3's AcquireCover hands to Internal_AcquireCover, which goes on only while
+// `IsDead() == FALSE` (both final natives, answered through the CallFunction hook for that caller only). ME1: no script enters it.
+#if defined(MEVR_GAME_LE2)
+inline constexpr char const* kCoverEntryFunction = "SFXGame.BioPlayerController.AcquireCover";
+inline constexpr char const* kCoverEntryGate = "SFXGame.BioPawn.IsPerformingBlockingAction";
+#elif defined(MEVR_GAME_LE3)
+inline constexpr char const* kCoverEntryFunction = "SFXGame.BioPlayerController.Internal_AcquireCover";
+inline constexpr char const* kCoverEntryGate = "Engine.Pawn.IsDead";
+#endif
+
 // Who is an enemy and who is down (the hand power wheel's lock, the squad context, VR cover's shooters, the squad's orders,
 // melee's enemy in reach): ME1's and ME2's BioPawn answers IsHostile itself; ME3's BioPawn has none, so its question is
 // Engine.Pawn's (as game/Melee found; with BioPawn's name ME3's lock, squad context and VR cover saw no hostile at all,

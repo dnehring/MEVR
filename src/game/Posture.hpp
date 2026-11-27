@@ -75,6 +75,11 @@ void AdjustPad(gamepad::Options& options);
 // The game's cover is refused for the player this tick (VR on foot with [Hands] noCover): game/vr_cover then judges the
 // player's cover itself. Game thread.
 bool RefusingCover();
+#if !defined(MEVR_GAME_LE1)
+// [Hands] noCover as it applies now (`mevr cover snap on|off` overrides it until the mod reloads), whatever the game mode: a
+// level script may put the player into the game's cover during a load or a cutscene (game/ScriptedCover, lane BETA5).
+bool NoCoverWanted();
+#endif
 // Fresh LE3 native + host admission for scoped locomotion adapters (false on other games).
 bool PhysicalMovementAllowed();
 std::string StatusJson();

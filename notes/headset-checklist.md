@@ -1021,6 +1021,16 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 [docs/trilogy-plan.md](../docs/trilogy-plan.md) "Headset-only checks"; T-numbers are its features. ME2's earlier lines
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
+### Lazarus's later tutorials (lane BETA5, 2026-11-27; research/le2-tutorial-gates.md "Lane BETA5", T31, T39)
+- [ ] ME2, the server room (LS36): hold the left trigger, the game's weapon wheel opens; the left stick to the heavy weapon and
+  A equips it; the tutorial moves on (seen by script: the left stick at 225 degrees and A). Is the wheel's left stick and A
+  natural in the headset, or does it need a hand route (the owner's call)?
+- [ ] ME2, the catwalk's Pull tutorial (LS65): the fight starts with Shepard standing where the scene put him, never in the game's
+  cover (seen by script, also loading a save made there); then Jacob's Pull by order (voice or the game's power wheel): not seen
+  by script yet.
+- [ ] ME2, the medi-gel tutorial (LS85): First Aid from the hand wheel; by script its cast started but the tutorial didn't move on.
+- [ ] ME2, a bypass on the wrist (B6): the left stick and A play it; the fingertip doesn't yet.
+
 ### Frame pacing and the recenter on the sequels (lane BETA2, 2026-11-27; research/22 "Frame pacing on the sequels", T10, T43)
 - [ ] The Quest 3 over Link (and over Virtual Desktop), ME2 and ME3, fpsVR on: load a save, walk, then a second load (a door
       or a level change). Does the headset stay at its full rate after each load, or drop to half and stay there? If it drops,

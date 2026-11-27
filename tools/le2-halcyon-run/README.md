@@ -21,7 +21,14 @@ tools\le2-halcyon-run\load.ps1 -Holder <session name> [-Save <career>\<file>.pcs
 tools\le2-halcyon-run\launch.ps1 -Holder <session name> -Kill                                             # the next run: closes ME2 and starts it again
 tools\le2-halcyon-run\launch.ps1 -Holder <session name> -Stop                                             # only closes ME2 (to rebuild, then prep.ps1 again to redeploy)
 tools\le2-halcyon-run\restore.ps1 -Holder <session name>                          # once at the end of the task
+tools\le2-halcyon-run\finish.ps1 -Holder <session name>                           # from a finally: -Stop (asked again if it fails), then restore regardless
 ```
+
+- **End a stretch from a finally with `finish.ps1`, never `-Stop` and `restore.ps1` as two lines** (2026-11-27, lane BETA5):
+  ME2's teardown after `Stop-Process -Force` can outlast a 15 s wait, `-Stop` threw and the finally's restore never ran.
+  Each `-Stop` now asks three times over a minute (`Stop-RunProcess`), a second `-Stop` accepts the process the first left
+  exiting (`Assert-RunProcessForStop`: its PID and whatever of its identity still reads), and `finish.ps1` restores whatever the
+  stop said and throws one line naming every failure. A restore never runs beneath a live game: the session stays open then.
 
 - **Posture runs at the owner's height and calibration** (since 2026-11-19, lane POS; gotcha
   [replay-leaves-the-floor-sample-live](../../docs/knowledge/gotchas/replay-leaves-the-floor-sample-live.md)): a replay drives
@@ -294,8 +301,7 @@ try {
 } finally {
     # If prep failed before opening a session, inspect the lock/backup state instead.
     # Do not release an unresolved lock or stop a process that ownership checks reject.
-    tools\le2-halcyon-run\launch.ps1 -Holder $holder -Game LE3 -RendererPreview -Stop
-    tools\le2-halcyon-run\restore.ps1 -Holder $holder -Game LE3 -RendererPreview
+    tools\le2-halcyon-run\finish.ps1 -Holder $holder -Game LE3 -RendererPreview   # -Stop, then restore whatever the stop said
 }
 ```
 

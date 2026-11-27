@@ -4,9 +4,11 @@
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
 #include "core/WriteJournal.hpp"
+#include "core/vr/Controllers.hpp"
 #include "core/vr/ScriptedCover.hpp"
 #include "engine/CallFunction.hpp"
 #include "engine/Engine.hpp"
+#include "engine/GameAdapter.hpp"
 #include "engine/SettingsFile.hpp"
 #include "engine/XrToUnreal.hpp"
 #include "game/Player.hpp"
@@ -53,6 +55,26 @@ ue3::FieldRef gSlotType{gLinkSlots, "CoverType"};
 ue3::FieldRef gSlotEnabled{gLinkSlots, "bEnabled"};
 ue3::FunctionRef gSlotLocationFn{"Engine.CoverLink.GetSlotLocation", ue3::kEveryGame};
 ue3::FunctionRef gSlotRotationFn{"Engine.CoverLink.GetSlotRotation", ue3::kEveryGame};
+#if !defined(MEVR_GAME_LE1)
+// A script's cover entry for the player (lane BETA5; engine/GameAdapter.hpp kCoverEntryFunction): the game's own entry, the
+// question inside it answered, and its CovInfo (which link and slot, for the log). `mevr cover scripted entry` calls the
+// controller's AcquireCover itself (both games' public entry, as SFXSeqAct_ForcePlayerIntoCover does).
+ue3::FunctionRef gEntryFn{engine::adapter::kCoverEntryFunction, ue3::kEveryGame};
+ue3::FunctionRef gEntryGateFn{engine::adapter::kCoverEntryGate, ue3::kEveryGame};
+ue3::FieldRef gEntryCovInfo{gEntryFn, "CovInfo"};
+ue3::FieldRef gEntryLink{gEntryCovInfo, "Link"};
+ue3::FieldRef gEntryLeft{gEntryCovInfo, "LtSlotIdx"};
+ue3::FieldRef gEntryRight{gEntryCovInfo, "RtSlotIdx"};
+ue3::FieldRef gEntryPct{gEntryCovInfo, "LtToRtPct"};
+ue3::FunctionRef gAcquireFn{"SFXGame.BioPlayerController.AcquireCover", ue3::kEveryGame};
+ue3::FieldRef gAcquireCovInfo{gAcquireFn, "CovInfo"};
+ue3::FieldRef gAcquireLocation{gAcquireCovInfo, "Location"};
+ue3::FieldRef gAcquireNormal{gAcquireCovInfo, "Normal"};
+ue3::FieldRef gAcquireLink{gAcquireCovInfo, "Link"};
+ue3::FieldRef gAcquireLeft{gAcquireCovInfo, "LtSlotIdx"};
+ue3::FieldRef gAcquireRight{gAcquireCovInfo, "RtSlotIdx"};
+ue3::FieldRef gAcquirePct{gAcquireCovInfo, "LtToRtPct"};
+#endif
 
 // ---- Settings ------------------------------------------------------------------------------------------------------------
 bool gOn = true;                  // [Cover] scripted
@@ -109,6 +131,11 @@ std::unordered_map<ue3::Function const*, bool> gKismetCallers;  // a caller func
 struct Counts {
     unsigned scriptAsked = 0, scriptYes = 0, nativeAsked = 0, nativeYes = 0;
 } gCounts, gTotals;
+#if !defined(MEVR_GAME_LE1)
+bool gEntryReady = false;             // the cover entry's names found and its question answered
+ue3::Object* gEntryPawn = nullptr;    // the player's pawn (names ready, the hook in): its cover entries judged
+unsigned gEntriesRefused = 0, gEntriesRefusedTotal = 0;  // this period's, and before it
+#endif
 
 // The latest answer, for the log: once per change of what's asked and said.
 std::string gLastKey;
@@ -314,6 +341,48 @@ bool OnIsInCover(ue3::Object* context, ue3::Function* /*function*/, ue3::Functio
     return true;
 }
 
+#if !defined(MEVR_GAME_LE1)
+// The question inside the game's cover entry (ME2's BioPawn.IsPerformingBlockingAction inside AcquireCover, ME3's IsDead inside
+// Internal_AcquireCover): "yes" for the player while the game's cover is refused, so the entry returns untouched. A script's
+// SFXSeqAct_ForcePlayerIntoCover then goes on as the game's code has it: Shepard where it put him, its own outputs set.
+// Whether the player's cover entry would be refused now (the status and the test verb).
+bool EntryRefusing() {
+    return gEntryPawn != nullptr && sc::DecideEntry({posture::NoCoverWanted(), vr::controllers::Latest().active, true, true}) == sc::Entry::Refused;
+}
+
+bool OnCoverEntryGate(ue3::Object* context, ue3::Function* /*function*/, ue3::Function* caller, std::uint8_t* locals, void* result) {
+    if (result == nullptr || context == nullptr || caller == nullptr || caller != gEntryFn.Get()) {
+        return false;
+    }
+    sc::EntryAsk ask;
+    ask.noCover = posture::NoCoverWanted();
+    ask.vr = vr::controllers::Latest().active;
+    ask.player = context == gEntryPawn;
+    ask.inEntry = true;
+    if (sc::DecideEntry(ask) != sc::Entry::Refused) {
+        return false;
+    }
+    ++gEntriesRefused;
+    std::string where = "a cover slot";
+    if (locals != nullptr) {
+        ue3::Object* const link = gEntryLink.Read<ue3::Object*>(locals).value_or(nullptr);
+        std::int32_t const left = gEntryLeft.Read<std::int32_t>(locals).value_or(-1);
+        std::int32_t const right = gEntryRight.Read<std::int32_t>(locals).value_or(-1);
+        float const pct = gEntryPct.Read<float>(locals).value_or(0.0f);
+        if (link != nullptr && ue3::runtime::IsAlive(link)) {
+            where = std::format("{} slot {}", ue3::runtime::Get().PathName(link), pct < 0.5f ? left : right);
+        }
+    }
+    gLast = std::format("a script's cover entry at {}: refused", where);
+    log::Info("scripted cover: a script asked the game to put Shepard into its cover at {} ({}, the way "
+              "SFXSeqAct_ForcePlayerIntoCover does): refused, VR keeps the player out of the game's cover ([Hands] noCover); "
+              "the script goes on (Shepard stays where it put him, its outputs as the game sets them)",
+        where, ue3::runtime::Get().NameText(reinterpret_cast<ue3::Object const*>(caller)));
+    *static_cast<std::uint32_t*>(result) = 1;  // ME2: "a blocking action", ME3: "dead": the entry returns at its first test
+    return true;
+}
+#endif
+
 ue3::Object* PawnOf(ue3::Object* actor) {
     if (actor == nullptr) {
         return nullptr;
@@ -356,10 +425,26 @@ bool TryStartup() {
     }
     // BioPawn.IsInCover takes no parameters (a native final bool, as game/VrCover answers it inside the damage code).
     engine::call_function::AddAnswerHandler(isInCover, &OnIsInCover);
+    // The cover entry's question: a final native bool without parameters on both sequels (ReturnValue alone, 4 bytes).
+    if (ue3::Function* const gate = gEntryGateFn.Get(); gate != nullptr && gEntryFn.Get() != nullptr && gEntryCovInfo.Get() != nullptr) {
+        ue3::Params const shape(ue3::runtime::Get(), gate);
+        if (shape.Valid() && shape.Size() == 4 && shape.Specs().size() == 1 && shape.ReturnSpec() != nullptr) {
+            engine::call_function::AddAnswerHandler(gate, &OnCoverEntryGate);
+            gEntryReady = true;
+        }
+    }
+    if (!gEntryReady) {
+        log::Warn("scripted cover: {} or {} wasn't found as expected: a script that forces the player into cover "
+                  "(SFXSeqAct_ForcePlayerIntoCover) puts Shepard in the game's cover, which posture then leaves",
+            engine::adapter::kCoverEntryFunction, engine::adapter::kCoverEntryGate);
+    }
     gReady = true;
     gWhyNot = "waiting for VR on foot";
-    log::Info("scripted cover: ready (the scripted checks through BioPawn.IsInCover{})",
-        gCheckPawn.Get() != nullptr ? ", the native SFXSeqAct_IsPawnInCover through its hook" : "; no SFXSeqAct_IsPawnInCover.oTargetActor");
+    log::Info("scripted cover: ready (the scripted checks through BioPawn.IsInCover{}{})",
+        gCheckPawn.Get() != nullptr ? ", the native SFXSeqAct_IsPawnInCover through its hook" : "; no SFXSeqAct_IsPawnInCover.oTargetActor",
+        gEntryReady ? std::format("; a script's cover entry for the player refused through {} inside {}", engine::adapter::kCoverEntryGate,
+                                  engine::adapter::kCoverEntryFunction)
+                    : std::string());
     return true;
 #endif
 }
@@ -426,6 +511,7 @@ void Tick() {
     if (gReady && gOn) {
         NoteStep();
     }
+    gEntryPawn = gEntryReady && engine::call_function::Installed() ? pawn : nullptr;
     if (!gReady) {
         gPlayerPawn = nullptr;
     } else if (!gOn) {
@@ -448,23 +534,102 @@ void Tick() {
 }
 
 std::string StatusJson() {
+#if !defined(MEVR_GAME_LE1)
+    return std::format("{{\"active\": {}, \"why\": \"{}\", \"reachM\": {:.2f}, \"scriptAsked\": {}, \"scriptYes\": {}, \"nativeAsked\": {}, "
+                       "\"nativeYes\": {}, \"entryRefusing\": {}, \"entriesRefused\": {}}}",
+        gPlayerPawn != nullptr ? "true" : "false", gWhyNot, gSettings.reachM, gTotals.scriptAsked + gCounts.scriptAsked,
+        gTotals.scriptYes + gCounts.scriptYes, gTotals.nativeAsked + gCounts.nativeAsked, gTotals.nativeYes + gCounts.nativeYes,
+        EntryRefusing() ? "true" : "false", gEntriesRefusedTotal + gEntriesRefused);
+#else
     return std::format("{{\"active\": {}, \"why\": \"{}\", \"reachM\": {:.2f}, \"scriptAsked\": {}, \"scriptYes\": {}, \"nativeAsked\": {}, "
                        "\"nativeYes\": {}}}",
         gPlayerPawn != nullptr ? "true" : "false", gWhyNot, gSettings.reachM, gTotals.scriptAsked + gCounts.scriptAsked,
         gTotals.scriptYes + gCounts.scriptYes, gTotals.nativeAsked + gCounts.nativeAsked, gTotals.nativeYes + gCounts.nativeYes);
+#endif
 }
 
 void LogStats() {
 #if !defined(MEVR_GAME_LE1)
-    log::Info("    scripted cover: {}; this period scripts asked {} times ({} yes), the native check {} times ({} yes); last: {}", gWhyNot,
-        gCounts.scriptAsked, gCounts.scriptYes, gCounts.nativeAsked, gCounts.nativeYes, gLast);
+    log::Info("    scripted cover: {}; this period scripts asked {} times ({} yes), the native check {} times ({} yes), {} scripted "
+              "cover entries refused; last: {}", gWhyNot,
+        gCounts.scriptAsked, gCounts.scriptYes, gCounts.nativeAsked, gCounts.nativeYes, gEntriesRefused, gLast);
     gTotals.scriptAsked += gCounts.scriptAsked;
+    gEntriesRefusedTotal += gEntriesRefused;
+    gEntriesRefused = 0;
     gTotals.scriptYes += gCounts.scriptYes;
     gTotals.nativeAsked += gCounts.nativeAsked;
     gTotals.nativeYes += gCounts.nativeYes;
     gCounts = {};
 #endif
 }
+
+#if !defined(MEVR_GAME_LE1)
+namespace {
+// `mevr cover scripted entry <CoverLink name> <slot>`: what a level's SFXSeqAct_ForcePlayerIntoCover asks for, without the level:
+// the player's controller's own AcquireCover with that slot's cover info (the link nearest the player of that name, from the
+// world's cover list; the op's own CovInfo: the slot and the next, or the one before for the last), on the game thread through
+// ProcessEvent. While VR refuses the game's cover the entry is refused; else the game's cover is taken (and posture leaves it).
+std::string EntryTest(std::string const& name, int slot) {
+    ue3::Object* const controller = player::Controller();
+    ue3::Object* const pawn = controller != nullptr ? player::BioPawn(controller) : nullptr;
+    ue3::Function* const acquire = gAcquireFn.Get();
+    if (pawn == nullptr || acquire == nullptr || name.empty() || slot < 0) {
+        return pawn == nullptr      ? "scripted cover: no player pawn"
+               : acquire == nullptr ? "scripted cover: no BioPlayerController.AcquireCover"
+                                    : "usage: mevr cover scripted entry <CoverLink name> <slot>";
+    }
+    ue3::Reflection& r = ue3::runtime::Get();
+    ue3::Vector const at = gLocation.Read<ue3::Vector>(pawn).value_or(ue3::Vector{});
+    ue3::Object* const worldInfo = gWorldInfo.Read<ue3::Object*>(pawn).value_or(nullptr);
+    ue3::Object* best = nullptr;
+    double bestD = 0.0;
+    ue3::Object* link = worldInfo != nullptr ? gCoverList.Read<ue3::Object*>(worldInfo).value_or(nullptr) : nullptr;
+    for (int n = 0; link != nullptr && n < 4096; ++n) {
+        if (ue3::runtime::IsAlive(link) && r.NameText(link) == name) {
+            ue3::Vector const l = gLocation.Read<ue3::Vector>(link).value_or(ue3::Vector{});
+            double const d = std::hypot(l.x - at.x, l.y - at.y, l.z - at.z);
+            if (best == nullptr || d < bestD) {
+                best = link;
+                bestD = d;
+            }
+        }
+        link = gNextCoverLink.Read<ue3::Object*>(link).value_or(nullptr);
+    }
+    std::optional<ue3::Elements> const slots = best != nullptr ? gLinkSlots.ElementsOf(best, 256) : std::nullopt;
+    if (!slots || slot >= slots->count) {
+        return std::format("scripted cover: no {} with a slot {} in the world's cover list", name, slot);
+    }
+    bool const last = slot >= slots->count - 1 && slot > 0;
+    int const left = last ? slot - 1 : slot;
+    int const right = last ? slot : std::min(slot + 1, slots->count - 1);
+    std::optional<ue3::Vector> const place = SlotLocation(best, slot);
+    std::optional<double> const yaw = SlotYaw(best, slot);
+    ue3::Params p(r, acquire);
+    void* const info = p.Valid() ? gAcquireCovInfo.Address(p.Data()) : nullptr;
+    if (info == nullptr || !place || !yaw) {
+        return "scripted cover: AcquireCover's CovInfo or the slot's place wasn't readable";
+    }
+    double const rad = *yaw * 3.14159265358979323846 / 180.0;
+    if (auto* v = gAcquireLocation.In<ue3::Vector>(info)) *v = *place;
+    if (auto* v = gAcquireNormal.In<ue3::Vector>(info)) *v = ue3::Vector{static_cast<float>(-std::cos(rad)), static_cast<float>(-std::sin(rad)), 0.0f};
+    if (auto* v = gAcquireLink.In<ue3::Object*>(info)) *v = best;
+    if (auto* v = gAcquireLeft.In<std::int32_t>(info)) *v = left;
+    if (auto* v = gAcquireRight.In<std::int32_t>(info)) *v = right;
+    if (auto* v = gAcquirePct.In<float>(info)) *v = last ? 1.0f : 0.0f;
+    unsigned const before = gEntriesRefused;
+    bool const called = ue3::runtime::Call(controller, acquire, p);
+    bool inCover = false;
+    if (ue3::Function* const isIn = gIsInCoverFn.Get()) {
+        ue3::Params q(r, isIn);
+        inCover = q.Valid() && ue3::runtime::Call(pawn, isIn, q) && q.ReturnBool().value_or(false);
+    }
+    return std::format("scripted cover: AcquireCover({} slot {}, {:.1f} m from you) {}: {}; Shepard in the game's cover now: {} ({})",
+        r.PathName(best), slot, bestD / gSettings.unitsPerMeter, called ? "called" : "not called",
+        gEntriesRefused > before ? "the entry was refused" : "the game's entry ran", inCover ? "yes" : "no",
+        EntryRefusing() ? "VR refuses the game's cover" : "the game's cover applies");
+}
+} // namespace
+#endif
 
 std::string Console(std::string_view args) {
     std::istringstream words{std::string(args)};
@@ -493,8 +658,19 @@ std::string Console(std::string_view args) {
         return std::format("scripted cover: now {} ({}; {}); {} slots within {:.0f} m; you at ({:.0f}, {:.0f}, {:.0f}) from {}, crouched {}; {}{}",
             v.InCover() ? "in cover" : "not in cover", sc::Name(v.why), SlotText(gNearIds, v), gNearSlots.size(), kNearM, player.at.x,
             player.at.y, player.at.z, FromText(), player.crouched ? "yes" : "no", gWhyNot, slots);
+#if !defined(MEVR_GAME_LE1)
+    } else if (mode == "entry") {
+        std::string name;
+        int slot = -1;
+        words >> name >> slot;
+        return EntryTest(name, slot);
+#endif
     } else if (!mode.empty()) {
+#if defined(MEVR_GAME_LE1)
         return "usage: mevr cover scripted [on|off|auto | test]";
+#else
+        return "usage: mevr cover scripted [on|off|auto | test | entry <CoverLink name> <slot>]";
+#endif
     }
     gSettingsAtMs = 0;
     RefreshSettings();

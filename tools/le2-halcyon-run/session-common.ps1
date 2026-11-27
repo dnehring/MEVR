@@ -216,6 +216,35 @@ function Assert-RunProcess($Process, $Recorded, [string]$ExpectedPath) {
         $Process.Path -ne $ExpectedPath -or $Process.Path -ne $Recorded.path -or
         $Process.StartTime.ToUniversalTime().ToString('o') -ne $Recorded.startedUtc) { throw 'Unowned or changed process: refusing to stop it' }
 }
+# Stopping an owned process (2026-11-27, lane BETA5; BETA3's trap): ME2's teardown after Stop-Process -Force can outlast one
+# 15 s wait, so launch.ps1 -Stop threw "Owned game did not exit within 15 seconds" and a stretch's finally never reached
+# restore.ps1. The stop now asks again after each wait the process outlived (15, 20 and 25 s: a minute in all), and a second
+# -Stop accepts the process the first one already asked to end: an exiting process reports no Path and may report no
+# StartTime, so its recorded PID and whatever of its identity still reads are compared (a mismatch of either is refused).
+function Assert-RunProcessForStop($Process, $Recorded, [string]$ExpectedPath) {
+    if (-not $Recorded -or $Process.Id -ne $Recorded.pid) { throw 'Unowned or changed process: refusing to stop it' }
+    $path = $null; $started = $null
+    try { $path = $Process.Path } catch { }
+    try { $started = $Process.StartTime.ToUniversalTime().ToString('o') } catch { }
+    if (($path -and ($path -ne $ExpectedPath -or $path -ne $Recorded.path)) -or ($started -and $started -ne $Recorded.startedUtc)) {
+        throw 'Unowned or changed process: refusing to stop it'
+    }
+}
+function Test-RunGone($Process) {
+    if (Test-RunExited $Process) { return $true }
+    return -not (Get-Process -Id $Process.Id -ErrorAction SilentlyContinue)
+}
+function Stop-RunProcess($Process, [scriptblock]$Ask, [int[]]$WaitsMs = @(15000, 20000, 25000)) {
+    # $Ask is the caller's Stop-Process, given the attempt's index (0 first); true once the process is gone.
+    for ($i = 0; $i -lt $WaitsMs.Count; $i++) {
+        if (Test-RunGone $Process) { return $true }
+        try { & $Ask $i } catch { }   # an exiting process can refuse another ask (access denied, already exiting)
+        $exited = $false
+        try { $exited = [bool]$Process.WaitForExit($WaitsMs[$i]) } catch { Start-Sleep -Milliseconds $WaitsMs[$i] }
+        if ($exited -or (Test-RunGone $Process)) { return $true }
+    }
+    return $false
+}
 # Launch adoption over time (2026-11-16, gotcha launcher-suspended-by-ea). Steam starts EA's EASteamLauncher, which
 # creates MassEffectLauncher.exe SUSPENDED and resumes it 0.2-14 s later; a suspended (or exiting) process reports no
 # Path while its StartTime reads, so one double read (Get-RunLaunchIdentity) cannot judge it. launch.ps1 instead

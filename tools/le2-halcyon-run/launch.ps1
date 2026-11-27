@@ -26,23 +26,26 @@ $launcherExe = Join-Path $install 'Game\Launcher\MassEffectLauncher.exe'
 function Stop-Owned {
     $gameProcess = @(Get-Process -Name $names.process -ErrorAction SilentlyContinue)
     $launcherProcess = @(Get-Process MassEffectLauncher -ErrorAction SilentlyContinue)
-    # Validate every target before stopping any. Old metadata without a PID is not ownership.
-    foreach ($p in $gameProcess) { Assert-RunProcess $p $open.gameProcess $exe }
-    foreach ($p in $launcherProcess) { Assert-RunProcess $p $open.launcherProcess $launcherExe }
+    # Validate every target before stopping any. Old metadata without a PID is not ownership. A process an earlier -Stop
+    # already asked to end may be exiting (no Path): Assert-RunProcessForStop compares what still reads.
+    foreach ($p in $gameProcess) { Assert-RunProcessForStop $p $open.gameProcess $exe }
+    foreach ($p in $launcherProcess) { Assert-RunProcessForStop $p $open.launcherProcess $launcherExe }
     foreach ($p in $gameProcess) {
         $still = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
         if ($still) {
-            Assert-RunProcess $still $open.gameProcess $exe
-            Stop-Process -Id $p.Id -Force -Confirm:$false
-            if (-not $still.WaitForExit(15000)) { throw 'Owned game did not exit within 15 seconds; keep the session locked' }
+            Assert-RunProcessForStop $still $open.gameProcess $exe
+            $id = $p.Id
+            $ask = { param($n) Stop-Process -Id $id -Force -Confirm:$false -ErrorAction Stop }.GetNewClosure()
+            if (-not (Stop-RunProcess $still $ask)) { throw 'Owned game did not exit within 60 seconds (asked three times); keep the session locked' }
         }
     }
     foreach ($p in $launcherProcess) {
         $still = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
         if ($still) {
-            Assert-RunProcess $still $open.launcherProcess $launcherExe
-            Stop-Process -Id $p.Id -Confirm:$false
-            if (-not $still.WaitForExit(15000)) { throw 'Owned launcher did not exit within 15 seconds; keep the session locked' }
+            Assert-RunProcessForStop $still $open.launcherProcess $launcherExe
+            $id = $p.Id
+            $ask = { param($n) Stop-Process -Id $id -Force:($n -gt 0) -Confirm:$false -ErrorAction Stop }.GetNewClosure()
+            if (-not (Stop-RunProcess $still $ask)) { throw 'Owned launcher did not exit within 60 seconds (asked three times); keep the session locked' }
         }
     }
 }
