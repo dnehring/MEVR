@@ -9,6 +9,8 @@
 # against the gun, the fists against the drawn grips, each phase's creep and the sweep's returns to its centre.
 #
 #   tools\le2-halcyon-run\mounted-gun-drift.ps1 -Holder <you> [-Gun 1] [-BehindM 0.9] [-HoldS 90] [-HeadCycles 2] [-SweepS 60] [-Tag a]
+#   tools\le2-halcyon-run\mounted-gun-drift.ps1 -Holder <you> -Seated ...   # a gun already manned (mounted-gun.ps1 -Gun shuttle):
+#       the grips from `mevr mountgun status`'s handlesTracking, taken by a squeeze at them (section 8's grips); its let-go idles
 param(
     [Parameter(Mandatory)][string]$Holder,
     [int]$Gun = 1,
@@ -21,7 +23,8 @@ param(
     [int]$Regrabs = 3,
     [double]$IdleS = 5,   # after the let-go, the hands away: with [MountedGun] releaseLeaves 0 (or a moving gun) the gun idles
     [double]$Pitch = 0,
-    [string]$Tag = 'a'
+    [string]$Tag = 'a',
+    [switch]$Seated
 )
 $ErrorActionPreference = 'Stop'
 $W = (Resolve-Path "$PSScriptRoot\..\..").Path
@@ -57,24 +60,37 @@ function Make([string]$path, [string]$plan, [switch]$Sweep) {
     Add-Content -LiteralPath (Join-Path $out 'recording.txt') -Value (($r | Out-String).Trim())
 }
 
-$list = Ask 'mevr mountgun list'
-$yaw = $null
-foreach ($line in ($list -split "`n")) { if ($line -match "^\[$Gun\] .* yaw (-?\d+);") { $yaw = [int]$Matches[1] } }
-if ($null -eq $yaw) { throw "no gun $Gun in mevr mountgun list (see $out\console.txt)" }
-Ask "mevr mountgun place $Gun $BehindM" | Out-Null
-Start-Sleep -Seconds 2
-Ask "set SFXPlayerController Rotation (Pitch=0,Yaw=$yaw,Roll=0)" | Out-Null
 $stand = Join-Path $out 'stand.mevrrec'
 Make $stand 'stand:600'
-Replay $stand -Loop
-Start-Sleep -Seconds 4
-$near = Ask 'mevr mountgun near'
 $l = $null; $r = $null
-foreach ($line in ($near -split "`n")) {
-    if ($line -match '^\s+left grip .* tracking (\S+)$') { $l = $Matches[1] }
-    if ($line -match '^\s+right grip .* tracking (\S+)$') { $r = $Matches[1] }
+if ($Seated) {
+    # The gun is manned (section 8's seat): its handles where a replayed head puts them, from the status.
+    Replay $stand -Loop
+    Start-Sleep -Seconds 4
+    $status = Ask 'mevr mountgun status'
+    if ($status -notmatch '"seated":true') { StopReplay; throw "no gun manned (see $out\console.txt): mounted-gun.ps1 -Gun shuttle first" }
+    if ($status -match '"handlesTracking":\[\[(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)\],\[(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)\]\]') {
+        $l = "$($Matches[1])@$($Matches[2])@$($Matches[3])"; $r = "$($Matches[4])@$($Matches[5])@$($Matches[6])"
+    }
+} else {
+    $list = Ask 'mevr mountgun list'
+    $yaw = $null
+    foreach ($line in ($list -split "`n")) { if ($line -match "^\[$Gun\] .* yaw (-?\d+);") { $yaw = [int]$Matches[1] } }
+    if ($null -eq $yaw) { throw "no gun $Gun in mevr mountgun list (see $out\console.txt)" }
+    Ask "mevr mountgun place $Gun $BehindM" | Out-Null
+    Start-Sleep -Seconds 2
+    Ask "set SFXPlayerController Rotation (Pitch=0,Yaw=$yaw,Roll=0)" | Out-Null
+    Replay $stand -Loop
+    Start-Sleep -Seconds 4
+    $near = Ask 'mevr mountgun near'
+    $l = $null; $r = $null
+    foreach ($line in ($near -split "`n")) {
+        if ($line -match '^\s+left grip .* tracking (\S+)$') { $l = $Matches[1] }
+        if ($line -match '^\s+right grip .* tracking (\S+)$') { $r = $Matches[1] }
+    }
+    if (-not $l -or -not $r) { StopReplay; throw "no grips in tracking space from mevr mountgun near (see $out\console.txt)" }
 }
-if (-not $l -or -not $r) { StopReplay; throw "no grips in tracking space from mevr mountgun near (see $out\console.txt)" }
+if (-not $l -or -not $r) { StopReplay; throw "no grips in tracking space (see $out\console.txt)" }
 $both = "lat@$l+rat@$r+lgrip+grip"
 $segments = @('stand:4', "lat@$l+rat@${r}:5", "${both}:$HoldS")
 for ($i = 0; $i -lt $HeadCycles; $i++) {
