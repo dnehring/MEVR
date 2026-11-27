@@ -1192,7 +1192,8 @@ int main(int argc, char** argv) {
             save(std::string("le2-section-") + section);
         }
         // Display's Image quality on a sequel (lane AU4): the render size follows the headset (0.85 of a PS VR2 eye at sides
-        // in multiples of 8) and the upscale works; the Performance modes and steady cutscenes stay greyed.
+        // in multiples of 8) and the upscale works; steady cutscenes stay greyed. The Performance modes over the sequels'
+        // levers (research/60 "The sequels' modes": no cull, no dynamic shadows), each as the host reads it back, then a Custom mix.
         {
             rt::Shape const eights{8, 0.0f};
             model.SetNumber("headset_known", 1);
@@ -1200,7 +1201,38 @@ int main(int argc, char** argv) {
             model.SetText("quality_text", ms::SizeText(2400, 2448));
             model.SetText("quality_note", "applies after a restart (now rendering " + ms::SizeText(4096, 2304) + ")");
             model.SetText("headset_text", rt::HeadsetSizesText(eights, 2824, 2880));
+            namespace pm = mevr::vr::perf_modes;
+            pm::Levers const balanced = pm::Find(pm::kDefault)->levers;
+            model.SetText("perf_mode", pm::ModeFor(balanced, pm::kSequelLevers));
+            model.SetText("perf_desc", pm::Description(balanced, pm::kSequelLevers));
+            model.SetText("perf_note", pm::RestartNote(true));
             scrolled("display", "le2-section-");
+            if (Rml::Element* row = element("perf-row")) row->ScrollIntoView(true);
+            for (pm::Mode const& mode : pm::Modes()) {
+                rt::Size const size = rt::HeadsetSize(eights, mode.levers.resolution, 2824, 2880);
+                model.SetText("quality", mode.levers.resolution);
+                model.SetText("quality_text", ms::SizeText(size.width, size.height));
+                model.SetText("perf_mode", pm::ModeFor(mode.levers, pm::kSequelLevers));
+                model.SetText("perf_desc", pm::Description(mode.levers, pm::kSequelLevers));
+                model.SetText("perf_note", pm::RestartNote(std::string(mode.key) != "balanced"));
+                frames(10);
+                save(std::string("le2-section-display-perf-") + mode.key);
+            }
+            pm::Levers mix = balanced;
+            mix.foliage = 0.75f;
+            mix.ambientOcclusion = false;
+            model.SetText("quality", mix.resolution);
+            model.SetText("quality_text", ms::SizeText(2400, 2448));
+            model.SetText("perf_mode", pm::ModeFor(mix, pm::kSequelLevers));
+            model.SetText("perf_desc", pm::Description(mix, pm::kSequelLevers));
+            model.SetText("perf_note", pm::RestartNote(false));
+            frames(10);
+            save("le2-section-display-perf-custom");
+            if (Rml::Element* content = element("content")) content->SetScrollTop(0.0f);
+            model.SetText("perf_mode", "balanced");
+            model.SetText("perf_desc", pm::Description(balanced, pm::kSequelLevers));
+            model.SetNumber("grass", 50.0f);
+            model.SetNumber("ambient_occl", 1.0f);
         }
         model.SetText("section", "advanced");
         for (char const* tab : {"tracking", "perf", "graphics", "hud", "profiles", "diag"}) {

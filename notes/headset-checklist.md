@@ -940,6 +940,10 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   Prime's heavy spot and in a fight, restarting after each (the render size waits for one; the row says so). Which holds 90
   Hz in fpsVR; how soft Performance looks (0.75 of the eye with FSR); pop-in from its culling and shorter grass; Quality's
   sharpness. Then change one lever in Advanced > Performance: the row shows Custom and names what differs. (research/60)
+- [ ] Display > Performance on Mass Effect 2 and 3 (built 2026-11-27, lane BETA4; unmeasured there): the same three modes over
+  the size, FSR, the grass and ambient occlusion (no cull, no dynamic shadows). After the first VR start's restart the row reads
+  Balanced; Quality and Performance after a restart each: the frame rate in fpsVR at a heavy spot, how soft Performance looks,
+  and whether grass or ambient occlusion visibly change anything in those games. (research/60 "The sequels' modes")
 - [ ] Quest 3 over Steam Link: the headset name in `[MEVR-COLOUR] headset:`, the Quest profile against neutral (hold A
   to compare), banding on the grey ramp, black level and white point. (research/27 sections 5, 8)
 - [ ] One cutscene with `cineFpsCap = 0` against the capped 45 fps: which judders less? (research/16)

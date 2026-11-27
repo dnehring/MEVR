@@ -462,10 +462,10 @@
 			<div class="gtitle"><span>Image quality</span><div class="gline"/></div>
 			<!-- The sequels (le2): the render resolution follows the headset as ME1's and the upscale is ME1's; the Performance modes
 			     (ME1's render levers) and the cutscene cap aren't theirs yet. -->
-			<div class="hint" data-if="le2">Performance modes and steady cutscenes aren't available in {{game_title}} yet.</div>
+			<div class="hint" data-if="le2">Steady cutscenes aren't available in {{game_title}} yet; its Performance modes have no small-object culling, and its dynamic shadows stay off.</div>
 			<!-- One choice for the frame rate (research/60): each mode sets the render resolution and the levers in Advanced >
 			     Performance; any of them changed by hand shows Custom. -->
-			<div class="row" data-class-disabled="le2"><div class="rl"><div class="rlab">Performance</div><div class="rdesc">{{perf_desc}}</div><div class="note">{{perf_note}}</div></div>
+			<div class="row" id="perf-row"><div class="rl"><div class="rlab">Performance</div><div class="rdesc">{{perf_desc}}</div><div class="note">{{perf_note}}</div></div>
 				<div class="seg"><button class="segb" data-class-on="perf_mode == 'quality'" data-event-click="pick('perf_mode','quality')">Quality</button><button class="segb" data-class-on="perf_mode == 'balanced'" data-event-click="pick('perf_mode','balanced')">Balanced</button><button class="segb" data-class-on="perf_mode == 'performance'" data-event-click="pick('perf_mode','performance')">Performance</button><button class="segb on shown" data-if="perf_mode == 'custom'">Custom</button></div></div>
 			<div class="row"><div class="rl"><div class="rlab">Render resolution</div><div class="rdesc">Now {{quality_text}} per eye · {{quality_note}}</div><div class="rdesc">{{headset_text}}</div></div>
 				<div class="seg"><button class="segb disabled" data-if="!headset_known">Headset (unknown until VR starts)</button><button class="segb" data-if="headset_known" data-class-on="quality == 'headset'" data-event-click="pick('quality','headset')">Headset</button><button class="segb" data-if="headset_known" data-class-on="quality == 'headset85'" data-event-click="pick('quality','headset85')">Headset × 0.85</button><button class="segb" data-if="headset_known" data-class-on="quality == 'headset75'" data-event-click="pick('quality','headset75')">Headset × 0.75</button></div></div>
@@ -592,14 +592,14 @@
 
 		<!-- Performance: the levers Display's Performance modes set, one by one (research/60), and Halcyon's fixed render sizes. -->
 		<div data-if="advtab == 'perf'">
-			<div class="group" data-class-disabled="le2">
+			<div class="group">
 				<div class="gtitle"><span>Performance levers</span><div class="gline"/></div>
-				<div class="hint" data-if="le2">Not available in {{game_title}} yet.</div>
+				<div class="hint" data-if="le2">{{game_title}} has no small-object culling yet, and its dynamic shadows stay off.</div>
 				<div class="hint">Display's Performance modes set these. Changing one makes the mode Custom. All of them apply at once.</div>
-				<div class="row"><div class="rl"><div class="rlab">Small-object culling</div><div class="rdesc">Skips objects smaller than this many pixels on screen. Up to 8 can't be seen; from 24 far details pop in.</div></div>
+				<div class="row" data-class-disabled="le2"><div class="rl"><div class="rlab">Small-object culling</div><div class="rdesc">Skips objects smaller than this many pixels on screen. Up to 8 can't be seen; from 24 far details pop in.</div></div>
 					<div class="seg"><button class="segb" data-class-on="cull_px == '0'" data-event-click="pick('cull_px','0')">Off</button><button class="segb" data-class-on="cull_px == '4'" data-event-click="pick('cull_px','4')">4</button><button class="segb" data-class-on="cull_px == '8'" data-event-click="pick('cull_px','8')">8</button><button class="segb" data-class-on="cull_px == '16'" data-event-click="pick('cull_px','16')">16</button><button class="segb" data-class-on="cull_px == '24'" data-event-click="pick('cull_px','24')">24</button><button class="segb" data-class-on="cull_px == '32'" data-event-click="pick('cull_px','32')">32</button></div></div>
 				<div class="srow d"><div class="sl"><div class="slab">Grass distance</div><div class="rdesc">Of the game's own. Grass costs on the processor and the graphics card for every blade, twice in VR.</div></div><input type="range" min="25" max="100" step="5" data-value="grass"/><div class="sval">{{grass_text}}</div></div>
-				<div class="row"><div class="rl"><div class="rlab">Dynamic shadows</div><div class="rdesc">Moving shadows from characters and lights. Off is the standard: they cost frame time and the game's own shadows stay.</div></div>
+				<div class="row" data-class-disabled="le2"><div class="rl"><div class="rlab">Dynamic shadows</div><div class="rdesc">Moving shadows from characters and lights. Off is the standard: they cost frame time and the game's own shadows stay.</div></div>
 					<button class="tog" data-class-on="dyn_shadows" data-event-click="toggle('dyn_shadows')"><div class="knob"/></button></div>
 				<div class="row"><div class="rl"><div class="rlab">Ambient occlusion</div><div class="rdesc">Soft shading in corners and under objects. Off saves graphics-card time and flattens the picture a little.</div></div>
 					<button class="tog" data-class-on="ambient_occl" data-event-click="toggle('ambient_occl')"><div class="knob"/></button></div>

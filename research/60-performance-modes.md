@@ -203,3 +203,51 @@ and pulls the trigger; the menu opened with its key, since the both-sticks hold 
 The real PS VR2 adds the compositor and eye swapchains at the full eye size, and the owner's sessions have been GPU-bound at
 p90 (research/37's fpsVR 13.5 ms). Whether Balanced holds 90 Hz in the owner's heaviest places, how soft Performance looks,
 and whether its 24 px cull and 35% grass pop in noticeably are the checklist's (notes/headset-checklist.md section 6).
+
+## The sequels' modes (ME2 and ME3; lane BETA4, 2026-11-27, docs/trilogy-plan.md T17)
+
+The same three modes on Mass Effect 2 and 3, over the levers those games really have. Built and unit-tested; **not measured**:
+nothing on this page was run on a sequel, so what each mode saves there is unknown until the performance lane (L6, the beta
+workstream) captures it at the sequels' heavy spots. The row was greyed on both until now.
+
+**Which levers the sequels have** (`vr::perf_modes::kSequelLevers`):
+
+| lever | ME2, ME3 | why |
+|---|---|---|
+| render size (Headset, × 0.85, × 0.75) | yes | their renderers' `RenderW/RenderH` at the game's shape (`core/vr/RenderTarget`: sides in multiples of 8, ME2 at least 16:9), the Render resolution row's chips; a restart applies it |
+| `[Upscale] method` (FSR) | yes | the shared eye pipeline (`plugin/EyeCopy` through `plugin/Upscale`, research/27 section 9), the same key and default |
+| `[SystemSettings] FoliageDrawRadiusMultiplier` (grass) | yes | `game/SystemSettings` applies it by `scale set` on every game (0.5 built in); both exes register the key (its UTF-16 name is in each exe) and ME2's `BIOEngine.ini` holds it; the games' own value is 1.0 (Coalesced `[SystemSettings]`) |
+| `[SystemSettings] AmbientOcclusion` | yes | the same route; both exes register it; the games' own value is True (ME2's and ME3's Coalesced `[SystemSettings]`), so "missing key" reads as on, as on ME1 |
+| `[Performance] minScreenRadiusPx` (small-object cull) | **no** | their `RenderLevers` visible-instance group stays off (`umbraInstanceVerified` false in `plugin/RenderLeversTable.hpp`: no measured gain, no still-head pop-in pair) |
+| `[SystemSettings] DynamicShadows` | **no** | off for good on the sequels (the owner, 2026-11-17; `engine::adapter::kVrDynamicShadows`): never a mode's to turn on |
+
+**The modes on the sequels** (Modes()' bundles; the cull and dynamic shadows are ignored, never compared, named or written):
+
+| mode | render size | FSR | grass | ambient occlusion |
+|---|---|---|---|---|
+| Quality | the headset's full size | on | 75% | on |
+| **Balanced** (the shipped defaults) | × 0.85 | on | 50% | on |
+| Performance | × 0.75 | on | 35% | off |
+
+- **Balanced is each sequel's shipped defaults exactly:** the first VR start writes 0.85 of the eye at the game's shape (the
+  `headset85` chip), `[Upscale] method` defaults to fsr, `game/SystemSettings`' grass is 0.5, ambient occlusion is the game's
+  own (on). `TestSequels` in `tests/PerformanceModesTests.cpp` checks it at both games' shapes for a PS VR2, a Quest 3 and a Quest
+  2 eye (the first start's size reads back as `headset85`, an empty settings file as Balanced). Before the first VR start the
+  renderer's stand-in size (ME2 4096x2304, ME3 3072x2216) is no chip's: Custom, as ME1's before its first start.
+- A cull or dynamic-shadows value in the shared settings file (ME1's `[Performance] minScreenRadiusPx` lives per game, a hand
+  edit) never makes a sequel's row Custom.
+- The descriptions leave out the cull (`Mode::descriptionNoCull`): Quality "The headset's full eye size and grass drawn
+  farther ...", Performance "... shorter grass, no ambient occlusion ...".
+
+**The code:** `core/vr/PerformanceModes` takes a `LeverSet` (`kMe1Levers` by default, so ME1's calls and results are the
+same); `plugin/MainMenuSettings` reads the row on the sequels from `renderer::GetRenderTarget()` (the restart note from its
+live size against the file's) and writes a mode with `Edits(levers, kSequelLevers)` and the renderer's `SetResolution`; the
+Advanced > Performance rows Grass distance, Ambient occlusion, FSR sharpness and FSR denoise work on the sequels (the same
+keys), Small-object culling and Dynamic shadows stay greyed there and their handlers are ME1's only. The look:
+`mevr-menu-preview <folder> --le2` writes `le2-section-display-perf-{quality,balanced,performance,custom}.png` and
+`le2-advanced-perf.png`; ME1's pages are the same as before (86 of 91 PNGs byte-identical against the old build with the old
+`main.rml`; the rest one level of noise, and the About page's commit).
+
+**Left:** the measurements (L6: `tools/perf-ab.ps1`/`perf-probe.ps1` at the sequels' heavy spots, each mode against Balanced,
+as above for ME1), and whether the grass and ambient occlusion matter there at all; then the owner's look in a headset
+(notes/headset-checklist.md).

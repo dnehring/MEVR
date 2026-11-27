@@ -458,7 +458,7 @@ These unblock the most: almost every other entry gets smaller once they land.
   them; the unifying step has nobody yet.
 
 #### T17 Performance modes and the first start's eye size [R35]
-- **State:** LE1 done · LE2 eye size done, modes build · LE3 eye size done, modes build
+- **State:** LE1 done · LE2 eye size done, modes build (unmeasured) · LE3 eye size done, modes build (unmeasured)
 - **Lives in:** `core/vr/PerformanceModes`, `plugin/MainMenuSettings`, `main_menu::FirstStartEyeSize`; the sequels' target rule
   `core/vr/RenderTarget`, their renderers' `renderer::GetRenderTarget`/`SetRenderTarget`.
 - **Done (lane AU4, 2026-11-18):** the render size follows the headset as ME1's (the owner's "Follows headset like me1"): at the
@@ -470,8 +470,14 @@ These unblock the most: almost every other entry gets smaller once they land.
   (3264x2448) every screen checked was whole (HUD, our menu, the pause menu, room screens, a conversation on the 3D screen,
   the galaxy map) except the game's power wheel at the hand (the cut-out took the frame's top band), for about 5% less GPU
   (0.4 ms) and 0.3 ms of render thread. research/le3-flares-and-window.md section 6.1.
-- **Left, ME2 and ME3:** the Performance modes stay greyed (rule 15) until the levers they bundle exist there; the PS VR2's
-  size in a headset.
+- **Done (lane BETA4, 2026-11-27; research/60 "The sequels' modes"):** Display's Performance row on ME2 and ME3, ME1's three
+  modes over the levers the sequels have (`vr::perf_modes::kSequelLevers`: the render size, FSR, the grass, ambient occlusion;
+  no small-object cull, which their RenderLevers lacks, and no dynamic shadows, off for good there). Balanced is each sequel's
+  shipped defaults exactly (the first start's 0.85 at the game's shape, FSR, grass 0.5, the game's own occlusion: `TestSequels`
+  at both shapes and three headsets); Advanced's Grass, Ambient occlusion and FSR rows work there, the cull and shadows rows stay
+  greyed. ME1's results unchanged (its tests, its preview pages).
+- **Left, ME2 and ME3:** what each mode saves there (unmeasured: the performance lane L6, perf-ab at the heavy spots); the PS
+  VR2's size and the modes' look in a headset.
 - **Waits for:** T03 (FSR), T08. **Who:** nobody yet.
 
 #### T18 The front end and the presentation hold [R22]

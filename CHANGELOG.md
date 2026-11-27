@@ -7,6 +7,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **The Performance modes on Mass Effect 2 and 3.** Display's Performance row (Quality, Balanced, Performance) works on the
+  sequels too, over the settings they have: the render size, FSR, the grass distance and ambient occlusion (they have no
+  small-object culling, and their dynamic shadows stay off). Balanced is what you have now; the other two are untested there yet.
+
 - **A Quest stuck at half rate after a load recovers on Mass Effect 2 and 3 too.** Mass Effect 1's fix comes to the sequels: on a
   Quest streamed over Link or Steam Link the mod notices when the headset has dropped to half its rate with the
   game easily fast enough, and asks the headset's runtime to refresh its rate (at most three tries a level). Nothing changes
