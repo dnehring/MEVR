@@ -58,6 +58,9 @@
 #if defined(MEVR_WITH_PERF_PROBE) && !defined(MEVR_WITH_HALCYON)
 #include "plugin/PerfProbe.hpp"  // the sequels' hosts: the frame-breakdown probe's request and its xrEndFrame wrap
 #endif
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+#include "plugin/QuestPacing.hpp"  // the sequels' hosts: ME1's frame pacing (T10), its snapshot block
+#endif
 #if (defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)) && defined(MEVR_WITH_MAIN_MENU)
 #include "plugin/Calibration.hpp"  // our menus on LE2 (plugin/MenusLe2, M4)
 #include "plugin/GamePointer.hpp"
@@ -906,6 +909,9 @@ ModuleBlocks ModuleStatus() {
     m.mainMenu = main_menu::StatusJson();
     m.omniRail = omni_rail::StatusJson();  // the omni-tool's rail on LE2 (M4.3)
     m.gamePointer = game_pointer::StatusJson();
+#endif
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+    m.questPacing = quest_pacing::StatusJson();  // ME1's frame pacing on the sequels (T10)
 #endif
     m.swapchains = swapchains::StatusJson();  // both Halcyon hosts
     return m;

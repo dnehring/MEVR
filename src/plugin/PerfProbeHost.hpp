@@ -15,6 +15,8 @@
 #if defined(MEVR_WITH_HALCYON)
 #include "halcyon/le1/mevr_bridge.h"
 #include "plugin/QuestPacing.hpp"
+#else
+#include "plugin/QuestPacing.hpp"  // the sequels' hosts: the pacing module too (T10)
 #endif
 
 struct ID3D11DeviceContext;
@@ -36,15 +38,11 @@ inline std::uint32_t Draws() noexcept {
 // Halcyon's Present hook brackets the frame (MevrBridge::PerfPresentScope).
 inline constexpr bool kFramesByEndFrame = false;
 #else
-// The sequels: no pacing module, no early wait.
-struct RuntimeCall {
-    RuntimeCall() noexcept {}
-    ~RuntimeCall() {}
-    RuntimeCall(RuntimeCall const&) = delete;
-    RuntimeCall& operator=(RuntimeCall const&) = delete;
-};
+// The sequels (since 2026-11-27, T10): the same pacing module as LE1's, reached through MevrSeams group 7 (its work measure
+// leaves the runtime's calls out; with the early wait or the full loop the calls after xrEndFrame belong to the next frame).
+using RuntimeCall = quest_pacing::RuntimeCall;
 inline bool NextFramePhase() noexcept {
-    return false;
+    return quest_pacing::NextFramePhase();
 }
 // The draws the renderer's seam counted (perf::NoteDraws), 0 until its D3D hooks call it.
 std::uint32_t Draws() noexcept;

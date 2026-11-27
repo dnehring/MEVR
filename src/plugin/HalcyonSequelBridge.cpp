@@ -44,6 +44,7 @@
 #include "plugin/MenusLe2.hpp"
 #include "plugin/PadMerge.hpp"
 #include "plugin/PerfProbe.hpp"
+#include "plugin/QuestPacing.hpp"
 #include "plugin/RecenterTilt.hpp"
 #include "plugin/Renderer.hpp"
 #include "plugin/SequelSquadLayers.hpp"
@@ -314,9 +315,31 @@ void WrapSessionFunctions(void** acquireSwapchainImage, void** waitSwapchainImag
                     "xrLocateViews (snapshots, recording, replay)", mevr::host::renderer::Capabilities().name);
 }
 
-// The frame-breakdown probe's steps (plugin/PerfProbe): MevrSeams' optional perf group.
-void PerfPresentBegin(ID3D11DeviceContext* context) noexcept { mevr::host::perf::SeamPresentBegin(context); }
-void PerfPresentEnd(ID3D11DeviceContext* context) noexcept { mevr::host::perf::SeamPresentEnd(context); }
+// The frame-breakdown probe's steps (plugin/PerfProbe): MevrSeams' optional perf group. The pacing module's Present marks go
+// first, as in LE1's MevrBridge::PerfPresentBegin/End (plugin/PerfProbeLe1.cpp).
+void PerfPresentBegin(ID3D11DeviceContext* context) noexcept {
+    mevr::host::quest_pacing::PresentBegin();
+    mevr::host::perf::SeamPresentBegin(context);
+}
+void PerfPresentEnd(ID3D11DeviceContext* context) noexcept {
+    mevr::host::quest_pacing::PresentEnd();
+    mevr::host::perf::SeamPresentEnd(context);
+}
+
+// Frame pacing (plugin/QuestPacing, ME1's module; MevrSeams group 7, T10). The sequels' auto for the early wait is their
+// renderers' own late wait for every headset (EarlyFrameWait(false)); ME1's waits early except for a streamed Meta headset.
+void QuestPacingInit(void* instance, void* getProc, bool refreshEnabled, bool performanceEnabled) noexcept {
+    mevr::host::quest_pacing::Init(instance, getProc, refreshEnabled, performanceEnabled);
+}
+bool EarlyFrameWait() noexcept { return mevr::host::quest_pacing::EarlyFrameWait(false); }
+bool FullFrameLoop() noexcept { return mevr::host::quest_pacing::FullFrameLoop(); }
+bool QuestPacingEnabled() noexcept { return mevr::host::quest_pacing::Enabled(); }
+void QuestPacingNextFrame(bool next) noexcept { mevr::host::quest_pacing::SetNextFramePhase(next); }
+void QuestPacingFrame(void* session, int state, bool capped, std::uint64_t level,
+    std::int64_t period, bool shouldRender, std::int64_t prediction, unsigned layers, int result) noexcept {
+    mevr::host::quest_pacing::Frame(session, state, capped, level, period, shouldRender, prediction, layers, result);
+}
+void QuestPacingStopped() noexcept { mevr::host::quest_pacing::Stopped(); }
 void PerfFirstEyeCaptured(ID3D11DeviceContext* context) noexcept { mevr::host::perf::SeamFirstEyeCaptured(context); }
 void PerfDraw() noexcept { mevr::host::perf::NoteDraws(); }
 

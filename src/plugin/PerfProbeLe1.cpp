@@ -70,37 +70,8 @@ bool PerEyeViewState() noexcept {
 }
 
 bool EarlyFrameWait() noexcept {
-    static std::wstring path;
-    static std::uint64_t nextReadMs = 0;
-    static int value = -1;
-    std::uint64_t const now = GetTickCount64();
-    if (now >= nextReadMs) {
-        nextReadMs = now + 1000;
-        if (path.empty()) {
-            path = mevr::host::SettingsPath();  // <exe dir>\ASI\LE1MEVR.ini, as the mod
-        }
-        // `auto` (the default, or the key absent): the late wait for a streamed Meta headset, the early one for the rest. The
-        // owner's QA (2026-11-07, a Quest 3 over Steam Link and Quest Link): with the early wait the Quest dropped to half rate at
-        // a loading screen and never came back, although the game kept handing it 72 frames a second (SteamVR's CPU frame time
-        // read 13.76 of 13.89 ms); switched to the late wait live it climbed back to 72 at once, and after a later load it
-        // dropped and recovered. The PS VR2 needed the early wait to reach 90 (research/22, 2026-10-22).
-        wchar_t text[16] = L"";
-        if (!path.empty()) {
-            mevr::vr::settings_file::String(L"Performance", L"earlyFrameWait", L"auto", text, static_cast<DWORD>(std::size(text)), path.c_str());
-        }
-        bool const automatic = text[0] == L'\0' || _wcsicmp(text, L"auto") == 0;
-        bool const streamed = mevr::host::colour::StreamedHeadset();
-        int const read = automatic ? (streamed ? 0 : 1) : (_wtoi(text) != 0 ? 1 : 0);
-        if (read != value) {
-            value = read;
-            mevr::log::Info("frame loop: {} ([Performance] earlyFrameWait = {}{})",
-                value != 0 ? "xrWaitFrame for the next frame right after xrEndFrame, before the game renders it"
-                           : "xrWaitFrame at Present, after the game rendered the frame (upstream)",
-                automatic ? "auto: " : "", automatic ? (streamed ? "a streamed Meta headset" : "not a streamed Meta headset")
-                                                     : (value != 0 ? "1" : "0"));
-        }
-    }
-    return value != 0;
+    // The shared module's rule (plugin/QuestPacing, T10), ME1's auto: the early wait for every headset but a streamed Meta one.
+    return mevr::host::quest_pacing::EarlyFrameWait(true);
 }
 
 void PerfPresentBegin(ID3D11DeviceContext* context) noexcept {

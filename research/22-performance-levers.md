@@ -757,3 +757,60 @@ and excludes end-call CPU busy time from useful work; its per-second work previo
   the changed host/probe translation units at /W4 /WX; Halcyon's changed units at its existing /W3 policy. Both analyzer
   tests, SPDX and three CTest checks (analyzer, RVA table, OKF) passed. A complete linked ASI, full CTest and hardware
   checks remain separate gates.
+
+## Frame pacing on the sequels (2026-11-27, lane BETA2; T10, ledger R24)
+
+ME1's module now runs in the ME2 and ME3 hosts too: one `plugin/QuestPacing` (its MevrBridge bodies moved into
+`mevr::host::quest_pacing::Init`, `FullFrameLoop`, `Enabled`, `Frame`, `Stopped` and `EarlyFrameWait(autoEarlyElsewhere)`),
+LE1 still reaching it through `MELEVR::MevrBridge::EarlyFrameWait`, `FullFrameLoop` and `QuestPacing*`, the sequels through
+`MevrSeams` group 7 of the same names (`src/halcyon/MevrSeams.h`, implemented in `plugin/HalcyonSequelBridge.cpp`), the
+waited/begun frame's ownership ME1's `vr::quest_pacing::FrameSlot`. Built, unit-tested, **not run** (another lane held the game).
+
+**What each sequel renderer does now (`[MEVR]` in `src/halcyon/le2/me2_xr.cpp` and `le3/me2_xr.cpp`):**
+1. After the refresh-rate function is resolved: `QuestPacingInit(instance, xrGetInstanceProcAddr, XR_FB_display_refresh_rate
+   enabled, false)`. The sequels' instances don't enable `XR_EXT_performance_settings` (Meta's PC runtime doesn't list it
+   either), so the `performance` action logs `unavailable` and the cycle moves on; the refresh actions work as on LE1.
+2. `RunFrame`: a frame the previous `RunFrame` waited for (the early wait) or waited for and began (`frameLoop = full`) is this
+   frame, with its own `XrFrameState`; no second `xrWaitFrame` over it, no second `xrBeginFrame` over a begun one (ME3 keeps a
+   waited one through a failed begin, ME1's rule; ME2 goes on after a failed begin as upstream always did).
+3. After `xrEndFrame`: `QuestPacingFrame` with the session state, the frame's prediction and period, the layer count and the
+   end's result, the world's identity (`EngineProbe::ReadWorldIdentitySEH`: the player controller's WorldInfo, read only while
+   the watch runs) and `capped` for everything that isn't the player's world at full rate: the display lock's deliberate half
+   rate (the cinema screen's, or `FullRefreshPacing` off), a flat panel or the 3D screen, any game mode but 0 (gameplay) and 4
+   (the vehicle), Halcyon's own menu, our menu (the module's own check), no world, no pawn.
+4. Then, only with `EarlyFrameWait()` or `FullFrameLoop()`: the next frame's `xrWaitFrame` (and `xrBeginFrame` with the full
+   loop, publishing the controllers then) between `QuestPacingNextFrame(true)` and `(false)`, as LE1's tail.
+5. STOPPING: `QuestPacingStopped()` before `xrEndSession` (a temporary refresh rate put back), the slot cleared after.
+6. The Present seam (`MevrSeams::PerfPresentBegin/End`) calls `quest_pacing::PresentBegin/End` first, as LE1's; the probe's
+   adapter on the sequels takes the module's `RuntimeCall` and `NextFramePhase` (they were stubs).
+7. **What replaced what:** upstream's display lock (`PaceDisplayLockedAer` on ME2, `PaceDisplayLocked` on ME3: a sleep before
+   `xrWaitFrame` to one display period with `StereoFramePacing` and `FullRefreshPacing` on, their defaults) stands down at one
+   period for a frame the early wait or the full loop already waited for (the runtime's `xrWaitFrame` paced it; the sleep would
+   sit between that wait and its begin). Its half rate (two periods) still holds and is reported as `capped`. With the late wait
+   (the sequels' default) no frame is ever in the slot, so the lock runs exactly as before.
+
+**The defaults:** `[Performance] pacingRecovery = auto` (the actions only for a streamed Meta headset,
+`colour::StreamedHeadset`; never on Virtual Desktop's runtime under auto), `pacingRecoveryTries = 3`, `frameLoop = halcyon`:
+ME1's. `earlyFrameWait = auto` keeps each sequel's late wait **for every headset**: for a streamed Meta headset that is ME1's
+auto too (the late wait recovered the Quest at half rate, above); for any other headset ME1's auto waits early (the PS VR2
+needed it for 90 Hz in October), which on the sequels is an owner question until a fake-headset A/B
+(`tools/perf-ab.ps1 -Key earlyFrameWait -Values 0,1` on ME2's Save 4 and ME3's Save 31) shows the early wait at least as good
+there. `earlyFrameWait = 1` forces it on any game. The rule is `vr::quest_pacing::EarlyWait` (unit-tested for both policies).
+The keys are per game (`[Performance.LE2]`, `[Performance.LE3]`; core/vr/SettingsKeys).
+
+**On a headset that isn't a streamed Meta one (the fake headset is SteamVR's null driver):** `earlyFrameWait` auto answers the
+late wait, so the tail never waits and the slot stays empty: the wait, the begin and the display lock run as before; with no
+actions `QuestPacingEnabled()` is false, so no world is read and the detector only suspends. New log lines, once each and
+then every 10 s: `quest pacing: pacingRecovery=auto effectiveActions=0 maxTriesPerLevel=3 (10 s cooldown)`, `frame loop:
+xrWaitFrame at Present, after the game rendered the frame (upstream) ([Performance] earlyFrameWait = auto: not a streamed Meta
+headset; this game keeps its renderer's late wait until the early one is measured)` and the heartbeat `quest pacing:
+heartbeat frames=... snapshot={...}`; snapshots carry a `questPacing` block on the sequels too.
+
+**ME1 unchanged:** LE1's tree is untouched (`xr_session.obj` and `d3d_capture.obj` disassemble identically before and after);
+`PerfProbe.obj`, `TestLoop.obj`, `HalcyonBridge.obj` differ only in debug info; in `QuestPacing.cpp.obj` every function is the
+same code except `MevrBridge::QuestPacingFrame` (the same expression, its last branch laid out differently) and an alignment
+`nop` in `FullFrameLoop`; `MevrBridge::EarlyFrameWait` is now a jump into the shared function with ME1's policy, whose rule and
+log line the tests pin (`mevr-quest-pacing-early-auto-le1` checks the line word for word).
+
+**To check:** a streamed Quest (Link, and Virtual Desktop) holding full rate after loads on each sequel, fpsVR and the log's
+`quest pacing:` lines (notes/headset-checklist.md section 8); the fake headset's log lines above on one run per sequel.

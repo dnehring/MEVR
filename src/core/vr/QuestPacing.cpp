@@ -27,6 +27,9 @@ std::vector<Action> Actions(std::string_view value, bool streamed) {
     }
     return out;
 }
+bool EarlyWait(bool automatic, int forced, bool streamed, bool autoEarlyElsewhere) {
+    return automatic ? (!streamed && autoEarlyElsewhere) : forced != 0;
+}
 char const* Name(Action a) {
     switch (a) {
     case Action::Refresh: return "refresh";

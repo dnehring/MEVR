@@ -53,8 +53,8 @@ rows the change touches.
 
 | game | shared | adapted | forked | missing | n/a | present and verified (V) | present, unverified (U) |
 |---|---|---|---|---|---|---|---|
-| LE2 | 22 | 57 | 2 | 11 | 6 | 62 | 19 |
-| LE3 | 22 | 56 | 3 | 10 | 8 | 39 | 42 |
+| LE2 | 23 | 57 | 2 | 10 | 6 | 62 | 20 |
+| LE3 | 23 | 56 | 3 | 9 | 8 | 39 | 43 |
 
 Cells not in the ledger's form (`**kind** V|U ...`):
 
@@ -174,7 +174,7 @@ The [technique groups](#renderer-techniques-by-group) summary follows the table.
 | R21 | Cinema screen, its backdrop and the transition fade (`plugin/CineScreen`, `core/vr/CineScreen`, `CinemaBackdrop`, `TransitionFade`; LE1 seams in xr_session.cpp and PlanStereo's screen branch) | 1 + seams | **adapted** V: `plugin/SequelCinema` through `CineScreenWanted`/`HalfSeparationUU`/`Layers`/`TransitionFadeLayer`; run `20261115-042015-m5-cinema` (research/le2-cinema.md, 1834c240) | **adapted** U: the same seams wired (le3 me2_xr.cpp), Halcyon's own VR cine forced off; no separate-eye cinema acceptance Lane AU1 (2026-11-18, not run): the screen admitted for every corroborated cine whatever its mode (it was 7 and 8 only), and offered by our menu (`renderer::Caps::cineScreen`, read by the menu and `MevrSeams::CineScreenWanted`). | LE3: snapshots in a mode-7 conversation (the LE2 run's script). |
 | R22 | Front end and presentation hold (`plugin/PresentationHold`; seams `FrontEndHold`, `HoldPlainVr`, `FrontEndOnScreen`, `FrontEndBeforeTitle`) | 3 | **shared** V: the same module through the common seams (`MevrSeams::FrontEndHold` ... in me2_xr.cpp, `GetMenuMode` answering its state); the title on ME1's 3D screen, the boot and loads flat, plus `HoldLoadTail` (ME2's loads end in 0.3 s of mode 6, shown before as a black 3D screen); lane FE, research/56 "The sequels" | **shared** V: the same, decided first in `d3d_capture.cpp UpdatePresentationState` (`MENU_MONO enter: front end` for its flat part); ME3's title is its Movie mode over a live scene, the front end's GUI by its adapter; the screen's submit doesn't wait for a captured pair | The owner's headset look (launch, title, main menu, a load). `HoldPlainVr` is called by neither sequel: no gameplay blip seen in their front ends. |
 | R23 | Metric (life-size) stereo (`plugin/MetricStereo`, `core/vr/MetricStereo`, `PlanStereo`, `NoteStereoSubmit`; `sfr2Metric`) | 2 (seam) on a group-1 core | **adapted** V: the same `plugin/MetricStereo` and core in the host, the common seams `PlanStereo`/`NoteStereoSubmit`/`LifeSizeStereo`; the facts in me2_xr.cpp `MevrPlanStereo`, pinned in `ApplyMevrBaseline` (PosScale 2, the lean from the eyes' centre at 1:1). Fake headset, Save 4: upstream -72 px (-0.90 deg per eye divergent), life-size +2 to +6 px (research/30 9.3, lane LS 2026-11-16) | **adapted** V: the same, pinned in le3 `LoadValues`. Renderer preview, Save 31: upstream +1.86 deg per eye crossed (the walls at a metre), life-size +0.66 (0.65 expected at 2.8 m) (research/30 9.3) | The owner's headset check (notes/headset-checklist.md section 8). |
-| R24 | Frame pacing (`plugin/QuestPacing`; seams `EarlyFrameWait`, `FullFrameLoop`, `QuestPacing*`; `pacingRecovery`) | 1 (core) + 2 | **missing**: upstream StereoFramePacing | **missing**: upstream PaceDisplayLocked | Needs an xrWaitFrame seam in each sequel RunFrame (le2 me2_xr.cpp ~1587, le3 ~1395). Test on a streamed Quest. |
+| R24 | Frame pacing (`plugin/QuestPacing`; seams `EarlyFrameWait`, `FullFrameLoop`, `QuestPacing*`; `pacingRecovery`) | 1 (core) + 2 | **shared** U (lane BETA2, 2026-11-27): the one module through `MevrSeams` group 7 in `RunFrame` (`me2_xr.cpp`), the world from `EngineProbe::ReadWorldIdentitySEH`; ME1's defaults, the early wait's auto the late one for every headset (the owner's question); upstream StereoFramePacing's one-period lock stands down only for an early-waited frame | **shared** U: the same in le3 `me2_xr.cpp` around upstream PaceDisplayLocked | research/22 "Frame pacing on the sequels"; built and unit-tested, not run. A streamed Quest after loads closes it (fpsVR). |
 | R25 | Test loop: snapshots, recording, replay (`plugin/TestLoop`, seam `WrapSessionFunctions`) | 1 + seam | **adapted** V: run `20261114-191506-lane-b-testloop` (04fa43a2); waitFrame/beginFrame not wrapped | **adapted** V: every protected run, e.g. `20261115-182253-344` (14 captures) | — |
 | R26 | Perf probe (`plugin/PerfProbe`, `core/vr/FrameProbe`; seams `PerfPresentScope`, `PerfPass0Captured`, `PerfPoint`) | 1 (core) + seams | **adapted** V: the same `plugin/PerfProbe.cpp` with the sequels' adapter (`PerfProbeSequel.cpp`); 10 captures in run `20261116-141434-005-LE2-pl-levers` (frames bounded by xrEndFrame, GPU timestamps, ticks). With lane U1's `MevrSeams::Perf*` calls (run `LE2-pl-seams`, 14:54): frames bounded by Present, 961 draws a frame; `PerfFirstEyeCaptured` comes 61 draws before Present, so it doesn't split the eyes yet | **adapted** V: same; 10 captures in run `20261116-143006-726-LE3-pl-levers`. With lane U1's seams a capture never started (the Present seam gives no device context); the probe now falls back to the context it finds itself, not yet run in the game | ME3: a run with the probe's context fallback. ME2: `PerfFirstEyeCaptured` at the pass boundary (research/sequel-render-levers.md "The landed configuration with lane U1's seams"). |
 | R27 | Delayed per-eye pose history (LE1: Halcyon's EYETAG code in xr_session.cpp; sequels: `core/vr/StereoPoseTag.hpp`, `core/vr/EyePublication`) | 1 + seams | **adapted** V: run `20261115-165553-786` (research/sequel-eye-pose-tags.md) | **adapted** V: runs `20261115-165123-287`, `20261115-174634-476` | Physical fusion. |
@@ -653,9 +653,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 78 | 76 | 63 | run 89, out 4, ungated 31, unreferenced 10, unbuilt 4 | 29 of 66 | 90 |
-| LE2 | halcyon-le2 | 79 | 69 | 61 | run 79, ready 8, out 14, ungated 30, unreferenced 3, unbuilt 4 | 59 of 66 | 4 |
-| LE3 | halcyon-le3 | 80 | 67 | 62 | run 78, ready 8, out 14, ungated 30, unreferenced 5, unbuilt 3 | 59 of 66 | 2 |
+| LE1 | halcyon-le1 | 78 | 76 | 63 | run 89, out 4, ungated 31, unreferenced 10, unbuilt 4 | 29 of 73 | 90 |
+| LE2 | halcyon-le2 | 80 | 70 | 61 | run 79, ready 8, out 14, ungated 30, unreferenced 3, unbuilt 4 | 66 of 73 | 4 |
+| LE3 | halcyon-le3 | 81 | 68 | 62 | run 78, ready 8, out 14, ungated 30, unreferenced 5, unbuilt 3 | 66 of 73 | 2 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -723,7 +723,7 @@ defined in the tool's header:
 | `PresentationHold` | yes | yes | yes |
 | `ProcessEventHook` | yes | yes | yes |
 | `QuadSwapchain` | yes | yes | yes |
-| `QuestPacing` | yes | - | - |
+| `QuestPacing` | yes | yes | yes |
 | `RailArt` | yes | yes | yes |
 | `RecenterTilt` | yes | yes | yes |
 | `RenderLevers` | yes | yes | yes |
@@ -773,7 +773,7 @@ defined in the tool's header:
 ### Host core files per game
 
 <!-- parity:core -->
-In all three hosts (64): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `Version`, `Window`, `d3d11/ShaderReflect`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/DepthLayer`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Handedness`, `vr/Haptics`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/Spectator`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Traversal`, `vr/Upscale`, `vr/VfxBolt`, `vr/VfxDash`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`.
+In all three hosts (65): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `Version`, `Window`, `d3d11/ShaderReflect`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/DepthLayer`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Handedness`, `vr/Haptics`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/QuestPacing`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/Spectator`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Traversal`, `vr/Upscale`, `vr/VfxBolt`, `vr/VfxDash`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`.
 
 | src/core (host) | LE1 | LE2 | LE3 |
 |---|---|---|---|
@@ -786,7 +786,6 @@ In all three hosts (64): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Lo
 | `vr/MakoControls` | yes | yes | - |
 | `vr/MakoGunner` | yes | - | - |
 | `vr/OmniPad` | yes | - | - |
-| `vr/QuestPacing` | yes | - | - |
 | `vr/RenderTarget` | - | yes | yes |
 | `vr/Sprint` | yes | - | - |
 | `vr/SquadContext` | yes | - | - |
@@ -1040,6 +1039,7 @@ The common vocabulary (`namespace MevrSeams`, `src/halcyon/MevrSeams.h`): `yes` 
 | `DepthLayerInstance` | yes | yes | yes |
 | `DepthLayerSubmit` | yes | yes | yes |
 | `DepthLayerWanted` | yes | yes | yes |
+| `EarlyFrameWait` | - | yes | yes |
 | `EyeEffects` | yes | yes | yes |
 | `EyeEffectsWanted` | yes | - | - |
 | `EyeImageSize` | - | yes | yes |
@@ -1049,6 +1049,7 @@ The common vocabulary (`namespace MevrSeams`, `src/halcyon/MevrSeams.h`): `yes` 
 | `FrontEndBeforeTitle` | - | yes | yes |
 | `FrontEndHold` | - | yes | yes |
 | `FrontEndOnScreen` | - | yes | yes |
+| `FullFrameLoop` | - | yes | yes |
 | `GalaxyOwnsPresentation` | - | yes | yes |
 | `HideBodyForAction` | - | - | yes |
 | `HoldLoadTail` | - | yes | - |
@@ -1079,6 +1080,11 @@ The common vocabulary (`namespace MevrSeams`, `src/halcyon/MevrSeams.h`): `yes` 
 | `PerfPresentEnd` | - | - | - |
 | `PlacePanel` | yes | yes | yes |
 | `PlanStereo` | yes | yes | yes |
+| `QuestPacingEnabled` | - | yes | yes |
+| `QuestPacingFrame` | - | yes | yes |
+| `QuestPacingInit` | - | yes | yes |
+| `QuestPacingNextFrame` | - | yes | yes |
+| `QuestPacingStopped` | - | yes | yes |
 | `QueueProcessEvent` | yes | yes | yes |
 | `RecenterOrientation` | yes | yes | yes |
 | `SceneDepthClear` | - | yes | yes |

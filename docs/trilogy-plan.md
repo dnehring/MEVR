@@ -328,12 +328,23 @@ These unblock the most: almost every other entry gets smaller once they land.
   window, lane FL (2026-11-17); ME3's defaults, lane DEF2 (2026-11-17).
 
 #### T10 Frame pacing for streamed headsets [R24]
-- **State:** LE1 done · LE2 build · LE3 build
-- **Lives in:** `plugin/QuestPacing`; seams `EarlyFrameWait`, `FullFrameLoop`, `QuestPacing*`.
-- **Left, ME2 and ME3:** an `xrWaitFrame` seam in each renderer's `RunFrame`; the sequels run upstream's pacing.
+- **State:** LE1 done · LE2 headset (built 2026-11-27) · LE3 headset (built 2026-11-27)
+- **Lives in:** `plugin/QuestPacing` (one module, three hosts) and `core/vr/QuestPacing`; LE1's seams
+  `MevrBridge::EarlyFrameWait`, `FullFrameLoop`, `QuestPacing*`, the sequels' `MevrSeams` group 7 of the same names (called in
+  each `RunFrame`, `src/halcyon/le2/me2_xr.cpp` and `le3/me2_xr.cpp`; the world's identity from each engine probe's
+  `ReadWorldIdentitySEH`). research/22 "Frame pacing on the sequels".
+- **Done (lane BETA2, 2026-11-27; built and unit-tested, not run):** ME1's defaults: `pacingRecovery = auto` (the refresh
+  requests only for a streamed Meta headset), `pacingRecoveryTries = 3`, `frameLoop = halcyon`; `earlyFrameWait = auto` keeps
+  each sequel's late wait for every headset (ME1's auto for a streamed Meta headset; for the others ME1 waits early: the
+  owner's question below). Upstream's display lock at one period stands down for a frame the early wait or the full loop
+  already waited for; its half rate holds and counts as capped. On a headset that isn't a streamed Meta one nothing changes
+  (new log lines only). ME1's compiled code compared before and after (research/22).
+- **Left:** the owner's Quest over Link and Virtual Desktop after loads on each sequel (fpsVR; notes/headset-checklist.md
+  section 8); one fake-headset run per sequel for the log lines; an A/B of the early wait on the sequels
+  (`tools/perf-ab.ps1 -Key earlyFrameWait -Values 0,1`) before the owner decides it for headsets that aren't streamed Meta ones.
 - **Closes when:** a streamed Quest holds full rate after a load on each sequel (a headset check; the null driver can't
   show it).
-- **Waits for:** T01, T07. **Who:** nobody yet.
+- **Waits for:** the owner's headset. **Who:** lane BETA2 (the port).
 
 #### T11 The engine's settings, applied by the mod [R11, R12]
 - **State:** LE1 done · LE2 done · LE3 done (2026-11-16, lane SP2: the close condition below met)

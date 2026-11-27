@@ -7,6 +7,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **A Quest stuck at half rate after a load recovers on Mass Effect 2 and 3 too.** Mass Effect 1's fix comes to the sequels: on a
+  Quest streamed over Link or Steam Link the mod notices when the headset has dropped to half its rate with the
+  game easily fast enough, and asks the headset's runtime to refresh its rate (at most three tries a level). Nothing changes
+  on other headsets.
 - **Climb ME3's ladders by grabbing them (Mass Effect 3).** Reach out and close your hand on a rung or a rail: a short dip to
   black takes you to the other end, the game's own climb running fast underneath, so its doors and triggers still fire. From the
   top, grab the ladder's head or its rails just above the landing. Walking into a ladder no longer climbs it by accident in VR.
