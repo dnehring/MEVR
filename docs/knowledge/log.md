@@ -68,3 +68,6 @@
 ## 2026-11-26
 * **Create**: [The first session's Ghidra MCP server held the project for days](gotchas/ghidra-project-held-by-an-idle-session.md), after the owner called it a consistent problem: an idle session's server had held LE1's project since 11/23 and six later ones had failed at their starts; `tools/ghidra/mcp_server.py` shares it.
 * **Create**: [A level script waits for a game state the VR mod refuses](gotchas/script-waits-for-refused-game-state.md), after ME2's Lazarus cover tutorial held the owner (no cover snapping in VR).
+
+## 2026-11-27
+* **Create**: [ME2 and ME3 to a beta](workstreams/sequels-beta.md), lane BETA1's audit of T01-T61 (the blockers, gaps, verification debt, owner decisions, headset checks, post-beta list and lane order) with what lane BETA2 closed of it.

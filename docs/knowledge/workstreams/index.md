@@ -8,6 +8,8 @@
 
 # Active work streams
 
+* [ME2 and ME3 to a beta](sequels-beta.md) - What is left for a beta of the sequels (lane BETA1's audit, 2026-11-27): the blockers, gaps, verification debt, owner decisions, headset checks, post-beta list and the order of lanes; what lane BETA2 closed.
+
 * [First-person conversations: composition](first-person-conversations.md) - Who stands where in a first-person conversation: the formation (never a line), clusters round the speakers, authored formations kept, the squad, remote shots; lanes FPC7-FPC10.
 * [Cutscenes in first person](cutscenes-in-first-person.md) - What a level cutscene does in first person: remote shots on the 3D screen at half rate, Shepard parked at the origin, the census, skipping and live encounters as options; lane CUT1.
 * [No authored Shepard in first person](no-authored-shepard.md) - The owner's general rule and its audit: the base pose, the arms and legs, pose covers, knockdowns, acted-on scenes, stepping legs, seats as a place and the one seated body; lanes AUD1, NAS1-3, STEP1-2, SEAT1-2.
