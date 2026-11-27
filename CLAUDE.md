@@ -456,7 +456,9 @@ switching frameworks.
   **Level scripts that wait for the game's cover** (research/23 section 9, 2026-11-26; gotchas/script-waits-for-refused-game-state):
   ME2's Lazarus tutorials (and ME3's checks of the kind) loop until the player is in the game's cover, which VR refuses;
   `game/ScriptedCover` (rule `core/vr/ScriptedCover`) answers them from the body while `posture::RefusingCover()`: within
-  `[Cover] scriptedReachM` (1.0 m) of one of the asked cover's slots, not past it, crouched at low cover. The scripted checks
+  `[Cover] scriptedReachM` (1.0 m) of one of the asked cover's slots, not past it, crouched at low cover, measured from the pawn
+  moved by the head's real step since the recenter (at most 0.75 m; `scriptedFrom = eyes`, the owner 2026-11-27: real steps and
+  leans count; `body` the pawn alone; never the eyes' world place, which sits 0.35 m ahead of ME2's pawn). The scripted checks
   (`SFXSeqAct_IsInCover`, `SFXSeqCond_IsInCover`) through an answer handler on `BioPawn.IsInCover` inside a SequenceOp's
   `Activated`; the native `SFXSeqAct_IsPawnInCover` (LE2 0xBC1D00, LE3 0xC2E150) through a post-hook on its Activated
   (`engine/KismetCoverCheck`). `[Cover] scripted = 0` off; `mevr cover scripted [on|off|auto|test]`; logs `scripted cover:`.

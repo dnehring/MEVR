@@ -15,7 +15,8 @@
 //   has taken cover at any slot near them;
 // - the native one (SFXGame.SFXSeqAct_IsPawnInCover, its Activated hooked by engine/kismet_cover_check): its "Yes" output
 //   when the player has taken cover at a slot of one of its Targets' cover links.
-// Settings: [Cover] scripted (1; 0 the game's own answer), scriptedReachM (1.0). Logs `scripted cover:`.
+// Settings: [Cover] scripted (1; 0 the game's own answer), scriptedReachM (1.0), scriptedFrom (eyes: the pawn moved by your real steps; body: the
+// pawn's location). Logs `scripted cover:`.
 namespace mevr::game::scripted_cover {
 
 // Finds the script functions and fields, registers the answer handler. Before the CallFunction hook goes in; false until the

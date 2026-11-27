@@ -8,8 +8,10 @@
 #include "engine/CallFunction.hpp"
 #include "engine/Engine.hpp"
 #include "engine/SettingsFile.hpp"
+#include "engine/XrToUnreal.hpp"
 #include "game/Player.hpp"
 #include "game/Posture.hpp"
+#include "game/ViewAnchor.hpp"
 #include "ue3/Handles.hpp"
 #include "ue3/Params.hpp"
 #include "ue3/Runtime.hpp"
@@ -17,6 +19,7 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <format>
 #include <optional>
@@ -53,6 +56,7 @@ ue3::FunctionRef gSlotRotationFn{"Engine.CoverLink.GetSlotRotation", ue3::kEvery
 
 // ---- Settings ------------------------------------------------------------------------------------------------------------
 bool gOn = true;                  // [Cover] scripted
+bool gFromEyes = true;            // [Cover] scriptedFrom = eyes (the default) | body
 std::optional<bool> gOverride;    // `mevr cover scripted on|off`, until the mod reloads
 sc::Settings gSettings;           // [Cover] scriptedReachM
 std::uint64_t gSettingsAtMs = 0;
@@ -76,14 +80,21 @@ void RefreshSettings() {
     if (auto const v = ini::GetNumber(loaded.file, "Cover", "scriptedReachM")) {
         s.reachM = std::clamp(*v, 0.3, 3.0);
     }
-    std::string const text = on ? std::format("on: a level script that asks whether you're in cover hears yes when you stand within "
-                                              "{:.2f} m of one of its cover slots, behind it (crouched at low cover)", s.reachM)
+    bool fromEyes = true;
+    if (auto const v = ini::Get(loaded.file, "Cover", "scriptedFrom")) {
+        fromEyes = *v != "body";
+    }
+    std::string const text = on ? std::format("on: a level script that asks whether you're in cover hears yes when {} within "
+                                              "{:.2f} m of one of its cover slots, behind it (crouched at low cover)",
+                                      fromEyes ? "Shepard's pawn moved by your real steps and leans stands" : "Shepard's pawn stands",
+                                      s.reachM)
                                 : std::string("off ([Cover] scripted = 0): level scripts get the game's own answer (never in cover in VR)");
     if (text != gSettingsText) {
         log::Info("scripted cover: {}", text);
         gSettingsText = text;
     }
     gOn = on;
+    gFromEyes = fromEyes;
     gSettings = s;
 }
 
@@ -188,12 +199,60 @@ void RefreshNearSlots(ue3::Object* pawn, ue3::Vector at) {
     }
 }
 
+// Where the player is for the check (`[Cover] scriptedFrom = eyes`, the default): Shepard's pawn moved by the head's real
+// displacement in the room since the recenter (the tracking origin), flat, at most kMaxStepM as the drawn body's slide
+// ([Hands] bodyMoveMaxM's default): a real step or lean toward the cover counts, standing still is the pawn exactly. Not the
+// eyes' world place: the game's first-person view sits 0.35 m ahead of the pawn (measured on ME2), which would put a player
+// standing at a slot past it. The step is kept from the mod's tick for kStepFreshMs: a script's question can come while the
+// view isn't readable. `body`: the pawn's location.
+constexpr double kMaxStepM = 0.75;
+constexpr std::uint64_t kStepFreshMs = 500;
+
+struct Step {
+    double x = 0.0, y = 0.0;  // world units, flat
+    std::uint64_t atMs = 0;
+} gStep;
+bool gLastStepped = false;  // the last PlayerOf added the step
+
+void NoteStep() {
+    if (!gFromEyes) {
+        return;
+    }
+    std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
+    if (!frame) {
+        return;
+    }
+    engine::UnrealVector const origin = engine::OriginWorld(*frame);
+    double x = frame->headWorld.x - origin.x;
+    double y = frame->headWorld.y - origin.y;
+    double const length = std::hypot(x, y);
+    double const cap = kMaxStepM * frame->unitsPerMeter;
+    if (length > cap && length > 0.0) {
+        x *= cap / length;
+        y *= cap / length;
+    }
+    gStep = {x, y, GetTickCount64()};
+}
+
 sc::Player PlayerOf(ue3::Object* pawn) {
     sc::Player p;
     ue3::Vector const at = gLocation.Read<ue3::Vector>(pawn).value_or(ue3::Vector{});
     p.at = {at.x, at.y, at.z};
+    NoteStep();
+    gLastStepped = gFromEyes && gStep.atMs != 0 && GetTickCount64() - gStep.atMs <= kStepFreshMs;
+    if (gLastStepped) {
+        p.at.x += gStep.x;
+        p.at.y += gStep.y;
+    }
     p.crouched = gCrouched.ReadBool(pawn).value_or(false) || posture::PhysicallyCrouched();
     return p;
+}
+
+std::string FromText() {
+    if (!gLastStepped) {
+        return gFromEyes ? "Shepard's pawn (no head-tracked view)" : "Shepard's pawn ([Cover] scriptedFrom = body)";
+    }
+    return std::format("Shepard's pawn and your real step of {:.2f} m", std::hypot(gStep.x, gStep.y) / gSettings.unitsPerMeter);
 }
 
 std::string SlotText(std::vector<std::pair<ue3::Object*, int>> const& ids, sc::Verdict const& v) {
@@ -246,7 +305,7 @@ bool OnIsInCover(ue3::Object* context, ue3::Function* /*function*/, ue3::Functio
     sc::Verdict const v = sc::Judge(player, gNearSlots, gSettings);
     std::string const check = caller != nullptr ? ue3::runtime::Get().NameText(ue3::runtime::Get().OuterOf(reinterpret_cast<ue3::Object const*>(caller)))
                                                 : std::string("a script");
-    Note(check, SlotText(gNearIds, v), v);
+    Note(check, SlotText(gNearIds, v) + "; judged from " + FromText(), v);
     if (!v.InCover()) {
         return false;  // the game's own answer (false)
     }
@@ -337,8 +396,9 @@ void AfterNativeCheck(void* actionAddress) {
             }
         }
     }
-    sc::Verdict const v = sc::Judge(PlayerOf(pawn), slots, gSettings);
-    Note(ue3::runtime::Get().PathName(action), SlotText(ids, v), v);
+    sc::Player const player = PlayerOf(pawn);
+    sc::Verdict const v = sc::Judge(player, slots, gSettings);
+    Note(ue3::runtime::Get().PathName(action), SlotText(ids, v) + "; judged from " + FromText(), v);
     if (!v.InCover()) {
         return;
     }
@@ -363,6 +423,9 @@ void Tick() {
     }
     ue3::Object* const controller = player::Controller();
     ue3::Object* const pawn = controller != nullptr ? player::BioPawn(controller) : nullptr;
+    if (gReady && gOn) {
+        NoteStep();
+    }
     if (!gReady) {
         gPlayerPawn = nullptr;
     } else if (!gOn) {
@@ -427,9 +490,9 @@ std::string Console(std::string_view args) {
                 gNearIds[s.id].second, s.at.x, s.at.y, s.at.z, s.yawDeg,
                 s.height == sc::Height::Low ? "low" : s.height == sc::Height::High ? "high" : "no", s.enabled ? "" : " (disabled)");
         }
-        return std::format("scripted cover: now {} ({}; {}); {} slots within {:.0f} m; you at ({:.0f}, {:.0f}, {:.0f}), crouched {}; {}{}",
+        return std::format("scripted cover: now {} ({}; {}); {} slots within {:.0f} m; you at ({:.0f}, {:.0f}, {:.0f}) from {}, crouched {}; {}{}",
             v.InCover() ? "in cover" : "not in cover", sc::Name(v.why), SlotText(gNearIds, v), gNearSlots.size(), kNearM, player.at.x,
-            player.at.y, player.at.z, player.crouched ? "yes" : "no", gWhyNot, slots);
+            player.at.y, player.at.z, FromText(), player.crouched ? "yes" : "no", gWhyNot, slots);
     } else if (!mode.empty()) {
         return "usage: mevr cover scripted [on|off|auto | test]";
     }

@@ -22,8 +22,8 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 - **Fixed: the cover tutorials held you on Lazarus Station (Mass Effect 2, and ME3's scripts of the same kind).** VR never
   snaps you into the game's cover, and some missions wait until you're "in cover" before they go on: ME2's first mission
   stopped at "press A to take cover". Now taking cover with your body counts for them: stand within about a metre of the
-  cover, behind it, and crouch if it's low (a real crouch, or the left stick click). `[Cover] scripted = 0` gives the scripts
-  the game's own answer again.
+  cover, behind it, and crouch if it's low (a real crouch, or the left stick click). Your real steps and leans count, not
+  only where the stick has put Shepard. `[Cover] scripted = 0` gives the scripts the game's own answer again.
 - **Shepard is your size straight away after a load or a cutscene (all three games).** Coming back to first person, the body used
   to start at the game's size and grow to yours over about a second, with your eyes above his collar meanwhile; now it's your
   size from the first frame.

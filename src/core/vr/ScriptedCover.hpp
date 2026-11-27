@@ -38,7 +38,7 @@ struct Settings {
 };
 
 struct Player {
-    Vec3 at;              // the player's place (the pawn's location: the body follows the view)
+    Vec3 at;              // the player's place: the eyes over the pawn's height (game/ScriptedCover), else the pawn's location
     bool crouched = false; // the game has Shepard crouched (the physical crouch, L3, a seated player's L3)
 };
 

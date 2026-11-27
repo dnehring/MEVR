@@ -797,6 +797,18 @@ question about the player is answered from the body. The player is in cover at a
 scriptedReachM` (1.0 m, flat; within 1 m of its height) of the slot's place (`CoverLink.GetSlotLocation`), no more than 0.35 m
 past it toward the cover (`GetSlotRotation`'s yaw faces into it), and, at low cover (`CoverType` 2, CT_MidLevel), crouched
 (`Pawn.bIsCrouched`: the physical crouch, L3, a seated player's L3). High cover (1) takes a standing player.
+- **Where "the player" is** (2026-11-27, the owner: "use my eyes position so it feels more VR native"): Shepard's pawn moved by
+  the head's real displacement in the room since the recenter, flat (`view_anchor::Current()`'s `headWorld` minus
+  `engine::OriginWorld` of the same frame), capped at 0.75 m like the drawn body's slide (`[Hands] bodyMoveMaxM`'s default), so
+  a real step or a lean toward the cover counts and a player standing still is judged at the pawn. `[Cover] scriptedFrom =
+  body` judges the pawn alone. Not the eyes' world place: ME2's first-person view stands 0.35 m ahead of the pawn's centre
+  (measured on Lazarus: pawn (-812, -33651), eyes (-831, -33681), the head over its recenter point), so a pawn at a slot would
+  have had its eyes past it. The step is noted every mod tick and used for 0.5 s: a script asked between readable views (half
+  of the Lazarus tutorial's questions in the first try fell back to the pawn).
+  Measured on the fake headset (Save_0001, the pawn put 1.3 m behind `CoverLink_15` slot 0, low cover): head over the pawn
+  "too far" at 1.31 m; the head alone 0.5 m ahead "standing at low cover (crouch behind it)" at 0.81 m, the log naming "your
+  real step of 0.50 m"; with L3 then (the replay's head move carries no drop for the physical crouch) the tutorial's
+  `SFXSeqAct_IsInCover` heard yes at 0.81 m, where the pawn alone stood 1.31 m off; back over the pawn "too far" again.
 - The scripted checks: an `engine/call_function` answer handler on `BioPawn.IsInCover` (after VR cover's, which answers only
   inside the damage code and the shield tick) says true for the player when the caller is a `SequenceOp` subclass's
   `Activated` and the body is in cover at any slot within 4 m (the world's `WorldInfo.CoverList`, re-read every 0.5 s while
