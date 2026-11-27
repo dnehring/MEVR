@@ -138,6 +138,23 @@ At most two lanes at a time, one game run at a time (`tools/le2-halcyon-run/run-
   over). Recorded in [docs/le2-skycar-research.md](../../le2-skycar-research.md) "Two crashes of 2026-11-26" with the run
   that would confirm it.
 
+# What lane BETA3 found (2026-11-27, three ME2 stretches on the fake headset)
+
+- **B1, the census** ([research/le2-tutorial-gates.md](../../../research/le2-tutorial-gates.md)): every Lazarus and Freedom's
+  Progress gate that waits for a player action VR routes differently. Who fires each `SFXSeqEvt_Tutorial*` is the game's
+  `BioPlayerController.GenerateTutorialEvent`; QuickCast and OrderHenchman (VR never calls `TryUsePower` or
+  `HenchmanOrderHoldPosition`) have no instance in either level; Zoom and WeaponSwitch only cancel hints. Blocking and unseen:
+  LS36 (the heavy weapon equipped: the game's weapon wheel, no holster slot), LS65 (Pull cast at a squad), LS85 (FirstAid cast;
+  on the hand wheel), Freedom's Progress's squad-direction check (Jacob and Miranda inside cover volumes: the B arc's ring).
+- **Seen:** LS7 (ScriptedCover, again), LS10 end to end (the clip's touch, the game's automatic reload, the tutorial's state and
+  save), LS40's event (`GenerateTutorialEvent <- StormOn` through game/Sprint). Lazarus was not walked to the shuttle: its later
+  sublevels aren't streamed at Save_0001 and ME2's runner can't stream them; Freedom's Progress to Veetor not reached.
+- **T43:** the right stick double-click recenters on ME2 (`halcyon le2 bridge: the right stick double-clicked: recenter (ME1's
+  controller recenter)`); a single click and a 0.6 s hold don't. **T10:** pacing inert on SteamVR (`quest pacing:
+  pacingRecovery=auto effectiveActions=0`, `eligible:false`, nothing entered or recovered).
+- **B6:** the bypass opens by script on Save 4 (`mevr activate` of a `BioSeqAct_SkillGame_Bypass`) and stands on the wrist, but
+  a replayed ray and trigger never moved the minigame movie's mouse (`mevr guimouse` (0, 0) before and after). Not fixed.
+
 # Citations
 
 - [docs/trilogy-plan.md](../../trilogy-plan.md) (T01-T61), [docs/trilogy-parity-ledger.md](../../trilogy-parity-ledger.md).

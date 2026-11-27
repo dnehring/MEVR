@@ -355,6 +355,7 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T10 Frame pacing for streamed headsets [R24]
 - **State:** LE1 done · LE2 headset (built 2026-11-27) · LE3 headset (built 2026-11-27)
+- **Lane BETA3 (2026-11-27):** inert on ME2's fake headset (`quest pacing: pacingRecovery=auto effectiveActions=0`, `eligible:false`, nothing entered).
 - **Lives in:** `plugin/QuestPacing` (one module, three hosts) and `core/vr/QuestPacing`; LE1's seams
   `MevrBridge::EarlyFrameWait`, `FullFrameLoop`, `QuestPacing*`, the sequels' `MevrSeams` group 7 of the same names (called in
   each `RunFrame`, `src/halcyon/le2/me2_xr.cpp` and `le3/me2_xr.cpp`; the world's identity from each engine probe's
@@ -786,6 +787,7 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T31 Cover without snapping, and the physical crouch [G39, G40]
 - **State:** LE1 done · LE2 headset · LE3 verify
+- **Lane BETA3 (2026-11-27, research/le2-tutorial-gates.md):** the census of Lazarus's and Freedom's Progress's gates; LS7 yes again and LS10 end to end on the fake headset (the game's automatic reload fires `SFXSeqEvt_TutorialReload`); still unseen: LS36 (heavy weapon by the game's wheel), LS65 (Pull at a squad), LS85 (FirstAid), Freedom's Progress's squad-direction cover volumes.
 - **Lives in:** `engine/CoverAcquire`, `game/VrCover`, `core/vr/VrCover`, `game/Posture`; ME3's facts in
   `game/Le3Cover.inc`.
 - **Left, ME2:** recheck crouch, protection and the vault on the current build with standing and seated calibration.
@@ -1049,6 +1051,7 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T39 The game's screens in the room and on the wrist, the pointer, the minigames [G23, G26, G24]
 - **State:** LE1 done · LE2 build · LE3 build
+- **Lane BETA3 (2026-11-27, research/le2-tutorial-gates.md "B6"):** ME2's bypass opened by script on Save 4 (`mevr activate` of a `BioSeqAct_SkillGame_Bypass`) stands on the wrist; a replayed ray and trigger never moved the minigame movie's mouse (`mevr guimouse` (0, 0)). Not fixed.
 - **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** ME2's world screens seen
   (2026-11-15); the sequels' own GUI tags (lockers, stores, research, minigames; AU1) unseen; **ME2's bypass and hacking by
   fingertip are broken in the headset** (the owner's 2026-11-18 run: 1,174 moves at the window's right edge, 0 clicks: beta
@@ -1158,6 +1161,7 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T43 Controller input [G49]
 - **State:** LE1 done · LE2 headset · LE3 headset
+- **Lane BETA3 (2026-11-27):** ME2's right stick double-click seen recentering on the fake headset (`halcyon le2 bridge: the right stick double-clicked: recenter`); a single click and a 0.6 s hold did not.
 - **Lives in:** `plugin/PadMerge`, `game/GamepadMapping`, `plugin/XrHost`, `core/xr/Input`.
 - **Left:** the both-sticks hold and the right stick's double-click in a headset on each sequel (rule 16).
 - **Done (lane M2W, 2026-11-18):** the sequels keep the left stick click from the game while it is the mod's crouch toggle
