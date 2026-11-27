@@ -87,6 +87,7 @@
 #if defined(MEVR_GAME_LE2)
 #include "game/FirewalkerCrewPose.hpp"
 #include "game/Le2GalaxyCapture.hpp"
+#include "ue3/Handles.hpp"
 #endif
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
 #include "game/GalaxyProjectorFlow.hpp"  // the ray's haptics (game/GalaxyRay)
@@ -155,6 +156,68 @@
 #include <string>
 
 namespace {
+
+#if defined(MEVR_GAME_LE2)
+void UpdateSkycarPassenger(std::optional<unsigned char> mode, float deltaSeconds) {
+    using namespace mevr;
+    static bool ready = false;
+    static float untilNextCheck = 0.f;
+    if (mode != 4) {
+        ready = false;
+        untilNextCheck = 0.f;
+        return;
+    }
+    untilNextCheck -= deltaSeconds;
+    if (ready || untilNextCheck > 0.f) return;
+    untilNextCheck = .25f;
+
+    static ue3::ClassRef componentClass{"Engine.SkeletalMeshComponent", ue3::kEveryGame};
+    static ue3::FieldRef base{"Engine.Actor", "Base", ue3::kEveryGame};
+    static ue3::FieldRef hidden{"Engine.Actor", "bHidden", ue3::kEveryGame};
+    static ue3::FieldRef attached{"Engine.ActorComponent", "bAttached", ue3::kEveryGame};
+    static ue3::FieldRef animSets{"Engine.SkeletalMeshComponent", "AnimSets", ue3::kEveryGame};
+    static ue3::FieldRef sequences{"Engine.AnimSet", "Sequences", ue3::kEveryGame};
+    static ue3::FunctionRef reattach{"Engine.Actor.ReattachComponent", ue3::kEveryGame};
+    auto& r = ue3::runtime::Get();
+    auto* taxi = game::player::Pawn(game::player::Controller());
+    auto* componentType = componentClass.Get();
+    if (taxi == nullptr || componentType == nullptr || !r.IsAlive(taxi) ||
+        r.NameText(r.ClassOf(taxi)) != "SFXVehicleHover_TaxiCab") return;
+
+    // The actor's primary component can resolve to its head. Look for the
+    // exact cooked body subobject even if it has not registered with the actor.
+    for (int i = 0, count = r.ObjectCount(); i < count; ++i) {
+        auto* body = r.ObjectAt(i);
+        if (body == nullptr || !r.IsAlive(body) || !r.IsA(body, componentType) || r.NameText(body) != "Body") continue;
+        auto* actor = r.OuterOf(body);
+        if (actor == nullptr || !r.IsAlive(actor) || r.NameText(actor) != "MEVR_LiaraPassenger" ||
+            r.FullName(actor) != "SkeletalMeshActor BioD_Exp1Lvl2_100Carchase.TheWorld.PersistentLevel.MEVR_LiaraPassenger") continue;
+        if (base.Read<ue3::Object*>(actor).value_or(nullptr) != taxi || hidden.ReadBool(actor).value_or(true)) return;
+        if (attached.ReadBool(body).value_or(false)) {
+            ready = true;
+            return;
+        }
+
+        // The level can register the actor before its animation export resolves.
+        // Reattach only after the passenger's cooked animation is live.
+        const auto sets = animSets.Read<ue3::TArray<ue3::Object*>>(body);
+        if (!sets || sets->count != 1 || sets->data == nullptr || sets->data[0] == nullptr ||
+            !r.IsAlive(sets->data[0]) || r.NameText(sets->data[0]) != "MEVR_LiaraPassengerAnimSet") return;
+        const auto clips = sequences.Read<ue3::TArray<ue3::Object*>>(sets->data[0]);
+        if (!clips || clips->count != 1 || clips->data == nullptr || clips->data[0] == nullptr ||
+            !r.IsAlive(clips->data[0]) || r.NameText(clips->data[0]) != "MEVR_LiaraPassengerMotion") return;
+
+        if (auto* fn = reattach.Get()) {
+            ue3::Params params(r, fn);
+            if (params.Set("ComponentToReattach", body) && ue3::runtime::Call(actor, fn, params)) {
+                ready = attached.ReadBool(body).value_or(false);
+                if (ready) log::Info("LE2 Skycar: Liara's seated animation component initialized");
+            }
+        }
+        return;
+    }
+}
+#endif
 
 constexpr double kStartupRetrySeconds = 1.0;
 // The status block (heartbeat and every module's LogStats): every 5 s while developing; the players' build every 30 s (the log
@@ -2050,6 +2113,7 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         game::dance_stage::Tick(deltaSeconds);
 #if defined(MEVR_GAME_LE2)
         if(game::firewalker_crew::Tick()) EnsureBonePoseHook();
+        UpdateSkycarPassenger(game::head_tracking::GameMode(), deltaSeconds);
 #endif
         // The power wheel at the left hand (research/55) before the squad's: a pinch that equips a power is never a squad pull.
         game::power_wheel::Tick(deltaSeconds, PowerWheelLink());

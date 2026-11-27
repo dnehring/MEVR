@@ -1209,6 +1209,7 @@ function(mevr_add_plugin game)
         set(with_halcyon_le2 ON)
         list(APPEND host_sources src/plugin/HalcyonLe2.cpp src/plugin/HalcyonLe2.hpp src/plugin/HalcyonLe2Bridge.cpp
             src/plugin/FirewalkerHotas.hpp src/core/vr/MakoControls.cpp src/engine/XrToUnreal.cpp
+            src/plugin/SkycarControls.cpp src/plugin/SkycarControls.hpp
             src/core/ik/Rigid.cpp src/core/ik/Ik.cpp
             src/plugin/KeptLocks.cpp src/plugin/KeptLocks.hpp   # the quit-time lock guard, as LE1's (research/36)
             src/plugin/MotionBlurGuard.cpp src/plugin/MotionBlurGuard.hpp   # ME1's and ME3's (research/le2-motion-blur-guard.md)

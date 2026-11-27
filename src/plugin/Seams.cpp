@@ -18,6 +18,9 @@
 #include "plugin/Spectator.hpp"
 #include "plugin/Upscale.hpp"
 #include "plugin/Vfx.hpp"
+#if defined(MEVR_WITH_HALCYON_LE2)
+#include "plugin/SkycarControls.hpp"
+#endif
 
 #include <dxgi.h>
 
@@ -137,6 +140,9 @@ void EyeEffects(ID3D11DeviceContext* context, int eye, ID3D11Texture2D* image, c
     XrFovf const f{fov[0], fov[1], fov[2], fov[3]};
     __try {
         mevr::host::vfx::DrawEye(context, eye, eye, image, p, f);
+#if defined(MEVR_WITH_HALCYON_LE2)
+        mevr::host::skycar::DrawEye(context, eye, image, p, f);
+#endif
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         // A fault here must not end the render thread behind the engine's handler (CLAUDE.md "a fault on the render thread").
     }

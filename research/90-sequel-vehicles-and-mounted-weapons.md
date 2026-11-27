@@ -166,6 +166,8 @@ the first step; this table is the list of levels for that look.
 
 ### 7. Lair of the Shadow Broker: the taxi chase
 
+See [LE2 Skycar chase research](../docs/le2-skycar-research.md) for the fitted cockpit, steering adapter, passenger verification and remaining controls.
+
 `BioD_Exp1Lvl2_100Carchase` (DLC_EXP_Part01) holds a vehicle class of its own, `SFXVehicleHover_TaxiCab`
 (`biochar_exp_part01_taxicab`), its camera `SFXVehicleHover_CameraMode`, the vehicle game mode, and `SeqAct_Possess` at the
 start, in `Spectre_Car.End_Mission` and in `Spectre_Car.Fail.RePossess`; 281 matinees with 84 move tracks, 36

@@ -66,9 +66,14 @@ void GetAimSeedRem(int* yawUU, int* pitchUU) noexcept;
 bool DriveVehicleAim(float headYawDeg, float headPitchDeg) noexcept;   // mode 2 write; true if it wrote
 bool IsInDrivableVehicle() noexcept;                                   // true while driving a vehicle
 struct VehicleSeatPose { float x, y, z, yawDeg; };
+struct SkycarCabin {
+    std::uintptr_t vehicle{};
+    float axes[3][3]{};
+};
 void SetSkycarFirstPersonEnabled(bool enabled) noexcept;
 void UpdateHammerheadCockpit(bool enabled, int opticMode) noexcept;  // game thread, 0=open 1=film 2=opaque control
 bool GetVehicleSeatPose(VehicleSeatPose& pose) noexcept;
+bool GetSkycarSeatPose(VehicleSeatPose& pose, SkycarCabin& cabin) noexcept;
 // Eye attachment's three world-space axes (including component scale), sampled on the game thread.
 struct HammerheadBasis { float axes[3][3]; float eyeShiftWorldZ{}; };
 void SetHammerheadEyeTrim(float metres) noexcept;

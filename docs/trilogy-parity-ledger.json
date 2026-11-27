@@ -124,6 +124,7 @@
     "game/CameraShake",
     "game/CockpitPanel",
     "game/CockpitProbe",
+    "game/CollarCap",
     "game/CombatStance",
     "game/Comfort",
     "game/ConsoleRequest",
@@ -423,6 +424,7 @@
     "game/CameraShake",
     "game/CockpitPanel",
     "game/CockpitProbe",
+    "game/CollarCap",
     "game/CombatStance",
     "game/Comfort",
     "game/ConsoleRequest",
@@ -584,6 +586,7 @@
     "SetupRequest",
     "SightLayers",
     "SightPictures",
+    "SkycarControls",
     "Spectator",
     "SquadPlaceDraw",
     "Swapchains",
@@ -722,6 +725,7 @@
     "game/CameraShake",
     "game/CockpitPanel",
     "game/CockpitProbe",
+    "game/CollarCap",
     "game/CombatStance",
     "game/Comfort",
     "game/ConsoleRequest",
@@ -1804,6 +1808,29 @@
     }
    },
    "namespace": "game::cockpit_probe"
+  },
+  "game/CollarCap": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::collar_cap"
   },
   "game/CombatStance": {
    "games": {

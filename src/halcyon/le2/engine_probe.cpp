@@ -2125,7 +2125,7 @@ void ReportHammerheadGrips(bool active, bool lever, bool stick, float throttle, 
     ME2VR::Log::Line(text);
 #endif
 }
-bool GetVehicleSeatPose(VehicleSeatPose &pose) noexcept
+static bool ReadVehicleSeatPose(VehicleSeatPose& pose, SkycarCabin* skycar) noexcept
 {
     const auto cabinPawn = gCabinPawn.load(std::memory_order_acquire);
     const bool taxi = g_skycarFirstPerson.load(std::memory_order_acquire);
@@ -2135,6 +2135,7 @@ bool GetVehicleSeatPose(VehicleSeatPose &pose) noexcept
     if (!InDrivableVehicle(&pawn))
         return false;
     if (cabinPawn && cabinPawn == pawn) {
+        if (skycar) return false;
         if (CalcViewHook::GetCinematic() || D3DCapture::GetMenuMode() ||
             !ReadCabinEye(pawn, gCabinEye.load(std::memory_order_relaxed), pose)) return false;
         pose.z += gCabinEyeShiftUU.load(std::memory_order_relaxed);
@@ -2168,12 +2169,64 @@ bool GetVehicleSeatPose(VehicleSeatPose &pose) noexcept
 
     // Driver eye from the v013 cabin, registered to the playable taxi's mesh frame (seat.json).
     constexpr float forward = 157.8481f, right = -54.9559f, up = 189.9834f;
+    // The replacement cabin is weighted to Chassis, bone zero. Its live
+    // translation is zero on the native taxi even though the bind pose is raised.
+    std::uintptr_t component{};
+    if (SafeReadPtr(pawn + 0x458, &component) && component > 0x10000) {
+        __try {
+            if (skycar) {
+                std::uintptr_t mesh{};
+                char model[64]{};
+                if (!SafeReadPtr(component + 0x25c, &mesh) || mesh < 0x10000 ||
+                    !ReadSfxName(*reinterpret_cast<const volatile unsigned long long*>(mesh + kObjNameOff), model, sizeof model) ||
+                    std::strcmp(model, "MEVR_Skycar_Taxi") != 0) return false;
+            }
+            const auto* m = reinterpret_cast<const volatile float*>(component + 0xc0);
+            std::uintptr_t bones{};
+            int boneCount{};
+            if (SafeReadPtr(component + 0x2b8, &bones) && bones > 0x10000 &&
+                SafeReadInt(component + 0x2c0, &boneCount) && boneCount == 62) {
+                // SpaceBases is an array of FBoneAtom. Translation follows the quaternion.
+                const auto* root = reinterpret_cast<const volatile float*>(bones + 16);
+                const float fx = forward - 4.593668f + root[0];
+                const float fy = right + root[1];
+                const float fz = up - 147.60901f + root[2];
+                const float x = m[12] + fx * m[0] + fy * m[4] + fz * m[8];
+                const float y = m[13] + fx * m[1] + fy * m[5] + fz * m[9];
+                const float z = m[14] + fx * m[2] + fy * m[6] + fz * m[10];
+                if (std::abs(m[15] - 1.f) < .001f && std::abs(x - position[0]) < 1000.f &&
+                    std::abs(y - position[1]) < 1000.f && std::abs(z - position[2]) < 1000.f &&
+                    m[0] * m[0] + m[1] * m[1] > .01f) {
+                    pose = {x, y, z, std::atan2(m[1], m[0]) * 57.2957795f};
+                    if (skycar) {
+                        for (int row = 0; row < 3; ++row)
+                            for (int col = 0; col < 3; ++col)
+                                skycar->axes[row][col] = m[row * 4 + col];
+                        skycar->vehicle = pawn;
+                    }
+                    return true;
+                }
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    }
+    if (skycar) return false;
     pose.x = position[0] + forward * cp * cy + right * (sr * sp * cy - cr * sy) - up * (cr * sp * cy + sr * sy);
     pose.y = position[1] + forward * cp * sy + right * (sr * sp * sy + cr * cy) + up * (sr * cy - cr * sp * sy);
     pose.z = position[2] + forward * sp - right * sr * cp + up * cr * cp;
     // Keep the viewing horizon level as the taxi banks. The seat itself banks with the vehicle.
     pose.yawDeg = static_cast<std::int16_t>(yawUU) * (360.0f / 65536.0f);
     return true;
+}
+
+bool GetVehicleSeatPose(VehicleSeatPose& pose) noexcept
+{
+    return ReadVehicleSeatPose(pose, nullptr);
+}
+
+bool GetSkycarSeatPose(VehicleSeatPose& pose, SkycarCabin& cabin) noexcept
+{
+    return !CalcViewHook::GetCinematic() && !D3DCapture::GetMenuMode() &&
+        ReadVehicleSeatPose(pose, &cabin);
 }
 
 // CAMERA-AIM (mode 2): drive DriverViewYaw/Pitch (the chase camera) from the head. Caller parks render

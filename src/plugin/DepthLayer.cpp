@@ -24,6 +24,9 @@
 #include "plugin/TestLoop.hpp"
 #include "plugin/RenderLevers.hpp"
 #include "plugin/Vfx.hpp"
+#if defined(MEVR_WITH_HALCYON_LE2)
+#include "plugin/SkycarControls.hpp"
+#endif
 #if defined(MEVR_WITH_MAIN_MENU)
 #include "plugin/MainMenu.hpp"
 #endif
@@ -1364,6 +1367,12 @@ bool Submit(MevrSeams::DepthLayerFrame const& frame, XrCompositionLayerProjectio
     core::Facts next = f;
     next.swapchain = !gChain.noFormat && (gChain.handle != XR_NULL_HANDLE || gChain.failedMs == 0 || swapchains::RetryDue(gChain.failedMs));
     gMayCapture = core::MayCapture(next);
+#if defined(MEVR_WITH_HALCYON_LE2)
+    if (frame.gameMode == 4 && skycar::WantsDepth()) {
+        next.gameplay = next.swapchain = next.rangeValid = true;
+        gMayCapture = core::MayCapture(next);
+    }
+#endif
     gLastGameplay = frame.worldLayer && capture::Gameplay(frame.gameMode);
     ++gFrames;
     LogWindow();
@@ -1414,7 +1423,13 @@ void CaptureOnly(MevrSeams::DepthLayerFrame const& frame) {
     core::Facts next = f;
     next.swapchain = true;  // none is made
     next.rangeValid = true; // the VFX read the range themselves
-    bool const wanted = vfx::WantsDepth();
+    bool wanted = vfx::WantsDepth();
+#if defined(MEVR_WITH_HALCYON_LE2)
+    if (frame.gameMode == 4 && skycar::WantsDepth()) {
+        wanted = true;
+        next.gameplay = true;
+    }
+#endif
     gMayCapture = wanted && core::MayCapture(next);
     gLastGameplay = frame.worldLayer && capture::Gameplay(frame.gameMode);
     ++gCaptureOnlyFrames;
@@ -1440,11 +1455,14 @@ void DepthLayerInstance(bool enabled) noexcept {
     dl::gInstanceHas = enabled && dl::gSettings.on;
     if (!dl::gSettings.on) {
         // The power VFX's own capture (research/86 section 9.8): only where the game's capture offers its depth to them.
-        if (dl::capture::OffersPeek() && mevr::host::vfx::Enabled() && mevr::host::render_levers::DepthTapsHooked()) {
+        bool wanted = mevr::host::vfx::Enabled();
+#if defined(MEVR_WITH_HALCYON_LE2)
+        wanted = wanted || mevr::host::skycar::Installed();
+#endif
+        if (dl::capture::OffersPeek() && wanted && mevr::host::render_levers::DepthTapsHooked()) {
             dl::gCaptureOnly = true;
             dl::capture::Install(true);
-            mevr::log::Info("depth layer: capture only, for the power VFX: the eyes' world depth is copied while a dash runs, "
-                            "nothing is submitted ([Stereo] submitDepth = 0; [Vfx] on = 1)");
+            mevr::log::Info("depth layer: capture only, the eyes' world depth is copied for active effects");
         }
         return;
     }

@@ -17,6 +17,7 @@
 #if defined(MEVR_WITH_HALCYON_LE2)
 #include "halcyon/le2/mevr_bridge.h"
 #include "plugin/FirewalkerHotas.hpp"
+#include "plugin/SkycarControls.hpp"
 #elif defined(MEVR_WITH_HALCYON_LE3)
 #include "halcyon/le3/mevr_bridge.h"
 #endif
@@ -580,8 +581,16 @@ DWORD MergeMotionControllers(DWORD index, XINPUT_STATE* state, DWORD result) noe
                                               hotas.throttle, hotas.steer, anchors);
     if (hotas.leverHeld) (controllers.gunInLeft ? controllers.right : controllers.left).squeeze = 0;
     if (hotas.stickHeld) (controllers.gunInLeft ? controllers.left : controllers.right).squeeze = 0;
+    const bool skycarAllowed = mode == 4 && !mevr::host::renderer::OwnMenuOpen() && !mevr::host::menus_le2::PadWanted();
+    mevr::vr::floor::State skycarFloor{};
+    if (skycarAllowed) mevr::host::xr_host::Floor(&skycarFloor);
+    const auto skycarSteer = mevr::host::skycar::Steering(controllers, skycarAllowed, skycarFloor.recenters, now);
 #endif
     if (!controllers.active && !kept && !mevr::host::menus_le2::PadWanted()) {  // our menu or the calibration has the pad (M4)
+#if defined(MEVR_WITH_HALCYON_LE2)
+        const float stick = skycarAllowed && result == ERROR_SUCCESS ? static_cast<float>(state->Gamepad.sThumbLX) / 32767.f : 0.f;
+        mevr::host::skycar::ShowSteering(stick);
+#endif
         return result;
     }
     bool const realPad = result == ERROR_SUCCESS;
@@ -613,11 +622,15 @@ DWORD MergeMotionControllers(DWORD index, XINPUT_STATE* state, DWORD result) noe
 #if defined(MEVR_WITH_HALCYON_LE2)
         if (hotas.leverHeld) pad.sThumbLY = static_cast<SHORT>(std::lround(hotas.throttle * 32767.f));
         if (hotas.stickHeld) pad.sThumbLX = static_cast<SHORT>(std::lround(hotas.steer * 32767.f));
+        if (skycarSteer) pad.sThumbLX = static_cast<SHORT>(std::lround(*skycarSteer * 32767.f));
 #endif
     }
     sb::game::PadMerged(mode, controllers.active, pad);
     // Neutral while our menu or the calibration has it; after, what was held then is kept from the game until let go.
     mevr::host::menus_le2::FilterPad(realPad ? &state->Gamepad : nullptr, pad);
+#if defined(MEVR_WITH_HALCYON_LE2)
+    mevr::host::skycar::ShowSteering(skycarAllowed ? static_cast<float>(pad.sThumbLX) / 32767.f : 0.f);
+#endif
     sb::game::PadFiltered(mode, renderer.ownMenuOpen, pad);
     if (std::memcmp(&pad, &sb::gLastPad, sizeof pad) != 0) {
         if (controllers.active && renderer.conversationTriggers && !renderer.ownMenuOpen) {
