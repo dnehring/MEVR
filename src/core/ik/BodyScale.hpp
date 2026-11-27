@@ -52,4 +52,11 @@ std::optional<double> Factor(double viewEyeHeight, double shepardEyeHeight, doub
 // Moves `current` toward `target` by at most `ratePerSecond` x dt (a change of size never pops).
 double Approach(double current, double target, double ratePerSecond, double dt);
 
+// The scale when the body comes back after `idleSeconds` without one (a load, a menu, a cutscene, a conversation on the screen):
+// with a fixed target (the standing references, research/58) and at least kResumeAfterS without the body, the target at once,
+// since nothing showed the change; else Approach. Until 2026-11-26 every return climbed from 1.0 at 0.1 a second: about a second
+// with Shepard a tenth short, the player's eyes over his open collar (the owner: "I can look inside of his chest").
+constexpr double kResumeAfterS = 0.5;
+double Resume(double current, double target, double ratePerSecond, double dt, double idleSeconds, bool fixedTarget);
+
 } // namespace mevr::ik::body_scale

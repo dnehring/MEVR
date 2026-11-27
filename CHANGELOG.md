@@ -7,6 +7,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Shepard is your size straight away after a load or a cutscene (all three games).** Coming back to first person, the body used
+  to start at the game's size and grow to yours over about a second, with your eyes above his collar meanwhile; now it's your
+  size from the first frame.
 - **No jump of the body or hands while you turn on the spot (all three games).** Turning with the right stick while standing,
   Shepard's body no longer swings to the other side once you've turned half a circle from where he faced: it goes on turning
   with you, and your arms and hands stay steady through the whole turn.

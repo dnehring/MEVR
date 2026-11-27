@@ -47,6 +47,7 @@ struct State {
     bool overrideOff = false;
     double s = 1.0;
     double target = 1.0;
+    std::uint64_t lastStepMs = 0;  // the last Step (the body driven): a longer break resumes at the target (bs::Resume)
     std::optional<double> shepardEye;  // component units, unscaled
     std::optional<double> viewEye;     // component units above the floor
     double unitsPerMeter = 100.0;
@@ -235,7 +236,16 @@ double Step(double viewAboveFloor, double unitsPerMeter, double deltaSeconds,
         g.target = 1.0;
         NoteWhy(!shepardEye ? "auto: waiting for Shepard standing holstered (his eye height)" : "auto: waiting for the standing eye height");
     }
-    g.s = bs::Approach(g.s, g.target, kRatePerSecond, deltaSeconds);
+    // Back after a break (a load, a menu, a cutscene): at the player's size at once with the standing references, not from 1.0.
+    std::uint64_t const nowMs = GetTickCount64();
+    double const idleS = g.lastStepMs == 0 ? 1e9 : static_cast<double>(nowMs - g.lastStepMs) / 1000.0;
+    bool const fixedTarget = referenceMode && mode == Mode::Auto && g.target != 1.0;
+    double const before = g.s;
+    g.s = bs::Resume(g.s, g.target, kRatePerSecond, deltaSeconds, idleS, fixedTarget);
+    if (fixedTarget && idleS >= bs::kResumeAfterS && std::abs(g.s - before) > 0.005) {
+        log::Info("body scale: back after {:.1f} s without the body: {:.3f} at once (was {:.3f})", (std::min)(idleS, 9999.0), g.s, before);
+    }
+    g.lastStepMs = nowMs;
     return g.s;
 }
 

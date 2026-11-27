@@ -784,3 +784,28 @@ hands "resetting"; ME3 by the same run (`-Game LE3`) when a stretch is open.
 crossing, and the rule had no state to test; research/84's measurements judged the wrists (which stay on the controllers) in moving
 ticks, its `turn` phase turned standing for 3 s only, and its runs on the sequels had a weapon drawn or a short turn. The spin phase
 and the torso columns now cover it.
+
+## Looking down into the collar; the size after a break (2026-11-26)
+
+The owner, 2026-11-26: "sometimes the avatar isn't seemingly aligned well where the avatar chest is further forward than real
+life where I can look inside of his chest". The session before was ME3 on a Quest 3, seated (the view raised to the calibrated
+standing eye, 1.869 m).
+
+**Looking down, ME1 on the fake headset** (session `%LOCALAPPDATA%\MEVR\sessions\2026-11-26_17-39-09-lookdown3`, the career's
+quicksave, the fake headset's 1.75 m eye, hands at the chest, the head pitched 0/45/70/85 degrees down, holstered and with the
+pistol: `mod.torso` first person in all eight): at 70 degrees the armour's chest plate fills the bottom of the view and stands
+well ahead of the eye; at 85 degrees the eye looks straight down into the armour's collar ring, where the head would be: the
+head is hidden in first person (`fpHideHead`), so nothing closes the opening, and its inside is what "inside his chest" is. The
+body is where the rule puts it (Shepard's head bone 2 cm from the head's pivot); the opening is the armour's own shape around a
+hidden head. research/29 "The eyes inside the body" listed it as left ("Looking straight down ... the near plane may cut the
+armour's top"). What would close it is a design choice for the owner (a cap over the collar, the body eased back as the head
+pitches down, or the collar's ring hidden past a pitch), not built.
+
+**The size after a break** (ME3's log of that session): every load, menu, cutscene and conversation on the screen leaves the arm
+IK without a body; `body_scale::Idle` brings the scale to 1.0 meanwhile, and when the body came back the scale climbed to its
+target (1.09-1.11 here) at 0.1 a second, about a second with Shepard 16 cm short (`torso: ... gap -0.16, held by the legs`, the
+gap = the player's 1.869 m less Shepard's unscaled 1.70 m), the eyes over his open collar; 30 such returns in 25 minutes. Fixed:
+`ik::body_scale::Resume` (core/ik/BodyScale) gives the target at once when the body comes back after at least `kResumeAfterS`
+(0.5 s) without one and the target is the standing references' (fixed), else the 0.1/s approach as before; log `body scale: back
+after N s without the body: S at once (was S)`. Test `tests/BodyScaleTests.cpp`. [verify] in the game: the log line after a load,
+and no `gap -0.16` line after it.

@@ -78,5 +78,9 @@ int RunBodyScaleTests() {
     CHECK(Near(bs::Approach(1.0, 1.1, 0.05, 1.0), 1.05, 1e-12));
     CHECK(Near(bs::Approach(1.0, 1.02, 0.05, 1.0), 1.02, 1e-12));
     CHECK(Near(bs::Approach(1.1, 1.0, 0.05, 0.5), 1.075, 1e-12));
+    // Coming back after a break with a fixed target: the target at once; a short gap or a learned target: the approach.
+    CHECK(Near(bs::Resume(1.0, 1.1, 0.1, 0.011, 3.0, true), 1.1, 1e-12));
+    CHECK(Near(bs::Resume(1.0, 1.1, 0.1, 0.011, 0.02, true), 1.0011, 1e-12));
+    CHECK(Near(bs::Resume(1.0, 1.1, 0.1, 0.011, 3.0, false), 1.0011, 1e-12));
     return gFailures;
 }

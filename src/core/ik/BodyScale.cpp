@@ -56,4 +56,11 @@ double Approach(double current, double target, double ratePerSecond, double dt) 
     return current + std::clamp(target - current, -step, step);
 }
 
+double Resume(double current, double target, double ratePerSecond, double dt, double idleSeconds, bool fixedTarget) {
+    if (fixedTarget && std::isfinite(target) && std::isfinite(idleSeconds) && idleSeconds >= kResumeAfterS) {
+        return target;
+    }
+    return Approach(current, target, ratePerSecond, dt);
+}
+
 } // namespace mevr::ik::body_scale
