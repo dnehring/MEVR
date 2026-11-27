@@ -712,6 +712,36 @@ try {
         $liveSet=@($server,$replacement)
         Reject { Get-PreviewVrProcesses $session $true }
     }
+    Case 'the stop asks again until a slow teardown ends, gives up after its waits, and judges an exiting process by what reads' {
+        $when = [DateTime]::new(2026, 11, 27, 12, 0, 0, [DateTimeKind]::Utc)
+        $recorded = [pscustomobject]@{ pid = 42; path = 'C:\game\MassEffect2.exe'; startedUtc = $when.ToString('o') }
+        function New-Slow([int]$exitAfterWaits) {
+            $p = [pscustomobject]@{ Id = 42; HasExited = $false; Waits = 0; Asks = @(); ExitAfter = $exitAfterWaits }
+            $p | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value {
+                param($ms) $this.Waits++; if ($this.Waits -ge $this.ExitAfter) { $this.HasExited = $true }; return $this.HasExited }
+            return $p
+        }
+        function Get-Process { param([int]$Id, $ErrorAction) return [pscustomobject]@{ Id = 42 } }   # still listed until HasExited
+        $slow = New-Slow 2
+        $ask = { param($n) $slow.Asks += $n }.GetNewClosure()
+        Check (Stop-RunProcess $slow $ask @(1, 1, 1))
+        Check ($slow.Waits -eq 2 -and (@($slow.Asks) -join ',') -eq '0,1')
+        $stuck = New-Slow 99
+        $ask = { param($n) $stuck.Asks += $n; throw 'access denied' }.GetNewClosure()
+        Check (-not (Stop-RunProcess $stuck $ask @(1, 1, 1)))
+        Check ($stuck.Waits -eq 3 -and (@($stuck.Asks) -join ',') -eq '0,1,2')
+        $live = [pscustomobject]@{ Id = 42; Path = $recorded.path; StartTime = $when }
+        Assert-RunProcessForStop $live $recorded $recorded.path
+        $exiting = [pscustomobject]@{ Id = 42; Path = $null; StartTime = $when }
+        Assert-RunProcessForStop $exiting $recorded $recorded.path
+        Reject { Assert-RunProcess $exiting $recorded $recorded.path }
+        $gone = [pscustomobject]@{ Id = 42; Path = $null } | Add-Member -MemberType ScriptProperty -Name StartTime -Value { throw 'no handle' } -PassThru
+        Assert-RunProcessForStop $gone $recorded $recorded.path
+        Reject { Assert-RunProcessForStop ([pscustomobject]@{ Id = 43; Path = $recorded.path; StartTime = $when }) $recorded $recorded.path }
+        Reject { Assert-RunProcessForStop ([pscustomobject]@{ Id = 42; Path = 'C:\other\MassEffect2.exe'; StartTime = $when }) $recorded $recorded.path }
+        Reject { Assert-RunProcessForStop ([pscustomobject]@{ Id = 42; Path = $null; StartTime = $when.AddSeconds(5) }) $recorded $recorded.path }
+        Reject { Assert-RunProcessForStop $live $null $recorded.path }
+    }
     "$count offline runner tests passed"
 } finally {
     $resolved = [IO.Path]::GetFullPath($root)

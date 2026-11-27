@@ -37,15 +37,21 @@ try {
     # ... checks ...
     tools\le2-halcyon-run\launch.ps1 -Holder $h -Kill      # next run: closes ME2 and starts it again
 } finally {
-    tools\le2-halcyon-run\launch.ps1 -Holder $h -Stop
-    tools\le2-halcyon-run\restore.ps1 -Holder $h
+    tools\le2-halcyon-run\finish.ps1 -Holder $h          # -Stop (asked again if it fails), then restore whatever the stop said
 }
 ```
+
+**Never put `launch.ps1 -Stop` and `restore.ps1` as two lines in a finally** (lane BETA3's trap, 2026-11-27): ME2's teardown can
+outlast a wait, `-Stop` threw "Owned game did not exit within 15 seconds", and the restore on the next line never ran (the
+machine stayed on the fake headset with the run's files in place). `finish.ps1` runs the stop (each `-Stop` now asks the game
+three times over a minute, and a second `-Stop` accepts the process the first one left exiting), then the restore whatever
+happened, and throws one line naming every failure. A restore still refuses while a game runs; then the session and the lock
+stay open and the report says so: run `finish.ps1` again once the game is gone.
 
 If prep failed before opening a session, inspect the lock and backup state instead; never release an unresolved lock or stop
 a process the ownership checks reject. `-Stop` then prep again is how a host change (`src/plugin/`) is redeployed.
 
-**ME3: `-Game LE3 -RendererPreview` on every command**, prep, launch, load, `-Stop`, restore, with the same holder (a
+**ME3: `-Game LE3 -RendererPreview` on every command**, prep, launch, load, `-Stop`, restore, finish, with the same holder (a
 mismatch is refused; LE3 without a mode is refused). Preview options are prep-only and recorded: `-PreviewRendererMode 0|2|4`
 (default 4), `-PreviewRenderSize 3072x2216`, `-PreviewSharedWindow`, `-PreviewMirrorEvery 1|2|4|8`; restore before another
 variant. It needs every game, launcher and SteamVR stopped first. ME3 needs an explicit save:
