@@ -10,6 +10,7 @@
 #include "game/QaCombo.hpp"
 #include "game/BodyBase.hpp"
 #include "game/BodyProbe.hpp"
+#include "game/CollarCap.hpp"
 #include "game/ConversationWorld.hpp"
 #include "game/SequelConversationWorld.hpp"
 #include "game/SceneAction.hpp"
@@ -1103,6 +1104,13 @@ std::optional<std::string> RunOurs(ue3::Object* pc, std::string const& line) {
         std::getline(words, rest);
         if (!rest.empty() && rest[0] == ' ') rest.erase(0, 1);
         return sub == "covers" ? pose_covers::Command(rest) : std::string("usage: mevr pose covers [lookat|steps] [on|off|auto]");
+    }
+    if (verb == "collar") {
+        // `mevr collar ...`: the cap over the hidden head's open collar (research/29 "The collar cap").
+        std::string rest;
+        std::getline(words, rest);
+        if (!rest.empty() && rest[0] == ' ') rest.erase(0, 1);
+        return collar_cap::Command(rest);
     }
     if (verb == "body") {
         // `mevr body`: Shepard's drawn dimensions against the player's (research/58, the body's scale).

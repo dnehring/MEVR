@@ -17,6 +17,7 @@
 #include "core/vr/Handedness.hpp"
 #include "game/BodyCalibration.hpp"
 #include "game/BodyFollow.hpp"
+#include "game/CollarCap.hpp"
 #include "game/BodyScale.hpp"
 #include "game/CockpitProbe.hpp"
 #include "game/Fingers.hpp"
@@ -1456,6 +1457,8 @@ void Drive(double deltaSeconds) {
         }
         if (!torso) {
             body_follow::Reset();
+        } else if (targets.anchor == hand_targets::Anchor::View) {
+            collar_cap::Want(body->pawn, body->mesh);  // the hidden head's open collar closed (research/29 "The collar cap")
         }
         request.maxStretch = hand_calibration::ArmStretch();
         // The body at the player's size (research/58, game/body_scale): scaled about the floor under the view so Shepard's eyes
@@ -2141,6 +2144,7 @@ void LogSeat();  // below, with the seat's measure
 
 void Tick(float deltaSeconds, OverlayMenu const& menu) {
     gOverlayMenu = menu;
+    collar_cap::Tick();  // hidden unless the last Drive wanted it
     // The scene's hands are asked for again by every tick that wants them (Drive's head-driven scene): none left over for an
     // on-foot write.
     if (gSceneHandsSet) {
@@ -2532,6 +2536,7 @@ void LogStats() {
         log::Info("    arm IK: {} (hand source {}); the hands' goals in the drawn frame: {} ({} ticks predicted, {} refused by the limits)",
             gStatus, hand_targets::Name(gSource), gNextFrameOn ? "on" : "off", gNextFramePredicted, gNextFrameRefused);
         body_follow::LogStats();
+        collar_cap::LogStats();
     }
     engine::bone_pose::LogStats();
 }
@@ -2641,6 +2646,7 @@ void Shutdown() {
     gIkControl = nullptr;
     gIkSearched = false;
     body_follow::Shutdown();
+    collar_cap::Shutdown();
     fingers::Shutdown();
     gLoggedAnchor = hand_targets::Anchor::None;
     gLoggedScale = 0.0;

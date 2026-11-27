@@ -648,6 +648,8 @@ set(MEVR_MOD_SOURCES
     src/game/HairLook.cpp
     src/game/HairLook.hpp
     src/game/HandContact.cpp
+    src/game/CollarCap.cpp
+    src/game/CollarCap.hpp
     src/game/HandContact.hpp
     src/game/GunHand.cpp
     src/game/GunHand.hpp
