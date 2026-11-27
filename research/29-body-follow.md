@@ -804,7 +804,7 @@ pitches down, or the collar's ring hidden past a pitch), not built.
 **The size after a break** (ME3's log of that session): every load, menu, cutscene and conversation on the screen leaves the arm
 IK without a body; `body_scale::Idle` brings the scale to 1.0 meanwhile, and when the body came back the scale climbed to its
 target (1.09-1.11 here) at 0.1 a second, about a second with Shepard 16 cm short (`torso: ... gap -0.16, held by the legs`, the
-gap = the player's 1.869 m less Shepard's unscaled 1.70 m), the eyes over his open collar; 30 such returns in 25 minutes. Fixed:
+gap = the player's 1.869 m less Shepard's unscaled 1.70 m), the eyes over his open collar; 17 such returns in 25 minutes (the heartbeat every 5 s saw at least that many). Fixed:
 `ik::body_scale::Resume` (core/ik/BodyScale) gives the target at once when the body comes back after at least `kResumeAfterS`
 (0.5 s) without one and the target is the standing references' (fixed), else the 0.1/s approach as before; log `body scale: back
 after N s without the body: S at once (was S)`. Test `tests/BodyScaleTests.cpp`. [verify] in the game: the log line after a load,
