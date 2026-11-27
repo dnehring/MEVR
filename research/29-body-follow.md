@@ -809,3 +809,31 @@ gap = the player's 1.869 m less Shepard's unscaled 1.70 m), the eyes over his op
 (0.5 s) without one and the target is the standing references' (fixed), else the 0.1/s approach as before; log `body scale: back
 after N s without the body: S at once (was S)`. Test `tests/BodyScaleTests.cpp`. [verify] in the game: the log line after a load,
 and no `gap -0.16` line after it.
+
+## The collar cap (2026-11-26)
+
+The owner chose to close the collar rather than move the body back. Built as `game/CollarCap` (every game; ticked by arm IK,
+shown only while it drives the body first person in the view's frame; `[CollarCap]`, `mevr collar ...`): a loaded sphere's
+StaticMeshComponent, taken from a spawned `KActorSpawnable` (no physics, no collision) and moved onto Shepard's body mesh at
+the neck bone with `SkeletalMeshComponent.AttachComponent` (the omni-tool's way onto his mesh), flattened across world up.
+Measured on ME1's fake headset (sessions `2026-11-26_18-45-33-collar2` to `..._18-52-26-collarlive`, hot-reloaded and tuned
+live from the console):
+
+- **The armour's materials draw nothing on a static mesh.** With Shepard's material instance the engine reported the cap rendered
+  (`LastRenderTime` 0.01 s ago) and nothing was in the eyes; with a level's material (`mevr collar material level`) or
+  `EngineDebugMaterials.BlackUnlitMaterial` the same sphere and `EngineMeshes.Cube` showed at the right wrist. A cooked
+  material has shaders only for the vertex factories it was used with; the armour's are skeletal only.
+- **A hidden owner hides an attached component.** The carrier actor must stay visible: the component keeps it as its owner
+  until it is attached (the first try hid the carrier, and nothing drew).
+- **ME1's Neck bone's axes:** world up is the bone's -Y (`placed ... flat across world up (the bone's (-0.05, -1.00, 0.05))`), so
+  the cap takes up and Shepard's facing in the bone's frame each time it is placed (`engine::BasisRotation`), not a fixed axis.
+- **ME1's collar is already closed.** A black disc 15 cm across at the neck bone and up to 4 cm above it (and 12-15 cm along the
+  wrong axis before that was known) never showed inside the ring: the dark blue fabric seen there at 85 degrees is a surface of
+  the torso mesh (the undersuit's neck) over the disc, not the inside of the chest. So with the N7 armour at the fake headset's
+  1.75 m standing height, looking straight down shows a closed neck, and the cap has nothing to close.
+
+**Default off** (`[CollarCap] on = 0`, material `BlackUnlitMaterial`). What the owner saw as "inside his chest" was not reproduced
+on ME1 standing: candidates are the second after a load at the unscaled size (fixed the same day, `ik::body_scale::Resume`), the
+eyes going below that neck surface (a bend or kneel past what crouchBody covers, section "The eyes inside the body"), or another
+game's or armour's collar (the session was ME3). [verify] ME3's collar with the same look-down (`tools/le2-halcyon-run` stretch,
+`mevr collar on` to see whether a disc then shows).

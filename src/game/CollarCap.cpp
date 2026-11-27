@@ -5,7 +5,10 @@
 #include "core/Log.hpp"
 #include "core/vr/SettingsFile.hpp"
 #include "engine/SettingsFile.hpp"
+#include "core/ik/Ik.hpp"
+#include "core/ik/Rigid.hpp"
 #include "engine/Skeleton.hpp"
+#include "engine/XrToUnreal.hpp"
 #include "game/Player.hpp"
 #include "ue3/Handles.hpp"
 #include "ue3/Runtime.hpp"
@@ -19,6 +22,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <numbers>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -41,7 +45,13 @@ ue3::FunctionRef gSpawn{"Engine.Actor.Spawn", ue3::kEveryGame};
 ue3::FunctionRef gDestroy{"Engine.Actor.Destroy", ue3::kEveryGame};
 ue3::FunctionRef gSetPhysics{"Engine.Actor.SetPhysics", ue3::kEveryGame};
 ue3::FunctionRef gSetCollision{"Engine.Actor.SetCollision", ue3::kEveryGame};
-ue3::FunctionRef gActorSetHidden{"Engine.Actor.SetHidden", ue3::kEveryGame};
+ue3::FieldRef gComponentOwner{"Engine.ActorComponent", "Owner", ue3::kEveryGame};
+ue3::FieldRef gHiddenGame{"Engine.PrimitiveComponent", "HiddenGame", ue3::kEveryGame};
+ue3::FieldRef gOwnerNoSee{"Engine.PrimitiveComponent", "bOwnerNoSee", ue3::kEveryGame};
+ue3::FieldRef gActorHidden{"Engine.Actor", "bHidden", ue3::kEveryGame};
+ue3::FieldRef gLastRenderTime{"Engine.PrimitiveComponent", "LastRenderTime", ue3::kEveryGame};
+ue3::FieldRef gWorldTime{"Engine.WorldInfo", "TimeSeconds", ue3::kEveryGame};
+ue3::FieldRef gActorWorldInfo{"Engine.Actor", "WorldInfo", ue3::kEveryGame};
 ue3::FunctionRef gActorDetach{"Engine.Actor.DetachComponent", ue3::kEveryGame};
 ue3::FunctionRef gMeshAttach{"Engine.SkeletalMeshComponent.AttachComponent", ue3::kEveryGame};
 ue3::FunctionRef gMeshDetach{"Engine.SkeletalMeshComponent.DetachComponent", ue3::kEveryGame};
@@ -69,36 +79,36 @@ constexpr char kBlock[] =
     "\n"
     "[CollarCap]\n"
     "; The collar cap (research/29 \"The collar cap\"): in first person Shepard's head is hidden, and looking straight down showed\n"
-    "; the inside of the armour's open collar. A flattened shape in the armour's own material closes it, on his neck bone.\n"
-    "; on = 0 turns it off. radiusM, thickM: its size (metres, the player's scale); upM, forwardM: its place from the neck bone;\n"
-    "; axis: the bone's axis it is flattened along (x: along the neck); mesh: a loaded StaticMesh's name (auto: a sphere);\n"
-    "; material: the body mesh's material element (a number) or a loaded material's name.\n"
-    "on = 1\n"
+    "; the armour's collar. A flat black disc on his neck bone closes it. Off by default: on ME1 the N7 armour's collar is\n"
+    "; already closed by the undersuit's neck (the disc sits under it). on = 1 turns it on. radiusM, thickM: its size (metres; it\n"
+    "; lies flat across world up); upM, forwardM: its place from the bone, up and ahead; mesh: a loaded StaticMesh's name (auto: a\n"
+    "; sphere); material: a loaded material's name, or a number for the body's own element (the armour's materials have no\n"
+    "; static-mesh shaders and draw nothing).\n"
+    "on = 0\n"
     "bone = Neck\n"
     "radiusM = 0.075\n"
-    "thickM = 0.035\n"
-    "upM = -0.01\n"
+    "thickM = 0.03\n"
+    "upM = 0.0\n"
     "forwardM = 0.0\n"
-    "axis = x\n"
     "mesh = auto\n"
-    "material = 0\n";
+    "material = BlackUnlitMaterial\n";
 
 struct Settings {
-    bool on = true;
+    bool on = false;
     std::string bone = "Neck";
     double radiusM = 0.075;
-    double thickM = 0.035;
-    double upM = -0.01;
+    double thickM = 0.03;
+    double upM = 0.0;
     double forwardM = 0.0;
-    char axis = 'x';
     std::string mesh = "auto";
-    std::string material = "0";
+    std::string material = "BlackUnlitMaterial";
     bool operator==(Settings const&) const = default;
 };
 
 struct State {
     Settings settings;
     std::uint64_t settingsMs = 0;
+    bool consoleHold = false;  // the console's values stand until `redo`
     bool triedAppend = false;
     std::optional<bool> overrideOn;  // `mevr collar on|off`
     ue3::Kept actor;                 // the carrier
@@ -141,7 +151,7 @@ std::string Lower(std::string s) {
 
 void ReadSettings() {
     std::uint64_t const now = GetTickCount64();
-    if (g.settingsMs != 0 && now - g.settingsMs < 1000) {
+    if (g.consoleHold || (g.settingsMs != 0 && now - g.settingsMs < 1000)) {
         return;
     }
     g.settingsMs = now;
@@ -162,10 +172,6 @@ void ReadSettings() {
     if (auto const v = ini::GetNumber(loaded.file, "CollarCap", "thickM"); v && *v > 0.002 && *v < 0.5) s.thickM = *v;
     if (auto const v = ini::GetNumber(loaded.file, "CollarCap", "upM"); v && std::abs(*v) < 0.5) s.upM = *v;
     if (auto const v = ini::GetNumber(loaded.file, "CollarCap", "forwardM"); v && std::abs(*v) < 0.5) s.forwardM = *v;
-    if (auto const v = ini::Get(loaded.file, "CollarCap", "axis"); v && !v->empty()) {
-        char const c = static_cast<char>(std::tolower(static_cast<unsigned char>((*v)[0])));
-        if (c == 'x' || c == 'y' || c == 'z') s.axis = c;
-    }
     if (auto const v = ini::Get(loaded.file, "CollarCap", "mesh"); v && !v->empty()) s.mesh = *v;
     if (auto const v = ini::Get(loaded.file, "CollarCap", "material"); v && !v->empty()) s.material = *v;
     if (!(s == g.settings)) {
@@ -206,7 +212,8 @@ std::vector<ue3::Object*> FindMeshes(std::string const& text, std::size_t max) {
         if (o == nullptr || r.ClassOf(o) != cls || (r.FlagsOf(o) & kClassDefaultFlag) != 0) {
             continue;
         }
-        if (Lower(r.NameText(o)).find(want) != std::string::npos) {
+        std::string const name = Lower(want.find('.') != std::string::npos ? r.FullName(o) : r.NameText(o));
+        if (name.find(want) != std::string::npos) {
             found.push_back(o);
         }
     }
@@ -244,6 +251,25 @@ ue3::Object* PickMaterial(ue3::Object* body) {
     }
     ue3::Reflection& r = ue3::runtime::Get();
     std::string const want = Lower(m);
+    if (want == "level") {
+        // A test: the material of a static mesh the level itself draws (compiled for static meshes, opaque or not).
+        ue3::Class* const cls = gStaticMeshComponent.Get();
+        for (std::int32_t i = 0, n = r.ObjectCount(); cls != nullptr && i < n; ++i) {
+            ue3::Object* const o = r.ObjectAt(i);
+            if (o == nullptr || r.ClassOf(o) != cls || (r.FlagsOf(o) & kClassDefaultFlag) != 0 || o == g.component.Raw() ||
+                r.FullName(o).find("PersistentLevel.StaticMeshActor") == std::string::npos) {
+                continue;
+            }
+            ue3::Params p(r, gGetMaterial.Get());
+            if (gGetMaterial.Get() != nullptr && p.Set("ElementIndex", 0) && ue3::runtime::Call(o, gGetMaterial.Get(), p)) {
+                if (ue3::Object* const material = p.Return<ue3::Object*>().value_or(nullptr)) {
+                    log::Info("collar cap: the level's material {} (from {})", r.FullName(material), r.FullName(o));
+                    return material;
+                }
+            }
+        }
+        return nullptr;
+    }
     for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
         ue3::Object* const o = r.ObjectAt(i);
         if (o != nullptr && (r.FlagsOf(o) & kClassDefaultFlag) == 0 && Lower(r.NameText(o)) == want &&
@@ -346,7 +372,8 @@ bool SetUp(ue3::Object* pawn, ue3::Object* body) {
         return p.Set("Component", component) && p.Set("BoneName", *bone) && p.Set("RelativeLocation", ue3::Vector{}) &&
                p.Set("RelativeRotation", ue3::Rotator{}) && p.Set("RelativeScale", ue3::Vector{1.0f, 1.0f, 1.0f});
     });
-    CallOn(actor, gActorSetHidden, [](ue3::Params& p) { return p.SetBool("bNewHidden", true); });
+    // The carrier stays visible: an attached component keeps it as its owner, and a hidden owner hides it (the first run's cap
+    // never showed, 2026-11-26). It has nothing else to draw.
     if (!meshSet || !attached) {
         NoteWhy(std::format("couldn't put {} on Shepard's mesh (mesh set {}, detached {}, attached {})", ue3::runtime::FullName(staticMesh),
             meshSet, detached, attached));
@@ -369,7 +396,7 @@ bool SetUp(ue3::Object* pawn, ue3::Object* body) {
     return true;
 }
 
-// Scale and place from the static mesh's own bounds (read at scale 1 once attached): `radiusM` across, `thickM` along the axis.
+// Scale and place from the static mesh's own bounds (read at scale 1 once attached): `radiusM` across, `thickM` across world up.
 void Apply(ue3::Object* body) {
     ue3::Object* const component = g.component.Live();
     if (component == nullptr) {
@@ -391,27 +418,47 @@ void Apply(ue3::Object* body) {
     double const units = 100.0;
     double const across = g.settings.radiusM * units;
     double const along = 0.5 * g.settings.thickM * units;
-    std::array<double, 3> extent{g.unit.extent.x, g.unit.extent.y, g.unit.extent.z};
-    std::array<float, 3> scale{};
-    int const axis = g.settings.axis - 'x';
-    for (int i = 0; i < 3; ++i) {
-        scale[i] = static_cast<float>((i == axis ? along : across) / extent[i]);
-    }
-    // Place: up the neck is the bone's +X on these skeletons [verify per game]; forward its +Y [verify].
-    ue3::Vector const at{static_cast<float>(g.settings.upM * units), static_cast<float>(g.settings.forwardM * units), 0.0f};
     auto const bone = BoneKey(body, g.settings.bone);
-    bool const ok = bone && CallOn(body, gMeshDetach, [&](ue3::Params& p) { return p.Set("Component", component); }) &&
+    int const index = bone ? engine::skeleton::FindBone(body, *bone) : -1;
+    auto const bases = engine::skeleton::SpaceBases(body);
+    auto const worldToComponent = ik::InverseAffine(engine::skeleton::LocalToWorld(body));
+    if (index < 0 || index >= static_cast<int>(bases.size()) || !worldToComponent) {
+        NoteWhy(std::format("no pose for bone '{}' yet", g.settings.bone));
+        return;
+    }
+    // World up and Shepard's facing in the bone's own frame (the skeletons' bone axes differ: ME1's Neck is not up its +X):
+    // the cap lies flat across world up, `upM` above the bone and `forwardM` ahead of it.
+    ik::Quat const toBone = ik::Conjugate(engine::skeleton::ToTransform(bases[static_cast<std::size_t>(index)]).rotation);
+    auto const inBone = [&](ik::Vec3 world) { return ik::Normalize(ik::Rotate(toBone, ik::TransformDirection(*worldToComponent, world))); };
+    ik::Vec3 const up = inBone({0.0, 0.0, 1.0});
+    double const yaw = player::Rotation(player::Pawn(player::Controller())).value_or(ue3::Rotator{}).yaw * std::numbers::pi / 32768.0;
+    ik::Vec3 forward = inBone({std::cos(yaw), std::sin(yaw), 0.0});
+    forward = ik::Normalize(forward - up * ik::Dot(forward, up));
+    ik::Vec3 const right = ik::Cross(up, forward);
+    // The cap's thin axis (the mesh's X) along up, its Y along forward.
+    engine::Basis basis;
+    basis.forward = {up.x, up.y, up.z};
+    basis.right = {forward.x, forward.y, forward.z};
+    basis.up = {right.x, right.y, right.z};
+    engine::UnrealRotation const turn = engine::BasisRotation(basis);
+    ik::Vec3 const offset = up * (g.settings.upM * units) + forward * (g.settings.forwardM * units);
+    ue3::Vector const at{static_cast<float>(offset.x), static_cast<float>(offset.y), static_cast<float>(offset.z)};
+    std::array<float, 3> const scale{static_cast<float>(along / g.unit.extent.x), static_cast<float>(across / g.unit.extent.y),
+        static_cast<float>(across / g.unit.extent.z)};
+    bool const ok = CallOn(body, gMeshDetach, [&](ue3::Params& p) { return p.Set("Component", component); }) &&
         CallOn(body, gMeshAttach, [&](ue3::Params& p) {
             return p.Set("Component", component) && p.Set("BoneName", *bone) && p.Set("RelativeLocation", at) &&
-                   p.Set("RelativeRotation", ue3::Rotator{}) && p.Set("RelativeScale", ue3::Vector{scale[0], scale[1], scale[2]});
+                   p.Set("RelativeRotation", ue3::Rotator{turn.pitch, turn.yaw, turn.roll}) &&
+                   p.Set("RelativeScale", ue3::Vector{scale[0], scale[1], scale[2]});
         });
     if (ue3::Object* const lights = gPrimitiveLightEnvironment.Read<ue3::Object*>(body).value_or(nullptr)) {
         CallOn(component, gSetLightEnvironment, [&](ue3::Params& p) { return p.Set("NewLightEnvironment", lights); });
     }
     g.applied = ok;
     g.shown = true;
-    log::Info("collar cap: {} {:.1f} cm across, {:.1f} cm thick along {}, at ({:.1f}, {:.1f}, 0) units from {} (scale {:.3f}, {:.3f}, {:.3f})",
-        ok ? "placed" : "couldn't be placed:", 2.0 * across, 2.0 * along, g.settings.axis, at.x, at.y, g.settings.bone, scale[0], scale[1], scale[2]);
+    log::Info("collar cap: {} {:.1f} cm across, {:.1f} cm thick, flat across world up (the bone's ({:.2f}, {:.2f}, {:.2f})), at "
+        "({:.1f}, {:.1f}, {:.1f}) units in {}'s frame", ok ? "placed" : "couldn't be placed:", 2.0 * across, 2.0 * along, up.x, up.y, up.z,
+        at.x, at.y, at.z, g.settings.bone);
 }
 
 void Show(bool show) {
@@ -495,14 +542,23 @@ std::string Command(std::string const& args) {
         }
         return out;
     }
-    if (verb == "mesh" || verb == "material" || verb == "axis") {
+    if (verb == "bone") {
         std::string value;
         words >> value;
-        if (value.empty()) return "usage: mevr collar mesh <name> | material <index|name> | axis x|y|z";
+        if (value.empty()) return "usage: mevr collar bone <name>";
+        g.settings.bone = value;
+        g.consoleHold = true;
+        g.attachedTo = ue3::Kept{};
+        g.applied = false;
+        return std::format("collar cap: bone = {} (set up again next tick)", value);
+    }
+    if (verb == "mesh" || verb == "material") {
+        std::string value;
+        words >> value;
+        if (value.empty()) return "usage: mevr collar mesh <name> | material <index|name|level>";
         if (verb == "mesh") g.settings.mesh = value;
         if (verb == "material") g.settings.material = value;
-        if (verb == "axis" && (value == "x" || value == "y" || value == "z")) g.settings.axis = value[0];
-        g.settingsMs = GetTickCount64() + 3600000;  // the console's values stand until `redo`
+        g.consoleHold = true;
         g.attachedTo = ue3::Kept{};
         g.applied = false;
         return std::format("collar cap: {} = {} (set up again next tick; `mevr collar redo` reads the file again)", verb, value);
@@ -519,20 +575,42 @@ std::string Command(std::string const& args) {
         } else {
             return "usage: mevr collar size <radiusM> <thickM> | at <upM> <forwardM>";
         }
-        g.settingsMs = GetTickCount64() + 3600000;
+        g.consoleHold = true;
         g.applied = false;
         return std::format("collar cap: radius {:.3f} m, thick {:.3f} m, up {:.3f} m, forward {:.3f} m", g.settings.radiusM,
             g.settings.thickM, g.settings.upM, g.settings.forwardM);
     }
     if (verb == "redo") {
         g.settingsMs = 0;
+        g.consoleHold = false;
         DropCarrier("redo");
         return "collar cap: set up again from the settings file";
     }
-    return std::format("collar cap: {} ({}); {}; mesh {}, material {}, bone {}, radius {:.3f} m, thick {:.3f} m along {}, up {:.3f} m, "
+    std::string drawn = "no component";
+    if (ue3::Object* const c = g.component.Live()) {
+        ue3::Object* const owner = gComponentOwner.Read<ue3::Object*>(c).value_or(nullptr);
+        auto const b = gBounds.Read<BoxSphereBounds>(c);
+        std::string neck = "?";
+        if (ue3::Object* const body = g.attachedTo.Live()) {
+            if (auto const key = BoneKey(body, g.settings.bone)) {
+                int const index = engine::skeleton::FindBone(body, *key);
+                if (auto const at = engine::skeleton::BoneLocation(body, index, engine::skeleton::Space::World); at && b) {
+                    neck = std::format("{:.1f}", std::hypot(at->x - b->origin.x, at->y - b->origin.y, at->z - b->origin.z));
+                }
+            }
+        }
+        float const rendered = gLastRenderTime.Read<float>(c).value_or(-1.0f);
+        ue3::Object* const world = owner ? gActorWorldInfo.Read<ue3::Object*>(owner).value_or(nullptr) : nullptr;
+        float const now = world ? gWorldTime.Read<float>(world).value_or(-1.0f) : -1.0f;
+        neck += std::format(" (last rendered {:.2f} s ago)", now - rendered);
+        drawn = std::format("owner {} (hidden {}), HiddenGame {}, OwnerNoSee {}, bounds radius {:.1f} at {} units from the bone",
+            ue3::runtime::FullName(owner), owner ? (gActorHidden.ReadBool(owner).value_or(false) ? 1 : 0) : -1,
+            gHiddenGame.ReadBool(c).value_or(false) ? 1 : 0, gOwnerNoSee.ReadBool(c).value_or(false) ? 1 : 0, b ? b->radius : -1.0f, neck);
+    }
+    return std::format("collar cap: {}; {} ({}); {}; mesh {}, material {}, bone {}, radius {:.3f} m, thick {:.3f} m, up {:.3f} m, "
         "forward {:.3f} m; made {}, shown {}, hidden {}",
-        On() ? "on" : "off", g.shown ? "shown" : "hidden", g.why, g.staticMesh ? ue3::runtime::FullName(g.staticMesh.Raw()) : g.settings.mesh,
-        g.settings.material, g.settings.bone, g.settings.radiusM, g.settings.thickM, g.settings.axis, g.settings.upM, g.settings.forwardM,
+        drawn, On() ? "on" : "off", g.shown ? "shown" : "hidden", g.why, g.staticMesh ? ue3::runtime::FullName(g.staticMesh.Raw()) : g.settings.mesh,
+        g.settings.material, g.settings.bone, g.settings.radiusM, g.settings.thickM, g.settings.upM, g.settings.forwardM,
         g.made, g.shows, g.hides);
 }
 
@@ -545,9 +623,9 @@ void LogStats() {
 
 std::string SnapshotJson() {
     return std::format("{{\"on\": {}, \"shown\": {}, \"why\": \"{}\", \"made\": {}, \"radiusM\": {:.3f}, \"thickM\": {:.3f}, \"upM\": {:.3f}, "
-        "\"forwardM\": {:.3f}, \"axis\": \"{}\"}}",
+        "\"forwardM\": {:.3f}}}",
         On() ? "true" : "false", g.shown ? "true" : "false", g.why, g.made, g.settings.radiusM, g.settings.thickM, g.settings.upM,
-        g.settings.forwardM, g.settings.axis);
+        g.settings.forwardM);
 }
 
 void Shutdown() {
