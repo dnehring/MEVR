@@ -32,7 +32,8 @@ class Context;
 // (ComposeSkeleton, 0x580A60). Everything that shows the pose reads SpaceBases afterwards: the
 // render data update and attachments in UpdateTransform, GetBoneMatrix, sockets. A post-hook on it
 // rewrites the arm chains in SpaceBases (core/ik/ArmPose), carrying every bone below each upper
-// arm along rigidly, so fingers and anything on the hand follow.
+// arm along rigidly, so fingers and anything on the hand follow, except the forearm's twist bones, which take their share of the
+// hand's roll about the forearm (core/ik/ForearmTwist, research/14 "The forearm's twist").
 //
 // The game thread publishes what to write (Publish); the hook only reads it, and writes nothing
 // unless the mesh, its owner, the world, its bone count and the chain's bone names all still

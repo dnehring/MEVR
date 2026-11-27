@@ -236,6 +236,11 @@ hand actions become the player's through scene actions (research/75, T54).
   turn, the view's place and turn, `ik::NextTickShare`, `ik::NextYawTurn` from the `DesiredRotation`). `mevr armik next on|off`;
   `mevr armik trace <s> [label]` (game/HandsTrace: each drawn wrist against its goal and controller, per tick) with
   `tools/le2-halcyon-run/hands.ps1` (replayed walks with the hands swept, `make-walk-recording.py --sweep`) and `tools/hands-audit.py`.
+  **The forearm turns with the hand** (every game, research/14 "The forearm's twist", gotchas/rigid-forearm-candy-wrapper; the
+  owner's candy-wrapper wrist palms up, 2026-11-26): `ik::PoseArm` carries the forearm's subtree rigidly but turns
+  `<Side>ElbowTwist1/2` about the forearm by 0.45 and 0.9 of the roll the controller's hand adds (`core/ik/ForearmTwist`, the angle
+  from the thumb side's neutral, no flip at half a turn); `[Hands] forearmTwist`, `mevr armik twist on|off|auto`, the hands
+  trace's `Twist*` columns, `tools/wrist-audit.py`, `tools/le2-halcyon-run/wrist.ps1`.
   **On an HDR display (this machine's) ME2's swap chain is R16G16B16A16_FLOAT in gameplay**, whatever `DesiredRange` says;
   Halcyon's ME2 renderer assumes 8 bits (its eye copies did nothing: black or stale eyes; no SFR left eye, no UI treatment):
   `plugin/EyeCopy` draws such a frame into the eyes, and `[Colour] hdrDisplay = -1` in `ASI\LE2MEVR.ini` answers the game's
