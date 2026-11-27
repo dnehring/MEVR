@@ -194,6 +194,7 @@
     "game/SequelConversationWorld",
     "game/Sights",
     "game/SkeletonProbe",
+    "game/SkycarSeat",
     "game/SoundPlace",
     "game/Spectator",
     "game/Sprint",
@@ -494,6 +495,7 @@
     "game/SequelConversationWorld",
     "game/Sights",
     "game/SkeletonProbe",
+    "game/SkycarSeat",
     "game/SoundPlace",
     "game/Spectator",
     "game/Sprint",
@@ -796,6 +798,7 @@
     "game/SequelConversationWorld",
     "game/Sights",
     "game/SkeletonProbe",
+    "game/SkycarSeat",
     "game/SoundPlace",
     "game/Spectator",
     "game/Sprint",
@@ -3442,6 +3445,29 @@
    },
    "namespace": "game::skeleton_probe"
   },
+  "game/SkycarSeat": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    }
+   },
+   "namespace": "game::skycar_seat"
+  },
   "game/SoundPlace": {
    "games": {
     "LE1": {
@@ -4753,6 +4779,7 @@
     "mainMenu": "WithMenus",
     "motionBlurProtected": "BuildServices",
     "processExiting": "BaseServices",
+    "readSkycarSeat": "BuildServices",
     "recordWrite": "WithCrashBreadcrumbs",
     "reserveWorldUi": "WithMenus",
     "rightGripFree": "WithPadMerge",

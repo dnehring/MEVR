@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/vr/Controllers.hpp"
+#include "engine/SkycarSeatFrame.hpp"
 
 #include <d3d11.h>
 #include <cstdint>
@@ -15,6 +16,7 @@ std::optional<float> Steering(vr::controllers::State const& hands, bool allowed,
 void ShowSteering(float stick) noexcept;
 bool Installed();
 bool WantsDepth() noexcept;
+bool ReadDriverSeat(vr::skycar_seat::Frame* frame) noexcept;
 void DrawEye(ID3D11DeviceContext* context, int eye, ID3D11Texture2D* image,
              XrPosef const& pose, XrFovf const& fov);
 

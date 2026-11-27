@@ -75,7 +75,7 @@ void UpdateHammerheadCockpit(bool enabled, int opticMode) noexcept;  // game thr
 bool GetVehicleSeatPose(VehicleSeatPose& pose) noexcept;
 bool GetSkycarSeatPose(VehicleSeatPose& pose, SkycarCabin& cabin) noexcept;
 // Eye attachment's three world-space axes (including component scale), sampled on the game thread.
-struct HammerheadBasis { float axes[3][3]; float eyeShiftWorldZ{}; };
+struct HammerheadBasis { float axes[3][3]; float eyeShiftWorldZ{}; std::uintptr_t vehicle{}; float authoredEye[3]{}; };
 void SetHammerheadEyeTrim(float metres) noexcept;
 void SampleHammerheadSeatHeight(float upUU, float unitsPerMetre, unsigned sessions, unsigned recenters) noexcept;
 bool GetHammerheadBasis(HammerheadBasis &basis) noexcept;

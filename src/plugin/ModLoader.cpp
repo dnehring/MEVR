@@ -14,6 +14,8 @@
 
 #if defined(MEVR_WITH_HALCYON_LE2)
 #include "plugin/MotionBlurGuard.hpp"
+#include "plugin/SkycarControls.hpp"
+#include "plugin/FirewalkerDriver.hpp"
 #endif
 #if defined(MEVR_WITH_HALCYON_LE3)
 #include "plugin/HalcyonLe3.hpp"
@@ -676,6 +678,9 @@ HostServices BuildServices() {
 #endif
 #if defined(MEVR_WITH_HALCYON_LE2)
     services.motionBlurProtected = &motion_blur_guard::ProtectsGameplay;  // the menu-return reapply stands down while it protects
+    services.readSkycarSeat = [](vr::skycar_seat::Frame* frame) {
+        return firewalker_driver::Read(frame) || skycar::ReadDriverSeat(frame);
+    };
     services = WithTraversal(services);
     services = WithGalaxyHologram(services);  // the galaxy map over the CIC's projector (game/GalaxyProjectorFlow, the shared host)
     services = WithScopeCapture(services);    // the scope's zoomed render (game/ScopeCapture), as LE1's and LE3's

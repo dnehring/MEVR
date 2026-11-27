@@ -21,6 +21,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <vector>
 
 namespace mevr::host::skycar {
@@ -73,6 +74,7 @@ Model const& Electronics() {
 struct Seat {
     ME2VR::EngineProbe::SkycarCabin cabin;
     engine::TrackingFrame tracking;
+    Vec3 eye;
 };
 
 bool GetSeat(Seat& seat) {
@@ -81,6 +83,7 @@ bool GetSeat(Seat& seat) {
     const auto view = vr::host_view::Latest();
     if (!view.valid || view.unitsPerMeter <= 0.f) return false;
     const auto yaw = static_cast<int>(std::lround(pose.yawDeg * (65536.0 / 360.0)));
+    seat.eye = {pose.x, pose.y, pose.z};
     seat.tracking = engine::FromCameraView({}, {0, yaw, 0}, {view.lookPitch, view.lookYaw, 0},
         {view.offsetForward, view.offsetRight, view.offsetUp}, view.head, view.unitsPerMeter);
     return true;
@@ -105,6 +108,18 @@ Vec3 ToCabin(Seat const& seat, XrVector3f const& point) {
 }
 
 std::atomic<float> gAngle{0.f};
+struct HoldSample {
+    std::uintptr_t taxi{};
+    std::uint64_t at{};
+    unsigned mask{};
+};
+std::mutex gHoldMutex;
+HoldSample gHold;
+
+Vec3 RotateWheel(Vec3 v, Vec3 axis, float angle) {
+    double const c = std::cos(angle), s = std::sin(angle);
+    return v * c + ik::Cross(axis, v) * s + axis * (ik::Dot(axis, v) * (1 - c));
+}
 
 struct Grip {
     bool armed{};
@@ -261,6 +276,8 @@ std::optional<float> Steering(vr::controllers::State const& hands, bool allowed,
     if (!allowed || !hands.active || !GetSeat(seat) || Electronics().vertices.empty()) {
         vehicle = 0;
         grips[0] = grips[1] = {};
+        const std::lock_guard lock(gHoldMutex);
+        gHold = {};
         return {};
     }
     if (vehicle != seat.cabin.vehicle || recenters != lastRecenter || now - previous > 250) {
@@ -278,6 +295,7 @@ std::optional<float> Steering(vr::controllers::State const& hands, bool allowed,
     const vr::controllers::Hand* input[] = {&physicalLeft, &physicalRight};
     float total{};
     int held{};
+    unsigned mask{};
     for (int hand = 0; hand < 2; ++hand) {
         auto& grip = grips[hand];
         const auto& in = *input[hand];
@@ -288,10 +306,7 @@ std::optional<float> Steering(vr::controllers::State const& hands, bool allowed,
         const auto radial = offset - axis * ik::Dot(axis, offset);
         if (!grip.held && grip.armed && in.squeeze >= .6f) {
             grip.armed = false;
-            const auto neutral = V(h.grips[hand]) - pivot;
-            const double c = std::cos(angle), s = std::sin(angle);
-            const auto onWheel = pivot + neutral * c + ik::Cross(axis, neutral) * s +
-                axis * (ik::Dot(axis, neutral) * (1 - c));
+            const auto onWheel = pivot + RotateWheel(V(h.grips[hand]) - pivot, axis, angle);
             if (ik::Length(point - onWheel) <= kGrabRadius) {
                 grip.held = true;
                 grip.from = radial;
@@ -303,13 +318,54 @@ std::optional<float> Steering(vr::controllers::State const& hands, bool allowed,
         const auto delta = std::atan2(ik::Dot(axis, ik::Cross(grip.from, radial)), ik::Dot(grip.from, radial));
         total += grip.angleAtGrab + static_cast<float>(delta);
         ++held;
+        mask |= 1u << hand;
     }
+    const std::lock_guard lock(gHoldMutex);
+    gHold = {vehicle, now, mask};
     if (!held) return {};
     return std::clamp(total / (held * kMaxAngle), -1.f, 1.f);
 }
 
 void ShowSteering(float stick) noexcept {
     gAngle.store(std::clamp(stick, -1.f, 1.f) * kMaxAngle, std::memory_order_relaxed);
+}
+
+bool ReadDriverSeat(vr::skycar_seat::Frame* frame) noexcept {
+    if (frame == nullptr || renderer::OwnMenuOpen() || menus_le2::PadWanted()) return false;
+    Seat seat;
+    if (!GetSeat(seat)) return false;
+    auto const& model = Electronics();
+    if (model.vertices.empty()) return false;
+    *frame = {};
+    frame->taxi = seat.cabin.vehicle;
+    const auto put = [](float (&out)[3], Vec3 v) {
+        out[0] = static_cast<float>(v.x);
+        out[1] = static_cast<float>(v.y);
+        out[2] = static_cast<float>(v.z);
+    };
+    const auto toWorld = [&](Vec3 v) {
+        return V(seat.cabin.axes[0]) * v.x + V(seat.cabin.axes[1]) * v.y + V(seat.cabin.axes[2]) * v.z;
+    };
+    put(frame->eye, seat.eye);
+    std::memcpy(frame->axes, seat.cabin.axes, sizeof frame->axes);
+    frame->tracking = seat.tracking;
+    frame->tracking.headWorld.x += seat.eye.x;
+    frame->tracking.headWorld.y += seat.eye.y;
+    frame->tracking.headWorld.z += seat.eye.z;
+    const auto& h = model.header;
+    const auto pivot = V(h.pivot);
+    const auto axis = V(h.axis);
+    float const angle = gAngle.load(std::memory_order_relaxed);
+    for (int hand = 0; hand < 2; ++hand) {
+        const auto radial = RotateWheel(V(h.grips[hand]) - pivot, axis, angle);
+        auto tangent = ik::Cross(axis, radial);
+        if (tangent.z < 0) tangent = tangent * -1;
+        put(frame->grip[hand], seat.eye + toWorld(pivot + radial) * engine::kUnitsPerMeter);
+        put(frame->tangent[hand], ik::Normalize(toWorld(tangent)));
+    }
+    const std::lock_guard lock(gHoldMutex);
+    if (gHold.taxi == frame->taxi && GetTickCount64() - gHold.at <= 250) frame->held = gHold.mask;
+    return true;
 }
 
 bool Installed() {

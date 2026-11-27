@@ -63,6 +63,10 @@ struct Seat {
     engine::UnrealVector axis[2]{};  // each handle's grip axis now (world, unit): a held fist wraps it
     bool pointing[2]{};              // the hand presses the repair button: its index straight out, the other fingers closed
     engine::UnrealVector eye{};      // the cockpit's eye (where the seated player's head is, before leaning)
+    bool skycar = false;
+    char const* vehicleName = "Mako";
+    double holdWeight[2]{1.0, 1.0};
+    std::optional<engine::TrackingFrame> tracking;
 };
 inline constexpr double kAnkleAboveHeelM = 0.08;
 std::optional<Seat> CurrentSeat();

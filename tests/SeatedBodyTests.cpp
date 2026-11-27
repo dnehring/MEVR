@@ -13,6 +13,7 @@
 #include "core/ik/Rigid.hpp"
 #include "core/ik/SeatedBody.hpp"
 #include "core/ik/TorsoPose.hpp"
+#include "plugin/FirewalkerDriver.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -362,6 +363,77 @@ void TestSeatedOnTheRig() {
     }
 }
 
+// The controller pose that acquires a modeled control must put the rendered
+// hand on the same grip after recentering, leaning or changing world scale.
+void TestFirewalkerGripRegistration() {
+    using namespace mevr;
+    ME2VR::EngineProbe::HammerheadBasis cabin{{{0,.8f,.6f},{-1,0,0},{0,-.6f,.8f}}};
+    cabin.authoredEye[0] = 948;
+    cabin.authoredEye[1] = -231;
+    cabin.authoredEye[2] = 375;
+    vr::host_view::State view;
+    view.head.orientation.w = 1;
+    view.head.position = {.07f, .13f, -.04f};
+    view.offsetRight = 7;
+    view.offsetUp = 13;
+    view.offsetForward = 4;
+    for (float scale : {50.f, 100.f}) {
+        view.unitsPerMeter = scale;
+        for (float trim : {-24.f, 0.f, 24.f}) {
+            cabin.eyeShiftWorldZ = trim;
+            auto const grips = host::firewalker_hotas::GripPositions(cabin, view);
+            auto const driver = host::firewalker_driver::MakeFrame(cabin, view);
+            for (int hand : {0, 1}) {
+                auto const w = engine::ToWorld(driver.tracking, hand == 0 ? grips.leverBase : grips.stickBase);
+                auto const& rendered = driver.grip[hand];
+                CHECK(std::hypot(w.x-rendered[0], w.y-rendered[1], w.z-rendered[2]) < .01);
+                auto const& axis = driver.tangent[hand];
+                CHECK(std::abs(std::hypot(axis[0], axis[1], axis[2]) - 1.0) < .001);
+            }
+            CHECK(driver.eye[2] == cabin.authoredEye[2]);
+        }
+    }
+}
+
+void TestFirewalkerRecordedGrabs() {
+    using namespace mevr;
+    ME2VR::EngineProbe::HammerheadBasis basis{{{1,0,0},{0,1,0},{0,0,1}}};
+    vr::host_view::State view;
+    view.head.orientation.w = 1;
+    view.unitsPerMeter = 100;
+    auto const seat = host::firewalker_hotas::GripPositions(basis, view);
+    for (bool swapped : {false, true}) {
+        host::firewalker_hotas::Grips grips;
+        vr::controllers::State hands;
+        hands.active = true;
+        hands.gunInLeft = swapped;
+        auto& throttle = swapped ? hands.right : hands.left;
+        auto& stick = swapped ? hands.left : hands.right;
+        throttle.grip.orientation.w = stick.grip.orientation.w = 1;
+        throttle.gripValid = stick.gripValid = true;
+        // Poses from the zero-thumbstick in-game driving replay, before the
+        // grip points were refined using the Mako handle centre lines.
+        throttle.grip.position = {-.30738f, -.40217f, -.43571f};
+        stick.grip.position = {.33873f, -.36205f, -.37845f};
+        std::uint64_t time = 0;
+        auto const step = [&] { return grips.Sample(hands, &seat, 0, time += 20, {}); };
+        step();
+        step();
+        throttle.squeeze = stick.squeeze = 1;
+        auto out = step();
+        CHECK(out.leverHeld && out.stickHeld);
+        // The recorded hands hold still for a second after squeezing.
+        for (int i = 0; i < 50; ++i) step();
+        throttle.grip.position.z -= .07f;
+        stick.grip.position.x += .09f;
+        for (int i = 0; i < 20; ++i) out = step();
+        CHECK(out.throttle > .90f && out.steer > .3f);
+        throttle.squeeze = stick.squeeze = 0;
+        out = step();
+        CHECK(!out.leverHeld && !out.stickHeld);
+    }
+}
+
 }  // namespace
 
 int RunSeatedBodyTests() {
@@ -370,5 +442,7 @@ int RunSeatedBodyTests() {
     TestPlaceHips();
     TestSeatedLegShapes();
     TestSeatedOnTheRig();
+    TestFirewalkerGripRegistration();
+    TestFirewalkerRecordedGrabs();
     return gFailures;
 }
