@@ -2,18 +2,19 @@
 # Lane WRIST1's check of the forearm's twist (research/14 "The forearm's twist", the owner's candy-wrapper wrist, 2026-11-26):
 # replayed hands held up in view and rolled palm down -> palm up -> back (tools/make-walk-recording.py's roll@ and rollsweep@
 # parts), traced per tick with `mevr armik trace` (the hand's angle on its forearm, the roll arm IK added, what each twist bone
-# took and what the wrist kept), with snapshots at each held roll, once with the twist off (`mevr armik twist off`: the whole
+# took and what the wrist kept), with snapshots at each held roll (`gun`: the same with the pistol drawn by the holsters,
+# `mevr weapon pistol`, and the right grip held), once with the twist off (`mevr armik twist off`: the whole
 # roll at the wrist, as before) and once on. Then a walk without a roll, for the animation's own twist bones (the authored
 # shares: tools/wrist-audit.py --shares). Every game.
 #
-#   tools\le2-halcyon-run\wrist.ps1 -Holder <you> [-Game LE2|LE3] [-Modes off,on] [-Phases roll,walk] [-Holster]
+#   tools\le2-halcyon-run\wrist.ps1 -Holder <you> [-Game LE2|LE3] [-Modes off,on] [-Phases roll,gun,walk] [-Holster]
 #   ME1: from a tools\fake-headset-session.ps1 run script, `& tools\le2-halcyon-run\wrist.ps1 -Game LE1 -Session $Session`
 param(
     [string]$Holder = '',
     [ValidateSet('LE1', 'LE2', 'LE3')][string]$Game = 'LE2',
     [string]$Session = '',
     [string[]]$Modes = @('off', 'on'),
-    [string[]]$Phases = @('roll', 'walk'),
+    [string[]]$Phases = @('roll', 'gun', 'walk'),
     [ValidatePattern('^[A-Za-z0-9_-]*$')][string]$Tag = 'wrist',
     [switch]$Holster,
     [switch]$NoSnapshots
@@ -116,6 +117,13 @@ foreach ($mode in $Modes) {
     Start-Sleep -Seconds 2
     if ($Phases -contains 'roll') {
         Phase $mode 'roll' $rollPlan @('--hands', 'view', '--pitch', '-10') @{ neutral = 4.5; up = 8.5; down = 12.5 }
+    }
+    if ($Phases -contains 'gun') {
+        Note ("{0} gun: {1}" -f $mode, (Ask 'mevr weapon pistol'))
+        Start-Sleep -Seconds 3
+        Phase $mode 'gun' $rollPlan @('--hands', 'view', '--pitch', '-10', '--grip') @{ neutral = 4.5; up = 8.5; down = 12.5 }
+        Note ("{0} gun: {1}" -f $mode, (Ask 'mevr weapon away'))
+        Start-Sleep -Seconds 2
     }
     if ($Phases -contains 'walk') {
         Phase $mode 'walk' 'stand:2,forward:4,stand:2,back:4,stand:2' @('--hands', 'chest', '--pitch', '-20', '--stick', '0.5') @{}
