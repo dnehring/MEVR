@@ -243,11 +243,11 @@ int RunForearmTwistTests() {
         }
         goal.twist.on = true;
 
-        // Turning past half a circle: continuous with the last tick's angle, never a flip; without it the angle jumps a turn.
+        // Turning past half a circle: continuous with the last tick's angle up to kMaxUnwrapped; without it the angle jumps a turn.
         double previous = std::nan("");
         double lastTurned = 0.0;
         double worstStep = 0.0;
-        for (int degrees = 0; degrees <= 260; degrees += 10) {
+        for (int degrees = 0; degrees <= 200; degrees += 10) {
             std::vector<Transform> sweep = rig.pose;
             goal.rotation = Normalize(ft::AboutAxis(axis, degrees * kDeg) * neutralHand);
             goal.twist.previous = previous;
@@ -262,10 +262,17 @@ int RunForearmTwistTests() {
             CHECK(NearQ(sweep[kWrist].rotation, goal.rotation));
         }
         CHECK(Near(worstStep, 0.9 * 10 * kDeg, 1e-6));
+        // Past half a turn and 29 degrees the angle wraps back instead of winding on (the IK's elbow isn't the player's).
+        std::vector<Transform> past = rig.pose;
+        goal.rotation = Normalize(ft::AboutAxis(axis, 220 * kDeg) * neutralHand);
+        goal.twist.previous = previous;
+        ArmResult const wrapped = PoseArm(past, rig.parents, rig.chain, side, body, goal);
+        CHECK(wrapped.ok && Near(wrapped.twist.hand, -140 * kDeg, 1e-6));
+        goal.rotation = Normalize(ft::AboutAxis(axis, 200 * kDeg) * neutralHand);
         goal.twist.previous = std::nan("");
         std::vector<Transform> fresh = rig.pose;
-        ArmResult const unwound = PoseArm(fresh, rig.parents, rig.chain, side, body, goal);  // 260 degrees from nothing: -100
-        CHECK(unwound.ok && Near(unwound.twist.hand, -100 * kDeg, 1e-6));
+        ArmResult const unwound = PoseArm(fresh, rig.parents, rig.chain, side, body, goal);  // 200 degrees from nothing: -160
+        CHECK(unwound.ok && Near(unwound.twist.hand, -160 * kDeg, 1e-6));
 
         // A straight arm in the solve and the animation: the last tick's neutral, else nothing is turned.
         {

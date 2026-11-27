@@ -27,8 +27,9 @@
 // core/ik/HandFrame) against the forearm's neutral (thumb toward the inside of the elbow's bend, the hammer grip), as a
 // signed angle about the forearm (0 neutral, about +-90 degrees fully turned either way, +-180 the thumb toward the point
 // of the elbow, which no arm reaches). The added roll is the controller's hand's angle less the animated hand's; the
-// controller's is unwrapped against the last tick's, so turning past the half circle stays continuous. Only the twist bones'
-// rotations change: the hand keeps the controller's rotation, the forearm, its place and everything on the hand stay.
+// controller's is unwrapped against the last tick's (up to kMaxUnwrapped), so turning past the half circle stays
+// continuous. Only the twist bones' rotations change: the hand keeps the controller's rotation, the forearm, its place and
+// everything on the hand stay.
 // Engine-agnostic; tested offline (tests/ForearmTwistTests.cpp).
 namespace mevr::ik::forearm_twist {
 
@@ -37,6 +38,11 @@ inline constexpr int kMaxBones = 4;
 inline constexpr double kNearWristShare = 0.9;
 // The largest roll spread (radians): past it the wrist joint takes the rest. Three quarters of a turn: no arm gets there.
 inline constexpr double kMaxSpread = 1.5 * std::numbers::pi;
+// The controller's hand's angle is unwrapped against the last tick's only within this (radians from the neutral: half a turn
+// and about 29 degrees past it, the thumb beyond the point of the elbow); past it the angle wraps back. The IK's elbow is not
+// the player's, so near half a turn the angle can cross back and forth, and unbounded continuity wound a sweep up to 468
+// degrees on ME2 (the first run, 2026-11-26).
+inline constexpr double kMaxUnwrapped = std::numbers::pi + 0.5;
 // A bend whose sine is under this (about 6 degrees) gives no neutral: the arm is too straight to say where the elbow bends.
 inline constexpr double kMinBendSine = 0.1;
 

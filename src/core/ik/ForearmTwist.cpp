@@ -123,6 +123,9 @@ Result Spread(Arm const& animated, Arm const& solved, std::span<Transform> twist
     result.measured = true;
     result.animated = before;
     result.hand = Unwrap(now, input.previous);
+    if (std::abs(result.hand) > kMaxUnwrapped) {
+        result.hand = now;  // past the point of the elbow: wrap back rather than wind on
+    }
     result.added = result.hand - before;
     int const count = std::clamp(static_cast<int>(twist.size()), 0, kMaxBones);
     result.bones = count;

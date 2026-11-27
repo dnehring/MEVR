@@ -114,20 +114,32 @@ if ($Holster) {
 # The roll (the hands at the chest, the controllers' fronts tilted up 45 degrees as a hand holds them, the head 30 degrees down
 # to see the forearms): palms as the grip has them, up 90, down 80, then swept -100..+100 about the forearm's (ahead) axis.
 $rollPlan = 'stand:2,roll@0:4,roll@90:4,roll@-80:4,rollsweep@100@0.25:16'
-foreach ($mode in $Modes) {
+# Each phase with every mode back to back (off then on), the same weapon state for both.
+function Mode([string]$mode) {
     Note (Ask "mevr armik twist $mode")
     Start-Sleep -Seconds 2
-    if ($Phases -contains 'roll') {
+}
+if ($Phases -contains 'roll') {
+    Note ("roll: {0}" -f (Ask 'mevr weapon away'))
+    Start-Sleep -Seconds 3
+    foreach ($mode in $Modes) {
+        Mode $mode
         Phase $mode 'roll' $rollPlan @('--hands', 'chest', '--hand-pitch', '45', '--pitch', '-30') 3
     }
-    if ($Phases -contains 'gun') {
-        Note ("{0} gun: {1}" -f $mode, (Ask 'mevr weapon pistol'))
-        Start-Sleep -Seconds 3
+}
+if ($Phases -contains 'gun') {
+    Note ("gun: {0}" -f (Ask 'mevr weapon pistol'))
+    Start-Sleep -Seconds 3
+    foreach ($mode in $Modes) {
+        Mode $mode
         Phase $mode 'gun' $rollPlan @('--hands', 'chest', '--hand-pitch', '45', '--pitch', '-30', '--grip') 3
-        Note ("{0} gun: {1}" -f $mode, (Ask 'mevr weapon away'))
-        Start-Sleep -Seconds 2
     }
-    if ($Phases -contains 'walk') {
+    Note ("gun: {0}" -f (Ask 'mevr weapon away'))
+    Start-Sleep -Seconds 2
+}
+if ($Phases -contains 'walk') {
+    foreach ($mode in $Modes) {
+        Mode $mode
         Phase $mode 'walk' 'stand:2,forward:4,stand:2,back:4,stand:2' @('--hands', 'chest', '--hand-pitch', '45', '--pitch', '-20', '--stick', '0.5') 0
     }
 }
