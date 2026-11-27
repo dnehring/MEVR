@@ -80,7 +80,7 @@ system button (a Quest 3 over Link is the audience); players are never asked to 
 - **Q1** the sequels' picture defaults: the Quest profile puts 39% of a dark ME2 frame under the LCD's black floor; the
   PS VR2 neutral or brighter; ME2's `DisplayGamma`.
 - **Q7** ME3's roll/evade input (refused on foot today) and the heavy "chamber and strike".
-- **New:** ME3's double-A vault and climb with ME2's step to the slot, on by default (B2).
+- **Answered 2026-11-27** (the owner: "Let's move forward with your recommendations"; docs/trilogy-plan.md "Open owner questions"): ME3's double A on by default as on ME2 once the climb-up, the step and the cue are on ME3 and a run has crossed its 18 places (B2); the hitbox: nothing built for bullets once the A/B confirms the drawn body, ME1's aim at the drawn chest only if its A/B shows it at the pawn (T31); hacking by the sticks and A for the beta, the fingertip as left-stick input after it (B6); the heavy weapon by the game's weapon wheel (LS36).
 - **2026-11-18 night:** share the seven values ME2 kept (`steadyIdle`, the pistol sight, the reticle, the voice device and
   model, the wrist list, the cockpit script).
 - **Q19** backing up with the weapon away; the sequels' eye distance after the AU9 A/B; **Q17 (b)** `windowEyes`.

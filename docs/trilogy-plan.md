@@ -1843,6 +1843,8 @@ about stutter or pacing in a real headset.
 
 Each is asked once. "Today" is what the build does if nobody answers; no default changes without a yes (rule 19).
 
+**Answered 2026-11-27** ("Let's move forward with your recommendations", after lanes BETA4 and BETA5; docs/knowledge/workstreams/sequels-beta.md): **the hitbox** (T31, research/23 section 10.8): build nothing for bullets once the per-game hit-rate A/B (10.8.5) confirms they hit the drawn body; if ME1's enemies turn out to aim at the pawn, answer ME1's aim with the drawn chest as ME2 and ME3 already do (option D); the pawn following real steps (B) and a dodge for swept boxes (A) not built. **ME3's double A on by default as on ME2** (T33, research/81 section 9.5): once a lane has added the climb-up request, ME2's step to the slot (`StepWalk`) and the cue on ME3, and a run has crossed the 18 vault and climb-up places of its first hours. **ME2's and ME3's hacking minigames** (B6): the sticks and A for the beta; after it, the fingertip on the wrist screen as left-stick input (option a). **The heavy weapon**: the game's own weapon wheel (the left trigger held, the left stick, A) for the beta, no body slot. **The next lanes**: ME2's remaining Lazarus blockers (LS65's squad Pull, LS85's First Aid) and its first hours, with the hitbox A/B; ME3's climb-up, step and cue.
+
 **Asked 2026-11-21** (lane TRAV1, T57; research/81 section 3.2, offline): ladders and every whole-body move through one system.
 **D1** how a ladder is climbed: (d) grip a rung or rail (a tick entering reach, a click on the grip), then a dip from black of about
 half a second to the other end, the game's own climb running fast under the black so its triggers and end fire, the player
