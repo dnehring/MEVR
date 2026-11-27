@@ -24,13 +24,14 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <numbers>
 #include <vector>
 
 namespace mevr::host::skycar {
 namespace {
 using Microsoft::WRL::ComPtr;
 using ik::Vec3;
-constexpr float kMaxAngle = 17.f * 3.14159265f / 180.f;
+constexpr float kMaxAngle = std::numbers::pi_v<float> / 2.f;
 constexpr float kGrabRadius = .14f;
 
 struct Header {
@@ -126,8 +127,8 @@ Vec3 RotateWheel(Vec3 v, Vec3 axis, float angle) {
 struct Grip {
     bool armed{};
     bool held{};
-    Vec3 from{};
-    float angleAtGrab{};
+    Vec3 radial{};
+    float angle{};
 };
 
 char const kShader[] = R"(
@@ -351,16 +352,18 @@ std::optional<float> Steering(vr::controllers::State const& hands, bool allowed,
         const auto point = ToCabin(seat, in.grip.position);
         const auto offset = point - pivot;
         const auto radial = offset - axis * ik::Dot(axis, offset);
+        // There is no heading at the hub. Keep the last usable direction until the hand moves back out.
+        const bool haveDirection = ik::Dot(radial, radial) > .0001;
         if (!grip.held && grip.armed && in.squeeze >= .6f) {
             grip.armed = false;
             const auto onWheel = pivot + RotateWheel(V(h.grips[hand]) - pivot, axis, angle);
             const auto distance = ik::Length(point - onWheel);
-            if (distance <= kGrabRadius) {
+            if (haveDirection && distance <= kGrabRadius) {
                 grip.held = true;
-                grip.from = radial;
-                grip.angleAtGrab = angle;
+                grip.radial = radial;
+                grip.angle = angle;
                 log::Info("LE2 Skycar: {} grip engaged", hand == 0 ? "left" : "right");
-            } else {
+            } else if (distance > kGrabRadius) {
                 static bool missed[2]{};
                 if (!missed[hand]) {
                     missed[hand] = true;
@@ -370,8 +373,13 @@ std::optional<float> Steering(vr::controllers::State const& hands, bool allowed,
             }
         }
         if (!grip.held) continue;
-        const auto delta = std::atan2(ik::Dot(axis, ik::Cross(grip.from, radial)), ik::Dot(grip.from, radial));
-        total += grip.angleAtGrab + static_cast<float>(delta);
+        if (haveDirection) {
+            // Integrate successive samples so a sweep from one lock to the other does not wrap at 180 degrees.
+            const auto delta = std::atan2(ik::Dot(axis, ik::Cross(grip.radial, radial)), ik::Dot(grip.radial, radial));
+            grip.angle += static_cast<float>(delta);
+            grip.radial = radial;
+        }
+        total += grip.angle;
         ++held;
         mask |= 1u << hand;
     }
@@ -384,14 +392,14 @@ std::optional<float> Steering(vr::controllers::State const& hands, bool allowed,
 void ShowSteering(float stick) noexcept {
     const float angle = std::clamp(stick, -1.f, 1.f) * kMaxAngle;
     const float previous = gAngle.exchange(angle, std::memory_order_relaxed);
-    if (std::abs(previous) < kMaxAngle * .9f && std::abs(angle) >= kMaxAngle * .9f) {
+    if (std::abs(previous) < kMaxAngle * .999f && std::abs(angle) >= kMaxAngle * .999f) {
         ME2VR::EngineProbe::VehicleSeatPose pose{};
         ME2VR::EngineProbe::SkycarCabin cabin{};
         static bool reported[2]{};
         const int side = angle > 0 ? 1 : 0;
         if (!reported[side] && ME2VR::EngineProbe::GetSkycarSeatPose(pose, cabin)) {
             reported[side] = true;
-            log::Info("LE2 Skycar: steering projection reached {:+.1f} degrees", angle * (180.f / 3.14159265f));
+            log::Info("LE2 Skycar: steering projection reached {:+.1f} degrees", angle * (180.f / std::numbers::pi_v<float>));
         }
     }
 }
@@ -423,11 +431,12 @@ bool ReadDriverSeat(vr::skycar_seat::Frame* frame) noexcept {
     const auto axis = V(h.axis);
     float const angle = gAngle.load(std::memory_order_relaxed);
     for (int hand = 0; hand < 2; ++hand) {
-        const auto radial = RotateWheel(V(h.grips[hand]) - pivot, axis, angle);
+        const auto radial = V(h.grips[hand]) - pivot;
         auto tangent = ik::Cross(axis, radial);
+        // Choose thumb-up at neutral and carry that direction through the whole turn.
         if (tangent.z < 0) tangent = tangent * -1;
-        put(frame->grip[hand], seat.eye + toWorld(pivot + radial) * engine::kUnitsPerMeter);
-        put(frame->tangent[hand], ik::Normalize(toWorld(tangent)));
+        put(frame->grip[hand], seat.eye + toWorld(pivot + RotateWheel(radial, axis, angle)) * engine::kUnitsPerMeter);
+        put(frame->tangent[hand], ik::Normalize(toWorld(RotateWheel(tangent, axis, angle))));
     }
     const std::lock_guard lock(gHoldMutex);
     if (gHold.taxi == frame->taxi && GetTickCount64() - gHold.at <= 250) frame->held = gHold.mask;

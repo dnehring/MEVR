@@ -1125,7 +1125,7 @@ void DriveSeated(cockpit_probe::Seat const& seat, bool poseHands = true) {
                     ik::Quat const drawn = ik::Normalize(hand.rotation * trim);
                     const ik::Vec3 thumb{a.x, a.y, a.z};
                     if (seat.wheelForward) {
-                        // A side grip is held thumb-up from behind the wheel, even when a controller rolls over during a grab.
+                        // Use the grip's thumb direction as the wheel turns, even when a controller rolls over during a grab.
                         auto const& f = *seat.wheelForward;
                         const ik::Vec3 forward{f.x, f.y, f.z};
                         const auto fingers = ik::Normalize(forward - thumb * ik::Dot(forward, thumb));
