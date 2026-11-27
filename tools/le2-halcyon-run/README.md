@@ -18,6 +18,8 @@ tools\le2-halcyon-run\prep.ps1 -Holder <session name> [-Tag what] [-Diagnostics]
 tools\le2-halcyon-run\launch.ps1 -Holder <session name> [-Kill]                                           # each run: Steam's -game 2, waits for the XR session
 tools\le2-halcyon-run\load.ps1 -Holder <session name> [-Save <career>\<file>.pcsav]   # default LE2: Freedom's Progress
 # ... the run: logs in ME2\Binaries\Win64\Logs\LE2MEVR.log and %LOCALAPPDATA%\MELE2VR\MELE2VR_Log.txt
+#     (each launch's own copies, with the crash reports, in <session>\logs\launch-<request UTC>\: launch.ps1 keeps the one
+#     before each start, restore.ps1 the last; the game truncates its logs at every start)
 tools\le2-halcyon-run\launch.ps1 -Holder <session name> -Kill                                             # the next run: closes ME2 and starts it again
 tools\le2-halcyon-run\launch.ps1 -Holder <session name> -Stop                                             # only closes ME2 (to rebuild, then prep.ps1 again to redeploy)
 tools\le2-halcyon-run\restore.ps1 -Holder <session name>                          # once at the end of the task

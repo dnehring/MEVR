@@ -25,6 +25,29 @@ $base = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\build-runner-test
 $root = Join-Path $base ([Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $root | Out-Null
 try {
+    Case 'each launch keeps its own logs, only those written since its request' {
+        $session = Join-Path $root 'launch-logs-session'
+        $logs = Join-Path $root 'launch-logs-game'
+        New-Item -ItemType Directory -Force $session, (Join-Path $logs 'Logs'), (Join-Path $logs 'MELE2VR') | Out-Null
+        $open = [pscustomobject]@{ session = $session }
+        Check (@(Save-RunLaunchLogs $open @((Join-Path $logs 'Logs\LE2MEVR.log'))).Count -eq 0)   # no launch yet
+        $request = [DateTime]::UtcNow.AddMinutes(-5)
+        $open | Add-Member -NotePropertyName launchRequestedUtc -NotePropertyValue $request.ToString('o')
+        $fresh = Join-Path $logs 'Logs\LE2MEVR.log'; [IO.File]::WriteAllText($fresh, 'this launch')
+        $renderer = Join-Path $logs 'MELE2VR\MELE2VR_Log.txt'; [IO.File]::WriteAllText($renderer, 'renderer')
+        $stale = Join-Path $logs 'Logs\old.log'; [IO.File]::WriteAllText($stale, 'before the launch')
+        (Get-Item -LiteralPath $stale).LastWriteTimeUtc = $request.AddMinutes(-1)
+        $kept = @(Save-RunLaunchLogs $open @($fresh, $renderer, $stale, (Join-Path $logs 'missing.log'), ''))
+        $folder = Join-Path $session ('logs\launch-' + $request.ToString('yyyyMMdd-HHmmss', [Globalization.CultureInfo]::InvariantCulture))
+        Check ($kept.Count -eq 2)
+        Check ([IO.File]::ReadAllText((Join-Path $folder 'Logs-LE2MEVR.log')) -eq 'this launch')
+        Check ([IO.File]::ReadAllText((Join-Path $folder 'MELE2VR-MELE2VR_Log.txt')) -eq 'renderer')
+        Check (-not (Test-Path -LiteralPath (Join-Path $folder 'Logs-old.log')))
+        [IO.File]::WriteAllText($fresh, 'this launch, later')    # again (a retried launch): the same copy, overwritten
+        Check (@(Save-RunLaunchLogs $open @($fresh)).Count -eq 1)
+        Check ([IO.File]::ReadAllText((Join-Path $folder 'Logs-LE2MEVR.log')) -eq 'this launch, later')
+        Check (@(Get-RunCrashFiles).Count -eq 6)
+    }
     Case 'live host log permits shared reader without closing writer' {
         $logPath = Join-Path $root 'live-host.log'
         $writer = [IO.File]::Open($logPath, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::Read)

@@ -356,7 +356,8 @@ switching frameworks.
   `LE1MEVR_mod.dll`, which the host reloads within about a second of each rebuild (the
   `.modpath` file points at `build/Release`). So during a play session, just rebuild
   `MEVR-LE1-mod`; the user stays in game. Changes to `src/plugin/` (the host) need the game
-  closed and a redeploy. Release builds use `-DMEVR_HOT_RELOAD=OFF` (one ASI; e.g. `build-mono/`).
+  closed and a redeploy. Each generation is kept with its PDB in `%LOCALAPPDATA%\MEVR\shadow\<GAME>MEVR_mod.<launch>.g<N>\`
+  (the newest 3 per game and any a crash report names; the skill `crash-triage` resolves them). Release builds use `-DMEVR_HOT_RELOAD=OFF` (one ASI; e.g. `build-mono/`).
 - Script-level hooks must wait for the script packages to load (they aren't there at attach).
   `Mod.cpp` retries every second before installing the ProcessEvent hook (LE1: `ue3::runtime::Init`, then
   `Engine.Camera.UpdateCamera` through our reflection layer, research/34 stage 3; LE2 the same since 2026-11-14, M1:

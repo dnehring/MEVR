@@ -1476,8 +1476,13 @@ These unblock the most: almost every other entry gets smaller once they land.
   development runs ([docs/le2-skycar-research.md](le2-skycar-research.md) "Two crashes of 2026-11-26"): 20:22 the game's own
   load of locally rebuilt chase packages (the lip-sync experiment, since restored); 21:05 `UWorld::SpawnActor` writing into a
   level with no actor array, on a Spawn the mod called from its tick (the module unresolved: that hot-reload generation's PDB
-  was rebuilt over). **Left:** the run that names the caller (`mevr calltrace 600 spawn` on the same steps), and keeping a
-  hot-reload generation's PDB beside its copy (`plugin/ModLoader`, every host: the owner's call).
+  was rebuilt over). **Left:** the run that names the caller (`mevr calltrace 600 spawn` on the same steps).
+- **Done (lane BETA4, 2026-11-27; development hosts only, every game):** a hot-reload generation keeps its PDB:
+  `plugin/ModLoader` copies each into `%LOCALAPPDATA%\MEVR\shadow\<GAME>MEVR_mod.<launch>.g<N>\` (the image under the name a
+  crash report's module column shows, the PDB under the name the image's CodeView record gives, `generation.txt`), keeps the
+  newest 3 per game and every one a crash report names (`core/ShadowGenerations.hpp`, `tests/ModReloadTests.cpp`), and
+  `tools/le2-halcyon-run` keeps each launch's logs and crash reports in `<session>\logs\launch-<request>\`
+  (`Save-RunLaunchLogs`, test-session.ps1). The players' monolithic build has no hot reload: its code is unchanged.
 
 #### T54 Scene actions: the player performs Shepard's scripted hand action
 - **State:** LE1 n/a (no scene; adapter wired, never acts) · LE2 in progress (Kasumi's bar: taken, drunk, put down, the end at once;

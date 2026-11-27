@@ -24,6 +24,8 @@ Copy-Item "$G\$($names.folder)\Binaries\Win64\Logs\${Game}MEVR.log" "$S\logs\" -
 if (-not $DesktopDump) { Copy-Item -LiteralPath (Get-RunRendererLog $Game) -Destination "$S\logs\" -ErrorAction SilentlyContinue }
 if ($RendererPreview) { Copy-Item -LiteralPath (Join-Path $G 'ME3\Binaries\Win64\ME3PassiveDxgiProbe.log') -Destination "$S\logs\fallback-ME3PassiveDxgiProbe.log" -ErrorAction SilentlyContinue }
 Copy-Item "$env:LOCALAPPDATA\MEVR\crash-breadcrumbs.txt" "$S\logs\" -ErrorAction SilentlyContinue
+# The stretch's last launch's logs and crash reports in its own folder too (each earlier launch's: launch.ps1, lane BETA4).
+$null = Save-RunLaunchLogs $open (@(Get-RunModLogs "$G\$($names.folder)\Binaries\Win64" $Game) + @(Get-RunRendererLog $Game) + @(Get-RunCrashFiles))
 if ($EngineProbe -and $open.launchRequestedUtc) {
     $reportPath = Join-Path $env:LOCALAPPDATA 'MEVR\reflect-check.json'
     if ((Test-Path -LiteralPath $reportPath) -and

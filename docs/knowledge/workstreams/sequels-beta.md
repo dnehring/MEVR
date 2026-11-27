@@ -166,6 +166,8 @@ At most two lanes at a time, one game run at a time (`tools/le2-halcyon-run/run-
   climb-up tutorial; ladders (7), gap jumps (6) and drops (7) already have a route, the Citadel has nothing. ME3's double A is
   opt-in and never asks for a climb-up. Recommended, for the owner's yes: on by default as ME2's once a lane adds the climb, the
   step and the cue on ME3 (research/81 section 9.5), then B3's run-through of the 18 places.
+- **B9's lesson (T53):** a hot-reload generation keeps its PDB and the sequel runner each launch's logs, so the next crash in a
+  development run resolves (docs/le2-skycar-research.md "Two crashes of 2026-11-26"; the skill `crash-triage`).
 
 # Citations
 

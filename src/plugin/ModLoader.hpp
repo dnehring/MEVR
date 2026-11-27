@@ -9,7 +9,8 @@ namespace mevr::host {
 
 // Monolithic build: calls the linked-in mod directly.
 // Hot-reload build: loads <GAME>MEVR_mod.dll through a shadow copy and reloads it whenever
-// the file changes. The DLL's path comes from <ASI dir>/<GAME>MEVR.modpath if present
+// the file changes. Each copy (a generation) has its own folder with its PDB, kept after it unloads
+// (core/ShadowGenerations.hpp: the newest few per game and any a crash report names). The DLL's path comes from <ASI dir>/<GAME>MEVR.modpath if present
 // (tools/deploy-asi.ps1 points it at build output), else <ASI dir>/<GAME>MEVR_mod.dll.
 //
 // Unloading a mod generation frees its DLL only if nothing can still run its code: if a hook

@@ -88,6 +88,8 @@ if ($RendererPreview) {
 $modLogs = if (-not $DesktopDump -and -not $RendererPreview) { @(Get-RunModLogs $bin $Game) } else { @() }
 $oldLogs = @{}
 foreach ($path in @($logs + $modLogs)) { $oldLogs[$path] = if (Test-Path -LiteralPath $path) { Read-RunLog $path } else { '' } }
+# The launch before this one in the stretch: its logs and crash reports, before this start truncates them (lane BETA4).
+$null = Save-RunLaunchLogs $open (@(Get-RunModLogs $bin $Game) + @(Get-RunRendererLog $Game) + @(Get-RunCrashFiles))
 $started = [DateTime]::UtcNow
 $open | Add-Member -NotePropertyName launchRequestedUtc -NotePropertyValue $started.ToString('o') -Force
 $open | Add-Member -NotePropertyName gameProcess -NotePropertyValue $null -Force
