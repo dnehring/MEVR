@@ -567,13 +567,15 @@ std::string EyesText(vc::Eyes const& eyes, CrouchRead const& read, vc::Vec3 cons
         return read.floor ? std::format("{:.2f} m over the floor", (z - *read.floor) / upm) : std::string("(the floor unread)");
     };
     if (eyes.source == vc::EyeSource::Crouched) {
-        bool const coverPose = engine::adapter::kCrouchedHeadOutOfCoverUnits > 0.0 && !read.fromHead && read.crouchedEye &&
-            *read.crouchedEye == engine::adapter::kCrouchedHeadOutOfCoverUnits;
+        if constexpr (engine::adapter::kCrouchedHeadOutOfCoverUnits > 0.0) {
+            if (!read.fromHead && read.crouchedEye && *read.crouchedEye == engine::adapter::kCrouchedHeadOutOfCoverUnits) {
+                return std::format("judged from Shepard's crouched head {} (his head in the game's own low cover: his head bone "
+                                   "stands, this game crouches only in cover; the real eyes {:.2f} m higher)",
+                    over(eyes.at.z), eyes.loweredUnits / upm);
+            }
+        }
         return std::format("judged from Shepard's crouched head {} ({}; the real eyes {:.2f} m higher)", over(eyes.at.z),
-            read.fromHead ? "his head bone"
-            : coverPose   ? "his head in the game's own low cover: his head bone stands, this game crouches only in cover"
-                          : "the game's crouched eye height, his head bone unread",
-            eyes.loweredUnits / upm);
+            read.fromHead ? "his head bone" : "the game's crouched eye height, his head bone unread", eyes.loweredUnits / upm);
     }
     std::string text = "judged from the real eyes " + over(real.z);
     if (read.crouched) {
