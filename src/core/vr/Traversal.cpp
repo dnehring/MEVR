@@ -818,6 +818,13 @@ Segment RailAt(Route const& route, int side) {
     return {a, b, true, side};
 }
 
+Segment RailAbove(Route const& route, int side, double above) {
+    Vec3 const half = RightOf(route) * (0.5 * route.width * (side == 0 ? -1.0 : 1.0));
+    Vec3 const a = route.FaceCentre(route.topFloor) + half;
+    Vec3 const b = route.FaceCentre(route.topFloor + (std::max)(above, 0.0)) + half;
+    return {a, b, true, side};
+}
+
 std::vector<Segment> Segments(Route const& route, Vec3 point, double within) {
     std::vector<Segment> out;
     auto add = [&](Segment const& seg) {
@@ -859,13 +866,25 @@ GrabZone InGrabZone(Route const& route, Vec3 palm, Vec3 pawn, ClimbSettings cons
         return z;
     }
     double const low = route.fromTop ? route.topFloor - s.topReachM * upm : route.bottomFloor + s.reachLowM * upm;
-    double const high = route.fromTop ? route.topFloor + 0.3 * upm : route.bottomFloor + s.reachHighM * upm;
+    double const high = route.fromTop ? route.topFloor + ((std::max)(s.railAboveM, 0.0) + 0.1) * upm
+                                      : route.bottomFloor + s.reachHighM * upm;
     if (palm.z < low || palm.z > high) {
-        z.why = route.fromTop ? "reach down to the ladder's head" : "out of the ladder's reach (too high or too low)";
+        z.why = route.fromTop ? "reach to the ladder's head or its rails above the landing" : "out of the ladder's reach (too high or too low)";
         return z;
     }
     z.inReach = true;
     z.nearest = NearestSegment(route, palm);
+    if (route.fromTop && s.railAboveM > 0.0) {
+        // From the landing the rails above it count too (the owner's "Both", 2026-11-27).
+        for (int side = 0; side < 2; ++side) {
+            Segment const seg = RailAbove(route, side, s.railAboveM * upm);
+            Vec3 const c = ClosestOn(palm, seg.a, seg.b);
+            double const d = Length(c - palm);
+            if (!z.nearest.found || d < z.nearest.distance) {
+                z.nearest = {true, seg, c, d};
+            }
+        }
+    }
     z.onRung = z.nearest.found && z.nearest.distance <= s.grabM * upm;
     if (!z.onRung) {
         z.why = "not on a rung or rail";

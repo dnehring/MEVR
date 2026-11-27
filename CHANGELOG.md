@@ -7,6 +7,14 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Climb ME3's ladders by grabbing them (Mass Effect 3).** Reach out and close your hand on a rung or a rail: a short dip to
+  black takes you to the other end, the game's own climb running fast underneath, so its doors and triggers still fire. From the
+  top, grab the ladder's head or its rails just above the landing. Walking into a ladder no longer climbs it by accident in VR.
+  `[Traversal] climb = ride` lets you watch the game's climb at its own pace instead, `use` keeps the game's own start, and
+  `paced` (experimental) climbs at the speed you pull yourself up.
+- **Mass Effect 1's climbs and drops keep your view steady.** Climbing onto a ledge or dropping off one with A (Feros, the
+  uncharted worlds, the finale) now holds your floor and body through the move, and a small "Climb up" or "Drop down" label
+  shows where A will do it.
 - **Shepard is your size straight away after a load or a cutscene (all three games).** Coming back to first person, the body used
   to start at the game's size and grow to yours over about a second, with your eyes above his collar meanwhile; now it's your
   size from the first frame.

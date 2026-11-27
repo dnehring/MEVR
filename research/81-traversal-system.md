@@ -463,3 +463,146 @@ Restored with `verification: 0 differences`, and the lock was released.
 So section 4 step 1 still needs an ME3 save at a ladder: the prologue on Earth (`BioD_ProEar_200`) or Mars' exterior walk. A new
 game reaches the prologue's ladders within its first minutes. Until then, every ME3 ladder fact in section 1 comes from the
 packages and the script, not from play.
+
+## 8. The build (lane TRV3, 2026-11-26): the one climb driver, ME3's ladders, ME1's mount and fall
+
+The owner's decisions D1-D11 ("All recommendations", 2026-11-21) built on lane TRV2's core (its WIP commit `bf40e0ea`, brought
+onto main as `a9c0f503` with one conflict resolved: `core/ik/HandContact`'s `Part` keeps main's `Gun` and `Wall` and adds `Rung`,
+`Rail`, `Ledge`; TRV2's `Traced` is main's `Wall`). Every piece below is behind `[Traversal]` keys with the decided defaults.
+
+### 8.1 Where each piece lives
+
+| Piece | File | What it does |
+|---|---|---|
+| The rules (unit-tested) | `core/vr/Traversal` (TRV2's): `Kind` MountUp, DropDown, GapJump; `Climb` dip/paced/ride/use; `ClimbSettings`; `Route`, `LadderRoute`, `RungAt`, `RailAt`, `Segments`, `NearestSegment`, `InGrabZone`; `ClimbHands`; `ClimbPace`; `ClimbPhase`/`Advance`; `Dip` | the ladder's geometry from its two nodes, the hands' grab (hysteresis 0.6/0.35), the pull, the pace controller, the dip's opacity with its cap |
+| Hand contact's world colliders (unit-tested) | `core/ik/HandContact`: `IsWorld`, `WorldCapsule` (rung 2 cm, rail 2.5 cm, ledge 4 cm), `Pin`/`PinnedWrist` | a rung is a capsule the same `PushOut` slides the drawn hand along |
+| **The one climb driver** | `game/TraversalClimb.cpp/.hpp` (new) | over a per-game `climb::Adapter`: discovery, the route (floors and the face by `game/WorldTrace`), the hands from the controllers in the world (`engine::ToWorld(view_anchor::Current(), grip)`), the tick/click/refusal haptics, the game's start, the state machine Idle, Requested, Running, Settling, the pace (`setPace`), the dip as the traversal cue's `blink` (every host draws it: no host change), the "Use ladder" cue on the ladder's face, the rungs and rails for hand contact (`WorldSegments`), the console |
+| The shared world trace | `game/WorldTrace` (TRV2's) | `Along`, `FloorZ`; a trace that starts inside a mesh is no hit |
+| ME3's adapter | `game/Le3Traversal.cpp` ("The ladder adapter") | `nearest`/`all` from `BioWorldInfo.Ladders` (falls back to `FindLadderNode`), `guard` (the staged requests' guard without its "every control released" rule: a grip on a rung is a closing grip), `commit` (`CanUseLadder`, then `TryUseLadder(node)` with the lifecycle's request, so the node's `SeqEvent_Used` and `OnUse` run), `observe` (the lifecycle's phase and kind, `SFXCustomAction_ProceduralMoveBase.MoveStage`), `setPace`/`restorePace` (`Engine.Actor.CustomTimeDilation` on the pawn, journalled `Traversal.LE3.climbPace`, the game's own value put back at the end, in `Shutdown`, and only on the same pawn: `ue3::Kept`), the walk-in and sprint-in refusals; custom actions 28 and 29 are `Kind::GapJump` (D11 (a)) |
+| ME1's adapter | `game/Le1Traversal.inc` (new; included by `game/Traversal.cpp` on LE1) | `BioPawn.m_oBehavior.m_oCurrentModalActive` IsA `BioActiveMount`/`BioActiveFall`: `traversal::Moving()`/`FloorMoving()` (the floor lock's hold, the base body, the features that wait out a move), each move logged with its time, rise and run; the cue "Climb up" at `Engine.Pawn.m_vBioMountLocation` while `m_bNearMountLocation`, "Drop down" ahead while `m_bBioFarFallAvailable`. Nothing is asked of the game: A's tap stays the game's |
+| Hand contact | `game/HandContact.cpp` | the driver's rungs and rails as capsules beside the people, only where there are ladders (`engine::adapter::kLadders`, ME3) |
+| Comfort | `game/Traversal.cpp` `Stepping()` | on ME3 a ridden or paced climb counts as walking for the vignette (D6 (a)); the dip shows nothing |
+| Rows | `engine/ReflectCheck` `CheckTraversalSystem` | ME3's `BioWorldInfo.Ladders`, `MoveStage`, `bDisabled`, `LadderDest`, `CustomTimeDilation`, `TickJumpDown`, `AutoUseFromStorm`, `TryUseLadder`, `CanUseLadder`; ME1's modal active, the three Pawn fields, the two active classes |
+| The check | `tools/le2-halcyon-run/ladder.ps1` | section 8.5 |
+
+### 8.2 The settings
+
+`[Traversal]` in `%LOCALAPPDATA%\MEVR\settings.ini` (the console overrides `climb` for the session): `climb = dip` (D1 (d);
+`paced`, `ride`, `use` the other three; `use` is the old behaviour), `dipPace` 6, `dipMaxS` 2.5, `climbFadeS` 0.15, `climbReachM`
+1.0, `grabM` 0.08, `rungSpacingM` 0.30 [verify the meshes], `firstRungM` 0.25, `ladderWidthM` 0.45, `ladderFaceM` 0.45 (when the
+face trace finds nothing), `railAboveM` 1.0 (section 8.7), `maxPace` 1.5, `holdPace` 0.02, `hangS` 8, `climbLetGo = hang` (D4 (a)), `climbWalkIn` 0 (the game's
+walk-in refused, D2 (a); 1 keeps it). The cue is the vault's `[Traversal] cue`. Nothing is appended to the file: the code's
+defaults are the decisions.
+
+### 8.3 What happens, tick by tick (ME3, `climb = dip`)
+
+1. Idle, VR on foot, no menu or authored scene, a climb setting other than `use`: the nearest ladder node within 1.6 m (flat) at
+   the pawn's level (`|node.z - pawn.z|` under 160 units) from `BioWorldInfo.Ladders`. A new ladder logs `traversal climb: a
+   ladder near: <node> (ladder up|ladder down), N m tall (R rungs every 0.30 m), the face F m from the bottom node
+   (traced|assumed) ...`.
+2. Its rungs and rails within 2.5 m go to hand contact; the "Use ladder" cue stands on the face (1.5 m over the bottom floor
+   from below, 0.2 m over the landing from the top) while the pawn is within 1.5 m of the approach node.
+3. A palm (the grip pose) within `grabM` of a rung or rail inside the grab zone (from below 0.3-2.2 m over the floor; from the
+   top the face's top metre) ticks (0.015 s at 0.3). The grip closing there clicks (0.03 s at 0.8) and asks the game:
+   `CanUseLadder`, then `TryUseLadder`. A refusal buzzes twice and logs why.
+4. The game's ladder action starts (46 up, 47 down, 30 the short jump down: the game picks; `traversal climb: the game's ladder
+   up began X s after the grip (dip)`). The dip starts (0.15 s to black) and the pawn's time dilation goes to `dipPace`.
+5. The action ends (its end notify or an interruption): the dilation goes back; Settling until the pawn walks again (no action,
+   walking physics, movement not ignored), at most 1.5 s; then the dip fades back (an interruption fades back at once). The
+   summary: `traversal climb: <node> ladder up (dip): H m climbed in T s, walking again (its end), pace 6.0, black B s`.
+6. While a climb setting other than `use` holds in VR on foot, the game's walk-in (`BioPlayerController.TickJumpDown`, skipped
+   whole: it does nothing else) and its sprint-in (`AutoUseFromStorm` answered false only with a ladder near, so its jump-point
+   branch, the sprint's gap jump, still runs) stand down: walking into a ladder never climbs it.
+
+`paced` (D1 (a)) adds `ClimbPace` in the loop stage (2): the held hand's controller going down is the pull (up a ladder; going
+up is the pull down one), the dilation keeps the climbed height on the pulled height (at most `maxPace`, `holdPace` while
+nothing pulls), and after `hangS` with no hand the climb rides on at 1 (never a fall unasked). **Not wired yet:** the pin (the
+held hand's drawn palm kept on its rung by `PinnedWrist` in `engine/BonePose`): with an exact pace the room-fixed controller
+rising with the body stays on the rung by itself; the pin only takes out the lag. `ride` is a grip, then the game's climb at its
+own speed.
+
+### 8.4 ME1 unchanged where it should be (compiled code)
+
+The ME1 mod's objects of the final build compared section by section against the build before this lane's code (main plus
+TRV2's core; code and data sections, debug sections and the COFF timestamp left out; the lane's `objcode.py`, in its
+scratchpad). What differs: `game/Traversal.cpp` (the observer, the intended change), `engine/ReflectCheck` (the new ME1 rows),
+`core/vr/Traversal.cpp` (`RailAbove` and `InGrabZone`'s rails above the landing: shared rules ME1 never calls), the new
+`TraversalClimb.obj`, and `Mod.obj` by its build date strings only. `HandContact`, `Le3Traversal`, `Comfort`, `ViewLevel`,
+`Player`, `BodyBase` and every other user of the changed headers are identical in code (`if constexpr (kLadders)` and the
+LE3-only status keep them so). ME1's behaviour changes only by the observer (D10 (a)): during a mount or a fall `Moving()` is
+true.
+
+### 8.5 The check
+
+`tools\le2-halcyon-run\ladder.ps1 -Holder <you> [-Ladder <n>] [-Modes ride,dip] [-Grip console|hand] [-WalkIn]`, with an ME3
+renderer-preview stretch on Firebase Dagger (`me3-combat.ps1`, after Save 31): it lists the ladders (`mevr traversal climb
+ladders`), puts Shepard 0.45 m before the foot of the lowest one over 1.5 m (`mevr setloc`), faces him to it (`Steer-Face`), then
+per mode grips it (`mevr traversal climb grab`, or a replayed right controller on the nearest rung from `mevr traversal climb
+reach` with its grip closing: `rat@X@Y@Z+grip`), polls `mevr traversal status` every 0.25 s into `status-*.jsonl`, traces the
+camera (`mevr camera trace`), snapshots while black and after. Modes alternate up and down (it turns him back over the ladder for
+the climb down). Console: `mevr traversal climb [status | dip | paced | ride | use | ini | grab [left|right] | route [withinM] |
+reach | ladders]`.
+
+### 8.6 In the game (fake headset, 2026-11-26)
+
+Session `%LOCALAPPDATA%\MEVR\sessions\20261126-223750-391-LE3-ladders` (restore: `verification: 0 differences`, the lock released):
+`prep.ps1 -Game LE3 -RendererPreview`, Save 31, `me3-combat.ps1` (Firebase Dagger's single-player copy, Cerberus firing, god on),
+then `ladder.ps1`. The run's mod log is the session's `logs\LE3MEVR.log`.
+
+- **The adapter resolves everything** (`traversal climb: LE3 adapter: ladders from BioWorldInfo.Ladders, move stage read, pace on,
+  walk-in rule on, sprint-in rule on`). `BioWorldInfo.Ladders` lists the map's 4 nodes (two 3 m and 3.5 m ladders of
+  `BioD_MPDish`, streamed into `BioP_SPDish`). The route of `SFXNav_LadderNode_4`: 3.01 m, 10 rungs, **the face traced 0.58 m from
+  the bottom node** (the 0.45 m default was 13 cm short), the floors -349/-49 (the nodes stand 89 units over their floors: the
+  fallback's 90 was right).
+- **The pace seam works (research/81 section 4 step 2, the design's main [verify]).** The same ladder up, the game's own
+  `SFXCustomAction_PlayerLadderClimbUp`: `ride` (dilation 1) **3.09 s**; `dip` (dilation 6) **0.53 s** and 0.55 s (5.8x). Down, the
+  game picked its short `SFXCustomAction_JumpDown` (30: the drop is under `MaxJumpHeight`): `ride` 2.38 s, `dip` 0.36 s and 0.56 s.
+  Every climb ended by the game's own end (`walking again (its end)`), the pawn on the other floor, no interruption, the
+  dilation put back. At a normal frame rate **the black lasted 0.45 s up and 0.47 s down** (the fades 0.15 s each way on top);
+  in a moment the fake headset ran at 8 fps the same climb took 1.61 s of black (13 frames): the dilation scales game time, so
+  the black follows the frame rate. The cap (2.5 s) was never reached.
+- **The whole hand path**: a replayed right controller put on rung 4 (1.45 m over the floor, `mevr traversal climb reach`'s
+  point), its grip closing there: `entered` 1 (the tick), `grabs` 1 (the click), the game's climb up 0.55 s later at the top. From
+  the landing the hand on the ladder's head (rung 9, at floor level, 1.82 m under the eyes) took the jump down: reachable only
+  crouched or kneeling, so **the owner chose "Both" (2026-11-27): the rails also count 1.0 m above the landing** (`railAboveM`,
+  `vr::traversal::RailAbove`; a grab only, never a collider). Section 8.7 has its run.
+- **Refusals**, both by the game and both answered with the two buzzes: once `CanUseLadder` said no, and once `TryUseLadder`
+  was accepted but `OnUse` started nothing, with a hostile trooper 0.3 m from Shepard at the ladder's foot (`OnUse` refuses
+  anyone within 1.25 collision radii); the driver gave up after 0.6 s (`the game didn't start the climb ...`), the lifecycle's
+  request cancelled.
+- **The floor lock and the base body through the climb:** `floor lock: a traversal move began: the pawn's floor held 143.0 units
+  below the game's camera`, released as the move ended; `body base: a traversal move: the base body through it, the legs tucked`.
+- **Hand contact** took the ladder near as 12 capsules (10 rungs, 2 rails) beside a person's 18 (`mevr contact`: `30 capsules (12
+  of a ladder's rungs and rails)`).
+- **The walk-in rule**: `TickJumpDown` skipped every tick in VR on foot (about 90 a second at the game's rate) while the climb
+  setting is not `use`. With `use` (the rule off) a scripted walk into the ladder's face did not start the game's climb either
+  (the stick's short pushes from `Walk-To`): whether ME3's own walk-in climbs in VR stays [verify]; with the rule on it can't.
+- Not seen: `paced` (the console's grab gave no pull; its one try met the trooper's refusal), the sprint-in refusal (no sprint
+  run), the gap jump (no jump node on this map).
+- Console requests stop while `slomo` is below 1 (the mod's console tick): a dip can't be slowed down for a snapshot that way.
+  The snapshot 0.12 s after a grab shows the eyes going dark over the landing.
+
+### 8.7 From the landing: the head and the rails above it (the owner's "Both", 2026-11-27)
+
+From the top the ladder's head is at floor level (Firebase Dagger's rung 9: 0.05 m under the landing, 1.82 m under a standing
+player's eyes) and this prefab has no rails above the landing. The owner chose both: the head (the face's top metre, as designed)
+and the two rails continued `railAboveM` (1.0 m) above the landing (`vr::traversal::RailAbove`, only in `InGrabZone` from the
+top; never in `Segments`, so hand contact never meets an invisible bar; `tests/TraversalTests.cpp` `TestClimbFromTop`).
+`mevr traversal climb reach` prints the rails' points 0.8 m over the landing. Session
+`%LOCALAPPDATA%\MEVR\sessions\20261127-062217-825-LE3-ladders2` (restore: 0 differences): `ladder.ps1 -Grip hand -Modes dip,dip`;
+up by a hand on rung 4 (`ladder up (dip): 3.50 m climbed in 0.62 s ... black 0.53 s`), down by a hand on the right rail 0.80 m
+over the landing, 0.97 m under the eyes (`jump down (dip): 3.02 m climbed in 0.58 s ... black 0.47 s`); `entered` 2, `grabs` 2,
+`refusedGrabs` 0.
+
+### 8.8 What is left (for the next lane)
+
+1. `paced`: wire the pin (`hand_contact::Pin` per hand in `engine/BonePose` `Contact`, `PinnedWrist` before the push-out, the
+   driver's held point in component space) and replay a pull (`make-walk-recording.py`'s `rat@` part moved down over a segment:
+   a new plan part or a recording of its own); judge the pawn's height per tick against the pull.
+2. ME2's vault onto `climb::Adapter` (section 3.5), `vault.ps1 -Runs 3` before and after, then a ledge collider and the brace (D8).
+3. ME1's mount in a game: a level with mount volumes on foot (Feros `BIOA_FRE34`, the uncharted worlds' bases, the finale's
+   `BIOA_END80_*`), the pawn put at a volume (`le1-mfv` places from the census, section 1.3), A by a replay (`--plan stand:2,a:0.15,
+   stand:6`), then `traversal LE1:` lines, `floor lock: a traversal move began`, a snapshot. The players' build is installed
+   in the game folder (another session's): back the ASI folder up and put it back after a fake-headset session.
+4. ME3's gap jump on a map with `SFXNav_JumpNode`s (the census: 319 nodes in 51 packages); the sprint-in refusal.
+5. The rungs' spacing and the face against more ladder meshes (the prefabs `PREFAB_Ladders_2M`..`8M`; the census' places).

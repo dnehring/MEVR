@@ -654,7 +654,7 @@ bool OnTickJumpDown(ue3::Object* context, ue3::Function*, ue3::Function*) {
     if (context != gContext.pc || !traversal::climb::NativeStartRule()) return false;
     ++gWalkInsRefused;
     std::uint64_t const now = GetTickCount64();
-    if (traversal::climb::RefuseNativeStart() && now - gWalkInLogMs > 5000) {
+    if (traversal::climb::RefuseNativeStart() && now - gWalkInLogMs > 60000) {
         gWalkInLogMs = now;
         log::Info("traversal climb: the game's walk-in onto the ladder stands down in VR on foot (a grip climbs it), {} ticks so far",
             gWalkInsRefused);

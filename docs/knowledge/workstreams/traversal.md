@@ -1,10 +1,10 @@
 ---
 type: Workstream
 title: Traversal
-description: One traversal system for ME3's ladders, ME2's vault, ME1's mount and fall and ME3's gap jumps - the design and census on main (research/81, T57), the owner's decisions D1-D11, and the first build (lane TRV2), stopped by the owner and unbuilt.
+description: One traversal system for ME3's ladders, ME2's vault, ME1's mount and fall and ME3's gap jumps - the design and census (research/81, T57), the owner's decisions, and the build (lane TRV3, 2026-11-26) - ME3's ladders by a grip and a dip checked on the fake headset, ME1's observer built.
 tags: [traversal, ladders, vault, me1, me2, me3]
 status: draft
-timestamp: 2026-11-22T15:00:00Z
+timestamp: 2026-11-27T07:00:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-11-22T15:00:00Z }
 ---
 
@@ -30,6 +30,16 @@ Branch `worktree-agent-a0ed808c45824ac5c`, one WIP commit bf40e0ea: the traversa
 pawn's `CustomTimeDilation` speeds up ME3's native climb with its end still firing) was not measured; no ME3 ladder has been
 loaded yet (the prologue on Earth, `BioD_ProEar_200`, is the fixture). To resume: brief `coord/brief-trv2.md`, steps 1-4 of
 research/81 section 4; a later lane does steps 5-7.
+
+# Lane TRV3 (2026-11-26): built and landed
+
+TRV2's WIP brought onto main and built on (research/81 section 8 is the implementation guide): `game/TraversalClimb`, the one
+climb driver over a per-game `climb::Adapter`; ME3's adapter in `game/Le3Traversal.cpp` (`BioWorldInfo.Ladders`,
+`TryUseLadder`, `MoveStage`, `CustomTimeDilation` as the pace, the walk-in refused); ME1's observer `game/Le1Traversal.inc`.
+On the fake headset (Firebase Dagger by `me3-combat.ps1`, `tools/le2-halcyon-run/ladder.ps1`): the pace seam works (the same
+3 m climb 3.09 s at dilation 1, 0.53 s at 6), a replayed hand's grip on a rung climbs it under 0.45 s of black, down too.
+The owner, 2026-11-27: from the landing the ladder's head and its rails 1.0 m above the landing both take a grip ("Both").
+Left: `paced`'s pin and a pull seen, ME2's vault onto the adapter, ME1's mount in a game, the headset.
 
 # Citations
 

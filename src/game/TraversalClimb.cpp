@@ -75,6 +75,7 @@ bool gRuleNow = false;
 std::vector<WorldSegment> gSegments;
 std::string gNote = "idle";
 std::string gLastClimb;            // the last climb's summary
+bool gSummaryPending = false;
 struct Counts {
     unsigned entered = 0, grabs = 0, refusedGrabs = 0, commits = 0, refusedCommits = 0, notStarted = 0, climbs = 0,
              interrupted = 0, capped = 0;
@@ -100,15 +101,16 @@ void RefreshSettings() {
     if (auto const v = number("firstRungM")) s.firstRungM = std::clamp(*v, 0.05, 0.8);
     if (auto const v = number("ladderWidthM")) s.widthM = std::clamp(*v, 0.2, 1.2);
     if (auto const v = number("ladderFaceM")) s.faceM = std::clamp(*v, 0.0, 2.0);
+    if (auto const v = number("railAboveM")) s.railAboveM = std::clamp(*v, 0.0, 1.5);
     if (auto const v = number("maxPace")) s.maxPace = std::clamp(*v, 1.0, 4.0);
     if (auto const v = number("holdPace")) s.holdPace = std::clamp(*v, 0.005, 0.5);
     if (auto const v = number("hangS")) s.hangS = std::clamp(*v, 1.0, 60.0);
     if (auto const v = number("climbWalkIn")) s.refuseWalkIn = *v == 0.0;  // 0: the game's walk-in refused (the decision); 1 kept
     if (gClimbOverride) s.climb = *gClimbOverride;
     std::string const text = std::format("climb {} (dip pace {:.1f}, at most {:.1f} s black, fade {:.2f} s), reach {:.2f} m, grab {:.2f} m, "
-                                         "rungs every {:.2f} m from {:.2f} m, width {:.2f} m, face {:.2f} m, paced up to {:.1f}x (hold {:.2f}, "
+                                         "rungs every {:.2f} m from {:.2f} m, width {:.2f} m, face {:.2f} m, rails {:.2f} m over the landing for a grip from the top, paced up to {:.1f}x (hold {:.2f}, "
                                          "let go: {} after {:.0f} s), the game's walk-in {}",
-        tv::Name(s.climb), s.dipPace, s.dipMaxS, s.fadeS, s.climbReachM, s.grabM, s.rungSpacingM, s.firstRungM, s.widthM, s.faceM,
+        tv::Name(s.climb), s.dipPace, s.dipMaxS, s.fadeS, s.climbReachM, s.grabM, s.rungSpacingM, s.firstRungM, s.widthM, s.faceM, s.railAboveM,
         s.maxPace, s.holdPace, tv::Name(s.letGo), s.hangS, s.refuseWalkIn ? "refused" : "kept");
     if (text != gSettingsText) {
         gSettingsText = text;
@@ -199,10 +201,8 @@ void EndClimb(Adapter const& a, char const* how) {
     double const tookS = gEndAt > 0.0 && gRunAt > 0.0 ? gEndAt - gRunAt : 0.0;
     gLastClimb = std::format("{} {} ({}): {:.2f} m climbed in {:.2f} s, {} ({}), pace {:.1f}{}{}", gClimbing ? gClimbing->name : "?",
         tv::Name(gClimbRoute.kind), tv::Name(gSettings.climb), gClimbedM, tookS, how, gInterrupted ? "interrupted" : "its end",
-        gSettings.climb == tv::Climb::Dip ? gSettings.dipPace : 1.0,
-        gSettings.climb == tv::Climb::Dip ? std::format(", black {:.2f} s", gDip.BlackS()) : std::string(),
-        gDip.Capped() ? " (the cap)" : "");
-    log::Info("traversal climb: {}", gLastClimb);
+        gSettings.climb == tv::Climb::Dip ? gSettings.dipPace : 1.0, "", "");
+    gSummaryPending = true;  // logged after this tick's dip update (the black's length is known once it fades back)
     gState = State::Idle;
     gClimbing.reset();
     gHands.ReleaseAll();
@@ -413,6 +413,13 @@ float Tick(Adapter const& a, Link const& link, tv::ClimbSettings const& s, tv::S
     bool const running = gState == State::Requested || gState == State::Running;
     bool const wasCapped = gDip.Capped();
     gBlack = gDip.Update(now, running || gState == State::Settling, gState == State::Idle, gInterrupted && gState == State::Settling, s);
+    if (gSummaryPending && !(gDip.Active() && gBlack >= 0.999f && gSettings.climb == tv::Climb::Dip)) {
+        gSummaryPending = false;
+        if (gSettings.climb == tv::Climb::Dip) {
+            gLastClimb += std::format(", black {:.2f} s{}", gDip.BlackS(), gDip.Capped() ? " (the cap)" : "");
+        }
+        log::Info("traversal climb: {}", gLastClimb);
+    }
     if (gDip.Capped() && !wasCapped) {
         ++gCounts.capped;
         log::Info("traversal climb: the dip's cap ({:.1f} s): the view comes back on the ladder", s.dipMaxS);
@@ -502,6 +509,15 @@ std::string Command(std::string const& args, Adapter const& a, Link const& link)
             if (over < -1.2 || over > 2.3) continue;
             XrVector3f const t = engine::ToTracking(*frame, {mid.x, mid.y, mid.z});
             out += std::format("{}rung {} ({:.2f} m over the floor): {:.3f}@{:.3f}@{:.3f}", out.empty() ? "" : "; ", i, over, t.x, t.y, t.z);
+        }
+        if (gRoute.fromTop && gSettings.railAboveM > 0.0) {
+            for (int side = 0; side < 2; ++side) {
+                tv::Segment const rail = tv::RailAbove(gRoute, side, gSettings.railAboveM * kUnitsPerMeter);
+                tv::Vec3 const at = rail.a + (rail.b - rail.a) * 0.8;  // 0.8 of the way up the extension
+                XrVector3f const t = engine::ToTracking(*frame, {at.x, at.y, at.z});
+                out += std::format("; rail {} above the landing ({:.2f} m over it): {:.3f}@{:.3f}@{:.3f}", side,
+                    (at.z - gRoute.topFloor) / kUnitsPerMeter, t.x, t.y, t.z);
+            }
         }
         return std::format("traversal climb: {} (head at {:.3f}@{:.3f}@{:.3f}): {}", gNear ? gNear->name : "the ladder",
             frame->head.position.x, frame->head.position.y, frame->head.position.z, out.empty() ? "no rung in reach" : out);

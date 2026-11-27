@@ -490,6 +490,9 @@ struct ClimbSettings {
     double reachLowM = 0.3;       // the grab zone from below: the face from this over the floor ...
     double reachHighM = 2.2;      // ... to this
     double topReachM = 1.0;       // from the landing: the face's top this far down
+    // From the landing the rails also count above it, as real ladders' grab bars do (the owner, 2026-11-27: "Both": the head and
+    // the rails above the landing): up to this over the landing. A grab only: never a hand-contact collider (nothing is drawn).
+    double railAboveM = 1.0;
     double maxPace = 1.5;         // paced: the climb at most this many times the game's speed
     double holdPace = 0.02;       // ... and this while nothing pulls (a hang: never 0, the game's timers must keep their order)
     double paceTauS = 0.12;       // ... the pace controller's time constant
@@ -534,6 +537,8 @@ struct Segment {
 int RungCount(Route const& route);
 Segment RungAt(Route const& route, int index);
 Segment RailAt(Route const& route, int side);  // side 0: left (seen from the climber), 1: right
+// A rail's line continued above the landing, from the top floor `above` units up (the grab from the top; not in Segments).
+Segment RailAbove(Route const& route, int side, double above);
 // The rungs and rails within `within` (units) of `point` (every one with within <= 0).
 std::vector<Segment> Segments(Route const& route, Vec3 point, double within);
 struct Nearest {

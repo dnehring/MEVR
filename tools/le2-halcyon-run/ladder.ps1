@@ -45,7 +45,9 @@ function Line([string]$text) {
 }
 function Status {
     $t = Ask 'mevr traversal status' 5
-    try { return ($t | ConvertFrom-Json) } catch { return $null }
+    $at = $t.IndexOf('{')  # the result file echoes the command first
+    if ($at -lt 0) { return $null }
+    try { return ($t.Substring($at) | ConvertFrom-Json) } catch { return $null }
 }
 
 # ---- The ladder: the list, then the foot of one ----
@@ -117,6 +119,10 @@ foreach ($mode in $Modes) {
             if (-not $best -or $score -lt $best.score) {
                 $best = @{ score = $score; at = ('{0}@{1}@{2}' -f $m.Groups[3].Value, $m.Groups[4].Value, $m.Groups[5].Value) }
             }
+        }
+        # From the top: a rail above the landing, at waist height (the owner's "Both", 2026-11-27), over the head's rungs.
+        if ($reach -match 'rail 1 above the landing \((-?[\d.]+) m over it\): (-?[\d.]+)@(-?[\d.]+)@(-?[\d.]+)') {
+            $best = @{ score = 0; at = ('{0}@{1}@{2}' -f $Matches[2], $Matches[3], $Matches[4]) }
         }
         if (-not $best) { Line '  no rung in reach for the hand'; continue }
         Steer-Play ("rat@{0}:1.0,rat@{0}+grip:3,stand:600" -f $best.at)

@@ -616,6 +616,34 @@ void TestClimbRoute() {
     CHECK(!tv::InGrabZone(down, tv::RungAt(down, 2).a, {-20.0, 536.0, 40.0}, s).inReach);
 }
 
+// From the landing (the owner's "Both", 2026-11-27): the ladder's head and its rails continued railAboveM over the landing.
+void TestClimbFromTop() {
+    tv::ClimbSettings const s;
+    tv::Route const down = tv::LadderRoute({-39.0, 536.0, 40.0}, {-189.0, 535.0, -260.0}, s);
+    CHECK(down.fromTop && Near(s.railAboveM, 1.0));
+    tv::Vec3 const pawn{-20.0, 536.0, 40.0};
+    // A palm at waist height (0.8 m over the landing) on the right rail's line above it: a grab.
+    tv::Segment const rail = tv::RailAbove(down, 1, s.railAboveM * 100.0);
+    CHECK(rail.rail && Near(rail.a.z, 40.0) && Near(rail.b.z, 140.0));
+    tv::Vec3 const waist{rail.a.x, rail.a.y, 40.0 + 80.0};
+    tv::GrabZone z = tv::InGrabZone(down, waist, pawn, s);
+    CHECK(z.inReach && z.onRung && z.nearest.segment.rail && z.nearest.segment.index == 1);
+    // 20 cm off the rail: in reach, not on it.
+    z = tv::InGrabZone(down, waist + tv::Vec3{-down.toLadder.y, down.toLadder.x, 0.0} * 20.0, pawn, s);
+    CHECK(z.inReach && !z.onRung);
+    // Above the extension: out of reach.
+    CHECK(!tv::InGrabZone(down, tv::Vec3{rail.a.x, rail.a.y, 40.0 + 125.0}, pawn, s).inReach);
+    // The head still counts (the top rung, just under the landing).
+    CHECK(tv::InGrabZone(down, tv::RungAt(down, 9).a, pawn, s).onRung);
+    // The extension is a grab only: never among the colliders (Segments), and not from below.
+    for (tv::Segment const& seg : tv::Segments(down, waist, 0.0)) CHECK(seg.b.z <= 40.0 + 1e-6);
+    tv::Route const up = tv::LadderRoute({-189.0, 535.0, -260.0}, {-39.0, 536.0, 40.0}, s);
+    CHECK(!tv::InGrabZone(up, waist, tv::Vec3{-200.0, 535.0, -260.0}, s).inReach);
+    tv::ClimbSettings noRails;
+    noRails.railAboveM = 0.0;
+    CHECK(!tv::InGrabZone(down, waist, pawn, noRails).inReach);
+}
+
 void TestClimbHands() {
     tv::ClimbSettings s;
     tv::Route const r = TestLadder(s);
@@ -864,6 +892,7 @@ int RunTraversalTests() {
     TestCue();
     TestClimbRoute();
     TestClimbHands();
+    TestClimbFromTop();
     TestClimbPace();
     TestClimbPhase();
     TestDip();

@@ -1009,6 +1009,21 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 [docs/trilogy-plan.md](../docs/trilogy-plan.md) "Headset-only checks"; T-numbers are its features. ME2's earlier lines
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
+### One traversal system: ME3's ladders, ME1's mount and fall (lane TRV3, 2026-11-26; research/81 section 8, T57)
+- [ ] ME3 ladders (`[Traversal] climb = dip`, the default): walk up to a ladder (Firebase Dagger by `me3-combat.ps1`, or Mars'
+      exterior walk, the prologue on Earth). Does the "Use ladder" label stand on the ladder's face? Reach out: a light tick when
+      your hand comes onto a rung, the drawn hand stopping on it (not through it); close the grip: a click, then a dip of about
+      half a second, standing at the top. Is that natural and comfortable? Does walking into the ladder do nothing (no accidental
+      climb)? From the top: grab the ladder's head, and the rails just above the landing at waist height (the owner's "Both"):
+      both should take you down. Seated and with one hand only too.
+- [ ] The same with `mevr traversal climb ride` (the game's climb at its pace, the body riding it) and `paced` (hand over hand:
+      the climb follows your pull, hangs when you stop, rides on after 8 s): which feels right? The paced hand isn't pinned to its
+      rung yet: does it slide?
+- [ ] A refusal (a squadmate or an enemy at the ladder's foot): two short buzzes, nothing else.
+- [ ] ME1's mount and fall (Feros, an uncharted world's base, the finale's climb): near a ledge the "Climb up" label at the ledge
+      (or "Drop down" ahead); A climbs as before: does the view stay steady and the body under you through the climb? The log's
+      `traversal LE1: the game's mount up in ... s: ... m up` says what the move did (not yet seen in a game).
+
 ### No flinch when hit (lane HIT1, 2026-11-26; research/92)
 - [ ] In a firefight on ME1, ME2 and ME3, stand in the open with the weapon raised to the eye (a red dot or a scope) and get
       shot: does the body, the gun and the view stay still at each hit, the sight on the eye, with a short buzz in both hands?
