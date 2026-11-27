@@ -236,6 +236,7 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T05 One test runner and one save-tool interface [Forks 10; G54; R25]
 - **State:** LE1 build · LE2 build · LE3 build
+- **Lane BETA5 (2026-11-27):** `finish.ps1` ends a sequel stretch from a finally (the stop asked again, the restore always run, every failure named); `tools/le2-save.py` edits the streaming levels' flags; `tools/le2-halcyon-run/lazarus-fixture.py` (Lazarus at a level state); `mevr stream chunks|touch|hold|drop` on the sequels.
 - **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** "the ME3 combat fixture
   blocks every verify" no longer holds: a combat fixture by console exists since dce2ef68
   (`tools/le2-halcyon-run/me3-combat.ps1`, research/le3-combat-fixtures.md "A combat fixture by console"), and a fight
@@ -788,6 +789,7 @@ These unblock the most: almost every other entry gets smaller once they land.
 #### T31 Cover without snapping, and the physical crouch [G39, G40]
 - **State:** LE1 done · LE2 headset · LE3 verify
 - **Lane BETA3 (2026-11-27, research/le2-tutorial-gates.md):** the census of Lazarus's and Freedom's Progress's gates; LS7 yes again and LS10 end to end on the fake headset (the game's automatic reload fires `SFXSeqEvt_TutorialReload`); still unseen: LS36 (heavy weapon by the game's wheel), LS65 (Pull at a squad), LS85 (FirstAid), Freedom's Progress's squad-direction cover volumes.
+- **Lane BETA5 (2026-11-27, research/le2-tutorial-gates.md "Lane BETA5"):** a script's forced cover refused for the VR player (`SFXSeqAct_ForcePlayerIntoCover`, ME2 and ME3, any game mode: `game/ScriptedCover`, `vr::scripted_cover::DecideEntry`); LS65's own op, run while a save at state 65 loads, refused; LS35 and LS36 (the heavy weapon by the game's wheel: the left trigger, the left stick, A) pass from a run fixture (`tools/le2-halcyon-run/lazarus-fixture.py`); LS65's Pull (Jacob's, a squad order) and LS85's First Aid open.
 - **Lives in:** `engine/CoverAcquire`, `game/VrCover`, `core/vr/VrCover`, `game/Posture`; ME3's facts in
   `game/Le3Cover.inc`.
 - **Left, ME2:** recheck crouch, protection and the vault on the current build with standing and seated calibration.
@@ -1051,6 +1053,7 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T39 The game's screens in the room and on the wrist, the pointer, the minigames [G23, G26, G24]
 - **State:** LE1 done · LE2 build · LE3 build
+- **Lane BETA5 (2026-11-27, research/le2-tutorial-gates.md "B6: ME2's bypass takes the left stick"):** GuiKey reaches ME2's `BioSkillGame_Bypass_PCHandler`, which takes only the left stick's axes (its PC movie's mouse is Scaleform's own, untouched by GuiKey); a replayed left stick and A reach it natively: the sticks are the fallback. The fingertip needs the pointer turned into the handler's stick input; not built.
 - **Lane BETA3 (2026-11-27, research/le2-tutorial-gates.md "B6"):** ME2's bypass opened by script on Save 4 (`mevr activate` of a `BioSeqAct_SkillGame_Bypass`) stands on the wrist; a replayed ray and trigger never moved the minigame movie's mouse (`mevr guimouse` (0, 0)). Not fixed.
 - **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** ME2's world screens seen
   (2026-11-15); the sequels' own GUI tags (lockers, stores, research, minigames; AU1) unseen; **ME2's bypass and hacking by

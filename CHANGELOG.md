@@ -7,6 +7,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Mass Effect 2 and 3 no longer pull you into the game's cover when a level script puts you there.** Some scenes (Lazarus's
+  Pull tutorial, Freedom's Progress's heavy mech) move Shepard to a cover spot and snap him into the game's cover, even while
+  loading a save made there; in VR you now stay standing where the scene puts you, and the scene goes on.
 - **A Quest stuck at half rate after a load recovers on Mass Effect 2 and 3 too.** Mass Effect 1's fix comes to the sequels: on a
   Quest streamed over Link or Steam Link the mod notices when the headset has dropped to half its rate with the
   game easily fast enough, and asks the headset's runtime to refresh its rate (at most three tries a level). Nothing changes
