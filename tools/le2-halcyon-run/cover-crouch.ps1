@@ -24,6 +24,11 @@
 #             hallway's barricade, CoverLink_0; LS25 in the 120 observation room): the check's own op (-NativeOp, e.g.
 #             `LS15_VaultTutorial.SFXSeqAct_IsPawnInCover_0`) is fired by `mevr activate` (its Delay loop then keeps asking), and
 #             the step-and-squat played there. Pass: `scripted cover: SFXSeqAct_IsPawnInCover ... yes`.
+#   seated    `[Debug] playPosition = seated` in the stretch's own settings file (development builds; never the player's
+#             calibration.ini), 0.8 m behind the slot: a real squat crouches nothing, L3 crouches (the scripts' yes), L3 again
+#             stands; the key removed after. With -NativeOp the native check is fired first, as in `native`.
+# Seen on 2026-11-27 (research/23 section 10.3): every phase passed at Lazarus (LS7 CoverLink_15 slot 0; LS15 CoverLink_0 slot 2;
+# LS25 CoverLink_67 slot 2) from the owner's career, `prep.ps1 -CalibrationKey owner`.
 # The stretch's restore puts the saves and files back; the phases leave Shepard where they put him.
 param(
     [Parameter(Mandatory)][string]$Holder,
