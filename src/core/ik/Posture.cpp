@@ -66,8 +66,20 @@ bool LeanGuard::Update(LeanSample const& s, CrouchParams const& params, double r
     }
     horizontal_ = std::hypot(s.headX - x_, s.headZ - z_);
     drop_ = std::max(0.0, eye_ - eye);
-    lean_ = std::isfinite(ratio) && ratio > 0.0 && drop_ > 0.0 && horizontal_ >= ratio * drop_;
+    // The drop from the standing height the player stood at (the anchor's eye is in the standing band, at most the hysteresis
+    // gap under standing): a drop to the player's crouch is no lean.
+    double const fromStanding = std::max(drop_, s.standingEye - eye);
+    lean_ = std::isfinite(ratio) && ratio > 0.0 && drop_ > 0.0 && horizontal_ >= ratio * drop_ && !(fromStanding >= s.maxDrop);
     return lean_;
+}
+
+double LeanDepthLimit(double standingEye, std::optional<double> crouchedFraction) {
+    double limit = kLeanMaxDropMeters;
+    if (crouchedFraction && std::isfinite(*crouchedFraction) && *crouchedFraction > 0.0 && *crouchedFraction < 1.0 &&
+        std::isfinite(standingEye) && standingEye > 0.0) {
+        limit = std::min(limit, (1.0 - *crouchedFraction) * standingEye - kCrouchedReachMeters);
+    }
+    return std::max(limit, 0.0);
 }
 
 CrouchEvent CrouchDetector::Update(std::optional<double> fraction, double deltaSeconds, CrouchParams const& params) {
@@ -87,6 +99,16 @@ CrouchEvent CrouchDetector::Update(std::optional<double> fraction, double deltaS
     dwell_ = 0.0;
     crouched_ = !crouched_;
     return crouched_ ? CrouchEvent::Crouch : CrouchEvent::Stand;
+}
+
+FollowGate FollowGateFor(FollowFacts const& f) {
+    bool const moving = !(f.speed < kStillSpeed);              // NaN counts as moving: no put-back on a bad reading
+    bool const pushed = !(f.sinceStick >= kStickReasonSeconds);  // NaN counts as pushed
+    FollowGate gate;
+    gate.explained = f.vaulting || f.storming || moving || pushed;
+    gate.canRestore = !f.vaulting && !moving && !f.inCover && f.sinceStick >= kStickRestSeconds &&
+        f.sinceChange >= kButtonGraceSeconds;
+    return gate;
 }
 
 ArbiterStep CrouchArbiter::Update(ArbiterInput const& input) {

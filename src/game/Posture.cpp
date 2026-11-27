@@ -64,13 +64,14 @@ constexpr double kStandingLogStep = 0.02;
 // The crouch follows the player ([Hands] crouchFollow, research/23 "The crouch follows you"): the game's change within this
 // long of a left stick click that reached the game (ME1's L3, its own crouch toggle) is the button's, kept as ME1 keeps it.
 constexpr double kButtonWindowSeconds = 0.5;
-// ... and a put-back waits this long after the game's change, so a click the host passed a frame before the mod saw it still
-// counts as the button's.
-constexpr double kButtonGraceSeconds = 0.15;
-// A put-back of the game's change waits while the pawn moves faster than this (units a second): ME2's explore mode stands a
-// crouched Shepard up to walk (ExploreCrouched's top speed 0; crouched walking only with a weapon out, CombatCrouched 130 u/s:
-// the owner's session 2026-11-18), so he crouches again once he stands still.
-constexpr double kStillSpeed = 30.0;
+// ... and a put-back waits pz::kButtonGraceSeconds after the game's change, so a click the host passed a frame before the mod
+// saw it still counts as the button's. It waits too while the pawn moves faster than pz::kStillSpeed or the move stick was
+// pushed within pz::kStickRestSeconds (pz::FollowGateFor): ME2's explore mode stands a crouched Shepard up to walk
+// (ExploreCrouched's top speed 0; crouched walking only with a weapon out, CombatCrouched 130 u/s: the owner's session
+// 2026-11-18), ME1's PlayerMoveExplore the same, both at the push, before he moves; he crouches again once he stands still.
+using pz::kStillSpeed;
+// The move stick counts as pushed past this (the game's raw axes, any pad).
+constexpr float kStickPushed = 0.2f;
 
 bool gStarted = false;
 bool gRefusingCover = false;  // VR on foot with noCover: the player is kept out of the game's cover (game/vr_cover)
@@ -229,6 +230,13 @@ bool gToldPrompt = false;
 bool gPromptHandlerAdded = false;
 #endif
 
+// The move stick as the game reads it (its raw axes, any pad): the crouch follow's passing reason (pz::FollowGateFor) on every
+// game, and ME2's cover watch.
+ue3::FieldRef gPlayerInputField{"Engine.PlayerController", "PlayerInput", ue3::kEveryGame};
+ue3::FieldRef gRawJoyUp{"Engine.PlayerInput", "RawJoyUp", ue3::kEveryGame};
+ue3::FieldRef gRawJoyRight{"Engine.PlayerInput", "RawJoyRight", ue3::kEveryGame};
+double gLastStickPush = -1e9;  // seconds (GetTickCount64): the move stick last pushed past kStickPushed
+
 #if defined(MEVR_GAME_LE2)
 // No cover snapping on ME2 (research/23 section 7; the owner, 2026-11-14: "We won't snap to cover for VR"). ME2 takes cover
 // only through BioPlayerController.TryAcquireCover (the A button's exec through ProcessEvent, and CheckStormToCover from a
@@ -251,9 +259,6 @@ ue3::Object* gRefusedController = nullptr;  // the player's controller while its
 // PlayerInCover, PlayerExitingCover, PlayerInAimBack...), the pawn's cover fields set (CoverType, CurrentLink), or the pawn
 // carried more than kWatchMoveM within kWatchWindowS with the move stick at rest and no traversal of ours.
 ue3::FunctionRef gStateNameRef{"Core.Object.GetStateName", ue3::kEveryGame};
-ue3::FieldRef gPlayerInputField{"Engine.PlayerController", "PlayerInput", ue3::kEveryGame};
-ue3::FieldRef gRawJoyUp{"Engine.PlayerInput", "RawJoyUp", ue3::kEveryGame};
-ue3::FieldRef gRawJoyRight{"Engine.PlayerInput", "RawJoyRight", ue3::kEveryGame};
 constexpr double kWatchMoveM = 0.25;
 constexpr double kWatchWindowS = 0.25;
 constexpr float kStickRest = 0.05f;
@@ -776,7 +781,9 @@ std::optional<double> Measure(Link const& link, vr::host_view::State const& view
             settings.crouchMinDropM > 0.0 ? std::format(", at least {:.2f} m under standing ([Hands] crouchMinDropM)", settings.crouchMinDropM)
                                           : std::string(),
             settings.crouchLeanRatio > 0.0
-                ? std::format("; a drop that takes the head {:.1f} times as far forward is a lean ([Hands] crouchLeanRatio)", settings.crouchLeanRatio)
+                ? std::format("; a drop that takes the head {:.1f} times as far forward is a lean ([Hands] crouchLeanRatio), "
+                              "down to {:.2f} m under standing (deeper is a crouch)", settings.crouchLeanRatio,
+                      pz::LeanDepthLimit(gStandingHeight, body_calibration::CrouchedEyeFraction()))
                 : std::string());
     }
     gFraction = fraction;
@@ -827,7 +834,8 @@ void TickCrouch(Game const& game, Link const& link, vr::host_view::State const& 
     // A lean is not a crouch ([Hands] crouchLeanRatio): while this drop took the head forward that many times as far as down,
     // the detector sees the threshold itself (not past it), so the crouch's dwell starts over; standing up is never held back.
     std::optional<double> sample = fraction;
-    bool const lean = gLean.Update({view.head.position.x, view.head.position.z, fraction, gStandingHeight}, params,
+    double const leanDepth = pz::LeanDepthLimit(gStandingHeight, body_calibration::CrouchedEyeFraction());
+    bool const lean = gLean.Update({view.head.position.x, view.head.position.z, fraction, gStandingHeight, leanDepth}, params,
         settings.crouchLeanRatio);
     if (lean && !gDetector.Crouched() && fraction && *fraction < params.crouchBelow) {
         sample = params.crouchBelow;
@@ -867,15 +875,32 @@ void TickCrouch(Game const& game, Link const& link, vr::host_view::State const& 
     if (std::optional<bool> const seen = gArbiter.LastSeen(); seen && *seen != gGameWants) {
         gChangedAt = now;  // the game changed it this tick
     }
+    // The move stick as the game reads it: ME1 and ME2 stand a crouched Shepard up at the push, before he moves.
+    ue3::Object* const playerInput = gPlayerInputField.Read<ue3::Object*>(game.controller).value_or(nullptr);
+    float const stickUp = playerInput != nullptr ? gRawJoyUp.Read<float>(playerInput).value_or(0.0f) : 0.0f;
+    float const stickRight = playerInput != nullptr ? gRawJoyRight.Read<float>(playerInput).value_or(0.0f) : 0.0f;
+    if (std::hypot(stickUp, stickRight) >= kStickPushed) {
+        gLastStickPush = now;
+    }
+    pz::FollowFacts facts;
+    facts.vaulting = vaulting;
+    facts.storming = storming;
+    facts.speed = speed;
+    facts.sinceStick = now - gLastStickPush;
+    facts.inCover = gInCover;
+    facts.sinceChange = now - gChangedAt;
+    pz::FollowGate const gate = pz::FollowGateFor(facts);
+    bool const pushed = facts.sinceStick < pz::kStickReasonSeconds;
     input.follow = settings.crouchFollow;
     input.physicalCrouched = gDetector.Crouched();
     input.button = now - gLastButton < kButtonWindowSeconds;
-    input.canRestore = !vaulting && speed < kStillSpeed && !gInCover && now - gChangedAt >= kButtonGraceSeconds;
-    input.explained = vaulting || storming || speed >= kStillSpeed;
+    input.canRestore = gate.canRestore;
+    input.explained = gate.explained;
     input.nowSeconds = now;
     std::string const reason = vaulting ? std::string("a vault or climb")
         : storming                      ? std::string("a sprint")
         : speed >= kStillSpeed          ? std::format("walking, {:.0f} u/s", speed)
+        : pushed                        ? std::string("the move stick pushed: the game stands him up to walk")
         : gInCover                      ? std::string("cover")
                                         : std::string("no walk, sprint or vault seen: a script or a rule of the game's");
     pz::ArbiterStep const step = gArbiter.Update(input);
@@ -895,7 +920,8 @@ void TickCrouch(Game const& game, Link const& link, vr::host_view::State const& 
             log::Info("posture: the game {} while you {} ({}): {} again {} ([Hands] crouchFollow)",
                 gGameWants ? "crouched Shepard" : "stood Shepard up", input.physicalCrouched ? "are crouched" : "stand", reason,
                 input.physicalCrouched ? "he crouches" : "he stands",
-                vaulting ? "after the vault" : storming ? "after the sprint" : speed >= kStillSpeed ? "once he stands still"
+                vaulting ? "after the vault" : storming ? "after the sprint"
+                    : speed >= kStillSpeed || pushed ? "once he stands still and the stick is let go"
                     : gInCover ? "out of cover" : "in a moment");
         } else if (step.insisted) {
             ++gInsists;

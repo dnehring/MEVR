@@ -55,11 +55,18 @@ CrouchParams WithMinimumDrop(CrouchParams params, double standingEye, double min
 // standAbove, or before a first sample), and calls the drop since then a lean while the head has moved horizontally at least
 // `ratio` times as far as it dropped from the height it stood at. The detector's crouch then waits (its dwell starts over);
 // standing up is never held back.
+// A lean is never deeper than `maxDrop` (research/23 section 10, 2026-11-27): a real step toward cover taken while squatting
+// takes the head as far forward as down (0.5 m ahead, 0.45 m down), which the ratio alone called a lean, so Shepard never
+// crouched at the crate. A drop to the player's own crouch is a crouch however far the head went: LeanDepthLimit gives the
+// depth (the calibrated crouch less kCrouchedReachMeters, at most kLeanMaxDropMeters).
+inline constexpr double kLeanMaxDropMeters = 0.40;
+double LeanDepthLimit(double standingEye, std::optional<double> crouchedFraction);
 struct LeanSample {
     double headX = 0.0;   // the head in tracking space (meters): x and z horizontal
     double headZ = 0.0;
     std::optional<double> fraction;  // the eyes over the standing height (nullopt: no measurement)
     double standingEye = 0.0;        // meters
+    double maxDrop = 1e9;            // meters: a deeper drop is never a lean (LeanDepthLimit)
 };
 class LeanGuard {
 public:
@@ -132,6 +139,31 @@ struct ArbiterStep {
     bool restoring = false;     // this tick's external change went against the player's posture: it is put back (pending)
     bool insisted = false;      // ... but the game undid the put-back again: it wins until the next physical change
 };
+
+// The game's passing reasons for a change of the crouch ([Hands] crouchFollow), from what the caller sees this tick: whether a
+// put-back may happen now (ArbiterInput::canRestore) and whether an undo has a reason that never counts toward the game's insist
+// (ArbiterInput::explained). ME1 and ME2 stand a crouched Shepard up on any move input with the weapon away (ME1's
+// PlayerMoveExplore, ME2's explore set with no crouched walk) before the pawn has moved: in the owner's 2026-11-26 Lazarus run
+// each push of the stick stood him up at speed 0, two such stands within 1.5 s of a put-back counted as the game insisting, and
+// the crouch stopped following him (research/23 section 10). So the stick pushed is a reason too, and a put-back waits until it
+// has been at rest a moment and the pawn is still.
+struct FollowFacts {
+    bool vaulting = false;        // a vault or climb of ours (or the game's traversal) moves the pawn
+    bool storming = false;        // sprinting
+    double speed = 0.0;           // the pawn's flat speed (units a second)
+    double sinceStick = 1e9;      // seconds since the move stick was last pushed (the game's own input, any pad)
+    bool inCover = false;         // the game's cover
+    double sinceChange = 1e9;     // seconds since the game's last change of the crouch
+};
+struct FollowGate {
+    bool canRestore = true;
+    bool explained = false;
+};
+inline constexpr double kStillSpeed = 30.0;           // units a second: slower is standing still
+inline constexpr double kStickReasonSeconds = 0.35;   // a push within this long explains the game's change
+inline constexpr double kStickRestSeconds = 0.25;     // a put-back waits until the stick has been at rest this long
+inline constexpr double kButtonGraceSeconds = 0.15;   // ... and this long after the game's change (a click's frame of lag)
+FollowGate FollowGateFor(FollowFacts const& facts);
 
 class CrouchArbiter {
 public:

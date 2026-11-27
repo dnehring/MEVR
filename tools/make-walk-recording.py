@@ -55,7 +55,10 @@ segment holds the stick still with the head (and the hands) --crouch-drop metres
 crouchBelow's 0.75 of a 1.65 m standing eye height), the physical crouch's check (research/23 section 7):
 `--plan stand:8,crouch:4,stand:8`. A `step` segment moves the head (and the hands) --step-right metres to the right (default
 0.3) and --step-forward metres ahead (default 0), level, the stick still: a real step in the room (with --ease, taken over that
-time; the stepping legs' check, research/79: `--plan stand:3,step:5 --ease 0.5`). A `lean` segment holds the head (and the hands) --lean-drop metres lower (default 0.17)
+time; the stepping legs' check, research/79: `--plan stand:3,step:5 --ease 0.5`). `crouch@M` squats M metres and `step@R@F`
+steps R right and F ahead for that segment alone, and the head's parts add up: `stand:3,step@0@0.5:2,step@0@0.5+crouch@0.45:4`
+steps half a metre toward a cover slot and squats there, `stand:3,step@0@0.5+crouch@0.45:4 --ease 1` does both at once (a
+real knee bend with a step: the scripted cover's check, research/23 section 10). A `lean` segment holds the head (and the hands) --lean-drop metres lower (default 0.17)
 and --lean-forward metres ahead (default 0.35): a reach toward someone, not a crouch (research/23 "A lean is not a crouch").
 A `reach` segment is the owner's reach toward someone (the one that crouched Shepard before [Hands] crouchMinDropM and
 crouchLeanRatio, 2026-11-18): the head --reach-drop metres lower (default 0.18) and --reach-forward ahead (default 0.33), the
@@ -230,7 +233,7 @@ def main():
         """'forward+lt' or 'stick@45@0.5+a': the name as given, the stick of the part that moves it."""
         sx = sy = 0.0
         for part in text.strip().split("+"):
-            if part.startswith(("turn@", "aim@", "lat@", "rat@", "look@", "roll@", "rollsweep@", "rollto@")) or part in ("grip", "lgrip", "sweep"):
+            if part.startswith(("turn@", "aim@", "lat@", "rat@", "look@", "roll@", "rollsweep@", "rollto@", "crouch@", "step@")) or part in ("grip", "lgrip", "sweep"):
                 continue  # the hands' parts (frame by frame below), never the left stick
             if part.startswith("stick@"):
                 fields = part.split("@")
@@ -249,16 +252,27 @@ def main():
     else:
         steps = [(seg, segment) for seg in SEGMENTS]
     def offsets(parts):
-        """A segment's head offset (metres down as a negative dy, df ahead, dr right) and its reach weight (the right hand out)."""
-        if "crouch" in parts:
-            return -crouch_drop, 0.0, 0.0, 0.0
-        if "step" in parts:
-            return 0.0, step_forward, 0.0, step_right
-        if "lean" in parts:
-            return -lean_drop, lean_forward, 0.0, 0.0
-        if "reach" in parts:
-            return -reach_drop, reach_forward, 1.0, 0.0
-        return 0.0, 0.0, 0.0, 0.0
+        """A segment's head offset (metres down as a negative dy, df ahead, dr right) and its reach weight (the right hand out).
+        The parts add up: `step+crouch` is a real step toward something and a squat there (the scripted cover's check, research/23
+        section 10); `crouch@M` squats M metres instead of --crouch-drop, `step@RIGHT@FORWARD` steps that far instead of
+        --step-right/--step-forward."""
+        dy = df = dr = w = 0.0
+        for part in parts:
+            name, _, rest = part.partition("@")
+            fields = [float(v) for v in rest.split("@")] if rest else []
+            if name == "crouch":
+                dy -= fields[0] if fields else crouch_drop
+            elif name == "step":
+                dr += fields[0] if fields else step_right
+                df += fields[1] if len(fields) > 1 else (0.0 if fields else step_forward)
+            elif name == "lean":
+                dy -= lean_drop
+                df += lean_forward
+            elif name == "reach":
+                dy -= reach_drop
+                df += reach_forward
+                w = 1.0
+        return dy, df, w, dr
 
     sweep_segments = any("sweep" in seg[0].split("+") for seg, _ in steps) if "--plan" in sys.argv else False
 

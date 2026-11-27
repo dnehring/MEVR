@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "core/ik/Posture.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <optional>
@@ -122,6 +123,44 @@ int RunPostureOwnershipTests() {
         check(!r.Update(sample(0.0, -0.30, 1.69), params, 1.0), "after a reset the first sample anchors (a recenter)");
     }
 
+    // A real knee bend with a step (research/23 section 10, 2026-11-27): toward a crate the head goes 0.5 m ahead and 0.45 m down
+    // together. At the owner's calibration (standing 1.87 m, crouched 1.56 m; with crouchMinDropM 0.25 the crouch at 1.62 m, the
+    // stand at 1.66 m) the ratio alone called it a lean all the way down and Shepard never crouched.
+    {
+        double const standing = 1.87;
+        double const crouchedFraction = 1.56 / 1.87;
+        CrouchParams calibrated;
+        calibrated.crouchBelow = 0.92;
+        calibrated.standAbove = 0.942;
+        CrouchParams const params = WithMinimumDrop(calibrated, standing, 0.25, crouchedFraction);
+        double const depth = LeanDepthLimit(standing, crouchedFraction);
+        check(std::abs(depth - (1.87 - 1.56 - kCrouchedReachMeters)) < 1e-9, "the lean's depth: the calibrated crouch less its reach");
+        check(LeanDepthLimit(standing, std::nullopt) == kLeanMaxDropMeters, "uncalibrated: the fixed depth");
+        check(LeanDepthLimit(standing, 0.5) == kLeanMaxDropMeters, "a deep calibrated crouch: at most the fixed depth");
+        auto run = [&](double maxDrop, double forward, double down) {
+            LeanGuard g;
+            CrouchDetector d;
+            bool crouched = false;
+            for (int i = 0; i <= 120; ++i) {  // 1 s of the motion, eased, then 1 s held
+                double const t = std::min(i / 60.0, 1.0);
+                double const s = t * t * (3.0 - 2.0 * t);
+                double const eye = standing - down * s;
+                std::optional<double> f = eye / standing;
+                if (g.Update({0.0, -forward * s, f, standing, maxDrop}, params, 1.0) && *f < params.crouchBelow) {
+                    f = params.crouchBelow;
+                }
+                crouched = crouched || d.Update(f, 1.0 / 60.0, params) == CrouchEvent::Crouch;
+            }
+            return crouched;
+        };
+        check(!run(1e9, 0.5, 0.45), "without the depth limit the step-and-squat never crouched (the bug)");
+        check(run(depth, 0.5, 0.45), "a step-and-squat to the player's crouch crouches Shepard");
+        check(run(depth, 0.0, 0.45), "a squat straight down crouches, as before");
+        check(!run(depth, 0.40, 0.26), "a lean deep enough for the crouch's margin but shallower than the crouch stays a lean");
+        CrouchParams uncal;  // 0.75 / 0.85 of 1.75 m: the crouch 0.44 m down, deeper than any lean
+        check(LeanDepthLimit(1.75, std::nullopt) < (1.0 - uncal.crouchBelow) * 1.75, "uncalibrated, the lean guard never holds a crouch");
+    }
+
     // The crouch follows the player ([Hands] crouchFollow; the owner, 2026-11-18). ME2 stood a physically crouched Shepard up
     // to walk with the weapon away (20:49:11: ExploreCrouched -> ExploreRun, the player still crouched for 18 s).
     {
@@ -190,6 +229,92 @@ int RunPostureOwnershipTests() {
         c.Applied(true);
         s = tick(c, false, true, 1.0);
         check(s.external && !s.restoring && !c.Pending(), "crouchFollow 0: the game's stand is kept");
+    }
+
+    // The game's passing reasons (FollowGateFor). The owner's Lazarus run (2026-11-26 22:16 and 22:18): physically crouched,
+    // short pushes of the stick toward the cover; ME2 stood Shepard up at each push with the pawn still at 0 u/s, we put the
+    // crouch back between pushes (while the stick was still out), two such stands within 1.5 s counted as the game insisting,
+    // and the crouch stopped following him. Driven here as game/Posture drives the arbiter, tick by tick.
+    {
+        FollowFacts still;
+        check(FollowGateFor(still).canRestore && !FollowGateFor(still).explained, "nothing moving: a put-back may come, no reason");
+        FollowFacts f = still;
+        f.sinceStick = 0.0;
+        check(FollowGateFor(f).explained && !FollowGateFor(f).canRestore, "the stick pushed (speed 0): a reason, and no put-back");
+        f.sinceStick = 0.30;
+        check(FollowGateFor(f).explained && FollowGateFor(f).canRestore, "0.30 s after the push: still a reason, the put-back may come");
+        f.sinceStick = 0.20;
+        check(!FollowGateFor(f).canRestore, "0.20 s after the push: the put-back still waits");
+        f = still;
+        f.speed = 60.0;
+        check(FollowGateFor(f).explained && !FollowGateFor(f).canRestore, "walking: a reason, no put-back");
+        f = still;
+        f.sinceChange = 0.05;
+        check(!FollowGateFor(f).canRestore, "a put-back waits the button's grace after the game's change");
+        f = still;
+        f.speed = std::nan("");
+        check(!FollowGateFor(f).canRestore, "an unread speed never puts back");
+
+        // speedOnly: the gate before 2026-11-27 (only the pawn's speed, a vault or a sprint were reasons).
+        auto run = [&](bool speedOnly, int& insists, int& putBacks) {
+        double const dt = 1.0 / 60.0;
+        double now = 0.0;
+        double lastPush = -1e9;
+        double changedAt = -1e9;
+        bool gameWants = false;
+        std::optional<bool> last;
+        CrouchArbiter a;
+        insists = putBacks = 0;
+        // One tick: the stick (pushed or not), the game's rule (any push with Shepard crouched stands him up at once, still at
+        // 0 u/s), then the arbiter as game/Posture asks it.
+        auto tick = [&](bool push, CrouchEvent event) {
+            if (push) {
+                lastPush = now;
+                gameWants = false;  // the game's PlayerMoveExplore: a move stands him up
+            }
+            if (last && *last != gameWants) changedAt = now;
+            FollowFacts facts;
+            facts.speed = 0.0;
+            facts.sinceStick = speedOnly ? 1e9 : now - lastPush;
+            facts.sinceChange = now - changedAt;
+            FollowGate const gate = FollowGateFor(facts);
+            ArbiterInput in;
+            in.physical = event;
+            in.gameWants = gameWants;
+            in.follow = true;
+            in.physicalCrouched = true;
+            in.canRestore = gate.canRestore;
+            in.explained = gate.explained;
+            in.nowSeconds = now;
+            ArbiterStep const step = a.Update(in);
+            insists += step.insisted ? 1 : 0;
+            if (step.action == CrouchAction::Crouch) {
+                gameWants = true;
+                ++putBacks;
+                a.Applied(true);
+            }
+            last = gameWants;
+            now += dt;
+        };
+        tick(false, CrouchEvent::Crouch);  // the physical crouch, asked and taken
+        check(gameWants && a.Owns(), "the physical crouch crouches Shepard");
+        putBacks = 0;
+        // Five short pushes (0.15 s each, 0.4 s apart), as the owner's toward the crate.
+        for (int push = 0; push < 5; ++push) {
+            for (int i = 0; i < 9; ++i) tick(true, CrouchEvent::None);
+            for (int i = 0; i < 24; ++i) tick(false, CrouchEvent::None);
+        }
+        for (int i = 0; i < 60; ++i) tick(false, CrouchEvent::None);
+        return gameWants;
+        };
+        int insists = 0, putBacks = 0;
+        bool const crouchedAfter = run(false, insists, putBacks);
+        check(insists == 0, "stands at the stick's pushes never count as the game insisting");
+        check(putBacks == 5, "each stand is put back once the stick rests");
+        check(crouchedAfter, "standing still after the pushes: crouched, as the player is");
+        int oldInsists = 0, oldPutBacks = 0;
+        bool const oldCrouched = run(true, oldInsists, oldPutBacks);
+        check(oldInsists > 0 && !oldCrouched, "the old gate (speed only) took the pushes for the game insisting (the owner's run)");
     }
     return failures;
 }
