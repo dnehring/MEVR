@@ -28,13 +28,13 @@ the twist bone that skins the wrist half and the hand, wrings to a point.
 # Fastest check
 
 `mevr armik twist` prints per arm the hand's angle on its forearm, the roll arm IK added and what the twist bones and the wrist
-took. `mevr armik twist off` is the broken run: `TwistWrist` (the trace's column) equals `TwistAdded`.
+took. `mevr armik twist off` is the broken run: `TwistWrist` (the trace's column) equals `TwistAdded`. Don't judge it with level
+controllers held at the eyes and rolled about the fist: that bends Shepard's wrist 90 degrees and is a deviation, not a twist.
 
 # Fix in place
 
-`core/ik/ForearmTwist` (called from `ik::PoseArm` with the hand's thumb side, `bone_pose::Arm::thumbInHand`): the added roll,
-measured as the thumb side's angle from the forearm's neutral (no flip at half a turn; unwrapped against the last tick), turns
-each twist bone about the forearm by its share (`(k + 1) / n * 0.9` from the elbow), the wrist keeping the rest. The hand's
+`core/ik/ForearmTwist` (called from `ik::PoseArm`): the added roll, the swing-twist of the hand's change on its forearm (a wrist
+bend adds nothing; unwrapped against the last tick up to half a turn and 29 degrees, then wrapped back), turns each twist bone about the forearm by its share (`(k + 1) / n * 0.9` from the elbow), the wrist keeping the rest. The hand's
 rotation, the forearm and everything on the hand are unchanged. `[Hands] forearmTwist = 0` brings the rigid forearm back. Any
 new carry of a subtree under a bone whose rotation is set outright needs the same thought: which helper bones share the
 rotation (research/14 "The forearm's twist").

@@ -566,24 +566,30 @@ armour to `ElbowTwist1`. Shares must leave little of the roll at the wrist for e
 
 1. `ik::FindArmChain` fills `ArmChain::foreTwist`: the forearm's children named twist or roll (not on the other side), with no
    children of their own and not above the hand (ME: `ElbowTwist1`, `ElbowTwist2`). Legs get none (`FindLegChain`).
-2. In `PoseArm`, with a rotation goal and `ArmGoal::twist.hasThumb`, after the rigid carry and before the commit:
+2. In `PoseArm`, with a rotation goal and twist bones, after the rigid carry and before the commit:
    `forearm_twist::Spread(animated arm, solved arm, twist bones ordered from the elbow (`Ordered`, by place), input)`.
-3. **The angle is anatomical** (no flip at half a turn): the hand's thumb side (`AnatomyInHand * +Y`, passed per arm as
-   `bone_pose::Arm::thumbInHand`) against the forearm's **neutral**, the direction from the forearm's axis toward the shoulder
-   (`NeutralInForearm`: the thumb side in a hammer grip; a fixed axis in the forearm bone's frame, since `OrientArm` carries
-   the bend plane), as a signed angle about elbow-to-wrist (`SignedAngleAbout`). 0 is neutral, about +-90 fully turned, +-180
-   (the thumb toward the point of the elbow) no arm reaches, so that is where the angle wraps. The added roll is the
-   controller's hand's angle (unwrapped against the last tick's, `Unwrap`: past half a turn it goes on) less the animated
-   hand's.
+3. **The roll added is a swing-twist measure:** `TwistAngle(rel1 * conj(rel0), axis)`, where `rel0`/`rel1` are the animated and
+   the solved hand in their forearm bone's axes (`conj(forearm) * hand`) and `axis` the forearm's (elbow to wrist) in the
+   forearm bone's axes (the same before and after: the forearm is carried rigidly). A bend of the wrist is swing and adds
+   nothing (tested). It is unwrapped against the last tick's (`Unwrap`), but only within `kMaxUnwrapped` (pi + 0.5): past it
+   the roll wraps back (unbounded continuity wound ME2's first sweep up to 468 degrees: the IK's elbow is not the player's, so
+   near half a turn the roll crosses back and forth).
+   **Not the thumb-side angle:** the first version measured each hand's thumb side (`AnatomyInHand * +Y`) against the forearm's
+   neutral (the direction toward the shoulder, the hammer grip's thumb side) and took the controller hand's angle less the
+   animated one's. On ME3 (casual sleeves, the wrists bent by the synthetic grip) it read palms up as further pronation: under a
+   strongly bent wrist the projected thumb side is mostly swing. That angle stays as a diagnostic (`Result::hand`, `animated`,
+   `hasAngles`; the trace's `TwistHand`, `TwistAnimated`).
 4. Each twist bone turns about the solved forearm's axis, in place, by its share of the added roll (clamped to 1.5 pi): by
-   default the k-th of n from the elbow `(k + 1) / n * 0.9` (`Share`; ME: 0.45 and 0.9). The wrist joint keeps the rest.
+   default the k-th of n from the elbow `(k + 1) / n * 0.9` (`Share`; ME: 0.45 and 0.9; `Input::shares` overrides). The wrist
+   joint keeps the rest.
 5. Unchanged: the hand's rotation (the goal's, exactly), its place, the forearm, every other bone, the fingers, `Prop01`/`LHIK`
-   and the gun (children of the hand), the support grip, the mirror (the left-hand gun: the same call per Shepard arm with
-   that arm's thumb), hand contact and the gun kick (they move the goal before the call). Tested in
-   `tests/ForearmTwistTests.cpp` (both arms, the sweep to 260 degrees, off, a straight arm, the leg).
-6. The writer (`engine/BonePose`) keeps per arm the last angle and neutral for 250 ms (a straight arm in both the animation
-   and the solve borrows the last neutral; with none nothing turns). `[Hands] forearmTwist = 1` (default; a bug fix), 0 the old
-   rigid forearm (still measured). Console `mevr armik twist [on|off|auto]` (off: the broken run) prints the latest numbers.
+   and the gun (children of the hand), the support grip, the mirror (the left-hand gun: the same call per Shepard arm), hand
+   contact and the gun kick (they move the goal before the call). Tested in `tests/ForearmTwistTests.cpp` (both arms, the shares,
+   the sweep to 200 degrees, the wrap past it, off, a straight arm, a wrist bend alone, the leg).
+6. The writer (`engine/BonePose`) keeps per arm the last added roll for 250 ms (`TwistState`). `Request::forearmTwist` must be
+   copied by `TakeRequest` (gotchas/bone-pose-request-field-not-copied: it is). `[Hands] forearmTwist = 1` (default; a bug
+   fix), 0 the old rigid forearm (still measured). Console `mevr armik twist [on|off|auto]` (off: the broken run) prints the
+   latest numbers.
 
 ### Measuring it
 
@@ -591,9 +597,12 @@ armour to `ElbowTwist1`. Shares must leave little of the roll at the wrist for e
   `Twist2` (what each bone turned), `TwistWrist` (the roll left at the wrist joint), degrees, and the animation's own twists
   (`AnimHandTwist`, `AnimTwist1`, `AnimTwist2`: each in the animated forearm's axes, bind offsets included) for the authored
   shares.
-- The roll: `python tools/make-walk-recording.py out.mevrrec 3 90 --hands view --pitch -10 --plan
-  stand:2,roll@0:4,roll@90:4,roll@-80:4,rollsweep@100@0.25:16` (`roll@DEG`: both palms turned DEG up, + supination, the left
-  mirrored; `rollsweep@AMP@HZ`: -AMP..+AMP), replayed with `tools/replay.ps1 -Loop`, snapshots at each held roll.
+- The roll: `python tools/make-walk-recording.py out.mevrrec 3 90 --hands chest --hand-pitch 45 --pitch -30 --plan
+  stand:2,roll@0:3,rollto@90:2,roll@90:3,rollto@-80:3,roll@-80:3,rollto@0:2,rollsweep@100@0.25:12` (`roll@DEG`: both hands
+  turned DEG about the head's flat ahead axis, + palms up (seen on ME3), the left mirrored; `rollto@DEG`: eased there over the
+  segment; `rollsweep@AMP@HZ`: -AMP..+AMP; `--hand-pitch 45`: the controllers' fronts up as a hand holds them, from an owner
+  recording). **Not** `--hands view` with level controllers rolled about the fist (the first ME2 run): the hands at the eyes
+  bend Shepard's wrist 90 degrees and that roll is a deviation, not a twist (the measure moved 10 degrees).
 - The run: `tools/le2-halcyon-run/wrist.ps1` (every game: `-Holder <you> [-Game LE2|LE3]` in an open stretch, ME1 `-Game LE1
   -Session $Session` from a `tools/fake-headset-session.ps1` script): modes off then on (`mevr armik twist`), phases `roll`
   (empty hands), `gun` (the pistol drawn by the holsters, `mevr weapon pistol`, the grip held) and `walk` (no roll: the
