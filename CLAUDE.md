@@ -341,6 +341,10 @@ switching frameworks.
   leaked the machine-wide compile slots it shared, and every later build hung with no cl.exe running
   (gotchas/msbuild-cross-build-semaphore); a tree configured from an older commit still sets it, so keep passing
   `-p:EnforceProcessCountAcrossBuilds=false` (harmless otherwise).
+- **A build of latest for the owner to play: `tools/play-latest.ps1`** (2026-11-26; `-Games`, `-Ref`, `-Tests`, `-NoInstall`):
+  a warm, locked worktree (`.claude\worktrees\play-latest`, its `build-mono`) moved to main, only the install's targets
+  built, `deploy-asi.ps1` per game (the replaced files to `%LOCALAPPDATA%\MEVR\play-backup`, newest 3), then
+  `clean-worktrees.py --apply` removes finished worktrees. 16 s with nothing changed; never a fresh worktree for this.
 - Deploy: `tools/deploy-asi.ps1 -Game LE1` (needs the ME3MM ASI loader). The log is at
   `<Win64>/Logs/LE1MEVR.log` or `%LOCALAPPDATA%/MEVR/`.
 - **Hot reload (default build):** `LE1MEVR.asi` is a small host; the code lives in
