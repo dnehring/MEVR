@@ -38,7 +38,7 @@ def main():
 
     result = run(['--self-test', '--game', 'LE2'])
     check('15 synthetic inspection checks passed' in result.stdout, 'synthetic property invariants')
-    for options in (['--game'], ['--game', 'LE3'], ['--game', 'LE1', '--game', 'LE2']):
+    for options in (['--game'], ['--game', 'LE4'], ['--game', 'LE1', '--game', 'LE2']):
         run(['unused', 'unused', *options], expected=2)
     for mode in ('--wheels', '--vo-extract', '--references'):
         run(['unused', 'unused', '--game', 'LE2', mode, 'unused'], expected=2)
@@ -116,6 +116,12 @@ def main():
             run([cooked, declaration, '--game', 'LE2', '--script', 'BioConversation.SelectInterruption', '--only', 'SFXGame'])
             check('native function bool SelectInterruption' in declaration.read_text(),
                   'LE2 script inspection identifies native declaration without inventing a body')
+            plain, defaults = root / 'pawn-plain.txt', root / 'pawn-defaults.txt'
+            run([cooked, plain, '--game', 'LE2', '--class-dump', 'BioPawn', '--only', 'SFXGame.pcc'], expected=1)
+            run([cooked, defaults, '--game', 'LE2', '--class-dump', 'BioPawn', '--only', 'SFXGame.pcc', '--with-defaults'])
+            check('Default__BioPawn' not in plain.read_text() and 'SFXGame.pcc:Default__BioPawn' in defaults.read_text()
+                  and 'CylinderComponent = Default__BioPawn.CollisionCylinder' in defaults.read_text(),
+                  'class dump keeps default objects only with --with-defaults')
             check(hashlib.sha256(package.read_bytes()).hexdigest() == before, 'inspected package remains unchanged')
             event_file = root / 'event.json'
             run([cooked, event_file, '--game', 'LE2', '--state-events', '4551', '--only', 'Startup_INT'])

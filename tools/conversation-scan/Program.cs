@@ -26,7 +26,7 @@ internal static class Program
             Console.Error.WriteLine("conversation-scan <BioGame> <out.jsonl> --traversal-census [--game LE1|LE2|LE3] [--only <text>] [--threads n]  ladders, cover moves and traversal classes (research/81)");
             Console.Error.WriteLine("conversation-scan <BioGame> <out.jsonl> --power-census [--game LE1|LE2|LE3] [--threads n]  power classes, defaults, talent tables, power config (research/86)");
             Console.Error.WriteLine("conversation-scan <CookedPCConsole> <out.txt> --references <name,name,...>  which level objects point at those conversations");
-            Console.Error.WriteLine("conversation-scan <CookedPCConsole> <out.txt> --class-dump <Class> [--only <file text>]  every object of a class, its properties");
+            Console.Error.WriteLine("conversation-scan <CookedPCConsole> <out.txt> --class-dump <Class> [--only <file text>] [--with-defaults]  every object of a class, its properties (with its default objects)");
             Console.Error.WriteLine("conversation-scan <BioGame> <out.jsonl> --class-census <regex> [--game LE1|LE2|LE3] [--only <file text>] [--threads n]  which packages hold which classes (research/90)");
             Console.Error.WriteLine("conversation-scan <CookedPCConsole> <out.txt> --script <Class.Function> [--only <file text>]  a script function or state, decompiled (game code: never commit it)");
             return 2;
@@ -162,7 +162,8 @@ internal static class Program
         string classDump = args.SkipWhile(a => a != "--class-dump").Skip(1).FirstOrDefault();
         if (classDump != null)
         {
-            return ClassDump.Run(args[0], args[1], classDump, args.SkipWhile(a => a != "--only").Skip(1).FirstOrDefault());
+            return ClassDump.Run(args[0], args[1], classDump, args.SkipWhile(a => a != "--only").Skip(1).FirstOrDefault(),
+                args.Contains("--with-defaults"));
         }
         string references = args.SkipWhile(a => a != "--references").Skip(1).FirstOrDefault();
         if (references != null)

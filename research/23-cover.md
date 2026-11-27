@@ -981,7 +981,7 @@ So a real crouch is already the game's crouch (the smaller target and the cover 
 the player sees and VR cover's judgement, but not the point the enemies shoot at and not the shape the game's own hit code tests:
 whether a shot that the game aimed at the pawn's place reaches the drawn body is the game's question, answered at the pawn. Which
 shape the shots test, the cylinder or the skeletal mesh's physics bodies (which our bone writes move with the drawn body), is
-**[verify]**: a shot along a line that passes the drawn head 0.5 m beside the pawn would say (`mevr cover hit` is the game's own
+**[verify]** (answered offline in 10.8: the physics bodies, on all three games): a shot along a line that passes the drawn head 0.5 m beside the pawn would say (`mevr cover hit` is the game's own
 `SFXTakeDamage` and skips the hit test; a real enemy's shot with `mevr calltrace` on the projectile's touch would show it).
 
 **Option A: shots dodge with the head (damage only).** At the damage call VR cover already answers (ME1 `ProxyTakeDamage`, ME2
@@ -1020,7 +1020,158 @@ for all three games (one shared rule, small, reversible by a setting), and B as 
   the cover watch saw nothing of the game's in this stretch).
 - **The headset** (notes/headset-checklist.md): the crouch at the Lazarus crate with a real step, the stick's pushes crouched, L3
   and seated L3, on ME2 and ME3.
-- **Questions only the owner answers:** (1) the hitbox options above; (2) a crouched walk with the weapon away: ME1 and ME2 stand
+- **Questions only the owner answers:** (1) the hitbox options above, revised in 10.8.4 with what the shots test (since lane
+  BETA4: the hitbox already is the drawn body for bullets on all three games; recommendation: build nothing for bullets after
+  10.8.5's check); (2) a crouched walk with the weapon away: ME1 and ME2 stand
   Shepard up to walk (the game's rule; the crouch comes back once still), and L3's crouch is not put back after such a walk (as on
   ME1): keep, or put L3's back too, or let ME2 walk crouched with the weapon away; (3) the lean's depth limit (10.2) is a bug fix of
   an approved default: confirm it (a drop to the calibrated crouch is a crouch, however far the head went).
+
+### 10.8 Which shape the shots test, on all three games (lane BETA4, 2026-11-27; offline, no game run)
+
+The answer to 10.6's **[verify]**, read from the installed packages' class defaults and the three exes' native code (no game run;
+the in-game check that confirms it is 10.8.5). **In short: an enemy's bullet never tests the collision cylinder on any of the
+three games. It tests the skeletal mesh's physics bodies, which sit at the bones our bone writes set, so the hitbox already is the
+drawn body (its slide up to 0.75 m, the squat, the lean); and on ME2 and ME3 the enemy also aims at the drawn chest.** What stays
+at the pawn is the cylinder's world: swept-box checks (ME1's grenades and line powers, any projectile or shotgun trace with a size),
+area damage, the game's cover cone, and (on ME1) possibly the enemy's aim point.
+
+#### 10.8.1 How it was read (repeatable, no game)
+
+- **Class defaults:** the scanner's `--class-dump` with the new `--with-defaults` (it keeps the default objects, so a component
+  template's archetype chain can be followed to its class default). Into a private folder (game data):
+  `conversation-scan <game>\ME<n>\BioGame\CookedPCConsole <new.txt> --game LE<n> --class-dump CylinderComponent --only SFXGame.pcc`,
+  the same for `SkeletalMeshComponent`, `BioPawn`, `SFXPawn_Player`, `PrimitiveComponent`, `RB_BodySetup` (`--only Engine.pcc
+  --with-defaults` for the engine's class defaults). Script with `--script grep:<word> --only SFXGame.pcc` (game code: private).
+- **Native code:** `tools\ghidra\decompile.ps1 [-Game LE2|LE3] <rva>` on the three projects. The vtable slots were read from the
+  spliced exes' `.rdata` (a 64-bit pointer to `USkeletalMeshComponent::UpdateBounds`, then the neighbouring slots), and the line
+  check's slot from `AActor::execTraceComponent` (the one native that calls a single component's line check).
+
+#### 10.8.2 The facts, per game
+
+**The pawn's two collision shapes (class defaults, the same shape on all three games):**
+
+| Object (package) | ME1 | ME2 | ME3 |
+|---|---|---|---|
+| `Default__CylinderComponent` (Engine) | `BlockZeroExtent`, `BlockNonZeroExtent` true | same | same |
+| `Default__Pawn.CollisionCylinder` (Engine) | `CollideActors`, `BlockActors` true, r 34 h 78 | same | same |
+| `Default__BioPawn.CollisionCylinder` (SFXGame) | **`BlockZeroExtent = false`**, r 30 h 88 | **false**, r 33 h 88 | **false**, r 30 h 88 |
+| `Default__BioPawn.BioPawnSkeletalMeshComponent` (SFXGame) | **`CollideActors`, `BlockZeroExtent` true**; `BlockNonZeroExtent` never set (false); `RBChannel` Pawn | same | same |
+| its physics asset | from the appearance at run time | `PHY_HMM_HVYa` in `Default__SFXPawn_Player` (the appearance may change it) | from the appearance |
+| `Default__SkeletalMeshComponent` (Engine) | `LineCheckBoundsScale` (1,1,1); the bounds-only line check not set | same | same |
+| `Default__RB_BodySetup` (Engine) | `bBlockZeroExtent`, `bBlockNonZeroExtent`, `bConsiderForBounds` true | same | same |
+| `Default__Projectile.CollisionCylinder` (Engine) | r 0 h 0 (a zero-size move) | same | same |
+| projectiles with a size (SFXGame) | `BioGrenadeProjectile` r 5 h 1, `BioLinePowerProjectile` r 10 h 10 | none in SFXGame | none in SFXGame |
+| `BioPawn.AimNodes` (SFXGame) | `FAKE_Cover, Head, LeftShoulder, RightShoulder, Chest2, Root, LeftKnee, RightKnee` | the same with `Chest1` | as ME1 |
+
+So a **zero-extent line check** (a bullet) passes the cylinder and can only stop on the mesh; a **swept box** (an extent) stops on
+the cylinder and never on the mesh.
+
+**The enemy's shot:**
+
+- **ME1:** `ABioWeaponRanged` fires each pellet through its vtable slot +0x918 (`0xC62D40`, called from the shot at `0xC589F0`),
+  which calls `UWorld::SingleLineCheck` (`0x409000`) with a **zero extent** and the flags `0x10220BF` (UE3's `TRACE_ProjTargets` and
+  `TRACE_ComplexCollision`, plus `0x1000000`, ME1's own bit: [verify] its meaning), then checks again from the hit when the shot passes
+  through. The aim: `BioAiController.GetAdjustedAimFor` turns toward `GetAimLocation` plus a random error; `GetAimLocation` takes
+  the target's `m_oBehavior.GetTargetZoneLocation()` (native, behaviour vtable +0x398; the appearance's
+  `GetTargetZoneLocation(nIndex, SkeletalMeshComponent, out vLocation)` takes the mesh, so a point on the skeleton: **[verify] which
+  bone and whether it reads the posed bones**), or, for a target in the game's cover, the step-out point from its `Location`.
+- **ME2:** script `SFXWeapon.InstantFire` → `Weapon.InstantFire` (the engine's: start at `GetWeaponStartTraceLocation`, toward
+  `GetAdjustedAim`) → `SFXWeapon.CalcWeaponFire` → the native `SFXGame.CalcWeaponFire` (`0xB34A70` → `0xB6C6C0`), which calls
+  `UWorld::MultiLineCheck` (`0x5800A0`) with a **zero-vector extent** (a global; the script's optional `Extent` is not passed on) and
+  flags `0x228BF` (`TRACE_ProjTargets`, `TRACE_Material`, `TRACE_ComplexCollision`). The aim: `BioAiController.GetAdjustedAimFor`
+  → `SFXAI_Core.GetAimLocation` → `GetEnemyLocationByIndex(i)` (`0xB51350` → `0xB17C80`): the perception's stored place for that
+  enemy (the entry's first vector; the second with LT 1). **The perception update (`ABioAiController::execUpdateEnemyInfo` →
+  `0xB27E00`) stores `BioPawn.GetAimNodeLocation(4)` (`0xAA2530`): aim node 4, `Chest1`, the bone's world place from
+  `GetBoneMatrix`**, falling back to the pawn's place only when the node isn't found (and a cover slot's view point for a target
+  in the game's cover). LT 2 reads the same node live.
+- **ME3:** `SFXWeapon.InstantFire` (its own: the start and aim as ME2's) → `CalcWeaponFire` → `CalcWeaponFire_Native(Start, End,
+  List, PenetrationMax, Extent)` (`0xB75F50`) → the weapon's vtable +0x7E0; the function there (`0xC5FF20`, by the vtable read: its
+  start was guessed, **[verify]**) makes its `UWorld::MultiLineCheck` with flags `0x228BF` and **the script's extent: zero** for every
+  weapon but the shotguns' latent fire (`SFXWeapon_Shotgun_Base.PollLatentFire` passes `TraceExtent`, zero in SFXGame's class
+  default; other packages' shotgun classes **[verify]**). The aim: `SFXAI_Core.GetAimLocation` → `GetEnemyLocationByIndex(i, 1)`
+  (`0xB72410` → `0xB08500`, the same three cases as ME2's: stored places, LT 2 live through `GetAimNodeLocation(4)`, `Chest2`,
+  `0xA8C330`, which reads `GetBoneMatrix`) plus `DirectAimOffset` on Z; that ME3's perception stores aim node 4 as ME2's does is
+  **[verify]** (its writers, `0xB0B340`/`0xB0F670`/`0xB12D70`, call the same node read; not followed further).
+
+**The line check against the player's mesh (the same native function on all three games, 3,887 bytes):**
+`USkeletalMeshComponent::LineCheck` (LE1 `0x5ADAC0`, vtable +0x3A8; LE2 `0x7B0370`, LE3 `0x7AB990`, +0x398): no mesh, no hit; if the
+component's bounds-only flag is set (LE1 `+0x438` bit 30, LE2 `+0x440`, LE3 `+0x43C`: `bEnableLineCheckWithBounds`, off by
+default) a box at its `Bounds` scaled by `LineCheckBoundsScale`; a mesh with per-polygon collision bones may test their triangles
+(also posed by `GetBoneMatrix`); else **the physics asset's line check** (LE1 `0x63CFA0`, LE2 `0x67A350`, LE3 `0x67D100`): every body
+whose `bBlockZeroExtent` (a line) or `bBlockNonZeroExtent` (a box) is set, **at its bone's `GetBoneMatrix`** (`SpaceBases` times the
+component's `LocalToWorld`: LE1 `0x583540`, LE2 `0x78C350`, LE3 `0x787FB0`); a bone whose matrix has a zero determinant (scaled to
+nothing) is skipped; the hit names the body's bone (the game's head shots).
+
+**What the world asks first:** `UWorld::MultiLineCheck` asks the world's collision hash (`World+0x188`, vtable +0x20), UE3's
+primitive octree, which takes a zero-extent check only to components with `BlockZeroExtent` and a box only to `BlockNonZeroExtent`
+(UE3's rule: **[verify]** in these exes, the octree's own function wasn't read). Its entry is the component's bounds:
+`UPrimitiveComponent::UpdateTransform` (LE1 `0x25CEE0`) calls `UpdateBounds` (vtable +0x368) and then takes the component out of the
+hash and puts it back, so the hash holds the bounds just computed: the physics bodies' box at the posed bones (`UPhysicsAsset::CalcAABB`,
+`0x638E20`, with `bConsiderAllBodiesForBounds`, which `game/ArmIk` sets on the driven body on every game) and `engine/BodyBounds`'
+padding (every game; R29 in the ledger). The skeletal mesh's tick runs `UpdateSkelPose` (our bone writes are its post-hook,
+`engine/BonePose`) and then that transform update, so the bounds and the bodies are the drawn pose.
+
+#### 10.8.3 What follows the drawn body today, and what doesn't
+
+| | ME1 | ME2 | ME3 |
+|---|---|---|---|
+| a bullet's hit test | **the drawn body** (physics bodies at the posed bones) | **the drawn body** | **the drawn body** (shotgun traces with a `TraceExtent`: the cylinder) |
+| the hash's bounds that gate it | the drawn body, padded | the drawn body, padded | the drawn body, padded |
+| where the enemy aims | a target zone on the skeleton, **[verify]**; the step-out point beside the pawn for a target in the game's cover (refused in VR) | **the drawn chest** (`Chest1`) at the last perception update (its interval: **[verify]**), plus the inaccuracy cone | **the drawn chest** (`Chest2`) + `DirectAimOffset`, **[verify]** the stored node |
+| a real step or lean (the slide, `[Hands] bodyMoveMaxM` 0.75 m) | the bodies move with it | the bodies and the aim point move | the bodies and the aim point move |
+| beyond the slide's 0.75 m | the eyes leave the body: shots hit the body where it stops | same | same |
+| a real squat (`crouchBody`) | the bodies go down with the head | same | same |
+| L3 crouched while standing (`crouchBodyUp`) | the bodies stand with the head; the game's crouched cylinder only for boxes | same | same |
+| the head body | stays (the first-person head hide is the head mesh's OwnerNoSee and three facial bones, not the head bone) | same | same |
+| swept boxes (grenades r 5, line powers r 10, sized projectiles and shotgun traces), area damage (from the pawn's place, **[verify]** per game), the game's cover cone, the enemy's line of sight before it fires (**[verify]**) | the pawn | the pawn | the pawn |
+
+So the owner's wish ("use my eyes position") is already the rule for bullets on all three games, as far as the body slides, and the
+sequels' enemies even aim at the drawn chest. What a real lean doesn't move is everything that asks the pawn: the cylinder (boxes,
+movement, triggers), area damage, the game's cover cone and (on ME1, until verified) the aim point. A lean past the cover's edge with
+the pawn behind it is judged by VR cover from the eyes (section 6.2) at the damage call, whatever shape was hit.
+
+#### 10.8.4 The options, revised with these facts (nothing built)
+
+- **Nothing (keep as is): the hitbox is the drawn body already.** Cost none. What remains different from "the eyes": the slide's
+  0.75 m cap, the perception's lag on the sequels' aim, ME1's aim point [verify], and the pawn's cases above.
+- **Option A, revised (a dodge at the damage call):** for bullets it is now redundant (a bullet that misses the drawn body is
+  already a miss), so it would only cover the cylinder's cases: a swept-box hit or a projectile whose line from the shooter passes clear
+  of the drawn body counted as a miss through the damage call's answers (VR cover's seam). Small, one shared rule; but it makes ME1's
+  grenades and the shotguns' boxes easier to dodge than the game made them, and area damage has no line to test (it keeps the game's
+  rule). Worth it only if the in-game check finds the boxes matter.
+- **Option C (only the hit shapes follow): done by the game's own data** for bullets: nothing to build. Its remainder, moving the
+  cylinder's box test, has no movement-free way (the cylinder is the movement collision) and isn't needed for bullets.
+- **Option B (room-scale: the pawn follows the real steps):** the only one that also moves the enemy's line of sight, the area damage,
+  the cover cone, triggers and ME1's aim point. Unchanged from 10.6: the largest, for when room-scale is wanted.
+- **A small new option, D (if the in-game check shows ME1's aim stays at the pawn):** ME1's `GetAimLocation` answered with the
+  drawn chest for the player (a post-handler on `BioAiController.GetAimLocation` writing the out vector: the shared core's "aim point
+  of the VR player" plus ME1's adapter). Small; it gives ME1 what ME2 and ME3 already do.
+
+**Recommendation:** run the check below on each game first; if it confirms, tell the owner the hitbox already follows them (within the
+slide's 0.75 m) on all three games and build nothing for bullets; take D on ME1 only if its aim stays at the pawn; keep A for later
+and only for the swept-box cases if they show in play; B stays the room-scale step.
+
+#### 10.8.5 The in-game check, one per game (for BETA3 or a later lane; ~5 minutes each)
+
+The same on each game, a hit-rate A/B: the drawn body over the pawn, then slid 0.6 m sideways by a real step (the head replayed 0.6 m
+to the right, the pawn still). If the shots test the drawn body and the enemy aims at it, both halves take hits at the same rate; if
+the enemy aims at the pawn, the stepped half takes almost none (the bullets pass the cylinder); if the shots tested the cylinder,
+the stepped half would still take every hit.
+
+1. A fixture with one enemy shooting at the player from 8-15 m, the player in the open, `god` off for the measured stretch (a
+   restore point first): ME1 Eden Prime's geth (`tools/fake-headset-session.ps1`, a validation save from `tools/save-dictionary.py`,
+   or `spawnpawn` + `mevr setloc` as in research/86 section 10.10.1); ME2 Save 4's LOKI mechs at Freedom's Progress
+   (`tools/le2-halcyon-run/load.ps1`); ME3 `tools/le2-halcyon-run/me3-combat.ps1`'s troopers (BioP_SPDish). Weapons drawn
+   (`[Hands]` as shipped), `[Cover] log = 1` in the run's settings (every judged hit logged), `mevr cover off` so VR cover cuts nothing.
+2. A replay with tracked hands and the step: `python tools/make-walk-recording.py <new>.mevrrec --plan stand:20,step@0.6@0:20 --ease
+   0.5 --hands chest` (+ `--stand-eye` with the calibration's height on ME2), `tools/replay.ps1 -Path <it> -Inputs -Loop` (the
+   stick stays still: the pawn doesn't move). `mevr cover eyes` and a snapshot in each half (`tools/snapshot.ps1 -Delay 25`): the
+   snapshot's `mod.torso` names the slide (`bodyMoveM` about 0.6), so the drawn body is beside the pawn.
+3. Count the `vr cover: a hit from` lines per half (`HitDetail` names the shooter and the distance) and the health/shield drop
+   (`mevr qa status` on the sequels); `mevr calltrace 20 instantfire calcweaponfire takedamage` once in each half counts the shots fired.
+4. Record per game: shots fired, hits taken in each half, and the verdict (drawn body / pawn). On ME1 a drop in the stepped half means
+   its aim point is the pawn (option D); on a sequel a drop means its perception doesn't store aim node 4 there.
+
+A quicker first look on ME2 alone (BETA3 offered one shot): the same with the stepped half only and 30 s of fire; any hit means the
+shots don't fly at the cylinder.

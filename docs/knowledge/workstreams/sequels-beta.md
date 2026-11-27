@@ -138,6 +138,13 @@ At most two lanes at a time, one game run at a time (`tools/le2-halcyon-run/run-
   over). Recorded in [docs/le2-skycar-research.md](../../le2-skycar-research.md) "Two crashes of 2026-11-26" with the run
   that would confirm it.
 
+# What lane BETA4 closed (2026-11-27, no game run)
+
+- **The hitbox question (T31; the owner's "use my eyes position"):** which shape the shots test, answered offline on all three
+  games (research/23 section 10.8): a bullet passes the pawn's cylinder (`BlockZeroExtent = false`) and tests the mesh's physics
+  bodies at the posed bones, so the hitbox already is the drawn body; the sequels' enemies aim at the drawn chest. The hit-rate A/B
+  that confirms it per game is 10.8.5; the owner's question is now whether anything beyond bullets should follow (10.8.4).
+
 # Citations
 
 - [docs/trilogy-plan.md](../../trilogy-plan.md) (T01-T61), [docs/trilogy-parity-ledger.md](../../trilogy-parity-ledger.md).

@@ -50,7 +50,7 @@ Running it with no arguments prints every mode. `<cooked>` is a game's `CookedPC
 | Every wheel, card and reply line (Thespian), names list | `conversation-scan <cooked> scratch\thespian\lines.jsonl --wheels` (LE1 only) | `python tools/thespian-census.py lines.jsonl [--cases ...] [--vo-list ...] [--names]` |
 | Recorded lines as WAV for a bench | `conversation-scan <ISACT folder> <out folder> --vo-extract <list.tsv>` (LE1 only) | `tools/thespian-vo-bench.py` |
 | Ladders, cover move flags, traversal classes | `conversation-scan <BioGame> scratch\traversal\le3.jsonl --traversal-census --game LE3` | totals print and end the file |
-| One class's objects, a sequence, a script function, plot events | `--class-dump <Class>`, `--sequence <pkg>:<path>`, `--script grep:<text>` or `<Class.Function>`, `--state-events <ids> --only <pkg>`, `--references <names>` | read directly (LE3: `--script`, `--class-dump` only) |
+| One class's objects (with `--with-defaults` its default objects: the class defaults), a sequence, a script function, plot events | `--class-dump <Class> [--with-defaults]`, `--sequence <pkg>:<path>`, `--script grep:<text>` or `<Class.Function>`, `--state-events <ids> --only <pkg>`, `--references <names>` | read directly (LE3: `--script`, `--class-dump` only) |
 | Does ME2/ME3 have the engine names a module uses | none (LExSDKv2 headers as name lists) | `python tools/le2-name-audit.py [--game LE3] [modules...]` |
 
 Examples straight from the README (LE2):

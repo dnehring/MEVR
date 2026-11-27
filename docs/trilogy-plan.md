@@ -823,6 +823,13 @@ These unblock the most: almost every other entry gets smaller once they land.
   replays, unchanged but for the stick's fix. **Left:** ME3's covered hit and the Earth prologue's checks (no fixture: research/23
   10.4), the headset checks, and the owner's questions in research/23 10.7 (the hitbox options of 10.6, a crouched walk with the
   weapon away, the lean's depth limit).
+  **Lane BETA4 (2026-11-27, offline; research/23 section 10.8): which shape the shots test.** On all three games an enemy's
+  bullet is a zero-extent line check, which passes the pawn's cylinder (`BioPawn.CollisionCylinder.BlockZeroExtent = false`) and
+  stops only on the skeletal mesh's physics bodies, posed at the bones our bone writes set: the hitbox already is the drawn body (its
+  slide up to 0.75 m, the squat, the lean), and the sequels' enemies aim at the drawn chest (aim node 4 through `GetBoneMatrix`).
+  What stays at the pawn: swept boxes (ME1's grenades and line powers, sized projectiles and shotgun traces), area damage, the cover
+  cone, and ME1's aim point [verify]. Options revised in 10.8.4 (recommendation: build nothing for bullets); the in-game hit-rate
+  A/B that confirms it on each game is 10.8.5.
 - **Closes when:** `mevr cover hit` shows no damage covered and full damage exposed, and A never snaps, on each sequel.
   ME2 also: the shields' wait before recharging is two thirds behind cover (`mevr cover regen`), whole exposed (the faster
   recharge, granted 2026-11-16 and built by lane GR: research/23 section 7.5; ME1 and ME3 have no such rule).

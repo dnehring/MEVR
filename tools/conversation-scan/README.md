@@ -85,7 +85,9 @@ export or import, whose class (or, for a class object, its own name) matches a c
 conversation-scan <Game>\ME3\BioGame scratch\veh\le3.jsonl --class-census "vehicle|turret|atlas|possess" --game LE3 [--only <file text>] [--threads 8]
 ```
 
-ME2 24 s over 6,543 packages. Follow a hit with `--class-dump <Class> --only <package>` for its properties. Game data: keep it
+ME2 24 s over 6,543 packages. Follow a hit with `--class-dump <Class> --only <package>` for its properties (`--with-defaults`
+keeps the class's default objects too, `Default__BioPawn`: a component template's archetype chain ends in its class default;
+research/23 section 10.8 read the player pawn's collision flags so on all three games). Game data: keep it
 in scratch.
 
 ## LE2 commands
