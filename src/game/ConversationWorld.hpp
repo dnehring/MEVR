@@ -52,6 +52,11 @@ bool MomentViewOn();
 struct BodyAwayState {
     bool on = false;
     double riseUnits = 0.0;
+    // Where riseUnits assumes the animated pose's floor is, in the mesh's component space (minus the pawn's cylinder half height;
+    // NaN: not given). ME2's cutscenes park his pawn at the world's origin while the matinee animates his bones at the scene, so
+    // the pose's own floor is 120 m from the pawn's: the writer then measures the rise from the pose's floor (TorsoGoal::
+    // bodyRiseFloorZ). The sequels only.
+    double riseFloorZ = std::numeric_limits<double>::quiet_NaN();
     // How far the legs stand by leg IK (1) instead of playing the script's walk animation in place (0): 1 while the view
     // rests, 0 while it moves (the stick, the guided walk), eased; 0 with [Cinematics] worldLegs = walk.
     double legsStand = 0.0;

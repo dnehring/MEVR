@@ -387,6 +387,11 @@ bool OnFoot() {
     // A seat in a held scene (research/76 section 11): the player's upper body over the seat's frame, as on foot (the head drive
     // stands down while he sits, so without this the seated body was the animation's in a cinematic mode).
     conversation_world::BodyAwayState const away = conversation_world::BodyAway();
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+    // A held moment on the sequels (game/SequelConversationWorld: BodyAway().on): his body goes with the player, as ME1's moments
+    // (whose InWorld() above already covers them).
+    if (away.on) return true;
+#endif
     return away.headDrives || away.seatCapture || away.seatedBody;
 }
 
@@ -1351,14 +1356,11 @@ void Drive(double deltaSeconds) {
     } else if (info->head >= 0) {
         headBone = engine::skeleton::BoneLocation(mesh, info->head, engine::skeleton::Space::World);
     }
-#if defined(MEVR_GAME_LE1)
     // The view held away from Shepard's pawn (a scripted walk; research/69 "The body stays with the player") is first
     // person whatever the distance to his animated head: his body is drawn where the player stands (the body follower).
+    // Every game since 2026-11-26 (the owner's ME2 prologue: the walk with Joker had no body; research/76 section 2 B's note).
     conversation_world::BodyAwayState const away = conversation_world::BodyAway();
     bool const bodyAway = away.on;
-#else
-    bool const bodyAway = false;
-#endif
     // The player's head drives Shepard in a held scene (the owner's "Your head drives him", 2026-11-20; cw::StepHeadDrive): the
     // view's frame whatever his animated head does (a drink's matinee lays it on the bar, a metre in front of the eyes, where the
     // distance test put arm IK in its third person: the body stayed the animation's), every game.
