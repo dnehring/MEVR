@@ -58,6 +58,7 @@ struct Values {
     bool crouchBody = true;        // [Hands] crouchBody (research/29 "The eyes inside the body", 2026-11-18)
     bool crouchBodyUp = true;      // [Hands] crouchBodyUp: ...and up to a head above it (the owner's yes, 2026-11-19)
     bool fistOnGrip = true;        // [Hands] fistOnGrip (research/25 section 19, 2026-11-18)
+    bool forearmTwist = true;      // [Hands] forearmTwist (research/14 "The forearm's twist", 2026-11-26)
     double recoilHaptic = 0.5;   // [Hands] recoilHaptic
     bool gunKick = true;         // [Hands] gunKick (research/24 section 8)
     double gunKickScale = 1.0;   // [Hands] gunKickScale
@@ -157,6 +158,9 @@ constexpr char const* kDefaultFile =
     "; along his forearm, so turning your wrists turns his hand in place. 0: the wrist 7 cm along the handle's axis (before\n"
     "; 2026-11-18: his hands swung inward when you held the controllers upright or rolled your wrists).\n"
     "fistOnGrip = 1\n"
+    "; forearmTwist: 1 turns Shepard's forearm with his hand when you turn your wrist (the forearm's twist bones take the\n"
+    "; roll, as a real forearm does), so his wrist doesn't wring thin with the palm up. 0: the whole roll at the wrist.\n"
+    "forearmTwist = 1\n"
     "; armStretch: how far Shepard's arms may stretch to keep the hands on the controllers (1-1.25).\n"
     "armStretch = 1.25\n"
     "; trackingScale: Unreal units per meter of hand and head motion; 0 = the view's own scale.\n"
@@ -1036,6 +1040,9 @@ Values ReadValues(Ini const& ini) {
     }
     if (Number(ini, "Hands", "fistOnGrip", flag)) {
         values.fistOnGrip = flag != 0.0;
+    }
+    if (Number(ini, "Hands", "forearmTwist", flag)) {
+        values.forearmTwist = flag != 0.0;
     }
     if (Number(ini, "Hands", "legsTwistDeg", values.legsTwistDeg)) {
         values.legsTwistDeg = std::isfinite(values.legsTwistDeg) ? std::clamp(values.legsTwistDeg, 30.0, 90.0) : 60.0;
@@ -2851,6 +2858,10 @@ bool FistOnGrip() {
     return gValues.fistOnGrip;
 }
 
+bool ForearmTwist() {
+    return gValues.forearmTwist;
+}
+
 double RecoilHaptic() {
     return gValues.recoilHaptic;
 }
@@ -3600,6 +3611,8 @@ void Refresh() {
         {L"Hands", "Hands", L"crouchBodyUp", "crouchBodyUp", L"1"},  // up too since 2026-11-19 (the owner's yes; moved above)
         // The controller's handle in Shepard's fist (2026-11-18, research/25 section 19).
         {L"Hands", "Hands", L"fistOnGrip", "fistOnGrip", L"1"},
+        // The forearm turns with the hand (2026-11-26, research/14 "The forearm's twist"): a bug fix, on by default.
+        {L"Hands", "Hands", L"forearmTwist", "forearmTwist", L"1"},
         // The weapon drawn, like exploring (2026-10-25, research/38).
         {L"Hands", "Hands", L"exploreStance", "exploreStance", L"0"},
         {L"Hands", "Hands", L"exploreStanceStorm", "exploreStanceStorm", L"1"},

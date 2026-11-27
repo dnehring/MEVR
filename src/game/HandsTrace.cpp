@@ -130,6 +130,21 @@ void Tick(ue3::Object* mesh, double deltaSeconds) {
     } else {
         row += ",,,";
     }
+    // The forearm's twist (research/14 "The forearm's twist"), degrees, per arm: the animated hand's angle on its forearm, the
+    // controller's, the roll arm IK added between them, what each twist bone took (from the elbow) and what the wrist kept.
+    std::array<engine::bone_pose::ForearmTwistSample, 2> const twists = engine::bone_pose::LatestForearmTwist();
+    std::string twistColumns;
+    for (int side : {0, 1}) {
+        ik::forearm_twist::Result const& tw = twists[static_cast<std::size_t>(side)].result;
+        if (twists[static_cast<std::size_t>(side)].valid && tw.measured) {
+            constexpr double kDeg = 180.0 / std::numbers::pi;
+            twistColumns += std::format(",{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f}", tw.animated * kDeg, tw.hand * kDeg,
+                tw.added * kDeg, tw.turned[0] * kDeg, tw.turned[1] * kDeg, tw.atWrist * kDeg, tw.animatedHandTwist * kDeg,
+                tw.animatedBoneTwist[0] * kDeg, tw.animatedBoneTwist[1] * kDeg);
+        } else {
+            twistColumns += ",,,,,,,,,";
+        }
+    }
     for (int side : {0, 1}) {
         // Drawn: the pose the writer wrote into the frame just drawn, through the mesh's LocalToWorld as drawn.
         bool const same = usable && goals.valid && goals.mesh == mesh && goals.bones[side] >= 0;
@@ -155,6 +170,7 @@ void Tick(ue3::Object* mesh, double deltaSeconds) {
             row += Empty3();
         }
     }
+    row += twistColumns;
     row += '\n';
     std::fputs(row.c_str(), gTrace.file);
     ++gTrace.rows;
@@ -192,6 +208,10 @@ std::string Command(std::string const& args) {
         for (char const* what : {"Drawn", "Goal", "Carried", "Ctl"}) {
             header += std::format(",{0}{1}X,{0}{1}Y,{0}{1}Z", side, what);
         }
+    }
+    for (char const* side : {"l", "r"}) {
+        header += std::format(",{0}TwistAnimated,{0}TwistHand,{0}TwistAdded,{0}Twist1,{0}Twist2,{0}TwistWrist,{0}AnimHandTwist,"
+                              "{0}AnimTwist1,{0}AnimTwist2", side);
     }
     header += '\n';
     std::fputs(header.c_str(), f);

@@ -57,6 +57,10 @@ struct Arm {
     // The wrist target's distance from the shoulder (after the torso and clavicle moved it) is
     // scaled by this: arm-length calibration (the player's full reach is Shepard's). 1: none.
     double reachScale = 1.0;
+    // The hand's thumb side in its bone's axes (AnatomyInHand * +Y, game/arm_ik): with Request::forearmTwist the roll the hand's
+    // rotation adds about the forearm is spread along the chain's twist bones (core/ik/ForearmTwist). Without it: none.
+    bool hasThumb = false;
+    ik::Vec3 thumbInHand;
 };
 
 // The upper body under the headset (core/ik/TorsoPose), solved before the arms so they reach
@@ -296,6 +300,9 @@ struct Request {
     std::array<Arm, 2> arms;  // 0 left, 1 right
     Torso torso;
     double maxStretch = 1.0;  // arms may stretch this much to reach (ik::ArmGoal::maxStretch)
+    // The forearm's twist (research/14 "The forearm's twist", [Hands] forearmTwist): a hand turned on its forearm turns the
+    // forearm's twist bones with it, so the wrist doesn't wring (the candy wrapper). False: the twist bones stay rigid.
+    bool forearmTwist = true;
     int head = -1;            // the head bone: its animated position is kept for AnimatedHead()
     Support support;
     // The sight alignment assist (game/sights, research/21): the held gun moves by this (component
@@ -717,5 +724,13 @@ struct ContactSample {
     bool gun = false;  // the right hand's gun took part (Contact::gun and a gun on the hand's goal)
 };
 std::optional<ContactSample> LatestContact();
+
+// The forearm's twist on the last write of each of Shepard's arms (0 left, 1 right; core/ik/ForearmTwist): the animated hand's
+// angle on its forearm, the controller's, the roll added, what each twist bone took and what the wrist joint kept. Fresh 500 ms.
+struct ForearmTwistSample {
+    bool valid = false;
+    ik::forearm_twist::Result result;
+};
+std::array<ForearmTwistSample, 2> LatestForearmTwist();
 
 } // namespace mevr::engine::bone_pose

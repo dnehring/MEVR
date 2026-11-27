@@ -7,6 +7,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Fixed: Shepard's wrist wrung thin when you turned your palms up (all three games).** Turning your wrist, the whole turn
+  happened at his wrist joint, and the skin there twisted down to a point like a sweet wrapper. Now his forearm turns along its
+  length with your hand, as a real forearm does, and the wrist keeps its shape palms up, palms down and anywhere between. Your
+  hands, the gun and the fingers are where they were. `[Hands] forearmTwist = 0` brings the old wrist back.
 - **Shepard is your size straight away after a load or a cutscene (all three games).** Coming back to first person, the body used
   to start at the game's size and grow to yours over about a second, with your eyes above his collar meanwhile; now it's your
   size from the first frame.

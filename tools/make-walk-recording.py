@@ -37,6 +37,10 @@ where they are (a mounted gun's drift with the head moving, research/le3-mounted
 right axis, a sine of the recording's time (the hands' stutter while walking, research/84). A plan with `sweep` segments
 (`lat@..+rat@..+lgrip+grip+sweep:60`) sweeps only in those, each from its own start (a mounted gun's drift check,
 research/le3-mounted-guns.md section 16).
+A `roll@DEG` part rolls both hands DEG degrees about their own forward axis (the fist's: the controller's grip -Z), the
+right hand clockwise seen from behind and the left mirrored, so + turns both palms up (supination: 90 from the neutral
+thumb-up grip is palm up) and - palms down; `rollsweep@AMP@HZ` rolls them -AMP..+AMP as a sine from the segment's start (the
+forearm's twist, research/14 "The forearm's twist": `--hands view --plan stand:2,roll@0:3,roll@90:3,roll@-80:3,rollsweep@100@0.25:16`).
 --tracking: which controllers have valid grip/aim poses (default both); none clears the recording's controller-active
 flag while retaining the recorded head. The current replay adapter forces active=true while replaying, so none tests
 invalid grips/aims; stop replay to test genuinely inactive controllers on the null headset. Use without replay -Inputs
@@ -126,6 +130,22 @@ def nlerp(a, b, w):
     return tuple(x / n for x in q) if n > 1e-9 else a
 
 
+def qmul(a, b):
+    """xyzw Hamilton product: b first, then a."""
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return (aw * bx + ax * bw + ay * bz - az * by,
+            aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw,
+            aw * bw - ax * bx - ay * by - az * bz)
+
+
+def rolled(pose, degrees):
+    """An xyzw+xyz pose turned `degrees` about its own forward axis (-Z): + clockwise seen from behind."""
+    h = math.radians(degrees) / 2.0
+    return (*qmul(pose[:4], (0.0, 0.0, -math.sin(h), math.cos(h))), *pose[4:])
+
+
 def smoothstep(x):
     x = min(max(x, 0.0), 1.0)
     return x * x * (3.0 - 2.0 * x)
@@ -204,7 +224,7 @@ def main():
         """'forward+lt' or 'stick@45@0.5+a': the name as given, the stick of the part that moves it."""
         sx = sy = 0.0
         for part in text.strip().split("+"):
-            if part.startswith(("turn@", "aim@", "lat@", "rat@", "look@")) or part in ("grip", "lgrip", "sweep"):
+            if part.startswith(("turn@", "aim@", "lat@", "rat@", "look@", "roll@", "rollsweep@")) or part in ("grip", "lgrip", "sweep"):
                 continue  # the hands' parts (frame by frame below), never the left stick
             if part.startswith("stick@"):
                 fields = part.split("@")
@@ -290,6 +310,16 @@ def main():
                 dx = 0.5 * sweep_m * math.sin(2.0 * math.pi * sweep_hz * (since if sweep_segments else t))
                 lh = (*lh[:4], lh[4] + dx * right[0], lh[5], lh[6] + dx * right[2])
                 rh = (*rh[:4], rh[4] + dx * right[0], rh[5], rh[6] + dx * right[2])
+            for part in parts:  # the wrists rolled (+ palms up): the right hand clockwise seen from behind, the left mirrored
+                roll = None
+                if part.startswith("roll@"):
+                    roll = float(part.split("@")[1])
+                elif part.startswith("rollsweep@"):
+                    fields = part.split("@")
+                    roll = float(fields[1]) * math.sin(2.0 * math.pi * float(fields[2]) * since)
+                if roll is not None:
+                    rh = rolled(rh, roll)
+                    lh = rolled(lh, -roll)
             if w > 0.0:  # the right hand out toward the person
                 rh = (*nlerp(rh[:4], reach_hand[:4], w), *(a + (b - a) * w for a, b in zip(rh[4:], reach_hand[4:])))
             flags = (0 if live_head else 1) | (0 if tracking == "none" else 2)

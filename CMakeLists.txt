@@ -350,6 +350,8 @@ set(MEVR_MOD_SOURCES
     src/core/ik/ArmLength.hpp
     src/core/ik/ArmPose.cpp
     src/core/ik/ArmPose.hpp
+    src/core/ik/ForearmTwist.cpp
+    src/core/ik/ForearmTwist.hpp
     src/core/ik/HandFrame.cpp
     src/core/ik/HandFrame.hpp
     src/core/ik/HandleHold.cpp
@@ -1727,6 +1729,7 @@ if (MEVR_BUILD_TESTS)
         tests/GoalStepTests.cpp
         tests/HandContactTests.cpp
         tests/GunHandTests.cpp
+        tests/ForearmTwistTests.cpp
         tests/ClipTests.cpp
         tests/BodySpheresTests.cpp
         tests/BodyStandInTests.cpp
@@ -1759,6 +1762,7 @@ if (MEVR_BUILD_TESTS)
         src/core/ik/ArmLength.cpp
         src/core/ik/BodyScale.cpp
         src/core/ik/ArmPose.cpp
+        src/core/ik/ForearmTwist.cpp
         src/core/ik/BodySlots.cpp
         src/core/ik/HandFrame.cpp
         src/core/ik/HandleHold.cpp

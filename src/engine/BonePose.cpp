@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <format>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <string>
@@ -109,6 +110,13 @@ struct TorsoSample {
 };
 SRWLOCK gSampleLock = SRWLOCK_INIT;
 Sample gSamples[2];
+// The forearm's twist per arm (core/ik/ForearmTwist): the writer's continuity (the last angle, the neutral), and the sample.
+struct TwistState {
+    Mesh const* mesh = nullptr;
+    ULONGLONG timeMs = 0;
+    ik::forearm_twist::Result last;
+};
+TwistState gTwist[2];
 TorsoSample gTorso;
 // The torso's last result for LatestTorso (not cleared by the heartbeat).
 Mesh const* gLatestTorsoMesh = nullptr;
@@ -466,6 +474,7 @@ bool TakeRequest(Mesh const* self, Request& copy) {
         copy.torso.goal = gRequest.torso.goal;
         copy.torso.collars = gRequest.torso.collars;
         copy.maxStretch = gRequest.maxStretch;
+        copy.forearmTwist = gRequest.forearmTwist;  // the forearm's twist (research/14); Arm's thumb rides in `arms`
         copy.head = gRequest.head;
         copy.support = gRequest.support;
         // Never copied since 24fed58 (2026-10-22): the writer's thread-local copy kept its zero, so the sight alignment
@@ -1146,8 +1155,21 @@ void Write(Mesh* self, float deltaTime) {
         if (!haveGoal[side]) {
             continue;
         }
-        ik::ArmGoal const& goal = goals[side];
+        ik::ArmGoal goal = goals[side];
+        // The forearm's twist (core/ik/ForearmTwist): continuous from this arm's last write within 250 ms.
+        TwistState& twist = gTwist[side];
+        ULONGLONG const twistNow = GetTickCount64();
+        bool const twistFresh = twist.mesh == self && twistNow - twist.timeMs <= 250 && twist.last.measured;
+        goal.twist.on = request.forearmTwist && arm.hasThumb;
+        goal.twist.hasThumb = arm.hasThumb;
+        goal.twist.thumbInHand = arm.thumbInHand;
+        goal.twist.previous = twistFresh ? twist.last.hand : std::numeric_limits<double>::quiet_NaN();
+        goal.twist.hasNeutral = twist.mesh == self && twist.last.hasNeutral;
+        goal.twist.neutralInForearm = twist.last.neutralInForearm;
         ik::ArmResult const result = ik::PoseArm(pose, request.parents, arm.chain, side, body, goal);
+        if (result.ok && result.twist.measured) {
+            twist = {self, twistNow, result.twist};
+        }
         if (side == (mirrored ? 1 : 0) && support) {
             supportSample.leftErrorUnits = ik::Length(pose[arm.chain.hand].translation - goal.wrist);
         }
@@ -2132,10 +2154,18 @@ std::string Describe(Sample const& sample) {
     if (!r.ok) {
         return std::format("not written ({}), target {}", r.error != nullptr ? r.error : "?", Format(sample.target));
     }
-    return std::format("target {}, wrist {} -> {} ({:.1f} from target{}), elbow {} -> {}, shoulder {}, upper {:.1f} lower {:.1f}, {} bones",
+    constexpr double kDeg = 180.0 / std::numbers::pi;
+    ik::forearm_twist::Result const& t = r.twist;
+    std::string const twist = !t.measured ? std::format("forearm twist not measured ({})", t.why != nullptr ? t.why : "no rotation goal")
+        : std::format("forearm twist: hand {:.0f} deg on the forearm (animated {:.0f}), {:.0f} added, {}", t.hand * kDeg, t.animated * kDeg,
+              t.added * kDeg,
+              t.applied ? std::format("{} twist bone(s) took {:.0f}/{:.0f} deg, the wrist {:.0f}", t.bones, t.turned[0] * kDeg,
+                              t.bones > 1 ? t.turned[1] * kDeg : 0.0, t.atWrist * kDeg)
+                        : std::format("all at the wrist ({})", t.why != nullptr ? t.why : "?"));
+    return std::format("target {}, wrist {} -> {} ({:.1f} from target{}), elbow {} -> {}, shoulder {}, upper {:.1f} lower {:.1f}, {} bones; {}",
         Format(sample.target), Format(r.oldWrist), Format(r.newWrist), ik::Length(r.newWrist - sample.target),
         r.reached ? "" : ", out of reach", Format(r.oldElbow), Format(r.newElbow), Format(r.shoulder), r.upperLength,
-        r.lowerLength, r.bonesWritten);
+        r.lowerLength, r.bonesWritten, twist);
 }
 
 std::string DescribeTorso(TorsoSample const& sample) {
@@ -2483,6 +2513,21 @@ std::optional<ContactSample> LatestContact() {
     ContactSample const sample = gContact;
     ReleaseSRWLockShared(&gSampleLock);
     return fresh ? std::optional<ContactSample>(sample) : std::nullopt;
+}
+
+std::array<ForearmTwistSample, 2> LatestForearmTwist() {
+    Mesh const* const mesh = gMesh.load(std::memory_order_acquire);
+    std::array<ForearmTwistSample, 2> samples{};
+    ULONGLONG const now = GetTickCount64();
+    AcquireSRWLockShared(&gSampleLock);
+    for (int side : {0, 1}) {
+        Sample const& s = gSamples[side];
+        samples[side].valid = s.valid && mesh != nullptr && gTwist[side].mesh == mesh && now - gTwist[side].timeMs <= kMaxRequestAgeMs &&
+            s.result.ok;
+        samples[side].result = s.result.twist;
+    }
+    ReleaseSRWLockShared(&gSampleLock);
+    return samples;
 }
 
 std::optional<ik::Transform> MirroredGunHand(ue3::Object const* mesh) {
