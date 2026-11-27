@@ -608,9 +608,40 @@ armour to `ElbowTwist1`. Shares must leave little of the roll at the wrist for e
   (empty hands), `gun` (the pistol drawn by the holsters, `mevr weapon pistol`, the grip held) and `walk` (no roll: the
   animation's own twists), snapshots at each held roll, `tools/hands-audit.py` and `tools/wrist-audit.py` over the traces.
 
-### In the game
+### In the game (2026-11-27, fake headset, all three games)
 
-(pending: the runs' numbers and snapshots go here)
+`tools/le2-halcyon-run/wrist.ps1` on each game (ME1 the save the game resumes, through `fake-headset-session.ps1 -BuildDir build-trilogy`,
+ME2 Save 4 Freedom's Progress, ME3 Save 31 the Normandy; each game's ASI folder and the shared settings put back hash for hash
+after the run). `wrist-audit.py --holds`, degrees, twist off (the old rigid forearm) | on:
+
+| Game, phase | arm | rest: added / wrist | palms up (+90): added / wrist | palms down (-80): added / wrist | sweep +-100: added / wrist (max) |
+|---|---|---|---|---|---|
+| ME1 roll | left | 22 / 22 \| 2 | 102 / 102 \| 95 / 10 | -81 / -81 \| -70 / -7 | 111 / 111 \| 11 |
+| ME1 roll | right | -39 / -39 \| -4 | -122 / -122 \| -115 / -12 | 68 / 68 \| 57 / 6 | 131 / 131 \| 13 |
+| ME1 pistol | right | -8 / -8 \| -1 | -90 / -90 \| -85 / -9 | 43 / 43 \| 40 / 4 | 106 / 106 \| 11 |
+| ME2 roll | left | 18 / 18 \| 2 | 99 / 99 \| 98 / 10 | -84 / -84 \| -82 / -8 | 109 / 109 \| 11 |
+| ME2 roll | right | -39 / -39 \| -4 | -125 / -125 \| -123 / -12 | 65 / 65 \| 63 / 6 | 133 / 133 \| 13 |
+| ME2 pistol | right | -20 / -20 \| -2 | -110 / -110 \| -113 / -11 | 39 / 39 \| 40 / 4 | 128 / 128 \| 13 |
+| ME3 roll | left | 18 / 18 \| 2 | 97 / 97 \| 90 / 9 | -87 / -87 \| -77 / -8 | 113 / 113 \| 11 |
+| ME3 roll | right | -37 / -37 \| -4 | -119 / -119 \| -112 / -11 | 68 / 68 \| 58 / 6 | 127 / 127 \| 13 |
+
+- The wrist joint kept the whole added roll before (up to 133 degrees in the sweep) and a tenth of it after; the twist bones took
+  0.45 and 0.9. The roll from the animation's hand is small at rest (18-39 degrees), about 100-125 palms up.
+- `hands-audit.py` over every trace: the writer column (each drawn wrist against its goal) 0.00 cm on and off on ME1 and ME3, and
+  on ME2 but one tick run of the right hand (20 cm for 10 ticks at the walk's start, the pawn turning 140 degrees under it, twist
+  on): the twist bones are leaves and the wrists are the same with it on and off by construction (tested).
+- Snapshots (left eye, cropped): `%LOCALAPPDATA%/MEVR/sessions/2026-11-27_00-13-11-wrist/wrist-001428/le1-roll-sheet.png`,
+  `le1-gun-sheet.png`; `.../20261127-000725-311-LE2-wrist/wrist-000841/le2-roll-sheet.png`;
+  `.../20261127-000148-715-LE3-wrist/wrist-000254/le3-roll-sheet.png`, `le3-palmsup-zoom.png`. Palms up, twist off: the wrist is a
+  thin neck between the cuff and the hand on all three (ME1's N7 glove, ME2's heavy armour, ME3's casual sleeve); on: the forearm
+  turns (ME1's stripe and plates face up, ME3's cuff turns with the hand) and the wrist keeps its width.
+- The thumb-side angles (the diagnostic) read the controllers' rest as 70-83 degrees from the neutral grip on every game: the
+  synthetic grip, not a player's.
+
+Left for the headset (notes/headset-checklist.md section 2): the owner's palms up with real controllers on each game, and whether
+a twist now shows half way up the forearm. ME2's heavy armour skins the wrist half to `ElbowTwist1` (0.45), so up to about half the
+roll still reaches its wrist skin: `Input::shares` can give it more if the headset shows it (an owner question). The upper arm's
+twist bones (`ShoulderTwist1/2`) are untouched: the elbow's roll comes from the bend plane, not the hand.
 
 ## Open risks [verify in game]
 
