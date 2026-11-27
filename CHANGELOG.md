@@ -11,6 +11,11 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   happened at his wrist joint, and the skin there twisted down to a point like a sweet wrapper. Now his forearm turns along its
   length with your hand, as a real forearm does, and the wrist keeps its shape palms up, palms down and anywhere between. Your
   hands, the gun and the fingers are where they were. `[Hands] forearmTwist = 0` brings the old wrist back.
+- **Fixed: the cover tutorials held you on Lazarus Station (Mass Effect 2, and ME3's scripts of the same kind).** VR never
+  snaps you into the game's cover, and some missions wait until you're "in cover" before they go on: ME2's first mission
+  stopped at "press A to take cover". Now taking cover with your body counts for them: stand within about a metre of the
+  cover, behind it, and crouch if it's low (a real crouch, or the left stick click). `[Cover] scripted = 0` gives the scripts
+  the game's own answer again.
 - **Shepard is your size straight away after a load or a cutscene (all three games).** Coming back to first person, the body used
   to start at the game's size and grow to yours over about a second, with your eyes above his collar meanwhile; now it's your
   size from the first frame.

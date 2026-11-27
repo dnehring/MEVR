@@ -1063,3 +1063,24 @@ sit's head to that upright head (scaled as the move is; refused past 1.5 m), kep
 Log `convo: seat: the view at his upright seated head, N m from the sit's (N m flat, N m up)`. `mevr convo seat upright off` is the
 broken run (the sit's head, as before). [verify] in the headset: the shoulder out of the view, the hips under the eyes (the
 seated line's `hips N m from under them` near 0.1), the bend small.
+
+## 13. The body with the player in the sequels' moments (2026-11-26)
+
+The owner's ME2 prologue: the walk with Joker (`ProNor_Cutscene_Sequence_2`, a moment with his pawn walking 2-4.5 m ahead of the
+view) had no body at all, and the renegade grab after the first line left the authored grab on a headless body at the eyes (arm
+IK `not on foot` for its 6 s; "a weird black box following my eyesight"). Section 2 B's note: the sequels never slid the body to
+the player (`bodyAway` was LE1-only) and hid his pawn by its place (60 units apart).
+
+Now, every game: `game/ArmIk` takes `BodyAway().on` as first person on the sequels too (`OnFoot`, `bodyAway`; ME1's code is the
+same), so the body follower's unlimited slide puts the body under the player in every held moment; the sequels' moment hides his
+pawn only by ME1's `StepAwayBody` rule on his DRAWN head against the drawn eyes (1 m, 0.2 s; back within 0.6 m, 0.5 s), posing the
+hidden mesh each tick (`game/SequelConversationWorld`). ME2's ANIMCUTSCENEs park the pawn at the world's origin while the matinee
+animates the bones at the scene, so the rise from the pawn's place counted the floor twice (the first run: the body 120 m under the
+player, `hands-off-controllers` 120.30 m): `BodyAwayState::riseFloorZ` (minus the cylinder half height) and
+`TorsoGoal::bodyRiseFloorZ` let the writer measure the rise from the pose's own floor when that is more than a metre off.
+
+Checked on the fake headset (stretch `20261126-222325-075-LE2-fpbody`, Save 4, Tali's reintroduction): arm IK drives the whole
+moment, the wrists 0.0 from their goals, Shepard's drawn head 0.13-0.17 m from the eyes, `hands-off-controllers` gone (3 findings
+left, all seen before: the end's `look-at-body` and `authored-motion`, Jacob `in-a-line`); snapshot `2026-11-26_22-36-16-667-left.png`
+shows his arms on the controllers in the cutscene (the same frame was empty before). Not run: a moment whose pawn walks (Joker's
+walk; no save at the Normandy), ME3, the headset.

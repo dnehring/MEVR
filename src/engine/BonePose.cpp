@@ -905,6 +905,12 @@ void Write(Mesh* self, float deltaTime) {
             // The body down to the player's head (TorsoGoal::crouch, research/29 "The eyes inside the body"): only as far as
             // both legs, posed below, keep the feet on the floor; without both legs in the request, not at all.
             ik::TorsoGoal goal = t.goal;
+            // A pose the animation carries far from its pawn (TorsoGoal::bodyRiseFloorZ: ME2's cutscenes park the pawn at the
+            // world's origin and animate the bones at the scene): the rise from the pose's own floor, not the pawn's.
+            if (std::isfinite(goal.bodyRiseFloorZ) && std::isfinite(animatedFloorZ) &&
+                std::abs(animatedFloorZ - goal.bodyRiseFloorZ) > 100.0) {
+                goal.bodyRise -= animatedFloorZ - goal.bodyRiseFloorZ;
+            }
             goal.maxDrop = goal.maxRise = 0.0;
             if (goal.crouch && request.legs[0].enabled && request.legs[1].enabled) {
                 std::array<ik::ArmChain, 2> const legChains{request.legs[0].chain, request.legs[1].chain};

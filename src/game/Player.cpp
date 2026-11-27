@@ -130,6 +130,14 @@ std::optional<ue3::Rotator> Rotation(ue3::Object const* actor) {
     return gRotation.Read<ue3::Rotator>(actor);
 }
 
+std::optional<double> CollisionHalfHeight(ue3::Object* pawn) {
+    if (pawn == nullptr || !ue3::runtime::IsAlive(pawn)) return std::nullopt;
+    auto* const cylinder = ObjectField(gCylinder, pawn);
+    auto const height = cylinder != nullptr ? gCollisionHeight.Read<float>(cylinder) : std::nullopt;
+    if (!height || !std::isfinite(*height) || *height <= 0.0f || *height >= 300.0f) return std::nullopt;
+    return static_cast<double>(*height);
+}
+
 std::optional<bool> Crouched(ue3::Object const* pawn) {
     return pawn != nullptr ? gCrouched.ReadBool(pawn) : std::nullopt;
 }

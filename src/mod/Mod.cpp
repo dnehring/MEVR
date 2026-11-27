@@ -103,6 +103,8 @@
 #include "game/MenuPause.hpp"
 #include "game/Posture.hpp"
 #include "game/VrCover.hpp"
+#include "game/ScriptedCover.hpp"
+#include "engine/KismetCoverCheck.hpp"
 #include "game/Reflections.hpp"
 #include "game/ScopeCapture.hpp"
 #include "game/Sights.hpp"
@@ -296,6 +298,9 @@ bool gBodyBoundsHooked = false;  // the player's body bounds padded (engine/Body
 // The cover test hook (engine/cover_acquire) goes in the first time noCover is wanted (game/posture).
 bool gCoverHookTried = false;
 bool gCoverHooked = false;
+// The sequels' native Kismet cover check (engine/kismet_cover_check) goes in once game/scripted_cover has started.
+bool gKismetCoverTried = false;
+bool gKismetCoverHooked = false;
 bool gSelectionHookTried = false;
 bool gSelectionHooked = false;
 bool gConversationHooksTried = false;
@@ -474,6 +479,7 @@ void TryInstallScriptHooks() {
     game::posture::TryStartup();  // and physical cover and crouch
     game::hit_reaction::TryStartup();  // the game's hit flinch refused for the player in VR (research/92: post-handlers, before the hook)
     game::vr_cover::TryStartup();  // the game's cover protection for a VR player (research/23 section 6: answer handlers, before the hook)
+    game::scripted_cover::TryStartup();  // the level scripts' "in cover?" from the body (research/23 section 9: an answer handler, before the hook)
     gHandAimAvailable = game::hand_aim::TryStartup();
     game::mako::TryStartup(*gInit);  // the turret's aim and the firing weapon's muzzle
 #if defined(MEVR_GAME_LE3)
@@ -570,6 +576,11 @@ void EnsureCoverHook() {
     if (!gCoverHookTried && game::posture::WantsCoverHook()) {
         gCoverHookTried = true;
         gCoverHooked = engine::cover_acquire::Install(*gInit);
+    }
+    if (!gKismetCoverTried && game::scripted_cover::WantsHook()) {
+        gKismetCoverTried = true;
+        gKismetCoverHooked = engine::kismet_cover_check::Install(*gInit);
+        engine::kismet_cover_check::SetAfter(gKismetCoverHooked ? &game::scripted_cover::AfterNativeCheck : nullptr);
     }
 }
 
@@ -1768,6 +1779,7 @@ void Heartbeat() {
         game::reload::LogStats();
         game::posture::LogStats();
         game::vr_cover::LogStats();
+        game::scripted_cover::LogStats();
         game::view_level::LogStats();
         game::traversal::LogStats();
         game::gun_kick::LogStats();
@@ -2147,6 +2159,7 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         postureLink.controlsAllowed = PhysicalControlsAllowed;
         game::posture::Tick(deltaSeconds, postureLink);
         game::vr_cover::Tick();  // after posture: whether the game's cover is refused this tick
+        game::scripted_cover::Tick();  // likewise: whether the level scripts' cover checks are answered from the body
         if (game::posture::RefusingCover()) {
             EnsureCallFunctionHook();  // VR cover answers the damage call's IsInCover in the script hook, controllers or not
         }
@@ -2382,6 +2395,12 @@ MEVR_MOD_API void MevrModShutdown() {
             "the cover test hook couldn't be removed, or a call was still inside it");
     }
     gCoverHookTried = gCoverHooked = false;
+    game::scripted_cover::Shutdown();
+    if (gInit && gKismetCoverHooked) {
+        removed(engine::kismet_cover_check::Uninstall(*gInit, !exiting),
+            "the native Kismet cover check's hook couldn't be removed, or a call was still inside it");
+    }
+    gKismetCoverTried = gKismetCoverHooked = false;
     game::interact::Shutdown(InteractLink());  // no more swaps, the host's label hidden
     game::hud_pieces::Shutdown(HudPiecesLink());  // the weapon panel back on the HUD
     if (gInit && gSelectionHooked) {

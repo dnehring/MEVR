@@ -12,6 +12,7 @@
 #include "game/ArmIk.hpp"
 #include "game/Player.hpp"
 #include "game/Posture.hpp"
+#include "game/ScriptedCover.hpp"
 #include "game/ViewAnchor.hpp"
 #include "ue3/Handles.hpp"
 #include "ue3/Params.hpp"
@@ -1460,6 +1461,9 @@ std::string Console(std::string_view args) {
         gSettingsAtMs = 0;
         RefreshSettings();
         return std::format("vr cover: {} until the mod reloads ([Cover] protect stays as it is)", sub);
+    }
+    if (sub == "scripted") {
+        return scripted_cover::Console(args);  // the level scripts' cover checks (game/scripted_cover)
     }
     if (sub == "snap" || sub == "where" || sub == "acquire" || sub == "links") {
         return posture::CoverConsole(args);  // the cover snapping's refusal and its test (game/posture)

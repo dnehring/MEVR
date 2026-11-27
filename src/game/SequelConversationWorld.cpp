@@ -1675,6 +1675,7 @@ struct Moment {
     float fov = 90.0f;
     ue3::Vector held{};
     bool hid = false;           // his pawn hidden by us while apart (shown again by us)
+    cw::AwayBody away;          // ME1's StepAwayBody state: his drawn head against the player's drawn eyes
     double walkedUnits = 0.0;
     double apartMaxUnits = 0.0;
     double turnedDeg = 0.0;
@@ -2534,15 +2535,37 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
                 gM.feet.y = static_cast<float>(step.place.y);
             }
         }
-        // His pawn hidden while the view stands apart from it (the script's walk, seen from the player's place, would be a
-        // headless body walking off), shown again near (hysteresis), never shown where the script hid it.
+        // His body goes with the player (ME1's worldBody = player, research/69 "The body stays with the player"; research/76
+        // section 2 B's note; the owner's ME2 prologue, 2026-11-26: the walk with Joker had no body at all): arm IK keeps the
+        // view's frame and the body follower slides the whole body under the player wherever the script walks his pawn
+        // (BodyAway().on). His pawn is hidden only while his DRAWN head stays apart from the player's drawn eyes (ME1's
+        // StepAwayBody: past 1 m for 0.2 s, back within 0.6 m for 0.5 s), where the slide can't bring him (no tracked
+        // controllers, no first person); never shown where the script hid it. Hidden, his mesh is posed each tick
+        // (ForceSkelUpdate), else his head would never be measured back.
         double const apart = std::hypot(at->x - gM.feet.x, at->y - gM.feet.y);
         gM.apartMaxUnits = std::max(gM.apartMaxUnits, apart);
-        if (!gM.hid && apart > 60.0 && !gHiddenField.ReadBool(pawn).value_or(false)) {
-            gM.hid = HideShepard(pawn, true);
-        } else if (gM.hid && apart < 40.0) {
-            HideShepard(pawn, false);
-            gM.hid = false;
+        std::optional<HeadPose> const drawn = HeadPoseOf(pawn);
+        if (drawn && gDrawnEyes && cw::StepAwayBody(gM.away, std::hypot(drawn->at.x - gDrawnEyes->x, drawn->at.y - gDrawnEyes->y) / 100.0, dt)) {
+            double const apartM = std::hypot(drawn->at.x - gDrawnEyes->x, drawn->at.y - gDrawnEyes->y) / 100.0;
+            if (gM.away.hidden && !gM.hid && !gHiddenField.ReadBool(pawn).value_or(false)) {
+                gM.hid = HideShepard(pawn, true);
+                if (gM.hid) {
+                    log::Info("conversation world: moment {}: Shepard's drawn body stands {:.1f} m from the player's eyes (the body can't "
+                              "follow the player here): hidden while it stands apart (research/76)", gM.serial, apartM);
+                }
+            } else if (!gM.away.hidden && gM.hid) {
+                HideShepard(pawn, false);
+                gM.hid = false;
+                log::Info("conversation world: moment {}: Shepard's body is back with the player, {:.2f} m", gM.serial, apartM);
+            }
+        }
+        if (gM.hid) {
+            if (ue3::Function* const force = gHeadDriveForceSkel.Get()) {
+                if (ue3::Object* const mesh = player::Mesh(pawn)) {
+                    ue3::Params parms(ue3::runtime::Get(), force);
+                    ue3::runtime::Call(mesh, force, parms);
+                }
+            }
         }
         // The view at the floor he walks on once it is under the player (a stair in the walk): his height, near him.
         if (apart < 120.0) gM.feet.z = at->z;
@@ -3097,6 +3120,7 @@ conversation_world::BodyAwayState BodyAway() {
     if (moment) {
         auto const at = gShepardPawn != nullptr && ue3::runtime::IsAlive(gShepardPawn) ? player::Location(gShepardPawn) : std::nullopt;
         away.riseUnits = at ? gM.feet.z - at->z : 0.0;
+        if (auto const half = player::CollisionHalfHeight(gShepardPawn)) away.riseFloorZ = -*half;
     }
     vr::controllers::State const pads = vr::controllers::Latest();
     bool const walking = pads.active && std::hypot(pads.left.stickX, pads.left.stickY) > 0.2;

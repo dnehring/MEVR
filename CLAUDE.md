@@ -453,6 +453,13 @@ switching frameworks.
   section 7.5; only ME2 has the rule): `SFXShield_Base.Tick`'s same two questions answered while the head is hidden from every
   awake hostile within 40 m, by cover within reachM from at least one (`vr::cover::Shelter`; `[Cover] recharge = 1`; `mevr cover
   regen [as <n>] | recharge on|off`; log `vr cover: the shields' wait before recharging: ...`).
+  **Level scripts that wait for the game's cover** (research/23 section 9, 2026-11-26; gotchas/script-waits-for-refused-game-state):
+  ME2's Lazarus tutorials (and ME3's checks of the kind) loop until the player is in the game's cover, which VR refuses;
+  `game/ScriptedCover` (rule `core/vr/ScriptedCover`) answers them from the body while `posture::RefusingCover()`: within
+  `[Cover] scriptedReachM` (1.0 m) of one of the asked cover's slots, not past it, crouched at low cover. The scripted checks
+  (`SFXSeqAct_IsInCover`, `SFXSeqCond_IsInCover`) through an answer handler on `BioPawn.IsInCover` inside a SequenceOp's
+  `Activated`; the native `SFXSeqAct_IsPawnInCover` (LE2 0xBC1D00, LE3 0xC2E150) through a post-hook on its Activated
+  (`engine/KismetCoverCheck`). `[Cover] scripted = 0` off; `mevr cover scripted [on|off|auto|test]`; logs `scripted cover:`.
   **One sprint for the trilogy** (the owner, 2026-11-16, "Unified sprint"; `game/Sprint`): the binding's `OnHold StormOn` reaches
   StormOn through ProcessEvent (a timer), so a CallFunction skip never saw it (the game's own sprint ran on ME1 from 2026-11-06 to
   11-16); now StormOn runs and its intent `BioPlayerController.bWantsToStorm` is withdrawn right after (both hooks' post-handlers),

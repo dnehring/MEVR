@@ -78,6 +78,10 @@ struct TorsoGoal {
     // With `bodyMoves`: the whole body lifted by this along its up as well (units). For a body drawn away from its pawn
     // (research/69 "The body stays with the player": the script has Shepard's actor elsewhere, on another floor height).
     double bodyRise = 0.0;
+    // The animated floor `bodyRise` assumes (component space, unscaled; NaN: none). The writer (engine/BonePose) takes the
+    // pose's own floor's distance from it off the rise when it is past a metre: a pose the animation carries far from its pawn
+    // (ME2's cutscenes park the pawn at the world's origin and animate the bones at the scene). Not read by PoseTorso.
+    double bodyRiseFloorZ = std::numeric_limits<double>::quiet_NaN();
     // The legs keep the run (research/29, 2026-11-04; core/ik/BodyFollow's LegsFollow). With `legsWeight` above 0 the
     // body's turn goes from the rule above (the part of the facing turn beyond maxTwistDegrees, measured from the
     // animated shoulders) toward `legsTurnDegrees` (measured from `body.forward`, the pawn's facing, where its run
