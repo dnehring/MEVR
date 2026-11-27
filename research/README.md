@@ -5,6 +5,7 @@ and what is still unverified. The [docs/](../docs) folder holds the conclusions.
 
 | File | Topic | Date |
 |------|-------|------|
+| [78-metric-stereo-multiview.md](78-metric-stereo-multiview.md) | Life-size stereo beyond One Draw, D3D11 instancing and the cost of a multiview Halcyon backend | 2026-11-21 |
 | [le3-combat-fixtures.md](le3-combat-fixtures.md) | Existing-save reuse, native Citadel range entry and checkpoint acquisition gates | 2026-11-15 |
 | [le3-interaction-gaze.md](le3-interaction-gaze.md) | ME3 selection ABI and camera/controller split; reuse of ME1's scoped gaze hook | 2026-11-15 |
 | [01-feasibility.md](01-feasibility.md) | Can ME LE get VR at all? Why "build in UDK and port it" fails, and what exists today | 2026-10-07 |
@@ -74,10 +75,10 @@ and what is still unverified. The [docs/](../docs) folder holds the conclusions.
 | [89-gun-in-either-hand.md](89-gun-in-either-hand.md) | The gun in either hand on every game: draw with the free hand, pass by letting go with the gun hand while both hold it, the controls mirrored (the controllers published in role order, the sticks kept), the hold mirrored onto Shepard's left arm in the gun's plane; and the next step, the gun as a prop | 2026-11-24 |
 | [70-thespian-mode.md](70-thespian-mode.md) | Thespian mode (the player speaks Shepard's lines): how the game stores lines, labels and recordings, the census of every dialogue wheel, the script matcher and its benches over text and over Shepard's own recordings, and the step-by-step implementation guide | 2026-11-12 |
 | [74-hands-census.md](74-hands-census.md) | The hands census: every scripted scene of the three games where Shepard's hands act (drink, press, take, give, salute, handshake), sorted by a rule over the animation and prop names (`conversation-scan --hands-census`, `tools/hands-census.py`), the counts, the best candidates (Purgatory's drink first), and how a handover to the player's hands would be built | 2026-11-20 |
-| [sources.md](sources.md) | Every URL consulted | 2026-10-07 |
 | [86-powers-and-vfx.md](86-powers-and-vfx.md) | The trilogy's biotic and tech powers sorted by how they attack (the power census from the games' data), and bringing in our own VFX: Jupiter's Stone's effects, their licences, what LE can run, native vs our own renderer | 2026-11-23 |
 | [87-headset-shimmer.md](87-headset-shimmer.md) | Shimmer in the headset, measured on ME1: FSR 1's RCAS sharpening at 0.85 is most of it, full size (Quality) the calmest, FXAA needed at every size, what no setting fixes; the sub-pixel shimmer measure | 2026-11-23 |
 | [90-sequel-vehicles-and-mounted-weapons.md](90-sequel-vehicles-and-mounted-weapons.md) | Every vehicle, mech, mounted gun and special weapon Shepard uses in ME2 and ME3, from a census of the game files (`--class-census`): ME3's mounted guns (static and on moving bases), the player's Atlas and Leviathan's, Rannoch's laser; ME2's Hammerhead levels, the Shadow Broker taxi chase, Arrival's LOKI, Tuchanka's minigame; the shared pieces and the order for lanes | 2026-11-25 |
+| [sources.md](sources.md) | Every URL consulted | 2026-10-07 |
 
 ## Conventions
 
