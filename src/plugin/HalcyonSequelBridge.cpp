@@ -108,6 +108,23 @@ Clock::time_point gRecenteredAt{};
 std::uint64_t gRecenterTicks = 0;     // crash::gGameTicks at the recenter
 bool gRecenterHadSample = false;
 
+// ME1's controller recenter on the sequels (T43, 2026-11-27): the right stick double-clicked (game::gamepad::
+// RecenterFromStickClick, counted as Halcyon LE1 counts R3), on the sample the controllers are published with (a replay's
+// with its inputs; nothing while our menu or the calibration has the controllers, as the game's pad is neutral then on ME1),
+// not while Halcyon's own menu is open. The renderers' own double Back stays for a real pad. Present thread.
+mevr::game::gamepad::RecenterClick gRecenterClick;
+void StepRecenterClick(mevr::vr::controllers::State const& sample) {
+    mevr::game::gamepad::RbClickInput click;
+    click.click = sample.active && sample.right.stickClick;
+    click.otherClick = sample.active && sample.left.stickClick;
+    click.enabled = !mevr::host::renderer::OwnMenuOpen();
+    click.nowMs = GetTickCount64();
+    if (mevr::game::gamepad::RecenterFromStickClick(gRecenterClick, click)) {
+        mevr::log::Info("{}: the right stick double-clicked: recenter (ME1's controller recenter)", game::Get().log);
+        mevr::host::renderer::RequestRecenter();
+    }
+}
+
 // The constant eye (MevrSeams::ConstantFpEye; LE1's in plugin/HalcyonBridge.cpp): the settings, read on the game thread
 // (RefreshConstantEye), and the explore mode's HookOffset, remembered on the Present thread. (0, 0, 120) until an Explore
 // mode is seen: ME1's package default, ME3's Explore (read 2026-11-18 on the Normandy, lane AU5) and ME2's (its measured eye
@@ -433,8 +450,9 @@ void OnFrameBegun(void* session, void* space, std::int64_t predictedDisplayTime)
     // physical sample.
     bool const gunInLeft = mevr::vr::handedness::Wanted(GetTickCount64());
     mevr::vr::handedness::NotePublished(gunInLeft);
-    mevr::vr::controllers::Publish(mevr::vr::handedness::ToRoles(
-        mevr::host::menus_le2::OnFrameBegun(xrSession, xrSpace, time, live, state, focused), gunInLeft));
+    mevr::vr::controllers::State const published = mevr::host::menus_le2::OnFrameBegun(xrSession, xrSpace, time, live, state, focused);
+    sb::StepRecenterClick(published);  // ME1's double-click recenter (T43), on the physical sample, before the roles' order
+    mevr::vr::controllers::Publish(mevr::vr::handedness::ToRoles(published, gunInLeft));
     if (mevr::host::xr_host::InputReady() && !sb::gToldFirstSync) {
         sb::gToldFirstSync = true;
         mevr::log::Info("{}: first controller sync (session {}focused)", sb::game::Get().log, focused ? "" : "not ");
@@ -629,7 +647,8 @@ DWORD MergeMotionControllers(DWORD index, XINPUT_STATE* state, DWORD result) noe
     // The right stick click's hold is the power wheel's on foot (the mod's, ME1's rule): that press never reaches the game as
     // R3, which is ME2's Console_ShowMap (the area map, the objective radar) and ME3's NavAssistanceOrCoverTurn (a point of
     // interest, the area map). The owner, 2026-11-17 (docs/trilogy-plan.md question 14); the map stays on the omni-tool's
-    // Map entry, and Halcyon's sequel recenter is a double Back, not R3.
+    // Map entry. The recenter is ME1's double-click of the click, read from the controllers (StepRecenterClick, T43), and
+    // Halcyon's sequel renderers' own double Back for a real pad.
     renderer.keepPowerClick = true;
     // The left stick click is the crouch toggle on foot (the mod's, ME1's L3: the owner, 2026-11-18), kept from the game as L3,
     // which is ME2's Console_ShowMap too and ME3's NavAssistanceOrCoverTurn.

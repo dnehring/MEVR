@@ -1056,9 +1056,19 @@ These unblock the most: almost every other entry gets smaller once they land.
 #### T43 Controller input [G49]
 - **State:** LE1 done · LE2 headset · LE3 headset
 - **Lives in:** `plugin/PadMerge`, `game/GamepadMapping`, `plugin/XrHost`, `core/xr/Input`.
-- **Left:** the both-sticks hold in a headset on each sequel (rule 16).
+- **Left:** the both-sticks hold and the right stick's double-click in a headset on each sequel (rule 16).
 - **Done (lane M2W, 2026-11-18):** the sequels keep the left stick click from the game while it is the mod's crouch toggle
   (`Options::modCrouchClick` across, `keepCrouchClick` host-only, as the right click's `keepPowerClick`); LE1 unchanged.
+- **Done (lane BETA2, 2026-11-27; the audit's gap):** the sequels' controller recenter was their renderers' double Back (the
+  left grip with the menu button, `GamepadMapping.cpp`, le2/le3 `me2_menu.cpp`), which needs the menu button (rule 16), while
+  the controller guide (`core/vr/MenuSettings.cpp`) said "double-click the right stick" on every game. Now ME1's gesture on the
+  sequels too: `gamepad::RecenterFromStickClick` (Halcyon LE1's counting: two presses within `kRbDoubleClickMs`, press to
+  press, never in the both-sticks chord; unit-tested) on the published controllers in `HalcyonSequelBridge`'s
+  `OnFrameBegun`, asking `renderer::RequestRecenter` (the renderers' player-asked recenter, tilt correction included); not
+  while Halcyon's own menu is open; nothing while our menu or the calibration has the controllers. The second press is
+  ignored by the power wheel's hold as on ME1, and on foot R3 never reaches the game (`keepPowerClick`); outside the modes
+  where the mod owns the click the game gets both presses too, as ME1's R3 does. The guide is now true on all three games; the
+  double Back stays for a real pad. Built and unit-tested, not run.
 
 ### Powers, the squad, voice, conversations
 

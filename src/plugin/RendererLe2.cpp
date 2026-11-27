@@ -79,7 +79,8 @@ int OwnMenuKey() noexcept {
 }
 
 void RequestRecenter() noexcept {
-    ME2VR::Me2Xr::Recenter();  // what double-tapping Back, its menu's button and opening its menu do
+    ME2VR::Me2Xr::Recenter();  // what double-tapping Back, its menu's button and opening its menu do; ME1's right stick
+                               // double-click on the controllers too (plugin/HalcyonSequelBridge StepRecenterClick, T43)
 }
 
 MenuRows GetMenuRows() noexcept {

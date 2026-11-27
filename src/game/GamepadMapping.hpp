@@ -101,6 +101,20 @@ struct PowerHoldStep {
 // `input.nowMs` a nonzero millisecond clock (0: nothing opens, a hold can't be told from a tap).
 PowerHoldStep PowerHoldFromStickClick(PowerHold& state, RbClickInput const& input);
 
+// The controller recenter, ME1's: the right stick double-clicked. Halcyon's LE1 renderer reads it from the game's pad
+// (vr_menu.cpp DetectRecenterCombo); the sequels' host asks it of the controllers (since 2026-11-27, T43: their R3 is kept
+// from the game where the mod owns the click, Options::keepPowerClick, and their renderers' own recenter is a double Back,
+// which needs a controller's menu button). Presses are counted as RbFromStickClick and PowerHoldFromStickClick count them for
+// it: never with the other stick's click down (the both-sticks chord) or while the clicks are reserved; two within
+// kRbDoubleClickMs, press to press, are the recenter, and the pair is used up (a third quick press is a new first one).
+struct RecenterClick {
+    bool down = false;              // the click, last step
+    std::uint64_t lastPressMs = 0;  // the last counted press (0: none)
+};
+// One step: true at the press that completes a double-click. `input.enabled` false (or `input.nowMs` 0): nothing counts, and
+// a first press waiting for its second is forgotten.
+bool RecenterFromStickClick(RecenterClick& state, RbClickInput const& input);
+
 // What the mod does with the game's power wheel around one hold (pure; game/holsters asks the game and runs it): the
 // release closes the wheel the mod asked for if it's open then. A wheel the game hadn't opened by the release may still
 // open on its own (ME3's EnterPowerWheel sets a timer and tries again 0.2 s later while the pawn is in an animated
