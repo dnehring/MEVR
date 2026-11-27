@@ -206,6 +206,14 @@ void Load(char const* why) {
         key = shared.Get("Calibration", "last");  // an older host doesn't say which controllers: the last calibrated
     }
     gValues = ReadValues(shared, key);
+#if !defined(MEVR_MONOLITHIC)
+    // Development builds: [Debug] playPosition = seated | standing in the game's settings stands in for the calibration's play
+    // position, so a seated player's L3 is checked on the fake headset without writing the player's calibration.ini (research/23
+    // section 10; tools/le2-halcyon-run/cover-crouch.ps1 -Seated).
+    if (std::string const debugPosition = Read(path, "Debug", "playPosition"); !debugPosition.empty()) {
+        gValues.position = cal::ParsePosition(debugPosition);
+    }
+#endif
     std::string const text = std::format("position {}; {}",
         gValues.position == cal::PlayPosition::Seated ? "seated (physical crouch off, L3 available)" : "standing", Describe(gValues));
     if (text != gLoggedText) {
