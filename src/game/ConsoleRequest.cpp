@@ -1919,6 +1919,88 @@ std::string ActivateLe2(std::istringstream& words) {
     return std::format("{}.ForceActivateInput({}) called {}", r.FullName(target), input, called);
 }
 
+// "mevr stream chunks [text]" / "mevr stream touch <n>" on the sequels (lane BETA5, ME2's Lazarus by script): ME1's verbs
+// (research/50, research/59) for a sequel's level. `chunks` prints every streaming level's load state (loaded, visible, and
+// what the game wants), so a script waits for a room's floor before it puts Shepard there (a teleport into a room whose art
+// level wasn't visible dropped him through the world). `touch` calls the n-th object `mevr instances` found's own Touch event
+// with the player's pawn (a BioTriggerStream: its script applies its streaming state, as the player walking into it does).
+// Never the engine console's `streamlevelin`.
+ue3::FieldRef gSqActorWorld{"Engine.Actor", "WorldInfo", ue3::kEveryGame};
+ue3::FieldRef gSqStreamingLevels{"Engine.WorldInfo", "StreamingLevels", ue3::kEveryGame};
+ue3::FieldRef gSqLevelPackage{"Engine.LevelStreaming", "PackageName", ue3::kEveryGame};
+ue3::FieldRef gSqLevelLoaded{"Engine.LevelStreaming", "LoadedLevel", ue3::kEveryGame};
+ue3::FieldRef gSqLevelShouldLoad{"Engine.LevelStreaming", "bShouldBeLoaded", ue3::kEveryGame};
+ue3::FieldRef gSqLevelShouldShow{"Engine.LevelStreaming", "bShouldBeVisible", ue3::kEveryGame};
+ue3::FieldRef gSqLevelVisible{"Engine.LevelStreaming", "bIsVisible", ue3::kEveryGame};
+
+std::string StreamSequel(ue3::Object* pc, std::istringstream& words) {
+    std::string sub, arg;
+    words >> sub >> arg;
+    ue3::Reflection& r = ue3::runtime::Get();
+    ue3::Object* const pawn = pc != nullptr ? player::Pawn(pc) : nullptr;
+    if (sub == "chunks") {
+        ue3::Object* const world = pawn != nullptr ? gSqActorWorld.Read<ue3::Object*>(pawn).value_or(nullptr) : nullptr;
+        auto const levels = gSqStreamingLevels.ElementsOf(world);
+        if (!levels) {
+            return "mevr stream chunks: no streaming levels (no pawn or world, or WorldInfo.StreamingLevels not read)";
+        }
+        auto lower = [](std::string text) {
+            std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return text;
+        };
+        std::string out = std::format("{} streaming levels (package loaded visible shouldLoad shouldShow)", levels->count);
+        for (std::int32_t i = 0; i < levels->count; ++i) {
+            ue3::Object* const level = *static_cast<ue3::Object**>(levels->At(i));
+            if (level == nullptr || !r.IsAlive(level)) {
+                continue;
+            }
+            auto const package = gSqLevelPackage.Read<ue3::Name>(level);
+            std::string const name = package ? ue3::runtime::NameText(*package) : std::string("?");
+            if (!arg.empty() && lower(name).find(lower(arg)) == std::string::npos) {
+                continue;
+            }
+            auto flag = [&](ue3::FieldRef& field) { return field.ReadBool(level).value_or(false) ? '1' : '0'; };
+            out += std::format("\n{} loaded={} visible={} shouldLoad={} shouldShow={}", name,
+                gSqLevelLoaded.Read<ue3::Object*>(level).value_or(nullptr) != nullptr ? '1' : '0', flag(gSqLevelVisible),
+                flag(gSqLevelShouldLoad), flag(gSqLevelShouldShow));
+        }
+        return out;
+    }
+    if (sub == "touch") {
+        std::size_t index = 0;
+        std::from_chars(arg.data(), arg.data() + arg.size(), index);
+        if (arg.empty() || index >= gFoundLe2.size() || !r.IsAlive(gFoundLe2[index]) || pawn == nullptr) {
+            return std::format("mevr stream touch: no object {} (mevr instances first) or no player pawn", arg);
+        }
+        ue3::Object* const target = gFoundLe2[index];
+        ue3::Function* const touch = r.FindFunction(r.ClassOf(target), "Touch");
+        if (touch == nullptr) {
+            return std::format("{} has no Touch", r.FullName(target));
+        }
+        ue3::Params parms(r, touch);
+        parms.Set("Other", pawn);
+        parms.Set("HitLocation", player::Location(pawn).value_or(ue3::Vector{}));
+        bool const called = ue3::runtime::Call(target, touch, parms);  // its script applies the streaming state
+        log::Info("console: mevr stream touch: {}.Touch(the player's pawn) called {}", r.FullName(target), called);
+        return std::format("{}.Touch(the player's pawn) called {} (`mevr stream chunks` shows the streaming)", r.FullName(target), called);
+    }
+    if (sub == "hold" || sub == "drop") {
+        // ME2 streams a room by where the player stands (BioTierInfo.FindTriggerForPosition picks the BioTriggerStream): a pawn
+        // put in a room whose floor isn't visible yet falls through the world before it streams in. `hold` takes the pawn's
+        // physics away (PHYS_None: it stays where it was put), `drop` gives it the fall back (PHYS_Falling: it lands on the floor).
+        ue3::Function* const set = pawn != nullptr ? r.FindFunction(r.ClassOf(pawn), "SetPhysics") : nullptr;
+        if (set == nullptr) {
+            return "mevr stream hold|drop: no player pawn or no Actor.SetPhysics";
+        }
+        ue3::Params parms(r, set);
+        parms.Set("NewPhysics", static_cast<std::uint8_t>(sub == "hold" ? 0 : 2));
+        bool const called = ue3::runtime::Call(pawn, set, parms);
+        write_journal::Wrote("ConsoleRequest.SetPhysics", pawn, 0);
+        return std::format("mevr stream {}: SetPhysics({}) on the player's pawn called {}", sub, sub == "hold" ? "PHYS_None" : "PHYS_Falling", called);
+    }
+    return "usage: mevr stream chunks [text] | touch <n of mevr instances> | hold | drop";
+}
+
 // "mevr vslot <n> <hex offset | rva:<hex>>" on the sequels (LE1's line; lane EXIT3, ME2's ModifyPropertyPawn): object n's C++
 // vtable and the function at a byte offset in it as exe+RVA, or every slot (under 0x1000) holding that RVA.
 bool ReadSlotLe2(void const* object, std::size_t offset, std::uintptr_t& vtable, std::uintptr_t& fn) {
@@ -2304,6 +2386,7 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
     if (verb == "state") return State(pc);
     if (verb == "instances") return InstancesLe2(words);  // a scene's Kismet start (ME2's lines; the conversations' fixtures, lane FPC3)
     if (verb == "activate") return ActivateLe2(words);
+    if (verb == "stream") return StreamSequel(pc, words);  // the streaming levels and a volume's own Touch (lane BETA5)
     if (verb == "setloc") return SetLocationLe2(words);
     if (verb == "spawnarch") return SpawnArchetypeLe2(pc, words);  // a fixture's enemy from a pawn archetype (tools/power-arc-cover.ps1)
     if (verb == "vslot") return VslotLe2(words);  // a live object's C++ vtable slot
@@ -2729,6 +2812,9 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
     }
     if (verb == "activate") {
         return ActivateLe2(words);
+    }
+    if (verb == "stream") {
+        return StreamSequel(pc, words);  // the streaming levels and a volume's own Touch (lane BETA5)
     }
     if (verb == "setloc") {
         return SetLocationLe2(words);

@@ -306,6 +306,9 @@ def editable(path):
         r"|squad\.[0-9]+\.(character_level|talent_points)"
         r"|squad\.[0-9]+\.powers\.[0-9]+\.rank"
         r"|plot\.(booleans|integers|floats)\.[0-9]+"
+        # A level's streaming flags and the world's streaming states (lane BETA5: a fixture in a room the save didn't have
+        # streamed in; the game loads and shows what the save records, then the player stands on its floor).
+        r"|levels\.[0-9]+\.(should_be_loaded|should_be_visible)|streaming_states\.[0-9]+\.is_active"
         r"|location\.(x|y|z)|rotation\.(pitch|yaw|roll)", path))
 
 

@@ -40,7 +40,9 @@ def fixture(galaxy=None):
     raw = integer(30) + string("Fixture", True) + floating(12) + integer(1) + string("Biop_Nor")
     raw += b"\1" + integer() + integer(100) + integer(1) + integer(1) + integer(2026)
     raw += floating(1) + floating(2) + floating(3) + integer() * 4
-    raw += integer() * 5  # levels, streaming, kismet, doors, pawns
+    raw += integer(1) + string("BioD_Test") + integer(1) + integer(0)  # one streaming level: loaded, hidden
+    raw += integer(1) + string("TestState") + integer(0)  # one world streaming state, off
+    raw += integer() * 3  # kismet, doors, pawns
     # Player, default appearance (no head morph), one power and one weapon.
     raw += integer() + string("Soldier") + integer(10) + floating(123) + string("Test") + integer()
     raw += b"\1\1" + integer(2) + string() * 3
@@ -123,6 +125,17 @@ class SaveTests(unittest.TestCase):
         self.assertTrue(all(a == b or i in allowed for i, (a, b) in enumerate(zip(self.raw, output.raw))))
         self.assertEqual({c["path"] for c in le2.diff(self.save, output)}, set(edits))
         self.assertEqual(self.save.raw, self.raw)
+
+    def test_streaming_flags_are_editable(self):
+        # A fixture in a room the save had not streamed in (lane BETA5): the level shown, the state on.
+        self.assertEqual(self.save.value("levels.0.name"), "BioD_Test")
+        edits = {"levels.0.should_be_visible": True, "levels.0.should_be_loaded": True, "streaming_states.0.is_active": True}
+        output, changes = self.save.prepare(recipe(self.save, edits))
+        for path, value in edits.items():
+            self.assertEqual(output.value(path), value)
+        self.assertEqual({c["path"] for c in le2.diff(self.save, output)}, {"levels.0.should_be_visible", "streaming_states.0.is_active"})
+        with self.assertRaises(le2.SaveError):
+            self.save.prepare(recipe(self.save, {"levels.0.name": "Other"}))
 
     def test_float_receipt_reports_encoded_value(self):
         output, changes = self.save.prepare(recipe(self.save, {"location.x": 0.1}))
