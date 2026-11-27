@@ -1121,6 +1121,12 @@ bool RefusingCover() {
     return gRefusingCover;
 }
 
+#if !defined(MEVR_GAME_LE1)
+bool NoCoverWanted() {
+    return gNoCoverOverride.value_or(hand_calibration::GetPosture().noCover);
+}
+#endif
+
 bool PhysicalMovementAllowed() {
 #if defined(MEVR_GAME_LE3)
     if (!gStarted || !HostMovement()) return false;

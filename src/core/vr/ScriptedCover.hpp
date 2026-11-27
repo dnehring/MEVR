@@ -64,4 +64,24 @@ struct Verdict {
 // standing still lets a high slot nearby count.
 Verdict Judge(Player const& player, std::span<Slot const> slots, Settings const& settings);
 
+// A script's cover entry for the player (lane BETA5, 2026-11-27; research/le2-tutorial-gates.md "LS65"): ME2's and ME3's
+// SFXSeqAct_ForcePlayerIntoCover put Shepard at a slot and call the controller's AcquireCover, which puts the player into the
+// game's cover (its camera, its cover animations and moves: what [Hands] noCover refuses a VR player everywhere else). While a
+// VR player has noCover, that entry is refused in any game mode: the game's own check inside it is answered so it returns
+// untouched, and the script goes on (the op sets its outputs itself, Shepard stays where it put him). Not only on foot: a save
+// made in LS65's fight runs the op while it loads (game mode 8; seen on the fake headset), which left the pawn's CurrentLink set
+// and its controller in a cover state. Anyone else's entry, or the player's without VR or with noCover off (`mevr cover snap
+// on`), is the game's.
+enum class Entry : std::uint8_t {
+    Game,     // the game's own entry
+    Refused,  // the player is kept out of the game's cover
+};
+struct EntryAsk {
+    bool noCover = false;   // [Hands] noCover as it applies now (posture::NoCoverWanted)
+    bool vr = false;        // the player plays in VR (the session has input focus and a controller)
+    bool player = false;    // the pawn the entry is for is the player's
+    bool inEntry = false;   // asked from inside the game's cover entry (ME2 AcquireCover, ME3 Internal_AcquireCover)
+};
+Entry DecideEntry(EntryAsk const& ask);
+
 } // namespace mevr::vr::scripted_cover

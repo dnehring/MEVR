@@ -66,4 +66,8 @@ Verdict Judge(Player const& player, std::span<Slot const> slots, Settings const&
     return best;
 }
 
+Entry DecideEntry(EntryAsk const& ask) {
+    return ask.noCover && ask.vr && ask.player && ask.inEntry ? Entry::Refused : Entry::Game;
+}
+
 } // namespace mevr::vr::scripted_cover

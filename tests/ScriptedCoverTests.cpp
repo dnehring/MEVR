@@ -96,8 +96,20 @@ void TestBestSlotWins() {
 
 } // namespace
 
+// A script's cover entry (SFXSeqAct_ForcePlayerIntoCover's AcquireCover): refused only for a VR player with noCover, only for
+// the player's pawn, only from inside the entry; in any game mode (the fields hold no mode: a load runs the op too).
+void TestScriptedEntry() {
+    CHECK(sc::DecideEntry({true, true, true, true}) == sc::Entry::Refused);
+    CHECK(sc::DecideEntry({false, true, true, true}) == sc::Entry::Game);  // noCover off or `mevr cover snap on`
+    CHECK(sc::DecideEntry({true, false, true, true}) == sc::Entry::Game);  // no VR: the game's own cover
+    CHECK(sc::DecideEntry({true, true, false, true}) == sc::Entry::Game);  // a squadmate's or an enemy's cover
+    CHECK(sc::DecideEntry({true, true, true, false}) == sc::Entry::Game);  // the same question asked elsewhere
+    CHECK(sc::DecideEntry({}) == sc::Entry::Game);
+}
+
 int RunScriptedCoverTests() {
     gFailures = 0;
+    TestScriptedEntry();
     TestCrouchedAtLowCover();
     TestStandingAtLowCover();
     TestStandingAtHighCover();
