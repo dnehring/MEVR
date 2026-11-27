@@ -37,10 +37,12 @@ where they are (a mounted gun's drift with the head moving, research/le3-mounted
 right axis, a sine of the recording's time (the hands' stutter while walking, research/84). A plan with `sweep` segments
 (`lat@..+rat@..+lgrip+grip+sweep:60`) sweeps only in those, each from its own start (a mounted gun's drift check,
 research/le3-mounted-guns.md section 16).
-A `roll@DEG` part rolls both hands DEG degrees about their own forward axis (the fist's: the controller's grip -Z), the
-right hand clockwise seen from behind and the left mirrored, so + turns both palms up (supination: 90 from the neutral
-thumb-up grip is palm up) and - palms down; `rollsweep@AMP@HZ` rolls them -AMP..+AMP as a sine from the segment's start (the
-forearm's twist, research/14 "The forearm's twist": `--hands view --plan stand:2,roll@0:3,roll@90:3,roll@-80:3,rollsweep@100@0.25:16`).
+A `roll@DEG` part rolls both hands DEG degrees about the head's flat ahead axis (the forearm's, held out in front), the right
+hand clockwise seen from behind and the left mirrored, so + turns both palms up (supination: 90 from the neutral thumb-up grip
+is palm up) and - palms down; `rollsweep@AMP@HZ` rolls them -AMP..+AMP as a sine from the segment's start. --hand-pitch DEG
+tilts both controllers' fronts up as a real hand holds them (about 45: an owner's recording, 2026-10-23). The forearm's twist,
+research/14 "The forearm's twist": `--hands chest --hand-pitch 45 --pitch -30 --plan
+stand:2,roll@0:4,roll@90:4,roll@-80:4,rollsweep@100@0.25:16`.
 --tracking: which controllers have valid grip/aim poses (default both); none clears the recording's controller-active
 flag while retaining the recorded head. The current replay adapter forces active=true while replaying, so none tests
 invalid grips/aims; stop replay to test genuinely inactive controllers on the null headset. Use without replay -Inputs
@@ -140,10 +142,12 @@ def qmul(a, b):
             aw * bw - ax * bx - ay * by - az * bz)
 
 
-def rolled(pose, degrees):
-    """An xyzw+xyz pose turned `degrees` about its own forward axis (-Z): + clockwise seen from behind."""
+def rolled(pose, degrees, axis):
+    """An xyzw+xyz pose turned `degrees` about the tracking-space `axis` (unit) through its own place: + clockwise seen from
+    behind, looking along the axis."""
     h = math.radians(degrees) / 2.0
-    return (*qmul(pose[:4], (0.0, 0.0, -math.sin(h), math.cos(h))), *pose[4:])
+    s = math.sin(h)
+    return (*qmul((axis[0] * s, axis[1] * s, axis[2] * s, math.cos(h)), pose[:4]), *pose[4:])
 
 
 def smoothstep(x):
@@ -167,6 +171,7 @@ def main():
     # culling check of 2026-11-23, gotchas/culling-camera-ahead-of-the-eye).
     hands_at = tuple(float(v) for v in sys.argv[sys.argv.index("--hands-at") + 1].split(",")) if "--hands-at" in sys.argv else None
     hand_yaw = option("--hand-yaw", 0.0)
+    hand_pitch = option("--hand-pitch", 0.0)
     fire_text = sys.argv[sys.argv.index("--fire") + 1] if "--fire" in sys.argv else ""
     fire_every = float(fire_text.split(":")[0]) if fire_text else 0.0
     fire_hold = float(fire_text.split(":")[1]) if ":" in fire_text else 0.15
@@ -213,8 +218,8 @@ def main():
     side_m, down, ahead_m = {"view": (0.09, 0.08, 0.25), "sides": (0.24, 0.62, 0.02)}.get(hands, (0.15, 0.35, 0.30))
     if hands_at is not None:
         side_m, down, ahead_m = hands_at
-    left_hand = (*hand_q, *at(-side_m, -down, ahead_m))
-    right_hand = (*head_orientation(yaw + hand_yaw, 0.0), *at(side_m, -down, ahead_m))
+    left_hand = (*head_orientation(yaw, hand_pitch), *at(-side_m, -down, ahead_m))
+    right_hand = (*head_orientation(yaw + hand_yaw, hand_pitch), *at(side_m, -down, ahead_m))
     # A reach's right hand: stretched out to a person's chest, from the standing eyes (not moved with the head).
     reach_hand = (*head_orientation(yaw + hand_yaw, -10.0), *at(side_m, -reach_hand_down, reach_hand_ahead))
     valid = (1 << 4) | (1 << 5)  # gripValid, aimValid
@@ -318,8 +323,8 @@ def main():
                     fields = part.split("@")
                     roll = float(fields[1]) * math.sin(2.0 * math.pi * float(fields[2]) * since)
                 if roll is not None:
-                    rh = rolled(rh, roll)
-                    lh = rolled(lh, -roll)
+                    rh = rolled(rh, roll, ahead)
+                    lh = rolled(lh, -roll, ahead)
             if w > 0.0:  # the right hand out toward the person
                 rh = (*nlerp(rh[:4], reach_hand[:4], w), *(a + (b - a) * w for a, b in zip(rh[4:], reach_hand[4:])))
             flags = (0 if live_head else 1) | (0 if tracking == "none" else 2)

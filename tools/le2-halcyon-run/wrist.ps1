@@ -68,7 +68,7 @@ function Seconds([string]$plan) {
     return $seconds
 }
 function HoldView {
-    if (-not $script:holdPath) { $script:holdPath = Recording 'stand:10' 'hold-view.mevrrec' @('--hands', 'view', '--pitch', '-10') }
+    if (-not $script:holdPath) { $script:holdPath = Recording 'stand:10' 'hold-view.mevrrec' @('--hands', 'chest', '--hand-pitch', '45', '--pitch', '-30') }
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $W 'tools\replay.ps1') -Path $script:holdPath -Loop -Inputs | Out-Null
 }
 function CloseMenu {
@@ -80,18 +80,19 @@ function CloseMenu {
     Start-Sleep -Seconds 3
     HoldView
 }
-function Snap([double]$delay, [string]$tag) {
-    if ($NoSnapshots) { return }
-    $snapArgs = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Delay {1} -Tag {2}' -f (Join-Path $W 'tools\snapshot.ps1'),
-        $delay.ToString([Globalization.CultureInfo]::InvariantCulture), $tag
+# One snapshot process per phase (the request file has one slot): at each held roll, 4 s apart.
+function Snap([double]$delay, [int]$count, [string]$tag) {
+    if ($NoSnapshots -or $count -le 0) { return }
+    $snapArgs = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Delay {1} -Count {2} -Interval 4 -Tag {3}' -f (Join-Path $W 'tools\snapshot.ps1'),
+        $delay.ToString([Globalization.CultureInfo]::InvariantCulture), $count, $tag
     Start-Process powershell -WindowStyle Hidden -ArgumentList $snapArgs | Out-Null
 }
-function Phase([string]$mode, [string]$name, [string]$plan, [string[]]$extra, [hashtable]$snaps) {
+function Phase([string]$mode, [string]$name, [string]$plan, [string[]]$extra, [int]$snaps) {
     $path = Recording $plan "$mode-$name.mevrrec" $extra
     $seconds = Seconds $plan
     $label = "$Tag$mode$name"
     Note ("{0} {1}: {2} {3} ({4})" -f $mode, $name, $plan, ($extra -join ' '), (Ask "mevr armik trace $([int][math]::Ceiling($seconds + 1)) $label"))
-    foreach ($key in $snaps.Keys) { Snap $snaps[$key] "$label-$key" }
+    Snap 4.0 $snaps $label  # the replay starts about 0.5 s after the request: roll 0 at 4.5 s, +90 at 8.5 s, -80 at 12.5 s
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $W 'tools\replay.ps1') -Path $path -Inputs | Out-Null
     Start-Sleep -Milliseconds ([int](($seconds + 1.5) * 1000))
     Note ("{0} {1}: {2}" -f $mode, $name, (Ask 'mevr armik twist'))
@@ -110,23 +111,24 @@ if ($Holster) {
     Note (Ask 'mevr omni holster')
     Start-Sleep -Seconds 3
 }
-# The roll (held up in view, the head 10 degrees down): palms as the grip has them, up 90, down 80, then swept -100..+100.
+# The roll (the hands at the chest, the controllers' fronts tilted up 45 degrees as a hand holds them, the head 30 degrees down
+# to see the forearms): palms as the grip has them, up 90, down 80, then swept -100..+100 about the forearm's (ahead) axis.
 $rollPlan = 'stand:2,roll@0:4,roll@90:4,roll@-80:4,rollsweep@100@0.25:16'
 foreach ($mode in $Modes) {
     Note (Ask "mevr armik twist $mode")
     Start-Sleep -Seconds 2
     if ($Phases -contains 'roll') {
-        Phase $mode 'roll' $rollPlan @('--hands', 'view', '--pitch', '-10') @{ neutral = 4.5; up = 8.5; down = 12.5 }
+        Phase $mode 'roll' $rollPlan @('--hands', 'chest', '--hand-pitch', '45', '--pitch', '-30') 3
     }
     if ($Phases -contains 'gun') {
         Note ("{0} gun: {1}" -f $mode, (Ask 'mevr weapon pistol'))
         Start-Sleep -Seconds 3
-        Phase $mode 'gun' $rollPlan @('--hands', 'view', '--pitch', '-10', '--grip') @{ neutral = 4.5; up = 8.5; down = 12.5 }
+        Phase $mode 'gun' $rollPlan @('--hands', 'chest', '--hand-pitch', '45', '--pitch', '-30', '--grip') 3
         Note ("{0} gun: {1}" -f $mode, (Ask 'mevr weapon away'))
         Start-Sleep -Seconds 2
     }
     if ($Phases -contains 'walk') {
-        Phase $mode 'walk' 'stand:2,forward:4,stand:2,back:4,stand:2' @('--hands', 'chest', '--pitch', '-20', '--stick', '0.5') @{}
+        Phase $mode 'walk' 'stand:2,forward:4,stand:2,back:4,stand:2' @('--hands', 'chest', '--hand-pitch', '45', '--pitch', '-20', '--stick', '0.5') 0
     }
 }
 Note (Ask 'mevr armik twist auto')
@@ -136,8 +138,11 @@ Set-Content -LiteralPath (Join-Path $out 'log.txt') -Value $mine -Encoding utf8
 $began = (Get-Item -LiteralPath $journal).CreationTime
 Get-ChildItem (Join-Path $env:LOCALAPPDATA 'MEVR') -Filter "hands-trace-*-$Tag*.csv" | Where-Object { $_.LastWriteTime -gt $began } |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $out }
-Get-ChildItem (Join-Path $env:LOCALAPPDATA 'MEVR\snapshots') -Filter "*$Tag*" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $began } |
-    ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $out }
+$snapDir = Join-Path $out 'snapshots'
+New-Item -ItemType Directory -Force $snapDir | Out-Null
+Get-ChildItem (Join-Path $env:LOCALAPPDATA 'MEVR\snapshots') -File -ErrorAction SilentlyContinue | Where-Object {
+    $_.LastWriteTime -gt $began -and ($_.Name -match '-(left|right)\.png$' -or $_.Name -match '\.json$') } |
+    ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $snapDir }
 $traces = @(Get-ChildItem -LiteralPath $out -Filter 'hands-trace-*.csv' | Sort-Object Name)
 if ($traces.Count -gt 0) {
     $audit = @(& python (Join-Path $W 'tools\hands-audit.py') @($traces | ForEach-Object { $_.FullName }))
