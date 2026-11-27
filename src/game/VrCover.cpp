@@ -519,6 +519,14 @@ CrouchRead ReadCrouch(ue3::Object* pawn) {
         r.crouchedEye = *r.head - *r.floor;
         r.fromHead = true;
         r.from = "Shepard's head (his animated head bone)";
+        if constexpr (engine::adapter::kCrouchedHeadOutOfCoverUnits > 0.0) {
+            // ME3 draws no crouch out of cover: a head bone above the engine's crouched eye stands; its low-cover pose's head.
+            if (r.crouched && r.baseEyeHeight && *r.crouchedEye > *r.collision + *r.baseEyeHeight) {
+                r.crouchedEye = engine::adapter::kCrouchedHeadOutOfCoverUnits;
+                r.fromHead = false;
+                r.from = "Shepard's head in the game's own low cover (his animated head bone stands: this game crouches only in cover)";
+            }
+        }
     } else if (r.baseEyeHeight) {
         r.crouchedEye = *r.collision + *r.baseEyeHeight;
         r.from = "the game's crouched eye height (CollisionHeight + BaseEyeHeight: no animated head)";
@@ -559,8 +567,13 @@ std::string EyesText(vc::Eyes const& eyes, CrouchRead const& read, vc::Vec3 cons
         return read.floor ? std::format("{:.2f} m over the floor", (z - *read.floor) / upm) : std::string("(the floor unread)");
     };
     if (eyes.source == vc::EyeSource::Crouched) {
+        bool const coverPose = engine::adapter::kCrouchedHeadOutOfCoverUnits > 0.0 && !read.fromHead && read.crouchedEye &&
+            *read.crouchedEye == engine::adapter::kCrouchedHeadOutOfCoverUnits;
         return std::format("judged from Shepard's crouched head {} ({}; the real eyes {:.2f} m higher)", over(eyes.at.z),
-            read.fromHead ? "his head bone" : "the game's crouched eye height, his head bone unread", eyes.loweredUnits / upm);
+            read.fromHead ? "his head bone"
+            : coverPose   ? "his head in the game's own low cover: his head bone stands, this game crouches only in cover"
+                          : "the game's crouched eye height, his head bone unread",
+            eyes.loweredUnits / upm);
     }
     std::string text = "judged from the real eyes " + over(real.z);
     if (read.crouched) {

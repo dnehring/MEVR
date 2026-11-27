@@ -273,6 +273,19 @@ inline constexpr bool kVrDynamicShadows = false;
 // only while the host's second eye was a replay (HostServices v43; sharePass 5 by default, so off for most players).
 inline constexpr bool kVrCharacterShadowsOff = true;
 
+// Crouched by L3 (or the physical crouch) out of the game's cover, VR cover judges from Shepard's crouched head (research/23
+// section 7.8). ME1 and ME2 animate a crouch anywhere (ME2's head bone 0.88 m over the floor). ME3 crouches only in cover: out of
+// it bIsCrouched lowers the cylinder (88 -> 55 units) but the animation stands, so his head bone stays at 1.47 m and every low
+// wall (tops 0.96-0.98 m on ME3 too) left a crouched or seated player in the open (research/23 section 10, lane CRCH1,
+// 2026-11-27, the combat fixture BioP_SPDish). Its own low-cover pose holds the head bone 0.80 m over the floor (CoverLink_124,
+// `mevr cover snap on` and A, `mevr cover eyes`): the height VR cover takes for ME3 when the head bone shows no crouch (above the
+// engine's crouched eye, CollisionHeight + BaseEyeHeight). 0: the head bone always (ME1, ME2).
+#if defined(MEVR_GAME_LE3)
+inline constexpr double kCrouchedHeadOutOfCoverUnits = 80.0;
+#else
+inline constexpr double kCrouchedHeadOutOfCoverUnits = 0.0;
+#endif
+
 // Who is an enemy and who is down (the hand power wheel's lock, the squad context, VR cover's shooters, the squad's orders,
 // melee's enemy in reach): ME1's and ME2's BioPawn answers IsHostile itself; ME3's BioPawn has none, so its question is
 // Engine.Pawn's (as game/Melee found; with BioPawn's name ME3's lock, squad context and VR cover saw no hostile at all,
