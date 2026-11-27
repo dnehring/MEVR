@@ -2884,6 +2884,8 @@ void CheckThespian() {
     CheckPath("SFXGame.BioConversation", {"m_EntryList", "ReplyListNew"}, SDK_AT(offsetof(FBioDialogEntryNode, ReplyListNew), 16));
     CheckPath("SFXGame.BioConversation", {"m_EntryList", "ReplyListNew", "nIndex"}, SDK_AT(offsetof(FBioDialogReplyListDetails, nIndex), 4));
     CheckPath("SFXGame.BioConversation", {"m_ReplyList", "bUnskippable"}, SDK_BOOL(FBioDialogReplyNode, bUnskippable));  // game/Thespian
+    // Shepard's line as the card's (ME2's GetReplyText answers nothing), through SFXGame.GetSimpleString (CheckLe2Squad's row).
+    CheckPath("SFXGame.BioConversation", {"m_ReplyList", "srText"}, SDK_AT(offsetof(FBioDialogReplyNode, srText), 4));
     CheckFunction("Engine.BioSFPanel.InvokeMethod");
     CheckFunction("SFXGame.BioConversation.GetEntryText");
     CheckFunction("SFXGame.BioConversation.GetReplyCategory");

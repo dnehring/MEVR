@@ -819,3 +819,16 @@ the game's wheel stays; log `thespian: this wheel is not for speaking (a menu: e
 [verify] at the Citadel's transit: the log line, and the stick picks a destination.
 The owner, the same day: that stand-down is the fix for now (no terminal screen in the room yet); a custom menu for terminals
 like the transit is for later.
+
+## 12. ME2's cards had no lines (2026-11-26)
+
+The owner, ME2's prologue with `[Thespian] on = 1`: Joker's wheel (`pronor_joker_escape_c_dlg`) and the next one logged
+`thespian: this wheel is not for speaking (a menu: every reply a label only ...)`. Section 11's menu rule saw no line on any
+card because ME2's `BioConversation.GetReplyText` (native; no script of ME2's SFXGame calls it) answers an empty string. The
+wheel's own script (`BioSFHandler_Conversation.UpdateConversationOptions`) uses only `GetReplyParaphraseText`.
+
+Fix (`game/Thespian.cpp`, LE2 only): when `GetReplyText` gives no words, the card's line is the reply node's `srText`
+(`FBioDialogNode::srText`, 0x18 in the reply node) as text through the game info's `SFXGame.GetSimpleString(StrRef, bParse)`
+(the route game/Le2Squad.hpp uses for names; ReflectCheck row `m_ReplyList.srText` in CheckThespian). LE1 and LE3 unchanged.
+[verify] in the game: `mevr thespian cards` at a wheel shows each card's `-> "<Shepard's line>"`, and the turn begins
+(`thespian: ...` without the stand-down line).
