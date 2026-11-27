@@ -7,6 +7,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Fixed: Shepard's wrist wrung thin when you turned your palms up (all three games).** Turning your wrist, the whole turn
+  happened at his wrist joint, and the skin there twisted down to a point like a sweet wrapper. Now his forearm turns along its
+  length with your hand, as a real forearm does, and the wrist keeps its shape palms up, palms down and anywhere between. Your
+  hands, the gun and the fingers are where they were. `[Hands] forearmTwist = 0` brings the old wrist back.
 - **Fixed: the cover tutorials held you on Lazarus Station (Mass Effect 2, and ME3's scripts of the same kind).** VR never
   snaps you into the game's cover, and some missions wait until you're "in cover" before they go on: ME2's first mission
   stopped at "press A to take cover". Now taking cover with your body counts for them: stand within about a metre of the

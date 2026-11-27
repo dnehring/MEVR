@@ -12,6 +12,7 @@
 #include "core/ik/BoneNames.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <initializer_list>
@@ -165,6 +166,30 @@ Transform Carried(Transform const& old, Vec3 oldPivot, Vec3 newPivot, Quat delta
     return {Normalize(delta * Normalize(old.rotation)), newPivot + Rotate(delta, old.translation - oldPivot), old.scale};
 }
 
+// The forearm's twist bones (core/ik/ForearmTwist): its children named twist or roll, not on the other side, with no children of
+// their own and not above the hand (ME: <Side>ElbowTwist1, <Side>ElbowTwist2 beside <Side>Wrist).
+ArmChain WithTwist(ArmChain chain, std::vector<Tokens> const& tokens, std::span<int const> parents, int side) {
+    int const count = static_cast<int>(parents.size());
+    for (int i = chain.fore + 1; i < count && chain.foreTwist.count < forearm_twist::kMaxBones; ++i) {
+        if (parents[i] != chain.fore || i == chain.hand || !HasAny(tokens[i], {"twist", "roll"})) {
+            continue;
+        }
+        int const boneSide = SideOf(tokens[i]);
+        if (boneSide >= 0 && boneSide != side) {
+            continue;
+        }
+        bool leaf = true;
+        for (int j = i + 1; j < count && leaf; ++j) {
+            leaf = parents[j] != i;
+        }
+        if (!leaf || IsAncestor(parents, i, chain.hand)) {
+            continue;
+        }
+        chain.foreTwist.index[static_cast<std::size_t>(chain.foreTwist.count++)] = i;
+    }
+    return chain;
+}
+
 } // namespace
 
 std::optional<ArmChain> FindArmChain(std::span<std::string const> names, std::span<int const> parents, int side) {
@@ -198,7 +223,7 @@ std::optional<ArmChain> FindArmChain(std::span<std::string const> names, std::sp
             return !IsHelper(tokens[i]) && IsUpperArm(tokens[i]) && SideOf(tokens[i]) == side;
         });
         if (fore >= 0 && upper >= 0) {
-            return ArmChain{upper, fore, hand};
+            return WithTwist(ArmChain{upper, fore, hand}, tokens, parents, side);
         }
     }
     // ...else, for unfamiliar names, the first hand's nearest real joints above it (never the root).
@@ -207,7 +232,7 @@ std::optional<ArmChain> FindArmChain(std::span<std::string const> names, std::sp
         int const parentJoint = NearestAncestor(parents, hand, kMaxSteps, joint);
         int const grandparentJoint = parentJoint < 0 ? -1 : NearestAncestor(parents, parentJoint, kMaxSteps, joint);
         if (parentJoint >= 0 && grandparentJoint >= 0) {
-            return ArmChain{grandparentJoint, parentJoint, hand};
+            return WithTwist(ArmChain{grandparentJoint, parentJoint, hand}, tokens, parents, side);
         }
     }
     return std::nullopt;
@@ -353,6 +378,40 @@ ArmResult PoseArm(std::span<Transform> pose, std::span<int const> parents, ArmCh
             return result;
         }
         ++bones;
+    }
+    // The forearm's twist (core/ik/ForearmTwist): the roll the hand's new rotation adds about the forearm, spread along its twist
+    // bones (carried with the forearm above), so the wrist doesn't wring.
+    if (goal.hasRotation && chain.foreTwist.count == 0) {
+        result.twist.why = "no twist bones";
+    } else if (goal.hasRotation) {
+        forearm_twist::Bones valid;
+        for (int k = 0; k < std::min(chain.foreTwist.count, forearm_twist::kMaxBones); ++k) {
+            int const bone = chain.foreTwist.index[static_cast<std::size_t>(k)];
+            if (bone > chain.fore && bone < count && bone != chain.hand && segment[bone] == 2 && parents[bone] == chain.fore) {
+                valid.index[static_cast<std::size_t>(valid.count++)] = bone;
+            }
+        }
+        forearm_twist::Bones const ordered = forearm_twist::Ordered(valid, pose, elbow, wrist);
+        std::array<Transform, forearm_twist::kMaxBones> twist{};
+        std::array<Transform, forearm_twist::kMaxBones> animatedTwist{};
+        for (int k = 0; k < ordered.count; ++k) {
+            twist[static_cast<std::size_t>(k)] = written[ordered.index[static_cast<std::size_t>(k)]];
+            animatedTwist[static_cast<std::size_t>(k)] = pose[ordered.index[static_cast<std::size_t>(k)]];
+        }
+        forearm_twist::Arm const animated{shoulder, foreBone, handBone};
+        forearm_twist::Arm const posed{written[chain.upper].translation, written[chain.fore], written[chain.hand]};
+        result.twist = forearm_twist::Spread(animated, posed, std::span<Transform>(twist.data(), static_cast<std::size_t>(ordered.count)),
+            goal.twist, std::span<Transform const>(animatedTwist.data(), static_cast<std::size_t>(ordered.count)));
+        if (result.twist.applied) {
+            for (int k = 0; k < ordered.count; ++k) {
+                Transform const& turned = twist[static_cast<std::size_t>(k)];
+                if (!Finite(turned.rotation)) {
+                    result.error = "forearm twist not finite";
+                    return result;
+                }
+                written[ordered.index[static_cast<std::size_t>(k)]] = turned;
+            }
+        }
     }
     for (int i = chain.upper; i < count; ++i) {
         if (segment[i] != 0) {

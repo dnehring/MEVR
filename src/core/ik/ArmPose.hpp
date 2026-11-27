@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include "core/ik/ForearmTwist.hpp"
 #include "core/ik/Rigid.hpp"
 
 #include <optional>
@@ -11,7 +12,8 @@
 // parents before children (UE3's RefSkeleton order). The upper arm stays where the animation put
 // it; the elbow and wrist move to reach the target; every bone below the upper arm (forearm twist
 // bones, the hand, fingers, props on the hand) keeps its transform relative to the arm segment it
-// hangs from. Engine-agnostic; tested offline.
+// hangs from, except the forearm's twist bones, which take their share of the roll the hand's new rotation adds about the
+// forearm (core/ik/ForearmTwist: the candy-wrapper wrist, research/14 "The forearm's twist"). Engine-agnostic; tested offline.
 //
 // Adapted from Overlord by Aeka0 (https://github.com/Aeka0/Overlord, GPL-3.0),
 // src/client/component/vr/gameplay/hands/pose_solver.hpp: the bend-plane arm orientation
@@ -24,11 +26,15 @@ struct ArmChain {
     int upper = -1;  // upper arm: the shoulder joint
     int fore = -1;   // forearm: the elbow joint
     int hand = -1;   // hand: the wrist joint
+    // The forearm's twist bones (children of the forearm beside the hand, named twist or roll: ME's <Side>ElbowTwist1/2);
+    // none for a leg or a rig without them.
+    forearm_twist::Bones foreTwist;
 };
 
 // The arm on `side` (0 left, 1 right): the hand by name (HandSide), then its nearest ancestors
 // named like a forearm (elbow, forearm, lowerarm) and an upper arm (shoulder, upperarm, arm),
-// skipping twist/roll/swivel helpers. Without such names, the nearest non-helper ancestors.
+// skipping twist/roll/swivel helpers. Without such names, the nearest non-helper ancestors. The forearm's twist bones: its
+// children named twist or roll (not on the other side) that have no children and aren't the hand's ancestors.
 // `parents[i]` is bone i's parent (-1 for the root).
 std::optional<ArmChain> FindArmChain(std::span<std::string const> names, std::span<int const> parents, int side);
 
@@ -58,6 +64,9 @@ struct ArmGoal {
     // knee (FindLegChain) takes one: forward and up for a seated leg.
     bool hasPole = false;
     Vec3 pole;
+    // The forearm's twist (core/ik/ForearmTwist), with a rotation: the roll the hand adds about the forearm spread along the
+    // chain's foreTwist bones (twist.on, the default); off, measured only and the twist bones stay with the forearm.
+    forearm_twist::Input twist;
 };
 
 struct ArmResult {
@@ -73,6 +82,7 @@ struct ArmResult {
     double lowerLength = 0.0;
     double stretch = 1.0;  // how much the segments were lengthened (1: not at all)
     int bonesWritten = 0;
+    forearm_twist::Result twist;  // the forearm's twist (measured only with a rotation and the thumb side)
 };
 
 // The direction (unit, perpendicular to `reach`) the elbow bends toward for a reach direction:

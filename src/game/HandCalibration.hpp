@@ -46,6 +46,8 @@
 //                                         controllers); 0: only down. crouchBodyUpMoved: an older file's 0 moved to 1 once
 //           fistOnGrip                    1 (default): an empty hand holds the controller's handle in its fist, the wrist
 //                                         behind it along the forearm (research/25 section 19); 0: 7 units along the handle
+//           forearmTwist                  1 (default): the forearm's twist bones take the roll of the hand about the forearm
+//                                         (research/14 "The forearm's twist"); 0: the whole roll at the wrist (the candy wrapper)
 //           armStretch                    1-1.25: how far the arms may stretch to reach
 //           trackingScale                 Unreal units per meter for hands and head; 0: the view's
 //           noCover, physicalCrouch, crouchBelow, standAbove, crouchDwellS: physical cover and
@@ -110,6 +112,9 @@ bool LevelCamera();
 // [Hands] fistOnGrip: an empty hand is placed with the controller's handle in its closed fist (game/arm_ik; research/25
 // section 19); false: its wrist 7 units along the handle's axis from the grip, as before 2026-11-18.
 bool FistOnGrip();
+// [Hands] forearmTwist: a hand turned on its forearm turns the forearm's twist bones with it (engine/BonePose, core/ik/ForearmTwist;
+// research/14 "The forearm's twist"); false: they stay rigid with the forearm and the wrist takes the whole roll.
+bool ForearmTwist();
 // [Hands] recoilHaptic: 0..1, how strongly a shot's recoil pulses the hand (0: none).
 double RecoilHaptic();
 // [Hands] gunKick, gunKickScale: each of the player's shots kicks the gun model in the hand (game/gun_kick, research/24

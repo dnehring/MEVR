@@ -464,6 +464,12 @@ These unblock the most: almost every other entry gets smaller once they land.
   vault"; arm IK across the steps is on main since dc7c6f98); the calibration's manual height isn't wired; fingers and
   body scale have no in-game check. **ME3:** "the legs keep the run" is off (no Velocity read: declare the handle `kEveryGame`); fingers, body scale
   unverified. **Both:** body scale needs a recorded floor fixture (the fake headset's floor is at its head).
+- **The forearm's twist, shared since 2026-11-26** (lane WRIST1, the owner's candy-wrapper wrist on all three games; research/14
+  "The forearm's twist", `core/ik/ForearmTwist` from `ik::PoseArm`, `[Hands] forearmTwist = 1`): the roll the controller's hand
+  adds about the forearm turns `<Side>ElbowTwist1/2` by 0.45 and 0.9 of it, the wrist keeping the rest; unit-tested; the
+  in-game numbers and snapshots per game: research/14 (`tools/le2-halcyon-run/wrist.ps1`). Left: the owner's palms-up check in
+  the headset on each game (notes/headset-checklist.md section 2); the per-outfit skin weighting (ME2's heavy armour skins the
+  wrist half to `ElbowTwist1`) may want other shares.
 - **Shared since 2026-11-18:** the body down (or up) to the head (`[Hands] crouchBody`, `TorsoGoal::crouch`, research/29 "The
   eyes inside the body"): squats and bends no longer put the eyes inside the body, on every game whose skeleton has both eye
   bones and both legs; measured offline on LE1's skeleton, the in-game run `tools/eyes-in-body.ps1` (ME1) not yet run. **Up
