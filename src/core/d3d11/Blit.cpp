@@ -5,6 +5,7 @@
 
 #include <d3dcompiler.h>
 
+#include <algorithm>
 #include <cstring>
 
 namespace mevr::d3d11 {
@@ -184,8 +185,8 @@ bool Blit::EnsureCopy(ID3D11Texture2D* source) {
 }
 
 bool Blit::Draw(ID3D11DeviceContext* immediate, ID3D11Texture2D* source, ID3D11RenderTargetView* target,
-    UINT targetWidth, UINT targetHeight, int shiftX) {
-    return DrawWithShader(immediate, source, target, targetWidth, targetHeight, shiftX, nullptr, nullptr);
+    UINT targetWidth, UINT targetHeight, int shiftX, bool preserveAspect) {
+    return DrawWithShader(immediate, source, target, targetWidth, targetHeight, shiftX, nullptr, nullptr, preserveAspect);
 }
 
 bool Blit::DrawWith(ID3D11DeviceContext* immediate, ID3D11Texture2D* source, ID3D11RenderTargetView* target,
@@ -197,7 +198,8 @@ bool Blit::DrawWith(ID3D11DeviceContext* immediate, ID3D11Texture2D* source, ID3
 }
 
 bool Blit::DrawWithShader(ID3D11DeviceContext* immediate, ID3D11Texture2D* source, ID3D11RenderTargetView* target,
-    UINT targetWidth, UINT targetHeight, int shiftX, ID3D11PixelShader* pixelShader, ID3D11Buffer* constantsB1) {
+    UINT targetWidth, UINT targetHeight, int shiftX, ID3D11PixelShader* pixelShader, ID3D11Buffer* constantsB1,
+    bool preserveAspect) {
     if (!state_ || !immediate || !source || !target || targetWidth == 0 || targetHeight == 0 ||
         immediate->GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE) return false;
     ComPtr<ID3D11Device> contextDevice, sourceDevice, targetDevice;
@@ -221,7 +223,17 @@ bool Blit::DrawWithShader(ID3D11DeviceContext* immediate, ID3D11Texture2D* sourc
     ComPtr<ID3DDeviceContextState> gameState;
     ctx->SwapDeviceContextState(state_.Get(), &gameState);
 
-    D3D11_VIEWPORT const viewport{0.0f, 0.0f, static_cast<float>(targetWidth), static_cast<float>(targetHeight), 0.0f, 1.0f};
+    D3D11_VIEWPORT viewport{0.0f, 0.0f, static_cast<float>(targetWidth), static_cast<float>(targetHeight), 0.0f, 1.0f};
+    if (preserveAspect) {
+        float const width = viewport.Width, height = viewport.Height;
+        float const aspect = static_cast<float>(copyDesc_.Width) / static_cast<float>(copyDesc_.Height);
+        viewport.Width = std::min(width, height * aspect);
+        viewport.Height = std::min(height, width / aspect);
+        viewport.TopLeftX = (width - viewport.Width) * 0.5f;
+        viewport.TopLeftY = (height - viewport.Height) * 0.5f;
+        float const black[4]{0, 0, 0, 1};
+        ctx->ClearRenderTargetView(target, black);
+    }
     ID3D11ShaderResourceView* const srv = copySrv_.Get();
     ID3D11SamplerState* const sampler = sampler_.Get();
     ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -243,7 +255,7 @@ bool Blit::DrawWithShader(ID3D11DeviceContext* immediate, ID3D11Texture2D* sourc
     ctx->Draw(3, 0);
     if (shiftX != 0) {
         D3D11_VIEWPORT shifted = viewport;
-        shifted.TopLeftX = static_cast<float>(shiftX);
+        shifted.TopLeftX += static_cast<float>(shiftX);
         ctx->RSSetViewports(1, &shifted);
         ctx->Draw(3, 0);
     }

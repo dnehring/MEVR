@@ -558,6 +558,7 @@ set(MEVR_MOD_SOURCES
     src/engine/XrToUnreal.cpp
     src/engine/XrToUnreal.hpp
     src/game/ArmIk.cpp
+    src/game/SkycarSeat.cpp
     src/game/ArmIk.hpp
     src/game/BodyFollow.cpp
     src/game/BodyFollow.hpp

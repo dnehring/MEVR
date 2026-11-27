@@ -22,7 +22,7 @@ public:
     // ME2 renderer applies its convergence to an eye (the vacated strip keeps the unshifted picture).
     // False when resources/context cannot support the draw; callers must not mark that image ready.
     bool Draw(ID3D11DeviceContext* immediate, ID3D11Texture2D* source, ID3D11RenderTargetView* target,
-        UINT targetWidth, UINT targetHeight, int shiftX = 0);
+        UINT targetWidth, UINT targetHeight, int shiftX = 0, bool preserveAspect = false);
     // The same with a pixel shader of the caller's (made on this device; it reads t0 through s0, the vertex shader's
     // TEXCOORD0 uv and SV_Position) and its constant buffer at b1 (may be null): no sRGB decode of our own.
     bool DrawWith(ID3D11DeviceContext* immediate, ID3D11Texture2D* source, ID3D11RenderTargetView* target,
@@ -44,7 +44,8 @@ public:
 
 private:
     bool DrawWithShader(ID3D11DeviceContext* immediate, ID3D11Texture2D* source, ID3D11RenderTargetView* target,
-        UINT targetWidth, UINT targetHeight, int shiftX, ID3D11PixelShader* pixelShader, ID3D11Buffer* constantsB1);
+        UINT targetWidth, UINT targetHeight, int shiftX, ID3D11PixelShader* pixelShader, ID3D11Buffer* constantsB1,
+        bool preserveAspect = false);
     bool EnsureCopy(ID3D11Texture2D* source);
 
     Microsoft::WRL::ComPtr<ID3D11Device> device_;

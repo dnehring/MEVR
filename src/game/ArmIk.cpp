@@ -39,6 +39,9 @@
 #include "game/SupportGrip.hpp"
 #include "game/Weapon.hpp"
 #include "game/WorldUi.hpp"
+#if defined(MEVR_GAME_LE2)
+#include "game/SkycarSeat.hpp"
+#endif
 #include "game/ViewAnchor.hpp"
 #include "game/ConversationWorld.hpp"
 #if defined(MEVR_GAME_LE3)
@@ -1045,15 +1048,16 @@ void DriveSeated(cockpit_probe::Seat const& seat, bool poseHands = true) {
     }
     std::span<engine::skeleton::BoneAtom const> const pose = engine::skeleton::SpaceBases(mesh);
     auto const toComponent = [&](engine::UnrealVector const& v) { return ik::TransformPoint(*worldToComponent, {v.x, v.y, v.z}); };
+    std::optional<ik::Vec3> hips, head;
     // The hips' midpoint as animated: the placement puts it on the H-point.
     if (info->legs[kLeft] && info->legs[kRight]) {
         ik::Vec3 const left = engine::skeleton::ToTransform(pose[static_cast<std::size_t>(info->legs[kLeft]->upper)]).translation;
         ik::Vec3 const right = engine::skeleton::ToTransform(pose[static_cast<std::size_t>(info->legs[kRight]->upper)]).translation;
-        std::optional<ik::Vec3> head;
         if (info->head >= 0 && info->head < static_cast<int>(pose.size())) {
             head = engine::skeleton::ToTransform(pose[static_cast<std::size_t>(info->head)]).translation;
         }
-        cockpit_probe::NoteSeatHips(mesh, (left + right) * 0.5, head);
+        hips = (left + right) * 0.5;
+        if (!seat.skycar) cockpit_probe::NoteSeatHips(mesh, *hips, head);
     }
     engine::bone_pose::Request request;
     request.mesh = mesh;
@@ -1087,12 +1091,14 @@ void DriveSeated(cockpit_probe::Seat const& seat, bool poseHands = true) {
         driven = "legs seated";
     }
     // The hands: the view's frame (the controllers where the player sees them), a held control's grip instead of the controller.
-    hand_targets::Targets const targets = poseHands ? hand_targets::Current(std::nullopt, true) : hand_targets::Targets{};
+    hand_targets::Targets const targets = poseHands
+        ? hand_targets::Current(std::nullopt, true, false, false, seat.tracking) : hand_targets::Targets{};
     vr::controllers::State const controllers = vr::controllers::Latest();
     gSource = targets.source;
     if (targets.source == hand_targets::Source::Controllers) {
         for (int side : {kLeft, kRight}) {
-            hand_targets::Hand const& hand = targets.hands[side];
+            int const role = seat.skycar ? vr::handedness::RoleOfBody(side, controllers.gunInLeft) : side;
+            hand_targets::Hand const& hand = targets.hands[role];
             auto const& chain = info->arms[side];
             if (!hand.valid || !chain || !gLayout.arms[side]) {
                 continue;
@@ -1104,7 +1110,7 @@ void DriveSeated(cockpit_probe::Seat const& seat, bool poseHands = true) {
             arm.keys[2] = info->bones.keys[chain->hand];
             arm.target = engine::bone_pose::Target::Component;
             engine::UnrealVector wrist = hand.position;
-            vr::controllers::Hand const& tracked = side == kLeft ? controllers.left : controllers.right;
+            vr::controllers::Hand const& tracked = role == kLeft ? controllers.left : controllers.right;
             ik::Quat handRotation = hand.rotation;
             ik::Quat trim = hand_calibration::Trim(side);
             if (seat.held[side] && tracked.gripValid) {
@@ -1117,7 +1123,16 @@ void DriveSeated(cockpit_probe::Seat const& seat, bool poseHands = true) {
                     engine::UnrealVector const& a = seat.axis[side];
                     // The hand as it would be drawn (the controller's grip with this hand's trim) is what goes onto the handle.
                     ik::Quat const drawn = ik::Normalize(hand.rotation * trim);
-                    handRotation = ik::AlignGripToAxis(drawn, {a.x, a.y, a.z});
+                    const ik::Vec3 thumb{a.x, a.y, a.z};
+                    if (seat.wheelForward) {
+                        // A side grip is held thumb-up from behind the wheel, even when a controller rolls over during a grab.
+                        auto const& f = *seat.wheelForward;
+                        const ik::Vec3 forward{f.x, f.y, f.z};
+                        const auto fingers = ik::Normalize(forward - thumb * ik::Dot(forward, thumb));
+                        handRotation = ik::FromAxes(fingers, ik::Cross(thumb, fingers), thumb);
+                    } else {
+                        handRotation = ik::AlignGripToAxis(drawn, thumb);
+                    }
                     offset = ik::Rotate(handRotation * ik::Conjugate(drawn), offset);
                     trim = ik::Quat{};
                 }
@@ -1187,6 +1202,14 @@ void DriveSeated(cockpit_probe::Seat const& seat, bool poseHands = true) {
                         arm.wrist = handle_hold::WristForFist(toComponent(seat.grip[side]), arm.rotation, handle_hold::FistInHand(knuckle, *palm));
                     }
                 }
+                if (seat.held[side] && seat.holdWeight[side] < 1.0) {
+                    ik::Quat const freeGrip = ik::Normalize(ik::Conjugate(*componentRotation) * hand.rotation);
+                    auto const freeRotation = ik::HandFromGrip(freeGrip, hand_calibration::Trim(side), *gAnatomy[side]);
+                    auto const mixed = handle_hold::Mix({toComponent(hand.position), freeRotation},
+                        {arm.wrist, arm.rotation}, seat.holdWeight[side]);
+                    arm.wrist = mixed.wrist;
+                    arm.rotation = mixed.rotation;
+                }
             }
             driven += std::format("{}{} hand {}", driven.empty() ? "" : ", ", kSideNames[side], seat.held[side] ? "on its control" : "on its controller");
         }
@@ -1199,13 +1222,14 @@ void DriveSeated(cockpit_probe::Seat const& seat, bool poseHands = true) {
         fingers::Inputs fingerInputs;
         fingerInputs.firstPerson = true;
         // On a held handle the index rests curled round it (at least half) rather than straight out at a trigger at rest.
-        vr::controllers::State fingerState = controllers;
+        vr::controllers::State fingerState = seat.skycar ? vr::handedness::Physical(controllers) : controllers;
         for (int side : {kLeft, kRight}) {
             vr::controllers::Hand& h = side == kLeft ? fingerState.left : fingerState.right;
             if (seat.held[side]) {
-                h.squeeze = 1.0f;
-                h.trigger = std::max(h.trigger, kHeldIndexCurl);
-                h.triggerTouch = true;  // round the handle, never lifted off it to point
+                float const weight = static_cast<float>(seat.holdWeight[side]);
+                h.squeeze += (1.0f - h.squeeze) * weight;
+                h.trigger = std::max(h.trigger, kHeldIndexCurl * weight);
+                if (weight >= 0.5f) h.triggerTouch = true;  // round the handle, never lifted off it to point
             } else if (seat.pointing[side]) {
                 // Pressing the repair button: the index straight out to the cap, the others closed, on any controller (one
                 // without a touch sensor never lifts the index by itself; research/48 section 27).
@@ -1224,7 +1248,11 @@ void DriveSeated(cockpit_probe::Seat const& seat, bool poseHands = true) {
         return Stop("seated: no leg chains and no hand targets");
     }
     engine::bone_pose::Publish(std::move(request));
-    gStatus = "seated in the Mako: " + driven;
+#if defined(MEVR_GAME_LE2)
+    if (seat.skycar && hips && targets.source == hand_targets::Source::Controllers)
+        skycar_seat::NotePose(mesh, *hips, head);
+#endif
+    gStatus = std::format("seated in the {}: {}", seat.vehicleName, driven);
 }
 
 void Drive(double deltaSeconds) {
@@ -1233,6 +1261,9 @@ void Drive(double deltaSeconds) {
     if (!engine::bone_pose::Installed()) {
         return Stop("writeback hook not installed (see the log above)");
     }
+#if defined(MEVR_GAME_LE2)
+    if (auto const seat = skycar_seat::Current()) return DriveSeated(*seat);
+#endif
     if (!OnFoot()) {
         if (auto const seat = cockpit_probe::CurrentSeat()) {
             return DriveSeated(*seat);
@@ -2159,7 +2190,12 @@ void Tick(float deltaSeconds, OverlayMenu const& menu) {
     gGunAimed = false;
     if (hands_trace::Running()) {  // the frame just drawn, before this tick's goals (research/84)
         auto const body = PlayerBody();
+#if defined(MEVR_GAME_LE2)
+        auto const seat = skycar_seat::Current();
+        hands_trace::Tick(seat ? seat->mesh : body ? body->mesh : nullptr, deltaSeconds);
+#else
         hands_trace::Tick(body ? body->mesh : nullptr, deltaSeconds);
+#endif
     }
     if (!gEnabled) {
         gGunAimedAndWritten = false;

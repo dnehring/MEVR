@@ -57,6 +57,7 @@ struct Pieces;
 namespace vr::mako_controls {
 struct View;
 }
+namespace vr::skycar_seat { struct Frame; }
 namespace vr::spectator {
 struct Frame;
 }
@@ -108,7 +109,7 @@ struct Event;
 // `controllers`. The controller-aim branch had {view, setHandAim}; the review-fix branch (commit
 // f95d01d) had {u32 controllerStateSize, setProcessEventCallback}. Version 4 is their merge. So a
 // mod reads nothing past `controllers` from a v3 host: `view` and `setHandAim` only from v4 on.
-inline constexpr int kHostServicesVersion = 49;
+inline constexpr int kHostServicesVersion = 50;
 
 // HostServices::mainMenu's bits (v16).
 inline constexpr std::uint32_t kMainMenuOpen = 1u;   // our main menu is open
@@ -508,6 +509,9 @@ struct HostServices {
     // order (the gun hand as `right`, the sticks and the menu button on their own controllers, State::gunInLeft set), and the
     // mod's vibrations for a role go to that role's controller. Any thread.
     void (*setGunHand)(int gunInLeft) = nullptr;
+
+    // v50: the LE2 Skycar's chassis and moving steering grips, sampled on the game thread.
+    bool (*readSkycarSeat)(vr::skycar_seat::Frame*) = nullptr;
 };
 
 // The host's v49 gun hand, or null from an older host (the gun then stays in the right hand).

@@ -29,7 +29,8 @@ double Distance(engine::UnrealVector const& a, engine::UnrealVector const& b) {
 
 } // namespace
 
-Targets Current(std::optional<engine::UnrealVector> const& animatedHead, bool inView, bool allowHeadOnly, bool viewHeightIsPlayers) {
+Targets Current(std::optional<engine::UnrealVector> const& animatedHead, bool inView, bool allowHeadOnly, bool viewHeightIsPlayers,
+    std::optional<engine::TrackingFrame> const& fixedView) {
     Targets targets;
     if (gDesktopTest) {
         targets.source = Source::DesktopTest;
@@ -37,7 +38,7 @@ Targets Current(std::optional<engine::UnrealVector> const& animatedHead, bool in
     }
     // The controllers are tracked in the head's space; the view anchor says where that space is
     // in the world for the view being shown (none in menus, the flat screen or without tracking).
-    auto const anchor = view_anchor::BodyFrame();  // Current(), or a manned gun's seat view while the body stays (ME3)
+    auto const anchor = fixedView ? fixedView : view_anchor::BodyFrame();
     vr::controllers::State const controllers = vr::controllers::Latest();
     if (!anchor) {
         ResetTracking();

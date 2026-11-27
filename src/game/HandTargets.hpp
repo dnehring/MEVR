@@ -70,7 +70,7 @@ struct Targets {
 // out of cover), so the vertical gap to the animated head is the player's posture, not a third-person camera: only the
 // horizontal distance decides (research/29 "The crouch that went third person").
 Targets Current(std::optional<engine::UnrealVector> const& animatedHead, bool inView = false, bool allowHeadOnly = false,
-    bool viewHeightIsPlayers = false);
+    bool viewHeightIsPlayers = false, std::optional<engine::TrackingFrame> const& fixedView = {});
 void ResetTracking(); // discard first-person hysteresis on owner/reference-space changes
 
 // Set by the mod every tick: true while there's no headset to follow (our renderer: no VR session;

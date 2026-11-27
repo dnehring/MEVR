@@ -87,6 +87,7 @@
 #if defined(MEVR_GAME_LE2)
 #include "game/FirewalkerCrewPose.hpp"
 #include "game/Le2GalaxyCapture.hpp"
+#include "game/SkycarSeat.hpp"
 #include "ue3/Handles.hpp"
 #endif
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
@@ -2081,10 +2082,18 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         game::comfort::Tick(deltaSeconds, ComfortLink());
         // A shot's kick of the gun model (research/24 section 8): this tick's, for arm IK's request.
         game::gun_kick::Tick(deltaSeconds);
+#if defined(MEVR_GAME_LE2)
+        game::skycar_seat::Tick(deltaSeconds, MEVR_HOST_HAS(readSkycarSeat) ? gHost->readSkycarSeat : nullptr,
+            game::arm_ik::Enabled());
+        if (game::skycar_seat::Current()) EnsureBonePoseHook();
+#endif
         if (game::cockpit_probe::FixedSeatPoseActive()) {
             EnsureBonePoseHook();
         }
         game::arm_ik::Tick(deltaSeconds, BodyOverlayMenu());
+#if defined(MEVR_GAME_LE2)
+        game::skycar_seat::Animate();
+#endif
         // What the player's tree composes in first person, covered (research/76 Phase 1: his look-at chain, the sequels' steps).
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
         game::pose_covers::Tick(game::arm_ik::FirstPerson(), game::combat_stance::StartStepsActive());
@@ -2500,6 +2509,9 @@ MEVR_MOD_API void MevrModShutdown() {
     game::comfort::Shutdown();
     // The physical controls: throttle and steering zero, the picture gone. Their pad flags went with setSupportGrip's reset above.
     game::mako_controls::Shutdown(exiting, gHost != nullptr && MEVR_HOST_HAS(setMakoControls) ? gHost->setMakoControls : nullptr);
+#if defined(MEVR_GAME_LE2)
+    game::skycar_seat::Stop(exiting);
+#endif
     game::mako::Shutdown();  // the turret's pose seam cleared, the vehicle forgotten
 #if defined(MEVR_GAME_LE3)
     game::mounted_gun::Shutdown();  // a held test fire let go, the gun forgotten

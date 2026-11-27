@@ -4,6 +4,7 @@
 #include "core/Log.hpp"
 #include "core/vr/DepthLayer.hpp"
 #include "core/vr/HostView.hpp"
+#include "core/d3d11/Blit.hpp"
 #include "engine/XrToUnreal.hpp"
 #include "halcyon/le2/engine_probe.h"
 #include "plugin/DepthCapture.hpp"
@@ -13,6 +14,7 @@
 
 #include <d3d11_1.h>
 #include <d3dcompiler.h>
+#include <dxgi.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -21,6 +23,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <vector>
 
 namespace mevr::host::skycar {
@@ -73,6 +76,7 @@ Model const& Electronics() {
 struct Seat {
     ME2VR::EngineProbe::SkycarCabin cabin;
     engine::TrackingFrame tracking;
+    Vec3 eye;
 };
 
 bool GetSeat(Seat& seat) {
@@ -81,6 +85,7 @@ bool GetSeat(Seat& seat) {
     const auto view = vr::host_view::Latest();
     if (!view.valid || view.unitsPerMeter <= 0.f) return false;
     const auto yaw = static_cast<int>(std::lround(pose.yawDeg * (65536.0 / 360.0)));
+    seat.eye = {pose.x, pose.y, pose.z};
     seat.tracking = engine::FromCameraView({}, {0, yaw, 0}, {view.lookPitch, view.lookYaw, 0},
         {view.offsetForward, view.offsetRight, view.offsetUp}, view.head, view.unitsPerMeter);
     return true;
@@ -105,6 +110,18 @@ Vec3 ToCabin(Seat const& seat, XrVector3f const& point) {
 }
 
 std::atomic<float> gAngle{0.f};
+struct HoldSample {
+    std::uintptr_t taxi{};
+    std::uint64_t at{};
+    unsigned mask{};
+};
+std::mutex gHoldMutex;
+HoldSample gHold;
+
+Vec3 RotateWheel(Vec3 v, Vec3 axis, float angle) {
+    double const c = std::cos(angle), s = std::sin(angle);
+    return v * c + ik::Cross(axis, v) * s + axis * (ik::Dot(axis, v) * (1 - c));
+}
 
 struct Grip {
     bool armed{};
@@ -182,6 +199,46 @@ struct Gpu {
     bool ready{};
 };
 Gpu gGpu;
+
+struct Mirror {
+    ComPtr<ID3D11Texture2D> image;
+    D3D11_TEXTURE2D_DESC description{};
+    d3d11::Blit blit;
+    bool blitReady{};
+    std::uintptr_t taxi{};
+    std::uint64_t at{};
+};
+Mirror gMirror;
+
+void RememberMirror(ID3D11DeviceContext* context, ID3D11Texture2D* image, std::uintptr_t taxi) {
+    D3D11_TEXTURE2D_DESC desc{};
+    image->GetDesc(&desc);
+    auto& mirror = gMirror;
+    const auto now = GetTickCount64();
+    if (mirror.taxi == taxi && now - mirror.at < 16) return;
+    if (!mirror.image || desc.Width != mirror.description.Width || desc.Height != mirror.description.Height ||
+        desc.Format != mirror.description.Format) {
+        mirror = {};
+        ComPtr<ID3D11Device> device;
+        image->GetDevice(&device);
+        mirror.description = desc;
+        switch (desc.Format) {
+        case DXGI_FORMAT_R8G8B8A8_TYPELESS: desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM; break;
+        case DXGI_FORMAT_B8G8R8A8_TYPELESS: desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM; break;
+        case DXGI_FORMAT_R16G16B16A16_TYPELESS: desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; break;
+        default: break;
+        }
+        desc.Usage = D3D11_USAGE_DEFAULT;
+        desc.BindFlags = 0;
+        desc.MiscFlags = 0;
+        desc.CPUAccessFlags = 0;
+        if (FAILED(device->CreateTexture2D(&desc, nullptr, &mirror.image))) return;
+    }
+    // Store the composited eye while its XR image is still acquired.
+    context->CopyResource(mirror.image.Get(), image);
+    mirror.taxi = taxi;
+    mirror.at = now;
+}
 
 bool InitGpu(ID3D11Device* device, Model const& model) {
     auto& g = gGpu;
@@ -261,6 +318,8 @@ std::optional<float> Steering(vr::controllers::State const& hands, bool allowed,
     if (!allowed || !hands.active || !GetSeat(seat) || Electronics().vertices.empty()) {
         vehicle = 0;
         grips[0] = grips[1] = {};
+        const std::lock_guard lock(gHoldMutex);
+        gHold = {};
         return {};
     }
     if (vehicle != seat.cabin.vehicle || recenters != lastRecenter || now - previous > 250) {
@@ -273,11 +332,17 @@ std::optional<float> Steering(vr::controllers::State const& hands, bool allowed,
     const auto pivot = V(h.pivot);
     const auto axis = V(h.axis);
     const float angle = gAngle.load(std::memory_order_relaxed);
+    static bool reported = false;
+    if (!reported) {
+        reported = true;
+        log::Info("LE2 Skycar: taxi pad is sampling tracked steering grips");
+    }
     const auto& physicalLeft = hands.gunInLeft ? hands.right : hands.left;
     const auto& physicalRight = hands.gunInLeft ? hands.left : hands.right;
     const vr::controllers::Hand* input[] = {&physicalLeft, &physicalRight};
     float total{};
     int held{};
+    unsigned mask{};
     for (int hand = 0; hand < 2; ++hand) {
         auto& grip = grips[hand];
         const auto& in = *input[hand];
@@ -288,28 +353,85 @@ std::optional<float> Steering(vr::controllers::State const& hands, bool allowed,
         const auto radial = offset - axis * ik::Dot(axis, offset);
         if (!grip.held && grip.armed && in.squeeze >= .6f) {
             grip.armed = false;
-            const auto neutral = V(h.grips[hand]) - pivot;
-            const double c = std::cos(angle), s = std::sin(angle);
-            const auto onWheel = pivot + neutral * c + ik::Cross(axis, neutral) * s +
-                axis * (ik::Dot(axis, neutral) * (1 - c));
-            if (ik::Length(point - onWheel) <= kGrabRadius) {
+            const auto onWheel = pivot + RotateWheel(V(h.grips[hand]) - pivot, axis, angle);
+            const auto distance = ik::Length(point - onWheel);
+            if (distance <= kGrabRadius) {
                 grip.held = true;
                 grip.from = radial;
                 grip.angleAtGrab = angle;
                 log::Info("LE2 Skycar: {} grip engaged", hand == 0 ? "left" : "right");
+            } else {
+                static bool missed[2]{};
+                if (!missed[hand]) {
+                    missed[hand] = true;
+                    log::Info("LE2 Skycar: {} squeeze outside the grip by {:.1f} cm",
+                        hand == 0 ? "left" : "right", (distance - kGrabRadius) * 100.0);
+                }
             }
         }
         if (!grip.held) continue;
         const auto delta = std::atan2(ik::Dot(axis, ik::Cross(grip.from, radial)), ik::Dot(grip.from, radial));
         total += grip.angleAtGrab + static_cast<float>(delta);
         ++held;
+        mask |= 1u << hand;
     }
+    const std::lock_guard lock(gHoldMutex);
+    gHold = {vehicle, now, mask};
     if (!held) return {};
     return std::clamp(total / (held * kMaxAngle), -1.f, 1.f);
 }
 
 void ShowSteering(float stick) noexcept {
-    gAngle.store(std::clamp(stick, -1.f, 1.f) * kMaxAngle, std::memory_order_relaxed);
+    const float angle = std::clamp(stick, -1.f, 1.f) * kMaxAngle;
+    const float previous = gAngle.exchange(angle, std::memory_order_relaxed);
+    if (std::abs(previous) < kMaxAngle * .9f && std::abs(angle) >= kMaxAngle * .9f) {
+        ME2VR::EngineProbe::VehicleSeatPose pose{};
+        ME2VR::EngineProbe::SkycarCabin cabin{};
+        static bool reported[2]{};
+        const int side = angle > 0 ? 1 : 0;
+        if (!reported[side] && ME2VR::EngineProbe::GetSkycarSeatPose(pose, cabin)) {
+            reported[side] = true;
+            log::Info("LE2 Skycar: steering projection reached {:+.1f} degrees", angle * (180.f / 3.14159265f));
+        }
+    }
+}
+
+bool ReadDriverSeat(vr::skycar_seat::Frame* frame) noexcept {
+    if (frame == nullptr || renderer::OwnMenuOpen() || menus_le2::PadWanted()) return false;
+    Seat seat;
+    if (!GetSeat(seat)) return false;
+    auto const& model = Electronics();
+    if (model.vertices.empty()) return false;
+    *frame = {};
+    frame->taxi = seat.cabin.vehicle;
+    const auto put = [](float (&out)[3], Vec3 v) {
+        out[0] = static_cast<float>(v.x);
+        out[1] = static_cast<float>(v.y);
+        out[2] = static_cast<float>(v.z);
+    };
+    const auto toWorld = [&](Vec3 v) {
+        return V(seat.cabin.axes[0]) * v.x + V(seat.cabin.axes[1]) * v.y + V(seat.cabin.axes[2]) * v.z;
+    };
+    put(frame->eye, seat.eye);
+    std::memcpy(frame->axes, seat.cabin.axes, sizeof frame->axes);
+    frame->tracking = seat.tracking;
+    frame->tracking.headWorld.x += seat.eye.x;
+    frame->tracking.headWorld.y += seat.eye.y;
+    frame->tracking.headWorld.z += seat.eye.z;
+    const auto& h = model.header;
+    const auto pivot = V(h.pivot);
+    const auto axis = V(h.axis);
+    float const angle = gAngle.load(std::memory_order_relaxed);
+    for (int hand = 0; hand < 2; ++hand) {
+        const auto radial = RotateWheel(V(h.grips[hand]) - pivot, axis, angle);
+        auto tangent = ik::Cross(axis, radial);
+        if (tangent.z < 0) tangent = tangent * -1;
+        put(frame->grip[hand], seat.eye + toWorld(pivot + radial) * engine::kUnitsPerMeter);
+        put(frame->tangent[hand], ik::Normalize(toWorld(tangent)));
+    }
+    const std::lock_guard lock(gHoldMutex);
+    if (gHold.taxi == frame->taxi && GetTickCount64() - gHold.at <= 250) frame->held = gHold.mask;
+    return true;
 }
 
 bool Installed() {
@@ -326,11 +448,11 @@ bool WantsDepth() noexcept {
     }
 }
 
-void DrawEye(ID3D11DeviceContext* context, int eye, ID3D11Texture2D* image, XrPosef const& pose, XrFovf const& fov) {
-    Seat seat;
-    if (renderer::OwnMenuOpen() || menus_le2::PadWanted() || !GetSeat(seat)) return;
+namespace {
+bool Draw(Seat const& seat, ID3D11DeviceContext* context, int eye, ID3D11Texture2D* image,
+          XrPosef const& pose, XrFovf const& fov) {
     const auto& model = Electronics();
-    if (model.vertices.empty()) return;
+    if (model.vertices.empty()) return false;
     ComPtr<ID3D11Device> device;
     context->GetDevice(&device);
     auto& gpu = gGpu;
@@ -340,10 +462,10 @@ void DrawEye(ID3D11DeviceContext* context, int eye, ID3D11Texture2D* image, XrPo
         gpu.ready = InitGpu(device.Get(), model);
         if (!gpu.ready) log::Warn("LE2 Skycar: the electronics renderer failed to initialize");
     }
-    if (!gpu.ready) return;
+    if (!gpu.ready) return false;
     D3D11_TEXTURE2D_DESC desc{};
     image->GetDesc(&desc);
-    if (desc.SampleDesc.Count != 1 || desc.ArraySize != 1) return;
+    if (desc.SampleDesc.Count != 1 || desc.ArraySize != 1) return false;
     D3D11_RENDER_TARGET_VIEW_DESC rv{};
     rv.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
     rv.Format = desc.Format;
@@ -357,7 +479,7 @@ void DrawEye(ID3D11DeviceContext* context, int eye, ID3D11Texture2D* image, XrPo
     ComPtr<ID3D11RenderTargetView> target;
     ComPtr<ID3D11DeviceContext1> context1;
     if (FAILED(device->CreateRenderTargetView(image, &rv, &target)) ||
-        FAILED(context->QueryInterface(IID_PPV_ARGS(&context1)))) return;
+        FAILED(context->QueryInterface(IID_PPV_ARGS(&context1)))) return false;
 
     Constants data{};
     galaxy_draw::Renderer::ViewProjection({pose, fov}, .03f, 50.f, data.vp);
@@ -412,10 +534,63 @@ void DrawEye(ID3D11DeviceContext* context, int eye, ID3D11Texture2D* image, XrPo
     context->PSSetSamplers(0, 1, gpu.sampler.GetAddressOf());
     context->Draw(model.header.vertices, 0);
     context1->SwapDeviceContextState(previous.Get(), nullptr);
+    return true;
+}
+} // namespace
+
+void DrawEye(ID3D11DeviceContext* context, int eye, ID3D11Texture2D* image, XrPosef const& pose, XrFovf const& fov) {
+    Seat seat;
+    if (renderer::OwnMenuOpen() || menus_le2::PadWanted() || !GetSeat(seat) ||
+        !Draw(seat, context, eye, image, pose, fov)) return;
+    if (eye == 1) RememberMirror(context, image, seat.cabin.vehicle);
     static bool logged = false;
     if (!logged) {
         logged = true;
-        log::Info("LE2 Skycar: drew stereo electronics (scene depth {})", depth != nullptr);
+        log::Info("LE2 Skycar: drew stereo electronics");
+    }
+}
+
+void DrawMirror(IDXGISwapChain* swapChain) {
+    auto& mirror = gMirror;
+    if (!swapChain || !mirror.image || GetTickCount64() - mirror.at > 250 ||
+        renderer::OwnMenuOpen() || menus_le2::PadWanted()) return;
+    Seat seat;
+    if (!GetSeat(seat) || seat.cabin.vehicle != mirror.taxi) return;
+    ComPtr<ID3D11Texture2D> backbuffer;
+    if (FAILED(swapChain->GetBuffer(0, IID_PPV_ARGS(&backbuffer)))) return;
+    ComPtr<ID3D11Device> device;
+    backbuffer->GetDevice(&device);
+    ComPtr<ID3D11Device> eyeDevice;
+    mirror.image->GetDevice(&eyeDevice);
+    if (device != eyeDevice) return;
+    ComPtr<ID3D11DeviceContext> context;
+    device->GetImmediateContext(&context);
+    D3D11_TEXTURE2D_DESC desc{};
+    backbuffer->GetDesc(&desc);
+    if (desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM &&
+        (mirror.description.Format == DXGI_FORMAT_R8G8B8A8_TYPELESS || mirror.description.Format == desc.Format) &&
+        desc.Width == mirror.description.Width && desc.Height == mirror.description.Height && desc.SampleDesc.Count == 1) {
+        context->CopyResource(backbuffer.Get(), mirror.image.Get());
+    } else {
+        D3D11_RENDER_TARGET_VIEW_DESC targetDesc{};
+        targetDesc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+        switch (desc.Format) {
+        case DXGI_FORMAT_R8G8B8A8_TYPELESS:
+        case DXGI_FORMAT_R8G8B8A8_UNORM: targetDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; break;
+        case DXGI_FORMAT_B8G8R8A8_TYPELESS:
+        case DXGI_FORMAT_B8G8R8A8_UNORM: targetDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM_SRGB; break;
+        case DXGI_FORMAT_R16G16B16A16_TYPELESS: targetDesc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; break;
+        default: targetDesc.Format = desc.Format; break;
+        }
+        ComPtr<ID3D11RenderTargetView> target;
+        if (desc.SampleDesc.Count != 1 || FAILED(device->CreateRenderTargetView(backbuffer.Get(), &targetDesc, &target))) return;
+        if (!mirror.blitReady) mirror.blitReady = mirror.blit.Initialize(device.Get());
+        if (!mirror.blitReady || !mirror.blit.Draw(context.Get(), mirror.image.Get(), target.Get(), desc.Width, desc.Height, 0, true)) return;
+    }
+    static bool logged = false;
+    if (!logged) {
+        logged = true;
+        log::Info("LE2 Skycar: drew cockpit electronics in the desktop mirror");
     }
 }
 

@@ -177,7 +177,18 @@ int SpectatorPresent() noexcept {
 }
 
 void SpectatorMirror(void* swapChain) noexcept {
-    mevr::host::spectator::MirrorPresent(static_cast<IDXGISwapChain*>(swapChain));
+    auto* chain = static_cast<IDXGISwapChain*>(swapChain);
+#if defined(MEVR_WITH_HALCYON_LE2)
+    if (!mevr::host::spectator::OwnsWindow()) {
+        __try {
+            mevr::host::skycar::DrawMirror(chain);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            // Preserve the desktop frame if the overlay faults on the render thread.
+        }
+        return;
+    }
+#endif
+    mevr::host::spectator::MirrorPresent(chain);
 }
 
 } // namespace MevrSeams
