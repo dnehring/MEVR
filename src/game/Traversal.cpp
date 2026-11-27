@@ -2,6 +2,7 @@
 #include "game/Traversal.hpp"
 #include "game/Le2Traversal.hpp"
 #include "game/Le3Traversal.hpp"
+#include "game/TraversalClimb.hpp"
 
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
@@ -99,6 +100,9 @@ void RefreshSettings() {
 
 } // namespace
 
+#if defined(MEVR_GAME_LE1)
+#include "game/Le1Traversal.inc"
+#endif
 
 bool TryStartup() {
 #if defined(MEVR_GAME_LE3)
@@ -110,6 +114,9 @@ bool TryStartup() {
     }
     RefreshSettings();
     return le2::TryStartup(gSettings, gSettingsText);
+#elif defined(MEVR_GAME_LE1)
+    RefreshSettings();
+    return le1::TryStartup();
 #else
     return false;
 #endif
@@ -126,6 +133,9 @@ void Tick(float /*deltaSeconds*/, Link const& link) {
     }
     RefreshSettings();
     le2::Tick(link, gSettings, gSettingsText);
+#elif defined(MEVR_GAME_LE1)
+    RefreshSettings();
+    le1::Tick(link, gSettings);
 #endif
 }
 
@@ -134,6 +144,8 @@ bool Moving() {
     return le3::Moving();
 #elif defined(MEVR_GAME_LE2)
     return le2::Moving();
+#elif defined(MEVR_GAME_LE1)
+    return le1::Moving();
 #else
     return false;
 #endif
@@ -142,6 +154,9 @@ bool Moving() {
 bool Stepping() {
 #if defined(MEVR_GAME_LE2)
     return le2::Stepping();
+#elif defined(MEVR_GAME_LE3)
+    // A ridden or paced climb counts as moving for comfort's vignette (D6 (a)); the dip shows nothing of it.
+    return climb::Active() && climb::ReadSettings().climb != tv::Climb::Dip;
 #else
     return false;  // ME3's requests have no step to the vault yet (its double tap is an opt-in)
 #endif
@@ -152,6 +167,8 @@ bool FloorMoving() {
     return le3::FloorMoving();
 #elif defined(MEVR_GAME_LE2)
     return le2::Moving();
+#elif defined(MEVR_GAME_LE1)
+    return le1::Moving();  // a mount or a fall changes the pawn's floor
 #else
     return false;
 #endif
@@ -162,8 +179,9 @@ std::string StatusJson() {
     return le3::StatusJson();
 #elif defined(MEVR_GAME_LE2)
     return le2::StatusJson();
+#elif defined(MEVR_GAME_LE1)
+    return le1::StatusJson();
 #else
-    // ME1 has no traversal; the status keeps the shape it had while ME2's observer lived in this file.
     return "{\"started\": false, \"settings\": \"\", \"slots\": 0, \"near\": null, \"moving\": false, \"moves\": 0, \"presses\": 0, "
            "\"doubleTaps\": 0, \"commits\": 0, \"commitsRefused\": 0, \"violations\": 0, \"last\": null}";
 #endif
@@ -174,6 +192,8 @@ void LogStats() {
     log::Info("    traversal: {}", le3::StatusJson());
 #elif defined(MEVR_GAME_LE2)
     le2::LogStats();
+#elif defined(MEVR_GAME_LE1)
+    log::Info("    traversal: {}", le1::StatusJson());
 #endif
 }
 
@@ -222,7 +242,8 @@ std::string Command(std::string const& args) {
     }
 #endif
     return "usage: mevr traversal status | slots | near | place <link> <slot> [backM] [sideM] [yawDeg] | go | try | pause <s> | "
-           "view game|level|ini | mask none|vignette|blink|ini | cue on|off|ini | trace on|off | commit on|off|ini";
+           "view game|level|ini | mask none|vignette|blink|ini | cue on|off|ini | trace on|off | commit on|off|ini | "
+           "climb [status | dip | paced | ride | use | ini | grab [left|right] | route [withinM]]";
 }
 
 void Shutdown() {
@@ -230,6 +251,8 @@ void Shutdown() {
     le3::Shutdown();
 #elif defined(MEVR_GAME_LE2)
     le2::Shutdown();
+#elif defined(MEVR_GAME_LE1)
+    le1::Shutdown(gLink);
 #endif
     gLink = {};
     gSettingsMs = 0;

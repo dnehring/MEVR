@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "game/Le3Traversal.hpp"
+#include "game/TraversalClimb.hpp"
 #include "core/Log.hpp"
 #include "core/WriteJournal.hpp"
 #include "engine/GameAdapter.hpp"
@@ -99,6 +100,20 @@ ue3::FunctionRef gStart{"SFXGame.BioPawn.StartCustomAction", ue3::kEveryGame};
 ue3::FunctionRef gEnd{"SFXGame.BioCustomAction.EndThisCustomAction", ue3::kEveryGame};
 ue3::FunctionRef gActionInterrupt{"SFXGame.BioCustomAction.InterruptThisCustomAction", ue3::kEveryGame};
 ue3::FunctionRef gCameraUpdate{"Engine.Camera.UpdateCamera", ue3::kEveryGame};
+// Ladders through the one climb driver (game/TraversalClimb, research/81 section 3.4; T57): every ladder node registers itself in
+// BioWorldInfo.Ladders (SFXNav_LadderNode.PostBeginPlay); the game's procedural move reports its stage; the pawn's time
+// dilation paces it; the game's own walk-in (TickJumpDown) and sprint-in (AutoUseFromStorm) stand down in VR on foot (D2 (a)).
+ue3::FieldRef gLadders{"SFXGame.BioWorldInfo", "Ladders", ue3::kEveryGame};
+ue3::FieldRef gMoveStage{"SFXGame.SFXCustomAction_ProceduralMoveBase", "MoveStage", ue3::kEveryGame};
+ue3::ClassRef gProceduralClass{"SFXGame.SFXCustomAction_ProceduralMoveBase", ue3::kEveryGame};
+ue3::FieldRef gTimeDilation{"Engine.Actor", "CustomTimeDilation", ue3::kEveryGame};
+ue3::FieldRef gLadderDisabled{"SFXGame.SFXNav_LadderNode", "bDisabled", ue3::kEveryGame};
+ue3::FunctionRef gTickJumpDown{"SFXGame.BioPlayerController.TickJumpDown", ue3::kEveryGame};
+ue3::FunctionRef gAutoUseFromStorm{"SFXGame.BioPlayerController.AutoUseFromStorm", ue3::kEveryGame};
+ue3::Kept gPacedPawn;           // the pawn whose time dilation the climb set
+float gPacedOriginal = 1.0f;    // its own value before
+unsigned gWalkInsRefused = 0, gSprintInsRefused = 0;
+std::uint64_t gWalkInLogMs = 0;
 struct Context {
     ue3::Object* pc = nullptr;
     ue3::Object* pawn = nullptr;
@@ -341,9 +356,10 @@ void OnCamera(ue3::Object* camera, ue3::Function*, void*, void*) {
     }
     Present(native, Now());
 }
-char const* Guard(Link const& link) {
+char const* Guard(Link const& link, bool staged = true) {
     if (!gStarted || !ue3::runtime::Up()) return "reflection adapter not ready";
-    if (!gRequests || !gSettings.enabled) return "native requests/settings off (traversal requests on)";
+    if (staged && !gRequests) return "native requests/settings off (traversal requests on)";
+    if (!gSettings.enabled) return "[Traversal] enabled = 0";
     if (link.authoredSeated || link.menuOpen || !link.allowNativeTraversal || !link.allowNativeTraversal())
         return "scene/menu/focus/hand ownership denies traversal";
     if (!gContext.pc || !gContext.pawn || !gContext.world || gContext.mode != 0) return "not ordinary Shepard gameplay";
@@ -463,6 +479,125 @@ std::string Request(std::string const& kind, Link const& link) {
     Observe();
     return "traversal LE3: " + gNote + "; " + tv::Name(gLife.phase);
 }
+
+// ---- The ladder adapter for the one climb driver (game/TraversalClimb) ----
+namespace climb = traversal::climb;
+std::optional<climb::Ladder> ClimbNearest(tv::Vec3 pawn, double within) {
+    if (!gContext.world || !gContext.pawn) return std::nullopt;
+    climb::Ladder best;
+    double bestFlat = within;
+    ue3::Object* bestNode = nullptr;
+    auto consider = [&](ue3::Object* node) {
+        if (!ue3::runtime::IsAlive(node) || !ue3::IsA(node, gLadderClass) || gLadderDisabled.ReadBool(node) == true) return;
+        auto* dest = Object(gLadderDest, node);
+        auto const at = player::Location(node);
+        auto const to = dest ? player::Location(dest) : std::nullopt;
+        if (!at || !to) return;
+        // At the pawn's level: the node stands by the floor the pawn walks on (the pawn's place is its cylinder's centre).
+        if (std::abs(static_cast<double>(at->z) - pawn.z) > 160.0) return;
+        double const flat = std::hypot(static_cast<double>(at->x) - pawn.x, static_cast<double>(at->y) - pawn.y);
+        if (flat >= bestFlat) return;
+        bestFlat = flat;
+        bestNode = node;
+        best.approach = {at->x, at->y, at->z};
+        best.exit = {to->x, to->y, to->z};
+    };
+    if (auto const nodes = gLadders.ElementsOf(gContext.world); nodes && nodes->stride == 8) {
+        for (std::int32_t i = 0; i < nodes->count; ++i) consider(*static_cast<ue3::Object**>(nodes->At(i)));
+    } else if (auto const ladder = FindLadder()) {
+        consider(ladder->node);  // no BioWorldInfo.Ladders: the game's own discovery
+    }
+    if (!bestNode) return std::nullopt;
+    best.id = reinterpret_cast<std::uintptr_t>(bestNode);
+    best.name = ue3::runtime::FullName(bestNode);
+    return best;
+}
+char const* ClimbGuard() { return Guard(gLink, false); }
+char const* ClimbCommit(climb::Ladder const& ladder) {
+    auto* node = reinterpret_cast<ue3::Object*>(ladder.id);
+    if (!ue3::runtime::IsAlive(node) || !ue3::IsA(node, gLadderClass)) return "the ladder is gone";
+    if (auto const* why = Guard(gLink, false)) return why;
+    auto* can = gCanLadder.Get();
+    ue3::Params p(ue3::runtime::Get(), can);
+    if (!p.Valid() || !p.Set("LadderNode", node) || !ue3::runtime::Call(gContext.pc, can, p))
+        return "the game's CanUseLadder couldn't be asked";
+    if (p.ReturnBool() != true) return "the game's CanUseLadder said no (disabled, someone on it, or another action)";
+    auto* use = gUseLadder.Get();
+    ue3::Params u(ue3::runtime::Get(), use);
+    if (!u.Valid() || !u.Set("LadderNode", node)) return "the game's TryUseLadder couldn't be asked";
+    if (!gLife.Request(gContext.generation, Now())) return "a move is already pending";
+    gRequested = "ladder";
+    gTarget = ue3::runtime::FullName(node) + " -> " + ue3::runtime::FullName(Object(gLadderDest, node));
+    gActionName.clear(); gActionId = 0; gRecoveredAt = 0;
+    gCameraYawStart.reset(); gCameraYawDelta = 0;
+    gRecovered = false;
+    if (!ue3::runtime::Call(gContext.pc, use, u)) { gLife.Cancel(); return "the game's TryUseLadder failed"; }
+    if (u.ReturnBool() != true) { gLife.Cancel(); return "the game's TryUseLadder refused"; }
+    gNote = "ladder dispatched by a grip (TryUseLadder)";
+    Observe();
+    return nullptr;
+}
+void ClimbCancel() {
+    if (gLife.phase == tv::ActionPhase::Requested) { gLife.Cancel(); gNote = "a grip's climb: no native start observed"; }
+}
+climb::Observed ClimbObserve() {
+    climb::Observed o;
+    o.requested = gLife.phase == tv::ActionPhase::Requested;
+    o.kind = gLife.kind;
+    o.runs = gLife.phase == tv::ActionPhase::Started && tv::IsLadder(gLife.kind);
+    o.ended = gLife.phase == tv::ActionPhase::Completed || gLife.phase == tv::ActionPhase::Interrupted ||
+        gLife.phase == tv::ActionPhase::EndedUnknown || gLife.phase == tv::ActionPhase::NoStartObserved ||
+        gLife.phase == tv::ActionPhase::Cancelled;
+    o.interrupted = gLife.phase == tv::ActionPhase::Interrupted || gLife.phase == tv::ActionPhase::Cancelled;
+    o.recovered = gRecovered;
+    if (o.runs) {
+        auto* action = reinterpret_cast<ue3::Object*>(gLife.action);
+        if (ue3::runtime::IsAlive(action) && gProceduralClass.Get() && ue3::IsA(action, gProceduralClass))
+            if (auto const stage = gMoveStage.Read<std::uint8_t>(action)) o.stage = *stage;
+    }
+    return o;
+}
+std::optional<tv::Vec3> ClimbPawn() {
+    auto const at = gContext.pawn ? player::Location(gContext.pawn) : std::nullopt;
+    if (!at) return std::nullopt;
+    return tv::Vec3{at->x, at->y, at->z};
+}
+ue3::Object* ClimbTracer() { return gContext.pawn; }
+bool ClimbSetPace(double dilation) {
+    auto* pawn = gContext.pawn;
+    float* const value = pawn ? gTimeDilation.In<float>(pawn) : nullptr;
+    if (!value || !std::isfinite(dilation)) return false;
+    if (gPacedPawn.Live() != pawn) { gPacedPawn = ue3::Kept(pawn); gPacedOriginal = *value; }
+    *value = static_cast<float>(dilation);
+    write_journal::Wrote("Traversal.LE3.climbPace", value, sizeof(float));
+    return true;
+}
+void ClimbRestorePace() {
+    if (auto* pawn = gPacedPawn.Live()) {
+        if (float* const value = gTimeDilation.In<float>(pawn)) {
+            *value = gPacedOriginal;
+            write_journal::Wrote("Traversal.LE3.climbPace", value, sizeof(float));
+        }
+    }
+    gPacedPawn = ue3::Kept();
+}
+climb::Adapter const& ClimbAdapter() {
+    static climb::Adapter const adapter = [] {
+        climb::Adapter a;
+        a.game = "LE3";
+        a.nearest = &ClimbNearest;
+        a.guard = &ClimbGuard;
+        a.commit = &ClimbCommit;
+        a.cancel = &ClimbCancel;
+        a.observe = &ClimbObserve;
+        a.pawn = &ClimbPawn;
+        a.tracer = &ClimbTracer;
+        a.setPace = &ClimbSetPace;
+        a.restorePace = &ClimbRestorePace;
+        return a;
+    }();
+    return adapter;
+}
 #endif
 } // namespace
 
@@ -481,6 +616,32 @@ bool OnRollAsked(ue3::Object*, ue3::Function* function, ue3::Function* caller, s
         log::Info("traversal LE3: refused the game's {} from {} (A on foot in VR: no roll, as no cover snap; research/76 section 10.3), "
                   "{} so far", ue3::runtime::Get().NameText(function), ue3::runtime::Get().NameText(caller), gRollsRefused);
     }
+    return true;
+}
+
+// The game's walk-in (PlayerTick's TickJumpDown: the stick pushed into a ladder climbs it) and sprint-in (AutoUseFromStorm's
+// ladder branch) stand down in VR on foot while the climb is the player's grip (D2 (a), research/81 section 3.2): walking past a
+// ladder never climbs it. TickJumpDown does nothing but the ladder walk-in, so it is skipped whole; AutoUseFromStorm only with a
+// ladder near (its jump-point branch, the gap jump from a sprint, runs as before).
+bool OnTickJumpDown(ue3::Object* context, ue3::Function*, ue3::Function*) {
+    if (context != gContext.pc || !traversal::climb::NativeStartRule()) return false;
+    ++gWalkInsRefused;
+    std::uint64_t const now = GetTickCount64();
+    if (traversal::climb::RefuseNativeStart() && now - gWalkInLogMs > 5000) {
+        gWalkInLogMs = now;
+        log::Info("traversal climb: the game's walk-in onto the ladder stands down in VR on foot (a grip climbs it), {} ticks so far",
+            gWalkInsRefused);
+    }
+    return true;
+}
+bool OnAutoUseFromStorm(ue3::Object* context, ue3::Function*, ue3::Function*, std::uint8_t*, void* result) {
+    if (context != gContext.pc || !traversal::climb::RefuseNativeStart()) return false;
+    if (result != nullptr) {
+        *static_cast<std::uint32_t*>(result) = 0;
+        write_journal::Wrote("Traversal.LE3.sprintIn", result, 4);
+    }
+    ++gSprintInsRefused;
+    log::Info("traversal climb: the game's sprint-in onto the ladder refused in VR on foot ({} so far)", gSprintInsRefused);
     return true;
 }
 } // namespace
@@ -522,6 +683,20 @@ bool TryStartup() {
         !Signature(gCanClimb, 60, {{"CoverInfo", K::Struct, 0, 56}, {"ReturnValue", K::Bool, 56, 4}})) return false;
     engine::call_function::AddAnswerHandler(gRoll.Get(), &OnRollAsked);  // both without parameters (Signature above)
     engine::call_function::AddAnswerHandler(gForwardRoll.Get(), &OnRollAsked);
+    // The climb driver's optional pieces: each missing one stands its part down (logged).
+    {
+        bool const ladders = gLadders.Get() != nullptr && gLadders.Get()->kind == ue3::Kind::Array;
+        bool const stage = gProceduralClass.Get() != nullptr && FieldShape(gMoveStage, ue3::Kind::Byte, 1);
+        bool const pace = FieldShape(gTimeDilation, ue3::Kind::Float, 4);
+        bool const walkIn = gTickJumpDown.Get() != nullptr && Signature(gTickJumpDown, 0, {});
+        bool const sprintIn = gAutoUseFromStorm.Get() != nullptr && Signature(gAutoUseFromStorm, 4, {{"ReturnValue", K::Bool, 0, 4}});
+        if (walkIn) engine::call_function::AddSkipHandler(gTickJumpDown.Get(), &OnTickJumpDown);
+        if (sprintIn) engine::call_function::AddAnswerHandler(gAutoUseFromStorm.Get(), &OnAutoUseFromStorm);
+        (void)gLadderDisabled.Get();
+        log::Info("traversal climb: LE3 adapter: ladders {}, move stage {}, pace {}, walk-in rule {}, sprint-in rule {}",
+            ladders ? "from BioWorldInfo.Ladders" : "by FindLadderNode (BioWorldInfo.Ladders missing)", stage ? "read" : "unknown",
+            pace ? "on" : "off (no CustomTimeDilation)", walkIn ? "on" : "off", sprintIn ? "on" : "off");
+    }
     engine::call_function::AddPostHandler(gStart.Get(), &OnStart);
     engine::process_event::AddPostHandler(gStart.Get(), &OnStartPe);
     engine::call_function::AddPostHandler(gEnd.Get(), &OnEnd);
@@ -601,6 +776,8 @@ void Tick(Link const& link, tv::Settings const& settings) {
             }
         }
     }
+    // Ladders: the one climb driver (game/TraversalClimb): the grip, the game's start, the dip; its cue over the opt-in's.
+    traversal::climb::Tick(ClimbAdapter(), link, traversal::climb::ReadSettings(), gSettings, cue);
     tv::Publish(cue);
     if (link.setCue) link.setCue(&cue);
 #endif
@@ -609,19 +786,31 @@ bool Moving() { return gLife.Busy() || (gLife.action != 0 && !gRecovered); }
 bool FloorMoving() { return Moving() && gLife.kind != tv::Kind::Evade; }
 std::string StatusJson() {
     namespace json = vr::test_request;
+#if defined(MEVR_GAME_LE3)
+    std::string const climbJson = std::format(",\"climb\":{},\"walkInsRefused\":{},\"sprintInsRefused\":{}}}",
+        traversal::climb::StatusJson(), gWalkInsRefused, gSprintInsRefused);
+#define MEVR_LE3_CLOSE ""
+#else
+#define MEVR_LE3_CLOSE "}}"
+#endif
     auto const sample = gRecord.Current();
     return std::format("{{\"adapter\":\"LE3\",\"started\":{},\"requests\":{},\"phase\":{},\"serial\":{},\"kind\":{},"
         "\"recovered\":{},\"target\":{},\"note\":{},\"samples\":{},\"horizontalM\":{},\"riseM\":{},\"collisionOffS\":{},"
         "\"action\":{},\"actionId\":{},\"request\":{},\"recoveryAfterEndS\":{},\"cameraYawTurnDeg\":{},\"cameraPitchMin\":{},\"cameraPitchMax\":{},"
-        "\"viewAccepted\":{},\"viewWrites\":{},\"yawOffsetDeg\":{}}}",
+        "\"viewAccepted\":{},\"viewWrites\":{},\"yawOffsetDeg\":{}" MEVR_LE3_CLOSE,
         gStarted ? "true" : "false", gRequests ? "true" : "false", json::JsonString(tv::Name(gLife.phase)), gLife.serial,
         json::JsonString(tv::Name(gLife.kind)), gRecovered ? "true" : "false", json::JsonString(gTarget), json::JsonString(gNote),
         sample.samples, json::JsonNumber(sample.horizontalM), json::JsonNumber(sample.riseM), json::JsonNumber(sample.collisionOffS),
         json::JsonString(gActionName), gActionId, json::JsonString(gRequested),
         json::JsonNumber(gRecovered && gLife.endedAt > 0 ? gRecoveredAt - gLife.endedAt : -1),
         json::JsonNumber(gCameraYawDelta), json::JsonNumber(sample.pitchMinDeg), json::JsonNumber(sample.pitchMaxDeg),
-        gViewAccepted ? "true" : "false", gViewWrites, json::JsonNumber(gYaw.Offset()));
+        gViewAccepted ? "true" : "false", gViewWrites, json::JsonNumber(gYaw.Offset()))
+#if defined(MEVR_GAME_LE3)
+        + climbJson
+#endif
+        ;
 }
+#undef MEVR_LE3_CLOSE
 std::string Command(std::string const& args, Link const& link) {
     std::istringstream words(args);
     std::string verb, value;
@@ -645,6 +834,11 @@ std::string Command(std::string const& args, Link const& link) {
     }
     if (!gStarted || !ue3::runtime::Up()) return "traversal LE3: adapter not ready";
     gLink = link;
+    if (verb == "climb") {
+        std::string rest;
+        std::getline(words, rest);
+        return traversal::climb::Command(value + rest, ClimbAdapter(), link);
+    }
     if (verb == "ladder" || verb == "vault" || verb == "climb" || verb == "evade") return Request(verb, link);
     if (verb == "probe") {
         Refresh(link);
@@ -660,6 +854,7 @@ std::string Command(std::string const& args, Link const& link) {
 }
 void Shutdown() {
 #if defined(MEVR_GAME_LE3)
+    traversal::climb::Shutdown(ClimbAdapter());
     ClearPresentation(true);
     gViewContext = {};
 #endif

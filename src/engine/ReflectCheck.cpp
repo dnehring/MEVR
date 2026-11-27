@@ -4908,6 +4908,31 @@ void CheckKnockdown() {
 #endif
 }
 
+// The one traversal system (research/81, T57): ME3's ladders through game/TraversalClimb (game/Le3Traversal's adapter), ME1's
+// mount and fall observed (game/Le1Traversal.inc).
+void CheckTraversalSystem() {
+#if defined(MEVR_GAME_LE3)
+    CheckField("SFXGame.BioWorldInfo", "Ladders", SDK_FIELD(ABioWorldInfo, Ladders));
+    CheckField("SFXGame.SFXCustomAction_ProceduralMoveBase", "MoveStage", SDK_FIELD(USFXCustomAction_ProceduralMoveBase, MoveStage));
+    CheckField("SFXGame.SFXNav_LadderNode", "bDisabled", SDK_BOOL(ASFXNav_LadderNode, bDisabled));
+    CheckField("SFXGame.SFXNav_LadderNode", "LadderDest", SDK_FIELD(ASFXNav_LadderNode, LadderDest));
+    CheckField("Engine.Actor", "CustomTimeDilation", SDK_FIELD(AActor, CustomTimeDilation));
+    CheckFunction("SFXGame.BioPlayerController.TickJumpDown");
+    CheckFunction("SFXGame.BioPlayerController.AutoUseFromStorm");
+    PARAM(ABioPlayerController_execAutoUseFromStorm_Parms, "SFXGame.BioPlayerController.AutoUseFromStorm", ReturnValue);
+    CheckFunction("SFXGame.BioPlayerController.TryUseLadder");
+    CheckFunction("SFXGame.BioPlayerController.CanUseLadder");
+#endif
+#if defined(MEVR_GAME_LE1)
+    CheckField("SFXGame.BioPawnBehavior", "m_oCurrentModalActive", SDK_FIELD(UBioPawnBehavior, m_oCurrentModalActive));
+    CheckField("Engine.Pawn", "m_bNearMountLocation", SDK_BOOL(APawn, m_bNearMountLocation));
+    CheckField("Engine.Pawn", "m_bBioFarFallAvailable", SDK_BOOL(APawn, m_bBioFarFallAvailable));
+    CheckField("Engine.Pawn", "m_vBioMountLocation", SDK_FIELD(APawn, m_vBioMountLocation));
+    CheckClass<UBioActiveMount>("SFXGame.BioActiveMount");
+    CheckClass<UBioActiveFall>("SFXGame.BioActiveFall");
+#endif
+}
+
 // game/HitReaction (lane HIT1, research/92-hit-flinch.md, every game): the hit flinch refused for the player in VR first person.
 void CheckHitReaction() {
     CheckField("Engine.Pawn", "Health", SDK_FIELD(APawn, Health));
@@ -5064,6 +5089,7 @@ bool Run(hook::Context& context) {
     CheckPoseCovers();
     CheckKnockdown();
     CheckHitReaction();
+    CheckTraversalSystem();
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     CheckLeave();
 #endif

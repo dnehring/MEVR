@@ -312,6 +312,15 @@ inline constexpr bool kActionCameras = true;
 inline constexpr bool kActionCameras = false;
 #endif
 
+// Ladders the player climbs (research/81 section 1, T57): only ME3 has them (129 in the campaign, SFXNav_LadderNode); ME1's
+// whole-body move is its mount and fall, ME2's ladders are scripted scenes. game/HandContact takes the rungs and rails as
+// capsules only where there are ladders (game/TraversalClimb's WorldSegments).
+#if defined(MEVR_GAME_LE3)
+inline constexpr bool kLadders = true;
+#else
+inline constexpr bool kLadders = false;
+#endif
+
 // The hit flinch (game/HitReaction, research/92-hit-flinch.md): ME2's and ME3's custom actions name their pawn differently
 // (BioCustomAction.oPawn, m_oPawn); only ME2's BioPawn has the partial physics blend at a hit (DoPhysicsBodyImpact, gated by
 // bCanPlayPhysicsHitReactions). ME1 has no custom actions: its flinch is BioPawnBehavior.m_bPlayDamageAnim.

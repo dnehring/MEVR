@@ -6,10 +6,12 @@
 #include "core/ik/HandContact.hpp"
 #include "core/ik/Rigid.hpp"
 #include "engine/BonePose.hpp"
+#include "engine/GameAdapter.hpp"
 #include "engine/SettingsFile.hpp"
 #include "engine/Skeleton.hpp"
 #include "engine/XrToUnreal.hpp"
 #include "game/Player.hpp"
+#include "game/TraversalClimb.hpp"
 #include "ue3/Handles.hpp"
 #include "ue3/Runtime.hpp"
 
@@ -317,11 +319,29 @@ void Fill(engine::bone_pose::Request& request, ue3::Object* playerPawn, ik::Affi
         }
         gPeople.push_back(person);
     }
+    // The world's shaped colliders (research/81 section 3.3, D7 (a)): a ladder's rungs and rails near the player, so the drawn
+    // hand stops on the ladder as on a person (the controller untouched).
+    if constexpr (engine::adapter::kLadders) {
+        for (traversal::climb::WorldSegment const& seg : traversal::climb::WorldSegments()) {
+            ik::Vec3 const a = ik::TransformPoint(worldToComponent, {seg.a.x, seg.a.y, seg.a.z});
+            ik::Vec3 const b = ik::TransformPoint(worldToComponent, {seg.b.x, seg.b.y, seg.b.z});
+            if (auto const capsule = hc::WorldCapsule(seg.rail ? hc::Part::Rail : hc::Part::Rung, a, b, unitsPerMeterHere)) {
+                request.contact.capsules.push_back(*capsule);
+            }
+        }
+    }
     gLastCapsules = static_cast<int>(request.contact.capsules.size());
     request.contact.handRadius = gSettings.handRadiusM * unitsPerMeterHere;
     request.contact.enabled = !request.contact.capsules.empty();
     gStatus = request.contact.enabled ? std::format("on: {} people near, {} capsules", gPeople.size(), gLastCapsules)
                                       : std::format("on: nobody within {:.1f} m", gSettings.rangeM);
+    if constexpr (engine::adapter::kLadders) {
+        auto const rungs = std::count_if(request.contact.capsules.begin(), request.contact.capsules.end(),
+            [](hc::Capsule const& c) { return c.part == hc::Part::Rung || c.part == hc::Part::Rail; });
+        if (rungs > 0) {
+            gStatus += std::format(" ({} of a ladder's rungs and rails)", rungs);
+        }
+    }
 }
 
 namespace {

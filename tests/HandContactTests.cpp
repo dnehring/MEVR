@@ -295,6 +295,9 @@ void Haptics() {
 // The world's shaped colliders and the pin (research/81 section 3.3): a rung is a capsule the same PushOut slides the hand along.
 void World() {
     CHECK(hc::IsWorld(hc::Part::Rung) && hc::IsWorld(hc::Part::Ledge) && !hc::IsWorld(hc::Part::Hand));
+    // A traced wall (research/73 section 5) is the world too; the held gun is not; a rail has no body radius (no bone starts it).
+    CHECK(hc::IsWorld(hc::Part::Wall) && hc::IsWorld(hc::Part::Rail) && !hc::IsWorld(hc::Part::Gun));
+    CHECK(Near(hc::RadiusMeters(hc::Part::Rail), 0.0) && !hc::WorldCapsule(hc::Part::Wall, {0.0, 0.0, 0.0}, {0.0, 0.0, 50.0}, 100.0));
     CHECK(std::string(hc::PartName(hc::Part::Rail)) == "rail");
     auto const rung = hc::WorldCapsule(hc::Part::Rung, {0.0, -22.5, 100.0}, {0.0, 22.5, 100.0}, 100.0);
     CHECK(rung && Near(rung->radius, 2.0) && rung->part == hc::Part::Rung);
