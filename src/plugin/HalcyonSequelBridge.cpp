@@ -17,6 +17,7 @@
 #if defined(MEVR_WITH_HALCYON_LE2)
 #include "halcyon/le2/mevr_bridge.h"
 #include "plugin/FirewalkerHotas.hpp"
+#include "plugin/FirewalkerDriver.hpp"
 #include "plugin/SkycarControls.hpp"
 #elif defined(MEVR_WITH_HALCYON_LE3)
 #include "halcyon/le3/mevr_bridge.h"
@@ -547,6 +548,7 @@ DWORD MergeMotionControllers(DWORD index, XINPUT_STATE* state, DWORD result) noe
     bool const kept = sb::game::PadKeeps(mode);
 #if defined(MEVR_WITH_HALCYON_LE2)
     static mevr::host::firewalker_hotas::Grips grips;
+    std::uintptr_t gripVehicle{};
     static std::uint64_t nextSettings{};
     static bool hotasEnabled{};
     static mevr::vr::mako_controls::Settings hotasSettings{};
@@ -571,10 +573,12 @@ DWORD MergeMotionControllers(DWORD index, XINPUT_STATE* state, DWORD result) noe
                 mevr::host::xr_host::Floor(&floor);
                 recenterCount = floor.recenters;
                 haveModelSeat = true;
+                gripVehicle = basis.vehicle;
             }
         }
     }
     const auto hotas = grips.Sample(controllers, haveModelSeat ? &modelSeat : nullptr, recenterCount, now, hotasSettings);
+    mevr::host::firewalker_driver::Publish(gripVehicle, hotas.leverHeld, hotas.stickHeld);
     const float anchors[] = {modelSeat.leverBase.x, modelSeat.leverBase.y, modelSeat.leverBase.z,
                              modelSeat.stickBase.x, modelSeat.stickBase.y, modelSeat.stickBase.z};
     ME2VR::EngineProbe::ReportHammerheadGrips(haveModelSeat, hotas.leverHeld, hotas.stickHeld,

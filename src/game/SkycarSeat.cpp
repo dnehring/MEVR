@@ -6,6 +6,7 @@
 #include "core/ik/HandleHold.hpp"
 #include "core/ik/SeatedBody.hpp"
 #include "core/vr/Controllers.hpp"
+#include "core/vr/FirewalkerSeat.hpp"
 #include "engine/Skeleton.hpp"
 #include "game/Player.hpp"
 #include "ue3/Handles.hpp"
@@ -39,6 +40,8 @@ ue3::FunctionRef gForcePose{"Engine.SkeletalMeshComponent.ForceSkelUpdate", ue3:
 
 struct Driver {
     ue3::Kept taxi, pawn, mesh;
+    ue3::Kept bakedDriver;
+    bool firewalker{}, bakedWasOwnerHidden{};
     bool submitted{};
     ue3::Vector location{}, placed{};
     ue3::Rotator rotation{}, turned{};
@@ -68,7 +71,7 @@ bool IsShepard(ue3::Object* pawn) {
     return pawn && ue3::runtime::IsAlive(pawn) && ue3::IsA(pawn, gPlayerClass);
 }
 
-ue3::Object* FindDriver(ue3::Object* taxi) {
+ue3::Object* FindDriver(ue3::Object* taxi, bool firewalker) {
     auto* driver = Read(gDriver, taxi);
     if (IsShepard(driver)) return driver;
     auto* squad = Read(gSquad, Read(gWorldInfo, taxi));
@@ -77,14 +80,15 @@ ue3::Object* FindDriver(ue3::Object* taxi) {
     if (IsShepard(driver)) return driver;
     driver = Read(gInitialPlayer, squad);
     if (IsShepard(driver)) return driver;
-    // Remember the last possessed Shepard in this world across the chase hand-off.
+    // Firewalker's squad selection owns Shepard in the persistent map, while
+    // the fitted vehicle belongs to a streamed sublevel of the same world.
     driver = lastPlayer.Live();
     auto* world = Read(gWorldInfo, taxi);
     if (IsShepard(driver) && world && Read(gWorldInfo, driver) == world) return driver;
     // Sequence Possess can replace the squad's player pointer too. The chase keeps one live
     // Shepard in the taxi's persistent level for the final hand-off.
     auto& runtime = ue3::runtime::Get();
-    auto* const level = runtime.OuterOf(taxi);
+    auto* const level = firewalker && squad ? runtime.OuterOf(squad) : runtime.OuterOf(taxi);
     ue3::Object* found = nullptr;
     for (int i = 0, count = runtime.ObjectCount(); i < count; ++i) {
         auto* candidate = runtime.ObjectAt(i);
@@ -100,6 +104,31 @@ bool Hide(ue3::Object* object, ue3::FunctionRef& function, char const* field, bo
     if (!fn) return false;
     ue3::Params args(ue3::runtime::Get(), fn);
     return args.SetBool(field, hidden) && ue3::runtime::Call(object, fn, args);
+}
+
+ue3::FieldRef gOwnerHidden{"Engine.PrimitiveComponent", "bOwnerNoSee", ue3::kEveryGame};
+ue3::FunctionRef gOwnerHide{"Engine.PrimitiveComponent.SetOwnerNoSee", ue3::kEveryGame};
+
+ue3::Object* BakedDriver(ue3::Object* vehicle) {
+    static ue3::ClassRef componentClass{"Engine.StaticMeshComponent", ue3::kEveryGame};
+    static ue3::FieldRef asset{"Engine.StaticMeshComponent", "StaticMesh", ue3::kEveryGame};
+    auto const components = gComponents.ElementsOf(vehicle);
+    auto& runtime = ue3::runtime::Get();
+    auto const matches = [&](ue3::Object* part) {
+        if (!part || runtime.OuterOf(part) != vehicle || !ue3::IsA(part, componentClass)) return false;
+        auto* mesh = Read(asset, part);
+        return mesh && runtime.NameIs(mesh, "MEVR_HH35_HHChunk028");
+    };
+    if (components) for (int i = 0; i < components->count; ++i) {
+        auto* part = *static_cast<ue3::Object**>(components->At(i));
+        if (matches(part)) return part;
+    }
+    // Chassis-bone attachments may only occur in the skeletal mesh attachment list.
+    for (int i = 0, n = runtime.ObjectCount(); i < n; ++i) {
+        auto* part = runtime.ObjectAt(i);
+        if (matches(part)) return part;
+    }
+    return nullptr;
 }
 
 void Refresh(ue3::Object* pawn, bool transformOnly) {
@@ -123,7 +152,7 @@ void Place(ue3::Object* pawn, ue3::Object* mesh, engine::Basis const& cabin, eng
         return engine::Apply(engine::Inverse(previous), {w.x - at->x, w.y - at->y, w.z - at->z});
     };
     // The V013 cushion is 78 cm below the eye. Raise the pelvis 12 cm over the cushion.
-    engine::UnrealVector hip{18, 0, -66};
+    auto hip = gSeat.firewalker ? vr::firewalker_seat::hips : engine::UnrealVector{18, 0, -66};
     auto const pelvis = relative(*gSeat.hips);
     auto body = cabin;
     if (gSeat.head) {
@@ -161,6 +190,9 @@ void Place(ue3::Object* pawn, ue3::Object* mesh, engine::Basis const& cabin, eng
 void Stop(bool exiting) {
     gCurrent.reset();
     if (!exiting) {
+        if (gSeat.shown) {
+            if (auto* baked = gSeat.bakedDriver.Live()) Hide(baked, gOwnerHide, "bNewOwnerNoSee", gSeat.bakedWasOwnerHidden);
+        }
         if (auto* pawn = gSeat.pawn.Live()) {
             for (auto const& part : gSeat.hiddenParts) {
                 if (auto* component = part.Live()) Hide(component, gHidePart, "NewHidden", false);
@@ -176,7 +208,7 @@ void Stop(bool exiting) {
             }
             if (gSeat.shown && player::Pawn(player::Controller()) != pawn) Hide(pawn, gSetHidden, "bNewHidden", gSeat.hidden);
             Refresh(pawn, false);
-            log::Info("LE2 Skycar: restored Shepard after the seated pose");
+            log::Info("LE2 {}: restored Shepard after the seated pose", gSeat.firewalker ? "Hammerhead" : "Skycar");
         }
     }
     gSeat = {};
@@ -189,7 +221,8 @@ void Tick(float deltaSeconds, vr::skycar_seat::ReadFrame read, bool poseEnabled)
     auto* pc = player::Controller();
     auto* taxi = player::GameMode(pc) == 4 ? player::Pawn(pc) : nullptr;
     auto const vehicleClass = taxi ? ue3::runtime::Get().NameText(ue3::runtime::Get().ClassOf(taxi)) : std::string{};
-    if (vehicleClass != "SFXVehicleHover_TaxiCab") {
+    bool const firewalker = vehicleClass == "SFXVehicleHover_Content_DLC_00_Shared";
+    if (!firewalker && vehicleClass != "SFXVehicleHover_TaxiCab") {
         auto* pawn = player::Pawn(pc);
         if (pawn != lastPlayer.Raw() && IsShepard(pawn)) lastPlayer = ue3::Kept(pawn);
         gReported = nullptr;
@@ -206,7 +239,7 @@ void Tick(float deltaSeconds, vr::skycar_seat::ReadFrame read, bool poseEnabled)
         if (searchedVehicle.Live() == taxi && now < nextSearch) return Stop();
         searchedVehicle = ue3::Kept(taxi);
         nextSearch = now + 500;
-        pawn = FindDriver(taxi);
+        pawn = FindDriver(taxi, firewalker);
     }
     auto* mesh = player::Mesh(pawn);
     if (!mesh || !player::SkeletalMesh(mesh)) {
@@ -228,6 +261,17 @@ void Tick(float deltaSeconds, vr::skycar_seat::ReadFrame read, bool poseEnabled)
         gSeat.location = *at;
         gSeat.rotation = *turn;
         gSeat.hidden = *hidden;
+        gSeat.firewalker = firewalker;
+        if (firewalker) {
+            auto* baked = BakedDriver(taxi);
+            auto hiddenFromOwner = baked ? gOwnerHidden.ReadBool(baked) : std::nullopt;
+            if (!hiddenFromOwner || !gOwnerHide.Get()) {
+                Report("waiting for the Hammerhead driver mesh");
+                return Stop();
+            }
+            gSeat.bakedDriver = ue3::Kept(baked);
+            gSeat.bakedWasOwnerHidden = *hiddenFromOwner;
+        }
         // Face, hair, eyes and headgear can all be separate skinned attachments on Shepard.
         if (auto const components = gComponents.ElementsOf(pawn)) {
             for (int i = 0; i < components->count; ++i) {
@@ -237,7 +281,7 @@ void Tick(float deltaSeconds, vr::skycar_seat::ReadFrame read, bool poseEnabled)
                     gSeat.hiddenParts.emplace_back(component);
             }
         }
-        log::Info("LE2 Skycar: preparing Shepard's seated VRIK on {}", ue3::runtime::FullName(pawn));
+        log::Info("LE2 {}: preparing Shepard's seated VRIK on {}", firewalker ? "Hammerhead" : "Skycar", ue3::runtime::FullName(pawn));
         gReported = nullptr;
     }
     engine::Basis const cabin{V(frame.axes[0]), V(frame.axes[1]), V(frame.axes[2])};
@@ -253,13 +297,13 @@ void Tick(float deltaSeconds, vr::skycar_seat::ReadFrame read, bool poseEnabled)
     seat.eye = eye;
     seat.haveAxes = true;
     seat.skycar = true;
-    seat.vehicleName = "Skycar";
+    seat.vehicleName = firewalker ? "Hammerhead" : "Skycar";
     seat.tracking = frame.tracking;
-    seat.wheelForward = cabin.forward;
+    if (!firewalker) seat.wheelForward = cabin.forward;
     for (int side : {0, 1}) {
         double const right = side == 0 ? -12.0 : 12.0;
-        auto const ankle = engine::UnrealVector{74, right, -87};
-        seat.knee[side] = fromEye({55, right, -58});
+        auto const ankle = firewalker ? vr::firewalker_seat::ankles[side] : engine::UnrealVector{74, right, -87};
+        seat.knee[side] = fromEye(firewalker ? vr::firewalker_seat::knees[side] : engine::UnrealVector{55, right, -58});
         seat.heel[side] = fromEye({ankle.x, ankle.y, ankle.z - cockpit_probe::kAnkleAboveHeelM * engine::kUnitsPerMeter});
         seat.fixedAnkle[side] = fromEye(ankle);
         seat.grip[side] = V(frame.grip[side]);
@@ -289,10 +333,14 @@ void Animate() {
     if (!ue3::runtime::Call(mesh, fn, args)) return;
     if (gSeat.moved && gSeat.submitted && !gSeat.shown) {
         auto* pawn = gSeat.pawn.Live();
+        auto* baked = gSeat.bakedDriver.Live();
+        if (gSeat.firewalker && (!baked || !Hide(baked, gOwnerHide, "bNewOwnerNoSee", true))) return;
         if (pawn && Hide(pawn, gSetHidden, "bNewHidden", false)) {
             gSeat.shown = true;
             Refresh(pawn, false);
-            log::Info("LE2 Skycar: Shepard seated in the driver's cabin");
+            log::Info("LE2 {}: Shepard seated in the driver's cabin", gSeat.firewalker ? "Hammerhead" : "Skycar");
+        } else if (baked) {
+            Hide(baked, gOwnerHide, "bNewOwnerNoSee", gSeat.bakedWasOwnerHidden);
         }
     }
 }

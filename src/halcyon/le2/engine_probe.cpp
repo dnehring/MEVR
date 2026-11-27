@@ -1921,10 +1921,15 @@ bool ReadCabinEye(std::uintptr_t pawn, std::uintptr_t c, VehicleSeatPose &pose, 
         }
         if (!(errorSq < 125.f * 125.f)) return false;
         pose = {m[12], m[13], m[14], std::atan2(m[1], m[0]) * 57.2957795f};
-        if (basis)
+        if (basis) {
+            basis->vehicle = pawn;
+            basis->authoredEye[0] = pose.x;
+            basis->authoredEye[1] = pose.y;
+            basis->authoredEye[2] = pose.z;
             for (int row = 0; row < 3; ++row)
                 for (int col = 0; col < 3; ++col)
                     basis->axes[row][col] = m[4*row+col];
+        }
         return std::isfinite(pose.x) && std::isfinite(pose.y) && std::isfinite(pose.z) &&
                std::isfinite(pose.yawDeg) && m[0] * m[0] + m[1] * m[1] > .01f && std::abs(m[15] - 1.0f) < .001f;
     }

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/vr/Controllers.hpp"
+#include "core/vr/FirewalkerSeat.hpp"
 #include "core/vr/HostView.hpp"
 #include "core/vr/MakoControls.hpp"
 #include "core/Ini.hpp"
@@ -33,22 +34,29 @@ inline vr::mako_controls::Settings Response(ini::File const& file) {
     return s;
 }
 
+inline engine::TrackingFrame Tracking(ME2VR::EngineProbe::HammerheadBasis const& basis,
+                                      vr::host_view::State const& view) {
+    auto const& m = basis.axes;
+    auto const yaw = static_cast<int>(std::lround(std::atan2(m[0][1], m[0][0]) * (65536.0 / 6.283185307179586)));
+    return engine::FromCameraView({}, {0,yaw,0}, {view.lookPitch,view.lookYaw,0},
+        {view.offsetForward,view.offsetRight,view.offsetUp}, view.head, view.unitsPerMeter);
+}
+
 inline vr::mako_controls::Seat GripPositions(ME2VR::EngineProbe::HammerheadBasis const& basis,
                                              vr::host_view::State const& view) {
     auto const& m = basis.axes;
-    auto const yaw = static_cast<int>(std::lround(std::atan2(m[0][1], m[0][0]) * (65536.0 / 6.283185307179586)));
-    auto const frame = engine::FromCameraView({}, {0,yaw,0}, {view.lookPitch,view.lookYaw,0},
-        {view.offsetForward,view.offsetRight,view.offsetUp}, view.head, view.unitsPerMeter);
+    auto const frame = Tracking(basis, view);
     auto transformed = [&](double f, double r, double u) -> engine::UnrealVector {
         return {f*m[0][0]+r*m[1][0]+u*m[2][0], f*m[0][1]+r*m[1][1]+u*m[2][1], f*m[0][2]+r*m[1][2]+u*m[2][2]};
     };
-    // v042 evaluated Throttle_Handle / Joystick_Grip bounding-box centers in native cm from the driver eye.
+    // Model grip centres in native cm from the driver eye.
     auto grip = [&](double f, double r, double u) {
         auto relative = transformed(f,r,u);
         relative.z -= basis.eyeShiftWorldZ;
         return engine::ToTracking(frame, relative);
     };
-    return {grip(43.571,-30.738,-40.217), grip(37.845,33.873,-36.205),
+    auto const& [lever, stick] = vr::firewalker_seat::grips;
+    return {grip(lever.x,lever.y,lever.z), grip(stick.x,stick.y,stick.z),
             engine::DirectionToTracking(frame, transformed(1,0,0)),
             engine::DirectionToTracking(frame, transformed(0,1,0))};
 }
