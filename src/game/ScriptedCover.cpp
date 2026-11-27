@@ -421,8 +421,15 @@ std::string Console(std::string_view args) {
         gNearAtMs = 0;
         RefreshNearSlots(pawn, ue3::Vector{static_cast<float>(player.at.x), static_cast<float>(player.at.y), static_cast<float>(player.at.z)});
         sc::Verdict const v = sc::Judge(player, gNearSlots, gSettings);
-        return std::format("scripted cover: now {} ({}; {}); {} slots within {:.0f} m; crouched {}; {}", v.InCover() ? "in cover" : "not in cover",
-            sc::Name(v.why), SlotText(gNearIds, v), gNearSlots.size(), kNearM, player.crouched ? "yes" : "no", gWhyNot);
+        std::string slots;
+        for (sc::Slot const& s : gNearSlots) {
+            slots += std::format("\n    {} slot {}: at ({:.0f}, {:.0f}, {:.0f}) facing {:.0f} deg, {} cover{}", ShortName(gNearIds[s.id].first),
+                gNearIds[s.id].second, s.at.x, s.at.y, s.at.z, s.yawDeg,
+                s.height == sc::Height::Low ? "low" : s.height == sc::Height::High ? "high" : "no", s.enabled ? "" : " (disabled)");
+        }
+        return std::format("scripted cover: now {} ({}; {}); {} slots within {:.0f} m; you at ({:.0f}, {:.0f}, {:.0f}), crouched {}; {}{}",
+            v.InCover() ? "in cover" : "not in cover", sc::Name(v.why), SlotText(gNearIds, v), gNearSlots.size(), kNearM, player.at.x,
+            player.at.y, player.at.z, player.crouched ? "yes" : "no", gWhyNot, slots);
     } else if (!mode.empty()) {
         return "usage: mevr cover scripted [on|off|auto | test]";
     }

@@ -65,8 +65,13 @@ if (-not (Test-Path (Join-Path $Worktree '.git'))) {
     if ($dirty.Count -gt 0) { throw "$Worktree has changes ($($dirty.Count)); it is only for builds. Look at them (git -C `"$Worktree`" status) and clean it." }
     Native { git -C $Worktree checkout --quiet --detach $commit } 'git checkout'
 }
-# Locked for good, so tools/clean-worktrees.py keeps the warm build (git refuses a second lock: harmless).
-& git -C $repo worktree lock --reason 'tools/play-latest.ps1: the warm build for play installs' $Worktree 2>$null
+# Locked for good, so tools/clean-worktrees.py keeps the warm build. Only when not locked yet: git refuses a second lock on
+# stderr, which Windows PowerShell 5.1 turns into a terminating error under 'Stop' (gotchas/powershell-5-native-stderr).
+$listed = (& git -C $repo worktree list --porcelain) -join "`n"
+$entry = ($listed -split "`n`n" | Where-Object { $_ -match ('(?m)^worktree ' + [regex]::Escape(($Worktree -replace '\\', '/')) + '$') }) -join ''
+if ($entry -notmatch '(?m)^locked') {
+    & git -C $repo worktree lock --reason 'tools/play-latest.ps1: the warm build for play installs' $Worktree
+}
 Step "at $($commit.Substring(0, 10)) ($(& git -C $Worktree log -1 --format=%s))"
 
 # Submodules from the main checkout's (no network).
