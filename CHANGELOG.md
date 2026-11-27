@@ -24,6 +24,16 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   stopped at "press A to take cover". Now taking cover with your body counts for them: stand within about a metre of the
   cover, behind it, and crouch if it's low (a real crouch, or the left stick click). Your real steps and leans count, not
   only where the stick has put Shepard. `[Cover] scripted = 0` gives the scripts the game's own answer again.
+- **Fixed: your real crouch stopped counting after a few steps with the stick (all three games).** Crouched with the weapon
+  away, Mass Effect 1 and 2 stand Shepard up to walk; after two or three short pushes of the stick the mod took that for the
+  game insisting and stopped crouching him again, so at a crate he stood while you crouched. Now he crouches again as soon as
+  you stop and let go of the stick, however often you push it.
+- **Fixed: stepping toward cover while you crouch counts as a crouch (all three games).** A squat taken with a step forward
+  was read as leaning toward someone, and Shepard stayed standing. A lean is never deeper than your own (calibrated) crouch now:
+  go that low and it's a crouch, wherever your head went.
+- **Fixed: crouching behind low cover protects you in Mass Effect 3 too.** ME3 only crouches Shepard's body in its own cover,
+  so a crouch with the left stick click or your knees was judged from his standing head and every low wall left you in the open.
+  VR cover now judges a crouched ME3 Shepard from the head of the game's own low-cover pose.
 - **Shepard is your size straight away after a load or a cutscene (all three games).** Coming back to first person, the body used
   to start at the game's size and grow to yours over about a second, with your eyes above his collar meanwhile; now it's your
   size from the first frame.

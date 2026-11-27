@@ -701,7 +701,7 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Waits for:** nothing. **Who:** nobody yet.
 
 #### T31 Cover without snapping, and the physical crouch [G39, G40]
-- **State:** LE1 done · LE2 verify · LE3 verify
+- **State:** LE1 done · LE2 headset · LE3 verify
 - **Lives in:** `engine/CoverAcquire`, `game/VrCover`, `core/vr/VrCover`, `game/Posture`; ME3's facts in
   `game/Le3Cover.inc`.
 - **Left, ME2:** recheck crouch, protection and the vault on the current build with standing and seated calibration.
@@ -727,6 +727,18 @@ These unblock the most: almost every other entry gets smaller once they land.
   real eyes: while the game has Shepard crouched (L3, the physical crouch, a seated player's L3), every look of VR cover traces
   from his crouched head over his floor (`vr::cover::JudgingEyes`: his animated head bone, every game, ME1 included), never above the real eyes;
   each hit's line names the eyes; `tools/le2-halcyon-run/crouched-cover.ps1` checks it on ME2.
+  **Lane CRCH1 (2026-11-27, the owner's Lazarus report; research/23 section 10):** three bugs fixed: the crouch stopped
+  following after a few crouched pushes of the stick (ME1 and ME2 stand Shepard up at the push before he moves; two such stands
+  counted as the game insisting: `ik::posture::FollowGateFor`, the stick pushed is a passing reason, every game), a knee bend
+  with a step was a lean (`ik::posture::LeanDepthLimit`: a drop to the calibrated crouch is a crouch, every game), and ME3's
+  crouched head stood (its animation crouches only in cover: VR cover judges from its low-cover pose's head, 0.80 m,
+  `engine::adapter::kCrouchedHeadOutOfCoverUnits`). ME2 on the fake headset from the owner's Lazarus save
+  (`tools/le2-halcyon-run/cover-crouch.ps1`): a real step and squat at LS7, both at once, crouched pushes, L3, a seated player's
+  L3 (`[Debug] playPosition`), and the native LS15/LS25 tutorials fired by their own op, each heard yes; VR cover and the shields'
+  wait again on Save 4. ME3 on the combat fixture: no snap, the physical crouch, L3, hits judged one by one. ME1: the same
+  replays, unchanged but for the stick's fix. **Left:** ME3's covered hit and the Earth prologue's checks (no fixture: research/23
+  10.4), the headset checks, and the owner's questions in research/23 10.7 (the hitbox options of 10.6, a crouched walk with the
+  weapon away, the lean's depth limit).
 - **Closes when:** `mevr cover hit` shows no damage covered and full damage exposed, and A never snaps, on each sequel.
   ME2 also: the shields' wait before recharging is two thirds behind cover (`mevr cover regen`), whole exposed (the faster
   recharge, granted 2026-11-16 and built by lane GR: research/23 section 7.5; ME1 and ME3 have no such rule).

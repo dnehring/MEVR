@@ -417,7 +417,10 @@ switching frameworks.
   **The crouch follows you** (`[Hands] crouchFollow = 1`, every game; the owner, 2026-11-18; research/23 section 8.2): a change the
   game makes against your real posture (not L3's) is put back once its reason is over (ME2 stands a crouched Shepard up to walk
   with the weapon away: he crouches again when he stops), unless the game undoes it again within 1.5 s twice (`ik::posture::
-  CrouchArbiter`'s `restoring`/`insisted`; log `posture: the game stood Shepard up while you are crouched (...)`). **L3 crouches on
+  CrouchArbiter`'s `restoring`/`insisted`; log `posture: the game stood Shepard up while you are crouched (...)`); a push of the move
+  stick is a passing reason, never an insist (`ik::posture::FollowGateFor`, research/23 section 10.2: ME1 and ME2 stand him up at
+  the push, before he moves), and a drop to the calibrated crouch is never a lean (`LeanDepthLimit`). ME2's crouch at cover by
+  script: `tools/le2-halcyon-run/cover-crouch.ps1`. **L3 crouches on
   the sequels** (`[Hands] crouchClick = 1`, section 8.3): the mod toggles `Engine.Pawn.ShouldCrouch` and the host keeps that L3
   from the game (`kFlagModCrouchClick`, host-only `keepCrouchClick`; their L3 is the map's). On by default since the owner's yes
   (question 20, 2026-11-18), every game: `[Hands] crouchMinDropM` 0.25 (the calibrated threshold sat 15 cm under standing: a
@@ -445,7 +448,8 @@ switching frameworks.
   floor ...`). **Crouched, Shepard's crouched head judges** (section 7.8, the owner's yes 2026-11-19, every game, ME1 too): while
   the game has Shepard crouched (L3, the physical crouch, a seated player's L3) every look traces from his crouched head over his
   floor (`vr::cover::JudgingEyes`: his animated head bone, 0.88 m on ME2, which ME2's low cover, 0.94-0.98 m, is built to hide;
-  the engine's crouched eye, 0.99 m, peeks over; `EyeHeight` never lowers), never above the real eyes; each hit's line names the
+  the engine's crouched eye, 0.99 m, peeks over; `EyeHeight` never lowers; ME3 crouches its animation only in cover, so there its
+  low-cover pose's head, 0.80 m, `engine::adapter::kCrouchedHeadOutOfCoverUnits`), never above the real eyes; each hit's line names the
   eyes; `mevr cover eyes`, `top <yaw>`, `crouch on|off`; check `tools/le2-halcyon-run/crouched-cover.ps1`. **ME3
   too since 2026-11-17** (lane FP3, research/trilogy-first-person.md): `[Hands] noCover` refuses `SFXGameModeDefault.FindCover`
   inside `TryAcquireCover`, and VR cover's real-slot rule (`game/Le3Cover.inc`) follows it, each answer logged; neither seen

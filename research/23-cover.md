@@ -821,4 +821,202 @@ past it toward the cover (`GetSlotRotation`'s yaw faces into it), and, at low co
 
 **[verify] in the game:** the Lazarus tutorials (LS7, LS15, LS25) from a new career; ME3's Earth prologue; whether a script
 that asks "in cover" goes on to need more of the game's cover (a lean, a cover action, `CurrentLink`: ME3's
-`SFXSeqCond_IsInCover` adds the pawn's `CurrentLink` to an "Occupied Cover" list, empty for a VR player).
+`SFXSeqCond_IsInCover` adds the pawn's `CurrentLink` to an "Occupied Cover" list, empty for a VR player). Since 2026-11-27 the
+Lazarus tutorials have run on the fake headset from the owner's career with a real step and squat (section 10.3).
+
+## 10. The crouch at cover on ME2 and ME3, end to end (2026-11-27, lane CRCH1)
+
+The owner, 2026-11-27, ME2's Lazarus prologue in a new career: "I can't automatically have the game register me crouched as
+crouching against cover. So right now, I'm against an area and it says press A to get to cover, and so it means I cannot proceed
+through the game", then "can you fix this properly? I assume this will be a problem for both ME2 and ME3", and later "Continue to
+work on the crouching behavior". Section 9 answered the level scripts; this section is the crouch that feeds them, checked by script
+on both sequels, and the bugs found on the way (two of the shared posture core, which the owner's own log shows, and one of ME3's).
+
+### 10.1 The test tool: why a replayed head drop "didn't reach the crouch"
+
+Section 9's runs crouched by L3 because their recordings carried no drop at all: `tools/make-walk-recording.py` took one head part
+per segment (`crouch`, `step`, `lean` or `reach`, the first that matched), so a step toward a slot and a squat there could not be
+one segment, and the runs played `step` alone. Nothing in the mod was wrong there. The tool now:
+- **adds the head's parts up**, and two take numbers: `crouch@M` squats M metres instead of `--crouch-drop`, `step@R@F` steps R
+  right and F ahead instead of `--step-right`/`--step-forward`. `stand:2,step@0@0.5:2,step@0@0.5+crouch@0.45:6 --ease 0.5` is a real
+  step toward a slot and a squat there; `stand:2,step@0@0.5+crouch@0.45:6 --ease 1.0` does both at once (a knee bend with a step).
+  Single-part plans make the same frames as before.
+- **A trap to keep in mind:** the posture's standing reference (`ik::body_slots::StandingHeight`) only rises (a slow maximum), so a
+  recording whose floor sample stands lower than the live one (section 9's `--stand-eye 1.65` against the null driver's 1.7526 m)
+  keeps the live 1.75 m as standing, and every replayed drop is 10 cm shallower than written. Replay at the owner's 1.869 m
+  (`tools/owner-calibration.ps1`; `prep.ps1 -CalibrationKey owner` puts his controller type in before the launch) or at 1.7526 m.
+
+### 10.2 Two bugs of the shared core (every game; on ME1 only the posture objects change)
+
+**A crouch the stick's pushes lost.** The owner's run of 2026-11-26 (the installed `LE2MEVR.log`, 22:16:08-22:16:12 and
+22:18:54-22:18:57, MEVR 0.4.1+6cee8af678): physically crouched at the tutorial's crate (`posture: physical crouch: eyes 1.49 m =
+0.79 of the standing 1.89 m`), then short pushes of the stick toward it with the weapon away. ME2 stood Shepard up at each push
+(`walking mode ExploreRun ... speed 0 u/s`: its explore set has no crouched walk; ME1's `PlayerMoveExplore` does the same), the
+follow rule (section 8.2) saw no walk at that tick (`no walk, sprint or vault seen: a script or a rule of the game's`), put the
+crouch back 0.3 s later while the stick was still out, the next push stood him again, and two such stands within 1.5 s of a
+put-back counted as the game insisting: `posture: the game stood Shepard up again soon after we put him back ... it wins here`.
+From then on the crouch stopped following him, so the tutorial saw a standing Shepard at low cover. **Fix:**
+`ik::posture::FollowGateFor` (core, unit-tested in `tests/PostureOwnershipTests.cpp`, which replays the owner's five pushes through
+the old gate and the new): the move stick pushed (the game's raw axes, `Engine.PlayerInput.RawJoyUp`/`RawJoyRight`, any pad) within
+`kStickReasonSeconds` (0.35 s) is a passing reason, never an insist, and a put-back waits until the stick has rested
+`kStickRestSeconds` (0.25 s), the pawn is under `kStillSpeed` (30 u/s), not vaulting or in cover, and `kButtonGraceSeconds` (0.15 s)
+after the game's change. `game/Posture` reads the stick every tick on every game (the field refs moved out of ME2's cover watch).
+The log says it: `posture: the game stood Shepard up while you are crouched (the move stick pushed: the game stands him up to
+walk): he crouches again once he stands still and the stick is let go ([Hands] crouchFollow)`.
+
+**A knee bend with a step was a lean.** Toward a crate the head goes about as far forward as down. The lean guard (section 8.1)
+anchors where the head last stood in the standing band and calls a drop a lean while the head moved at least `crouchLeanRatio`
+(1.0) times as far horizontally: 0.5 m ahead with 0.45 m down stayed a lean all the way down at the owner's calibration, and
+Shepard never crouched. **Fix:** `ik::posture::LeanDepthLimit` (core, unit-tested): a lean is never deeper than the player's own
+crouch, the calibrated crouched eye less `kCrouchedReachMeters` (0.03 m), at most `kLeanMaxDropMeters` (0.40 m; uncalibrated the
+crouch is 0.44 m down, deeper than any lean, so the guard never holds there). The owner's numbers: standing 1.87 m, crouched 1.56
+m, so a drop of 0.28 m or more is a crouch however far the head went; his reach (0.18 m down) and lean (0.17 m) stay leans (and
+never reach `crouchMinDropM`'s 0.25 m anyway). The startup line names it: `... is a lean ([Hands] crouchLeanRatio), down to 0.28 m
+under standing (deeper is a crouch)`.
+
+**ME1:** both rules are shared and ME1's crouch is the same code, so ME1's posture objects change (`core/ik/Posture.cpp.obj` and
+`game/Posture.cpp.obj` of `MEVR-LE1-mod`); every other object of ME1's mod under `src/` compiles as on main 1a718bf2 (code and data
+sections compared, debug sections and timestamps aside: 72 the same). In the game: section 10.5.
+
+### 10.3 ME2 on the fake headset (2026-11-27 11:39-11:57, the owner's Lazarus career)
+
+Stretch `%LOCALAPPDATA%\MEVR\sessions\20261127-113919-838-LE2-crch1-me2` (`prep.ps1 -Holder CRCH1 -CalibrationKey owner -BuildDir
+<worktree>\build-trilogy`, `launch.ps1`, `load.ps1 -Save John_32_Vanguard_261126_4c6fa39\Save_0001.pcsav`: the owner's save at the
+first cover tutorial, loaded, never written; restore `verification: 0 differences`, the three games' ASI folders the same SHA-256 as
+before). The checks are the new `tools/le2-halcyon-run/cover-crouch.ps1`: Shepard put `-BackM` behind a slot the scripts ask
+about, facing into the cover (`mevr cover put me`, the controller's yaw by `Steer-Face -NoCheck`), the replays at the owner's height:
+
+| phase | what was played | what the log said | |
+|---|---|---|---|
+| `step` (LS7, CoverLink_15 slot 0, low) | 1.3 m behind: a 0.5 m step, then a 0.45 m squat | `scripted cover: SFXSeqAct_IsInCover asks ...: no (standing at low cover (crouch behind it); ... 0.99 m; ... your real step of 0.32 m)`, then `posture: physical crouch: eyes 1.42 m = 0.76 of the standing 1.87 m`, `crouch request accepted`, and 30 ms later `... yes (in cover; CoverLink_15 slot 0 at 0.80 m; ... your real step of 0.50 m)`; 49 yes, then the tutorial stopped asking (it went on) | pass |
+| `together` | the same step and squat at once (eased over 1 s) | `posture: a lean, not a crouch: eyes 1.61 m ... 0.07 m forward for 0.07 m down`, then at 1.49 m `posture: physical crouch` (the lean's depth limit) | pass |
+| `pushes` (the weapon away: `mevr omni holster`) | crouched 2.6 m behind, five 0.2 s pushes at half stick, then still | five times `the game stood Shepard up while you are crouched (the move stick pushed ...)`, each followed 0.35-0.4 s later by `crouch request accepted (putting back the crouch ...)`; no `it wins here`; crouched at the end. With the pistol drawn (the save's own state) ME2 walks crouched (`CombatCrouched`) and never stood him | pass |
+| `l3` | 0.8 m behind, standing: L3, then L3 again | `posture: L3 (the crouch button, as ME1's): crouch request accepted`, `scripted cover: now in cover`; the second `stand request accepted`, `standing at low cover` | pass |
+| `native` LS15 (`biod_ProCer_110hallway`, CoverLink_0 slot 2) | `mevr instances SFXGame.SFXSeqAct_IsPawnInCover LS15_VaultTutorial`, `mevr activate <n> 0` (the op's own input: its Delay loop then keeps asking), the step and squat | `scripted cover: biod_ProCer_110hallway...LS15_VaultTutorial.SFXSeqAct_IsPawnInCover_0 asks ...: no` (175 times), then `yes (in cover; CoverLink_0 slot 2 at 0.80 m; ... your real step of 0.50 m)`, and the check stopped asking (its Yes path ran) | pass |
+| `native` LS25 (`BioD_ProCer_120Observe`, CoverLink_67 slot 2) | the same with `LS25_CoverTutorial` | `... LS25_CoverTutorial.SFXSeqAct_IsPawnInCover_0 asks ...: yes (in cover; CoverLink_67 slot 2 at 0.80 m; ...)` | pass |
+| `seated` (LS15's link) | `[Debug] playPosition = seated` (new, development builds only: stands in for the calibration's play position without writing the player's `calibration.ini`), a real squat, L3, L3 | `calibration: position seated (physical crouch off, L3 available)`; the squat crouched nothing; L3 `crouch request accepted` and LS15's check `yes`; the second L3 stood him | pass |
+
+Both Lazarus sublevels are streamed in from the first tutorial's save (`mevr instances` finds both checks there), so the native
+tutorials are reachable by script: put Shepard by a link of the op's `Targets` (`mevr instances Engine.CoverLink
+120Observe.TheWorld.PersistentLevel.CoverLink_` lists them with their places; the names repeat across sublevels, so read the slot
+list of `mevr cover scripted test` only near the link) and fire the op itself. What the tutorials do after their Yes (LS15's vault
+hint, LS25's line and its level state 27) was not followed further.
+
+**VR cover and the shields, Save 4** (`crouched-cover.ps1 -At -2290,20840,-11909`, `...\crouched-cover-crch1-115243`), as on
+2026-11-19: standing behind CoverLink_28's crate `cover too far`, shields 257.5 -> 233.3 -> 209.0; crouched by L3 `judged from
+Shepard's crouched head 0.87 m ... covered by StaticMeshCollectionActor_1364 0.73 m from the eyes`, unchanged; `mevr cover crouch
+off` open again; the owner's natural crouch (0.35 m down) covered. The shields' wait crouched by L3 behind the crate (`mevr cover
+regen as 1`, one hit with `mevr cover off`): `the shields' wait before recharging: 3.36 s after a hit that set 5.00 s, 3.36 s of it
+behind cover`. **The cover watch** over the whole stretch: 13 `Shepard carried ... with the move stick at rest` lines, each one our
+own `mevr cover put` or a load (matched by time), no controller state change and no cover field set: nothing of the game's moved
+Shepard toward cover.
+
+### 10.4 ME3 on the fake headset (2026-11-27 11:59-12:14, the combat fixture)
+
+Stretch `...\sessions\20261127-115854-731-LE3-crch1-me3` (`-Game LE3 -RendererPreview`, Save 31, then `me3-combat.ps1`: BioP_SPDish,
+Cerberus troopers, god on; restore `verification: 0 differences`). ME3's runner has no owner calibration (`-CalibrationKey` is
+ME2's), so the thresholds are the typical 0.75/0.85 of 1.75 m and the squats 0.55 m. ME3's console: `mevr qa place x y z yaw`
+places Shepard (`mevr cover put` is ME2's), and multi-line answers are read whole from `%LOCALAPPDATA%\MEVR\console.result`.
+- **No snap:** `mevr cover acquire wide` -> `TryAcquireCover(wide, test only) returned FALSE (FindCover refused 1 times ...)` and
+  `posture: refused a cover entry: SFXGameModeDefault.FindCover found cover ...`. Pass.
+- **The physical crouch:** a step and a squat at once -> `posture: physical crouch: eyes 1.21 m = 0.69 of the standing 1.75 m`
+  (the game was already crouched by an earlier L3), then `physical stand ... stand request accepted`. Crouched pushes with the
+  weapon away (`mevr weapon away`): ME3 walks crouched (`CombatCrouched`, 64 u/s) and never stood him, so nothing to follow. Pass.
+- **L3:** `posture: L3 (the crouch button, as ME1's): crouch request accepted`; `mevr cover scripted test` at CoverLink_124 slot 0
+  (low): `now in cover ... crouched yes`. Pass.
+- **A third bug, ME3's own:** crouched out of cover ME3 lowers the cylinder (88 -> 55 units) but its animation stands: `mevr cover
+  eyes` named the crouched head bone **1.47 m** over the floor (ME2's 0.88 m), so VR cover's crouched rule (section 7.8) judged an
+  L3 or a seated player at nearly standing height, and every low wall (ME3's tops 0.96-0.98 m as ME2's, `mevr cover top -90`) left
+  them in the open. ME3's own low-cover pose (`mevr cover snap on`, a replayed A at CoverLink_124: `in cover yes, CoverType 2`)
+  holds the head bone at **0.80 m**. **Fix:** `engine::adapter::kCrouchedHeadOutOfCoverUnits` (ME3 80 units; ME1 and ME2 0, their
+  objects unchanged), taken by `game/VrCover` `ReadCrouch` when the head bone shows no crouch (above the engine's crouched eye,
+  `CollisionHeight + BaseEyeHeight`). After: `vr cover eyes: judged from Shepard's crouched head 0.80 m over the floor (his head in
+  the game's own low cover: his head bone stands, this game crouches only in cover ...)`; `mevr cover probe -90 1.2 0.80` meets the
+  wall 0.39 m out, `... 1.47` meets nothing.
+- **Hits in the fight** (god off for 8-10 s twice): 14 real hits judged one by one, `vr cover: a hit from SFXPawn_Trooper_0 at 1.1
+  m: exposed | judged from Shepard's crouched head 0.80 m ...` and the turret's and troopers' beyond: all in the open, rightly (the
+  troopers close to melee range under god and carried the pawn 1.7 m off the wall). **Not seen: a covered hit on ME3** (it needs a
+  shooter held beyond a low wall: a quieter fixture, `mevr spawnarch <n> x y z yaw noai` as in research/86 section 10.10.1).
+- **Not reached: the Earth prologue's checks** (`BioD_ProEar_200`, `_400`: native `SFXSeqAct_IsPawnInCover`). `open BioP_ProEar`
+  from Save 31 loads the prologue's start (game mode 10, the intro) with none of its cover checks loaded (`mevr instances
+  SFXGame.SFXSeqAct_IsPawnInCover`: 0 instances); the runner can't stream its sublevels (no `mevr stream` on ME3, never
+  `streamlevelin`), and `conversation-scan --sequence` reads no ME3 sequences. ME3's native hook (0xC2E150) answers with the same
+  module and rule as ME2's, which ran above; the fixture it needs is a career at the prologue's escape.
+
+### 10.5 ME1 on the fake headset (2026-11-27 12:17-12:21)
+
+`tools/fake-headset-session.ps1 -Tag crch1-me1 -BuildDir build-trilogy -CalibrationKey owner` with a run script of the same
+replays (session `%LOCALAPPDATA%\MEVR\sessions\2026-11-27_12-17-35-crch1-me1`, `crch1-me1\summary.txt`; the run lock held, the ASI
+folder backed up and put back hash for hash): at the owner's calibration (`Shepard crouches below 1.61 m and stands above 1.65 m
+(between your calibrated heights)`) a 0.45 m squat `physical crouch: eyes 1.43 m = 0.76 ... SFXGame.BioPawn.ShouldCrouch(true)`
+and the stand, as before; the step and squat together `a lean, not a crouch: eyes 1.61 m ... 0.08 m forward for 0.07 m down`,
+then at 1.48 m the crouch; with the weapon away (`mevr omni holster`) five crouched pushes: ME1 stands him up at each push as ME2
+does (`walking mode ExploreRun (holstered) ... ExploreCrouched held 0.3 s`), each time `(the move stick pushed: the game stands him
+up to walk)` and the put-back 0.35-0.4 s later, no insist, crouched at the end; L3 is ME1's own toggle, `Shepard's crouch changed
+by L3: now crouching; kept until the next physical crouch or stand`, and back. So the stick's fix matters on ME1 too, and the rest
+of ME1's crouch behaves as before.
+
+### 10.6 The hitbox: what follows the player now, and the options (the owner's question, 2026-11-27; options only)
+
+The owner: "How does our hitbox look when I'm crouching or physically strafing?", then "I would be interested if it could use my
+eyes position so it feels more VR native. I imagine we'd want this change on all 3 games". Nothing below is built or set as a
+default: the owner chooses.
+
+**What follows what today** (every game):
+
+| | follows the stick | follows the player's head |
+|---|---|---|
+| the game's pawn: its collision cylinder (movement against walls, triggers), its `Location` (what the AI aims at, `Pawn.GetTargetLocation`-style points; the cone of the game's cover rule) | yes | no |
+| its height (`bIsCrouched`: the cylinder 88 -> 55 units, the smaller target the game's AI and hit code see) | (L3) | yes: the physical crouch (sections 4, 8, 10.2) |
+| the view, the hands, arm IK | | yes |
+| the drawn body | | yes, slid under the view up to `[Hands] bodyMoveMaxM` (0.75 m), lowered with a squat (`crouchBody`) |
+| VR cover's judgement of a hit (section 6.2, 7.7, 7.8) and the shields' shelter (7.5) | | yes: traced from the drawn eyes (the crouched head while crouched) |
+| the level scripts' "in cover?" (section 9) | | yes: the pawn moved by the real step, capped at 0.75 m |
+
+So a real crouch is already the game's crouch (the smaller target and the cover rules), and a real lean or step moves everything
+the player sees and VR cover's judgement, but not the point the enemies shoot at and not the shape the game's own hit code tests:
+whether a shot that the game aimed at the pawn's place reaches the drawn body is the game's question, answered at the pawn. Which
+shape the shots test, the cylinder or the skeletal mesh's physics bodies (which our bone writes move with the drawn body), is
+**[verify]**: a shot along a line that passes the drawn head 0.5 m beside the pawn would say (`mevr cover hit` is the game's own
+`SFXTakeDamage` and skips the hit test; a real enemy's shot with `mevr calltrace` on the projectile's touch would show it).
+
+**Option A: shots dodge with the head (damage only).** At the damage call VR cover already answers (ME1 `ProxyTakeDamage`, ME2
+and ME3 `ModifyDamage`), a hit whose line from the shooter's muzzle (or eyes) to the pawn passes clear of a capsule around the
+player's real body (the drawn eyes down to the floor, about 0.25 m radius, the drawn body's place) is answered as a miss, the way
+VR cover answers a covered hit: the game's own code then drops it (through the same answers, so the game's cone and its 3 m: a
+shot from nearer than 3 m always lands, as a covered one does today). One shared rule in `core/vr/VrCover` (`JudgeHit`'s family), the
+seams that exist. What it costs: small (one more test per hit, no movement, no collision, triggers untouched, the stick, floor lock
+and body follow untouched). What it does not do: it only takes hits away (a head leaned out past the pawn's cylinder is shot
+only where the game aims anyway), and it makes fights easier by dodging, which is the VR way (the game's AI never aims at the real
+head). Area damage and explosions keep the game's rule (no line to test).
+
+**Option B: the pawn follows the real steps (room-scale).** Research/29 "Room-scale: the design" (2026-11-04, not built): each
+tick the pawn moves by the drawn body's slide past 0.30 m with the engine's own sweep (`Engine.Actor.Move`: walls stop it), and
+the view keeps still by an offset in the camera update. Then everything follows the eyes: the AI's aim, the game's hit shapes,
+the game's cover cone, triggers (a real step into a trigger fires it, as walking there does), the level scripts (section 9's step
+trick becomes unnecessary). What it costs: the largest change. Walls stop the pawn but not the head (the view goes into the wall:
+a push-back or a fade is needed), slopes and stairs block a sideways sweep, the stick and the steps add up, the floor lock and
+body follow re-anchor, held views (conversations, wrist screens, the galaxy map) and native moves (ME2's vault, ME3's roll and
+cover) must pause it, and touches fire while the player only leans. Each game needs its own checks in the game.
+
+**Option C: only the hit shapes follow (no movement).** Leave the pawn's movement collider where it is and put the shapes the
+shots test where the drawn body is: if the game's shots test the mesh's physics bodies, this is already true up to 0.75 m (our
+bone writes move them; then only the AI's aim point lags); if they test the cylinder, it means a second shape for hits only (the
+cylinder can't move without moving the movement collision with it). It depends on the [verify] above and on per-game hit code.
+
+**Recommendation (for the owner):** first the [verify] (which shape the shots test, one shot at a drawn head beside the pawn on each game), then A
+for all three games (one shared rule, small, reversible by a setting), and B as the later step when room-scale itself is wanted
+(it is the only option that also moves the AI's aim, the triggers and the game's cover cone).
+
+### 10.7 What is left, and the owner's questions
+
+- **ME3:** a covered hit from a shooter beyond a low wall (a quiet fixture: `mevr spawnarch ... noai` beyond CoverLink_124);
+  the Earth prologue's native checks (a career at the escape: no save on the machine); the owner's calibration on ME3's runner.
+- **ME2:** what LS15 and LS25 do after their Yes (followed only to the check); the owner's "almost magnetic" pull (not reproduced:
+  the cover watch saw nothing of the game's in this stretch).
+- **The headset** (notes/headset-checklist.md): the crouch at the Lazarus crate with a real step, the stick's pushes crouched, L3
+  and seated L3, on ME2 and ME3.
+- **Questions only the owner answers:** (1) the hitbox options above; (2) a crouched walk with the weapon away: ME1 and ME2 stand
+  Shepard up to walk (the game's rule; the crouch comes back once still), and L3's crouch is not put back after such a walk (as on
+  ME1): keep, or put L3's back too, or let ME2 walk crouched with the weapon away; (3) the lean's depth limit (10.2) is a bug fix of
+  an approved default: confirm it (a drop to the calibrated crouch is a crouch, however far the head went).

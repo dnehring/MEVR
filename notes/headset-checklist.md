@@ -875,6 +875,13 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   Freedom's Progress courtyard), crouch with L3 standing tall, then seated, then by your own natural crouch: do the hits in
   front stop hurting (the log's `vr cover: a hit ... | judged from Shepard's crouched head ...`), and hurt again when you
   stand (L3 or up)? Does it feel fair that Shepard's crouch, not your real eyes, decides?
+- [ ] 2026-11-27 the crouch at cover (lane CRCH1, research/23 section 10; ME2 and ME3; seen on the fake headset): ME2's Lazarus
+  tutorials from a new career: walk up to the first crate, step toward it and crouch for real (the tutorial goes on: the
+  canister explodes); crouch first, then walk to it with short pushes of the stick with the weapon away (Shepard stands to walk
+  and crouches again once you stop: never left standing while you crouch); the barricade (LS15) and the observation room
+  (LS25) the same; seated, with L3. ME3: crouch with L3 or for real behind a low wall in a fight: do the hits from beyond it
+  stop hurting (`vr cover: ... judged from Shepard's crouched head 0.80 m ... (his head in the game's own low cover ...)`)?
+  And ME3's Earth prologue's cover moments (not reached on the fake headset).
 - [ ] Snap turn at 30, 45, 60 degrees, standing and walking, drawn and holstered: no hand or shoulder lag; nothing turns
   in the Mako, wheels, scope, cover, conversations or menus. (research/31 section 8)
 - [ ] The vignette: shape and strength comfortable, the HUD and sights above it. Walking toward the left hand goes where

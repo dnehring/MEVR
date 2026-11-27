@@ -6,7 +6,7 @@ tags: [test-loop, replay, floor, posture, floor-lock, fake-headset, host]
 status: stable
 timestamp: 2026-11-19T12:00:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-11-19T12:00:00Z }
-bitten: [2026-11-07, 2026-11-16, 2026-11-18, 2026-11-19]
+bitten: [2026-11-07, 2026-11-16, 2026-11-18, 2026-11-19, 2026-11-27]
 ---
 
 # Symptom
@@ -18,6 +18,7 @@ bitten: [2026-11-07, 2026-11-16, 2026-11-18, 2026-11-19]
 | no `posture: physical crouch` for a replayed 0.45 m squat; scripts headed "only conclusive if the replayed head reaches the floor sample" | tools/le2-halcyon-run/posture-walk.ps1, crouch-anchor.ps1, 2026-11-18 |
 | eyes-in-body.ps1 had to set `[Body] floorLock = 0` "the floor lock reads the live headset's height, which a replay doesn't move" | tools/eyes-in-body.ps1, LE1, 2026-11-18 |
 | the owner, after a headset session: why did I have to find the physical crouch, the reach that crouched Shepard, the "magnetic" pull at cover and the eyes in the body myself? | 2026-11-19 |
+| "the test recording's head move doesn't carry a height drop to the crouch detector" (the scripted cover's check crouched by L3 instead) | research/23 section 9, 2026-11-27: the recordings had no drop (one head part per segment: `step` without `crouch`), and their `--stand-eye 1.65` sat under the null driver's 1.7526 m, which the posture's standing reference (a rising maximum) kept, so every drop counted 10 cm short; research/23 section 10.1 |
 
 # Cause
 
@@ -48,7 +49,9 @@ height back.
   (`vr::recording::ReplayedFloor`, unit-tested in `tests/ReplayFloorTests.cpp`; `core/xr` `FloorSpace::HeadHeightIn`).
 - Recordings are version 2 (260-byte frames): each frame carries the host's floor sample (`Recording::floors`,
   `SampleFloor`); version 1 files still play. `tools/make-walk-recording.py --stand-eye M` writes synthetic ones at a chosen
-  standing height (the posture scripts pass the owner's calibrated `standEyeM`, `tools/owner-calibration.ps1`).
+  standing height (the posture scripts pass the owner's calibrated `standEyeM`, `tools/owner-calibration.ps1`). Never under the
+  live 1.7526 m of the null driver: the standing reference only rises and would keep the live height (2026-11-27). Its plans'
+  head parts add up since 2026-11-27 (`step@0@0.5+crouch@0.45`: a real step and a squat; research/23 section 10.1).
 - When a new reader of the head appears (a third space, a second runtime query), it must take the replay's value too, or the
   same split comes back: grep for `xrLocateSpace` outside `plugin/TestLoop`'s wrappers.
 
