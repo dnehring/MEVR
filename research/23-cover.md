@@ -919,6 +919,10 @@ ME2's), so the thresholds are the typical 0.75/0.85 of 1.75 m and the squats 0.5
 places Shepard (`mevr cover put` is ME2's), and multi-line answers are read whole from `%LOCALAPPDATA%\MEVR\console.result`.
 - **No snap:** `mevr cover acquire wide` -> `TryAcquireCover(wide, test only) returned FALSE (FindCover refused 1 times ...)` and
   `posture: refused a cover entry: SFXGameModeDefault.FindCover found cover ...`. Pass.
+- **The take-cover prompt:** no `posture: the HUD's cover prompt ... is hidden again` line and no heartbeat count in the whole
+  stretch, though Shepard stood by CoverLink_124 and CoverLink_219 for minutes: ME3's `SFXGUIInteraction.ShowCoverWidget` never
+  came through ProcessEvent there. Either ME3 shows no prompt next to that cover or shows it by a route the handler doesn't see
+  (research/le3-combat-fixtures.md step 6): **[verify]** with a `-hud.png` snapshot next to cover.
 - **The physical crouch:** a step and a squat at once -> `posture: physical crouch: eyes 1.21 m = 0.69 of the standing 1.75 m`
   (the game was already crouched by an earlier L3), then `physical stand ... stand request accepted`. Crouched pushes with the
   weapon away (`mevr weapon away`): ME3 walks crouched (`CombatCrouched`, 64 u/s) and never stood him, so nothing to follow. Pass.
