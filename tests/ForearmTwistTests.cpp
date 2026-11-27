@@ -187,10 +187,12 @@ int RunForearmTwistTests() {
         goal.hasRotation = true;
         goal.rotation = Normalize(ft::AboutAxis(axis, 150 * kDeg) * neutralHand * ft::AboutAxis({0, 1, 0}, 25 * kDeg));
 
-        // Without the thumb side (the old rule): the twist bones are carried rigidly with the forearm.
+        // Off (the old rule): measured, and the twist bones are carried rigidly with the forearm.
         std::vector<Transform> rigid = rig.pose;
+        goal.twist.on = false;
         ArmResult const old = PoseArm(rigid, rig.parents, rig.chain, side, body, goal);
-        CHECK(old.ok && !old.twist.measured);
+        goal.twist.on = true;
+        CHECK(old.ok && old.twist.measured && !old.twist.applied && Near(old.twist.added, 130 * kDeg, 1e-6) && !old.twist.hasAngles);
         CHECK(AngleBetween(Relative(rigid[kElbowTwist2], rigid[kElbow]).rotation, Relative(rig.pose[kElbowTwist2], rig.pose[kElbow]).rotation) < 1e-9);
 
         // With it: measured and spread.
@@ -198,7 +200,7 @@ int RunForearmTwistTests() {
         goal.twist.hasThumb = true;
         goal.twist.thumbInHand = {0, 1, 0};
         ArmResult const result = PoseArm(pose, rig.parents, rig.chain, side, body, goal);
-        CHECK(result.ok && result.twist.measured && result.twist.applied && result.twist.bones == 2);
+        CHECK(result.ok && result.twist.measured && result.twist.applied && result.twist.bones == 2 && result.twist.hasAngles);
         CHECK(Near(result.twist.animated, 20 * kDeg, 1e-9));
         CHECK(Near(result.twist.hand, 150 * kDeg, 1e-6));
         CHECK(Near(result.twist.added, 130 * kDeg, 1e-6));
@@ -243,7 +245,7 @@ int RunForearmTwistTests() {
         }
         goal.twist.on = true;
 
-        // Turning past half a circle: continuous with the last tick's angle up to kMaxUnwrapped; without it the angle jumps a turn.
+        // Turning past half a circle: continuous with the last tick's roll up to kMaxUnwrapped; without it the roll jumps a turn.
         double previous = std::nan("");
         double lastTurned = 0.0;
         double worstStep = 0.0;
@@ -253,28 +255,29 @@ int RunForearmTwistTests() {
             goal.twist.previous = previous;
             ArmResult const r = PoseArm(sweep, rig.parents, rig.chain, side, body, goal);
             CHECK(r.ok && r.twist.applied);
-            CHECK(Near(r.twist.hand, degrees * kDeg, 1e-6));
+            CHECK(Near(r.twist.added, (degrees - 20) * kDeg, 1e-6));
             if (degrees > 0) {
                 worstStep = std::max(worstStep, std::abs(r.twist.turned[1] - lastTurned));
             }
             lastTurned = r.twist.turned[1];
-            previous = r.twist.hand;
+            previous = r.twist.added;
             CHECK(NearQ(sweep[kWrist].rotation, goal.rotation));
         }
         CHECK(Near(worstStep, 0.9 * 10 * kDeg, 1e-6));
-        // Past half a turn and 29 degrees the angle wraps back instead of winding on (the IK's elbow isn't the player's).
+        // Past half a turn and 29 degrees the roll wraps back instead of winding on (the IK's elbow isn't the player's).
         std::vector<Transform> past = rig.pose;
-        goal.rotation = Normalize(ft::AboutAxis(axis, 220 * kDeg) * neutralHand);
+        goal.rotation = Normalize(ft::AboutAxis(axis, 240 * kDeg) * neutralHand);  // 220 added
         goal.twist.previous = previous;
         ArmResult const wrapped = PoseArm(past, rig.parents, rig.chain, side, body, goal);
-        CHECK(wrapped.ok && Near(wrapped.twist.hand, -140 * kDeg, 1e-6));
-        goal.rotation = Normalize(ft::AboutAxis(axis, 200 * kDeg) * neutralHand);
+        CHECK(wrapped.ok && Near(wrapped.twist.added, -140 * kDeg, 1e-6));
+        goal.rotation = Normalize(ft::AboutAxis(axis, 210 * kDeg) * neutralHand);  // 190 added, from nothing: -170
         goal.twist.previous = std::nan("");
         std::vector<Transform> fresh = rig.pose;
-        ArmResult const unwound = PoseArm(fresh, rig.parents, rig.chain, side, body, goal);  // 200 degrees from nothing: -160
-        CHECK(unwound.ok && Near(unwound.twist.hand, -160 * kDeg, 1e-6));
+        ArmResult const unwound = PoseArm(fresh, rig.parents, rig.chain, side, body, goal);
+        CHECK(unwound.ok && Near(unwound.twist.added, -170 * kDeg, 1e-6));
 
-        // A straight arm in the solve and the animation: the last tick's neutral, else nothing is turned.
+        // A straight arm in the solve and the animation: the roll is still measured and spread (no neutral needed), only the
+        // diagnostic angles are missing.
         {
             Rig straightRig = rig;
             Vec3 const down = Normalize(rig.elbow - rig.shoulder);
@@ -282,15 +285,20 @@ int RunForearmTwistTests() {
             ArmGoal far = goal;
             far.wrist = rig.shoulder + down * 200.0;  // out of reach: a straight arm
             far.twist.previous = std::nan("");
-            far.twist.hasNeutral = false;
             std::vector<Transform> p = straightRig.pose;
-            ArmResult const none = PoseArm(p, rig.parents, rig.chain, side, body, far);
-            CHECK(none.ok && !none.twist.measured && !none.twist.applied && NearQ(p[kWrist].rotation, far.rotation));
-            far.twist.hasNeutral = true;
-            far.twist.neutralInForearm = *neutral;
-            p = straightRig.pose;
-            ArmResult const kept = PoseArm(p, rig.parents, rig.chain, side, body, far);
-            CHECK(kept.ok && kept.twist.measured);
+            ArmResult const straightResult = PoseArm(p, rig.parents, rig.chain, side, body, far);
+            CHECK(straightResult.ok && straightResult.twist.measured && straightResult.twist.applied && !straightResult.twist.hasAngles);
+            CHECK(NearQ(p[kWrist].rotation, far.rotation));
+        }
+        // A bend of the wrist alone (about the thumb side) adds no roll.
+        {
+            std::vector<Transform> bent = rig.pose;
+            ArmGoal flexed = goal;
+            Quat const animatedOnForearm = Conjugate(rig.pose[kElbow].rotation) * rig.pose[kWrist].rotation;
+            flexed.rotation = Normalize(probe[kElbow].rotation * animatedOnForearm * ft::AboutAxis({0, 1, 0}, 40 * kDeg));
+            flexed.twist.previous = std::nan("");
+            ArmResult const flex = PoseArm(bent, rig.parents, rig.chain, side, body, flexed);
+            CHECK(flex.ok && flex.twist.measured && std::abs(flex.twist.added) < 1e-6);
         }
     }
 

@@ -1166,12 +1166,10 @@ void Write(Mesh* self, float deltaTime) {
         TwistState& twist = gTwist[side];
         ULONGLONG const twistNow = GetTickCount64();
         bool const twistFresh = twist.mesh == self && twistNow - twist.timeMs <= 250 && twist.last.measured;
-        goal.twist.on = request.forearmTwist && arm.hasThumb;
+        goal.twist.on = request.forearmTwist;
         goal.twist.hasThumb = arm.hasThumb;
         goal.twist.thumbInHand = arm.thumbInHand;
-        goal.twist.previous = twistFresh ? twist.last.hand : std::numeric_limits<double>::quiet_NaN();
-        goal.twist.hasNeutral = twist.mesh == self && twist.last.hasNeutral;
-        goal.twist.neutralInForearm = twist.last.neutralInForearm;
+        goal.twist.previous = twistFresh ? twist.last.added : std::numeric_limits<double>::quiet_NaN();
         ik::ArmResult const result = ik::PoseArm(pose, request.parents, arm.chain, side, body, goal);
         if (result.ok && result.twist.measured) {
             twist = {self, twistNow, result.twist};
@@ -2163,8 +2161,9 @@ std::string Describe(Sample const& sample) {
     constexpr double kDeg = 180.0 / std::numbers::pi;
     ik::forearm_twist::Result const& t = r.twist;
     std::string const twist = !t.measured ? std::format("forearm twist not measured ({})", t.why != nullptr ? t.why : "no rotation goal")
-        : std::format("forearm twist: hand {:.0f} deg on the forearm (animated {:.0f}), {:.0f} added, {}", t.hand * kDeg, t.animated * kDeg,
-              t.added * kDeg,
+        : std::format("forearm twist: {:.0f} deg added{}, {}", t.added * kDeg,
+              t.hasAngles ? std::format(" (the hand {:.0f} deg from the neutral grip, animated {:.0f})", t.hand * kDeg, t.animated * kDeg)
+                          : std::string(),
               t.applied ? std::format("{} twist bone(s) took {:.0f}/{:.0f} deg, the wrist {:.0f}", t.bones, t.turned[0] * kDeg,
                               t.bones > 1 ? t.turned[1] * kDeg : 0.0, t.atWrist * kDeg)
                         : std::format("all at the wrist ({})", t.why != nullptr ? t.why : "?"));

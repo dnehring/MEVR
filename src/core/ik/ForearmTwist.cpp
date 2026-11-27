@@ -95,44 +95,44 @@ std::optional<Vec3> NeutralInForearm(Vec3 shoulder, Transform const& forearm, Ve
 Result Spread(Arm const& animated, Arm const& solved, std::span<Transform> twist, Input const& input,
     std::span<Transform const> animatedTwist) {
     Result result;
-    if (!input.hasThumb || !Finite(input.thumbInHand) || !(Length(input.thumbInHand) > 1e-6)) {
-        result.why = "no hand frame";
+    Vec3 const along0 = animated.hand.translation - animated.forearm.translation;
+    if (!(Length(along0) > 1e-6) || !(Length(solved.hand.translation - solved.forearm.translation) > 1e-6)) {
+        result.why = "the forearm has no length";
         return result;
     }
-    // The neutral: from the solve's bend, else the animation's, else the last tick's (both arms straight).
-    std::optional<Vec3> neutral = NeutralInForearm(solved.shoulder, solved.forearm, solved.hand.translation);
-    if (!neutral) {
-        neutral = NeutralInForearm(animated.shoulder, animated.forearm, animated.hand.translation);
-    }
-    if (!neutral && input.hasNeutral && Finite(input.neutralInForearm) && Length(input.neutralInForearm) > 1e-6) {
-        neutral = Normalize(input.neutralInForearm);
-    }
-    if (!neutral) {
-        result.why = "the arm is straight: no neutral";
-        return result;
-    }
-    result.hasNeutral = true;
-    result.neutralInForearm = *neutral;
-    Vec3 const thumb = Normalize(input.thumbInHand);
-    double const before = HandAngle(animated, *neutral, thumb);
-    double const now = HandAngle(solved, *neutral, thumb);
-    if (!std::isfinite(before) || !std::isfinite(now)) {
-        result.why = "the thumb side lies along the forearm";
-        return result;
-    }
+    Quat const fore0 = Normalize(animated.forearm.rotation);
+    Quat const fore1 = Normalize(solved.forearm.rotation);
+    Vec3 const local = Rotate(Conjugate(fore0), Normalize(along0));  // the forearm's axis in its bone's axes (carried rigidly)
+    // The roll added: the twist about the forearm of the change from the animated hand to the solved one, both in their
+    // forearm's axes (swing-twist; a bend of the wrist is swing and adds nothing).
+    Quat const rel0 = Conjugate(fore0) * Normalize(animated.hand.rotation);
+    Quat const rel1 = Conjugate(fore1) * Normalize(solved.hand.rotation);
+    double const principal = TwistAngle(rel1 * Conjugate(rel0), local);
     result.measured = true;
-    result.animated = before;
-    result.hand = Unwrap(now, input.previous);
-    if (std::abs(result.hand) > kMaxUnwrapped) {
-        result.hand = now;  // past the point of the elbow: wrap back rather than wind on
+    result.added = Unwrap(principal, input.previous);
+    if (std::abs(result.added) > kMaxUnwrapped) {
+        result.added = principal;  // wrap back rather than wind on
     }
-    result.added = result.hand - before;
+    // Diagnostics: each hand's angle from the neutral grip (the thumb side against the inside of the elbow's bend).
+    if (input.hasThumb && Finite(input.thumbInHand) && Length(input.thumbInHand) > 1e-6) {
+        std::optional<Vec3> neutral = NeutralInForearm(solved.shoulder, solved.forearm, solved.hand.translation);
+        if (!neutral) {
+            neutral = NeutralInForearm(animated.shoulder, animated.forearm, animated.hand.translation);
+        }
+        if (neutral) {
+            Vec3 const thumb = Normalize(input.thumbInHand);
+            double const before = HandAngle(animated, *neutral, thumb);
+            double const now = HandAngle(solved, *neutral, thumb);
+            if (std::isfinite(before) && std::isfinite(now)) {
+                result.hasAngles = true;
+                result.animated = before;
+                result.hand = now;
+            }
+        }
+    }
     int const count = std::clamp(static_cast<int>(twist.size()), 0, kMaxBones);
     result.bones = count;
     {
-        Vec3 const along0 = animated.hand.translation - animated.forearm.translation;
-        Quat const fore0 = Normalize(animated.forearm.rotation);
-        Vec3 const local = Rotate(Conjugate(fore0), Normalize(along0));
         result.animatedHandTwist = TwistAngle(Conjugate(fore0) * Normalize(animated.hand.rotation), local);
         for (int k = 0; k < std::min(count, static_cast<int>(animatedTwist.size())); ++k) {
             result.animatedBoneTwist[static_cast<std::size_t>(k)] =

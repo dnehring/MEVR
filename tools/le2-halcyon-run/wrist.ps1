@@ -80,10 +80,10 @@ function CloseMenu {
     Start-Sleep -Seconds 3
     HoldView
 }
-# One snapshot process per phase (the request file has one slot): at each held roll, 4 s apart.
+# One snapshot process per phase (the request file has one slot): at each held roll, 5 s apart.
 function Snap([double]$delay, [int]$count, [string]$tag) {
     if ($NoSnapshots -or $count -le 0) { return }
-    $snapArgs = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Delay {1} -Count {2} -Interval 4 -Tag {3}' -f (Join-Path $W 'tools\snapshot.ps1'),
+    $snapArgs = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Delay {1} -Count {2} -Interval 5 -Tag {3}' -f (Join-Path $W 'tools\snapshot.ps1'),
         $delay.ToString([Globalization.CultureInfo]::InvariantCulture), $count, $tag
     Start-Process powershell -WindowStyle Hidden -ArgumentList $snapArgs | Out-Null
 }
@@ -92,7 +92,9 @@ function Phase([string]$mode, [string]$name, [string]$plan, [string[]]$extra, [i
     $seconds = Seconds $plan
     $label = "$Tag$mode$name"
     Note ("{0} {1}: {2} {3} ({4})" -f $mode, $name, $plan, ($extra -join ' '), (Ask "mevr armik trace $([int][math]::Ceiling($seconds + 1)) $label"))
-    Snap 4.0 $snaps $label  # the replay starts about 0.5 s after the request: roll 0 at 4.5 s, +90 at 8.5 s, -80 at 12.5 s
+    # The plan holds roll 0 at 2-5 s, +90 at 7-10 s, -80 at 13-16 s; the replay starts about 0.5 s after the request, so the
+    # snapshots land at about 4.3, 9.3 and 14.3 s of it.
+    Snap 3.8 $snaps $label
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $W 'tools\replay.ps1') -Path $path -Inputs | Out-Null
     Start-Sleep -Milliseconds ([int](($seconds + 1.5) * 1000))
     Note ("{0} {1}: {2}" -f $mode, $name, (Ask 'mevr armik twist'))
@@ -113,7 +115,7 @@ if ($Holster) {
 }
 # The roll (the hands at the chest, the controllers' fronts tilted up 45 degrees as a hand holds them, the head 30 degrees down
 # to see the forearms): palms as the grip has them, up 90, down 80, then swept -100..+100 about the forearm's (ahead) axis.
-$rollPlan = 'stand:2,roll@0:4,roll@90:4,roll@-80:4,rollsweep@100@0.25:16'
+$rollPlan = 'stand:2,roll@0:3,rollto@90:2,roll@90:3,rollto@-80:3,roll@-80:3,rollto@0:2,rollsweep@100@0.25:12'
 # Each phase with every mode back to back (off then on), the same weapon state for both.
 function Mode([string]$mode) {
     Note (Ask "mevr armik twist $mode")
@@ -158,7 +160,7 @@ Get-ChildItem (Join-Path $env:LOCALAPPDATA 'MEVR\snapshots') -File -ErrorAction 
 $traces = @(Get-ChildItem -LiteralPath $out -Filter 'hands-trace-*.csv' | Sort-Object Name)
 if ($traces.Count -gt 0) {
     $audit = @(& python (Join-Path $W 'tools\hands-audit.py') @($traces | ForEach-Object { $_.FullName }))
-    $audit += @(& python (Join-Path $W 'tools\wrist-audit.py') @($traces | ForEach-Object { $_.FullName }))
+    $audit += @(& python (Join-Path $W 'tools\wrist-audit.py') --holds @($traces | ForEach-Object { $_.FullName }))
     Set-Content -LiteralPath (Join-Path $out 'audit.txt') -Value $audit -Encoding utf8
     $audit | ForEach-Object { Write-Output $_ }
 }

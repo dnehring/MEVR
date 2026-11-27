@@ -2623,8 +2623,8 @@ std::string Command(std::string const& args) {
                 text += std::format("; {} not measured ({})", side == kLeft ? "left" : "right", t.why != nullptr ? t.why : "not driven");
                 continue;
             }
-            text += std::format("; {}: hand {:.0f} deg on the forearm (animated {:.0f}), {:.0f} added, twist bones {:.0f}/{:.0f}, the wrist {:.0f}",
-                side == kLeft ? "left" : "right", t.hand * kDeg, t.animated * kDeg, t.added * kDeg, t.turned[0] * kDeg, t.turned[1] * kDeg,
+            text += std::format("; {}: {:.0f} deg added (the hand {:.0f} from the neutral grip, animated {:.0f}), twist bones {:.0f}/{:.0f}, the wrist {:.0f}",
+                side == kLeft ? "left" : "right", t.added * kDeg, t.hand * kDeg, t.animated * kDeg, t.turned[0] * kDeg, t.turned[1] * kDeg,
                 t.atWrist * kDeg);
         }
         return text;

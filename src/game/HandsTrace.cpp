@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <numbers>
 #include <sstream>
 
@@ -138,7 +139,9 @@ void Tick(ue3::Object* mesh, double deltaSeconds) {
         ik::forearm_twist::Result const& tw = twists[static_cast<std::size_t>(side)].result;
         if (twists[static_cast<std::size_t>(side)].valid && tw.measured) {
             constexpr double kDeg = 180.0 / std::numbers::pi;
-            twistColumns += std::format(",{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f}", tw.animated * kDeg, tw.hand * kDeg,
+            double const none = std::numeric_limits<double>::quiet_NaN();
+            twistColumns += std::format(",{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f}", tw.hasAngles ? tw.animated * kDeg : none,
+                tw.hasAngles ? tw.hand * kDeg : none,
                 tw.added * kDeg, tw.turned[0] * kDeg, tw.turned[1] * kDeg, tw.atWrist * kDeg, tw.animatedHandTwist * kDeg,
                 tw.animatedBoneTwist[0] * kDeg, tw.animatedBoneTwist[1] * kDeg);
         } else {

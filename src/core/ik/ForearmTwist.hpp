@@ -23,14 +23,13 @@
 // children of <Side>Elbow beside the hand; their skin runs from the elbow to the middle (Twist1, weight centre 0.45 along
 // the forearm) and over the wrist half (Twist2, 0.86-0.99 of the skin from 0.8 to the wrist), so they take 0.45 and 0.9.
 //
-// The roll is measured anatomically, so a turn of half a circle never flips: each hand's thumb side (its anatomical +Y,
-// core/ik/HandFrame) against the forearm's neutral (thumb toward the inside of the elbow's bend, the hammer grip), as a
-// signed angle about the forearm (0 neutral, about +-90 degrees fully turned either way, +-180 the thumb toward the point
-// of the elbow, which no arm reaches). The added roll is the controller's hand's angle less the animated hand's; the
-// controller's is unwrapped against the last tick's (up to kMaxUnwrapped), so turning past the half circle stays
+// The roll added is the twist about the forearm (swing-twist) of the change from the animated hand to the controller's,
+// each in its forearm bone's axes (the forearm is carried rigidly, so its axis there is the same): a bend of the wrist is
+// swing and adds nothing. It is unwrapped against the last tick's (up to kMaxUnwrapped), so turning past half a turn stays
 // continuous. Only the twist bones' rotations change: the hand keeps the controller's rotation, the forearm, its place and
-// everything on the hand stay.
-// Engine-agnostic; tested offline (tests/ForearmTwistTests.cpp).
+// everything on the hand stay. For diagnostics each hand's angle from the neutral grip is measured too: its thumb side
+// (anatomical +Y, core/ik/HandFrame) against the inside of the elbow's bend (the hammer grip), a signed angle about the
+// forearm. Engine-agnostic; tested offline (tests/ForearmTwistTests.cpp).
 namespace mevr::ik::forearm_twist {
 
 inline constexpr int kMaxBones = 4;
@@ -38,10 +37,9 @@ inline constexpr int kMaxBones = 4;
 inline constexpr double kNearWristShare = 0.9;
 // The largest roll spread (radians): past it the wrist joint takes the rest. Three quarters of a turn: no arm gets there.
 inline constexpr double kMaxSpread = 1.5 * std::numbers::pi;
-// The controller's hand's angle is unwrapped against the last tick's only within this (radians from the neutral: half a turn
-// and about 29 degrees past it, the thumb beyond the point of the elbow); past it the angle wraps back. The IK's elbow is not
-// the player's, so near half a turn the angle can cross back and forth, and unbounded continuity wound a sweep up to 468
-// degrees on ME2 (the first run, 2026-11-26).
+// The added roll is unwrapped against the last tick's only within this (radians: half a turn and about 29 degrees past it);
+// past it the roll wraps back. Near half a turn the angle can cross back and forth, and unbounded continuity wound a sweep
+// up to 468 degrees on ME2 (the first run, 2026-11-26).
 inline constexpr double kMaxUnwrapped = std::numbers::pi + 0.5;
 // A bend whose sine is under this (about 6 degrees) gives no neutral: the arm is too straight to say where the elbow bends.
 inline constexpr double kMinBendSine = 0.1;
@@ -60,21 +58,20 @@ struct Input {
     std::array<double, kMaxBones> shares{std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN(),
         std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN()};
     bool hasThumb = false;
-    Vec3 thumbInHand;  // the hand's thumb side in its bone's axes (AnatomyInHand * +Y): without it nothing is measured
-    // The last tick's controller hand's angle (radians, unwrapped; not finite: none) and the forearm's neutral in the forearm
-    // bone's axes (for an arm straight in both the animation and the solve).
+    Vec3 thumbInHand;  // the hand's thumb side in its bone's axes (AnatomyInHand * +Y): the diagnostic angles only
+    // The last tick's added roll (radians, unwrapped; not finite: none).
     double previous = std::numeric_limits<double>::quiet_NaN();
-    bool hasNeutral = false;
-    Vec3 neutralInForearm;
 };
 
 struct Result {
     bool measured = false;
     bool applied = false;    // the twist bones were turned
     char const* why = nullptr;  // why not measured or not applied
-    double animated = 0.0;   // radians: the animated hand's angle on its forearm
-    double hand = 0.0;       // radians: the controller's hand's (unwrapped: the next tick's `previous`)
-    double added = 0.0;      // hand - animated: the roll arm IK adds between the forearm and the hand
+    double added = 0.0;      // radians: the roll arm IK adds between the forearm and the hand (the next tick's `previous`)
+    // Diagnostics (with the thumb side and a bent arm): each hand's angle from the neutral grip, radians (-pi, pi].
+    bool hasAngles = false;
+    double animated = 0.0;   // the animated hand's
+    double hand = 0.0;       // the controller's
     int bones = 0;
     std::array<double, kMaxBones> share{};  // each twist bone's share, ordered from the elbow
     std::array<double, kMaxBones> turned{};  // radians each twist bone turned
@@ -83,8 +80,6 @@ struct Result {
     // (radians, bind offsets included). Their changes against each other across animations are the authored shares.
     double animatedHandTwist = 0.0;
     std::array<double, kMaxBones> animatedBoneTwist{};
-    bool hasNeutral = false;
-    Vec3 neutralInForearm;
 };
 
 // The twist angle of `q` about the unit `axis` (swing-twist decomposition: q = swing * twist, twist about the axis), radians

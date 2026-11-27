@@ -5,7 +5,11 @@ twist bone took and what the wrist joint kept, summarised by second of the trace
 next (a flip shows as a jump of about a turn); and the animation's own shares: how far each twist bone's authored roll follows
 the hand's across the trace (a least-squares slope of AnimTwistK on AnimHandTwist, unwrapped).
 
-    python tools/wrist-audit.py <hands-trace.csv> [...] [--every 1.0]
+    python tools/wrist-audit.py <hands-trace.csv> [...] [--every 1.0] [--holds]
+
+--holds: one line per arm with the held rolls of tools/le2-halcyon-run/wrist.ps1's plan (trace seconds, the replay starting
+about 0.6 s after the trace: roll 0 at 3-5, +90 at 7.5-10, -80 at 13.5-16, the sweep from 18): the hand's angle, the roll added
+and what the wrist joint kept, and the sweep's largest added roll and wrist roll.
 """
 import csv
 import math
@@ -41,12 +45,36 @@ def number(row, key):
         return None
 
 
-def audit(path, every):
+HOLDS = (("0", 3.0, 5.0), ("+90", 7.5, 10.0), ("-80", 13.5, 16.0))
+
+
+def holds(path, rows):
+    print(f"{path}: the held rolls")
+    for side, name in (("l", "left"), ("r", "right")):
+        parts = []
+        for label, a, b in HOLDS:
+            sel = [r for r in rows if a <= float(r["t"]) < b and number(r, side + "TwistAdded") is not None]
+            if not sel:
+                parts.append(f"{label}: -")
+                continue
+            mean = lambda k: sum(number(r, side + k) for r in sel) / len(sel)
+            parts.append(f"{label}: hand {mean('TwistHand'):.0f} added {mean('TwistAdded'):.0f} wrist {mean('TwistWrist'):.0f}")
+        sweep = [r for r in rows if float(r["t"]) >= 18.0 and number(r, side + "TwistAdded") is not None]
+        added = max([abs(number(r, side + "TwistAdded")) for r in sweep] or [0.0])
+        wrist = max([abs(number(r, side + "TwistWrist")) for r in sweep] or [0.0])
+        parts.append(f"sweep: added up to {added:.0f}, wrist up to {wrist:.0f}")
+        print(f"  {name}: " + "; ".join(parts))
+
+
+def audit(path, every, hold_summary=False):
     with open(path, newline="") as f:
         rows = list(csv.DictReader(f))
     print(f"{path}: {len(rows)} rows")
     if not rows or "rTwistAdded" not in rows[0]:
         print("  no twist columns (a trace from before the forearm's twist)")
+        return
+    if hold_summary:
+        holds(path, rows)
         return
     for side, name in (("l", "left"), ("r", "right")):
         measured = [r for r in rows if number(r, side + "TwistAdded") is not None]
@@ -86,10 +114,15 @@ def audit(path, every):
 
 def main():
     every = 1.0
+    hold_summary = False
     paths = []
     args = sys.argv[1:]
     i = 0
     while i < len(args):
+        if args[i] == "--holds":
+            hold_summary = True
+            i += 1
+            continue
         if args[i] == "--every":
             every = float(args[i + 1])
             i += 2
@@ -100,7 +133,7 @@ def main():
         print(__doc__)
         return 2
     for path in paths:
-        audit(path, every)
+        audit(path, every, hold_summary)
     return 0
 
 
