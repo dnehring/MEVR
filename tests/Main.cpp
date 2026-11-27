@@ -12416,6 +12416,7 @@ int RunOmniRailMotionTests();
 int RunPerformanceModesTests();
 int RunQuestPacingTests();
 int RunVrCoverTests();
+int RunScriptedCoverTests();
 int RunSquadPhrasingTests();
 int RunVoiceTests();
 int RunCockpitPanelTests();
@@ -12677,6 +12678,7 @@ int main() {
     gFailures += RunPerformanceModesTests();
     gFailures += RunQuestPacingTests();
     gFailures += RunVrCoverTests();
+    gFailures += RunScriptedCoverTests();
     gFailures += RunSquadPhrasingTests();
     gFailures += RunVoiceTests();
     gFailures += RunCockpitPanelTests();

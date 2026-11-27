@@ -98,6 +98,7 @@
     "engine/Engine",
     "engine/ExitHooks",
     "engine/HairPose",
+    "engine/KismetCoverCheck",
     "engine/Legacy",
     "engine/NameLookup",
     "engine/NativesDump",
@@ -191,6 +192,7 @@
     "game/ScopeCapture",
     "game/ScopeParts",
     "game/ScreenReticle",
+    "game/ScriptedCover",
     "game/SequelConversationWorld",
     "game/Sights",
     "game/SkeletonProbe",
@@ -399,6 +401,7 @@
     "engine/Engine",
     "engine/ExitHooks",
     "engine/HairPose",
+    "engine/KismetCoverCheck",
     "engine/Legacy",
     "engine/NameLookup",
     "engine/NativesDump",
@@ -492,6 +495,7 @@
     "game/ScopeCapture",
     "game/ScopeParts",
     "game/ScreenReticle",
+    "game/ScriptedCover",
     "game/SequelConversationWorld",
     "game/Sights",
     "game/SkeletonProbe",
@@ -701,6 +705,7 @@
     "engine/Engine",
     "engine/ExitHooks",
     "engine/HairPose",
+    "engine/KismetCoverCheck",
     "engine/Legacy",
     "engine/NameLookup",
     "engine/NativesDump",
@@ -795,6 +800,7 @@
     "game/ScopeCapture",
     "game/ScopeParts",
     "game/ScreenReticle",
+    "game/ScriptedCover",
     "game/SequelConversationWorld",
     "game/Sights",
     "game/SkeletonProbe",
@@ -1144,6 +1150,29 @@
     }
    },
    "namespace": "engine::hair_pose"
+  },
+  "engine/KismetCoverCheck": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    }
+   },
+   "namespace": "engine::kismet_cover_check"
   },
   "engine/Le2ControlHost": {
    "games": {
@@ -3375,6 +3404,29 @@
     }
    },
    "namespace": "game::screen_reticle"
+  },
+  "game/ScriptedCover": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::scripted_cover"
   },
   "game/SequelConversationWorld": {
    "games": {
