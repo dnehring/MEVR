@@ -43,15 +43,28 @@ Copy it into the session folder or the scratchpad before anything relaunches the
    return addresses: "probably on the stack", not a backtrace; a default dump has no heap, so no names).
 7. The judge over the logs: `python tools/session-judge.py --mod <log> --halcyon <Halcyon log> --crash-dir
    %LOCALAPPDATA%\MEVR` (the known bad signs, with times).
+8. A sequel run's earlier launches: the game truncates its logs at every start, so `tools/le2-halcyon-run` keeps each
+   launch's mod log, renderer log and crash reports in `<session>\logs\launch-<request, UTC yyyyMMdd-HHmmss>\` (named
+   `<folder>-<file>`: `Logs-LE2MEVR.log`, `MEVR-LE2MEVR.log`, `MELE2VR-MELE2VR_Log.txt`, `MEVR-crash-breadcrumbs.txt`; the last
+   launch's also in `<session>\logs\` as before). Read the launch the crash belongs to, not the next one's.
 
 ## 3. Reading the breadcrumbs (research/36 "Reading it")
 
 - **The exception line**: code, module+offset, AV target, faulting thread and the game thread. Same thread as the game
   thread or not is the first fork. In the exe: `tools/ghidra/decompile.ps1 exe+0x...` (one Ghidra process at a time).
-- **The native stack** (unwound from the fault). Frames in `LE<n>MEVR.asi` / `LE<n>MEVR_mod.dll` are ours: resolve them
+- **The native stack** (unwound from the fault). Frames in `LE<n>MEVR.asi` / `LE<n>MEVR_mod*.dll` are ours: resolve them
   against **the exact binary and PDB that crashed**, never whatever is installed now (a deploy overwrites them):
   `python tools/resolve-native-symbols.py <copy of the ASI or mod DLL> <rva> [<rva> ...]` (llvm-symbolizer from the VS
   Build Tools, or `--symbolizer`). Release PDBs are in `dist\MEVR-<version>-symbols`.
+- **A hot-reloaded mod's frames** (development builds; since lane BETA4, 2026-11-27): the module column reads
+  `LE<n>MEVR_mod.<launch YYYYMMDD-HHMMSS>.g<N>.dll+0x...`, and that generation is kept in its own folder,
+  `%LOCALAPPDATA%\MEVR\shadow\LE<n>MEVR_mod.<launch>.g<N>\`, with its image, its PDB under the name the image records
+  (`LE<n>MEVR_mod.pdb`) and `generation.txt` (source, launch, process, the PDB's GUID and age, `key`). Resolve with
+  `python tools/resolve-native-symbols.py %LOCALAPPDATA%\MEVR\shadow\<module without .dll>\<module> <rva>` (llvm-symbolizer
+  takes the PDB beside the image). The host keeps the newest 3 generations per game and every one a crash report
+  (`crash-breadcrumbs`, `crash-firstchance`, `crash-exit`, each with its `.prev`) names; copy the folder into the session
+  before more reloads or launches if you need it later. The mod log says `hot reload: generation N kept in <folder> with its
+  PDB ...` (or why not). A module named `LE<n>MEVR_mod.<N>.dll` is an older host's: its PDB was never kept.
 - **The script frames**: innermost first, function, object, bytecode offset (decompile the function in Legendary
   Explorer for the statement). LE1 names everything; LE2 and LE3 print pointers only.
 - **ProcessEvent ring**: the last entries, especially one still IN ENGINE on the faulting thread; an entry on another

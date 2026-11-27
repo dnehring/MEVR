@@ -70,3 +70,7 @@ level's actor array is non-empty (a check before `Actor.Spawn`, journalled), whi
 **Lesson (tooling, not fixed here):** a crash in a hot-reloaded mod can only be resolved while that generation's PDB exists;
 `plugin/ModLoader` copies the DLL but not its PDB. Copying the PDB beside the shadow copy, and keeping both when the session's
 crash breadcrumbs name them, would make the next one resolvable (a host change on every game, ME1 included: for the owner).
+**Done (lane BETA4, 2026-11-27, development hosts only):** each hot-reload generation in its own folder
+`%LOCALAPPDATA%\MEVR\shadow\<GAME>MEVR_mod.<launch>.g<N>\` with its PDB and `generation.txt`, the newest 3 per game and
+every one a crash report names kept (`plugin/ModLoader`, `core/ShadowGenerations.hpp`); `tools/le2-halcyon-run` keeps each
+launch's logs and crash reports in `<session>\logs\launch-<request>\`; the skill `crash-triage` says how to resolve them.

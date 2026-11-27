@@ -812,6 +812,35 @@ function Test-RunFreshMarker([string]$Path, [string]$Before, [DateTime]$Started,
     $fresh = if ($Before -and $text.StartsWith($Before, [StringComparison]::Ordinal)) { $text.Substring($Before.Length) } else { $text }
     return $fresh.Contains($Marker)
 }
+function Get-RunCrashFiles {
+    # The crash reports (research/36): the unhandled one, the first-chance one and the quit-time one, each with its .prev.
+    $mevr = Join-Path $env:LOCALAPPDATA 'MEVR'
+    foreach ($name in 'crash-breadcrumbs', 'crash-firstchance', 'crash-exit') {
+        Join-Path $mevr "$name.txt"; Join-Path $mevr "$name.prev.txt"
+    }
+}
+function Save-RunLaunchLogs($Open, [string[]]$Paths) {
+    # Each launch's logs (lane BETA4; docs/le2-skycar-research.md "Two crashes of 2026-11-26": the game truncates its logs at
+    # every start, so a stretch kept only its last launch's): every file of $Paths written since the stretch's last launch
+    # request is copied to <session>\logs\launch-<that request, UTC yyyyMMdd-HHmmss>\<its folder>-<its name>. launch.ps1 calls
+    # it before each start (the launch before it), restore.ps1 at the end (the last launch). Returns the copies.
+    if (-not $Open.PSObject.Properties['launchRequestedUtc'] -or -not $Open.launchRequestedUtc) { return @() }
+    $when = $Open.launchRequestedUtc
+    $since = if ($when -is [DateTime]) { $when.ToUniversalTime() } else {
+        [DateTime]::Parse([string]$when, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime() }
+    $folder = Resolve-RunChild $Open.session ('logs\launch-' + $since.ToString('yyyyMMdd-HHmmss', [Globalization.CultureInfo]::InvariantCulture))
+    $kept = @()
+    foreach ($path in $Paths) {
+        if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        $item = Get-Item -LiteralPath $path
+        if ($item.LastWriteTimeUtc -lt $since) { continue }
+        if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Force -Path $folder | Out-Null }
+        $copy = Join-Path $folder ($item.Directory.Name + '-' + $item.Name)
+        Copy-Item -LiteralPath $path -Destination $copy -Force
+        $kept += $copy
+    }
+    $kept
+}
 function Get-RunModLogs([string]$Bin, [string]$Game) {
     # The mod's log: the game's Logs folder, or its %LOCALAPPDATA% fallback when that isn't writable.
     @((Join-Path $Bin "Logs\${Game}MEVR.log"), (Join-Path $env:LOCALAPPDATA "MEVR\${Game}MEVR.log"))

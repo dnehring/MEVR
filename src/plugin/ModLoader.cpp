@@ -109,6 +109,12 @@
 #endif
 
 #include "core/vr/GalaxyHologram.hpp"
+#if !defined(MEVR_MONOLITHIC)
+#include "core/ShadowGenerations.hpp"  // the hot reload's kept generations (development builds only)
+#include <iterator>
+#include <optional>
+#include <vector>
+#endif
 
 #include <Windows.h>
 
@@ -796,7 +802,7 @@ constexpr double kPollSeconds = 0.5;
 
 struct LoadedMod {
     HMODULE module = nullptr;
-    fs::path shadowPath;
+    fs::path shadowPath;  // the generation's image, in its own folder (core/ShadowGenerations.hpp)
     MevrModTickFn tick = nullptr;
     MevrModShutdownFn shutdown = nullptr;
     MevrModPrepareUnloadFn prepareUnload = nullptr; // optional: old generations have no preflight
@@ -811,6 +817,14 @@ bool gHavePending = false;
 double gPollTimer = 0.0;
 unsigned gGeneration = 0;
 bool gUnloadDeferred = false;
+std::string gLaunchStamp = "00000000-000000";  // the host's start, local time: each generation's folder name
+// A generation's PDB the first copy couldn't take (the linker's PDB still held): asked again each poll for 30 s.
+struct PendingPdb {
+    fs::path from;
+    fs::path to;
+    double secondsLeft = 0.0;
+};
+std::optional<PendingPdb> gPendingPdb;
 
 fs::path HostDirectory() {
     HMODULE self = nullptr;
@@ -859,6 +873,98 @@ void Pin(HMODULE module) {
     }
 }
 
+// The crash reports' text (their module column names a generation's image): what the shadow cleanup keeps.
+std::string CrashReportsText() {
+    std::string text;
+    for (wchar_t const* name : {L"crash-breadcrumbs.txt", L"crash-breadcrumbs.prev.txt", L"crash-firstchance.txt",
+             L"crash-firstchance.prev.txt", L"crash-exit.txt", L"crash-exit.prev.txt"}) {
+        std::ifstream in(gShadowDir.parent_path() / name, std::ios::binary);
+        if (in) {
+            text.append(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            text.push_back('\n');
+        }
+    }
+    return text;
+}
+
+// Keeps the newest generations of this game and every one a crash report names; an older host's flat shadow copies
+// (`<GAME>MEVR_mod.<N>.dll`, any game) go. Folders still mapped (a pinned generation, another running game's) fail to go
+// and are skipped.
+void PruneShadowDirectory() {
+    std::error_code ec;
+    fs::create_directories(gShadowDir, ec);
+    std::vector<std::string> folders;
+    for (auto const& entry : fs::directory_iterator(gShadowDir, ec)) {
+        std::error_code entryEc;
+        if (entry.is_directory(entryEc)) {
+            folders.push_back(entry.path().filename().string());
+        } else {
+            fs::remove(entry.path(), entryEc);  // leftovers of the flat layout; locked ones are skipped
+        }
+    }
+    std::string const crashText = CrashReportsText();
+    unsigned removed = 0;
+    for (std::string const& name : shadow::ToRemove(folders, MEVR_GAME_NAME_A, crashText)) {
+        std::error_code removeEc;
+        if (fs::remove_all(gShadowDir / name, removeEc) != static_cast<std::uintmax_t>(-1) && !removeEc) {
+            ++removed;
+        }
+    }
+    if (removed > 0) {
+        log::Info("hot reload: {} older mod generation(s) removed from {} (kept: the newest {} and any a crash report names)",
+            removed, ini::Utf8(gShadowDir), shadow::kKeepGenerations);
+    }
+}
+
+// The generation's PDB beside its image, under the name the image's CodeView record gives, and generation.txt.
+void KeepSymbols(fs::path const& folder, fs::path const& image) {
+    std::vector<std::uint8_t> bytes;
+    {
+        std::ifstream in(image, std::ios::binary);
+        bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    std::optional<shadow::CodeView> const cv = shadow::ReadCodeView(bytes);
+    std::string note;
+    std::string const pdbName = cv ? shadow::FileNameOf(cv->pdb) : std::string();
+    if (pdbName.empty()) {
+        note = "the image names no PDB";
+    } else {
+        fs::path const from = gSourcePath.parent_path() / fs::path(std::u8string(pdbName.begin(), pdbName.end()));
+        fs::path const to = folder / from.filename();
+        if (CopyFileW(from.c_str(), to.c_str(), FALSE)) {
+            note = std::format("with its PDB {} ({})", pdbName, shadow::StoreKey(*cv));
+        } else {
+            DWORD const error = GetLastError();
+            note = std::format("its PDB {} ({}) not copied yet (error {}): asked again for 30 s", pdbName,
+                shadow::StoreKey(*cv), error);
+            gPendingPdb = PendingPdb{from, to, 30.0};
+        }
+    }
+    std::ofstream info(folder / L"generation.txt", std::ios::binary);
+    info << "generation " << gGeneration << "\nlaunch " << gLaunchStamp << "\nprocess " << GetCurrentProcessId()
+         << "\nsource " << ini::Utf8(gSourcePath) << "\nimage " << ini::Utf8(image.filename()) << "\npdb "
+         << (pdbName.empty() ? std::string("(none)") : pdbName) << "\nkey " << (cv ? shadow::StoreKey(*cv) : std::string("(none)"))
+         << "\n";
+    log::Info("hot reload: generation {} kept in {} {}", gGeneration, ini::Utf8(folder), note);
+}
+
+void RetryPendingPdb(double seconds) {
+    if (!gPendingPdb) {
+        return;
+    }
+    if (CopyFileW(gPendingPdb->from.c_str(), gPendingPdb->to.c_str(), FALSE)) {
+        log::Info("hot reload: the PDB {} kept beside its generation", ini::Utf8(gPendingPdb->to));
+        gPendingPdb.reset();
+        return;
+    }
+    gPendingPdb->secondsLeft -= seconds;
+    if (gPendingPdb->secondsLeft <= 0.0) {
+        log::Warn("hot reload: the PDB {} was never copied (error {}): this generation's frames won't resolve",
+            ini::Utf8(gPendingPdb->from), GetLastError());
+        gPendingPdb.reset();
+    }
+}
+
 bool Unload() {
     if (gMod.module == nullptr) {
         return true;
@@ -890,9 +996,8 @@ bool Unload() {
                    "restart the game when convenient", gGeneration, gKeepReason);
         // The shadow copy is locked while mapped; the next session's cleanup removes it.
     } else {
+        // The generation's folder stays for crash triage (its image and PDB); PruneShadowDirectory bounds them.
         FreeLibrary(gMod.module);
-        std::error_code ec;
-        fs::remove(gMod.shadowPath, ec);
     }
     gKeepReason.clear();
     gMod = {};
@@ -901,17 +1006,23 @@ bool Unload() {
 
 enum class LoadResult { Loaded, CopyFailed, Failed };
 
-// Copies the DLL so the original stays writable for the next build, then loads the copy.
+// Copies the DLL so the original stays writable for the next build, then loads the copy. Each generation in a folder
+// of its own with its PDB (core/ShadowGenerations.hpp), kept after it unloads.
 LoadResult Load() {
-    fs::path const shadow = gShadowDir /
-        std::format(L"{}MEVR_mod.{}.dll", MEVR_GAME_NAME_W, ++gGeneration);
+    std::string const name = shadow::GenerationName(MEVR_GAME_NAME_A, gLaunchStamp, ++gGeneration);
+    fs::path const folder = gShadowDir / name;
+    fs::path const shadow = folder / (name + ".dll");
+    std::error_code ec;
+    fs::create_directories(folder, ec);
     if (!CopyFileW(gSourcePath.c_str(), shadow.c_str(), FALSE)) {
+        fs::remove_all(folder, ec);
         return LoadResult::CopyFailed;  // usually the linker still writing; retry next poll
     }
 
     HMODULE const module = LoadLibraryW(shadow.c_str());
     if (module == nullptr) {
         log::Error("LoadLibrary failed for {} (error {})", ini::Utf8(shadow), GetLastError());
+        fs::remove_all(folder, ec);
         return LoadResult::Failed;
     }
     auto const startup = reinterpret_cast<MevrModStartupFn>(GetProcAddress(module, "MevrModStartup"));
@@ -932,15 +1043,9 @@ LoadResult Load() {
     gMod = {module, shadow, tick, shutdown, prepareUnload};
     present::SetCallback(onPresent);
     log::Info("mod generation {} loaded from {}", gGeneration, ini::Utf8(gSourcePath));
+    KeepSymbols(folder, shadow);
+    PruneShadowDirectory();
     return LoadResult::Loaded;
-}
-
-void CleanShadowDirectory() {
-    std::error_code ec;
-    fs::create_directories(gShadowDir, ec);
-    for (auto const& entry : fs::directory_iterator(gShadowDir, ec)) {
-        fs::remove(entry.path(), ec);  // leftovers from earlier sessions; locked ones are skipped
-    }
 }
 
 void CheckForNewBuild() {
@@ -974,7 +1079,11 @@ void Start(loader::spi::Interface* spi) {
     wchar_t localAppData[MAX_PATH]{};
     GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH);
     gShadowDir = fs::path(localAppData) / L"MEVR" / L"shadow";
-    CleanShadowDirectory();
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    gLaunchStamp = std::format("{:04}{:02}{:02}-{:02}{:02}{:02}", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute,
+        now.wSecond);
+    PruneShadowDirectory();
 
     log::Info("hot reload: watching {}", ini::Utf8(gSourcePath));
     FILETIME stamp{};
@@ -990,6 +1099,7 @@ void Start(loader::spi::Interface* spi) {
 void Tick(float deltaSeconds) {
     gPollTimer += deltaSeconds;
     if (gPollTimer >= kPollSeconds) {
+        RetryPendingPdb(gPollTimer);
         gPollTimer = 0.0;
         CheckForNewBuild();
     }

@@ -2,7 +2,9 @@
 // Every export of a class with its properties (research/69 "Who turns, and how"): `conversation-scan <CookedPCConsole>
 // <out.txt> --class-dump BioLookAtDefinition [--only <file text>]` prints each object of that class in the game's packages,
 // structs and arrays spelled out, identical objects counted once. Used to read the look-at chains (which bones turn toward a
-// look-at target, how far each, in what order) without the game.
+// look-at target, how far each, in what order) without the game. `--with-defaults` keeps the class's default objects too
+// (`Default__BioPawn`: the class defaults a component template's archetype chain ends in; research/23 section 10.8 reads the
+// player pawn's collision flags this way).
 // Reads only. Its output is game data: keep it out of the repository.
 using System;
 using System.Collections.Concurrent;
@@ -38,7 +40,7 @@ internal static class ClassDump
         }
     }
 
-    public static int Run(string cooked, string outPath, string className, string only)
+    public static int Run(string cooked, string outPath, string className, string only, bool withDefaults = false)
     {
         InspectionContext.Initialize();
         var seen = new ConcurrentDictionary<string, (string first, int count)>();
@@ -50,7 +52,7 @@ internal static class ClassDump
             try
             {
                 using IMEPackage pcc = InspectionContext.Open(file);
-                foreach (ExportEntry export in pcc.Exports.Where(e => e.ClassName.Equals(className, StringComparison.OrdinalIgnoreCase) && !e.IsDefaultObject))
+                foreach (ExportEntry export in pcc.Exports.Where(e => e.ClassName.Equals(className, StringComparison.OrdinalIgnoreCase) && (withDefaults || !e.IsDefaultObject)))
                 {
                     string body = string.Join("\n  ", export.GetProperties().Where(x => x is not NoneProperty).Select(x => x.Name.Instanced + " = " + Text(pcc, x)));
                     string key = export.ObjectName.Instanced + "\n  " + body;

@@ -174,6 +174,24 @@ At most two lanes at a time, one game run at a time (`tools/le2-halcyon-run/run-
   own mouse isn't moved by GuiKey: the sticks are the working fallback; the fingertip needs the pointer turned into stick input.
 - **Not done:** Freedom's Progress (the follower check, Veetor, a pre-Veetor fixture), the hitbox confirmation, Save 4's debt.
 
+# What lane BETA4 closed (2026-11-27, no game run)
+
+- **The hitbox question (T31; the owner's "use my eyes position"):** which shape the shots test, answered offline on all three
+  games (research/23 section 10.8): a bullet passes the pawn's cylinder (`BlockZeroExtent = false`) and tests the mesh's physics
+  bodies at the posed bones, so the hitbox already is the drawn body; the sequels' enemies aim at the drawn chest. The hit-rate A/B
+  that confirms it per game is 10.8.5; the owner's question is now whether anything beyond bullets should follow (10.8.4).
+- **B2's census (lane BETA4, 2026-11-27, offline; research/81 section 9):** by the levels' navigation graph (`--nav-graph`),
+  ME3's prologue, Mars and Menae have 18 places only a vault (6) or a climb-up (12) crosses, the first in the prologue's
+  climb-up tutorial; ladders (7), gap jumps (6) and drops (7) already have a route, the Citadel has nothing. ME3's double A is
+  opt-in and never asks for a climb-up. Recommended, for the owner's yes: on by default as ME2's once a lane adds the climb, the
+  step and the cue on ME3 (research/81 section 9.5), then B3's run-through of the 18 places.
+- **T17, the Performance modes on ME2 and ME3:** ME1's three modes over the levers the sequels have (size, FSR, grass, ambient
+  occlusion; no cull, no dynamic shadows), Balanced each sequel's shipped defaults (research/60 "The sequels' modes"); what each
+  saves there is for L6 to measure.
+- **B9's lesson (T53):** a hot-reload generation keeps its PDB and the sequel runner each launch's logs, so the next crash in a
+  development run resolves (docs/le2-skycar-research.md "Two crashes of 2026-11-26"; the skill `crash-triage`).
+
+
 # Citations
 
 - [docs/trilogy-plan.md](../../trilogy-plan.md) (T01-T61), [docs/trilogy-parity-ledger.md](../../trilogy-parity-ledger.md).

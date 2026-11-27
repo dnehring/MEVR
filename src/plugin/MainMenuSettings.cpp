@@ -567,9 +567,11 @@ void Settings::Read(menu::Values& v) {
 #else
     // The sequels: the render size follows the headset as ME1's (the renderer's RenderW/RenderH, renderer::RenderTarget, at
     // the game's own shape; the owner, 2026-11-18) and ME1's upscale runs on them (research/27 section 9), so those two rows
-    // work; the Performance modes and the other rows of the group (ME1's render levers, SteamVR's smoothing request,
-    // Halcyon LE1's cutscene cap) stay greyed. The HUD panel's values are ME1's defaults (renderer::Hud()).
+    // work, and the Performance modes over the levers the sequels have (research/60 "The sequels' modes": the size, FSR, the grass and
+    // ambient occlusion; no cull, no dynamic shadows: vr::perf_modes::kSequelLevers). The other rows of the group (SteamVR's
+    // smoothing request, Halcyon LE1's cutscene cap) stay greyed. The HUD panel's values are ME1's defaults (renderer::Hud()).
     {
+        namespace pm = vr::perf_modes;
         renderer::RenderTarget const target = renderer::GetRenderTarget();
         rt::Shape const shape{target.multiple, target.minAspect};
         v.texts["quality"] = rt::ResolutionChoice(shape, target.width, target.height, target.recommendedWidth,
@@ -582,6 +584,16 @@ void Settings::Read(menu::Values& v) {
                                               : std::string("applies after a restart");
         flag("headset_known", target.recommendedWidth > 0 && target.recommendedHeight > 0);
         v.texts["headset_text"] = rt::HeadsetSizesText(shape, target.recommendedWidth, target.recommendedHeight);
+        pm::Levers const levers = pm::Current(
+            [&](std::string_view section, std::string_view key) { return ini.Get(std::string(section).c_str(), std::string(key).c_str()); },
+            v.texts["quality"]);
+        v.texts["perf_mode"] = pm::ModeFor(levers, pm::kSequelLevers);
+        v.texts["perf_desc"] = pm::Description(levers, pm::kSequelLevers);
+        v.texts["perf_note"] = pm::RestartNote(pendingSize);
+        v.numbers["grass"] = std::clamp(pm::FoliagePercent(levers.foliage), 25.0f, 100.0f);
+        flag("ambient_occl", levers.ambientOcclusion);
+        v.numbers["fsr_sharpness"] = std::clamp(std::round(ini.Num("Upscale", "sharpness", 0.5f) * 100.0f), 0.0f, 100.0f);
+        flag("fsr_denoise", ini.Num("Upscale", "denoise", 0.0f) != 0.0f);
     }
     v.texts["upscale"] = ms::UpscaleChoice(ini.Text("Upscale", "method", "fsr"));
     renderer::HudSettings const hud = renderer::Hud();
@@ -1174,14 +1186,18 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         Put("Upscale", "sharpness", fixed(v.Number("fsr_sharpness") / 100.0f, 2), final);
     } else if (key == "fsr_denoise") {
         Put("Upscale", "denoise", onOff("fsr_denoise"), true);  // plugin/Upscale re-reads it within a second
+#if defined(MEVR_MENU_LE1)
     } else if (key == "cull_px") {
         Put("Performance", "minScreenRadiusPx", v.Text("cull_px"), true);  // plugin/RenderLevers re-reads it within a second
         ClearCullTenths();
+#endif
     } else if (key == "grass") {
         // game/SystemSettings applies the section by `scale set` within a second of the file's change.
         Put("SystemSettings", "FoliageDrawRadiusMultiplier", fixed(vr::perf_modes::FoliageFromPercent(v.Number("grass")), 2), final);
+#if defined(MEVR_MENU_LE1)
     } else if (key == "dyn_shadows") {
         Put("SystemSettings", "DynamicShadows", v.Flag("dyn_shadows") ? "True" : "False", true);
+#endif
     } else if (key == "ambient_occl") {
         Put("SystemSettings", "AmbientOcclusion", v.Flag("ambient_occl") ? "True" : "False", true);
     } else if (key == "sight_assist") {
@@ -1221,6 +1237,19 @@ void Settings::Write(std::string const& key, menu::Values const& v, bool final) 
         HalcyonChanged(false);  // saved 2 s after the last change, and when the menu closes
     } else if (key == "quality") {
         SetResolution(v.Text("quality"));
+    } else if (key == "perf_mode") {
+        // A mode's bundle over the sequels' levers (research/60 "The sequels' modes"): the live ones key by key (never the cull or the
+        // dynamic shadows: vr::perf_modes::kSequelLevers), then its render size as the row above sets one.
+        namespace pm = vr::perf_modes;
+        if (pm::Mode const* mode = pm::Find(v.Text("perf_mode"))) {
+            for (pm::Edit const& edit : pm::Edits(mode->levers, pm::kSequelLevers)) {
+                Put(edit.section.c_str(), edit.key.c_str(), edit.value, true);
+            }
+            bool const sized = SetResolution(mode->levers.resolution);
+            std::string const against = pm::Differences(mode->levers, pm::Find(pm::kDefault)->levers, pm::kSequelLevers);
+            log::Info("main menu: performance mode {}{}{}", mode->key, against.empty() ? std::string() : ": " + against + " (against Balanced)",
+                sized ? "" : "; the render resolution waits until the headset's size is known");
+        }
     } else {
         log::Warn("main menu: no Mass Effect 2 setting behind '{}' yet (its row is greyed out)", key);
     }

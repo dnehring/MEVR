@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Offline tests for Display's Performance row (core/vr/PerformanceModes, research/60): the modes' bundles, which mode the
-// files read as, the Custom line, and the edits a mode writes.
+// files read as, the Custom line, and the edits a mode writes; on ME1 and, over their own levers, on ME2 and ME3
+// ("The sequels' modes").
 
 #include "core/vr/MenuSettings.hpp"
 #include "core/vr/PerformanceModes.hpp"
+#include "core/vr/RenderTarget.hpp"
 
 #include <cstdio>
 #include <map>
@@ -152,6 +154,75 @@ void TestCustom() {
     CHECK(pm::Description(tie) == "Your own mix: Balanced with small objects culled under 16 px, grass at 75%");
 }
 
+// ME2 and ME3 (research/60 "The sequels' modes"): the same modes over the levers they have, Balanced their shipped defaults.
+void TestSequels() {
+    namespace rt = mevr::vr::render_target;
+    pm::LeverSet const sequel = pm::kSequelLevers;
+    CHECK(!sequel.cull && !sequel.dynamicShadows && pm::kMe1Levers.cull && pm::kMe1Levers.dynamicShadows);
+    struct Game {
+        char const* name;
+        rt::Shape shape;     // plugin/RendererLe2.cpp, RendererLe3.cpp
+        rt::Size standIn;    // the renderer's shipped size before the first VR start
+    };
+    Game const games[] = {{"LE2", {8, 16.0f / 9.0f}, {4096, 2304}}, {"LE3", {8, 0.0f}, {3072, 2216}}};
+    struct Eye {
+        int w, h;
+    };
+    Eye const eyes[] = {{2824, 2880}, {2064, 2208}, {1832, 1920}};  // PS VR2, Quest 3, Quest 2
+    for (Game const& g : games) {
+        for (Eye const& e : eyes) {
+            // A fresh install: the first VR start's 0.85 of the eye at the game's shape, no key of ours: Balanced.
+            rt::Size const first = rt::FirstStartSize(g.shape, false, g.standIn, e.w, e.h);
+            CHECK(first.width > 0 && first.height > 0);
+            std::string const chip = rt::ResolutionChoice(g.shape, first.width, first.height, e.w, e.h);
+            CHECK(chip == "headset85");
+            CHECK(pm::ModeFor(pm::Current(File{}.Getter(), chip), sequel) == "balanced");
+            // Before it, the stand-in is no chip's size: Custom, as on ME1 before its first start.
+            CHECK(pm::ModeFor(pm::Current(File{}.Getter(), rt::ResolutionChoice(g.shape, g.standIn.width, g.standIn.height,
+                                                                     e.w, e.h)), sequel) == "custom");
+            for (pm::Mode const& mode : pm::Modes()) {
+                // Each mode's size exists at the game's shape and shows its own chip back.
+                rt::Size const size = rt::HeadsetSize(g.shape, mode.levers.resolution, e.w, e.h);
+                CHECK(size.width > 0 && rt::ResolutionChoice(g.shape, size.width, size.height, e.w, e.h) == mode.levers.resolution);
+                // What a mode writes reads back as that mode, and never a lever the sequels lack.
+                File f;
+                for (pm::Edit const& edit : pm::Edits(mode.levers, sequel)) {
+                    f.values[{edit.section, edit.key}] = edit.value;
+                    CHECK(edit.key != "minScreenRadiusPx" && edit.key != "DynamicShadows" && edit.key != "MotionBlur");
+                }
+                CHECK(pm::ModeFor(pm::Current(f.Getter(), mode.levers.resolution), sequel) == mode.key);
+            }
+        }
+    }
+    for (pm::Mode const& mode : pm::Modes()) {
+        CHECK(pm::ModeFor(mode.levers, sequel) == mode.key);
+        CHECK(pm::Description(mode.levers, sequel) == mode.descriptionNoCull);
+        CHECK(std::string_view(mode.descriptionNoCull).find("cull") == std::string_view::npos &&
+              std::string_view(mode.descriptionNoCull).find("small") == std::string_view::npos);
+        for (pm::Mode const& other : pm::Modes()) {
+            CHECK(&other == &mode || !pm::Same(other.levers, mode.levers, sequel));
+        }
+    }
+    CHECK(pm::Edits(pm::Levers{}, sequel).size() == 3);
+    // A cull or a shadows value in the file (ME1's key, a hand edit) is no sequel's lever: still Balanced, never named.
+    File f;
+    f.values[{"Performance", "minScreenRadiusPx"}] = "0";
+    f.values[{"SystemSettings", "DynamicShadows"}] = "True";
+    pm::Levers const l = pm::Current(f.Getter(), "headset85");
+    CHECK(pm::ModeFor(l, sequel) == "balanced" && pm::ModeFor(l) == "custom");
+    pm::Levers mix = l;
+    mix.foliage = 0.75f;
+    CHECK(pm::ModeFor(mix, sequel) == "custom");
+    CHECK(pm::Description(mix, sequel) == "Your own mix: Balanced with grass at 75%");
+    mix.ambientOcclusion = false;
+    CHECK(pm::Differences(mix, pm::Find("balanced")->levers, sequel) == "grass at 75%, ambient occlusion off");
+    // The nearest mode counts only the sequels' levers: Performance's grass and occlusion at Balanced's size.
+    pm::Levers closeToPerformance = pm::Find("performance")->levers;
+    closeToPerformance.resolution = "headset85";
+    closeToPerformance.minScreenRadiusPx = 8;
+    CHECK(std::string_view(pm::Nearest(closeToPerformance, sequel).key) == "performance");
+}
+
 void TestRows() {
     CHECK(pm::CullChoice(0) == "0" && pm::CullChoice(8) == "8" && pm::CullChoice(9) == "8" && pm::CullChoice(13) == "16");
     CHECK(pm::CullChoice(-5) == "0" && pm::CullChoice(100) == "32" && pm::CullChoice(20) == "16");
@@ -169,6 +240,7 @@ int RunPerformanceModesTests() {
     TestCurrent();
     TestEdits();
     TestCustom();
+    TestSequels();
     TestRows();
     return gFailures;
 }

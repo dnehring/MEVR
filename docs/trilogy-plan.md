@@ -459,7 +459,7 @@ These unblock the most: almost every other entry gets smaller once they land.
   them; the unifying step has nobody yet.
 
 #### T17 Performance modes and the first start's eye size [R35]
-- **State:** LE1 done · LE2 eye size done, modes build · LE3 eye size done, modes build
+- **State:** LE1 done · LE2 eye size done, modes build (unmeasured) · LE3 eye size done, modes build (unmeasured)
 - **Lives in:** `core/vr/PerformanceModes`, `plugin/MainMenuSettings`, `main_menu::FirstStartEyeSize`; the sequels' target rule
   `core/vr/RenderTarget`, their renderers' `renderer::GetRenderTarget`/`SetRenderTarget`.
 - **Done (lane AU4, 2026-11-18):** the render size follows the headset as ME1's (the owner's "Follows headset like me1"): at the
@@ -471,8 +471,14 @@ These unblock the most: almost every other entry gets smaller once they land.
   (3264x2448) every screen checked was whole (HUD, our menu, the pause menu, room screens, a conversation on the 3D screen,
   the galaxy map) except the game's power wheel at the hand (the cut-out took the frame's top band), for about 5% less GPU
   (0.4 ms) and 0.3 ms of render thread. research/le3-flares-and-window.md section 6.1.
-- **Left, ME2 and ME3:** the Performance modes stay greyed (rule 15) until the levers they bundle exist there; the PS VR2's
-  size in a headset.
+- **Done (lane BETA4, 2026-11-27; research/60 "The sequels' modes"):** Display's Performance row on ME2 and ME3, ME1's three
+  modes over the levers the sequels have (`vr::perf_modes::kSequelLevers`: the render size, FSR, the grass, ambient occlusion;
+  no small-object cull, which their RenderLevers lacks, and no dynamic shadows, off for good there). Balanced is each sequel's
+  shipped defaults exactly (the first start's 0.85 at the game's shape, FSR, grass 0.5, the game's own occlusion: `TestSequels`
+  at both shapes and three headsets); Advanced's Grass, Ambient occlusion and FSR rows work there, the cull and shadows rows stay
+  greyed. ME1's results unchanged (its tests, its preview pages).
+- **Left, ME2 and ME3:** what each mode saves there (unmeasured: the performance lane L6, perf-ab at the heavy spots); the PS
+  VR2's size and the modes' look in a headset.
 - **Waits for:** T03 (FSR), T08. **Who:** nobody yet.
 
 #### T18 The front end and the presentation hold [R22]
@@ -827,6 +833,13 @@ These unblock the most: almost every other entry gets smaller once they land.
   replays, unchanged but for the stick's fix. **Left:** ME3's covered hit and the Earth prologue's checks (no fixture: research/23
   10.4), the headset checks, and the owner's questions in research/23 10.7 (the hitbox options of 10.6, a crouched walk with the
   weapon away, the lean's depth limit).
+  **Lane BETA4 (2026-11-27, offline; research/23 section 10.8): which shape the shots test.** On all three games an enemy's
+  bullet is a zero-extent line check, which passes the pawn's cylinder (`BioPawn.CollisionCylinder.BlockZeroExtent = false`) and
+  stops only on the skeletal mesh's physics bodies, posed at the bones our bone writes set: the hitbox already is the drawn body (its
+  slide up to 0.75 m, the squat, the lean), and the sequels' enemies aim at the drawn chest (aim node 4 through `GetBoneMatrix`).
+  What stays at the pawn: swept boxes (ME1's grenades and line powers, sized projectiles and shotgun traces), area damage, the cover
+  cone, and ME1's aim point [verify]. Options revised in 10.8.4 (recommendation: build nothing for bullets); the in-game hit-rate
+  A/B that confirms it on each game is 10.8.5.
 - **Closes when:** `mevr cover hit` shows no damage covered and full damage exposed, and A never snaps, on each sequel.
   ME2 also: the shields' wait before recharging is two thirds behind cover (`mevr cover regen`), whole exposed (the faster
   recharge, granted 2026-11-16 and built by lane GR: research/23 section 7.5; ME1 and ME3 have no such rule).
@@ -849,6 +862,22 @@ These unblock the most: almost every other entry gets smaller once they land.
   cover snapping is refused and the sprint withdraws the storm intent (`game/Le3Traversal.cpp`), so `TryEarlyMantle` is
   unlikely to be reached. Beta blocker B2: a census of the main path's mantle and climb nodes, ME2's double A with the step
   to the slot on ME3, on after the owner's yes.
+- **Lane BETA4 (2026-11-27, offline; research/81 section 9):** the census B2 asked for, by rule from the levels' own
+  navigation (the scanner's new `--nav-graph <BioP_package>`, `tools/conversation-scan/NavGraph.cs`: the persistent level and
+  every package it streams, its floor regions, each traversal reach spec judged a `bridge` when it is the only link between two
+  parts of 20 plain nodes or more, `unpathed` where the level built no navigation round it). **ME3's first hours need the double
+  A:** the prologue, Mars and Menae have 18 places only a vault (6: Earth 1, Mars 5) or a climb-up (12: Earth 3, Menae 9)
+  crosses, the first at the prologue's climb-up tutorial (`BioD_ProEar_200`); besides 7 ladders (covered by the grip and the
+  dip), 6 gap jumps (ME3's own A, `TryStandingJump`, reaches the game: nothing to build) and 7 drops (the AI's jump-down nodes;
+  the player walks off). The Citadel's first visit has no AI navigation and nothing to cross. ME3's double A is opt-in and asks
+  only a ladder or a vault, never a climb (`Le3Traversal::Tick`), with no step to the slot and no vault or climb cue. The Kismet
+  checks: the cover tutorials' `SFXSeqAct_IsPawnInCover` (4) and `SFXSeqCond_IsInCover` (3 of the player's) are ScriptedCover's;
+  `SFXSeqAct_ForcePlayerIntoCover` (11) calls `AcquireCover` itself (refused for the VR player since lane BETA5, `game/ScriptedCover`; [verify on ME3]) and blocks
+  nothing; the Mars cafeteria's `SFXSeqEvt_PerformedMeleeOverCover` can't fire in VR, but the same glass breaks by shots (the
+  level's `Shoot_Glass_Hint`) before a required vault; no node waits for a roll, a sprint or a mantle. **Recommended (the owner's
+  yes wanted): the double A on by default on ME3 as on ME2, after a lane adds the climb choice, ME2's step (`StepWalk`) and cue
+  on ME3 and leaves ladders to the grip, and B3's run-through crosses the 18 places** (research/81 sections 9.5 and 9.6). An
+  "optional" verdict is no proof: ME2's Freedom's Progress barrier, required in the headset, is optional by the AI's graph.
 - **Lives in:** `core/vr/Traversal`, `game/Traversal` (settings, commands, dispatch), `game/Le2Traversal.cpp` (ME2's
   observer since 2026-11-16), `game/Le3Traversal.cpp`, `plugin/TraversalCue`.
 - **Left:** ~~ME2's block moves to `game/Le2Traversal.cpp`~~ done 2026-11-16 (GF2, ledger Forks 4 step 1); both observers
@@ -1456,8 +1485,13 @@ These unblock the most: almost every other entry gets smaller once they land.
   development runs ([docs/le2-skycar-research.md](le2-skycar-research.md) "Two crashes of 2026-11-26"): 20:22 the game's own
   load of locally rebuilt chase packages (the lip-sync experiment, since restored); 21:05 `UWorld::SpawnActor` writing into a
   level with no actor array, on a Spawn the mod called from its tick (the module unresolved: that hot-reload generation's PDB
-  was rebuilt over). **Left:** the run that names the caller (`mevr calltrace 600 spawn` on the same steps), and keeping a
-  hot-reload generation's PDB beside its copy (`plugin/ModLoader`, every host: the owner's call).
+  was rebuilt over). **Left:** the run that names the caller (`mevr calltrace 600 spawn` on the same steps).
+- **Done (lane BETA4, 2026-11-27; development hosts only, every game):** a hot-reload generation keeps its PDB:
+  `plugin/ModLoader` copies each into `%LOCALAPPDATA%\MEVR\shadow\<GAME>MEVR_mod.<launch>.g<N>\` (the image under the name a
+  crash report's module column shows, the PDB under the name the image's CodeView record gives, `generation.txt`), keeps the
+  newest 3 per game and every one a crash report names (`core/ShadowGenerations.hpp`, `tests/ModReloadTests.cpp`), and
+  `tools/le2-halcyon-run` keeps each launch's logs and crash reports in `<session>\logs\launch-<request>\`
+  (`Save-RunLaunchLogs`, test-session.ps1). The players' monolithic build has no hot reload: its code is unchanged.
 
 #### T54 Scene actions: the player performs Shepard's scripted hand action
 - **State:** LE1 n/a (no scene; adapter wired, never acts) · LE2 in progress (Kasumi's bar: taken, drunk, put down, the end at once;

@@ -3,6 +3,8 @@
 // BIOA_STA70_02captain_DSG:SarenCouncil` prints every object of the sequences whose path holds that text: its class, name,
 // comment, a few telling properties and where each output leads. So the steps between a line and a conversation's start (a
 // teleport, a fade, a matinee, a streaming state) can be read without the game.
+// ME2 and ME3 alike (`--game LE2|LE3`: their level and conversation sequences; research/81 section 9 read ME3's first hours' cover
+// and tutorial checks so).
 // Reads only. Its output is game data: keep it out of the repository.
 using System;
 using System.Collections.Generic;
@@ -27,7 +29,7 @@ internal static class SequenceDump
         using IMEPackage pcc = InspectionContext.Open(file);
         int count = 0;
         foreach (ExportEntry export in pcc.Exports.Where(e =>
-            (InspectionContext.IsLe2 ? Le2Inspection.SequencePath(e.InstancedFullPath, true) : e.InstancedFullPath.Contains("Main_Sequence"))
+            (InspectionContext.IsSequel ? Le2Inspection.SequencePath(e.InstancedFullPath, true) : e.InstancedFullPath.Contains("Main_Sequence"))
             && e.InstancedFullPath.Contains(text, StringComparison.OrdinalIgnoreCase)))
         {
             PropertyCollection props;
@@ -53,7 +55,7 @@ internal static class SequenceDump
                     case NameProperty n: facts.Add($"{name}={n.Value.Instanced}"); break;
                     case StrProperty s: facts.Add($"{name}=\"{s.Value}\""); break;
                     case IntProperty i: facts.Add($"{name}={i.Value}"); break;
-                    case StringRefProperty sr when InspectionContext.IsLe2: facts.Add($"{name}={sr.Value}"); break;
+                    case StringRefProperty sr when InspectionContext.IsSequel: facts.Add($"{name}={sr.Value}"); break;
                     case FloatProperty f: facts.Add($"{name}={f.Value}"); break;
                     case BoolProperty b: facts.Add($"{name}={b.Value}"); break;
                     case EnumProperty e: facts.Add($"{name}={e.Value.Instanced}"); break;
@@ -85,6 +87,6 @@ internal static class SequenceDump
             ++count;
         }
         Console.WriteLine($"{count} sequence objects -> {outPath}");
-        return InspectionContext.IsLe2 && count == 0 ? 1 : 0;
+        return InspectionContext.IsSequel && count == 0 ? 1 : 0;
     }
 }

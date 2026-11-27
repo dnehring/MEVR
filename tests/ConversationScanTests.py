@@ -18,6 +18,7 @@ def main():
     p.add_argument('--lex-dir')
     p.add_argument('--le2-cooked')
     p.add_argument('--le1-cooked')
+    p.add_argument('--le3-cooked')
     p.add_argument('--baseline-scanner')
     args = p.parse_args()
     checked = []
@@ -38,11 +39,14 @@ def main():
 
     result = run(['--self-test', '--game', 'LE2'])
     check('15 synthetic inspection checks passed' in result.stdout, 'synthetic property invariants')
-    for options in (['--game'], ['--game', 'LE3'], ['--game', 'LE1', '--game', 'LE2']):
+    for options in (['--game'], ['--game', 'LE4'], ['--game', 'LE1', '--game', 'LE2']):
         run(['unused', 'unused', *options], expected=2)
     for mode in ('--wheels', '--vo-extract', '--references'):
         run(['unused', 'unused', '--game', 'LE2', mode, 'unused'], expected=2)
     checked.append('invalid game and unsupported LE2 modes rejected')
+    for mode in ('--state-events', '--wheels', '--vo-extract', '--references'):
+        run(['unused', 'unused', '--game', 'LE3', mode, 'unused'], expected=2)
+    checked.append('unsupported LE3 modes rejected (its sequences are read since research/81 section 9)')
 
     with tempfile.TemporaryDirectory(prefix='mevr-conversation-inspection-') as temporary:
         root = Path(temporary)
@@ -116,6 +120,12 @@ def main():
             run([cooked, declaration, '--game', 'LE2', '--script', 'BioConversation.SelectInterruption', '--only', 'SFXGame'])
             check('native function bool SelectInterruption' in declaration.read_text(),
                   'LE2 script inspection identifies native declaration without inventing a body')
+            plain, defaults = root / 'pawn-plain.txt', root / 'pawn-defaults.txt'
+            run([cooked, plain, '--game', 'LE2', '--class-dump', 'BioPawn', '--only', 'SFXGame.pcc'], expected=1)
+            run([cooked, defaults, '--game', 'LE2', '--class-dump', 'BioPawn', '--only', 'SFXGame.pcc', '--with-defaults'])
+            check('Default__BioPawn' not in plain.read_text() and 'SFXGame.pcc:Default__BioPawn' in defaults.read_text()
+                  and 'CylinderComponent = Default__BioPawn.CollisionCylinder' in defaults.read_text(),
+                  'class dump keeps default objects only with --with-defaults')
             check(hashlib.sha256(package.read_bytes()).hexdigest() == before, 'inspected package remains unchanged')
             event_file = root / 'event.json'
             run([cooked, event_file, '--game', 'LE2', '--state-events', '4551', '--only', 'Startup_INT'])
@@ -141,6 +151,30 @@ def main():
             check(report['missingIds'] == [2147483647] and len(report['events']) == 1
                   and not report['scopedInspectionComplete'], 'partial state-event matches fail explicitly')
 
+        if args.le3_cooked:
+            cooked = Path(args.le3_cooked)
+            stem = 'BioD_ProMar_310Cafeteria'
+            before = hashlib.sha256((cooked / (stem + '.pcc')).read_bytes()).hexdigest()
+            sequence = root / 'le3-sequence.txt'
+            run([cooked, sequence, '--game', 'LE3', '--sequence', stem + ':Shootable_Glass'])
+            check('SFXSeqEvt_PerformedMeleeOverCover' in sequence.read_text(encoding='utf-8'),
+                  'LE3 level sequence read (the Mars cafeteria glass waits for a melee over cover)')
+            run([cooked, root / 'le3-empty-sequence.txt', '--game', 'LE3', '--sequence', stem + ':NoSuchSequenceAnywhere'], expected=1)
+            check(hashlib.sha256((cooked / (stem + '.pcc')).read_bytes()).hexdigest() == before, 'LE3 package remains unchanged')
+            level = 'BioD_ProEar_200'
+            level_before = hashlib.sha256((cooked / (level + '.pcc')).read_bytes()).hexdigest()
+            graph = root / 'le3-nav.jsonl'
+            run([cooked, graph, '--game', 'LE3', '--nav-graph', 'BioP_ProEar', '--threads', '4'])
+            records = [json.loads(line) for line in graph.read_text(encoding='utf-8').splitlines()]
+            summary = records[-1]
+            check(summary['kind'] == 'summary' and summary['navPoints'] > 0 and summary['unresolvedEnds'] == 0
+                  and any(r['kind'] == 'package' and r['package'] == level for r in records),
+                  'LE3 navigation graph read through the streamed sub-levels')
+            check(any(r['kind'] == 'crossing' and r['package'] == level and r['move'] == 'ladder' and r['need'] == 'bridge'
+                      for r in records), 'LE3 prologue ladder judged a required crossing (research/81 section 9)')
+            run([cooked, root / 'le3-nav-missing.jsonl', '--game', 'LE3', '--nav-graph', 'BioP_NoSuchLevel'], expected=1)
+            check(hashlib.sha256((cooked / (level + '.pcc')).read_bytes()).hexdigest() == level_before, 'LE3 level package remains unchanged')
+
         if args.le1_cooked:
             output = root / 'le1.jsonl'
             options = ['--only', 'BIOA_STA70_02captain_DSG_LOC_INT']
@@ -162,6 +196,7 @@ def main():
 
     print(json.dumps({'checksPassed': len(checked), 'checks': checked,
                       'le2CorpusChecked': bool(args.le2_cooked), 'le1CorpusChecked': bool(args.le1_cooked),
+                      'le3CorpusChecked': bool(args.le3_cooked),
                       'nativeRuntimeAcceptance': False}, indent=2))
 
 

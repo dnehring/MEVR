@@ -60,6 +60,27 @@ conversation-scan <Game>\ME3\BioGame scratch\traversal\le3.jsonl --traversal-cen
 
 ME1 9 s, ME2 18 s, ME3 23 s; the totals print to the console and end the file (`summary`). Game data: keep it in scratch.
 
+## Navigation graph (ME2 and ME3)
+
+Which traversal moves a level requires (research/81 section 9), by rule from its AI navigation: the persistent level and
+every package it streams, transitively (LevelStreaming's `PackageName`, a `BioTriggerStream`'s states' chunk names; a DLC's copy
+of a package replaces the base's), every placed NavigationPoint and ReachSpec, cross-package ends resolved by `NavGuid`:
+
+```powershell
+conversation-scan <Game>\ME3\BioGame scratch\nav\proear.jsonl --nav-graph BioP_ProEar --game LE3 [--with-nodes] [--threads 6]
+```
+
+The floor (ReachSpec, ForcedReachSpec and the cover moves that stay on the floor: SlotToSlot, CoverSlip, CoverTurn, SwatTurn)
+joins nodes into walking regions (a spec joins both ways when its reverse exists, it rises at most 64 units or its slope is at
+most 0.7, else it is a one-way drop; a gap jump's own plain spec is the jump; a node no floor spec reaches joins the nearest
+floor node of its package within 300 units flat and 64 up or down). Each traversal spec (MantleReachSpec as `vault` or, with
+`bClimbUp`, `climbUp`; `gapJump`, `ladder`, `jumpDown`; the AI's `aiClimbWall`, `aiLargeClimb`, `aiLargeMantle`) becomes a
+`crossing` record with its `verdict` (`walk`: the floor reaches its end; `move`: only with another kind of move; `kind`: only with
+this kind) and its `need`: `bridge` (the moves between its two regions are the only link between two parts of at least 20 plain
+nodes each), `unpathed` (an end's region has no plain node: a move placed on a stretch with no navigation), `perch` (it leads to a
+small region off the way), `alternative`, `optional`, `ai`. Also `package`, `region` (5 nodes or more, or touched) and `summary`
+records; `--with-nodes` adds a `node` record per nav point. ME3's first hours read in 4 s each. Game data: keep it in scratch.
+
 ## Power census (all three games)
 
 Every power the packages and config define (research/86): each class with its parent, every package's copy of a
@@ -85,8 +106,16 @@ export or import, whose class (or, for a class object, its own name) matches a c
 conversation-scan <Game>\ME3\BioGame scratch\veh\le3.jsonl --class-census "vehicle|turret|atlas|possess" --game LE3 [--only <file text>] [--threads 8]
 ```
 
-ME2 24 s over 6,543 packages. Follow a hit with `--class-dump <Class> --only <package>` for its properties. Game data: keep it
+ME2 24 s over 6,543 packages. Follow a hit with `--class-dump <Class> --only <package>` for its properties (`--with-defaults`
+keeps the class's default objects too, `Default__BioPawn`: a component template's archetype chain ends in its class default;
+research/23 section 10.8 read the player pawn's collision flags so on all three games). Game data: keep it
 in scratch.
+
+## LE3 sequences
+
+`--sequence <package>:<text>` reads ME3's level sequences as ME2's (since research/81 section 9: the cover and tutorial checks of
+ME3's first hours): `conversation-scan <ME3 cooked> <new.txt> --game LE3 --sequence BioD_ProEar_200:Seq_Tutorials`. Its other
+inspection modes (state events, wheels, audio, references) stay refused. Game data: keep it in scratch.
 
 ## LE2 commands
 

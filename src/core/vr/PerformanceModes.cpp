@@ -61,14 +61,17 @@ std::vector<Mode> const& Modes() {
         {"quality", "Quality",
             "The headset's full eye size, grass drawn farther and small details kept: the sharpest picture, for when there's "
             "frame time to spare",
-            Levers{"headset", true, 4, 0.75f, false, true}},
+            Levers{"headset", true, 4, 0.75f, false, true},
+            "The headset's full eye size and grass drawn farther: the sharpest picture, for when there's frame time to spare"},
         {"balanced", "Balanced",
             "0.85 of the eye size sharpened back up by FSR, grass at half its distance: the tuned standard",
-            Levers{"headset85", true, 8, 0.5f, false, true}},
+            Levers{"headset85", true, 8, 0.5f, false, true},
+            "0.85 of the eye size sharpened back up by FSR, grass at half its distance: the tuned standard"},
         {"performance", "Performance",
             "0.75 of the eye size with FSR, shorter grass, small far objects culled, no ambient occlusion: the most headroom, "
             "a softer picture",
-            Levers{"headset75", true, 24, 0.35f, false, false}},
+            Levers{"headset75", true, 24, 0.35f, false, false},
+            "0.75 of the eye size with FSR, shorter grass, no ambient occlusion: the most headroom, a softer picture"},
     };
     return modes;
 }
@@ -105,22 +108,22 @@ Levers Current(Getter const& get, std::string resolution) {
     return l;
 }
 
-bool Same(Levers const& a, Levers const& b) {
-    return a.resolution == b.resolution && a.fsr == b.fsr && a.minScreenRadiusPx == b.minScreenRadiusPx &&
-           std::fabs(a.foliage - b.foliage) < kFoliageTolerance && a.dynamicShadows == b.dynamicShadows &&
+bool Same(Levers const& a, Levers const& b, LeverSet const& set) {
+    return a.resolution == b.resolution && a.fsr == b.fsr && (!set.cull || a.minScreenRadiusPx == b.minScreenRadiusPx) &&
+           std::fabs(a.foliage - b.foliage) < kFoliageTolerance && (!set.dynamicShadows || a.dynamicShadows == b.dynamicShadows) &&
            a.ambientOcclusion == b.ambientOcclusion;
 }
 
-std::string ModeFor(Levers const& levers) {
+std::string ModeFor(Levers const& levers, LeverSet const& set) {
     for (Mode const& mode : Modes()) {
-        if (Same(levers, mode.levers)) {
+        if (Same(levers, mode.levers, set)) {
             return mode.key;
         }
     }
     return "custom";
 }
 
-std::string Differences(Levers const& levers, Levers const& mode) {
+std::string Differences(Levers const& levers, Levers const& mode, LeverSet const& set) {
     std::string out;
     auto add = [&](std::string text) { out += (out.empty() ? "" : ", ") + text; };
     if (levers.resolution != mode.resolution) {
@@ -129,14 +132,14 @@ std::string Differences(Levers const& levers, Levers const& mode) {
     if (levers.fsr != mode.fsr) {
         add(levers.fsr ? "FSR on" : "FSR off");
     }
-    if (levers.minScreenRadiusPx != mode.minScreenRadiusPx) {
+    if (set.cull && levers.minScreenRadiusPx != mode.minScreenRadiusPx) {
         add(levers.minScreenRadiusPx <= 0 ? std::string("no small-object culling")
                                           : std::format("small objects culled under {} px", levers.minScreenRadiusPx));
     }
     if (std::fabs(levers.foliage - mode.foliage) >= kFoliageTolerance) {
         add("grass at " + Percent(levers.foliage));
     }
-    if (levers.dynamicShadows != mode.dynamicShadows) {
+    if (set.dynamicShadows && levers.dynamicShadows != mode.dynamicShadows) {
         add(levers.dynamicShadows ? "dynamic shadows on" : "dynamic shadows off");
     }
     if (levers.ambientOcclusion != mode.ambientOcclusion) {
@@ -145,12 +148,13 @@ std::string Differences(Levers const& levers, Levers const& mode) {
     return out;
 }
 
-Mode const& Nearest(Levers const& levers) {
+Mode const& Nearest(Levers const& levers, LeverSet const& set) {
     auto count = [&](Levers const& mode) {
         return (levers.resolution != mode.resolution ? 1 : 0) + (levers.fsr != mode.fsr ? 1 : 0) +
-               (levers.minScreenRadiusPx != mode.minScreenRadiusPx ? 1 : 0) +
+               (set.cull && levers.minScreenRadiusPx != mode.minScreenRadiusPx ? 1 : 0) +
                (std::fabs(levers.foliage - mode.foliage) >= kFoliageTolerance ? 1 : 0) +
-               (levers.dynamicShadows != mode.dynamicShadows ? 1 : 0) + (levers.ambientOcclusion != mode.ambientOcclusion ? 1 : 0);
+               (set.dynamicShadows && levers.dynamicShadows != mode.dynamicShadows ? 1 : 0) +
+               (levers.ambientOcclusion != mode.ambientOcclusion ? 1 : 0);
     };
     Mode const* best = Find(kDefault);  // a tie names the mix against the standard
     for (Mode const& mode : Modes()) {
@@ -161,24 +165,27 @@ Mode const& Nearest(Levers const& levers) {
     return *best;
 }
 
-std::string Description(Levers const& levers) {
-    std::string const key = ModeFor(levers);
+std::string Description(Levers const& levers, LeverSet const& set) {
+    std::string const key = ModeFor(levers, set);
     if (Mode const* mode = Find(key)) {
-        return mode->description;
+        return set.cull ? mode->description : mode->descriptionNoCull;
     }
-    Mode const& nearest = Nearest(levers);
-    return std::format("Your own mix: {} with {}", nearest.name, Differences(levers, nearest.levers));
+    Mode const& nearest = Nearest(levers, set);
+    return std::format("Your own mix: {} with {}", nearest.name, Differences(levers, nearest.levers, set));
 }
 
-std::vector<Edit> Edits(Levers const& levers) {
+std::vector<Edit> Edits(Levers const& levers, LeverSet const& set) {
     auto boolean = [](bool on) { return std::string(on ? "True" : "False"); };
-    return {
-        {"Upscale", "method", levers.fsr ? "fsr" : "off"},
-        {"Performance", "minScreenRadiusPx", std::format("{}", levers.minScreenRadiusPx)},
-        {"SystemSettings", "FoliageDrawRadiusMultiplier", ini::Fixed(levers.foliage, 2)},
-        {"SystemSettings", "DynamicShadows", boolean(levers.dynamicShadows)},
-        {"SystemSettings", "AmbientOcclusion", boolean(levers.ambientOcclusion)},
-    };
+    std::vector<Edit> edits{{"Upscale", "method", levers.fsr ? "fsr" : "off"}};
+    if (set.cull) {
+        edits.push_back({"Performance", "minScreenRadiusPx", std::format("{}", levers.minScreenRadiusPx)});
+    }
+    edits.push_back({"SystemSettings", "FoliageDrawRadiusMultiplier", ini::Fixed(levers.foliage, 2)});
+    if (set.dynamicShadows) {
+        edits.push_back({"SystemSettings", "DynamicShadows", boolean(levers.dynamicShadows)});
+    }
+    edits.push_back({"SystemSettings", "AmbientOcclusion", boolean(levers.ambientOcclusion)});
+    return edits;
 }
 
 std::string RestartNote(bool pendingResolution) {
