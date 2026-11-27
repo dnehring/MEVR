@@ -73,6 +73,36 @@ int main(int argc, char** argv) {
     std::string const test = argc > 1 ? argv[1] : "no-headset";
     auto const path = mevr::tests::TempRoot() / "pacing.ini";
     gSettings = path.wstring();
+    // The frame loop's wait (T10): ME1's auto waits early for a headset that isn't a streamed Meta one (the stub's answer);
+    // the sequels' auto keeps their renderers' late wait; a number forces either. One process per case (the setting is read
+    // once a second and logged when it changes).
+    if (test.rfind("early-", 0) == 0) {
+        bool const forced = test == "early-forced";
+        {
+            std::ofstream file(path);
+            file << "[Performance]\nearlyFrameWait=" << (forced ? "1" : "auto") << '\n';
+        }
+        bool const me1 = test == "early-auto-le1";
+        bool const early = mevr::host::quest_pacing::EarlyFrameWait(me1);
+        if (forced) {
+            CHECK(early);
+            CHECK(gLogs.find("earlyFrameWait = 1)") != std::string::npos);
+        } else if (me1) {
+            CHECK(early);
+            // LE1's line, word for word as before the module was shared.
+            CHECK(gLogs.find("frame loop: xrWaitFrame for the next frame right after xrEndFrame, before the game renders it "
+                             "([Performance] earlyFrameWait = auto: not a streamed Meta headset)") != std::string::npos);
+        } else {
+            CHECK(!early);
+            CHECK(gLogs.find("frame loop: xrWaitFrame at Present, after the game rendered the frame (upstream) ([Performance] "
+                             "earlyFrameWait = auto: not a streamed Meta headset; this game keeps its renderer's late wait") !=
+                  std::string::npos);
+        }
+        CHECK(mevr::host::quest_pacing::EarlyFrameWait(me1) == early);  // cached within the second
+        mevr::tests::RemoveTempRoot();
+        if (gFailures == 0) std::printf("quest pacing host: %s passed\n", test.c_str());
+        return gFailures == 0 ? 0 : 1;
+    }
     bool const performance = test == "performance" || test == "perf-unsupported";
     bool const cycle = test == "cycle" || test == "single-rate" || test == "rejected" || test == "stop-restore";
     bool const automatic = test == "psvr2-auto";

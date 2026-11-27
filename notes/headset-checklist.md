@@ -1021,6 +1021,15 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 [docs/trilogy-plan.md](../docs/trilogy-plan.md) "Headset-only checks"; T-numbers are its features. ME2's earlier lines
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
+### Frame pacing and the recenter on the sequels (lane BETA2, 2026-11-27; research/22 "Frame pacing on the sequels", T10, T43)
+- [ ] The Quest 3 over Link (and over Virtual Desktop), ME2 and ME3, fpsVR on: load a save, walk, then a second load (a door
+      or a level change). Does the headset stay at its full rate after each load, or drop to half and stay there? If it drops,
+      does it come back within about 15 s by itself? The game's log then has `quest pacing: entering Stuck`, `recovering try`
+      and `recovered after` (or `gave up`) lines: send them with the fpsVR session. ME1's fix for the same report (2026-11-07).
+- [ ] Double-click the right stick (two quick clicks) on foot, on the 3D screen in a conversation and in a menu, ME2 and ME3:
+      the view recenters (ME1's gesture; the menu button isn't needed any more). Does a single click or the power wheel's hold
+      still do only what it did? In a conversation or a menu, does the game react to the two clicks too (ME3's area map)?
+
 ### One traversal system: ME3's ladders, ME1's mount and fall (lane TRV3, 2026-11-26; research/81 section 8, T57)
 - [ ] ME3 ladders (`[Traversal] climb = dip`, the default): walk up to a ladder (Firebase Dagger by `me3-combat.ps1`, or Mars'
       exterior walk, the prologue on Earth). Does the "Use ladder" label stand on the ladder's face? Reach out: a light tick when

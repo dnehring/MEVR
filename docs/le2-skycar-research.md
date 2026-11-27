@@ -31,3 +31,42 @@ The desktop mirror uses the finished VR eye while the fitted taxi is driven. The
 - Lip-sync research found both original FaceFX variants in each of the five localized chase packages. The live conversation exposed the expected facial track name. The cabin double lacked a working native FaceFX instance, and the packages with baked skeletal face clips still failed during chase loading after a clip-parenting fix. The locally installed chase files were restored and verified by hash. Visible lip sync remains open.
 
 The host source and authored seat scripts are tracked for the prototype. Cooked game packages, the cockpit payload and test captures are local artifacts. There is no Skycar deployment in the public installer.
+
+## Two crashes of 2026-11-26 (triage: lane BETA2, 2026-11-27; T53, the sequels' beta blocker B9)
+
+Both in `BioP_Exp1Lvl2` on this lane's development runs; read from `%LOCALAPPDATA%\MEVR\crash-breadcrumbs(.prev).txt`, the
+`crash-firstchance` copies and the run folders `sessions\20261126-195808-117-LE2-skycar-liara-lipsync` and
+`...-203523-479-LE2-skycar-vrik` (no game run for the triage; the decompiles stay local).
+
+**20:22:57, AV reading 0x4C at `MassEffect2.exe+0x8900E`** (host `e57e991924-dirty` built 15:22 from the lane's local test
+host, its mod generation 1). The runner opened the Lair straight from the main menu (`console: open BioP_Exp1Lvl2` at
+20:22:55.5); 2 s later, on the game thread, inside the engine's own code (frames 0-12 all in the exe, ours only the tick hook
+that wraps the engine's tick, no script frames), while the chase level's actors were being initialised (the last
+ProcessEvents: `AnimNode.OnInit` over `BioD_Exp1Lvl2_100Carchase`'s `BioPawn_1` and its skeletal mesh actors). The mod's last
+writes were the camera shake's `CameraModifier.bDisabled` 2 s earlier in the menu world, handled safely across the load (its
+log: "1 kept now hold another object ... left alone"). **Finding:** the run was the lip-sync experiment, whose locally rebuilt
+chase packages "still failed during chase loading" (above); this is that failure, in the game's loader, not the mod. The
+packages were restored and verified by hash the same evening. **[verify]** only if it comes back with the stock packages:
+`open BioP_Exp1Lvl2` from the main menu three times on the stock files (and once without our ASI, to rule
+the mod out).
+
+**21:05:11, AV writing 0x8 at `MassEffect2.exe+0x58486B`** (host built 20:31:41 from the main checkout's `build-trilogy` at
+about 5594689d with local changes, mod generation 7 hot-reloaded from the same tree; pid 70016, the launch of 20:54 in the
+skycar-vrik run, after its `mevr load` of a Soldier's ChapterSave in the Lair at 21:01). Ghidra names the function
+`UWorld::SpawnActor`: the fault is the store of the new actor into its level's actor array (`Level.Actors` with a null data
+pointer, index 1): the level chosen for the spawn (the owner's outer, else the world's current level) had no actor array at
+that moment. The call came from the mod's tick (`LE2MEVR_mod.7.dll+0x507843 -> +0x259856 -> +0x2568D3 -> +0x51B0F1`, then
+ProcessEvent), `Engine.Actor.Spawn` on `SFXPlayerController_3`, during gameplay (the HUD, `PlayerMoveCombatOrExplore`,
+first-person writes), 88 ms after the previous ProcessEvent (a hitch: streaming). **Not resolved:** which module asked. The
+shadow copy `LE2MEVR_mod.7.dll` was deleted with its session and `build-trilogy\Release\LE2MEVR_mod.pdb` was rebuilt over the
+next morning, so the four mod frames can't be named; the run's own `LE2MEVR.log` was overwritten by the 21:06 launch (the run
+folder keeps the last launch's only). The modules that spawn on the player controller on ME2 by themselves: `game/ScopeCapture`
+(an eye behind a scope; on by default), `game/Spectator` (off), `game/CollarCap` (off since fd7d0327), `game/SequelConversationWorld`
+(a conversation in the world, off by default); by console: `mevr spawnarch`, `mevr hair spawn`. **[verify]** with the run that
+would confirm it: the skycar-vrik steps again (the ChapterSave in the Lair, the chase) with `mevr calltrace 600 spawn` armed and
+the log kept per launch; if it is ScopeCapture, its spawn waits until the world's current level is the persistent one and the
+level's actor array is non-empty (a check before `Actor.Spawn`, journalled), which needs that run first.
+
+**Lesson (tooling, not fixed here):** a crash in a hot-reloaded mod can only be resolved while that generation's PDB exists;
+`plugin/ModLoader` copies the DLL but not its PDB. Copying the PDB beside the shadow copy, and keeping both when the session's
+crash breadcrumbs name them, would make the next one resolvable (a host change on every game, ME1 included: for the owner).

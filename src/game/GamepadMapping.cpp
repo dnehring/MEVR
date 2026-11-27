@@ -185,6 +185,21 @@ PowerHoldStep PowerHoldFromStickClick(PowerHold& s, RbClickInput const& in) {
     return step;
 }
 
+bool RecenterFromStickClick(RecenterClick& s, RbClickInput const& in) {
+    bool const pressed = in.click && !s.down;
+    s.down = in.click;
+    if (!in.enabled || in.nowMs == 0) {
+        s.lastPressMs = 0;
+        return false;
+    }
+    if (!pressed || in.reserved || in.otherClick) {
+        return false;  // a chord's click is no click of a double-click (as RbFromStickClick's counting)
+    }
+    bool const second = s.lastPressMs != 0 && in.nowMs - s.lastPressMs <= kRbDoubleClickMs;
+    s.lastPressMs = second ? 0 : in.nowMs;
+    return second;
+}
+
 PowerWheelClose WatchPowerWheel(PowerWheelWatch& w, PowerHoldStep const& step, bool asked, bool wheelOpen, bool click,
     std::uint64_t nowMs) {
     if (step.open && asked) {

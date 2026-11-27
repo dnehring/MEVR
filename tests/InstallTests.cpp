@@ -33,9 +33,11 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -678,6 +680,60 @@ void TestLaunch() {
         if (!acceptsUrl) {
             ICHECK(result.message.find("program wasn't found") != std::string::npos);
         }
+    }
+    // Is Steam running (research/33 section 19; T52, the 2026-11-21 stale pid)? Fake process queries only: nothing here looks
+    // for or starts a real Steam.
+    {
+        struct Fake {
+            unsigned long registry = 0;
+            std::map<unsigned long, std::wstring> live;  // pid -> image name
+            l::SteamProcessQuery Query() const {
+                l::SteamProcessQuery q;
+                q.registryPid = [this] { return registry; };
+                q.imageName = [this](unsigned long pid) -> std::optional<std::wstring> {
+                    auto const it = live.find(pid);
+                    return it == live.end() ? std::nullopt : std::optional<std::wstring>(it->second);
+                };
+                q.steamProcesses = [this] {
+                    std::vector<unsigned long> out;
+                    for (auto const& [pid, name] : live) {
+                        if (_wcsicmp(name.c_str(), L"steam.exe") == 0) out.push_back(pid);
+                    }
+                    return out;
+                };
+                return q;
+            }
+        };
+        // The registry's pid is a live Steam: running, that pid.
+        Fake f;
+        f.registry = 4100;
+        f.live = {{4100, L"steam.exe"}, {5000, L"explorer.exe"}};
+        l::SteamProcess s = l::FindSteam(f.Query());
+        ICHECK(s.running && s.pid == 4100 && !s.stalePid && s.how.find("4100 is steam.exe") != std::string::npos);
+        // Any case of the name.
+        f.live = {{4100, L"Steam.EXE"}};
+        ICHECK(l::FindSteam(f.Query()).running && l::FindSteam(f.Query()).pid == 4100);
+        // The 2026-11-21 case: a pid Steam left behind (dead), Steam running under another: running, the other pid.
+        f.registry = 4100;
+        f.live = {{7300, L"steam.exe"}};
+        s = l::FindSteam(f.Query());
+        ICHECK(s.running && s.pid == 7300 && s.stalePid);
+        ICHECK(s.how.find("4100 isn't running") != std::string::npos && s.how.find("runs as pid 7300") != std::string::npos);
+        // The stale pid reused by another program: never taken for Steam (the old check said "running" for any live pid).
+        f.live = {{4100, L"notepad.exe"}};
+        s = l::FindSteam(f.Query());
+        ICHECK(!s.running && s.pid == 0 && s.how.find("is notepad.exe, not Steam") != std::string::npos);
+        f.live = {{4100, L"notepad.exe"}, {7300, L"steam.exe"}};
+        s = l::FindSteam(f.Query());
+        ICHECK(s.running && s.pid == 7300 && s.stalePid);
+        // No pid in the registry: a running steam.exe still counts; none: not running (Launch then asks Steam's URL to start it).
+        f.registry = 0;
+        ICHECK(l::FindSteam(f.Query()).running && l::FindSteam(f.Query()).pid == 7300);
+        f.live.clear();
+        s = l::FindSteam(f.Query());
+        ICHECK(!s.running && s.how == "ActiveProcess has no pid; no steam.exe runs");
+        // Missing queries answer "not running", never throw.
+        ICHECK(!l::FindSteam({}).running);
     }
 }
 

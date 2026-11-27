@@ -1958,6 +1958,22 @@ bool IsGamePaused() noexcept
     return pauser != 0;
 }
 
+// [MEVR] research/22 (T10): P1 ULocalPlayer -> Actor(0x68, PlayerController) -> AActor::WorldInfo(0x198) as IsGamePaused,
+// and AController.Pawn (kPcPawn).
+bool ReadWorldIdentitySEH(std::uint64_t* world, bool* hasPawn) noexcept
+{
+    if (world == nullptr || hasPawn == nullptr) return false;
+    *world = 0; *hasPawn = false;
+    const std::uintptr_t lp = GetPrimaryLocalPlayer();
+    if (lp == 0) return false;
+    std::uintptr_t pc = 0, wi = 0, pawn = 0;
+    if (!SafeReadPtr(lp + 0x68, &pc) || pc == 0) return false;
+    if (!SafeReadPtr(pc + 0x198, &wi) || wi == 0) return false;
+    *world = static_cast<std::uint64_t>(wi);
+    *hasPawn = SafeReadPtr(pc + kPcPawn, &pawn) && pawn >= 0x10000;
+    return true;
+}
+
 void GetPauseChain(unsigned long long out[5]) noexcept
 {
     for (int i = 0; i < 5; ++i) out[i] = 0;

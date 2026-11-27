@@ -9,7 +9,9 @@
 #if defined(MEVR_WITH_MAIN_MENU)
 #include "plugin/MainMenu.hpp"
 #endif
-#include "halcyon/le1/mevr_bridge.h"
+#if !defined(MEVR_WITH_HALCYON_LE2) && !defined(MEVR_WITH_HALCYON_LE3)
+#include "halcyon/le1/mevr_bridge.h"  // LE1's seams' names (the end of this file)
+#endif
 #include "plugin/Renderer.hpp"
 #include "core/vr/SettingsFile.hpp"
 #include <Windows.h>
@@ -17,8 +19,12 @@
 #include <openxr/openxr.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <cwchar>
 #include <filesystem>
 #include <format>
+#include <iterator>
+#include <string>
 #include <vector>
 
 namespace mevr::host::quest_pacing {
@@ -271,25 +277,21 @@ std::string StatusJson() {
         vr::test_request::JsonString(gSetting), gFull, gEligible, gState, gLevel, gPeriod * 1000, gInterval * 1000, gWork * 1000,
         gResult.rate, gResult.workP90, gResult.tries, gPrediction, gLayers, gEndResult, gRestoreHz, gBoostDomains, gRecoveries);
 }
-} // namespace mevr::host::quest_pacing
 
-namespace MELEVR::MevrBridge {
-void QuestPacingInit(void* instance, void* getProc, bool refreshEnabled, bool performanceEnabled) noexcept {
-    using namespace mevr::host::quest_pacing;
+// ---- The seams' bodies (LE1's MELEVR::MevrBridge names below; the sequels' MevrSeams group 7 in plugin/HalcyonSequelBridge) --
+void Init(void* instance, void* getProc, bool refreshEnabled, bool performanceEnabled) noexcept {
     gInstance = reinterpret_cast<XrInstance>(instance);
     gGetProc = reinterpret_cast<PFN_xrGetInstanceProcAddr>(getProc);
     gPerfEnabled = performanceEnabled;
     gRefreshEnabled = refreshEnabled;
 }
 bool FullFrameLoop() noexcept {
-    mevr::host::quest_pacing::Read(mevr::host::quest_pacing::Now());
-    return mevr::host::quest_pacing::gFull;
+    Read(Now());
+    return gFull;
 }
-bool QuestPacingEnabled() noexcept { return mevr::host::quest_pacing::gMeasure; }
-void QuestPacingNextFrame(bool next) noexcept { mevr::host::quest_pacing::SetNextFramePhase(next); }
-void QuestPacingFrame(void* session, int state, bool capped, std::uint64_t level,
+bool Enabled() noexcept { return gMeasure; }
+void Frame(void* session, int state, bool capped, std::uint64_t level,
     std::int64_t period, bool shouldRender, std::int64_t prediction, unsigned layers, int result) noexcept {
-    using namespace mevr::host::quest_pacing;
     gSession = reinterpret_cast<XrSession>(session);
     gFrameSeen = true;
     mevr::host::perf::FrameSubmitted(period, shouldRender);
@@ -315,8 +317,7 @@ void QuestPacingFrame(void* session, int state, bool capped, std::uint64_t level
     gEligible = gEligible && !mevr::host::main_menu::IsOpen();
 #endif
 }
-void QuestPacingStopped() noexcept {
-    using namespace mevr::host::quest_pacing;
+void Stopped() noexcept {
     Restore(Now(), true);
     gSession = XR_NULL_HANDLE;
     gEligible = false;
@@ -325,4 +326,56 @@ void QuestPacingStopped() noexcept {
     gNativePeriod = 0;
     gHaveNativeQuery = false;
 }
+bool EarlyFrameWait(bool autoEarlyElsewhere) noexcept {
+    static std::wstring path;
+    static std::uint64_t nextReadMs = 0;
+    static int value = -1;
+    std::uint64_t const now = GetTickCount64();
+    if (now >= nextReadMs) {
+        nextReadMs = now + 1000;
+        if (path.empty()) {
+            path = mevr::host::SettingsPath();  // the settings file in use (%LOCALAPPDATA%\MEVR\settings.ini), as the mod's
+        }
+        // `auto` (the default, or the key absent): the late wait for a streamed Meta headset; for the rest the early one on
+        // ME1 (`autoEarlyElsewhere`). The owner's QA (2026-11-07, a Quest 3 over Steam Link and Quest Link): with the early
+        // wait the Quest dropped to half rate at a loading screen and never came back, although the game kept handing it 72
+        // frames a second (SteamVR's CPU frame time read 13.76 of 13.89 ms); switched to the late wait live it climbed back to
+        // 72 at once, and after a later load it dropped and recovered. The PS VR2 needed the early wait to reach 90
+        // (research/22, 2026-10-22). The sequels' renderers always waited late: their auto keeps that for every headset (T10).
+        wchar_t text[16] = L"";
+        if (!path.empty()) {
+            mevr::vr::settings_file::String(L"Performance", L"earlyFrameWait", L"auto", text, static_cast<DWORD>(std::size(text)), path.c_str());
+        }
+        bool const automatic = text[0] == L'\0' || _wcsicmp(text, L"auto") == 0;
+        bool const streamed = mevr::host::colour::StreamedHeadset();
+        int const read = vr::quest_pacing::EarlyWait(automatic, automatic ? 0 : _wtoi(text), streamed, autoEarlyElsewhere) ? 1 : 0;
+        if (read != value) {
+            value = read;
+            log::Info("frame loop: {} ([Performance] earlyFrameWait = {}{}{})",
+                value != 0 ? "xrWaitFrame for the next frame right after xrEndFrame, before the game renders it"
+                           : "xrWaitFrame at Present, after the game rendered the frame (upstream)",
+                automatic ? "auto: " : "", automatic ? (streamed ? "a streamed Meta headset" : "not a streamed Meta headset")
+                                                     : (value != 0 ? "1" : "0"),
+                automatic && !streamed && !autoEarlyElsewhere ? "; this game keeps its renderer's late wait until the early one is measured" : "");
+        }
+    }
+    return value != 0;
+}
+} // namespace mevr::host::quest_pacing
+
+#if !defined(MEVR_WITH_HALCYON_LE2) && !defined(MEVR_WITH_HALCYON_LE3)
+// LE1's renderer (src/halcyon/le1/mevr_bridge.h) and the host tests: its seams' names. EarlyFrameWait is PerfProbeLe1.cpp's.
+namespace MELEVR::MevrBridge {
+void QuestPacingInit(void* instance, void* getProc, bool refreshEnabled, bool performanceEnabled) noexcept {
+    mevr::host::quest_pacing::Init(instance, getProc, refreshEnabled, performanceEnabled);
+}
+bool FullFrameLoop() noexcept { return mevr::host::quest_pacing::FullFrameLoop(); }
+bool QuestPacingEnabled() noexcept { return mevr::host::quest_pacing::Enabled(); }
+void QuestPacingNextFrame(bool next) noexcept { mevr::host::quest_pacing::SetNextFramePhase(next); }
+void QuestPacingFrame(void* session, int state, bool capped, std::uint64_t level,
+    std::int64_t period, bool shouldRender, std::int64_t prediction, unsigned layers, int result) noexcept {
+    mevr::host::quest_pacing::Frame(session, state, capped, level, period, shouldRender, prediction, layers, result);
+}
+void QuestPacingStopped() noexcept { mevr::host::quest_pacing::Stopped(); }
 } // namespace MELEVR::MevrBridge
+#endif

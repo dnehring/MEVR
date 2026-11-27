@@ -3,6 +3,7 @@
 #include "../../core/vr/StereoPoseTag.hpp"
 #include "../../core/vr/EyePublication.hpp" // [MEVR] image/pose publication receipts
 #include "../../core/vr/MetricStereo.hpp"   // [MEVR] life-size stereo's containment rule (research/30 section 9)
+#include "../../core/vr/QuestPacing.hpp"    // [MEVR] research/22 (T10): the waited/begun frame's ownership, ME1's
 #include "../MevrMetricView.h"              // [MEVR] the plan published to calcview_hook.cpp, the latched routing
 #include "me2_xr.h"
 
@@ -163,6 +164,11 @@ bool g_hasRefreshRateExt = false;
 LARGE_INTEGER g_paceQpcFreq = {};
 LARGE_INTEGER g_lastPaceQpc = {};
 std::atomic<unsigned> g_lastWaitFrameUs{0};   // [FRAMETIME] xrWaitFrame block time, last RunFrame
+// [MEVR] research/22 (T10): the frame ME1's early wait (or its full loop) waited for (and began) at the previous RunFrame's
+// end, with its own prediction; RunFrame finishes exactly that frame (core/vr/QuestPacing FrameSlot). Empty by default.
+mevr::vr::quest_pacing::FrameSlot g_mevrFrameSlot;
+XrFrameState g_mevrEarlyFs = {};
+ULONGLONG g_mevrEarlyBeginMs = 0;
 // [XRSUBMIT] windowed total RunFrame wall time (xrWaitFrame included; the FRAMETIME consumer
 // subtracts LastWaitFrameUs to isolate the submit-side cost). Read+reset once per 5s window.
 std::atomic<uint32_t> g_xrSubmitCount{0};
@@ -536,6 +542,11 @@ bool BringUp(ID3D11Device* device) noexcept
         XLog(std::string("XR_FB_display_refresh_rate: ") +
              (g_fn.getDisplayRefreshRate ? "available" : "advertised-but-unresolved"));
     }
+#if defined(MEVR_ASI)
+    // [MEVR] research/22 (T10): ME1's frame pacing (plugin/QuestPacing). The refresh rate is its only actuator here: this
+    // instance has no XR_EXT_performance_settings (Meta's PC runtime doesn't list it either, research/22).
+    ::MevrSeams::QuestPacingInit(g_instance, reinterpret_cast<void*>(g_getProc), g_hasRefreshRateExt, false);
+#endif
 
     XrSystemGetInfo sgi = {};
     sgi.type = XR_TYPE_SYSTEM_GET_INFO_VALUE;
@@ -611,7 +622,9 @@ void PumpEvents() noexcept
             }
             else if ((g_state == XR_SESSION_STATE_STOPPING_VALUE) && g_begun)
             {
+                ::MevrSeams::QuestPacingStopped();   // [MEVR] research/22: a temporary refresh rate back before the session ends
                 g_fn.endSession(g_session);
+                g_mevrFrameSlot.Clear();             // [MEVR] research/22: the waited/begun frame dies with the session
                 ResetAerHistory();
                 ::MevrSeams::OnSessionStopped(); // [MEVR] discard stale controller/view state
                 ME2VR::CalcViewHook::SetMevrCineScreen(false);
@@ -1498,19 +1511,38 @@ void RunFrame() noexcept
     // present at up to the display rate, so each eye refreshes at ~display/2 while the engine pays
     // for ONE view per frame - half of SFR's submission cost, which is the measured hub bottleneck.
     // FullRefreshPacing (the same knob Stereo uses) picks full vs half; the shipped ini already has it on.
-    if (wantPace) PaceDisplayLocked(!ME2VR::CalcViewHook::GetMevrCineScreen() ||
-        ::MevrSeams::CineScreenFullRate());
+    const bool allow1x = wantPace && (!ME2VR::CalcViewHook::GetMevrCineScreen() || ::MevrSeams::CineScreenFullRate());
+    // [MEVR] research/22 (T10): a deliberate hold at two periods (the cinema screen's half rate, FullRefreshPacing off),
+    // PaceDisplayLocked's own choice; ME1's frame pacing counts no such frame as stuck.
+    const bool mevrHalfRate = wantPace && !(allow1x && ME2VR::CalcViewHook::GetFullRefreshPacing());
+    // [MEVR] research/22 (T10): a frame ME1's early wait or full loop already waited for at the previous RunFrame's end was
+    // paced by the runtime's xrWaitFrame: the lock at one period stands down for it (it would sleep between that wait and
+    // the begin); the half rate still holds. The default (the late wait) never has one: the lock runs as upstream's.
+    if (wantPace && (mevrHalfRate || !g_mevrFrameSlot.Pending())) PaceDisplayLocked(allow1x);
 
     XrFrameWaitInfo fwi = {}; fwi.type = XR_TYPE_FRAME_WAIT_INFO_VALUE;
     XrFrameState fs = {}; fs.type = XR_TYPE_FRAME_STATE_VALUE;
     // [FRAMETIME] time the runtime's own throttle so the present-hook accounting can subtract it.
     if (g_paceQpcFreq.QuadPart == 0) QueryPerformanceFrequency(&g_paceQpcFreq);
+    // [MEVR] research/22 (T10): the frame the early wait or the full loop waited for (and began) is this one, with its own
+    // prediction, even across a load; never a second wait over it (ME1's FrameSlot). Empty by default: upstream's wait.
+    const bool mevrAlreadyBegun = g_mevrFrameSlot.state == mevr::vr::quest_pacing::FrameSlot::State::Begun;
+    if (mevrAlreadyBegun && GetTickCount64() - g_mevrEarlyBeginMs > 250)
+        XLog("quest pacing: begun frame aged " + std::to_string(GetTickCount64() - g_mevrEarlyBeginMs) +
+             " ms across a load; finishing its original prediction");
+    if (g_mevrFrameSlot.Pending())
+    {
+        fs = g_mevrEarlyFs;   // [MEVR] its wait was timed at the previous RunFrame's end
+    }
+    else
+    {
     LARGE_INTEGER wf0; QueryPerformanceCounter(&wf0);
     const XrResult wfr = g_fn.waitFrame(g_session, &fwi, &fs);
     LARGE_INTEGER wf1; QueryPerformanceCounter(&wf1);
     g_lastWaitFrameUs.store(static_cast<unsigned>((wf1.QuadPart - wf0.QuadPart) * 1000000ll / g_paceQpcFreq.QuadPart),
                             std::memory_order_relaxed);
     if (!XrSucceeded(wfr)) return;
+    }
 
     // Learn the headset refresh so the pace above locks correctly (pinned Hz else measured).
     // Only while pacing is actually wanted: with pacing off the learner has no consumer, and on
@@ -1522,8 +1554,14 @@ void RunFrame() noexcept
                                  : ME2VR::CalcViewHook::GetStereoFramePacingHz());
 
     XrFrameBeginInfo fbi = {}; fbi.type = XR_TYPE_FRAME_BEGIN_INFO_VALUE;
-    if (!XrSucceeded(g_fn.beginFrame(g_session, &fbi))) return;
-    ::MevrSeams::OnFrameBegun(g_session, g_localSpace, fs.predictedDisplayTime); // [MEVR]
+    if (!mevrAlreadyBegun) // [MEVR] research/22: the full loop began it already (and published the controllers then)
+    {
+        // [MEVR] research/22: a failed begin keeps a frame the early wait waited for (never a second wait over it); the
+        // default path's frame was never in the slot, so the next RunFrame waits again as upstream's.
+        if (!XrSucceeded(g_fn.beginFrame(g_session, &fbi))) return;
+        ::MevrSeams::OnFrameBegun(g_session, g_localSpace, fs.predictedDisplayTime); // [MEVR]
+    }
+    g_mevrFrameSlot.Clear();   // [MEVR] research/22: RunFrame owns the frame through its xrEndFrame
 
     // B2b stereo: project the two SBS halves to the two eyes. Each eye declares the GAME's rendered
     // FOV (not the headset FOV -> no zoom) and the runtime's located eye pose (head tracking).
@@ -2956,7 +2994,51 @@ void RunFrame() noexcept
         for (ID3D11Texture2D* t : mevrDepthColour) if (t) t->Release();
     }
 #endif
-    g_fn.endFrame(g_session, &fei);
+    const XrResult mevrEndResult = g_fn.endFrame(g_session, &fei);
+    {   // [MEVR] research/22 (T10): ME1's frame pacing (plugin/QuestPacing), this frame's facts for the streamed-Meta cadence
+        // watch. Held or not the player's world: a deliberate half rate, a flat panel or the 3D screen, a game mode but
+        // gameplay (0) and the vehicle (4), Halcyon's menu, no world or no pawn. The world is read only while the watch runs.
+        const bool mevrPlayerWorld = overlay.worldFrame && !haveMono && (overlay.gameMode == 0 || overlay.gameMode == 4) &&
+                                     !overlay.menuOpen;
+        std::uint64_t mevrLevel = 0;
+        bool mevrPawn = false;
+        const bool mevrWorldValid = ::MevrSeams::QuestPacingEnabled() && ME2VR::EngineProbe::ReadWorldIdentitySEH(&mevrLevel, &mevrPawn);
+        ::MevrSeams::QuestPacingFrame(g_session, static_cast<int>(g_state), mevrHalfRate || !mevrPlayerWorld || !mevrWorldValid || !mevrPawn,
+            mevrWorldValid ? mevrLevel : 0, static_cast<std::int64_t>(fs.predictedDisplayPeriod), fs.shouldRender != 0,
+            static_cast<std::int64_t>(fs.predictedDisplayTime), layerCount, static_cast<int>(mevrEndResult));
+    }
+    // [MEVR] research/22 (T10): ME1's early wait: the next frame waited for now, before the game renders it, rather than at
+    // the next Present once it is rendered; the next RunFrame begins it. frameLoop = full also begins it here. Off
+    // ([Performance] earlyFrameWait auto or 0 on this game, frameLoop = halcyon): upstream's order.
+    const bool mevrFull = ::MevrSeams::FullFrameLoop();
+    if (mevrFull || ::MevrSeams::EarlyFrameWait())
+    {
+        ::MevrSeams::QuestPacingNextFrame(true);   // [MEVR] these calls belong to the next frame (the probe, the work measure)
+        XrFrameWaitInfo nextWait = {}; nextWait.type = XR_TYPE_FRAME_WAIT_INFO_VALUE;
+        XrFrameState next = {}; next.type = XR_TYPE_FRAME_STATE_VALUE;
+        LARGE_INTEGER nw0; QueryPerformanceCounter(&nw0);
+        const XrResult nextWaited = g_fn.waitFrame(g_session, &nextWait, &next);
+        LARGE_INTEGER nw1; QueryPerformanceCounter(&nw1);
+        // [FRAMETIME] this RunFrame's wait is the next frame's now (the consumer subtracts it from RunFrame's wall time)
+        g_lastWaitFrameUs.store(static_cast<unsigned>((nw1.QuadPart - nw0.QuadPart) * 1000000ll / g_paceQpcFreq.QuadPart),
+                                std::memory_order_relaxed);
+        if (XrSucceeded(nextWaited))
+        {
+            g_mevrEarlyFs = next;
+            g_mevrFrameSlot.Waited();
+            if (mevrFull)
+            {
+                XrFrameBeginInfo nextBegin = {}; nextBegin.type = XR_TYPE_FRAME_BEGIN_INFO_VALUE;
+                if (XrSucceeded(g_fn.beginFrame(g_session, &nextBegin)))
+                {
+                    g_mevrFrameSlot.Begun();
+                    g_mevrEarlyBeginMs = GetTickCount64();
+                    ::MevrSeams::OnFrameBegun(g_session, g_localSpace, next.predictedDisplayTime);
+                }
+            }
+        }
+        ::MevrSeams::QuestPacingNextFrame(false);
+    }
 }
 }
 

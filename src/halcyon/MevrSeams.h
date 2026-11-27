@@ -585,6 +585,38 @@ void PerfDraw() noexcept;
 // Not called by LE1: its tree asks MELEVR::MevrBridge::PerEyeViewState, the same lever.
 bool PerEyeViewState() noexcept;
 
+// =====================================================================================================================
+// 7. Frame pacing (plugin/QuestPacing, research/22 "A Quest stuck at half rate after a load"; docs/trilogy-plan.md T10): the
+//    renderer's frame loop and the streamed-Meta cadence watch, ME1's module. All on the Present thread, in RunFrame.
+//    Not called by LE1: its tree calls the same functions under MELEVR::MevrBridge's names (EarlyFrameWait, FullFrameLoop,
+//    QuestPacing*; src/halcyon/le1/mevr_bridge.h) until they move here unchanged.
+// =====================================================================================================================
+
+// Once the session's functions are resolved: the instance, the loader's xrGetInstanceProcAddr, and whether
+// XR_FB_display_refresh_rate and XR_EXT_performance_settings were enabled on the instance (the recovery's only actuators).
+void QuestPacingInit(void* instance, void* getProc, bool refreshEnabled, bool performanceEnabled) noexcept;
+// At the end of RunFrame, after xrEndFrame: whether to call xrWaitFrame for the next frame now, before the game renders it
+// (the early wait), instead of at the next Present; the next RunFrame then begins the frame it waited for. [Performance]
+// earlyFrameWait: on the sequels auto keeps their renderers' own late wait for every headset (ME1's auto waits early except
+// for a streamed Meta headset); 1 or 0 forces it. Re-read once a second.
+bool EarlyFrameWait() noexcept;
+// [Performance] frameLoop = full: wait for AND begin the next frame there (overrides EarlyFrameWait). Default halcyon.
+bool FullFrameLoop() noexcept;
+// Whether the cadence watch measures (pacingRecovery's actions are on: a streamed Meta headset by default): the renderer
+// reads the world's identity for it only then.
+bool QuestPacingEnabled() noexcept;
+// Around the next frame's xrWaitFrame/xrBeginFrame at RunFrame's end (true before them, false after): the probe and the
+// work measure count those calls to the next frame.
+void QuestPacingNextFrame(bool next) noexcept;
+// Right after xrEndFrame, every submitted frame: the session and its state (XrSessionState), whether the frame was held on
+// purpose or isn't the player's world (`capped`: a deliberate half rate, a flat panel or 3D screen, menus, cinematics, no
+// world or pawn; its evidence never counts), the world's identity (0 unknown: the per-level recovery budget), the frame
+// state's predictedDisplayPeriod, shouldRender and predictedDisplayTime, the layer count and xrEndFrame's XrResult.
+void QuestPacingFrame(void* session, int state, bool capped, std::uint64_t level,
+    std::int64_t period, bool shouldRender, std::int64_t prediction, unsigned layers, int result) noexcept;
+// The session's STOPPING, before xrEndSession: a temporary refresh rate or performance hint put back, the watch suspended.
+void QuestPacingStopped() noexcept;
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Room left for one-Draw stereo ([Performance] sharePass = 5, research/37) on a sequel: LE1's seams for it are
 // MELEVR::MevrBridge::g_oneDrawStereo, RecordPass1View / FindPass1View, StereoFrameActive and the draw recorder's

@@ -7,6 +7,7 @@
 
 #include <Windows.h>
 #include <ShlObj.h>
+#include <TlHelp32.h>
 #include <shellapi.h>
 
 #include <algorithm>
@@ -87,20 +88,19 @@ unsigned long LaunchSteam(SteamLaunchMethod method, std::wstring const& target, 
     return error;
 }
 
+// Steam's process (FindSteam over the real queries); each new answer is logged once (the start waits poll it twice a second).
 bool SteamRunning() {
-    DWORD pid = 0;
-    DWORD size = sizeof pid;
-    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam\\ActiveProcess", L"pid", RRF_RT_REG_DWORD, nullptr, &pid, &size) != ERROR_SUCCESS ||
-        pid == 0) {
-        return false;
+    SteamProcess const steam = FindSteam(SystemSteamQuery());
+    static std::mutex mutex;
+    static std::string logged;
+    {
+        std::lock_guard const lock(mutex);
+        if (steam.how != logged) {
+            logged = steam.how;
+            LogLaunch("Steam " + std::string(steam.running ? "is running" : "isn't running") + ": " + steam.how);
+        }
     }
-    HANDLE const process = OpenProcess(SYNCHRONIZE, FALSE, pid);
-    if (process == nullptr) {
-        return false;
-    }
-    bool const alive = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
-    CloseHandle(process);
-    return alive;
+    return steam.running;
 }
 
 bool SteamUserLoggedIn() {
@@ -156,6 +156,82 @@ fs::path SteamExe() {
 }
 
 } // namespace
+
+SteamProcess FindSteam(SteamProcessQuery const& query) {
+    SteamProcess out;
+    auto const isSteam = [](std::optional<std::wstring> const& name) {
+        return name.has_value() && _wcsicmp(name->c_str(), L"steam.exe") == 0;
+    };
+    unsigned long const registry = query.registryPid ? query.registryPid() : 0;
+    std::optional<std::wstring> const registryName = registry != 0 && query.imageName ? query.imageName(registry) : std::nullopt;
+    if (isSteam(registryName)) {
+        out.running = true;
+        out.pid = registry;
+        out.how = "ActiveProcess pid " + std::to_string(registry) + " is steam.exe";
+        return out;
+    }
+    std::string const registryWords = registry == 0 ? std::string("ActiveProcess has no pid")
+        : registryName ? "ActiveProcess pid " + std::to_string(registry) + " is " + detect::Utf8(*registryName) + ", not Steam"
+                       : "ActiveProcess pid " + std::to_string(registry) + " isn't running";
+    std::vector<unsigned long> const running = query.steamProcesses ? query.steamProcesses() : std::vector<unsigned long>{};
+    if (!running.empty()) {
+        out.running = true;
+        out.pid = running.front();
+        out.stalePid = true;
+        out.how = registryWords + "; steam.exe runs as pid " + std::to_string(out.pid) + " (a pid Steam left behind)";
+        return out;
+    }
+    out.how = registryWords + "; no steam.exe runs";
+    return out;
+}
+
+SteamProcessQuery SystemSteamQuery() {
+    SteamProcessQuery query;
+    query.registryPid = [] {
+        DWORD pid = 0;
+        DWORD size = sizeof pid;
+        return RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam\\ActiveProcess", L"pid", RRF_RT_REG_DWORD, nullptr, &pid,
+                   &size) == ERROR_SUCCESS ? static_cast<unsigned long>(pid) : 0ul;
+    };
+    query.imageName = [](unsigned long pid) -> std::optional<std::wstring> {
+        HANDLE const process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid);
+        if (process == nullptr) {
+            return std::nullopt;
+        }
+        std::optional<std::wstring> name;
+        wchar_t path[MAX_PATH * 2]{};
+        DWORD length = static_cast<DWORD>(std::size(path));
+        if (WaitForSingleObject(process, 0) == WAIT_TIMEOUT && QueryFullProcessImageNameW(process, 0, path, &length) && length > 0) {
+            name = fs::path(std::wstring(path, length)).filename().wstring();
+        }
+        CloseHandle(process);
+        return name;
+    };
+    query.steamProcesses = [] {
+        std::vector<unsigned long> out;
+        DWORD session = 0;
+        bool const knowSession = ProcessIdToSessionId(GetCurrentProcessId(), &session) != FALSE;
+        HANDLE const snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snapshot == INVALID_HANDLE_VALUE) {
+            return out;
+        }
+        PROCESSENTRY32W entry{};
+        entry.dwSize = sizeof entry;
+        for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry)) {
+            if (_wcsicmp(entry.szExeFile, L"steam.exe") != 0) {
+                continue;
+            }
+            DWORD theirs = 0;
+            if (knowSession && ProcessIdToSessionId(entry.th32ProcessID, &theirs) && theirs != session) {
+                continue;  // another user's Steam: not this player's
+            }
+            out.push_back(entry.th32ProcessID);
+        }
+        CloseHandle(snapshot);
+        return out;
+    };
+    return query;
+}
 
 fs::path NormalizeSteamPath(std::wstring_view raw) {
     auto trim = [](std::wstring_view value) {

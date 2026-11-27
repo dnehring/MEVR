@@ -4345,6 +4345,93 @@ void TestRightGripHolds() {
 
 // The right stick click as RB (the default RB source): commit delay, tap after the double-click
 // window, Halcyon's double-click recenter, the stick pushed over, the chords.
+// ME1's controller recenter on the sequels' controllers (T43): the right stick double-clicked, counted as Halcyon LE1 counts
+// R3 on the game's pad and as RbFromStickClick and PowerHoldFromStickClick count it (so the power wheel's hold never opens on
+// the second press).
+void TestRecenterFromStickClick() {
+    using namespace mevr::game::gamepad;
+    RecenterClick s;
+    RbClickInput in;
+    in.enabled = true;
+    std::uint64_t t = 1000;
+    auto const step = [&](bool click, std::uint64_t advance) {
+        t += advance;
+        in.click = click;
+        in.nowMs = t;
+        return RecenterFromStickClick(s, in);
+    };
+    // Two quick clicks: the recenter at the second press, 180 ms after the first.
+    CHECK(!step(true, 0));
+    CHECK(!step(false, 60));
+    CHECK(step(true, 120));
+    CHECK(!step(true, 50));    // held: once
+    CHECK(!step(false, 10));
+    // The pair is used up: a third press 100 ms later is a new first one, a fourth inside the window recenters again.
+    CHECK(!step(true, 90));
+    CHECK(!step(false, 30));
+    CHECK(step(true, 100));
+    CHECK(!step(false, 30));
+    // Press to press, kRbDoubleClickMs: 400 is a double-click, 401 isn't (the second press is a new first one).
+    t += 2000;
+    CHECK(!step(true, 0));
+    CHECK(!step(false, 100));
+    CHECK(step(true, 300));
+    CHECK(!step(false, 10));
+    t += 2000;
+    CHECK(!step(true, 0));
+    CHECK(!step(false, 100));
+    CHECK(!step(true, 301));
+    CHECK(!step(false, 10));
+    CHECK(step(true, 100));   // ...and that one's pair
+    CHECK(!step(false, 10));
+    // A long first press (the power wheel's hold, 0.3 s) still counts press to press, as on ME1.
+    t += 2000;
+    CHECK(!step(true, 0));
+    CHECK(!step(true, 350));
+    CHECK(!step(false, 10));
+    CHECK(!step(true, 100));  // 460 ms press to press: no
+    CHECK(!step(false, 10));
+    // The both-sticks chord: a press with the left click down is never counted, nor does it end a pending first press.
+    t += 2000;
+    CHECK(!step(true, 0));
+    CHECK(!step(false, 50));
+    in.otherClick = true;
+    CHECK(!step(true, 50));
+    CHECK(!step(false, 50));
+    in.otherClick = false;
+    CHECK(step(true, 50));    // 200 ms after the first counted press
+    CHECK(!step(false, 10));
+    // Reserved clicks (the test loop's chord) count nothing.
+    t += 2000;
+    in.reserved = true;
+    CHECK(!step(true, 0));
+    CHECK(!step(false, 50));
+    CHECK(!step(true, 50));
+    CHECK(!step(false, 10));
+    in.reserved = false;
+    // Not enabled (Halcyon's own menu open): nothing counts, and the first press waiting is forgotten.
+    t += 2000;
+    CHECK(!step(true, 0));
+    CHECK(!step(false, 50));
+    in.enabled = false;
+    CHECK(!step(true, 50));
+    CHECK(!step(false, 10));
+    in.enabled = true;
+    CHECK(!step(true, 50));   // a new first press
+    CHECK(!step(false, 10));
+    CHECK(step(true, 100));
+    CHECK(!step(false, 10));
+    // No clock: nothing counts.
+    in.nowMs = 0;
+    s = {};
+    in.click = true;
+    CHECK(!RecenterFromStickClick(s, in));
+    in.click = false;
+    CHECK(!RecenterFromStickClick(s, in));
+    in.click = true;
+    CHECK(!RecenterFromStickClick(s, in));
+}
+
 void TestRbFromStickClick() {
     using namespace mevr::game::gamepad;
     using Phase = RbClick::Phase;
@@ -12757,6 +12844,7 @@ int main() {
     TestRightGripFree();
     TestRightGripHolds();
     TestRbFromStickClick();
+    TestRecenterFromStickClick();
     TestStickChord();
     TestStickChordFirst();
     TestGameMenuRequest();

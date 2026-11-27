@@ -1,0 +1,146 @@
+---
+type: Workstream
+title: ME2 and ME3 to a beta
+description: What is left to take Mass Effect 2 and 3 to a beta (lane BETA1's audit of T01-T61 against main 1a718bf2, 2026-11-27) - the beta blockers, the unification gaps, the verification debt, the owner's decisions, the headset checks, the post-beta list and the order of lanes - and what lane BETA2 closed of it.
+tags: [me2, me3, beta, process, performance, installer]
+status: draft
+timestamp: 2026-11-27T20:00:00Z
+generated: { by: claude-code/opus-5.5, at: 2026-11-27T20:00:00Z }
+---
+
+# The owner's words (2026-11-27)
+
+"Evaluate all of the pending work which is required to finish up the unification to get Mass Effect 2 and 3 into a beta
+state." The standing rules apply: ME2 and ME3 continue ME1 (its systems and defaults, deviating only where the game forces
+it); one shared core with per-game adapters, never another game-specific copy; nothing depends on a controller's menu or
+system button (a Quest 3 over Link is the audience); players are never asked to change runtime settings.
+
+# The headline
+
+- **The sequels are close to ME1's parity in code.** Both sequel renderers call 59 of the 66 common seams (the generated
+  seam table at the end of [the ledger](../../trilogy-parity-ledger.md)); nearly every game module has `run` status on LE2
+  and LE3. What is open is verification, the first hours of each campaign, and performance on the audience's headset.
+- **Neither campaign's opening has been played through**, by script or by the owner. ME2's new career stopped at Lazarus's
+  first cover tutorial on 2026-11-26 (fixed in code since, `game/ScriptedCover`; one of three tutorial checks heard
+  "yes" on the fake headset). ME3's Earth prologue and Mars were never played: no save, ladders, ME3's cover checks and
+  vaults with no default VR route.
+- **Performance on a streamed Quest is unmeasured on both sequels.** Both render two full scenes a frame (no one-Draw);
+  ME3's render thread measured 10.77 ms of an 11.1 ms budget at Save 31's CIC (research/49, 2026-11-23). ME1's
+  streamed-Meta frame pacing was missing on both until lane BETA2 (below).
+
+# Beta blockers (what a player meets in the first hours)
+
+| | what | size | the work |
+|---|---|---|---|
+| B1 | ME2's Lazarus run-through (T31, T05): `LS7_Cover_Tutorial_A` stopped the owner; LS15 and LS25 (the native `SFXSeqAct_IsPawnInCover`) unverified; other Lazarus gates (the reload tutorial's `SFXSeqEvt_TutorialReload`, squad-order and power prompts) unchecked | medium | a Kismet census of every tutorial check, then a scripted walk from the first save to the shuttle |
+| B2 | ME3 has no default vault or climb-up (T33): cover snapping refused, the double A opt-in (`gTraversalGestures` false), the sprint withdraws the storm intent | medium + a yes | a census of mantle and climb nodes on the main path; ME2's double A with the step to the slot on ME3, on after the owner's yes |
+| B3 | ME3's first hour never played (T57, T31, T55): no prologue or Mars save; `BioD_ProEar_200`'s ladders (6.2 m, 4 m) seen only at Firebase Dagger; ProEar's native cover checks | medium | a new career by script (or `open BioP_ProEar`), the prologue and Mars walked, fixed as they stop |
+| B4 | performance and pacing on a streamed Quest (T10, T08, T07): two scene renders a frame; R24 missing; ME3's 10.8 ms unexplained; no headset frame numbers | medium + a run | **pacing ported by BETA2**; a perf-probe pass at heavy spots per game; the owner's Quest run with fpsVR |
+| B5 | the cast animation in front of the eyes on every power (T55, rule 33): ME2's torso or right arm 0.3-0.5 s into a cast, ME3's right arm leaving the rifle (research/86 section 10 item 3) | medium | the cast additives into the base pose and `game/PoseCovers` on both; `power-vfx-audit.ps1` before and after |
+| B6 | ME2's bypass and hacking minigames by fingertip (T39): no clicks in the owner's 2026-11-18 run, the pointer at the window's right edge | medium | the fingertip's mapping on the wrist screen; whether the sticks still work as a fallback |
+| B7 | MEVR Setup's `--launch` on a stale Steam pid (T52) | small | **fixed by BETA2** |
+| B8 | our ASI loader never seen loading a sequel (T51, T52): every game here runs LEBinkProxy | small, blocking if broken | one Launch per sequel with our `bink2w64.dll` (`MEVRLoader.log`: `-game 2: started`), with the owner's OK to swap LEBinkProxy for a run |
+| B9 | two untriaged ME2 crashes of 2026-11-26 (T53) | small | **triaged by BETA2** (below) |
+
+# Unification gaps (ME1 systems missing or forked on a sequel; not blocking)
+
+- T10/R24 frame pacing: ported (BETA2). T08 R02-R05: one-Draw and the replay, large, "not now".
+- T17: the Performance modes greyed on both (bundle the levers that exist: size, FSR, foliage).
+- T41/G28: ME3's wrist status and gun panel (its HUD crops). T39/G23: the UI-world figure and the armour locker on both.
+- T36: ME3 stops animating skeletal meshes without window focus (0 `UpdateSkelPose` calls, research/57 section 10); ME2
+  unknown. Check, then port `game/FocusPause`.
+- T43/T13: the sequels' controller recenter needed the menu button: **ME1's right stick double-click since BETA2**.
+- T50/G38: sound placement on Wwise (OpenAL Soft is n/a: neither sequel's exe uses OpenAL). Large, no design yet.
+- T34: ME3's action cameras (melee, hit, cover entry) go third person; the heavy "chamber and strike" is opt-in (Q7).
+- T25: the quick grabs' draw-follow is ME1-only; ME3's Holster button is greyed though `le3PutAway` is its default.
+- T48: no mute or `SkipNode` on either sequel (experimental).
+- Refactors: T16 (ME3's own `Le3SceneCapture`), T57/Forks 4 (ME2's vault onto `climb::Adapter`), T05 (runner and save
+  tools), T02 (LE1's own composition). T35/G44: the Hammerhead and the Atlas, later by decision.
+
+# Verification debt (built, unseen; the check that closes it)
+
+- **ME3's combat sweep on `me3-combat.ps1`, unattended:** T22 hand aim (`hand aim: shot N:`), T23 view level and kick, T14
+  crosshair, T24 dot and holo (`sights.ps1 -Game LE3`), T31 VR cover, T34 the light stroke (`melee.ps1 -Game LE3`), T19 body
+  bounds with hands, T28's Interpolate flag.
+- **ME3 with a squad:** T46 placement, orders and the answer (`place.ps1 -Game LE3`), T45 the wheel at the hand: the
+  fixture's `FinalizeParty` needs members.
+- **ME2 on Save 4, unattended:** T45/G57 the wheel at the hand, T46 attack and power orders, T25 the combat let-go and the
+  SMG slot (a Vanguard from `tools/qa-combos`), T23 aim-assist zeroing, T29's late start (`posture-walk.ps1 -Phases start`),
+  T30 snap turn and the walk toward the hand.
+- **Lazarus:** LS15 and LS25 (`mevr cover scripted test`, `crouched-cover.ps1`): part of B1.
+- T15 Veetor's interrupt (a pre-Veetor save); T42 ME2's landing, the orbit scanner by ray and ME3's scan, orbit and probe
+  (`galaxy.ps1`); T47 voice orders (`voice.request wav` per game); T48 ME2's srText cards; T44 ME3's biotics cast at a hostile
+  (`biotics.ps1 -Game LE3` with `power-arc-cover.ps1`'s spawn); T13 the tilted recenter (a replay that feeds a tilted base);
+  T37 ME3's menu pause, ME2's Holster button; T39 the sequels' own GUI tags (Normandy fixtures); T58, T59, T21 (fingers, hand
+  contact, the gun in either hand). T51/T52 our loader and Setup's repair and uninstall on a real sequel need the owner's OK.
+- T01: R33 (hotkeys only with the game in front) and R34 (no off-thread ProcessEvent on ME3): a grep of the owner's logs.
+
+# The owner's decisions that gate beta
+
+- **Q1** the sequels' picture defaults: the Quest profile puts 39% of a dark ME2 frame under the LCD's black floor; the
+  PS VR2 neutral or brighter; ME2's `DisplayGamma`.
+- **Q7** ME3's roll/evade input (refused on foot today) and the heavy "chamber and strike".
+- **New:** ME3's double-A vault and climb with ME2's step to the slot, on by default (B2).
+- **2026-11-18 night:** share the seven values ME2 kept (`steadyIdle`, the pistol sight, the reticle, the voice device and
+  model, the wrist list, the cockpit script).
+- **Q19** backing up with the weapon away; the sequels' eye distance after the AU9 A/B; **Q17 (b)** `windowEyes`.
+- Per-game performance defaults beyond the second eye (`umbraQueryWait`, `minScreenRadiusPx`, one-Draw) if B4's pass shows
+  gains, **and the early frame wait on the sequels for headsets that aren't streamed Meta ones** (BETA2's question below).
+- What beta means per game: which features must be headset-accepted, and whether ME3 waits for ME2 (rule 20: ME2 first).
+
+# Headset-only checks, grouped
+
+[notes/headset-checklist.md](../../../notes/headset-checklist.md) section 8 and its ME2 and ME3 parts have the lines.
+
+- **Picture and comfort:** T06 fusion, T09 life-size and ME3's lamp flares, T03 dark scenes, T10 the Quest's rate after
+  loads (fpsVR), T56 depth with Virtual Desktop's SSW, T20 an OBS capture.
+- **Body:** T27 calibration per controller type, T21 floor and height (standing, seated, crouched), the forearm twist, hands
+  while walking, the eye-distance A/B, the hit flinch, T55's base pose and stepping legs.
+- **Controls:** T43 the both-sticks hold and the right stick double-click, T38 ME3's wrist tap, T37 the menus, T25 holster
+  reach, T32 sprint, T34 melee, T30 snap turn and vignette, T31 crouch and "magnetic" cover, T33 vault distance and cue, T57
+  ME3's ladders.
+- **Combat and squad:** T24 the sight's eye box, T44 the push, gesture targets and biotic haptics, T45 and T46 the wheel at
+  the hand and the B arc, T47 a real microphone.
+- **Scenes and screens:** T18 title and loads, T15 cinema and interrupts, T39 ME2's hacking by fingertip, T42 the galaxy
+  projector, T49 first-person conversations (experimental), T35 ME3's mounted guns.
+
+# Post-beta, or later by decision
+
+T26 the reload by hand (to be redesigned with the owner); T35 the Hammerhead, Skycar and Atlas, ME3's moving guns; T08
+one-Draw on the sequels; T49 and T48 ship experimental and off; T54, T55's Phase 3 extras, T58's treatments, T59's dash and
+other kits, T60 temporal upscaling, T56 depth (off); T50 Wwise sound placement; the refactors (T16, T05, Forks 4, LE1's T02).
+Dropped: HDR, the classic menu tab (G56).
+
+# The order of lanes
+
+At most two lanes at a time, one game run at a time (`tools/le2-halcyon-run/run-lock.ps1`).
+
+1. **Wave 1.** L1, ME2's first hours by script (holds the ME2 runs): the tutorial census, Lazarus to the shuttle (B1),
+   Freedom's Progress to Veetor (a pre-Veetor fixture for T15), Save 4's items, hacking by fingertip (B6). L2, no game run
+   (**lane BETA2**): pacing (B4, T10), Setup's stale pid (B7), the recenter (T43), B9's triage, the plan and ledger refresh.
+2. **Wave 2.** L3, ME3's first hours (prologue, Mars, the traversal census, the double A once the owner says yes; B2, B3).
+   L4, the body during casts and actions (B5), ME3's action cameras (T34), ME3's HUD crops (T41).
+3. **Wave 3.** L5, the combat sweep (ME3's fixture with two squadmates; ME2's Save 4 items). L6, the performance pass (heavy
+   spots per sequel; ME3's 10.8 ms; per-game levers for the owner).
+4. **Wave 4.** A beta package (`tools/package-release.ps1 -Games LE1,LE2,LE3`); our loader and Setup's repair and uninstall
+   on one real sequel with the owner's OK (B8); the owner's headset pass on ME2, then ME3 (Quest 3 over Link and over
+   Virtual Desktop, with fpsVR), the decisions above asked first.
+
+# What lane BETA2 closed (2026-11-27, no game run)
+
+- **B4/T10, frame pacing:** `plugin/QuestPacing` in all three hosts, the sequels through MevrSeams group 7 in their
+  `RunFrame` (research/22 "Frame pacing on the sequels"). On a headset that isn't a streamed Meta one nothing changes.
+- **T43/T13, the recenter:** ME1's right stick double-click on the sequels' controllers (`gamepad::RecenterFromStickClick`).
+- **B7/T52:** Setup's Steam check takes a live `steam.exe`, never a stale `ActiveProcess\pid` (research/33 section 19).
+- **B9/T53:** the 20:22 fault was in the game's own level load of the Lair's locally modified chase packages (the Skycar
+  lane's lip-sync experiment, since restored); the 21:05 fault was `UWorld::SpawnActor` writing into a level whose actor
+  array had no data, called by the mod; which module asked could not be resolved (its hot-reload copy and PDB were rebuilt
+  over). Recorded in [docs/le2-skycar-research.md](../../le2-skycar-research.md) "Two crashes of 2026-11-26" with the run
+  that would confirm it.
+
+# Citations
+
+- [docs/trilogy-plan.md](../../trilogy-plan.md) (T01-T61), [docs/trilogy-parity-ledger.md](../../trilogy-parity-ledger.md).
+- [research/22](../../../research/22-performance-levers.md), [research/33](../../../research/33-installer.md),
+  [research/86](../../../research/86-powers-and-vfx.md), [research/23](../../../research/23-cover.md).
+- [The release workstream](release-and-install.md); [how lanes are run](how-we-run-lanes.md).

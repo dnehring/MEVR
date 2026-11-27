@@ -1186,6 +1186,9 @@ set(MEVR_SEQUEL_RENDER_PERF_SOURCES
     src/plugin/SceneCaptureTarget.hpp src/core/vr/SceneCaptureScope.hpp
     src/plugin/DrawReplay.cpp src/plugin/DrawReplay.hpp
     src/core/d3d11/ShaderReflect.cpp src/core/d3d11/ShaderReflect.hpp src/core/vr/ScreenMatrix.cpp src/core/vr/ScreenMatrix.hpp
+    # ME1's frame pacing (research/22, T10): the early wait, the full loop and the streamed-Meta cadence watch, through
+    # MevrSeams group 7 in the renderers' RunFrame.
+    src/plugin/QuestPacing.cpp src/plugin/QuestPacing.hpp src/core/vr/QuestPacing.cpp src/core/vr/QuestPacing.hpp
 )
 
 function(mevr_add_plugin game)
@@ -2012,7 +2015,8 @@ if (MEVR_BUILD_TESTS)
     target_compile_definitions(mevr-quest-pacing-host-tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(mevr-quest-pacing-host-tests PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
     add_dependencies(mevr-tests mevr-quest-pacing-host-tests)
-    foreach(pacing_case no-headset unsupported refresh cycle single-rate rejected stop-restore performance perf-unsupported psvr2-auto)
+    foreach(pacing_case no-headset unsupported refresh cycle single-rate rejected stop-restore performance perf-unsupported psvr2-auto
+            early-auto-le1 early-auto-sequel early-forced)
         add_test(NAME mevr-quest-pacing-${pacing_case} COMMAND mevr-quest-pacing-host-tests ${pacing_case})
     endforeach()
     # Every `k...Rva = 0x...` constant in src/ is in our RVA table (engine/Addresses.hpp, research/34 stage 4).

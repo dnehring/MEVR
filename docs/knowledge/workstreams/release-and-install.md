@@ -27,8 +27,9 @@ the recent release I assume." Then "Reinstall now" after the hand fix.
 
 # Known findings
 
-- MEVR Setup's `--launch` fails on a stale `HKCU\Software\Valve\Steam\ActiveProcess\pid` (`src/install/Launch.cpp`
-  SteamRunning): fix offered, not done.
+- MEVR Setup's `--launch` failed on a stale `HKCU\Software\Valve\Steam\ActiveProcess\pid` (`src/install/Launch.cpp`
+  SteamRunning): fixed 2026-11-27 (lane BETA2, `launch::FindSteam`: a live `steam.exe` counts, research/33 section 19); a real
+  Steam left with a stale value is still to check.
 - The 0.4.0 package's `cockpit.txt` lacked the auto-turret switch lines; fixed in new packages; a 0.4.1 was offered.
 - Development leftovers in the game folders (`LE2MEVR.modpath`, `LE3MEVR.modpath`, `*_mod.dll`) are ignored by the players'
   build; an uninstall on ME2/ME3 would put the development hosts back from Setup's backups.

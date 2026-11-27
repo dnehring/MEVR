@@ -45,6 +45,10 @@ bool IsMenuInputOwned(unsigned char* moveValue = nullptr, unsigned char* lookVal
 // (journal/squad/pause) is up. Gameplay and conversations are NOT paused. Reliable, noise-free.
 bool IsGamePaused() noexcept;
 
+// [MEVR] research/22 (T10): the world's identity (its WorldInfo's address, 0 when unreadable) and whether the player
+// controller has a pawn, for ME1's frame pacing (its per-level recovery budget). Pure reads, SEH-guarded; false if unreadable.
+bool ReadWorldIdentitySEH(std::uint64_t* world, bool* hasPawn) noexcept;
+
 // Diagnostic: fill out[0..4] = {P1, PlayerController, WorldInfo, Pauser, bPlayersOnly} for logging.
 void GetPauseChain(unsigned long long out[5]) noexcept;
 

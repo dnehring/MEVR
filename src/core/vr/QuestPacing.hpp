@@ -10,6 +10,14 @@ namespace mevr::vr::quest_pacing {
 enum class Action { Refresh, RefreshCycle, Performance };
 // Unknown tokens fail closed. List order is significant; auto is headset-specific.
 std::vector<Action> Actions(std::string_view value, bool streamed);
+// The frame loop's wait (research/22 "A Quest stuck at half rate after a load"): true = xrWaitFrame for the next frame right
+// after xrEndFrame, before the game renders it (the early wait); false = at Present, once the game has rendered the frame
+// (Halcyon's own order, the late wait). [Performance] earlyFrameWait: `automatic` when the key is absent or "auto", else
+// `forced` (its value as a number: 0 the late wait, anything else the early one). `streamed`: a streamed Meta headset
+// (colour::StreamedHeadset), which auto always gives the late wait. `autoEarlyElsewhere`: what auto means for any other
+// headset, the game's own default (ME1 true: the PS VR2 needed the early wait for 90 Hz in October 2026; the sequels false:
+// their renderers always waited late and haven't been measured with the early wait).
+bool EarlyWait(bool automatic, int forced, bool streamed, bool autoEarlyElsewhere);
 char const* Name(Action action);
 struct Sample {
     double now = 0, interval = 0, work = 0, period = 0;

@@ -145,7 +145,11 @@ owes a headset check. Ids in brackets are ledger rows (R = renderer table, G = g
 These unblock the most: almost every other entry gets smaller once they land.
 
 #### T01 One seam vocabulary and renderer capabilities [Seams; Forks 14; R32, R33, R34; G53]
-- **State:** LE1 build · LE2 build · LE3 build
+- **State:** LE1 build · LE2 done · LE3 done (audit 2026-11-27)
+  Before: LE1 build · LE2 build · LE3 build
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** the sequels' part is done:
+  each sequel tree calls 59 of the 66 common seams (ME2 4 seams of its own, ME3 2; the ledger's generated seam table). Left:
+  LE1's migration onto `MevrSeams`; R33 and R34 by a grep of the owner's ME2 and ME3 logs.
 - **Lives in:** `src/halcyon/MevrSeams.h` (26 functions in six groups: session and frame, view, eye image, composition,
   input and threads, capabilities), implemented once in the host; `RendererCaps` in `plugin/Renderer.hpp`.
 - **Left, every game:** each Halcyon tree includes the one header in place of its own `mevr_bridge.h` signatures (they
@@ -164,7 +168,11 @@ These unblock the most: almost every other entry gets smaller once they land.
   person in cover too (upstream ME3 went third person there, `CoverThirdPerson`); its check is the combat save's.
 
 #### T02 One sequel bridge, one overlay composition, one menu glue [Forks 1, 2, 13; R20; R17]
-- **State:** LE1 build · LE2 build · LE3 build
+- **State:** LE1 build · LE2 done · LE3 done (audit 2026-11-27)
+  Before: LE1 build · LE2 build · LE3 build
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** `HalcyonSequelBridge` and
+  `SequelOverlays` seen in runs (ME2 `20261116-150654`, ME3 lane U3's Save 31). Left: only LE1's composition; R17 (the
+  swapchain cap on ME3) unseen.
 - **Lives in:** one `OverlayFrame` (U1). Since lane U2 (2026-11-16): `plugin/HalcyonSequelBridge.cpp` for the seams the
   two sequel bridges repeated (session, frame, view, recenter, controller merge, cinema screen, galaxy settings),
   `plugin/SequelOverlays.cpp` as the one composition for both sequels (capabilities plus each game's adapter,
@@ -201,7 +209,12 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Waits for:** T01. **Who:** EY.
 
 #### T04 Engine access on our reflection layer; no LExSDKv2 in a players' build [G52, G50, G55; G02's fallback]
-- **State:** LE1 done · LE2 done · LE3 verify
+- **State:** LE1 done · LE2 done · LE3 done (probably) (audit 2026-11-27)
+  Before: LE1 done · LE2 done · LE3 verify
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** the owner's ME3 headset
+  sessions of 2026-11-26 (research/57 section 10's logs) came after Setup's install of the players' monolithic build
+  (2026-11-22); whether a development deploy came in between is unknown, so confirm `reflect: no LExSDKv2 cross-check in this
+  build` in that log.
 - **Lives in:** `src/ue3`, `engine/GameAdapter.hpp`, `engine/Addresses.hpp`, `engine/ReflectCheck`. How it was done and
   how to check a build: research/34 section 6.4.
 - **Done 2026-11-16 (seen in the game: ME2 development `reflect: 637 of 637`, ME2 monolithic to gameplay with `reflect:
@@ -223,6 +236,10 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T05 One test runner and one save-tool interface [Forks 10; G54; R25]
 - **State:** LE1 build · LE2 build · LE3 build
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** "the ME3 combat fixture
+  blocks every verify" no longer holds: a combat fixture by console exists since dce2ef68
+  (`tools/le2-halcyon-run/me3-combat.ps1`, research/le3-combat-fixtures.md "A combat fixture by console"), and a fight
+  quicksave (research/88). The runner and the save tools are still forked.
 - **Lives in:** today `tools/fake-headset-session.ps1` (LE1), `tools/le2-halcyon-run` (ME2, with an ME3 mode),
   `tools/qa-le2` and the diagnostic LE2 host (`MEVR_LE2_DIAGNOSTIC`), three launchers, and two save contracts
   (`tools/le1-save.py` rewinds; `tools/le2-save.py` recipes and receipts, which `le3-save.py` imports).
@@ -248,7 +265,11 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Waits for:** the owner's headset. **Who:** nobody (headset).
 
 #### T07 The perf probe on every host [R26]
-- **State:** LE1 build · LE2 build · LE3 build
+- **State:** LE1 done · LE2 done · LE3 done (audit 2026-11-27)
+  Before: LE1 build · LE2 build · LE3 build
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** the probe runs on both
+  sequels with the Present seams (`MevrSeams::PerfPresentScope`): research/sequel-render-levers.md "Results", research/49's
+  numbers of 2026-11-23.
 - **Lives in:** `plugin/PerfProbe`, `core/vr/FrameProbe`, `tools/perf-probe.ps1` and `.py`.
 - **Left:** `PerfProbe` includes Halcyon LE1 headers: split those out (the LE1 part of the work). **ME2, ME3:** the
   seams at each renderer's Present, `xrWaitFrame` and `xrBeginFrame`.
@@ -258,7 +279,12 @@ These unblock the most: almost every other entry gets smaller once they land.
   sequels without it. **Who:** PL.
 
 #### T08 The render levers: one-Draw stereo, the replay, Umbra, kept shader states [R02, R03, R04, R05, R07, R08, R09]
-- **State:** LE1 done · LE2 build · LE3 build
+- **State:** LE1 done · LE2 build (one-Draw) · LE3 build (one-Draw) (audit 2026-11-27)
+  Before: LE1 done · LE2 build · LE3 build
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** `keepBoundShaderStates`
+  seen on both (ME2 161 kept, about 0.4 ms; ME3 436, about 0.8 ms), the second-eye defaults seen (`umbraShareResults=1` on
+  both, ME2's `sfrReplayRetry=0`). Left: one-Draw (`sharePassVerified` is never set for LE2 or LE3,
+  `plugin/RenderLeversTable.hpp`), the replay, R04 and R05; the "Left" line's first step is done.
 - **Lives in:** `plugin/RenderLevers`, `plugin/DrawReplay`, `core/vr/ScreenMatrix`, `core/d3d11/ShaderReflect`. The
   recorder and replay are already game-independent; what is per game is an address table and a seam.
 - **Left, ME2 and ME3:** first `keepBoundShaderStates` (R08: the cheapest win, about 5 ms cold on LE1; sample the sequel's
@@ -328,12 +354,23 @@ These unblock the most: almost every other entry gets smaller once they land.
   window, lane FL (2026-11-17); ME3's defaults, lane DEF2 (2026-11-17).
 
 #### T10 Frame pacing for streamed headsets [R24]
-- **State:** LE1 done · LE2 build · LE3 build
-- **Lives in:** `plugin/QuestPacing`; seams `EarlyFrameWait`, `FullFrameLoop`, `QuestPacing*`.
-- **Left, ME2 and ME3:** an `xrWaitFrame` seam in each renderer's `RunFrame`; the sequels run upstream's pacing.
+- **State:** LE1 done · LE2 headset (built 2026-11-27) · LE3 headset (built 2026-11-27)
+- **Lives in:** `plugin/QuestPacing` (one module, three hosts) and `core/vr/QuestPacing`; LE1's seams
+  `MevrBridge::EarlyFrameWait`, `FullFrameLoop`, `QuestPacing*`, the sequels' `MevrSeams` group 7 of the same names (called in
+  each `RunFrame`, `src/halcyon/le2/me2_xr.cpp` and `le3/me2_xr.cpp`; the world's identity from each engine probe's
+  `ReadWorldIdentitySEH`). research/22 "Frame pacing on the sequels".
+- **Done (lane BETA2, 2026-11-27; built and unit-tested, not run):** ME1's defaults: `pacingRecovery = auto` (the refresh
+  requests only for a streamed Meta headset), `pacingRecoveryTries = 3`, `frameLoop = halcyon`; `earlyFrameWait = auto` keeps
+  each sequel's late wait for every headset (ME1's auto for a streamed Meta headset; for the others ME1 waits early: the
+  owner's question below). Upstream's display lock at one period stands down for a frame the early wait or the full loop
+  already waited for; its half rate holds and counts as capped. On a headset that isn't a streamed Meta one nothing changes
+  (new log lines only). ME1's compiled code compared before and after (research/22).
+- **Left:** the owner's Quest over Link and Virtual Desktop after loads on each sequel (fpsVR; notes/headset-checklist.md
+  section 8); one fake-headset run per sequel for the log lines; an A/B of the early wait on the sequels
+  (`tools/perf-ab.ps1 -Key earlyFrameWait -Values 0,1`) before the owner decides it for headsets that aren't streamed Meta ones.
 - **Closes when:** a streamed Quest holds full rate after a load on each sequel (a headset check; the null driver can't
   show it).
-- **Waits for:** T01, T07. **Who:** nobody yet.
+- **Waits for:** the owner's headset. **Who:** lane BETA2 (the port).
 
 #### T11 The engine's settings, applied by the mod [R11, R12]
 - **State:** LE1 done · LE2 done · LE3 done (2026-11-16, lane SP2: the close condition below met)
@@ -353,7 +390,10 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Waits for:** nothing; once T08 brings the replay to a sequel the gate follows the capability. **Who:** GF.
 
 #### T12 The motion-blur guard [R10]
-- **State:** LE1 done · LE2 verify · LE3 verify
+- **State:** LE1 done · LE2 done (fake headset; the headset left) · LE3 verify (audit 2026-11-27)
+  Before: LE1 done · LE2 verify · LE3 verify
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** ME2's five pairs seen
+  (Save 4); ME3's seven seen at the recenter, other scenes unseen (ledger R10).
 - **Lives in:** `plugin/MotionBlurGuard`, with a per-game proxy-pair table in `engine/Addresses.hpp`.
 - **Done, ME2 (lane AU6, 2026-11-18, d9ba2593):** five audited proxy pairs, installed and healthy on Save 4 (81 conversions in
   40 s, 0 unknown), the menu-return reapply standing down (research/le2-motion-blur-guard.md). **Left:** the headset (no
@@ -362,7 +402,12 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Waits for:** nothing. **Who:** nobody yet.
 
 #### T13 Recenter, and the tilted start removed [R28]
-- **State:** LE1 done · LE2 build · LE3 build
+- **State:** LE1 done · LE2 verify · LE3 verify (audit 2026-11-27)
+  Before: LE1 done · LE2 build · LE3 build
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** both sequels call
+  `RecenterOrientation` (le2 and le3 `me2_xr.cpp`, 036d544b; ledger R28): the "never call" above no longer holds. The
+  yaw-only path was seen; the tilt correction never triggered (the fake headset gives no tilted base: a replay that feeds one
+  closes it). The controller's recenter: T43.
 - **Lives in:** `core/vr/Recenter`, `plugin/RecenterTilt`, seam `RecenterOrientation`.
 - **Left, ME2 and ME3:** both recenter yaw-only and never call `RecenterOrientation`, so SteamVR's upside-down start
   reaches them (`RendererLe2::RecenterTiltDeg` answers 60 and nothing reads it).
@@ -371,6 +416,9 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T14 The HUD panel, the hand reticle, the game's crosshair hidden [R18, R19]
 - **State:** LE1 done · LE2 headset · LE3 verify
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** ME3's HUD panel seen (Save
+  31); the hidden crosshair and the combat HUD are unseen though the combat fixture exists (`me3-combat.ps1`): they no longer
+  wait for the owner's combat save.
 - **Lives in:** `plugin/HudPanel`, `plugin/HandReticle`, `game/ScreenReticle`.
 - **Left, ME3:** the gameplay HUD is on the panel since 2026-11-16 (lane HU: `hudPanelGameplay`, ME1's `Hud()` defaults;
   the stereo plan in mode 2 by itself; research/le3-hud-panel.md); its combat HUD is unseen (no combat fixture). The crosshair
@@ -383,6 +431,9 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T15 The cinema screen, its backdrop, the fade, and interrupts [R21]
 - **State:** LE1 done · LE2 verify · LE3 verify
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** ME3's 3D screen seen in
+  the FPC lanes (Khalisah's interview, the docking officer), its interrupts unseen; ME2's cinema seen (the m5-cinema run),
+  Veetor's interrupt unseen (no pre-Veetor save).
 - **Lives in:** `plugin/CineScreen`, `core/vr/CineScreen`, `plugin/CinemaBackdrop`, `plugin/TransitionFade`,
   `plugin/SequelCinema`; interrupts through `PadMerge::ConversationTriggers`.
 - **ME3 (lane AU1, 2026-11-18):** the 3D screen is ME3's default as on ME1 and ME2 (the owner): every corroborated cinematic,
@@ -446,7 +497,11 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Waits for:** T21 on ME3 for a body to look at. **Who:** nobody yet.
 
 #### T20 The spectator mirror, the streamer view [R30]
-- **State:** LE1 verify · LE2 verify · LE3 verify (built 2026-11-23, the owner: a streamer view for promotional footage)
+- **State:** LE1 verify · LE2 done (fake headset) · LE3 done (fake headset) (audit 2026-11-27)
+  Before: LE1 verify · LE2 verify · LE3 verify (built 2026-11-23, the owner: a streamer view for promotional footage)
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** both sequels seen on the
+  fake headset (research/49 2026-11-23: the headset drops to 70 fps while the view is on). Left: a real OBS capture in the
+  headset.
 - **Lives in:** `game/Spectator` (every game, each game's reach), `plugin/Spectator` (every host), `core/vr/Spectator`; seams
   LE1 `MevrBridge::SpectatorPresent`/`SpectatorMirror`, the sequels' `MevrSeams::SpectatorPresent`/`SpectatorMirror`;
   HostServices v47 `eyeFovs`. How-to: docs/recording-promo.md; record: research/49 "2026-11-23".
@@ -456,7 +511,12 @@ These unblock the most: almost every other entry gets smaller once they land.
 ### Body and weapons
 
 #### T21 The body: arm IK, fingers, body follow, body scale, floor lock [G01, G03, G13, G14, G15]
-- **State:** LE1 done · LE2 build · LE3 verify
+- **State:** LE1 done · LE2 verify · LE3 verify (audit 2026-11-27)
+  Before: LE1 done · LE2 build · LE3 verify
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** seen on both: arm IK,
+  root-motion steps, the hands while walking (research/84), the forearm twist (902006cd), the base pose; ME3's body scale
+  settling in the owner's session (72998dd2). Unseen: fingers, hand contact, the gun in either hand (`hands.ps1`, a
+  `mod.fingers` snapshot).
 - **Lives in:** `game/ArmIk`, `engine/BonePose`, `core/ik`, `game/Fingers`, `game/BodyFollow`, `game/BodyScale`,
   `plugin/FloorLock`. Guide: [vrik-porting-guide.md](vrik-porting-guide.md).
 - **Left, ME2:** the floor lock's correction is measured on Save 4 (the final eye is the STAGE eye, 1.7526 m) and held
@@ -507,6 +567,9 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T22 Aim and the gun: hand aim, the drawn gun, the two-handed grip [G02, G04, G05]
 - **State:** LE1 done · LE2 verify · LE3 verify
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** ME2's aim and muzzle seen,
+  the support grip unseen (only with the rule forced); ME3's shots fired on the combat fixture for AU8's zoomed rule but the
+  barrel alignment never logged: `hand aim: shot N:` on `me3-combat.ps1` closes it.
 - **Lives in:** `game/HandAim`, `game/Weapon`, `game/SupportGrip`, `plugin/PadMerge`.
 - **Left, ME2:** the support grip has only its unit test: a replay with the left grip in the zone, then snapshot
   `supportGrip`. **ME3:** hand aim, the weapon frame (the SMG as its own type) and the grip all need the combat fixture.
@@ -515,7 +578,12 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Waits for:** T05's ME3 combat fixture. **Who:** C2.
 
 #### T23 No camera recoil: the view level, the gun kick, the shakes off [G09, G10, G11]
-- **State:** LE1 done · LE2 verify · LE3 build
+- **State:** LE1 done · LE2 verify · LE3 verify (audit 2026-11-27)
+  Before: LE1 done · LE2 verify · LE3 build
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** ViewLevel, GunKick and
+  CameraShake are `run` on LE3 since a10833f0 (the generated module table): "ViewLevel is LE1/LE2 only, the kick has no
+  source, the shake is a stub" no longer holds; never run in a fight (ledger G09-G11). ME2's view level and kick seen, the
+  aim-assist zeroing unmeasured.
 - **Lives in:** `game/ViewLevel`, `game/GunKick` (`core/ik/GunKick`), `game/CameraShake`.
 - **Left, ME2:** the aim-assist zeroing is unmeasured, and which gun shakes exist is unverified. **ME3:** none of the
   three runs: `ViewLevel` is `#if LE1 || LE2`, the gun kick has no shot source, `CameraShake` is a stub. ME3 has all 29
@@ -525,7 +593,11 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Waits for:** T05's ME3 combat fixture. **Who:** nobody yet (nearest: C2).
 
 #### T24 Sights and scopes [G06, G07]
-- **State:** LE1 done · LE2 build · LE3 build
+- **State:** LE1 done · LE2 done (fake headset) · LE3 verify (audit 2026-11-27)
+  Before: LE1 done · LE2 build · LE3 build
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** ME2's sights seen
+  (`sights.ps1`) and its scope capture at 3.5x and 7x; ME3's scope capture seen (AU6, 3.5x and 7x), its dot and holo unseen
+  (`sights.ps1 -Game LE3`). This entry and ledger G07 had contradicted each other.
 - **Lives in:** `game/Sights`, `core/vr/Ads`, `plugin/SightLayers`, `game/ScopeParts`, `game/ScopeCapture`,
   `plugin/ScopeCaptureSource`. Plan: research/le2-le3-vr-optics.md "LE2 implementation and first headset run", steps 1-3.
 - **Left, ME2 and ME3:** the mod's side is ME1's path on every game since 4e6cc18b (rule 30; research/le2-vrik.md "The
@@ -546,7 +618,11 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Waits for:** a sniper rifle in ME3's combat fixture (the scope capture's check there). **Who:** C4; the capture AU3.
 
 #### T25 Holsters, and only holsters draw [G08]
-- **State:** LE1 done · LE2 verify · LE3 build
+- **State:** LE1 done · LE2 verify · LE3 verify (audit 2026-11-27)
+  Before: LE1 done · LE2 verify · LE3 build
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** ME3 seen: the put-away in
+  0.95 s, the refusals, the hip draw (AU2, research/le3-combat-fixtures.md); unseen: the heavy weapon's refusal; the grab
+  buffer's draw-follow is ME1-only. ME2 seen; unseen: the combat let-go (CV2) and the SMG slot.
 - **Quick grabs** (2026-11-26, research/19 section 14, the owner's "I had to be much slower and deliberate"): the grab buffer
   (`[Holsters] grabBufferS`, every game, `core/ik/BodySlots`, unit-tested; seen on ME1's fake headset, late and early) and, on
   ME1, a grab's draw followed until the game takes it, and a weapon-away cast's finished power no longer keeps the pawn busy
@@ -645,7 +721,12 @@ These unblock the most: almost every other entry gets smaller once they land.
   ME2 does. **Who:** whoever runs the ME3 combat fixture.
 
 #### T29 Weapon drawn like exploring: the constant eye, linear walking, the draw rate [G18]
-- **State:** LE1 done · LE2 build · LE3 build
+- **State:** LE1 done · LE2 verify · LE3 verify (audit 2026-11-27)
+  Before: LE1 done · LE2 build · LE3 build
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** ME2 seen: the
+  acceleration, the speed from the push, the stop, the draw rate, the constant eye; the late-start fix unseen
+  (`posture-walk.ps1 -Phases start`). ME3 seen: start and stop, the eye at the face, the push speed; the slip after a
+  180-degree turn is open (research/38).
 - **Lives in:** `game/CombatStance`, `core/vr/CombatStance`, seam `ConstantFpEye`.
 - **Done (0601ef40, lane AU3):** section C on both sequels: the pawn's acceleration by ME1's rule (`cs::WantedAccelRate`;
   neither sequel has the four speed ramps), ME2's start/stop/skid flags off (ME3 has none), `movement: response:` measured.
@@ -693,6 +774,9 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T30 Comfort: turning, the vignette, walking toward the hand; one movement-admission query [G17; Forks 11]
 - **State:** LE1 done · LE2 verify · LE3 build
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** the "six copies" of the
+  movement admission are one; ME2's snap and smooth turn and the walk toward the hand unseen; ME3 one admission since
+  50d03b2a, its vignette fixed 2026-11-25.
 - **Lives in:** `game/Comfort`, `core/vr/Comfort`, `plugin/Vignette`.
 - **Left, ME2:** its protected run timed out before the game started: two right-stick flicks, a hand-yawed walk, a menu
   opened with the sticks held ([le2-m6-native-checks.md](le2-m6-native-checks.md)). **ME3:** the same check, and its
@@ -756,6 +840,11 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T33 Traversal: vault, climb, ladder, evade [sequel-only; Forks 4]
 - **State:** LE1 n/a · LE2 build · LE3 build
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** **ME3 has no default route
+  to a vault or a climb-up for players:** the double-A vault and climb are opt-in (`le3DoubleTap` false, `src/mod/Mod.cpp`),
+  cover snapping is refused and the sprint withdraws the storm intent (`game/Le3Traversal.cpp`), so `TryEarlyMantle` is
+  unlikely to be reached. Beta blocker B2: a census of the main path's mantle and climb nodes, ME2's double A with the step
+  to the slot on ME3, on after the owner's yes.
 - **Lives in:** `core/vr/Traversal`, `game/Traversal` (settings, commands, dispatch), `game/Le2Traversal.cpp` (ME2's
   observer since 2026-11-16), `game/Le3Traversal.cpp`, `plugin/TraversalCue`.
 - **Left:** ~~ME2's block moves to `game/Le2Traversal.cpp`~~ done 2026-11-16 (GF2, ledger Forks 4 step 1); both observers
@@ -892,7 +981,11 @@ These unblock the most: almost every other entry gets smaller once they land.
   eyes and fists within 0.01 cm. **Left:** real tracking in the headset, the moving guns.
 
 #### T36 The game's pause without window focus [G45]
-- **State:** LE1 done · LE2 check first · LE3 check first
+- **State:** LE1 done · LE2 check first · LE3 build (audit 2026-11-27)
+  Before: LE1 done · LE2 check first · LE3 check first
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** ME3 stops animating
+  skeletal meshes without window focus (0 `UpdateSkelPose` calls; research/57 section 10 "Not done"): `game/FocusPause` is
+  needed there; ME2 is still to check.
 - **Lives in:** `game/FocusPause`.
 - **Left:** check whether ME2 and ME3 freeze (`bPlayersOnly`) when the window loses focus. **Who:** nobody yet.
 
@@ -900,6 +993,9 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T37 Our main menu, its pause, and the way into the game's menus [G19, G20, G21]
 - **State:** LE1 done · LE2 verify · LE3 build
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** ME2's menu and Leave seen,
+  its Holster button never pressed; ME3's menu and pages seen, its pause unseen, and its Holster button still greyed ("Not on
+  ME3 yet", `assets/menu/main.rml`) though `le3PutAway` has been the default since 2026-11-18.
 - **Lives in:** `plugin/MainMenu`, `plugin/MainMenuSettings`, `src/plugin/menu`, `assets/menu`, `game/MenuPause`,
   `game/GameMenuRequest`.
 - **Done, ME2 and ME3 (lane LV, 2026-11-17; question 16):** a third top-bar entry, **Leave**: the level's own way out
@@ -953,6 +1049,10 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T39 The game's screens in the room and on the wrist, the pointer, the minigames [G23, G26, G24]
 - **State:** LE1 done · LE2 build · LE3 build
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** ME2's world screens seen
+  (2026-11-15); the sequels' own GUI tags (lockers, stores, research, minigames; AU1) unseen; **ME2's bypass and hacking by
+  fingertip are broken in the headset** (the owner's 2026-11-18 run: 1,174 moves at the window's right edge, 0 clicks: beta
+  blocker B6); the UI-world figure missing on both. ME3's OM2/OM3 screens seen.
 - **Lives in:** `game/WorldUi`, `plugin/WorldUi`, `plugin/GamePointer`, `game/GuiCursor`, `core/vr/GuiEvents`,
   `game/UiWorldFigure`, `plugin/OmniPad`.
 - **Done, ME3 (lane OM2, 2026-11-16):** `setWorldUi` served; the Mission Computer and the map on the wrist, War Assets in
@@ -995,6 +1095,8 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T41 HUD pieces: the wrist status and the gun's panel [G28]
 - **State:** LE1 done · LE2 headset · LE3 build
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** ME3's wrist and gun crops
+  are missing; `setHudPieces` is served on ME3 since lane OMN1 (2026-11-26) for the wrist tap only (ledger G28).
 - **Lives in:** `game/HudPieces`, `plugin/HudPieceLayers`, `core/vr/HudPieces`.
 - **Left, ME3:** `setHudPieces` isn't served, and `HudPieces` compiles LE1 field names in its `#else`: ME3's native
   wrist crop (me3-overall-goal-handoff.md, L3-4).
@@ -1057,14 +1159,28 @@ These unblock the most: almost every other entry gets smaller once they land.
 #### T43 Controller input [G49]
 - **State:** LE1 done · LE2 headset · LE3 headset
 - **Lives in:** `plugin/PadMerge`, `game/GamepadMapping`, `plugin/XrHost`, `core/xr/Input`.
-- **Left:** the both-sticks hold in a headset on each sequel (rule 16).
+- **Left:** the both-sticks hold and the right stick's double-click in a headset on each sequel (rule 16).
 - **Done (lane M2W, 2026-11-18):** the sequels keep the left stick click from the game while it is the mod's crouch toggle
   (`Options::modCrouchClick` across, `keepCrouchClick` host-only, as the right click's `keepPowerClick`); LE1 unchanged.
+- **Done (lane BETA2, 2026-11-27; the audit's gap):** the sequels' controller recenter was their renderers' double Back (the
+  left grip with the menu button, `GamepadMapping.cpp`, le2/le3 `me2_menu.cpp`), which needs the menu button (rule 16), while
+  the controller guide (`core/vr/MenuSettings.cpp`) said "double-click the right stick" on every game. Now ME1's gesture on the
+  sequels too: `gamepad::RecenterFromStickClick` (Halcyon LE1's counting: two presses within `kRbDoubleClickMs`, press to
+  press, never in the both-sticks chord; unit-tested) on the published controllers in `HalcyonSequelBridge`'s
+  `OnFrameBegun`, asking `renderer::RequestRecenter` (the renderers' player-asked recenter, tilt correction included); not
+  while Halcyon's own menu is open; nothing while our menu or the calibration has the controllers. The second press is
+  ignored by the power wheel's hold as on ME1, and on foot R3 never reaches the game (`keepPowerClick`); outside the modes
+  where the mod owns the click the game gets both presses too, as ME1's R3 does. The guide is now true on all three games; the
+  double Back stays for a real pad. Built and unit-tested, not run.
 
 ### Powers, the squad, voice, conversations
 
 #### T44 Powers at the left hand [G29; Forks 6]
 - **State:** LE1 done · LE2 headset · LE3 verify
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** ME2 seen: the whole wheel,
+  biotics 10 of 10, the bolt, the arc. ME3 seen: the lock, the push and the arc at troopers, the bolt, the QA Vanguard; its
+  gestures recognised but not cast at a hostile (research/86 section 10, research/88 section 11). The cast animation plays in
+  front of the eyes on both (B5, T55).
 - **Lives in:** `game/PowerWheel`, `core/vr/PowerWheel`, `plugin/PowerWheel`; ME3's facts in `game/Le3Powers.hpp`.
 - **Left:** one sequel power reader (ME2's roster is read twice: `le2_squad::Powers` and `PowerWheel`'s own).
   **ME2:** seen by script on Save 4, 2026-11-17 (lane SQ, `tools/le2-halcyon-run/powers.ps1 -Drone`: every tile by the
@@ -1138,6 +1254,9 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T48 Thespian mode [G35]
 - **State:** LE1 done · LE2 build · LE3 verify
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** ME2's srText fix
+  (a8099b26) unverified (`mevr thespian cards` at a wheel); no mute or `SkipNode` on either sequel, so Shepard's line plays
+  after the player reads it; ME3's reader seen, the spoken selection unseen.
 - **Lives in:** `game/Thespian`, `plugin/Thespian`, `core/voice/ScriptMatch`, `core/vr/Thespian`.
 - **Left, ME2:** replies are taken by native slot, with no mute and no `SkipNode`, so Shepard's recording plays after the
   player has read the line; normal and Investigate replies and both interrupts unproven. **ME3:** the reader works on
@@ -1273,7 +1392,11 @@ These unblock the most: almost every other entry gets smaller once they land.
   owner question 6. Teleports of a person in view next on all three (section 7 there).
 
 #### T50 Audio: two ears, and sounds placed where they are [G37, G38]
-- **State:** LE1 done · LE2 check first · LE3 check first
+- **State:** LE1 done · LE2 n/a (two ears) / build (placement) · LE3 n/a / build (audit 2026-11-27)
+  Before: LE1 done · LE2 check first · LE3 check first
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** answered:
+  `MassEffect2.exe` and `MassEffect3.exe` have no OpenAL32 reference and carry Wwise strings (checked 2026-11-27), so OpenAL
+  Soft is n/a on both; the sound placement (G38) is missing, on Wwise, with no design yet.
 - **Lives in:** `plugin/OpenAlSoft`, `engine/VoicePlace`, `game/SoundPlace`.
 - **Left:** check `MassEffect2.exe` and `MassEffect3.exe` imports for OpenAL32: both are believed to play through
   Wwise, which would make the OpenAL Soft switch n/a and mean a placement hook of its own. No plan covers that hook.
@@ -1309,6 +1432,10 @@ These unblock the most: almost every other entry gets smaller once they land.
   ([le2-validation-coverage.md](le2-validation-coverage.md); LE3 plan "Fixture and evidence matrix").
 - **Offered since 0.4.0** (the owner, 2026-11-20: "a new release version to allow people to try the alpha for Mass Effect 2
   and Mass Effect 3"): the release is packaged with `-Games LE1,LE2,LE3`.
+- **Audit 2026-11-27 (lane BETA1):** the install on the real ME2 and ME3 seen (2026-11-22; 2026-11-26, the manifest's
+  `installedAt`); Repair and Uninstall on a real sequel unseen; **`--launch`'s stale Steam pid fixed (lane BETA2, 2026-11-27,
+  research/33 section 19):** the Steam check takes `ActiveProcess\pid` only when it is a live `steam.exe`, else any live
+  `steam.exe` of the session (`launch::FindSteam`, unit-tested with fake process queries; it failed on ME2 on 2026-11-21).
 - **Waits for:** T51's real-game check (Launch without the picker, built); T04 landed 2026-11-16 (a monolithic sequel build links no LExSDKv2). **Who:** the campaign pass: nobody yet.
 
 #### T53 Crash reports and a safe quit [G48]
@@ -1318,6 +1445,12 @@ These unblock the most: almost every other entry gets smaller once they land.
   (`MevrSeams::HostEndsProcess`: before, it terminated first and our exit line, `NoteProcessExit` and the kept locks' summary
   never ran). Console quits: ME2 `41 deletion(s) of the game's static locks skipped`, ME3 `47`, no `crash-exit.txt`.
   ([the gotcha](knowledge/gotchas/quit-time-fault-in-a-deleted-lock.md))
+- **Triaged (lane BETA2, 2026-11-27; the audit's B9):** ME2's two crashes of 2026-11-26 in the Lair, both on the Skycar lane's
+  development runs ([docs/le2-skycar-research.md](le2-skycar-research.md) "Two crashes of 2026-11-26"): 20:22 the game's own
+  load of locally rebuilt chase packages (the lip-sync experiment, since restored); 21:05 `UWorld::SpawnActor` writing into a
+  level with no actor array, on a Spawn the mod called from its tick (the module unresolved: that hot-reload generation's PDB
+  was rebuilt over). **Left:** the run that names the caller (`mevr calltrace 600 spawn` on the same steps), and keeping a
+  hot-reload generation's PDB beside its copy (`plugin/ModLoader`, every host: the owner's call).
 
 #### T54 Scene actions: the player performs Shepard's scripted hand action
 - **State:** LE1 n/a (no scene; adapter wired, never acts) · LE2 in progress (Kasumi's bar: taken, drunk, put down, the end at once;
@@ -1344,6 +1477,10 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T55 No authored Shepard in first person: the player's base pose (rule 33)
 - **State:** LE1 Phase 1 built · LE2 Phase 1 built · LE3 Phase 1 built (audit lane AUD1; Phase 1 lane NAS1, 2026-11-20; Phase 2
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** Phases 1-3 built, the base
+  pose on; the cast animation still plays on the first-person body on every power (ME2: the torso or the right arm in front
+  of the eyes, 0.3-0.5 s; ME3: the right arm leaves the rifle and sweeps across the view, 0.2-0.8 s; research/86 section 10,
+  2026-11-24): beta blocker B5.
   built, `[Body] basePose` on by default, lane NAS2, 2026-11-21); Phase 3 items 16-17 built on all three (lane NAS3, 2026-11-21)
 - **Lives in:** [research/76](../research/76-no-authored-shepard.md) (the audit table: 28 places; ME1 22, ME2 25, ME3 25);
   to build: core `core/ik/BasePose` (a still pose per skeleton and mesh, applied under the existing solvers), the writer
@@ -1417,6 +1554,9 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T56 Per-eye depth for the runtime's reprojection [R36]
 - **State:** LE1 verify (a development spike, off by default: both eyes' depth aligned (0, 0) on the fake headset, the headset
+- **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** seen on the fake headset
+  on both sequels (ME2 aligned (0, 0); ME3 at the Citadel's airlock, 4333801f; research/80 sections 12-13), off by default:
+  no longer "built, not run".
   judgments left; the split of lane DEP4 to be shown unchanged, research/80 section 8.0) · LE2 verify (lane DEP4, 2026-11-21:
   built, not run; research/80 sections 8.1 and 11) · LE3 verify (lane DEP5, 2026-11-21: the same capture, built, not run;
   research/80 sections 8.2 and 13)

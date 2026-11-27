@@ -144,5 +144,17 @@ int RunQuestPacingTests() {
     CHECK(qp::Actions("refresh,performance,refresh", false) == std::vector<qp::Action>({qp::Action::Refresh, qp::Action::Performance}));
     CHECK(qp::Actions("bogus", true).empty());
     CHECK(qp::Actions("refresh,", true).empty());
+    // The frame loop's wait per game (T10): ME1's auto waits early except for a streamed Meta headset (the expression
+    // plugin/PerfProbeLe1.cpp had: automatic ? (streamed ? 0 : 1) : (_wtoi(text) != 0)); the sequels' auto keeps their
+    // renderers' late wait for every headset; a number forces either on every game.
+    for (bool const streamed : {false, true}) {
+        CHECK(qp::EarlyWait(true, 0, streamed, true) == !streamed);  // ME1
+        CHECK(!qp::EarlyWait(true, 0, streamed, false));              // ME2, ME3
+        for (bool const me1 : {false, true}) {
+            CHECK(qp::EarlyWait(false, 1, streamed, me1));
+            CHECK(qp::EarlyWait(false, -3, streamed, me1));
+            CHECK(!qp::EarlyWait(false, 0, streamed, me1));
+        }
+    }
     return gFailures;
 }
