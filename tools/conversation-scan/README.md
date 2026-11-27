@@ -90,6 +90,12 @@ keeps the class's default objects too, `Default__BioPawn`: a component template'
 research/23 section 10.8 read the player pawn's collision flags so on all three games). Game data: keep it
 in scratch.
 
+## LE3 sequences
+
+`--sequence <package>:<text>` reads ME3's level sequences as ME2's (since research/81 section 9: the cover and tutorial checks of
+ME3's first hours): `conversation-scan <ME3 cooked> <new.txt> --game LE3 --sequence BioD_ProEar_200:Seq_Tutorials`. Its other
+inspection modes (state events, wheels, audio, references) stay refused. Game data: keep it in scratch.
+
 ## LE2 commands
 
 Pass the installed LE2 `CookedPCConsole` directory as `<cooked>`. Choose a new private output for every command; pass `--lex-dir` if the build's recorded path is unavailable.

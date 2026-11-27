@@ -18,6 +18,7 @@ def main():
     p.add_argument('--lex-dir')
     p.add_argument('--le2-cooked')
     p.add_argument('--le1-cooked')
+    p.add_argument('--le3-cooked')
     p.add_argument('--baseline-scanner')
     args = p.parse_args()
     checked = []
@@ -43,6 +44,9 @@ def main():
     for mode in ('--wheels', '--vo-extract', '--references'):
         run(['unused', 'unused', '--game', 'LE2', mode, 'unused'], expected=2)
     checked.append('invalid game and unsupported LE2 modes rejected')
+    for mode in ('--state-events', '--wheels', '--vo-extract', '--references'):
+        run(['unused', 'unused', '--game', 'LE3', mode, 'unused'], expected=2)
+    checked.append('unsupported LE3 modes rejected (its sequences are read since research/81 section 9)')
 
     with tempfile.TemporaryDirectory(prefix='mevr-conversation-inspection-') as temporary:
         root = Path(temporary)
@@ -147,6 +151,17 @@ def main():
             check(report['missingIds'] == [2147483647] and len(report['events']) == 1
                   and not report['scopedInspectionComplete'], 'partial state-event matches fail explicitly')
 
+        if args.le3_cooked:
+            cooked = Path(args.le3_cooked)
+            stem = 'BioD_ProMar_310Cafeteria'
+            before = hashlib.sha256((cooked / (stem + '.pcc')).read_bytes()).hexdigest()
+            sequence = root / 'le3-sequence.txt'
+            run([cooked, sequence, '--game', 'LE3', '--sequence', stem + ':Shootable_Glass'])
+            check('SFXSeqEvt_PerformedMeleeOverCover' in sequence.read_text(encoding='utf-8'),
+                  'LE3 level sequence read (the Mars cafeteria glass waits for a melee over cover)')
+            run([cooked, root / 'le3-empty-sequence.txt', '--game', 'LE3', '--sequence', stem + ':NoSuchSequenceAnywhere'], expected=1)
+            check(hashlib.sha256((cooked / (stem + '.pcc')).read_bytes()).hexdigest() == before, 'LE3 package remains unchanged')
+
         if args.le1_cooked:
             output = root / 'le1.jsonl'
             options = ['--only', 'BIOA_STA70_02captain_DSG_LOC_INT']
@@ -168,6 +183,7 @@ def main():
 
     print(json.dumps({'checksPassed': len(checked), 'checks': checked,
                       'le2CorpusChecked': bool(args.le2_cooked), 'le1CorpusChecked': bool(args.le1_cooked),
+                      'le3CorpusChecked': bool(args.le3_cooked),
                       'nativeRuntimeAcceptance': False}, indent=2))
 
 

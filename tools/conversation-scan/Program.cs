@@ -18,7 +18,7 @@ internal static class Program
     {
         if (args.Length < 2)
         {
-            Console.Error.WriteLine("conversation-scan <CookedPCConsole> <out.jsonl> [--game LE1|LE2|LE3 (LE3: --script and --class-dump only)] [--lex-dir <Legendary Explorer nightly>] [--only <text>]");
+            Console.Error.WriteLine("conversation-scan <CookedPCConsole> <out.jsonl> [--game LE1|LE2|LE3 (LE3: --script, --class-dump and --sequence only)] [--lex-dir <Legendary Explorer nightly>] [--only <text>]");
             Console.Error.WriteLine("conversation-scan <CookedPCConsole> <out.jsonl> --wheels [--only <file text>] [--isb <ISACT folder>]  every line as text (Thespian mode, research/70)");
             Console.Error.WriteLine("conversation-scan <ISACT folder> <out folder> --vo-extract <list.tsv>  lines' recordings as WAV (Thespian mode's bench, research/70)");
             Console.Error.WriteLine("conversation-scan <CookedPCConsole> <out> --state-events <id,id,...> [--game LE2 --only <package>]   direct serialized state-transition elements");
@@ -43,10 +43,11 @@ internal static class Program
             GameName = args[gameIndex + 1];
         }
         // ME3: the plain scan with ME2's inspection (conversations, their line matinees and whom their tracks act on, starts,
-        // level matinees: research/le2-conversations-in-world.md section 7), scripts and classes; not its sequences or state events.
-        if (GameName == "LE3" && args.Any(a => a is "--state-events" or "--sequence" or "--wheels" or "--vo-extract" or "--references"))
+        // level matinees: research/le2-conversations-in-world.md section 7), scripts, classes and (since research/81 section 9)
+        // a level's sequences as ME2's; not its state events.
+        if (GameName == "LE3" && args.Any(a => a is "--state-events" or "--wheels" or "--vo-extract" or "--references"))
         {
-            Console.Error.WriteLine("LE3 reads only the plain scan, scripts and classes (--script, --class-dump): its sequences, state events, wheels, audio and references are not implemented.");
+            Console.Error.WriteLine("LE3 reads only the plain scan, scripts, classes and sequences (--script, --class-dump, --sequence): its state events, wheels, audio and references are not implemented.");
             return 2;
         }
         if (GameName == "LE2" && args.Any(a => a is "--wheels" or "--vo-extract" or "--references"))
