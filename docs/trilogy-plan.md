@@ -1331,6 +1331,12 @@ These unblock the most: almost every other entry gets smaller once they land.
   (`MevrSeams::HostEndsProcess`: before, it terminated first and our exit line, `NoteProcessExit` and the kept locks' summary
   never ran). Console quits: ME2 `41 deletion(s) of the game's static locks skipped`, ME3 `47`, no `crash-exit.txt`.
   ([the gotcha](knowledge/gotchas/quit-time-fault-in-a-deleted-lock.md))
+- **Triaged (lane BETA2, 2026-11-27; the audit's B9):** ME2's two crashes of 2026-11-26 in the Lair, both on the Skycar lane's
+  development runs ([docs/le2-skycar-research.md](le2-skycar-research.md) "Two crashes of 2026-11-26"): 20:22 the game's own
+  load of locally rebuilt chase packages (the lip-sync experiment, since restored); 21:05 `UWorld::SpawnActor` writing into a
+  level with no actor array, on a Spawn the mod called from its tick (the module unresolved: that hot-reload generation's PDB
+  was rebuilt over). **Left:** the run that names the caller (`mevr calltrace 600 spawn` on the same steps), and keeping a
+  hot-reload generation's PDB beside its copy (`plugin/ModLoader`, every host: the owner's call).
 
 #### T54 Scene actions: the player performs Shepard's scripted hand action
 - **State:** LE1 n/a (no scene; adapter wired, never acts) · LE2 in progress (Kasumi's bar: taken, drunk, put down, the end at once;
