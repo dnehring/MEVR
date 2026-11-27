@@ -6,8 +6,10 @@
 
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // Starting LE1 without the Legendary Edition launcher's game picker (research/33, "Launching"). The launcher only
 // starts Game\ME1\Binaries\Win64\MassEffect1.exe with a few arguments made from the player's launcher settings
@@ -27,6 +29,28 @@ struct Result {
 std::filesystem::path NormalizeSteamPath(std::wstring_view value);
 std::filesystem::path ResolveSteamExe(std::wstring_view steamExe, std::wstring_view installPath,
     std::function<bool(std::filesystem::path const&)> const& isFile);
+
+// Whether Steam is running (research/33 section 19). Steam writes its pid to HKCU\Software\Valve\Steam\ActiveProcess\pid,
+// but the value outlives a Steam that ended without clearing it, and a later process can get that pid: on 2026-11-21 Setup's
+// Launch for ME2 took a stale pid for "Steam isn't running", asked Steam's URL to open it, waited 60 s for the pid to come
+// alive and gave up, with Steam running. So: the registry's pid counts only if it is a live steam.exe; else any live steam.exe
+// of this Windows session does. The process queries are injectable: the tests give fakes (they never look for or start a
+// real Steam).
+struct SteamProcessQuery {
+    std::function<unsigned long()> registryPid;  // ActiveProcess\pid, 0 when absent
+    // A live process's image file name (e.g. "steam.exe", no folder); nullopt when it isn't running or can't be read.
+    std::function<std::optional<std::wstring>(unsigned long pid)> imageName;
+    std::function<std::vector<unsigned long>()> steamProcesses;  // the live processes named steam.exe in this session
+};
+struct SteamProcess {
+    bool running = false;
+    unsigned long pid = 0;   // the steam.exe found (0: none)
+    bool stalePid = false;   // ActiveProcess\pid named no live steam.exe, but one runs
+    std::string how;         // the log's words: which pid, and why
+};
+SteamProcess FindSteam(SteamProcessQuery const& query);
+// The real queries (the registry, OpenProcess/QueryFullProcessImageNameW, a Toolhelp snapshot).
+SteamProcessQuery SystemSteamQuery();
 
 enum class SteamLaunchMethod { Process, Shell, Url };
 struct SteamLaunchHooks {

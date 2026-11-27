@@ -13,6 +13,8 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   on other headsets.
 - **Recenter with the right stick on Mass Effect 2 and 3 (double-click it), as in Mass Effect 1.** The sequels' recenter needed
   the menu button with the left grip, which a Quest over Link may not give the game.
+- **Fixed: MEVR Setup's Launch waiting a minute and then saying Steam isn't running, while Steam was running.** Steam leaves its
+  old process number in the registry when it doesn't close cleanly; Setup now looks for Steam itself.
 - **Climb ME3's ladders by grabbing them (Mass Effect 3).** Reach out and close your hand on a rung or a rail: a short dip to
   black takes you to the other end, the game's own climb running fast underneath, so its doors and triggers still fire. From the
   top, grab the ladder's head or its rails just above the landing. Walking into a ladder no longer climbs it by accident in VR.

@@ -1133,6 +1133,28 @@ no census: the dev machine's census went into the committed plans).
   (never loaded on this path); a future plan that needs one fails its build until `Rig.csproj`'s `LexRuntime` and the licence
   texts grow.
 
+## 19. Steam's stale process number (2026-11-27, lane BETA2; T52, the sequels' beta blocker B7)
+
+**What happened (2026-11-21, `%LOCALAPPDATA%\MEVR\SetupLaunch.log`):** Launch for ME2 logged `Opening Steam:
+steam://open/main`, then 62 s later `Steam isn't running with a logged-in user; start Steam and try again`, with Steam
+running. `SteamRunning()` read `HKCU\Software\Valve\Steam\ActiveProcess\pid` and asked only whether that pid was alive. Steam
+writes the value when it starts; one that ends without clearing it (a crash, a kill, an update's restart) leaves it behind, so
+the pid can name nothing (the 2026-11-21 case: the wait for it to come alive never ends) or another program that got the
+number (the old check then said "running" for any live pid).
+
+**The rule now (`install::launch::FindSteam`, `src/install/Launch.cpp`):** Steam is running when `ActiveProcess\pid` names a
+live process whose image is `steam.exe`, else when any live `steam.exe` of this Windows session runs (a Toolhelp snapshot,
+another session's Steam left out); the answer says which pid and why, and each new answer is one `SetupLaunch.log` line
+(`Steam is running: ActiveProcess pid 4100 isn't running; steam.exe runs as pid 7300 (a pid Steam left behind)`). The
+logged-in check is unchanged (`ActiveProcess\ActiveUser` nonzero): a Steam at its login prompt still waits and then says so.
+Not running: Launch asks Steam's URL to start it, as before.
+
+**Tests:** `TestLaunch` in tests/InstallTests.cpp (mevr-tests) over fake process queries (`SteamProcessQuery`: the registry's
+pid, a process's image name, the live `steam.exe` list): the registry's live Steam, any case of the name, the 2026-11-21
+case, a reused pid on another program, no pid, nothing running, missing queries. Nothing there looks for or starts a real
+Steam. **[verify]** with a real Steam left with a stale value (end steam.exe from the Task Manager, start it again from its
+shortcut, Launch): not run (the game and Steam belonged to another lane).
+
 ## Open
 
 - **[verify]** In the game: the EA app build; "Install after I quit" end to end; "Start the game once" (section 9).

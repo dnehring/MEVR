@@ -1318,6 +1318,10 @@ These unblock the most: almost every other entry gets smaller once they land.
   ([le2-validation-coverage.md](le2-validation-coverage.md); LE3 plan "Fixture and evidence matrix").
 - **Offered since 0.4.0** (the owner, 2026-11-20: "a new release version to allow people to try the alpha for Mass Effect 2
   and Mass Effect 3"): the release is packaged with `-Games LE1,LE2,LE3`.
+- **Audit 2026-11-27 (lane BETA1):** the install on the real ME2 and ME3 seen (2026-11-22; 2026-11-26, the manifest's
+  `installedAt`); Repair and Uninstall on a real sequel unseen; **`--launch`'s stale Steam pid fixed (lane BETA2, 2026-11-27,
+  research/33 section 19):** the Steam check takes `ActiveProcess\pid` only when it is a live `steam.exe`, else any live
+  `steam.exe` of the session (`launch::FindSteam`, unit-tested with fake process queries; it failed on ME2 on 2026-11-21).
 - **Waits for:** T51's real-game check (Launch without the picker, built); T04 landed 2026-11-16 (a monolithic sequel build links no LExSDKv2). **Who:** the campaign pass: nobody yet.
 
 #### T53 Crash reports and a safe quit [G48]
