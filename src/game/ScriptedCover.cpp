@@ -666,7 +666,11 @@ std::string Console(std::string_view args) {
         return EntryTest(name, slot);
 #endif
     } else if (!mode.empty()) {
+#if defined(MEVR_GAME_LE1)
+        return "usage: mevr cover scripted [on|off|auto | test]";
+#else
         return "usage: mevr cover scripted [on|off|auto | test | entry <CoverLink name> <slot>]";
+#endif
     }
     gSettingsAtMs = 0;
     RefreshSettings();
