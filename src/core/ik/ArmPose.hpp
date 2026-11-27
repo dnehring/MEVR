@@ -64,8 +64,8 @@ struct ArmGoal {
     // knee (FindLegChain) takes one: forward and up for a seated leg.
     bool hasPole = false;
     Vec3 pole;
-    // The forearm's twist (core/ik/ForearmTwist), with a rotation: spread along the chain's foreTwist bones when the input has
-    // the hand's thumb side. Without it (the default) the twist bones stay with the forearm.
+    // The forearm's twist (core/ik/ForearmTwist), with a rotation: the roll the hand adds about the forearm spread along the
+    // chain's foreTwist bones (twist.on, the default); off, measured only and the twist bones stay with the forearm.
     forearm_twist::Input twist;
 };
 
