@@ -40,7 +40,11 @@ namespace vp = engine::voice_place;
 namespace th = vr::thespian;
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
 constexpr auto kDialogueReach = ue3::kEveryGame;
-constexpr bool kSkipSpokenReply = false; // Sequel Wwise mute/skip requires its own native proof.
+// A spoken reply's own line skipped as ME1's (lane BETA13, research/95 section 3): SkipNode once Shepard's line has started is
+// the player's own skip on ME2 and ME3 too (the wheel handler's skip command, BioSFHandler_Conversation.HandleEvent case 1 on ME2,
+// its SkipNode on ME3), which stops the line's Wwise event. There is no mute before it on the sequels (ME1's ISACT voice place
+// isn't their audio): the line's first tick or two may be heard.
+constexpr bool kSkipSpokenReply = true;
 #else
 constexpr auto kDialogueReach = ue3::Reach::Modules;
 constexpr bool kSkipSpokenReply = true;
@@ -629,8 +633,8 @@ std::string Commit(Live const& observed, int position, std::string_view how, boo
     gPending.unskippable = it->unskippable;
     gPending.atMs = GetTickCount64();
 #if defined(MEVR_GAME_LE3)
-    gLast = std::format("thespian: {} -> position {} (reply {}) \"{}\": native movie selection dispatched; Shepard playback retained",
-        how, position, it->reply, it->label);
+    gLast = std::format("thespian: {} -> position {} (reply {}) \"{}\": native movie selection dispatched{}", how, position, it->reply,
+        it->label, it->unskippable ? "; its line is unskippable and plays" : "; its line is skipped when it starts");
 #else
     gLast = std::format("thespian: {} -> position {} (reply {}) \"{}\" queued{}", how, position, it->reply, it->label,
         !kSkipSpokenReply ? "; native Shepard voice and line playback retained" : it->unskippable ? "; its line is unskippable and plays" : "; its line is skipped when it starts");
