@@ -1,0 +1,120 @@
+<!-- SPDX-License-Identifier: MIT -->
+# Performance
+
+The performance modes, how frame time is measured, and the render levers. Moved verbatim from CLAUDE.md on 2026-11-27 (its "Systems" table is the map of these files); keep it current when the system changes.
+
+## Performance modes
+
+- LE1 performance modes ([research/60](../../research/60-performance-modes.md), 2026-11-06, the owner: "better performance modes in
+  our settings"; `core/vr/PerformanceModes`, unit-tested; `plugin/MainMenuSettings`): Display's **Performance** row, Quality /
+  Balanced / Performance, each a bundle measured at Eden Prime's heavy cells: the render resolution chip (headset, × 0.85,
+  × 0.75; a restart applies it, the row's note says when one waits), `[Upscale] method`, `[Performance] minScreenRadiusPx`,
+  `[SystemSettings] FoliageDrawRadiusMultiplier`, `DynamicShadows`, `AmbientOcclusion` (live within a second). **Balanced is
+  the shipped defaults** (a fresh install reads as Balanced; keep the two in step when a default changes). Any bundled value
+  set by hand shows **Custom** (a shown-only chip) with what differs from the nearest mode. Advanced > Performance has each
+  lever as its own row, FSR sharpness (no mode's), and Halcyon's fixed sizes (the ladder, relabelled by width). Motion blur is
+  never a mode's. A mode writes every bundled key; an old file's `minScreenRadiusTenths` (read first by RenderLevers) is
+  emptied. Log `main menu: performance mode ...`; offline look `mevr-menu-preview`'s `section-display-perf-*.png`,
+  `advanced-perf.png`. **Scripted menu tests:** `tools/make-menu-recording.py` writes a replay whose right ray clicks document
+  points (open the menu with its key: the both-sticks hold counts only live controllers; wait a few seconds after a scroll,
+  RmlUi's smooth scroll keeps moving; needs main's 303238d, else Halcyon's low-level hooks eat the desktop's input).
+
+## Frame timing, measuring without a person, the render levers
+
+- **Frame timing** ([research/22](../../research/22-performance-levers.md)): `tools/perf-probe.ps1 [-Seconds 20
+  -Delay s -Tag x]` writes `perf.request` (or our menu's Diagnostics, or the VR hands tab: "Measure frame
+  timing"); `plugin/PerfProbe`
+  records each frame's steps on the render thread (time, busy time, draws, GPU timestamps mapped onto the
+  CPU clock, access violations) and each game-thread tick into `perf\<stamp>-frames.csv`, `-ticks.csv` and
+  `-probe.json`, then `python tools/perf-probe.py [--latest]` says whether the render thread, the GPU or
+  the game thread sets the pace. Its "poses -> submit, wall" row is what fpsVR / SteamVR call the CPU frametime
+  (xrWaitFrame's return to xrEndFrame, wall time: holds and idles count; research/35 attempt 41); `tools/fpsvr-session.py`
+  reads fpsVR's own per-session records (`%LOCALAPPDATA%psVR`) of what the player's headset sessions showed. Seams: `MevrBridge::PerfPresentScope` / `PerfPass0Captured` /
+  `g_perfDraws` and the wrapped `xrWaitFrame` / `xrBeginFrame` / `xrEndFrame`. `tools/perf-monitor.ps1`
+  adds whole-GPU load; `tools/sample-render-thread.ps1` samples the render thread's stack from outside
+  (`mevr-stack-sampler`): where its time goes by module and function, no redeploy.
+  **Measuring without a person** (research/35 attempts 40-43): `tools/fake-headset.ps1 -On` (SteamVR's null driver; `-Off`
+  gives the real headset back; it also registers the null driver's chaperone universe "2", else vrmonitor launches room setup
+  after every SteamVR start and vrserver kills the game at the title 5 s later, silently: research/35 "Setup for measuring"; **it also
+  pins the game's OpenXR runtime to SteamVR's manifest** through `[Debug] openxrRuntime` in the deployed `LE1MEVR.ini`, which the
+  host's static loader takes as `XR_RUNTIME_JSON` (`plugin/HalcyonBridge`): the machine's active runtime is Virtual Desktop's or Meta's
+  while the owner tests a Quest, and the null driver lives in SteamVR (xrGetSystem -35, 2026-11-09); `-Off` removes the key), `tools/launch-game.ps1` (EA's Link2EA from a scheduled task, PLAY and the title's Enter by
+  keyboard from a foreground shell; never start the game from this shell: the harness's job object breaks the EA app;
+  **`-Steam`** asks the running Steam instead, which works while the EA app sits in a job: research/50),
+  `tools/console.ps1 "mevr density 2000"` (the densest mesh cells), `"mevr crowd 1000"` (where the characters stand),
+  `"mevr stream list"` / `"mevr stream touch <BioTriggerStream_N>"` (a hub's streaming volumes: touching one streams its area
+  in as the player's walk would; the Citadel's Wards, Presidium, C-Sec: research/50), `"god" "ghost"` then `"set SFXPawn_Player Location
+  (X=..,Y=..,Z=..)"` to move Shepard (Actor.SetLocation through ProcessEvent did nothing until 2026-11-03: the gotcha in CLAUDE.md), `tools/spot-survey.ps1`
+  (each thread's work, the GPU's, draws and characters near per spot under a replayed head recording; a spot's fourth word
+  is a volume to touch first; `tools/make-look-recording.py` writes a head turning a full circle, so every direction counts), `tools/measure-levers.ps1 -Key k -Values 0,1 [-Inputs]`
+  (an A/B under the replay; `-Inputs` walks and shoots as recorded), `tools/fpsvr-session.py` (what fpsVR recorded).
+  Eden Prime's heaviest cells: (-31000, 145000, 900) and (-33000, 147000, 400), 4,100 draws. The Citadel (John's Save 96,
+  research/50): crowds are cheap (skinned meshes 1.0-1.15 ms of render thread), the Presidium's 3,200 draws its peak.
+  LE1's menus take real input (`keybd_event`, a click) with the game window in front; posted keys reach them only as Enter. Live render levers
+  (`plugin/RenderLevers`, [research/32](../../research/32-ue3-vr-performance.md)) in `[Performance]` of `ASI\LE1MEVR.ini`:
+  `sharePass` (**default 5 since 2026-11-05**, the owner: "the dev settings should be default"; 1: the second eye renders
+  on the first's scene renderer, no second visibility; 2: as 1
+  but the second eye is a replay of the first's recorded D3D11 calls with the view's bytes substituted,
+  `plugin/DrawReplay`; **3** ([research/37](../../research/37-single-pass-stereo.md), 2026-10-25): the second render keeps
+  its Umbra resolve (two Draws with one resolve deadlock the game thread in Umbra's command ring) but its pass
+  functions return at once and its finish replays the first eye's tail with the translated view-projection replaced
+  whole by `T(pvt2 - pvt1) x TVP2` (the eye lives in every draw's LocalToWorld, not in the per-view matrix); a correct
+  second eye at 10.9 ms against 11.4 with both engine renders at the heaviest cell: the recording costs what the
+  replay saves (the recorder holds references in a generation set, holds none for samplers, shaders and state objects,
+  and records from the tail mark, 2026-10-26; the probe's "before the wait" step counted the present path twice under
+  the early frame wait until the same day); **5**: one FViewportClient::Draw a frame (Halcyon's second Draw skipped through `g_oneDrawStereo`,
+  pass 0 recording what pass 1's view would be, `MevrBridge::RecordPass1View`), the first render recorded and replayed
+  in its own finish hook with the second view synthesised in the host (a scene render into another target than the eye renders', a
+  SceneCapture2D's, takes no eye index and runs untouched, counted as a capture in the levers line, 2026-10-27): the
+  engine's own right eye to within temporal noise, 9.1 ms against 11.4 (20%) at the heaviest cell, `replayInverse = 0` drops the inverse-matrix pair; **each eye
+  renders on its own frustum** (`oneDrawWindow = 0`, the default since 2026-11-07: on the symmetric window, mode 1, the
+  owner's QA saw whole meshes drop out frame by frame in both eyes, a floor piece at Eden Prime's fires and the arms and gun
+  after a look up and back, gone with the eye's own frustum, research/37's 2026-11-06 section); `oneDrawWindow = 1` is the
+  symmetric window (an object only in the other eye's outer wedge then stays visible, 24% of each eye's rendered columns
+  never shown); `eyeScissor = 1` (2026-10-26, off by default) scissors each eye's scene draws to the columns it shows with
+  the occlusion queries exempt, through scissor-on clones of the engine's rasterizer states, which keep scissoring off:
+  worth 1% of GPU at the heavy cell, since the one render's visibility needs depth over the whole window and the cell
+  is draw-bound; research/37's 2026-10-26 section, with the vtable re-entrancy lesson); while no record of
+  pass 1's view matches the rendered one for 3 frames (the intro's cine camera after a level load: a view edited after
+  pass 0 recorded it) the host clears `g_oneDrawStereo` and Halcyon's second Draw resumes until 30 frames match again
+  (log `one Draw: ... Halcyon's second Draw resumes`, the levers line's `its health:`); **the second eye's screen-space
+  matrices** (research/37 "the right eye's shadows slide with the head", 2026-11-11; `replayScreenMatrices`, default 1):
+  `ScreenToShadowMatrix` and `ScreenToWorld` are CPU-built from the first eye's view (`S x Inv(TVP) x R`), so every pixel
+  shader the game creates is read for them (its RDEF, `core/d3d11/ShaderReflect`; `[MEVR]` seam in Halcyon's
+  CreatePixelShader hook, `MevrBridge::NotePixelShaderCreated`) and the replay rewrites them before such a draw with
+  `C x M1` (`core/vr/ScreenMatrix`, unit-tested, and a WARP replay test), the first eye's bytes put back after; the levers
+  line's `screen-space matrices:` counts and its ScreenToWorld self-check; **the engine's 4 MB dynamic
+  vertex and index rings wrap (a DISCARD map) inside the recorded tail** on 4-5% of quiet frames and far more in combat,
+  and the draws before the wrap would read the post-wrap contents in the replay (the strobing right eye of the first
+  headset session: the fog quad drawn from garbage): the recorder copies such a buffer on the GPU into a shadow just
+  before the discard and the replay binds the shadow for those draws (`large buffers discarded inside the tail: N frames
+  (M discards, K shadowed)` in the levers line; an unshadowed one blocks the frame); the recording's 1.1 ms
+  is 33,000 hook entries a frame, not copies (its maps are 17 KB a frame; the 7.7 MB are UpdateSubresource's). **d3d11
+  keeps a vtable per context and swaps its draw, clear, copy and dispatch entries between variants of each method as
+  the context's state changes**, so a hook in that vtable or on one variant's body misses calls: the recorder hears
+  the draws through `[MEVR]` seams in Halcyon's own hooks (`MevrBridge::Record*`) and hooks the other entries inline
+  per variant. **A fault on the render thread inside a hook ends that thread behind the engine's own handler and the
+  game thread then waits forever** (no crash, no log line but the first-chance one `CrashBreadcrumbs` now writes, three
+  per address): after `FSceneRenderer::Render` returns, the renderer's views are freed, so read them inside the render
+  (a pass or finish hook) or at the deleter, and wrap render-thread work in SEH), `umbraQueryWait` (0: the Umbra resolve never spins for a query result), `pCoresOnly`,
+  `perEyeOcclusion` (**default 0** since 2026-10-24, research/35 attempts 34-37: the frame's second scene render gets its
+  own copy of the engine's per-primitive occlusion history, a 0x48-byte TSet at the view state's +0xD10, swapped in
+  around it; it removed the second eye's 4-5 ms spin for the first eye's queries, but in the headset every ~10th frame
+  then drew three times the meshes, and the wait only moved into Umbra's own result reads), **`umbraEyeMatrix`**
+  (default 1, attempt 36: Umbra's occlusion queries are drawn with the eye's matrix (+0x1D0's world-space equivalent put
+  into +0x260 around `UmbraCommander::IssueOcclusionQueries`), which fixed the objects popping with head motion in the
+  life-size stereo's mode 2; the engine's own occlusion boxes already used +0x1D0), **`keepBoundShaderStates`** (default 1 since
+  2026-10-24, research/35 attempts 42-43: the D3D11 bound shader states the dynamic-mesh drawing policies rebuild every draw
+  (ID3D11Device::CreateInputLayout each time, 300 a frame at a heavy spot) are kept alive by one extra reference through the
+  RHI's own AddRef once their key (declaration, VS, PS) is constructed a second time; 15.8-16.5 -> 10.5-11.1 ms at the
+  heaviest Eden Prime spot in a fresh session, ~1 ms warm; the kept set plateaus near 5,000 and memory stays flat; hazard
+  noted there: a kept state outliving its vertex declaration), `minScreenRadiusPx` (**default 8 since 2026-11-04**, the
+  owner; 0 measures only; attempt 45: Umbra's visible
+  instances whose bounding sphere projects below that radius in pixels of a 2160-high eye are not marked visible; the levers
+  line carries the size distribution; 8 px is invisible and worth 0.3 ms at the heavy spot, 32 px 0.8 ms with pop-in),
+  `umbraSharedVisibility` (default 0, attempt 46: three failed forms of "Umbra's resolve once a frame", kept as the record
+  of Umbra's query pipeline, which runs across consecutive resolves regardless of eye; never set it); log
+  `render levers:` (scene renders per frame, each one's time with its Umbra resolve's parts, the draw replay's counts);
+  `tools/perf-ab.ps1 -Key <key> -Values a,b` alternates one and captures each; `tools/eye-diff.ps1` compares one
+  frame's two eyes call by call (run it first: it says whether the replay's substitution covers the eye's constants).
+  There is no depth pre-pass to skip: `0x76C1D0` is the base pass (research/32).

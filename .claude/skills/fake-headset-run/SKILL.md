@@ -66,7 +66,7 @@ Validation saves and the scenes they start: `%LOCALAPPDATA%\MEVR\save-dictionary
 for `-All` is `%LOCALAPPDATA%\MEVR\save-dictionary-list-John02.json` with `-FirstSlot 80`; the squad saves (Garrus and Tali on the
 Citadel) are `-Career John00 -List %LOCALAPPDATA%\MEVR\squad-saves\list.json -SaveDir %LOCALAPPDATA%\MEVR\squad-saves`. A save for a
 scene that has none: `tools/le1-save.py` (read, `write` a place and plot values, `diff --rewind-out`), or `conversation-sweep.py
-saves` (CLAUDE.md, conversations in the world).
+saves` (docs/systems/conversations-world.md).
 
 ## Making controller input (the fake headset has none)
 
@@ -104,7 +104,7 @@ the flat panel: set `[Pointer] setCursor = 0` for such runs.
 - **Frame timing.** It runs at about 31 fps (every capture since 2026-11-09; the owner, 2026-11-13: likely the monitor asleep
   while nobody is at the machine; not to be debugged yet), so a stall under about 20 ms hides in its wait. The frame-timing
   tools (`tools\perf-probe.ps1 -Seconds N -Tag x` then `python tools/perf-probe.py --latest`; `perf-ab.ps1`, `measure-levers.ps1`,
-  `spot-survey.ps1`; CLAUDE.md "Frame timing") still show which thread or the GPU does the work; a hitch the owner feels needs a
+  `spot-survey.ps1`; docs/systems/performance.md) still show which thread or the GPU does the work; a hitch the owner feels needs a
   capture in the headset (`notes/headset-checklist.md`).
 - Comfort, feel and legibility: those are the owner's. Put a line in `notes/headset-checklist.md` for each.
 

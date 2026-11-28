@@ -85,6 +85,15 @@ The guard never blocks by accident (any error inside it lets the call through). 
 `rules.json` (a hint with the fix; a deny only for a command that is never right) and a case to `tests/HookGuardTests.py`
 (ctest `mevr-hook-guard`); check a new deny row against past commands before landing it (research/93 "Replaying the guard").
 
+## 6a. Where documentation goes
+
+A system's design, settings, logs and console commands go into its file in `docs/systems/` (CLAUDE.md's "Systems" table maps
+them), never into CLAUDE.md: every session reads CLAUDE.md, it had grown to 286 KB by 2026-11-27, and ctest `mevr-claude-md`
+now fails it past its budget. CLAUDE.md takes only a rule every session needs. Findings with sources go into `research/`, a
+problem that bit twice into `docs/knowledge/gotchas`, a procedure into a skill. A branch from before 2026-11-27 that edits a
+system's entry in CLAUDE.md moves that edit into the matching `docs/systems` file when it lands (the text moved verbatim, so
+the same sentence is there).
+
 ## 7. Briefing a lane or subagent
 
 Write the brief so the agent needs nothing else (memory: research-logs-as-implementation-guides). Include:

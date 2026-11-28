@@ -93,8 +93,8 @@ they belong to (the shop at counter height).
    the game's `SetForegroundWindow` (`game window to foreground: refused`), so a missed click there isn't a mapping bug.
 4. Offline variants of a look (opacity, mask) from one snapshot: re-composite `left-world.png` with the quad ray-cast through its
    pose (the galaxy backdrop's script did this) and show the user a side-by-side.
-5. Record what you measured in the screen's research note (numbers, snapshot names), update research/53's table, CLAUDE.md's
-   bullet, and commit (after `build/`, `build-mono/`, `build-trilogy/`, `mevr-tests`, `tools/check-spdx.py`).
+5. Record what you measured in the screen's research note (numbers, snapshot names), update research/53's table, the screen's entry in
+   docs/systems/game-ui.md, and commit (after `build/`, `build-mono/`, `build-trilogy/`, `mevr-tests`, `tools/check-spdx.py`).
 
 ## Pitfalls already paid for
 

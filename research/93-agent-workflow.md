@@ -167,7 +167,10 @@ By hours saved per week (the November rate), with what needs the owner:
 6. **A session board** (problem 5): who holds the game, Ghidra and the deploy, unmerged and dirty worktrees, live background
    tasks, in one place (`mevr-status` is its machine half).
 7. **Slimming CLAUDE.md** (282 kB, about 70k tokens, read by every session and all 352 subagents): an index plus per-area
-   files. Unmeasured, possibly the largest lever on turn time; the owner's document, so his call.
+   files. Unmeasured, possibly the largest lever on turn time; the owner's document, so his call. **Done 2026-11-27** (the
+   owner's request): 286 KB to 30.5 KB; the system entries moved verbatim into 20 files of `docs/systems/` (every old line
+   accounted for, only two headings replaced), the test loop into the skill `test-loop`, a map in CLAUDE.md's "Systems"
+   table; ctest `mevr-claude-md` (`tools/check-claude-md.py`) fails CLAUDE.md past 36,000 bytes and checks the map.
 8. Smaller: `load.ps1` and `launch-game.ps1` naming the stage and cause (B1, B2); `land-on-main.py` running spdx, okf and
    `parity-ledger.py --check` first (B5); the three tests of B7 run 20 times; a fast ctest label for iteration; a generated
    `tools/INDEX.md` and `--help` on the entry scripts (B8).
