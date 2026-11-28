@@ -2100,19 +2100,28 @@ void RunFrame() noexcept
 #if defined(MEVR_ASI)
     // [MEVR] research/57 section 12: a figure screen of ours (GetMevrFigure: its flat render) shows no flat panel. The last clean
     // eyes go out with their own tags (the level held around the screen) and the frame the game rendered (its UI world from its
-    // own camera; the screen's UI went to our panel) is the picture behind that UI (MevrSeams::WorldUiFigureFrame). (ME2's SFR
-    // has no wait for a fresh pair after a flat stretch: its stale-capture rule shows the live frame meanwhile.)
-    const bool mevrFigureNow = fs.shouldRender && sfrMode && flatPresentation && !moviePlayback &&
-        ME2VR::D3DCapture::GetMevrFigure() && g_publishedEyes.TaggedPair() && g_aerSwap[0] != nullptr && g_aerSwap[1] != nullptr;
+    // own camera; the screen's UI went to our panel) is the picture behind that UI (MevrSeams::WorldUiFigureFrame). After it,
+    // until SFR captures a new pass 0 (its stale-capture rule would put the last flat frame, the UI world, in both eyes), the
+    // same held eyes.
+    static int s_mevrFigureTail = 0;
+    static unsigned long long s_mevrFigureCapSeq = 0;
+    const bool mevrFigureHeld = fs.shouldRender && sfrMode && g_publishedEyes.TaggedPair() && g_aerSwap[0] != nullptr &&
+        g_aerSwap[1] != nullptr;
+    const bool mevrFigureNow = mevrFigureHeld && flatPresentation && !moviePlayback && ME2VR::D3DCapture::GetMevrFigure();
+    const unsigned long long mevrCapSeq = ME2VR::D3DCapture::GetSfrPass0CaptureSeq();
+    const bool mevrFigureWait = mevrFigureHeld && !mevrFigureNow && !flatPresentation && s_mevrFigureTail > 0 &&
+        mevrCapSeq == s_mevrFigureCapSeq;
+    if (mevrFigureNow) s_mevrFigureCapSeq = mevrCapSeq;
+    s_mevrFigureTail = mevrFigureNow ? 45 : (mevrFigureWait ? s_mevrFigureTail - 1 : 0);
 #else
-    const bool mevrFigureNow = false;
+    const bool mevrFigureNow = false, mevrFigureWait = false;
 #endif
-    if (mevrFigureNow)
+    if (mevrFigureNow || mevrFigureWait)
     {
 #if defined(MEVR_ASI)
         ID3D11Texture2D* backbuffer = nullptr;
         IDXGISwapChain* sc = ME2VR::D3DCapture::GetGameSwapChain();
-        if (sc) sc->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&backbuffer));
+        if (sc && mevrFigureNow) sc->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&backbuffer));
         if (backbuffer) { ::MevrSeams::WorldUiFigureFrame(g_ctx, backbuffer); backbuffer->Release(); }
         for (int eye = 0; eye < 2; ++eye)
         {

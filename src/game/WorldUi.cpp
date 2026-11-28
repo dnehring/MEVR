@@ -791,10 +791,21 @@ void Tick(Link const& link) {
     bool const inCockpit = cockpitAnchor.has_value();
     bool const haveFootView = gRoomReference.Available() && gHold.haveView && gHold.footFrame.has_value() && gFootViewMode;
     // The sequels' figure: the screen still asks for the game's UI world, whose frame is its picture (research/57 section 12).
+    // Only the screen shown keeps it: ME2 opens a page's panel full screen and hidden behind the Mission Computer a few ticks
+    // before it takes the focus, and the game then rendered its UI world into the eyes meanwhile (2026-11-28, Save_0036: the
+    // squad page's Shepard filled the held eyes); such a panel is cleared like any other and given back once it is shown.
 #if defined(MEVR_GAME_LE3)
     bool const gameRendersUiWorld = KeepsUiWorld(settings, screen) && base->uiWorld;
 #else
-    bool const gameRendersUiWorld = KeepsUiWorld(settings, screen) && base->fullScreen;
+    bool gameRendersUiWorld = KeepsUiWorld(settings, screen) && base->fullScreen;
+    if (!gameRendersUiWorld && KeepsUiWorld(settings, screen)) {
+        auto const cleared = std::find(gClearedPanels.begin(), gClearedPanels.end(), base->panel);
+        if (cleared != gClearedPanels.end() && StillPanel(base->panel) && gPanelFullScreen.WriteBool(base->panel, true)) {
+            gClearedPanels.erase(cleared);
+            gameRendersUiWorld = true;
+            log::Info("world ui: the {} screen is shown: full screen again (its squad member stands in the game's UI world)", base->tag);
+        }
+    }
 #endif
     if (!inCockpit && !wu::CanPlaceWithView(screen, haveFootView, gameRendersUiWorld)) {
         CancelOpening(link);
@@ -810,7 +821,7 @@ void Tick(Link const& link) {
         return std::none_of(panels.begin(), panels.end(), [&](OpenPanel const& o) { return o.panel == p; });  // closed since
     });
     for (OpenPanel const& o : panels) {
-        bool const keepsUiWorld = KeepsUiWorld(settings, ScreenOf(o.tag));  // the sequels' figure: its UI world stays
+        bool const keepsUiWorld = &o == base && gameRendersUiWorld;  // the sequels' figure shown: its UI world stays
         if (o.fullScreen && ScreenOf(o.tag) != wu::Screen::None && !keepsUiWorld && gPanelFullScreen.WriteBool(o.panel, false)) {
             gClearedPanels.push_back(o.panel);
             log::Info("world ui: the {} screen isn't full screen any more: the level renders behind it, not the game's UI world", o.tag);
