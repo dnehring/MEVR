@@ -5,7 +5,8 @@
 # preview stretch open (prep.ps1 -Game LE3 -RendererPreview, launch.ps1, load.ps1 with a career's save: the console needs a player),
 # per mission (Earth BioP_ProEar, Mars BioP_ProMar, Menae BioP_KroGar) this:
 #   1. reads the mission's crossings (the scan into the run folder; -Scanner, else a private build of tools/conversation-scan);
-#   2. opens the mission (`open BioP_<level>`) and waits for gameplay (game mode 0);
+#   2. opens the mission (`open BioP_<level>`) and waits for gameplay (game mode 0), answering each conversation wheel on the way
+#      with its first reply (`mevr convo pick`: the prologue's committee has two);
 #   3. per place: holds Shepard floating (`mevr stream hold`), puts him -BackM metres before the spec's start facing its end
 #      (`mevr setloc`, Steer-Face), waits until the place's package is loaded and visible (`mevr stream chunks`; the player's
 #      position streams it on the sequels, else each BioTriggerStream is touched in turn), lets him land (`mevr stream drop`);
@@ -22,7 +23,7 @@
 # log lines), status-<n>.jsonl, console.txt, steer.txt, the snapshots' tags (-Snapshots).
 #
 #   tools\le2-halcyon-run\me3-crossings.ps1 -Holder <you> [-Levels ProEar,ProMar,KroGar] [-Only <place index>] [-BackM 0.6]
-#       [-Tries 2] [-Scanner <conversation-scan.exe>] [-Snapshots] [-Ladders] [-GunHeld] [-NoOpen] [-WaitS 180]
+#       [-Tries 2] [-Scanner <conversation-scan.exe>] [-Snapshots] [-Ladders] [-GunHeld] [-NoOpen] [-WaitS 600]
 #       [-PlanOnly [-Out <folder>]]
 #
 # -PlanOnly writes places.json and stops (no game needed). What it can't know before it runs: whether a mission's opening reaches
@@ -40,7 +41,7 @@ param(
     [switch]$Ladders,
     [switch]$GunHeld,
     [switch]$NoOpen,
-    [int]$WaitS = 180,
+    [int]$WaitS = 600,   # the prologue's opening (intro, the elevator, the committee) took 8 minutes to gameplay (2026-11-27)
     [switch]$PlanOnly,
     [string]$Out = ''
 )
@@ -88,7 +89,8 @@ $places = @(Get-Me3Places $crossings)
 $ladderPlaces = @(Get-Me3Places $crossings -Moves @('ladder'))
 $counts = $places | Group-Object move | ForEach-Object { '{0} {1}' -f $_.Name, $_.Count }
 Line ('{0} places to cross ({1}); {2} required ladders' -f $places.Count, ($counts -join ', '), $ladderPlaces.Count)
-if ($places.Count -ne 18) { Line ('  [verify] research/81 section 9.3 counted 18 (vault 6, climb up 12): the game files differ (an update?)') }
+$allThree = @('ProEar', 'ProMar', 'KroGar' | Where-Object { $Levels -contains $_ }).Count -eq 3
+if ($allThree -and $places.Count -ne 18) { Line ('  [verify] research/81 section 9.3 counted 18 (vault 6, climb up 12): the game files differ (an update?)') }
 $plan = foreach ($p in $places) {
     [pscustomobject]@{ index = $p.index; level = $p.level; move = $p.move; package = $p.package; need = $p.need; regions = $p.regions
         specs = $p.specs.Count; first = $p.specs[0].spec; fromAt = $p.specs[0].fromAt; toAt = $p.specs[0].toAt }
@@ -99,7 +101,9 @@ if ($PlanOnly) { Line "plan in $out"; return }
 
 # ---- The game ----
 . (Join-Path $W 'tools\steer-common.ps1')
-Steer-Init -Out $out -Hands chest
+# -GunHeld: the hands held up in view, out of every holster slot (at the chest the replayed right hand sat in the pistol's slot,
+# and a grip held there is a holster's, which refuses the double A: lane BETA8, 2026-11-27).
+Steer-Init -Out $out -Hands $(if ($GunHeld) { 'view' } else { 'chest' })
 $log = Join-Path (Get-MELEBinDir $game 'LE3') 'Logs\LE3MEVR.log'
 function Ask([string]$command, [int]$timeout = 10) {
     $text = Steer-Ask $command $timeout
@@ -167,10 +171,22 @@ try {
             Ask "open BioP_$level" | Out-Null
             $until = (Get-Date).AddSeconds($WaitS)
             $s = $null
+            $lastMode = $null
             while ((Get-Date) -lt $until) {
                 Start-Sleep -Seconds 3
                 $s = State
+                if ($s -and $s.mode -ne $lastMode) { Line ("BioP_{0}: game mode {1}" -f $level, $s.mode); $lastMode = $s.mode }
                 if ($s -and $s.world -like "BioP_$level*" -and $s.mode -eq 0) { break }
+                # The missions open on cinematics and conversations (the prologue's committee, research/81 section 9.9): a wheel
+                # that comes up is answered with its first reply, as a player picking would (`mevr convo pick`).
+                if ($s -and $s.mode -eq 7) {
+                    $pick = Ask 'mevr convo pick 0'
+                    if ($pick -match 'locations hold:([-\d ]+)') {
+                        $first = @($Matches[1].Trim() -split '\s+' | Where-Object { [int]$_ -ge 0 }) | Select-Object -First 1
+                        if ($null -ne $first) { $pick = Ask "mevr convo pick $first" }
+                    }
+                    if ($pick -match 'picked position (\d+)') { Line ("BioP_{0}: a wheel answered with position {1}" -f $level, $Matches[1]) }
+                }
             }
             if (-not ($s -and $s.mode -eq 0)) {
                 Line ("BioP_{0}: no gameplay within {1} s (game mode {2}): its places skipped (a save in the mission, or a longer -WaitS)" -f
@@ -205,6 +221,8 @@ try {
                 $from = (LogCount).Count
                 $statusFile = Join-Path $out ("status-{0}.jsonl" -f $try)
                 $seen = @()
+                # -GunHeld: a pistol drawn (the holsters' own draw, `mevr weapon pistol`) and kept by the grip the replay holds.
+                if ($GunHeld) { Line ('    gun: {0}' -f ((Ask 'mevr weapon pistol') -split "`r?`n" | Where-Object { $_ -and $_ -notmatch '^>' } | Select-Object -Last 1)) }
                 Steer-Play $(if ($GunHeld) { 'stand+grip:2,a+grip:0.15,stand+grip:0.1,a+grip:0.15,stand+grip:6' } else { 'stand:2,a:0.15,stand:0.1,a:0.15,stand:6' })
                 $start = Get-Date
                 while (((Get-Date) - $start).TotalSeconds -lt 10) {
@@ -242,10 +260,10 @@ try {
                 }
                 Ask 'mevr stream drop' | Out-Null
                 $list = Ask 'mevr traversal climb ladders'
-                $m = [regex]::Match($list, ('(?m)^\s+(\d+) \S*{0}\b' -f [regex]::Escape($node)))
-                if (-not $m.Success) { Line "  ladder $node in $($lp.package): not in ``mevr traversal climb ladders``"; continue }
-                Line ("  ladder {0} ({1}): ladder.ps1 -Ladder {2} -Grip hand" -f $node, $lp.package, $m.Groups[1].Value)
-                & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'ladder.ps1') -Holder $Holder -Ladder ([int]$m.Groups[1].Value) -Modes dip -Grip hand |
+                $index = Find-Me3LadderIndex $list $node
+                if ($index -lt 0) { Line "  ladder $node in $($lp.package): not in ``mevr traversal climb ladders``"; continue }
+                Line ("  ladder {0} ({1}): ladder.ps1 -Ladder {2} -Grip hand" -f $node, $lp.package, $index)
+                & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'ladder.ps1') -Holder $Holder -Ladder $index -Modes dip -Grip hand |
                     ForEach-Object { Line "    $_" }
             }
         }

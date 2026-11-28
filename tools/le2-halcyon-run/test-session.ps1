@@ -822,6 +822,14 @@ try {
         Check (Test-Me3ChunkReady $chunks 'BioD_ProEar_200Art' 'ProEar')
         Check ($null -eq (Get-Me3ChunkState $chunks 'BioD_ProEar_300'))
         Check (Test-Me3ChunkReady $chunks 'BioP_ProEar' 'ProEar')       # the persistent level's own package
+        # The ladder's index in `mevr traversal climb ladders` (the class before the path: lane BETA8's first run found none).
+        $ladders = "traversal climb: 3 ladder nodes`n  0 SFXNav_LadderNode BioD_ProEar_200.TheWorld.PersistentLevel.SFXNav_LadderNode_4: (-1, 2, 3) -> (4, 5, 6), +6.20 m`n" +
+            "  1 SFXNav_LadderNode BioD_ProEar_200.TheWorld.PersistentLevel.SFXNav_LadderNode_40: (-1, 2, 3) -> (4, 5, 6), -6.20 m`n" +
+            "  2 SFXNav_LadderNode BioD_ProEar_200.TheWorld.PersistentLevel.SFXNav_LadderNode_7: (-1, 2, 3) -> (4, 5, 6), -4.00 m"
+        Check ((Find-Me3LadderIndex $ladders 'SFXNav_LadderNode_4') -eq 0)
+        Check ((Find-Me3LadderIndex $ladders 'SFXNav_LadderNode_40') -eq 1)
+        Check ((Find-Me3LadderIndex $ladders 'SFXNav_LadderNode_7') -eq 2)
+        Check ((Find-Me3LadderIndex $ladders 'SFXNav_LadderNode_5') -eq -1)
     }
     Case 'Hitbox A/B: the traced calls, the halves by the log clock, shots and hits once each, the verdict (hitbox-ab.ps1)' {
         Check ((Get-HitboxLogTime '[13:49:57.911] [info] x') -eq (13 * 3600 + 49 * 60 + 57.911))

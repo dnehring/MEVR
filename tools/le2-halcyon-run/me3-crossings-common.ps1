@@ -106,6 +106,13 @@ function Get-Me3ChunkState([string]$ChunksText, [string]$Package) {
     return $null
 }
 
+# A ladder node's index in `mevr traversal climb ladders` (`  <n> <class> <package>.TheWorld.PersistentLevel.<node>: ...`), or -1.
+function Find-Me3LadderIndex([string]$ListText, [string]$Node) {
+    $m = [regex]::Match($ListText, ('(?m)^\s+(\d+) \S+ \S*\b{0}\b' -f [regex]::Escape($Node)))
+    if ($m.Success) { return [int]$m.Groups[1].Value }
+    return -1
+}
+
 # The persistent level's streaming makes a package visible, or the package is the persistent level's own (always there).
 function Test-Me3ChunkReady([string]$ChunksText, [string]$Package, [string]$Level) {
     if ($Package -ieq "BioP_$Level") { return $true }
