@@ -49,6 +49,14 @@ inline ue3::FunctionRef orderFollow{"SFXGame.BioPlayerController.HenchmanOrderFo
 inline ue3::FunctionRef orderHold{"SFXGame.BioPlayerController.HenchmanOrderHoldPosition", ue3::kEveryGame};
 inline ue3::FunctionRef orderPower{"SFXGame.BioPlayerController.SquadOrderUsePower", ue3::kEveryGame};
 inline ue3::FunctionRef applyOrders{"SFXGame.BioPlayerController.ApplyTacticalOrders", ue3::kEveryGame};
+// ME2's own power order for a henchman (lane BETA6, research/le2-tutorial-gates.md "Lane BETA6"): the event the attack, follow
+// and hold orders sit beside, GiveHenchmanOrder(HENCHMAN_ORDER_USE_POWER) into SFXAI_Henchman.AddOrder, whose InstantUsePower
+// timer (or the ExecutingOrders state) casts it. SquadOrderUsePower with a henchman queued nothing there (call trace,
+// 2026-11-27: no HenchmanOrderUsePower, GiveHenchmanOrder or AddOrder followed it), and ApplyTacticalOrders is the player's own.
+inline ue3::FunctionRef henchmanUsePower{"SFXGame.BioPlayerController.HenchmanOrderUsePower", ue3::kEveryGame};
+// ...and then, as the game's own power wheel does after it (SelectCurrentPower's native: the same call trace), the henchman's
+// BioPawn.OnPowerOrdered: what a level's SFXSeqEvt_OrderedPower hears (Lazarus's LS87 Overload tutorial).
+inline ue3::FunctionRef powerOrdered{"SFXGame.BioPawn.OnPowerOrdered", ue3::kEveryGame};
 // The power handles live in game/SequelPowers.hpp since 2026-11-16 (one roster reader); the old names forward to them
 // while callers move.
 inline ue3::FieldRef& powerManager = sequel_powers::manager;
@@ -297,6 +305,14 @@ inline ue3::FieldRef aiFollowActor{"SFXGame.SFXAI_Core", "m_RequestedActorToFoll
 inline ue3::FunctionRef aiStateName{"Core.Object.GetStateName", ue3::kEveryGame};
 inline ue3::FieldRef aiPawnController{"Engine.Pawn", "Controller", ue3::kEveryGame};
 inline ue3::ClassRef aiClass{"SFXGame.SFXAI_Henchman", ue3::kEveryGame};
+// How many orders the henchman's AI has queued (m_Orders), -1 if it isn't a henchman AI: a power order is in the queue at
+// once (AddOrder), its InstantUsePower timer takes it off the next tick.
+inline int QueuedOrders(ue3::Object* pawn) {
+    auto* ai = ue3::runtime::IsAlive(pawn) ? aiPawnController.Read<ue3::Object*>(pawn).value_or(nullptr) : nullptr;
+    if (!ue3::runtime::IsAlive(ai) || !ue3::IsA(ai, aiClass)) return -1;
+    auto const orders = aiOrders.ElementsOf(ai, 64);
+    return orders ? orders->count : -1;
+}
 inline std::string OrderState(ue3::Object* pawn) {
     auto* ai = ue3::runtime::IsAlive(pawn) ? aiPawnController.Read<ue3::Object*>(pawn).value_or(nullptr) : nullptr;
     if (!ue3::runtime::IsAlive(ai) || !ue3::IsA(ai, aiClass)) return "no henchman AI";

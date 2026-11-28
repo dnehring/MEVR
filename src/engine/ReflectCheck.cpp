@@ -2955,6 +2955,20 @@ void CheckLe2Squad() {
     PARAM(ABioPlayerController_execSquadOrderUsePower_Parms, "SFXGame.BioPlayerController.SquadOrderUsePower", pDesiredTarget);
     PARMS(ABioPlayerController_execSquadOrderUsePower_Parms, "SFXGame.BioPlayerController.SquadOrderUsePower");
     CheckFunction("SFXGame.BioPlayerController.ApplyTacticalOrders");
+    // The henchman's power order (game/Le2Squad.hpp henchmanUsePower, lane BETA6), read back through its AI's m_Orders.
+    CheckFunction("SFXGame.BioPlayerController.HenchmanOrderUsePower");
+    PARAM(ABioPlayerController_eventHenchmanOrderUsePower_Parms, "SFXGame.BioPlayerController.HenchmanOrderUsePower", oHenchman);
+    PARAM(ABioPlayerController_eventHenchmanOrderUsePower_Parms, "SFXGame.BioPlayerController.HenchmanOrderUsePower", oTargetActor);
+    PARAM(ABioPlayerController_eventHenchmanOrderUsePower_Parms, "SFXGame.BioPlayerController.HenchmanOrderUsePower", vTargetLocation);
+    PARAM(ABioPlayerController_eventHenchmanOrderUsePower_Parms, "SFXGame.BioPlayerController.HenchmanOrderUsePower", nmPower);
+    PARAM(ABioPlayerController_eventHenchmanOrderUsePower_Parms, "SFXGame.BioPlayerController.HenchmanOrderUsePower", nQueue);
+    PARMS(ABioPlayerController_eventHenchmanOrderUsePower_Parms, "SFXGame.BioPlayerController.HenchmanOrderUsePower");
+    CheckFunction("SFXGame.BioPawn.OnPowerOrdered");
+    PARAM(ABioPawn_eventOnPowerOrdered_Parms, "SFXGame.BioPawn.OnPowerOrdered", nmPower);
+    PARAM(ABioPawn_eventOnPowerOrdered_Parms, "SFXGame.BioPawn.OnPowerOrdered", oTargetActor);
+    PARMS(ABioPawn_eventOnPowerOrdered_Parms, "SFXGame.BioPawn.OnPowerOrdered");
+    // A power's kind (game/PowerWheel: EBioPowerType 3, PARTY, is a self power: it targets the caster).
+    CheckField("SFXGame.SFXPower", "PowerType", SDK_FIELD(USFXPower, PowerType));
     CheckFunction("SFXGame.SFXPower.IsEnabled");
     CheckFunction("SFXGame.SFXPower.GetCooldownRemaining");
     CheckFunction("SFXGame.SFXPowerManager.HasPowerBeenEvolved");

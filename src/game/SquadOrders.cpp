@@ -373,11 +373,11 @@ std::string PushMove(ue3::Object* pawn, engine::UnrealVector const& point) {
 // at the target's feet).
 std::string CallUsePower(ue3::Object* controller, Recipient const& rc, ue3::Name power, ue3::Object* target, std::string const& route,
     std::optional<engine::UnrealVector> point) {
-#if !defined(MEVR_GAME_LE3)
+#if !defined(MEVR_GAME_LE2) && !defined(MEVR_GAME_LE3)
     (void)point;
 #endif
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
-    (void)route; // ME2 always uses its native tactical queue, not ME1 BioAiController.AddUsePower.
+    (void)route; // the sequels take their own game's henchman order below, not ME1's BioAiController.AddUsePower.
     if (!le2_squad::CanOrder() || !le2_squad::RecipientReady(rc.pawn)) return "refused: mode or recipient unavailable";
     auto powers = le2_squad::Powers(rc.pawn);
     auto found = std::find_if(powers.begin(), powers.end(), [&](auto const& p) { return p.name.Key() == power.Key(); });
@@ -387,14 +387,40 @@ std::string CallUsePower(ue3::Object* controller, Recipient const& rc, ue3::Name
 #else
     if (target != nullptr && !le2_squad::Hostile(target)) return "refused: target unavailable";
 #endif
+#if defined(MEVR_GAME_LE2)
+    // ME2: the henchman's own power order (le2_squad::henchmanUsePower), as its attack, follow and hold orders, then the
+    // henchman's OnPowerOrdered: what the game's own power wheel calls when a squadmate's power is picked on it (lane BETA6,
+    // research/le2-tutorial-gates.md "Lane BETA6"). Not SquadOrderUsePower then ApplyTacticalOrders (until 2026-11-27): the
+    // native queued nothing on the henchman's AI and the other is the player's tactical order (it draws Shepard's weapon while
+    // he explores and casts the player's own order).
+    auto* henchmanOrder = le2_squad::henchmanUsePower.Get();
+    if (henchmanOrder == nullptr) return "refused: native henchman power order unavailable";
+    auto const targetAt = target != nullptr ? player::Location(target) : std::optional<ue3::Vector>{};
+    ue3::Vector const toward = targetAt.value_or(
+        point ? ue3::Vector{static_cast<float>(point->x), static_cast<float>(point->y), static_cast<float>(point->z)} : ue3::Vector{});
+    ue3::Params henchmanArgs(ue3::runtime::Get(), henchmanOrder);
+    if (!henchmanArgs.Set("oHenchman", rc.pawn) || !henchmanArgs.Set("oTargetActor", target) ||
+        !henchmanArgs.Set("vTargetLocation", toward) || !henchmanArgs.Set("nmPower", power) || !henchmanArgs.Set("nQueue", std::int32_t{0})) {
+        return "refused: henchman power order parameters unavailable";
+    }
+    int const queuedBefore = le2_squad::QueuedOrders(rc.pawn);
+    if (!ue3::runtime::Call(controller, henchmanOrder, henchmanArgs)) return "native henchman power order not called";
+    int const queuedAfter = le2_squad::QueuedOrders(rc.pawn);
+    if (queuedAfter <= queuedBefore) {
+        return std::format("HenchmanOrderUsePower called, but the AI's queue didn't grow ({} -> {}): refused by AddOrder", queuedBefore, queuedAfter);
+    }
+    bool told = false;
+    if (auto* ordered = ue3::runtime::Get().FindFunction(ue3::runtime::Get().ClassOf(rc.pawn), "OnPowerOrdered");
+        ordered != nullptr && le2_squad::powerOrdered.Get() != nullptr) {
+        ue3::Params event(ue3::runtime::Get(), ordered);
+        told = event.Set("nmPower", power) && event.Set("oTargetActor", target) && ue3::runtime::Call(rc.pawn, ordered, event);
+    }
+    return std::format("HenchmanOrderUsePower queued it on the AI ({} order(s) now), OnPowerOrdered {} (cast outcome pending)",
+        queuedAfter, told ? "sent" : "not sent");
+#else  // LE3
     auto* order = le2_squad::orderPower.Get();
     if (order == nullptr) return "refused: native power order function unavailable";
-#if defined(MEVR_GAME_LE2)
-    auto* apply = le2_squad::applyOrders.Get();
-    if (apply == nullptr) return "refused: native power application function unavailable";
-#endif
     ue3::Params args(ue3::runtime::Get(), order);
-#if defined(MEVR_GAME_LE3)
     // Native target selection establishes m_bPlayerOrderedPowerUse before the AI evaluates
     // CanUsePower. Calling that override early can incorrectly reject ordered ammo buffs.
     if (point && target == nullptr) {
@@ -408,17 +434,9 @@ std::string CallUsePower(ue3::Object* controller, Recipient const& rc, ue3::Name
     bool const valid = args.Set("nmPower", power) && args.Set("pPawn", rc.pawn) && args.Set("nQueue", std::int32_t{0}) &&
         args.SetBool("bShowIndicator", true) && args.Set("pDesiredSelectionTarget", target) && le2_squad::BindInputMethod(args) &&
         args.Set("pDesiredTarget", target) && args.Set("vDesiredTargetLocation", at);
-#else
-    bool const valid = args.Set("nmPower", power) && args.Set("pPawn", rc.pawn) && args.Set("nQueue", std::int32_t{0}) &&
-        args.SetBool("bShowIndicator", true) && args.Set("pDesiredTarget", target);
-#endif
     if (!valid || !ue3::runtime::Call(controller, order, args)) return "native power order not called";
-#if defined(MEVR_GAME_LE3)
     // LE3 ApplyTacticalOrders consumes the PLAYER's pending order, not this henchman's.
     return args.ReturnBool().value_or(false) ? "native power order accepted (cast outcome pending)" : "native power order refused";
-#else
-    ue3::Params none(ue3::runtime::Get(), apply);
-    return ue3::runtime::Call(controller, apply, none) ? "native power order applied (cast outcome pending)" : "native power order queued, application failed";
 #endif
 #else
 
