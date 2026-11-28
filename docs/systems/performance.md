@@ -118,3 +118,19 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   `tools/perf-ab.ps1 -Key <key> -Values a,b` alternates one and captures each; `tools/eye-diff.ps1` compares one
   frame's two eyes call by call (run it first: it says whether the replay's substitution covers the eye's constants).
   There is no depth pre-pass to skip: `0x76C1D0` is the base pass (research/32).
+
+## The sequels' frame at their heavy places
+
+- [research/94](../../research/94-sequel-performance-pass.md) (lane BETA11, 2026-11-28): ME2's Lazarus (fixtures by level
+  state), Freedom's Progress and the Normandy, ME3's CIC, Firebase Dagger (`me3-combat.ps1`) and Earth's prologue (`open
+  BioP_ProEar`). The render thread sets the pace; each eye's visibility step (`InitViews`: Umbra and the engine's occlusion
+  reads) is 64-81% of its render. **With the sequels' late frame wait the GPU runs a frame a whole runtime period after the
+  CPU issued it**, so the next frame's occlusion reads spin: `[Performance] earlyFrameWait = 1` halves the render thread
+  (Earth 31.6 -> 7.3 ms) with no picture change; the sequels' auto keeps the late wait for every headset until the owner
+  answers (docs/trilogy-plan.md question 21). `umbraQueryWait`/`ue3QueryWait = 0` trade the waits for 25-45% more draws;
+  `[Stereo] windowEyes` saves nothing; **FSR never runs on ME2** (`plugin/EyeCopy` upscales only a picture smaller than the
+  eye images in both axes, and ME2's is at least 16:9).
+- **On the fake headset with nobody at the machine** the null driver sits at about 31 fps and the GPU at its P3 clock
+  (705 MHz, `nvidia-smi`): compare render work, draws and `over %`, never the frame rate; GPU spans only within one stretch.
+- A sequel's renderer preview (ME3) takes one launch per stretch: `launch.ps1 -Kill` refuses a relaunch ("Preview
+  configuration changed since prep"), so a size or a start-time switch (`stereo.measure`) is a stretch of its own.

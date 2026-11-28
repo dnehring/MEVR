@@ -25,7 +25,8 @@ system button (a Quest 3 over Link is the audience); players are never asked to 
   "yes" on the fake headset). ME3's Earth prologue and Mars were never played: no save, ladders, ME3's cover checks and
   vaults with no default VR route.
 - **Performance on a streamed Quest is unmeasured on both sequels.** Both render two full scenes a frame (no one-Draw);
-  ME3's render thread measured 10.77 ms of an 11.1 ms budget at Save 31's CIC (research/49, 2026-11-23). ME1's
+  ME3's render thread measured 10.77 ms of an 11.1 ms budget at Save 31's CIC (research/49, 2026-11-23): the CIC's 7,000
+  draws plus waits for GPU results, which the early frame wait removes (lane BETA11, research/94). ME1's
   streamed-Meta frame pacing was missing on both until lane BETA2 (below).
 
 # Where it stands (2026-11-28, after lanes BETA2-BETA9)
@@ -41,8 +42,13 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
   minigames, T15's interrupt at Veetor (the fixture exists).
 - **ME3's first hours (B3):** 9 of the 18 crossings and 3 of the 7 ladders by script. Left: Mars' gondola with the cable car
   docked, Menae past the 500 gate, the other ladders, a prologue played through as a new career.
+- **B4, performance (lane BETA11, 2026-11-28, [research/94](../../../research/94-sequel-performance-pass.md)):** measured at ME2's
+  Lazarus (three fixtures), Freedom's Progress and the Normandy, ME3's CIC, Firebase Dagger and Earth's prologue. The render
+  thread sets the pace everywhere; its visibility step is mostly waits for GPU results the late frame wait leaves unrun, and
+  `earlyFrameWait = 1` halves it (Earth 31.6 -> 7.3 ms). The other levers and the modes move 0.1-1 ms; FSR never runs on ME2.
+  No code changed: the early wait is the owner's question 21; the Quest run's lines are in the headset checklist.
 - **Not started:** B5 (the cast animation in front of the eyes), the combat sweeps (ME3's fixture, ME2's Save 4 debt below), the
-  performance pass per sequel (B4), the unification gaps below; B8 (our loader on a sequel) needs the owner's OK to swap
+  unification gaps below; B8 (our loader on a sequel) needs the owner's OK to swap
   LEBinkProxy for one run.
 - **The owner's:** the decisions below (Q1, Q7, Q17 (b), Q19, the per-game performance defaults, what beta means per game) and
   the headset checks ([notes/headset-checklist.md](../../../notes/headset-checklist.md)). Saves for them: ME2's Lazarus fixtures
@@ -57,7 +63,7 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
 | B1 | ME2's Lazarus run-through (T31, T05): `LS7_Cover_Tutorial_A` stopped the owner; LS15 and LS25 (the native `SFXSeqAct_IsPawnInCover`) unverified; other Lazarus gates (the reload tutorial's `SFXSeqEvt_TutorialReload`, squad-order and power prompts) unchecked | medium | a Kismet census of every tutorial check, then a scripted walk from the first save to the shuttle |
 | B2 | ME3 has no default vault or climb-up (T33): cover snapping refused, the double A opt-in (`gTraversalGestures` false), the sprint withdraws the storm intent | medium + a yes | a census of mantle and climb nodes on the main path; ME2's double A with the step to the slot on ME3, on after the owner's yes  **built (lane BETA7); on by default since lane BETA8's run** (9 of the 18 places crossed, every one the fixture reaches in its mission's state; research/81 section 9.9); left: the headset check and the unreached places in play |
 | B3 | ME3's first hour never played (T57, T31, T55): no prologue or Mars save; `BioD_ProEar_200`'s ladders (6.2 m, 4 m) seen only at Firebase Dagger; ProEar's native cover checks | medium | a new career by script (or `open BioP_ProEar`), the prologue and Mars walked, fixed as they stop |
-| B4 | performance and pacing on a streamed Quest (T10, T08, T07): two scene renders a frame; R24 missing; ME3's 10.8 ms unexplained; no headset frame numbers | medium + a run | **pacing ported by BETA2**; a perf-probe pass at heavy spots per game; the owner's Quest run with fpsVR |
+| B4 | performance and pacing on a streamed Quest (T10, T08, T07): two scene renders a frame; R24 missing; ME3's 10.8 ms unexplained; no headset frame numbers | medium + a run | **pacing ported by BETA2**; **the pass at 8 heavy places done (lane BETA11, research/94)**: the late frame wait doubles the render thread on both (the early one: ME2 Lazarus 9.8 -> 5.2 ms, ME3 Earth 31.6 -> 7.3), ME3's 10.8 ms is the CIC's 7,000 draws; left: the owner's question 21 and the Quest run with fpsVR |
 | B5 | the cast animation in front of the eyes on every power (T55, rule 33): ME2's torso or right arm 0.3-0.5 s into a cast, ME3's right arm leaving the rifle (research/86 section 10 item 3) | medium | the cast additives into the base pose and `game/PoseCovers` on both; `power-vfx-audit.ps1` before and after |
 | B6 | ME2's bypass and hacking minigames by fingertip (T39): no clicks in the owner's 2026-11-18 run, the pointer at the window's right edge | medium | the fingertip's mapping on the wrist screen; whether the sticks still work as a fallback |
 | B7 | MEVR Setup's `--launch` on a stale Steam pid (T52) | small | **fixed by BETA2** |
@@ -108,6 +114,11 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
 - **Q19** backing up with the weapon away; the sequels' eye distance after the AU9 A/B; **Q17 (b)** `windowEyes`.
 - Per-game performance defaults beyond the second eye (`umbraQueryWait`, `minScreenRadiusPx`, one-Draw) if B4's pass shows
   gains, **and the early frame wait on the sequels for headsets that aren't streamed Meta ones** (BETA2's question below).
+  **Measured (lane BETA11, docs/trilogy-plan.md question 21, research/94 section 9):** the early wait halves both sequels'
+  render thread off a streamed Meta headset; recommended (a) ME1's auto on the sequels, the Quest's late wait until its run.
+  The other levers stay as shipped (`umbraQueryWait`/`ue3QueryWait` 0 trade the waits for 25-45% more draws; dynamic shadows,
+  ambient occlusion, grass and the modes' size move 0.1-1 ms); one-Draw stays post-beta: with the early wait no place measured
+  needs it on this CPU.
 - What beta means per game: which features must be headset-accepted, and whether ME3 waits for ME2 (rule 20: ME2 first).
 
 # Headset-only checks, grouped
