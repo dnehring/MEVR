@@ -2864,6 +2864,11 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
         std::getline(words, rest);
         return camera_probe::Command(rest);  // `mevr camera trace <seconds> [label]` (M3: the skeleton audit on ME2)
     }
+    if (verb == "focus") {
+        std::string rest;
+        std::getline(words, rest);
+        return focus_pause::Command(rest);  // `mevr focus [lose <s> | away <s> | back | pause keep|undo|auto]` (research/95)
+    }
     if (verb == "body") { std::string sub, rest; words >> sub; std::getline(words, rest); if (sub == "base") return body_base::Command(rest); }  // research/76 Phase 2
     if (verb == "contact") {
         std::string rest;
