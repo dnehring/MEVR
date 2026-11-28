@@ -252,3 +252,86 @@ board with its selector ring and blue nodes, snapshot `2026-11-27_18-15-53-301`)
 timer ran out (no pairs matched: a script can't read the nodes' symbols in time). Nothing of the pointer or the fingertip reached
 it (`game pointer: touch from Shepard's drawn fingertip` was logged, the handler took only the stick), and the controller guide
 names no fingertip for it.
+
+## Lane BETA9: the shuttle bay, Freedom's Progress to Veetor, the fixtures (2026-11-27)
+
+### What the levels wait for (offline, the same scanner)
+
+`conversation-scan --sequence "<pkg>:"` of `BioD_ProCer_300ShuttleBay`, `BioD_Procer_350BriefRoom`, `BioP_ProCer`, and Freedom's
+Progress's `BioD_ProFre_200Vorcha`, `_300Drones`, `_400Turrets`, `_500Warhouse`, `_501Veetor`; `--class-dump SFXDoor|PathNode|
+BioTriggerVolume|CoverLink|SFXPointOfInterest --only <pkg>` for the places (game data: scratch only).
+
+**The shuttle bay** (`BioD_ProCer_300ShuttleBay`):
+
+| state | sequence | waits for | VR's route |
+|---|---|---|---|
+| 90 | `LS90_EnterFinalRoom` | `SFXSeqEvt_SFXDoorInteraction` Opened on `SFXDoor_13` (8000 -20955 1045, `EDT_Manual`: A) -> `SequenceReference_2` (state 95); a touch of `BioTriggerVolume_0` (7943 -20100, just inside) makes the level's own save (`SFXSeqAct_SaveGame_6`: the career's AutoSave) | A with the gaze at the door |
+| 95 | `LS95_Mech_Combat` | `LS90`'s remote event spawns three sabotaged mechs (`SFXSeqAct_AIFactory_0`), the door's Opened wakes the upper ones; `Check_Fight_Finished` (the four combat squads empty: `BioSquadCombat_0`, `_2`, `_3`, `_4`) -> state 100. `BioSeqEvt_OnCastAt` / `SeqEvent_TakeDamage` (player only) on `BioSquadCombat_1` and touches of `BioTriggerVolume_10`/`_8` only wake that squad sooner | shooting (hand aim), powers, the squad |
+| 100 | `LS100_LS110_Goto_Miranda` | `SeqEvent_Used` on `SFXPointOfInterest_3` (4990 -16896 1384) -> `procer_vixen_intro_d_dlg` (Wilson's death) | A with the gaze; the reply wheel by the left stick and A |
+| 110 | `LS110End_Shuttle_Conversation` | the shuttle's `procer_vixen_shuttle_d_dlg`, the movies `ProCer_300_Transfer_pt1/2.bik`, transitions 1581 "Wilson in squad false" and 24 "Jacob in squad false", `Hench_SetupSquad` | the conversation's wheel |
+
+The squad there is Jacob and Wilson: BioP_ProCer's `LookupHenchmanFromPlotManager` asks the in-squad plot bools 21 (Miranda),
+22 (Jacob), 1665 (Wilson); the henchmen's levels stream by the world states `stream_leading_00` and `stream_wilson_00` (the
+Freedom's Progress saves record Jacob's and Miranda's that way). `lazarus-fixture.py --state 90` sets both, the room's levels
+and Shepard at the corridor's `PathNode_264` (8097 -21270 1130, 250ControlRoom's) facing the door.
+
+**Freedom's Progress, the follower check** (`BioD_ProFre_400Turrets`, `Follower_Direction_Tutorial_Completion_Check`):
+`300Drones`' `Combat_Phase2` fires `RE_INIT_SQUAD_TUTORIAL` at the drones' end; the ambients' hint fires
+`RE_ACTIVATE_PLACEMENT_NODES`, which starts `Cover_1_Control` and `Cover_3_Control`: each passes when a squadmate (Jacob
+`hench_leading` or Miranda `hench_vixen`) touches (`WT_PlayerAndSquad`) or is found inside (`BioSeqAct_CheckIfInVolume`, polled)
+`BioTriggerVolume_3` (tag `trig_cover_1`, -10239 4050 -13700) and `BioTriggerVolume_1` (`trig_cover_3`, -9996 4060 -13710)
+(plot transitions 1885 and 1886, "Cover_Slot_1/3 -> True"). `Cover_2_Control` is the player: a touch of `BioTriggerVolume_4`
+(`trig_cover_2`, -10408 4990 -13700) **or** the native `SFXSeqAct_IsPawnInCover` on `CoverLink_5` (-10322 5070 -13642; its
+`Target` is the link, no slot) every 0.2 s, transition 1895 "Cover_Slot_2 -> True". With "Cover Tutorial Success?" (1928) the
+check sets `HMech_Door_Open` (2291) and fires `RE_MECH_REVEAL`; the door controls then `RE_MECH_CUTSCENE` (the heavy mech's
+reveal in `500Warhouse`), whose end is `SFXSeqAct_ForcePlayerIntoCover_1` (slot 3; both outputs to `Teleport_Squad`: refused
+for the VR player since lane BETA5) and the fight. So the player's half needs no cover at all (the volume's touch), and the
+squad's needs the B arc's ring inside each volume (or the squad's own movement).
+
+**Veetor's door** (`BioD_ProFre_501Veetor`): `SFXDoor_16` (-9900 750 -13400, `door_Veetor`) used with A: `Veetor_Door` goes on only
+with "Heavy Mech Dead?" (1981); `Autosave` saves the career first when "Armour_Tutorial_Success?" (1933) and not
+"AutoSave_Veetor" (2431); then `profre_veetor_door_d_dlg` (T15's interrupt). `lazarus-fixture.py --state veetor` writes that
+place from a save at the courtyard (the test career's `AutoSave.pcsav` is one: 400Turrets, 300Drones and 500Warhouse shown,
+every tutorial flag clear) with 1981, 1933, 1928 and 2325 set and `BioD_ProFre_501Veetor` shown, Shepard on the platform north
+of the door (500Warhouse's `PathNode_145`, -9950 958 -13310) facing it.
+
+**New console verbs (ME2):** `mevr plot int|bool <n>` (one plot value: `BioWorldInfo.GetGlobalVariables`, then the table's
+`GetInt`/`GetBool`) and `mevr save <990..999>` (a fixture the game writes itself: `BioPlayerController.SaveGame(index)` after its
+own `CanSave(Reason)`; only those slots of the current career, never over a file).
+
+### The shuttle bay on the fake headset (stretch 1, 22:24-23:24)
+
+Stretch `%LOCALAPPDATA%\MEVR\sessions\20261127-222603-396-LE2-beta9` (`prep.ps1 -Holder BETA9 -Tag beta9 -CalibrationKey owner
+-BuildDir <worktree>\build-trilogy`, `launch.ps1`, then `tools\le2-halcyon-run\lazarus-shuttle.ps1 -Holder BETA9 -Phases
+fixture,ls90 -God`, `-Phases ls95`, `-Phases ls100`; ended with `finish.ps1`: `verification: 0 differences`, the lock released;
+the three games' ASI folders the same SHA-256 list as before; the fixtures `Save_0095`/`Save_0096` moved aside; the career's
+`AutoSave.pcsav` the game wrote at state 120 put back, its copy kept in the session's `beta9-fixtures\`).
+
+| gate | what was played | what the log and `mevr plot int 477` said | |
+|---|---|---|---|
+| LS90 | the fixture loaded (`load.ps1`: "observed transition, exact descriptor, gameplay"), the view north, a 0.6 s walk to 1.7 m from the door, A | `interact: A would use SFXDoor ... SFXDoor_13, 3.0 m away (chosen from where you look)`; the state **90 -> 95** 3 s after A | **pass** |
+| LS95 | the pistol drawn (`mevr weapon pistol`, held by the replayed grip), into the bay, the nearest mech shot at, then a walk up to the walkway | the bay's mechs stand deactivated: `mevr cover pawns` lists `SFXPawn_ProCer_SabotagedMech_3/_4` without "hostile" at 28 m, 3.9 m above; shooting them (by name: `Steer-Shoot -Match`) woke them; the last (`_7`, 33 m, behind `StaticMeshActor_132` from the floor) died to Jacob and Wilson once Shepard stood on the upper walkway in its sight; the state **95 -> 100** | **pass** |
+| LS100, LS110 | the view west, 1.6 m from `SFXPointOfInterest_3`, the head pitched 35 degrees down, A; then the left stick at 90 degrees and A every 1.4 s while the game wasn't on foot (36 pushes, 115 s) | `interact: A would use SFXPointOfInterest ... _3, 1.6 m away`; Miranda's conversation on the 3D screen (`cine screen: a conversation on the 3D screen`), its black screen, the shuttle's conversation and movies; the state **100 -> 120**; Shepard at the Minuteman Station (`BioD_Procer_350BriefRoom`, -27300 27823 991) and the game's own save (LS120's `SFXSeqAct_SaveGame_0`) | **pass** |
+| LS120 | the walk toward `BioTriggerVolume_1` ("Illusive Trigger", the Illusive Man's call) | not reached: every path node of the room is at z 990 between x -27300..-25200 and y 25888..27823; the straight pushes stop at its south edge (-25632 25709) before a closed Cerberus door A doesn't select. A `mevr cover put me` toward the volume's place dropped Shepard through the world (game mode 7, the death screen): never put Shepard where no floor is visible; the run reloaded the game's state-120 save | **open** (the script's walk) |
+
+**Three findings:**
+
+1. **The shots went 51-58 degrees low** on the first LS95 pass (`hand aim: shot 1: ... the shot pitch -9307 ...; the sight line hit
+   StaticMeshCollectionActor ... 2.1 m out`): with the owner's calibration (`prep.ps1 -CalibrationKey owner`) the gun hangs from
+   the real GRIP frame's trim, but `make-walk-recording.py` writes one pose for a replayed controller's grip and aim. Not a game
+   bug (real controllers have both); the runners now learn the offset (`Steer-LearnAim`: each volley's `hand aim: shot N:` line,
+   58 degrees here) and every pass after it shot level (`the shot pitch -304`, 1.7 degrees from the game's own aim).
+2. **The early save's pistol is empty** (`magazine 0, used 12, spare 0`: Save_0001 is before LS10's ammo container), so the fixture
+   now loads it with five clips (`player.weapons.0.ammo_used_count 0, ammo_total 60`).
+3. **The Minuteman Station's points gate.** After the Illusive Man's call (2247 "Check Talk to Man?"), LS120 waits for
+   `SFXSeqCond_HasSpentPoints` (a level-package condition that passes once the ranks of Shepard's character-record powers add up
+   to 3; looped every few seconds with a hint) before `Unlock Door` opens the exit `SFXDoor_0`. A player has levelled up by then
+   and spends the points on the game's squad screen; the state-90 fixture (from a level-1 save) has none. The game's squad screen
+   opens on the wrist from the omni-tool's entry (`mevr omni squad`: `world ui: MenuBrowser up ... projected from the left
+   wrist`, snapshot `2026-11-27_23-13-25-225-hud.png`: Shepard's powers, Squad Points 0) and closes by its Close (`mevr omni
+   close`; a replayed B didn't close it: game mode stayed 7). `mevr qa rank BioticCharge 2` stood in for the spent point; the
+   rank's spending by the left stick and A on that screen is unseen (no points in the fixture).
+
+**Not reached:** the Illusive Man's call, the exit, Freedom's Progress's loading from Lazarus. **Next:** `load.ps1 -Save
+<career>\AutoSave.pcsav` style from the kept state-120 save (copied back into the career under a free slot), then the comm room:
+find the way (the Cerberus door's own trigger, or the room's other exit) with a snapshot per step, never a put through the floor.
