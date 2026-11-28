@@ -1049,8 +1049,8 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
       still do only what it did? In a conversation or a menu, does the game react to the two clicks too (ME3's area map)?
 
 ### ME3's double A at cover (lane BETA7, 2026-11-27; research/81 section 9.8, T33)
-- [ ] Only after `tools/le2-halcyon-run/me3-crossings.ps1` has crossed the 18 places by script and the default is flipped
-      (research/81 section 9.5; until then `mevr traversal requests on` and `mevr traversal gestures on`). ME3's prologue
+- [ ] On by default since lane BETA8's run (research/81 section 9.9; `mevr traversal gestures off` for a session, `[Traversal]
+      commit = 0` the setting's off). ME3's prologue
       (the climb-up tutorial with Anderson, `BioD_ProEar_200`), Mars and Menae: walk up to a low wall or a ledge and double-tap
       A. Does the "Vault" / "Climb up" label stand on the cover's top only where it acts? From a step or two away, does Shepard
       walk to it by himself first, and does your own stick take over at once? Is the vault's and the climb's view comfortable

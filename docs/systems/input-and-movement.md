@@ -98,6 +98,16 @@ counts it as walking; `stepTo = 0` off. **The cue is on by default** (`cue = 1`)
 are options, off by default. Fixture: Save 4's spaceport, `tools/le2-halcyon-run/vault.ps1`; the owner's barrier
 (`CoverLink_5` slot 1) through `smoke-owner-save.ps1`'s barrier phase and `mevr traversal place CoverLink_5 1 1.2`;
 `mevr traversal slots | near | place | go | pause | trace ...`; logs `traversal:`, `traversal cue:`.
+**ME3's double A** (lanes BETA7 and BETA8, research/81 sections 9.8 and 9.9; `game/Le3Traversal.cpp`, the shared rules
+`vr::traversal::ChooseCoverMove`/`PickSlot`/`DecideDoubleTap`; **on by default since 2026-11-28**, `kDoubleTapByDefault`, after the
+crossing run, the owner's condition of 2026-11-27): the slot is FindCover's (else the cover list's), the game asked in ME3's order
+(`CanPerformClimb` with ME2's one-call writes, then the mantle action's `CanDoCustomAction(31)`), the commit `ClimbCover` 33 or
+`MantleCover` 31, ME2's step and cue; on ME3's missions Shepard is a combat pawn, so the step also writes `PlayerInput.aForward`/
+`aStrafe` in the pawn's frame (`PlayerMoveCombat`'s direction); the mantle's ask puts the pawn's anchor back and the climb's commit
+clears a valid one (the climb finds its slot only unanchored); where FindCover finds nothing at a vault slot of the cover list, the
+pawn is anchored on the slot's marker for the ask. Works with the gun held; next to a ladder the grip climbs it. The controller
+guide names it on ME2 and ME3. `mevr traversal gestures off` for a session; `[Traversal] commit = 0` the setting's. Run:
+`tools/le2-halcyon-run/me3-crossings.ps1` (18 places; `-GunHeld`, `-AsShipped`, `-Ladders`); logs `traversal LE3:`.
 
 ## Weapon drawn, like exploring; walking
 

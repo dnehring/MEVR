@@ -714,7 +714,9 @@ std::vector<std::pair<std::string, std::string>> GuideTexts(GuideInput const& in
     } else {
         put("rstick", "Turn", turnHow + " Double-click the stick to recenter the view.");
     }
-    put("a", "Use, hold: sprint", "Use what you look at: doors, consoles, people, loot. Hold to sprint.");
+    // The sequels' double A (ME2's vault, ME3's vault and climb up: research/81 section 9.5; the owner's yes, 2026-11-27).
+    put("a", "Use, hold: sprint", std::string("Use what you look at: doors, consoles, people, loot. Hold to sprint.") +
+        (in.le2 && in.doubleTapA ? " Double-tap A at a low wall or ledge: vault or climb up." : ""));
     if (power == "b") {
         put("b", "Powers", "Powers: " + powersHow + ".");
     } else if (in.meleeButton) {

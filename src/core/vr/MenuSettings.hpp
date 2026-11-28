@@ -182,6 +182,7 @@ struct GuideInput {
     bool biotics = true;                 // [PowerWheel] biotics: the wheel's Biotics tile, biotics by gesture (research/88)
     bool bioticTrigger = true;           // [PowerWheel] bioticTrigger: the motions with the left trigger held
     bool le2 = false;
+    bool doubleTapA = false;             // the sequels' double A at a low wall or ledge ([Traversal] enabled and commit; research/81 9.5)
 };
 // The page's texts, as (key, text): "guide_<id>" (the short label on the controller drawing) and "guide_<id>_how" (the
 // line in the list under it) for the ids lt, lgrip, lstick, x, y, menu, rt, rgrip, rstick, a, b; "guide_grenade",

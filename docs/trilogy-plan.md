@@ -863,7 +863,8 @@ These unblock the most: almost every other entry gets smaller once they land.
   ME3 off the Normandy; a sprint with a weapon drawn.
 
 #### T33 Traversal: vault, climb, ladder, evade [sequel-only; Forks 4]
-- **State:** LE1 n/a · LE2 build · LE3 build (the double A at cover built U, off by default: lane BETA7)
+- **State:** LE1 n/a · LE2 build · LE3 build (the double A at cover on by default since lane BETA8's run, 2026-11-28; run on
+  the fake headset, the headset check pending)
 - **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** **ME3 has no default route
   to a vault or a climb-up for players:** the double-A vault and climb are opt-in (`le3DoubleTap` false, `src/mod/Mod.cpp`),
   cover snapping is refused and the sprint withdraws the storm intent (`game/Le3Traversal.cpp`), so `TryEarlyMantle` is
@@ -900,6 +901,17 @@ These unblock the most: almost every other entry gets smaller once they land.
   The owner's answers of 2026-11-27 (research/81 section 9.8.6): the double A with the gun held, as ME2's (the grips let through in
   `AllowTraversalGesture`, ME3 builds only; landed), and the controller guide's line for it on the sequels in the flip's landing.
   ME1's and ME2's compiled code unchanged but for the new core functions (research/81 section 9.8.3). Not run in a game.
+- **Lane BETA8 (2026-11-27/28, the fake headset; research/81 section 9.9):** the crossing run. Three faults found and fixed in
+  `game/Le3Traversal.cpp`: the step didn't move ME3's combat pawn (it now writes `PlayerInput.aForward`/`aStrafe` in the pawn's
+  frame), the climb's commit found no slot after the mantle's ask had anchored the pawn (the ask puts the anchor back, the climb
+  clears a valid one), and a vault slot `FindCover` doesn't find (the pawn anchored on the cover list's slot marker for the ask).
+  **Crossed: every place the fixture reaches in its mission's state, 9 of the 18** (Earth 4 of 4, also from 1.2 m and with a
+  pistol held; Mars 4, Mars' parking both ways and with a pistol held; Menae's first climb, also with a pistol held), by the step
+  where the game admits nothing from 0.6 m. Not reached: Mars' gondola (the cable car's cover and landing are its script's: with
+  the cover switched on by hand the vault is admitted but `MantleCover` begins nothing, the car not docked), Menae's other 8 (put
+  there, Shepard died). **The default flipped** (`kDoubleTapByDefault = true`) and checked as shipped on Mars and Menae; the
+  controller guide's A line names it on ME2 and ME3. Ladders: 3 of 7 by grip (one refused by the tutorial's state, the rest not
+  reached). Left: the headset check (notes/headset-checklist.md), the unreached places in play (the gondola with the car docked).
 - **Lives in:** `core/vr/Traversal`, `game/Traversal` (settings, commands, dispatch), `game/Le2Traversal.cpp` (ME2's
   observer since 2026-11-16), `game/Le3Traversal.cpp`, `plugin/TraversalCue`.
 - **Left:** ~~ME2's block moves to `game/Le2Traversal.cpp`~~ done 2026-11-16 (GF2, ledger Forks 4 step 1); both observers

@@ -7,6 +7,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Mass Effect 3: double-tap A at a low wall or ledge to vault or climb up, as on Mass Effect 2.** VR has no cover snapping,
+  so ME3's walls and ledges that only a vault or a climb crosses (the prologue's first ledge, Mars and Menae) had no way over.
+  A "Vault" or "Climb up" label shows over the wall where a double tap acts; a step or two away, Shepard walks to it first (your
+  stick takes over at once). It works with the gun in your hand. The controller guide names it on Mass Effect 2 and 3.
 - **Mass Effect 2: squad powers ordered by voice now cast.** "Jacob, pull" queued the order where the squadmate never took it;
   it now goes the way the game's own power wheel gives it, so Lazarus's Pull tutorial moves on (and the game's power wheel, the
   right stick click held, orders a squadmate's power too).

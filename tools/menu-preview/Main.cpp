@@ -1186,6 +1186,13 @@ int main(int argc, char** argv) {
         // Mass Effect 2's host (research/le2-menus.md): the rows it doesn't have yet greyed out (`le2`).
         model.SetText("section", "guide");
         model.SetNumber("le2", 1.0f);
+        {
+            // The sequels' controller guide (the host's MEVR_MENU_LE1-less build): the double A named under A (research/81 9.5).
+            ms::GuideInput sequel;
+            sequel.le2 = true;
+            sequel.doubleTapA = true;
+            for (auto const& [key, text] : ms::GuideTexts(sequel)) model.SetText(key, text);
+        }
         for (char const* section : {"guide", "comfort", "controls", "voice", "sound", "body", "display", "hud"}) {
             model.SetText("section", section);
             frames(30);
@@ -1247,6 +1254,7 @@ int main(int argc, char** argv) {
         save("le2-section-guide-leave");
         model.SetNumber("can_leave", 0.0f);
         model.SetNumber("le2", 0.0f);
+        for (auto const& [key, text] : ms::GuideTexts(ms::GuideInput{})) model.SetText(key, text);  // ME1's again
     }
     ui.Shutdown();
     return 0;

@@ -452,6 +452,8 @@ void Settings::Read(menu::Values& v) {
         g.bioticTrigger = ini.Num("PowerWheel", "bioticTrigger", 1.0f) != 0.0f;
 #if !defined(MEVR_MENU_LE1)
         g.le2 = true;
+        // The double A at a low wall or ledge (game/Traversal's defaults: on, committing; research/81 section 9.5).
+        g.doubleTapA = ini.Num("Traversal", "enabled", 1.0f) != 0.0f && ini.Num("Traversal", "commit", 1.0f) != 0.0f;
 #endif
         for (auto const& [key, text] : ms::GuideTexts(g)) {
             v.texts[key] = text;

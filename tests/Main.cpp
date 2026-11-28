@@ -10932,6 +10932,16 @@ void TestMenuSettings() {
         sequelLt.le2 = true;
         CHECK(text(sequelLt, "guide_lt") == "Weapon wheel" && text(sequelLt, "guide_lt_how").rfind("Hold", 0) == 0);
         CHECK(text(sequelLt, "guide_lt_how").find("Point") == std::string::npos);  // no pointing on the sequels
+        // The sequels' double A (research/81 section 9.5, the owner's yes 2026-11-27): named on ME2 and ME3 while it acts, never on ME1.
+        CHECK(text(shipped, "guide_a") == "Use, hold: sprint" && text(shipped, "guide_a_how").find("Double-tap") == std::string::npos);
+        ms::GuideInput doubleTap = sequelLt;
+        doubleTap.doubleTapA = true;
+        CHECK(text(doubleTap, "guide_a") == "Use, hold: sprint");
+        CHECK(text(doubleTap, "guide_a_how").find("Double-tap A at a low wall or ledge: vault or climb up.") != std::string::npos);
+        CHECK(text(sequelLt, "guide_a_how").find("Double-tap") == std::string::npos);  // [Traversal] commit = 0 or enabled = 0
+        ms::GuideInput me1DoubleTap = shipped;
+        me1DoubleTap.doubleTapA = true;  // ME1 has no double A
+        CHECK(text(me1DoubleTap, "guide_a_how") == text(shipped, "guide_a_how"));
         // X and B kept from the game, no vent, grenades in the left hand, walking toward the hand, snap turns.
         ms::GuideInput kept = shipped;
         kept.grenadeButton = false;

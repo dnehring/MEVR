@@ -33,7 +33,7 @@ system button (a Quest 3 over Link is the audience); players are never asked to 
 | | what | size | the work |
 |---|---|---|---|
 | B1 | ME2's Lazarus run-through (T31, T05): `LS7_Cover_Tutorial_A` stopped the owner; LS15 and LS25 (the native `SFXSeqAct_IsPawnInCover`) unverified; other Lazarus gates (the reload tutorial's `SFXSeqEvt_TutorialReload`, squad-order and power prompts) unchecked | medium | a Kismet census of every tutorial check, then a scripted walk from the first save to the shuttle |
-| B2 | ME3 has no default vault or climb-up (T33): cover snapping refused, the double A opt-in (`gTraversalGestures` false), the sprint withdraws the storm intent | medium + a yes | a census of mantle and climb nodes on the main path; ME2's double A with the step to the slot on ME3, on after the owner's yes  **built (lane BETA7), off until a run crosses the 18 places:** `tools/le2-halcyon-run/me3-crossings.ps1`, then the one-line flip (research/81 section 9.5) |
+| B2 | ME3 has no default vault or climb-up (T33): cover snapping refused, the double A opt-in (`gTraversalGestures` false), the sprint withdraws the storm intent | medium + a yes | a census of mantle and climb nodes on the main path; ME2's double A with the step to the slot on ME3, on after the owner's yes  **built (lane BETA7); on by default since lane BETA8's run** (9 of the 18 places crossed, every one the fixture reaches in its mission's state; research/81 section 9.9); left: the headset check and the unreached places in play |
 | B3 | ME3's first hour never played (T57, T31, T55): no prologue or Mars save; `BioD_ProEar_200`'s ladders (6.2 m, 4 m) seen only at Firebase Dagger; ProEar's native cover checks | medium | a new career by script (or `open BioP_ProEar`), the prologue and Mars walked, fixed as they stop |
 | B4 | performance and pacing on a streamed Quest (T10, T08, T07): two scene renders a frame; R24 missing; ME3's 10.8 ms unexplained; no headset frame numbers | medium + a run | **pacing ported by BETA2**; a perf-probe pass at heavy spots per game; the owner's Quest run with fpsVR |
 | B5 | the cast animation in front of the eyes on every power (T55, rule 33): ME2's torso or right arm 0.3-0.5 s into a cast, ME3's right arm leaving the rifle (research/86 section 10 item 3) | medium | the cast additives into the base pose and `game/PoseCovers` on both; `power-vfx-audit.ps1` before and after |
@@ -223,6 +223,16 @@ At most two lanes at a time, one game run at a time (`tools/le2-halcyon-run/run-
   `-Ladders`; offline tests in `test-session.ps1`. The order of checks for the game-run lane: research/81 section 9.8.5.
 - **Answered 2026-11-27** (research/81 section 9.8.6): ME3's double A works with the gun held, as ME2's (the grips let through,
   ME3 builds only); the controller guide names the double A on the sequels in the flip's landing.
+
+# What lane BETA8 closed (2026-11-27/28, the fake headset)
+
+- **B2 and B3's crossing run (T33; research/81 section 9.9):** three faults fixed in `game/Le3Traversal.cpp` (the step on ME3's
+  combat pawn, the climb's anchor, a vault slot `FindCover` misses); every place the fixture reaches in its mission's state crossed,
+  9 of the 18 (Earth 4, Mars 4, Menae 1), each mission with the step and with a pistol held; **the double A on by default on ME3**
+  (`kDoubleTapByDefault = true`), checked as shipped; the controller guide's A line names it on ME2 and ME3. Not reached: Mars'
+  gondola (the cable car's script: cover off and the car not docked) and Menae's other 8 (Shepard died where the fixture put him).
+- **Hitbox A/B on ME3 (research/23 section 10.8.5):** the drawn body, 0.84 of the standing hit rate stepped 0.6 m; nothing to
+  build. `tools/le2-halcyon-run/hitbox-ab.ps1` for the other games.
 
 # Citations
 
