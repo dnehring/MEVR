@@ -46,6 +46,7 @@ ue3::ClassRef gPawnClass{"Engine.Pawn", ue3::kEveryGame};
 constexpr bool kDefaultOn = true;  // [Body] basePose without the key: on, the owner's rule, measured on all three games (research/76 9.6)
 constexpr double kStillSpeed = 5.0;  // units a second: learning only standing still
 constexpr double kStepDropM = 0.15;  // the stepping legs: how far the body may come down for the feet's reach (research/79)
+constexpr char kBuiltAtRunTime[] = "built-at-run-time";  // the saved frame of the last mesh built at run time (ME2's composite body)
 // A learned frame: 10 calls in a row within 0.3 units and 1.5 degrees of the one before (StillPose), within 3 s.
 constexpr ik::StillPose::Limits kLearn{0.3, 1.5, 10, 3.0};
 
@@ -75,6 +76,13 @@ struct Entry {
     bool seatKnown = false;
     std::uint32_t seatSerial = 0;
     bp::Base seat;
+    // Until its own is learned (research/76 section 14): a saved base of this game that fits the skeleton, its rotations over
+    // this mesh's own bone offsets (the first capture). ME2 builds Shepard's body at run time (never saved), and in a fight his
+    // gun is drawn the whole time, so the idle it learns from may never come.
+    bool borrowTried = false;
+    bool borrowed = false;          // e.base is a borrowed one (learning goes on)
+    std::optional<bp::Base> borrowing;  // parsed, waiting for this mesh's offsets
+    std::string borrowFrom;
 };
 
 struct State {
@@ -95,6 +103,7 @@ struct State {
     std::uint64_t applied = 0;
     bool loggedOn = false;
     bool traversalOn = true;      // `mevr body base traversal on|off` (off: the broken run)
+    bool borrowOn = true;         // `mevr body base borrow on|off` (off: the broken run, research/76 section 14)
     bool lastTraversal = false;   // the last fill was a traversal move's (logged at each change)
     std::uint64_t traversalTicks = 0;
     std::uint64_t seatedTicks = 0;
@@ -238,11 +247,66 @@ void TryFile(Entry& e, Skeleton const& s) {
     }
 }
 
+// A saved base of this game (another mesh of the same skeleton) for a mesh with none: the first file whose bones fit (Parse's
+// 90% rule), once per mesh.
+void TryBorrow(Entry& e, Skeleton const& s) {
+    if (e.borrowTried || !g.borrowOn) return;
+    e.borrowTried = true;
+    std::error_code ec;
+    std::string const prefix = std::string(MEVR_GAME_NAME_A) + "-";
+    std::vector<std::filesystem::path> files;
+    for (auto const& item : std::filesystem::directory_iterator(Folder(), ec)) {
+        std::string const name = ini::Utf8(item.path().filename());
+        if (item.is_regular_file(ec) && name.starts_with(prefix) && name.ends_with(".pose")) files.push_back(item.path());
+    }
+    std::sort(files.begin(), files.end());  // the same choice every run
+    if (e.key.empty()) {
+        // A mesh built at run time: the last one learned first (ME2's composite body, research/76 section 14).
+        std::filesystem::path const own = FileFor(kBuiltAtRunTime);
+        auto const at = std::find(files.begin(), files.end(), own);
+        if (at != files.end()) std::rotate(files.begin(), at, at + 1);
+    }
+    for (auto const& file : files) {
+        std::ifstream in(file, std::ios::binary);
+        if (!in) continue;
+        std::string const text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (auto base = bp::Parse(text, *s.names, *s.parents)) {
+            e.borrowing = std::move(*base);
+            e.borrowFrom = ini::Utf8(file.filename());
+            log::Info("body base: {} has no base of its own yet: borrowing {} (the same skeleton) until it is learned",
+                e.key.empty() ? "a mesh built at run time" : e.key, e.borrowFrom);
+            return;
+        }
+    }
+    log::Info("body base: {} has no base of its own yet, and none of the {} saved {} bases in {} fits its skeleton",
+        e.key.empty() ? "a mesh built at run time" : e.key, files.size(), MEVR_GAME_NAME_A, ini::Utf8(Folder()));
+}
+
+// The borrowed rotations over this mesh's own offsets and scales (a capture of its animated pose, each bone in its parent's frame).
+bool TakeBorrowed(Entry& e, bp::Base const& own) {
+    if (!e.borrowing || own.relative.size() != e.borrowing->relative.size()) return false;
+    bp::Base out = own;
+    int taken = 0;
+    for (std::size_t i = 0; i < out.relative.size(); ++i) {
+        if (e.borrowing->valid[i] != 0 && own.valid[i] != 0) {
+            out.relative[i].rotation = e.borrowing->relative[i].rotation;
+            ++taken;
+        }
+    }
+    e.base = std::move(out);
+    e.known = true;
+    e.borrowed = true;
+    e.source = std::format("borrowed from {} ({} bones' rotations over this mesh's own offsets) until its own is learned", e.borrowFrom, taken);
+    e.borrowing.reset();
+    log::Info("body base: Shepard's body posed from its base pose ({}: {})", e.source, e.key.empty() ? "a mesh built at run time" : e.key);
+    return true;
+}
+
 void Save(Entry& e, Skeleton const& s) {
-    if (e.key.empty()) return;
     std::error_code ec;
     std::filesystem::create_directories(Folder(), ec);
-    std::filesystem::path const file = FileFor(e.key);
+    // A mesh built at run time has another name each load: its frame is kept under one name, read back only as a borrowed base.
+    std::filesystem::path const file = FileFor(e.key.empty() ? std::string(kBuiltAtRunTime) : e.key);
     std::filesystem::path tmp = file;
     tmp += ".tmp";
     {
@@ -630,29 +694,39 @@ void Fill(engine::bone_pose::Request& request, Skeleton const& s, Inputs const& 
     if (fresh) e.lastSerial = capture.serial;
     // Learning the standing frame: standing still, holstered, not crouched, first person, nothing held.
     bool const learnable = in.learnable && in.firstPerson && still && !in.crouched && in.weaponKey == 0 && !in.scene;
+    // No base of its own yet: a saved one of the same skeleton, over this mesh's own offsets (research/76 section 14).
     if (!e.known) {
+        TryBorrow(e, s);
+        if (e.borrowing && fresh) TakeBorrowed(e, capture.base);
+    }
+    if (!e.known || e.borrowed) {
         if (!learnable) {
             e.learner.Reset();
-            g.lastWhy = "learning: waiting for the player to stand still, holstered, not crouched";
-            request.basePose.capture = false;
-            return;
-        }
-        request.basePose.capture = true;
-        g.lastWhy = "learning the standing frame";
-        if (fresh) {
-            ik::StillPose::State const st = e.learner.Feed(Subset(capture.base, e.feed), in.deltaSeconds);
-            if (st == ik::StillPose::State::Still) {
-                e.base = capture.base;
-                Save(e, s);
-                Known(e, s, std::format("learned from the idle, {} frames still", e.learner.StillFrames()));
-                e.learner.Reset();
-            } else if (st == ik::StillPose::State::TimedOut) {
-                ++e.tries;
-                log::Info("body base: the idle didn't hold still for {} s (try {}): learning again", kLearn.maxSeconds, e.tries);
-                e.learner.Reset();
+            if (!e.known) {
+                g.lastWhy = e.borrowing ? "borrowing a saved base: waiting for this mesh's offsets"
+                                        : "learning: waiting for the player to stand still, holstered, not crouched";
+                request.basePose.capture = e.borrowing.has_value();
+                return;
             }
+        } else {
+            request.basePose.capture = true;
+            if (!e.known) g.lastWhy = "learning the standing frame";
+            if (fresh) {
+                ik::StillPose::State const st = e.learner.Feed(Subset(capture.base, e.feed), in.deltaSeconds);
+                if (st == ik::StillPose::State::Still) {
+                    e.base = capture.base;
+                    e.borrowed = false;
+                    Save(e, s);
+                    Known(e, s, std::format("learned from the idle, {} frames still", e.learner.StillFrames()));
+                    e.learner.Reset();
+                } else if (st == ik::StillPose::State::TimedOut) {
+                    ++e.tries;
+                    log::Info("body base: the idle didn't hold still for {} s (try {}): learning again", kLearn.maxSeconds, e.tries);
+                    e.learner.Reset();
+                }
+            }
+            if (!e.known) return;
         }
-        if (!e.known) return;
     }
     // The grip with a weapon drawn: learned per weapon type standing still with it drawn.
     bool gripKnown = false;
@@ -792,10 +866,31 @@ std::string Command(std::string const& args) {
         if (v == "on" || v == "off") g.traversalOn = v == "on";
         return std::format("body base: through traversal moves: {}", g.traversalOn ? "the base body (the rule)" : "off (the broken run: the animation's body)");
     }
+    if (sub == "borrow") {
+        std::string v;
+        words >> v;
+        if (v == "on" || v == "off") {
+            g.borrowOn = v == "on";
+            for (auto& [asset, e] : g.entries) {
+                if (!g.borrowOn && e.borrowed) {
+                    e.known = false;  // its own when learned, else none (the broken run)
+                    e.borrowed = false;
+                }
+                e.borrowTried = false;
+                e.borrowing.reset();
+            }
+        }
+        return std::format("body base: a mesh with no base of its own {}", g.borrowOn
+            ? "borrows a saved one of the same skeleton until its own is learned (the rule)"
+            : "has none until its own is learned (the broken run)");
+    }
     if (sub == "relearn") {
         for (auto& [asset, e] : g.entries) {
             e.known = false;
             e.fileTried = true;  // not the saved one
+            e.borrowTried = true;  // nor a borrowed one
+            e.borrowed = false;
+            e.borrowing.reset();
             e.grips.clear();
             e.learner.Reset();
         }
@@ -804,7 +899,7 @@ std::string Command(std::string const& args) {
     if (sub.empty() || sub == "status") {
         return "body base: " + StatusJson();
     }
-    return "mevr body base [on|off|auto|status|relearn|legs animation|base|steps|steps [reset]|traversal on|off]";
+    return "mevr body base [on|off|auto|status|relearn|legs animation|base|steps|steps [reset]|traversal on|off|borrow on|off]";
 }
 
 std::string StatusJson() {

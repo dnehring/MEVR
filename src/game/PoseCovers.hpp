@@ -16,8 +16,12 @@
 //   UpdateStartSteps), but the legs still played the step. Each SFXGame.BioAnimNodeLocomotion node of the player's tree (children
 //   Idle, Start, Moving, Stop, SkidTurn, PoseHolder) composes with Start's and SkidTurn's weight on Moving (the run) and Stop's on
 //   Idle, whenever UpdateStartSteps acts (VR on foot, [Hands] startStopAnims = 0). ME2 and ME3 (ME1 clears the game's own flags).
+// - **The power cast's poses** (research/76 section 14, beta blocker B5): while arm IK drives first person, each
+//   SFXGame.BioAnimNodeBlendByPower of the player's tree (children Idle, Casting, Release, Using; ME1's `Power`, ME2's six
+//   `Power-*` under the `PowerAdd` additives) composes with Casting's, Release's and Using's weight on Idle: the cast plays (its
+//   notifies, the release, the projectile, the cooldown) and nothing of it reaches the drawn pose.
 //
-// `mevr pose covers [lookat|steps] [on|off|auto]` (off: the broken run), logs `pose covers:`. Game thread.
+// `mevr pose covers [lookat|steps|cast] [on|off|auto]` (off: the broken run), logs `pose covers:`. Game thread.
 namespace mevr::game::pose_covers {
 
 // Once a game tick after arm IK (Mod.cpp): `firstPerson` arm IK drives first person this tick; `stepsWanted` the sequels' start

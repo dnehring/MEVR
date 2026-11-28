@@ -32,6 +32,23 @@ ue3::ClassRef gAnimTree{"Engine.AnimTree", ue3::kEveryGame};
 ue3::ClassRef gLookAtClass{"Engine.SkelControlLookAt", ue3::kEveryGame};
 ue3::ClassRef gBlendBase{"Engine.AnimNodeBlendBase", ue3::kEveryGame};
 ue3::ClassRef gLocomotion{"SFXGame.BioAnimNodeLocomotion", ue3::kEveryGame};  // ME2, ME3 (ME1 has none: resolves to nothing)
+// The power cast's own node (research/76 section 14): ME1's player tree (BIOG_Player_O) has one, `Power`; ME2's
+// (BIOG_General_Player_O) six, `Power-NoCover`, `Power-LowCover`... each under a BioAnimNodeBlendAdditivePower `PowerAdd`
+// whose BasePose is that node's Idle. ME3's player tree has none (its powers are custom actions).
+ue3::ClassRef gPowerBlend{"SFXGame.BioAnimNodeBlendByPower", ue3::kEveryGame};
+#if defined(MEVR_GAME_LE3)
+// ME3 casts a power as a custom action (SFXPowerCustomActionBase) whose body stance plays in the player tree's custom slots
+// (BIOG_Combat_Player_O: `Custom_FullBody`, `Custom_Std_Upper`, `Custom_Crouching_Upper`, the cover slots...; children Source,
+// Channel 0..2). While one runs (and a moment after, its blend out) every slot composes with its channels' weight on Source.
+// The Biotic Charge moves the pawn through its action: never covered (the dash's own rule, research/86 section 9).
+ue3::ClassRef gSlot{"Engine.AnimNodeSlot", ue3::kEveryGame};
+ue3::ClassRef gPowerAction{"SFXGame.SFXPowerCustomActionBase", ue3::kEveryGame};
+ue3::FieldRef gActionId{"SFXGame.BioPawn", "CurrentCustomAction", ue3::kEveryGame};
+ue3::FunctionRef gGetAction{"SFXGame.BioPawn.GetCurrentCustomAction", ue3::kEveryGame};
+constexpr ULONGLONG kCastBlendOutMs = 600;  // the slots stay covered this long after the power's action ends
+ULONGLONG gCastActionMs = 0;                // the last tick a power's action ran
+std::string gCastActionClass;               // its class (the log)
+#endif
 ue3::FieldRef gAnimations{"Engine.SkeletalMeshComponent", "Animations", ue3::kEveryGame};
 ue3::FieldRef gLists{"Engine.AnimTree", "SkelControlLists", ue3::kEveryGame};
 ue3::FieldRef gControlHead{gLists, "ControlHead"};
@@ -43,6 +60,7 @@ ue3::FieldRef gChildren{"Engine.AnimNodeBlendBase", "Children", ue3::kEveryGame}
 ue3::FieldRef gChildName{gChildren, "Name"};
 ue3::FieldRef gChildAnim{gChildren, "Anim"};
 ue3::FieldRef gChildWeight{gChildren, "Weight"};
+ue3::FieldRef gNodeName{"Engine.AnimNode", "NodeName", ue3::kEveryGame};  // the blends' names in the log
 
 enum class Switch { Auto, On, Off };
 struct Part {
@@ -58,6 +76,7 @@ struct Part {
 };
 Part gLook;
 Part gSteps;
+Part gCast;
 
 std::string NameOf(ue3::Object const* object) {
     ue3::Reflection& r = ue3::runtime::Get();
@@ -82,12 +101,16 @@ std::vector<ue3::Object*> FindLookAts(ue3::Object* tree) {
     return out;
 }
 
-// The explore tree's locomotion nodes and, per child, where its weight goes (-1: keep): Start and SkidTurn onto Moving, Stop
-// onto Idle (by the children's names).
-void FindLocomotion(ue3::Object* tree, Part& part) {
+using Moves = std::array<std::int8_t, bp::kMaxCoverChildren>;
+using ChildNames = std::vector<std::string>;
+
+// The tree's blend nodes of one class and, per child, where its weight goes (-1: keep), from the children's names (`rule`: a
+// node whose rule moves nothing isn't covered).
+template <class Rule>
+void FindBlends(ue3::Object* tree, Part& part, ue3::ClassRef& cls, Rule const& rule) {
     part.objects.clear();
     part.to.clear();
-    if (gLocomotion.Get() == nullptr) return;
+    if (cls.Get() == nullptr) return;
     std::vector<ue3::Object const*> visited;
     std::vector<ue3::Object*> stack{tree};
     while (!stack.empty() && visited.size() < static_cast<std::size_t>(kMaxNodes)) {
@@ -98,22 +121,15 @@ void FindLocomotion(ue3::Object* tree, Part& part) {
         if (!ue3::IsA(node, gBlendBase)) continue;
         std::optional<ue3::Elements> const children = gChildren.ElementsOf(node, kMaxChildren);
         if (!children) continue;
-        if (ue3::IsA(node, gLocomotion) && part.objects.size() < static_cast<std::size_t>(bp::kMaxCoverBlends) &&
+        if (ue3::IsA(node, cls) && part.objects.size() < static_cast<std::size_t>(bp::kMaxCoverBlends) &&
             children->count <= bp::kMaxCoverChildren) {
-            std::array<std::int8_t, bp::kMaxCoverChildren> to{};
-            to.fill(-1);
-            int idle = -1, start = -1, moving = -1, stop = -1, skid = -1;
+            ChildNames names;
             for (std::int32_t i = 0; i < children->count; ++i) {
-                std::string const name = ue3::runtime::NameText(gChildName.Read<ue3::Name>(children->At(i)).value_or(ue3::Name{}));
-                if (name == "Idle") idle = i;
-                else if (name == "Start") start = i;
-                else if (name == "Moving") moving = i;
-                else if (name == "Stop") stop = i;
-                else if (name == "SkidTurn") skid = i;
+                names.push_back(ue3::runtime::NameText(gChildName.Read<ue3::Name>(children->At(i)).value_or(ue3::Name{})));
             }
-            if (moving >= 0 && start >= 0) to[static_cast<std::size_t>(start)] = static_cast<std::int8_t>(moving);
-            if (moving >= 0 && skid >= 0) to[static_cast<std::size_t>(skid)] = static_cast<std::int8_t>(moving);
-            if (idle >= 0 && stop >= 0) to[static_cast<std::size_t>(stop)] = static_cast<std::int8_t>(idle);
+            Moves to{};
+            to.fill(-1);
+            rule(names, to);
             if (std::any_of(to.begin(), to.end(), [](std::int8_t t) { return t >= 0; })) {
                 part.objects.push_back(node);
                 part.to.push_back(to);
@@ -123,6 +139,77 @@ void FindLocomotion(ue3::Object* tree, Part& part) {
             stack.push_back(gChildAnim.Read<ue3::Object*>(children->At(i)).value_or(nullptr));
         }
     }
+}
+
+int ChildIndex(ChildNames const& names, char const* name) {
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        if (names[i] == name) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+void MoveChild(Moves& to, ChildNames const& names, char const* from, char const* onto) {
+    int const f = ChildIndex(names, from);
+    int const o = ChildIndex(names, onto);
+    if (f >= 0 && o >= 0 && f != o) to[static_cast<std::size_t>(f)] = static_cast<std::int8_t>(o);
+}
+
+// The explore tree's locomotion nodes: Start and SkidTurn onto Moving, Stop onto Idle.
+void FindLocomotion(ue3::Object* tree, Part& part) {
+    FindBlends(tree, part, gLocomotion, [](ChildNames const& names, Moves& to) {
+        MoveChild(to, names, "Start", "Moving");
+        MoveChild(to, names, "SkidTurn", "Moving");
+        MoveChild(to, names, "Stop", "Idle");
+    });
+}
+
+// The power cast's nodes (research/76 section 14): Casting, Release and Using onto Idle, so the pose composes as if no power
+// played (on ME2 the PowerAdd additive is then its Idle less its BasePose, the same sequence: nothing). The tree ticks the cast
+// as the game wants outside the compose, so its notifies (the release, OnAnimCastingBegin/End) and its timing are the game's.
+void FindPowerNodes(ue3::Object* tree, Part& part) {
+#if defined(MEVR_GAME_LE3)
+    FindBlends(tree, part, gSlot, [](ChildNames const& names, Moves& to) {
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            if (names[i].starts_with("Channel")) MoveChild(to, names, names[i].c_str(), "Source");
+        }
+    });
+#else
+    FindBlends(tree, part, gPowerBlend, [](ChildNames const& names, Moves& to) {
+        MoveChild(to, names, "Casting", "Idle");
+        MoveChild(to, names, "Release", "Idle");
+        MoveChild(to, names, "Using", "Idle");
+    });
+#endif
+}
+
+// Whether the cast's nodes are covered this tick: ME1 and ME2 always (their power nodes compose nothing but a cast); ME3 while
+// a power's custom action runs, but the Biotic Charge (its slots also play the other actions: a reload, a melee, a vault).
+bool CastCovered(ue3::Object* pawn) {
+#if defined(MEVR_GAME_LE3)
+    ULONGLONG const now = GetTickCount64();
+    std::int32_t const id = pawn != nullptr ? gActionId.Read<std::int32_t>(pawn).value_or(0) : 0;
+    ue3::Function* const fn = gGetAction.Get();
+    if (id != 0 && fn != nullptr) {
+        ue3::Params p(ue3::runtime::Get(), fn);
+        if (p.Valid() && ue3::runtime::Call(pawn, fn, p) && p.ReturnBool() == true) {
+            ue3::Object* const action = p.Get<ue3::Object*>("pAction").value_or(nullptr);
+            if (action != nullptr && ue3::runtime::IsAlive(action) && ue3::IsA(action, gPowerAction)) {
+                std::string const cls = NameOf(action);
+                if (cls.find("BioticCharge") == std::string::npos) {
+                    if (cls != gCastActionClass) {
+                        gCastActionClass = cls;
+                        log::Info("pose covers: the power cast's poses: {} runs: the custom slots compose without it", cls);
+                    }
+                    gCastActionMs = now;
+                }
+            }
+        }
+    }
+    return gCastActionMs != 0 && now - gCastActionMs <= kCastBlendOutMs;
+#else
+    (void)pawn;
+    return true;
+#endif
 }
 
 bool BaseOffsets(bp::Covers& c) {
@@ -156,7 +243,8 @@ void Release(Part& part, bp::CoverOwner owner, char const* what, char const* why
     part.to.clear();
 }
 
-void Step(Part& part, bp::CoverOwner owner, bool wanted, ue3::Object* mesh, ue3::Object* tree, char const* what) {
+// `moving` false: the nodes are published but nothing of them moves this tick (ME3's slots between casts).
+void Step(Part& part, bp::CoverOwner owner, bool wanted, ue3::Object* mesh, ue3::Object* tree, char const* what, bool moving = true) {
     if (part.sw == Switch::Off) wanted = false;
     if (!wanted || mesh == nullptr || tree == nullptr) {
         Release(part, owner, what, part.sw == Switch::Off ? "mevr pose covers ... off: the broken run" : "not in first person");
@@ -168,6 +256,8 @@ void Step(Part& part, bp::CoverOwner owner, bool wanted, ue3::Object* mesh, ue3:
         part.foundMs = now;
         if (owner == bp::CoverOwner::LookAt) {
             part.objects = FindLookAts(tree);
+        } else if (owner == bp::CoverOwner::Cast) {
+            FindPowerNodes(tree, part);
         } else {
             FindLocomotion(tree, part);
         }
@@ -177,7 +267,7 @@ void Step(Part& part, bp::CoverOwner owner, bool wanted, ue3::Object* mesh, ue3:
             for (ue3::Object* o : part.objects) {
                 names += std::format("{}{} '{}'", names.empty() ? "" : ", ", NameOf(o),
                     owner == bp::CoverOwner::LookAt ? ue3::runtime::NameText(gControlName.Read<ue3::Name>(o).value_or(ue3::Name{}))
-                                                    : std::string());
+                                                    : ue3::runtime::NameText(gNodeName.Read<ue3::Name>(o).value_or(ue3::Name{})));
             }
             log::Info("pose covers: {}: {} found on the player's tree{}{}", what, part.objects.size(), names.empty() ? "" : ": ", names);
         }
@@ -206,6 +296,7 @@ void Step(Part& part, bp::CoverOwner owner, bool wanted, ue3::Object* mesh, ue3:
         b.children = children->data;
         b.childCount = children->count;
         b.to = part.to[i];
+        if (!moving) b.to.fill(-1);
     }
     bp::PublishCovers(owner, c);
     if (!part.published) {
@@ -244,15 +335,18 @@ void Tick(bool firstPerson, bool stepsWanted) {
     Step(gLook, bp::CoverOwner::LookAt, firstPerson || gLook.sw == Switch::On, mesh, tree, "the player's look-at chain");
     Step(gSteps, bp::CoverOwner::Steps, stepsWanted || gSteps.sw == Switch::On, mesh, tree,
         "the explore start, stop and skid steps");
+    bool const castWanted = firstPerson || gCast.sw == Switch::On;
+    Step(gCast, bp::CoverOwner::Cast, castWanted, mesh, tree, "the power cast's poses", castWanted && CastCovered(pawn));
 }
 
 void Shutdown() {
     Release(gLook, bp::CoverOwner::LookAt, "the player's look-at chain", "unload");
     Release(gSteps, bp::CoverOwner::Steps, "the explore start, stop and skid steps", "unload");
+    Release(gCast, bp::CoverOwner::Cast, "the power cast's poses", "unload");
 }
 
 std::string Command(std::string const& rest) {
-    // `mevr pose covers [lookat|steps] [on|off|auto]`
+    // `mevr pose covers [lookat|steps|cast] [on|off|auto]`
     std::string which;
     std::string value;
     std::size_t const space = rest.find(' ');
@@ -266,13 +360,15 @@ std::string Command(std::string const& rest) {
     if (!value.empty()) {
         if (which.empty() || which == "lookat") gLook.sw = s;
         if (which.empty() || which == "steps") gSteps.sw = s;
+        if (which.empty() || which == "cast") gCast.sw = s;
     }
-    return std::format("pose covers: look-at {}; steps {}", StatsText(bp::CoverOwner::LookAt, gLook),
-        StatsText(bp::CoverOwner::Steps, gSteps));
+    return std::format("pose covers: look-at {}; steps {}; cast {}", StatsText(bp::CoverOwner::LookAt, gLook),
+        StatsText(bp::CoverOwner::Steps, gSteps), StatsText(bp::CoverOwner::Cast, gCast));
 }
 
 void LogStats() {
-    log::Info("    pose covers: look-at {}; steps {}", StatsText(bp::CoverOwner::LookAt, gLook), StatsText(bp::CoverOwner::Steps, gSteps));
+    log::Info("    pose covers: look-at {}; steps {}; cast {}", StatsText(bp::CoverOwner::LookAt, gLook), StatsText(bp::CoverOwner::Steps, gSteps),
+        StatsText(bp::CoverOwner::Cast, gCast));
 }
 
 } // namespace mevr::game::pose_covers
