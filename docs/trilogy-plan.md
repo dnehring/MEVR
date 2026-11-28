@@ -1221,7 +1221,9 @@ These unblock the most: almost every other entry gets smaller once they land.
   the crops whole (the shield arc and health segments; 210 spare, 30 in the magazine and the rifle's picture), updated after
   shots (180 / 26) and after 3 s without god (the shield arc half grey), the bands masked out of the panel. Left: the squad's
   portraits (unmeasured: a squad in the fixture faulted the game at the loadout, research/le3-combat-fixtures.md), the pistol's
-  panel beside the slide, the headset.
+  panel beside the slide, the headset. ME2's row still holds after the change (Save 4, session
+  `20261128-122413-958-LE2-beta12-me2`, snapshot `2026-11-28_12-30-48-079`: Jacob's and Miranda's portraits on the wrist, the
+  pistol's panel off the gun while it was raised to the eye, ME1's rule).
 - **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** ME3's wrist and gun crops
   are missing; `setHudPieces` is served on ME3 since lane OMN1 (2026-11-26) for the wrist tap only (ledger G28).
 - **Lives in:** `game/HudPieces`, `plugin/HudPieceLayers`, `core/vr/HudPieces`.

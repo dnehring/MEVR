@@ -64,8 +64,14 @@ try {
                 Ask 'mevr weapon away' | Out-Null
                 Start-Sleep -Seconds 4
                 Add-Content -LiteralPath (Join-Path $out 'console.txt') -Value "--- $case"
-                if ($kind -eq 'cast') { Ask "mevr powerwheel $Cast" | Write-Output }
-                Ask "mevr weapon $Weapon" | Write-Output
+                if ($kind -eq 'cast') {
+                    # The cast and the draw in one request (consecutive ticks): the draw lands in the cast's first moments,
+                    # where a separate request would come a console round trip (about a second) later.
+                    $text = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $W 'tools\console.ps1') "mevr powerwheel $Cast" "mevr weapon $Weapon" -TimeoutSeconds 10 2>$null
+                    Add-Content -LiteralPath (Join-Path $out 'console.txt') -Value ("[{0}] > mevr powerwheel {1} + mevr weapon {2}`n{3}`n" -f (Get-Date -Format 'HH:mm:ss.fff'), $Cast, $Weapon, (($text | Where-Object { $_ }) -join "`n"))
+                } else {
+                    Ask "mevr weapon $Weapon" | Write-Output
+                }
                 Start-Sleep -Seconds 6
             }
         }

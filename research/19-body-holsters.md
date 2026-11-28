@@ -1354,3 +1354,14 @@ so no draw needed a second try there and the follow changed nothing measurable (
 The `push` cases cast nothing (Adrenaline Rush is self-cast; the push wants a lock), so they were free draws too. Not reached by
 script: ME3's states that refuse a switch (a melee, a knockdown's custom action: one happened in the run, unprompted, between
 cases), where the follow would show.
+
+**ME2, measured** (session `%LOCALAPPDATA%\MEVR\sessions\20261128-122413-958-LE2-beta12-me2`, Save 4 at Freedom's Progress, the
+Soldier's Adrenaline Rush on the hand wheel): the pistol put away (`SFXGameModeDefault.TryHolster`, holstered after 0.16 s) and
+drawn (`SwitchWeapon` + `SetActionState(combat)`) was in hand 0.03 s after the draw in all 16 draws of two runs, half with the
+follow off and half on: 8 free, 4 about 1.05 s after an Adrenaline Rush cast (`draw-follow-123156`), 4 asked in the same console
+request as a cast (`draw-follow-123406`; the script pairs them since, so the draw lands in the cast's first ticks) whose casts the
+game refused (Adrenaline Rush still cooling down from the first run). So on neither sequel did a scripted busy moment hold a draw
+up; the follow is in place for the moments that do (ME2's TryHolster lists them: mid-reload, a power running, an animated
+transition) and costs nothing when the draw is taken at once (no second try, the click as before). [verify] a draw the game
+refuses, by a script that reaches one (a cast with a cooled-down power in the same request, a reload's last moment) or in the
+headset.
