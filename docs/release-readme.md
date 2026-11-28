@@ -218,7 +218,7 @@ held, and A only on the stick. The game's own controls come back when you get ou
 
 ### In the Hammerhead (Mass Effect 2)
 
-The LE2 release includes the first-person cockpit for the Firewalker mission `BioD_N7DriveBy`. In **Controls → Hammerhead cockpit**, choose the cockpit or chase camera, power the forward display, and adjust driver eye height, grip radius, throttle travel and steering response. Recenter while seated. The two lower nose panes remain physical glass when the blue display powers down.
+The LE2 release includes a first-person cockpit for the Firewalker mission `BioD_N7DriveBy`, off by default: the Hammerhead drives from the game's chase camera unless you turn on **Controls → Hammerhead cockpit → Sit in the cockpit** (experimental). There you also power the forward display and adjust driver eye height, grip radius, throttle travel and steering response. Recenter while seated. The two lower nose panes remain physical glass when the blue display powers down.
 
 Setup fits the cockpit to the original Firewalker mission. Repair reapplies it after a game-file verification. Uninstall restores the original mission and its DLC index entry. Other Hammerhead maps use their existing camera.
 

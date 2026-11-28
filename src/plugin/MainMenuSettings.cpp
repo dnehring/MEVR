@@ -405,7 +405,9 @@ void Settings::Read(menu::Values& v) {
     flag("fingers", ini.Num("Hands", "fingers", 1.0f) != 0.0f);
     flag("vent", ini.Num("Vent", "enabled", 1.0f) != 0.0f);
     flag("mako_controls", ini.Num("Mako", "controls", 1.0f) != 0.0f);
-    flag("hh_cockpit", ini.Num("Experimental", "HammerheadFirstPerson", 1.f) != 0.f);
+    // The Hammerhead drives from the game's chase camera by default (the owner, 2026-11-28: "vehicles may need to default to
+    // 3rd person driving (mako excluded)"; its cockpit not yet tried in a headset): the cockpit is this row's choice.
+    flag("hh_cockpit", ini.Num("Experimental", "HammerheadFirstPerson", 0.f) != 0.f);
     flag("hh_display", ini.Num("Experimental", "HammerheadOpticMode", 1.f) != 0.f);
     flag("hh_hotas", ini.Num("Experimental", "HammerheadPhysicalHOTAS", 1.f) != 0.f);
     v.numbers["hh_eye"] = std::clamp(ini.Num("Hammerhead", "eyeTrimM", 0.f), -.5f, .5f);

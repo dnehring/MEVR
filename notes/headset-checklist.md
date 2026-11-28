@@ -1025,6 +1025,11 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 [docs/trilogy-plan.md](../docs/trilogy-plan.md) "Headset-only checks"; T-numbers are its features. ME2's earlier lines
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
+### The Hammerhead (T35; the chase camera by default since 2026-11-28, the owner)
+- [ ] ME2's Firewalker mission (`BioD_N7DriveBy`, installed by MEVR Setup): drive with the default chase camera (comfort, the
+  view's height, the turret). Then **Controls → Hammerhead cockpit → Sit in the cockpit**: the seat's fit and eye height, the
+  throttle and stick in your hands, the forward display. Say whether the cockpit may become the default.
+
 ### ME3's HUD pieces, the sequels' draw after a cast (lane BETA12, 2026-11-28; T41, T25)
 - [ ] ME3 in a fight (the combat fixture or a mission): your shields and health on the back of the left wrist (a look at the
   watch), the ammo counts and the gun's picture on the rifle over the receiver, the pistol's beside its slide; neither left on

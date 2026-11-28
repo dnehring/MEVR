@@ -1018,6 +1018,10 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T35 Vehicles: the Mako, the Hammerhead, the Atlas [G44]
 - **State:** LE1 done · LE2 Firewalker `BioD_N7DriveBy` cockpit packaged, remaining Hammerhead maps pending · LE3 mounted guns built (first person, the grips, the body kept, the hands on the handles, A never walks; fake headset), the Atlas later
+- **The default is the chase camera** (the owner, 2026-11-28: "I haven't manually tested the hammerhead yet, vehicles may need
+  to default to 3rd person driving (mako excluded)"): `[Experimental] HammerheadFirstPerson` 0 without the key
+  (`plugin/HalcyonLe2.cpp`, the menu's `hh_cockpit` in `plugin/MainMenuSettings.cpp`); the cockpit is the menu's row. The
+  Skycar prototype was already 0 (`SkycarFirstPerson`); ME3's Atlas keeps the game's camera; the Mako stays first person.
 - **LE2 coverage:** MEVR Setup applies the v055 cockpit to `BioD_N7DriveBy` during Install or Repair. The seated camera, display sweep, squad workstations and Mako-style HOTAS are available on the fitted pawn. The cockpit visuals were checked in-game with a simulated headset. Physical-headset driving and the other Firewalker and Overlord maps remain open.
 - The Hammerhead driver uses the Mako seated IK on Shepard’s equipped body. The modeled footrests anchor the ankles, and the HOTAS and hand solver share grip locations. Registration tests passed at eye trims of −24, 0 and +24 cm. In-game driver fit remains open.
 - **Skycar chase:** The local prototype uses Mako V1’s seated driver IK and turns the holographic grips with the steering input. Both hands engaged and released in the native replay. Physical-headset fit, accelerator and brake bindings, and Liara’s lip sync remain open. [LE2 Skycar chase research](le2-skycar-research.md)

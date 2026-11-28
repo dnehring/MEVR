@@ -104,7 +104,9 @@ void AfterTick(float deltaSeconds) {
         nextReadMs = now + 1000;
         const auto settings = engine::SettingsFile();
         if (!settings.empty()) {
-            hammerhead = mevr::vr::settings_file::Int(L"Experimental", L"HammerheadFirstPerson", 1, settings.c_str()) == 1;
+            // The game's chase camera unless the player picks the cockpit (the owner, 2026-11-28: vehicles but the Mako default
+            // to third-person driving; plugin/MainMenuSettings' hh_cockpit row).
+            hammerhead = mevr::vr::settings_file::Int(L"Experimental", L"HammerheadFirstPerson", 0, settings.c_str()) == 1;
             opticMode = std::clamp(static_cast<int>(mevr::vr::settings_file::Int(L"Experimental", L"HammerheadOpticMode", 1, settings.c_str())), 0, 2);
             auto const file = mevr::vr::settings_file::Load(settings).file;
             ME2VR::EngineProbe::SetHammerheadEyeTrim(static_cast<float>(std::clamp(

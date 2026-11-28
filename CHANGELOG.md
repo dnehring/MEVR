@@ -16,11 +16,15 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   halves their heaviest work. Some of this has been checked only by script so far, not yet in a headset.
 - **The menu's Holster button is gone, on all three games.** Let go of the gun at its holster to put it away (the grip holds
   it while squeezed); the menu's top bar keeps Game menu and, on Mass Effect 2 and 3, Leave.
-- **Mass Effect 2 and 3: the squad record, the mission's weapon loadout and the armour locker stand in the room with Shepard
-  behind them, as Mass Effect 1's equipment and squad screens do.** They opened on a flat screen floating in a black void; now
-  the screen stands on your wrist or in the room like the game's other screens, the game's own picture of Shepard (or his armour)
-  behind its buttons, the place you stood held around it, and the ray and your fingertip work on it. `[WorldUi] figure = 0` (as on
-  Mass Effect 1) shows them without the picture, the level behind.
+- **Mass Effect 2 and 3: the squad record and the mission's weapon loadout stand in the room with Shepard behind them, as Mass
+  Effect 1's equipment and squad screens do.** They opened on a flat screen floating in a black void; now the screen stands on
+  your wrist or in the room like the game's other screens, the game's own picture of Shepard (or his armour) behind its buttons,
+  the place you stood held around it, and the ray and your fingertip work on it. The armour locker is meant to open the same
+  way but hasn't been tried yet. `[WorldUi] figure = 0` (as on Mass Effect 1) shows them without the picture, the level behind.
+- **Mass Effect 2: an experimental first-person cockpit for the Hammerhead in the Firewalker mission, off by default.** The
+  Hammerhead drives from the game's chase camera as before; **Controls → Hammerhead cockpit → Sit in the cockpit** puts you in
+  Shepard's seat with the Mako's throttle and stick in your hands. MEVR Setup fits the cockpit to that mission's files (Repair
+  puts it back after a file check, Uninstall restores the original). Not yet tried in a headset.
 - **Mass Effect 2 and 3 wait for the headset's next frame as Mass Effect 1 does, on every headset but a streamed Quest.** On a
   PC headset (an Index, a PS VR2, a Pimax...) the game now starts each frame's work as soon as the last one is shown, so the
   graphics card is never a frame behind: at the heaviest places measured the render thread's work halves and frames over the
