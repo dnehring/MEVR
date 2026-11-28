@@ -236,6 +236,7 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T05 One test runner and one save-tool interface [Forks 10; G54; R25]
 - **State:** LE1 build · LE2 build · LE3 build
+- **Lane BETA6 (2026-11-27):** `lazarus-fixture.py --state 82` (the medi-gel station in 250ControlRoom: Wilson's conversation, the pickup, then LS85 the game's way; a later state's fixture must not skip the states that build the squad). No pre-Veetor fixture yet (T15): Freedom's Progress past the spaceport was not reached.
 - **Lane BETA5 (2026-11-27):** `finish.ps1` ends a sequel stretch from a finally (the stop asked again, the restore always run, every failure named); `tools/le2-save.py` edits the streaming levels' flags; `tools/le2-halcyon-run/lazarus-fixture.py` (Lazarus at a level state); `mevr stream chunks|touch|hold|drop` on the sequels.
 - **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** "the ME3 combat fixture
   blocks every verify" no longer holds: a combat fixture by console exists since dce2ef68
@@ -794,6 +795,12 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T31 Cover without snapping, and the physical crouch [G39, G40]
 - **State:** LE1 done · LE2 headset · LE3 verify
+- **Lane BETA6 (2026-11-27, research/le2-tutorial-gates.md "Lane BETA6"; research/23 10.8.5):** Lazarus's LS65 (Jacob's Pull,
+  now a working squad power order), LS80 (Wilson's conversation), LS82 (the medi-gel pickup: Wilson joins), LS85 (First Aid from
+  the hand wheel: its `OnCastAt` on the player, the damage loop on Wilson stopped) and LS87 (Wilson's Overload ordered) pass on
+  the fake headset; BETA5's open LS85 was its fixture (state 85 skipped LS82, so Wilson wasn't in the squad). The hitbox A/B
+  (10.8.5) not run: no shooter that fires at Shepard was found in the reachable fixtures (Save 4's factory drones idle, Lazarus's
+  mechs asked their weapons' fire interval but no `InstantFire`, `FireAmmunition` or `TakeDamage` on Shepard came in 34 s); see 10.8.5 "Lane BETA6".
 - **Lane BETA3 (2026-11-27, research/le2-tutorial-gates.md):** the census of Lazarus's and Freedom's Progress's gates; LS7 yes again and LS10 end to end on the fake headset (the game's automatic reload fires `SFXSeqEvt_TutorialReload`); still unseen: LS36 (heavy weapon by the game's wheel), LS65 (Pull at a squad), LS85 (FirstAid), Freedom's Progress's squad-direction cover volumes.
 - **Lane BETA5 (2026-11-27, research/le2-tutorial-gates.md "Lane BETA5"):** a script's forced cover refused for the VR player (`SFXSeqAct_ForcePlayerIntoCover`, ME2 and ME3, any game mode: `game/ScriptedCover`, `vr::scripted_cover::DecideEntry`); LS65's own op, run while a save at state 65 loads, refused; LS35 and LS36 (the heavy weapon by the game's wheel: the left trigger, the left stick, A) pass from a run fixture (`tools/le2-halcyon-run/lazarus-fixture.py`); LS65's Pull (Jacob's, a squad order) and LS85's First Aid open.
 - **Lives in:** `engine/CoverAcquire`, `game/VrCover`, `core/vr/VrCover`, `game/Posture`; ME3's facts in
@@ -1083,6 +1090,12 @@ These unblock the most: almost every other entry gets smaller once they land.
 #### T39 The game's screens in the room and on the wrist, the pointer, the minigames [G23, G26, G24]
 - **State:** LE1 done · LE2 build · LE3 build
 - **Lane BETA5 (2026-11-27, research/le2-tutorial-gates.md "B6: ME2's bypass takes the left stick"):** GuiKey reaches ME2's `BioSkillGame_Bypass_PCHandler`, which takes only the left stick's axes (its PC movie's mouse is Scaleform's own, untouched by GuiKey); a replayed left stick and A reach it natively: the sticks are the fallback. The fingertip needs the pointer turned into the handler's stick input; not built.
+- **Lane BETA6 (2026-11-27, research/le2-tutorial-gates.md "Lane BETA6"):** the sticks and A (the beta's route, the owner's
+  answer of 2026-11-27) play ME2's bypass on Save 4: the replayed left stick reached `BioSkillGame_Bypass_Handler.HandleInputEvent`
+  219 times in one run, A started it (`ExIntStartGame`: the circuit board with its selector ring), the game ran to its own
+  end (`OnFailure` when its timer ran out: the pairs were not matched, a script can't read the symbols in time). The
+  pointer and the fingertip took no input from it (its PC movie's mouse is untouched), and the controller guide promises no
+  fingertip there. Left: one bypass finished with the sticks and A, by the owner in the headset (notes/headset-checklist.md).
 - **Lane BETA3 (2026-11-27, research/le2-tutorial-gates.md "B6"):** ME2's bypass opened by script on Save 4 (`mevr activate` of a `BioSeqAct_SkillGame_Bypass`) stands on the wrist; a replayed ray and trigger never moved the minigame movie's mouse (`mevr guimouse` (0, 0)). Not fixed.
 - **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** ME2's world screens seen
   (2026-11-15); the sequels' own GUI tags (lockers, stores, research, minigames; AU1) unseen; **ME2's bypass and hacking by
@@ -1269,7 +1282,15 @@ These unblock the most: almost every other entry gets smaller once they land.
   squadmate's move marker placed first (`BioPlayerController.UpdateMoveToIndicator`, `le2_squad::PlaceMoveIndicator`,
   ME3's too). Placement is on by default on ME2 as on ME1 (rule 19: ME1's value). research/54 "ME2 placement and orders
   on Save 4".
-- **Left, ME2 and ME3:** attack and power orders in combat; ME3's everything (the combat save: `place.ps1 -Game LE3`).
+- **Done 2026-11-27 (lane BETA6, research/le2-tutorial-gates.md "Lane BETA6"):** ME2's power order casts. The shared
+  dispatcher's ME2 route is the game's own henchman power order, `BioPlayerController.HenchmanOrderUsePower` then the
+  henchman's `BioPawn.OnPowerOrdered` (what the game's own power wheel calls on a squadmate's power, traced), not
+  `SquadOrderUsePower` + `ApplyTacticalOrders` (the native queued nothing on the henchman's AI; the other is the player's own
+  order). Seen at Lazarus: Jacob's Pull at a mech of `BioSquadCombat_4` (`InstantUsePower`, `OnCastAt`, the LS65 tutorial's
+  gate), Wilson's Overload ordered (LS87's `SFXSeqEvt_OrderedPower`, the mechs and crates went). A VR player orders a power
+  by voice ("Jacob, pull") or on the game's power wheel (the right stick click held, the left stick toward the squadmate's
+  power, A: Jacob's at 270 degrees), neither needs a menu button.
+- **Left, ME2 and ME3:** attack orders in combat; ME3's everything (the combat save: `place.ps1 -Game LE3`).
   **ME3 adds** healing and revive.
 - **Done (lane AU4, 2026-11-18):** the acknowledgement (G34): `game/SquadAck` hears the AI's own `TriggerVocalizationEvent` on
   both sequels (ME2's Save 4: moves 7, follows 8, 4 of 4 in a 3 s window); a standing order's "calm" reads the game's own

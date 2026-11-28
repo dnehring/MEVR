@@ -174,6 +174,23 @@ At most two lanes at a time, one game run at a time (`tools/le2-halcyon-run/run-
   own mouse isn't moved by GuiKey: the sticks are the working fallback; the fingertip needs the pointer turned into stick input.
 - **Not done:** Freedom's Progress (the follower check, Veetor, a pre-Veetor fixture), the hitbox confirmation, Save 4's debt.
 
+# What lane BETA6 found (2026-11-27, one ME2 stretch on the fake headset)
+
+[research/le2-tutorial-gates.md](../../../research/le2-tutorial-gates.md) "Lane BETA6".
+
+- **B1, Lazarus: LS65, LS80, LS82, LS85 and LS87 pass.** ME2's squad power order never reached the squadmate's AI
+  (`SquadOrderUsePower` queues nothing there): it now goes the game's own power wheel's way (`HenchmanOrderUsePower`, then the
+  squadmate's `OnPowerOrdered`), and Jacob's Pull passed LS65, Wilson's ordered Overload LS87. A VR player orders a squad
+  power by voice or on the game's power wheel (the right stick click held, the left stick, A). LS85's First Aid passes from
+  the hand wheel once Wilson is in the squad: BETA5's state-85 fixture had skipped LS80 and LS82 (Wilson's conversation, the
+  medi-gel station); `lazarus-fixture.py --state 82` starts there. First Aid on ME2's hand wheel is a self power now (the game's
+  `PowerType` PARTY). Not reached: the shuttle bay (a scripted walk stuck on the way, no VR gate there by the census), the
+  briefing, the Normandy.
+- **Not done:** Freedom's Progress's follower check and Veetor (and T15's pre-Veetor fixture); the hitbox A/B on ME2 and ME1
+  (no enemy that fires at Shepard in the reachable fixtures: research/23 10.8.5 "Lane BETA6"); Save 4's verification debt.
+- **B6:** the bypass by the sticks and A reaches the game's handler (the stick, A starts it); finishing one is the owner's
+  headset check (a script can't read the nodes in time).
+
 # What lane BETA4 closed (2026-11-27, no game run)
 
 - **The hitbox question (T31; the owner's "use my eyes position"):** which shape the shots test, answered offline on all three

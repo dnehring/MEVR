@@ -1030,10 +1030,14 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
   A equips it; the tutorial moves on (seen by script: the left stick at 225 degrees and A). Is the wheel's left stick and A
   natural in the headset, or does it need a hand route (the owner's call)?
 - [ ] ME2, the catwalk's Pull tutorial (LS65): the fight starts with Shepard standing where the scene put him, never in the game's
-  cover (seen by script, also loading a save made there); then Jacob's Pull by order (voice or the game's power wheel): not seen
-  by script yet.
-- [ ] ME2, the medi-gel tutorial (LS85): First Aid from the hand wheel; by script its cast started but the tutorial didn't move on.
-- [ ] ME2, a bypass on the wrist (B6): the left stick and A play it; the fingertip doesn't yet.
+  cover (seen by script, also loading a save made there); then Jacob's Pull by order: by voice ("Jacob, pull") or on the game's
+  power wheel (the right stick click held, the left stick toward Jacob's Pull, A). Both cast by script (lane BETA6); is the
+  voice heard in a real room, and is the squadmate's power easy to find on the wheel at the hand?
+- [ ] ME2, the medi-gel tutorial (LS85): First Aid from the hand wheel (a push with the open left hand), after Wilson's
+  conversation and the medi-gel station; passed by script (lane BETA6). Does the coach card say how to cast it?
+- [ ] ME2, a bypass on the wrist (B6, lane BETA6): finish one with the left stick and A (by script the stick moved the selector
+  and A started it, but a script can't read the nodes in time). Is the whole screen in view (by script it stood half outside
+  the view to the left)? The fingertip doesn't play it (after the beta).
 
 ### Frame pacing and the recenter on the sequels (lane BETA2, 2026-11-27; research/22 "Frame pacing on the sequels", T10, T43)
 - [ ] The Quest 3 over Link (and over Virtual Desktop), ME2 and ME3, fpsVR on: load a save, walk, then a second load (a door

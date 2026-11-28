@@ -54,9 +54,9 @@ order), `BioSeqEvt_OnCastAt` (`BioPawn`/`BioArtPlaceable`/`SFXPointOfInterest.On
 | `150ServerRoom` `LS36_EquipGrenadeLauncher` | `BioSeqAct_GetEquippedWeapon` every few seconds until "Heavy Weapon" -> the next state | **yes** | no holster slot holds ME2's heavy weapon: the game's weapon wheel (the left trigger is the game's LB on the sequels; a wheel's draw is let through, research/le2-vrik.md) | seen (BETA5: the left stick and A on the game's wheel) |
 | `150ServerRoom` `LS40_StormTutorial` | `SFXSeqEvt_TutorialStorm` turns `BioTriggerVolume_4` on for 3 s; touching it plays a custom action | probably (the custom action) | game/Sprint lets StormOn run | [verify]: below |
 | `Biod_Procer_170logtrans` `LS50_OptionalOffice_PoundingEvent` | `SFXSeqEvt_TutorialWeaponSwitch` | no (cancels a hint) | none | harmless |
-| `BioD_ProCer_200Catwalk` `LS65_PullTuto_Spawn_Wave_2` | `BioSeqEvt_OnCastAt` on `BioSquadCombat_4` with the power `Pull` -> the fight goes on, `SFXSeqEvt_CastPower` `Pull` -> its cooldown; also `SFXSeqAct_ForcePlayerIntoCover` (slot 2; both outputs go on) | yes (the fight's start) | the gate is Jacob's Pull (Shepard has none at Lazarus): a squad power order | the forced cover refused (BETA5); Jacob's Pull by order open |
-| `BioD_ProCer_250ControlRoom` `LS85_Medigel_Tut` | `BioSeqEvt_OnCastAt` with the power `FirstAid` | yes (the tutorial's gates) | FirstAid on the hand wheel (`mevr powerwheel roster`) | open (BETA5: the push cast it, the gate unpassed) |
-| `250ControlRoom` `LS87_OverloadTutorial` | `SFXSeqEvt_OrderedPower` `Overload` (a squad order) **or** `BioSeqEvt_AffectedByPower` on the crates `BioPhysicsActor_1/2` (any power) -> the same chain (the crates go, the mechs die) | no (either route) | the player's own power on a crate, or a voice order | [verify] |
+| `BioD_ProCer_200Catwalk` `LS65_PullTuto_Spawn_Wave_2` | `BioSeqEvt_OnCastAt` on `BioSquadCombat_4` with the power `Pull` -> the fight goes on, `SFXSeqEvt_CastPower` `Pull` -> its cooldown; also `SFXSeqAct_ForcePlayerIntoCover` (slot 2; both outputs go on) | yes (the fight's start) | the gate is Jacob's Pull (Shepard has none at Lazarus): a squad power order | the forced cover refused (BETA5); Jacob's Pull by voice/order or the game's power wheel: **passed** (BETA6) |
+| `BioD_ProCer_250ControlRoom` `LS85_Medigel_Tut` | `BioSeqEvt_OnCastAt` with the power `FirstAid` | yes (the tutorial's gates) | FirstAid on the hand wheel (`mevr powerwheel roster`) | **passed** from LS82 (BETA6: Wilson in the squad first) |
+| `250ControlRoom` `LS87_OverloadTutorial` | `SFXSeqEvt_OrderedPower` `Overload` (a squad order) **or** `BioSeqEvt_AffectedByPower` on the crates `BioPhysicsActor_1/2` (any power) -> the same chain (the crates go, the mechs die) | no (either route) | the player's own power on a crate, or a voice order | **passed** by an order (BETA6: `OnPowerOrdered`) |
 | `250ControlRoom` `Crate_Explosive01_Prefab` (2), `LS87` `BioSeqAct_GetIsFacingTarget` | IsPawnInCover for a voice line; facing for a hint | no | | harmless |
 
 ## Freedom's Progress (BioP_ProFre)
@@ -174,3 +174,81 @@ Scaleform movie's own (its `_root._xmouse` stayed 0, 0), which GuiKey's mouse ev
 reached the handler natively (94 `HandleInputEvent` calls and `HandleButtonRefresh` in 2 s): **the sticks work as the fallback**.
 The fingertip needs a route of its own: the pointer's place on the wrist screen turned into the handler's left-stick input (the
 puzzle's selector), or the movie's own mouse fed (ME3's `SFXGUIMovie.SendMouseEvent` has no ME2 counterpart found yet). Not built.
+
+## Lane BETA6: the squad's powers, First Aid by the game's way, Lazarus to LS87 (2026-11-27, one stretch on the fake headset)
+
+Stretch `%LOCALAPPDATA%\MEVR\sessions\20261127-171502-705-LE2-beta6` (`prep.ps1 -Holder BETA6 -Tag beta6 -CalibrationKey owner
+-BuildDir <worktree>\build-trilogy`, `launch.ps1`, the fixtures below and Save 4 by `load.ps1`, the mod hot-reloaded between
+checks, ended with `finish.ps1`: `verification: 0 differences`, the lock released; the three games' ASI folders the same SHA-256
+list as before the run; the career folder's three saves untouched, the fixtures moved aside). Fixtures: `lazarus-fixture.py` of
+Save_0001 at states 35, 65, 85 and the new **82** (Save_0091..0094).
+
+### LS65: the squad's power order, the game's way
+
+`mevr order J|-|PLL|use|E1` under `mevr calltrace 20 squadorderusepower henchmanorderusepower givehenchmanorder addorder
+instantusepower oncastat ...`: the old route (`BioPlayerController.SquadOrderUsePower`, then `ApplyTacticalOrders`) ran
+`SquadOrderUsePower` and `ApplyTacticalOrders -> ClearPlayerOrder` and nothing else: **the native queues nothing on the henchman's
+AI** (no `HenchmanOrderUsePower`, `GiveHenchmanOrder`, `AddOrder`), and `ApplyTacticalOrders` is the player's own tactical order
+(it draws Shepard's weapon while he explores, then casts `m_currentOrder` as Shepard). The game's own power wheel (the right stick
+click held 0.3 s: `EnterPowerWheel`; the left stick toward 270 degrees, Jacob's Pull on Lazarus's wheel; A) traced
+`SFXSFHandler_PowerWheel.SelectCurrentPower` (native) -> **`BioPlayerController.HenchmanOrderUsePower`** -> `GiveHenchmanOrder` ->
+`SFXAI_Henchman.AddOrder`, then **`BioPawn.OnPowerOrdered` on Jacob**, and on close `ApplyTacticalOrders` (the player's), then
+`InstantUsePower` -> `BioActivePower.OnCastAt`. The script: `HenchmanOrderUsePower(oHenchman, oTargetActor, vTargetLocation,
+nmPower, nQueue)` is `GiveHenchmanOrder(oHenchman, HENCHMAN_ORDER_USE_POWER=1, ...)`; `AddOrder` queues it (refused only for a
+dead henchman) and sets a 0.01 s `InstantUsePower` timer that casts at once with `m_bInstantPowerUse` when the henchman isn't
+rendered (`CanInstantlyUsePowers`: `GetTimeSinceLastRender() >= 0.25`), else the `ExecutingOrders` state's `ExecutePowerOrder`
+pushes `UsingPower` (`m_bIgnorePowerSuppression`: the tutorial's `SFXSeqAct_EnablePowers` false doesn't stop an order).
+
+**Fix (`game/SquadOrders` `CallUsePower`, ME2 branch; `le2_squad::henchmanUsePower`, `powerOrdered`, `QueuedOrders`):** the order
+is `HenchmanOrderUsePower(henchman, target, the target's place or the voice's point, power, 0)`, read back through the AI's
+`m_Orders` (it must grow), then the henchman's `OnPowerOrdered(power, target)` as the wheel sends it (a level's
+`SFXSeqEvt_OrderedPower` hears it). ME3's route (`SquadOrderUsePower` with its input method) is unchanged. Seen after the hot
+reload: `J|-|PLL|use|E2` -> `HenchmanOrderUsePower queued it on the AI (1 order(s) now), OnPowerOrdered sent` -> `InstantUsePower`
+-> `BioPawn.OnCastAt on SFXPawn_ProCer_SabotagedMech_3` -> `CheckActivate on BioSeqEvt_OnCastAt_1` ->
+`SFXSeqAct_TogglePowerWheelTutorial_1`, `BioSeqAct_CancelHint_0`, `BioSeqAct_SetPowerCooldown_0`: **LS65's gate passed**. (A
+Pull at E1, `SFXPawn_HeavyMech_1`, also cast; it isn't `BioSquadCombat_4`'s.)
+
+**A VR player's routes to a squad power on ME2:** a voice order ("Jacob, pull": `squad_orders::Say`, the route above) and the
+game's own power wheel (the right stick click held, the left stick, A). Neither needs a menu button.
+
+### LS85: First Aid; the fixture was the problem
+
+At state 85 (BETA5's fixture) the hand wheel's push and the game's own wheel (157 degrees on that wheel) both ran
+`BioPlayerInput.ActivatePower` -> `SFXPowerScript_FirstAid.CanStartPower` and nothing more: no `OnImpact`, no `OnCastAt`. The power's
+script (`SFXCharacterClass_<Class>.pcc`, `SFXGameContent_Powers.SFXPowerScript_FirstAid`) heals or revives the members of the
+caster's squad in `OnImpact`, which accepts only the caster as the impacted actor; the state-85 fixture skipped LS80 and LS82,
+where **Wilson joins the squad** (LS82's pickup, plot transitions 573 "Wilson joined" and 1580 "Wilson in squad"), so nobody of
+the squad was down and the power did nothing. The game's way: **state 82** (`lazarus-fixture.py --state 82`, the room's
+`PathNode_6`), Wilson (`BioPawn_0`, at 6717 -23299) used with A from 1.4 m with the head 40 degrees down, his conversation by the
+reply wheel (the left stick at 90 degrees and A: its two replies stand left and right), the medi-gel station
+(`StaticMeshActor_1157`, at 6656 -22493 1328; targetable only after Wilson's conversation) used with A (`SFXTreasureUseModule.AwardResource`,
+`SFXSeqAct_AwardResource_0`: `PARTY W:PI* ... down`), then First Aid equipped on the hand wheel and pushed:
+`ActivatePower` -> `StartPhase` x2 -> `SFXPowerScript_FirstAid.OnImpact` (0.7 s) -> `BioPawn.OnCastAt on SFXPawn_PlayerVanguard`
+-> `CheckActivate on BioSeqEvt_OnCastAt_AttachDup` -> the tutorial's damage loop on Wilson stopped: **LS85 passed**, twice (once
+with the push passing the caster as the target, once with no target: the same). Then Wilson's conversation, and **LS87** by a
+typed order `W|-|OVR|use|E1`: `OnPowerOrdered on SFXPawn_Wilson` -> `CheckActivate on SFXSeqEvt_OrderedPower_AttachDup_0` ->
+`BioSeqAct_KillPawn`, `SFXSeqAct_ExplodingPlaceable` x2, `SetIsInCombat` off: passed.
+
+**Fix kept (`game/PowerWheel` `Le2UnknownPower`; rule `pw::Le2AimOfPowerType`, unit-tested):** a power ME2's table doesn't name is
+classified by the game's own `SFXPower.PowerType` (`BioPower.EBioPowerType`: 0 unknown, 1 cylinder, 2 target, 3 party, 4 impact
+volume, 5 melee): PARTY (First Aid, PowerType 3 as the ammo powers) is a self power (no seeking, no marker, no place: the push casts
+it), the rest stay place powers. As a place power First Aid was refused when nothing was under the hand's ray, and with an enemy
+sought the push would have aimed the medi-gel at it. `mevr powerwheel roster` names each power's kind and PowerType on ME2.
+
+### Lazarus after LS87, Freedom's Progress, the hitbox
+
+- After LS87 the walk toward the shuttle bay (`BioD_ProCer_300ShuttleBay`, entered by `SFXDoor_13` at 8000 -20955 1045) was
+  scripted with `steer-common.ps1`'s `Walk-To` and stuck twice (a ramp's foot at 9106 -21731 1152): a navigation limit of the
+  script, not a VR gate. The census has no VR gate left in `300ShuttleBay` (LS90 the door, LS95 a fight whose `OnCastAt` has
+  `Touch` alternatives, LS100/LS110 an A on `SFXPointOfInterest_3`). Not reached: the shuttle, the briefing, the Normandy.
+- Freedom's Progress's follower check (`BioD_ProFre_400Turrets`) and Veetor: not reached (Save 4 stands at the spaceport).
+- The hitbox A/B (research/23 10.8.5): not measured; see there.
+
+### B6: the bypass by the sticks and A (Save 4)
+
+`mevr activate 0 0` (`BioSeqAct_SkillGame_Bypass_5`): the intro screen ("Start Bypass", four "Circuit Locked") on the wrist; a
+replayed left stick (right, down, left, up) and A: `BioSkillGame_Bypass_Handler.HandleInputEvent` x219, `ExIntStartGame` (the
+board with its selector ring and blue nodes, snapshot `2026-11-27_18-15-53-301`), then `OnFailure` and `ExIntGameOver` when its
+timer ran out (no pairs matched: a script can't read the nodes' symbols in time). Nothing of the pointer or the fingertip reached
+it (`game pointer: touch from Shepard's drawn fingertip` was logged, the handler took only the stick), and the controller guide
+names no fingertip for it.

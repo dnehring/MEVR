@@ -7,6 +7,11 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Mass Effect 2: squad powers ordered by voice now cast.** "Jacob, pull" queued the order where the squadmate never took it;
+  it now goes the way the game's own power wheel gives it, so Lazarus's Pull tutorial moves on (and the game's power wheel, the
+  right stick click held, orders a squadmate's power too).
+- **Mass Effect 2: First Aid on the hand wheel is cast on yourself.** It counted as a power aimed at a place: a push with
+  nothing under your hand was refused, and with an enemy near it aimed the medi-gel at the enemy.
 - **Mass Effect 2 and 3 no longer pull you into the game's cover when a level script puts you there.** Some scenes (Lazarus's
   Pull tutorial, Freedom's Progress's heavy mech) move Shepard to a cover spot and snap him into the game's cover, even while
   loading a save made there; in VR you now stay standing where the scene puts you, and the scene goes on.

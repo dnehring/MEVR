@@ -1175,3 +1175,16 @@ the stepped half would still take every hit.
 
 A quicker first look on ME2 alone (BETA3 offered one shot): the same with the stepped half only and 30 s of fire; any hit means the
 shots don't fly at the cylinder.
+
+**Lane BETA6 (2026-11-27): not measured; the fixture is the open problem.** The counting method that needs no death: `god` on
+(the game skips only the damage's reduction, the player's `TakeDamage` still comes), `mevr calltrace <s> takedamage instantfire
+fireammunition processinstanthit` over the replay `make-walk-recording.py --plan stand:15,step@0.6@0:15 --ease 0.5 --hands chest
+--pitch 0 --stand-eye <owner>`, hits per half = `TakeDamage on SFXPawn_Player*` lines, shots = the enemy weapon's fire lines
+(scratch script `beta6-hitbox-le2.ps1`, described here because it isn't in the repository: the halves split by the log's own clock
+from the first traced line). What failed is the shooter: Save 4's drone factory (`mevr activate` of `Drone_Combat_A`'s
+`SFXSeqAct_AIFactory_0`) made an assault drone in `200Vorcha` that, moved 10 m before Shepard (`mevr setloc`), never fired (no fire
+or damage line in 44 s; its encounter isn't running at the spaceport); Lazarus's sabotaged mechs (the LS65 fixture, then LS87's
+fight in `250ControlRoom` after LS85) ran `CanFireAt`, `GetFireTargetLocation`, `GetFireInterval` and `PendingFire` on their
+`SFXWeapon_LightPistol` but no `InstantFire`, `FireAmmunition` or `TakeDamage` on Shepard came in 34 s. The next lane needs an
+encounter that fires at the player in the open: Freedom's Progress's `200Vorcha` fight entered on foot (its own trigger), or ME3's
+`me3-combat.ps1` troopers (BioP_SPDish, they fire). ME1 was not run (its option D waits for its A/B).
