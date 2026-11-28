@@ -1025,6 +1025,15 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 [docs/trilogy-plan.md](../docs/trilogy-plan.md) "Headset-only checks"; T-numbers are its features. ME2's earlier lines
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
+### The cast off the body (lane BETA10, 2026-11-28; research/76 section 14, T55, beta blocker B5)
+- [ ] ME2 and ME3, a gun drawn: cast Throw, Pull and Warp with the left hand. Nothing of Shepard's body crosses the view (ME2 no
+  longer throws the view back behind his body); the right hand stays on the gun and the gun in the right hand (ME3's rifle no
+  longer swings across the view); the power still flies from the left palm at the same moment. Seen on the fake headset by numbers
+  and contact sheets; the look and the feel are the headset's. `mevr pose covers cast off` and `mevr body base borrow off` are the
+  broken runs for an A/B.
+- [ ] ME2, right after loading a fight with the gun out: the body (spine, shoulders) stands still from the first second (the base
+  pose borrowed from a saved one until Shepard's own is learned; before, nothing held it until the gun was put away).
+
 ### Lazarus's later tutorials (lane BETA5, 2026-11-27; research/le2-tutorial-gates.md "Lane BETA5", T31, T39)
 - [ ] ME2, the server room (LS36): hold the left trigger, the game's weapon wheel opens; the left stick to the heavy weapon and
   A equips it; the tutorial moves on (seen by script: the left stick at 225 degrees and A). Is the wheel's left stick and A

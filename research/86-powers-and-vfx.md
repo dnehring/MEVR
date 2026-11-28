@@ -940,6 +940,10 @@ These looked fine in all three games:
    - ME1's framebuffer effect: off for the player's casts in VR.
    - ME3's Shockwave and Warp blowouts, and Pull's frame-wide streak: their brightness and size capped near the eyes.
 3. **The cast animations still play on the first-person body** (rule 33, T55): ME2's torso and right arm, ME3's right arm. That's T55's own work, not a VFX change.
+   **Done (lane BETA10, 2026-11-28; research/76 section 14):** ME2's "torso in front of the eyes" was the cast's additive moving
+   the Camera bone the camera hangs on 1.4 m back; ME3's "right arm off the rifle" was the rifle carried 68 cm off the hand while
+   the hands stayed on the controllers. The cast cover (`game/PoseCovers`) and a borrowed base pose take both to under 0.5 cm;
+   the projectile still leaves at the same moment (ME2's from the tracked palm since 10.7, item 1 here).
 
 ### 10.4 Andromeda's Throw and Pull, as a reference (the look only)
 

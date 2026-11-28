@@ -7,6 +7,11 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Mass Effect 2 and 3: casting a power no longer moves your body or your view.** On ME2 a cast threw the view back a metre
+  behind Shepard (his back and arms in front of your eyes for half a second); on ME3 it swung the rifle out of your right hand and
+  across the view. The game's cast animation is now kept off the body you see, while the power itself fires exactly as before
+  (same moment, same projectile from your left palm). Shepard's still body pose also no longer waits for you to put the gun away
+  once: a saved one is used until your armour's own is learned. On Mass Effect 1, Throw no longer moves the gun in your hand.
 - **Mass Effect 3: double-tap A at a low wall or ledge to vault or climb up, as on Mass Effect 2.** VR has no cover snapping,
   so ME3's walls and ledges that only a vault or a climb crosses (the prologue's first ledge, Mars and Menae) had no way over.
   A "Vault" or "Climb up" label shows over the wall where a double tap acts; a step or two away, Shepard walks to it first (your

@@ -21,7 +21,10 @@ struct Request;
 // authored animation never plays on the body the player sees and is). Every game. Each skeleton's base is a still standing
 // frame, learned once from the game's own idle (standing, holstered, not crouched, on foot in first person, held still for a
 // third of a second: ik::StillPose), saved per mesh in `%LOCALAPPDATA%\MEVR\body-base\` (meshes the game builds at run time,
-// ME2's composite body, are learned each run), and, with `[Body] baseClip` naming one of tools/motion's generated clips for the
+// ME2's composite body, are learned each run; the last one is kept as `<GAME>-built-at-run-time.pose`, read back only as a
+// borrowed base). Until a mesh's own is learned it borrows a saved base of the same game whose bones
+// fit its skeleton, the rotations over its own bone offsets (research/76 section 14: in a fight the gun is drawn the whole time,
+// so the holstered idle may never come), and, with `[Body] baseClip` naming one of tools/motion's generated clips for the
 // skeleton, its first frame's rotations over the mapped bones (an ARDY neutral stand). With a weapon drawn the hand's grip (the
 // fingers, Prop01, LHIK, RHIK) is a frame learned per weapon type the same way while standing still with it drawn, else the
 // animation's. Arm IK fills the request each tick it drives the body (engine/bone_pose's BasePose stage applies it).

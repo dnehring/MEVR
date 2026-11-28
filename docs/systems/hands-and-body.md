@@ -93,6 +93,18 @@ trace's `Twist*` columns, `tools/wrist-audit.py`, `tools/le2-halcyon-run/wrist.p
   mesh's origin, turned with the body) and the writer's `bone_pose::Leg::planted` put them back. **Audit the skeleton** with
   `mevr camera trace <s> [label]` (the pawn, the game camera and 14 bones each tick, `%LOCALAPPDATA%\MEVR\camera-trace-*.csv`),
   `python tools/skeleton-audit.py` (bones against `Root`, the camera against the pawn) and the run `tools/skeleton-audit.ps1`.
+  **No authored Shepard: the base pose and the pose covers** ([research/76](../../research/76-no-authored-shepard.md), T55):
+  `game/BodyBase` poses the body from a still base under the solvers (`[Body] basePose = 1`, `mevr body base ...`); a mesh with no
+  base of its own (ME2's and ME3's armour is built at run time; a fight never puts the gun away, so the holstered idle the base is
+  learned from may never come) borrows a saved base of the same game whose bones fit, its rotations over the mesh's own offsets,
+  until its own is learned; the last mesh built at run time is kept as `<GAME>-built-at-run-time.pose` (`body-base\`, beside the
+  settings file; `mevr body base borrow on|off`, log `body base: ... borrowing`). `game/PoseCovers` composes parts of the player's
+  tree without the game's motion while the tree ticks on (`mevr pose covers [lookat|steps|cast] [on|off|auto]`, heartbeat `pose
+  covers:`): his own look-at chain, the sequels' start and stop steps, and **the power cast** (section 14, B5: ME1's and ME2's
+  `BioAnimNodeBlendByPower` Casting, Release and Using onto Idle; ME3's `Custom_*` slots onto Source while a power's custom action
+  runs, never the Biotic Charge). ME2's cast had moved the Camera bone the combat camera hangs on 1.4 m back. Measure a cast with
+  `tools/power-vfx-audit.ps1 ... -TraceS 110 -Tree` and `python tools/skeleton-audit.py --still --arms --cast <trace>` (the spine,
+  the arms, the Camera bone against God, `Prop01` against the right wrist).
 
 ## Hand contact with other characters
 

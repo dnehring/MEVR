@@ -501,7 +501,8 @@ TurretStats GetTurretStats();
 // blend's Children buffer and count, the game thread, the age; the tree's NodeTickTag must not move during the call (else the
 // tree ticks inside it, our values would feed its tick: that owner stops for good). Inside SEH, journalled ("BonePose.cover").
 inline constexpr int kMaxCoverControls = 8;
-inline constexpr int kMaxCoverBlends = 4;
+// ME2's tree has six power nodes, one per posture; ME3's nine custom slots (research/76 section 14).
+inline constexpr int kMaxCoverBlends = 12;
 inline constexpr int kMaxCoverChildren = 8;
 struct CoverBlend {
     void* node = nullptr;                    // an AnimNodeBlendBase
@@ -523,8 +524,10 @@ struct Covers {
     std::array<CoverBlend, kMaxCoverBlends> blends{};
     int blendCount = 0;
 };
-enum class CoverOwner : int { LookAt = 0, Steps = 1 };
-inline constexpr int kCoverOwners = 2;
+// LookAt: the player's own look-at chain; Steps: the sequels' explore start, stop and skid steps; Cast: the power cast's own
+// poses (research/76 section 14, beta blocker B5).
+enum class CoverOwner : int { LookAt = 0, Steps = 1, Cast = 2 };
+inline constexpr int kCoverOwners = 3;
 // Game thread: what the stage covers from the next call on, per owner; Clear stops it.
 void PublishCovers(CoverOwner owner, Covers const& covers);
 void ClearCovers(CoverOwner owner);

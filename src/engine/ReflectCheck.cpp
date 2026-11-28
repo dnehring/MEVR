@@ -4881,6 +4881,19 @@ void CheckPoseCovers() {
     CheckPath("Engine.AnimNodeBlendBase", {"Children", "Anim"}, SDK_AT(offsetof(FAnimBlendChild, Anim), 8));
     CheckPath("Engine.AnimNodeBlendBase", {"Children", "Weight"}, SDK_AT(offsetof(FAnimBlendChild, Weight), 4));
     CheckField("Engine.SkeletalMeshComponent", "Animations", SDK_FIELD(USkeletalMeshComponent, Animations));
+    // `mevr animtree active` (game/CombatStance's dump, lane BETA10): the node's share of the pose and a sequence's time.
+    CheckField("Engine.AnimNode", "NodeTotalWeight", SDK_FIELD(UAnimNode, NodeTotalWeight));
+    CheckField("Engine.AnimNodeSequence", "CurrentTime", SDK_FIELD(UAnimNodeSequence, CurrentTime));
+    // The power cast's cover (research/76 section 14): ME1's and ME2's cast node, its children's names, the blends' names.
+    CheckClass<UBioAnimNodeBlendByPower>("SFXGame.BioAnimNodeBlendByPower");
+    CheckField("Engine.AnimNode", "NodeName", SDK_FIELD(UAnimNode, NodeName));
+#if defined(MEVR_GAME_LE3)
+    // ME3's cast: a power's custom action in the player's custom slots.
+    CheckClass<UAnimNodeSlot>("Engine.AnimNodeSlot");
+    CheckClass<USFXPowerCustomActionBase>("SFXGame.SFXPowerCustomActionBase");
+    CheckField("SFXGame.BioPawn", "CurrentCustomAction", SDK_FIELD(ABioPawn, CurrentCustomAction));
+    CheckFunction("SFXGame.BioPawn.GetCurrentCustomAction");
+#endif
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     CheckClass<UBioAnimNodeLocomotion>("SFXGame.BioAnimNodeLocomotion");
 #endif

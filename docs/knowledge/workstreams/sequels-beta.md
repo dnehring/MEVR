@@ -35,7 +35,8 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
 (ME2 and ME3 0.4.1+1a718bf2e5) have none of the lanes' fixes**: `tools\play-latest.ps1` installs main.
 
 - **Closed:** B2 (ME3's double A on by default, kept so on 2026-11-28 with Mars' gondola open), B7, B9, T10's pacing, T43's
-  recenter; the hitbox on all three games (the drawn body: nothing built for bullets).
+  recenter; the hitbox on all three games (the drawn body: nothing built for bullets); **B5 in code and on the fake headset (lane
+  BETA10, below): the cast composed off the drawn body on ME2 and ME3, a base pose for every mesh; the headset's look is left.**
 - **ME2's first hours (B1):** Lazarus passed from LS7 to LS110 by script. Left: LS15 and LS25 (the native cover check), LS120 (the
   Illusive Man's call, then the exit, which waits for 3 spent power ranks on the squad screen), the load into Freedom's Progress;
   there, `200Vorcha`'s fight, the follower check (`400Turrets`: the squad volumes' real bounds), the heavy mech, the loot's
@@ -47,8 +48,8 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
   thread sets the pace everywhere; its visibility step is mostly waits for GPU results the late frame wait leaves unrun, and
   `earlyFrameWait = 1` halves it (Earth 31.6 -> 7.3 ms). The other levers and the modes move 0.1-1 ms; FSR never runs on ME2.
   No code changed: the early wait is the owner's question 21; the Quest run's lines are in the headset checklist.
-- **Not started:** B5 (the cast animation in front of the eyes), the combat sweeps (ME3's fixture, ME2's Save 4 debt below), the
-  unification gaps below; B8 (our loader on a sequel) needs the owner's OK to swap
+- **Not started:** the combat sweeps (ME3's fixture, ME2's Save 4 debt below), the unification gaps below; B8 (our loader on a
+  sequel) needs the owner's OK to swap
   LEBinkProxy for one run.
 - **The owner's:** the decisions below (Q1, Q7, Q17 (b), Q19, the per-game performance defaults, what beta means per game) and
   the headset checks ([notes/headset-checklist.md](../../../notes/headset-checklist.md)). Saves for them: ME2's Lazarus fixtures
@@ -64,7 +65,7 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
 | B2 | ME3 has no default vault or climb-up (T33): cover snapping refused, the double A opt-in (`gTraversalGestures` false), the sprint withdraws the storm intent | medium + a yes | a census of mantle and climb nodes on the main path; ME2's double A with the step to the slot on ME3, on after the owner's yes  **built (lane BETA7); on by default since lane BETA8's run** (9 of the 18 places crossed, every one the fixture reaches in its mission's state; research/81 section 9.9); left: the headset check and the unreached places in play |
 | B3 | ME3's first hour never played (T57, T31, T55): no prologue or Mars save; `BioD_ProEar_200`'s ladders (6.2 m, 4 m) seen only at Firebase Dagger; ProEar's native cover checks | medium | a new career by script (or `open BioP_ProEar`), the prologue and Mars walked, fixed as they stop |
 | B4 | performance and pacing on a streamed Quest (T10, T08, T07): two scene renders a frame; R24 missing; ME3's 10.8 ms unexplained; no headset frame numbers | medium + a run | **pacing ported by BETA2**; **the pass at 8 heavy places done (lane BETA11, research/94)**: the late frame wait doubles the render thread on both (the early one: ME2 Lazarus 9.8 -> 5.2 ms, ME3 Earth 31.6 -> 7.3), ME3's 10.8 ms is the CIC's 7,000 draws; left: the owner's question 21 and the Quest run with fpsVR |
-| B5 | the cast animation in front of the eyes on every power (T55, rule 33): ME2's torso or right arm 0.3-0.5 s into a cast, ME3's right arm leaving the rifle (research/86 section 10 item 3) | medium | the cast additives into the base pose and `game/PoseCovers` on both; `power-vfx-audit.ps1` before and after |
+| B5 | the cast animation in front of the eyes on every power (T55, rule 33): ME2's torso or right arm 0.3-0.5 s into a cast, ME3's right arm leaving the rifle (research/86 section 10 item 3) | medium | the cast additives into the base pose and `game/PoseCovers` on both; `power-vfx-audit.ps1` before and after **built and measured (lane BETA10): ME2's cast moved the Camera bone 1.4 m back (the camera hangs on it), ME3's carried the rifle 68 cm off the hand; the cast cover and a borrowed base take both to 0.0-0.3 cm (research/76 section 14); left: the headset** |
 | B6 | ME2's bypass and hacking minigames by fingertip (T39): no clicks in the owner's 2026-11-18 run, the pointer at the window's right edge | medium | the fingertip's mapping on the wrist screen; whether the sticks still work as a fallback |
 | B7 | MEVR Setup's `--launch` on a stale Steam pid (T52) | small | **fixed by BETA2** |
 | B8 | our ASI loader never seen loading a sequel (T51, T52): every game here runs LEBinkProxy | small, blocking if broken | one Launch per sequel with our `bink2w64.dll` (`MEVRLoader.log`: `-game 2: started`), with the owner's OK to swap LEBinkProxy for a run |
@@ -289,6 +290,24 @@ At most two lanes at a time, one game run at a time (`tools/le2-halcyon-run/run-
 - **Hitbox A/B on ME3 and ME1 (research/23 section 10.8.5):** ME3 the drawn body, 0.84 of the standing hit rate stepped 0.6 m;
   ME1's stepped halves kept taking hits (36 of the standing 43 against rocket soldiers, 6 of 7 against snipers), so option D
   isn't built; nothing to build for bullets on either. `tools/le2-halcyon-run/hitbox-ab.ps1` on every game.
+
+# What lane BETA10 closed (2026-11-28, ME2 and ME3 on the fake headset)
+
+[research/76](../../../research/76-no-authored-shepard.md) section 14.
+
+- **B5's causes, measured:** on ME2 the cast is an additive (`PowerAdd` over `BioAnimNodeBlendByPower 'Power-*'`) that moves
+  Shepard's Camera bone 1.4 m back, and the combat camera hangs on that bone: the view flew behind his body. On ME3 the cast plays
+  in the custom slots (`Custom_Std_Upper`, `Custom_Std_Idle_Lower`) and carried the rifle 68 cm off the right hand and across the
+  view (the hands stayed on the controllers). On both, the base pose was never applied in a fight: the armour is built at run
+  time (never saved) and the gun is never put away, so the holstered idle it learns from never came.
+- **Built:** the cast cover (`game/PoseCovers`, `mevr pose covers cast`): the cast's nodes compose as if no power played, the tree
+  ticking it as the game wants (the release, the projectile: Throw's seen at 0.26-0.30 s and gone off at 0.39 s as before); and
+  the borrowed base (`game/BodyBase`, `mevr body base borrow`): a mesh with no base of its own takes a saved one of the same
+  skeleton until its own is learned.
+- **Numbers, over the cast's window** (`skeleton-audit.py --still --arms --cast`): ME2 Camera bone 57-141 cm to 0.34 cm, chest
+  11-25 cm to 0.00, right wrist 35-65 cm to 0.2; ME3 chest 13 cm to 0.00, pelvis 17 cm to 0.00, the gun 68 cm to 0.00.
+- **ME1, the same rule** (its `Power` node): Throw's gun 12.8 cm in the hand to 0.00, the release still 0.57-0.60 s after the cast.
+- **Left:** the headset's look (notes/headset-checklist.md); ME2's Pull hand contact with the pulled drone (ours, research/73).
 
 # Citations
 

@@ -73,7 +73,7 @@ Columns: what still animates, whether a first-person player sees it, how often, 
 | A8 | Draw and holster (`WeaponEquip`: `CB_Draw`, `CB_Holster`) | all | the spine and collars; the arms are IK'd; the gun sits in its holster socket until the `SwapDrawAnim` notify | yes, briefly: `drawRate` 6 and holster 15 (0.16 s) | each draw | research/38 D (notifies at 0.41, 0.67, 0.97 of 1.17 s) | base; keep the tree ticking at the rate so that the notifies fire | **the notifies end `IsSwitchingWeapons`**: never stop the node, only cover its pose | rule |
 | A9 | Fire additives (`CB_FireStart`/`Loop`/`End`) | all | the spine | [trace] | each shot | research/72 | base; the kick stays ours (`game/GunKick`) | none known | rule |
 | A10 | Reload | ME2, ME3 | the upper body, the fingers, **`Prop01` (the gun in the hand)**, `Prop02`, `LHIK`/`RHIK` | hands in view: yes [verify how much] | each reload (ME2 1.5 s; ME3 0.7-2.97 s) | research/thermal-clips.md (lines 60-89, risks 177-183) | base; `Prop01` held at the gun's grip frame; the gesture reload (T26, `[Reload] enabled`) is the player's own | ME3's `FadeOutReloadAnim`, `IKOff`/`IKOn` notifies: keep the tree ticking | rule |
-| A11 | Power casts (`Power`: `BC_Start`/`Loop`/`End`) | all | the spine and collars; the right arm's cast under IK | yes [verify] | each cast | research/55 sections 8-9 | base; the release notify (`BioPawn.ReleasePower`, 0.57-0.58 s) keeps firing from the ticking tree, or comes from the mod as it already does with the weapon away (`PowerWheel.cpp` 1132-1185) | **the release is the animation's notify** | rule |
+| A11 | Power casts (`Power`: `BC_Start`/`Loop`/`End`) | all | the spine and collars; the right arm's cast under IK | yes [verify] | each cast | research/55 sections 8-9 | base, and the cast cover since section 14 (ME2's moved the Camera bone 1.4 m, ME3's the gun 68 cm); the release notify (`BioPawn.ReleasePower`, 0.57-0.58 s) keeps firing from the ticking tree, or comes from the mod as it already does with the weapon away (`PowerWheel.cpp` 1132-1185) | **the release is the animation's notify** | rule |
 | A12 | Medi-gel (`UseFirstAid`) | all | as a cast; it draws the weapon | [verify] | rare | `Holsters.cpp` 76, 1355 | as A11 | as A11 | rule |
 | A13 | Grenade throw (`CB_Grenade1` in `CombatActionList`) | ME1 | the upper body, played after the player's physical throw has already thrown | [verify] | each grenade | research/20 (196-224; open item "how that looks") | base; the `CreateGrenade`/`ThrowGrenade` notifies still launch it | **the launch is the notifies** | rule |
 | A14 | Melee | all; ME3's heavy melee is opt-in | the spine and lunge (ME1 `Pistol_Whip`/`Rifle_Butt`; ME2 the weapon's `MeleePowerName`; ME3 action 58 with `SFXCameraMode_Melee` and a sync partner) | yes [verify] | each strike | research/20 "The trilogy's one path"; research/le3-melee-audit.md | base; the player's stroke is the melee. ME3's heavy melee camera mode and sync partner are a whole-body act: Q3 | `OnImpact` and the like: keep ticking; the lunge's root motion moves the pawn [verify] | rule; ME3 heavy: Q3 |
@@ -1084,3 +1084,164 @@ moment, the wrists 0.0 from their goals, Shepard's drawn head 0.13-0.17 m from t
 left, all seen before: the end's `look-at-body` and `authored-motion`, Jacob `in-a-line`); snapshot `2026-11-26_22-36-16-667-left.png`
 shows his arms on the controllers in the cutscene (the same frame was empty before). Not run: a moment whose pawn walks (Joker's
 walk; no save at the Normandy), ME3, the headset.
+
+## 14. The power cast off the drawn body (lane BETA10, 2026-11-28; beta blocker B5)
+
+research/86 section 10.2 (the VFX audit, 2026-11-24) saw the cast animations still play in first person: on ME2 the torso (Pull,
+Warp, Reave, Singularity) or the right arm (Throw) in front of the eyes 0.3-0.5 s into a cast; on ME3 the right arm off the rifle
+and across the lower view (0.2-0.8 s). The owner's rule (2026-11-20): the cast's **logic** stays the game's (when it fires, its
+projectile, the cooldown, the squad's reactions, every notify), its **motion** leaves the body the player sees.
+
+### 14.1 What plays the cast (offline: the player's AnimTree)
+
+Read with `tools/conversation-scan <cooked> <new file> --game LEn --class-dump <Class> [--only <package>]` (the skill
+`game-data-census`; the dumps are game data, kept in the lane's scratchpad, never committed):
+
+- **ME2.** The player's tree is `SFXGame.pcc`'s `BIOG_AnimTree_Humanoid.BIOG_General_Player_O`. A cast is an **additive**: six
+  `SFXGame.BioAnimNodeBlendAdditivePower` nodes named `PowerAdd` (one per posture), children `Primary` (the rest of the pose),
+  `AddPower` and `BasePose`. Each `AddPower` is a `SFXGame.BioAnimNodeBlendByPower` (one of them through an `AnimNodeBlendPerBone`
+  from `LowerBack`) named `Power-NoCover`, `Power-LowCover`, `Power-HighCover`, `Power-LowCoverLean`, `Power-HighCoverLean` and
+  `Power-LowCoverPopup`, children `Idle`, `Casting`, `Release`, `Using` (the enum `EBioAnimNodePower`). Its `Idle` is the same
+  sequence node as the additive's `BasePose` (`CB_IdlePose`), so with the weight on `Idle` the additive adds nothing. The power
+  (`SFXGame.BioActivePower`: `m_oAnimSet`, `m_bPlayAnimations`, `AnimationReadyForPowerRelease`, `OnAnimCastingBegin/End`,
+  `OnAnimReleaseBegin/End`) drives the node natively: `--script grep:BlendByPower` and `grep:m_bPlayAnimations` find nothing in
+  SFXGame's script. At the top of the tree: three `BioAnimNodeCameraShake` additives, then the `Custom_FullBody` slot over
+  `BioAnimNodeBlendByAction 'Actions'` (its `Biotic(OBSOLETE)` and `Tech(OBSOLETE)` children are unused).
+- **ME1.** `BIOG_Male_Player_C.pcc`'s `BIOG_AnimTree_Humanoid.BIOG_Player_O` has one `BioAnimNodeBlendByPower 'Power'`, the same
+  four children, as a full blend (its `Idle` is the rest of the tree, a `BioAnimNodeBlendState`).
+- **ME3.** The player's tree (`SFXCharacterClass_<Class>.pcc`'s `BIOG_AnimTree_Humanoid.BIOG_Combat_Player_O`) has no power node:
+  only BIO_COMMON's old trees do. ME3 casts a power as a custom action (`SFXGame.SFXPowerCustomActionBase`, a `BioCustomAction`
+  with a `PlayerCameraMode`, `bDisableLeftHandIK` and body stances), played in the tree's custom slots: `Engine.AnimNodeSlot`
+  `Custom_FullBody` (over `BioAnimNodeBlendByAction`), `Custom_Std_Upper`, `Custom_Crouching_Upper`, `Custom_Std_Idle_Lower`,
+  `Custom_Std_Cov_Upper`, `Custom_Mid_Cov_Upper`, `Custom_Std_Cov_Lean_Upper`, `Custom_Mid_Cov_Lean_Upper` and
+  `Custom_Mid_Cov_Popup_Upper`, children `Source` and `Channel  0..2`.
+
+### 14.2 Why ME2's torso came in front of the eyes: the cast moves the Camera bone
+
+In the game (`mevr animtree active` at the audit's frozen moments, 0.23 s into a Warp): `Power-NoCover` Idle 0.18, Casting 0.33
+(`BC_Start` at 0.23 s), Release 0.49 (`BC_End` at 0.11 s); `CameraShake1` 0.30 (`FX_ShotgunSpecial1`). The camera trace (14.4)
+shows what the eyes saw: **the additive moves Shepard's `Camera` bone 1.41 m back** (component X 0 to -141 in about 0.3 s of game
+time, then back with a 0.39 m overshoot), and ME2's combat camera hangs on that bone (`SFXCameraMode_Combat` HookName `Camera`).
+So the view flew 1.4 m back behind him; the body follower slid the body after it as far as its 0.75 m limit, then the anchor went
+third person (the view more than 75 units from his animated head) and handed the whole body back to the animation: his back and
+torso in front of the eyes, both drawn hands 1.2 m from the controllers at 0.42 s. Throw moved the bone 0.57 m. The mod never
+writes `Camera` or `God` (CLAUDE.md), but what the tree composes for them is the game's.
+
+Also: **the base pose was not applied at all.** ME2 builds Shepard's armour at run time (`Transient.SFXCompositeSkeletalMesh_N`:
+no saved file), the base is learned only standing still holstered, and the Adept's pistol was drawn the whole run. In every sequel
+fight the same holds. And in a test stretch `engine::SettingsFile()` is `Win64\ASI\settings.ini`, so its `body-base` folder starts
+empty: no run had ever had a saved base.
+
+### 14.3 What was built (lane BETA10)
+
+1. **The cast's own nodes, covered** (`game/PoseCovers`, a third owner `engine::bone_pose::CoverOwner::Cast`; `kCoverOwners` 3,
+   `kMaxCoverBlends` 12): while arm IK drives first person, the cast's nodes compose as if no power played, and every value is put
+   back after the compose, so the tree ticks the cast (its notifies, the release, the projectile) as the game wants.
+   - ME1 and ME2: each `SFXGame.BioAnimNodeBlendByPower` on the player's tree, `Casting`, `Release` and `Using` onto `Idle`
+     (`FindPowerNodes`, one rule by the children's names, the same `FindBlends` as the start steps').
+   - ME3: each `Engine.AnimNodeSlot`, every `Channel` onto `Source`, while a power's custom action runs (`BioPawn.CurrentCustomAction`
+     non-zero, `BioPawn.GetCurrentCustomAction`'s object an `SFXPowerCustomActionBase`, never a `BioticCharge`: the dash moves the
+     pawn through its action) and 0.6 s after it (its blend out). Between casts the slots are published with nothing to move.
+   - `mevr pose covers cast on|off|auto` (off: the broken run); the heartbeat's `pose covers: ... cast` counts the covered calls.
+2. **A base pose for every mesh** (`game/BodyBase`): a mesh with no base of its own borrows a saved base of the same game whose
+   bones fit (`ik::base_pose::Parse`'s 90% rule, files in name order, a mesh built at run time first trying
+   `<GAME>-built-at-run-time.pose`): the borrowed rotations over the mesh's own bone offsets (its first capture), until its own is
+   learned (learning goes on while borrowed). A mesh built at run time now keeps its learned frame as that file. Log `body base:
+   ... borrowing <file>`; `mevr body base borrow on|off` (off: the broken run). With the base on, the grip learns with the gun drawn
+   (`body base: the grip for weapon ... learned`) and the cast's additives can't reach the spine, the arms or the hand either way.
+
+### 14.4 The measure (repeatable)
+
+- `game/CameraProbe`: `mevr camera trace` records the shoulders, elbows and wrists too.
+- `python tools/skeleton-audit.py --still --arms --cast <trace.csv>`: the cast's window (from 1 s before the audit's first frozen
+  moment to 2 s after its last, the pauses found in the trace), each bone's extent against the drawn head (spine 0.5 cm, arms 1 cm),
+  each arm segment's turn, and the `Camera` bone against `God` (1 cm).
+- `tools/power-vfx-audit.ps1 -Game LE2 -Holder <you> -Powers Throw,Pull,Warp -Moments 0.2,0.4,0.55,0.75,1.1 -TraceS 110 -Tree`:
+  a trace per cast (ended before the replay lowers the arm), judged into `audit.md`; `-Tree` dumps `mevr animtree active` at every
+  frozen moment. `python tools/vfx-audit-sheet.py <folder> --numbers`: each moment's drawn hands from their grips, the chest in the
+  head's frame, the base's state (`numbers.txt`), and the contact sheets.
+
+### 14.5 ME2 on the fake headset
+
+Stretch `%LOCALAPPDATA%\MEVR\sessions\20261128-092950-918-LE2-beta10-me2` (Save 4 made an Adept by
+`tools/qa-combos/specs/le2-adept-biotics-audit.json`, a drone 10 m ahead; restored with 0 differences). Before = the build without the
+cover (today's main), after = the cover, then the cover and a borrowed base (the HVYb file copied into the stretch's `body-base`, as a
+player who learned it on the Normandy has; then `body base: ... borrowing LE2-BIOG_HMM_ARM_HVY_R.HVYb...: 109 bones' rotations`).
+Over the cast's window:
+
+| cast | run | Camera bone | chest vs head | right wrist vs head | right upper arm | hands from grips at 0.42 s |
+|---|---|---|---|---|---|---|
+| Warp | before (`vfx-audit-093214`) | 141 cm | 25.0 cm | 65.1 cm | 54.7 deg | 1.25 / 1.19 m |
+| Warp | cover, no base (`094331`) | 2.3 cm | 0.39 cm | 1.3 cm | 0.9 deg | 0.06 / 0.07 m |
+| Warp | cover + base (`100049`) | 0.34 cm | 0.00 cm | 0.19 cm | 0.1 deg | 0.06 / 0.07 m |
+| Throw | before | 57.0 cm | 10.7 cm | 35.4 cm | 55.2 deg | 0.15 / 0.17 m |
+| Throw | cover, no base | 0.34 cm | 0.39 cm | 0.40 cm | 0.4 deg | 0.06 / 0.07 m |
+| Throw | cover + base | 0.34 cm | 0.00 cm | 0.20 cm | 0.1 deg | 0.06 / 0.07 m |
+| Pull | before | 139 cm | 25.0 cm | 63.8 cm | 54.7 deg | 1.23 / 1.18 m |
+| Pull | cover, no base (3 runs) | 0.34-2.3 cm | 0.39 cm (one run 5.9) | 1.2-1.3 cm (one run 22.0, below) | 0.8-1.5 deg | 0.06 / 0.07 m |
+| Pull | cover + base | 0.34 cm | 0.01 cm | (22.6 cm, below) | (27 deg) | 0.06 / 0.07 m |
+
+- **The logic is the game's:** Throw's projectile seen 0.30 s after the cast before and 0.26 s after (the bolt's log, research/86
+  10.7), moved 0.49 m to the left palm both times (ME2's projectile already leaves from the tracked palm since 10.7); every target
+  reacted (`power arc: ... cast straight: its target ... shields 180 -> 0 1.2 s later`); the cover: `cast ... 101 covered, 0 kept
+  the call's, 0 rejected` (the tree never ticked inside a compose). The cooldown and the squad's reactions weren't measured (the
+  cover only changes weights inside the compose; the power's own state is untouched).
+- **Pull's 22.6 cm is not authored:** 1.6-3.0 s after the cast the pulled drone flies past the player and hand contact holds the
+  hands off it (`hand contact: ... right hand 2 touch(es) (deepest 14.8 cm, held off up to 18.5 cm ...; 2 by the gun)`, research/73);
+  the spine stays to 0.01 cm. It showed in two of four Pulls.
+- The residual 2.3 cm of the Camera bone and 1.3 cm of the wrists without a base come from what else the tree composes (the
+  `CameraShake1` additive at 0.30, the combat idle's offsets); with the base both are gone.
+- Contact sheets (game imagery, in the run folders): before, 0.42 s: Shepard's back in front of the eyes; after: the raised left
+  hand with the biotics glow and the pistol in the right hand at every moment.
+
+### 14.6 ME3 on the fake headset
+
+Stretch `%LOCALAPPDATA%\MEVR\sessions\20261128-100827-274-LE3-beta10-me3` (the Firebase Dagger quicksave made an Adept by
+`specs/le3-adept-biotics-audit.json`; casts at the floor 7 m ahead: `mevr powerwheel anyplace on`, `-Pitch -12`; the CTHk base
+copied into the stretch's `body-base`). Before = `mevr pose covers cast off` and `mevr body base borrow off` (today's main: ME3's
+armour is built at run time too, so no base in a fight).
+
+- **The route in the game** (`mevr animtree active` at 0.42 s): `AnimNodeSlot 'Custom_Std_Upper'` (under `AnimNode_MultiBlendPerBone
+  'Blend_Std_Upper'`, mask 0) and `AnimNodeSlot 'Custom_Std_Idle_Lower'`: `Channel  1` = 1.00 playing `BC_End`, `Source` 0.00;
+  `Custom_FullBody` idle. The cover's log: `the power cast's poses: SFXPowerCustomAction_Throw runs: the custom slots compose
+  without it` (Pull, Warp the same), `cast on (auto; 9 found) ... 78 covered, 0 kept the call's, 0 rejected`.
+- **What the eyes showed before** (contact sheets): both hands stayed on the controllers (`fromGripM` 0.06 / 0.07 at every moment:
+  arm IK has held the wrists since research/86's audit), but **the rifle left the right hand**: upright in the middle of the view
+  at 0.23 s, swept horizontally across it at 0.55 s, low at 0.78 s, back in the hand at 1.1 s (the gun's bone `Prop01` is the
+  base's Grip group, the animation's while no grip is learned). After: the rifle in the right hand at every moment.
+- **ME3's camera doesn't hang on the Camera bone** (0.00 cm in every run).
+
+| cast | run | pelvis vs head | chest vs head | right shoulder | right elbow | wrists | right upper arm |
+|---|---|---|---|---|---|---|---|
+| Throw | before (`vfx-audit-101015`) | 16.6 cm | 12.8 cm | 15.5 cm | 14.2 cm | 17.4 cm | 13.5 deg |
+| Pull | before | 16.6 cm | 12.9 cm | 16.0 cm | 14.3 cm | 17.5 cm | 13.5 deg |
+| Warp | before | 16.7 cm | 13.0 cm | 16.0 cm | 14.5 cm | 17.6 cm | 12.7 deg |
+| Throw, Warp | cover alone (`102214`) | 0.6-0.7 cm | 0.72 cm | 1.2-1.3 cm | 1.2 cm | 0.9 cm | 2.0-2.1 deg |
+| Throw, Pull, Warp | cover + base (`101612`) | 0.00 cm | 0.00 cm | 0.00 cm | 0.06 cm | 0.08-0.09 cm | 0.1 deg |
+
+- **The gun in the hand** (`Prop01` against the right wrist, traced since this lane; Throw, `vfx-audit-102638` before and `102846`
+  after): **68.2 cm** before, **0.00 cm** after.
+- The cover alone leaves about 1 cm at the cast's first instant (the action seen a tick after its slot starts to blend in).
+- **The logic is the game's:** Throw's projectile seen 0.26 s after the cast and gone off at 0.39 s, before and after
+  (`SFXProjectile_PowerCustomAction_SuperSeeking`; ME3's projectile has always left from the tracked hand, research/86 10.2).
+
+### 14.7 ME1 (the same rule, its compiled code changed)
+
+ME1's player tree has the same node (`Power`), so the cover applies there too; its base pose was already applied (saved meshes),
+which is why research/86's audit saw nothing near the face. Session `%LOCALAPPDATA%\MEVR\sessions\2026-11-28_11-27-54-beta10-me1`
+(`tools/fake-headset-session.ps1` with build-mono, the `le1-biotics-audit` combination at UNC20, spawned mercenaries; one freeze at
+2.0 s so the release isn't paused; a 16 s trace per cast that also holds the lock's turn to the target, so its numbers are looser
+than the sequels'; saves 25 unchanged and 3 restored). `mevr pose covers cast off` then `auto`:
+
+| cast | run | chest vs head | right wrist vs head | the gun in the hand | right upper arm | the release (`BioPawn.ReleasePower`) |
+|---|---|---|---|---|---|---|
+| Throw | cover off | 2.42 cm | 52.0 cm | 12.8 cm | 66.0 deg | 0.57 s after the cast |
+| Throw | cover on | 0.09 cm | 9.3 cm | 0.00 cm | 6.8 deg | 0.60 s |
+| Lift | cover off | 0.12 cm | 14.1 cm | 0.00 cm | 9.7 deg | 0.74 s |
+| Lift | cover on | 0.02 cm | 6.1 cm | 0.00 cm | 2.8 deg | 0.74 s |
+
+- With the base already applied, ME1's Throw still moved the gun in the hand 12.8 cm and the right arm (its `Power` node is a full
+  blend: whatever `Casting` and `Release` do to the gun's bone reaches the drawn pose; why the wrist followed it is [verify]).
+- **The release still comes from the animation's notify at the same moment** (0.57/0.60 s, 0.74/0.74 s): the cover changes only what
+  the compose takes. The remaining wrist and Camera-bone numbers (6-9 cm, 8 cm in both runs) come from the audit's turn to the
+  target inside the trace, not the cast.

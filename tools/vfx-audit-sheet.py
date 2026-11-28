@@ -7,8 +7,13 @@ in the run's folder (never commit them).
 
 --crop takes fractions of the eye image (0..1), the same for both eyes (default: the whole eye).
 Writes <audit folder>/sheet-<power>.png and prints their paths.
+
+--numbers (research/76 section 14, the cast's motion on the drawn body): per power and moment, from each snapshot's JSON, how far
+each drawn hand is from its controller's grip (`mod.armIk.hands.*.fromGripM`), the drawn chest in the drawn head's frame
+(`chestInHead`, units), whether the base pose was applied (`mod.bodyBase`) and arm IK's status; also to <folder>/numbers.txt.
 """
 import argparse
+import json
 import pathlib
 import re
 import sys
@@ -30,17 +35,55 @@ def rows_of(audit_md: pathlib.Path):
     return out
 
 
+def numbers(rows, want):
+    """One line per frozen moment from the snapshot's JSON (the left eye's PNG without -left.png)."""
+    lines = []
+    for power, moments in rows.items():
+        key = re.sub(r"[^a-z0-9]", "", power.lower())
+        if want and want not in key:
+            continue
+        lines.append(f"== {power}: moment, left/right hand from its grip (m), chest in the head (units), base pose, arm IK")
+        for at, left, _ in moments:
+            path = pathlib.Path(re.sub(r"-left\.png$", ".json", left))
+            try:
+                snap = json.loads(path.read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError):
+                lines.append(f"   {at} s: no snapshot JSON ({path.name})")
+                continue
+            mod = snap.get("mod") or {}
+            arm = mod.get("armIk") or {}
+            hands = arm.get("hands") or {}
+            base = mod.get("bodyBase") or {}
+
+            def grip(side):
+                h = hands.get(side) or {}
+                v = h.get("fromGripM")
+                return "-" if v is None else f"{v:.2f}"
+
+            chest = hands.get("chestInHead")
+            chest_text = "-" if not chest else "(" + ", ".join(f"{c:.1f}" for c in chest) + ")"
+            applied = "applied" if base.get("applied") else "NOT applied"
+            lines.append(f"   {at} s: hands {grip('left')} / {grip('right')}, chest {chest_text}, base {applied} ({base.get('why', '?')}), "
+                         f"arm IK: {str(arm.get('status', '?'))[:70]}")
+    return lines
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("folder")
     ap.add_argument("--width", type=int, default=560, help="each eye's width in the sheet")
     ap.add_argument("--crop", default="", help="x0,y0,x1,y1 as fractions of the eye image")
     ap.add_argument("--power", default="", help="only this power (letters compared)")
+    ap.add_argument("--numbers", action="store_true", help="the drawn body's numbers per moment from the snapshots' JSON")
     a = ap.parse_args()
     folder = pathlib.Path(a.folder)
     crop = [float(v) for v in a.crop.split(",")] if a.crop else [0.0, 0.0, 1.0, 1.0]
     rows = rows_of(folder / "audit.md")
     want = re.sub(r"[^a-z0-9]", "", a.power.lower())
+    if a.numbers:
+        lines = numbers(rows, want)
+        (folder / "numbers.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print("\n".join(lines))
     for power, moments in rows.items():
         key = re.sub(r"[^a-z0-9]", "", power.lower())
         if want and want not in key:

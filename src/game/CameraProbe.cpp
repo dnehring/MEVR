@@ -46,8 +46,11 @@ int ModeCollision(ue3::Object* mode) {
     return on ? (*on ? 1 : 0) : -1;
 }
 #endif
+// The arms and the gun's bone last (research/76 section 14, lane BETA10: the cast's motion on the arms and the gun in the hand,
+// `skeleton-audit.py --still --arms`).
 constexpr char const* kTraceBones[] = {"Camera", "God", "Root", "Pelvis", "LowerBack", "Chest2", "Neck", "Head", "LeftCollar",
-    "RightCollar", "LeftHip", "RightHip", "LeftAnkle", "RightAnkle"};
+    "RightCollar", "LeftHip", "RightHip", "LeftAnkle", "RightAnkle", "LeftShoulder", "RightShoulder", "LeftElbow", "RightElbow",
+    "LeftWrist", "RightWrist", "Prop01"};
 constexpr int kTraceBoneCount = static_cast<int>(sizeof(kTraceBones) / sizeof(kTraceBones[0]));
 constexpr int kTraceWorldBones[] = {3, 12, 13};  // Pelvis, LeftAnkle, RightAnkle: also written in the world
 struct Trace {
