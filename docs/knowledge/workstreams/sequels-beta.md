@@ -80,7 +80,7 @@ system button (a Quest 3 over Link is the audience); players are never asked to 
 - **Q1** the sequels' picture defaults: the Quest profile puts 39% of a dark ME2 frame under the LCD's black floor; the
   PS VR2 neutral or brighter; ME2's `DisplayGamma`.
 - **Q7** ME3's roll/evade input (refused on foot today) and the heavy "chamber and strike".
-- **Answered 2026-11-27** (the owner: "Let's move forward with your recommendations"; docs/trilogy-plan.md "Open owner questions"): ME3's double A on by default as on ME2 once the climb-up, the step and the cue are on ME3 and a run has crossed its 18 places (B2); the hitbox: nothing built for bullets once the A/B confirms the drawn body, ME1's aim at the drawn chest only if its A/B shows it at the pawn (T31); hacking by the sticks and A for the beta, the fingertip as left-stick input after it (B6); the heavy weapon by the game's weapon wheel (LS36).
+- **Answered 2026-11-27** (the owner: "Let's move forward with your recommendations"; docs/trilogy-plan.md "Open owner questions"): ME3's double A on by default as on ME2 once the climb-up, the step and the cue are on ME3 and a run has crossed its 18 places (B2); the hitbox: nothing built for bullets once the A/B confirms the drawn body, ME1's aim at the drawn chest only if its A/B shows it at the pawn (T31); hacking by the sticks and A for the beta, the fingertip as left-stick input after it (B6); the heavy weapon by the game's weapon wheel (LS36). After lane BETA7: ME3's double A with the gun held, as ME2's, and the controller guide's double A line with the flip (B2).
 - **2026-11-18 night:** share the seven values ME2 kept (`steadyIdle`, the pistol sight, the reticle, the voice device and
   model, the wrist list, the cockpit script).
 - **Q19** backing up with the weapon away; the sequels' eye distance after the AU9 A/B; **Q17 (b)** `windowEyes`.
@@ -204,8 +204,8 @@ At most two lanes at a time, one game run at a time (`tools/le2-halcyon-run/run-
 - **B3's crossing run, prepared:** `tools/le2-halcyon-run/me3-crossings.ps1` reads the 18 places from the player's own game
   (`--nav-graph`; 18 on the installed game, as the census) and crosses each by a replayed double A, the 7 ladders by grip with
   `-Ladders`; offline tests in `test-session.ps1`. The order of checks for the game-run lane: research/81 section 9.8.5.
-- **Open for the owner:** ME3's staged guard refuses the double A while a grip holds the gun (ME2's vaults with it held), and the
-  controller guide doesn't name the double A on any game (research/81 section 9.8.6).
+- **Answered 2026-11-27** (research/81 section 9.8.6): ME3's double A works with the gun held, as ME2's (the grips let through,
+  ME3 builds only); the controller guide names the double A on the sequels in the flip's landing.
 
 # Citations
 

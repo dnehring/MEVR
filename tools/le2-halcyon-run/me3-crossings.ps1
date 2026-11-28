@@ -13,6 +13,8 @@
 #      traversal status` every 0.25 s and judges: the game's custom action 31/32 (vault) or 33 (climb up) began and Shepard ended
 #      on the far side (Test-Me3Crossed); a failed try is tried again at the place's next spec (-Tries);
 #   5. with -Ladders, the required ladders of the same scan by grip (ladder.ps1 -Ladder <n> -Grip hand), after streaming them in.
+# -GunHeld replays the double A with the right grip held throughout (`stand+grip:2,a+grip:0.15,...`): the gun held in the hand, which
+# lets the double A through on ME3 as on ME2 (the owner, 2026-11-27; research/81 section 9.8.6).
 # The double A is off by default on ME3 until this run passes (research/81 section 9.5 "The default's flip"): the script turns it
 # on for the session (`mevr traversal requests on`, `mevr traversal gestures on`) and off again at the end. No save is written by
 # the script (the missions' own autosaves land in the career's folder, which the stretch's restore puts back). Results in the
@@ -20,7 +22,8 @@
 # log lines), status-<n>.jsonl, console.txt, steer.txt, the snapshots' tags (-Snapshots).
 #
 #   tools\le2-halcyon-run\me3-crossings.ps1 -Holder <you> [-Levels ProEar,ProMar,KroGar] [-Only <place index>] [-BackM 0.6]
-#       [-Tries 2] [-Scanner <conversation-scan.exe>] [-Snapshots] [-Ladders] [-NoOpen] [-WaitS 180] [-PlanOnly [-Out <folder>]]
+#       [-Tries 2] [-Scanner <conversation-scan.exe>] [-Snapshots] [-Ladders] [-GunHeld] [-NoOpen] [-WaitS 180]
+#       [-PlanOnly [-Out <folder>]]
 #
 # -PlanOnly writes places.json and stops (no game needed). What it can't know before it runs: whether a mission's opening reaches
 # gameplay by itself (the prologue opens on cinematics: -WaitS), how long a load and its streaming take, whether the player's place
@@ -35,6 +38,7 @@ param(
     [string]$Scanner = '',
     [switch]$Snapshots,
     [switch]$Ladders,
+    [switch]$GunHeld,
     [switch]$NoOpen,
     [int]$WaitS = 180,
     [switch]$PlanOnly,
@@ -201,7 +205,7 @@ try {
                 $from = (LogCount).Count
                 $statusFile = Join-Path $out ("status-{0}.jsonl" -f $try)
                 $seen = @()
-                Steer-Play 'stand:2,a:0.15,stand:0.1,a:0.15,stand:6'
+                Steer-Play $(if ($GunHeld) { 'stand+grip:2,a+grip:0.15,stand+grip:0.1,a+grip:0.15,stand+grip:6' } else { 'stand:2,a:0.15,stand:0.1,a:0.15,stand:6' })
                 $start = Get-Date
                 while (((Get-Date) - $start).TotalSeconds -lt 10) {
                     $s = Status

@@ -1051,7 +1051,7 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
       A. Does the "Vault" / "Climb up" label stand on the cover's top only where it acts? From a step or two away, does Shepard
       walk to it by himself first, and does your own stick take over at once? Is the vault's and the climb's view comfortable
       (`[Traversal] view`, `mask` as on ME2)? Next to a ladder the double A does nothing (the grip climbs it). With the gun held
-      in the right grip the double A does nothing on ME3 today (ME2's vaults): which do you want (research/81 section 9.8.6)?
+      in the right grip, or both hands on it, does the double A vault and climb as on ME2 (the owner's answer of 2026-11-27)?
 
 ### One traversal system: ME3's ladders, ME1's mount and fall (lane TRV3, 2026-11-26; research/81 section 8, T57)
 - [ ] ME3 ladders (`[Traversal] climb = dip`, the default): walk up to a ladder (Firebase Dagger by `me3-combat.ps1`, or Mars'

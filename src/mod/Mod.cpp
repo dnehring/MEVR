@@ -1323,13 +1323,36 @@ bool AllowMeleeDiagnostic(int hand) {
     return ActionSceneAllowed() && ActionForeground() && ActionHandFree(hand) &&
         ActionControlsReleased(state.left) && ActionControlsReleased(state.right) && !mevr::game::traversal::Moving();
 }
+#if defined(MEVR_GAME_LE3)
+// ActionHandFree for ME3's double A (traversal), with the gun's grips free: the support grip (the gun in both hands) takes no hand.
+bool TraversalHandFree(int hand) {
+    using namespace mevr;
+    if (!game::support_grip::Held()) return ActionHandFree(hand);
+    if (hand < 0 || hand > 1 || game::squad_place::Holding() || game::power_wheel::OwnsLeftHand()) return false;
+    if (hand == 0) return !game::throwables::ClaimedLeft() && !game::vent::ClaimedLeft() && !game::voice::ClaimedLeft() &&
+        !game::reload::ClaimedLeft();
+    return !game::throwables::RightHandBusy() && !game::throwables::ClaimedRight() &&
+        !game::holsters::RightHandInSlot() && game::holsters::SecondsSinceDraw() >= 0.3;
+}
+#endif
 bool AllowTraversalGesture() {
     auto const state = mevr::vr::controllers::Latest();
     // A is the explicit double-tap; it is the only competing button admitted here.
     auto right = state.right;
     right.primary = false;
+#if defined(MEVR_GAME_LE3)
+    // The owner (2026-11-27, research/81 section 9.8.6 (a)): ME3's double A vaults and climbs with the gun held, as ME2's (whose
+    // double A asks no hand): the grips that hold it (the right grip's `[Holsters] gripHolds`, the left's support grip) don't count
+    // against it. Triggers, the other buttons and the hands' claims (a grenade, the vent, the radio, a reload) still do.
+    auto left = state.left;
+    left.squeeze = 0;
+    right.squeeze = 0;
+    return ActionSceneAllowed() && state.active && TraversalHandFree(0) && TraversalHandFree(1) &&
+        ActionControlsReleased(left) && ActionControlsReleased(right) && !mevr::game::melee::Busy();
+#else
     return ActionSceneAllowed() && state.active && ActionHandFree(0) && ActionHandFree(1) &&
         ActionControlsReleased(state.left) && ActionControlsReleased(right) && !mevr::game::melee::Busy();
+#endif
 }
 bool AllowTraversalDiagnostic() {
     auto const state = mevr::vr::controllers::Latest();

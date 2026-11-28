@@ -817,9 +817,11 @@ goes through) and line 1662 (the same after a shutdown, for the next startup). T
 the session's. ME2's double A has no other switch, so ME3's is then ME2's. The startup line says which
 (`traversal LE3: the double A at cover ready ...; the double A itself on|off by default`). With the flip, also in the same
 landing: CHANGELOG (player-facing: "ME3: double-tap A at a low wall or ledge to vault or climb, as on ME2"), T33's state, the
-ledger's "Traversal, vault" ME3 cell, notes/headset-checklist.md's line. The menus are true either way: neither our menu nor the
-controller guide mentions the double A on any game (ME2's included; the guide's A line is "Use, hold: sprint"); adding a line
-for the sequels is a host change (`core/vr/MenuSettings` GuideTexts) and an owner question (section 9.8.6).
+ledger's "Traversal, vault" ME3 cell, notes/headset-checklist.md's line, and **the controller guide's line for the double A on
+the sequels** (the owner's yes, 2026-11-27, section 9.8.6): today neither our menu nor the controller guide mentions it on any game
+(ME2's included; the guide's A line is "Use, hold: sprint"), so the flip's landing adds one, on ME2 and ME3, e.g. "Double-tap A
+at a low wall or ledge: vault or climb up" (`core/vr/MenuSettings` GuideTexts: a host change, so host and mod deploy together;
+the look offline with `mevr-menu-preview`).
 
 
 ### 9.6 The recommendation (the owner's question)
@@ -991,9 +993,11 @@ calls a bridge; whether the place's enemies (Mars' and Menae's) are awake (god m
   the step's stick reaching ME3's walk (`ComputeMovementStickAngle` reads what we write); `CanDoCustomAction(31)`'s side effect
   (it anchors the pawn on FindCover's slot marker when its anchor isn't valid, as the game's own A at cover does) harmless to the
   squad's pathing; the cost of the finder at 10 Hz (`tools/perf-probe.ps1` near cover).
-- ME2 parity gap, the owner's: ME3's staged guard wants every control released but A (`AllowTraversalGesture`), so with the gun held
-  by the right grip (`[Holsters] gripHolds`) or the support grip ME3's double A does nothing, where ME2's vaults (rule 8). Options:
-  (a, recommended) let the grips through for the double A as ME2 does (one rule in `Mod.cpp`'s ME3 gesture gate); (b) keep it:
-  vault only with the gun away.
-- The controller guide's A line could name the double A on the sequels ("double-tap at a low wall or ledge: vault or climb"): a
-  text in the host (`GuideTexts`), true on ME2 today and on ME3 after the flip. Recommended with the flip.
+- ME2 parity gap: ME3's staged guard wanted every control released but A (`AllowTraversalGesture`), so with the gun held by the
+  right grip (`[Holsters] gripHolds`) or the support grip ME3's double A did nothing, where ME2's vaults (rule 8). **Answered
+  2026-11-27, (a):** the grips are let through for the double A as ME2's (`src/mod/Mod.cpp` `AllowTraversalGesture`, ME3 builds
+  only: both hands' `squeeze` not counted, and `TraversalHandFree`, ActionHandFree without the support grip's claim; triggers, the
+  other buttons and the hands' claims, a grenade, the vent, the radio, a reload, still count). `me3-crossings.ps1 -GunHeld`
+  crosses with the right grip held throughout.
+- The controller guide's A line names the double A on the sequels ("Double-tap A at a low wall or ledge: vault or climb up"):
+  **answered 2026-11-27, yes, with the flip** (the flip's landing above).
