@@ -6,7 +6,8 @@
 #   powershell -NoProfile -File tools\build.ps1 -Tree build-mono         # the players' build (monolithic)
 #   powershell -NoProfile -File tools\build.ps1 -Target MEVR-LE2-mod -Tree build-trilogy
 #   powershell -NoProfile -File tools\build.ps1 -Check                   # only what the changes since main need
-#   powershell -NoProfile -File tools\build.ps1 -Tree build-trilogy -Test [-TestRegex mevr-tests]
+#   powershell -NoProfile -File tools\build.ps1 -Tree build-trilogy -Test [-TestRegex mevr-tests]   # every target, then ctest
+#   (-Test with -Target or -Check builds those and the test programs only, then runs ctest)
 #
 # What it does for you:
 #   - a fresh worktree is set up first (tools/worktree-init.ps1) and a tree without a CMakeCache.txt is configured with its
@@ -96,8 +97,12 @@ if ($Check) {
     Write-Output "changed since main: $($changed.Count) files -> $(if ($Target) { $Target -join ', ' } else { 'nothing to build' })"
     if (-not $Target -and -not $Test) { Result 'ok' 0 '(none: no source change)' }
 }
+# A whole tree (no -Target, no -Check) with -Test is every target and then the tests: ALL_BUILD and mevr-test-programs (until
+# 2026-11-28 it built only the test programs, so "the whole tree with -Test before landing" never built the games' ASIs).
+$whole = -not $Check -and -not $Target
 if ($Test) { $Target = @($Target) + 'mevr-test-programs' | Sort-Object -Unique }
-$targetText = if ($Target) { $Target -join ',' } else { 'ALL' }
+if ($whole -and $Test) { $Target = @('ALL_BUILD') + @($Target) }
+$targetText = if ($whole) { if ($Test) { 'ALL+tests' } else { 'ALL' } } else { $Target -join ',' }
 
 # ---- One build per tree at a time -------------------------------------------------------------------------------------
 $sha = [BitConverter]::ToString([Security.Cryptography.SHA1]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($treeDir.ToLowerInvariant()))).Replace('-', '').Substring(0, 16)
