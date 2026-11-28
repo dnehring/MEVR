@@ -44,7 +44,8 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
 - **ME3's first hours (B3):** 9 of the 18 crossings and 3 of the 7 ladders by script. Left: Mars' gondola with the cable car
   docked, Menae past the 500 gate, the other ladders, a prologue played through as a new career.
 - **Lane BETA12 (2026-11-28):** T41 ME3's wrist status and gun panel built and seen on the combat fixture (the squad's portraits
-  and the headset left); T25 the draw-follow on both sequels and ME3's Holster button wired (greyed for the owner); T39's figure
+  and the headset left); T25 the draw-follow on both sequels and ME3's Holster button wired (the button since removed on every
+  game, the owner's answer of 2026-11-28); T39's figure
   and locker not ported (why, and a cheaper route: research/57 section 11).
 - **B4, performance (lane BETA11, 2026-11-28, [research/94](../../../research/94-sequel-performance-pass.md)):** measured at ME2's
   Lazarus (three fixtures), Freedom's Progress and the Normandy, ME3's CIC, Firebase Dagger and Earth's prologue. The render
@@ -102,8 +103,8 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
   knockback measured; the cover entry not reached by script); the heavy "chamber and strike" is opt-in (Q7).
 - T25: the quick grabs' draw-follow is ME1-only; ME3's Holster button is greyed though `le3PutAway` is its default. **Lane
   BETA12:** the draw-follow on both sequels (`game/Holsters`, each game's draw asked again; research/19 section 14 "The sequels");
-  ME3's Holster button wired to the shared put-away; **not on ME3's bar since the owner's answer of 2026-11-28** (a let-go at
-  the holster is the way: "it wouldn't need its own button").
+  ME3's Holster button wired to the shared put-away; **no Holster button on any game since the owner's answers of 2026-11-28**
+  (a let-go at the holster is the way: "it wouldn't need its own button", "Holster should come off all 3").
 - T48: ~~no mute or `SkipNode` on either sequel~~ **the skip on both since lane BETA13** (experimental, off): ME2 checked by
   script (the plot equal to the stick's, saves compared); no mute before it (Wwise); ME3's spoken pick is the headset's.
 - Refactors: T16 (ME3's own `Le3SceneCapture`), T57/Forks 4 (ME2's vault onto `climb::Adapter`), T05 (runner and save
@@ -123,7 +124,7 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
 - T15 Veetor's interrupt (the pre-Veetor save exists since lane BETA9: research/le2-tutorial-gates.md "Lane BETA9"); T42 ME2's landing, the orbit scanner by ray and ME3's scan, orbit and probe
   (`galaxy.ps1`); T47 voice orders (`voice.request wav` per game); ~~T48 ME2's srText cards~~ (seen by lane BETA13); T44 ME3's biotics cast at a hostile
   (`biotics.ps1 -Game LE3` with `power-arc-cover.ps1`'s spawn); T13 the tilted recenter (a replay that feeds a tilted base);
-  T37 ME3's menu pause, ME2's Holster button; T39 the sequels' own GUI tags (Normandy fixtures); T58, T59, T21 (fingers, hand
+  T37 ME3's menu pause; T39 the sequels' own GUI tags (Normandy fixtures); T58, T59, T21 (fingers, hand
   contact, the gun in either hand). T51/T52 our loader and Setup's repair and uninstall on a real sequel need the owner's OK.
 - T01: R33 (hotkeys only with the game in front) and R34 (no off-thread ProcessEvent on ME3): a grep of the owner's logs.
 

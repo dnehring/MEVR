@@ -231,7 +231,7 @@ system, and its row in docs/trilogy-parity-ledger.md before porting it.
 | File | What it holds |
 |---|---|
 | [renderer.md](docs/systems/renderer.md) | Halcyon's renderers on the three games: LE1's keys, recenter and ini save, the one supported configuration, Halcyon's own menu, LE3's and LE2's host renderers, ME2's HDR swap chain, our quads and the HUD panel on ME2, our own renderer's dev hotkeys |
-| [main-menu.md](docs/systems/main-menu.md) | Our RmlUi menu: opening and the pause, the top bar into the game's menus (Game menu, Holster, Leave), the pointer, its sections, the offline preview |
+| [main-menu.md](docs/systems/main-menu.md) | Our RmlUi menu: opening and the pause, the top bar into the game's menus (Game menu, Leave), the pointer, its sections, the offline preview |
 | [stereo-and-image.md](docs/systems/stereo-and-image.md) | Life-size (metric) stereo, colour per headset and the HDR tonemap, FSR upscale, the per-eye depth layer |
 | [performance.md](docs/systems/performance.md) | Performance modes, frame timing (perf-probe), measuring without a person, the render levers (sharePass 5, Umbra, kept shader states, the second eye's screen-space matrices) |
 | [hands-and-body.md](docs/systems/hands-and-body.md) | VRIK: arm IK through root motion and in the drawn frame, the forearm's twist, guided calibration, the body under the player, the body at the player's size (floor lock), hand contact, the gun in either hand, fingers, camera shakes and collision, body bounds |

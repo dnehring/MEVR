@@ -56,7 +56,7 @@ the VR menu.
 | Y | Medi-gel |
 | Both stick clicks, held | Open or close the VR menu (or `\` on the keyboard) |
 | Both stick clicks, tapped | Save what each eye sees, for a bug report (`%LOCALAPPDATA%\MEVR\snapshots`) |
-| VR menu's top bar | **Game menu** opens the game's pause menu, **Holster** puts the weapon away (no controller menu button is needed) |
+| VR menu's top bar | **Game menu** opens the game's pause menu (no controller menu button is needed); on Mass Effect 2 and 3, **Leave** where the level has a way out |
 
 The gamepad's d-pad (squad orders) has no controller button.
 
@@ -92,7 +92,7 @@ foot: the game's own buttons don't pull your gun out for you (medi-gel and power
 
 - **VR menu:** both stick clicks held (or `\`). Point with either controller and pull the trigger, or move with the
   left stick and press A. The right stick scrolls; B goes back, then closes. Its top bar has **Game menu** (the game's
-  pause menu) and **Holster**.
+  pause menu); to put a gun away, let go of it at its holster.
 - **The game's screens** (shop, loot, equipment, journal, codex, map, pause menu) stand as a panel in the room. Point a
   controller at one (or touch it with a fingertip): its ray is the mouse, the trigger clicks, the right stick scrolls. The gamepad controls work
   there too. The screen's button hints switch to mouse and keyboard once you point; a press of A switches them back.

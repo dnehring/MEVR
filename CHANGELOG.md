@@ -7,6 +7,8 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **The menu's Holster button is gone, on all three games.** Let go of the gun at its holster to put it away (the grip holds
+  it while squeezed); the menu's top bar keeps Game menu and, on Mass Effect 2 and 3, Leave.
 - **Mass Effect 2 and 3: the squad record, the mission's weapon loadout and the armour locker stand in the room with Shepard
   behind them, as Mass Effect 1's equipment and squad screens do.** They opened on a flat screen floating in a black void; now
   the screen stands on your wrist or in the room like the game's other screens, the game's own picture of Shepard (or his armour)

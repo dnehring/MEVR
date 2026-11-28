@@ -689,8 +689,8 @@ These unblock the most: almost every other entry gets smaller once they land.
   the pistol drawn at the hip and put away again, the release grace; research/le3-combat-fixtures.md "A combat fixture by
   console"; an old file's 0 moves once, marker `le3PutAwayMoved`), and only holsters draw is ME2's rule with "away" = weapons carried, none
   equipped. ME2's release grace seen since (back after 0.20 s, holstered after 0.93 s). **Left, ME2:** the SMG's slot with a
-  class that carries one. **ME3:** done (above); left: a power cast, cover and a reload with the gun away and after, and the
-  menu's Holster button (greyed on ME3 until the owner has seen the put-away).
+  class that carries one. **ME3:** done (above); left: a power cast, cover and a reload with the gun away and after (the
+  menu's Holster button is gone on every game since 2026-11-28: the owner's let-go rule).
   **The review of 57ae5b4e** (lane FX2, 2026-11-17, research/le2-vrik.md "The sequels' controls after the review of
   57ae5b4e"): ME1's power wheel hold on both sequels (an R3 tap quick-cast power 2 on ME2); a grab where the game allows no
   combat refused (`IsCombatEnabled`); ME2's refused holster felt as a refusal; `ZoomedAimError`'s flag put back in a
@@ -1140,10 +1140,10 @@ These unblock the most: almost every other entry gets smaller once they land.
   back the same); **left:** the first launch on the owner's files (its `settings:` lines), a menu change in ME2 seen in ME1 and
   ME3, on the fake headset or in the headset (notes/headset-checklist.md); the owner's question on the 7 values ME2 keeps
   (Open owner questions).
-- **Left, ME2:** the Holster button was never exercised. **ME3:** the pause (`BioWorldInfo.PauseGame`) has no in-game
-  result; the Holster button is greyed ("Not on ME3 yet", lane OM2, 2026-11-16) until lane WP's `holsters::PutAway()` and
-  `[Holsters] le3PutAway` on by default (game/GameMenuRequest's `Run(Action::Holster)` then calls it on LE3).
-- **Waits for:** T25 for Holster. **Who:** nobody yet.
+- **The Holster button is off the top bar on every game since 2026-11-28** (the owner: "for holstering weapons, the player
+  would just need to let go, it wouldn't need it's own button" and "Holster should come off all 3"): `assets/menu/main.rml`;
+  the request behind it stays for `mevr omni holster`.
+- **Left, ME3:** the pause (`BioWorldInfo.PauseGame`) has no in-game result. **Who:** nobody yet.
 
 #### T38 The omni-tool: the rail, the wrist tap, the gauntlet [G22]
 - **State:** LE1 done · LE2 headset · LE3 headset

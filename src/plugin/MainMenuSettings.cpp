@@ -312,10 +312,6 @@ void Settings::Read(menu::Values& v) {
     flag("le2", true); // shared sequel limitations; le3 below distinguishes native capabilities
 #if defined(MEVR_WITH_HALCYON_LE3)
     flag("le3", true);
-    // The top bar's Holster isn't on ME3's bar: letting go of the gun at its holster puts it away (the owner, 2026-11-28: "the
-    // player would just need to let go, it wouldn't need its own button"). The request stays wired for tests (`mevr omni
-    // holster`: game/Holsters PutAway, lane BETA12).
-    flag("holster_hidden", true);
     v.texts["game_title"] = "Mass Effect 3";
 #else
     v.texts["game_title"] = "Mass Effect 2";
@@ -1468,6 +1464,8 @@ void Settings::Command(std::string const& name, std::string const& argument, men
     } else if (name == "game_menu") {
         after_ = After::GameStart;
     } else if (name == "game_back") {
+        // No button sends it since 2026-11-28 (the owner: "Holster should come off all 3"; a let-go at the holster is the way);
+        // the request behind it (game/GameMenuRequest's Holster) stays for `mevr omni holster`.
         after_ = After::GameBack;
     } else if (name == "game_leave") {
         after_ = After::GameLeave;

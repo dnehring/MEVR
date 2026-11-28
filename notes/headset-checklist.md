@@ -1025,7 +1025,7 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 [docs/trilogy-plan.md](../docs/trilogy-plan.md) "Headset-only checks"; T-numbers are its features. ME2's earlier lines
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
-### ME3's HUD pieces, the sequels' draw after a cast, ME3's Holster button (lane BETA12, 2026-11-28; T41, T25)
+### ME3's HUD pieces, the sequels' draw after a cast (lane BETA12, 2026-11-28; T41, T25)
 - [ ] ME3 in a fight (the combat fixture or a mission): your shields and health on the back of the left wrist (a look at the
   watch), the ammo counts and the gun's picture on the rifle over the receiver, the pistol's beside its slide; neither left on
   the HUD panel. Raise the gun to the eye: its panel leaves the gun for the HUD panel, back when lowered. Whether the squad's
