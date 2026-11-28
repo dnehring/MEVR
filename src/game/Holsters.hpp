@@ -102,6 +102,11 @@ bool SeatedWeaponWheel();
 // The measuring loop's draw (`mevr weapon <pistol|shotgun|assault|sniper>` through tools/console.ps1, game/ConsoleRequest):
 // the holsters' own draw of a carried weapon, no grab, no haptics. Returns what happened, for the console's result.
 std::string DrawByName(std::string_view name);
+// The held gun put away as a let-go at its slot puts it away (the sequels: ME2's TryHolster or its own last step in a fight, ME3's
+// put-down behind [Holsters] le3PutAway): `mevr weapon away` and ME3's menu Holster button (game/GameMenuRequest). `why` names
+// the caller in the log. Returns what happened, for the console. Game thread. The sequels only (ME1's menu Holster is
+// game/GameMenuRequest's TryHolster).
+std::string PutAway(std::string_view why);
 // For game/GunHand (research/89): the slots were live this tick (on foot, VR, tracked controllers, the game read); a weapon is in
 // the gun hand; the slot whose sphere holds `grip` (a controller's grip, tracking space as the slots are) and carries its weapon,
 // nearest first (-1: none); a slot's name for logs.

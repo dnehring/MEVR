@@ -62,8 +62,11 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   animates, `IsSwitchingWeapons`, the game ignores it, so the holster waits for the switch's end unless the grip
   closes again), elsewhere it goes back after `releaseGrace`; the grip is never RB. **Quick grabs** (research/19 section 14,
   2026-11-26): a squeeze up to `[Holsters] grabBufferS` (0.2 s) after the hand left a slot, or begun that long before it got
-  there and still held, takes that slot's gun (`body_slots::Step::buffered`); on ME1 a grab's draw is followed until the game
-  takes it (`DrawWait`: the click then, not at the call; asked again every 0.1 s while the grip holds it, up to 4 s); a cast
+  there and still held, takes that slot's gun (`body_slots::Step::buffered`); a grab's draw is followed until the game
+  takes it (`DrawWait`: the click then, not at the call; asked again every 0.1 s while the grip holds it, up to 4 s; ME1 since
+  2026-11-26, ME2 and ME3 since lane BETA12, 2026-11-28: each game's own draw asked again, `SwitchWeapon` and ME2's
+  `SetActionState(combat)`; a draw that waited logs what held it up, the sequels' pawn's own busy questions; `mevr weapon follow
+  on|off` for an A/B, `tools/le2-halcyon-run/draw-follow.ps1`); a cast
   with the weapon away kept the pawn busy 3.6-3.7 s (its finished `BioActivePower` waits a fixed 3 s for casting-animation
   flags no animation clears): game/PowerWheel clears them once it's finished (`mevr powerwheel unarmed finish on|off`); each
   visit's log names the hand's offset from the slot's centre and the grip's peak. **The right stick click held 0.3 s opens

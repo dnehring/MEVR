@@ -164,6 +164,9 @@ std::string Command(std::string const& args) {
         words >> detail;
         return le3_gui::HudReport(detail == "parents");
     }
+    if (option == "locker") {
+        return le3_gui::ShowLocker();  // tests: the armour locker's screen (T39)
+    }
     if (option == "route") {
         std::string route;
         words >> route;

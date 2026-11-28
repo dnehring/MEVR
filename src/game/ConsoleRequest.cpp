@@ -2628,7 +2628,12 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
     if (verb == "body") { std::string sub, rest; words >> sub; std::getline(words, rest); if (sub == "base") return body_base::Command(rest); }  // research/76 Phase 2
     // `mevr armik step | next [on|off] | trace <s> [label]` (research/84: the hands' goals in the drawn frame, the hands trace), as ME1's and ME2's.
     if (verb == "armik") { std::string rest; std::getline(words, rest); return arm_ik::Command(rest); }
-    if (verb == "weapon") { std::string which; words >> which; return holsters::DrawByName(which); }  // a carried weapon by family
+    if (verb == "weapon") {  // a carried weapon by family; `away`; `follow on|off` (the draw-follow, T25)
+        std::string which, state;
+        words >> which;
+        if (which == "follow" && words >> state) which += " " + state;
+        return holsters::DrawByName(which);
+    }
     if (verb == "animtree") { std::string rest; std::getline(words, rest); return combat_stance::DumpAnimTree(rest.empty() ? rest : rest.substr(1)); }
     if (verb == "give") return Give(pc, words);  // a test fixture's weapon (Engine.Pawn.CreateInventory)
     if (verb == "loadout") return LoadoutLe3(words);  // the Weapon Loadout screen's own pick (a fixture's sniper rifle)
@@ -2901,8 +2906,11 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
         return arm_ik::Command(rest);  // `mevr armik step [off|camera] [units]` (research/le2-vrik.md, root-motion steps)
     }
     if (verb == "weapon") {
-        std::string which;
+        std::string which, state;
         words >> which;
+        if (which == "follow" && words >> state) {
+            which += " " + state;  // `mevr weapon follow on|off`: the draw-follow (T25)
+        }
         return holsters::DrawByName(which);  // a carried weapon by family (BioPlayerController.SwitchWeapon), for the sights' checks
     }
     if (verb == "animtree") {  // the player's AnimTree node by node (game/CombatStance; the draw's nodes, research/38 D)

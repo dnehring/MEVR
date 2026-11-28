@@ -41,6 +41,20 @@ constexpr float kMe2GunLeft = 8.0f;
 constexpr float kMe2GunRight = 184.0f;
 constexpr float kMe2GunAboveBottom = 108.0f;
 constexpr float kMe2GunBelowTop = 3.0f;
+// ME3's HUD (research/41 "ME3's HUD pieces", lane BETA12, 2026-11-28; SFXSFHandler_HUD's movie, its 1280-wide stage across the
+// frame's width and its bottom widgets anchored to the frame's bottom edge, as ME1's): measured on HUD panel snapshots of a
+// 3072x2216 frame (1536x1108, Firebase Dagger's fixture, the rifle and the pistol, alpha > 40). The player's status at the bottom
+// middle: the shield arc over the health segments and the shadow under them, x 463..816, the bottom 132..1 (the squad's
+// portraits beside it: kMe3WristLeft/Right reach them). The weapon panel at the bottom left: the ammo counts, the gun's
+// silhouette and the clip bar, x 11..258, the bottom 113..13.
+constexpr float kMe3WristLeft = 452.0f;
+constexpr float kMe3WristRight = 828.0f;
+constexpr float kMe3WristAboveBottom = 140.0f;
+constexpr float kMe3WristBelowTop = 0.0f;
+constexpr float kMe3GunLeft = 4.0f;
+constexpr float kMe3GunRight = 266.0f;
+constexpr float kMe3GunAboveBottom = 120.0f;
+constexpr float kMe3GunBelowTop = 6.0f;
 // The sequels' interaction prompt (research/40 section 6), each game's stage across its 16:9 frame. ME2's box (Freedom's
 // Progress' door, 1365x768 HUD panel snapshots, alpha > 40) is x 602..679, y 31..78 like ME1's band's, but ME2's power bar at
 // the top left reaches x 433 (alpha > 5), inside ME1's band's x 384: the band starts at 448, as wide on the right. ME3's box
@@ -223,12 +237,18 @@ Rect DefaultWristCrop(std::uint32_t width, std::uint32_t height, Layout layout) 
     if (layout == Layout::Me2) {
         return BottomBand(width, height, kMe2WristLeft, kMe2WristRight, kMe2WristAboveBottom, kMe2WristBelowTop);
     }
+    if (layout == Layout::Me3) {
+        return BottomBand(width, height, kMe3WristLeft, kMe3WristRight, kMe3WristAboveBottom, kMe3WristBelowTop);
+    }
     return BottomBand(width, height, kWristLeft, kWristRight, kWristAboveBottom, kWristBelowTop);
 }
 
 Rect DefaultGunCrop(std::uint32_t width, std::uint32_t height, Layout layout) {
     if (layout == Layout::Me2) {
         return BottomBand(width, height, kMe2GunLeft, kMe2GunRight, kMe2GunAboveBottom, kMe2GunBelowTop);
+    }
+    if (layout == Layout::Me3) {
+        return BottomBand(width, height, kMe3GunLeft, kMe3GunRight, kMe3GunAboveBottom, kMe3GunBelowTop);
     }
     return BottomBand(width, height, kGunLeft, kGunRight, kGunAboveBottom, kGunBelowTop);
 }

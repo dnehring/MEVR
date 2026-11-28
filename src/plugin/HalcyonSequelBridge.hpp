@@ -81,7 +81,7 @@ struct Facts {
     // The game's UI on the HUD panel gets the eyes' colour correction (plugin/Colour), as LE1's. ME2 and ME3: yes (lane EY,
     // research/27 section 9).
     bool panelColour;
-    // The HUD's own layout for the wrist and gun pieces (capability hudPieces): 0 ME1's, 1 ME2's (vr::hud_pieces::Layout).
+    // The HUD's own layout for the wrist and gun pieces (capability hudPieces): 0 ME1's, 1 ME2's, 2 ME3's (vr::hud_pieces::Layout).
     int hudLayout;
     // The galaxy map's Flash UI over the CIC's projector as the game pointer's surface: 0 none (the map keeps the game's own
     // controls, its triggers included: a ray on the panel would take them), 1 as ME1's map levels 1-3 (posted mouse

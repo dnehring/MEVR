@@ -1325,3 +1325,43 @@ damage) as before the fix.
   `[Holsters] hipRight`/`hipLeft` by that, if it's consistent.
 - [verify] in the headset: quick grabs at both hips and both shoulders, the grab buffer's feel (no draw the player didn't
   mean: a hand brushing a slot with the grip closing for something else), the click arriving with the gun.
+
+### The sequels (lane BETA12, 2026-11-28; T25, ledger G08)
+
+The grab buffer was every game's; the draw-follow was ME1's alone: on ME2 and ME3 a grab's draw was asked once and clicked at
+the call, so a grab the game didn't take (busy) buzzed as a draw and drew nothing. Ported through `game/Holsters`' adapters, no
+copy:
+1. `DrawWait` and `FollowDrawWait` are every game's. Taken is the same test on each game's carried state (the gun in hand, the
+   switch running, or from holstered the drawn state: ME2's `BioPawn.ActionState` combat, ME3's an equipped weapon).
+2. The sequels' try (`AskSequelDraw`) is the grab's own draw again: `BioPlayerController.SwitchWeapon(oWpn)` when another is
+   equipped and, on ME2, `BioPawnBehavior.SetActionState(combat)` when the gun is away; the weapon found fresh by family each try
+   (`CarriedOfFamily`), never kept.
+3. What held it up (`DrawBlocker`, the sequels'): the pawn's own questions, `BioPawn.IsReloading(bCheckReloadRequest)`,
+   `IsUsingPower`, `IsInAnimatedTransition` (both sequels: ME2's TryHolster asks the same), and ME3's
+   `IsPerformingCustomAction(bOnlyCheckBlockingActions)` and `CanSwitchWeapons` (ME3's powers, melee and evades are custom
+   actions); a weapon switch already running.
+4. The click comes when the game takes the draw; a draw taken on a later try logs `the <gun> is in hand after X s (Y s after the
+   grab)`. `mevr weapon follow on|off` (the sequels) switches it for an A/B in one launch; `tools/le2-halcyon-run/draw-follow.ps1`
+   measures it (free and right after a cast, follow off then on, the holsters' own draw by console under standing tracked hands).
+ME1's code paths are unchanged (its translation units preprocess to the same tokens but a declaration).
+
+**ME3, measured** (session `%LOCALAPPDATA%\MEVR\sessions\20261128-120702-088-LE3-beta12-me3`, the combat fixture, `draw-follow-*`
+folders): the pistol drawn by the holsters' own draw with the gun put away (`SFXInventoryManager.SetCurrentWeapon(None)`) was in
+hand **0.03 s** after the draw in all 12 free draws (half with the follow off, half on), and 0.03 s in all 4 drawn 0.5 s after
+an Adrenaline Rush cast (`mevr powerwheel selfcast`, 2 with the follow off, 2 on; the first `SFXPowerCustomAction_AdrenalineRush`
+running, the later ones within its cooldown): ME3's switch isn't held up by that cast,
+so no draw needed a second try there and the follow changed nothing measurable (it asks again only when not taken within 0.1 s).
+The `push` cases cast nothing (Adrenaline Rush is self-cast; the push wants a lock), so they were free draws too. Not reached by
+script: ME3's states that refuse a switch (a melee, a knockdown's custom action: one happened in the run, unprompted, between
+cases), where the follow would show.
+
+**ME2, measured** (session `%LOCALAPPDATA%\MEVR\sessions\20261128-122413-958-LE2-beta12-me2`, Save 4 at Freedom's Progress, the
+Soldier's Adrenaline Rush on the hand wheel): the pistol put away (`SFXGameModeDefault.TryHolster`, holstered after 0.16 s) and
+drawn (`SwitchWeapon` + `SetActionState(combat)`) was in hand 0.03 s after the draw in all 16 draws of two runs, half with the
+follow off and half on: 8 free, 4 about 1.05 s after an Adrenaline Rush cast (`draw-follow-123156`), 4 asked in the same console
+request as a cast (`draw-follow-123406`; the script pairs them since, so the draw lands in the cast's first ticks) whose casts the
+game refused (Adrenaline Rush still cooling down from the first run). So on neither sequel did a scripted busy moment hold a draw
+up; the follow is in place for the moments that do (ME2's TryHolster lists them: mid-reload, a power running, an animated
+transition) and costs nothing when the draw is taken at once (no second try, the click as before). [verify] a draw the game
+refuses, by a script that reaches one (a cast with a cooled-down power in the same request, a reload's last moment) or in the
+headset.

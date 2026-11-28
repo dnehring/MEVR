@@ -7,6 +7,7 @@
 #include "game/MenuPause.hpp"
 #include "game/Player.hpp"
 #if defined(MEVR_GAME_LE3)
+#include "game/Holsters.hpp"
 #include "game/Le3Gui.hpp"
 #endif
 #include "ue3/Handles.hpp"
@@ -1140,7 +1141,10 @@ void Run(gm::Action action, gm::Origin origin) {
         return;
     case gm::Action::Holster:
 #if defined(MEVR_GAME_LE3)
-        gLast = "holster: ME3 native contract not enabled";
+        // ME3's put-down into no weapon, the shared holster code's ([Holsters] le3PutAway, what a let-go at a slot does; lane
+        // BETA12). The menu's row stays greyed on ME3 until the owner has seen it (plugin/MainMenuSettings kLe3HolsterRow).
+        gLast = std::format("holster: {}", holsters::PutAway("the main menu's Holster"));
+        log::Info("main menu: {}", gLast);
 #else
         Holster();
 #endif

@@ -292,7 +292,7 @@ std::uint32_t HostLeftGripAway() {
     return pad_merge::LeftGripAway();
 }
 // v22: HUD pieces on the body (game/HudPieces; plugin/HudPieceLayers, research/41), where the renderer's HUD panel takes
-// the gameplay HUD (renderer::Capabilities().hudPieces: not ME3's yet).
+// the gameplay HUD (renderer::Capabilities().hudPieces: every game's since lane BETA12 gave ME3 its bands).
 void HostSetHudPieces(vr::hud_pieces::Pieces const* pieces) {
     if (pieces != nullptr) {
         vr::hud_pieces::Publish(*pieces);
@@ -301,15 +301,9 @@ void HostSetHudPieces(vr::hud_pieces::Pieces const* pieces) {
     }
 }
 HostServices WithHudPieces(HostServices services) {
-    // ME3 cuts no pieces out of its HUD yet (capability hudPieces false: SequelOverlays draws none), but its overlays read the
-    // same publication for the omni-tool's wrist tap, as ME1's and ME2's: Shepard's drawn arms (the target on his forearm, his
-    // fingertip) and whether a gun is out (plugin/MenusLe2; lane OMN1, research/57 section 10).
-#if defined(MEVR_WITH_HALCYON_LE3)
-    constexpr bool kForTheWristTap = true;
-#else
-    constexpr bool kForTheWristTap = false;
-#endif
-    if (!renderer::Capabilities().hudPieces && !kForTheWristTap) {
+    // Every host's overlays also read the same publication for the omni-tool's wrist tap: Shepard's drawn arms (the target on
+    // his forearm, his fingertip) and whether a gun is out (plugin/MenusLe2; lane OMN1, research/57 section 10).
+    if (!renderer::Capabilities().hudPieces) {
         return services;
     }
     services.hudPiecesSize = static_cast<std::uint32_t>(sizeof(vr::hud_pieces::Pieces));

@@ -1025,6 +1025,17 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 [docs/trilogy-plan.md](../docs/trilogy-plan.md) "Headset-only checks"; T-numbers are its features. ME2's earlier lines
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
+### ME3's HUD pieces, the sequels' draw after a cast, ME3's Holster button (lane BETA12, 2026-11-28; T41, T25)
+- [ ] ME3 in a fight (the combat fixture or a mission): your shields and health on the back of the left wrist (a look at the
+  watch), the ammo counts and the gun's picture on the rifle over the receiver, the pistol's beside its slide; neither left on
+  the HUD panel. Raise the gun to the eye: its panel leaves the gun for the HUD panel, back when lowered. Whether the squad's
+  portraits read on the wrist (research/41 "ME3's HUD pieces").
+- [ ] ME2 and ME3: cast a power with the gun put away and grab the pistol at the hip at once: it comes out as soon as the cast
+  lets it (the click with the gun, not before), never a click with nothing in the hand (research/19 section 14 "The sequels").
+- [ ] ME3, look at the main menu's Holster button (greyed today, "Not on ME3 yet"): with the rifle out, it would put it away
+  as a let-go at its slot does (seen by script). Say whether it may be turned on (`kLe3HolsterRow` in
+  `src/plugin/MainMenuSettings.cpp`).
+
 ### The cast off the body (lane BETA10, 2026-11-28; research/76 section 14, T55, beta blocker B5)
 - [ ] ME2 and ME3, a gun drawn: cast Throw, Pull and Warp with the left hand. Nothing of Shepard's body crosses the view (ME2 no
   longer throws the view back behind his body); the right hand stays on the gun and the gun in the right hand (ME3's rifle no

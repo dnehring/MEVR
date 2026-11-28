@@ -43,6 +43,9 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
   minigames, T15's interrupt at Veetor (the fixture exists).
 - **ME3's first hours (B3):** 9 of the 18 crossings and 3 of the 7 ladders by script. Left: Mars' gondola with the cable car
   docked, Menae past the 500 gate, the other ladders, a prologue played through as a new career.
+- **Lane BETA12 (2026-11-28):** T41 ME3's wrist status and gun panel built and seen on the combat fixture (the squad's portraits
+  and the headset left); T25 the draw-follow on both sequels and ME3's Holster button wired (greyed for the owner); T39's figure
+  and locker not ported (why, and a cheaper route: research/57 section 11).
 - **B4, performance (lane BETA11, 2026-11-28, [research/94](../../../research/94-sequel-performance-pass.md)):** measured at ME2's
   Lazarus (three fixtures), Freedom's Progress and the Normandy, ME3's CIC, Firebase Dagger and Earth's prologue. The render
   thread sets the pace everywhere; its visibility step is mostly waits for GPU results the late frame wait leaves unrun, and
@@ -78,7 +81,11 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
 
 - T10/R24 frame pacing: ported (BETA2). T08 R02-R05: one-Draw and the replay, large, "not now".
 - T17: the Performance modes greyed on both (bundle the levers that exist: size, FSR, foliage).
-- T41/G28: ME3's wrist status and gun panel (its HUD crops). T39/G23: the UI-world figure and the armour locker on both.
+- T41/G28: ME3's wrist status and gun panel (its HUD crops): **built by lane BETA12** (ME3's own bands in the shared core, the LE3
+  host's `hudPieces` on; research/41 "ME3's HUD pieces"); the squad's portraits unmeasured (a squad in the fixture faulted the game
+  at the loadout: research/le3-combat-fixtures.md). T39/G23: the UI-world figure and the armour locker on both: **not ported**
+  (lane BETA12, research/57 section 11: ME1's figure rests on five LE1 native seams none of which is found in the sequels' exes; a
+  cheaper route written there; ME3's locker screen loads with the cabin, not reached by script).
 - T36: ~~ME3 stops animating skeletal meshes without window focus; ME2 unknown~~ **ported by lane BETA13** (research/95 section
   2): both sequels pause exactly as ME1 does, and ME1's `game/FocusPause` undoes it on all three (ME3 measured: 0 to 3,415
   `UpdateSkelPose` calls per 5 s without focus).
@@ -86,7 +93,9 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
 - T50/G38: sound placement on Wwise (OpenAL Soft is n/a: neither sequel's exe uses OpenAL). Large, no design yet.
 - T34: ~~ME3's action cameras (melee, hit, cover entry) go third person~~ **first person since lane BETA13** (the melee and the
   knockback measured; the cover entry not reached by script); the heavy "chamber and strike" is opt-in (Q7).
-- T25: the quick grabs' draw-follow is ME1-only; ME3's Holster button is greyed though `le3PutAway` is its default.
+- T25: the quick grabs' draw-follow is ME1-only; ME3's Holster button is greyed though `le3PutAway` is its default. **Lane
+  BETA12:** the draw-follow on both sequels (`game/Holsters`, each game's draw asked again; research/19 section 14 "The sequels");
+  ME3's Holster button wired to the shared put-away and kept greyed (`kLe3HolsterRow`) for the owner to see.
 - T48: ~~no mute or `SkipNode` on either sequel~~ **the skip on both since lane BETA13** (experimental, off): ME2 checked by
   script (the plot equal to the stick's, saves compared); no mute before it (Wwise); ME3's spoken pick is the headset's.
 - Refactors: T16 (ME3's own `Le3SceneCapture`), T57/Forks 4 (ME2's vault onto `climb::Adapter`), T05 (runner and save

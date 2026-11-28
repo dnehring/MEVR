@@ -14,4 +14,7 @@ std::string Tag(ue3::Object* movie);
 bool PageAllowed(ue3::Object* browser, std::uint8_t type);
 // Read-only, on demand: verified HUD clips in native stage/local coordinates; never a crop/placement claim.
 std::string HudReport(bool parents = false);
+// Tests (`mevr guimouse locker`, lane BETA12, T39): the armour locker's screen opened as the locker opens it
+// (SFXGUIInteraction.ShowPersonalizationGUI for the player's controller), to reach it by script without walking to the cabin.
+std::string ShowLocker();
 }

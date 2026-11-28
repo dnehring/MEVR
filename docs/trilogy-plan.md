@@ -659,7 +659,12 @@ These unblock the most: almost every other entry gets smaller once they land.
   (`[Holsters] grabBufferS`, every game, `core/ik/BodySlots`, unit-tested; seen on ME1's fake headset, late and early) and, on
   ME1, a grab's draw followed until the game takes it, and a weapon-away cast's finished power no longer keeps the pawn busy
   3 s (game/PowerWheel clears its animation flags; seen: the draw in hand 0.6 s after a Throw instead of 3.7 s).
-  **Left:** the sequels' draw isn't followed yet (their click still comes at the call).
+  **Left:** the sequels' draw isn't followed yet (their click still comes at the call). **Lane BETA12 (2026-11-28):** ported
+  (research/19 section 14 "The sequels"): `DrawWait` every game's, the sequels' try their own draw again, the blocker their
+  pawn's busy questions; `mevr weapon follow on|off`, `tools/le2-halcyon-run/draw-follow.ps1`. ME3's main menu Holster wired
+  to the shared put-away (`holsters::PutAway`) and kept greyed (`kLe3HolsterRow`): seen by console on the combat fixture
+  (`mevr omni holster`: `holsters: the main menu's Holster: the assault rifle goes back in its holster
+  (SFXInventoryManager.SetCurrentWeapon(None) ...)`, holstered after 0.17 s).
 - **Lives in:** `game/Holsters` (one module, each game's names in its adapter), `core/ik/BodySlots`.
 - **Done on ME2** (2026-11-16, research/le2-vrik.md "Holsters on the sequels"): the draw (`BioPlayerController.SwitchWeapon`,
   then `BioPawnBehavior.SetActionState(1)`), the holster (`SFXGameModeDefault.TryHolster`), the right grip holding the gun
@@ -1207,6 +1212,12 @@ These unblock the most: almost every other entry gets smaller once they land.
   Shepard the UI world's: Halcyon's panel); the game check of the screens above ([le2-validation-coverage.md](le2-validation-coverage.md)
   "Hacking and bypass": the minigames are other games than ME1's). **ME3:** the squad member (`UiWorldFigure`), the armour
   locker; the game check; the headset. ME3 has no bypass minigame.
+- **Lane BETA12 (2026-11-28, research/57 section 11):** the UI-world figure and the armour locker **not ported**. ME1's figure
+  rests on five LE1 native seams (the UI world's Tick, the capture's Umbra thunk, BeginRenderingViewFamily, the 2D probe's slot 8,
+  the capture loop's scene swap), none found in the sequels' exes: a native lane of its own. A cheaper route is written there (the
+  game's own UI-world render under the screen's UI on our room screen, the eyes held on the level). Seen on ME3 (Save 31): the
+  squad record on Halcyon's native panel; ME3's locker screen (`mevr guimouse locker`, `ShowPersonalizationGUI`) opens nothing at
+  the CIC (its movie loads with the cabin). ME2 not run (no Normandy save in the fixtures).
 - **Closes when:** a replayed wrist tap opens the rail, an entry opens the game's screen on the wrist, a ray click and a
   fingertip press land where they point, and B returns to gameplay, on each sequel.
 - **Waits for:** T02. **Who:** nobody yet.
@@ -1221,13 +1232,26 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Who:** HU (2026-11-16).
 
 #### T41 HUD pieces: the wrist status and the gun's panel [G28]
-- **State:** LE1 done · LE2 headset · LE3 build
+- **State:** LE1 done · LE2 headset · LE3 headset (lane BETA12, 2026-11-28)
+  Before: LE1 done · LE2 headset · LE3 build
+- **Lane BETA12 (2026-11-28, research/41 "ME3's HUD pieces"):** ME3's pieces through the shared core: its own bands
+  (`vr::hud_pieces::Layout::Me3`: the status x 452..828, the bottom 140..0; the weapon panel x 4..266, the bottom 120..6, measured
+  on the combat fixture's HUD; ME3 anchors its bottom widgets to the frame's bottom as ME1's does), the LE3 host's
+  `Caps::hudPieces` on, ME1's gun panel at the muzzle offset. **Seen on the combat fixture** (session
+  `20261128-120702-088-LE3-beta12-me3`, a 2064x2208 frame, not the 3072x2216 one measured): `[MEVR-HUD] the player's status on
+  the left wrist ... (728, 1982) 608x226 of 2064x2208 (the measured band)`, `the weapon panel on the gun ... (6, 2014) 423x185`;
+  the crops whole (the shield arc and health segments; 210 spare, 30 in the magazine and the rifle's picture), updated after
+  shots (180 / 26) and after 3 s without god (the shield arc half grey), the bands masked out of the panel. Left: the squad's
+  portraits (unmeasured: a squad in the fixture faulted the game at the loadout, research/le3-combat-fixtures.md), the pistol's
+  panel beside the slide, the headset. ME2's row still holds after the change (Save 4, session
+  `20261128-122413-958-LE2-beta12-me2`, snapshot `2026-11-28_12-30-48-079`: Jacob's and Miranda's portraits on the wrist, the
+  pistol's panel off the gun while it was raised to the eye, ME1's rule).
 - **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** ME3's wrist and gun crops
   are missing; `setHudPieces` is served on ME3 since lane OMN1 (2026-11-26) for the wrist tap only (ledger G28).
 - **Lives in:** `game/HudPieces`, `plugin/HudPieceLayers`, `core/vr/HudPieces`.
-- **Left, ME3:** `setHudPieces` isn't served, and `HudPieces` compiles LE1 field names in its `#else`: ME3's native
-  wrist crop (me3-overall-goal-handoff.md, L3-4).
-- **Waits for:** T14 on ME3 (on since 2026-11-16) and ME3's combat HUD. **Who:** HU (2026-11-16).
+- **Left, ME3:** the squad's portraits on the wrist (a fixture with a squad), the headset. (Before lane BETA12: no crops;
+  ME3's native wrist crop, me3-overall-goal-handoff.md L3-4.)
+- **Who:** HU (2026-11-16), BETA12 (2026-11-28).
 
 #### T42 The galaxy map and scanning [G25; Forks 3]
 - **State:** LE1 build · LE2 verify · LE3 verify

@@ -291,6 +291,19 @@ What the fixture showed at once (all fixed in the same landing, and seen after t
   `-190.8 ... final eye 1.7526 m` through the roll (the eye at the player's height, the correction taking the camera's dip), no
   `traversal move began`, and view level holding through it. Not seen yet: a melee's, a hit reaction's or a cover entry's camera.
 
+### A squad in the fixture faulted the game at the loadout (lane BETA12, 2026-11-28)
+
+Tried for ME3's HUD squad portraits (research/41 "ME3's HUD pieces"): on BioP_SPDish's squad selection `mevr omni party list`
+listed ten (0 `hench_garrus`, 1 `hench_kaidan`, 2 `hench_edi`, 3 `hench_tali`, 4 `hench_liara`, 5 `hench_prothean`, 6
+`hench_marine`, 7 `hench_ashley`, 8 `cit_femmefatale`, 9 `hench_wrex`) and `mevr omni party 0 1` (lane BETA8's
+`ExSelectParty`, then `FinalizeParty`) took Garrus and Kaidan (`BioH_Garrus_00`, `BioH_Kaidan_00` loaded, their pawns ticking).
+The weapon loadout (`WeaponSelect`) came next; `mevr omni close`'s B on it gave way to a `QueuedMessageBox` (45 ms), and its second
+B on that message box faulted inside the game: `BioSFHandler_MessageBox.MessageBoxBPressed` -> `InvokeCallback`, access violation
+at `MassEffect3.exe+0xBC93F4` reading `0xFFFFFFFFFFFFFFFF` (`%LOCALAPPDATA%\MEVR\crash-breadcrumbs.txt` 12:10:33, session
+`20261128-120702-088-LE3-beta12-me3`). Alone (no pick), the loadout's B goes straight to the intro (lane AU2). So with a squad the
+loadout's close needs that message box answered another way (its A, or the loadout's own confirm) before anything closes it with
+B; not tried again (the run went on alone). `me3-combat.ps1` has no squad option for this reason.
+
 ### The omni-blade with the gun put away, and the body hidden in a roll (lane AU8, 2026-11-18)
 
 The owner's answers of 2026-11-18 (docs/trilogy-plan.md "Answered 2026-11-18, later"). Session

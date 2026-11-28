@@ -9,7 +9,8 @@
 // (research/le2-renderer-integration.md "Step 7: HUD pieces on ME2"). Present thread only.
 //
 // Each game's HUD has its own bands: ME1's measured on its near-square frame (vr::hud_pieces::DefaultWristCrop), ME2's on
-// its 16:9 one (vr::hud_pieces::Layout::Me2); [Hud] wristCrop and gunCrop set either by hand.
+// its 16:9 one (vr::hud_pieces::Layout::Me2), ME3's on a 3072x2216 one (Layout::Me3, research/41 "ME3's HUD pieces");
+// [Hud] wristCrop and gunCrop set any of them by hand.
 
 #include "core/vr/HudPieces.hpp"
 #include "plugin/HudPanel.hpp"

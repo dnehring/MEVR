@@ -4282,6 +4282,22 @@ void CheckFunctions() {
     CheckFunction("SFXGame.SFXGameModeDefault.TryHolster");     // ... resolved, never called on ME3 (it only leaves cover)
     CheckFunction("SFXGame.SFXInventoryManager.SetCurrentWeapon");  // ... ME3's holster: the put-down into no weapon (le3PutAway)
     CheckParam("SFXGame.SFXInventoryManager.SetCurrentWeapon", "DesiredWeapon", SDK_AT(0, 8));
+    // ... a grab's draw the game didn't take says which busy question held it up (the draw-follow, T25, lane BETA12)
+    CheckFunction("SFXGame.BioPawn.IsReloading");
+    PARAM(ABioPawn_execIsReloading_Parms, "SFXGame.BioPawn.IsReloading", bCheckReloadRequest);
+    PARAM(ABioPawn_execIsReloading_Parms, "SFXGame.BioPawn.IsReloading", ReturnValue);
+    CheckFunction("SFXGame.BioPawn.IsUsingPower");
+    PARAM(ABioPawn_execIsUsingPower_Parms, "SFXGame.BioPawn.IsUsingPower", ReturnValue);
+    CheckFunction("SFXGame.BioPawn.IsInAnimatedTransition");
+    PARAM(ABioPawn_execIsInAnimatedTransition_Parms, "SFXGame.BioPawn.IsInAnimatedTransition", ReturnValue);
+    CheckFunction("SFXGame.BioPawn.IsPerformingCustomAction");
+    PARAM(ABioPawn_execIsPerformingCustomAction_Parms, "SFXGame.BioPawn.IsPerformingCustomAction", bOnlyCheckBlockingActions);
+    PARAM(ABioPawn_execIsPerformingCustomAction_Parms, "SFXGame.BioPawn.IsPerformingCustomAction", ReturnValue);
+    CheckFunction("SFXGame.BioPawn.CanSwitchWeapons");
+    PARAM(ABioPawn_execCanSwitchWeapons_Parms, "SFXGame.BioPawn.CanSwitchWeapons", ReturnValue);
+    // game/Le3Gui's `mevr guimouse locker` (tests, T39): the armour locker's screen as the locker opens it
+    CheckFunction("SFXGame.SFXGUIInteraction.ShowPersonalizationGUI");
+    PARAM(USFXGUIInteraction_execShowPersonalizationGUI_Parms, "SFXGame.SFXGUIInteraction.ShowPersonalizationGUI", oPlayerController);
     CheckFunction("Core.Object.GetStateName");                  // ... the weapon's state: mid-switch
     CheckFunction("SFXGame.BioPlayerInput.IsCombatEnabled");    // ... only holsters draw: answered false with the weapon put away
     CheckParam("SFXGame.BioPlayerInput.IsCombatEnabled", "ReturnValue", SDK_AT(0, 4));

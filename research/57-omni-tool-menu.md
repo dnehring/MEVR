@@ -659,3 +659,41 @@ every restore `verification: 0 differences`, ME3's ASI folder and inis equal to 
   must keep the game in front (ME1's `game/FocusPause` is LE1-only). In a headset session the game normally has focus.
 - On ME3 the engine's own `GetBoneLocation` of `RightIndexFinger2` differed 4.6 cm from SpaceBases in one snapshot (ME2: 0.01 mm);
   the tap reads SpaceBases. Not investigated.
+
+## 11. The figure and the armour locker on the sequels (lane BETA12, 2026-11-28; T39, ledger G23)
+
+**What the sequels show today.** ME3: the squad record (`SquadRecord`, 3D Shepard), the weapon bench and loadout
+(`WeaponSelect`) and the armour locker (`Personalization`) set `SFXGUIMovie.m_bRequiresUIWorld`, and `game/WorldUi` leaves every
+screen whose squad member stands in the UI world on Halcyon's native flat panel (`ShowsFigure`, "it shows the game's UI world":
+the game then renders the UI world instead of the level and Halcyon shows its whole frame flat). Seen on ME3 (session
+`20261128-120702-088-LE3-beta12-me3`, Save 31 at the CIC, a 2064x2208 preview frame): `mevr omni squad` put the Mission Computer on
+the wrist, its Squad entry opened the squad record on the native panel (snapshot `2026-11-28_12-09-45-400`, tag
+`b12-t39-me3-squad`: the UI world's Shepard and the powers list filling the view, cut at the edges, no room around it). ME2:
+`Personalization` the same (research/le2-menus.md "The sequels' own screens"), its squad selection and weapon lockers not
+figure screens of ours. Not seen on ME2 in this lane (no Normandy save in the fixtures or the runner's slots).
+
+**The armour locker by script.** `mevr guimouse locker` (ME3, tests: `SFXGUIInteraction.ShowPersonalizationGUI` for the
+player's controller, the function the locker's use calls; a ReflectCheck row) was called at the CIC and opened nothing: no focused
+movie after 6 s. Halcyon's engine probe notes the Personalization movie's info loads with the cabin's area, not with the locker;
+the CIC hasn't it. Reaching it needs Shepard's cabin (the Normandy's elevator to deck 1: a level stream), not done here.
+
+**Why ME1's treatment doesn't port as code.** ME1's figure (section 7) is a scene capture of ours pointed through the UI world's
+camera, given the UI world's FScene for its call, rendered without Umbra, and the UI world ticked by us while the screen isn't
+full screen. Every one of those is an LE1 native seam: the UI world's Tick (`UBioUIWorld::Tick`, vtable slot 104, `0xB3B810`), the
+per-capture Umbra camera thunk (`0x7526C0`, hooked by `plugin/UiWorldFigure::Install`), `BeginRenderingViewFamily` (`0x7655A0`),
+the 2D probe's slot 8 (`0x4FD550`) and the capture loop's scene field swap (`plugin/RenderLevers`, `0x76EE20`/`0x742C80`). The
+sequels have the shared parts (`game/SceneCaptureRig` runs on both for the galaxy map, `vr::world_ui::State`'s figure fields, the
+host's world UI panel), but none of the five native seams is found in `MassEffect2.exe` or `MassEffect3.exe`, and two of them are
+render-thread hooks whose mistakes hang the game (section 7's two hangs). That is a native lane of its own (the skill
+`native-code`: Ghidra on each exe, patterns, `engine/Addresses.hpp` rows, the hooks in the sequel hosts), not a port.
+
+**A cheaper route for the sequels, not built** (for the next lane to judge): leave the movie's UI world on (the game renders the
+UI world as its main view, with its own camera, ticks and lights, as the flat game does), hold the eyes on the last clean level
+frame for the screen's life (ME3's renderer already keeps the last clean eyes through a reserved opening:
+`MevrSeams::WorldUiHoldFrame`), and draw the rendered UI-world frame under the game's UI on our room screen as ME1 draws its
+capture (`plugin/UiWorldFigure::Picture`'s place on the world UI panel). Its steps: (1) a renderer seam that keeps rendering the
+game's scene while the eyes are held and exposes that frame's left-eye image as a texture; (2) `game/WorldUi` keeps
+`m_bRequiresUIWorld` for `ShowsFigure` screens instead of sending them to the native panel; (3) the host's world UI panel takes
+that texture as its figure picture; (4) check that the UI world's render follows the head (Halcyon renders it per eye from the
+UI world's camera) and whether that reads as a picture or swims. Checks: the squad record and the locker in the room with the
+figure behind the UI, the level held around them, B back; ME1 unchanged.

@@ -60,6 +60,12 @@ Start and front end, the HUD, using things, the game pointer, the galaxy map, ga
   shader takes three masks now); the radar and power bar stay. The HUD frame is ~1306 stage px tall and its bottom widgets are
   anchored to the frame's bottom, so the crops are bottom-anchored (`DefaultWristCrop`/`DefaultGunCrop`; `wristCrop`/`gunCrop` by
   hand). Logs `hud pieces:`, `[MEVR-HUD] ... wrist/gun`; snapshot `"mod"."hudPieces"`, layers `wrist`, `gun`.
+- **The sequels** (one core, each HUD's bands: `vr::hud_pieces::Layout`, the bridge's `hudLayout`; host `plugin/SequelOverlays`
+  through `plugin/HudPieceLayers`, capability `hudPieces`): ME2's squad block and weapon panel (research/le2-renderer-integration.md
+  "Step 7", the Ammo-socket mount `gunSocketMount`, research/41 "ME2's ammo display"); **ME3's since lane BETA12** (2026-11-28,
+  research/41 "ME3's HUD pieces"): the shield arc and health segments (x 452..828, the bottom 140..0) to the left wrist, the weapon
+  panel (the ammo counts, the gun's picture, the clip bar: x 4..266, the bottom 120..6) on the gun at ME1's muzzle offset. ME3's
+  HUD anchors its bottom widgets to the frame's bottom as ME1's does.
 
 ## The game pointer
 

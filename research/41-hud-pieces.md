@@ -131,3 +131,55 @@ readout. Disabling `gunSocketMount` live changed `gunMount` from `Ammo socket` t
 active ammo state and visible counter. The unsupported launcher mesh used the central HUD during the swap.
 
 Physical-headset readability, other weapon families and other ammo effects still need their own checks.
+
+## ME3's HUD pieces (lane BETA12, 2026-11-28; T41, ledger G28)
+
+ME3 had the wrist tap's half of `setHudPieces` (lane OMN1) and none of the crops: its status and weapon panel stayed on the HUD
+panel. Now it has ME1's pieces with ME3's own bands, one shared core (`core/vr/HudPieces` `Layout::Me3`) and no ME3 copy.
+
+**ME3's HUD, by name** (the LE3 SDK's `SFXGame.SFXSFHandler_HUD`, the movie `BioPlayerController.GetHUDMovie` returns; names only):
+the weapon panel's clips `WeaponIcon`, `WeaponAmmo` (the spare count), `WeaponClip` (the magazine), `GrenadeAmmo`,
+`OverheatIndicator`; the player's status `ShieldBar`, `HealthBar`, `ArmourBar`, `BioticBar`; the squad's portraits in
+`m_oHench1Info` / `m_oHench2Info` (`FSFXHUDSquadMemberInfo`: each one's clip path `sPath` and its shield, health and power
+paths); the power bar's `PlayerPowerLeft` / `PlayerPowerRight`; the target's `TargetName`, `TargetStatus` (the prompt's band,
+research/40 section 6). `mevr guimouse hud` (game/Le3Gui, read-only) prints the weapon clips' local bounds in the game.
+
+**Where they are (measured).** ME3 lays its HUD out as ME1 does: the 1280-wide stage across the frame's width, its bottom
+widgets anchored to the frame's bottom edge (on a 3072x2216 frame the weapon panel sits at the frame's bottom, 860 stage pixels
+below where a 720-tall stage would put it). Scanned as section 2 (alpha > 40, the 0.5 and 99.5 percentiles, stage pixels from the
+frame's bottom) on lane BETA11's HUD panel snapshots of the combat fixture (Firebase Dagger, the Avenger and the Predator out,
+1536x1108 images of a 3072x2216 frame, `%LOCALAPPDATA%\MEVR\snapshots\2026-11-28_11-01-57-177` to `11-41-11-976`):
+
+| Piece | Stage x | From the frame's bottom | Band (`DefaultWristCrop` / `DefaultGunCrop`, `Layout::Me3`) |
+|---|---|---|---|
+| Weapon panel: spare and magazine counts, the gun's silhouette, the clip bar | 11..258 | 113..13 | x 4..266, the bottom 120..6 |
+| Player status: the shield arc over the health segments, the shadow under them | 463..816 (opaque 474..806) | 132..1 (opaque 116..26) | x 452..828, the bottom 140..0 |
+| Power bar (top left), target box (top centre), objectives tip above the arc (bottom 193) | | | stay on the panel |
+
+The objectives tip ("Press ... to display objectives", out of combat) sits above the status band and stays on the panel; ME3 hides
+the weapon panel out of combat (the Earth prologue's snapshots have the arc alone).
+
+**Built.** `core/vr/HudPieces`: `kMe3*` bands in `DefaultWristCrop`/`DefaultGunCrop` (unit-tested on four frame sizes in
+`TestHudPieces`: they hold the measured content, stay apart and below the prompt's band). `plugin/RendererLe3`: `Caps::hudPieces`
+on, so `plugin/SequelOverlays` cuts the bands (the LE3 bridge's `hudLayout` was already `Layout::Me3`); `plugin/ModLoader`'s
+service gate is the capability alone (LE3's wrist-tap exception folded in). `game/HudPieces`: ME3's gun panel is ME1's (the
+muzzle offset, `gunBackM`/`gunUpM`, the pistol beside the slide, off the gun while raised to the eye); ME2's Ammo-socket mount
+stays ME2's (`gunSocketMount`). No new names are resolved (the gun anchor is the hand aim's ray, as on ME1).
+
+**In the game** (fake headset, renderer preview at **2064x2208**, a near-square headset-like frame unlike the 3072x2216 one
+measured; session `%LOCALAPPDATA%\MEVR\sessions\20261128-120702-088-LE3-beta12-me3`, the combat fixture alone, `god` on; replayed
+standing hands in view with the right grip held):
+- `mevr guimouse hud`: the HUD movie's stage 1280 x 1369 (1280 across a 2064-wide frame: the width-based stage, its height the
+  frame's), so the bottom bands land where the measurement says on a second aspect.
+- Host: `[MEVR-HUD] the player's status on the left wrist: (-0.12, -0.02, -0.20) m, 0.080 x 0.030 m; the UI's part (728, 1982)
+  608x226 of 2064x2208 (the measured band)` and `the weapon panel on the gun: (-0.03, 0.14, -0.11) m, 0.060 x 0.026 m; the UI's
+  part (6, 2014) 423x185`; mod: `hud pieces: the weapon panel rides on the assault rifle (150 mm behind the muzzle, 40 mm above the
+  bore)`.
+- Snapshots (`%LOCALAPPDATA%\MEVR\snapshots`, tags `b12-hud-*`): `2026-11-28_12-18-19-990` (held: the `wrist` layer the whole
+  shield arc and the five health segments with their shadow; the `gun` layer 210 spare, 30 in the magazine, the Avenger's picture
+  and the clip bar, nothing cut; in the eye the arc at the left hand and the panel over the rifle, the panel's bottom bands
+  empty); `12-18-38-284` (after a replayed trigger every 0.35 s: 180 and 26, the reload under way); `12-18-57-645` (3 s with
+  `god` off under the troopers' fire: the shield arc's right third grey, the shadow reddened).
+- Not seen: the squad's portraits (the fixture with Garrus and Kaidan faulted the game at the loadout, research/le3-combat-fixtures.md
+  "A squad in the fixture faulted the game"; if they sit outside x 452..828 they stay on the panel), the pistol's panel beside
+  its slide, the headset's look and the wrist offset on a real hand (as ME1's: section 7).
