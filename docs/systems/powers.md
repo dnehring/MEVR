@@ -1,0 +1,159 @@
+<!-- SPDX-License-Identifier: MIT -->
+# Powers
+
+The power wheel at the hand, casting by gesture, biotics and our power VFX. Moved verbatim from CLAUDE.md on 2026-11-27 (its "Systems" table is the map of these files); keep it current when the system changes.
+
+## The power wheel at the left hand
+
+- LE1 power wheel at the left hand ([research/55](../../research/55-hand-cast-powers.md), HostServices v28 `setPowerWheel`, v29 `setPowerLock`; `core/vr/PowerWheel`,
+  `game/PowerWheel`, host `plugin/PowerWheel` + `PowerWheelDraw` + `PowerIcons` + `Glow`; `[PowerWheel]` in `ASI\LE1MEVR.ini`, appended by
+  the module itself): on foot in VR, X held opens it at the left palm, fixed in the room, facing the eyes, with the player's mappable
+  powers (the behaviour's `m_powers` through the shared table `FindPower`: the 2DA label, the shown name, discipline, icon); the left
+  hand's travel toward a tile or the left stick picks; letting go of X equips (X tapped: a left trigger pinch, a left grip squeeze or X
+  again). Equip = `BioPlayerInput.MappedPower` (journalled), which the push casts (the right stick click's tap no longer does, 2026-11-05).
+  **The lock and the push** (research/55 section 7, `[PowerWheel] lock*`/`push*`): wheel closed, the left arm raised (`lockReachM` ahead of
+  the eyes), the hostile nearest the left aim ray (`IsHostile`, not dead or dormant, `FastTrace` from the hand; 9 degrees to take, 16 to
+  keep, 35 m, 0.35 s of blocked sight; nothing pointed at: the automatic resolver, the best within 30 degrees of the hand or 20 of the
+  gaze, `autoLock`) is locked (`UpdateLock`) and marked by the host's `powerlock` quad (brackets facing the eyes); an open
+  left hand pushed along its ray (1.6 m/s over 0.10 m, `StepPush`) casts the mapped power with `BioPlayerInput.ActivatePower(nmPower,
+  oTarget, vTargetLocation)` at it (a place power with none: where `Actor.Trace` along the ray lands; no aim: at once); measured
+  2026-11-05: the running `BioActivePower` keeps that target and point through the release, and Throw ragdolled the locked
+  hostile 1.6 s after the push; dormant = `BioActorBehavior.bActive` false or hidden. Console `mevr powerwheel
+  push|aimhead on|lock`; powers on a save without them: `GiveBonusTalent 49` then `ScaleTalentByIncrement 49 1` (Throw; 57
+  Singularity: the cheat takes the 2DA's BonusID, research/55 section 7). **The player's powers fly nothing** (they land at the
+  release, about 0.58 s after the cast; only other casters' fly, research/55 section 8), so **a bolt from the hand** (a prototype,
+  section 9; `mevr powerwheel bolt [on|off|speed n]`, `vfx [all]` maps every power's effects) spawns the enemy version's projectile
+  effect (Throw's: a biotic hand) at the left hand with `BioVisualEffect.CreateVFXOnPosition` and flies it to the target in the
+  release delay learned from `BioPawn.ReleasePower`; where no enemy version is loaded, the power's own charge or omni-tool effect.
+  **A cast with the weapon away** spent the cooldown for nothing (the release is the gun-out casting animation's notify): the mod
+  sends `BioPawn.ReleasePower` itself at the learned delay (`mevr powerwheel unarmed on|off`), so casts work with the gun out
+  (left hand alone) and with it holstered. **Self-cast powers by gesture** (section 10; `[PowerWheel] selfGestures`): the open
+  left palm on the chest (Barrier, Shield Boost, Immunity, Adrenaline Burst), slapped onto the gun (Marksman, Overkill, Carnage,
+  Assassination) or raised above the head (Unity), never the left trigger or grip; the gun's zone is a capsule from its drawn
+  grip to muzzle, 4 cm above the bore, radius 8.5 cm (open hand, 0.6 m/s slap or 0.35 s dwell, once per stay). All three have
+  orange-to-cyan targets and a dwell ring; a cast flashes cyan and names the power for 1 s, a refusal flashes red and says why,
+  both with distinct two-beat haptics in both hands (existing lock/hint canvases, no new swapchain; section 10, 2026-11-07).
+  **Only a ready power shows its target** (2026-11-09, the owner: Overkill's showed on every gun): available, not cooling down,
+  and a gun power on its own gun (`vr::power_wheel::RequiredWeapon`: Marksman pistol, Overkill assault rifle, Carnage shotgun,
+  Assassination sniper; with the game's `IsRequiredWeaponEquipped`); not ready, no target, tick or ring, and only a slap or a full
+  dwell is answered ("Assault rifle only", "Cooling down N%"); log `power wheel: <power>'s gesture target ready|hidden: ...`.
+  Never while the left hand holds the gun (the support grip, `SelfCastInput::holding`), nor after letting go in the capsule until
+  the hand leaves it (`LookAfterStep`).
+  **No power**, the wheel's last tile, writes the engine's None into `MappedPower` (back to neutral: nothing aimed or gestured);
+  `kMaxEntries` 12, the View grew (host and mod together).
+  One `power wheel: gesture attempt:` line records the closest approach, entry speed, hand/weapon state and outcome
+  (`vr::power_wheel::StepSelfCast`;
+  `mevr powerwheel selfcast`); powers that use the omni-tool (tech, or the omni-tool in their own effects) wear the gauntlet
+  while aimed, gestured and 2.5 s after the cast. While on, X never throws a grenade on foot (the pad's `handPowerWheel` reservation,
+  plus `grenadeButton` off; Throwables may only restrict it further); both taps and holds are reserved before opening.
+  Menus, conversations, the Mako and other game modes keep their game X. While open the left stick, L3, X, the
+  left trigger and grip are its own (`gamepad::kFlagPowerWheel`, `Latches::powerHeld` until released) and the squad's trigger stands down
+  (`power_wheel::OwnsLeftHand`). **The look is the omni-tool's projection** (research/55 section 5 "The omni-tool's projection", 03a6a08;
+  the squad wheel shares it): orange light over see-through tiles, the chosen tile ME1 cyan, no rings, spokes or N7 mark; **the light
+  comes from the omni-tool's display on Shepard's hand** (2026-11-06, the user: "actually connect to the omni-tool"; research/55 "The
+  light from the omni-tool, alive"): the mod sends `omni_tool::DisplayWorld` in the left grip's frame (`View::source`, the View
+  grew: host and mod together), the host puts it on this frame's grip and where the eyes see it on the wheel (`SeenInPlane`), the
+  grip itself without a display, the gap without a hand; it moves (shimmering cones, pulses out to each tile, faster to the chosen
+  one, a breathing core in turning rings, a flare at a new pick; log `power wheel: its light comes from`). **How to cast it is
+  shown** (2026-11-06, the user: "instructions to show the gestures"; research/55 "How to cast it, on a card"): after an equip a card
+  where the wheel was names the power, draws its gesture looping and says how to cast it (`vr::power_wheel::Coach`, unit-tested;
+  `[PowerWheel] coach` 3 equips per power per session; gone at the cast or after 8 s; on the hint's canvas), and the menu's
+  controller guide has a Powers group (`guide_pick`, `guide_cast`, `guide_self`; X is "Power wheel"). The game's own Biomass from the game-art cache (Rajdhani without it), icons through
+  `power_icons::Hologram`; a two-level bloom (`plugin/Glow`, its own device
+  context state) adds light in the premultiplied quad. Offline look: `mevr-power-wheel-preview`. Tests: `tests/PowerWheelTests.cpp`
+  (`RunPowerWheelTests`). Console: `mevr powerwheel [open|hand x y|pick n|equip|close|roster]` (no tracked controllers needed). **Biotics
+  by gesture** (research/88, every game, on by default: `[PowerWheel] biotics`): one Biotics tile replaces the biotic powers the
+  gestures cast; equipped, with the left trigger held and the hand off the gun (the focus; on the foregrip the trigger stays the
+  weapon wheel's), the lift (low, palm up, raised), push, pull (arm out, yanked in) and slam (high, palm down, brought down) cast
+  them, the same with a fist too the fist layer (`bioticFist*`: Warp, Stasis, Charge, Reave, Nova, Shockwave by game), and the
+  grip alone, the hand still on the chest for 0.15 s, the trigger off then and 0.4 s before, the shield (the owner, 2026-11-25:
+  a push from the chest came out as Barrier; its tick and target only then, its own cooldown; research/88 section 12; a lift
+  or slam only when the hand rose or fell at least as far as it moved across, `bioticLiftUpright` 1: a rising punch is a punch;
+  `core/vr/BioticGestures`, `TickBiotics`, `Coach::Biotics` card);
+  `bioticLift`/`Push`/`Pull`/`Shield`/`Slam = auto | none | <label>` (ME1 Lift, Throw, Singularity, Barrier; the sequels
+  Singularity, Throw, Pull, Barrier, Slam); `mevr powerwheel biotics`, `biotic <gesture>`. **The hand glows with the focus, the
+  wrist's ring is the timer** (the owner, 2026-11-23; research/88 section 8): an ember while the powers cool, full when ready, a
+  flare and a left-hand tick when ready again (`biotics::StepLook`), a ring of light round the wrist (one for ME2's and ME3's shared
+  cooldown, a segment per gesture on ME1), drawn by our renderer on the drawn hand's bones (`vfx::EvaluateHand`, HostServices v46
+  `setVfxHand`, `game/PowerVfx` publishes; ME2 now, ME1 and ME3 with their `EyeEffects` seam). **Let go like a ball, and a feel
+  per gesture** (the owner, 2026-11-26; research/88 section 13): a motion still casts when the trigger (or a fist with it) was
+  held as it began (0.1 s at least) and let go at most `bioticFocusGraceS` 0.25 s before it is recognized (a push is recognized
+  0-40 ms past its half-way point); the detectors report a wind-up (`Step::building`, `progress`; the push's `pw::Push::progress`)
+  and `core/vr/BioticHaptics` plays each gesture its own hum as it builds (only when its power would cast), snap as it casts and
+  thump as the game's power leaves the hand (ME1's ReleasePower, the sequels' projectile within 4 m:
+  `power_vfx::PlayerProjectileSpawns`), with a click for the focus and a heavier one for the fist (`bioticHaptics`; HostServices
+  `hapticPulseHz`/`hapticContinuous`, no host change); logs `... counted though the trigger was let go`, `... wound up to N% ...
+  not cast`. Logs `power wheel:`; snapshot `"mod"."powerWheel"`, layers `powerwheel`, `powerhint`, `powerlock`.
+
+## The power VFX
+
+- **The power VFX** (T59, [research/86](../../research/86-powers-and-vfx.md) sections 7-9; the owner, 2026-11-23: our own renderer for
+  what the player casts, host-led, a modern blend true to Mass Effect, the owner's Jupiter's Stone work as MIT): the first kit is
+  Biotic Charge's dash, `core/vr/VfxDash` (stateless: a frame is a function of the time and the dash; unit-tested),
+  `plugin/VfxDraw` (D3D11: an RGBA16F effect buffer, an RG16F distortion buffer, a five-level bloom, the effect's light on the room
+  from the eye's depth, a composite that never passes white), offline `mevr-vfx-preview <folder> [--distort uv] [--bloom k]`. In every
+  game's eyes through `plugin/Vfx` at the seam `MevrSeams::EyeEffects` (ME2's and ME3's after each head-tracked stereo eye's copy;
+  ME1's at its submit, its Stereo 2 pair kept acquired while `EyeEffectsWanted`, since its pose tag is chosen after the copies:
+  research/86 section 9.12; never the 3D or a head-locked screen; with the pose and FOV the eye is submitted with; its own device
+  context state; shaders compiled on a worker), fed by `game/PowerVfx` (HostServices v45 `setVfx`, the charge
+  script seen through `BioPowerScript.StartPhase`, its clock the caster's: the world's `TimeSeconds` times its `CustomTimeDilation`;
+  `[Vfx] dash = 0` by default until the headset check, `mevr vfx feed on|off` live). `mevr vfx dash <m> [at <game s> [holdS]]
+  [stay]` tests it without the power (the pawn moved to B at TeleportDelay unless held or `stay`); `[Vfx] on`, `bloom`, `distortUv`,
+  `roomLight`. The eyes' depth comes from the depth layer's capture, which runs capture-only for the VFX where the layer is off (the
+  taps copy only while a dash is fresh; hooked at attach only with `[Vfx] dash = 1` or `[Stereo] submitDepth = 1`; not on ME1). The landing is a partial burst at the game's ImpactDelay on the
+  target's near side; a body of light in a charge pose lunges ahead of the player with echoes along the path (`Settings::
+  projection`; research/86 9.9). **The player dashes** (the owner's choice, 2026-11-23, one behaviour, no setting; research/86
+  9.11): the view sweeps from A to B over the last 0.18 s before the game's teleport (`vfx::move`: the host's hold through the
+  seam `MevrSeams::ViewMoveOffset` in ME2's view hook; before the teleport, so the game's camera at A sees all it passes), inside a
+  partial biotic tunnel centred on the head, the world streaking toward the target, with a hum, a kick and a thump in the hands;
+  `DashEvent::running` keeps a pause from running the clock on. Log `vfx: move:`. The host evaluates the kit: a change to it needs the host redeployed. `tools/le2-halcyon-run/
+  vfx-dash.ps1` (`-Only strip`: the game's own Charge and the game's plus ours at the same frozen moments, `mevr vfx freeze <s>
+  ...`). **A Soldier gets the Charge** with `mevr vfx givecharge` (research/86 9.10): the shipped build has no cheat manager and
+  ME2 loads only what `BIOEngine.ini`'s `[SFXGame.SFXEngine] DynamicLoadMapping` lists, so it loads the class
+  `SFXGamePawns.SFXCharacterClass_Vanguard` through `SFXEngine.LoadSeekFreeObject` (its package holds the class's powers), takes
+  `SFXPower_BioticCharge` in the same call (the next collection frees an unheld seek-free object) and gives it with the game's own
+  `SFXPowerManager.AddPower`. The feed hooks the charge's own `SFXPowerScript_BioticCharge.StartPhase` (an event: ProcessEvent,
+  and the override is what runs). ME2's Charge targets the game's own selection, so the hand wheel's push puts the lock's target
+  there for its `ActivatePower` call; drones refuse it (`mevr vfx chargedrones on` for tests on Save 4). Logs `vfx:`, `power
+  vfx:`; snapshots `"vfx"`, `"mod"."powerVfx"`. **The bolt** (research/86 sections 10.6-10.7; `core/vr/VfxBolt`, HostServices v48
+  `setVfxBolt`, `game/PowerVfxBolt.inc`; `[Vfx] bolt = 1` by default since 2026-11-24 (the owner), `mevr vfx bolt feed off` live; so
+  the sequels' depth taps hook at attach for every player, and the renderer warms up once before the first cast): every
+  accepted cast of the kinds `[Vfx] boltPowers` lists (`throw` by default since 2026-11-25, the owner: only the throw kind;
+  `throw, pull, warp` as before: Throw, Pull, Warp; Lift, Lash as Pull; Flare, Singularity as Warp: `bolt::KindOfPower`) charges in the drawn
+  left palm and flies to the target in its kind's colours (each sprite and ribbon names its palette, `Frame::palettes`: one pass
+  for every effect). ME1's arrives at the game's release (`NoteBoltRelease`); the sequels' ride their own projectile, handed over
+  by ME2's `BioActivePower.SpawnProjectile` event (moved there to the palm with `SetLocation`) and ME3's
+  `SFXPowerCustomAction.ReleaseProjectilePower` (both pooled: a run takes only one spawned within 4 m of the player while it
+  waits), the hit their `Explode`. `mevr vfx bolt <throw|pull|warp> [m] [at <s> [holdS]]` tests it without a power.
+  **Round cover, automatic** (research/86 section 10.10, the owner 2026-11-24; `core/vr/PowerArc`, `game/PowerArc`): each aimed
+  cast's way from the palm to the chest is the straight line if clear, else the gentlest clear curve left, right, over or hooking
+  in late (`Engine.Actor.Trace` with actors, a 12-unit box, the target not counted; at most 220 traces); the bolt draws it
+  (`bolt::Event::bend`, `curved`) and on the sequels the game's projectile flies it (its own seeking off: ME2 `AcquiredTarget`,
+  ME3 `bSeekingEnabled`; its `Velocity` set each tick by `power_arc::Steer`). A lock survives cover 3 s (`lockCoverS`), and a push
+  with nothing locked seeks within `seekDeg` 25 (seen or behind cover, if a way reaches it). `[PowerWheel] arc`, `arcOver`,
+  `arcMaxBendM`; `mevr powerwheel arc [on|off|auto | find [maxM] | force <left|right|over> <bend> | force off]` (find: a point
+  behind cover near the player; force: every way that curve, to check the steering without cover); `tools/power-vfx-audit.ps1
+  -DroneAt "x y z"`; log `power arc:` (each cast's target's physics, health and shields 1.2 game seconds later, and on the sequels
+  what the Explode's own call did; `mevr powerwheel arc`'s `lastSeek`, `lastFlight`, `lastWatch`). **Enemy first, shown before the
+  push** (research/86 section 10.11, the owner's yes 2026-11-24: one rule the player can rely on, every game): every aimed power,
+  target or place, takes the locked enemy, else the sought one (nearest the hand's ray within `seekDeg`, in sight or behind cover,
+  a way reaching it), else a place power's spot on the level, else is refused (core `PickAim`, `SeekOrder`: the one shown kept while
+  nothing beats it by 4 degrees); the marker stands on that answer before the push (`game/PowerWheel` `UpdateSought` every 0.2 s,
+  `TakeSought` at the cast: what it marks is what the push takes), an enemy behind cover with broken brackets, a hollow centre and
+  an arch (`LockView::hidden`, a padding byte: same size). The biotic gestures all seek by the gaze too. **The gun's target
+  first** (research/86 section 10.12, the owner's yes 2026-11-25: "firing at a nearby enemy but the biotic aim is still at the
+  far away one"): pointed at by the left hand, else the hostile within `[PowerWheel] lockGunDeg` 5 of the held gun's barrel
+  (`weapon::Current`; `LockCandidate::gunDeg`, `LockState::gun`, kept 3 degrees wider or 1 s after the gun leaves it), else the
+  automatic resolver and the seek, which weigh nearness 1 and 0.6 degree a metre (`kAutoNearDegPerM`, `kSeekNearDegPerM`; were
+  0.1 and 0.05). `mevr powerwheel lock`
+  (`the marker shows ...`), status `lock.pick`/`sought`/`soughtHidden`; `mevr powerwheel push marked [s]` (tests: a push once the
+  marker shows a hostile behind cover). **The hidden-enemy fixture:
+  `tools/power-arc-cover.ps1 -Game LE1|LE2|LE3 -Holder <you>`** (inside an open stretch with the class's powers; research/86
+  10.10.1): a spot from `arc find` (`-Places`, `-CoverPlaces N` beside CoverLinks, `-DensityPlaces N` beside dense mesh cells), an
+  enemy there (ME2: the level's drones moved, its factories fired, `-Spawn`; ME3: `mevr spawnarch <n> x y z [yaw] [noai]`, a pawn
+  archetype spawned, its controller and the level's combat squad's `AddMember`, pushed in the same tick, `-Template`; ME1:
+  `spawnpawn` then `mevr setloc <n> x y z`), the lock's scan checked ("behind cover from the ray", nothing locked), a push per
+  power; `cover.md`/`cover.json` say hidden, curved, the game's projectile on it, took effect. Seen on the fake headset on all three
+  games: Throw, Pull/Lift and Warp sought an enemy wholly hidden from the hand, curved round or over its cover and took effect
+  (ME2 drones: Throw killed one inside its Explode, Warp shields 180 to 16; ME3 troopers: thrown, health 251 to 85, 190, 60; ME1
+  mercenaries: thrown, lifted, Warp health 45 to 39); enemy first since: on all three the marker showed the hidden enemy before the push and the push took it, research/86 10.11).

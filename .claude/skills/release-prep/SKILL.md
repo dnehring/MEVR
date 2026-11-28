@@ -58,7 +58,7 @@ default `-Games LE1,LE2,LE3`; `-Payload <folder>` to test the packaged `payload`
 
 Compare a fresh install's settings with the owner's tuned ones before QA: the shared `%LOCALAPPDATA%\MEVR\settings.ini`
 (and the old `ASI\LE1MEVR.ini`) and the active `MELEVR.ini` profile against what `ini::HalcyonReleaseIni` /
-`tools/deploy-asi.ps1` write fresh and the code defaults (CLAUDE.md "The owner's dev settings are the shipped defaults").
+`tools/deploy-asi.ps1` write fresh and the code defaults (docs/systems/installer-and-release.md, "The owner's dev settings are the shipped defaults").
 A difference the owner tuned is a candidate default: **ask before changing a player-facing default**. Balanced must still
 equal the shipped performance defaults (research/60). After a game update, `tools/inventory-game.ps1` (exe 2.0.0.48602).
 

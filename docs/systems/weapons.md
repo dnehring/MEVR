@@ -1,0 +1,209 @@
+<!-- SPDX-License-Identifier: MIT -->
+# Weapons
+
+Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Moved verbatim from CLAUDE.md on 2026-11-27 (its "Systems" table is the map of these files); keep it current when the system changes.
+
+## Physical grenades and melee
+
+- Physical grenades and melee (LE1, `game/Throwables` + `core/ik/Throwing`, research/20,
+  `[Throwables]`): a new grip squeeze (either hand by default since 2026-11-07) at the grenade slot (left side of the chest) takes one, a fast
+  release throws it (the game's `UseGrenade`; its disc re-aimed from the hand in a post-handler of
+  `BioGrenade.LaunchGrenadeAtPoint`), a slow one puts it back; a fast stroke with an enemy in reach
+  is `TryMelee`. Claimed squeezes run before holsters; a left squeeze in the support grip's zone is the
+  support grip, never a grenade. X is the hand power wheel only on foot while `[PowerWheel] on = 1` (tap or hold).
+  `grenadeButton = 0` ships by default (and `hands = both`); an old `grenadeButton = 1` and `hands = right` move once behind `[Throwables] powerWheelX`.
+  An explicit later `grenadeButton = 1` restores game X on foot only with the hand wheel off. **Melee is the gesture only** (research/20
+  "Gesture only", 2026-11-05): B no longer melees on foot (`meleeButton = 0`, migrated once); with the weapon away the
+  right FIST (grip and trigger) punches through `BioPlayerInput.ActivatePower(Pistol_Whip)` (`meleeFist`; the left hand
+  doesn't, its trigger and grip are the squad's); both hands share one cooldown that also waits out the game's melee
+  power's (`ik::throwing::RouteMelee`, `MeleeWait`). `mevr melee punch|strike` tests it without controllers.
+  **One melee for the trilogy** (2026-11-17, the owner: "B on ME2 and ME3 works as on ME1", melee is ME1's fist gesture;
+  research/20 "The trilogy's one path"): `game/Melee` is the one dispatcher (`Strike`: ME1's order of reasons) over each game's
+  adapter (ME1 `TryMelee`/`ActivatePower(Pistol_Whip)`; ME2 `TryMelee`, the held weapon's `MeleePowerName` and its BioPower's
+  cooldown; ME3 its native admission, `TryMelee`/`TryHeavyMelee`), and `ik::melee::Gestures` the one gesture core (rules
+  `Physical`: ME1's two detectors exactly, `tests/MeleeTests.cpp` compares; `Staged`: ME3's rules, its stroke melee on by
+  default since 2026-11-17 as on ME1 and ME2 (`[Throwables] melee`; `mevr melee requests|gestures on|off`), the heavy
+  "chamber and strike" opt-in until the owner's question 7, `mevr melee heavy-gestures on`). `game/Throwables` only feeds ME1's strokes (`melee::StepPhysical`, its
+  body frame); ME2's feed is `melee::Tick`. **B is kept from the game on foot in VR on every game** (`melee::AdjustPad`,
+  `gamepad::kFlagNoMeleeButton`; ME2 lost its `TryMelee`, `TryExitCover` and `LeaveWorld` on B there: question 16), and
+  ME2 has no punch with the weapon away (holstered, its pawn holds no weapon and its melee is the held weapon's), and squad placement
+  stands down only while B really reaches the game (`melee::BIsGameButton`). Logs `melee:`; `tools/le2-halcyon-run/melee.ps1`,
+  `melee-b.ps1` (B with a TryMelee call trace and a canary).
+
+## The level camera, aim assist, the gun kick
+
+- LE1 level camera (`game/view_level`, `core/vr/ViewLevel`, [research/24](../../research/24-view-level.md)):
+  each shot's recoil goes into the player controller's rotation (ControlRotation) and the rifles' pitch
+  kick never fades (`RecoilFadeSpeed=0`); with the stick's pitch off (`decoupledPitch`) the world tilted
+  (+30 degrees after 204 shots). A `PlayerTick` post-handler (before the camera update) holds its pitch and
+  roll at 0 on foot while the hand aims, and drops aim assist's zoom-snap target; not in cover, the
+  scope, the Mako or cinematic modes. The recoil is a hand pulse instead. `[Hands] levelCamera`,
+  `recoilHaptic`; log `view level:`. Aim assist's friction and adhesion (`SFXModule_AimAssist.ViewFriction`
+  / `ViewAdhesion`, which slowed and bent the stick's turn near enemies) are zeroed by CallFunction
+  post-handlers under the same conditions (cover included; not the sniper scope or the Mako):
+  `[Hands] aimAssist = 0` (1 keeps them), log `aim assist:` (research/24 section 7). **The gun model kicks instead**
+  (research/24 section 8, mod only; `game/gun_kick`, math `core/ik/GunKick`, unit-tested; `[Hands] gunKick`, `gunKickScale`;
+  the menu's Controls > Weapon drawn): each shot (the `SetWeaponRecoil` handler; its queued kick, else
+  `BioWeaponRanged.GetRecoil`, else the weapon's last) turns the gun muzzle up about the hand and moves it back along the
+  barrel (0.8-4 degrees, 0.4-2.2 cm by the recoil; a critically damped spring, peak at 22 ms, a tenth by ~120 ms; stacked
+  under a soft cap of 6 degrees and 3 cm), half with both hands, its back motion faded as the sights' approach weight
+  (`sights::RaisedWeight`) brings it to the eye. Arm IK's `Request::gunKick`, applied by the writer after the support grip;
+  each call's kick goes to `bone_pose::WrittenGunKicks` (the last two: an attachment updated late shows the one before) and
+  **`weapon::Current`, `BoneWorld` and `ModelInGunFrame` take it back out**, so the aim ray, the shots, ADS, the assist and
+  the scope capture follow the controller; only the sight's published centre (the window, the eyepiece) is put back on the
+  kicked model (`weapon::ToDrawn`). `mevr kick [recoilDeg] [shots] [ms]` fires synthetic shots. Logs `gun kick:` (heartbeat),
+  the weapon line's `the gun kick taken out of N readings`; snapshot `"mod"."gunKick"`.
+
+## Body holsters (only holsters draw)
+
+- LE1 body holsters (`game/Holsters`, `core/ik/BodySlots`, research/19): a right-grip squeeze at a
+  body slot draws that weapon through `SFXGameModeDefault.SwitchToWeapon` (ProcessEvent). The
+  right grip holds the gun (`gripHolds = 1`): let go at its slot to holster (`TryHolster`; while the draw still
+  animates, `IsSwitchingWeapons`, the game ignores it, so the holster waits for the switch's end unless the grip
+  closes again), elsewhere it goes back after `releaseGrace`; the grip is never RB. **Quick grabs** (research/19 section 14,
+  2026-11-26): a squeeze up to `[Holsters] grabBufferS` (0.2 s) after the hand left a slot, or begun that long before it got
+  there and still held, takes that slot's gun (`body_slots::Step::buffered`); on ME1 a grab's draw is followed until the game
+  takes it (`DrawWait`: the click then, not at the call; asked again every 0.1 s while the grip holds it, up to 4 s); a cast
+  with the weapon away kept the pawn busy 3.6-3.7 s (its finished `BioActivePower` waits a fixed 3 s for casting-animation
+  flags no animation clears): game/PowerWheel clears them once it's finished (`mevr powerwheel unarmed finish on|off`); each
+  visit's log names the hand's offset from the slot's centre and the grip's peak. **The right stick click held 0.3 s opens
+  the game's power wheel, let go closes it, a tap casts nothing** (the user, 2026-11-05; research/19 "Hold only"): the mod calls
+  `EnterPowerWheel`/`ExitPowerWheel` itself (`gamepad::PowerHoldFromStickClick`) and the click is never RB (`kFlagModPowerHold`),
+  because the game's RB casts the mapped power for any press under its 0.3 s; `powerWheel = y/x/b` are still RB.
+  Contact haptics while the hand is in a slot
+  (host `core/vr/Haptics`); the slots scale with the standing eye height from the floor (host
+  `core/xr/Floor`, STAGE). Seated uses fixed-metre head-relative reach points instead (research/19 section 12): raised,
+  forward hips, adjustable `seatedHipRight/Left`, `seatedShoulderRight/Left`, `seatedGrenade`; `seatedWeaponWheel = 1`
+  permits the native weapon wheel's draw on close as a seated button fallback. Squad weapons: below. Settings:
+  `[Holsters]` in `ASI\LE1MEVR.ini`.
+  **Only holsters draw** (`onlyHolstersDraw = 1`, 2026-10-25): on foot in VR with tracked controllers, once the
+  CallFunction hook is in, the game's own draws with the weapon away (`SFXPawn_Player.DrawPrimaryWeapon`: melee and
+  grenade buttons, the weapon wheel, the holster key's toggle) are skipped by `engine/call_function`'s skip handler (it
+  consumes the call's EX_EndFunctionParms; only for a script function without parameters), with a short buzz in the
+  right hand. The trigger too (RT is `SFXGameModeBase.FireWeapon`, which draws first), without the buzz (a fist pulls it).
+  **The skip only works since 2026-11-04** (research/19 "The trigger's draw"): FFrame is packed on 4 bytes, `Node` at 0x14 in
+  LE1 (`engine::adapter::kFrame`), and the old 0x18 made every skip fail silently. Medi-gel and powers still draw (callers `SFXGameModeDefault.UseFirstAid`, `TryUseMappedPower`,
+  `EnterPowerWheel`, matched against the skip handler's caller; the lead's decision 2026-10-26). A grenade taken with
+  the weapon away is ours (`holsters::AllowGameDraw`). Logs `holsters: the game wanted to draw your weapon (<caller>):
+  refused`, `... for <caller>: let through` and, for a draw by any other route, `holsters: the <gun> came out without a
+  holster grab (triggers, grips)`. The shotgun's slot is the left hip (`hipLeft`, a cross-draw).
+  **The sequels** (2026-11-16, research/le2-vrik.md "Holsters on the sequels"): the same module with each game's names (the
+  inventory chain by family; ME2's draw `BioPlayerController.SwitchWeapon` then `BioPawnBehavior.SetActionState(1)`, holster
+  `TryHolster`, drawn `BioPawn.ActionState == 1`); only holsters draw on every game (the owner, 2026-11-16): on ME2
+  `BioPlayerInput.IsCombatEnabled` is answered false inside FireWeapon, TightAim, TryReload and Next/PrevWeapon while the
+  weapon is away (one rule, `RefuseGameDraw`); ME3 keeps no holstered state. The module asks `ue3::runtime::Up()`.
+  **ME2 in a fight** (the owner, 2026-11-18; research/le2-vrik.md "A gun let go in a fight"): TryHolster refuses in combat, so a
+  let-go there calls its own last step, `BioPawnBehavior.SetActionState(0)` (`[Holsters] combatHolster = 0`: the refusal); a let-go
+  mid-reload, mid-power or mid-transition waits up to 4 s; a draw nobody asked for (the wheels' `Deactivated`, `OnCombatStart`,
+  Kismet: native `SetActionState(1)` no hook refuses) is put back at once unless a power runs or a wheel's order waits.
+  **The owner's answers of 2026-11-17** (docs/trilogy-plan.md questions 13-15): a grab's draw asks `IsCombatEnabled` first on
+  every game, ME1 included, and a refusal is the refusal buzz; ME3's heavy weapon in hand refuses a grab at a slot (a switch
+  would throw it away: `body_slots::Input::switchLosesHeld`); on the sequels the right stick click the mod owns never reaches
+  the game as R3 (their R3 opens the area map; host-only `gamepad::Options::keepPowerClick`), ME1's R3 still does.
+
+## The vent
+
+- LE1 vent ([research/45](../../research/45-vent.md), `core/ik/Vent`, `game/Vent`; `[Vent]`; a mechanic change, docs/trilogy-design.md's
+  change log): weapon drawn, the left grip squeezed in the receiver zone (a box in the gun's frame over and ahead of the right hand,
+  `zone*`) of a HOT gun (heat >= `ventMinHeat` 0.3 of `ventMaxHeat` 1.0 [verify the scale: the log says what heat each overheat
+  happened at]) then racked back fast (`ventSpeedMS` 1, `ventTravelM` 0.05) and released: `BioWeaponRanged.m_fCurrentHeat = 0`,
+  `m_bOverheated = false` (journalled), `DoCoolDownEffect` through ProcessEvent, both hands pulse, `ventCooldownS` 4. Arbitration:
+  while the left hand is in a hot gun's receiver zone and no support grip is held, `support_grip` reports the squeeze "away from the
+  gun" (`vent::MasksSupportZone`), so it reaches the mod: grenades first, then the vent; a cool gun's receiver is the support grip.
+  No game function cools a weapon. Logs `vent:`; snapshot `"mod"."vent"`. **The visible rack** (section 6, 2026-11-04,
+  `[Vent] animate`, mod only, [verify]): while the hold lasts a part of the gun's own model (`<type>Part = auto`: pistol
+  `Barrel_Upper_front`, assault rifle `Scope`, sniper none; a model without one logs its bone list once) follows the hand
+  back along the gun, clamped to `partTravelUnits`, and springs home at the release (`ik::vent::Rack`), written into the
+  gun's SpaceBases after its UpdateSkelPose (`engine/bone_pose` weapon-part stage, `BonePose.ventPart`; ForceSkelUpdate if
+  the gun isn't posed by itself). `mevr vent heat <f> [hold] | rack [f] [s] | part` test it without controllers,
+  `tools/make-rack-recording.py` the whole gesture under a replay with `-Inputs`. Logs `vent: rack:`; snapshot
+  `"mod"."vent"."rack"`.
+
+## Gun sights
+
+- LE1 gun sights ([research/21](../../research/21-sights-and-scopes.md), HostServices v13): a collimated red
+  dot / holo per gun (a quad 50 m out along the sight line, `eyeVisibility` = the eye looking through the
+  window) and a 4x picture-in-picture scope on the sniper rifle (a disc at the eyepiece for the aiming
+  eye, magnifying the OTHER eye's image, copied as Halcyon releases it: `testloop::SetReleaseTap`). Since
+  2026-10-25 a **virtual eyepiece** (research/21 section 13): with the eye up to `[Sights] scopeMaxM` (0.70 m)
+  behind it the picture looks `scopeFieldDeg` (22) across, the zoom true across it, a dark rim, a shadow crescent
+  at `scopeEyeBoxM` (0.05 m) off the line (`vr::sights::VirtualView`; `scopeFieldDeg = 0`: the old 2 cm lens; log
+  `sights: the scope's picture was up N frames: ...`; the Sight struct grew: host and mod deploy together). Since
+  2026-10-27 **scopes are pulled to the eye** (research/21 section 14, mod only): raised, a scoped gun slides back along its
+  line (the assist's weights and spring, at most `[Sights] scopePullMaxM` 0.15) until the model's eyepiece is
+  `scopeReliefM` (0.12 m; never inside the near plane, `LocalPlayer.NearClipPlane` 10 units, + 2 cm) from the aiming eye,
+  and the picture is that eyepiece seen from there (`<type>Lens`, gun units); `<type>Hide` bones (sniper `Scope_Lens`, its
+  glow [verify]) are hidden while the picture is up (`game/scope_parts`: HideBone through ProcessEvent, shown again on a
+  switch, holster or unload; the gun's materials logged once per model). Since 2026-10-27 (later) **a scope's picture
+  only while aiming down the sight** (research/21 section 15, mod only; `core/vr/Ads`, Overlord's ADS, GPL-3.0): Overlord's
+  corridor (the centre eye 0.15-1.5 m behind the muzzle, 9 cm beside the bore, -2.5/+16 cm, 30 degrees; exit 0.10-1.7,
+  13 cm, -6/+22, 40), 100 ms dwell each way, plus our reach (the eye within `[Sights] adsReachM` 0.55 m of the sight, `adsReachExitM` 0.80
+  to leave; since 2026-11-06, research/21 section 19: a gun pulled into the shoulder pushes the scope away up to `scopeAdsPushM` 0.15 so the
+  eyepiece stays the relief ahead, the lens part hides whenever the gun is raised, a red dot shows to an eye up to 8 cm past its window, and
+  Halcyon's crosshair hide acts through the kept handler on any game-thread event; section 20: a rifle or shotgun with the
+  right grip in the calibrated shoulder zone and the head along the barrel, `vr::ads::AtShoulder`, `[Sights] shoulderAds`,
+  is ADS and fully raised at once, flag `kShouldered` widens the host's dot box to 0.10 m; section 21: raised (`kRaised`) the
+  same box, and the dot is kept inside its window, `vr::sights::ReticleInWindow`; section 22: raised, the nearer eye gets the
+  dot however far off the line, `vr::sights::NearestEye`, and the ring shows only raised or with a dot), all on the gun WITHOUT the assist's move; below ADS the mod publishes no scope (kind None: no picture, the
+  model's own lens, no scope capture), `scopeMaxM` only with `ads = 0`. The assist's 10-degree cone is gone: Overlord's
+  continuous approach weight (angle 5-45 degrees, smooth corridor edges) x distance weight drives the sideways move (dots
+  and holos at most `assistDotMaxM` 0.03) and the pull (dot none, holo 5 cm, scope under 3x 10 cm, scopes
+  `scopePullMaxM`; under ADS `scopeAdsPullMaxM` 0.35 with Overlord's thermal spring, 24/s, 0.9 m/s, so the eye reaches the
+  relief). Logs `sights: ADS on/off (...)`; snapshot `sights.ads`. The assault rifle is a red dot again (`scope 1.5`, the
+  day-old migrated value, back to `dot` once; marker `ads`). The
+  mod places them (`game/sights`, `[Sights]` in `ASI\LE1MEVR.ini`); the host draws them
+  (`src/plugin/SightLayers.cpp`, pictures and shader in `SightPictures.cpp`; offline look:
+  `mevr-sight-preview`). Scoped shots get the zoomed aim error via a `GetPlayerAimError` post-handler
+  (`bIsZoomed` set for one native call only: never set it where the camera can see it, research/18).
+  Alignment assist (research/21 section 8): raised to the face, the gun slides so the sight line runs
+  through the aiming eye (`vr::sights::AssistTarget`/`AssistSpring`, `[Sights] assist*`, arm IK's
+  `Request::gunShift`, measured without its own shift); hands within `[Hands] reachNearFaceM` of the eyes
+  aren't reach-scaled by the arm-length calibration. The dot shows to one eye, the nearest within `[Sights] eyeBox`
+  of the window. Shots converge on what the sight line hits (`Actor.Trace` each tick, `[Sights] converge`, log
+  `hand aim: shot N:`). The sight sits on the model: a bone named for a sight (`vr::sights::SightBone`; a scope's
+  eyepiece `Scope_Eye` before its front lens), followed live in the world every tick (`weapon::BoneWorld`: ME1's guns
+  unfold for a second after a draw, and the first tick's model isn't aimed yet), with its side offset; else the
+  height from the bones' top (`vr::sights::ModelTop`; the mesh bounds are a loose 15-22-unit box), re-read every
+  0.25 s. Log `sights: the <gun>'s sight sits on its '<bone>' bone: ...`. Long guns without a rifle calibration borrow the pistol's grip
+  frame. **Our quads are metric; Halcyon's Stereo 2 isn't** (research/21 section 9: eyes rendered `sfr2HalfEyeUU`
+  from the midpoint, each image moved 1.27 degrees outward at submit by `sfr2Convergence` with swap-eyes): the fix is
+  a metric stereo mode in Halcyon (a separate job), not per-eye corrections of our quads. **The game's own optics** (research/21
+  section 16, 2026-11-03): the player's guns are 8 meshes (a and b per type); the rifles' measured eyepieces and housings
+  (`vr::sights::OpticFor`: SNPa's glass is 13.5 units behind `Scope_Eye`, behind the grip), `<type>Lens`/`<type>Hide = auto`;
+  the held weapon's magnifications from its `Stats.AimModes` (`sniperRifle = scope auto`: 3.5x, 7.0x; a right-stick flick under
+  ADS steps them, `zoomStick`); `reticle = game`: the game's sniper view (the mod publishes `GUI_SF_HUD.Reticule_I4E/I4C/I41`'s
+  resources in the sight; the host composes two layers once, `SightLayers` PrepareArt, layout `vr::scope_art` from
+  `tools/scope-art.py`; the duplex if not found). **It can't load** (the game frees those textures, research/21 section 16),
+  so **`reticle = duplex` is the default** since 2026-11-04 (the owner; an old file's `game` is kept and falls back to it).
+  The sight struct grew: host and mod deploy together. **A red dot on the game's solid housing is seen through** (research/21
+  section 17, 2026-11-05; the assault rifles' boxes, `[Sights] dotWindow`): the mod sets `kWindow` (a `flags` bit, no size change)
+  and the host draws, for the dot's eye and behind its ring and dot, the other eye's image at 1x on a disc at the window
+  (`sv::WindowView`, the scope shader's window style, the eye copy; not the capture: its grade would show). Dots no longer slide
+  toward the eye (`assistDotMaxM` 0; 0.03 migrated once, marker `dotWindow`: the slide toggled at the corridor's edge while the
+  eye already sat on the line), and the dot's eye survives a 120 ms dropout (`sv::EyeHold`). Log `[MEVR-SIGHT] first window`,
+  `sights: the dot's window was up`; snapshot `sights.window`. **The sight takes one swapchain** (research/21 section 18; SteamVR
+  holds 16 a session, `mevr-swapchain-probe`): the picture at the image's origin, the reticle and ring beside it, each quad by
+  `imageRect` (the three of them refused on 2026-11-06 left the player with no dot or scope all session).
+
+## The scope capture
+
+- LE1 scope capture ([research/39](../../research/39-scope-capture.md), HostServices v20; **on by default since 2026-11-04**,
+  `[Sights] scopeCapture = 1`, an old file's 0 moved once (marker `scopeCapturePost`); measured in research/39 section 12: the
+  render thread +0.5 ms in a light scene, no GPU cost visible, the picture as sharp as the display instead of 2.2x below it;
+  **known issue, kept for now (the user):** the player's post chain adds a black speckle in dark areas, `scopeCapturePost = 0`
+  removes it and the grade; README's known issues): the scope's picture from a real zoomed render instead of the other
+  eye's image enlarged. The mod (`game/ScopeCapture`, hot-reloaded) spawns a `SceneCapture2DActor` (Actor.Spawn on the
+  player controller; the class's `bStatic`/`bNoDelete` defaults cleared for the call if set) with a
+  `TextureRenderTarget2D` of its own (`Create` on its default object; `scopeCaptureSize` 1024, FloatRGB), the update
+  skips off, the player's post-process chain, `FrameRate` `scopeCaptureRate` (150: once a frame under Halcyon's two Draws,
+  whichever clock the engine compares); enabled only while an eye is behind a scope (the host's `sightView` bits, held 0.5
+  s), pointed along the sight line each tick (`SetView` then `ForceUpdateComponents`, the field `2 atan(1.25 tan(11
+  deg) / zoom)`, the near plane 20 units past the muzzle), destroyed at shutdown, forgotten on a level change. It renders
+  through `FSceneRenderer::Render` before the eye render, into its own target, so RenderLevers runs it with index -1 (a
+  "capture" in the levers line). The host (`plugin/ScopeCaptureSource`) finds the render target's ID3D11Texture2D behind
+  `UTexture.Resource` by a guarded search (vtable in d3d11.dll, QueryInterface, the size; the target's own sits behind an
+  unaligned pointer, `+0xA0 -> +0x8`, found by the walk for objects of a texture's class, `NoteDevice`), keeps a
+  reference, and SightLayers samples it with the pose the presented Draw rendered (`[MEVR]` seams `NoteDrawArm` at the
+  pair-arm latch in `render_hook.cpp` and `OverlayFrame::pairArm` in `xr_session.cpp`), else the eye copy as before; the
+  reticle stays collimated. Logs `scope capture:`, `scope capture source:`; snapshots `"mod"."scopeCapture"`,
+  `"sights"."pictureSource"`/`"capture"`; offline `mevr-sight-preview`'s `scope-capture-*.png`.

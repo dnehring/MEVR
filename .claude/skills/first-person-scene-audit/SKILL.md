@@ -112,8 +112,8 @@ this skill is what to run and how to read it.
 
 4. **Fix, then A/B in one run**: give the fix a console switch (as `mevr convo eyes on|off`) and run the scenes twice with
    `-Before`; or rerun only the scenes that failed. Compare the `--audit` rows of the two passes (split them by time).
-5. **Write it down**: research/69 (an item in the status list, a section with the run tables, a log line), CLAUDE.md's
-   first-person paragraph (names and rules), CHANGELOG (in the player's words), notes/headset-checklist.md (what the owner should
+5. **Write it down**: research/69 (an item in the status list, a section with the run tables, a log line), docs/systems/conversations-world.md
+   (names and rules), CHANGELOG (in the player's words), notes/headset-checklist.md (what the owner should
    see), and docs/knowledge/gotchas if the same cause bit twice. Then land and install (`fake-headset-run`).
 
 ## 5. Normal numbers (2026-11-12)

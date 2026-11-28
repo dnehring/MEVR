@@ -111,7 +111,9 @@ WORKFLOW_NOTE = (
     'tools/mevr-log.ps1 -Game LEn [-Tag x] (what the logs said since your last call); tools/build.ps1 -Tree <tree> '
     '[-Target ...] [-Test] (one build per tree at a time, errors-only summary, a RESULT line, the real exit code); '
     'tools/worktree-init.ps1 (a fresh worktree\'s submodules and libraries); run-lock.ps1 -Take -Wait in the background '
-    'instead of polling a held lock. Wait for background work by its notification, never by sleep-and-read.')
+    'instead of polling a held lock. Wait for background work by its notification, never by sleep-and-read. A system\'s '
+    'documentation lives in its docs/systems/<area>.md (CLAUDE.md\'s "Systems" table maps them), never in CLAUDE.md; the '
+    'test loop (snapshots, replay, console) is the skill test-loop.')
 
 SUBAGENT_NOTE = (
     'Rules for subagents in this repository (research/93): never call mcp__ccd_turn__update_plan (subagents cannot); '
