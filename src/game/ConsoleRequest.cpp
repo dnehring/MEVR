@@ -78,10 +78,12 @@
 #include "mod/GameplayActions.hpp"
 
 #include <Windows.h>
+#if defined(MEVR_GAME_LE2)
 #include <ShlObj.h>  // SHGetKnownFolderPath: "mevr save"'s career folder (ME2)
 
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "ole32.lib")
+#endif
 
 #include <algorithm>
 #include <charconv>
