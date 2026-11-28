@@ -272,21 +272,55 @@ function Steer-Pawns {
 
 # Shoot the nearest hostile as a VR player does (lane BETA9, from the smoke run's own volley): the view turned to it, the right
 # controller aimed up or down at it, the trigger in three short pulls; $Volleys times, the nearest found again each time. The
-# held parts (Steer-Init -Hold 'grip': a drawn gun) stay. False when no hostile is listed.
-function Steer-Shoot([int]$Volleys = 1, [string]$Label = 'shoot', [double]$MaxMeters = 60.0) {
+# held parts (Steer-Init -Hold 'grip': a drawn gun) stay. False when no hostile is listed. -Match: pawns whose name matches,
+# hostile or not (a level's sleeping enemies, which wake when shot).
+function Steer-Shoot([int]$Volleys = 1, [string]$Label = 'shoot', [double]$MaxMeters = 60.0, [string]$Match = '') {
     for ($v = 0; $v -lt $Volleys; $v++) {
         $seen = Steer-Pawns
-        $targets = @($seen.pawns | Where-Object { $_.hostile -and $_.meters -le $MaxMeters } | Sort-Object meters)
+        $targets = @($seen.pawns | Where-Object { ($_.hostile -or ($Match -and $_.name -match $Match)) -and $_.meters -le $MaxMeters } | Sort-Object meters)
         if (-not $seen.eyes -or $targets.Count -eq 0) { Steer-Note "${Label}: no hostile to shoot at"; return $false }
         $t = $targets[0]
         $flat = [Math]::Sqrt(($t.x - $seen.eyes.x) * ($t.x - $seen.eyes.x) + ($t.y - $seen.eyes.y) * ($t.y - $seen.eyes.y))
         $pitch = [Math]::Atan2($t.z - $seen.eyes.z, [Math]::Max(1.0, $flat)) * 180.0 / [Math]::PI
         $yaw = [Math]::Atan2($t.y - $seen.eyes.y, $t.x - $seen.eyes.x) * 180.0 / [Math]::PI
         Steer-Face -Yaw $yaw -NoCheck
-        Steer-Note ("{0}: volley {1} at {2} ({3:0.0} m, {4}, pitch {5:0})" -f $Label, ($v + 1), $t.name, $t.meters, $t.verdict, $pitch)
-        $aim = 'aim@0@{0:0}' -f $pitch
+        Steer-Note ("{0}: volley {1} at {2} ({3:0.0} m, {4}, pitch {5:0}, the controller {6:0})" -f $Label, ($v + 1), $t.name, $t.meters,
+            $t.verdict, $pitch, ($pitch + $script:SteerAimPitchOffset))
+        $aim = 'aim@0@{0:0}' -f ($pitch + $script:SteerAimPitchOffset)
         Steer-Play ("stand+${aim}:0.3,stand+${aim}+rt:0.25,stand+${aim}:0.25,stand+${aim}+rt:0.25,stand+${aim}:0.25,stand+${aim}+rt:0.25,stand+${aim}:0.3")
         Start-Sleep -Milliseconds 1900
+        Steer-LearnAim $pitch
     }
     return $true
+}
+
+# The replayed controller's grip and aim poses are one pose, but a calibrated gun hangs from the real GRIP frame (its trim was
+# measured on real controllers, whose grip pose is tilted against the aim pose), so a replayed aim@ shoots that far off in pitch
+# (lane BETA9: 58 degrees down at the owner's calibration). With $script:SteerShotLog set to the mod's log, each volley's last
+# `hand aim: shot N:` line teaches the offset: the next volley's controller pitch is corrected by what the shot missed.
+$script:SteerAimPitchOffset = 0.0
+$script:SteerShotLog = $null
+$script:SteerShotSeen = 0
+function Steer-LearnAim([double]$WantedPitch) {
+    if (-not $script:SteerShotLog -or -not (Test-Path -LiteralPath $script:SteerShotLog)) { return }
+    $stream = [IO.File]::Open($script:SteerShotLog, 'Open', 'Read', 'ReadWrite')
+    try {
+        if ($stream.Length -gt 400000) { [void]$stream.Seek($stream.Length - 400000, 'Begin') }
+        $text = (New-Object IO.StreamReader($stream)).ReadToEnd()
+    } finally { $stream.Close() }
+    $shots = [regex]::Matches($text, 'hand aim: shot (\d+): .*?the shot pitch (-?\d+) yaw')
+    if ($shots.Count -eq 0) { return }
+    $last = $shots[$shots.Count - 1]
+    $n = [int]$last.Groups[1].Value
+    if ($n -eq $script:SteerShotSeen) { return }
+    $script:SteerShotSeen = $n
+    $units = [double]$last.Groups[2].Value
+    $shot = (($units % 65536.0) + 65536.0) % 65536.0 * 360.0 / 65536.0
+    if ($shot -gt 180.0) { $shot -= 360.0 }
+    $miss = $shot - $WantedPitch
+    if ([Math]::Abs($miss) -gt 2.0) {
+        $script:SteerAimPitchOffset = [Math]::Max(-80.0, [Math]::Min(80.0, $script:SteerAimPitchOffset - $miss))
+        Steer-Note ("aim: shot {0} left at pitch {1:0.0} for {2:0.0} wanted: the controller's pitch now {3:+0;-0} from the target's" -f
+            $n, $shot, $WantedPitch, $script:SteerAimPitchOffset)
+    }
 }

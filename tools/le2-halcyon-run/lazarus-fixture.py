@@ -62,7 +62,9 @@ ROOMS = {
           "BioA_ProCer_260", "BioA_ProCer_270", "BioA_ProCer_280", "BioA_ProCer_300", "BioA_ProCer_310"],
          ["BioD_ProCer_220ctrltrans", "BioD_Procer_350BriefRoom", "BioA_ProCer_350", "BioH_Vixen_00"],
          {"player.medigel": 3, "plot.booleans.22": True, "plot.booleans.1665": True, "rotation.yaw": 16384,
-          "streaming_state:stream_leading_00": True, "streaming_state:stream_wilson_00": True}),
+          "streaming_state:stream_leading_00": True, "streaming_state:stream_wilson_00": True,
+          # the pistol loaded and five clips (a player has picked up clips since LS10; the early save's pistol is empty)
+          "player.weapons.0.ammo_used_count": 0, "player.weapons.0.ammo_total": 60}),
     # Freedom's Progress (BioP_ProFre; lane BETA9), from a save at the courtyard (the 400Turrets, 300Drones and 500Warhouse
     # levels loaded and shown, the follower tutorial ahead: the test career's AutoSave): before Veetor's door SFXDoor_16
     # (-9900 750 -13400, BioD_ProFre_501Veetor's), the heavy mech dead. The door's Veetor_Door sequence opens only with
