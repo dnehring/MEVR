@@ -1824,6 +1824,11 @@ void RunFrame() noexcept
     // ground truth available, every non-movie mode-8 scene is an in-engine cinematic.
     const int gmEff = moviePlayback ? 8 : (gmRaw == 8 ? 6 : gmRaw);
     ME2VR::D3DCapture::SetAutoGameMode(gmEff);
+#if defined(MEVR_ASI)
+    // [MEVR] research/57 section 12: a figure screen of ours (its squad member in the game's UI world): GetMenuMode's flat render,
+    // no flat panel (below).
+    ME2VR::D3DCapture::SetMevrFigure(!mevrFrontEnd && !moviePlayback && ::MevrSeams::WorldUiFigure(gmEff));
+#endif
     // Publish pause beside the effective mode so blocking GUI mode 7 remains a verified menu owner.
     ME2VR::D3DCapture::SetAutoPaused(ME2VR::EngineProbe::IsGamePaused());
 
@@ -2092,7 +2097,47 @@ void RunFrame() noexcept
     bool haveMono = false;
     bool mevrMonoImageReady = false; // [MEVR] a freshly copied image is required for table presentation
 
-    if (fs.shouldRender && flatPresentation)
+#if defined(MEVR_ASI)
+    // [MEVR] research/57 section 12: a figure screen of ours (GetMevrFigure: its flat render) shows no flat panel. The last clean
+    // eyes go out with their own tags (the level held around the screen) and the frame the game rendered (its UI world from its
+    // own camera; the screen's UI went to our panel) is the picture behind that UI (MevrSeams::WorldUiFigureFrame). (ME2's SFR
+    // has no wait for a fresh pair after a flat stretch: its stale-capture rule shows the live frame meanwhile.)
+    const bool mevrFigureNow = fs.shouldRender && sfrMode && flatPresentation && !moviePlayback &&
+        ME2VR::D3DCapture::GetMevrFigure() && g_publishedEyes.TaggedPair() && g_aerSwap[0] != nullptr && g_aerSwap[1] != nullptr;
+#else
+    const bool mevrFigureNow = false;
+#endif
+    if (mevrFigureNow)
+    {
+#if defined(MEVR_ASI)
+        ID3D11Texture2D* backbuffer = nullptr;
+        IDXGISwapChain* sc = ME2VR::D3DCapture::GetGameSwapChain();
+        if (sc) sc->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&backbuffer));
+        if (backbuffer) { ::MevrSeams::WorldUiFigureFrame(g_ctx, backbuffer); backbuffer->Release(); }
+        for (int eye = 0; eye < 2; ++eye)
+        {
+            auto const& publishedTag = g_publishedEyes.Get(eye)->tag;
+            projViews[eye].type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW_VALUE;
+            projViews[eye].pose = publishedTag.pose;
+            projViews[eye].fov = publishedTag.fov;
+            projViews[eye].subImage.swapchain = g_aerSwap[eye];
+            projViews[eye].subImage.imageRect.offset = { 0, 0 };
+            projViews[eye].subImage.imageRect.extent = { static_cast<int32_t>(g_aerSwapW), static_cast<int32_t>(g_aerSwapH) };
+            projViews[eye].subImage.imageArrayIndex = 0;
+        }
+        layer.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VALUE;
+        layer.space = g_localSpace;
+        layer.viewCount = 2;
+        layer.views = projViews;
+        rendered = true;
+        static bool s_mevrFigureLogged = false;
+        if (!s_mevrFigureLogged) {
+            s_mevrFigureLogged = true;
+            XLog("[MEVR-FIGURE] a figure screen of ours: the flat render is the picture behind it, the last clean eyes held");
+        }
+#endif
+    }
+    else if (fs.shouldRender && flatPresentation)
     {
         // Explicit flat owner: show the whole backbuffer to both eyes as one correctly-proportioned quad.
         EnsureMonoSwapchain();
@@ -3122,7 +3167,7 @@ void RunFrame() noexcept
         mevrFrame.appSpace = g_localSpace;
         mevrFrame.viewSpace = g_viewSpace;
         mevrFrame.context = g_ctx;
-        mevrFrame.worldFrame = rendered && !flatPresentation;
+        mevrFrame.worldFrame = rendered && (!flatPresentation || mevrFigureNow);   // research/57 s12: the held eyes are the world
         mevrFrame.menuOpen = ME2VR::Menu::IsOpen();
         mevrFrame.gameMode = gmRaw;
         mevrFrame.eyesValid = sightEyesValid;

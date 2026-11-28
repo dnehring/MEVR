@@ -6,7 +6,9 @@
 #include <string>
 
 struct ID3D11Device;
+struct ID3D11DeviceContext;
 struct ID3D11ShaderResourceView;
+struct ID3D11Texture2D;
 
 // The squad member behind the equipment, XMods and squad screens: the host's side (research/57 section 7; the mod's side:
 // game/UiWorldFigure). The mod's scene capture looks through the game's UI world's camera, but it lives in the level, whose
@@ -39,11 +41,13 @@ CaptureSwap BeginCapture(void* captureInfo, void* mainRenderer);
 void EndCapture(void* mainRenderer, CaptureSwap const& swap);
 
 // The figure's picture for this frame's world UI panel (Present thread), or nullopt: no figure wanted, the capture hasn't rendered
-// the UI world lately, or its texture isn't found.
+// the UI world lately, or its texture isn't found. One per game's adapter: LE1's (plugin/UiWorldFigure.cpp, our capture) and
+// the sequels' (plugin/UiWorldFigureSequel.cpp, the game's own frame).
 struct Picture {
     ID3D11ShaderResourceView* srv = nullptr;  // owned here; valid until the next ForFrame
     float decodeGamma = 1.0f;                 // the shader raises a sample to this (8-bit display-ready without an sRGB view)
     float opacity = 1.0f;
+    bool wholeWindow = false;                 // it covers the game's whole window (the sequels' frame), not the 16:9 stage
 };
 std::optional<Picture> ForFrame(ID3D11Device* device, float backdrop);
 
@@ -51,5 +55,16 @@ std::optional<Picture> ForFrame(ID3D11Device* device, float backdrop);
 void Forget();
 // Snapshot JSON (the host's "figure").
 std::string StatusJson();
+
+// ---- The sequels' adapter (plugin/UiWorldFigureSequel.cpp; research/57 section 12) ------------------------------------
+// None of LE1's seams above exist in MassEffect2.exe or MassEffect3.exe. There the screen keeps asking for the UI world, so the
+// game renders it as its own frame from its own camera (the renderer's flat menu render), and the renderer holds the eyes on
+// the last clean level pair, sends the screen's UI to our HUD panel and hands its frame here: it is the picture behind the UI.
+// Any thread: a screen of ours stands in game mode `mode` (the GUI mode) showing its squad member in the game's UI world (the
+// mod's state fresh, active, State::figure kFigureGameRender). MevrSeams::WorldUiFigure.
+bool GameRenderWanted(int mode) noexcept;
+// Present thread, each frame the renderer shows such a screen: its frame (the UI world's render without the screen's UI), copied
+// for the picture. MevrSeams::WorldUiFigureFrame.
+void NoteGameFrame(ID3D11DeviceContext* context, ID3D11Texture2D* frame) noexcept;
 
 } // namespace mevr::host::ui_world_figure

@@ -37,6 +37,7 @@
 #include "plugin/WheelPanel.hpp"
 #if defined(MEVR_WITH_MAIN_MENU)
 #include "plugin/Thespian.hpp"
+#include "plugin/UiWorldFigure.hpp"
 #endif
 
 #include <openxr/openxr.h>
@@ -161,6 +162,24 @@ unsigned OverlayLayers(const OverlayFrame& frame, const void** layersOut, unsign
                 mevr::host::hud_panel::Width(), mevr::host::hud_panel::Height());
             ctx.worldUiOwns = worldUi.owns;
             panel.backdrop = worldUi.backdrop;
+#if defined(MEVR_WITH_MAIN_MENU)
+            // A figure screen's squad member (research/57 section 12): the game's own UI-world frame behind the screen's UI,
+            // over the whole window (the sequels' movies fill it), at ME1's opacity (LE1's HalcyonOverlays BlitOptionsFor).
+            auto const pw = static_cast<float>(mevr::host::hud_panel::Width());
+            auto const ph = static_cast<float>(mevr::host::hud_panel::Height());
+            if (worldUi.owns && device != nullptr && pw > 1.0f && ph > 1.0f) {
+                if (auto const figure = mevr::host::ui_world_figure::ForFrame(device, panel.backdrop);
+                    figure && figure->srv != nullptr && figure->wholeWindow) {
+                    panel.figure = figure->srv;
+                    panel.figureRect[0] = 0.0f;
+                    panel.figureRect[1] = 0.0f;
+                    panel.figureRect[2] = 1.0f / pw;
+                    panel.figureRect[3] = 1.0f / ph;
+                    panel.figureOpacity = figure->opacity;
+                    panel.figureGamma = figure->decodeGamma;
+                }
+            }
+#endif
         }
         // The interaction label (the native prompt's band at the object): room is reserved for the panel, the label and the
         // pieces before the band is taken out of the panel. Never with a wheel's captured HUD, a screen or a menu.

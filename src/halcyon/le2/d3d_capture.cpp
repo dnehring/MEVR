@@ -166,6 +166,7 @@ std::atomic_bool g_menuMode{false};         // MANUAL flat-mode toggle (checkbox
 // mono automatically when g_monoMenus is on (the ME1 "mono or VR menus" bool). -1 = unreadable = VR.
 std::atomic<int>  g_autoGameMode{-1};
 std::atomic<int>  g_mevrFrontEnd{0};        // [MEVR] research/56 (T18): 0 none, 1 the front end's flat panel, 2 its 3D screen
+std::atomic_bool  g_mevrFigure{false};      // [MEVR] research/57 section 12: a figure screen of ours (its flat render, no flat panel)
 std::atomic_bool  g_monoMenus{true};        // ME1-style bool: true = menus/map flat mono (default), false = VR menus
 // [GM7PAUSE] Mode 7 (GUI) is NOT only full-screen menus - ME2 also reports it during live gameplay while
 // HUD elements are up (objective display, tutorial popups, aiming), which dropped all of COMBAT to a mono
@@ -1503,6 +1504,21 @@ bool MevrHudPanelDraw(ID3D11DeviceContext* ctx, DrawThunk& draw, bool textBatch)
                                              SfrUiMirrorArmed());
 }
 
+// [MEVR] research/57 section 12: a figure screen of ours renders flat (GetMenuMode) but stands on our panel: a UI draw of its
+// mono frame goes to the HUD panel, the frame left without it is the picture behind it (me2_xr.cpp hands it over). False: not
+// such a frame, or the draw wasn't taken.
+template <typename DrawThunk>
+bool MevrFigureUiDraw(ID3D11DeviceContext* ctx, DrawThunk& draw, bool textBatch) noexcept
+{
+#if defined(MEVR_ASI)
+    if (!ME2VR::CalcViewHook::GetVrEnabled() || !ME2VR::D3DCapture::GetMevrFigure() || !ME2VR::D3DCapture::GetMenuMode()) return false;
+    return ::MevrSeams::HudPanelDraw(ctx, [](void* d) noexcept { (*static_cast<DrawThunk*>(d))(); }, &draw, textBatch, true);
+#else
+    (void)ctx; (void)draw; (void)textBatch;
+    return false;
+#endif
+}
+
 // AER/DIBR: ONE full-frame render is copied to both eyes, so the UI draws ONCE - no per-eye mirror.
 // Just apply the [UIRATIO] scale so the HUD isn't stretched vertically like SFR/stereo were.
 template <typename DrawThunk>
@@ -1530,6 +1546,10 @@ void STDMETHODCALLTYPE MhDrawIndexed(ID3D11DeviceContext* ctx, UINT a, UINT b, I
 
     D3D11_VIEWPORT vp = {};
     const bool isUiDraw = IsUiDrawNow(ctx, vp);
+    if (isUiDraw) {   // [MEVR] research/57 section 12: a figure screen's UI on our panel
+        auto mevrFigureDraw = [&] { g_mhRealDrawIndexed(ctx, a, b, c); };
+        if (MevrFigureUiDraw(ctx, mevrFigureDraw, false)) return;
+    }
 
     if (isUiDraw && g_uiDupEnabled.load(std::memory_order_acquire) && g_originalRSSetViewports != nullptr && ME2VR::CalcViewHook::GetVrEnabled() &&
         !(ME2VR::D3DCapture::GetMenuMode() || ME2VR::CalcViewHook::GetCinematic()))   // mono frame -> draw UI once
@@ -1553,7 +1573,12 @@ void STDMETHODCALLTYPE MhDrawIndexedInstanced(ID3D11DeviceContext* ctx, UINT ipc
     if (g_mhRealDrawIndexedInstanced == nullptr) return;
     if (g_bbResourcePtr != 0 && g_currentRtvResourcePtr == g_bbResourcePtr) ++g_sfrBbDrawsThisPresent;   // [CLEARMAP]
     D3D11_VIEWPORT vp = {};
-    if (IsUiDrawNow(ctx, vp) && g_uiDupEnabled.load(std::memory_order_acquire) && g_originalRSSetViewports != nullptr && ME2VR::CalcViewHook::GetVrEnabled() &&
+    const bool mevrUiDraw = IsUiDrawNow(ctx, vp);   // [MEVR] asked once (research/57 section 12 below)
+    if (mevrUiDraw) {   // [MEVR] research/57 section 12: a figure screen's UI on our panel
+        auto mevrFigureDraw = [&] { g_mhRealDrawIndexedInstanced(ctx, ipc, ic, sil, bvl, sii); };
+        if (MevrFigureUiDraw(ctx, mevrFigureDraw, true)) return;
+    }
+    if (mevrUiDraw && g_uiDupEnabled.load(std::memory_order_acquire) && g_originalRSSetViewports != nullptr && ME2VR::CalcViewHook::GetVrEnabled() &&
         !(ME2VR::D3DCapture::GetMenuMode() || ME2VR::CalcViewHook::GetCinematic()))   // mono frame -> draw UI once
     {
         const int uiMode = ME2VR::CalcViewHook::GetVrMode();
@@ -1576,6 +1601,10 @@ void STDMETHODCALLTYPE MhDraw(ID3D11DeviceContext* ctx, UINT a, UINT b) noexcept
     // text renders once full-width -> cross-eyed -> scrambled.
     D3D11_VIEWPORT vp = {};
     const bool isUiDraw = IsUiDrawNow(ctx, vp);
+    if (isUiDraw) {   // [MEVR] research/57 section 12: a figure screen's UI on our panel
+        auto mevrFigureDraw = [&] { g_mhRealDraw(ctx, a, b); };
+        if (MevrFigureUiDraw(ctx, mevrFigureDraw, true)) return;
+    }
     if (isUiDraw && g_uiDupEnabled.load(std::memory_order_acquire) && g_originalRSSetViewports != nullptr && ME2VR::CalcViewHook::GetVrEnabled() &&
         !(ME2VR::D3DCapture::GetMenuMode() || ME2VR::CalcViewHook::GetCinematic()))   // mono frame -> draw UI once
     {
@@ -4254,6 +4283,9 @@ bool GetMenuMode() noexcept
     if (m == 8 || m == 9 || m == 10) return true;   // Movie / Galaxy / Orbital - genuinely flat, no depth exists
     if (m != 7) return false;                       // gameplay (and - 1 unreadable) -> fail OPEN to VR
 #if defined(MEVR_ASI)
+    // [MEVR] research/57 section 12: a figure screen of ours renders flat (one view from the game's camera: its UI world's
+    // picture), shown behind the screen on our panel with the eyes held (me2_xr.cpp), never on the flat panel.
+    if (g_mevrFigure.load(std::memory_order_acquire)) return true;
     if (::ME2VR::MevrBridge::WorldUiOwnsGui(m)) return false;   // [MEVR] a game screen of ours stands in the world (M4.3)
 #endif
     // [GM7PAUSE] GUI mode: flat only when a blocking menu has actually paused the engine. Without this,
@@ -4266,6 +4298,8 @@ bool GetMenuModeManual() noexcept { return g_menuMode.load(std::memory_order_acq
 void SetAutoGameMode(int mode) noexcept { g_autoGameMode.store(mode, std::memory_order_release); }
 void SetMevrFrontEnd(int state) noexcept { g_mevrFrontEnd.store(state, std::memory_order_release); }   // [MEVR] T18
 int  GetMevrFrontEnd() noexcept { return g_mevrFrontEnd.load(std::memory_order_acquire); }          // [MEVR] T18
+void SetMevrFigure(bool on) noexcept { g_mevrFigure.store(on, std::memory_order_release); }         // [MEVR] research/57 s12
+bool GetMevrFigure() noexcept { return g_mevrFigure.load(std::memory_order_acquire); }              // [MEVR] research/57 s12
 int  GetAutoGameMode() noexcept { return g_autoGameMode.load(std::memory_order_acquire); }
 int  GetMirrorPresentEvery() noexcept { return static_cast<int>(g_mirrorPresentEvery.load(std::memory_order_relaxed)); }
 void SetMirrorPresentEvery(int n) noexcept

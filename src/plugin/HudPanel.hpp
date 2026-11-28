@@ -159,6 +159,12 @@ struct Frame {
     // A game screen of ours owns the panel (ME2's screens on the wrist, plugin/MenusLe2; LE1's HalcyonOverlays passes it to
     // Render itself): the panel's dark parts at this opacity (BlitOptions::backdrop). 0: the HUD as it is.
     float backdrop = 0.0f;
+    // ... and the picture behind its UI (the sequels' figure screens: the game's own UI-world frame, research/57 section 12;
+    // BlitOptions' figure fields, the rectangle in panel pixels). Null: none.
+    ID3D11ShaderResourceView* figure = nullptr;
+    float figureRect[4] = {};
+    float figureOpacity = 0.0f;
+    float figureGamma = 1.0f;
     // Called after the panel was drawn (`shown`: its quad goes out) and before it's cleared for the next frame's UI: where
     // windows of this frame's UI are blitted onto quads of their own (the HUD pieces). Null: nothing.
     void (*beforeClear)(void* user, bool shown) = nullptr;

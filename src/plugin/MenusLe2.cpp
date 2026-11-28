@@ -26,6 +26,7 @@
 #include "plugin/HudPanel.hpp"
 #include "plugin/MainMenu.hpp"
 #include "plugin/OmniToolRail.hpp"
+#include "plugin/UiWorldFigure.hpp"
 #include "plugin/WorldUi.hpp"
 #include "plugin/WristBeam.hpp"
 #endif
@@ -343,7 +344,11 @@ unsigned Layers(MevrSeams::OverlayFrame const& frame, ID3D11Device* device, void
     {
         vr::controllers::State const controllers = vr::controllers::Latest();
         vr::hud_pieces::Pieces const pieces = vr::hud_pieces::Latest();
-        bool const piecesValid = pieces.size == sizeof(vr::hud_pieces::Pieces);
+        // A figure screen (research/57 section 12): the game renders its UI world, not the level, so Shepard's drawn arms aren't
+        // drawn or updated (his fingertip stood 0.9 m from the controller's, and a press on the screen missed, ME3 2026-11-28):
+        // the controllers touch and tap meanwhile, as without a body.
+        bool const figureUp = ui_world_figure::GameRenderWanted(frame.gameMode);
+        bool const piecesValid = pieces.size == sizeof(vr::hud_pieces::Pieces) && !figureUp;
         omni_rail::Frame rail;
         rail.session = session;
         rail.appSpace = appSpace;
@@ -558,6 +563,32 @@ bool WorldUiOwnsGui(int mode) noexcept {
     return handover || (mevr::host::world_ui::Ownership(mode) & 3u) != 0;
 #else
     return handover;
+#endif
+}
+
+bool WorldUiFigure(int mode) noexcept {
+#if defined(MEVR_WITH_MAIN_MENU)
+    // The figure screens' squad member as the game renders it (plugin/UiWorldFigureSequel.cpp, research/57 section 12).
+    bool const wanted = mevr::host::ui_world_figure::GameRenderWanted(mode);
+    static bool logged = false;  // Present thread
+    if (wanted != logged) {
+        logged = wanted;
+        mevr::log::Info("world ui: {}", wanted ? "a screen of ours shows the game's UI world: the renderer's flat render behind it, the "
+                                                 "eyes held on the level, its UI on our panel"
+                                               : "no screen of ours shows the game's UI world now");
+    }
+    return wanted;
+#else
+    (void)mode;
+    return false;
+#endif
+}
+
+void WorldUiFigureFrame(ID3D11DeviceContext* context, ID3D11Texture2D* frame) noexcept {
+#if defined(MEVR_WITH_MAIN_MENU)
+    mevr::host::ui_world_figure::NoteGameFrame(context, frame);
+#else
+    (void)context, (void)frame;
 #endif
 }
 

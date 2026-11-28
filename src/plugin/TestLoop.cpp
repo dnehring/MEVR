@@ -66,6 +66,7 @@
 #include "plugin/GamePointer.hpp"
 #include "plugin/MainMenu.hpp"
 #include "plugin/OmniToolRail.hpp"
+#include "plugin/UiWorldFigure.hpp"  // the sequels' figure (research/57 section 12)
 #endif
 
 #include "core/DevChannels.hpp"
@@ -909,6 +910,7 @@ ModuleBlocks ModuleStatus() {
     m.mainMenu = main_menu::StatusJson();
     m.omniRail = omni_rail::StatusJson();  // the omni-tool's rail on LE2 (M4.3)
     m.gamePointer = game_pointer::StatusJson();
+    m.figure = ui_world_figure::StatusJson();  // the game's own UI-world frame behind a figure screen (research/57 section 12)
 #endif
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
     m.questPacing = quest_pacing::StatusJson();  // ME1's frame pacing on the sequels (T10)
@@ -1155,6 +1157,10 @@ void OnEndFrameArmed(XrFrameEndInfo const& info) {
     std::vector<LayerShot> layers = ParseLayers(info);
     ++gCapture.armedFrames;
     bool complete = !layers.empty();
+    // The last frame it waits: a layer whose image wasn't released while armed is a held one (the renderer submits its last
+    // released image again: a reserved opening's clean eyes, the eyes behind a figure screen, research/57 section 12): its last
+    // released image is copied, so the snapshot shows what the headset does (it was black).
+    bool const lastChance = gCapture.armedFrames >= kMaxArmedFrames;
     for (LayerShot const& l : layers) {
         if (IsStatic(l.swapchain)) {
             continue;
@@ -1162,6 +1168,18 @@ void OnEndFrameArmed(XrFrameEndInfo const& info) {
         bool written = false;
         for (Staged const& s : gCapture.staged) {
             written = written || (s.swapchain == l.swapchain && s.written);
+        }
+        if (!written && lastChance) {
+            if (ID3D11Texture2D* const held = ReleasingImage(l.swapchain)) {
+                StageImage(l.swapchain, held);
+                for (Staged const& s : gCapture.staged) {
+                    written = written || (s.swapchain == l.swapchain && s.written);
+                }
+                if (written) {
+                    log::Info("test loop: the {} layer's image wasn't released while armed (held): its last released image is in the "
+                              "snapshot", l.name);
+                }
+            }
         }
         complete = complete && written;
     }

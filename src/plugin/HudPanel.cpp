@@ -1072,6 +1072,14 @@ XrCompositionLayerQuad const* Layer(Frame const& frame) noexcept {
         BlitOptions options;
         options.colourSeed = 2;  // the HUD panel's dither pattern, as LE1's
         options.backdrop = frame.backdrop;  // a game screen standing in the world (LE1's BlitOptionsFor)
+        if (frame.figure != nullptr && frame.figureOpacity > 0.0f) {  // its squad member behind its UI (LE1's BlitOptionsFor)
+            options.figure = frame.figure;
+            for (int i = 0; i < 4; ++i) {
+                options.figureRect[i] = frame.figureRect[i];
+            }
+            options.figureOpacity = std::clamp(frame.figureOpacity, 0.0f, 1.0f);
+            options.figureGamma = frame.figureGamma;
+        }
         if (Render(frame.context, frame.device, frame.session, frame.whiteScale, frame.screenUi && !frame.screenMasks ? Masks{} : frame.masks, options)) {
             float const width = std::clamp(frame.widthM, 0.3f, 4.0f);
             gQuad = {XR_TYPE_COMPOSITION_LAYER_QUAD};

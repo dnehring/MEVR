@@ -529,6 +529,18 @@ bool InterpolateDestinationWritten(void* interpolateMode, void* toMode, float co
 // UI in the eyes shows for the frame or two the opening takes. LE1's MevrBridge::WorldUiHoldFrame is the same function (its
 // xr_session.cpp keeps its name); ME3's me2_xr.cpp SFR pair. Not called by LE2 yet.
 bool WorldUiHoldFrame(int mode) noexcept;
+// Present thread, once a frame where the renderer decides its presentation: true while one of the game's screens of ours stands
+// in the GUI mode `mode` showing its squad member in the game's UI world (the squad record's Shepard, the loadout, the armour
+// locker; plugin/UiWorldFigure's sequel adapter, research/57 section 12). The game renders that world as its frame from its own
+// camera while the screen asks for it. The renderer then renders as for its flat menu presentation (one view from the game's
+// own camera, no head look: a picture, not a window that swims) but shows no flat panel: it keeps the last clean eyes (no copy
+// into the eye images, the last released images submitted with their own tags: the level held around the screen), sends the
+// screen's UI draws to our HUD panel (HudPanelDraw) and hands its frame to WorldUiFigureFrame. Not called by LE1 (its figure is
+// a scene capture of ours, plugin/UiWorldFigure.cpp).
+bool WorldUiFigure(int mode) noexcept;
+// Present thread, each frame WorldUiFigure holds, before OverlayLayers: the frame the game rendered (ID3D11Texture2D: the
+// backbuffer, the UI world without the screen's UI), copied for the picture our panel draws behind that UI.
+void WorldUiFigureFrame(ID3D11DeviceContext* context, ID3D11Texture2D* frame) noexcept;
 
 // =====================================================================================================================
 // 5. Input and threads

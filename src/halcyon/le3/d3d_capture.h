@@ -46,6 +46,9 @@ void UpdatePresentationState() noexcept; // once per Present: sole owner of MENU
 // read by me2_xr's cinematic decision the same Present: 0 none, 1 its flat panel (MENU_MONO "front end": the boot before
 // the title, a load from the menus), 2 ME1's 3D cinema screen (the title and its menus; in mono while no scene renders).
 int GetMevrFrontEnd() noexcept;
+// [MEVR] research/57 section 12: this Present's MENU_MONO is a figure screen of ours (MevrSeams::WorldUiFigure): its UI goes to
+// our HUD panel (EmitUiDraw) and me2_xr's mono branch holds the eyes and hands the frame over instead of the flat panel.
+bool GetMevrFigure() noexcept;
 bool GetMenuModeManual() noexcept;    // [AUTOMENU] the manual toggle alone, without the auto modes
 // [XSTATE] record one VR-cine (VrCineActive) edge for the per-window transition counter in
 // [FRAMETIME]. Caller takes the QueryPerformanceCounter pair around the edge itself.

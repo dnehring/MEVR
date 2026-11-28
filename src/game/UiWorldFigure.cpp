@@ -231,7 +231,7 @@ void Off(char const* why) {
     }
 }
 
-void Tick(wu::Settings const& settings, wu::Screen screen, wu::State& state) {
+void Tick(wu::Settings const& settings, wu::Screen screen, bool gameRendersUiWorld, wu::State& state) {
     if (!settings.figure || !wu::ShowsFigure(screen)) {
         Off(!settings.figure ? "[WorldUi] figure = 0" : "a screen without a squad member");
         return;
@@ -239,6 +239,7 @@ void Tick(wu::Settings const& settings, wu::Screen screen, wu::State& state) {
     gS.screen = wu::Name(screen);
     gS.wanted = true;
 #if defined(MEVR_GAME_LE1)
+    (void)gameRendersUiWorld;
     std::string why;
     std::optional<Camera> camera = ReadCamera(why);
     if (camera) {
@@ -302,8 +303,23 @@ void Tick(wu::Settings const& settings, wu::Screen screen, wu::State& state) {
     state.uiWorld = camera->world;
     Publish();
 #else
-    (void)state;
-    Fail("LE1 only");
+    // The sequels: the game renders its UI world itself while the screen asks for it; the host shows that frame.
+    if (!gameRendersUiWorld) {
+        Fail("the screen doesn't ask for the game's UI world (nothing stands in it)");
+        Publish();
+        return;
+    }
+    ++gS.ticks;
+    gS.failure.clear();
+    if (!gS.loggedUp) {
+        gS.loggedUp = true;
+        gS.loggedFailure.clear();
+        log::Info("ui world figure: the {} screen's squad member: the game renders its UI world from its own camera (the screen asks "
+                  "for it); the host holds the eyes on the level and shows that frame behind the screen's UI", gS.screen);
+    }
+    state.figure = wu::kFigureGameRender;
+    state.figureOpacity = settings.figureOpacity;
+    Publish();
 #endif
 }
 

@@ -203,6 +203,7 @@ std::atomic<unsigned long long> g_overlayClearedFrame{0xFFFFFFFFFFFFFFFFull};
 std::atomic_bool g_overlayHasContent{false};
 std::atomic_bool g_menuPresentation{false}; // authoritative MENU_MONO state
 std::atomic<int> g_mevrFrontEnd{0};          // [MEVR] T18: 0 none, 1 the front end's flat panel, 2 its 3D cinema screen
+std::atomic_bool g_mevrFigure{false};        // [MEVR] research/57 section 12: MENU_MONO for a figure screen of ours (no flat panel)
 std::atomic_int g_menuPresentationReason{0};
 // EGameModes is retained as cinematic telemetry only. It does not own menu presentation.
 std::atomic<int>  g_autoGameMode{-1};
@@ -1814,6 +1815,15 @@ void EmitUiDraw(ID3D11DeviceContext* ctx, const D3D11_VIEWPORT& vp, DrawThunk&& 
     // the GUI with a STALE fill FOV (the menu's raw render never runs ApplyFov, so "what the mod
     // rendered with" stays frozen at gameplay's near-square values) - the 2D GUI drew into a
     // ~34%-height viewport while the 3D scene was correct: the "menu squashed, model fine" report.
+    // [MEVR] research/57 section 12: a figure screen of ours renders flat (MENU_MONO) but stands on our panel: its UI goes there,
+    // the frame left without it is the picture behind it (me2_xr.cpp hands it over).
+    if (ME2VR::CalcViewHook::GetVrEnabled() && ME2VR::D3DCapture::GetMenuMode() && ME2VR::D3DCapture::GetMevrFigure())
+    {
+        auto& call = draw;
+        if (::MevrSeams::HudPanelDraw(ctx, [](void* user) noexcept {
+            (*static_cast<typename std::remove_reference<DrawThunk>::type*>(user))();
+        }, &call, false, true)) return;
+    }
     if (!ME2VR::CalcViewHook::GetVrEnabled() || ME2VR::D3DCapture::GetMenuMode() || ME2VR::CalcViewHook::GetCinematic()) { draw(); return; }
     // [LOADTOPO 2026-08-17] A loading/photo-result source may report ANY game mode (the Citadel
     // transit load was gm 0), but it stops producing SFR scene captures. Leave its 16:9 UI draw
@@ -5694,8 +5704,13 @@ void UpdatePresentationState() noexcept
     // [MEVR] a game screen of ours stands on the wrist or in the room (or is being opened): the GUI mode's input owner is
     // not a menu presentation; the world stays in stereo and the screen's UI goes to our HUD panel (as ME2's GetMenuMode).
     const bool worldUiOwns = ::MevrSeams::WorldUiOwnsGui(gmNow) || galaxyHeld;
+    // [MEVR] research/57 section 12: a screen of ours whose squad member stands in the game's UI world (MevrSeams::WorldUiFigure,
+    // the squad record, the loadout, the armour locker): the flat menu render (one view from the game's own camera), shown as the
+    // picture behind the screen on our panel with the eyes held on the level, never on the flat panel (me2_xr.cpp's mono branch).
+    const bool mevrFigure = !manual && !mevrFrontEnd && ::MevrSeams::WorldUiFigure(gmNow);
+    g_mevrFigure.store(mevrFigure, std::memory_order_release);
     const int demand = manual ? Manual : mevrFrontEnd ? (mevrFrontEndScreen ? Gameplay : FrontEnd) :   // [MEVR] T18
-        (menuInputOwner && !worldUiOwns) ? InputOwner : galaxy ? Galaxy : Gameplay;
+        mevrFigure ? InputOwner : (menuInputOwner && !worldUiOwns) ? InputOwner : galaxy ? Galaxy : Gameplay;
     const bool wasMenu = g_menuPresentation.load(std::memory_order_acquire);
 
     static int previousInput = -1;
@@ -5764,6 +5779,7 @@ void UpdatePresentationState() noexcept
 }
 bool GetMenuMode() noexcept { return g_menuPresentation.load(std::memory_order_acquire); }
 int GetMevrFrontEnd() noexcept { return g_mevrFrontEnd.load(std::memory_order_acquire); }   // [MEVR] T18
+bool GetMevrFigure() noexcept { return g_mevrFigure.load(std::memory_order_acquire); }   // [MEVR] research/57 section 12
 void NoteCineTransition(const LARGE_INTEGER& t0, const LARGE_INTEGER& t1) noexcept { XsNoteTransition(t0, t1, true); }
 bool GetMenuModeManual() noexcept { return g_manualFlat.load(std::memory_order_acquire); }
 void SetAutoGameMode(int mode) noexcept { g_autoGameMode.store(mode, std::memory_order_release); }

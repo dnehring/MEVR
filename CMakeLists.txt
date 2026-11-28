@@ -1167,6 +1167,9 @@ src/plugin/MainMenu.cpp src/plugin/MainMenu.hpp src/plugin/MainMenuSettings.cpp
                 src/core/vr/GamePointer.hpp src/core/vr/HudPieces.cpp src/core/vr/HudPieces.hpp src/core/gfx/Raster.cpp
                 src/core/gfx/Raster.hpp src/core/gfx/Swf.cpp src/core/gfx/Swf.hpp src/core/gfx/SwfFont.cpp src/core/gfx/SwfFont.hpp
                 src/plugin/WorldUi.cpp src/plugin/WorldUi.hpp
+                # The figure screens' squad member as the game renders it (research/57 section 12): the sequels' adapter of
+                # LE1's plugin/UiWorldFigure (MevrSeams::WorldUiFigure, WorldUiFigureFrame).
+                src/plugin/UiWorldFigureSequel.cpp src/plugin/UiWorldFigure.hpp
                 src/plugin/Thespian.cpp src/plugin/Thespian.hpp src/core/vr/Thespian.cpp src/core/vr/Thespian.hpp
                 src/core/voice/ScriptMatch.cpp src/core/voice/ScriptMatch.hpp
                 src/plugin/GamePointer.cpp src/plugin/GamePointer.hpp src/plugin/WristBeam.cpp src/plugin/WristBeam.hpp

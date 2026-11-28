@@ -64,6 +64,11 @@ Screen FromTag(std::string_view tag) {
     if (SameText(tag, "SkillGameBypass") || SameText(tag, "SkillGameDecryption")) {
         return Screen::SkillGame;
     }
+    // Both sequels' armour locker (SFXSFHandler_PCPersonalization, Shepard in the game's UI world): ME1's equipment, where ME1
+    // changes armour (its lockers open the equipment screen); it stands by the locker it was opened at (research/57 section 12).
+    if (SameText(tag, "Personalization")) {
+        return Screen::Inventory;
+    }
 #endif
     return Screen::None;
 }

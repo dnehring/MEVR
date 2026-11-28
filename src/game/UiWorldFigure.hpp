@@ -15,12 +15,18 @@
 // (its place, rotation and field of view, each tick) into a 16:9 render target, with the UI world's own post-process chain; the
 // state tells the host which render target is ours and where both worlds are, the host renders that one capture with the UI
 // world's scene instead of the level's (plugin/UiWorldFigure, in the capture loop's hook) and draws its picture behind the game's
-// UI over the 16:9 stage, as the flat game shows it. [WorldUi] figure, figureOpacity. LE1, game thread.
+// UI over the 16:9 stage, as the flat game shows it. [WorldUi] figure, figureOpacity. Game thread.
+//
+// The sequels (research/57 section 12): none of LE1's native seams exist in their exes, so the screen keeps asking for the UI
+// world (game/WorldUi's KeepsUiWorld) and the game renders it from its own camera, as the flat game does; the state says so
+// (State::figure kFigureGameRender) and the host holds the eyes on the level and draws that frame behind the screen's UI
+// (plugin/UiWorldFigure's sequel adapter, MevrSeams::WorldUiFigure). No capture, no engine write.
 namespace mevr::game::ui_world_figure {
 
 // Each tick of the world UI with a screen of ours up: while it shows a squad member and [WorldUi] figure is on, our capture
-// looks through the UI world's camera and `state` carries the figure's fields; otherwise the capture is off.
-void Tick(vr::world_ui::Settings const& settings, vr::world_ui::Screen screen, vr::world_ui::State& state);
+// looks through the UI world's camera and `state` carries the figure's fields (LE1); on the sequels, `gameRendersUiWorld` (the
+// screen still asks for the game's UI world) makes it the game's own render. Otherwise the capture is off.
+void Tick(vr::world_ui::Settings const& settings, vr::world_ui::Screen screen, bool gameRendersUiWorld, vr::world_ui::State& state);
 // No screen of ours: the capture off (kept for the next one).
 void Off(char const* why);
 // The mod unloads: the capture destroyed.

@@ -2008,8 +2008,46 @@ void RunFrame() noexcept
     // head-look treated symptoms - the quad itself was wrong for a primary presentation.
     // Menus and cinematics in mono still use the quad, exactly as they do in every other mode.
     const bool monoGameplay = (ME2VR::CalcViewHook::GetVrMode() == 0) && stereoIntent;
+    // [MEVR] research/57 section 12: a figure screen of ours (its MENU_MONO, d3d_capture's GetMevrFigure) shows no flat panel. The
+    // last clean eyes go out with their own tags (the level held around the screen, as WorldUiHoldFrame's hold) and the frame the
+    // game rendered (its UI world from its own camera; the screen's UI went to our panel) is the picture behind that UI.
+    // After it, until SFR has a fresh pair again (SOURCE_WAIT, a frame or two), the same held eyes instead of a flat frame.
+    static int s_mevrFigureTail = 0;
+    const bool mevrFigureHeld = fs.shouldRender && sfrMode && g_publishedEyes.TaggedPair() && g_aerSwap[0] != nullptr &&
+        g_aerSwap[1] != nullptr;
+    const bool mevrFigureNow = mevrFigureHeld && menuMono && ME2VR::D3DCapture::GetMevrFigure();
+    const bool mevrFigureWait = mevrFigureHeld && !mevrFigureNow && s_mevrFigureTail > 0 && stereoIntent && !sbsFrame;
+    s_mevrFigureTail = mevrFigureNow ? 45 : (s_mevrFigureTail > 0 && stereoIntent && !sbsFrame ? s_mevrFigureTail - 1 : 0);
 
-    if (fs.shouldRender && !sbsFrame && !dibrMode && !monoGameplay)
+    if (mevrFigureNow || mevrFigureWait)
+    {
+        ID3D11Texture2D* backbuffer = nullptr;
+        IDXGISwapChain* sc = ME2VR::D3DCapture::GetGameSwapChain();
+        if (sc && mevrFigureNow) sc->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&backbuffer));
+        if (backbuffer) { ::MevrSeams::WorldUiFigureFrame(g_ctx, backbuffer); backbuffer->Release(); }
+        for (int eye = 0; eye < 2; ++eye)
+        {
+            auto const& publishedTag = g_publishedEyes.Get(eye)->tag;
+            projViews[eye].type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW_VALUE;
+            projViews[eye].pose = publishedTag.pose;
+            projViews[eye].fov = publishedTag.fov;
+            projViews[eye].subImage.swapchain = g_aerSwap[eye];
+            projViews[eye].subImage.imageRect.offset = { 0, 0 };
+            projViews[eye].subImage.imageRect.extent = { static_cast<int32_t>(g_aerSwapW), static_cast<int32_t>(g_aerSwapH) };
+            projViews[eye].subImage.imageArrayIndex = 0;
+        }
+        layer.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VALUE;
+        layer.space = g_localSpace;
+        layer.viewCount = 2;
+        layer.views = projViews;
+        rendered = true;
+        static bool s_mevrFigureLogged = false;
+        if (!s_mevrFigureLogged) {
+            s_mevrFigureLogged = true;
+            XLog("[MEVR-FIGURE] a figure screen of ours: the flat render is the picture behind it, the last clean eyes held");
+        }
+    }
+    else if (fs.shouldRender && !sbsFrame && !dibrMode && !monoGameplay)
     {
         // MONO fallback (menu / loading / any non-split frame): show the WHOLE backbuffer to both
         // eyes as one quad -> no halving, no cross-eye.

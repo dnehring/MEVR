@@ -33,6 +33,9 @@ int RunWorldUiReturnTests() {
     CHECK(wu::CanPlaceWithView(wu::Screen::PartySelect, view.Available()));
     CHECK(!wu::CanPlaceWithView(wu::Screen::Inventory, view.Available()));
     CHECK(!wu::CanPlaceWithView(wu::Screen::Shop, view.Available()));
+    // The sequels' loadout right after it: the game renders its figure itself, no view on foot needed (research/57 s12)
+    CHECK(wu::CanPlaceWithView(wu::Screen::Inventory, view.Available(), true));
+    CHECK(!wu::CanPlaceWithView(wu::Screen::Shop, view.Available(), true)); // only a figure screen
     CHECK(!wu::ShowsFigure(wu::Screen::PartySelect)); // portraits, not the UI world's mannequin
     CHECK(pr::WorldGuiOwnsView(7, true, false)); // admitted screen beats outgoing cinema/movie state
     CHECK(!pr::WorldGuiOwnsView(7, false, false)); // cinematic's GUI blip is not a screen of ours

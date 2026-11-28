@@ -68,12 +68,6 @@ char const* Name(Screen screen);       // its library tag ("None" for None)
 inline constexpr std::uint32_t Bit(Screen screen) { return 1u << static_cast<unsigned>(screen); }
 static_assert(static_cast<unsigned>(Screen::Count) <= 32, "Screen bits fit Settings::screens");
 
-// Landing may open PartySelect before any on-foot camera exists in the destination.
-// Its Flash portraits can stand in the room over the destination's live camera.
-inline constexpr bool CanPlaceWithView(Screen screen, bool haveFootView) {
-    return haveFootView || screen == Screen::PartySelect;
-}
-
 // Presentation permission only: never a drawable State. No clock/platform dependency, so lifetime and matching are tested.
 class Opening {
 public:
@@ -145,9 +139,24 @@ struct Settings {
     bool figure = true;
     float figureOpacity = 0.0f;
 };
-// The screens whose squad member stands in the game's UI world (the figure).
+// The screens whose squad member stands in the game's UI world (the figure). On the sequels the same three: ME3's squad record
+// (CharacterRecord), its weapon bench and loadout (WeaponSelect: Inventory) and both sequels' armour locker (Personalization:
+// Inventory, as ME1's lockers open its equipment).
 inline constexpr bool ShowsFigure(Screen screen) {
     return screen == Screen::Inventory || screen == Screen::XMods || screen == Screen::CharacterRecord;
+}
+// State::figure: what stands behind the screen's UI. ME1: our scene capture of the UI world (research/57 section 7). The
+// sequels: the game's own render of its UI world (the screen keeps asking for it; the renderer holds the eyes on the level and
+// hands the host its frame: research/57 section 12, MevrSeams::WorldUiFigure).
+inline constexpr std::uint8_t kFigureCapture = 1;
+inline constexpr std::uint8_t kFigureGameRender = 2;
+
+// Landing may open PartySelect before any on-foot camera exists in the destination.
+// Its Flash portraits can stand in the room over the destination's live camera. On the sequels a figure screen the game renders
+// itself (`gameRendersFigure`: the mission's loadout right after its squad selection, ME3's BioP_SPDish 2026-11-28) too: its
+// picture is the game's own frame and the eyes keep the last clean pair, so no view on foot is needed (research/57 section 12).
+inline constexpr bool CanPlaceWithView(Screen screen, bool haveFootView, bool gameRendersFigure = false) {
+    return haveFootView || screen == Screen::PartySelect || (gameRendersFigure && ShowsFigure(screen));
 }
 
 // Where a screen stands.
@@ -203,7 +212,9 @@ struct State {
     // world, which the game renders only while a screen is full screen. A scene capture of ours (game/UiWorldFigure) looks through
     // the UI world's camera; the host renders that one capture with the UI world's scene (plugin/UiWorldFigure, in the capture
     // loop's hook) and draws its picture behind the game's UI, over the 16:9 stage, at figureOpacity.
-    std::uint8_t figure = 0;          // its picture is ready to show (the fields below are sent from the capture's first tick)
+    // Its picture is ready to show (kFigureCapture: the fields below are sent from the capture's first tick), or the game renders
+    // its UI world itself and the host shows that frame (kFigureGameRender, the sequels: only figureOpacity below is sent).
+    std::uint8_t figure = 0;
     std::uint8_t figurePad[3] = {};
     std::uint16_t figureWidth = 0;    // its render target, pixels
     std::uint16_t figureHeight = 0;

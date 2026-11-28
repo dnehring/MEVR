@@ -49,6 +49,11 @@ int  GetAutoGameMode() noexcept;
 // rendered in stereo). GetMenuMode answers it first (after the manual toggle). Any thread reads it.
 void SetMevrFrontEnd(int state) noexcept;
 int  GetMevrFrontEnd() noexcept;
+// [MEVR] research/57 section 12: a figure screen of ours (MevrSeams::WorldUiFigure), published per frame from me2_xr: its GUI
+// mode renders flat (GetMenuMode), its UI goes to our HUD panel, and me2_xr holds the eyes and hands its frame over instead of
+// the flat panel. Any thread reads it.
+void SetMevrFigure(bool on) noexcept;
+bool GetMevrFigure() noexcept;
 int  GetMirrorPresentEvery() noexcept;    void SetMirrorPresentEvery(int n) noexcept;   // [MIRRORREC]
 bool GetMonoMenus() noexcept;          // ME1-style bool: mono menus/map (default) vs VR menus
 void SetMonoMenus(bool on) noexcept;

@@ -7997,7 +7997,9 @@ void TestWorldUi() {
     CHECK(wu::FromMe3Tag("Terminal") == wu::Screen::Terminal && wu::FromMe3Tag("Mail") == wu::Screen::Terminal &&
           wu::FromMe3Tag("Elevator") == wu::Screen::Terminal && wu::FromMe3Tag("MissionCompletion") == wu::Screen::ChoiceGUI);
     CHECK(wu::FromTag("Store") == wu::Screen::None && wu::FromTag("Terminal") == wu::Screen::None);  // ME3's only through FromMe3Tag
-    CHECK(wu::FromMe3Tag("Personalization") == wu::Screen::None);  // the armour locker's Shepard is the UI world's: Halcyon's panel
+    // Both sequels' armour locker: ME1's equipment (its Shepard the game's own UI-world render behind it, research/57 section 12).
+    CHECK(wu::FromMe3Tag("Personalization") == wu::Screen::Inventory && wu::FromTag("personalization") == wu::Screen::Inventory);
+    CHECK(wu::ShowsFigure(wu::FromTag("Personalization")) && wu::kFigureGameRender != wu::kFigureCapture);
     CHECK(!wu::RailPanel(wu::Screen::WarAssets) && !wu::OnWrist(wu::Settings{}, wu::Screen::WarAssets, false));  // stands by its console
     // The modes (ME1's numbers here: this test builds without a game): the GUI mode 7 and the minigame 10 stand screens; an
     // opening is reserved from a play mode (0..4).

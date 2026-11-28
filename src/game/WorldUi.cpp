@@ -173,6 +173,20 @@ bool gOpeningSawGui = false;
 // opens over the main wheel: both full screen), set again on those still open if ours goes down.
 std::vector<ue3::Object*> gClearedPanels;
 
+// The sequels' figure (research/57 section 12): a screen of ours whose squad member stands in the game's UI world (the squad
+// record's Shepard, the loadout's and the armour locker's) keeps asking for it (ME3's SFXGUIMovie.m_bRequiresUIWorld, ME2's
+// full-screen panel), so the game renders its UI world from its own camera as the flat game does; the host holds the eyes on the
+// level and shows that frame behind the screen's UI ([WorldUi] figure, ME1's setting; State::figure kFigureGameRender). LE1's
+// figure is our capture of the UI world (game/UiWorldFigure), its screens never full screen.
+bool KeepsUiWorld(wu::Settings const& settings, wu::Screen screen) {
+#if defined(MEVR_GAME_LE1)
+    (void)settings, (void)screen;
+    return false;
+#else
+    return settings.figure && wu::ShowsFigure(screen);
+#endif
+}
+
 void RestoreFullScreen() {
     int restored = 0;
     for (ue3::Object* const panel : gClearedPanels) {
@@ -224,8 +238,8 @@ struct OpenPanel {
 // (SFXGUIInteraction.GetAllMovies returned none through ProcessEvent), so the screen is the movie the GUI interaction has in
 // focus (SFXGUIInteraction.GetFocusMovieForPlayerController, game/Le3Gui), its nmTag ME3's movie tag. A message box over one of
 // ours stands on that screen's place, as ME1's does over its parent (the parent is the last screen of ours in focus this GUI
-// stretch). A movie that shows the game's UI world (m_bRequiresUIWorld: the squad record's Shepard) keeps Halcyon's native
-// panel until ME1's figure (game/UiWorldFigure) is ported.
+// stretch). A movie that shows its squad member in the game's UI world (m_bRequiresUIWorld: the squad record's Shepard) keeps
+// asking for it: its frame is the picture behind the screen (KeepsUiWorld, research/57 section 12).
 ue3::FieldRef gRequiresUiWorld{"SFXGame.SFXGUIMovie", "m_bRequiresUIWorld", ue3::kEveryGame};
 OpenPanel gLe3Parent;  // game thread; cleared when the GUI mode ends and forgotten on a room change
 // A movie kept from an earlier tick (gLe3Parent, gUiWorldCleared) is checked to still be one before anything is called on it:
@@ -759,14 +773,10 @@ void Tick(Link const& link) {
             Down(link, "not one of [WorldUi] screens");
             return;
         }
-        // ME3: a screen whose squad member stands in the game's UI world (the squad record's Shepard; m_bRequiresUIWorld, which
-        // every Mission Computer page sets, measured 2026-11-16) keeps the native panel, as ME1's did before its figure
-        // (game/UiWorldFigure, LE1 only so far).
-        if (o.visible && o.uiWorld && wu::ShowsFigure(ScreenOf(o.tag))) {
-            CancelOpening(link);
-            Down(link, "it shows the game's UI world (a 3D model behind it): Halcyon's native panel");
-            return;
-        }
+        // A screen whose squad member stands in the game's UI world (ME3's squad record, loadout and armour locker:
+        // m_bRequiresUIWorld, which every Mission Computer page sets too, measured 2026-11-16; ME2's locker) keeps asking for
+        // it with [WorldUi] figure on (KeepsUiWorld: the game's own render behind it, research/57 section 12); with figure off it
+        // stands like any other, the level behind and no squad member, as ME1's with figure = 0.
     }
     // In the Mako's cockpit (the extraction's "Return to Normandy?", the pause menu): the cockpit stays around the eyes through the
     // GUI mode (game/CockpitProbe), so the screen goes out through its windshield (NoteCockpit's anchor), and Shepard's view on
@@ -780,7 +790,13 @@ void Tick(Link const& link) {
     }
     bool const inCockpit = cockpitAnchor.has_value();
     bool const haveFootView = gRoomReference.Available() && gHold.haveView && gHold.footFrame.has_value() && gFootViewMode;
-    if (!inCockpit && !wu::CanPlaceWithView(screen, haveFootView)) {
+    // The sequels' figure: the screen still asks for the game's UI world, whose frame is its picture (research/57 section 12).
+#if defined(MEVR_GAME_LE3)
+    bool const gameRendersUiWorld = KeepsUiWorld(settings, screen) && base->uiWorld;
+#else
+    bool const gameRendersUiWorld = KeepsUiWorld(settings, screen) && base->fullScreen;
+#endif
+    if (!inCockpit && !wu::CanPlaceWithView(screen, haveFootView, gameRendersUiWorld)) {
         CancelOpening(link);
         Down(link, gFootViewMode ? "Shepard's view on foot isn't known (opened before any camera update on foot)"
                                  : "opened from a mode not on foot (the Atlas, injured Shepard): no view on foot is held");
@@ -794,15 +810,16 @@ void Tick(Link const& link) {
         return std::none_of(panels.begin(), panels.end(), [&](OpenPanel const& o) { return o.panel == p; });  // closed since
     });
     for (OpenPanel const& o : panels) {
-        if (o.fullScreen && ScreenOf(o.tag) != wu::Screen::None && gPanelFullScreen.WriteBool(o.panel, false)) {
+        bool const keepsUiWorld = KeepsUiWorld(settings, ScreenOf(o.tag));  // the sequels' figure: its UI world stays
+        if (o.fullScreen && ScreenOf(o.tag) != wu::Screen::None && !keepsUiWorld && gPanelFullScreen.WriteBool(o.panel, false)) {
             gClearedPanels.push_back(o.panel);
             log::Info("world ui: the {} screen isn't full screen any more: the level renders behind it, not the game's UI world", o.tag);
         }
 #if defined(MEVR_GAME_LE3)
-        // ME3's way of the same (the squad record's movie never gets here: it keeps the native panel above). ME3's script sets
+        // ME3's way of the same (a screen whose squad member stands in the UI world keeps it: KeepsUiWorld). ME3's script sets
         // the flag again as a page opens in the same movie (research/le3-native-gui.md item 5), so a movie already told is
         // told again whenever it reads true again; else the void came back behind the next page.
-        if (o.uiWorld && ScreenOf(o.tag) != wu::Screen::None && SetRequiresUiWorld(o.panel, false)) {
+        if (o.uiWorld && ScreenOf(o.tag) != wu::Screen::None && !keepsUiWorld && SetRequiresUiWorld(o.panel, false)) {
             if (std::find(gUiWorldCleared.begin(), gUiWorldCleared.end(), o.panel) == gUiWorldCleared.end()) {
                 gUiWorldCleared.push_back(o.panel);
                 log::Info("world ui: the {} screen doesn't ask for the game's UI world any more (SFXGUIMovie.SetRequiresUIWorld(false)): "
@@ -944,7 +961,9 @@ void Tick(Link const& link) {
                 gS.screen, gS.opening, gUnheldStates);
         }
     }
-    ui_world_figure::Tick(settings, screen, state);  // the equipment and squad screens' squad member behind them (research/57 section 7)
+    // The equipment and squad screens' squad member behind them (research/57 section 7; the sequels': the game's own render of
+    // its UI world, which the screen still asks for, section 12).
+    ui_world_figure::Tick(settings, screen, gameRendersUiWorld, state);
     omni_tool::Tick(onWrist && settings.omniTool);
     state.omniOnMs = omni_tool::OnMs();
     link.setState(&state);
