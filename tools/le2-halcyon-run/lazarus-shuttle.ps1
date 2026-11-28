@@ -106,7 +106,7 @@ try {
         $from = [Math]::Min($from, (ReadLines).Count)
         Steer-Note ('state: ' + (Steer-Ask 'mevr state').Trim() + '; level state ' + (State))
     }
-    if ($God) { Steer-Ask 'god' | Out-Null; Steer-Note 'god mode asked' }
+    if ($God) { Steer-Note ('god mode: ' + (Steer-Ask 'mevr god on').Trim()) }  # the console's `god` needs a cheat manager
     Steer-Hold
     Start-Sleep -Seconds 1
     if ($Phases -contains 'ls90') {

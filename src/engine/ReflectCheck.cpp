@@ -2272,6 +2272,7 @@ void CheckFields() {
     CheckField("Engine.Actor", "WorldInfo", SDK_FIELD(AActor, WorldInfo));
     // game/Player's reads on every game (head tracking, hand aim's aim query)
     CheckField("Engine.Controller", "Pawn", SDK_FIELD(AController, Pawn));
+    CheckField("Engine.Controller", "bGodMode", SDK_BOOL(AController, bGodMode));  // mevr god (lane BETA9)
     CheckField("Engine.Actor", "Location", SDK_FIELD(AActor, Location));
     CheckField("Engine.Actor", "Rotation", SDK_FIELD(AActor, Rotation));
     CheckField("Engine.PlayerController", "PlayerCamera", SDK_FIELD(APlayerController, PlayerCamera));

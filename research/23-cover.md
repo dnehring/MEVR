@@ -1188,3 +1188,32 @@ fight in `250ControlRoom` after LS85) ran `CanFireAt`, `GetFireTargetLocation`, 
 `SFXWeapon_LightPistol` but no `InstantFire`, `FireAmmunition` or `TakeDamage` on Shepard came in 34 s. The next lane needs an
 encounter that fires at the player in the open: Freedom's Progress's `200Vorcha` fight entered on foot (its own trigger), or ME3's
 `me3-combat.ps1` troopers (BioP_SPDish, they fire). ME1 was not run (its option D waits for its A/B).
+
+**Lane BETA9 (2026-11-28): ME2 measured; the drawn body is what the shots hit.** Stretch
+`%LOCALAPPDATA%\MEVR\sessions\20261128-003944-664-LE2-beta9b`. The fixture: the test career's `VR_31_Soldier_141126_336072f\
+AutoSave.pcsav` (Freedom's Progress, the courtyard before the drones' door), `smoke-owner-save.ps1 -Phases door,stairs` (through
+`SFXDoor_11`, down the first flight): on the landing two assault drones and a rocket drone fire at Shepard in the open at 23-24 m.
+**The console's `god` does nothing on ME2** (a cheat-manager command; the shipped game has none): the first A/B's Shepard died on
+the landing (game mode 7, the death screen) while the log showed the hits, so `mevr god on` (new: the engine's own
+`Controller.bGodMode`) keeps him alive and every hit still reaches `BioPawn.TakeDamage` (VR cover's own `a hit from` lines stop
+with it: count the calls). The assault drones die within 10-20 s to the squad, so instead of alternating halves in one fight each
+run is one condition for the whole engagement, from a fresh load each time (the lane's scratch `beta9-hitrun.ps1`: load, `mevr god
+on`, door and stairs, then a replay `stand:60` or `stand:0.5,step@0.6@0:60 --ease 1.5 --hands chest --pitch 0 --stand-eye 1.869`
+held throughout, `mevr calltrace 25 takedamage instantfire projectilefire`, a snapshot at 4 s). The drones' guns are
+`SFXWeapon_AssaultRifle_10/11/12` (they live in `BioD_ProFre_300Drones`, where the drone factories spawn them; Miranda's is
+`BioH_Vixen_00`'s `SFXWeapon_AutoPistol_1`), so a drone's shot is `SFXWeapon.InstantFire on SFXWeapon_AssaultRifle_1x`:
+
+| run | condition | the drawn body (snapshot `mod.torso`) | `TakeDamage` on Shepard | drone rifle shots | rockets | calls per shot |
+|---|---|---|---|---|---|---|
+| 1 | stand | feet (0, 0.09) m from the anchor: over the pawn | 57 | 21 | 3 | 2.7 |
+| 2 | step 0.6 m right | pivot 0.6, feet 0.557 m right: beside the pawn | 165 | 73 | 3 | 2.3 |
+| 3 | stand | over the pawn | 60 | 26 | 3 | 2.3 |
+| 4 | step 0.6 m right | feet 0.557 m right | 159 | 80 | 0 | 2.0 |
+
+**Verdict: the drawn body.** With the drawn body 0.56 m beside the pawn (beyond the cylinder's 0.33 m radius, so a bullet at the
+drawn chest passes the cylinder, `BlockZeroExtent = false`) the drones' shots kept hitting at about the same rate (2.0-2.3 calls a
+shot against 2.3-2.7 standing; the `TakeDamage` calls are not one a bullet: the rockets and the damage modules add calls), never
+near zero: the drones aim at the drawn chest (aim node 4) and the bullets test the posed bodies, as section 10.8 read offline.
+**So nothing is built for bullets on ME2** (the owner's 2026-11-27 decision). An earlier alternating A/B in one fight (5 s halves)
+gave 63 calls for 54 drone shots standing and 30 for 24 stepped, the same rate, but its replay's phase against the log's clock
+was uncertain; the single-condition runs replace it. ME1's and ME3's A/Bs are lane BETA8's.

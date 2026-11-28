@@ -2241,6 +2241,27 @@ ue3::FunctionRef gPlotInt{"SFXGame.BioGlobalVariableTable.GetInt", ue3::kEveryGa
 ue3::FunctionRef gPlotBool{"SFXGame.BioGlobalVariableTable.GetBool", ue3::kEveryGame};
 ue3::FieldRef gActorWorldInfo{"Engine.Actor", "WorldInfo", ue3::kEveryGame};
 
+// "mevr god on|off" (lane BETA9): the shipped game has no cheat manager, so the console's `god` does nothing on ME2 (a hitbox
+// A/B's Shepard died under drone fire with it "on"); this sets the engine's own Controller.bGodMode on the player's controller,
+// which UE3's damage path asks (journalled by FieldRef). A development aid for fights in scripted runs.
+ue3::FieldRef gGodMode{"Engine.Controller", "bGodMode", ue3::kEveryGame};
+
+std::string GodMode(ue3::Object* pc, std::istringstream& words) {
+    std::string on;
+    words >> on;
+    if (pc == nullptr || gGodMode.Get() == nullptr) {
+        return "mevr god: Engine.Controller.bGodMode isn't there (see the 'reflect:' lines)";
+    }
+    if (on == "on" || on == "off") {
+        if (!gGodMode.WriteBool(pc, on == "on")) {
+            return "mevr god: the write was refused";
+        }
+    } else if (!on.empty()) {
+        return "mevr god [on|off]";
+    }
+    return std::format("mevr god: Controller.bGodMode = {}", gGodMode.ReadBool(pc).value_or(false) ? "true" : "false");
+}
+
 std::string ReadPlot(ue3::Object* pc, std::istringstream& words) {
     std::string kind;
     int index = -1;
@@ -2785,6 +2806,9 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
     }
     if (verb == "plot") {
         return ReadPlot(pc, words);  // one plot int or bool (a level's state)
+    }
+    if (verb == "god") {
+        return GodMode(pc, words);  // Controller.bGodMode (the console's `god` needs a cheat manager the game hasn't)
     }
     if (verb == "give") return Give(pc, words);  // a test fixture's weapon (Engine.Pawn.CreateInventory)
     if (verb == "state") {

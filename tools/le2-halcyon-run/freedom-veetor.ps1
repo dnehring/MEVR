@@ -87,7 +87,7 @@ function Place([double]$x, [double]$y, [double]$handX, [string]$label) {
         $status = Steer-Ask 'mevr place status'
         $land = $null
         try {
-            $j = $status | ConvertFrom-Json
+            $j = (($status -split "`r?`n") | Where-Object { $_ -notmatch '^>' }) -join "`n" | ConvertFrom-Json
             if ($j.point -and $j.landing -eq 'floor') { $land = @{ x = [double]$j.point[0]; y = [double]$j.point[1]; z = [double]$j.point[2] } }
         } catch { }
         if ($null -eq $land) { Steer-Note "place: no arc in the status: $status"; break }
@@ -106,7 +106,7 @@ function Place([double]$x, [double]$y, [double]$handX, [string]$label) {
 
 $from = (ReadLines).Count
 Steer-Note ("freedom-veetor {0}: phases {1}; {2}" -f $Tag, ($Phases -join ','), (Steer-Ask 'mevr state').Trim())
-if ($God) { Steer-Ask 'god' | Out-Null; Steer-Note 'god mode asked' }
+if ($God) { Steer-Note ('god mode: ' + (Steer-Ask 'mevr god on').Trim()) }  # the console's `god` needs a cheat manager
 try {
     if ($Phases -contains 'drones') {
         Drawn
@@ -122,6 +122,12 @@ try {
         Steer-Init -Out $out
         Steer-Hold
         $r = Walk-To -X -10408 -Y 4990 -Within 40 -MaxSteps 40 -Label 'BioTriggerVolume_4 (the player''s cover volume)'
+        if (-not $r.arrived) {
+            # The straight pushes stop on the courtyard's lower terrace (a drop the walk doesn't find): the smoke run's own stand-in,
+            # Shepard put at CoverLink_5's slot 1 (the player's cover of this check), whose move fires the volume's touch as a walk would.
+            Steer-Note ('follower: ' + (Steer-Ask 'mevr traversal place CoverLink_5 1 0.3').Trim())
+            Start-Sleep -Seconds 2
+        }
         Steer-Note ("follower: Cover_Slot_2 {0}, 1 {1}, 3 {2}" -f (Plot bool 1930), (Plot bool 1929), (Plot bool 1931))
         Place -10239 4050 -0.07 'the first squadmate to BioTriggerVolume_3 (trig_cover_1)'
         Place -9996 4060 0.07 'the second squadmate to BioTriggerVolume_1 (trig_cover_3)'

@@ -332,6 +332,37 @@ the three games' ASI folders the same SHA-256 list as before; the fixtures `Save
    close`; a replayed B didn't close it: game mode stayed 7). `mevr qa rank BioticCharge 2` stood in for the spent point; the
    rank's spending by the left stick and A on that screen is unseen (no points in the fixture).
 
-**Not reached:** the Illusive Man's call, the exit, Freedom's Progress's loading from Lazarus. **Next:** `load.ps1 -Save
+### Freedom's Progress on the fake headset (stretch 2, 2026-11-28 00:39-01:20)
+
+Stretch `%LOCALAPPDATA%\MEVR\sessions\20261128-003944-664-LE2-beta9b` (the same prep with `-Tag beta9b`; the first `launch.ps1`
+missed its "VR session ready" marker with the world drawn, `launch.ps1 -Kill` started it again; ended with `finish.ps1`). From the
+test career's courtyard save (`VR_31_Soldier_141126_336072f\AutoSave.pcsav`), `smoke-owner-save.ps1 -NoLoad -Phases door,stairs`
+(through `powershell -Command` with `@('door','stairs')`: through `-File` a comma list is one string and no phase ran).
+
+| step | what was played | what the log and the plot said | |
+|---|---|---|---|
+| the drones' landing | the door and the first flight | two assault drones and a rocket drone shoot Shepard in the open (the hitbox A/B's fixture, research/23 10.8.5); with only the console's `god` Shepard died there (game mode 7): `mevr god on` | **pass** (with `mevr god`) |
+| the follower check | `freedom-veetor.ps1 -Phases drones,follower`: the drones' end, Shepard walked into `BioTriggerVolume_4`'s place (-10408 5002 -13609, the second try arrived), each squadmate sent by the B arc (`mevr place aim`, the squad wheel's tile by `mevr place hand`, `release`) | the tutorial runs (`Amb_Cover_Done` 1925 and 2270 true; `Cover_1_Control` and `Cover_3_Control` loop `Delay -> Toggle -> PMCheckState` on 1929/1931); Jacob held at (-10038 4551), Miranda at (-10227 4545), in front of the closed heavy-mech door; the slots stayed false 35 s; an arc at 20 degrees met the door (`no floor (a wall or a slope)` at -10119 4343 -13435). Diagnostic only: Miranda put (`mevr setloc`) at the volumes' `Location`, at `Location + PrePivot` and `Location - PrePivot`: no slot either | **open** |
+| Veetor's door | `lazarus-fixture.py --state veetor` of the courtyard save, written as `Save_0097` in that career, `load.ps1`; `freedom-veetor.ps1 -Phases veetor -SaveSlot 995` | `game-watch: the world is drawn after 2 s`; 1981 true, 2431 false; `mevr save: queued the game's manual save 995 ... Save_0995.pcsav`; `interact: A would use SFXDoor ... SFXDoor_16, 2.5 m away`; after A: the game's own `AutoSave.pcsav` (2431 true) and **game mode 5** (Veetor's conversation) | **pass** |
+| the pre-Veetor fixture | `load.ps1 -Save VR_31_Soldier_141126_336072f\Save_0995.pcsav` | `LE2 normal save loaded: Save_0995.pcsav; observed transition, exact descriptor, gameplay and unchanged source hash`; at the door (-9900 986 -13309) facing it, 1981 true, 2431 false, 1933 true | **pass** |
+
+**The follower check's volumes.** The four volumes share one brush (`Model_608`) with large `PrePivot`s (`trig_cover_1` -2250 2650
+-50, `trig_cover_3` -950 2650 -50, `trig_cover_2` -1050 2250 -49.5), so their places are not their `Location`s, and neither reading
+of the pivot put a squadmate inside. The next step is the volumes' real bounds in the game (their `BrushComponent.Bounds`, or
+`Engine.Actor.Touching` read as a squadmate walks), then the B arc's ring there; whether the squad's own AI must stand in them
+(`BioSeqAct_CheckIfInVolume`, the other branch) or only touch them is the check's `WT_PlayerAndSquad` touch. Not a VR gate by
+construction (the game's squad order and the B arc both move the squadmate), but unpassed by script.
+
+**T15's fixture:** `Save_0995.pcsav` of `VR_31_Soldier_141126_336072f` (game-written, a normal load before Veetor's door) and
+`Save_0097.pcsav` (the offline one it came from), kept with the door's autosave in the stretch's `beta9-fixtures\` (the career
+gets its own files back from `restore.ps1`). Remake: `python -I tools/le2-halcyon-run/lazarus-fixture.py <the career's courtyard
+AutoSave> <career>\Save_0097.pcsav --state veetor`, `load.ps1 -Save <career>\Save_0097.pcsav`, then `tools\le2-halcyon-run\
+freedom-veetor.ps1 -Holder <you> -Phases veetor -SaveSlot 995` (which also presses A: stop before it with `mevr save 995` alone).
+The interrupt check is `research/le2-interrupt-acquisition.md`'s recorder flow from this save.
+
+**Not reached:** `200Vorcha`'s own fight (the hitbox used the drones' landing in `300Drones`), the heavy mech's reveal and fight
+(skipped by the fixture), the loot's minigames on the way.
+
+**Not reached in Lazarus:** the Illusive Man's call, the exit, Freedom's Progress's loading from Lazarus. **Next:** `load.ps1 -Save
 <career>\AutoSave.pcsav` style from the kept state-120 save (copied back into the career under a free slot), then the comm room:
 find the way (the Cerberus door's own trigger, or the room's other exit) with a snapshot per step, never a put through the floor.

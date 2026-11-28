@@ -109,7 +109,9 @@ if (-not $NoLoad) {
     $from = [Math]::Min($from, (ReadLines $log).Count)
 }
 Steer-Note ('state: ' + (Steer-Ask 'mevr state').Trim())
-if ($God) { Steer-Ask 'god' | Out-Null; Steer-Note 'god mode asked (the console prints nothing for it: judged by surviving)' }
+# The console's own `god` is a cheat-manager command the shipped game hasn't (Shepard died under the drones with it, lane BETA9):
+# `mevr god on` sets the engine's Controller.bGodMode, which the game's damage path honours.
+if ($God) { Steer-Note ('god mode: ' + (Steer-Ask 'mevr god on').Trim()) }
 Steer-Hold
 Start-Sleep -Seconds 1
 
