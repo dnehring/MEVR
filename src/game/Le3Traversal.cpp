@@ -682,6 +682,19 @@ ue3::FunctionRef gSetRotation{"Engine.Actor.SetRotation", ue3::kEveryGame};
 ue3::FunctionRef gPlayerInputFn{"SFXGame.BioPlayerInput.PlayerInput", ue3::kEveryGame};
 ue3::FieldRef gMoveStick{"SFXGame.BioPlayerInput", "MoveStick", ue3::kEveryGame};
 ue3::FieldRef gMoveStickMag{"SFXGame.BioPlayerInput", "MoveStickMag", ue3::kEveryGame};
+// In combat (BioPawn.bCombatPawn: ME3's prologue, Mars and Menae are fought on foot) PlayerWalking.PlayerMove takes
+// PlayerMoveCombat, whose direction is PlayerInput.aForward * X + aStrafe * Y of the PAWN's axes, normalised (read from the
+// game's script, lane BETA8, 2026-11-27: the step wrote only the explore walk's stick and Shepard walked 0 m in 32 writes). The
+// step writes them too, in the pawn's frame (only the direction counts: the speed is the MoveMag above).
+ue3::FieldRef gAForward{"Engine.PlayerInput", "aForward", ue3::kEveryGame};
+ue3::FieldRef gAStrafe{"Engine.PlayerInput", "aStrafe", ue3::kEveryGame};
+// The climb's own admission out of cover (SFXCustomAction_PlayerMantleUp.InternalCanDoCustomAction, read 2026-11-27) takes
+// FindCover's slot only while the pawn has no valid anchor; the mantle action's ask (CanPerformMantleSlow) anchors the pawn on
+// that slot's marker when it hasn't one, so after it the climb never found its slot ("ClimbCover was called, but no custom action
+// began" with CanPerformClimb yes: lane BETA8's first run). The ask puts the pawn's anchor back as it was, and the climb's commit
+// clears a valid anchor for its call (put back if no action began).
+ue3::FieldRef gPawnAnchor{"Engine.Pawn", "Anchor", ue3::kEveryGame};
+ue3::FunctionRef gSetAnchor{"Engine.Pawn.SetAnchor", ue3::kEveryGame};
 constexpr std::int32_t kActionMantle = 31;  // ECustomActionTypes: the player's mantle (SFXGameModeDefault.MantleCover)
 constexpr std::int32_t kActionClimb = 33;   // ... the climb up (ClimbCover)
 constexpr double kListEveryS = 1.0;       // the cover list walked again this often
@@ -743,6 +756,7 @@ GameCover gStepCover;  // FindCover's answer at the step's last ask (the slot th
 struct StepStick {
     bool active = false;
     tv::Stick stick;
+    tv::Stick pawnStick;  // the same push in the pawn's frame (PlayerMoveCombat's aForward, aStrafe)
     double atS = -1e9;   // when the tick last set it (the input handler writes it only while fresh)
     unsigned writes = 0;
 } gStepStick;
@@ -902,13 +916,30 @@ std::optional<bool> AskCoverTest(ue3::FunctionRef& test, ue3::FieldRef& infoFiel
     gCoverCounts.wrongWrites += static_cast<unsigned>(one_call::Call(writes, &CoverThunk, &call));
     return p.ReturnBool();
 }
+// The pawn's anchor (Engine.Pawn.Anchor) and Engine.Pawn.SetAnchor (the game's own native, which also keeps its bookkeeping).
+ue3::Object* PawnAnchor() {
+    return gContext.pawn != nullptr ? gPawnAnchor.Read<ue3::Object*>(gContext.pawn).value_or(nullptr) : nullptr;
+}
+bool SetPawnAnchor(ue3::Object* anchor, char const* why) {
+    auto* fn = gSetAnchor.Get();
+    ue3::Params p(ue3::runtime::Get(), fn);
+    if (gContext.pawn == nullptr || !p.Valid() || (anchor != nullptr && !ue3::runtime::IsAlive(anchor)) ||
+        !p.Set("NewAnchor", anchor) || !ue3::runtime::Call(gContext.pawn, fn, p))
+        return false;
+    write_journal::Wrote(why, gContext.pawn, 0);
+    return true;
+}
+unsigned gAnchorsPutBack = 0, gAnchorsCleared = 0;
 // The mantle action's own admission (BioPawn.CanDoCustomAction(31) -> SFXCustomAction_MantleOverCoverBase -> CanPerformMantleSlow
 // on the action's MyMantleInfo, anchored on FindCover's slot when the pawn has no valid anchor): what MantleCover's start asks.
+// Its anchor is put back as it was (an ask, not a move: the climb's admission needs the pawn unanchored, the squad's paths too).
 std::optional<bool> AskMantleAction() {
     auto* fn = gCanDoAction.Get();
     ue3::Params p(ue3::runtime::Get(), fn);
-    if (gContext.pawn == nullptr || !p.Valid() || !p.Set("CAction", kActionMantle) || !ue3::runtime::Call(gContext.pawn, fn, p))
-        return std::nullopt;
+    if (gContext.pawn == nullptr || !p.Valid() || !p.Set("CAction", kActionMantle)) return std::nullopt;
+    ue3::Object* const anchor = PawnAnchor();
+    if (!ue3::runtime::Call(gContext.pawn, fn, p)) return std::nullopt;
+    if (PawnAnchor() != anchor && SetPawnAnchor(anchor, "Traversal.LE3.Anchor put back after the mantle's ask (SetAnchor)")) ++gAnchorsPutBack;
     return p.ReturnBool();
 }
 // The game's answers in ME3's order (climb, then the mantle): `facingYaw` for the climb's test (the head's, the slot's in the step).
@@ -1049,9 +1080,20 @@ std::string CommitCover(tv::Kind kind, Pick const& pick, Link const& link, char 
     gRecovered = false;
     TurnPawnTo(pick);
     ++gCoverCounts.commits;
-    if (!ue3::runtime::Call(mode, fn, p)) { gLife.Cancel(); ++gCoverCounts.commitsRefused; return "traversal LE3: dispatch failed"; }
+    // The climb's admission out of cover takes FindCover's slot only while the pawn has no valid anchor (above): an anchor (a
+    // vault's landing, a script's) is cleared for the call and put back if no action began.
+    ue3::Object* const anchor = kind == tv::Kind::ClimbUp ? PawnAnchor() : nullptr;
+    bool const cleared = anchor != nullptr && SetPawnAnchor(nullptr, "Traversal.LE3.Anchor cleared for the climb (SetAnchor)");
+    if (cleared) ++gAnchorsCleared;
+    if (!ue3::runtime::Call(mode, fn, p)) {
+        if (cleared) SetPawnAnchor(anchor, "Traversal.LE3.Anchor put back (SetAnchor)");
+        gLife.Cancel(); ++gCoverCounts.commitsRefused; return "traversal LE3: dispatch failed";
+    }
     Observe();
     bool const began = gLife.phase == tv::ActionPhase::Started;
+    if (!began && cleared && PawnAnchor() == nullptr) SetPawnAnchor(anchor, "Traversal.LE3.Anchor put back (SetAnchor)");
+    if (cleared) log::Info("traversal LE3: the pawn's anchor {} cleared for the climb's admission (it takes FindCover's slot only "
+        "unanchored){}", ue3::runtime::Get().NameText(anchor), began ? "" : "; put back: no action began");
     if (!began) ++gCoverCounts.commitsRefused;
     gNote = std::format("{} dispatched by {}", gRequested, how);
     gLastCover = std::format("{}: {}({}) {}", how, call, gTarget, began ? std::format("began the game's custom action {} ({})", gActionId,
@@ -1116,6 +1158,8 @@ void TickStep(Link const& link, double now) {
     if (end == tv::StepEnd::None) {
         gStepStick.active = true;
         gStepStick.stick = tv::StickToward(pawn, gStepPick->at, Degrees(camera->yaw), settings);
+        auto const pawnRotation = player::Rotation(gContext.pawn);
+        gStepStick.pawnStick = tv::StickToward(pawn, gStepPick->at, Degrees(pawnRotation ? pawnRotation->yaw : camera->yaw), settings);
         gStepStick.atS = now;
         return;
     }
@@ -1152,6 +1196,13 @@ void WriteStepStick(ue3::Object* input) {
     if (mag != nullptr) {
         *mag = std::hypot(gStepStick.stick.up, gStepStick.stick.right);
         write_journal::Wrote("Traversal.LE3.step MoveStickMag", mag, sizeof(float));
+    }
+    // The combat walk's direction (PlayerMoveCombat: aForward * X + aStrafe * Y of the pawn's axes, normalised).
+    if (float* const forward = gAForward.In<float>(input), *const strafe = gAStrafe.In<float>(input); forward != nullptr && strafe != nullptr) {
+        *forward = gStepStick.pawnStick.up;
+        *strafe = gStepStick.pawnStick.right;
+        write_journal::Wrote("Traversal.LE3.step aForward", forward, sizeof(float));
+        write_journal::Wrote("Traversal.LE3.step aStrafe", strafe, sizeof(float));
     }
     ++gStepStick.writes;
 }
@@ -1404,15 +1455,19 @@ bool TryStartup() {
                 {"PowerCustomAction", K::Int, 16, 4}, {"ReturnValue", K::Bool, 20, 4}}) &&
             Signature(gSetRotation, 16, {{"NewRotation", K::Struct, 0, 12}, {"ReturnValue", K::Bool, 12, 4}});
         gCoverReady = cover;
-        gStepReady = cover && gPlayerInputFn.Get() != nullptr && FieldShape(gMoveStick, K::Struct, 12) && FieldShape(gMoveStickMag, K::Float, 4);
+        gStepReady = cover && gPlayerInputFn.Get() != nullptr && FieldShape(gMoveStick, K::Struct, 12) && FieldShape(gMoveStickMag, K::Float, 4) &&
+            FieldShape(gAForward, K::Float, 4) && FieldShape(gAStrafe, K::Float, 4);
         if (gStepReady) {
             engine::call_function::AddPostHandler(gPlayerInputFn.Get(), &OnPlayerInputCf);
             engine::process_event::AddPostHandler(gPlayerInputFn.Get(), &OnPlayerInputPe);
         }
+        bool const anchors = FieldShape(gPawnAnchor, K::Object, 8) && Signature(gSetAnchor, 8, {{"NewAnchor", K::Object, 0, 8}});
         log::Info("traversal LE3: the double A at cover {} (FindCover's slot or the cover list's, CanPerformClimb then the mantle action's "
-                  "CanPerformMantleSlow, ClimbCover 33 / MantleCover 31), the step to the slot {}; the double A itself {} by default",
+                  "CanPerformMantleSlow, ClimbCover 33 / MantleCover 31), the step to the slot {}, the pawn's anchor {}; the double A "
+                  "itself {} by default",
             gCoverReady ? "ready" : "unavailable (a name or shape missing: the double A asks a ladder or MantleCover, as before)",
-            gStepReady ? "ready" : "unavailable", kDoubleTapByDefault ? "on" : "off");
+            gStepReady ? "ready" : "unavailable", anchors ? "kept by the asks and cleared for the climb" : "NOT handled (Pawn.Anchor or "
+            "SetAnchor missing: a climb after a vault or an ask may not start)", kDoubleTapByDefault ? "on" : "off");
     }
     engine::call_function::AddPostHandler(gStart.Get(), &OnStart);
     engine::process_event::AddPostHandler(gStart.Get(), &OnStartPe);

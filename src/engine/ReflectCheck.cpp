@@ -4981,6 +4981,13 @@ void CheckTraversalSystem() {
     PARAM(ACoverLink_execGetSlotRotation_Parms, "Engine.CoverLink.GetSlotRotation", ReturnValue);
     CheckFunction("Engine.Actor.SetRotation");
     CheckField("Engine.Actor", "Rotation", SDK_FIELD(AActor, Rotation));
+    // Lane BETA8 (research/81 section 9.9): the combat walk's direction for the step, and the pawn's anchor the climb's
+    // admission needs unset.
+    CheckField("Engine.PlayerInput", "aForward", SDK_FIELD(UPlayerInput, aForward));
+    CheckField("Engine.PlayerInput", "aStrafe", SDK_FIELD(UPlayerInput, aStrafe));
+    CheckField("Engine.Pawn", "Anchor", SDK_FIELD(APawn, Anchor));
+    CheckFunction("Engine.Pawn.SetAnchor");
+    PARAM(APawn_execSetAnchor_Parms, "Engine.Pawn.SetAnchor", NewAnchor);
 #endif
 #if defined(MEVR_GAME_LE1)
     CheckField("SFXGame.BioPawnBehavior", "m_oCurrentModalActive", SDK_FIELD(UBioPawnBehavior, m_oCurrentModalActive));
