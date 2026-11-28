@@ -12,8 +12,10 @@
 #include "ue3/Handles.hpp"
 #include "ue3/Runtime.hpp"
 
+#include <charconv>
 #include <chrono>
 #include <format>
+#include <sstream>
 #include <unordered_set>
 #include <vector>
 
@@ -1039,9 +1041,17 @@ ue3::FunctionRef gFinalizeParty{"SFXGame.BioSFHandler_PartySelection.FinalizePar
 #else
 ue3::ClassRef gPartySelection{"SFXGame.SFXGUI_TeamSelect", ue3::kEveryGame};
 ue3::FunctionRef gFinalizeParty{"SFXGame.SFXGUI_TeamSelect.FinalizeParty", ue3::kEveryGame};
+// ME3's squad picked as the screen's Flash picks it (`mevr omni party list | <id1> <id2>`, lane BETA8, research/81 section 9.9:
+// Menae's shuttle opening waited for ever with no squad): SFXGUI_TeamSelect.ExSelectParty(HenchId1, HenchId2) sets the screen's
+// Party before its FinalizeParty; the ids are the pool's SelectIdentity.MemberId.
+ue3::FunctionRef gSelectParty{"SFXGame.SFXGUI_TeamSelect.ExSelectParty", ue3::kEveryGame};
+ue3::FieldRef gHenchPool{"SFXGame.SFXGUI_TeamSelect", "HenchmenPool", ue3::kEveryGame};
+ue3::FieldRef gHenchIdentities{"SFXGame.SFXGUIData_TeamSelect", "HenchIdentities", ue3::kEveryGame};
+ue3::FieldRef gHenchMemberId{gHenchIdentities, "MemberId"};
+ue3::FieldRef gHenchMemberTag{gHenchIdentities, "MemberTag"};
 #endif
 
-std::string FinalizeParty() {
+std::string FinalizeParty(std::string const& args) {
     Focus const focus = FocusedPanel();
     if (focus.tag != "PartySelect" || focus.handler == nullptr || !ue3::IsA(focus.handler, gPartySelection)) {
         return std::format("omni party: no squad selection in focus (the focused panel is '{}')", focus.tag);
@@ -1049,6 +1059,35 @@ std::string FinalizeParty() {
     if (gFinalizeParty.Get() == nullptr) {
         return "omni party: BioSFHandler_PartySelection.FinalizeParty not found";
     }
+#if defined(MEVR_GAME_LE3)
+    std::istringstream words(args);
+    std::string first;
+    words >> first;
+    if (first == "list") {
+        ue3::Object* const pool = gHenchPool.Read<ue3::Object*>(focus.handler).value_or(nullptr);
+        auto const identities = pool != nullptr ? gHenchIdentities.ElementsOf(pool, 64) : std::nullopt;
+        if (!identities) return "omni party: the screen's HenchmenPool isn't readable";
+        std::string out = std::format("omni party: {} squadmates (MemberId MemberTag)", identities->count);
+        for (std::int32_t i = 0; i < identities->count; ++i) {
+            void const* const e = identities->At(i);
+            auto const tag = gHenchMemberTag.Read<ue3::Name>(e);
+            out += std::format("\n  {} {}", gHenchMemberId.Read<std::int32_t>(e).value_or(-1), tag ? ue3::runtime::NameText(*tag) : std::string("?"));
+        }
+        return out;
+    }
+    if (!first.empty()) {
+        std::int32_t a = -1, b = -1;
+        std::from_chars(first.data(), first.data() + first.size(), a);
+        words >> b;
+        ue3::Params pick(ue3::runtime::Get(), gSelectParty.Get());
+        bool const picked = pick.Valid() && pick.Set("HenchId1", a) && pick.Set("HenchId2", b) &&
+            ue3::runtime::Call(focus.handler, gSelectParty.Get(), pick);
+        log::Info("omni-tool: the squad picked by the console (SFXGUI_TeamSelect.ExSelectParty({}, {}) {})", a, b, picked ? "called" : "not called");
+        if (!picked) return std::format("omni party: ExSelectParty({}, {}) not called", a, b);
+    }
+#else
+    (void)args;
+#endif
     ue3::Params parms(ue3::runtime::Get(), gFinalizeParty.Get());
     bool const set = parms.SetBool("bAPressed", true) && parms.Set("nContext", std::int32_t{0});
     bool const called = set && ue3::runtime::Call(focus.handler, gFinalizeParty.Get(), parms);
@@ -1205,8 +1244,8 @@ std::string Inject(std::string const& which) {
         return LeaveStatus();
     }
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
-    if (which == "party") {
-        return FinalizeParty();
+    if (which == "party" || which.rfind("party ", 0) == 0) {
+        return FinalizeParty(which.size() > 6 ? which.substr(6) : std::string());
     }
 #endif
     for (Name const& name : kNames) {

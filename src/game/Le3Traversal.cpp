@@ -379,11 +379,14 @@ char const* Guard(Link const& link, bool staged = true) {
     if (!gStarted || !ue3::runtime::Up()) return "reflection adapter not ready";
     if (staged && !gRequests) return "native requests/settings off (traversal requests on)";
     if (!gSettings.enabled) return "[Traversal] enabled = 0";
-    if (link.authoredSeated || link.menuOpen) return "scene/menu/focus/hand ownership denies traversal";
+    // The scene's own reason when there is one (the mod's ActionSceneWhy: a menu, a held view, a game mode...; lane BETA8: the
+    // generic words hid why Menae's tries were refused).
+    if (link.authoredSeated || link.menuOpen) return link.sceneWhy != nullptr ? link.sceneWhy : "scene/menu/focus/hand ownership denies traversal";
     // The staged requests also want every control released (the double A's rule); a grip on a ladder is a closing grip, so the
     // climb's start asks only the scene, the menu and the movement facts below.
     if (staged && (!link.allowNativeTraversal || !link.allowNativeTraversal()))
-        return "scene/menu/focus/hand ownership denies traversal";
+        return "a control held or a hand busy (no tracked controllers, a trigger or button down, a hand in a holster or on a "
+               "grenade, the vent, the radio or a reload)";
     if (!gContext.pc || !gContext.pawn || !gContext.world || gContext.mode != 0) return "not ordinary Shepard gameplay";
     // The movement facts through the one admission read (game/Player `MovementRefused`), in this guard's order of reasons.
     namespace admit = player::admission;
@@ -695,6 +698,7 @@ ue3::FieldRef gAStrafe{"Engine.PlayerInput", "aStrafe", ue3::kEveryGame};
 // clears a valid anchor for its call (put back if no action began).
 ue3::FieldRef gPawnAnchor{"Engine.Pawn", "Anchor", ue3::kEveryGame};
 ue3::FunctionRef gSetAnchor{"Engine.Pawn.SetAnchor", ue3::kEveryGame};
+ue3::FieldRef gSlotMarker{gLinkSlots, "SlotMarker"};  // the slot's CoverSlotMarker (a navigation point: the pawn's anchor in cover)
 constexpr std::int32_t kActionMantle = 31;  // ECustomActionTypes: the player's mantle (SFXGameModeDefault.MantleCover)
 constexpr std::int32_t kActionClimb = 33;   // ... the climb up (ClimbCover)
 constexpr double kListEveryS = 1.0;       // the cover list walked again this often
@@ -742,6 +746,7 @@ struct NearCover {
     double loggedAt = -1e9;
     tv::StepReach reach;
     bool ladderNear = false;
+    bool anchored = false;  // the vault admitted with the pawn anchored on the cover list's slot (FindCover found nothing)
 };
 NearCover gCoverNear;
 struct CoverCounts {
@@ -753,6 +758,7 @@ std::optional<Pick> gStepPick;
 double gStepAskedAt = -1e9;
 tv::Kind gStepAdmitted = tv::Kind::None;
 GameCover gStepCover;  // FindCover's answer at the step's last ask (the slot the game admitted)
+bool gStepAnchored = false;  // ... or, FindCover finding nothing, the vault admitted with the pawn anchored on the step's slot
 struct StepStick {
     bool active = false;
     tv::Stick stick;
@@ -954,6 +960,32 @@ tv::CoverAnswers AskCover(GameCover const& cover, std::optional<double> facingYa
     return a;
 }
 std::string Answer(std::optional<bool> const& v) { return !v ? "can't be asked" : *v ? "yes" : "no"; }
+// FindCover finds nothing at some vault slots the cover list has, even with the pawn on the slot (Mars' parking from one side,
+// the gondolas both ways: research/81 section 9.9), so the mantle action, which anchors on FindCover's slot, admits nothing. The
+// game's other way in: CanPerformMantleSlow takes the slot from the pawn's anchor when that is valid (the anchor its LeaveCover
+// leaves on the slot's marker). So for a vault slot of the cover list with the pawn within kAnchorOnSlotM of it, the pawn is
+// anchored on the slot's marker for the ask: kept for the commit if the mantle is admitted, put back if not.
+constexpr double kAnchorOnSlotM = 0.35;
+ue3::Object* SlotMarkerOf(Pick const& p) {
+    if (!IsCoverLink(p.link)) return nullptr;
+    auto const slots = gLinkSlots.ElementsOf(p.link, 4096);
+    void const* const slot = slots ? slots->At(p.index) : nullptr;
+    auto* const marker = slot != nullptr ? gSlotMarker.Read<ue3::Object*>(slot).value_or(nullptr) : nullptr;
+    return marker != nullptr && ue3::runtime::IsAlive(marker) ? marker : nullptr;
+}
+unsigned gAnchoredAsks = 0, gAnchoredYes = 0;
+std::optional<bool> AskAnchoredMantle(Pick const& p) {
+    auto const at = player::Location(gContext.pawn);
+    if (p.kind != tv::Kind::Vault || !at || tv::LengthXY(p.at - tv::Vec3{at->x, at->y, at->z}) > kAnchorOnSlotM * 100.0) return std::nullopt;
+    ue3::Object* const marker = SlotMarkerOf(p);
+    ue3::Object* const old = PawnAnchor();
+    if (marker == nullptr || !SetPawnAnchor(marker, "Traversal.LE3.Anchor on the cover list's slot marker (SetAnchor)")) return std::nullopt;
+    ++gAnchoredAsks;
+    auto const yes = AskMantleAction();
+    if (yes.value_or(false)) ++gAnchoredYes;
+    else SetPawnAnchor(old, "Traversal.LE3.Anchor put back (SetAnchor)");
+    return yes;
+}
 
 // Where the player stands for the step's reach: the view's place (the pawn can sit 0.4 m from it), else the pawn's; facing: the head's.
 tv::StepSettings StepSettingsNow() {
@@ -985,7 +1017,8 @@ void UpdateCoverNear(tv::ClimbSettings const& climb, double now) {
     tv::Vec3 const pawn{at->x, at->y, at->z};
     RefreshList(pawn, now);
     gCoverNear.ladderNear = LadderNear(climb);
-    if (now - gCoverNear.askedAt >= kAskEveryS) {
+    bool const asking = now - gCoverNear.askedAt >= kAskEveryS;
+    if (asking) {
         gCoverNear.askedAt = now;
         gCoverNear.cover = FindGameCover(Mode());
         std::optional<double> facing;
@@ -1012,6 +1045,12 @@ void UpdateCoverNear(tv::ClimbSettings const& climb, double now) {
     else if (next) for (Pick const& p : gList) if (p.Same(*next)) { next->topZ = p.topZ; next->topTried = p.topTried; }
     gCoverNear.pick = std::move(next);
     gCoverNear.reach = gCoverNear.pick ? ReachFor(*gCoverNear.pick) : tv::StepReach{};
+    // FindCover found nothing: the cover list's vault slot under the pawn asked with the pawn anchored on its marker (above).
+    if (asking) {
+        gCoverNear.anchored = !gCoverNear.cover.slot && gCoverNear.pick && gCoverNear.admitted == tv::Kind::None &&
+            AskAnchoredMantle(*gCoverNear.pick).value_or(false);
+        if (gCoverNear.anchored) gCoverNear.admitted = tv::Kind::Vault;
+    }
     // Each change of the slot or the game's verdict, at most once a second: what was found, how far, and each test's answer (the
     // climb's test also as the game answers it alone, without ME2's out-of-cover writes, for the record).
     std::string const name = gCoverNear.pick ? gCoverNear.pick->name : std::string();
@@ -1025,7 +1064,9 @@ void UpdateCoverNear(tv::ClimbSettings const& climb, double now) {
                 gList.size(), kListKeepM, gListLinks);
         } else {
             Pick const& p = *gCoverNear.pick;
-            std::string game = "FindCover found nothing";
+            std::string game = gCoverNear.anchored ? "FindCover found nothing; with the pawn anchored on the slot's marker the mantle "
+                                                     "action's CanPerformMantleSlow yes"
+                                                   : "FindCover found nothing";
             if (gCoverNear.cover.slot) {
                 auto const alone = AskCoverTest(gCanClimb, gClimbCoverInfo, gCoverNear.cover, false, std::nullopt);
                 auto const mantle = AskCoverTest(gCanMantle, gMantleCoverInfo, gCoverNear.cover, true,
@@ -1121,6 +1162,7 @@ bool StartStep(Pick const& pick, tv::StepReach const& reach, double now) {
     gStepAskedAt = -1e9;
     gStepAdmitted = tv::Kind::None;
     gStepCover = {};
+    gStepAnchored = false;
     gStepStick = {};
     ++gCoverCounts.steps;
     log::Info("traversal LE3: double tap {:.2f} m from {} (the pawn {:.2f} m from it), the head {:.0f} deg off its direction: the game "
@@ -1150,6 +1192,9 @@ void TickStep(Link const& link, double now) {
         // Facing the slot: the commit turns the pawn to it.
         gStepAdmitted = gStepCover.slot && gStepCover.slot->kind != tv::Kind::None
             ? tv::ChooseCoverMove(AskCover(gStepCover, gStepPick->yaw)) : tv::Kind::None;
+        // FindCover found nothing: on the slot, the pawn anchored on its marker (AskAnchoredMantle).
+        gStepAnchored = !gStepCover.slot && AskAnchoredMantle(*gStepPick).value_or(false);
+        if (gStepAnchored) gStepAdmitted = tv::Kind::Vault;
     }
     auto const controllers = vr::controllers::Latest();
     double const own = controllers.active ? std::hypot(controllers.left.stickX, controllers.left.stickY) : 0.0;
@@ -1167,6 +1212,9 @@ void TickStep(Link const& link, double now) {
     if (end == tv::StepEnd::Admitted && gStepCover.slot) {
         ++gCoverCounts.stepMoves;
         log::Info("{}", CommitCover(gStepAdmitted, *gStepCover.slot, link, "the step's end"));
+    } else if (end == tv::StepEnd::Admitted && gStepAnchored) {
+        ++gCoverCounts.stepMoves;
+        log::Info("{}", CommitCover(tv::Kind::Vault, *gStepPick, link, "the step's end (anchored on the slot)"));
     }
 }
 // The step's stick into the player's input right after BioPlayerInput.PlayerInput read the pad (script calls it from PlayerTick,
@@ -1311,6 +1359,7 @@ void DoubleTapAtCover(Link const& link, tv::ClimbSettings const& climb, double n
         break;
     case tv::DoubleTap::CoverMove:
         if (gCoverNear.cover.slot) log::Info("{}", CommitCover(gCoverNear.admitted, *gCoverNear.cover.slot, link, "double tap"));
+        else if (gCoverNear.anchored && gCoverNear.pick) log::Info("{}", CommitCover(tv::Kind::Vault, *gCoverNear.pick, link, "double tap (anchored on the slot)"));
         break;
     case tv::DoubleTap::Step:
         StartStep(*gCoverNear.pick, gCoverNear.reach, now);
@@ -1334,6 +1383,7 @@ void ResetCover() {
     gStepStick = {};
     gStepAdmitted = tv::Kind::None;
     gStepCover = {};
+    gStepAnchored = false;
     gCueShown = false;
     gCueWhy.clear();
     gToldCueSerial = 0;
@@ -1500,7 +1550,19 @@ void Tick(Link const& link, tv::Settings const& settings) {
     // The roll refused on foot in VR (OnRollAsked): the head-tracked view, on foot.
     gRefuseRollNow = link.headTrackedView && gContext.mode == 0;
     gRefuseRollMs = GetTickCount64();
-    bool const allowed = Guard(link) == nullptr;
+    char const* const refused = Guard(link);
+    bool const allowed = refused == nullptr;
+    // Why the double A stands down, each change at most once a second while it is on (the run's evidence: research/81 9.9).
+    {
+        static std::string told;
+        static double toldAt = -1e9;
+        std::string const now = link.le3DoubleTap && gRequests ? std::string(refused != nullptr ? refused : "") : std::string("-");
+        if (now != told && Now() - toldAt >= 1.0) {
+            if (now != "-") log::Info("traversal LE3: the double A {}", now.empty() ? std::string("is admitted again") : "stands down: " + now);
+            told = now;
+            toldAt = Now();
+        }
+    }
     tv::ClimbSettings const climbSettings = traversal::climb::ReadSettings();
     // The double A at cover (lane BETA7): the slot near the pawn, the game's answers and the step's reach, only with the double A and
     // the requests on (nothing of it runs otherwise).

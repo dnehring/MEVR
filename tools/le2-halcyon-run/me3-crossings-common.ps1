@@ -34,7 +34,10 @@ function Get-Me3Places([object[]]$Crossings, [string[]]$Moves = @('vault', 'clim
         $specs = @($groups[$key])
         $cx = ($specs | ForEach-Object { [double]$_.fromAt[0] } | Measure-Object -Average).Average
         $cy = ($specs | ForEach-Object { [double]$_.fromAt[1] } | Measure-Object -Average).Average
-        $ordered = @($specs | Sort-Object @{ Expression = { [Math]::Pow([double]$_.fromAt[0] - $cx, 2) + [Math]::Pow([double]$_.fromAt[1] - $cy, 2) } },
+        # A climb up is tried upward first: its specs both ways are one place, and from the top it is a drop, never a climb
+        # (Menae's first two tries went down from the MantleMarker: lane BETA8).
+        $ordered = @($specs | Sort-Object @{ Expression = { if ($_.move -eq 'climbUp' -and [double]$_.toAt[2] -le [double]$_.fromAt[2]) { 1 } else { 0 } } },
+            @{ Expression = { [Math]::Pow([double]$_.fromAt[0] - $cx, 2) + [Math]::Pow([double]$_.fromAt[1] - $cy, 2) } },
             @{ Expression = { $_.spec } })
         $first = $ordered[0]
         [pscustomobject]@{

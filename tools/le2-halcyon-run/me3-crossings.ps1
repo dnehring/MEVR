@@ -193,6 +193,7 @@ try {
             $until = (Get-Date).AddSeconds($WaitS)
             $s = $null
             $lastMode = $null
+            $partied = $false
             while ((Get-Date) -lt $until) {
                 Start-Sleep -Seconds 3
                 $s = State
@@ -207,6 +208,21 @@ try {
                         if ($null -ne $first) { $pick = Ask "mevr convo pick $first" }
                     }
                     if ($pick -match 'picked position (\d+)') { Line ("BioP_{0}: a wheel answered with position {1}" -f $level, $Matches[1]) }
+                }
+                # Menae opens on the squad selection (game mode 9), then the weapon loadout (me3-combat.ps1's way: the screen's own
+                # FinalizeParty, then B keeps the loadout).
+                if ($s -and $s.mode -eq 9) {
+                    if (-not $partied) {
+                        # Two squadmates, as a player picks them (with none Menae's shuttle opening waited for ever: research/81
+                        # section 9.9): the pool's ids (`mevr omni party list`), Liara and James first.
+                        $pool = Ask 'mevr omni party list'
+                        $ids = @([regex]::Matches($pool, '(?m)^\s+(\d+) (\S+)') | Sort-Object { $t = $_.Groups[2].Value; if ($t -match 'liara') { 0 } elseif ($t -match 'vega|marine') { 1 } else { 2 } } |
+                            ForEach-Object { $_.Groups[1].Value } | Select-Object -First 2)
+                        $pick = if ($ids.Count -eq 2) { "mevr omni party $($ids[0]) $($ids[1])" } else { 'mevr omni party' }
+                        Line ("BioP_{0}: {1}: {2}" -f $level, $pick, ((Ask $pick) -split "`r?`n" | Select-Object -Last 1)); $partied = $true
+                    }
+                    else { Line ("BioP_{0}: {1}" -f $level, ((Ask 'mevr omni close') -split "`r?`n" | Select-Object -Last 1)) }
+                    Start-Sleep -Seconds 3
                 }
             }
             if (-not ($s -and $s.mode -eq 0)) {
@@ -242,6 +258,9 @@ try {
                 $from = (LogCount).Count
                 $statusFile = Join-Path $out ("status-{0}.jsonl" -f $try)
                 $seen = @()
+                # The status keeps the last move's actionId after it ended: only a move begun in this try counts (its serial).
+                $s0 = Status
+                $serial0 = if ($s0 -and $null -ne $s0.serial) { [int]$s0.serial } else { 0 }
                 # -GunHeld: a pistol drawn (the holsters' own draw, `mevr weapon pistol`) and kept by the grip the replay holds.
                 if ($GunHeld) { Line ('    gun: {0}' -f ((Ask 'mevr weapon pistol') -split "`r?`n" | Where-Object { $_ -and $_ -notmatch '^>' } | Select-Object -Last 1)) }
                 Steer-Play $(if ($GunHeld) { 'stand+grip:2,a+grip:0.15,stand+grip:0.1,a+grip:0.15,stand+grip:6' } else { 'stand:2,a:0.15,stand:0.1,a:0.15,stand:6' })
@@ -250,7 +269,7 @@ try {
                     $s = Status
                     if ($s) {
                         Add-Content -LiteralPath $statusFile -Value (($s | ConvertTo-Json -Depth 6 -Compress)) -Encoding utf8
-                        if ($s.actionId) { $seen += [int]$s.actionId }
+                        if ($s.actionId -and [int]$s.serial -gt $serial0) { $seen += [int]$s.actionId }
                         if ($Snapshots -and $s.phase -eq 'started' -and -not $snapped) { Steer-Snapshot ("crossing-{0}-move" -f $try); $snapped = $true }
                     }
                     Start-Sleep -Milliseconds 250

@@ -89,7 +89,8 @@ function LogLines {
 function PlayerName {
     if ($Game -ne 'LE1') {
         $s = Ask 'mevr state'
-        if ($s -match 'world World \S+; pawn (\S+)') { return ($Matches[1] -split '\.')[-1] }
+        # `... pawn <Class> <path> at (...)`: the object's name is the path's last part
+        if ($s -match 'world World \S+; pawn \S+ (\S+) at') { return ($Matches[1] -split '\.')[-1] }
     }
     $s = Ask 'mevr findplayer pawn'   # ME1 (`[0] <Class> <path>`)
     if ($s -match '\[0\] \S+ (\S+)') { return ($Matches[1] -split '\.')[-1] }
@@ -117,7 +118,7 @@ if (-not $NoCoverOff) { Note (Ask 'mevr cover off') }
 $hold = Recording 'stand:600' 'hold.mevrrec'
 Replay $hold
 Start-Sleep -Seconds 2
-$rounds = New-Object Collections.ArrayList
+$halfRows = New-Object Collections.ArrayList   # (never $rounds: PowerShell's names ignore case, -Rounds is an [int])
 $calls = New-Object Collections.ArrayList
 try {
     for ($r = 0; $r -lt $Rounds; $r++) {
@@ -136,7 +137,7 @@ try {
         while (((Get-Date) - $began).TotalSeconds -lt 2 * $HalfS + 0.5) {
             $t = ((Get-Date) - $began).TotalSeconds
             if ($t -ge $next) { Ask ("mevr calltrace {0} {1}" -f ($WindowS + 1), ($Words -join ' ')) 5 | Out-Null; $next += $WindowS }
-            foreach ($at in @(0.5 * $HalfS, 1.5 * $HalfS)) {
+            foreach ($at in @((0.5 * $HalfS), (1.5 * $HalfS))) {
                 if (-not $NoSnapshots -and $t -ge $at -and $shots -notcontains $at) {
                     $shots += $at
                     $null = Write-MevrRequest 'snapshot.request' ("count=1 interval=1 delay=0 tag=hitbox-{0}-{1}" -f $r, $(if (($at -lt $HalfS) -eq ($first -eq 'stand')) { 'stand' } else { 'step' }))
@@ -160,7 +161,7 @@ try {
             $m = Measure-HitboxHalf $traced $h.from $h.to $player $FireFunctions
             $row = [pscustomobject]@{ round = $r; half = $h.half; from = $h.from; to = $h.to; seconds = [Math]::Round($m.seconds, 2); shots = $m.shots; hits = $m.hits
                 otherHits = $m.otherHits; impacts = $m.impacts; calls = $m.calls; busiest = ($m.busiest -join ', '); capped = $capped }
-            [void]$rounds.Add($row)
+            [void]$halfRows.Add($row)
             Note ("round {0} {1,-5}: {2} shots, {3} hits on {4}, {5} on others, {6} instant hits ({7} calls; {8})" -f $r, $h.half, $m.shots,
                 $m.hits, $player, $m.otherHits, $m.impacts, $m.calls, ($m.busiest -join ', '))
         }
@@ -181,14 +182,14 @@ foreach ($f in @(Get-ChildItem -LiteralPath $snapDir -Filter '*.json' -ErrorActi
     $slides += [pscustomobject]@{ tag = $j.tag; file = $f.Name; bodySlideM = (Find-HitboxSlide $j) }
 }
 foreach ($s in $slides) { Note ("snapshot {0}: the body slid {1} m ({2})" -f $s.tag, $(if ($null -ne $s.bodySlideM) { '{0:0.00}' -f $s.bodySlideM } else { '?' }), $s.file) }
-$sum = { param($half, $what) ($rounds | Where-Object { $_.half -eq $half } | Measure-Object -Property $what -Sum).Sum }
+$sum = { param($half, $what) ($halfRows | Where-Object { $_.half -eq $half } | Measure-Object -Property $what -Sum).Sum }
 $v = Get-HitboxVerdict (& $sum 'stand' 'shots') (& $sum 'stand' 'hits') (& $sum 'step' 'shots') (& $sum 'step' 'hits')
 Note ("verdict: {0} ({1})" -f $v.verdict, $v.why)
-[pscustomobject]@{ game = $Game; player = $player; halfS = $HalfS; stepM = $StepM; rounds = $rounds; slides = $slides; verdict = $v } |
+[pscustomobject]@{ game = $Game; player = $player; halfS = $HalfS; stepM = $StepM; rounds = $halfRows; slides = $slides; verdict = $v } |
     ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Out 'results.json') -Encoding utf8
 $md = @("# Hitbox A/B ($Game)", '', ("Verdict: **{0}** ({1})" -f $v.verdict, $v.why), '', '| Round | Half | Seconds | Shots | Hits | Others hit | Instant hits | Busiest |',
     '|---|---|---|---|---|---|---|---|')
-foreach ($row in $rounds) { $md += ('| {0} | {1} | {2} | {3} | {4} | {5} | {6} | {7} |' -f $row.round, $row.half, $row.seconds, $row.shots, $row.hits, $row.otherHits, $row.impacts, $row.busiest) }
+foreach ($row in $halfRows) { $md += ('| {0} | {1} | {2} | {3} | {4} | {5} | {6} | {7} |' -f $row.round, $row.half, $row.seconds, $row.shots, $row.hits, $row.otherHits, $row.impacts, $row.busiest) }
 $md += ''
 foreach ($s in $slides) { $md += ('- snapshot {0}: bodySlideM {1} ({2})' -f $s.tag, $s.bodySlideM, $s.file) }
 $md | Set-Content -LiteralPath (Join-Path $Out 'results.md') -Encoding utf8

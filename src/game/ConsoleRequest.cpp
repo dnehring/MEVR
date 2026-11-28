@@ -2486,7 +2486,12 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
     }
     if (verb == "loco") return LocomotionLe3(pc, words);  // ME3's start and stop steps' timers (read; `set` for a test)
     if (verb == "reload") { std::string rest; std::getline(words, rest); return reload::Command(rest); }
-    if (verb == "omni") { std::string which; words >> which; return game_menu_request::Inject(which); }
+    if (verb == "omni") {  // `mevr omni party [list | <id1> <id2>]` takes the rest of the line (ME3's squad pick)
+        std::string which, rest;
+        words >> which;
+        std::getline(words, rest);
+        return game_menu_request::Inject(which == "party" ? which + rest : which);
+    }
     if (verb == "reticles") return screen_reticle::Command();  // the crosshair's movie, what it shows, whether it is hidden
     if (verb == "mountgun") { std::string rest; std::getline(words, rest); return mounted_gun::Command(rest); }  // research/le3-mounted-guns.md
     if (verb == "spectator") { std::string rest; std::getline(words, rest); return spectator::Command(rest); }  // the streamer view (research/49)

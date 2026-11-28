@@ -39,12 +39,14 @@ function Get-HitboxHalves([double]$Start, [double]$HalfS, [double]$EaseS, [Valid
 function Measure-HitboxHalf([object[]]$Calls, [double]$From, [double]$To, [string]$Player,
     [string[]]$FireFunctions = @('InstantFire', 'FireAmmunition'), [string]$HitFunction = 'TakeDamage') {
     $in = @($Calls | Where-Object { $_ -and $_.t -ge $From -and $_.t -lt $To })
-    $fire = @{}
+    # The shots: the first of $FireFunctions that was entered at all (ME3's FireAmmunition is entered twice a shot, its
+    # InstantFire once: ProcessInstantHit_Internal, 2026-11-27).
+    $fire = [ordered]@{}
+    $shots = 0
     foreach ($f in $FireFunctions) {
         $fire[$f] = @($in | Where-Object { $_.short -ieq $f -and $_.fromShort -ine $f }).Count
+        if ($shots -eq 0) { $shots = $fire[$f] }
     }
-    $shots = ($fire.Values | Measure-Object -Maximum).Maximum
-    if ($null -eq $shots) { $shots = 0 }
     $hits = @($in | Where-Object { $_.short -ieq $HitFunction -and $_.name -ieq $Player -and $_.fromShort -ine $HitFunction }).Count
     $other = @($in | Where-Object { $_.short -ieq $HitFunction -and $_.name -ine $Player -and $_.fromShort -ine $HitFunction }).Count
     $impacts = @($in | Where-Object { $_.short -ieq 'ProcessInstantHit' -and $_.fromShort -ine 'ProcessInstantHit' }).Count

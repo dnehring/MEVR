@@ -789,6 +789,14 @@ try {
         Check ($places[0].specs[2].spec -eq 'S3')
         Check ($places[1].move -eq 'climbUp' -and $places[1].need -eq 'unpathed' -and $places[1].index -eq 1)
         Check (@(Get-Me3Places $crossings -Moves @('ladder')).Count -eq 1)
+        # A climb up upward first, though the spec from the top is nearer the starts' centre.
+        $both = @(
+            ('{"kind":"crossing","move":"climbUp","package":"Q","spec":"Down","from":"H","to":"L","fromAt":[0,64,180],"toAt":[0,0,100],"fromRegion":2,"toRegion":1,"need":"bridge"}' | ConvertFrom-Json),
+            ('{"kind":"crossing","move":"climbUp","package":"Q","spec":"Up","from":"L","to":"H","fromAt":[0,-300,100],"toAt":[0,64,180],"fromRegion":1,"toRegion":2,"need":"bridge"}' | ConvertFrom-Json),
+            ('{"kind":"crossing","move":"climbUp","package":"Q","spec":"Down2","from":"H2","to":"L2","fromAt":[0,60,180],"toAt":[0,0,100],"fromRegion":2,"toRegion":1,"need":"bridge"}' | ConvertFrom-Json))
+        foreach ($b in $both) { $b | Add-Member -NotePropertyName level -NotePropertyValue 'KroGar' -Force }
+        $climb = @(Get-Me3Places $both)
+        Check ($climb.Count -eq 1 -and $climb[0].specs[0].spec -eq 'Up' -and $climb[0].specs.Count -eq 3)
         Check (@(Get-Me3Places $crossings -Needs @('optional')).Count -eq 1)
         # Where Shepard stands: BackM back from the start, away from the end, facing it.
         $stand = Get-Me3Stand $places[1].specs[0] 0.5

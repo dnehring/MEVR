@@ -4986,8 +4986,17 @@ void CheckTraversalSystem() {
     CheckField("Engine.PlayerInput", "aForward", SDK_FIELD(UPlayerInput, aForward));
     CheckField("Engine.PlayerInput", "aStrafe", SDK_FIELD(UPlayerInput, aStrafe));
     CheckField("Engine.Pawn", "Anchor", SDK_FIELD(APawn, Anchor));
+    CheckPath("Engine.CoverLink", {"Slots", "SlotMarker"}, SDK_FIELD(FCoverSlot, SlotMarker));
     CheckFunction("Engine.Pawn.SetAnchor");
     PARAM(APawn_execSetAnchor_Parms, "Engine.Pawn.SetAnchor", NewAnchor);
+    // ... and the squad picked on a mission's squad screen (`mevr omni party list | <id1> <id2>`, game/GameMenuRequest).
+    CheckFunction("SFXGame.SFXGUI_TeamSelect.ExSelectParty");
+    PARAM(USFXGUI_TeamSelect_execExSelectParty_Parms, "SFXGame.SFXGUI_TeamSelect.ExSelectParty", HenchId1);
+    PARAM(USFXGUI_TeamSelect_execExSelectParty_Parms, "SFXGame.SFXGUI_TeamSelect.ExSelectParty", HenchId2);
+    CheckField("SFXGame.SFXGUI_TeamSelect", "HenchmenPool", SDK_FIELD(USFXGUI_TeamSelect, HenchmenPool));
+    CheckField("SFXGame.SFXGUIData_TeamSelect", "HenchIdentities", SDK_FIELD(USFXGUIData_TeamSelect, HenchIdentities));
+    CheckPath("SFXGame.SFXGUIData_TeamSelect", {"HenchIdentities", "MemberId"}, SDK_FIELD(FSelectIdentity, MemberId));
+    CheckPath("SFXGame.SFXGUIData_TeamSelect", {"HenchIdentities", "MemberTag"}, SDK_FIELD(FSelectIdentity, MemberTag));
 #endif
 #if defined(MEVR_GAME_LE1)
     CheckField("SFXGame.BioPawnBehavior", "m_oCurrentModalActive", SDK_FIELD(UBioPawnBehavior, m_oCurrentModalActive));
