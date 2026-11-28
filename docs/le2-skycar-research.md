@@ -32,6 +32,26 @@ The desktop mirror uses the finished VR eye while the fitted taxi is driven. The
 
 The host source and authored seat scripts are tracked for the prototype. Cooked game packages, the cockpit payload and test captures are local artifacts. There is no Skycar deployment in the public installer.
 
+### Liara's spoken lines and passenger animation (2026-11-27)
+
+Liara has original, line-specific facial animation for **all 29 of her entries** in the playable chase conversation, `twrli2_liaracar_a_dlg`. A read-only inspection matched each owner entry's subtitle ID to its VO timeline, Wwise play event and both `FXA_<ID>_F` and `FXA_<ID>_M` in the owner FaceFX sets. All 58 tracks per locale contain keys with changing facial weights. The same coverage was present in INT, DEU, FRA, ITA and POL in both the expansion and patch package copies. Select the variant reported by the active conversation. Legendary Explorer documents the dialogue string reference and exposes audio and facial animation separately. [Dialogue Editor overview](https://github.com/ME3Tweaks/LegendaryExplorer/wiki/Overview-of-the-Dialogue-Editor)
+
+| English cue | Subtitle ID | Original F-variant facial data |
+| --- | --- | --- |
+| “There she is!” | 371315 | 116 keys, 26 changing channels. The jaw and upper lip move, with a blink and brow accent. |
+| “She's dropping proximity charges!” | 362491 | 306 keys, 31 changing channels. These include lip rounding, puckering, tongue movement and head emphasis. |
+| “Truck!” | 375058 | 24 keys, 8 changing channels. The last key is at 0.328 s, so a long facial fade would swallow much of the warning. |
+
+The 44 dialogue timeline groups in the English chase package each contain a single VO track. The other four locales have the same track layout. These timelines supply no separate arm or torso gesture for each warning. Some FaceFX lines do carry authored head or neck emphasis. The mission gives its crash cinematic a separate Matinee and an explicit Liara pawn binding.
+
+**Why the cabin face is quiet.** The chase conversation's Owner link (#2884 → #2886 in the inspected chase) looks up `hench_liara`. Its saved object reference is a point of interest (#22040). The mission's actual `SFXPawn_Liara_0` (#22019) also carries that tag and the crash sequence references it directly. The resolved speaker during a live line still needs to be recorded. Our visible passenger is a third actor, a skeletal mesh actor whose head follows its body's pose. In the recorded native-rig test the conversation supplied a matching FaceFX name and both sets loaded, but neither component reported facial playback and the explicit play call did not report success. Small idle jaw fluctuations also occurred after the line ended. The original Liara pawn also has a parented head, so that feature alone does not explain the failure.
+
+**Recommended first prototype.** Instrument one short warning and one longer line. Record the resolved conversation owner, visible actor, body/head components, active FaceFX name and VO timing together. First prove that a dialogue-capable Liara pawn can play the stock face on the visible seat occupant with the original audio firing once. If the native pawn owns the line, test seating and restoring that pawn for the playable section. If the point of interest owns it, test an explicit Owner binding scoped to this chase conversation. Preserve the point of interest for its other mission uses and release the passenger before the crash cinematic takes control. Verify attachment, retry and the cinematic handoff before extending the fixture.
+
+**Transition behavior.** Keep the seated animation running beneath speech. A normal warning starts its facial performance on the VO cue and leaves Liara free to continue a menu tap. If an authored body gesture requests her arms or head, blend that part of the seated pose into the gesture and return to a compatible idle phase before scheduling another tap. Give an interrupting line immediate ownership of the face and release the previous one even when the conversation object stays the same. On silence, release the facial layer. Today's observer blends the whole body to a held seated pose over 0.18 s and restarts the tap loop from frame zero on its 0.26 s return. The previous normal-end and interruption tests verified that switch. They did not demonstrate facial playback or a smooth mid-reach handoff.
+
+**In-game acceptance.** From the driver's seat, capture audio and Liara's face together for a short bark, a longer cue, an interruption mid-word and a cue beginning halfway through a reach. Check for distinct mouth closures and releases on the heard words, one audible voice, continuous hand movement and a quiet mouth between lines. Repeat through checkpoint retry, a second voice locale and the transition into the crash. The asset audit ran offline. Visible synchronization in the taxi remains unverified.
+
 ## Two crashes of 2026-11-26 (triage: lane BETA2, 2026-11-27; T53, the sequels' beta blocker B9)
 
 Both in `BioP_Exp1Lvl2` on this lane's development runs; read from `%LOCALAPPDATA%\MEVR\crash-breadcrumbs(.prev).txt`, the
