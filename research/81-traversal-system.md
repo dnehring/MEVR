@@ -1022,6 +1022,15 @@ required ladders**, as the census).
   (`BioD_ProMar_530Gondolas`) never streamed by a trigger (the cable car's script streams them): **`mevr stream show <package> on`
   on the sequels** (new, ME1's test aid: the streaming level's `bShouldBeLoaded`/`bShouldBeVisible` written), which the script now
   tries after the triggers.
+- **`open BioP_KroGar` (Menae) reaches gameplay in about 2 minutes, after a squad selection** (game mode 9 then the loadout, 10,
+  7, 0). With no squad picked the shuttle's opening waited for ever: the screen's own `ExSelectParty(HenchId1, HenchId2)` before
+  `FinalizeParty` (`mevr omni party list` prints the pool's ids and tags; `mevr omni party <id> <id>` picks; the script takes
+  Liara and James first), then `mevr omni close` keeps the loadout. **After game mode 0 the opening ignores the player's move input
+  for about 1.5 minutes** (`IsMoveInputIgnored`; the guard's `native movement ignored/dead/unknown`), then lets go by itself: the
+  script now waits for the guard's word before its tries. Every place past `BioD_KroGar_500Gate` killed Shepard when put there
+  (9.9.3): the fixture reaches only the first.
+- **A death reloads the career's last autosave**, whatever world that is (Mars' after the first Menae death): `me3-crossings.ps1`
+  now checks the world before each place and lists the rest as not reached.
 - The script's `near` line (`mevr traversal near`, 2 s after the stream drop) says "scene/menu/focus/hand ownership denies
   traversal" on every try, while the tick's finder (the `next to` line) runs: the console's link isn't the tick's. Read the `next
   to` line, not `near`, for the verdicts.
@@ -1054,8 +1063,9 @@ expected). So the climb needs the step from 0.6 m, the vault none.
 #### 9.9.3 The places
 
 `me3-crossings.ps1` (the fixes hot-reloaded), each place's first spec from 0.6 m unless said. Stretch folders under
-`%LOCALAPPDATA%\MEVR\sessions\20261127-213134-289-LE3-beta8\` (`me3-crossings-<time>\`: `results.md`, `lines-<n>.txt`,
-`status-<n>.jsonl`).
+`%LOCALAPPDATA%\MEVR\sessions\`: `20261127-213134-289-LE3-beta8` (first), `20261127-232403-020-LE3-beta8b` (second),
+`20261128-011557-299-LE3-beta8c` (third, as shipped), `20261128-030304-644-LE3-halcyon` (fourth: the gun held on Mars and
+Menae, the gondola), each run in `me3-crossings-<time>\` (`results.md`, `lines-<n>.txt`, `status-<n>.jsonl`).
 
 | # | Mission | Package | Move | Result | Seen |
 |---|---|---|---|---|---|
@@ -1063,11 +1073,14 @@ expected). So the climb needs the step from 0.6 m, the vault none.
 | 1 | Earth | `BioD_ProEar_200` | climb up | **crossed** (also with a pistol held) | step 0.21 m, 33, up 1.13 m |
 | 2 | Earth | `BioD_ProEar_200` (the vault) | vault | **crossed** (also from 1.2 m, and with a pistol held) | `MantleCover` 31 at once, 1.34 s, 3.9 m across |
 | 3 | Earth | `BioD_ProEar_400` (the last stand) | climb up | **crossed** (also with a pistol held) | step 0.21 m, 33, up 1.13 m |
-| 4 | Mars | `BioD_ProMar_210Parking` | vault | **crossed** one way | from `CoverLink_122` slot 1: 31 at once; from the other side (`CoverLink_3` slot 1) `FindCover` finds nothing even with the pawn on the slot (0.02 m after a 0.59 m step): not admitted **[verify which side the mission comes from]** |
+| 4 | Mars | `BioD_ProMar_210Parking` | vault | **crossed** both ways (also with a pistol held, fourth stretch) | from `CoverLink_122` slot 1: 31 at once; from the other side (`CoverLink_3` slot 1) `FindCover` finds nothing even with the pawn on the slot, and the second stretch didn't cross it; since 9.9.4's anchored ask the step's end vaults it (`the step's end (anchored on the slot): MantleCover(CoverLink_3 slot 1 -> CoverLink_122 slot 1) began the game's custom action 31`, third stretch, as shipped) |
 | 5 | Mars | `BioD_ProMar_310Cafeteria` (the counter) | vault | **crossed** | 31 (the counter's glass not broken first: the run teleports past `Shoot_Glass_Hint`) |
-| 6 | Mars | `BioD_ProMar_530Gondolas` | vault | not reached in the first stretch (never streamed in) | see 9.9.1 |
+| 6 | Mars | `BioD_ProMar_530Gondolas` | vault | **not admitted** (streamed by `mevr stream show`, third stretch) | both ways the step walks onto the slot (`CoverLink_21` slot 13, `CoverLink_39` slot 2: 0.00 m), `FindCover` finds nothing and the anchored ask (9.9.4) says no; the from-side is a region of 51 nodes all in this package, the cable car's own floor, and both cover links are switched by the car's Kismet as it docks (`Cablecar1_MainBase`'s `SeqAct_Toggle` names `CoverLink_21` and `CoverLink_39` among its 12 cover links: `conversation-scan --sequence BioD_ProMar_530Gondolas:Sequence`), a state the teleport skips. Fourth stretch, the toggle fired by hand first (`mevr instances Engine.SeqAct_Toggle 530Gondolas`, `mevr activate <n> 0`, its Turn On): from `CoverLink_21` slot 13 `FindCover` finds the slot and the mantle action admits the vault (the cue: "the game admits it from here"), but `MantleCover` begins no action (three tries: after the step, from 0.3 m, and with the pawn anchored on the slot's marker for the call, a change tried and taken out); from `CoverLink_39` slot 2 still nothing found. The snapshot shows why it may refuse: the car isn't there, an empty berth where the landing should be (the car docks by its matinee). **Not reached in the mission's state** **[verify in the mission, with the car docked]** |
 | 7 | Mars | `BioD_ProMar_710Chase` | vault | **crossed** | 31 |
 | 8 | Mars | `BioD_ProMar_710Chase` | vault | **crossed** | 31 |
+| 9 | Menae | `BioD_KroGar_500Gate` | climb up | **crossed** (third stretch, as shipped) | the step's end: `the pawn's anchor PlayerStart_0 cleared for the climb's admission`, `ClimbCover(CoverLink_24 slot 0)` 33, 1.09 s, up 1.13 m |
+| 10-13 | Menae | `BioD_KroGar_600WalkA` (4 places) | climb up | **not reached** | put there, Shepard died before the try (twice: the design level visible, its art level `BioA_KroGar_600WalkA` held hidden by the mission, `shouldShow=0`, and with it shown by `mevr stream show`); the death loads the last autosave, so the run's later tries were in another world (the script now stops a level's tries when its world is left) |
+| 14-17 | Menae | `_700WalkB` (2), `_800SouthCamp` (2) | climb up | **not reached** | after the death above (no try in Menae's world) |
 
 The cue in a snapshot (`2026-11-27_22-07-29-154-left.png`, Shepard 0.6 m before the prologue's ledge, the head pitched -15):
 "Climb up" on the ledge's top edge, 0.47 m from the head (`the cue 'Climb up' shows over CoverLink_0 slot 0`).
@@ -1083,3 +1096,26 @@ estimate was 1-1.5 s); Mars' 6.1 m (`_710Chase` `_0`, up) 6.57 m in 0.89 s, 0.78
 the shooting tutorial's) was refused by the game ("didn't start the climb": `TryUseLadder` false at the foot) **[verify: gated by
 the tutorial's state, which a teleport skips]**; two of Mars' never streamed in. The script's ladder lookup had found none until a
 regex fix (`Find-Me3LadderIndex`).
+
+#### 9.9.4 The third fault: a vault the game's `FindCover` doesn't find (the anchored ask)
+
+At Mars' parking (`CoverLink_3` slot 1) `FindCover(bWideCheck)` returned no slot even with the pawn standing on the slot after the
+step, so neither the vault's ask nor its commit ever ran from that side, while the cover list (the finder's own, `kAnchorOnSlotM`)
+named the slot and its vault. The game's own vault out of cover asks `CanPerformMantleSlow` on the pawn's **anchor** when it has a
+valid one (`CoverSlotMarker(Anchor)`), so the finder now asks it that way when `FindCover` found nothing: a vault slot from the
+cover list with the pawn within **0.35 m** of it is set as the pawn's anchor for the ask (`Engine.Pawn.SetAnchor(slot's
+SlotMarker)`, through `ue3::runtime::Call`, journalled), the mantle action asked (`CanDoCustomAction(31)`), the anchor put back if it
+says no and kept for the commit if yes (`NearCover::anchored`; the commit logs `double tap (anchored on the slot)` or `the step's end
+(anchored on the slot)`; the `next to` line says `anchored on the slot`). It doesn't change a place `FindCover` finds (Earth's four,
+Mars' others: the same lines as before), and it runs only on ME3 (`game/Le3Traversal.cpp`). New `ReflectCheck` row: the cover
+slot's `SlotMarker` (`CoverLink.Slots.SlotMarker`).
+
+The guard's reasons are now in the log when they change (at most once a second): `traversal LE3: the double A stands down: <why>`
+and `... is admitted again` (the reasons in `Guard`'s order: the scene's own refusal, a control held or a hand busy, not on foot
+with the game mode, native movement ignored or dead, cover or storm, not walking physics, an action or request pending, reload or
+zoom). The mode names in that line are ME1's (mode 9 says "the galaxy map", 10 "a minigame"): on ME3 9 is a GUI screen and 10 a
+movie, cosmetic.
+
+**The flip as shipped** (`-AsShipped`: no console toggle; the build's `kDoubleTapByDefault = true` after a fresh start): the startup
+line ends `the double A itself on by default`, and Mars' four admitted places crossed with nothing turned on (third stretch,
+`20261128-011557-299-LE3-beta8c\me3-crossings-011716\`).

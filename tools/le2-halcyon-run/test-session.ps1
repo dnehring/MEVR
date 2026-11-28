@@ -830,6 +830,13 @@ try {
         Check (Test-Me3ChunkReady $chunks 'BioD_ProEar_200Art' 'ProEar')
         Check ($null -eq (Get-Me3ChunkState $chunks 'BioD_ProEar_300'))
         Check (Test-Me3ChunkReady $chunks 'BioP_ProEar' 'ProEar')       # the persistent level's own package
+        # The design level and its art level both (Menae's fall: the BioD_ visible, the BioA_ still out; lane BETA8).
+        $art = "BioD_KroGar_600WalkA loaded=1 visible=1 shouldLoad=1 shouldShow=1`nBioA_KroGar_600WalkA loaded=1 visible=0 shouldLoad=1 shouldShow=1"
+        Check ((Get-Me3ArtPackage 'BioD_KroGar_600WalkA') -eq 'BioA_KroGar_600WalkA')
+        Check ($null -eq (Get-Me3ArtPackage 'BioP_KroGar'))
+        Check (-not (Test-Me3ChunkReady $art 'BioD_KroGar_600WalkA' 'KroGar'))
+        Check (Test-Me3ChunkReady ($art -replace 'visible=0', 'visible=1') 'BioD_KroGar_600WalkA' 'KroGar')
+        Check (Test-Me3ChunkReady "BioD_KroGar_600WalkA loaded=1 visible=1" 'BioD_KroGar_600WalkA' 'KroGar')   # no art level listed
         # The ladder's index in `mevr traversal climb ladders` (the class before the path: lane BETA8's first run found none).
         $ladders = "traversal climb: 3 ladder nodes`n  0 SFXNav_LadderNode BioD_ProEar_200.TheWorld.PersistentLevel.SFXNav_LadderNode_4: (-1, 2, 3) -> (4, 5, 6), +6.20 m`n" +
             "  1 SFXNav_LadderNode BioD_ProEar_200.TheWorld.PersistentLevel.SFXNav_LadderNode_40: (-1, 2, 3) -> (4, 5, 6), -6.20 m`n" +

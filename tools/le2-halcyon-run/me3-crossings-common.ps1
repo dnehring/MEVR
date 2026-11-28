@@ -116,9 +116,18 @@ function Find-Me3LadderIndex([string]$ListText, [string]$Node) {
     return -1
 }
 
-# The persistent level's streaming makes a package visible, or the package is the persistent level's own (always there).
+# The persistent level's streaming makes a package visible, or the package is the persistent level's own (always there). The
+# place's art level too when there is one (BioA_ beside BioD_: on Menae the design level stood visible while its art level was
+# still out, and Shepard put there fell to his death: lane BETA8).
+function Get-Me3ArtPackage([string]$Package) {
+    if ($Package -match '^BioD_(.+)$') { return "BioA_$($Matches[1])" }
+    return $null
+}
 function Test-Me3ChunkReady([string]$ChunksText, [string]$Package, [string]$Level) {
     if ($Package -ieq "BioP_$Level") { return $true }
     $s = Get-Me3ChunkState $ChunksText $Package
-    return $null -ne $s -and $s.loaded -and $s.visible
+    if ($null -eq $s -or -not ($s.loaded -and $s.visible)) { return $false }
+    $art = Get-Me3ArtPackage $Package
+    $a = if ($art) { Get-Me3ChunkState $ChunksText $art } else { $null }
+    return $null -eq $a -or ($a.loaded -and $a.visible)
 }

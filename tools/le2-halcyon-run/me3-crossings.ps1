@@ -6,7 +6,8 @@
 # per mission (Earth BioP_ProEar, Mars BioP_ProMar, Menae BioP_KroGar) this:
 #   1. reads the mission's crossings (the scan into the run folder; -Scanner, else a private build of tools/conversation-scan);
 #   2. opens the mission (`open BioP_<level>`) and waits for gameplay (game mode 0), answering each conversation wheel on the way
-#      with its first reply (`mevr convo pick`: the prologue's committee has two);
+#      with its first reply (`mevr convo pick`: the prologue's committee has two), picking Menae's squad, and then waits while
+#      the double A's guard says the game ignores move input (Menae's opening, about 1.5 minutes after game mode 0);
 #   3. per place: holds Shepard floating (`mevr stream hold`), puts him -BackM metres before the spec's start facing its end
 #      (`mevr setloc`, Steer-Face), waits until the place's package is loaded and visible (`mevr stream chunks`; the player's
 #      position streams it on the sequels, else each BioTriggerStream is touched in turn), lets him land (`mevr stream drop`);
@@ -24,7 +25,7 @@
 #
 #   tools\le2-halcyon-run\me3-crossings.ps1 -Holder <you> [-Levels ProEar,ProMar,KroGar] [-Only <place index>] [-BackM 0.6]
 #       [-Tries 2] [-Scanner <conversation-scan.exe>] [-Snapshots] [-Ladders] [-GunHeld] [-NoOpen] [-WaitS 600] [-AsShipped]
-#       [-PlanOnly [-Out <folder>]]
+#       [-Before <console line>,...] [-PlanOnly [-Out <folder>]]
 #
 # -AsShipped sends no `mevr traversal requests/gestures on|off`: the double A as the build has it (the default's flip, checked
 # after a fresh start or a hot reload, which puts the default back).
@@ -45,6 +46,7 @@ param(
     [switch]$GunHeld,
     [switch]$NoOpen,
     [switch]$AsShipped,   # the double A as the build has it: no `mevr traversal requests/gestures on|off` (the flip's check)
+    [string[]]$Before = @(),   # console lines run at each try once the place streamed in (a mission script's state the teleport skips)
     [int]$WaitS = 600,   # the prologue's opening (intro, the elevator, the committee) took 8 minutes to gameplay (2026-11-27)
     [switch]$PlanOnly,
     [string]$Out = ''
@@ -140,9 +142,11 @@ function StreamIn($place, [double]$x, [double]$y, [double]$z) {
     Ask 'mevr stream hold' | Out-Null
     PawnIndex
     Ask ("mevr setloc 0 {0:0} {1:0} {2:0}" -f $x, $y, $z) | Out-Null
+    # The chunks of the place's design and art levels (`BioD_X`, `BioA_X`: the filter is the name without its prefix).
+    $chunks = $place.package -replace '^Bio[ADP]_', ''
     $until = (Get-Date).AddSeconds(25)
     while ((Get-Date) -lt $until) {
-        if (Test-Me3ChunkReady (Ask "mevr stream chunks $($place.package)") $place.package $place.level) { return $true }
+        if (Test-Me3ChunkReady (Ask "mevr stream chunks $chunks") $place.package $place.level) { return $true }
         Start-Sleep -Seconds 1
     }
     # Not by the place: each of the level's BioTriggerStreams touched in turn until the package shows.
@@ -151,7 +155,7 @@ function StreamIn($place, [double]$x, [double]$y, [double]$z) {
     for ($i = 0; $i -lt [Math]::Min($n, 60); $i++) {
         Ask "mevr stream touch $i" | Out-Null
         Start-Sleep -Seconds 2
-        if (Test-Me3ChunkReady (Ask "mevr stream chunks $($place.package)") $place.package $place.level) {
+        if (Test-Me3ChunkReady (Ask "mevr stream chunks $chunks") $place.package $place.level) {
             PawnIndex
             Ask ("mevr setloc 0 {0:0} {1:0} {2:0}" -f $x, $y, $z) | Out-Null
             return $true
@@ -160,10 +164,12 @@ function StreamIn($place, [double]$x, [double]$y, [double]$z) {
     }
     # Not by a trigger either (Mars' gondolas stream by the cable car's script): the streaming level asked for directly
     # (`mevr stream show <package> on`: its bShouldBeLoaded and bShouldBeVisible), a test aid.
-    Line ("    {0}: {1}" -f $place.package, ((Ask "mevr stream show $($place.package) on") -split "`r?`n" | Where-Object { $_ -and $_ -notmatch '^>' } | Select-Object -Last 1))
+    foreach ($pkg in @($place.package, (Get-Me3ArtPackage $place.package)) | Where-Object { $_ }) {
+        Line ("    {0}: {1}" -f $pkg, ((Ask "mevr stream show $pkg on") -split "`r?`n" | Where-Object { $_ -and $_ -notmatch '^>' } | Select-Object -Last 1))
+    }
     $until = (Get-Date).AddSeconds(30)
     while ((Get-Date) -lt $until) {
-        if (Test-Me3ChunkReady (Ask "mevr stream chunks $($place.package)") $place.package $place.level) {
+        if (Test-Me3ChunkReady (Ask "mevr stream chunks $chunks") $place.package $place.level) {
             PawnIndex
             Ask ("mevr setloc 0 {0:0} {1:0} {2:0}" -f $x, $y, $z) | Out-Null
             return $true
@@ -233,10 +239,30 @@ try {
             }
             Line ("BioP_{0} open: {1}" -f $level, $s.pawn)
             Start-Sleep -Seconds 3
+            # Menae's opening ignores the player's move input for about a minute and a half after game mode 0 (its script, the
+            # guard's `native movement ignored`: lane BETA8, 2026-11-28): the tries wait until the guard's last word isn't that.
+            $since = Get-Date
+            while (((Get-Date) - $since).TotalSeconds -lt 240) {
+                $word = (Select-String -LiteralPath $log -Pattern 'traversal LE3: the double A (stands down|is admitted)' | Select-Object -Last 1).Line
+                if ($word -notmatch 'movement ignored') { break }
+                Start-Sleep -Seconds 3
+            }
+            if (((Get-Date) - $since).TotalSeconds -ge 3) { Line ("BioP_{0}: the game's move input ignored for {1:0} s after the opening" -f $level, ((Get-Date) - $since).TotalSeconds) }
         }
         # ---- 3 and 4. Each place ----
+        $left = $false
         foreach ($p in $here) {
             $verdict = $null
+            # A death on the way (Menae's 600WalkA killed Shepard twice when put there: lane BETA8) loads the career's last autosave,
+            # another world: the level's remaining places are not reached, never tried in that world.
+            $w = State
+            if ($left -or -not ($w -and $w.world -like "BioP_$level*")) {
+                if (-not $left) { Line ("BioP_{0}: the mission's world was left ({1}): its remaining places not reached" -f $level, $(if ($w) { "$($w.world), game mode $($w.mode)" } else { 'no state' })) }
+                $left = $true
+                [void]$results.Add([pscustomobject]@{ index = $p.index; level = $level; move = $p.move; package = $p.package; crossed = $false
+                    why = 'not reached: the mission''s world was left (a death loads the last autosave)'; tries = 0 })
+                continue
+            }
             for ($t = 0; $t -lt [Math]::Min($Tries, $p.specs.Count); $t++) {
                 $try++
                 $spec = $p.specs[$t]
@@ -249,6 +275,11 @@ try {
                     Line "    $($verdict.why)"
                     break
                 }
+                # -Before: console lines the place needs from its mission's script (Mars' gondola slots are switched on by the cable
+                # car's own Kismet as it docks, `Cablecar1_MainBase`'s SeqAct_Toggle: `mevr instances Engine.SeqAct_Toggle
+                # 530Gondolas` lists it, then `mevr activate <its index> 0`, its Turn On; lane BETA8 ran those two by hand, since
+                # the instances asked in the run once answered none).
+                foreach ($b in $Before) { Line ('    before: {0}' -f (((Ask $b) -split "`r?`n" | Where-Object { $_ -and $_ -notmatch '^>' }) -join ' | ')) }
                 Steer-Hold
                 Steer-Face -Yaw $stand.yaw -NoCheck
                 Ask 'mevr stream drop' | Out-Null

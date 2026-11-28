@@ -1188,3 +1188,36 @@ fight in `250ControlRoom` after LS85) ran `CanFireAt`, `GetFireTargetLocation`, 
 `SFXWeapon_LightPistol` but no `InstantFire`, `FireAmmunition` or `TakeDamage` on Shepard came in 34 s. The next lane needs an
 encounter that fires at the player in the open: Freedom's Progress's `200Vorcha` fight entered on foot (its own trigger), or ME3's
 `me3-combat.ps1` troopers (BioP_SPDish, they fire). ME1 was not run (its option D waits for its A/B).
+
+**The script: `tools/le2-halcyon-run/hitbox-ab.ps1`** (lane BETA8, 2026-11-27; the pure parts in `hitbox-ab-common.ps1`, tested
+offline in `test-session.ps1`). With a fight around Shepard and `god` on (the script never toggles it): `hitbox-ab.ps1 -Holder
+<you> -Game LE2|LE3 [-Rounds 2] [-HalfS 15] [-StepM 0.6] [-StandEye <m>]`, ME1 with `-Game LE1 -Out <folder>` inside a
+fake-headset session (`-FireFunctions` names its shot's functions: ME1's guns fire natively). Per round it replays tracked hands at
+the chest, the head standing then stepped `-StepM` right (`make-walk-recording.py --plan stand:H,step@S@0:H --ease 0.5 --hands
+chest --pitch 0`; the next round step first, so a drifting fight favours neither half), restarts `mevr calltrace` every 5 s (600
+lines a trace never cap a busy fight), splits the halves by the log's clock from the replay's `test loop: replaying` line (the step
+half without its 0.5 s ease), and counts per half: shots (the first of `-FireFunctions` entered from anything but itself; ME3's
+`FireAmmunition` is entered twice a shot, `InstantFire` once, as `ProcessInstantHit_Internal`), hits on the player (his pawn's
+`TakeDamage` entered from anything but a `TakeDamage`: once a hit), hits on others, a snapshot per half (`mod.torso.result.bodySlideM`).
+VR cover is off for the run (`mevr cover off`, back on after). Verdict: `drawn body` when the stepped half's hits a shot are at least
+half the standing half's, `pawn` under a fifth, else undecided. Results in the stretch's `hitbox-ab-<time>\` (`results.md`,
+`calls.txt`).
+
+**ME3 (lane BETA8, 2026-11-27, BioP_SPDish by `me3-combat.ps1`, god on, troopers, a centurion and a turret at 1-15 m):**
+
+| Round | Half | Body slid (snapshot) | Shots (`InstantFire`) | Hits on Shepard | Hits on others | Hits a shot |
+|---|---|---|---|---|---|---|
+| 0 | stand | 0.45 m | 22 | 23 | 0 | 1.05 |
+| 0 | step | 0.00 m | 41 | 34 | 8 | 0.83 |
+| 1 | step | 0.74 m | 44 | 37 | 9 | 0.84 |
+| 1 | stand | 0.45 m | 34 | 33 | 2 | 0.97 |
+
+Standing 56 hits of 56 shots, stepped 71 of 85: **0.84 of the standing rate, verdict "drawn body"** (stretch
+`20261127-232403-020-LE3-beta8b\hitbox-ab-234843`). The halves weren't the clean "body on the pawn, then 0.6 m off it" the method
+assumes: the troopers' hits pushed the pawn under the standing head (0.45 m in both standing halves) and in round 0 the step
+brought the head back over it (0.00 m). What the rows show is the stronger claim: **with the drawn body up to 0.74 m from the pawn,
+0.84-1.05 of the shots still hit Shepard**, which a shot aimed at the pawn (the cylinder's centre) could not do against a body 0.45-
+0.74 m beside it, nor a test on the cylinder (radius 0.30 m) against a shot aimed at the drawn chest. So on ME3 the enemies aim at
+the drawn body and their bullets test it, as 10.8.2 read from the code. The stepped halves' few misses (8-9 hit something else) fit
+the perception's lag on the stored chest (10.8.3). Nothing to build on ME3. A trooper at 0.9-1.3 m may have struck in melee; its
+strike would count as a hit too, but the hits per shot near 1 (23 hits for 22 shots at most) say nearly every hit was a shot.
