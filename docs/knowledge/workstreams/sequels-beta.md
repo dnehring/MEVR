@@ -48,9 +48,12 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
   thread sets the pace everywhere; its visibility step is mostly waits for GPU results the late frame wait leaves unrun, and
   `earlyFrameWait = 1` halves it (Earth 31.6 -> 7.3 ms). The other levers and the modes move 0.1-1 ms; FSR never runs on ME2.
   No code changed: the early wait is the owner's question 21; the Quest run's lines are in the headset checklist.
-- **Not started:** the combat sweeps (ME3's fixture, ME2's Save 4 debt below), the unification gaps below; B8 (our loader on a
-  sequel) needs the owner's OK to swap
-  LEBinkProxy for one run.
+- **Unification gaps closed by lane BETA13 (2026-11-28, [research/95](../../../research/95-action-cameras-focus-thespian.md)):**
+  T34 ME3's melee and hit cameras first person (the camera within 14-17 units of the eye through a stroke and a knockback, was
+  110-190 behind); T36 the focus pause undone on ME2 and ME3 as on ME1; T48 Thespian's skip on the sequels (experimental, off).
+  Left: a cover entry's camera and ME3's spoken selection (the fake headset has no focused XR session) in a headset.
+- **Not started:** the combat sweeps (ME3's fixture, ME2's Save 4 debt below), the other unification gaps below; B8 (our loader on
+  a sequel) needs the owner's OK to swap LEBinkProxy for one run.
 - **The owner's:** the decisions below (Q1, Q7, Q17 (b), Q19, the per-game performance defaults, what beta means per game) and
   the headset checks ([notes/headset-checklist.md](../../../notes/headset-checklist.md)). Saves for them: ME2's Lazarus fixtures
   at level states 35, 65, 82, 90 and 120 and the one before Veetor's door, kept locally in `%LOCALAPPDATA%\MEVR\beta-fixtures`
@@ -76,13 +79,16 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
 - T10/R24 frame pacing: ported (BETA2). T08 R02-R05: one-Draw and the replay, large, "not now".
 - T17: the Performance modes greyed on both (bundle the levers that exist: size, FSR, foliage).
 - T41/G28: ME3's wrist status and gun panel (its HUD crops). T39/G23: the UI-world figure and the armour locker on both.
-- T36: ME3 stops animating skeletal meshes without window focus (0 `UpdateSkelPose` calls, research/57 section 10); ME2
-  unknown. Check, then port `game/FocusPause`.
+- T36: ~~ME3 stops animating skeletal meshes without window focus; ME2 unknown~~ **ported by lane BETA13** (research/95 section
+  2): both sequels pause exactly as ME1 does, and ME1's `game/FocusPause` undoes it on all three (ME3 measured: 0 to 3,415
+  `UpdateSkelPose` calls per 5 s without focus).
 - T43/T13: the sequels' controller recenter needed the menu button: **ME1's right stick double-click since BETA2**.
 - T50/G38: sound placement on Wwise (OpenAL Soft is n/a: neither sequel's exe uses OpenAL). Large, no design yet.
-- T34: ME3's action cameras (melee, hit, cover entry) go third person; the heavy "chamber and strike" is opt-in (Q7).
+- T34: ~~ME3's action cameras (melee, hit, cover entry) go third person~~ **first person since lane BETA13** (the melee and the
+  knockback measured; the cover entry not reached by script); the heavy "chamber and strike" is opt-in (Q7).
 - T25: the quick grabs' draw-follow is ME1-only; ME3's Holster button is greyed though `le3PutAway` is its default.
-- T48: no mute or `SkipNode` on either sequel (experimental).
+- T48: ~~no mute or `SkipNode` on either sequel~~ **the skip on both since lane BETA13** (experimental, off): ME2 checked by
+  script (the plot equal to the stick's, saves compared); no mute before it (Wwise); ME3's spoken pick is the headset's.
 - Refactors: T16 (ME3's own `Le3SceneCapture`), T57/Forks 4 (ME2's vault onto `climb::Adapter`), T05 (runner and save
   tools), T02 (LE1's own composition). T35/G44: the Hammerhead and the Atlas, later by decision.
 
@@ -98,7 +104,7 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
   T30 snap turn and the walk toward the hand.
 - **Lazarus:** LS15 and LS25 (`mevr cover scripted test`, `crouched-cover.ps1`): part of B1.
 - T15 Veetor's interrupt (the pre-Veetor save exists since lane BETA9: research/le2-tutorial-gates.md "Lane BETA9"); T42 ME2's landing, the orbit scanner by ray and ME3's scan, orbit and probe
-  (`galaxy.ps1`); T47 voice orders (`voice.request wav` per game); T48 ME2's srText cards; T44 ME3's biotics cast at a hostile
+  (`galaxy.ps1`); T47 voice orders (`voice.request wav` per game); ~~T48 ME2's srText cards~~ (seen by lane BETA13); T44 ME3's biotics cast at a hostile
   (`biotics.ps1 -Game LE3` with `power-arc-cover.ps1`'s spawn); T13 the tilted recenter (a replay that feeds a tilted base);
   T37 ME3's menu pause, ME2's Holster button; T39 the sequels' own GUI tags (Normandy fixtures); T58, T59, T21 (fingers, hand
   contact, the gun in either hand). T51/T52 our loader and Setup's repair and uninstall on a real sequel need the owner's OK.

@@ -60,7 +60,9 @@ Spoken squad orders and spoken replies. Moved verbatim from CLAUDE.md on 2026-11
   it**: `BioConversation.QueueReply(position)` (no wheel location, no sub-menu), only while `m_bDisplayingWheel`; then the
   player's actor is named to `engine/VoicePlace` with gain 0 (`Publisher::Thespian`) and `SkipNode()` is called once
   `m_pSpeaker` is the player and `m_nSelectedReply` names the reply (a tick earlier the skip is refused), unless the
-  reply is `bUnskippable`; measured: the next line 125-140 ms after the commit. A pick by hand ends the turn and plays
+  reply is `bUnskippable`; measured: the next line 125-140 ms after the commit. **The sequels** (lane BETA13, 2026-11-28,
+  research/95 section 3): the same skip (`SkipNode` is the player's own skip of a line on ME2 and ME3 too), with no mute before it
+  (their audio is Wwise, not ME1's ISACT voice place), so a line's first tick or two may be heard. A pick by hand ends the turn and plays
   Shepard's voice (`handPick = silent`: silenced and skipped too). Stand-downs: no recognizer, a wheel whose text isn't
   English, a menu wheel (every reply a label only, `th::MenuWheel`: the rapid transit's `sta00_cab`). **The host** (`plugin/Thespian`, `assets/menu/thespian.rml` / `.rcss`; the layout is the owner's concept art):
   the panel the mod sends each tick (`vr::thespian::Panel`: rows, lit words, the microphone's mark, the other person's

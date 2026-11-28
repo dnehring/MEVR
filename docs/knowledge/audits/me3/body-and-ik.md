@@ -24,7 +24,9 @@ fixture ([research/le3-combat-fixtures.md](../../../../research/le3-combat-fixtu
 - **Finding 1 (fixed for the floor lock, view level, the turn and the shakes 2026-11-18, lane AU2: ME3's action cameras count
   as the body's, `vr::IsActionCamera` behind `engine::adapter::kActionCameras`, and an evade is no floor move; a roll seen on the
   combat fixture, research/le3-combat-fixtures.md "A combat fixture by console"; Shepard's body, head and gun hidden while a roll
-  lasts, lane AU8, e4d35c24; the melee camera seen third person on the fixture, open).** Was: first person, the floor lock and the
+  lasts, lane AU8, e4d35c24; **first person through them 2026-11-28, lane BETA13**: the renderer's rows for Melee, HitReaction,
+  Roll and EnterCover with the explore eye and the blend's stored offset corrected, measured through a melee and a knockback
+  on the fixture, research/95 section 1; a cover entry and a roll not reached by script).** Was: first person, the floor lock and the
   body's anchor are tied to four camera-mode names, and ME3 changes
   camera mode constantly in a fight (reading alone).** Halcyon ME3 has first-person states only for `Explore`,
   `ExploreStorm`, `Combat`, `CombatStorm` and `TightAim`; the floor lock's `cameraOwned` is ME1's name rule (contains
@@ -68,7 +70,8 @@ Files: [ArmIk.cpp](../../../../src/game/ArmIk.cpp), [BodyFollow.cpp](../../../..
 |---|---|---|---|---|
 | BOD-01 | adapter | The shared writer on ME3's `UpdateSkelPose` `0x796EB0`, ME3's 32-byte `BoneAtom` and 0x50 reference-bone layout admitted by the shared `Skeleton`. V: both hands in view 0.07 m from the grips (run 2026-11-17). | The address and the layout only. On foot is game mode 0 on every game. | Addresses.hpp:492; ArmIk.cpp:291-294; [le3-body-pose](../../../../research/le3-body-pose.md) "Original runtime-image skeletal follow-up"; [trilogy-first-person](../../../../research/trilogy-first-person.md) section 1 |
 | BOD-02 | same | `ArmIk.cpp`'s reach scale, `[Arms] armLengthM` or the calibration's. | Not run with a measured arm (the fake headset has no calibration). | ledger G01, G16 |
-| BOD-03 | same core, other inputs | ME1's 45 / 75 unit thresholds in `HandTargets`. | (a) `bodyAway` is `false` outside ME1: nothing asks, since ME3 shows conversations on the cinema screen. (b) ME3 alone opts in to a `HeadOnly` source: with no controller tracked the torso is still placed (ME1 and ME2 stop). (c) ME3 alone holds a stationary torso under the shared menu (`MenuBodyEligible`). (d) ME3's first-person camera stands 35 units behind the pawn's centre (ME2's 30 ahead), and in a camera mode Halcyon ME3 does not own the view is third person: whether the anchor falls to third person and returns after each roll or melee was never run. | ArmIk.cpp:296-309, 1175-1183; le3-body-pose "Fresh torso solve during controller loss"; trilogy-first-person section 1 |
+| BOD-03 | same core, other inputs | ME1's 45 / 75 unit thresholds in `HandTargets`. | (a) `bodyAway` is `false` outside ME1: nothing asks, since ME3 shows conversations on the cinema screen. (b) ME3 alone opts in to a `HeadOnly` source: with no controller tracked the torso is still placed (ME1 and ME2 stop). (c) ME3 alone holds a stationary torso under the shared menu (`MenuBodyEligible`). (d) ME3's first-person camera stands 35 units behind the pawn's centre (ME2's 30 ahead), and in a camera mode Halcyon ME3 does not own the view is third person: whether the anchor falls to third person and returns after each roll or melee was never run (**since lane BETA13,
+2026-11-28, the melee and hit cameras stay first person: the game camera 35 ahead, 55 above the pawn through them, research/95**). | ArmIk.cpp:296-309, 1175-1183; le3-body-pose "Fresh torso solve during controller loss"; trilogy-first-person section 1 |
 | BOD-04 | same | `bone_pose::AnimatedHead`, scaled as drawn. | Nothing. | ArmIk.cpp:1160-1174 |
 | BOD-05 | same | `Request::keep` from `info->cameraHooks`. | le3-body-pose lists "preserved camera bones before the first pose write" as a native gate; the runs since wrote poses with the view stable, but no note records the bone names read on ME3's skeleton. | ArmIk.cpp:1190-1193; le3-body-pose "Native gates still required" item 4 |
 | BOD-06 | same | `core/ik/GoalStep`, the request's `frame`. | Unverified on ME3 (ledger G01: "the root-motion rule is the shared one, U on ME3"). ME3 has more root-motion moves than ME2 (rolls, mantles, ladders, the heavy melee). | ArmIk.cpp:1194-1199 |
@@ -197,7 +200,9 @@ missing, so item 0 comes first.
    has neither camera, so there is no ME1 behaviour to copy); then either add the states in
    `src/halcyon/le3/engine_probe.cpp` (`g_fpDefs`) and the names in `vr::combat_stance::ConstantEyeApplies`, or hold the
    last owned state through them as the upstream head-aim code already does for the weapon verdict. Closes when the
-   trace shows the eye height unchanged within 2 cm through each.
+   trace shows the eye height unchanged within 2 cm through each. **Done for the melee and the hit reaction (lane BETA13,
+   2026-11-28, research/95 section 1): the states added, the eye 1.7526 m and the camera at the explore eye through both; the
+   roll is refused in VR now and a cover entry was not reached by script.**
 2. **Body scale's two inputs** (BOD-17, 18): `ue3::kEveryGame` on `gCrouched` (`src/game/Player.cpp:41`) with its
    ReflectCheck rows, as ME2's audit item 1. For ME3 also decide what "holstered" means: on the Normandy `weapon::Key()`
    is 0 and the reference can settle there; in a mission either accept the seeded value from the ship or measure the

@@ -2109,20 +2109,20 @@
     "LE1": {
      "legacy": false,
      "me1OnlyHandles": false,
-     "part": false,
+     "part": true,
      "status": "run"
     },
     "LE2": {
      "legacy": false,
      "me1OnlyHandles": false,
      "part": false,
-     "status": "out"
+     "status": "run"
     },
     "LE3": {
      "legacy": false,
      "me1OnlyHandles": false,
      "part": false,
-     "status": "out"
+     "status": "run"
     }
    },
    "namespace": "game::focus_pause"
@@ -4234,6 +4234,7 @@
     "HoldPlainVr",
     "HostEndsProcess",
     "HudPanelDraw",
+    "InterpolateDestinationWritten",
     "KeyDown",
     "LifeSizeStereo",
     "MainMenuOpen",
@@ -4523,6 +4524,7 @@
     "HoldPlainVr",
     "HostEndsProcess",
     "HudPanelDraw",
+    "InterpolateDestinationWritten",
     "KeyDown",
     "LifeSizeStereo",
     "MainMenuOpen",
@@ -4686,6 +4688,7 @@
     "HoldPlainVr",
     "HostEndsProcess",
     "HudPanelDraw",
+    "InterpolateDestinationWritten",
     "KeyDown",
     "LifeSizeStereo",
     "MainMenuOpen",
@@ -4757,6 +4760,7 @@
     "HideBodyForAction",
     "HostEndsProcess",
     "HudPanelDraw",
+    "InterpolateDestinationWritten",
     "KeyDown",
     "LifeSizeStereo",
     "MainMenuOpen",

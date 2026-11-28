@@ -1101,6 +1101,21 @@ reads them) and the game's `Logs\LE2MEVR.log` / `LE3MEVR.log`.
       (or "Drop down" ahead); A climbs as before: does the view stay steady and the body under you through the climb? The log's
       `traversal LE1: the game's mount up in ... s: ... m up` says what the move did (not yet seen in a game).
 
+### ME3's melee and hit cameras in first person; the sequels run on without focus (lane BETA13, 2026-11-28; research/95)
+- [ ] ME3 in a fight, the gun in the right hand: strike a trooper within reach with the open left hand. The view stays at your
+      eyes through the strike (it used to jump a metre and a half behind Shepard for half a second); no flash of the view
+      ahead or behind as the strike starts and ends. The same with the gun put away and the right fist (the omni-blade).
+- [ ] ME3, a knockback or a blow taken (a Brute's or a Centurion's, a shotgun at close range): the body hides under the dip as
+      before, and the view stays at your eyes (it sat behind the hidden body for a second or two). Say whether the view sliding
+      with Shepard as he is knocked back is comfortable.
+- [ ] ME3 with `[Hands] noCover = 0` (the game's cover snapping): A next to cover keeps the view first person through the cover
+      entry (not reached by script).
+- [ ] ME2 and ME3: take the headset off or open the dashboard mid-fight, or alt-tab on the desktop: the enemies keep moving
+      and shooting, as in ME1. `[Game] pauseUnfocused = 1` brings the game's own pause back.
+- [ ] Thespian mode on ME2 and ME3 (experimental: the menu's Voice page > Thespian mode): read a reply aloud. Shepard's own
+      recording of that line stops at once (at most its first syllable) and the other person answers; the same reply taken by
+      the stick plays Shepard's line in full. ME3's spoken pick was never run by script (the fake headset has no input focus).
+
 ### No flinch when hit (lane HIT1, 2026-11-26; research/92)
 - [ ] In a firefight on ME1, ME2 and ME3, stand in the open with the weapon raised to the eye (a red dot or a scope) and get
       shot: does the body, the gun and the view stay still at each hit, the sight on the eye, with a short buzz in both hands?
@@ -1524,8 +1539,8 @@ sits 24-34 units (cm) ahead of Shepard's head bone on ME2 and ME3; ME1's about 4
   scan through it.
 - [ ] The omni-blade and the roll (lane AU8; research/le3-combat-fixtures.md "The omni-blade with the gun put away"): put the gun
   away (let go of it), make a fist with the right hand (grip and trigger) and strike at a trooper: the class's heavy melee
-  (the Soldier's omni-blade punch, a Vanguard's or Adept's biotic one) hits it; an open hand doesn't. Known: the game's melee
-  camera is third person for that second. A roll (forward and A): Shepard's body and the gun in hand vanish from view for
+  (the Soldier's omni-blade punch, a Vanguard's or Adept's biotic one) hits it; an open hand doesn't. The game's melee
+  camera stays first person since lane BETA13 (2026-11-28; it was third person for that second). A roll (forward and A): Shepard's body and the gun in hand vanish from view for
   the roll and come back after it; say whether that, or the body seen rolling, is better.
 - [ ] Performance (T07, T10; docs/me3-overall-goal-handoff.md section 4): frame pacing in a real headset; the desktop
   mirror's cadence and the null driver's rate say nothing about it.

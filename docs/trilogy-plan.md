@@ -992,9 +992,21 @@ These unblock the most: almost every other entry gets smaller once they land.
   actions, the storm variants and the cover and Atlas cases are separate contexts (research/le3-melee-audit.md). ME2's and
   ME3's `LeaveWorld` on B (outside combat, the level's own "leave" events) is the top bar's Leave since lane LV (2026-11-17,
   [question 16](#open-owner-questions), research/28 "Leave"), shown only where a level's leave event would act.
+- **ME3's action cameras first person (lane BETA13, 2026-11-28, [research/95](../research/95-action-cameras-focus-thespian.md)
+  section 1; the owner's answer of 2026-11-18: a roll, a melee, a hit reaction and a cover entry stay first person):** Halcyon
+  ME3's first-person table had no state for `SFXCameraMode_Melee`, `_HitReaction`, `_Roll` or `_EnterCover`, so each put the view
+  110-150 units behind Shepard (all hook the `Camera` bone: Melee's Offset (80, -44, 15), HitReaction's (120, -44, 15)) for
+  0.5-0.6 s a stroke and 1.2-2.2 s a knockback; lane AU2 had already held the eye's height (the floor lock, view level, the turn,
+  no shakes). Now each has its own row (`engine_probe.cpp` `g_fpDefs`, after the saved ones) and takes the explore eye from its
+  hook (`MevrSeams::ConstantFpEye` with `vr::IsActionCamera`), and the blend into one gets ME1's correction of its stored offset
+  (`MevrSeams::InterpolateDestinationWritten`, ME3's reads; each knockback's HitReaction camera is a new object). Measured on the
+  combat fixture: the melee (`TryMelee`, `RifleMeleeOne` at a trooper 0.6-1.6 m away) and the knockback (`mevr knockdown start
+  95`, 91) keep the camera 35 ahead and 55 above the pawn, as Combat; the eye 1.7526 m throughout. Not reached by script: a
+  cover entry (VR refuses the snapping; no slot found with it allowed), a roll (A's roll refused in VR). The Atlas stays the
+  game's (T35). ME2 has no such camera (its Save 4 trace unchanged).
 - **Closes when:** one deliberate stroke makes one native request with its admission, impact and recovery seen, per game.
 - **Waits for:** the headset (ME1, ME2); T05's ME3 combat fixture and question 7 (ME3's heavy melee). **Who:** MEL
-  (2026-11-17); ME3's default, DEF2 (2026-11-17).
+  (2026-11-17); ME3's default, DEF2 (2026-11-17); ME3's action cameras, BETA13 (2026-11-28).
 
 #### T35 Vehicles: the Mako, the Hammerhead, the Atlas [G44]
 - **State:** LE1 done · LE2 Firewalker `BioD_N7DriveBy` cockpit packaged, remaining Hammerhead maps pending · LE3 mounted guns built (first person, the grips, the body kept, the hands on the handles, A never walks; fake headset), the Atlas later
@@ -1078,13 +1090,23 @@ These unblock the most: almost every other entry gets smaller once they land.
   eyes and fists within 0.01 cm. **Left:** real tracking in the headset, the moving guns.
 
 #### T36 The game's pause without window focus [G45]
-- **State:** LE1 done · LE2 check first · LE3 build (audit 2026-11-27)
-  Before: LE1 done · LE2 check first · LE3 check first
+- **State:** LE1 done · LE2 done (fake headset) · LE3 done (fake headset) (lane BETA13, 2026-11-28)
+  Before: LE1 done · LE2 check first · LE3 build (audit 2026-11-27)
 - **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** ME3 stops animating
   skeletal meshes without window focus (0 `UpdateSkelPose` calls; research/57 section 10 "Not done"): `game/FocusPause` is
   needed there; ME2 is still to check.
 - **Lives in:** `game/FocusPause`.
-- **Left:** check whether ME2 and ME3 freeze (`bPlayersOnly`) when the window loses focus. **Who:** nobody yet.
+- **Ported, every game (lane BETA13, 2026-11-28, [research/95](../research/95-action-cameras-focus-thespian.md) section 2):** ME2's
+  and ME3's `BioWorldInfo.Tick` pause exactly as ME1's (read from the installed SFXGame.pcc: without focus, `m_bAllowBrowserWheel`
+  and a game mode that `CanPause`, `m_bPausedByFocusLoss` and `bPlayersOnly`; ME3 through `PauseGame(TRUE)`, whose body sets
+  `bPlayersOnly`), so ME1's handler runs on the three with its key and default (`[Game] pauseUnfocused = 0`: it runs on); the
+  sequels' handles are every game's, ReflectCheck `CheckFocusPause`. "Focus" is the game thread's keyboard focus (the native
+  `HasFocus`), not the foreground window. Check: `mevr focus` (state), `mevr focus lose <s>` (the game's own windows lose the
+  focus for a while), `mevr focus pause keep|undo|auto`. **ME3 measured** at Firebase Dagger: the game's pause kept, 0
+  `UpdateSkelPose` calls per 5 s without focus (3,410 with it); undone, 3,411-3,420 without focus. **ME2 measured** on Save 4:
+  kept, 1,190 and 1,078 (only the player's mesh ticks; 3,542 focused); undone, 3,519-3,588. ME1's compiled code unchanged
+  (its preprocessed sources equal main's but for an unused declaration).
+- **Left:** a real alt-tab and the headset's dashboard in a headset. **Who:** BETA13.
 
 ### Menus and the game's UI
 
@@ -1376,9 +1398,20 @@ These unblock the most: almost every other entry gets smaller once they land.
   player has read the line; normal and Investigate replies and both interrupts unproven. **ME3:** the reader works on
   three native wheels; spoken selection is unproven and Shepard's playback stays until a mute path is verified. See
   [question 8](#open-owner-questions). Detail for ME2: [M6 guide](le2-m6-implementation-guide.md) package E.
+- **The skip on the sequels (lane BETA13, 2026-11-28, [research/95](../research/95-action-cameras-focus-thespian.md) section 3):**
+  the player's own skip of a line is `SkipNode` on both sequels too (ME2 `BioConversation.SkipNode` from the wheel handler's skip
+  command, ME3 `BioConversationController.SkipNode`), so ME1's pending commit skips a spoken reply's own line there as well
+  (`kSkipSpokenReply` on every game; behind `[Thespian] on`, off by default). No mute before the skip: ME1's ISACT voice place
+  isn't the sequels' Wwise. **ME2 checked by script** (Samara's conversation on the VR career's Save 36, four wheels): each
+  spoken reply's line skipped 31-32 ms after the commit, the next line 125-141 ms after it; the spoken run and the stick run
+  from the same save leave the same plot (`tools/le2-save.py diff`: only the play time differs; both set the same plot
+  booleans 3268, 3281, 4937 and integers 257, 275); ME2's srText cards seen ("a wheel to speak"). Not run: an Investigate
+  reply, an interrupt, a WAV through the recognizer. ME3's spoken selection still can't be run on the fake headset (the host's
+  input lease needs a focused XR session, research/le3-dialogue-cinema.md; refused at the docking officer's wheel): the
+  headset's.
 - **Closes when:** a spoken reply and the same reply taken by the stick leave the same plot state (saves compared), for
   an ordinary reply and an Investigate reply, on each sequel.
-- **Who:** nobody yet.
+- **Who:** BETA13 (2026-11-28).
 
 #### T49 First-person conversations in the world [G36]
 - **State:** LE1 done · LE2 in progress · LE3 in progress (release scope since 2026-11-19, rule 9)

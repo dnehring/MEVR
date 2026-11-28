@@ -7,6 +7,14 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Thespian mode (experimental, off by default) on Mass Effect 2 and 3: a reply you read aloud is no longer read again by
+  Shepard.** His recording of that line is skipped as it starts, as in Mass Effect 1, so the other person answers you at once
+  (its first moment may be heard: the sequels' sound can't be silenced ahead of the skip). A reply picked with the stick
+  still plays his line.
+- **Mass Effect 3: a melee strike and a knockback no longer throw the view behind Shepard.** For half a second a strike (and a
+  second or two a knockback) the view jumped a metre and a half behind your body; it now stays at your eyes, as on foot.
+- **Mass Effect 2 and 3 keep running when the game's window loses focus, as Mass Effect 1 does.** A click beside the window,
+  an alt-tab or the headset's dashboard froze the enemies and your squad until the window had the focus again. `[Game] pauseUnfocused = 1` brings the game's own pause back.
 - **Mass Effect 2 and 3: casting a power no longer moves your body or your view.** On ME2 a cast threw the view back a metre
   behind Shepard (his back and arms in front of your eyes for half a second); on ME3 it swung the rifle out of your right hand and
   across the view. The game's cast animation is now kept off the body you see, while the power itself fires exactly as before
