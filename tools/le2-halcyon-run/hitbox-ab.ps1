@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # The hitbox A/B (lane BETA8, research/23 section 10.8.5, with lane BETA6's counting method): do the enemies' shots test the drawn
 # body (slid with a real step) or the pawn? On any game with a fight going on around the player (ME3: me3-combat.ps1's troopers;
-# ME2: an encounter that fires at him in the open; ME1: Eden Prime's geth, inside a tools/fake-headset-session.ps1 run), this
+# ME2: an encounter that fires at him in the open; ME1: UNC20's mercenaries by tools/mako-start.ps1 and tools/power-arena.ps1 -Here
+# -NoPowers -Row, inside a tools/fake-headset-session.ps1 run; ME1's shot is OnWeaponFired by default), this
 # replays tracked hands at the chest with the head standing still for -HalfS seconds, then the head stepped -StepM metres to the
 # right for -HalfS seconds (`make-walk-recording.py --plan stand:H,step@S@0:H --ease E --hands chest --pitch 0`, the sticks still:
 # the pawn never moves, only the drawn body slides, game/BodyFollow); the next round the other way round (step first), so a fight
@@ -47,6 +48,10 @@ if (-not $Game) {
     if ($running.Count -ne 1) { throw 'pass -Game: not exactly one game runs' }
     $Game = 'LE' + $running[0].ProcessName.Substring($running[0].ProcessName.Length - 1)
 }
+# ME1's guns fire natively: its script sees a shot as `BioPawn.OnWeaponFired` (every pawn's, the squad's too: lane BETA8's
+# UNC20 runs, research/23 10.8.5), unless the caller named its own.
+if ($Game -eq 'LE1' -and -not $PSBoundParameters.ContainsKey('FireFunctions')) { $FireFunctions = @('OnWeaponFired') }
+if ($Game -eq 'LE1' -and -not $PSBoundParameters.ContainsKey('Words')) { $Words = @('takedamage', 'onweaponfired') }
 if (-not $Out) {
     if ($Game -ne 'LE1') {
         $current = Join-Path $env:LOCALAPPDATA ('MEVR\sessions\{0}-current.json' -f $Game.ToLowerInvariant())

@@ -1192,7 +1192,7 @@ encounter that fires at the player in the open: Freedom's Progress's `200Vorcha`
 **The script: `tools/le2-halcyon-run/hitbox-ab.ps1`** (lane BETA8, 2026-11-27; the pure parts in `hitbox-ab-common.ps1`, tested
 offline in `test-session.ps1`). With a fight around Shepard and `god` on (the script never toggles it): `hitbox-ab.ps1 -Holder
 <you> -Game LE2|LE3 [-Rounds 2] [-HalfS 15] [-StepM 0.6] [-StandEye <m>]`, ME1 with `-Game LE1 -Out <folder>` inside a
-fake-headset session (`-FireFunctions` names its shot's functions: ME1's guns fire natively). Per round it replays tracked hands at
+fake-headset session (ME1's guns fire natively: its shot is `BioPawn.OnWeaponFired` by default, `-FireFunctions` names another). Per round it replays tracked hands at
 the chest, the head standing then stepped `-StepM` right (`make-walk-recording.py --plan stand:H,step@S@0:H --ease 0.5 --hands
 chest --pitch 0`; the next round step first, so a drifting fight favours neither half), restarts `mevr calltrace` every 5 s (600
 lines a trace never cap a busy fight), splits the halves by the log's clock from the replay's `test loop: replaying` line (the step
@@ -1250,3 +1250,33 @@ near zero: the drones aim at the drawn chest (aim node 4) and the bullets test t
 **So nothing is built for bullets on ME2** (the owner's 2026-11-27 decision). An earlier alternating A/B in one fight (5 s halves)
 gave 63 calls for 54 drone shots standing and 30 for 24 stepped, the same rate, but its replay's phase against the log's clock
 was uncertain; the single-condition runs replace it. ME1's and ME3's A/Bs are lane BETA8's.
+
+**ME1 (lane BETA8, 2026-11-28, the fake headset; sessions `%LOCALAPPDATA%\MEVR\sessions\2026-11-28_03-23-23-beta8-hitbox` and
+`..._03-27-42-beta8-hitbox-snipers`):** UNC20 by `tools/mako-start.ps1`, out of the Mako with god on and four mercenaries spawned in a
+row ahead (`tools/power-arena.ps1 -Here -NoPowers -Row -Count 4`), then `hitbox-ab.ps1 -Game LE1 -Rounds 2 -HalfS 15`. ME1's guns
+fire natively: the probe trace (`mevr calltrace 6 fire damage hit`) showed `BioWeaponRanged.FireOn`/`TickFire`/`FireOff` and
+`BioPawn.OnWeaponFired` per shot and `Engine.Pawn.TakeDamage on SFXPawn_Player` per hit, so the shot count is `OnWeaponFired`
+(`-FireFunctions OnWeaponFired`), **every pawn's shot, the squad's too** (the "hits on others" are mostly the squad's on the
+mercenaries): it compares the halves' busyness, not the enemies' accuracy. The level had only rocket soldiers, snipers and an
+adept of the mercenary types loaded (`mevr instances BioPawnChallengeScaledType Mercenary`); no rifleman.
+
+| Run | Round | Half | Body slid | `OnWeaponFired` (all pawns) | Hits on Shepard | Hits on others |
+|---|---|---|---|---|---|---|
+| rocket soldiers, 12 m | 0 | stand | 0.14 m | 64 | 25 | 43 |
+| | 0 | step | 0.61 m | 63 | 17 | 50 |
+| | 1 | step | 0.65 m | 58 | 19 | 43 |
+| | 1 | stand | 0.14 m | 62 | 18 | 48 |
+| snipers, 15 m | 0 | stand | 0.14 m | 93 | 5 | 88 |
+| | 0 | step | 0.63 m | 25 | 2 | 23 |
+| | 1 | step | 0.65 m | 21 | 4 | 17 |
+| | 1 | stand | 0.14 m | 22 | 2 | 20 |
+
+Rocket soldiers: standing 43 hits, stepped 36 (0.84 of it; 0.30 hits a shot against 0.34, 0.87 of it). Snipers: standing 7,
+stepped 6 (the squad killed three of the four during round 0, so few shots: the count is too small alone, but it doesn't drop
+when stepped). **ME1's stepped halves don't come out nearly untouched**, with the drawn body 0.61-0.65 m from the pawn: the
+failure option D was for (enemies aiming at the pawn while their shots test the drawn body, so a step aside dodges everything)
+isn't there, so **option D is not built** (the owner's condition, 2026-11-27). What the counts can't say: where ME1's enemies aim.
+A rocket's splash hits whichever of the pawn and the drawn body it was aimed at, and the snipers' few shots can't separate "aimed
+at the drawn body, testing it" from "aimed at the pawn, testing its cylinder"; either way the player isn't spared by stepping,
+which is what mattered. A rifleman's fight (Eden Prime's geth, which no save on the machine reaches quickly) would answer the
+aim question if it is ever wanted.

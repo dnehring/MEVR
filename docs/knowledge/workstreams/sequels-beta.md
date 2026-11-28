@@ -253,8 +253,9 @@ At most two lanes at a time, one game run at a time (`tools/le2-halcyon-run/run-
   9 of the 18 (Earth 4, Mars 4, Menae 1), each mission with the step and with a pistol held; **the double A on by default on ME3**
   (`kDoubleTapByDefault = true`), checked as shipped; the controller guide's A line names it on ME2 and ME3. Not reached: Mars'
   gondola (the cable car's script: cover off and the car not docked) and Menae's other 8 (Shepard died where the fixture put him).
-- **Hitbox A/B on ME3 (research/23 section 10.8.5):** the drawn body, 0.84 of the standing hit rate stepped 0.6 m; nothing to
-  build. `tools/le2-halcyon-run/hitbox-ab.ps1` for the other games.
+- **Hitbox A/B on ME3 and ME1 (research/23 section 10.8.5):** ME3 the drawn body, 0.84 of the standing hit rate stepped 0.6 m;
+  ME1's stepped halves kept taking hits (36 of the standing 43 against rocket soldiers, 6 of 7 against snipers), so option D
+  isn't built; nothing to build for bullets on either. `tools/le2-halcyon-run/hitbox-ab.ps1` on every game.
 
 # Citations
 
