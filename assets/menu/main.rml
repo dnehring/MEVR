@@ -33,8 +33,8 @@
 	<!-- The game's own menus: the way into them (no controller menu button can be counted on, e.g. a Quest over Link). -->
 	<div class="gamebtns">
 		<button class="btn game" id="game-menu" data-event-click="cmd('game_menu')"><div class="sweep"/><div class="bi i-gamemenu"/><div class="gl"><span class="gt">Game menu</span><span class="gs">Save, load, squad, map, options</span></div></button>
-		<!-- Greyed on ME3 until the owner has seen its put-away (wired since lane BETA12: [Holsters] le3PutAway's put-down; the owner: "Keep them greyed until I can see them"; MainMenuSettings kLe3HolsterRow). -->
-		<button class="btn game" id="game-back" data-class-disabled="holster_greyed" data-event-click="cmd('game_back')"><div class="sweep"/><div class="bi i-holster"/><div class="gl"><span class="gt">Holster</span><span class="gs" data-if="!holster_greyed">Puts the drawn gun away</span><span class="gs" data-if="holster_greyed">Not on ME3 yet</span></div></button>
+		<!-- Not on ME3: letting go at the holster puts the gun away (the owner, 2026-11-28: "it wouldn't need its own button"; MainMenuSettings holster_hidden). -->
+		<button class="btn game" id="game-back" data-if="!holster_hidden" data-event-click="cmd('game_back')"><div class="sweep"/><div class="bi i-holster"/><div class="gl"><span class="gt">Holster</span><span class="gs">Puts the drawn gun away</span></div></button>
 		<!-- ME2 and ME3 (research/28 "Leave"): the level's own way out, which their B tap gave on foot; shown only where it would act. -->
 		<button class="btn game" id="game-leave" data-if="can_leave" data-event-click="cmd('game_leave')"><div class="sweep"/><div class="bi i-leave"/><div class="gl"><span class="gt">Leave</span><span class="gs">This level's way out</span></div></button>
 	</div>

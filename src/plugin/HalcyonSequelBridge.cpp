@@ -452,12 +452,14 @@ void PerfPresentEnd(ID3D11DeviceContext* context) noexcept {
     mevr::host::perf::SeamPresentEnd(context);
 }
 
-// Frame pacing (plugin/QuestPacing, ME1's module; MevrSeams group 7, T10). The sequels' auto for the early wait is their
-// renderers' own late wait for every headset (EarlyFrameWait(false)); ME1's waits early except for a streamed Meta headset.
+// Frame pacing (plugin/QuestPacing, ME1's module; MevrSeams group 7, T10). The sequels' auto for the early wait is ME1's since
+// the owner's answer to docs/trilogy-plan.md question 21 (2026-11-28): early except for a streamed Meta headset, which keeps the
+// renderers' own late wait until the owner's Quest run (EarlyFrameWait(true); lane BETA11's A/B, research/94: the late wait
+// left the GPU a runtime period behind, so each eye's occlusion reads spun; the early one halves the render thread).
 void QuestPacingInit(void* instance, void* getProc, bool refreshEnabled, bool performanceEnabled) noexcept {
     mevr::host::quest_pacing::Init(instance, getProc, refreshEnabled, performanceEnabled);
 }
-bool EarlyFrameWait() noexcept { return mevr::host::quest_pacing::EarlyFrameWait(false); }
+bool EarlyFrameWait() noexcept { return mevr::host::quest_pacing::EarlyFrameWait(true); }
 bool FullFrameLoop() noexcept { return mevr::host::quest_pacing::FullFrameLoop(); }
 bool QuestPacingEnabled() noexcept { return mevr::host::quest_pacing::Enabled(); }
 void QuestPacingNextFrame(bool next) noexcept { mevr::host::quest_pacing::SetNextFramePhase(next); }

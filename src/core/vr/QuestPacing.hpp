@@ -15,8 +15,8 @@ std::vector<Action> Actions(std::string_view value, bool streamed);
 // (Halcyon's own order, the late wait). [Performance] earlyFrameWait: `automatic` when the key is absent or "auto", else
 // `forced` (its value as a number: 0 the late wait, anything else the early one). `streamed`: a streamed Meta headset
 // (colour::StreamedHeadset), which auto always gives the late wait. `autoEarlyElsewhere`: what auto means for any other
-// headset, the game's own default (ME1 true: the PS VR2 needed the early wait for 90 Hz in October 2026; the sequels false:
-// their renderers always waited late and haven't been measured with the early wait).
+// headset, the game's own default (ME1 true: the PS VR2 needed the early wait for 90 Hz in October 2026; the sequels true too
+// since 2026-11-28, the owner's answer to question 21 after lane BETA11 measured it halving their render thread, research/94).
 bool EarlyWait(bool automatic, int forced, bool streamed, bool autoEarlyElsewhere);
 char const* Name(Action action);
 struct Sample {

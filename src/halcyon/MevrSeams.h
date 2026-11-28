@@ -617,8 +617,8 @@ bool PerEyeViewState() noexcept;
 void QuestPacingInit(void* instance, void* getProc, bool refreshEnabled, bool performanceEnabled) noexcept;
 // At the end of RunFrame, after xrEndFrame: whether to call xrWaitFrame for the next frame now, before the game renders it
 // (the early wait), instead of at the next Present; the next RunFrame then begins the frame it waited for. [Performance]
-// earlyFrameWait: on the sequels auto keeps their renderers' own late wait for every headset (ME1's auto waits early except
-// for a streamed Meta headset); 1 or 0 forces it. Re-read once a second.
+// earlyFrameWait: auto waits early except for a streamed Meta headset, which keeps the renderers' own late wait (ME1's auto, on
+// the sequels since the owner's answer to docs/trilogy-plan.md question 21, 2026-11-28); 1 or 0 forces it. Re-read once a second.
 bool EarlyFrameWait() noexcept;
 // [Performance] frameLoop = full: wait for AND begin the next frame there (overrides EarlyFrameWait). Default halcyon.
 bool FullFrameLoop() noexcept;

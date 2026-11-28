@@ -12,6 +12,11 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   the screen stands on your wrist or in the room like the game's other screens, the game's own picture of Shepard (or his armour)
   behind its buttons, the place you stood held around it, and the ray and your fingertip work on it. `[WorldUi] figure = 0` (as on
   Mass Effect 1) shows them without the picture, the level behind.
+- **Mass Effect 2 and 3 wait for the headset's next frame as Mass Effect 1 does, on every headset but a streamed Quest.** On a
+  PC headset (an Index, a PS VR2, a Pimax...) the game now starts each frame's work as soon as the last one is shown, so the
+  graphics card is never a frame behind: at the heaviest places measured the render thread's work halves and frames over the
+  90 Hz budget all but disappear. A Quest over Link, Air Link, Steam Link or Virtual Desktop keeps today's timing until it has
+  been checked in the headset. `[Performance] earlyFrameWait = 0` keeps the old timing everywhere.
 - **Thespian mode (experimental, off by default) on Mass Effect 2 and 3: a reply you read aloud is no longer read again by
   Shepard.** His recording of that line is skipped as it starts, as in Mass Effect 1, so the other person answers you at once
   (its first moment may be heard: the sequels' sound can't be silenced ahead of the skip). A reply picked with the stick

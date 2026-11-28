@@ -2094,6 +2094,10 @@ if (MEVR_BUILD_TESTS)
         add_test(NAME mevr-parity-ledger COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/parity-ledger.py
             --check)
     endif ()
+    # The installed build kept and put back around a test run's deploy (tools/installed-build.ps1, used by
+    # tools/fake-headset-session.ps1; 2026-11-28), on a made-up ASI folder.
+    add_test(NAME mevr-installed-build COMMAND powershell -NoProfile -ExecutionPolicy Bypass
+        -File ${CMAKE_CURRENT_SOURCE_DIR}/tests/InstalledBuildTests.ps1)
 
     # Our ASI loader in a tiny host process (tools/loader-test, research/33): a folder like the game's Win64 with our
     # bink2w64.dll, a stand-in bink2w64_original.dll (the same 79 export names) and a test ASI built against

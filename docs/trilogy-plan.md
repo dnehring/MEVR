@@ -373,8 +373,8 @@ These unblock the most: almost every other entry gets smaller once they land.
   render thread at every heavy place: ME2 Lazarus 9.8 -> 5.2 ms, Freedom's Progress 8.0 -> 3.8; ME3 CIC 6.4 -> 3.4, Dagger
   9.9 -> 5.1, Earth 31.6 -> 7.3; frames over 11.1 ms 25-100% -> 0-1%, p99 35-39 -> 7-11 ms. With the late wait the GPU runs a
   frame a whole runtime period after the CPU issued it (31 ms at the first eye, 3 with the early wait), so the next frame's
-  occlusion reads spin. Recommended for the owner's yes: ME1's auto on the sequels (one line,
-  `plugin/HalcyonSequelBridge.cpp` `EarlyFrameWait(false)` -> `(true)`); a streamed Quest keeps the late wait until the Quest run.
+  occlusion reads spin. **ME1's auto on the sequels since 2026-11-28** (the owner's answer to question 21:
+  `plugin/HalcyonSequelBridge.cpp` `EarlyFrameWait(true)`); a streamed Quest keeps the late wait until the Quest run.
 - **Lives in:** `plugin/QuestPacing` (one module, three hosts) and `core/vr/QuestPacing`; LE1's seams
   `MevrBridge::EarlyFrameWait`, `FullFrameLoop`, `QuestPacing*`, the sequels' `MevrSeams` group 7 of the same names (called in
   each `RunFrame`, `src/halcyon/le2/me2_xr.cpp` and `le3/me2_xr.cpp`; the world's identity from each engine probe's
@@ -662,9 +662,10 @@ These unblock the most: almost every other entry gets smaller once they land.
   **Left:** the sequels' draw isn't followed yet (their click still comes at the call). **Lane BETA12 (2026-11-28):** ported
   (research/19 section 14 "The sequels"): `DrawWait` every game's, the sequels' try their own draw again, the blocker their
   pawn's busy questions; `mevr weapon follow on|off`, `tools/le2-halcyon-run/draw-follow.ps1`. ME3's main menu Holster wired
-  to the shared put-away (`holsters::PutAway`) and kept greyed (`kLe3HolsterRow`): seen by console on the combat fixture
-  (`mevr omni holster`: `holsters: the main menu's Holster: the assault rifle goes back in its holster
-  (SFXInventoryManager.SetCurrentWeapon(None) ...)`, holstered after 0.17 s).
+  to the shared put-away (`holsters::PutAway`): seen by console on the combat fixture (`mevr omni holster`: `holsters: the main
+  menu's Holster: the assault rifle goes back in its holster (SFXInventoryManager.SetCurrentWeapon(None) ...)`, holstered
+  after 0.17 s). **The owner, 2026-11-28:** "for holstering weapons, the player would just need to let go, it wouldn't need
+  its own button": ME3's bar shows no Holster row (`holster_hidden`); the request stays for tests.
 - **Lives in:** `game/Holsters` (one module, each game's names in its adapter), `core/ik/BodySlots`.
 - **Done on ME2** (2026-11-16, research/le2-vrik.md "Holsters on the sequels"): the draw (`BioPlayerController.SwitchWeapon`,
   then `BioPawnBehavior.SetActionState(1)`), the holster (`SFXGameModeDefault.TryHolster`), the right grip holding the gun
@@ -1008,7 +1009,9 @@ These unblock the most: almost every other entry gets smaller once they land.
   combat fixture: the melee (`TryMelee`, `RifleMeleeOne` at a trooper 0.6-1.6 m away) and the knockback (`mevr knockdown start
   95`, 91) keep the camera 35 ahead and 55 above the pawn, as Combat; the eye 1.7526 m throughout. Not reached by script: a
   cover entry (VR refuses the snapping; no slot found with it allowed), a roll (A's roll refused in VR). The Atlas stays the
-  game's (T35). ME2 has no such camera (its Save 4 trace unchanged).
+  game's (T35). ME2 has no such camera (its Save 4 trace unchanged). **The knockback's slide (the owner, 2026-11-28, "your
+  assumptions"):** the view moves with Shepard as he is knocked back (about 1.8 m over 1.4 s, under the existing dip), the
+  motion the old third-person camera followed; kept, not held in place.
 - **Closes when:** one deliberate stroke makes one native request with its admission, impact and recovery seen, per game.
 - **Waits for:** the headset (ME1, ME2); T05's ME3 combat fixture and question 7 (ME3's heavy melee). **Who:** MEL
   (2026-11-17); ME3's default, DEF2 (2026-11-17); ME3's action cameras, BETA13 (2026-11-28).
@@ -2364,7 +2367,9 @@ me3/summary.md; the owner's words in quotes):
     after a load with it, 2026-11-07). **Recommendation: (a)**, then the Quest's own A/B (notes/headset-checklist.md section 8,
     "B4"). The other levers keep their defaults (research/94's table: `umbraShareResults`, `sfrReplayRetry`, dynamic shadows,
     ambient occlusion, grass 0.5, Balanced's size); ME2's Performance row has an FSR that never runs (its 16:9 is wider than
-    any eye): whether the row says so is the owner's wording.
+    any eye): whether the row says so is the owner's wording. **Answered 2026-11-28, the owner:** "For the CPU threading, I
+    assume we would default to me1's rule" and "Everything else I think your assumptions": (a), built (T10); the other levers
+    as shipped. The owner's goal for what is left: "get the sequels to feel as much like me1 for most/all interactions."
 
 **Defaults waiting for a seen result and a yes** (not questions yet): `[SquadOrders] place` on the sequels (ME1's is on),
 `[Traversal] cue`, ME3's heavy melee and traversal gestures (its stroke melee is on by default since 2026-11-17), the

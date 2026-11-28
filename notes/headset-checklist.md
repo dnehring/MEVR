@@ -1032,9 +1032,6 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
   portraits read on the wrist (research/41 "ME3's HUD pieces").
 - [ ] ME2 and ME3: cast a power with the gun put away and grab the pistol at the hip at once: it comes out as soon as the cast
   lets it (the click with the gun, not before), never a click with nothing in the hand (research/19 section 14 "The sequels").
-- [ ] ME3, look at the main menu's Holster button (greyed today, "Not on ME3 yet"): with the rifle out, it would put it away
-  as a let-go at its slot does (seen by script). Say whether it may be turned on (`kLe3HolsterRow` in
-  `src/plugin/MainMenuSettings.cpp`).
 
 ### The cast off the body (lane BETA10, 2026-11-28; research/76 section 14, T55, beta blocker B5)
 - [ ] ME2 and ME3, a gun drawn: cast Throw, Pull and Warp with the left hand. Nothing of Shepard's body crosses the view (ME2 no
@@ -1117,8 +1114,8 @@ reads them) and the game's `Logs\LE2MEVR.log` / `LE3MEVR.log`.
       eyes through the strike (it used to jump a metre and a half behind Shepard for half a second); no flash of the view
       ahead or behind as the strike starts and ends. The same with the gun put away and the right fist (the omni-blade).
 - [ ] ME3, a knockback or a blow taken (a Brute's or a Centurion's, a shotgun at close range): the body hides under the dip as
-      before, and the view stays at your eyes (it sat behind the hidden body for a second or two). Say whether the view sliding
-      with Shepard as he is knocked back is comfortable.
+      before, and the view stays at your eyes (it sat behind the hidden body for a second or two). The view slides with Shepard
+      as he is knocked back (kept: the owner, 2026-11-28); say if it isn't comfortable.
 - [ ] ME3 with `[Hands] noCover = 0` (the game's cover snapping): A next to cover keeps the view first person through the cover
       entry (not reached by script).
 - [ ] ME2 and ME3: take the headset off or open the dashboard mid-fight, or alt-tab on the desktop: the enemies keep moving

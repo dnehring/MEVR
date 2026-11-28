@@ -3,7 +3,9 @@
 # the skill `first-person-scene-audit`). In order: deploy a build, back up the ME1 saves and the ASI folder's inis, the fake
 # headset on, the game through Steam, wait for a player in the world, run your script; then always, whatever happened: quit
 # the game, the fake headset off, every save put back as it was (files the run made moved aside, never deleted), the inis put
-# back, the mod's log kept. Everything lands in %LOCALAPPDATA%\MEVR\sessions\<stamp>-<tag>.
+# back, the installed build the deploy replaced put back (tools/installed-build.ps1: the ASI folder's files but the inis and the
+# voice models; files the deploy added moved aside), the mod's log kept. Everything lands in
+# %LOCALAPPDATA%\MEVR\sessions\<stamp>-<tag>.
 #
 #   tools/fake-headset-session.ps1 -Tag heads -Run my-run.ps1 [-BuildDir build-mono] [-NoDeploy] [-IgnoreSlot] [-Audit]
 #   tools/fake-headset-session.ps1 -Tag heads -Command "tools\conversation-from-save.ps1 -All -Career John02 -Only 85 -Stances"
@@ -44,6 +46,7 @@ $saves = Join-Path $env:USERPROFILE 'Documents\BioWare\Mass Effect Legendary Edi
 $log = Join-Path $script:SessionGameDir 'Binaries\Win64\Logs\LE1MEVR.log'
 
 function Say([string]$text) { Write-Output ("{0} {1}" -f (Get-Date -Format HH:mm:ss), $text) }
+. (Join-Path $PSScriptRoot 'installed-build.ps1')
 
 function Put-Back([string]$session) {
     # The game closed first: its quit through the console, then by force after 40 s.
@@ -90,6 +93,8 @@ function Put-Back([string]$session) {
             Copy-Item -LiteralPath $f.FullName -Destination $live -Force; Say "ini restored: $($f.Name)"
         }
     }
+    # The installed build the deploy replaced (the game is closed by now): the owner's ME1 keeps what it had (2026-11-28).
+    Say (Restore-InstalledBuild -AsiDir $asi -Kept (Join-Path $session 'backup\installed') -Aside (Join-Path $session 'made-by-the-deploy'))
     # The three games' settings.ini and the old files' taken copies (research/25 section 20): what the run's mod and host
     # wrote there goes, as the ASI folder's inis do. A run that made them (the first launch after the update) leaves none.
     $localKept = Join-Path $session 'backup\local'
@@ -138,6 +143,10 @@ $Session = Join-Path $env:LOCALAPPDATA ("MEVR\sessions\{0}-{1}" -f (Get-Date -Fo
 New-Item -ItemType Directory -Force (Join-Path $Session 'backup\Save'), (Join-Path $Session 'backup\ASI') | Out-Null
 Say "session: $Session"
 if (-not $NoDeploy) {
+    # What is installed now, kept before the deploy replaces it (Put-Back puts it back).
+    Say ('the ASI before the deploy: ' + (Get-Item (Join-Path $asi 'LE1MEVR.asi') -ErrorAction SilentlyContinue).VersionInfo.ProductVersion)
+    $keptFiles = Save-InstalledBuild -AsiDir $asi -Kept (Join-Path $Session 'backup\installed')
+    Say "installed build kept: $keptFiles files (tools/installed-build.ps1)"
     $deployArgs = @{ Game = 'LE1'; BuildDir = $BuildDir }
     if ($IgnoreSlot) { $deployArgs.IgnoreSlot = $true }
     & (Join-Path $PSScriptRoot 'deploy-asi.ps1') @deployArgs *> (Join-Path $Session 'deploy.log')

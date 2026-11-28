@@ -104,9 +104,9 @@ std::vector<Field> const& Schema() {
         {"game_title", Type::Text, 0, "Mass Effect 1", 0, 0, F::None, true},
         // The top bar's Leave (ME2 and ME3, research/28 "Leave"): shown while the mod says LeaveWorld would act. 0 on LE1.
         {"can_leave", Type::Flag, 0, "", 0, 1, F::None, true},
-        // The top bar's Holster greyed: on ME3 until the owner has seen its put-away (plugin/MainMenuSettings kLe3HolsterRow,
-        // docs/trilogy-plan.md rule 15). 0 on LE1 and LE2.
-        {"holster_greyed", Type::Flag, 0, "", 0, 1, F::None, true},
+        // The top bar's Holster hidden: on ME3, where a let-go at the holster is the way (the owner, 2026-11-28: "the player would
+        // just need to let go, it wouldn't need its own button"; plugin/MainMenuSettings). 0 on LE1 and LE2.
+        {"holster_hidden", Type::Flag, 0, "", 0, 1, F::None, true},
         // The top bar.
         {"chip_headset", Type::Text, 0, "Headset not started"},
         {"chip_controllers", Type::Text, 0, "No controllers"},

@@ -19,10 +19,11 @@ The player's menu: the glass board in RmlUi, in the host. Moved verbatim from CL
   `takeGameMenuRequest`; `core/vr/GameMenuRequest`, unit-tested), which, 2 ticks after the menu's pause is lifted, calls the
   game's own function on the game thread (`game/GameMenuRequest`): `ShowMenuGui` (Start's `Console_Menu`) on the ACTIVE
   game mode, looked up on that object's class so the Mako's or a wheel's override runs; `SFXGameModeDefault.TryHolster`
-  (Back's `Console_Holster`) on foot, only while a weapon is drawn (it's a toggle); **on ME3** (lane BETA12, 2026-11-28) the
-  holsters' own put-away (`holsters::PutAway`, the shared holster code: `SFXInventoryManager.SetCurrentWeapon(None)` behind
-  `[Holsters] le3PutAway`, what a let-go at a slot does), its row **greyed until the owner has seen it** (rule 15: the host's
-  `kLe3HolsterRow` in `MainMenuSettings.cpp` sets the document's `holster_greyed`; `mevr omni holster` runs the same request).
+  (Back's `Console_Holster`) on foot, only while a weapon is drawn (it's a toggle). **ME3's bar has no Holster** (the owner,
+  2026-11-28: "the player would just need to let go, it wouldn't need its own button"; the document's `holster_hidden`, set by
+  `MainMenuSettings.cpp`): a let-go at the holster puts the gun away there. The request stays wired for tests (`mevr omni
+  holster`: the holsters' own put-away, `holsters::PutAway`, `SFXInventoryManager.SetCurrentWeapon(None)` behind `[Holsters]
+  le3PutAway`; lane BETA12).
   No pad press: the old fake Start
   (2026-10-25) never reached the game (2026-10-26). Logs `main menu request:`, `main menu: opened the game's pause menu
   (<class>.ShowMenuGui returned 1; ...)`, `main menu: holstered the weapon`; snapshots `"mod"."gameMenu"`. **On ME2 and ME3 a
