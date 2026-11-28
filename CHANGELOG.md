@@ -7,6 +7,13 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Mass Effect 3: your shields and health on your left wrist, your ammo on your gun.** As on Mass Effect 1 and 2, a look at the
+  back of your left wrist shows the shield and health bar, and the ammo counts with the gun's picture ride on the gun itself
+  (beside the pistol's slide), instead of at the bottom of the floating HUD. Raise the gun to your eye and its panel steps back to
+  the HUD so the sights stay clear.
+- **Mass Effect 2 and 3: a quick grab right after a power still draws your gun.** Grabbing a holster while the game was still busy
+  (a power's cast, a weapon switch) used to click as if the gun came out while nothing did; now the grab waits until the game lets
+  the gun out, and the click comes with the gun, as on Mass Effect 1.
 - **Mass Effect 2 and 3: casting a power no longer moves your body or your view.** On ME2 a cast threw the view back a metre
   behind Shepard (his back and arms in front of your eyes for half a second); on ME3 it swung the rifle out of your right hand and
   across the view. The game's cast animation is now kept off the body you see, while the power itself fires exactly as before
