@@ -189,8 +189,13 @@ taller window costs nothing on the render thread; question 17 (b) stays a HUD an
 
 The smaller picture was not cheaper here: its GPU span is longer at P3 clocks (the GPU's clock state, not the work: the same
 place's spans moved 5.3-12.7 ms between combinations of one stretch at Dagger), and the render thread is the same within the
-spread. At 2016x2160 FSR still didn't run (the picture is bigger than the null driver's 1912x1952 eye); the size where it runs
-is below (`LE3-size-1624x1656`).
+spread. At 2016x2160 FSR still didn't run (the picture is bigger than the null driver's 1912x1952 eye).
+
+**FSR on ME3** (`LE3-size-1624x1656`: 0.85 of the null driver's eye, Balanced's size for it): it runs (`upscale: the eye images
+are 1912x1950 for a 1624x1656 picture ...: FSR 1 scales each eye up at the copy`, `eye copy: FSR 1 scales the game's picture
+(1624x1656, format 28) up into the images (1912x1950, format 27)`). Its GPU cost is inside the noise at P3: the CIC 9.39 ms
+with it against 9.18 off, Dagger 8.79 against 9.01. **Another session built through this stretch (17-25 compilers at the
+captures)**, so its render-thread numbers are not timings; FSR is GPU-only work anyway.
 
 **The early wait's picture**: at Dagger with the world paused and the head held still (`b11-still.ps1`: `console pause`, a
 still recording at yaw 0, two snapshots a second apart per value, `tools/perf-picture-diff.py`; `LE3-still-dagger`), the late
