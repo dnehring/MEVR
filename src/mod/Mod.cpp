@@ -2164,6 +2164,7 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
 #if defined(MEVR_GAME_LE2)
         if(game::firewalker_crew::Tick()) EnsureBonePoseHook();
         UpdateSkycarPassenger(game::head_tracking::GameMode(), deltaSeconds);
+        if (game::skycar_seat::TickPassenger(deltaSeconds)) EnsureBonePoseHook();
 #endif
         // The power wheel at the left hand (research/55) before the squad's: a pinch that equips a power is never a squad pull.
         game::power_wheel::Tick(deltaSeconds, PowerWheelLink());
@@ -2559,6 +2560,9 @@ MEVR_MOD_API void MevrModShutdown() {
     game::mako_controls::Shutdown(exiting, gHost != nullptr && MEVR_HOST_HAS(setMakoControls) ? gHost->setMakoControls : nullptr);
 #if defined(MEVR_GAME_LE2)
     game::skycar_seat::Stop(exiting);
+#if defined(MEVR_GAME_LE2)
+    game::skycar_seat::ResetPassenger(exiting);
+#endif
 #endif
     game::mako::Shutdown();  // the turret's pose seam cleared, the vehicle forgotten
 #if defined(MEVR_GAME_LE3)

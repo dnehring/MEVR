@@ -1,19 +1,25 @@
 // SPDX-License-Identifier: MIT
 #include "game/SkycarSeat.hpp"
 
+#include "core/Ini.hpp"
 #include "core/Log.hpp"
 #include "core/WriteJournal.hpp"
 #include "core/ik/HandleHold.hpp"
 #include "core/ik/SeatedBody.hpp"
+#include "core/ik/TwoHand.hpp"
 #include "core/vr/Controllers.hpp"
 #include "core/vr/FirewalkerSeat.hpp"
 #include "engine/Skeleton.hpp"
+#include "engine/SettingsFile.hpp"
 #include "game/Player.hpp"
 #include "ue3/Handles.hpp"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <Windows.h>
 #include <cmath>
+#include <format>
 #include <numbers>
 #include <vector>
 
@@ -343,6 +349,342 @@ void Animate() {
             Hide(baked, gOwnerHide, "bNewOwnerNoSee", gSeat.bakedWasOwnerHidden);
         }
     }
+}
+
+namespace {
+
+constexpr auto kChaseLevel = "BioD_Exp1Lvl2_100Carchase.TheWorld.PersistentLevel.";
+ue3::FieldRef gConversation{"SFXGame.BioWorldInfo", "m_oCurrentConversation", ue3::kEveryGame};
+ue3::ClassRef gConversationClass{"SFXGame.BioConversation", ue3::kEveryGame};
+ue3::FieldRef gSpeaker{"SFXGame.BioConversation", "m_pSpeaker", ue3::kEveryGame};
+ue3::FieldRef gOwner{"SFXGame.BioConversation", "m_pConversationOwner", ue3::kEveryGame};
+ue3::FieldRef gFaceLine{"SFXGame.BioConversation", "m_sCurrentFaceFXAnim", ue3::kEveryGame};
+ue3::FieldRef gFaceSet{"SFXGame.BioConversation", "FaceFXSet", ue3::kEveryGame};
+ue3::FieldRef gVoiceTime{"SFXGame.BioConversation", "m_fRemainingVOLength", ue3::kEveryGame};
+ue3::FieldRef gSound{"SFXGame.BioConversation", "m_pCurrentSound", ue3::kEveryGame};
+ue3::FieldRef gAnimations{"Engine.SkeletalMeshComponent", "Animations", ue3::kEveryGame};
+ue3::FieldRef gPoseWeight{"Engine.AnimNodeBlend", "Child2Weight", ue3::kEveryGame};
+ue3::FieldRef gTapTime{"Engine.AnimNodeSequence", "CurrentTime", ue3::kEveryGame};
+ue3::FieldRef gVariableLinks{"Engine.SequenceOp", "VariableLinks", ue3::kEveryGame};
+ue3::FieldRef gLinkName{gVariableLinks, "LinkDesc"};
+ue3::FieldRef gLinkedVariables{gVariableLinks, "LinkedVariables"};
+ue3::FieldRef gObjectValue{"Engine.SeqVar_Object", "ObjValue", ue3::kEveryGame};
+ue3::FieldRef gPawnHead{"SFXGame.BioPawn", "HeadMesh", ue3::kEveryGame};
+ue3::FieldRef gUpdateOffscreen{"Engine.SkeletalMeshComponent", "bUpdateSkelWhenNotRendered", ue3::kEveryGame};
+ue3::FieldRef gBase{"Engine.Actor", "Base", ue3::kEveryGame};
+ue3::FunctionRef gIsFacePlaying{"Engine.SkeletalMeshComponent.IsPlayingFaceFXAnim", ue3::kEveryGame};
+
+enum class PassengerMode { Stock, Loop, Pawn };
+std::optional<PassengerMode> gPassengerOverride;
+bool gInspectPassenger{};
+
+PassengerMode PassengerSetting() {
+    static const auto mode = vr::settings_file::Int(L"Experimental", L"SkycarLiaraLipSync", 0,
+        engine::SettingsFile().c_str()) ? PassengerMode::Pawn : PassengerMode::Stock;
+    return gPassengerOverride.value_or(mode);
+}
+struct Passenger {
+    ue3::Kept taxi, actor, observer, body, tapLoop;
+    ue3::Kept savedDialogue, chaseStart, nativeOwnerVar, savedOwnerVar;
+    float scanIn{};
+    std::wstring attempted;
+    struct FaceBone { int index, parent; std::uint64_t key; ik::Transform local; bool jaw; };
+    ue3::Kept faceSource;
+    std::vector<FaceBone> faceBones;
+    bool restoreOffscreen{};
+    float faceWeight{};
+    double faceAngle{};
+    double jawAngle{};
+    unsigned faceWrites{};
+};
+Passenger gPassenger;
+std::atomic<DWORD> gPassengerThread{};
+
+std::string Describe(ue3::Object* object) {
+    return object ? ue3::runtime::Get().FullName(object) : "none";
+}
+
+void FindPassenger(ue3::Object* taxi) {
+    auto& r = ue3::runtime::Get();
+    static const auto passenger = std::string(kChaseLevel) + "MEVR_LiaraPassenger";
+    static const auto observer = std::string(kChaseLevel) + "MEVR_LiaraCueObserver";
+    static const auto chaseStart = std::string(kChaseLevel) +
+        "Main_Sequence.Spectre_Car.Dialog.BioSeqAct_StartConversation_0";
+    static const auto nativeOwnerVar = std::string(kChaseLevel) +
+        "Main_Sequence.Spectre_Car.End_Mission.ANIMCUTSCENE_EXP_Part01_CarCrashPt1.SeqVar_Object_1";
+    for (int i = 0, count = r.ObjectCount(); i < count; ++i) {
+        auto* obj = r.ObjectAt(i);
+        if (!obj) continue;
+        if (r.NameIs(obj, "MEVR_LiaraPassenger") && Describe(obj) == "SkeletalMeshActor " + passenger &&
+            Read(gBase, obj) == taxi) gPassenger.actor = ue3::Kept(obj);
+        if (r.NameIs(obj, "MEVR_LiaraCueObserver") && Describe(obj) == "MEVRSkycarLiaraCues " + observer)
+            gPassenger.observer = ue3::Kept(obj);
+        if (r.NameIs(obj, "BioSeqAct_StartConversation_0") && Describe(obj) == "BioSeqAct_StartConversation " + chaseStart)
+            gPassenger.chaseStart = ue3::Kept(obj);
+        if (r.NameIs(obj, "SeqVar_Object_1") && Describe(obj) == "SeqVar_Object " + nativeOwnerVar)
+            gPassenger.nativeOwnerVar = ue3::Kept(obj);
+    }
+    auto* actor = gPassenger.actor.Live();
+    if (!actor) return;
+    for (int i = 0, count = r.ObjectCount(); i < count; ++i) {
+        auto* obj = r.ObjectAt(i);
+        if (!obj || r.OuterOf(obj) != actor || !ue3::IsA(obj, gSkinned)) continue;
+        if (r.NameIs(obj, "Body")) gPassenger.body = ue3::Kept(obj);
+    }
+    auto* body = gPassenger.body.Live();
+    for (int i = 0, count = r.ObjectCount(); body && i < count; ++i) {
+        auto* obj = r.ObjectAt(i);
+        if (obj && r.OuterOf(obj) == body && r.NameIs(obj, "SeatedLoop")) {
+            gPassenger.tapLoop = ue3::Kept(obj);
+            break;
+        }
+    }
+}
+
+void ContinueTapLoop(bool live) {
+    auto& r = ue3::runtime::Get();
+    auto* observer = gPassenger.observer.Live();
+    if (!observer) return;
+    auto const field = r.PropertyOf(r.ClassOf(observer), "ChaseDialogue");
+    if (!field || field->kind != ue3::Kind::Object) return;
+    auto** slot = reinterpret_cast<ue3::Object**>(reinterpret_cast<std::byte*>(observer) + field->offset);
+    if (live && *slot) {
+        gPassenger.savedDialogue = ue3::Kept(*slot);
+        *slot = nullptr;
+    } else if (!live && !*slot && gPassenger.savedDialogue.Live()) {
+        *slot = gPassenger.savedDialogue.Live();
+        gPassenger.savedDialogue = {};
+    } else {
+        return;
+    }
+    write_journal::Wrote("Skycar.LiaraCueObserver.ChaseDialogue", slot, sizeof(*slot));
+}
+
+bool FacePlaying(ue3::Object* mesh) {
+    auto* fn = gIsFacePlaying.Get();
+    if (!mesh || !fn) return false;
+    ue3::Params args(ue3::runtime::Get(), fn);
+    return ue3::runtime::Call(mesh, fn, args) && args.ReturnBool().value_or(false);
+}
+
+bool BindNativeOwner(bool enabled) {
+    auto* donor = gPassenger.nativeOwnerVar.Live();
+    auto* actor = Read(gObjectValue, donor);
+    auto& r = ue3::runtime::Get();
+    if (!donor || (enabled && (!actor || !r.NameIs(actor, "SFXPawn_Liara_0")))) return false;
+    auto const links = gVariableLinks.ElementsOf(gPassenger.chaseStart.Live(), 32);
+    if (!links) return false;
+    for (int i = 0; i < links->count; ++i) {
+        auto* link = links->At(i);
+        auto const name = gLinkName.Read<ue3::FString>(link);
+        if (!name || name->count != 6 || !name->data || std::wstring_view(name->data, 5) != L"Owner") continue;
+        auto const variables = gLinkedVariables.ElementsOf(link, 1);
+        if (!variables || variables->count != 1 ||
+            variables->stride != static_cast<int>(sizeof(ue3::Object*))) return false;
+        auto** slot = static_cast<ue3::Object**>(variables->At(0));
+        if (enabled && *slot == donor) return true;
+        if (enabled && *slot && r.NameIs(*slot, "BioSeqVar_ObjectFindByTag_0")) {
+            gPassenger.savedOwnerVar = ue3::Kept(*slot);
+            *slot = donor;
+        } else if (!enabled && *slot == donor && gPassenger.savedOwnerVar.Live()) {
+            *slot = gPassenger.savedOwnerVar.Live();
+            gPassenger.savedOwnerVar = {};
+        } else {
+            return false;
+        }
+        write_journal::Wrote("Skycar.LiaraConversationOwner", slot, sizeof(*slot));
+        return true;
+    }
+    return false;
+}
+
+void EndFaceRelay() {
+    if (gPassenger.restoreOffscreen) {
+        if (auto* source = gPassenger.faceSource.Live()) gUpdateOffscreen.WriteBool(source, false);
+    }
+    gPassenger.faceSource = {};
+    gPassenger.faceBones.clear();
+    gPassenger.restoreOffscreen = false;
+    gPassenger.faceWeight = 0.f;
+}
+
+bool SampleNativeFace(ue3::Object* active, float dt) {
+    auto* pawn = Read(gObjectValue, gPassenger.nativeOwnerVar.Live());
+    auto* source = pawn ? player::Mesh(pawn) : nullptr;
+    auto* target = gPassenger.body.Live();
+    if (!source || !target ||
+        player::SkeletalMesh(source) != player::SkeletalMesh(target)) {
+        EndFaceRelay();
+        return false;
+    }
+    if (source != gPassenger.faceSource.Live()) {
+        EndFaceRelay();
+        auto const skeleton = engine::skeleton::ReadRefSkeleton(source);
+        if (!skeleton) return false;
+        auto const base = std::find(skeleton->names.begin(), skeleton->names.end(), "headBase");
+        if (base == skeleton->names.end()) return false;
+        auto const index = static_cast<int>(base - skeleton->names.begin());
+        for (int i = index + 1, count = static_cast<int>(skeleton->parents.size()); i < count; ++i) {
+            auto const parent = skeleton->parents[i];
+            if (parent < index || parent >= i) continue;
+            int root = parent;
+            while (root > index && skeleton->parents[root] < root) root = skeleton->parents[root];
+            if (root == index) gPassenger.faceBones.push_back({i, parent, skeleton->keys[i], skeleton->local[i],
+                skeleton->names[i] == "jawBone"});
+        }
+        gPassenger.faceSource = ue3::Kept(source);
+        gPassenger.restoreOffscreen = !gUpdateOffscreen.ReadBool(source).value_or(true) &&
+            gUpdateOffscreen.WriteBool(source, true);
+    }
+    bool const voiced = Read(gSpeaker, active) == pawn && FacePlaying(source);
+    float const blendStep = std::clamp(dt, 0.f, .1f) / (voiced ? .045f : .10f);
+    gPassenger.faceWeight = std::clamp(gPassenger.faceWeight + (voiced ? blendStep : -blendStep), 0.f, 1.f);
+    if (!voiced || gPassenger.faceBones.empty()) return gPassenger.faceWeight > 0.f;
+    using namespace engine::skeleton;
+    auto const pose = SpaceBases(source);
+    if (static_cast<std::size_t>(gPassenger.faceBones.back().index) >= pose.size()) return false;
+    for (auto& bone : gPassenger.faceBones) {
+        if (pose[bone.index].scale <= 0.f || pose[bone.parent].scale <= 0.f) continue;
+        auto const local = ik::Relative(ToTransform(pose[bone.index]), ToTransform(pose[bone.parent]));
+        if (std::isfinite(local.translation.x) && std::isfinite(local.translation.y) && std::isfinite(local.translation.z))
+            bone.local = local;
+    }
+    return true;
+}
+
+} // namespace
+
+void ResetPassenger(bool exiting) {
+    if (!exiting) {
+        ContinueTapLoop(false);
+        if (gPassenger.savedOwnerVar.Raw()) BindNativeOwner(false);
+        EndFaceRelay();
+    }
+    gPassengerThread.store(0, std::memory_order_release);
+    gPassenger = {};
+}
+
+bool TickPassenger(float deltaSeconds) {
+    auto const mode = PassengerSetting();
+    if (!gInspectPassenger && mode == PassengerMode::Stock) return false;
+    auto* taxi = player::Pawn(player::Controller());
+    auto& r = ue3::runtime::Get();
+    if (!taxi || !r.IsAlive(taxi) || !r.NameIs(r.ClassOf(taxi), "SFXVehicleHover_TaxiCab")) {
+        if (gPassenger.taxi.Raw()) ResetPassenger(false);
+        return false;
+    }
+    if (taxi != gPassenger.taxi.Live()) {
+        ResetPassenger(false);
+        gPassenger.taxi = ue3::Kept(taxi);
+    }
+    gPassenger.scanIn -= deltaSeconds;
+    if ((!gPassenger.actor.Live() || !gPassenger.observer.Live()) && gPassenger.scanIn <= 0.f) {
+        FindPassenger(taxi);
+        gPassenger.scanIn = .25f;
+    }
+    auto* actor = gPassenger.actor.Live();
+    if (!actor || gHidden.ReadBool(actor).value_or(true) || Read(gBase, actor) != taxi) {
+        ContinueTapLoop(false);
+        if (gPassenger.savedOwnerVar.Raw()) BindNativeOwner(false);
+        EndFaceRelay();
+        return false;
+    }
+    ContinueTapLoop(mode != PassengerMode::Stock);
+
+    auto* active = Read(gConversation, Read(gWorldInfo, taxi));
+    if (!active || !ue3::IsA(active, gConversationClass) || !r.NameIs(active, "twrli2_liaracar_a_dlg"))
+        active = nullptr;
+    if (mode == PassengerMode::Pawn && !gPassenger.savedOwnerVar.Raw()) BindNativeOwner(true);
+    auto* owner = Read(gOwner, active);
+    auto* speaker = Read(gSpeaker, active);
+    auto* set = Read(gFaceSet, active);
+    float const voiceLeft = gVoiceTime.Read<float>(active).value_or(0.f);
+    auto const line = gFaceLine.Read<ue3::FString>(active);
+    std::wstring_view key;
+    if (line && line->data && line->count > 1 && line->count <= 80 &&
+        (voiceLeft > 0.f || Read(gSound, active))) key = {line->data, static_cast<std::size_t>(line->count - 1)};
+    if (key != gPassenger.attempted) {
+        gPassenger.attempted = key;
+        auto const label = ini::Utf8(std::filesystem::path(key));
+        if (gInspectPassenger)
+            log::Info("LE2 Skycar Liara: line={} owner={} speaker={} set={}", label, Describe(owner),
+                Describe(speaker), Describe(set));
+    }
+    bool const relay = mode == PassengerMode::Pawn && SampleNativeFace(active, deltaSeconds);
+    gPassengerThread.store(relay ? GetCurrentThreadId() : 0, std::memory_order_release);
+    return relay;
+}
+
+void AfterPassengerPose(ue3::Object* mesh) {
+    if (gPassengerThread.load(std::memory_order_acquire) != GetCurrentThreadId() ||
+        mesh != gPassenger.body.Raw() || gPassenger.faceBones.empty()) return;
+    using namespace engine::skeleton;
+    auto const pose = SpaceBases(mesh);
+    if (static_cast<std::size_t>(gPassenger.faceBones.back().index) >= pose.size()) return;
+    std::array<ik::Transform, 128> nativeLocals;
+    if (gPassenger.faceBones.size() > nativeLocals.size()) return;
+    // Read locals before moving any parent in component space.
+    for (std::size_t i = 0; i < gPassenger.faceBones.size(); ++i) {
+        auto const& bone = gPassenger.faceBones[i];
+        if (RefBoneKey(mesh, bone.index) != bone.key || pose[bone.index].scale <= 0.f ||
+            pose[bone.parent].scale <= 0.f) return;
+        nativeLocals[i] = ik::Relative(ToTransform(pose[bone.index]), ToTransform(pose[bone.parent]));
+    }
+    float const weight = gPassenger.faceWeight;
+    gPassenger.faceAngle = 0.0;
+    gPassenger.jawAngle = 0.0;
+    for (std::size_t i = 0; i < gPassenger.faceBones.size(); ++i) {
+        auto const& bone = gPassenger.faceBones[i];
+        auto const& original = nativeLocals[i];
+        auto const offset = bone.local.translation - original.translation;
+        auto const rotation = ik::Slerp(original.rotation, bone.local.rotation, weight);
+        auto const translation = original.translation + offset * weight;
+        double const angle = ik::AngleBetween(original.rotation, rotation);
+        gPassenger.faceAngle = std::max(gPassenger.faceAngle, angle);
+        if (bone.jaw) gPassenger.jawAngle = angle;
+        pose[bone.index] = ToAtom(ik::Compose({rotation, translation, original.scale}, ToTransform(pose[bone.parent])));
+    }
+    ++gPassenger.faceWrites;
+}
+
+std::string PassengerCommand(std::string_view mode) {
+    if (mode == "stock" || mode == "loop" || mode == "pawn" || mode == "auto") {
+        gInspectPassenger = true;
+        if (mode == "pawn" && (!gPassenger.actor.Live() || !BindNativeOwner(true)))
+            return "Skycar Liara: the fitted taxi or live chase Owner link is unavailable";
+        if (mode != "pawn") {
+            if (gPassenger.savedOwnerVar.Raw()) BindNativeOwner(false);
+            EndFaceRelay();
+        }
+        gPassenger.attempted.clear();
+        gPassenger.faceAngle = gPassenger.jawAngle = 0.0;
+        gPassenger.faceWrites = 0;
+        if (mode == "pawn") gPassengerOverride = PassengerMode::Pawn;
+        else if (mode == "loop") gPassengerOverride = PassengerMode::Loop;
+        else if (mode == "stock") gPassengerOverride = PassengerMode::Stock;
+        else {
+            ContinueTapLoop(false);
+            gPassengerOverride.reset();
+            gInspectPassenger = false;
+        }
+        return std::format("Skycar Liara mode={}", mode);
+    }
+    if (mode.empty() || mode == "status") {
+        gInspectPassenger = true;
+        auto* taxi = gPassenger.taxi.Live();
+        if (!taxi || !gPassenger.actor.Live()) return "Skycar Liara: waiting for the fitted taxi";
+        auto* active = Read(gConversation, Read(gWorldInfo, taxi));
+        auto* pose = Read(gAnimations, gPassenger.body.Live());
+        auto* nativePawn = Read(gObjectValue, gPassenger.nativeOwnerVar.Live());
+        return std::format("Skycar Liara: taxi={} line={} remaining={:.3f} owner={} speaker={} set={} nativePlaying={} tapTime={:.3f} cueWeight={:.3f} faceWrites={} faceAngle={:.4f} jawAngle={:.4f}",
+            Describe(taxi), ini::Utf8(std::filesystem::path(gPassenger.attempted)),
+            gVoiceTime.Read<float>(active).value_or(0.f), Describe(Read(gOwner, active)), Describe(Read(gSpeaker, active)),
+            Describe(Read(gFaceSet, active)),
+            FacePlaying(nativePawn ? player::Mesh(nativePawn) : nullptr) || FacePlaying(Read(gPawnHead, nativePawn)),
+            gTapTime.Read<float>(gPassenger.tapLoop.Live()).value_or(-1.f), gPoseWeight.Read<float>(pose).value_or(-1.f),
+            gPassenger.faceWrites, gPassenger.faceAngle, gPassenger.jawAngle);
+    }
+    return "usage: mevr skycarliara [status|stock|loop|pawn|auto]";
 }
 
 } // namespace mevr::game::skycar_seat

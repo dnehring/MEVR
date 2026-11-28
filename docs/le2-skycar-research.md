@@ -52,6 +52,18 @@ The 44 dialogue timeline groups in the English chase package each contain a sing
 
 **In-game acceptance.** From the driver's seat, capture audio and Liara's face together for a short bark, a longer cue, an interruption mid-word and a cue beginning halfway through a reach. Check for distinct mouth closures and releases on the heard words, one audible voice, continuous hand movement and a quiet mouth between lines. Repeat through checkpoint retry, a second voice locale and the transition into the crash. The asset audit ran offline. Visible synchronization in the taxi remains unverified.
 
+### Native lip-sync prototype and repeatable chase test
+
+The live chase resolves both Owner and speaker to `SFXPointOfInterest_5` during Liara's warning. The installed stand-in rejected direct playback of the stock FaceFX set. Temporarily binding the chase's Owner pin to the original Liara pawn made the stock conversation play the original FaceFX track on that pawn. The prototype transfers the resulting local jaw, lip and other facial bone transforms into the seated stand-in's current pose. The seated loop supplies the arms and body continuously. Speech blends in over 45 ms and the face releases over 100 ms when the native track ends. An interrupt can replace it immediately with another native line. The crash still has its own binding to the original pawn.
+
+The protected run opened the Lair once. The gameplay DLL hot-reloaded while the taxi was already active. Repeating the proximity-charge cue recorded changing facial transforms on the seated component as the tap time advanced with zero weight on the held cue pose. The scripted interruption advanced from `FXA_362491_M` to `FXA_362492_M`. Cue reports cover the native playback state, the current speaker, the number of seated face-pose writes and the live tap phase. The run did not record synchronized video and sound, so the expression on screen and the voice's perceived location still need a driver-seat check.
+
+The prototype is opt-in with `SkycarLiaraLipSync=1` in the effective `[Experimental]` settings. In a protected LE2 session with the development DLL loaded, the following replays a warning using the current vehicle. Repeat it after rebuilding the gameplay DLL to compare revisions within the same level. Omit `-Interrupt` for normal playback, or use `-Mode stock` or `-Mode loop` to compare the original pose switch with the continuously running tap loop. The script restores the configured mode and stores its report in the protected session folder.
+
+```powershell
+tools/le2-halcyon-run/skycar-liara.ps1 -Holder <session> -Mode pawn -Transition 13 -Interrupt
+```
+
 ## Two crashes of 2026-11-26 (triage: lane BETA2, 2026-11-27; T53, the sequels' beta blocker B9)
 
 Both in `BioP_Exp1Lvl2` on this lane's development runs; read from `%LOCALAPPDATA%\MEVR\crash-breadcrumbs(.prev).txt`, the

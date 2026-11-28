@@ -15,6 +15,7 @@
 #include "engine/HairPose.hpp"
 #if defined(MEVR_GAME_LE2)
 #include "game/FirewalkerCrewPose.hpp"
+#include "game/SkycarSeat.hpp"
 #endif
 #include "engine/Skeleton.hpp"
 #include "ue3/Runtime.hpp"
@@ -2139,6 +2140,7 @@ void UpdateSkelPoseHook(Mesh* self, float deltaTime, unsigned tickFaceFx, unsign
         }
 #if defined(MEVR_GAME_LE2)
         game::firewalker_crew::AfterPose(self);
+        game::skycar_seat::AfterPassengerPose(self);
 #endif
         if (hair_pose::Wants(self)) {
             hair_pose::AfterPose(self, deltaTime);  // hair on simulated bone chains (docs/trilogy-hair-plan.md)
