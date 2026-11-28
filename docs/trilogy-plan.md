@@ -1265,7 +1265,7 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** ME2 seen: the whole wheel,
   biotics 10 of 10, the bolt, the arc. ME3 seen: the lock, the push and the arc at troopers, the bolt, the QA Vanguard; its
   gestures recognised but not cast at a hostile (research/86 section 10, research/88 section 11). The cast animation plays in
-  front of the eyes on both (B5, T55).
+  front of the eyes on both (B5, T55): composed off the drawn body since lane BETA10 (2026-11-28, research/76 section 14).
 - **Lives in:** `game/PowerWheel`, `core/vr/PowerWheel`, `plugin/PowerWheel`; ME3's facts in `game/Le3Powers.hpp`.
 - **Left:** one sequel power reader (ME2's roster is read twice: `le2_squad::Powers` and `PowerWheel`'s own).
   **ME2:** seen by script on Save 4, 2026-11-17 (lane SQ, `tools/le2-halcyon-run/powers.ps1 -Drone`: every tile by the
@@ -1580,6 +1580,15 @@ These unblock the most: almost every other entry gets smaller once they land.
   of the eyes, 0.3-0.5 s; ME3: the right arm leaves the rifle and sweeps across the view, 0.2-0.8 s; research/86 section 10,
   2026-11-24): beta blocker B5.
   built, `[Body] basePose` on by default, lane NAS2, 2026-11-21); Phase 3 items 16-17 built on all three (lane NAS3, 2026-11-21)
+- **B5, the cast off the drawn body (lane BETA10, 2026-11-28; [research/76](../research/76-no-authored-shepard.md) section 14):**
+  closed in code and on the fake headset, the headset's look left. ME2's cast (`PowerAdd` over `BioAnimNodeBlendByPower`) moved the
+  Camera bone 1.4 m back and the camera hangs on it; ME3's (the `Custom_*` slots) carried the rifle 68 cm off the hand; and the base
+  pose was never applied in a fight (the armour built at run time, the gun never put away). Built: the cast cover
+  (`game/PoseCovers` `CoverOwner::Cast`, `mevr pose covers cast`; ME1 and ME2 the power nodes onto Idle, ME3 the slots onto Source
+  while a power's action runs) and a borrowed base for a mesh with none (`game/BodyBase`, `mevr body base borrow`); the measure
+  `skeleton-audit.py --still --arms --cast` (the Camera bone, the gun in the hand). Over the cast: ME2 the Camera bone 141 cm to 0.34,
+  the chest 25 cm to 0.00; ME3 the chest 13 cm to 0.00, the gun 68 cm to 0.00; the projectile at the same moment. ME1 the same
+  rule (its `Power` node): Throw's gun 12.8 cm in the hand to 0.00, `BioPawn.ReleasePower` still at 0.57-0.60 s.
 - **Lives in:** [research/76](../research/76-no-authored-shepard.md) (the audit table: 28 places; ME1 22, ME2 25, ME3 25);
   to build: core `core/ik/BasePose` (a still pose per skeleton and mesh, applied under the existing solvers), the writer
   stage `BasePose` and a published `AnimatedPose` in `engine/BonePose`, `[Body] basePose`, `mevr body base`; Phase 1's
