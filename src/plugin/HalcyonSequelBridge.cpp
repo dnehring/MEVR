@@ -149,6 +149,8 @@ double EyeTestBack(int step) noexcept {
 // and what it last answered (a log line on each change).
 std::atomic<bool> gRollHidesBody{true};
 std::atomic<bool> gActionHidden{false};
+// MevrSeams::InterpolateDestinationWritten's [Hands] blendFix (1 by default, as LE1's), read with the constant eye's.
+std::atomic<bool> gBlendFixOn{true};
 std::mutex gConstantEyeMutex;  // the renderer's writers (the active mode, the blend's endpoints, ME2's prewarm)
 mevr::vr::combat_stance::Vec gExploreHook{0.0, 0.0, 120.0};
 // What was last logged per mode class (the renderer writes every frame, ME2's prewarm every mode): a line only on a change.
@@ -254,6 +256,8 @@ void RefreshConstantEye() noexcept {
             on ? "" : "; the constant eye is off, so it doesn't apply");
     }
     gEyeTest.store(eyeTest, std::memory_order_relaxed);
+    gBlendFixOn.store(path.empty() || mevr::vr::settings_file::Int(L"Hands", L"blendFix", 1, path.c_str()) != 0,
+        std::memory_order_relaxed);
     bool const rollHides = path.empty() || mevr::vr::settings_file::Int(L"Hands", L"rollHidesBody", 1, path.c_str()) != 0;
     if (rollHides != gRollHidesBody.exchange(rollHides, std::memory_order_relaxed)) {
         mevr::log::Info("roll: Shepard's body is {} while a roll lasts ([Hands] rollHidesBody = {})", rollHides ? "hidden" : "shown",
@@ -286,7 +290,10 @@ bool ConstantFpEye(char const* modeClass, float const hookOffset[3], float const
     // The mod's physical crouch (kFlagPhysicalCrouch, with the pad options each tick): the crouch modes keep the eye too.
     bool const physicalCrouch = !sb::gCrouchDropOn.load(std::memory_order_relaxed) &&
         (mevr::host::pad_merge::FreshFlags(GetTickCount64()) & mevr::game::gamepad::kFlagPhysicalCrouch) != 0;
-    bool const applies = cs::ConstantEyeApplies(modeClass, "", physicalCrouch);
+    // ME3's action cameras (vr::IsActionCamera: a roll, a melee, a hit reaction, a cover entry) take the explore eye too: the
+    // renderer's rows for them (engine_probe.cpp, lane BETA13, T34) keep the view first person, at Shepard's face, through them.
+    bool const applies = cs::ConstantEyeApplies(modeClass, "", physicalCrouch) ||
+        (mevr::engine::adapter::kActionCameras && mevr::vr::IsActionCamera(modeClass));
     std::lock_guard lock(sb::gConstantEyeMutex);
     if (cs::IsExploreMode(modeClass, "")) {
         sb::gExploreHook = hook;
@@ -321,6 +328,108 @@ bool HideBodyForAction(char const* modeClass, char const* fromClass, char const*
                                                     : std::string());
     }
     return hide;
+}
+
+#if defined(MEVR_WITH_HALCYON_LE3)
+namespace {
+// ME3's SFXCameraMode_Interpolate and SFXCameraMode (LE3 SDK; engine/ReflectCheck's CheckLe3CameraBlend compares each):
+// RotationOffset +0x140 (FRotator), LocationOffset +0x14C (FVector), From +0x158, To +0x160, bComplete +0x17C bit 0; a
+// mode's m_pov +0x98 (FTPOV: Location, then Rotation +0xC), Offset +0xB4.
+constexpr std::uintptr_t kLe3InterpRotationOffset = 0x140;
+constexpr std::uintptr_t kLe3InterpLocationOffset = 0x14C;
+constexpr std::uintptr_t kLe3InterpFrom = 0x158;
+constexpr std::uintptr_t kLe3InterpTo = 0x160;
+constexpr std::uintptr_t kLe3InterpComplete = 0x17C;
+constexpr std::uintptr_t kLe3ModePovRotation = 0x98 + 0xC;
+constexpr std::uintptr_t kLe3ModeOffset = 0xB4;
+struct Le3Blend {
+    float offset[3] = {};
+    float locationOffset[3] = {};
+    std::int32_t fromRotation[3] = {};
+    std::int32_t rotationOffset[3] = {};
+    bool complete = true;
+};
+bool ReadLe3BlendSEH(std::uintptr_t interp, std::uintptr_t to, Le3Blend* out) noexcept {
+    __try {
+        if (*reinterpret_cast<std::uintptr_t const volatile*>(interp + kLe3InterpTo) != to) return false;
+        std::uintptr_t const from = *reinterpret_cast<std::uintptr_t const volatile*>(interp + kLe3InterpFrom);
+        if (from < 0x10000) return false;
+        for (int i = 0; i < 3; ++i) {
+            out->offset[i] = reinterpret_cast<float const volatile*>(to + kLe3ModeOffset)[i];
+            out->locationOffset[i] = reinterpret_cast<float const volatile*>(interp + kLe3InterpLocationOffset)[i];
+            out->fromRotation[i] = reinterpret_cast<std::int32_t const volatile*>(from + kLe3ModePovRotation)[i];
+            out->rotationOffset[i] = reinterpret_cast<std::int32_t const volatile*>(interp + kLe3InterpRotationOffset)[i];
+        }
+        out->complete = (*reinterpret_cast<std::uint32_t const volatile*>(interp + kLe3InterpComplete) & 1u) != 0;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool WriteLe3LocationOffsetSEH(std::uintptr_t interp, float const value[3]) noexcept {
+    __try {
+        volatile float* const at = reinterpret_cast<volatile float*>(interp + kLe3InterpLocationOffset);
+        at[0] = value[0];
+        at[1] = value[1];
+        at[2] = value[2];
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+void const* gLe3BlendLoggedTo = nullptr;
+std::uint64_t gLe3BlendCorrections = 0;
+} // namespace
+#endif
+
+bool InterpolateDestinationWritten(void* interpolateMode, void* toMode, float const before[3]) noexcept {
+#if defined(MEVR_WITH_HALCYON_LE3)
+    namespace cs = mevr::vr::combat_stance;
+    auto const interp = reinterpret_cast<std::uintptr_t>(interpolateMode);
+    auto const to = reinterpret_cast<std::uintptr_t>(toMode);
+    if (interp < 0x10000 || to < 0x10000 || before == nullptr || !sb::gBlendFixOn.load(std::memory_order_relaxed)) {
+        return false;
+    }
+    Le3Blend blend;
+    auto const finite = [](auto const& v) { return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]); };
+    if (!ReadLe3BlendSEH(interp, to, &blend) || blend.complete || !finite(before) || !finite(blend.offset) ||
+        !finite(blend.locationOffset)) {
+        return false;
+    }
+    cs::Vec const oldOffset{before[0], before[1], before[2]};
+    cs::Vec const newOffset{blend.offset[0], blend.offset[1], blend.offset[2]};
+    if (!cs::OffsetMoved(oldOffset, newOffset)) {
+        return false;  // nothing written this frame
+    }
+    // The destination's rotation when the blend started: From's m_pov rotation plus the blend's RotationOffset (LE1's rule).
+    std::int32_t const pitch = blend.fromRotation[0] + blend.rotationOffset[0];
+    std::int32_t const yaw = blend.fromRotation[1] + blend.rotationOffset[1];
+    cs::Vec const stored{blend.locationOffset[0], blend.locationOffset[1], blend.locationOffset[2]};
+    cs::Vec const fixed = cs::BlendLocationOffset(stored, pitch, yaw, oldOffset, newOffset);
+    float const value[3] = {static_cast<float>(fixed.x), static_cast<float>(fixed.y), static_cast<float>(fixed.z)};
+    if (!finite(value) || !WriteLe3LocationOffsetSEH(interp, value)) {
+        return false;
+    }
+    void const* const written = reinterpret_cast<std::uint8_t const*>(interp + kLe3InterpLocationOffset);
+    mevr::host::crash::RecordWrite("HalcyonSequelBridge.blendLocationOffset", written, static_cast<std::uint32_t>(sizeof(value)),
+        mevr::breadcrumbs::FirstBytes(written, sizeof(value)));
+    ++gLe3BlendCorrections;
+    if (toMode != gLe3BlendLoggedTo) {
+        gLe3BlendLoggedTo = toMode;
+        auto const v = [](cs::Vec x) { return std::format("({:.1f}, {:.1f}, {:.1f})", x.x, x.y, x.z); };
+        mevr::log::Info("camera blend: the renderer wrote the destination's Offset {} -> {} after the blend stored its place; the "
+                        "stored LocationOffset {} -> {}: the view stays where it was (it would have jumped {:.0f} units and slid "
+                        "back), correction #{}",
+            v(oldOffset), v(newOffset), v(stored), v(fixed), std::hypot(fixed.x - stored.x, fixed.y - stored.y, fixed.z - stored.z),
+            gLe3BlendCorrections);
+    }
+    return true;
+#else
+    (void)interpolateMode;
+    (void)toMode;
+    (void)before;
+    return false;  // ME2's renderer prewarms every mode's Offset before any blend
+#endif
 }
 
 void WrapSessionFunctions(void** acquireSwapchainImage, void** waitSwapchainImage, void** releaseSwapchainImage,

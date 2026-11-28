@@ -515,6 +515,14 @@ bool ConversationHandover() noexcept;
 // `fromClass`/`toClass`: the blend's endpoints when `modeClass` is SFXCameraMode_Interpolate (else empty). [Hands]
 // rollHidesBody = 0 turns it off. Not called by LE1 nor LE2 (no roll camera).
 bool HideBodyForAction(char const* modeClass, char const* fromClass, char const* toClass) noexcept;
+// Present thread, right after the renderer wrote a blend's destination mode (SFXCameraMode_Interpolate's To) whose Offset was
+// `before`: the blend stored the destination's place relative to its source once, from the Offset it had then (a mode the
+// renderer hadn't written yet: the game's third-person one), so the view would jump that far and slide back over the blend.
+// This corrects the stored LocationOffset by the destination's own move (vr::combat_stance::BlendLocationOffset, ME1's rule).
+// ME3 (lane BETA13, T34: each knockback's SFXCameraMode_HitReaction is a new object, so its first blend always had it); ME2
+// prewarms every mode instead; LE1's head_aim.cpp asks MevrBridge::InterpolateDestinationWritten (the same rule, its reads).
+// [Hands] blendFix = 0 turns it off. True when corrected.
+bool InterpolateDestinationWritten(void* interpolateMode, void* toMode, float const before[3]) noexcept;
 // Present thread, once a frame before the eye images are filled: true while an opening of ours is reserved and its screen not
 // yet shown on our panel (plugin/WorldUi's clean-eye guard, research/57): the renderer then keeps the last clean eyes (no copy
 // into the eye images, the last released images submitted with their own tags), so neither the GUI mode's own camera nor its

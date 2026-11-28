@@ -189,6 +189,17 @@ const FpStateDef g_fpDefs[] = {
     // controls in the menu at all. LE3 keeps the mode name Combat while aiming (ADS is a zoom, not a
     // separate camera), so this entry exists for the transition target and for its own sliders.
     { "SFXCameraMode_TightAim",     "Aim down sights",     { true, true, false, false, 30.0f, 5.0f, 60.0f } },
+#if defined(MEVR_ASI)
+    // [MEVR] ME3's action cameras first person (the owner, 2026-11-18: the player stays in first person through a roll, a melee,
+    // a hit and a cover entry; lane BETA13, docs/trilogy-plan.md T34): the game swaps to one of these for 0.5-2 s, through
+    // Interpolate both ways, and with no row here the view left for the game's third-person camera behind Shepard. Each takes
+    // the explore eye from its own HookOffset (MevrSeams::ConstantFpEye, vr::IsActionCamera), so the eyes stay at his face.
+    // After the standing rows and TightAim: the saved S0..S4 keys keep their states. SFXCameraMode_Atlas stays the game's (T35).
+    { "SFXCameraMode_Roll",         "Roll (action)",       { true, true, false, false, -35.0f, 0.0f, 65.0f } },
+    { "SFXCameraMode_Melee",        "Melee (action)",      { true, true, false, false, -35.0f, 0.0f, 65.0f } },
+    { "SFXCameraMode_HitReaction",  "Hit reaction (action)", { true, true, false, false, -35.0f, 0.0f, 65.0f } },
+    { "SFXCameraMode_EnterCover",   "Cover entry (action)", { true, true, false, false, -35.0f, 0.0f, 65.0f } },
+#endif
 };
 constexpr int kFpCount = static_cast<int>(sizeof(g_fpDefs) / sizeof(g_fpDefs[0]));
 ME2VR::EngineProbe::FpStateCfg g_fpStates[kFpCount] = {};
@@ -2823,7 +2834,18 @@ void ApplyFirstPerson() noexcept
                         const bool toActive = fpCam && !coverTp && ts != nullptr && ts->on;
                         if (toActive)
                         {
+#if defined(MEVR_ASI)
+                            // [MEVR] A destination first written now (an action camera's new object, lane BETA13): the blend
+                            // stored its place from the game's own Offset, so its stored LocationOffset is corrected too.
+                            float mevrBefore[3] = {};
+                            const bool mevrRead = SafeReadBlock(toObj + kModeOffset, reinterpret_cast<unsigned char*>(mevrBefore),
+                                                                static_cast<int>(sizeof(mevrBefore)));
+#endif
                             FpApplyOffset(toObj, true, ts->x, ts->y, ts->z, toCls);
+#if defined(MEVR_ASI)
+                            if (mevrRead) ::MevrSeams::InterpolateDestinationWritten(reinterpret_cast<void*>(mode),
+                                                                                      reinterpret_cast<void*>(toObj), mevrBefore);
+#endif
                             s_restoredCls[0] = 0;
                         }
                         else if (std::strcmp(s_restoredCls, toCls) != 0)
