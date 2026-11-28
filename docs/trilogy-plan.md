@@ -856,7 +856,7 @@ These unblock the most: almost every other entry gets smaller once they land.
   ME3 off the Normandy; a sprint with a weapon drawn.
 
 #### T33 Traversal: vault, climb, ladder, evade [sequel-only; Forks 4]
-- **State:** LE1 n/a · LE2 build · LE3 build
+- **State:** LE1 n/a · LE2 build · LE3 build (the double A at cover built U, off by default: lane BETA7)
 - **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** **ME3 has no default route
   to a vault or a climb-up for players:** the double-A vault and climb are opt-in (`le3DoubleTap` false, `src/mod/Mod.cpp`),
   cover snapping is refused and the sprint withdraws the storm intent (`game/Le3Traversal.cpp`), so `TryEarlyMantle` is
@@ -878,6 +878,19 @@ These unblock the most: almost every other entry gets smaller once they land.
   yes wanted): the double A on by default on ME3 as on ME2, after a lane adds the climb choice, ME2's step (`StepWalk`) and cue
   on ME3 and leaves ladders to the grip, and B3's run-through crosses the 18 places** (research/81 sections 9.5 and 9.6). An
   "optional" verdict is no proof: ME2's Freedom's Progress barrier, required in the headset, is optional by the AI's graph.
+- **Lane BETA7 (2026-11-27, offline; research/81 sections 9.5 and 9.8):** ME3's double A got ME2's pieces, **off by default**
+  until a run crosses the 18 places. The slot is the game's own `FindCover(bWideCheck)` answer (the slot ME3's mantle and climb
+  actions anchor on), else the cover list's nearest that vaults or climbs (`vr::traversal::PickSlot`); the game is asked in its
+  own order (`TryCoverAction`, read from the script: `CanPerformClimb` first, then the mantle's `CanPerformMantleSlow` through the
+  mantle action's own `CanDoCustomAction(31)`, so no mod-owned `MantleInfo` with engine arrays; `vr::traversal::ChooseCoverMove`),
+  `CanPerformClimb` with ME2's out-of-cover one-call writes (`m_bCanMantleOutsideOfCover`, the stick forward, the head's facing:
+  `game/OneCallWrites.hpp`), the commit `ClimbCover` (33) or `MantleCover` (31) with the pawn turned to the slot; the step
+  (`StepWalk` unchanged, ME3's stick written after `BioPlayerInput.PlayerInput`, the admission every 0.05 s) and the cue (ME2's,
+  `plugin/TraversalCue` unchanged); a double A next to a ladder leaves it to the grip (`vr::traversal::DecideDoubleTap`; with
+  `climb = use` the old `TryUseLadder`). The end of every ME3 move is logged now. The default's flip is one line,
+  `kDoubleTapByDefault` in `game/Le3Traversal.hpp` (research/81 section 9.5); the run is `tools/le2-halcyon-run/me3-crossings.ps1`
+  (the places from the player's own `--nav-graph` scan: 18 on the installed game, plus the 7 ladders by grip with `-Ladders`).
+  ME1's and ME2's compiled code unchanged but for the new core functions (research/81 section 9.8.3). Not run in a game.
 - **Lives in:** `core/vr/Traversal`, `game/Traversal` (settings, commands, dispatch), `game/Le2Traversal.cpp` (ME2's
   observer since 2026-11-16), `game/Le3Traversal.cpp`, `plugin/TraversalCue`.
 - **Left:** ~~ME2's block moves to `game/Le2Traversal.cpp`~~ done 2026-11-16 (GF2, ledger Forks 4 step 1); both observers
@@ -900,7 +913,8 @@ These unblock the most: almost every other entry gets smaller once they land.
   opt-in until seen.
 - **Ladders, ME1's mount and fall, the hands against rungs and ledges:** one system over this entry's core, T57 (research/81).
 - **Closes when:** `tools/le2-halcyon-run/vault.ps1` still vaults three times on ME2 after the move, and an ME3 fixture
-  shows a ladder, a vault and an evade each start, end and hand the camera back.
+  shows a ladder, a vault and an evade each start, end and hand the camera back. ME3's double A on by default (the owner, 2026-11-27) when
+  `me3-crossings.ps1` crosses the 18 places of its first hours (research/81 section 9.8.5).
 - **Waits for:** T05's ME3 fixtures. **Who:** GF (the observers); C4 (the arm IK, the floor lock, the two-handed hold).
 
 #### T34 Melee by gesture [G43; Forks 12]
@@ -1643,7 +1657,10 @@ These unblock the most: almost every other entry gets smaller once they land.
   replayed pull; ME2's vault onto `climb::Adapter` (research/81 section 3.5) with `vault.ps1` before and after; ME1's mount run (a
   save or a level open at a mount volume, e.g. Feros `BIOA_FRE34`, and the owner's installed build put back after the run); the
   vault's brace (D8) and traced world geometry (D7 (b)); the feet on the rungs (D9 (b)). **Who:** lane TRV3 (2026-11-26) built
-  research/81 steps 1-3, 5, 6 (ME1's observer), 8; TRAV1 the census and design; TRV2's core.
+  research/81 steps 1-3, 5, 6 (ME1's observer), 8; TRAV1 the census and design; TRV2's core. Lane BETA7 (2026-11-27, T33): ME3's
+  double A next to a ladder leaves it to the grip whenever `[Traversal] climb` isn't `use` (`vr::traversal::DecideDoubleTap`'s
+  `LadderByGrip`, logged), so the double A and the climb driver never start the same ladder; `me3-crossings.ps1 -Ladders` runs
+  `ladder.ps1` at the first hours' 7 required ladders.
 - **Answered 2026-11-21 ("All recommendations") and 2026-11-27** (from the landing, the ladder's head and its rails 1.0 m above
   the landing both take a grip: "Both").
 

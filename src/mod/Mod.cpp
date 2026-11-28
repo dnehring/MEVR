@@ -289,7 +289,13 @@ bool gMeleeRequests = false;  // read only by ME3's staged adapter (ME1 and ME2 
 bool gMeleeGestures = false;
 #endif
 bool gMeleeHeavyGestures = false;
+#if defined(MEVR_GAME_LE3)
+// ME3's double A at cover (research/81 section 9.5): off by default until a run has crossed the first hours' 18 vault and climb-up
+// places; the flip is game/Le3Traversal.hpp's kDoubleTapByDefault (`mevr traversal gestures on|off` for a session).
+bool gTraversalGestures = mevr::game::traversal::le3::kDoubleTapByDefault;
+#else
 bool gTraversalGestures = false;
+#endif
 bool gTraversalOn = false;  // native custom-action observers require the CallFunction hook
 bool gPowerVfxOn = false;   // the charge's StartPhase handler is registered (game/PowerVfx)
 bool gBonePoseTried = false;  // the arm writeback hook goes in the first time arm IK is turned on

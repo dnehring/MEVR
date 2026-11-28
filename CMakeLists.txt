@@ -629,6 +629,8 @@ set(MEVR_MOD_SOURCES
     src/game/Le2Traversal.cpp
     src/game/Le2Traversal.hpp
     src/game/Le3Traversal.cpp
+    src/game/Le3Traversal.hpp
+    src/game/OneCallWrites.hpp
     src/game/Traversal.hpp
     src/game/WorldTrace.cpp
     src/game/WorldTrace.hpp
