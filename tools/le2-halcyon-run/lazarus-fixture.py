@@ -8,7 +8,9 @@ records as loaded and visible, and the place: so a copy of an early save with th
 the room changed is the game's own resume at that tutorial. The runner cannot stream ME2's rooms otherwise (no `streamlevelin`;
 a pawn put in a room whose art level isn't visible falls through the world).
 
-    python -I tools/le2-halcyon-run/lazarus-fixture.py <a Lazarus save copy> <new .pcsav> --state 35|65|82|85|90 [--receipt out.json]
+    python -I tools/le2-halcyon-run/lazarus-fixture.py <a Lazarus save copy> <new .pcsav> --state 35|65|82|85|90|veetor [--receipt out.json]
+
+`veetor` is Freedom's Progress (BioP_ProFre) before Veetor's door, from a save at its courtyard (T15's pre-Veetor fixture).
 
 The input is read only and the output must not exist (tools/le2-save.py's rules: every edit declared with its value before,
 the CRC rewritten, byte-preserving otherwise). Put the output in the career folder under a slot of the run's own (Save_0091...;
@@ -61,8 +63,21 @@ ROOMS = {
          ["BioD_ProCer_220ctrltrans", "BioD_Procer_350BriefRoom", "BioA_ProCer_350", "BioH_Vixen_00"],
          {"player.medigel": 3, "plot.booleans.22": True, "plot.booleans.1665": True, "rotation.yaw": 16384,
           "streaming_state:stream_leading_00": True, "streaming_state:stream_wilson_00": True}),
+    # Freedom's Progress (BioP_ProFre; lane BETA9), from a save at the courtyard (the 400Turrets, 300Drones and 500Warhouse
+    # levels loaded and shown, the follower tutorial ahead: the test career's AutoSave): before Veetor's door SFXDoor_16
+    # (-9900 750 -13400, BioD_ProFre_501Veetor's), the heavy mech dead. The door's Veetor_Door sequence opens only with
+    # "Heavy Mech Dead?" (1981); used with A it makes the authored autosave (Autosave: 1933 "Armour_Tutorial_Success?" true,
+    # 2431 "AutoSave_Veetor" false), then profre_veetor_door_d_dlg (T15's interrupt). 1928 and 2325 are the follower
+    # tutorial's success and the heavy mech's door. Shepard at 500Warhouse's PathNode_145's platform, facing the door (south).
+    "veetor": ("501Veetor: before Veetor's door SFXDoor_16 (A: the authored autosave, then Veetor's conversation)",
+               (-9900.0, 1000.0, -13310.0),
+               ["BioD_ProFre_500Warhouse", "BioD_ProFre_501Veetor", "BioA_ProFre_190Arena", "BioD_ProFre_400Turrets"],
+               ["BioA_ProFre_500IlluMan"],
+               {"plot.booleans.1981": True, "plot.booleans.1933": True, "plot.booleans.1928": True,
+                "plot.booleans.2325": True, "rotation.yaw": 49152}),
 }
 STATE_PLOT = "plot.integers.477"  # ProCer_LevelState (BioSeqVar_StoryManagerInt m_nIndex=477)
+BASE = {"veetor": "biop_profre"}  # a named place's base level; a number is Lazarus's level state (biop_procer)
 
 
 def load_tool():
@@ -74,10 +89,13 @@ def load_tool():
 
 def recipe_for(le2, save, state):
     what, (x, y, z), visible, loaded, extra = ROOMS[state]
-    if save.data.get("base_level_name", "").lower() != "biop_procer":
-        raise le2.SaveError("not a Lazarus save (base level %s)" % save.data.get("base_level_name"))
+    base = BASE.get(state, "biop_procer")
+    if save.data.get("base_level_name", "").lower() != base:
+        raise le2.SaveError("not a %s save (base level %s)" % (base, save.data.get("base_level_name")))
     names = {level["name"].lower(): i for i, level in enumerate(save.data["levels"])}
-    edits = {STATE_PLOT: state, "location.x": x, "location.y": y, "location.z": z}
+    edits = {"location.x": x, "location.y": y, "location.z": z}
+    if isinstance(state, int):
+        edits[STATE_PLOT] = state
     for name in visible + loaded:
         if name.lower() not in names:
             raise le2.SaveError("the save records no streaming level %s" % name)
@@ -94,8 +112,10 @@ def recipe_for(le2, save, state):
             edits["streaming_states.%d.is_active" % states[name]] = value
         else:
             edits[key] = value
-    return dict(schema_version=1, id="lazarus-ls%d" % state, expected_input_sha256=le2.sha256(save.raw),
-                description="Lazarus at level state %d: %s (tools/le2-halcyon-run/lazarus-fixture.py)" % (state, what),
+    return dict(schema_version=1, id="lazarus-ls%s" % state if isinstance(state, int) else "profre-%s" % state,
+                expected_input_sha256=le2.sha256(save.raw),
+                description="%s %s: %s (tools/le2-halcyon-run/lazarus-fixture.py)" % (
+                    "Lazarus at level state" if isinstance(state, int) else "Freedom's Progress at", state, what),
                 expect={path: save.value(path) for path in edits}, set=edits)
 
 
@@ -103,7 +123,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("input")
     parser.add_argument("output")
-    parser.add_argument("--state", type=int, required=True, choices=sorted(ROOMS))
+    parser.add_argument("--state", required=True, type=lambda text: int(text) if text.isdigit() else text,
+                        choices=sorted(ROOMS, key=str), help="a Lazarus level state, or a named place (veetor)")
     parser.add_argument("--receipt")
     args = parser.parse_args(argv)
     le2 = load_tool()
@@ -116,7 +137,7 @@ def main(argv=None):
     except (le2.SaveError, OSError) as exc:
         print("lazarus-fixture: %s" % exc, file=sys.stderr)
         return 2
-    print("lazarus-fixture: state %s -> %d (%s), %d edits -> %s" % (save.value(STATE_PLOT), args.state, ROOMS[args.state][0],
+    print("lazarus-fixture: state %s -> %s (%s), %d edits -> %s" % (save.value(STATE_PLOT), args.state, ROOMS[args.state][0],
                                                                     len(changes), args.output))
     return 0
 
