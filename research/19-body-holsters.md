@@ -1347,8 +1347,9 @@ ME1's code paths are unchanged (its translation units preprocess to the same tok
 
 **ME3, measured** (session `%LOCALAPPDATA%\MEVR\sessions\20261128-120702-088-LE3-beta12-me3`, the combat fixture, `draw-follow-*`
 folders): the pistol drawn by the holsters' own draw with the gun put away (`SFXInventoryManager.SetCurrentWeapon(None)`) was in
-hand **0.03 s** after the draw in all 8 free draws (4 with the follow off, 4 on), and 0.03 s when drawn 0.53 s into an Adrenaline
-Rush cast (`mevr powerwheel selfcast`: `SFXPowerCustomAction_AdrenalineRush` running): ME3's switch isn't held up by that cast,
+hand **0.03 s** after the draw in all 12 free draws (half with the follow off, half on), and 0.03 s in all 4 drawn 0.5 s after
+an Adrenaline Rush cast (`mevr powerwheel selfcast`, 2 with the follow off, 2 on; the first `SFXPowerCustomAction_AdrenalineRush`
+running, the later ones within its cooldown): ME3's switch isn't held up by that cast,
 so no draw needed a second try there and the follow changed nothing measurable (it asks again only when not taken within 0.1 s).
 The `push` cases cast nothing (Adrenaline Rush is self-cast; the push wants a lock), so they were free draws too. Not reached by
 script: ME3's states that refuse a switch (a melee, a knockdown's custom action: one happened in the run, unprompted, between
