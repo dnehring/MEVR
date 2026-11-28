@@ -1253,6 +1253,19 @@ void TestNoPowerAndGuns() {
     }
 }
 
+// ME2's EBioPowerType (lane BETA6): PARTY (3: First Aid, the ammo powers) is cast on yourself, the rest at a target or a place;
+// the table's party powers agree.
+void TestLe2PowerType() {
+    CHECK(pw::Le2AimOfPowerType(pw::kLe2PowerTypeParty) == pw::Aim::None);
+    for (std::uint8_t type : {std::uint8_t{0}, std::uint8_t{1}, std::uint8_t{2}, std::uint8_t{4}, std::uint8_t{5}}) {
+        CHECK(pw::Le2AimOfPowerType(type) == pw::Aim::Place);
+    }
+    for (char const* label : {"IncendiaryAmmo", "CryoAmmo", "WarpAmmo"}) {  // PowerType 3 in the game's roster (Lazarus, 2026-11-27)
+        auto const* p = pw::FindLe2Power(label);
+        CHECK(p != nullptr && p->aim == pw::Le2AimOfPowerType(pw::kLe2PowerTypeParty));
+    }
+}
+
 void TestXOwnership() {
     namespace fc = mevr::vr::foot_controls;
     // All LE1 EGameModes, plus unknown: only the on-foot VR hand wheel owns X. The open/closed state
@@ -1445,6 +1458,7 @@ int RunPowerWheelTests() {
     TestSelfNotReady();
     TestNoPowerAndGuns();
     TestSelfHolding();
+    TestLe2PowerType();
     auto const* ammo = pw::FindLe2Power("DisruptorAmmo");
     CHECK(ammo != nullptr && ammo->aim == pw::Aim::None && pw::SelfGestureFor(ammo->label) == pw::SelfGesture::Gun);
     CHECK(pw::RequiredWeapon("DisruptorAmmo") == -1);

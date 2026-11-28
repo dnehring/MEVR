@@ -489,7 +489,8 @@ bool CallBool(ue3::Object* object, ue3::FunctionRef& ref) {
 // A power ME2's table doesn't name (Singularity, Shockwave, Charge, Combat Drone, Unity, the bonus powers...): it keeps its
 // tile, as on ME3 (the ME2 audit's PWR-02, lane AU2 2026-11-18: an Adept, Vanguard or Engineer lost class powers from the
 // wheel). Its words from its base name, a generic icon, aimed at a place (the push casts it where the ray lands, or at the
-// locked enemy the game's own targeting takes).
+// locked enemy the game's own targeting takes), unless the game's own kind says it's a party power (lane BETA6: First Aid was
+// a place power, so a push with nothing under the ray was refused and one with an enemy sought aimed the medi-gel at it).
 struct Le2Label {
     std::string label;
     std::string name;
@@ -497,7 +498,7 @@ struct Le2Label {
 };
 std::map<std::string, Le2Label> gLe2Labels;
 
-pw::PowerInfo const* Le2UnknownPower(std::string const& label) {
+pw::PowerInfo const* Le2UnknownPower(std::string const& label, std::optional<std::uint8_t> powerType) {
     auto [entry, added] = gLe2Labels.try_emplace(label);
     Le2Label& text = entry->second;
     if (added) {
@@ -510,9 +511,11 @@ pw::PowerInfo const* Le2UnknownPower(std::string const& label) {
             if (i > 0 && upper && words[i - 1] >= 'a' && words[i - 1] <= 'z') text.name += ' ';
             text.name += words[i];
         }
-        text.info = {text.label.c_str(), text.name.c_str(), std::uint8_t{2}, 0, pw::Aim::Place};
-        log::Info("power wheel: ME2's {} isn't in the power table: on the wheel as '{}', aimed at a place, a generic icon", label,
-            text.name);
+        pw::Aim const aim = powerType ? pw::Le2AimOfPowerType(*powerType) : pw::Aim::Place;
+        text.info = {text.label.c_str(), text.name.c_str(), std::uint8_t{2}, 0, aim};
+        log::Info("power wheel: ME2's {} isn't in the power table: on the wheel as '{}', {} (the game's PowerType {}), a generic icon",
+            label, text.name, aim == pw::Aim::None ? "cast on yourself" : "aimed at a place",
+            powerType ? std::to_string(*powerType) : std::string("unread"));
     }
     return &text.info;
 }
@@ -525,7 +528,7 @@ std::optional<Power> Le2Power(ue3::Object* object, bool includeUnlearned) {
     auto const base = gLe2BaseName.Read<ue3::Name>(object).value_or(ue3::Name{});
     auto const* info = pw::FindLe2Power(r.ToString(base).c_str());
     if (info == nullptr) info = pw::FindLe2Power(r.ToString(name).c_str());
-    if (info == nullptr) info = Le2UnknownPower(r.ToString(base.Key() != 0 ? base : name));
+    if (info == nullptr) info = Le2UnknownPower(r.ToString(base.Key() != 0 ? base : name), sequel_powers::powerType.Read<std::uint8_t>(object));
     bool const learned = sequel_powers::Learned(object);
     if (!learned && !includeUnlearned) return std::nullopt;
     Power p;
@@ -3502,6 +3505,11 @@ std::string Console(std::string_view args) {
             }
             out += std::format("\n  {} ({}): {} ({}), {:.0f}% of its cooldown to go", p.info->name,
                 p.label, p.enabled ? "enabled" : "disabled", EnabledChecks(p), p.cooldown * 100.0f);
+#if defined(MEVR_GAME_LE2)
+            // How the push casts it, and the game's own kind behind that (lane BETA6: PowerType 3, PARTY, is cast on yourself).
+            out += p.info->aim == pw::Aim::None ? ", cast on yourself" : p.info->aim == pw::Aim::Target ? ", at a target" : ", at a target or a place";
+            if (auto const type = sequel_powers::powerType.Read<std::uint8_t>(p.object)) out += std::format(" (PowerType {})", *type);
+#endif
         }
         return out;
     }

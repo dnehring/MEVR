@@ -32,6 +32,7 @@ inline ue3::FieldRef name{"SFXGame.SFXPower", "PowerName", ue3::kEveryGame};
 inline ue3::FieldRef baseName{"SFXGame.SFXPower", "BaseName", ue3::kEveryGame};
 inline ue3::FieldRef rank{"SFXGame.SFXPower", "Rank", ue3::kEveryGame};
 inline ue3::FieldRef visible{"SFXGame.SFXPower", "DisplayInHUD", ue3::kEveryGame};
+inline ue3::FieldRef powerType{"SFXGame.SFXPower", "PowerType", ue3::kEveryGame};  // BioPower.EBioPowerType (3: PARTY)
 inline ue3::FunctionRef isEnabled{"SFXGame.SFXPower.IsEnabled", ue3::kEveryGame};
 inline ue3::FunctionRef cooldownRemaining{"SFXGame.SFXPower.GetCooldownRemaining", ue3::kEveryGame};
 inline ue3::FunctionRef cooldownTotal{"SFXGame.SFXPower.GetTotalCooldownTime", ue3::kEveryGame};

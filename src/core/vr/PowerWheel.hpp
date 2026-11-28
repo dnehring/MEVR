@@ -103,6 +103,13 @@ struct PowerInfo {
     std::int32_t icon;
     Aim aim;
 };
+// The kind of an ME2 power its table doesn't name, from the game's own EBioPowerType (SFXPower.PowerType; lane BETA6,
+// research/le2-tutorial-gates.md "Lane BETA6"): BIO_POWER_TYPE_PARTY (3) is cast on the caster and the squad (First Aid, the
+// ammo powers: the push casts it with no target and no place, as the game's AI does, SFXAI_Henchman.InstantUsePower; as a place
+// power a push with nothing under the ray refused it, and one with an enemy sought would have aimed the medi-gel at the enemy),
+// everything else at a target or a place (the table's default for an unknown power since lane AU2).
+inline constexpr std::uint8_t kLe2PowerTypeParty = 3;
+constexpr Aim Le2AimOfPowerType(std::uint8_t powerType) { return powerType == kLe2PowerTypeParty ? Aim::None : Aim::Place; }
 // Null: not one of the player's mappable powers (melee, healing, NPC powers...).
 PowerInfo const* FindPower(char const* label);
 // LE2's base power name. The game-side adapter keeps the actual evolved power's identity for dispatch.

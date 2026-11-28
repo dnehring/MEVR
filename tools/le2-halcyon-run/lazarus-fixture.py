@@ -8,7 +8,7 @@ records as loaded and visible, and the place: so a copy of an early save with th
 the room changed is the game's own resume at that tutorial. The runner cannot stream ME2's rooms otherwise (no `streamlevelin`;
 a pawn put in a room whose art level isn't visible falls through the world).
 
-    python -I tools/le2-halcyon-run/lazarus-fixture.py <a Lazarus save copy> <new .pcsav> --state 35|65|85 [--receipt out.json]
+    python -I tools/le2-halcyon-run/lazarus-fixture.py <a Lazarus save copy> <new .pcsav> --state 35|65|82|85 [--receipt out.json]
 
 The input is read only and the output must not exist (tools/le2-save.py's rules: every edit declared with its value before,
 the CRC rewritten, byte-preserving otherwise). Put the output in the career folder under a slot of the run's own (Save_0091...;
@@ -35,6 +35,14 @@ ROOMS = {
          ["BioD_ProCer_200Catwalk", "BioD_ProCer_220ctrltrans", "BioH_Leading_00", "BioA_ProCer_170", "BioA_ProCer_200",
           "BioA_ProCer_210", "BioA_ProCer_220", "BioA_ProCer_230", "BioA_ProCer_240"],
          ["Biod_Procer_170logtrans", "BioH_Vixen_00"], {}),
+    # The game's own way into LS85 (lane BETA6): LS82's medi-gel pickup (StaticMeshActor_1157 at 6656 -22493 1328, used with A)
+    # gives the medi-gel and makes Wilson join the squad (plot transitions 573 "Wilson joined", 1580 "Wilson in squad"), then
+    # sets state 85. The point is the room's PathNode_6, 13.7 m from the pickup; walk there.
+    82: ("250ControlRoom: LS82 (pick up the medi-gel: Wilson joins the squad), then LS85 (First Aid)",
+         (6600.0, -23862.0, 1360.0),
+         ["BioD_ProCer_250ControlRoom", "BioD_ProCer_220ctrltrans", "bioh_wilson", "BioH_Leading_00", "BioA_ProCer_200",
+          "BioA_ProCer_240", "BioA_ProCer_250", "BioA_ProCer_260", "BioA_ProCer_270", "BioA_ProCer_280"],
+         ["BioD_ProCer_300ShuttleBay", "BioH_Vixen_00"], {}),
     85: ("250ControlRoom: LS85 (First Aid with Wilson hurt; medi-gel given)",
          (4700.0, -24288.0, 960.0),
          ["BioD_ProCer_250ControlRoom", "BioD_ProCer_220ctrltrans", "bioh_wilson", "BioH_Leading_00", "BioA_ProCer_200",
