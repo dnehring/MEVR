@@ -700,8 +700,9 @@ figure behind the UI, the level held around them, B back; ME1 unchanged.
 
 ## 12. The figure on the sequels: the game's own render (lane BETA14, 2026-11-28; T39, ledger G23)
 
-Section 11's route, built and seen on ME3. No LE1 seam is ported, no capture is made and nothing is written into the engine for
-it (fewer writes than before: the figure screen's UI-world flag is simply no longer cleared). The screen keeps asking for its UI
+Section 11's route, built and seen on ME3 and ME2. No LE1 seam is ported and no capture is made; the figure screen's UI-world
+flag is simply no longer cleared, and the only engine write of its own is ME2's `bFullScreen` given back to a page cleared while
+it was hidden (`FieldRef::WriteBool`, which journals it). The screen keeps asking for its UI
 world, so the game renders that world as its frame, from its own camera, exactly as the flat game does; the renderer shows that
 frame as the picture behind the screen's UI on our panel instead of on its flat panel, and keeps the eyes on the last clean pair.
 
