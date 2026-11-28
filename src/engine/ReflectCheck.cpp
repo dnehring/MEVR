@@ -2580,6 +2580,9 @@ void CheckFunctions() {
         "SFXGame.SFXEngine.GetCurrentSaveDescriptor",     // mevr savedesc
         "SFXGame.BioPlayerController.CanSave",            // mevr save (lane BETA9: a fixture the game writes)
         "SFXGame.BioPlayerController.SaveGame",
+        "SFXGame.BioWorldInfo.GetGlobalVariables",        // mevr plot (lane BETA9: a level's state)
+        "SFXGame.BioGlobalVariableTable.GetInt",
+        "SFXGame.BioGlobalVariableTable.GetBool",
         "Engine.SkeletalMeshComponent.GetBoneNames",      // engine/skeleton (M3)
         "Engine.SkeletalMeshComponent.GetBoneLocation",
         "Engine.SkeletalMeshComponent.MatchRefBone",

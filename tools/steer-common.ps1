@@ -269,3 +269,24 @@ function Steer-Pawns {
     })
     return @{ eyes = $eyes; pawns = $pawns; text = $text }
 }
+
+# Shoot the nearest hostile as a VR player does (lane BETA9, from the smoke run's own volley): the view turned to it, the right
+# controller aimed up or down at it, the trigger in three short pulls; $Volleys times, the nearest found again each time. The
+# held parts (Steer-Init -Hold 'grip': a drawn gun) stay. False when no hostile is listed.
+function Steer-Shoot([int]$Volleys = 1, [string]$Label = 'shoot', [double]$MaxMeters = 60.0) {
+    for ($v = 0; $v -lt $Volleys; $v++) {
+        $seen = Steer-Pawns
+        $targets = @($seen.pawns | Where-Object { $_.hostile -and $_.meters -le $MaxMeters } | Sort-Object meters)
+        if (-not $seen.eyes -or $targets.Count -eq 0) { Steer-Note "${Label}: no hostile to shoot at"; return $false }
+        $t = $targets[0]
+        $flat = [Math]::Sqrt(($t.x - $seen.eyes.x) * ($t.x - $seen.eyes.x) + ($t.y - $seen.eyes.y) * ($t.y - $seen.eyes.y))
+        $pitch = [Math]::Atan2($t.z - $seen.eyes.z, [Math]::Max(1.0, $flat)) * 180.0 / [Math]::PI
+        $yaw = [Math]::Atan2($t.y - $seen.eyes.y, $t.x - $seen.eyes.x) * 180.0 / [Math]::PI
+        Steer-Face -Yaw $yaw -NoCheck
+        Steer-Note ("{0}: volley {1} at {2} ({3:0.0} m, {4}, pitch {5:0})" -f $Label, ($v + 1), $t.name, $t.meters, $t.verdict, $pitch)
+        $aim = 'aim@0@{0:0}' -f $pitch
+        Steer-Play ("stand+${aim}:0.3,stand+${aim}+rt:0.25,stand+${aim}:0.25,stand+${aim}+rt:0.25,stand+${aim}:0.25,stand+${aim}+rt:0.25,stand+${aim}:0.3")
+        Start-Sleep -Milliseconds 1900
+    }
+    return $true
+}

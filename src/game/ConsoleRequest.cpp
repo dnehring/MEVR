@@ -2232,6 +2232,44 @@ std::string WriteSave(ue3::Object* pc, ue3::Object* engine, std::istringstream& 
     }
     return std::format("mevr save: queued the game's manual save {} of career '{}' ({})", index, career, ini::Utf8(*file));
 }
+
+// "mevr plot int|bool <index>" (lane BETA9): one plot value as the game reads it (BioWorldInfo.GetGlobalVariables, then the
+// table's GetInt or GetBool): a script's check of a level's state (Lazarus's ProCer_LevelState is int 477, the in-squad bools
+// 21, 22, 1665). Reads only.
+ue3::FunctionRef gGlobalVariables{"SFXGame.BioWorldInfo.GetGlobalVariables", ue3::kEveryGame};
+ue3::FunctionRef gPlotInt{"SFXGame.BioGlobalVariableTable.GetInt", ue3::kEveryGame};
+ue3::FunctionRef gPlotBool{"SFXGame.BioGlobalVariableTable.GetBool", ue3::kEveryGame};
+ue3::FieldRef gActorWorldInfo{"Engine.Actor", "WorldInfo", ue3::kEveryGame};
+
+std::string ReadPlot(ue3::Object* pc, std::istringstream& words) {
+    std::string kind;
+    int index = -1;
+    if (!(words >> kind >> index) || index < 0 || (kind != "int" && kind != "bool")) {
+        return "mevr plot int|bool <index>";
+    }
+    ue3::Function* const table = gGlobalVariables.Get();
+    ue3::Function* const get = kind == "int" ? gPlotInt.Get() : gPlotBool.Get();
+    ue3::Object* const world = pc != nullptr ? gActorWorldInfo.Read<ue3::Object*>(pc).value_or(nullptr) : nullptr;
+    if (table == nullptr || get == nullptr || world == nullptr) {
+        return "mevr plot: BioWorldInfo.GetGlobalVariables or the table's GetInt/GetBool isn't there (see the 'reflect:' lines)";
+    }
+    ue3::Params tableParms(ue3::runtime::Get(), table);
+    ue3::Object* const variables =
+        ue3::runtime::Call(world, table, tableParms) ? tableParms.Return<ue3::Object*>().value_or(nullptr) : nullptr;
+    if (variables == nullptr) {
+        return "mevr plot: no plot table";
+    }
+    ue3::Params parms(ue3::runtime::Get(), get);
+    if (!parms.Set("nIndex", static_cast<std::int32_t>(index)) || !ue3::runtime::Call(variables, get, parms)) {
+        return "mevr plot: the table's call failed";
+    }
+    if (kind == "int") {
+        std::optional<std::int32_t> const value = parms.Return<std::int32_t>();
+        return value ? std::format("mevr plot: int {} = {}", index, *value) : std::string("mevr plot: no int returned");
+    }
+    std::optional<bool> const value = parms.ReturnBool();
+    return value ? std::format("mevr plot: bool {} = {}", index, *value ? "true" : "false") : std::string("mevr plot: no bool returned");
+}
 #endif
 
 // "mevr state": where the player is, for scripts waiting on a load (tools/le2-halcyon-run/load.ps1).
@@ -2745,6 +2783,9 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
     if (verb == "save") {
         return WriteSave(pc, ue3::runtime::GameEngine(), words);  // a fixture the game writes (Save_0990..0999)
     }
+    if (verb == "plot") {
+        return ReadPlot(pc, words);  // one plot int or bool (a level's state)
+    }
     if (verb == "give") return Give(pc, words);  // a test fixture's weapon (Engine.Pawn.CreateInventory)
     if (verb == "state") {
         return State(pc);
@@ -2941,7 +2982,7 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
         std::getline(words, rest);
         return qa_combo::Command(rest);  // the QA combinations' runtime adapter (research/88, tools/qa-combos)
     }
-    return std::string("unknown on ME2:mevr load <career> <save name> <index> <type> | mevr savedesc | mevr save <990..999> | mevr state | mevr galaxy state|projector|capture ... | "
+    return std::string("unknown on ME2:mevr load <career> <save name> <index> <type> | mevr savedesc | mevr save <990..999> | mevr plot int|bool <n> | mevr state | mevr galaxy state|projector|capture ... | "
                        "mevr camera trace <seconds> [label] | mevr armik step ... | mevr omni <screen> | mevr guimouse | mevr guikey ... | mevr cover ... | "
                        "mevr traversal ... | mevr squad | mevr context | mevr order ... | mevr say ... | mevr voice ... | mevr thespian ... | "
                        "mevr instances <Package.Class> [text] | mevr activate <n> [input] | mevr setloc <n> X Y Z | mevr reload [status | try] | "
