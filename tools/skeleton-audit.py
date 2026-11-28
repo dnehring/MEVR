@@ -101,12 +101,39 @@ def angle_deg(a, b):
     return math.degrees(math.acos(c))
 
 
-def still(path, arms=False, until=None):
+def freezes(rows, min_s=3.0):
+    """The game's pauses in a trace (`mevr powerwheel freeze`: the audit's frozen moments): runs of rows whose head, camera and
+    wrists don't move at all, at least `min_s` of real time. A list of (start, end) times."""
+    keys = [tuple(number(r, b + a) for b in ('Head', 'Camera', 'RightWrist', 'LeftWrist') for a in 'XYZ') for r in rows]
+    out, begin = [], None
+    for i in range(1, len(rows)):
+        same = all(x is not None and y is not None and abs(x - y) < 1e-3 for x, y in zip(keys[i], keys[i - 1]))
+        if same and begin is None:
+            begin = i - 1
+        if (not same or i == len(rows) - 1) and begin is not None:
+            end = i - 1 if not same else i
+            if float(rows[end]['t']) - float(rows[begin]['t']) >= min_s:
+                out.append((float(rows[begin]['t']), float(rows[end]['t'])))
+            begin = None
+    return out
+
+
+def still(path, arms=False, until=None, cast=False):
     """The still-player measure: True if every judged bone stays within its threshold against the drawn head."""
     rows = [r for r in csv.DictReader(open(path, newline='')) if r.get('onFoot') == '1']
     if until is not None and rows:
         start = float(rows[0]['t'])
         rows = [r for r in rows if float(r['t']) - start <= until]
+    if cast and rows:
+        # The cast: from 1 s before the first frozen moment to 2 s after the last (the audit freezes 0.2 .. 1.1 s after it).
+        frozen = freezes(rows)
+        if not frozen:
+            print(f'{os.path.basename(path)}: no frozen moments: no cast window')
+            return True
+        lo, hi = frozen[0][0] - 1.0, frozen[-1][1] + 2.0
+        start = float(rows[0]['t'])
+        rows = [r for r in rows if lo <= float(r['t']) <= hi]
+        print(f'   (the cast window: {len(frozen)} frozen moments, {lo - start:.1f} .. {hi - start:.1f} s into the trace)')
     if len(rows) < 10:
         print(f'{os.path.basename(path)}: {len(rows)} rows on foot: skipped')
         return True
@@ -253,6 +280,8 @@ def main():
     parser.add_argument('--arms', action='store_true', help='with --still: the shoulders, elbows and wrists judged too, and the '
                         "arms' segments' turn (both controllers still; research/76 section 14)")
     parser.add_argument('--until', type=float, default=None, help='with --still: only the first this many seconds of each trace')
+    parser.add_argument('--cast', action='store_true', help='with --still: only the cast (tools/power-vfx-audit.ps1 traces: from 1 s '
+                        'before its first frozen moment to 2 s after its last)')
     args = parser.parse_args()
     paths = args.paths or sorted(glob.glob(os.path.expandvars(r'%LOCALAPPDATA%\MEVR\camera-trace-*-*-*_*-*-*-*.csv')))[-args.last:]
     if args.feet:
@@ -260,7 +289,7 @@ def main():
             feet(path)
         return
     if args.still:
-        results = [still(path, args.arms, args.until) for path in paths]
+        results = [still(path, args.arms, args.until, args.cast) for path in paths]
         raise SystemExit(0 if all(results) else 1)
     for path in paths:
         summarise(path, args.flag)
