@@ -1001,3 +1001,85 @@ calls a bridge; whether the place's enemies (Mars' and Menae's) are awake (god m
   crosses with the right grip held throughout.
 - The controller guide's A line names the double A on the sequels ("Double-tap A at a low wall or ledge: vault or climb up"):
   **answered 2026-11-27, yes, with the flip** (the flip's landing above).
+
+### 9.9 The run (lane BETA8, 2026-11-27, the fake headset)
+
+What was run, in 9.8.5's order, and what it found. Every stretch: `prep.ps1 -Holder BETA8 -Game LE3 -RendererPreview -BuildDir
+<worktree>\build-trilogy`, `launch.ps1`, `load.ps1 -Save <career>\Save_0031.pcsav` (the Normandy), the runs, `finish.ps1` (each
+restore: `verification: 0 differences`). The places and their order are 9.8.4's (`-PlanOnly`: **18 places, climb up 12, vault 6, 7
+required ladders**, as the census).
+
+#### 9.9.1 Reaching the missions
+
+- **`open BioP_ProEar` reaches gameplay only after the prologue's opening: about 8 minutes** (from Save 31: the intro movie, game
+  mode 10; the cinematic, 8; the elevator talk, `BioD_ProEar_125Elevator` `Seq_ElevatorTalk_and_TrialTeleport`, 7; the committee,
+  7 and 8, **two reply wheels**; then the attack and gameplay, mode 0, the pawn `SFXPawn_PlayerSoldier_1`). The wheels wait for a
+  reply: `mevr convo pick 0` (`game/SequelConversationWorld`: the reply at a position, on the wheel's own
+  `SelectConversationEntry`) answers them. `me3-crossings.ps1` now does it in its wait (`-WaitS` 600 by default) and logs each game
+  mode; once in a mission, `-NoOpen` runs further places without the opening again.
+- **`open BioP_ProMar` reaches gameplay in about 2 minutes** (movie 10, cinematic 8, movie 10, cinematic 8, then 0; no wheel).
+- From the opening's gameplay `mevr setloc` and the triggers stream every Earth place and four of Mars' five. Mars' gondolas
+  (`BioD_ProMar_530Gondolas`) never streamed by a trigger (the cable car's script streams them): **`mevr stream show <package> on`
+  on the sequels** (new, ME1's test aid: the streaming level's `bShouldBeLoaded`/`bShouldBeVisible` written), which the script now
+  tries after the triggers.
+- The script's `near` line (`mevr traversal near`, 2 s after the stream drop) says "scene/menu/focus/hand ownership denies
+  traversal" on every try, while the tick's finder (the `next to` line) runs: the console's link isn't the tick's. Read the `next
+  to` line, not `near`, for the verdicts.
+
+#### 9.9.2 The two faults found, and the fixes (`game/Le3Traversal.cpp`, ME3 builds only)
+
+1. **The step didn't walk Shepard on ME3's missions: 0.00 m in 32 writes.** On the missions Shepard is a combat pawn
+   (`BioPawn.bCombatPawn`), and `BioPlayerController.PlayerWalking.PlayerMove` takes `PlayerMoveCombat` (a call trace:
+   `ComputeMovementStickAngle` then `PlayerMoveCombat` every tick), whose acceleration is `PlayerInput.aForward * X +
+   PlayerInput.aStrafe * Y` **of the pawn's axes**, normalised (the game's script, read with `conversation-scan --script`); the
+   step wrote only what the explore walk reads (`RawJoyUp`/`Right`, `MoveStick`, `MoveStickMag`, `RemappedJoyUp`/`Right`). It
+   now writes `aForward`/`aStrafe` too, the push toward the slot in the pawn's frame (`StepStick::pawnStick`); the speed stays
+   `MoveMag`'s. ME2's walk reads no `aForward` (its only readers are the flying and photo modes): ME2's step is right as it is.
+2. **With `CanPerformClimb` yes, `ClimbCover` began no action** ("was called, but no custom action began (requested)"). The
+   climb's own admission out of cover, `SFXCustomAction_PlayerMantleUp.InternalCanDoCustomAction`, takes `FindCover`'s slot only
+   while the pawn has **no valid anchor**; the mantle action's ask (`CanDoCustomAction(31)` -> `CanPerformMantleSlow`) calls
+   `SetAnchor` on that slot's marker when the pawn hasn't one, so after our asks (every 0.1 s near cover) the climb never found
+   its slot. Now the mantle ask puts the pawn's `Anchor` back as it was (`Engine.Pawn.SetAnchor`, journalled), and the climb's
+   commit clears a valid anchor for its call (put back if no action began; logged `the pawn's anchor <node> cleared for the
+   climb's admission`). This also answers 9.8.6's [verify] on the ask's side effect: there is none left.
+
+New `ReflectCheck` rows: `Engine.PlayerInput` `aForward`, `aStrafe`, `Engine.Pawn.Anchor`, `Engine.Pawn.SetAnchor` (1343 of 1343
+agree). The startup line says `the pawn's anchor kept by the asks and cleared for the climb`.
+
+What the admission needs, measured (the `next to` lines): at the prologue's ledge (`CoverLink_0` slot 0) `CanPerformClimb` says no
+at 0.60 m and yes at 0.15-0.33 m from the slot, only with ME2's one-call writes (alone: no, at every distance); the mantle
+action admits Earth's vault from 0.60 m and from 1.20 m (`CanPerformMantle`, the cover-only test, says no out of cover: as
+expected). So the climb needs the step from 0.6 m, the vault none.
+
+#### 9.9.3 The places
+
+`me3-crossings.ps1` (the fixes hot-reloaded), each place's first spec from 0.6 m unless said. Stretch folders under
+`%LOCALAPPDATA%\MEVR\sessions\20261127-213134-289-LE3-beta8\` (`me3-crossings-<time>\`: `results.md`, `lines-<n>.txt`,
+`status-<n>.jsonl`).
+
+| # | Mission | Package | Move | Result | Seen |
+|---|---|---|---|---|---|
+| 0 | Earth | `BioD_ProEar_200` (the climb-up tutorial's ledge) | climb up | **crossed** (also from 1.2 m, and with a pistol held) | step 0.21 m in 0.12 s (0.64 m in 0.25 s from 1.2 m), `ClimbCover` 33, 1.09 s, up 1.13 m |
+| 1 | Earth | `BioD_ProEar_200` | climb up | **crossed** (also with a pistol held) | step 0.21 m, 33, up 1.13 m |
+| 2 | Earth | `BioD_ProEar_200` (the vault) | vault | **crossed** (also from 1.2 m, and with a pistol held) | `MantleCover` 31 at once, 1.34 s, 3.9 m across |
+| 3 | Earth | `BioD_ProEar_400` (the last stand) | climb up | **crossed** (also with a pistol held) | step 0.21 m, 33, up 1.13 m |
+| 4 | Mars | `BioD_ProMar_210Parking` | vault | **crossed** one way | from `CoverLink_122` slot 1: 31 at once; from the other side (`CoverLink_3` slot 1) `FindCover` finds nothing even with the pawn on the slot (0.02 m after a 0.59 m step): not admitted **[verify which side the mission comes from]** |
+| 5 | Mars | `BioD_ProMar_310Cafeteria` (the counter) | vault | **crossed** | 31 (the counter's glass not broken first: the run teleports past `Shoot_Glass_Hint`) |
+| 6 | Mars | `BioD_ProMar_530Gondolas` | vault | not reached in the first stretch (never streamed in) | see 9.9.1 |
+| 7 | Mars | `BioD_ProMar_710Chase` | vault | **crossed** | 31 |
+| 8 | Mars | `BioD_ProMar_710Chase` | vault | **crossed** | 31 |
+
+The cue in a snapshot (`2026-11-27_22-07-29-154-left.png`, Shepard 0.6 m before the prologue's ledge, the head pitched -15):
+"Climb up" on the ledge's top edge, 0.47 m from the head (`the cue 'Climb up' shows over CoverLink_0 slot 0`).
+
+**The gun held** (`-GunHeld`): with the replayed hands at the chest the right hand sat in the pistol's holster slot, where a held
+grip is the holster's (`TraversalHandFree`: `RightHandInSlot()`), so three of Earth's four places refused the double A (no
+`double tap` line). In play the gun hand is out in front: the script now draws the pistol (`mevr weapon pistol`, the holsters'
+own draw) and replays the hands in view with the right grip held throughout: Earth 4 of 4.
+
+**Ladders** (`-Ladders`, `ladder.ps1 -Grip hand -Modes dip`): Earth's 4.0 m (`SFXNav_LadderNode_7`, down) 4.02 m in 0.56 s,
+0.45 s black; Mars' 8.5 m (`BioD_ProMar_240ExteriorWalk` `SFXNav_LadderNode_0`, down) 8.52 m in 0.62 s, 0.53 s black (9.5's
+estimate was 1-1.5 s); Mars' 6.1 m (`_710Chase` `_0`, up) 6.57 m in 0.89 s, 0.78 s black. Earth's 6.2 m (`SFXNav_LadderNode_4`, up,
+the shooting tutorial's) was refused by the game ("didn't start the climb": `TryUseLadder` false at the foot) **[verify: gated by
+the tutorial's state, which a teleport skips]**; two of Mars' never streamed in. The script's ladder lookup had found none until a
+regex fix (`Find-Me3LadderIndex`).

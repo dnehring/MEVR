@@ -23,8 +23,11 @@
 # log lines), status-<n>.jsonl, console.txt, steer.txt, the snapshots' tags (-Snapshots).
 #
 #   tools\le2-halcyon-run\me3-crossings.ps1 -Holder <you> [-Levels ProEar,ProMar,KroGar] [-Only <place index>] [-BackM 0.6]
-#       [-Tries 2] [-Scanner <conversation-scan.exe>] [-Snapshots] [-Ladders] [-GunHeld] [-NoOpen] [-WaitS 600]
+#       [-Tries 2] [-Scanner <conversation-scan.exe>] [-Snapshots] [-Ladders] [-GunHeld] [-NoOpen] [-WaitS 600] [-AsShipped]
 #       [-PlanOnly [-Out <folder>]]
+#
+# -AsShipped sends no `mevr traversal requests/gestures on|off`: the double A as the build has it (the default's flip, checked
+# after a fresh start or a hot reload, which puts the default back).
 #
 # -PlanOnly writes places.json and stops (no game needed). What it can't know before it runs: whether a mission's opening reaches
 # gameplay by itself (the prologue opens on cinematics: -WaitS), how long a load and its streaming take, whether the player's place
@@ -41,6 +44,7 @@ param(
     [switch]$Ladders,
     [switch]$GunHeld,
     [switch]$NoOpen,
+    [switch]$AsShipped,   # the double A as the build has it: no `mevr traversal requests/gestures on|off` (the flip's check)
     [int]$WaitS = 600,   # the prologue's opening (intro, the elevator, the committee) took 8 minutes to gameplay (2026-11-27)
     [switch]$PlanOnly,
     [string]$Out = ''
@@ -169,8 +173,13 @@ function StreamIn($place, [double]$x, [double]$y, [double]$z) {
     return $false
 }
 
-Line (Ask 'mevr traversal requests on')
-Line (Ask 'mevr traversal gestures on')
+if ($AsShipped) {
+    Line ('as shipped (nothing turned on by console): {0}' -f ((Select-String -LiteralPath $log -Pattern 'traversal LE3: the double A at cover' |
+        Select-Object -Last 1).Line))
+} else {
+    Line (Ask 'mevr traversal requests on')
+    Line (Ask 'mevr traversal gestures on')
+}
 $results = New-Object Collections.ArrayList
 $try = 0
 try {
@@ -281,8 +290,10 @@ try {
         }
     }
 } finally {
-    Line (Ask 'mevr traversal gestures off')
-    Line (Ask 'mevr traversal requests off')
+    if (-not $AsShipped) {
+        Line (Ask 'mevr traversal gestures off')
+        Line (Ask 'mevr traversal requests off')
+    }
     $results | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'results.json') -Encoding utf8
     $md = @('# ME3 crossings', '', ('{0} of {1} places crossed' -f @($results | Where-Object { $_.crossed }).Count, $results.Count), '',
         '| Place | Level | Move | Package | Crossed | Why |', '|---|---|---|---|---|---|')

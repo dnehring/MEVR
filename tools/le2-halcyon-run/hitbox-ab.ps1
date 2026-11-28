@@ -30,6 +30,8 @@ param(
     [double]$WindowS = 5,
     [double]$StandEye = 0,
     [string[]]$Words = @('takedamage', 'instantfire', 'fireammunition', 'processinstanthit'),
+    # The functions a shot enters once (the sequels' script fire path; ME1's guns fire natively: pass what its trace shows).
+    [string[]]$FireFunctions = @('InstantFire', 'FireAmmunition'),
     [switch]$NoCoverOff,
     [switch]$NoSnapshots
 )
@@ -38,6 +40,7 @@ $W = (Resolve-Path "$PSScriptRoot\..\..").Path
 . (Join-Path $W 'tools\common.ps1')
 . (Join-Path $PSScriptRoot 'hitbox-ab-common.ps1')
 if ($Words.Count -eq 1 -and $Words[0] -match ',') { $Words = @($Words[0] -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
+if ($FireFunctions.Count -eq 1 -and $FireFunctions[0] -match ',') { $FireFunctions = @($FireFunctions[0] -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 
 if (-not $Game) {
     $running = @(Get-Process MassEffect1, MassEffect2, MassEffect3 -ErrorAction SilentlyContinue)
@@ -84,9 +87,11 @@ function LogLines {
     try { return @($reader.ReadToEnd() -split "`r?`n") } finally { $reader.Close() }
 }
 function PlayerName {
-    $s = Ask 'mevr state'
-    if ($s -match 'pawn (\S+)') { return ($Matches[1] -split '\.')[-1] }
-    $s = Ask 'mevr findplayer pawn'
+    if ($Game -ne 'LE1') {
+        $s = Ask 'mevr state'
+        if ($s -match 'world World \S+; pawn (\S+)') { return ($Matches[1] -split '\.')[-1] }
+    }
+    $s = Ask 'mevr findplayer pawn'   # ME1 (`[0] <Class> <path>`)
     if ($s -match '\[0\] \S+ (\S+)') { return ($Matches[1] -split '\.')[-1] }
     throw "the player's pawn can't be named: $s"
 }
@@ -152,8 +157,8 @@ try {
         $capped = @($mine | Where-Object { $_ -match 'call trace: \S+: 600 lines, ([1-9]\d*) more' }).Count
         foreach ($c in $traced) { [void]$calls.Add($c) }
         foreach ($h in (Get-HitboxHalves $start $HalfS $EaseS $first)) {
-            $m = Measure-HitboxHalf $traced $h.from $h.to $player
-            $row = [pscustomobject]@{ round = $r; half = $h.half; seconds = [Math]::Round($m.seconds, 2); shots = $m.shots; hits = $m.hits
+            $m = Measure-HitboxHalf $traced $h.from $h.to $player $FireFunctions
+            $row = [pscustomobject]@{ round = $r; half = $h.half; from = $h.from; to = $h.to; seconds = [Math]::Round($m.seconds, 2); shots = $m.shots; hits = $m.hits
                 otherHits = $m.otherHits; impacts = $m.impacts; calls = $m.calls; busiest = ($m.busiest -join ', '); capped = $capped }
             [void]$rounds.Add($row)
             Note ("round {0} {1,-5}: {2} shots, {3} hits on {4}, {5} on others, {6} instant hits ({7} calls; {8})" -f $r, $h.half, $m.shots,
