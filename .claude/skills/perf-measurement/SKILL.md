@@ -49,7 +49,9 @@ research/sequel-render-levers.md "Performance research" (ME2/ME3, per-game defau
    per capture (`compilers`); a capture with any is not a timing. Builds while a game runs: Idle priority, half the cores
    (CLAUDE.md "Build", docs/systems/build.md).
 7. **Read the right number.** At 90 Hz a frame that fits is presented at 11.1 ms, so a frame-interval median of 11.1-11.3
-   cannot show a further gain: compare the render thread's work (busy without the XR waits), the GPU span, the share of frames
+   cannot show a further gain (and with nobody at the machine the fake headset sits at about 31 fps with the GPU at its P3
+   clock: docs/knowledge/gotchas/fake-headset-thirty-fps-gpu-idle-clock.md; log `nvidia-smi` clocks beside the run and compare
+   GPU spans only within one stretch): compare the render thread's work (busy without the XR waits), the GPU span, the share of frames
    over the period (`over %`), p90 and p99, and the levers' per-render ms. Busy much less than wall = waiting, not working.
 8. **Picture check** for any lever that culls or replays: pause, `python tools/make-look-recording.py <file> 10 --yaw <deg>`
    looped, `tools/snapshot.ps1 -Delay 2 -Tag a` per value, then `perf-picture-diff.py`. The same setting's two snapshots differ

@@ -272,6 +272,9 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** the probe runs on both
   sequels with the Present seams (`MevrSeams::PerfPresentScope`): research/sequel-render-levers.md "Results", research/49's
   numbers of 2026-11-23.
+- **Lane BETA11 (2026-11-28, [research/94](../research/94-sequel-performance-pass.md)):** about 175 probe captures and 10 render-thread
+  samples at 8 heavy places (ME2 Lazarus x3, Freedom's Progress, the Normandy; ME3 the CIC, Firebase Dagger, Earth's prologue),
+  the limiting thread named in each (the render thread everywhere); `xrWaitFrame`'s wall time is in the sequels' captures.
 - **Lives in:** `plugin/PerfProbe`, `core/vr/FrameProbe`, `tools/perf-probe.ps1` and `.py`.
 - **Left:** `PerfProbe` includes Halcyon LE1 headers: split those out (the LE1 part of the work). **ME2, ME3:** the
   seams at each renderer's Present, `xrWaitFrame` and `xrBeginFrame`.
@@ -301,6 +304,13 @@ These unblock the most: almost every other entry gets smaller once they land.
   the second eye still occluded, the pictures today's) (research/sequel-render-levers.md "The batch before the headset
   test"); **the defaults since 2026-11-17** (the owner's yes; lane DEF: per-game `umbraShareResultsDefault` and
   `sfrReplayRetryDefault` in each `kLayout`, an ini's `[Performance]` key still wins). One-Draw stays "not now".
+- **The heavy places (lane BETA11, 2026-11-28; [research/94](../research/94-sequel-performance-pass.md)):** each lever A/B at
+  the heaviest place per game (ME2 Lazarus's catwalk, ME3 Earth's prologue and Firebase Dagger): the visibility step is 64-81%
+  of each eye's render on both, most of it waits for GPU results the late frame wait leaves unrun (T10's `earlyFrameWait = 1`
+  halves the render thread everywhere, Earth 31.6 -> 7.3 ms); `umbraShareResults = 0` would cost 7-12 ms, `umbraQueryWait` and
+  `ue3QueryWait` = 0 trade the waits for 25-45% more draws, `DynamicShadows`, ambient occlusion and grass move 0.1-0.3 ms.
+  ME3's "10.7 ms" is the CIC's galaxy-map side: 3,700 draws an eye at about 1 us plus 3.8 ms of visibility; only one-Draw
+  halves the draws (still "not now"; with the early wait the CIC's heavy half has headroom on this CPU).
 - **Closes when:** an A/B under a replayed head at one heavy fixture per game (`tools/measure-levers.ps1`) shows each
   lever's cost and a correct second eye (`tools/eye-diff.ps1`).
 - **Waits for:** T07 to measure; R2 and R3 for the addresses. **Who:** R2 and R3 (addresses), PL (the shared module and
@@ -358,6 +368,13 @@ These unblock the most: almost every other entry gets smaller once they land.
 #### T10 Frame pacing for streamed headsets [R24]
 - **State:** LE1 done · LE2 headset (built 2026-11-27) · LE3 headset (built 2026-11-27)
 - **Lane BETA3 (2026-11-27):** inert on ME2's fake headset (`quest pacing: pacingRecovery=auto effectiveActions=0`, `eligible:false`, nothing entered).
+- **The early wait A/B (lane BETA11, 2026-11-28; [research/94](../research/94-sequel-performance-pass.md)):** on SteamVR's null
+  driver (a headset that isn't a streamed Meta one; 30 fps, the GPU at P3 all day) `earlyFrameWait = 1` halves both sequels'
+  render thread at every heavy place: ME2 Lazarus 9.8 -> 5.2 ms, Freedom's Progress 8.0 -> 3.8; ME3 CIC 6.4 -> 3.4, Dagger
+  9.9 -> 5.1, Earth 31.6 -> 7.3; frames over 11.1 ms 25-100% -> 0-1%, p99 35-39 -> 7-11 ms. With the late wait the GPU runs a
+  frame a whole runtime period after the CPU issued it (31 ms at the first eye, 3 with the early wait), so the next frame's
+  occlusion reads spin. Recommended for the owner's yes: ME1's auto on the sequels (one line,
+  `plugin/HalcyonSequelBridge.cpp` `EarlyFrameWait(false)` -> `(true)`); a streamed Quest keeps the late wait until the Quest run.
 - **Lives in:** `plugin/QuestPacing` (one module, three hosts) and `core/vr/QuestPacing`; LE1's seams
   `MevrBridge::EarlyFrameWait`, `FullFrameLoop`, `QuestPacing*`, the sequels' `MevrSeams` group 7 of the same names (called in
   each `RunFrame`, `src/halcyon/le2/me2_xr.cpp` and `le3/me2_xr.cpp`; the world's identity from each engine probe's
@@ -369,8 +386,8 @@ These unblock the most: almost every other entry gets smaller once they land.
   already waited for; its half rate holds and counts as capped. On a headset that isn't a streamed Meta one nothing changes
   (new log lines only). ME1's compiled code compared before and after (research/22).
 - **Left:** the owner's Quest over Link and Virtual Desktop after loads on each sequel (fpsVR; notes/headset-checklist.md
-  section 8); one fake-headset run per sequel for the log lines; an A/B of the early wait on the sequels
-  (`tools/perf-ab.ps1 -Key earlyFrameWait -Values 0,1`) before the owner decides it for headsets that aren't streamed Meta ones.
+  section 8); ~~an A/B of the early wait on the sequels before the owner decides it for headsets that aren't streamed Meta
+  ones~~ done (lane BETA11, above): the owner's question 21.
 - **Closes when:** a streamed Quest holds full rate after a load on each sequel (a headset check; the null driver can't
   show it).
 - **Waits for:** the owner's headset. **Who:** lane BETA2 (the port).
@@ -480,8 +497,12 @@ These unblock the most: almost every other entry gets smaller once they land.
   shipped defaults exactly (the first start's 0.85 at the game's shape, FSR, grass 0.5, the game's own occlusion: `TestSequels`
   at both shapes and three headsets); Advanced's Grass, Ambient occlusion and FSR rows work there, the cull and shadows rows stay
   greyed. ME1's results unchanged (its tests, its preview pages).
-- **Left, ME2 and ME3:** what each mode saves there (unmeasured: the performance lane L6, perf-ab at the heavy spots); the PS
-  VR2's size and the modes' look in a headset.
+- **Measured on ME2 (lane BETA11, 2026-11-28; [research/94](../research/94-sequel-performance-pass.md) section 6):** at
+  Lazarus's catwalk, the owner's 2880-high eye, render thread / GPU (P3 clocks): Quality 10.1 / 10.2 ms, Balanced 9.8 / 8.6,
+  Performance 9.0 / 7.1: the modes move the GPU 18% each way and the render thread hardly (the frame wait is the render
+  thread's lever, T10). **FSR never runs on ME2** at its sizes (`plugin/Upscale` needs a source smaller than the eye in both
+  axes; ME2's 16:9 is wider than any eye), so its modes' FSR is moot; ME3: research/94 section 7.
+- **Left, ME2 and ME3:** the PS VR2's size and the modes' look in a headset.
 - **Waits for:** T03 (FSR), T08. **Who:** nobody yet.
 
 #### T18 The front end and the presentation hold [R22]
@@ -2283,6 +2304,18 @@ me3/summary.md; the owner's words in quotes):
     the calibrated crouch; 0.25: the crouch at 1.61 m) and `[Hands] crouchLeanRatio` (a drop that took the head that many times
     as far forward is a lean; 1.0). Recommendation: both (0.25 and 1.0) on every game. **Answered 2026-11-18, the owner: "Yes,
     please turn on those fixes so I can validate them in game": both on by default, every game.**
+21. **The sequels' frame wait off a streamed Meta headset, and the per-game performance defaults** (T10, T08, T17; lane
+    BETA11, 2026-11-28, [research/94](../research/94-sequel-performance-pass.md) section 9). Both sequels wait for the runtime
+    late for every headset; ME1 waits early except on a streamed Meta headset. Measured on SteamVR's null driver (30 fps, the
+    GPU at P3): the early wait halves the render thread at every heavy place (ME2 Lazarus 9.8 -> 5.2 ms, ME3 Earth 31.6 ->
+    7.3), frames over 11.1 ms 25-100% -> 0-1%, no lever changes the picture. (a) ME1's auto on the sequels: early for a
+    headset that isn't a streamed Meta one (the PS VR2, an Index, a Pimax), the late wait kept for the Quest over Link or Steam
+    Link until the owner's Quest run (one line, `plugin/HalcyonSequelBridge.cpp` `EarlyFrameWait(false)` -> `(true)`);
+    (b) today: the late wait for every headset; (c) the early wait for every headset (no: ME1's Quest dropped to half rate
+    after a load with it, 2026-11-07). **Recommendation: (a)**, then the Quest's own A/B (notes/headset-checklist.md section 8,
+    "B4"). The other levers keep their defaults (research/94's table: `umbraShareResults`, `sfrReplayRetry`, dynamic shadows,
+    ambient occlusion, grass 0.5, Balanced's size); ME2's Performance row has an FSR that never runs (its 16:9 is wider than
+    any eye): whether the row says so is the owner's wording.
 
 **Defaults waiting for a seen result and a yes** (not questions yet): `[SquadOrders] place` on the sequels (ME1's is on),
 `[Traversal] cue`, ME3's heavy melee and traversal gestures (its stroke melee is on by default since 2026-11-17), the

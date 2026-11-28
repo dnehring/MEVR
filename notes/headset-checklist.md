@@ -1068,6 +1068,23 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
       the view recenters (ME1's gesture; the menu button isn't needed any more). Does a single click or the power wheel's hold
       still do only what it did? In a conversation or a menu, does the game react to the two clicks too (ME3's area map)?
 
+### B4, the sequels' performance at their heavy places (lane BETA11, 2026-11-28; research/94, T07, T08, T10, T17)
+The fake headset ran at 30 fps with the GPU at 705 MHz all day, so only a headset says what a streamed Quest does at 72-120 Hz.
+fpsVR on in each; Display stays Balanced unless a line says otherwise. Send each fpsVR session (`tools/fpsvr-session.py`
+reads them) and the game's `Logs\LE2MEVR.log` / `LE3MEVR.log`.
+- [ ] ME2, Lazarus's catwalk (`lazarus-65-catwalk.pcsav`, the beta-fixtures README's slot) and Freedom's Progress's spaceport
+      (Save 4): stand, turn a full circle twice, walk 30 s. Note fpsVR's CPU and GPU frame times and the share of reprojected
+      frames; then our menu's Diagnostics > "Measure frame timing" once at each (its `perf\*-frames.csv` is the comparison).
+- [ ] The same two places with `[Performance] earlyFrameWait = 1` in `%LOCALAPPDATA%\MEVR\settings.ini` (the game takes it
+      within a second; put `auto` back after): on the fake headset it halved the render thread (Lazarus 9.8 -> 5.2 ms). Does
+      fpsVR's CPU frame time drop, and does the Quest stay at full rate after a load (the half-rate drop ME1 saw with the early
+      wait on a Quest, 2026-11-07)? This answers the owner's question on the sequels' early wait for a streamed Quest.
+- [ ] ME3, the CIC (Save 31) facing the galaxy map's side, Firebase Dagger's fight if a save reaches it, and Earth's prologue
+      once its gameplay starts (a new career): the same two captures. Earth was the worst place measured (31.6 ms of render
+      thread a frame with the late wait at 30 fps, 7.3 with the early one).
+- [ ] ME2, Display's Performance mode against Balanced at the catwalk: fpsVR's GPU frame time (the size moved the GPU 18% each
+      way here; the render thread hardly).
+
 ### ME3's double A at cover (lane BETA7, 2026-11-27; research/81 section 9.8, T33)
 - [ ] On by default since lane BETA8's run (research/81 section 9.9; `mevr traversal gestures off` for a session, `[Traversal]
       commit = 0` the setting's off). ME3's prologue
