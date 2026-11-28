@@ -272,7 +272,7 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Audit 2026-11-27 (lane BETA1, [the beta workstream](knowledge/workstreams/sequels-beta.md)):** the probe runs on both
   sequels with the Present seams (`MevrSeams::PerfPresentScope`): research/sequel-render-levers.md "Results", research/49's
   numbers of 2026-11-23.
-- **Lane BETA11 (2026-11-28, [research/94](../research/94-sequel-performance-pass.md)):** 70 probe captures and 10 render-thread
+- **Lane BETA11 (2026-11-28, [research/94](../research/94-sequel-performance-pass.md)):** about 175 probe captures and 10 render-thread
   samples at 8 heavy places (ME2 Lazarus x3, Freedom's Progress, the Normandy; ME3 the CIC, Firebase Dagger, Earth's prologue),
   the limiting thread named in each (the render thread everywhere); `xrWaitFrame`'s wall time is in the sequels' captures.
 - **Lives in:** `plugin/PerfProbe`, `core/vr/FrameProbe`, `tools/perf-probe.ps1` and `.py`.
