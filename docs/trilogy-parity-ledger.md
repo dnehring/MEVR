@@ -54,7 +54,7 @@ rows the change touches.
 | game | shared | adapted | forked | missing | n/a | present and verified (V) | present, unverified (U) |
 |---|---|---|---|---|---|---|---|
 | LE2 | 23 | 57 | 2 | 10 | 6 | 62 | 20 |
-| LE3 | 23 | 56 | 3 | 9 | 8 | 40 | 42 |
+| LE3 | 23 | 57 | 3 | 8 | 8 | 41 | 42 |
 
 Cells not in the ledger's form (`**kind** V|U ...`):
 
