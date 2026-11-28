@@ -2578,6 +2578,8 @@ void CheckFunctions() {
         "SFXGame.SFXWeapon.GetMagazineSize",              // the LE2 observers' first call (P1b)
         "SFXGame.SFXEngine.QueueSaveGameCommand",         // mevr load (M1.6)
         "SFXGame.SFXEngine.GetCurrentSaveDescriptor",     // mevr savedesc
+        "SFXGame.BioPlayerController.CanSave",            // mevr save (lane BETA9: a fixture the game writes)
+        "SFXGame.BioPlayerController.SaveGame",
         "Engine.SkeletalMeshComponent.GetBoneNames",      // engine/skeleton (M3)
         "Engine.SkeletalMeshComponent.GetBoneLocation",
         "Engine.SkeletalMeshComponent.MatchRefBone",

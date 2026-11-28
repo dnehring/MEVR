@@ -78,6 +78,10 @@
 #include "mod/GameplayActions.hpp"
 
 #include <Windows.h>
+#include <ShlObj.h>  // SHGetKnownFolderPath: "mevr save"'s career folder (ME2)
+
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "ole32.lib")
 
 #include <algorithm>
 #include <charconv>
@@ -2145,6 +2149,91 @@ std::string LoadSave(ue3::Object* engine, std::istringstream& words) {
     return "mevr load: queued " + Describe(careerField, nameField, indexField, typeField);
 }
 
+#if defined(MEVR_GAME_LE2)
+// "mevr save <index>" (lane BETA9, research/le2-tutorial-gates.md "Lane BETA9"): a fixture the game writes itself, at a place
+// a script reached (the plot, the squad and the streaming exactly as play left them): BioPlayerController.SaveGame(SaveIndex),
+// the manual save the Save screen ends in (SaveGameEx with the descriptor's Index), after the controller's own
+// CanSave(Reason) (combat, a vehicle, a script's no-save and the game mode refuse). Only Save_0990..Save_0999 of the current
+// career, and never over a file that is there: never a player's save (tools/le2-halcyon-run/restore.ps1 moves the run's saves
+// aside). A development aid like every console request. Game thread (the console request's tick).
+ue3::FunctionRef gCanSave{"SFXGame.BioPlayerController.CanSave", ue3::kEveryGame};
+ue3::FieldRef gCanSaveReason{gCanSave, "Reason"};
+ue3::FunctionRef gSaveGameIndex{"SFXGame.BioPlayerController.SaveGame", ue3::kEveryGame};
+constexpr int kFirstRunnerSave = 990;
+constexpr int kLastRunnerSave = 999;
+
+std::optional<std::filesystem::path> CareerSaveFile(std::string const& career, int index) {
+    PWSTR documents = nullptr;
+    HRESULT const found = SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &documents);
+    std::optional<std::filesystem::path> result;
+    if (SUCCEEDED(found) && documents != nullptr && !career.empty()) {
+        result = std::filesystem::path(documents) / L"BioWare" / L"Mass Effect Legendary Edition" / L"Save" / L"ME2" /
+                 ue3::memory::Widen(career) / std::format(L"Save_{:04}.pcsav", index);
+    }
+    CoTaskMemFree(documents);
+    return result;
+}
+
+std::string WriteSave(ue3::Object* pc, ue3::Object* engine, std::istringstream& words) {
+    int index = 0;
+    if (!(words >> index) || index < kFirstRunnerSave || index > kLastRunnerSave) {
+        return std::format("mevr save <index {}..{}>: a manual save of the current career, never over a file that is there",
+            kFirstRunnerSave, kLastRunnerSave);
+    }
+    ue3::Function* const current = gCurrentSave.Get();
+    ue3::Function* const canSave = gCanSave.Get();
+    ue3::Function* const save = gSaveGameIndex.Get();
+    if (pc == nullptr || engine == nullptr || current == nullptr || canSave == nullptr || save == nullptr ||
+        !ue3::memory::Ready()) {
+        return "mevr save: GetCurrentSaveDescriptor, BioPlayerController.CanSave or SaveGame isn't there (see the 'reflect:' lines)";
+    }
+    std::string career;
+    {
+        ue3::Params parms(ue3::runtime::Get(), current);
+        if (!ue3::runtime::Call(engine, current, parms)) {
+            return "mevr save: the current save's descriptor call failed";
+        }
+        void* const descriptor = gCurrentReturn.Address(parms.Data());
+        if (ue3::FString* const name = gCurrentCareer.In<ue3::FString>(descriptor)) {
+            career = ue3::memory::Narrow(*name);
+            ue3::memory::FreeString(*name);
+        }
+        if (ue3::FString* const name = gCurrentSaveName.In<ue3::FString>(descriptor)) {
+            ue3::memory::FreeString(*name);
+        }
+    }
+    std::optional<std::filesystem::path> const file = CareerSaveFile(career, index);
+    if (!file) {
+        return "mevr save: no career folder (the current save names no career)";
+    }
+    std::error_code error;
+    if (std::filesystem::exists(*file, error) || error) {
+        return "mevr save: refused, " + ini::Utf8(*file) + " is there (or can't be checked): never over a save";
+    }
+    {
+        ue3::Params parms(ue3::runtime::Get(), canSave);
+        bool const called = ue3::runtime::Call(pc, canSave, parms);
+        ue3::FString* const reason = gCanSaveReason.In<ue3::FString>(parms.Data());
+        std::string const why = reason != nullptr ? ue3::memory::Narrow(*reason) : std::string();
+        if (reason != nullptr) {
+            ue3::memory::FreeString(*reason);
+        }
+        std::optional<bool> const yes = parms.ReturnBool();
+        if (!called || !yes) {
+            return "mevr save: BioPlayerController.CanSave's call failed";
+        }
+        if (!*yes) {
+            return "mevr save: the game says it can't save now: " + (why.empty() ? std::string("(no reason)") : why);
+        }
+    }
+    ue3::Params parms(ue3::runtime::Get(), save);
+    if (!parms.Set("SaveIndex", static_cast<std::int32_t>(index)) || !ue3::runtime::Call(pc, save, parms)) {
+        return "mevr save: BioPlayerController.SaveGame's call failed";
+    }
+    return std::format("mevr save: queued the game's manual save {} of career '{}' ({})", index, career, ini::Utf8(*file));
+}
+#endif
+
 // "mevr state": where the player is, for scripts waiting on a load (tools/le2-halcyon-run/load.ps1).
 std::string State(ue3::Object* pc) {
     ue3::Object* const pawn = player::Pawn(pc);
@@ -2653,6 +2742,9 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
     if (verb == "savedesc") {
         return CurrentSave(ue3::runtime::GameEngine());
     }
+    if (verb == "save") {
+        return WriteSave(pc, ue3::runtime::GameEngine(), words);  // a fixture the game writes (Save_0990..0999)
+    }
     if (verb == "give") return Give(pc, words);  // a test fixture's weapon (Engine.Pawn.CreateInventory)
     if (verb == "state") {
         return State(pc);
@@ -2849,7 +2941,7 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
         std::getline(words, rest);
         return qa_combo::Command(rest);  // the QA combinations' runtime adapter (research/88, tools/qa-combos)
     }
-    return std::string("unknown on ME2:mevr load <career> <save name> <index> <type> | mevr savedesc | mevr state | mevr galaxy state|projector|capture ... | "
+    return std::string("unknown on ME2:mevr load <career> <save name> <index> <type> | mevr savedesc | mevr save <990..999> | mevr state | mevr galaxy state|projector|capture ... | "
                        "mevr camera trace <seconds> [label] | mevr armik step ... | mevr omni <screen> | mevr guimouse | mevr guikey ... | mevr cover ... | "
                        "mevr traversal ... | mevr squad | mevr context | mevr order ... | mevr say ... | mevr voice ... | mevr thespian ... | "
                        "mevr instances <Package.Class> [text] | mevr activate <n> [input] | mevr setloc <n> X Y Z | mevr reload [status | try] | "

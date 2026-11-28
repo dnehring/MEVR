@@ -8,7 +8,7 @@ records as loaded and visible, and the place: so a copy of an early save with th
 the room changed is the game's own resume at that tutorial. The runner cannot stream ME2's rooms otherwise (no `streamlevelin`;
 a pawn put in a room whose art level isn't visible falls through the world).
 
-    python -I tools/le2-halcyon-run/lazarus-fixture.py <a Lazarus save copy> <new .pcsav> --state 35|65|82|85 [--receipt out.json]
+    python -I tools/le2-halcyon-run/lazarus-fixture.py <a Lazarus save copy> <new .pcsav> --state 35|65|82|85|90 [--receipt out.json]
 
 The input is read only and the output must not exist (tools/le2-save.py's rules: every edit declared with its value before,
 the CRC rewritten, byte-preserving otherwise). Put the output in the career folder under a slot of the run's own (Save_0091...;
@@ -48,6 +48,19 @@ ROOMS = {
          ["BioD_ProCer_250ControlRoom", "BioD_ProCer_220ctrltrans", "bioh_wilson", "BioH_Leading_00", "BioA_ProCer_200",
           "BioA_ProCer_240", "BioA_ProCer_250", "BioA_ProCer_260", "BioA_ProCer_270", "BioA_ProCer_280"],
          ["BioD_ProCer_300ShuttleBay", "BioH_Vixen_00"], {"player.medigel": 3}),
+    # The shuttle bay (lane BETA9): LS90 is the door SFXDoor_13 (8000 -20955 1045; its Opened sets state 95), LS95 the mechs'
+    # fight (state 100 once its four combat squads are dead), LS100 Miranda's conversation by SFXPointOfInterest_3 (A), LS110
+    # the shuttle's conversation and its movies (state 120). Shepard stands at the corridor's PathNode_264 (250ControlRoom's,
+    # 0.3 m before the door), facing it. The squad is the game's at that point, Jacob and Wilson: their in-squad plot bools
+    # (BioP_ProCer's LookupHenchmanFromPlotManager: 22 "Jacob or Joe", 1665 "Wilson"; 21 is Miranda's) and their henchman
+    # levels' streaming states, as the Freedom's Progress saves record Jacob's and Miranda's.
+    90: ("300ShuttleBay: LS90 (open SFXDoor_13), LS95 (the mechs), LS100/LS110 (Miranda, the shuttle)",
+         (8097.0, -21270.0, 1130.0),
+         ["BioD_ProCer_250ControlRoom", "BioD_ProCer_300ShuttleBay", "bioh_wilson", "BioH_Leading_00", "BioA_ProCer_250",
+          "BioA_ProCer_260", "BioA_ProCer_270", "BioA_ProCer_280", "BioA_ProCer_300", "BioA_ProCer_310"],
+         ["BioD_ProCer_220ctrltrans", "BioD_Procer_350BriefRoom", "BioA_ProCer_350", "BioH_Vixen_00"],
+         {"player.medigel": 3, "plot.booleans.22": True, "plot.booleans.1665": True, "rotation.yaw": 16384,
+          "streaming_state:stream_leading_00": True, "streaming_state:stream_wilson_00": True}),
 }
 STATE_PLOT = "plot.integers.477"  # ProCer_LevelState (BioSeqVar_StoryManagerInt m_nIndex=477)
 
@@ -72,7 +85,15 @@ def recipe_for(le2, save, state):
         edits["levels.%d.should_be_loaded" % i] = True
         if name in visible:
             edits["levels.%d.should_be_visible" % i] = True
-    edits.update(extra)
+    states = {state["name"].lower(): i for i, state in enumerate(save.data["streaming_states"])}
+    for key, value in extra.items():
+        if key.startswith("streaming_state:"):  # a world streaming state by its name (a henchman's level)
+            name = key.split(":", 1)[1].lower()
+            if name not in states:
+                raise le2.SaveError("the save records no streaming state %s" % name)
+            edits["streaming_states.%d.is_active" % states[name]] = value
+        else:
+            edits[key] = value
     return dict(schema_version=1, id="lazarus-ls%d" % state, expected_input_sha256=le2.sha256(save.raw),
                 description="Lazarus at level state %d: %s (tools/le2-halcyon-run/lazarus-fixture.py)" % (state, what),
                 expect={path: save.value(path) for path in edits}, set=edits)
