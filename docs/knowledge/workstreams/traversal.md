@@ -4,7 +4,7 @@ title: Traversal
 description: One traversal system for ME3's ladders, ME2's vault, ME1's mount and fall and ME3's gap jumps - the design and census (research/81, T57), the owner's decisions, and the build (lane TRV3, 2026-11-26) - ME3's ladders by a grip and a dip checked on the fake headset, ME1's observer built.
 tags: [traversal, ladders, vault, me1, me2, me3]
 status: draft
-timestamp: 2026-11-27T07:00:00Z
+timestamp: 2026-11-27T22:00:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-11-22T15:00:00Z }
 ---
 
@@ -22,6 +22,13 @@ natural." Then "All recommendations" to D1-D11.
 - The decisions D1-D11 recorded (research/81 "The owner's decisions"): climbing is grip then a dip by default (`[Traversal]
   climb = dip | paced | ride | use`), hand over hand optional; walk-in and sprint-in refused in VR; the gun holstered at the
   grip; the vault's two-handed brace an extra commit; and so on.
+
+# Lane BETA7 (2026-11-27, offline): ME3's double A at cover
+
+ME2's vault and climb on ME3's names (research/81 section 9.8, T33): the slot from the game's own `FindCover`, the game's tests
+in ME3's order (`CanPerformClimb`, then the mantle action's `CanPerformMantleSlow`), `ClimbCover`/`MantleCover`, ME2's step and
+cue; a double A next to a ladder leaves it to the grip (never both). Off by default until `tools/le2-halcyon-run/me3-crossings.ps1`
+crosses the first hours' 18 places; the flip is one line (research/81 section 9.5). Not run in a game.
 
 # Lane TRV2 (stopped by the owner 2026-11-21: "we're not diagnosing this right now")
 

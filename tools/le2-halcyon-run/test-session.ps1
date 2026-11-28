@@ -6,6 +6,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Management\Microsoft.PowerShell.Management.psd1" -ErrorAction Stop
 Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1" -ErrorAction Stop
 . "$PSScriptRoot\session-common.ps1"
+. "$PSScriptRoot\me3-crossings-common.ps1"
 $count = 0
 function Check([bool]$Value) { if (-not $Value) { throw 'Assertion failed' } }
 function Reject([scriptblock]$Action) { try { & $Action | Out-Null } catch { return }; throw "Expected refusal: $Action" }
@@ -764,6 +765,62 @@ try {
         Reject { Assert-RunProcessForStop ([pscustomobject]@{ Id = 42; Path = 'C:\other\MassEffect2.exe'; StartTime = $when }) $recorded $recorded.path }
         Reject { Assert-RunProcessForStop ([pscustomobject]@{ Id = 42; Path = $null; StartTime = $when.AddSeconds(5) }) $recorded $recorded.path }
         Reject { Assert-RunProcessForStop $live $null $recorded.path }
+    }
+    Case 'ME3 crossings: the places from the nav graph, both ways once, middle spec first (me3-crossings.ps1)' {
+        $scan = Join-Path $root 'nav-ProEar.jsonl'
+        $lines = @(
+            '{"kind":"package","package":"BioD_ProEar_200"}',
+            '{"kind":"crossing","move":"vault","package":"P","spec":"S1","from":"A1","to":"B1","fromAt":[0,0,0],"toAt":[176,0,0],"fromRegion":5,"toRegion":9,"need":"bridge"}',
+            '{"kind":"crossing","move":"vault","package":"P","spec":"S2","from":"B1","to":"A1","fromAt":[176,0,0],"toAt":[0,0,0],"fromRegion":9,"toRegion":5,"need":"bridge"}',
+            '{"kind":"crossing","move":"vault","package":"P","spec":"S3","from":"A2","to":"B2","fromAt":[0,300,0],"toAt":[176,300,0],"fromRegion":5,"toRegion":9,"need":"bridge"}',
+            '{"kind":"crossing","move":"climbUp","package":"Q","spec":"C1","from":"L","to":"H","fromAt":[1000,0,100],"toAt":[1000,64,180],"fromRegion":5,"toRegion":7,"need":"unpathed"}',
+            '{"kind":"crossing","move":"climbUp","package":"Q","spec":"C2","from":"L2","to":"H2","fromAt":[2000,0,100],"toAt":[2000,64,180],"fromRegion":3,"toRegion":4,"need":"optional"}',
+            '{"kind":"crossing","move":"gapJump","package":"Q","spec":"J1","from":"J","to":"K","fromAt":[0,0,0],"toAt":[400,0,0],"fromRegion":1,"toRegion":2,"need":"bridge"}',
+            '{"kind":"crossing","move":"ladder","package":"Q","spec":"D1","from":"BioD.TheWorld.PersistentLevel.SFXNav_LadderNode_4","to":"N5","fromAt":[0,0,0],"toAt":[100,0,300],"fromRegion":1,"toRegion":8,"need":"bridge"}'
+        )
+        [IO.File]::WriteAllLines($scan, $lines)
+        $crossings = @(Read-Me3Crossings @($scan))
+        Check ($crossings.Count -eq 7 -and $crossings[0].level -eq 'ProEar')
+        $places = @(Get-Me3Places $crossings)
+        Check ($places.Count -eq 2)                                     # the vault (three specs, both ways: one place) and the climb
+        Check ($places[0].move -eq 'vault' -and $places[0].regions -eq '5-9' -and $places[0].specs.Count -eq 3)
+        Check ($places[0].specs[0].spec -eq 'S1' -or $places[0].specs[0].spec -eq 'S2')  # nearer the starts' centre than S3
+        Check ($places[0].specs[2].spec -eq 'S3')
+        Check ($places[1].move -eq 'climbUp' -and $places[1].need -eq 'unpathed' -and $places[1].index -eq 1)
+        Check (@(Get-Me3Places $crossings -Moves @('ladder')).Count -eq 1)
+        Check (@(Get-Me3Places $crossings -Needs @('optional')).Count -eq 1)
+        # Where Shepard stands: BackM back from the start, away from the end, facing it.
+        $stand = Get-Me3Stand $places[1].specs[0] 0.5
+        Check ([Math]::Abs($stand.x - 1000) -lt 1e-6 -and [Math]::Abs($stand.y - (-50)) -lt 1e-6 -and $stand.z -eq 130)
+        Check ([Math]::Abs($stand.yaw - 90) -lt 1e-6)
+        $v = Get-Me3Stand $crossings[0] 0.6
+        Check ([Math]::Abs($v.x - (-60)) -lt 1e-6 -and [Math]::Abs($v.yaw) -lt 1e-6)
+        Check ((Get-Me3ActionIds 'climbUp') -contains 33 -and (Get-Me3ActionIds 'vault') -contains 31 -and (Get-Me3ActionIds 'vault') -contains 32)
+    }
+    Case 'ME3 crossings: the verdict of a try and the chunks it waits for (me3-crossings.ps1)' {
+        $vault = [pscustomobject]@{ move = 'vault'; fromAt = @(0, 0, 0); toAt = @(176, 0, 0) }
+        $climb = [pscustomobject]@{ move = 'climbUp'; fromAt = @(0, 0, 100); toAt = @(0, 64, 180) }
+        $before = [pscustomobject]@{ x = -60; y = 0; z = 130 }
+        $r = Test-Me3Crossed $vault $before ([pscustomobject]@{ x = 190; y = 0; z = 130 }) @(0, 31, 31) @()
+        Check ($r.crossed -and $r.began -and $r.farSide)
+        $r = Test-Me3Crossed $vault $before ([pscustomobject]@{ x = 20; y = 0; z = 130 }) @(31) @()
+        Check (-not $r.crossed -and $r.began -and -not $r.farSide -and $r.why -match 'from the far end')
+        $r = Test-Me3Crossed $vault $before ([pscustomobject]@{ x = 190; y = 0; z = 130 }) @(33) @()
+        Check (-not $r.crossed -and -not $r.began -and $r.why -match 'no vault or climb')
+        $r = Test-Me3Crossed $vault $before ([pscustomobject]@{ x = 190; y = 0; z = 130 }) @() @('traversal LE3: double tap: MantleCover(X) began the game''s custom action 31 (y)')
+        Check ($r.crossed)
+        $r = Test-Me3Crossed $climb ([pscustomobject]@{ x = 0; y = -60; z = 130 }) ([pscustomobject]@{ x = 0; y = 70; z = 150 }) @(33) @()
+        Check (-not $r.crossed -and $r.why -match 'rose 20 of 80')
+        $r = Test-Me3Crossed $climb ([pscustomobject]@{ x = 0; y = -60; z = 130 }) ([pscustomobject]@{ x = 0; y = 70; z = 215 }) @(33) @()
+        Check ($r.crossed)
+        Check (-not (Test-Me3Crossed $vault $before $null @(31) @()).crossed)
+        Check (@(Select-Me3TraversalLines @('a', 'x traversal LE3: y', 'traversal climb: z', 'traversal: ME2')).Count -eq 2)
+        $chunks = "3 streaming levels (package loaded visible shouldLoad shouldShow)`nBioD_ProEar_200 loaded=1 visible=0 shouldLoad=1 shouldShow=1`nBioD_ProEar_200Art loaded=1 visible=1 shouldLoad=1 shouldShow=1"
+        Check ((Get-Me3ChunkState $chunks 'BioD_ProEar_200').loaded -and -not (Get-Me3ChunkState $chunks 'BioD_ProEar_200').visible)
+        Check (-not (Test-Me3ChunkReady $chunks 'BioD_ProEar_200' 'ProEar'))
+        Check (Test-Me3ChunkReady $chunks 'BioD_ProEar_200Art' 'ProEar')
+        Check ($null -eq (Get-Me3ChunkState $chunks 'BioD_ProEar_300'))
+        Check (Test-Me3ChunkReady $chunks 'BioP_ProEar' 'ProEar')       # the persistent level's own package
     }
     "$count offline runner tests passed"
 } finally {

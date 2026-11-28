@@ -10,6 +10,15 @@
 #include "game/Player.hpp"
 #include "game/ViewAnchor.hpp"
 #include "ue3/Handles.hpp"
+#if defined(MEVR_GAME_LE3)
+#include "core/vr/Controllers.hpp"
+#include "engine/XrToUnreal.hpp"
+#include "game/OneCallWrites.hpp"
+#include "game/WorldTrace.hpp"
+#include <algorithm>
+#include <array>
+#include <vector>
+#endif
 #include <Windows.h>
 #include <cmath>
 #include <cstring>
@@ -19,7 +28,8 @@
 namespace mevr::game::traversal::le3 {
 namespace {
 namespace tv = vr::traversal;
-bool gStarted = false, gRequests = false;
+// The staged requests (and with them the double A): kDoubleTapByDefault (game/Le3Traversal.hpp), the default's one switch.
+bool gStarted = false, gRequests = kDoubleTapByDefault;
 std::string gNote = "LE3 traversal off";
 tv::ActionLifecycle gLife;
 tv::MoveRecord gRecord;
@@ -254,6 +264,12 @@ void End(bool interrupted, ue3::Object* owner) {
     gLife.End(gContext.generation, gLife.action, interrupted, Now());
     if (gRecord.Active()) gRecord.End(Now() - gLife.startedAt);
     gNote = tv::Name(gLife.phase);
+    // The end, named as its start was (lane BETA7): the request, the action and how it ended.
+    auto const s = gRecord.Current();
+    log::Info("traversal LE3: #{} {} (request {}, custom action {} {}) {} after {:.2f} s: the pawn went {:.2f} m flat and rose {:.2f} m; "
+              "target {}", gLife.serial, tv::Name(gLife.kind), gRequested.empty() ? "none" : gRequested, gActionId, gActionName,
+        interrupted ? "was interrupted" : "ended", gLife.endedAt - gLife.startedAt, s.horizontalM, s.riseM,
+        gTarget.empty() ? "unknown" : gTarget);
 }
 void OnEnd(ue3::Object* object, ue3::Function*, void*) { End(false, object); }
 void OnInterrupt(ue3::Object* object, ue3::Function*, void*) { End(true, object); }
@@ -625,6 +641,652 @@ climb::Adapter const& ClimbAdapter() {
     }();
     return adapter;
 }
+
+// ---- The double A at cover: the slot, the game's own tests, the commit, the step to the slot, the cue ----------------------------
+// Lane BETA7 (research/81 section 9.5): ME2's vault and climb (game/Le2Traversal) on ME3's names. The slot is the cover the game's
+// own FindCover(bWideCheck) finds (the one its vault and climb actions anchor on), else the nearest slot of the level's cover list
+// that vaults or climbs (vr::traversal::PickSlot); the game's own tests in ME3's order (SFXGameModeDefault.TryCoverAction, read
+// 2026-11-27): BioPlayerController.CanPerformClimb for FindCover's answer, then the mantle action's own admission
+// (BioPawn.CanDoCustomAction(31): its CanPerformMantleSlow on the action's own MyMantleInfo, so no mod-owned MantleInfo with the
+// engine's arrays in it is ever made); vr::traversal::ChooseCoverMove picks; the commit is the game's ClimbCover (custom action 33)
+// or MantleCover (31). CanPerformClimb is asked as ME2 asks its CanPerformMantle/Climb out of cover: m_bCanMantleOutsideOfCover
+// (ME3 has the same config flag) and the stick's forward push for that one call, and with [Traversal] facing = head the pawn's yaw
+// the head's (the slot's during the step); the pawn is turned to the slot at the commit. Only with the double A on
+// (Link::le3DoubleTap) and the requests on: with them off nothing here runs.
+ue3::ClassRef gCoverLinkClass{"Engine.CoverLink", ue3::kEveryGame};
+ue3::FieldRef gCoverList{"Engine.WorldInfo", "CoverList", ue3::kEveryGame};
+ue3::FieldRef gNextCoverLink{"Engine.CoverLink", "NextCoverLink", ue3::kEveryGame};
+ue3::FieldRef gLinkSlots{"Engine.CoverLink", "Slots", ue3::kEveryGame};
+ue3::FieldRef gSlotCanMantle{gLinkSlots, "bCanMantle"};
+ue3::FieldRef gSlotCanClimbUp{gLinkSlots, "bCanClimbUp"};
+ue3::FieldRef gSlotEnabled{gLinkSlots, "bEnabled"};
+ue3::FieldRef gSlotMantleTarget{gLinkSlots, "MantleTarget"};
+ue3::FieldRef gTargetActor{gSlotMantleTarget, "Actor"};
+ue3::FieldRef gTargetSlotIdx{gSlotMantleTarget, "SlotIdx"};
+ue3::FunctionRef gSlotLocation{"Engine.CoverLink.GetSlotLocation", ue3::kEveryGame};
+ue3::FunctionRef gSlotRotation{"Engine.CoverLink.GetSlotRotation", ue3::kEveryGame};
+ue3::FieldRef gFoundLink{gFoundCover, "Link"};
+ue3::FieldRef gFoundLt{gFoundCover, "LtSlotIdx"};
+ue3::FieldRef gFoundRt{gFoundCover, "RtSlotIdx"};
+ue3::FieldRef gFoundPct{gFoundCover, "LtToRtPct"};
+ue3::FunctionRef gCanMantle{"SFXGame.BioPlayerController.CanPerformMantle", ue3::kEveryGame};
+ue3::FieldRef gMantleCoverInfo{gCanMantle, "CoverInfo"};
+ue3::FunctionRef gCanDoAction{"SFXGame.BioPawn.CanDoCustomAction", ue3::kEveryGame};
+ue3::FieldRef gCanMantleOutside{"SFXGame.BioPlayerController", "m_bCanMantleOutsideOfCover", ue3::kEveryGame};
+ue3::FieldRef gRemappedUp{"SFXGame.BioPlayerController", "RemappedJoyUp", ue3::kEveryGame};
+ue3::FieldRef gRemappedRight{"SFXGame.BioPlayerController", "RemappedJoyRight", ue3::kEveryGame};
+ue3::FieldRef gActorRotation{"Engine.Actor", "Rotation", ue3::kEveryGame};
+ue3::FunctionRef gSetRotation{"Engine.Actor.SetRotation", ue3::kEveryGame};
+// The step's stick, into the player's input right after BioPlayerInput.PlayerInput read the pad: it copies RawJoyUp/RawJoyRight
+// into the controller's RemappedJoyUp/Right and into MoveStick/MoveStickMag (X up, Y right), which the native walk reads (ME2's).
+ue3::FunctionRef gPlayerInputFn{"SFXGame.BioPlayerInput.PlayerInput", ue3::kEveryGame};
+ue3::FieldRef gMoveStick{"SFXGame.BioPlayerInput", "MoveStick", ue3::kEveryGame};
+ue3::FieldRef gMoveStickMag{"SFXGame.BioPlayerInput", "MoveStickMag", ue3::kEveryGame};
+constexpr std::int32_t kActionMantle = 31;  // ECustomActionTypes: the player's mantle (SFXGameModeDefault.MantleCover)
+constexpr std::int32_t kActionClimb = 33;   // ... the climb up (ClimbCover)
+constexpr double kListEveryS = 1.0;       // the cover list walked again this often
+constexpr double kAskEveryS = 0.10;       // the game's tests asked this often near a slot (ME2's)
+constexpr double kStepAskEveryS = 0.05;   // ... and while the step walks
+constexpr double kNearLogS = 1.0;         // a change of the near slot's verdict logged at most this often
+constexpr double kListKeepM = 6.0;        // slots kept from the cover list within this of the pawn (flat)
+constexpr std::size_t kListMax = 256;
+bool gCoverReady = false;  // every name above resolved, with its shape (TryStartup)
+bool gStepReady = false;   // ... and the step's stick
+
+struct Pick {
+    ue3::Object* link = nullptr;  // called only while alive and a CoverLink
+    int index = -1;
+    std::string name;             // "CoverLink_10 slot 0"
+    tv::Vec3 at{};
+    double yaw = 0.0;             // the slot's direction (into the cover), degrees
+    tv::Kind kind = tv::Kind::None;
+    bool enabled = true;
+    bool fromGame = false;        // FindCover's
+    std::string target;
+    std::optional<tv::Vec3> targetAt;
+    std::optional<double> topZ;   // the cover's top under the cue (one trace a pick)
+    bool topTried = false;
+    bool Same(Pick const& o) const { return link == o.link && index == o.index; }
+};
+std::vector<Pick> gList;
+double gListAt = -1e9;
+ue3::Object* gListWorld = nullptr;
+unsigned gListLinks = 0;
+struct GameCover {
+    bool found = false;                 // FindCover found cover near the pawn
+    std::array<std::uint8_t, 56> info{};  // its CovPosInfo, the game's own output (a POD: no arrays or strings)
+    std::optional<Pick> slot;           // the slot it chose (LtToRtPct under 0.5: the left one, as the game's actions pick)
+};
+struct NearCover {
+    std::optional<Pick> pick;      // the slot the double A acts on
+    GameCover cover;
+    tv::CoverAnswers answers;
+    tv::Kind admitted = tv::Kind::None;
+    std::optional<double> headOffDeg;  // the head's yaw from the slot's direction, when asked with it
+    double askedAt = -1e9;
+    std::string loggedName;
+    tv::Kind loggedAdmitted = tv::Kind::None;
+    double loggedAt = -1e9;
+    tv::StepReach reach;
+    bool ladderNear = false;
+};
+NearCover gCoverNear;
+struct CoverCounts {
+    unsigned asks = 0, climbYes = 0, mantleYes = 0, doubleTaps = 0, commits = 0, commitsRefused = 0, wrongWrites = 0;
+    unsigned steps = 0, stepMoves = 0, stepEnded = 0, ladderHandOffs = 0;
+} gCoverCounts;
+tv::StepWalk gStep;
+std::optional<Pick> gStepPick;
+double gStepAskedAt = -1e9;
+tv::Kind gStepAdmitted = tv::Kind::None;
+GameCover gStepCover;  // FindCover's answer at the step's last ask (the slot the game admitted)
+struct StepStick {
+    bool active = false;
+    tv::Stick stick;
+    double atS = -1e9;   // when the tick last set it (the input handler writes it only while fresh)
+    unsigned writes = 0;
+} gStepStick;
+bool gCueShown = false;
+std::string gCueWhy;
+std::uint32_t gToldCueSerial = 0;
+std::string gLastCover = "null";  // the last commit's line, for the status
+
+std::string Fmt(tv::Vec3 const& v) { return std::format("({:.0f}, {:.0f}, {:.0f})", v.x, v.y, v.z); }
+double Degrees(std::int32_t units) { return tv::SignedDegrees(static_cast<double>(units) * 360.0 / 65536.0); }
+std::int32_t Units(double degrees) { return static_cast<std::int32_t>(std::lround(degrees * 65536.0 / 360.0)); }
+bool IsCoverLink(ue3::Object* link) {
+    return link != nullptr && ue3::runtime::IsAlive(link) && ue3::IsA(link, gCoverLinkClass);
+}
+std::optional<tv::Vec3> SlotPlace(ue3::Object* link, int index) {
+    auto* fn = gSlotLocation.Get();
+    ue3::Params p(ue3::runtime::Get(), fn);
+    if (!IsCoverLink(link) || !p.Valid() || !p.Set("SlotIdx", static_cast<std::int32_t>(index)) || !ue3::runtime::Call(link, fn, p))
+        return std::nullopt;
+    auto const v = p.Return<ue3::Vector>();
+    if (!v || !std::isfinite(v->x) || !std::isfinite(v->y) || !std::isfinite(v->z)) return std::nullopt;
+    return tv::Vec3{v->x, v->y, v->z};
+}
+std::optional<double> SlotFacing(ue3::Object* link, int index) {
+    auto* fn = gSlotRotation.Get();
+    ue3::Params p(ue3::runtime::Get(), fn);
+    if (!IsCoverLink(link) || !p.Valid() || !p.Set("SlotIdx", static_cast<std::int32_t>(index)) || !ue3::runtime::Call(link, fn, p))
+        return std::nullopt;
+    auto const r = p.Return<ue3::Rotator>();
+    return r ? std::optional<double>(Degrees(r->yaw)) : std::nullopt;
+}
+// A slot of `link`: its flags, place, direction and target (the slot across the obstacle).
+std::optional<Pick> PickOf(ue3::Object* link, int index, bool fromGame) {
+    if (!IsCoverLink(link)) return std::nullopt;
+    auto const slots = gLinkSlots.ElementsOf(link, 4096);
+    void const* const slot = slots ? slots->At(index) : nullptr;
+    if (slot == nullptr) return std::nullopt;
+    Pick p;
+    p.link = link;
+    p.index = index;
+    p.fromGame = fromGame;
+    p.kind = tv::CoverSlotKind(gSlotCanMantle.ReadBool(slot).value_or(false), gSlotCanClimbUp.ReadBool(slot).value_or(false));
+    p.enabled = gSlotEnabled.ReadBool(slot).value_or(true);
+    auto const at = SlotPlace(link, index);
+    auto const yaw = SlotFacing(link, index);
+    if (!at || !yaw) return std::nullopt;
+    p.at = *at;
+    p.yaw = *yaw;
+    p.name = std::format("{} slot {}", ue3::runtime::Get().NameText(link), index);
+    void const* const target = gSlotMantleTarget.Address(slot);
+    auto* targetLink = target != nullptr ? gTargetActor.Read<ue3::Object*>(target).value_or(nullptr) : nullptr;
+    int const targetIndex = target != nullptr ? gTargetSlotIdx.Read<std::int32_t>(target).value_or(-1) : -1;
+    if (IsCoverLink(targetLink) && targetIndex >= 0) {
+        p.target = std::format("{} slot {}", ue3::runtime::Get().NameText(targetLink), targetIndex);
+        p.targetAt = SlotPlace(targetLink, targetIndex);
+    }
+    return p;
+}
+// The level's cover list near the pawn: the slots that vault or climb within kListKeepM (a link prefiltered by its own place).
+void RefreshList(tv::Vec3 pawn, double now) {
+    if (gContext.world == gListWorld && now - gListAt < kListEveryS) return;
+    gListAt = now;
+    gListWorld = gContext.world;
+    std::vector<Pick> list;
+    unsigned links = 0;
+    auto* link = gContext.world ? gCoverList.Read<ue3::Object*>(gContext.world).value_or(nullptr) : nullptr;
+    while (link != nullptr && links < 8192 && list.size() < kListMax) {
+        ++links;
+        if (!IsCoverLink(link)) break;
+        auto const linkAt = player::Location(link);
+        bool const nearby = linkAt && std::hypot(linkAt->x - pawn.x, linkAt->y - pawn.y) < 3000.0 && std::abs(linkAt->z - pawn.z) < 1000.0;
+        if (auto const slots = nearby ? gLinkSlots.ElementsOf(link, 4096) : std::nullopt) {
+            for (std::int32_t i = 0; i < slots->count && list.size() < kListMax; ++i) {
+                void const* const slot = slots->At(i);
+                if (!gSlotCanMantle.ReadBool(slot).value_or(false) && !gSlotCanClimbUp.ReadBool(slot).value_or(false)) continue;
+                auto const at = SlotPlace(link, i);
+                if (!at || tv::LengthXY(*at - pawn) > kListKeepM * 100.0) continue;
+                if (auto p = PickOf(link, i, false)) {
+                    // Keep a slot's traced top across refreshes.
+                    for (Pick const& old : gList) if (old.Same(*p)) { p->topZ = old.topZ; p->topTried = old.topTried; }
+                    list.push_back(std::move(*p));
+                }
+            }
+        }
+        link = gNextCoverLink.Read<ue3::Object*>(link).value_or(nullptr);
+    }
+    gList = std::move(list);
+    gListLinks = links;
+}
+// The game's own FindCover(bWideCheck) on the default mode (the same call its vault and climb actions make), and its slot.
+GameCover FindGameCover(ue3::Object* mode) {
+    GameCover out;
+    auto* fn = gFindCover.Get();
+    ue3::Params p(ue3::runtime::Get(), fn);
+    if (mode == nullptr || !p.Valid() || !p.SetBool("bWideCheck", true) || !ue3::runtime::Call(mode, fn, p) || p.ReturnBool() != true)
+        return out;
+    void const* const info = gFoundCover.Address(p.Data());
+    if (info == nullptr) return out;
+    std::memcpy(out.info.data(), info, out.info.size());
+    out.found = true;
+    auto* link = gFoundLink.Read<ue3::Object*>(info).value_or(nullptr);
+    int const lt = gFoundLt.Read<std::int32_t>(info).value_or(-1);
+    int const rt = gFoundRt.Read<std::int32_t>(info).value_or(-1);
+    float const pct = gFoundPct.Read<float>(info).value_or(0.0f);
+    out.slot = PickOf(link, pct < 0.5f ? lt : rt, true);
+    return out;
+}
+// The head's flat yaw in the world (degrees), from the view the mod drew this tick (ME2's HeadYaw).
+std::optional<double> HeadYaw() {
+    auto const frame = view_anchor::Current();
+    if (!frame) return std::nullopt;
+    engine::Basis const axes = engine::OrientationToWorld(*frame, frame->head.orientation);
+    if (std::hypot(axes.forward.x, axes.forward.y) < 1e-3) return std::nullopt;
+    return std::atan2(axes.forward.y, axes.forward.x) * 180.0 / 3.14159265358979323846;
+}
+struct CoverCall {
+    ue3::Object* object = nullptr;
+    ue3::Function* function = nullptr;
+    ue3::Params* params = nullptr;
+};
+void CoverThunk(void* context) {
+    auto* const c = static_cast<CoverCall*>(context);
+    ue3::runtime::Call(c->object, c->function, *c->params);
+}
+// A CovPosInfo test (CanPerformClimb, CanPerformMantle) for FindCover's answer, asked as ME2 asks out of cover: with
+// `outOfCover`, m_bCanMantleOutsideOfCover set and the stick pushed forward (RemappedJoyUp 1, RemappedJoyRight 0) for the call;
+// with `facingYaw`, the pawn's yaw that for the call. All journalled, all put back in one_call's __finally.
+std::optional<bool> AskCoverTest(ue3::FunctionRef& test, ue3::FieldRef& infoField, GameCover const& cover, bool outOfCover,
+    std::optional<double> facingYaw) {
+    auto* fn = test.Get();
+    ue3::Params p(ue3::runtime::Get(), fn);
+    void* const info = p.Valid() ? infoField.Address(p.Data()) : nullptr;
+    if (!cover.found || info == nullptr || gContext.pc == nullptr || gContext.pawn == nullptr) return std::nullopt;
+    std::memcpy(info, cover.info.data(), cover.info.size());
+    one_call::Writes writes;
+    if (outOfCover) {
+        auto const* flag = gCanMantleOutside.Get();
+        if (flag == nullptr || flag->boolMask == 0) return std::nullopt;
+        auto* const word = reinterpret_cast<std::uint8_t*>(gContext.pc) + flag->offset;
+        float* const up = gRemappedUp.In<float>(gContext.pc);
+        float* const right = gRemappedRight.In<float>(gContext.pc);
+        if (up == nullptr || right == nullptr) return std::nullopt;
+        writes.Add(word, flag->boolMask, flag->boolMask);
+        writes.AddFloat(up, 1.0f);
+        writes.AddFloat(right, 0.0f);
+        write_journal::Wrote("Traversal.LE3.m_bCanMantleOutsideOfCover (one call)", word, 4);
+        write_journal::Wrote("Traversal.LE3.RemappedJoyUp (one call)", up, sizeof(float));
+        write_journal::Wrote("Traversal.LE3.RemappedJoyRight (one call)", right, sizeof(float));
+    }
+    if (facingYaw) {
+        if (auto* const rotation = gActorRotation.In<ue3::Rotator>(gContext.pawn)) {
+            writes.AddInt(&rotation->yaw, Units(*facingYaw));
+            write_journal::Wrote("Traversal.LE3.Rotation.Yaw (one call)", &rotation->yaw, sizeof(std::int32_t));
+        }
+    }
+    CoverCall call{gContext.pc, fn, &p};
+    gCoverCounts.wrongWrites += static_cast<unsigned>(one_call::Call(writes, &CoverThunk, &call));
+    return p.ReturnBool();
+}
+// The mantle action's own admission (BioPawn.CanDoCustomAction(31) -> SFXCustomAction_MantleOverCoverBase -> CanPerformMantleSlow
+// on the action's MyMantleInfo, anchored on FindCover's slot when the pawn has no valid anchor): what MantleCover's start asks.
+std::optional<bool> AskMantleAction() {
+    auto* fn = gCanDoAction.Get();
+    ue3::Params p(ue3::runtime::Get(), fn);
+    if (gContext.pawn == nullptr || !p.Valid() || !p.Set("CAction", kActionMantle) || !ue3::runtime::Call(gContext.pawn, fn, p))
+        return std::nullopt;
+    return p.ReturnBool();
+}
+// The game's answers in ME3's order (climb, then the mantle): `facingYaw` for the climb's test (the head's, the slot's in the step).
+tv::CoverAnswers AskCover(GameCover const& cover, std::optional<double> facingYaw) {
+    tv::CoverAnswers a;
+    ++gCoverCounts.asks;
+    if (!cover.found || !cover.slot) return a;
+    a.climb = AskCoverTest(gCanClimb, gClimbCoverInfo, cover, true, facingYaw);
+    a.mantle = AskMantleAction();
+    gCoverCounts.climbYes += a.climb.value_or(false) ? 1u : 0u;
+    gCoverCounts.mantleYes += a.mantle.value_or(false) ? 1u : 0u;
+    return a;
+}
+std::string Answer(std::optional<bool> const& v) { return !v ? "can't be asked" : *v ? "yes" : "no"; }
+
+// Where the player stands for the step's reach: the view's place (the pawn can sit 0.4 m from it), else the pawn's; facing: the head's.
+tv::StepSettings StepSettingsNow() {
+    tv::StepSettings s;
+    s.enabled = gSettings.stepTo && gStepReady;
+    s.reachM = gSettings.stepReachM;
+    s.facingDeg = gSettings.stepFacingDeg;
+    return s;
+}
+tv::StepReach ReachFor(Pick const& pick) {
+    auto const frame = view_anchor::Current();
+    auto const at = player::Location(gContext.pawn);
+    auto const rot = player::Rotation(gContext.pawn);
+    auto const head = HeadYaw();
+    if ((!frame && !at) || (!head && !rot)) return {};
+    tv::Vec3 const from = frame ? tv::Vec3{frame->headWorld.x, frame->headWorld.y, frame->headWorld.z} : tv::Vec3{at->x, at->y, at->z};
+    return tv::MayStepTo(from, head ? *head : Degrees(rot->yaw), pick.at, pick.yaw, StepSettingsNow());
+}
+bool LadderNear(tv::ClimbSettings const& climb) {
+    if (FindLadder()) return true;
+    auto const at = player::Location(gContext.pawn);
+    return climb.climb != tv::Climb::Use && at &&
+        ClimbNearest({at->x, at->y, at->z}, (std::max)(climb.climbReachM * 1.6, 1.6) * 100.0).has_value();
+}
+// The slot near the pawn, and (every kAskEveryS) the game's answers for FindCover's cover.
+void UpdateCoverNear(tv::ClimbSettings const& climb, double now) {
+    auto const at = player::Location(gContext.pawn);
+    if (!at) { gCoverNear = {}; return; }
+    tv::Vec3 const pawn{at->x, at->y, at->z};
+    RefreshList(pawn, now);
+    gCoverNear.ladderNear = LadderNear(climb);
+    if (now - gCoverNear.askedAt >= kAskEveryS) {
+        gCoverNear.askedAt = now;
+        gCoverNear.cover = FindGameCover(Mode());
+        std::optional<double> facing;
+        if (gSettings.headFacing) facing = HeadYaw();
+        gCoverNear.answers = gCoverNear.cover.slot && gCoverNear.cover.slot->kind != tv::Kind::None
+            ? AskCover(gCoverNear.cover, facing) : tv::CoverAnswers{};
+        gCoverNear.admitted = tv::ChooseCoverMove(gCoverNear.answers);
+        gCoverNear.headOffDeg.reset();
+        if (facing && gCoverNear.cover.slot) gCoverNear.headOffDeg = std::abs(tv::SignedDegrees(*facing - gCoverNear.cover.slot->yaw));
+    }
+    std::vector<tv::SlotCandidate> candidates;
+    std::vector<Pick const*> picks;
+    if (gCoverNear.cover.slot) {
+        candidates.push_back({gCoverNear.cover.slot->at, gCoverNear.cover.slot->kind, gCoverNear.cover.slot->enabled, true});
+        picks.push_back(&*gCoverNear.cover.slot);
+    }
+    for (Pick const& p : gList) {
+        candidates.push_back({p.at, p.kind, p.enabled, false});
+        picks.push_back(&p);
+    }
+    int const best = tv::PickSlot(pawn, candidates, gSettings.reachM);
+    std::optional<Pick> next = best >= 0 ? std::optional<Pick>(*picks[static_cast<std::size_t>(best)]) : std::nullopt;
+    if (next && gCoverNear.pick && next->Same(*gCoverNear.pick)) { next->topZ = gCoverNear.pick->topZ; next->topTried = gCoverNear.pick->topTried; }
+    else if (next) for (Pick const& p : gList) if (p.Same(*next)) { next->topZ = p.topZ; next->topTried = p.topTried; }
+    gCoverNear.pick = std::move(next);
+    gCoverNear.reach = gCoverNear.pick ? ReachFor(*gCoverNear.pick) : tv::StepReach{};
+    // Each change of the slot or the game's verdict, at most once a second: what was found, how far, and each test's answer (the
+    // climb's test also as the game answers it alone, without ME2's out-of-cover writes, for the record).
+    std::string const name = gCoverNear.pick ? gCoverNear.pick->name : std::string();
+    if ((name != gCoverNear.loggedName || gCoverNear.admitted != gCoverNear.loggedAdmitted) && now - gCoverNear.loggedAt >= kNearLogS) {
+        gCoverNear.loggedName = name;
+        gCoverNear.loggedAdmitted = gCoverNear.admitted;
+        gCoverNear.loggedAt = now;
+        if (!gCoverNear.pick) {
+            log::Info("traversal LE3: no slot that vaults or climbs within {:.1f} m (FindCover {}; {} slots of the cover list within "
+                      "{:.0f} m, {} links walked)", gSettings.reachM, gCoverNear.cover.found ? "found cover that doesn't" : "found nothing",
+                gList.size(), kListKeepM, gListLinks);
+        } else {
+            Pick const& p = *gCoverNear.pick;
+            std::string game = "FindCover found nothing";
+            if (gCoverNear.cover.slot) {
+                auto const alone = AskCoverTest(gCanClimb, gClimbCoverInfo, gCoverNear.cover, false, std::nullopt);
+                auto const mantle = AskCoverTest(gCanMantle, gMantleCoverInfo, gCoverNear.cover, true,
+                    gSettings.headFacing ? HeadYaw() : std::nullopt);
+                game = std::format("FindCover's slot {} ({}, {:.2f} m from the pawn): CanPerformClimb {} (alone {}), the mantle action's "
+                    "CanPerformMantleSlow {}, CanPerformMantle {}{}", gCoverNear.cover.slot->name, tv::Name(gCoverNear.cover.slot->kind),
+                    tv::LengthXY(gCoverNear.cover.slot->at - pawn) / 100.0, Answer(gCoverNear.answers.climb), Answer(alone),
+                    Answer(gCoverNear.answers.mantle), Answer(mantle),
+                    gCoverNear.headOffDeg ? std::format("; asked with the head's facing, {:.0f} deg off the slot", *gCoverNear.headOffDeg) : "");
+            }
+            log::Info("traversal LE3: next to {} ({}{}, {}): {:.2f} m from the pawn; {}; the game {}; the step {}", p.name, tv::Name(p.kind),
+                p.target.empty() ? std::string() : " over to " + p.target, p.fromGame ? "the game's FindCover" : "the cover list",
+                tv::LengthXY(p.at - pawn) / 100.0, game, gCoverNear.admitted != tv::Kind::None
+                    ? std::format("admits the {} from here", tv::Name(gCoverNear.admitted)) : std::string("admits nothing from here"),
+                gCoverNear.reach.ok ? std::format("may begin ({:.2f} m, the head {:.0f} deg off)", gCoverNear.reach.distanceM, gCoverNear.reach.offDeg)
+                                    : std::format("can't ({}: {:.2f} m, the head {:.0f} deg off)", gCoverNear.reach.why, gCoverNear.reach.distanceM,
+                                          gCoverNear.reach.offDeg));
+        }
+    }
+}
+// The pawn turned to the slot's direction before the move (ME2's rule with [Traversal] facing = head: admitted with the head's
+// facing, the move plays along the pawn's).
+void TurnPawnTo(Pick const& pick) {
+    auto* fn = gSetRotation.Get();
+    auto const was = player::Rotation(gContext.pawn);
+    if (!gSettings.headFacing || fn == nullptr || !was) return;
+    double const off = std::remainder(Degrees(was->yaw) - pick.yaw, 360.0);
+    if (std::abs(off) <= 1.0) return;
+    ue3::Params p(ue3::runtime::Get(), fn);
+    p.Set("NewRotation", ue3::Rotator{0, Units(pick.yaw), 0});
+    ue3::runtime::Call(gContext.pawn, fn, p);
+    write_journal::Wrote("Traversal.LE3.turn (SetRotation)", gContext.pawn, 0);
+    log::Info("traversal LE3: the pawn turned {:+.0f} deg to {}'s direction before the move", -off, pick.name);
+}
+// The game's own move for the slot it admitted: ClimbCover (33) or MantleCover (31) on the default mode.
+std::string CommitCover(tv::Kind kind, Pick const& pick, Link const& link, char const* how) {
+    Refresh(link);
+    char const* const call = kind == tv::Kind::ClimbUp ? "ClimbCover" : "MantleCover";
+    if (auto const* why = Guard(link)) return std::format("traversal LE3: {}: {} refused: {}", how, call, why);
+    auto* mode = Mode();
+    if (!mode) return "traversal LE3: default mode missing/owner mismatch";
+    ue3::Function* const fn = kind == tv::Kind::ClimbUp ? gClimb.Get() : gVault.Get();
+    ue3::Params p(ue3::runtime::Get(), fn);
+    if (!p.Valid()) return "traversal LE3: request parameters unavailable";
+    if (!gLife.Request(gContext.generation, Now())) return "traversal LE3: request already pending";
+    gRequested = kind == tv::Kind::ClimbUp ? "climb" : "vault";
+    gTarget = pick.name + (pick.target.empty() ? std::string() : " -> " + pick.target);
+    gActionName.clear(); gActionId = 0; gRecoveredAt = 0;
+    gCameraYawStart.reset(); gCameraYawDelta = 0;
+    if (auto const pov = player::CameraPov(player::Camera(gContext.pc)); pov && pov->rotation)
+        gCameraYawStart = tv::SignedDegrees(static_cast<double>(pov->rotation->yaw) * 360 / 65536);
+    gRecovered = false;
+    TurnPawnTo(pick);
+    ++gCoverCounts.commits;
+    if (!ue3::runtime::Call(mode, fn, p)) { gLife.Cancel(); ++gCoverCounts.commitsRefused; return "traversal LE3: dispatch failed"; }
+    Observe();
+    bool const began = gLife.phase == tv::ActionPhase::Started;
+    if (!began) ++gCoverCounts.commitsRefused;
+    gNote = std::format("{} dispatched by {}", gRequested, how);
+    gLastCover = std::format("{}: {}({}) {}", how, call, gTarget, began ? std::format("began the game's custom action {} ({})", gActionId,
+        gActionName) : std::format("was called, but no custom action began ({})", tv::Name(gLife.phase)));
+    return "traversal LE3: " + gLastCover;
+}
+// ---- The step to the slot (vr::traversal::StepWalk, ME2's rule and settings) ----
+void EndStep(char const* why, double now, std::optional<double> fromPawnM) {
+    gStep.Cancel();
+    gStepStick.active = false;
+    ++gCoverCounts.stepEnded;
+    std::string view;
+    if (auto const frame = view_anchor::Current(); frame && gStepPick)
+        view = std::format(", the view {:.2f} m", tv::LengthXY(gStepPick->at - tv::Vec3{frame->headWorld.x, frame->headWorld.y, frame->headWorld.z}) / 100.0);
+    log::Info("traversal LE3: the step to {} ended after {:.2f} s, {:.2f} m walked{}{}, the stick written {} times: {}",
+        gStepPick ? gStepPick->name : std::string("?"), gStep.Elapsed(now), gStep.Walked(),
+        fromPawnM ? std::format(", the pawn {:.2f} m from the slot", *fromPawnM) : std::string(), view, gStepStick.writes, why);
+}
+bool StartStep(Pick const& pick, tv::StepReach const& reach, double now) {
+    auto const at = player::Location(gContext.pawn);
+    if (!reach.ok || !at) return false;
+    double const fromPawn = tv::LengthXY(pick.at - tv::Vec3{at->x, at->y, at->z}) / 100.0;
+    gStep.Start(now, fromPawn);
+    gStepPick = pick;
+    gStepAskedAt = -1e9;
+    gStepAdmitted = tv::Kind::None;
+    gStepCover = {};
+    gStepStick = {};
+    ++gCoverCounts.steps;
+    log::Info("traversal LE3: double tap {:.2f} m from {} (the pawn {:.2f} m from it), the head {:.0f} deg off its direction: the game "
+              "doesn't admit the {} from here, so Shepard steps to it first (the game's own walk, the mod's stick; yours takes over)",
+        reach.distanceM, pick.name, fromPawn, reach.offDeg, tv::Name(pick.kind));
+    return true;
+}
+void TickStep(Link const& link, double now) {
+    if (!gStep.Active() || !gStepPick) { gStepStick.active = false; return; }
+    char const* const cancel = link.authoredSeated ? (link.sceneWhy != nullptr ? link.sceneWhy : "the scene blocks it")
+        : link.menuOpen ? "a menu opened"
+        : gContext.mode != 0 ? "not on foot"
+        : Moving() ? "a move began"
+        : !link.headTrackedView ? "no head-tracked view"
+        : nullptr;
+    auto const at = player::Location(gContext.pawn);
+    auto const camera = player::Rotation(gContext.pc);
+    if (cancel != nullptr || !at || !camera) {
+        EndStep(cancel != nullptr ? cancel : "Shepard's or the camera's place unknown", now, std::nullopt);
+        return;
+    }
+    tv::Vec3 const pawn{at->x, at->y, at->z};
+    double const fromPawn = tv::LengthXY(gStepPick->at - pawn) / 100.0;
+    if (now - gStepAskedAt >= kStepAskEveryS) {
+        gStepAskedAt = now;
+        gStepCover = FindGameCover(Mode());
+        // Facing the slot: the commit turns the pawn to it.
+        gStepAdmitted = gStepCover.slot && gStepCover.slot->kind != tv::Kind::None
+            ? tv::ChooseCoverMove(AskCover(gStepCover, gStepPick->yaw)) : tv::Kind::None;
+    }
+    auto const controllers = vr::controllers::Latest();
+    double const own = controllers.active ? std::hypot(controllers.left.stickX, controllers.left.stickY) : 0.0;
+    tv::StepSettings const settings = StepSettingsNow();
+    tv::StepEnd const end = gStep.Step(now, fromPawn, gStepAdmitted != tv::Kind::None, own, settings);
+    if (end == tv::StepEnd::None) {
+        gStepStick.active = true;
+        gStepStick.stick = tv::StickToward(pawn, gStepPick->at, Degrees(camera->yaw), settings);
+        gStepStick.atS = now;
+        return;
+    }
+    EndStep(tv::Name(end), now, fromPawn);
+    if (end == tv::StepEnd::Admitted && gStepCover.slot) {
+        ++gCoverCounts.stepMoves;
+        log::Info("{}", CommitCover(gStepAdmitted, *gStepCover.slot, link, "the step's end"));
+    }
+}
+// The step's stick into the player's input right after BioPlayerInput.PlayerInput read the pad (script calls it from PlayerTick,
+// the engine through ProcessEvent). Only the local player's input, only while the step keeps it fresh.
+void WriteStepStick(ue3::Object* input) {
+    if (!gStepStick.active || Now() - gStepStick.atS > 0.25 || input == nullptr || gContext.pc == nullptr ||
+        ue3::runtime::Get().OuterOf(input) != gContext.pc)
+        return;
+    float* const up = gJoyUp.In<float>(input);
+    float* const right = gJoyRight.In<float>(input);
+    ue3::Vector* const stick = gMoveStick.In<ue3::Vector>(input);
+    float* const mag = gMoveStickMag.In<float>(input);
+    float* const remappedUp = gRemappedUp.In<float>(gContext.pc);
+    float* const remappedRight = gRemappedRight.In<float>(gContext.pc);
+    if (up == nullptr || right == nullptr || remappedUp == nullptr || remappedRight == nullptr) return;
+    *up = *remappedUp = gStepStick.stick.up;
+    *right = *remappedRight = gStepStick.stick.right;
+    write_journal::Wrote("Traversal.LE3.step RawJoyUp", up, sizeof(float));
+    write_journal::Wrote("Traversal.LE3.step RawJoyRight", right, sizeof(float));
+    write_journal::Wrote("Traversal.LE3.step RemappedJoyUp", remappedUp, sizeof(float));
+    write_journal::Wrote("Traversal.LE3.step RemappedJoyRight", remappedRight, sizeof(float));
+    if (stick != nullptr) {
+        stick->x = gStepStick.stick.up;
+        stick->y = gStepStick.stick.right;
+        write_journal::Wrote("Traversal.LE3.step MoveStick", stick, sizeof(ue3::Vector));
+    }
+    if (mag != nullptr) {
+        *mag = std::hypot(gStepStick.stick.up, gStepStick.stick.right);
+        write_journal::Wrote("Traversal.LE3.step MoveStickMag", mag, sizeof(float));
+    }
+    ++gStepStick.writes;
+}
+void OnPlayerInputCf(ue3::Object* context, ue3::Function*, void*) { WriteStepStick(context); }
+void OnPlayerInputPe(ue3::Object* context, ue3::Function*, void*, void*) { WriteStepStick(context); }
+// The cue over the slot the double A acts on (ME2's: the cover's top between the slot and its target), exactly where a double A
+// would act: the game admits the move from here, the step to it would begin, or the step walks.
+void CoverCue(Link const& link, bool useFirst, tv::Cue& cue) {
+    if (!gCoverNear.pick) {
+        if (gCueShown) { gCueShown = false; gCueWhy.clear(); log::Info("traversal LE3: the cue hides: no slot that vaults or climbs near"); }
+        return;
+    }
+    Pick& p = *gCoverNear.pick;
+    if (!p.topTried) {
+        p.topTried = true;
+        tv::Vec3 const mid = p.targetAt ? tv::Vec3{0.5 * (p.at.x + p.targetAt->x), 0.5 * (p.at.y + p.targetAt->y), p.at.z} : p.at;
+        if (auto const hit = world_trace::Along(gContext.pawn, {static_cast<float>(mid.x), static_cast<float>(mid.y), static_cast<float>(mid.z + 150.0)},
+                {static_cast<float>(mid.x), static_cast<float>(mid.y), static_cast<float>(mid.z - 40.0)}))
+            p.topZ = hit->location.z;
+        for (Pick& old : gList) if (old.Same(p)) { old.topZ = p.topZ; old.topTried = true; }
+        log::Info("traversal LE3: {}'s cover top {}: the cue goes {}", p.name, p.topZ ? std::format("at z {:.0f}", *p.topZ)
+            : std::string("not found by a trace"), Fmt(tv::CuePoint(p.at, p.targetAt, p.topZ)));
+    }
+    auto const frame = view_anchor::Current();
+    if (!frame) return;
+    tv::Vec3 const point = tv::CuePoint(p.at, p.targetAt, p.topZ);
+    XrVector3f const at = engine::ToTracking(*frame, {point.x, point.y, point.z});
+    XrVector3f const head = frame->head.position;
+    double const distance = std::sqrt(std::pow(at.x - head.x, 2.0) + std::pow(at.y - head.y, 2.0) + std::pow(at.z - head.z, 2.0));
+    tv::CueInput ci;
+    ci.enabled = gSettings.cue;
+    ci.onFoot = gContext.mode == 0;
+    ci.focused = link.controllers;
+    ci.menuOpen = link.menuOpen;
+    ci.eligible = gCoverNear.admitted != tv::Kind::None || gCoverNear.reach.ok || gStep.Active();
+    ci.useFirst = useFirst;
+    ci.traversing = Moving();
+    ci.distanceM = distance;
+    ci.rangeM = gSettings.cueRangeM;
+    cue.visible = tv::CueShows(ci);
+    cue.kind = gCoverNear.admitted != tv::Kind::None ? gCoverNear.admitted : p.kind;
+    cue.position = at;
+    cue.heightDeg = gSettings.cueHeightDeg;
+    cue.exitValid = p.targetAt.has_value();
+    if (p.targetAt) cue.exit = engine::ToTracking(*frame, {p.targetAt->x, p.targetAt->y, p.targetAt->z});
+    cue.serial = static_cast<std::uint32_t>(ue3::runtime::Get().IndexOf(p.link)) * 64u + static_cast<std::uint32_t>(p.index & 63);
+    std::string const why = !cue.visible ? (!ci.eligible ? std::string(*gCoverNear.reach.why != '\0' ? gCoverNear.reach.why : "the game refuses it from here")
+                                                        : std::string("not now (a menu, no focus, A uses something, a move, too far from the head)"))
+        : gCoverNear.admitted != tv::Kind::None ? std::string("the game admits it from here")
+        : gStep.Active() ? std::string("the step to it walks") : std::string("a double A steps to it first");
+    if (cue.visible != gCueShown || (cue.visible && why != gCueWhy)) {
+        gCueShown = cue.visible;
+        gCueWhy = why;
+        log::Info("traversal LE3: the cue over {} {}: {} (the slot {:.2f} m from where you stand, the head {:.0f} deg off its direction)",
+            p.name, cue.visible ? "shows" : "hides", why, gCoverNear.reach.distanceM, gCoverNear.reach.offDeg);
+    }
+    if (cue.visible && cue.serial != gToldCueSerial) {
+        gToldCueSerial = cue.serial;
+        log::Info("traversal LE3: the cue '{}' shows over {}: the world point {} is ({:+.2f}, {:+.2f}, {:+.2f}) m from the head, {:.2f} m away",
+            tv::Label(cue.kind), p.name, Fmt(point), at.x - head.x, at.y - head.y, at.z - head.z, distance);
+    }
+}
+std::string CoverJson() {
+    namespace json = vr::test_request;
+    std::string pick = "null";
+    if (gCoverNear.pick) {
+        Pick const& p = *gCoverNear.pick;
+        pick = std::format("{{\"slot\":{},\"kind\":{},\"target\":{},\"fromGame\":{},\"at\":[{:.0f},{:.0f},{:.0f}],\"yaw\":{}}}",
+            json::JsonString(p.name), json::JsonString(tv::Name(p.kind)), json::JsonString(p.target), p.fromGame ? "true" : "false",
+            p.at.x, p.at.y, p.at.z, json::JsonNumber(p.yaw));
+    }
+    auto const answer = [](std::optional<bool> const& v) { return !v ? std::string("null") : *v ? std::string("true") : std::string("false"); };
+    return std::format("{{\"ready\":{},\"stepReady\":{},\"pick\":{},\"found\":{},\"climb\":{},\"mantle\":{},\"admitted\":{},"
+        "\"stepOk\":{},\"stepWhy\":{},\"ladderNear\":{},\"listSlots\":{},\"stepping\":{},\"doubleTaps\":{},\"commits\":{},"
+        "\"commitsRefused\":{},\"steps\":{},\"stepMoves\":{},\"stepEnded\":{},\"ladderHandOffs\":{},\"asks\":{},\"wrongWrites\":{},"
+        "\"last\":{}}}",
+        gCoverReady ? "true" : "false", gStepReady ? "true" : "false", pick, gCoverNear.cover.found ? "true" : "false",
+        answer(gCoverNear.answers.climb), answer(gCoverNear.answers.mantle), json::JsonString(tv::Name(gCoverNear.admitted)),
+        gCoverNear.reach.ok ? "true" : "false", json::JsonString(gCoverNear.reach.why), gCoverNear.ladderNear ? "true" : "false",
+        gList.size(), gStep.Active() ? "true" : "false", gCoverCounts.doubleTaps, gCoverCounts.commits, gCoverCounts.commitsRefused,
+        gCoverCounts.steps, gCoverCounts.stepMoves, gCoverCounts.stepEnded, gCoverCounts.ladderHandOffs, gCoverCounts.asks,
+        gCoverCounts.wrongWrites, json::JsonString(gLastCover));
+}
+// What a double A does now (vr::traversal::DecideDoubleTap): the ladder (the grip's, or the game's with climb = use), the cover move
+// the game admits, the step, or nothing; each logged.
+void DoubleTapAtCover(Link const& link, tv::ClimbSettings const& climb, double now) {
+    ++gCoverCounts.doubleTaps;
+    // The answers fresh for the press (the tick's may be up to kAskEveryS old).
+    gCoverNear.askedAt = -1e9;
+    UpdateCoverNear(climb, now);
+    tv::DoubleTapFacts f;
+    f.ladderNear = gCoverNear.ladderNear;
+    f.climb = climb.climb;
+    f.admitted = gCoverNear.admitted;
+    f.stepOk = gCoverNear.pick.has_value() && gCoverNear.reach.ok;
+    f.headTracked = link.headTrackedView;
+    tv::DoubleTap const what = tv::DecideDoubleTap(f);
+    switch (what) {
+    case tv::DoubleTap::Ladder:
+        log::Info("{}", Request("ladder", link));
+        break;
+    case tv::DoubleTap::LadderByGrip:
+        ++gCoverCounts.ladderHandOffs;
+        log::Info("traversal LE3: double tap next to a ladder: [Traversal] climb = {}, so a grip on a rung climbs it (game/TraversalClimb); "
+                  "the double A leaves it", tv::Name(climb.climb));
+        break;
+    case tv::DoubleTap::CoverMove:
+        if (gCoverNear.cover.slot) log::Info("{}", CommitCover(gCoverNear.admitted, *gCoverNear.cover.slot, link, "double tap"));
+        break;
+    case tv::DoubleTap::Step:
+        StartStep(*gCoverNear.pick, gCoverNear.reach, now);
+        break;
+    case tv::DoubleTap::Nothing:
+        log::Info("traversal LE3: double tap with nothing the game admits here{}{}", link.headTrackedView ? "" : " (no head-tracked view)",
+            gCoverNear.pick && *gCoverNear.reach.why != '\0' ? std::format(" (no step to {}: {}, {:.2f} m from where you stand, the head {:.0f} "
+                "deg off its direction)", gCoverNear.pick->name, gCoverNear.reach.why, gCoverNear.reach.distanceM, gCoverNear.reach.offDeg)
+                : std::string());
+        break;
+    }
+}
+void ResetCover() {
+    gCoverNear = {};
+    gList.clear();
+    gListAt = -1e9;
+    gListWorld = nullptr;
+    gListLinks = 0;
+    gStep.Cancel();
+    gStepPick.reset();
+    gStepStick = {};
+    gStepAdmitted = tv::Kind::None;
+    gStepCover = {};
+    gCueShown = false;
+    gCueWhy.clear();
+    gToldCueSerial = 0;
+}
 #endif
 } // namespace
 
@@ -724,6 +1386,34 @@ bool TryStartup() {
             ladders ? "from BioWorldInfo.Ladders" : "by FindLadderNode (BioWorldInfo.Ladders missing)", stage ? "read" : "unknown",
             pace ? "on" : "off (no CustomTimeDilation)", walkIn ? "on" : "off", sprintIn ? "on" : "off");
     }
+    // The double A at cover (lane BETA7, research/81 section 9.5): every name with its shape, else the double A keeps the old staged
+    // request (a ladder, else MantleCover). The step also needs the stick's fields.
+    {
+        bool cover = gCoverLinkClass.Get() && gSlotCanMantle.Get() && gSlotCanClimbUp.Get() && gSlotEnabled.Get() &&
+            gSlotMantleTarget.Get() && gTargetActor.Get() && gTargetSlotIdx.Get() && gLinkSlots.Inner() != nullptr &&
+            FieldShape(gCoverList, K::Object, 8) && FieldShape(gNextCoverLink, K::Object, 8) && FieldShape(gFoundLink, K::Object, 8) &&
+            FieldShape(gFoundLt, K::Int, 4) && FieldShape(gFoundRt, K::Int, 4) && FieldShape(gFoundPct, K::Float, 4) &&
+            FieldShape(gTargetActor, K::Object, 8) && FieldShape(gTargetSlotIdx, K::Int, 4) &&
+            FieldShape(gRemappedUp, K::Float, 4) && FieldShape(gRemappedRight, K::Float, 4) && FieldShape(gActorRotation, K::Struct, 12);
+        auto const* flag = gCanMantleOutside.Get();
+        cover = cover && flag != nullptr && flag->kind == K::Bool && flag->boolMask != 0;
+        for (auto* f : {&gSlotLocation, &gSlotRotation})
+            cover = cover && Signature(*f, 20, {{"SlotIdx", K::Int, 0, 4}, {"bForceUseOffset", K::Bool, 4, 4}, {"ReturnValue", K::Struct, 8, 12}});
+        cover = cover && Signature(gCanMantle, 60, {{"CoverInfo", K::Struct, 0, 56}, {"ReturnValue", K::Bool, 56, 4}}) &&
+            Signature(gCanDoAction, 24, {{"CAction", K::Int, 0, 4}, {"Sync", K::Object, 4, 8}, {"bForced", K::Bool, 12, 4},
+                {"PowerCustomAction", K::Int, 16, 4}, {"ReturnValue", K::Bool, 20, 4}}) &&
+            Signature(gSetRotation, 16, {{"NewRotation", K::Struct, 0, 12}, {"ReturnValue", K::Bool, 12, 4}});
+        gCoverReady = cover;
+        gStepReady = cover && gPlayerInputFn.Get() != nullptr && FieldShape(gMoveStick, K::Struct, 12) && FieldShape(gMoveStickMag, K::Float, 4);
+        if (gStepReady) {
+            engine::call_function::AddPostHandler(gPlayerInputFn.Get(), &OnPlayerInputCf);
+            engine::process_event::AddPostHandler(gPlayerInputFn.Get(), &OnPlayerInputPe);
+        }
+        log::Info("traversal LE3: the double A at cover {} (FindCover's slot or the cover list's, CanPerformClimb then the mantle action's "
+                  "CanPerformMantleSlow, ClimbCover 33 / MantleCover 31), the step to the slot {}; the double A itself {} by default",
+            gCoverReady ? "ready" : "unavailable (a name or shape missing: the double A asks a ladder or MantleCover, as before)",
+            gStepReady ? "ready" : "unavailable", kDoubleTapByDefault ? "on" : "off");
+    }
     engine::call_function::AddPostHandler(gStart.Get(), &OnStart);
     engine::process_event::AddPostHandler(gStart.Get(), &OnStartPe);
     engine::call_function::AddPostHandler(gEnd.Get(), &OnEnd);
@@ -748,24 +1438,47 @@ void Tick(Link const& link, tv::Settings const& settings) {
         Bool(gContext.pc, gIgnored) == false && gPhysics.Read<std::uint8_t>(gContext.pawn) == 1) {
         gRecovered = true;
         gRecoveredAt = Now();
+        auto const at = player::Location(gContext.pawn);
+        log::Info("traversal LE3: #{} {} over: walking again {:.2f} s after its end, the pawn at {}", gLife.serial, tv::Name(gLife.kind),
+            gLife.endedAt > 0 ? gRecoveredAt - gLife.endedAt : -1.0, at ? Fmt({at->x, at->y, at->z}) : std::string("?"));
     }
     // The roll refused on foot in VR (OnRollAsked): the head-tracked view, on foot.
     gRefuseRollNow = link.headTrackedView && gContext.mode == 0;
     gRefuseRollMs = GetTickCount64();
     bool const allowed = Guard(link) == nullptr;
+    tv::ClimbSettings const climbSettings = traversal::climb::ReadSettings();
+    // The double A at cover (lane BETA7): the slot near the pawn, the game's answers and the step's reach, only with the double A and
+    // the requests on (nothing of it runs otherwise).
+    if (gCoverReady && link.le3DoubleTap && allowed && gContext.mode == 0 && !Moving() && !gStep.Active()) {
+        UpdateCoverNear(climbSettings, Now());
+    } else if (!gStep.Active()) {
+        gCoverNear.pick.reset();
+        gCoverNear.admitted = tv::Kind::None;
+        gCoverNear.reach = {};
+        gCoverNear.ladderNear = false;
+    }
     tv::PressInput input;
     input.nowS = Now(); input.down = link.controllers && link.rightA; input.focused = link.controllers && allowed;
     input.menuOpen = link.menuOpen; input.onFoot = gContext.mode == 0; input.authoredSeated = link.authoredSeated;
-    input.traversing = Moving(); input.eligible = allowed; // eligibility of a REQUEST, native owns action admission
+    // Eligibility of a REQUEST (the native owns the action's admission): with the double A at cover as ME2's, where the game admits
+    // a move from here, a step to a slot would begin, or a ladder is near.
+    input.traversing = Moving();
+    input.eligible = allowed && (!gCoverReady || gCoverNear.admitted != tv::Kind::None || gCoverNear.reach.ok ||
+        gCoverNear.ladderNear || gStep.Active());
     auto* selection = Object(gSelection, gContext.pc);
     auto* target = Object(gSelectionTarget, selection);
     input.useFirst = selection == nullptr || (target != nullptr && !ue3::IsA(target, gLadderClass) &&
         gSelectionCombat.ReadBool(selection) != true);
     auto const tap = gPresses.Step(input, gSettings.doubleTapS);
     if (tap == tv::Tap::Double && link.le3DoubleTap && allowed && gSettings.commit) {
-        auto const ladder = FindLadder();
-        log::Info("{}", Request(ladder ? "ladder" : "vault", link));
+        if (gCoverReady) {
+            DoubleTapAtCover(link, climbSettings, Now());
+        } else {
+            auto const ladder = FindLadder();
+            log::Info("{}", Request(ladder ? "ladder" : "vault", link));
+        }
     }
+    TickStep(link, Now());
     bool const evadeEdge = link.evadeDown && !gEvadeDown;
     gEvadeDown = allowed ? link.evadeDown : true; // release after interrupted ownership, never replay a menu-held evade
     if (evadeEdge && allowed) log::Info("{}", Request("evade", link));
@@ -787,8 +1500,10 @@ void Tick(Link const& link, tv::Settings const& settings) {
         maskOwned = false;
     }
     // A ladder cue promises a discovered approach, not an admitted action. Native use rechecks collision at commit.
-    // Only where a double A would act (the cue on by default since 2026-11-19: never a promise the opt-in double tap can't keep).
-    if (gSettings.cue && link.le3DoubleTap && allowed && !Moving() && !input.useFirst) {
+    // Only where a double A would act (the cue on by default since 2026-11-19: never a promise the opt-in double tap can't keep):
+    // with a climb setting other than use the grip climbs the ladder and the climb driver shows its own cue.
+    if (gSettings.cue && link.le3DoubleTap && allowed && !Moving() && !input.useFirst &&
+        (!gCoverReady || climbSettings.climb == tv::Climb::Use)) {
         auto const ladder = FindLadder();
         auto const frame = view_anchor::Current();
         if (ladder && frame) {
@@ -803,19 +1518,31 @@ void Tick(Link const& link, tv::Settings const& settings) {
             }
         }
     }
+    // The vault's or climb's cue over the slot (ME2's), where no ladder is near.
+    if (gCoverReady && link.le3DoubleTap && (allowed || gStep.Active()) && !cue.visible && !gCoverNear.ladderNear) {
+        CoverCue(link, input.useFirst, cue);
+    } else if (gCueShown) {
+        gCueShown = false;
+        gCueWhy.clear();
+        log::Info("traversal LE3: the cue hides: {}", gCoverNear.ladderNear ? "a ladder is near" : "the double A isn't admitted now "
+            "(a move, a menu or scene, a control held, or the double A off)");
+    }
     // Ladders: the one climb driver (game/TraversalClimb): the grip, the game's start, the dip; its cue over the opt-in's.
-    traversal::climb::Tick(ClimbAdapter(), link, traversal::climb::ReadSettings(), gSettings, cue);
+    traversal::climb::Tick(ClimbAdapter(), link, climbSettings, gSettings, cue);
     tv::Publish(cue);
     if (link.setCue) link.setCue(&cue);
 #endif
 }
 bool Moving() { return gLife.Busy() || (gLife.action != 0 && !gRecovered); }
 bool FloorMoving() { return Moving() && gLife.kind != tv::Kind::Evade; }
+#if defined(MEVR_GAME_LE3)
+bool Stepping() { return gStep.Active(); }
+#endif
 std::string StatusJson() {
     namespace json = vr::test_request;
 #if defined(MEVR_GAME_LE3)
-    std::string const climbJson = std::format(",\"climb\":{},\"walkInsRefused\":{},\"sprintInsRefused\":{}}}",
-        traversal::climb::StatusJson(), gWalkInsRefused, gSprintInsRefused);
+    std::string const climbJson = std::format(",\"cover\":{},\"climb\":{},\"walkInsRefused\":{},\"sprintInsRefused\":{}}}",
+        CoverJson(), traversal::climb::StatusJson(), gWalkInsRefused, gSprintInsRefused);
 #define MEVR_LE3_CLOSE ""
 #else
 #define MEVR_LE3_CLOSE "}}"
@@ -867,6 +1594,31 @@ std::string Command(std::string const& args, Link const& link) {
         return traversal::climb::Command(value + rest, ClimbAdapter(), link);
     }
     if (verb == "ladder" || verb == "vault" || verb == "climb" || verb == "evade") return Request(verb, link);
+    // The double A at cover without controllers (lane BETA7): what it finds (near), what it would do (go), the cover list (slots).
+    if (verb == "near" || verb == "go" || verb == "slots") {
+        Refresh(link);
+        if (!gCoverReady) return "traversal LE3: the double A at cover is unavailable (see the startup line)";
+        if (auto const* why = Guard(link)) return std::string("traversal LE3: ") + why;
+        tv::ClimbSettings const climbSettings = traversal::climb::ReadSettings();
+        if (verb == "go") {
+            DoubleTapAtCover(link, climbSettings, Now());
+            return "traversal LE3: go (as a double A): " + gLastCover + "; " + CoverJson();
+        }
+        gCoverNear.askedAt = -1e9;
+        gCoverNear.loggedName = "?";
+        gListAt = -1e9;
+        UpdateCoverNear(climbSettings, Now());
+        if (verb == "near") return "traversal LE3: " + CoverJson();
+        auto const at = player::Location(gContext.pawn);
+        std::string out = std::format("traversal LE3: {} slots that vault or climb within {:.0f} m ({} links walked)", gList.size(), kListKeepM,
+            gListLinks);
+        for (Pick const& p : gList) {
+            out += std::format("\n  {}: {} at {} yaw {:.0f}{}{}", p.name, tv::Name(p.kind), Fmt(p.at), p.yaw,
+                p.target.empty() ? std::string() : " -> " + p.target + (p.targetAt ? " at " + Fmt(*p.targetAt) : std::string()),
+                at ? std::format(", {:.2f} m from the pawn", tv::LengthXY(p.at - tv::Vec3{at->x, at->y, at->z}) / 100.0) : std::string());
+        }
+        return out;
+    }
     if (verb == "probe") {
         Refresh(link);
         if (auto const* why = Guard(link)) return std::string("traversal LE3: ") + why;
@@ -877,13 +1629,23 @@ std::string Command(std::string const& args, Link const& link) {
 #else
     (void)link;
 #endif
-    return "traversal LE3: status | requests on/off | probe | ladder | vault | climb | evade (uses native movement direction)";
+#if defined(MEVR_GAME_LE3)
+#define MEVR_LE3_VERBS " | near | go | slots (the double A at cover)"
+#else
+#define MEVR_LE3_VERBS ""
+#endif
+    return "traversal LE3: status | requests on/off | probe | ladder | vault | climb | evade (uses native movement direction)" MEVR_LE3_VERBS;
 }
+#undef MEVR_LE3_VERBS
 void Shutdown() {
 #if defined(MEVR_GAME_LE3)
     traversal::climb::Shutdown(ClimbAdapter());
     ClearPresentation(true);
     gViewContext = {};
+    ResetCover();
+    gCoverReady = gStepReady = false;
+    gCoverCounts = {};
+    gLastCover = "null";
 #endif
     gViewGeneration = gViewWrites = 0;
     gStarted = gRequests = false;
@@ -897,6 +1659,7 @@ void Shutdown() {
     gNote = "LE3 traversal off";
 #if defined(MEVR_GAME_LE3)
     gContext = {};
+    gRequests = kDoubleTapByDefault;  // the next startup's (a hot reload's) default
 #endif
 }
 } // namespace mevr::game::traversal::le3

@@ -4938,6 +4938,49 @@ void CheckTraversalSystem() {
     PARAM(ABioPlayerController_execAutoUseFromStorm_Parms, "SFXGame.BioPlayerController.AutoUseFromStorm", ReturnValue);
     CheckFunction("SFXGame.BioPlayerController.TryUseLadder");
     CheckFunction("SFXGame.BioPlayerController.CanUseLadder");
+    // ME3's double A at cover (lane BETA7, research/81 section 9.5; game/Le3Traversal): the cover list and its slots' flags, the
+    // game's own tests (CanPerformClimb with ME2's one-call writes, CanPerformMantle for the record, the mantle action's
+    // CanDoCustomAction), the commit (ClimbCover, MantleCover), the pawn's turn, the step's stick.
+    CheckField("Engine.WorldInfo", "CoverList", SDK_FIELD(AWorldInfo, CoverList));
+    CheckField("Engine.CoverLink", "NextCoverLink", SDK_FIELD(ACoverLink, NextCoverLink));
+    CheckField("Engine.CoverLink", "Slots", SDK_FIELD(ACoverLink, Slots));
+    CheckElement("Engine.CoverLink", "Slots", static_cast<long long>(sizeof(FCoverSlot)));
+    CheckPath("Engine.CoverLink", {"Slots", "bCanMantle"}, SDK_BOOL(FCoverSlot, bCanMantle));
+    CheckPath("Engine.CoverLink", {"Slots", "bCanClimbUp"}, SDK_BOOL(FCoverSlot, bCanClimbUp));
+    CheckPath("Engine.CoverLink", {"Slots", "bEnabled"}, SDK_BOOL(FCoverSlot, bEnabled));
+    CheckPath("Engine.CoverLink", {"Slots", "MantleTarget"}, SDK_FIELD(FCoverSlot, MantleTarget));
+    CheckPath("Engine.CoverLink", {"Slots", "MantleTarget", "Actor"},
+        SDK_AT(offsetof(FCoverSlot, MantleTarget) + offsetof(FCoverReference, Actor), 8));
+    CheckPath("Engine.CoverLink", {"Slots", "MantleTarget", "SlotIdx"},
+        SDK_AT(offsetof(FCoverSlot, MantleTarget) + offsetof(FCoverReference, SlotIdx), 4));
+    CheckField("SFXGame.BioPlayerController", "m_bCanMantleOutsideOfCover", SDK_BOOL(ABioPlayerController, m_bCanMantleOutsideOfCover));
+    CheckField("SFXGame.BioPlayerController", "RemappedJoyUp", SDK_FIELD(ABioPlayerController, RemappedJoyUp));
+    CheckField("SFXGame.BioPlayerController", "RemappedJoyRight", SDK_FIELD(ABioPlayerController, RemappedJoyRight));
+    CheckField("Engine.PlayerInput", "RawJoyUp", SDK_FIELD(UPlayerInput, RawJoyUp));
+    CheckField("Engine.PlayerInput", "RawJoyRight", SDK_FIELD(UPlayerInput, RawJoyRight));
+    CheckField("SFXGame.BioPlayerInput", "MoveStick", SDK_FIELD(UBioPlayerInput, MoveStick));
+    CheckField("SFXGame.BioPlayerInput", "MoveStickMag", SDK_FIELD(UBioPlayerInput, MoveStickMag));
+    CheckFunction("SFXGame.BioPlayerInput.PlayerInput");
+    CheckFunction("SFXGame.SFXGameModeDefault.MantleCover");
+    CheckFunction("SFXGame.SFXGameModeDefault.ClimbCover");
+    CheckFunction("SFXGame.BioPlayerController.CanPerformClimb");
+    PARAM(ABioPlayerController_execCanPerformClimb_Parms, "SFXGame.BioPlayerController.CanPerformClimb", CoverInfo);
+    PARAM(ABioPlayerController_execCanPerformClimb_Parms, "SFXGame.BioPlayerController.CanPerformClimb", ReturnValue);
+    CheckFunction("SFXGame.BioPlayerController.CanPerformMantle");
+    PARAM(ABioPlayerController_execCanPerformMantle_Parms, "SFXGame.BioPlayerController.CanPerformMantle", CoverInfo);
+    PARAM(ABioPlayerController_execCanPerformMantle_Parms, "SFXGame.BioPlayerController.CanPerformMantle", ReturnValue);
+    CheckFunction("SFXGame.BioPawn.CanDoCustomAction");
+    PARAM(ABioPawn_eventCanDoCustomAction_Parms, "SFXGame.BioPawn.CanDoCustomAction", CAction);
+    PARAM(ABioPawn_eventCanDoCustomAction_Parms, "SFXGame.BioPawn.CanDoCustomAction", Sync);
+    PARAM(ABioPawn_eventCanDoCustomAction_Parms, "SFXGame.BioPawn.CanDoCustomAction", PowerCustomAction);
+    PARAM(ABioPawn_eventCanDoCustomAction_Parms, "SFXGame.BioPawn.CanDoCustomAction", ReturnValue);
+    PARMS(ABioPawn_eventCanDoCustomAction_Parms, "SFXGame.BioPawn.CanDoCustomAction");
+    PARAM(ACoverLink_execGetSlotLocation_Parms, "Engine.CoverLink.GetSlotLocation", SlotIdx);
+    PARAM(ACoverLink_execGetSlotLocation_Parms, "Engine.CoverLink.GetSlotLocation", ReturnValue);
+    PARAM(ACoverLink_execGetSlotRotation_Parms, "Engine.CoverLink.GetSlotRotation", SlotIdx);
+    PARAM(ACoverLink_execGetSlotRotation_Parms, "Engine.CoverLink.GetSlotRotation", ReturnValue);
+    CheckFunction("Engine.Actor.SetRotation");
+    CheckField("Engine.Actor", "Rotation", SDK_FIELD(AActor, Rotation));
 #endif
 #if defined(MEVR_GAME_LE1)
     CheckField("SFXGame.BioPawnBehavior", "m_oCurrentModalActive", SDK_FIELD(UBioPawnBehavior, m_oCurrentModalActive));

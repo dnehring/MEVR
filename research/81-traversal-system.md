@@ -801,6 +801,29 @@ anywhere on the three missions waits for a roll, an evade, a sprint or a mantle:
 three drops). No save on this machine reaches them (section 1.3): a new career by script, or `open BioP_ProEar` /
 `BioP_ProMar` / `BioP_KroGar` with Shepard placed at a crossing (`mevr setloc`, the crossing's `fromAt` from `--nav-graph`).
 
+**Built by lane BETA7 (2026-11-27; section 9.8):** steps 1-3 and the ladder hand-off, offline, the double A still off by
+default; step 4's flip is written down below and left for the game-run lane; step 5's run is
+`tools/le2-halcyon-run/me3-crossings.ps1`. The game's own order turned out to be the admission's, not the flags': ME3's
+`TryCoverAction` asks `CanPerformClimb(CoverInfo)` first and climbs if it says yes, then `CanPerformMantle(CoverInfo)` and
+`BioPawn.CanPerformMantleSlow` and mantles (read from the game's script, 2026-11-27); the slot's `bCanClimbUp` before
+`bCanMantle` is only the cue's word before the game is asked.
+
+**The default's flip (prepared, not made).** One line: `src/game/Le3Traversal.hpp` line 11,
+`inline constexpr bool kDoubleTapByDefault = false;` to `true`. It is read in three places, nothing else changes:
+`src/mod/Mod.cpp` line 295 (`bool gTraversalGestures = mevr::game::traversal::le3::kDoubleTapByDefault;`, ME3 builds only:
+`Link::le3DoubleTap`), `src/game/Le3Traversal.cpp` line 32 (`gRequests = kDoubleTapByDefault`: the staged requests the double A
+goes through) and line 1662 (the same after a shutdown, for the next startup). The shared setting stays the player's off
+(`[Traversal] commit = 0`: measure and cue only, as on ME2; `enabled = 0` stands the module down); `mevr traversal gestures off`
+the session's. ME2's double A has no other switch, so ME3's is then ME2's. The startup line says which
+(`traversal LE3: the double A at cover ready ...; the double A itself on|off by default`). With the flip, also in the same
+landing: CHANGELOG (player-facing: "ME3: double-tap A at a low wall or ledge to vault or climb, as on ME2"), T33's state, the
+ledger's "Traversal, vault" ME3 cell, notes/headset-checklist.md's line, and **the controller guide's line for the double A on
+the sequels** (the owner's yes, 2026-11-27, section 9.8.6): today neither our menu nor the controller guide mentions it on any game
+(ME2's included; the guide's A line is "Use, hold: sprint"), so the flip's landing adds one, on ME2 and ME3, e.g. "Double-tap A
+at a low wall or ledge: vault or climb up" (`core/vr/MenuSettings` GuideTexts: a host change, so host and mod deploy together;
+the look offline with `mevr-menu-preview`).
+
+
 ### 9.6 The recommendation (the owner's question)
 
 1. **Recommended: the double A on by default on ME3, as on ME2, once the lane above (climb, step, cue, ladder hand-off)
@@ -825,3 +848,156 @@ three drops). No save on this machine reaches them (section 1.3): a new career b
   reads the stick.
 - `ForcePlayerIntoCover`'s forced draw and teleport in the headset; `Melee_from_Cover_Tutorial` and `Cover_Movement_Tutorial`
   not holding progress; Menae's `Controlled_Slide`.
+
+### 9.8 The build (lane BETA7, 2026-11-27): ME3's double A at cover, an implementation guide
+
+#### 9.8.1 Where each piece lives
+
+| Piece | File | What it does |
+|---|---|---|
+| The rules (unit-tested, `tests/TraversalTests.cpp` `TestCoverMoves`) | `core/vr/Traversal` | `ChooseCoverMove(CoverAnswers)`: ME3's order (climb, then mantle; unknown is no); `CoverSlotKind(canMantle, canClimbUp)`; `PickSlot(pawn, candidates, reachM)`: the game's own FindCover slot within reach before the cover list's nearest; `DecideDoubleTap(DoubleTapFacts)`: a ladder first (`LadderByGrip` with `[Traversal] climb` other than `use`, `Ladder` with `use`), then `CoverMove`, then `Step`, else `Nothing`. `StepWalk`, `MayStepTo`, `StickToward`, `CuePoint`, `CueShows` unchanged (ME2's) |
+| One-call writes (unit-tested, `TestOneCallWrites`, a faulting call's writes put back) | `game/OneCallWrites.hpp` (header-only) | `one_call::Writes` (up to 8 masked 32-bit words) and `Call(writes, thunk, context)`: set, call, put back in a `__finally`. ME2's `Le2Traversal.cpp` keeps its own copy of the same rule until it is touched |
+| ME3's adapter | `game/Le3Traversal.cpp`, block "The double A at cover" (ME3 builds only) | the slot (`FindGameCover`, `RefreshList`, `PickOf`), the answers (`AskCover`, `AskCoverTest`, `AskMantleAction`), `UpdateCoverNear`, `CommitCover`, the step (`StartStep`, `TickStep`, `WriteStepStick` on `BioPlayerInput.PlayerInput`), `CoverCue`, `DoubleTapAtCover`, `CoverJson`; the end of every move logged (`End`) and its recovery (`Tick`) |
+| The flip | `game/Le3Traversal.hpp` `kDoubleTapByDefault` | above |
+| Comfort | `game/Traversal.cpp` `Stepping()` | on ME3 the step counts as walking for the vignette, as ME2's (`le3::Stepping()`) |
+| Rows | `engine/ReflectCheck` `CheckTraversalSystem` (LE3) | `WorldInfo.CoverList`, `CoverLink.NextCoverLink`/`Slots` and the slot's `bCanMantle`, `bCanClimbUp`, `bEnabled`, `MantleTarget.Actor`/`SlotIdx`, `m_bCanMantleOutsideOfCover`, `RemappedJoyUp`/`Right`, `PlayerInput.RawJoyUp`/`Right`, `BioPlayerInput.MoveStick`/`MoveStickMag`/`PlayerInput`, `SFXGameModeDefault.MantleCover`/`ClimbCover`, `CanPerformClimb`, `CanPerformMantle`, `BioPawn.CanDoCustomAction`, `GetSlotLocation`/`Rotation`, `Actor.SetRotation`/`Rotation` |
+| The run | `tools/le2-halcyon-run/me3-crossings.ps1` (+ `me3-crossings-common.ps1`, tested by `test-session.ps1`) | section 9.8.4 |
+
+Why `BioPawn.CanDoCustomAction(31)` and not `CanPerformMantleSlow` with a mod-owned `MantleInfo`: `MantleInfo` (0x398 bytes)
+holds three `CoverSlot` copies (`CPF_NeedCtorLink`: engine arrays), and `CanPerformMantleSlow` copies a slot into it out of cover;
+a params block of ours would leak those arrays on every ask (10 a second near cover). `CanDoCustomAction(31)` runs the mantle
+action's own `InternalCanDoCustomAction`, which asks `CanPerformMantleSlow` on the action's own `MyMantleInfo`: exactly what
+`MantleCover`'s `StartCustomAction(31)` asks, nothing allocated by us (research/le3-traversal-adapter.md's rule). Why not
+`CanDoCustomAction(33)` for the climb: `SFXCustomAction_PlayerMantleUp.InternalCanDoCustomAction` caches its `MovementPath`
+(an ask that says yes and isn't followed by the climb would leave a path that a later `ClimbCover` anywhere takes); the climb is
+asked by `CanPerformClimb` alone, as `TryCoverAction` does.
+
+#### 9.8.2 What happens, tick by tick (ME3, the double A on)
+
+1. Only while `Link::le3DoubleTap`, the staged guard (`Guard`: the requests on, no menu or scene, movement admitted, out of the
+   game's cover, not storming, no action, no reload or zoom, every control released but A) and game mode 0, no move and no step:
+   `UpdateCoverNear`.
+2. Every 1 s the cover list (`WorldInfo.CoverList` -> `NextCoverLink`) is walked: links within 30 m, their slots that vault or
+   climb (`bCanMantle`, `bCanClimbUp`) within 6 m, at most 256 (`RefreshList`). Every 0.1 s the game's own `FindCover(bWideCheck)`
+   on the default mode (out of cover it looks along the controller's rotation, or the stick's push past 0.8, within
+   `CoverAcquireParams.MaxDist`), its slot `LtToRtPct < 0.5 ? Lt : Rt` (the choice the game's mantle and climb actions make).
+3. If that slot vaults or climbs, the game is asked (`AskCover`): `CanPerformClimb` with FindCover's `CovPosInfo` unchanged and
+   ME2's one-call writes (`m_bCanMantleOutsideOfCover` set, `RemappedJoyUp` 1, `RemappedJoyRight` 0, and with `[Traversal]
+   facing = head` the pawn's `Rotation.Yaw` the head's), then the mantle action's `CanDoCustomAction(31)`. `ChooseCoverMove`.
+4. The slot the double A acts on (`PickSlot`, within `[Traversal] reachM` 1.5 m and 1.2 m up or down): FindCover's if it vaults or
+   climbs, else the list's nearest. The step's reach (`MayStepTo` from the view's place and the head's yaw: `stepReachM` 1.5,
+   `stepFacingDeg` 60). A ladder near (`FindLadderNode`, or with a grip setting the climb driver's discovery within 1.6 m).
+5. Each change of the slot or the verdict, at most once a second: `traversal LE3: next to <slot> (<kind> over to <target>, the
+   game's FindCover | the cover list): D m from the pawn; FindCover's slot <slot> (...): CanPerformClimb yes|no (alone yes|no),
+   the mantle action's CanPerformMantleSlow yes|no, CanPerformMantle yes|no; ...; the game admits the <kind> from here | admits
+   nothing from here; the step may begin | can't (<why>)`. "Alone" is the climb's test without ME2's writes, and
+   `CanPerformMantle` is asked only for this line: the run's evidence for section 9.7's [verify].
+6. A press is eligible (`PressInput::eligible`) where the game admits a move, the step may begin, a ladder is near, or a step walks.
+   A double A (`[Traversal] doubleTapS`, `commit` on) asks fresh answers, then `DecideDoubleTap`:
+   - `LadderByGrip`: `traversal LE3: double tap next to a ladder: [Traversal] climb = dip, so a grip on a rung climbs it
+     (game/TraversalClimb); the double A leaves it`. With `climb = use`: `Request("ladder")` (`TryUseLadder`, the old way).
+   - `CoverMove`: `CommitCover`: the guard again, the lifecycle's request (`vault` or `climb`), the pawn turned to the slot's
+     direction (`SetRotation`, with `facing = head`; `traversal LE3: the pawn turned ...`), `MantleCover` or `ClimbCover` on the
+     default mode, then `traversal LE3: double tap: MantleCover(<slot> -> <target>) began the game's custom action 31 (<action>)`
+     or `... was called, but no custom action began (<phase>)`.
+   - `Step`: `traversal LE3: double tap D m from <slot> (the pawn P m from it), the head A deg off its direction: the game doesn't
+     admit the <kind> from here, so Shepard steps to it first ...`.
+7. The step (`TickStep`): ends on a menu, a scene, not on foot, a move, no head-tracked view; every 0.05 s FindCover and the
+   answers with the pawn's yaw the slot's; `StepWalk.Step` (the player's stick past 0.3, 1 s without getting nearer, 4 s); the
+   stick toward the slot in the controller's yaw (`StickToward`, eased within 0.8 m) written after `BioPlayerInput.PlayerInput`
+   into `RawJoyUp`/`Right`, `MoveStick` (X up, Y right), `MoveStickMag` and the controller's `RemappedJoyUp`/`Right`
+   (journalled `Traversal.LE3.step ...`), only while fresh (0.25 s). At the game's yes: `traversal LE3: the step to <slot> ended
+   after T s, W m walked, ...: the game admits the vault from here`, then `CommitCover(..., "the step's end")`.
+8. The move: `traversal LE3: #N native action observed: <action>` at its start (as before), and now at its end
+   `traversal LE3: #N <kind> (request <vault|climb>, custom action <id> <action>) ended|was interrupted after T s: the pawn went
+   H m flat and rose R m; target <slot -> target>` and when walking again `traversal LE3: #N <kind> over: walking again T s after
+   its end, the pawn at (x, y, z)`. The floor lock's hold and the base body through it as before (`FloorMoving`).
+9. The cue (`CoverCue`, ME2's): the label `Vault` / `Climb up` (the admitted kind, else the slot's) over the cover's top between
+   the slot and its target (one `world_trace::Along` per slot), shown where a double A would act (admitted, the step may begin,
+   or it walks), within `cueRangeM`; each change logged (`traversal LE3: the cue over <slot> shows|hides: <why>`). Not near a
+   ladder (the climb driver's "Use ladder" cue; with `climb = use` the old ladder cue). `plugin/TraversalCue` already draws both
+   kinds (ME2's): no host change.
+
+Console (ME3): `mevr traversal near` (the finder and the answers now, as JSON), `go` (what a double A would do, without
+controllers), `slots` (the cover list's slots near Shepard); the status's `"cover"` block (`ready`, `stepReady`, `pick`, `found`,
+`climb`, `mantle`, `admitted`, `stepOk`, `stepWhy`, `ladderNear`, `listSlots`, `stepping`, the counts, `last`). Off by default:
+`mevr traversal requests on` and `mevr traversal gestures on` for a session.
+
+#### 9.8.3 ME1 and ME2 unchanged (compiled code)
+
+Every object of the LE1 and LE2 mods and hosts (build-trilogy, Release) compared section by section with the build of
+`e5a45a53` (code, data and each relocation's target by name; debug sections and the COFF timestamp left out; the lane's
+`beta7-objdiff.py`, in its scratchpad): ME1's mod 250 of 252 identical, ME2's 251 of 253, the hosts 157 of 160 and 154 of 157.
+What differs: `Mod.obj` by its build date strings, the hosts' `Entry.obj` and `MainMenuSettings.obj` by the build's commit string,
+and `core/vr/Traversal.cpp`'s object by the new functions only (24 sections added, none of the old ones changed: the rules ME1
+and ME2 never call). `game/Le2Traversal`, `game/Traversal`, `game/Le3Traversal` (on LE1 and LE2), `engine/ReflectCheck`,
+`TraversalClimb` and every user of the changed headers are identical. So ME2's vault is its own code, byte for byte; its unit
+tests (`TestStepTo` and the rest of `tests/TraversalTests.cpp`) pass unchanged.
+
+#### 9.8.4 The run: `tools/le2-halcyon-run/me3-crossings.ps1`
+
+With an ME3 renderer-preview stretch open (`prep.ps1 -Game LE3 -RendererPreview`, `launch.ps1`, `load.ps1` with a career's save:
+the console needs a player): `me3-crossings.ps1 -Holder <you> [-Levels ProEar,ProMar,KroGar] [-Only <n>] [-BackM 0.6] [-Tries 2]
+[-Scanner <exe>] [-Snapshots] [-Ladders] [-NoOpen] [-WaitS 180]`; `-PlanOnly [-Out <folder>]` needs no game.
+
+1. The scan of each mission (`conversation-scan <ME3 BioGame> nav-<level>.jsonl --game LE3 --nav-graph BioP_<level>` into the run
+   folder; a private build of `tools/conversation-scan` in `%LOCALAPPDATA%\MEVR\scanner-me3-crossings` without `-Scanner`).
+   `Get-Me3Places`: the `crossing` records with `move` vault or climbUp and `need` bridge or unpathed, one place per (level, move,
+   the two regions), specs ordered middle first. On the installed game (2026-11-27, `-PlanOnly`): 18 places (climb up 12, vault
+   6) and 7 required ladders, as section 9.3: Earth 0-3 (`BioD_ProEar_200` climb up, climb up, vault; `_400` climb up), Mars 4-8
+   (`_210Parking`, `_310Cafeteria`, `_530Gondolas`, `_710Chase` twice: vaults), Menae 9-17 (`_500Gate`, `_600WalkA` four times,
+   `_700WalkB` twice, `_800SouthCamp` twice: climbs up).
+2. Per mission: `open BioP_<level>`, then `mevr state` every 3 s until game mode 0 (else its places are skipped as "never
+   reached gameplay").
+3. Per place and try: `mevr stream hold`, `mevr setloc` -BackM (0.6 m) before the spec's start, away from its end, 30 units over
+   it; wait for the package's `mevr stream chunks` line `loaded=1 visible=1` (25 s), else touch each `BioTriggerStream` in turn
+   (`mevr instances BioTriggerStream`, `mevr stream touch <n>`); `Steer-Face` toward the end; `mevr stream drop`; 2 s.
+4. `mevr traversal near` noted, then the double A replayed (`stand:2,a:0.15,stand:0.1,a:0.15,stand:6`), `mevr traversal status`
+   every 0.25 s for 10 s (`status-<n>.jsonl`), the log's `traversal LE3:`/`traversal climb:` lines since the try (`lines-<n>.txt`),
+   Shepard's place after. `Test-Me3Crossed`: crossed when the game's action 31/32 (vault) or 33 (climb up) began (the status's
+   `actionId`, or a line naming it) and Shepard ended nearer the spec's end than its start (a climb up also at least half its rise
+   up). A failed try goes again at the place's next spec (`-Tries`).
+5. `-Ladders`: each required ladder streamed in, found in `mevr traversal climb ladders` by its node's name, then `ladder.ps1
+   -Ladder <n> -Modes dip -Grip hand`.
+6. `results.md` (one row a place: crossed or why not), `results.json`, `places.json`, `console.txt`, `steer.txt`.
+
+What the script can't know before it runs: whether `open BioP_ProEar` (and Mars', Menae's) reaches gameplay by itself (the
+prologue opens on cinematics; a save inside each mission may be needed); how long a load and its streaming take; whether the
+player's place streams a package in on ME3 as on ME2 (else the trigger touches); each slot's facing as the game reads it (the head
+is replayed facing the spec's end, the controller's rotation set by `Steer-Face`); how far from the slot `FindCover` and the
+natives admit (-BackM 0.6 is inside the step's reach; 0 is the slot marker itself); whether a script blocks a place the graph
+calls a bridge; whether the place's enemies (Mars' and Menae's) are awake (god mode is not set by the script).
+
+#### 9.8.5 What the game-run lane checks first, in order
+
+1. The startup line: `traversal LE3: the double A at cover ready ..., the step to the slot ready; the double A itself off by
+   default`, and `reflect:` all agree (the new rows).
+2. `me3-crossings.ps1 -PlanOnly` (no game): 18 places.
+3. One place by hand first: Earth's place 0 (the climb-up tutorial's ledge in `BioD_ProEar_200`) with `-Only 0 -Tries 1`;
+   read its `next to` line: does `FindCover` find the slot from 0.6 m, does `CanPerformClimb` say yes with ME2's writes, and
+   alone? If only "alone" is no, ME2's writes are what admits it (as on ME2); if both are no, look at the facing (the line's head
+   angle) and try `-BackM 0`.
+4. Earth's vault (place 2): the mantle action's answer; then the commit's line and the end line (action 31 ended, the pawn on the
+   far side).
+5. The step: a try from -BackM 1.2 (outside the game's own reach, inside the step's): `the step to ... ended ...: the game admits
+   ...` then the move.
+6. The whole run (`-Levels ProEar,ProMar,KroGar -Ladders -Snapshots`): `results.md`, 18 of 18 wanted; for each failure the
+   `next to` line names which test said no.
+7. The cue in a snapshot at one place (the `Vault`/`Climb up` label over the cover, `-Snapshots`).
+8. Then the flip (above), and the headset (notes/headset-checklist.md).
+
+#### 9.8.6 [verify] and the owner's questions
+
+- [verify] in the game: FindCover's reach and facing out of cover; `CanPerformClimb` and the mantle action out of cover, with and
+  without ME2's writes; the commit's turn of the pawn with the move (does ME3's action play along the pawn's facing, as ME2's);
+  the step's stick reaching ME3's walk (`ComputeMovementStickAngle` reads what we write); `CanDoCustomAction(31)`'s side effect
+  (it anchors the pawn on FindCover's slot marker when its anchor isn't valid, as the game's own A at cover does) harmless to the
+  squad's pathing; the cost of the finder at 10 Hz (`tools/perf-probe.ps1` near cover).
+- ME2 parity gap: ME3's staged guard wanted every control released but A (`AllowTraversalGesture`), so with the gun held by the
+  right grip (`[Holsters] gripHolds`) or the support grip ME3's double A did nothing, where ME2's vaults (rule 8). **Answered
+  2026-11-27, (a):** the grips are let through for the double A as ME2's (`src/mod/Mod.cpp` `AllowTraversalGesture`, ME3 builds
+  only: both hands' `squeeze` not counted, and `TraversalHandFree`, ActionHandFree without the support grip's claim; triggers, the
+  other buttons and the hands' claims, a grenade, the vent, the radio, a reload, still count). `me3-crossings.ps1 -GunHeld`
+  crosses with the right grip held throughout.
+- The controller guide's A line names the double A on the sequels ("Double-tap A at a low wall or ledge: vault or climb up"):
+  **answered 2026-11-27, yes, with the flip** (the flip's landing above).

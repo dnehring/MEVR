@@ -642,4 +642,51 @@ private:
     float last_ = 0.0f;
 };
 
+// ---- ME3's double A at cover (lane BETA7, research/81 section 9.5) ------------------------------------------------------------------
+// ME3 offers its vault (custom action 31) and climb up (33) at cover only (SFXGameModeDefault.TryCoverAction, read from the game's
+// script 2026-11-27): the climb first, when BioPlayerController.CanPerformClimb admits it, then the mantle, when the mantle's own
+// test does (CanPerformMantleSlow, which the mantle action's CanDoCustomAction asks). In VR nobody is in the game's cover, so the
+// mod asks the same tests, in the same order, for the cover the game's own FindCover finds. Unknown answers count as no.
+struct CoverAnswers {
+    std::optional<bool> climb;   // BioPlayerController.CanPerformClimb(FindCover's answer)
+    std::optional<bool> mantle;  // BioPawn.CanDoCustomAction(31): the mantle action's CanPerformMantleSlow
+};
+// ClimbUp, Vault or None, in ME3's order.
+Kind ChooseCoverMove(CoverAnswers const& answers);
+// A cover slot's move by its flags, in the same order (bCanClimbUp before bCanMantle): what the cue says before the game is asked.
+Kind CoverSlotKind(bool canMantle, bool canClimbUp);
+
+// The slot a double A acts on (Unreal units): the game's own (FindCover's, `fromGame`) when it vaults or climbs within reach, else
+// the nearest slot of the level's cover list that does (so the step can walk to a slot FindCover doesn't see from here yet).
+struct SlotCandidate {
+    Vec3 at{};
+    Kind kind = Kind::None;  // CoverSlotKind of its flags
+    bool enabled = true;     // the slot's bEnabled
+    bool fromGame = false;   // FindCover's answer
+};
+// Index into `candidates`, -1 for none. Within reachM (flat) of `pawn` and `maxRiseUnits` up or down.
+int PickSlot(Vec3 pawn, std::vector<SlotCandidate> const& candidates, double reachM, double unitsPerMeter = 100.0,
+    double maxRiseUnits = 120.0);
+
+// What a double A does on ME3 (one decision, in this order): next to a ladder, the ladder (the grip's with `[Traversal] climb`
+// other than use: game/TraversalClimb starts it and the double A leaves it, so the two never start the same ladder; with use the
+// double A asks the game's ladder, the old way); then the cover move the game admits from here; then the step to the slot; else
+// nothing. The step and the cover move want the head-tracked view (as ME2's).
+enum class DoubleTap : std::uint8_t {
+    Nothing,
+    Ladder,        // the game's ladder (TryUseLadder), climb = use
+    LadderByGrip,  // a ladder near and a climb setting other than use: the grip climbs it, the double A does nothing
+    CoverMove,     // ClimbCover or MantleCover, the game admits it from here
+    Step,          // walk to the slot first (StepWalk), then the cover move
+};
+char const* Name(DoubleTap what);
+struct DoubleTapFacts {
+    bool ladderNear = false;  // a ladder the game would offer (its FindLadderNode, or the climb driver's discovery)
+    Climb climb = Climb::Dip;
+    Kind admitted = Kind::None;  // ChooseCoverMove of the game's answers from here
+    bool stepOk = false;         // MayStepTo(...).ok for the slot
+    bool headTracked = false;
+};
+DoubleTap DecideDoubleTap(DoubleTapFacts const& facts);
+
 } // namespace mevr::vr::traversal

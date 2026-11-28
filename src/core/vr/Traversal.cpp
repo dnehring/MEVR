@@ -1040,4 +1040,72 @@ float Dip::Update(double nowS, bool running, bool settled, bool interrupted, Cli
     return last_;
 }
 
+// ---- ME3's double A at cover ---------------------------------------------------------------------------------------------------
+
+Kind ChooseCoverMove(CoverAnswers const& answers) {
+    if (answers.climb.value_or(false)) {
+        return Kind::ClimbUp;
+    }
+    if (answers.mantle.value_or(false)) {
+        return Kind::Vault;
+    }
+    return Kind::None;
+}
+
+Kind CoverSlotKind(bool canMantle, bool canClimbUp) {
+    return canClimbUp ? Kind::ClimbUp : canMantle ? Kind::Vault : Kind::None;
+}
+
+int PickSlot(Vec3 pawn, std::vector<SlotCandidate> const& candidates, double reachM, double unitsPerMeter, double maxRiseUnits) {
+    if (!(unitsPerMeter > 0.0) || !Finite(reachM) || !Finite(pawn.x) || !Finite(pawn.y) || !Finite(pawn.z)) {
+        return -1;
+    }
+    double const reach = reachM * unitsPerMeter;
+    int game = -1, best = -1;
+    double bestFlat = reach;
+    for (std::size_t i = 0; i < candidates.size(); ++i) {
+        SlotCandidate const& c = candidates[i];
+        if (c.kind == Kind::None || !c.enabled || !Finite(c.at.x) || !Finite(c.at.y) || !Finite(c.at.z)) {
+            continue;
+        }
+        Vec3 const d = c.at - pawn;
+        double const flat = LengthXY(d);
+        if (std::abs(d.z) > maxRiseUnits || flat > reach) {
+            continue;
+        }
+        if (c.fromGame && game < 0) {
+            game = static_cast<int>(i);
+        }
+        if (flat <= bestFlat) {
+            bestFlat = flat;
+            best = static_cast<int>(i);
+        }
+    }
+    return game >= 0 ? game : best;
+}
+
+char const* Name(DoubleTap what) {
+    switch (what) {
+    case DoubleTap::Ladder: return "the game's ladder";
+    case DoubleTap::LadderByGrip: return "a ladder near: the grip climbs it, the double A leaves it";
+    case DoubleTap::CoverMove: return "the cover move the game admits from here";
+    case DoubleTap::Step: return "the step to the slot, then the cover move";
+    case DoubleTap::Nothing: break;
+    }
+    return "nothing";
+}
+
+DoubleTap DecideDoubleTap(DoubleTapFacts const& f) {
+    if (f.ladderNear) {
+        return f.climb == Climb::Use ? DoubleTap::Ladder : DoubleTap::LadderByGrip;
+    }
+    if (!f.headTracked) {
+        return DoubleTap::Nothing;
+    }
+    if (f.admitted != Kind::None) {
+        return DoubleTap::CoverMove;
+    }
+    return f.stepOk ? DoubleTap::Step : DoubleTap::Nothing;
+}
+
 } // namespace mevr::vr::traversal

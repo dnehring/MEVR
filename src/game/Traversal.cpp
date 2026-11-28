@@ -155,10 +155,11 @@ bool Stepping() {
 #if defined(MEVR_GAME_LE2)
     return le2::Stepping();
 #elif defined(MEVR_GAME_LE3)
-    // A ridden or paced climb counts as moving for comfort's vignette (D6 (a)); the dip shows nothing of it.
-    return climb::Active() && climb::ReadSettings().climb != tv::Climb::Dip;
+    // The step to a slot (the double A at cover) walks as ME2's; a ridden or paced climb counts as moving for comfort's vignette
+    // (D6 (a)); the dip shows nothing of it.
+    return le3::Stepping() || (climb::Active() && climb::ReadSettings().climb != tv::Climb::Dip);
 #else
-    return false;  // ME3's requests have no step to the vault yet (its double tap is an opt-in)
+    return false;
 #endif
 }
 

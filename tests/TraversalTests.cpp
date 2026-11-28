@@ -3,8 +3,12 @@
 // record of a move, the level view, the comfort mask and the cue.
 
 #include "core/vr/Traversal.hpp"
+#include "game/OneCallWrites.hpp"
+
+#include <excpt.h>
 
 #include <array>
+#include <cstdint>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -566,6 +570,114 @@ void TestStepTo() {
     CHECK(std::string(tv::Name(tv::StepEnd::Admitted)) == "the game admits the vault from here");
 }
 
+// ME3's double A at cover (lane BETA7, research/81 section 9.5): the game's order, the slot it acts on, and what a double A does.
+void TestCoverMoves() {
+    // TryCoverAction's order: the climb before the mantle; unknown is no.
+    CHECK(tv::ChooseCoverMove({}) == tv::Kind::None);
+    CHECK(tv::ChooseCoverMove({true, true}) == tv::Kind::ClimbUp);
+    CHECK(tv::ChooseCoverMove({false, true}) == tv::Kind::Vault);
+    CHECK(tv::ChooseCoverMove({std::nullopt, true}) == tv::Kind::Vault);
+    CHECK(tv::ChooseCoverMove({true, std::nullopt}) == tv::Kind::ClimbUp);
+    CHECK(tv::ChooseCoverMove({false, false}) == tv::Kind::None);
+    CHECK(tv::CoverSlotKind(true, true) == tv::Kind::ClimbUp);
+    CHECK(tv::CoverSlotKind(true, false) == tv::Kind::Vault);
+    CHECK(tv::CoverSlotKind(false, true) == tv::Kind::ClimbUp);
+    CHECK(tv::CoverSlotKind(false, false) == tv::Kind::None);
+
+    // The slot: the game's own (FindCover's) within reach before a nearer one of the list; else the nearest within reach.
+    tv::Vec3 const pawn{0.0, 0.0, 0.0};
+    std::vector<tv::SlotCandidate> c{
+        {{80.0, 0.0, 0.0}, tv::Kind::Vault, true, false},
+        {{120.0, 0.0, 10.0}, tv::Kind::ClimbUp, true, true},
+    };
+    CHECK(tv::PickSlot(pawn, c, 1.5) == 1);
+    c[1].at = {160.0, 0.0, 0.0};  // the game's beyond 1.5 m: the list's
+    CHECK(tv::PickSlot(pawn, c, 1.5) == 0);
+    c[1].fromGame = false;
+    c[1].at = {60.0, 0.0, 0.0};
+    CHECK(tv::PickSlot(pawn, c, 1.5) == 1);  // the nearer
+    c[1].enabled = false;
+    CHECK(tv::PickSlot(pawn, c, 1.5) == 0);  // a disabled slot never
+    c[0].at = {80.0, 0.0, 130.0};
+    CHECK(tv::PickSlot(pawn, c, 1.5) == -1);  // too far up
+    c[0].at = {80.0, 0.0, 0.0};
+    c[0].kind = tv::Kind::None;
+    CHECK(tv::PickSlot(pawn, c, 1.5) == -1);  // a slot that neither vaults nor climbs
+    CHECK(tv::PickSlot(pawn, {}, 1.5) == -1);
+    CHECK(tv::PickSlot({std::nan(""), 0.0, 0.0}, c, 1.5) == -1);
+
+    // What a double A does: a ladder first (the grip's unless climb = use: never both), then the admitted move, then the step.
+    tv::DoubleTapFacts f;
+    CHECK(tv::DecideDoubleTap(f) == tv::DoubleTap::Nothing);
+    f.headTracked = true;
+    f.stepOk = true;
+    CHECK(tv::DecideDoubleTap(f) == tv::DoubleTap::Step);
+    f.admitted = tv::Kind::ClimbUp;
+    CHECK(tv::DecideDoubleTap(f) == tv::DoubleTap::CoverMove);
+    f.ladderNear = true;
+    CHECK(tv::DecideDoubleTap(f) == tv::DoubleTap::LadderByGrip);
+    for (tv::Climb climb : {tv::Climb::Dip, tv::Climb::Paced, tv::Climb::Ride}) {
+        f.climb = climb;
+        CHECK(tv::DecideDoubleTap(f) == tv::DoubleTap::LadderByGrip);
+    }
+    f.climb = tv::Climb::Use;
+    CHECK(tv::DecideDoubleTap(f) == tv::DoubleTap::Ladder);
+    f.headTracked = false;
+    CHECK(tv::DecideDoubleTap(f) == tv::DoubleTap::Ladder);  // the ladder's request never needed the view (as before)
+    f.ladderNear = false;
+    CHECK(tv::DecideDoubleTap(f) == tv::DoubleTap::Nothing);  // a cover move or a step only with the head-tracked view
+    CHECK(std::string(tv::Name(tv::DoubleTap::LadderByGrip)).find("grip") != std::string::npos);
+}
+
+// game/OneCallWrites (ME3's double A asks the game's CanPerformClimb with ME2's one-call writes): each word set for the call and put
+// back after it, a bool's bit alone under its mask, and every word put back when the call faults.
+struct OneCallProbe {
+    std::uint32_t flags = 0x5u;
+    float up = 0.25f;
+    std::int32_t yaw = 100;
+    std::uint32_t seenFlags = 0;
+    float seenUp = 0.0f;
+    std::int32_t seenYaw = 0;
+};
+void OneCallSee(void* context) {
+    auto* const p = static_cast<OneCallProbe*>(context);
+    p->seenFlags = p->flags;
+    p->seenUp = p->up;
+    p->seenYaw = p->yaw;
+}
+volatile int gOneCallZero = 0;
+void OneCallFault(void* context) {
+    OneCallSee(context);
+    static_cast<OneCallProbe*>(context)->seenYaw += 1 / gOneCallZero;  // an integer division by zero: a structured exception
+}
+int OneCallFaulting(mevr::game::one_call::Writes& writes, OneCallProbe* probe) {
+    __try {
+        return mevr::game::one_call::Call(writes, &OneCallFault, probe);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+void TestOneCallWrites() {
+    namespace oc = mevr::game::one_call;
+    OneCallProbe p;
+    oc::Writes w;
+    CHECK(w.Add(&p.flags, 0x8u, 0x8u));  // a bool's bit
+    CHECK(w.AddFloat(&p.up, 1.0f));
+    CHECK(w.AddInt(&p.yaw, -16384));
+    CHECK(oc::Call(w, &OneCallSee, &p) == 0);
+    CHECK(p.seenFlags == 0xDu && p.seenUp == 1.0f && p.seenYaw == -16384);  // set for the call, the other bits kept
+    CHECK(p.flags == 0x5u && p.up == 0.25f && p.yaw == 100);                 // and put back
+    p.seenFlags = 0;
+    CHECK(OneCallFaulting(w, &p) == -1);
+    CHECK(p.seenFlags == 0xDu);                                              // the writes were made
+    CHECK(p.flags == 0x5u && p.up == 0.25f && p.yaw == 100);                 // and put back by the __finally
+    oc::Writes full;
+    std::uint32_t words[9] = {};
+    for (int i = 0; i < 8; ++i) CHECK(full.Add(&words[i], 1u));
+    CHECK(!full.Add(&words[8], 1u) && full.count == 8);
+    CHECK(!oc::Writes{}.Add(nullptr, 1u));
+}
+
 } // namespace
 
 // ---- Climbing a ladder (research/81 section 3.3) ------------------------------------------------------------------------------------
@@ -773,6 +885,8 @@ int RunTraversalTests() {
     gFailures = 0;
     TestNames();
     TestStepTo();
+    TestCoverMoves();
+    TestOneCallWrites();
     {
         tv::ActionLifecycle a;
         CHECK(a.Request(10, 1.0));
