@@ -1525,6 +1525,17 @@ sits 24-34 units (cm) ahead of Shepard's head bone on ME2 and ME3; ME1's about 4
   dot is, after pressing B too (the game switches between its pad and mouse modes); nothing of Shepard in front of War
   Assets; no jump of the view as a screen opens or closes. Report legibility, reach, and whether the screen's place feels
   right.
+- [ ] The figure screens with the figure (T39; research/57 section 12, lane BETA14 2026-11-28; seen on the fake headset): the
+  squad record (the rail's Squad, or the Mission Computer's), a mission's weapon loadout and, if you reach Shepard's cabin, the
+  armour locker. Each stands on your wrist or in the room like the other screens, with the game's own picture of Shepard behind
+  its buttons. Check: Shepard behind the UI where the flat game shows him; **turn and move your head: the picture inside the
+  screen must stay a picture (it must not slide or swim with your head)**; around the screen the place you stood stays, frozen
+  (it is the last picture of the level; turning far shows its edge); the ray and a fingertip press take; B goes back to the
+  Mission Computer and the level comes back without a flat flash. Report whether the frozen surroundings bother you (option: a
+  plain dark room instead).
+- [ ] ME2's armour locker and squad selection with the figure (T39; research/57 section 12, lane BETA14): the locker in
+  Shepard's cabin stands by the locker with Shepard in his armour behind its buttons, the cabin held around it; the squad
+  selection as before. Same checks as ME3's.
 - [ ] Close on the rail (T38; research/le3-native-gui.md "Close from the area map", lane OMX 2026-11-17; seen on the fake
   headset): open the map from the wrist (the rail's Map), then press the rail's Close: the map folds back into the Mission
   Computer for a quarter of a second, then that closes too and you are back on foot. The same from the squad record, the

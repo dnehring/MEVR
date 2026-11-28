@@ -697,3 +697,105 @@ game's scene while the eyes are held and exposes that frame's left-eye image as 
 that texture as its figure picture; (4) check that the UI world's render follows the head (Halcyon renders it per eye from the
 UI world's camera) and whether that reads as a picture or swims. Checks: the squad record and the locker in the room with the
 figure behind the UI, the level held around them, B back; ME1 unchanged.
+
+## 12. The figure on the sequels: the game's own render (lane BETA14, 2026-11-28; T39, ledger G23)
+
+Section 11's route, built and seen on ME3. No LE1 seam is ported, no capture is made and nothing is written into the engine for
+it (fewer writes than before: the figure screen's UI-world flag is simply no longer cleared). The screen keeps asking for its UI
+world, so the game renders that world as its frame, from its own camera, exactly as the flat game does; the renderer shows that
+frame as the picture behind the screen's UI on our panel instead of on its flat panel, and keeps the eyes on the last clean pair.
+
+**What ME3 showed before** (session `20261128-140853-468-LE3-beta14-me3`, Save 31 in the War Room, main 5158b122's code):
+`mevr omni squad` -> the squad record on Halcyon's native panel (snapshot `2026-11-28_14-11-23-143`): the frame filled the flat
+quad, Shepard and the powers list, the world gone. The renderer entered `MENU_MONO enter: input owner (gm 9 ...)` 28 ms after the
+mod's `MenuBrowser down (it shows the game's UI world ...)`. At the N7 fixture (`open BioP_SPDish`, research/le3-combat-fixtures.md):
+the squad selection (`PartySelect (focus) (UI world)`) stood in the room already, its eight squadmates drawn into the movie
+itself (render-to-texture: they stay with the UI world turned off, `14-12-36-986`); the mission's weapon loadout (`WeaponSelect
+(focus) (UI world)`) stayed on the native panel (`14-12-59-179`). ME3's movies fill their window at the 3072 x 2216 render size
+(`mevr guimouse`: a 1280 x 923 stage).
+
+**The route, in four steps (the code):**
+1. **The mod keeps the UI world** (`game/WorldUi.cpp` `KeepsUiWorld(settings, screen)`: `[WorldUi] figure` on and
+   `vr::world_ui::ShowsFigure(screen)`; false on LE1). For such a screen ME3's `SetRequiresUIWorld(false)` and ME2's
+   `bFullScreen = false` are skipped, and `ui_world_figure::Tick(settings, screen, gameRendersUiWorld, state)` sets
+   `State::figure = kFigureGameRender` (2; ME1's capture is `kFigureCapture`, 1) when the base screen still asks for it (ME3:
+   `OpenPanel::uiWorld`, the movie's `m_bRequiresUIWorld`; ME2: the panel's `bFullScreen`). With `figure = 0` the screen stands
+   like any other, its UI world cleared, the level behind and no squad member (ME1's `figure = 0`). `Personalization` (both
+   sequels' armour locker, `SFXSFHandler_PCPersonalization`) is ME1's `Inventory` now (`core/vr/WorldUi.cpp` `FromTag`, sequels
+   only), so it stands by the locker it was used at, as ME1's locker equipment does. Such a screen needs no view on foot
+   (`CanPlaceWithView(screen, haveFootView, gameRendersFigure)`): a mission's loadout opens before any.
+2. **The renderer** asks the new common seam `MevrSeams::WorldUiFigure(mode)` (host: `plugin/MenusLe2.cpp`, through
+   `ui_world_figure::GameRenderWanted`: the GUI mode and a fresh active state with `figure == 2`). ME3 (`d3d_capture.cpp`
+   `UpdatePresentationState`): such a frame's demand is `InputOwner`, i.e. its flat menu render (`MENU_MONO`: `CalcViewDetour`'s
+   flat branch builds one view from the game's own camera, no head look, no stereo offsets; `DrawDetour` draws once), and
+   `GetMevrFigure()` says why. `EmitUiDraw` sends that frame's UI draws to `MevrSeams::HudPanelDraw` (they went into the
+   backbuffer in `MENU_MONO`). `me2_xr.cpp`'s submit takes a new first branch: no flat quad; the last released eye images with
+   their own tags (`g_publishedEyes.TaggedPair()`, as `WorldUiHoldFrame`'s hold) as the projection layer, and the backbuffer
+   (the UI world without the screen's UI) to `MevrSeams::WorldUiFigureFrame`. For 45 presents after a figure frame the same held
+   pair is submitted while SFR waits for a fresh pass-0 capture (`SOURCE_WAIT`), instead of one flat frame. ME2: `GetMenuMode()`
+   answers true for the figure (an atomic set once a frame in `me2_xr.cpp` from the seam, so the draw hooks and the game
+   thread read it safely), its three draw hooks send the UI draws to the panel through `MevrFigureUiDraw`, and its flat branch
+   is preceded by the same held-pair branch.
+3. **The host** (`plugin/UiWorldFigureSequel.cpp`, the sequels' adapter of `plugin/UiWorldFigure.hpp`; LE1's adapter stays
+   `plugin/UiWorldFigure.cpp`) copies the frame (`CopyResource` into an `R8G8B8A8_TYPELESS` texture read through an
+   `UNORM_SRGB` view, decode 1; a float frame as it is) and `ForFrame` returns it from the second frame of a figure stretch (the
+   first was drawn under the previous presentation) with `Picture::wholeWindow`. `plugin/SequelOverlays.cpp` passes it to the
+   HUD panel's blit (`hud_panel::Frame::figure*`, then `BlitOptions`): under the UI over the whole window, at
+   `figureOpacity` (0: the backdrop's 0.8), exactly LE1's shader path. While it is up the controllers touch and tap
+   (`MenusLe2::Layers` drops the HUD pieces' body): Shepard's drawn arms aren't drawn or updated while the game renders the UI
+   world, and a press aimed with his stale fingertip, 0.88 m from the controller's, missed.
+4. **The picture doesn't swim.** It is the game's flat render, so nothing in it follows the head. Measured on the squad record:
+   the figure's part of the panel image (u 0.2..0.48, v 0.15..0.95 of the shown crop) at the head straight ahead against 25
+   degrees right and 10 down: mean difference 1.45 of 255, 3.4% of pixels over 8 levels; two snapshots at the same pose 12 s
+   apart: 1.61, 5.5% (Shepard's idle animation). The held level is a world-locked projection at the pose it was rendered from.
+
+**In the game** (ME3, the same session after the build; Save 31 and BioP_SPDish):
+- `mevr omni squad` without tracked controllers: `world ui: a screen of ours shows the game's UI world ...` 22 ms after
+  `CharacterRecord up`, `[PRESENTATION] MENU_MONO enter` and `[MEVR-FIGURE] ... the last clean eyes held` in the same frame,
+  `ui world figure: the game's frame is copied ... 3072x2216 format 28, read as format 29`. The squad record stands in the room,
+  1.20 x 0.68 m, 0.95 m ahead, Shepard behind its UI as the flat game frames him (`14-22-05-519`); after the snapshot fix below,
+  the War Room's door and corridor held around it, seen through the screen's dark parts at ME1's 0.8 (`14-31-20-245`).
+- A replayed ray and trigger on Pull (`make-galaxy-pick-recording.py --snapshot ... --panel-uv 0.70 0.29 --layer hud`): `the
+  trigger clicked the game's menu at (2150, 745) px`, `SquadRecord.SendMouseEvent(31)`, Pull selected (`14-23-14-687`).
+- On the wrist (`make-wrist-recording.py ... none 0 wrist`, then `mevr omni squad`): the screen 0.70 x 0.39 m projected from the
+  wrist with the fan of light and the rail's Close beside it, Shepard behind the UI (`14-24-17-392`); a fingertip press
+  (`make-rail-press-recording.py ... "5:0.68:0.424"` on the screen's quad from that snapshot): `the right fingertip pressed at
+  (2096, 976) px`, Nova selected (`14-32-50-399`), the held level (the floor and Shepard's raised forearm) around it.
+- B (replayed, `-Inputs`): back to the Mission Computer, `no screen of ours shows the game's UI world now`, `GAMEPLAY_STEREO`,
+  one `SOURCE_WAIT` present held, the Mission Computer in the room with the level live behind it (`14-23-36-963`); B again:
+  game mode 0, on foot (`14-33-21-007`).
+- The mission's weapon loadout (`open BioP_SPDish`, `mevr omni party`): `Inventory uses the destination's current camera (no
+  saved view in this world; no render hold)`, `Inventory up`, the figure route; the loadout stands in the room with Shepard's
+  armour behind its slots (`14-28-15-434`; on the native panel before, the same frame read black: the panel's own colour path).
+- No `off the game thread`, fault or stall lines; the stretch restored with `verification: 0 differences`.
+- **The snapshot shows held eyes now.** The test loop copies each layer's image at its release; a held pair is never released,
+  so the world layer came out black (`14-22-05-519-left-world.png`). On the last armed frame a layer not released meanwhile now
+  copies its swapchain's last released image (`test loop: the left layer's image wasn't released while armed (held)`); every
+  game, the test tool only.
+
+**ME2** (session `20261128-143422-059-LE2-beta14-me2`, the owner's `Save_0036` on the Normandy, loaded read-only): ME2's Mission
+Computer squad page is `CharacterRecord` (ME1's squad screen) and its Shepard stands in the UI world, so it is a figure screen
+now (it stood on the wrist or in the room without him since lane D). The first build kept every figure panel full screen, and
+ME2 opens the page's panel full screen and **hidden** behind the Mission Computer 170 ms before it takes the focus: the game
+rendered its UI world into the eyes meanwhile and the figure then held that frame (`14-36-20-463`: Shepard's face filled the
+held eyes). Fixed: only the screen shown keeps its UI world; a panel cleared while hidden gets `bFullScreen` back when it is
+shown (`world ui: the CharacterRecord screen is shown: full screen again ...`), and ME2's renderer holds the eyes after a figure
+stretch until SFR captures a new pass 0 (its stale-capture rule would put the last flat frame, the UI world, in both eyes).
+After: `mevr omni squad` -> the squad page in the room with Shepard behind it and the Normandy's crew deck held around it
+(`14-40-36-759`); B back to the Mission Computer with the deck live (`14-41-01-090`). ME2's renderer: `[VRSTATE] gm 7 live alive
+-> FLAT menu panel` while it stands (its flat render), `[MEVR-FIGURE]`, then `-> VR`. ME2's squad selection (`open
+BioP_N7Mine` from the same save): `PartySelect (full screen)`, cleared as before, in the room over the mine's tunnel with all
+twelve squadmates standing in it (`14-42-00-156`): like ME3's, its figures are drawn into the movie itself, so it was never a
+figure screen and is unchanged.
+
+**What differs from ME1, and why:**
+- ME1's level stays live around the screen (its capture renders the UI world beside the level); the sequels' is the last frame
+  before the screen, frozen (the game renders the UI world instead of the level). Turning the head shows the frozen view
+  world-locked; turning far shows its edge. A wrist screen's held frame keeps Shepard's forearm where it was raised.
+- ME1's picture covers the 16:9 stage; the sequels' covers the window (their movies fill it), cut to the stage as the UI is.
+- The squad member animates on both (the game ticks its own UI world here).
+- The first frame of a figure screen is shown without the picture (the frame was drawn under the previous presentation).
+
+**Not reached:** the armour locker on either game (Shepard's cabin is behind the Normandy's elevator; ME3's
+`ShowPersonalizationGUI` opens nothing outside the cabin, section 11) and ME3's weapon bench itself (the loadout is the same
+`WeaponSelect` movie). The route is the same for them: `Personalization` maps to `Inventory`, a figure screen.

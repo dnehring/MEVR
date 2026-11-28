@@ -55,6 +55,9 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
   T34 ME3's melee and hit cameras first person (the camera within 14-17 units of the eye through a stroke and a knockback, was
   110-190 behind); T36 the focus pause undone on ME2 and ME3 as on ME1; T48 Thespian's skip on the sequels (experimental, off).
   Left: a cover entry's camera and ME3's spoken selection (the fake headset has no focused XR session) in a headset.
+- **Lane BETA14 (2026-11-28, research/57 section 12):** T39's last gap, the UI-world figure on both sequels: the squad record,
+  the loadout and (unreached) the armour locker stand in the room or on the wrist with the game's own picture of Shepard behind
+  them, the level held (frozen) around; left: the locker in a cabin and the headset (does the frozen surround bother?).
 - **Not started:** the combat sweeps (ME3's fixture, ME2's Save 4 debt below), the other unification gaps below; B8 (our loader on
   a sequel) needs the owner's OK to swap LEBinkProxy for one run.
 - **The owner's:** the decisions below (Q1, Q7, Q17 (b), Q19, the per-game performance defaults, what beta means per game) and
@@ -83,9 +86,12 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
 - T17: the Performance modes greyed on both (bundle the levers that exist: size, FSR, foliage).
 - T41/G28: ME3's wrist status and gun panel (its HUD crops): **built by lane BETA12** (ME3's own bands in the shared core, the LE3
   host's `hudPieces` on; research/41 "ME3's HUD pieces"); the squad's portraits unmeasured (a squad in the fixture faulted the game
-  at the loadout: research/le3-combat-fixtures.md). T39/G23: the UI-world figure and the armour locker on both: **not ported**
-  (lane BETA12, research/57 section 11: ME1's figure rests on five LE1 native seams none of which is found in the sequels' exes; a
-  cheaper route written there; ME3's locker screen loads with the cabin, not reached by script).
+  at the loadout: research/le3-combat-fixtures.md). T39/G23: the UI-world figure and the armour locker on both: ~~not ported~~
+  **built by lane BETA14 by section 11's route** (research/57 section 12): a figure screen keeps its UI world, the renderer's flat
+  render is the picture behind its UI on our panel (a fixed picture: it doesn't move with the head), the eyes held on the last
+  clean pair; seen on ME3 (the squad record in the room and on the wrist, a ray click, a fingertip press, B back; the mission's
+  loadout) and ME2 (its squad page); the armour locker not reached on either (the cabin is behind the elevator). Differs from
+  ME1: the level around is frozen, not live.
 - T36: ~~ME3 stops animating skeletal meshes without window focus; ME2 unknown~~ **ported by lane BETA13** (research/95 section
   2): both sequels pause exactly as ME1 does, and ME1's `game/FocusPause` undoes it on all three (ME3 measured: 0 to 3,415
   `UpdateSkelPose` calls per 5 s without focus).

@@ -1208,19 +1208,33 @@ These unblock the most: almost every other entry gets smaller once they land.
   accomplishments, message boxes, private terminal, mail and elevator (new `Terminal`) in the room; ME1's crops kept to ME1's
   movies; ME3's flat panel at ME1's 1.4 m and 2.35 m (ME2's too since lane AU4, b7cd8eec: code and shipped ini, upstream's
   exact 1.6 m / 2.2 m moved once). Not run in the game: each tag's mode and anchor is [verify].
-- **Left, ME2:** the squad member in the equipment screens (`UiWorldFigure`) and the armour locker (`Personalization`, its
-  Shepard the UI world's: Halcyon's panel); the game check of the screens above ([le2-validation-coverage.md](le2-validation-coverage.md)
-  "Hacking and bypass": the minigames are other games than ME1's). **ME3:** the squad member (`UiWorldFigure`), the armour
-  locker; the game check; the headset. ME3 has no bypass minigame.
+- **Left, ME2:** the squad member in the equipment screens (`UiWorldFigure`; built by lane BETA14 below) and the armour locker
+  (`Personalization`, its Shepard the UI world's: built by lane BETA14, not reached); the game check of the screens above ([le2-validation-coverage.md](le2-validation-coverage.md)
+  "Hacking and bypass": the minigames are other games than ME1's). **ME3:** the squad member (`UiWorldFigure`: built and seen
+  by lane BETA14 below), the armour locker (built, not reached); the game check; the headset. ME3 has no bypass minigame.
 - **Lane BETA12 (2026-11-28, research/57 section 11):** the UI-world figure and the armour locker **not ported**. ME1's figure
   rests on five LE1 native seams (the UI world's Tick, the capture's Umbra thunk, BeginRenderingViewFamily, the 2D probe's slot 8,
   the capture loop's scene swap), none found in the sequels' exes: a native lane of its own. A cheaper route is written there (the
   game's own UI-world render under the screen's UI on our room screen, the eyes held on the level). Seen on ME3 (Save 31): the
   squad record on Halcyon's native panel; ME3's locker screen (`mevr guimouse locker`, `ShowPersonalizationGUI`) opens nothing at
   the CIC (its movie loads with the cabin). ME2 not run (no Normandy save in the fixtures).
+- **Lane BETA14 (2026-11-28, research/57 section 12):** the UI-world figure **built on both sequels by section 11's route**:
+  a figure screen of ours (`ShowsFigure`: ME3's squad record and its loadout `WeaponSelect`, both sequels' armour locker
+  `Personalization`, now ME1's `Inventory`) keeps asking for its UI world (`game/WorldUi` `KeepsUiWorld`, `[WorldUi] figure`),
+  the renderer renders it flat (its menu render: one view from the game's camera, so a fixed picture that never swims) but
+  shows no flat panel: it holds the last clean eyes and sends the UI to our panel (`MevrSeams::WorldUiFigure`,
+  `WorldUiFigureFrame`), and the panel draws that frame behind the UI over the whole window at ME1's opacity
+  (`plugin/UiWorldFigureSequel.cpp`, the sequels' adapter of `plugin/UiWorldFigure`). **Seen on ME3** (Save 31 and the
+  BioP_SPDish fixture): the squad record in the room and on the wrist with Shepard behind its UI, a ray click on Pull took,
+  B back to the Mission Computer and the level behind it; the mission's loadout in the room with Shepard's armour behind it
+  (it needs no view on foot now: `CanPlaceWithView`'s figure exception). **Seen on ME2** (`Save_0036`, read only): its
+  Mission Computer squad page (`CharacterRecord`, ME1's squad screen) in the room with Shepard behind it and the crew deck held
+  around, B back with the deck live (only the shown page keeps its UI world: ME2 opens it hidden and full screen first). Both
+  sequels' squad selections draw their squad into the movie itself: in the room as before, unchanged. The armour locker: not
+  reached on either game (the cabin is behind the Normandy's elevator). Differs from ME1: the level around is frozen.
 - **Closes when:** a replayed wrist tap opens the rail, an entry opens the game's screen on the wrist, a ray click and a
   fingertip press land where they point, and B returns to gameplay, on each sequel.
-- **Waits for:** T02. **Who:** nobody yet.
+- **Waits for:** T02. **Who:** lane BETA14 (the figure).
 
 #### T40 Using things: selection by gaze, the label at the object [G27]
 - **State:** LE1 done · LE2 verify · LE3 verify

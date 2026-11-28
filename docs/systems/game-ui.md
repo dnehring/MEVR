@@ -140,6 +140,19 @@ Start and front end, the HUD, using things, the game pointer, the galaxy map, ga
   of ours with its `CameraActor_3`; the host skips that capture's Umbra camera query (a hook on `0x7526C0`) and gives it the UI
   world's FScene in the eye renderer's first field for its call (the capture loop's hook in `RenderLevers`), and the world UI panel
   draws its picture under the game's UI over the 16:9 stage. Shepard and Ashley switch with the screen's tabs (checked in the game).
+  **The sequels' figure** (2026-11-28, [research/57 section 12](../../research/57-omni-tool-menu.md)): none of those five LE1 seams
+  exists in their exes, so a figure screen (ME3's squad record and loadout, both sequels' armour locker `Personalization`, which is
+  ME1's `Inventory` there) keeps asking for its UI world (`game/WorldUi` `KeepsUiWorld`: ME3's `m_bRequiresUIWorld`, ME2's
+  `bFullScreen` left as the game set them) and the mod sends `State::figure = kFigureGameRender`; the renderer (`MevrSeams::
+  WorldUiFigure`) renders the GUI mode with its flat menu render (one view from the game's own camera: a fixed picture, no head
+  look), sends the screen's UI draws to our HUD panel, shows no flat panel but the last clean eye pair (the level held around the
+  screen, its last released images with their own tags; held through the SOURCE_WAIT frames after it on ME3) and hands the
+  frame to `MevrSeams::WorldUiFigureFrame`, which copies it (`plugin/UiWorldFigureSequel.cpp`, an sRGB view of an 8-bit frame);
+  the panel draws it under the UI over the whole window (the sequels' movies fill it) at ME1's opacity, from the second frame of
+  a figure stretch. Such a screen needs no view on foot (`CanPlaceWithView`: a mission's loadout opens before any). While it is up
+  the controllers touch the screen and tap the wrist (Shepard's drawn arms aren't drawn or updated then). Logs `world ui: a screen
+  of ours shows the game's UI world`, `ui world figure:`, Halcyon's `[MEVR-FIGURE]`; snapshot `"figure"` (host) and the world UI's
+  `"figure"` (mod). A snapshot copies a held eye image from its last release (`test loop: the ... layer's image wasn't released`).
   A `bFullScreen` panel makes the game render that UI world (a blurred
   backdrop stage, its own camera) instead of the level: cleared on our screens while they stand in the room (journalled, put back
   if ours goes down). Shepard's view on foot is held at render time through the galaxy map's `CalcSceneView` seam; one `[MEVR]` seam

@@ -320,7 +320,7 @@ offline from its config (Legendary Explorer's `CoalescedConverter` over `ME2\Bio
 | `Terminal`, `Mail`, `Elevator` | ME3 | `SFXGUI_Terminal`, `SFXGUI_Mail`, `SFXGUI_Elevator` | the private terminal, its mail, the Normandy's elevator | `Terminal` (new, the sequels only): toward what was used |
 | `Accomplishments` | ME3 | `SFXGUI_Accomplishments` | ME3's achievements | ME1's `Achievement` |
 | `HintBox`, `QueuedMessageBox` | ME3 | `BioSFHandler_MessageBox`, `_PCMessageBox` | message boxes | ME1's `MessageBox` (stands over its parent) |
-| `Personalization` | ME2, ME3 | `SFXSFHandler_PCPersonalization` | the armour locker | none: its Shepard is the UI world's (ME1's figure is LE1-only), so Halcyon's panel |
+| `Personalization` | ME2, ME3 | `SFXSFHandler_PCPersonalization` | the armour locker | ME1's `Inventory` since lane BETA14 (2026-11-28): toward the locker, its Shepard the game's own UI-world render behind it (research/57 section 12); before, Halcyon's panel |
 
 Not ours (left to Halcyon as on ME1): the front end and credits, `PRCStore` (the DLC credits), `Slideshow`, `PhotoMode`,
 `NetworkRegistration`, ME3's `Training` and the multiplayer movies.
