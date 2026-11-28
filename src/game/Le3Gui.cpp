@@ -42,6 +42,18 @@ ue3::Object* GetObject(ue3::Object* receiver, ue3::FunctionRef& ref, bool withPl
 }
 }
 ue3::Object* Manager() { return GetObject(player::Controller(), gManager, false); }
+std::string ShowLocker() {
+    static ue3::FunctionRef show{"SFXGame.SFXGUIInteraction.ShowPersonalizationGUI", ue3::kEveryGame};
+    ue3::Object* const manager = Manager();
+    ue3::Object* const pc = player::Controller();
+    if (manager == nullptr || pc == nullptr || show.Get() == nullptr) {
+        return "guimouse: no GUI interaction, player controller or SFXGUIInteraction.ShowPersonalizationGUI";
+    }
+    ue3::Params p(ue3::runtime::Get(), show.Get());
+    bool const called = p.Valid() && p.Set("oPlayerController", pc) && ue3::runtime::Call(manager, show.Get(), p);
+    return std::format("guimouse: SFXGUIInteraction.ShowPersonalizationGUI {} (the armour locker's screen; tests)",
+        called ? "called" : "not called");
+}
 ue3::Object* FocusMovie() { return GetObject(Manager(), gFocus, true); }
 ue3::Object* Browser(ue3::Object* manager) { return GetObject(manager, gBrowser, true); }
 std::string Tag(ue3::Object* movie) {

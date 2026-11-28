@@ -312,6 +312,11 @@ void Settings::Read(menu::Values& v) {
     flag("le2", true); // shared sequel limitations; le3 below distinguishes native capabilities
 #if defined(MEVR_WITH_HALCYON_LE3)
     flag("le3", true);
+    // The top bar's Holster on ME3: wired (the mod's put-down, the shared holster code: game/Holsters PutAway, lane BETA12) and
+    // greyed until the owner has seen it in the headset (docs/trilogy-plan.md rule 15; notes/headset-checklist.md). The owner's
+    // yes flips this one constant.
+    constexpr bool kLe3HolsterRow = false;
+    flag("holster_greyed", !kLe3HolsterRow);
     v.texts["game_title"] = "Mass Effect 3";
 #else
     v.texts["game_title"] = "Mass Effect 2";

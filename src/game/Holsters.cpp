@@ -188,15 +188,23 @@ ue3::FieldRef gCurrentMode{"SFXGame.SFXGameModeManager", "CurrentMode", ue3::kEv
 ue3::FunctionRef gExitPowerWheelFn{"SFXGame.SFXGameModePowerWheel.ExitPowerWheel", ue3::kEveryGame};
 ue3::Function* gEnterPowerWheel = nullptr;
 ue3::Function* gExitPowerWheel = nullptr;
+// The pawn's own busy questions (both sequels' BioPawn): ME2's TryHolster asks the first three before a holster (below), and a
+// grab's draw the game didn't take says which of them held it up (DrawBlocker, the draw-follow: research/19 section 14, ported
+// to the sequels by lane BETA12). ME3's pawn also answers whether a blocking custom action runs (its powers, melee and evades
+// are custom actions) and whether it may switch weapons at all.
+ue3::FunctionRef gIsReloadingFn{"SFXGame.BioPawn.IsReloading", ue3::kEveryGame};
+ue3::FunctionRef gIsUsingPowerFn{"SFXGame.BioPawn.IsUsingPower", ue3::kEveryGame};
+ue3::FunctionRef gIsInAnimatedTransitionFn{"SFXGame.BioPawn.IsInAnimatedTransition", ue3::kEveryGame};
+#if defined(MEVR_GAME_LE3)
+ue3::FunctionRef gIsPerformingCustomActionFn{"SFXGame.BioPawn.IsPerformingCustomAction", ue3::kEveryGame};
+ue3::FunctionRef gCanSwitchWeaponsFn{"SFXGame.BioPawn.CanSwitchWeapons", ue3::kEveryGame};
+#endif
 #if defined(MEVR_GAME_LE2)
 // ME2's TryHolster refuses, silently, mid-reload (IsReloading(TRUE)), in combat (InCombat: the AI's enemies, or the game's
 // bInCombat / bForceCombat), while a power runs and in an animated transition (its script, read 2026-11-17); its action state
 // turns explore only when the holster animation ends (0.9-1.1 s: research/le2-vrik.md), so the same four questions are
 // asked first and a refused holster is felt as one (ME1's refusal), not as the holster's click.
-ue3::FunctionRef gIsReloadingFn{"SFXGame.BioPawn.IsReloading", ue3::kEveryGame};
 ue3::FunctionRef gInCombatFn{"SFXGame.BioPawn.InCombat", ue3::kEveryGame};
-ue3::FunctionRef gIsUsingPowerFn{"SFXGame.BioPawn.IsUsingPower", ue3::kEveryGame};
-ue3::FunctionRef gIsInAnimatedTransitionFn{"SFXGame.BioPawn.IsInAnimatedTransition", ue3::kEveryGame};
 bool gToldHolsterState = false;
 // A gun let go in a fight (research/le2-vrik.md "A gun let go in a fight", the owner 2026-11-18): TryHolster's own last step
 // in combat, a let-go that waits while the game is busy, and a draw nobody asked for put back (only holsters draw).
@@ -342,17 +350,18 @@ struct Pending {
 };
 Pending gPending;
 
-#if defined(MEVR_GAME_LE1)
 // A grab's draw the game didn't take (research/19 section 14, 2026-11-26): ME1's SwitchToWeapon with the
 // weapon away only asks for the combat action state (BioPawnBehavior.SetActionState(1), a native), which the game refuses
 // silently while the pawn is busy, a power cast with the weapon away still running among them (the owner's session: grabs
 // 0.8 and 2.1 s after a Throw drew nothing, one at 4.1 s did, and each had buzzed as a draw). The draw's click now comes once
 // the game takes it (normally within a tick); not taken, it is asked again every kDrawRetryS while the grip holds it (the old
-// mapping: whatever the grip), up to kDrawWaitS, and given up with the refusal buzz.
+// mapping: whatever the grip), up to kDrawWaitS, and given up with the refusal buzz. Every game's since lane BETA12 (T25,
+// research/19 section 14 "The sequels"): ME2's draw is the same SetActionState(1) after its SwitchWeapon, ME3's the switch
+// alone (SFXInventoryManager's own), each asked again the same way; taken is the same test on each game's carried state.
 struct DrawWait {
     bool active = false;
     Weapon weapon = Weapon::None;
-    int quickSlot = -1;
+    int quickSlot = -1;  // ME1's quick slot; the sequels draw by family (CarriedOfFamily, found fresh at each try)
     std::string slot;
     bool wasDrawn = false;  // a gun was out at the grab (a switch: taken once the switch runs or the new gun is in hand)
     bool needsGrip = true;  // asked again only while the grip holds it (gripHolds); the old mapping's and the console's: always
@@ -367,6 +376,11 @@ constexpr double kDrawTakenS = 0.1;  // a draw the game takes shows within this 
 constexpr double kDrawRetryS = 0.1;
 constexpr double kDrawWaitS = 4.0;
 unsigned gDrawsWaited = 0;  // this heartbeat period: draws the game took only on a later try
+#if !defined(MEVR_GAME_LE1)
+// The sequels' follow on (the default): off only for a test's "before" (`mevr weapon follow off`): the draw asked once, its
+// click at the call, as before lane BETA12. And the seconds from the grab to the gun in hand, for the measurement's log line.
+bool gDrawFollow = true;
+double gPendingSinceGrab = 0.0;
 #endif
 
 // One visit of the right hand to a slot (logged when it leaves): how close it came, where, and how hard the grip squeezed,
@@ -680,7 +694,6 @@ std::string WeaponState(ue3::Object* weapon) {
     return name ? ue3::runtime::NameText(*name) : std::string();
 }
 
-#if defined(MEVR_GAME_LE2)
 // A function without parameters but its bool return, on `object` (false if it can't be asked).
 bool AskBool(ue3::Object* object, ue3::Function* function) {
     if (!ue3::runtime::IsAlive(object) || function == nullptr) {
@@ -690,17 +703,25 @@ bool AskBool(ue3::Object* object, ue3::Function* function) {
     return ue3::runtime::Call(object, function, parms) && parms.ReturnBool().value_or(false);
 }
 
+// BioPawn.IsReloading with its reload request counted (ME2's one parameter, ME3's first of two; the rest left false).
+bool Reloading(ue3::Object* pawn) {
+    ue3::Function* const reloading = gIsReloadingFn.Get();
+    if (reloading == nullptr || !ue3::runtime::IsAlive(pawn)) {
+        return false;
+    }
+    ue3::Params parms(ue3::runtime::Get(), reloading);
+    parms.SetBool("bCheckReloadRequest", true);
+    return ue3::runtime::Call(pawn, reloading, parms) && parms.ReturnBool().value_or(false);
+}
+
+#if defined(MEVR_GAME_LE2)
 // Why ME2's TryHolster would refuse now for a while only (its own tests, in its order: mid-reload, a power running, an animated
 // transition), or empty. Its other test, combat, is asked apart (InCombatNow): a gun let go in a fight goes back by TryHolster's
 // own last step (the owner, 2026-11-18: "Letting go of a weapon does not reliably remove it from Shepard's possession; in
 // firefights I'd let go and it would still be in my hand"; research/le2-vrik.md "A gun let go in a fight").
 std::string HolsterBusy(ue3::Object* pawn) {
-    if (ue3::Function* const reloading = gIsReloadingFn.Get()) {
-        ue3::Params parms(ue3::runtime::Get(), reloading);
-        parms.SetBool("bCheckReloadRequest", true);
-        if (ue3::runtime::Call(pawn, reloading, parms) && parms.ReturnBool().value_or(false)) {
-            return "mid-reload";
-        }
+    if (Reloading(pawn)) {
+        return "mid-reload";
     }
     if (AskBool(pawn, gIsUsingPowerFn.Get())) {
         return "a power is running";
@@ -815,6 +836,41 @@ bool Carries(Weapon weapon) {
     return type >= 0 && type < slots::kSlots && gCarried.slotOfType[type] >= 0;
 }
 
+#if !defined(MEVR_GAME_LE1)
+// The sequels' draw of a carried weapon: BioPlayerController.SwitchWeapon when another is equipped (the weapon wheel's pick) and,
+// on ME2, BioPawnBehavior.SetActionState(combat) when the gun is away (what its own FireWeapon and NextWeapon do first); ME3 has
+// no action state: the switch alone. A grab's first ask and each of the draw-follow's tries (FollowDrawWait). Game thread.
+struct SequelDraw {
+    bool switches = false;
+    bool raises = false;
+    ue3::Object* behavior = nullptr;  // ME2's pawn behaviour (raises)
+};
+SequelDraw PlanSequelDraw(Game const& game, ue3::Object* item) {
+    SequelDraw plan;
+    ue3::Object* const equipped = le2_squad::equippedWeapon.Read<ue3::Object*>(game.pawn).value_or(nullptr);
+    plan.switches = equipped != item;
+#if defined(MEVR_GAME_LE2)
+    plan.behavior = gBehavior.Read<ue3::Object*>(game.pawn).value_or(nullptr);
+    plan.raises = !gCarried.drawn && plan.behavior != nullptr && gSetActionState != nullptr;
+#endif
+    return plan;
+}
+void AskSequelDraw(Game const& game, ue3::Object* item, SequelDraw const& plan) {
+    if (plan.switches) {
+        ue3::Params parms(ue3::runtime::Get(), gSwitchWeapon);
+        parms.Set("oWpn", item);
+        ue3::runtime::Call(game.controller, gSwitchWeapon, parms);  // the game thread, through our reflection layer
+    }
+#if defined(MEVR_GAME_LE2)
+    if (plan.raises) {
+        ue3::Params parms(ue3::runtime::Get(), gSetActionState);
+        parms.Set("eState", kActionStateCombat);
+        ue3::runtime::Call(plan.behavior, gSetActionState, parms);  // a native with an opcode: runtime::Call handles it
+    }
+#endif
+}
+#endif
+
 // The draw a grab asks for. False: refused here (the sequels: where the game's own draws are refused), felt as a refusal.
 bool Draw(Game const& game, Weapon weapon, char const* slot, std::string const& how, Link const& link, double strength,
     bool holds) {
@@ -851,36 +907,31 @@ bool Draw(Game const& game, Weapon weapon, char const* slot, std::string const& 
     gDrawWait.wasDrawn = gCarried.drawn;
     gDrawWait.needsGrip = holds;
 #else
-    ue3::Object* const equipped = le2_squad::equippedWeapon.Read<ue3::Object*>(game.pawn).value_or(nullptr);
-    bool const switches = equipped != item;
-    bool raises = false;
-#if defined(MEVR_GAME_LE2)
-    ue3::Object* const behavior = gBehavior.Read<ue3::Object*>(game.pawn).value_or(nullptr);
-    raises = !gCarried.drawn && behavior != nullptr && gSetActionState != nullptr;
-#endif
+    SequelDraw const plan = PlanSequelDraw(game, item);
     log::Info("holsters: grab at {}{}: drawing the {} ({}{}{}; was {}{}){}", slot, how, slots::Name(weapon),
-        switches ? "BioPlayerController.SwitchWeapon" : "", switches && raises ? ", " : "",
-        raises ? "BioPawnBehavior.SetActionState(combat)" : switches ? "" : "already equipped and out",
+        plan.switches ? "BioPlayerController.SwitchWeapon" : "", plan.switches && plan.raises ? ", " : "",
+        plan.raises ? "BioPawnBehavior.SetActionState(combat)" : plan.switches ? "" : "already equipped and out",
         gCarried.drawn ? slots::Name(Held()) : "holstered", gCarried.switching ? ", the game is mid-switch" : "",
         holds ? "; keep the grip squeezed to hold it" : "");
-    if (switches) {
-        ue3::Params parms(ue3::runtime::Get(), gSwitchWeapon);
-        parms.Set("oWpn", item);
-        ue3::runtime::Call(game.controller, gSwitchWeapon, parms);  // the game thread, through our reflection layer
+    AskSequelDraw(game, item, plan);
+    // Followed until the game takes it, as ME1's (FollowDrawWait); `mevr weapon follow off` asks once, as before lane BETA12.
+    if (gDrawFollow) {
+        gDrawWait = {};
+        gDrawWait.active = true;
+        gDrawWait.weapon = weapon;
+        gDrawWait.slot = slot;
+        gDrawWait.wasDrawn = gCarried.drawn;
+        gDrawWait.needsGrip = holds;
     }
-#if defined(MEVR_GAME_LE2)
-    if (raises) {
-        ue3::Params parms(ue3::runtime::Get(), gSetActionState);
-        parms.Set("eState", kActionStateCombat);
-        ue3::runtime::Call(behavior, gSetActionState, parms);  // a native with an opcode: runtime::Call handles it
-    }
-#endif
 #endif
     gPending = {slots::Action::Draw, weapon, 0.0};
     gSinceDraw = 0.0;
     ++gDraws;
 #if !defined(MEVR_GAME_LE1)
-    Pulse(link, slots::DrawClick(strength));  // ME1's comes once the game takes the draw (FollowDrawWait)
+    gPendingSinceGrab = 0.0;
+    if (!gDrawFollow) {
+        Pulse(link, slots::DrawClick(strength));  // the follow's comes once the game takes the draw (FollowDrawWait)
+    }
 #endif
     return true;
 }
@@ -907,8 +958,42 @@ std::string DrawBlocker(Game const& game) {
     }
     return std::format("the behaviour's modal active {}", ue3::runtime::FullName(active));
 }
+#else
+// What keeps the sequels' pawn from drawing now, for the log: the pawn's own busy questions (gIsReloadingFn above), ME3's
+// blocking custom action and its CanSwitchWeapons among them.
+std::string DrawBlocker(Game const& game) {
+    std::string out;
+    auto const add = [&out](char const* what) { out += out.empty() ? std::string(what) : std::format(", {}", what); };
+    if (Reloading(game.pawn)) {
+        add("mid-reload");
+    }
+    if (AskBool(game.pawn, gIsUsingPowerFn.Get())) {
+        add("a power is running");
+    }
+    if (AskBool(game.pawn, gIsInAnimatedTransitionFn.Get())) {
+        add("in an animated transition");
+    }
+#if defined(MEVR_GAME_LE3)
+    if (ue3::Function* const action = gIsPerformingCustomActionFn.Get(); action != nullptr && ue3::runtime::IsAlive(game.pawn)) {
+        ue3::Params parms(ue3::runtime::Get(), action);
+        parms.SetBool("bOnlyCheckBlockingActions", true);
+        if (ue3::runtime::Call(game.pawn, action, parms) && parms.ReturnBool().value_or(false)) {
+            add("a blocking custom action runs");
+        }
+    }
+    if (gCanSwitchWeaponsFn.Get() != nullptr && ue3::runtime::IsAlive(game.pawn) && !AskBool(game.pawn, gCanSwitchWeaponsFn.Get())) {
+        add("BioPawn.CanSwitchWeapons false");
+    }
+#endif
+    if (gCarried.switching) {
+        add("a weapon switch already running");
+    }
+    return out.empty() ? std::string("none of the pawn's busy questions says so") : out;
+}
+#endif
 
-// A grab's draw on its way (DrawWait): the click once the game takes it, else asked again while the grip holds it.
+// A grab's draw on its way (DrawWait): the click once the game takes it, else asked again while the grip holds it. Every game's
+// since lane BETA12 (ME1's since 2026-11-26); each game's try below.
 void FollowDrawWait(Game const& game, Link const& link, double strength, double deltaSeconds) {
     if (!gDrawWait.active) {
         return;
@@ -947,6 +1032,7 @@ void FollowDrawWait(Game const& game, Link const& link, double strength, double 
         gDrawWait = {};
         return;
     }
+#if defined(MEVR_GAME_LE1)
     if (gDrawWait.sinceTry >= kDrawRetryS && !gCarried.switching && gDrawWait.quickSlot >= 0 && gSwitchToWeapon != nullptr) {
         gDrawWait.sinceTry = 0.0;
         ++gDrawWait.tries;
@@ -956,8 +1042,23 @@ void FollowDrawWait(Game const& game, Link const& link, double strength, double 
         gSinceDraw = 0.0;      // a gun that comes out now is the grab's, not one nobody asked for
         gPending.age = 0.0;    // its "in hand after" counts from this try
     }
-}
+#else
+    // The sequels' try: the same draw as the grab's (AskSequelDraw), its weapon found fresh by family.
+    if (gDrawWait.sinceTry >= kDrawRetryS && !gCarried.switching && gSwitchWeapon != nullptr) {
+        gDrawWait.sinceTry = 0.0;
+        ue3::Object* const item = CarriedOfFamily(game.pawn, static_cast<int>(gDrawWait.weapon));
+        if (item == nullptr) {
+            log::Info("holsters: the {} is no longer carried: its draw is dropped", slots::Name(gDrawWait.weapon));
+            gDrawWait = {};
+            return;
+        }
+        ++gDrawWait.tries;
+        AskSequelDraw(game, item, PlanSequelDraw(game, item));
+        gSinceDraw = 0.0;      // a gun that comes out now is the grab's, not one nobody asked for
+        gPending.age = 0.0;    // its "in hand after" counts from this try
+    }
 #endif
+}
 
 void Holster(Game const& game, Weapon weapon, std::string const& why, Link const& link, double strength) {
     if (!gCarried.drawn) {
@@ -1158,6 +1259,16 @@ void FollowPending(double deltaSeconds) {
     }
     gPending.age += deltaSeconds;
     bool const done = gPending.action == slots::Action::Draw ? Held() == gPending.weapon : !gCarried.drawn;
+#if !defined(MEVR_GAME_LE1)
+    gPendingSinceGrab += deltaSeconds;
+    if (done && gPending.action == slots::Action::Draw && gPendingSinceGrab > gPending.age + 0.005) {
+        // Taken on a later try (the draw-follow): the time from the grab too, the measure of T25 (research/19 section 14).
+        log::Info("holsters: the {} is in hand after {:.2f} s ({:.2f} s after the grab)", slots::Name(gPending.weapon), gPending.age,
+            gPendingSinceGrab);
+        gPending = {};
+        return;
+    }
+#endif
     if (done) {
         log::Info("holsters: {} after {:.2f} s", gPending.action == slots::Action::Draw
             ? std::format("the {} is in hand", slots::Name(gPending.weapon))
@@ -1194,12 +1305,10 @@ void Inactive(std::string why, Link const& link) {
     gActive = false;
     gWasDrawnKnown = false;  // gCarried isn't read while inactive: a draw meanwhile isn't reported as unasked
     gDistances.fill(-1.0);
-#if defined(MEVR_GAME_LE1)
     if (gDrawWait.active) {
         log::Info("holsters: the grab's draw of the {} that waited for the game is dropped ({})", slots::Name(gDrawWait.weapon), why);
         gDrawWait = {};
     }
-#endif
     gVisit = {};
     Contact(link, {});
     SetWhy(std::move(why));
@@ -1399,19 +1508,35 @@ bool SeatedWeaponWheel() {
         settings.enabled && settings.seatedWeaponWheel;
 }
 
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+std::string PutAway(std::string_view why) {
+    std::string missing;
+    std::optional<Game> const game = gStarted ? ReadGame(missing) : std::nullopt;
+    if (!game) {
+        return gStarted ? missing : std::string("the holsters aren't started (no script functions yet)");
+    }
+    ReadCarried(*game);
+    Holster(*game, Held(), std::string(why), Link{}, 0.0);
+    return "putting the weapon away (the 'holsters:' log line says how)";
+}
+#endif
+
 std::string DrawByName(std::string_view name) {
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     // `mevr weapon away`: the held gun put away as a let-go at its slot does (ME3's put-down, game/Melee's omni-blade fist; ME2's
     // TryHolster or, in a fight, its own last step: the vault's holstered check, tools/le2-halcyon-run/vault.ps1 -Holster).
     if (name == "away") {
-        std::string why;
-        std::optional<Game> const game = gStarted ? ReadGame(why) : std::nullopt;
-        if (!game) {
-            return gStarted ? why : std::string("the holsters aren't started (no script functions yet)");
+        return PutAway("the console");
+    }
+    // `mevr weapon follow on|off` (tests: T25's before and after in one launch): the draw-follow, on by default.
+    if (name == "follow" || name.rfind("follow ", 0) == 0) {
+        std::string_view const state = name.size() > 7 ? name.substr(7) : std::string_view();
+        if (state == "on" || state == "off") {
+            gDrawFollow = state == "on";
+            log::Info("holsters: the draw-follow {} (the console)", gDrawFollow ? "on: a grab's draw is asked again until the game takes it"
+                                                                                : "off: a grab's draw is asked once, its click at the call");
         }
-        ReadCarried(*game);
-        Holster(*game, Held(), "the console", Link{}, 0.0);
-        return "putting the weapon away (the 'holsters:' log line says how)";
+        return std::format("holsters: the draw-follow is {}", gDrawFollow ? "on" : "off");
     }
 #endif
     std::optional<Weapon> const weapon = slots::ParseWeapon(name);
@@ -1806,9 +1931,7 @@ void Tick(double deltaSeconds, Link const& link) {
     input.deltaSeconds = deltaSeconds;
     input.gripKept = gOwnGrip && link.rightGrip && (*link.rightGrip & 1u) != 0;
     input.grabBufferS = settings.grabBufferS;
-#if defined(MEVR_GAME_LE1)
     FollowDrawWait(*game, link, settings.hapticAmplitude, deltaSeconds);
-#endif
     slots::Step const step = gMachine.Update(input);
     gNear = step.nearby;
     if (!keptLost) {
@@ -2123,9 +2246,7 @@ void LogStats() {
     gLostHolds = gLostDraws = 0;
     gLostLongest = 0.0;
     gEntries = gDraws = gHolsters = gRefusals = gRefusedDraws = 0;
-#if defined(MEVR_GAME_LE1)
     gDrawsWaited = 0;
-#endif
     gPowerOpens = gPowerRefused = 0;
     gNearest = 1e9;
     gNearestSlot = -1;
@@ -2164,9 +2285,11 @@ void Shutdown() {
     gLoggedEyeHeight = -1.0;
     gCarried = {};
     gPending = {};
-#if defined(MEVR_GAME_LE1)
     gDrawWait = {};
     gDrawsWaited = 0;
+#if !defined(MEVR_GAME_LE1)
+    gDrawFollow = true;
+    gPendingSinceGrab = 0.0;
 #endif
     gVisit = {};
     gSinceDraw = 1e9;
