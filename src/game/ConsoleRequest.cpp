@@ -1985,6 +1985,33 @@ std::string StreamSequel(ue3::Object* pc, std::istringstream& words) {
         log::Info("console: mevr stream touch: {}.Touch(the player's pawn) called {}", r.FullName(target), called);
         return std::format("{}.Touch(the player's pawn) called {} (`mevr stream chunks` shows the streaming)", r.FullName(target), called);
     }
+    if (sub == "show") {
+        // `mevr stream show <package> [on|off]` (ME1's, research/69 item 36; on the sequels since lane BETA8, research/81 section
+        // 9.9: Mars' gondolas stream by the cable car's script, which no BioTriggerStream's Touch reaches): the streaming level's
+        // bShouldBeLoaded and bShouldBeVisible written, the engine's level streaming loads and adds it on its next updates (off:
+        // only hidden). A test aid, never a player's path.
+        std::string value;
+        words >> value;
+        bool const on = !(value == "off" || value == "0" || value == "false");
+        ue3::Object* const world = pawn != nullptr ? gSqActorWorld.Read<ue3::Object*>(pawn).value_or(nullptr) : nullptr;
+        auto const levels = gSqStreamingLevels.ElementsOf(world);
+        if (!levels || arg.empty()) return "usage: mevr stream show <package> [on|off] (mevr stream chunks lists them)";
+        for (std::int32_t i = 0; i < levels->count; ++i) {
+            ue3::Object* const level = *static_cast<ue3::Object**>(levels->At(i));
+            auto const name = level != nullptr && r.IsAlive(level) ? gSqLevelPackage.Read<ue3::Name>(level) : std::nullopt;
+            if (!name || _stricmp(ue3::runtime::NameText(*name).c_str(), arg.c_str()) != 0) continue;
+            bool const wasLoad = gSqLevelShouldLoad.ReadBool(level).value_or(false), wasShow = gSqLevelShouldShow.ReadBool(level).value_or(false);
+            if ((on && !gSqLevelShouldLoad.WriteBool(level, true)) || !gSqLevelShouldShow.WriteBool(level, on)) {
+                return std::format("{}: bShouldBeLoaded/bShouldBeVisible not written", arg);
+            }
+            write_journal::Wrote("ConsoleRequest.streamShow (sequel)", level, 0);
+            log::Info("console: mevr stream show {} {}: bShouldBeLoaded {} -> {}, bShouldBeVisible {} -> {}", arg, on ? "on" : "off", wasLoad ? 1 : 0,
+                on ? 1 : (wasLoad ? 1 : 0), wasShow ? 1 : 0, on ? 1 : 0);
+            return std::format("{}: bShouldBeLoaded {} -> {}, bShouldBeVisible {} -> {} (`mevr stream chunks` shows the streaming)", arg,
+                wasLoad ? 1 : 0, on ? 1 : (wasLoad ? 1 : 0), wasShow ? 1 : 0, on ? 1 : 0);
+        }
+        return std::format("no streaming level {} (mevr stream chunks lists them)", arg);
+    }
     if (sub == "hold" || sub == "drop") {
         // ME2 streams a room by where the player stands (BioTierInfo.FindTriggerForPosition picks the BioTriggerStream): a pawn
         // put in a room whose floor isn't visible yet falls through the world before it streams in. `hold` takes the pawn's
@@ -1999,7 +2026,7 @@ std::string StreamSequel(ue3::Object* pc, std::istringstream& words) {
         write_journal::Wrote("ConsoleRequest.SetPhysics", pawn, 0);
         return std::format("mevr stream {}: SetPhysics({}) on the player's pawn called {}", sub, sub == "hold" ? "PHYS_None" : "PHYS_Falling", called);
     }
-    return "usage: mevr stream chunks [text] | touch <n of mevr instances> | hold | drop";
+    return "usage: mevr stream chunks [text] | touch <n of mevr instances> | show <package> [on|off] | hold | drop";
 }
 
 // "mevr vslot <n> <hex offset | rva:<hex>>" on the sequels (LE1's line; lane EXIT3, ME2's ModifyPropertyPawn): object n's C++

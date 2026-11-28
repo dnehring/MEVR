@@ -154,6 +154,18 @@ function StreamIn($place, [double]$x, [double]$y, [double]$z) {
         }
         Ask 'mevr instances BioTriggerStream' 15 | Out-Null
     }
+    # Not by a trigger either (Mars' gondolas stream by the cable car's script): the streaming level asked for directly
+    # (`mevr stream show <package> on`: its bShouldBeLoaded and bShouldBeVisible), a test aid.
+    Line ("    {0}: {1}" -f $place.package, ((Ask "mevr stream show $($place.package) on") -split "`r?`n" | Where-Object { $_ -and $_ -notmatch '^>' } | Select-Object -Last 1))
+    $until = (Get-Date).AddSeconds(30)
+    while ((Get-Date) -lt $until) {
+        if (Test-Me3ChunkReady (Ask "mevr stream chunks $($place.package)") $place.package $place.level) {
+            PawnIndex
+            Ask ("mevr setloc 0 {0:0} {1:0} {2:0}" -f $x, $y, $z) | Out-Null
+            return $true
+        }
+        Start-Sleep -Seconds 1
+    }
     return $false
 }
 
