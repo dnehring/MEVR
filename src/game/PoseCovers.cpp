@@ -335,7 +335,7 @@ void Tick(bool firstPerson, bool stepsWanted) {
     Step(gLook, bp::CoverOwner::LookAt, firstPerson || gLook.sw == Switch::On, mesh, tree, "the player's look-at chain");
     Step(gSteps, bp::CoverOwner::Steps, stepsWanted || gSteps.sw == Switch::On, mesh, tree,
         "the explore start, stop and skid steps");
-    bool const castWanted = firstPerson || gCast.sw == Switch::On;
+    bool const castWanted = (firstPerson || gCast.sw == Switch::On) && gCast.sw != Switch::Off;
     Step(gCast, bp::CoverOwner::Cast, castWanted, mesh, tree, "the power cast's poses", castWanted && CastCovered(pawn));
 }
 

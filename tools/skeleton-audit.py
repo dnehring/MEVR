@@ -195,6 +195,19 @@ def still(path, arms=False, until=None, cast=False):
         verdict = '  ok' if far <= 1.0 else '  OVER 1 cm: the view moved by the animation'
         ok = ok and far <= 1.0
         print(f'   Camera bone against God: at most {far:6.2f} cm from the first row ({at - t0:5.2f} s in){verdict}')
+    if arms and number(rows[0], 'Prop01X') is not None and number(rows[0], 'RightWristX') is not None:
+        # The gun's bone against the right wrist: the gun in the hand (ME3's casts carried it off the hand and across the view).
+        offsets = [(float(r['t']), [number(r, 'Prop01' + a) - number(r, 'RightWrist' + a) for a in 'XYZ']) for r in rows
+                   if all(number(r, 'Prop01' + a) is not None and number(r, 'RightWrist' + a) is not None for a in 'XYZ')]
+        first = offsets[0][1]
+        far, at = 0.0, t0
+        for t, o in offsets:
+            dist = math.sqrt(sum((x - f) ** 2 for x, f in zip(o, first)))
+            if dist > far:
+                far, at = dist, t
+        verdict = '  ok' if far <= 1.0 else '  OVER 1 cm: the gun moved in the hand'
+        ok = ok and far <= 1.0
+        print(f'   Prop01 (the gun) against the right wrist: at most {far:6.2f} cm from the first row ({at - t0:5.2f} s in){verdict}')
     if arms:
         for name, a, b in ARM_SEGMENTS:
             if number(rows[0], a + 'X') is None or number(rows[0], b + 'X') is None:
