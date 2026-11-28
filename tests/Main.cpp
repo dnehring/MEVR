@@ -9993,6 +9993,28 @@ void TestHudPieces() {
     }
     CHECK(!hp::DefaultLabelCrop(0, 100, hp::Layout::Me3).Valid());
 
+    // ME3's status and weapon bands (research/41 "ME3's HUD pieces"), anchored to the frame's bottom as ME1's: on its 3072x2216
+    // preview frame and on a near-square headset frame they hold the measured content (alpha > 40: the arc and its shadow x
+    // 463..816, the bottom 132..1; the weapon panel x 11..258, the bottom 113..13), stay apart and clear of the prompt's band.
+    for (auto const [w, h] : {std::pair{3072u, 2216u}, std::pair{1536u, 1108u}, std::pair{2064u, 2208u}, std::pair{3072u, 1728u}}) {
+        double const scale = w / 1280.0;
+        double const stageH = h / scale;
+        hp::Rect const wrist = hp::DefaultWristCrop(w, h, hp::Layout::Me3);
+        hp::Rect const gun = hp::DefaultGunCrop(w, h, hp::Layout::Me3);
+        auto const holdsBottom = [&](hp::Rect const& r, double x0, double x1, double above, double below) {
+            return r.x * 1280.0 <= x0 && (r.x + r.width) * 1280.0 >= x1 && r.y * stageH <= stageH - above + 0.01 &&
+                (r.y + r.height) * stageH >= stageH - below - 0.01;
+        };
+        CHECK(holdsBottom(wrist, 463.0, 816.0, 132.0, 1.0));
+        CHECK(holdsBottom(gun, 11.0, 258.0, 113.0, 13.0));
+        CHECK((gun.x + gun.width) * 1280.0 < wrist.x * 1280.0);
+        CHECK(wrist.y > hp::DefaultLabelCrop(w, h, hp::Layout::Me3).height);
+        hp::Pixels const px = hp::ToPixels(gun, w, h);
+        CHECK(px.width >= 8 && px.height >= 8 && px.x + px.width <= w && px.y + px.height <= h);
+        // ME1's and ME2's bands are not ME3's.
+        CHECK(!holdsBottom(hp::DefaultGunCrop(w, h, hp::Layout::Me1), 11.0, 258.0, 113.0, 13.0));
+    }
+
     // A hand-set crop wins over the default.
     hp::Settings byHand;
     byHand.gunCrop = {0.1f, 0.8f, 0.2f, 0.1f};

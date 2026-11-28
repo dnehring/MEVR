@@ -97,8 +97,10 @@ std::string Describe(Settings const& settings);
 // the bottom 12). Invalid (width 0) for an empty frame.
 // Whose HUD: ME1's (the bands above) or ME2's (its 1280x720 stage across a 16:9 frame: the squad's block at the bottom
 // middle, x 540..740, the bottom 110..2; the weapon panel at the bottom left, x 8..184, the bottom 108..3).
-// ME3's (its 1280x720 stage across a 16:9 frame): only its interaction prompt's band so far (DefaultLabelCrop); its wrist
-// and weapon bands are ME1's until measured.
+// ME3's (its 1280-wide stage across the frame, the bottom widgets anchored to the frame's bottom as ME1's; research/41 "ME3's
+// HUD pieces"): the player's status at the bottom middle, x 452..828, the bottom 140..0 (the shield arc and health segments
+// x 463..816, the bottom 132..1, and the squad's portraits beside them); the weapon panel at the bottom left, x 4..266, the
+// bottom 120..6 (the ammo counts, the gun's silhouette and the clip bar x 11..258, the bottom 113..13).
 enum class Layout : std::uint8_t { Me1, Me2, Me3 };
 Rect DefaultWristCrop(std::uint32_t width, std::uint32_t height, Layout layout = Layout::Me1);
 Rect DefaultGunCrop(std::uint32_t width, std::uint32_t height, Layout layout = Layout::Me1);

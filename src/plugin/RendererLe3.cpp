@@ -56,6 +56,9 @@ Caps const& Capabilities() noexcept {
         // The whole gameplay HUD on the body-locked panel, as ME1's and ME2's (research/le3-hud-panel.md): d3d_capture.cpp's
         // EmitUiDraw sends each SFR UI draw to MevrSeams::HudPanelDraw, at the game's own viewport and layout.
         c.hudPanelGameplay = true;
+        // The HUD's pieces on the body, ME1's (research/41 "ME3's HUD pieces", lane BETA12): on foot the player's status cut out
+        // of the panel to the left wrist and the weapon panel to the gun, ME3's own bands (vr::hud_pieces::Layout::Me3).
+        c.hudPieces = true;
         // The game's screens on the wrist and in the room, as ME1's and ME2's (research/le3-native-gui.md "The game's screens on
         // ME3"): d3d_capture.cpp's presentation decision stays out of MENU_MONO while MevrSeams::WorldUiOwnsGui (plugin/MenusLe2).
         c.worldUi = true;
