@@ -2074,6 +2074,9 @@ if (MEVR_BUILD_TESTS)
         add_test(NAME mevr-land-on-main COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/LandOnMainTests.py)
         # The agents' Claude Code hooks (tools/hooks/guard.py and rules.json, research/93): each deny row and hint row.
         add_test(NAME mevr-hook-guard COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/HookGuardTests.py)
+        # CLAUDE.md within its size budget, and its map of docs/systems true (tools/check-claude-md.py, 2026-11-27).
+        add_test(NAME mevr-claude-md COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/check-claude-md.py
+            ${CMAKE_CURRENT_SOURCE_DIR})
         # The audit report's picture checks (tools/audit-report.py, research/69 "Obvious bugs, measured"), on made-up snapshots.
         add_test(NAME mevr-audit-report COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/AuditReportTests.py)
         add_test(NAME mevr-rva-table COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/check-rva-table.py

@@ -109,7 +109,7 @@ Judge any run's log: `python tools\session-judge.py --mod <Win64>\Logs\LE2MEVR.l
 
 The deployed `.modpath` points at the build tree, so rebuild only the mod (`MEVR-LE2-mod` / `MEVR-LE3-mod` in `build-trilogy`)
 and the game picks it up within a second; host changes need `-Stop`, prep, launch. While the game runs build at idle on half
-the cores (CLAUDE.md "Cold builds"): `$env:CL_MPCount=8; cmd /c start "" /b /low /wait cmake --build build-trilogy --config
+the cores (CLAUDE.md "Build"): `$env:CL_MPCount=8; cmd /c start "" /b /low /wait cmake --build build-trilogy --config
 Release --target MEVR-LE2-mod --parallel 4 -- -nodeReuse:false -p:EnforceProcessCountAcrossBuilds=false`. Not during a load.
 
 ## 7. Where things are

@@ -47,7 +47,7 @@ research/sequel-render-levers.md "Performance research" (ME2/ME3, per-game defau
    spot survey), the same save. `tools/console.ps1 pause` freezes the world but keeps rendering (the replay still moves the view).
 6. **A quiet machine:** no `cl`, `link`, MSBuild, `ctest` or `mevr-tests` during a capture. `perf-matrix.ps1` records them
    per capture (`compilers`); a capture with any is not a timing. Builds while a game runs: Idle priority, half the cores
-   (CLAUDE.md "Cold builds").
+   (CLAUDE.md "Build", docs/systems/build.md).
 7. **Read the right number.** At 90 Hz a frame that fits is presented at 11.1 ms, so a frame-interval median of 11.1-11.3
    cannot show a further gain: compare the render thread's work (busy without the XR waits), the GPU span, the share of frames
    over the period (`over %`), p90 and p99, and the levers' per-render ms. Busy much less than wall = waiting, not working.

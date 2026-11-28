@@ -1,0 +1,94 @@
+<!-- SPDX-License-Identifier: MIT -->
+# The Mako
+
+Aiming, driving and riding in the cockpit. Moved verbatim from CLAUDE.md on 2026-11-27 (its "Systems" table is the map of these files); keep it current when the system changes.
+
+## The Mako's aim
+
+- LE1 Mako ([research/44](../../research/44-mako.md), `game/Mako`; `[Mako]` in `ASI\LE1MEVR.ini`): game mode 1 with a
+  `BioVehicleBase` pawn, the right controller's aim ray (or the pistol calibration's line) traced in the world (`Actor.Trace`,
+  `aimRangeM` 200) is the aim point: shots through HandAim's `GetAdjustedAimFor` handler (direction from the start the
+  `BioVehicleWheeled.GetWeaponStartTraceLocation` post-handler saw), the turret model through the game's own
+  `BioVehicleBehaviorBase.SetDesiredTurretAimPoint` (ProcessEvent) at three seams (`turretSeam` bits: the mod's tick, a
+  `BioVehicleWheeled.Tick` post-handler, a bone_pose pre-stage rewriting `BioSkelControl_TurretConstrained.DesiredBoneRotation`
+  before UpdateSkelPose, journalled `BonePose.makoTurret`); the heartbeat's held/changed counts say which seam the game
+  overrides [verify]. The hand reticle shows in mode 1 on a valid mod ray (host, `HalcyonOverlays`); `core/vr/Comfort`'s
+  `VehicleMotion` (speed, yaw rate with the 65536 wrap) drives the vignette in the Mako (`vignetteWhen` applies). Halcyon's
+  `makoHeadAim = 0` stays. **Riding in the cockpit the head aims** (the owner, 2026-11-18: the hands drive; `[Mako] headAim`):
+  the same ray, from the eyes along the gaze, so shots, turret, aiming screen and reticle follow it, unless the **auto-turret
+  switch** (the stick base's toggle nearest the pilot, its lever `Joystick_Switch` split off by `detach_controls.py`, flipped by
+  a fingertip: `core/vr/CockpitPanel` `Toggle`, `game/CockpitPanel`; `[Mako] autoTurret` its start) gives the turret to the
+  gunner; its painted glow turns blue while on (the base's `TurretLamp` element swapped to `Joystick_TurretLamp_On_MIC`, the
+  packager's variant from `detached/joystick-base-TurretLamp-on.png`). `mevr cockpit switch [on|off|toggle]`; research/47 "Head
+  aim and the auto-turret switch". Logs `mako:`; snapshot `"mod"."mako"`.
+
+## The Mako's controls
+
+- LE1 Mako controls, stage 1 ([research/46](../../research/46-mako-controls.md), HostServices v23 `setMakoControls`; `core/vr/MakoControls`, `game/MakoControls`;
+  `[Mako] controls`): a grabbed throttle lever (left, springs back to neutral when let go: `leverReturns = 1`, the user 2026-11-04; X jump, Y boost) and a stick (right, springs back, trigger machine gun, A cannon,
+  thumbstick turret) at the seat, drawn as two flat quads; the values overwrite `Vehicle.Throttle`/`Steering` in a `BioVehicleBase.SetInputs` post-handler.
+  **The stick tilts** (2026-11-03, research/47 "The stick tilts"): the hand's travel from the grab as a tilt; left/right steer; while the jump jets (`bJumpJetsOn`)
+  fire, the tilt tips the Mako's rigid body (forward/back `thrusterPitchDeg` 20, left/right `thrusterRollDeg` 15, since 2026-11-04; the
+  jets push along its up, so it drifts that way: a full tilt gains 15.5 m/s forward or 11-13 m/s sideways per burst, measured; the
+  sideways tilt doesn't steer then, or the driven track turns the Mako 90 degrees; the booster is the game's own; each burst logged
+  with the speed it gained, research/47 "Flying on the jets"); their fuel is partly given back while they fire
+  (`thrusterBurnScale` 0.4: 2.5x as long; LE1's jets have 0.7 s); `stickTwist = 1` is stage 1's twist. The tilt steers up to `tiltSteerMax` (0.5), the twist adds to it and alone spins the Mako on the spot at
+  zero throttle, and the cockpit's grip model turns with it about its tilted axis (`Output::twistShownDeg`, 2026-11-05) (`spinRateDeg`; the body's turn axes measured: research/47 "Which way the body turns"); the jump is only the lever's X. `mevr vehicle jets <s>`
+  fires them for tests, `mevr vehicle angvel [body] X Y Z` measures the body's turn.
+  **Reaching the Mako without a save** (research/47 "Reaching the Mako"): `tools/mako-start.ps1` (`open BIOA_UNC20`, then `mevr vehicle party`:
+  the squad screen's own `FinalizeParty`, after which the level's rover drop makes the Mako the pawn, game mode 1). Never `mevr vehicle enter`
+  before the drop. The controls haven't been grabbed in the game yet (the fake headset's controllers aren't tracked).
+
+## The cockpit
+
+- LE1 cockpit, in progress ([research/47](../../research/47-cockpit-in-game.md); `game/CockpitProbe`, `mevr cockpit ...`, `mevr vehicle ...`, inert until called): `tools/cockpit`
+  splits, decimates (`game_ready.py`: the packager prefers `concept/assets/game-ready/` made from the current models, `--raw` skips it) and packages our models
+  (`concept/`, gitignored except `assets/game-ready/` and the packager's source models, in git on Git LFS since 2026-11-03: MIT, generated on the owner's paid Tripo plan, `NOTICE.md`; the whole procedure is the `tripo-game-ready` skill; `hull_assemble.py` builds the hull: a clean shell modelled to the messy
+  Tripo template's shape and the side panes' frame, open framed windows, the roof on the panes' caps, swept profiles from
+  `hull_shapes.py` and a baked texture of its own, the Tripo parts placed in it and made game-ready, packaged as four `Hull_*`
+  meshes on the hull's origin, [research/48](../../research/48-hull-assembly.md)) with the Legendary Explorer nightly in `mod-manager/`; the package goes in `CookedPCConsole` with
+  a `PCConsoleTOC.bin` entry (undo in `%LOCALAPPDATA%/MEVR/cockpit-install/UNDO.txt`). A scene capture nests inside the eye's render command: `RenderLevers` hooks `0x742C80` and
+  `0x773D30` so it takes no eye index and its final post pass binds its own target. Set `bUpdateMatrices` false or `SetView` is overwritten by the actor's transform.
+  `TextureRenderTarget2D.Create` takes only formats 2, 3 and 9. **Riding in the Mako** (`mevr cockpit ride`,
+  research/47 "Riding in the Mako"): a `Camera.UpdateCamera` post-handler keeps the game's chase POV for the console's screen, puts the parts in the
+  vehicle's full frame and moves `CameraCache.POV` to the cockpit's eye (minus the head's offset when the ride began: the seat), the Mako's
+  components `bOwnerNoSee`. `tools/make-drive-recording.py` drives the Mako by replay on the fake headset. An enum value with a numeric suffix goes in a package as the name and
+  the suffix plus one (`TEXTUREGROUP_Environment`, 1025), or the game reads past the enum's end (`LODGroup 27`: one mip resident, the model one colour). The parts are placed by writing `Location`/`Rotation` and flushing.
+  **In the Mako by itself** (`[Cockpit]`, research/47 "The cockpit by itself"): entering runs `ASI\cockpit\cockpit.txt` (`tools/cockpit/place.py
+  --script`), leaving parks it. **`[Game] pauseUnfocused = 0`** (`game/FocusPause`, the default since 2026-11-05) undoes ME1's freeze while the window has no focus
+  (`bPlayersOnly`; it also refused the Mako's exit); the pad reaches the game only with focus, the cockpit's controls without.
+  **Shepard in the seat** (`[Cockpit] seated`, research/47 "Shepard in the seat"): the script's `seat` line; the driver (hidden by the game
+  at the vehicle's origin) is shown eyes-only (`bOnlyOwnerSee`, owned by the vehicle), its head's meshes hidden, lit by the vehicle's light
+  environment (its own drew it black), its hips put on the H-point each camera update (slid back until the head bone is 0.10 m behind
+  the eye); `arm_ik::DriveSeated` poses the legs (two-bone IK, `ik::FindLegChain`, a knee pole) and the hands (controllers; a held
+  control's hand closed on the handle's axis, `seat ... axes` from `place.py`'s measure of the models, the fist's middle on the grip:
+  research/47 "The hands on the handles"). With the cockpit up the controls grab at the models (`cockpit_probe::ControlSeat`) and
+  stage 1's flat lever and dial are hidden.
+  **The repair button and the extraction lever** (research/48 section 27; `tools/cockpit/panel_controls.py`, `game/CockpitPanel`,
+  rules in `core/vr/CockpitPanel`, unit-tested): the script's `panel` line (place.py from the manifest's `panels`); a fingertip
+  pushes the button on the right desk shelf, held 2 s it calls `SFXGameModeVehicle.RepairVehicle`; a grip pulls the overhead handle
+  down (5 cm of the hand's travel along the cabin's down swing it its 10 degrees, as its arrows point; it took a push up until
+  2026-11-05), held at the end it calls `LeaveWorld` (the game's own functions on the game thread, never the pad); the ring's nine lamps
+  show the hull's health (`Light_*_MIC` swapped onto `Repair_Base`'s elements). While a hand works them (or the right hand is at the
+  handle) the gunner keeps the turret, at once (`mako_gunner::Hands::busy`; the user: "the aim should remain in auto mode").
+  Pressed while the repair can't run (the vehicle's `VehicleRepair` power: `IsRequiredResourceAvailable`, `m_fCooldownRemaining`)
+  the plate's squares are solid red with no omni-gel and flash red every 1.2 s while it cools down; no hold, no call. **The
+  repair is also the left thumbstick's click while the left hand holds the throttle lever** (the user, 2026-11-05: the button
+  was too far away), cockpit or not, at once (`cp::ThrottleClick`; a refusal shows on the squares 2.4 s, two buzzes; L3 is
+  unbound in the vehicle mode); `mevr cockpit panel throttle`. Shepard's
+  hand closes on the held handle's bar as it swings (`CurrentSeat`'s held control) and points its index at the cap it presses.
+  `mevr cockpit panel [repair|extract|ask]`; log `cockpit panel:`; snapshot `"cockpitProbe"."panel"`.
+  **Hazard lights** (research/47 "Hazard lights", 2026-11-04; `[Cockpit] hazard`, `hazardBelow` 0.30, `hazardPeriodS`, `hazardWash`):
+  with the hull's health (the vehicle behavior's `GetHealthAndShieldsScaled`) low, every cockpit element showing a package instance
+  (not glass or screens) gets ours over `ProcBuildingSimpleMaterial` with a red render target as `LightTexture` and a beacon's
+  `LightmapBrightness` each tick (rules `core/vr/CockpitHazard`, unit-tested); own materials back when repaired. `mevr cockpit hazard
+  [on|off|auto|health <f>]`; log `cockpit hazard:`.
+  **The cannon over the cabin** (research/47, 2026-11-04; `[Cockpit] showTurret`): the cockpit's eye sits under the Mako's turret
+  (`place.py`'s ride `0 1.0 0.25`; at 0.8 it was inside it), the turret's five meshes (hung on `Turret_Mount_*`) stay in view while
+  riding, and the shots start at the firing gun's `GetMuzzleLoc` (`Mako.cpp`'s start-trace handler; the game's start was the camera's,
+  in front of the face). `mevr vehicle guns` and `fire [cannon|mg] [s]` measure it.
+  **The gunner** (research/47 "The gunner", 2026-11-04; `core/vr/MakoGunner`, `game/MakoGunner`; `[Mako] gunner*`): riding, a
+  squadmate aims the turret at the nearest visible hostile (the driver's `IsHostile`, `FastTrace` from the muzzle, dormant pawns
+  skipped) and fires the machine gun in bursts and the cannon at heavy targets or crowds (`gunnerCrowd` 3 within
+  `gunnerCrowdRadiusM` 6); the stick's thumbstick or the free right hand aiming (finger on the trigger, ray out the front) takes it
+  at once, back after `gunnerHandbackS` 3. `mevr gunner [wake <n>]`; log `mako gunner:`; snapshot `"mod"."makoGunner"`.

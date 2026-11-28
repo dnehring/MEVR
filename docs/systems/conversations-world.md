@@ -1,0 +1,396 @@
+<!-- SPDX-License-Identifier: MIT -->
+# Conversations in the world, first person
+
+First-person conversations and moments (ME1's, the rules the sequels' `game/SequelConversationWorld` follows), the body in scenes, and the audit. Moved verbatim from CLAUDE.md on 2026-11-27 (its "Systems" table is the map of these files); keep it current when the system changes.
+
+## Conversations in the world, first person
+
+- LE1 conversations in the world, first person ([research/59](../../research/59-conversations-in-world.md), HostServices v33
+  `setConversationWorld`; `core/vr/ConversationWorld`, `game/ConversationWorld`, host `plugin/ConversationWorld`; **off by default**,
+  `[Cinematics] conversations = world`, live): in game mode 5 the player stands at Shepard's place (the view on foot if fresh, else
+  his head bone + the first-person eye offset, facing his pawn), head tracked, both eyes, full rate; the place follows his head
+  bone's jumps past 0.8 m that last 3 ticks (`FollowHeadSettled`); the menu's Comfort > Conversations offers it as **First person (experimental)** since 2026-11-11 (the owner: "We can release this feature as experimental"; a labelled preview from 2026-11-10, out of the menu 2026-11-07 to 2026-11-10; the default still the 3D screen; one row's text in `assets/menu/main.rml`). The mod holds it at render time through the galaxy map's `CalcSceneView` swap and
+  `view_anchor::Hold` (arm IK, body follow); `MevrBridge::ConversationInWorld` in five `[MEVR]` seams in xr_session.cpp (not a cine,
+  the second eye's gate as gameplay, the conversation movie's authored layout, the cine capture boundary: else the UI stays in the
+  eyes, `[NOLETTERBOX]`: else a 16:9 band) and one in head_aim.cpp (the first-person hides). The conversation movie goes to the
+  HUD panel; its subtitle band goes on a quad under the speaker's face, the game's own wheel on a quad above the left hand (the
+  stage centred top to bottom on the frame, unlike the HUD's: `DefaultSubtitleCrop`/`DefaultWheelCrop`). The conversation camera's
+  depth of field blurs the room: `scale set DepthOfField False` while it lasts, back to BIOEngine.ini's value **read before** (the
+  game writes the live value there). Measured whatever the mode (logs `convo:`: moves, jumps at cuts, gaze, each shot against
+  Shepard's place): conversations teleport actors onto marks at camera cuts and half the shots are Shepard's own face. **People
+  are kept where they stand** (`worldStay = 1`; research/59 "Keeping people in place"): the placements are native, so a jump past
+  30 units in a frame (under 6 m) is undone with `Actor.SetLocation` in the `Camera.UpdateCamera` post-handler (before the draw: 0 of
+  25 seen in a drawn frame), bodies keep the facing the scene composed while the game's own look-at chain (eyes 25, head, neck and chest 50
+  degrees each; `HMM_PLR_lookAt_Def`) does the looking, **by each person's part in the line** (`worldTurn = roles | look |
+  always | off`, default roles; `cw::RoleOf`/`AttendAs`, research/69 "Who attends to whom", 2026-11-10, the owner: everyone
+  pivoting toward each speaker looked unnatural, and when Udina speaks Anderson need not face him): the speaker and the one
+  spoken to (`m_pSpeaker`, `m_pListener`) look at each other, a bystander glances at the speaker only within
+  `worldGlanceDeg` (70) of its facing and never turns its body; targets go through the game's `BioPawn.SetLookAtTarget` at
+  rank 100 (the game's own, authored tracks among them, are 99999 and stand; the pawn's target is `m_oLookAtData.m_oTarget`,
+  the conversation's `m_LookAtList` is empty in staged scenes); the pair's chains reach further (`worldLookReach` 0.4: each
+  controller's `mc_pDefinition` pointed at a copy with a stronger `m_fConversationStrength`, journalled, put back); a body
+  re-faces only for the player, within `worldTurnWithinM` (4 m), past `worldTurnComfortDeg` (80) for a second, to
+  `worldTurnSettleDeg` (40), and goes back `worldTurnHomeS` (3 s) after its last line with him, by an eased turn that also
+  sets the pawn's desired rotation (else its physics turns it back; LE1 has no turn-on-the-spot animation for these people:
+  `RequestTurnInPlace` does nothing for them); never while the player stands within 1 m of where the stage composed Shepard,
+  nor for someone seated (head bone under 0.62 m above its place: Joker in his chair; `cw::MayReface`, research/69 "Virmire and
+  the cockpit"). `worldTurnLog = 1` traces yaws. Checked in the ceremony on the fake headset:
+  0 body turns, the speaker's head 12 degrees short of the player at 77. The player's place follows Shepard's
+  head bone only when a jump lasts 3 ticks (`FollowHeadSettled`). **The director's near plane is kept off the player's view**
+  (`worldNearPlane = 1`, 2026-11-10, research/69 "The first shot", gotchas/conversation-camera-near-plane: a conversation's camera
+  writes `LocalPlayer.NearClipPlane` per shot, 0.3 to 2.8 m, which from the player's eyes removed the floor underfoot, the
+  player's own body and whoever stood near; the `Camera.UpdateCamera` post-handler writes the on-foot plane back while a world
+  view is held; `mevr convo body` / `worldBodyLog = 1` print every hide flag, the last render time and the near plane), and the
+  camera hold below is **off by default since then** (it was built for that symptom, did not cure it, and with the Umbra
+  eye-matrix lever culled the body). **The game's camera can be held there too** (`worldCamera = 1`; the
+  owner's QA 2026-11-06: the render-time swap alone left culling and texture streaming at the director's camera, 5-9 m away in the
+  comm room: assets missing): the `UpdateCamera` post-handler writes the place into the POV after reading the director's. The wheel
+  is in front by default (`wheelHand = front|left|right`); **the scan's 21 set pieces go to the 3D screen** (`cw::IsSetPiece`,
+  `worldSetPieces = screen|world`). **The opening is accepted** (research/59 "Part A and Part B", 2026-11-09; `worldOpening =
+  accept|keep`): the stage's first placements stand until the first drawn world frame, then the player's place is taken from
+  Shepard's mark facing the owner under a dip from black (`cw::State::cut`, `Fade::Cut`), and **everyone is brought into view**
+  (`worldArrange`, `worldArcM` 2.5, `worldViewDeg` 60: the conversation's people and the squad checked with `cw::InView` and the
+  shots' line of sight; those out of view seated on an arc around the player centred on the owner, `cw::ArcSeats`, on the floor,
+  facing the group's middle, `worldFaceMiddle`, each in the seat that lets the pairs who talk to each other look at each other
+  within `worldGlanceDeg` most easily: every line's speaker and listener from `m_EntryList`/`m_ReplyList`, `cw::CountPairs`,
+  `cw::SeatsForPairs`, log `convo: seats for the pairs`, research/69 "Seats for the pairs"; squadmates outside the conversation beside the player, `cw::SquadSeats`,
+  `worldSquadBeside`; research/69 "The composition of groups"). The Citadel arrival had put the player and squad at the spawn
+  point. In an opening without a cut, the conversation's people out of view within `worldSeatWalkMaxM` (8 m) walk into their
+  seats with the AI instead (`PlanSeatWalks`).
+  **People walk to their marks with the game's own AI** (`worldWalk = 1`, the default with the world mode since 2026-11-11;
+  research/69 "People walking to their marks"; `0` off, `2` the old slide, `3` the engine's walking, which moves nobody: measured,
+  it falls back to the slide): a mark the stage asks for during a line (withheld at
+  the source, logged `the stage asks X onto a mark`) is walked to after 2.5 s by `BioAiController.PushMoveToPoint`, once four
+  holds are lifted for that walker only: its AI enable counters (`m_nALLEnabled`/`m_nStackEnabled`, raised to 1 and lowered by
+  as much after, `cw::AiEnableDeficit`), the conversation's ban on AI movement (`DoesGameModeAllowMovement` answered true),
+  its paused speed (`BioPawn.SetDesiredSpeed(1)`), and **the gesture mode** (`BioPawn.m_bInGestures` cleared: while set the
+  animation tree's `Actions` node plays `Gestures` over `Posture`, where locomotion lives; put back however the walk ends,
+  and a walk the stage retargets ends first, its AI move and counters let go: the Codex review, 2026-11-11). Only marks 1.5 m or more away, or steps within 60 degrees of the person's facing, are walked (`cw::WalkWorthIt`: a step
+  back or aside keeps its place). Arrives within 0.25 m on the floor, then turns to the stage's facing; an AI that doesn't move it 8 units in 2 s
+  leaves it where it stands (its gesture mode put back); a hidden person (C-Sec's Wrex where the plot hasn't reached his scene) is never walked,
+  nor anyone whose animation tree has nothing under the action node's `Posture` (people animated by gestures only: out of the
+  gesture mode they stood in the reference pose; `HasPosture`, research/69 "People animated by gestures only"). `worldWalkLog = 1`: the walker's gait (ankles), properties, controller state and
+  animation tree to `%LOCALAPPDATA%\MEVR\walk-probe`. Seen on the fake headset (Anderson mid-stride in the medical bay).
+  `mevr convo [dump | world on|off | pick <slot> | skip | end]` (pick only with the wheel up: a pick between lines crashed the game;
+  `end` is the world's own early end, `BioWorldInfo.EndCurrentConversation`: the conversation's `EndConversation` alone left the
+  world updating it, and its next tick crashed now and then, research/69 item 37).
+  Snapshot `"mod"."conversationWorld"`. The host trusts the mod's word (sent every tick) 1.5 s, and through a stall of the game
+  thread up to 10 s (`cw::StillFresh`, the engine ticks counted in `crash::gGameTicks`: a stalled tick's frame is presented before
+  the mod sends again, and showed the 3D screen; research/69 item 40; `mevr convo stall <ms> [afterS]` tests it; log
+  `conversation world: the game thread stalled`). **Every conversation, classified** (research/59 "The survey and the scan"):
+  `tools/conversation-scan` (C# over Legendary Explorer's library, no game, 33 s) + `tools/conversation-scan.py` sort all 491 into
+  free 78, stage 171, remote 19, walks 23, **framed 18** (authored camera cuts: the set pieces, Saren, Sovereign, the Council) and
+  ambient 182 (every line ambient: barks, whatever their auto-continue replies), and gives each a **verdict** for First person (`--verdicts`: screen 21 = framed or Shepard walked by the game, check 26 =
+  wide stand-off stages and NPC walks, world 387; `--set-pieces` prints `cw::IsSetPiece`'s list: generated, never typed); `tools/conversation-survey.ps1` (+ `.py`) plays a map's conversations in the game through its Kismet actions
+  (`-Streams`: area by area) and tabulates the mod's `convo: summary` lines (28 played, 0 jumps drawn). It opens maps: back up the
+  saves first. **Any conversation in two minutes, no save** (research/59 "The launcher"): `tools/conversation-launch.ps1 <name>
+  [-World on] [-Snapshot]` (`-List <text>`) reads the catalogue (`conversation-scan.py --catalogue`: each start's persistent level,
+  chunk, placed owner and facing), opens the level, streams the chunk's volume in, stands Shepard 1.5 m in front of the owner facing
+  it and fires the start action. It waits for the chunk (`mevr stream chunks`: each streaming level `<package> loaded=<0|1>
+  visible=<0|1>`) and teleports 50 units up (Virmire's teleport into an unloaded chunk fell to the kill plane); a chunk the plot
+  shows through a named streaming state (the medical bay's wake-up; the catalogue's `streamStates`, from the volumes' states the
+  scan records) is streamed with `mevr stream state <name> on` (a loaded `BioSeqAct_SetStreamingState`'s own `Activated`, else the
+  world's `m_WorldStreamingStates` entry and every volume's `Retouch`; `mevr stream states` lists them; research/59 "The launcher's
+  gaps closed", [verify] in the game); never `streamlevelin` (it froze the game, 2026-11-09). **From the career's own plot:
+  `-Save <career save> [-Rewind beat.json]`** (research/59 "A save instead of open", "Replaying a beat"): `tools/le1-save.py` (MIT,
+  our own reader/writer of LE1 `.pcsav` from Trilogy Save Editor's structs; round-trips every save byte for byte; level, area,
+  place, facing, plot values; `diff <before> <after> --rewind-out` lists what a beat set, by the plot's names, and `write --rewind`
+  puts it back; ctest `mevr-le1-save`) writes the career's quicksave at the owner over the game's own `QuickSave` (else `QuickLoad` refuses it: "cannot be
+  accessed") and the console's `QuickLoad` loads it (the game must have that career loaded; `write --stream-state MAP:STATE=1`; a player's own quicksave is never replaced; `-Load menu`: `<career>_MEVR.pcsav` through the Load
+  screen, which lists saves once at the game's start). Save folder backed up to `%LOCALAPPDATA%\MEVR\save-backups`, `-RestoreSaves`
+  undoes it. A rewound beat (Avina's first meeting) replayed 6 of 6 times; console `QuickSave` makes the after-save. **The walk-up scenes flow**
+  (research/59 "Flowing conversations", 2026-11-09, the owner's cheaper-but-riskier choice; `[Cinematics] worldFlow = all | off`,
+  default all, with the world mode; `game/ConversationFlow`): the game plays a conversation start whose first entry is flagged
+  `bAmbient` as its own barks (`UBioConversation::StartConversation` takes the first entry of `m_StartingList` whose plot
+  conditional holds and copies its flag; no conversation mode, camera or stage; an ambient conversation never turns into one;
+  interrupted beyond the start's `m_fInterruptRange`, else `BioWorldInfo.m_fConversationInterruptDistance`, 25 m), so the mod
+  flags the **chain starts** (plays that can never reach a `REPLY_STANDARD` reply, the wheel: Garrus and the Executor arguing, Wrex
+  at C-Sec, Udina's arrival lines) on every loaded `BioSeqAct_StartConversation`'s conversation before the script fires it, from
+  the scan's generated table `cw::FlowEntries` (`conversation-scan.py --flow-list`: 64 conversations, 249 entries; chains behind an
+  unconditional start, set pieces, transmissions, the game's own narration and chains with plot effects after their first line left out; `--flow` the table), journalled and put back when the setting goes off. The
+  scan runs when the streaming levels' loaded/visible set changes (the object table's count doesn't move for a chunk; the flags
+  land within a second of its load). **Checked on the fake headset 2026-11-09** (research/59 "Flowing conversations" > "In the
+  game"): Noveria's Juleth ambush and Olar execution played as barks on foot, no camera cut; a chain start plays only when the
+  game's start choice reaches it (its plot conditional, and no unconditional start before it: `sta30_krogan_cutscene`'s never
+  does); the ambient subtitle on the HUD is [verify]. `worldFlowLeashM` (-1 never, metres) sets the live chain's interrupt range;
+  `mevr convo flow [list | rescan | restore]`; logs `convo flow:`. **A flowed line keeps its subtitle** (`worldFlowSubtitles`,
+  default 1; research/69 "Subtitles for flowed lines"): the game draws none for ambient lines, so with the player's subtitle option
+  on (the conversation's `m_nSubtitlesMode` 0) the line's text goes to `BioSubtitles.DisplaySubtitle` every 0.25 s with a 0.6 s
+  life, in the bottom render mode (3, journalled, put back after the scene): the ambient mode's text stayed in the eye images,
+  6 pixels tall; the bottom one reaches the HUD panel. **The player walks during a conversation** (research/59
+  "Walking during conversations", 2026-11-09, the owner's ambitious route; `worldMove = 1` default with the world mode,
+  `worldMoveLeashM` 3.0, `worldMoveSpeedMS` 1.4): after the opening and while the wheel is down (its stick is
+  the wheel's) the left stick moves Shepard's pawn along the head's facing inside a leash around the owner (`cw::StepPlayer`: slides
+  along the circle, only nearer when outside), on the floor (`FloorZ`; a 60-unit drop or rise refused) and not through walls
+  (`LineOfSight`), with `Actor.SetLocation`; the held view, the IK frame, the head-bone anchors and his kept place move with it, so
+  keep-in-place and the jump follower never undo the walk. Nothing ejects a conversation by distance (the interrupt range is
+  ambient-only). `mevr convo walk <x> <y> [seconds] | off` is the stick without controllers (the replay's don't reach it); without
+  a VR view the facing is the held view's yaw. **Checked on the fake headset 2026-11-09** (research/59 "Walking during
+  conversations" > "In the game"): 5.47 m walked during the Garrus wheel conversation at C-Sec, nobody snapped, the conversation
+  ran on; the squad stays put. **Not through people** (`worldMoveClearM` 0.7, since the first walk went straight through Garrus):
+  a step ending within the clearance of a conversation actor, a squadmate or the owner is pushed out along the line from them
+  (`cw::KeepClear`), so the stick walks around people; someone already nearer (the squad's formation stands them 0.7 m off)
+  keeps the distance they stand at and steps slide round them (refused whole, Zabaleta's sidestep moved 0.24 m in 3 s). **The work toward first person for every conversation
+  is [research/69](../../research/69-conversations-everywhere.md)** (2026-11-09; a status table and a log; read it before touching this
+  feature): a line's plot effects (its state transition, its Kismet node event) are on the path ambient and full conversations
+  share, but an ambient one can be cut short (distance, any other conversation starting) and loses what it didn't reach, so
+  chains with effects after their first line stay conversations, and during a flowed scene (ambient, on a line we flagged) the
+  game's barks are refused and another level scene's start is **held and fired again when the scene and its follow-up are over**
+  (`worldFlowNewcomers = hold | refuse | through`, `worldFlowProtect`; the first of the "scene rules": the decision
+  `cw::DecideNewcomer` and the queue in the unit-tested core, facts and `SequenceOp.ForceActivateInput` in `game/ConversationFlow`;
+  research/69 "Scene rules" is what a scene builder would take over; a let-through banter cut the Garrus argument to 0.5 s in the game); every stage placement goes through `UBioConversation::SetPositionRotator` (0xC862D0: PlaceActors at the
+  start, each line's SetFacing track), pre-hooked to withhold the place and keep the facing (`engine/ConversationHooks`,
+  `worldStaySource`; with `ABioWorldInfo::InterruptConversation` 0xB60460, both installed when the world mode is asked for);
+  `Actor.SetLocation` is `UWorld::FarMoveActor` and fires touches, so a walk step that would change which `Trigger` /
+  `TriggerVolume` Shepard overlaps is refused (`worldMoveTriggers`, `Actor.PointCheckComponent`); scenes with no place for the
+  player (pawn hidden, far from the owner and out of sight, most shots from over 8 m) are named in the log and the summary
+  (`worldAutoScreen = on | all | log | off`: on, the default since 2026-11-11, sends the presence rules' scenes to the 3D screen and
+  only logs the far shots, which named the Council's hearing and Benezia, both good in first person; research/69 item 10). **In the game (fake headset, 2026-11-09):** the hooks install; the medical bay's wake-up
+  scene, which `open BIOA_STA00` alone starts (its level is the docked Normandy's, under the Citadel's map), ran with 28 placements
+  withheld and 0 undone; the walk found 9 triggers there and stopped at the first one's edge; at C-Sec two barks were refused over
+  the flowed Garrus argument and Chorban's conversation was held and started 1 s after the wheel conversation that follows the
+  argument. The presence rules are not seen in the game yet. **The sweep** (research/69 "The sweep: plan" and "progress"; every
+  conversation run unattended and judged): `tools/game-slot.ps1 take -Holder <who> | return | status` borrows the game folder
+  and gives it back hash for hash (a lock file; `tools/deploy-asi.ps1` refuses to deploy over a held slot); the catalogue's
+  level per start comes from the levels' streaming lists (the scan's `level` records: the Normandy's plot chunks open the
+  Citadel, Eden Prime or Ilos); `tools/conversation-sweep.py predict | plan | judge` (risks per conversation from the data,
+  the runner's work list, and the judge of a pass with a baseline and a canary set; ctest `mevr-conversation-sweep`); a flowed
+  scene ends with `convo flow: summary {...}`. `tools/conversation-sweep.ps1 -Plan <plan> [-Pace skip|shepard|full] [-Fire
+  action|event] [-ReachOnly] [-Resume]` is the runner (per level open, per chunk stream with Shepard floating, per scene place,
+  fire, drive; a watchdog restarts the game; never `tail` its log with a tool that locks it). **Sample, don't run everything**
+  (the owner, 2026-11-09): `plan --sample --per-place 1 --reach <reach-scenes.jsonl>` takes every authored scene, a few of
+  each other shape and of each level's place risks (133 of 290); `canary` writes the canary plan from
+  `tools/conversation-canary.json` (run it before a pass; its broken run must fail); `conversation-sweep.ps1 -Pace opening` ends a scene once its opening has settled (the owner: only the transition matters);
+  `tools/save-dictionary.py` says which scene each save on the machine was written for (or which scenes stand near a career's
+  save) and the command that plays it (`%LOCALAPPDATA%\MEVR\save-dictionary.md`; research/69 "The saves and their tests");
+  `conversation-sweep.py saves` writes validation saves for the headset, the player in front of each scene of
+  `tools/conversation-headset-sample.json` before it starts with the plot its script checks set (the scan's chain records each
+  plot check and the output taken; `--remove` deletes them); a rewritten career save loads into a level the career never visited (Therum's battlemaster scene from John02 through
+  `conversation-launch.ps1 -Save`; the runner has no save mode yet; never run the launcher's `-RestoreSaves` after the game
+  slot's return: its backup is from mid-session and put three files back over the restored ones, 2026-11-10); a council run
+  needs a fresh game process each time (a repeat in one process ends the hearing for other reasons), and a dozen restarts
+  in a row can stall the EA app (quit EADesktop.exe, `launch-game.ps1 -Steam` again); the scan's `via.chain` is the way from a matinee's event to it action by
+  action, and the runner fires the action behind a plot check when nothing comes of the first one; `moments` lists the 21 level-script
+  matinees that walk Shepard as a plan. 32 conversations are voice-over only (`BioSeqAct_FaceOnlyVO`) and never enter the
+  conversation mode. **`worldOpening = auto` is the default of the first-person mode since 2026-11-10** (the sampled pass: 120
+  scenes, 30 stay, 29 walk in, 11 cut, 8 dips in all; `accept` is the old dip at every staged opening): no dip when
+  Shepard's mark is where the player stands or within a walk in the same space (`cw::DecideOpening`); Shepard is put back at
+  floor height where the player stood and his mesh settles 1.5 s before his head bone is read again; after such an opening
+  his head bone no longer moves the view. An actor a matinee's move track moves is left to it (an authored walk; the
+  summary's `trackWalks`), and a track's move of the player's own pawn is withheld in a first-person conversation
+  (`trackHeld`). **The set-piece list is 13** (`cw::IsSetPiece`; the dancer's seat a seated scene since 2026-11-16): six framed conversations seen in first person with a place
+  for the player are out of it (the scan's `SEEN_IN_WORLD`: the council hearing, the comm room with Anderson and Nihlus, the
+  approach to Ilos, the archive door, Wrex at Fist's). **A walk-in nobody walks is guided** (`worldWalkInS` 5, 0 at once, -1 never; `cw::StepGuide`; the summary's `guidedM`):
+  after five seconds without the stick the player is walked to Shepard's mark by the walk's own step (floor, walls, people,
+  triggers), the stick takes it back, 2 s blocked ends it; a mark inside a trigger is not reached (the trigger guard:
+  the council's podium is 13 m past one). **A walk-in can be walked by the view alone** (`worldWalkInWay = auto | body | view`, `cw::DecideWalkIn`, research/69 "The
+  view walks", 2026-11-10, on the branch until the owner's headset test): Shepard stays where the stage has him, hidden,
+  and only the held view walks to him (no pawn move, so no touch and no trigger guard); the two are one again on arrival;
+  **since 2026-11-11 the conversational circle replaces the opening-time seats and the guided walk** (research/69 item 28, the
+  owner's design): `worldCircle = 1`: people stay put until they first speak or are spoken to, then walk with the game's AI into
+  a circle with the player (`cw::MakeCircle`/`JoinCircle`, the nearest free place, nobody crossing), which gathers round the
+  player again after the player walks off and stands (`cw::ShouldRegather`, off by default since the second design); staged
+  scenes (`cw::IsStagedScene`, `worldStaged`: Kirrahe's camp, the Council's scenes, the ending's) keep their marks and facings, the
+  opening under a dip; `worldWalkInS = -1`, `worldArrange = 0`, `worldLookReach = 0` (the game's nods kept), `worldMoveSpeedMS` 1.4 (0.9 on 2026-11-11, back to 1.4 on 2026-11-12: the owner, so the scripted walks keep up);
+  **second design (2026-11-12, the owner's answers)**: the owner stays (`worldCircleOwnerStays`), the circle forms only once the
+  player is in the exchange (`cw::PlayerSoon`), people within 3.5 m join where they stand (**since 2026-11-22 only where nobody
+  then stands in a line**: the owner's formation, research/69 item 46, all three games: `cw::MakeFormation` is a ring through the
+  player and the owner, a triangle for three, a square for four, `cw::SeeEachOther` 20 degrees, the squad on it by the least
+  walking in all, `worldCircleFormation`; **since 2026-11-22 evening clusters round the speakers**, research/69 item 48, all three
+  games: `cw::PlanFormation`, Kendon's F-formation by the count (a triangle, a square, two rows of 3 and 3 for six, a ring from
+  seven), the most lines ahead across from the player (`cw::LinesAhead`), the silent in a second ring, `cw::FormationScore`
+  (nobody in a line of sight, no lines, 1.2-2.0 m, the least walking), `worldCircleClusters`; authored formations kept by rule,
+  `cw::AuthoredFormation`: an audience, a rank with a speaker, a group facing you keeps its people, `worldAuthored = keep`;
+  `scene_audit`'s `speaker-hidden`; a cutscene that parks Shepard at the level's origin is never followed, and
+  `worldRemoteShots = screen` sends a remote shot to the 3D screen, the default since the owner's yes 2026-11-22, `follow` off; the comm room's transmission is filmed in the comm room (its Eden Prime footage is video on the room's screens) and plays in
+  first person, Ashley's introduction goes to the screen at its first far shot; a moment's authored Shepard standing over 1 m from
+  the player's eyes is hidden until it ends (`StepAwayBody`, research/76), and a parked Shepard is no walk to wait for; a remote
+  shot on the 3D screen plays at half the game's rate in every game, `[Cinematics] remoteRate = half | full`, the mods'
+  `StepFootage`, `plugin/FootageHold`, research/85; `mevr convo footage on|off|auto`), whoever takes part within 4 lines sets
+  off early (`cw::UpcomingPeople` over the dialogue's graph, `worldCircleLookahead`), non-walkers (not PHYS_Walking, seated) never
+  walk, the boundary `worldMoveLeashM` 4 m is around where the conversation began, the right stick turns (`[Comfort] turn`);
+  **the squad's formation** (`cw::SquadFormation`, `worldSquadGather`, on since 2026-11-12, research/69 "The squad's formation,
+  held"): the conversation's start moves the squad onto the stage's marks, so a squadmate that stood with the player (within 10 m
+  of Shepard, at his height, on a floor) is put back before anything is drawn; each takes the spot on its own side
+  (`cw::AssignSpots`) and walks there with the AI, held by the squad's own HOLD formation written quietly into
+  `BioBaseSquad.Members` (`vHoldPosition`, `eFormation`: the `SetSquadFollowFormation` call makes the squadmate answer out loud),
+  or is put there under a cut's dip; the old formation is put back at the end. **Stances from above** (research/69 "Stances from
+  above"; the owner: judge conversations from a top view): `mevr convo stance [tag]` (or `mevr convo stances on`,
+  `worldStances = 1`: after the opening, each walk, the end) writes everyone's place, facing, gaze, walk, held place, the circle,
+  the boundary and a ray scan of walls and furniture to `%LOCALAPPDATA%\MEVR\stances`; `tools/conversation-stance.py` draws a sheet
+  per conversation; `mevr convo ahead` says what still has to move, and `tools/conversation-from-save.ps1 -Stances` ends a scene
+  once nothing will (the scan's stage walks too; `-Chunk` streams a chunk in by its volume; `--heads`: whom each face points at);
+  **heads look at the player, not at Shepard's body** (`worldLookEyes`, research/69 "Heads that look past the player"): in a
+  walk-in by the view his body stays on its mark and every look at "Shepard" (the game's at rank 99999, ours) aimed there, so
+  while his head bone is half a metre (flat) from the player's drawn eyes a `SFXGame.BioLookAtTarget` kept at them takes his place
+  (`StepEyes`; looks moved at their own rank and given back after; `GameLookTarget` reads it as the player); **the player is
+  where the eyes are drawn, not the held place** (research/69 "Heads at the drawn eyes", the audit of 2026-11-12): `gC.hold` is
+  the game's camera and the host draws the eyes 0.43 m behind and 0.18 m below it (its view offset), so `PlayerEyes()` (the tick
+  frame's `headWorld`) is what the eyes stand-in, the re-face rule, the circle and the squad's formation take as the player, an
+  opening's place from Shepard's head bone subtracts the offset (`FlatViewOffset()`, the last first-person view's offset,
+  `gViewOffsetSeen`: the frame on screen as a scene opens can be another's; the eyes then checked once 0.3-1.3 s in,
+  `gC.eyesMeant`; they had stood 0.34-0.75 m behind his head in staged scenes' cuts), and the right stick's turn (`TurnBy`)
+  goes round the eyes (it swung them 0.85 m for a half turn); a facing the stage sets at once toward Shepard's body while the
+  eyes stand in for him is turned to the player's eyes (`StageFacingForPlayer`, the summary's `facingsToEyes`: Girard's body
+  faced the hidden mark); in a moment the stand-in runs over everyone shown within 20 m (`EyesPeople`, `NearPawns`; nobody in
+  the six moments run had a look-at target: their faces are the matinee's) and the records follow it (`moment-begin`,
+  `moment` every 1.5 s, `moment-end`; `mevr convo eyes on|off` for an A/B); **a scripted walk waits for a player who falls
+  behind** (`worldWalkAlong`, research/69 "Walking along", the owner): with someone the matinee moves within 5 m of Shepard's
+  track place, the matinee's `bPaused` is set while the player's eyes are over `worldWalkAlongPauseM` (3) behind, at a line's
+  end (`BioIsPlaying`, `IsPlayingFaceFXAnim`), cleared within `worldWalkAlongResumeM` (1.5) or after `worldWalkAlongMaxS`;
+  `cw::StepWalkAlong`; the view never joins a paused walk; in a moment the walk's boundary (`worldMoveLeashM`) is around
+  Shepard's track place (`gMomentShepardAt`; around where the moment began it was a wall 4 m into Anderson's walk);
+  `mevr convo follow on|off` walks along in tests; a matinee's own camera fade is not drawn in a held moment (`Camera.bEnableFading`
+  cleared each camera update, `StepMatineeFade`; a change it covered gets the mod's dip; the walk-along pause had held the Spectre
+  walk near black for 10 s; `mevr convo matineefade off` is its broken run), and the walk in a moment keeps clear of the people
+  shown near the player and their heads (`NearPawns`: the stick had walked the view into Anderson's back; research/69 item 38);
+  the opening's place from Shepard's head scales that head about the floor under it (`ik::body_scale::StandingAt`; about the
+  view's pivot the owner's body scale lifted the view 0.7 m at the council hearing), a conversation that opens under the game's
+  fade to black (a script's black screen or a matinee's fade within 1.5 s) is a cut (`OpeningFacts::coveredByBlack`, the
+  owner's rule), and a walk-in's boundary is around its mark (research/69 item 39, "The view that floated"); **scenes are
+  audited by rule** (research/69 "Auditing scenes by rule"): `tools/scene_audit.py`'s rules over the records
+  (`conversation-stance.py --findings`, `--baseline-write|--baseline-compare <file>`; ctest `mevr-scene-audit`), the regression
+  set `tools/conversation-audit.ps1` (`conversation-audit-set.json`, baseline `conversation-audit-baseline.json`), and the same
+  rules live in every scene (`StepAudit`: `convo: audit: <rule>` once, the summary's `audit`; faces per person, a head
+  whose axis is no face, a hanar's, left out as `faceAxisUnknown`; "behind" against the facing the scene gave, without the
+  right stick's turns; `conversation-session.py` lists them); the records carry
+  `player.eyes`, `bodyFromEyesM`, and `conversation-stance.py --audit` tabulates looks at the player against looks at his body;
+  `conversation-from-save.ps1 -Lines N` (a stance per line), `-TurnAt N` (`mevr convo turn <deg>`); **a staged scene's
+  new composition under its own black screen** (research/69 "Virmire's start from above"): the stage's moves of the others for a
+  second after the script's black screen (`ScriptBlackScreen`, from game/AuthoredMoment) are taken at once (put on the mark by us
+  where the game's call moved nobody); **the game's fade to black always moves the player** (`[Cinematics] worldBlackMoves = 1`,
+  the owner 2026-11-16: a walk to the mark left players outside the elevator the script had put Shepard in, and the mission
+  stalled; research/69 item 41): in every conversation in the world a mark over 1.5 m away is a teleport with Shepard under a dip
+  (`TeleportPlayerTo`, a view walking apart joins him; a nearer one is walked by the simulated stick, `StartSteer`, `mevr convo
+  goto [x y]`), and in a moment a jump of Shepard under the game's black (`UnderGameBlack()`) takes the view with him whatever
+  the distance; **except the curated walks** (`cw::IsCuratedWalk`: the walk with Anderson to the Council; more by
+  `worldCuratedWalks`), which keep the walk; `worldBlackMoves = 0` is the old rule (staged scenes only, a teleport only if the
+  one spoken to moved, moments walked); **what Shepard stands on carries the player** (`RideBase`: his pawn's `Actor.Base`
+  moving, a lift, moves the held view and every place the scene keeps; Therum's `lav70_trig04_elevator_ride` had left the view
+  at the bottom of the shaft and `End` put Shepard back there; research/69 item 42), and **the stick walks everywhere but a
+  seat** (`PlayerSeated`: his animated head under 0.62 m above his place for 0.5 s, not crouched); **the view sits with him**
+  (`StepSeat`, any conversation in the world: his head 15 cm under his standing height, the view follows it into the seat and
+  back up, 1 m/s, a 4 cm deadband, the legs the seat's), and the dancer's seat at Chora's Den is a seated scene
+  (`cw::IsSeatedScene`, the scan's `SEATED_IN_WORLD`: staged, no longer a set piece; research/69 item 43); the stances follow
+  a whole scene (`begin`, after each dip and walk, whenever someone moved a metre or turned 40 degrees; bystanders as `others`);
+  logs `convo: circle:`, `convo: squad:`, `convo: stance:`, `convo: eyes:`, `convo: steer:`;
+  while it walks, his hidden (unposed) head bone never moves the view, nor for 1.5 s after he is shown again
+  (`cw::HeadFollowFor`; research/69 "The hearing that went third person": the owner's slot-80 run ended 4 m behind him);
+  auto takes it when a moment's walk was still on its way as the conversation began (putting Shepard back from the podium
+  then ended the council's hearing in its first tick in 9 of 16 runs: "The hearing that ended at once"), when the mark
+  stands inside a trigger, or when putting Shepard back where the player stood is refused (`SetLocation`; the cut until
+  2026-11-11, Hackett's call at the galaxy console). The council's hearing: no cut, 21 m to the podium, 4 of 4. A moment's view is held in the
+  cinematic mode too (it was never rendered before: found by the first snapshots of one; **check what the eyes show with a
+  snapshot, not a log line**), and where the script turns its black screen on during a held moment the mod dips from black
+  in its place **only if the black screen covered a change in the player's view** (`cw::CoveredChanges`: someone shown in
+  view gone, moved at once or new within 0.3 s; the Spectre ceremony's covered nothing and blinked in the middle of the
+  owner's own walk). From the owner's ceremony session (research/69 "The ceremony in the headset", 2026-11-10; built, [verify]
+  in the game): **a far shot's camera mode is unreadable, and Halcyon then cleared the first-person hides: the player's own
+  body vanished on every line of the council's** (a second `[MEVR]` seam in `head_aim.cpp`'s unreadable-mode branch keeps
+  them while `ConversationInWorld()`); **the left stick is the wheel's until it has been let go after a pick**
+  (`cw::StickWalks`: still out as the wheel closed, it walked Shepard half a metre after every reply). **The fast loop is scenes from validation saves** (`tools/conversation-from-save.ps1 -All`, research/69 "The script's
+  Shepard, the player's view; the fast loop", 2026-11-10): each save loaded through the loaded career's quicksave, its
+  scene's first action fired, the stretch of log judged: ten scenes in nine minutes, no restart; **the runner's `open` resets
+  the plot**, so a scene behind plot checks is only itself from a save. Since 2026-11-11 (research/69 "The coverage pass from
+  saves") it finalizes a landing's squad screen, streams a chunk in by its named plot state (`actions` rows' `streamStates`),
+  tells a bark scene by its voice (`mevr voices census`, rows' `barks`) and starts a galaxy-map call through the console's
+  use (`mevr galaxy use`, as play does); **after 16 loads without the pause menu Halcyon's
+  first-person table was full and the camera third person** (`[MEVR]` `FpPruneDeadOwned` in head_aim.cpp drops the dead
+  entries now; look at the snapshots, not only the judge). What it brought: **a scripted walk's Shepard is the
+  script's** (`worldMoments = view`, the default: the track moves his pawn, hidden, through every trigger; the view stays
+  the player's, walks by the stick or guided along the way the pawn went, `cw::TrailTarget`, and joins it at rest; with the
+  move withheld the Spectre ceremony never began for a player who stood still); **no flash of the 3D screen at a scene's
+  start** (the cinematic switch starts a moment's view at once, `MomentMayStart`; on foot the mod tells the host it is
+  "armed", `State::holdPad[0]`, and the host counts a scene as coming for 150 ms, `MevrBridge::ConversationWorldOrComing`);
+  depth of field off during a moment too; a facing the stage sets at once is taken as a turn; `BioPawn.RequestTurnInPlace`
+  turns nobody in a conversation. **After a headset session run `python tools/conversation-session.py` first**: it
+  reads the mod's and Halcyon's logs of the last run and names, per scene in the world, what the player would have noticed
+  (flash, dip and its cause, body-hidden, screen, pivot, reply-move, drawn-jump, body-strayed; research/69 "A played session,
+  judged"). **People leaving a scene walk away first** (the owner, 2026-11-19, of Udina: "He just disappears";
+  `[Cinematics] worldExit = walk | hold | off`, walk by default with the world mode; research/conversation-exits.md; rule
+  `core/vr/ConversationExit`, ME1 `game/ConversationExit`, hook `engine/ExitHooks` on `UBioActorBehavior::execSetActive`
+  0xBAAB60, the native a Kismet `ModifyPropertyPawn`'s "Active" row reaches through ProcessEvent): a deactivation of one of the
+  scene's people in the player's view is withheld, the person walks off with `game/AiWalk` (to a place out of sight, else
+  straight away; only places the AI's own `Controller.PointReachable` admits, 11 m at most: Udina walked off in run 4), and the same `SetActive(false)` goes through ProcessEvent once they are out of sight (or the player looks
+  away; under a dip after 3 s with no walk; 25 s at most), the pawn then put back where it stood; squadmates, the next scene's
+  people and their doubles (same tag), swaps, anything under the game's black screen and anyone whose own level streams out go through at once; a load,
+  a screen, the setting off or an unload applies every held one. Live audit `vanished-in-view` (fails a run); `mevr convo exit
+  [on|hold|off|auto|status|shots on|trace on|test <tag>]`; logs `convo exit:`; snapshot `"mod"."conversationExit"`. **The voices are placed** (`worldVoices = spatial | game`,
+  research/69 "The voices, placed", 2026-11-10; the owner: the Council like an intercom, other scenes spatial): the game
+  plays 82% of dialogue cues in the centre wherever the speaker stands (no attenuation node; LE1 is ISACT over OpenAL, not
+  Wwise), so `engine/VoicePlace` post-hooks the ISACT source's update (`0x7BA90`) and, for a source whose audio component's
+  `Owner` is a speaker within `worldVoiceWithinM` (8 m, kept to 10; `cw::PlaceVoice`), sends the head's place and "in the
+  world" again through the game's own ISACT calls; further speakers stay the game's centred, full-level mix. ISACT only
+  pans, so loudness is ours (`worldVoiceNearM` 2, `worldVoiceFalloffDb` 3 a doubling, `worldVoiceFloorDb` 6,
+  `worldVoiceGain`). **Measure audio, don't guess:** `build\Release\mevr-audio-loopback.exe out.wav <seconds>` records
+  what the PC plays and `python tools/audio-balance.py out.wav --from s --to s` gives each channel's level and the balance
+  (Anderson 77 degrees to the right: +8 dB right, 0 in the game's mix; mirrored with the head turned round). Logs `convo:
+  ... voice comes from where it stands`, `convo: voices:`, `voice place:`.
+
+## Placements the game repeats, moments
+
+"In sight" for the opening is three lines (`InSight`).
+**A small placement the game repeats is its own** (`cw::Insists`,
+2026-11-10): keep-in-place undoes a jump once; one of at most 1 m that comes back at the same place the next tick is
+accepted (a walk's last step onto its goal was fought 512 times; the summary's `yielded`, which the judge allows for).
+**Moments** (research/69 "A moment in the world"; `worldMoments = walk | carry | log |
+off`, default walk since 2026-11-10: the track's own place for Shepard is asked while its move is withheld,
+`conversation_hooks::MoveTrackPlace`, so he ends where the script has him, walked or carried after
+`worldMomentPatienceS`; a walk-in whose track starts more than 3 s into the cinematic mode is not held and plays on the
+screen; `game/AuthoredMoment`, the view in `game/ConversationWorld`'s `TickMoment`; `mevr moment`): a
+level-script matinee that walks Shepard (the walk to the council) is held in first person in the cinematic game mode (host
+seams: host and mod deploy together), its move of him withheld through `engine/ConversationHooks`' pre-hook on
+`AActor::MoveWithInterpMoveTrack` (0x4B75F0) or followed (carry); a script's teleport within the same space is not cut:
+the place is where he is wanted (it may be what streams the next area in), he walks there or is carried after
+`worldMomentPatienceS`. `moment: a matinee's move track takes Shepard ... : <path>` names the matinee (the track instance's
+path, inside its `SeqAct_Interp`: which of `conversation-sweep.py moments`' 21 it is). After the cinematic switch the view
+waits for a track up to 6 s while the game's camera is still the player's (the script's delays and black screens before its
+matinee: Noveria's scene after the squad falls, 3.3 s), and lets go after 0.25 s once a camera of the scene's own has the view
+(`cw::StepProvisional`); a cut to another composition inside a moment faces Shepard's way there; steps past a jump tick
+after tick are a ride and carry the view (Eden Prime's tram, `cw::IsRideStep`); a moment seen on foot judges its track's first move. The council sequence ran so on the fake headset; its hearing opened as a walk-in 21 m from the
+podium until the rule above made it a cut (2026-11-10). Logs `convo: ... the player walks`, `the player walked
+N m ... people in the way N`; the summary's `playerWalkedM`, `clearHits`. **A moment on foot** (research/69 "A moment on
+foot", 2026-11-11): a matinee whose director track takes the player camera's view target (`Engine.Camera.ViewTarget.Target`
+a camera actor) in game mode 0 while its track walks Shepard (Chellik's bump) is held the same way, from where the player
+stood; the on-foot record never takes such a camera for the player's eyes, and the host's `[NOLETTERBOX]` clear covers game
+mode 0 while the mod's state is published (a `[MEVR]` seam in xr_session.cpp). Logs `moment: on foot the game's camera is a
+matinee's: <actor>`, `moment: a matinee walks Shepard with its own camera on foot`. A conversation shown in the world leaves
+its held place as the place on foot when it ends, and one that ends into the cinematic mode keeps the host armed for 300 ms,
+so a moment straight after it (Benezia's intro) opens in first person from there; a guided walk waits on the mark while a
+track still holds Shepard (research/69 "A moment after a conversation").
+
+## The body in scenes in the world; the audit sees it
+
+**In a scripted walk the body is the player's** (`worldBody = player`, research/69 "The body in scenes in the world" and
+"The legs under the player"): the body follower slides Shepard's bones to where the player stands while the script moves
+his actor, the legs stand by the writer's leg IK while the view rests and keep the script's walk while it moves
+(`worldLegs = stand | walk`, `bone_pose::Leg::stand`), and a script's black screen is a dip from black only for a change
+within `worldDipWithinM` (8 m; `cw::NearestChange`). **Since 2026-11-13 in every conversation shown in the world too**
+(research/69 "The body that stayed at the mark", gotchas/arm-ik-third-person-anchor): `conversation_world::BodyAway` is on there,
+so arm IK keeps the view's frame (it fell to its third person at the council hearing's opening and the body stayed at the mark
+for the whole scene); what places the player by Shepard's head reads his animated head (`MarkHeadOf`,
+`arm_ik::AnimatedHeadComponent`), never the one our body follower slid; a stick pushed through a cut walks only once let go.
+**The audit set replays tracked hands** (its `hands`, `make-walk-recording.py --plan`): without controllers the fake headset
+never runs arm IK; `eyes-off-body` and a 0.3 m gap are never excused by its baseline (`scene_audit.ABSOLUTE`).
+**A scene the script shows only under its black screen is shown as the walk to it begins** (`cw::ShownEarlyFor`, a table of
+exceptions; `[Cinematics] worldShowEarly`; research/69 "The council during the walk"): the walk with Anderson shows the
+hearing's level (`LevelStreaming.bShouldBeVisible`) and unhides Udina and the councillors, not Saren (a hologram only once the
+hearing attaches it) nor the hearing's own Anderson; the hearing still begins at the volume's streaming-done event; a walk
+ended without its conversation puts both back. `mevr stream show <package> [on|off]`, `mevr stream people <package>`.
+**The audit sees the body** (research/69 "Seeing the body in the audit"): `arm_ik::MeasureHands` (each drawn wrist against
+its controller in the player's frame, in view within 35 degrees; snapshots' `mod.armIk.hands`, records' `player.hands`), the
+rule `hands-off-controllers` (live and offline, never excused by a baseline), the replayed hands held up in view
+(`make-walk-recording.py --hands view`), a snapshot every 12 s on the session's `contact-sheet.png`, and `tools/audit-report.py`'s
+per-scene "what was measured" with `NOT MEASURED` lines and the set's `expect` checks (both fail a run; `mevr convo audit` prints a scene's live totals while it still plays). **Broken runs**
+(`conversation-audit.ps1 -Canaries`; test switches `mevr convo bodyaway off`, `mevr convo showearly off`): each must be caught;
+every bug the owner finds that the audit missed becomes one, next to its fix.
+**It sees what is drawn, the stick and the pictures too** (research/69 "Obvious bugs, measured", item 38): `body-not-drawn`,
+`person-not-drawn` (each mesh's `LastRenderTime`: the body with a wrist in view, people in view and in sight) and `near-plane`
+(the frame's `NearClipPlane`); `moved-by-pick` and `turn-ignored` (`mevr convo stick left|right ...` is the controller's stick
+through the wheel's latch; the runner's `-HoldThroughPick`, `-StickTurnAt`); the snapshots' `eye-flat`, `hud-black`, `wheel-cut`
+(`audit-report.py`, a snapshot at each first wheel); `black-panel-on-foot` (game/AuthoredMoment); which scene played
+(`sceneSeen`, a scene's `startEntry`); the session judge's `flash` (a conversation in the world handing over to a GUI screen,
+mode 7, no longer flashes the 3D screen or the flat panel: `[MEVR]` seams in xr_session.cpp's decision, and the mod's
+"handing over", `State::holdPad[1]`, for 300 ms after one ends: `MevrBridge::ConversationHandover`). `eye-height` (the drawn eyes over the floor under them against the headset's) and `opening-off-mark`; the set plays at body
+scale 1.185 (`bodyScale`), `-Long` the hearing to its end. Any of them fails a run (`FAIL_RULES`). Their broken runs share one game
+(`"game": "opold"`: `mevr convo hide body|person on`, `nearplane off`, `sticklatch off`, `stickturn off`).
