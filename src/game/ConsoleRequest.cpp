@@ -64,6 +64,9 @@
 #if defined(MEVR_GAME_LE2)
 #include "game/Le2GalaxyCapture.hpp"
 #endif
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+#include "game/FocusPause.hpp"  // `mevr focus` (research/95 section 2)
+#endif
 #include "game/PowerWheel.hpp"
 #include "game/SoundPlace.hpp"
 #include "game/Spectator.hpp"
@@ -2557,6 +2560,11 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
         std::string rest;
         std::getline(words, rest);
         return scene_action::Console(rest);  // `mevr action ...`: scene actions (research/75-scene-actions.md)
+    }
+    if (verb == "focus") {
+        std::string rest;
+        std::getline(words, rest);
+        return focus_pause::Command(rest);  // `mevr focus [away <s> | back | pause keep|undo|auto]` (game/FocusPause, research/95)
     }
 #endif
     if (verb == "load") return LoadSave(ue3::runtime::GameEngine(), words);

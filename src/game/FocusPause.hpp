@@ -9,13 +9,17 @@
 // beside the window freezes NPCs, enemies and the Mako's exit without a word. `[Game] pauseUnfocused = 0` undoes that
 // pause right after the tick that made it (a post-handler of BioWorldInfo.Tick); 1 (the default) keeps the game's own
 // behaviour. Any other pause (a menu, the wheels, our main menu's PauseGame) is left alone: only m_bPausedByFocusLoss's.
-// LE1 only. Log prefix `focus pause:`.
+// Every game since 2026-11-28 (lane BETA13, research/95 section 2): ME2's and ME3's BioWorldInfo.Tick pause the same way
+// (ME2 bPlayersOnly, ME3 PauseGame(TRUE), which sets bPlayersOnly), with the same key and default. Log prefix `focus pause:`.
 namespace mevr::game::focus_pause {
 
 // Registers the handler (before the ProcessEvent hook goes in).
 bool TryStartup();
 // Snapshot JSON ("focusPause").
 std::string StatusJson();
+// The sequels' `mevr focus [away <seconds> | back | pause keep|undo|auto]`: the world's focus state, the window's focus moved to a
+// window of the game's own process for a while, a session override of [Game] pauseUnfocused (not compiled into ME1's build).
+std::string Command(std::string const& args);
 void Shutdown();
 
 } // namespace mevr::game::focus_pause

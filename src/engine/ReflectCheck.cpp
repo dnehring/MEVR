@@ -5113,6 +5113,31 @@ void CheckSequelStreaming() {
     CheckField("Engine.LevelStreaming", "bShouldBeVisible", SDK_BOOL(ULevelStreaming, bShouldBeVisible));
     CheckField("Engine.LevelStreaming", "bIsVisible", SDK_BOOL(ULevelStreaming, bIsVisible));
 }
+
+// game/FocusPause on the sequels (lane BETA13, research/95 section 2): ME1's handler of BioWorldInfo.Tick, its fields, and the
+// `mevr focus` status's reads (HasFocus, m_bAllowBrowserWheel).
+void CheckFocusPause() {
+    CheckFunction("SFXGame.BioWorldInfo.Tick");
+    CheckField("SFXGame.BioWorldInfo", "m_bPausedByFocusLoss", SDK_BOOL(ABioWorldInfo, m_bPausedByFocusLoss));
+    CheckField("SFXGame.BioWorldInfo", "m_bAllowBrowserWheel", SDK_BOOL(ABioWorldInfo, m_bAllowBrowserWheel));
+    CheckField("Engine.WorldInfo", "bPlayersOnly", SDK_BOOL(AWorldInfo, bPlayersOnly));
+    CheckFunction("SFXGame.BioWorldInfo.HasFocus");
+    PARAM(ABioWorldInfo_execHasFocus_Parms, "SFXGame.BioWorldInfo.HasFocus", ReturnValue);
+}
+
+#if defined(MEVR_GAME_LE3)
+// The host's raw reads of ME3's camera blend (plugin/HalcyonSequelBridge.cpp's MevrSeams::InterpolateDestinationWritten, lane
+// BETA13, T34) and the renderer's mode offsets (engine_probe.cpp).
+void CheckLe3CameraBlend() {
+    CheckField("SFXGame.SFXCameraMode_Interpolate", "RotationOffset", SDK_FIELD(USFXCameraMode_Interpolate, RotationOffset));
+    CheckField("SFXGame.SFXCameraMode_Interpolate", "LocationOffset", SDK_FIELD(USFXCameraMode_Interpolate, LocationOffset));
+    CheckField("SFXGame.SFXCameraMode_Interpolate", "From", SDK_FIELD(USFXCameraMode_Interpolate, From));
+    CheckField("SFXGame.SFXCameraMode_Interpolate", "To", SDK_FIELD(USFXCameraMode_Interpolate, To));
+    CheckField("SFXGame.SFXCameraMode_Interpolate", "bComplete", SDK_BOOL(USFXCameraMode_Interpolate, bComplete));
+    CheckField("SFXGame.SFXCameraMode", "m_pov", SDK_FIELD(USFXCameraMode, m_pov));
+    CheckField("SFXGame.SFXCameraMode", "Offset", SDK_FIELD(USFXCameraMode, Offset));
+}
+#endif
 #endif
 
 // game/SceneWaits (lane FPC5, every game): the level's touch events a scene may wait on, their triggers' collision and the check.
@@ -5223,6 +5248,10 @@ bool Run(hook::Context& context) {
     CheckSequelConversationCircle();
     CheckScriptedCover();
     CheckSequelStreaming();
+    CheckFocusPause();
+#if defined(MEVR_GAME_LE3)
+    CheckLe3CameraBlend();
+#endif
 #endif
     CheckSceneWaits();
     CheckPoseCovers();
