@@ -7,6 +7,13 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+## 0.5.0 (2026-11-28)
+
+- **Mass Effect 2 and 3, as a beta.** The sequels now play much more like Mass Effect 1: casting a power no longer moves the
+  body you see, Mass Effect 3's melee and hit cameras stay in first person, your shields and ammo ride on your wrist and gun in
+  Mass Effect 3 too, the squad and loadout screens stand in the room with Shepard in them, and both games keep running when
+  their window loses focus. On PC headsets other than a streamed Quest they also take frame timing from Mass Effect 1, which
+  halves their heaviest work. Some of this has been checked only by script so far, not yet in a headset.
 - **The menu's Holster button is gone, on all three games.** Let go of the gun at its holster to put it away (the grip holds
   it while squeezed); the menu's top bar keeps Game menu and, on Mass Effect 2 and 3, Leave.
 - **Mass Effect 2 and 3: the squad record, the mission's weapon loadout and the armour locker stand in the room with Shepard
