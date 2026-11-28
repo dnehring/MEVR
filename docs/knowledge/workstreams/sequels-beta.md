@@ -4,7 +4,7 @@ title: ME2 and ME3 to a beta
 description: What is left to take Mass Effect 2 and 3 to a beta (lane BETA1's audit of T01-T61 against main 1a718bf2, 2026-11-27) - the beta blockers, the unification gaps, the verification debt, the owner's decisions, the headset checks, the post-beta list and the order of lanes - and what lane BETA2 closed of it.
 tags: [me2, me3, beta, process, performance, installer]
 status: draft
-timestamp: 2026-11-27T20:00:00Z
+timestamp: 2026-11-27T22:00:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-11-27T20:00:00Z }
 ---
 
@@ -33,7 +33,7 @@ system button (a Quest 3 over Link is the audience); players are never asked to 
 | | what | size | the work |
 |---|---|---|---|
 | B1 | ME2's Lazarus run-through (T31, T05): `LS7_Cover_Tutorial_A` stopped the owner; LS15 and LS25 (the native `SFXSeqAct_IsPawnInCover`) unverified; other Lazarus gates (the reload tutorial's `SFXSeqEvt_TutorialReload`, squad-order and power prompts) unchecked | medium | a Kismet census of every tutorial check, then a scripted walk from the first save to the shuttle |
-| B2 | ME3 has no default vault or climb-up (T33): cover snapping refused, the double A opt-in (`gTraversalGestures` false), the sprint withdraws the storm intent | medium + a yes | a census of mantle and climb nodes on the main path; ME2's double A with the step to the slot on ME3, on after the owner's yes |
+| B2 | ME3 has no default vault or climb-up (T33): cover snapping refused, the double A opt-in (`gTraversalGestures` false), the sprint withdraws the storm intent | medium + a yes | a census of mantle and climb nodes on the main path; ME2's double A with the step to the slot on ME3, on after the owner's yes  **built (lane BETA7), off until a run crosses the 18 places:** `tools/le2-halcyon-run/me3-crossings.ps1`, then the one-line flip (research/81 section 9.5) |
 | B3 | ME3's first hour never played (T57, T31, T55): no prologue or Mars save; `BioD_ProEar_200`'s ladders (6.2 m, 4 m) seen only at Firebase Dagger; ProEar's native cover checks | medium | a new career by script (or `open BioP_ProEar`), the prologue and Mars walked, fixed as they stop |
 | B4 | performance and pacing on a streamed Quest (T10, T08, T07): two scene renders a frame; R24 missing; ME3's 10.8 ms unexplained; no headset frame numbers | medium + a run | **pacing ported by BETA2**; a perf-probe pass at heavy spots per game; the owner's Quest run with fpsVR |
 | B5 | the cast animation in front of the eyes on every power (T55, rule 33): ME2's torso or right arm 0.3-0.5 s into a cast, ME3's right arm leaving the rifle (research/86 section 10 item 3) | medium | the cast additives into the base pose and `game/PoseCovers` on both; `power-vfx-audit.ps1` before and after |
@@ -191,6 +191,21 @@ At most two lanes at a time, one game run at a time (`tools/le2-halcyon-run/run-
 - **B9's lesson (T53):** a hot-reload generation keeps its PDB and the sequel runner each launch's logs, so the next crash in a
   development run resolves (docs/le2-skycar-research.md "Two crashes of 2026-11-26"; the skill `crash-triage`).
 
+
+# What lane BETA7 closed (2026-11-27, no game run)
+
+- **B2's code (T33; research/81 sections 9.5 and 9.8):** ME3's double A has ME2's pieces: the slot (the game's own
+  `FindCover(bWideCheck)`, else the cover list's nearest that vaults or climbs), the game's tests in ME3's own order
+  (`TryCoverAction`, read from the script: `CanPerformClimb`, then the mantle's `CanPerformMantleSlow` through the mantle
+  action's `CanDoCustomAction(31)`), the commit (`ClimbCover` 33, `MantleCover` 31), ME2's step to the slot (`StepWalk`, ME3's
+  stick) and ME2's cue; a double A next to a ladder leaves it to the grip. Shared: `vr::traversal::ChooseCoverMove`, `PickSlot`,
+  `DecideDoubleTap` (unit-tested) and `game/OneCallWrites.hpp`. ME1's and ME2's compiled code unchanged but for the new core
+  functions (objects compared). **Off by default**; the flip is `kDoubleTapByDefault` in `game/Le3Traversal.hpp`.
+- **B3's crossing run, prepared:** `tools/le2-halcyon-run/me3-crossings.ps1` reads the 18 places from the player's own game
+  (`--nav-graph`; 18 on the installed game, as the census) and crosses each by a replayed double A, the 7 ladders by grip with
+  `-Ladders`; offline tests in `test-session.ps1`. The order of checks for the game-run lane: research/81 section 9.8.5.
+- **Open for the owner:** ME3's staged guard refuses the double A while a grip holds the gun (ME2's vaults with it held), and the
+  controller guide doesn't name the double A on any game (research/81 section 9.8.6).
 
 # Citations
 

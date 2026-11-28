@@ -1,0 +1,258 @@
+# SPDX-License-Identifier: MIT
+# ME3's first hours crossed by the double A (lane BETA7, research/81 section 9.5 "The check"): the 18 places where only a vault (6)
+# or a climb up (12) leads on (research/81 section 9.3), read from the player's own installed game at run time (tools/conversation-
+# scan's --nav-graph: never committed, game data), each crossed by a replayed double A on the fake headset. With an ME3 renderer-
+# preview stretch open (prep.ps1 -Game LE3 -RendererPreview, launch.ps1, load.ps1 with a career's save: the console needs a player),
+# per mission (Earth BioP_ProEar, Mars BioP_ProMar, Menae BioP_KroGar) this:
+#   1. reads the mission's crossings (the scan into the run folder; -Scanner, else a private build of tools/conversation-scan);
+#   2. opens the mission (`open BioP_<level>`) and waits for gameplay (game mode 0);
+#   3. per place: holds Shepard floating (`mevr stream hold`), puts him -BackM metres before the spec's start facing its end
+#      (`mevr setloc`, Steer-Face), waits until the place's package is loaded and visible (`mevr stream chunks`; the player's
+#      position streams it on the sequels, else each BioTriggerStream is touched in turn), lets him land (`mevr stream drop`);
+#   4. replays the double A (`stand:2,a:0.15,stand:0.1,a:0.15,stand:6` through tools/make-walk-recording.py), follows `mevr
+#      traversal status` every 0.25 s and judges: the game's custom action 31/32 (vault) or 33 (climb up) began and Shepard ended
+#      on the far side (Test-Me3Crossed); a failed try is tried again at the place's next spec (-Tries);
+#   5. with -Ladders, the required ladders of the same scan by grip (ladder.ps1 -Ladder <n> -Grip hand), after streaming them in.
+# The double A is off by default on ME3 until this run passes (research/81 section 9.5 "The default's flip"): the script turns it
+# on for the session (`mevr traversal requests on`, `mevr traversal gestures on`) and off again at the end. No save is written by
+# the script (the missions' own autosaves land in the career's folder, which the stretch's restore puts back). Results in the
+# stretch's session folder, me3-crossings-<time>\: places.json, results.json and results.md, lines-<n>.txt (the try's `traversal`
+# log lines), status-<n>.jsonl, console.txt, steer.txt, the snapshots' tags (-Snapshots).
+#
+#   tools\le2-halcyon-run\me3-crossings.ps1 -Holder <you> [-Levels ProEar,ProMar,KroGar] [-Only <place index>] [-BackM 0.6]
+#       [-Tries 2] [-Scanner <conversation-scan.exe>] [-Snapshots] [-Ladders] [-NoOpen] [-WaitS 180] [-PlanOnly [-Out <folder>]]
+#
+# -PlanOnly writes places.json and stops (no game needed). What it can't know before it runs: whether a mission's opening reaches
+# gameplay by itself (the prologue opens on cinematics: -WaitS), how long a load and its streaming take, whether the player's place
+# streams a package in on ME3 (else the triggers are touched), each slot's facing as the game reads it (the head is replayed facing
+# the spec's end), whether FindCover finds the slot from -BackM, and whether a script blocks a place the graph calls a bridge.
+param(
+    [Parameter(Mandatory)][string]$Holder,
+    [string[]]$Levels = @('ProEar', 'ProMar', 'KroGar'),
+    [int]$Only = -1,
+    [double]$BackM = 0.6,
+    [int]$Tries = 2,
+    [string]$Scanner = '',
+    [switch]$Snapshots,
+    [switch]$Ladders,
+    [switch]$NoOpen,
+    [int]$WaitS = 180,
+    [switch]$PlanOnly,
+    [string]$Out = ''
+)
+$ErrorActionPreference = 'Stop'
+$W = (Resolve-Path "$PSScriptRoot\..\..").Path
+. (Join-Path $W 'tools\common.ps1')
+. (Join-Path $PSScriptRoot 'me3-crossings-common.ps1')
+$game = (Find-MELEInstall).Root
+$bioGame = Join-Path $game 'Game\ME3\BioGame'
+if ($PlanOnly) {
+    $out = if ($Out) { $Out } else { Join-Path $env:LOCALAPPDATA ('MEVR\me3-crossings-plan-' + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
+} else {
+    $current = Join-Path $env:LOCALAPPDATA 'MEVR\sessions\le3-current.json'
+    if (-not (Test-Path -LiteralPath $current)) { throw 'no ME3 stretch is open: prep.ps1 -Game LE3 -RendererPreview, launch.ps1, load.ps1 first' }
+    $open = Get-Content -LiteralPath $current -Raw | ConvertFrom-Json
+    if ($open.holder -ne $Holder) { throw "the open ME3 stretch is held by '$($open.holder)', not '$Holder'" }
+    if (-not (Get-Process MassEffect3 -ErrorAction SilentlyContinue)) { throw 'ME3 is not running' }
+    $out = Join-Path $open.session ('me3-crossings-' + (Get-Date -Format 'HHmmss'))
+}
+New-Item -ItemType Directory -Force $out | Out-Null
+
+function Line([string]$text) {
+    Add-Content -LiteralPath (Join-Path $out 'lines.txt') -Value $text -Encoding utf8
+    Write-Output $text
+}
+
+# ---- 1. The places, from the player's own game files ----
+if (-not $Scanner) {
+    $Scanner = Join-Path $env:LOCALAPPDATA 'MEVR\scanner-me3-crossings\conversation-scan.exe'
+    if (-not (Test-Path -LiteralPath $Scanner)) {
+        $dir = Split-Path -Parent $Scanner
+        & dotnet build (Join-Path $W 'tools\conversation-scan\ConversationScan.csproj') -c Release -o $dir "-p:BaseIntermediateOutputPath=$dir-obj\" | Out-Null
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $Scanner)) { throw "the scanner didn't build (dotnet build tools\conversation-scan): pass -Scanner" }
+    }
+}
+$scans = @()
+foreach ($level in $Levels) {
+    $scan = Join-Path $out "nav-$level.jsonl"
+    & $Scanner $bioGame $scan --game LE3 --nav-graph "BioP_$level" --threads 6 | Out-Null
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $scan)) { throw "the scan of BioP_$level failed ($Scanner)" }
+    $scans += $scan
+}
+$crossings = @(Read-Me3Crossings $scans)
+$places = @(Get-Me3Places $crossings)
+$ladderPlaces = @(Get-Me3Places $crossings -Moves @('ladder'))
+$counts = $places | Group-Object move | ForEach-Object { '{0} {1}' -f $_.Name, $_.Count }
+Line ('{0} places to cross ({1}); {2} required ladders' -f $places.Count, ($counts -join ', '), $ladderPlaces.Count)
+if ($places.Count -ne 18) { Line ('  [verify] research/81 section 9.3 counted 18 (vault 6, climb up 12): the game files differ (an update?)') }
+$plan = foreach ($p in $places) {
+    [pscustomobject]@{ index = $p.index; level = $p.level; move = $p.move; package = $p.package; need = $p.need; regions = $p.regions
+        specs = $p.specs.Count; first = $p.specs[0].spec; fromAt = $p.specs[0].fromAt; toAt = $p.specs[0].toAt }
+}
+$plan | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $out 'places.json') -Encoding utf8
+foreach ($p in $plan) { Line ('  [{0}] {1} {2} in {3} ({4}, regions {5}, {6} specs)' -f $p.index, $p.level, $p.move, $p.package, $p.need, $p.regions, $p.specs) }
+if ($PlanOnly) { Line "plan in $out"; return }
+
+# ---- The game ----
+. (Join-Path $W 'tools\steer-common.ps1')
+Steer-Init -Out $out -Hands chest
+$log = Join-Path (Get-MELEBinDir $game 'LE3') 'Logs\LE3MEVR.log'
+function Ask([string]$command, [int]$timeout = 10) {
+    $text = Steer-Ask $command $timeout
+    Add-Content -LiteralPath (Join-Path $out 'console.txt') -Value "> $command`n$text`n" -Encoding utf8
+    return $text
+}
+function Status {
+    $t = Ask 'mevr traversal status' 5
+    $at = $t.IndexOf('{')  # the result file echoes the command first
+    if ($at -lt 0) { return $null }
+    try { return ($t.Substring($at) | ConvertFrom-Json) } catch { return $null }
+}
+function State {
+    $s = Ask 'mevr state'
+    if ($s -match 'world World (\S+); pawn (\S+) .* game mode (-?\d+)') { return @{ world = $Matches[1]; pawn = $Matches[2]; mode = [int]$Matches[3] } }
+    return $null
+}
+function LogCount {
+    $stream = [IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
+    $reader = New-Object IO.StreamReader($stream)
+    try { return @($reader.ReadToEnd() -split "`r?`n") } finally { $reader.Close() }
+}
+function PawnIndex {
+    $state = Ask 'mevr state'
+    if ($state -notmatch 'pawn (\S+)') { throw "no pawn: $state" }
+    $class = ($Matches[1] -split '_\d+$')[0] -replace '^.*\.', ''
+    Ask ("mevr instances {0}" -f $class) | Out-Null  # `mevr setloc 0` is the first of them: the player's
+}
+function StreamIn($place, [double]$x, [double]$y, [double]$z) {
+    Ask 'mevr stream hold' | Out-Null
+    PawnIndex
+    Ask ("mevr setloc 0 {0:0} {1:0} {2:0}" -f $x, $y, $z) | Out-Null
+    $until = (Get-Date).AddSeconds(25)
+    while ((Get-Date) -lt $until) {
+        if (Test-Me3ChunkReady (Ask "mevr stream chunks $($place.package)") $place.package $place.level) { return $true }
+        Start-Sleep -Seconds 1
+    }
+    # Not by the place: each of the level's BioTriggerStreams touched in turn until the package shows.
+    $list = Ask 'mevr instances BioTriggerStream' 15
+    $n = @([regex]::Matches($list, '(?m)^\[(\d+)\]')).Count  # `mevr instances` lists them as [n] name
+    for ($i = 0; $i -lt [Math]::Min($n, 60); $i++) {
+        Ask "mevr stream touch $i" | Out-Null
+        Start-Sleep -Seconds 2
+        if (Test-Me3ChunkReady (Ask "mevr stream chunks $($place.package)") $place.package $place.level) {
+            PawnIndex
+            Ask ("mevr setloc 0 {0:0} {1:0} {2:0}" -f $x, $y, $z) | Out-Null
+            return $true
+        }
+        Ask 'mevr instances BioTriggerStream' 15 | Out-Null
+    }
+    return $false
+}
+
+Line (Ask 'mevr traversal requests on')
+Line (Ask 'mevr traversal gestures on')
+$results = New-Object Collections.ArrayList
+$try = 0
+try {
+    foreach ($level in $Levels) {
+        $here = @($places | Where-Object { $_.level -eq $level -and ($Only -lt 0 -or $_.index -eq $Only) })
+        $ladderHere = @($ladderPlaces | Where-Object { $_.level -eq $level })
+        if ($here.Count -eq 0 -and -not ($Ladders -and $ladderHere.Count)) { continue }
+        # ---- 2. The mission ----
+        if (-not $NoOpen) {
+            Ask "open BioP_$level" | Out-Null
+            $until = (Get-Date).AddSeconds($WaitS)
+            $s = $null
+            while ((Get-Date) -lt $until) {
+                Start-Sleep -Seconds 3
+                $s = State
+                if ($s -and $s.world -like "BioP_$level*" -and $s.mode -eq 0) { break }
+            }
+            if (-not ($s -and $s.mode -eq 0)) {
+                Line ("BioP_{0}: no gameplay within {1} s (game mode {2}): its places skipped (a save in the mission, or a longer -WaitS)" -f
+                    $level, $WaitS, $(if ($s) { $s.mode } else { '?' }))
+                foreach ($p in $here) { [void]$results.Add([pscustomobject]@{ index = $p.index; level = $level; move = $p.move; package = $p.package; crossed = $false; why = 'the mission never reached gameplay' }) }
+                continue
+            }
+            Line ("BioP_{0} open: {1}" -f $level, $s.pawn)
+            Start-Sleep -Seconds 3
+        }
+        # ---- 3 and 4. Each place ----
+        foreach ($p in $here) {
+            $verdict = $null
+            for ($t = 0; $t -lt [Math]::Min($Tries, $p.specs.Count); $t++) {
+                $try++
+                $spec = $p.specs[$t]
+                $stand = Get-Me3Stand $spec $BackM
+                Line ("[{0}.{1}] {2} {3} in {4}: {5} -> {6}; Shepard {7:0.00} m before it facing {8:0} deg" -f $p.index, $t, $level, $p.move,
+                    $p.package, $spec.from, $spec.to, $BackM, $stand.yaw)
+                if (-not (StreamIn $p $stand.x $stand.y $stand.z)) {
+                    Ask 'mevr stream drop' | Out-Null
+                    $verdict = [pscustomobject]@{ crossed = $false; began = $false; farSide = $false; why = "$($p.package) never streamed in" }
+                    Line "    $($verdict.why)"
+                    break
+                }
+                Steer-Hold
+                Steer-Face -Yaw $stand.yaw -NoCheck
+                Ask 'mevr stream drop' | Out-Null
+                Start-Sleep -Seconds 2
+                $before = Steer-Where
+                Line ('    near: {0}' -f (Ask 'mevr traversal near'))
+                $from = (LogCount).Count
+                $statusFile = Join-Path $out ("status-{0}.jsonl" -f $try)
+                $seen = @()
+                Steer-Play 'stand:2,a:0.15,stand:0.1,a:0.15,stand:6'
+                $start = Get-Date
+                while (((Get-Date) - $start).TotalSeconds -lt 10) {
+                    $s = Status
+                    if ($s) {
+                        Add-Content -LiteralPath $statusFile -Value (($s | ConvertTo-Json -Depth 6 -Compress)) -Encoding utf8
+                        if ($s.actionId) { $seen += [int]$s.actionId }
+                        if ($Snapshots -and $s.phase -eq 'started' -and -not $snapped) { Steer-Snapshot ("crossing-{0}-move" -f $try); $snapped = $true }
+                    }
+                    Start-Sleep -Milliseconds 250
+                }
+                $snapped = $false
+                Start-Sleep -Seconds 1
+                $after = Steer-Where
+                $all = LogCount
+                $lines = @(Select-Me3TraversalLines $(if ($all.Count -gt $from) { $all[$from..($all.Count - 1)] } else { @() }))
+                $lines | Set-Content -LiteralPath (Join-Path $out ("lines-{0}.txt" -f $try)) -Encoding utf8
+                $verdict = Test-Me3Crossed $spec $before $after $seen $lines
+                if ($Snapshots) { Steer-Snapshot ("crossing-{0}-after" -f $try) -Wait }
+                Line ('    {0}: {1}' -f $(if ($verdict.crossed) { 'CROSSED' } else { 'not crossed' }), $(if ($verdict.why) { $verdict.why } else { 'the action began, Shepard on the far side' }))
+                foreach ($l in $lines | Select-Object -Last 8) { Line "      $l" }
+                if ($verdict.crossed) { break }
+            }
+            [void]$results.Add([pscustomobject]@{ index = $p.index; level = $level; move = $p.move; package = $p.package; crossed = [bool]$verdict.crossed
+                why = $verdict.why; tries = [Math]::Min($Tries, $p.specs.Count) })
+            Steer-Hold
+        }
+        # ---- 5. The ladders by grip ----
+        if ($Ladders) {
+            foreach ($lp in $ladderHere) {
+                $spec = $lp.specs[0]
+                $node = ($spec.from -split '\.')[-1]
+                if (-not (StreamIn $lp ([double]$spec.fromAt[0]) ([double]$spec.fromAt[1]) ([double]$spec.fromAt[2] + 60))) {
+                    Ask 'mevr stream drop' | Out-Null; Line "  ladder $node in $($lp.package): never streamed in"; continue
+                }
+                Ask 'mevr stream drop' | Out-Null
+                $list = Ask 'mevr traversal climb ladders'
+                $m = [regex]::Match($list, ('(?m)^\s+(\d+) \S*{0}\b' -f [regex]::Escape($node)))
+                if (-not $m.Success) { Line "  ladder $node in $($lp.package): not in ``mevr traversal climb ladders``"; continue }
+                Line ("  ladder {0} ({1}): ladder.ps1 -Ladder {2} -Grip hand" -f $node, $lp.package, $m.Groups[1].Value)
+                & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'ladder.ps1') -Holder $Holder -Ladder ([int]$m.Groups[1].Value) -Modes dip -Grip hand |
+                    ForEach-Object { Line "    $_" }
+            }
+        }
+    }
+} finally {
+    Line (Ask 'mevr traversal gestures off')
+    Line (Ask 'mevr traversal requests off')
+    $results | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'results.json') -Encoding utf8
+    $md = @('# ME3 crossings', '', ('{0} of {1} places crossed' -f @($results | Where-Object { $_.crossed }).Count, $results.Count), '',
+        '| Place | Level | Move | Package | Crossed | Why |', '|---|---|---|---|---|---|')
+    foreach ($r in $results) { $md += ('| {0} | {1} | {2} | {3} | {4} | {5} |' -f $r.index, $r.level, $r.move, $r.package, $(if ($r.crossed) { 'yes' } else { 'no' }), $r.why) }
+    $md | Set-Content -LiteralPath (Join-Path $out 'results.md') -Encoding utf8
+    Line ('{0} of {1} places crossed; results in {2}' -f @($results | Where-Object { $_.crossed }).Count, $results.Count, $out)
+}

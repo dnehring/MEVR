@@ -1044,6 +1044,15 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
       the view recenters (ME1's gesture; the menu button isn't needed any more). Does a single click or the power wheel's hold
       still do only what it did? In a conversation or a menu, does the game react to the two clicks too (ME3's area map)?
 
+### ME3's double A at cover (lane BETA7, 2026-11-27; research/81 section 9.8, T33)
+- [ ] Only after `tools/le2-halcyon-run/me3-crossings.ps1` has crossed the 18 places by script and the default is flipped
+      (research/81 section 9.5; until then `mevr traversal requests on` and `mevr traversal gestures on`). ME3's prologue
+      (the climb-up tutorial with Anderson, `BioD_ProEar_200`), Mars and Menae: walk up to a low wall or a ledge and double-tap
+      A. Does the "Vault" / "Climb up" label stand on the cover's top only where it acts? From a step or two away, does Shepard
+      walk to it by himself first, and does your own stick take over at once? Is the vault's and the climb's view comfortable
+      (`[Traversal] view`, `mask` as on ME2)? Next to a ladder the double A does nothing (the grip climbs it). With the gun held
+      in the right grip the double A does nothing on ME3 today (ME2's vaults): which do you want (research/81 section 9.8.6)?
+
 ### One traversal system: ME3's ladders, ME1's mount and fall (lane TRV3, 2026-11-26; research/81 section 8, T57)
 - [ ] ME3 ladders (`[Traversal] climb = dip`, the default): walk up to a ladder (Firebase Dagger by `me3-combat.ps1`, or Mars'
       exterior walk, the prologue on Earth). Does the "Use ladder" label stand on the ladder's face? Reach out: a light tick when

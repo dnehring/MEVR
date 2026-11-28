@@ -409,3 +409,13 @@ quarantine, exact environment restoration/corrupt backups, fake-owner/VR-process
 refusal, PID reuse and helper ownership, candidate config/artifact identity and fresh
 log detection. `test-load.ps1` covers explicit preview load mode. Both run under
 Windows PowerShell 5 using synthetic files; no native launch is part of those tests.
+
+### ME3's first hours crossed by the double A (lane BETA7; research/81 section 9.8.4)
+
+With a preview stretch open and a career's save loaded, `me3-crossings.ps1 -Holder <holder> [-Levels ProEar,ProMar,KroGar]
+[-Only <n>] [-BackM 0.6] [-Tries 2] [-Ladders] [-Snapshots]` reads the 18 vault and climb-up places of ME3's first hours from
+the installed game (tools/conversation-scan `--nav-graph`, into the run folder: game data, never committed), opens each mission,
+streams each place's package in, stands Shepard before it and replays a double A; `results.md` says per place whether the game's
+vault (31/32) or climb (33) began and Shepard ended on the far side. `-PlanOnly [-Out <folder>]` lists the places with no game.
+The double A is turned on for the session and off at the end (it is off by default until this run passes). Its pure parts are
+`me3-crossings-common.ps1`, tested by `test-session.ps1`.
