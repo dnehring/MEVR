@@ -125,6 +125,12 @@ Release --target MEVR-LE2-mod --parallel 4 -- -nodeReuse:false -p:EnforceProcess
 - A launch shows two processes and the first ends (EA's launcher starts suspended); `launch.ps1` adopts over time. Don't kill by hand.
 - Load right after `launch.ps1`: it already waited for the mod's first-run settings.
 - `-God` hides every hit from VR cover: judge cover from a run without it. ME2's drones kill a walking Shepard in about 13 s.
+  The console's own `god` does nothing in the shipped ME2 (no cheat manager): `mevr god on` sets `Controller.bGodMode` (the
+  runners' `-God` use it); count hits then by `mevr calltrace <s> takedamage` (`TakeDamage on SFXPawn_Player...`).
+- A comma list through `powershell -File` is one string: `smoke-owner-save.ps1` needs `-Command "& ... -Phases @('a','b')"`;
+  `lazarus-shuttle.ps1` and `freedom-veetor.ps1` split it themselves.
+- Replayed `aim@` shots under `-CalibrationKey owner` go ~58 degrees low (the calibrated gun hangs from the real grip frame, the
+  replay writes one pose for grip and aim): `Steer-Shoot` learns the offset when `$script:SteerShotLog` names the mod's log.
 - On LE2 `game/SystemSettings` waits 3 s of gameplay after a load; a `scale set` during a load hung the game.
 - A loaded ME3 save has no live encounter; use `me3-combat.ps1` (or qa-combinations' private quicksave) for hostiles.
 - An LEBinkProxy install in ME2 is accepted and restored as it was; any other loader is refused.

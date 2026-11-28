@@ -110,6 +110,12 @@ python tools\session-judge.py --mod <Win64>\Logs\LE2MEVR.log [--halcyon %LOCALAP
 - `smoke-owner-save.ps1` loads the owner's autosave (career `VR_31_Soldier_141126_336072f`, before Freedom's Progress's
   drone stretch: SFXDoor_11, two flights of stairs, the courtyard) and plays it by script on the fake headset, its header
   says each phase and the lines that pass it; results in the stretch's `smoke-<tag>-<time>\`, the judge's verdict last.
+  Through `powershell -File` its `-Phases` comma list arrives as one string: call it with `-Command "& ... -Phases @('door','stairs')"`.
+- `lazarus-shuttle.ps1` (lane BETA9) plays Lazarus's shuttle bay from `lazarus-fixture.py --state 90` (LS90 to LS110: the door,
+  the bay's mechs, Miranda's point of interest and the conversations' wheel); `freedom-veetor.ps1` Freedom's Progress from the
+  courtyard (the drones, the follower check by the B arc, the heavy mech, Veetor's door with a game-written fixture: `mevr save`).
+  Their headers say each phase and what passes it (research/le2-tutorial-gates.md "Lane BETA9"). Console helpers on ME2:
+  `mevr plot int|bool <n>`, `mevr save <990..999>`, `mevr god on|off` (the console's own `god` does nothing in the shipped game).
 - `tools\steer-common.ps1` walks Shepard by script on any game: short left-stick replays (`make-walk-recording.py`'s plan,
   the last segment standing 10 minutes so the next replay takes over with no gap: the controllers never drop), his place
   read back through the console (`mevr state`, ME1's `mevr loc`), the view turned exactly with the console's
