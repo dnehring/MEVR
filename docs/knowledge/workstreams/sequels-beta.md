@@ -28,6 +28,28 @@ system button (a Quest 3 over Link is the audience); players are never asked to 
   ME3's render thread measured 10.77 ms of an 11.1 ms budget at Save 31's CIC (research/49, 2026-11-23). ME1's
   streamed-Meta frame pacing was missing on both until lane BETA2 (below).
 
+# Where it stands (2026-11-28, after lanes BETA2-BETA9)
+
+The tables below are lane BETA1's audit; this list is what is left of them now. Main is 555abe4c; **the installed builds
+(ME2 and ME3 0.4.1+1a718bf2e5) have none of the lanes' fixes**: `tools\play-latest.ps1` installs main.
+
+- **Closed:** B2 (ME3's double A on by default, kept so on 2026-11-28 with Mars' gondola open), B7, B9, T10's pacing, T43's
+  recenter; the hitbox on all three games (the drawn body: nothing built for bullets).
+- **ME2's first hours (B1):** Lazarus passed from LS7 to LS110 by script. Left: LS15 and LS25 (the native cover check), LS120 (the
+  Illusive Man's call, then the exit, which waits for 3 spent power ranks on the squad screen), the load into Freedom's Progress;
+  there, `200Vorcha`'s fight, the follower check (`400Turrets`: the squad volumes' real bounds), the heavy mech, the loot's
+  minigames, T15's interrupt at Veetor (the fixture exists).
+- **ME3's first hours (B3):** 9 of the 18 crossings and 3 of the 7 ladders by script. Left: Mars' gondola with the cable car
+  docked, Menae past the 500 gate, the other ladders, a prologue played through as a new career.
+- **Not started:** B5 (the cast animation in front of the eyes), the combat sweeps (ME3's fixture, ME2's Save 4 debt below), the
+  performance pass per sequel (B4), the unification gaps below; B8 (our loader on a sequel) needs the owner's OK to swap
+  LEBinkProxy for one run.
+- **The owner's:** the decisions below (Q1, Q7, Q17 (b), Q19, the per-game performance defaults, what beta means per game) and
+  the headset checks ([notes/headset-checklist.md](../../../notes/headset-checklist.md)). Saves for them: ME2's Lazarus fixtures
+  at level states 35, 65, 82, 90 and 120 and the one before Veetor's door, kept locally in `%LOCALAPPDATA%\MEVR\beta-fixtures`
+  (its README says which career folder and slot each goes in, and what to try there); ME3 has none (Earth's crossings are in the
+  prologue of a new career).
+
 # Beta blockers (what a player meets in the first hours)
 
 | | what | size | the work |

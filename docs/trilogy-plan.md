@@ -919,6 +919,7 @@ These unblock the most: almost every other entry gets smaller once they land.
   there, Shepard died). **The default flipped** (`kDoubleTapByDefault = true`) and checked as shipped on Mars and Menae; the
   controller guide's A line names it on ME2 and ME3. Ladders: 3 of 7 by grip (one refused by the tutorial's state, the rest not
   reached). Left: the headset check (notes/headset-checklist.md), the unreached places in play (the gondola with the car docked).
+  The owner kept the default on with the gondola open (2026-11-28, "Open owner questions").
 - **Lives in:** `core/vr/Traversal`, `game/Traversal` (settings, commands, dispatch), `game/Le2Traversal.cpp` (ME2's
   observer since 2026-11-16), `game/Le3Traversal.cpp`, `plugin/TraversalCue`.
 - **Left:** ~~ME2's block moves to `game/Le2Traversal.cpp`~~ done 2026-11-16 (GF2, ledger Forks 4 step 1); both observers
@@ -1903,6 +1904,11 @@ about stutter or pacing in a real headset.
 Each is asked once. "Today" is what the build does if nobody answers; no default changes without a yes (rule 19).
 
 **Answered 2026-11-27** ("Let's move forward with your recommendations", after lanes BETA4 and BETA5; docs/knowledge/workstreams/sequels-beta.md): **the hitbox** (T31, research/23 section 10.8): build nothing for bullets once the per-game hit-rate A/B (10.8.5) confirms they hit the drawn body; if ME1's enemies turn out to aim at the pawn, answer ME1's aim with the drawn chest as ME2 and ME3 already do (option D); the pawn following real steps (B) and a dodge for swept boxes (A) not built. **ME3's double A on by default as on ME2** (T33, research/81 section 9.5): once a lane has added the climb-up request, ME2's step to the slot (`StepWalk`) and the cue on ME3, and a run has crossed the 18 vault and climb-up places of its first hours. **ME2's and ME3's hacking minigames** (B6): the sticks and A for the beta; after it, the fingertip on the wrist screen as left-stick input (option a). **The heavy weapon**: the game's own weapon wheel (the left trigger held, the left stick, A) for the beta, no body slot. **The next lanes**: ME2's remaining Lazarus blockers (LS65's squad Pull, LS85's First Aid) and its first hours, with the hitbox A/B; ME3's climb-up, step and cue. **After lane BETA7** (the owner, "For both of those decisions I agree with your recommendation"): ME3's double A vaults and climbs with the gun held, as ME2's (its grips let through; research/81 section 9.8.6 (a)); the controller guide names the double A on the sequels, in the flip's landing (T33).
+
+**Answered 2026-11-28** (the owner, after lane BETA8: "Let's keep the double tap on"): ME3's double A stays on by default
+although Mars' gondola is open (the cable car's script: the vault admitted with its cover switched on by hand, `MantleCover`
+beginning nothing while the car isn't docked; research/81 section 9.9); the gondola with the car docked and Menae past the 500
+gate are the headset check's (T33). ME1's enemies' aim point is not asked (nothing depends on it, research/23 10.8.5).
 
 **Asked 2026-11-21** (lane TRAV1, T57; research/81 section 3.2, offline): ladders and every whole-body move through one system.
 **D1** how a ladder is climbed: (d) grip a rung or rail (a tick entering reach, a click on the grip), then a dip from black of about

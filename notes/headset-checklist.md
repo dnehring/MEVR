@@ -1056,6 +1056,9 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
       walk to it by himself first, and does your own stick take over at once? Is the vault's and the climb's view comfortable
       (`[Traversal] view`, `mask` as on ME2)? Next to a ladder the double A does nothing (the grip climbs it). With the gun held
       in the right grip, or both hands on it, does the double A vault and climb as on ME2 (the owner's answer of 2026-11-27)?
+- [ ] The places lane BETA8's script couldn't reach (research/81 section 9.9; the default stays on meanwhile, the owner
+      2026-11-28): Mars' gondola once the cable car has docked (does the double A vault there, or does the car's own script
+      move you?), and Menae past the 500 gate (eight climb-ups: `600WalkA` four, `700WalkB` two, `800SouthCamp` two).
 
 ### One traversal system: ME3's ladders, ME1's mount and fall (lane TRV3, 2026-11-26; research/81 section 8, T57)
 - [ ] ME3 ladders (`[Traversal] climb = dip`, the default): walk up to a ladder (Firebase Dagger by `me3-combat.ps1`, or Mars'
