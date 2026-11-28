@@ -50,7 +50,8 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
   Lazarus (three fixtures), Freedom's Progress and the Normandy, ME3's CIC, Firebase Dagger and Earth's prologue. The render
   thread sets the pace everywhere; its visibility step is mostly waits for GPU results the late frame wait leaves unrun, and
   `earlyFrameWait = 1` halves it (Earth 31.6 -> 7.3 ms). The other levers and the modes move 0.1-1 ms; FSR never runs on ME2.
-  No code changed: the early wait is the owner's question 21; the Quest run's lines are in the headset checklist.
+  The owner's answer to question 21 (2026-11-28): ME1's auto on the sequels, the early wait for every headset but a streamed
+  Meta one (built); the Quest run's lines are in the headset checklist.
 - **Unification gaps closed by lane BETA13 (2026-11-28, [research/95](../../../research/95-action-cameras-focus-thespian.md)):**
   T34 ME3's melee and hit cameras first person (the camera within 14-17 units of the eye through a stroke and a knockback, was
   110-190 behind); T36 the focus pause undone on ME2 and ME3 as on ME1; T48 Thespian's skip on the sequels (experimental, off).
@@ -95,7 +96,8 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
   knockback measured; the cover entry not reached by script); the heavy "chamber and strike" is opt-in (Q7).
 - T25: the quick grabs' draw-follow is ME1-only; ME3's Holster button is greyed though `le3PutAway` is its default. **Lane
   BETA12:** the draw-follow on both sequels (`game/Holsters`, each game's draw asked again; research/19 section 14 "The sequels");
-  ME3's Holster button wired to the shared put-away and kept greyed (`kLe3HolsterRow`) for the owner to see.
+  ME3's Holster button wired to the shared put-away; **not on ME3's bar since the owner's answer of 2026-11-28** (a let-go at
+  the holster is the way: "it wouldn't need its own button").
 - T48: ~~no mute or `SkipNode` on either sequel~~ **the skip on both since lane BETA13** (experimental, off): ME2 checked by
   script (the plot equal to the stick's, saves compared); no mute before it (Wwise); ME3's spoken pick is the headset's.
 - Refactors: T16 (ME3's own `Le3SceneCapture`), T57/Forks 4 (ME2's vault onto `climb::Adapter`), T05 (runner and save
@@ -132,6 +134,7 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
   gains, **and the early frame wait on the sequels for headsets that aren't streamed Meta ones** (BETA2's question below).
   **Measured (lane BETA11, docs/trilogy-plan.md question 21, research/94 section 9):** the early wait halves both sequels'
   render thread off a streamed Meta headset; recommended (a) ME1's auto on the sequels, the Quest's late wait until its run.
+  **Answered 2026-11-28 (the owner: "default to me1's rule"): (a), built.**
   The other levers stay as shipped (`umbraQueryWait`/`ue3QueryWait` 0 trade the waits for 25-45% more draws; dynamic shadows,
   ambient occlusion, grass and the modes' size move 0.1-1 ms); one-Draw stays post-beta: with the early wait no place measured
   needs it on this CPU.

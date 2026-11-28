@@ -126,8 +126,10 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   BioP_ProEar`). The render thread sets the pace; each eye's visibility step (`InitViews`: Umbra and the engine's occlusion
   reads) is 64-81% of its render. **With the sequels' late frame wait the GPU runs a frame a whole runtime period after the
   CPU issued it**, so the next frame's occlusion reads spin: `[Performance] earlyFrameWait = 1` halves the render thread
-  (Earth 31.6 -> 7.3 ms) with no picture change; the sequels' auto keeps the late wait for every headset until the owner
-  answers (docs/trilogy-plan.md question 21). `umbraQueryWait`/`ue3QueryWait = 0` trade the waits for 25-45% more draws;
+  (Earth 31.6 -> 7.3 ms) with no picture change. **The sequels' auto is ME1's since 2026-11-28** (the owner's answer to
+  docs/trilogy-plan.md question 21; `plugin/HalcyonSequelBridge.cpp` `EarlyFrameWait(true)`): early for every headset but a
+  streamed Meta one (a Quest over Link, Air Link, Steam Link, Virtual Desktop or ALVR), which keeps the late wait until the
+  owner's Quest run. `umbraQueryWait`/`ue3QueryWait = 0` trade the waits for 25-45% more draws;
   `[Stereo] windowEyes` saves nothing; **FSR never runs on ME2** (`plugin/EyeCopy` upscales only a picture smaller than the
   eye images in both axes, and ME2's is at least 16:9).
 - **On the fake headset with nobody at the machine** the null driver sits at about 31 fps and the GPU at its P3 clock

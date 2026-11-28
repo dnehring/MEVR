@@ -1,6 +1,6 @@
 ---
 name: fake-headset-run
-description: Runs LE1 unattended on SteamVR's null-driver "fake headset" and puts the machine back after - deploy a build, back up the saves and inis, launch through Steam, wait for a player, drive the game through the console request file, play scenes from validation saves, give it controllers with scripted recordings (hands, sticks, walks, menu clicks), collect logs, snapshots and records, restore everything - then lands the commit on main from a worktree and installs a clean build. Use when a change must be checked in the running game without the owner, when a scene, level or save has to be played by script, when a test needs tracked hands or stick input, or before handing the owner a headset test.
+description: Runs LE1 unattended on SteamVR's null-driver "fake headset" and puts the machine back after - deploy a build, back up the saves, the inis and the installed build, launch through Steam, wait for a player, drive the game through the console request file, play scenes from validation saves, give it controllers with scripted recordings (hands, sticks, walks, menu clicks), collect logs, snapshots and records, restore everything (the installed build too) - then lands the commit on main from a worktree (installing only on the owner's yes). Use when a change must be checked in the running game without the owner, when a scene, level or save has to be played by script, when a test needs tracked hands or stick input, or before handing the owner a headset test.
 ---
 
 # Running the game unattended (LE1, fake headset)
@@ -24,13 +24,16 @@ tools\fake-headset-session.ps1 -Restore %LOCALAPPDATA%\MEVR\sessions\<stamp>-<ta
 build, not `build`, and the run prints `the ASI in the game: 0.2.0+<hash>`; check it is the one you just built (2026-11-13: a
 run played the old mod after only `build` was rebuilt, and every new number read 0).
 
-What it does, in order: `deploy-asi.ps1 -Game LE1 -BuildDir build-mono` (skip with `-NoDeploy`; `-IgnoreSlot` when the game slot
-is held, see below); refuses the players' build without `[Debug] requests = 1` in `ASI\LE1MEVR.ini` (it reads no console
+What it does, in order: keeps the installed build's files (`tools/installed-build.ps1`: what `deploy-asi.ps1` writes, not the inis
+or the voice models) in the session's `backup\installed`, then `deploy-asi.ps1 -Game LE1 -BuildDir build-mono` (skip with
+`-NoDeploy`; `-IgnoreSlot` when the game slot is held, see below); refuses the players' build without `[Debug] requests = 1` in `ASI\LE1MEVR.ini` (it reads no console
 requests otherwise); copies the ME1 saves and `ASI\*.ini` into `%LOCALAPPDATA%\MEVR\sessions\<stamp>-<tag>\backup`;
 `fake-headset.ps1 -On`; `launch-game.ps1 -Steam`; waits for `game mode 0|1` (180 s); runs your script with `$Session` and
 `$Began` set (and `Say "text"` for timestamped lines); then quits the game (console, then by force after 40 s), turns the fake
 headset off, restores every changed save, **moves the saves the run made aside** into the session folder (never deletes),
-restores changed inis, keeps `LE1MEVR.log` there, prints the installed ASI's version and, with `-Audit`, the heads audit.
+restores changed inis, **puts the installed build back** (changed files from `backup\installed`, files the deploy added moved
+aside to `made-by-the-deploy`; since 2026-11-28, after lanes BETA8 and BETA10 left their branch builds in the owner's ME1), keeps
+`LE1MEVR.log` there, prints the installed ASI's version (the owner's again) and, with `-Audit`, the heads audit.
 
 ## Running it from Claude Code
 
@@ -141,8 +144,9 @@ the flat panel: set `[Pointer] setCursor = 0` for such runs.
    `python tools/land-on-main.py <main's hash> <your commit>`: main moves by compare-and-swap, files the main checkout has not
    touched are checked out, files another session is editing there get your hunks merged three-way (refused unless clean).
    Never push (the owner does).
-3. Rebuild `build-mono` at the commit and, with the game closed, `tools\deploy-asi.ps1 -Game LE1 -BuildDir build-mono
-   -IgnoreSlot`: the installed version reads `<version>+<hash>` without `-dirty`.
+3. Only when the owner asked for it to be installed: `tools\play-latest.ps1` (installing needs the owner's yes; the session already
+   put back what was installed). By hand: rebuild `build-mono` at the commit and, with the game closed, `tools\deploy-asi.ps1
+   -Game LE1 -BuildDir build-mono -IgnoreSlot`: the installed version reads `<version>+<hash>` without `-dirty`.
 
 The working copy's text files are CRLF (autocrlf); the Edit tool and Python scripts that keep the file's line endings are
 safe; `grep -c $'\r'` in Git Bash is not a reliable check, `git ls-files --eol <file>` is.

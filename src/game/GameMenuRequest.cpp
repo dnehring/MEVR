@@ -1142,7 +1142,8 @@ void Run(gm::Action action, gm::Origin origin) {
     case gm::Action::Holster:
 #if defined(MEVR_GAME_LE3)
         // ME3's put-down into no weapon, the shared holster code's ([Holsters] le3PutAway, what a let-go at a slot does; lane
-        // BETA12). The menu's row stays greyed on ME3 until the owner has seen it (plugin/MainMenuSettings kLe3HolsterRow).
+        // BETA12). ME3's menu shows no Holster row (the owner, 2026-11-28: a let-go is the way; plugin/MainMenuSettings): this
+        // answers `mevr omni holster` (tests).
         gLast = std::format("holster: {}", holsters::PutAway("the main menu's Holster"));
         log::Info("main menu: {}", gLast);
 #else
