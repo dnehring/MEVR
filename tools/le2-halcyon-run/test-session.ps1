@@ -7,6 +7,7 @@ Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Management\Microsoft.PowerSh
 Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1" -ErrorAction Stop
 . "$PSScriptRoot\session-common.ps1"
 . "$PSScriptRoot\me3-crossings-common.ps1"
+. "$PSScriptRoot\hitbox-ab-common.ps1"
 $count = 0
 function Check([bool]$Value) { if (-not $Value) { throw 'Assertion failed' } }
 function Reject([scriptblock]$Action) { try { & $Action | Out-Null } catch { return }; throw "Expected refusal: $Action" }
@@ -821,6 +822,46 @@ try {
         Check (Test-Me3ChunkReady $chunks 'BioD_ProEar_200Art' 'ProEar')
         Check ($null -eq (Get-Me3ChunkState $chunks 'BioD_ProEar_300'))
         Check (Test-Me3ChunkReady $chunks 'BioP_ProEar' 'ProEar')       # the persistent level's own package
+    }
+    Case 'Hitbox A/B: the traced calls, the halves by the log clock, shots and hits once each, the verdict (hitbox-ab.ps1)' {
+        Check ((Get-HitboxLogTime '[13:49:57.911] [info] x') -eq (13 * 3600 + 49 * 60 + 57.911))
+        Check ($null -eq (Get-HitboxLogTime 'no clock'))
+        $l = @(
+            '[10:00:00.000] [info] test loop: replaying C:\x\round-0.mevrrec (900 frames, 30.0 s)'
+            '[10:00:01.000] [info] call trace: script SFXGame.SFXWeapon.InstantFire on SFXWeapon_AssaultRifle_Avenger SFXWeapon_AssaultRifle_Avenger_3 <- SFXGame.SFXWeapon.FireAmmunition'
+            '[10:00:01.001] [info] call trace: script Engine.Weapon.InstantFire on SFXWeapon_AssaultRifle_Avenger SFXWeapon_AssaultRifle_Avenger_3 <- SFXGame.SFXWeapon.InstantFire'
+            '[10:00:01.002] [info] call trace: script SFXGame.SFXPawn_Player.TakeDamage on SFXPawn_PlayerSoldier SFXPawn_PlayerSoldier_0 <- SFXGame.SFXWeapon.ProcessInstantHit'
+            '[10:00:01.003] [info] call trace: script SFXGame.SFXPawn.TakeDamage on SFXPawn_PlayerSoldier SFXPawn_PlayerSoldier_0 <- SFXGame.SFXPawn_Player.TakeDamage'
+            '[10:00:01.004] [info] call trace: script SFXGame.SFXWeapon.ProcessInstantHit on SFXWeapon_AssaultRifle_Avenger SFXWeapon_AssaultRifle_Avenger_3 <- SFXGame.SFXWeapon.InstantFire'
+            '[10:00:02.000] [info] call trace: event  Engine.Actor.TakeDamage on BioPawn BioPawn_7 <- native code'
+            '[10:00:15.200] [info] call trace: script SFXGame.SFXWeapon.InstantFire on SFXWeapon_AssaultRifle_Avenger SFXWeapon_AssaultRifle_Avenger_3 <- SFXGame.SFXWeapon.FireAmmunition'
+            '[10:00:16.000] [info] call trace: script SFXGame.SFXWeapon.InstantFire on SFXWeapon_AssaultRifle_Avenger SFXWeapon_AssaultRifle_Avenger_3 <- SFXGame.SFXWeapon.FireAmmunition'
+            '[10:00:16.001] [info] call trace: script SFXGame.SFXPawn_Player.TakeDamage on SFXPawn_PlayerSoldier SFXPawn_PlayerSoldier_0 <- SFXGame.SFXWeapon.ProcessInstantHit'
+            '[10:00:31.000] [info] call trace: script SFXGame.SFXWeapon.InstantFire on SFXWeapon_AssaultRifle_Avenger SFXWeapon_AssaultRifle_Avenger_3 <- SFXGame.SFXWeapon.FireAmmunition'
+            '[10:00:05.000] [info] call trace: on for 6.0 s (calls whose path holds takedamage)'
+        )
+        $calls = @($l | ForEach-Object { Read-HitboxCall $_ } | Where-Object { $_ })
+        Check ($calls.Count -eq 10)
+        Check ($calls[0].short -eq 'InstantFire' -and $calls[0].class -eq 'SFXWeapon_AssaultRifle_Avenger' -and $calls[0].fromShort -eq 'FireAmmunition')
+        Check ($calls[5].kind -eq 'event' -and $calls[5].name -eq 'BioPawn_7' -and $calls[5].from -eq 'native code')
+        $start = Get-HitboxLogTime $l[0]
+        $halves = @(Get-HitboxHalves $start 15 0.5 'stand')
+        Check ($halves.Count -eq 2 -and $halves[0].half -eq 'stand' -and $halves[1].half -eq 'step')
+        Check ($halves[0].to -eq $start + 15 -and $halves[1].from -eq $start + 15.5 -and $halves[1].to -eq $start + 30)
+        Check ((@(Get-HitboxHalves $start 15 0.5 'step'))[1].half -eq 'stand')
+        $a = Measure-HitboxHalf $calls $halves[0].from $halves[0].to 'SFXPawn_PlayerSoldier_0'
+        Check ($a.shots -eq 1 -and $a.hits -eq 1 -and $a.otherHits -eq 1 -and $a.impacts -eq 1)   # super calls once, the most derived TakeDamage once
+        $b = Measure-HitboxHalf $calls $halves[1].from $halves[1].to 'SFXPawn_PlayerSoldier_0'
+        Check ($b.shots -eq 1 -and $b.hits -eq 1)   # 15.2 s falls in the step's ease, 31 s after the round
+        $v = Get-HitboxVerdict 40 20 40 18
+        Check ($v.verdict -eq 'drawn body' -and [Math]::Abs($v.ratio - 0.9) -lt 1e-9)
+        Check ((Get-HitboxVerdict 40 20 40 1).verdict -eq 'pawn')
+        Check ((Get-HitboxVerdict 40 20 40 6).verdict -eq 'undecided')
+        Check ((Get-HitboxVerdict 40 2 40 2).verdict -eq 'undecided')   # too few hits standing
+        Check ((Get-HitboxVerdict 0 0 0 0).verdict -eq 'undecided')
+        $snap = '{"tag":"hitbox-0-step","mod":{"torso":{"settings":{"leanM":0.2},"result":{"bodySlideM":0.58,"slideCapped":false}}}}' | ConvertFrom-Json
+        Check ([Math]::Abs((Find-HitboxSlide $snap) - 0.58) -lt 1e-9)
+        Check ($null -eq (Find-HitboxSlide ('{"tag":"x","mod":{}}' | ConvertFrom-Json)))
     }
     "$count offline runner tests passed"
 } finally {
