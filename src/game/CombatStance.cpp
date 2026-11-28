@@ -1543,6 +1543,11 @@ ue3::FieldRef gTreeChildAnim{gTreeChildren, "Anim"};
 ue3::FieldRef gTreeSeqName{"Engine.AnimNodeSequence", "AnimSeqName", ue3::kEveryGame};
 ue3::FieldRef gTreeSeqRate{"Engine.AnimNodeSequence", "Rate", ue3::kEveryGame};
 ue3::FieldRef gTreeSeqPlaying{"Engine.AnimNodeSequence", "bPlaying", ue3::kEveryGame};
+// What the tree composes now (lane BETA10, research/76 section 14: which nodes play a cast): each child's weight, the node's share
+// of the whole pose, a sequence's time.
+ue3::FieldRef gTreeChildWeight{gTreeChildren, "Weight"};
+ue3::FieldRef gTreeTotalWeight{"Engine.AnimNode", "NodeTotalWeight", ue3::kEveryGame};
+ue3::FieldRef gTreeSeqTime{"Engine.AnimNodeSequence", "CurrentTime", ue3::kEveryGame};
 ue3::ClassRef gTreeBlendBase{"Engine.AnimNodeBlendBase", ue3::kEveryGame};
 ue3::ClassRef gTreeSequence{"Engine.AnimNodeSequence", ue3::kEveryGame};
 
@@ -2236,7 +2241,9 @@ std::string DumpAnimTree(std::string const& filter) {
     if (root == nullptr) {
         return "mevr animtree: no player AnimTree (no pawn, mesh or Animations)";
     }
-    std::string const want = LowerText(filter);
+    // `mevr animtree active`: only the nodes the pose takes something from now (NodeTotalWeight above 0.001).
+    bool const activeOnly = LowerText(filter) == "active";
+    std::string const want = activeOnly ? std::string() : LowerText(filter);
     std::vector<ue3::Object const*> visited;
     int printed = 0;
     auto const walk = [&](auto const& self, ue3::Object* node, int depth, std::string const& via) -> void {
@@ -2246,21 +2253,25 @@ std::string DumpAnimTree(std::string const& filter) {
         }
         visited.push_back(node);
         ue3::Reflection& reflection = ue3::runtime::Get();
-        std::string line = std::format("{} {} '{}' (via '{}')", depth, reflection.NameText(reflection.ClassOf(node)), TreeNodeName(node), via);
+        float const total = gTreeTotalWeight.Read<float>(node).value_or(-1.0f);
+        std::string line = std::format("{} {} '{}' (via '{}') total {:.2f}", depth, reflection.NameText(reflection.ClassOf(node)),
+            TreeNodeName(node), via, total);
         std::optional<ue3::Elements> const children = ue3::IsA(node, gTreeBlendBase) ? gTreeChildren.ElementsOf(node, kMaxChildren) : std::nullopt;
         if (ue3::IsA(node, gTreeSequence)) {
             std::optional<ue3::Name> const seq = gTreeSeqName.Read<ue3::Name>(node);
-            line += std::format(" seq {} rate {:.2f}{}", seq ? ue3::runtime::NameText(*seq) : std::string("?"),
-                gTreeSeqRate.Read<float>(node).value_or(-1.0f), gTreeSeqPlaying.ReadBool(node).value_or(false) ? " playing" : "");
+            line += std::format(" seq {} rate {:.2f} at {:.2f}{}", seq ? ue3::runtime::NameText(*seq) : std::string("?"),
+                gTreeSeqRate.Read<float>(node).value_or(-1.0f), gTreeSeqTime.Read<float>(node).value_or(-1.0f),
+                gTreeSeqPlaying.ReadBool(node).value_or(false) ? " playing" : "");
         }
         if (children) {
             line += " children:";
             for (std::int32_t i = 0; i < children->count; ++i) {
                 std::optional<ue3::Name> const childName = gTreeChildName.Read<ue3::Name>(children->At(i));
-                line += std::format(" {}", childName ? ue3::runtime::NameText(*childName) : std::string("?"));
+                line += std::format(" {}={:.2f}", childName ? ue3::runtime::NameText(*childName) : std::string("?"),
+                    gTreeChildWeight.Read<float>(children->At(i)).value_or(-1.0f));
             }
         }
-        if (want.empty() || LowerText(line).find(want) != std::string::npos) {
+        if (activeOnly ? total > 0.001f : (want.empty() || LowerText(line).find(want) != std::string::npos)) {
             log::Info("animtree: {}", line);
             ++printed;
         }

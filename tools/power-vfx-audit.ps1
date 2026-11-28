@@ -24,6 +24,10 @@ param(
     [double]$Pitch = 0.0,          # the left hand's ray pitched (degrees, negative down) so a place lands on the floor ahead
     [string]$DroneAt = '',         # ME2: the drone put at this world spot ("x y z") before each cast instead of 10 m ahead (round
                                    # cover: a spot behind a wall from `mevr powerwheel arc find`, research/86 section 10.10)
+    [double]$TraceS = 0,           # > 0: a camera trace (game/CameraProbe, the arms too) of this many seconds started before each
+                                   # cast and judged by `skeleton-audit.py --still --arms` (research/76 section 14: the cast's motion
+                                   # on the drawn body; both hands are replayed still)
+    [switch]$Tree,                 # `mevr animtree active` at each frozen moment (the nodes the pose takes something from, to the log)
     [string]$Out = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -182,6 +186,18 @@ try {
         Tool 'replay.ps1' @('-Path', $recording, '-Inputs') | Out-Null
         Start-Sleep -Seconds 2
         $before = Status
+        # The body before the cast (the base pose learned and applied, arm IK's state), and the cast's trace.
+        $bodyLine = ((Ask 'mevr body base status') -split "`n" | Where-Object { $_ -match 'body base:' } | Select-Object -First 1)
+        "body: $bodyLine"
+        $traceFile = $null
+        if ($TraceS -gt 0) {
+            # Ended before the replay lowers the left arm (its last 2 s): the hands stay still through the whole trace.
+            $traceFor = [Math]::Min($TraceS, $seconds - 8)
+            $traceAsk = Ask ('mevr camera trace {0:F0} cast-{1}' -f $traceFor, (Norm $power))
+            $m = [regex]::Match($traceAsk, 'tracing \d+ s to (.+\.csv)')
+            if ($m.Success) { $traceFile = $m.Groups[1].Value.Trim() }
+            $traceEnds = (Get-Date).AddSeconds($traceFor + 1)
+        }
         if ($drone -and -not $self) {
             $e = Eyes (Ask 'mevr powerwheel lock')
             if (-not $e) { "no eyes in the lock's scan: skipped"; Tool 'replay.ps1' @('-Stop') | Out-Null; continue }
@@ -230,8 +246,24 @@ try {
                 $right = if ($json) { $json.FullName -replace '\.json$', '-right.png' } else { $null }
                 $report.Add("| $at s | $(Rel $left) | $(Rel $right) |")
                 "  $at s: $(if ($json) { $json.Name } else { 'no snapshot' })"
+                if ($Tree) { $null = Ask 'mevr animtree active' }
                 $null = Ask 'pause'
             }
+            $report.Add('')
+        }
+        if ($traceFile) {
+            # The trace closes itself after TraceS (the game's pauses included): judged once it has.
+            $wait = ($traceEnds - (Get-Date)).TotalSeconds
+            if ($wait -gt 0) { Start-Sleep -Seconds ([Math]::Ceiling($wait)) }
+            $judged = & python (Join-Path $W 'tools\skeleton-audit.py') --still --arms $traceFile 2>&1
+            $judged | Write-Output
+            $report.Add("Body: $bodyLine")
+            $report.Add('')
+            $report.Add("Trace ``$(Rel $traceFile)``, ``skeleton-audit.py --still --arms``:")
+            $report.Add('')
+            $report.Add('```')
+            foreach ($line in $judged) { $report.Add([string]$line) }
+            $report.Add('```')
             $report.Add('')
         }
         Start-Sleep -Seconds 1
