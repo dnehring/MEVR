@@ -48,8 +48,9 @@ started again (a new launch) is read from its start. Use them before asking the 
   and the errors vanish (112 rebuilds were run only to see errors a filter had hidden).
 - While iterating: `tools\build.ps1 -Check` builds only what the changes since main need (mods for src/game|engine|core|ue3,
   hosts for src/plugin|halcyon|loader, mevr-tests for tests/, nothing for docs or scripts). The mod hot-reloads in a running
-  game (12-18 s against 133 s for a whole tree). Whole trees (`build-trilogy` and `build-mono`) and `-Test` once, before
-  landing.
+  game (12-18 s against 133 s for a whole tree). Before landing, once per tree: `tools\build.ps1 -Tree build-trilogy -Test`
+  and `-Tree build-mono -Test` with no `-Target` (every target, then ctest; with `-Target` or `-Check`, `-Test` adds only
+  the test programs, so the games' ASIs are built only if named).
 - In Git Bash, MSBuild switches take a dash (`-m`, `-p:X=Y`, `-v:minimal`): `/m` becomes `M:/` (MSB1008). The hook refuses it.
 
 ## 4. Commands the worktree guard accepts (subagents with isolation: worktree)

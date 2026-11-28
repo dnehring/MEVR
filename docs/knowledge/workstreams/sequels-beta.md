@@ -68,7 +68,7 @@ system button (a Quest 3 over Link is the audience); players are never asked to 
   SMG slot (a Vanguard from `tools/qa-combos`), T23 aim-assist zeroing, T29's late start (`posture-walk.ps1 -Phases start`),
   T30 snap turn and the walk toward the hand.
 - **Lazarus:** LS15 and LS25 (`mevr cover scripted test`, `crouched-cover.ps1`): part of B1.
-- T15 Veetor's interrupt (a pre-Veetor save); T42 ME2's landing, the orbit scanner by ray and ME3's scan, orbit and probe
+- T15 Veetor's interrupt (the pre-Veetor save exists since lane BETA9: research/le2-tutorial-gates.md "Lane BETA9"); T42 ME2's landing, the orbit scanner by ray and ME3's scan, orbit and probe
   (`galaxy.ps1`); T47 voice orders (`voice.request wav` per game); T48 ME2's srText cards; T44 ME3's biotics cast at a hostile
   (`biotics.ps1 -Game LE3` with `power-arc-cover.ps1`'s spawn); T13 the tilted recenter (a replay that feeds a tilted base);
   T37 ME3's menu pause, ME2's Holster button; T39 the sequels' own GUI tags (Normandy fixtures); T58, T59, T21 (fingers, hand
@@ -190,6 +190,28 @@ At most two lanes at a time, one game run at a time (`tools/le2-halcyon-run/run-
   (no enemy that fires at Shepard in the reachable fixtures: research/23 10.8.5 "Lane BETA6"); Save 4's verification debt.
 - **B6:** the bypass by the sticks and A reaches the game's handler (the stick, A starts it); finishing one is the owner's
   headset check (a script can't read the nodes in time).
+
+# What lane BETA9 found (2026-11-27/28, two ME2 stretches on the fake headset)
+
+[research/le2-tutorial-gates.md](../../../research/le2-tutorial-gates.md) "Lane BETA9"; research/23 10.8.5 "Lane BETA9".
+
+- **B1, Lazarus to the shuttle: LS90, LS95, LS100 and LS110 pass** from a state-90 fixture (`lazarus-fixture.py --state 90`,
+  Jacob and Wilson in the squad by their plot bools and henchman streaming states, the pistol loaded): A at the bay's door, the
+  bay's deactivated mechs shot awake and finished by the squad, A at Miranda's point of interest and the conversations' wheel by
+  the left stick and A; the game moved Shepard to the Minuteman Station at state 120 and saved there. **Open:** LS120, the Illusive
+  Man's call (a trigger volume the scripted walk didn't reach), and the station's exit, which waits for 3 ranks of Shepard's powers
+  spent (a levelled player spends them on the game's squad screen, which opens on the wrist from the omni-tool's entry; the fixture
+  from a level-1 save has no points).
+- **Freedom's Progress:** **T15's pre-Veetor fixture exists** (`lazarus-fixture.py --state veetor`, then `mevr save 995`: a
+  normal-loading save at Veetor's door; A there made the door's autosave and opened Veetor's conversation). **Open:** the follower
+  check (`400Turrets`): its squad volumes' places aren't their `Location`s (big brush pivots), so the B arc's rings (in front of
+  the heavy-mech door) never touched them; the heavy mech's fight and `200Vorcha`'s own fight not played.
+- **The hitbox (T31): measured on ME2, the drawn body.** With the drawn body 0.56 m beside the pawn the drones' shots hit at the
+  same rate as over it; nothing is built for bullets on ME2 (the owner's 2026-11-27 decision holds).
+- **Tools:** `mevr plot int|bool <n>`, `mevr save <990..999>`, `mevr god on|off` (the console's `god` does nothing in the shipped
+  ME2); `tools/le2-halcyon-run/lazarus-shuttle.ps1`, `freedom-veetor.ps1`; `Steer-Shoot` shared in `tools/steer-common.ps1`, which
+  learns a calibrated gun's pitch offset from the shots.
+- **Not done:** Save 4's verification debt (above).
 
 # What lane BETA4 closed (2026-11-27, no game run)
 

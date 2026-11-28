@@ -2272,6 +2272,7 @@ void CheckFields() {
     CheckField("Engine.Actor", "WorldInfo", SDK_FIELD(AActor, WorldInfo));
     // game/Player's reads on every game (head tracking, hand aim's aim query)
     CheckField("Engine.Controller", "Pawn", SDK_FIELD(AController, Pawn));
+    CheckField("Engine.Controller", "bGodMode", SDK_BOOL(AController, bGodMode));  // mevr god (lane BETA9)
     CheckField("Engine.Actor", "Location", SDK_FIELD(AActor, Location));
     CheckField("Engine.Actor", "Rotation", SDK_FIELD(AActor, Rotation));
     CheckField("Engine.PlayerController", "PlayerCamera", SDK_FIELD(APlayerController, PlayerCamera));
@@ -2578,6 +2579,11 @@ void CheckFunctions() {
         "SFXGame.SFXWeapon.GetMagazineSize",              // the LE2 observers' first call (P1b)
         "SFXGame.SFXEngine.QueueSaveGameCommand",         // mevr load (M1.6)
         "SFXGame.SFXEngine.GetCurrentSaveDescriptor",     // mevr savedesc
+        "SFXGame.BioPlayerController.CanSave",            // mevr save (lane BETA9: a fixture the game writes)
+        "SFXGame.BioPlayerController.SaveGame",
+        "SFXGame.BioWorldInfo.GetGlobalVariables",        // mevr plot (lane BETA9: a level's state)
+        "SFXGame.BioGlobalVariableTable.GetInt",
+        "SFXGame.BioGlobalVariableTable.GetBool",
         "Engine.SkeletalMeshComponent.GetBoneNames",      // engine/skeleton (M3)
         "Engine.SkeletalMeshComponent.GetBoneLocation",
         "Engine.SkeletalMeshComponent.MatchRefBone",

@@ -444,7 +444,9 @@ These unblock the most: almost every other entry gets smaller once they land.
   `renderer::Caps::cineScreen`, read by the menu and by `MevrSeams::CineScreenWanted`; the menu's "not available yet" gone).
   Not run in the game.
 - **Left, ME2:** the timed interrupt at Veetor's door: a replayed trigger inside the prompt's window takes it and one
-  outside doesn't. It needs a save that normal-loads before Veetor (research/le2-interrupt-acquisition.md). **ME3:** no
+  outside doesn't. It needs a save that normal-loads before Veetor (research/le2-interrupt-acquisition.md): **made by lane
+  BETA9** (2026-11-28, research/le2-tutorial-gates.md "Lane BETA9": `lazarus-fixture.py --state veetor`, then the game's own
+  `mevr save 995`; normal-loaded; A at the door opens Veetor's conversation). **ME3:** no
   separate-eye cinema acceptance yet: snapshots in a conversation with ME2's run script, then its interrupt windows.
 - **Waits for:** T05's fixtures. Part of ME2's first release (M5). **Who:** nobody yet.
 
@@ -795,6 +797,11 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T31 Cover without snapping, and the physical crouch [G39, G40]
 - **State:** LE1 done · LE2 headset · LE3 verify
+- **Lane BETA9 (2026-11-27/28, research/le2-tutorial-gates.md "Lane BETA9"; research/23 10.8.5 "Lane BETA9"):** **the hitbox A/B
+  on ME2: the drawn body** (the drones' shots hit the drawn body 0.56 m beside the pawn at the standing rate; nothing built for
+  bullets); Lazarus's LS90, LS95, LS100 and LS110 pass from a state-90 fixture (to the Minuteman Station; LS120's call and the
+  station's points gate open); Freedom's Progress's follower check still open (its volumes' places unknown); `mevr god on` (the
+  console's `god` does nothing in the shipped ME2).
 - **Lane BETA6 (2026-11-27, research/le2-tutorial-gates.md "Lane BETA6"; research/23 10.8.5):** Lazarus's LS65 (Jacob's Pull,
   now a working squad power order), LS80 (Wilson's conversation), LS82 (the medi-gel pickup: Wilson joins), LS85 (First Aid from
   the hand wheel: its `OnCastAt` on the player, the damage loop on Wilson stopped) and LS87 (Wilson's Overload ordered) pass on
