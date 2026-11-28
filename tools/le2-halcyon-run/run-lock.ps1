@@ -9,12 +9,17 @@
 #   run-lock.ps1 -Status
 #   run-lock.ps1 -Take -Holder <session name> [-Note <what for>]    (fails while anyone else holds a lock)
 #   run-lock.ps1 -Release -Holder <session name>
+#   run-lock.ps1 -Take -Wait -Holder <session name> [-TimeoutS 7200]   (waits for the release, then takes it: run it with
+#                 run_in_background and carry on until its notification, never a loop of -Status; research/93: 375 polls,
+#                 10.5 h, and 1,305 -Status calls in seven weeks)
 param(
     [switch]$Take,
     [switch]$Release,
     [switch]$Status,
     [string]$Holder,
-    [string]$Note = ''
+    [string]$Note = '',
+    [switch]$Wait,
+    [int]$TimeoutS = 7200
 )
 $ErrorActionPreference = 'Stop'
 $dir = Join-Path $env:LOCALAPPDATA 'MEVR'
@@ -31,7 +36,10 @@ function Other-Locks {
 
 $held = Read-Lock
 if ($Status -or -not ($Take -or $Release)) {
-    if ($held) { "held by '$($held.holder)' since $($held.since): $($held.note)" } else { 'game-run.lock: free' }
+    if ($held) {
+        $age = try { [int]((Get-Date) - [datetime]$held.since).TotalMinutes } catch { '?' }
+        "held by '$($held.holder)' since $($held.since) ($age min): $($held.note)"
+    } else { 'game-run.lock: free' }
     foreach ($o in Other-Locks) { "also held: $($o.Name) since $($o.LastWriteTime.ToString('s')) ($((Get-Content -LiteralPath $o.FullName -Raw -ErrorAction SilentlyContinue)))" }
     if (Test-Path -LiteralPath $slot) { 'also held: the game slot (tools/game-slot.ps1 status)' }
     $running = Get-Process MassEffect1, MassEffect2, MassEffect3, MassEffectLauncher -ErrorAction SilentlyContinue
@@ -39,6 +47,25 @@ if ($Status -or -not ($Take -or $Release)) {
     exit 0
 }
 if (-not $Holder) { throw '-Holder is required' }
+
+# -Wait: until nobody else holds a lock, the slot or a running game, checked every 15 s; then the take below decides.
+if ($Take -and $Wait) {
+    $began = Get-Date; $lastSaid = [datetime]::MinValue
+    while ($true) {
+        $h = Read-Lock
+        $busy = if ($h -and $h.holder -ne $Holder) { "held by '$($h.holder)' since $($h.since) ($($h.note))" }
+                elseif (-not $h -and (Other-Locks)) { "another runner holds $((Other-Locks)[0].Name)" }
+                elseif (-not $h -and (Test-Path -LiteralPath $slot)) { 'the game slot is held' }
+                elseif (-not $h -and (Get-Process MassEffect1, MassEffect2, MassEffect3, MassEffectLauncher -ErrorAction SilentlyContinue)) { 'a game runs with no lock (the owner?)' }
+                else { $null }
+        if (-not $busy) { break }
+        $waited = ((Get-Date) - $began).TotalSeconds
+        if ($waited -ge $TimeoutS) { throw "still busy after $([int]$waited) s: $busy" }
+        if (((Get-Date) - $lastSaid).TotalMinutes -ge 5) { "waiting ($([int]($waited / 60)) min): $busy"; $lastSaid = Get-Date }
+        Start-Sleep -Seconds 15
+    }
+    $held = Read-Lock
+}
 
 if ($Take) {
     if ($held -and $held.holder -ne $Holder) {

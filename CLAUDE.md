@@ -273,6 +273,16 @@ the test loop (eye snapshots, pose recording and replay); read the engine with G
 reload rather than relaunching, and show ME1 unchanged by its compiled code before running a same-pose pair (the owner,
 2026-11-17: the process was much too slow).
 
+**The agents' workflow tools** (2026-11-27, [research/93](research/93-agent-workflow.md), the skill `agent-workflow`; seven weeks of
+transcripts measured): `tools/mevr-status.ps1 [-Has <commit>]` (the game, its world, each game's installed build and whether a
+commit is in it, locks, crash files: one call, exit 0), `tools/mevr-log.ps1 -Game LEn [-Tag x] [-Errors]` (what the logs said
+since your last look), `tools/build.ps1 -Tree <tree> [-Check] [-Test]` (one build per tree, a `RESULT` line, the real exit code;
+never pipe a build through grep), `tools/worktree-init.ps1` (a fresh worktree's submodules: never copy them),
+`run-lock.ps1 -Take -Wait` in the background. Wait for background work by its notification, never sleep-and-poll; edit with
+Edit, not scripts. **Hooks** (`.claude/settings.json`, `tools/hooks/guard.py`, rows in `tools/hooks/rules.json`, ctest
+`mevr-hook-guard`) refuse the commands that kept failing and add the known fix to familiar failures; when a gotcha bites again,
+add its row.
+
 ## Before each VR milestone
 
 Read the matching chapter of `reference/vrframework/guides/` (MIT, a 17-part guide on adding

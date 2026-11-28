@@ -1,0 +1,106 @@
+{
+  "_": "SPDX-License-Identifier: MIT. The agents' hook rules (tools/hooks/guard.py, wired in .claude/settings.json). 'deny' stops a Bash or PowerShell call before it runs and tells the agent what to do instead; 'hints' adds the known fix to a failed call's result. A row per problem that bit agents more than once (research/93); add one when a gotcha in docs/knowledge/gotchas bites again. Patterns are Python regular expressions, matched case-insensitively. A deny row's 'unless' pattern lets a call through; 'tools' lists the tools it applies to; 'foreground' true applies it only to calls not started with run_in_background. Test: python -I tests/HookGuardTests.py (ctest mevr-hook-guard).",
+  "deny": [
+    {
+      "id": "heredoc-backslashes",
+      "tools": ["Bash"],
+      "pattern": "<<-?\\s*['\"]?[A-Za-z_]+['\"]?[\\s\\S]*\\\\\\\\",
+      "message": "This heredoc holds a doubled backslash, and the Bash tool collapses every \\\\ to \\ before the script runs (gotcha bitten 13 times: edit scripts that never match, C++ literals split over lines). Write the script with the Write tool into your scratchpad and run it by path (python -I <file>); for a change to a source file, use the Edit tool (it keeps this repository's CRLF endings).",
+      "gotcha": "docs/knowledge/gotchas/bash-heredoc-backslashes.md"
+    },
+    {
+      "id": "poll-task-output",
+      "tools": ["Bash", "PowerShell"],
+      "pattern": "(sleep|start-sleep|until|while)[\\s\\S]*[\\\\/]tasks[\\\\/][A-Za-z0-9_-]+\\.output|[\\\\/]tasks[\\\\/][A-Za-z0-9_-]+\\.output[\\s\\S]*(sleep|start-sleep)",
+      "message": "This polls a background task's .output file. A task started with run_in_background notifies you when it ends: end your turn or do other work and wait for the notification (1,469 such polls cost 49 hours, research/93). To wait for a condition inside a still-running task, use the Monitor tool once.",
+      "gotcha": ""
+    },
+    {
+      "id": "long-foreground-sleep",
+      "tools": ["Bash", "PowerShell"],
+      "foreground": true,
+      "pattern": "(^|[;&|(\\s])(sleep\\s+([3-9]\\d|\\d{3,})(\\.\\d+)?s?\\b|start-sleep\\s+(-s(econds)?\\s+)?([3-9]\\d|\\d{3,})\\b|start-sleep\\s+-m(illiseconds)?\\s+([3-9]\\d{4}|\\d{6,})\\b)",
+      "message": "A foreground sleep of 30 s or more blocks this agent and is cut at 3 minutes in subagents. Start the slow work with run_in_background and wait for its notification; to wait for a condition (a log line, a file, the game's world drawn), run one waiting command in the background (tools/game-watch.ps1 -UntilWorld, tools/le2-halcyon-run/run-lock.ps1 -Take -Wait) or use the Monitor tool. Never sleep-then-read in a loop (research/93).",
+      "gotcha": ""
+    },
+    {
+      "id": "msys-msbuild-switch",
+      "tools": ["Bash"],
+      "pattern": "(cmake\\s+--build[^\\n]*\\s--|msbuild)(\\s+[^\\n]*)?\\s/(m|maxcpucount|p:|property:|v:|verbosity:|nodeReuse|nologo|clp:|bl)\\b",
+      "message": "Git Bash turns an MSBuild switch like /m into a path (M:/), and the build never runs (MSB1008; 83 calls hid it behind a grep). In the Bash tool write MSBuild's switches with a dash (-m, -p:X=Y, -v:minimal, -nodeReuse:false), or build with tools/build.ps1.",
+      "gotcha": ""
+    },
+    {
+      "id": "python-stdin-repl",
+      "tools": ["Bash"],
+      "foreground": true,
+      "pattern": "(^|&&|\\|\\||;)\\s*(python3?|py)(\\s+-[IuBSE]+)*\\s*(2>&1\\s*)?($|&&|\\|\\||;|\\|)",
+      "unless": "<|\\|\\s*(python3?|py)\\b",
+      "message": "Python with no script and no input waits on stdin: the call hangs until its timeout (gotcha bitten 4 times). Write the script to a file and run python -I <file>, or pass -c \"...\".",
+      "gotcha": "docs/knowledge/gotchas/bash-python-stdin-repl.md"
+    }
+  ],
+  "hints": [
+    {
+      "id": "msb1008",
+      "pattern": "MSB1008|MSB1001: Unknown switch",
+      "message": "MSBuild got a switch it can't read. In Git Bash /m becomes M:/: use -m, -p:..., -v:... (or tools/build.ps1)."
+    },
+    {
+      "id": "file-locked-by-build-or-game",
+      "pattern": "LNK1104|LNK1168|C1041|fatal error C1083: Cannot open (compiler generated|program database)|being used by another process|cannot access the file because it is being used",
+      "message": "A file is locked: a second build of the same tree (two builds on one tree fight over the PDB and outputs), a running game holding the host ASI, or antivirus on a fresh file (gotcha fresh-file-busy-for-a-moment: retry once after a second). tools/build.ps1 serializes builds per tree; tools/mevr-status.ps1 says whether a game runs and which build it holds.",
+      "gotcha": "docs/knowledge/gotchas/fresh-file-busy-for-a-moment.md"
+    },
+    {
+      "id": "worktree-submodules",
+      "pattern": "not a git repository: .*modules|transport 'file' not allowed|fatal: No url found for submodule|external[\\\\/](LExSDKv2|OpenXR-SDK|RmlUi|freetype)[^\\n]*(does not|doesn't) (exist|contain)|does not contain a CMakeLists\\.txt[^\\n]*external",
+      "message": "This worktree's submodules or ignored libraries aren't set up. Run powershell -NoProfile -File tools/worktree-init.ps1 from the worktree (no network, safe to rerun); never copy or junction submodule folders by hand: their .git file then points nowhere and every later git command fails (research/93, A1)."
+    },
+    {
+      "id": "native-stderr",
+      "pattern": "NativeCommandError|RemoteException",
+      "message": "Windows PowerShell 5.1 turned a native tool's stderr (git's progress, a compiler's notes) into an error under $ErrorActionPreference = 'Stop'. Check $LASTEXITCODE instead, or run the tool with 2>&1 | ForEach-Object { \"$_\" } under 'Continue'.",
+      "gotcha": "docs/knowledge/gotchas/powershell-5-native-stderr.md"
+    },
+    {
+      "id": "console-no-answer",
+      "pattern": "No result within \\d+ s \\(is the game running",
+      "message": "The console didn't answer. Run powershell -NoProfile -File tools/mevr-status.ps1: it says whether a game runs, which build, whether the world is drawn and whether a players' build is ignoring requests ([Debug] requests = 1 in settings.ini)."
+    },
+    {
+      "id": "run-lock-held",
+      "pattern": "the game is held by '|another runner holds|Run lock changed during acquisition",
+      "message": "Another session holds the game. Don't poll: run tools/le2-halcyon-run/run-lock.ps1 -Take -Wait -Holder <you> with run_in_background and carry on until its notification (or stop if your work needs the game now). One game run at a time.",
+      "gotcha": ""
+    },
+    {
+      "id": "parity-ledger",
+      "pattern": "mevr-parity-ledger[^\\n]*(Failed|\\*\\*\\*)|parity ledger[^\\n]*(stale|out of date|regenerate)",
+      "message": "The parity ledger's generated facts are stale after a change to a host list, service, gate or seam: python tools/parity-ledger.py --write, then reread the rows it changed in docs/trilogy-parity-ledger.md before landing."
+    },
+    {
+      "id": "windows-h-macros",
+      "pattern": "error C2(059|062|143|146|238|589|653|065)[^\\n]*\\b(near|far|min|max|SetProp|GetProp|DrawText|LoadImage|CreateWindow|interface|small)\\b",
+      "message": "Windows.h macros eat ordinary names (near, far, min, max, SetProp, ...): rename the identifier, and build build-mono too (it includes Windows.h in other orders).",
+      "gotcha": "docs/knowledge/gotchas/windows-h-macros.md"
+    },
+    {
+      "id": "ea-launcher",
+      "pattern": "EA app did not launch|Link2EA|TIMEOUT: no gameplay",
+      "message": "The EA app refuses to start the game from inside this shell's job object: launch through Steam (tools/launch-game.ps1 -Steam), or the runners' own launch.",
+      "gotcha": "docs/knowledge/gotchas/ea-launcher-in-a-job-object.md"
+    },
+    {
+      "id": "ghidra-locked",
+      "pattern": "HEADLESS_FAILED|Project is locked|LockException",
+      "message": "Another process holds the Ghidra project (one at a time; an idle MCP server lets go after 10 minutes). Try again in a few minutes; don't start a second Ghidra on it.",
+      "gotcha": "docs/knowledge/gotchas/ghidra-project-held-by-an-idle-session.md"
+    },
+    {
+      "id": "edit-count-assert",
+      "pattern": "AssertionError[\\s\\S]{0,200}count\\(|assert [^\\n]*\\.count\\([^\\n]*\\) == 1",
+      "message": "An edit script's count(old) == 1 failed. Use the Edit tool instead (old_string with enough context; several Edit calls in one message): it keeps CRLF endings and backslashes exactly, and 9% of script edits failed against 1% of Edit calls (research/93)."
+    }
+  ]
+}

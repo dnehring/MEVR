@@ -57,9 +57,10 @@ snapshots/
 recordings/
 perf/
 
-# Claude Code's local settings and worktrees; its project skills are shared
+# Claude Code's local settings and worktrees; its project skills and the agents' hooks (settings.json: research/93) are shared
 .claude/*
 !.claude/skills/
+!.claude/settings.json
 
 # Local-only research tools, never published (they rebuild a decrypted copy of the game exe from a dump)
 local-tools/

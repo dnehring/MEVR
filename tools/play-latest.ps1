@@ -74,17 +74,11 @@ if ($entry -notmatch '(?m)^locked') {
 }
 Step "at $($commit.Substring(0, 10)) ($(& git -C $Worktree log -1 --format=%s))"
 
-# Submodules from the main checkout's (no network).
-foreach ($line in @(& git -C $Worktree config -f .gitmodules --get-regexp 'path$')) {
-    $path = ($line -split ' ', 2)[1]
-    Native { git -C $Worktree -c protocol.file.allow=always submodule update --init --reference (Join-Path $repo $path) -- $path } "submodule $path"
-}
-# The gitignored libraries and models, linked from the main checkout at the top or in external\ (where clean-worktrees.py
-# removes links as links, never following them).
-foreach ($dir in 'external\moonshine-voice', 'external\llama-cpp', 'external\openal-soft', 'models') {
-    $from = Join-Path $repo $dir; $to = Join-Path $Worktree $dir
-    if ((Test-Path $from) -and -not (Test-Path $to)) { cmd /c mklink /J "$to" "$from" | Out-Null; Step "linked $dir" }
-}
+# Submodules from the main checkout's (no network) and the gitignored libraries and models linked: tools/worktree-init.ps1,
+# the one way every worktree is set up (research/93). The main checkout's copy, so an older ref without it still works.
+$init = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'tools\worktree-init.ps1') -Worktree $Worktree | Select-Object -Last 1
+if ($init -notlike 'READY*') { throw "the build worktree isn't ready: $init" }
+Step ($init -replace '^READY worktree-init: ', '')
 
 # ---- Build -------------------------------------------------------------------------------------------------------------
 if (-not (Test-Path (Join-Path $build 'CMakeCache.txt'))) {

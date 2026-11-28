@@ -1,0 +1,200 @@
+# SPDX-License-Identifier: MIT
+"""The agents' Claude Code hooks for this repository (wired in .claude/settings.json; research/93).
+
+  guard.py pre        PreToolUse on Bash/PowerShell: refuses a call that matches a 'deny' row of rules.json, with what to
+                      do instead (a heredoc with doubled backslashes, a poll of a background task's output, a long
+                      foreground sleep, MSBuild's /switches in Git Bash, python waiting on stdin).
+  guard.py fail       PostToolUseFailure on Bash/PowerShell: adds the known fix of every 'hints' row the failure matches.
+  guard.py start      SessionStart: in a worktree whose submodules aren't checked out, runs tools/worktree-init.ps1 (no
+                      network) and says so; in every session, a short note of the workflow tools.
+  guard.py subagent   SubagentStart: the rules a subagent in this repository needs (no update_plan, background waits,
+                      Edit not scripts, plain git in worktrees, the status and build tools).
+
+It reads the hook's JSON on stdin and never blocks anything by accident: any error inside the guard lets the call through
+(exit 0, nothing printed). Tests: tests/HookGuardTests.py (ctest mevr-hook-guard). Rows are data: tools/hooks/rules.json.
+"""
+import json
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+
+
+def load_rules(path=None):
+    with open(path or os.path.join(HERE, 'rules.json'), encoding='utf-8') as f:
+        return json.load(f)
+
+
+def command_of(payload):
+    inp = payload.get('tool_input') or {}
+    return inp.get('command') if isinstance(inp, dict) else None
+
+
+def decide_pre(payload, rules):
+    """The deny row a PreToolUse payload matches, or None."""
+    tool = payload.get('tool_name', '')
+    cmd = command_of(payload)
+    if not isinstance(cmd, str) or not cmd:
+        return None
+    background = bool((payload.get('tool_input') or {}).get('run_in_background'))
+    for row in rules.get('deny', []):
+        if tool not in row.get('tools', ['Bash', 'PowerShell']):
+            continue
+        if row.get('foreground') and background:
+            continue
+        if not re.search(row['pattern'], cmd, re.I | re.M):
+            continue
+        if row.get('unless') and re.search(row['unless'], cmd, re.I | re.M):
+            continue
+        return row
+    return None
+
+
+def strings_in(value, out):
+    if isinstance(value, str):
+        out.append(value)
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            if k != 'tool_input':
+                strings_in(v, out)
+    elif isinstance(value, list):
+        for v in value:
+            strings_in(v, out)
+    return out
+
+
+def decide_fail(payload, rules):
+    """Every hints row a failed call's result matches (in rules order, at most 3)."""
+    text = '\n'.join(strings_in(payload, []))
+    hits = []
+    for row in rules.get('hints', []):
+        if re.search(row['pattern'], text, re.I | re.M):
+            hits.append(row)
+        if len(hits) == 3:
+            break
+    return hits
+
+
+def with_gotcha(row):
+    g = row.get('gotcha')
+    return row['message'] + (f' (more: {g})' if g else '')
+
+
+def main_checkout(cwd):
+    """(this checkout's top, the main checkout's top), or (None, None)."""
+    import subprocess  # only the session start needs it (every shell call runs the guard: it starts lean)
+    try:
+        top = subprocess.run(['git', '-C', cwd, 'rev-parse', '--show-toplevel'], capture_output=True, text=True,
+                             timeout=10).stdout.strip()
+        common = subprocess.run(['git', '-C', cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'],
+                                capture_output=True, text=True, timeout=10).stdout.strip()
+        if not top or not common:
+            return None, None
+        return os.path.normcase(os.path.abspath(top)), os.path.normcase(os.path.dirname(os.path.abspath(common)))
+    except Exception:
+        return None, None
+
+
+def submodules_missing(top):
+    for path in ('external/LExSDKv2', 'external/OpenXR-SDK', 'external/RmlUi', 'external/freetype'):
+        full = os.path.join(top, path)
+        if not os.path.isdir(full) or not os.listdir(full):
+            return True
+    return False
+
+
+WORKFLOW_NOTE = (
+    'MEVR workflow tools (research/93; the skill agent-workflow has the rest): tools/mevr-status.ps1 (game, build '
+    'installed and whether a commit is in it, locks, world drawn, crash files: one call, always exit 0); '
+    'tools/mevr-log.ps1 -Game LEn [-Tag x] (what the logs said since your last call); tools/build.ps1 -Tree <tree> '
+    '[-Target ...] [-Test] (one build per tree at a time, errors-only summary, a RESULT line, the real exit code); '
+    'tools/worktree-init.ps1 (a fresh worktree\'s submodules and libraries); run-lock.ps1 -Take -Wait in the background '
+    'instead of polling a held lock. Wait for background work by its notification, never by sleep-and-read.')
+
+SUBAGENT_NOTE = (
+    'Rules for subagents in this repository (research/93): never call mcp__ccd_turn__update_plan (subagents cannot); '
+    'start builds, tests and game runs with run_in_background and wait for the notification, never sleep-and-poll (you '
+    'are cut at 3 minutes in the foreground); change source files with the Edit tool, not python or sed scripts (it keeps '
+    'CRLF and backslashes); in a worktree use relative paths and one plain git command per call (no -C, -c, $(...), loops '
+    'or chains of git), and commit with git commit -F <a file written with Write>; a fresh worktree is set up with '
+    'powershell -NoProfile -File tools/worktree-init.ps1, never by copying submodules; tools/mevr-status.ps1 answers '
+    'whether a game runs, what is installed and who holds the game; tools/build.ps1 builds a tree with a one-line verdict. '
+    'You may not be able to write report files: return findings as your final message.')
+
+
+def run_start(payload):
+    cwd = payload.get('cwd') or os.getcwd()
+    top, main = main_checkout(cwd)
+    notes = [WORKFLOW_NOTE]
+    if top and main and top != main and submodules_missing(top):
+        script = os.path.join(top, 'tools', 'worktree-init.ps1')
+        if os.path.isfile(script):
+            import subprocess
+            try:
+                r = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script],
+                                   cwd=top, capture_output=True, text=True, timeout=110)
+                last = (r.stdout.strip().splitlines() or ['(no output)'])[-1]
+                notes.insert(0, f'This worktree had no submodules; tools/worktree-init.ps1 ran at session start: {last}')
+            except Exception as e:
+                notes.insert(0, f'This worktree has no submodules and tools/worktree-init.ps1 could not run at session '
+                                f'start ({e}): run it yourself before building.')
+    return {'hookSpecificOutput': {'hookEventName': 'SessionStart', 'additionalContext': '\n'.join(notes)}}
+
+
+def remember_interpreter():
+    """The hook command in .claude/settings.json runs the interpreter named in %LOCALAPPDATA%\\MEVR\\hook-python.txt: a
+    plain `python` on this machine is the Python install manager's shim, which adds about 300 ms to every shell call. The
+    first run (through the shim) writes the real one there; later runs start in about 40 ms."""
+    try:
+        base = os.environ.get('LOCALAPPDATA')
+        if not base:
+            return
+        path = os.path.join(base, 'MEVR', 'hook-python.txt')
+        exe = sys.executable.replace('\\', '/')
+        try:
+            with open(path, encoding='utf-8') as f:
+                if f.read().strip() == exe:
+                    return
+        except OSError:
+            pass
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + '.tmp', 'w', encoding='utf-8') as f:
+            f.write(exe)
+        os.replace(path + '.tmp', path)
+    except Exception:
+        pass
+
+
+def main(argv):
+    mode = argv[1] if len(argv) > 1 else ''
+    remember_interpreter()
+    try:
+        raw = sys.stdin.read()
+        payload = json.loads(raw) if raw.strip() else {}
+    except Exception:
+        return 0
+    try:
+        if mode == 'pre':
+            row = decide_pre(payload, load_rules())
+            if row:
+                out = {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
+                                              'permissionDecisionReason': f"[mevr guard: {row['id']}] {with_gotcha(row)}"}}
+                print(json.dumps(out))
+        elif mode == 'fail':
+            hits = decide_fail(payload, load_rules())
+            if hits:
+                text = '\n'.join(f"[mevr hint: {r['id']}] {with_gotcha(r)}" for r in hits)
+                print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUseFailure', 'additionalContext': text}}))
+        elif mode == 'start':
+            print(json.dumps(run_start(payload)))
+        elif mode == 'subagent':
+            print(json.dumps({'hookSpecificOutput': {'hookEventName': 'SubagentStart', 'additionalContext': SUBAGENT_NOTE}}))
+    except Exception:
+        return 0
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))
