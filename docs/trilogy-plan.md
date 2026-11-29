@@ -1579,7 +1579,8 @@ These unblock the most: almost every other entry gets smaller once they land.
   place, else to the nearest place out of the way (`cw::AsideCandidates`); `[Cinematics] worldCircleClear` (1), `mevr convo circle
   clear on|off|auto`, the broken run `mevr convo circle inway on` and ME2's canary `walker-in-the-way`. ME1 unchanged by its
   compiled code (the rule is shared; ME1's stalled walker is the same gap there, an ME1 batch). ME3's Avina set entry starts where
-  its baseline's play did (the ride had left the player 25 m off, a Cut).
+  its baseline's play did, place and facing (the ride had left the player 25 m off, a Cut), and its baseline was re-recorded from
+  that route (played fresh, her first line comes before the wheel and the walk check's first push walks; research/97 section 9).
 - **Done since (lane SCN1, 2026-11-28, [research/98](../research/98-scene-ledger.md)):** the scene ledger, all three games:
   `tools/scene-ledger.py run --game LE1|LE2|LE3` predicts every scene's audit findings offline by the core's own rules
   (`tools/scene-predict`, `mevr-scene-predict`; the scanner's `pawn` records and stage nodes), prints the predicted error rate per

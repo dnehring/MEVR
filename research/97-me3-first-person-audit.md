@@ -433,3 +433,31 @@ the default (`the scene's place (worldStartPlace = scene): a walk-in to Shepard'
 it in 4 s, 0.00 m with the wheel up (5.0 s of 59.6 s held); findings the baseline's union (the circle's doorway finding of research/96
 2.2); Samara's starter clean. 0 regressions; the baseline's Miranda entry now names its opening `walk in` (the 3 m start), nothing
 else changed.
+
+**Avina's entry and its baseline made to agree (lane CIRC1, 2026-11-28).** The set's route for `cithub_avina_camps_d` (`mevr convo
+pick 1`, the ride from the docking officer's wheel) leaves Shepard about 25 m from Avina, so the scene opened as a Cut, while the
+baseline's play (`avina-final2-181712`, section 3.1) was made in place after the earlier plays of that stretch: a stay, Shepard's
+pawn at (-13889, 7609, -171510) facing -90, the stage's mark 0.80 m away. The table's `face-off-you` against a clean baseline and the faces'
+median 25 -> 33 deg were that mismatch, not a regression. **Both were done, in this order.** First the route: the entry is the
+set's plain wheel conversation (the kind no other entry covers), and a Cut from 25 m tests the Cut's placement, which Sommers' and
+the refugee leader's entries already do. The route now ends `mevr instances SFXGame.SFXPawn_Player TheWorld`, `mevr setloc 0 -13889
+7609 -171510` (the drink entry's idiom: Shepard's pawn where AUD3's play began), and the entry's `faceYaw -90` faces him as it did
+(`conversation-walk.ps1 -FaceYaw`, new: `Steer-Face`, the console's `set <controller> Rotation`, as `conversation-world.ps1`'s;
+`tools/sequel-conversation-audit.ps1` passes an entry's `faceYaw` to it now). Three plays (stretches `20261128-221052-659`,
+`-222200-358`, `-222742-840`, each `-LE3-sequel-audit`, restored with 0 differences): every one opened as the baseline's did, **a stay,
+the stage's mark 80 units away (-99 up)**; facing as the ride left him (169 deg) the walk check's first push walked him 6.64 m past
+her (`speaker-behind`); facing her (-143 deg) his eyes stood 0.36 m from her at once (`too-close`, `look-at-body`); facing -90 as
+AUD3's play, the eyes at (0, -35, 87) from his pawn exactly as then, the first push still walked him 4.47 m away from her
+(`speaker-behind` 147 deg, `face-off-you` 43 deg, median 42). That push is the difference left: AUD3's play was a second firing in an
+open session, where her wheel came up at once and every push was held (`the stick is pushed and doesn't walk: the wheel is up`);
+played fresh from the save her first line comes before the wheel, so the first push walks. The set always plays it fresh, so
+**the baseline's Avina entry was then re-recorded from the route's play** (`face-off-you`, `speaker-behind`, median 42 deg, 15
+records; one play): the entry and its baseline now agree (0 regressions judged again against it). Not a circle matter: Avina is a
+stunt actor and nobody walks (`1 joined, 0 walked`). Sommers in the first stretch: clean, 35 records, a Cut 95.85 m off as before; the
+compare's "no look meant for the player any more" is research/97 section 9's (the lines played), not this lane's.
+
+**The sequels' live audit seen in a run** (lane SCN1's `AuditStep`, merged from main before these plays): every held conversation
+ended with its `conversation world: summary {...}` line (Sommers, Avina, each play), the audit lines named what the records found
+(`audit: speaker-behind ... 161 deg`, `audit: too-close ... 0.37 m`), no fault or stand-down of the audit in the logs, and `python -I
+tools/conversation-session.py --game LE3 --log <the stretch's logs\LE3MEVR.log>` read the run (both conversations, their openings,
+`audit:speaker-behind ... 14.4 s`; exit 0).

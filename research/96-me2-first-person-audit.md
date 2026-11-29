@@ -380,6 +380,13 @@ from Jacob). The entry now pushes 0.8 s (about the metre the walk-in's first run
 at the walk's clearance (`cw::KeepClear`, 0.7 m) anywhere inside the 4 m boundary: a player who walks past whom he talks to makes
 those findings himself, which the audit does not tell apart from a placed person (`turnedDeg` excuses only the right stick's turns).
 
+**The scene ledger** (research/98, merged from main the same evening): `tools/scene-ledger.py run --game LE2` over lane SCN1's ME2
+scans with main's `mevr-scene-predict` and with this branch's, then `diff`: **581 scenes before, 581 after, 0 rose, 0 fell**. As it
+must be: the predictor plans the places (`cw::PlanFormation`, `cw::JoinCircle`), which this lane did not change, and does not model
+where the game's AI ends a walk, which is where the fault was. For Miranda's scene it predicts no finding (a square, a walk-in 2.5
+m), while its observed findings (19 judged plays, the broken runs included) hold `too-close` in 8% and `speaker-hidden` in 16% of
+them: the plan was right and the arrivals were not, the same reading as 6.1.
+
 ### 6.4 To check a change near the circle (steps)
 
 1. Build `MEVR-LE2-mod` in `build-trilogy` (`tools\build.ps1 -Tree build-trilogy -Target MEVR-LE2-mod`); the unit rule is

@@ -361,7 +361,7 @@ First-person conversations and moments (ME1's, the rules the sequels' `game/Sequ
   that reads 0 under the rule, the held reasons, the circle's centre, `followedM`); `mevr convo walking`. ME1's test stick on the sequels:
   `mevr convo walk <x> <y> [seconds] | off` (no game pad: the game's wheel is not steered).
 - **The walk's runner:** `tools/le2-halcyon-run/conversation-walk.ps1 -Holder <you> -Game LE2|LE3 -Start fire:<Class>:<text>|wait
-  [-StartInput n] [-Guard on|off] [-Triggers ...] [-Wheels 2] [-PushS 3] [-Moment] -Stances` pushes the test stick at each
+  [-StartInput n] [-Guard on|off] [-Triggers ...] [-Wheels 2] [-PushS 3] [-Moment] [-FaceYaw <deg>] -Stances` pushes the test stick at each
   wheel while it is up (held: 0 m with the wheel up) and during the line after the pick (`-Moment`: every few seconds), then writes
   `walk.txt` and `findings.txt` in the stretch's session folder; a set entry with `walkCheck` plays through it.
 - **The census of the sequels' scenes:** `tools/sequel-scene-census.py --game LE2|LE3 <plain scans>` (ME1's kinds and verdicts,

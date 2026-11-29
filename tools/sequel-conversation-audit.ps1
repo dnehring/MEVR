@@ -113,6 +113,7 @@ function Play-Scene($s, [string[]]$extraBefore, [string[]]$finally) {
         $cw = @{ Holder = $Holder; Game = $game; Start = $start; Stances = $true; Tag = $tag }
         if ($null -ne $s.startInput) { $cw.StartInput = [int]$s.startInput }
         if ($s.moment) { $cw.Moment = $true }
+        if ($null -ne $s.faceYaw) { $cw.FaceYaw = [double]$s.faceYaw }
     } else {
         $cw = @{ Holder = $Holder; Game = $game; Start = $start; Stances = $true; Hands = $hands; Tag = $tag }
         if ($null -ne $s.startInput) { $cw.StartInput = [int]$s.startInput }

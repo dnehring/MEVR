@@ -8,8 +8,10 @@
 #
 #   tools\le2-halcyon-run\conversation-walk.ps1 -Holder <you> [-Game LE2|LE3] -Start fire:<Class>:<text>|wait [-StartInput 0]
 #       [-Guard on|off] [-Triggers auto|all|script|off] [-Wheels 2] [-PushS 3] [-Seconds 60] [-Tag walk] [-Stances] [-Before 'line', ...]
-#       [-Moment] [-Pitch <deg>]   (through powershell -File: -Before 'line one | line two | sleep:3')
+#       [-Moment] [-Pitch <deg>] [-FaceYaw <deg>]   (through powershell -File: -Before 'line one | line two | sleep:3')
 #
+# -FaceYaw <deg> the view turned to that world yaw before the start (Steer-Face, as conversation-world.ps1's): a set entry's facing
+#               where the route leaves another (ME3's Avina after the ride, lane CIRC1).
 # -Wheels <n>   the wheels walked at (each: forward while it is up, then the reply at its first card, then back during the line
 #               that follows); later wheels are answered at once. -Moment: no wheel is waited for (a level cutscene): forward, then
 #               sideways, every -PushS seconds.
@@ -29,7 +31,8 @@ param(
     [switch]$Stances,
     [switch]$Moment,
     [string[]]$Before = @(),
-    [double]$Pitch = 0.0
+    [double]$Pitch = 0.0,
+    [double]$FaceYaw = [double]::NaN
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\common.ps1"
@@ -71,6 +74,7 @@ try {
         Steer-Note ("before: {0}: {1}" -f $line, (Steer-Ask $line).Trim())
         Start-Sleep -Milliseconds 1500
     }
+    if (-not [double]::IsNaN($FaceYaw)) { Steer-Face -Yaw $FaceYaw -NoCheck; Start-Sleep -Milliseconds 800 }
     if ($Start -eq 'wait') {
         Steer-Note 'start: none fired (the level plays its own scene: the prologue)'
     } elseif ($Start -match '^fire:([A-Za-z0-9_.]+):(.*)$') {

@@ -30,15 +30,18 @@
   },
   "LE3:cithub_avina_camps_d_dlg": {
    "atBody": 0,
-   "atYou": 6,
-   "faceOffMedianDeg": 25,
-   "findings": [],
-   "gapP90M": 0.09,
-   "handsOffMaxM": 0.1,
-   "looksMeant": 11,
+   "atYou": 5,
+   "faceOffMedianDeg": 42,
+   "findings": [
+    "face-off-you",
+    "speaker-behind"
+   ],
+   "gapP90M": 0.1,
+   "handsOffMaxM": 0.12,
+   "looksMeant": 14,
    "moment": false,
    "opening": "stay",
-   "records": 12,
+   "records": 15,
    "staged": false
   }
  },
