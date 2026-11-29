@@ -71,3 +71,6 @@
 
 ## 2026-11-27
 * **Create**: [ME2 and ME3 to a beta](workstreams/sequels-beta.md), lane BETA1's audit of T01-T61 (the blockers, gaps, verification debt, owner decisions, headset checks, post-beta list and lane order) with what lane BETA2 closed of it.
+
+## 2026-11-28
+* **Create**: [The game's AI ends a circle walk short of its place](gotchas/ai-walk-short-stop-taken-for-arrival.md), after lane AUD2 read Miranda's doorway finding as run-to-run variance: the third time a short AI stop was taken for an arrival (lanes FPC6, FPC9, AUD2); lane CIRC1 judges where a walk ends.

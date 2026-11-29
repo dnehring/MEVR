@@ -18,7 +18,7 @@
 //     FMemberData has no eFormation, its hold is an AI order the henchman answers aloud): after its walk a squadmate's AI is the
 //     conversation's again (its enable counters back as they were), so it stands where it arrived [verify per scene].
 //   - Out of the way where a walk ends (lane CIRC1, 2026-11-28, research/96 section 6): the game's AI ends some walks short of
-//     their places (ME2's MoveToGoal 0.9-1.1 m short after bumping round Shepard's pawn), and the walker stood wherever it stopped:
+//     their places (ME2's MoveToGoal 0.8-1.1 m short after bumping round Shepard's pawn), and the walker stood wherever it stopped:
 //     in Miranda's first meeting Jacob 0.38 m from the eyes between the player and her, Wilson on the line to her in the doorway.
 //     Where each walk ends is judged by the core's cw::InTheWay (in the player's face, or between his drawn eyes and a speaker);
 //     in the way, it walks on with the AI: to its place again (once, when a line to it is clear), else to the nearest place out of

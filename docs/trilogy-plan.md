@@ -1571,6 +1571,15 @@ These unblock the most: almost every other entry gets smaller once they land.
   the floor at Shepard's mark, he walks in himself; the stage's later places for him judged by `cw::DecideOpening` (a walk-in
   within one space, a move under a dip into another). `player` stays the setting's other value, `mevr convo startplace` stays.
   ME1 keeps its own walk-in (no ring at a walk-in's mark there: an ME1 batch).
+- **Done since (lane CIRC1, 2026-11-28, [research/96](../research/96-me2-first-person-audit.md) section 6; the owner's "Run the
+  fix"):** the circle's walkers out of the way on both sequels. The cause of research/96's doorway finding: ME2's `MoveToGoal` ends
+  a walk 0.8-1.1 m short when it bumps round Shepard's pawn, and `game/SequelCircle.inc` took that stop for an arrival wherever it
+  was (Jacob 0.38 m from the eyes, Wilson on the line to Miranda). Now where each circle or squad walk ends is judged (core
+  `cw::InTheWay`: in the player's face, or between his drawn eyes and a speaker) and a walker in the way walks on with the AI to its
+  place, else to the nearest place out of the way (`cw::AsideCandidates`); `[Cinematics] worldCircleClear` (1), `mevr convo circle
+  clear on|off|auto`, the broken run `mevr convo circle inway on` and ME2's canary `walker-in-the-way`. ME1 unchanged by its
+  compiled code (the rule is shared; ME1's stalled walker is the same gap there, an ME1 batch). ME3's Avina set entry starts where
+  its baseline's play did (the ride had left the player 25 m off, a Cut).
 - **Left:** the presence table seen on ME2 (no reachable fixture in the two saves), the script's GUI black screen,
   a scene that waits for the player (no fixture), seats and walk-along seen, Miranda's and Joker's ME3 scenes (not in Save_0090's
   plot), rides, the black move and the handover seen on ME3, a conversation begun on foot that ends into a cab ride. Each item on

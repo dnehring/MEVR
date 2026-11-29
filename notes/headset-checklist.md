@@ -1310,6 +1310,10 @@ Claude checks the rest on the fake headset (`tools/sequel-conversation-audit.ps1
 - [ ] ME2, any first-person conversation: push the stick into a wall or a closed door (the wheel down): you stop at it and never
       see through it (ME1's walk guard on the sequels, research/97, with closed doors since research/96; `mevr convo walkguard
       doors off` is the line that missed doors).
+- [ ] ME2, Miranda's first meeting from a few steps back (lane CIRC1, research/96 section 6): Jacob and Wilson walk round you into
+      the circle and never stop in your face or between you and Miranda; when one stops short and walks on to its place or steps
+      aside, does the second little walk look natural (it sets off after a beat), or like a fidget? (`mevr convo circle clear off`
+      is the old way, for an A/B.)
 
 ### One settings file for the three games (lane SET, 2026-11-18; research/25 section 20)
 

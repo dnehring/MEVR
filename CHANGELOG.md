@@ -18,6 +18,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   When a conversation places Shepard a few steps from where you pressed the button, a pale ring on the floor shows his place and
   the area you can walk in is around it, so you walk in yourself; scenes that begin past a doorway (meeting Miranda on Lazarus) are
   now reachable. A place in another room still takes you there under a short fade.
+- **Mass Effect 2 and 3, first-person conversations (experimental): people walking up to talk no longer stop in your face.**
+  Someone of the conversation or your squad who stopped short on the way to their place in the circle could end up right in
+  front of you or between you and the one speaking (Jacob and Wilson at Miranda's door on Lazarus); now they carry on to their
+  place, or step aside where they can't get there. Checked by script on Mass Effect 2, not yet in a headset.
 
 ## 0.5.0 (2026-11-28)
 

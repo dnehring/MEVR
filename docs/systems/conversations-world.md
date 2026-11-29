@@ -462,3 +462,29 @@ opening puts the walk's boundary around Shepard's mark and the floor marker (a p
 of Shepard (withheld at the source) or a walk the pin undid are judged where they rest by `cw::DecideOpening` (in the same space a
 walk-in there, in another the player goes there under a dip, facing the owner); logs `the scene's place for Shepard rests ...`,
 the end line's `the scene's place: N walk-ins, N moves under a dip`.
+
+## The circle's walkers out of the way (the sequels; lane CIRC1, 2026-11-28)
+
+[research/96 section 6](../../research/96-me2-first-person-audit.md) is the record. **The fault:** the game's AI ends some of the
+circle's and the squad's walks short of their places (ME2's `MoveToGoal` 0.8-1.1 m short when the walk bumps round Shepard's pawn,
+which stands 0.35 m behind the drawn eyes), and `game/SequelCircle.inc` took the stop for an arrival (within 90 units once the AI
+cleared its goal, or "near enough" within 160) wherever it was: in Miranda's first meeting Jacob stood 0.38 m from the eyes between
+the player and her, Wilson on the line to her in the doorway (`too-close`, `speaker-hidden`, `in-a-line`). **The rule** (the
+owner's: nobody stands between the player and the one speaking, nor in his face): where each walk ends is judged by the core's
+`cw::InTheWay` (nearer the drawn eyes than `worldMoveClearM`, 0.7 m; or within 0.7 m of the line of sight from the eyes to a
+speaker, between them: the owner, who speaks and is spoken to now, the plan's speakers; at its own place within 0.5 m only the face
+counts, the plan's lines of sight being `cw::FormationScore`'s). In the way, the walker walks on with the game's AI after a beat
+(0.4 s): to its place again (once, when that is not in the player's face and the walls' line to it, `BlockerBetween` with actors,
+is clear), else to the first of `cw::AsideCandidates` (its place, then points round where it stopped, 0.4-2.2 m, out of the way by
+0.25 m more and 0.75 m from everyone, nearest its place with a short walk) that has a floor and a clear line; at most three times,
+then it stays. The owner never walks (unchanged), seated people never walk, nobody is teleported. **Switches:** `[Cinematics]
+worldCircleClear` (1), `mevr convo circle clear on|off|auto` (off: the walk ends where the AI stopped, as before, still judged and
+logged: the A/B); the broken run `mevr convo circle inway on` aims each walk's first leg 45% of the way from the eyes to the owner
+(the guard must walk it on; with `clear off` the set's canary `walker-in-the-way` must find `speaker-hidden`, `in-a-line` or
+`too-close`). **Logs** `conversation world: circle|squad: <who> came to rest N m from its place, N m from your eyes | between you and
+<speaker> (N m from the line to it): it walks on to its place | steps out of the way (N m)`, `... is out of the way now`, `...: it
+stays there (worldCircleClear off)`; the circle's end line counts them (`came to rest in the way N (walked on to the place N,
+stepped aside N, left there N)`); the records' `walk` carries `place`, `onward` and `inWay`, and the records' opening waits for a
+walk on as it waits for the squad's (`CircleComposing`, at most 6 s after the placement). ME1 does not call the rule (its walk
+counts only 25 units as an arrival; a stalled ME1 walker staying where it got to is the same gap there, never seen in its set: an
+ME1 batch with its regression set).

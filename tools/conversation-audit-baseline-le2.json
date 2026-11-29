@@ -31,18 +31,15 @@
   },
   "LE2:procer_vixen_intro_d_dlg": {
    "atBody": 0,
-   "atYou": 11,
-   "faceOffMedianDeg": 55,
+   "atYou": 9,
+   "faceOffMedianDeg": 38,
    "findings": [
     "authored-motion",
-    "face-off-you",
-    "in-a-line",
-    "speaker-hidden",
-    "too-close"
+    "face-off-you"
    ],
-   "gapP90M": 0.14,
+   "gapP90M": 0.13,
    "handsOffMaxM": 0.09,
-   "looksMeant": 22,
+   "looksMeant": 20,
    "moment": false,
    "opening": "walk in",
    "records": 32,

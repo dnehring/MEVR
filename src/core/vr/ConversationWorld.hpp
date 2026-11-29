@@ -531,7 +531,7 @@ double FormationScore(std::vector<Vec3> const& at, std::vector<bool> const& spea
 // ---- Out of the way where a walk ends (lane CIRC1, 2026-11-28; research/96 section 6) ---------------------------------------------
 // The owner's rule for the circle: nobody who walks into it stands between the player and the one speaking, nor in the player's face.
 // The plan's places keep it (FormationScore); the game's AI does not always reach them: on ME2 a walk that bumps round Shepard's
-// pawn ends 0.9-1.1 m short (MoveToGoal's own stop), and wherever it ended the walker stood (Jacob 0.38 m from the eyes between the
+// pawn ends 0.8-1.1 m short (MoveToGoal's own stop), and wherever it ended the walker stood (Jacob 0.38 m from the eyes between the
 // player and Miranda; Wilson on the line to her in the doorway). So where a walker comes to rest is judged: in the player's face
 // (nearer the drawn eyes than `eyesClearUnits`, the player's own walk's clearance), or between the eyes and a speaker (within
 // `lineClearUnits` of the line of sight to one, between them and more than `endUnits` from either end: the room the player's walk

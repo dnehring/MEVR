@@ -22,6 +22,7 @@ The scans and dumps are the player's game data and stay in `scratch/aud2/` (giti
 | 3. The Miranda scene: which it is, measured; the shape counted; the rule's options | done: `procer_vixen_intro_d`, measured from 1.6 m and 3 m, 55 scenes of its shape, options and a recommendation, `worldStartPlace = scene` built and A/B'd (section 3); the owner chose (b) on 2026-11-28: `scene` is the sequels' default (3.5) |
 | 4. Bugs fixed under existing rules, each with an A/B | the walls' line counts actors (a door, a frame), merged into lane AUD3's walk guard (section 4) |
 | 5. Docs | this note, T49, G36, docs/systems/conversations-world.md, the beta page, the headset checklist, CHANGELOG |
+| 6. The circle's walkers in the way (lane CIRC1, the owner's "Run the fix") | fixed: the cause (the AI's short stop taken for an arrival), `cw::InTheWay` and the walk on, `worldCircleClear`, the A/B and the canary, the runs (section 6) |
 
 ## 1. The census (offline)
 
@@ -145,6 +146,9 @@ for the player 7-15 degrees off the eyes (Miranda, Tali); the squad's bodies 42-
    (`too-close`). Why Wilson's place differed between the two runs is [verify] (the formation's plan is logged as `circle: the
    clusters`; the AI's arrival point is the walk's). A finding for the circle, not the start-position rule: `cw::PlanFormation` scores
    lines of sight between the player and the people, not the way between the player and a scene beyond a doorway. Not fixed here.
+   **Found and fixed by lane CIRC1 (section 6):** not the plan's places nor variance in where they lie, but where the AI's walk
+   stops: ME2's `MoveToGoal` gave each of these walks up 0.8-1.1 m short after it bumped round Shepard's pawn, and the module took
+   the stop for an arrival; a walk that ends in the way now walks on.
 2. ME2's walking gestures never move Shepard's pawn (1.5).
 
 ## 3. The Miranda scene: start positions against the drawn scene
@@ -278,6 +282,123 @@ be new on ME1 (an ME1 batch with its regression set; not built there).
 - Everything in notes/headset-checklist.md's "ME2's first-person audit and start positions" lines: the ring and the walk-in by feel,
   the stop at a wall or door.
 
+## 6. The circle's walkers in the way (lane CIRC1, 2026-11-28; the owner: "Run the fix")
+
+### 6.1 The cause (read from the three Miranda runs' logs and records)
+
+Section 2.2 item 1 read the doorway finding as run-to-run variance in where the game's AI walkers arrive. The records say which
+variance and why it ends in the way. In every Miranda run the squad stood behind the player in the corridor (east of him, x > the
+eyes), the circle's two side places a metre either side of the line from the eyes to Miranda, so every walk passed Shepard's pawn
+(0.35 m behind the drawn eyes, its collision cylinder there):
+
+| Run (stretch, folder) | Walker (kind) | From -> its place | Closest pass to Shepard's pawn | Where the walk ended | What the module made of it |
+|---|---|---|---|---|---|
+| `aud2-doors`, `convo-procer_vixen_intro_d-192134` (from 1.6 m, a stay) | Jacob (squad) | (5210, -16878) -> (5007, -16799) | 0.39 m | (5087, -16871): 1.08 m short after 1.23 m, **0.38 m from the eyes**, 0.28 m from the line to Miranda | `walk ended 1.08 m from its place ... (the AI's own stop): near enough` (`kNearUnits` 160) |
+| `aud2-ab`, `convo-mir3m-B-183139` (from 3 m, a walk-in) | Wilson (circle) | (5424, -16846) -> (5082, -16806) | 0.65 m | (5113, -16888): 0.88 m short, **0.16 m from the line** to Miranda, 1.42 m from the eyes | `arrived 0.88 m from its place` (ME2's goal walk: the AI cleared its goal within `kGoalArriveUnits` 90) |
+| `sequel-audit` (lane WALK1), `convo-procer_vixen_intro_d-202555` (from 3 m) | Wilson (circle) | (5338, -16933) -> (5094, -17006) | 0.49 m | (5118, -16915): 0.94 m short after 2.21 m (a 1.6 m straight line), **0.11 m from the line**, 1.38 m from the eyes | `near enough` |
+
+The walks that passed nobody arrived 0.28-0.30 m from their places in the same runs (Jacob to either side place, Wilson from 5.8 m
+when he passed 0.68 m off). So: **ME2's `MoveToGoal` gives a walk up 0.8-1.1 m short when it bumps round Shepard's pawn, and
+`game/SequelCircle.inc` `StepWalkers` took any stop within 0.9 m (the AI's own arrival) or 1.6 m (its "near enough", lane FPC6) for an
+arrival, wherever it was.** The squad comes from behind the player, the corridor puts the line to Miranda through its middle, so
+the stop lands in his face or on that line; in variant B Wilson on the line and Jacob at his place stood 0.97 m apart across the
+corridor, closer than two of the walk's clearances (0.7 m each), so `cw::KeepClear` held the stick after 1.61 m. Which walker comes
+from where (the conversation's start moved Wilson 3.0-5.6 m and the put-back returned him where he stood) and which place the plan
+gives him is the run-to-run variance. The plan's places were good: each was reached by the other walker in another run.
+
+**ME1** counts only 25 units as an AI walk's arrival (`game/ConversationWorld.cpp`, `kAiArriveUnits`); a walker the AI stalls (no 8
+units in 2 s) or that runs out of time stays where it got to, which could be in the way the same way, but ME1's regression set has
+never shown `too-close` or `speaker-hidden` (its baseline, 2026-11-13). The fault found is the sequels' acceptance; the rule is in
+the shared core so ME1 can take it in an ME1 batch with its regression set.
+
+### 6.2 The fix
+
+ME1's rule kept (nobody stands between the player and the one speaking, nor in his face), applied where a walk ends (docs/systems/
+conversations-world.md "The circle's walkers out of the way"):
+1. The core, `core/vr/ConversationWorld`: `cw::InTheWay(eyes, at, speakers, WaySettings)` names a resting place in the player's face
+   (nearer the drawn eyes than `worldMoveClearM`, 0.7 m) or between the eyes and a speaker (within 0.7 m of the line of sight,
+   between them, more than 0.3 m from either end); `cw::AsideCandidates(...)` lists where such a walker can step to (its place, then
+   points 0.4-2.2 m round where it stopped, out of the way by 0.25 m more and 0.75 m from everyone, nearest its place with a short
+   walk). Unit-tested on the runs' recorded places (`tests/ConversationWorldTests.cpp` `TestClearOfWay`).
+2. `game/SequelCircle.inc` `WalkOnOutOfTheWay`, called where `StepWalkers` ends a walk: the speakers are the owner, who speaks and is
+   spoken to now and the plan's speakers; at its own place (within 0.5 m) only the face counts. In the way, the same walker entry is
+   queued again 0.4 s later: to its place once (not in the player's face, a floor there, `BlockerBetween`'s line to it clear of
+   walls and doors), else to the first aside candidate with a floor and a clear line (at most 16 tried); at most three walks on,
+   then it stays and the log says so. ME2 walks each leg with the same goal actor (`StartToGoal`), ME3 with `MoveToSlot`.
+3. Switches: `[Cinematics] worldCircleClear` (1), `mevr convo circle clear on|off|auto` (off judges and logs only: the A/B); the broken
+   run `mevr convo circle inway on` (each walk's first leg aimed 45% of the way from the eyes to the owner) and ME2's set's canary
+   `walker-in-the-way` (the guard off and that switch: `speaker-hidden`, `in-a-line` or `too-close` must be found).
+4. Records: each person's `walk` has `place`, `onward` (walks on) and `inWay` (why the last); the circle's end line `came to rest in
+   the way N (walked on to the place N, stepped aside N, left there N; worldCircleClear on|off)`.
+
+ME1 unchanged by its compiled code: the LE1 mod's 252 objects built in `build` with main's `core/vr/ConversationWorld.hpp/.cpp`
+and with this branch's, compared by their non-debug sections (COMDAT-keyed, associative unwind data by the function, relocations by
+symbol): 250 identical, `Mod.obj` by its `__DATE__`/`__TIME__` strings only, `core/vr/ConversationWorld.cpp.obj` by 180 sections only
+on the branch's side (`InTheWay`, `AsideCandidates`, `Name(InWay)`, their `std::stable_sort` and `vector` instantiations, unwind data
+and strings), none changed or removed; `game/ConversationWorld.cpp.obj` (ME1's module) identical. So ME1's regression set was not run.
+
+### 6.3 The runs (fake headset, stretch `20261128-212014-414-LE2-circ1`)
+
+`prep.ps1 -Holder CIRC1 -Tag circ1` (build-trilogy at this lane's commit, the mod hot-reloadable), `launch.ps1`, then each run
+`tools\sequel-conversation-audit.ps1 -Holder CIRC1 -Game LE2 -NoPrep -Only LE2:procer_vixen_intro_d` (the set's Miranda entry: the
+state-100 fixture in slot 991, Shepard put 3 m back at (5290, -16896), A at the panel, 60 s, the wheel's first reply) and its
+`walker-in-the-way` canary with `-Canaries -Canary walker-in-the-way`; the circle's lines read with `tools\mevr-log.ps1 -Game LE2 -Tag
+'conversation world'`, each record's places with a private reader of `%LOCALAPPDATA%\MEVR\stances`.
+
+| Run (folder `convo-procer_vixen_intro_d-<time>`) | Guard | Push | Where the walks ended, and what came of it | The player walked | Findings (`scene_audit`) |
+|---|---|---|---|---|---|
+| 1 (`212338`) | on | 4 s | Wilson (circle, 3.4 m from behind) `arrived 0.88 m from its place, between you and Miranda (0.15 m from the line)`: walked on 0.88 m, `out of the way now` 0.28 m from its place 1.4 s later; Jacob (squad) at its place 0.29 m | 4.26 m, past Miranda (below) | `in-a-line`, `speaker-behind`, `speaker-hidden` (Miranda between Jacob and the player): the player's walk past her; `face-off-you`, `authored-motion` |
+| 2 (`212601`) | on | 1.5 s | Wilson 0.79 m short, 0.23 m from the line: walked on, 0.29 m from its place; Jacob 0.29 m | 1.82 m, between Wilson and Jacob | `in-a-line` (seen from Jacob, the player and Wilson: the player in the group's middle), `face-off-you` (Wilson, the authored gun pose), `authored-motion`; 0 regressions |
+| 3 (`213030`) | on | 0.8 s | Wilson 0.79 m short, 0.23 m from the line: walked on, 0.29 m; Jacob 0.29 m | 1.00 m | `face-off-you` (Wilson 137 deg), `authored-motion`; faces off the eyes median 32 deg; 0 regressions |
+| 4 (`213531`) | on | 0.8 s | Wilson to the south place this time (3.0 m), 0.29 m from it, no stop in the way; Jacob 0.30 m | 0.93 m | `face-off-you` (Wilson 161, Jacob 38 deg), `authored-motion`; median 38 deg |
+| 5 (`214008`) | on | 0.8 s | Wilson 0.30 m from the north place, no stop in the way; Jacob 0.28 m | 0.89 m | `authored-motion`, `face-off-you` (Wilson); median 36 deg |
+| A/B off (`214436`) | off (`mevr convo circle clear off`) | 0.8 s | Wilson to the south place, 0.29 m from it: no stop in the way, so nothing to leave there; Jacob 0.28 m | 0.98 m | `face-off-you` (Wilson 147, Jacob 37 deg), `authored-motion` |
+| A/B off again (`220228`) | off | 0.8 s | Wilson 4.7 m to the north place, 0.28 m from it; Jacob 0.29 m: no stop in the way | | `face-off-you` (Wilson 67 deg) |
+
+The short stop came in 3 of the 5 guarded runs, each time Wilson walking to the north place (run 5's walk there arrived); runs 4, 5
+and both off runs had none, so
+the natural off runs show nothing (two sampled, then stopped) (the "before" side of the natural case is the three runs of 6.1, the same scene and set entry on
+the code before this lane). The deterministic A/B is the broken run, the same scene with each walk's first leg aimed onto the line
+to Miranda (`mevr convo circle inway on`):
+
+| Run | Switches | Where the first legs ended (the line point 45% of the way to Miranda), and then | Findings |
+|---|---|---|---|
+| the canary `walker-in-the-way` (`214902`) | `inway on`, `clear off` | Jacob (squad) 1.15 m from its place, 0.06 m from the line; Wilson 0.58 m from its place, 0.46 m from the line: both `it stays there (worldCircleClear off)` | `speaker-hidden` (Jacob between Miranda and the player), `in-a-line` (Wilson and Jacob seen from the player), `authored-motion`: caught |
+| the same with the guard on (`215224`) | `inway on`, `clear` default (on) | Jacob 1.16 m from its place, 0.06 m from the line: `walks on to its place`, `out of the way now` 0.28 m from it 1.8 s later; Wilson 0.73 m, 0.27 m from the line: walked on, 0.29 m from its place 1.3 s later | `face-off-you` (Wilson 144, Jacob 39 deg), `authored-motion`: no `speaker-hidden`, `in-a-line` nor `too-close`; 0 regressions |
+
+**The rest of ME2's set** with the guard on (`-Only LE2:normw_starter_h,LE2:profre_tali_intro_d`): Samara's starter 0 findings; Tali's
+reintroduction (the moment and its conversation: BioPawn_1 and Miranda walked 1.7-1.8 m into the oval and Jacob 1.8 m to the
+squad's place, each 0.26-0.28 m from its place, nobody in the way) and the walk-up (BioPawn_1 and Miranda 0.29 m from their places;
+Jacob's 7.3 m squad walk stalled at once, as in lane AUD2's run of the same entry: not in the way, so left): **0 regressions** against
+the baseline. The guard's "steps out of the way" leg (`cw::AsideCandidates`) was not needed in any run: every walker in the way could
+walk on to its place.
+
+**The set's push.** The entry pushed the stick forward 4 s after the first snapshot (lane WALK1, when the doorway was held by
+Wilson: it walked 1.12 m). With the doorway clear (run 1) the same push walked the player 4.26 m, past Miranda at 0.8 m and on into
+the hangar: `speaker-behind`, `in-a-line` and `speaker-hidden` (Miranda between Jacob and the player) came from the player's own walk
+past the owner, not from the circle. A 1.5 s push (run 2) walked 1.82 m, into the middle between Wilson and Jacob (`in-a-line` seen
+from Jacob). The entry now pushes 0.8 s (about the metre the walk-in's first runs walked). ME1's walk lets the player pass the owner
+at the walk's clearance (`cw::KeepClear`, 0.7 m) anywhere inside the 4 m boundary: a player who walks past whom he talks to makes
+those findings himself, which the audit does not tell apart from a placed person (`turnedDeg` excuses only the right stick's turns).
+
+### 6.4 To check a change near the circle (steps)
+
+1. Build `MEVR-LE2-mod` in `build-trilogy` (`tools\build.ps1 -Tree build-trilogy -Target MEVR-LE2-mod`); the unit rule is
+   `mevr-tests` (`TestClearOfWay` in `tests/ConversationWorldTests.cpp`).
+2. Open a stretch (the skill `sequel-run`: `prep.ps1 -Holder <you>`, `launch.ps1 -Holder <you>`), then play Miranda's entry three
+   times: `tools\sequel-conversation-audit.ps1 -Holder <you> -Game LE2 -NoPrep -Only LE2:procer_vixen_intro_d`. Each run prints its
+   findings and the comparison with `tools/conversation-audit-baseline-le2.json`; `too-close` and `speaker-hidden` must not appear.
+   A load of the fixture can wait 180 s on the save descriptor (the level's autosave) and then go on: not a failure.
+3. Read what the walks did: `tools\mevr-log.ps1 -Game LE2 -Tag 'conversation world'`, the lines `came to rest ... it walks on`, `is
+   out of the way now`, and the circle's end line `came to rest in the way N (walked on to the place N, stepped aside N, left there
+   N; ...)`. `left there` above 0 with the guard on is a walker the guard could not move: read its line (`after walking on 3
+   times` or `nowhere near is out of the way`).
+4. The A/B: `tools\console.ps1 "mevr convo circle clear off"`, play the entry once (the walk ends where the AI stopped; the log says
+   `it stays there (worldCircleClear off)`), then `"mevr convo circle clear auto"`. The deterministic broken run:
+   `tools\sequel-conversation-audit.ps1 -Holder <you> -Game LE2 -NoPrep -Canaries -Canary walker-in-the-way` must print `caught by`.
+5. The rest of the set once (`-Only LE2:normw_starter_h,LE2:profre_tali_intro_d`): 0 regressions. Close the stretch with
+   `finish.ps1 -Holder <you>` (restored hash for hash).
+
 ## Log
 
 - 2026-11-28 17:2x: scans (ME2 base and DLC, hands census, SFXDoor and point-of-interest dumps) and the first census.
@@ -295,3 +416,7 @@ be new on ME1 (an ME1 batch with its regression set; not built there).
   mark 1.83 m away and the ring on it (`worldStartPlace = scene` by default), the stick walked 1.12 m toward it in 4 s; findings the
   baseline's union; Samara clean; 0 regressions, the baseline's Miranda entry's opening now `walk in`; restored with 0 differences.
   The walking rule's run is research/97 section 9.
+- 21:00-21:15 (lane CIRC1): the cause read from the three runs' logs and records (section 6.1); `cw::InTheWay`,
+  `cw::AsideCandidates`, the walk on in `game/SequelCircle.inc`, `TestClearOfWay`; ME1's 252 objects compared with main's.
+- 21:20-22:05: stretch `20261128-212014-414-LE2-circ1` (section 6.3): five guarded runs of Miranda's entry, two off, the canary both
+  ways, the rest of the set; restored (`finish.ps1`).
