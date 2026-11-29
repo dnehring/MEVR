@@ -1460,6 +1460,8 @@ These unblock the most: almost every other entry gets smaller once they land.
 
 #### T49 First-person conversations in the world [G36]
 - **State:** LE1 done · LE2 in progress · LE3 in progress (release scope since 2026-11-19, rule 9)
+- **Confidence plan** (2026-11-28): [docs/scene-confidence-plan.md](scene-confidence-plan.md): the gaps, the steps (any
+  scene on demand, rules and canaries, repeated sampled runs, a headset pass, ME1's batch, cost and soak) and a proposed pass target.
 - **Lives in:** ME1 `game/ConversationWorld`, `ConversationFlow`, `AuthoredMoment`, `engine/ConversationHooks`; the sequels
   `game/SequelConversationWorld` (one module, a per-game reader of the live conversation) on ME1's shared rules in
   `core/vr/ConversationWorld`; the host's v33 `setConversationWorld`, `plugin/WorldUi`'s conversation hold
