@@ -75,7 +75,8 @@ tables' 191 to the screen. That is the right call for "feels like ME1" (ME1 kept
 Where the owner can meet "not allowed to walk" on ME2 (of the 434 held in the world): the wheel up (418 have a wheel; the stick is
 the wheel's while it is up), the 4 m circle (47 with the owner or the stage beyond it from where the player engages; 7 whose line
 walks Shepard past it), a seat (24), the game's black (76), a ride (8), a scene action (6); sent to the screen at the start (191); a
-trigger's edge (113 with one near the stage, `worldMoveTriggers 2` on the sequels since research/97). **A sequel-only gap of this
+trigger's edge (113 with one near the stage; `worldMoveTriggers 2`, the triggers the level's script listens to, is the owner's
+choice since 2026-11-28, with the rest of the sequels' wheel-down walk: research/97). **A sequel-only gap of this
 lane's question:** a walk-in opening kept the player where he engaged, the circle there (ME1 moved it to the mark: research/69 item
 39): section 3. ME2's walking gestures (286) do not move his pawn (1.5): nothing to meet there.
 
@@ -121,6 +122,13 @@ Baseline: 4 scene keys (the reintroduction's conversation and the walk-up share 
 is the one kept; the moment keeps its matinee's name since this lane, so its key is stable across runs). **The broken runs:**
 `person-vanished` (`mevr convo hide person on`, Samara) caught by `person-not-drawn` (3.9 s); `owner-walks` (`mevr convo circle
 ownerwalks on`, Tali) caught by `owner-walked`; exit 0.
+
+**The second run** (after the merge with lane AUD3, stretch `20261128-191438-004-LE2-aud2-doors`, `-Game LE2 -NoPrep`): every scene
+as the baseline but Miranda's, where Jacob's circle walk ended 0.38 m from the player's eyes and between him and Miranda (`too-close`,
+`speaker-hidden`, faces off the eyes median 33 -> 55 deg): the circle's AI arrivals vary from run to run with the circle's code
+unchanged (2.2 item 1; the merge changed the walk, not the circle). **The baseline's Miranda entry is the union of the two runs**
+(those two findings and the 55 degrees added by hand, `tools/conversation-audit-baseline-le2.json`), so the set gates the rest; judge
+a change near the circle by two runs.
 
 Normal numbers on ME2 (these runs): Shepard's drawn head 0.05-0.14 m from the eyes after the opening (ME1's 0.06-0.17); a face meant
 for the player 7-15 degrees off the eyes (Miranda, Tali); the squad's bodies 42-44 degrees (they face the owner).
@@ -198,7 +206,7 @@ the records' `start` and `player.boundary`, the end line's `walked`.
 **What it shows:** the rule acts where it should (the boundary and the ring at the mark, in both scenes; nothing at a stay), and
 changes nothing else (the openings, the circle and the conversation's length are the same in A and B). Neither scene needed the
 boundary's move (both marks within 4.1 m of where the player engaged), so the A/B shows the mechanism, not a rescue: a scene whose
-mark is beyond 4 m (45 of the census's 53) is where it would differ. **Not seen:** a later stage placement beyond 1.5 m at rest (the
+mark is beyond 4 m (47 of the census's 55) is where it would differ. **Not seen:** a later stage placement beyond 1.5 m at rest (the
 "other space" branch: a move under a dip), and a mark beyond 4 m.
 
 ### 3.4 Why the sequels strand the player (the code) and what ME1 does
@@ -217,15 +225,16 @@ wall check at all** (section 4): the pin moved wherever the stick pointed, and t
 
 ### 3.5 The rule's options (for the owner)
 
-Counts are the census's (section 1.4; 53 held in the world have the drawn scene out of reach from the engage point).
+Counts are the census's (section 1.4; 55 held in the world have the drawn scene out of reach from the engage point: 47 beyond the
+4 m circle, 21 by a door, 13 both).
 
 | | Option | What the player sees | Scenes it serves |
 |---|---|---|---|
-| a | Keep today's (the player stays where he engaged; the boundary there) | the scene composed round a mark he cannot reach beyond 4 m; a scene door that is a panel | none of the 53 |
-| b | **The scene's place, ME1's walk-in on the sequels** (recommended, built as `worldStartPlace = scene`, off) | a walk-in opening: the boundary around Shepard's mark and a pale ring on the floor there; he walks in himself (no walk past a wall or a closed door: the scene's door is open once its line slides it); out of sight or behind a door at the opening: ME1's cut, as today. The stage's later places for Shepard (withheld), once at rest, judged the same way: in the same space a walk-in there, another space a move under a dip | the 45 beyond the boundary and the 21 by a door (53) |
+| a | Keep today's (the player stays where he engaged; the boundary there) | the scene composed round a mark he cannot reach beyond 4 m; a scene door that is a panel | none of the 55 |
+| b | **The scene's place, ME1's walk-in on the sequels** (recommended, built as `worldStartPlace = scene`, off) | a walk-in opening: the boundary around Shepard's mark and a pale ring on the floor there; he walks in himself (no walk past a wall or a closed door: the scene's door is open once its line slides it); out of sight or behind a door at the opening: ME1's cut, as today. The stage's later places for Shepard (withheld), once at rest, judged the same way: in the same space a walk-in there, another space a move under a dip | the 47 beyond the boundary and the 21 by a door (55) |
 | c | The view walks in alone (`worldWalkInWay = view`, ME1's walk-in by the view) | the view carried or walked to the mark while his body waits there hidden | the same; a moved view the owner has not liked |
-| d | Always start at Shepard's mark when the opening's composition is another room (a cut whenever a door or the boundary lies between) | one dip at the opening, then the scene as authored | the 53, at the cost of a dip in scenes the player could have walked into |
-| e | Keep the player and bring the scene: the circle walks the people to him (the owner too) | the scene re-staged where he stands; the authored composition (Miranda in the doorway, the hangar) lost | the 45; not the scene doors |
+| d | Always start at Shepard's mark when the opening's composition is another room (a cut whenever a door or the boundary lies between) | one dip at the opening, then the scene as authored | the 55, at the cost of a dip in scenes the player could have walked into |
+| e | Keep the player and bring the scene: the circle walks the people to him (the owner too) | the scene re-staged where he stands; the authored composition (Miranda in the doorway, the hangar) lost | the 47; not the scene doors |
 
 **Recommendation: (b)** (built behind `worldStartPlace = scene`, default `player`; the A/B is 3.3): it is ME1's rule (no new kind of behaviour on the sequels), the player is never moved by the game within
 one space (the owner's 2026-11-10/11 rule), a different space still dips (2026-11-09), and the marker is the fallback the owner

@@ -1548,9 +1548,9 @@ These unblock the most: almost every other entry gets smaller once they land.
   `player.walk`, `mevr convo walking`); ME3's regression set `tools/conversation-audit-set-le3.json` and its baseline. The options
   for the owner are research/97 section 5.
 - **Done since (lane AUD2, 2026-11-28, [research/96](../research/96-me2-first-person-audit.md)):** ME1's audit done on ME2. The
-  census (`tools/sequel-scene-census.py --game LE2 --doors`, its start-position flags folded in from this lane): ME2's 1,137
-  conversations, 408 held in the world (ME1's verdict rule would send 400 of 582 to the screen: ME2's moving camera booms), 53 of
-  them with the drawn scene out of reach from where the player engages (a door: the scene's own, one the player opens, a placed one;
+  census (`tools/sequel-scene-census.py --game LE2 --doors`, its start-position flags folded in from this lane): ME2's 625
+  conversations played in the conversation mode, 434 held in the world (ME1's verdict rule would send 280 to the screen: ME2's moving
+  camera booms), 55 of them with the drawn scene out of reach from where the player engages (a door: the scene's own, one the player opens, a placed one;
   or beyond the 4 m boundary); ME2's walking gestures never moved Shepard's pawn (0 put-backs in every held ME2 conversation
   logged). The owner's Miranda scene is `procer_vixen_intro_d_dlg` (Lazarus's shuttle bay: A at the door-shaped
   `SFXPointOfInterest_3`, the line's matinee slides the scene's own door open, Miranda beyond it), reached by `lazarus-fixture.py

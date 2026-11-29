@@ -32,11 +32,13 @@
   "LE2:procer_vixen_intro_d_dlg": {
    "atBody": 0,
    "atYou": 11,
-   "faceOffMedianDeg": 33,
+   "faceOffMedianDeg": 55,
    "findings": [
     "authored-motion",
     "face-off-you",
-    "in-a-line"
+    "in-a-line",
+    "speaker-hidden",
+    "too-close"
    ],
    "gapP90M": 0.14,
    "handsOffMaxM": 0.09,
