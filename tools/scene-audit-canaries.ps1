@@ -45,6 +45,8 @@ foreach ($line in @(& python -I $py plan --game $Game)) {
     Write-Host ("canary {0}: proves {1}" -f $Matches[1], ($proves -join ', '))
 }
 if ($names.Count -eq 0) { Write-Host "no canary for $Game$(if ($Rule.Count) { ' and ' + ($Rule -join ', ') })"; exit 1 }
+# With -Rule only the canaries asked for are judged (the others were not run: not quiet).
+$only = if ($Rule.Count -gt 0) { @('--only', ($names -join ',')) } else { @() }
 
 $folder = Join-Path $env:LOCALAPPDATA 'MEVR\canaries'
 New-Item -ItemType Directory -Force -Path $folder | Out-Null
@@ -57,7 +59,7 @@ if ($Game -eq 'LE1') {
     if ($Plan) { $run += '-Plan' }
     & powershell @run 2>&1 | Tee-Object -FilePath $log | ForEach-Object { Write-Host $_ }
     if ($Plan) { exit 0 }
-    & python -I $py report --game $Game --log $log
+    & python -I $py report --game $Game --log $log @only
     exit $LASTEXITCODE
 }
 $run = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $tools 'sequel-conversation-audit.ps1'), '-Game', $Game,
@@ -68,5 +70,5 @@ if ($Plan) { $run += '-Plan' }
 & powershell @run 2>&1 | ForEach-Object { Write-Host $_ }
 if ($Plan) { exit 0 }
 Write-Host "results: $results"
-& python -I $py report --game $Game --results $results
+& python -I $py report --game $Game --results $results @only
 exit $LASTEXITCODE
