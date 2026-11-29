@@ -189,6 +189,20 @@ void TestSetPieces() {
         CHECK(cw::PresenceAtOpening(f, 1500.0) == cw::Presence::OthersHidden);
         f = {};  // nobody found but Shepard (a terminal, a hologram that isn't a person): not "everyone hidden"
         CHECK(cw::PresenceAtOpening(f, 1500.0) == cw::Presence::Here);
+        // The owner far off with a clear line (lane FIX2: ME2's video call `profre_illusive_d`, the Illusive Man 284 m away across a
+        // void): in sight by the trace, out of sight past the sight range; a stage across a hall (20 m) stays in sight.
+        f.others = 2;
+        f.ownerUnits = 28410.0;
+        f.ownerInSight = true;
+        CHECK(cw::PresenceAtOpening(f, 1500.0) == cw::Presence::Here);
+        CHECK(cw::PresenceAtOpening(f, 1500.0, 4000.0) == cw::Presence::ShepardAbsent);
+        f.ownerUnits = 2000.0;
+        CHECK(cw::PresenceAtOpening(f, 1500.0, 4000.0) == cw::Presence::Here);
+        f.ownerInSight = false;
+        CHECK(cw::PresenceAtOpening(f, 1500.0, 4000.0) == cw::Presence::ShepardAbsent);
+        f.ownerUnits = 1200.0;  // nearer than worldAbsentM: a place for the player, seen or not
+        CHECK(cw::PresenceAtOpening(f, 1500.0, 4000.0) == cw::Presence::Here);
+        f = {};
         f.shepardHidden = true;  // ME1's first rule wins over the others
         f.others = 1;
         f.othersHidden = 1;

@@ -505,7 +505,15 @@ def findings(records):
     hands_run = 0
     line_run = 0
     hidden_run = {}
+    previous = None
     for st, ok in zip(records, settled):
+        # A record the mod wrote on a cut (its `cut` counter changed since the record before, research/le2-conversations-in-world.md
+        # 9.1): the tick of the teleport, before any frame drew the new view. Who comes into sight by the cut has not been drawn yet
+        # (Thane at the table, out of view for 38 s, then "not drawn for 38.4 s" in the record of the dip that sat Shepard facing him:
+        # noras_starter_h, lane FIX2, research/96 section 7). The live rule (the mod's audit) counts a second in sight, and is unchanged.
+        on_cut = previous is not None and previous.get('cut') is not None and st.get('cut') is not None \
+            and previous.get('cut') != st.get('cut')
+        previous = st
         off = hands_off(st)
         hands_run = hands_run + 1 if ok and off is not None and off >= HANDS_OFF_M else 0
         if hands_run >= 2:
@@ -514,7 +522,7 @@ def findings(records):
         if prop is not None and prop > PROP_OFF_MOUTH_M:
             add('prop-off-mouth', st, 'Shepard', f"a hand at his face, the nearest prop {prop:.2f} m from the drawn mouth")
         # (Not the record written as a scene ends: the view may already be the next one's, a merchant's shop screen: Opold.)
-        live = ok and st.get('tag') != 'end'
+        live = ok and st.get('tag') != 'end' and not on_cut
         undrawn = body_undrawn(st)
         if live and undrawn is not None and undrawn >= UNDRAWN_S:
             add('body-not-drawn', st, 'Shepard', f"his body in view, not drawn for {undrawn:.1f} s")

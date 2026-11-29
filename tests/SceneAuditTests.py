@@ -172,6 +172,20 @@ check('person-not-drawn' in rules([drawn(record(t, 'line', 0.05, [seen(ahead(10)
       'someone in sight not drawn for 3 s is person-not-drawn')
 check('person-not-drawn' not in rules([drawn(record(t, 'line', 0.05, [seen(ahead(10), 3.0, in_sight=False)]), 0.01) for t in (0.0, 2.0, 4.0)]),
       'someone out of sight is not judged')
+# A record the mod wrote on a cut (its `cut` counter changed): the teleport's tick, before a frame drew the new view. Who came into
+# sight by the cut is not judged there (Thane at his table, behind the player for 38 s, in the record of the dip that sat Shepard
+# facing him: noras_starter_h, lane FIX2); still undrawn in the next record, the finding stands.
+def cutn(st, n):
+    st['cut'] = n
+    return st
+
+
+thane = [cutn(drawn(record(t, 'tick', 0.1, [seen(ahead(10), t, in_sight=False)]), 0.01), 21) for t in (0.0, 2.0, 4.0)]
+at_cut = thane + [cutn(drawn(record(6.0, 'moved', 0.1, [seen(ahead(10), 6.0)]), 0.01), 22),
+                  cutn(drawn(record(6.5, 'after-dip', 0.1, [seen(ahead(10), 0.03)]), 0.01), 22)]
+check('person-not-drawn' not in rules(at_cut), 'someone in sight in the record written on a cut (before a frame drew) is not judged')
+still_undrawn = at_cut[:4] + [cutn(drawn(record(7.0, 'tick', 0.1, [seen(ahead(10), 7.0)]), 0.01), 22)]
+check('person-not-drawn' in rules(still_undrawn), 'still undrawn in the record after the cut is person-not-drawn')
 check('near-plane' in rules([drawn(record(t, 'line', 0.05, [ahead(10)]), 0.01, near=180.0) for t in (0.0, 2.0, 4.0)]),
       "the director's near plane (180 units) is near-plane")
 check('near-plane' not in rules([drawn(record(t, 'line', 0.05, [ahead(10)]), 0.01, near=10.0) for t in (0.0, 2.0, 4.0)]),

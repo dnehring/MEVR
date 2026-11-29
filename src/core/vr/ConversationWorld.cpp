@@ -1736,9 +1736,10 @@ bool MatineeActsOnPlayer(std::string_view objectPath, int game) {
     return false;
 }
 
-Presence PresenceAtOpening(PresenceFacts const& facts, double absentUnits) {
+Presence PresenceAtOpening(PresenceFacts const& facts, double absentUnits, double sightUnits) {
     if (facts.shepardHidden) return Presence::ShepardHidden;
-    if (absentUnits > 0.0 && facts.ownerUnits > absentUnits && !facts.ownerInSight) return Presence::ShepardAbsent;
+    bool const inSight = facts.ownerInSight && !(sightUnits > 0.0 && facts.ownerUnits > sightUnits);
+    if (absentUnits > 0.0 && facts.ownerUnits > absentUnits && !inSight) return Presence::ShepardAbsent;
     if (facts.others > 0 && facts.othersHidden >= facts.others) return Presence::OthersHidden;
     return Presence::Here;
 }
