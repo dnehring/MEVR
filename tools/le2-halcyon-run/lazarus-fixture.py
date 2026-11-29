@@ -8,7 +8,7 @@ records as loaded and visible, and the place: so a copy of an early save with th
 the room changed is the game's own resume at that tutorial. The runner cannot stream ME2's rooms otherwise (no `streamlevelin`;
 a pawn put in a room whose art level isn't visible falls through the world).
 
-    python -I tools/le2-halcyon-run/lazarus-fixture.py <a Lazarus save copy> <new .pcsav> --state 35|65|82|85|90|veetor [--receipt out.json]
+    python -I tools/le2-halcyon-run/lazarus-fixture.py <a Lazarus save copy> <new .pcsav> --state 35|65|82|85|90|100|veetor [--receipt out.json]
 
 `veetor` is Freedom's Progress (BioP_ProFre) before Veetor's door, from a save at its courtyard (T15's pre-Veetor fixture).
 
@@ -65,6 +65,17 @@ ROOMS = {
           "streaming_state:stream_leading_00": True, "streaming_state:stream_wilson_00": True,
           # the pistol loaded and five clips (a player has picked up clips since LS10; the early save's pistol is empty)
           "player.weapons.0.ammo_used_count": 0, "player.weapons.0.ammo_total": 60}),
+    # Miranda's first meeting (lane AUD2, research/96): the shuttle bay after the mechs (state 100: LS100 unlocks SFXDoor_0 and
+    # makes the level's ShuttleAutoSave; LS95's mechs are never spawned), Shepard 1.6 m east of SFXPointOfInterest_3 (4990 -16896
+    # 1384, the door-shaped point of interest whose use starts procer_vixen_intro_d_dlg through state 110), facing it (west).
+    100: ("300ShuttleBay: LS100 (A at SFXPointOfInterest_3: Miranda's conversation procer_vixen_intro_d), LS110 (the shuttle)",
+          (5150.0, -16896.0, 1331.0),
+          ["BioD_ProCer_250ControlRoom", "BioD_ProCer_300ShuttleBay", "bioh_wilson", "BioH_Leading_00", "BioA_ProCer_250",
+           "BioA_ProCer_260", "BioA_ProCer_270", "BioA_ProCer_280", "BioA_ProCer_300", "BioA_ProCer_310"],
+          ["BioD_ProCer_220ctrltrans", "BioD_Procer_350BriefRoom", "BioA_ProCer_350", "BioH_Vixen_00"],
+          {"player.medigel": 3, "plot.booleans.22": True, "plot.booleans.1665": True, "rotation.yaw": 32768,
+           "streaming_state:stream_leading_00": True, "streaming_state:stream_wilson_00": True,
+           "player.weapons.0.ammo_used_count": 0, "player.weapons.0.ammo_total": 60}),
     # Freedom's Progress (BioP_ProFre; lane BETA9), from a save at the courtyard (the 400Turrets, 300Drones and 500Warhouse
     # levels loaded and shown, the follower tutorial ahead: the test career's AutoSave): before Veetor's door SFXDoor_16
     # (-9900 750 -13400, BioD_ProFre_501Veetor's), the heavy mech dead. The door's Veetor_Door sequence opens only with

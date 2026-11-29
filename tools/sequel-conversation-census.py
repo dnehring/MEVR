@@ -28,7 +28,7 @@ start: cw::NoPlaceForPlayer, cw::OthersActOnPlayer), else world (the run-time ru
 
 The flags (research/96, the audit's questions):
 
-  shepardGesture  lines where Shepard walks by a gesture (root motion: the pin puts him back each update, so the player stays)
+  shepardGesture  lines with a walking gesture on Shepard's track (on ME2 they never moved his pawn: research/96 section 1.5)
   shepardTrack    lines where a move track takes Shepard's group 1.5 m or more (withheld at the source)
   seatedShepard   a line's gesture or pose sits Shepard (needs --hands): his place is a seat
   seatedOther     ... sits someone else (Joker's chair, a bar)
@@ -330,7 +330,7 @@ def main(argv):
     world = {k: r for k, r in full.items() if r['today'] == 'world'}
     print(f'of the {len(full)} played in the conversation mode ({len(world)} held in the world today):')
     for f, what in (('wheel', 'a wheel (the left stick is the wheel\'s while it is up)'),
-                    ('shepardGesture', 'Shepard walks by a gesture in a line (pinned: the player stays)'),
+                    ('shepardGesture', 'a walking gesture on Shepard\'s track (measured on ME2: it never moved his pawn)'),
                     ('shepardTrack', 'a move track takes Shepard 1.5 m or more in a line (withheld)'),
                     ('otherGesture', 'someone else walks by a gesture'), ('otherTrack', 'someone else moved by a track 1.5 m or more'),
                     ('seatedShepard', 'Shepard sits in a line'), ('seatedOther', 'someone else sits'),
@@ -343,7 +343,7 @@ def main(argv):
     # (the scene's own, a placed one, or the one whose opening starts it) or beyond the leash.
     shape = {k for k, r in world.items() if r['doorBetween'] or r['sceneDoor'] or r['doorStart'] or r['beyondLeash']}
     print(f'  the drawn scene out of reach from where the player engages (a door: the scene\'s, placed or opened, or beyond '
-          f'the leash), held in the world: {len(shape)}; of them Shepard walked by a gesture: '
+          f'the leash), held in the world: {len(shape)}; of them with a walking gesture on Shepard\'s track: '
           f'{sum(1 for k in shape if world[k]["shepardGesture"])}')
     print('level matinees (moments when they walk Shepard):', dict(MOMENTS))
     if opt('--json'):

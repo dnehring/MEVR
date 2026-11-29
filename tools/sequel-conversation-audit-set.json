@@ -1,0 +1,87 @@
+{
+ "about": "The sequels' regression set of first-person scenes (research/96-me2-first-person-audit.md; ME1's is tools/conversation-audit-set.json): one scene of each kind, from the machine's saves and fixtures, played by tools/le2-halcyon-run/conversation-world.ps1 with the overhead records on, judged by tools/scene_audit.py's rules (tools/conversation-stance.py) and compared with tools/sequel-conversation-audit-baseline.json. Run with tools/sequel-conversation-audit.ps1. A scene's `save` is <career>\\<file> under the game's save folder (loaded only, never written); a `fixture` is written into the run's own slot (990-999) of a test career from a read-only base by tools/le2-halcyon-run/lazarus-fixture.py (`state`) or copied as it is.",
+ "game": "LE2",
+ "hands": "chest",
+ "handsAbout": "The replayed hands at the chest (conversation-world.ps1 -Hands chest): out of the eye snapshots (research/le2-conversations-in-world.md 7.1); `view` holds them up for the drawn-body checks.",
+ "scenes": [
+  {
+   "key": "LE2:procer_vixen_intro_d",
+   "kind": "the owner's Miranda scene (2026-11-28): A at the door-shaped point of interest SFXPointOfInterest_3 1.6 m away; the line's matinee slides the scene's own door open and Miranda stands beyond it in the hangar (a stay: the stage's mark 1.46 m off); the wheel's first reply loops",
+   "fixture": {
+    "from": "%LOCALAPPDATA%\\MEVR\\beta-fixtures\\ME2\\lazarus-90-shuttle-bay.pcsav",
+    "state": 100,
+    "career": "John_32_Vanguard_261126_4c6fa39",
+    "slot": 991
+   },
+   "start": "a",
+   "faceYaw": 180,
+   "pitch": -30,
+   "seconds": 60,
+   "replies": true
+  },
+  {
+   "key": "LE2:normw_starter_h",
+   "kind": "a stage on the Normandy: Samara kneeling, her back turned (the authored pose)",
+   "save": "John_12_Soldier_190924_4ee650d\\Save_0036.pcsav",
+   "start": "fire:SFXGame.SFXSeqAct_StartConversation:Dialog_Samara.SFXSeqAct_StartConversation_0",
+   "pitch": -25,
+   "seconds": 45
+  },
+  {
+   "key": "LE2:profre_tali_intro_d",
+   "kind": "a moment (the level cutscene that walks Shepard's stand-in) then a walk-up conversation with the squad (the circle, the formation)",
+   "save": "VR_31_Soldier_141126_336072f\\Save_0004.pcsav",
+   "before": [
+    "mevr god on",
+    "mevr instances SFXGame.SFXPawn_PlayerSoldier",
+    "mevr setloc 0 -9600 16600 -12060",
+    "sleep:12",
+    "mevr setloc 0 -9600 15250 -12060",
+    "sleep:3"
+   ],
+   "start": "fire:Engine.SequenceAction:Tali_Conversation.BioSeqAct_CancelHint_0",
+   "seconds": 70,
+   "pick": 1
+  },
+  {
+   "key": "LE2:profre_tali_intro_d",
+   "kind": "a walk-up from 8 m (Tali's own start fired without its cutscene): a walk-in opening, the circle and the squad's formation walked with the AI",
+   "save": "VR_31_Soldier_141126_336072f\\Save_0004.pcsav",
+   "before": [
+    "mevr god on",
+    "mevr instances SFXGame.SFXPawn_PlayerSoldier",
+    "mevr setloc 0 -9600 16600 -12060",
+    "sleep:12",
+    "mevr setloc 0 -9600 15250 -12060",
+    "sleep:3"
+   ],
+   "start": "fire:SFXGame.SFXSeqAct_StartConversation:Tali_Conversation.SFXSeqAct_StartConversation_0",
+   "seconds": 45,
+   "pick": 1
+  }
+ ],
+ "canariesAbout": "Broken runs the set must catch (research/69 \"Broken runs the audit must catch\"): a scene of the set with a test switch (`switch`, put back by `restore`); caught when any rule of `mustFind` names a finding in the run's findings.",
+ "canaries": [
+  {
+   "name": "person-vanished",
+   "key": "LE2:normw_starter_h",
+   "breaks": "the person spoken to not drawn while in sight",
+   "switch": "mevr convo hide person on",
+   "restore": "mevr convo hide person off",
+   "mustFind": [
+    "person-not-drawn"
+   ]
+  },
+  {
+   "name": "owner-walks",
+   "key": "LE2:profre_tali_intro_d",
+   "breaks": "the conversation's owner walked off its place by the circle",
+   "switch": "mevr convo circle ownerwalks on",
+   "restore": "mevr convo circle ownerwalks off",
+   "mustFind": [
+    "owner-walked"
+   ]
+  }
+ ],
+ "orderAbout": "The walk-up is last: it shares its conversation's key with the reintroduction's conversation, and the baseline keeps a key's latest play (the reintroduction's own moment keeps its matinee's key)."
+}
