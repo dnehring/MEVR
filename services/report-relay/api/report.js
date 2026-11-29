@@ -9,7 +9,7 @@
 import { list, put } from '@vercel/blob';
 import { App } from 'octokit';
 import { randomUUID } from 'node:crypto';
-import { MAX_ZIP_BYTES, buildIssue, checkFields, ratePrefix, zipPath } from '../lib/issue.js';
+import { MAX_ZIP_BYTES, buildIssue, checkFields, clean, ratePrefix, zipPath } from '../lib/issue.js';
 
 /** @param {number} status @param {Record<string, unknown>} body */
 function answer(status, body) {
@@ -33,9 +33,9 @@ async function count(prefix) {
 /** @param {Request} request */
 export async function POST(request) {
     const env = process.env;
-    const appId = env.GITHUB_APP_ID ?? '';
-    const privateKey = (env.GITHUB_APP_PRIVATE_KEY ?? '').replace(/\\n/g, '\n');
-    const [owner, repo] = (env.GITHUB_REPO ?? '').split('/');
+    const appId = clean(env.GITHUB_APP_ID);
+    const privateKey = clean(env.GITHUB_APP_PRIVATE_KEY).replace(/\\n/g, '\n');
+    const [owner, repo] = clean(env.GITHUB_REPO).split('/');
     if (!appId || !privateKey || !owner || !repo) {
         return answer(503, { ok: false, error: "the relay isn't set up (GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY, GITHUB_REPO)" });
     }
@@ -80,7 +80,7 @@ export async function POST(request) {
 
     const app = new App({ appId, privateKey });
     // GITHUB_INSTALLATION_ID if set, else the App's installation on the repository, asked with the App's own key.
-    const installationId = Number(env.GITHUB_INSTALLATION_ID ?? '0') ||
+    const installationId = Number(clean(env.GITHUB_INSTALLATION_ID) || '0') ||
         (await app.octokit.rest.apps.getRepoInstallation({ owner, repo })).data.id;
     const octokit = await app.getInstallationOctokit(installationId);
     const issue = buildIssue(fields, stored);

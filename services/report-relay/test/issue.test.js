@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: MIT
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildIssue, checkFields, expired, neutralize, ratePrefix, zipPath } from '../lib/issue.js';
+import { buildIssue, checkFields, clean, expired, neutralize, ratePrefix, zipPath } from '../lib/issue.js';
+
+test('clean drops a byte-order mark and the line ends', () => {
+    assert.equal(clean('﻿5983103\r\n'), '5983103');
+    assert.equal(clean(undefined), '');
+    assert.equal(clean('﻿-----BEGIN RSA PRIVATE KEY-----\nx\n'), '-----BEGIN RSA PRIVATE KEY-----\nx');
+});
 
 const good = { install: 'abcDEF12-34', game: 'le1', version: '0.5.0 (commit 1a0622c)', title: 'Pistol clips the wall',
     description: 'I reloaded @someone\nand <b>it</b> went through ![x](http://e)', summary: 'MEVR: 0.5.0\nProblem: none' };

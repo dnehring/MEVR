@@ -3,12 +3,13 @@
 // than 2 days, so the store never grows past about three months of reports (research/101). Vercel sends
 // "Authorization: Bearer <CRON_SECRET>"; anyone else is refused.
 import { del, list } from '@vercel/blob';
-import { expired } from '../lib/issue.js';
+import { clean, expired } from '../lib/issue.js';
 
 /** @param {Request} request */
 export async function GET(request) {
-    const secret = process.env.CRON_SECRET;
-    if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) {
+    const secret = clean(process.env.CRON_SECRET);
+    const sent = clean(request.headers.get('authorization') ?? '').replace(/^Bearer\s+﻿?/, '');
+    if (!secret || sent !== secret) {
         return new Response('forbidden', { status: 403 });
     }
     const now = new Date();

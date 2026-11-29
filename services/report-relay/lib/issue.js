@@ -14,6 +14,15 @@ export const KEEP_DAYS = 90;
  * @typedef {{ ok: true, fields: Fields } | { ok: false, status: number, error: string }} Checked
  */
 
+/**
+ * An environment variable as set: without a byte-order mark or the line ends around it. Windows PowerShell's pipe into
+ * `vercel env add` put a BOM in front of each value (2026-11-29: the App's JWT failed on "Invalid character").
+ * @param {string | undefined} v
+ */
+export function clean(v) {
+    return (v ?? '').replace(/^﻿+/, '').replace(/^\s+|\s+$/g, '');
+}
+
 /** @param {unknown} v @param {number} max */
 function text(v, max) {
     return typeof v === 'string' ? v.replace(/\r\n?/g, '\n').slice(0, max).trim() : '';
