@@ -895,6 +895,10 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
 
 ## 5. Menus and the HUD (session: VR mod for Mass Effect Legendary Edition)
 - [ ] Our menu: the glass look, the text size at 1.3 m, the pointer's feel, the pause. (research/28 "Open")
+- [ ] Report a bug (research/100 section 5, 2026-11-29): the top bar's button; Speak, say a sentence, Stop: the words show
+  and read right; Save says "Saved"; after quitting, the issue page opens filled in with the reports folder beside it; the zip
+  holds REPORT.md's "The moment" (the level, the weapon), the world-only eye images and recording/recent.mevrrec, which
+  replays the 30 s before the menu (`tools/replay.ps1`). Squad orders work again after the menu closes.
 - [ ] ME2 (lane D, research/le2-menus.md, checked on the fake headset 2026-11-14): our menu opens with `\` and with both
   sticks held, Ctrl + `\` opens Halcyon's own; the greyed-out rows read as "not yet"; the game stays paused while it's open;
   Game menu opens the Mission Computer; the guided calibration runs through and the guns follow it.

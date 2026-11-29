@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "logger.h"
+#include "../MevrLogRotate.h"  // [MEVR]
 
 #include <ShlObj.h>
 
@@ -105,17 +106,29 @@ void Line(const std::string& line) noexcept
         std::lock_guard<std::mutex> lock(g_mutex);
         const std::wstring dir = BaseDir();
         EnsureDir(dir);
+        const std::wstring path = LogPath();
+        // [MEVR] each launch starts a fresh MELE2VR_Log.txt and keeps the one before as MELE2VR_Log.prev.txt; a launch's
+        // file past 32 MB moves there too (src/halcyon/MevrLogRotate.h, research/100 section 5).
+        static mevr_log_rotate::SessionBudget s_budget;
+        static bool s_opened = false;
+        if (!s_opened || s_budget.Full())
+        {
+            s_opened = true;
+            mevr_log_rotate::MoveToPrevious(path);
+            s_budget.Opened(mevr_log_rotate::FileBytes(path));
+        }
         FILE* file = nullptr;
-        if (_wfopen_s(&file, LogPath().c_str(), L"ab") == 0 && file != nullptr)
+        if (_wfopen_s(&file, path.c_str(), L"ab") == 0 && file != nullptr)
         {
             SYSTEMTIME st = {};
             GetLocalTime(&st);
-            fprintf_s(file,
+            const int written = fprintf_s(file,
                       "%04u-%02u-%02u %02u:%02u:%02u.%03u | %s\r\n",
                       st.wYear, st.wMonth, st.wDay,
                       st.wHour, st.wMinute, st.wSecond, st.wMilliseconds,
                       line.c_str());
             fclose(file);
+            if (written > 0) s_budget.Wrote(static_cast<unsigned long long>(written));
         }
         OutputDebugStringA((line + "\r\n").c_str());
     }

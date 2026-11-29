@@ -528,12 +528,27 @@ int RunReport(Cli const& cli, std::optional<fs::path> const& root, std::string c
     options.outputDir = cli.reportDir.value_or(fs::path());
     options.localData = cli.localData.value_or(fs::path());
     fs::path const local = options.localData.empty() ? mevr::install::LocalDataDir() : options.localData;
+    DWORD gamePid = 0;
+    bool issueAfterGame = false;
     if (cli.fromGame) {
         SetPriorityClass(GetCurrentProcess(), PROCESS_MODE_BACKGROUND_BEGIN);
         if (auto const text = mevr::install::ReadFile(marks::RequestFile(local))) {
             if (auto const request = mevr::json::Parse(*text)) {
                 options.snapshot = options.snapshot || request->Bool("snapshot");
                 options.perf = options.perf || request->Bool("perf");
+                // The menu's bug report (research/100): the player's words, the movements before the menu, and after the game
+                // the issue page with the folder beside it. Its zips go to %LOCALAPPDATA%\MEVR\reports, the newest 5 kept.
+                options.description = request->String("description");
+                if (std::string const recent = request->String("recent"); !recent.empty()) {
+                    options.recent = detect::Wide(recent);
+                }
+                if (request->Bool("menuReport")) {
+                    if (!cli.reportDir) options.outputDir = local / L"reports";
+                    options.keepNewest = 5;
+                    options.worldEyes = true;
+                }
+                issueAfterGame = request->Bool("issueAfterGame");
+                gamePid = static_cast<DWORD>(request->Number("pid"));
             }
         }
         std::error_code ec;
@@ -541,6 +556,10 @@ int RunReport(Cli const& cli, std::optional<fs::path> const& root, std::string c
     }
     report::Bundle bundle = report::Collect(options);
     report::Result const result = report::Write(bundle, options);
+    if (!options.recent.empty()) {
+        std::error_code ec;
+        fs::remove(options.recent, ec);  // it is in the zip now
+    }
     say("game: " + (root ? detect::Utf8(root->wstring()) : std::string("not found (local files only)")));
     for (report::File const& f : bundle.files) {
         say("  " + f.name + " (" + report::SizeText(f.bytes.size()) + (f.note.empty() ? "" : "; " + f.note) + ")");
@@ -553,6 +572,23 @@ int RunReport(Cli const& cli, std::optional<fs::path> const& root, std::string c
     say("headline: " + report::Headline(bundle));
     say("REPORT.md: " + report::SizeText(bundle.reportMd.size()));
     say(result.ok ? "report: " + detect::Utf8(result.zip.wstring()) : "report FAILED: " + result.error);
+    // After the game (research/100 section 3): the issue page, filled in with the summary and the player's words, and the
+    // folder with the zip selected to attach it. Nothing is sent: the player reads, signs in and submits. This process waits
+    // for the game's end at background priority, doing nothing.
+    if (result.ok && issueAfterGame && gamePid != 0) {
+        if (HANDLE const game = OpenProcess(SYNCHRONIZE, FALSE, gamePid)) {
+            WaitForSingleObject(game, INFINITE);
+            CloseHandle(game);
+        }
+        // A browser started from here would inherit the background priority (CreateProcess: below normal is inherited).
+        SetPriorityClass(GetCurrentProcess(), PROCESS_MODE_BACKGROUND_END);
+        SetPriorityClass(GetCurrentProcess(), NORMAL_PRIORITY_CLASS);
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);  // ShellExecute's URL handlers want COM
+        std::wstring const url = detect::Wide(report::IssueUrl(bundle));
+        ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        std::wstring const select = L"/select,\"" + result.zip.wstring() + L"\"";
+        ShellExecuteW(nullptr, L"open", L"explorer.exe", select.c_str(), nullptr, SW_SHOWNORMAL);
+    }
     return result.ok ? 0 : 1;
 }
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "logger.h"
+#include "../MevrLogRotate.h"  // [MEVR]
 
 #include <KnownFolders.h>
 #include <ShlObj.h>
@@ -215,23 +216,23 @@ bool AppendLineToFile(const std::wstring& filePath, const std::string& line)
     // so the line survives a crash of this process without a per-line flush - the crash logger uses its own handle.
     // Guarded by the caller's LogMutex, so the static handle is single-threaded. Path is fixed, so open-once is safe.
     static HANDLE s_file = INVALID_HANDLE_VALUE;
+    // [MEVR] the log grew forever (578 MB, then 191 MB on the development machine): each launch starts a fresh
+    // MELEVR_Log.txt and keeps the one before as MELEVR_Log.prev.txt; a launch's file past 32 MB moves there too and a new
+    // one starts (src/halcyon/MevrLogRotate.h, research/100 section 5).
+    static mevr_log_rotate::SessionBudget s_budget;
+    static bool s_rotated = false;
+    if (s_file != INVALID_HANDLE_VALUE && s_budget.Full())
+    {
+        CloseHandle(s_file);
+        s_file = INVALID_HANDLE_VALUE;
+        s_rotated = false;
+    }
     if (s_file == INVALID_HANDLE_VALUE)
     {
-        // [MEVR] the log grew forever (578 MB on the development machine): at the process's first line, a log over 16 MB
-        // becomes MELEVR_Log.prev.txt (replacing the one before) and a new one starts. Moving it fails harmlessly while
-        // another program holds it open without delete sharing: the log then keeps growing until a later launch.
-        static bool s_rotated = false;
         if (!s_rotated)
         {
             s_rotated = true;
-            WIN32_FILE_ATTRIBUTE_DATA attributes{};
-            if (GetFileAttributesExW(filePath.c_str(), GetFileExInfoStandard, &attributes) &&
-                ((static_cast<unsigned long long>(attributes.nFileSizeHigh) << 32) | attributes.nFileSizeLow) > 16ull * 1024 * 1024)
-            {
-                const size_t dot = filePath.find_last_of(L'.');
-                const std::wstring previous = (dot == std::wstring::npos ? filePath : filePath.substr(0, dot)) + L".prev.txt";
-                MoveFileExW(filePath.c_str(), previous.c_str(), MOVEFILE_REPLACE_EXISTING);
-            }
+            mevr_log_rotate::MoveToPrevious(filePath);
         }
         s_file = CreateFileW(
             filePath.c_str(),
@@ -246,6 +247,7 @@ bool AppendLineToFile(const std::wstring& filePath, const std::string& line)
             DebugLine("CreateFileW failed for MELEVR_Log.txt. " + FormatWindowsError(GetLastError()));
             return false;
         }
+        s_budget.Opened(mevr_log_rotate::FileBytes(filePath));  // [MEVR]
     }
 
     const std::string bytes = line + "\r\n";
@@ -256,6 +258,7 @@ bool AppendLineToFile(const std::wstring& filePath, const std::string& line)
         DebugLine("WriteFile failed for MELEVR_Log.txt. " + FormatWindowsError(writeResult ? ERROR_SUCCESS : GetLastError()));
         return false;
     }
+    s_budget.Wrote(bytesWritten);  // [MEVR]
 
     return true;
 }

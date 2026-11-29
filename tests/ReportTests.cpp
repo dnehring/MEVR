@@ -446,6 +446,44 @@ void TestReportMd() {
     RCHECK(report::IssueUrl(b).size() < 8000);
 }
 
+// A report from the game's menu (research/100): the moment, the issue's title and "what happened", the newest reports kept.
+void TestMoment() {
+    report::Moment m = report::ParseMoment(
+        R"({"head": {"valid": true}, "mod": {"built": "x", "gameMode": 3, "weapon": {"type": "pistol", "key": "0x1"}, "map": "BIOA_NOR10"}})");
+    RCHECK(m.map == "BIOA_NOR10");
+    RCHECK(m.weapon == "pistol");
+    RCHECK(m.gameMode == "3");
+    RCHECK(report::ParseMoment(R"({"mod": null})").map.empty());
+    RCHECK(!report::ParseMoment("not json").Any());
+
+    report::Bundle b = SampleBundle();
+    RCHECK(!Has(report::BuildReportMd(b), "## The moment"));
+    b.moment = m;
+    b.moment.description = "the pistol went through the wall when I reloaded";
+    b.moment.snapshot = "2026-11-29-report.json";
+    b.moment.recentSeconds = 29.6;
+    std::string const md = report::BuildReportMd(b);
+    RCHECK(Has(md, "## The moment (reported from the game's menu)"));
+    RCHECK(Has(md, "> the pistol went through the wall when I reloaded"));
+    RCHECK(Has(md, "- Level: BIOA_NOR10"));
+    RCHECK(Has(md, "recording/recent.mevrrec"));
+    RCHECK(md.find("## The moment") < md.find("## System"));
+    std::string const url = report::IssueUrl(b);
+    RCHECK(Has(url, "&title=%5BBug%5D%20the%20pistol%20went%20through"));
+    RCHECK(Has(url, "&happened=the%20pistol"));
+    RCHECK(Has(url, "In%20BIOA_NOR10"));
+    b.moment.description = std::string(20000, 'w');  // a long description is cut to fit the URL
+    RCHECK(report::IssueUrl(b).size() < 8000);
+
+    namespace fs = std::filesystem;
+    std::vector<fs::path> const zips = {"MEVR-report-2026-11-29-1405.zip", "notes.txt", "MEVR-report-2026-11-28-0900.zip",
+                                        "MEVR-report-2026-11-29-1200.zip", "other.zip"};
+    std::vector<fs::path> const old = report::OldReports(zips, 2);
+    RCHECK(old.size() == 1 && old[0] == fs::path("MEVR-report-2026-11-28-0900.zip"));
+    RCHECK(report::OldReports(zips, 5).empty());
+    RCHECK(report::OldReports(zips, 0).size() == 3);
+}
+
 void TestMarks() {
     namespace marks = mevr::install::report_marks;
     using namespace std::chrono_literals;
@@ -467,5 +505,6 @@ void RunReportTests(int& failures) {
     TestCrash();
     TestSettings();
     TestReportMd();
+    TestMoment();
     TestMarks();
 }

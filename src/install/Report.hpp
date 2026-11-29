@@ -154,6 +154,19 @@ struct System {
     std::string resolution;        // "headset 2824x2880 per eye; rendering 2118x2160"
 };
 
+// ---- The moment (a report from the game's menu, research/100) --------------------------------------------------------
+struct Moment {
+    std::string description;   // what the player said happened (dictated in the menu)
+    std::string map;           // the level's package ("BIOA_NOR10"), from the snapshot's mod state
+    std::string weapon;        // the gun's kind in hand ("pistol", "none")
+    std::string gameMode;      // the mod's game mode number, as text
+    std::string snapshot;      // the snapshot's file name in the zip
+    double recentSeconds = 0;  // the movements before the menu opened (recording/recent.mevrrec)
+    bool Any() const { return !description.empty() || !map.empty() || !snapshot.empty() || recentSeconds > 0; }
+};
+// The level, the weapon and the game mode from a snapshot's JSON ("mod": the mod's state); the others stay empty.
+Moment ParseMoment(std::string_view snapshotJson);
+
 // ---- The bundle ---------------------------------------------------------------------------------------------------
 struct File {
     std::string name;  // in the zip: "logs/LE1MEVR.log"
@@ -178,6 +191,7 @@ struct Bundle {
     std::vector<std::string> missing;  // files looked for and not there
     std::string reportMd;
     bool snapshot = false;
+    Moment moment;
 };
 
 // Pure: REPORT.md for a bundle (kept under kReportMdBudget).
@@ -186,8 +200,11 @@ std::string BuildReportMd(Bundle const& bundle);
 std::string Headline(Bundle const& bundle);
 // The non-personal summary (versions, Windows, GPU, runtime, headset, controllers, the headline): for the issue form.
 std::string IssueSummary(Bundle const& bundle);
-// https://github.com/dnehring/MEVR/issues/new?template=bug.yml&title=...&version=...&summary=... (under 8 KB).
+// https://github.com/dnehring/MEVR/issues/new?template=bug.yml&title=...&version=...&summary=...[&what=...] (under 8 KB).
+// With the player's description, it is the title and the form's "what happened".
 std::string IssueUrl(Bundle const& bundle);
+// The MEVR-report-*.zip files in `folder` past the newest `keep` (by name, which starts with the time): the ones to remove.
+std::vector<std::filesystem::path> OldReports(std::vector<std::filesystem::path> zips, int keep);
 std::string UrlEncode(std::string_view text);
 
 // ---- Reading the machine, writing the zip ------------------------------------------------------------------------
@@ -199,8 +216,12 @@ struct Options {
     std::filesystem::path outputDir;   // empty: the Desktop, else Documents
     std::string store;                 // "Steam", "EA app" (empty: worked out from the folder)
     bool snapshot = false;             // the latest snapshot's JSON and eye PNGs
+    bool worldEyes = false;            // the eyes' world alone (-left-world.png) where the snapshot has it: one taken with the menu open
     bool perf = false;                 // the newest frame-timing capture (perf\<stamp>-probe.json, -frames.csv, -ticks.csv)
     std::int64_t now = 0;              // the zip's name and times (0: now)
+    std::string description;           // the player's own words (the in-game menu's dictation)
+    std::filesystem::path recent;      // the last seconds of movement (plugin/TestLoop's SaveRecent), added as recording/recent.mevrrec
+    int keepNewest = 0;                // > 0: afterwards only the newest this many MEVR-report-*.zip stay in the folder written to
 };
 
 Bundle Collect(Options const& options, Redactor const& redactor);

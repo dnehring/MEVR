@@ -23,7 +23,9 @@ The player's menu: the glass board in RmlUi, in the host. Moved verbatim from CL
   all 3"): a let-go at the holster puts the gun away. The request behind the old button stays for `mevr omni holster` (the
   host's `game_back`; `game/GameMenuRequest`'s Holster: `SFXGameModeDefault.TryHolster` on ME1 and ME2, only while a weapon is
   drawn; ME3's `holsters::PutAway`, `SFXInventoryManager.SetCurrentWeapon(None)` behind `[Holsters] le3PutAway`).
-  No pad press: the old fake Start
+  **Report a bug** (2026-11-29, the owner: in the menu rather than in gameplay) opens the `report` section, where the player
+  dictates what happened and saves a report (docs/systems/installer-and-release.md "Report a problem",
+  [research/100](../../research/100-in-game-bug-reports.md)). No pad press: the old fake Start
   (2026-10-25) never reached the game (2026-10-26). Logs `main menu request:`, `main menu: opened the game's pause menu
   (<class>.ShowMenuGui returned 1; ...)`, `main menu: holstered the weapon`; snapshots `"mod"."gameMenu"`. **On ME2 and ME3 a
   third entry, Leave** (the owner's answer to question 16, 2026-11-17; research/28 "Leave"): their B tap's `LeaveWorld` (the

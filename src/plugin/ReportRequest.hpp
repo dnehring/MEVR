@@ -14,6 +14,19 @@ namespace mevr::host::report_request {
 
 // Starts a report. The message for the menu.
 void Request(bool snapshot, bool perf, std::string& message);
+
+// The menu's "Report a bug" page (research/100): first, on the report's own thread, a snapshot of the paused game (the menu
+// is open) and the last seconds of movement kept in memory (testloop::SaveRecent, %LOCALAPPDATA%\MEVR\reports\recent.mevrrec);
+// then the setup as above, with the player's words. Its zip goes to %LOCALAPPDATA%\MEVR\reports (the newest 5 kept), and
+// once the game has quit the setup opens the issue page, filled in, and that folder. Nothing is ever sent.
+struct BugReport {
+    std::string description;  // dictated on the page (may be empty)
+    bool snapshot = true;
+    bool recent = true;
+    bool perf = false;
+    bool issueAfterGame = true;
+};
+void Request(BugReport const& report, std::string& message);
 // The last request's outcome for the menu ("Writing the report...", "Saved to the Desktop: ..."), or "" (re-read at most
 // every second).
 std::string StatusText();

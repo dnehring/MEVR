@@ -101,6 +101,42 @@ std::uint64_t gNextLogMs = 0;
 unsigned gTaken = 0, gListens = 0;
 std::string gLastLine;
 
+// The menu's bug report (research/100 section 3): while it dictates, the recognizer's lines are the description, not orders.
+std::atomic<bool> gDictateListen{false};  // the page's Speak is on
+std::atomic<bool> gDictating{false};      // its lines are taken here (until the listen's end after Stop)
+std::mutex gDictationMutex;
+std::vector<std::pair<std::uint64_t, std::string>> gDictation;  // by line id, in order
+std::string gDictationBefore;  // what earlier listens of the same description said
+
+void TakeDictation() {
+    if (!gDictating.load()) return;
+    if (!gLoaded.load()) {
+        gDictating.store(gDictateListen.load());  // nothing comes; a restarted recognizer starts with no listen
+        return;
+    }
+    if (!gDictateListen.load()) {
+        vr::voice::State state;
+        gFns.state(&state, sizeof state);
+        if (state.listening == 0 && state.draining == 0) {
+            gDictating.store(false);  // taken below one last time: the listen is over even if its end came already
+        }
+    }
+    vr::voice::Line line;
+    while (gFns.take(&line, sizeof line) != 0) {
+        std::lock_guard<std::mutex> lock(gDictationMutex);
+        if (line.endOfListen != 0) {
+            if (!gDictateListen.load()) gDictating.store(false);  // Stop, and the final words are in
+            continue;
+        }
+        auto it = std::find_if(gDictation.begin(), gDictation.end(), [&](auto const& l) { return l.first == line.id; });
+        if (it == gDictation.end()) {
+            gDictation.emplace_back(line.id, line.text);
+        } else {
+            it->second = line.text;
+        }
+    }
+}
+
 void DllLog(int level, char const* message) {
     if (level == 0) {
         log::Info("{}", message);
@@ -433,7 +469,9 @@ void OnPresent() {
     }
     bool const request = gRequestListenUntilMs.load() > now;
     int const mod = gModListen.load();
-    Apply(key || request || mod == 1 ? 1 : mod == 2 ? 2 : 0);  // the push-to-talk wins over an open listen (it ducks)
+    bool const dictate = gDictateListen.load();
+    Apply(key || request || dictate || mod == 1 ? 1 : mod == 2 ? 2 : 0);  // the push-to-talk wins over an open listen (it ducks)
+    TakeDictation();
     if (gLoaded.load() && now >= gNextLogMs) {
         gNextLogMs = now + 30000;
         vr::voice::State s;
@@ -463,7 +501,7 @@ void SetListen(int on) {
 }
 
 bool TakeLine(vr::voice::Line* out) {
-    if (out == nullptr || !gLoaded.load()) return false;
+    if (out == nullptr || !gLoaded.load() || gDictating.load()) return false;  // a report's description isn't an order
     if (gFns.take(out, sizeof *out) == 0) return false;
     ++gTaken;
     gLastLine = out->text;
@@ -562,6 +600,42 @@ float Level() {
     vr::voice::State s;
     gFns.state(&s, sizeof s);
     return s.level;
+}
+
+void SetDictation(bool listen) {
+    if (listen == gDictateListen.load()) return;
+    if (listen && !gLoaded.load()) return;  // no recognizer: the page says so
+    if (listen) {
+        std::lock_guard<std::mutex> lock(gDictationMutex);
+        for (auto const& l : gDictation) {
+            if (!l.second.empty()) gDictationBefore += (gDictationBefore.empty() ? "" : " ") + l.second;
+        }
+        gDictation.clear();
+        gDictating.store(true);
+    }
+    gDictateListen.store(listen);
+    log::Info("voice: {} the report's description", listen ? "listening for" : "stopped listening for");
+}
+
+Dictation GetDictation() {
+    Dictation d;
+    d.listening = gDictateListen.load();
+    d.finishing = !d.listening && gDictating.load();
+    d.available = gLoaded.load();
+    std::lock_guard<std::mutex> lock(gDictationMutex);
+    d.text = gDictationBefore;
+    for (auto const& l : gDictation) {
+        if (!l.second.empty()) d.text += (d.text.empty() ? "" : " ") + l.second;
+    }
+    return d;
+}
+
+void ClearDictation() {
+    gDictateListen.store(false);
+    gDictating.store(false);
+    std::lock_guard<std::mutex> lock(gDictationMutex);
+    gDictation.clear();
+    gDictationBefore.clear();
 }
 
 std::string StatusJson() {

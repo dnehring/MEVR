@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "logger.h"
+#include "../MevrLogRotate.h"  // [MEVR]
 
 #include <ShlObj.h>
 
@@ -101,6 +102,10 @@ void WriteHeader(FILE* f) noexcept
     fflush(f);
 }
 
+// [MEVR] each launch starts a fresh ME3PassiveDxgiProbe.log and keeps the one before as ME3PassiveDxgiProbe.prev.log; a
+// launch's file past 32 MB moves there too and a new one starts (src/halcyon/MevrLogRotate.h, research/100 section 5).
+mevr_log_rotate::SessionBudget g_budget;
+
 // Called with g_mutex held.
 FILE* OpenOnce() noexcept
 {
@@ -111,7 +116,12 @@ FILE* OpenOnce() noexcept
         FILE* file = nullptr;
         const std::wstring dir = BaseDir();
         if (EnsureDirTree(dir))
-            file = _wfsopen(ME2VR::Log::LogPath().c_str(), L"ab", _SH_DENYWR);
+        {
+            const std::wstring path = ME2VR::Log::LogPath();
+            mevr_log_rotate::MoveToPrevious(path);  // [MEVR]
+            file = _wfsopen(path.c_str(), L"ab", _SH_DENYWR);
+            if (file != nullptr) g_budget.Opened(mevr_log_rotate::FileBytes(path));  // [MEVR]
+        }
         if (file == nullptr)
         {
             const std::wstring fb = FallbackPath();
@@ -212,12 +222,20 @@ void Line(const std::string& line) noexcept
         {
             SYSTEMTIME st = {};
             GetLocalTime(&st);
-            fprintf_s(file,
+            const int written = fprintf_s(file,
                       "%04u-%02u-%02u %02u:%02u:%02u.%03u | %s\r\n",
                       st.wYear, st.wMonth, st.wDay,
                       st.wHour, st.wMinute, st.wSecond, st.wMilliseconds,
                       line.c_str());
             fflush(file);
+            // [MEVR] the cap: the next line opens a fresh file (OpenOnce moves this one to .prev).
+            if (written > 0) g_budget.Wrote(static_cast<unsigned long long>(written));
+            if (g_budget.Full())
+            {
+                fclose(file);
+                g_file = nullptr;
+                g_fileTried = false;
+            }
         }
         // Without a debugger attached this is a kernel round trip per line for nobody.
         if (IsDebuggerPresent()) OutputDebugStringA((line + "\r\n").c_str());

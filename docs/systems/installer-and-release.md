@@ -70,6 +70,16 @@ MEVR Setup, reports, the shipped defaults and release engineering (the skill rel
   --from-game` at once, background priority, no window) and the crash offer (`install/ReportMarks`) write a redacted
   `MEVR-report-<date-time>.zip` to the Desktop with REPORT.md first (`install/Report`, `install/Zip`; unit-tested). Never
   uploads anything. Issue form: `.github/ISSUE_TEMPLATE/bug.yml`. The build's commit: `tools/cmake/BuildInfo.cmake`.
+- **Report a bug** (the menu's top bar, [research/100](../../research/100-in-game-bug-reports.md) section 5, 2026-11-29):
+  - the player dictates what happened (`plugin/Voice` dictation, never taken as orders);
+  - Save takes a snapshot of the paused game and the 30 s of movement before the menu opened, kept in memory only
+    (`plugin/TestLoop` `SaveRecent`, `[Report] recentSeconds`);
+  - the zip goes to `%LOCALAPPDATA%\MEVR\reports`, the newest 5 kept, with REPORT.md's "The moment" (the words, the level
+    from `mod.map`, the weapon) and `recording/recent.mevrrec`;
+  - after the game quits, the setup opens the pre-filled issue page (title and `happened` from the words) and the folder.
+    Nothing is posted.
+- **Halcyon's logs are capped** (`src/halcyon/MevrLogRotate.h`): a fresh file each launch, the one before kept as
+  `.prev`, and a new file past 32 MB within a launch.
 
 ## The owner's dev settings are the shipped defaults
 
