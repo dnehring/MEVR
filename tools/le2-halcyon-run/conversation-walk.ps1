@@ -5,7 +5,7 @@
 # ME1's console word: no game pad, so the game's own wheel is not steered) at each wheel while it is up and again during the line
 # after the pick, then the walk's own account (`mevr convo walking`, the scene's `walk:` end line) and the records from above.
 #
-#   tools\le2-halcyon-run\conversation-walk.ps1 -Holder <you> [-Game LE2|LE3] -Start fire:<Class>:<text> [-StartInput 0]
+#   tools\le2-halcyon-run\conversation-walk.ps1 -Holder <you> [-Game LE2|LE3] -Start fire:<Class>:<text>|wait [-StartInput 0]
 #       [-Rule wheel|always] [-Guard on|off] [-Wheels 2] [-PushS 3] [-Seconds 60] [-Tag walk] [-Stances] [-Before 'line', ...]
 #       [-Moment] [-Pitch <deg>]
 #
@@ -68,9 +68,14 @@ try {
         Steer-Note ("before: {0}: {1}" -f $line, (Steer-Ask $line).Trim())
         Start-Sleep -Milliseconds 1500
     }
-    if ($Start -notmatch '^fire:([A-Za-z0-9_.]+):(.*)$') { throw '-Start: fire:<Class>:<text>' }
-    Steer-Note ('instances: ' + (Steer-Ask ("mevr instances {0} {1}" -f $Matches[1], $Matches[2])).Trim())
-    Steer-Note ('activate: ' + (Steer-Ask "mevr activate 0 $StartInput").Trim())
+    if ($Start -eq 'wait') {
+        Steer-Note 'start: none fired (the level plays its own scene: the prologue)'
+    } elseif ($Start -match '^fire:([A-Za-z0-9_.]+):(.*)$') {
+        Steer-Note ('instances: ' + (Steer-Ask ("mevr instances {0} {1}" -f $Matches[1], $Matches[2])).Trim())
+        Steer-Note ('activate: ' + (Steer-Ask "mevr activate 0 $StartInput").Trim())
+    } else {
+        throw '-Start: fire:<Class>:<text> or wait'
+    }
     $deadline = (Get-Date).AddSeconds($Seconds)
     $walked = 0
     $pushes = @(@(0, 1), @(1, 0), @(0, -1), @(-1, 0))

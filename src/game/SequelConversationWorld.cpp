@@ -2416,6 +2416,7 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
         gM.on = true;
         gM.provisional = true;
         gM.serial = ++gSerial;
+        gM.walkCutSeen = gCutSerial;  // (the walk's latch counts the cuts from here: SequelWalk.inc)
         gStances = {};
         gM.startMs = now;
         gM.stepMs = now;
@@ -2837,6 +2838,7 @@ void Tick(conversation_world::Link const& link) {
         gFootSettledAtStart = gLastFootRunMs >= 3000 && gFoot.valid && (GetTickCount64() - gFoot.ms < 2000 || gOnlyScenesSinceFoot);
         gC.on = true;
         gC.serial = ++gSerial;
+        gC.walkCutSeen = gCutSerial;  // a Cut opening's dip is a cut for the walk's latch; a Stay or WalkIn's isn't (SequelWalk.inc)
         gC.controller = conversation;
         gC.startMs = now;
         gStances = {};
