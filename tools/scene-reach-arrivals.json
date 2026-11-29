@@ -11,6 +11,7 @@
   {"id": "open-late", "save": "John_12_Soldier_190924_4ee650d\\Save_0036.pcsav", "open": true}
  ],
  "LE3": [
+  {"id": "citadel-gameplay", "fixture": {"from": "%LOCALAPPDATA%\\MEVR\\beta-fixtures\\ME3\\citadel-gameplay.pcsav", "career": "John_12_Vanguard_021024_46e6e39", "slot": 990}},
   {"id": "citadel-ride-0", "save": "John_12_Vanguard_021024_46e6e39\\Save_0090.pcsav", "route": ["mevr convo pick 0"]},
   {"id": "citadel-ride-1", "save": "John_12_Vanguard_021024_46e6e39\\Save_0090.pcsav", "route": ["mevr convo pick 1"]},
   {"id": "citadel-ride-2", "save": "John_12_Vanguard_021024_46e6e39\\Save_0090.pcsav", "route": ["mevr convo pick 2"]},

@@ -118,6 +118,31 @@ Case 'a save landing on a wheel is answered after the wait, then gameplay decide
     Check (-not (ConvertFrom-LoadPickReply '' 0).picked)
     Check (-not (ConvertFrom-LoadPickReply 'conversation world: picked position 0 at wheel location 2: not called' 0).picked)
 }
+Case 'a fixture by id: its runner slot, the career token checked, the committed table names ME3 citadel-gameplay' {
+    $base = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\build-runner-tests'))
+    $dir = Join-Path $base ([Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory $dir | Out-Null
+    try {
+        $json = Join-Path $dir 'arrivals.json'
+        $table = [ordered]@{ LE3 = @(
+            [ordered]@{ id = 'gameplay'; fixture = [ordered]@{ from = '%LOCALAPPDATA%\MEVR\beta-fixtures\ME3\x.pcsav'; career = 'Some_Career_1'; slot = 990 } },
+            [ordered]@{ id = 'player-slot'; fixture = [ordered]@{ from = 'x'; career = 'Some_Career_1'; slot = 31 } },
+            [ordered]@{ id = 'bad-career'; fixture = [ordered]@{ from = 'x'; career = 'two words'; slot = 991 } },
+            [ordered]@{ id = 'state'; fixture = [ordered]@{ from = 'x'; career = 'Some_Career_1'; slot = 992; state = 100 } },
+            [ordered]@{ id = 'ride'; save = 'Some_Career_1\Save_0090.pcsav'; route = @('mevr convo pick 0') }) }
+        [IO.File]::WriteAllText($json, ($table | ConvertTo-Json -Depth 5))
+        $f = Get-LoadFixture 'gameplay' LE3 $json
+        Check ($f.file -ceq 'Save_0990.pcsav' -and $f.career -ceq 'Some_Career_1' -and $f.from -eq (Join-Path $env:LOCALAPPDATA 'MEVR\beta-fixtures\ME3\x.pcsav'))
+        foreach ($id in @('player-slot', 'bad-career', 'state', 'ride', 'missing')) { Reject { Get-LoadFixture $id LE3 $json } }
+        Reject { Get-LoadFixture 'gameplay' LE2 $json }
+        $real = Get-LoadFixture 'citadel-gameplay' LE3 (Join-Path $PSScriptRoot '..\scene-reach-arrivals.json')
+        Check ($real.file -ceq 'Save_0990.pcsav' -and $real.from -like '*\MEVR\beta-fixtures\ME3\citadel-gameplay.pcsav')
+    } finally {
+        $resolved = [IO.Path]::GetFullPath($dir)
+        if (-not $resolved.StartsWith($base + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe test cleanup path' }
+        Remove-Item -LiteralPath $resolved -Recurse -Force
+    }
+}
 Case 'LE3 mode flags must be actual true booleans' {
     $session = [pscustomobject]@{ desktopDump = $true; engineProbe = $true; engineRequests = $true }
     Assert-LoadMode $session LE3

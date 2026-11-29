@@ -5,6 +5,9 @@ param(
     [Parameter(Mandatory)][string]$Holder,
     [ValidateSet('LE2', 'LE3')][string]$Game = 'LE2',
     [string]$Save,
+    # A runner fixture by id (tools/scene-reach-arrivals.json, e.g. ME3's citadel-gameplay): copied into its runner slot
+    # (990-999) of its career, then loaded as -Save; restore.ps1 moves the copy aside with the run's other files.
+    [string]$Fixture,
     [switch]$RendererPreview,
     [ValidateRange(5, 1800)][int]$TimeoutSeconds = 180,
     # A save that lands on a conversation wheel (game mode 7: ME3's Save_0090, the docking officer's ride) gets this reply
@@ -17,7 +20,8 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\session-common.ps1"
 . "$PSScriptRoot\load-common.ps1"
 . "$PSScriptRoot\..\common.ps1"
-if ($Game -eq 'LE3' -and -not $Save) { throw 'LE3 loading requires explicit -Save; no default or newest-save inference' }
+if ($Save -and $Fixture) { throw 'Give -Save or -Fixture, not both' }
+if ($Game -eq 'LE3' -and -not $Save -and -not $Fixture) { throw 'LE3 loading requires explicit -Save or -Fixture; no default or newest-save inference' }
 $names = Get-RunNames $Game
 $desktop = $Game -eq 'LE3' -and -not $RendererPreview
 $open = Read-RunSession $Holder $Game $desktop $desktop $desktop ([bool]$RendererPreview)
@@ -45,6 +49,17 @@ Assert-LoadOwner
 $profile = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'BioWare\Mass Effect Legendary Edition'
 if (-not $open.profile -or [IO.Path]::GetFullPath($open.profile) -ine [IO.Path]::GetFullPath($profile)) { throw 'Save profile differs from the protected backup' }
 $saves = Join-Path $profile "Save\$($names.folder)"
+if ($Fixture) {
+    $fx = Get-LoadFixture $Fixture $Game (Join-Path $PSScriptRoot '..\scene-reach-arrivals.json')
+    if (-not (Test-Path -LiteralPath $fx.from -PathType Leaf)) { throw "Fixture '$Fixture' isn't on this machine: $($fx.from)" }
+    $careerDir = Join-Path $saves $fx.career
+    if (-not (Test-Path -LiteralPath $careerDir -PathType Container)) { throw "Fixture '$Fixture' needs the career folder $($fx.career)" }
+    $target = Join-Path $careerDir $fx.file
+    if (-not (Test-Path -LiteralPath $target) -or (Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $fx.from).Hash) {
+        Copy-Item -LiteralPath $fx.from -Destination $target -Force   # the runner's own slot (990-999), never a player's
+    }
+    $Save = Join-Path $fx.career $fx.file
+}
 if (-not $Save) {
     $found = @(Get-ChildItem -LiteralPath $saves -Directory -Filter 'VR_*' | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'Save_0004.pcsav') })
     if ($found.Count -ne 1) { throw 'Expected one LE2 VR career with Save_0004.pcsav; supply -Save explicitly' }

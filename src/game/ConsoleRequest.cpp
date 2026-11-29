@@ -81,8 +81,8 @@
 #include "mod/GameplayActions.hpp"
 
 #include <Windows.h>
-#if defined(MEVR_GAME_LE2)
-#include <ShlObj.h>  // SHGetKnownFolderPath: "mevr save"'s career folder (ME2)
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+#include <ShlObj.h>  // SHGetKnownFolderPath: "mevr save"'s career folder (ME2, ME3)
 
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "ole32.lib")
@@ -2181,8 +2181,9 @@ std::string LoadSave(ue3::Object* engine, std::istringstream& words) {
     return "mevr load: queued " + Describe(careerField, nameField, indexField, typeField);
 }
 
-#if defined(MEVR_GAME_LE2)
-// "mevr save <index>" (lane BETA9, research/le2-tutorial-gates.md "Lane BETA9"): a fixture the game writes itself, at a place
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+// "mevr save <index>" (lane BETA9, research/le2-tutorial-gates.md "Lane BETA9"; ME3 since lane STEREO2, 2026-11-29: the
+// runner's Citadel gameplay fixture): a fixture the game writes itself, at a place
 // a script reached (the plot, the squad and the streaming exactly as play left them): BioPlayerController.SaveGame(SaveIndex),
 // the manual save the Save screen ends in (SaveGameEx with the descriptor's Index), after the controller's own
 // CanSave(Reason) (combat, a vehicle, a script's no-save and the game mode refuse). Only Save_0990..Save_0999 of the current
@@ -2199,7 +2200,12 @@ std::optional<std::filesystem::path> CareerSaveFile(std::string const& career, i
     HRESULT const found = SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &documents);
     std::optional<std::filesystem::path> result;
     if (SUCCEEDED(found) && documents != nullptr && !career.empty()) {
-        result = std::filesystem::path(documents) / L"BioWare" / L"Mass Effect Legendary Edition" / L"Save" / L"ME2" /
+#if defined(MEVR_GAME_LE3)
+        wchar_t const* const gameFolder = L"ME3";
+#else
+        wchar_t const* const gameFolder = L"ME2";
+#endif
+        result = std::filesystem::path(documents) / L"BioWare" / L"Mass Effect Legendary Edition" / L"Save" / gameFolder /
                  ue3::memory::Widen(career) / std::format(L"Save_{:04}.pcsav", index);
     }
     CoTaskMemFree(documents);
@@ -2264,6 +2270,8 @@ std::string WriteSave(ue3::Object* pc, ue3::Object* engine, std::istringstream& 
     }
     return std::format("mevr save: queued the game's manual save {} of career '{}' ({})", index, career, ini::Utf8(*file));
 }
+#endif
+#if defined(MEVR_GAME_LE2)
 
 // "mevr plot int|bool <index>" (lane BETA9): one plot value as the game reads it (BioWorldInfo.GetGlobalVariables, then the
 // table's GetInt or GetBool): a script's check of a level's state (Lazarus's ProCer_LevelState is int 477, the in-squad bools
@@ -2569,6 +2577,7 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
 #endif
     if (verb == "load") return LoadSave(ue3::runtime::GameEngine(), words);
     if (verb == "savedesc") return CurrentSave(ue3::runtime::GameEngine());
+    if (verb == "save") return WriteSave(pc, ue3::runtime::GameEngine(), words);  // a fixture the game writes (Save_0990..0999)
     if (verb == "state") return State(pc);
     if (verb == "instances") return InstancesLe2(words);  // a scene's Kismet start (ME2's lines; the conversations' fixtures, lane FPC3)
     if (verb == "activate") return ActivateLe2(words);

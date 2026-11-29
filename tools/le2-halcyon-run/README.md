@@ -101,6 +101,14 @@ tools\le2-halcyon-run\finish.ps1 -Holder <session name>                         
   `-WheelPick <n>` (default 0; the wheel's first position when it hasn't that one; `-1` never) with `mevr convo pick` once the
   wheel has stood `-WheelAfterSeconds` (default 6), then waits for gameplay and `game-watch.ps1 -UntilWorld`. The receipt's
   `wheelPicks` lists them. Offline: `test-load.ps1`'s Save_0090 case.
+- **Fixtures by id**: `load.ps1 -Fixture <id>` takes an entry of `tools/scene-reach-arrivals.json` with a `fixture` (a save
+  kept in `%LOCALAPPDATA%\MEVR\beta-fixtures\<ME2|ME3>\`, never committed), copies it into its career's runner slot (990-999)
+  and loads it; restore moves the copy aside. ME3's standard gameplay fixture is `citadel-gameplay` (BioP_CitHub on foot after
+  the docking ride, written with `mevr save 990` on 2026-11-29, the owner's ask): no ride, no wheel.
+- **ME3's HDR answer from the first frame**: `prep.ps1 -Game LE3 -RendererPreview -PreviewHdrDisplay 0` (or `-1`) writes
+  `[Colour] hdrDisplay` into the protected text with Colour's own first keys, so Colour appends nothing and the launch doesn't
+  wait for its block. ME3 asks GetDesc1 and decides its swap chain's format at startup (lane STEREO2 measured a key appended
+  after the launch: format 28 stayed). Recorded with the stretch's options like `-SubmitDepth`.
 
 ## Smoke runs on a mission's real path, and the session judge
 

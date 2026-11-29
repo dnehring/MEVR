@@ -17,6 +17,7 @@ param(
     [switch]$Diagnostics,
     [switch]$FirstVrStart,                                   # LE2: let the host's first-VR-start rule size the render target
     [switch]$SubmitDepth,                                    # LE2 VR, LE3 -RendererPreview: [Stereo] submitDepth = 1, per-eye depth on the world layer (research/80)
+    [ValidateSet('', '-1', '0')][string]$PreviewHdrDisplay = '',   # LE3 -RendererPreview: [Colour] hdrDisplay from the first frame ('0': the display's own HDR answer, the float frame on an HDR desktop)
     [string]$CalibrationKey = ''                             # LE2: [Debug] calibrationKey (a controller type, or 'owner':
                                                              # calibration.ini's [Calibration] last, read only; tools/owner-calibration.ps1)
 )
@@ -36,6 +37,7 @@ Assert-RunMode $Game ([bool]$DesktopDump) ([bool]$EngineProbe) ([bool]$EngineReq
 if ($DesktopDump -and $Diagnostics) { throw '-Diagnostics requires a renderer session' }
 if (-not $RendererPreview -and $PSBoundParameters.ContainsKey('PreviewRendererMode')) { throw '-PreviewRendererMode requires RendererPreview' }
 if (-not $RendererPreview -and $PSBoundParameters.ContainsKey('PreviewMirrorEvery')) { throw '-PreviewMirrorEvery requires RendererPreview' }
+if (-not $RendererPreview -and $PreviewHdrDisplay) { throw '-PreviewHdrDisplay requires RendererPreview' }
 if (-not $RendererPreview -and ($PreviewEyeFrustum -or $PreviewSharedWindow -or $PSBoundParameters.ContainsKey('PreviewRenderSize'))) { throw '-PreviewEyeFrustum, -PreviewSharedWindow and -PreviewRenderSize require RendererPreview' }
 . "$PSScriptRoot\..\common.ps1"
 $W = (Resolve-Path "$PSScriptRoot\..\..").Path
@@ -102,6 +104,7 @@ if (-not $open) {
         $open | Add-Member -NotePropertyName previewEyeFrustum -NotePropertyValue ([bool]$eyeFrustum)
         $open | Add-Member -NotePropertyName previewRenderSize -NotePropertyValue $PreviewRenderSize
         $open | Add-Member -NotePropertyName previewSubmitDepth -NotePropertyValue ([bool]$SubmitDepth)   # research/80 section 13
+        $open | Add-Member -NotePropertyName previewHdrDisplay -NotePropertyValue $PreviewHdrDisplay   # [Colour] hdrDisplay (lane STEREO2)
         $environment = @(Backup-PreviewEnvironment $S $previewPaths)
         $open | Add-Member -NotePropertyName previewEnvironment -NotePropertyValue $environment
     }
@@ -122,7 +125,8 @@ if (-not $open) {
         $options = Get-PreviewOptions $open
         if ($options.mode -ne $PreviewRendererMode -or $options.diagnostics -ne [bool]$Diagnostics -or
             $options.mirrorEvery -ne $PreviewMirrorEvery -or $options.eyeFrustum -ne [bool]$eyeFrustum -or
-            $options.renderSize -ne $PreviewRenderSize -or $options.submitDepth -ne [bool]$SubmitDepth) { throw 'Preview options changed; restore before starting a different experiment' }
+            $options.renderSize -ne $PreviewRenderSize -or $options.submitDepth -ne [bool]$SubmitDepth -or
+            $options.hdrDisplay -ne $PreviewHdrDisplay) { throw 'Preview options changed; restore before starting a different experiment' }
     }
     "The stretch in $($open.session) is open: redeploying only"
 }
@@ -143,7 +147,7 @@ if ($RendererPreview) {
     $channel = Join-Path $env:LOCALAPPDATA 'MEVR'
     Backup-RunConsole $open $current $channel
     Backup-RunConsole $open $current $channel -Names (Get-PreviewChannels) -Metadata 'previewChannelsBefore' -Directory 'preview-channels-before'
-    [IO.File]::WriteAllText("$b\ASI\LE3MEVR.ini", (Get-PreviewModConfig ([bool]$SubmitDepth)))
+    [IO.File]::WriteAllText("$b\ASI\LE3MEVR.ini", (Get-PreviewModConfig ([bool]$SubmitDepth) $PreviewHdrDisplay))
     [IO.File]::WriteAllText((Join-Path $b 'MELE3VR.ini'), (Get-PreviewRendererConfig $PreviewRendererMode ([bool]$Diagnostics) $PreviewMirrorEvery ([bool]$eyeFrustum) $PreviewRenderSize))
     $previewSize = Get-PreviewRenderSize $PreviewRenderSize
     & powershell -NoProfile -ExecutionPolicy Bypass -File "$W\tools\vr-game-settings.ps1" -Game LE3 -GameRoot $install -ResX $previewSize.width -ResY $previewSize.height -Sdr

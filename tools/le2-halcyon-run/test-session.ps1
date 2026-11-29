@@ -480,6 +480,21 @@ try {
         Check (-not (Get-PreviewOptions ([pscustomobject]@{})).submitDepth)
         Check ((Get-PreviewOptions ([pscustomobject]@{ previewSubmitDepth = $true })).submitDepth)
         Reject { Get-PreviewOptions ([pscustomobject]@{ previewSubmitDepth = 'yes' }) }
+        # prep's -PreviewHdrDisplay (lane STEREO2): the [Colour] block with hdrDisplay in the protected text, from the first frame
+        Check ((Get-PreviewModConfig $false '0') -ceq ((Get-PreviewModConfig) + "[Colour]`r`nhdrDisplay = 0`r`nprofile=auto`r`ncompare=0`r`ndither=0.5`r`n"))
+        Check ((Get-PreviewModConfig $true '-1').EndsWith("submitDepth = 1`r`n[Colour]`r`nhdrDisplay = -1`r`nprofile=auto`r`ncompare=0`r`ndither=0.5`r`n"))
+        Check (-not ((Get-PreviewModConfig) -match 'hdrDisplay'))
+        Reject { Get-PreviewModConfig $false '1' }
+        Reject { Assert-PreviewConfig $bin -HdrDisplay '0' }
+        Check ((Get-PreviewOptions ([pscustomobject]@{})).hdrDisplay -ceq '')
+        Check ((Get-PreviewOptions ([pscustomobject]@{ previewHdrDisplay = '0' })).hdrDisplay -ceq '0')
+        Reject { Get-PreviewOptions ([pscustomobject]@{ previewHdrDisplay = 0 }) }
+        Reject { Get-PreviewOptions ([pscustomobject]@{ previewHdrDisplay = '1' }) }
+        # With the block protected, Colour is never awaited as an appended block (it writes none: profile is there).
+        $all = @('Controls','Holsters','Squad','Throwables','Comfort','Sights','Interact','Vent','Hud','Mako','Cockpit','Galaxy',
+            'WorldUi','Game','SquadContext','SquadOrders','Voice','PowerWheel','Cover','Reload','Hair') | ForEach-Object { "[$_]`r`nenabled=1`r`n" }
+        Check (@(Get-PreviewMissingDefaultSections ((Get-PreviewModConfig $false '0') + ($all -join '')) $false '0').Count -eq 0)
+        Check ((@(Get-PreviewMissingDefaultSections ((Get-PreviewModConfig) + ($all -join '')) $false '') -join ',') -ceq 'Colour')
         $artifacts=@(Get-PreviewArtifacts $bin); Check ($artifacts.Count -eq 6); Assert-RunArtifacts $artifacts
         [IO.File]::WriteAllText($module,'new module'); Reject { Assert-RunArtifacts $artifacts }
         [IO.File]::AppendAllText((Join-Path $bin 'ASI\LE3MEVR.ini'),"`r`nengineProbe=1")

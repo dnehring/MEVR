@@ -171,6 +171,16 @@ began it (`by`), so a later pass can count A only (`-NoFallback`).
 - **Unit-tested** (ctest `mevr-scene-reach`, synthetic records): the walk up from a door marker, one-way drops, thinning, the start
   ranking, the fires, the arrival ranking (measured before recorded), the romance refusal, the straight walk's stand point.
 
+## ME3's gameplay fixture (2026-11-29, lane STEREO2)
+
+The docking ride from Save_0090 cost every ME3 run its first minutes, and a load that met its wheel without a pick never
+reached gameplay (the owner watched one wait). Since 2026-11-29 the arrivals file has `citadel-gameplay`: a save written with
+`mevr save 990` (ME3 now has the verb) after the ride, Shepard on foot in BioP_CitHub, game mode 0. The file is
+`%LOCALAPPDATA%\MEVR\beta-fixtures\ME3\citadel-gameplay.pcsav` (game data, never committed); a run copies it into
+`John_12_Vanguard_021024_46e6e39\Save_0990.pcsav` (the runner's slot), and restore moves the copy aside. `scene-reach.ps1`
+ranks it with the other arrivals (`Arrival-Save`), and any runner check loads it with `load.ps1 -Fixture citadel-gameplay`.
+On another machine the arrival is skipped (no file), as the LE2 fixtures are.
+
 ## Log
 
 - 2026-11-28 23:00-23:45 (lane REACH1): `tools/scene-reach.py`, the arrivals file, conversation-walk.ps1's starts and walk lines,

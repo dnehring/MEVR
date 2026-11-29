@@ -109,6 +109,12 @@ RULES = [
          why="the game made an R16G16B16A16_FLOAT swap chain although [Colour] hdrDisplay = -1 answers SDR: ME2's same-frame "
              "stereo can't capture its first eye in that frame, so both eyes are one picture (gotchas/me2-float-swap-chain; "
              "the 'hdr display:' lines say which output and question decided it)"),
+    dict(id="float-swap-chain-resize", severity="warn",
+         # ME3 (and ME2 after its title): the game resized its swap chain to R16G16B16A16_FLOAT (lane STEREO2, 2026-11-29).
+         pattern=r"^hdr display: the game resized its swap chain: asked \d+x\d+ format 10 .*, now \d+x\d+ format 10,",
+         why="the game resized its swap chain to R16G16B16A16_FLOAT (its HDR question answered HDR: [Colour] hdrDisplay = 0, "
+             "or an output the hook missed): the float frame, where the first eye comes from the game's own target "
+             "([MEVR-STEREO] float frame lines) and the UI goes into the eyes (gotchas/me2-float-swap-chain)"),
     dict(id="traversal-refused-at-slot", severity="warn",
          pattern=r"^traversal: next to (\S+ slot \d+) \(vault over to (\S+ slot \d+)\): the pawn ([\d.]+) m from the slot, facing "
                  r"(\d+) deg off its direction \(dot (-?[\d.]+)\); the game refuses it",
@@ -537,13 +543,16 @@ def stereo_dead_time(lines):
         t = datetime.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S.%f").timestamp()
         times.append(t)
         text = m.group(2)
-        if "[STEREODEAD] SFR presented but" in text:
+        # ME3's renderer says it as its presentation: CAPTURE_STALL_MONO (no fresh first eye: the mono quad in both eyes) until
+        # another submit= line (lane STEREO2, 2026-11-29: its float frame sat there for the whole gameplay).
+        stall = "[PRESENTATION] submit=CAPTURE_STALL_MONO" in text
+        if "[STEREODEAD] SFR presented but" in text or stall:
             episodes += 1
             if dead_since is None:
                 dead_since = t
             if len(examples) < 3:
                 examples.append(raw[:300])
-        elif "[STEREODEAD] recovered" in text and dead_since is not None:
+        elif ("[STEREODEAD] recovered" in text or "[PRESENTATION] submit=" in text) and dead_since is not None:
             dead += t - dead_since
             dead_since = None
     if not times:

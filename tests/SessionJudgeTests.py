@@ -96,11 +96,16 @@ BAD = [
     line(81, "halcyon le2 bridge: the game's swap chain is 4352x2448 format 10 (2 buffers, swap effect 4)"),
     line(82, "[MEVR-STEREO] flat stereo: 4300 of the last minute's 4310 life-size frames went out with both eyes at one place (the "
          "same picture in both eyes: the renderer had no first eye; gotchas/me2-float-swap-chain)", 'warn'),
+    # ME3 with hdrDisplay = 0 (lane STEREO2, 2026-11-29): the title's 8-bit swap chain resized to float at startup.
+    line(83, "hdr display: the game resized its swap chain: asked 3072x2216 format 10 (2 buffers), now 3072x2216 format 10, on "
+         "\\\\.\\DISPLAY1 (hr 0x00000000; 10 display answers so far)"),
 ]
 
 # A quiet stretch: the same modules saying the good things, and the excused look-alikes.
 CLEAN = [
     line(0, "halcyon le2 bridge: the game's swap chain is 4352x2448 format 28 (2 buffers, swap effect 4)"),
+    line(0, "hdr display: the game resized its swap chain: asked 3072x2216 format 28 (2 buffers), now 3072x2216 format 28, on "
+         "\\\\.\\DISPLAY1 (hr 0x00000000; 10 display answers so far)"),
     line(0, "[MEVR-STEREO] submit (pair rendered in mode 2): left eye declared at (-0.0315, 0.0000, 0.0000) fov (-45.0, 45.0, 45.0, "
          "-45.0) deg, right eye at (0.0315, 0.0000, 0.0000) fov (-45.0, 45.0, 45.0, -45.0) deg, 0.0630 m apart"),
     line(0, "arm IK: driving: left and right following the controllers, shoulders under the headset"),
@@ -159,7 +164,7 @@ BAD_RULES = ["armik-third-person-on-foot", "armik-anchor-flapping", "traversal-r
              "holster-stays-out", "holster-unasked-draw", "crouchbody-drop-not-crouched", "process-event-off-thread",
              "swapchain-refused", "first-chance-av-ours", "vr-cover-never-covered", "posture-flip-flop", "frame-rate-low",
              "crash-report", "engine-free-corrupt-pointer", "reflect-field-misfit", "traversal-scene-blocked-matinee",
-             "holster-not-taken", "traversal-step-failed", "stereo-flat", "float-swap-chain"]
+             "holster-not-taken", "traversal-step-failed", "stereo-flat", "float-swap-chain", "float-swap-chain-resize"]
 QUIET_RULES = [r for r in BAD_RULES if r != "frame-rate-low"] + ["frame-rate-low"]
 
 root = tempfile.mkdtemp(prefix=f"mevr-tests-{os.getpid()}-")
@@ -274,6 +279,26 @@ try:
     with redirect_stdout(buffer):
         status = sj.main(['--mod', clean, '--halcyon', good_halcyon, '--expect-quiet', 'stereo-dead-sustained'])
     check(status == 0, "a load's one STEREODEAD episode is not:\n" + buffer.getvalue())
+
+    # ME3 says it as its presentation (lane STEREO2's float frame before the fix): CAPTURE_STALL_MONO until another submit= line.
+    def me3(seconds_text):
+        return [f"2026-11-29 16:43:{s:06.3f} | [ME3XR] {t}" for s, t in seconds_text]
+    stall_halcyon = os.path.join(root, 'stall-halcyon.txt')
+    with open(stall_halcyon, 'w', encoding='utf-8') as f:
+        f.write("\n".join(me3([(0.0, "[PRESENTATION] submit=MENU_MONO"), (1.0, "[PRESENTATION] submit=GAMEPLAY_STEREO"),
+                               (8.0, "[PRESENTATION] submit=CAPTURE_STALL_MONO"), (50.0, "[PERF] avg=13.9ms")])) + "\n")
+    blip_halcyon = os.path.join(root, 'blip-halcyon.txt')
+    with open(blip_halcyon, 'w', encoding='utf-8') as f:
+        f.write("\n".join(me3([(0.0, "[PRESENTATION] submit=GAMEPLAY_STEREO"), (8.0, "[PRESENTATION] submit=CAPTURE_STALL_MONO"),
+                               (9.0, "[PRESENTATION] submit=GAMEPLAY_STEREO"), (50.0, "[PERF] avg=13.9ms")])) + "\n")
+    buffer = io.StringIO()
+    with redirect_stdout(buffer):
+        status = sj.main(['--mod', clean, '--halcyon', stall_halcyon, '--expect', 'stereo-dead-sustained'])
+    check(status == 0, "ME3's sustained CAPTURE_STALL_MONO is bad:\n" + buffer.getvalue())
+    buffer = io.StringIO()
+    with redirect_stdout(buffer):
+        status = sj.main(['--mod', clean, '--halcyon', blip_halcyon, '--expect-quiet', 'stereo-dead-sustained'])
+    check(status == 0, "ME3's one-second capture stall at a load is not:\n" + buffer.getvalue())
 
     # Gameplay snapshots with the same picture in both eyes; a menu's are excused, a stereo pair passes.
     shots = os.path.join(root, 'snapshots')

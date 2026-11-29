@@ -32,6 +32,21 @@ function Get-LoadDescriptor([string]$Career, [string]$FileName, [ValidateSet('LE
     }
     [pscustomobject]@{ career = $Career; name = $name; index = $index; type = $type }
 }
+function Get-LoadFixture([string]$Id, [ValidateSet('LE2', 'LE3')][string]$Game, [string]$ArrivalsPath) {
+    # A runner fixture by its id in tools/scene-reach-arrivals.json: a save kept outside every career (%LOCALAPPDATA%\MEVR\
+    # beta-fixtures\<ME2|ME3>\, game data, never committed) and copied as it is into the runner's own slot (990-999) of a career.
+    # ME3's "citadel-gameplay" (lane STEREO2, 2026-11-29): Shepard on foot in BioP_CitHub after the docking ride, game mode 0.
+    $all = Get-Content -Raw -LiteralPath $ArrivalsPath | ConvertFrom-Json
+    $entry = @($all.$Game | Where-Object { $_.id -ceq $Id })
+    if ($entry.Count -ne 1 -or -not $entry[0].fixture) { throw "No $Game fixture '$Id' in $ArrivalsPath" }
+    $f = $entry[0].fixture
+    if ($null -ne $f.state) { throw "Fixture '$Id' is written by lazarus-fixture.py (a state), not copied: scene-reach.ps1 loads it" }
+    $slot = [int]$f.slot
+    if ($slot -lt 990 -or $slot -gt 999) { throw "Fixture '$Id' needs a runner slot 990-999" }
+    $null = Get-LoadDescriptor $f.career ('Save_{0:0000}.pcsav' -f $slot) $Game   # the career token's own checks
+    [pscustomobject]@{ id = $Id; from = [Environment]::ExpandEnvironmentVariables($f.from); career = $f.career;
+        file = ('Save_{0:0000}.pcsav' -f $slot) }
+}
 function Test-LoadDescriptor($Expected, $Observed) {
     return $null -ne $Observed -and $Expected.career -ceq $Observed.career -and $Expected.name -ceq $Observed.name -and
         $Expected.index -eq $Observed.index -and $Expected.type -eq $Observed.type

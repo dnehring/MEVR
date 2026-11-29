@@ -4370,6 +4370,8 @@ void CheckFunctions() {
     CheckFunction("Engine.PlayerController.ConsoleCommand");
     CheckNativeTarget("SFXGame.SFXEngine.QueueSaveGameCommand");
     CheckNativeTarget("SFXGame.SFXEngine.GetCurrentSaveDescriptor");
+    CheckFunction("SFXGame.BioPlayerController.CanSave");   // mevr save (the runner's ME3 fixture, lane STEREO2)
+    CheckFunction("SFXGame.BioPlayerController.SaveGame");
     CheckFunction("SFXGame.BioPlayerController.OrderWeaponSwitch");
     CheckFunction("SFXGame.BioPlayerController.HenchmanOrderFollow");
     CheckFunction("SFXGame.BioPlayerController.HenchmanOrderHoldPosition");

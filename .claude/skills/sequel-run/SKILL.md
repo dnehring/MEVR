@@ -54,8 +54,15 @@ a process the ownership checks reject. `-Stop` then prep again is how a host cha
 **ME3: `-Game LE3 -RendererPreview` on every command**, prep, launch, load, `-Stop`, restore, finish, with the same holder (a
 mismatch is refused; LE3 without a mode is refused). Preview options are prep-only and recorded: `-PreviewRendererMode 0|2|4`
 (default 4), `-PreviewRenderSize 3072x2216`, `-PreviewSharedWindow`, `-PreviewMirrorEvery 1|2|4|8`; restore before another
-variant. It needs every game, launcher and SteamVR stopped first. ME3 needs an explicit save:
-`load.ps1 -Holder $h -Game LE3 -RendererPreview -Save <career>\Save_0031.pcsav`. (`-DesktopDump`/`-EngineProbe`/
+variant. It needs every game, launcher and SteamVR stopped first. ME3 needs an explicit save or fixture:
+`load.ps1 -Holder $h -Game LE3 -RendererPreview -Save <career>\Save_0031.pcsav`. **ME3 in gameplay: `-Fixture citadel-gameplay`**
+(2026-11-29, the owner's ask): Shepard on foot in BioP_CitHub after the docking ride, game mode 0. The save lives outside every
+career in `%LOCALAPPDATA%\MEVR\beta-fixtures\ME3\citadel-gameplay.pcsav` (game data, never committed; written by `mevr save
+990` in the game); `tools/scene-reach-arrivals.json` names it, `load.ps1 -Fixture` copies it into its career's runner slot
+Save_0990 and loads it, and restore moves the copy aside. scene-reach and the canaries use it the same way (an arrival like
+the LE2 fixtures). A save that lands on a wheel (Save_0090's docking ride) gets a reply by itself (`-WheelPick`, README).
+`prep.ps1 -PreviewHdrDisplay 0|-1` puts `[Colour] hdrDisplay` into ME3's protected text: ME3 asks its HDR question at startup,
+so a key written after the launch comes too late. (`-DesktopDump`/`-EngineProbe`/
 `-EngineRequests` are the separate dump and reflection modes, README "ME3 development dump only".)
 
 ## 3. Loads: by script, judged by the drawn world
