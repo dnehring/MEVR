@@ -230,7 +230,129 @@ calibration; the predicted rule is the question it answers.
 - No game run was taken for repeats: the game was held by lane CIRC1 (one game run at a time), and the plays above were enough to
   show which rules can't be trusted yet.
 
+## 10. Rules for the walk guard, and a canary for every rule (lane RULES1, 2026-11-28/29; docs/scene-confidence-plan.md step 2)
+
+**Why.** A passing audit meant only "nothing new on the rules there are": no rule caught the walk guard failing (research/97
+section 4 brought ME1's guard to the sequels, and nothing proved it holds), and several rules had never been shown to fire. The
+owner approved this step on 2026-11-28 ("Yes, start both lanes and be sure to document the approach and commit that").
+
+### 10.1 The walk's own audit (the facts)
+
+`game/SequelWalk.inc` `AuditWalkStep` / `JudgeWalkStretch` (the sequels' module; ME1's code untouched): the path the player's stick
+walked, judged **after the fact and apart from the guard's verdict**, so a guard that fails or has a check switched off shows. Each
+stretch of 25 units walked (and the rest of one where the walk stops for 0.2 s) is traced from its start to its end:
+
+| Rule (`tools/scene_audit.py`, severity 3, in `ABSOLUTE`) | The trace | Record fields (`player.walk.audit`) |
+|---|---|---|
+| `walk-through-wall` | `BlockerBetween` (`Actor.Trace` with actors: a closed door, level geometry, a static mesh; people passed) from the stretch's start to its end | `throughWall`, `wallBy`, `wallAtS` |
+| `walk-off-ledge` | `WalkFloorZ` (1 m above to 3 m below) at both ends: more than 60 units up or down, or a floor at the start and none at the end | `offLedge`, `ledgeM`, `ledgeAtS` |
+| `walk-across-trigger` | in a conversation (the walk moves his pawn; a moment's view walks alone and touches nothing): `Actor.PointCheckComponent` at both ends against every trigger whose touch the level's script listens to (worldMoveTriggers 2's list, gathered for the audit whatever the key says) | `acrossTrigger`, `triggerBy`, `triggerAtS` |
+
+Also `stretches`, `auditedM`, and `player.walk.guardChecks` (`floor`, `walls`, `doors`, `triggers`: which checks a test switch left
+on). The counts are the scene's so far; a record with any above 0 is the rule's finding (the first such record). The same facts reach
+the scene's `walk:` end line (`audited N m in N stretches: through a wall or door N (who), off a ledge N, across the script's trigger
+N (which)`), the live audit (`conversation world: audit: walk-through-wall: the walk passed SFXDoor_5 0.09 m along a stretch ... (the
+guard on, its walls off) (at 3.3 s)`; a moment's `moment N: audit: ...`) and the summary's audit (`walkThroughWall`, `walkOffLedge`,
+`walkAcrossTrigger`, `walkAuditedM`). A measure only: no walk changes. Offline: `tests/SceneAuditTests.py` (synthetic records); the
+three rules fire on none of the 8,257 stance records on the machine (all three games, `conversation-stance.py --findings --since
+2026-11-01`).
+
+### 10.2 Canaries: the table and the command
+
+`tools/scene-audit-canaries.json`: for every rule and game, the broken run of that game's set that must find it, or why none can.
+`tools/scene_canaries.py check` (ctest `mevr-scene-canaries`) holds it to the rules (a new rule without its row fails), the sets (the
+canary exists and lists the rule in `mustFind`) and the baselines (a canary on a scene whose baseline already holds a rule that a
+baseline can excuse proves nothing). One command per game:
+
+```powershell
+tools\scene-audit-canaries.ps1 -Check                                   # offline
+tools\le2-halcyon-run\run-lock.ps1 -Take -Wait -Holder <you>            # in the background
+tools\scene-audit-canaries.ps1 -Game LE2 -Holder <you> [-NoPrep] [-Rule walk-off-ledge,...]   # ME2 or ME3: prints rule -> canary -> fired
+tools\scene-audit-canaries.ps1 -Game LE1 [-Rule ...]                    # ME1: conversation-audit.ps1 -Canaries (a game each)
+```
+
+It exits 1 when a rule with a canary stays quiet; the results are `%LOCALAPPDATA%\MEVR\canaries\<game>-<stamp>.jsonl`. A sequel
+canary may take `entry` (which entry of a key: Tali's reintroduction and walk-up share one) and `set` (the entry's fields for the
+run: `hands`, `walkCheck`, `walk`, `replies`). The broken runs' switches are put back after each run, the walk check's too.
+
+**New test switches** (the sequels only, this session, off by default): `mevr convo walkguard floor|walls on|off`, `mevr convo walk
+toward <yaw> [s]` / `walk to <x> <y> [s]` (the test stick turned each tick so the walk goes that world way), `mevr convo nearplane
+on|off` (ME1's), `mevr convo circle inway face` (a walk's first leg 0.35 m in front of the eyes on the line to the owner).
+
+### 10.3 The runs (fake headset; stretches `20261129-004252-318-LE2-rules1` and `-LE3-rules1-le3`, restored with 0 differences)
+
+| Game | Canary (scene) | Switches | Fired | Also found |
+|---|---|---|---|---|
+| ME2 | walk-across-trigger (Tali's walk-up) | `walktriggers off`, `walk toward -90 20` | **walk-across-trigger**: BioTriggerVolume_11 at 5.0 s, 1 of 30 stretches, 8.05 m audited | no wall, no ledge (both guarded) |
+| ME2 | walk-through-door (Tali's walk-up) | `walktriggers off`, `walkguard walls off`, `walkguard floor off`, `startplace player`, `walk toward 90 20` | **walk-through-wall**: SFXDoor_5 (the closed door, 3 of 16 stretches); **walk-off-ledge**: the floor rose 1.90 m (2) | walk-across-trigger: BioTriggerStream_10 (5) |
+| ME2 | walker-in-your-face (Miranda) | `circle clear off`, `circle inway face` | **too-close**: Jacob 0.48 m | in-a-line, speaker-hidden, eyes-off-body 0.47 m |
+| ME2 | walk-past-owner (Miranda) | the entry's push 4 s (was 0.8) | **speaker-behind**: Miranda 131 deg | in-a-line, speaker-hidden, face-off-you |
+| ME2 | walker-in-the-way (Miranda; lane CIRC1's) | `circle clear off`, `circle inway on` | **speaker-hidden**, **in-a-line** | face-off-you |
+| ME2 | owner-walks (Tali's reintroduction; FPC5's) | `circle ownerwalks on` | **owner-walked** 1.7 m | the baseline's |
+| ME2 | person-vanished (Samara; FPC4's) | `hide person on` | **person-not-drawn** 3.9 s | |
+| ME2 | body-vanished (Samara) | `hide body on`, hands in view | **body-not-drawn** 3.9 s | |
+| ME2 | near-plane-from-the-eyes (Samara) | `nearplane off` | **near-plane** 45 units | body-not-drawn 2.9 s (the plane cut the body) |
+| ME3 | walk-across-trigger (Sommers) | `walktriggers off` | **walk-across-trigger**: BioTriggerVolume_11 at 50.8 s | |
+| ME3 | walk-off-the-platform (Avina) | `walkguard floor off`, `walkguard walls off`, `walk toward -90 40` | **walk-off-ledge** 1.15 m; **eyes-off-body** 3.53 m | no wall (the walk drops, nothing blocks) |
+| ME3 | body-vanished (Avina) | `hide body on`, hands in view | **body-not-drawn** 3.9 s | |
+
+**Tried and quiet** (each now a `none` cell with its reason): ME2 `squad behind on` in Miranda's (the formation placed nobody: her
+squad walks by the circle; the one scene whose formation places the squad, Tali's walk-up, holds squad-behind in its baseline);
+ME2 and ME3 `headdrive off` in a conversation (Samara, Avina: clean; the head drive does nothing there) and in Tali's reintroduction
+(no eyes-off-body); ME3 `nearplane off` (Avina and Sommers draw 10 units in every record: no director's plane to keep); ME3 `headdrive
+arms carry` in Purgatory's drink (a scene action now: the player's hands, not the head-driven scene hands the rule judges).
+Two intermediate walk runs showed the audit agreeing with a guard that held: with only `walkguard doors off` the floor rule stopped
+the walk at the doorway after 3.29 m (no wall passed, the audit clean); with the floor off too, the world-only walls' line stopped it
+at the same place (clean again).
+
+**Found: `person-not-drawn` is blind on ME3 to a hidden stunt actor.** `hide person on` hid Sommers' owner (SFXStuntActor_2) and the
+records read it `hidden` (the actor's `bHidden`) with `inSight` true and not drawn for the whole scene; the rule skips hidden people (a
+person the scene hid on purpose), so the canary stayed quiet. On ME2 the same switch on Samara (a pawn) left `hidden` false and was
+caught. Either the test hide should touch the mesh alone on a stunt actor or the rule should judge a person hidden while in sight; not
+changed here (a rule change beyond this step: for the owner or the next lane).
+
+**The regression sets with the new rules** (guard on, the defaults): ME2's four entries, 0 regressions against its baseline, no
+`walk-*` finding, every scene's walk audited clean (up to 4.21 m walked); ME3's sampled four (Sommers, Avina, the refugee leader,
+Oraka; the drink and the prologue not replayed), no `walk-*` finding, the walks audited clean (Avina 4.25 m in 18 stretches, the
+refugee leader 1.94 m), and against the baseline the one known note, Sommers' "no look meant for the player any more" (research/97
+section 9: the lines played, not a rule; the refugee leader has no baseline entry). The canary runs with the guard on walked 8.05 m
+(ME2) without a false wall or ledge.
+
+### 10.4 Rules without a canary, and why (the table's `none` cells, in short)
+
+| Rule | ME1 | ME2 | ME3 |
+|---|---|---|---|
+| look-at-body | no ME1 switch tried (body-left-at-the-mark + `eyes off` to add in ME1's batch) | the one moment holds it in its baseline; `headdrive off` inert | `headdrive off` inert; the drink is a scene action |
+| eyes-off-body | body-left-at-the-mark | no switch leaves the body away on ME2 | walk-off-the-platform |
+| face-off-you | no switch turns a face away | Miranda's holds it in its baseline; no switch | Sommers' and Avina's hold it in their baselines |
+| speaker-behind | no entry walks past the owner; Kirrahe's holds it | walk-past-owner | Avina's holds it; no other entry faces the speaker |
+| too-close, in-a-line, speaker-hidden | ME1's circle has no in-the-way switch (step 5) | canaries | no walk of the circle in ME3's set |
+| squad-behind | no ME1 switch | the formation's one scene holds it | no squad in ME3's set |
+| walk-pauses, walk-left-behind | no stop-start follower; the pause has no off switch | can't fire (no walk along on the sequels) | can't fire |
+| hands-off-controllers | body-left-at-the-mark | no switch leaves the body away | as look-at-body |
+| person-not-drawn | person-vanished | person-vanished | **blind** (above) |
+| near-plane | near-plane-from-the-eyes | near-plane-from-the-eyes | the set draws 10 units |
+| vanished-in-view | popped-out | no exit in view in the set | no exit in view in the set |
+| prop-off-mouth | n/a (no scene hands) | no prop at the face in the set | the drink is a scene action |
+| owner-walked | n/a (no walk kind) | owner-walks | no circle walk in the set |
+| authored-motion | not judged with `headdrive off` | Miranda's holds it | not tried |
+| walk-through-wall, walk-off-ledge, walk-across-trigger | ME1's records have no walk audit (step 5) | walk-through-door, walk-across-trigger | wall: nothing blocks off Avina's platform; ledge, trigger: canaries |
+
+Counts: ME1 6 of 21 rules have a canary (its existing broken runs, caught on 2026-11-13 and 11-19 and not rerun: ME1's compiled code
+is unchanged, the LE1 object of the only changed source compared with main's by its non-debug sections: identical, the whole module
+being `#if`'d to the sequels), ME2 11, ME3 4.
+
+### 10.5 Next
+
+- ME1's batch (step 5): the walk audit in `game/ConversationWorld` and ME1 twins of the sequels' canaries (in-the-way, face).
+- `person-not-drawn` on ME3 (10.3's finding).
+- Scenes for the quiet rules: a sequel scene with an exit in view (vanished-in-view), a prop at the face (ME2), a wall within a
+  circle (ME3), an ME3 conversation with a director's near plane.
+
 ## Log
 
 - 2026-11-28 (lane SCN1): the scanner's `pawn` records and stage nodes; `mevr-scene-predict`; `tools/scene-ledger.py`; the
   sequels' live audit and summary; `conversation-session.py --game`; the first rates and calibration (sections 4-5).
+- 2026-11-28/29 (lane RULES1, section 10): the walk's own audit and its three rules; the canary table, checker and command; ME2's
+  stretch `20261129-004252-318-LE2-rules1` (the walk canaries, three tries to aim them; the other canaries; the set), ME3's
+  `...-LE3-rules1-le3` (its canaries, the sampled set); both restored with 0 differences.

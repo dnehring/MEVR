@@ -343,6 +343,21 @@ First-person conversations and moments (ME1's, the rules the sequels' `game/Sequ
   left naming it; the sequels' default: ME1's 1 stopped ME3's hub walks at a streaming volume after a metre), 0 none; `mevr convo
   walktriggers all|script|off|auto`. ME1's keys are read on the sequels since research/97 (they were constants). `mevr convo
   walkguard on|off` (off: the sequels' walk before research/97, the broken run). Never out of a seat (moments too).
+- **The walk's own audit** (lane RULES1, 2026-11-28, research/98 section 10; a measure, no behaviour): the path the stick walked,
+  judged apart from the guard's verdict, every 0.25 m stretch (and the rest of one where the walk stops for 0.2 s) traced end to
+  end: through a wall or a closed door (`BlockerBetween`, actors too, people passed), off a ledge (the floor under its end more than
+  60 units above or below the floor under its start, or none there with one here) and, where the walk moves his pawn, across the
+  edge of a trigger the level's script listens to (worldMoveTriggers 2's list, whatever the key says). Per scene in the records
+  (`player.walk.audit`: `stretches`, `auditedM`, `throughWall`/`wallBy`/`wallAtS`, `offLedge`/`ledgeM`/`ledgeAtS`,
+  `acrossTrigger`/`triggerBy`/`triggerAtS`; `player.walk.guardChecks`: which guard checks were on), the scene's `walk:` end line
+  (`audited N m in N stretches: through a wall or door 0, off a ledge 0, across the script's trigger 0`), the live audit
+  (`conversation world: audit: walk-through-wall|walk-off-ledge|walk-across-trigger: ...`, a moment's `moment N: audit: ...`) and
+  the summary's audit (`walkThroughWall`, `walkOffLedge`, `walkAcrossTrigger`); judged by `tools/scene_audit.py`'s rules of those
+  names (never excused by a baseline). **Test switches** (broken runs; this session only, off by default): `mevr convo walkguard
+  floor on|off` (the floor rule), `walkguard walls on|off` (the walls' line, both kinds), `mevr convo walk toward <yaw> [s]` and
+  `walk to <x> <y> [s]` (the test stick turned each tick so the walk goes that world way or at that place), `mevr convo nearplane
+  on|off` (ME1's: off draws the director's near plane in the held view), `mevr convo circle inway face` (each circle or squad walk's
+  first leg aimed 0.35 m in front of the eyes on the line to the owner: the too-close broken run; `inway off` ends both).
 - **When the stick walks** is one rule, the owner's answers of 2026-11-28 (research/97 section 5.6): the core's
   `cw::DecideWalk(latch, facts)` (unit-tested, `TestSequelWalk`). "When wheel is up we'll maintain not being able to walk": the
   wheel up keeps the stick, and the stick that picked walks only once let go (ME1's `cw::StickWalks`); a stick still out through a

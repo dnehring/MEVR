@@ -62,12 +62,24 @@ with its `audit` at each held conversation's end since research/98).
    `stickturn off`) or takes away what the audit needs (no hands), and must be caught; a `BLIND` line means the audit would pass that
    bug. Run them after changing the audit, the runner or the set. **Every bug the owner finds that the audit missed becomes a broken
    run** (a test switch in the mod, an entry in the set's `canaries`) next to its fix.
+1c. **A canary for every rule, per game** (lane RULES1, research/98 section 10): `tools/scene-audit-canaries.json` names, for each rule
+   of `tools/scene_audit.py` and each game, the broken run of that game's set that must find it, or why none can.
+   `tools\scene-audit-canaries.ps1 -Check` holds the table to the rules, sets and baselines (offline; ctest `mevr-scene-canaries`:
+   **a new rule needs its row**, a canary on a scene whose baseline already holds the rule proves nothing).
+   `tools\scene-audit-canaries.ps1 -Game LE2|LE3 -Holder <you> [-NoPrep] [-Rule <rules>]` plays them (the run lock first) and prints
+   `rule -> canary -> fired`; exit 1 when a rule stays quiet. ME1: `-Game LE1` (through `conversation-audit.ps1 -Canaries`, a game
+   each). A sequel canary takes `entry` (which entry of a key) and `set` (the entry's fields for the run: a push `walk`, `hands`
+   `view`, `walkCheck` false). The walk guard's rules (`walk-through-wall`, `walk-off-ledge`, `walk-across-trigger`) read the
+   records' `player.walk.audit` (the sequels' walked path traced apart from the guard); their broken runs switch one guard check
+   off (`mevr convo walktriggers off`, `walkguard doors off`, `walkguard floor|walls off`) and push the stick (`mevr convo walk
+   toward <yaw> s`, `walk to <x> <y> s`, or the entry's `walk`).
 2. Any records, any time, no game: `python tools/conversation-stance.py --findings --since <time>` (rules: `tools/scene_audit.py`),
    `--baseline-compare <file>`; `tools\conversation-audit.ps1 -Judge <time>` judges an earlier run again.
 3. A headset session: `python tools/conversation-session.py` lists, per scene, the mod's live audit (`audit:<rule>`: the same rules,
    measured ten times a second in every scene in the world; the summary's `audit`; `convo: audit:` lines).
 4. Only when a rule finds something new, read on: `--heads` for that scene, then its sheet, then (below) the by-eye procedure. A
-   new kind of fault becomes a rule in `tools/scene_audit.py` with a case in tests/SceneAuditTests.py, and a number in `StepAudit`.
+   new kind of fault becomes a rule in `tools/scene_audit.py` with a case in tests/SceneAuditTests.py, a number in `StepAudit`, and
+   its row in `tools/scene-audit-canaries.json` (a canary per game, or why none: 1c).
 
 ## 1. What the records are
 

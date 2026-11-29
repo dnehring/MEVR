@@ -1462,6 +1462,11 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **State:** LE1 done · LE2 in progress · LE3 in progress (release scope since 2026-11-19, rule 9)
 - **Confidence plan** (2026-11-28): [docs/scene-confidence-plan.md](scene-confidence-plan.md): the gaps, the steps (any
   scene on demand, rules and canaries, repeated sampled runs, a headset pass, ME1's batch, cost and soak) and a proposed pass target.
+  Step 2 done on the sequels (lane RULES1, 2026-11-29, research/98 section 10): the walk's own audit (`game/SequelWalk.inc`,
+  `player.walk.audit`) and the rules `walk-through-wall`, `walk-off-ledge`, `walk-across-trigger`; a canary per rule and game
+  (`tools/scene-audit-canaries.json`, `tools/scene-audit-canaries.ps1 -Game LE1|LE2|LE3`, ctest `mevr-scene-canaries`): every
+  canary fired on the fake headset (ME2 11 rules, ME3 4; ME1's 6 by its earlier runs), the rest named with why; found
+  `person-not-drawn` blind on ME3 to a hidden stunt actor. ME1: its batch (step 5).
 - **Lives in:** ME1 `game/ConversationWorld`, `ConversationFlow`, `AuthoredMoment`, `engine/ConversationHooks`; the sequels
   `game/SequelConversationWorld` (one module, a per-game reader of the live conversation) on ME1's shared rules in
   `core/vr/ConversationWorld`; the host's v33 `setConversationWorld`, `plugin/WorldUi`'s conversation hold

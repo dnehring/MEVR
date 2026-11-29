@@ -122,14 +122,6 @@
    "mustFind": ["speaker-behind"]
   },
   {
-   "name": "squad-behind",
-   "key": "LE2:procer_vixen_intro_d",
-   "breaks": "the squad's formation places put behind the player",
-   "switch": "mevr convo squad behind on",
-   "restore": "mevr convo squad behind off",
-   "mustFind": ["squad-behind"]
-  },
-  {
    "name": "body-vanished",
    "key": "LE2:normw_starter_h",
    "breaks": "the player's body hidden with every bone in place (ME1's canary on ME2), the replayed hands held up in view",
@@ -147,43 +139,22 @@
    "mustFind": ["near-plane"]
   },
   {
-   "name": "head-drive-off",
-   "key": "LE2:normw_starter_h",
-   "breaks": "the player's head no longer drives Shepard (the old rule: his body the animation's wherever it leans), the eyes stand-in off, the hands held up in view",
-   "set": {"hands": "view"},
-   "switch": ["mevr convo headdrive off", "mevr convo eyes off"],
-   "restore": ["mevr convo eyes auto", "mevr convo headdrive auto"],
-   "mustFind": ["eyes-off-body", "look-at-body", "hands-off-controllers", "face-off-you", "authored-motion"]
-  },
-  {
    "name": "walk-across-trigger",
    "key": "LE2:profre_tali_intro_d",
    "entry": 1,
-   "breaks": "the walk's trigger guard off: the stick walks Tali's walk-up 3 s north toward SFXDoor_5 across BioTriggerStream_10's edge, which the level's script listens to (research/96 section 4)",
-   "set": {"walk": 3},
-   "switch": "mevr convo walktriggers off",
-   "restore": "mevr convo walktriggers auto",
+   "breaks": "the walk's trigger guard off: the test stick walks Tali's walk-up toward world yaw -90 (down the room toward SFXDoor_6) from the scene's start, across BioTriggerVolume_11's edge, which the level's script listens to (walls and floor still guarded)",
+   "switch": ["mevr convo walktriggers off", "mevr convo walk toward -90 20"],
+   "restore": ["mevr convo walk off", "mevr convo walktriggers auto"],
    "mustFind": ["walk-across-trigger"]
   },
   {
-   "name": "walk-through-door-frame",
+   "name": "walk-through-door",
    "key": "LE2:profre_tali_intro_d",
    "entry": 1,
-   "breaks": "the walls' line of level geometry only (walkguard doors off): the same push passes the doorway's frame StaticMeshCollectionActor_1369 (research/96 section 4); the trigger guard off as in walk-across-trigger",
-   "set": {"walk": 3},
-   "switch": ["mevr convo walktriggers off", "mevr convo walkguard doors off"],
-   "restore": ["mevr convo walkguard doors on", "mevr convo walktriggers auto"],
-   "mustFind": ["walk-through-wall"]
-  },
-  {
-   "name": "walk-off-ledge",
-   "key": "LE2:profre_tali_intro_d",
-   "entry": 1,
-   "breaks": "the walk's floor rule off too (walkguard floor off): the same push goes on past the doorway's step, where the floor rule stopped it (research/96 section 4)",
-   "set": {"walk": 3},
-   "switch": ["mevr convo walktriggers off", "mevr convo walkguard doors off", "mevr convo walkguard floor off"],
-   "restore": ["mevr convo walkguard floor on", "mevr convo walkguard doors on", "mevr convo walktriggers auto"],
-   "mustFind": ["walk-off-ledge"]
+   "breaks": "the walk's walls and floor rules off (walkguard walls off, walkguard floor off; at that doorway each stops the walk alone: the floor first at 3.3 m, with it off the walls' line, lane RULES1's runs): the test stick toward world yaw 90 walks Tali's walk-up back into the closed doorway at SFXDoor_5 3 m north (research/96 section 4's push), the walking area round where the player stood (`startplace player`, as in that run: round the scene's mark the doorway is outside it), the trigger guard off (BioTriggerStream_10 lies on the way)",
+   "switch": ["mevr convo walktriggers off", "mevr convo walkguard walls off", "mevr convo walkguard floor off", "mevr convo startplace player", "mevr convo walk toward 90 20"],
+   "restore": ["mevr convo walk off", "mevr convo startplace auto", "mevr convo walkguard floor on", "mevr convo walkguard walls on", "mevr convo walktriggers auto"],
+   "mustFind": ["walk-through-wall", "walk-off-ledge"]
   }
  ],
  "orderAbout": "The walk-up is last: it shares its conversation's key with the reintroduction's conversation, and the baseline keeps a key's latest play (the reintroduction's own moment keeps its matinee's key)."
