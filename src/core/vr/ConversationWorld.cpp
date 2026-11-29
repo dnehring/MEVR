@@ -889,6 +889,66 @@ double FormationScore(std::vector<Vec3> const& at, std::vector<bool> const& spea
     return total;
 }
 
+// ---- Out of the way where a walk ends (lane CIRC1) -------------------------------------------------------------------------------
+char const* Name(InWay why) {
+    switch (why) {
+        case InWay::No: return "out of the way";
+        case InWay::NearEyes: return "in your face";
+        case InWay::Between: return "between you and a speaker";
+    }
+    return "?";
+}
+
+WayJudgement InTheWay(Vec3 const& eyes, Vec3 const& at, std::span<Vec3 const> speakers, WaySettings const& s, double margin) {
+    WayJudgement out;
+    double const fromEyes = Flat(at, eyes);
+    if (fromEyes < s.eyesClearUnits + margin) {
+        out.why = InWay::NearEyes;
+        out.units = fromEyes;
+        return out;
+    }
+    double nearest = 1e300;
+    for (std::size_t i = 0; i < speakers.size(); ++i) {
+        Vec3 const& sp = speakers[i];
+        if (Flat(sp, eyes) < 1.0) continue;
+        double t = 0.0;
+        double const d = FromSegment(eyes, sp, at, t);
+        // Between them, not at either end (the speaker's own neighbour, shoulder to shoulder, hides nothing).
+        if (t > 0.0 && t < 1.0 && d < s.lineClearUnits + margin && Flat(at, sp) > s.endUnits && d < nearest) {
+            nearest = d;
+            out.why = InWay::Between;
+            out.speaker = static_cast<int>(i);
+            out.units = d;
+        }
+    }
+    return out;
+}
+
+std::vector<Vec3> AsideCandidates(Vec3 const& eyes, Vec3 const& at, Vec3 const& place, std::span<Vec3 const> speakers,
+    std::span<Vec3 const> others, WaySettings const& s) {
+    auto const clear = [&](Vec3 const& p) {
+        if (InTheWay(eyes, p, speakers, s, s.marginUnits).why != InWay::No) return false;
+        for (Vec3 const& o : others) {
+            if (Flat(p, o) < s.spacingUnits) return false;
+        }
+        return true;
+    };
+    std::vector<std::pair<double, Vec3>> found;
+    if (clear(place)) found.push_back({-1.0, {place.x, place.y, at.z}});  // its own place first, whatever it costs
+    for (double r = 40.0; r <= 220.0 + 1e-6; r += 30.0) {
+        for (int k = 0; k < 24; ++k) {
+            double const a = k * 15.0 * kPi / 180.0;
+            Vec3 const p{at.x + r * std::cos(a), at.y + r * std::sin(a), at.z};
+            if (clear(p)) found.push_back({Flat(p, place) + 0.5 * r, p});
+        }
+    }
+    std::stable_sort(found.begin(), found.end(), [](auto const& l, auto const& r) { return l.first < r.first; });
+    std::vector<Vec3> out;
+    out.reserve(found.size());
+    for (auto const& f : found) out.push_back(f.second);
+    return out;
+}
+
 namespace {
 // A shape's places on an oval about `m` (the middle between the player and the owner): `u` from the player to the owner, `v` its
 // left; b half the way between them, a the oval's half-width; nL places on the left arc and nR on the right, at `phiDeg` steps

@@ -87,6 +87,24 @@
    "mustFind": [
     "owner-walked"
    ]
+  },
+  {
+   "name": "walker-in-the-way",
+   "key": "LE2:procer_vixen_intro_d",
+   "breaks": "a circle or squad walk that ends between the player and the owner is left there (lane CIRC1: the guard off, each walk's first leg aimed onto the line)",
+   "switch": [
+    "mevr convo circle clear off",
+    "mevr convo circle inway on"
+   ],
+   "restore": [
+    "mevr convo circle inway off",
+    "mevr convo circle clear auto"
+   ],
+   "mustFind": [
+    "speaker-hidden",
+    "in-a-line",
+    "too-close"
+   ]
   }
  ],
  "orderAbout": "The walk-up is last: it shares its conversation's key with the reintroduction's conversation, and the baseline keeps a key's latest play (the reintroduction's own moment keeps its matinee's key)."

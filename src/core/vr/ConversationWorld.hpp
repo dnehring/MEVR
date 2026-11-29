@@ -528,6 +528,43 @@ bool LineOfSightBlocked(std::vector<Vec3> const& at, int viewer, int target, dou
 double FormationScore(std::vector<Vec3> const& at, std::vector<bool> const& speaker, std::vector<double> const& weight,
     std::vector<Vec3> const& from, Vec3 const& middle, CircleSettings const& s, std::string* why = nullptr);
 
+// ---- Out of the way where a walk ends (lane CIRC1, 2026-11-28; research/96 section 6) ---------------------------------------------
+// The owner's rule for the circle: nobody who walks into it stands between the player and the one speaking, nor in the player's face.
+// The plan's places keep it (FormationScore); the game's AI does not always reach them: on ME2 a walk that bumps round Shepard's
+// pawn ends 0.9-1.1 m short (MoveToGoal's own stop), and wherever it ended the walker stood (Jacob 0.38 m from the eyes between the
+// player and Miranda; Wilson on the line to her in the doorway). So where a walker comes to rest is judged: in the player's face
+// (nearer the drawn eyes than `eyesClearUnits`, the player's own walk's clearance), or between the eyes and a speaker (within
+// `lineClearUnits` of the line of sight to one, between them and more than `endUnits` from either end: the room the player's walk
+// needs to pass two people as well). The caller walks it on: to its place, else to a place out of the way (AsideCandidates).
+struct WaySettings {
+    double eyesClearUnits = 70.0;  // worldMoveClearM: the player's walk keeps this far from people too
+    double lineClearUnits = 70.0;  // CircleSettings::clearUnits (40) hides a speaker; 70 leaves two people a walk's way between them
+    double endUnits = 30.0;        // LineOfSightBlocked's: shoulder to shoulder with either end hides nothing
+    double marginUnits = 25.0;     // a place to step to is out of the way by this much more (the AI's own stop, a head's lean)
+    double spacingUnits = 75.0;    // ... and this far from everyone else (two pawns' cylinders and a little)
+};
+enum class InWay : std::uint8_t {
+    No,
+    NearEyes,  // in the player's face
+    Between,   // between the player and a speaker
+};
+char const* Name(InWay why);
+struct WayJudgement {
+    InWay why = InWay::No;
+    int speaker = -1;    // Between: the index into `speakers`
+    double units = 0.0;  // NearEyes: from the eyes; Between: from the line of sight
+};
+// Where `at` stands, against the player's drawn `eyes` and the `speakers` (where they stand): the face first, then the nearest line.
+// `margin` is added to both clearances. Flat (z ignored).
+WayJudgement InTheWay(Vec3 const& eyes, Vec3 const& at, std::span<Vec3 const> speakers, WaySettings const& s, double margin = 0.0);
+// Where a walker that came to rest in the way at `at` can step to, best first: `place` (its place in the circle) when out of the way
+// with the margin and clear of `others`, then points round `at` (rings 40 to 220 units, every 15 degrees) out of the way with the
+// margin, `spacingUnits` from each of `others` (everyone else standing there: the circle's people, Shepard's pawn), cheapest first
+// (the distance from `place` and half the walk: it stays near its place in the circle and walks little). The caller takes the first
+// the game's floor and walls allow. Empty: nowhere near is out of the way.
+std::vector<Vec3> AsideCandidates(Vec3 const& eyes, Vec3 const& at, Vec3 const& place, std::span<Vec3 const> speakers,
+    std::span<Vec3 const> others, WaySettings const& s);
+
 // ---- Authored formations (the owner, 2026-11-22: "If their formation is animated to intentionally be a different type of
 // formation, then we shouldn't treat those as movable objects ... with Kirrahe, when he's giving his speech and they're all kind of
 // facing in formation, we would not want to change that at all in any capacity") ----------------------------------------------

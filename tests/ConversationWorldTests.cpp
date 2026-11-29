@@ -1916,6 +1916,70 @@ void TestSequelWalk() {
         CHECK(c.x == 500.0 && c.y == -200.0 && t.followedUnits == 0.0 && t.jumps == 0);
     }
 }
+
+// Lane CIRC1 (research/96 section 6): where a circle walk ends, judged against the player's drawn eyes and the speakers, and where a
+// walker in the way steps to. The places are ME2's Miranda scene (procer_vixen_intro_d_dlg) as the runs recorded them.
+void TestClearOfWay() {
+    cw::WaySettings const ws;
+    cw::Vec3 const miranda{4922.0, -16916.0, 1331.0};
+    std::vector<cw::Vec3> const speakers{miranda};
+    // From 1.6 m (the eyes at 5115): Jacob's walk ended 0.38 m from the eyes, in the player's face.
+    {
+        cw::Vec3 const eyes{5115.0, -16896.0, 1331.0};
+        cw::WayJudgement const j = cw::InTheWay(eyes, {5087.0, -16871.0, 1331.0}, speakers, ws);
+        CHECK(j.why == cw::InWay::NearEyes && std::abs(j.units - 37.5) < 1.0);
+    }
+    // From 3 m (the eyes at 5255): Wilson's walk ended 0.94 m short of its place, on the line to Miranda.
+    cw::Vec3 const eyes{5255.0, -16896.0, 1331.0};
+    cw::Vec3 const wilson{5118.0, -16915.0, 1331.0};
+    cw::Vec3 const wilsonPlace{5094.0, -17006.0, 1331.0};
+    {
+        cw::WayJudgement const j = cw::InTheWay(eyes, wilson, speakers, ws);
+        CHECK(j.why == cw::InWay::Between && j.speaker == 0 && j.units < 15.0);
+        // The places the plan gave (a square, a metre either side of the line) are out of the way.
+        CHECK(cw::InTheWay(eyes, wilsonPlace, speakers, ws).why == cw::InWay::No);
+        CHECK(cw::InTheWay(eyes, {5082.0, -16806.0, 1331.0}, speakers, ws).why == cw::InWay::No);
+    }
+    // Behind the player, beyond the speaker, or shoulder to shoulder with her: not between.
+    CHECK(cw::InTheWay(eyes, {5400.0, -16890.0, 1331.0}, speakers, ws).why == cw::InWay::No);
+    CHECK(cw::InTheWay(eyes, {4800.0, -16918.0, 1331.0}, speakers, ws).why == cw::InWay::No);
+    CHECK(cw::InTheWay(eyes, {4935.0, -16935.0, 1331.0}, speakers, ws).why == cw::InWay::No);
+    // The margin widens both clearances.
+    CHECK(cw::InTheWay(eyes, {5170.0, -16896.0, 1331.0}, speakers, ws).why == cw::InWay::Between);
+    CHECK(cw::InTheWay(eyes, {5200.0, -16896.0, 1331.0}, {}, ws).why == cw::InWay::NearEyes);
+    CHECK(cw::InTheWay(eyes, {5170.0, -16896.0, 1331.0}, {}, ws).why == cw::InWay::No);
+    CHECK(cw::InTheWay(eyes, {5170.0, -16896.0, 1331.0}, {}, ws, 30.0).why == cw::InWay::NearEyes);
+    // Where Wilson steps to: its own place first (out of the way with the margin, clear of the others).
+    std::vector<cw::Vec3> const others{miranda, {5082.0, -16806.0, 1331.0}, {5290.0, -16896.0, 1331.0}};
+    {
+        std::vector<cw::Vec3> const c = cw::AsideCandidates(eyes, wilson, wilsonPlace, speakers, others, ws);
+        CHECK(!c.empty() && std::abs(c.front().x - wilsonPlace.x) < 1e-6 && std::abs(c.front().y - wilsonPlace.y) < 1e-6);
+    }
+    // Its place taken (someone stands there): every candidate out of the way with the margin, spaced from everyone, the first the
+    // cheapest (near the place, a short walk).
+    {
+        std::vector<cw::Vec3> crowded = others;
+        crowded.push_back(wilsonPlace);
+        std::vector<cw::Vec3> const c = cw::AsideCandidates(eyes, wilson, wilsonPlace, speakers, crowded, ws);
+        CHECK(!c.empty());
+        double best = 1e300;
+        for (cw::Vec3 const& p : c) {
+            CHECK(cw::InTheWay(eyes, p, speakers, ws, ws.marginUnits).why == cw::InWay::No);
+            for (cw::Vec3 const& o : crowded) CHECK(std::hypot(p.x - o.x, p.y - o.y) >= ws.spacingUnits);
+            best = std::min(best, std::hypot(p.x - wilsonPlace.x, p.y - wilsonPlace.y) + 0.5 * std::hypot(p.x - wilson.x, p.y - wilson.y));
+        }
+        cw::Vec3 const& f = c.front();
+        CHECK(std::abs(std::hypot(f.x - wilsonPlace.x, f.y - wilsonPlace.y) + 0.5 * std::hypot(f.x - wilson.x, f.y - wilson.y) - best) < 1e-6);
+        CHECK(f.z == wilson.z);
+    }
+    // Nowhere near out of the way: none.
+    {
+        cw::WaySettings wide = ws;
+        wide.eyesClearUnits = 1000.0;
+        CHECK(cw::AsideCandidates(eyes, wilson, wilsonPlace, speakers, others, wide).empty());
+    }
+    CHECK(std::string_view(cw::Name(cw::InWay::Between)) == "between you and a speaker");
+}
 } // namespace
 
 int RunConversationWorldTests() {
@@ -1944,6 +2008,7 @@ int RunConversationWorldTests() {
     TestAwayBody();
     TestLatest();
     TestSequelWalk();
+    TestClearOfWay();
     std::printf("conversation world tests: %s\n", gFailures == 0 ? "ok" : "FAILED");
     return gFailures;
 }
