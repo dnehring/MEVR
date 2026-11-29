@@ -74,6 +74,19 @@ bool WalkOverlaps(WalkTrigger const& t, ue3::Vector const& at, ue3::Vector const
     return p.ReturnBool().value_or(false);
 }
 
+// Which triggers guard the walk (worldMoveTriggers; `mevr convo walktriggers all|script|off|auto`): 1 every trigger and trigger
+// volume (ME1's rule), 2 only those whose touch the level's script listens to (an enabled Engine.SeqEvent_Touch with a touch left
+// whose Originator it is: research/97 found 13% of ME3's placed triggers so, 2% of its streaming volumes), 0 none.
+ue3::ClassRef gWalkTouchClass{"Engine.SeqEvent_Touch", ue3::kEveryGame};
+ue3::FieldRef gWalkTouchOriginator{"Engine.SequenceEvent", "Originator", ue3::kEveryGame};
+ue3::FieldRef gWalkTouchEnabled{"Engine.SequenceEvent", "bEnabled", ue3::kEveryGame};
+ue3::FieldRef gWalkTouchCount{"Engine.SequenceEvent", "TriggerCount", ue3::kEveryGame};
+ue3::FieldRef gWalkTouchMax{"Engine.SequenceEvent", "MaxTriggerCount", ue3::kEveryGame};
+std::optional<int> gWalkTriggersOverride;
+int WalkTriggerMode() {
+    return gWalkTriggersOverride.value_or(gSettings.moveTriggers ? gSettings.moveTriggerMode : 0);
+}
+
 void GatherWalkTriggers(ue3::Vector const& anchor, double reach, std::uint32_t scene) {
     gWalkTriggers.clear();
     gWalkTriggersMs = GetTickCount64();
@@ -84,6 +97,20 @@ void GatherWalkTriggers(ue3::Vector const& anchor, double reach, std::uint32_t s
     ue3::Reflection& r = ue3::runtime::Get();
     ue3::Vector const box{static_cast<float>(reach), static_cast<float>(reach), 400.0f};
     std::int32_t const n = r.ObjectCount();
+    bool const scriptOnly = WalkTriggerMode() == 2;
+    std::vector<ue3::Object*> listened;  // the triggers an armed touch event of the level's script names
+    unsigned all = 0;
+    if (scriptOnly && gWalkTouchClass.Get() != nullptr) {
+        for (std::int32_t i = 0; i < n; ++i) {
+            ue3::Object* const o = r.ObjectAt(i);
+            if (o == nullptr || !r.IsAlive(o) || !ue3::IsA(o, gWalkTouchClass) || r.NameText(o).rfind("Default__", 0) == 0) continue;
+            if (!gWalkTouchEnabled.ReadBool(o).value_or(false)) continue;
+            std::int32_t const count = gWalkTouchCount.Read<std::int32_t>(o).value_or(0);
+            std::int32_t const most = gWalkTouchMax.Read<std::int32_t>(o).value_or(0);
+            if (most > 0 && count >= most) continue;  // used up: its touch fires nothing more
+            if (ue3::Object* const t = gWalkTouchOriginator.Read<ue3::Object*>(o).value_or(nullptr)) listened.push_back(t);
+        }
+    }
     for (std::int32_t i = 0; i < n; ++i) {
         ue3::Object* const o = r.ObjectAt(i);
         if (o == nullptr || !r.IsAlive(o) || !(ue3::IsA(o, gWalkTriggerClass) || ue3::IsA(o, gWalkTriggerVolumeClass)) ||
@@ -93,12 +120,16 @@ void GatherWalkTriggers(ue3::Vector const& anchor, double reach, std::uint32_t s
         ue3::Object* const component = gWalkCollision.Read<ue3::Object*>(o).value_or(nullptr);
         if (component == nullptr || !r.IsAlive(component)) continue;
         WalkTrigger t{o, component, ShortName(o)};
-        if (WalkOverlaps(t, anchor, box)) gWalkTriggers.push_back(std::move(t));
+        if (!WalkOverlaps(t, anchor, box)) continue;
+        ++all;
+        if (scriptOnly && std::find(listened.begin(), listened.end(), o) == listened.end()) continue;
+        gWalkTriggers.push_back(std::move(t));
     }
     if (first) {
         std::string names;
         for (WalkTrigger const& t : gWalkTriggers) names += (names.empty() ? "" : ", ") + t.name;
-        log::Info("conversation world: scene {}: the walk's triggers: {} within the circle{}{}", scene, gWalkTriggers.size(),
+        log::Info("conversation world: scene {}: the walk's triggers: {} within the circle{} ({} placed there; worldMoveTriggers {}){}{}",
+            scene, gWalkTriggers.size(), scriptOnly ? " whose touch the level's script listens to" : "", all, WalkTriggerMode(),
             names.empty() ? "" : ": ", names.size() > 600 ? names.substr(0, 600) + " ..." : names);
     }
 }
@@ -120,7 +151,7 @@ std::optional<int> GuardStep(ue3::Object* pawn, ue3::Vector const& anchor, ue3::
     if (std::abs(*floorThere - *floorHere) > kWalkLedgeUnits) return kLedge;
     to.z = static_cast<float>(from.z + (*floorThere - *floorHere));
     if (!LineOfSight(pawn, from, to)) return kWall;
-    if (!triggers) return std::nullopt;
+    if (!triggers || WalkTriggerMode() == 0) return std::nullopt;
     std::uint64_t const now = GetTickCount64();
     if (gWalkTriggersFor != scene || now - gWalkTriggersMs > 5000 || Distance(anchor, gWalkTriggersAt) > 300.0) {
         GatherWalkTriggers(anchor, gSettings.leashUnits + 300.0, scene);
@@ -217,7 +248,14 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
         for (ue3::Object* const m : SquadPawns()) add(m);
         add(gOwner.Read<ue3::Object*>(gC.controller).value_or(nullptr));
     }
-    cw::ClearStep const clear = cw::KeepClear(from, {step.place.x, step.place.y, from.z}, people, gSettings.clearUnits);
+    // The clearance is the drawn eyes' (with the guard): ME3 draws the eyes about 0.3 m ahead of his pawn (research/le2-conversations-
+    // in-world.md 9.3), so 0.7 m from the pin put the eyes 0.41 m from Avina's face (research/97 section 3, `too-close`).
+    cw::Vec3 eye{0.0, 0.0, 0.0};
+    if (gWalkGuardOn && gDrawnEyes) eye = {gDrawnEyes->x - gC.pin.x, gDrawnEyes->y - gC.pin.y, 0.0};
+    if (std::hypot(eye.x, eye.y) > 80.0) eye = {0.0, 0.0, 0.0};  // (a view walking apart: the pin's own clearance)
+    cw::ClearStep clear = cw::KeepClear({from.x + eye.x, from.y + eye.y, from.z}, {step.place.x + eye.x, step.place.y + eye.y, from.z}, people,
+        gSettings.clearUnits);
+    clear.place = {clear.place.x - eye.x, clear.place.y - eye.y, clear.place.z};
     if (!clear.moved) {
         if (pushed) w.peopleS += dt;
         return;
@@ -303,10 +341,11 @@ std::string WalkSummary(WalkStats const& w, char const* what, std::uint32_t seri
     if (w.leashS > 0.0) held += std::format("{}the circle's edge {:.1f} s", held.empty() ? "" : ", ", w.leashS);
     if (w.peopleS > 0.0) held += std::format("{}a person in the way {:.1f} s", held.empty() ? "" : ", ", w.peopleS);
     return std::format("walk: {} {}: held {:.1f} s (the wheel up {:.1f} s); the stick pushed {:.1f} s, walked {:.1f} s ({:.2f} m, {:.2f} m of it with "
-                       "the wheel up); held: {}{} (walk rule: {}; guard {})",
+                       "the wheel up); held: {}{} (walk rule: {}; guard {}; triggers {})",
         what, serial, w.heldS, w.wheelUpS, w.stickS, w.walkedS, w.walkedUnits / 100.0, w.wheelUpWalkedUnits / 100.0,
         held.empty() ? std::string("never") : held, w.trigger.empty() ? std::string() : " (the trigger " + w.trigger + ")",
-        gSettings.walkRule == cw::WalkRule::Always ? "always" : "wheel down", gWalkGuardOn ? "on" : "off");
+        gSettings.walkRule == cw::WalkRule::Always ? "always" : "wheel down", gWalkGuardOn ? "on" : "off",
+        WalkTriggerMode() == 0 ? "none" : WalkTriggerMode() == 2 ? "the script's" : "all");
 }
 
 // The records' `player.walk` (research/97): the rule, the circle, this scene's measures so far.
@@ -342,6 +381,19 @@ std::optional<std::string> WalkConsole(std::string const& a) {
         return std::format("conversation world: the walk rule {} ({}); the wheel-up speed {:.2f} m/s of {:.2f}", cw::Name(gSettings.walkRule),
             gWalkRuleOverride ? "mevr convo walkrule" : "[Cinematics] worldWalkWheelUp", gSettings.wheelUpSpeedUnitsPerS / 100.0,
             gSettings.speedUnitsPerS / 100.0);
+    }
+    if (a.rfind("walktriggers", 0) == 0) {
+        std::string v = a.substr(12);
+        v.erase(0, v.find_first_not_of(' '));
+        if (v == "all") gWalkTriggersOverride = 1;
+        else if (v == "script") gWalkTriggersOverride = 2;
+        else if (v == "off") gWalkTriggersOverride = 0;
+        else if (v == "auto") gWalkTriggersOverride.reset();
+        gWalkTriggersFor = 0;  // gathered again at the next step
+        RefreshSettings();
+        int const mode = WalkTriggerMode();
+        return std::format("conversation world: the walk's triggers: {} ({})", mode == 0 ? "none" : mode == 2 ? "only those the level's script listens to"
+            : "every trigger and volume (ME1's)", gWalkTriggersOverride ? "mevr convo walktriggers" : "[Cinematics] worldMoveTriggers");
     }
     if (a.rfind("walkguard", 0) == 0) {
         std::string v = a.substr(9);

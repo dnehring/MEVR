@@ -6,8 +6,8 @@
 # after the pick, then the walk's own account (`mevr convo walking`, the scene's `walk:` end line) and the records from above.
 #
 #   tools\le2-halcyon-run\conversation-walk.ps1 -Holder <you> [-Game LE2|LE3] -Start fire:<Class>:<text>|wait [-StartInput 0]
-#       [-Rule wheel|always] [-Guard on|off] [-Wheels 2] [-PushS 3] [-Seconds 60] [-Tag walk] [-Stances] [-Before 'line', ...]
-#       [-Moment] [-Pitch <deg>]
+#       [-Rule wheel|always] [-Guard on|off] [-Triggers auto|all|script|off] [-Wheels 2] [-PushS 3] [-Seconds 60] [-Tag walk] [-Stances] [-Before 'line', ...]
+#       [-Moment] [-Pitch <deg>]   (through powershell -File: -Before 'line one | line two | sleep:3')
 #
 # -Wheels <n>   the wheels walked at (each: forward while it is up, then the reply at its first card, then back during the line
 #               that follows); later wheels are answered at once. -Moment: no wheel is waited for (a level cutscene): forward, then
@@ -21,6 +21,7 @@ param(
     [int]$StartInput = 0,
     [ValidateSet('wheel', 'always')][string]$Rule = 'wheel',
     [ValidateSet('on', 'off')][string]$Guard = 'on',
+    [ValidateSet('auto', 'all', 'script', 'off')][string]$Triggers = 'auto',
     [int]$Wheels = 2,
     [double]$PushS = 3.0,
     [double]$Seconds = 60,
@@ -59,10 +60,13 @@ Steer-Note ("conversation walk on {0}: rule {1}, guard {2}, start {3}" -f $name,
 Steer-Note ('world: ' + (Steer-Ask 'mevr convo world on').Trim())
 Steer-Note ('rule: ' + (Steer-Ask "mevr convo walkrule $Rule").Trim())
 Steer-Note ('guard: ' + (Steer-Ask "mevr convo walkguard $Guard").Trim())
+Steer-Note ('triggers: ' + (Steer-Ask "mevr convo walktriggers $Triggers").Trim())
 if ($Stances) { Steer-Note ('stances: ' + (Steer-Ask 'mevr convo stances on').Trim()) }
 Steer-Hold
 Start-Sleep -Seconds 1
 try {
+    # Through `powershell -File` a list arrives as one string: lines may also be given as one string split by ' | '.
+    if ($Before.Count -eq 1 -and $Before[0] -like '* | *') { $Before = @($Before[0] -split ' \| ') }
     foreach ($line in $Before) {
         if ($line -match '^sleep:(\d+)$') { Start-Sleep -Seconds ([int]$Matches[1]); continue }
         Steer-Note ("before: {0}: {1}" -f $line, (Steer-Ask $line).Trim())
@@ -77,6 +81,11 @@ try {
         throw '-Start: fire:<Class>:<text> or wait'
     }
     $deadline = (Get-Date).AddSeconds($Seconds)
+    # A push during the first lines (whatever the wheel: a scene may have none), once the opening has settled.
+    Start-Sleep -Seconds 4
+    Steer-Note ("the first lines: push forward: {0}" -f (Steer-Ask ("mevr convo walk 0 1 {0}" -f $PushS)).Trim())
+    Start-Sleep -Milliseconds ([int]($PushS * 1000 + 300))
+    Steer-Note ('walking: ' + (Steer-Ask 'mevr convo walking').Trim())
     $walked = 0
     $pushes = @(@(0, 1), @(1, 0), @(0, -1), @(-1, 0))
     $k = 0
@@ -114,6 +123,7 @@ try {
     if ($Stances) { Steer-Note ('stances back: ' + (Steer-Ask 'mevr convo stances auto').Trim()) }
     Steer-Note ('rule back: ' + (Steer-Ask 'mevr convo walkrule auto').Trim())
     Steer-Note ('guard back: ' + (Steer-Ask 'mevr convo walkguard on').Trim())
+    Steer-Note ('triggers back: ' + (Steer-Ask 'mevr convo walktriggers auto').Trim())
     Steer-Note ('world back: ' + (Steer-Ask 'mevr convo world auto').Trim())
     $lines = @(ReadLines $log | Select-Object -Skip $from | Select-String 'conversation world: (walk:|conversation \d+ \(|conversation \d+: (opening|the stick|the walk)|moment \d+: (the stick|the walk|a matinee)|scene \d+: the walk|the test stick|conversation \d+: .*after|moment \d+: .* after)') |
         ForEach-Object { $_.Line }
