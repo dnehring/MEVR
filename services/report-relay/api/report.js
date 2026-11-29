@@ -73,8 +73,10 @@ export async function POST(request) {
 
     const id = randomUUID();
     const stored = zipPath(now, id);
-    await put(stored, zip, { access: 'private', contentType: 'application/zip', addRandomSuffix: false });
-    await put(ratePrefix(now, fields.install) + id, '1', { access: 'private', addRandomSuffix: false });  // Blob refuses an empty body
+    // Plain bytes for both: the deployed Blob client refused the form's File and an empty marker ("body is required").
+    const bytes = Buffer.from(await zip.arrayBuffer());
+    await put(stored, bytes, { access: 'private', contentType: 'application/zip', addRandomSuffix: false });
+    await put(ratePrefix(now, fields.install) + id, Buffer.from('1'), { access: 'private', contentType: 'text/plain', addRandomSuffix: false });
 
     const app = new App({ appId, privateKey });
     // GITHUB_INSTALLATION_ID if set, else the App's installation on the repository, asked with the App's own key.
