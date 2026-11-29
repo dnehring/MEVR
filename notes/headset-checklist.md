@@ -1284,6 +1284,18 @@ reads them) and the game's `Logs\LE2MEVR.log` / `LE3MEVR.log`.
 - [ ] ME1 (section 10.4): after a conversation that faced you to the person you came to talk to (or that you turned in with the
       right stick), the view on foot keeps that facing (no turn at the conversation's end).
 
+### ME2's first-person audit and start positions (lane AUD2, 2026-11-28; research/96, T49)
+
+Claude checks the rest on the fake headset (`tools/sequel-conversation-audit.ps1`); these need the owner's headset.
+- [ ] ME2, Lazarus, Miranda's first meeting (A at the door-like panel after the mechs) with First person on: from where you pressed
+      A, can you see Miranda and Wilson's scene, and if you stood back in the corridor, does the scene's door read as one you can
+      walk through? Say where you pressed A from (the fake headset's run pressed it 1.6 m away: the scene plays in the open doorway).
+- [ ] The same with `[Cinematics] worldStartPlace = scene` (or `mevr convo startplace scene`): pressed from 3 m back, a pale ring
+      on the floor at Shepard's place in the doorway and the walk's boundary around it; walk there with the stick (the wheel
+      down). Does it feel like walking into the scene, and is the ring wanted?
+- [ ] ME2, any first-person conversation: push the stick into a wall or a closed door (the wheel down): you stop at it and never
+      see through it (ME1's rule on the sequels since this lane; `mevr convo walls off` was the old step).
+
 ### One settings file for the three games (lane SET, 2026-11-18; research/25 section 20)
 
 Claude can check the first three alone on the fake headset (section 7's runs; back up `%LOCALAPPDATA%\MEVR` first, or use

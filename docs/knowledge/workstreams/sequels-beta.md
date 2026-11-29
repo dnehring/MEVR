@@ -161,7 +161,9 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
 - **Combat and squad:** T24 the sight's eye box, T44 the push, gesture targets and biotic haptics, T45 and T46 the wheel at
   the hand and the B arc, T47 a real microphone.
 - **Scenes and screens:** T18 title and loads, T15 cinema and interrupts, T39 ME2's hacking by fingertip, T42 the galaxy
-  projector, T49 first-person conversations (experimental), T35 ME3's mounted guns.
+  projector, T49 first-person conversations (experimental; ME2 audited as ME1 by lane AUD2, research/96: its regression set
+  `tools/sequel-conversation-audit.ps1`, the stick no longer walks through walls, the start-position option `worldStartPlace`
+  for the owner), T35 ME3's mounted guns.
 
 # Post-beta, or later by decision
 

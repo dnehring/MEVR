@@ -1536,6 +1536,17 @@ These unblock the most: almost every other entry gets smaller once they land.
   sip (0.51 m before); ME2's Kasumi bar (the first ME2 moment that owns the arms): 0.12-0.22 m (0.70-0.97 before); the props ride the
   hand bone in the same frame; `prop-off-mouth` catches the broken run on both. Open: the pick-up stops 0.8-0.9 m short of the bar's
   glass (the animation leans over the bar; owner question), ME2's drink leaves his head 0.45 m from the eyes.
+- **Done since (lane AUD2, 2026-11-28, research/96):** ME1's audit done on ME2. The census (`tools/sequel-conversation-census.py`,
+  ctest `mevr-sequel-conversation-census`): 1,137 conversations, 408 held in the world (ME1's verdict rule would send 400 of 582 to
+  the screen: ME2's moving camera booms and walking gestures), 53 of them with the drawn scene out of reach from where the player
+  engages (a door: the scene's own, one the player opens, a placed one; or beyond the 4 m boundary); ME2's walking gestures never
+  moved Shepard's pawn (0 put-backs in every held ME2 conversation logged). The owner's Miranda scene is `procer_vixen_intro_d_dlg`
+  (Lazarus's shuttle bay: A at the door-shaped `SFXPointOfInterest_3`, the line's matinee slides the scene's own door open, Miranda
+  beyond it), reached by `lazarus-fixture.py --state 100`. The sequels' regression set (`tools/sequel-conversation-audit.ps1`, its
+  set and baseline). Fixed under ME1's rules: the stick's step passed walls and closed doors (`mevr convo walls`). Built, off by
+  default, for the owner's answer: `[Cinematics] worldStartPlace = scene` (the walk-in's boundary and the floor marker at
+  Shepard's mark; the stage's later places for him judged by ME1's opening rule). The sequels' moment records keep their matinee's
+  name.
 - **Left:** the presence table seen on ME2 (no reachable fixture in the two saves), the script's GUI black screen,
   a scene that waits for the player (no fixture), seats and walk-along seen, Miranda's and Joker's ME3 scenes (not in Save_0090's
   plot), rides, the black move and the handover seen on ME3, a conversation begun on foot that ends into a cab ride. Each item on

@@ -7,6 +7,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Mass Effect 2 and 3, first-person conversations (experimental): the stick no longer walks you through walls or closed
+  doors.** Walking with the left stick in a conversation stops at a wall, a closed door or the edge of the floor, as it does in
+  Mass Effect 1; before, your view could slide straight through them.
+
 ## 0.5.0 (2026-11-28)
 
 - **Mass Effect 2 and 3, as a beta.** The sequels now play much more like Mass Effect 1: casting a power no longer moves the
