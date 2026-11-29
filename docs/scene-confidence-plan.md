@@ -40,12 +40,25 @@ What the predictor can be trusted on (research/98 section 5):
 
 | # | Step | Check that closes it | Lane |
 |---|---|---|---|
-| 1 | **Any scene on demand.** From the census facts of a scene (its level, the action that starts it, its owner's place, Shepard's mark), the runner loads the level, puts the player where a player would come from (the nav graph's path from the level's entry or a door to the use spot) and walks him up with the stick, then presses A. One command for any ledger row. | A sample of every kind on each sequel starts by the command alone, including one with a black screen, a ride, a seat and a walk-and-talk | REACH1 |
+| 1 | **Any scene on demand.** From the census facts of a scene (its level, the action that starts it, its owner's place, Shepard's mark), the runner loads the level, puts the player where a player would come from (the nav graph's path from the level's entry or a door to the use spot) and walks him up with the stick, then presses A. One command for any ledger row. | A sample of every kind on each sequel starts by the command alone, including one with a black screen, a ride, a seat and a walk-and-talk | REACH1: built, partly met (below) |
 | 2 | **Rules for the walk guard, and a canary for every rule.** New audit rules for a walk through a wall or closed door, off a ledge and across a scripted trigger; a canary per `tools/scene_audit.py` rule that lacks one. | Each rule fires on its canary and stays quiet on the regression sets' baselines | RULES1 |
 | 3 | **Repeated sampled runs.** The ledger's play-next list, every kind and risk class sampled, 3-5 runs each, unattended, one game at a time. | Observed failure rates per kind with their plays counted; the predictor recalibrated (research/98 section 5) | after step 1 |
 | 4 | **A short headset pass.** Six to eight scenes, one per kind, one verdict each; the session's logs (`tools/conversation-session.py --game ...`) name what the owner flags. | The owner's verdicts recorded per kind | the owner |
 | 5 | **ME1 batch.** The walking rule, the walk-in ring and the stalled-walker fix on ME1, judged by ME1's regression set. | ME1's set against its baseline, the switches both ways | the owner's yes first |
 | 6 | **Cost and soak.** Frame timing in held scenes (the skill `perf-measurement`), and a long run through many scenes without a fault. | Frame time unchanged within noise; no crash or stand-down | later |
+
+## Step 1's state (lane REACH1, 2026-11-28)
+
+Built: `tools/scene-reach.py` (a route per ledger row) and `tools/scene-reach.ps1 -Game LE2|LE3 -Scene <key>` (the run), research/99.
+Run on the fake headset (2026-11-28/29): **ME2 7 of 18 scenes started, ME3 8 of 17**, each held in the world first person; framed
+and stage scenes of both sequels started, none of the walks, free and remote kinds the machine's saves reach. Of the named targets:
+a black screen (ME2's Lazarus shuttle, ME3's `citprs_kidnapped_d`) and a seat (the same shuttle; ME3's `citwrd_rp1_aria_d`) were
+started and held; **no moving ride and no continuous walk-and-talk** was reached on either game, ME3's `proear_anderson_debris_m`
+included (its level part streams only as the prologue is played: no save of the machine's stands in it). The failure classes
+(not-streamed, not-started by the plot, approach-blocked where the level has no navigation, no-route) and what would move each:
+research/99 sections 6 and 8. **Not done for step 1's check:** the ride and the walk-and-talk need a save or fixture inside those
+scenes' level parts (an owner's prologue save; ME2's Lazarus fixtures are the model). Step 3 can start with what is reachable:
+`tools/scene-reach.ps1 -Scene` per row, 3-5 runs each.
 
 ## The pass target (proposed; the owner sets it)
 

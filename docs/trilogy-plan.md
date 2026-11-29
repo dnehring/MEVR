@@ -1590,6 +1590,13 @@ These unblock the most: almost every other entry gets smaller once they land.
   every scene played (Shepard's mark exact on ME2 and ME3, the people 83-95% within 1.5 m; the composition rules not yet
   trustworthy: research/98 section 5) and a play-next list; `diff` before and after a change. The sequels' live audit in normal
   play (`AuditStep`, ME1's summary line; `tools/conversation-session.py --game LE2|LE3`), a log only.
+- **Done since (lane REACH1, 2026-11-28, [research/99](../research/99-scene-reach.md)):** any scene on demand (the confidence
+  plan's step 1): `tools/scene-reach.py routes --game LE2|LE3` gives every ledger row a route (the save, fixture, ride or the game's
+  own `open` that brings its level; the nav graph's walk up from a door or from where the arrival left the player; A, the trigger,
+  else the level's script from its event's first action), `tools/scene-reach.ps1 -Game LE2|LE3 -Scene <key>` drives it with the
+  records from above. Sampled on the fake headset: ME2 7 of 18 scenes started, ME3 8 of 17 (all held in the world); a black screen
+  and a seat held on both; no ride and no continuous walk-and-talk reachable from this machine's saves (ME3's Anderson scene streams
+  only as the prologue is played).
 - **Left:** the presence table seen on ME2 (no reachable fixture in the two saves), the script's GUI black screen,
   a scene that waits for the player (no fixture), seats and walk-along seen, Miranda's and Joker's ME3 scenes (not in Save_0090's
   plot), rides, the black move and the handover seen on ME3, a conversation begun on foot that ends into a cab ride. Each item on
