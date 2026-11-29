@@ -158,8 +158,8 @@ def test_canary_windows():
     w = ledger.canary_windows(local)
     t = datetime.datetime.fromisoformat
     check(len(w) == 4, f'four windows (the set entry with no canary is none): {w}')
-    check(ledger.in_windows(t('2026-11-29T09:54:59'), w) and ledger.in_windows(t('2026-11-29T10:06:00'), w)
-          and not ledger.in_windows(t('2026-11-29T10:08:00'), w), 'without until: to the next since, the last for 12 minutes')
+    check(ledger.in_windows(t('2026-11-29T09:54:59'), w) and ledger.in_windows(t('2026-11-29T09:59:00'), w)
+          and not ledger.in_windows(t('2026-11-29T10:01:00'), w), 'without until: to the next since, at most CANARY_TAIL_MIN (5)')
     check(ledger.in_windows(t('2026-11-29T12:01:00'), w) and not ledger.in_windows(t('2026-11-29T11:01:00'), w),
           "the runner's canary window counts, a set entry's doesn't")
     # A stretch's log by its session's stamp (a line past midnight is the next day's); a record by its file name's stamp.
@@ -177,6 +177,27 @@ def test_canary_windows():
     every = ledger.observed_records(stances)
     check(sum(len(v) for v in kept.values()) == 1 and sum(len(v) for v in every.values()) == 2,
           f'a record in a canary window is left out: {dict(kept)} / {dict(every)}')
+    # Step 3's tables (`plays`): a play by the reach runner's A, one by its fallback, one of a set entry under its own key; a rule the
+    # scene's baseline holds is excused, an absolute one never.
+    recs = []
+    for i, name in enumerate(('2026-11-29_14-00-00-000-1-x.json', '2026-11-29_14-10-00-000-1-x.json', '2026-11-29_14-20-00-000-1-x.json')):
+        r = dict(rec, number=i + 1, _file=os.path.join(stances, name))
+        recs.append(r)
+    entries = [{'game': 'LE2', 'key': 'LE2:x', 'id': 'two', 'since': t('2026-11-29T14:19:00'), 'until': t('2026-11-29T14:21:00')}]
+    reach = [(t('2026-11-29T13:59:00'), t('2026-11-29T14:01:00'), {'by': 'A', 'folder': 'conversation-walk-reach-135900'}),
+             (t('2026-11-29T14:09:00'), t('2026-11-29T14:11:00'), {'by': 'the event fired', 'folder': 'conversation-walk-reach-140900'})]
+    base = {'LE2:x_dlg': {'findings': ['face-off-you', 'walk-off-ledge']}, 'LE2:x_dlg#two': {'findings': []}}
+    real = ledger.audit.findings
+    ledger.audit.findings = lambda records: [{'rule': 'face-off-you'}, {'rule': 'walk-off-ledge'}]
+    try:
+        rows = ledger.plays_table('LE2', ledger.audit.group(recs), entries, reach, {'x': 'framed'}, base)
+    finally:
+        ledger.audit.findings = real
+    by = [(r['by'], r['key'], r['open']) for r in rows]
+    check(by == [('A', 'LE2:x_dlg', ['walk-off-ledge']), ('fallback', 'LE2:x_dlg', ['walk-off-ledge']),
+                 ('set', 'LE2:x_dlg#two', ['face-off-you', 'walk-off-ledge'])], f'the plays: {by}')
+    table = '\n'.join(ledger.plays_report(rows))
+    check('| framed | 2 | 3 | 3 (100%) | 1 (1) / 1 (1) / 1 (1) |' in table, f'the kind row:\n{table}')
 
 
 def main():

@@ -138,6 +138,7 @@ function Play-Scene($s, [string[]]$extraBefore, [string[]]$finally) {
         if ($s.replies) { $cw.Replies = $true }
         if ($s.pick) { $cw.Pick = [int]$s.pick }
         if ($s.walk) { $cw.Walk = [double]$s.walk }
+        if ($s.during) { $cw.During = [string[]]@($s.during) }   # (lines once the scene is under way: conversation-world.ps1 -During)
         if ($finally.Count -gt 0) { $cw.Finally = [string[]]$finally }
     }
     if ($s.seconds) { $cw.Seconds = [double]$s.seconds }

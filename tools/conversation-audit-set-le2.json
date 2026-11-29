@@ -133,6 +133,15 @@
    "mustFind": ["body-not-drawn"]
   },
   {
+   "name": "body-left-behind",
+   "key": "LE2:normw_starter_h",
+   "breaks": "the body follower off (`mevr convo bodyaway off`: no body slid to where the view stands) with the walk's pin held (`mevr convo walkpin hold`: the stick walks the view alone, Shepard's pawn stays where the conversation put him) and the head drive off (its fallback hides a body left away, whose gap is then not judged), lane RUNS2's test switches: the test stick back from Samara, sent once the scene is under way (`during`: the scene opens with a cut, and a stick out through a cut is held), walks the eyes off his body inside the guard (ME1's body-left-at-the-mark on ME2)",
+   "set": {"hands": "view", "during": ["mevr convo walk 0 -1 20"]},
+   "switch": ["mevr convo headdrive off", "mevr convo bodyaway off", "mevr convo walkpin hold"],
+   "restore": ["mevr convo walk off", "mevr convo walkpin follow", "mevr convo bodyaway on", "mevr convo headdrive auto"],
+   "mustFind": ["eyes-off-body"]
+  },
+  {
    "name": "near-plane-from-the-eyes",
    "key": "LE2:normw_starter_h",
    "breaks": "the director's near plane drawn in the held view (ME1's canary on ME2: 50-233 units in the sequels' shots)",

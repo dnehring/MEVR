@@ -3506,7 +3506,8 @@ void Tick(conversation_world::Link const& link) {
         StepEyeHeight(pawn, now, dt);
     }
     gC.eyeMs = now;
-    gC.held = {gC.pin.x + gC.eyeOffset.x, gC.pin.y + gC.eyeOffset.y, gC.pin.z + gC.eyeOffset.z};
+    ue3::Vector const apart = WalkViewApart();  // (`mevr convo walkpin hold`'s broken run, SequelWalk.inc; zero by the rule)
+    gC.held = {gC.pin.x + gC.eyeOffset.x + apart.x, gC.pin.y + gC.eyeOffset.y + apart.y, gC.pin.z + gC.eyeOffset.z};
     MarkerOut marker;
     if (gC.placed) {
         // The floor marker (cw::StepMarker): the black-move source above; the player's feet are the pin's floor.
@@ -3609,6 +3610,7 @@ conversation_world::BodyAwayState BodyAway() {
     conversation_world::BodyAwayState away;
     bool const moment = gM.on && !gM.provisional;
     if (!(gC.on && gC.placed) && !moment) return away;
+    if (gBodyAwayTestOff) return away;  // (`mevr convo bodyaway off`, a broken run: SequelWalk.inc)
     away.on = true;
     if (moment) {
         auto const at = gShepardPawn != nullptr && ue3::runtime::IsAlive(gShepardPawn) ? player::Location(gShepardPawn) : std::nullopt;
