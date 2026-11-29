@@ -55,7 +55,17 @@ product.
 6. Unit-tested in `tests/ReportTests.cpp` `TestMoment`: the upload's order of leaving out, the form, and the relay's
    answers.
 
-**Left:** the owner's setup (the README's steps 1 and 2), then `kReportRelay` set to the project's URL. Until then Send
+**Set up so far (2026-11-29, with the owner's Vercel CLI):**
+- The project `mevr-reports` on the team `daniel-nehrings-projects` (Pro): Root Directory `services/report-relay`, the
+  Ignored Build Step command, Node 22.x, and Vercel's comments on pull requests off.
+- The private Blob store `mevr-reports` (iad1), connected for Production and Preview, which set `BLOB_READ_WRITE_TOKEN`.
+- `GITHUB_REPO`.
+- The labels `from-game`, `unverified`, `LE1`, `LE2` and `LE3` on the repository (GitHub CLI).
+
+Connecting the GitHub repository failed: Vercel needs the owner's GitHub account linked as a login connection first.
+
+**Left:** that connection, then `vercel git connect`; the GitHub App, with its ID, installation ID and private key;
+`CRON_SECRET`; a deploy; then `kReportRelay` set to the project's URL. Until then Send
 is hidden, unless `[Report] relay` is set by hand. Not run end to end: no relay is deployed yet.
 
 ## Verified
