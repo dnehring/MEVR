@@ -142,9 +142,10 @@ What the numbers say (each is one sampled run; the test stick stands in for the 
    streaming volume's edge (`BioTriggerStream_16` at the Presidium, `_27` at the Refugee Camp) after about a metre: 17 to 21
    triggers and volumes stand within the circle there. Only 7 of the 18 at the Refugee Camp are triggers the level's script
    listens to (`worldMoveTriggers 2`); with those only, Avina's walk went on until a ledge (5.84 m walked).
-2. **The wheel is up a small part of a conversation** when replies are picked at once (10% and 22% of the held time in the A runs;
-   the B runs held it longer because the runner pushed for 3 s before picking). A player who reads the replies holds it longer:
-   the share to expect is the reading time, [verify] in the headset.
+2. **The wheel's share of a conversation is the player's reading time**: 10% and 22% of the held time where the runner picked at
+   once (the A runs), 60% where it waited 4 s at each wheel (Avina's final play). A player who reads the replies is held by the wheel
+   much of every wheel conversation under today's rule: this is the "previous rule where we don't allow Shepard to walk" the owner
+   would meet most ([verify] the share in the headset).
 3. **The scene's asks for Shepard jump per line on ME3** (Sommers: 2.6 m, then 7.4 m between lines; 531 track moves withheld):
    the lines place him for their shots rather than walk him, so `cw::FollowSceneWalk` followed 0.15 m of it (it follows only
    continuous moves, by design).
@@ -190,7 +191,7 @@ Today = main before this lane, first person on (`[Cinematics] conversations = wo
 | Why he can't walk | Where (ME3) | How long |
 |---|---|---|
 | **the scene is on the 3D screen** (no first person at all) | 308 of 843 conversations by the generated tables (170 no place for the player, 138 someone acts on Shepard), and at run time every conversation the game opens around a load or a movie (the docking officer's call; the prologue's walk-and-talk with Anderson, section 3), the presence rules at the opening, a moment's remote shots | the whole scene |
-| **the wheel is up** (the stick is the wheel's) | 522 of the 535 held in the world have a wheel | 10-22% of the held time in the runs (picks at once); a reading player's share is longer |
+| **the wheel is up** (the stick is the wheel's) | 522 of the 535 held in the world have a wheel | 10-22% of the held time where the runner picked within a second (Sommers A, Avina A), 60% where it waited 4 s at each wheel (Avina final2: 11.5 of 19.1 s): the share is the player's reading time, so for a player who reads the replies the wheel holds him a large part of every wheel conversation |
 | **the stick that picked is still out** (the latch) | every pick | until let go (fractions of a second) |
 | **seated** | 38 conversations seat Shepard in some lines; 39 level matinees seat him | the seated lines |
 | **the circle** (4 m round where the conversation began) | 101 conversations whose lines walk Shepard past 4 m | from the circle's edge on; on ME3 those asks are mostly a line's placement for its shot, not a walk (Sommers, section 3) |
