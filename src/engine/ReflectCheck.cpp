@@ -4823,6 +4823,20 @@ void CheckSequelConversationLooks() {
 #endif
 }
 
+// game/SequelWalk.inc (research/97, lane AUD3): ME1's walk guard in the sequels' held scenes: the floor under a step (Actor.Trace),
+// the level's triggers and trigger volumes near the circle and the point check against the pawn's cylinder.
+void CheckSequelConversationWalk() {
+    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", HitLocation);
+    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceEnd);
+    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceStart);
+    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", bTraceActors);
+    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", ReturnValue);
+    CheckClass<ATrigger>("Engine.Trigger");
+    CheckClass<ATriggerVolume>("Engine.TriggerVolume");
+    CheckField("Engine.CylinderComponent", "CollisionRadius", SDK_FIELD(UCylinderComponent, CollisionRadius));
+    PARAM(AActor_execPointCheckComponent_Parms, "Engine.Actor.PointCheckComponent", ReturnValue);
+}
+
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
 // game/QaCombo (research/88, tools/qa-combos): `mevr qa power`'s grant through the game's own SFXPowerManager, the class loaded as
 // the game loads a career's (ME2's SFXEngine.LoadSeekFreeObject; ME3 has no such function), ME3's evolutions read back.
@@ -5259,6 +5273,7 @@ bool Run(hook::Context& context) {
     CheckSequelSquadAck();
     CheckSequelConversationExit();
     CheckSequelConversationLooks();
+    CheckSequelConversationWalk();
     CheckSceneActions();
     CheckQaCombo();
     CheckSequelConversationCircle();

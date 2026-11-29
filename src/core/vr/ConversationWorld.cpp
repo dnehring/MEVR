@@ -2148,6 +2148,94 @@ bool StickWalks(StickLatch& latch, bool wheelUp, double magnitude, double releas
     return true;
 }
 
+WalkRule ParseWalkRule(std::string_view text, WalkRule fallback) {
+    std::string lower;
+    for (char const c : text) {
+        if (!std::isspace(static_cast<unsigned char>(c))) lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    }
+    if (lower == "always" || lower == "1") return WalkRule::Always;
+    if (lower == "wheel" || lower == "wheeldown" || lower == "0") return WalkRule::WheelDown;
+    return fallback;
+}
+
+char const* Name(WalkRule rule) {
+    return rule == WalkRule::Always ? "always (the wheel up too, at a capped speed; held only where imperative)"
+                                    : "wheel down (the wheel up keeps the stick)";
+}
+
+char const* Name(WalkHold hold) {
+    switch (hold) {
+    case WalkHold::None: return "none";
+    case WalkHold::Wheel: return "the wheel is up";
+    case WalkHold::Latched: return "the stick that picked or crossed a cut is still out";
+    case WalkHold::Seat: return "seated";
+    case WalkHold::Black: return "the game's black or a dip";
+    case WalkHold::Ride: return "what he stands on moves";
+    case WalkHold::Action: return "a scene action has his hands";
+    }
+    return "?";
+}
+
+WalkDecision DecideWalk(StickLatch& latch, WalkFacts const& facts, WalkRule rule, double wheelUpScale) {
+    constexpr double kReleasedBelow = 0.25;
+    WalkDecision out;
+    // A cut with the stick still out (ME1's 2026-11-13 rule: pushed through the cut, the stick walked the player 4 m off his mark).
+    if (facts.cut && facts.magnitude >= kReleasedBelow) latch.held = true;
+    if (rule == WalkRule::WheelDown) {
+        if (!StickWalks(latch, facts.wheelUp, facts.magnitude, kReleasedBelow)) {
+            out.hold = facts.wheelUp ? WalkHold::Wheel : WalkHold::Latched;
+            return out;
+        }
+        if (facts.seated) {
+            out.hold = WalkHold::Seat;
+            return out;
+        }
+        out.walks = true;
+        return out;
+    }
+    // Always: only the cut latches (a reply's stick walks already while the wheel is up, so a pick is no lurch).
+    if (latch.held) {
+        if (facts.magnitude < kReleasedBelow) latch.held = false;
+        out.hold = WalkHold::Latched;
+        return out;
+    }
+    if (facts.seated) out.hold = WalkHold::Seat;
+    else if (facts.black) out.hold = WalkHold::Black;
+    else if (facts.riding) out.hold = WalkHold::Ride;
+    else if (facts.action) out.hold = WalkHold::Action;
+    if (out.hold != WalkHold::None) return out;
+    out.walks = true;
+    out.speedScale = facts.wheelUp ? std::clamp(wheelUpScale, 0.0, 1.0) : 1.0;
+    return out;
+}
+
+Vec3 FollowSceneWalk(CircleFollow& state, Vec3 const& start, std::optional<Vec3> const& sceneWants, WalkRule rule, double jumpUnits) {
+    if (!state.have) {
+        state.have = true;
+        state.centre = start;
+        state.followedUnits = 0.0;
+        state.jumps = 0;
+    }
+    if (rule != WalkRule::Always || !sceneWants || !state.asked) {
+        if (sceneWants) {
+            state.last = *sceneWants;  // the first ask is where the walk begins
+            state.asked = true;
+        }
+        return rule == WalkRule::Always ? state.centre : start;
+    }
+    double const step = std::hypot(sceneWants->x - state.last.x, sceneWants->y - state.last.y);
+    if (step > jumpUnits) {
+        ++state.jumps;  // a place for a shot, a teleport: the circle stays
+    } else if (step > 0.0) {
+        state.centre.x += sceneWants->x - state.last.x;
+        state.centre.y += sceneWants->y - state.last.y;
+        state.centre.z = sceneWants->z;
+        state.followedUnits += step;
+    }
+    state.last = *sceneWants;
+    return state.centre;
+}
+
 Covered CoveredChanges(std::span<Seen const> before, std::span<Seen const> after, double movedUnits) {
     Covered covered;
     for (Seen const& was : before) {

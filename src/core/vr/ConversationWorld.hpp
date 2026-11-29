@@ -804,6 +804,51 @@ struct StickLatch {
 };
 bool StickWalks(StickLatch& latch, bool wheelUp, double magnitude, double releasedBelow = 0.25);
 
+// When the left stick walks the player in a scene held in the world (research/97, lane AUD3; the owner, 2026-11-28: "Shepard should
+// be able to walk, but we just limit his walking speed. And then we have just that max circle ... the only times is where it would
+// be imperative that he shouldn't be able to walk or if, of course, if he's seated then he can't move"). Two rules:
+//  - WheelDown (today's, ME1's of 2026-11-09/10): the stick walks only while the wheel is down, latched after a pick until let go
+//    (StickWalks), never out of a seat;
+//  - Always (the owner's direction, behind a switch until his yes: [Cinematics] worldWalkWheelUp = 1, `mevr convo walkrule
+//    always`): the stick walks with the wheel up too, at `wheelUpScale` of the walk's speed (the same stick steers the game's
+//    wheel), and is held only where the data says it is imperative: a seat, the game's black screen or fade or our dip (a cut
+//    that moves the player), what he stands on moving (a lift, a shuttle), a scene action that has his hands at a place. A stick
+//    still out through a cut walks only once let go (the latch, both rules).
+enum class WalkRule : std::uint8_t { WheelDown, Always };
+WalkRule ParseWalkRule(std::string_view text, WalkRule fallback);
+char const* Name(WalkRule rule);
+struct WalkFacts {
+    bool wheelUp = false;
+    double magnitude = 0.0;  // the left stick's deflection, 0..1
+    bool seated = false;     // a seat holds him (SeatHolds, PlayerSeated)
+    bool black = false;      // the game's black screen or fade now or within its grace, or the mod's dip running
+    bool riding = false;     // what he stands on moved this tick or just before (RideBase)
+    bool action = false;     // a scene action owns his hands (vr::scene_action)
+    bool cut = false;        // a cut moved the view this tick: a stick still out walks only once let go
+};
+enum class WalkHold : std::uint8_t { None, Wheel, Latched, Seat, Black, Ride, Action };
+char const* Name(WalkHold hold);
+struct WalkDecision {
+    bool walks = false;
+    WalkHold hold = WalkHold::None;  // why not (None when it walks, or the stick rests)
+    double speedScale = 1.0;         // of the walk's speed
+};
+WalkDecision DecideWalk(StickLatch& latch, WalkFacts const& facts, WalkRule rule, double wheelUpScale = 0.5);
+
+// The walk's circle in a scene that walks Shepard (a walk-and-talk: his track withheld at the source, where the scene wants him
+// kept): under WalkRule::Always the circle's centre follows where the scene wants him while that place moves continuously (a
+// walk: under `jumpUnits` between two asks), so the player can walk along; a jump (a place for a shot, a teleport) leaves the
+// centre where it was. Under WheelDown the centre stays where the conversation began (today's rule). Returns the centre.
+struct CircleFollow {
+    bool have = false;
+    bool asked = false;  // `last` holds an ask
+    Vec3 last;           // the scene's last ask
+    Vec3 centre;
+    double followedUnits = 0.0;
+    unsigned jumps = 0;
+};
+Vec3 FollowSceneWalk(CircleFollow& state, Vec3 const& start, std::optional<Vec3> const& sceneWants, WalkRule rule, double jumpUnits = 150.0);
+
 // What a script's black screen covered (research/69 "The second blink"): the people shown in the player's view before it
 // and after it. Someone gone, moved at once or new in view wants the mod's dip in the black screen's place; nothing changed
 // wants nothing (the Spectre ceremony's black screen covered a teleport the first-person view never makes: a blink in the
