@@ -333,7 +333,8 @@ First-person conversations and moments (ME1's, the rules the sequels' `game/Sequ
   (a conversation) or the view alone (a moment) along the head's facing at `worldMoveSpeedMS` inside `worldMoveLeashM` of the
   circle's centre (`cw::StepPlayer`), clear of the scene's people, the squad and the owner by `worldMoveClearM` (`cw::KeepClear`; in
   a moment the people shown within 4 m; from the drawn eyes, which ME3 draws 0.3 m ahead of his pawn), on the floor (`Actor.Trace` 1 m
-  above to 3 m below, level geometry first, then actors: a lift's floor is an InterpActor; a drop or rise past 60 units refused), not
+  above to 3 m below, level geometry first, then actors: a lift's floor is an InterpActor; a drop or rise past 60 units refused; no
+  floor found under his own place either, ME2's Normandy deck: the step keeps its height), not
   through a wall (`Actor.FastTrace`), and in a conversation never across a trigger's edge (`Actor.PointCheckComponent` against the
   pawn's cylinder; the pin is put there by `Actor.SetLocation`, which fires touches): `worldMoveTriggers` 1 every `Trigger` and
   `TriggerVolume` (ME1's), **2 only those whose touch the level's script listens to** (an enabled `Engine.SeqEvent_Touch` with a touch

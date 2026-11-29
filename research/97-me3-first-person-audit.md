@@ -244,8 +244,8 @@ The A/B per kind (section 3's table): the plain wheel conversation (Avina) walke
 A (held 3.0 s by the wheel); the stage with a line walk (Sommers) 0.45 m with the wheel up under B before the trigger edge, none
 under A; the moment with a scene action (the drink) held 7.2 s under B, walked 4.5 m away from the bar under A. Not reached: a
 seat in a conversation (Oraka's branch), a ride, a black-screen line, a real walk-and-talk in first person (ME3's prologue
-walk-and-talk opens around a movie and stays on the 3D screen by the load rule for every player: section 3), and the ME2 scene
-(section 3.2).
+walk-and-talk opens around a movie and stays on the 3D screen by the load rule for every player: section 3). On ME2 (section 8),
+Samara's starter: 2.69 m walked under A (the wheel held 10.0 s of 15 s pushed), 5.77 m under B (2.85 m with the wheel up).
 
 ### 5.5 What the player would see and feel, kind by kind
 
@@ -341,7 +341,7 @@ tools/conversation-audit-baseline-le3.json --since <the plays' start>` (exit 1 o
    `-Rule always`, and the lift's floor fallback (section 4).
 6. **The scenes opened around a load** (Q5): read why holding one stops the load after it (research/le2-conversations-in-world.md
    11.2, [verify]) before holding ME3's prologue walk-and-talk in the world.
-7. **ME2** (lane AUD2's game): the same switch A/B on more ME2 scenes than section 3.2's one.
+7. **ME2** (lane AUD2's game): the same switch A/B on more ME2 scenes than section 8's one.
 
 ## 7. Not verified, and what only the headset can judge
 
@@ -351,3 +351,21 @@ tools/conversation-audit-baseline-le3.json --since <the plays' start>` (exit 1 o
   replies) is by construction, not measured.
 - The headset (notes/headset-checklist.md, "Walking in the sequels' first-person scenes"): how the stops at ledges and walls feel,
   walking and picking with the wheel up at 0.7 m/s, the drink's hold, the hologram's face after walking round her.
+
+## 8. One ME2 scene, the switch's A/B (stretch `20261128-184641-792-LE2-aud3-le2`)
+
+`prep.ps1 -Holder AUD3`, `launch.ps1`, `load.ps1 -Save John_12_Soldier_190924_4ee650d\Save_0036.pcsav` (the Normandy), Samara's starter
+(`conversation-walk.ps1 -Game LE2 -Start fire:SFXGame.SFXSeqAct_StartConversation:Dialog_Samara.SFXSeqAct_StartConversation_0 -Pitch
+-25`), each run on a fresh conversation (her wheels answered by `mevr convo pick` until it ended); restored with 0 differences.
+
+| Run | Held | Wheel up | Stick pushed / walked | Held by | Findings |
+|---|---|---|---|---|---|
+| first try, rule wheel (`samara-wheel-184755`) | 30.1 s | 15.3 s | 13.3 s / 0 | the wheel 8.7 s, **no floor under it 4.6 s: every step** | clean |
+| A: rule wheel (`samara-wheel3-185216`), after the fix below | 48.8 s | 24.2 s (50%) | 15.0 s / 1.9 s, 2.69 m | the wheel 10.0 s, no floor under the step 3.1 s | 0 |
+| B: rule always (`samara-always-185104`) | 48.8 s | 24.0 s | 15.0 s / 6.2 s, 5.77 m (2.85 m with the wheel up) | a trigger the script listens to 6.0 s (`BioTriggerVolume_26`; 14 of 27 within the circle on the Normandy's deck are the script's), no floor under the step 2.9 s | 0 |
+| the broken run, guard off (`samara-noguard-185331`) | 49.7 s | 25.0 s | 15.0 s / 5.0 s, 6.93 m | the wheel 9.9 s only: across the triggers and edges the guard stops | 0 (the audit has no rule for a walk through a wall or a trigger: section 7) |
+
+**Fixed in the run:** on the Normandy's observation deck ME1's floor rule refused every step ("no floor under it", here and there):
+the trace finds no floor under Shepard's own place there. When nothing is found under where he stands the step keeps its height and
+only the walls judge it (logged once: `the walk's floor trace finds no floor under Shepard's place here`); a floor here and none
+under the step is still an edge.

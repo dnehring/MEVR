@@ -36,6 +36,7 @@ bool WalkOverrideOn() {
 constexpr int kNoFloor = 0, kLedge = 1, kWall = 2, kTrigger = 3;
 char const* const kRefusedNames[4] = {"no floor under it", "a ledge or a step past 60 units", "a wall", "a trigger's edge"};
 constexpr double kWalkLedgeUnits = 60.0;   // ME1's: a drop or rise past it refused
+bool gWalkNoFloorLogged = false;           // (the floor trace found nothing under his place: logged once a launch)
 constexpr double kWalkPushed = 0.3;        // a push the player means (ME1's stickUsed)
 
 // The floor under a point: a trace straight down from 1 m above to 3 m below it, level geometry first (ME1's FloorZ), then actors
@@ -151,9 +152,21 @@ std::optional<int> GuardStep(ue3::Object* pawn, ue3::Vector const& anchor, ue3::
     std::uint32_t scene, std::string& which) {
     auto const floorHere = WalkFloorZ(pawn, from);
     auto const floorThere = WalkFloorZ(pawn, to);
-    if (!floorHere || !floorThere) return kNoFloor;
-    if (std::abs(*floorThere - *floorHere) > kWalkLedgeUnits) return kLedge;
-    to.z = static_cast<float>(from.z + (*floorThere - *floorHere));
+    // No floor found under where he stands either: the trace can't judge this floor (ME2's Normandy deck answered no hit for every
+    // step, here and there: research/97 section 3.2), so the step keeps its height and only the walls judge it. A floor here and
+    // none there is an edge.
+    if (floorHere && !floorThere) {
+        which = "under the step";
+        return kNoFloor;
+    }
+    if (floorHere && floorThere) {
+        if (std::abs(*floorThere - *floorHere) > kWalkLedgeUnits) return kLedge;
+        to.z = static_cast<float>(from.z + (*floorThere - *floorHere));
+    } else if (!gWalkNoFloorLogged) {
+        gWalkNoFloorLogged = true;
+        log::Info("conversation world: scene {}: the walk's floor trace finds no floor under Shepard's place here: steps keep their height "
+                  "(the walls still judge them)", scene);
+    }
     if (!LineOfSight(pawn, from, to)) return kWall;
     if (!triggers || WalkTriggerMode() == 0) return std::nullopt;
     std::uint64_t const now = GetTickCount64();
