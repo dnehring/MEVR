@@ -1,0 +1,157 @@
+# SPDX-License-Identifier: MIT
+"""Tests for the scene ledger (research/98, lane SCN1): tools/scene-predict (mevr-scene-predict, the mod's own conversation rules from
+core/vr/ConversationWorld over a scene described offline) on synthetic scenes, and tools/scene-ledger.py's census-to-input rule, its
+predicted findings, its calibration tallies and its diff on synthetic rows. Made-up places and names; no game data.
+
+    python -I tests/ScenePredictTests.py <mevr-scene-predict.exe>   (ctest mevr-scene-predict)
+"""
+import importlib.util
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from contextlib import redirect_stdout
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location('scene_ledger', os.path.join(HERE, '..', 'tools', 'scene-ledger.py'))
+ledger = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ledger)
+failures = []
+
+
+def check(ok, what):
+    if not ok:
+        failures.append(what)
+        print('FAILED:', what)
+
+
+def predict(exe, scenes):
+    folder = tempfile.mkdtemp(prefix='mevr-scene-predict-')
+    src, dst = os.path.join(folder, 'in.jsonl'), os.path.join(folder, 'out.jsonl')
+    with open(src, 'w', encoding='utf-8') as f:
+        for s in scenes:
+            f.write(json.dumps(s) + '\n')
+    r = subprocess.run([os.path.abspath(exe), src, dst], capture_output=True, text=True)
+    check(r.returncode == 0, f'the predictor ran ({r.stdout.strip()} {r.stderr.strip()})')
+    return {p['id']: p for p in (json.loads(t) for t in open(dst, encoding='utf-8'))}
+
+
+def rules(p):
+    return sorted({f['rule'] for f in p.get('findings', [])})
+
+
+def scene(id, start, mark=None, owner=None, people=(), **more):
+    s = {'id': id, 'start': start, 'mark': mark, 'owner': owner, 'people': list(people), 'squad': 0, 'doors': [], 'sightToMark': True,
+         'startPlace': 'scene'}
+    s.update(more)
+    return s
+
+
+def test_predictor(exe):
+    owner = {'id': 0, 'at': [300, 0, 0]}
+    out = predict(exe, [
+        # The mark a step away: stay; the owner 3 m off, nobody else: nothing to find.
+        scene('stay', [0, 0, 0], mark=[50, 0, 0], owner=owner),
+        # The mark across the room, in sight: a walk-in, the player's place the mark (worldStartPlace = scene).
+        scene('walkin', [0, 0, 0], mark=[900, 0, 0], owner={'id': 0, 'at': [1200, 0, 0]}),
+        # The mark out of sight: a cut; past the walking area: unreachable.
+        scene('cut', [0, 0, 0], mark=[900, 0, 0], owner={'id': 0, 'at': [1200, 0, 0]}, sightToMark=False),
+        # Someone of the scene that can't walk (seated) 0.3 m from where the player stays: too close.
+        scene('close', [0, 0, 0], owner=owner, people=[{'id': 1, 'at': [30, 0, 0], 'lines': 2, 'walks': False}]),
+        # A seated listener on the line from the eyes to the owner: the speaker hidden, and the three in a line.
+        scene('hidden', [0, 0, 0], owner=owner, people=[{'id': 1, 'at': [150, 10, 0], 'lines': 0, 'walks': False, 'speaker': False}]),
+        # No start: no prediction.
+        {'id': 'nostart', 'people': []},
+        # The graph's lines ahead (cw::LinesAhead): the owner speaks entry 0, speaker index 0 entry 1.
+        scene('graph', [0, 0, 0], owner={'id': 0, 'at': [300, 0, 0], 'speakerIndex': -1},
+              people=[{'id': 1, 'speakerIndex': 0, 'at': [250, 250, 0]}],
+              graph={'entries': [{'speaker': -1, 'listener': -2, 'replies': [0]}, {'speaker': 0, 'listener': -2, 'replies': []}],
+                     'replyEntries': [[1]]}, entry=0),
+    ])
+    check(out['stay']['opening'] == 'stay' and rules(out['stay']) == [], f"stay: {out['stay'].get('opening')} {rules(out['stay'])}")
+    check(out['walkin']['opening'] == 'walk in' and out['walkin']['place'][0] == 900, f"walk-in to the mark: {out['walkin']}")
+    check(out['cut']['opening'] == 'cut' and 'unreachable' in rules(out['cut']), f"cut, unreachable: {out['cut']}")
+    check('too-close' in rules(out['close']), f"too-close: {rules(out['close'])}")
+    check('speaker-hidden' in rules(out['hidden']), f"speaker-hidden: {rules(out['hidden'])}")
+    check('in-a-line' in rules(out['hidden']), f"in-a-line: {rules(out['hidden'])}")
+    check(out['nostart'].get('error') == 'no start', 'no start: no prediction')
+    g = out['graph']
+    check(g['shape'] != 'none' and len(g['spots']) == 2, f"the graph's speaker joins the circle: {g}")
+
+
+def test_input_rule():
+    # A stage with nodes (ME2's): Node1 is Shepard's mark; the owner Node2 and the speakers after it (NODE_RULES['LE2'] = order);
+    # the squad's tags counted, not placed; the player engages before the stage along its facing.
+    row = {'key': 'tst_meeting', 'conv': {'speakers': ['hench_a', 'tst_guard'], 'starting': [0],
+                                          'nodes': [{'speaker': -1, 'listener': -2, 'replies': []}], 'replyNodes': []},
+           'starts': [{'package': 'BioD_Tst_100Room', 'stageAt': [0, 0, 0], 'stageYaw': 0.0, 'ownerAt': [500, 500, 0], 'ownerTag': 'tst_owner',
+                       'stageNodes': [{'name': 'Node1', 'at': [100, 0, 0]}, {'name': 'Node2', 'at': [-100, 0, 0]},
+                                      {'name': 'Node3', 'at': [0, 100, 0]}, {'name': 'cam1', 'at': [0, 0, 200]}]}]}
+    pawns = {'BioD_Tst_100Room': [('BioPawn_7', 'tst_guard', [900, 900, 0], 0.0)]}
+    s = ledger.scene_input('LE2', row, pawns, {})
+    check(s['mark'] == [100, 0, 0] and s['markFrom'] == 'node1', f"the mark is Node1: {s['mark']}")
+    check(s['owner']['at'][:2] == [-100, 0] and s['owner']['node'] == 2, f"the owner on Node2: {s['owner']}")
+    check(len(s['people']) == 1 and s['people'][0]['at'][:2] == [0, 100] and s['people'][0]['speakerIndex'] == 1,
+          f"the speaker on Node3: {s['people']}")
+    check(s['squad'] == 1, f"the squad's tag counted: {s['squad']}")
+    check(abs(s['start'][0] - 350) < 1 and s['engageHow'] == 'before the stage', f"engages before the stage: {s['start']}")
+    # An event's originator away from the owner (a door): a step past it toward the scene.
+    row['starts'][0]['via'] = {'originatorAt': [100, 1000, 0]}
+    s = ledger.scene_input('LE2', row, pawns, {})
+    check(s['engageHow'] == 'past the event' and abs(s['start'][1] - 700) < 1, f"past the door: {s['start']}")
+    # ME3's stage on its owner's place: the mark 1 m before it.
+    row3 = {'key': 'tst_talk', 'conv': {'speakers': [], 'nodes': [], 'replyNodes': []},
+            'starts': [{'package': 'BioD_Tst_200Hub', 'stageAt': [0, 0, 0], 'stageYaw': 90.0, 'ownerAt': [10, 0, 0]}]}
+    s = ledger.scene_input('LE3', row3, {}, {})
+    check(s['markFrom'] == 'before the stage' and abs(s['mark'][1] - 100) < 1, f"ME3's mark before its stage: {s['mark']}")
+    check(ledger.scene_input('LE3', {'key': 'x', 'conv': {}, 'starts': []}, {}, {}) is None, 'no start: no input')
+
+
+def test_rows_calibration_diff():
+    row = {'kind': 'stage', 'verdict': 'world', 'sequel': 'world', 'world': True, 'hold': ['far'], 'start': [],
+           'facts': {'shepWalked': 1}}
+    preds = {'LE2:a': {'opening': 'cut', 'findings': [{'rule': 'too-close'}]}, 'LE2:b': {'opening': 'stay', 'findings': []}}
+    check(ledger.predicted_rules(row, preds['LE2:a']) == ['cut', 'too-close', 'walk-out'], 'predicted rules: the finding, the cut, the walk')
+    check(ledger.predicted_rules(dict(row, facts={}), preds['LE2:b']) == [], 'a move without his walking gesture is no walk-out')
+    scenes = {'a': dict(row, hold=[]), 'b': dict(row, hold=[]), 'c': dict(row, hold=[])}
+    plays = {('LE2', 'a'): [{'source': 'records', 'rules': ['too-close', 'face-off-you'], 'opening': 'cut', 'start': {'known': True, 'markM': 5.0},
+                             'people': []}],
+             ('LE2', 'b'): [{'source': 'records', 'rules': ['too-close'], 'opening': 'stay', 'start': {'known': True, 'markM': 0.5, 'sight': True},
+                             'people': []},
+                            {'source': 'records', 'rules': [], 'opening': 'stay', 'start': {}, 'people': []}]}
+    rows = ledger.build_rows('LE2', scenes, preds, plays)
+    by = {r['key']: r for r in rows}
+    check(by['a']['risk'] == 3 and by['a']['plays'] == 1 and by['b']['observedFreq'] == {'too-close': 0.5}, f'rows: {by}')
+    lines = ledger.calibration(rows, {}, preds, plays, 'LE2')
+    text = '\n'.join(lines)
+    check('too-close        1   0   1   0' in text, f'too-close tallied (one hit, one miss):\n{text}')
+    check('unreachable      0   0   1   1' in text, f'unreachable from the records\' mark distance:\n{text}')
+    check('face-off-you' in text, f'an observed-only rule listed:\n{text}')
+    folder = tempfile.mkdtemp(prefix='mevr-scene-ledger-')
+    a, b = os.path.join(folder, 'a.jsonl'), os.path.join(folder, 'b.jsonl')
+    with open(a, 'w', encoding='utf-8') as f:
+        f.write(json.dumps({'id': 'LE2:a', 'predicted': ['too-close']}) + '\n' + json.dumps({'id': 'LE2:b', 'predicted': []}) + '\n')
+    with open(b, 'w', encoding='utf-8') as f:
+        f.write(json.dumps({'id': 'LE2:a', 'predicted': []}) + '\n' + json.dumps({'id': 'LE2:b', 'predicted': ['in-a-line']}) + '\n')
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        code = ledger.diff([a, b])
+    out = buf.getvalue()
+    check(code == 1 and '+ LE2:b: in-a-line' in out and '- LE2:a: too-close' in out, f'diff:\n{out}')
+
+
+def main():
+    if len(sys.argv) < 2 or not os.path.exists(sys.argv[1]):
+        print('usage: ScenePredictTests.py <mevr-scene-predict.exe>')
+        return 2
+    test_predictor(sys.argv[1])
+    test_input_rule()
+    test_rows_calibration_diff()
+    print('scene predictor tests:', 'FAILED ' + str(len(failures)) if failures else 'ok')
+    return 1 if failures else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

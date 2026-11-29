@@ -116,6 +116,23 @@ internal static class Scan
                         writer.WriteLine(JsonSerializer.Serialize(trigger));
                         ++lines;
                     }
+                    // A placed person (research/98, the scene ledger): its tag and place, so the offline predictor finds a
+                    // conversation's speakers where the level stands them (the scan's start knows only the owner's place).
+                    if (export.Parent?.ClassName == "Level" && (export.ClassName.Contains("Pawn", StringComparison.OrdinalIgnoreCase)
+                        || export.ClassName.Contains("StuntActor", StringComparison.OrdinalIgnoreCase)) && !export.IsDefaultObject
+                        && export.GetProperties() is { } pawnProps && pawnProps.GetProp<StructProperty>("Location") is { } pawnAt)
+                    {
+                        var pawn = new Dictionary<string, object>
+                        {
+                            ["kind"] = "pawn", ["name"] = export.InstancedFullPath, ["class"] = export.ClassName, ["package"] = package,
+                            ["tag"] = pawnProps.GetProp<NameProperty>("Tag")?.Value.Instanced,
+                            ["at"] = new[] { pawnAt.GetProp<FloatProperty>("X")?.Value ?? 0, pawnAt.GetProp<FloatProperty>("Y")?.Value ?? 0, pawnAt.GetProp<FloatProperty>("Z")?.Value ?? 0 },
+                            ["yaw"] = (pawnProps.GetProp<StructProperty>("Rotation")?.GetProp<IntProperty>("Yaw")?.Value ?? 0) * 360.0 / 65536.0,
+                        };
+                        if (InspectionContext.IsSequel) pawn["game"] = Program.GameName;
+                        writer.WriteLine(JsonSerializer.Serialize(pawn));
+                        ++lines;
+                    }
                 }
             }
             catch (Exception e)
@@ -298,9 +315,65 @@ internal static class Scan
             if (stageProps.GetProp<StructProperty>("Location") is { } stageAt)
             {
                 record["stageAt"] = new[] { stageAt.GetProp<FloatProperty>("X")?.Value ?? 0, stageAt.GetProp<FloatProperty>("Y")?.Value ?? 0, stageAt.GetProp<FloatProperty>("Z")?.Value ?? 0 };
+                double yaw = (stageProps.GetProp<StructProperty>("Rotation")?.GetProp<IntProperty>("Yaw")?.Value ?? 0) * 360.0 / 65536.0;
+                record["stageYaw"] = yaw;
+                if (StageNodes(pcc, stage, stageProps, stageAt, yaw) is { Count: > 0 } nodes)
+                {
+                    record["stageNodes"] = nodes;
+                }
             }
         }
         return record;
+    }
+
+    // The stage's marks in the world (research/98, the scene ledger): a stage type's mesh (BioStageType.m_Mesh, a skeletal mesh in
+    // the level's package) is a skeleton whose bones are the nodes the game puts the conversation's actors on. Each bone's rest
+    // place in the mesh's space (the rig tools' rule: P_b = P_p + W_p(t_b)), turned by the stage's yaw, scaled by its DrawScale
+    // and moved to its Location. Empty when the mesh is an import (another package holds it) or not a skeletal mesh.
+    private static List<Dictionary<string, object>> StageNodes(IMEPackage pcc, ExportEntry stage, PropertyCollection stageProps,
+        StructProperty stageAt, double yawDeg)
+    {
+        var nodes = new List<Dictionary<string, object>>();
+        try
+        {
+            var type = pcc.GetEntry(stageProps.GetProp<ObjectProperty>("Type")?.Value ?? 0) as ExportEntry;
+            var mesh = type == null ? null : pcc.GetEntry(type.GetProperties().GetProp<ObjectProperty>("m_Mesh")?.Value ?? 0) as ExportEntry;
+            if (mesh == null || mesh.ClassName != "SkeletalMesh")
+            {
+                return nodes;
+            }
+            var bin = LegendaryExplorerCore.Unreal.BinaryConverters.ObjectBinary.From<LegendaryExplorerCore.Unreal.BinaryConverters.SkeletalMesh>(mesh);
+            float scale = stageProps.GetProp<FloatProperty>("DrawScale")?.Value ?? 1.0f;
+            float x0 = stageAt.GetProp<FloatProperty>("X")?.Value ?? 0, y0 = stageAt.GetProp<FloatProperty>("Y")?.Value ?? 0, z0 = stageAt.GetProp<FloatProperty>("Z")?.Value ?? 0;
+            double c = Math.Cos(yawDeg * Math.PI / 180.0), s = Math.Sin(yawDeg * Math.PI / 180.0);
+            var rot = new System.Numerics.Quaternion[bin.RefSkeleton.Length];
+            var pos = new System.Numerics.Vector3[bin.RefSkeleton.Length];
+            for (int i = 0; i < bin.RefSkeleton.Length; ++i)
+            {
+                var b = bin.RefSkeleton[i];
+                if (i == 0 || b.ParentIndex < 0 || b.ParentIndex >= i)
+                {
+                    rot[i] = b.Orientation;
+                    pos[i] = b.Position;
+                }
+                else
+                {
+                    rot[i] = System.Numerics.Quaternion.Normalize(rot[b.ParentIndex] * b.Orientation);
+                    pos[i] = pos[b.ParentIndex] + System.Numerics.Vector3.Transform(b.Position, rot[b.ParentIndex]);
+                }
+                double lx = pos[i].X * scale, ly = pos[i].Y * scale;
+                nodes.Add(new Dictionary<string, object>
+                {
+                    ["name"] = b.Name.Instanced,
+                    ["at"] = new[] { Math.Round(x0 + c * lx - s * ly, 0), Math.Round(y0 + s * lx + c * ly, 0), Math.Round(z0 + pos[i].Z * scale, 0) },
+                });
+            }
+        }
+        catch (Exception)
+        {
+            nodes.Clear();  // a mesh the binary reader can't read: no nodes (the start keeps its stage's place)
+        }
+        return nodes;
     }
 
     // A streaming volume and its states (BioTriggerStream.StreamingStates): from every scanned package (the persistent one and
