@@ -278,6 +278,7 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
     w.walkedUnits += moved;
     if (wheelUp) w.wheelUpWalkedUnits += moved;
     if (pushed) w.walkedS += dt;
+    if (moved > 0.5) gC.walkMovedMs = GetTickCount64();
     gC.pin = to;
 }
 

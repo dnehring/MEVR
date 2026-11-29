@@ -349,6 +349,7 @@ struct Conversation {
     WalkStats walk;
     cw::CircleFollow circleFollow;
     std::uint32_t walkCutSeen = 0;
+    std::uint64_t walkMovedMs = 0;  // the stick's last step of the pin (the seat waits while he walks)
 };
 Conversation gC;
 bool gMomentHeld = false;  // a moment holds the view (the camera update's letterbox and near plane; set by TickMoment)
@@ -1486,6 +1487,9 @@ void StepSeatTick(ue3::Object* pawn, std::uint64_t now) {
     auto const at = pawn != nullptr ? player::Location(pawn) : std::nullopt;
     std::optional<ik::Vec3> const head = ShepardSceneHead(pawn);
     if (!at || !head) return;
+    // Walking is no sitting down: while the stick walks the pin (and 0.6 s after), his place moves ahead of his posed head, which
+    // read as a sit at ME3's Refugee Camp (his head 0.24 m under his place one step into a walk; research/97 section 3).
+    if (gC.walkMovedMs != 0 && now - gC.walkMovedMs < 600) return;
     double const h = head->z - at->z;
     if (!gSeatFollow) {
         gCutSerial += SeatPlaceTick(gC.seatPlace, pawn, ik::Vec3{head->x - at->x, head->y - at->y, head->z - at->z}, h, dt, gC.eyeOffset, "conversation", gC.serial);

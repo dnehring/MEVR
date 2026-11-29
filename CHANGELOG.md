@@ -7,6 +7,11 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Mass Effect 2 and 3, first-person conversations (experimental): walking around a conversation keeps to the floor.** The
+  left stick no longer walks you through walls, off ledges or out of a seat in a scripted scene, and never into a trigger the
+  level's script is waiting on (which could start the next scene mid-conversation); you stop a little further from the person
+  you walk up to. Checked by script on Mass Effect 3, not yet in a headset.
+
 ## 0.5.0 (2026-11-28)
 
 - **Mass Effect 2 and 3, as a beta.** The sequels now play much more like Mass Effect 1: casting a power no longer moves the

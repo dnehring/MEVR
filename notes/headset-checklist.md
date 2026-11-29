@@ -1025,6 +1025,16 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 [docs/trilogy-plan.md](../docs/trilogy-plan.md) "Headset-only checks"; T-numbers are its features. ME2's earlier lines
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
+### Walking in the sequels' first-person scenes (lane AUD3, 2026-11-28; research/97, T49)
+- [ ] ME3 with first-person conversations on, at the Citadel (Avina at the Refugee Camp, Sommers at the Presidium): walk with the
+  left stick while people talk: you stop at ledges and walls, a step away from people (not in their faces), never out of a seat;
+  streaming volumes no longer stop you (`worldMoveTriggers 2`). Say whether the stops feel right.
+- [ ] The same with `[Cinematics] worldWalkWheelUp = 1` (the owner's direction, off by default): walk while the replies are up (half
+  speed), and pick a reply while walking (the same stick steers the wheel). Say whether to keep it, slow it, or move the wheel to the
+  right stick (research/97 section 5.6 Q1).
+- [ ] A drink at Purgatory's bar with `worldWalkWheelUp = 1`: the stick is held while your hands have the glass (5.6's imperative
+  holds); with it off you can walk away from the bar.
+
 ### The Hammerhead (T35; the chase camera by default since 2026-11-28, the owner)
 - [ ] ME2's Firewalker mission (`BioD_N7DriveBy`, installed by MEVR Setup): drive with the default chase camera (comfort, the
   view's height, the turret). Then **Controls → Hammerhead cockpit → Sit in the cockpit**: the seat's fit and eye height, the
