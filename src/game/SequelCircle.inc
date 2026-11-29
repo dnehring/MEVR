@@ -24,6 +24,11 @@
 //     in the way, it walks on with the AI: to its place again (once, when a line to it is clear), else to the nearest place out of
 //     the way that the floor and walls allow (cw::AsideCandidates), at most three times. [Cinematics] worldCircleClear (1),
 //     `mevr convo circle clear on|off|auto` (off: the walk ends where the AI stopped, as before).
+//   - An authored formation kept is kept (lane FIX2, 2026-11-29, research/96 section 7): once the rule finds a group the scene
+//     arranged on purpose (cw::AuthoredFormation, worldAuthored = keep), nobody of ours moves anyone in that conversation, the
+//     circle nor the squad, as ME1's CircleOn says. The sequels had judged it once and formed the circle on the next tick (Tali's
+//     reintroduction: a rank of quarians "kept", then BioPawn_1, Miranda and Jacob walked). [Cinematics] worldAuthoredHold (1),
+//     `mevr convo circle authored on|off|auto` (off: the old next-tick circle, for the A/B).
 // Logs `conversation world: circle:` and `conversation world: squad:`; the records' `walk` (with its `kind`) and `circle`.
 // Test switches (the broken runs): `mevr convo circle ownerwalks on` walks the owner into the circle too, `mevr convo squad
 // behind on` puts the formation's places behind the player; tools/scene_audit.py's `owner-walked` and `squad-behind` catch them.
@@ -39,12 +44,16 @@ struct CircleSettingsNow {
     double sideUnits = 170.0;      // worldSquadGatherSideM
     double backUnits = 50.0;       // worldSquadGatherBackM
     bool clearOfWay = true;        // worldCircleClear: a walk that ends in the way walks on (lane CIRC1)
+    bool authoredHold = true;      // worldAuthoredHold: an authored formation kept moves nobody, circle nor squad (lane FIX2)
+    bool squadFallback = false;    // worldSquadFallback: a squadmate whose ring walk stalls at once walks beside the player (an option)
     std::uint64_t ms = 0;
 };
 CircleSettingsNow gCircleSettings;
 std::optional<bool> gCircleOverride;  // `mevr convo circle on|off|auto`
 std::optional<bool> gSquadOverride;   // `mevr convo squad on|off|auto`
 std::optional<bool> gClearOfWayOverride;  // `mevr convo circle clear on|off|auto`
+std::optional<bool> gAuthoredHoldOverride;  // `mevr convo circle authored on|off|auto`
+std::optional<bool> gSquadFallbackOverride;  // `mevr convo squad fallback on|off|auto`
 bool gCircleOwnerWalksTest = false;   // the broken run: the owner walks too
 bool gCircleInWayTest = false;        // the broken run (lane CIRC1): each walk's first leg ends between the player and the owner
 bool gCircleInWayFace = false;        // ... `circle inway face` (lane RULES1): 0.35 m in front of the eyes on that line (too-close)
@@ -84,6 +93,8 @@ void ReadCircleSettings() {
     c.sideUnits = number(L"worldSquadGatherSideM", 1.7, 0.5, 5.0) * 100.0;
     c.backUnits = number(L"worldSquadGatherBackM", 0.5, -2.0, 5.0) * 100.0;
     c.clearOfWay = number(L"worldCircleClear", 1.0, 0.0, 1.0) != 0.0;
+    c.authoredHold = number(L"worldAuthoredHold", 1.0, 0.0, 1.0) != 0.0;
+    c.squadFallback = number(L"worldSquadFallback", 0.0, 0.0, 1.0) != 0.0;
 }
 
 bool CircleWanted() {
@@ -94,6 +105,12 @@ bool SquadWanted() {
 }
 bool ClearOfWayWanted() {
     return gClearOfWayOverride.value_or(gCircleSettings.clearOfWay);
+}
+bool AuthoredHoldWanted() {
+    return gAuthoredHoldOverride.value_or(gCircleSettings.authoredHold);
+}
+bool SquadFallbackWanted() {
+    return gSquadFallbackOverride.value_or(gCircleSettings.squadFallback);
 }
 
 // ---- What the game gives (each game's names) ------------------------------------------------------------------------------------
@@ -188,6 +205,7 @@ struct CircleWalker {
     bool done = false;
     int onward = 0;                // walks on after coming to rest in the way (lane CIRC1; the records' walk.onward)
     char const* inWay = "";        // why the last walk on was asked (cw::Name(InWay)), "" none
+    bool fallback = false;         // a squadmate whose ring walk the AI refused at once walks to its side beside the player (FIX2)
 };
 struct CircleScene {
     std::uint32_t serial = 0;      // the conversation it belongs to (gC.serial)
@@ -207,6 +225,7 @@ struct CircleScene {
     unsigned joined = 0, walked = 0, early = 0, still = 0, tooFar = 0, arrived = 0, stalled = 0, refused = 0;
     unsigned squadWalked = 0, squadPlaced = 0, squadPutBack = 0, squadStayed = 0;
     unsigned inWay = 0, onToPlace = 0, aside = 0, leftInWay = 0;  // walks that ended in the way and what came of them (lane CIRC1)
+    unsigned besideFallbacks = 0;   // squadmates walked beside the player after their ring walk stalled at once (lane FIX2)
 };
 CircleScene gCircle;
 
@@ -537,6 +556,67 @@ bool WalkOnOutOfTheWay(CircleWalker& w, ue3::Object* pawn, ue3::Vector const& at
     return true;
 }
 
+// A squadmate whose walk to its place in the ring the AI ended at once (no way there: the place behind a closed door, Veetor's at
+// Freedom's Progress 13 m off through it; the hangar past the doorway Miranda's line slides open) stays where the conversation found
+// it, often right behind the player. With worldSquadFallback (an option for the owner, off by default; lane FIX2, research/96
+// section 7) it walks once to its own side of ME1's relaxed formation beside the player instead (cw::SquadFormation, the
+// pre-ring rule: 1.7 m out, 0.5 m back, facing the owner), when the floor is there and no wall nor door stands on the way.
+// True: the walk is queued again in place.
+bool SquadBesideFallback(CircleWalker& w, ue3::Object* pawn, ue3::Vector const& at, double walkedUnits, std::uint64_t now) {
+    if (!SquadFallbackWanted() || w.fallback || walkedUnits >= 100.0 || !gDrawnEyes || gC.controller == nullptr) return false;
+    std::vector<ue3::Object*> const squad = SquadPawns();
+    if (std::find(squad.begin(), squad.end(), w.actor) == squad.end() && !IsSquad(w.actor)) return false;
+    ue3::Object* const owner = gOwner.Read<ue3::Object*>(gC.controller).value_or(nullptr);
+    std::vector<ue3::Object*> members;
+    std::vector<cw::Vec3> from;
+    for (ue3::Object* const m : squad) {
+        if (m == nullptr || m == pawn || m == owner || !ue3::runtime::IsAlive(m) || gActorHiddenRead.ReadBool(m).value_or(false)) continue;
+        auto const p = player::Location(m);
+        if (!p) continue;
+        members.push_back(m);
+        from.push_back({p->x, p->y, p->z});
+    }
+    auto const me = std::find(members.begin(), members.end(), w.actor);
+    if (me == members.end()) return false;
+    cw::Vec3 const player{gDrawnEyes->x, gDrawnEyes->y, at.z};
+    auto const ownerAt = owner != nullptr && owner != pawn && ue3::runtime::IsAlive(owner) ? player::Location(owner) : std::nullopt;
+    engine::Basis const ahead = engine::ToBasis(engine::UnrealRotation{0, gC.facing.yaw, 0});
+    cw::Vec3 const look = ownerAt ? cw::Vec3{ownerAt->x, ownerAt->y, ownerAt->z}
+                                  : cw::Vec3{player.x + ahead.forward.x * 300.0, player.y + ahead.forward.y * 300.0, player.z};
+    std::vector<cw::FormationSpot> const spots = cw::SquadFormation(player, look, static_cast<int>(members.size()),
+        gCircleSettings.sideUnits, gCircleSettings.backUnits, gC.serial);
+    std::vector<int> const assigned = cw::AssignSpots(from, spots);
+    std::size_t const i = static_cast<std::size_t>(me - members.begin());
+    if (i >= assigned.size() || assigned[i] < 0) return false;
+    cw::FormationSpot const& spot = spots[static_cast<std::size_t>(assigned[i])];
+    ue3::Vector const to{static_cast<float>(spot.at.x), static_cast<float>(spot.at.y), at.z};
+    w.fallback = true;  // once, whatever comes of it
+    double const away = FlatUnits(at, to);
+    if (away < 100.0) return false;  // already about there
+    if (!FloorUnder(pawn, w.actor, to) || !WayClear(w.actor, at, to)) {
+        log::Info("conversation world: {}: {}'s place beside you has no floor or no clear way: it stays where it stands", w.kind, w.name);
+        return false;
+    }
+    w.kind = "squad";
+    w.to = to;
+    w.place = to;
+    w.from = at;
+    w.faceYawDeg = spot.faceYawDeg;
+    w.walk.reset();
+    w.done = false;
+    w.phase = "waiting";
+    w.startAtMs = now + 400;
+    ++gCircle.besideFallbacks;
+    if (auto const id = std::find(gCircle.ids.begin(), gCircle.ids.end(), w.actor); id != gCircle.ids.end()) {
+        for (cw::ConversationCircle::Member& m : gCircle.circle.members) {
+            if (m.id == static_cast<int>(id - gCircle.ids.begin())) m.at = {to.x, to.y, to.z};
+        }
+    }
+    log::Info("conversation world: squad: {}'s walk into the ring was refused by the AI at once: it walks {:.1f} m to its side beside you "
+              "instead (worldSquadFallback; facing {:.0f} deg)", w.name, away / 100.0, spot.faceYawDeg);
+    return true;
+}
+
 void StepWalkers(ue3::Object* pawn, std::uint64_t now) {
     for (CircleWalker& w : gCircle.walkers) {
         if (w.done) continue;
@@ -611,7 +691,11 @@ void StepWalkers(ue3::Object* pawn, std::uint64_t now) {
                 left / 100.0);
         }
         if (at) NoteMovedByUs(w.actor, *at);
-        if (at && WalkOnOutOfTheWay(w, pawn, *at, now)) w.phase = "waiting";  // in the way: it walks on (lane CIRC1)
+        if (at && WalkOnOutOfTheWay(w, pawn, *at, now)) {
+            w.phase = "waiting";  // in the way: it walks on (lane CIRC1)
+        } else if (at && std::string_view(w.phase) == "stalled" && SquadBesideFallback(w, pawn, *at, walkedUnits, now)) {
+            --gCircle.stalled;  // (counted as a fallback instead)
+        }
     }
 }
 
@@ -711,8 +795,9 @@ void JudgeSequelAuthored(ue3::Object* pawn, std::vector<ue3::Object*> const& eve
     }
     gCircle.authoredKept = gCircleSettings.authoredKeep;
     log::Info("conversation world: authored formation: {} ({}){}", gCircle.authoredKind, gCircle.authoredWho,
-        gCircle.authoredKept ? ": the scene's places are kept, nobody is moved into a circle (worldAuthored = keep)"
-                             : ": named only (worldAuthored = log); the clusters form as usual");
+        !gCircle.authoredKept ? ": named only (worldAuthored = log); the clusters form as usual"
+        : AuthoredHoldWanted() ? ": the scene's places are kept, nobody is moved into a circle nor the squad's formation (worldAuthored = keep)"
+                               : ": kept for this tick only (worldAuthoredHold off, the A/B: the circle forms on the next tick)");
 }
 
 // ME1's clusters (cw::PlanFormation, research/69 item 48): who speaks how much in what is still ahead, the silent behind them.
@@ -892,8 +977,14 @@ void GatherSquad(ue3::Object* pawn, ue3::Object* conversation, cw::Vec3 const& p
     }
     std::vector<int> assigned = cw::AssignSpots(from, spots);
     // ME1's formation (research/69 item 46): the squad's places are the ring's, each the free one nearest its bearing.
-    if (gCircleSettings.s.formation && !gSquadBehindTest && (gCircle.circle.made || FormSequelCircle(pawn, conversation, player, now)) &&
-        gCircle.circle.formation) {
+    bool const toRing = gCircleSettings.s.formation && !gSquadBehindTest &&
+        (gCircle.circle.made || FormSequelCircle(pawn, conversation, player, now)) && gCircle.circle.formation;
+    if (gCircle.authoredKept && AuthoredHoldWanted()) {
+        // The judgement in FormSequelCircle found a group the scene arranged: the squad stays as the scene has it (ME1's CircleOn).
+        log::Info("conversation world: squad: an authored formation is kept: the squad stays where the scene has it");
+        return;
+    }
+    if (toRing) {
         std::vector<cw::FormationSpot> ring;
         assigned.clear();
         std::vector<int> const free = cw::FreePlaces(gCircle.circle);  // ME1's: the least walking in all (cw::AssignSpots)
@@ -985,6 +1076,13 @@ void StepCircle(ue3::Object* controller, ue3::Object* pawn, std::uint64_t now) {
     if (!gCircle.putBackDone && SquadWanted()) {
         gCircle.putBackDone = true;  // at the opening, before the formation: nothing of the start's places stays drawn
         PutBackSquad(pawn, gOwner.Read<ue3::Object*>(conversation).value_or(nullptr));
+    }
+    if (gCircle.authoredKept && AuthoredHoldWanted()) {
+        // An authored formation kept (lane FIX2): nobody of ours moves anyone from now on, the circle nor the squad (ME1's CircleOn
+        // is false once gC.authoredKept). The squad counts as composed, so the records' opening does not wait for it.
+        gCircle.squadDone = true;
+        StepWalkers(pawn, now);
+        return;
     }
     GatherSquad(pawn, conversation, player, now);
     StepWalkers(pawn, now);
@@ -1092,6 +1190,9 @@ void CircleEnd(char const* why) {
             gCircle.serial, why, gCircle.joined, gCircle.walked, gCircle.early, gCircle.arrived, gCircle.stalled, gCircle.refused,
             gCircle.still, gCircle.tooFar, gCircle.squadPutBack, gCircle.squadWalked, gCircle.squadPlaced, gCircle.squadStayed,
             gCircle.inWay, gCircle.onToPlace, gCircle.aside, gCircle.leftInWay, ClearOfWayWanted() ? "on" : "off");
+    } else if (gCircle.authoredKept) {
+        log::Info("conversation world: circle: conversation {} ({}): an authored formation kept ({}: {}), nobody moved (worldAuthoredHold {})",
+            gCircle.serial, why, gCircle.authoredKind, gCircle.authoredWho, AuthoredHoldWanted() ? "on" : "off");
     }
     gCircle = {};
 }
@@ -1174,20 +1275,40 @@ std::string CircleConsole(std::string const& what, std::string v) {
             if (rest == "on" || rest == "off") gClearOfWayOverride = rest == "on";
             if (rest == "auto") gClearOfWayOverride.reset();
         }
-        return std::format("conversation world: circle {} ({}){}; a walk that ends in the way walks on: {} ({}); this scene: {} joined, {} "
-                           "walked, {} arrived, came to rest in the way {} (walked on to the place {}, stepped aside {}, left there {})",
+        if (v.rfind("authored", 0) == 0) {
+            // lane FIX2's A/B: an authored formation kept moves nobody (on) or only for the tick it was found (off, as before)
+            std::string rest = v.substr(8);
+            rest.erase(0, rest.find_first_not_of(' '));
+            if (rest == "on" || rest == "off") gAuthoredHoldOverride = rest == "on";
+            if (rest == "auto") gAuthoredHoldOverride.reset();
+        }
+        return std::format("conversation world: circle {} ({}){}; a walk that ends in the way walks on: {} ({}); an authored formation "
+                           "kept moves nobody: {} ({}); this scene: {} joined, {} walked, {} arrived, came to rest in the way {} (walked on "
+                           "to the place {}, stepped aside {}, left there {}){}",
             CircleWanted() ? "on" : "off", gCircleOverride ? "mevr convo circle" : "[Cinematics] worldCircle",
             std::string(gCircleOwnerWalksTest ? "; the broken run: the owner walks" : "") +
                 (gCircleInWayTest ? "; the broken run: walks aimed between you and the owner" : ""),
             ClearOfWayWanted() ? "on" : "off",
-            gClearOfWayOverride ? "mevr convo circle clear" : "[Cinematics] worldCircleClear", gCircle.joined, gCircle.walked,
-            gCircle.arrived, gCircle.inWay, gCircle.onToPlace, gCircle.aside, gCircle.leftInWay);
+            gClearOfWayOverride ? "mevr convo circle clear" : "[Cinematics] worldCircleClear", AuthoredHoldWanted() ? "on" : "off",
+            gAuthoredHoldOverride ? "mevr convo circle authored" : "[Cinematics] worldAuthoredHold", gCircle.joined, gCircle.walked,
+            gCircle.arrived, gCircle.inWay, gCircle.onToPlace, gCircle.aside, gCircle.leftInWay,
+            gCircle.authoredKept ? std::format("; an authored formation kept: {} ({})", gCircle.authoredKind, gCircle.authoredWho)
+                                 : std::string());
     }
     if (v == "on" || v == "off") gSquadOverride = v == "on";
     if (v == "auto") gSquadOverride.reset();
     if (v.rfind("behind", 0) == 0) gSquadBehindTest = v.find("on") != std::string::npos;
-    return std::format("conversation world: squad formation {} ({}){}; this scene: {} put back, {} walked, {} placed, {} stayed",
+    if (v.rfind("fallback", 0) == 0) {
+        // lane FIX2's option: a squadmate whose ring walk the AI refuses at once walks to its side beside the player (on) or stays
+        std::string rest = v.substr(8);
+        rest.erase(0, rest.find_first_not_of(' '));
+        if (rest == "on" || rest == "off") gSquadFallbackOverride = rest == "on";
+        if (rest == "auto") gSquadFallbackOverride.reset();
+    }
+    return std::format("conversation world: squad formation {} ({}){}; a ring walk refused at once walks beside you: {} ({}); this scene: "
+                       "{} put back, {} walked, {} placed, {} stayed, {} beside you after a refused ring walk",
         SquadWanted() ? "on" : "off", gSquadOverride ? "mevr convo squad" : "[Cinematics] worldSquadGather",
-        gSquadBehindTest ? "; the broken run: the places behind the player" : "", gCircle.squadPutBack, gCircle.squadWalked,
-        gCircle.squadPlaced, gCircle.squadStayed);
+        gSquadBehindTest ? "; the broken run: the places behind the player" : "", SquadFallbackWanted() ? "on" : "off",
+        gSquadFallbackOverride ? "mevr convo squad fallback" : "[Cinematics] worldSquadFallback", gCircle.squadPutBack,
+        gCircle.squadWalked, gCircle.squadPlaced, gCircle.squadStayed, gCircle.besideFallbacks);
 }

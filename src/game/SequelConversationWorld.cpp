@@ -191,6 +191,9 @@ struct Settings {
     // (cw::PresenceAtOpening; the owner's rule (a), 2026-11-20): 0 off, 1 logged only, 2 (the default) to the 3D screen.
     int autoScreen = 2;
     double absentUnits = 1500.0;
+    // worldAbsentSightM (lane FIX2, research/96 section 8): an owner farther than this is out of sight for the absent rule whatever a
+    // trace says (the Illusive Man's video call 284 m away across a void); 0 the trace alone (as before).
+    double absentSightUnits = 4000.0;
     // Start positions against the drawn scene (research/96 section 3.5, the owner's Miranda scene; their answer of 2026-11-28, option
     // (b): "Let's use your recommendation."): `scene` (the default) decides where the drawn scene has Shepard as an opening (ME1's
     // walk-in): a walk-in's boundary and the floor marker at his mark, and the scene's own walk of him (a line's gesture walk, undone
@@ -200,6 +203,7 @@ struct Settings {
     bool startPlaceScene = true;
 };
 std::optional<bool> gStartPlaceOverride;  // `mevr convo startplace player|scene|auto` over [Cinematics] worldStartPlace
+std::optional<double> gAbsentSightOverride;  // `mevr convo absentsight <m>|auto` over [Cinematics] worldAbsentSightM (units)
 
 // Where Shepard stood on foot, the last game tick before a conversation (ME1's opening: he is put back there).
 struct Foot {
@@ -571,6 +575,7 @@ void RefreshSettings() {
         gSettings.walkAlongSettings.pauseUnits);
     gSettings.walkAlongSettings.maxPauseS = metres(L"worldWalkAlongMaxS", 120.0, 0.0, 3600.0);
     gSettings.absentUnits = metres(L"worldAbsentM", 15.0, 0.0, 200.0) * 100.0;
+    gSettings.absentSightUnits = gAbsentSightOverride.value_or(metres(L"worldAbsentSightM", 40.0, 0.0, 1000.0) * 100.0);
     {
         wchar_t place[16] = {};
         vr::settings_file::String(L"Cinematics", L"worldStartPlace", L"scene", place, static_cast<DWORD>(std::size(place)), path.c_str());
@@ -3373,7 +3378,7 @@ void Tick(conversation_world::Link const& link) {
                 if (hidden) ++presence.othersHidden;
                 people += std::format("{}{} {}", people.empty() ? "" : ", ", ShortName(actor), hidden ? "hidden" : "shown");
             }
-            cw::Presence const verdict = cw::PresenceAtOpening(presence, gSettings.absentUnits);
+            cw::Presence const verdict = cw::PresenceAtOpening(presence, gSettings.absentUnits, gSettings.absentSightUnits);
             if (verdict == cw::Presence::Here) {
                 log::Info("conversation world: conversation {}: the presence rules at the opening: {} (its people: {})", gC.serial,
                     cw::Name(verdict), people.empty() ? std::string("none but Shepard") : people);
@@ -3384,7 +3389,11 @@ void Tick(conversation_world::Link const& link) {
                     gC.serial, cw::Name(verdict), people.empty() ? std::string("none but Shepard") : people,
                     presence.ownerUnits < 0.0 ? std::string("not measured")
                                               : std::format("{:.1f} m away, {}", presence.ownerUnits / 100.0,
-                                                    presence.ownerInSight ? "in sight" : "out of sight"),
+                                                    !presence.ownerInSight ? "out of sight"
+                                                    : gSettings.absentSightUnits > 0.0 && presence.ownerUnits > gSettings.absentSightUnits
+                                                        ? std::format("a clear line but past the sight range ({:.0f} m, worldAbsentSightM)",
+                                                              gSettings.absentSightUnits / 100.0)
+                                                        : std::string("in sight")),
                     screen      ? "on the 3D screen (worldAutoScreen = on)"
                     : gC.byHand ? "held in the world by hand (mevr convo world on)"
                                 : "logged only, held in the world (worldAutoScreen = log)");
@@ -3723,6 +3732,20 @@ std::string Console(std::string_view args) {
         if (v == "auto") gFootageForce.reset();
         return std::format("conversation world: footage {} ({} remote shots so far, now {})", !gFootageForce ? "by the camera's distance"
             : *gFootageForce ? "forced on in the cinematic mode" : "forced off", gFootage.shots, gFootage.on ? "on" : "off");
+    }
+    if (a.rfind("absentsight", 0) == 0) {
+        // `mevr convo absentsight <metres>|auto` (lane FIX2's A/B): the absent rule's sight range; 0 is the trace alone, as before.
+        std::string v = a.substr(11);
+        v.erase(0, v.find_first_not_of(' '));
+        if (v == "auto") gAbsentSightOverride.reset();
+        else if (auto const m = ini::Number(v)) gAbsentSightOverride = std::clamp(*m, 0.0, 1000.0) * 100.0;
+        gSettingsMs = 0;
+        RefreshSettings();
+        return std::format("conversation world: the absent rule's sight range {} ({}): an owner farther than worldAbsentM ({:.0f} m) and "
+                           "out of sight goes to the 3D screen ({} by the presence rules this session)",
+            gSettings.absentSightUnits > 0.0 ? std::format("{:.0f} m", gSettings.absentSightUnits / 100.0) : std::string("none (the trace alone)"),
+            gAbsentSightOverride ? "mevr convo absentsight" : "[Cinematics] worldAbsentSightM", gSettings.absentUnits / 100.0,
+            gPresenceScreens);
     }
     if (a.rfind("circle", 0) == 0 || a.rfind("squad", 0) == 0) {
         bool const circle = a.rfind("circle", 0) == 0;

@@ -1476,6 +1476,12 @@ These unblock the most: almost every other entry gets smaller once they land.
   line, research/99's counts corrected; canary plays out of the ledger); ME3 19 plays of 6 scenes, 53% with a finding no baseline
   excuses (Oraka's too-close and speaker-behind, the wounded batarian's in-a-line and face-off-you, Aria's seat in-a-line: every
   play); ME2's set rerun with the per-entry keys not yet played.
+  Step 3's top six ME2 faults to their causes (lane FIX2, 2026-11-29, research/96 section 7): fixed on by default an authored
+  formation kept moving nobody (`worldAuthoredHold`, the sequels had formed the circle on the next tick: Tali's reintroduction),
+  the absent rule's sight range (`worldAbsentSightM` 40: the Illusive Man's call 284 m away to the 3D screen) and the audit's
+  not-drawn at a cut's record; an option off (`worldSquadFallback`: a squadmate whose ring walk the AI refuses walks beside the
+  player); the rest the runner's pushes and starts or the scene's own poses (owner options in research/96 7.4). Unit-tested and
+  the audit re-judged on RUNS1's records; the game plays are owed (research/96 7.3).
 - **Lives in:** ME1 `game/ConversationWorld`, `ConversationFlow`, `AuthoredMoment`, `engine/ConversationHooks`; the sequels
   `game/SequelConversationWorld` (one module, a per-game reader of the live conversation) on ME1's shared rules in
   `core/vr/ConversationWorld`; the host's v33 `setConversationWorld`, `plugin/WorldUi`'s conversation hold

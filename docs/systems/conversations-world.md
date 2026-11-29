@@ -515,6 +515,35 @@ walk on as it waits for the squad's (`CircleComposing`, at most 6 s after the pl
 counts only 25 units as an arrival; a stalled ME1 walker staying where it got to is the same gap there, never seen in its set: an
 ME1 batch with its regression set).
 
+## ME2's top faults of the repeated runs (the sequels; lane FIX2, 2026-11-29)
+
+[research/96 section 7](../../research/96-me2-first-person-audit.md) is the record (lane RUNS1's ranked faults, research/98 section
+11.5: the cause of each, what was fixed and what is the owner's choice). **Fixed, on by default:**
+- **An authored formation kept is kept** (`game/SequelCircle.inc`): once `cw::AuthoredFormation` finds a group the scene arranged
+  on purpose (`worldAuthored = keep`), nobody of ours moves anyone in that conversation, the circle nor the squad's formation:
+  ME1's `CircleOn` (false once `gC.authoredKept`). The sequels had judged the group, logged it kept and formed the circle on the
+  next tick (Tali's reintroduction: the quarians' rank kept, then Prazza, Miranda and Jacob walked into an oval). `[Cinematics]
+  worldAuthoredHold` (1), `mevr convo circle authored on|off|auto` (off: the next-tick circle, the A/B); logs `conversation world:
+  squad: an authored formation is kept: the squad stays where the scene has it`, the circle's end line `an authored formation kept
+  (...), nobody moved`.
+- **The absent rule's sight range** (core `cw::PresenceAtOpening(facts, absentUnits, sightUnits)`, the sequels' adapter): an owner
+  farther than `worldAbsentM` (15 m) and past `[Cinematics] worldAbsentSightM` (40 m; 0 the trace alone, as before) is out of
+  sight whatever the trace says, so the scene goes to the 3D screen (`worldAutoScreen = on`). The Illusive Man's call after
+  Freedom's Progress (`profre_illusive_d`) found him 284 m away through a clear line across a void and was held in first person,
+  facing a figure no one could see; its twin `procer_illusive_intro_d`, out of sight, went to the screen. `mevr convo absentsight
+  <metres>|auto`; the presence line says `a clear line but past the sight range`. ME1's own inline rule does not call it.
+- **The audit's not-drawn at a cut** (`tools/scene_audit.py`): `person-not-drawn` and `body-not-drawn` skip a record written on a
+  cut (its `cut` counter changed since the record before: the teleport's tick, before a frame drew the new view). Thane at his
+  table (`noras_starter_h`), behind the player for 38 s, read "not drawn for 38.4 s" in the record of the dip that sat Shepard
+  facing him. The mod's live audit counts a second in sight and is unchanged.
+
+**An option, off by default** (the owner's choice, research/96 section 7): `[Cinematics] worldSquadFallback` (0), `mevr convo squad
+fallback on|off|auto`: a squadmate whose walk into the ring the game's AI refuses at once (no way there: Veetor's room behind its
+door, the hangar past the doorway Miranda's line slides open) walks once to its own side of ME1's relaxed formation beside the
+player (`cw::SquadFormation`, 1.7 m out, 0.5 m back, facing the owner) when the floor is there and no wall nor door is on the way,
+instead of staying behind the player; log `conversation world: squad: <who>'s walk into the ring was refused by the AI at once: it
+walks N m to its side beside you instead (worldSquadFallback ...)`, the squad's console line counts them.
+
 ## The scene ledger: every scene's error rate without playing it (lane SCN1)
 
 [research/98](../../research/98-scene-ledger.md) (2026-11-28) answers the owner's "which scenes are troublesome, without playing

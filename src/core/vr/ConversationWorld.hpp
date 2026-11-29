@@ -320,8 +320,12 @@ enum class Presence : std::uint8_t {
     OthersHidden,   // the owner's (a): nobody of the scene but Shepard is shown
 };
 // `absentUnits` ME1's worldAbsentM in units (0: that rule off). With nobody but Shepard found at all, OthersHidden never holds (a
-// conversation with a terminal or a hologram that isn't a person keeps its place).
-Presence PresenceAtOpening(PresenceFacts const& facts, double absentUnits);
+// conversation with a terminal or a hologram that isn't a person keeps its place). `sightUnits` (above 0; the sequels'
+// worldAbsentSightM): an owner farther than this is out of sight whatever the trace says. A clear line is no sight of a person
+// across a void: ME2's video call after Freedom's Progress (`profre_illusive_d`) found the Illusive Man 284 m away "in sight"
+// and was held in first person, its twin `procer_illusive_intro_d` out of sight and on the 3D screen (lane FIX2, research/96
+// section 8).
+Presence PresenceAtOpening(PresenceFacts const& facts, double absentUnits, double sightUnits = 0.0);
 char const* Name(Presence presence);
 // The conversation's key in the tables above: the object's own name, lower case, without its "_dlg"/"_d" suffix
 // ("BioConversation sta70_garrus_D.sta70_garrus_dlg" -> "sta70_garrus").
