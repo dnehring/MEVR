@@ -25,10 +25,18 @@ ue3::ClassRef gWalkTriggerVolumeClass{"Engine.TriggerVolume", ue3::kEveryGame};
 
 bool gWalkGuardOn = true;  // `mevr convo walkguard on|off`: ME1's guard (on) or the sequels' walk before research/97 (off)
 bool gWalkDoorsOn = true;  // `mevr convo walkguard doors on|off`: the walls' line takes actors (a closed door) or level geometry only
+// The walk audit's broken runs (lane RULES1, research/98 section 10): one of the guard's checks off for this session, the rest kept,
+// so the audit's rule for it must find the walk that passes (`walk-off-ledge`, `walk-through-wall`). Test switches, on by default.
+bool gWalkFloorOn = true;  // `mevr convo walkguard floor on|off`: the floor rule (no floor, a ledge or rise past 60 units)
+bool gWalkWallsOn = true;  // `mevr convo walkguard walls on|off`: the walls' line (both kinds)
 struct WalkOverride {
     float x = 0.0f;
     float y = 0.0f;
     std::uint64_t untilMs = 0;
+    // `mevr convo walk toward <yaw> [s]` / `walk to <x> <y> [s]` (lane RULES1's broken runs): the stick turned each tick so the walk
+    // goes that world way, or straight at that place, whatever the head faces.
+    std::optional<double> worldYawDeg;
+    std::optional<std::pair<double, double>> worldTo;
 };
 WalkOverride gWalkOverride;  // `mevr convo walk <x> <y> [seconds] | off`: ME1's test aid, the stick without controllers
 bool WalkOverrideOn() {
@@ -94,19 +102,16 @@ int WalkTriggerMode() {
     return gWalkTriggersOverride.value_or(gSettings.moveTriggers ? gSettings.moveTriggerMode : 0);
 }
 
-void GatherWalkTriggers(ue3::Vector const& anchor, double reach, std::uint32_t scene) {
-    gWalkTriggers.clear();
-    gWalkTriggersMs = GetTickCount64();
-    gWalkTriggersAt = anchor;
-    bool const first = gWalkTriggersFor != scene;
-    gWalkTriggersFor = scene;
+// The triggers and trigger volumes within `reach` of `anchor` (all, or only those the level's script listens to) into `out`; `all`:
+// how many were placed there.
+void CollectWalkTriggers(std::vector<WalkTrigger>& out, ue3::Vector const& anchor, double reach, bool scriptOnly, unsigned& all) {
+    out.clear();
+    all = 0;
     if (gWalkPointCheck.Get() == nullptr || gWalkCollision.Get() == nullptr) return;
     ue3::Reflection& r = ue3::runtime::Get();
     ue3::Vector const box{static_cast<float>(reach), static_cast<float>(reach), 400.0f};
     std::int32_t const n = r.ObjectCount();
-    bool const scriptOnly = WalkTriggerMode() == 2;
     std::vector<ue3::Object*> listened;  // the triggers an armed touch event of the level's script names
-    unsigned all = 0;
     if (scriptOnly && gWalkTouchClass.Get() != nullptr) {
         for (std::int32_t i = 0; i < n; ++i) {
             ue3::Object* const o = r.ObjectAt(i);
@@ -130,8 +135,20 @@ void GatherWalkTriggers(ue3::Vector const& anchor, double reach, std::uint32_t s
         if (!WalkOverlaps(t, anchor, box)) continue;
         ++all;
         if (scriptOnly && std::find(listened.begin(), listened.end(), o) == listened.end()) continue;
-        gWalkTriggers.push_back(std::move(t));
+        out.push_back(std::move(t));
     }
+}
+
+void GatherWalkTriggers(ue3::Vector const& anchor, double reach, std::uint32_t scene) {
+    gWalkTriggersMs = GetTickCount64();
+    gWalkTriggersAt = anchor;
+    bool const first = gWalkTriggersFor != scene;
+    gWalkTriggersFor = scene;
+    gWalkTriggers.clear();
+    if (gWalkPointCheck.Get() == nullptr || gWalkCollision.Get() == nullptr) return;
+    bool const scriptOnly = WalkTriggerMode() == 2;
+    unsigned all = 0;
+    CollectWalkTriggers(gWalkTriggers, anchor, reach, scriptOnly, all);
     if (first) {
         std::string names;
         for (WalkTrigger const& t : gWalkTriggers) names += (names.empty() ? "" : ", ") + t.name;
@@ -152,8 +169,9 @@ ue3::Vector WalkExtent(ue3::Object* pawn) {
 // nullopt walks, else what refused it. `triggers`: the step moves his pawn (a conversation), so a trigger's edge refuses it.
 std::optional<int> GuardStep(ue3::Object* pawn, ue3::Vector const& anchor, ue3::Vector const& from, ue3::Vector& to, bool triggers,
     std::uint32_t scene, std::string& which) {
-    auto const floorHere = WalkFloorZ(pawn, from);
-    auto const floorThere = WalkFloorZ(pawn, to);
+    // (`walkguard floor off`, a broken run: no floor judged, the step keeps its height.)
+    auto const floorHere = gWalkFloorOn ? WalkFloorZ(pawn, from) : std::nullopt;
+    auto const floorThere = gWalkFloorOn ? WalkFloorZ(pawn, to) : std::nullopt;
     // No floor found under where he stands either: the trace can't judge this floor (ME2's Normandy deck answered no hit for every
     // step, here and there: research/97 section 3.2), so the step keeps its height and only the walls judge it. A floor here and
     // none there is an edge.
@@ -164,7 +182,7 @@ std::optional<int> GuardStep(ue3::Object* pawn, ue3::Vector const& anchor, ue3::
     if (floorHere && floorThere) {
         if (std::abs(*floorThere - *floorHere) > kWalkLedgeUnits) return kLedge;
         to.z = static_cast<float>(from.z + (*floorThere - *floorHere));
-    } else if (!gWalkNoFloorLogged) {
+    } else if (gWalkFloorOn && !gWalkNoFloorLogged) {
         gWalkNoFloorLogged = true;
         log::Info("conversation world: scene {}: the walk's floor trace finds no floor under Shepard's place here: steps keep their height "
                   "(the walls still judge them)", scene);
@@ -172,7 +190,9 @@ std::optional<int> GuardStep(ue3::Object* pawn, ue3::Vector const& anchor, ue3::
     // Walls, and a closed door (research/96 section 4): a door is an actor, which FastTrace's level geometry misses, so the step's line
     // is BlockerBetween's (actors too, people passed: cw::KeepClear walks round them) from his centre to 35 units past the step, the
     // eyes being ahead of it. `mevr convo walkguard doors off` is the world-only line (FastTrace: it walked through a closed door).
-    if (gWalkDoorsOn) {
+    if (!gWalkWallsOn) {
+        // (`walkguard walls off`, a broken run: no wall judged.)
+    } else if (gWalkDoorsOn) {
         double const dx = static_cast<double>(to.x) - from.x, dy = static_cast<double>(to.y) - from.y;
         double const len = std::hypot(dx, dy);
         ue3::Vector const ahead = len > 0.01 ? ue3::Vector{static_cast<float>(to.x + dx / len * 35.0), static_cast<float>(to.y + dy / len * 35.0), to.z} : to;
@@ -199,9 +219,130 @@ std::optional<int> GuardStep(ue3::Object* pawn, ue3::Vector const& anchor, ue3::
     return std::nullopt;
 }
 
-// The stick now: `mevr convo walk` while it lasts, else the left controller's.
-std::pair<double, double> WalkStick(vr::controllers::State const& pads) {
-    if (WalkOverrideOn()) return {gWalkOverride.x, gWalkOverride.y};
+// The walk's own audit (lane RULES1; docs/scene-confidence-plan.md step 2, research/98 section 10): the path the player walked,
+// judged after the fact and apart from the guard's verdict, so a guard that fails (or one of its checks switched off) shows. Each
+// stretch of kWalkAuditUnits he walked (and the rest of one where the walk stops for 0.2 s): the line from its start to its end
+// through a wall or a closed door (BlockerBetween: level geometry and actors, people passed), the floor under its end more than 60
+// units above or below the floor under its start, or none there with one here (WalkFloorZ), and, where the walk moves his pawn (a
+// conversation), the edge of a trigger the level's script listens to crossed, whatever worldMoveTriggers says (such a touch fires the
+// level's script). Counted per scene (WalkStats::Audit), carried in the records (`player.walk.audit`), the scene's walk line and the
+// live audit (`audit: walk-through-wall: ...`); judged by tools/scene_audit.py's walk-through-wall, walk-off-ledge and
+// walk-across-trigger. A measure only: nothing here changes where he walks.
+constexpr double kWalkAuditUnits = 25.0;
+std::vector<WalkTrigger> gWalkAuditTriggers;  // the script's triggers near the circle, when the guard's list is another mode's
+std::uint64_t gWalkAuditTriggersMs = 0;
+std::uint32_t gWalkAuditTriggersFor = 0;
+ue3::Vector gWalkAuditTriggersAt{};
+
+std::string Flat(ue3::Vector const& v) {
+    return std::format("({:.0f}, {:.0f}, {:.0f})", v.x, v.y, v.z);
+}
+
+void JudgeWalkStretch(WalkStats& w, ue3::Object* pawn, ue3::Vector const& from, ue3::Vector const& to, bool movesPawn,
+    ue3::Vector const& anchor, std::uint32_t scene, double atS, bool moment, std::uint32_t serial) {
+    WalkStats::Audit& a = w.audit;
+    ++a.stretches;
+    a.auditedUnits += std::hypot(static_cast<double>(to.x) - from.x, static_cast<double>(to.y) - from.y);
+    char const* const guard = !gWalkGuardOn ? "off" : !gWalkWallsOn ? "on, its walls off" : !gWalkDoorsOn ? "on, its doors off" : "on";
+    if (Blocker const b = BlockerBetween(pawn, from, to); !b.name.empty() && a.wall++ == 0) {
+        a.wallBy = b.name;
+        a.wallAtS = atS;
+        AuditWalkTrip(moment, serial, "walk-through-wall", std::format("the walk passed {} {:.2f} m along a stretch {} -> {} (the guard {})",
+            b.name, b.units / 100.0, Flat(from), Flat(to), guard), atS);
+    }
+    if (auto const here = WalkFloorZ(pawn, from)) {
+        auto const there = WalkFloorZ(pawn, to);
+        double const rise = there ? *there - *here : -300.0;
+        if (std::abs(rise) > kWalkLedgeUnits) {
+            a.ledgeUnits = std::max(a.ledgeUnits, std::abs(rise));
+            if (a.ledge++ == 0) {
+                a.ledgeAtS = atS;
+                AuditWalkTrip(moment, serial, "walk-off-ledge", std::format("the floor {} along a stretch {} -> {} (the guard {}, its floor {})",
+                    there ? std::format("{} {:.2f} m", rise > 0.0 ? "rose" : "dropped", std::abs(rise) / 100.0) : std::string("ended (none 3 m below)"),
+                    Flat(from), Flat(to), gWalkGuardOn ? "on" : "off", gWalkFloorOn ? "on" : "off"), atS);
+            }
+        }
+    }
+    if (!movesPawn) return;
+    // The script's triggers: the guard's list when it gathered the same (worldMoveTriggers 2) for this scene and place, else our own.
+    std::uint64_t const now = GetTickCount64();
+    bool const guardList = WalkTriggerMode() == 2 && gWalkTriggersFor == scene && now - gWalkTriggersMs <= 5000 &&
+        Distance(anchor, gWalkTriggersAt) <= 300.0;
+    if (!guardList && (gWalkAuditTriggersFor != scene || now - gWalkAuditTriggersMs > 5000 || Distance(anchor, gWalkAuditTriggersAt) > 300.0)) {
+        unsigned all = 0;
+        CollectWalkTriggers(gWalkAuditTriggers, anchor, gSettings.leashUnits + 300.0, true, all);
+        gWalkAuditTriggersMs = now;
+        gWalkAuditTriggersFor = scene;
+        gWalkAuditTriggersAt = anchor;
+    }
+    ue3::Vector const extent = WalkExtent(pawn);
+    for (WalkTrigger const& t : guardList ? gWalkTriggers : gWalkAuditTriggers) {
+        if (!ue3::runtime::IsAlive(t.actor) || !ue3::runtime::IsAlive(t.component)) continue;
+        bool const inside = WalkOverlaps(t, to, extent);
+        if (WalkOverlaps(t, from, extent) == inside) continue;
+        if (a.trigger++ == 0) {
+            a.triggerBy = t.name;
+            a.triggerAtS = atS;
+            AuditWalkTrip(moment, serial, "walk-across-trigger", std::format("the walk {} {}, whose touch the level's script listens to, along a "
+                "stretch {} -> {} (the guard {}, triggers {})", inside ? "stepped into" : "stepped out of", t.name, Flat(from), Flat(to),
+                gWalkGuardOn ? "on" : "off", WalkTriggerMode() == 0 ? "none" : WalkTriggerMode() == 2 ? "the script's" : "all"), atS);
+        }
+        break;
+    }
+}
+
+// One walked step into the audit: stretches of kWalkAuditUnits judged as they fill (a step that doesn't start where the last ended,
+// the scene having moved him, starts a new one). `WalkAuditStop` judges the rest of one where the walk stopped.
+void AuditWalkStep(WalkStats& w, ue3::Object* pawn, ue3::Vector const& from, ue3::Vector const& to, bool movesPawn, ue3::Vector const& anchor,
+    std::uint32_t scene, double atS, bool moment, std::uint32_t serial) {
+    WalkStats::Audit& a = w.audit;
+    if (!a.have || Distance(a.last, from) > 2.0) {
+        a.have = true;
+        a.from = from;
+        a.units = 0.0;
+    }
+    a.units += std::hypot(static_cast<double>(to.x) - from.x, static_cast<double>(to.y) - from.y);
+    a.last = to;
+    a.lastMs = GetTickCount64();
+    if (a.units < kWalkAuditUnits) return;
+    JudgeWalkStretch(w, pawn, a.from, to, movesPawn, anchor, scene, atS, moment, serial);
+    a.from = to;
+    a.units = 0.0;
+}
+
+void WalkAuditStop(WalkStats& w, ue3::Object* pawn, bool movesPawn, ue3::Vector const& anchor, std::uint32_t scene, double atS, bool moment,
+    std::uint32_t serial) {
+    WalkStats::Audit& a = w.audit;
+    if (!a.have || a.units < 2.0 || GetTickCount64() - a.lastMs < 200) return;
+    JudgeWalkStretch(w, pawn, a.from, a.last, movesPawn, anchor, scene, atS, moment, serial);
+    a.from = a.last;
+    a.units = 0.0;
+}
+
+std::string WalkAuditJson(WalkStats const& w) {
+    WalkStats::Audit const& a = w.audit;
+    return std::format("{{\"stretches\": {}, \"auditedM\": {:.2f}, \"throughWall\": {}, \"wallBy\": \"{}\", \"wallAtS\": {:.1f}, \"offLedge\": {}, "
+                       "\"ledgeM\": {:.2f}, \"ledgeAtS\": {:.1f}, \"acrossTrigger\": {}, \"triggerBy\": \"{}\", \"triggerAtS\": {:.1f}}}",
+        a.stretches, a.auditedUnits / 100.0, a.wall, JsonText(a.wallBy), a.wallAtS, a.ledge, a.ledgeUnits / 100.0, a.ledgeAtS, a.trigger,
+        JsonText(a.triggerBy), a.triggerAtS);
+}
+
+// The stick now: `mevr convo walk` while it lasts, else the left controller's. `headYawDeg` and `from` (where the walk stands) turn a
+// world-aimed test push into the stick that walks that way (cw::StepPlayer: forward (cos, sin) of the head's yaw, right (-sin, cos)).
+std::pair<double, double> WalkStick(vr::controllers::State const& pads, double headYawDeg, ue3::Vector const& from) {
+    if (WalkOverrideOn()) {
+        std::optional<double> world = gWalkOverride.worldYawDeg;
+        if (gWalkOverride.worldTo) {
+            double const dx = gWalkOverride.worldTo->first - from.x, dy = gWalkOverride.worldTo->second - from.y;
+            if (std::hypot(dx, dy) < 10.0) return {0.0, 0.0};  // there
+            world = std::atan2(dy, dx) * (180.0 / 3.14159265358979323846);
+        }
+        if (world) {
+            double const r = (*world - headYawDeg) * (3.14159265358979323846 / 180.0);
+            return {std::sin(r), std::cos(r)};
+        }
+        return {gWalkOverride.x, gWalkOverride.y};
+    }
     return pads.active ? std::pair<double, double>{pads.left.stickX, pads.left.stickY} : std::pair<double, double>{0.0, 0.0};
 }
 
@@ -244,7 +385,7 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
     w.heldS += dt;
     bool const wheelUp = WheelUp(controller);
     if (wheelUp) w.wheelUpS += dt;
-    auto const [sx, sy] = WalkStick(pads);
+    auto const [sx, sy] = WalkStick(pads, yawDeg, gC.pin);
     double const magnitude = std::hypot(sx, sy);
     bool const pushed = magnitude > kWalkPushed;
     if (pushed) w.stickS += dt;
@@ -253,6 +394,9 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
     std::optional<cw::Vec3> const wants = gC.sceneWantsShepard ? std::optional<cw::Vec3>(cw::Vec3{gC.sceneWants.x, gC.sceneWants.y, gC.sceneWants.z})
                                                                : std::nullopt;
     cw::Vec3 const anchor = cw::FollowSceneWalk(gC.circleFollow, {gC.start.x, gC.start.y, gC.start.z}, wants);
+    ue3::Vector const centre{static_cast<float>(anchor.x), static_cast<float>(anchor.y), static_cast<float>(anchor.z)};
+    double const atS = static_cast<double>(GetTickCount64() - gC.startMs) / 1000.0;
+    WalkAuditStop(w, pawn, true, centre, gC.serial, atS, false, gC.serial);  // (the rest of a stretch where the walk stopped)
     cw::WalkFacts facts = SharedWalkFacts(w, magnitude, gC.walkCutSeen);
     facts.wheelUp = wheelUp;
     facts.seated = SeatStick(gC.seat, gC.seatPlace);
@@ -296,7 +440,6 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
     ue3::Vector to{static_cast<float>(clear.place.x), static_cast<float>(clear.place.y), gC.pin.z};
     if (gWalkGuardOn) {
         std::string which;
-        ue3::Vector const centre{static_cast<float>(anchor.x), static_cast<float>(anchor.y), static_cast<float>(anchor.z)};
         // (the step moves his pawn: the triggers count, by WalkTriggerMode: the key or `mevr convo walktriggers`)
         if (std::optional<int> const refused = GuardStep(pawn, centre, gC.pin, to, true, gC.serial, which)) {
             NoteWalkRefused(w, *refused, which, dt, "conversation", gC.serial);
@@ -309,6 +452,7 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
     if (wheelUp) w.wheelUpWalkedUnits += moved;
     if (pushed) w.walkedS += dt;
     if (moved > 0.5) gC.walkMovedMs = GetTickCount64();
+    AuditWalkStep(w, pawn, gC.pin, to, true, centre, gC.serial, atS, false, gC.serial);
     gC.pin = to;
 }
 
@@ -316,10 +460,12 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
 void WalkMomentTick(ue3::Object* pawn, ue3::Vector const& shepardAt, vr::controllers::State const& pads, double yawDeg, double dt) {
     WalkStats& w = gM.walk;
     w.heldS += dt;
-    auto const [sx, sy] = WalkStick(pads);
+    auto const [sx, sy] = WalkStick(pads, yawDeg, gM.feet);
     double const magnitude = std::hypot(sx, sy);
     bool const pushed = magnitude > kWalkPushed;
     if (pushed) w.stickS += dt;
+    double const atS = static_cast<double>(GetTickCount64() - gM.startMs) / 1000.0;
+    WalkAuditStop(w, pawn, false, shepardAt, 0x10000u + gM.serial, atS, true, gM.serial);  // (the view walks alone: no trigger is touched)
     cw::WalkFacts facts = SharedWalkFacts(w, magnitude, gM.walkCutSeen);
     // ME1's "the stick walks everywhere but a seat" (its MovePlayer), in moments too since research/97 (the walk guard's).
     facts.seated = gWalkGuardOn && SeatHolding(gM.seat, gM.seatPlace);
@@ -362,6 +508,7 @@ void WalkMomentTick(ue3::Object* pawn, ue3::Vector const& shepardAt, vr::control
     gM.walkedUnits += moved;
     w.walkedUnits += moved;
     if (pushed) w.walkedS += dt;
+    AuditWalkStep(w, pawn, gM.feet, to, false, shepardAt, 0x10000u + gM.serial, atS, true, gM.serial);
     gM.feet = to;
 }
 
@@ -376,15 +523,21 @@ std::string WalkSummary(WalkStats const& w, char const* what, std::uint32_t seri
     if (w.leashS > 0.0) held += std::format("{}the circle's edge {:.1f} s", held.empty() ? "" : ", ", w.leashS);
     if (w.peopleS > 0.0) held += std::format("{}a person in the way {:.1f} s", held.empty() ? "" : ", ", w.peopleS);
     // (`m of it with the wheel up` is a check: the wheel up keeps the stick, so it reads 0.)
+    // (The audit's part: the walked path judged apart from the guard; through 0 / off 0 / across 0 is what the guard promises.)
+    WalkStats::Audit const& a = w.audit;
     return std::format("walk: {} {}: held {:.1f} s (the wheel up {:.1f} s); the stick pushed {:.1f} s, walked {:.1f} s ({:.2f} m, {:.2f} m of it with "
-                       "the wheel up); held: {}{} (guard {}; triggers {})",
+                       "the wheel up); held: {}{} (guard {}; triggers {}); audited {:.2f} m in {} stretches: through a wall or door {}{}, off a "
+                       "ledge {}, across the script's trigger {}{}",
         what, serial, w.heldS, w.wheelUpS, w.stickS, w.walkedS, w.walkedUnits / 100.0, w.wheelUpWalkedUnits / 100.0,
         held.empty() ? std::string("never") : held, w.trigger.empty() ? std::string() : " (the trigger " + w.trigger + ")",
-        gWalkGuardOn ? "on" : "off",
+        !gWalkGuardOn ? "off" : gWalkFloorOn && gWalkWallsOn && gWalkDoorsOn ? "on"
+            : std::format("on, but {}{}{}off", gWalkFloorOn ? "" : "the floor ", gWalkWallsOn ? "" : "the walls ", gWalkDoorsOn ? "" : "the doors "),
         [&] {
             int const mode = w.triggers < 0 ? WalkTriggerMode() : w.triggers;
             return mode == 0 ? "none" : mode == 2 ? "the script's" : "all";
-        }());
+        }(),
+        a.auditedUnits / 100.0, a.stretches, a.wall, a.wallBy.empty() ? std::string() : " (" + a.wallBy + ")", a.ledge, a.trigger,
+        a.triggerBy.empty() ? std::string() : " (" + a.triggerBy + ")");
 }
 
 // The records' `player.walk` (research/97): the guard, the circle, this scene's measures so far.
@@ -400,11 +553,15 @@ std::string WalkJson(bool moment) {
     if (w.leashS > 0.0) holds += std::format("{}\"the circle's edge\": {:.2f}", holds.empty() ? "" : ", ", w.leashS);
     if (w.peopleS > 0.0) holds += std::format("{}\"a person in the way\": {:.2f}", holds.empty() ? "" : ", ", w.peopleS);
     cw::Vec3 const centre = moment ? cw::Vec3{} : (gC.circleFollow.have ? gC.circleFollow.centre : cw::Vec3{gC.start.x, gC.start.y, gC.start.z});
-    return std::format("{{\"guard\": {}, \"heldS\": {:.2f}, \"wheelUpS\": {:.2f}, \"stickS\": {:.2f}, \"walkedS\": {:.2f}, "
-                       "\"walkedM\": {:.2f}, \"wheelUpWalkedM\": {:.2f}, \"held\": {{{}}}, \"circle\": {}, \"followedM\": {:.2f}}}",
-        gWalkGuardOn ? "true" : "false", w.heldS, w.wheelUpS, w.stickS,
+    // (`guardChecks`: the guard's checks a test switch left on; `audit`: the walk audit's verdicts, lane RULES1.)
+    return std::format("{{\"guard\": {}, \"guardChecks\": {{\"floor\": {}, \"walls\": {}, \"doors\": {}, \"triggers\": {}}}, "
+                       "\"heldS\": {:.2f}, \"wheelUpS\": {:.2f}, \"stickS\": {:.2f}, \"walkedS\": {:.2f}, "
+                       "\"walkedM\": {:.2f}, \"wheelUpWalkedM\": {:.2f}, \"held\": {{{}}}, \"circle\": {}, \"followedM\": {:.2f}, \"audit\": {}}}",
+        gWalkGuardOn ? "true" : "false", gWalkFloorOn ? "true" : "false", gWalkWallsOn ? "true" : "false", gWalkDoorsOn ? "true" : "false",
+        WalkTriggerMode(), w.heldS, w.wheelUpS, w.stickS,
         w.walkedS, w.walkedUnits / 100.0, w.wheelUpWalkedUnits / 100.0, holds,
-        moment ? std::string("null") : P3(ik::Vec3{centre.x, centre.y, centre.z}), moment ? 0.0 : gC.circleFollow.followedUnits / 100.0);
+        moment ? std::string("null") : P3(ik::Vec3{centre.x, centre.y, centre.z}), moment ? 0.0 : gC.circleFollow.followedUnits / 100.0,
+        WalkAuditJson(w));
 }
 
 // `mevr convo walk|walktriggers|walkguard|walking` (research/97).
@@ -428,9 +585,13 @@ std::optional<std::string> WalkConsole(std::string const& a) {
         if (v == "on" || v == "off") gWalkGuardOn = v == "on";
         // `walkguard doors on|off` (research/96 section 4): the walls' line counts a closed door (an actor) or level geometry only.
         if (v == "doors on" || v == "doors off") gWalkDoorsOn = v == "doors on";
-        return std::format("conversation world: the walk's guard {} (floor, walls {}, triggers {}, the squad and the owner clear, the seat "
+        // `walkguard floor|walls on|off` (lane RULES1): one of the guard's checks off, the broken runs of the walk audit's rules.
+        if (v == "floor on" || v == "floor off") gWalkFloorOn = v == "floor on";
+        if (v == "walls on" || v == "walls off") gWalkWallsOn = v == "walls on";
+        return std::format("conversation world: the walk's guard {} (floor {}, walls {}, triggers {}, the squad and the owner clear, the seat "
                            "in moments: ME1's; off is the sequels' walk before research/97)", gWalkGuardOn ? "on" : "off",
-            gWalkDoorsOn ? "and closed doors" : "of level geometry only (walkguard doors off)",
+            gWalkFloorOn ? "judged" : "not judged (walkguard floor off)",
+            !gWalkWallsOn ? "not judged (walkguard walls off)" : gWalkDoorsOn ? "and closed doors" : "of level geometry only (walkguard doors off)",
             gSettings.moveTriggers ? "kept" : "free (worldMoveTriggers = 0)");
     }
     if (a == "walking") {
@@ -446,6 +607,22 @@ std::optional<std::string> WalkConsole(std::string const& a) {
         if (first == "off") {
             gWalkOverride = {};
             return std::string("conversation world: the test stick let go");
+        }
+        if (first == "toward" || first == "to") {
+            // A world-aimed push (lane RULES1's broken runs: the walk sent at a wall, a door, a ledge or a trigger by the set).
+            double wa = 0.0, wb = 0.0;
+            float seconds = 3.0f;
+            in >> wa;
+            if (first == "to") in >> wb;
+            in >> seconds;
+            seconds = std::clamp(seconds, 0.1f, 60.0f);
+            gWalkOverride = {};
+            if (first == "to") gWalkOverride.worldTo = std::pair<double, double>{wa, wb};
+            else gWalkOverride.worldYawDeg = wa;
+            gWalkOverride.untilMs = GetTickCount64() + static_cast<std::uint64_t>(seconds * 1000.0f);
+            std::string const where = first == "to" ? std::format("to ({:.0f}, {:.0f})", wa, wb) : std::format("toward yaw {:.0f}", wa);
+            log::Info("conversation world: the test stick {} for {:.1f} s (mevr convo walk {})", where, seconds, first);
+            return std::format("conversation world: the stick walks {} for {:.1f} s", where, seconds);
         }
         float x = 0.0f, y = 0.0f, seconds = 3.0f;
         std::istringstream(first) >> x;

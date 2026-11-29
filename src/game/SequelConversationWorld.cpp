@@ -273,6 +273,25 @@ struct WalkStats {
     std::string trigger;      // the first trigger whose edge held a step
     bool logged[7] = {};
     int triggers = -1;        // the scene's last tick walked with this worldMoveTriggers mode (-1: no tick yet)
+    // The walk's own audit (SequelWalk.inc AuditWalkStep, lane RULES1): what the walked path did, judged apart from the guard.
+    struct Audit {
+        bool have = false;
+        ue3::Vector from{};        // where the stretch being walked began
+        ue3::Vector last{};        // where the last walked step ended
+        double units = 0.0;        // walked since `from`
+        std::uint64_t lastMs = 0;  // the last walked step
+        unsigned stretches = 0;
+        double auditedUnits = 0.0;
+        unsigned wall = 0;         // stretches through a wall or a closed door
+        unsigned ledge = 0;        // ... off a ledge (the floor more than 60 units up or down, or none past one)
+        unsigned trigger = 0;      // ... across the edge of a trigger the level's script listens to
+        std::string wallBy;
+        std::string triggerBy;
+        double ledgeUnits = 0.0;   // the largest drop or rise (300: no floor there)
+        double wallAtS = -1.0;
+        double ledgeAtS = -1.0;
+        double triggerAtS = -1.0;
+    } audit;
 };
 std::string WalkSummary(WalkStats const& w, char const* what, std::uint32_t serial);  // (SequelWalk.inc)
 
@@ -1381,6 +1400,9 @@ void PublishOff(conversation_world::Link const& link) {
 // `mevr convo endfacing on|off` (tests).
 ue3::FunctionRef gSetRotation{"Engine.Actor.SetRotation", ue3::kEveryGame};
 bool gEndFacing = true;
+// `mevr convo nearplane on|off` (ME1's broken run on the sequels, lane RULES1): off draws the director's near plane in the held view
+// for this session, whatever [Cinematics] worldNearPlane says (the audit's near-plane must catch it); on is the key again.
+bool gNearPlaneTestOff = false;
 // `mevr convo source on|off` (a test switch, the cab-ride hang's bisection, 2026-11-20): the source hooks' providers withhold nothing.
 bool gSourceOn = true;
 void FaceOnFoot(ue3::Rotator const& facing, std::uint32_t serial) {
@@ -1410,6 +1432,8 @@ std::string WriteStance(std::string const& tag, bool moment);
 std::uint32_t AuditSerial();  // the live audit's scene (below: AuditStep), its dips and its totals as JSON
 unsigned AuditCuts();
 std::string AuditJson();
+// The walk audit's live line (SequelWalk.inc AuditWalkStep): a conversation's rule trips once in the live audit, a moment's logs.
+void AuditWalkTrip(bool moment, std::uint32_t serial, char const* rule, std::string const& detail, double atS);
 std::string JsonText(std::string_view s);
 void CircleEnd(char const* why);              // (game/SequelCircle.inc)
 bool CircleWalking(void const* actor);
@@ -1688,7 +1712,7 @@ void OnUpdateCamera(ue3::Object* camera, ue3::Function* /*function*/, void* /*pa
     {
         ue3::Object* const local = gLocalPlayer.Read<ue3::Object*>(controller).value_or(nullptr);
         float* const plane = local != nullptr ? gNearClip.In<float>(local) : nullptr;
-        if (gSettings.nearPlane && plane != nullptr && std::isfinite(*plane) && *plane != gFootNear) {
+        if (gSettings.nearPlane && !gNearPlaneTestOff && plane != nullptr && std::isfinite(*plane) && *plane != gFootNear) {
             if (*plane != gNearReplaced) {
                 log::Info("conversation world: the director's near plane is {:.1f} units in this shot: the on-foot plane ({:.1f}) "
                           "kept instead ({} writes so far)", *plane, gFootNear, gNearWrites);
@@ -2327,6 +2351,19 @@ void AuditStep(ue3::Object* controller, ue3::Object* pawn, std::vector<ue3::Obje
     }
 }
 
+void AuditWalkTrip(bool moment, std::uint32_t serial, char const* rule, std::string const& detail, double atS) {
+    if (moment) {
+        log::Info("conversation world: moment {}: audit: {}: {} (at {:.1f} s)", serial, rule, detail, atS);
+        return;
+    }
+    if (gAudit.serial == serial) {
+        std::string const tag = std::string("|") + rule + "|";
+        if (gAudit.tripped.find(tag) != std::string::npos) return;
+        gAudit.tripped += tag;
+    }
+    log::Info("conversation world: audit: {}: {} (at {:.1f} s)", rule, detail, atS);
+}
+
 std::uint32_t AuditSerial() {
     return gAudit.serial;
 }
@@ -2352,10 +2389,13 @@ std::string AuditJson() {
     return std::format("{{\"gapMaxM\": {:.2f}, \"gapOverS\": {:.1f}, \"lookAtBodyS\": {:.1f}, \"faceOffMeanDeg\": {:.0f}, \"faceOffMaxDeg\": {:.0f}, "
                        "\"faceOver35\": {}, \"faceSamples\": {}, \"faceAxisUnknown\": {}, \"speakerBehindS\": {:.1f}, \"closeMinM\": {:.2f}, "
                        "\"sampledS\": {:.1f}, \"sightCheckedS\": {:.1f}, \"personUndrawnS\": {:.1f}, \"personUndrawn\": \"{}\", "
-                       "\"nearOverS\": {:.1f}, \"nearMax\": {:.0f}, \"tripped\": \"{}\"}}",
+                       "\"nearOverS\": {:.1f}, \"nearMax\": {:.0f}, \"walkAuditedM\": {:.2f}, \"walkThroughWall\": {}, \"walkWallBy\": \"{}\", "
+                       "\"walkOffLedge\": {}, \"walkLedgeM\": {:.2f}, \"walkAcrossTrigger\": {}, \"walkTriggerBy\": \"{}\", \"tripped\": \"{}\"}}",
         gAudit.gapMaxM, gAudit.gapOverS, gAudit.lookAtBodyS, total.n != 0 ? total.sum / total.n : 0.0, total.maxDeg, total.over35, total.n,
         unknown, gAudit.speakerBehindS, gAudit.closeMinM, gAudit.sampledS, gAudit.sightCheckedS, gAudit.personUndrawnS,
-        JsonText(gAudit.personUndrawn), gAudit.nearOverS, gAudit.nearMax, gAudit.tripped);
+        JsonText(gAudit.personUndrawn), gAudit.nearOverS, gAudit.nearMax, gC.walk.audit.auditedUnits / 100.0, gC.walk.audit.wall,
+        JsonText(gC.walk.audit.wallBy), gC.walk.audit.ledge, gC.walk.audit.ledgeUnits / 100.0, gC.walk.audit.trigger,
+        JsonText(gC.walk.audit.triggerBy), gAudit.tripped);
 }
 
 // The test hides (`mevr convo hide`), each tick of a held scene: hidden while switched on, shown again when off.
@@ -3771,6 +3811,14 @@ std::string Console(std::string_view args) {
         return std::format("conversation world: start positions {} ({}); this conversation: {} walk-ins and {} moves under a dip to the "
                            "scene's place", gSettings.startPlaceScene ? "by the scene's place (scene)" : "the player's (player)",
             gStartPlaceOverride ? "mevr convo startplace" : "[Cinematics] worldStartPlace", gC.sceneWalkIns, gC.sceneCuts);
+    }
+    if (a.rfind("nearplane", 0) == 0) {
+        std::string v = a.substr(9);
+        v.erase(0, v.find_first_not_of(' '));
+        if (v == "on" || v == "off") gNearPlaneTestOff = v == "off";
+        return std::format("conversation world: the on-foot near plane {} in held conversations ({})",
+            gSettings.nearPlane && !gNearPlaneTestOff ? "kept" : "not kept: the director's drawn",
+            gNearPlaneTestOff ? "mevr convo nearplane off, a broken run" : "[Cinematics] worldNearPlane");
     }
     if (a.rfind("endfacing", 0) == 0) {
         std::string v = a.substr(9);

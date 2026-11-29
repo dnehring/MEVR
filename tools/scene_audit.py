@@ -31,7 +31,10 @@ NEAR_PLANE_MAX = 15    # units: the frame's near plane over this cuts the floor 
 # transient" went into the first baseline (2026-11-12), and in the owner's headset session the same opening left the body up to
 # 5.7 m away for 225 of the hearing's 227 seconds (2026-11-13, research/69 "The body that stayed at the mark"): a baseline
 # compares a run with the last one, it is no judgement of what the player sees.
-ABSOLUTE = ('eyes-off-body', 'hands-off-controllers', 'body-not-drawn', 'near-plane', 'vanished-in-view')
+ABSOLUTE = ('eyes-off-body', 'hands-off-controllers', 'body-not-drawn', 'near-plane', 'vanished-in-view',
+            # The walk guard failed (lane RULES1): a walk through a wall, off a ledge or across the script's trigger is never a
+            # scene's own.
+            'walk-through-wall', 'walk-off-ledge', 'walk-across-trigger')
 
 RULES = {
     'look-at-body': (3, "a look meant for the player lands on Shepard's hidden body"),
@@ -70,7 +73,48 @@ RULES = {
     # head's axes within STILL_GRIP_M across the stretch), Shepard's drawn chest moved against his drawn head: an animation of his
     # plays on the body the player is (records since 2026-11-21: `player.hands.chestInHead`, `gripsInHead`).
     'authored-motion': (2, "with the player's head and hands still, Shepard's drawn chest moved against his head: his animation plays"),
+    # The walk guard failing (docs/scene-confidence-plan.md step 2, lane RULES1; research/98 section 10): the path the player's stick
+    # walked, judged after the fact and apart from the guard's own verdict (the records' `player.walk.audit`, written by the sequels'
+    # game/SequelWalk.inc AuditWalkStep since 2026-11-28: each stretch of 0.25 m walked, traced end to end). ME1's records have no
+    # audit yet and are not judged.
+    'walk-through-wall': (3, "the player's walk passed through a wall or a closed door"),
+    'walk-off-ledge': (3, "the player's walk stepped off a ledge or up a rise past the walk's limit (60 units)"),
+    'walk-across-trigger': (3, "the player's walk crossed the edge of a trigger the level's script listens to"),
 }
+
+WALK_AUDIT = {  # rule: (the audit's count, the name it gives, when, what it says)
+    'walk-through-wall': ('throughWall', 'wallBy', 'wallAtS', 'through {by}'),
+    'walk-off-ledge': ('offLedge', None, 'ledgeAtS', 'a drop or rise of {ledgeM:.2f} m at most'),
+    'walk-across-trigger': ('acrossTrigger', 'triggerBy', 'triggerAtS', 'across the edge of {by}'),
+}
+
+
+def walk_audit(st):
+    """The walk audit's verdicts in a record (`player.walk.audit`: stretches, auditedM, throughWall, wallBy, offLedge, ledgeM,
+    acrossTrigger, triggerBy, and when each first was), else None (ME1's records, the sequels' before 2026-11-28)."""
+    audit = (st['player'].get('walk') or {}).get('audit')
+    return audit if isinstance(audit, dict) else None
+
+
+def walk_findings(records):
+    """[(rule, record, detail)] of the walk audit: the first record whose count of a rule's stretches is above 0 (the counts are a
+    scene's totals so far, so the last record holds them all)."""
+    out = []
+    for rule, (count, by, when, text) in WALK_AUDIT.items():
+        for st in records:
+            audit = walk_audit(st)
+            if not audit or not audit.get(count):
+                continue
+            last = walk_audit(records[-1]) or audit
+            n = max(audit.get(count, 0), last.get(count, 0))
+            guard = (st['player'].get('walk') or {}).get('guard')
+            what = text.format(by=audit.get(by) or 'something' if by else '', ledgeM=max(audit.get('ledgeM') or 0.0, last.get('ledgeM') or 0.0))
+            at = audit.get(when)
+            out.append((rule, st, f"{n} of {last.get('stretches', 0)} stretches of the walk {what}"
+                        + (f", the first at {at:.1f} s" if isinstance(at, (int, float)) and at >= 0 else '')
+                        + (' (the guard off)' if guard is False else '')))
+            break
+    return out
 
 STILL_GRIP_M = 0.02      # the controllers count as still within 2 cm in the head's axes
 AUTHORED_CHEST_U = 0.5   # the chest's largest move against the head over a still stretch (units, about cm)
@@ -555,6 +599,8 @@ def findings(records):
             if p.get('owner') and walk.get('kind') in ('circle', 'squad') and math.dist(p['at'][:2], start[:2]) >= OWNER_WALKED_M * 100:
                 add('owner-walked', st, p['name'], f"{math.dist(p['at'][:2], start[:2]) / 100:.1f} m from where it stood "
                     f"by a walk into the {walk['kind']}")
+    for rule, st, detail in walk_findings(records):
+        add(rule, st, 'the walk', detail)
     last_walk = records[-1].get('walkAlong') or {}
     if moment and last_walk.get('pauses', 0) >= WALK_PAUSES:
         add('walk-pauses', records[-1], 'the walk', f"{last_walk['pauses']} pauses, {last_walk.get('pausedS', 0):.0f} s in all")

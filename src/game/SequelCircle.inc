@@ -47,6 +47,7 @@ std::optional<bool> gSquadOverride;   // `mevr convo squad on|off|auto`
 std::optional<bool> gClearOfWayOverride;  // `mevr convo circle clear on|off|auto`
 bool gCircleOwnerWalksTest = false;   // the broken run: the owner walks too
 bool gCircleInWayTest = false;        // the broken run (lane CIRC1): each walk's first leg ends between the player and the owner
+bool gCircleInWayFace = false;        // ... `circle inway face` (lane RULES1): 0.35 m in front of the eyes on that line (too-close)
 bool gSquadBehindTest = false;        // the broken run: the formation behind the player
 
 void ReadCircleSettings() {
@@ -553,9 +554,13 @@ void StepWalkers(ue3::Object* pawn, std::uint64_t now) {
                 // speaker-hidden or in-a-line must catch it).
                 ue3::Object* const owner = gOwner.Read<ue3::Object*>(gC.controller).value_or(nullptr);
                 if (auto const ownerAt = owner != nullptr && owner != w.actor && ue3::runtime::IsAlive(owner) ? player::Location(owner) : std::nullopt) {
-                    w.to = {static_cast<float>(gDrawnEyes->x + 0.45 * (ownerAt->x - gDrawnEyes->x)),
-                        static_cast<float>(gDrawnEyes->y + 0.45 * (ownerAt->y - gDrawnEyes->y)), w.to.z};
-                    log::Info("conversation world: {}: the broken run: {}'s walk aimed between you and the owner, not at its place", w.kind, w.name);
+                    // (`inway face`: 35 units along that line from the eyes, in the player's face: the audit's too-close.)
+                    double const apart = std::hypot(ownerAt->x - gDrawnEyes->x, ownerAt->y - gDrawnEyes->y);
+                    double const share = gCircleInWayFace ? (apart > 1.0 ? std::min(0.45, 35.0 / apart) : 0.0) : 0.45;
+                    w.to = {static_cast<float>(gDrawnEyes->x + share * (ownerAt->x - gDrawnEyes->x)),
+                        static_cast<float>(gDrawnEyes->y + share * (ownerAt->y - gDrawnEyes->y)), w.to.z};
+                    log::Info("conversation world: {}: the broken run: {}'s walk aimed {}, not at its place", w.kind, w.name,
+                        gCircleInWayFace ? "into your face on the line to the owner" : "between you and the owner");
                 }
             }
             std::string why;
@@ -1158,7 +1163,10 @@ std::string CircleConsole(std::string const& what, std::string v) {
         if (v == "on" || v == "off") gCircleOverride = v == "on";
         if (v == "auto") gCircleOverride.reset();
         if (v.rfind("ownerwalks", 0) == 0) gCircleOwnerWalksTest = v.find("on") != std::string::npos;
-        if (v.rfind("inway", 0) == 0) gCircleInWayTest = v.find("on") != std::string::npos;
+        if (v.rfind("inway", 0) == 0) {
+            gCircleInWayFace = v.find("face") != std::string::npos;  // `circle inway face` (lane RULES1: the too-close broken run)
+            gCircleInWayTest = gCircleInWayFace || v.find("on") != std::string::npos;
+        }
         if (v.rfind("clear", 0) == 0) {
             // lane CIRC1's A/B: a walk that ends in the way walks on (on) or stands where the AI stopped (off, as before)
             std::string rest = v.substr(5);

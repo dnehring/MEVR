@@ -308,5 +308,50 @@ plain = record(4.0, 'line', 0.05, [dict(person('Anderson', (300.0, 0.0), 10), ow
                                    dict(person('Ashley', (-50.0, -170.0), 10, role='bystander', squad=True), yaw=facing((-50.0, -170.0), (300.0, 0.0)))])
 check(sa.authored_formation(plain) is None, f'an ordinary group with the squad facing the owner: {sa.authored_formation(plain)}')
 
+# The walk guard failing (lane RULES1, docs/scene-confidence-plan.md step 2): the records' `player.walk.audit` (the sequels' walk audit,
+# each walked stretch traced apart from the guard). A count above 0 in any record is the rule's finding, never excused by a baseline;
+# a guarded walk with nothing found, a scene that never walked and ME1's records without the audit are no finding.
+def walked(st, guard=True, **counts):
+    audit = {'stretches': 12, 'auditedM': 3.0, 'throughWall': 0, 'wallBy': '', 'wallAtS': -1.0, 'offLedge': 0, 'ledgeM': 0.0,
+             'ledgeAtS': -1.0, 'acrossTrigger': 0, 'triggerBy': '', 'triggerAtS': -1.0}
+    audit.update(counts)
+    st['player']['walk'] = {'guard': guard, 'walkedM': 3.0, 'audit': audit}
+    return sequel(st, 'LE2')
+
+
+def walk_rules(records):
+    return {r for r in rules(records) if r.startswith('walk-')}
+
+
+guarded = [walked(record(t, 'tick', 0.05, [ahead(10)])) for t in (0.0, 2.0, 4.0)]
+check(walk_rules(guarded) == set(), f'a guarded walk with nothing found is no finding: {walk_rules(guarded)}')
+through = [walked(record(0.0, 'opening', 0.05, [ahead(10)])),
+           walked(record(2.0, 'tick', 0.05, [ahead(10)]), guard=False, throughWall=1, wallBy='StaticMeshCollectionActor_1369', wallAtS=1.6),
+           walked(record(4.0, 'tick', 0.05, [ahead(10)]), guard=False, throughWall=3, wallBy='StaticMeshCollectionActor_1369', wallAtS=1.6)]
+check(walk_rules(through) == {'walk-through-wall'}, f'a walk through the doorway frame is walk-through-wall alone: {walk_rules(through)}')
+detail = next(f for f in sa.findings(through) if f['rule'] == 'walk-through-wall')
+check('3 of 12' in detail['detail'] and 'StaticMeshCollectionActor_1369' in detail['detail'] and detail['at'] == 2.0 and detail['severity'] == 3,
+      f"the finding names the count, the blocker and the first record: {detail}")
+ledge = [walked(record(t, 'tick', 0.05, [ahead(10)]), offLedge=1, ledgeM=2.1, ledgeAtS=3.0) for t in (2.0, 4.0)]
+check(walk_rules(ledge) == {'walk-off-ledge'} and '2.10 m' in next(f['detail'] for f in sa.findings(ledge) if f['rule'] == 'walk-off-ledge'),
+      f'a walk off the platform is walk-off-ledge: {sa.findings(ledge)}')
+trigger = [walked(record(t, 'tick', 0.05, [ahead(10)]), acrossTrigger=1, triggerBy='BioTriggerStream_10', triggerAtS=0.4) for t in (0.5, 2.0)]
+check(walk_rules(trigger) == {'walk-across-trigger'}, f'a step across the script trigger is walk-across-trigger: {walk_rules(trigger)}')
+early = [walked(record(0.0, 'begin', 0.05, [ahead(10)]), acrossTrigger=1, triggerBy='BioTriggerVolume_11', triggerAtS=0.2)]
+check('walk-across-trigger' in walk_rules(early), 'the walk rules count before the scene settled too (a step is a step)')
+moment_walk = [walked(record(t, 'moment', 0.0, [], opening='moment'), throughWall=1, wallBy='SFXDoor_5') for t in (0.0, 1.5)]
+check(walk_rules(moment_walk) == {'walk-through-wall'}, "a moment's view walked through a door is walk-through-wall")
+check(walk_rules([record(t, 'line', 0.05, [ahead(10)]) for t in (0.0, 2.0, 4.0)]) == set(), "ME1's records (no walk audit) are not judged")
+odd = [sequel(record(t, 'tick', 0.05, [ahead(10)]), 'LE3') for t in (0.0, 2.0)]
+for st in odd:
+    st['player']['walk'] = {'guard': True, 'audit': None}
+check(walk_rules(odd) == set(), 'a record whose audit is null is not judged')
+for rule in ('walk-through-wall', 'walk-off-ledge', 'walk-across-trigger'):
+    check(rule in sa.ABSOLUTE and rule in sa.RULES and sa.RULES[rule][0] == 3, f'{rule}: severity 3, never excused by a baseline')
+again = sa.compare({'LE2:test_dlg': sa.numbers(through)}, {'LE2:test_dlg': sa.numbers(through)})
+check(any('walk-through-wall again' in w for _, w in again), f'walk-through-wall in the baseline still fails: {again}')
+clean_base = sa.compare({'LE2:test_dlg': sa.numbers(guarded)}, {'LE2:test_dlg': sa.numbers(guarded)})
+check(clean_base == [], f'the guarded walk against itself is no regression: {clean_base}')
+
 print(f"scene audit tests: {'ok' if not failures else f'{len(failures)} FAILED'}")
 sys.exit(1 if failures else 0)
