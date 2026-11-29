@@ -79,7 +79,14 @@ got, how = reach.choose_arrival('BioD_Test_100', [0, 0, 0], saves, 'BioP_Test', 
 check(got['id'] == 'ride-1' and how == 'seen', f'a ride a run saw stream the package (got {got["id"]}, {how})')
 saves[0]['visible'] = ['biod_test_100']
 got, how = reach.choose_arrival('BioD_Test_100', [0, 0, 0], saves, 'BioP_Test', opens)
-check(got['id'] == 'save:a' and how == 'visible', f'a save with the package visible before a ride (got {got["id"]}, {how})')
+check(got['id'] == 'ride-1' and how == 'seen', f'a ride a run measured before a save\'s own record (got {got["id"]}, {how})')
+saves[1]['visible'] = []
+got, how = reach.choose_arrival('BioD_Test_100', [0, 0, 0], saves, 'BioP_Test', opens)
+check(got['id'] == 'save:a' and how == 'visible', f'else the save whose record draws it (got {got["id"]}, {how})')
+saves[0]['measured'] = True
+saves[0]['visible'] = []
+got, how = reach.choose_arrival('BioD_Test_100', [0, 0, 0], saves, 'BioP_Test', opens)
+check(how in ('loaded', 'open'), f'a save a run saw not draw it is no longer "visible" (got {got["id"]}, {how})')
 got, how = reach.choose_arrival('BioD_Test_300', [0, 0, 0], saves, 'BioP_Test', opens)
 check(how == 'open' and got['route'][-1] == 'open BioP_Test', f'a package no arrival streams: the map\'s own load (got {how})')
 got, how = reach.choose_arrival('BioD_Elsewhere_100', [0, 0, 0], saves, None, [])

@@ -107,7 +107,7 @@ function Player-At {
 }
 
 function Learn-Arrival($a, $chunks) {
-    if (-not ($a.route)) { return }
+    if ($chunks.visible.Count -eq 0) { return }   # the console didn't answer: nothing measured
     $seen = @{}
     if (Test-Path $seenFile) { (Get-Content -Raw $seenFile | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $seen[$_.Name] = $_.Value } }
     $id = if (@($a.route | Where-Object { $_ -match '^open ' }).Count -gt 0) { "${Game}:" + ($a.id -replace ':[^:]+$', '') + ':' + ((@($a.route | Where-Object { $_ -match '^open ' })[-1]) -replace '^open ', '') } else { "${Game}:$($a.id)" }

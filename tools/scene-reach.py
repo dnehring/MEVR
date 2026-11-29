@@ -59,6 +59,7 @@ APPROACH = (600.0, 1000.0, 2000.0)   # the walk up: at least, ideally, at most (
 NEAR_NODE = 400.0       # a floor node this near the stand point (flat) starts the walk's last leg
 NODE_RISE = 150.0
 WALK_MAX = 4000.0       # after the arrival: walk from where the player stands when the floor's way is no longer (40 m)
+LINE_WALK_MAX = 6000.0  # ... or, with no navigation there, a straight walk on the same floor this long (the Normandy's deck)
 GAME_DIR = r'C:\Program Files (x86)\Steam\steamapps\common\Mass Effect Legendary Edition\Game'
 # Never reached by this tool (the standing rule: romance levels are never streamed plainly): a romance or relationship scene or level.
 ROMANCE = re.compile(r'rom(ance)?_|_rom\d|romance|relationship|love|_lov_|sex|(?-i:(^|_|\d)Rom([A-Z_]|$))', re.IGNORECASE)
@@ -198,8 +199,14 @@ def arrivals(game, out_dir, config=None):
             continue
         info = read_save(game, path, cache)
         if info:
-            found.append({'id': 'save:' + rel.replace('\\', '/'), 'save': rel, **{k: info[k] for k in ('map', 'location', 'visible', 'loaded')},
-                          'learned': True})
+            a = {'id': 'save:' + rel.replace('\\', '/'), 'save': rel, **{k: info[k] for k in ('map', 'location', 'visible', 'loaded')},
+                 'learned': True}
+            # A run's `mevr stream chunks` after loading it beats the save's own record (ME3's Save_0090 records the Presidium
+            # visible; loaded, the docks' wheel draws it not at all: lane REACH1's run).
+            learned = seen.get(f"{game}:{a['id']}")
+            if learned:
+                a.update({'visible': sorted(learned['visible']), 'loaded': sorted(learned.get('loaded', learned['visible'])), 'measured': True})
+            found.append(a)
     os.makedirs(out_dir, exist_ok=True)
     json.dump(cache, open(cache_file, 'w', encoding='utf-8'), indent=0)
     return found
@@ -225,10 +232,14 @@ def choose_arrival(package, at, found, open_map, opens):
         if a.get('open'):
             continue
         if pkg in a.get('visible', []):
-            rank = 5 if a.get('learned') and not a.get('route') else 4
-            reach = 'visible' if not a.get('route') else 'seen'
+            # Measured by a run (a ride's or a save's chunks after the load) before a save's own record.
+            measured = bool(a.get('route') or a.get('measured'))
+            rank = 5 if measured else 4
+            reach = 'seen' if measured else 'visible'
         elif pkg in a.get('loaded', []):
             rank, reach = 3, 'loaded'
+        elif a.get('measured') and a.get('map') == token:
+            rank, reach = 0, 'map'   # a run saw this save not draw it
         elif a.get('map') == token:
             rank, reach = 1, 'map'
         else:
@@ -512,7 +523,13 @@ def route_of(game, row, found, opens, levels, nav_dir, scanner, navs, use_nav=Tr
             yaw = yaw_to(focus, arrival['location'])
         yaw = yaw if yaw is not None else 0.0
         stand = ahead(focus, yaw, max(dist, 80.0))
-        appr = {'from': 'line', 'fromClass': None, 'path': [ahead(focus, yaw, max(dist, 80.0) + 600.0), stand], 'lengthM': 6.0}
+        here = (live or {}).get('here')
+        if here and flat(here, stand) <= LINE_WALK_MAX and abs(here[2] - stand[2]) < 300.0:
+            # After the arrival, no navigation but the scene within 40 m on the same floor: the stick from where he stands (the
+            # level's own streaming draws what it walks into: ME3's CIC to the bridge), never a teleport.
+            appr = {'from': 'here', 'fromClass': None, 'teleport': False, 'path': [list(here), stand], 'lengthM': round(flat(here, stand) / 100.0, 1)}
+        else:
+            appr = {'from': 'line', 'fromClass': None, 'path': [ahead(focus, yaw, max(dist, 80.0) + 600.0), stand], 'lengthM': 6.0}
     out['stand'] = [round(v, 1) for v in stand]
     out['face'] = round(yaw_to(stand, focus), 1) if flat(stand, focus) > 1.0 else round(st.get('stageYaw') or 0.0, 1)
     eye = stand[2] + 60.0
