@@ -462,3 +462,23 @@ opening puts the walk's boundary around Shepard's mark and the floor marker (a p
 of Shepard (withheld at the source) or a walk the pin undid are judged where they rest by `cw::DecideOpening` (in the same space a
 walk-in there, in another the player goes there under a dip, facing the owner); logs `the scene's place for Shepard rests ...`,
 the end line's `the scene's place: N walk-ins, N moves under a dip`.
+
+## The scene ledger: every scene's error rate without playing it (lane SCN1)
+
+[research/98](../../research/98-scene-ledger.md) (2026-11-28) answers the owner's "which scenes are troublesome, without playing
+them": `python -I tools/scene-ledger.py run --game LE1|LE2|LE3 --scans <scan folder> --doors <door class dump> [--out <folder>]`
+prints the predicted error rate per kind and rule over every scene shown in the world, the calibration per rule against every
+scene played (hit and false-alarm rates; the places' errors; the rules only the game shows with their per-scene frequency) and a
+play-next list, and writes one row per scene (`ledger.csv`, `ledger.jsonl`) into `scratch\scene-ledger\<game>` (game data).
+`diff <before> <after>` lists the scenes whose predicted findings rose or fell between two runs (before and after a change to the
+core's rules); `inventory` counts what was ever played and judged. **The predictor** is the mod's own code:
+`tools/scene-predict` (`mevr-scene-predict`, every tree) runs `cw::DecideOpening`, `cw::SquadFormation`, `cw::AuthoredFormation`,
+`cw::LinesAhead`, `cw::PlanFormation`, `cw::JoinCircle(Place)`, `cw::LineOfSightBlocked` and `cw::SeeEachOther` over the scene's
+places from the files: Shepard's mark is the stage's `Node1` (the scanner's `stageNodes`: a stage type's mesh bones in the world;
+ME3's stage place, or 1 m before it when its owner stands on it), the people their speaker tags' pawns (the scanner's `pawn`
+records) on the stage's nodes in the list's order (ME2, ME3) or where the level stands them (ME1), the squad beside the player.
+It predicts `too-close`, `speaker-hidden`, `in-a-line`, `doorway`, `unreachable`, the census's `walk-out` and the opening's `cut`;
+ctest `mevr-scene-predict` (`tests/ScenePredictTests.py`). **The sequels' live audit** (`AuditStep` in `game/SequelConversationWorld`,
+ME1's `StepAudit` rules and thresholds, records on or off): `conversation world: audit: <rule>: ...` as a rule trips, and at each
+held conversation's end `conversation world: summary {..., "opening", "markM", "cuts", "playerWalkedM", "audit": {...}}` with ME1's
+field names; `tools/conversation-session.py --game LE2|LE3` reads the sequels' sessions as ME1's. A log only: no behaviour changed.

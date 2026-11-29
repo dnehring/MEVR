@@ -1407,6 +1407,10 @@ void FaceOnFoot(ue3::Rotator const& facing, std::uint32_t serial) {
 
 // (Below, with the moments' state.)
 std::string WriteStance(std::string const& tag, bool moment);
+std::uint32_t AuditSerial();  // the live audit's scene (below: AuditStep), its dips and its totals as JSON
+unsigned AuditCuts();
+std::string AuditJson();
+std::string JsonText(std::string_view s);
 void CircleEnd(char const* why);              // (game/SequelCircle.inc)
 bool CircleWalking(void const* actor);
 bool CircleComposing();
@@ -1481,6 +1485,15 @@ void End(conversation_world::Link const& link, char const* why) {
     gRide.logged = false;
     log::Info("conversation world: {}", gLast);
     if (gC.placed && !gC.skipped) log::Info("conversation world: {}", WalkSummary(gC.walk, "conversation", gC.serial));
+    if (gC.placed && !gC.skipped) {
+        // ME1's per-scene summary with the live audit (research/98): tools/conversation-session.py reads it as ME1's `convo: summary`.
+        ue3::Object* const data = gC.controller != nullptr && ue3::runtime::IsAlive(gC.controller) ? ConversationData(gC.controller) : nullptr;
+        log::Info("conversation world: summary {{\"name\": \"{}\", \"why\": \"{}\", \"seconds\": {:.1f}, \"world\": true, \"opening\": \"{}\", "
+                  "\"markM\": {:.2f}, \"cuts\": {}, \"playerWalkedM\": {:.2f}, \"audit\": {}}}",
+            JsonText(data != nullptr ? ue3::runtime::FullName(data) : std::string()), JsonText(why),
+            static_cast<double>(GetTickCount64() - gC.startMs) / 1000.0, cw::Name(gC.opening), gC.markUnits / 100.0,
+            AuditSerial() == gC.serial ? AuditCuts() : 0u, gC.walkedUnits / 100.0, AuditSerial() == gC.serial ? AuditJson() : std::string("null"));
+    }
     {
         engine::conversation_hooks::Stats const hooks = engine::conversation_hooks::Totals();
         log::Info("conversation world: conversation {} ends ({}): source hooks so far placement {} calls {} withheld, move track {} calls {} "
@@ -2178,6 +2191,171 @@ void StanceStep(std::vector<ue3::Object*> const& people) {
         }
     }
     if (tag != nullptr) log::Info("conversation world: {}", WriteStance(tag, false));
+}
+
+// ---- The live audit (ME1's StepAudit, research/69 "Auditing scenes by rule"; on the sequels since research/98) -----------------
+// Every held conversation judged in normal play, with no records on: ME1's rules and thresholds (tools/scene_audit.py's), measured
+// each tenth of a second once the scene settled (1.5 s after its opening or a dip), a rule logged once as it trips
+// (`conversation world: audit: <rule>: ...`) and the totals in the end's summary (`conversation world: summary {...}`, ME1's fields),
+// which tools/conversation-session.py reads as ME1's. A log only: nothing here changes what the scene does.
+struct SceneAudit {
+    std::uint32_t serial = 0;
+    std::uint64_t nextMs = 0;
+    std::uint64_t settleUntilMs = 0;
+    std::uint32_t cutSeen = 0;
+    unsigned cuts = 0;
+    double gapMaxM = 0.0;        // Shepard's drawn head bone from the drawn eyes, flat, at most
+    double gapOverS = 0.0;       // ... 0.3 m or more
+    double sampledS = 0.0;
+    double lookAtBodyS = 0.0;    // a look target Shepard with his head 0.5 m or more from the eyes
+    double speakerBehindS = 0.0; // someone speaking to the player 120 degrees or more from the facing the scene gave him
+    double closeMinM = 99.0;     // the nearest person's centre to the eyes
+    double sightCheckedS = 0.0;  // someone of the scene in view, in sight and within 12 m of the eyes ...
+    double personUndrawnS = 0.0; // ... their mesh not drawn for 0.3 s or more
+    std::string personUndrawn;
+    double nearOverS = 0.0;      // the held frame drawn with a near plane over 15 units
+    double nearMax = 0.0;
+    struct Face {                // faces of looks meant for the player (at Shepard or the eyes stand-in): off the eyes
+        double sum = 0.0;
+        int n = 0;
+        int over35 = 0;
+        int band = 0;
+        double maxDeg = 0.0;
+        bool AxisUnknown() const { return n >= 10 && band * 5 >= n * 4; }
+    };
+    std::map<void const*, Face> faces;
+    std::string tripped;
+};
+SceneAudit gAudit;
+
+void AuditStep(ue3::Object* controller, ue3::Object* pawn, std::vector<ue3::Object*> const& people) {
+    std::uint64_t const now = GetTickCount64();
+    if (gAudit.serial != gC.serial) {
+        gAudit = {};
+        gAudit.serial = gC.serial;
+        gAudit.cutSeen = gCutSerial;
+        gAudit.settleUntilMs = now + 1500;
+    }
+    if (gCutSerial != gAudit.cutSeen) {
+        gAudit.cutSeen = gCutSerial;
+        ++gAudit.cuts;
+        gAudit.settleUntilMs = now + 1500;
+    }
+    if (now < gAudit.nextMs || now < gAudit.settleUntilMs || !gDrawnEyes || pawn == nullptr || gC.controller == nullptr) return;
+    double const dt = gAudit.nextMs == 0 ? 0.1 : std::clamp(static_cast<double>(now - gAudit.nextMs + 100) / 1000.0, 0.0, 0.5);
+    gAudit.nextMs = now + 100;
+    double const at = static_cast<double>(now - gC.startMs) / 1000.0;
+    auto trip = [&](char const* rule, std::string const& detail) {
+        std::string const tag = std::string("|") + rule + "|";
+        if (gAudit.tripped.find(tag) != std::string::npos) return;
+        gAudit.tripped += tag;
+        log::Info("conversation world: audit: {}: {} (at {:.1f} s)", rule, detail, at);
+    };
+    ik::Vec3 const eyes = *gDrawnEyes;
+    gAudit.sampledS += dt;
+    std::optional<HeadPose> const shepPose = HeadPoseOf(pawn);
+    double const gap = shepPose ? std::hypot(shepPose->at.x - eyes.x, shepPose->at.y - eyes.y) : 0.0;
+    if (shepPose && !gHead.hid) {  // (a body the head drive hid is not seen: ME1's)
+        gAudit.gapMaxM = std::max(gAudit.gapMaxM, gap / 100.0);
+        if (gap >= 30.0) {
+            gAudit.gapOverS += dt;
+            if (gAudit.gapOverS >= 1.0) {
+                trip("eyes-off-body", std::format("Shepard's head bone {:.2f} m from the player's eyes for {:.1f} s", gap / 100.0, gAudit.gapOverS));
+            }
+        }
+    }
+    if (gDrawnNear > 0.0f) {
+        gAudit.nearMax = std::max(gAudit.nearMax, static_cast<double>(gDrawnNear));
+        if (gDrawnNear > 15.0f) {
+            gAudit.nearOverS += dt;
+            if (gAudit.nearOverS >= 0.5) trip("near-plane", std::format("the frame drawn with a near plane of {:.0f} units", gDrawnNear));
+        }
+    }
+    ue3::Object* const speaker = gSpeakerNow.Read<ue3::Object*>(gC.controller).value_or(nullptr);
+    ue3::Object* const listener = gListenerNow.Read<ue3::Object*>(gC.controller).value_or(nullptr);
+    ue3::Object* const conversationPlayer = ConversationPlayer(gC.controller);
+    ue3::Object* const eyesTarget = gEyesState.target.Live();
+    double const holdYaw = YawDeg(gC.facing) - gC.turnedDeg;
+    for (ue3::Object* const actor : people) {
+        if (actor == nullptr || actor == pawn || actor == conversationPlayer || !ue3::runtime::IsAlive(actor) || !IsPerson(actor) ||
+            gActorHiddenRead.ReadBool(actor).value_or(false)) {
+            continue;
+        }
+        auto const place = player::Location(actor);
+        if (!place) continue;
+        std::string const name = DisplayName(actor, pawn);
+        double const d = std::hypot(place->x - eyes.x, place->y - eyes.y) / 100.0;
+        gAudit.closeMinM = std::min(gAudit.closeMinM, d);
+        if (d < 0.5) trip("too-close", std::format("{} {:.2f} m from the player's eyes", name, d));
+        std::optional<HeadPose> const pose = HeadPoseOf(actor);
+        if (pose && std::hypot(std::hypot(pose->at.x - eyes.x, pose->at.y - eyes.y), pose->at.z - eyes.z) <= 1200.0 &&
+            InHeadView(pose->at).value_or(false) &&
+            LineOfSight(pawn, ue3::Vector{static_cast<float>(eyes.x), static_cast<float>(eyes.y), static_cast<float>(eyes.z)},
+                ue3::Vector{static_cast<float>(pose->at.x), static_cast<float>(pose->at.y), static_cast<float>(pose->at.z)})) {
+            if (auto const ago = DrawnAgoS(controller, PersonMesh(actor))) {
+                gAudit.sightCheckedS += dt;
+                if (*ago >= 0.3) {
+                    gAudit.personUndrawnS += dt;
+                    if (gAudit.personUndrawn.empty()) gAudit.personUndrawn = name;
+                    if (gAudit.personUndrawnS >= 1.0) trip("person-not-drawn", std::format("{} in view and in sight, not drawn for {:.1f} s", name, *ago));
+                }
+            }
+        }
+        if (actor == speaker && (listener == pawn || listener == conversationPlayer || listener == nullptr)) {
+            double const off = std::abs(std::remainder(std::atan2(place->y - eyes.y, place->x - eyes.x) * (180.0 / 3.14159265358979323846) - holdYaw, 360.0));
+            if (off >= 120.0) {
+                gAudit.speakerBehindS += dt;
+                if (gAudit.speakerBehindS >= 1.0) trip("speaker-behind", std::format("{} speaks to the player {:.0f} deg from where his body faces", name, off));
+            }
+        }
+        LookNow const look = LookOf(actor);
+        bool const atShepard = look.target != nullptr && (look.target == pawn || look.target == conversationPlayer);
+        if (!atShepard && !(look.target != nullptr && look.target == eyesTarget)) continue;
+        if (atShepard && gap >= 50.0) {
+            gAudit.lookAtBodyS += dt;
+            if (gAudit.lookAtBodyS >= 0.3) trip("look-at-body", std::format("{}'s look target is Shepard with his head {:.2f} m from the player's eyes", name, gap / 100.0));
+        }
+        if (pose) {
+            double const off = AngleDeg(pose->axis[kFaceAxis], eyes - pose->at);
+            SceneAudit::Face& f = gAudit.faces[actor];
+            f.sum += off;
+            ++f.n;
+            f.maxDeg = std::max(f.maxDeg, off);
+            f.over35 += off > 35.0 ? 1 : 0;
+            f.band += off >= 80.0 && off <= 100.0 ? 1 : 0;
+        }
+    }
+}
+
+std::uint32_t AuditSerial() {
+    return gAudit.serial;
+}
+
+unsigned AuditCuts() {
+    return gAudit.cuts;
+}
+
+// The audit's totals as ME1's summary has them (AuditJson's fields where the sequels measure them).
+std::string AuditJson() {
+    SceneAudit::Face total;
+    int unknown = 0;
+    for (auto const& [who, f] : gAudit.faces) {
+        if (f.AxisUnknown()) {
+            ++unknown;
+            continue;
+        }
+        total.sum += f.sum;
+        total.n += f.n;
+        total.over35 += f.over35;
+        total.maxDeg = std::max(total.maxDeg, f.maxDeg);
+    }
+    return std::format("{{\"gapMaxM\": {:.2f}, \"gapOverS\": {:.1f}, \"lookAtBodyS\": {:.1f}, \"faceOffMeanDeg\": {:.0f}, \"faceOffMaxDeg\": {:.0f}, "
+                       "\"faceOver35\": {}, \"faceSamples\": {}, \"faceAxisUnknown\": {}, \"speakerBehindS\": {:.1f}, \"closeMinM\": {:.2f}, "
+                       "\"sampledS\": {:.1f}, \"sightCheckedS\": {:.1f}, \"personUndrawnS\": {:.1f}, \"personUndrawn\": \"{}\", "
+                       "\"nearOverS\": {:.1f}, \"nearMax\": {:.0f}, \"tripped\": \"{}\"}}",
+        gAudit.gapMaxM, gAudit.gapOverS, gAudit.lookAtBodyS, total.n != 0 ? total.sum / total.n : 0.0, total.maxDeg, total.over35, total.n,
+        unknown, gAudit.speakerBehindS, gAudit.closeMinM, gAudit.sampledS, gAudit.sightCheckedS, gAudit.personUndrawnS,
+        JsonText(gAudit.personUndrawn), gAudit.nearOverS, gAudit.nearMax, gAudit.tripped);
 }
 
 // The test hides (`mevr convo hide`), each tick of a held scene: hidden while switched on, shown again when off.
@@ -3344,6 +3522,7 @@ void Tick(conversation_world::Link const& link) {
         StepCircle(controller, pawn, now);  // the conversational circle and the squad's formation (game/SequelCircle.inc)
         ApplyTestHides(controller, gOwner.Read<ue3::Object*>(gC.controller).value_or(nullptr));
         StanceStep(people);
+        if (!gC.skipped) AuditStep(controller, pawn, people);  // ME1's live audit: the end's summary (a log only)
     }
 }
 

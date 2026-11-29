@@ -1,13 +1,40 @@
 ---
 name: first-person-scene-audit
-description: Audits LE1's first-person conversations and scripted walks (moments) from above - plays one scene of each kind from validation saves on the fake headset with overhead stance records, and judges where people stand, face and look against the player's drawn eyes (who looks at the player, who at Shepard's hidden body, where the squad stands, who walks), then A/Bs a fix in one run. Use when the owner reports odd heads, facing, composition or movement in a first-person scene, when a change to game/ConversationWorld could move people or their looks, or to check every kind of scene for a regression.
+description: Audits the first-person conversations and scripted walks (moments) of ME1, ME2 and ME3 - offline first, with the scene ledger (every scene's predicted findings by the mod's own rules from the game files, the predicted error rate per kind and rule, its calibration against every scene played, a play-next list, a diff before and after a change), then from above in the game - plays one scene of each kind from validation saves on the fake headset with overhead stance records, and judges where people stand, face and look against the player's drawn eyes (who looks at the player, who at Shepard's hidden body, where the squad stands, who walks), then A/Bs a fix in one run. Use when the owner asks which scenes are troublesome, when the owner reports odd heads, facing, composition or movement in a first-person scene, when a change to game/ConversationWorld, game/SequelConversationWorld or core/vr/ConversationWorld could move people or their looks, or to check every kind of scene for a regression.
 ---
 
 # Auditing first-person scenes from above
 
 The audits of 2026-11-12 (research/69 "Stances from above", "Heads that look past the player", "Heads at the drawn eyes",
 "Auditing scenes by rule") are the templates. Runs go through the skill **`fake-headset-run`** (`tools/fake-headset-session.ps1`);
-this skill is what to run and how to read it.
+this skill is what to run and how to read it. **Start offline with the scene ledger (section 00)**: it says which scenes to play.
+
+## 00. Offline first: the scene ledger (research/98)
+
+The owner's question "which scenes are troublesome, without playing them" has one command per game:
+
+```powershell
+python -I tools/scene-ledger.py run --game LE2 --scans scratch\scn1\le2 --doors scratch\scn1\le2-doors.txt [--out <folder>]
+```
+
+It needs the plain scans with `pawn` records and `stageNodes` (the scanner since research/98: build it privately, skill
+`game-data-census`; base and each DLC, one file each, research/98 section 2), the doors' class dump (`SFXDoor`; ME1 `BioDoor`) and
+`mevr-scene-predict` (`tools/build.ps1 -Tree build-trilogy -Target mevr-scene-predict`). It prints, and writes into
+`scratch\scene-ledger\<game>` (game data):
+1. **the predicted error rate** per kind and rule over the scenes shown in the world (`too-close`, `speaker-hidden`, `in-a-line`,
+   `doorway`, `unreachable`, `walk-out`, the opening's `cut`): the mod's own `cw::` functions over the scene's places from the files;
+2. **the calibration**: per rule, hit and false-alarm rates over the scenes that were played (the stance records through
+   `scene_audit.py`, the logs through `conversation-session.py`; a scene has a rule when it shows in half its plays), the places'
+   errors (Shepard's mark, the people, where the player engages), and each rule only the game shows with its per-scene frequency;
+3. **play next**: the riskiest scenes shown in the world, the unplayed first; `ledger.csv` one row per scene.
+
+Read the calibration before believing a rate: on 2026-11-28 the places were trustworthy (Shepard's mark exact on ME2 and ME3, the
+people 83-95% within 1.5 m) and the composition rules were not (their findings come from the AI's arrivals, the squad's and the
+player's walks; research/98 section 5). **Before and after a change** to the circle, the opening or the walk: run into two folders
+(rebuild `mevr-scene-predict` between) and `python -I tools/scene-ledger.py diff <before>\ledger.jsonl <after>\ledger.jsonl`
+(exit 1 when a scene rose); play the risen scenes and two fallen ones (section 0). `inventory` counts what was ever played and
+judged. A headset session on ME2 or ME3: `python -I tools/conversation-session.py --game LE2|LE3` (the sequels write ME1's summary
+with its `audit` at each held conversation's end since research/98).
 
 ## 0. The quick way: the regression set and the rules
 
