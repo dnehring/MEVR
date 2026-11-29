@@ -20,7 +20,9 @@ research/le3-conversations-in-world.md (ME3's runtime against ME1's), research/5
 |---|---|---|
 | The census: ME1's kinds and verdicts on a sequel, what holds the player still | `tools/sequel-scene-census.py --game LE2\|LE3` (ctest `mevr-sequel-scene-census`); the scanner's `seatPoses` and the start's `blackOut`/`fadeIn` | offline tool |
 | ME1's walk guard on the sequels: the floor (a 60-unit drop or rise refused), walls, a level trigger's edge, the squad and the owner kept clear, the seat in moments, people near in moments | `game/SequelWalk.inc` (`GuardStep`, `WalkConversationTick`, `WalkMomentTick`) | on (ME1's rule); `mevr convo walkguard off` is the old walk |
-| ME1's walking keys read on the sequels (were constants) | `RefreshSettings`: `worldMove`, `worldMoveLeashM`, `worldMoveSpeedMS`, `worldMoveClearM`, `worldMoveTriggers` | ME1's defaults (1, 4, 1.4, 0.7, 1) |
+| ME1's walking keys read on the sequels (were constants) | `RefreshSettings`: `worldMove`, `worldMoveLeashM`, `worldMoveSpeedMS`, `worldMoveClearM`, `worldMoveTriggers` | ME1's defaults (1, 4, 1.4, 0.7), but `worldMoveTriggers` **2** on the sequels (section 4) |
+| The walk's triggers by the level's script | `worldMoveTriggers 2`, `mevr convo walktriggers all\|script\|off\|auto` | 2 on the sequels, ME1 keeps 1 |
+| People kept clear of the drawn eyes; a lift's floor is a floor; the seat waits while the stick walks; moments' records named by their matinee | `game/SequelWalk.inc`, `game/SequelConversationWorld.cpp` (`StepSeatTick`, `WriteStance`) | on |
 | When the stick walks: today's rule as one core function, the owner's direction beside it | core `cw::DecideWalk` (`WalkRule::WheelDown` = `cw::StickWalks` + the seat, exactly; `WalkRule::Always`), `cw::FollowSceneWalk` | WheelDown; `[Cinematics] worldWalkWheelUp = 1` / `mevr convo walkrule always` |
 | What the player met, measured | `WalkStats` per scene: the end line `conversation world: walk: ...`, the records' `player.walk`, `mevr convo walking` | always |
 | The A/B runner | `tools/le2-halcyon-run/conversation-walk.ps1` (the test stick `mevr convo walk x y s`, ME1's word) | - |
