@@ -105,6 +105,85 @@
     "in-a-line",
     "too-close"
    ]
+  },
+  {
+   "name": "walker-in-your-face",
+   "key": "LE2:procer_vixen_intro_d",
+   "breaks": "a circle or squad walk that ends in the player's face is left there (lane RULES1: the guard off, each walk's first leg aimed 0.35 m in front of the eyes)",
+   "switch": ["mevr convo circle clear off", "mevr convo circle inway face"],
+   "restore": ["mevr convo circle inway off", "mevr convo circle clear auto"],
+   "mustFind": ["too-close"]
+  },
+  {
+   "name": "walk-past-owner",
+   "key": "LE2:procer_vixen_intro_d",
+   "breaks": "the player's stick walks him past the one he talks to (4 s instead of 0.8: research/96 6.3 run 1), so she speaks from behind him",
+   "set": {"walk": 4},
+   "mustFind": ["speaker-behind"]
+  },
+  {
+   "name": "squad-behind",
+   "key": "LE2:procer_vixen_intro_d",
+   "breaks": "the squad's formation places put behind the player",
+   "switch": "mevr convo squad behind on",
+   "restore": "mevr convo squad behind off",
+   "mustFind": ["squad-behind"]
+  },
+  {
+   "name": "body-vanished",
+   "key": "LE2:normw_starter_h",
+   "breaks": "the player's body hidden with every bone in place (ME1's canary on ME2), the replayed hands held up in view",
+   "set": {"hands": "view"},
+   "switch": "mevr convo hide body on",
+   "restore": "mevr convo hide body off",
+   "mustFind": ["body-not-drawn"]
+  },
+  {
+   "name": "near-plane-from-the-eyes",
+   "key": "LE2:normw_starter_h",
+   "breaks": "the director's near plane drawn in the held view (ME1's canary on ME2: 50-233 units in the sequels' shots)",
+   "switch": "mevr convo nearplane off",
+   "restore": "mevr convo nearplane on",
+   "mustFind": ["near-plane"]
+  },
+  {
+   "name": "head-drive-off",
+   "key": "LE2:normw_starter_h",
+   "breaks": "the player's head no longer drives Shepard (the old rule: his body the animation's wherever it leans), the eyes stand-in off, the hands held up in view",
+   "set": {"hands": "view"},
+   "switch": ["mevr convo headdrive off", "mevr convo eyes off"],
+   "restore": ["mevr convo eyes auto", "mevr convo headdrive auto"],
+   "mustFind": ["eyes-off-body", "look-at-body", "hands-off-controllers", "face-off-you", "authored-motion"]
+  },
+  {
+   "name": "walk-across-trigger",
+   "key": "LE2:profre_tali_intro_d",
+   "entry": 1,
+   "breaks": "the walk's trigger guard off: the stick walks Tali's walk-up 3 s north toward SFXDoor_5 across BioTriggerStream_10's edge, which the level's script listens to (research/96 section 4)",
+   "set": {"walk": 3},
+   "switch": "mevr convo walktriggers off",
+   "restore": "mevr convo walktriggers auto",
+   "mustFind": ["walk-across-trigger"]
+  },
+  {
+   "name": "walk-through-door-frame",
+   "key": "LE2:profre_tali_intro_d",
+   "entry": 1,
+   "breaks": "the walls' line of level geometry only (walkguard doors off): the same push passes the doorway's frame StaticMeshCollectionActor_1369 (research/96 section 4); the trigger guard off as in walk-across-trigger",
+   "set": {"walk": 3},
+   "switch": ["mevr convo walktriggers off", "mevr convo walkguard doors off"],
+   "restore": ["mevr convo walkguard doors on", "mevr convo walktriggers auto"],
+   "mustFind": ["walk-through-wall"]
+  },
+  {
+   "name": "walk-off-ledge",
+   "key": "LE2:profre_tali_intro_d",
+   "entry": 1,
+   "breaks": "the walk's floor rule off too (walkguard floor off): the same push goes on past the doorway's step, where the floor rule stopped it (research/96 section 4)",
+   "set": {"walk": 3},
+   "switch": ["mevr convo walktriggers off", "mevr convo walkguard doors off", "mevr convo walkguard floor off"],
+   "restore": ["mevr convo walkguard floor on", "mevr convo walkguard doors on", "mevr convo walktriggers auto"],
+   "mustFind": ["walk-off-ledge"]
   }
  ],
  "orderAbout": "The walk-up is last: it shares its conversation's key with the reintroduction's conversation, and the baseline keeps a key's latest play (the reintroduction's own moment keeps its matinee's key)."

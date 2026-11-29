@@ -1,0 +1,110 @@
+{
+ "about": "A canary for every rule of tools/scene_audit.py, per game (docs/scene-confidence-plan.md step 2, lane RULES1; research/98 section 10). A cell names the broken run (a `canaries` entry of that game's regression set: tools/conversation-audit-set.json, -le2.json, -le3.json) whose run must find the rule, or says why none can (`none`). tools/scene_canaries.py check holds the table to the rules, the sets and the baselines (ctest mevr-scene-canaries: a new rule without a row fails it); tools/scene-audit-canaries.ps1 -Game LE1|LE2|LE3 runs a game's canaries and fails if any rule stays quiet. `fired` is the last run's result (stretch named in research/98 section 10), not read by the tools.",
+ "rules": {
+  "look-at-body": {
+   "LE1": {"none": "ME1's broken runs that put the body away (body-left-at-the-mark) are judged by the live audit's rules; whether the hearing's looks land on the left body was never asked of them: a canary to add in ME1's batch (step 5) with `eyes off`"},
+   "LE2": {"canary": "head-drive-off", "fired": "see research/98 section 10"},
+   "LE3": {"canary": "head-drive-off", "fired": "see research/98 section 10"}
+  },
+  "eyes-off-body": {
+   "LE1": {"canary": "body-left-at-the-mark"},
+   "LE2": {"canary": "head-drive-off"},
+   "LE3": {"canary": "head-drive-off"}
+  },
+  "face-off-you": {
+   "LE1": {"none": "no ME1 switch turns a face meant for the player away from his eyes; ME1's look rules are ConversationWorld's own (an ME1 batch switch, step 5)"},
+   "LE2": {"canary": "head-drive-off"},
+   "LE3": {"none": "every ME3 scene of the set that a canary can play holds face-off-you in its baseline already (Sommers, Avina): a canary there proves nothing"}
+  },
+  "speaker-behind": {
+   "LE1": {"none": "ME1's set has no entry whose stick walks past the owner; Kirrahe's camp holds it in its baseline (a staged mark)"},
+   "LE2": {"canary": "walk-past-owner"},
+   "LE3": {"none": "Avina's baseline holds it (the fresh play's first push), and no other ME3 entry of the set opens facing the one who speaks"}
+  },
+  "too-close": {
+   "LE1": {"none": "ME1's circle has no in-the-way test switch (lane CIRC1's inway is the sequels'); an ME1 batch item (step 5)"},
+   "LE2": {"canary": "walker-in-your-face"},
+   "LE3": {"none": "no ME3 scene of the set has a walk of the circle or the squad (Avina, Sommers: nobody walks), so `circle inway face` has nobody to send"}
+  },
+  "squad-behind": {
+   "LE1": {"none": "ME1's squad gather has no behind-the-player test switch (the sequels' `squad behind on`)"},
+   "LE2": {"canary": "squad-behind"},
+   "LE3": {"none": "no ME3 scene of the set brings the squad into a conversation (the Citadel hubs are walked alone)"}
+  },
+  "walk-pauses": {
+   "LE1": {"none": "a walk along that pauses again and again needs a player who stops and starts: `mevr convo follow` follows or stands (one pause); a stop-start follower is an ME1 batch item"},
+   "LE2": {"none": "the sequels have no walk along (their records' walkAlong is null): the rule can't fire on ME2"},
+   "LE3": {"none": "the sequels have no walk along (their records' walkAlong is null): the rule can't fire on ME3"}
+  },
+  "walk-left-behind": {
+   "LE1": {"none": "the walk along's pause has no off switch on ME1 (with `follow off` the walk waits for the player, the rule's very fix)"},
+   "LE2": {"none": "the sequels have no walk along: the rule can't fire on ME2"},
+   "LE3": {"none": "the sequels have no walk along: the rule can't fire on ME3"}
+  },
+  "hands-off-controllers": {
+   "LE1": {"canary": "body-left-at-the-mark"},
+   "LE2": {"canary": "head-drive-off"},
+   "LE3": {"canary": "head-drive-off"}
+  },
+  "body-not-drawn": {
+   "LE1": {"canary": "body-vanished"},
+   "LE2": {"canary": "body-vanished"},
+   "LE3": {"canary": "body-vanished"}
+  },
+  "person-not-drawn": {
+   "LE1": {"canary": "person-vanished"},
+   "LE2": {"canary": "person-vanished"},
+   "LE3": {"canary": "person-vanished"}
+  },
+  "near-plane": {
+   "LE1": {"canary": "near-plane-from-the-eyes"},
+   "LE2": {"canary": "near-plane-from-the-eyes"},
+   "LE3": {"canary": "near-plane-from-the-eyes"}
+  },
+  "vanished-in-view": {
+   "LE1": {"canary": "popped-out"},
+   "LE2": {"none": "no scene of ME2's set has someone the script deactivates in the player's view (tools/le2-halcyon-run/conversation-exit.ps1's scene is not in the set)"},
+   "LE3": {"none": "no scene of ME3's set has someone the script deactivates in the player's view"}
+  },
+  "prop-off-mouth": {
+   "LE1": {"none": "ME1 has no head-driven scene hands (the rule judges the sequels' `player.sceneHands`)"},
+   "LE2": {"none": "no scene of ME2's set brings a hand with a prop to Shepard's face"},
+   "LE3": {"canary": "glass-off-the-mouth"}
+  },
+  "owner-walked": {
+   "LE1": {"none": "ME1's records carry no walk kind (`walk.kind` is the sequels' circle's): the rule can't fire on ME1"},
+   "LE2": {"canary": "owner-walks"},
+   "LE3": {"none": "no ME3 scene of the set has a circle that walks anyone (`circle ownerwalks` has no walk to give the owner)"}
+  },
+  "in-a-line": {
+   "LE1": {"none": "ME1's circle has no in-the-way test switch; an ME1 batch item (step 5)"},
+   "LE2": {"canary": "walker-in-the-way"},
+   "LE3": {"none": "no ME3 scene of the set has a walk of the circle or the squad to aim into a line"}
+  },
+  "speaker-hidden": {
+   "LE1": {"none": "ME1's circle has no in-the-way test switch; an ME1 batch item (step 5)"},
+   "LE2": {"canary": "walker-in-the-way"},
+   "LE3": {"none": "no ME3 scene of the set has a walk of the circle or the squad to aim between the player and the speaker"}
+  },
+  "authored-motion": {
+   "LE1": {"none": "ME1's head drive off (`mevr convo headdrive off`) was never judged by the records' chest measure; an ME1 batch item"},
+   "LE2": {"canary": "head-drive-off"},
+   "LE3": {"none": "measured only with the hands held still in the head's axes; the ME3 canaries' plays hold them at the chest or replay the walk check (to be tried with head-drive-off)"}
+  },
+  "walk-through-wall": {
+   "LE1": {"none": "ME1's records have no walk audit (game/ConversationWorld unchanged by lane RULES1; ME1's batch, step 5, brings it)"},
+   "LE2": {"canary": "walk-through-door-frame"},
+   "LE3": {"none": "to be found: no wall within the circle of a set scene's push was met in lane AUD3's or WALK1's runs"}
+  },
+  "walk-off-ledge": {
+   "LE1": {"none": "ME1's records have no walk audit (ME1's batch, step 5)"},
+   "LE2": {"canary": "walk-off-ledge"},
+   "LE3": {"none": "to be found: the ledges AUD3 met (Avina's platform, the drink's bar) are off the set's routes since lane WALK1"}
+  },
+  "walk-across-trigger": {
+   "LE1": {"none": "ME1's records have no walk audit (ME1's batch, step 5)"},
+   "LE2": {"canary": "walk-across-trigger"},
+   "LE3": {"canary": "walk-across-trigger"}
+  }
+ }
+}

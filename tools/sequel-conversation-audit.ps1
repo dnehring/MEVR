@@ -8,7 +8,9 @@
 # (tools/conversation-audit-baseline-le2.json, -le3.json). About 2 minutes a scene.
 #
 #   tools\sequel-conversation-audit.ps1 -Holder <you> [-Game LE2|LE3] [-Only <key>,...] [-NoPrep] [-BuildDir <tree>]
-#   tools\sequel-conversation-audit.ps1 -Holder <you> [-Game ...] -Canaries [-Canary person-vanished]   broken runs: each caught
+#   tools\sequel-conversation-audit.ps1 -Holder <you> [-Game ...] -Canaries [-Canary person-vanished] [-Results <file.jsonl>]
+#                                       broken runs: each caught (a canary's `entry` picks among entries of one key, `set` overrides
+#                                       the entry's fields; -Results appends a line per run: tools/scene-audit-canaries.ps1 reads it)
 #   tools\sequel-conversation-audit.ps1 -Holder <you> [-Game ...] -WriteBaseline   the run's numbers become the baseline
 #   tools\sequel-conversation-audit.ps1 [-Game ...] -Judge <yyyy-MM-ddTHH:mm:ss> [-WriteBaseline]   judge records already written
 #   tools\sequel-conversation-audit.ps1 [-Game ...] -Plan                          what it would play, no game
@@ -35,7 +37,8 @@ param(
     [string]$Judge = '',
     [switch]$Plan,
     [switch]$Canaries,
-    [string[]]$Canary = @()
+    [string[]]$Canary = @(),
+    [string]$Results = ''
 )
 # Continue: under Stop, PowerShell 5.1 turns a native command's stderr into a terminating error (a load whose receipt failed only
 # because the level's own autosave changed the save descriptor stopped a whole run, 2026-11-28); exit codes are checked instead.
@@ -164,13 +167,30 @@ try {
     if ($Canaries) {
         foreach ($c in $data.canaries) {
             if ($Canary.Count -gt 0 -and $Canary -notcontains $c.name) { continue }
-            $s = $data.scenes | Where-Object { $_.key -eq $c.key } | Select-Object -First 1
-            if (-not $s) { Write-Host "broken run $($c.name): no scene $($c.key) in the set"; $code = 1; continue }
+            # `entry`: which of the set's entries with that key (0 the first: Tali's reintroduction and walk-up share theirs); `set`:
+            # the entry's fields this broken run plays differently (a push, the hands, the facing; lane RULES1).
+            $index = if ($null -ne $c.entry) { [int]$c.entry } else { 0 }
+            $s = @($data.scenes | Where-Object { $_.key -eq $c.key }) | Select-Object -Skip $index -First 1
+            if (-not $s) { Write-Host "broken run $($c.name): no scene $($c.key) (entry $index) in the set"; $code = 1; continue }
+            if ($c.set) {
+                $s = $s | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+                foreach ($p in $c.set.PSObject.Properties) { $s | Add-Member -NotePropertyName $p.Name -NotePropertyValue $p.Value -Force }
+            }
             $from = Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'
-            Play-Scene $s @($c.switch) @($c.restore)
+            try { Play-Scene $s @($c.switch) @($c.restore) } catch { Write-Host "broken run $($c.name): not played: $($_.Exception.Message)" }
             if ($Plan) { continue }
+            foreach ($line in @($c.restore) | Where-Object { $_ }) {
+                # (put back here too: a walkCheck entry's runner has no `finally`, and a switch must not outlive its run)
+                & (Join-Path $tools 'console.ps1') $line 2>&1 | Select-Object -Last 1 | Out-Null
+            }
             $found = @(& python -I $stance --findings --since $from 2>&1)
+            $found | Where-Object { $_ -match '^\s*\[!+\] ' } | ForEach-Object { Write-Host "  $($c.name): $($_.Trim())" }
             $hit = @($c.mustFind | Where-Object { $rule = $_; $found | Where-Object { $_ -match ("\] {0}:" -f [regex]::Escape($rule)) } })
+            $all = @($found | ForEach-Object { if ($_ -match '\] ([a-z-]+):') { $Matches[1] } } | Sort-Object -Unique)
+            if ($Results) {
+                $row = [ordered]@{ game = $game; canary = $c.name; key = $c.key; since = $from; mustFind = @($c.mustFind); caught = $hit; found = $all }
+                Add-Content -LiteralPath $Results -Value ($row | ConvertTo-Json -Compress -Depth 4) -Encoding UTF8
+            }
             if ($hit.Count -gt 0) {
                 Write-Host "broken run $($c.name): caught by $($hit -join ', ')"
             } else {
