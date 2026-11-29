@@ -290,3 +290,8 @@ be new on ME1 (an ME1 batch with its regression set; not built there).
 - 19:14-19:27: stretch `aud2-doors`: ME2's set after the merge (the Miranda entry's circle variance; the baseline's union); the doors
   pushes stopped at a trigger.
 - 19:29-19:33: stretch `aud2-doors2`: the doors A/B with the trigger guard off.
+- 20:21-20:29 (lane WALK1, after the owner's answers): stretch `20261128-202145-959-LE2-sequel-audit`, the set's Miranda entry
+  (pressed from 3 m back since this lane) and Samara with the defaults: Miranda opened as a walk-in with the boundary round Shepard's
+  mark 1.83 m away and the ring on it (`worldStartPlace = scene` by default), the stick walked 1.12 m toward it in 4 s; findings the
+  baseline's union; Samara clean; 0 regressions, the baseline's Miranda entry's opening now `walk in`; restored with 0 differences.
+  The walking rule's run is research/97 section 9.

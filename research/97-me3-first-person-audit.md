@@ -394,3 +394,42 @@ tools/conversation-audit-baseline-le3.json --since <the plays' start>` (exit 1 o
 the trace finds no floor under Shepard's own place there. When nothing is found under where he stands the step keeps its height and
 only the walls judge it (logged once: `the walk's floor trace finds no floor under Shepard's place here`); a floor here and none
 under the step is still an edge.
+
+## 9. The rule made the only one: the sampled run (lane WALK1, 2026-11-28)
+
+What changed is 5.6's "What lane WALK1 changed"; the rule is unit-tested (`TestSequelWalk`); build-trilogy and build-mono 93/93.
+**ME1 unchanged by its compiled code:** the LE1 mod's and host's 413 objects built in `build-trilogy` from main's four changed
+sources (`core/vr/ConversationWorld.hpp/.cpp`, `game/SequelConversationWorld.cpp`, `game/SequelWalk.inc`) and from this branch's,
+compared by their non-debug sections (sections keyed by their COMDAT symbol, associative `.pdata`/`.xdata` by the function they
+unwind, relocations by symbol name; `.chks64` left out): 408 identical; `core/vr/ConversationWorld.cpp.obj` (mod and host) only in
+`DecideWalk`, `FollowSceneWalk`, the removed rule's parser and name, `WalkDecision`'s constructor (its speed scale gone) and their
+unwind data and strings; `Mod.obj` by its `__DATE__`/`__TIME__` strings, the host's `Entry.obj` and `MainMenuSettings.obj` by the
+build's version stamp (the commit it was built at). `game/ConversationWorld` (ME1's module) and the LE1 build of the sequels'
+module identical; nothing of ME1's calls `DecideWalk` or `FollowSceneWalk` (grep). So ME1's regression set was not run.
+
+**ME3** (stretch `20261128-195659-547-LE3-walk1-le3`, `tools/sequel-conversation-audit.ps1 -Game LE3 -NoPrep -Only ...` and
+`conversation-walk.ps1` in place; restored with 0 differences), the defaults (the rule, `worldMoveTriggers 2`, `worldStartPlace =
+scene`):
+
+| Scene | Opening | Stick pushed / walked | With the wheel up | Held by | Against the baseline |
+|---|---|---|---|---|---|
+| Avina (the set's route: the ride leaves the player 25 m off) | cut | 9.1 s / 6.0 s, 5.39 m | 0.00 m | the wheel 3.0 s | `face-off-you` 41 deg (a stunt actor after the walk), median 25 -> 33 deg: the opening is a cut here, the baseline's play was a stay |
+| Avina again, in place (as the baseline's play was made) | walk in (the mark 3.49 m away: the circle round it and the ring there, `worldStartPlace = scene`) | 9.0 s / 0.5 s, 0.55 m | 0.00 m | the wheel 6.0 s (the first push too: the wheel came up at once); the last push's other 2.5 s at the circle's edge (counted nowhere then: fixed below) | 0 findings, 0 regressions |
+| Purgatory's drink (the moment, fired twice as the set notes) | moment | 9.9 s / 0, 0.00 m | - | **a scene action has his hands 9.9 s** (all of it); the view joined Shepard 0.00 m away at the end | 0 findings, 0 regressions |
+| Sommers (the set's route) | cut (95.85 m off) | 9.0 s / 4.5 s, 3.21 m | 0.00 m | the wheel 3.0 s, a trigger the script listens to 1.5 s (`BioTriggerVolume_11`) | 0 findings; "no look meant for the player": the game's own look target of the speaker never named Shepard in this play's lines (16 records of the baseline's did; the other speaker hidden in both) |
+
+So the wheel up holds the stick in every scene (0.00 m with the wheel up throughout), the wheel down walks at 1.4 m/s, and the
+drink that walked the view 4.5-5.14 m from the bar under the old default (sections 3 and 3.1) is held for the whole drink. Neither
+baseline was changed: the drink's entry holds no walk figure, and Avina's and Sommers' differences are the route's opening and the
+lines played, not the rule. **Found and fixed in the run:** a push refused on the circle's edge was counted nowhere (StepPlayer's
+slide can leave him a hair outside it; a step outward is then refused without `atLeash`): the sequels' stats count it as the
+circle's edge since (measurement only). **Not reached:** a black screen, a ride or a seat in a held conversation, a walk-and-talk
+that walks Shepard continuously (Sommers' asks jump: `followedM` 0.00).
+
+**ME2** (stretch `20261128-202145-959-LE2-sequel-audit`, `tools/sequel-conversation-audit.ps1 -Game LE2 -Only
+LE2:procer_vixen_intro_d,LE2:normw_starter_h`, prep to restore, 0 differences): Miranda's first meeting pressed from 3 m back (the
+set's entry since this lane, research/96 3.3's case) opened as a walk-in with the circle round Shepard's mark and the ring there by
+the default (`the scene's place (worldStartPlace = scene): a walk-in to Shepard's mark 1.83 m away`), the stick walked 1.12 m toward
+it in 4 s, 0.00 m with the wheel up (5.0 s of 59.6 s held); findings the baseline's union (the circle's doorway finding of research/96
+2.2); Samara's starter clean. 0 regressions; the baseline's Miranda entry now names its opening `walk in` (the 3 m start), nothing
+else changed.

@@ -327,7 +327,7 @@ First-person conversations and moments (ME1's, the rules the sequels' `game/Sequ
   (Anderson 77 degrees to the right: +8 dB right, 0 in the game's mix; mirrored with the head turned round). Logs `convo:
   ... voice comes from where it stands`, `convo: voices:`, `voice place:`.
 
-## Walking in the sequels' held scenes (research/97, lane AUD3)
+## Walking in the sequels' held scenes (research/97, lane AUD3; the owner's rule since lane WALK1, 2026-11-28)
 
 - **ME1's walk on the sequels** (`game/SequelWalk.inc`, included by `game/SequelConversationWorld`): the left stick walks the pin
   (a conversation) or the view alone (a moment) along the head's facing at `worldMoveSpeedMS` inside `worldMoveLeashM` of the
