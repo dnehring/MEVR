@@ -1252,6 +1252,60 @@ Sent ReadRelayAnswer(int status, std::string_view body) {
     return s;
 }
 
+std::string InboxJson(Bundle const& b, std::string_view when) {
+    json::Value v = json::Value::Object();
+    v["time"] = std::string(when);
+    v["game"] = std::string(Spec(b.game).key);
+    v["description"] = b.moment.description;
+    v["map"] = b.moment.map;
+    v["weapon"] = b.moment.weapon;
+    v["headline"] = Headline(b);
+    v["recentSeconds"] = b.moment.recentSeconds;
+    v["version"] = b.system.runningMod.empty() ? b.system.installedVersion : b.system.runningMod;
+    return json::Write(v);
+}
+
+fs::path WriteInbox(Bundle const& b, fs::path const& inbox, std::int64_t time, int keep, std::string* error) {
+    std::time_t const t = time != 0 ? static_cast<std::time_t>(time) : std::time(nullptr);
+    std::tm tm{};
+    localtime_s(&tm, &t);
+    std::string const stamp = std::format("{:04}-{:02}-{:02}-{:02}{:02}{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour,
+        tm.tm_min, tm.tm_sec);
+    std::error_code ec;
+    fs::path dir = inbox / detect::Wide(stamp + "-" + Spec(b.game).key);
+    for (int n = 2; fs::exists(dir, ec) && n < 100; ++n) {
+        dir = inbox / detect::Wide(std::format("{}-{}-{}", stamp, Spec(b.game).key, n));
+    }
+    auto write = [&](std::string const& name, std::string_view bytes) {
+        // Names come from the bundle (logs/..., snapshot/...): never a path out of the folder.
+        if (name.empty() || name.find("..") != std::string::npos || name.find(':') != std::string::npos || name.front() == '/') {
+            return true;
+        }
+        fs::path const file = dir / detect::Wide(name);
+        fs::create_directories(file.parent_path(), ec);
+        std::ofstream out(file, std::ios::binary | std::ios::trunc);
+        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        return static_cast<bool>(out);
+    };
+    bool ok = write("REPORT.md", b.reportMd);
+    for (File const& f : b.files) ok = write(f.name, f.bytes) && ok;
+    ok = write("report.json", InboxJson(b, NowIso())) && ok;
+    if (!ok) {
+        if (error != nullptr) *error = "couldn't write every file to " + detect::Utf8(dir.wstring());
+        return {};
+    }
+    // Only the newest `keep` reports stay (their folder names start with the time).
+    std::vector<fs::path> folders;
+    for (auto const& entry : fs::directory_iterator(inbox, ec)) {
+        if (entry.is_directory(ec) && entry.path() != dir) folders.push_back(entry.path());
+    }
+    std::sort(folders.begin(), folders.end(), [](fs::path const& x, fs::path const& y) { return x.filename().wstring() > y.filename().wstring(); });
+    for (std::size_t i = keep > 1 ? static_cast<std::size_t>(keep - 1) : 0; i < folders.size(); ++i) {
+        if (fs::exists(folders[i] / L"report.json", ec)) fs::remove_all(folders[i], ec);  // only our own report folders
+    }
+    return dir;
+}
+
 Moment ParseMoment(std::string_view snapshotJson) {
     Moment m;
     auto const value = json::Parse(snapshotJson);
@@ -1718,7 +1772,9 @@ void WriteResult(Bundle const& bundle, Result const& r, Options const& options, 
     result["error"] = r.error;
     result["time"] = NowIso();
     result["redactions"] = bundle.redactions.Total();
-    if (sent != nullptr) {
+    if (sent != nullptr && !sent->inbox.empty()) {
+        result["inbox"] = sent->inbox;
+    } else if (sent != nullptr) {
         result["sent"] = sent->ok;
         result["issue"] = static_cast<std::uint64_t>(sent->issue > 0 ? sent->issue : 0);
         result["issueUrl"] = sent->url;

@@ -5,6 +5,7 @@
 #include "core/Log.hpp"
 #include "install/ReportMarks.hpp"
 #include "plugin/TestLoop.hpp"
+#include "core/DevChannels.hpp"
 #include "core/vr/SettingsFile.hpp"
 #include "plugin/Renderer.hpp"
 
@@ -126,7 +127,9 @@ void Start(BugReport const& report, bool menuReport, std::string& message) {
             request["description"] = report.description;
             request["recent"] = recent;
             request["issueAfterGame"] = report.issueAfterGame;
-            if (report.send && !report.relay.empty()) {
+            if (report.local) {
+                request["local"] = true;
+            } else if (report.send && !report.relay.empty()) {
                 request["send"] = true;
                 request["relay"] = report.relay;
                 request["install"] = report.install;
@@ -185,7 +188,12 @@ std::string StatusText() {
         return gStatus;  // still being written
     }
     gWaiting = false;
-    if (result->Bool("ok") && gMenuReport && result->Bool("sent")) {
+    if (result->Bool("ok") && gMenuReport && !result->String("inbox").empty()) {
+        std::string const folder = result->String("inbox");
+        gStatus = "Kept on this PC for your agents (development mode): reports\\inbox\\" + folder.substr(folder.find_last_of("\\/") + 1) +
+                  ". Nothing was sent.";
+        gOffer = false;
+    } else if (result->Bool("ok") && gMenuReport && result->Bool("sent")) {
         gStatus = std::format("Filed as issue #{}. Thank you! The developers can see the report; you don't need to do anything more.",
             static_cast<long long>(result->Number("issue")));
         gOffer = false;
@@ -240,6 +248,10 @@ std::string InstallId() {
         if (!path.empty()) vr::settings_file::Write(L"Report", L"install", id.c_str(), path.c_str());
     }
     return Utf8(fs::path(id));
+}
+
+bool LocalReports() {
+    return dev_channels::kDevelopmentBuild || ReportSetting(L"mode", L"") == L"local";
 }
 
 bool SendAccepted() {

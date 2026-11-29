@@ -78,6 +78,33 @@ Connecting the GitHub repository failed: Vercel needs the owner's GitHub account
   private path.
 - `kReportRelay` is set to the production URL, so Send shows in the menu.
 
+## Local mode: the owner's reports stay on this PC for the agents (2026-11-29)
+
+The owner: "when I'm in development mode, like I'm here now, I'd actually like to have all the error reports just locally
+instead of pushed to GitHub remote. And this needs to be accessible to my agents by default so that they can quickly pick
+up what I report."
+
+- **When.** Local mode is on with `[Report] mode = local` in the shared settings file (set on the owner's machine with
+  `tools/mevr-reports.ps1 -Mode local`; `-Mode relay` turns it back) or in any development build
+  (`dev_channels::kDevelopmentBuild`). Players' builds without the key send through the relay. The code:
+  `plugin/ReportRequest` `LocalReports()`.
+- **The menu.** Send stays the first button. Its text says the report stays on this PC for the agents. It asks no consent
+  and opens no issue page after the game. The outcome reads "Kept on this PC for your agents (development mode):
+  reports\inbox\<folder>".
+- **The setup.** `report.request` has `local`, so `--from-game` calls `install/report::WriteInbox`. That writes
+  `%LOCALAPPDATA%\MEVR\reports\inbox\<yyyy-mm-dd-hhmmss>-<game>\` with REPORT.md, every file of the bundle unpacked (never
+  a name with `..` or a drive), and `report.json` (time, game, description, map, weapon, headline, recentSeconds,
+  version). Only the newest 30 report folders stay; a folder without a `report.json` is never touched. The zip is still
+  written beside it, as for Save (`reports\`, the newest 5).
+- **The agents.**
+  - `tools/mevr-reports.ps1` lists the inbox with the owner's words, the level and the log's headline, and marks the new
+    ones. `-Show latest` prints the folder's files and REPORT.md; `-Seen` marks one read; `-New` lists the unread.
+  - The SessionStart hook (`tools/hooks/guard.py` `new_reports`, `reports_note`) adds "The owner has N new bug reports...
+    newest <folder>: '<words>'" to every session's context when there are unread ones.
+  - `tools/mevr-status.ps1` has a `reports:` line, and the skill agent-workflow names it in its first table.
+- **Tests:** `ReportTests` `TestInbox` (the folder, report.json, no escape, the newest kept), and `HookGuardTests` (the
+  unread count, the order, the note).
+
 **Gotcha for next time:** pipe values into `vercel env add` from cmd or Git Bash, or write them with
 `[IO.File]::WriteAllText` and redirect the file; Windows PowerShell 5.1's pipe adds the BOM. Until then Send
 is hidden, unless `[Report] relay` is set by hand. Not run end to end: no relay is deployed yet.

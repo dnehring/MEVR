@@ -30,7 +30,12 @@ struct BugReport {
     bool send = false;
     std::string relay;    // RelayUrl()
     std::string install;  // InstallId()
+    // Development mode (LocalReports): kept on this PC in %LOCALAPPDATA%\MEVR\reports\inbox for the agents, never sent.
+    bool local = false;
 };
+// The owner's development mode: [Report] mode = local, or a development build. Send then keeps reports on this PC for the
+// agents (tools/mevr-reports.ps1) instead of the relay; no consent, no issue page.
+bool LocalReports();
 // The report relay's URL: [Report] relay, else kReportRelay; empty (or "off"): no Send, only Save.
 std::string RelayUrl();
 // This install's random id for the relay's counter ([Report] install, made once): no name, no machine, no account.

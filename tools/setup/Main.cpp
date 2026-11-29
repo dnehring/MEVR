@@ -533,6 +533,7 @@ int RunReport(Cli const& cli, std::optional<fs::path> const& root, std::string c
     bool issueAfterGame = false;
     std::string relay;    // the report relay's URL ([Report] relay), when the player chose Send
     std::string install;  // this install's random id ([Report] install), for the relay's counter
+    bool keepLocal = false;  // development mode: into %LOCALAPPDATA%\MEVR\reports\inbox, not the relay
     if (cli.fromGame) {
         SetPriorityClass(GetCurrentProcess(), PROCESS_MODE_BACKGROUND_BEGIN);
         if (auto const text = mevr::install::ReadFile(marks::RequestFile(local))) {
@@ -557,6 +558,13 @@ int RunReport(Cli const& cli, std::optional<fs::path> const& root, std::string c
                     relay = request->String("relay");
                     install = request->String("install");
                     options.deferResult = !relay.empty();
+                }
+                // The owner's development mode ([Report] mode = local): Send keeps it on this PC for the agents instead.
+                if (request->Bool("local")) {
+                    keepLocal = true;
+                    relay.clear();
+                    options.deferResult = true;
+                    issueAfterGame = false;
                 }
             }
         }
@@ -583,7 +591,16 @@ int RunReport(Cli const& cli, std::optional<fs::path> const& root, std::string c
     say(result.ok ? "report: " + detect::Utf8(result.zip.wstring()) : "report FAILED: " + result.error);
     // Send (research/101): a slimmer zip (under 3.8 MB) to the relay, which files the issue. On success there's no issue page
     // after the game; on failure the page opens as without Send.
-    if (options.deferResult) {
+    if (keepLocal) {
+        report::Sent kept;
+        std::string error;
+        fs::path const dir = result.ok ? report::WriteInbox(bundle, local / L"reports" / L"inbox", std::time(nullptr), 30, &error) : fs::path();
+        kept.ok = !dir.empty();
+        kept.inbox = kept.ok ? detect::Utf8(dir.wstring()) : std::string();
+        kept.error = kept.ok ? std::string() : (error.empty() ? result.error : error);
+        say(kept.ok ? "kept for the agents: " + kept.inbox : "keeping it FAILED: " + kept.error);
+        report::WriteResult(bundle, result, options, &kept);
+    } else if (options.deferResult) {
         report::Sent sent;
         if (result.ok) {
             std::vector<std::string> dropped;

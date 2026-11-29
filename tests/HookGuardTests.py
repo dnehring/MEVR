@@ -102,6 +102,25 @@ expect('fail hint', 'msb1008' in out, True)
 code, out = run('subagent', '{}')
 expect('subagent note', 'update_plan' in out, True)
 
+# The owner's local bug reports (research/101 "Local mode"): unread ones are counted and the newest quoted; read ones aren't.
+import tempfile  # noqa: E402
+with tempfile.TemporaryDirectory() as inbox:
+    expect('no reports', guard.new_reports(inbox), [])
+    for name, said, seen in (('2026-11-29-140000-LE1', 'old one', True), ('2026-11-29-150000-LE2', 'the gun clips the wall', False),
+                             ('2026-11-29-160000-LE1', '', False)):
+        os.makedirs(os.path.join(inbox, name))
+        with open(os.path.join(inbox, name, 'report.json'), 'w', encoding='utf-8') as f:
+            json.dump({'description': said}, f)
+        if seen:
+            open(os.path.join(inbox, name, '.seen'), 'w').close()
+    os.makedirs(os.path.join(inbox, 'not-a-report'))
+    got = guard.new_reports(inbox)
+    expect('unread reports, newest first', [n for n, _ in got], ['2026-11-29-160000-LE1', '2026-11-29-150000-LE2'])
+    note = guard.reports_note(got)
+    expect('note counts them', '2 new bug reports' in note, True)
+    expect('note names the tool', 'tools/mevr-reports.ps1' in note, True)
+    expect('no note without reports', guard.reports_note([]), '')
+
 # Every row compiles and has the fields it needs.
 import re  # noqa: E402
 for row in RULES['deny'] + RULES['hints']:

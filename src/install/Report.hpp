@@ -221,9 +221,19 @@ struct Sent {
     int issue = 0;
     std::string url;    // the issue's page
     std::string error;  // why not (the relay's words, or the connection's)
+    std::string inbox;  // development mode: the folder it was kept in instead (WriteInbox), no issue
 };
 // The relay's answer ({ok, issue, url} or {ok: false, error}) with its HTTP status.
 Sent ReadRelayAnswer(int status, std::string_view body);
+
+// ---- The owner's development mode: reports kept on this PC for the agents (research/101 "Local mode") ---------------
+// [Report] mode = local (or a development build): Send writes the report unpacked into `inbox`/<stamp>-<game>/ (REPORT.md,
+// the bundle's files, and report.json: time, game, description, level, weapon, headline), never to the relay. Only the
+// newest `keep` folders stay. tools/mevr-reports.ps1 lists and shows them; the agents' session-start note counts the new ones.
+// The folder written, or empty with `error`.
+std::filesystem::path WriteInbox(Bundle const& bundle, std::filesystem::path const& inbox, std::int64_t time, int keep, std::string* error);
+// The JSON written as report.json (pure).
+std::string InboxJson(Bundle const& bundle, std::string_view when);
 
 // ---- Reading the machine, writing the zip ------------------------------------------------------------------------
 struct Options {

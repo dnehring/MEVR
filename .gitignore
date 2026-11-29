@@ -114,3 +114,5 @@ models/
 .venv-voice/
 tools/rig/bin/
 tools/rig/obj/
+.vercel
+.env*

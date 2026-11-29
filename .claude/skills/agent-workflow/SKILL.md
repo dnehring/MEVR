@@ -20,6 +20,13 @@ couldn't build, 9% of script edits failing, 10,000 calls rebuilding "what is the
 | What did the mod log since my last look? Only one feature's lines? Only warnings, faults, stand-downs? | `tools\mevr-log.ps1 -Game LE2 [-Tag 'convo:'] [-Errors] [-Halcyon]` |
 | Is the world drawn after a load I started? | `tools\game-watch.ps1 -UntilWorld` (in the background) |
 | What is the game doing inside the level? | `tools\console.ps1 "mevr state"` |
+| What did the owner report from the game's menu ("I reported it", "see my report")? | `tools\mevr-reports.ps1` (the inbox, new ones marked), `-Show latest [-Seen]` |
+
+The owner's bug reports: in development mode (`[Report] mode = local`, set on the owner's machine; research/101 "Local
+mode") the menu's Report a bug > Send keeps each one in `%LOCALAPPDATA%\MEVR\reports\inbox\<stamp>-<game>\` (REPORT.md
+with the owner's words and "The moment", logs, settings, the world-only snapshot, `recording\recent.mevrrec` of the 30 s
+before the menu, which `tools\replay.ps1` plays back) instead of GitHub. The SessionStart note counts the unread ones;
+mark one read with `-Seen` once you have taken it on. Never commit their contents.
 
 `mevr-status` always exits 0 and reads only. `mevr-log` keeps a cursor per log (`-Cursor <name>` for your own); a log that
 started again (a new launch) is read from its start. Use them before asking the owner anything about the machine.
