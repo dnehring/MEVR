@@ -7,6 +7,7 @@
 #include "install/Report.hpp"
 #include "install/ReportMarks.hpp"
 #include "install/Zip.hpp"
+#include "TestTemp.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -522,6 +523,38 @@ void TestMoment() {
     RCHECK(report::ReadRelayAnswer(502, "<html>").error == "the relay answered 502");
 }
 
+// Development mode (research/101 "Local mode"): the report unpacked into the inbox, report.json beside it, the newest kept.
+void TestInbox() {
+    namespace fs = std::filesystem;
+    fs::path const inbox = mevr::tests::TempRoot() / L"report-inbox";
+    std::error_code ec;
+    fs::remove_all(inbox, ec);
+    report::Bundle b = SampleBundle();
+    b.reportMd = "# MEVR problem report";
+    b.moment.description = "the gun went through the wall";
+    b.moment.map = "BIOA_NOR10";
+    report::File escape;
+    escape.name = "../outside.txt";  // never written out of the folder
+    escape.bytes = "x";
+    b.files.push_back(escape);
+    std::string error;
+    fs::path const dir = report::WriteInbox(b, inbox, 1795000000, 2, &error);
+    RCHECK(!dir.empty() && error.empty());
+    RCHECK(fs::is_regular_file(dir / L"REPORT.md") && fs::is_regular_file(dir / L"report.json"));
+    RCHECK(fs::is_regular_file(dir / L"logs" / L"LE1MEVR.log"));
+    RCHECK(!fs::exists(inbox / L"outside.txt"));
+    RCHECK(dir.filename().wstring().ends_with(L"-LE1"));
+    std::string const meta = report::InboxJson(b, "2026-11-29T15:00:00");
+    RCHECK(Has(meta, "\"description\":") && Has(meta, "the gun went through the wall") && Has(meta, "BIOA_NOR10"));
+    // Only the newest 2 report folders stay; a folder that isn't ours is left alone.
+    fs::create_directories(inbox / L"0000-not-a-report", ec);
+    fs::path const second = report::WriteInbox(b, inbox, 1795000100, 2, &error);
+    fs::path const third = report::WriteInbox(b, inbox, 1795000200, 2, &error);
+    RCHECK(!fs::exists(dir) && fs::exists(second) && fs::exists(third));
+    RCHECK(fs::exists(inbox / L"0000-not-a-report"));
+    fs::remove_all(inbox, ec);
+}
+
 void TestMarks() {
     namespace marks = mevr::install::report_marks;
     using namespace std::chrono_literals;
@@ -544,5 +577,6 @@ void RunReportTests(int& failures) {
     TestSettings();
     TestReportMd();
     TestMoment();
+    TestInbox();
     TestMarks();
 }

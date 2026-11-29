@@ -707,11 +707,13 @@ void Settings::Read(menu::Values& v) {
     v.texts["bug_msg"] = bugAsked_ && !reportStatus.empty() ? reportStatus : bugMsg_;
     if (Now() >= nextRelayReadMs_) {  // the settings file, at most every 2 s
         nextRelayReadMs_ = Now() + 2000;
-        canSend_ = !report_request::RelayUrl().empty();
+        localReports_ = report_request::LocalReports();
+        canSend_ = localReports_ || !report_request::RelayUrl().empty();
         sendAccepted_ = report_request::SendAccepted();
     }
     flag("bug_can_send", canSend_);
-    flag("bug_accepted", sendAccepted_);
+    flag("bug_accepted", sendAccepted_ || localReports_);  // development mode sends nothing: no consent
+    flag("bug_local", localReports_);
     flag("bug_send_armed", sendArmed_);
     if (bug.listening && v.Text("section") != "report") {
         voice::SetDictation(false);  // the page was left while listening
@@ -1517,11 +1519,12 @@ void Settings::Command(std::string const& name, std::string const& argument, men
         voice::ClearDictation();
         bugMsg_.clear();
         bugAsked_ = false;
-    } else if (name == "bug_send" && !sendAccepted_ && !sendArmed_) {
+    } else if (name == "bug_send" && !sendAccepted_ && !localReports_ && !sendArmed_) {
         sendArmed_ = true;  // the first Send shows what is sent; a second one sends (research/101 "Consent")
     } else if (name == "bug_save" || name == "bug_send") {
         bool const send = name == "bug_send" && canSend_;
-        if (send && !sendAccepted_) {
+        bool const local = send && localReports_;
+        if (send && !local && !sendAccepted_) {
             report_request::AcceptSend();
             sendAccepted_ = true;
         }
@@ -1531,7 +1534,10 @@ void Settings::Command(std::string const& name, std::string const& argument, men
         report.description = voice::GetDictation().text;  // what was heard by now; the last partial counts
         report.snapshot = v.Flag("bug_snapshot");
         report.recent = v.Flag("bug_recent");
-        if (send) {
+        if (local) {
+            report.local = true;
+            report.issueAfterGame = false;
+        } else if (send) {
             report.send = true;
             report.relay = report_request::RelayUrl();
             report.install = report_request::InstallId();

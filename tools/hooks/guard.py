@@ -126,10 +126,50 @@ SUBAGENT_NOTE = (
     'You may not be able to write report files: return findings as your final message.')
 
 
+def new_reports(inbox=None):
+    """The owner's unread bug reports from the game's menu in development mode (research/101 "Local mode"): folders in
+    %LOCALAPPDATA%\\MEVR\\reports\\inbox with a report.json and no .seen, newest first, as (name, what they said)."""
+    try:
+        if inbox is None:
+            base = os.environ.get('LOCALAPPDATA')
+            if not base:
+                return []
+            inbox = os.path.join(base, 'MEVR', 'reports', 'inbox')
+        out = []
+        for name in sorted(os.listdir(inbox), reverse=True):
+            folder = os.path.join(inbox, name)
+            meta = os.path.join(folder, 'report.json')
+            if not os.path.isfile(meta) or os.path.exists(os.path.join(folder, '.seen')):
+                continue
+            try:
+                with open(meta, encoding='utf-8') as f:
+                    said = (json.load(f).get('description') or '').strip()
+            except Exception:
+                said = ''
+            out.append((name, said))
+        return out
+    except Exception:
+        return []
+
+
+def reports_note(reports):
+    if not reports:
+        return ''
+    name, said = reports[0]
+    quote = (said[:140] + '...') if len(said) > 140 else said
+    return (f'The owner has {len(reports)} new bug report{"s" if len(reports) != 1 else ""} from the game\'s menu '
+            f'(%LOCALAPPDATA%\\MEVR\\reports\\inbox; newest {name}' + (f': "{quote}"' if quote else '') +
+            '). tools/mevr-reports.ps1 lists them, -Show latest prints REPORT.md, -Seen marks one read; look there when the '
+            'owner mentions a report.')
+
+
 def run_start(payload):
     cwd = payload.get('cwd') or os.getcwd()
     top, main = main_checkout(cwd)
     notes = [WORKFLOW_NOTE]
+    reports = reports_note(new_reports())
+    if reports:
+        notes.append(reports)
     if top and main and top != main and submodules_missing(top):
         script = os.path.join(top, 'tools', 'worktree-init.ps1')
         if os.path.isfile(script):

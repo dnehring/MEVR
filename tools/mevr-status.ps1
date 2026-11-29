@@ -147,6 +147,15 @@ foreach ($d in 'C', 'H') {
 }
 $report.disk = $disks
 if ($disks) { Say ("disk:     " + ($disks -join '; ')) }
+
+# ---- The owner's bug reports kept on this PC (development mode, research/101; tools/mevr-reports.ps1) --------------------
+$inbox = Join-Path $env:LOCALAPPDATA 'MEVR\reports\inbox'
+$reports = @(Get-ChildItem -LiteralPath $inbox -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'report.json') })
+if ($reports) {
+    $unread = @($reports | Where-Object { -not (Test-Path -LiteralPath (Join-Path $_.FullName '.seen')) })
+    Say ("reports:  {0} from the game's menu, {1} new (tools\mevr-reports.ps1){2}" -f $reports.Count, $unread.Count,
+        $(if ($unread) { '; newest ' + ($unread | Sort-Object Name -Descending | Select-Object -First 1).Name } else { '' }))
+}
 if ($mainHead) { Say "main:     $($mainHead.Substring(0, 10)) $(Git @('log', '-1', '--format=%s', $mainHead))" }
 
 if ($Json) { $report | ConvertTo-Json -Depth 6 } else { $lines }

@@ -115,6 +115,7 @@ private:
     bool canSend_ = false;       // the report relay is set (research/101)
     bool sendAccepted_ = false;  // [Report] sendAccepted
     bool sendArmed_ = false;     // the consent line shows
+    bool localReports_ = false;  // development mode: Send keeps it on this PC for the agents
     std::uint64_t nextRelayReadMs_ = 0;
     bool wasAligning_ = false;
     // A write of the settings file failed (a read-only ASI folder or file): the menu's status line says so.
