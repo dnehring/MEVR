@@ -1,0 +1,268 @@
+# SPDX-License-Identifier: MIT
+# Any scene the scene ledger lists, started on demand the way a player reaches it (docs/scene-confidence-plan.md step 1, lane
+# REACH1, 2026-11-28; research/99-scene-reach.md): the scene's route from tools/scene-reach.py (the save or fixture that brings its
+# level, a ride or the game's own `open`, the nav graph's walk from a door or a node to where the player stands, how a player starts
+# it), then on ME2 or ME3 through the sequels' runner (tools/le2-halcyon-run): the load, the route's console lines, the player put at
+# the walk's first point (`mevr setloc`: where a player would come from), walked up with the stick (Walk-To), faced to it, A pressed
+# (or the trigger walked into), else the level's script fired from its event's first action, else the start itself; then the scene
+# played by conversation-walk.ps1 with the records from above (-Stances: the stick pushed at each wheel, the wheel answered).
+#
+#   tools\scene-reach.ps1 -Holder <you> -Game LE2|LE3 -Scene <key or conversation name>[,<another>...] [-NoPrep] [-Seconds 45]
+#       [-BuildDir <tree>] [-Plan] [-NoFallback]
+#
+# -Scene     ledger keys (`procer_vixen_intro_d`) or conversation names; several play one after another in one stretch.
+# -NoPrep    play in the stretch the holder already has open (prep.ps1 and launch.ps1 done; nothing restored at the end); without
+#            it the script opens one (prep.ps1 -BuildDir, launch.ps1) and closes it (finish.ps1) whatever happened. Take the run lock
+#            first (tools\le2-halcyon-run\run-lock.ps1 -Take -Wait -Holder <you>). ME3 runs with -RendererPreview (the skill sequel-run).
+# -Plan      print each route and what would be run; no game.
+# -NoFallback  only the player's own start (A or the trigger): no script fired when it doesn't begin (the strict count).
+# -Learn [-Open BioP_A,BioP_B]  no scene: each ride of tools/scene-reach-arrivals.json (and each map named, loaded by the game's own
+#            `open` from the game's open arrival) loaded and read: what it streams and where it leaves the player, into
+#            arrivals-seen.json (then `python -I tools/scene-reach.py routes --game <game>` again).
+# Results: one line per scene appended to scratch\scene-reach\<game>\results.jsonl (outcome: started | other-scene | not-started |
+# not-streamed | approach-blocked | no-route | refused | load-failed; `python -I tools/scene-reach.py tally --game <game>` counts them
+# per kind), each run's folder conversation-walk-reach-<time> in the stretch's session folder (reach.json, walk.txt, steer.txt,
+# findings.txt). What each arrival streamed: scratch\scene-reach\<game>\arrivals-seen.json (used by later routes).
+param(
+    [string]$Holder = '',
+    [ValidateSet('LE2', 'LE3')][string]$Game = 'LE2',
+    [string[]]$Scene = @(),
+    [switch]$NoPrep,
+    [string]$BuildDir = '',
+    [double]$Seconds = 45,
+    [switch]$Plan,
+    [switch]$NoFallback,
+    [switch]$Learn,
+    [string[]]$Open = @()
+)
+$ErrorActionPreference = 'Continue'   # a native command's stderr under Stop ends the run (sequel-conversation-audit.ps1's note)
+$tools = $PSScriptRoot
+$top = Split-Path $tools -Parent
+$runner = Join-Path $tools 'le2-halcyon-run'
+$Scene = @($Scene | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$Open = @($Open | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+if ($Scene.Count -eq 0 -and -not $Learn) { throw '-Scene <key or conversation name> (python -I tools/scene-reach.py sample --game <game> lists candidates), or -Learn' }
+if (-not $BuildDir) { $BuildDir = Join-Path $top 'build-trilogy' }
+$outDir = Join-Path $top ("scratch\scene-reach\{0}" -f $Game.ToLowerInvariant())
+New-Item -ItemType Directory -Force $outDir | Out-Null
+$results = Join-Path $outDir 'results.jsonl'
+$seenFile = Join-Path $outDir 'arrivals-seen.json'
+$saves = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ("BioWare\Mass Effect Legendary Edition\Save\{0}" -f $(if ($Game -eq 'LE3') { 'ME3' } else { 'ME2' }))
+$mode = @('-Holder', $Holder, '-Game', $Game)
+if ($Game -eq 'LE3') { $mode += '-RendererPreview' }
+$sessions = Join-Path $env:LOCALAPPDATA 'MEVR\sessions'
+
+function Console-Line([string]$line) {
+    return ((& (Join-Path $tools 'console.ps1') $line 2>&1) | Out-String).Trim()
+}
+
+function Wait-World {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $tools 'game-watch.ps1') -UntilWorld -TimeoutS 150 2>&1 | Select-Object -Last 1 | ForEach-Object { Write-Host $_ }
+    return $LASTEXITCODE
+}
+
+function Get-Route([string]$name, [string[]]$live = @()) {
+    $json = & python -I (Join-Path $tools 'scene-reach.py') route --game $Game --scene $name @live 2>&1 | Select-Object -Last 1
+    try { return ($json | ConvertFrom-Json) } catch { return [pscustomobject]@{ id = "${Game}:$name"; reach = 'none'; why = "scene-reach.py: $json" } }
+}
+
+# The save an arrival loads: its own (loaded only), or its fixture written into the run's slot 990-999.
+function Arrival-Save($a) {
+    if ($a.save) { return $a.save }
+    $f = $a.fixture
+    if (-not $f -or $f.slot -lt 990 -or $f.slot -gt 999) { throw "arrival $($a.id): a fixture needs a slot 990-999 (the run's own)" }
+    $name = 'Save_0{0}.pcsav' -f $f.slot
+    $target = Join-Path (Join-Path $saves $f.career) $name
+    if ($Plan) { return (Join-Path $f.career $name) }
+    if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target }   # an earlier scene's (the run's own slot)
+    $from = [Environment]::ExpandEnvironmentVariables($f.from)
+    if ($null -ne $f.state) {
+        $made = & python -I (Join-Path $runner 'lazarus-fixture.py') $from $target --state $f.state 2>&1
+        Write-Host ("fixture: " + ($made -join ' '))
+        if ($LASTEXITCODE -ne 0) { throw "arrival $($a.id): the fixture was not written" }
+    } else {
+        Copy-Item -LiteralPath $from -Destination $target
+        Write-Host "fixture: $from -> $target"
+    }
+    return (Join-Path $f.career $name)
+}
+
+# What the level streams now (`mevr stream chunks`): the visible and loaded packages, lower case.
+function Read-Chunks {
+    $text = Console-Line 'mevr stream chunks'
+    $visible = @(); $loaded = @()
+    foreach ($l in ($text -split "`r?`n")) {
+        if ($l -match '^(\S+) loaded=(\d) visible=(\d)') {
+            if ($Matches[3] -eq '1') { $visible += $Matches[1].ToLowerInvariant() }
+            if ($Matches[2] -eq '1') { $loaded += $Matches[1].ToLowerInvariant() }
+        }
+    }
+    return @{ visible = $visible; loaded = $loaded }
+}
+
+function Player-At {
+    $s = Console-Line 'mevr state'   # steer-common's Steer-Where reading
+    if ($s -match 'at \((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\)') { return @([double]$Matches[1], [double]$Matches[2], [double]$Matches[3]) }
+    return $null
+}
+
+function Learn-Arrival($a, $chunks) {
+    if (-not ($a.route)) { return }
+    $seen = @{}
+    if (Test-Path $seenFile) { (Get-Content -Raw $seenFile | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $seen[$_.Name] = $_.Value } }
+    $id = if (@($a.route | Where-Object { $_ -match '^open ' }).Count -gt 0) { "${Game}:" + ($a.id -replace ':[^:]+$', '') + ':' + ((@($a.route | Where-Object { $_ -match '^open ' })[-1]) -replace '^open ', '') } else { "${Game}:$($a.id)" }
+    $entry = @{ visible = $chunks.visible; loaded = $chunks.loaded; when = (Get-Date -Format 's') }
+    $at = Player-At
+    if ($at) { $entry.location = $at }
+    $seen[$id] = $entry
+    $seen | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $seenFile -Encoding utf8
+}
+
+function Write-Result($r, [hashtable]$extra) {
+    $line = [ordered]@{ key = $r.key; id = $r.id; kind = $r.kind; hold = @($r.hold); method = $r.method; reach = $r.reach;
+        arrival = $(if ($r.arrival) { $r.arrival.id } else { $null }); when = (Get-Date -Format 's') }
+    foreach ($k in $extra.Keys) { $line[$k] = $extra[$k] }
+    $text = ($line | ConvertTo-Json -Compress -Depth 5)
+    [IO.File]::AppendAllText($results, $text + "`n", (New-Object Text.UTF8Encoding $false))
+    Write-Host "result: $text"
+}
+
+function Play-Route($r) {
+    if ($r.reach -in @('none', 'refused') -or -not $r.arrival -or -not $r.stand) {
+        $why = if ($r.why) { $r.why } else { 'no arrival or place' }
+        Write-Host "##### $($r.id): no route ($($r.reach): $why)"
+        if (-not $Plan) { Write-Result $r @{ outcome = $(if ($r.reach -eq 'refused') { 'refused' } else { 'no-route' }); detail = $why } }
+        return
+    }
+    $save = Arrival-Save $r.arrival
+    $fires = @($r.fires | ForEach-Object { "fire:$($_.class):$($_.text)@$($_.input)" })
+    $starts = switch ($r.method) {
+        'use' { @('a') + $(if ($NoFallback) { @() } else { $fires }) }
+        'touch' { @('idle') + $(if ($NoFallback) { @() } else { $fires }) }   # the walk into the trigger starts it
+        default { $fires }
+    }
+    $startText = ($starts -join ' || ')
+    if ($Plan) {
+        Write-Host ("{0} ({1}; {2}): {3} {4}; route [{5}]; walk {6} m from {7}; start {8}" -f $r.id, $r.kind, ($r.hold -join ','), $r.reach,
+            $save, (@($r.arrival.route) -join '; '), $r.approach.lengthM, $r.approach.from, $startText)
+        return
+    }
+    Write-Host "##### $($r.id) ($($r.kind); holds $($r.hold -join ', ')): $($r.reach) via $($r.arrival.id), $($r.method)"
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runner 'load.ps1') @mode -Save $save 2>&1 | Select-Object -Last 2 | ForEach-Object { Write-Host $_ }
+    if ((Wait-World) -ne 0) { Write-Result $r @{ outcome = 'load-failed'; detail = "the world was not drawn after loading $save" }; return }
+    foreach ($line in @($r.arrival.route) | Where-Object { $_ }) {
+        Write-Host ("route: {0} -> {1}" -f $line, (Console-Line $line))
+        if ($line -match '^(mevr convo pick|open )') {
+            if ((Wait-World) -ne 0) { Write-Result $r @{ outcome = 'load-failed'; detail = "the world was not drawn after: $line" }; return }
+            Start-Sleep -Seconds 4
+        }
+        Start-Sleep -Milliseconds 1500
+    }
+    $chunks = Read-Chunks
+    Learn-Arrival $r.arrival $chunks
+    # The walk from what the arrival left: where the player stands and what is drawn (the floor's way from here up to 40 m, else
+    # from the drawn node nearest the scene along the floor: never a teleport into a level that isn't drawn).
+    $here = Player-At
+    $visFile = Join-Path $outDir 'visible-now.json'
+    ConvertTo-Json -InputObject @($chunks.visible) | Set-Content -LiteralPath $visFile -Encoding utf8
+    $live = @('--visible-file', $visFile)
+    if ($here) { $live += @('--here', ('{0},{1},{2}' -f $here[0], $here[1], $here[2])) }
+    $lr = Get-Route $r.key $live
+    $pkg = $r.package.ToLowerInvariant()
+    $drawn = $chunks.visible.Count -eq 0 -or $chunks.visible -contains $pkg
+    if ($lr.approach -and ($lr.approach.from -eq 'here' -or ($lr.approach.teleport -and $lr.approach.from -ne 'line' -and $chunks.visible -contains "$($lr.approach.fromPackage)".ToLowerInvariant()))) {
+        $r = $lr   # a walk from here, or from a drawn node: through the level's own streaming if the scene isn't drawn yet
+    } elseif (-not $drawn) {
+        $state = if ($chunks.loaded -contains $pkg) { 'loaded, not visible' } else { 'not loaded' }
+        Write-Result $r @{ outcome = 'not-streamed'; detail = "$($r.package) $state after the arrival, and no drawn floor leads there (no teleport into a level not drawn)" }
+        return
+    }
+    $path = @($r.approach.path)
+    $first = $path[0]
+    $before = @()
+    if ($r.approach.from -ne 'here') {
+        $before += @('mevr instances SFXGame.SFXPawn_Player TheWorld', ("mevr setloc 0 {0:0} {1:0} {2:0}" -f $first[0], $first[1], ($first[2] + 40)), 'sleep:2')
+    }
+    for ($i = 1; $i -lt $path.Count; $i++) {
+        $within = if ($i -eq $path.Count - 1) { 40 } else { 90 }
+        $before += ("walk:{0:0},{1:0},{2}" -f $path[$i][0], $path[$i][1], $within)
+    }
+    $before += ("face:{0}" -f $r.face)
+    Write-Host ("approach: {0} m from {1} ({2}), {3} waypoints{4}" -f $r.approach.lengthM, $r.approach.from, $r.approach.fromClass, ($path.Count - 1),
+        $(if ($r.approach.from -eq 'here') { ', no teleport' } else { '' }))
+    $since = Get-Date
+    $tag = 'reach'
+    $cw = @{ Holder = $Holder; Game = $Game; Start = $startText; Stances = $true; Tag = $tag; Seconds = $Seconds; Before = [string[]]$before;
+        Expect = ($r.name -split '\.')[-1]; Pitch = [double]$r.pitch; BeginWaitS = 10 }
+    & (Join-Path $runner 'conversation-walk.ps1') @cw 2>&1 | Select-Object -Last 3 | ForEach-Object { Write-Host $_ }
+    $open = Get-Content -Raw (Join-Path $sessions ("{0}-current.json" -f $Game.ToLowerInvariant())) | ConvertFrom-Json
+    $folder = Get-ChildItem -Directory (Join-Path $open.session "conversation-walk-$tag-*") -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -ge $since } | Sort-Object LastWriteTime | Select-Object -Last 1
+    $reach = if ($folder -and (Test-Path (Join-Path $folder.FullName 'reach.json'))) { Get-Content -Raw (Join-Path $folder.FullName 'reach.json') | ConvertFrom-Json } else { $null }
+    if (-not $reach) { Write-Result $r @{ outcome = 'not-started'; detail = 'the runner wrote no reach.json (it stopped before the start)'; folder = "$folder" }; return }
+    $walked = @($reach.walks)
+    $stuck = @($walked | Where-Object { -not $_.arrived })
+    $extra = @{ folder = $folder.Name; session = (Split-Path $open.session -Leaf); walks = $walked.Count; walksStuck = $stuck.Count;
+        attempts = @($reach.attempts | ForEach-Object { "$($_.start -replace '^fire:Engine\.SequenceOp:', 'fire:'): $(if ($_.began) { 'began ' + $_.conversation } else { 'nothing' })" }) }
+    if ($reach.began -and $reach.rightScene) {
+        $extra.outcome = 'started'
+        $extra.mode = $reach.mode
+        $extra.world = [bool]$reach.world
+        $extra.by = $(if ($reach.start -eq 'a') { 'A' } elseif ($reach.start -eq 'idle') { 'the trigger' } elseif ($reach.start -eq $fires[-1]) { 'the start fired' } else { 'the event fired' })
+    } elseif ($reach.began) {
+        $extra.outcome = 'other-scene'
+        $extra.detail = "began $($reach.conversation) instead"
+    } elseif ($stuck.Count -gt 0) {
+        $extra.outcome = 'approach-blocked'
+        $extra.detail = ("the walk stopped {0:0} units short of a waypoint" -f $stuck[-1].distance)
+    } else {
+        $extra.outcome = 'not-started'
+        $extra.detail = 'no start began it (the level state, the owner absent, a gate)'
+    }
+    Write-Result $r $extra
+}
+
+$opened = $false
+try {
+    if (-not $Plan) {
+        if (-not $Holder) { throw '-Holder is required to play (the run lock''s holder)' }
+        if (-not $NoPrep) {
+            & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runner 'prep.ps1') @mode -Tag 'scene-reach' -BuildDir $BuildDir 2>&1 | Select-Object -Last 3 | ForEach-Object { Write-Host $_ }
+            if ($LASTEXITCODE -ne 0) { throw 'prep failed' }
+            $opened = $true
+            & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runner 'launch.ps1') @mode 2>&1 | Select-Object -Last 3 | ForEach-Object { Write-Host $_ }
+            if ($LASTEXITCODE -ne 0) { throw 'launch failed' }
+        }
+    }
+    if ($Learn) {
+        # What each ride (and each map -Open names, loaded from the game's `open` arrival) streams: loaded, routed, read.
+        $config = (Get-Content -Raw (Join-Path $tools 'scene-reach-arrivals.json') | ConvertFrom-Json).$Game
+        $todo = @($config | Where-Object { $_.route })
+        $base = $config | Where-Object { $_.open } | Select-Object -First 1
+        foreach ($m in $Open) { if ($base) { $todo += [pscustomobject]@{ id = "$($base.id):$m"; save = $base.save; route = @("open $m") } } }
+        foreach ($a in $todo) {
+            Write-Host "##### learn $($a.id): $($a.save); $(@($a.route) -join '; ')"
+            if ($Plan) { continue }
+            & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runner 'load.ps1') @mode -Save $a.save 2>&1 | Select-Object -Last 1 | ForEach-Object { Write-Host $_ }
+            if ((Wait-World) -ne 0) { Write-Host "learn $($a.id): the world was not drawn after the load"; continue }
+            $ok = $true
+            foreach ($line in @($a.route)) {
+                Write-Host ("route: {0} -> {1}" -f $line, (Console-Line $line))
+                if ((Wait-World) -ne 0) { $ok = $false; break }
+                Start-Sleep -Seconds 4
+            }
+            if (-not $ok) { Write-Host "learn $($a.id): the world was not drawn after the route"; continue }
+            $chunks = Read-Chunks
+            Learn-Arrival $a $chunks
+            Write-Host ("learn {0}: {1} visible, {2} loaded; at {3}" -f $a.id, $chunks.visible.Count, $chunks.loaded.Count, ((Player-At) -join ' '))
+        }
+    }
+    foreach ($name in $Scene) {
+        $r = Get-Route $name
+        try { Play-Route $r } catch { Write-Host "scene $name not played: $($_.Exception.Message)"; if (-not $Plan) { Write-Result $r @{ outcome = 'not-started'; detail = "runner: $($_.Exception.Message)" } } }
+    }
+} finally {
+    if ($opened) {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runner 'finish.ps1') @mode 2>&1 | Select-Object -Last 4 | ForEach-Object { Write-Host $_ }
+    }
+}

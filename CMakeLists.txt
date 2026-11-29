@@ -2074,6 +2074,8 @@ if (MEVR_BUILD_TESTS)
         # The sequels' scene census (tools/sequel-scene-census.py, research/97 and 96): ME1's kinds and verdicts, what holds the player
         # still, and where the drawn scene stands from where the player engages.
         add_test(NAME mevr-sequel-scene-census COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SequelSceneCensusTests.py)
+        # Any scene on demand (tools/scene-reach.py, research/99): the nav graph's walk up, the start a player reaches, the arrival.
+        add_test(NAME mevr-scene-reach COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneReachTests.py)
         # The known bad signs in a play session's log (tools/session-judge.py, lane SMOKE), over synthetic lines in the mod's wording.
         add_test(NAME mevr-session-judge COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SessionJudgeTests.py)
         # tools/land-on-main.py (deletions, renames, the main checkout's own edits, the roll-back) in scratch repositories.

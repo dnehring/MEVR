@@ -36,6 +36,30 @@ player's walks; research/98 section 5). **Before and after a change** to the cir
 judged. A headset session on ME2 or ME3: `python -I tools/conversation-session.py --game LE2|LE3` (the sequels write ME1's summary
 with its `audit` at each held conversation's end since research/98).
 
+## 01. Reaching a scene: any ledger row by one command (ME2, ME3; research/99)
+
+A scene the regression sets don't hold is reached by its route, never by a hand-made save:
+
+```powershell
+# offline, once per game (the scans of research/98 section 2 in scratch\scn1\<game>; the nav graphs are scanned on demand)
+python -I tools/scene-reach.py routes --game LE2 --doors scratch\scn1\le2-doors.txt --scanner <private conversation-scan.exe>
+python -I tools/scene-reach.py sample --game LE2 --per 2        # per kind and per hold (black, ride, seat, a walk-and-talk)
+python -I tools/scene-reach.py route --game LE2 --scene <key>    # one route as JSON (what the runner will do)
+# in the game (the run lock taken first: tools\le2-halcyon-run\run-lock.ps1 -Take -Wait -Holder <you>, in the background)
+tools\scene-reach.ps1 -Holder <you> -Game LE2 -Scene <key>[,<key>...] [-NoPrep] [-Seconds 45] [-NoFallback] [-Plan]
+python -I tools/scene-reach.py tally --game LE2                  # started / why not, per kind and hold
+```
+
+A route is the save (or fixture, or a ride's `mevr convo pick n`, or `open <BioP_>` from a career's save: the game's own load)
+that brings the start's package, the nav graph's walk from a door marker or a node 6-20 m up the floor to where the player stands,
+and how a player starts it (A at the event's originator; the trigger walked into; else the level's script fired from its event's
+first action, then the start action). The runner checks `mevr stream chunks` before putting the player anywhere (never into a level
+that isn't drawn), `mevr setloc` only to the walk's first point, then walks with the stick (`walk:X,Y` lines), faces the thing
+(`face:<yaw>`), presses A, and plays the scene with `conversation-walk.ps1 -Stances` (the walk check at each wheel). Each run is one
+line of `scratch\scene-reach\<game>\results.jsonl` (outcome and why); what each ride or `open` streamed is learned into
+`arrivals-seen.json` and used by the next routes (run `routes` again). Never a romance scene (refused by rule); never
+`streamlevelin` or `mevr stream touch`. The failure classes and the counts per kind: research/99.
+
 ## 0. The quick way: the regression set and the rules
 
 1. After a change to game/ConversationWorld (or anything near conversations): `tools\conversation-audit.ps1 -IgnoreSlot` (about
