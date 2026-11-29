@@ -1,0 +1,67 @@
+{
+ "scenes": {
+  "LE2:SeqAct_Interp BioD_ProFre_201Tali.TheWorld.PersistentLevel.Main_Sequence.Tali_Conversation.ANIMCUTSCENE_ProFre_200_TaliReIntro.SeqAct_Interp_0": {
+   "atBody": 0,
+   "atYou": 0,
+   "faceOffMedianDeg": 87,
+   "findings": [
+    "look-at-body",
+    "person-not-drawn"
+   ],
+   "gapP90M": 0.1,
+   "handsOffMaxM": 216.13,
+   "looksMeant": 1,
+   "moment": true,
+   "opening": "moment",
+   "records": 10,
+   "staged": false
+  },
+  "LE2:normw_starter_h_dlg": {
+   "atBody": 0,
+   "atYou": 0,
+   "faceOffMedianDeg": null,
+   "findings": [],
+   "gapP90M": 0.13,
+   "handsOffMaxM": 0.07,
+   "looksMeant": 0,
+   "moment": false,
+   "opening": "cut",
+   "records": 24,
+   "staged": false
+  },
+  "LE2:procer_vixen_intro_d_dlg": {
+   "atBody": 0,
+   "atYou": 11,
+   "faceOffMedianDeg": 33,
+   "findings": [
+    "authored-motion",
+    "face-off-you",
+    "in-a-line"
+   ],
+   "gapP90M": 0.14,
+   "handsOffMaxM": 0.09,
+   "looksMeant": 22,
+   "moment": false,
+   "opening": "stay",
+   "records": 32,
+   "staged": false
+  },
+  "LE2:profre_tali_intro_d_dlg": {
+   "atBody": 0,
+   "atYou": 0,
+   "faceOffMedianDeg": null,
+   "findings": [
+    "in-a-line",
+    "squad-behind"
+   ],
+   "gapP90M": 0.1,
+   "handsOffMaxM": 0.07,
+   "looksMeant": 0,
+   "moment": false,
+   "opening": "walk in",
+   "records": 6,
+   "staged": false
+  }
+ },
+ "written": "2026-11-28T18:42:54"
+}

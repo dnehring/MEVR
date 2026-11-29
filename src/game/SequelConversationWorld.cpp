@@ -186,7 +186,14 @@ struct Settings {
     // (cw::PresenceAtOpening; the owner's rule (a), 2026-11-20): 0 off, 1 logged only, 2 (the default) to the 3D screen.
     int autoScreen = 2;
     double absentUnits = 1500.0;
+    // Start positions against the drawn scene (research/96, the owner's Miranda scene, 2026-11-28): `player` (the default, the
+    // rule until the owner's answer) keeps the player where he engaged with the boundary there; `scene` decides where the drawn
+    // scene has Shepard as an opening: a walk-in's boundary and the floor marker at his mark, and the scene's own walk of him (a
+    // line's gesture walk, undone by the pin) judged where it comes to rest: in the same space the player walks there himself, in
+    // another (out of sight, behind a door or a wall) he is put there under a dip. [Cinematics] worldStartPlace = player | scene.
+    bool startPlaceScene = false;
 };
+std::optional<bool> gStartPlaceOverride;  // `mevr convo startplace player|scene|auto` over [Cinematics] worldStartPlace
 
 // Where Shepard stood on foot, the last game tick before a conversation (ME1's opening: he is put back there).
 struct Foot {
@@ -291,6 +298,7 @@ struct Conversation {
     bool sceneWantsShepard = false;
     unsigned sceneAsks = 0;      // Shepard's placements and track moves withheld (the black-move rule's "a new ask")
     unsigned sceneAsksTaken = 0; // ... the asks the black-move rule has looked at
+    std::uint64_t sceneAskMs = 0; // the last ask (the scene's place rule waits a second after it: the stage's placement at rest)
     unsigned blackMoves = 0;     // the player moved with Shepard under the game's fade to black
     bool curated = false;        // a curated walk: the player walks on to him (cw::IsCuratedWalk)
     ue3::Vector sceneWants{};    // where the stage or a track last wanted Shepard (withheld)
@@ -308,6 +316,31 @@ struct Conversation {
     // The marker's Waits source (game/SceneWaits, need (a)): where the stage put Shepard at the opening when the player's place is
     // elsewhere (a Stay or WalkIn keeps him where the player stood), and later where the stage or a track wanted him (withheld).
     std::optional<ue3::Vector> mark;
+    // Where the scene starts Shepard against where the player stood (research/96, the owner's Miranda scene): the opening's
+    // facts, the first thing a trace from the player's eyes meets on the way to the mark, and the farthest the game's own moves
+    // (a line's gesture walk by root motion, a placement no hook withholds) took his pawn from the pin before it was put back:
+    // where the drawn scene has Shepard. The records' "start".
+    ue3::Vector footAt{};
+    ue3::Vector markAt{};
+    double markUnits = 0.0;
+    double riseUnits = 0.0;
+    bool sightToMark = false;
+    bool footKnown = false;
+    std::string markBlocker;          // the first actor met between the eyes and the mark ("" a clear line)
+    double markBlockerUnits = -1.0;
+    ue3::Vector gameWalk{};           // the game's own moves of his pawn, summed (each undone by the pin)
+    ue3::Vector gameShepard{};        // where they would have taken him at their farthest (the stage's mark plus the walk)
+    double gameShepardUnits = 0.0;    // ... that far (flat)
+    std::uint64_t gameMoveMs = 0;     // the last update a game's own move of him was undone (his walk at rest a second after)
+    // The scene's place (research/96, [Cinematics] worldStartPlace = scene): where the drawn scene has Shepard, decided as an
+    // opening (cw::DecideOpening) at the opening's walk-in and whenever the scene's own walk of him comes to rest.
+    std::optional<ue3::Vector> scenePlace;  // the last place decided (the boundary's centre for a walk-in, the floor marker)
+    ue3::Vector sceneDecidedAt{};           // ... the walk's place it was decided for
+    unsigned sceneWalkIns = 0;              // the scene's place a walk-in: the boundary and the marker there
+    unsigned sceneCuts = 0;                 // ... another space: the player put there under a dip
+    double sceneCutUnits = 0.0;
+    std::string gameBlocker;          // the first actor met between the eyes and there
+    double gameBlockerUnits = -1.0;
     cw::MarkerState marker;
     unsigned markers = 0;
     std::uint64_t markerMs = 0;
@@ -403,6 +436,7 @@ bool KeepAtSource(void const* conversation, void const* actor, float const* loca
         gC.sceneWantsShepard = true;
         gC.sceneWants = {location[0], location[1], location[2]};
         ++gC.sceneAsks;
+        gC.sceneAskMs = GetTickCount64();
         return true;
     }
     if (!gSettings.stay) return false;
@@ -443,6 +477,7 @@ bool OnMoveTrack(void const* actor, void const* track, void const* instance, flo
         gC.sceneWantsShepard = true;
         gC.sceneWants = {place[0], place[1], place[2]};
         ++gC.sceneAsks;
+        gC.sceneAskMs = now;
     }
     return true;
 }
@@ -484,6 +519,11 @@ void RefreshSettings() {
         gSettings.walkAlongSettings.pauseUnits);
     gSettings.walkAlongSettings.maxPauseS = metres(L"worldWalkAlongMaxS", 120.0, 0.0, 3600.0);
     gSettings.absentUnits = metres(L"worldAbsentM", 15.0, 0.0, 200.0) * 100.0;
+    {
+        wchar_t place[16] = {};
+        vr::settings_file::String(L"Cinematics", L"worldStartPlace", L"player", place, static_cast<DWORD>(std::size(place)), path.c_str());
+        gSettings.startPlaceScene = gStartPlaceOverride.value_or(std::wstring_view(place) == L"scene");
+    }
     wchar_t screen[16] = {};
     vr::settings_file::String(L"Cinematics", L"worldAutoScreen", L"on", screen, static_cast<DWORD>(std::size(screen)), path.c_str());
     std::wstring const screenWord(screen);
@@ -685,6 +725,46 @@ bool InSight(ue3::Object* from, ue3::Vector const& eyes, ue3::Vector const& targ
 double Distance(ue3::Vector const& a, ue3::Vector const& b) {
     double const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
     return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+// What stands between two places (research/96, start positions against the drawn scene): the first actor a trace from `from` to
+// `to` meets that is not a pawn (people are walked round; a door, a wall's static mesh, the level's own geometry are not), by
+// name, and how far along. Engine.Actor.Trace with bTraceActors (a door is an actor), from `tracer` (ignored by its own trace).
+struct Blocker {
+    std::string name;
+    double units = -1.0;
+};
+ue3::FunctionRef gBlockTrace{"Engine.Actor.Trace", ue3::kEveryGame};
+ue3::ClassRef gBlockPawnClass{"Engine.Pawn", ue3::kEveryGame};
+Blocker BlockerBetween(ue3::Object* tracer, ue3::Vector const& from, ue3::Vector const& to) {
+    Blocker out;
+    ue3::Function* const fn = gBlockTrace.Get();
+    double const length = Distance(from, to);
+    if (tracer == nullptr || fn == nullptr || !(length > 1.0)) return out;
+    ue3::Vector start = from;
+    for (int pass = 0; pass < 4; ++pass) {
+        ue3::Params p(ue3::runtime::Get(), fn);
+        if (!p.Valid() || !p.Set("TraceStart", start) || !p.Set("TraceEnd", to)) return out;
+        p.SetBool("bTraceActors", true);
+        if (!ue3::runtime::Call(tracer, fn, p)) return out;
+        ue3::Object* const actor = p.Return<ue3::Object*>().value_or(nullptr);
+        std::optional<ue3::Vector> const hit = p.Get<ue3::Vector>("HitLocation");
+        if (actor == nullptr || !hit) return out;
+        ue3::Class* const pawnClass = gBlockPawnClass.Get();
+        if (pawnClass != nullptr && ue3::runtime::Get().IsA(actor, pawnClass)) {
+            // A person: on past them (2 units beyond where the line met them).
+            double const dx = to.x - hit->x, dy = to.y - hit->y, dz = to.z - hit->z;
+            double const left = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (left < 4.0) return out;
+            start = {static_cast<float>(hit->x + dx / left * 2.0), static_cast<float>(hit->y + dy / left * 2.0),
+                static_cast<float>(hit->z + dz / left * 2.0)};
+            continue;
+        }
+        out.name = ue3::runtime::Get().NameText(actor);
+        out.units = Distance(from, *hit);
+        return out;
+    }
+    return out;
 }
 
 // Each game's look-at chain (whom a person looks at, the game's call to change it).
@@ -1343,6 +1423,16 @@ void End(conversation_world::Link const& link, char const* why) {
     }
     if (gC.blackMoves > 0) gLast += std::format("; moved with Shepard under the game's fade to black {} times", gC.blackMoves);
     if (gC.markers > 0) gLast += std::format("; {} floor marker{}", gC.markers, gC.markers == 1 ? "" : "s");
+    if (gC.gameShepardUnits > 0.0) {
+        // Where the scene's own walk would have taken Shepard (research/96): the player's place is the pin, the scene's is there.
+        gLast += std::format("; the game's own moves of Shepard (undone) add up to {:.2f} m from where the conversation began, at "
+                             "most {:.2f} m{}", std::hypot(gC.gameWalk.x, gC.gameWalk.y) / 100.0, gC.gameShepardUnits / 100.0,
+            gC.gameBlocker.empty() ? std::string() : std::format(" (behind {} at {:.2f} m from the eyes)", gC.gameBlocker, gC.gameBlockerUnits / 100.0));
+    }
+    if (gC.sceneWalkIns > 0 || gC.sceneCuts > 0) {
+        gLast += std::format("; the scene's place: {} walk-in{}, {} move{} under a dip ({:.2f} m)", gC.sceneWalkIns,
+            gC.sceneWalkIns == 1 ? "" : "s", gC.sceneCuts, gC.sceneCuts == 1 ? "" : "s", gC.sceneCutUnits / 100.0);
+    }
     gRide.units = 0.0;
     gRide.logged = false;
     log::Info("conversation world: {}", gLast);
@@ -1567,6 +1657,21 @@ void OnUpdateCamera(ue3::Object* camera, ue3::Function* /*function*/, void* /*pa
     // placement function is not pinned.
     if (ue3::Object* const pawn = player::Pawn(controller); gSettings.shepardStays && pawn != nullptr && setLocation != nullptr) {
         if (auto const at = player::Location(pawn); at && Distance(*at, gC.pin) > 2.0) {
+            // Where the drawn scene has Shepard (research/96): each update's move of the game's own (a gesture walk's root
+            // motion, undone here every update, so it never adds up on his pawn) summed; the scene's Shepard is the stage's mark
+            // plus that walk (a root motion is relative: the authored walk from where the scene put him).
+            // A step of a walk, not a placement (those are the source hook's), nor the opening's own placement at the stage's mark
+            // being undone (the first put-backs of a Stay or a walk-in: it is not a walk).
+            if (Distance(*at, gC.pin) < 300.0 && Distance(*at, gC.markAt) > 5.0) {
+                gC.gameWalk.x += at->x - gC.pin.x;
+                gC.gameWalk.y += at->y - gC.pin.y;
+                gC.gameWalk.z += at->z - gC.pin.z;
+                gC.gameMoveMs = GetTickCount64();
+                if (double const away = std::hypot(gC.gameWalk.x, gC.gameWalk.y); away > gC.gameShepardUnits) {
+                    gC.gameShepardUnits = away;
+                    gC.gameShepard = {gC.markAt.x + gC.gameWalk.x, gC.markAt.y + gC.gameWalk.y, gC.markAt.z + gC.gameWalk.z};
+                }
+            }
             ue3::Params move(ue3::runtime::Get(), setLocation);
             move.Set("NewLocation", gC.pin);
             ue3::runtime::Call(pawn, setLocation, move);
@@ -1712,6 +1817,7 @@ Moment gM;
 // opening, after a dip, at each new line, when someone moved a metre or turned 40 degrees, every 2 s, at the end; a moment's
 // every 1.5 s. %LOCALAPPDATA%\MEVR\stances\<stamp>-<number>-<scene>-<tag>.json. No wall scan (ME1's `walls`), no circle yet.
 std::optional<bool> gStancesOverride;  // `mevr convo stances on|off` over [Cinematics] worldStances
+ue3::ClassRef gSeqInterpClass{"Engine.SeqAct_Interp", ue3::kEveryGame};  // a moment's matinee (its records' name; walk-along)
 struct Stances {
     double lastS = -10.0;           // the scene's seconds at the last record
     bool opening = false;           // the opening's record written
@@ -1811,6 +1917,12 @@ std::string WriteStance(std::string const& tag, bool moment) {
     if (moment) {
         who = NearPawns(controller, eyes, 2000.0, 24);
         name = std::format("moment_{}", gM.serial);
+        // The matinee that walks him (its SeqAct_Interp), so a moment's records keep one name across runs (the sequels' regression
+        // set keys its baseline by it, research/96); moment_N while no track has been seen.
+        if (auto* const inst = static_cast<ue3::Object*>(const_cast<void*>(gShepardTrackInstance));
+            inst != nullptr && gSeqInterpClass.Get() != nullptr && ue3::runtime::IsAlive(inst)) {
+            if (ue3::Object* const seq = ue3::runtime::Get().OuterOfA(inst, gSeqInterpClass.Get())) name = ue3::runtime::FullName(seq);
+        }
     } else {
         who = Speakers(conversation, ConversationPlayer(conversation));
         name = ue3::runtime::FullName(ConversationData(conversation));
@@ -1898,15 +2010,33 @@ std::string WriteStance(std::string const& tag, bool moment) {
     double const floor = feet.z - (halfHeight ? *halfHeight : 90.0f);
     auto const bodyDrawnAgo = DrawnAgoS(controller, player::Mesh(pawn));
     std::int32_t const entry = conversation != nullptr ? gEntryNow.Read<std::int32_t>(conversation).value_or(-1) : -1;
+    // Where the scene starts Shepard against where the player stood, and where its own walk takes him (research/96).
+    std::string start = "null";
+    if (!moment) {
+        if (gC.gameShepardUnits > cw::OpeningLimits{}.stayUnits) {
+            Blocker const b = BlockerBetween(pawn, ue3::Vector{static_cast<float>(eyes.x), static_cast<float>(eyes.y), static_cast<float>(eyes.z)},
+                ue3::Vector{gC.gameShepard.x, gC.gameShepard.y, gC.gameShepard.z + 64.0f});
+            gC.gameBlocker = b.name;
+            gC.gameBlockerUnits = b.units;
+        }
+        start = std::format("{{\"from\": {}, \"known\": {}, \"mark\": {}, \"markM\": {:.2f}, \"riseM\": {:.2f}, \"sight\": {}, "
+                            "\"markBlocker\": \"{}\", \"markBlockerM\": {:.2f}, \"walkTo\": {}, \"walkM\": {:.2f}, \"walkBlocker\": \"{}\", "
+                            "\"walkBlockerM\": {:.2f}, \"rule\": \"{}\", \"scenePlace\": {}, \"sceneWalkIns\": {}, \"sceneCuts\": {}}}",
+            P3(V(gC.footAt)), gC.footKnown ? "true" : "false", P3(V(gC.markAt)), gC.markUnits / 100.0, gC.riseUnits / 100.0,
+            gC.sightToMark ? "true" : "false", JsonText(gC.markBlocker), gC.markBlockerUnits / 100.0,
+            gC.gameShepardUnits > 0.0 ? P3(V(gC.gameShepard)) : std::string("null"), gC.gameShepardUnits / 100.0, JsonText(gC.gameBlocker),
+            gC.gameBlockerUnits / 100.0, gSettings.startPlaceScene ? "scene" : "player",
+            gC.scenePlace ? P3(V(*gC.scenePlace)) : std::string("null"), gC.sceneWalkIns, gC.sceneCuts);
+    }
     std::string const json = std::format(
         "{{\"game\": \"" MEVR_GAME_NAME_A "\", \"conversation\": \"{}\", \"number\": {}, \"tag\": \"{}\", \"seconds\": {:.1f}, "
-        "\"staged\": false, \"authored\": {}, \"opening\": \"{}\", \"entry\": {}, \"line\": \"\", \"unitsPerMeter\": 100, \"walkAlong\": null, \"cut\": {},\n"
+        "\"staged\": false, \"authored\": {}, \"opening\": \"{}\", \"start\": {}, \"entry\": {}, \"line\": \"\", \"unitsPerMeter\": 100, \"walkAlong\": null, \"cut\": {},\n"
         "\"player\": {{\"at\": {}, \"yaw\": {:.0f}, \"eyes\": {}, \"eyesDrawn\": {}, \"bodyFromEyesM\": {}, \"detached\": {}, "
         "\"bodyHiddenBy\": {}, \"headDrive\": {}, \"armsScene\": {}, \"sceneHands\": {}, \"sceneAction\": {}, \"turnedDeg\": {:.0f}, \"boundary\": {}, \"boundaryM\": {:.2f}, \"floor\": {:.0f}, \"eyesTarget\": {}, \"sceneWants\": {}, "
         "\"steering\": false, \"armIk\": \"{}\", \"hands\": {}, \"bodyDrawnAgoS\": {}, \"nearPlane\": {:.0f}}},\n"
         "\"people\": [{}],\n\"others\": [{}],\n\"circle\": {},\n\"ahead\": {{\"now\": [], \"later\": []}}}}\n",
         JsonText(name), moment ? gM.serial : gC.serial, JsonText(tag), seconds, moment ? std::string("null") : CircleAuthoredJson(),
-        moment ? "moment" : cw::Name(gC.opening), entry, gCutSerial,
+        moment ? "moment" : cw::Name(gC.opening), start, entry, gCutSerial,
         P3(held), YawDeg(facing), P3(eyes), gDrawnEyes ? "true" : "false",
         shepHead ? std::format("{:.2f}", std::hypot(shepHead->x - eyes.x, shepHead->y - eyes.y) / 100.0) : std::string("null"),
         moment && gM.hid ? "true" : "false", gHead.hid ? "\"head-drive\"" : "null", gHead.drive ? "true" : "false",
@@ -2161,8 +2291,7 @@ void StepHeadDriveTick(char const* kind, std::uint32_t serial, ue3::Object* pawn
 // IsPlayingFaceFXAnim takes a name, and its sound tracks are Wwise: no line read there, the pause comes at once), and goes on
 // once the player is back within worldWalkAlongResumeM. ME2's cutscenes park Shepard's pawn at the world's origin and walk a
 // stand-in (research/le2-conversations-in-world.md 6.2), so nobody walks within 5 m of the pawn there: it never pauses; ME3's
-// moments walk his real pawn (research/le3-conversations-in-world.md 5.5).
-ue3::ClassRef gSeqInterpClass{"Engine.SeqAct_Interp", ue3::kEveryGame};
+// moments walk his real pawn (research/le3-conversations-in-world.md 5.5). (gSeqInterpClass is declared with the records.)
 ue3::FieldRef gInterpPaused{"Engine.SeqAct_Interp", "bPaused", ue3::kEveryGame};
 ue3::FieldRef gInterpIsPlaying{"Engine.SeqAct_Interp", "bIsPlaying", ue3::kEveryGame};
 ue3::FieldRef gInterpGroupInst{"Engine.SeqAct_Interp", "GroupInst", ue3::kEveryGame};
@@ -2696,6 +2825,97 @@ void TryStartup() {
     gStarted = true;
 }
 
+// ME1's walk never passes a wall nor leaves the floor (research/59 "Walking during conversations": the floor by a trace, a drop
+// past it refused; walls by the line of sight at waist height). The sequels' step had neither: the pin moved wherever the stick
+// pointed and the held view (the pin plus the eyes) went with it through what SetLocation refused his pawn (research/96 section
+// 4). A door is an actor, which FastTrace's world geometry misses, so the step's line is BlockerBetween's (actors too, people
+// passed: they are walked round by cw::KeepClear), from the pawn's centre to 35 units past the step. `mevr convo walls off` is
+// the broken run (the old step), `auto` the rule.
+std::optional<bool> gWallsOverride;
+unsigned gWallRefusals = 0;
+std::string gWallLast;
+bool WallsOn() {
+    return gWallsOverride.value_or(true);
+}
+// Why a step from `from` to `to` (the pawn's centre, world units) may not be taken ("" when it may).
+std::string StepRefused(ue3::Object* pawn, ue3::Vector const& from, ue3::Vector const& to) {
+    double const dx = static_cast<double>(to.x) - from.x, dy = static_cast<double>(to.y) - from.y;
+    double const len = std::hypot(dx, dy);
+    if (pawn == nullptr || len < 0.01) return {};
+    ue3::Vector const ahead{static_cast<float>(to.x + dx / len * 35.0), static_cast<float>(to.y + dy / len * 35.0), from.z};
+    if (Blocker const b = BlockerBetween(pawn, from, ahead); !b.name.empty()) return b.name;
+    if (!FloorUnder(pawn, pawn, to)) return "no floor";
+    return {};
+}
+
+// The scene's place for Shepard after the opening, judged where it comes to rest (research/96, worldStartPlace = scene): the stage
+// places him again during lines (withheld at the source: the player's place is the player's) and a line may walk him (a root motion
+// the pin undoes), so the drawn scene goes on composed round a Shepard who is not where the player is. Once that place has rested a
+// second more than "where he stands" from the player's place, ME1's opening rule decides (cw::DecideOpening): within 1.5 m nothing;
+// in sight (three lines, and nothing but people between the eyes and there), on a floor, within a walk: a walk-in (the boundary
+// around it, the floor marker on it; the player walks there himself); else another space: the player is put there under a dip,
+// facing the conversation's owner (ME1's Cut).
+void StepScenePlace(ue3::Object* pawn, std::uint64_t now) {
+    if (!gSettings.startPlaceScene || pawn == nullptr) return;
+    // Where the drawn scene has Shepard now: the stage's latest placement of him (withheld at the source; ME2 places him by the
+    // stage, its walking gestures never moved his pawn: research/96 section 1.5) once it has rested a second; else the summed
+    // walk the pin undid, once that has rested a second. The stage's place is a floor point: his centre stands his half height
+    // above it.
+    std::optional<ue3::Vector> want;
+    if (gC.sceneWantsShepard && gC.sceneAskMs != 0 && now - gC.sceneAskMs >= 1000) {
+        want = gC.sceneWants;
+        auto const half = player::CollisionHalfHeight(pawn);
+        if (half && gC.pin.z - want->z > *half * 0.5) want->z += static_cast<float>(*half);
+    } else if (gC.gameMoveMs != 0 && now - gC.gameMoveMs >= 1000) {
+        want = ue3::Vector{gC.markAt.x + gC.gameWalk.x, gC.markAt.y + gC.gameWalk.y, gC.markAt.z + gC.gameWalk.z};
+    }
+    if (!want) return;
+    ue3::Vector const at = *want;
+    if (std::hypot(at.x - gC.sceneDecidedAt.x, at.y - gC.sceneDecidedAt.y) <= cw::OpeningLimits{}.stayUnits) return;  // decided
+    gC.sceneDecidedAt = at;
+    cw::OpeningFacts facts;
+    facts.known = true;
+    facts.markUnits = std::hypot(at.x - gC.pin.x, at.y - gC.pin.y);
+    facts.riseUnits = at.z - gC.pin.z;
+    ue3::Vector const eyes = gDrawnEyes ? ue3::Vector{static_cast<float>(gDrawnEyes->x), static_cast<float>(gDrawnEyes->y), static_cast<float>(gDrawnEyes->z)}
+                                        : ue3::Vector{gC.pin.x, gC.pin.y, gC.pin.z + 64.0f};
+    ue3::Vector const head{at.x, at.y, at.z + 64.0f};
+    Blocker const between = BlockerBetween(pawn, eyes, head);
+    facts.sightToMark = InSight(pawn, eyes, head) && between.name.empty();
+    facts.floorAtMark = FloorUnder(pawn, pawn, at);
+    cw::Opening const place = cw::DecideOpening(facts, cw::OpeningRule::Auto);
+    log::Info("conversation world: conversation {}: the scene's place for Shepard rests {:.2f} m from the player ({:+.2f} m up, {}, "
+              "between: {}): {} (worldStartPlace = scene)", gC.serial, facts.markUnits / 100.0, facts.riseUnits / 100.0,
+        facts.sightToMark ? "in sight" : "out of sight", between.name.empty() ? std::string("nothing") : between.name,
+        place == cw::Opening::Stay ? "where he stands" : place == cw::Opening::WalkIn ? "a walk-in: the boundary and the floor marker there"
+                                                                                       : "another space: the player goes there under a dip");
+    if (place == cw::Opening::Stay) return;
+    gC.scenePlace = at;
+    if (place == cw::Opening::WalkIn) {
+        gC.start = at;
+        ++gC.sceneWalkIns;
+        return;
+    }
+    gC.sceneCutUnits += facts.markUnits;
+    ++gC.sceneCuts;
+    gC.pin = at;
+    gC.start = at;
+    gC.scenePlace.reset();  // he is there: no marker
+    ue3::Object* const owner = gOwner.Read<ue3::Object*>(gC.controller).value_or(nullptr);
+    if (auto const ownerAt = owner != nullptr && owner != pawn && ue3::runtime::IsAlive(owner) ? player::Location(owner) : std::nullopt;
+        ownerAt && std::hypot(ownerAt->x - at.x, ownerAt->y - at.y) > 10.0) {
+        double const yawDeg = std::atan2(ownerAt->y - at.y, ownerAt->x - at.x) * (180.0 / 3.14159265358979323846);
+        std::int32_t const yaw = static_cast<std::int32_t>(yawDeg * 65536.0 / 360.0);
+        // The eyes' offset from his pawn turns with the facing (it is in the world's axes).
+        double const turn = (yaw - gC.facing.yaw) * (2.0 * 3.14159265358979323846 / 65536.0);
+        double const ox = gC.eyeOffset.x, oy = gC.eyeOffset.y;
+        gC.eyeOffset.x = static_cast<float>(ox * std::cos(turn) - oy * std::sin(turn));
+        gC.eyeOffset.y = static_cast<float>(ox * std::sin(turn) + oy * std::cos(turn));
+        gC.facing.yaw = yaw;
+    }
+    ++gCutSerial;
+}
+
 void Tick(conversation_world::Link const& link) {
     TryStartup();
     RefreshSettings();
@@ -2929,9 +3149,37 @@ void Tick(conversation_world::Link const& link) {
         facts.sightToMark = InSight(pawn, ue3::Vector{gFoot.pawn.x, gFoot.pawn.y, gFoot.pawn.z + 64.0f},
             ue3::Vector{pawnAt->x, pawnAt->y, pawnAt->z + 64.0f});
         gC.opening = cw::DecideOpening(facts, cw::OpeningRule::Auto);
+        // Where the scene starts Shepard against where the player stood (research/96): kept for the records and the log.
+        gC.footAt = gFoot.pawn;
+        gC.markAt = *pawnAt;
+        gC.sceneDecidedAt = *pawnAt;  // the scene's place rule judges later places against the opening's mark
+        gC.markUnits = facts.markUnits;
+        gC.riseUnits = facts.riseUnits;
+        gC.sightToMark = facts.sightToMark;
+        gC.footKnown = facts.known;
+        if (facts.known && facts.markUnits > cw::OpeningLimits{}.stayUnits) {
+            Blocker const b = BlockerBetween(pawn, ue3::Vector{gFoot.pawn.x, gFoot.pawn.y, gFoot.pawn.z + 64.0f},
+                ue3::Vector{pawnAt->x, pawnAt->y, pawnAt->z + 64.0f});
+            gC.markBlocker = b.name;
+            gC.markBlockerUnits = b.units;
+            log::Info("conversation world: conversation {}: the stage's mark for Shepard is {:.2f} m from where the player stood "
+                      "({:+.2f} m up), {}; between them: {}", gC.serial, facts.markUnits / 100.0, facts.riseUnits / 100.0,
+                facts.sightToMark ? "in sight" : "out of sight",
+                b.name.empty() ? std::string("nothing") : std::format("{} at {:.2f} m", b.name, b.units / 100.0));
+        }
         gC.pin = gC.opening == cw::Opening::Cut ? *pawnAt : gFoot.pawn;
         if (gC.opening != cw::Opening::Cut) gC.mark = *pawnAt;
         gC.start = gC.pin;
+        if (gSettings.startPlaceScene && gC.opening == cw::Opening::WalkIn) {
+            // The scene's place (research/96; ME1's walk-in boundary, research/69 item 39): the player walks in himself, the boundary
+            // around Shepard's mark and the floor marker on it until he stands there. His body stays under the player (the pin).
+            gC.start = *pawnAt;
+            gC.scenePlace = *pawnAt;
+            gC.sceneDecidedAt = *pawnAt;
+            ++gC.sceneWalkIns;
+            log::Info("conversation world: conversation {}: the scene's place (worldStartPlace = scene): a walk-in to Shepard's mark "
+                      "{:.2f} m away: the boundary around it and the floor marker on it", gC.serial, facts.markUnits / 100.0);
+        }
         // The eyes (ME1's opening: the view on foot when it was Shepard's a moment ago, else his eyes from his head bone facing
         // where his pawn faces): Stay and WalkIn keep the player's own eyes and facing, never turned at the opening.
         if (gC.opening != cw::Opening::Cut && facts.known && gFootPov.valid) {
@@ -2998,7 +3246,16 @@ void Tick(conversation_world::Link const& link) {
                     if (auto const at = player::Location(actor)) people.push_back({at->x, at->y, at->z});
                 }
                 cw::ClearStep const clear = cw::KeepClear(from, {step.place.x, step.place.y, from.z}, people, gSettings.clearUnits);
-                if (clear.moved) {
+                std::string const refused = clear.moved && WallsOn()
+                    ? StepRefused(pawn, gC.pin, ue3::Vector{static_cast<float>(clear.place.x), static_cast<float>(clear.place.y), gC.pin.z})
+                    : std::string();
+                if (!refused.empty()) {
+                    if (gWallRefusals++ == 0 || refused != gWallLast) {
+                        log::Info("conversation world: conversation {}: the stick's step refused ({}: ME1's walk passes no wall and keeps "
+                                  "to the floor; {} refused so far)", gC.serial, refused, gWallRefusals);
+                    }
+                    gWallLast = refused;
+                } else if (clear.moved) {
                     double const sx = clear.place.x - from.x, sy = clear.place.y - from.y;
                     gC.walkedUnits += std::sqrt(sx * sx + sy * sy);
                     gC.pin.x = static_cast<float>(clear.place.x);
@@ -3011,6 +3268,7 @@ void Tick(conversation_world::Link const& link) {
     if (gC.placed) RideBase(pawn);  // what Shepard stands on carries the place (ME1's RideBase)
     if (gC.placed) StepSeatTick(pawn, now);  // the view sits with him (ME1's StepSeat)
     if (gC.placed) StepBlackMove(now);  // the game's fade to black moves the player with Shepard (ME1's worldBlackMoves)
+    if (gC.placed) StepScenePlace(pawn, now);  // the scene's own walk of Shepard judged at rest (worldStartPlace = scene)
     if (gC.placed && now > gC.placedMs && !(gSeatFollow ? gC.seat.following : cw::SeatHolds(gC.seatPlace))) {
         // The eyes at the player's own height over the floor under Shepard (ME1's StepEyeHeight; not while seated, ME1's).
         double const dt = gC.eyeMs != 0 ? std::clamp(static_cast<double>(now - gC.eyeMs) / 1000.0, 0.0, 0.1) : 0.0;
@@ -3027,6 +3285,8 @@ void Tick(conversation_world::Link const& link) {
         cw::MarkerFacts facts;
         facts.scene = true;
         if (gC.blackMarker) facts.blackMove = cw::Vec3{gC.blackMarker->x, gC.blackMarker->y, gC.blackMarker->z - h};
+        // The scene's place for a walk-in (worldStartPlace = scene): where the player walks to, until he stands there.
+        if (gC.scenePlace) facts.walkEnd = cw::Vec3{gC.scenePlace->x, gC.scenePlace->y, gC.scenePlace->z - h};
         // The scene waits for the player at a level trigger (need (a)): around where the scene wants Shepard, withheld.
         if (std::optional<ue3::Vector> const wanted = gC.sceneWantsShepard ? std::optional<ue3::Vector>(gC.sceneWants) : gC.mark;
             wanted && Distance(*wanted, gC.pin) > cw::MarkerLimits{}.inUnits) {
@@ -3042,6 +3302,7 @@ void Tick(conversation_world::Link const& link) {
                 m.at.x, m.at.y, m.at.z, std::hypot(m.at.x - facts.player.x, m.at.y - facts.player.y) / 100.0);
         }
         if (gC.marker.stoodIn && gC.blackMarker) gC.blackMarker.reset();  // reached: the need passes (it fades out)
+        if (gC.marker.stoodIn && gC.marker.need == cw::MarkerNeed::WalkEnd && gC.scenePlace) gC.scenePlace.reset();
         if (m.alpha > 0.0) {
             if (auto const markerFrame = HeldFrame()) {
                 marker.on = true;
@@ -3305,6 +3566,28 @@ std::string Console(std::string_view args) {
             gHead.drive ? "driving" : "not driving",
             std::isfinite(gHead.gapM) ? std::format("{:.2f} m", gHead.gapM) : std::string("unknown"), gHead.maxGapM, gHead.hides,
             gHead.hid ? "hidden" : "shown");
+    }
+    if (a.rfind("startplace", 0) == 0) {
+        // `mevr convo startplace player|scene|auto` over [Cinematics] worldStartPlace (research/96): the A/B of the scene's place.
+        std::string v = a.substr(10);
+        v.erase(0, v.find_first_not_of(' '));
+        if (v == "player" || v == "scene") gStartPlaceOverride = v == "scene";
+        if (v == "auto") gStartPlaceOverride.reset();
+        gSettingsMs = 0;
+        RefreshSettings();
+        return std::format("conversation world: start positions {} ({}); this conversation: {} walk-ins and {} moves under a dip to the "
+                           "scene's place", gSettings.startPlaceScene ? "by the scene's place (scene)" : "the player's (player)",
+            gStartPlaceOverride ? "mevr convo startplace" : "[Cinematics] worldStartPlace", gC.sceneWalkIns, gC.sceneCuts);
+    }
+    if (a.rfind("walls", 0) == 0) {
+        // `mevr convo walls on|off|auto`: ME1's walk passes no wall and keeps to the floor (the rule); off is the broken run.
+        std::string v = a.substr(5);
+        v.erase(0, v.find_first_not_of(' '));
+        if (v == "on" || v == "off") gWallsOverride = v == "on";
+        if (v == "auto") gWallsOverride.reset();
+        return std::format("conversation world: the stick's steps {} ({} refused so far, the last by {})",
+            WallsOn() ? "pass no wall and keep to the floor (ME1's)" : "go anywhere (the broken run: the old step)", gWallRefusals,
+            gWallLast.empty() ? std::string("nothing") : gWallLast);
     }
     if (a.rfind("endfacing", 0) == 0) {
         std::string v = a.substr(9);
