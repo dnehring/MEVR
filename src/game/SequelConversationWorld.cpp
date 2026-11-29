@@ -191,12 +191,13 @@ struct Settings {
     // (cw::PresenceAtOpening; the owner's rule (a), 2026-11-20): 0 off, 1 logged only, 2 (the default) to the 3D screen.
     int autoScreen = 2;
     double absentUnits = 1500.0;
-    // Start positions against the drawn scene (research/96, the owner's Miranda scene, 2026-11-28): `player` (the default, the
-    // rule until the owner's answer) keeps the player where he engaged with the boundary there; `scene` decides where the drawn
-    // scene has Shepard as an opening: a walk-in's boundary and the floor marker at his mark, and the scene's own walk of him (a
-    // line's gesture walk, undone by the pin) judged where it comes to rest: in the same space the player walks there himself, in
-    // another (out of sight, behind a door or a wall) he is put there under a dip. [Cinematics] worldStartPlace = player | scene.
-    bool startPlaceScene = false;
+    // Start positions against the drawn scene (research/96 section 3.5, the owner's Miranda scene; their answer of 2026-11-28, option
+    // (b): "Let's use your recommendation."): `scene` (the default) decides where the drawn scene has Shepard as an opening (ME1's
+    // walk-in): a walk-in's boundary and the floor marker at his mark, and the scene's own walk of him (a line's gesture walk, undone
+    // by the pin) judged where it comes to rest: in the same space the player walks there himself, in another (out of sight, behind a
+    // door or a wall) he is put there under a dip; `player` keeps the player where he engaged with the boundary there.
+    // [Cinematics] worldStartPlace = scene | player.
+    bool startPlaceScene = true;
 };
 std::optional<bool> gStartPlaceOverride;  // `mevr convo startplace player|scene|auto` over [Cinematics] worldStartPlace
 
@@ -553,8 +554,8 @@ void RefreshSettings() {
     gSettings.absentUnits = metres(L"worldAbsentM", 15.0, 0.0, 200.0) * 100.0;
     {
         wchar_t place[16] = {};
-        vr::settings_file::String(L"Cinematics", L"worldStartPlace", L"player", place, static_cast<DWORD>(std::size(place)), path.c_str());
-        gSettings.startPlaceScene = gStartPlaceOverride.value_or(std::wstring_view(place) == L"scene");
+        vr::settings_file::String(L"Cinematics", L"worldStartPlace", L"scene", place, static_cast<DWORD>(std::size(place)), path.c_str());
+        gSettings.startPlaceScene = gStartPlaceOverride.value_or(std::wstring_view(place) != L"player");
     }
     // ME1's walking keys and limits (game/ConversationWorld's LoadSettings: worldMove 0..1, worldMoveLeashM 0..20, worldMoveSpeedMS
     // 0.2..4, worldMoveClearM 0..3, worldMoveTriggers 0..1); hard-coded on the sequels until research/97.
