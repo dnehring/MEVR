@@ -210,8 +210,8 @@ std::string StatusText() {
 
 // ---- Send's settings (research/101) -------------------------------------------------------------------------------------
 
-// The deployed relay (services/report-relay): empty until the owner's Vercel project is live, then its /api/report URL.
-constexpr wchar_t kReportRelay[] = L"";
+// The deployed relay (services/report-relay, the Vercel project mevr-reports, live since 2026-11-29: issue #2 was its test).
+constexpr wchar_t kReportRelay[] = L"https://mevr-reports-daniel-nehrings-projects.vercel.app/api/report";
 
 namespace {
 std::wstring ReportSetting(wchar_t const* key, wchar_t const* fallback) {

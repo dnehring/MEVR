@@ -64,8 +64,22 @@ product.
 
 Connecting the GitHub repository failed: Vercel needs the owner's GitHub account linked as a login connection first.
 
-**Left:** that connection, then `vercel git connect`; the GitHub App, with its ID, installation ID and private key;
-`CRON_SECRET`; a deploy; then `kReportRelay` set to the project's URL. Until then Send
+**Live (2026-11-29).**
+- The owner connected GitHub, created the App (ID 5983103, Issues: write only) and installed it on `MEVR`, and added
+  `GITHUB_APP_PRIVATE_KEY` and `CRON_SECRET`.
+- Production is `https://mevr-reports-daniel-nehrings-projects.vercel.app`. Vercel Authentication was moved to preview
+  deployments only: by default it covered the production address too, which answered a 302 to a sign-in.
+- The first deployed tests failed, and each failure became a fix:
+  1. Blob's `put` refused the form's File, and an empty marker ("body is required"). Both now go as Buffers.
+  2. The values piped from Windows PowerShell into `vercel env add` carried a byte-order mark, so the App's JWT failed
+     with "Invalid character". `clean()` strips it, with a test.
+  3. The App wasn't installed yet: `getRepoInstallation` answered 404.
+- A `curl` then filed issue #2 as `app/mevr-reports`, with the three labels, the quoted words, the summary and the zip's
+  private path.
+- `kReportRelay` is set to the production URL, so Send shows in the menu.
+
+**Gotcha for next time:** pipe values into `vercel env add` from cmd or Git Bash, or write them with
+`[IO.File]::WriteAllText` and redirect the file; Windows PowerShell 5.1's pipe adds the BOM. Until then Send
 is hidden, unless `[Report] relay` is set by hand. Not run end to end: no relay is deployed yet.
 
 ## Verified
