@@ -57,6 +57,10 @@ check(quiet == ['walk-off-ledge'] and any('fired' in line for line in lines) and
       f'the report: {lines} {quiet}')
 lines, quiet = sc.report('LE2', [], good)
 check(quiet == ['too-close', 'walk-off-ledge'] and all('NOT RUN' in line for line in lines), f'nothing run: {lines}')
+lines, quiet = sc.report('LE2', [{'canary': 'ledge', 'caught': ['walk-off-ledge'], 'found': ['walk-off-ledge']}], good, only=['ledge'])
+check(quiet == [] and len(lines) == 1 and 'fired' in lines[0], f'a -Rule run judges only the canaries it ran: {lines} {quiet}')
+lines, quiet = sc.report('LE2', [], good, only=['ledge'])
+check(quiet == ['walk-off-ledge'] and len(lines) == 1 and 'NOT RUN' in lines[0], f'an asked canary that did not run: {lines}')
 lines, quiet = sc.report('LE1', [], good)
 check(quiet == [] and all('no canary' in line for line in lines), f"a game with no canaries: {lines}")
 # ME1's runner output: `BROKEN RUN (<breaks>): caught by ...` lines named by their breaks text.

@@ -349,8 +349,144 @@ being `#if`'d to the sequels), ME2 11, ME3 4.
 - Scenes for the quiet rules: a sequel scene with an exit in view (vanished-in-view), a prop at the face (ME2), a wall within a
   circle (ME3), an ME3 conversation with a director's near plane.
 
+## 11. Repeated sampled runs: observed rates and the recalibration (lane RUNS1, 2026-11-29; docs/scene-confidence-plan.md step 3)
+
+**Why.** The owner, 2026-11-29: "Start them now please": real failure rates per kind of scene on ME2 and ME3, with their plays
+counted, and the predictor recalibrated against them. Built on main e01d1216 (build-trilogy); fake headset; one stretch per game,
+restored with 0 differences each; the owner's installed 0.5.0+dc13cb779c unchanged on all three games. Counts and IDs only.
+
+### 11.1 The canaries first (section 10's command, once per game)
+
+| Game | Result | Detail |
+|---|---|---|
+| ME2 | **every rule with a canary fired** (11 rules, 9 broken runs, 22 min) | `%LOCALAPPDATA%\MEVR\canaries\LE2-20261129-072223.jsonl` |
+| ME3 | **two rules quiet**: `eyes-off-body` (walk-off-the-platform), `walk-across-trigger` (Sommers) | `LE3-20261129-094928.jsonl`; walk-off-ledge and body-not-drawn fired |
+
+Diagnosed on ME3 (two more plays of each, `-Rule`): `walk-across-trigger` fired on the second play (`LE3-20261129-100331`: the walk
+went 6.51 m and crossed BioTriggerVolume_11; on the first only 3.39 m and crossed nothing): **a flaky canary**, the rule sound.
+`eyes-off-body` stayed quiet in all three: with the trigger guard on (the canary as RULES1 wrote it) the walk was held at the edge of
+BioTriggerVolume_10 after 1.39 m, short of the drop; with `walktriggers off` added to the canary (this lane's change to
+`tools/conversation-audit-set-le3.json`, `LE3-20261129-101309`) the walk went 4.01 m off the platform and dropped 2.00 m, and
+**Shepard's body went down with the player** (the live audit's `gapMaxM` 0.18): the broken state the canary needs (the body left on
+the platform, 3.53 m in RULES1's run) no longer arises from that push, so the canary is quiet with the rule's measure intact. By
+the brief ("stop and report if one stays quiet") **the ME3 runs were not played**; the ME3 stretch was closed after the canaries.
+
+Tool fix (with a test, `tests/SceneCanariesTests.py`): `scene-audit-canaries.ps1 -Rule` judged the canaries it had not run as
+`NOT RUN` and so quiet (every `-Rule` run exited 1); the report now takes `--only <canaries run>`.
+
+### 11.2 ME2: what was played (stretch `20261129-072052-263-LE2-runs1-le2`, 07:20-09:34)
+
+- **The regression set**, 3 passes (`tools/sequel-conversation-audit.ps1 -NoPrep`): 0 regressions each pass against the baseline
+  (per conversation key, the latest play: see 11.6 item 3).
+- **Scene-reach**, every scene research/99 started on ME2 plus four untried candidates from `scene-reach.py sample` (the kinds had
+  under 3 scenes): 29 runs of 11 scenes. Started and held in the world first person with records: `procer_wilson_intro_d`,
+  `procer_vixen_intro_d`, `procer_vixen_shuttle_d`, `profre_veetor_door_d`, `normw_starter_h`, `norgt_starter_h`, and new
+  `noras_starter_h` (stage) and `profre_illusive_d` (framed, black), 3 runs each. Started but **on the 3D screen** by the module's
+  rules (no first-person play): `procer_illusive_intro_d` (3 runs; the presence rule: its owner 284 m away, 0.35 s after the begin
+  line) and new `profre_shuttle_d` (1 run; the load rule). Not started: new `procer_techpwrs_tutor_a` (approach-blocked).
+- **How they started**: A (the player's own use) only `profre_veetor_door_d` (3 of 3); every other reach start was the level's
+  script fired (the event's first action or the start: 21 plays); the set's 15 plays start as the set says.
+
+### 11.3 ME2: observed rates per kind (records judged by `tools/scene_audit.py`; a finding excused when the scene's baseline holds
+the rule and the rule is not absolute; scenes without a baseline excuse nothing)
+
+| Kind | Scenes (census shown in the world) | Plays | Plays with an un-excused finding | By A / fallback / set |
+|---|---|---|---|---|
+| framed | 4 (of 210) | 12 | **9 (75%)** | 3 / 9 / 0 |
+| stage | 5 conversations, 6 entries (of 130) | 24 | **9 (38%)** | 0 / 12 / 12 |
+| moment (Tali's reintroduction) | 1 | 3 | 0 | set 3 |
+| free | 0 (of 45) | 0 | unplayed | |
+| walks | 0 (of 22) | 0 | unplayed | |
+| **all** | **10 conversations + 1 moment** | **39** | **18 (46%)** | A 3 (3 with a finding), fallback 21 (12), set 15 (3) |
+
+Per rule, the per-scene frequency (un-excused plays of the scene's plays; severity from `scene_audit.RULES`):
+
+| Rule (severity) | Scenes and frequency | Excused by a baseline |
+|---|---|---|
+| face-off-you (2) | `noras_starter_h` 3 of 3; `procer_wilson_intro_d` 3 of 3; `profre_illusive_d` 3 of 3; `profre_tali_intro_d` after the reintroduction 3 of 3 | `procer_vixen_intro_d` 6 of 6 |
+| in-a-line (2) | `procer_wilson_intro_d` 3 of 3; `procer_vixen_intro_d` 3 of 6 (the 3 reach plays; the 3 set plays clean) | `profre_tali_intro_d` both entries 3 of 3 |
+| speaker-hidden (2) | `profre_tali_intro_d` after the reintroduction 3 of 3; `procer_vixen_intro_d` 2 of 6 (reach plays) | |
+| squad-behind (1) | `profre_veetor_door_d` 3 of 3; `procer_vixen_intro_d` 3 of 6 (reach plays) | `profre_tali_intro_d` walk-up 3 of 3 |
+| person-not-drawn (3) | `noras_starter_h` 2 of 3 | the moment 3 of 3 |
+| look-at-body (2) | | the moment 3 of 3 |
+| every other rule, the three walk rules included | none in 39 plays | |
+
+Clean in every play: `normw_starter_h` 6 of 6, `norgt_starter_h` 3 of 3, `procer_vixen_shuttle_d` 3 of 3 (seated, black).
+**Repeatable, not flaky:** 10 of the 11 open (scene, rule) pairs showed in every play of their start; the start decides
+(`procer_vixen_intro_d` from the set's A at its point of interest is clean past its baseline, from the reach route's fired event
+after the walk up from the door marker it is in a line, with the squad behind, every time).
+
+### 11.4 The recalibration (section 5's method; the records only, every canary run's records left out)
+
+`tools/scene-ledger.py run --stances <the records without the 43 canary windows of %LOCALAPPDATA%\MEVR\canaries> --logs <none>`
+(the stretches' logs hold the canary runs' live audits too, so the log plays were left out; the records cover every play above).
+
+| Rule | ME2 before (section 5: 4 scenes) | **ME2 now (10 scenes, 113 plays)** | ME3 now (11 scenes, 38 plays: earlier lanes' only, none new) |
+|---|---|---|---|
+| Shepard's mark (place) | 30/30 to the unit | 88 measured: median 0.00 m, **97% within 1.5 m** | 17: median 0.00, 76% |
+| people at the opening | 83% within 1.5 m | 125 measured: median 1.19 m, **76%** | 34: 97% |
+| where the player engages | 27% | 88: median 3.11 m, **17%** | 17: 6% |
+| too-close (TP/FP/FN/TN) | 0/0/0/4 | 0/0/0/10 | 0/0/1/10 |
+| speaker-hidden | 0/0/0/4 | 0/0/0/10 | 0/0/3/8 |
+| in-a-line | 1/0/1/2 (hit 50%) | **1/1/2/6: hit 33%, false alarms 14%** | 0/0/4/7 |
+| unreachable | 1/0/1/1 | **1/1/5/3: hit 17%, false alarms 25%** | 1/0/6/0 |
+| walk-out | 0/0/2/1 | 0/0/5/5: hit 0% | 1/1/3/2 |
+| cut (the opening) | 0/0/1/2 | 0/1/5/4: hit 0%, false alarms 20% | 0/0/6/1 |
+
+Read: the places stay trustworthy (the mark exact on 97%); **no composition rule reaches the plan's trust bar** (10 scenes with hits
+and false alarms measured): in-a-line's 10 scenes give a hit rate of 1 in 3, and the observed `in-a-line` of `procer_wilson_intro_d`
+and `procer_vixen_intro_d` (the AI's arrivals and the runner's start) are misses. `unreachable` and `cut` are still decided by how
+the runner starts a scene (fired starts and fixtures cut; the engage place is 17% right), not by the files. The rules only the game
+shows (section 5's second table) now read on ME2 (canary-free records): face-off-you 6 scenes, 58% of their plays; squad-behind 3,
+44%; authored-motion 2, 31%; person-not-drawn 2, 21%; vanished-in-view 1, 20%; speaker-behind 2, 11%; owner-walked 1, 5%.
+
+### 11.5 Ranked findings for the next lanes (frequency, then severity; nothing fixed in the mod)
+
+Run IDs: `reach-HHMMSS` is `conversation-walk-reach-HHMMSS`, `set-HHMMSS` is `convo-<key>-HHMMSS`, both in the ME2 stretch's folder.
+
+| # | Scene | Rule (sev) | Plays | Runs |
+|---|---|---|---|---|
+| 1 | `noras_starter_h` | person-not-drawn (3) | 2 of 3 | reach-084500, reach-090934 |
+| 2 | `procer_wilson_intro_d` | in-a-line (2) | 3 of 3 | reach-082327, reach-084837, reach-091314 |
+| 3 | `procer_wilson_intro_d` | face-off-you (2) | 3 of 3 | the same |
+| 4 | `profre_tali_intro_d` after the reintroduction | speaker-hidden (2) | 3 of 3 | set-075101, set-080002, set-080909 |
+| 5 | `profre_tali_intro_d` after the reintroduction | face-off-you (2) | 3 of 3 | the same |
+| 6 | `noras_starter_h` | face-off-you (2) | 3 of 3 | reach-081510, reach-084500, reach-090934 |
+| 7 | `profre_illusive_d` | face-off-you (2) | 3 of 3 | reach-081717, reach-084707, reach-091142 |
+| 8 | `procer_vixen_intro_d` (reach start) | in-a-line (2) | 3 of 3 reach plays | reach-082847, reach-085356, reach-091833 |
+| 9 | `procer_vixen_intro_d` (reach start) | speaker-hidden (2) | 2 of 3 reach plays | reach-085356, reach-091833 |
+| 10 | `profre_veetor_door_d` | squad-behind (1) | 3 of 3 (the A start) | reach-083555, reach-090057, reach-092542 |
+| 11 | `procer_vixen_intro_d` (reach start) | squad-behind (1) | 3 of 3 reach plays | reach-082847, reach-085356, reach-091833 |
+
+Tools and runner (not the mod):
+1. **ME3's walk-off-the-platform canary no longer produces eyes-off-body** (11.1): it needs a push that leaves the body behind, or
+   another broken run for the rule; until then ME3's step-3 runs wait on the brief's gate.
+2. ME3's walk-across-trigger canary is flaky (1 of 2 plays crossed the trigger): the walk check's push length varies.
+3. **The sequels' set compares one play per conversation key**: ME2's two Tali entries share `LE2:profre_tali_intro_d_dlg`, the
+   later (the walk-up) wins, so rows 4 and 5 (the entry after the reintroduction, every pass) never reach the comparison and each
+   pass reported 0 regressions.
+4. `conversation-walk.ps1`'s `reach.json` (and so `scene-reach.ps1`'s results and research/99's count) records "shown in the world"
+   from the begin line for a scene the module sends to the 3D screen a moment later (`procer_illusive_intro_d`: no records, the walk
+   held 0.0 s): read the `conversation N: ... on the 3D screen` line after the begin.
+5. The ledger's log plays include canary runs (the stretches' logs): a calibration should leave out the canary windows (as here) or
+   the canaries should mark their plays.
+
+### 11.6 What was not reached, and why
+
+- **ME3: no runs** (11.1's gate). Its 8 started scenes and its set (7 entries, the prologue's walk-and-talk among them) are the
+  next stretch: the arrivals are learned again (`scratch\scene-reach\le3\arrivals-seen.json`, the four rides) and the routes built.
+- **ME2's walks and free kinds**: no scene of either starts from the machine's saves (research/99 section 4: `procer_leading_intro_d`
+  needs a Lazarus fixture at state 60, which `lazarus-fixture.py` lacks; `norgr_starter_h` a drawn deck; the free ones a hub's `open`
+  whose late plot leaves the starts dead). `procer_techpwrs_tutor_a` (framed) was approach-blocked (its trigger's way not walked).
+- **Rides** and a continuous walk-and-talk: none reachable on ME2 (research/99 section 8).
+- **ME1**: not in this step's brief.
+
+Game time: ME2 2 h 14 min (canaries 22 min, set 27 min, reach 81 min), ME3 43 min (prep, the rides learned, canaries 28 min).
+
 ## Log
 
+- 2026-11-29 (lane RUNS1, section 11): the canaries on both sequels (ME3: two quiet, diagnosed); ME2's set 3 passes and 29 reach
+  runs; the recalibration from canary-free records; the canary report's `--only`; the ME3 platform canary's trigger guard off.
 - 2026-11-28 (lane SCN1): the scanner's `pawn` records and stage nodes; `mevr-scene-predict`; `tools/scene-ledger.py`; the
   sequels' live audit and summary; `conversation-session.py --game`; the first rates and calibration (sections 4-5).
 - 2026-11-28/29 (lane RULES1, section 10): the walk's own audit and its three rules; the canary table, checker and command; ME2's

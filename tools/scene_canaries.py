@@ -8,7 +8,7 @@ run of the canaries (tools/scene-audit-canaries.ps1): a rule whose canary did no
 
   python -I tools/scene_canaries.py check                        # the table against the rules, the sets, the baselines (no game)
   python -I tools/scene_canaries.py plan --game LE2              # the canaries a game's run plays, and the rules each proves
-  python -I tools/scene_canaries.py report --game LE2 --results <file.jsonl> [--log <runner output>]
+  python -I tools/scene_canaries.py report --game LE2 --results <file.jsonl> [--log <runner output>] [--only <canary>,...]
                                                                  # the table: rule -> canary -> fired yes/no; exit 1 if any is quiet
 
 The results come from tools/sequel-conversation-audit.ps1 -Canaries -Results <file> (one JSON line per broken run: `canary`,
@@ -128,9 +128,10 @@ def results_from_log(text, game_set):
     return rows
 
 
-def report(game, rows, table=None):
+def report(game, rows, table=None, only=None):
     """(lines, quiet): per rule of the game's table its canary and whether that canary's run found it; quiet are the rules whose
-    canary ran and did not find it, or never ran."""
+    canary ran and did not find it, or never ran. `only`: the canaries asked for (scene-audit-canaries.ps1 -Rule): the other
+    rules' canaries were not asked to run, so they are left out, not counted quiet (lane RUNS1: every -Rule run exited 1)."""
     table = table if table is not None else load_json(TABLE)
     ran = {}
     for row in rows:
@@ -143,6 +144,8 @@ def report(game, rows, table=None):
         if not name:
             why = cell.get('none') if isinstance(cell, dict) else '?'
             lines.append(f'  {rule:22} no canary: {why}')
+            continue
+        if only is not None and name not in only:
             continue
         if name not in ran:
             lines.append(f'  {rule:22} {name:26} NOT RUN')
@@ -184,7 +187,8 @@ def main(argv):
         if args.get('--log') and os.path.exists(args['--log']):
             with open(args['--log'], encoding='utf-8-sig', errors='replace') as f:
                 rows += results_from_log(f.read(), load_json(os.path.join(HERE, SETS[game])))
-        lines, quiet = report(game, rows)
+        only = [n for n in args['--only'].split(',') if n] if args.get('--only') else None
+        lines, quiet = report(game, rows, only=only)
         print(f'##### {game}: rule -> canary -> fired')
         for line in lines:
             print(line)

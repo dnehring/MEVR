@@ -1467,6 +1467,10 @@ These unblock the most: almost every other entry gets smaller once they land.
   (`tools/scene-audit-canaries.json`, `tools/scene-audit-canaries.ps1 -Game LE1|LE2|LE3`, ctest `mevr-scene-canaries`): every
   canary fired on the fake headset (ME2 11 rules, ME3 4; ME1's 6 by its earlier runs), the rest named with why; found
   `person-not-drawn` blind on ME3 to a hidden stunt actor. ME1: its batch (step 5).
+  Step 3 on ME2 (lane RUNS1, 2026-11-29, research/98 section 11): 39 plays of 11 scenes (the set 3 passes, 8 scenes by
+  scene-reach 3 runs each): framed 75% and stage 38% of plays with a finding no baseline excuses, mostly repeatable per start
+  (face-off-you in 4 scenes every play); the predictor recalibrated (in-a-line hit 1 of 3, nothing trusted beyond the places);
+  ME3 not played: its eyes-off-body canary stays quiet (the body now goes down off Avina's platform with the player).
 - **Lives in:** ME1 `game/ConversationWorld`, `ConversationFlow`, `AuthoredMoment`, `engine/ConversationHooks`; the sequels
   `game/SequelConversationWorld` (one module, a per-game reader of the live conversation) on ME1's shared rules in
   `core/vr/ConversationWorld`; the host's v33 `setConversationWorld`, `plugin/WorldUi`'s conversation hold
