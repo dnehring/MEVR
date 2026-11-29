@@ -2,7 +2,7 @@
 type: Gotcha
 title: On an HDR display ME2's swap chain is R16G16B16A16_FLOAT in gameplay, and Halcyon's ME2 renderer copies it into 8-bit eyes with a CopyResource D3D11 drops
 description: With Windows HDR on, ME2 renders gameplay into a float swap chain whatever DesiredRange says; Halcyon's ME2 renderer assumes an 8-bit one, so its eye copies do nothing (stale or black eyes), its SFR left eye is never captured and its UI treatment never runs. EyeCopy draws the float frame into the eyes; [Colour] hdrDisplay = -1 keeps the game at 8 bits.
-tags: [le2, halcyon, renderer, hdr, d3d11, test-loop]
+tags: [le2, le3, halcyon, renderer, hdr, d3d11, test-loop]
 status: stable
 timestamp: 2026-11-14T21:00:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-11-14T21:00:00Z }
@@ -21,6 +21,7 @@ bitten: [2026-11-14, 2026-11-29]
 | `source-left.png` and `source-right.png` pixel-identical outside menus while the JSON says stereo mode 2 | `snapshots\<stamp>-source-*.png`, 2026-11-29 |
 | every `[MEVR-STEREO] submit` line "0.0000 m apart"; `[STEREODEAD] ... NO-OP` every second or two; render 1 without "(left eye's snapshot N)" in the depth layer's clear lines | `MELE2VR_Log.txt`, `Logs\LE2MEVR.log`, 2026-11-29 |
 | `the game's swap chain is 4352x2448 format 10` after three `answered SDR` lines | `Logs\LE2MEVR.log`, 2026-11-29 |
+| ME3: `[PRESENTATION] submit=CAPTURE_STALL_MONO` through gameplay, both eyes the 1024x1024 mono quad, `[SFRORDER] ... C C C C C C D`, `the game resized its swap chain: asked 3072x2216 format 10` | `ME3PassiveDxgiProbe.log`, `Logs\LE3MEVR.log`, lane STEREO2 on the fake headset with `hdrDisplay = 0`, 2026-11-29 |
 
 # Cause
 
@@ -52,7 +53,8 @@ is 4096x2304 format 10`. Windows' HDR state: DisplayConfig's advanced colour inf
 once-a-minute "[MEVR-STEREO] flat stereo: N of M life-size frames ... both eyes at one place", on all three games) both say
 bad. The `hdr display:` lines name every adapter and output, each distinct answer, every resize's format and the swap
 chain's colour-space questions. To reproduce it on the fake headset: `[Colour] hdrDisplay = 0` and `[HDR] DesiredRange =
-DynamicRange_Auto` in GamerSettings.ini.
+DynamicRange_Auto` in GamerSettings.ini. ME3: `prep.ps1 -Game LE3 -RendererPreview -PreviewHdrDisplay 0` (ME3 decides at
+startup, so the key must be there before the launch) and `load.ps1 -Fixture citadel-gameplay`.
 
 # Fix in place
 
@@ -75,9 +77,16 @@ DynamicRange_Auto` in GamerSettings.ini.
   `hdrDisplay = 0` (title format 28, format 10 after the load's resize) the eyes differ by 35% of pixels with medians 70/70
   and p90 227/227, 0.063 m apart. `hdrDisplay = -1` is unchanged (format 28, 33%, 46/46). The UI in a float frame still goes
   into the eyes, not to the HUD panel (`IsUiDrawNow` wants format 28).
-- ME3: its capture rule (le3 `SfrMaybeCapturePass0AtClear`, armed by the first backbuffer write) would miss a float frame
-  the same way. Not reproduced yet: the runner's ME3 load stalled in the Citadel hub's GUI on 2026-11-29 (research/le2-hdr.md
-  section 9).
+- ME3 has it too, and the same fix since 2026-11-29 (lane STEREO2; `[MEVR]` in le3 d3d_capture.cpp: `MevrLearnFrameTarget`,
+  the frame target's draws arming `SfrNoteBackbufferDraw`, the raw copy at the arming clear in `SfrMaybeCapturePass0AtClear`,
+  `MevrFloatFinalDraw` and `MevrFinishFloatPass0`). With `hdrDisplay = 0` ME3 resizes its swap chain to format 10 at startup
+  (`CheckColorSpaceSupport(1)` answered 0x3, `SetColorSpace1(1)`). Before: `[SFRORDER] C C C C C C D` (one backbuffer draw,
+  after both passes), `[PRESENTATION] submit=CAPTURE_STALL_MONO` for the whole of gameplay, both eyes the 1024x1024 mono quad,
+  submitted "0.0000 m apart" (mode 0). After: `C C C F C C C F D` (F: a draw into the game's own target), the capture at clear 4
+  every present with no misses, the eyes 46% apart with medians 85/85 and p90 245/245, 0.063 m apart, CAPTURE_STALL_MONO only
+  for 80 ms at the load. `hdrDisplay = -1`: format 28, 33-34%, 50/50, p90 139/138, unchanged. ME3 says it as its presentation,
+  not as STEREODEAD: `session-judge.py`'s stereo-dead-sustained counts `CAPTURE_STALL_MONO` now, and `float-swap-chain-resize`
+  (warn) names the resize.
 
 # Citations
 

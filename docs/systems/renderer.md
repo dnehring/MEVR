@@ -95,7 +95,14 @@ Halcyon's ME2 renderer assumes 8 bits (its eye copies did nothing: black or stal
 `plugin/EyeCopy` draws such a frame into the eyes, and `[Colour] hdrDisplay = -1` in `ASI\LE2MEVR.ini` answers the game's
 `IDXGIOutput6::GetDesc1` SDR so it stays 8-bit (LE2's default, an interim stop gap the owner approved 2026-11-14 until
 native HDR works, research/le2-hdr.md; ME1 answers SDR by default too since the same evening; research "The black eyes",
-gotchas/me2-float-swap-chain). ME2 snapshots also save each eye's source and the eye right after the copy. Our quads
+gotchas/me2-float-swap-chain). **When the game goes float anyway** (`hdrDisplay = 0`, or an output the hook missed while
+Virtual Desktop streams: the owner's flat ME2 of 2026-11-29), ME2 and ME3 composite each pass into a float target of their
+own and draw the backbuffer once a present, so the same-frame stereo's first eye was never captured (ME2 "0.0000 m apart",
+ME3 `CAPTURE_STALL_MONO`). Since 2026-11-29 both trees' `[MEVR]` d3d_capture learn that target as the final draw's source,
+count its draws as the backbuffer's, copy it raw as pass 1 opens and run the game's own final draw again on the copy into the
+left eye (`MevrLearnFrameTarget`, `MevrFloatFinalDraw`, `MevrFinishFloatPass0`; research/le2-hdr.md section 9). An 8-bit
+frame is untouched. ME3's runs set it with `prep.ps1 -PreviewHdrDisplay 0` (ME3 decides at startup). ME2 snapshots also
+save each eye's source and the eye right after the copy. Our quads
 reach ME2's frame through `MevrBridge::OverlayLayers` (me2_xr.cpp before xrEndFrame; the vignette, the HUD panel and the
 hand reticle, with `plugin/Swapchains` in both hosts). **ME2's UI is on our body-locked HUD panel** (2026-11-14,
 research "Step 4"): `[MEVR]` `MevrHudPanelDraw` in d3d_capture.cpp's three draw hooks sends each SFR UI draw to

@@ -1300,6 +1300,24 @@ unsigned g_flkCapAtClear = 0;
 // backbuffer provably holds pass 0's finished image. Stream-ordered, thread-agnostic: the
 // thread-local replay flag never fired because LE3 records scene commands on another thread.
 std::atomic_bool g_sfrBbDrawnThisPresent{false};
+#if defined(MEVR_ASI)
+// [MEVR] the float frame (an HDR display: the swap chain R16G16B16A16_FLOAT; gotchas/me2-float-swap-chain, research/le2-hdr.md
+// section 9, ported from ME2's d3d_capture): the game then composites each pass into a float target of its own and draws the
+// backbuffer once a present (its final draw, the scRGB encode, after pass 1), so the backbuffer-write signal above arms only
+// after pass 1 and both eyes get one picture ("flat display, no life-size", the owner on ME2, 2026-11-29). That target is
+// learnt as the backbuffer draw's source (pixel shader slot 0); its draws arm the capture as the backbuffer's; pass 0's image is
+// copied from it at the arming clear and finished by the game's own final draw run once more on it (MevrFinishFloatPass0).
+// An 8-bit swap chain (the game drawing into the backbuffer itself) is untouched.
+bool g_mevrBbFloat = false;                    // the backbuffer is R16G16B16A16_FLOAT (refreshed per present)
+std::uintptr_t g_mevrFrameTargetPtr = 0;       // identity of the float frame's own target (0: none learnt)
+ID3D11Texture2D* g_mevrFrameTarget = nullptr;  // the same, one reference held (the raw pass 0's source)
+// The frame target at the arming clear (pass 0's image before the game's final draw), and its view for that draw's replay.
+ID3D11Texture2D* g_mevrPass0Raw = nullptr;
+ID3D11ShaderResourceView* g_mevrPass0RawSrv = nullptr;
+D3D11_TEXTURE2D_DESC g_mevrPass0RawDesc = {};
+bool g_mevrPass0RawTaken = false;              // taken this present (one per present, as the 8-bit capture)
+bool g_mevrPass0RawPending = false;            // taken this present, the final draw not yet run on it
+#endif
 // [SFRFRESH] How long since the left eye was actually captured, in presents. A loading screen or a
 // prerendered movie has no scene render, so the DrawDetour replay never runs and no capture happens -
 // but the SFR submit path still fired, pairing a LIVE backbuffer (right eye) with a STALE capture
@@ -1438,6 +1456,52 @@ void SfrOrderEndPresent() noexcept
     if (line[0]) ME2VR::Log::Line(line); // no logger call while the hook-order mutex is held
 }
 
+#if defined(MEVR_ASI)
+// [MEVR] the float frame's own target (see g_mevrBbFloat): the source a non-UI backbuffer draw reads, when it is a float render
+// target of the backbuffer's size. The draw hooks, this context's own state; only until the capture arms in a present.
+void MevrLearnFrameTarget(ID3D11DeviceContext* ctx) noexcept
+{
+    ID3D11ShaderResourceView* srv = nullptr;
+    ctx->PSGetShaderResources(0, 1, &srv);
+    if (srv == nullptr) return;
+    ID3D11Resource* res = nullptr;
+    srv->GetResource(&res);
+    srv->Release();
+    if (res == nullptr) return;
+    ID3D11Texture2D* tex = nullptr;
+    if (SUCCEEDED(res->QueryInterface(__uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&tex))) && tex != nullptr)
+    {
+        D3D11_TEXTURE2D_DESC d = {};
+        tex->GetDesc(&d);
+        const std::uintptr_t ptr = reinterpret_cast<std::uintptr_t>(static_cast<ID3D11Resource*>(tex));
+        const bool frameSized = d.Width == g_backbufferWidth && d.Height == g_backbufferHeight && d.SampleDesc.Count == 1 &&
+                                d.Format == DXGI_FORMAT_R16G16B16A16_FLOAT && (d.BindFlags & D3D11_BIND_RENDER_TARGET) != 0;
+        static int s_logs = 0;
+        if (frameSized && ptr != g_mevrFrameTargetPtr)
+        {
+            if (g_mevrFrameTarget != nullptr) g_mevrFrameTarget->Release();
+            g_mevrFrameTarget = tex;
+            g_mevrFrameTarget->AddRef();
+            g_mevrFrameTargetPtr = ptr;
+            if (s_logs++ < 8)
+                ME2VR::Log::Line("[MEVR-STEREO] float frame: the backbuffer is drawn from the game's own target " +
+                                 std::to_string(d.Width) + "x" + std::to_string(d.Height) +
+                                 " format 10: its draws arm the pass-0 capture, pass 0 is taken from it and finished by the game's final draw");
+        }
+        else if (!frameSized && s_logs < 8)
+        {
+            ++s_logs;
+            ME2VR::Log::Line("[MEVR-STEREO] float frame: a backbuffer draw reads " + std::to_string(d.Width) + "x" +
+                             std::to_string(d.Height) + " format " + std::to_string(static_cast<int>(d.Format)) +
+                             " samples " + std::to_string(d.SampleDesc.Count) + ": not the frame's own target (backbuffer " +
+                             std::to_string(g_backbufferWidth) + "x" + std::to_string(g_backbufferHeight) + ")");
+        }
+        tex->Release();
+    }
+    res->Release();
+}
+#endif
+
 void SfrNoteBackbufferDraw(ID3D11DeviceContext* ctx) noexcept
 {
     if (ctx == nullptr) return;
@@ -1456,7 +1520,13 @@ void SfrNoteBackbufferDraw(ID3D11DeviceContext* ctx) noexcept
     // bound. One is an identity failure, one is a timing failure - do not conflate them.
     const CtxRtvEntry* bound = CtxBoundRtv(ctx);
     if (bound == nullptr) { g_bbdNoCtxEntry.fetch_add(1, std::memory_order_relaxed); return; }
-    if (bound->resPtr != g_backbufferResourcePtr)
+#if defined(MEVR_ASI)
+    // [MEVR] the float frame: a draw into the game's own frame target is pass 0's composite as a backbuffer draw is.
+    const bool mevrFrameDraw = g_mevrBbFloat && g_mevrFrameTargetPtr != 0 && bound->resPtr == g_mevrFrameTargetPtr;
+#else
+    const bool mevrFrameDraw = false;
+#endif
+    if (bound->resPtr != g_backbufferResourcePtr && !mevrFrameDraw)
     {
         if (bound->w == g_backbufferWidth && bound->h == g_backbufferHeight)
         {
@@ -1474,8 +1544,13 @@ void SfrNoteBackbufferDraw(ID3D11DeviceContext* ctx) noexcept
     rtv->Release();
     if (res == nullptr) return;
     const bool reallyBackbuffer = (reinterpret_cast<std::uintptr_t>(res) == g_backbufferResourcePtr);
+#if defined(MEVR_ASI)
+    const bool reallyFrameTarget = mevrFrameDraw && reinterpret_cast<std::uintptr_t>(res) == g_mevrFrameTargetPtr;   // [MEVR]
+#else
+    const bool reallyFrameTarget = false;
+#endif
     res->Release();
-    if (!reallyBackbuffer) return;
+    if (!reallyBackbuffer && !reallyFrameTarget) return;
     g_bbdConfirmed.fetch_add(1, std::memory_order_relaxed);
 
     D3D11_VIEWPORT vp = {};
@@ -1485,8 +1560,11 @@ void SfrNoteBackbufferDraw(ID3D11DeviceContext* ctx) noexcept
         g_bbdUiRejected.fetch_add(1, std::memory_order_relaxed);
         return;
     }
-    SfrOrderNote('D', ctx);
+    SfrOrderNote(reallyFrameTarget ? 'F' : 'D', ctx);   // [MEVR] F: a draw into the float frame's own target
     SfrObserveComposite(ctx);
+#if defined(MEVR_ASI)
+    if (reallyBackbuffer && g_mevrBbFloat) MevrLearnFrameTarget(ctx);   // [MEVR] the float frame: the source it is drawn from
+#endif
     if (alreadyArmed) return; // observation above never re-arms or changes the capture rule
     g_bbdArmedDraw.fetch_add(1, std::memory_order_relaxed);
     g_sfrBbDrawnThisPresent.store(true, std::memory_order_relaxed);
@@ -1998,6 +2076,11 @@ bool EmitReprojectedDistortionDraw(ID3D11DeviceContext* context, DrawThunk&& dra
     return true;
 }
 
+#if defined(MEVR_ASI)
+bool MevrFloatFinalDraw(ID3D11DeviceContext* ctx) noexcept;
+template <typename DrawThunk> void MevrFinishFloatPass0(ID3D11DeviceContext* ctx, DrawThunk& draw) noexcept;
+#endif
+
 void STDMETHODCALLTYPE MhDrawIndexed(ID3D11DeviceContext* ctx, UINT a, UINT b, INT c) noexcept
 {
     ::MevrSeams::PerfDraw();   // [MEVR] frame-breakdown probe: one draw
@@ -2013,6 +2096,15 @@ void STDMETHODCALLTYPE MhDrawIndexed(ID3D11DeviceContext* ctx, UINT a, UINT b, I
     D3D11_VIEWPORT vp = {};
     const bool isUiDraw = IsUiDrawNow(ctx, vp);
     SfrNoteBackbufferDraw(ctx);   // [SFRCAP2] scene draws only - a UI draw must not arm the capture
+#if defined(MEVR_ASI)
+    if (!isUiDraw && MevrFloatFinalDraw(ctx)) {   // [MEVR] the float frame's final draw: the game's, then pass 0's
+        auto mevrDraw = [&] { g_mhRealDrawIndexed(ctx, a, b, c); };
+        mevrDraw();
+        MevrFinishFloatPass0(ctx, mevrDraw);
+        HookCostDraw(__rdtsc() - hc0);
+        return;
+    }
+#endif
     if (isUiDraw) GuiSceneProbe(ctx);   // [GUISCENE]
 
     if (isUiDraw && (g_uiDupEnabled.load(std::memory_order_acquire) || ME2VR::CalcViewHook::GetMevrCineScreen()))
@@ -2037,6 +2129,15 @@ void STDMETHODCALLTYPE MhDrawIndexedInstanced(ID3D11DeviceContext* ctx, UINT ipc
     D3D11_VIEWPORT vp = {};
     const bool isUiDraw = IsUiDrawNow(ctx, vp);
     SfrNoteBackbufferDraw(ctx);   // [SFRCAP2] scene draws only
+#if defined(MEVR_ASI)
+    if (!isUiDraw && MevrFloatFinalDraw(ctx)) {   // [MEVR] the float frame's final draw: the game's, then pass 0's
+        auto mevrDraw = [&] { g_mhRealDrawIndexedInstanced(ctx, ipc, ic, sil, bvl, sii); };
+        mevrDraw();
+        MevrFinishFloatPass0(ctx, mevrDraw);
+        HookCostDraw(__rdtsc() - hc0);
+        return;
+    }
+#endif
     if (isUiDraw) GuiSceneProbe(ctx);   // [GUISCENE]
     if (isUiDraw && (g_uiDupEnabled.load(std::memory_order_acquire) || ME2VR::CalcViewHook::GetMevrCineScreen()))
     {
@@ -2060,6 +2161,15 @@ void STDMETHODCALLTYPE MhDraw(ID3D11DeviceContext* ctx, UINT a, UINT b) noexcept
     D3D11_VIEWPORT vp = {};
     const bool isUiDraw = IsUiDrawNow(ctx, vp);
     SfrNoteBackbufferDraw(ctx);   // [SFRCAP2] scene draws only
+#if defined(MEVR_ASI)
+    if (!isUiDraw && MevrFloatFinalDraw(ctx)) {   // [MEVR] the float frame's final draw: the game's, then pass 0's
+        auto mevrDraw = [&] { g_mhRealDraw(ctx, a, b); };
+        mevrDraw();
+        MevrFinishFloatPass0(ctx, mevrDraw);
+        HookCostDraw(__rdtsc() - hc0);
+        return;
+    }
+#endif
     if (isUiDraw) GuiSceneProbe(ctx);   // [GUISCENE]
     if (isUiDraw && (g_uiDupEnabled.load(std::memory_order_acquire) || ME2VR::CalcViewHook::GetMevrCineScreen()))
     {
@@ -2421,6 +2531,91 @@ bool SfrEnsurePass0Tex(const D3D11_TEXTURE2D_DESC& bb) noexcept
     return true;
 }
 
+#if defined(MEVR_ASI)
+// [MEVR] the float frame: the texture pass 0's raw image is copied into (the frame target's shape, readable by a shader).
+bool MevrEnsurePass0Raw(ID3D11Texture2D* like) noexcept
+{
+    D3D11_TEXTURE2D_DESC d = {};
+    like->GetDesc(&d);
+    if (g_mevrPass0Raw != nullptr && g_mevrPass0RawDesc.Width == d.Width && g_mevrPass0RawDesc.Height == d.Height &&
+        g_mevrPass0RawDesc.Format == d.Format)
+        return true;
+    if (g_mevrPass0RawSrv != nullptr) { g_mevrPass0RawSrv->Release(); g_mevrPass0RawSrv = nullptr; }
+    if (g_mevrPass0Raw != nullptr) { g_mevrPass0Raw->Release(); g_mevrPass0Raw = nullptr; }
+    d.BindFlags = D3D11_BIND_SHADER_RESOURCE; d.CPUAccessFlags = 0; d.MiscFlags = 0; d.Usage = D3D11_USAGE_DEFAULT;
+    d.MipLevels = 1; d.ArraySize = 1;
+    if (g_gameDevice == nullptr || FAILED(g_gameDevice->CreateTexture2D(&d, nullptr, &g_mevrPass0Raw)) || g_mevrPass0Raw == nullptr)
+    { g_mevrPass0Raw = nullptr; return false; }
+    if (FAILED(g_gameDevice->CreateShaderResourceView(g_mevrPass0Raw, nullptr, &g_mevrPass0RawSrv)) || g_mevrPass0RawSrv == nullptr)
+    { g_mevrPass0Raw->Release(); g_mevrPass0Raw = nullptr; g_mevrPass0RawSrv = nullptr; return false; }
+    g_mevrPass0RawDesc = d;
+    ME2VR::Log::Line("[MEVR-STEREO] float frame: pass 0 is taken before the game's final draw and finished by that draw (" +
+                     std::to_string(d.Width) + "x" + std::to_string(d.Height) + " format " + std::to_string(static_cast<int>(d.Format)) + ")");
+    return true;
+}
+
+// [MEVR] the float frame's final draw (the backbuffer drawn from the frame target, THIS context's state) with pass 0's raw image
+// waiting: the hook runs the game's draw, then the same draw again from pass 0's image into pass 0's snapshot.
+bool MevrFloatFinalDraw(ID3D11DeviceContext* ctx) noexcept
+{
+    if (!g_mevrPass0RawPending || !g_mevrBbFloat || g_backbufferResourcePtr == 0 || g_mevrFrameTargetPtr == 0 || ctx == nullptr)
+        return false;
+    const CtxRtvEntry* bound = CtxBoundRtv(ctx);
+    if (bound == nullptr || bound->resPtr != g_backbufferResourcePtr) return false;
+    ID3D11ShaderResourceView* srv = nullptr;
+    ctx->PSGetShaderResources(0, 1, &srv);
+    if (srv == nullptr) return false;
+    ID3D11Resource* res = nullptr;
+    srv->GetResource(&res);
+    srv->Release();
+    const bool fromTarget = res != nullptr && reinterpret_cast<std::uintptr_t>(res) == g_mevrFrameTargetPtr;
+    if (res != nullptr) res->Release();
+    return fromTarget;
+}
+
+// [MEVR] the float frame: run the game's final draw (its encode into the backbuffer, state all bound: shaders, constants,
+// samplers, viewport) once more, reading pass 0's raw image instead of the frame target and writing pass 0's snapshot instead
+// of the backbuffer; then the game's own state back. Pass 0 counts as captured here (g_sfrPass0Caps, the freshness).
+template <typename DrawThunk>
+void MevrFinishFloatPass0(ID3D11DeviceContext* ctx, DrawThunk& draw) noexcept
+{
+    g_mevrPass0RawPending = false;
+    ID3D11Texture2D* bb = nullptr;
+    if (g_gameSwapChain == nullptr ||
+        FAILED(g_gameSwapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&bb))) || bb == nullptr)
+        return;
+    D3D11_TEXTURE2D_DESC bd = {};
+    bb->GetDesc(&bd);
+    bb->Release();
+    if (!SfrEnsurePass0Tex(bd) || g_mevrPass0RawSrv == nullptr || SfrPass0Rtv() == nullptr) return;
+
+    ID3D11RenderTargetView* oldRtv[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
+    ID3D11DepthStencilView* oldDsv = nullptr;
+    ID3D11ShaderResourceView* oldSrv = nullptr;
+    ctx->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, oldRtv, &oldDsv);
+    ctx->PSGetShaderResources(0, 1, &oldSrv);
+
+    ID3D11RenderTargetView* const pass0Rtv = g_sfrPass0Rtv;
+    ctx->OMSetRenderTargets(1, &pass0Rtv, nullptr);
+    ctx->PSSetShaderResources(0, 1, &g_mevrPass0RawSrv);
+    draw();
+
+    ID3D11ShaderResourceView* const noSrv = nullptr;
+    ctx->PSSetShaderResources(0, 1, oldSrv != nullptr ? &oldSrv : &noSrv);
+    ctx->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, oldRtv, oldDsv);
+    for (ID3D11RenderTargetView* r : oldRtv) if (r != nullptr) r->Release();
+    if (oldDsv != nullptr) oldDsv->Release();
+    if (oldSrv != nullptr) oldSrv->Release();
+
+    g_sfrLastCapturePresent.store(g_presentIndex.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    g_sfrCapturedThisPresent = true;
+    g_sfrPass0Caps.fetch_add(1, std::memory_order_relaxed);
+    static int s_logs = 0;
+    if (s_logs++ < 3)
+        ME2VR::Log::Line("[MEVR-STEREO] float frame: pass 0 finished by the game's final draw (the left eye)");
+}
+#endif
+
 // Snapshot the backbuffer at EVERY scene-sized depth clear. Each pass clears depth at its start and
 // composites at its end, so at a clear the backbuffer holds the PREVIOUS pass's final image; pass 1
 // (the replay) is last, so its clear = the last snapshot before present = pass 0's finished left-eye
@@ -2579,6 +2774,33 @@ void SfrMaybeCapturePass0AtClear(ID3D11DeviceContext* ctx, ID3D11DepthStencilVie
     // flickered), deferred-context theories (defer=0, clears are on the immediate context), and
     // the thread-local replay flag (replayAt=-1; Draw and the clears run on different threads).
     const bool doCapture = bbWritten && !g_sfrCapturedThisPresent;
+#if defined(MEVR_ASI)
+    // [MEVR] the float frame: pass 0's image is in the game's own frame target, before the game's final draw (its encode into
+    // the backbuffer). Kept raw here, once a present; the final draw itself is run on it at the frame's end
+    // (MevrFinishFloatPass0), which is when pass 0 counts as captured.
+    if (g_mevrBbFloat && g_mevrFrameTarget != nullptr)
+    {
+        if (SfrEnsurePass0Tex(bd))
+        {
+            if (doCapture && !g_mevrPass0RawTaken && MevrEnsurePass0Raw(g_mevrFrameTarget))
+            {
+                ctx->CopyResource(g_mevrPass0Raw, g_mevrFrameTarget);
+                g_mevrPass0RawTaken = true;
+                g_mevrPass0RawPending = true;
+                g_flkCapAtClear = g_flkPassesThisPresent;   // [CAPJITTER]
+                ::MevrSeams::PerfFirstEyeCaptured(ctx);
+                ::MevrSeams::FirstEyeColourCaptured(ctx, g_sfrPass0Caps.load(std::memory_order_relaxed) + 1);
+                static int s_logs = 0;
+                if (s_logs++ < 3)
+                    ME2VR::Log::Line("[MEVR-STEREO] float frame: pass 0 taken from the game's own target at scene clear " +
+                                     std::to_string(g_flkPassesThisPresent) + " of the present");
+            }
+            ++g_sfrClearsThisPresent;
+        }
+        bb->Release();
+        return;
+    }
+#endif
     if (SfrEnsurePass0Tex(bd))
     {
         if (doCapture)
@@ -3800,6 +4022,18 @@ HRESULT STDMETHODCALLTYPE PresentHook(IDXGISwapChain* swapChain, UINT syncInterv
         if (SUCCEEDED(swapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&bbNow))) && bbNow != nullptr)
         {
             const std::uintptr_t p = reinterpret_cast<std::uintptr_t>(bbNow);
+#if defined(MEVR_ASI)
+            {
+                D3D11_TEXTURE2D_DESC fd = {};
+                bbNow->GetDesc(&fd);
+                const bool wasFloat = g_mevrBbFloat;
+                g_mevrBbFloat = fd.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;   // [MEVR] the float frame (g_mevrBbFloat)
+                if (g_mevrBbFloat != wasFloat)
+                    ME2VR::Log::Line(std::string("[MEVR-STEREO] the swap chain is ") +
+                                     (g_mevrBbFloat ? "R16G16B16A16_FLOAT: pass 0 from the game's own target (the float frame)"
+                                                    : "8-bit again: pass 0 from the backbuffer"));
+            }
+#endif
             if (p != g_backbufferResourcePtr)
             {
                 D3D11_TEXTURE2D_DESC bd = {};
@@ -3945,6 +4179,10 @@ HRESULT STDMETHODCALLTYPE PresentHook(IDXGISwapChain* swapChain, UINT syncInterv
     g_sfrClearsThisPresent = 0;
     g_sfrCapturedThisPresent = false;   // [SFRCAP]
     g_sfrBbDrawnThisPresent.store(false, std::memory_order_relaxed);   // [SFRCAP2]
+#if defined(MEVR_ASI)
+    g_mevrPass0RawTaken = false;     // [MEVR] the float frame: one raw pass 0 a present
+    g_mevrPass0RawPending = false;   // [MEVR] a raw pass 0 whose final draw never came is dropped (no stale left eye)
+#endif
     g_presentIndex.fetch_add(1, std::memory_order_relaxed);   // [SFRFRESH]
 
     // [GUISCENE] Final design after a day of measured failures. Game MODE cannot identify these

@@ -523,11 +523,43 @@ change. Left: in a float frame the UI goes into the eyes, not to the HUD panel (
 **Not tried:** forcing an 8-bit swap chain at CreateSwapChain/ResizeBuffers. The game makes its own render-target views on
 that buffer in the format it asked for.
 
-**ME3 [verify]:** its capture (le3 `SfrMaybeCapturePass0AtClear`) arms on the first backbuffer write before a scene clear,
-so a float frame would miss it the same way; the same four steps would fit there. Not reproduced: two runner loads of
-Save_0090 (hdrDisplay 0 put in the appended `[Colour]` after launch, since the preview's protected text has no key for it)
-reached BioP_CitHub but stayed in game mode 7 (load.ps1: "no stable gameplay"). ME3's GetDesc1 and swap-chain watch are in
-this build (plugin/HalcyonLe3Bridge OnPresent).
+**ME3 (lane STEREO2, 2026-11-29): reproduced and fixed.** Two things kept STEREO1 from reproducing it. Save_0090 lands on the
+docking officer's ride wheel (game mode 7) and nothing picked a reply; `load.ps1` now answers a wheel by itself (`-WheelPick`),
+and the runner has a gameplay fixture, `citadel-gameplay` (BioP_CitHub on foot, written with `mevr save 990`; `load.ps1
+-Fixture`). And ME3 asks its HDR question at startup: a `hdrDisplay = 0` appended after the launch left format 28 (the swap
+chain was created 28, resized to 28 and asked colour space 0 by 16:30:53). `prep.ps1 -PreviewHdrDisplay 0` puts the key into
+the protected text, and then the game resizes to format 10 at startup (`CheckColorSpaceSupport(1)` answered 0x3,
+`SetColorSpace1(1)`, both on `\\.\DISPLAY1`, 400 nits HDR10).
+
+ME3's float frame has ME2's structure: each pass composites into a float target of its own (3072x2216, format 10, the final
+draw's pixel-shader slot 0; slot 1 is a 3072x2216 format 41 texture), and the backbuffer is drawn once a present
+(`HDRReconstructPS`, research/le3-renderer-preview-evidence.md): `[SFRORDER] C C C C C C D`. ME3's rule (the first non-UI
+backbuffer write arms the capture at the next scene clear) never armed before pass 1 ended, the capture went stale, and
+ME3's renderer showed `CAPTURE_STALL_MONO`: the 1024x1024 mono quad in both eyes, submitted in mode 0 "0.0000 m apart".
+
+The port, `[MEVR]` in le3 d3d_capture.cpp, is ME2's four steps fitted to ME3's arming rule:
+
+1. `MevrLearnFrameTarget`: a non-UI backbuffer draw in a float frame learns its slot-0 source when it is a float render target
+   of the backbuffer's size (one reference held; a resize relearns it, since its draws stop arming).
+2. `SfrNoteBackbufferDraw`: a draw into that target (this context's own bound target, as the 8-bit rule checks) arms the
+   capture as a backbuffer draw would (`F` in `[SFRORDER]`).
+3. `SfrMaybeCapturePass0AtClear`: at the arming clear, the target is copied raw, once a present.
+4. `MevrFloatFinalDraw` / `MevrFinishFloatPass0`: the game's final draw runs once more from the raw copy into pass 0's
+   snapshot; pass 0 counts as captured there (`g_sfrPass0Caps`, the freshness).
+
+Fake headset, `citadel-gameplay`, the same pose:
+
+| Run | Swap chain | Order | Presentation | Eyes (source) | Submit |
+|---|---|---|---|---|---|
+| main, hdrDisplay 0 | 10 (startup resize) | `C C C C C C D` | CAPTURE_STALL_MONO all gameplay | the 1024x1024 mono quad, median 1/1 | mode 0, 0.0000 m apart |
+| main, hdrDisplay -1 | 28 | (8-bit rule) | GAMEPLAY_STEREO | 33.5% apart, median 50/50, p90 139/138 | 0.063 m |
+| port, hdrDisplay 0 | 10 | `C C C F C C C F D`, capture at clear 4, 0 misses | GAMEPLAY_STEREO (stall 80 ms at the load) | 46% apart, median 85/85, p90 245/245 | 0.063 m |
+| port, hdrDisplay -1 | 28 | unchanged | GAMEPLAY_STEREO (stall 80 ms at the load) | 33-34% apart, median 50/50, p90 139/138 | 0.063 m |
+
+The float run's eyes are brighter than the 8-bit run's (85 against 50): the scRGB frame is drawn into the eyes through EyeCopy's
+sRGB view, as on ME2 (70 against 46); both eyes match each other. Left: le3's `IsUiDrawNow` wants format 28 too, so in a float
+frame the UI's per-eye treatment (the left-eye mirror, the duplicate) stands down; the fixture's hub showed no HUD to judge it
+by, so whether the left eye gets ME3's HUD in a float frame is unverified, as is the headset's own look at the float tone.
 
 **Next:** the owner's next session on Virtual Desktop shows which output and question decide; read the `hdr display:`
 lines.
