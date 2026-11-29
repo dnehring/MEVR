@@ -1811,6 +1811,100 @@ void TestAuthoredFormation() {
         CHECK(!cw::AuthoredFormation(people).authored);
     }
 }
+
+// research/97 (lane AUD3): when the stick walks in a held scene, today's rule against the owner's direction, and the circle that
+// follows a walk-and-talk.
+void TestWalkRule() {
+    using cw::WalkHold;
+    using cw::WalkRule;
+    CHECK(cw::ParseWalkRule("always", WalkRule::WheelDown) == WalkRule::Always);
+    CHECK(cw::ParseWalkRule(" 1 ", WalkRule::WheelDown) == WalkRule::Always);
+    CHECK(cw::ParseWalkRule("wheel", WalkRule::Always) == WalkRule::WheelDown);
+    CHECK(cw::ParseWalkRule("nonsense", WalkRule::Always) == WalkRule::Always);
+    // WheelDown is StickWalks and the seat, exactly (today's rule).
+    {
+        cw::StickLatch a, b;
+        double const sticks[] = {0.9, 0.9, 0.9, 0.4, 0.1, 0.9, 0.0, 0.9};
+        bool const wheels[] = {false, true, false, false, false, false, true, false};
+        for (int i = 0; i < 8; ++i) {
+            cw::WalkFacts f;
+            f.wheelUp = wheels[i];
+            f.magnitude = sticks[i];
+            cw::WalkDecision const d = cw::DecideWalk(a, f, WalkRule::WheelDown);
+            CHECK(d.walks == cw::StickWalks(b, wheels[i], sticks[i]));
+            CHECK(d.walks ? d.speedScale == 1.0 : d.hold != WalkHold::None);
+        }
+        cw::StickLatch fresh;
+        cw::WalkFacts seat;
+        seat.magnitude = 0.9;
+        seat.seated = true;
+        CHECK(cw::DecideWalk(fresh, seat, WalkRule::WheelDown).hold == WalkHold::Seat);
+        // The black, the ride and a scene action are not today's holds.
+        cw::WalkFacts black;
+        black.magnitude = 0.9;
+        black.black = black.riding = black.action = true;
+        CHECK(cw::DecideWalk(fresh, black, WalkRule::WheelDown).walks);
+    }
+    // Always: the wheel up walks at the capped speed; the reply's stick is no latch; the imperative holds hold.
+    {
+        cw::StickLatch latch;
+        cw::WalkFacts f;
+        f.wheelUp = true;
+        f.magnitude = 0.9;
+        cw::WalkDecision d = cw::DecideWalk(latch, f, WalkRule::Always, 0.5);
+        CHECK(d.walks && d.speedScale == 0.5 && !latch.held);
+        f.wheelUp = false;
+        d = cw::DecideWalk(latch, f, WalkRule::Always, 0.5);
+        CHECK(d.walks && d.speedScale == 1.0);  // the wheel closed with the stick out: walks on, at the full speed
+        for (int which = 0; which < 4; ++which) {
+            cw::WalkFacts h;
+            h.magnitude = 0.9;
+            (which == 0 ? h.seated : which == 1 ? h.black : which == 2 ? h.riding : h.action) = true;
+            cw::WalkDecision const held = cw::DecideWalk(latch, h, WalkRule::Always);
+            WalkHold const want[] = {WalkHold::Seat, WalkHold::Black, WalkHold::Ride, WalkHold::Action};
+            CHECK(!held.walks && held.hold == want[which]);
+        }
+        // A cut with the stick out: held until let go, in both rules.
+        for (WalkRule const rule : {WalkRule::Always, WalkRule::WheelDown}) {
+            cw::StickLatch l;
+            cw::WalkFacts c;
+            c.magnitude = 0.8;
+            c.cut = true;
+            CHECK(cw::DecideWalk(l, c, rule).hold == WalkHold::Latched);
+            c.cut = false;
+            CHECK(!cw::DecideWalk(l, c, rule).walks);
+            c.magnitude = 0.1;
+            CHECK(!cw::DecideWalk(l, c, rule).walks && !l.held);
+            c.magnitude = 0.8;
+            CHECK(cw::DecideWalk(l, c, rule).walks);
+        }
+        // A cut with the stick at rest latches nothing.
+        cw::StickLatch rest;
+        cw::WalkFacts r;
+        r.cut = true;
+        r.magnitude = 0.1;
+        cw::DecideWalk(rest, r, WalkRule::Always);
+        CHECK(!rest.held);
+    }
+    // The circle that follows a walk-and-talk: continuous asks move it, a jump leaves it, WheelDown never moves it.
+    {
+        cw::Vec3 const start{0.0, 0.0, 0.0};
+        cw::CircleFollow s;
+        CHECK(cw::FollowSceneWalk(s, start, std::nullopt, WalkRule::Always).x == 0.0);
+        cw::Vec3 c = cw::FollowSceneWalk(s, start, cw::Vec3{100.0, 0.0, 0.0}, WalkRule::Always);
+        CHECK(c.x == 0.0);  // the first ask is where the walk begins
+        for (int i = 1; i <= 30; ++i) c = cw::FollowSceneWalk(s, start, cw::Vec3{100.0 + 10.0 * i, 0.0, 0.0}, WalkRule::Always);
+        CHECK(std::abs(c.x - 300.0) < 1e-6 && std::abs(s.followedUnits - 300.0) < 1e-6);
+        c = cw::FollowSceneWalk(s, start, cw::Vec3{2000.0, 0.0, 0.0}, WalkRule::Always);  // a place for a shot
+        CHECK(std::abs(c.x - 300.0) < 1e-6 && s.jumps == 1);
+        c = cw::FollowSceneWalk(s, start, cw::Vec3{2010.0, 50.0, 0.0}, WalkRule::Always);  // walks on from there
+        CHECK(std::abs(c.x - 310.0) < 1e-6 && std::abs(c.y - 50.0) < 1e-6);
+        cw::CircleFollow t;
+        cw::FollowSceneWalk(t, start, cw::Vec3{0.0, 0.0, 0.0}, WalkRule::WheelDown);
+        c = cw::FollowSceneWalk(t, start, cw::Vec3{50.0, 0.0, 0.0}, WalkRule::WheelDown);
+        CHECK(c.x == 0.0 && c.y == 0.0);
+    }
+}
 } // namespace
 
 int RunConversationWorldTests() {
@@ -1838,6 +1932,7 @@ int RunConversationWorldTests() {
     TestWalkAlong();
     TestAwayBody();
     TestLatest();
+    TestWalkRule();
     std::printf("conversation world tests: %s\n", gFailures == 0 ? "ok" : "FAILED");
     return gFailures;
 }

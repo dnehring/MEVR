@@ -327,6 +327,47 @@ First-person conversations and moments (ME1's, the rules the sequels' `game/Sequ
   (Anderson 77 degrees to the right: +8 dB right, 0 in the game's mix; mirrored with the head turned round). Logs `convo:
   ... voice comes from where it stands`, `convo: voices:`, `voice place:`.
 
+## Walking in the sequels' held scenes (research/97, lane AUD3)
+
+- **ME1's walk on the sequels** (`game/SequelWalk.inc`, included by `game/SequelConversationWorld`): the left stick walks the pin
+  (a conversation) or the view alone (a moment) along the head's facing at `worldMoveSpeedMS` inside `worldMoveLeashM` of the
+  circle's centre (`cw::StepPlayer`), clear of the scene's people, the squad and the owner by `worldMoveClearM` (`cw::KeepClear`; in
+  a moment the people shown within 4 m; from the drawn eyes, which ME3 draws 0.3 m ahead of his pawn), on the floor (`Actor.Trace` 1 m
+  above to 3 m below, level geometry first, then actors: a lift's floor is an InterpActor; a drop or rise past 60 units refused; no
+  floor found under his own place either, ME2's Normandy deck: the step keeps its height), not
+  through a wall nor a closed door (since research/96 the step's line is `Actor.Trace` with actors from his centre to 35 units past
+  the step, people passed; `mevr convo walkguard doors off` is the world-only `Actor.FastTrace`, which walked through a closed door),
+  and in a conversation never across a trigger's edge (`Actor.PointCheckComponent` against the
+  pawn's cylinder; the pin is put there by `Actor.SetLocation`, which fires touches): `worldMoveTriggers` 1 every `Trigger` and
+  `TriggerVolume` (ME1's), **2 only those whose touch the level's script listens to** (an enabled `Engine.SeqEvent_Touch` with a touch
+  left naming it; the sequels' default: ME1's 1 stopped ME3's hub walks at a streaming volume after a metre), 0 none; `mevr convo
+  walktriggers all|script|off|auto`. ME1's keys are read on the sequels since research/97 (they were constants). `mevr convo
+  walkguard on|off` (off: the sequels' walk before research/97, the broken run). Never out of a seat (moments too).
+- **When the stick walks** is the core's `cw::DecideWalk` (unit-tested): `WalkRule::WheelDown`, today's rule (ME1's
+  `cw::StickWalks`: the wheel up keeps the stick, latched after a pick until let go; never out of a seat), and
+  `WalkRule::Always`, the owner's direction of 2026-11-28 behind `[Cinematics] worldWalkWheelUp = 1` (default 0; `mevr convo
+  walkrule wheel|always|auto`): the wheel up walks too, at `worldMoveWheelSpeedMS` (0.7, at most `worldMoveSpeedMS`; the same stick
+  steers the game's wheel), held only where imperative: a seat, the game's black screen or fade or its 1.5 s after, what he stands
+  on moving (`RideBase`), a scene action holding his hands. A stick still out through a cut (a Cut opening, a dip) walks only once
+  let go, under both rules (ME1's 2026-11-13 rule). Under `Always` the circle follows a walk-and-talk (`cw::FollowSceneWalk`: the
+  scene's withheld asks for Shepard, continuous steps only; a jump past 1.5 m, a place for a shot, leaves it).
+- **Measured** (`WalkStats`): per scene the seconds held, with the wheel up, the stick pushed (past 0.3), walked, and held by
+  each reason (the wheel, the latch, the seat, the black, a ride, an action, the circle's edge, a person, no floor, a ledge, a
+  wall, a trigger's edge); logged at the end (`conversation world: walk: conversation N: ...`), the first hold of each kind
+  (`the stick is pushed and doesn't walk: <why>`), the first refusal (`the walk stops: <why>`), the gathered triggers
+  (`scene N: the walk's triggers: ...`); the records' `player.walk`; `mevr convo walking`. ME1's test stick on the sequels:
+  `mevr convo walk <x> <y> [seconds] | off` (no game pad: the game's wheel is not steered).
+- **The A/B runner:** `tools/le2-halcyon-run/conversation-walk.ps1 -Holder <you> -Game LE2|LE3 -Start fire:<Class>:<text>|wait
+  [-StartInput n] -Rule wheel|always [-Guard on|off] [-Wheels 2] [-PushS 3] [-Moment] -Stances` pushes the test stick at each
+  wheel while it is up and during the line after the pick (`-Moment`: every few seconds), then writes `walk.txt` and
+  `findings.txt` in the stretch's session folder.
+- **The census of the sequels' scenes:** `tools/sequel-scene-census.py --game LE2|LE3 <plain scans>` (ME1's kinds and verdicts,
+  the sequels' verdict, and per scene the classes that hold the player still: seat, ride, black, action, pace, far, trigger,
+  wheel; moments; start positions, with `--doors <SFXDoor class dump>` research/96's: the scene's own door, a door the player opens,
+  a placed door between, the owner past the 4 m circle from where he engages); ctest `mevr-sequel-scene-census`. The regression
+  sets `tools/conversation-audit-set-le2.json` and `-le3.json` with their baselines, played by `tools/sequel-conversation-audit.ps1
+  -Game LE2|LE3` (below).
+
 ## Placements the game repeats, moments
 
 "In sight" for the opening is three lines (`InSight`).
@@ -397,23 +438,20 @@ scale 1.185 (`bodyScale`), `-Long` the hearing to its end. Any of them fails a r
 
 ## ME2's audit and start positions against the drawn scene (lane AUD2)
 
-[research/96](../../research/96-me2-first-person-audit.md) is ME1's audit done on ME2 (2026-11-28). **The census:**
-`tools/sequel-conversation-census.py --game LE2|LE3 <scans> [--hands <hands census>] [--doors <SFXDoor class dump>]` sorts every
-conversation by ME1's kinds and verdicts, says what the sequels' module does with it today (the presence and acted-on tables), and
-counts the audit's flags (the wheel, walking gestures on Shepard's track, seats, the scene's own door, a scene started by opening a
-door, a placed door or the 4 m boundary between where the player engages and the scene); ctest `mevr-sequel-conversation-census`.
-ME2's walking gestures never moved Shepard's pawn (the pin put him back 0 times in every held ME2 conversation logged). **The
-sequels' regression set:** `tools/sequel-conversation-audit.ps1 -Holder <you>` (`tools/sequel-conversation-audit-set.json`, baseline
-`tools/sequel-conversation-audit-baseline.json`; `-Only`, `-NoPrep` in an open stretch, `-Canaries`, `-WriteBaseline`, `-Judge
+[research/96](../../research/96-me2-first-person-audit.md) is ME1's audit done on ME2 (2026-11-28; the census is
+`tools/sequel-scene-census.py --game LE2 --doors ...`, above). ME2's walking gestures never moved Shepard's pawn (the pin put him
+back 0 times in every held ME2 conversation logged). **The sequels' regression sets, one command:**
+`tools/sequel-conversation-audit.ps1 -Holder <you> -Game LE2|LE3` (the game's `tools/conversation-audit-set-le2.json` or `-le3.json`
+and its `conversation-audit-baseline-<game>.json`; `-Only`, `-NoPrep` in an open stretch, `-Canaries`, `-WriteBaseline`, `-Judge
 <since>`, `-Plan`) plays each scene through the runner (`tools/le2-halcyon-run`: prep, launch, load or a fixture written into the
-run's own slot 990-999, `conversation-world.ps1 -Stances`, finish) and judges it with `tools/scene_audit.py`'s rules; the Lazarus
-fixture writer takes `--state 100` (Miranda's first meeting at the shuttle bay). **The records' `start`** (the sequels' stance
+run's own slot 990-999, the entry's `route` of console lines, `conversation-world.ps1 -Stances`, or `conversation-walk.ps1` for an
+entry with a walk `rule` or one its save starts, finish; ME3 with `-RendererPreview`) and judges it with `tools/scene_audit.py`'s
+rules; the Lazarus fixture writer takes `--state 100` (Miranda's first meeting at the shuttle bay). **The records' `start`** (the sequels' stance
 records): where the player stood, Shepard's mark, `markM`, `riseM`, `sight`, the first actor a trace meets between the eyes and the
 mark (`markBlocker`: `Engine.Actor.Trace` with actors, people passed, so a door counts), the summed moves the pin undid (`walkTo`,
 `walkM`), and the rule below's decisions; the opening logs `the stage's mark for Shepard is X m from where the player stood ...;
-between them: <actor>`. **The stick passes no wall** (ME1's rule on the sequels, `mevr convo walls on|off|auto`, on: the step's line
-from the pawn's centre to 35 units past it must meet nothing but people, a floor under it; the sequels' step had neither and the
-held view walked through what `SetLocation` refused his pawn; log `the stick's step refused (<actor>)`). **The scene's place**
+between them: <actor>`. **Walls count a closed door** (the walk guard above: `mevr convo walkguard doors on|off`; the refusal's
+log names the actor met). **The scene's place**
 (`[Cinematics] worldStartPlace = player | scene`, `player` by default until the owner's answer; `mevr convo startplace
 player|scene|auto`): with `scene` a walk-in opening puts the walk's boundary around Shepard's mark and the floor marker on it (ME1's
 item 39 boundary; the sequels' walk-in had kept the player where he engaged, the boundary there), and the stage's later placements

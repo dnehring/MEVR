@@ -1,21 +1,30 @@
 # SPDX-License-Identifier: MIT
-# The sequels' regression set of first-person scenes, played and judged (research/96-me2-first-person-audit.md; ME1's twin is
-# tools/conversation-audit.ps1, the skill `first-person-scene-audit`): every scene of tools/sequel-conversation-audit-set.json from
-# its save or fixture, with the overhead records on, through the sequels' runner (tools/le2-halcyon-run: prep, launch, load, the
-# scene by conversation-world.ps1, finish), then the rules' findings (tools/scene_audit.py through tools/conversation-stance.py)
-# compared with tools/sequel-conversation-audit-baseline.json. About 2 minutes a scene.
+# The sequels' regression sets of first-person scenes, played and judged (research/96 for ME2, research/97 for ME3; ME1's twin is
+# tools/conversation-audit.ps1, the skill `first-person-scene-audit`): every scene of the game's set
+# (tools/conversation-audit-set-le2.json, tools/conversation-audit-set-le3.json) from its save or fixture, with the overhead
+# records on, through the sequels' runner (tools/le2-halcyon-run: prep, launch, load, the set's route, the scene by
+# conversation-world.ps1 or, for an entry with a walk `rule`, conversation-walk.ps1; finish), then the rules' findings
+# (tools/scene_audit.py through tools/conversation-stance.py) compared with the game's baseline
+# (tools/conversation-audit-baseline-le2.json, -le3.json). About 2 minutes a scene.
 #
-#   tools\sequel-conversation-audit.ps1 -Holder <you> [-Only LE2:normw_starter_h,...] [-NoPrep] [-BuildDir <tree>]
-#   tools\sequel-conversation-audit.ps1 -Holder <you> -Canaries [-Canary person-vanished]   the broken runs: each must be caught
-#   tools\sequel-conversation-audit.ps1 -Holder <you> -WriteBaseline     the run's numbers become the baseline (a change judged good)
-#   tools\sequel-conversation-audit.ps1 -Judge <yyyy-MM-ddTHH:mm:ss> [-WriteBaseline]   judge records already written, no game
-#   tools\sequel-conversation-audit.ps1 -Plan                            what it would play, no game
+#   tools\sequel-conversation-audit.ps1 -Holder <you> [-Game LE2|LE3] [-Only <key>,...] [-NoPrep] [-BuildDir <tree>]
+#   tools\sequel-conversation-audit.ps1 -Holder <you> [-Game ...] -Canaries [-Canary person-vanished]   broken runs: each caught
+#   tools\sequel-conversation-audit.ps1 -Holder <you> [-Game ...] -WriteBaseline   the run's numbers become the baseline
+#   tools\sequel-conversation-audit.ps1 [-Game ...] -Judge <yyyy-MM-ddTHH:mm:ss> [-WriteBaseline]   judge records already written
+#   tools\sequel-conversation-audit.ps1 [-Game ...] -Plan                          what it would play, no game
 #
+# A set entry: `key` (the -Only word), `kind`, a `save` (<career>\<file>, or a file of the set's top-level `career`; loaded only,
+# never written) or a `fixture` (written into the run's own slot 990-999 of a test career: lazarus-fixture.py with `state`, else
+# copied), `route` (console lines after the load; after a `mevr convo pick` or an `open` the world is waited for), `before` (lines
+# conversation-world.ps1 runs after the world mode is on), `start` (`a`, `fire:<Class>:<text>`, else waited for: the save or the
+# level plays it), `startInput`, `seconds`, `faceYaw`, `pitch`, `replies`, `pick`, `walk`, `rule` (wheel|always: played by
+# conversation-walk.ps1), `moment`. ME3 runs with -RendererPreview on every runner command (the skill `sequel-run`).
 # -NoPrep plays in the stretch the holder already has open (prep.ps1 and launch.ps1 done; nothing restored at the end); without it
 # the script opens a stretch (prep.ps1 -BuildDir, launch.ps1) and closes it (finish.ps1) whatever happened. Take the run lock first
 # (tools\le2-halcyon-run\run-lock.ps1 -Take -Wait -Holder <you>). Exit code 1 on a regression or a broken run that passed clean.
 param(
     [string]$Holder = '',
+    [ValidateSet('LE2', 'LE3')][string]$Game = 'LE2',
     [string]$Set = '',
     [string]$Baseline = '',
     [string[]]$Only = @(),
@@ -35,12 +44,12 @@ $top = Split-Path $tools -Parent
 $runner = Join-Path $tools 'le2-halcyon-run'
 $Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $Canary = @($Canary | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-if (-not $Set) { $Set = Join-Path $tools 'sequel-conversation-audit-set.json' }
-if (-not $Baseline) { $Baseline = Join-Path $tools 'sequel-conversation-audit-baseline.json' }
+if (-not $Set) { $Set = Join-Path $tools ('conversation-audit-set-{0}.json' -f $Game.ToLowerInvariant()) }
+if (-not $Baseline) { $Baseline = Join-Path $tools ('conversation-audit-baseline-{0}.json' -f $Game.ToLowerInvariant()) }
 if (-not $BuildDir) { $BuildDir = Join-Path $top 'build-trilogy' }
 $stance = Join-Path $tools 'conversation-stance.py'
 $data = Get-Content -Raw $Set | ConvertFrom-Json
-$game = if ($data.game) { $data.game } else { 'LE2' }
+$game = if ($data.game) { $data.game } else { $Game }
 $saves = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ("BioWare\Mass Effect Legendary Edition\Save\{0}" -f $(if ($game -eq 'LE3') { 'ME3' } else { 'ME2' }))
 # The runner's mode switches on every prep, launch, load and finish (the skill `sequel-run`: ME3 is -RendererPreview).
 $mode = @('-Holder', $Holder, '-Game', $game)
@@ -68,7 +77,10 @@ if ($Judge) { exit (Judge-Run $Judge) }
 
 # The save a scene loads: its own (a career's file, loaded only), or its fixture written into the run's slot.
 function Scene-Save($s) {
-    if ($s.save) { return $s.save }
+    if ($s.save) {
+        if ($s.save -notmatch '\\' -and $data.career) { return (Join-Path $data.career $s.save) }  # a file of the set's career
+        return $s.save
+    }
     $f = $s.fixture
     if (-not $f -or $f.slot -lt 990 -or $f.slot -gt 999) { throw "$($s.key): a fixture needs a slot 990-999 (the run's own)" }
     $name = 'Save_0{0}.pcsav' -f $f.slot
@@ -86,27 +98,51 @@ function Scene-Save($s) {
     return (Join-Path $f.career $name)
 }
 
-# One scene: load, settle, play it in first person with the records on.
+# One scene: load, its route, settle, play it in first person with the records on.
 function Play-Scene($s, [string[]]$extraBefore, [string[]]$finally) {
     $save = Scene-Save $s
     $hands = if ($s.hands) { $s.hands } elseif ($data.hands) { $data.hands } else { 'view' }
-    $cw = @{ Holder = $Holder; Game = $game; Start = $s.start; Stances = $true; Hands = $hands; Tag = (($s.key -split ':')[-1] -replace '[^A-Za-z0-9_-]', '-') }
-    if ($s.seconds) { $cw.Seconds = [double]$s.seconds }
-    if ($null -ne $s.faceYaw) { $cw.FaceYaw = [double]$s.faceYaw }
-    if ($null -ne $s.pitch) { $cw.Pitch = [double]$s.pitch }
-    if ($s.replies) { $cw.Replies = $true }
-    if ($s.pick) { $cw.Pick = [int]$s.pick }
-    if ($s.walk) { $cw.Walk = [double]$s.walk }
+    $tag = (($s.key -split '[:. ]')[-1] -replace '[^A-Za-z0-9_-]', '-')
+    $start = if ($s.start -match '^(a|fire:.+)$') { $s.start } else { 'wait' }  # else the save or the level plays it
     $before = @($s.before) + @($extraBefore) | Where-Object { $_ }
+    # An entry of the walking question (research/97) or one the save or level starts by itself: conversation-walk.ps1 (it waits for
+    # a scene, `-Start wait`), with the entry's walk rule (today's, `wheel`, when it names none).
+    $walkRule = [bool]$s.rule -or $start -eq 'wait'
+    if ($walkRule) {
+        $cw = @{ Holder = $Holder; Game = $game; Start = $start; Rule = $(if ($s.rule) { $s.rule } else { 'wheel' }); Stances = $true; Tag = $tag }
+        if ($null -ne $s.startInput) { $cw.StartInput = [int]$s.startInput }
+        if ($s.moment) { $cw.Moment = $true }
+    } else {
+        $cw = @{ Holder = $Holder; Game = $game; Start = $start; Stances = $true; Hands = $hands; Tag = $tag }
+        if ($null -ne $s.startInput) { $cw.StartInput = [int]$s.startInput }
+        if ($null -ne $s.faceYaw) { $cw.FaceYaw = [double]$s.faceYaw }
+        if ($s.replies) { $cw.Replies = $true }
+        if ($s.pick) { $cw.Pick = [int]$s.pick }
+        if ($s.walk) { $cw.Walk = [double]$s.walk }
+        if ($finally.Count -gt 0) { $cw.Finally = [string[]]$finally }
+    }
+    if ($s.seconds) { $cw.Seconds = [double]$s.seconds }
+    if ($null -ne $s.pitch) { $cw.Pitch = [double]$s.pitch }
     if ($before.Count -gt 0) { $cw.Before = [string[]]$before }
-    if ($finally.Count -gt 0) { $cw.Finally = [string[]]$finally }
-    if ($Plan) { Write-Host ("{0}: load {1}; conversation-world.ps1 {2}" -f $s.key, $save, (($cw.GetEnumerator() | ForEach-Object { "-$($_.Key) $($_.Value -join ',')" }) -join ' ')); return }
+    $script = if ($walkRule) { 'conversation-walk.ps1' } else { 'conversation-world.ps1' }
+    if ($Plan) {
+        Write-Host ("{0}: load {1}; route [{2}]; {3} {4}" -f $s.key, $save, (@($s.route) -join '; '), $script,
+            (($cw.GetEnumerator() | ForEach-Object { "-$($_.Key) $($_.Value -join ',')" }) -join ' '))
+        return
+    }
     Write-Host "##### $($s.key): $($s.kind)"
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $runner 'load.ps1') @mode -Save $save 2>&1 | Select-Object -Last 2 | ForEach-Object { Write-Host $_ }
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $tools 'game-watch.ps1') -UntilWorld -TimeoutS 120 2>&1 | Select-Object -Last 1 | ForEach-Object { Write-Host $_ }
     if ($LASTEXITCODE -ne 0) { throw "$($s.key): the world was not drawn after the load (game-watch exit $LASTEXITCODE)" }
+    foreach ($line in @($s.route) | Where-Object { $_ }) {
+        & (Join-Path $tools 'console.ps1') $line 2>&1 | Select-Object -Last 1 | ForEach-Object { Write-Host "route: $line -> $_" }
+        if ($line -match '^(mevr convo pick|open )') {
+            & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $tools 'game-watch.ps1') -UntilWorld -TimeoutS 120 2>&1 | Select-Object -Last 1 | ForEach-Object { Write-Host $_ }
+        }
+        Start-Sleep -Milliseconds 1500
+    }
     if ($s.settleS) { Start-Sleep -Seconds ([int]$s.settleS) }
-    & (Join-Path $runner 'conversation-world.ps1') @cw 2>&1 | Select-Object -Last 3 | ForEach-Object { Write-Host $_ }
+    & (Join-Path $runner $script) @cw 2>&1 | Select-Object -Last 3 | ForEach-Object { Write-Host $_ }
 }
 
 $code = 0

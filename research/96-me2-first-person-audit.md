@@ -17,7 +17,7 @@ The scans and dumps are the player's game data and stay in `scratch/aud2/` (giti
 
 | Item | State |
 |---|---|
-| 1. The census, offline (every ME2 conversation by ME1's kinds and verdicts, the audit's flags) | done: `tools/sequel-conversation-census.py` (section 1) |
+| 1. The census, offline (every ME2 conversation by ME1's kinds and verdicts, the audit's flags) | done: `tools/sequel-scene-census.py --game LE2 --doors` (section 1; AUD3's tool with this lane's start-position flags folded in) |
 | 2. Sampled plays, one per kind; the sequels' regression set and its baseline | section 2 |
 | 3. The Miranda scene: which it is, measured; the shape counted; the rule's options | section 3 |
 | 4. Bugs fixed under existing rules, each with an A/B | section 4 |
@@ -31,70 +31,61 @@ The scans and dumps are the player's game data and stay in `scratch/aud2/` (giti
 # the scanner, built privately (the skill game-data-census)
 dotnet build tools/conversation-scan/ConversationScan.csproj -c Release -o <private-build> -p:LexDir=<Legendary Explorer> -p:BaseIntermediateOutputPath=<private-obj>\
 $g = 'C:\Program Files (x86)\Steam\steamapps\common\Mass Effect Legendary Edition\Game\ME2\BioGame'
-<private-build>\conversation-scan.exe "$g\CookedPCConsole" scratch\aud2\le2-scan.jsonl --game LE2              # 30 s
-# each DLC's CookedPCConsole the same way, scratch\aud2\le2-dlc-<DLC>.jsonl (29 folders, 1 min in all)
-<private-build>\conversation-scan.exe $g scratch\aud2\le2-hands.jsonl --hands-census --game LE2 --threads 4     # who sits (poses)
+<private-build>\conversation-scan.exe "$g\CookedPCConsole" scratch\aud2\v2\le2-scan.jsonl --game LE2              # 30 s
+# each DLC's CookedPCConsole the same way, scratch\aud2\v2\le2-dlc-<DLC>.jsonl (29 folders, 1 min in all)
 <private-build>\conversation-scan.exe "$g\CookedPCConsole" scratch\aud2\all-SFXDoor.txt --game LE2 --class-dump SFXDoor   # doors
-python -I tools/sequel-conversation-census.py --game LE2 scratch\aud2\le2-scan.jsonl scratch\aud2\le2-dlc-*.jsonl `
-    --hands scratch\aud2\le2-hands.jsonl --doors scratch\aud2\all-SFXDoor.txt [--json scratch\aud2\le2-census.json] [--list <kind|verdict|flag>]
+python -I tools/sequel-scene-census.py --game LE2 scratch\aud2\v2\le2-scan.jsonl scratch\aud2\v2\le2-dlc-*.jsonl `
+    --doors scratch\aud2\all-SFXDoor.txt [--json scratch\aud2\v2\census.json] [--list <kind|verdict|hold|start flag>]
 ```
 
-The tool's docstring is its rule; `tests/SequelConversationCensusTests.py` (ctest `mevr-sequel-conversation-census`) checks it on
-synthetic records. It takes `--game LE3` and ME3's scans unchanged (ME3's are read with ME2's inspection, research/le2-conversations-in-world.md 6.3).
+The census is lane AUD3's `tools/sequel-scene-census.py` (research/97: ME1's kinds and verdicts, the sequels' verdict, what holds the
+player still; its sitting poses come from the scanner's `seatPoses` since that lane) with this lane's start-position flags folded in
+(`sceneDoor`, `beyondLeash`, `doorBetween` with `--doors`; ctest `mevr-sequel-scene-census` has their cases). Its docstring is the
+rule. The numbers below are that tool on ME2's base game and every DLC (1,225 conversations by full name).
 
-### 1.2 The counts (ME2, base and every DLC: 1,137 conversations)
+### 1.2 The counts (ME2)
 
-**Kinds (ME1's rule, ME1's order):** ambient 555, framed 265, walks 142, remote 106, stage 40, free 29 (ME1: 182, 18, 23, 19, 171, 78 of 491).
+**Kinds (ME1's rule with the sequels' readings, research/97):** of the 625 played in the conversation mode (600 ambient): framed
+279, stage 160, free 159, walks 27. **ME1's verdict rule** on ME2's data: screen 280, check 26, world 319. **What the sequels'
+module does** (its own verdict, offline): world 434, `noplace` 120 (the presence table), `actedon` 71 (the acted-on table).
 
-| | of the 582 played in the conversation mode | held in the world today (408) |
-|---|---|---|
-| ME1's verdict rule on ME2's data | screen 400, check 30, world 152 | |
-| what the sequels' module does today | screen 174 (the presence table 106, the acted-on table the rest), world 408 | |
-| a wheel (REPLY_STANDARD reachable) | 477 | 393 |
-| a walking gesture on Shepard's track in a line (it never moved his pawn: 1.5) | 337 | 281 |
-| a move track takes Shepard 1.5 m or more in a line (withheld at the source) | 18 | 14 |
-| someone else walks by a gesture / is moved 1.5 m or more by a track | 368 / 121 | 299 / 95 |
-| Shepard sits in a line (a gesture or pose set of sitting) | 30 | 23 |
-| someone else sits | 82 | 64 |
-| a line animates the scene's own door (a door, gate, hatch or shutter group) | 13 | 9 |
-| the scene starts as the player opens a door (`SFXSeqEvt_SFXDoorInteraction`) | 15 | 12 |
-| the owner or the stage more than 4 m (the boundary) from where the player engages | 60 | 45 |
-| a placed `SFXDoor` between where the player engages and the owner or the stage | 2 | 1 |
-| **the drawn scene out of reach from where the player engages** (any of the four above) | | **53** |
-
-Level cutscenes (moments, when they walk Shepard): 4,374 level matinees, 286 with a group of Shepard's (`PC_`, `HMF_PC_`, `Player`),
-274 with a move track on it, 28 moving him 1.5 m or more (ME2's ANIMCUTSCENEs park his pawn at the origin and play a stand-in on that
+Of the 434 held in the world: a wheel 418; Shepard seated in a line 24; a ride (what he stands on moves) 8; the game's black 76; a
+scene action 6; the game walks him in a line (a move track, `pace`) 16, past the 4 m circle 7; a trigger near the stage 113; a
+walking gesture on Shepard's track with no move track 286 (they never moved his pawn: 1.5). Moments (level matinees moving Shepard
+1.5 m or more): 39, all with a director, 30 over 4 m (ME2's ANIMCUTSCENEs park his pawn at the origin and play a stand-in on his
 group: research/le2-conversations-in-world.md 6.2).
 
-**Read the two verdict rows together.** ME1's verdict rule ("framed, or the game walks Shepard himself during a line": the 3D screen)
-would send 400 of ME2's 582 to the screen, because ME2's lines move their camera booms (265 framed by ME1's quarter-of-the-lines
-rule) and walk Shepard by gesture (337). ME1 sent 21 of 491. The sequels' module does not use ME1's verdict: it holds 408 in the world
-and sends the presence and acted-on tables' 174 to the screen. That is the right call for "feels like ME1" (ME1 kept six framed
-scenes in the world once seen, `SEEN_IN_WORLD`; a moving camera boom is no reason for the 3D screen when the head is the camera, and the
-walking gestures on Shepard's track do not move him: 1.5).
+| Start positions (this lane's question) | played in the conversation mode | held in the world |
+|---|---|---|
+| a line animates the scene's own door (`sceneDoor`: a door, gate, hatch or shutter group that moves or animates) | 14 | 9 |
+| the scene starts as the player opens a door (`doorEvent`: its event's originator a door) | 17 | 12 |
+| a placed `SFXDoor` between where the player engages and the owner or the stage (`doorBetween`) | 2 | 1 |
+| the owner or the stage more than 4 m from where the player engages (`beyondLeash`) | 62 | 47 |
+| the start's script teleports the player first (`teleport`; over 4 m from the event's originator 1) | 16 | |
+| **the drawn scene out of reach from where the player engages** (any of the four first) | | **55** (21 by a door) |
 
-### 1.3 The walking question's cases on ME2 (AUD3 owns the switch)
+**Read the verdicts together.** ME1's verdict rule ("framed, or the game walks Shepard himself during a line": the 3D screen) would
+send 280 of ME2's 625 to the screen, because ME2's lines move their camera booms (279 framed by ME1's quarter-of-the-lines rule).
+ME1 sent 21 of 491. The sequels' module does not use ME1's verdict: it holds 434 in the world and sends the presence and acted-on
+tables' 191 to the screen. That is the right call for "feels like ME1" (ME1 kept six framed scenes in the world once seen,
+`SEEN_IN_WORLD`; a moving camera boom is no reason for the 3D screen when the head is the camera).
 
-Where the owner can meet "not allowed to walk" on ME2, counted (conversations held in the world today, 408):
-1. **The wheel up** (the stick is the wheel's, `cw::StickWalks`): 393 have a wheel; most of a conversation's time is the wheel's.
-2. **The boundary** (4 m around where the conversation began, `worldMoveLeashM`): 45 have the owner or the stage beyond it from where
-   the player engages. **A sequel-only gap:** the sequels' boundary stays around where the conversation began even after a walk-in
-   opening (ME1 moved it to the mark in research/69 item 39); a walk-in mark beyond 4 m is out of reach on ME2 and ME3 (section 3).
-3. **A seat** (`SeatStick`): 23 seat Shepard in a line.
-4. **Shepard's walking gestures** (281): they do not move his pawn (1.5); nothing to meet there.
-5. **Moments** (274 level cutscenes with a move track on his group): the view is the player's, the stick walks within 4 m of
-   Shepard's place; ME2's cutscenes park his pawn at the origin and play a stand-in, so the boundary is the stand-in's world.
-6. **Sent to the screen** (174 at their start by the tables, plus the run-time presence rules and remote shots): no walking at all.
-7. **The trigger guard** (`worldMoveTriggers`) is ME1's; the sequels' stick step has neither ME1's wall check nor its trigger guard
-   (it walks through what `SetLocation` lets it: section 4).
+### 1.3 The walking question's cases on ME2 (lane AUD3's question: research/97 is its record)
+
+Where the owner can meet "not allowed to walk" on ME2 (of the 434 held in the world): the wheel up (418 have a wheel; the stick is
+the wheel's while it is up), the 4 m circle (47 with the owner or the stage beyond it from where the player engages; 7 whose line
+walks Shepard past it), a seat (24), the game's black (76), a ride (8), a scene action (6); sent to the screen at the start (191); a
+trigger's edge (113 with one near the stage, `worldMoveTriggers 2` on the sequels since research/97). **A sequel-only gap of this
+lane's question:** a walk-in opening kept the player where he engaged, the circle there (ME1 moved it to the mark: research/69 item
+39): section 3. ME2's walking gestures (286) do not move his pawn (1.5): nothing to meet there.
 
 ### 1.4 The shape of the owner's Miranda scene, counted (offline)
 
-Of the 408 held in the world today, **53** have the drawn scene out of the player's reach from where he engages (census flags, a
-union): **21** by a door (9 whose lines animate the scene's own door, 12 that start as the player opens a door, 1 with a placed
-door between), **45** with the owner or the stage more than 4 m from the engage point (median 7.6 m; 13 of them also by a door).
-By kind: framed 33, walks 13, stage 6, free 1. What the run-time opening makes of each (stay, walk-in, cut) needs the game: the
-census knows the engage point and the owner, not Shepard's mark (the stage type's node offsets are in its archetype).
+Of the 434 held in the world, **55** have the drawn scene out of the player's reach from where he engages (the census's start flags, a
+union): **21** by a door (9 whose lines animate the scene's own door, 12 that start as the player opens a door, 1 with a placed door
+between), **47** with the owner or the stage more than 4 m from the engage point (13 of them also by a door); 48 of the 55 have a
+wheel. By kind: framed 32, stage 17, walks 5, free 1. What the run-time opening makes of each (stay, walk-in, cut) needs the game:
+the census knows the engage point and the owner, not Shepard's mark (the stage type's node offsets are in its archetype).
 
 ### 1.5 A correction the game made: ME2's walking gestures do not move Shepard's pawn
 
@@ -112,8 +103,9 @@ undoes (`start.walkM`) in case a scene's gesture does move him.
 
 ### 2.1 The set and its first baseline
 
-`tools/sequel-conversation-audit.ps1` (ME1's `conversation-audit.ps1`'s twin; `tools/sequel-conversation-audit-set.json`, baseline
-`tools/sequel-conversation-audit-baseline.json`) plays one scene per kind through the sequels' runner and judges it by
+`tools/sequel-conversation-audit.ps1 -Game LE2` (ME1's `conversation-audit.ps1`'s twin, either sequel's set since the merge with lane
+AUD3; ME2's `tools/conversation-audit-set-le2.json`, baseline `tools/conversation-audit-baseline-le2.json`, both named
+`sequel-conversation-audit-*` when they were written) plays one scene per kind through the sequels' runner and judges it by
 `tools/scene_audit.py` unchanged. Run on the fake headset in stretch `20261128-182146-355-LE2-aud2-ab` (`-NoPrep -WriteBaseline`, then
 `-NoPrep -Canaries`; restored with 0 differences; about 9 minutes for the set, 3 for the broken runs):
 
@@ -190,7 +182,8 @@ sight) or a cut (out of sight: the door not yet slid open), and on the sequels a
 
 The steps (a stretch open: `prep.ps1`, `launch.ps1`): load the scene (Miranda: the state-100 fixture as the test career's
 `Save_0991`, then `mevr instances SFXGame.SFXPawn_PlayerVanguard` and `mevr setloc 0 5290 -16896 1331`; Tali: as the set's walk-up),
-`mevr convo startplace player` and `mevr convo walls off` (A, today's) or `startplace scene` and `walls on` (B), then
+`mevr convo startplace player` and the pre-merge `mevr convo walls off` (A, today's) or `startplace scene` and `walls on` (B; since
+the merge with lane AUD3 the walls are the walk guard's, `mevr convo walkguard doors on|off`, section 4), then
 `conversation-world.ps1 -Holder <you> -Start a -FaceYaw 180 -Pitch -15 -Seconds 36 -Every 6 -Stances -Hands chest -Walk 4` (Miranda;
 Tali with the set's `-Before` and `-Start fire:...`; the stick pushed forward 4 s after the first snapshot); read the opening lines,
 the records' `start` and `player.boundary`, the end line's `walked`.

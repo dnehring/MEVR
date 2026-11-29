@@ -1,0 +1,46 @@
+{
+ "scenes": {
+  "LE3:SeqAct_Interp BioD_CitHub_WardsFlux.TheWorld.PersistentLevel.Main_Sequence.Drinking.SeqAct_Interp_0": {
+   "atBody": 0,
+   "atYou": 0,
+   "faceOffMedianDeg": null,
+   "findings": [],
+   "gapP90M": 0.14,
+   "handsOffMaxM": 0.11,
+   "looksMeant": 0,
+   "moment": true,
+   "opening": "moment",
+   "records": 12,
+   "staged": false
+  },
+  "LE3:citdoc_vengeance_sommers_d_dlg": {
+   "atBody": 0,
+   "atYou": 1,
+   "faceOffMedianDeg": 41,
+   "findings": [
+    "face-off-you"
+   ],
+   "gapP90M": 0.09,
+   "handsOffMaxM": 0.07,
+   "looksMeant": 8,
+   "moment": false,
+   "opening": "cut",
+   "records": 35,
+   "staged": false
+  },
+  "LE3:cithub_avina_camps_d_dlg": {
+   "atBody": 0,
+   "atYou": 6,
+   "faceOffMedianDeg": 25,
+   "findings": [],
+   "gapP90M": 0.09,
+   "handsOffMaxM": 0.1,
+   "looksMeant": 11,
+   "moment": false,
+   "opening": "stay",
+   "records": 12,
+   "staged": false
+  }
+ },
+ "written": "2026-11-28T18:20:30"
+}
