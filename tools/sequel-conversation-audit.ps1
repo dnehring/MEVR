@@ -3,7 +3,7 @@
 # tools/conversation-audit.ps1, the skill `first-person-scene-audit`): every scene of the game's set
 # (tools/conversation-audit-set-le2.json, tools/conversation-audit-set-le3.json) from its save or fixture, with the overhead
 # records on, through the sequels' runner (tools/le2-halcyon-run: prep, launch, load, the set's route, the scene by
-# conversation-world.ps1 or, for an entry with a walk `rule`, conversation-walk.ps1; finish), then the rules' findings
+# conversation-world.ps1 or, for an entry with `walkCheck`, conversation-walk.ps1; finish), then the rules' findings
 # (tools/scene_audit.py through tools/conversation-stance.py) compared with the game's baseline
 # (tools/conversation-audit-baseline-le2.json, -le3.json). About 2 minutes a scene.
 #
@@ -17,8 +17,9 @@
 # never written) or a `fixture` (written into the run's own slot 990-999 of a test career: lazarus-fixture.py with `state`, else
 # copied), `route` (console lines after the load; after a `mevr convo pick` or an `open` the world is waited for), `before` (lines
 # conversation-world.ps1 runs after the world mode is on), `start` (`a`, `fire:<Class>:<text>`, else waited for: the save or the
-# level plays it), `startInput`, `seconds`, `faceYaw`, `pitch`, `replies`, `pick`, `walk`, `rule` (wheel|always: played by
-# conversation-walk.ps1), `moment`. ME3 runs with -RendererPreview on every runner command (the skill `sequel-run`).
+# level plays it), `startInput`, `seconds`, `faceYaw`, `pitch`, `replies`, `pick`, `walk`, `walkCheck` (true: played by
+# conversation-walk.ps1, the stick pushed at each wheel and after the pick), `moment`. ME3 runs with -RendererPreview on every
+# runner command (the skill `sequel-run`).
 # -NoPrep plays in the stretch the holder already has open (prep.ps1 and launch.ps1 done; nothing restored at the end); without it
 # the script opens a stretch (prep.ps1 -BuildDir, launch.ps1) and closes it (finish.ps1) whatever happened. Take the run lock first
 # (tools\le2-halcyon-run\run-lock.ps1 -Take -Wait -Holder <you>). Exit code 1 on a regression or a broken run that passed clean.
@@ -105,11 +106,11 @@ function Play-Scene($s, [string[]]$extraBefore, [string[]]$finally) {
     $tag = (($s.key -split '[:. ]')[-1] -replace '[^A-Za-z0-9_-]', '-')
     $start = if ($s.start -match '^(a|fire:.+)$') { $s.start } else { 'wait' }  # else the save or the level plays it
     $before = @($s.before) + @($extraBefore) | Where-Object { $_ }
-    # An entry of the walking question (research/97) or one the save or level starts by itself: conversation-walk.ps1 (it waits for
-    # a scene, `-Start wait`), with the entry's walk rule (today's, `wheel`, when it names none).
-    $walkRule = [bool]$s.rule -or $start -eq 'wait'
-    if ($walkRule) {
-        $cw = @{ Holder = $Holder; Game = $game; Start = $start; Rule = $(if ($s.rule) { $s.rule } else { 'wheel' }); Stances = $true; Tag = $tag }
+    # An entry of the walking check (research/97 section 5.6, `walkCheck`) or one the save or level starts by itself:
+    # conversation-walk.ps1 (it waits for a scene, `-Start wait`).
+    $walkCheck = [bool]$s.walkCheck -or $start -eq 'wait'
+    if ($walkCheck) {
+        $cw = @{ Holder = $Holder; Game = $game; Start = $start; Stances = $true; Tag = $tag }
         if ($null -ne $s.startInput) { $cw.StartInput = [int]$s.startInput }
         if ($s.moment) { $cw.Moment = $true }
     } else {
@@ -124,7 +125,7 @@ function Play-Scene($s, [string[]]$extraBefore, [string[]]$finally) {
     if ($s.seconds) { $cw.Seconds = [double]$s.seconds }
     if ($null -ne $s.pitch) { $cw.Pitch = [double]$s.pitch }
     if ($before.Count -gt 0) { $cw.Before = [string[]]$before }
-    $script = if ($walkRule) { 'conversation-walk.ps1' } else { 'conversation-world.ps1' }
+    $script = if ($walkCheck) { 'conversation-walk.ps1' } else { 'conversation-world.ps1' }
     if ($Plan) {
         Write-Host ("{0}: load {1}; route [{2}]; {3} {4}" -f $s.key, $save, (@($s.route) -join '; '), $script,
             (($cw.GetEnumerator() | ForEach-Object { "-$($_.Key) $($_.Value -join ',')" }) -join ' '))

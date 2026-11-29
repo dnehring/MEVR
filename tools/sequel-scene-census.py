@@ -26,15 +26,16 @@ ME1's verdict, its rule unchanged (conversation-scan.py `verdict`): screen (fram
 5.1: framing is no reason there): the sequels' verdict is the module's own, offline: `noplace` (the presence table,
 cw::NoPlaceForPlayer), `actedon` (the acted-on table, cw::OthersActOnPlayer), else `world`.
 
-What holds the player still, or would (the owner, 2026-11-28: walk at a capped speed inside the max circle, held still only where it
-is imperative or he is seated): per conversation shown in the world, from its lines,
-  seat       Shepard sits in a line (a sitting pose on the player's gesture track): the stick never walks a seat (the rule today)
-  ride       a shuttle, car, lift, tram or a door the scene runs moves more than 1.5 m in a line (what he stands on moves)
-  black      a line holds a black-screen track, or the start comes out of black (the game's black moves the player: a cut)
+What holds the player still (the owner's walking rule for the sequels, 2026-11-28, research/97 section 5.6: no walk with the wheel
+up, seated, in the game's black, on a moving lift or ride, or while a scene action has his hands; the circle follows a walk-and-talk):
+per conversation shown in the world, from its lines,
+  seat       Shepard sits in a line (a sitting pose on the player's gesture track): the stick never walks a seat
+  ride       a shuttle, car, lift, tram or a door the scene runs moves more than 1.5 m in a line (what he stands on moves: held)
+  black      a line holds a black-screen track, or the start comes out of black (the game's black moves the player: held)
   pace       the game walks Shepard more than 1.5 m in a line (a walk-and-talk: his track withheld, the scene sets where he goes)
-  far        ... and the line's walk ends past today's circle (4 m from where it began): the player can't follow it today
-  trigger    a placed trigger within the circle and 3 m of the stage (the walk's guard on ME1; none on the sequels today)
-  wheel      a wheel (a standard reply): the stick is the wheel's while it is up (today's rule)
+  far        ... and the line's walk ends past the circle (4 m from where it began): the circle follows a continuous walk since 2026-11-28
+  trigger    a placed trigger within the circle and 3 m of the stage (the walk's guard: on ME1, and on the sequels since research/97)
+  wheel      a wheel (a standard reply): the stick is the wheel's while it is up (the rule)
 Moments (level matinees, not a conversation's lines, that move Shepard more than 1.5 m): counted by director, seat and black.
 Start positions (lane AUD2's question, research/96 section 1.4, counted here for each sequel): a start whose script teleports the
 player before it, from an event at a door (its originator a door: the scene's people beyond the door he opens) or a teleport over

@@ -9,9 +9,10 @@
 // level trigger's edge in a step that moves his pawn (worldMoveTriggers: a trigger's touch belongs to the level's script). The sequels
 // had the circle and the people of the conversation only, with the keys hard-coded (research/97 "Sequel-only gaps"); `mevr convo
 // walkguard off` is that old walk for an A/B (the broken run).
-// When the stick walks is cw::DecideWalk's: today's rule (the wheel up keeps the stick, latched after a pick, never out of a seat)
-// or, behind [Cinematics] worldWalkWheelUp / `mevr convo walkrule always`, the owner's direction of 2026-11-28 (the wheel up walks at
-// worldMoveWheelSpeedMS, held only where imperative; the circle follows a walk-and-talk, cw::FollowSceneWalk).
+// When the stick walks is cw::DecideWalk's, the one rule the owner approved on 2026-11-28 (research/97 section 5.6): the wheel up
+// keeps the stick, latched after a pick (and through a cut) until let go, and no walk while seated, during the game's black (and
+// 1.5 s after), on a moving lift or ride, or while a scene action has his hands; the circle follows a walk-and-talk
+// (cw::FollowSceneWalk).
 // What the player met is measured (WalkStats: the seconds he pushed the stick and it walked, or was held and why), logged at each
 // scene's end, carried in the records from above (`player.walk`) and printed by `mevr convo walking`.
 
@@ -204,9 +205,8 @@ std::pair<double, double> WalkStick(vr::controllers::State const& pads) {
     return pads.active ? std::pair<double, double>{pads.left.stickX, pads.left.stickY} : std::pair<double, double>{0.0, 0.0};
 }
 
-// The facts of cw::DecideWalk that every held scene shares; the scene's measures note the rule they were taken under.
+// The facts of cw::DecideWalk that every held scene shares; the scene's measures note the trigger mode they were taken under.
 cw::WalkFacts SharedWalkFacts(WalkStats& w, double magnitude, std::uint32_t& cutSeen) {
-    w.always = gSettings.walkRule == cw::WalkRule::Always;
     w.triggers = WalkTriggerMode();
     std::uint64_t const now = GetTickCount64();
     cw::WalkFacts f;
@@ -225,8 +225,7 @@ void NoteWalkHeld(WalkStats& w, cw::WalkHold hold, double dt, char const* what, 
     w.holdS[i] += dt;
     if (!w.logged[i]) {
         w.logged[i] = true;
-        log::Info("conversation world: {} {}: the stick is pushed and doesn't walk: {} (walk rule: {})", what, serial, cw::Name(hold),
-            cw::Name(gSettings.walkRule));
+        log::Info("conversation world: {} {}: the stick is pushed and doesn't walk: {}", what, serial, cw::Name(hold));
     }
 }
 
@@ -249,22 +248,22 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
     double const magnitude = std::hypot(sx, sy);
     bool const pushed = magnitude > kWalkPushed;
     if (pushed) w.stickS += dt;
+    // The circle: around where the conversation began, following where the scene walks him (a walk-and-talk). Followed every tick,
+    // the walk held or not: a scene that walks him while the wheel is up or the walk is held is still one continuous walk.
+    std::optional<cw::Vec3> const wants = gC.sceneWantsShepard ? std::optional<cw::Vec3>(cw::Vec3{gC.sceneWants.x, gC.sceneWants.y, gC.sceneWants.z})
+                                                               : std::nullopt;
+    cw::Vec3 const anchor = cw::FollowSceneWalk(gC.circleFollow, {gC.start.x, gC.start.y, gC.start.z}, wants);
     cw::WalkFacts facts = SharedWalkFacts(w, magnitude, gC.walkCutSeen);
     facts.wheelUp = wheelUp;
     facts.seated = SeatStick(gC.seat, gC.seatPlace);
-    double const wheelScale = gSettings.speedUnitsPerS > 0.0 ? gSettings.wheelUpSpeedUnitsPerS / gSettings.speedUnitsPerS : 0.5;
-    cw::WalkDecision const d = cw::DecideWalk(gC.latch, facts, gSettings.walkRule, wheelScale);
+    cw::WalkDecision const d = cw::DecideWalk(gC.latch, facts);
     if (!d.walks) {
         ++gC.wheelHeld;
         if (pushed) NoteWalkHeld(w, d.hold, dt, "conversation", gC.serial);
         return;
     }
-    // The circle: around where the conversation began; under the owner's direction it follows where the scene walks him.
-    std::optional<cw::Vec3> const wants = gC.sceneWantsShepard ? std::optional<cw::Vec3>(cw::Vec3{gC.sceneWants.x, gC.sceneWants.y, gC.sceneWants.z})
-                                                               : std::nullopt;
-    cw::Vec3 const anchor = cw::FollowSceneWalk(gC.circleFollow, {gC.start.x, gC.start.y, gC.start.z}, wants, gSettings.walkRule);
     cw::Vec3 const from{gC.pin.x, gC.pin.y, gC.pin.z};
-    cw::PlayerStep const step = cw::StepPlayer(from, anchor, gSettings.leashUnits, sx, sy, yawDeg, gSettings.speedUnitsPerS * d.speedScale, dt);
+    cw::PlayerStep const step = cw::StepPlayer(from, anchor, gSettings.leashUnits, sx, sy, yawDeg, gSettings.speedUnitsPerS, dt);
     if (!step.moved) {
         if (pushed && step.atLeash) w.leashS += dt;
         return;
@@ -323,14 +322,14 @@ void WalkMomentTick(ue3::Object* pawn, ue3::Vector const& shepardAt, vr::control
     cw::WalkFacts facts = SharedWalkFacts(w, magnitude, gM.walkCutSeen);
     // ME1's "the stick walks everywhere but a seat" (its MovePlayer), in moments too since research/97 (the walk guard's).
     facts.seated = gWalkGuardOn && SeatHolding(gM.seat, gM.seatPlace);
-    cw::WalkDecision const d = cw::DecideWalk(gM.latch, facts, gSettings.walkRule, 1.0);
+    cw::WalkDecision const d = cw::DecideWalk(gM.latch, facts);
     if (!d.walks) {
         if (pushed) NoteWalkHeld(w, d.hold, dt, "moment", gM.serial);
         return;
     }
     cw::Vec3 const from{gM.feet.x, gM.feet.y, gM.feet.z};
     cw::PlayerStep const step = cw::StepPlayer(from, {shepardAt.x, shepardAt.y, shepardAt.z}, gSettings.leashUnits, sx, sy, yawDeg,
-        gSettings.speedUnitsPerS * d.speedScale, dt);
+        gSettings.speedUnitsPerS, dt);
     if (!step.moved) {
         if (pushed && step.atLeash) w.leashS += dt;
         return;
@@ -375,18 +374,19 @@ std::string WalkSummary(WalkStats const& w, char const* what, std::uint32_t seri
     }
     if (w.leashS > 0.0) held += std::format("{}the circle's edge {:.1f} s", held.empty() ? "" : ", ", w.leashS);
     if (w.peopleS > 0.0) held += std::format("{}a person in the way {:.1f} s", held.empty() ? "" : ", ", w.peopleS);
+    // (`m of it with the wheel up` is a check: the wheel up keeps the stick, so it reads 0.)
     return std::format("walk: {} {}: held {:.1f} s (the wheel up {:.1f} s); the stick pushed {:.1f} s, walked {:.1f} s ({:.2f} m, {:.2f} m of it with "
-                       "the wheel up); held: {}{} (walk rule: {}; guard {}; triggers {})",
+                       "the wheel up); held: {}{} (guard {}; triggers {})",
         what, serial, w.heldS, w.wheelUpS, w.stickS, w.walkedS, w.walkedUnits / 100.0, w.wheelUpWalkedUnits / 100.0,
         held.empty() ? std::string("never") : held, w.trigger.empty() ? std::string() : " (the trigger " + w.trigger + ")",
-        (w.triggers < 0 ? gSettings.walkRule == cw::WalkRule::Always : w.always) ? "always" : "wheel down", gWalkGuardOn ? "on" : "off",
+        gWalkGuardOn ? "on" : "off",
         [&] {
             int const mode = w.triggers < 0 ? WalkTriggerMode() : w.triggers;
             return mode == 0 ? "none" : mode == 2 ? "the script's" : "all";
         }());
 }
 
-// The records' `player.walk` (research/97): the rule, the circle, this scene's measures so far.
+// The records' `player.walk` (research/97): the guard, the circle, this scene's measures so far.
 std::string WalkJson(bool moment) {
     WalkStats const& w = moment ? gM.walk : gC.walk;
     std::string holds;
@@ -398,29 +398,16 @@ std::string WalkJson(bool moment) {
     }
     if (w.leashS > 0.0) holds += std::format("{}\"the circle's edge\": {:.2f}", holds.empty() ? "" : ", ", w.leashS);
     if (w.peopleS > 0.0) holds += std::format("{}\"a person in the way\": {:.2f}", holds.empty() ? "" : ", ", w.peopleS);
-    cw::Vec3 const centre = moment ? cw::Vec3{} : (gC.circleFollow.have && gSettings.walkRule == cw::WalkRule::Always ? gC.circleFollow.centre
-                                                                                                                     : cw::Vec3{gC.start.x, gC.start.y, gC.start.z});
-    return std::format("{{\"rule\": \"{}\", \"guard\": {}, \"heldS\": {:.2f}, \"wheelUpS\": {:.2f}, \"stickS\": {:.2f}, \"walkedS\": {:.2f}, "
+    cw::Vec3 const centre = moment ? cw::Vec3{} : (gC.circleFollow.have ? gC.circleFollow.centre : cw::Vec3{gC.start.x, gC.start.y, gC.start.z});
+    return std::format("{{\"guard\": {}, \"heldS\": {:.2f}, \"wheelUpS\": {:.2f}, \"stickS\": {:.2f}, \"walkedS\": {:.2f}, "
                        "\"walkedM\": {:.2f}, \"wheelUpWalkedM\": {:.2f}, \"held\": {{{}}}, \"circle\": {}, \"followedM\": {:.2f}}}",
-        (w.triggers < 0 ? gSettings.walkRule == cw::WalkRule::Always : w.always) ? "always" : "wheel", gWalkGuardOn ? "true" : "false",
-        w.heldS, w.wheelUpS, w.stickS,
+        gWalkGuardOn ? "true" : "false", w.heldS, w.wheelUpS, w.stickS,
         w.walkedS, w.walkedUnits / 100.0, w.wheelUpWalkedUnits / 100.0, holds,
         moment ? std::string("null") : P3(ik::Vec3{centre.x, centre.y, centre.z}), moment ? 0.0 : gC.circleFollow.followedUnits / 100.0);
 }
 
-// `mevr convo walk|walkrule|walkguard|walking` (research/97).
+// `mevr convo walk|walktriggers|walkguard|walking` (research/97).
 std::optional<std::string> WalkConsole(std::string const& a) {
-    if (a.rfind("walkrule", 0) == 0) {
-        std::string v = a.substr(8);
-        v.erase(0, v.find_first_not_of(' '));
-        if (v == "auto") gWalkRuleOverride.reset();
-        else if (!v.empty()) gWalkRuleOverride = cw::ParseWalkRule(v, cw::WalkRule::WheelDown);
-        gSettingsMs = 0;
-        RefreshSettings();
-        return std::format("conversation world: the walk rule {} ({}); the wheel-up speed {:.2f} m/s of {:.2f}", cw::Name(gSettings.walkRule),
-            gWalkRuleOverride ? "mevr convo walkrule" : "[Cinematics] worldWalkWheelUp", gSettings.wheelUpSpeedUnitsPerS / 100.0,
-            gSettings.speedUnitsPerS / 100.0);
-    }
     if (a.rfind("walktriggers", 0) == 0) {
         std::string v = a.substr(12);
         v.erase(0, v.find_first_not_of(' '));
@@ -446,10 +433,10 @@ std::optional<std::string> WalkConsole(std::string const& a) {
             gSettings.moveTriggers ? "kept" : "free (worldMoveTriggers = 0)");
     }
     if (a == "walking") {
-        return std::format("conversation world: {}; {}; the circle {:.1f} m, {:.2f} m/s ({:.2f} with the wheel up), {:.2f} m clear of people",
+        return std::format("conversation world: {}; {}; the circle {:.1f} m, {:.2f} m/s with the wheel down, {:.2f} m clear of people",
             gC.on ? WalkSummary(gC.walk, "conversation", gC.serial) : std::string("no conversation"),
             gM.on ? WalkSummary(gM.walk, "moment", gM.serial) : std::string("no moment"), gSettings.leashUnits / 100.0,
-            gSettings.speedUnitsPerS / 100.0, gSettings.wheelUpSpeedUnitsPerS / 100.0, gSettings.clearUnits / 100.0);
+            gSettings.speedUnitsPerS / 100.0, gSettings.clearUnits / 100.0);
     }
     if (a.rfind("walk", 0) == 0) {
         std::istringstream in(a.substr(4));
@@ -466,8 +453,7 @@ std::optional<std::string> WalkConsole(std::string const& a) {
         seconds = std::clamp(seconds, 0.1f, 60.0f);
         gWalkOverride = {std::clamp(x, -1.0f, 1.0f), std::clamp(y, -1.0f, 1.0f), GetTickCount64() + static_cast<std::uint64_t>(seconds * 1000.0f)};
         log::Info("conversation world: the test stick ({:.2f}, {:.2f}) for {:.1f} s (mevr convo walk)", gWalkOverride.x, gWalkOverride.y, seconds);
-        return std::format("conversation world: the stick ({:.2f}, {:.2f}) for {:.1f} s (walk rule: {})", gWalkOverride.x, gWalkOverride.y, seconds,
-            cw::Name(gSettings.walkRule));
+        return std::format("conversation world: the stick ({:.2f}, {:.2f}) for {:.1f} s", gWalkOverride.x, gWalkOverride.y, seconds);
     }
     return std::nullopt;
 }

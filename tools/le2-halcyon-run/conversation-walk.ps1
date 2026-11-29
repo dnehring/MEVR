@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: MIT
-# Walking in a first-person scene on ME2 and ME3, A/B by script on the fake headset (research/97, lane AUD3): with a stretch open
-# (prep.ps1, launch.ps1, load.ps1) the world mode on for this session, a walk rule and the walk's guard set (`mevr convo walkrule
-# wheel|always`, `mevr convo walkguard on|off`), a scene started, and the stick pushed by the mod's test stick (`mevr convo walk x y s`,
-# ME1's console word: no game pad, so the game's own wheel is not steered) at each wheel while it is up and again during the line
-# after the pick, then the walk's own account (`mevr convo walking`, the scene's `walk:` end line) and the records from above.
+# Walking in a first-person scene on ME2 and ME3, by script on the fake headset (research/97, lane AUD3; the rule the owner approved
+# on 2026-11-28, research/97 section 5.6): with a stretch open (prep.ps1, launch.ps1, load.ps1) the world mode on for this session,
+# the walk's guard set (`mevr convo walkguard on|off`), a scene started, and the stick pushed by the mod's test stick (`mevr convo walk
+# x y s`, ME1's console word: no game pad, so the game's own wheel is not steered) at each wheel while it is up (the rule holds it:
+# the `walk:` end line's metres with the wheel up read 0) and again during the line after the pick, then the walk's own account
+# (`mevr convo walking`, the scene's `walk:` end line) and the records from above.
 #
 #   tools\le2-halcyon-run\conversation-walk.ps1 -Holder <you> [-Game LE2|LE3] -Start fire:<Class>:<text>|wait [-StartInput 0]
-#       [-Rule wheel|always] [-Guard on|off] [-Triggers auto|all|script|off] [-Wheels 2] [-PushS 3] [-Seconds 60] [-Tag walk] [-Stances] [-Before 'line', ...]
+#       [-Guard on|off] [-Triggers auto|all|script|off] [-Wheels 2] [-PushS 3] [-Seconds 60] [-Tag walk] [-Stances] [-Before 'line', ...]
 #       [-Moment] [-Pitch <deg>]   (through powershell -File: -Before 'line one | line two | sleep:3')
 #
 # -Wheels <n>   the wheels walked at (each: forward while it is up, then the reply at its first card, then back during the line
@@ -19,7 +20,6 @@ param(
     [ValidateSet('LE2', 'LE3')][string]$Game = 'LE3',
     [Parameter(Mandatory)][string]$Start,
     [int]$StartInput = 0,
-    [ValidateSet('wheel', 'always')][string]$Rule = 'wheel',
     [ValidateSet('on', 'off')][string]$Guard = 'on',
     [ValidateSet('auto', 'all', 'script', 'off')][string]$Triggers = 'auto',
     [int]$Wheels = 2,
@@ -56,9 +56,8 @@ function WheelCard {
 }
 $from = (ReadLines $log).Count
 $started = Get-Date
-Steer-Note ("conversation walk on {0}: rule {1}, guard {2}, start {3}" -f $name, $Rule, $Guard, $Start)
+Steer-Note ("conversation walk on {0}: guard {1}, start {2}" -f $name, $Guard, $Start)
 Steer-Note ('world: ' + (Steer-Ask 'mevr convo world on').Trim())
-Steer-Note ('rule: ' + (Steer-Ask "mevr convo walkrule $Rule").Trim())
 Steer-Note ('guard: ' + (Steer-Ask "mevr convo walkguard $Guard").Trim())
 Steer-Note ('triggers: ' + (Steer-Ask "mevr convo walktriggers $Triggers").Trim())
 if ($Stances) { Steer-Note ('stances: ' + (Steer-Ask 'mevr convo stances on').Trim()) }
@@ -121,7 +120,6 @@ try {
     Steer-Ask 'mevr convo walk off' | Out-Null
     Steer-Stop
     if ($Stances) { Steer-Note ('stances back: ' + (Steer-Ask 'mevr convo stances auto').Trim()) }
-    Steer-Note ('rule back: ' + (Steer-Ask 'mevr convo walkrule auto').Trim())
     Steer-Note ('guard back: ' + (Steer-Ask 'mevr convo walkguard on').Trim())
     Steer-Note ('triggers back: ' + (Steer-Ask 'mevr convo walktriggers auto').Trim())
     Steer-Note ('world back: ' + (Steer-Ask 'mevr convo world auto').Trim())
