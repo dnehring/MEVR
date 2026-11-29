@@ -4,6 +4,7 @@
 // lease, the traversal presentation, its galaxy window), its PlacePanel (every native panel in the room), the eye-image
 // seams (lane EY's) and ME3's own seam (src/halcyon/le3/mevr_bridge.h: OnPresent).
 #include "halcyon/le3/mevr_bridge.h"
+#include "halcyon/le3/d3d_capture.h"
 #include "core/Log.hpp"
 #include "core/vr/GalaxyMap.hpp"
 #include "game/NativeMapInput.hpp"
@@ -309,6 +310,8 @@ namespace ME2VR::MevrBridge {
 using namespace MevrSeams;
 void OnPresent() noexcept {
     mevr::host::testloop::OnPresent();
+    // The game's swap chain: its resizes and colour-space questions (plugin/HdrDisplayPolicy; acts once per vtable).
+    mevr::host::hdr_display::OnSwapChain(ME2VR::D3DCapture::GetGameSwapChain());
 #if defined(MEVR_WITH_MAIN_MENU)
     mevr::host::voice::OnPresent();
 #endif

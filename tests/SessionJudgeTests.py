@@ -247,6 +247,54 @@ try:
     with redirect_stdout(buffer):
         status = sj.main(['--mod', clean, '--expect', 'holster-stays-out'])
     check(status == 1, "--expect fails when the rule is quiet")
+
+    # Halcyon's STEREODEAD episodes: the owner's flat minute (dead most of the time) is bad; one load's refusal is not.
+    def halcyon(seconds_text):
+        return [f"2026-11-29 14:51:{s:06.3f} | [ME2XR] {t}" for s, t in seconds_text]
+    flat_halcyon = os.path.join(root, 'flat-halcyon.txt')
+    with open(flat_halcyon, 'w', encoding='utf-8') as f:
+        lines = [(0.0, "VR session ready; starting frame submission.")]
+        for k in range(10):
+            lines.append((1.0 + 5 * k, "[STEREODEAD] SFR presented but replay is a NO-OP for 21 frames (Draw returned in <100us = "
+                                       "rendered nothing) gm=0 -> both eyes same image"))
+            lines.append((4.5 + 5 * k, "[STEREODEAD] recovered - second eye rendering again"))
+        f.write("\n".join(halcyon(lines)) + "\n")
+    good_halcyon = os.path.join(root, 'good-halcyon.txt')
+    with open(good_halcyon, 'w', encoding='utf-8') as f:
+        f.write("\n".join(halcyon([(0.0, "VR session ready; starting frame submission."),
+                                   (1.0, "[STEREODEAD] SFR presented but replay REFUSED for 61 frames (gate: menuMode) -> both "
+                                         "eyes same image"),
+                                   (1.02, "[STEREODEAD] recovered - second eye rendering again"),
+                                   (55.0, "[PERF] avg=13.9ms")])) + "\n")
+    buffer = io.StringIO()
+    with redirect_stdout(buffer):
+        status = sj.main(['--mod', clean, '--halcyon', flat_halcyon, '--expect', 'stereo-dead-sustained'])
+    check(status == 0, "sustained STEREODEAD is bad:\n" + buffer.getvalue())
+    buffer = io.StringIO()
+    with redirect_stdout(buffer):
+        status = sj.main(['--mod', clean, '--halcyon', good_halcyon, '--expect-quiet', 'stereo-dead-sustained'])
+    check(status == 0, "a load's one STEREODEAD episode is not:\n" + buffer.getvalue())
+
+    # Gameplay snapshots with the same picture in both eyes; a menu's are excused, a stereo pair passes.
+    shots = os.path.join(root, 'snapshots')
+    os.makedirs(shots)
+    def shot(stem, mode, left, right):
+        with open(os.path.join(shots, stem + '.json'), 'w', encoding='utf-8') as f:
+            json.dump({"mod": {"gameMode": mode}}, f)
+        for eye, data in (('left', left), ('right', right)):
+            with open(os.path.join(shots, f"{stem}-source-{eye}.png"), 'wb') as f:
+                f.write(data)
+    shot('2026-11-29_14-56-24-630', 0, b'same', b'same')
+    shot('2026-11-29_14-57-00-000', 7, b'menu', b'menu')
+    shot('2026-11-29_14-58-00-000', 0, b'left', b'right')
+    out_shots = os.path.join(root, 'shots.json')
+    buffer = io.StringIO()
+    with redirect_stdout(buffer):
+        status = sj.main(['--mod', clean, '--snapshots', shots, '--json', out_shots, '--expect', 'snapshot-eyes-identical'])
+    with open(out_shots, encoding='utf-8') as f:
+        shot_findings = {x['id']: x for x in json.load(f)['findings']}
+    check(status == 0 and shot_findings.get('snapshot-eyes-identical', {}).get('count') == 1,
+          "one gameplay snapshot with identical eyes (the menu's excused):\n" + buffer.getvalue())
 finally:
     shutil.rmtree(root, ignore_errors=True)
 

@@ -4,7 +4,7 @@ headset that their own log already showed (VR cover counting 0 of 164 hits as co
 mission requires, arm IK falling to its third-person anchor at each crouch, holsters refusing in a fight), and nothing read it.
 
     python tools/session-judge.py --mod <Win64>/Logs/LE2MEVR.log [--halcyon %LOCALAPPDATA%/MELE2VR/MELE2VR_Log.txt]
-        [--crash-dir %LOCALAPPDATA%/MEVR [--since-file-time ISO]] [--since HH:MM:SS] [--until HH:MM:SS]
+        [--crash-dir %LOCALAPPDATA%/MEVR [--since-file-time ISO]] [--snapshots <folder>] [--since HH:MM:SS] [--until HH:MM:SS]
         [--json out.json] [--expect rule,rule...] [--expect-quiet rule,rule...] [--all]
 
 It prints one block per rule that fired: its severity (bad, warn, note), count, first and last times, why it matters and up to
@@ -521,6 +521,82 @@ def halcyon_findings(lines):
     return found
 
 
+HALCYON_LINE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+) \| (.*)$")
+
+
+def stereo_dead_time(lines):
+    """Halcyon's [STEREODEAD] episodes (the second eye missing: both eyes one picture) summed over the log's span. Bad when they
+    cover more than a fifth of it (the owner's flat ME2 of 2026-11-29 had 95 episodes in five minutes); a load's one episode or
+    a few bursts stay quiet."""
+    times, dead_since, dead, episodes = [], None, 0.0, 0
+    examples = []
+    for raw in lines:
+        m = HALCYON_LINE.match(raw)
+        if not m:
+            continue
+        t = datetime.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S.%f").timestamp()
+        times.append(t)
+        text = m.group(2)
+        if "[STEREODEAD] SFR presented but" in text:
+            episodes += 1
+            if dead_since is None:
+                dead_since = t
+            if len(examples) < 3:
+                examples.append(raw[:300])
+        elif "[STEREODEAD] recovered" in text and dead_since is not None:
+            dead += t - dead_since
+            dead_since = None
+    if not times:
+        return None
+    if dead_since is not None:
+        dead += times[-1] - dead_since
+    span = times[-1] - times[0]
+    if span <= 0 or episodes == 0 or dead / span <= 0.2:
+        return None
+    f = Finding(dict(id="stereo-dead-sustained", severity="bad",
+                     why="Halcyon's STEREODEAD episodes (no second eye: both eyes one picture) cover more than a fifth of the "
+                         "session (the owner's 'flat display, no life-size' of 2026-11-29; gotchas/me2-float-swap-chain)"))
+    f.count = episodes
+    f.summary = f"{dead:.0f} s of {span:.0f} s dead ({100 * dead / span:.0f}%) in {episodes} episodes"
+    f.examples = examples
+    return f
+
+
+def snapshot_eyes(directory):
+    """Eye snapshots (tools/snapshot.ps1) taken in gameplay (game mode 0 in the JSON) whose two source eyes are the same file:
+    the same picture in both eyes."""
+    if not directory or not os.path.isdir(directory):
+        return None
+    flat, seen = [], 0
+    for name in sorted(os.listdir(directory)):
+        if not name.endswith(".json"):
+            continue
+        stem = os.path.join(directory, name[:-5])
+        left, right = stem + "-source-left.png", stem + "-source-right.png"
+        if not (os.path.exists(left) and os.path.exists(right)):
+            continue
+        try:
+            with open(stem + ".json", encoding="utf-8-sig") as fh:
+                meta = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if (meta.get("mod") or {}).get("gameMode") != 0:
+            continue  # a menu or a screen may show one picture by design
+        seen += 1
+        with open(left, "rb") as a, open(right, "rb") as b:
+            if a.read() == b.read():
+                flat.append(name[:-5])
+    if not flat:
+        return None
+    f = Finding(dict(id="snapshot-eyes-identical", severity="bad",
+                     why="a gameplay eye snapshot whose left and right source images are the same picture: no stereo "
+                         "(gotchas/me2-float-swap-chain)"))
+    f.count = len(flat)
+    f.summary = f"{len(flat)} of {seen} gameplay snapshots"
+    f.examples = flat[:3]
+    return f
+
+
 def crash_files(directory, since_iso):
     found = []
     if not directory:
@@ -557,6 +633,7 @@ def main(argv):
     ap.add_argument("--mod", required=True, help="the mod's log (LE{n}MEVR.log or a copy)")
     ap.add_argument("--halcyon", help="Halcyon's log (MELE{n}VR_Log.txt or a copy)")
     ap.add_argument("--crash-dir", help="%%LOCALAPPDATA%%/MEVR: crash files written during the session count")
+    ap.add_argument("--snapshots", help="a folder of eye snapshots (tools/snapshot.ps1): gameplay ones with identical eyes are bad")
     ap.add_argument("--since-file-time", help="ISO time: crash files older than this are ignored")
     ap.add_argument("--since", help="HH:MM:SS: lines before are ignored")
     ap.add_argument("--until", help="HH:MM:SS: lines after are ignored")
@@ -575,6 +652,9 @@ def main(argv):
             findings.append(f)
     findings += warnings_by_module(entries)
     findings += halcyon_findings(read_lines(args.halcyon)) if args.halcyon else []
+    for extra in (stereo_dead_time(read_lines(args.halcyon)) if args.halcyon else None, snapshot_eyes(args.snapshots)):
+        if extra:
+            findings.append(extra)
     findings += crash_files(args.crash_dir, args.since_file_time)
     findings.sort(key=lambda f: (ORDER[f.rule["severity"]], -f.count))
 

@@ -68,7 +68,15 @@ DynamicRange_Auto` in GamerSettings.ini.
   makes; the captured swap chain's `CheckColorSpaceSupport` answers HDR10 and scRGB as not presentable with `hdrDisplay = -1`;
   its resizes and colour-space settings are logged. Whether that keeps ME2 at 8 bits while Virtual Desktop streams is
   unverified: the owner's next session says.
-- Open: SFR in the float frame needs the game's final backbuffer draw replayed onto pass 0's target (research/le2-hdr.md
+- Since 2026-11-29 ME2's SFR works in the float frame (`[MEVR]` in le2 d3d_capture.cpp: `MevrLearnFrameTarget`,
+  `SfrCountBackbufferDraw`, `MevrFloatFinalDraw`, `MevrFinishFloatPass0`). The game's own float target is learnt as the
+  backbuffer draw's source and its draws mark the passes. Pass 0's image is copied from it as pass 1 opens, and the game's
+  final draw is run once more on it into the left eye, so both eyes get the game's own tonemap. On the fake headset with
+  `hdrDisplay = 0` (title format 28, format 10 after the load's resize) the eyes differ by 35% of pixels with medians 70/70
+  and p90 227/227, 0.063 m apart. `hdrDisplay = -1` is unchanged (format 28, 33%, 46/46). The UI in a float frame still goes
+  into the eyes, not to the HUD panel (`IsUiDrawNow` wants format 28).
+- ME3: its capture rule (le3 `SfrMaybeCapturePass0AtClear`, armed by the first backbuffer write) would miss a float frame
+  the same way. Not reproduced yet: the runner's ME3 load stalled in the Citadel hub's GUI on 2026-11-29 (research/le2-hdr.md
   section 9).
 
 # Citations

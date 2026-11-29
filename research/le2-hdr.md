@@ -502,16 +502,35 @@ both eyes at one place: `[MEVR-STEREO] flat stereo: N of M life-size frames ...`
 and `float-swap-chain` mark both bad (ctest mevr-session-judge). On the owner's 14:50 log the judge now says
 `[bad] float-swap-chain`.
 
-**Next:**
+**How the game decides** (the new lines, fake headset, `hdrDisplay = 0`, DesiredRange SDR): the title's swap chain is
+format 28. At the load the game asks its swap chain `CheckColorSpaceSupport(1)` (scRGB, G10 P709), gets 0x3, calls
+`SetColorSpace1(1)` and `ResizeBuffers(..., format 10)`. With `hdrDisplay = -1` it asks about colour space 0 and stays at 28.
+The new `CheckColorSpaceSupport` answer (HDR10 and scRGB not presentable with -1) closes the path GetDesc1 alone left open.
 
-1. The owner's next session on Virtual Desktop shows which output and question decide. Read the `hdr display:` lines.
-2. SFR in a float frame, whatever decides it, since Windows HDR is the players' normal setup: record the game's
-   backbuffer draw (shaders, its constant buffers copied, sampler, input layout, viewport) at the end of each present.
-   Replay it at pass 1's opening, with the frame target as its source, into pass 0's snapshot (a format-10 texture, as the
-   backbuffer). Forcing an 8-bit swap chain at CreateSwapChain/ResizeBuffers was not tried: the game makes its own
-   render-target views on that buffer in the format it asked for.
-3. **[verify]** ME3: its renderer's capture is the same shape (le3 d3d_capture). Its runs on this machine (runner `-Sdr`) were
-   format 28; ME3 with Windows HDR and `hdrDisplay = 0` is unrun.
+**The fix (ME2):** SFR in the float frame, so stereo holds whatever decides (Windows HDR is the players' normal setup;
+the owner, 2026-11-29). `[MEVR]` in le2 d3d_capture.cpp:
+
+1. The game's float target is learnt as the backbuffer draw's pixel-shader source.
+2. Its draws count as the backbuffer's, so the clear-group rule sees pass 0 end (`[CLEARMAP] ... x@0 x@0 x@72 x@72~`).
+3. At pass 1's opening the target is copied raw (the `~` mark).
+4. At the frame's end the game's own final draw (its tonemap into the backbuffer, every state and constant bound) runs
+   once more, with the raw copy as its source and pass 0's snapshot as its target. Pass 0 counts as captured there.
+
+Fake headset, `hdrDisplay = 0`, through the load's resize to format 10: the eyes differ by 35% of pixels, median 70/70,
+p90 227/227, declared 0.063 m apart, STEREODEAD only at the load. `hdrDisplay = -1`: format 28, eyes 33% apart, 46/46, no
+change. Left: in a float frame the UI goes into the eyes, not to the HUD panel (`IsUiDrawNow` wants format 28).
+
+**Not tried:** forcing an 8-bit swap chain at CreateSwapChain/ResizeBuffers. The game makes its own render-target views on
+that buffer in the format it asked for.
+
+**ME3 [verify]:** its capture (le3 `SfrMaybeCapturePass0AtClear`) arms on the first backbuffer write before a scene clear,
+so a float frame would miss it the same way; the same four steps would fit there. Not reproduced: two runner loads of
+Save_0090 (hdrDisplay 0 put in the appended `[Colour]` after launch, since the preview's protected text has no key for it)
+reached BioP_CitHub but stayed in game mode 7 (load.ps1: "no stable gameplay"). ME3's GetDesc1 and swap-chain watch are in
+this build (plugin/HalcyonLe3Bridge OnPresent).
+
+**Next:** the owner's next session on Virtual Desktop shows which output and question decide; read the `hdr display:`
+lines.
 
 ## Sources
 
