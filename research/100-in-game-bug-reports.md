@@ -5,8 +5,9 @@
 "report a bug" through the voice recognizer, capturing the scene the way the test loop does, and filing a GitHub issue
 automatically. Can that work with the player unauthenticated, and what is the most streamlined loop?
 
-Status: investigation only; nothing is built. The interaction (phrase, gesture, confirmation) goes to the owner as options
-first (memory: ask-before-interaction-designs).
+Status: step 1 built 2026-11-29 (section 5), on the owner's choices: in our menu, not a gameplay phrase ("we risk not
+properly reporting them if it's just through typical gameplay"), the 30 s kept in memory only, the newest few reports kept,
+and Halcyon's log capped in the same work. Routes B and C (section 2) are not built.
 
 ## 1. What exists
 
@@ -93,6 +94,65 @@ Build it in two steps, each useful alone:
 
 Questions for the owner: the phrase and gesture; whether the 30 s ring recording is on by default (memory, a little CPU);
 whether voice clips may go into reports; B or C (or neither) for step 2; where logs may live if not the public issue.
+
+## 5. Step 1 as built (2026-11-29)
+
+The owner's answers: the report lives in our menu (a gameplay phrase risks reports not being made properly), the issue is
+not posted automatically, the player's disk is treated with care, and Halcyon's log is capped in the same work.
+
+1. **The page.** The top bar's **Report a bug** (`assets/menu/main.rml`, section `report`) sits beside Game menu. Opening
+   the menu already pauses the game on foot and in the Mako. The page has:
+   - **Speak / Stop:** dictation through the recognizer; a second Speak adds to the text; Clear starts again.
+   - The text as it is heard.
+   - Two toggles: the snapshot, and the movements before the menu (both on).
+   - **Save**, and the outcome. Without the voice DLL or its models, the page says so, and the description is written on
+     the issue page afterwards.
+
+   Keys: `bug_*` in `core/vr/MenuSettings`. Commands `bug_speak`, `bug_clear`, `bug_save` in `plugin/MainMenuSettings`.
+   Closing the menu, or leaving the page, stops a dictation.
+2. **Dictation** (`plugin/Voice`: `SetDictation`, `GetDictation`, `ClearDictation`). Speak listens like the push-to-talk.
+   From Speak until the listen's final words after Stop, the recognizer's lines are taken for the description, and
+   `TakeLine` gives the mod nothing, so a description is never an order.
+3. **The last 30 s** (`plugin/TestLoop`: `RecentRing`, `TickRecent`, `SaveRecent`).
+   - Every headset frame goes into a ring of 4,096 recording frames, about 1.5 MB in memory, never written by itself.
+   - While the main menu is open (or a replay runs) it takes no frames, so it holds the seconds before the player opened
+     the menu.
+   - `[Report] recentSeconds` (30, at most 60; 0 turns it off) is read once.
+   - `SaveRecent` asks the Present thread for an ordered copy (up to 2 s), then writes a `.mevrrec` from the caller's
+     thread.
+4. **The request** (`plugin/ReportRequest`: `BugReport`, `Request(BugReport, ...)`). On its own thread, never in a frame:
+   1. a snapshot tagged `report` (waits up to 10 s);
+   2. the movements to `%LOCALAPPDATA%\MEVR\reports\recent.mevrrec`;
+   3. `report.request` with `menuReport`, `description`, `recent`, `issueAfterGame` and the game's `pid`;
+   4. the setup's `--report --from-game` as before.
+5. **The report** (`install/Report`).
+   - REPORT.md opens with **The moment**: the player's words; the level (`mod.map`, which the mod's status now carries:
+     the World's package); the weapon in hand and the game mode, from the snapshot's mod state; the snapshot; the
+     seconds of movement.
+   - The eyes come from the snapshot's `-left-world.png` / `-right-world.png`, the paused game without the menu
+     (`Options::worldEyes`).
+   - The recording is in the zip as `recording/recent.mevrrec`, and its file in `reports\` is deleted.
+   - The issue URL takes the description as its title and as the form's `happened` field, cut to stay under 7 KB.
+   - Menu reports go to `%LOCALAPPDATA%\MEVR\reports`, and only the newest 5 `MEVR-report-*.zip` stay
+     (`Options::keepNewest`, `OldReports`). The setup's own Report page still writes to the Desktop.
+   - Unit-tested in `tests/ReportTests.cpp` `TestMoment`.
+6. **After the game** (`tools/setup/Main.cpp` `RunReport`). The setup process waits on the game's process handle (no
+   polling, background priority). When the game ends, it goes back to normal priority (a browser started from a
+   below-normal process would inherit it) and opens the pre-filled issue page and Explorer with the zip selected. Nothing
+   is sent: the player reads, signs in, attaches and submits.
+7. **Halcyon's logs capped** (`src/halcyon/MevrLogRotate.h`, `[MEVR]` in each `logger.cpp`). This covers
+   `MELEVR_Log.txt` (LE1), `MELE2VR_Log.txt` (LE2) and `ME3PassiveDxgiProbe.log` (LE3).
+   - Each launch starts a fresh file and keeps the one before as `<name>.prev<ext>`.
+   - A launch's file past 32 MB moves there too, and a new one starts, so the newest lines stay.
+   - Each game holds at most about 64 MB. LE1 had rotated only files over 16 MB, and only at a launch; the sequels never
+     rotated.
+
+**Disk writes, all told:** nothing during play beyond the logs, which are now capped. A Save writes one zip of a few MB
+(the logs are trimmed as before) plus a snapshot's PNGs, which the existing 2 GB snapshot budget prunes. The reports folder
+keeps 5 zips.
+
+**Not verified yet:** in the headset (the page, dictation in a real room, the issue page after quitting). On the fake headset
+by script: the page's Save with the snapshot and the ring (`notes/headset-checklist.md`).
 
 ## Sources
 

@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/report.js": { "maxDuration": 30 },
+    "api/cleanup.js": { "maxDuration": 60 }
+  },
+  "crons": [{ "path": "/api/cleanup", "schedule": "17 4 * * *" }]
+}

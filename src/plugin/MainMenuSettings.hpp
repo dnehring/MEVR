@@ -110,6 +110,8 @@ private:
     std::string perfMsg_;
     std::string contentMsg_;
     std::string reportMsg_;
+    std::string bugMsg_;        // Report a bug (research/100): set by Save; the request's outcome follows it
+    bool bugAsked_ = false;
     bool wasAligning_ = false;
     // A write of the settings file failed (a read-only ASI folder or file): the menu's status line says so.
     bool saveFailed_ = false;

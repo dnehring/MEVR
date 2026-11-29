@@ -6,6 +6,7 @@
 #include <openxr/openxr.h>
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
@@ -136,6 +137,10 @@ void RequestRecording(int command, double seconds = 0.0);
 // (a real headset's asymmetric projections on the fake headset, research/37).
 bool StartReplay(std::wstring const& path, bool loop, bool inputs, bool fovs = false, std::string* error = nullptr);
 void StopReplay();
+// The last [Report] recentSeconds (30) of the head and controllers, kept in memory (frozen while the main menu is open), written
+// to `path` as a .mevrrec for a bug report (research/100). Any thread but the Present thread; waits up to 2 s for the next
+// headset frame to copy them. False when nothing is kept (no frames, recentSeconds 0) or the file can't be written.
+bool SaveRecent(std::filesystem::path const& path, double* seconds = nullptr);
 
 struct Status {
     bool recording = false;

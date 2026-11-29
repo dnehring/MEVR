@@ -36,6 +36,8 @@
 		<!-- No Holster here on any game: letting go of the gun at its holster puts it away (the owner, 2026-11-28: "it wouldn't need its own button"; "Holster should come off all 3"). -->
 		<!-- ME2 and ME3 (research/28 "Leave"): the level's own way out, which their B tap gave on foot; shown only where it would act. -->
 		<button class="btn game" id="game-leave" data-if="can_leave" data-event-click="cmd('game_leave')"><div class="sweep"/><div class="bi i-leave"/><div class="gl"><span class="gt">Leave</span><span class="gs">This level's way out</span></div></button>
+		<!-- Report a bug (research/100): two clicks from anywhere; the moment before the menu opened is kept. -->
+		<button class="btn game" id="report-bug" data-class-on="section == 'report'" data-event-click="section = 'report'"><div class="sweep"/><div class="bi i-report"/><div class="gl"><span class="gt">Report a bug</span><span class="gs">Say what happened</span></div></button>
 	</div>
 	<button class="btn primary" id="resume" data-event-click="cmd('resume')"><div class="sweep"/><div class="bi i-play"/><span>Resume</span></button>
 </div>
@@ -71,6 +73,36 @@
 				<button class="btn" data-event-click="cmd('crash_dismiss')"><div class="sweep"/><span>No thanks</span><div class="tick"/></button>
 				<button class="btn primary" data-event-click="cmd('report')"><div class="sweep"/><div class="bi i-report"/><span>Create a report</span></button>
 			</div></div>
+	</div>
+
+	<!-- ===================================================================================== Report a bug -->
+	<!-- The top bar's Report a bug (research/100): the player says what happened (the recognizer, plugin/Voice's dictation),
+	     and Save writes the report with a snapshot of the paused game and the movements before the menu opened. After the
+	     game the issue page opens, filled in, with the report's folder beside it. Nothing is sent. -->
+	<div data-if="section == 'report'">
+		<div class="stitle">Report a bug</div>
+		<div class="sdesc">Say what went wrong while it's fresh. The game is paused just as it was when you opened this menu.</div>
+		<div class="group">
+			<div class="gtitle"><span>What happened</span><div class="gline"/></div>
+			<div class="row" data-if="bug_voice"><div class="rl"><div class="rlab">Describe it</div><div class="rdesc">Press Speak, say what you did and what went wrong, then press Stop. Speak again to add more.</div>
+				<div class="meter" data-if="bug_listening"><div class="fill" data-class-hot="bug_level > 8" data-style-width="bug_level + '%'"/></div></div>
+				<div class="actions">
+					<button class="btn" data-event-click="cmd('bug_clear')"><div class="sweep"/><div class="bi i-trash"/><span>Clear</span><div class="tick"/></button>
+					<button class="btn primary" data-class-armed="bug_listening" data-event-click="cmd('bug_speak')"><div class="sweep"/><div class="bi i-mic"/><span data-if="!bug_listening">Speak</span><span data-if="bug_listening">Stop</span><div class="tick"/></button>
+				</div></div>
+			<div class="info" data-if="!bug_voice"><div class="ico i-info"/><span>Voice isn't running (Voice page), so you can't describe it here: save the report, and write what happened on the issue page after the game.</span></div>
+			<div class="note" data-if="bug_text != ''">"{{bug_text}}"</div>
+			<div class="hint" data-if="bug_finishing">Writing down your last words...</div>
+		</div>
+		<div class="group">
+			<div class="gtitle"><span>What goes with it</span><div class="gline"/></div>
+			<div class="row"><div class="rl"><div class="rlab">A snapshot of the moment</div><div class="rdesc">What each eye shows of the paused game, without this menu</div></div>
+				<button class="tog" data-class-on="bug_snapshot" data-event-click="toggle('bug_snapshot')"><div class="knob"/></button></div>
+			<div class="row"><div class="rl"><div class="rlab">Your movements before the menu</div><div class="rdesc">The last 30 seconds of your head and hands (not the picture), kept in memory only, so we can replay the moment</div></div>
+				<button class="tog" data-class-on="bug_recent" data-event-click="toggle('bug_recent')"><div class="knob"/></button></div>
+			<div class="row"><div class="rl"><div class="rlab">Save the report</div><div class="rdesc">The logs, settings and a summary go into a zip in AppData\Local\MEVR\reports, which keeps the newest 5. After the game the GitHub issue page opens, filled in, with the zip's folder beside it to attach it. Nothing is sent without you.</div><div class="note" data-if="bug_msg != ''">{{bug_msg}}</div></div>
+				<button class="btn primary" data-event-click="cmd('bug_save')"><div class="sweep"/><div class="bi i-report"/><span>Save</span><div class="tick"/></button></div>
+		</div>
 	</div>
 
 	<!-- ===================================================================================== Controller guide -->

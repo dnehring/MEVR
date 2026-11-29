@@ -100,7 +100,9 @@ if ($Check) {
 # A whole tree (no -Target, no -Check) with -Test is every target and then the tests: ALL_BUILD and mevr-test-programs (until
 # 2026-11-28 it built only the test programs, so "the whole tree with -Test before landing" never built the games' ASIs).
 $whole = -not $Check -and -not $Target
-if ($Test) { $Target = @($Target) + 'mevr-test-programs' | Sort-Object -Unique }
+# A tree configured without the tests (build-trilogy here, 2026-11-29: MSB1009 "mevr-test-programs.vcxproj" doesn't exist) has
+# no test-programs target: then only ctest runs, over what the tree has.
+if ($Test -and (Has 'mevr-test-programs')) { $Target = @($Target) + 'mevr-test-programs' | Sort-Object -Unique }
 if ($whole -and $Test) { $Target = @('ALL_BUILD') + @($Target) }
 $targetText = if ($whole) { if ($Test) { 'ALL+tests' } else { 'ALL' } } else { $Target -join ',' }
 

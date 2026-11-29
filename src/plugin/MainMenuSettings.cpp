@@ -697,6 +697,17 @@ void Settings::Read(menu::Values& v) {
     std::string const reportStatus = report_request::StatusText();
     v.texts["report_msg"] = reportStatus.empty() ? reportMsg_ : reportStatus;
     flag("crash_offer", report_request::CrashOffer());
+    // The top bar's Report a bug (research/100): the description as the recognizer hears it, and the saved report's outcome.
+    voice::Dictation const bug = voice::GetDictation();
+    flag("bug_voice", bug.available);
+    flag("bug_listening", bug.listening);
+    flag("bug_finishing", bug.finishing);
+    v.texts["bug_text"] = bug.text;
+    v.numbers["bug_level"] = bug.listening ? std::clamp(std::sqrt(voice::Level()) * 100.0f, 0.0f, 100.0f) : 0.0f;
+    v.texts["bug_msg"] = bugAsked_ && !reportStatus.empty() ? reportStatus : bugMsg_;
+    if (bug.listening && v.Text("section") != "report") {
+        voice::SetDictation(false);  // the page was left while listening
+    }
     // The top bar.
     v.texts["chip_headset"] = headset.empty() ? std::string("Headset not started") : headset;
     v.texts["chip_controllers"] = controllers.empty() ? std::string("No controllers yet") : controllers;
@@ -1492,6 +1503,23 @@ void Settings::Command(std::string const& name, std::string const& argument, men
         report_request::Request(v.Flag("report_snapshot"), v.Flag("report_perf"), reportMsg_);
     } else if (name == "crash_dismiss") {
         report_request::DismissCrash();
+    } else if (name == "bug_speak") {
+        voice::SetDictation(!voice::GetDictation().listening);
+    } else if (name == "bug_clear") {
+        voice::ClearDictation();
+        bugMsg_.clear();
+        bugAsked_ = false;
+    } else if (name == "bug_save") {
+        voice::SetDictation(false);
+        report_request::BugReport report;
+        report.description = voice::GetDictation().text;  // what was heard by now; the last partial counts
+        report.snapshot = v.Flag("bug_snapshot");
+        report.recent = v.Flag("bug_recent");
+        report_request::Request(report, bugMsg_);
+        voice::ClearDictation();  // the next report starts with a fresh description
+        bugAsked_ = true;
+        log::Info("main menu: report a bug: saved ({} characters described, snapshot {}, recent movements {})", report.description.size(),
+            report.snapshot, report.recent);
 #if defined(MEVR_MENU_LE1)
     } else if (name == "place_hud") {
         MELEVR::MevrBridge::RequestHudPanelReplace();
@@ -1652,6 +1680,7 @@ bool Settings::CancelPending() {
 void Settings::Closed() {
     measure_ = Measure::Idle;
     keyWaitMs_ = 0;
+    voice::SetDictation(false);  // a report's description never runs on into the game (its lines would be taken from the orders)
 #if defined(MEVR_MENU_LE1)
     MELEVR::Menu::CancelKeyCapture();
 #endif

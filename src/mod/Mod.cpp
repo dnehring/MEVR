@@ -1664,7 +1664,14 @@ void PublishStatus() {
 #if defined(MEVR_GAME_LE3)
         full += ", \"mountedGun\": " + game::mounted_gun::StatusJson();  // research/le3-mounted-guns.md
 #endif
-        full += ", \"traversal\": " + game::traversal::StatusJson() + "}";
+        full += ", \"traversal\": " + game::traversal::StatusJson();
+        // The level's package, for a bug report's "The moment" (research/100): the World's path up to its first dot.
+        std::string map;
+        if (auto const* world = static_cast<ue3::Object const*>(engine::World()); world != nullptr && ue3::runtime::IsAlive(world)) {
+            std::string const path = ue3::runtime::Get().PathName(world);
+            map = path.substr(0, path.find('.'));
+        }
+        full += ", \"map\": " + vr::test_request::JsonString(map) + "}";
     }
     gHost->setStatus(full.c_str());
 }

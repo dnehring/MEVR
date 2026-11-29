@@ -1,0 +1,20 @@
+{
+  "name": "mevr-report-relay",
+  "private": true,
+  "description": "Files MEVR's in-game bug reports as GitHub issues and keeps their zips in private storage (research/101).",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "check": "tsc -p tsconfig.json",
+    "test": "node --test test/issue.test.js"
+  },
+  "dependencies": {
+    "@vercel/blob": "2.9.0",
+    "octokit": "5.0.5"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "5.9.3"
+  }
+}

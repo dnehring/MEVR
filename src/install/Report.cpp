@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <cwctype>
 #include <format>
@@ -990,6 +991,22 @@ std::string BuildWith(Bundle const& b, std::size_t problemLimit, std::size_t dif
         "decides what to share.\n\n",
         Or(x.system.setupVersion), x.redactions.Total());
 
+    // A report from the game's menu (research/100): what the player said, and where they were.
+    if (Moment const& m = x.moment; m.Any()) {
+        md += "## The moment (reported from the game's menu)\n\n";
+        md += m.description.empty() ? "The player didn't describe it.\n\n"
+                                    : "What the player said happened (spoken, so a word may be misheard):\n\n> " + Cut(m.description, 1500) + "\n\n";
+        if (!m.map.empty()) md += "- Level: " + m.map + "\n";
+        if (!m.weapon.empty()) md += "- Weapon in hand: " + m.weapon + "\n";
+        if (!m.gameMode.empty()) md += "- The mod's game mode: " + m.gameMode + "\n";
+        if (!m.snapshot.empty()) md += "- Snapshot taken in the menu: snapshot/" + m.snapshot + " (the eye images show the paused game)\n";
+        if (m.recentSeconds > 0) {
+            md += std::format("- The {:.0f} s of head and controller movement before the menu opened: recording/recent.mevrrec "
+                              "(tools/replay.ps1 plays it back on a fake headset; tools/mevrrec.py prints it)\n", m.recentSeconds);
+        }
+        md += "\n";
+    }
+
     md += "## System\n\n| | |\n|---|---|\n";
     auto row = [&](char const* name, std::string const& value) { md += std::format("| {} | {} |\n", name, Or(value)); };
     row("MEVR running (from the log)", x.system.runningMod);
@@ -1145,23 +1162,62 @@ std::string UrlEncode(std::string_view text) {
 }
 
 std::string IssueUrl(Bundle const& b) {
-    std::string title = Headline(b);
+    std::string title = b.moment.description.empty() ? Headline(b) : b.moment.description;
     if (title.rfind("No errors", 0) == 0) {
         title = "Problem report";
     }
     title = Cut(title, 90);
     std::string const version = b.system.runningMod.empty() ? b.system.installedVersion : b.system.runningMod;
     std::string summary = IssueSummary(b);
+    std::string happened;
+    if (!b.moment.description.empty()) {
+        happened = Cut(b.moment.description, 1500) + (b.moment.map.empty() ? "" : "\n\n(In " + b.moment.map + "; reported from the game's menu.)");
+    }
     std::string url;
     for (;;) {
         url = std::string(kNewIssueUrl) + "?template=bug.yml&title=" + UrlEncode("[Bug] " + title) + "&version=" + UrlEncode(version) +
-              "&summary=" + UrlEncode(summary);
-        if (url.size() < 7000 || summary.size() < 200) {
+              "&summary=" + UrlEncode(summary) + (happened.empty() ? "" : "&happened=" + UrlEncode(happened));
+        if (url.size() < 7000 || (summary.size() < 200 && happened.size() < 200)) {
             break;
         }
-        summary = Cut(summary, summary.size() / 2);
+        if (happened.size() > summary.size()) {
+            happened = Cut(happened, happened.size() / 2);
+        } else {
+            summary = Cut(summary, summary.size() / 2);
+        }
     }
     return url;
+}
+
+Moment ParseMoment(std::string_view snapshotJson) {
+    Moment m;
+    auto const value = json::Parse(snapshotJson);
+    if (!value || !value->IsObject()) {
+        return m;
+    }
+    json::Value const& mod = value->Get("mod");
+    if (!mod.IsObject()) {
+        return m;
+    }
+    m.map = mod.String("map");
+    m.weapon = mod.Get("weapon").IsObject() ? mod.Get("weapon").String("type") : std::string();
+    if (mod.Has("gameMode") && !mod.Get("gameMode").IsNull()) {
+        m.gameMode = std::format("{}", static_cast<long long>(mod.Number("gameMode")));
+    }
+    return m;
+}
+
+std::vector<fs::path> OldReports(std::vector<fs::path> zips, int keep) {
+    std::erase_if(zips, [](fs::path const& p) {
+        std::wstring const name = p.filename().wstring();
+        return name.rfind(L"MEVR-report-", 0) != 0 || p.extension() != L".zip";
+    });
+    std::sort(zips.begin(), zips.end(), [](fs::path const& a, fs::path const& b) { return a.filename().wstring() > b.filename().wstring(); });
+    if (keep < 0) keep = 0;
+    if (zips.size() <= static_cast<std::size_t>(keep)) {
+        return {};
+    }
+    return {zips.begin() + keep, zips.end()};
 }
 
 std::string SizeText(std::uint64_t bytes) {
@@ -1343,7 +1399,12 @@ Bundle Collect(Options const& options, Redactor const& redactor) {
             std::wstring const stem = newest.stem().wstring();
             addFile("snapshot/" + detect::Utf8(newest.filename().wstring()), {newest}, 0, 0);
             for (wchar_t const* eye : {L"-left.png", L"-right.png"}) {
-                fs::path const png = newest.parent_path() / (stem + eye);
+                fs::path png = newest.parent_path() / (stem + eye);
+                if (options.worldEyes) {
+                    std::wstring const name = png.filename().wstring();
+                    fs::path const world = newest.parent_path() / (name.substr(0, name.size() - 4) + L"-world.png");
+                    if (fs::is_regular_file(world, ec)) png = world;  // the paused game without the menu in front of it
+                }
                 if (auto bytes = ReadFile(png)) {
                     File f;
                     f.name = "snapshot/" + detect::Utf8(png.filename().wstring());
@@ -1383,6 +1444,41 @@ Bundle Collect(Options const& options, Redactor const& redactor) {
                     b.files.back().note = "frame timing, written " + FileTimeText(file);
                 }
             }
+        }
+    }
+
+    // ---- The moment: a report from the game's menu (research/100).
+    for (File const& f : b.files) {
+        if (f.name.rfind("snapshot/", 0) == 0 && f.name.size() > 5 && f.name.compare(f.name.size() - 5, 5, ".json") == 0) {
+            b.moment = ParseMoment(f.bytes);
+            b.moment.snapshot = f.name.substr(9);
+        }
+    }
+    b.moment.description = redactor.Apply(options.description, &b.redactions);
+    if (!options.recent.empty()) {
+        if (auto bytes = ReadFile(options.recent)) {
+            File f;
+            f.name = "recording/recent.mevrrec";
+            f.originalSize = bytes->size();
+            // core/vr/PoseRecording's header: "MEVRREC\0", u32 version, u32 headerBytes, u32 frameBytes; each frame starts with
+            // its time from the first frame (i64 ns).
+            std::uint32_t headerBytes = 0, frameBytes = 0;
+            if (bytes->size() >= 32 && bytes->compare(0, 7, "MEVRREC") == 0) {
+                std::memcpy(&headerBytes, bytes->data() + 12, sizeof headerBytes);
+                std::memcpy(&frameBytes, bytes->data() + 16, sizeof frameBytes);
+            }
+            if (frameBytes >= 8 && headerBytes >= 32 && bytes->size() >= headerBytes + frameBytes) {
+                std::size_t const frames = (bytes->size() - headerBytes) / frameBytes;
+                std::int64_t lastNs = 0;
+                std::memcpy(&lastNs, bytes->data() + headerBytes + (frames - 1) * frameBytes, sizeof lastNs);
+                b.moment.recentSeconds = static_cast<double>(lastNs) * 1e-9;
+            }
+            f.bytes = std::move(*bytes);
+            f.text = false;
+            f.note = "the head and controllers before the menu opened";
+            b.files.push_back(std::move(f));
+        } else {
+            b.missing.push_back("recording/recent.mevrrec (the recent movements weren't saved)");
         }
     }
 
@@ -1526,6 +1622,16 @@ Result Write(Bundle& bundle, Options const& options) {
         }
         fs::remove(file, ec);
         r.error = "couldn't write to " + label;
+    }
+    // Only the newest few reports stay where the game's menu writes them (research/100: considerate of the player's disk).
+    if (r.ok && options.keepNewest > 0) {
+        std::vector<fs::path> zips;
+        for (auto const& entry : fs::directory_iterator(r.zip.parent_path(), ec)) {
+            if (entry.is_regular_file(ec) && entry.path() != r.zip) zips.push_back(entry.path());
+        }
+        for (fs::path const& old : OldReports(std::move(zips), options.keepNewest - 1)) {
+            fs::remove(old, ec);
+        }
     }
     if (!local.empty()) {
         if (r.ok) {

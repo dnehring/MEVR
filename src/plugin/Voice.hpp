@@ -45,6 +45,19 @@ void Restart(std::string const& why);  // re-reads [Voice] and restarts the reco
 void SetKey(int vk);                 // the push-to-talk key from now on (the menu writes [Voice] key itself)
 float Level();                       // the microphone's RMS over its last 20 ms (0..1), 0 while the recognizer isn't running
 
+// The main menu's bug report (research/100 section 3): Speak listens like the push-to-talk, and while it does (until the
+// listen's final words after Stop) the recognizer's lines are the report's description, never the mod's orders. A second
+// Speak adds to the description; ClearDictation starts a new one. Render thread.
+struct Dictation {
+    bool available = false;  // the recognizer runs (no DLL or models: nothing to dictate with)
+    bool listening = false;  // Speak is on
+    bool finishing = false;  // Stop was pressed; the final words are on their way
+    std::string text;        // the description so far (partials included)
+};
+void SetDictation(bool listen);
+Dictation GetDictation();
+void ClearDictation();
+
 std::string StatusJson();
 
 }  // namespace mevr::host::voice

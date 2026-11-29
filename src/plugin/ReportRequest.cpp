@@ -4,11 +4,13 @@
 #include "core/Json.hpp"
 #include "core/Log.hpp"
 #include "install/ReportMarks.hpp"
+#include "plugin/TestLoop.hpp"
 
 #include <Windows.h>
 
 #include <atomic>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <mutex>
 #include <sstream>
@@ -37,10 +39,35 @@ bool gWaiting = false;           // a request is out and its result hasn't come
 ULONGLONG gNextRead = 0;
 bool gOffer = false;
 ULONGLONG gNextOffer = 0;
+bool gMenuReport = false;        // the request out is the menu's bug report (its result reads differently)
+
+std::string Utf8(fs::path const& path) {
+    std::wstring const w = path.wstring();
+    int const n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    std::string out(static_cast<std::size_t>(n > 0 ? n : 0), '\0');
+    if (n > 0) WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()), out.data(), n, nullptr, nullptr);
+    return out;
+}
 
 } // namespace
 
+void Start(BugReport const& report, bool menuReport, std::string& message);
+
 void Request(bool snapshot, bool perf, std::string& message) {
+    BugReport report;
+    report.snapshot = snapshot;
+    report.perf = perf;
+    report.recent = false;
+    report.issueAfterGame = false;
+    report.description.clear();
+    Start(report, false, message);
+}
+
+void Request(BugReport const& report, std::string& message) {
+    Start(report, true, message);
+}
+
+void Start(BugReport const& report, bool menuReport, std::string& message) {
     if (gStarting.exchange(true)) {
         message = "A report is already being started.";
         return;
@@ -52,19 +79,50 @@ void Request(bool snapshot, bool perf, std::string& message) {
         std::lock_guard const lock(gMutex);
         gRequestedAt = marks::Time::clock::now();
         gWaiting = haveSetup;
-        gStatus = haveSetup ? "Writing the report in the background..."
+        gMenuReport = menuReport;
+        gStatus = haveSetup ? (menuReport ? "Saving the moment and writing the report in the background..." : "Writing the report in the background...")
                             : "MEVR Setup isn't in the game's ASI folder: after the game, run MEVR Setup and it opens on Report a problem.";
         message = gStatus;
     }
-    // The file and the process start off the render thread: a few milliseconds, but never in a frame.
-    std::thread([snapshot, perf, setup, haveSetup] {
+    // The file and the process start off the render thread: a few milliseconds, but never in a frame. A menu report first
+    // waits here (never in a frame) for its snapshot and the movements' copy.
+    std::thread([report, menuReport, setup, haveSetup] {
         fs::path const local = marks::LocalData();
         std::error_code ec;
         fs::create_directories(local, ec);
+        bool snapshot = report.snapshot;
+        std::string recent;
+        if (menuReport) {
+            if (report.snapshot) {
+                std::string const before = testloop::GetStatus().lastSnapshot;
+                testloop::SnapshotRequest shot;
+                shot.tag = "report";
+                shot.trigger = "bug report";
+                testloop::RequestSnapshot(shot);
+                bool taken = false;
+                for (int i = 0; i < 100 && !taken; ++i) {  // 10 s: the eyes are converted and written on the snapshot worker
+                    Sleep(100);
+                    taken = testloop::GetStatus().lastSnapshot != before;
+                }
+                snapshot = taken;
+                if (!taken) log::Warn("report: the snapshot wasn't written within 10 s; the report goes without it");
+            }
+            if (report.recent) {
+                fs::path const file = local / L"reports" / L"recent.mevrrec";
+                fs::create_directories(file.parent_path(), ec);
+                if (testloop::SaveRecent(file)) recent = Utf8(file);
+            }
+        }
         json::Value request = json::Value::Object();
         request["snapshot"] = snapshot;
-        request["perf"] = perf;
+        request["perf"] = report.perf;
         request["pid"] = static_cast<std::uint64_t>(GetCurrentProcessId());
+        if (menuReport) {
+            request["menuReport"] = true;
+            request["description"] = report.description;
+            request["recent"] = recent;
+            request["issueAfterGame"] = report.issueAfterGame;
+        }
         {
             std::ofstream out(marks::RequestFile(local), std::ios::binary | std::ios::trunc);
             out << json::Write(request);
@@ -81,7 +139,9 @@ void Request(bool snapshot, bool perf, std::string& message) {
                     nullptr, setup.parent_path().c_str(), &startup, &process)) {
                 CloseHandle(process.hThread);
                 CloseHandle(process.hProcess);
-                log::Info("report: started MEVR Setup --report (snapshot {}, frame timing {})", snapshot, perf);
+                log::Info("report: started MEVR Setup --report (snapshot {}, frame timing {}{})", snapshot, report.perf,
+                    menuReport ? std::format(", the menu's bug report: recent movements {}, {} characters described", !recent.empty(), report.description.size())
+                               : std::string());
             } else {
                 DWORD const error = GetLastError();
                 log::Warn("report: couldn't start MEVR Setup (error {}); the request waits for its next start", error);
@@ -116,7 +176,11 @@ std::string StatusText() {
         return gStatus;  // still being written
     }
     gWaiting = false;
-    if (result->Bool("ok")) {
+    if (result->Bool("ok") && gMenuReport) {
+        gStatus = "Saved: " + result->String("name") + ". After the game the issue page opens, filled in, with the report's folder beside "
+                  "it to attach the zip. Nothing was sent.";
+        gOffer = false;
+    } else if (result->Bool("ok")) {
         gStatus = "Saved to " + (result->String("folder") == "Desktop" ? std::string("the Desktop") : result->String("folder")) + ": " +
                   result->String("name") + ". Open it after the game: nothing was sent.";
         gOffer = false;

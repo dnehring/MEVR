@@ -332,6 +332,15 @@ std::vector<Field> const& Schema() {
         {"crash_offer", Type::Flag, 0},
         {"report_snapshot", Type::Flag, 0, "", 0, 1, F::None, true},
         {"report_perf", Type::Flag, 0, "", 0, 1, F::None, true},
+        // The top bar's Report a bug page (research/100): the spoken description, the recognizer's state, what goes with it.
+        {"bug_text", Type::Text, 0, ""},
+        {"bug_listening", Type::Flag, 0},
+        {"bug_finishing", Type::Flag, 0},
+        {"bug_voice", Type::Flag, 0},
+        {"bug_level", Type::Number, 0, "", 0, 100},
+        {"bug_msg", Type::Text, 0, ""},
+        {"bug_snapshot", Type::Flag, 1, "", 0, 1, F::None, true},
+        {"bug_recent", Type::Flag, 1, "", 0, 1, F::None, true},
         // Status and per-machine texts (2026-10-26).
         {"save_msg", Type::Text, 0, ""},            // the top bar: the settings file couldn't be written
         {"throwables_note", Type::Text, 0, ""},     // grenades and melee set apart in the file
