@@ -343,24 +343,27 @@ First-person conversations and moments (ME1's, the rules the sequels' `game/Sequ
   left naming it; the sequels' default: ME1's 1 stopped ME3's hub walks at a streaming volume after a metre), 0 none; `mevr convo
   walktriggers all|script|off|auto`. ME1's keys are read on the sequels since research/97 (they were constants). `mevr convo
   walkguard on|off` (off: the sequels' walk before research/97, the broken run). Never out of a seat (moments too).
-- **When the stick walks** is the core's `cw::DecideWalk` (unit-tested): `WalkRule::WheelDown`, today's rule (ME1's
-  `cw::StickWalks`: the wheel up keeps the stick, latched after a pick until let go; never out of a seat), and
-  `WalkRule::Always`, the owner's direction of 2026-11-28 behind `[Cinematics] worldWalkWheelUp = 1` (default 0; `mevr convo
-  walkrule wheel|always|auto`): the wheel up walks too, at `worldMoveWheelSpeedMS` (0.7, at most `worldMoveSpeedMS`; the same stick
-  steers the game's wheel), held only where imperative: a seat, the game's black screen or fade or its 1.5 s after, what he stands
-  on moving (`RideBase`), a scene action holding his hands. A stick still out through a cut (a Cut opening, a dip) walks only once
-  let go, under both rules (ME1's 2026-11-13 rule). Under `Always` the circle follows a walk-and-talk (`cw::FollowSceneWalk`: the
-  scene's withheld asks for Shepard, continuous steps only; a jump past 1.5 m, a place for a shot, leaves it).
+- **When the stick walks** is one rule, the owner's answers of 2026-11-28 (research/97 section 5.6): the core's
+  `cw::DecideWalk(latch, facts)` (unit-tested, `TestSequelWalk`). "When wheel is up we'll maintain not being able to walk": the
+  wheel up keeps the stick, and the stick that picked walks only once let go (ME1's `cw::StickWalks`); a stick still out through a
+  cut (a Cut opening, a dip) the same (ME1's 2026-11-13 rule). With the wheel down it walks at up to `worldMoveSpeedMS` (1.4 m/s),
+  and is held while he is seated, during the game's black screen or fade and 1.5 s after (or the mod's dip), while what he stands on
+  moves (a lift, a ride: `RideBase`) and while a scene action has his hands (the drink). The circle follows a walk-and-talk
+  (`cw::FollowSceneWalk`, every tick, the walk held or not: the scene's withheld asks for Shepard, continuous steps only; a jump past
+  1.5 m, a place for a shot, leaves it; a move under the black or a scene place starts it again round his new place). There is no
+  switch: lane AUD3's wheel-up walk (built behind one the same day) was rejected and removed. ME1's `game/ConversationWorld` keeps
+  `cw::StickWalks` and its seat (bringing this rule there is an ME1 batch with its regression set).
 - **Measured** (`WalkStats`): per scene the seconds held, with the wheel up, the stick pushed (past 0.3), walked, and held by
   each reason (the wheel, the latch, the seat, the black, a ride, an action, the circle's edge, a person, no floor, a ledge, a
   wall, a trigger's edge); logged at the end (`conversation world: walk: conversation N: ...`), the first hold of each kind
   (`the stick is pushed and doesn't walk: <why>`), the first refusal (`the walk stops: <why>`), the gathered triggers
-  (`scene N: the walk's triggers: ...`); the records' `player.walk`; `mevr convo walking`. ME1's test stick on the sequels:
+  (`scene N: the walk's triggers: ...`); the records' `player.walk` (`guard`, the seconds, `walkedM`, `wheelUpWalkedM`: a check
+  that reads 0 under the rule, the held reasons, the circle's centre, `followedM`); `mevr convo walking`. ME1's test stick on the sequels:
   `mevr convo walk <x> <y> [seconds] | off` (no game pad: the game's wheel is not steered).
-- **The A/B runner:** `tools/le2-halcyon-run/conversation-walk.ps1 -Holder <you> -Game LE2|LE3 -Start fire:<Class>:<text>|wait
-  [-StartInput n] -Rule wheel|always [-Guard on|off] [-Wheels 2] [-PushS 3] [-Moment] -Stances` pushes the test stick at each
-  wheel while it is up and during the line after the pick (`-Moment`: every few seconds), then writes `walk.txt` and
-  `findings.txt` in the stretch's session folder.
+- **The walk's runner:** `tools/le2-halcyon-run/conversation-walk.ps1 -Holder <you> -Game LE2|LE3 -Start fire:<Class>:<text>|wait
+  [-StartInput n] [-Guard on|off] [-Triggers ...] [-Wheels 2] [-PushS 3] [-Moment] -Stances` pushes the test stick at each
+  wheel while it is up (held: 0 m with the wheel up) and during the line after the pick (`-Moment`: every few seconds), then writes
+  `walk.txt` and `findings.txt` in the stretch's session folder; a set entry with `walkCheck` plays through it.
 - **The census of the sequels' scenes:** `tools/sequel-scene-census.py --game LE2|LE3 <plain scans>` (ME1's kinds and verdicts,
   the sequels' verdict, and per scene the classes that hold the player still: seat, ride, black, action, pace, far, trigger,
   wheel; moments; start positions, with `--doors <SFXDoor class dump>` research/96's: the scene's own door, a door the player opens,
@@ -445,16 +448,17 @@ back 0 times in every held ME2 conversation logged). **The sequels' regression s
 and its `conversation-audit-baseline-<game>.json`; `-Only`, `-NoPrep` in an open stretch, `-Canaries`, `-WriteBaseline`, `-Judge
 <since>`, `-Plan`) plays each scene through the runner (`tools/le2-halcyon-run`: prep, launch, load or a fixture written into the
 run's own slot 990-999, the entry's `route` of console lines, `conversation-world.ps1 -Stances`, or `conversation-walk.ps1` for an
-entry with a walk `rule` or one its save starts, finish; ME3 with `-RendererPreview`) and judges it with `tools/scene_audit.py`'s
+entry with `walkCheck` or one its save starts, finish; ME3 with `-RendererPreview`) and judges it with `tools/scene_audit.py`'s
 rules; the Lazarus fixture writer takes `--state 100` (Miranda's first meeting at the shuttle bay). **The records' `start`** (the sequels' stance
 records): where the player stood, Shepard's mark, `markM`, `riseM`, `sight`, the first actor a trace meets between the eyes and the
 mark (`markBlocker`: `Engine.Actor.Trace` with actors, people passed, so a door counts), the summed moves the pin undid (`walkTo`,
 `walkM`), and the rule below's decisions; the opening logs `the stage's mark for Shepard is X m from where the player stood ...;
 between them: <actor>`. **Walls count a closed door** (the walk guard above: `mevr convo walkguard doors on|off`; the refusal's
 log names the actor met). **The scene's place**
-(`[Cinematics] worldStartPlace = player | scene`, `player` by default until the owner's answer; `mevr convo startplace
-player|scene|auto`): with `scene` a walk-in opening puts the walk's boundary around Shepard's mark and the floor marker on it (ME1's
-item 39 boundary; the sequels' walk-in had kept the player where he engaged, the boundary there), and the stage's later placements
+(`[Cinematics] worldStartPlace = scene | player`, **`scene` by default** since the owner's answer of 2026-11-28, research/96
+section 3.5 option (b), "Let's use your recommendation."; `mevr convo startplace player|scene|auto`): with `scene` a walk-in
+opening puts the walk's boundary around Shepard's mark and the floor marker (a pale ring) on it (ME1's item 39 boundary; with
+`player` the sequels' walk-in keeps the player where he engaged, the boundary there), and the stage's later placements
 of Shepard (withheld at the source) or a walk the pin undid are judged where they rest by `cw::DecideOpening` (in the same space a
 walk-in there, in another the player goes there under a dip, facing the owner); logs `the scene's place for Shepard rests ...`,
 the end line's `the scene's place: N walk-ins, N moves under a dip`.

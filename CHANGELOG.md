@@ -10,7 +10,14 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 - **Mass Effect 2 and 3, first-person conversations (experimental): walking around a conversation keeps to the floor.** The
   left stick no longer walks you through walls or closed doors, off ledges or out of a seat in a scripted scene, and never into a
   trigger the level's script is waiting on (which could start the next scene mid-conversation); you stop a little further from the
-  person you walk up to. Checked by script on Mass Effect 2 and 3, not yet in a headset.
+  person you walk up to. You also don't walk while the game's screen is black, while a lift or a ride you stand on moves, or while
+  your hands are doing something the scene asks of them, like a drink at the bar; and when a conversation walks Shepard along (a
+  walk-and-talk), the area you can walk in goes with it, so you can keep up. While the replies are up the stick still only
+  chooses a reply. Checked by script on Mass Effect 2 and 3, not yet in a headset.
+- **Mass Effect 2 and 3, first-person conversations (experimental): you start walking from where Shepard stands in the scene.**
+  When a conversation places Shepard a few steps from where you pressed the button, a pale ring on the floor shows his place and
+  the area you can walk in is around it, so you walk in yourself; scenes that begin past a doorway (meeting Miranda on Lazarus) are
+  now reachable. A place in another room still takes you there under a short fade.
 
 ## 0.5.0 (2026-11-28)
 

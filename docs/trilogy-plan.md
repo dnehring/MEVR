@@ -1543,10 +1543,17 @@ These unblock the most: almost every other entry gets smaller once they land.
   script listens to, `worldMoveTriggers 2` the sequels' default, ME1's 1 stopping ME3's hub walks at streaming volumes; the squad and
   the owner kept clear of the drawn eyes, the seat in moments and while walking; ME1's walking keys read; `mevr convo walkguard`,
   `walktriggers`); when the stick walks is the core's
-  `cw::DecideWalk` (today's rule exactly; the owner's direction `WalkRule::Always` behind `[Cinematics] worldWalkWheelUp`, default
-  off) and the circle may follow a walk-and-talk (`cw::FollowSceneWalk`); the walk measured per scene (`walk:` end lines,
+  `cw::DecideWalk` and the circle follows a walk-and-talk (`cw::FollowSceneWalk`); the walk measured per scene (`walk:` end lines,
   `player.walk`, `mevr convo walking`); ME3's regression set `tools/conversation-audit-set-le3.json` and its baseline. The options
   for the owner are research/97 section 5.
+- **The owner's answers on walking, 2026-11-28** (research/97 section 5.6; the sequels only, ME1 keeps its rule until an ME1 batch
+  with its regression set): "When wheel is up we'll maintain not being able to walk" (the wheel-up walk lane AUD3 built behind a
+  switch is removed, not kept behind a setting), and "Yes" to the rest: with the wheel down the left stick walks at up to 1.4 m/s
+  (`worldMoveSpeedMS`) inside 4 m (`worldMoveLeashM`); the circle follows a walk-and-talk (continuous moves only, a jump leaves it);
+  no walk with the wheel up, after a pick until the stick is let go (and through a cut), seated, in the game's black screens and
+  1.5 s after, on a moving lift or ride, or while a scene action has his hands; a step stops at walls (doors included), ledges,
+  people and the triggers the level's script listens to (`worldMoveTriggers 2`, now the owner's choice). One rule, no switch
+  (lane WALK1: `cw::DecideWalk(latch, facts)`, `tests/ConversationWorldTests.cpp` `TestSequelWalk`).
 - **Done since (lane AUD2, 2026-11-28, [research/96](../research/96-me2-first-person-audit.md)):** ME1's audit done on ME2. The
   census (`tools/sequel-scene-census.py --game LE2 --doors`, its start-position flags folded in from this lane): ME2's 625
   conversations played in the conversation mode, 434 held in the world (ME1's verdict rule would send 280 to the screen: ME2's moving
@@ -1556,9 +1563,14 @@ These unblock the most: almost every other entry gets smaller once they land.
   `SFXPointOfInterest_3`, the line's matinee slides the scene's own door open, Miranda beyond it), reached by `lazarus-fixture.py
   --state 100`. One audit runner for both sequels (`tools/sequel-conversation-audit.ps1 -Game LE2|LE3`, ME2's set and baseline
   `tools/conversation-audit-set-le2.json`, ME3's AUD3's `-le3.json`). Fixed under ME1's rules: the walk guard's walls count a closed door
-  (an actor; `mevr convo walkguard doors off` the world-only line). Built, off by default, for the owner's answer: `[Cinematics]
+  (an actor; `mevr convo walkguard doors off` the world-only line). Built for the owner's answer: `[Cinematics]
   worldStartPlace = scene` (the walk-in's boundary and the floor marker at Shepard's mark; the stage's later places for him judged
   by ME1's opening rule); research/96 section 3.5 has the options.
+- **The owner's answer on start positions, 2026-11-28** (research/96 section 3.5, option (b): "Let's use your recommendation."):
+  `[Cinematics] worldStartPlace` defaults to `scene` on the sequels: ME1's walk-in, the walking area's centre and a pale ring on
+  the floor at Shepard's mark, he walks in himself; the stage's later places for him judged by `cw::DecideOpening` (a walk-in
+  within one space, a move under a dip into another). `player` stays the setting's other value, `mevr convo startplace` stays.
+  ME1 keeps its own walk-in (no ring at a walk-in's mark there: an ME1 batch).
 - **Left:** the presence table seen on ME2 (no reachable fixture in the two saves), the script's GUI black screen,
   a scene that waits for the player (no fixture), seats and walk-along seen, Miranda's and Joker's ME3 scenes (not in Save_0090's
   plot), rides, the black move and the handover seen on ME3, a conversation begun on foot that ends into a cab ride. Each item on

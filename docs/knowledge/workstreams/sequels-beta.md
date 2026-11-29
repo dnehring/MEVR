@@ -162,8 +162,10 @@ The tables below are lane BETA1's audit; this list is what is left of them now. 
   the hand and the B arc, T47 a real microphone.
 - **Scenes and screens:** T18 title and loads, T15 cinema and interrupts, T39 ME2's hacking by fingertip, T42 the galaxy
   projector, T49 first-person conversations (experimental; ME2 audited as ME1 by lane AUD2, research/96: its regression set
-  `tools/sequel-conversation-audit.ps1`, the stick no longer walks through walls, the start-position option `worldStartPlace`
-  for the owner), T35 ME3's mounted guns.
+  `tools/sequel-conversation-audit.ps1`, the stick no longer walks through walls; the owner's answers of 2026-11-28: the start at
+  Shepard's mark with a ring on the floor, `worldStartPlace = scene`, the default, and the walking rule of research/97 section 5.6,
+  no walk with the wheel up, in the game's black, on a moving lift or during a scene action, the circle following a walk-and-talk),
+  T35 ME3's mounted guns.
 
 # Post-beta, or later by decision
 

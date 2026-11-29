@@ -23,7 +23,7 @@ research/le3-conversations-in-world.md (ME3's runtime against ME1's), research/5
 | ME1's walking keys read on the sequels (were constants) | `RefreshSettings`: `worldMove`, `worldMoveLeashM`, `worldMoveSpeedMS`, `worldMoveClearM`, `worldMoveTriggers` | ME1's defaults (1, 4, 1.4, 0.7), but `worldMoveTriggers` **2** on the sequels (section 4) |
 | The walk's triggers by the level's script | `worldMoveTriggers 2`, `mevr convo walktriggers all\|script\|off\|auto` | 2 on the sequels, ME1 keeps 1 |
 | People kept clear of the drawn eyes; a lift's floor is a floor; the seat waits while the stick walks; moments' records named by their matinee | `game/SequelWalk.inc`, `game/SequelConversationWorld.cpp` (`StepSeatTick`, `WriteStance`) | on |
-| When the stick walks: today's rule as one core function, the owner's direction beside it | core `cw::DecideWalk` (`WalkRule::WheelDown` = `cw::StickWalks` + the seat, exactly; `WalkRule::Always`), `cw::FollowSceneWalk` | WheelDown; `[Cinematics] worldWalkWheelUp = 1` / `mevr convo walkrule always` |
+| When the stick walks: one core function; since lane WALK1 (2026-11-28) the owner's answers of 5.6 as the sequels' one rule | core `cw::DecideWalk(latch, facts)` (`cw::StickWalks`, then the seat, the black, a ride, a scene action), `cw::FollowSceneWalk` (always follows) | the rule; no switch (the wheel-up walk built here behind one was rejected on 2026-11-28 and removed) |
 | What the player met, measured | `WalkStats` per scene: the end line `conversation world: walk: ...`, the records' `player.walk`, `mevr convo walking` | always |
 | The A/B runner | `tools/le2-halcyon-run/conversation-walk.ps1` (the test stick `mevr convo walk x y s`, ME1's word) | - |
 | ME3's regression set | `tools/conversation-audit-set-le3.json`, baseline `tools/conversation-audit-baseline-le3.json` | - |
@@ -120,7 +120,7 @@ walkguard off` as the old walk for the A/B (section 4).
 Stretch `20261128-174452-857-LE3-aud3-le3` (`prep.ps1 -Holder AUD3 -Game LE3 -RendererPreview`, `launch.ps1`, `load.ps1 -Save
 John_12_Vanguard_021024_46e6e39\Save_0090.pcsav`: the save opens the docking officer's wheel, `mevr convo pick <n>` rides to a
 ward, `tools\game-watch.ps1 -UntilWorld` after each), each scene by `tools\le2-halcyon-run\conversation-walk.ps1 -Game LE3
--Start fire:<class>:<start> -Rule wheel|always -Stances` (its session folder `conversation-walk-<tag>-<time>`). The test stick
+-Start fire:<class>:<start> -Rule wheel|always -Stances`; the runner's `-Rule` went with the switch on 2026-11-28 (its session folder `conversation-walk-<tag>-<time>`). The test stick
 (`mevr convo walk`) is pushed 3 s at each of the first two wheels while the wheel is up and 3 s during the line after the pick.
 
 | Scene (kind; census classes) | Run | Held | Wheel up | Stick pushed / walked | Held by | Findings (scene_audit) |
@@ -170,7 +170,7 @@ What the numbers say (each is one sampled run; the test stick stands in for the 
 3. **People kept clear of the drawn eyes** (with the guard): ME3's eyes are drawn about 0.3 m ahead of his pawn, so the walk's
    0.7 m from the pin left the eyes 0.41 m from Avina's hologram (`too-close` in the A run). The clearance is now taken from the
    drawn eyes (the pin's own when the view walks apart).
-4. **A stick still out through a cut walks only once let go** (ME1's 2026-11-13 rule; both walk rules; counted from each scene's
+4. **A stick still out through a cut walks only once let go** (ME1's 2026-11-13 rule; part of the one rule; counted from each scene's
    start, so a Stay opening latches nothing). Not reached in a run (no cut with the stick held).
 5. **The seat holds the moment's walk** (ME1's "the stick walks everywhere but a seat"). Not reached in a run (Oraka's branch
    never seated him; the drink's seat is a place only in its booth walk).
@@ -178,7 +178,7 @@ What the numbers say (each is one sampled run; the test stick stands in for the 
 ME1 is unchanged by compiled code: the LE1 mod's 252 objects built with main's `core/vr/ConversationWorld` and with this
 branch's, compared by their non-debug sections (`scratch/aud3/objcmp.py`, private): 250 identical, `Mod.obj` by its
 `__DATE__`/`__TIME__` strings only, `core/vr/ConversationWorld.cpp.obj` by the new functions alone (`DecideWalk`,
-`FollowSceneWalk`, `ParseWalkRule`, two `Name`s) and their unwind tables. `game/ConversationWorld` (ME1's module) identical. So
+`FollowSceneWalk`, the switch's parser and two `Name`s) and their unwind tables. `game/ConversationWorld` (ME1's module) identical. So
 ME1's regression set was not run.
 
 ## 5. The walking question
@@ -229,10 +229,11 @@ of the 535 have at least one imperative class somewhere; 361 never do.
 
 ### 5.4 The rule behind the switch, and its A/B per kind
 
-`[Cinematics] worldWalkWheelUp = 1` (`mevr convo walkrule always`; default 0) is the owner's direction as a rule
-(`cw::DecideWalk`'s `WalkRule::Always`, unit-tested in `tests/ConversationWorldTests.cpp` `TestWalkRule`):
+History: as built by this lane on 2026-11-28 and A/B'd below; the owner's answers the same day (5.6) kept items 2 to 4 and removed
+item 1 with its switch (lane WALK1). The switch (2026-11-28, removed): `[Cinematics] worldWalkWheelUp = 1` (`mevr convo walkrule
+always`, 2026-11-28, removed; default 0) was the owner's direction as a rule (the core's "always" rule, unit-tested then):
 
-1. the left stick walks in every held scene, the wheel up included, at `worldMoveWheelSpeedMS` (0.7 m/s, half the walk's 1.4)
+1. the left stick walks in every held scene, the wheel up included, at a capped speed (0.7 m/s, half the walk's 1.4)
    while the wheel is up;
 2. inside the circle `worldMoveLeashM` (4 m) round where the scene began, which follows the scene's own walk of Shepard while it
    moves continuously (`cw::FollowSceneWalk`, a jump past 1.5 m between two asks left where it was);
@@ -248,6 +249,9 @@ walk-and-talk opens around a movie and stays on the 3D screen by the load rule f
 Samara's starter: 2.69 m walked under A (the wheel held 10.0 s of 15 s pushed), 5.77 m under B (2.85 m with the wheel up).
 
 ### 5.5 What the player would see and feel, kind by kind
+
+As offered on 2026-11-28 (A today's, B the switch). Under the owner's answers (5.6) the first bullet is A's (the wheel up keeps the
+stick) and every other bullet is B's: the circle following a walk-and-talk, the seat, a ride, the black and a scene action holding.
 
 - **A wheel conversation (most of ME3's 535):** under B the stick walks while the replies are up, at half speed; **the same
   stick steers the game's wheel** (the controllers reach the game as pad 0's left stick, `game/GamepadBridge`), so the reply
@@ -268,10 +272,33 @@ Samara's starter: 2.69 m walked under A (the wheel held 10.0 s of 15 s pushed), 
 
 ### 5.6 Options for the owner, with the recommendation
 
+**The owner's answers, 2026-11-28** (binding on the sequels; ME1 is not part of them):
+- **Q1 (a).** "When wheel is up we'll maintain not being able to walk." The wheel-up walk (option (b), built behind a switch) is
+  rejected; it is removed, not kept behind a setting (the owner's standing practice).
+- Then "Yes" to the rest of the rule for the sequels: with the wheel down the left stick walks at up to 1.4 m/s
+  (`worldMoveSpeedMS`) inside 4 m (`worldMoveLeashM`); no walk while the wheel is up, after a pick until the stick is let go (the
+  latch, also through a cut), while seated, during the game's black screens (and 1.5 s after), on a moving lift or ride, or during a
+  scene action that has his hands; a step stops at walls (the door-aware actor trace), ledges, people and the triggers the level's
+  script listens to. So **Q2 (b) on the sequels** (`worldMoveTriggers 2`, now the owner's choice; ME1 keeps 1), **Q3 (b)** (the
+  circle follows a walk-and-talk: `cw::FollowSceneWalk`'s following, continuous moves only, a jump over 1.5 m leaves the centre),
+  **Q4 moot** (no walk with the wheel up, so no speed for it), **Q5 not answered** (the scenes opened around a load stay on the 3D
+  screen).
+
+**What lane WALK1 changed (2026-11-28):** one rule, no switch. `cw::DecideWalk(latch, facts)` is `cw::StickWalks` (the wheel up;
+the latch, the cut's included), then the seat, the black, the ride and the action, in that order; `WalkDecision` lost its speed
+scale. `cw::FollowSceneWalk(state, start, sceneWants, jumpUnits)` always follows; the sequels' walk calls it every tick of a held
+conversation, the walk held or not (a scene walking him while the wheel is up is still one continuous walk), and a move of the
+circle's start after the opening (the black's move, a scene place's walk-in or move under a dip) starts it again round the new
+place (under the switch the followed centre had stayed at the old start). Removed: the "always" rule, its parser and name, the
+`[Cinematics]` switch and its speed key, the console word, the runner's `-Rule` (a set entry asks for the walk's runner with
+`walkCheck`), the records' `player.walk.rule` (no tool read it). Kept as a check: `wheelUpWalkedM` (the `walk:` end line's
+"m of it with the wheel up"), which should read 0. Unit tests: `tests/ConversationWorldTests.cpp` `TestSequelWalk`. The run is in
+section 9.
+
 **Q1. Walking with the wheel up.**
-- (a) Today's rule: the wheel up keeps the stick (`worldWalkWheelUp = 0`, the default).
+- (a) Today's rule: the wheel up keeps the stick (the default; **the owner's answer**).
 - (b) **The owner's direction as built:** the stick walks with the wheel up at half speed (0.7 m/s) and steers the game's wheel at
-  the same time; held only where imperative (5.3). One switch: `[Cinematics] worldWalkWheelUp = 1`.
+  the same time; held only where imperative (5.3). One switch (2026-11-28, removed the same day).
 - (c) As (b), but the wheel steered by the right stick while it is up (the left stick only walks; no turning while the wheel is
   up): a host change in `plugin/PadMerge` (the ME3 slice had it before 2026-11-19, the owner chose ME1's sticks then). Not built.
 - (d) As (b), but the wheel picked by pointing the hand at it and the trigger (the left stick only walks). Not built.
@@ -289,8 +316,8 @@ Samara's starter: 2.69 m walked under A (the wheel held 10.0 s of 15 s pushed), 
 **Q3. The circle in a walk-and-talk.** (a) Round where the scene began (today); (b) **following the scene's own walk of Shepard**
 (built under (b) of Q1). **Recommendation: (b)**; it changes nothing where the scene only places him per line (Sommers).
 
-**Q4. The speed cap with the wheel up.** 0.7 m/s (half of `worldMoveSpeedMS` 1.4) as built (`worldMoveWheelSpeedMS`); or the
-walk's own 1.4. **Recommendation: 0.7** until the headset says otherwise.
+**Q4. The speed cap with the wheel up.** 0.7 m/s (half of `worldMoveSpeedMS` 1.4) as built (its key removed with the switch); or
+the walk's own 1.4. **Recommendation: 0.7** until the headset says otherwise.
 
 **Q5. Scenes the game opens around a load or a movie** (ME3's prologue walk-and-talk, the docking officer's call): on the 3D screen
 for every player today (holding one stopped the load after it, research/le2-conversations-in-world.md 11.2). (a) As today; (b)
@@ -299,11 +326,10 @@ read; this is the largest "can't walk at all" class the owner can meet on ME3 af
 
 ### 5.7 ME1
 
-The same rule should be ME1's: `cw::DecideWalk`'s `WheelDown` is ME1's `cw::StickWalks` and seat exactly, so ME1's `MovePlayer`
-can call it with no change of behaviour, and then take the same switch (`worldWalkWheelUp`) and trigger mode (`worldMoveTriggers
-2`). ME1's conversations are mostly still stages (stage 171, free 78 of 491) whose wheels hold the stick longer than ME3's lines;
-walking with the wheel up matters there as much. That is an ME1 batch with its regression set (`tools/conversation-audit.ps1`
-and its canaries), after the owner's yes on the sequels.
+The same rule could be ME1's (the owner's answers of 2026-11-28 are the sequels' only): `cw::DecideWalk` is ME1's `cw::StickWalks`
+and seat plus the black, a ride and a scene action, so ME1's `MovePlayer` calling it would hold the walk in those too (a change of
+ME1's behaviour, to be shown by its regression set), and then take the trigger mode (`worldMoveTriggers 2`). That is an ME1 batch
+with its regression set (`tools/conversation-audit.ps1` and its canaries); until then ME1 keeps its own rule.
 
 ### 3.1 The final plays and ME3's baseline
 
@@ -323,25 +349,23 @@ tools/conversation-audit-baseline-le3.json --since <the plays' start>` (exit 1 o
 
 ## 6. What to do next, in order (each step names its check)
 
-1. **The owner's answers to 5.6** (Q1 the wheel-up walk, Q2 the triggers, Q3 the circle, Q4 the speed, Q5 the scenes opened around a
-   load). Nothing else changes a default until then.
-2. **On a yes to Q1 (b):** `[Cinematics] worldWalkWheelUp` defaults to 1 in `game/SequelConversationWorld.cpp` `RefreshSettings`
-   (the `metres(L"worldWalkWheelUp", 0.0, ...)` call) and in MEVR Setup's shipped settings (docs/systems/installer-and-release.md
-   "the shipped defaults"); the menu's Comfort > Conversations may offer it (`assets/menu/main.rml`). Check: Sommers or Avina with
-   `tools\le2-halcyon-run\conversation-walk.ps1 -Game LE3 -Rule always`: `walked ... m of it with the wheel up` above 0, and the
-   set's baseline unchanged (`tools/conversation-stance.py --baseline-compare tools/conversation-audit-baseline-le3.json`).
-3. **ME1 on the same rule** (5.7): in `game/ConversationWorld.cpp` `MovePlayer`, replace `cw::StickWalks(gC.wheelStick, gC.wheel,
-   pushed)` and the seat checks by `cw::DecideWalk` with `WalkRule::WheelDown` (a no-op: prove it with ME1's regression set,
-   `tools\conversation-audit.ps1 -IgnoreSlot` and `-Canaries`), then read `worldWalkWheelUp` and `worldMoveTriggers 2` there too.
+1. **The owner's answers to 5.6**: given on 2026-11-28 (Q1 (a), Q2 (b) on the sequels, Q3 (b), Q4 moot, Q5 not answered).
+2. **Done (lane WALK1, 2026-11-28):** the answers as the sequels' one rule (5.6, "What lane WALK1 changed"; section 9 its run).
+   Check: Sommers or Avina with `tools\le2-halcyon-run\conversation-walk.ps1 -Game LE3`: `walked ... m of it with the wheel up`
+   reads 0 and the wheel holds the stick, and the set's baseline holds (`tools/sequel-conversation-audit.ps1 -Game LE3`).
+3. **ME1 on the same rule** (5.7), an ME1 batch: in `game/ConversationWorld.cpp` `MovePlayer`, replace `cw::StickWalks(gC.wheelStick,
+   gC.wheel, pushed)` and the seat checks by `cw::DecideWalk` with ME1's black, ride and scene-action facts (a change of behaviour
+   where those hold: show it with ME1's regression set, `tools\conversation-audit.ps1 -IgnoreSlot` and `-Canaries`), then read
+   `worldMoveTriggers 2` there too; the owner's yes first.
 4. **A walk-and-talk in first person on ME3** (not reached): a save on foot before `proear_anderson_debris_m` (the prologue's
    `BioD_ProEar_210Child`, its owner Anderson beside Shepard), Grissom Academy's `cerjcb_facility_walkntalk_m` or the Normandy's
    `nor_anderson_give_apt_d`; check the circle follows (`player.walk.followedM` in the records) and the walk-along of the people.
 5. **Seats and rides in a held conversation** (not reached): Joker's `citprs_joker_talk1_d` (seated in all 26 lines; Presidium
-   P2, another plot), a shuttle ride (`cat002_shuttle_ride_m`, Shepard seated, a ride group): the seat and ride holds under
-   `-Rule always`, and the lift's floor fallback (section 4).
+   P2, another plot), a shuttle ride (`cat002_shuttle_ride_m`, Shepard seated, a ride group): the seat and ride holds (the rule's
+   since 2026-11-28), and the lift's floor fallback (section 4).
 6. **The scenes opened around a load** (Q5): read why holding one stops the load after it (research/le2-conversations-in-world.md
    11.2, [verify]) before holding ME3's prologue walk-and-talk in the world.
-7. **ME2** (lane AUD2's game): the same switch A/B on more ME2 scenes than section 8's one.
+7. **ME2** (lane AUD2's game): the rule on more ME2 scenes than section 8's one.
 
 ## 7. Not verified, and what only the headset can judge
 
@@ -350,9 +374,10 @@ tools/conversation-audit-baseline-le3.json --since <the plays' start>` (exit 1 o
 - The test stick never steers the game's wheel (it is the mod's alone): the conflict of 5.5 (walking with the wheel up highlights
   replies) is by construction, not measured.
 - The headset (notes/headset-checklist.md, "Walking in the sequels' first-person scenes"): how the stops at ledges and walls feel,
-  walking and picking with the wheel up at 0.7 m/s, the drink's hold, the hologram's face after walking round her.
+  the holds in a black screen and on a moving lift, the drink's hold, walking along a walk-and-talk, the hologram's face after
+  walking round her.
 
-## 8. One ME2 scene, the switch's A/B (stretch `20261128-184641-792-LE2-aud3-le2`)
+## 8. One ME2 scene, the switch's A/B (stretch `20261128-184641-792-LE2-aud3-le2`; the switch removed on 2026-11-28, section 5.6)
 
 `prep.ps1 -Holder AUD3`, `launch.ps1`, `load.ps1 -Save John_12_Soldier_190924_4ee650d\Save_0036.pcsav` (the Normandy), Samara's starter
 (`conversation-walk.ps1 -Game LE2 -Start fire:SFXGame.SFXSeqAct_StartConversation:Dialog_Samara.SFXSeqAct_StartConversation_0 -Pitch

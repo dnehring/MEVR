@@ -19,7 +19,7 @@ The scans and dumps are the player's game data and stay in `scratch/aud2/` (giti
 |---|---|
 | 1. The census, offline (every ME2 conversation by ME1's kinds and verdicts, the audit's flags) | done: `tools/sequel-scene-census.py --game LE2 --doors` (section 1; AUD3's tool with this lane's start-position flags folded in) |
 | 2. Sampled plays, one per kind; the sequels' regression set and its baseline | done: `tools/sequel-conversation-audit.ps1 -Game LE2|LE3`, ME2's set and baseline, two runs, both broken runs caught (section 2) |
-| 3. The Miranda scene: which it is, measured; the shape counted; the rule's options | done: `procer_vixen_intro_d`, measured from 1.6 m and 3 m, 55 scenes of its shape, options and a recommendation, `worldStartPlace = scene` built off and A/B'd (section 3) |
+| 3. The Miranda scene: which it is, measured; the shape counted; the rule's options | done: `procer_vixen_intro_d`, measured from 1.6 m and 3 m, 55 scenes of its shape, options and a recommendation, `worldStartPlace = scene` built and A/B'd (section 3); the owner chose (b) on 2026-11-28: `scene` is the sequels' default (3.5) |
 | 4. Bugs fixed under existing rules, each with an A/B | the walls' line counts actors (a door, a frame), merged into lane AUD3's walk guard (section 4) |
 | 5. Docs | this note, T49, G36, docs/systems/conversations-world.md, the beta page, the headset checklist, CHANGELOG |
 
@@ -76,7 +76,9 @@ Where the owner can meet "not allowed to walk" on ME2 (of the 434 held in the wo
 the wheel's while it is up), the 4 m circle (47 with the owner or the stage beyond it from where the player engages; 7 whose line
 walks Shepard past it), a seat (24), the game's black (76), a ride (8), a scene action (6); sent to the screen at the start (191); a
 trigger's edge (113 with one near the stage; `worldMoveTriggers 2`, the triggers the level's script listens to, is the owner's
-choice since 2026-11-28, with the rest of the sequels' wheel-down walk: research/97). **A sequel-only gap of this
+choice since 2026-11-28). The owner's walking answers of 2026-11-28 (research/97 section 5.6) keep the wheel up holding the stick
+(the wheel-up walk lane AUD3 built behind a switch is removed) and make the seat, the black, a ride and a scene action hold it on
+both sequels, the circle following a walk-and-talk. **A sequel-only gap of this
 lane's question:** a walk-in opening kept the player where he engaged, the circle there (ME1 moved it to the mark: research/69 item
 39): section 3. ME2's walking gestures (286) do not move his pawn (1.5): nothing to meet there.
 
@@ -231,12 +233,19 @@ Counts are the census's (section 1.4; 55 held in the world have the drawn scene 
 | | Option | What the player sees | Scenes it serves |
 |---|---|---|---|
 | a | Keep today's (the player stays where he engaged; the boundary there) | the scene composed round a mark he cannot reach beyond 4 m; a scene door that is a panel | none of the 55 |
-| b | **The scene's place, ME1's walk-in on the sequels** (recommended, built as `worldStartPlace = scene`, off) | a walk-in opening: the boundary around Shepard's mark and a pale ring on the floor there; he walks in himself (no walk past a wall or a closed door: the scene's door is open once its line slides it); out of sight or behind a door at the opening: ME1's cut, as today. The stage's later places for Shepard (withheld), once at rest, judged the same way: in the same space a walk-in there, another space a move under a dip | the 47 beyond the boundary and the 21 by a door (55) |
+| b | **The scene's place, ME1's walk-in on the sequels** (recommended, built as `worldStartPlace = scene`; the owner's choice of 2026-11-28 and the default since) | a walk-in opening: the boundary around Shepard's mark and a pale ring on the floor there; he walks in himself (no walk past a wall or a closed door: the scene's door is open once its line slides it); out of sight or behind a door at the opening: ME1's cut, as today. The stage's later places for Shepard (withheld), once at rest, judged the same way: in the same space a walk-in there, another space a move under a dip | the 47 beyond the boundary and the 21 by a door (55) |
 | c | The view walks in alone (`worldWalkInWay = view`, ME1's walk-in by the view) | the view carried or walked to the mark while his body waits there hidden | the same; a moved view the owner has not liked |
 | d | Always start at Shepard's mark when the opening's composition is another room (a cut whenever a door or the boundary lies between) | one dip at the opening, then the scene as authored | the 55, at the cost of a dip in scenes the player could have walked into |
 | e | Keep the player and bring the scene: the circle walks the people to him (the owner too) | the scene re-staged where he stands; the authored composition (Miranda in the doorway, the hangar) lost | the 47; not the scene doors |
 
-**Recommendation: (b)** (built behind `worldStartPlace = scene`, default `player`; the A/B is 3.3): it is ME1's rule (no new kind of behaviour on the sequels), the player is never moved by the game within
+**The owner's answer, 2026-11-28: (b)** ("Let's use your recommendation."). Since lane WALK1 the same day `[Cinematics]
+worldStartPlace` defaults to `scene` on the sequels (`game/SequelConversationWorld.cpp`, `Settings::startPlaceScene` and its
+`RefreshSettings` read: anything but `player` is `scene`); `player` stays the setting's other value and `mevr convo startplace
+player|scene|auto` stays. ME1 is not part of the answer: no ring at its walk-in's mark (an ME1 batch). When the scene's place moves
+the walk's circle (a walk-in to a later place, a move under a dip), the circle that follows a walk-and-talk starts again round it
+(research/97 section 5.6). The run with the default is in the Log.
+
+**Recommendation: (b)** (built behind `worldStartPlace = scene`, then `player` by default; the A/B is 3.3): it is ME1's rule (no new kind of behaviour on the sequels), the player is never moved by the game within
 one space (the owner's 2026-11-10/11 rule), a different space still dips (2026-11-09), and the marker is the fallback the owner
 named. Would it be ME1's too: the walk-in part already is; the marker at a walk-in's mark and judging the stage's later places would
 be new on ME1 (an ME1 batch with its regression set; not built there).
@@ -263,8 +272,8 @@ be new on ME1 (an ME1 batch with its regression set; not built there).
 
 - Where the owner pressed A in his own Miranda run (no log of it survives: the ME2 log on the machine is his 2026-11-26 Normandy
   session); the fake headset's runs pressed it 1.6 m and 3 m away and the scene played in the open doorway both times.
-- `worldStartPlace = scene` with a mark beyond 4 m, and its "another space" branch (a later stage placement at rest, out of sight: a
-  move under a dip): not met in the runs.
+- `worldStartPlace = scene` (the default since 2026-11-28) with a mark beyond 4 m, and its "another space" branch (a later stage
+  placement at rest, out of sight: a move under a dip): not met in the runs.
 - A closed `SFXDoor` as the only thing in the stick's way (4.1).
 - Everything in notes/headset-checklist.md's "ME2's first-person audit and start positions" lines: the ring and the walk-in by feel,
   the stop at a wall or door.

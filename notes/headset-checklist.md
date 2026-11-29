@@ -1025,15 +1025,19 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 [docs/trilogy-plan.md](../docs/trilogy-plan.md) "Headset-only checks"; T-numbers are its features. ME2's earlier lines
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
-### Walking in the sequels' first-person scenes (lane AUD3, 2026-11-28; research/97, T49)
+### Walking in the sequels' first-person scenes (lane AUD3, 2026-11-28; the owner's rule since lane WALK1; research/97 5.6, T49)
 - [ ] ME3 with first-person conversations on, at the Citadel (Avina at the Refugee Camp, Sommers at the Presidium): walk with the
-  left stick while people talk: you stop at ledges and walls, a step away from people (not in their faces), never out of a seat;
-  streaming volumes no longer stop you (`worldMoveTriggers 2`). Say whether the stops feel right.
-- [ ] The same with `[Cinematics] worldWalkWheelUp = 1` (the owner's direction, off by default): walk while the replies are up (half
-  speed), and pick a reply while walking (the same stick steers the wheel). Say whether to keep it, slow it, or move the wheel to the
-  right stick (research/97 section 5.6 Q1).
-- [ ] A drink at Purgatory's bar with `worldWalkWheelUp = 1`: the stick is held while your hands have the glass (5.6's imperative
-  holds); with it off you can walk away from the bar.
+  left stick while people talk (the wheel down): you stop at ledges and walls, a step away from people (not in their faces), never
+  out of a seat; streaming volumes no longer stop you (`worldMoveTriggers 2`); with the replies up the stick only steers the wheel.
+  Say whether the stops feel right.
+- [ ] A scene with the game's black screen (a fade between two places): the stick is held while it is black and for a moment after,
+  then walks again from where the game put you.
+- [ ] A conversation on a moving lift (ME3's prologue elevator held in the world, or a lift in a hub): the stick is held while the
+  floor moves, and walks again once it stops.
+- [ ] A drink at Purgatory's bar: the stick is held while your hands have the glass (you can't walk away from the bar mid-drink).
+- [ ] A walk-and-talk held in first person (a scene whose lines walk Shepard; ME3's `proear_anderson_debris_m`, Grissom's
+  `cerjcb_facility_walkntalk_m`): the walking area follows the scene's walk, so you can walk along with the people and fall
+  behind without stopping at the 4 m edge where it began.
 
 ### The Hammerhead (T35; the chase camera by default since 2026-11-28, the owner)
 - [ ] ME2's Firewalker mission (`BioD_N7DriveBy`, installed by MEVR Setup): drive with the default chase camera (comfort, the
@@ -1300,9 +1304,9 @@ Claude checks the rest on the fake headset (`tools/sequel-conversation-audit.ps1
 - [ ] ME2, Lazarus, Miranda's first meeting (A at the door-like panel after the mechs) with First person on: from where you pressed
       A, can you see Miranda and Wilson's scene, and if you stood back in the corridor, does the scene's door read as one you can
       walk through? Say where you pressed A from (the fake headset's run pressed it 1.6 m away: the scene plays in the open doorway).
-- [ ] The same with `[Cinematics] worldStartPlace = scene` (or `mevr convo startplace scene`): pressed from 3 m back, a pale ring
-      on the floor at Shepard's place in the doorway and the walk's boundary around it; walk there with the stick (the wheel
-      down). Does it feel like walking into the scene, and is the ring wanted?
+- [ ] The same pressed from 3 m back, by default since the owner's answer of 2026-11-28 (`[Cinematics] worldStartPlace = scene`;
+      `player` is the other value): a pale ring on the floor at Shepard's place in the doorway and the walking area around it; walk
+      there with the stick (the wheel down). Does it feel like walking into the scene, and is the ring wanted?
 - [ ] ME2, any first-person conversation: push the stick into a wall or a closed door (the wheel down): you stop at it and never
       see through it (ME1's walk guard on the sequels, research/97, with closed doors since research/96; `mevr convo walkguard
       doors off` is the line that missed doors).
