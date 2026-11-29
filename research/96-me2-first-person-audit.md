@@ -23,7 +23,7 @@ The scans and dumps are the player's game data and stay in `scratch/aud2/` (giti
 | 4. Bugs fixed under existing rules, each with an A/B | the walls' line counts actors (a door, a frame), merged into lane AUD3's walk guard (section 4) |
 | 5. Docs | this note, T49, G36, docs/systems/conversations-world.md, the beta page, the headset checklist, CHANGELOG |
 | 6. The circle's walkers in the way (lane CIRC1, the owner's "Run the fix") | fixed: the cause (the AI's short stop taken for an arrival), `cw::InTheWay` and the walk on, `worldCircleClear`, the A/B and the canary, the runs (section 6) |
-| 7. Lane RUNS1's top six ME2 faults (lane FIX2, the owner's "Start on both lanes") | each cause found (section 7): three fixed as bugs (an authored formation kept is kept, the absent rule's sight range, the audit's not-drawn at a cut), one built as an option (the squad beside the player when its ring walk is refused), the rest the runner's pushes, the runner's start or the scene's own pose |
+| 7. Lane RUNS1's top six ME2 faults (lane FIX2, the owner's "Start on both lanes") | each cause found (section 7): three fixed as bugs (an authored formation kept is kept, the absent rule's sight range, the audit's not-drawn at a cut), one built as an option (the squad beside the player when its ring walk is refused), the rest the runner's pushes, the runner's start or the scene's own pose; **the game plays still owed** (7.3: game runs stopped for the owner's headset session) |
 
 ## 1. The census (offline)
 
@@ -454,6 +454,43 @@ by symbol): 250 identical, `Mod.obj` by its `__DATE__`/`__TIME__` strings only, 
 `PresenceAtOpening`'s signature only (the two-argument function gone, the three-argument one there; ME1 never calls it);
 `game/ConversationWorld.cpp.obj` identical. ME1's regression set was not run.
 
+### 7.3 What was checked, and the plays still owed
+
+No game was run by this lane: the run lock stayed with lane RUNS2's ME3 runs, and the coordinator then stopped game runs for the
+owner's headset session. Checked: `mevr-tests` and the rest of ctest (build-trilogy and build-mono, 96 of 96 each), the audit's
+change on lane RUNS1's own records (both `scene_audit.py` versions over the stretch's 52 ME2 record groups, the canary window's included: `noras_starter_h`'s
+`person-not-drawn` 2 of 3 before, 0 of 3 after, its `face-off-you` unchanged; no other play's findings changed), ME1 by its objects
+(7.2). Each fix's state against the brief's check (absent in 3 of 3 plays of its scene from the same start):
+
+| Fix | 3 of 3 plays | The plays owed (lane FIX2's private stage scripts, in this order) |
+|---|---|---|
+| The audit's not-drawn at a cut (`noras_starter_h`) | **yes, offline**: RUNS1's 3 plays re-judged (0 of 3) | one reach play to see it in a fresh run (optional) |
+| An authored formation kept is kept (Tali after the reintroduction) | **no** | `tools\sequel-conversation-audit.ps1 -Holder <you> -Game LE2 -NoPrep -Only LE2:profre_tali_intro_d` 3 times (the log's `squad: an authored formation is kept`, no `walks ... into the circle` after `authored formation: ... kept`; `speaker-hidden` against RUNS1's 3 of 3), then once with `mevr convo circle authored off` first (the A/B's before side) and `auto` after |
+| The absent rule's sight range (`profre_illusive_d`) | **no** | `tools\scene-reach.ps1 -Holder <you> -Game LE2 -Scene profre_illusive_d -NoPrep` 3 times: `no place for the player ... a clear line but past the sight range` and the 3D screen (no first-person records), against RUNS1's 3 of 3 held in first person |
+| The option `worldSquadFallback` (Veetor's door, Miranda from the reach start) | not a default (an option) | `mevr convo squad fallback on`, then `scene-reach.ps1 ... -Scene profre_veetor_door_d` and `-Scene procer_vixen_intro_d` twice each, `squad fallback auto` after: the numbers for the owner's choice |
+| Miranda pressed from the closed door with A (the start question) | a reading, not a fix | the set's Miranda entry with `before` `mevr setloc 0 5040 -16896 1331` (0.5 m from the point of interest), twice |
+| ME2's set and the canaries | owed | `sequel-conversation-audit.ps1 -Holder <you> -Game LE2 -NoPrep` once (the Tali entries change: no walks; the baseline's union may need the walk-up's squad as the scene leaves it), `tools\scene-audit-canaries.ps1 -Game LE2 -Holder <you> -NoPrep` |
+
+ME3 shares the authored hold, the sight range and the fallback option (the same module); its set was not run either.
+
+### 7.4 The options for the owner (counts from lane RUNS1's 39 ME2 plays)
+
+1. **The squad beside the player when its ring walk is refused** (`worldSquadFallback`, built, off): the `squad-behind` of
+   `profre_veetor_door_d` (3 of 3) and of `procer_vixen_intro_d` from the reach start (3 of 3) come from walks the AI refused at
+   once. (a) on by default (ME1's own pre-ring squad place, used only when the ring's is out of reach); (b) keep off (ME1's rule: a
+   stalled walker stays where it got to; the squad behind the player at a door).
+2. **A ring through an owner far off** (not built): the clusters made Veetor's square 13 m across through a locked door. (a) keep;
+   (b) past the talking range (3.5-6 m) or with a door between, form ME1's plain circle round the player toward the owner instead.
+3. **The runner's pushes** (lane RUNS2's tools, not changed here): rows 2, 5 (in-a-line, speaker-hidden) and 3b come from the reach
+   runner's 3 s pushes forward and back (the player walking 4 m off, past the owner or behind a pair). (a) the reach runner pushes
+   as the set does (0.8 s); (b) the audit excuses the composition rules while the player stands more than 1.5 m from where the
+   scene composed him (his own walk, as `turnedDeg` excuses his own turns); (c) both.
+4. **The reach start for an unnamed owner** (`noras_starter_h`: the route had no owner, stood the player behind Thane's chair facing
+   away): lane RUNS2's routes; a face toward the event's originator would match a player who uses Thane.
+5. **Authored poses kept** (no change proposed): Wilson bent over his console, Thane seated; the brief's rule keeps them.
+6. **ME1's body re-face on the sequels** (a gap found here, not a cause of these faults): ME1 turns a body past 80 degrees to the
+   player within 4 m for a second (`worldTurn`, `cw::MayReface`); the sequels never re-face. Porting it is T49 work for its own lane.
+
 ## Log
 
 - 2026-11-28 17:2x: scans (ME2 base and DLC, hands census, SFXDoor and point-of-interest dumps) and the first census.
@@ -475,3 +512,6 @@ by symbol): 250 identical, `Mod.obj` by its `__DATE__`/`__TIME__` strings only, 
   `cw::AsideCandidates`, the walk on in `game/SequelCircle.inc`, `TestClearOfWay`; ME1's 252 objects compared with main's.
 - 21:20-22:05: stretch `20261128-212014-414-LE2-circ1` (section 6.3): five guarded runs of Miranda's entry, two off, the canary both
   ways, the rest of the set; restored (`finish.ps1`).
+- 2026-11-29 (lane FIX2, section 7): RUNS1's stretch read fault by fault (records, log, routes); the authored hold, the absent
+  rule's sight range, the audit's cut record, the squad's beside fallback (option); ME1's objects compared; no game run (the lock
+  was RUNS2's, then game runs stopped for the owner's headset session): the plays are 7.3's list.
