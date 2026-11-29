@@ -79,6 +79,7 @@
 #include "core/vr/ImageConvert.hpp"
 #include "core/vr/LayerComposite.hpp"
 #include "core/vr/PoseRecording.hpp"
+#include "core/vr/SettingsFile.hpp"
 #include "core/vr/TestRequest.hpp"
 #include "engine/SettingsFile.hpp"
 #include "plugin/CrashBreadcrumbs.hpp"
@@ -373,6 +374,29 @@ struct Recorder {
 // flushed every 90 instead, so an exit loses at most about a second).
 Recorder& gRecorder = *new Recorder;
 std::shared_ptr<Replay> gReplay;
+
+// The last seconds of the head and controllers, always kept in memory for a bug report (research/100 section 3): a ring of
+// frames as a recording has them, never written unless a report asks (SaveRecent). While the main menu is open it takes no
+// frames, so it holds the seconds before the player opened it. [Report] recentSeconds (30; 0 off), read once.
+struct RecentRing {
+    static constexpr std::size_t kCapacity = 4096;  // 30 s at up to 136 Hz; about 1.5 MB
+    std::vector<rec::Frame> frames;
+    std::vector<rec::FloorSample> floors;
+    std::size_t next = 0;
+    std::size_t count = 0;
+    bool pending = false;
+    rec::Frame frame;
+    rec::FloorSample floor;
+    double seconds = -1.0;  // -1: not read yet
+};
+RecentRing& gRecent = *new RecentRing;  // never destroyed, as gRecorder
+// SaveRecent's hand-over: the caller asks, the Present thread copies the ring in order, the caller writes it.
+std::mutex gRecentMutex;
+std::condition_variable gRecentReady;
+bool gRecentWanted = false;
+bool gRecentCopied = false;
+std::vector<rec::Frame> gRecentCopy;
+std::vector<rec::FloorSample> gRecentCopyFloors;
 
 bool OnPresentThread() {
     return GetCurrentThreadId() == gPresentThread.load(std::memory_order_relaxed);
@@ -1405,6 +1429,95 @@ void TickRecording(XrTime displayTime, vr::controllers::State const& live) {
     }
 }
 
+// ---- The last seconds for a report (Present thread; research/100) ------------------------------------------------------
+
+bool MainMenuOpen() {
+#if defined(MEVR_WITH_MAIN_MENU) && (defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3))
+    return main_menu::IsOpen();
+#else
+    return false;
+#endif
+}
+
+void PushRecent() {
+    RecentRing& r = gRecent;
+    if (!r.pending) {
+        return;
+    }
+    r.pending = false;
+    r.frames[r.next] = r.frame;
+    r.floors[r.next] = r.floor;
+    r.next = (r.next + 1) % RecentRing::kCapacity;
+    r.count = std::min(r.count + 1, RecentRing::kCapacity);
+}
+
+// The ring's frames in order, the last `seconds` only, their times from the first.
+void CopyRecent(std::vector<rec::Frame>& frames, std::vector<rec::FloorSample>& floors) {
+    RecentRing const& r = gRecent;
+    frames.clear();
+    floors.clear();
+    if (r.count == 0) {
+        return;
+    }
+    std::size_t const first = (r.next + RecentRing::kCapacity - r.count) % RecentRing::kCapacity;
+    std::size_t const last = (r.next + RecentRing::kCapacity - 1) % RecentRing::kCapacity;
+    std::int64_t const from = r.frames[last].timeNs - static_cast<std::int64_t>(r.seconds * 1e9);
+    frames.reserve(r.count);
+    floors.reserve(r.count);
+    for (std::size_t i = 0; i < r.count; ++i) {
+        std::size_t const at = (first + i) % RecentRing::kCapacity;
+        if (r.frames[at].timeNs >= from) {
+            frames.push_back(r.frames[at]);
+            floors.push_back(r.floors[at]);
+        }
+    }
+    std::int64_t const start = frames.empty() ? 0 : frames.front().timeNs;
+    for (rec::Frame& f : frames) {
+        f.timeNs -= start;
+    }
+}
+
+void TickRecent(XrTime displayTime, vr::controllers::State const& live) {
+    RecentRing& r = gRecent;
+    if (r.seconds < 0.0) {
+        UINT const configured = vr::settings_file::Int(L"Report", L"recentSeconds", 30, engine::SettingsFile().c_str());
+        r.seconds = std::min(static_cast<double>(configured), 60.0);
+        if (r.seconds > 0.0) {
+            r.frames.resize(RecentRing::kCapacity);
+            r.floors.resize(RecentRing::kCapacity);
+        }
+        log::Info("test loop: {}", r.seconds > 0.0
+            ? std::format("the last {:.0f} s of the head and controllers are kept in memory for a bug report ([Report] recentSeconds)", r.seconds)
+            : std::string("no recent movements are kept for bug reports ([Report] recentSeconds = 0)"));
+    }
+    if (r.seconds <= 0.0) {
+        return;
+    }
+    PushRecent();
+    {
+        std::lock_guard lock(gRecentMutex);
+        if (gRecentWanted && !gRecentCopied) {
+            CopyRecent(gRecentCopy, gRecentCopyFloors);
+            gRecentCopied = true;
+            gRecentReady.notify_all();
+        }
+    }
+    if (MainMenuOpen() || gReplay != nullptr) {
+        return;  // frozen: the seconds before the menu opened (or before a replay) stay
+    }
+    r.frame = {};
+    r.frame.timeNs = static_cast<std::int64_t>(displayTime);  // made relative when copied
+    r.frame.controllersActive = live.active;
+    r.frame.hands[0] = live.left;
+    r.frame.hands[1] = live.right;
+    vr::floor::State floor;
+    xr_host::Floor(&floor);
+    r.floor.valid = floor.valid;
+    r.floor.source = floor.source;
+    r.floor.eyeHeight = floor.eyeHeight;
+    r.pending = true;  // the head is added when the renderer locates it this frame
+}
+
 void EndReplay(char const* why) {
     if (gReplay == nullptr) {
         return;
@@ -1568,11 +1681,13 @@ XrResult XRAPI_CALL WrappedLocateViews(XrSession session, XrViewLocateInfo const
         gHead[0] = views[0];
         gHead[1] = views[1];
         gHeadValid = true;
-        if (gRecorder.pending && !gRecorder.frame.headValid) {
-            gRecorder.frame.headValid = true;
-            for (int e = 0; e < 2; ++e) {
-                gRecorder.frame.views[e].pose = views[e].pose;
-                gRecorder.frame.views[e].fov = views[e].fov;
+        for (rec::Frame* const f : {gRecorder.pending ? &gRecorder.frame : nullptr, gRecent.pending ? &gRecent.frame : nullptr}) {
+            if (f != nullptr && !f->headValid) {
+                f->headValid = true;
+                for (int e = 0; e < 2; ++e) {
+                    f->views[e].pose = views[e].pose;
+                    f->views[e].fov = views[e].fov;
+                }
             }
         }
     }
@@ -1848,6 +1963,7 @@ void OnFrameBegun(XrSession session, XrSpace appSpace, XrTime displayTime, bool 
 
     vr::controllers::State const live = state;
     TickRecording(displayTime, live);
+    TickRecent(displayTime, live);
     ApplyReplay(displayTime, state);
 
     // The controller trigger (both stick clicks tapped: a snapshot) is HalcyonBridge's, next to the
@@ -2033,6 +2149,46 @@ bool StartReplay(std::wstring const& path, bool loop, bool inputs, bool fovs, st
     gReplayPathText = Utf8(file);
     gRecordCommand = 2;
     return true;
+}
+
+bool SaveRecent(std::filesystem::path const& path, double* seconds) {
+    if (OnPresentThread()) {
+        return false;  // the Present thread copies the ring: waiting for it here would wait forever
+    }
+    std::vector<rec::Frame> frames;
+    std::vector<rec::FloorSample> floors;
+    {
+        std::unique_lock lock(gRecentMutex);
+        gRecentWanted = true;
+        gRecentCopied = false;
+        bool const copied = gRecentReady.wait_for(lock, std::chrono::seconds(2), [] { return gRecentCopied; });
+        gRecentWanted = false;
+        if (!copied) {
+            log::Warn("test loop: the recent movements weren't copied within 2 s (no headset frames, or [Report] recentSeconds = 0)");
+            return false;
+        }
+        frames.swap(gRecentCopy);
+        floors.swap(gRecentCopyFloors);
+    }
+    if (frames.empty()) {
+        return false;
+    }
+    rec::Writer writer;
+    if (!writer.Open(path, UnixMs())) {
+        log::Warn("test loop: can't write the recent movements to {}", Utf8(path));
+        return false;
+    }
+    bool ok = true;
+    for (std::size_t i = 0; i < frames.size() && ok; ++i) {
+        ok = writer.Append(frames[i], floors[i]);
+    }
+    writer.Close();
+    double const s = static_cast<double>(frames.back().timeNs) * 1e-9;
+    if (seconds != nullptr) {
+        *seconds = s;
+    }
+    log::Info("test loop: the last {:.1f} s of movements ({} frames) saved for a report: {}", s, frames.size(), Utf8(path));
+    return ok;
 }
 
 void StopReplay() {
