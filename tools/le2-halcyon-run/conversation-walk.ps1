@@ -17,7 +17,8 @@
 #               fire:<the start>@0`. A fire's `@<input>` is the input fired (else -StartInput). `idle` presses and fires nothing
 #               and waits for a begin (a trigger the approach walked into).
 # -Before lines `walk:X,Y[,within]` walks there with the stick (steer-common's Walk-To: short pushes, never a teleport);
-#               `face:<yaw>` turns the view to that world yaw; `sleep:<s>`; anything else is a console line.
+#               `face:<yaw>` turns the view to that world yaw, `faceat:X,Y` toward that point from where he stands; `sleep:<s>`;
+#               anything else is a console line. A walk stuck before a point presses A once (a door that opens on use), then goes on.
 # -Expect       a conversation name (or part of it): reach.json says whether the one that began is it (tools/scene-reach.ps1).
 #
 # -FaceYaw <deg> the view turned to that world yaw before the start (Steer-Face, as conversation-world.ps1's): a set entry's facing
@@ -82,27 +83,38 @@ try {
     # Through `powershell -File` a list arrives as one string: lines may also be given as one string split by ' | '.
     if ($Before.Count -eq 1 -and $Before[0] -like '* | *') { $Before = @($Before[0] -split ' \| ') }
     $walks = @()
+    $walkStuck = $false
     foreach ($line in $Before) {
         if ($line -match '^sleep:(\d+)$') { Start-Sleep -Seconds ([int]$Matches[1]); continue }
         if ($line -match '^walk:(-?[\d.]+),(-?[\d.]+)(,([\d.]+))?$') {
+            if ($walkStuck) { $walks += @{ to = @([double]$Matches[1], [double]$Matches[2]); arrived = $false; skipped = $true; distance = -1 }; continue }
             $within = if ($Matches[4]) { [double]$Matches[4] } else { 60.0 }
             $tx = [double]$Matches[1]; $ty = [double]$Matches[2]
             # Face the way first, as a player walking does: the view yaw is then known and locked (Steer-Face -NoCheck), so a push
             # that slides along a wall teaches no wrong heading (lane REACH1: the learned yaw swung 90 degrees push by push).
             $here = Steer-Where
             if ($here) { Steer-Face -Yaw ([Math]::Atan2($ty - $here.y, $tx - $here.x) * 180.0 / [Math]::PI) -NoCheck; Start-Sleep -Milliseconds 400 }
-            $w = Walk-To -X $tx -Y $ty -Within $within -MaxSteps 16 -Label 'the approach'
+            $w = Walk-To -X $tx -Y $ty -Within $within -MaxSteps 12 -Label 'the approach'
             if (-not $w.arrived) {
                 # Stuck before the way's next point: as a player at a closed door, A once (a door that opens on use), then on.
                 Steer-Note 'the approach is stuck: A once (a door that opens on use), then the walk again'
                 Steer-Play 'stand+a:0.15,stand:0.5'
                 Start-Sleep -Milliseconds 2000
-                $w = Walk-To -X $tx -Y $ty -Within $within -MaxSteps 10 -Label 'the approach, after A'
+                $w = Walk-To -X $tx -Y $ty -Within $within -MaxSteps 6 -Label 'the approach, after A'
+                # Still stuck: the rest of the way lies past what stops him; the start is tried from here.
+                if (-not $w.arrived) { $walkStuck = $true; Steer-Note 'the approach stays stuck: the rest of the way skipped' }
             }
             $walks += @{ to = @([double]$Matches[1], [double]$Matches[2]); arrived = [bool]$w.arrived; distance = [double]$w.distance }
             continue
         }
         if ($line -match '^face:(-?[\d.]+)$') { Steer-Face -Yaw ([double]$Matches[1]) -NoCheck; Start-Sleep -Milliseconds 800; continue }
+        if ($line -match '^faceat:(-?[\d.]+),(-?[\d.]+)$') {
+            # The view turned toward a point from wherever the walk ended (a walk stopped short still faces the thing to use).
+            $here = Steer-Where
+            if ($here) { Steer-Face -Yaw ([Math]::Atan2([double]$Matches[2] - $here.y, [double]$Matches[1] - $here.x) * 180.0 / [Math]::PI) -NoCheck }
+            Start-Sleep -Milliseconds 800
+            continue
+        }
         Steer-Note ("before: {0}: {1}" -f $line, (Steer-Ask $line).Trim())
         Start-Sleep -Milliseconds 1500
     }
@@ -111,7 +123,8 @@ try {
     $attempts = @()
     $began = $null
     foreach ($one in @($Start -split ' \|\| ' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
-        $mark = (ReadLines $log).Count
+        # The first start also counts a begin since this run began (the walk's A at a door can start the scene itself).
+        $mark = if ($attempts.Count -eq 0) { $from } else { (ReadLines $log).Count }
         if ($one -eq 'wait') {
             Steer-Note 'start: none fired (the level plays its own scene: the prologue)'
         } elseif ($one -eq 'idle') {

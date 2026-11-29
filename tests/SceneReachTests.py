@@ -46,7 +46,7 @@ if a:
     check(a['fromClass'] == 'SFXDoorMarker', f"the walk starts at the door marker (got {a['fromClass']})")
     check(abs(a['lengthM'] - 12.0) < 0.01, f"the walk is 12 m along the floor (got {a['lengthM']})")
     check(a['path'][0] == [1200.0, 0.0, 100.0] and a['path'][-1] == stand, 'the path runs from the door to the stand point')
-    check(len(a['path']) <= 4, f"a straight corridor thins to its ends and a waypoint every 6 m (got {len(a['path'])})")
+    check(len(a['path']) == 5, f"a straight 12 m corridor thins to its ends and a waypoint every 3 m (got {len(a['path'])})")
 
 # 2. A one-way drop: from the side room down into the corridor is a way; the corridor never walks up into the side room.
 dist, _nxt = nav.to_goal(f'BioD_Test_100:TheWorld.PersistentLevel.{names[2]}')
@@ -90,6 +90,10 @@ row = {'key': 'nortst_romance_d', 'name': 'nortst_romance_d.nortst_romance_d_dlg
        'starts': [{'path': 'TheWorld.S', 'package': 'BioD_NorTst_Rom_100', 'via': {'eventClass': 'SeqEvent_Used', 'originatorAt': [0, 0, 0]}}]}
 r = reach.route_of('LE2', row, saves, opens, {'nortst': 'BioP_NorTst'}, '.', None, {}, use_nav=False)
 check(r['reach'] == 'refused', f"a romance scene refused (got {r['reach']})")
+check(bool(reach.ROMANCE.search('BioD_Tst_136RomPilot')) and bool(reach.ROMANCE.search('tst_relationship_02_h')),
+      "a level named for a romance (…RomName) and a relationship scene are refused")
+check(not reach.ROMANCE.search('BioD_Tst_200Roman') and not reach.ROMANCE.search('BioP_CitHub_Promenade'),
+      'a word that only contains the letters (Roman, Promenade) is not')
 
 # 7. A use with no navigation: a straight walk of 6 m to the stand point before the thing, facing it.
 row = {'key': 'tst_talk_d', 'name': 'tst_talk_d.tst_talk_d_dlg', 'kind': 'free', 'hold': ['wheel'], 'start': [], 'world': True,

@@ -115,7 +115,7 @@ function Learn-Arrival($a, $chunks) {
     $at = Player-At
     if ($at) { $entry.location = $at }
     $seen[$id] = $entry
-    $seen | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $seenFile -Encoding utf8
+    [IO.File]::WriteAllText($seenFile, ($seen | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding $false))
 }
 
 function Write-Result($r, [hashtable]$extra) {
@@ -187,7 +187,7 @@ function Play-Route($r) {
         $within = if ($i -eq $path.Count - 1) { 40 } else { 90 }
         $before += ("walk:{0:0},{1:0},{2}" -f $path[$i][0], $path[$i][1], $within)
     }
-    $before += ("face:{0}" -f $r.face)
+    $before += $(if ($r.use) { "faceat:{0:0},{1:0}" -f $r.use[0], $r.use[1] } else { "face:{0}" -f $r.face })
     Write-Host ("approach: {0} m from {1} ({2}), {3} waypoints{4}" -f $r.approach.lengthM, $r.approach.from, $r.approach.fromClass, ($path.Count - 1),
         $(if ($r.approach.from -eq 'here') { ', no teleport' } else { '' }))
     $since = Get-Date

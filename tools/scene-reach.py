@@ -61,7 +61,7 @@ NODE_RISE = 150.0
 WALK_MAX = 4000.0       # after the arrival: walk from where the player stands when the floor's way is no longer (40 m)
 GAME_DIR = r'C:\Program Files (x86)\Steam\steamapps\common\Mass Effect Legendary Edition\Game'
 # Never reached by this tool (the standing rule: romance levels are never streamed plainly): a romance or relationship scene or level.
-ROMANCE = re.compile(r'rom(ance)?_|_rom\d|romance|relationship|love|_lov_|sex', re.IGNORECASE)
+ROMANCE = re.compile(r'rom(ance)?_|_rom\d|romance|relationship|love|_lov_|sex|(?-i:(^|_|\d)Rom([A-Z_]|$))', re.IGNORECASE)
 
 
 def _load(name, file):
@@ -139,7 +139,7 @@ def arrivals(game, out_dir, config=None):
     cache_file = os.path.join(out_dir, 'saves-cache.json')
     cache = json.load(open(cache_file, encoding='utf-8')) if os.path.exists(cache_file) else {}
     seen_file = os.path.join(out_dir, 'arrivals-seen.json')
-    seen = json.load(open(seen_file, encoding='utf-8')) if os.path.exists(seen_file) else {}
+    seen = json.load(open(seen_file, encoding='utf-8-sig')) if os.path.exists(seen_file) else {}   # PowerShell writes it
     root = save_root(game)
     found = []
     listed = set()
