@@ -268,7 +268,8 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
     if (gWalkGuardOn) {
         std::string which;
         ue3::Vector const centre{static_cast<float>(anchor.x), static_cast<float>(anchor.y), static_cast<float>(anchor.z)};
-        if (std::optional<int> const refused = GuardStep(pawn, centre, gC.pin, to, gSettings.moveTriggers, gC.serial, which)) {
+        // (the step moves his pawn: the triggers count, by WalkTriggerMode: the key or `mevr convo walktriggers`)
+        if (std::optional<int> const refused = GuardStep(pawn, centre, gC.pin, to, true, gC.serial, which)) {
             NoteWalkRefused(w, *refused, which, dt, "conversation", gC.serial);
             return;
         }

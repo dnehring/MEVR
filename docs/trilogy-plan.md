@@ -1539,8 +1539,10 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Done since (lane AUD3, 2026-11-28, [research/97](../research/97-me3-first-person-audit.md)):** ME3's first-person audit and
   the owner's walking question. The census (`tools/sequel-scene-census.py --game LE3`: ME1's kinds and verdicts, the sequels'
   verdict, what holds the player still; 843 conversations played in the conversation mode, 535 held in the world, 308 to the 3D
-  screen by the tables); ME1's walk guard on the sequels (`game/SequelWalk.inc`: the floor, walls, a trigger's edge, the squad and
-  the owner kept clear, the seat in moments; ME1's walking keys read; `mevr convo walkguard`); when the stick walks is the core's
+  screen by the tables); ME1's walk guard on the sequels (`game/SequelWalk.inc`: the floor, walls, the edge of a trigger the level's
+  script listens to, `worldMoveTriggers 2` the sequels' default, ME1's 1 stopping ME3's hub walks at streaming volumes; the squad and
+  the owner kept clear of the drawn eyes, the seat in moments and while walking; ME1's walking keys read; `mevr convo walkguard`,
+  `walktriggers`); when the stick walks is the core's
   `cw::DecideWalk` (today's rule exactly; the owner's direction `WalkRule::Always` behind `[Cinematics] worldWalkWheelUp`, default
   off) and the circle may follow a walk-and-talk (`cw::FollowSceneWalk`); the walk measured per scene (`walk:` end lines,
   `player.walk`, `mevr convo walking`); ME3's regression set `tools/conversation-audit-set-le3.json` and its baseline. The options
