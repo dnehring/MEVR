@@ -46,12 +46,16 @@ def canary_of(entry):
     return entry.get('canary') if isinstance(entry, dict) else entry
 
 
-def baseline_findings(baseline, key):
-    """The rules a baseline holds for a set's scene key (its keys are scene_audit.scene_key's: a sequel's with its game, a
-    conversation's last part, `_dlg` after it)."""
+def baseline_findings(baseline, key, entry_id=None):
+    """The rules a baseline holds for a set's scene key (its keys are scene_audit.baseline_key's: a sequel's with its game, a
+    conversation's last part, `_dlg` after it, `#<id>` after that for a set entry with an id). `entry_id`: the entry the canary
+    plays (another entry's key of the same conversation is not its baseline)."""
     want = key.split(':')[-1].split('.')[-1]
     out = set()
     for name, numbers in (baseline.get('scenes') or {}).items():
+        name, _, part = name.partition('#')
+        if part and entry_id and part != entry_id:
+            continue
         bare = name.split(':', 1)[-1]
         if bare in (want, want + '_dlg') or bare.endswith('.' + want) or (len(want) > 20 and want in bare):
             out |= set(numbers.get('findings') or [])
@@ -92,12 +96,23 @@ def check(table=None, sets=None, baselines=None, rules=None, absolute=None):
                 continue
             if rule not in (canary.get('mustFind') or []):
                 problems.append(f'{rule} on {game}: the canary {name} does not list it in mustFind')
-            held = baseline_findings(baselines[game], canary.get('key', ''))
+            entries = [s for s in sets[game].get('scenes') or [] if s.get('key') == canary.get('key')]
+            index = int(canary.get('entry') or 0)
+            entry_id = entries[index].get('id') if index < len(entries) else None
+            held = baseline_findings(baselines[game], canary.get('key', ''), entry_id)
             if rule in held and rule not in absolute:
                 problems.append(f"{rule} on {game}: the canary {name}'s scene has it in its baseline already: it proves nothing")
     for rule in cells:
         if rule not in rules:
             problems.append(f'{rule}: in the table but not a rule of scene_audit.py')
+    # Two entries of one conversation each need their own `id` (else the later play hides the other's findings: lane RUNS2).
+    for game in GAMES:
+        by_key = {}
+        for s in (sets.get(game) or {}).get('scenes') or []:
+            by_key.setdefault(s.get('key'), []).append(s.get('id'))
+        for key, ids in by_key.items():
+            if len(ids) > 1 and (None in ids or len(set(ids)) != len(ids)):
+                problems.append(f'{SETS[game]}: {len(ids)} entries play {key}: each needs its own `id` (its baseline key)')
     return problems
 
 

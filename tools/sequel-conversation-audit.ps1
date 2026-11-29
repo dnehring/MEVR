@@ -7,7 +7,10 @@
 # (tools/scene_audit.py through tools/conversation-stance.py) compared with the game's baseline
 # (tools/conversation-audit-baseline-le2.json, -le3.json). About 2 minutes a scene.
 #
-#   tools\sequel-conversation-audit.ps1 -Holder <you> [-Game LE2|LE3] [-Only <key>,...] [-NoPrep] [-BuildDir <tree>]
+#   tools\sequel-conversation-audit.ps1 -Holder <you> [-Game LE2|LE3] [-Only <key>[#<id>],...] [-NoPrep] [-BuildDir <tree>]
+#                                       (an entry's `id`: the set gives one to each entry of a conversation it plays twice; its
+#                                       conversation is judged and baselined as <scene key>#<id>; every entry's window goes to
+#                                       %LOCALAPPDATA%\MEVR\audit-entries.jsonl, a broken run's with its canary's name)
 #   tools\sequel-conversation-audit.ps1 -Holder <you> [-Game ...] -Canaries [-Canary person-vanished] [-Results <file.jsonl>]
 #                                       broken runs: each caught (a canary's `entry` picks among entries of one key, `set` overrides
 #                                       the entry's fields; -Results appends a line per run: tools/scene-audit-canaries.ps1 reads it)
@@ -60,6 +63,17 @@ $mode = @('-Holder', $Holder, '-Game', $game)
 if ($game -eq 'LE3') { $mode += '-RendererPreview' }
 
 function Expand([string]$path) { [Environment]::ExpandEnvironmentVariables($path) }
+
+# Each entry played, its window appended to %LOCALAPPDATA%\MEVR\audit-entries.jsonl (lane RUNS2, research/98 section 12): the
+# judge keys an entry's conversation by its `id` (two entries of one conversation no longer share a baseline key), and leaves a
+# broken run's scenes out of baselines and the scene ledger's plays (`canary`).
+$entries = Join-Path $env:LOCALAPPDATA 'MEVR\audit-entries.jsonl'
+function Note-Entry($s, [string]$since, [string]$canary) {
+    if ($Plan) { return }
+    $row = [ordered]@{ game = $game; key = $s.key; id = $(if ($s.id) { $s.id } else { $null }); canary = $(if ($canary) { $canary } else { $null });
+        since = $since; until = (Get-Date -Format 'yyyy-MM-ddTHH:mm:ss') }
+    [IO.File]::AppendAllText($entries, ($row | ConvertTo-Json -Compress) + "`n", (New-Object Text.UTF8Encoding $false))
+}
 
 function Judge-Run([string]$since) {
     Write-Host "##### findings since $since"
@@ -183,12 +197,14 @@ try {
                 # (put back here too: a walkCheck entry's runner has no `finally`, and a switch must not outlive its run)
                 & (Join-Path $tools 'console.ps1') $line 2>&1 | Select-Object -Last 1 | Out-Null
             }
+            Note-Entry $s $from $c.name
             $found = @(& python -I $stance --findings --since $from 2>&1)
             $found | Where-Object { $_ -match '^\s*\[!+\] ' } | ForEach-Object { Write-Host "  $($c.name): $($_.Trim())" }
             $hit = @($c.mustFind | Where-Object { $rule = $_; $found | Where-Object { $_ -match ("\] {0}:" -f [regex]::Escape($rule)) } })
             $all = @($found | ForEach-Object { if ($_ -match '\] ([a-z-]+):') { $Matches[1] } } | Sort-Object -Unique)
             if ($Results) {
-                $row = [ordered]@{ game = $game; canary = $c.name; key = $c.key; since = $from; mustFind = @($c.mustFind); caught = $hit; found = $all }
+                $row = [ordered]@{ game = $game; canary = $c.name; key = $c.key; since = $from; until = (Get-Date -Format 'yyyy-MM-ddTHH:mm:ss');
+                    mustFind = @($c.mustFind); caught = $hit; found = $all }
                 Add-Content -LiteralPath $Results -Value ($row | ConvertTo-Json -Compress -Depth 4) -Encoding UTF8
             }
             if ($hit.Count -gt 0) {
@@ -200,8 +216,10 @@ try {
         }
     } else {
         foreach ($s in $data.scenes) {
-            if ($Only.Count -gt 0 -and $Only -notcontains $s.key) { continue }
+            if ($Only.Count -gt 0 -and $Only -notcontains $s.key -and -not ($s.id -and $Only -contains "$($s.key)#$($s.id)")) { continue }
+            $from = Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'
             try { Play-Scene $s @() @() } catch { Write-Host "scene $($s.key) not played: $($_.Exception.Message)"; $code = 1 }
+            Note-Entry $s $from ''
         }
     }
 } finally {

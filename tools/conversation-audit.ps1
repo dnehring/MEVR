@@ -181,7 +181,13 @@ if ($Canaries) {
         if ($names.Count -eq 0) { continue }
         if ($Plan) { $lines; continue }
         Write-Host "##### broken runs in one game: $($names -join ', ')"
+        $since = Get-Date -Format 'yyyy-MM-ddTHH:mm:ss'
         $folder = Play $lines "canary-$g"
+        # The broken runs' window (lane RUNS2): the scene ledger and the baselines leave its plays out (tools/scene-ledger.py).
+        $row = [ordered]@{ game = 'LE1'; key = ($names -join ','); id = $null; canary = ($names -join ','); since = $since;
+            until = (Get-Date -Format 'yyyy-MM-ddTHH:mm:ss') }
+        [IO.File]::AppendAllText((Join-Path $env:LOCALAPPDATA 'MEVR\audit-entries.jsonl'), ($row | ConvertTo-Json -Compress) + "`n",
+            (New-Object Text.UTF8Encoding $false))
         $code = [math]::Max($code, (Report-Session $folder))
     }
     exit $code

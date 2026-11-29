@@ -35,6 +35,7 @@
   },
   {
    "key": "LE2:profre_tali_intro_d",
+   "id": "reintroduction",
    "kind": "a moment (the level cutscene that walks Shepard's stand-in) then a walk-up conversation with the squad (the circle, the formation)",
    "save": "VR_31_Soldier_141126_336072f\\Save_0004.pcsav",
    "before": [
@@ -51,6 +52,7 @@
   },
   {
    "key": "LE2:profre_tali_intro_d",
+   "id": "walk-up",
    "kind": "a walk-up from 8 m (Tali's own start fired without its cutscene): a walk-in opening, the circle and the squad's formation walked with the AI",
    "save": "VR_31_Soldier_141126_336072f\\Save_0004.pcsav",
    "before": [
@@ -157,5 +159,5 @@
    "mustFind": ["walk-through-wall", "walk-off-ledge"]
   }
  ],
- "orderAbout": "The walk-up is last: it shares its conversation's key with the reintroduction's conversation, and the baseline keeps a key's latest play (the reintroduction's own moment keeps its matinee's key)."
+ "orderAbout": "The two Tali entries play one conversation: each has its `id` (reintroduction, walk-up), and the judge keys that conversation by it (LE2:profre_tali_intro_d_dlg#reintroduction, #walk-up; lane RUNS2, research/98 section 12). Until 2026-11-29 both shared one key and the later play (the walk-up) won, so the conversation after the reintroduction never reached the comparison. The reintroduction's own moment keeps its matinee's key."
 }

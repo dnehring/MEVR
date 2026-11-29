@@ -70,5 +70,15 @@ check(rows[0] == {'canary': 'ledge', 'caught': ['walk-off-ledge'], 'found': ['wa
 check(sc.baseline_findings({'scenes': {'LE3:SeqAct_Interp a.b.Drinking.SeqAct_Interp_0': {'findings': ['x']}}},
                            'SeqAct_Interp a.b.Drinking.SeqAct_Interp_0') == {'x'}, "a moment's baseline by its matinee")
 
+# Two entries of one conversation (lane RUNS2): each its own `id`, and a canary's baseline is its entry's alone.
+two = {'scenes': {'LE2:tali_d_dlg#reintroduction': {'findings': ['speaker-hidden']}, 'LE2:tali_d_dlg#walk-up': {'findings': ['in-a-line']}}}
+check(sc.baseline_findings(two, 'LE2:tali_d', 'walk-up') == {'in-a-line'}, "the walk-up's canary reads the walk-up's baseline only")
+check(sc.baseline_findings(two, 'LE2:tali_d') == {'speaker-hidden', 'in-a-line'}, 'with no entry named, both entries count (the safe side)')
+paired = {g: {'scenes': [{'key': 'LE2:x'}, {'key': 'LE2:x'}], 'canaries': sets[g]['canaries']} for g in sc.GAMES}
+check(any("each needs its own `id`" in p for p in sc.check(good, paired, baselines, rules, absolute)),
+      'two entries of one key without ids are a problem')
+named = {g: {'scenes': [{'key': 'LE2:x', 'id': 'a'}, {'key': 'LE2:x', 'id': 'b'}], 'canaries': sets[g]['canaries']} for g in sc.GAMES}
+check(not any('its own `id`' in p for p in sc.check(good, named, baselines, rules, absolute)), 'two entries with their own ids are fine')
+
 print(f"scene canaries tests: {'ok' if not failures else f'{len(failures)} FAILED'}")
 sys.exit(1 if failures else 0)

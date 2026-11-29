@@ -29,6 +29,12 @@ bool gWalkDoorsOn = true;  // `mevr convo walkguard doors on|off`: the walls' li
 // so the audit's rule for it must find the walk that passes (`walk-off-ledge`, `walk-through-wall`). Test switches, on by default.
 bool gWalkFloorOn = true;  // `mevr convo walkguard floor on|off`: the floor rule (no floor, a ledge or rise past 60 units)
 bool gWalkWallsOn = true;  // `mevr convo walkguard walls on|off`: the walls' line (both kinds)
+// `mevr convo walkpin hold|follow` (lane RUNS2, research/98 section 12): eyes-off-body's broken run. Held, the stick walks the view
+// alone in a conversation and Shepard's pawn stays on the pin (his body left behind, as a view walking apart from him would leave it);
+// follow (the rule) walks the pin. A test switch, follow by default.
+bool gWalkPinHeld = false;
+ue3::Vector gWalkApart{};         // how far the view walked off the pin while held, this conversation
+std::uint32_t gWalkApartFor = 0;  // the conversation it is for
 struct WalkOverride {
     float x = 0.0f;
     float y = 0.0f;
@@ -385,7 +391,13 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
     w.heldS += dt;
     bool const wheelUp = WheelUp(controller);
     if (wheelUp) w.wheelUpS += dt;
-    auto const [sx, sy] = WalkStick(pads, yawDeg, gC.pin);
+    if (gWalkApartFor != gC.serial) {
+        gWalkApartFor = gC.serial;
+        gWalkApart = {};
+    }
+    // Where the walk stands: the pin, or with `walkpin hold` the view's own place off it (the pin itself stays).
+    ue3::Vector const walker = gWalkPinHeld ? ue3::Vector{gC.pin.x + gWalkApart.x, gC.pin.y + gWalkApart.y, gC.pin.z} : gC.pin;
+    auto const [sx, sy] = WalkStick(pads, yawDeg, walker);
     double const magnitude = std::hypot(sx, sy);
     bool const pushed = magnitude > kWalkPushed;
     if (pushed) w.stickS += dt;
@@ -406,7 +418,7 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
         if (pushed) NoteWalkHeld(w, d.hold, dt, "conversation", gC.serial);
         return;
     }
-    cw::Vec3 const from{gC.pin.x, gC.pin.y, gC.pin.z};
+    cw::Vec3 const from{walker.x, walker.y, walker.z};
     cw::PlayerStep const step = cw::StepPlayer(from, anchor, gSettings.leashUnits, sx, sy, yawDeg, gSettings.speedUnitsPerS, dt);
     if (!step.moved) {
         // (on the edge, StepPlayer's slide can leave him a hair outside it: a step outward is then refused without atLeash)
@@ -428,7 +440,7 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
     // The clearance is the drawn eyes' (with the guard): ME3 draws the eyes about 0.3 m ahead of his pawn (research/le2-conversations-
     // in-world.md 9.3), so 0.7 m from the pin put the eyes 0.41 m from Avina's face (research/97 section 3, `too-close`).
     cw::Vec3 eye{0.0, 0.0, 0.0};
-    if (gWalkGuardOn && gDrawnEyes) eye = {gDrawnEyes->x - gC.pin.x, gDrawnEyes->y - gC.pin.y, 0.0};
+    if (gWalkGuardOn && gDrawnEyes) eye = {gDrawnEyes->x - walker.x, gDrawnEyes->y - walker.y, 0.0};
     if (std::hypot(eye.x, eye.y) > 80.0) eye = {0.0, 0.0, 0.0};  // (a view walking apart: the pin's own clearance)
     cw::ClearStep clear = cw::KeepClear({from.x + eye.x, from.y + eye.y, from.z}, {step.place.x + eye.x, step.place.y + eye.y, from.z}, people,
         gSettings.clearUnits);
@@ -441,18 +453,27 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
     if (gWalkGuardOn) {
         std::string which;
         // (the step moves his pawn: the triggers count, by WalkTriggerMode: the key or `mevr convo walktriggers`)
-        if (std::optional<int> const refused = GuardStep(pawn, centre, gC.pin, to, true, gC.serial, which)) {
+        if (std::optional<int> const refused = GuardStep(pawn, centre, walker, to, true, gC.serial, which)) {
             NoteWalkRefused(w, *refused, which, dt, "conversation", gC.serial);
             return;
         }
     }
-    double const moved = std::hypot(static_cast<double>(to.x) - gC.pin.x, static_cast<double>(to.y) - gC.pin.y);
+    double const moved = std::hypot(static_cast<double>(to.x) - walker.x, static_cast<double>(to.y) - walker.y);
     gC.walkedUnits += moved;
     w.walkedUnits += moved;
     if (wheelUp) w.wheelUpWalkedUnits += moved;
     if (pushed) w.walkedS += dt;
     if (moved > 0.5) gC.walkMovedMs = GetTickCount64();
-    AuditWalkStep(w, pawn, gC.pin, to, true, centre, gC.serial, atS, false, gC.serial);
+    AuditWalkStep(w, pawn, walker, to, true, centre, gC.serial, atS, false, gC.serial);
+    if (gWalkPinHeld) {
+        // The broken run: the view walks (its offset from the pin), his pawn stays where it is.
+        float const dx = to.x - walker.x, dy = to.y - walker.y;
+        gWalkApart.x += dx;
+        gWalkApart.y += dy;
+        gC.eyeOffset.x += dx;
+        gC.eyeOffset.y += dy;
+        return;
+    }
     gC.pin = to;
 }
 
@@ -564,7 +585,7 @@ std::string WalkJson(bool moment) {
         WalkAuditJson(w));
 }
 
-// `mevr convo walk|walktriggers|walkguard|walking` (research/97).
+// `mevr convo walk|walktriggers|walkguard|walkpin|walking` (research/97).
 std::optional<std::string> WalkConsole(std::string const& a) {
     if (a.rfind("walktriggers", 0) == 0) {
         std::string v = a.substr(12);
@@ -593,6 +614,17 @@ std::optional<std::string> WalkConsole(std::string const& a) {
             gWalkFloorOn ? "judged" : "not judged (walkguard floor off)",
             !gWalkWallsOn ? "not judged (walkguard walls off)" : gWalkDoorsOn ? "and closed doors" : "of level geometry only (walkguard doors off)",
             gSettings.moveTriggers ? "kept" : "free (worldMoveTriggers = 0)");
+    }
+    if (a.rfind("walkpin", 0) == 0) {
+        std::string v = a.substr(7);
+        v.erase(0, v.find_first_not_of(' '));
+        if (v == "hold" || v == "follow") {
+            gWalkPinHeld = v == "hold";
+            log::Info("conversation world: the walk's pin {} (mevr convo walkpin {})", gWalkPinHeld
+                ? "held: the stick walks the view alone, Shepard's pawn stays (a broken run: eyes-off-body must catch it)" : "follows the walk (the rule)", v);
+        }
+        return std::format("conversation world: the walk's pin {} ({:.2f} m apart this conversation)", gWalkPinHeld
+            ? "held (the broken run: the view walks off his body)" : "follows the walk (the rule)", std::hypot(gWalkApart.x, gWalkApart.y) / 100.0);
     }
     if (a == "walking") {
         return std::format("conversation world: {}; {}; the circle {:.1f} m, {:.2f} m/s with the wheel down, {:.2f} m clear of people",
