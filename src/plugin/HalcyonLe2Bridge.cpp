@@ -278,6 +278,7 @@ using namespace MevrSeams;
 void OnSwapChainPresent(void* swapChain, void* capturedSwapChain) noexcept {
     // The last present's UI draws in order (HudPanelDraw), six presents with UI once the HUD panel is armed.
     if (swapChain != nullptr && swapChain == capturedSwapChain) {
+        mevr::host::hdr_display::OnSwapChain(swapChain);  // its resizes and colour-space questions (once per vtable)
         static unsigned presentsWithUi = 0;
         if (gUiTrace.run > 0 || gUiTrace.length > 0) {
             gUiTrace.Flush();

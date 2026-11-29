@@ -15,4 +15,13 @@ void Answer(DXGI_OUTPUT_DESC1* desc, bool moveOldDefault) noexcept;
 // same slot, through MELEVR::MevrBridge::HdrDisplayDesc). Called under the renderer's factory-hook mutex, before
 // returning the factory to the game. Process-lifetime hook: the host is not hot-unloaded.
 void OnFactory(void* factory) noexcept;
+
+// The sequels' captured swap chain (Present thread, each Present; acts once per swap chain vtable): its ResizeBuffers and
+// ResizeBuffers1 logged with the format the game asks and gets, its CheckColorSpaceSupport logged and, with hdrDisplay -1, HDR
+// colour spaces answered as not presentable, its SetColorSpace1 logged (2026-11-29: the owner's ME2 made a float swap chain
+// beside SDR answers; research/le2-hdr.md section 9).
+void OnSwapChain(void* swapChain) noexcept;
+
+// How many GetDesc1 answers the session gave so far (for the resize lines).
+int AnswersSoFar() noexcept;
 } // namespace mevr::host::hdr_display

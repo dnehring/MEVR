@@ -6,7 +6,7 @@ tags: [le2, halcyon, renderer, hdr, d3d11, test-loop]
 status: stable
 timestamp: 2026-11-14T21:00:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-11-14T21:00:00Z }
-bitten: [2026-11-14]
+bitten: [2026-11-14, 2026-11-29]
 ---
 
 # Symptom
@@ -17,6 +17,10 @@ bitten: [2026-11-14]
 | "the eye snapshot is black in both eyes" after `tools/le2-halcyon-run/load.ps1` | lane A's and lane B's runs, 2026-11-14 |
 | the desktop mirror shows gameplay; `[SFR] Draw replay #3000 ok=1`; the snapshot JSON lists no layer errors | `Logs\LE2MEVR.log`, `MELE2VR_Log.txt`, `snapshots\<stamp>.json` |
 | `[SFRDIAG] ... totalCaps=0`, `[UIGATE] ... ui=0 ... fmt=10` in gameplay | `MELE2VR_Log.txt` with `Diagnostics=1` |
+| "flat display, no life-size" in the headset (Quest 3 over Virtual Desktop, Windows HDR on, `hdrDisplay = -1`) | the owner, 2026-11-29 |
+| `source-left.png` and `source-right.png` pixel-identical outside menus while the JSON says stereo mode 2 | `snapshots\<stamp>-source-*.png`, 2026-11-29 |
+| every `[MEVR-STEREO] submit` line "0.0000 m apart"; `[STEREODEAD] ... NO-OP` every second or two; render 1 without "(left eye's snapshot N)" in the depth layer's clear lines | `MELE2VR_Log.txt`, `Logs\LE2MEVR.log`, 2026-11-29 |
+| `the game's swap chain is 4352x2448 format 10` after three `answered SDR` lines | `Logs\LE2MEVR.log`, 2026-11-29 |
 
 # Cause
 
@@ -28,11 +32,27 @@ LE1 keeps format 28 on the same machine). The eye images (format 29 swapchains, 
 them while the frame was 8-bit. The same assumption breaks the SFR left-eye capture (no backbuffer draw between the two
 passes in the float frame) and the UI classifier (`IsUiDrawNow` wants format 28).
 
+2026-11-29 (the owner's flat ME2, build 0.5.0+bcec1d5e on a Quest 3 over Virtual Desktop): the game made format 10 from its
+first frame although the hook answered SDR three times. No commit between the last good build (1a718bf2) and bcec1d5e touches
+the HDR path. The fake headset with the same build and settings, `DesiredRange` Auto, Virtual Desktop's FOVs, tracked hands
+and the late frame wait stays at format 28. The leading suspect: Virtual Desktop's and Meta's virtual monitors (each a
+display adapter of its own) give the game an output the hook didn't cover. Only the first adapter's first output was
+patched, and only three answers were logged. In the float frame ME2 composites each pass into a float target of its own and
+draws the backbuffer once a present, after pass 1. Every scene clear then sits at bbDraws 0 (`[CLEARMAP] ... bbDraws=1 ...
+map= x@0 x@0 ...`), and pass 0 is never captured. Taking pass 0 from that target gives a stereo pair, but its tone is
+before the game's final draw: the left eye comes out washed out (commit e8cf31e3, reverted). Research/le2-hdr.md section 9
+has the details.
+
 # Check
 
 `tools/snapshot.ps1` in ME2 gameplay: `<stamp>-source-left.png` shows the game, `-copied-left.png` and `-left.png` don't.
 The host log says `halcyon le2 bridge: eye copy from 4096x2304 format 10 ... into ... format 27` and `the game's swap chain
 is 4096x2304 format 10`. Windows' HDR state: DisplayConfig's advanced colour info (the research note has the query).
+`python tools/session-judge.py --mod <Win64>\Logs\LE2MEVR.log`: `float-swap-chain` (that line) and `stereo-flat` (the host's
+once-a-minute "[MEVR-STEREO] flat stereo: N of M life-size frames ... both eyes at one place", on all three games) both say
+bad. The `hdr display:` lines name every adapter and output, each distinct answer, every resize's format and the swap
+chain's colour-space questions. To reproduce it on the fake headset: `[Colour] hdrDisplay = 0` and `[HDR] DesiredRange =
+DynamicRange_Auto` in GamerSettings.ini.
 
 # Fix in place
 
@@ -42,7 +62,14 @@ is 4096x2304 format 10`. Windows' HDR state: DisplayConfig's advanced colour inf
 - `[Colour] hdrDisplay = -1` in `ASI\LE2MEVR.ini`: the game's `IDXGIOutput6::GetDesc1` is answered SDR, ME2 stays 8-bit,
   and Halcyon's stereo pair and UI treatment work. LE2's default, an interim stop gap (the owner, 2026-11-14) until
   native HDR works (research/le2-hdr.md); then back to 0, the display's answer.
-- Never change Windows' HDR setting to get around it.
+- Never change Windows' HDR setting to get around it (the owner, 2026-11-29: players have Windows HDR on; the fix must work
+  with it).
+- Since 2026-11-29 (`plugin/HdrDisplayPolicy`): GetDesc1 is hooked on every adapter's every output, at every factory the game
+  makes; the captured swap chain's `CheckColorSpaceSupport` answers HDR10 and scRGB as not presentable with `hdrDisplay = -1`;
+  its resizes and colour-space settings are logged. Whether that keeps ME2 at 8 bits while Virtual Desktop streams is
+  unverified: the owner's next session says.
+- Open: SFR in the float frame needs the game's final backbuffer draw replayed onto pass 0's target (research/le2-hdr.md
+  section 9).
 
 # Citations
 

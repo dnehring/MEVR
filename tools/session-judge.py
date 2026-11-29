@@ -98,6 +98,17 @@ RULES = [
          why="arm IK fell to its third-person anchor while on foot: the drawn hands leave the controllers and the body is pulled "
              "toward Shepard's animated head (the owner's 'almost magnetic' pull at a barrier, at each crouch; research/29 "
              "\"The crouch that went third person\")"),
+    dict(id="stereo-flat", severity="bad",
+         pattern=r"^\[MEVR-STEREO\] flat stereo: (\d+) of the last minute's (\d+) life-size frames",
+         detail=lambda m: f"{m.group(1)} of {m.group(2)} frames",
+         why="most of a minute's life-size frames went out with both eyes at one place: the renderer had no first eye and "
+             "showed the same picture in both eyes (the owner's 'flat display, no life-size' of 2026-11-29: ME2's float swap "
+             "chain; gotchas/me2-float-swap-chain)"),
+    dict(id="float-swap-chain", severity="bad",
+         pattern=r"^halcyon le[23] bridge: the game's swap chain is \d+x\d+ format 10 ",
+         why="the game made an R16G16B16A16_FLOAT swap chain although [Colour] hdrDisplay = -1 answers SDR: ME2's same-frame "
+             "stereo can't capture its first eye in that frame, so both eyes are one picture (gotchas/me2-float-swap-chain; "
+             "the 'hdr display:' lines say which output and question decided it)"),
     dict(id="traversal-refused-at-slot", severity="warn",
          pattern=r"^traversal: next to (\S+ slot \d+) \(vault over to (\S+ slot \d+)\): the pawn ([\d.]+) m from the slot, facing "
                  r"(\d+) deg off its direction \(dot (-?[\d.]+)\); the game refuses it",

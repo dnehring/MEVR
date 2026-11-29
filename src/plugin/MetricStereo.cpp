@@ -68,6 +68,10 @@ int gUncontainedPlans = 0;
 std::uint64_t gLastContainWarnMs = 0;
 int gPlanChangesUnlogged = 0;
 std::uint64_t gLastSubmitLogMs = 0;
+// The flat-stereo watch (NoteStereoSubmit): this minute's life-size frames and those declared with both eyes at one place.
+std::uint64_t gFlatWindowStartMs = 0;
+unsigned gLifeSizeFrames = 0;
+unsigned gFlatFrames = 0;
 
 void LogBoth(std::string const& line) {
     log::Info("{}", line);
@@ -413,6 +417,34 @@ void NoteStereoSubmit(int mode, float const declaredPosition[2][3], float const 
         }
     }
     std::uint64_t const now = GetTickCount64();
+    {
+        // The flat-stereo watch (2026-11-29, the owner's "flat display, no life-size" on ME2): a life-size pair declared with
+        // both eyes at one place is the renderer's mono fallback (no first eye captured: the same picture in both eyes). A
+        // minute where most life-size frames went out that way is logged as a warning (tools/session-judge.py stereo-flat).
+        float const sx = declaredPosition[1][0] - declaredPosition[0][0];
+        float const sy = declaredPosition[1][1] - declaredPosition[0][1];
+        float const sz = declaredPosition[1][2] - declaredPosition[0][2];
+        if (gFlatWindowStartMs == 0) {
+            gFlatWindowStartMs = now;
+        }
+        if (mode != 0) {
+            ++gLifeSizeFrames;
+            if (sx * sx + sy * sy + sz * sz < 1e-6f) {
+                ++gFlatFrames;
+            }
+        }
+        if (now - gFlatWindowStartMs >= 60000) {
+            if (gLifeSizeFrames >= 300 && gFlatFrames * 2 > gLifeSizeFrames) {
+                mevr::log::Warn("[MEVR-STEREO] flat stereo: {} of the last minute's {} life-size frames went out with both eyes at one "
+                                "place (the same picture in both eyes: the renderer had no first eye; gotchas/me2-float-swap-chain)",
+                    gFlatFrames, gLifeSizeFrames);
+                mevr::host::renderer::LogLine(std::format("[MEVR-STEREO] flat stereo: {} of {} life-size frames in the last minute had "
+                                                          "both eyes at one place", gFlatFrames, gLifeSizeFrames));
+            }
+            gFlatWindowStartMs = now;
+            gLifeSizeFrames = gFlatFrames = 0;
+        }
+    }
     if (mode == gLoggedSubmitMode && now - gLastSubmitLogMs < 60000) {
         return;
     }

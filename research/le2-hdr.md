@@ -445,6 +445,74 @@ composes on an HDR desktop. ME2's Setup (M7.2) waits.
 - **[verify]** whether an 8-bit-plus-dither eye from the FP16 source shows fewer bands than the game's 8-bit frame in a
   headset (Step 5.3), and the PS VR2's DisplayPort colour depth on PC (not found).
 
+## 9. The float frame came back: "flat display, no life-size" (2026-11-29, lane STEREO1)
+
+**What the owner saw:** ME2 in the headset as a flat picture with no life-size scale. Build 0.5.0+bcec1d5e, a Quest 3 over
+Virtual Desktop (runtime VirtualDesktopXR), Windows HDR on, `[Colour] hdrDisplay = -1`.
+
+**Evidence (the owner's session, 14:50-14:58):**
+
+- `Logs\LE2MEVR.log`: three `hdr display: ... answered SDR` lines (14:51:01-02), then `the game's swap chain is 4352x2448
+  format 10` at the first frame (14:51:07), before any load.
+- `MELE2VR_Log.txt`: every `[MEVR-STEREO] submit` line in modes 1 and 2 declares "0.0000 m apart" (eleven in 7 minutes). That
+  is me2_xr's mono fallback (`stereoSource` false: no fresh pass 0). `[STEREODEAD] ... NO-OP` comes every second or two.
+- The depth layer's clear lines show render 1 without "(left eye's snapshot N)": Halcyon's pass-0 capture never fired.
+- Snapshot 14:56:24: `source-left.png` and `source-right.png` are the same bytes.
+
+**Fake headset (lock STEREO1, ME2 Save 4, Freedom's Progress):**
+
+| Variant | Swap chain | Eyes | Submit |
+|---|---|---|---|
+| current main, the owner's settings.ini as the run's file | 28 | differ (32% of pixels by more than 8 levels) | 0.063 m apart |
+| ... with `earlyFrameWait = 0` (the late wait, as Virtual Desktop has) | 28 | differ | 0.063 m |
+| ... with tracked hands, then Virtual Desktop's per-eye FOVs replayed (`replay.ps1 -Fovs`) | 28 | differ (35%, 77%) | 0.064 m |
+| ... with `[HDR] DesiredRange = DynamicRange_Auto` (the owner's) | 28 | differ | 0.063 m |
+| ... with `hdrDisplay = 0` and DesiredRange Auto | 10 from the start | **identical** | **0.0000 m** |
+| ... with `hdrDisplay = 0` and DesiredRange SDR | 28 at the title, 10 after the load (a resize) | (with e8cf31e3) differ, left washed out | 0.063 m |
+
+So the mechanism is the float frame, reproduced. It isn't a commit: no change between 1a718bf2 (the owner's last good build)
+and main touches HdrDisplayPolicy, dxgi_proxy, the swap-chain hooks, EyeCopy or the host's attach order. A late GetDesc1
+hook alone doesn't do it either: lane BETA11's runs hooked late and stayed at 28. Why the owner's game went float despite
+the SDR answers is still open **[verify]**. This machine has a "Virtual Desktop Monitor" and a "Meta Virtual Monitor" display
+adapter (DXGI lists a second RTX 4090 adapter). While Virtual Desktop streams, the game may ask an output on an adapter the
+old hook never patched. The old hook patched only adapter 0's output 0 and logged only three answers.
+
+**The float frame's structure** (`[CLEARMAP]`, `Diagnostics=1`): `clears=4-6 bbDraws=1 bbCopies=0 map= x@0 x@0 ...`. Every
+scene clear comes before any backbuffer draw, and the backbuffer is drawn once a present. ME2 composites each pass into a
+float target of its own (4352x2448, format 10: `[ME2DISC] OMSetRenderTargets ... backbuffer=0`, then the swap chain's
+buffer) and draws the backbuffer from it once, after pass 1.
+
+**Tried, reverted:** e8cf31e3 learns that target as the backbuffer draw's pixel-shader source, counts its draws as the
+backbuffer's and takes pass 0 from it. The pair is real (eyes declared 0.063 m apart, STEREODEAD only at the load), but the
+target is before the game's final draw. The left eye comes out washed out: median 0.33 against the right eye's 0.13, black
+lifted. That is eye rivalry, so it is reverted (31-line revert after it).
+
+**In this build** (diagnostics plus the stronger SDR answer, plugin/HdrDisplayPolicy):
+
+- GetDesc1 is hooked on every IDXGIOutput6 vtable of every adapter and output, at every factory the game makes.
+- Every adapter and output is logged once: `hdr display: adapter N '...' output M \\.\DISPLAYk (WxH at x,y, on the
+  desktop)`.
+- Every distinct (output, colour space, answer) is logged, uncapped, with the session's answer count.
+- The captured swap chain's `ResizeBuffers` / `ResizeBuffers1` are logged with the format asked and got and the containing
+  output. Its `CheckColorSpaceSupport` is logged (16 lines) and, with -1, answers HDR10 and scRGB as not presentable. Its
+  `SetColorSpace1` is logged. (LE2 only; ME3's bridge has no swap-chain seam.)
+
+**The guard:** the host's `NoteStereoSubmit` (all three games) warns once a minute when most life-size frames went out with
+both eyes at one place: `[MEVR-STEREO] flat stereo: N of M life-size frames ...`. `tools/session-judge.py` rules `stereo-flat`
+and `float-swap-chain` mark both bad (ctest mevr-session-judge). On the owner's 14:50 log the judge now says
+`[bad] float-swap-chain`.
+
+**Next:**
+
+1. The owner's next session on Virtual Desktop shows which output and question decide. Read the `hdr display:` lines.
+2. SFR in a float frame, whatever decides it, since Windows HDR is the players' normal setup: record the game's
+   backbuffer draw (shaders, its constant buffers copied, sampler, input layout, viewport) at the end of each present.
+   Replay it at pass 1's opening, with the frame target as its source, into pass 0's snapshot (a format-10 texture, as the
+   backbuffer). Forcing an 8-bit swap chain at CreateSwapChain/ResizeBuffers was not tried: the game makes its own
+   render-target views on that buffer in the format it asked for.
+3. **[verify]** ME3: its renderer's capture is the same shape (le3 d3d_capture). Its runs on this machine (runner `-Sdr`) were
+   format 28; ME3 with Windows HDR and `hdrDisplay = 0` is unrun.
+
 ## Sources
 
 - OpenXR 1.1: [XrSwapchain](https://registry.khronos.org/OpenXR/specs/1.1/man/html/XrSwapchain.html),

@@ -91,10 +91,18 @@ BAD = [
     line(50 + i, f"posture: physical {'crouch' if i % 2 == 0 else 'stand'}: eyes 1.63 m = 0.88 of the standing 1.85 m") for i in range(5)
 ] + [
     line(60 + i * 5, "heartbeat #1: 30.8 fps, GWorld=0x1, objects=1, script hooks live") for i in range(4)
+] + [
+    # The owner's flat ME2 of 2026-11-29: a float swap chain, then a minute of life-size frames with both eyes at one place.
+    line(81, "halcyon le2 bridge: the game's swap chain is 4352x2448 format 10 (2 buffers, swap effect 4)"),
+    line(82, "[MEVR-STEREO] flat stereo: 4300 of the last minute's 4310 life-size frames went out with both eyes at one place (the "
+         "same picture in both eyes: the renderer had no first eye; gotchas/me2-float-swap-chain)", 'warn'),
 ]
 
 # A quiet stretch: the same modules saying the good things, and the excused look-alikes.
 CLEAN = [
+    line(0, "halcyon le2 bridge: the game's swap chain is 4352x2448 format 28 (2 buffers, swap effect 4)"),
+    line(0, "[MEVR-STEREO] submit (pair rendered in mode 2): left eye declared at (-0.0315, 0.0000, 0.0000) fov (-45.0, 45.0, 45.0, "
+         "-45.0) deg, right eye at (0.0315, 0.0000, 0.0000) fov (-45.0, 45.0, 45.0, -45.0) deg, 0.0630 m apart"),
     line(0, "arm IK: driving: left and right following the controllers, shoulders under the headset"),
     line(1, "arm IK: body anchor: first person (the view's frame), view 30 units from Shepard's animated head bone, 100.0 units per meter"),
     line(2, "traversal: next to CoverLink_10 slot 0 (vault over to CoverLink_14 slot 1): the pawn 0.30 m from the slot, facing 5 deg "
@@ -151,7 +159,7 @@ BAD_RULES = ["armik-third-person-on-foot", "armik-anchor-flapping", "traversal-r
              "holster-stays-out", "holster-unasked-draw", "crouchbody-drop-not-crouched", "process-event-off-thread",
              "swapchain-refused", "first-chance-av-ours", "vr-cover-never-covered", "posture-flip-flop", "frame-rate-low",
              "crash-report", "engine-free-corrupt-pointer", "reflect-field-misfit", "traversal-scene-blocked-matinee",
-             "holster-not-taken", "traversal-step-failed"]
+             "holster-not-taken", "traversal-step-failed", "stereo-flat", "float-swap-chain"]
 QUIET_RULES = [r for r in BAD_RULES if r != "frame-rate-low"] + ["frame-rate-low"]
 
 root = tempfile.mkdtemp(prefix=f"mevr-tests-{os.getpid()}-")
