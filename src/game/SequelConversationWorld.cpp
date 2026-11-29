@@ -1870,7 +1870,13 @@ std::string WriteStance(std::string const& tag, bool moment) {
     std::string name;
     if (moment) {
         who = NearPawns(controller, eyes, 2000.0, 24);
-        name = std::format("moment_{}", gM.serial);
+        // A moment by its matinee (ME1's records; scene_audit's key across runs): the SeqAct_Interp whose move track walks Shepard.
+        static ue3::ClassRef seqInterp{"Engine.SeqAct_Interp", ue3::kEveryGame};
+        auto* const inst = static_cast<ue3::Object*>(const_cast<void*>(gShepardTrackInstance));
+        ue3::Object* const seq = inst != nullptr && seqInterp.Get() != nullptr && ue3::runtime::IsAlive(inst)
+            ? ue3::runtime::Get().OuterOfA(inst, seqInterp.Get())
+            : nullptr;
+        name = seq != nullptr ? ue3::runtime::FullName(seq) : std::format("moment_{}", gM.serial);
     } else {
         who = Speakers(conversation, ConversationPlayer(conversation));
         name = ue3::runtime::FullName(ConversationData(conversation));
