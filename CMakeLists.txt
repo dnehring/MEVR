@@ -2071,6 +2071,8 @@ if (MEVR_BUILD_TESTS)
         add_test(NAME mevr-acted-on-table COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/ActedOnTableTests.py)
         # The rules over first-person scenes' stance records (tools/scene_audit.py, research/69 "Auditing scenes by rule").
         add_test(NAME mevr-scene-audit COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneAuditTests.py)
+        # The sequels' scene census (tools/sequel-scene-census.py, research/97): ME1's kinds and verdicts, what holds the player still.
+        add_test(NAME mevr-sequel-scene-census COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SequelSceneCensusTests.py)
         # The known bad signs in a play session's log (tools/session-judge.py, lane SMOKE), over synthetic lines in the mod's wording.
         add_test(NAME mevr-session-judge COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SessionJudgeTests.py)
         # tools/land-on-main.py (deletions, renames, the main checkout's own edits, the roll-back) in scratch repositories.

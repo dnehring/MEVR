@@ -239,7 +239,14 @@ internal static class Scan
             ["conv"] = conv?.InstancedFullPath,
             ["comment"] = props.GetProp<ArrayProperty<StrProperty>>("m_aObjComment")?.FirstOrDefault()?.Value,
         };
-        if (InspectionContext.IsSequel) record["startClass"] = export.ClassName;
+        if (InspectionContext.IsSequel)
+        {
+            record["startClass"] = export.ClassName;
+            // The start under black (research/le3-conversations-in-world.md 5.4: ME3's start action's m_bBlackOut / m_bFadeIn): the
+            // opening is a cut (cw::OpeningFacts::coveredByBlack).
+            if (props.GetProp<BoolProperty>("m_bBlackOut")?.Value == true) record["blackOut"] = true;
+            if (props.GetProp<BoolProperty>("m_bFadeIn")?.Value == true) record["fadeIn"] = true;
+        }
         foreach (ExportEntry variable in Linked(pcc, props, "Owner"))
         {
             // The owner link is a SeqVar_Object (its ObjValue the actor) or a SeqVar_Player / a named variable (found at run time).

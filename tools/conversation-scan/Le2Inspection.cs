@@ -92,12 +92,21 @@ internal static class Le2Inspection
     // with root motion (BioEvtSysTrackGesture: WalktoNode_Forward, Wander_LongWalkEnter, DL_EnterWalk5p_Turn90R ...). Names only.
     static readonly System.Text.RegularExpressions.Regex WalkAnim =
         new(@"walk|step|wander|pace|stroll|run_|_run|turn", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    // A gesture track's sitting poses (research/le3-conversations-in-world.md 5.3, research/97 "The census"): the pose and starting
+    // pose names a seat goes by (HMM_WI_Sitting*, WI_SittingIdle, JokerSit_*, global_shuttle_pilot, *_SitFloor*, a kneel), "Transition"
+    // and "Position" taken out first (both hold "sit"). Names only.
+    static readonly System.Text.RegularExpressions.Regex SeatAnim =
+        new(@"sit|seat|chair|bench|couch|_pilot|kneel", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    internal static bool IsSeatPose(string name) =>
+        name != null && name != "None" && SeatAnim.IsMatch(System.Text.RegularExpressions.Regex.Replace(name, "transition|position", "",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase));
 
     internal static void ExtendGroup(IMEPackage pcc, Dictionary<string, object> group, PropertyCollection groupProps)
     {
         var walks = new List<Dictionary<string, object>>();
         var moves = new List<Dictionary<string, object>>();
         var actors = new List<string>();
+        var seats = new List<Dictionary<string, object>>();
         foreach (ObjectProperty t in groupProps.GetProp<ArrayProperty<ObjectProperty>>("InterpTracks") ?? new ArrayProperty<ObjectProperty>("InterpTracks"))
         {
             if (pcc.GetEntry(t.Value) is not ExportEntry track)
@@ -123,6 +132,24 @@ internal static class Le2Inspection
                 }
                 if (anims.Count > 0)
                     walks.Add(new Dictionary<string, object> { ["actor"] = tp.GetProp<NameProperty>("m_nmFindActor")?.Value.Instanced, ["anims"] = anims });
+                var poses = new List<string>();
+                foreach (string field in new[] { "nmStartingPoseSet", "nmStartingPoseAnim" })
+                {
+                    string name = tp.GetProp<NameProperty>(field)?.Value.Instanced;
+                    if (IsSeatPose(name) && !poses.Contains(name))
+                        poses.Add(name);
+                }
+                foreach (StructProperty g in tp.GetProp<ArrayProperty<StructProperty>>("m_aGestures") ?? new ArrayProperty<StructProperty>("m_aGestures"))
+                {
+                    foreach (string field in new[] { "nmPoseSet", "nmPoseAnim" })
+                    {
+                        string name = g.GetProp<NameProperty>(field)?.Value.Instanced;
+                        if (IsSeatPose(name) && !poses.Contains(name))
+                            poses.Add(name);
+                    }
+                }
+                if (poses.Count > 0)
+                    seats.Add(new Dictionary<string, object> { ["actor"] = tp.GetProp<NameProperty>("m_nmFindActor")?.Value.Instanced, ["poses"] = poses });
             }
             else if (track.ClassName is "InterpTrackMove" or "BioInterpTrackMove")
             {
@@ -153,6 +180,8 @@ internal static class Le2Inspection
         }
         if (walks.Count > 0)
             group["walkGestures"] = walks;
+        if (seats.Count > 0)
+            group["seatPoses"] = seats;
         if (moves.Count > 0)
             group["moves"] = moves;
         if (actors.Count > 0)
