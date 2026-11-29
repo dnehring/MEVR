@@ -51,7 +51,7 @@ npm test        # node --test: the checks, the issue's text, the keys and the ex
 |---|---|
 | `GITHUB_APP_ID` | the App ID |
 | `GITHUB_APP_PRIVATE_KEY` | the whole `.pem` file's text (newlines as they are, or as `\n`) |
-| `GITHUB_INSTALLATION_ID` | the installation ID |
+| `GITHUB_INSTALLATION_ID` | optional: without it the relay asks GitHub for the App's installation on `GITHUB_REPO` |
 | `GITHUB_REPO` | `dnehring/MEVR` |
 | `CRON_SECRET` | a long random string (Vercel sends it to the cleanup) |
 | `MAX_PER_INSTALL_PER_DAY` | optional, default 5 |

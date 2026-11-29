@@ -2,7 +2,8 @@
 // POST /api/report (research/101): a bug report from MEVR's in-game menu becomes a GitHub issue, and its zip goes to the
 // private Blob store. multipart/form-data: report (the zip, application/zip, at most 4 MB) and the fields lib/issue.js
 // checks (install, game, version, title, description, summary). Answers {ok, issue, url} or {ok: false, error}.
-// Environment: GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY, GITHUB_INSTALLATION_ID, GITHUB_REPO ("owner/name"),
+// Environment: GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY, GITHUB_REPO ("owner/name"), GITHUB_INSTALLATION_ID (optional: found from
+// the repository),
 // BLOB_READ_WRITE_TOKEN (set when the Blob store is connected), and optionally MAX_PER_INSTALL_PER_DAY (5) and
 // MAX_PER_DAY (200).
 import { list, put } from '@vercel/blob';
@@ -34,10 +35,9 @@ export async function POST(request) {
     const env = process.env;
     const appId = env.GITHUB_APP_ID ?? '';
     const privateKey = (env.GITHUB_APP_PRIVATE_KEY ?? '').replace(/\\n/g, '\n');
-    const installationId = Number(env.GITHUB_INSTALLATION_ID ?? '0');
     const [owner, repo] = (env.GITHUB_REPO ?? '').split('/');
-    if (!appId || !privateKey || !installationId || !owner || !repo) {
-        return answer(503, { ok: false, error: "the relay isn't set up (GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY, GITHUB_INSTALLATION_ID, GITHUB_REPO)" });
+    if (!appId || !privateKey || !owner || !repo) {
+        return answer(503, { ok: false, error: "the relay isn't set up (GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY, GITHUB_REPO)" });
     }
     const length = Number(request.headers.get('content-length') ?? '0');
     if (length > MAX_ZIP_BYTES + 64 * 1024) return answer(413, { ok: false, error: 'the report is over 4 MB' });
@@ -77,6 +77,9 @@ export async function POST(request) {
     await put(ratePrefix(now, fields.install) + id, '', { access: 'private', addRandomSuffix: false });
 
     const app = new App({ appId, privateKey });
+    // GITHUB_INSTALLATION_ID if set, else the App's installation on the repository, asked with the App's own key.
+    const installationId = Number(env.GITHUB_INSTALLATION_ID ?? '0') ||
+        (await app.octokit.rest.apps.getRepoInstallation({ owner, repo })).data.id;
     const octokit = await app.getInstallationOctokit(installationId);
     const issue = buildIssue(fields, stored);
     const created = await octokit.rest.issues.create({ owner, repo, title: issue.title, body: issue.body, labels: issue.labels });
