@@ -25,7 +25,19 @@ struct BugReport {
     bool recent = true;
     bool perf = false;
     bool issueAfterGame = true;
+    // Send (research/101): the setup posts a slimmer zip to the report relay, which files the issue; the issue page after the
+    // game opens only if that fails. Only after the player's Send, accepted once ([Report] sendAccepted).
+    bool send = false;
+    std::string relay;    // RelayUrl()
+    std::string install;  // InstallId()
 };
+// The report relay's URL: [Report] relay, else kReportRelay; empty (or "off"): no Send, only Save.
+std::string RelayUrl();
+// This install's random id for the relay's counter ([Report] install, made once): no name, no machine, no account.
+std::string InstallId();
+// The player accepted sending reports ([Report] sendAccepted = 1), and Accept writes it.
+bool SendAccepted();
+void AcceptSend();
 void Request(BugReport const& report, std::string& message);
 // The last request's outcome for the menu ("Writing the report...", "Saved to the Desktop: ..."), or "" (re-read at most
 // every second).

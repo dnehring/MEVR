@@ -24,6 +24,9 @@ struct Response {
 
 // GET `url` into memory (at most `maxBytes`).
 Response Get(std::string_view url, std::size_t maxBytes = 4u << 20);
+// POST `body` (of `contentType`) to `url` and read the answer like Get; `body` null: a GET. The in-game bug report's send to
+// the report relay (research/101), only after the player's Send.
+Response Post(std::string_view url, std::string_view contentType, std::string const* body, std::size_t maxBytes = 1u << 20);
 
 struct Progress {
     std::uint64_t received = 0;

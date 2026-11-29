@@ -53,7 +53,8 @@ std::string LastError(char const* what) {
     return std::string(what) + " failed: " + ErrorText(code);
 }
 
-bool Open(std::string_view url, Request& r) {
+// `body`: a POST with it (`contentType` its type); none: a GET.
+bool Open(std::string_view url, Request& r, std::string const* body = nullptr, std::string_view contentType = {}) {
     bool loopbackAllowed = false;
     {
         std::lock_guard const lock(gTestMutex);
@@ -97,15 +98,21 @@ bool Open(std::string_view url, Request& r) {
         return false;
     }
     std::wstring const object = std::wstring(path) + extra;
-    r.request.h = WinHttpOpenRequest(r.connection.h, L"GET", object.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
-        secure ? WINHTTP_FLAG_SECURE : 0);
+    r.request.h = WinHttpOpenRequest(r.connection.h, body != nullptr ? L"POST" : L"GET", object.c_str(), nullptr, WINHTTP_NO_REFERER,
+        WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0);
     if (!r.request) {
         r.error = LastError("WinHttpOpenRequest");
         return false;
     }
-    wchar_t const headers[] = L"Accept: application/vnd.github+json, */*\r\n";
-    if (!WinHttpSendRequest(r.request.h, headers, static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
-        !WinHttpReceiveResponse(r.request.h, nullptr)) {
+    std::wstring headers = L"Accept: application/vnd.github+json, */*\r\n";
+    if (body != nullptr) {
+        headers += L"Content-Type: " + detect::Wide(contentType) + L"\r\n";
+    }
+    BOOL const sent = body != nullptr
+        ? WinHttpSendRequest(r.request.h, headers.c_str(), static_cast<DWORD>(-1L), const_cast<char*>(body->data()),
+              static_cast<DWORD>(body->size()), static_cast<DWORD>(body->size()), 0)
+        : WinHttpSendRequest(r.request.h, headers.c_str(), static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0, 0, 0);
+    if (!sent || !WinHttpReceiveResponse(r.request.h, nullptr)) {
         r.error = LastError("the request");
         return false;
     }
@@ -131,9 +138,13 @@ bool Open(std::string_view url, Request& r) {
 } // namespace
 
 Response Get(std::string_view url, std::size_t maxBytes) {
+    return Post(url, {}, nullptr, maxBytes);
+}
+
+Response Post(std::string_view url, std::string_view contentType, std::string const* body, std::size_t maxBytes) {
     Response response;
     Request r;
-    if (!Open(url, r)) {
+    if (!Open(url, r, body, contentType)) {
         response.error = r.error;
         return response;
     }

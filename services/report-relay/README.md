@@ -75,8 +75,17 @@ curl.exe -s -X POST https://<your-project>.vercel.app/api/report -F "install=tes
 The answer is `{"ok":true,"issue":N,"url":...}`, and the issue appears with the three labels. Close it, and delete its
 zip under Storage if you like.
 
-**The game doesn't use the relay yet.** Its Send button, the URL in the settings, and the fallback to the issue page are
-research/101's next step.
+### 4. Point the game at it
+
+To try it, set it on one machine in `%LOCALAPPDATA%\MEVR\settings.ini`:
+
+```ini
+[Report]
+relay = https://<your-project>.vercel.app/api/report
+```
+
+The menu's Report a bug page then shows Send. For players, `kReportRelay` in `src/plugin/ReportRequest.cpp` becomes that
+URL in the next release. `relay = off` turns Send off on a machine.
 
 ## Costs (Vercel Pro, 2026-11-29)
 

@@ -8,6 +8,7 @@
 #include "install/ReportMarks.hpp"
 #include "install/Zip.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -482,6 +483,43 @@ void TestMoment() {
     RCHECK(old.size() == 1 && old[0] == fs::path("MEVR-report-2026-11-28-0900.zip"));
     RCHECK(report::OldReports(zips, 5).empty());
     RCHECK(report::OldReports(zips, 0).size() == 3);
+
+    // Send (research/101): the upload leaves out the eye images first, then the frame timing, to stay under its budget.
+    report::Bundle u = SampleBundle();
+    u.reportMd = "# report";
+    std::string noise;
+    for (std::uint32_t x = 1; noise.size() < 300000; x = x * 1103515245u + 12345u) noise += static_cast<char>(x >> 24);  // incompressible
+    report::File eye;
+    eye.name = "snapshot/2026-left.png";
+    eye.bytes = noise;
+    eye.text = false;
+    report::File timing;
+    timing.name = "perf/2026-frames.csv";
+    timing.bytes = noise.substr(0, 100000);
+    u.files.push_back(eye);
+    u.files.push_back(timing);
+    std::vector<std::string> dropped;
+    std::string const all = report::UploadZip(u, 0, 10u << 20, &dropped);
+    RCHECK(dropped.empty());
+    std::string const slim = report::UploadZip(u, 0, all.size() - 1000, &dropped);
+    RCHECK(slim.size() < all.size());
+    RCHECK(dropped.size() == 1 && dropped[0] == "snapshot/2026-left.png");
+    report::UploadZip(u, 0, 50000, &dropped);  // the 100 KB of frame timing can't fit either
+    RCHECK(std::find(dropped.begin(), dropped.end(), "perf/2026-frames.csv") != dropped.end());
+
+    std::string const body = report::MultipartBody("B0UND", {{"game", "LE1"}, {"title", "x"}}, "PK\x03\x04zip");
+    RCHECK(Has(body, "--B0UND\r\nContent-Disposition: form-data; name=\"game\""));
+    RCHECK(Has(body, "\r\n\r\nLE1\r\n--B0UND"));
+    RCHECK(Has(body, "name=\"report\"; filename=\"report.zip\"\r\nContent-Type: application/zip\r\n\r\nPK"));
+    std::string_view const end = "\r\n--B0UND--\r\n";
+    RCHECK(body.size() > end.size() && body.compare(body.size() - end.size(), end.size(), end) == 0);
+
+    report::Sent const ok = report::ReadRelayAnswer(201, R"({"ok":true,"issue":42,"url":"https://github.com/dnehring/MEVR/issues/42"})");
+    RCHECK(ok.ok && ok.issue == 42 && ok.url == "https://github.com/dnehring/MEVR/issues/42");
+    RCHECK(report::ReadRelayAnswer(201, R"({"ok":true,"issue":1,"url":"https://evil.example/x"})").url.empty());
+    report::Sent const no = report::ReadRelayAnswer(429, R"({"ok":false,"error":"at most 5 reports a day from one install"})");
+    RCHECK(!no.ok && no.error == "at most 5 reports a day from one install");
+    RCHECK(report::ReadRelayAnswer(502, "<html>").error == "the relay answered 502");
 }
 
 void TestMarks() {

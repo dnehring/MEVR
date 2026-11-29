@@ -207,6 +207,24 @@ std::string IssueUrl(Bundle const& bundle);
 std::vector<std::filesystem::path> OldReports(std::vector<std::filesystem::path> zips, int keep);
 std::string UrlEncode(std::string_view text);
 
+// ---- Sending it to the report relay (research/101) -----------------------------------------------------------------
+// The relay takes at most 4 MB; the upload stays under this.
+inline constexpr std::size_t kUploadBudget = 3800 * 1024;
+// The zip to upload: REPORT.md (already in `bundle.reportMd`) and the bundle's files, leaving out what doesn't fit, in this
+// order: the eye images, the frame timing, the session before's logs, the renderer's log, the rest of the logs. `dropped`
+// names what was left out.
+std::string UploadZip(Bundle const& bundle, std::int64_t time, std::size_t budget, std::vector<std::string>* dropped = nullptr);
+// A multipart/form-data body: `fields` as text parts, then `zip` as the part "report" (application/zip).
+std::string MultipartBody(std::string_view boundary, std::vector<std::pair<std::string, std::string>> const& fields, std::string_view zip);
+struct Sent {
+    bool ok = false;
+    int issue = 0;
+    std::string url;    // the issue's page
+    std::string error;  // why not (the relay's words, or the connection's)
+};
+// The relay's answer ({ok, issue, url} or {ok: false, error}) with its HTTP status.
+Sent ReadRelayAnswer(int status, std::string_view body);
+
 // ---- Reading the machine, writing the zip ------------------------------------------------------------------------
 struct Options {
     GameId game = GameId::LE1;         // which of the three games' logs and settings
@@ -222,6 +240,7 @@ struct Options {
     std::string description;           // the player's own words (the in-game menu's dictation)
     std::filesystem::path recent;      // the last seconds of movement (plugin/TestLoop's SaveRecent), added as recording/recent.mevrrec
     int keepNewest = 0;                // > 0: afterwards only the newest this many MEVR-report-*.zip stay in the folder written to
+    bool deferResult = false;          // Write leaves report.result to WriteResult (a send to the relay comes first)
 };
 
 Bundle Collect(Options const& options, Redactor const& redactor);
@@ -237,6 +256,8 @@ struct Result {
 };
 // Adds REPORT.md (first) and writes the zip; touches report.last and writes report.result.
 Result Write(Bundle& bundle, Options const& options);
+// report.result for the menu: where the zip went and, after a send, the issue (sent, issue, issueUrl, sendError).
+void WriteResult(Bundle const& bundle, Result const& result, Options const& options, Sent const* sent);
 // Collect + Write.
 Result CreateReport(Options const& options);
 

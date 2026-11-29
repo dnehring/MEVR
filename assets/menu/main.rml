@@ -100,8 +100,15 @@
 				<button class="tog" data-class-on="bug_snapshot" data-event-click="toggle('bug_snapshot')"><div class="knob"/></button></div>
 			<div class="row"><div class="rl"><div class="rlab">Your movements before the menu</div><div class="rdesc">The last 30 seconds of your head and hands (not the picture), kept in memory only, so we can replay the moment</div></div>
 				<button class="tog" data-class-on="bug_recent" data-event-click="toggle('bug_recent')"><div class="knob"/></button></div>
-			<div class="row"><div class="rl"><div class="rlab">Save the report</div><div class="rdesc">The logs, settings and a summary go into a zip in AppData\Local\MEVR\reports, which keeps the newest 5. After the game the GitHub issue page opens, filled in, with the zip's folder beside it to attach it. Nothing is sent without you.</div><div class="note" data-if="bug_msg != ''">{{bug_msg}}</div></div>
-				<button class="btn primary" data-event-click="cmd('bug_save')"><div class="sweep"/><div class="bi i-report"/><span>Save</span><div class="tick"/></button></div>
+			<!-- Send (research/101): the report relay files the issue; no sign-in. The first Send shows what is sent. -->
+			<div class="row" data-if="bug_can_send"><div class="rl"><div class="rlab">Send the report</div><div class="rdesc">Files it for the MEVR developers in a few seconds, no account needed. Your words and a summary become a public GitHub issue; the logs, settings, snapshot and movements stay private with the developers for 90 days. Your name, your PC's name and e-mail addresses are removed first.</div>
+				<div class="info" data-if="bug_send_armed"><div class="ico i-info"/><span>Press Send again to agree and send it. This is asked once.</span></div><div class="note" data-if="bug_msg != ''">{{bug_msg}}</div></div>
+				<div class="actions">
+					<button class="btn" data-if="bug_send_armed" data-event-click="cmd('bug_send_cancel')"><div class="sweep"/><span>Not now</span><div class="tick"/></button>
+					<button class="btn primary" data-class-armed="bug_send_armed" data-event-click="cmd('bug_send')"><div class="sweep"/><div class="bi i-report"/><span>Send</span><div class="tick"/></button>
+				</div></div>
+			<div class="row"><div class="rl"><div class="rlab" data-if="!bug_can_send">Save the report</div><div class="rlab" data-if="bug_can_send">Or only save it</div><div class="rdesc">The logs, settings and a summary go into a zip in AppData\Local\MEVR\reports, which keeps the newest 5. After the game the GitHub issue page opens, filled in, with the zip's folder beside it to attach it. Nothing is sent.</div><div class="note" data-if="bug_msg != '' &amp;&amp; !bug_can_send">{{bug_msg}}</div></div>
+				<button class="btn" data-class-primary="!bug_can_send" data-event-click="cmd('bug_save')"><div class="sweep"/><div class="bi i-report"/><span>Save</span><div class="tick"/></button></div>
 		</div>
 	</div>
 

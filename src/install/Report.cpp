@@ -1189,6 +1189,69 @@ std::string IssueUrl(Bundle const& b) {
     return url;
 }
 
+std::string UploadZip(Bundle const& bundle, std::int64_t time, std::size_t budget, std::vector<std::string>* dropped) {
+    // What goes first when the zip is too big (each step leaves out one more kind).
+    auto kind = [&](File const& f) -> int {
+        std::string_view const n = f.name;
+        auto ends = [&](std::string_view s) { return n.size() >= s.size() && n.compare(n.size() - s.size(), s.size(), s) == 0; };
+        if (n.rfind("snapshot/", 0) == 0 && ends(".png")) return 1;
+        if (n.rfind("perf/", 0) == 0) return 2;
+        if (n.rfind("logs/", 0) == 0 && n.find(".prev") != std::string_view::npos) return 3;
+        if (n == "logs/" + detect::Utf8(Spec(bundle.game).rendererLog)) return 4;
+        if (n.rfind("logs/", 0) == 0 && n != "logs/crash-breadcrumbs.txt") return 5;
+        return 9;  // REPORT.md's companions: the snapshot's JSON, the recording, settings, the crash, the folder listing
+    };
+    std::string archive;
+    for (int leaveOut = 0; leaveOut <= 5; ++leaveOut) {
+        zip::Writer writer(time);
+        writer.Add("REPORT.md", bundle.reportMd);
+        std::vector<std::string> out;
+        for (File const& f : bundle.files) {
+            int const k = kind(f);
+            if (k <= leaveOut) {
+                out.push_back(f.name);
+            } else {
+                writer.Add(f.name, f.bytes);
+            }
+        }
+        archive = writer.Finish();
+        if (archive.size() <= budget || leaveOut == 5) {
+            if (dropped != nullptr) *dropped = std::move(out);
+            break;
+        }
+    }
+    return archive;
+}
+
+std::string MultipartBody(std::string_view boundary, std::vector<std::pair<std::string, std::string>> const& fields, std::string_view zip) {
+    std::string body;
+    for (auto const& [name, value] : fields) {
+        body += std::format("--{}\r\nContent-Disposition: form-data; name=\"{}\"\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n", boundary, name);
+        body += value;
+        body += "\r\n";
+    }
+    body += std::format("--{}\r\nContent-Disposition: form-data; name=\"report\"; filename=\"report.zip\"\r\nContent-Type: application/zip\r\n\r\n", boundary);
+    body.append(zip);
+    body += std::format("\r\n--{}--\r\n", boundary);
+    return body;
+}
+
+Sent ReadRelayAnswer(int status, std::string_view body) {
+    Sent s;
+    auto const value = json::Parse(body);
+    if (value && value->IsObject() && value->Bool("ok") && status >= 200 && status < 300) {
+        s.ok = true;
+        s.issue = static_cast<int>(value->Number("issue"));
+        s.url = value->String("url");
+        if (s.url.rfind("https://github.com/", 0) != 0) s.url.clear();  // only GitHub's own pages are opened
+        return s;
+    }
+    s.error = value && value->IsObject() && !value->String("error").empty() ? value->String("error")
+              : status == 0                                               ? std::string("no answer")
+                                                                          : std::format("the relay answered {}", status);
+    return s;
+}
+
 Moment ParseMoment(std::string_view snapshotJson) {
     Moment m;
     auto const value = json::Parse(snapshotJson);
@@ -1633,22 +1696,37 @@ Result Write(Bundle& bundle, Options const& options) {
             fs::remove(old, ec);
         }
     }
-    if (!local.empty()) {
-        if (r.ok) {
-            report_marks::Touch(report_marks::LastMark(local), detect::Utf8(r.zip.filename().wstring()));
-        }
-        json::Value result = json::Value::Object();
-        result["ok"] = r.ok;
-        result["name"] = r.ok ? detect::Utf8(r.zip.filename().wstring()) : std::string();
-        result["folder"] = r.folder;
-        result["path"] = r.ok ? detect::Utf8(r.zip.wstring()) : std::string();
-        result["error"] = r.error;
-        result["time"] = NowIso();
-        result["redactions"] = bundle.redactions.Total();
-        fs::create_directories(local, ec);
-        WriteFileAtomic(report_marks::ResultFile(local), json::Write(result));
+    if (!local.empty() && r.ok) {
+        report_marks::Touch(report_marks::LastMark(local), detect::Utf8(r.zip.filename().wstring()));
+    }
+    if (!options.deferResult) {
+        WriteResult(bundle, r, options, nullptr);
     }
     return r;
+}
+
+void WriteResult(Bundle const& bundle, Result const& r, Options const& options, Sent const* sent) {
+    fs::path const local = options.localData.empty() ? LocalDataDir() : options.localData;
+    if (local.empty()) {
+        return;
+    }
+    json::Value result = json::Value::Object();
+    result["ok"] = r.ok;
+    result["name"] = r.ok ? detect::Utf8(r.zip.filename().wstring()) : std::string();
+    result["folder"] = r.folder;
+    result["path"] = r.ok ? detect::Utf8(r.zip.wstring()) : std::string();
+    result["error"] = r.error;
+    result["time"] = NowIso();
+    result["redactions"] = bundle.redactions.Total();
+    if (sent != nullptr) {
+        result["sent"] = sent->ok;
+        result["issue"] = static_cast<std::uint64_t>(sent->issue > 0 ? sent->issue : 0);
+        result["issueUrl"] = sent->url;
+        result["sendError"] = sent->error;
+    }
+    std::error_code ec;
+    fs::create_directories(local, ec);
+    WriteFileAtomic(report_marks::ResultFile(local), json::Write(result));
 }
 
 Result CreateReport(Options const& options) {

@@ -341,6 +341,9 @@ std::vector<Field> const& Schema() {
         {"bug_msg", Type::Text, 0, ""},
         {"bug_snapshot", Type::Flag, 1, "", 0, 1, F::None, true},
         {"bug_recent", Type::Flag, 1, "", 0, 1, F::None, true},
+        {"bug_can_send", Type::Flag, 0},    // the report relay is set (research/101): Send beside Save
+        {"bug_accepted", Type::Flag, 0},    // [Report] sendAccepted: no consent line before Send
+        {"bug_send_armed", Type::Flag, 0},  // the consent line shows; Send again sends
         // Status and per-machine texts (2026-10-26).
         {"save_msg", Type::Text, 0, ""},            // the top bar: the settings file couldn't be written
         {"throwables_note", Type::Text, 0, ""},     // grenades and melee set apart in the file

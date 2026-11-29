@@ -705,6 +705,14 @@ void Settings::Read(menu::Values& v) {
     v.texts["bug_text"] = bug.text;
     v.numbers["bug_level"] = bug.listening ? std::clamp(std::sqrt(voice::Level()) * 100.0f, 0.0f, 100.0f) : 0.0f;
     v.texts["bug_msg"] = bugAsked_ && !reportStatus.empty() ? reportStatus : bugMsg_;
+    if (Now() >= nextRelayReadMs_) {  // the settings file, at most every 2 s
+        nextRelayReadMs_ = Now() + 2000;
+        canSend_ = !report_request::RelayUrl().empty();
+        sendAccepted_ = report_request::SendAccepted();
+    }
+    flag("bug_can_send", canSend_);
+    flag("bug_accepted", sendAccepted_);
+    flag("bug_send_armed", sendArmed_);
     if (bug.listening && v.Text("section") != "report") {
         voice::SetDictation(false);  // the page was left while listening
     }
@@ -1509,17 +1517,32 @@ void Settings::Command(std::string const& name, std::string const& argument, men
         voice::ClearDictation();
         bugMsg_.clear();
         bugAsked_ = false;
-    } else if (name == "bug_save") {
+    } else if (name == "bug_send" && !sendAccepted_ && !sendArmed_) {
+        sendArmed_ = true;  // the first Send shows what is sent; a second one sends (research/101 "Consent")
+    } else if (name == "bug_save" || name == "bug_send") {
+        bool const send = name == "bug_send" && canSend_;
+        if (send && !sendAccepted_) {
+            report_request::AcceptSend();
+            sendAccepted_ = true;
+        }
+        sendArmed_ = false;
         voice::SetDictation(false);
         report_request::BugReport report;
         report.description = voice::GetDictation().text;  // what was heard by now; the last partial counts
         report.snapshot = v.Flag("bug_snapshot");
         report.recent = v.Flag("bug_recent");
+        if (send) {
+            report.send = true;
+            report.relay = report_request::RelayUrl();
+            report.install = report_request::InstallId();
+        }
         report_request::Request(report, bugMsg_);
         voice::ClearDictation();  // the next report starts with a fresh description
         bugAsked_ = true;
-        log::Info("main menu: report a bug: saved ({} characters described, snapshot {}, recent movements {})", report.description.size(),
-            report.snapshot, report.recent);
+        log::Info("main menu: report a bug: {} ({} characters described, snapshot {}, recent movements {})", send ? "sent" : "saved",
+            report.description.size(), report.snapshot, report.recent);
+    } else if (name == "bug_send_cancel") {
+        sendArmed_ = false;
 #if defined(MEVR_MENU_LE1)
     } else if (name == "place_hud") {
         MELEVR::MevrBridge::RequestHudPanelReplace();

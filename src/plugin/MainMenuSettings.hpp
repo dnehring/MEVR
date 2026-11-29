@@ -112,6 +112,10 @@ private:
     std::string reportMsg_;
     std::string bugMsg_;        // Report a bug (research/100): set by Save; the request's outcome follows it
     bool bugAsked_ = false;
+    bool canSend_ = false;       // the report relay is set (research/101)
+    bool sendAccepted_ = false;  // [Report] sendAccepted
+    bool sendArmed_ = false;     // the consent line shows
+    std::uint64_t nextRelayReadMs_ = 0;
     bool wasAligning_ = false;
     // A write of the settings file failed (a read-only ASI folder or file): the menu's status line says so.
     bool saveFailed_ = false;

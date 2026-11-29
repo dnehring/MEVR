@@ -27,18 +27,36 @@ product.
   - The daily cleanup keeps zips 90 days and counters 2.
 - **Costs:** see the README's "Costs".
 
-## Next steps (not built)
+## The game's Send (built 2026-11-29)
 
-1. **The game's Send.**
-   - `[Report] relay = https://<project>.vercel.app/api/report` in the shipped defaults, empty for "off".
-   - An install ID: random, made once, stored in the settings file. It is not personal and is used only for the counter.
-   - MEVR Setup's `--from-game` posts the slim zip (WinHTTP, `install/Http`), writes `report.result` with the issue
-     number, and the menu says "Filed as #N".
-   - If the post fails, the issue page opens after the game, as now.
-2. **Consent:** one line on the page before the first Send ("This sends the report to the MEVR developers: logs, settings,
-   a snapshot and your words. Personal details are removed first."), remembered once accepted; a toggle to turn Send off.
-3. **The owner's setup:** the README's steps 1 and 2 (the GitHub App, the Vercel project and its variables, the Blob
-   store).
+1. **The menu** (`assets/menu/main.rml` section `report`). When a relay is set (`bug_can_send`), Send is the page's first
+   button and Save the second ("Or only save it").
+   - The first Send shows the consent line. The row's text says what goes public (the words and a summary) and what stays
+     private (the logs, settings, snapshot and movements, for 90 days).
+   - A second Send agrees and sends; Not now cancels. Agreeing writes `[Report] sendAccepted = 1`, so it is asked once.
+   - Code: `plugin/MainMenuSettings` `bug_send`, `bug_send_cancel`.
+2. **The settings** (`plugin/ReportRequest`):
+   - `RelayUrl()`: `[Report] relay`, else `kReportRelay`. That constant is **empty until the owner's project is live**,
+     then its `https://.../api/report`. `off` or a non-https URL means no Send.
+   - `InstallId()`: `[Report] install`, 24 random characters made once. It is no name, no machine and no account, and is
+     used only for the relay's counter.
+3. **The request:** `report.request` gains `send`, `relay` and `install`.
+4. **The setup** (`tools/setup/Main.cpp` `RunReport`):
+   - It writes the zip as before. Then `install/report::UploadZip` builds a slimmer one under `kUploadBudget` (3.8 MB),
+     leaving out, in order, the eye images, the frame timing, the session before's logs, the renderer's log, then the
+     other logs. What was left out is named in the summary.
+   - `MultipartBody` makes the form, and `install/http::Post` (WinHTTP, https only) sends it.
+   - `ReadRelayAnswer` reads `{ok, issue, url}`. Only a `https://github.com/` URL is kept.
+   - `report.result` is written only then (`Options::deferResult`, `WriteResult`), with `sent`, `issue`, `issueUrl` and
+     `sendError`.
+   - On success there is no issue page after the game. On failure the page opens as it does without Send.
+5. **The menu's words:** "Filed as issue #N. Thank you!", or "Saved, but it couldn't be sent (...). After the game the
+   issue page opens...".
+6. Unit-tested in `tests/ReportTests.cpp` `TestMoment`: the upload's order of leaving out, the form, and the relay's
+   answers.
+
+**Left:** the owner's setup (the README's steps 1 and 2), then `kReportRelay` set to the project's URL. Until then Send
+is hidden, unless `[Report] relay` is set by hand. Not run end to end: no relay is deployed yet.
 
 ## Verified
 

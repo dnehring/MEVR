@@ -5,12 +5,16 @@
 #include "core/Log.hpp"
 #include "install/ReportMarks.hpp"
 #include "plugin/TestLoop.hpp"
+#include "core/vr/SettingsFile.hpp"
+#include "plugin/Renderer.hpp"
 
 #include <Windows.h>
 
 #include <atomic>
 #include <filesystem>
 #include <format>
+#include <iterator>
+#include <random>
 #include <fstream>
 #include <mutex>
 #include <sstream>
@@ -122,6 +126,11 @@ void Start(BugReport const& report, bool menuReport, std::string& message) {
             request["description"] = report.description;
             request["recent"] = recent;
             request["issueAfterGame"] = report.issueAfterGame;
+            if (report.send && !report.relay.empty()) {
+                request["send"] = true;
+                request["relay"] = report.relay;
+                request["install"] = report.install;
+            }
         }
         {
             std::ofstream out(marks::RequestFile(local), std::ios::binary | std::ios::trunc);
@@ -176,7 +185,15 @@ std::string StatusText() {
         return gStatus;  // still being written
     }
     gWaiting = false;
-    if (result->Bool("ok") && gMenuReport) {
+    if (result->Bool("ok") && gMenuReport && result->Bool("sent")) {
+        gStatus = std::format("Filed as issue #{}. Thank you! The developers can see the report; you don't need to do anything more.",
+            static_cast<long long>(result->Number("issue")));
+        gOffer = false;
+    } else if (result->Bool("ok") && gMenuReport && result->Has("sent")) {
+        gStatus = "Saved, but it couldn't be sent (" + result->String("sendError", "no answer") +
+                  "). After the game the issue page opens, filled in, with the report's folder beside it.";
+        gOffer = false;
+    } else if (result->Bool("ok") && gMenuReport) {
         gStatus = "Saved: " + result->String("name") + ". After the game the issue page opens, filled in, with the report's folder beside "
                   "it to attach the zip. Nothing was sent.";
         gOffer = false;
@@ -189,6 +206,50 @@ std::string StatusText() {
     }
     log::Info("report: {}", gStatus);
     return gStatus;
+}
+
+// ---- Send's settings (research/101) -------------------------------------------------------------------------------------
+
+// The deployed relay (services/report-relay): empty until the owner's Vercel project is live, then its /api/report URL.
+constexpr wchar_t kReportRelay[] = L"";
+
+namespace {
+std::wstring ReportSetting(wchar_t const* key, wchar_t const* fallback) {
+    std::wstring const& path = mevr::host::SettingsPath();
+    if (path.empty()) return fallback;
+    wchar_t text[512]{};
+    vr::settings_file::String(L"Report", key, fallback, text, static_cast<DWORD>(std::size(text)), path.c_str());
+    return text;
+}
+}  // namespace
+
+std::string RelayUrl() {
+    std::wstring const url = ReportSetting(L"relay", kReportRelay);
+    if (url.empty() || url == L"off" || url.rfind(L"https://", 0) != 0) return {};
+    return Utf8(fs::path(url));
+}
+
+std::string InstallId() {
+    std::wstring id = ReportSetting(L"install", L"");
+    if (id.size() < 16) {
+        std::random_device random;
+        static constexpr wchar_t kDigits[] = L"0123456789abcdefghijklmnopqrstuvwxyz";
+        id.clear();
+        for (int i = 0; i < 24; ++i) id += kDigits[random() % 36];
+        std::wstring const& path = mevr::host::SettingsPath();
+        if (!path.empty()) vr::settings_file::Write(L"Report", L"install", id.c_str(), path.c_str());
+    }
+    return Utf8(fs::path(id));
+}
+
+bool SendAccepted() {
+    return ReportSetting(L"sendAccepted", L"0") == L"1";
+}
+
+void AcceptSend() {
+    std::wstring const& path = mevr::host::SettingsPath();
+    if (!path.empty()) vr::settings_file::Write(L"Report", L"sendAccepted", L"1", path.c_str());
+    log::Info("report: the player accepted sending reports ([Report] sendAccepted = 1)");
 }
 
 bool CrashOffer() {

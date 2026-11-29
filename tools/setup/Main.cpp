@@ -76,6 +76,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -530,6 +531,8 @@ int RunReport(Cli const& cli, std::optional<fs::path> const& root, std::string c
     fs::path const local = options.localData.empty() ? mevr::install::LocalDataDir() : options.localData;
     DWORD gamePid = 0;
     bool issueAfterGame = false;
+    std::string relay;    // the report relay's URL ([Report] relay), when the player chose Send
+    std::string install;  // this install's random id ([Report] install), for the relay's counter
     if (cli.fromGame) {
         SetPriorityClass(GetCurrentProcess(), PROCESS_MODE_BACKGROUND_BEGIN);
         if (auto const text = mevr::install::ReadFile(marks::RequestFile(local))) {
@@ -549,6 +552,12 @@ int RunReport(Cli const& cli, std::optional<fs::path> const& root, std::string c
                 }
                 issueAfterGame = request->Bool("issueAfterGame");
                 gamePid = static_cast<DWORD>(request->Number("pid"));
+                // Send (research/101): the player pressed Send and accepted it once; the relay files the issue.
+                if (request->Bool("send")) {
+                    relay = request->String("relay");
+                    install = request->String("install");
+                    options.deferResult = !relay.empty();
+                }
             }
         }
         std::error_code ec;
@@ -572,6 +581,37 @@ int RunReport(Cli const& cli, std::optional<fs::path> const& root, std::string c
     say("headline: " + report::Headline(bundle));
     say("REPORT.md: " + report::SizeText(bundle.reportMd.size()));
     say(result.ok ? "report: " + detect::Utf8(result.zip.wstring()) : "report FAILED: " + result.error);
+    // Send (research/101): a slimmer zip (under 3.8 MB) to the relay, which files the issue. On success there's no issue page
+    // after the game; on failure the page opens as without Send.
+    if (options.deferResult) {
+        report::Sent sent;
+        if (result.ok) {
+            std::vector<std::string> dropped;
+            std::string const zip = report::UploadZip(bundle, std::time(nullptr), report::kUploadBudget, &dropped);
+            std::string summary = report::IssueSummary(bundle);
+            if (!dropped.empty()) {
+                summary += "Left out of the upload (too big):";
+                for (std::string const& d : dropped) summary += " " + d;
+                summary += "\n";
+            }
+            std::string const game = mevr::install::Spec(options.game).key;
+            std::string const version = bundle.system.runningMod.empty() ? bundle.system.installedVersion : bundle.system.runningMod;
+            std::string const boundary = "mevr-" + std::to_string(GetTickCount64()) + "-" + std::to_string(GetCurrentProcessId());
+            std::string const body = report::MultipartBody(boundary,
+                {{"install", install}, {"game", game}, {"version", version}, {"title", bundle.moment.description.substr(0, 110)},
+                    {"description", bundle.moment.description}, {"summary", summary}},
+                zip);
+            mevr::install::http::Response const answer =
+                mevr::install::http::Post(relay, "multipart/form-data; boundary=" + boundary, &body);
+            sent = report::ReadRelayAnswer(answer.status, answer.body);
+            if (!sent.ok && !answer.error.empty()) sent.error = answer.error;
+            say(sent.ok ? std::format("sent: issue #{} {}", sent.issue, sent.url) : "send FAILED: " + sent.error);
+        }
+        report::WriteResult(bundle, result, options, &sent);
+        if (sent.ok) {
+            issueAfterGame = false;  // filed: nothing left for the player to do
+        }
+    }
     // After the game (research/100 section 3): the issue page, filled in with the summary and the player's words, and the
     // folder with the zip selected to attach it. Nothing is sent: the player reads, signs in and submits. This process waits
     // for the game's end at background priority, doing nothing.
