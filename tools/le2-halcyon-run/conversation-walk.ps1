@@ -6,9 +6,20 @@
 # the `walk:` end line's metres with the wheel up read 0) and again during the line after the pick, then the walk's own account
 # (`mevr convo walking`, the scene's `walk:` end line) and the records from above.
 #
-#   tools\le2-halcyon-run\conversation-walk.ps1 -Holder <you> [-Game LE2|LE3] -Start fire:<Class>:<text>|wait [-StartInput 0]
+#   tools\le2-halcyon-run\conversation-walk.ps1 -Holder <you> [-Game LE2|LE3] -Start a|fire:<Class>:<text>[@<input>]|wait [-StartInput 0]
 #       [-Guard on|off] [-Triggers auto|all|script|off] [-Wheels 2] [-PushS 3] [-Seconds 60] [-Tag walk] [-Stances] [-Before 'line', ...]
-#       [-Moment] [-Pitch <deg>] [-FaceYaw <deg>]   (through powershell -File: -Before 'line one | line two | sleep:3')
+#       [-Moment] [-Pitch <deg>] [-FaceYaw <deg>] [-Expect <conversation name>] [-BeginWaitS 10]
+#       (through powershell -File: -Before 'line one | line two | sleep:3')
+#
+# -Start a      A pressed with the tracked hands still (the game's use of what the head looks at; the interact line names it).
+#               Several starts joined by ' || ' are tried in order until a conversation begins (each waits -BeginWaitS for the
+#               module's `conversation N (...) begins` line): tools/scene-reach.ps1's `a || fire:<the event's first action>@0 ||
+#               fire:<the start>@0`. A fire's `@<input>` is the input fired (else -StartInput). `idle` presses and fires nothing
+#               and waits for a begin (a trigger the approach walked into).
+# -Before lines `walk:X,Y[,within]` walks there with the stick (steer-common's Walk-To: short pushes, never a teleport);
+#               `face:<yaw>` turns the view to that world yaw, `faceat:X,Y` toward that point from where he stands; `sleep:<s>`;
+#               anything else is a console line. A walk stuck before a point presses A once (a door that opens on use), then goes on.
+# -Expect       a conversation name (or part of it): reach.json says whether the one that began is it (tools/scene-reach.ps1).
 #
 # -FaceYaw <deg> the view turned to that world yaw before the start (Steer-Face, as conversation-world.ps1's): a set entry's facing
 #               where the route leaves another (ME3's Avina after the ride, lane CIRC1).
@@ -32,7 +43,9 @@ param(
     [switch]$Moment,
     [string[]]$Before = @(),
     [double]$Pitch = 0.0,
-    [double]$FaceYaw = [double]::NaN
+    [double]$FaceYaw = [double]::NaN,
+    [string]$Expect = '',
+    [double]$BeginWaitS = 10
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\common.ps1"
@@ -69,26 +82,102 @@ Start-Sleep -Seconds 1
 try {
     # Through `powershell -File` a list arrives as one string: lines may also be given as one string split by ' | '.
     if ($Before.Count -eq 1 -and $Before[0] -like '* | *') { $Before = @($Before[0] -split ' \| ') }
+    $walks = @()
+    $walkStuck = $false
     foreach ($line in $Before) {
         if ($line -match '^sleep:(\d+)$') { Start-Sleep -Seconds ([int]$Matches[1]); continue }
+        if ($line -match '^walk:(-?[\d.]+),(-?[\d.]+)(,([\d.]+))?$') {
+            if ($walkStuck) { $walks += @{ to = @([double]$Matches[1], [double]$Matches[2]); arrived = $false; skipped = $true; distance = -1 }; continue }
+            $within = if ($Matches[4]) { [double]$Matches[4] } else { 60.0 }
+            $tx = [double]$Matches[1]; $ty = [double]$Matches[2]
+            # Face the way first, as a player walking does: the view yaw is then known and locked (Steer-Face -NoCheck), so a push
+            # that slides along a wall teaches no wrong heading (lane REACH1: the learned yaw swung 90 degrees push by push).
+            $here = Steer-Where
+            if ($here) { Steer-Face -Yaw ([Math]::Atan2($ty - $here.y, $tx - $here.x) * 180.0 / [Math]::PI) -NoCheck; Start-Sleep -Milliseconds 400 }
+            $w = Walk-To -X $tx -Y $ty -Within $within -MaxSteps 12 -Label 'the approach'
+            if (-not $w.arrived) {
+                # Stuck before the way's next point: as a player at a closed door, A once (a door that opens on use), then on.
+                Steer-Note 'the approach is stuck: A once (a door that opens on use), then the walk again'
+                Steer-Play 'stand+a:0.15,stand:0.5'
+                Start-Sleep -Milliseconds 2000
+                $w = Walk-To -X $tx -Y $ty -Within $within -MaxSteps 6 -Label 'the approach, after A'
+                # Still stuck: the rest of the way lies past what stops him; the start is tried from here.
+                if (-not $w.arrived) { $walkStuck = $true; Steer-Note 'the approach stays stuck: the rest of the way skipped' }
+            }
+            $walks += @{ to = @([double]$Matches[1], [double]$Matches[2]); arrived = [bool]$w.arrived; distance = [double]$w.distance }
+            continue
+        }
+        if ($line -match '^face:(-?[\d.]+)$') { Steer-Face -Yaw ([double]$Matches[1]) -NoCheck; Start-Sleep -Milliseconds 800; continue }
+        if ($line -match '^faceat:(-?[\d.]+),(-?[\d.]+)$') {
+            # The view turned toward a point from wherever the walk ended (a walk stopped short still faces the thing to use).
+            $here = Steer-Where
+            if ($here) { Steer-Face -Yaw ([Math]::Atan2([double]$Matches[2] - $here.y, [double]$Matches[1] - $here.x) * 180.0 / [Math]::PI) -NoCheck }
+            Start-Sleep -Milliseconds 800
+            continue
+        }
         Steer-Note ("before: {0}: {1}" -f $line, (Steer-Ask $line).Trim())
         Start-Sleep -Milliseconds 1500
     }
     if (-not [double]::IsNaN($FaceYaw)) { Steer-Face -Yaw $FaceYaw -NoCheck; Start-Sleep -Milliseconds 800 }
-    if ($Start -eq 'wait') {
-        Steer-Note 'start: none fired (the level plays its own scene: the prologue)'
-    } elseif ($Start -match '^fire:([A-Za-z0-9_.]+):(.*)$') {
-        Steer-Note ('instances: ' + (Steer-Ask ("mevr instances {0} {1}" -f $Matches[1], $Matches[2])).Trim())
-        Steer-Note ('activate: ' + (Steer-Ask "mevr activate 0 $StartInput").Trim())
-    } else {
-        throw '-Start: fire:<Class>:<text> or wait'
+    # Each start in turn until a conversation begins (the module's begin line in the mod's log since this run began).
+    $attempts = @()
+    $began = $null
+    foreach ($one in @($Start -split ' \|\| ' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+        # The first start also counts a begin since this run began (the walk's A at a door can start the scene itself).
+        $mark = if ($attempts.Count -eq 0) { $from } else { (ReadLines $log).Count }
+        if ($one -eq 'wait') {
+            Steer-Note 'start: none fired (the level plays its own scene: the prologue)'
+        } elseif ($one -eq 'idle') {
+            Steer-Note 'start idle: nothing pressed or fired (a trigger the walk crossed starts it; a begin waited for)'
+        } elseif ($one -eq 'a') {
+            $selected = @(ReadLines $log | Select-Object -Skip $from | Select-String 'interact: (A would use|nothing to use)' | Select-Object -Last 1 |
+                ForEach-Object { $_.Line })
+            Steer-Note ('start a: interact: ' + ($selected -join ''))
+            Steer-Play 'stand+a:0.15,stand:0.5'
+        } elseif ($one -match '^fire:([A-Za-z0-9_.]+):([^@]*)(@(\d+))?$') {
+            $fireInput = if ($Matches[4]) { [int]$Matches[4] } else { $StartInput }
+            Steer-Note ('instances: ' + (Steer-Ask ("mevr instances {0} {1}" -f $Matches[1], $Matches[2])).Trim())
+            Steer-Note ('activate: ' + (Steer-Ask "mevr activate 0 $fireInput").Trim())
+        } else {
+            throw '-Start: a, fire:<Class>:<text>[@<input>] or wait (several joined by '' || '')'
+        }
+        $t0 = Get-Date
+        $hit = $null
+        while ($one -ne 'wait' -and ((Get-Date) - $t0).TotalSeconds -lt $BeginWaitS) {
+            Start-Sleep -Milliseconds 500
+            $hit = @(ReadLines $log | Select-Object -Skip $mark | Select-String 'conversation world: conversation \d+ \((.+?)\) begins: (.+)$' | Select-Object -First 1)
+            if ($hit.Count -gt 0) { $hit = $hit[0]; break }
+            $hit = $null
+        }
+        $attempt = @{ start = $one; began = $null -ne $hit; afterS = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1) }
+        if ($hit) {
+            $attempt.conversation = $hit.Matches[0].Groups[1].Value
+            $attempt.mode = $hit.Matches[0].Groups[2].Value
+            $began = $attempt
+        }
+        Steer-Note ("start {0}: {1}" -f $one, $(if ($hit) { 'began ' + $attempt.conversation + ': ' + $attempt.mode } else { "nothing began in $BeginWaitS s" }))
+        $attempts += $attempt
+        if ($began -or $one -eq 'wait') { break }
     }
-    $deadline = (Get-Date).AddSeconds($Seconds)
+    $reach = @{ attempts = $attempts; walks = $walks; began = $null -ne $began; expect = $Expect }
+    if ($began) {
+        $reach.conversation = $began.conversation
+        $reach.mode = $began.mode
+        $reach.start = $began.start
+        $reach.world = $began.mode -match 'shown in the world'
+        $reach.rightScene = (-not $Expect) -or ($began.conversation -like "*$Expect*")
+    }
+    $reach | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $out 'reach.json') -Encoding utf8
+    # Nothing began from any start: nothing to walk in (the runner's reach.json says so).
+    $deadline = if ($began -or $Start -eq 'wait') { (Get-Date).AddSeconds($Seconds) } else { Get-Date }
+    if (-not ($began -or $Start -eq 'wait')) { Steer-Note 'no conversation began: the scene is not played' }
     # A push during the first lines (whatever the wheel: a scene may have none), once the opening has settled.
-    Start-Sleep -Seconds 4
-    Steer-Note ("the first lines: push forward: {0}" -f (Steer-Ask ("mevr convo walk 0 1 {0}" -f $PushS)).Trim())
-    Start-Sleep -Milliseconds ([int]($PushS * 1000 + 300))
-    Steer-Note ('walking: ' + (Steer-Ask 'mevr convo walking').Trim())
+    if ($began -or $Start -eq 'wait') {
+        Start-Sleep -Seconds 4
+        Steer-Note ("the first lines: push forward: {0}" -f (Steer-Ask ("mevr convo walk 0 1 {0}" -f $PushS)).Trim())
+        Start-Sleep -Milliseconds ([int]($PushS * 1000 + 300))
+        Steer-Note ('walking: ' + (Steer-Ask 'mevr convo walking').Trim())
+    }
     $walked = 0
     $pushes = @(@(0, 1), @(1, 0), @(0, -1), @(-1, 0))
     $k = 0

@@ -1,0 +1,115 @@
+# SPDX-License-Identifier: MIT
+"""Tests for tools/scene-reach.py (research/99, lane REACH1): the nav graph's walk up to a use spot (a door marker preferred, the
+floor's one-way specs honoured, waypoints thinned), the start a player reaches (a use, a touch, else the script fired from the
+event's first action), the arrival that brings the start's package (visible in a save before a ride, a ride a run saw, the map's own
+`open` before a save that only stands on the map) and a romance scene refused. Synthetic records only (made-up names, no game data).
+Run: python -I tests/SceneReachTests.py (ctest mevr-scene-reach)."""
+import importlib.util
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location('scene_reach', os.path.join(HERE, '..', 'tools', 'scene-reach.py'))
+reach = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(reach)
+failures = []
+
+
+def check(ok, what):
+    if not ok:
+        failures.append(what)
+        print('FAILED:', what)
+
+
+def node(name, at, cls='PathNode', package='BioD_Test_100'):
+    return {'kind': 'node', 'package': package, 'path': f'TheWorld.PersistentLevel.{name}', 'class': cls, 'at': at, 'region': 1}
+
+
+def floor(a, b, two=True, package='BioD_Test_100'):
+    return {'kind': 'floor', 'package': package, 'class': 'ReachSpec', 'from': f'{package}:TheWorld.PersistentLevel.{a}',
+            'to': f'{package}:TheWorld.PersistentLevel.{b}', 'twoWay': two}
+
+
+# A corridor along +X every 2 m to 16 m, a door marker at 12 m, a side room off 4 m reached only one way (a drop into the corridor).
+records = [node(f'N{i}', [i * 200.0, 0.0, 100.0]) for i in range(9)]
+records[6] = node('Door6', [1200.0, 0.0, 100.0], cls='SFXDoorMarker')
+names = [r['path'].split('.')[-1] for r in records]
+records += [floor(names[i], names[i + 1]) for i in range(8)]
+records += [node('Side', [400.0, 900.0, 100.0]), floor('Side', names[2], two=False)]
+nav = reach.Nav(records)
+
+# 1. The walk up to a stand point by the corridor's start: from the door marker (6-20 m up the floor preferred), along the floor.
+stand = [60.0, 0.0, 100.0]
+a = nav.approach(stand)
+check(a is not None, 'an approach is found along the corridor')
+if a:
+    check(a['fromClass'] == 'SFXDoorMarker', f"the walk starts at the door marker (got {a['fromClass']})")
+    check(abs(a['lengthM'] - 12.0) < 0.01, f"the walk is 12 m along the floor (got {a['lengthM']})")
+    check(a['path'][0] == [1200.0, 0.0, 100.0] and a['path'][-1] == stand, 'the path runs from the door to the stand point')
+    check(len(a['path']) == 5, f"a straight 12 m corridor thins to its ends and a waypoint every 3 m (got {len(a['path'])})")
+
+# 2. A one-way drop: from the side room down into the corridor is a way; the corridor never walks up into the side room.
+dist, _nxt = nav.to_goal(f'BioD_Test_100:TheWorld.PersistentLevel.{names[2]}')
+check('BioD_Test_100:TheWorld.PersistentLevel.Side' in dist, 'the side room reaches the corridor by its drop')
+dist, _nxt = nav.to_goal('BioD_Test_100:TheWorld.PersistentLevel.Side')
+check(len(dist) == 1, 'nothing in the corridor walks up the drop into the side room')
+
+# 3. No floor node near: no approach (the runner walks a straight line instead).
+check(nav.approach([5000.0, 5000.0, 100.0]) is None, 'no approach far from every floor node')
+
+# 4. The start a player reaches: a use with its place before a remote event, a touch before a bare start.
+use = {'path': 'S1', 'package': 'BioD_Test_100', 'via': {'eventClass': 'SeqEvent_Used', 'originatorAt': [0, 0, 0], 'firstOp': 'TheWorld.Gate_0'}}
+remote = {'path': 'S2', 'package': 'BioD_Test_100', 'via': {'eventClass': 'SeqEvent_RemoteEvent', 'firstOp': 'TheWorld.Gate_1'}}
+touch = {'path': 'S3', 'package': 'BioD_Test_100', 'via': {'eventClass': 'SeqEvent_Touch', 'originatorAt': [1, 1, 1]}}
+check(reach.reach_start([remote, use])['path'] == 'S1', 'a use is reached before a remote event')
+check(reach.reach_start([remote, touch])['path'] == 'S3', 'a touch with its place before a remote event')
+fires = reach.fires_of({'path': 'TheWorld.Seq.Start_0', 'package': 'BioD_Test_100', 'startClass': 'SFXSeqAct_StartConversation',
+                        'via': {'firstOp': 'TheWorld.Seq.Gate_0', 'firstOpInput': 1, 'firstOpClass': 'SeqAct_Gate'}})
+check([f['text'] for f in fires] == ['BioD_Test_100.TheWorld.Seq.Gate_0', 'BioD_Test_100.TheWorld.Seq.Start_0'],
+      'the fires: the event\'s first action, then the start itself')
+check(fires[0]['input'] == 1 and fires[1]['input'] == 0, "the first action's own input, the start's input 0")
+
+# 5. The arrival: visible in a save, then a ride a run saw, then the map's own load before a save that only stands on the map.
+saves = [{'id': 'save:a', 'save': 'a', 'map': 'test', 'location': [0, 0, 0], 'visible': ['biod_test_200'], 'loaded': [], 'learned': True},
+         {'id': 'ride-1', 'save': 'b', 'route': ['mevr convo pick 1'], 'map': 'test', 'location': [0, 0, 0], 'visible': ['biod_test_100'],
+          'loaded': ['biod_test_100'], 'learned': True},
+         {'id': 'open', 'save': 'c', 'open': True, 'map': 'other', 'location': [0, 0, 0], 'visible': [], 'loaded': []}]
+opens = [s for s in saves if s.get('open')]
+got, how = reach.choose_arrival('BioD_Test_100', [0, 0, 0], saves, 'BioP_Test', opens)
+check(got['id'] == 'ride-1' and how == 'seen', f'a ride a run saw stream the package (got {got["id"]}, {how})')
+saves[0]['visible'] = ['biod_test_100']
+got, how = reach.choose_arrival('BioD_Test_100', [0, 0, 0], saves, 'BioP_Test', opens)
+check(got['id'] == 'ride-1' and how == 'seen', f'a ride a run measured before a save\'s own record (got {got["id"]}, {how})')
+saves[1]['visible'] = []
+got, how = reach.choose_arrival('BioD_Test_100', [0, 0, 0], saves, 'BioP_Test', opens)
+check(got['id'] == 'save:a' and how == 'visible', f'else the save whose record draws it (got {got["id"]}, {how})')
+saves[0]['measured'] = True
+saves[0]['visible'] = []
+got, how = reach.choose_arrival('BioD_Test_100', [0, 0, 0], saves, 'BioP_Test', opens)
+check(how in ('loaded', 'open'), f'a save a run saw not draw it is no longer "visible" (got {got["id"]}, {how})')
+got, how = reach.choose_arrival('BioD_Test_300', [0, 0, 0], saves, 'BioP_Test', opens)
+check(how == 'open' and got['route'][-1] == 'open BioP_Test', f'a package no arrival streams: the map\'s own load (got {how})')
+got, how = reach.choose_arrival('BioD_Elsewhere_100', [0, 0, 0], saves, None, [])
+check(got is None and how == 'none', 'no save and no persistent level: no route')
+
+# 6. A romance scene is never routed (the standing rule).
+row = {'key': 'nortst_romance_d', 'name': 'nortst_romance_d.nortst_romance_d_dlg', 'kind': 'stage', 'hold': [], 'start': [], 'world': True,
+       'starts': [{'path': 'TheWorld.S', 'package': 'BioD_NorTst_Rom_100', 'via': {'eventClass': 'SeqEvent_Used', 'originatorAt': [0, 0, 0]}}]}
+r = reach.route_of('LE2', row, saves, opens, {'nortst': 'BioP_NorTst'}, '.', None, {}, use_nav=False)
+check(r['reach'] == 'refused', f"a romance scene refused (got {r['reach']})")
+check(bool(reach.ROMANCE.search('BioD_Tst_136RomPilot')) and bool(reach.ROMANCE.search('tst_relationship_02_h')),
+      "a level named for a romance (…RomName) and a relationship scene are refused")
+check(not reach.ROMANCE.search('BioD_Tst_200Roman') and not reach.ROMANCE.search('BioP_CitHub_Promenade'),
+      'a word that only contains the letters (Roman, Promenade) is not')
+
+# 7. A use with no navigation: a straight walk of 6 m to the stand point before the thing, facing it.
+row = {'key': 'tst_talk_d', 'name': 'tst_talk_d.tst_talk_d_dlg', 'kind': 'free', 'hold': ['wheel'], 'start': [], 'world': True,
+       'starts': [{'path': 'TheWorld.S', 'package': 'BioD_Test_100', 'ownerAt': [0, 0, 0], 'ownerYaw': 90.0,
+                   'via': {'eventClass': 'BioSeqEvt_OnPlayerActivate', 'originatorAt': [0, 0, 0], 'originatorClass': 'BioPawn'}}]}
+r = reach.route_of('LE2', row, saves, opens, {'test': 'BioP_Test'}, '.', None, {}, use_nav=False)
+check(r['method'] == 'use' and r['approach']['from'] == 'line', 'a talk-to with no navigation: a straight walk')
+check(abs(reach.flat(r['stand'], [0, 0, 0]) - reach.STAND_TALK) < 1.0, 'the stand point is the talk distance from the owner')
+check(abs(((r['face'] - 270.0) + 180.0) % 360.0 - 180.0) < 1.0, f"the player faces the owner, who faces him (got {r['face']})")
+
+print('scene-reach tests:', 'FAILED %d' % len(failures) if failures else 'all passed')
+sys.exit(1 if failures else 0)

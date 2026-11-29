@@ -378,7 +378,14 @@ First-person conversations and moments (ME1's, the rules the sequels' `game/Sequ
 - **The walk's runner:** `tools/le2-halcyon-run/conversation-walk.ps1 -Holder <you> -Game LE2|LE3 -Start fire:<Class>:<text>|wait
   [-StartInput n] [-Guard on|off] [-Triggers ...] [-Wheels 2] [-PushS 3] [-Moment] [-FaceYaw <deg>] -Stances` pushes the test stick at each
   wheel while it is up (held: 0 m with the wheel up) and during the line after the pick (`-Moment`: every few seconds), then writes
-  `walk.txt` and `findings.txt` in the stretch's session folder; a set entry with `walkCheck` plays through it.
+  `walk.txt` and `findings.txt` in the stretch's session folder; a set entry with `walkCheck` plays through it. Since lane REACH1
+  (research/99) `-Start a` presses A, `idle` waits for a trigger the approach walked into, several starts joined by ` || ` are tried
+  in turn until the module's begin line (`-BeginWaitS`; `fire:...@<input>`), `-Before` takes `walk:X,Y[,within]` (the stick, steer-common's
+  Walk-To) and `face:<yaw>`, and `reach.json` says what began (`-Expect <conversation>`: the right scene or another).
+- **Any scene on demand:** `tools/scene-reach.ps1 -Holder <you> -Game LE2|LE3 -Scene <ledger key>` (research/99): the route from
+  `tools/scene-reach.py` (the save, fixture, ride or the game's own `open` that brings the start's package; the nav graph's walk up
+  from a door or a node, or from where the arrival left the player; how a player starts it), then conversation-walk.ps1 with the
+  records; one line per run in `scratch\scene-reach\<game>\results.jsonl`. No console word was added for it.
 - **The census of the sequels' scenes:** `tools/sequel-scene-census.py --game LE2|LE3 <plain scans>` (ME1's kinds and verdicts,
   the sequels' verdict, and per scene the classes that hold the player still: seat, ride, black, action, pace, far, trigger,
   wheel; moments; start positions, with `--doors <SFXDoor class dump>` research/96's: the scene's own door, a door the player opens,
