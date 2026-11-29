@@ -353,13 +353,12 @@ state-100 fixture in slot 991, Shepard put 3 m back at (5290, -16896), A at the 
 | 4 (`213531`) | on | 0.8 s | Wilson to the south place this time (3.0 m), 0.29 m from it, no stop in the way; Jacob 0.30 m | 0.93 m | `face-off-you` (Wilson 161, Jacob 38 deg), `authored-motion`; median 38 deg |
 | 5 (`214008`) | on | 0.8 s | Wilson 0.30 m from the north place, no stop in the way; Jacob 0.28 m | 0.89 m | `authored-motion`, `face-off-you` (Wilson); median 36 deg |
 | A/B off (`214436`) | off (`mevr convo circle clear off`) | 0.8 s | Wilson to the south place, 0.29 m from it: no stop in the way, so nothing to leave there; Jacob 0.28 m | 0.98 m | `face-off-you` (Wilson 147, Jacob 37 deg), `authored-motion` |
-| A/B off again (`220228`) | off | 0.8 s | Wilson 4.7 m to the north place, 0.28 m from it; Jacob 0.29 m: no stop in the way | | `face-off-you` (Wilson 67 deg) |
+| A/B off again (`220228`) | off | 0.8 s | Wilson 4.7 m to the north place, 0.28 m from it; Jacob 0.29 m: no stop in the way | 0.93 m | `face-off-you` (Wilson 67 deg) |
 
-The short stop came in 3 of the 5 guarded runs, each time Wilson walking to the north place (run 5's walk there arrived); runs 4, 5
-and both off runs had none, so
-the natural off runs show nothing (two sampled, then stopped) (the "before" side of the natural case is the three runs of 6.1, the same scene and set entry on
-the code before this lane). The deterministic A/B is the broken run, the same scene with each walk's first leg aimed onto the line
-to Miranda (`mevr convo circle inway on`):
+The short stop came in 3 of the 5 guarded runs, each time Wilson walking to the north place (run 5's walk there arrived). Runs 4 and
+5 and both off runs had none, so the natural off runs show nothing (two sampled, then stopped); the "before" side of the natural case
+is the three runs of 6.1, the same scene on the code before this lane. The deterministic A/B is the broken run, the same scene with
+each walk's first leg aimed onto the line to Miranda (`mevr convo circle inway on`):
 
 | Run | Switches | Where the first legs ended (the line point 45% of the way to Miranda), and then | Findings |
 |---|---|---|---|
