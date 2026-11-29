@@ -1471,6 +1471,11 @@ These unblock the most: almost every other entry gets smaller once they land.
   scene-reach 3 runs each): framed 75% and stage 38% of plays with a finding no baseline excuses, mostly repeatable per start
   (face-off-you in 4 scenes every play); the predictor recalibrated (in-a-line hit 1 of 3, nothing trusted beyond the places);
   ME3 not played: its eyes-off-body canary stays quiet (the body now goes down off Avina's platform with the player).
+  Step 3's top six ME2 faults to their causes (lane FIX2, 2026-11-29, research/96 section 7): fixed on by default an authored
+  formation kept moving nobody (`worldAuthoredHold`, the sequels had formed the circle on the next tick: Tali's reintroduction),
+  the absent rule's sight range (`worldAbsentSightM` 40: the Illusive Man's call 284 m away to the 3D screen) and the audit's
+  not-drawn at a cut's record; an option off (`worldSquadFallback`: a squadmate whose ring walk the AI refuses walks beside the
+  player); the rest the runner's pushes and starts or the scene's own poses (owner options in research/96 7.4).
 - **Lives in:** ME1 `game/ConversationWorld`, `ConversationFlow`, `AuthoredMoment`, `engine/ConversationHooks`; the sequels
   `game/SequelConversationWorld` (one module, a per-game reader of the live conversation) on ME1's shared rules in
   `core/vr/ConversationWorld`; the host's v33 `setConversationWorld`, `plugin/WorldUi`'s conversation hold

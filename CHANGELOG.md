@@ -22,6 +22,11 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   Someone of the conversation or your squad who stopped short on the way to their place in the circle could end up right in
   front of you or between you and the one speaking (Jacob and Wilson at Miranda's door on Lazarus); now they carry on to their
   place, or step aside where they can't get there. Checked by script on Mass Effect 2, not yet in a headset.
+- **Mass Effect 2 and 3, first-person conversations (experimental): a group the scene arranges stays as arranged.** When a scene
+  places people on purpose (the quarian guards around Tali when you meet her again on Freedom's Progress), nobody, your squad
+  included, is walked into a circle around you any more; they stay where the scene put them, as in Mass Effect 1. And a video
+  call with someone far away (the Illusive Man after Freedom's Progress) now plays on the 3D screen instead of leaving you facing
+  an empty room. Checked by script on Mass Effect 2, not yet in a headset.
 
 ## 0.5.0 (2026-11-28)
 

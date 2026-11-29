@@ -1314,6 +1314,12 @@ Claude checks the rest on the fake headset (`tools/sequel-conversation-audit.ps1
       the circle and never stop in your face or between you and Miranda; when one stops short and walks on to its place or steps
       aside, does the second little walk look natural (it sets off after a beat), or like a fidget? (`mevr convo circle clear off`
       is the old way, for an A/B.)
+- [ ] ME2, Freedom's Progress, Tali's reintroduction and the conversation after it (lane FIX2, research/96 section 7): the quarian
+      guards stay in the row the scene stands them in, and Jacob and Miranda stay where the cutscene leaves them (nobody walks into
+      a circle round you). Does the group read as the scene's own, or does someone stand where you can't see Tali or Prazza when they
+      speak? (`mevr convo circle authored off` is the old way, where they walked into an oval.)
+- [ ] ME2, the Illusive Man's call after Freedom's Progress (`profre_illusive_d`): it plays on the 3D screen now (it was held in
+      first person facing a figure 284 m away). Is the screen right for it?
 
 ### One settings file for the three games (lane SET, 2026-11-18; research/25 section 20)
 
