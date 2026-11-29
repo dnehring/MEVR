@@ -96,6 +96,11 @@ tools\le2-halcyon-run\finish.ps1 -Holder <session name>                         
   rest of `Binaries\Win64` and left as it is; restore checks it hash for hash. Any other loader there is still refused.
 - **A same-map reload** (the autosave of the level Shepard stands in) is accepted by `load.ps1` on ME2 when the player pawn's
   object changes (`SFXPawn_PlayerSoldier_0` to `_1`): ME2's `mevr state` has no identities, and only another world counted.
+- **A save that lands on a conversation wheel** (game mode 7: ME3's Save_0090 opens on the docking officer's ride wheel, where
+  the owner watched a run wait, 2026-11-29): `load.ps1` matches the loaded save's descriptor at the wheel, then picks
+  `-WheelPick <n>` (default 0; the wheel's first position when it hasn't that one; `-1` never) with `mevr convo pick` once the
+  wheel has stood `-WheelAfterSeconds` (default 6), then waits for gameplay and `game-watch.ps1 -UntilWorld`. The receipt's
+  `wheelPicks` lists them. Offline: `test-load.ps1`'s Save_0090 case.
 
 ## Smoke runs on a mission's real path, and the session judge
 

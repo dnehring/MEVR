@@ -71,6 +71,53 @@ Case 'transient absence is evidence of transition but never gameplay' {
     Check (-not (Test-LoadGameplay (ConvertFrom-LoadState ($legacy -replace 'mode 0', 'mode 10') LE2)))
     Check (-not (Test-LoadGameplay (ConvertFrom-LoadState ($legacy + '; worldId 0x100; pawnId 0x0') LE3)))
 }
+Case 'a save landing on a wheel is answered after the wait, then gameplay decides (ME3 Save_0090, the docking ride)' {
+    $wheelText = 'mevr state: world World BioP_CitHub.TheWorld; pawn SFXPawn_Player BioP_CitHub.Player at (1, 2, 3); game mode 7; worldId 0x300; pawnId 0x400'
+    $atWheel = ConvertFrom-LoadState $wheelText LE3
+    Check (Test-LoadWheel $atWheel)
+    Check (-not (Test-LoadGameplay $atWheel))
+    Check (-not (Test-LoadWheel (ConvertFrom-LoadState ($wheelText -replace 'mode 7', 'mode 0') LE3)))
+    Check (-not (Test-LoadWheel (ConvertFrom-LoadState 'mevr state: world None; pawn None; game mode 7; worldId 0x0; pawnId 0x0' LE3)))
+    $t0 = [DateTime]::Parse('2026-11-29T12:00:00Z').ToUniversalTime()
+    $w = New-LoadWheel 0
+    # Before the load's transition a wheel is the old world's: never answered.
+    Check ((Get-LoadWheelAction $w $atWheel $false $t0 6 $true) -eq 'none')
+    # The loaded save's descriptor first, then the wait, then the pick.
+    Check ((Get-LoadWheelAction $w $atWheel $true $t0 6 $false) -eq 'descriptor')
+    Check ((Get-LoadWheelAction $w $atWheel $true $t0.AddSeconds(1) 6 $true) -eq 'wait')
+    Check ((Get-LoadWheelAction $w $atWheel $true $t0.AddSeconds(5.9) 6 $true) -eq 'wait')
+    Check ((Get-LoadWheelAction $w $atWheel $true $t0.AddSeconds(6) 6 $true) -eq 'pick')
+    # A line still playing: no wheel up, the whole wait again.
+    $r = Update-LoadWheel $w 'conversation world: no wheel up (mevr convo pick <position> picks only on a wheel)' $t0.AddSeconds(6) 6
+    Check (-not $r.picked -and $null -eq $r.next)
+    Check ((Get-LoadWheelAction $w $atWheel $true $t0.AddSeconds(8) 6 $true) -eq 'wait')
+    Check ((Get-LoadWheelAction $w $atWheel $true $t0.AddSeconds(12) 6 $true) -eq 'pick')
+    # Position 0 not on this wheel: its first position, at the next poll.
+    $r = Update-LoadWheel $w 'conversation world: no wheel location holds position 0 (the locations hold: -1 2 -1 1 -1 -1)' $t0.AddSeconds(12) 6
+    Check (-not $r.picked -and $r.next -eq 1 -and $w.position -eq 1)
+    Check ((Get-LoadWheelAction $w $atWheel $true $t0.AddSeconds(13) 6 $true) -eq 'pick')
+    $r = Update-LoadWheel $w 'conversation world: picked position 1 at wheel location 3: called' $t0.AddSeconds(13) 6
+    Check ($r.picked -and (Test-LoadWheelAnswered $w) -and $w.picks.Count -eq 3)
+    Check ($w.picks[2].command -ceq 'mevr convo pick 1')
+    # The ride's load and the arrival: no wheel, the normal gameplay checks take over.
+    $ride = ConvertFrom-LoadState 'mevr state: world None; pawn None; game mode none; worldId 0x0; pawnId 0x0' LE3
+    Check ((Get-LoadWheelAction $w $ride $true $t0.AddSeconds(14) 6 $true) -eq 'none')
+    $arrived = ConvertFrom-LoadState ($wheelText -replace 'mode 7', 'mode 0' -replace '0x300', '0x500' -replace '0x400', '0x600') LE3
+    Check ((Get-LoadWheelAction $w $arrived $true $t0.AddSeconds(30) 6 $true) -eq 'none')
+    Check (Test-LoadGameplay $arrived)
+    # A second wheel after the ride waits its own time.
+    Check ((Get-LoadWheelAction $w $atWheel $true $t0.AddSeconds(31) 6 $true) -eq 'wait')
+    # -WheelPick -1 never picks, and a wheel that never takes a reply stops being asked after 12 tries.
+    $never = New-LoadWheel -1
+    Check ((Get-LoadWheelAction $never $atWheel $true $t0.AddSeconds(600) 6 $true) -eq 'none')
+    $stubborn = New-LoadWheel 0
+    Get-LoadWheelAction $stubborn $atWheel $true $t0 0 $true | Out-Null
+    for ($i = 0; $i -lt 12; $i++) { Update-LoadWheel $stubborn 'conversation world: no wheel up (x)' $t0 0 | Out-Null }
+    Check ((Get-LoadWheelAction $stubborn $atWheel $true $t0.AddSeconds(60) 0 $true) -eq 'wait')
+    # A console that didn't answer (null reply) is no pick.
+    Check (-not (ConvertFrom-LoadPickReply '' 0).picked)
+    Check (-not (ConvertFrom-LoadPickReply 'conversation world: picked position 0 at wheel location 2: not called' 0).picked)
+}
 Case 'LE3 mode flags must be actual true booleans' {
     $session = [pscustomobject]@{ desktopDump = $true; engineProbe = $true; engineRequests = $true }
     Assert-LoadMode $session LE3

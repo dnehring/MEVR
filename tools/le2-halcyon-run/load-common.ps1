@@ -42,6 +42,49 @@ function Test-LoadGameplay($State) {
         [Convert]::ToUInt64($State.pawnId.Substring(2), 16) -eq 0)) { return $false }
     return $true
 }
+function Test-LoadWheel($State) {
+    # A save that lands in a conversation (game mode 7): ME3's Save_0090 opens on the docking officer's ride wheel, and the
+    # load never reached gameplay until a reply was picked (the owner watched it wait, 2026-11-29; lane STEREO1's two loads).
+    return $null -ne $State -and $State.mode -eq '7' -and $State.world -ne 'None' -and $State.pawn -ne 'None'
+}
+function ConvertFrom-LoadPickReply([string]$Text, [int]$Position) {
+    # The answers of `mevr convo pick <n>` (game/SequelConversationWorld): picked; no wheel up (a line still playing: wait);
+    # the position not on this wheel (then the first one it has: the locations hold the positions, -1 an empty location).
+    $t = $Text.Trim()
+    if ($t -match '^conversation world: picked position (?<p>[0-9]+) at wheel location [0-9]+: called$') {
+        return [pscustomobject]@{ picked = $true; wheel = $true; next = $null }
+    }
+    if ($t -match '^conversation world: no wheel location holds position -?[0-9]+ \(the locations hold:(?<slots>[ 0-9-]*)\)$') {
+        $held = @($Matches.slots.Trim() -split ' +' | Where-Object { $_ -match '^[0-9]+$' } | ForEach-Object { [int]$_ } | Sort-Object)
+        $next = if ($held.Count) { $held[0] } else { $null }
+        return [pscustomobject]@{ picked = $false; wheel = $true; next = $next }
+    }
+    return [pscustomobject]@{ picked = $false; wheel = $false; next = $null }
+}
+function New-LoadWheel([int]$Position) {
+    # load.ps1's answer to a wheel the save lands on: the reply to pick (-1 never), since when the wheel stands, the picks.
+    [pscustomobject]@{ position = $Position; since = $null; picks = (New-Object Collections.Generic.List[object]) }
+}
+function Get-LoadWheelAction($Wheel, $State, [bool]$Transition, [DateTime]$Now, [double]$AfterSeconds, [bool]$DescriptorMatched) {
+    # One poll of the load at a wheel: 'none' (no wheel: the normal gameplay checks), 'descriptor' (ask the loaded save's
+    # descriptor first: a ride can autosave or travel), 'wait', or 'pick' (the wheel has stood AfterSeconds).
+    if ($Wheel.position -lt 0 -or -not $Transition -or -not (Test-LoadWheel $State)) { $Wheel.since = $null; return 'none' }
+    if ($null -eq $Wheel.since) { $Wheel.since = $Now }
+    if (-not $DescriptorMatched) { return 'descriptor' }
+    if ($Wheel.picks.Count -ge 12 -or ($Now - [DateTime]$Wheel.since).TotalSeconds -lt $AfterSeconds) { return 'wait' }
+    return 'pick'
+}
+function Update-LoadWheel($Wheel, [string]$Reply, [DateTime]$Now, [double]$AfterSeconds) {
+    # After `mevr convo pick <position>`: picked (the wheel's wait starts again if another comes up); the position not on this
+    # wheel (its first one, picked at the next poll); no wheel up yet (a line still playing: the whole wait again).
+    $parsed = ConvertFrom-LoadPickReply $Reply $Wheel.position
+    $Wheel.picks.Add([pscustomobject]@{ utc = $Now.ToString('o'); command = "mevr convo pick $($Wheel.position)"; reply = $Reply.Trim(); picked = $parsed.picked })
+    if ($parsed.picked) { $Wheel.since = $null }
+    elseif ($null -ne $parsed.next) { $Wheel.position = $parsed.next; $Wheel.since = $Now.AddSeconds(-$AfterSeconds) }
+    else { $Wheel.since = $Now }
+    return $parsed
+}
+function Test-LoadWheelAnswered($Wheel) { return @($Wheel.picks | Where-Object { $_.picked }).Count -gt 0 }
 function Test-LoadTransition($Before, $Current, [string]$Game) {
     if (-not $Before -or -not $Current) { return $false }
     if ($Before.worldId -and $Current.worldId) {

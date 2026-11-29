@@ -6,7 +6,12 @@ param(
     [ValidateSet('LE2', 'LE3')][string]$Game = 'LE2',
     [string]$Save,
     [switch]$RendererPreview,
-    [ValidateRange(5, 1800)][int]$TimeoutSeconds = 180
+    [ValidateRange(5, 1800)][int]$TimeoutSeconds = 180,
+    # A save that lands on a conversation wheel (game mode 7: ME3's Save_0090, the docking officer's ride) gets this reply
+    # (`mevr convo pick <n>`; the first one the wheel has when it hasn't this one) once the wheel has stood -WheelAfterSeconds,
+    # then the load waits for gameplay and the drawn world. -WheelPick -1: never pick (the load then fails at a wheel).
+    [ValidateRange(-1, 5)][int]$WheelPick = 0,
+    [ValidateRange(0, 120)][double]$WheelAfterSeconds = 6
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\session-common.ps1"
@@ -72,6 +77,7 @@ $receipt = [ordered]@{ schemaVersion = 1; operation = 'normal-save-load'; game =
     passed = $false; transitionObserved = $false; gameplayObserved = $false; descriptorMatched = $false;
     saveUnchanged = $false; artifactsUnchanged = $false; error = $null }
 $console = Join-Path $PSScriptRoot '..\console.ps1'
+$wheel = New-LoadWheel $WheelPick   # a wheel the save lands on and the replies picked there
 function Ask([string]$Command) {
     Assert-LoadOwner  # immediately before every request, including polling
     if (Test-Path -LiteralPath (Join-Path $MevrDataDir 'console.request')) { throw 'A console request is already pending; refusing overlap' }
@@ -109,17 +115,39 @@ try {
         $receipt.after = $state
         $receipt.transitionObserved = $transition
         $receipt.gameplayObserved = Test-LoadGameplay $state
+        # The save landed on a wheel (load-common Get-LoadWheelAction): the loaded save's descriptor, then a reply.
+        $action = Get-LoadWheelAction $wheel $state $transition ([DateTime]::UtcNow) $WheelAfterSeconds ([bool]$receipt.descriptorMatched)
+        if ($action -eq 'descriptor') {
+            $observed = ConvertFrom-LoadDescriptor (Ask 'mevr savedesc')
+            $receipt.descriptorAfter = $observed
+            $receipt.descriptorMatched = Test-LoadDescriptor $expected $observed
+        } elseif ($action -eq 'pick') {
+            Update-LoadWheel $wheel ("" + (Ask "mevr convo pick $($wheel.position)")) ([DateTime]::UtcNow) $WheelAfterSeconds | Out-Null
+        }
+        if ($action -ne 'none') { continue }
         if (-not $transition -or -not $receipt.gameplayObserved) { continue }
-        $observed = ConvertFrom-LoadDescriptor (Ask 'mevr savedesc')
-        $receipt.descriptorAfter = $observed
-        $receipt.descriptorMatched = Test-LoadDescriptor $expected $observed
+        if (-not (Test-LoadWheelAnswered $wheel) -or -not $receipt.descriptorMatched) {
+            # After a reply the descriptor was matched at the wheel, before the ride could autosave or travel.
+            $observed = ConvertFrom-LoadDescriptor (Ask 'mevr savedesc')
+            $receipt.descriptorAfter = $observed
+            $receipt.descriptorMatched = Test-LoadDescriptor $expected $observed
+        }
         if (-not $receipt.descriptorMatched) { continue }
         # Recheck gameplay after the descriptor request, not an earlier title/loading sample.
         $stable = ConvertFrom-LoadState (Ask 'mevr state') $Game
         $done = (Test-LoadGameplay $stable) -and -not (Test-LoadTransition $state $stable $Game)
         if ($stable) { $receipt.after = $stable }
     }
-    if (-not $done) { throw 'No observed identity transition plus matching descriptor and stable gameplay within timeout' }
+    if (-not $done) {
+        $why = if ($receipt.after -and (Test-LoadWheel $receipt.after)) { ' (still at a conversation wheel, game mode 7)' } else { '' }
+        throw "No observed identity transition plus matching descriptor and stable gameplay within timeout$why"
+    }
+    if (Test-LoadWheelAnswered $wheel) {
+        # A reply loads (a ride): the console answers on a loading screen, so the drawn world decides (CLAUDE.md "The test loop").
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot '..\game-watch.ps1') -UntilWorld -TimeoutS 120 -Quiet | Out-Null
+        $receipt.worldDrawnAfterPick = $LASTEXITCODE -eq 0
+        if (-not $receipt.worldDrawnAfterPick) { throw "The world was not drawn after the wheel's reply (game-watch exit $LASTEXITCODE)" }
+    }
     Assert-LoadOwner
     $receipt.passed = $true
 } catch {
@@ -136,8 +164,10 @@ try {
         if (-not $receipt.error) { $receipt.error = 'Save or runtime artifact changed during load' }
     }
     $receipt.requests = @($requests.ToArray())
+    $receipt.wheelPicks = @($wheel.picks.ToArray())
     $receipt | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $receiptDir 'receipt.json') -Encoding utf8
 }
 "Private load receipt: $receiptDir\receipt.json"
 if (-not $receipt.passed) { throw $receipt.error }
-"$Game normal save loaded: $($file.Name); observed transition, exact descriptor, gameplay and unchanged source hash"
+$pickNote = if (@($receipt.wheelPicks | Where-Object { $_.picked }).Count) { "; the save's wheel answered ($(@($receipt.wheelPicks | Where-Object { $_.picked } | ForEach-Object { $_.command }) -join ', ')), the world drawn after" } else { '' }
+"$Game normal save loaded: $($file.Name); observed transition, exact descriptor, gameplay and unchanged source hash$pickNote"
