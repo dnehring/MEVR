@@ -1471,6 +1471,11 @@ These unblock the most: almost every other entry gets smaller once they land.
   scene-reach 3 runs each): framed 75% and stage 38% of plays with a finding no baseline excuses, mostly repeatable per start
   (face-off-you in 4 scenes every play); the predictor recalibrated (in-a-line hit 1 of 3, nothing trusted beyond the places);
   ME3 not played: its eyes-off-body canary stays quiet (the body now goes down off Avina's platform with the player).
+  Lane RUNS2 (2026-11-29, research/98 section 12, partial: stopped for the owner's beta test): the test tools fixed (ME3's canaries
+  with the test switches `mevr convo walkpin` and `bodyaway`, 3 of 3; a baseline key per set entry; the final mode after the begin
+  line, research/99's counts corrected; canary plays out of the ledger); ME3 19 plays of 6 scenes, 53% with a finding no baseline
+  excuses (Oraka's too-close and speaker-behind, the wounded batarian's in-a-line and face-off-you, Aria's seat in-a-line: every
+  play); ME2's set rerun with the per-entry keys not yet played.
 - **Lives in:** ME1 `game/ConversationWorld`, `ConversationFlow`, `AuthoredMoment`, `engine/ConversationHooks`; the sequels
   `game/SequelConversationWorld` (one module, a per-game reader of the live conversation) on ME1's shared rules in
   `core/vr/ConversationWorld`; the host's v33 `setConversationWorld`, `plugin/WorldUi`'s conversation hold

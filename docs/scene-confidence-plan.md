@@ -42,7 +42,7 @@ What the predictor can be trusted on (research/98 section 5):
 |---|---|---|---|
 | 1 | **Any scene on demand.** From the census facts of a scene (its level, the action that starts it, its owner's place, Shepard's mark), the runner loads the level, puts the player where a player would come from (the nav graph's path from the level's entry or a door to the use spot) and walks him up with the stick, then presses A. One command for any ledger row. | A sample of every kind on each sequel starts by the command alone, including one with a black screen, a ride, a seat and a walk-and-talk | REACH1: built, partly met (below) |
 | 2 | **Rules for the walk guard, and a canary for every rule.** New audit rules for a walk through a wall or closed door, off a ledge and across a scripted trigger; a canary per `tools/scene_audit.py` rule that lacks one. | Each rule fires on its canary and stays quiet on the regression sets' baselines | RULES1: **done on the sequels** (2026-11-29, research/98 section 10): `walk-through-wall`, `walk-off-ledge`, `walk-across-trigger` from the walk's own audit; `tools/scene-audit-canaries.ps1` and its table; every rule with a canary fired (ME2 11 of 21, ME3 4, ME1 6 by its earlier runs), the rest named with why; quiet on ME2's set and ME3's sample. Left: ME1 (its batch), `person-not-drawn` blind on ME3 |
-| 3 | **Repeated sampled runs.** The ledger's play-next list, every kind and risk class sampled, 3-5 runs each, unattended, one game at a time. | Observed failure rates per kind with their plays counted; the predictor recalibrated (research/98 section 5) | RUNS1: **ME2 done, ME3 blocked** (2026-11-29, research/98 section 11): ME2 39 plays of 11 scenes, 46% with a finding no baseline excuses; recalibrated; ME3 stopped at its canaries (eyes-off-body quiet) |
+| 3 | **Repeated sampled runs.** The ledger's play-next list, every kind and risk class sampled, 3-5 runs each, unattended, one game at a time. | Observed failure rates per kind with their plays counted; the predictor recalibrated (research/98 section 5) | RUNS1: **ME2 done** (2026-11-29, research/98 section 11): 39 plays of 11 scenes, 46% with a finding no baseline excuses; recalibrated. RUNS2: the tools fixed; **ME3 partial** (research/98 section 12): canaries 3 of 3, 19 plays of 6 scenes, 53%; recalibrated; stopped for the owner's beta test |
 | 4 | **A short headset pass.** Six to eight scenes, one per kind, one verdict each; the session's logs (`tools/conversation-session.py --game ...`) name what the owner flags. | The owner's verdicts recorded per kind | the owner |
 | 5 | **ME1 batch.** The walking rule, the walk-in ring and the stalled-walker fix on ME1, judged by ME1's regression set. | ME1's set against its baseline, the switches both ways | the owner's yes first |
 | 6 | **Cost and soak.** Frame timing in held scenes (the skill `perf-measurement`), and a long run through many scenes without a fault. | Frame time unchanged within noise; no crash or stand-down | later |
@@ -50,7 +50,8 @@ What the predictor can be trusted on (research/98 section 5):
 ## Step 1's state (lane REACH1, 2026-11-28)
 
 Built: `tools/scene-reach.py` (a route per ledger row) and `tools/scene-reach.ps1 -Game LE2|LE3 -Scene <key>` (the run), research/99.
-Run on the fake headset (2026-11-28/29): **ME2 7 of 18 scenes started, ME3 8 of 17**, each held in the world first person; framed
+Run on the fake headset (2026-11-28/29): **ME2 7 of 18 scenes started, ME3 8 of 17**, 6 of each held in the world first person
+(corrected by lane RUNS2: three went to the 3D screen after their begin lines, research/99 section 8); framed
 and stage scenes of both sequels started, none of the walks, free and remote kinds the machine's saves reach. Of the named targets:
 a black screen (ME2's Lazarus shuttle, ME3's `citprs_kidnapped_d`) and a seat (the same shuttle; ME3's `citwrd_rp1_aria_d`) were
 started and held; **no moving ride and no continuous walk-and-talk** was reached on either game, ME3's `proear_anderson_debris_m`
@@ -67,8 +68,17 @@ The canaries first, once per game (research/98 section 11.1): **ME2 every rule w
 Avina's platform now takes Shepard's body down with the player: gap 0.18 m), so by the brief the ME3 runs were not played. ME2: the
 regression set 3 passes (0 regressions each) and 29 scene-reach runs of 11 scenes (8 held in the world with records, 3 runs each;
 two started on the 3D screen by the module's rules; one approach-blocked). Results per kind, per rule and the ranked findings:
-research/98 sections 11.3-11.5. **Left:** ME3's sampled runs (a canary for eyes-off-body first), ME2's walks and free kinds (no
-start from the machine's saves), rides and a walk-and-talk (none reachable), ME1.
+research/98 sections 11.3-11.5.
+
+**Lane RUNS2 (2026-11-29, research/98 section 12; PARTIAL, stopped at 14:12 for the owner's beta test).** The five tool faults RUNS1
+found are fixed with tests (ME3's two canaries; one baseline key per set entry, `#reintroduction` / `#walk-up` on ME2, an
+unbaselined entry's findings now regressions; the final mode after the begin line; canary plays left out of the ledger). ME3's gate
+passed (every rule with a canary fired; the two fixed canaries 3 of 3). ME3 played: research/99's eight scenes (two on the 3D screen,
+six 3 runs each) and one set entry: **19 plays of 6 scenes, 10 (53%) with a finding no baseline excuses** (framed 58%, stage 43%),
+every one started by a fallback, none by A; 5 of 7 open (scene, rule) pairs in every play. Recalibrated: the predictor finds none of
+ME3's composition faults. **Left:** ME3's set passes and its refugee leader, drink, prologue and docking call; **ME2's set rerun with
+the per-entry keys** (its honest result) and ME2's body-left-behind canary; ME2's walks and free kinds (no start from the machine's
+saves), rides and a walk-and-talk (none reachable), ME1.
 
 ## The pass target (proposed; the owner sets it)
 
@@ -76,7 +86,8 @@ Per game: every kind of scene the census holds in the world has at least 10 play
 excused by its baseline, and no kind unplayed. The predictor is trusted for a rule only where its hit rate and false-alarm rate
 were measured on at least 10 played scenes.
 
-Today (2026-11-29, research/98 section 11; plays judged from the records, canary runs left out):
+Today (2026-11-29, research/98 sections 11 and 12; plays judged from the records, canary runs left out; ME2's rows are RUNS1's,
+from before the per-entry baseline keys):
 
 | Game | Kind (shown in the world) | Scenes played | Plays | With an un-excused finding | Target met? |
 |---|---|---|---|---|---|
@@ -85,7 +96,9 @@ Today (2026-11-29, research/98 section 11; plays judged from the records, canary
 | ME2 | free (45) | 0 | 0 | - | no: unplayed (no start from the machine's saves) |
 | ME2 | walks (22) | 0 | 0 | - | no: unplayed (no start from the machine's saves) |
 | ME2 | moments | 1 | 3 | 0 | plays no (3 of 10) |
-| ME3 | every kind | - | - | not sampled (step 3 blocked at its canaries) | no |
+| ME3 | framed (389) | 4 | 12 | 7 (58%) | no (plays yes, rate no; partial, lane RUNS2) |
+| ME3 | stage (71) | 2 | 7 | 3 (43%) | no (plays 7 of 10) |
+| ME3 | walks (11), free (4), remote (4), moments | 0 | 0 | - | no: unplayed (none reached; the drink and the prologue not replayed) |
 
 | Predictor rule (ME2, 10 scenes measured) | Hit rate | False alarms | Trusted? |
 |---|---|---|---|

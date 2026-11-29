@@ -359,7 +359,9 @@ First-person conversations and moments (ME1's, the rules the sequels' `game/Sequ
   on|off` (ME1's: off draws the director's near plane in the held view), `mevr convo circle inway face` (each circle or squad walk's
   first leg aimed 0.35 m in front of the eyes on the line to the owner: the too-close broken run; `inway off` ends both),
   `mevr convo walkpin hold|follow` (lane RUNS2, `game/SequelWalk.inc`: held, the stick walks the view alone in a conversation and
-  Shepard's pawn stays on the pin, his body left behind: eyes-off-body's broken run, research/98 section 12; follow is the rule).
+  Shepard's pawn stays on the pin, his body left behind: eyes-off-body's broken run, research/98 section 12; follow is the rule),
+  `mevr convo bodyaway on|off` (ME1's broken run on the sequels: off, the body follower draws no body under the view in held scenes;
+  with `walkpin hold` and `headdrive off` it is the canary body-left-behind).
 - **When the stick walks** is one rule, the owner's answers of 2026-11-28 (research/97 section 5.6): the core's
   `cw::DecideWalk(latch, facts)` (unit-tested, `TestSequelWalk`). "When wheel is up we'll maintain not being able to walk": the
   wheel up keeps the stick, and the stick that picked walks only once let go (ME1's `cw::StickWalks`); a stick still out through a
