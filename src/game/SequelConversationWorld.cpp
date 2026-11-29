@@ -177,7 +177,7 @@ struct Settings {
     double speedUnitsPerS = 140.0;
     double clearUnits = 70.0;
     bool moveTriggers = true;
-    int moveTriggerMode = 1;     // worldMoveTriggers: 1 every trigger (ME1's), 2 only those the level's script listens to
+    int moveTriggerMode = 2;     // worldMoveTriggers: 1 every trigger (ME1's), 2 (the sequels' default) only those the script listens to
     // The owner's walking direction (research/97, 2026-11-28), behind a switch until his yes: [Cinematics] worldWalkWheelUp = 1
     // (`mevr convo walkrule always`) walks with the wheel up too, at worldMoveWheelSpeedMS, held only where imperative (cw::DecideWalk),
     // and the circle follows a walk-and-talk (cw::FollowSceneWalk). 0 (the default): ME1's rule, the wheel up keeps the stick.
@@ -524,8 +524,10 @@ void RefreshSettings() {
     gSettings.leashUnits = metres(L"worldMoveLeashM", 4.0, 0.0, 20.0) * 100.0;
     gSettings.speedUnitsPerS = metres(L"worldMoveSpeedMS", 1.4, 0.2, 4.0) * 100.0;
     gSettings.clearUnits = metres(L"worldMoveClearM", 0.7, 0.0, 3.0) * 100.0;
-    // worldMoveTriggers: 0 none, 1 every trigger and volume (ME1's), 2 only those the level's script listens to (SequelWalk.inc).
-    gSettings.moveTriggerMode = static_cast<int>(metres(L"worldMoveTriggers", 1.0, 0.0, 2.0) + 0.5);
+    // worldMoveTriggers: 0 none, 1 every trigger and volume (ME1's, its default), 2 only those the level's script listens to
+    // (SequelWalk.inc; the sequels' default: in ME3's hubs 17-21 triggers and volumes stand within the circle and ME1's 1 stopped
+    // the walk at a streaming volume after a metre, while the sequels had walked across them all until research/97).
+    gSettings.moveTriggerMode = static_cast<int>(metres(L"worldMoveTriggers", 2.0, 0.0, 2.0) + 0.5);
     gSettings.moveTriggers = gSettings.moveTriggerMode != 0;
     gSettings.walkRule = gWalkRuleOverride.value_or(metres(L"worldWalkWheelUp", 0.0, 0.0, 1.0) != 0.0 ? cw::WalkRule::Always : cw::WalkRule::WheelDown);
     gSettings.wheelUpSpeedUnitsPerS = std::min(metres(L"worldMoveWheelSpeedMS", 0.7, 0.1, 4.0) * 100.0, gSettings.speedUnitsPerS);

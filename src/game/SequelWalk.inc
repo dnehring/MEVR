@@ -38,18 +38,22 @@ char const* const kRefusedNames[4] = {"no floor under it", "a ledge or a step pa
 constexpr double kWalkLedgeUnits = 60.0;   // ME1's: a drop or rise past it refused
 constexpr double kWalkPushed = 0.3;        // a push the player means (ME1's stickUsed)
 
-// The floor under a point: a trace straight down from 1 m above to 3 m below it, level geometry only (ME1's FloorZ).
+// The floor under a point: a trace straight down from 1 m above to 3 m below it, level geometry first (ME1's FloorZ), then actors
+// too: a lift's or a shuttle's floor is an InterpActor, not level geometry (ME3's prologue elevator: "no floor under it" for every
+// step, research/97 section 3).
 std::optional<double> WalkFloorZ(ue3::Object* tracer, ue3::Vector const& at) {
     ue3::Function* const fn = gWalkTrace.Get();
     if (fn == nullptr || tracer == nullptr) return std::nullopt;
-    ue3::Params p(ue3::runtime::Get(), fn);
-    if (!p.Valid()) return std::nullopt;
-    p.Set("TraceStart", ue3::Vector{at.x, at.y, at.z + 100.0f});
-    p.Set("TraceEnd", ue3::Vector{at.x, at.y, at.z - 300.0f});
-    p.SetBool("bTraceActors", false);
-    if (!ue3::runtime::Call(tracer, fn, p) || p.Return<ue3::Object*>().value_or(nullptr) == nullptr) return std::nullopt;
-    auto const hit = p.Get<ue3::Vector>("HitLocation");
-    return hit ? std::optional<double>(hit->z) : std::nullopt;
+    for (bool const actors : {false, true}) {
+        ue3::Params p(ue3::runtime::Get(), fn);
+        if (!p.Valid()) return std::nullopt;
+        p.Set("TraceStart", ue3::Vector{at.x, at.y, at.z + 100.0f});
+        p.Set("TraceEnd", ue3::Vector{at.x, at.y, at.z - 300.0f});
+        p.SetBool("bTraceActors", actors);
+        if (!ue3::runtime::Call(tracer, fn, p) || p.Return<ue3::Object*>().value_or(nullptr) == nullptr) continue;
+        if (auto const hit = p.Get<ue3::Vector>("HitLocation")) return hit->z;
+    }
+    return std::nullopt;
 }
 
 // The level's triggers and trigger volumes near the circle (ME1's TriggersNear: a box `reach` wide and 400 units up and down, the

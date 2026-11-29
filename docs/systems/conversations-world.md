@@ -327,6 +327,41 @@ First-person conversations and moments (ME1's, the rules the sequels' `game/Sequ
   (Anderson 77 degrees to the right: +8 dB right, 0 in the game's mix; mirrored with the head turned round). Logs `convo:
   ... voice comes from where it stands`, `convo: voices:`, `voice place:`.
 
+## Walking in the sequels' held scenes (research/97, lane AUD3)
+
+- **ME1's walk on the sequels** (`game/SequelWalk.inc`, included by `game/SequelConversationWorld`): the left stick walks the pin
+  (a conversation) or the view alone (a moment) along the head's facing at `worldMoveSpeedMS` inside `worldMoveLeashM` of the
+  circle's centre (`cw::StepPlayer`), clear of the scene's people, the squad and the owner by `worldMoveClearM` (`cw::KeepClear`; in
+  a moment the people shown within 4 m; from the drawn eyes, which ME3 draws 0.3 m ahead of his pawn), on the floor (`Actor.Trace` 1 m
+  above to 3 m below, level geometry first, then actors: a lift's floor is an InterpActor; a drop or rise past 60 units refused), not
+  through a wall (`Actor.FastTrace`), and in a conversation never across a trigger's edge (`Actor.PointCheckComponent` against the
+  pawn's cylinder; the pin is put there by `Actor.SetLocation`, which fires touches): `worldMoveTriggers` 1 every `Trigger` and
+  `TriggerVolume` (ME1's), **2 only those whose touch the level's script listens to** (an enabled `Engine.SeqEvent_Touch` with a touch
+  left naming it; the sequels' default: ME1's 1 stopped ME3's hub walks at a streaming volume after a metre), 0 none; `mevr convo
+  walktriggers all|script|off|auto`. ME1's keys are read on the sequels since research/97 (they were constants). `mevr convo
+  walkguard on|off` (off: the sequels' walk before research/97, the broken run). Never out of a seat (moments too).
+- **When the stick walks** is the core's `cw::DecideWalk` (unit-tested): `WalkRule::WheelDown`, today's rule (ME1's
+  `cw::StickWalks`: the wheel up keeps the stick, latched after a pick until let go; never out of a seat), and
+  `WalkRule::Always`, the owner's direction of 2026-11-28 behind `[Cinematics] worldWalkWheelUp = 1` (default 0; `mevr convo
+  walkrule wheel|always|auto`): the wheel up walks too, at `worldMoveWheelSpeedMS` (0.7, at most `worldMoveSpeedMS`; the same stick
+  steers the game's wheel), held only where imperative: a seat, the game's black screen or fade or its 1.5 s after, what he stands
+  on moving (`RideBase`), a scene action holding his hands. A stick still out through a cut (a Cut opening, a dip) walks only once
+  let go, under both rules (ME1's 2026-11-13 rule). Under `Always` the circle follows a walk-and-talk (`cw::FollowSceneWalk`: the
+  scene's withheld asks for Shepard, continuous steps only; a jump past 1.5 m, a place for a shot, leaves it).
+- **Measured** (`WalkStats`): per scene the seconds held, with the wheel up, the stick pushed (past 0.3), walked, and held by
+  each reason (the wheel, the latch, the seat, the black, a ride, an action, the circle's edge, a person, no floor, a ledge, a
+  wall, a trigger's edge); logged at the end (`conversation world: walk: conversation N: ...`), the first hold of each kind
+  (`the stick is pushed and doesn't walk: <why>`), the first refusal (`the walk stops: <why>`), the gathered triggers
+  (`scene N: the walk's triggers: ...`); the records' `player.walk`; `mevr convo walking`. ME1's test stick on the sequels:
+  `mevr convo walk <x> <y> [seconds] | off` (no game pad: the game's wheel is not steered).
+- **The A/B runner:** `tools/le2-halcyon-run/conversation-walk.ps1 -Holder <you> -Game LE2|LE3 -Start fire:<Class>:<text>|wait
+  [-StartInput n] -Rule wheel|always [-Guard on|off] [-Wheels 2] [-PushS 3] [-Moment] -Stances` pushes the test stick at each
+  wheel while it is up and during the line after the pick (`-Moment`: every few seconds), then writes `walk.txt` and
+  `findings.txt` in the stretch's session folder.
+- **The census of the sequels' scenes:** `tools/sequel-scene-census.py --game LE2|LE3 <plain scans>` (ME1's kinds and verdicts,
+  the sequels' verdict, and per scene the classes that hold the player still: seat, ride, black, action, pace, far, trigger,
+  wheel; moments; start positions); ME3's regression set `tools/conversation-audit-set-le3.json`.
+
 ## Placements the game repeats, moments
 
 "In sight" for the opening is three lines (`InSight`).
