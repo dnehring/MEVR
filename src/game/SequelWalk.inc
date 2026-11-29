@@ -265,7 +265,8 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
     cw::Vec3 const from{gC.pin.x, gC.pin.y, gC.pin.z};
     cw::PlayerStep const step = cw::StepPlayer(from, anchor, gSettings.leashUnits, sx, sy, yawDeg, gSettings.speedUnitsPerS, dt);
     if (!step.moved) {
-        if (pushed && step.atLeash) w.leashS += dt;
+        // (on the edge, StepPlayer's slide can leave him a hair outside it: a step outward is then refused without atLeash)
+        if (pushed && (step.atLeash || std::hypot(from.x - anchor.x, from.y - anchor.y) >= gSettings.leashUnits - 1.0)) w.leashS += dt;
         return;
     }
     // Not through people: the conversation's, and since research/97 the squad and the owner too (ME1's).
@@ -331,7 +332,7 @@ void WalkMomentTick(ue3::Object* pawn, ue3::Vector const& shepardAt, vr::control
     cw::PlayerStep const step = cw::StepPlayer(from, {shepardAt.x, shepardAt.y, shepardAt.z}, gSettings.leashUnits, sx, sy, yawDeg,
         gSettings.speedUnitsPerS, dt);
     if (!step.moved) {
-        if (pushed && step.atLeash) w.leashS += dt;
+        if (pushed && (step.atLeash || std::hypot(from.x - shepardAt.x, from.y - shepardAt.y) >= gSettings.leashUnits - 1.0)) w.leashS += dt;
         return;
     }
     cw::Vec3 next = step.place;
