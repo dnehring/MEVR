@@ -1104,11 +1104,15 @@ std::string CircleWalkJson(ue3::Object const* actor) {
     return "null";
 }
 
-// The squad's formation is still being composed (not asked yet, or a squadmate on its way): the records' opening waits for it.
+// The squad's formation is still being composed (not asked yet, or a squadmate on its way), or someone who came to rest in the way
+// walks on (lane CIRC1): the records' opening waits for it.
 bool CircleComposing() {
-    if (!SquadWanted() || gCircle.serial != gC.serial) return false;
+    if (gCircle.serial != gC.serial) return false;
+    bool const walkingOn = std::any_of(gCircle.walkers.begin(), gCircle.walkers.end(),
+        [](CircleWalker const& w) { return !w.done && w.onward > 0; });
+    if (!SquadWanted()) return walkingOn;
     if (!gCircle.squadDone) return true;
-    return std::any_of(gCircle.walkers.begin(), gCircle.walkers.end(),
+    return walkingOn || std::any_of(gCircle.walkers.begin(), gCircle.walkers.end(),
         [](CircleWalker const& w) { return !w.done && std::string_view(w.kind) == "squad"; });
 }
 

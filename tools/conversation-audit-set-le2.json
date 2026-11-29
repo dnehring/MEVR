@@ -6,7 +6,7 @@
  "scenes": [
   {
    "key": "LE2:procer_vixen_intro_d",
-   "kind": "the owner's Miranda scene (2026-11-28), pressed from 3 m back (research/96 3.3): A at the door-shaped point of interest SFXPointOfInterest_3; the line's matinee slides the scene's own door open and Miranda stands beyond it in the hangar; a walk-in (the stage's mark 1.83 m off, in sight): by the sequels' default worldStartPlace = scene (the owner's answer, research/96 3.5) the walking area round the mark and the ring on the floor there, the stick pushed 4 s toward it; the wheel's first reply loops",
+   "kind": "the owner's Miranda scene (2026-11-28), pressed from 3 m back (research/96 3.3): A at the door-shaped point of interest SFXPointOfInterest_3; the line's matinee slides the scene's own door open and Miranda stands beyond it in the hangar; a walk-in (the stage's mark 1.83 m off, in sight): by the sequels' default worldStartPlace = scene (the owner's answer, research/96 3.5) the walking area round the mark and the ring on the floor there, the stick pushed 0.8 s forward toward the doorway, about the metre the walk-in's first runs walked (4 s until lane CIRC1: with Wilson no longer left standing in the doorway that push walked the player 4.26 m past Miranda into the hangar, and 1.5 s 1.82 m into the group's middle, research/96 6.3); the wheel's first reply loops",
    "fixture": {
     "from": "%LOCALAPPDATA%\\MEVR\\beta-fixtures\\ME2\\lazarus-90-shuttle-bay.pcsav",
     "state": 100,
@@ -22,7 +22,7 @@
    "faceYaw": 180,
    "pitch": -15,
    "seconds": 60,
-   "walk": 4,
+   "walk": 0.8,
    "replies": true
   },
   {
