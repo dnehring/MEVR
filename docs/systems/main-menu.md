@@ -32,7 +32,9 @@ The player's menu: the glass board in RmlUi, in the host. Moved verbatim from CL
   level's `SFXSeqEvt_LeaveWorld` events: an assignment's "return to the Normandy?"), shown only on foot, out of combat and with
   an armed leave event loaded (HostServices v44 `setGameMenuOffers`, fresh 1 s; `mevr omni offers`); never on ME1. The menu button and each hand's interaction profile are only logged (`halcyon bridge:`). Pointer: a controller's aim ray is
   the mouse (trigger clicks, right stick scrolls, haptic ticks); the pad or left stick moves the focus, A
-  activates, B backs out then closes; on Display holding A compares the colour. Sections: Controller guide (every button and gesture,
+  activates, B backs out then closes. **A clicks the control under the pointer**, else the focused one, and a squeezed
+  trigger keeps the pointer still until it moves past `kClickSlopPx` (28 px), so the squeeze's wobble is a click, not a drag
+  (2026-11-29, the owner: Resume didn't always register); on Display holding A compares the colour. Sections: Controller guide (every button and gesture,
   texts from the settings: `vr::menu_settings::GuideTexts`; opened once on a first run, `[Menu] controlsShown`), Comfort, Controls,
   Body & calibration (Start calibration opens `plugin/Calibration`), Display, HUD & sights, Advanced
   (Halcyon's settings in sub-tabs). Every row drives a real setting (`plugin/MainMenuSettings`: our

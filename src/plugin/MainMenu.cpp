@@ -82,6 +82,9 @@ constexpr float kStickDeadZone = 0.2f;
 constexpr float kWheelPerSecond = 10.0f;  // RmlUi wheel steps per second at full deflection
 constexpr float kSmoothing = 0.5f;
 constexpr float kDeadBandPx = 1.5f;
+// How far a squeezed trigger's pointer may wander and still be a click, not a drag (2026-11-29): the squeeze itself turns
+// the controller a little. About a button's height; a slider dragged further follows the pointer.
+constexpr float kClickSlopPx = 28.0f;
 
 // ---- Any thread -----------------------------------------------------------------------------------------------
 std::atomic<bool> gOpen{false};
@@ -136,6 +139,8 @@ struct State {
     int hand = 1;
     bool trigger[2] = {false, false};
     bool pressing = false;
+    bool dragging = false;           // the press moved past kClickSlopPx: the pointer follows again
+    float pressX = 0.0f, pressY = 0.0f;  // where the press began
     bool hit = false;
     bool wasHit = false;
     float x = 0.0f, y = 0.0f, smoothX = 0.0f, smoothY = 0.0f;
@@ -691,7 +696,16 @@ void Pointer(Rml::Context* context, float dt) {
         float const py = std::clamp(hits[g.hand].v, 0.0f, 1.0f) * kHeight;
         g.smoothX = wasHit ? g.smoothX + (px - g.smoothX) * kSmoothing : px;
         g.smoothY = wasHit ? g.smoothY + (py - g.smoothY) * kSmoothing : py;
-        if (!wasHit || std::fabs(g.smoothX - g.x) > kDeadBandPx || std::fabs(g.smoothY - g.y) > kDeadBandPx) {
+        // While the trigger is squeezed the pointer stays where the press began until it moves past kClickSlopPx: the
+        // squeeze's own wobble made a click a drag that landed nowhere (the owner, 2026-11-29: "it almost acts like a drag").
+        // Past the slop it is a real drag (a slider) and follows again.
+        if (g.pressing && !g.dragging) {
+            if (std::hypot(g.smoothX - g.pressX, g.smoothY - g.pressY) > kClickSlopPx) {
+                g.dragging = true;
+            }
+        }
+        bool const held = g.pressing && !g.dragging;
+        if (!held && (!wasHit || std::fabs(g.smoothX - g.x) > kDeadBandPx || std::fabs(g.smoothY - g.y) > kDeadBandPx)) {
             g.x = g.smoothX;
             g.y = g.smoothY;
             context->ProcessMouseMove(static_cast<int>(std::lround(g.x)), static_cast<int>(std::lround(g.y)), 0);
@@ -701,6 +715,9 @@ void Pointer(Rml::Context* context, float dt) {
     bool const press = g.pressing ? triggers[g.hand] : pointing && triggers[g.hand];
     if (press != g.pressing) {
         g.pressing = press;
+        g.dragging = false;
+        g.pressX = g.x;
+        g.pressY = g.y;
         if (press) {
             context->ProcessMouseButtonDown(0, 0);
             if (Control(context->GetHoverElement()) != nullptr) {
@@ -801,9 +818,16 @@ void Pad(Rml::Context* context, std::uint64_t now) {
         colour::HoldCompare();  // both games' eye copies (plugin/Colour)
     }
     g.model->SetNumber("comparing", a && display ? 1.0f : 0.0f);
+    // A clicks the control under the pointer (the owner, 2026-11-29: the trigger's click didn't always register); with no
+    // pointer on a control, the focused one (the stick's navigation).
+    bool const aimedControl = g.hit && !g.pressing && Control(context->GetHoverElement()) != nullptr;
     if (a && !g.aHeld) {
         Rml::Element* const focus = context->GetFocusElement();
-        if (focus != nullptr && focus != g.ui->Document() && Control(focus) != nullptr) {
+        if (aimedControl) {
+            context->ProcessMouseButtonDown(0, 0);
+            context->ProcessMouseButtonUp(0, 0);
+            Haptic(g.hand, 0.02f, 0.45f);
+        } else if (focus != nullptr && focus != g.ui->Document() && Control(focus) != nullptr) {
             focus->Click();
             Haptic(1, 0.02f, 0.45f);
         }
