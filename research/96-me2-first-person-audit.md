@@ -18,10 +18,10 @@ The scans and dumps are the player's game data and stay in `scratch/aud2/` (giti
 | Item | State |
 |---|---|
 | 1. The census, offline (every ME2 conversation by ME1's kinds and verdicts, the audit's flags) | done: `tools/sequel-scene-census.py --game LE2 --doors` (section 1; AUD3's tool with this lane's start-position flags folded in) |
-| 2. Sampled plays, one per kind; the sequels' regression set and its baseline | section 2 |
-| 3. The Miranda scene: which it is, measured; the shape counted; the rule's options | section 3 |
-| 4. Bugs fixed under existing rules, each with an A/B | section 4 |
-| 5. Docs | this note, T49, G36, docs/systems/conversations-world.md |
+| 2. Sampled plays, one per kind; the sequels' regression set and its baseline | done: `tools/sequel-conversation-audit.ps1 -Game LE2|LE3`, ME2's set and baseline, two runs, both broken runs caught (section 2) |
+| 3. The Miranda scene: which it is, measured; the shape counted; the rule's options | done: `procer_vixen_intro_d`, measured from 1.6 m and 3 m, 55 scenes of its shape, options and a recommendation, `worldStartPlace = scene` built off and A/B'd (section 3) |
+| 4. Bugs fixed under existing rules, each with an A/B | the walls' line counts actors (a door, a frame), merged into lane AUD3's walk guard (section 4) |
+| 5. Docs | this note, T49, G36, docs/systems/conversations-world.md, the beta page, the headset checklist, CHANGELOG |
 
 ## 1. The census (offline)
 
@@ -240,3 +240,44 @@ Counts are the census's (section 1.4; 55 held in the world have the drawn scene 
 one space (the owner's 2026-11-10/11 rule), a different space still dips (2026-11-09), and the marker is the fallback the owner
 named. Would it be ME1's too: the walk-in part already is; the marker at a walk-in's mark and judging the stage's later places would
 be new on ME1 (an ME1 batch with its regression set; not built there).
+
+## 4. Fixed under existing rules, with an A/B
+
+1. **The stick's step passed walls and closed doors** (ME1's walk passes neither, research/59): the sequels' step had no wall nor floor
+   check; the pin went where the stick pointed and the held view (the pin plus the eyes) with it. Lane AUD3 brought ME1's guard to the
+   sequels at the same time (`game/SequelWalk.inc`, research/97: floor, ledges, walls by `Actor.FastTrace`, the script's triggers);
+   this lane's part, merged into that guard, is **the walls' line counting actors**: `Actor.Trace` with `bTraceActors` (a door, a
+   static mesh collection, people passed: `cw::KeepClear` walks round them) from his centre to 35 units past the step, the refusal
+   naming the actor. `mevr convo walkguard doors off` is the world-only line (FastTrace). **The A/B** (stretch
+   `20261128-192936-966-LE2-aud2-doors2`; Tali's walk-up, the stick pushed 3 s north toward `SFXDoor_5` 3 m away, the trigger guard off
+   as a test aid, `mevr convo walktriggers off`, because with it on both pushes stopped after 0.19 m at `BioTriggerStream_10`, stretch
+   `...-191438-004-LE2-aud2-doors`): doors off walked 2.97 m and was stopped by the floor rule (`a ledge or a step past 60 units`) at the
+   doorway; doors on walked 2.64 m and was stopped by `a wall: StaticMeshCollectionActor_1369` (the doorway's frame, which the
+   world-only line passed). Neither reached the door's own actor: a scene where only an `SFXDoor` stands in the way (no frame, no
+   ledge, no trigger before it) was not found within a conversation's 4 m. In open floor no false refusal in nine pushes (Miranda's
+   doorway, the bay north and south 3.7 m, Tali's room). Not the owner's Miranda fault (the doorway was open in every run).
+2. **The records' `start`** (where the player stood, the mark, its distance and sight, the first actor between them, the summed moves
+   the pin undid, the start-place rule's decisions) and the opening's log line: a measure, no behaviour.
+
+## 5. Not verified; for the owner's headset
+
+- Where the owner pressed A in his own Miranda run (no log of it survives: the ME2 log on the machine is his 2026-11-26 Normandy
+  session); the fake headset's runs pressed it 1.6 m and 3 m away and the scene played in the open doorway both times.
+- `worldStartPlace = scene` with a mark beyond 4 m, and its "another space" branch (a later stage placement at rest, out of sight: a
+  move under a dip): not met in the runs.
+- A closed `SFXDoor` as the only thing in the stick's way (4.1).
+- Everything in notes/headset-checklist.md's "ME2's first-person audit and start positions" lines: the ring and the walk-in by feel,
+  the stop at a wall or door.
+
+## Log
+
+- 2026-11-28 17:2x: scans (ME2 base and DLC, hands census, SFXDoor and point-of-interest dumps) and the first census.
+- 17:30, 17:35: stretches `aud2a` (stopped: a load the level's autosave failed by descriptor) and `aud2b` (Miranda from 1.6 m; the
+  Minuteman's briefing fired nothing).
+- 18:21-18:46: stretch `aud2-ab`: the start-place A/B (Miranda from 3 m, Tali's walk-up), the set's first baseline, both broken runs
+  caught.
+- 18:54-19:07: stretch `aud2-walls` (pre-merge walls A/B in Miranda's bay: open floor, no wall met).
+- 19:00-19:14: merged main (lane AUD3), conflicts resolved as the coordinator asked; build-trilogy 93/93, build-mono 93/93.
+- 19:14-19:27: stretch `aud2-doors`: ME2's set after the merge (the Miranda entry's circle variance; the baseline's union); the doors
+  pushes stopped at a trigger.
+- 19:29-19:33: stretch `aud2-doors2`: the doors A/B with the trigger guard off.
