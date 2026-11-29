@@ -268,6 +268,8 @@ struct WalkStats {
     unsigned refusals[4] = {};
     std::string trigger;      // the first trigger whose edge held a step
     bool logged[7] = {};
+    bool always = false;      // the scene's last tick walked by the owner's direction (cw::WalkRule::Always)
+    int triggers = -1;        // ... with this worldMoveTriggers mode (-1: no tick yet)
 };
 std::string WalkSummary(WalkStats const& w, char const* what, std::uint32_t serial);  // (SequelWalk.inc)
 

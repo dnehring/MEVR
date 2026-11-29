@@ -177,8 +177,10 @@ std::pair<double, double> WalkStick(vr::controllers::State const& pads) {
     return pads.active ? std::pair<double, double>{pads.left.stickX, pads.left.stickY} : std::pair<double, double>{0.0, 0.0};
 }
 
-// The facts of cw::DecideWalk that every held scene shares.
-cw::WalkFacts SharedWalkFacts(double magnitude, std::uint32_t& cutSeen) {
+// The facts of cw::DecideWalk that every held scene shares; the scene's measures note the rule they were taken under.
+cw::WalkFacts SharedWalkFacts(WalkStats& w, double magnitude, std::uint32_t& cutSeen) {
+    w.always = gSettings.walkRule == cw::WalkRule::Always;
+    w.triggers = WalkTriggerMode();
     std::uint64_t const now = GetTickCount64();
     cw::WalkFacts f;
     f.magnitude = magnitude;
@@ -220,7 +222,7 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
     double const magnitude = std::hypot(sx, sy);
     bool const pushed = magnitude > kWalkPushed;
     if (pushed) w.stickS += dt;
-    cw::WalkFacts facts = SharedWalkFacts(magnitude, gC.walkCutSeen);
+    cw::WalkFacts facts = SharedWalkFacts(w, magnitude, gC.walkCutSeen);
     facts.wheelUp = wheelUp;
     facts.seated = SeatStick(gC.seat, gC.seatPlace);
     double const wheelScale = gSettings.speedUnitsPerS > 0.0 ? gSettings.wheelUpSpeedUnitsPerS / gSettings.speedUnitsPerS : 0.5;
@@ -291,7 +293,7 @@ void WalkMomentTick(ue3::Object* pawn, ue3::Vector const& shepardAt, vr::control
     double const magnitude = std::hypot(sx, sy);
     bool const pushed = magnitude > kWalkPushed;
     if (pushed) w.stickS += dt;
-    cw::WalkFacts facts = SharedWalkFacts(magnitude, gM.walkCutSeen);
+    cw::WalkFacts facts = SharedWalkFacts(w, magnitude, gM.walkCutSeen);
     // ME1's "the stick walks everywhere but a seat" (its MovePlayer), in moments too since research/97 (the walk guard's).
     facts.seated = gWalkGuardOn && SeatHolding(gM.seat, gM.seatPlace);
     cw::WalkDecision const d = cw::DecideWalk(gM.latch, facts, gSettings.walkRule, 1.0);
@@ -350,8 +352,11 @@ std::string WalkSummary(WalkStats const& w, char const* what, std::uint32_t seri
                        "the wheel up); held: {}{} (walk rule: {}; guard {}; triggers {})",
         what, serial, w.heldS, w.wheelUpS, w.stickS, w.walkedS, w.walkedUnits / 100.0, w.wheelUpWalkedUnits / 100.0,
         held.empty() ? std::string("never") : held, w.trigger.empty() ? std::string() : " (the trigger " + w.trigger + ")",
-        gSettings.walkRule == cw::WalkRule::Always ? "always" : "wheel down", gWalkGuardOn ? "on" : "off",
-        WalkTriggerMode() == 0 ? "none" : WalkTriggerMode() == 2 ? "the script's" : "all");
+        (w.triggers < 0 ? gSettings.walkRule == cw::WalkRule::Always : w.always) ? "always" : "wheel down", gWalkGuardOn ? "on" : "off",
+        [&] {
+            int const mode = w.triggers < 0 ? WalkTriggerMode() : w.triggers;
+            return mode == 0 ? "none" : mode == 2 ? "the script's" : "all";
+        }());
 }
 
 // The records' `player.walk` (research/97): the rule, the circle, this scene's measures so far.
@@ -370,7 +375,8 @@ std::string WalkJson(bool moment) {
                                                                                                                      : cw::Vec3{gC.start.x, gC.start.y, gC.start.z});
     return std::format("{{\"rule\": \"{}\", \"guard\": {}, \"heldS\": {:.2f}, \"wheelUpS\": {:.2f}, \"stickS\": {:.2f}, \"walkedS\": {:.2f}, "
                        "\"walkedM\": {:.2f}, \"wheelUpWalkedM\": {:.2f}, \"held\": {{{}}}, \"circle\": {}, \"followedM\": {:.2f}}}",
-        gSettings.walkRule == cw::WalkRule::Always ? "always" : "wheel", gWalkGuardOn ? "true" : "false", w.heldS, w.wheelUpS, w.stickS,
+        (w.triggers < 0 ? gSettings.walkRule == cw::WalkRule::Always : w.always) ? "always" : "wheel", gWalkGuardOn ? "true" : "false",
+        w.heldS, w.wheelUpS, w.stickS,
         w.walkedS, w.walkedUnits / 100.0, w.wheelUpWalkedUnits / 100.0, holds,
         moment ? std::string("null") : P3(ik::Vec3{centre.x, centre.y, centre.z}), moment ? 0.0 : gC.circleFollow.followedUnits / 100.0);
 }
