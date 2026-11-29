@@ -18,6 +18,14 @@ python -I tests/ConversationSweepTests.py
 
 `InspectionTests.cs` uses original synthetic property fixtures: string references, reply categories, node/transition IDs, high-precision timing, mismatched/missing arrays and sequence scope. No copyrighted dialogue or package binary is embedded. `ConversationScanTests.py` additionally accepts `--le2-cooked`, `--le1-cooked` and `--baseline-scanner` for read-only installed-corpus checks. Its generated output is temporary; these optional checks must report skipped corpus coverage when paths are omitted. The C++ runtime is unchanged.
 
+## People and stage marks in the plain scan (all three games; research/98)
+
+The plain scan also writes a `pawn` record for every placed pawn or stunt actor (`name`, `class`, `package`, `tag`, `at`, `yaw`)
+and gives each `start` with a stage its `stageYaw` and `stageNodes`: the bones of the stage type's mesh (`BioStageType.m_Mesh`, a
+skeletal mesh in the level's package), each `{name, at}` in the world (rest pose, turned by the stage's yaw, scaled by its
+DrawScale, moved to its place). `Node1` is Shepard's mark (ME2: 30 of 30 measured to the unit); ME3's stage types have no mesh
+in the level's package (no nodes). `tools/scene-ledger.py` reads both (the scene ledger's predictor).
+
 ## Hands census (all three games)
 
 Which scripted scenes have Shepard's hands doing something the player could do with their own (research/74). The scanner

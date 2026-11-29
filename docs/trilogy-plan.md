@@ -1580,6 +1580,13 @@ These unblock the most: almost every other entry gets smaller once they land.
   clear on|off|auto`, the broken run `mevr convo circle inway on` and ME2's canary `walker-in-the-way`. ME1 unchanged by its
   compiled code (the rule is shared; ME1's stalled walker is the same gap there, an ME1 batch). ME3's Avina set entry starts where
   its baseline's play did (the ride had left the player 25 m off, a Cut).
+- **Done since (lane SCN1, 2026-11-28, [research/98](../research/98-scene-ledger.md)):** the scene ledger, all three games:
+  `tools/scene-ledger.py run --game LE1|LE2|LE3` predicts every scene's audit findings offline by the core's own rules
+  (`tools/scene-predict`, `mevr-scene-predict`; the scanner's `pawn` records and stage nodes), prints the predicted error rate per
+  kind and rule (ME1 14%, ME2 15%, ME3 17% of the scenes shown in the world with a predicted finding), the calibration against
+  every scene played (Shepard's mark exact on ME2 and ME3, the people 83-95% within 1.5 m; the composition rules not yet
+  trustworthy: research/98 section 5) and a play-next list; `diff` before and after a change. The sequels' live audit in normal
+  play (`AuditStep`, ME1's summary line; `tools/conversation-session.py --game LE2|LE3`), a log only.
 - **Left:** the presence table seen on ME2 (no reachable fixture in the two saves), the script's GUI black screen,
   a scene that waits for the player (no fixture), seats and walk-along seen, Miranda's and Joker's ME3 scenes (not in Save_0090's
   plot), rides, the black move and the handover seen on ME3, a conversation begun on foot that ends into a cab ride. Each item on

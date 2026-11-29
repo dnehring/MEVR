@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: MIT
 """What a played session's logs say about its first-person scenes (research/69 "A played session, judged").
 
-  python tools/conversation-session.py [--log <LE1MEVR.log>] [--halcyon <MELEVR_Log.txt>] [--since HH:MM:SS] [--strict]
+  python tools/conversation-session.py [--game LE1|LE2|LE3] [--log <LE?MEVR.log>] [--halcyon <Halcyon's log>] [--since HH:MM:SS] [--strict]
 
 Reads the mod's log of one run of the game (and Halcyon's, for the first-person hides and the presentation) and lists, per
-scene shown in the world (a conversation, or a moment: a matinee that walks Shepard), what a player would have noticed:
+scene shown in the world (a conversation, or a moment: a matinee that walks Shepard), what a player would have noticed. ME2 and
+ME3 (`--game`, the game folder's log by default) since research/98: the sequels' module writes ME1's summary with its `audit` at
+each held conversation's end (`conversation world: summary {...}`), so their sessions read as ME1's do:
 
   flash        the 3D screen shown and taken away again within a second (two dips)
   dip          a dip from black inside the scene, with what asked for it (the script's black screen, the opening, a move)
@@ -32,6 +34,10 @@ LINE = re.compile(r'^\[(\d\d):(\d\d):(\d\d)\.(\d\d\d)\] \[\w+\] ?(.*)$')
 HALCYON = re.compile(r'^\d{4}-\d\d-\d\d (\d\d):(\d\d):(\d\d)\.(\d\d\d) \| (.*)$')
 BEGAN = re.compile(r'convo: conversation (\d+) began: BioConversation (\S+) \(owner (\S+), player (\w+),.*shown in the world')
 ENDED = re.compile(r'convo: conversation (\d+) ended .*? after ([\d.]+) s: (.*)$')
+# The sequels' module (game/SequelConversationWorld, research/98): its begin and end lines, and ME1's summary in its own prefix.
+SEQUEL_BEGAN = re.compile(r'conversation world: conversation (\d+) \(BioConversation (\S+)\) begins: shown in the world')
+SEQUEL_ENDED = re.compile(r'conversation world: conversation (\d+): (.+?) after ([\d.]+) s; opening (\w+(?: in)?)')
+SUMMARY = ('convo: summary ', 'conversation world: summary ')
 TURNED = re.compile(r'(\w+): moved at most ([\d.]+) m, turned at most (\d+) deg')
 FADE = re.compile(r'transition fade: (.+?) -> (.+?): from black')
 REPLY = re.compile(r'convo: at ([\d.]+) s the line: "Shepard: ')
@@ -78,17 +84,21 @@ def scenes_of(mod):
                 scenes[-1]['summary'] = json.loads(text[len('moment: view summary '):])
             except ValueError:
                 pass
-        elif (m := BEGAN.search(text)):
+        elif (m := BEGAN.search(text)) or (m := SEQUEL_BEGAN.search(text)):
             close(t)
-            current = {'kind': 'conversation', 'name': m.group(2).split('.')[-1], 'start': t, 'end': None, 'player': m.group(4),
-                       'summary': {}, 'ended': '', 'number': m.group(1)}
+            current = {'kind': 'conversation', 'name': m.group(2).split('.')[-1], 'start': t, 'end': None,
+                       'player': m.group(4) if m.re is BEGAN else None, 'summary': {}, 'ended': '', 'number': m.group(1)}
             scenes.append(current)
         elif (m := ENDED.search(text)) and current and current['kind'] == 'conversation' and current.get('number') == m.group(1):
             current['end'] = t
             current['ended'] = m.group(3)
-        elif text.startswith('convo: summary ') and current and current['kind'] == 'conversation':
+        elif (m := SEQUEL_ENDED.search(text)) and current and current['kind'] == 'conversation' and current.get('number') == m.group(1):
+            current['end'] = t
+            current['ended'] = m.group(2)
+            current['summary'].setdefault('opening', m.group(4))
+        elif text.startswith(SUMMARY) and current and current['kind'] == 'conversation':
             try:
-                current['summary'] = json.loads(text[len('convo: summary '):])
+                current['summary'] = json.loads(text[text.index('summary ') + len('summary '):])
             except ValueError:
                 pass
             if current['end'] is None:
@@ -216,17 +226,19 @@ def report(scenes):
     return '\n'.join(out)
 
 
-def default_logs():
-    game = r'C:\Program Files (x86)\Steam\steamapps\common\Mass Effect Legendary Edition\Game\ME1\Binaries\Win64\Logs\LE1MEVR.log'
+def default_logs(which='LE1'):
+    n = which[-1]
+    game = rf'C:\Program Files (x86)\Steam\steamapps\common\Mass Effect Legendary Edition\Game\ME{n}\Binaries\Win64\Logs\LE{n}MEVR.log'
     local = os.environ.get('LOCALAPPDATA', '')
-    mod = game if os.path.exists(game) else os.path.join(local, 'MEVR', 'LE1MEVR.log')
-    return mod, os.path.join(local, 'MELEVR', 'MELEVR_Log.txt')
+    mod = game if os.path.exists(game) else os.path.join(local, 'MEVR', f'LE{n}MEVR.log')
+    halcyon = {'1': 'MELEVR_Log.txt', '2': 'MELE2VR_Log.txt', '3': 'MELE3VR_Log.txt'}[n]
+    return mod, os.path.join(local, 'MELEVR', halcyon)
 
 
 def main(argv):
     def option(name, default):
         return argv[argv.index(name) + 1] if name in argv and argv.index(name) + 1 < len(argv) else default
-    mod_path, halcyon_path = default_logs()
+    mod_path, halcyon_path = default_logs(option('--game', 'LE1'))
     mod_path = option('--log', mod_path)
     halcyon_path = option('--halcyon', halcyon_path)
     if '--help' in argv or not os.path.exists(mod_path):

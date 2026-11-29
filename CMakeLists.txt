@@ -2203,6 +2203,23 @@ if (MEVR_BUILD_TESTS)
     target_compile_definitions(mevr-cinema-preview PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(mevr-cinema-preview PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
 
+    # The scene predictor's geometry (tools/scene-predict, research/98, the scene ledger): the mod's own conversation rules
+    # (core/vr/ConversationWorld) over scenes described offline from the game files; tools/scene-ledger.py drives it.
+    add_executable(mevr-scene-predict
+        tools/scene-predict/Main.cpp
+        src/core/Json.cpp
+        src/core/vr/ConversationWorld.cpp
+    )
+    target_include_directories(mevr-scene-predict PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(mevr-scene-predict PRIVATE OpenXR::headers)
+    target_compile_definitions(mevr-scene-predict PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_options(mevr-scene-predict PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
+    if (Python3_Interpreter_FOUND)
+        # The predictor on synthetic scenes, and the ledger's joins, rates and diff (tools/scene-ledger.py) on synthetic records.
+        add_test(NAME mevr-scene-predict COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/ScenePredictTests.py
+            $<TARGET_FILE:mevr-scene-predict>)
+    endif ()
+
     # The power VFX, offline (tools/vfx-preview, research/86 section 9): the Biotic Charge dash drawn by the host's own renderer.
     add_executable(mevr-vfx-preview
         tools/vfx-preview/Main.cpp
