@@ -104,7 +104,7 @@ export function zipPath(now, id) {
     return `reports/${now.toISOString().slice(0, 7)}/${dayStamp(now)}-${id}.zip`;
 }
 
-/** The counter markers: one empty blob per report, per install and per day. @param {Date} now @param {string} install */
+/** The counter markers: one one-byte blob per report, per install and per day. @param {Date} now @param {string} install */
 export function ratePrefix(now, install) {
     return `rate/${dayStamp(now)}/${install}/`;
 }
