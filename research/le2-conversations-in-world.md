@@ -1702,3 +1702,151 @@ blocked (wall) verdict, a walk-and-talk, ME3.
   `core/vr/ConversationWorld`, `ConversationFlow`, `SceneContinuity`, `BonePose` and `Mod` the same; `engine/ScenePose` differs by
   this lane's additions only, all behind `scene_pose::Wants`, which ME1 never makes true (it publishes no scene); `StageOnce` is a new
   object nothing of ME1's calls.
+
+## 23. One walk guard for the three games; the ledge's edge (lane WALK2, 2026-11-30)
+
+The owner's standing rule is one shared system with a per-game adapter, never a copy per game (the parity ledger's "fork"). The
+walk's guard and its own audit were two copies after lane ME1CONT (research/69 item 49): `game/SequelWalk.inc` (ME2 and ME3, lanes
+AUD3, AUD2 and RULES1; research/97, research/96 section 4, research/98 section 10) and `game/ConversationWalkLe1.inc` (ME1, copied
+from it). ME1CONT's audit also showed the guard's one fault, on ME1: a step was refused with the pawn's centre at a ledge's edge, and
+the drawn eyes, which stand apart from the pawn, hung over the drop (the live audit's `eye-height`). The owner approved this lane
+("Let's move forward with your recommendation"): one module, and the ledge fixed in it for all three games.
+
+### 23.1 The split
+
+- **The rules** (`core/vr/WalkGuard`, game-independent, unit-tested): `cw::GuardStep(world, rules, from, to, eyeOffset)` asks a
+  `cw::WalkWorld` (the floor under a point, the first non-pawn thing on a line, level geometry's line, a trigger's edge) and decides;
+  `cw::DropAlong` (the ledge fix's probe); `cw::KeepClearAtEyes` (the walking rule's clearance at the drawn eyes); the walk's own
+  audit (`cw::WalkAudit`, `cw::AuditWalkStep`, `cw::AuditWalkStop`, `cw::JudgeWalkStretch`, `cw::WalkAuditJson`); the measures
+  (`cw::WalkStats`, `cw::HeldText`, `cw::HeldJson`, `cw::WalkSummary`); the test stick's world aim (`cw::StickToward`).
+- **The engine side** (`game/ConversationWalk`, every handle `ue3::kEveryGame`; ReflectCheck's `CheckConversationWalk` for every
+  game): the floor (`Actor.Trace` down, level geometry then actors), the walls' line (`BlockerBetween`: `Actor.Trace` with actors,
+  pawns passed; the sequels' other users of it, the stances and the start positions, call this one now), level geometry's line
+  (`Actor.FastTrace`), the triggers (`Engine.Trigger`, `Engine.TriggerVolume` near the circle, the script's by an armed
+  `Engine.SeqEvent_Touch`, `Actor.PointCheckComponent` with the pawn's cylinder), their gathering (per scene, 5 s, 3 m, the mode),
+  the test switches (one set: `walkguard [floor|walls|doors|ahead] on|off`, `walktriggers`), the records' `player.walk` JSON.
+- **The adapters** say only what the game knows: `game/SequelWalk.inc` the pin and the view's feet, the drawn eyes, the circle
+  (`cw::FollowSceneWalk`), the conversation's people (`Speakers`, the squad, the owner) and a moment's (`NearPawns`), the seat, the
+  game's black, a ride, a scene action, the cut serial, `worldMoveTriggers`, the `conversation world:` logs and the live audit's
+  trips; `game/ConversationWalkLe1.inc` ME1's pawn and detached view, its eyes, its circle (`WalkCentre`), `gStay` and the tracked
+  actors, `walkrule`, `UnderGameBlack`, the latch through a cut, its `convo:` logs and `AuditTrip`.
+
+### 23.2 Every difference between the two copies, and where it went
+
+| # | ME2/ME3 (`SequelWalk.inc`) | ME1 (`ConversationWalkLe1.inc`, `MovePlayer`) | Resolved |
+|---|---|---|---|
+| 1 | handles `kEveryGame` | ME1's default-reach handles | engine access: the shared module's `kEveryGame` (the same engine functions on all three) |
+| 2 | one floor trace loop (level, then actors) | `FloorZ` (level), then an actor trace | the same traces in the same order: one `FloorZ(at, actors)` |
+| 3 | `BlockerBetween` in floats, `NameText` | in doubles, `ShortName` (= `NameText`) | one; the same trace inputs (floats) and names |
+| 4 | the walls' end `to + d/len*35` | `to + d*(35/len)` | the sequels' form (at most a last-bit double difference before the float cast) |
+| 5 | callers skip the guard when off | the guard returns early when off | the same effect: `GuardStep` returns at once with the guard off |
+| 6 | "no floor under his place" logged once a launch | not logged | unified: logged on all three (a log line) |
+| 7 | trigger mode `override ?? (moveTriggers ? mode : 0)` | `override ?? (rule ? setting : moveTriggers ? 1 : 0)`, and the caller gated triggers on `worldMoveTriggers` too | the setting is each game's (ME1's `walkrule old`): adapter; the gate unified: `walktriggers all|script` now applies with `worldMoveTriggers = 0` on ME1 as on the sequels (a test switch only) |
+| 8 | gather: one pass, the component alive checked, the placed count | all, then the script's; the component not checked alive | the sequels' (a dead component is skipped; safer) |
+| 9 | gather per scene, 5 s, 3 m | per conversation, 5 s, 3 m | the same; the mode added to the key (both had reset their cache on a mode change by hand) |
+| 10 | "scene N: the walk's triggers: ... within the circle ... (K placed there; ...)" | "convo: the walk's triggers: ... within the leash of the owner ..." | one wording, each game's prefix |
+| 11 | the cylinder's fallback half height 90 | 78 | 90 (only when the cylinder can't be read; never seen) |
+| 12 | the audit reuses the guard's list when it is the script's and fresh | always its own | the sequels' (the same list, one object walk fewer) |
+| 13 | audit trips through `AuditWalkTrip(moment, serial, ..., atS)` | `AuditTrip`, `Seconds()` | adapter (each game's live audit) |
+| 14 | the audit's places as `ue3::Vector` | `ik::Vec3` | `cw::Vec3` (the same values) |
+| 15 | the circle's follow in `gC` | in ME1's `WalkStats` (number, follow, start) | adapter: ME1's `WalkStats` derives from `cw::WalkStats` |
+| 16 | "the walk stops: ... (ME1's worldMove guard)" | "... (the walk's guard)" | "(the walk's guard)" |
+| 17 | a refusal measured whatever the stick | only when pushed past 0.3 | pushed only, as every other hold (a measure) |
+| 18 | n/a | `walkrule old`: its own floor (level geometry, no floor refused), `LineOfSight`, `StepChangesTouch` (every trigger), unmeasured | the same guard with the rules of then (`Step::before`: no floor actors, no floor refused, no doors, no drop ahead); the equivalence test feeds both; now measured, and the test switches (`walkguard off`, `floor`, `walls`) reach it too |
+| 19 | the clearance at the eyes (guard on, eyes drawn, at most 0.8 m) in conversations | the same, rule on, not in a moment | `cw::KeepClearAtEyes`; when each passes the eyes stays the adapter's |
+| 20 | a moment's people: `NearPawns`' places (the comment said "and their heads") | places and heads (research/69 item 38: a walker's head leads his place by up to 1.2 m) | unified toward ME1: the sequels' moments keep clear of the heads too (a behaviour change on the sequels' moments, named) |
+| 21 | the test stick's world aim `(sin r, cos r)`, `r` by `pi/180` | by `/kRadToDeg` | `cw::StickToward` |
+| 22 | the walk line "walk: conversation N: ... (guard; triggers); audited ..." | "walk: conversation N (the rule): ...; the circle followed X m; audited ..." | one line; the sequels' conversations print the circle's follow too; both "the eyes over a drop N" |
+| 23 | `player.walk` without `rule` | with `rule` | ME1 keeps `rule`; both `guardChecks.ahead` and the audit's eye fields |
+| 24 | `walkguard off`: the sequels' walk before research/97 (no squad nor owner clear, no eye clearance, no seat in moments) | no floor, wall or trigger judged (ME1 always kept the squad and the owner clear) | each game's walk before the guard: adapter |
+| 25 | `walk <x> <y>|toward|to|off` | `walk ...` and `walk to owner` (Command) | each game's console: adapter |
+
+### 23.3 The equivalence (tests/WalkGuardTests.cpp)
+
+Both old guards are transcribed as they stood on main 55fddafa (the engine calls replaced by a synthetic level's answers: 60-unit
+tiles of floor at 0, steps of 20 and 45, raised floors at 70, drops of 50 and 150, holes, a lift's floor found by actors only;
+walls and doors; triggers, half of them the script's) and fed the same 40,000 random steps (from a random place, 1 to 12 units, a
+random eye offset, random switches and trigger modes): with the drop ahead off, every verdict, reason, name (`which`) and height is
+the same as both copies' (2,902 refused, 0 mismatches); with it on, every step they refused is refused the same, and the rest walk
+or are refused as `a drop just ahead` (5,514 in these hole-riddled levels) with the same height; ME1's walk before the rule through
+the shared guard's rules of then matches ME1's old code on every step. The audit's stretches over 100 random levels give the same
+counts, names, ledge heights and trip texts as the old `JudgeWalkStretch` (116 trips, 0 mismatches). `cw::KeepClearAtEyes` matches
+both adapters' inline clearance on 20,000 random steps and people.
+
+### 23.4 The ledge fix
+
+The guard judged the floor where the step ends (100 units above to 300 below the pawn's centre): a drop past 60 units there refused
+the step, so the last step stopped with the pawn's centre at most one step short of the edge. The drawn eyes are not over the pawn:
+ME1 draws them 0.43 m behind it (the held view's offset), ME2's learned eyes stand about 0.3 m ahead of it, ME3's 0.3 m ahead. Walking
+toward a drop with the eyes leading (ME1 walking backward, the sequels forward), the eyes ended 0.3-0.43 m over it.
+
+Now, last after the floor, the walls and the triggers (so every step those refused is refused as before, for the same reason), the
+floor is probed along two short paths at the pawn's height, at most 25 units apart: from the step's end 35 units on in the step's
+direction (the pawn's lead, as the walls' line), and, where the drawn eyes stand 5 to 80 units from the pawn, from the step's end to
+where the eyes then stand and 35 units on (the eyes' lead). A probe with no floor, or a floor more than 60 units below the last
+walkable one (a probe within 60 units of the one before it: stairs and ramps are followed; one higher, a table's top, is passed
+over), refuses the step (`a drop just ahead`, `which` `past the step` or `under the eyes`). The eyes' lead is not judged while the
+eyes already stand over a drop where he is (the scene put him there, or he leans): no place traps him, and the pawn's own lead
+still keeps the pawn from the edge. A step down within the limit (ME1's 0.5 m raised floor at Anoleis's) and stairs (34 degrees, 3
+m) are walked as before (the tests). The audit's new rule `walk-eyes-over-drop` (severity 3, never excused) counts a stretch that ends
+with the drawn eyes over a floor more than 60 units below the pawn's, or over none.
+
+Synthetic (the tests, Wrex at Fist's shape: a 1.9 m drop, the eyes 0.43 m ahead in the walk's way): before, the pawn stopped 1 unit
+from the edge and the eyes 42 units past it; now the pawn stops 81 units short, the eyes 38 units short.
+
+**What ME1CONT's two eye-height findings were** (read again from its records, research/69 item 49's sessions):
+- *Wrex at Fist's, +1.16 m*: the ledge. The push toward world yaw 0 walked Shepard backward (the head faced 182 degrees), so ME1's
+  eyes, 0.43 m behind the pawn, led the walk; the step at the top of the way was refused (`a ledge or a step past 60 units`) with the
+  pawn's centre at the edge and the eyes over a floor 1.9 m lower. This is what the fix stops.
+- *Anoleis, +0.52 m*: not a ledge. The record has the eyes 0.43 m behind the pawn over the room's floor (13204) and the pawn 0.53 m
+  higher: the push toward 90 walked Shepard forward up onto Anoleis's raised floor (a 53-unit step, inside the 60-unit limit ME1's
+  walk has always allowed), and the walls' line stopped the next step at `BioInert_8` with the eyes still trailing over the lower
+  floor. The eyes trailing over a step while it is climbed is every step's state for 0.43 m; the drop ahead does not refuse it
+  (judging the eyes against a 0.3 m tolerance would make every step of 0.3 to 0.6 m unwalkable forward, the eyes always trailing
+  over its foot, and stairs too). The walk audit's `walk-eyes-over-drop` (60 units) does not count it either; ME1's live
+  `eye-height` still would, if a walk stopped there. A fix for that case belongs to the eyes' height (`StepEyeHeight`: the floor under
+  the eyes rather than under Shepard), not to the guard: left for the owner (section 23.6).
+
+### 23.5 In the game
+
+**ME1** (the fake headset, John02's validation saves, `-Pace full`, the stick pushed by `mevr convo walk toward <yaw>`; sessions
+`%LOCALAPPDATA%\MEVR\sessions\2026-11-30_08-50-29-walk2` and `...08-55-06-walk2b`, restored; the players' build of this branch):
+- *Wrex at Fist's* (slot 87), twice, pushes toward 0 at 17, 22 to 24 s: Shepard read as seated every time (ME1's seat rule: his
+  animated head bone under 0.62 m above his pawn's place for half a second; the pawn's centre stands 1.02 m above the floor there),
+  so the stick never walked (`held: seated 3.0 s`, `2.1 s`). ME1CONT's second launch had walked at 21 s; its first launch's off pass
+  was held the same way. The ledge is not reproduced on ME1 in the game: the synthetic case above is its evidence.
+- *Anoleis* (slot 83; the first launch's play was ended at 8.8 s by the runner's `-Stances`, which ends a scene where nothing will
+  move; the second turned the records on by `-Before` instead): the shared guard ran on ME1 (`convo: the walk's triggers: 3 within
+  the circle whose touch the level's script listens to (4 placed there; worldMoveTriggers 2)`), the stick walked 5.99 m (toward 0
+  for 1.1 s, then the wheel came up; toward 90 for 2.9 s to the circle's edge), audited 4.72 m in 18 stretches: through a wall or door
+  0, off a ledge 0, across the script's trigger 0, the eyes over a drop 0; no `eye-height`; the records carry `guardChecks.ahead` and
+  the audit's `eyesOverDrop`. The walk took another way than ME1CONT's (its toward-0 push walked 3 s before the wheel came up), so its
+  stop at `BioInert_8` was not met: the toward-90 walk ended at the circle's edge on the raised floor by Anoleis's desk, where the live
+  audit's `eyes-off-body` tripped once (Shepard's head bone 0.55 m from the eyes for 1.1 s at 20.8 s) and Shepard then read as seated
+  (5.3 s). Not attributed: that place was not walked in ME1CONT's plays, and the guard's change only refuses steps.
+
+**ME2** (the fake headset, stretch `20261130-090122-886-LE2-sequel-audit`, restored with 0 differences; build-trilogy of this
+branch; Miranda's first meeting, `procer_vixen_intro_d`, from its fixture in slot 991, the set's entry with the stick pushed forward
+3 s instead of 0.8, played twice through `tools/sequel-conversation-audit.ps1 -Canaries` with a scratch set): with the drop ahead
+judged the walk went 3.27 m (13 stretches audited, 3.26 m), with it off (`walkguard ahead off`, main's guard) 3.29 m (3.28 m); held
+`never` in both, the guard's triggers the same three of six (`BioTriggerVolume_2`, `_7`, `_9`), the audit's four counts 0 in both,
+the other findings the scene's own and the same in both (Wilson's pose jump, in-a-line, authored-motion; face-off-you in the first).
+The same walk and the same stops: none on this path. The earlier lanes' pushes in this scene (POSE1, STAGE1: `mevr convo walk 0 1 3`
+at the opening, the door still closed) met `InterpActor_0` (the sliding door) and then `a ledge or a step past 60 units` for a
+tick at the doorway (a rise or a drop: the refusal doesn't say, and a refused step leaves nothing for the audit); with the entry's
+push the door was open and the walk went through into the hangar. No drop was reached on ME2 in this budget.
+
+### 23.6 What is not done
+
+- **The ledge in the game**: not reproduced on ME1 (Wrex at Fist's: Shepard read as seated through both launches' pushes) nor on
+  ME2 (no drop on the path walked). The fix's evidence is the unit tests (the synthetic ledge, stairs, a table, a step, the eyes
+  trapped at an edge, along an edge) and the unchanged walks in the game. Next: ME3's Avina platform (`walk toward -90`, the
+  walk-off-the-platform canary's push with the guard on), or Wrex with a replayed hands recording (ME1CONT's second launch walked).
+- **Anoleis's step** (+0.52 m): a step up within the limit with ME1's eyes trailing; the eyes' height over the floor under Shepard
+  rather than under the eyes (`StepEyeHeight`) is the place for it, an owner's question (a lower step limit would make 0.3-0.6 m
+  steps and stairs unwalkable forward).
+- **The sequels' moments with the heads kept clear** (difference 20) and every test switch's new reach on ME1's `walkrule old`
+  (difference 18): built and unit-tested, not played.
+- **The canaries**: `walk-eyes-over-drop` has a row with reasons per game, no canary yet (`walkguard ahead off` is its switch; the
+  first scene that walks the eyes to a drop becomes it).
+- **The headset**: notes/headset-checklist.md has the line.

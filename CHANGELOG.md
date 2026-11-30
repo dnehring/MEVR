@@ -7,6 +7,13 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **All three games, first-person conversations (experimental): you no longer end up looking over a ledge's edge.** Walking with
+  the left stick in a conversation used to stop only once your body stood right at the edge of a drop, so your view could hang out
+  over it (on Mass Effect 1 your view sits a little behind your body, so walking backward toward an edge put you looking down from
+  a metre or more above the floor below). Now the walk stops a short step before the edge, with your view still over the floor.
+  Small steps and stairs are walked as before. Checked by tests on a made-up ledge and by script on Mass Effect 1 and 2 (walking
+  elsewhere is unchanged); not yet seen at a ledge in the game or in a headset.
+
 - **Mass Effect 2 and 3, first-person conversations (experimental): everyone keeps one place for the whole conversation.** The
   game moves people between marks at its camera cuts and lines to frame each shot; standing in the scene you saw someone turn
   toward a spot they never went to, or step aside for no reason. Now a person stays where they stand and, when the scene turns them

@@ -33,8 +33,8 @@ NEAR_PLANE_MAX = 15    # units: the frame's near plane over this cuts the floor 
 # compares a run with the last one, it is no judgement of what the player sees.
 ABSOLUTE = ('eyes-off-body', 'hands-off-controllers', 'body-not-drawn', 'near-plane', 'vanished-in-view',
             # The walk guard failed (lane RULES1): a walk through a wall, off a ledge or across the script's trigger is never a
-            # scene's own.
-            'walk-through-wall', 'walk-off-ledge', 'walk-across-trigger')
+            # scene's own, nor (lane WALK2) one that leaves the drawn eyes over a drop.
+            'walk-through-wall', 'walk-off-ledge', 'walk-across-trigger', 'walk-eyes-over-drop')
 
 RULES = {
     'look-at-body': (3, "a look meant for the player lands on Shepard's hidden body"),
@@ -75,11 +75,15 @@ RULES = {
     'authored-motion': (2, "with the player's head and hands still, Shepard's drawn chest moved against his head: his animation plays"),
     # The walk guard failing (docs/scene-confidence-plan.md step 2, lane RULES1; research/98 section 10): the path the player's stick
     # walked, judged after the fact and apart from the guard's own verdict (the records' `player.walk.audit`, written by the sequels'
-    # game/SequelWalk.inc AuditWalkStep since 2026-11-28: each stretch of 0.25 m walked, traced end to end). ME1's records have no
-    # audit yet and are not judged.
+    # game/SequelWalk.inc AuditWalkStep since 2026-11-28, by ME1's since lane ME1CONT, by the one shared module game/ConversationWalk
+    # since lane WALK2: each stretch of 0.25 m walked, traced end to end). Records without the audit are not judged.
     'walk-through-wall': (3, "the player's walk passed through a wall or a closed door"),
     'walk-off-ledge': (3, "the player's walk stepped off a ledge or up a rise past the walk's limit (60 units)"),
     'walk-across-trigger': (3, "the player's walk crossed the edge of a trigger the level's script listens to"),
+    # The ledge's edge (lane WALK2, research/le2-conversations-in-world.md section 23): a stretch that ended with the drawn eyes over a
+    # floor more than the walk's limit below the pawn's, or over none (ME1's Wrex at Fist's: the guard stopped the pawn at the edge
+    # and the eyes, 0.43 m from it, hung over a 1.9 m drop; the live audit's eye-height +1.16 m).
+    'walk-eyes-over-drop': (3, "the player's walk left the drawn eyes over a drop past the walk's limit (60 units)"),
     # The owner, of Jacob on Lazarus (2026-11-29; lane POSE1, research/le2-conversations-in-world.md section 21): "characters would
     # almost have discrete animation frames and they wouldn't transition". A person of the scene drawn moving faster than a body
     # could in one tick, a real walk excused (the sequels' records' `motion`, the live audit's counts so far: game/SequelContinuity.inc,
@@ -93,6 +97,7 @@ WALK_AUDIT = {  # rule: (the audit's count, the name it gives, when, what it say
     'walk-through-wall': ('throughWall', 'wallBy', 'wallAtS', 'through {by}'),
     'walk-off-ledge': ('offLedge', None, 'ledgeAtS', 'a drop or rise of {ledgeM:.2f} m at most'),
     'walk-across-trigger': ('acrossTrigger', 'triggerBy', 'triggerAtS', 'across the edge of {by}'),
+    'walk-eyes-over-drop': ('eyesOverDrop', None, 'eyesDropAtS', 'with the drawn eyes over a drop of {eyesDropM:.2f} m at most'),
 }
 
 
@@ -115,7 +120,8 @@ def walk_findings(records):
             last = walk_audit(records[-1]) or audit
             n = max(audit.get(count, 0), last.get(count, 0))
             guard = (st['player'].get('walk') or {}).get('guard')
-            what = text.format(by=audit.get(by) or 'something' if by else '', ledgeM=max(audit.get('ledgeM') or 0.0, last.get('ledgeM') or 0.0))
+            what = text.format(by=audit.get(by) or 'something' if by else '', ledgeM=max(audit.get('ledgeM') or 0.0, last.get('ledgeM') or 0.0),
+                               eyesDropM=max(audit.get('eyesDropM') or 0.0, last.get('eyesDropM') or 0.0))
             at = audit.get(when)
             out.append((rule, st, f"{n} of {last.get('stretches', 0)} stretches of the walk {what}"
                         + (f", the first at {at:.1f} s" if isinstance(at, (int, float)) and at >= 0 else '')

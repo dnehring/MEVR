@@ -331,6 +331,24 @@ First-person conversations and moments (ME1's, the rules the sequels' `game/Sequ
 
 ## Walking in the sequels' held scenes (research/97, lane AUD3; the owner's rule since lane WALK1, 2026-11-28)
 
+- **One walk guard and walk audit for the three games** (lane WALK2, 2026-11-30, research/le2-conversations-in-world.md section 23):
+  the rules are the core's (`core/vr/WalkGuard`: `cw::GuardStep`, `cw::DropAlong`, `cw::KeepClearAtEyes`, the audit's
+  `cw::JudgeWalkStretch`, `cw::WalkStats`, unit-tested in `tests/WalkGuardTests.cpp` with the two copies it replaced transcribed and
+  fed the same steps), the engine side one module (`game/ConversationWalk`: the floor and walls' traces, the triggers with the
+  script's listeners, the test switches, the walk's JSON and console); each game's adapter only says where the pawn, the drawn eyes,
+  the circle and the people are and when the stick walks (`game/SequelWalk.inc` for ME2 and ME3, `game/ConversationWalkLe1.inc`
+  for ME1). Every rule below is now the three games' (ME1's walk before the rule, `mevr convo walkrule old`, goes through the same
+  guard with its rules of then: level geometry, no floor refused, no doors, no drop ahead).
+- **The ledge's edge** (lane WALK2): after the floor, the walls and the triggers, a step is refused (`a drop just ahead`) when the
+  floor along 35 units past it, or from it to where the drawn eyes then stand and 35 units past them, has a probe (every 25 units at
+  most) with no floor or a floor more than 60 units below the last walkable one (stairs and ramps followed, a table's top passed
+  over). The guard had judged the floor where the step ends only, so it stopped ME1's pawn with its centre at a ledge and the eyes,
+  0.43 m behind the pawn (walking backward: ahead of it), over the drop (Wrex at Fist's: the live audit's eye-height +1.16 m). Eyes
+  already over a drop where he stands are not judged (no place traps him; the pawn's own lead still is), nor eyes past 0.8 m (a view
+  walking apart). `mevr convo walkguard ahead off` is the guard before it (the A/B, and the broken run of the audit's new rule
+  `walk-eyes-over-drop`: a stretch that ends with the drawn eyes over a floor more than 60 units below the pawn's, or over none; the
+  records' `player.walk.audit` `eyesOverDrop`, `eyesDropM`, `eyesDropAtS`, the summary's `walkEyesOverDrop`, the walk line's `the
+  eyes over a drop N`). A step within the limit (ME1's 0.5 m raised floor at Anoleis's) is walked as before.
 - **ME1's walk on the sequels** (`game/SequelWalk.inc`, included by `game/SequelConversationWorld`): the left stick walks the pin
   (a conversation) or the view alone (a moment) along the head's facing at `worldMoveSpeedMS` inside `worldMoveLeashM` of the
   circle's centre (`cw::StepPlayer`), clear of the scene's people, the squad and the owner by `worldMoveClearM` (`cw::KeepClear`; in
@@ -356,7 +374,8 @@ First-person conversations and moments (ME1's, the rules the sequels' `game/Sequ
   (`conversation world: audit: walk-through-wall|walk-off-ledge|walk-across-trigger: ...`, a moment's `moment N: audit: ...`) and
   the summary's audit (`walkThroughWall`, `walkOffLedge`, `walkAcrossTrigger`); judged by `tools/scene_audit.py`'s rules of those
   names (never excused by a baseline). **Test switches** (broken runs; this session only, off by default): `mevr convo walkguard
-  floor on|off` (the floor rule), `walkguard walls on|off` (the walls' line, both kinds), `mevr convo walk toward <yaw> [s]` and
+  floor on|off` (the floor rule), `walkguard walls on|off` (the walls' line, both kinds), `walkguard ahead on|off` (the drop just
+  ahead, lane WALK2), `mevr convo walk toward <yaw> [s]` and
   `walk to <x> <y> [s]` (the test stick turned each tick so the walk goes that world way or at that place), `mevr convo nearplane
   on|off` (ME1's: off draws the director's near plane in the held view), `mevr convo circle inway face` (each circle or squad walk's
   first leg aimed 0.35 m in front of the eyes on the line to the owner: the too-close broken run; `inway off` ends both).
@@ -772,9 +791,10 @@ read the same way (`[Cinematics]`, `[Cinematics.LE1]` over it), on by default in
   4 m, the guided walk-in off (`worldWalkInS` -1), ME1's steer after a black screen and the view's walk-in; no walk-in ring.
 - **Console** (`mevr convo ...`): `poseblend on|off|auto|inertial|dead`, `rootlock`, `facing` (off: ME1's own facing), `cheats
   drop|keep|auto`, `restage`, `glide`, `continuity on|off|auto` (every part at once: the A/B), `motion`; `walkrule new|old|auto` (old:
-  ME1's walk before the rule), `walkguard [floor|walls|doors] on|off`, `walktriggers all|script|off|auto`, `walking`, `walk toward
+  ME1's walk before the rule), `walkguard [floor|walls|doors|ahead] on|off`, `walktriggers all|script|off|auto`, `walking`, `walk toward
   <yaw> [s]`, `walk to <x> <y> [s]`, `walk to owner [s]`.
 - **Shared with the sequels**: the core (`core/vr/SceneContinuity`: `StepSceneFacing`, `JudgeMotion`, `JudgeCameraCheat`, and new
   `StepPlaceGlide`, `InViewCone`; `core/ik/Inertial`; `engine/ScenePose`; `cw::DecideWalk`, `FollowSceneWalk`, `StepPlayer`,
-  `KeepClear`). Not yet shared: the engine-side walk guard (floor, walls, triggers, the walk audit) lives in both `game/SequelWalk.inc`
-  and ME1's adapter (ME1's guard came first, the sequels' copied it); one game module for both is the next step.
+  `KeepClear`) and, since lane WALK2, the walk's guard and audit (`core/vr/WalkGuard`, `game/ConversationWalk`: "One walk guard and
+  walk audit for the three games" above); ME1's adapter keeps only what ME1 knows (its pawn, its eyes, its circle and people, the
+  seat, the black, the latch through a cut, `walkrule`).

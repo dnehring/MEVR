@@ -4847,20 +4847,6 @@ void CheckSequelConversationLooks() {
 #endif
 }
 
-// game/SequelWalk.inc (research/97, lane AUD3): ME1's walk guard in the sequels' held scenes: the floor under a step (Actor.Trace),
-// the level's triggers and trigger volumes near the circle and the point check against the pawn's cylinder.
-void CheckSequelConversationWalk() {
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", HitLocation);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceEnd);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceStart);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", bTraceActors);
-    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", ReturnValue);
-    CheckClass<ATrigger>("Engine.Trigger");
-    CheckClass<ATriggerVolume>("Engine.TriggerVolume");
-    CheckField("Engine.CylinderComponent", "CollisionRadius", SDK_FIELD(UCylinderComponent, CollisionRadius));
-    PARAM(AActor_execPointCheckComponent_Parms, "Engine.Actor.PointCheckComponent", ReturnValue);
-}
-
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
 // game/QaCombo (research/88, tools/qa-combos): `mevr qa power`'s grant through the game's own SFXPowerManager, the class loaded as
 // the game loads a career's (ME2's SFXEngine.LoadSeekFreeObject; ME3 has no such function), ME3's evolutions read back.
@@ -5208,6 +5194,32 @@ void CheckSceneWaits() {
     PARAM(AActor_execPointCheckComponent_Parms, "Engine.Actor.PointCheckComponent", PointExtent);
 }
 
+// game/ConversationWalk (the walk's guard and audit in held scenes, one for the three games since lane WALK2; before it
+// game/SequelWalk.inc's, research/97 lane AUD3, and ME1's adapter's): the floor under a step and the walls' line (Actor.Trace,
+// people passed by Engine.Pawn), level geometry's line (Actor.FastTrace), the level's triggers and trigger volumes near the circle
+// (the touch events' rows are CheckSceneWaits') and the point check against the pawn's cylinder.
+void CheckConversationWalk() {
+    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", HitLocation);
+    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceEnd);
+    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceStart);
+    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", bTraceActors);
+    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", ReturnValue);
+    PARAM(AActor_execFastTrace_Parms, "Engine.Actor.FastTrace", TraceEnd);
+    PARAM(AActor_execFastTrace_Parms, "Engine.Actor.FastTrace", TraceStart);
+    PARAM(AActor_execFastTrace_Parms, "Engine.Actor.FastTrace", ReturnValue);
+    CheckClass<APawn>("Engine.Pawn");
+    CheckClass<ATrigger>("Engine.Trigger");
+    CheckClass<ATriggerVolume>("Engine.TriggerVolume");
+    CheckField("Engine.Actor", "CollisionComponent", SDK_FIELD(AActor, CollisionComponent));
+    CheckField("Engine.Pawn", "CylinderComponent", SDK_FIELD(APawn, CylinderComponent));
+    CheckField("Engine.CylinderComponent", "CollisionRadius", SDK_FIELD(UCylinderComponent, CollisionRadius));
+    CheckField("Engine.CylinderComponent", "CollisionHeight", SDK_FIELD(UCylinderComponent, CollisionHeight));
+    PARAM(AActor_execPointCheckComponent_Parms, "Engine.Actor.PointCheckComponent", InComponent);
+    PARAM(AActor_execPointCheckComponent_Parms, "Engine.Actor.PointCheckComponent", PointLocation);
+    PARAM(AActor_execPointCheckComponent_Parms, "Engine.Actor.PointCheckComponent", PointExtent);
+    PARAM(AActor_execPointCheckComponent_Parms, "Engine.Actor.PointCheckComponent", ReturnValue);
+}
+
 std::filesystem::path OutputPath() {
     wchar_t buffer[MAX_PATH]{};
     if (GetEnvironmentVariableW(L"LOCALAPPDATA", buffer, MAX_PATH) == 0) {
@@ -5299,7 +5311,6 @@ bool Run(hook::Context& context) {
     CheckSequelConversationLooks();
     CheckSceneLighting();
     CheckSceneContinuity();
-    CheckSequelConversationWalk();
     CheckSceneActions();
     CheckQaCombo();
     CheckSequelConversationCircle();
@@ -5311,6 +5322,7 @@ bool Run(hook::Context& context) {
 #endif
 #endif
     CheckSceneWaits();
+    CheckConversationWalk();
     CheckPoseCovers();
     CheckKnockdown();
     CheckHitReaction();

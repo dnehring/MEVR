@@ -1705,6 +1705,15 @@ These unblock the most: almost every other entry gets smaller once they land.
   standing people's pose pops within 5 cm, 3 of 4 facings within 5 deg, a seated Anoleis's pops false alarms, Wrex at Fist's pawns
   hidden and not measurable). The sequels' objects unchanged; the headset check owed; the keys wait for the
   owner's yes (docs/systems/conversations-world.md "Continuity and the walking rule on ME1").
+- **Done since (lane WALK2, 2026-11-30, [research/le2-conversations-in-world.md](../research/le2-conversations-in-world.md)
+  section 23):** the walk's guard and its own audit are one for the three games (the ledger's fork closed): the rules in
+  `core/vr/WalkGuard` (unit-tested against both old copies, 40,000 random steps, 0 mismatches), the engine side `game/ConversationWalk`,
+  the adapters `game/SequelWalk.inc` and `game/ConversationWalkLe1.inc`; and the ledge's edge: a step stops before the drawn eyes can
+  reach over a drop (`a drop just ahead`; `walkguard ahead on|off`; the audit's `walk-eyes-over-drop`). By script: ME1's Anoleis
+  walked through the shared guard (5.99 m, its audit clean), ME2's Miranda walked the same with the fix on and off (3.27 and 3.29 m,
+  no stop, the audit clean); the ledge itself only synthetic so far (Wrex at Fist's read Shepard as seated in both launches, ME2's
+  path had no drop). Left: a ledge in the game (ME3's Avina platform next), Anoleis's step under ME1's trailing eyes (the eyes'
+  height, an owner's question), the headset.
 
 #### T50 Audio: two ears, and sounds placed where they are [G37, G38]
 - **State:** LE1 done · LE2 n/a (two ears) / build (placement) · LE3 n/a / build (audit 2026-11-27)

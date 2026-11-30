@@ -486,6 +486,8 @@ set(MEVR_MOD_SOURCES
     src/core/vr/SceneTrailRing.hpp
     src/core/vr/StageOnce.cpp
     src/core/vr/StageOnce.hpp
+    src/core/vr/WalkGuard.cpp
+    src/core/vr/WalkGuard.hpp
     src/core/ik/Inertial.cpp
     src/core/ik/Inertial.hpp
     src/core/vr/SceneAction.cpp
@@ -764,6 +766,8 @@ set(MEVR_MOD_SOURCES
     src/game/ConversationExit.hpp
     src/game/SequelConversationWorld.cpp
     src/game/SequelConversationWorld.hpp
+    src/game/ConversationWalk.cpp
+    src/game/ConversationWalk.hpp
     src/game/SceneAction.cpp
     src/game/SceneAction.hpp
     src/game/SceneActionSequel.inc
@@ -1718,6 +1722,8 @@ if (MEVR_BUILD_TESTS)
         src/core/vr/SceneTrailRing.cpp
         tests/StageOnceTests.cpp
         src/core/vr/StageOnce.cpp
+        tests/WalkGuardTests.cpp
+        src/core/vr/WalkGuard.cpp
         tests/KnockdownTests.cpp
         tests/HitReactionTests.cpp
         tests/SceneHandsTests.cpp

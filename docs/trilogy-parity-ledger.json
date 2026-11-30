@@ -133,6 +133,7 @@
     "game/ConsoleRequest",
     "game/ConversationExit",
     "game/ConversationFlow",
+    "game/ConversationWalk",
     "game/ConversationWorld",
     "game/DanceStage",
     "game/DepthOfFieldHold",
@@ -442,6 +443,7 @@
     "game/ConsoleRequest",
     "game/ConversationExit",
     "game/ConversationFlow",
+    "game/ConversationWalk",
     "game/ConversationWorld",
     "game/DanceStage",
     "game/DepthOfFieldHold",
@@ -754,6 +756,7 @@
     "game/ConsoleRequest",
     "game/ConversationExit",
     "game/ConversationFlow",
+    "game/ConversationWalk",
     "game/ConversationWorld",
     "game/DanceStage",
     "game/DepthOfFieldHold",
@@ -2045,6 +2048,29 @@
     }
    },
    "namespace": "game::conversation_flow"
+  },
+  "game/ConversationWalk": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::conversation_walk"
   },
   "game/ConversationWorld": {
    "games": {

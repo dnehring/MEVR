@@ -232,6 +232,17 @@
     "canary": "walk-across-trigger"
    }
   },
+  "walk-eyes-over-drop": {
+   "LE1": {
+    "none": "lane WALK2 (2026-11-30): `mevr convo walkguard ahead off` is its broken switch (the guard before the drop just ahead); Wrex at Fist's (John02 slot 87, the push toward world yaw 0) left the eyes over the drop with it off, but ME1's set has no broken run with that push yet"
+   },
+   "LE2": {
+    "none": "lane WALK2 (2026-11-30): `mevr convo walkguard ahead off` is its broken switch; no scene of ME2's set walks the player to a drop yet"
+   },
+   "LE3": {
+    "none": "lane WALK2 (2026-11-30): `mevr convo walkguard ahead off` is its broken switch; walk-off-the-platform (Avina) turns the whole floor rule off, and has not been run with the drop's count yet"
+   }
+  },
   "pose-jump": {
    "LE1": {
     "none": "ME1's records carry `motion` since lane ME1CONT (2026-11-30, game/ConversationContinuityLe1.inc); the broken switch is `mevr convo continuity off` (Benezia's slot 86 then draws 3 jumps), not yet an entry of ME1's set's canaries"
