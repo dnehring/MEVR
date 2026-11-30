@@ -24,7 +24,30 @@ The plain scan also writes a `pawn` record for every placed pawn or stunt actor 
 and gives each `start` with a stage its `stageYaw` and `stageNodes`: the bones of the stage type's mesh (`BioStageType.m_Mesh`, a
 skeletal mesh in the level's package), each `{name, at}` in the world (rest pose, turned by the stage's yaw, scaled by its
 DrawScale, moved to its place). `Node1` is Shepard's mark (ME2: 30 of 30 measured to the unit); ME3's stage types have no mesh
-in the level's package (no nodes). `tools/scene-ledger.py` reads both (the scene ledger's predictor).
+in the level's package (no nodes). `tools/scene-ledger.py` reads both (the scene ledger's predictor). Since research/103 each node
+also has its `yaw` (the bone's X axis, flat, turned by the stage's yaw: a facing key's `fOrientation` is taken from it).
+
+## Pose census (all three games; research/103)
+
+Where the people of the conversations jump (the continuity census). `tools/pose-census.py` computes the pops:
+
+```powershell
+conversation-scan <Game>\ME2\BioGame scratch\pose-census\le2.jsonl --pose-census --game LE2 [--only <file text>] [--threads 6]
+python -I tools/pose-census.py run --game LE2 --census scratch\pose-census\le2.jsonl --scans <plain scans> --doors <doors dump>
+python -I tests/PoseCensusTests.py
+```
+
+ME2 takes 6 s (1,136 conversations, 24,998 lines, 1,401 animations), ME3 17 s, ME1 75 s; English packages only (the lines live
+there); a DLC's copy of a base conversation counts once.
+
+| Record | What it holds |
+|---|---|
+| `conversation` | A `BioConversation`'s graph: `entries` (`exportId`, `speaker`, `listener`, `replies`), `replies` (`exportId`, `type`, `entries`), `speakers`' tags, `starting`; `package`, `folder`. No text. |
+| `line` | A line matinee (the conversation's `MatineeSequence`, ME1's `m_pEvtSystemSeq`: `BioSeqEvt_ConvNode` `node` -> `SeqAct_Interp` -> `data`): `length`; `gestures` per actor (`BioEvtSysTrackGesture`: `actor` from `m_nmFindActor` or ME1's `sActorTag`, `startSet`/`startPose`/`startOffset`, each key's `t`, pose, gesture and transition set and anim, `rate`, `startOffset`, `endOffset`, `blendIn`, `blendOut`, `weight`, `transBlend`, `oneShot`, `chain`, `untilNext`, `snap`); `facings` (`BioEvtSysTrackSetFacing` keys: `t`, `node`, `ori`, `apply`); `cameras` (switch keys) and `cuts` (the director's). |
+| `anim` | Each animation a line names, once: found in the conversation's own package's `BioDynamicAnimSet` (`m_nmOrigSetName`, its `Sequences`; an imported sequence from the first package that exports it); `length`, `frames`, `fps`, `step`; `pelvis` (x, y, z per sample: `God` -> `Root` -> `Pelvis` composed, the body mesh's component space) and `heading` at about 10 Hz, the last frame exact; `chain`; `links` (each chain link's own translation and rotation at the first and last frame); `rotationOnly`. |
+| `summary` | Last line: packages, conversations, lines, animations, the ones named and not found, the chains seen, seconds. |
+
+`--pose-probe <regex>` lists every export and import whose path matches, in every package (where a set or a sequence lives).
 
 ## Hands census (all three games)
 

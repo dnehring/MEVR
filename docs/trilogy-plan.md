@@ -1492,6 +1492,14 @@ These unblock the most: almost every other entry gets smaller once they land.
   16 to 0; the tech-powers lesson was not reached by script. ME1 unchanged (its compiled objects compared); ME3 built and
   unit-tested, not run; the headset check owed. Its keys are on by default in the world mode and wait for the owner's yes
   (docs/systems/conversations-world.md "Continuity").
+  The continuity census (lane CENSUS1, 2026-11-29, research/103): every line's pops of every ME2, ME3 and ME1 conversation predicted
+  from the game files (`conversation-scan --pose-census`, `tools/pose-census.py`: each line's start pop, the jumps inside it, the
+  facings set at once and the re-stages, sorted by what the layer does), calibrated on POSE1's sessions (start pops within 1.2 cm on
+  11 of 14 measured jumps, every one of 30 cm or more; facings exact on 10 of 11; the misses a mech playing a human set and our
+  squad's own turn); the distribution (ME2: 2,778 root locks in 1,808 lines of 294 scenes, 196 pops over 3 m drawn as is in 73
+  scenes; ME3: 3,284 and 351 in 105 scenes) and a play-next list per game; the ledger's rule `pose-jump`; the trail's absorbed events
+  and, on a development machine, the ring of the last 50 scene trails (`%LOCALAPPDATA%\MEVR\scene-trails`) for calibration from the
+  owner's own play. Offline only; the ring not yet seen filled in the game.
 - **Lives in:** ME1 `game/ConversationWorld`, `ConversationFlow`, `AuthoredMoment`, `engine/ConversationHooks`; the sequels
   `game/SequelConversationWorld` (one module, a per-game reader of the live conversation) on ME1's shared rules in
   `core/vr/ConversationWorld`; the host's v33 `setConversationWorld`, `plugin/WorldUi`'s conversation hold

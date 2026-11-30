@@ -36,6 +36,27 @@ player's walks; research/98 section 5). **Before and after a change** to the cir
 judged. A headset session on ME2 or ME3: `python -I tools/conversation-session.py --game LE2|LE3` (the sequels write ME1's summary
 with its `audit` at each held conversation's end since research/98).
 
+## 00b. Offline first, for motion: the continuity census (research/103)
+
+Before playing a scene to see people pop (a line's start pose metres off the pawn, a facing set at once, a re-stage; lane POSE1's
+layer, research/le2-conversations-in-world.md section 21), ask the census, which predicts every line's pops from the game files:
+
+```powershell
+conversation-scan <ME2>\BioGame scratch\pose-census\le2.jsonl --game LE2 --pose-census --threads 6        # the facts, seconds
+python -I tools/pose-census.py run --game LE2 --census scratch\pose-census\le2.jsonl --scans scratch\scn1\le2 --doors scratch\scn1\le2-doors.txt
+python -I tools/pose-census.py scene --census scratch\pose-census\le2.jsonl <scene key> [--scans ...]   # one scene, line by line
+python -I tools/pose-census.py calibrate --census scratch\pose-census\le2.jsonl --logs <LE2MEVR.log ...>  # against the game
+```
+
+`run` prints how many pops each of the layer's tools takes (blend, root lock, drawn as is over 3 m; facings kept, eased, past the
+measure), in how many lines and scenes, and the play-next list (the scenes with the most predicted pops). The scans need the stage
+nodes' yaws (the plain scan since research/103) for re-stage turns. Trust: on POSE1's measured scenes the start pops within 1.2 cm and
+the facings exact; human rigs only (a mech playing a human set is wrong). To judge a change to the layer's thresholds, change the
+class limits in the tool's head and rerun (seconds), then play one or two of the scenes it moved. A play with the layer on can
+calibrate too: a development machine keeps each ended scene's trail with its absorbed events in `%LOCALAPPDATA%\MEVR\scene-trails`
+(the ring, the newest 50), which `calibrate` reads by default. In the ledger: `scene-ledger.py run ... --pose-census <facts>` adds the
+rule `pose-jump`, calibrated per play over the lines each showed.
+
 ## 01. Reaching a scene: any ledger row by one command (ME2, ME3; research/99)
 
 A scene the regression sets don't hold is reached by its route, never by a hand-made save:

@@ -611,9 +611,34 @@ code compared) and free to adopt the core:
   undone before the frame is drawn (above); the property measures what is left.
 - **The report's trail**: the last 30 s of each person of the conversations held in the world (place, yaw, pelvis and head against
   the pawn at 10 Hz; every pose jump and facing decision), written to `%LOCALAPPDATA%\MEVR\reports\scene-trail.json` as our menu
-  opens (`NoteMainMenu`, no host change), removed when no scene was held in those 30 s; MEVR Setup's menu report copies a fresh one
-  (15 minutes) as `scene/scene-trail.json` and names it in REPORT.md's "The moment". `[Cinematics] worldSceneTrail` (1),
-  `mevr convo trail` writes it now; `mevr convo motion` prints the scene's counts.
+  opens (`NoteMainMenu`, no host change) and as a scene ends, removed when no scene was held in those 30 s; MEVR Setup's menu report
+  copies a fresh one (15 minutes) as `scene/scene-trail.json` and names it in REPORT.md's "The moment". `[Cinematics] worldSceneTrail`
+  (1), `mevr convo trail` writes it now; `mevr convo motion` prints the scene's counts. Since lane CENSUS1 (research/103, version 2 of
+  the file) it also holds the scene held last's **absorbed events**, whole (`absorbed`: each root lock's start, `cm` the pelvis's
+  horizontal jump it held back; each blend's start, `cm` the pelvis's raw jump, the pop's bone, the widest gap, the blend time; each
+  pop too wide to blend; each facing the scene set at once, `deg` the raw turn; with `who`, the actor's `tag`, `entry`/`intoLine`,
+  `shot`/`intoShot`), its `lines` in the order shown and each person's `tag` (engine/ScenePose's `TakeAbsorbed`).
+- **The trail ring** (lane CENSUS1; core/vr/SceneTrailRing): on a development machine (`[Report] mode = local`, or the developer
+  request files: `[Debug] requests = 1`, a development build's default) each ended scene's trail is also kept as
+  `%LOCALAPPDATA%\MEVR\scene-trails\<yyyymmdd>-<hhmmss>-<mmm>-<scene>.json`, the newest 50; players' machines keep none. The end's log
+  line says `kept in the ring as <file> (N absorbed events)`. `tools/pose-census.py calibrate` reads it (the continuity census, below).
+
+## The continuity census: every line's pops from the game files (lane CENSUS1)
+
+[research/103](../../research/103-continuity-census.md) (2026-11-29) predicts, for every conversation of ME2, ME3 (and ME1) and every
+line, the pops the layer above has to absorb: each line's start pop (the body a tick into the new line against the body at the end of
+the one before, its way through the graph), the jumps inside a line, the facings set at once (a `BioEvtSysTrackSetFacing` key: the
+stage node's heading plus `fOrientation`) and the re-stages onto another node, each sorted by what the layer does with it at its
+defaults (blend, root lock, drawn as is over 3 m; facing kept, eased or jump). The facts: `conversation-scan <BioGame> <out.jsonl>
+--pose-census --game LE1|LE2|LE3` (PoseCensus.cs: the graph, each line's gesture, facing and camera tracks, each animation's pelvis
+curve from the conversation's own `BioDynamicAnimSet`s; seconds); the plain scan's `stageNodes` carry each node's `yaw` since.
+`python -I tools/pose-census.py run --game LE2 --census <facts> --scans <scan folder> --doors <doors>` prints the distribution and
+the play-next list and writes `census.jsonl`, `pops.csv` and `report.txt` into `scratch\pose-census\<game>` (game data); `scene
+<key>` lists one scene line by line; `calibrate --logs <...> [--trails <ring>]` compares the census, over the lines each play showed,
+with the jumps measured with the layer off and the trail ring's absorbed events (on POSE1's sessions: 11 of 14 pose jumps within
+10 cm, median 0.5 cm; 10 of 11 facings exact; the misses the sabotaged mech, a human set on a mech skeleton, and a turn our squad
+formation made). The scene ledger takes it as the rule `pose-jump` (`scene-ledger.py run ... --pose-census <facts>`). Tests
+`tests/PoseCensusTests.py` (ctest `mevr-pose-census`), `tests/SceneTrailRingTests.cpp`.
 
 ## The scene ledger: every scene's error rate without playing it (lane SCN1)
 

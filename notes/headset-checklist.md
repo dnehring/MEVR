@@ -1346,6 +1346,11 @@ Claude checks the rest on the fake headset (`tools/sequel-conversation-audit.ps1
       natural pace), with no snap and no "walking backward and back"? Do his gestures and lip sync still play as the scene has them,
       and does anyone now look sluggish or drift? Then once with `mevr convo poseblend off` and `mevr convo facing off` (the old
       snaps) to compare. If anything looked off, report a bug from the menu right away: it now carries the scene's trail.
+- [ ] ME2 or ME3, any first-person conversation (lane CENSUS1, research/103; nothing to look at in the headset): after the scene
+      ends, `%LOCALAPPDATA%\MEVR\scene-trails\` holds a file named for the time and the scene (the owner's machine keeps them:
+      `[Report] mode = local`), and the mod's log says `kept in the ring as ... (N absorbed events)`. Claude then runs
+      `python -I tools/pose-census.py calibrate --census <facts>` on it (the census's sizes against what the layer absorbed). Claude
+      can check the file's shape alone on the fake headset.
 
 ### One settings file for the three games (lane SET, 2026-11-18; research/25 section 20)
 
