@@ -1536,3 +1536,110 @@ level's state gates it). `procer_leading_intro_d` plays once per launch: its sec
   1 m) is accepted at once, a snap; its walk to the stage's marks (`worldWalk = 1`) walks people in view after 2.5 s with no
   out-of-sight carry. `cw::StepSceneFacing`, `cw::JudgeMotion`, `ik::inertial` and `engine/ScenePose` are written to take ME1's
   adapter as they are.
+
+## 22. Stage once: one place per person for the whole conversation (lane STAGE1, 2026-11-30)
+
+**The owner's rules that apply** (relayed with the lane): continuity first, "always prefer the prior movements to make the movements
+more fluid ... remove jumps if it means they end up in a similar location"; "Ideally I want a robust fix" (a rule, no per-scene
+list); the player stays where he engaged and walks only by his own stick (the approved walk rule); `worldStartPlace = scene`; an
+authored formation kept moves nobody; no cut or dip within one space; ME2 continues ME1 (shared core, a per-game adapter). Mid-lane
+the owner asked "Does this take into account walking?", and the lane was told to hold the rule up while the player walks (section
+22.5) and to measure the root lock's walk-ins on the spot against a "skip the walk-in" A/B (section 22.4).
+
+### 22.1 What a re-stage is, and what was left of it after section 21
+
+A re-stage is a `BioEvtSysTrackSetFacing` key that puts a person on another stage node (`SetPositionRotator` with the new node's place
+and heading). Since section 21 the place was withheld at the source for everyone kept (`KeepAtSource`), but its facing, meant for the
+new node, was eased in view or set while the player looked away, and a bystander (someone the circle, the squad and the owner's stay
+leave alone) was put on the new node out of sight or walked there. So each re-stage still showed as a turn toward a place the person
+never reached, or a person moved somewhere else; and a circle's or squad's person, no longer on its node, was turned by every facing
+meant for the node (Jacob turned away from the player at his circle place, section 20.2).
+
+### 22.2 The rule (core `cw::JudgeRestage`, `core/vr/StageOnce`; the adapter `game/SequelContinuity.inc`)
+
+Each ask the source hook withholds (`Kept::wantAt`) is judged where the person stands:
+1. Within `worldRestageKeepM` (0.5 m) of the stage's last ask: **the same node** (a re-aim; section 21's facing rules).
+2. Within it of the person's **home** (where the scene first had it, the stage's opening placement; moved only by a real move):
+   **dropped** (back home: it never left).
+3. Past the **space**'s edge: **real** (out of the space). The space is the centre of the conversation's people and Shepard's mark as
+   it is placed and the farthest of them from it (`cw::SpaceOf`); its edge that radius (at least `worldStageOnceSpaceMinM` 2 m) plus
+   `worldStageOnceMarginM` (1.5 m); it moves with the circle's centre when the circle follows a walk-and-talk, never with the player.
+4. A wall or a closed door between where it stands and the new node (`BlockerBetween`, chest high, actors too): **real**.
+5. More than `worldStageOnceSimilarM` (2 m) from its home: **real** (far), except a squadmate (the squad's formation is the player's).
+6. Else **dropped** (a similar location).
+A dropped re-stage keeps the person's place and facing; while the stage's last ask is a node away from where the person stands, the
+stage's facings set at once are that node's and are dropped too (`cw::FacingForAnotherPlace`; our own puts and gradual turns are
+not); the look-at chain and ME1's re-face for the player still turn it. A real move moves the person's home and goes through section
+21's place rule for anyone the scene sends (put there at once while out of the player's view cone, else after `worldRestageWaitS`
+walked there with the game's AI, facing on arrival what the stage set for the node), never on a way that passes the player
+(`cw::WalkPassesPlayer`: within `worldMoveClearM` of the drawn eyes or of where his walk takes him in a second): such a move waits for
+him to look away. A matinee's move track is the scene's own walk and never judged; a circle walk under way is never cancelled.
+
+### 22.3 Offline, over every scene of the census (`tools/stage-once-plan.py`, the same rule)
+
+The space offline is the stage nodes of the scene's opening keys (each person's first node and Shepard's); "where the person stands"
+is the first way through the graph (each line from the first line that reaches it), a real move moving its home. ME2's scans carry
+each node's place and yaw and the cameras (research/103); ME3's carry no stage type, so its re-stages are judged by the walk-in pose
+pop that comes with them (the authored walk's size) or left unknown.
+
+| | ME2 | ME3 |
+|---|---|---|
+| re-stages onto another node (scenes shown in the world) | 1,040 in 174 scenes | 544 in 98 scenes |
+| dropped (camera cheats / shuffles) | 534 (51%): 3 / 531 (326 a similar location, 137 back home, 68 near by its walk-in) | 181 (33%), by their walk-ins |
+| real moves (walked or out of sight) | 370 (36%) in 78 scenes: far 284, out of the space 79, past a door 7 | 27 (5%) in 16 scenes |
+| unknown (no stage places in the scans) | 136 in 63 scenes | 336 in 79 scenes |
+| who, real / dropped | the owner 178 / 282, others 184 / 120, the squad 8 / 132 | |
+| how far a real move goes (from home) | median 5.3 m; quartiles 3.0 and 12.3 m | |
+| facings of another place dropped (first way through) | 74 (431 other facings of 10 deg or more left to section 21) | 0 |
+
+What the player sees per re-stage: before (section 21 alone) ME2's re-stages made 170 turns of 10 degrees or more (eased in view or
+set out of sight) and 293 bystander moves, in 93 scenes; after, the 534 dropped ones show nothing and 370 real ones are walks or
+out-of-sight moves in 78 scenes (owners included, who section 21 never moved). ME3: 15 turns and 33 bystander moves before, 27 real
+moves after (the rest judged in the game, where the places are known).
+
+The thresholds across every ME2 scene (re-stages dropped / real): `worldStageOnceSimilarM` 1 m 333 / 571, 1.5 m 444 / 460, **2 m 534
+/ 370**, 2.5 m 563 / 342, 3 m 609 / 296, 4 m 647 / 258 (the margin 1.5 m; 0.5 m or 3 m moves at most 41 either way). 2 m is the
+"similar location" (two steps; the median re-stage is 1.76 m); the real moves it leaves are mostly much farther (median 5.3 m).
+
+**The pose pops over 3 m.** The census's "as is" class (196 pops in 73 ME2 scenes, 351 in 105 ME3 scenes) comes with a re-stage of
+the same person in only 58 of ME2's (46 real, 12 dropped) and 15 of ME3's; the rest (138 and 336) are walks inside a line's own
+animation. And by the code's order they are not drawn as is: engine/ScenePose runs the root lock before the blend, and the lock has no
+upper limit (any horizontal pelvis jump past `worldPoseRootLockM` is held; the blend's 3 m `maxGapUnits` only sees what is left), so
+these are walk-ins played on the spot, like the smaller ones [verify in the game: section 22.6]. Stage once walks the real ones' with
+the AI; the dropped ones' stay on the spot.
+
+### 22.4 The root lock's walk-ins on the spot, and the hold (the coordinator's measure; `worldPoseWalkIn`)
+
+The census's pelvis curves through the root lock (a horizontal jump past 30 cm in a tick held until the animation's pelvis is back
+within 5 cm), first way through, ME2 (ME3): 2,102 (2,350) locks in 282 (283) scenes; the legs walking on the spot under one (the
+animation's pelvis moving 0.8-4 m/s) 747 (740) times in 180 (177) scenes, 977 s (1,162 s) in all, each median 1.10 s (1.20 s), over 1 s
+390 (405), over 2 s 117 (214); only 76 and 73 of ME2's came with a real or a dropped re-stage (598 with none: a line's own walk-in).
+
+`worldPoseWalkIn = hold` (engine/ScenePose's `Request::walkInHold`) holds the body as drawn when the lock began, the face's bones still
+the animation's, while the animation's pelvis still walks (at most 2 s), then the blend carries it into the animation's pose (the
+arrival). Offline that is 1,773 s (1,522 s) of a body held still instead, with 201 s (331 s) of walking on the spot left past the 2 s
+cap. It skips the walk without moving the animation's clock (the line's gestures keep their times); the true skip, starting the line's
+animation at the frame where its root reaches the pawn, needs the gesture node's play position, which nothing of ours writes yet.
+Not the default: the owner decides between the lock and the hold.
+
+### 22.5 Walking (the owner's "Does this take into account walking?")
+
+The places are where people stand in the room, never relative to the player, so the player's own walk (the wheel down, 1.4 m/s within
+4 m, the approved rule) changes no verdict; the out-of-sight test is the drawn view as it is each tick (`OutOfSight`, the view's cone
+about where the head faces now); the re-face for the player uses his drawn eyes each tick; the space moves only with the circle when it
+follows a walk-and-talk (`cw::FollowSceneWalk`'s centre); and a real move's walk is refused when its straight way passes within the
+clearance of the drawn eyes or of where the player's walk (the eyes' velocity, smoothed over a quarter second) takes him in a second.
+The scene's own walks are untouched: a matinee's move track is never judged, and a circle or squad walk under way is never cancelled (a
+real move waits for it to end).
+
+### 22.6 In the game (fake headset)
+
+(Filled in below after the runs.)
+
+### 22.7 What is not done
+
+- **The headset**: nothing here was seen by a person (notes/headset-checklist.md has the line).
+- **ME3 in the game**: built and unit-tested, not run; ME3's hub people are stunt actors (no pawn): their re-stages are judged and
+  counted, never carried out (the authored composition stays, as before).
+- **The true skip of a walk-in** (the animation started at its arrival frame) is not built; the hold is its stand-in.
+- **ME1**: no re-stage onto another node exists there (research/103 4.3); its adapter does not call the core (its objects compared).

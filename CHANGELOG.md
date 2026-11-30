@@ -7,6 +7,13 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Mass Effect 2 and 3, first-person conversations (experimental): everyone keeps one place for the whole conversation.** The
+  game moves people between marks at its camera cuts and lines to frame each shot; standing in the scene you saw someone turn
+  toward a spot they never went to, or step aside for no reason. Now a person stays where they stand and keeps facing the way they
+  were (their head still follows who speaks, and they still turn to you when you talk), unless the scene really sends them
+  somewhere: across the room, out of the group or through a door. Then they walk there, or go while you're looking elsewhere, and
+  never through you or the way you're walking. Checked by script on Mass Effect 2, not yet in a headset.
+
 - **Mass Effect 2 and 3, first-person conversations (experimental): people no longer jump from pose to pose.** The game re-stages
   everyone at each camera cut and starts every line from a new pose; the flat game hides that behind its cut, but standing in the
   scene you saw Jacob snap to a new facing, or start a line two metres away and walk backward to where he stood. Now a new pose

@@ -1351,6 +1351,14 @@ Claude checks the rest on the fake headset (`tools/sequel-conversation-audit.ps1
       `[Report] mode = local`), and the mod's log says `kept in the ring as ... (N absorbed events)`. Claude then runs
       `python -I tools/pose-census.py calibrate --census <facts>` on it (the census's sizes against what the layer absorbed). Claude
       can check the file's shape alone on the fake headset.
+- [ ] ME2, Miranda's first meeting on Lazarus and the Jack-Miranda argument on the Normandy (`norcvc_conflict_h`), in first person
+      (lane STAGE1, stage once, research/le2-conversations-in-world.md section 22): does everyone keep one place for the whole talk
+      (Wilson no longer shuffles between marks, Jacob no longer turns toward a spot he never reaches), and does anyone the scene
+      really sends across the room walk there (or go while you look away), never through you? Walk a few steps during the talk:
+      do people still face you sensibly? Then once with `mevr convo stageonce off` to compare. Also the walk-in A/B: with `mevr convo
+      walkin hold` a line that starts someone walking in holds them still and then blends them into place instead of their legs
+      stepping on the spot (`lock`, the default): which reads better? Its keys (`worldStageOnce`, `worldStageOnceSimilarM` 2,
+      `worldStageOnceMarginM` 1.5, `worldStageOnceSpaceMinM` 2, `worldPoseWalkIn` lock) wait for the owner's yes.
 
 ### One settings file for the three games (lane SET, 2026-11-18; research/25 section 20)
 

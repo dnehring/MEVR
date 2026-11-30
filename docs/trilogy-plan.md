@@ -1500,6 +1500,16 @@ These unblock the most: almost every other entry gets smaller once they land.
   scenes; ME3: 3,284 and 351 in 105 scenes) and a play-next list per game; the ledger's rule `pose-jump`; the trail's absorbed events
   and, on a development machine, the ring of the last 50 scene trails (`%LOCALAPPDATA%\MEVR\scene-trails`) for calibration from the
   owner's own play. Offline only; the ring not yet seen filled in the game.
+  Stage once (lane STAGE1, 2026-11-30, research/le2-conversations-in-world.md section 22): one place per person for the whole
+  conversation on both sequels. Each re-stage the stage asks for is judged where the person stands (the core's `cw::JudgeRestage`,
+  `core/vr/StageOnce`, unit-tested; the adapter `game/SequelContinuity.inc`): to a similar location (within `worldStageOnceSimilarM`
+  2 m of its home) inside the conversation's space with no wall between it is dropped with its facing, and the stage's later facings
+  for that other place too; farther, out of the space or past a wall it is a real move, walked with the game's AI or carried out of
+  the player's sight, never on a way past the player (`cw::WalkPassesPlayer`). Offline over the census
+  (`tools/stage-once-plan.py`): of ME2's 1,040 re-stages 534 dropped (3 of them the camera's cheats), 370 real moves, 136 in scenes the
+  scans have no stage for; ME3's 544 judged only by the walk-in that comes with them (no stage nodes in its scans). A walk-in under the
+  root lock may be held still instead of walked on the spot (`worldPoseWalkIn = hold`, an A/B, off). Keys on in the world mode, for
+  the owner's yes (docs/systems/conversations-world.md "Stage once").
 - **Lives in:** ME1 `game/ConversationWorld`, `ConversationFlow`, `AuthoredMoment`, `engine/ConversationHooks`; the sequels
   `game/SequelConversationWorld` (one module, a per-game reader of the live conversation) on ME1's shared rules in
   `core/vr/ConversationWorld`; the host's v33 `setConversationWorld`, `plugin/WorldUi`'s conversation hold
