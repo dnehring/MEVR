@@ -208,6 +208,7 @@ HUMAN_SETS = ('hmm', 'hmf')     # the sets authored on the human rigs
 # parts physics-driven, 12-22 cm off the census in POSE1's runs; its chain God -> Root -> Pelvis is a human's). The geth (GTH),
 # krogan, turians and the rest share the human chain and Pelvis and are composed (not measured yet: research/103 section 10).
 MACHINES = ('mch',)
+UNCOUNTED = ('rig unknown', 'actor unknown')  # verdicts whose body pops are listed, never counted
 
 
 def qmul(a, b):
@@ -1015,6 +1016,10 @@ def predict_conversation(conv, lines, anims, tick=TICK_S, max_states=6, stage=No
         sets = {norm(s) for f in facts.values() if actor in f['tracks'] for s, _ in track_needs(f['tracks'][actor])}
         if verdict == 'mesh unknown' and sets and all(non_humanoid(s) for s in sets):
             verdict = 'rig unknown'  # no mesh found and only a non-humanoid's sets (ME3's reapers, an elcor): not a human body
+        if actor == 'speaker' and conv.get('game') in ('LE2', 'LE3'):
+            # A sequel track with no m_nmFindActor (the scanner names it the line's speaker, ME1's default since 59a6c847): whom it
+            # drives on ME2 and ME3 is not known (research/103 section 10; 2,489 of ME3's pops, 2 of ME2's). Listed, not counted.
+            verdict = 'actor unknown'
         rig_of[actor] = {'verdict': verdict, 'family': family, 'class': cls}
         anims_of[actor] = RigAnims(anims, rec, rigs['rotationOnly']) if verdict == 'known' and rec else anims
 
@@ -1143,11 +1148,10 @@ def predict_conversation(conv, lines, anims, tick=TICK_S, max_states=6, stage=No
                                  'cut': near_cut(line, t), 'paths': len(moved),
                                  'm': place_distance(nodes_at, moved, norm(k.get('node')))})
                 states = {s for s, _, _, _ in steps}
-    if rigs is not None:
-        for p in pops:
-            r = rig_of.get(p['actor'])
-            if r is not None:
-                p['rig'], p['family'] = r['verdict'], r['family']
+    for p in pops:
+        r = rig_of.get(p['actor'])
+        if r is not None and r['verdict'] is not None:
+            p['rig'], p['family'] = r['verdict'], r['family']
     classify_far(pops)
     return merge_squad(pops), nodes, starts
 
@@ -1291,7 +1295,7 @@ def scene_score(pops):
 def counted(pops):
     """The pops the totals count: a body pop of a person whose rig the census can't compose (research/103 section 10) is listed,
     never counted; facings (the pawn's) always are."""
-    return [p for p in pops if not (p.get('rig') == 'rig unknown' and p['kind'] in ('start', 'key', 'after'))]
+    return [p for p in pops if not (p.get('rig') in UNCOUNTED and p['kind'] in ('start', 'key', 'after'))]
 
 
 def summarise(game, convs, lines, anims, tick, world=None, stages=None, rigs=None, owners=None):
@@ -1308,7 +1312,7 @@ def summarise(game, convs, lines, anims, tick, world=None, stages=None, rigs=Non
             'id': f'{game}:{key}', 'key': key, 'conversation': name, 'package': conv.get('package'), 'lines': len(nodes),
             'world': None if world is None else world.get(key),
             'pops': every, 'score': scene_score(pops),
-            'rigUnknown': sum(1 for p in every if p.get('rig') == 'rig unknown' and p['kind'] in ('start', 'key')),
+            'rigUnknown': sum(1 for p in every if p.get('rig') in UNCOUNTED and p['kind'] in ('start', 'key')),
             'rigs': {p['actor']: (p.get('rig'), p.get('family')) for p in every if p.get('rig')},
             'start': sum(1 for p in pose if p['kind'] == 'start'), 'inLine': sum(1 for p in pose if p['kind'] == 'key'),
             'classes': dict(collections.Counter(p['class'] for p in pose)),
@@ -1868,7 +1872,7 @@ def calibrate(argv):
         pred = '-' if r['predicted'] is None else f"{r['predicted']:.0f}"
         print(f"    {r['kind']:<6} {r['scene']} E{r['entry']} +{r['at']:.2f} s {r['who']} ({r['actor'] or '?'}): measured {r['measured']:.0f} {unit}, "
               f"predicted {pred}" + (f"  [{r['absorbed']}]" if r.get('absorbed') else '') + ('  (the first line)' if r['first'] else '')
-              + ('  (rig unknown: not counted)' if r['kind'] == 'pose' and r.get('rig') == 'rig unknown' else '')
+              + (f"  ({r['rig']}: not counted)" if r['kind'] == 'pose' and r.get('rig') in UNCOUNTED else '')
               + f"  ({r['source']})")
     # The predicted pops of the lines each play showed that nothing measured (the census's false alarms).
     for a in alarms:
@@ -1936,7 +1940,7 @@ def calibration_summary(rows, tolerance, big):
     out = []
     for kind in ('pose', 'facing'):
         # A body of a rig the census can't compose (research/103 section 10) is listed and kept out: its pose is not the census's.
-        rs = [r for r in rows if r['kind'] == kind and not r['first'] and not (kind == 'pose' and r.get('rig') == 'rig unknown')]
+        rs = [r for r in rows if r['kind'] == kind and not r['first'] and not (kind == 'pose' and r.get('rig') in UNCOUNTED)]
         unit = 'cm' if kind == 'pose' else 'deg'
         hit = [r for r in rs if r['predicted'] is not None and abs(r['predicted'] - r['measured']) <= tolerance[kind]]
         bigs = [r for r in rs if r['measured'] >= big[kind]]
@@ -2069,7 +2073,7 @@ def calibrate_play(play, conv, lines, anims, tick, stage, rigs=None, owner_tag=N
             continue  # past where the line was cut (the next line began, or the scene ended)
         if p['line'].startswith('R') and p['line'] == path[-1]:
             continue  # a reply the play ended on (never seen to play)
-        if p.get('rig') == 'rig unknown' and p['kind'] in ('start', 'key'):
+        if p.get('rig') in UNCOUNTED and p['kind'] in ('start', 'key'):
             continue
         if p['kind'] in ('start', 'key') and pose_on and p['class'] in ('root-lock', 'as-is'):
             alarms.append({'scene': play['key'], 'line': p['line'], 'actor': p['actor'], 't': p['t'], 'kind': 'pose',

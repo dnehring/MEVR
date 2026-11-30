@@ -185,7 +185,11 @@ trail window held only quiet repeats, and its 4 jumps out of sight were before i
 **Refit (rules 7 and 8, nothing else): 21 of 22 right, the same one not measurable.** POSE1's calibration (section 3) is unchanged by
 both (11 of 14 pose within 10 cm, 10 of 11 facings, the same one false alarm). Most lines judged were quiet (no pop predicted, none
 measured): the check holds the census's negatives on four new scenes and two non-human rigs (an asari, two quarians), and its
-positives on one more 3.8 m pop; it is not a second calibration of the pop sizes.
+positives on one more 3.8 m pop; it is not a second calibration of the pop sizes. **The refits are checked only on the plays that
+prompted them.** The decisive next play for rule 8: `noras_starter_h` (Thane seated, Save 36; `tools/scene-reach.ps1 -Scene
+noras_starter_h`) with the layer on, about 50 s: the committed census predicts his pelvis 70-98 cm a tick in E20, E52 and R26 and a
+34 cm start at E38, the refit nothing but a 10 cm start at E58 (a third stretch was queued for it and given up: the game was held by
+other lanes for 45 minutes).
 
 ## 4. The distribution (every scene shown in the world, the layer's defaults, a 33 ms tick)
 
@@ -323,6 +327,10 @@ predicted for 67% of the 407 scenes the ledger shows in the world.
 - **ME1**: the census reads it (section 4.3); nothing of ME1's was measured to calibrate against (ME1 has no `pose-jump` measure:
   the live audit's rule is the sequels').
 - **ME3** was not compared with the game (no take was spent on it: section 3.1).
+- **Tag-less sequel tracks** (`actor unknown`, section 10): ME3 has 2,489 such pose pops; who they drive was not read.
+- **Rule 8's reach**: on ME2 it removes 1,565 of 5,490 pose pops at 33 ms (the still dialogue gestures over seated, crouched or
+  leaning poses), on ME3 1,828 of 9,345 (the tag-less tracks included); measured on one seated scene only
+  (`--full-body-gestures` turns it off for an A/B).
 
 ## 9. After the layer: what the player still sees (lane CENSUS2)
 
@@ -357,27 +365,27 @@ scene's first (the opening's are the circle's), rig-unknown people left out:
 | After the layer | ME2 | ME3 | ME1 (once it takes the layer) |
 |---|---|---|---|
 | scenes | 962 | 1,759 | 477 |
-| drawn as is (a gap over 3 m the lock leaves) | 0 | 75 in 10 scenes | 0 |
-| blends over 1 s | 330 in 29 scenes | 989 in 52 | 11 in 3 |
-| root locks (at a line start) | 1,471 in 250 scenes (776 in 200) | 2,896 in 332 (2,059 in 301) | 254 in 71 (134 in 40) |
-| ... with a walk-in on the spot (at a line start) | 598 in 176 (259 in 115) | 989 in 232 (706 in 204) | 63 in 33 (28 in 18) |
-| steps on the spot: total; median, 90th percentile, longest (all lines) | 1,244 s; 1.80, 3.85, 8.1 s | 2,087 s; 1.76, 4.08, 16.5 s | 104 s; 1.60, 2.83, 3.3 s |
-| locks still held as a line ends | 980 in 218 | 2,135 in 317 | 183 in 64 |
+| drawn as is (a gap over 3 m the lock leaves) | 0 | 3 in 2 scenes | 0 |
+| blends over 1 s | 330 in 29 scenes | 211 in 36 | 11 in 3 |
+| root locks (at a line start) | 1,471 in 250 scenes (776 in 200) | 1,792 in 245 (1,274 in 208) | 254 in 71 (134 in 40) |
+| ... with a walk-in on the spot (at a line start) | 598 in 176 (259 in 115) | 571 in 151 (424 in 126) | 63 in 33 (28 in 18) |
+| steps on the spot: total; median, 90th percentile, longest (all lines) | 1,244 s; 1.80, 3.85, 8.1 s | 1,206 s; 1.72, 3.97, 16.5 s | 104 s; 1.60, 2.83, 3.3 s |
+| locks still held as a line ends | 980 in 218 | 1,342 in 230 | 183 in 64 |
 | facings eased in view past 15 deg (their seconds of turning) | 764 in 155 (1,798 s) | 586 in 127 (1,264 s) | 219 in 53 (561 s) |
 | facings followed at once / kept | 19 / 98 | 13 / 176 | 2 / 43 |
 | the drawn pelvis past the measure in a tick (authored moves) | 0 | 0 | 0 |
-| **scenes with something still visible** (the ledger's `pose-jump`) | **163** | **166** | **54** |
+| **scenes with something still visible** (the ledger's `pose-jump`) | **163** | **152** | **54** |
 
 What it says, per game:
-- **Nobody is drawn as a teleport on ME2 or ME1**; ME3's 75 are vertical gaps the lock leaves (ME3's cinematic people, most of
-  them with no mesh the rig census resolves: section 10). CENSUS1's "as is" class (196 / 351 pops) is held by the lock.
+- **Nobody is drawn as a teleport on ME2 or ME1**; ME3's 3 are vertical gaps the lock leaves. CENSUS1's "as is" class (196 / 351
+  pops) is held by the lock.
 - **The root lock is the layer's main tool**, and **the walk-in on the spot is what the player sees most**: 598 ME2 locks (259 at a
-  line start) and 989 ME3 ones walk back to the pawn while the body is held, a median 1.8 s of legs stepping in place, 10% over
-  3.9-4.1 s; 572 ME2 and 850 ME3 roots reach the pawn within the release (5 cm). The longest: `quatll_admiraldove2_d` (8.1 s) and
+  line start) and 571 ME3 ones walk back to the pawn while the body is held, a median 1.7-1.8 s of legs stepping in place, 10% over
+  3.9-4.0 s; 566 ME2 and 503 ME3 roots reach the pawn within the release (5 cm). The longest: `quatll_admiraldove2_d` (8.1 s) and
   `cat004_core_confront_m` (16.5 s). This is STAGE1's "skip the walk-in" population (below).
-- **Locks held as a line ends** (980 / 2,135): the walk-in stops short of the pawn (or none comes); the body stays where it stood
+- **Locks held as a line ends** (980 / 1,342): the walk-in stops short of the pawn (or none comes); the body stays where it stood
   until a later pose lands within 5 cm of the anchor. Invisible as a jump; the person is drawn off the director's place meanwhile.
-- **Blends over 1 s** at 90 Hz (330 / 989) are fast authored moves (past 4 m/s, a run, a fall, a sit) that the pop test catches tick
+- **Blends over 1 s** at 90 Hz (330 / 211) are fast authored moves (past 4 m/s, a run, a fall, a sit) that the pop test catches tick
   after tick, the gap growing to more than 1.44 m: the body glides behind its animation. At 33 ms the same ME2 moves are 1.
 - **Facings eased in view** are the in-view worst case (POSE1's runs carried most re-stage turns out of the player's sight).
 - **Followed at once**: at 90 Hz the game's own gradual turn takes only 4 degrees; at 30 fps it takes 12 (a 33 ms tick's 10-12
@@ -430,15 +438,22 @@ tag), the census at 33 ms:
 |---|---|---|---|
 | known (composed on their own mesh) | 262 | 570 | 245 |
 | ... of them not human (families) | 90 (turian 29, krogan 28, salarian 17, quarian 15, ...) | 271 (quarian 76, krogan 54, turian 33, asari 29, salarian 26, geth 19, drell 16, ...) | 101 (turian 30, quarian 28, prothean 18, asari 12, ...) |
-| mesh unknown (taken as human) | 147 | 298 | 803 |
+| mesh unknown (taken as human) | 147 | 295 | 576 |
 | rig unknown (listed, not counted) | 0 | 12 (the mechs 6, elcor/hanar 3, creatures 3) | 3 (reapers and the like) |
-| their pose pops, not counted | 0 | 39 in 10 scenes | 10 in 3 scenes |
+| actor unknown (a sequel track with no tag; listed, not counted) | - | 3 | 227 |
+| their pose pops, not counted | 0 | 41 in 11 scenes | 2,499 in 223 scenes |
 
 Since every organic rig read has the human chain with Pelvis at Root's origin, composing on the mesh changes almost nothing today
 (only where a set does not take Root's translation, 35 of ME2's animations, and the mesh's Root stands elsewhere); what the rig
 census adds is the exclusion (the mech, chains the census can't compose) and the list of people whose mesh is not known (mostly
 ME3's stunt actors: their predictions are human-assumed). The non-human rigs' composition is the engine's rule applied to their own
 meshes, not a measurement: only an asari's and two quarians' quiet lines were seen in the game (section 3.1).
+
+**Who a tag-less track drives.** Since CENSUS1's ME1 commit (59a6c847) the scanner names a gesture track with no `m_nmFindActor` the
+line's `speaker` (ME1's default, `sActorTag` empty). CENSUS1's ME2 and ME3 numbers (section 4) were scanned before it and left those
+tracks out; this lane's rescans have them: 2 pose pops on ME2, 2,489 on ME3 (272 of them over 3 m, in 221 scenes). Whom such a
+track drives on the sequels (the speaker, the interp group's bound actor, nobody) is not known, so they are **`actor unknown`**:
+listed, not counted (with them ME3 would read 7,517 pops and 622 over 3 m against CENSUS1's 6,738 and 351).
 
 **The verdicts.** `known`: the person's mesh has `God -> Root -> Pelvis` (the census composes it on that mesh; every organic family
 does, with Pelvis at Root's origin, so their numbers equal a human's); `rig unknown`: another chain, no Pelvis, or a mech (`MCH`)
@@ -461,19 +476,18 @@ The refit model at the census's 33 ms tick, the scenes shown in the world, rig-u
 
 | Jumps past 3 m | ME2 jumps | ME2 scenes (only that kind) | ME3 jumps | ME3 scenes (only that kind) |
 |---|---|---|---|---|
-| all | 226 | 76 | 905 | 169 |
-| scene change | 40 | 24 (8) | 178 | 48 (8) |
-| move | 147 | 64 (42) | 561 | 150 (75) |
-| shuffle | 39 | 16 (3) | 166 | 70 (8) |
-| scenes with more than one kind | | 23 | | 78 |
+| all | 226 | 76 | 501 | 115 |
+| scene change | 40 | 24 (8) | 122 | 40 (7) |
+| move | 147 | 64 (42) | 281 | 99 (53) |
+| shuffle | 39 | 16 (3) | 98 | 37 (6) |
+| scenes with more than one kind | | 23 | | 49 |
 
 (A jump here is a pop whose size or largest tick passes 3 m; CENSUS1 counted 196 ME2 and 351 ME3 pops "as is" by their largest
-tick, in 73 and 105 scenes. The refits move these numbers: ME2's still dialogue gestures and carried transitions remove some; on ME3
-rule 8 uncovers more (poses whose root stands metres off the pawn under still dialogue gestures), unverified there: section 8.)
-Of the moves, 64 ME2 / 204 ME3 are a body that stood 2.5 m or more off its pawn landing home (the end of a walk away: an exit's
-reset) and 83 / 357 a walk-in from elsewhere; the scene changes are mostly a cut where two or more people jump together (34 / 150),
-five ME2 ones a re-stage onto a node 10 m away, 1 / 28 past 10 m. The shuffles include recurring sizes (6.41 m 22 times on ME2, 4.79
-m 19 times on ME3) with the body as far off its pawn before as after (`arvend_hackett_d`, `quatll_admiralhawk1_d`): the same pairs
+tick, in 73 and 105 scenes; by that measure the refit model has 191 and 350, in 72 and 104.) Of the moves, 64 ME2 / 122 ME3 are a
+body that stood 2.5 m or more off its pawn landing home (the end of a walk away: an exit's reset) and 83 / 159 a walk-in from
+elsewhere; the scene changes are mostly a cut where two or more people jump together (34 / 116), five ME2 ones a re-stage onto a
+node 10 m away, 1 / 6 past 10 m. The shuffles include recurring sizes (6.41 m 22 times on ME2, 4.79 m
+19 times on ME3) with the body as far off its pawn before as after (`arvend_hackett_d`, `quatll_admiralhawk1_d`): the same pairs
 of animations, possibly the mirroring question of rule 6 again [verify]. Per scene: `scratch\pose-census\<game>\far-scenes.csv` (`id`, `far`, `kind`: one kind or
 `mixed: ...`, and the count of each); per jump: `far.csv`. What the layer does with each (section 9): all of them are held by the
 root lock on a human rig; a scene change or a shuffle is then held at the old place until the next line's pose lands on it (the
