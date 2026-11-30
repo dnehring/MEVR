@@ -61,9 +61,9 @@ check(v is not None and v['kind'] == 'shuffle', f'the squadmate 4 m along inside
 check(r['kinds'].get('real') == 2 and r['kinds'].get('shuffle') == 2, f'the tally {r["kinds"]}')
 # On node2 while it stands on node1: its 30-degree re-aim there is another place's facing.
 check(r['offPlaceFacings'] == 1, f'facings of another place: {r["offPlaceFacings"]}')
-# With a larger "similar" the squad stays and the owner's way out stays real (out of the space whatever the threshold).
+# A similar location stays one wherever it lies: with "similar" at 10 m even the 7.5 m way out of the space is dropped.
 r2 = plan.plan_scene('LE2', NAME, conv, lines, {}, 1.0 / 30.0, stage, [], 10.0, plan.MARGIN_M)
-check(r2['kinds'].get('real') == 1, f'similar 10 m: only the way out of the space is real ({r2["kinds"]})')
+check(not r2['kinds'].get('real'), f'similar 10 m: nothing real ({r2["kinds"]})')
 
 if failures:
     print(f'{len(failures)} failed')

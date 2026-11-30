@@ -133,8 +133,8 @@ bool Bind(ue3::Object* mesh, Entry& e) {
         std::string const n = Lower(skel->names[static_cast<std::size_t>(i)]);
         if (head < 0 && n == "head") head = i;
         if (e.pelvis < 0 && n == "pelvis") e.pelvis = i;
-        if (e.leftFoot < 0 && n == "leftfoot") e.leftFoot = i;
-        if (e.rightFoot < 0 && n == "rightfoot") e.rightFoot = i;
+        if (e.leftFoot < 0 && (n == "leftankle" || n == "leftfoot")) e.leftFoot = i;  // (the ME rigs' foot is the ankle)
+        if (e.rightFoot < 0 && (n == "rightankle" || n == "rightfoot")) e.rightFoot = i;
         // The helpers, which jump by design and carry no skin of their own: the IK targets (LHIK, RHIK), the IK poles (*-Swivel:
         // LeftShoulder-Swivel jumped 134 cm with nothing drawn moving), the root's God and Camera.
         bool const helper = (n.size() >= 2 && n.compare(n.size() - 2, 2, "ik") == 0) || n.find("swivel") != std::string::npos || n == "god" ||

@@ -637,21 +637,29 @@ the sequels' adapter in `game/SequelContinuity.inc`, `StageOnceStep`; ME1 has no
   walk-and-talk (`cw::FollowSceneWalk`'s centre), never with the player's own walk: places are where people stand in the room.
 - **Each ask of the stage** (the placement `KeepAtSource` withholds, `Kept::wantAt`) is judged where the person stands
   (`cw::JudgeRestage`): within `worldRestageKeepM` (0.5) of the stage's last ask it is **the same node** (a re-aim: the facing rules
-  above); back within it of the person's home, or onto a node within `worldStageOnceSimilarM` (2 m) of its home inside the space and
-  with no wall or closed door between (`BlockerBetween`, chest high, actors too) it is **dropped**: the person keeps its place and its
-  facing. Farther from home, past the space's edge (its radius, at least `worldStageOnceSpaceMinM` 2 m, plus `worldStageOnceMarginM`
-  1.5 m) or past a wall it is **a real move**: the person's home moves there and it goes there with lane POSE1's rule (put there at
+  above); back within it of the person's home, or onto a node within `worldStageOnceSimilarM` (2 m) of its home with no wall or
+  closed door between (`BlockerBetween`, chest high, actors too), wherever it lies (a step near the space's edge is no way out of it),
+  it is **dropped**: the person keeps its place and its facing. Past a wall, or farther from home and past the space's edge (its
+  radius, at least `worldStageOnceSpaceMinM` 2 m, plus `worldStageOnceMarginM` 1.5 m) or simply farther (not a squadmate) it is **a
+  real move**: the person's home moves there and it goes there with lane POSE1's rule (put there at
   once while out of the player's view's cone, `worldRestageViewDeg`; seen, after `worldRestageWaitS` a walk with the game's AI, the
   circle's walker of kind `restage`, facing on arrival what the stage set for the new node), for anyone the scene sends: the owner
-  and the circle's people too; the squad only out of the space or past a wall (its formation is the player's). **A real move never
+  and the circle's people too; the squad only out of the space or past a wall (its formation is the player's). A stage that repeats
+  a dropped facing for a few ticks is one decision (counted and logged once, written back each tick). **A real move never
   walks a way that passes the player** (`cw::WalkPassesPlayer`: within `worldMoveClearM` of his drawn eyes, or of where his own walk
   takes him in a second, the eyes' smoothed velocity): it waits for him to look away and is then put there. A matinee's move track
   (`TrackMovedLately`) is the scene's own walk and never judged; our circle's walks are never cancelled (a real move waits for them).
 - **The facings of another place**: while the stage's last ask for a person is a node more than `worldRestageKeepM` from where it
   stands (a dropped re-stage, the circle's or the squad's place, a real move still waiting), a facing the stage sets at once is that
-  node's: dropped, the facing drawn kept (`cw::FacingForAnotherPlace`); the game's look-at chain and ME1's re-face for the player
-  (`cw::StepAttention`, at the player's current drawn eyes) still turn the person. Our own puts (`NoteMovedByUs` within 0.5 s) and
-  gradual turns are never dropped.
+  node's (`cw::FacingForAnotherPlace`): whom it points at from the node (`cw::PointedAt`: the scene's people where the stage has them,
+  Shepard's mark and the drawn eyes for the player; the nearest the ray within `worldStageOnceTargetDeg`, 30, between 0.3 and 15 m) is
+  faced from where the person stands (the player at his current drawn eyes), through the facing rules above (a natural turn, or out of
+  sight); pointing at nobody it is dropped, the facing drawn kept. The game's look-at chain and ME1's re-face for the player
+  (`cw::StepAttention`, at the player's current drawn eyes) still turn the person, and with stage once the re-face runs wherever the
+  player stands (ME1's `cw::MayReface` holds it while he stands on Shepard's mark, where the stage's own facings face him; those are now
+  another place's). Our own puts (`NoteMovedByUs` within 0.5 s) and
+  gradual turns are never touched. (The first game run dropped them all, and the faces meant for the player pointed further from
+  him than with the stage's own facings: research section 22.6.)
 - **A line's walk-in under the root lock** (an A/B for the owner, not the default): `[Cinematics] worldPoseWalkIn = lock | hold`,
   `mevr convo walkin lock|hold|auto`. `lock` (POSE1's) draws the walk-in on the spot, the legs stepping where the person stands;
   `hold` (`engine/ScenePose`'s `Request::walkInHold`) holds the body as drawn when the lock began (the face's bones still the
@@ -659,19 +667,24 @@ the sequels' adapter in `game/SequelContinuity.inc`, `StageOnceStep`; ME1 has no
   blend's line now says how long the locks held and how far the drawn feet moved meanwhile (`root locks N (..., N s, the feet moving
   N cm meanwhile; walk-ins held N poses, N ends, the widest blended in N cm)`).
 - **Keys** (`[Cinematics]`, read only while a conversation is held in the world, on by default there): `worldStageOnce` (1),
-  `worldStageOnceSimilarM` (2), `worldStageOnceMarginM` (1.5), `worldStageOnceSpaceMinM` (2), `worldPoseWalkIn` (lock); and POSE1's
+  `worldStageOnceSimilarM` (2), `worldStageOnceMarginM` (1.5), `worldStageOnceSpaceMinM` (2), `worldStageOnceTargetDeg` (30),
+  `worldPoseWalkIn` (lock); and POSE1's
   `worldRestageKeepM`, `worldRestageWaitS`, `worldRestageViewDeg`. With `worldStageOnce = 0` POSE1's layer is as it was (its
   bystander re-stages and the facings eased). Console `mevr convo stageonce [on|off|auto]` (the A/B; prints the scene's tally).
 - **Logs**: `conversation world: stage once: conversation N: the conversation's space round N places ...`, per decision `...: <who>
   at N s (entry E, shot S): the stage asks it onto a node N m from its last, N m from its home, N m from the space's centre: dropped
   (a similar location | back home) | a real move (far from its home | out of the conversation's space | past a wall or a closed door:
   <actor>)` (the first 12 per person), `...: the scene's facing N deg, N deg from the one drawn, is for its stage node N m from where
-  it stands: dropped, it keeps N` (the first 8), `...: still in sight after N s, and its N m way passes the player: it waits for him to
-  look away`, and the end's `conversation world: stage once: conversation N: on (...); the space ...; the stage's asks N: on the same
-  node N, re-stages dropped N (N back home), real N (far N, out of the space N, past a wall N): put there out of sight N, walked N,
-  waiting on a way past the player N; facings of another place dropped N; <who>: ...`. The summary's audit adds `stageOnceDropped`,
-  `stageOnceReal`, `stageOnceFacingsDropped`; the records' `motion.stageOnce` the whole tally; the trail the events `re-stage
-  dropped`, `re-stage real`, `facing of another place dropped`, `place waits`.
+  it stands: it points at <who>: faced from here, N deg | it points at nobody: dropped, it keeps N` (the first 8), `...: still in sight
+  after N s, and its N m way passes the player: it waits for him to look away`, and the end's `conversation world: stage once:
+  conversation N: on (...); the space ...; the stage's asks N: on the same node N, re-stages dropped N (N back home), real N (far N, out
+  of the space N, past a wall N): put there out of sight N, walked N, waiting on a way past the player N; facings of another place
+  faced from here N (...), dropped N; <who>: ...`. The summary's audit adds `stageOnceDropped`, `stageOnceReal`,
+  `stageOnceFacingsDropped`; the records' `motion.stageOnce` the whole tally (`facingsRetargeted` too); the trail the events `re-stage
+  dropped`, `re-stage real`, `facing of another place retargeted|dropped`, `place waits`. Since lane STAGE1 also for every scene (stage
+  once or not): a facing set out of sight at once is among the trail's absorbed events with its raw turn, and each pose jump out of
+  the player's sight is logged with its line (`conversation world: pose jump out of the player's sight: <who> <what> (at N s, entry E
+  (N s into it), shot S) in one tick of N ms`, the first 40 a scene; CENSUS2's asks).
 - **Offline**: `python -I tools/stage-once-plan.py run --game LE2|LE3 --census <pose census facts> --scans <scan folder> [--doors
   <dump>] [--similar M] [--margin M] [--sweep]` judges every census re-stage by the same rule (the space from the stage nodes of the
   scene's opening keys; ME3's scans carry no stage nodes, so its re-stages are judged by the walk-in pose pop that comes with them or

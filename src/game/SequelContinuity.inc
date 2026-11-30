@@ -110,6 +110,7 @@ void ReadContinuitySettings() {
     c.stageOnce.similarUnits = number(L"worldStageOnceSimilarM", 2.0, 0.0, 20.0) * 100.0;
     c.stageOnce.marginUnits = number(L"worldStageOnceMarginM", 1.5, 0.0, 20.0) * 100.0;
     c.stageOnce.minRadiusUnits = number(L"worldStageOnceSpaceMinM", 2.0, 0.0, 20.0) * 100.0;
+    c.stageOnce.targetDeg = number(L"worldStageOnceTargetDeg", 30.0, 0.0, 90.0);
     {
         wchar_t text[16] = {};
         vr::settings_file::String(L"Cinematics", L"worldPoseWalkIn", L"lock", text, static_cast<DWORD>(std::size(text)), path.c_str());
@@ -250,7 +251,8 @@ struct PersonMotion {
     bool pendingReal = false;
     std::optional<double> pendingYaw;
     bool wayLogged = false;
-    unsigned shuffles = 0, real = 0, facingsDropped = 0, facingsLogged = 0, restagesLogged = 0;
+    std::optional<double> lastDroppedYaw;  // the stage's last facing dropped (it repeats a word for a few ticks)
+    unsigned shuffles = 0, real = 0, facingsDropped = 0, facingsRetargeted = 0, facingsLogged = 0, restagesLogged = 0;
 };
 struct SceneMotion {
     std::uint32_t serial = 0;
@@ -273,6 +275,7 @@ struct SceneMotion {
     unsigned cheats = 0, deferred = 0, unseen = 0, timedOut = 0;
     unsigned placeDropped = 0, placeDeferred = 0, placeUnseen = 0, placeWalked = 0;
     unsigned unseenJumps = 0;       // jumps drawn out of the player's sight (not the property's)
+    unsigned unseenLogged = 0;      // ... logged with their line (the first 40)
     double waitedTotalS = 0.0;      // the deferred facings' and places' waits, summed (unseen or timed out)
     bool published = false;         // the bodies published to engine/ScenePose this scene
     // Stage once (lane STAGE1): the conversation's space (where its people stood as it opened), the walk's centre then (the space
@@ -454,8 +457,7 @@ bool StageOnceStep(ue3::Object* actor, PersonMotion& pm, ue3::Vector const& plac
         std::string wall;
         double const stageMove = std::hypot(to.x - pm.stageAt->x, to.y - pm.stageAt->y);
         double const homeUnits = std::hypot(to.x - pm.homeAt->x, to.y - pm.homeAt->y);
-        bool const inSpace = !f.space.have || std::hypot(to.x - f.space.centre.x, to.y - f.space.centre.y) <= cw::SpaceEdge(f.space, limits);
-        if (stageMove > limits.keepUnits && homeUnits > limits.keepUnits && inSpace) {
+        if (stageMove > limits.keepUnits && homeUnits > limits.keepUnits) {
             // A wall or a closed door between where it stands and the new node (chest high): another space.
             Blocker const b = BlockerBetween(actor, ue3::Vector{k->at.x, k->at.y, k->at.z + 50.0f}, ue3::Vector{to.x, to.y, to.z + 50.0f});
             f.blocked = !b.name.empty();
@@ -589,22 +591,68 @@ void ContinuityAfterCamera(ue3::Object* controller) {
             // Stage once: a facing the stage sets at once while its node for the person is not where the person stands (a dropped
             // re-stage, the circle's or the squad's place, a real move still waiting) is that other place's facing: dropped, the body
             // keeps the facing drawn (the look-at chain and ME1's re-face for the player below still turn it).
+            bool retargeted = false;
             if (forAnotherPlace && pm.facing.have && !walking && !MovedByUsLately(actor, 500)) {
                 double const jump = std::abs(std::remainder(facts.actualYawDeg - pm.facing.shownYaw, 360.0));
                 if (jump > std::max(2.0, 360.0 * facts.dtS)) {
-                    ++pm.facingsDropped;
-                    ++gMotion.stageOnce.facingsDropped;
-                    std::string const detail = std::format("the scene's facing {:.0f} deg, {:.0f} deg from the one drawn, is for its stage node "
-                                                           "{:.2f} m from where it stands: dropped, it keeps {:.0f}",
-                        facts.actualYawDeg, jump, pm.stageAt ? std::hypot(pm.stageAt->x - place->x, pm.stageAt->y - place->y) / 100.0 : 0.0,
-                        pm.facing.shownYaw);
-                    NoteTrailEvent(nowMs, pm.name, "facing of another place dropped", detail);
-                    if (pm.facingsLogged++ < 8) {
-                        log::Info("conversation world: stage once: {} at {:.1f} s (entry {}, shot {}): {}", pm.name, at, entry, gShots, detail);
+                    // Whom the stage's facing points at from its node (one of the scene's people, or the player: his drawn eyes or
+                    // Shepard's mark): faced from where the person stands instead, through the facing rules below (turned to at a
+                    // natural pace or out of sight); pointing at nobody, it is dropped (the facing drawn kept).
+                    std::optional<double> toward;
+                    std::string target;
+                    if (pm.stageAt) {
+                        // The candidates where the stage has them (its node for each person, Shepard's mark and the drawn eyes for the
+                        // player), and where each is faced from here (where they stand; the drawn eyes).
+                        std::vector<cw::Vec3> nodes, faceAt;
+                        std::vector<std::string> names;
+                        if (gDrawnEyes) {
+                            cw::Vec3 const eyes{gDrawnEyes->x, gDrawnEyes->y, gDrawnEyes->z};
+                            nodes.push_back(eyes);
+                            faceAt.push_back(eyes);
+                            names.push_back("the player");
+                            if (gC.markAt.x != 0.0f || gC.markAt.y != 0.0f) {
+                                nodes.push_back(Cw(gC.markAt));
+                                faceAt.push_back(eyes);
+                                names.push_back("the player (Shepard's mark)");
+                            }
+                        }
+                        for (ue3::Object* const other : Speakers(gC.controller, player)) {
+                            if (other == actor || other == pawn || other == player || other == nullptr || !ue3::runtime::IsAlive(other)) continue;
+                            if (auto const there = player::Location(other)) {
+                                auto const om = gMotion.people.find(other);
+                                bool const known = om != gMotion.people.end();
+                                nodes.push_back(Cw(known && om->second.stageAt ? *om->second.stageAt : *there));
+                                faceAt.push_back(Cw(*there));
+                                names.push_back(known ? om->second.name : ShortName(other));
+                            }
+                        }
+                        int const i = cw::PointedAt(Cw(*pm.stageAt), facts.actualYawDeg, nodes, gContinuity.stageOnce.targetDeg);
+                        if (i >= 0 && std::hypot(faceAt[static_cast<std::size_t>(i)].x - place->x, faceAt[static_cast<std::size_t>(i)].y - place->y) > 30.0) {
+                            cw::Vec3 const& f = faceAt[static_cast<std::size_t>(i)];
+                            toward = std::atan2(f.y - place->y, f.x - place->x) * (180.0 / 3.14159265358979323846);
+                            target = names[static_cast<std::size_t>(i)];
+                        }
+                    }
+                    // (The stage repeats its word each tick for a while: one decision per word, within a degree.)
+                    bool const news = !pm.lastDroppedYaw || std::abs(std::remainder(facts.actualYawDeg - *pm.lastDroppedYaw, 360.0)) > 1.0;
+                    pm.lastDroppedYaw = facts.actualYawDeg;
+                    if (news) {
+                        ++(toward ? pm.facingsRetargeted : pm.facingsDropped);
+                        ++(toward ? gMotion.stageOnce.facingsRetargeted : gMotion.stageOnce.facingsDropped);
+                        std::string const detail = std::format("the scene's facing {:.0f} deg, {:.0f} deg from the one drawn, is for its stage "
+                                                               "node {:.2f} m from where it stands: {}",
+                            facts.actualYawDeg, jump, pm.stageAt ? std::hypot(pm.stageAt->x - place->x, pm.stageAt->y - place->y) / 100.0 : 0.0,
+                            toward ? std::format("it points at {}: faced from here, {:.0f} deg", target, *toward)
+                                   : std::format("it points at nobody: dropped, it keeps {:.0f}", pm.facing.shownYaw));
+                        NoteTrailEvent(nowMs, pm.name, toward ? "facing of another place retargeted" : "facing of another place dropped", detail);
+                        if (pm.facingsLogged++ < 8) {
+                            log::Info("conversation world: stage once: {} at {:.1f} s (entry {}, shot {}): {}", pm.name, at, entry, gShots, detail);
+                        }
                     }
                     TurnBodyTo(actor, *rot, pm.facing.shownYaw);
                     if (auto const after = player::Rotation(actor)) rot = after;
-                    facts.actualYawDeg = pm.facing.shownYaw;
+                    facts.actualYawDeg = toward ? *toward : pm.facing.shownYaw;
+                    retargeted = toward.has_value();
                 }
             }
             facts.nowS = at;
@@ -620,7 +668,10 @@ void ContinuityAfterCamera(ue3::Object* controller) {
                 double const dx = gDrawnEyes->x - place->x, dy = gDrawnEyes->y - place->y;
                 std::optional<HeadPose> const head = HeadPoseOf(actor);
                 double const headAbove = head ? head->at.z - place->z : 1e9;
-                if (std::hypot(dx, dy) <= gContinuity.turnWithinUnits && std::hypot(dx, dy) > 20.0 && cw::MayReface(fromMark, headAbove)) {
+                // (ME1's rule holds the re-face while the player stands on Shepard's mark, where the stage's facings face him; with
+                // stage once those facings are another place's and dropped or faced from here, so the re-face runs wherever he stands.)
+                double const markGate = StageOnceOn() ? 1e9 : fromMark;
+                if (std::hypot(dx, dy) <= gContinuity.turnWithinUnits && std::hypot(dx, dy) > 20.0 && cw::MayReface(markGate, headAbove)) {
                     facts.playerBearingDeg = std::atan2(dy, dx) * kDegPerRad;
                 }
             }
@@ -676,7 +727,10 @@ void ContinuityAfterCamera(ue3::Object* controller) {
                                   "the partner", step.cheat.oldOffDeg, step.cheat.newOffDeg, facts.placeAskUnits / 100.0, step.cheat.partnerGainDeg)
                     : std::string();
                 NoteTrailEvent(nowMs, pm.name, kind, detail + lens);
-                if (step.event == cw::FacingEvent::Cheat || step.event == cw::FacingEvent::Deferred) {
+                // (A facing set out of sight at once is absorbed too, with its raw turn: CENSUS2's calibration; one taken after a wait
+                // was absorbed as its deferral.)
+                if (step.event == cw::FacingEvent::Cheat || step.event == cw::FacingEvent::Deferred ||
+                    (step.event == cw::FacingEvent::Unseen && step.sceneTurnDeg > 0.0)) {
                     TrailAbsorbed a;
                     a.ms = nowMs;
                     a.who = pm.name;
@@ -735,7 +789,8 @@ void ContinuityAfterCamera(ue3::Object* controller) {
                                                                 : std::string(": its last line with the player is over (ME1's way home)"));
                 }
             }
-            if (step.write) {
+            // (A retargeted facing is a word of ours, not the pawn's rotation: the body drawn is the step's whatever it decided.)
+            if (step.write || (retargeted && std::abs(std::remainder(step.yawDeg - YawDeg(*rot), 360.0)) > 0.05)) {
                 TurnBodyTo(actor, *rot, step.yawDeg);
                 if (auto const after = player::Rotation(actor)) rot = after;
             }
@@ -853,7 +908,14 @@ void ContinuityAfterCamera(ue3::Object* controller) {
             if (unseen) {
                 ++pm.unseenJumps;
                 ++gMotion.unseenJumps;
-                NoteTrailEvent(nowMs, pm.name, "jump out of sight", cw::Describe(jump));
+                double const intoLine = static_cast<double>(nowMs - gMotion.entryMs) / 1000.0;
+                std::string const what = std::format("{} (at {:.1f} s, entry {} ({:.2f} s into it), shot {})", cw::Describe(jump), at, entry, intoLine,
+                    gShots);
+                NoteTrailEvent(nowMs, pm.name, "jump out of sight", what);
+                // (Named in the log with its line, the first 40 a scene: the trail keeps only the last 30 s. CENSUS2's ask.)
+                if (gMotion.unseenLogged++ < 40) {
+                    log::Info("conversation world: pose jump out of the player's sight: {} {} in one tick of {:.0f} ms", pm.name, what, dt * 1000.0);
+                }
             }
             if (jump.Any() && !unseen) {
                 ++pm.jumps;
@@ -991,28 +1053,30 @@ std::string StageOnceText() {
     cw::StageOnceTally const& t = gMotion.stageOnce;
     std::string people;
     for (auto const& [actor, pm] : gMotion.people) {
-        if (pm.shuffles + pm.real + pm.facingsDropped == 0) continue;
-        people += std::format("{}{}: dropped {}, real {}, facings of another place dropped {}", people.empty() ? "" : "; ", pm.name, pm.shuffles,
-            pm.real, pm.facingsDropped);
+        if (pm.shuffles + pm.real + pm.facingsDropped + pm.facingsRetargeted == 0) continue;
+        people += std::format("{}{}: dropped {}, real {}, facings of another place faced from here {}, dropped {}", people.empty() ? "" : "; ",
+            pm.name, pm.shuffles, pm.real, pm.facingsRetargeted, pm.facingsDropped);
     }
     return std::format("{} (worldStageOnce; worldStageOnceSimilarM {:.1f}, worldStageOnceMarginM {:.1f}); the space {}; the stage's asks {}: on the "
                        "same node {}, re-stages dropped {} ({} back home), real {} (far {}, out of the space {}, past a wall {}): put there out "
-                       "of sight {}, walked {}, waiting on a way past the player {}; facings of another place dropped {}{}{}",
+                       "of sight {}, walked {}, waiting on a way past the player {}; facings of another place faced from here {} (at whom they "
+                       "point, worldStageOnceTargetDeg {:.0f}), dropped {}{}{}",
         StageOnceOn() ? "on" : "off", gContinuity.stageOnce.similarUnits / 100.0, gContinuity.stageOnce.marginUnits / 100.0,
         gMotion.space.have ? std::format("{} places, radius {:.2f} m", gMotion.space.people, gMotion.space.radiusUnits / 100.0) : std::string("none"),
-        t.asks, t.same, t.shuffles, t.home, t.real, t.distant, t.outOfSpace, t.blocked, t.realUnseen, t.realWalked, t.realWaitedForWay, t.facingsDropped,
-        people.empty() ? "" : "; ", people);
+        t.asks, t.same, t.shuffles, t.home, t.real, t.distant, t.outOfSpace, t.blocked, t.realUnseen, t.realWalked, t.realWaitedForWay,
+        t.facingsRetargeted, gContinuity.stageOnce.targetDeg, t.facingsDropped, people.empty() ? "" : "; ", people);
 }
 std::string StageOnceJson() {
     cw::StageOnceTally const& t = gMotion.stageOnce;
     bool const mine = gMotion.serial == gC.serial && gC.serial != 0;
     return std::format("{{\"on\": {}, \"similarM\": {:.2f}, \"marginM\": {:.2f}, \"spaceRadiusM\": {:.2f}, \"asks\": {}, \"same\": {}, \"dropped\": {}, "
                        "\"home\": {}, \"real\": {}, \"far\": {}, \"outOfSpace\": {}, \"blocked\": {}, \"realUnseen\": {}, \"realWalked\": {}, "
-                       "\"realWaitedForWay\": {}, \"facingsDropped\": {}, \"walkIn\": \"{}\"}}",
+                       "\"realWaitedForWay\": {}, \"facingsDropped\": {}, \"facingsRetargeted\": {}, \"walkIn\": \"{}\"}}",
         StageOnceOn() ? "true" : "false", gContinuity.stageOnce.similarUnits / 100.0, gContinuity.stageOnce.marginUnits / 100.0,
         mine && gMotion.space.have ? gMotion.space.radiusUnits / 100.0 : -1.0, mine ? t.asks : 0u, mine ? t.same : 0u, mine ? t.shuffles : 0u,
         mine ? t.home : 0u, mine ? t.real : 0u, mine ? t.distant : 0u, mine ? t.outOfSpace : 0u, mine ? t.blocked : 0u, mine ? t.realUnseen : 0u,
-        mine ? t.realWalked : 0u, mine ? t.realWaitedForWay : 0u, mine ? t.facingsDropped : 0u, gContinuity.walkInHold ? "hold" : "lock");
+        mine ? t.realWalked : 0u, mine ? t.realWaitedForWay : 0u, mine ? t.facingsDropped : 0u, mine ? t.facingsRetargeted : 0u,
+        gContinuity.walkInHold ? "hold" : "lock");
 }
 
 // The scene's end (game/SequelConversationWorld's End).

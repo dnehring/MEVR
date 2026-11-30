@@ -80,17 +80,21 @@ RestageVerdict JudgeRestage(RestageFacts const& facts, StageOnceLimits const& li
         return v;
     }
     v.kind = Restage::Real;
-    if (facts.space.have && v.fromCentreUnits > SpaceEdge(facts.space, limits)) {
-        v.why = RestageWhy::OutOfSpace;
-        return v;
-    }
     if (facts.blocked) {
-        v.why = RestageWhy::Blocked;
+        v.why = RestageWhy::Blocked;  // another room, however near
         return v;
     }
-    if (limits.farMoves && v.homeUnits > limits.similarUnits) {
-        v.why = RestageWhy::Far;
-        return v;
+    // A similar location stays one wherever it lies (a step near the space's edge is no way out of it: Miranda's 1.2 m at her first
+    // meeting, the owner standing at the edge, 2026-11-30's run).
+    if (v.homeUnits > limits.similarUnits) {
+        if (facts.space.have && v.fromCentreUnits > SpaceEdge(facts.space, limits)) {
+            v.why = RestageWhy::OutOfSpace;
+            return v;
+        }
+        if (limits.farMoves) {
+            v.why = RestageWhy::Far;
+            return v;
+        }
     }
     v.kind = Restage::Shuffle;
     v.why = RestageWhy::Similar;
@@ -99,6 +103,23 @@ RestageVerdict JudgeRestage(RestageFacts const& facts, StageOnceLimits const& li
 
 bool FacingForAnotherPlace(Vec3 const& standsAt, Vec3 const& stageAt, StageOnceLimits const& limits) {
     return limits.on && Flat(standsAt, stageAt) > limits.keepUnits;
+}
+
+int PointedAt(Vec3 const& from, double yawDeg, std::span<Vec3 const> candidates, double maxDeg) {
+    constexpr double kDegPerRad = 180.0 / 3.14159265358979323846;
+    int best = -1;
+    double bestOff = maxDeg;
+    for (std::size_t i = 0; i < candidates.size(); ++i) {
+        double const d = Flat(candidates[i], from);
+        if (d < 30.0 || d > 1500.0) continue;
+        double const bearing = std::atan2(candidates[i].y - from.y, candidates[i].x - from.x) * kDegPerRad;
+        double const off = std::abs(std::remainder(bearing - yawDeg, 360.0));
+        if (off < bestOff) {
+            bestOff = off;
+            best = static_cast<int>(i);
+        }
+    }
+    return best;
 }
 
 bool WalkPassesPlayer(Vec3 const& from, Vec3 const& to, Vec3 const& eyes, Vec3 const& walkVelocity, double clearUnits, double aheadS) {

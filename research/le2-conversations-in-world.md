@@ -1561,15 +1561,22 @@ Each ask the source hook withholds (`Kept::wantAt`) is judged where the person s
 1. Within `worldRestageKeepM` (0.5 m) of the stage's last ask: **the same node** (a re-aim; section 21's facing rules).
 2. Within it of the person's **home** (where the scene first had it, the stage's opening placement; moved only by a real move):
    **dropped** (back home: it never left).
-3. Past the **space**'s edge: **real** (out of the space). The space is the centre of the conversation's people and Shepard's mark as
-   it is placed and the farthest of them from it (`cw::SpaceOf`); its edge that radius (at least `worldStageOnceSpaceMinM` 2 m) plus
-   `worldStageOnceMarginM` (1.5 m); it moves with the circle's centre when the circle follows a walk-and-talk, never with the player.
-4. A wall or a closed door between where it stands and the new node (`BlockerBetween`, chest high, actors too): **real**.
-5. More than `worldStageOnceSimilarM` (2 m) from its home: **real** (far), except a squadmate (the squad's formation is the player's).
-6. Else **dropped** (a similar location).
+3. A wall or a closed door between where it stands and the new node (`BlockerBetween`, chest high, actors too): **real**.
+4. Within `worldStageOnceSimilarM` (2 m) of its home: **dropped** (a similar location), wherever it lies: a step near the space's edge
+   is no way out of it (the first game run judged the owner's 1.2 m step at Miranda's first meeting "out of the space", as she stood
+   at its edge; fixed the same hour, section 22.6).
+5. Farther, and past the **space**'s edge: **real** (out of the space). The space is the centre of the conversation's people and
+   Shepard's mark as it is placed and the farthest of them from it (`cw::SpaceOf`); its edge that radius (at least
+   `worldStageOnceSpaceMinM` 2 m) plus `worldStageOnceMarginM` (1.5 m); it moves with the circle's centre when the circle follows a
+   walk-and-talk, never with the player.
+6. Farther, inside the space: **real** (far), except a squadmate (the squad's formation is the player's): **dropped**.
 A dropped re-stage keeps the person's place and facing; while the stage's last ask is a node away from where the person stands, the
-stage's facings set at once are that node's and are dropped too (`cw::FacingForAnotherPlace`; our own puts and gradual turns are
-not); the look-at chain and ME1's re-face for the player still turn it. A real move moves the person's home and goes through section
+stage's facings set at once are that node's (`cw::FacingForAnotherPlace`; our own puts and gradual turns are never touched): whom
+such a facing points at from the node (`cw::PointedAt`: the scene's people where the stage has them, Shepard's mark and the drawn eyes
+for the player, the nearest the ray within `worldStageOnceTargetDeg` 30, between 0.3 and 15 m) is faced from where the person stands
+through section 21's facing rules; pointing at nobody it is dropped. The look-at chain still turns heads, and ME1's re-face for the
+player runs wherever he stands (its hold on Shepard's mark, `cw::MayReface`, assumed the stage's facings face him there). Both came
+out of the game runs (section 22.6). A real move moves the person's home and goes through section
 21's place rule for anyone the scene sends (put there at once while out of the player's view cone, else after `worldRestageWaitS`
 walked there with the game's AI, facing on arrival what the stage set for the node), never on a way that passes the player
 (`cw::WalkPassesPlayer`: within `worldMoveClearM` of the drawn eyes or of where his walk takes him in a second): such a move waits for
@@ -1585,22 +1592,23 @@ pop that comes with them (the authored walk's size) or left unknown.
 | | ME2 | ME3 |
 |---|---|---|
 | re-stages onto another node (scenes shown in the world) | 1,040 in 174 scenes | 544 in 98 scenes |
-| dropped (camera cheats / shuffles) | 534 (51%): 3 / 531 (326 a similar location, 137 back home, 68 near by its walk-in) | 181 (33%), by their walk-ins |
-| real moves (walked or out of sight) | 370 (36%) in 78 scenes: far 284, out of the space 79, past a door 7 | 27 (5%) in 16 scenes |
+| dropped (camera cheats / shuffles) | 545 (52%): 3 / 542 (336 a similar location, 138 back home, 68 near by its walk-in) | 181 (33%), by their walk-ins |
+| real moves (walked or out of sight) | 359 (35%) in 78 scenes: far 284, out of the space 64, past a door 11 | 27 (5%) in 16 scenes |
 | unknown (no stage places in the scans) | 136 in 63 scenes | 336 in 79 scenes |
-| who, real / dropped | the owner 178 / 282, others 184 / 120, the squad 8 / 132 | |
-| how far a real move goes (from home) | median 5.3 m; quartiles 3.0 and 12.3 m | |
-| facings of another place dropped (first way through) | 74 (431 other facings of 10 deg or more left to section 21) | 0 |
+| who, real / dropped | the owner 171 / 289, others 180 / 124, the squad 8 / 132 | |
+| how far a real move goes (from home) | median 5.4 m; quartiles 3.0 and 12.7 m | |
+| facings of another place (first way through) | 76 (429 other facings of 10 deg or more left to section 21) | 0 |
 | the space's radius (130 scenes with re-stages and stage places) | median 2.3 m; quartiles 1.3 and 6.0 m; 90% 10.3 m | |
 
 What the player sees per re-stage: before (section 21 alone) ME2's re-stages made 170 turns of 10 degrees or more (eased in view or
-set out of sight) and 293 bystander moves, in 93 scenes; after, the 534 dropped ones show nothing and 370 real ones are walks or
+set out of sight) and 293 bystander moves, in 93 scenes; after, the 545 dropped ones show nothing and 359 real ones are walks or
 out-of-sight moves in 78 scenes (owners included, who section 21 never moved). ME3: 15 turns and 33 bystander moves before, 27 real
 moves after (the rest judged in the game, where the places are known).
 
-The thresholds across every ME2 scene (re-stages dropped / real): `worldStageOnceSimilarM` 1 m 333 / 571, 1.5 m 444 / 460, **2 m 534
-/ 370**, 2.5 m 563 / 342, 3 m 609 / 296, 4 m 647 / 258 (the margin 1.5 m; 0.5 m or 3 m moves at most 41 either way). 2 m is the
-"similar location" (two steps; the median re-stage is 1.76 m); the real moves it leaves are mostly much farther (median 5.3 m).
+The thresholds across every ME2 scene (re-stages dropped / real): `worldStageOnceSimilarM` 1 m 334 / 570, 1.5 m 447 / 457, **2 m 545
+/ 359**, 2.5 m 581 / 324, 3 m 628 / 277, 4 m 671 / 234 (the margin 1.5 m; 0.5 m or 3 m moves at most 5 either way since a similar
+location stays one wherever it lies). 2 m is the "similar location" (two steps; the median re-stage is 1.76 m); the real moves it
+leaves are mostly much farther (median 5.4 m).
 
 **The pose pops over 3 m.** The census's "as is" class (196 pops in 73 ME2 scenes, 351 in 105 ME3 scenes) comes with a re-stage of
 the same person in only 58 of ME2's (46 real, 12 dropped) and 15 of ME3's; the rest (138 and 336) are walks inside a line's own
@@ -1634,16 +1642,60 @@ clearance of the drawn eyes or of where the player's walk (the eyes' velocity, s
 The scene's own walks are untouched: a matinee's move track is never judged, and a circle or squad walk under way is never cancelled (a
 real move waits for it to end).
 
-### 22.6 In the game (fake headset)
+### 22.6 In the game (fake headset, 2026-11-30 06:29-07:14, stretch `20261130-063112-020-LE2-stage1`)
 
-(Filled in below after the runs.)
+One launch, hot reload between passes; each pass `tools/scene-reach.ps1 -NoPrep` (the run's walk check: the test stick pushed at
+each wheel, 3 s back after each pick, so the player walked 8.9-9.1 m in every play of Miranda's scene) after the console's switches;
+the fake headset at about 30 fps. Miranda's first meeting (`procer_vixen_intro_d`, Save_0991, the E0, E1, E2, E7, E8 ... path):
+
+| Pass | Re-stages (dropped / real) | Facings of another place (faced from here / dropped) | Pose jumps seen / out of sight | speaker-behind | face-off-you mean, past 35 deg | too-close | eyes-off-body |
+|---|---|---|---|---|---|---|---|
+| off (section 21 alone) | (2 turned to out of sight, 9 facings out of sight, 5 cheats) | - | 0 / 7 | 22.5 s | 27 deg, 51 of 175 | 0.71 m | 1.1 s |
+| on, the first rule (a step at the edge "out of the space") | 2 / 1 (Miranda put on her node out of sight) | - / 10 (repeats counted) | 0 / 6 | 18.1 s | 34, 60 of 169 | 0.70 | 1.1 s |
+| on, all dropped | 3 / 0 | - / 8 | 0 / 4 | 17.3 s | 42, 74 of 172 | 0.70 | 1.0 s |
+| on, all dropped, walk-ins held | 3 / 0 | - / 7 | 0 / 4 | 17.5 s | 40, 75 of 170 | 0.71 | 1.0 s |
+| on, faced at whom they point | 3 / 0 | 5 / 3 | 0 / 10 | 17.4 s | 38, 89 of 204 | 0.70 | 1.0 s |
+| **on, final** (also ME1's re-face wherever the player stands) | 3 / 0 | 27 / 30 | 0 / 13 | **17.4 s** | **30, 53 of 168** | 0.70 | 1.0 s |
+
+What the runs taught, each fixed in the next build: (1) a similar location must stay one near the space's edge (the owner's 1.2 m
+step at the edge had been "out of the space": the rule's order, section 22.2); (2) dropping every facing of another place left faces
+meant for the player 15 degrees further from him (27 to 42): the stage's facings carry whom to face, so they are now faced from where
+the person stands at whom they point (`cw::PointedAt`), and (3) ME1's re-face for the player was held while he stood on Shepard's mark
+(`cw::MayReface`: the stage's own facings face him there), which no longer holds once those facings are another place's: it now runs
+wherever he stands. Final against off: speaker-behind 22.5 to 17.4 s, face-off-you 27 to 30 degrees mean (51 to 53 samples past 35),
+too-close and eyes-off-body the same (Shepard's head 0.41 m from the eyes for 1 s at the scene's end in every pass), no pose jump in the
+player's sight in any pass. Left as found: Wilson speaks to the player from behind (his squad place) in every pass, off included; and
+in the final pass the stage re-asserted Jacob's facings many times (31 taken for the camera's cheats, 25 faced from here, 29 dropped):
+no jump in sight came of it, but whether he fidgets wants the headset (a retargeted word judged by the cheat test is a follow-up).
+
+**The walk-ins (`worldPoseWalkIn`)**, the same scene, stage once on: under `lock` the drawn feet moved 392-400 cm while Jacob's 2.41 m
+walk-in was held (3.4 s locked), 306 cm under Miranda's 0.83 m one and 34 cm under Wilson's 1.34 m one; under `hold` 72, 116 and 34 cm,
+each hold ending in one blend into the animation's pose (60, 24 and 98 cm, blended, no pop). The legs' stepping on the spot is mostly
+gone with the hold; whether a body held still for up to 2 s reads better than legs stepping is the owner's call.
+
+**The second scene.** The play-next list's reachable Normandy scene, `norcv_starter_h` (Jack), was not streamed from the career's save
+(`BioD_Nor_350Henchmen` not loaded; scene-reach refuses to teleport into a level not drawn), and no other play-next scene has a route
+this machine's saves reach. `normw_starter_h` (Samara's, reached before) played off and on: the game ended it after 3 and 4 lines
+(19 and 30 s) and its next conversation (`normw_relationship_01_h`, 20 s): the stage asked 0 and 1 times, nothing re-staged, 0 pose
+jumps either way. So the A/B with re-stages rests on one scene; the census (22.3) is the breadth.
+
+Not seen in a run: a real move walked (Miranda's was put out of sight in the first rule's pass), `WalkPassesPlayer` refusing one, the
+blocked (wall) verdict, a walk-and-talk, ME3.
 
 ### 22.7 What is not done
 
 - **The headset**: nothing here was seen by a person (notes/headset-checklist.md has the line).
 - **ME3 in the game**: built and unit-tested, not run; ME3's hub people are stunt actors (no pawn): their re-stages are judged and
   counted, never carried out (the authored composition stays, as before).
-- **The true skip of a walk-in** (the animation started at its arrival frame) is not built; the hold is its stand-in.
+- **The true skip of a walk-in** (the animation started at its arrival frame) is not built; the hold is its stand-in. CENSUS2's
+  `walkins.csv` (`scratch\census2\run-le2-90`) now names each walk-in's arrival frame (set, sequence, time), the input such a skip needs.
+- **A facing faced from here, judged by the camera-cheat test**: a retargeted word goes through section 21's facing rules whole, so
+  the cheat test can drop a turn toward a person (Jacob's 31 in the final pass); a word of ours could skip that test. Not changed
+  without a run.
+- **Not seen in a run**: a real move walked, `cw::WalkPassesPlayer` refusing a way, the wall verdict, a walk-and-talk's moving space.
+- **The offline plan** counts the facings of another place but does not model which are faced from here (it has no live places).
+- **CENSUS2's test vector** (`tests/continuity-vector.json`, three one-bone cases through `StepRootLock` and `Advance`): not on this
+  branch; the test that reads it is a follow-up for when the two land together.
 - **ME1**: no re-stage onto another node exists there (research/103 4.3); its adapter does not call the core. Its objects compared
   with main's (both built in the same tree, COFF sections without the debug ones, COMDATs by symbol): `SequelConversationWorld` the
   same (its LE1 compile holds no code; only the debug-derived `.chks64` differs), ME1's own `game/ConversationWorld`,

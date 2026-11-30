@@ -313,21 +313,23 @@ def judge(restage, walk, places, yaws, conv, lines_by_label, space, doors, pose_
     if away <= KEEP_M:
         verdict.update(kind='shuffle', why='its own place (within worldRestageKeepM)')
         return verdict
-    if space is not None:
-        edge = max(space['radius'] / 100.0, MIN_RADIUS_M) + margin_m
-        verdict['fromCentreM'] = round(flat(space['centre'], to) / 100.0, 2)
-        if verdict['fromCentreM'] > edge:
-            verdict.update(kind='real', why=f'out of the space ({verdict["fromCentreM"]:.1f} m from its centre, its edge {edge:.1f})')
-            return verdict
     if stand is not None:
         for d in doors:
             gap, between = near_segment((d[1], d[2]), stand, to)
             if between and gap <= DOOR_M * 100.0:
                 verdict.update(kind='real', why=f'past a door ({d[0]})')
                 return verdict
-    if away > similar_m and not actor.startswith('hench_'):  # (the squad's formation is the player's: far alone never moves it)
-        verdict.update(kind='real', why=f'far ({away:.1f} m from where it stands)')
-        return verdict
+    # A similar location stays one wherever it lies (a step near the space's edge is no way out of it).
+    if away > similar_m:
+        if space is not None:
+            edge = max(space['radius'] / 100.0, MIN_RADIUS_M) + margin_m
+            verdict['fromCentreM'] = round(flat(space['centre'], to) / 100.0, 2)
+            if verdict['fromCentreM'] > edge:
+                verdict.update(kind='real', why=f'out of the space ({verdict["fromCentreM"]:.1f} m from its centre, its edge {edge:.1f})')
+                return verdict
+        if not actor.startswith('hench_'):  # (the squad's formation is the player's: far alone never moves it)
+            verdict.update(kind='real', why=f'far ({away:.1f} m from where it stands)')
+            return verdict
     verdict.update(kind='shuffle', why=f'a similar location ({away:.1f} m from where it stands)')
     return verdict
 

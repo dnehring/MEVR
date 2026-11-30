@@ -81,6 +81,15 @@ void TestJudge() {
     v = cw::JudgeRestage(f, l);
     CHECK(v.kind == cw::Restage::Real && v.why == cw::RestageWhy::Blocked);
     f.blocked = false;
+    // A step near the space's edge is no way out of it (Miranda's 1.2 m at her first meeting, the owner at the edge): a similar
+    // location stays one wherever it lies.
+    {
+        cw::RestageFacts e = f;
+        e.home = e.stageAt = {500.0, 0.0, 0.0};
+        e.to = {620.0, 0.0, 0.0};  // 4.2 m from the centre, past its 3.5 m edge
+        v = cw::JudgeRestage(e, l);
+        CHECK(v.kind == cw::Restage::Shuffle && v.why == cw::RestageWhy::Similar && v.fromCentreUnits > cw::SpaceEdge(e.space, l));
+    }
     // After a dropped shuffle (the stage has it on another node), the way back home is dropped too: it never left.
     f.stageAt = {0.0, 150.0, 0.0};
     f.to = {20.0, 0.0, 0.0};
@@ -125,6 +134,14 @@ void TestFacingAndWay() {
     CHECK(!cw::WalkPassesPlayer({-300.0, 200.0, 0.0}, {300.0, 200.0, 0.0}, eyes, {0.0, -140.0, 0.0}, 70.0));
     // A walk that ends beside the player but never passes within the clearance.
     CHECK(!cw::WalkPassesPlayer({400.0, 0.0, 0.0}, {100.0, 0.0, 0.0}, eyes, {}, 70.0));
+    // Whom the stage's facing on its node points at: the candidate nearest its ray within the limit, not too near nor too far.
+    std::vector<cw::Vec3> const who{{300.0, 0.0, 0.0}, {0.0, 300.0, 0.0}, {10.0, 10.0, 0.0}, {2000.0, 50.0, 0.0}};
+    cw::Vec3 const node{0.0, 0.0, 0.0};
+    CHECK(cw::PointedAt(node, 5.0, who, 30.0) == 0);     // straight at the first
+    CHECK(cw::PointedAt(node, 80.0, who, 30.0) == 1);    // 10 degrees off the second
+    CHECK(cw::PointedAt(node, 45.0, who, 30.0) == -1);   // between them, 45 degrees off each: nobody (the third too near)
+    CHECK(cw::PointedAt(node, 1.0, std::vector<cw::Vec3>{{2000.0, 50.0, 0.0}}, 30.0) == -1);  // 20 m away: past the reach
+    CHECK(cw::PointedAt(node, 180.0, who, 30.0) == -1);  // behind: nobody
 }
 
 // The census's pose pops "over 3 m" (research/103's "as is" class) as engine/ScenePose draws them: the root lock runs before the blend

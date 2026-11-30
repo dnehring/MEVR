@@ -1503,10 +1503,11 @@ These unblock the most: almost every other entry gets smaller once they land.
   Stage once (lane STAGE1, 2026-11-30, research/le2-conversations-in-world.md section 22): one place per person for the whole
   conversation on both sequels. Each re-stage the stage asks for is judged where the person stands (the core's `cw::JudgeRestage`,
   `core/vr/StageOnce`, unit-tested; the adapter `game/SequelContinuity.inc`): to a similar location (within `worldStageOnceSimilarM`
-  2 m of its home) inside the conversation's space with no wall between it is dropped with its facing, and the stage's later facings
-  for that other place too; farther, out of the space or past a wall it is a real move, walked with the game's AI or carried out of
-  the player's sight, never on a way past the player (`cw::WalkPassesPlayer`). Offline over the census
-  (`tools/stage-once-plan.py`): of ME2's 1,040 re-stages 534 dropped (3 of them the camera's cheats), 370 real moves, 136 in scenes the
+  2 m of its home) with no wall between it is dropped, the person keeping its place, and the stage's later facings for that other
+  place are faced from where it stands at whom they point (`cw::PointedAt`), else dropped; farther (out of the conversation's space,
+  or anywhere for all but the squad) or past a wall it is a real move, walked with the game's AI or carried out of the player's sight,
+  never on a way past the player (`cw::WalkPassesPlayer`); ME1's re-face for the player runs wherever he stands. Offline over the census
+  (`tools/stage-once-plan.py`): of ME2's 1,040 re-stages 545 dropped (3 of them the camera's cheats), 359 real moves, 136 in scenes the
   scans have no stage for; ME3's 544 judged only by the walk-in that comes with them (no stage nodes in its scans). A walk-in under the
   root lock may be held still instead of walked on the spot (`worldPoseWalkIn = hold`, an A/B, off). Keys on in the world mode, for
   the owner's yes (docs/systems/conversations-world.md "Stage once").

@@ -13,10 +13,12 @@
 // prefer the prior movements to make the movements more fluid ... remove jumps if it means they end up in a similar location", and
 // "Ideally I want a robust fix" (a rule, no per-scene list). So a re-stage is judged where the person stands:
 //   - the same node (the stage asking again within keepUnits of its last ask): a re-aim, left to the facing rules (SceneContinuity);
-//   - a shuffle: the new node within similarUnits of the person's home (where the scene first had it, moved only by a real move),
-//     inside the conversation's space and with no wall or closed door between: dropped. The person keeps its place and its facing,
-//     and the stage's facings for that node (a place it doesn't stand at) are dropped after it (FacingForAnotherPlace);
-//   - a real move: farther, out of the space, or past a wall: the scene really sends the person somewhere. The adapter carries it
+//   - a shuffle: the new node within similarUnits of the person's home (where the scene first had it, moved only by a real move)
+//     with no wall or closed door between, wherever it lies (a step near the space's edge is no way out of it), or farther but inside
+//     the conversation's space for a squadmate: dropped. The person keeps its place and its facing, and the stage's facings for that
+//     node (a place it doesn't stand at) are dropped after it (FacingForAnotherPlace);
+//   - a real move: past a wall, or farther than similarUnits and out of the space (anyone) or far (not the squad): the scene really
+//     sends the person somewhere. The adapter carries it
 //     out with lane POSE1's re-stage rule: put there while out of the player's sight, else walked there with the game's AI after a
 //     wait, never on a way that passes the player (WalkPassesPlayer).
 // The space is where the conversation's people stand as it opens (SpaceOf: their centre and the farthest of them), moved with the
@@ -32,6 +34,7 @@ struct StageOnceLimits {
     double marginUnits = 150.0;     // worldStageOnceMarginM: the space's edge past its farthest person
     double minRadiusUnits = 200.0;  // the space's radius at least this
     bool farMoves = true;           // a node past similarUnits is a real move (false for the squad: its formation is the player's)
+    double targetDeg = 30.0;        // worldStageOnceTargetDeg: a facing of another place points at whoever is within this of its ray
 };
 
 // The conversation's space: the centre of where its people stand as it opens and the farthest of them from it (flat). `have` false
@@ -73,6 +76,11 @@ RestageVerdict JudgeRestage(RestageFacts const& facts, StageOnceLimits const& li
 // the facing of another place (stage once drops it; the look-at chain and ME1's re-face for the player still turn the person).
 bool FacingForAnotherPlace(Vec3 const& standsAt, Vec3 const& stageAt, StageOnceLimits const& limits = {});
 
+// Whom a facing the stage sets on its node points at: the index of the candidate (the scene's people, the player) nearest its ray
+// from `from` at `yawDeg`, within `maxDeg` and between 0.3 and 15 m (flat), else -1. Stage once faces that one from where the person
+// stands (a dropped re-stage keeps its intent: Miranda turned to Shepard's mark from a node she never went to, faced to the player).
+int PointedAt(Vec3 const& from, double yawDeg, std::span<Vec3 const> candidates, double maxDeg);
+
 // Whether a walk straight from `from` to `to` passes the player: within `clearUnits` (flat) of the drawn eyes or of where the player's
 // own walk takes him in `aheadS` (`walkVelocity` units/s; zero standing). A real move never walks that way.
 bool WalkPassesPlayer(Vec3 const& from, Vec3 const& to, Vec3 const& eyes, Vec3 const& walkVelocity, double clearUnits,
@@ -81,7 +89,8 @@ bool WalkPassesPlayer(Vec3 const& from, Vec3 const& to, Vec3 const& eyes, Vec3 c
 // The scene's stage-once tally (the end line, the summary).
 struct StageOnceTally {
     unsigned asks = 0, same = 0, shuffles = 0, home = 0, real = 0, distant = 0, outOfSpace = 0, blocked = 0;  // (never `far`: Windows.h)
-    unsigned facingsDropped = 0;     // facings for another place
+    unsigned facingsDropped = 0;     // facings for another place pointing at nobody: dropped
+    unsigned facingsRetargeted = 0;  // ... pointing at someone (or the player): faced from where the person stands
     unsigned realUnseen = 0, realWalked = 0, realWaitedForWay = 0;
     void Count(RestageVerdict const& v);
 };
