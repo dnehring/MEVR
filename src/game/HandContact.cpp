@@ -3,6 +3,7 @@
 
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
+#include "core/ik/ContactShapes.hpp"
 #include "core/ik/HandContact.hpp"
 #include "core/ik/Rigid.hpp"
 #include "engine/BonePose.hpp"
@@ -24,6 +25,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -43,6 +45,7 @@ ue3::FieldRef gHidden{"Engine.Actor", "bHidden", ue3::kEveryGame};
 ue3::FieldRef gOwner{"Engine.Actor", "Owner", ue3::kEveryGame};
 ue3::FunctionRef gTrace{"Engine.Actor.Trace", ue3::kEveryGame};
 ue3::ClassRef gPawnClass{"Engine.Pawn", ue3::kEveryGame};
+ue3::FieldRef gHeadMesh{"SFXGame.BioPawn", engine::adapter::kBioPawnHeadMesh, ue3::kEveryGame};
 
 constexpr char kBlock[] =
     "\n"
@@ -53,7 +56,10 @@ constexpr char kBlock[] =
     "; maxPeople: at most this many, nearest first; haptic = 0: no buzz.\n"
     "; The gun in your hand (section 5): gun = 1 stops the gun too at people and, with walls = 1, at walls and crates (your shots\n"
     "; come from the gun as drawn); otherHand = 1 stops your free hand at the gun; gunRadiusM: the gun's thickness (metres).\n"
+    "; shapes = 1: a person's own model, not a tube per bone (research/104): MEVR Setup fits capsules just under each character's\n"
+    "; skin from your game files (rig\\<GAME>\\contact-shapes.bin); a model it has none for keeps the bone capsules.\n"
     "on = 1\n"
+    "shapes = 1\n"
     "handRadiusM = 0.045\n"
     "rangeM = 2.5\n"
     "maxPeople = 8\n"
@@ -73,9 +79,11 @@ struct Settings {
     bool walls = true;
     bool otherHand = true;
     double gunRadiusM = 0.025;
+    bool shapes = true;
     bool operator==(Settings const&) const = default;
 };
 Settings gSettings;
+std::optional<bool> gShapesOverride;  // `mevr contact shapes on|off`
 std::optional<bool> gOverride;  // `mevr contact on|off`
 std::optional<bool> gGunOverride;    // `mevr contact gun on|off`
 std::optional<bool> gWallsOverride;  // `mevr contact walls on|off`
@@ -128,6 +136,12 @@ void RefreshSettings() {
     if (auto const v = ini::GetNumber(loaded.file, "HandContact", "gunRadiusM")) {
         s.gunRadiusM = std::clamp(*v, 0.005, 0.08);
     }
+    if (auto const v = ini::GetNumber(loaded.file, "HandContact", "shapes")) {
+        s.shapes = *v != 0.0;
+    }
+    if (gShapesOverride) {
+        s.shapes = *gShapesOverride;
+    }
     if (gOverride) {
         s.on = *gOverride;
     }
@@ -151,10 +165,82 @@ void RefreshSettings() {
     gSettings = s;
 }
 
-// A mesh asset's body parts (by its bone names), kept per asset.
+// The fitted shapes of every character mesh (research/104, tier A): MEVR Setup's %LOCALAPPDATA%\MEVR\rig\<GAME>\contact-shapes.bin,
+// read once and again when its size or time change (checked every 20 s). A mesh with no record keeps its bone capsules.
+std::shared_ptr<ik::contact_shapes::File> gShapesFile;
+int gShapesEpoch = 0;  // a new file (or the setting changed): the per-asset bodies are looked up again
+std::uint64_t gShapesCheckedMs = 0;
+std::uintmax_t gShapesSize = 0;
+std::filesystem::file_time_type gShapesTime{};
+bool gShapesWasOn = false;
+
+std::filesystem::path ShapesPath() {
+    wchar_t local[MAX_PATH] = {};
+    if (GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH) == 0) {
+        return {};
+    }
+    return std::filesystem::path(local) / L"MEVR" / L"rig" / MEVR_GAME_NAME_W / L"contact-shapes.bin";
+}
+
+void RefreshShapesFile() {
+    std::uint64_t const now = GetTickCount64();
+    bool const on = gSettings.shapes;
+    if (on != gShapesWasOn) {
+        gShapesWasOn = on;
+        ++gShapesEpoch;
+        gShapesCheckedMs = 0;
+        if (!on) {
+            gShapesFile.reset();
+            gShapesSize = 0;
+        }
+    }
+    if (!on || (gShapesCheckedMs != 0 && now - gShapesCheckedMs < 20000)) {
+        return;
+    }
+    gShapesCheckedMs = now;
+    std::filesystem::path const path = ShapesPath();
+    std::error_code ec;
+    std::uintmax_t const size = path.empty() ? 0 : std::filesystem::file_size(path, ec);
+    if (ec || size == 0) {
+        if (gShapesFile) {
+            log::Info("hand contact: the shapes file is gone: bone capsules");
+            gShapesFile.reset();
+            ++gShapesEpoch;
+        }
+        gShapesSize = 0;
+        return;
+    }
+    auto const time = std::filesystem::last_write_time(path, ec);
+    if (gShapesFile && size == gShapesSize && time == gShapesTime) {
+        return;
+    }
+    gShapesSize = size;
+    gShapesTime = time;
+    std::ifstream in(path, std::ios::binary);
+    std::string const bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::string why;
+    std::uint64_t const started = GetTickCount64();
+    auto parsed = ik::contact_shapes::File::Parse(bytes, &why);
+    if (!parsed) {
+        log::Warn("hand contact: {} is unreadable ({}): bone capsules (MEVR Setup's Repair builds it again)", ini::Utf8(path), why);
+        gShapesFile.reset();
+        ++gShapesEpoch;
+        return;
+    }
+    gShapesFile = std::make_shared<ik::contact_shapes::File>(std::move(*parsed));
+    ++gShapesEpoch;
+    log::Info("hand contact: the fitted shapes of {} models ({} capsules, {} KB) read in {} ms from {}", gShapesFile->MeshCount(),
+        gShapesFile->ShapeCount(), size / 1024, GetTickCount64() - started, ini::Utf8(path));
+}
+
+// A mesh asset's body parts (by its bone names) and, when the shapes file has the mesh, its fitted shapes bound to the live
+// skeleton, kept per asset.
 struct Body {
     int boneCount = -1;
+    int epoch = -1;
     std::vector<hc::BonePart> parts;
+    ik::contact_shapes::MeshShapes const* shapes = nullptr;  // in *gShapesFile, valid until the epoch moves
+    std::vector<int> carrierBone;
     bool logged = false;
 };
 std::unordered_map<ue3::Object const*, Body> gBodies;
@@ -170,16 +256,45 @@ Body const* BodyOf(ue3::Object* mesh) {
         return nullptr;
     }
     auto it = gBodies.find(asset);
-    if (it != gBodies.end() && it->second.boneCount == count) {
+    if (it != gBodies.end() && it->second.boneCount == count && it->second.epoch == gShapesEpoch) {
         return &it->second;
     }
     Body body;
     body.boneCount = count;
+    body.epoch = gShapesEpoch;
     if (auto const skeleton = engine::skeleton::ReadRefSkeleton(mesh)) {
         body.parts = hc::PartsFor(skeleton->names, skeleton->parents);
+        if (gShapesFile) {
+            body.shapes = gShapesFile->Find(ue3::runtime::NameText(ue3::runtime::Get().NameOf(asset)), count);
+            if (body.shapes != nullptr) {
+                body.carrierBone = ik::contact_shapes::Bind(*body.shapes, skeleton->names);
+                if (std::count_if(body.carrierBone.begin(), body.carrierBone.end(), [](int b) { return b >= 0; }) == 0) {
+                    body.shapes = nullptr;  // none of its bones are on this skeleton: not this mesh
+                    body.carrierBone.clear();
+                }
+            }
+        }
     }
     it = gBodies.insert_or_assign(asset, std::move(body)).first;
     return &it->second;
+}
+
+// `first`, then `second`, as one affine (UE3's row layout: rows 0-2 the images of the axes, row 3 the origin).
+ik::Affine Then(ik::Affine const& first, ik::Affine const& second) {
+    ik::Affine out;
+    for (int r = 0; r < 3; ++r) {
+        ik::Vec3 const axis = ik::TransformDirection(second, {first.m[r][0], first.m[r][1], first.m[r][2]});
+        out.m[r][0] = axis.x;
+        out.m[r][1] = axis.y;
+        out.m[r][2] = axis.z;
+        out.m[r][3] = 0.0;
+    }
+    ik::Vec3 const origin = ik::TransformPoint(second, {first.m[3][0], first.m[3][1], first.m[3][2]});
+    out.m[3][0] = origin.x;
+    out.m[3][1] = origin.y;
+    out.m[3][2] = origin.z;
+    out.m[3][3] = 1.0;
+    return out;
 }
 
 // The people found on the last fill (the console and the heartbeat).
@@ -188,6 +303,8 @@ struct Person {
     double distanceM = 0.0;
     int parts = 0;
     int capsules = 0;
+    char tier = 'C';           // 'A': the fitted shapes of their own model; 'C': a capsule per bone by its name
+    int shapeComponents = 0;   // tier A: the drawn components (body, head) whose shapes were placed
 };
 std::vector<Person> gPeople;
 int gLastCapsules = 0;
@@ -236,6 +353,7 @@ double Distance(ue3::Vector a, ue3::Vector b) {
 
 void Fill(engine::bone_pose::Request& request, ue3::Object* playerPawn, ik::Affine const& worldToComponent, bool firstPerson) {
     RefreshSettings();
+    RefreshShapesFile();
     request.contact = {};
     gPeople.clear();
     gLastCapsules = 0;
@@ -289,11 +407,50 @@ void Fill(engine::bone_pose::Request& request, ue3::Object* playerPawn, ik::Affi
     double const perWorld = ik::Length(ik::TransformDirection(worldToComponent, {1.0, 0.0, 0.0}));
     double const unitsPerMeterHere = engine::kUnitsPerMeter * (perWorld > 1e-6 && std::isfinite(perWorld) ? perWorld : 1.0);
     std::vector<ik::Vec3> positions;
+    std::vector<ik::Transform> pose;
+    // The fitted shapes of one drawn component (a person's body, their head), placed into the request: the bones within the
+    // hand's reach of the player only (a fitted body is a few hundred capsules, the bone set a dozen). False when the component
+    // has no fitted record or isn't posed.
+    ik::Vec3 const playerAt = ik::TransformPoint(worldToComponent, {static_cast<double>(at->x), static_cast<double>(at->y), static_cast<double>(at->z)});
+    double const reachUnits = (1.2 + gSettings.handRadiusM) * unitsPerMeterHere;
+    auto placeShapes = [&](ue3::Object* component, Person& person) {
+        Body const* const body = component != nullptr ? BodyOf(component) : nullptr;
+        if (body == nullptr || body->shapes == nullptr) {
+            return false;
+        }
+        std::span<engine::skeleton::BoneAtom> const bases = engine::skeleton::SpaceBases(component);
+        if (static_cast<int>(bases.size()) != body->boneCount) {
+            return false;
+        }
+        pose.resize(bases.size());
+        for (std::size_t i = 0; i < bases.size(); ++i) {
+            pose[i] = engine::skeleton::ToTransform(bases[i]);
+        }
+        ik::Affine const toRequest = Then(engine::skeleton::LocalToWorld(component), worldToComponent);
+        double const scale = ik::Length(ik::TransformDirection(toRequest, {1.0, 0.0, 0.0}));
+        if (!(scale > 1e-6) || !std::isfinite(scale)) {
+            return false;
+        }
+        person.capsules += static_cast<int>(
+            ik::contact_shapes::Place(*body->shapes, body->carrierBone, pose, toRequest, scale, playerAt, reachUnits, request.contact.capsules));
+        ++person.shapeComponents;
+        return true;
+    };
     for (auto const& [distance, pawn] : nearby) {
         Person person;
         person.pawn = pawn;
         person.distanceM = distance / engine::kUnitsPerMeter;
         ue3::Object* const mesh = player::Mesh(pawn);
+        // Tier A first: the fitted shapes of the body and the head.
+        if (gShapesFile && placeShapes(mesh, person)) {
+            person.tier = 'A';
+            ue3::Object* const head = gHeadMesh.Read<ue3::Object*>(pawn).value_or(nullptr);
+            if (head != nullptr && head != mesh && ue3::runtime::Get().IsAlive(head)) {
+                placeShapes(head, person);
+            }
+            gPeople.push_back(person);
+            continue;
+        }
         Body const* const body = mesh != nullptr ? BodyOf(mesh) : nullptr;
         if (body == nullptr || body->parts.empty()) {
             gPeople.push_back(person);
@@ -596,15 +753,18 @@ std::string Command(std::string const& args) {
         gGunOverride.reset();
         gWallsOverride.reset();
         gOtherOverride.reset();
+        gShapesOverride.reset();
         gSettingsAtMs = 0;
         RefreshSettings();
-        return std::format("hand contact as [HandContact] says: {}, the gun {}, walls {}, the free hand at the gun {}",
-            gSettings.on ? "on" : "off", gSettings.gun ? "on" : "off", gSettings.walls ? "on" : "off", gSettings.otherHand ? "on" : "off");
+        return std::format("hand contact as [HandContact] says: {}, the gun {}, walls {}, the free hand at the gun {}, fitted shapes {}",
+            gSettings.on ? "on" : "off", gSettings.gun ? "on" : "off", gSettings.walls ? "on" : "off", gSettings.otherHand ? "on" : "off",
+            gSettings.shapes ? "on" : "off");
     }
-    if (verb == "gun" || verb == "walls" || verb == "otherhand") {
+    if (verb == "gun" || verb == "walls" || verb == "otherhand" || verb == "shapes") {
         std::string state;
         words >> state;
-        std::optional<bool>& override = verb == "gun" ? gGunOverride : verb == "walls" ? gWallsOverride : gOtherOverride;
+        std::optional<bool>& override = verb == "gun" ? gGunOverride : verb == "walls" ? gWallsOverride
+            : verb == "shapes" ? gShapesOverride : gOtherOverride;
         if (state == "on" || state == "off") {
             override = state == "on";
         } else if (state == "auto") {
@@ -618,9 +778,18 @@ std::string Command(std::string const& args) {
     }
     if (verb.empty() || verb == "people" || verb == "status") {
         std::string out = "hand contact: " + gStatus + "\n  the gun: " + gGun.status;
+        out += gShapesFile ? std::format("\n  fitted shapes: {} models, {} capsules in the file ({})", gShapesFile->MeshCount(),
+                                 gShapesFile->ShapeCount(), gSettings.shapes ? "on" : "off")
+                           : std::string(gSettings.shapes ? "\n  fitted shapes: no file (MEVR Setup builds contact-shapes.bin): bone capsules"
+                                                          : "\n  fitted shapes: off: bone capsules");
         for (Person const& p : gPeople) {
-            out += std::format("\n  {:#x} at {:.2f} m: {} parts, {} capsules", reinterpret_cast<std::uintptr_t>(p.pawn), p.distanceM,
-                p.parts, p.capsules);
+            if (p.tier == 'A') {
+                out += std::format("\n  {:#x} at {:.2f} m: tier A, the fitted shapes of {} component(s), {} capsules in reach",
+                    reinterpret_cast<std::uintptr_t>(p.pawn), p.distanceM, p.shapeComponents, p.capsules);
+            } else {
+                out += std::format("\n  {:#x} at {:.2f} m: tier C, {} parts, {} capsules", reinterpret_cast<std::uintptr_t>(p.pawn), p.distanceM,
+                    p.parts, p.capsules);
+            }
         }
         if (auto const sample = engine::bone_pose::LatestContact()) {
             for (int side : {0, 1}) {
@@ -638,13 +807,19 @@ std::string Command(std::string const& args) {
         }
         return out;
     }
-    return "mevr contact [on|off|auto|people | gun|walls|otherhand on|off|auto]";
+    return "mevr contact [on|off|auto|people | gun|walls|otherhand|shapes on|off|auto]";
 }
 
 std::string StatusJson() {
     std::string out = std::format("{{\"on\": {}, \"status\": \"{}\", \"people\": {}, \"capsules\": {}, \"touching\": [{}, {}], \"touches\": {}",
         gSettings.on ? "true" : "false", gStatus, gPeople.size(), gLastCapsules, gTouching[0] ? "true" : "false",
         gTouching[1] ? "true" : "false", gTotalTouches);
+    int tierA = 0, tierC = 0;
+    for (Person const& p : gPeople) {
+        (p.tier == 'A' ? tierA : tierC) += 1;
+    }
+    out += std::format(", \"shapes\": {{\"on\": {}, \"file\": {}, \"models\": {}, \"tierA\": {}, \"tierC\": {}}}", gSettings.shapes ? "true" : "false",
+        gShapesFile ? "true" : "false", gShapesFile ? gShapesFile->MeshCount() : 0, tierA, tierC);
     out += std::format(", \"gun\": {{\"on\": {}, \"walls\": {}, \"otherHand\": {}, \"radiusM\": {:.3f}, \"inRequest\": {}, \"traces\": {}, "
                        "\"wallsFound\": {}, \"status\": \"{}\"}}",
         gSettings.gun ? "true" : "false", gSettings.walls ? "true" : "false", gSettings.otherHand ? "true" : "false", gSettings.gunRadiusM,
@@ -698,6 +873,7 @@ void Shutdown() {
     gBodies.clear();
     gBodiesWorld = nullptr;
     gPeople.clear();
+    gShapesFile.reset();
 }
 
 } // namespace mevr::game::hand_contact
