@@ -12586,6 +12586,8 @@ int RunConversationExitTests();
 // core/vr/SceneContinuity).
 int RunInertialTests();
 int RunSceneContinuityTests();
+// tests/SceneTrailRingTests.cpp: the scene-trail ring, kept on development machines only (lane CENSUS1; core/vr/SceneTrailRing).
+int RunSceneTrailRingTests();
 // tests/SoundPlaceTests.cpp: where sounds come from on foot (research/69 A1).
 int RunSoundPlaceTests();
 int RunGuiEventsTests();
@@ -12853,6 +12855,7 @@ int main() {
     gFailures += RunConversationExitTests();
     gFailures += RunInertialTests();
     gFailures += RunSceneContinuityTests();
+    gFailures += RunSceneTrailRingTests();
     gFailures += RunSoundPlaceTests();
     gFailures += RunGuiEventsTests();
     gFailures += RunOmniPadTests();

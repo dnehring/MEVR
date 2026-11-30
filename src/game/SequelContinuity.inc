@@ -17,7 +17,11 @@
 //     worldTurnSettleDeg 40, worldTurnDwellS 1, worldTurnWithinM 4, worldTurnHomeS 3; new: worldTurnKeepDeg (10). Written after the
 //     camera's update as the pawn's rotation and its desired rotation; `mevr convo facing on|off|auto`.
 // The trail for the menu's bug report: each person's place, yaw, pelvis and head at 10 Hz and every jump and turn, the last 30 s,
-// written to %LOCALAPPDATA%\MEVR\reports\scene-trail.json as our menu opens (NoteMainMenu; src/install/Report.cpp copies it).
+// written to %LOCALAPPDATA%\MEVR\reports\scene-trail.json as our menu opens (NoteMainMenu; src/install/Report.cpp copies it) and as
+// a scene ends. Since lane CENSUS1 (research/103) it also holds the scene held last's absorbed events (each root lock's, blend's and
+// facing decision's raw offset, its line and shot) and its lines; on a development machine ([Report] mode = local, or the developer
+// request files) each ended scene's trail is also kept in the ring %LOCALAPPDATA%\MEVR\scene-trails\ (the last 50,
+// core/vr/SceneTrailRing) for tools/pose-census.py's `calibrate`.
 
 struct ContinuitySettings {
     bool poseBlend = true;
@@ -147,15 +151,45 @@ struct TrailScene {
     std::uint64_t startMs = 0;
     std::string name;
 };
+// What the layer absorbed in the scene held now, the whole scene's (lane CENSUS1, research/103: the raw offsets tools/pose-census.py's
+// `calibrate` compares with the census's predictions): each root lock's and blend's start (engine/ScenePose's Absorbed: the pelvis's
+// raw jump), each pop too wide to blend, each facing the scene set at once (the raw turn the facing rule took in), with who, the
+// line, the shot and the time into each.
+struct TrailAbsorbed {
+    std::uint64_t ms = 0;
+    std::uint32_t scene = 0;
+    std::string who, tag, kind, bone;
+    std::int32_t entry = -1;
+    double intoLine = 0.0;
+    std::uint32_t shot = 0;
+    double intoShot = -1.0;
+    double cm = -1.0, boneCm = -1.0, boneDeg = -1.0, gapCm = -1.0, blendS = -1.0, deg = -1.0;
+};
+constexpr std::size_t kAbsorbedMax = 4000;
+struct TrailLine {
+    std::uint32_t scene = 0;
+    std::int32_t entry = -1;
+    std::uint64_t ms = 0;
+};
 struct Trail {
     std::deque<TrailRow> rows;
     std::deque<TrailEvent> events;
     std::vector<TrailScene> scenes;
     std::map<void const*, std::pair<std::string, std::string>> names;  // actor: display name, object name
+    std::map<void const*, std::string> tags;                           // actor: its Tag (the census's actor: research/103)
+    std::vector<TrailAbsorbed> absorbed;                               // the scene held now (cleared at the next)
+    std::vector<TrailLine> lines;                                      // ... its lines in the order shown
     bool menuWasOpen = false;
     unsigned written = 0;
+    unsigned ringWritten = 0;
 };
 Trail gTrail;
+ue3::FieldRef gContinuityTag{"Engine.Actor", "Tag", ue3::kEveryGame};
+
+std::string ActorTag(ue3::Object* actor) {
+    auto const tag = actor != nullptr ? gContinuityTag.Read<ue3::Name>(actor) : std::nullopt;
+    return tag ? ue3::runtime::Get().ToString(*tag) : std::string();
+}
 
 void TrailTrim(std::uint64_t now) {
     std::uint64_t const keep = static_cast<std::uint64_t>(kTrailSeconds * 1000.0);
@@ -273,6 +307,45 @@ void NoteTrailEvent(std::uint64_t now, std::string const& who, std::string what,
     gTrail.events.push_back({now, gC.serial, who, std::move(what), std::move(detail), gMotion.entry, gShots});
 }
 
+// One absorbed event of the scene held now, in its line's and shot's context (research/103).
+void NoteAbsorbed(TrailAbsorbed a) {
+    if (gTrail.absorbed.size() >= kAbsorbedMax) return;
+    a.scene = gC.serial;
+    a.entry = gMotion.entry;
+    a.intoLine = a.ms >= gMotion.entryMs ? static_cast<double>(a.ms - gMotion.entryMs) / 1000.0 : 0.0;
+    a.shot = gShots;
+    a.intoShot = gMotion.shotMs != 0 && a.ms >= gMotion.shotMs ? static_cast<double>(a.ms - gMotion.shotMs) / 1000.0 : -1.0;
+    gTrail.absorbed.push_back(std::move(a));
+}
+
+// engine/ScenePose's absorbed events since the last tick, each given its person (by body mesh).
+void TakeScenePoseAbsorbed() {
+    std::vector<engine::scene_pose::Absorbed> const taken = engine::scene_pose::TakeAbsorbed();
+    if (taken.empty()) return;
+    for (engine::scene_pose::Absorbed const& e : taken) {
+        void const* who = nullptr;
+        for (auto const& [actor, pm] : gMotion.people) {
+            if (actor != nullptr && PersonMesh(static_cast<ue3::Object*>(const_cast<void*>(actor))) == e.mesh) {
+                who = actor;
+                break;
+            }
+        }
+        if (who == nullptr) continue;
+        TrailAbsorbed a;
+        a.ms = e.ms;
+        a.who = gMotion.people[who].name;
+        a.tag = gTrail.tags[who];
+        a.kind = e.kind;
+        a.bone = e.bone;
+        a.cm = e.pelvisUnits;
+        a.boneCm = e.boneUnits;
+        a.boneDeg = e.boneDeg;
+        a.gapCm = e.gapUnits;
+        a.blendS = e.blendS;
+        NoteAbsorbed(std::move(a));
+    }
+}
+
 // After the camera's update (OnUpdateCamera, the last thing before the frame is drawn): the facing, then the property and the trail.
 void ContinuityAfterCamera(ue3::Object* controller) {
     if (!gC.on || !gC.placed || gC.skipped || gC.controller == nullptr || !ue3::runtime::IsAlive(gC.controller)) return;
@@ -289,6 +362,9 @@ void ContinuityAfterCamera(ue3::Object* controller) {
         ue3::Object* const data = ConversationData(gC.controller);
         gTrail.scenes.push_back({gC.serial, gC.startMs, data != nullptr ? ue3::runtime::FullName(data) : std::string()});
         if (gTrail.scenes.size() > 16) gTrail.scenes.erase(gTrail.scenes.begin());
+        gTrail.absorbed.clear();
+        gTrail.lines.clear();
+        (void)engine::scene_pose::TakeAbsorbed();  // (an earlier scene's, never this one's)
     }
     double const dt = gMotion.last.QuadPart != 0 ? static_cast<double>(qpc.QuadPart - gMotion.last.QuadPart) / gMotion.qpcPerS : 0.0;
     gMotion.last = qpc;
@@ -299,6 +375,7 @@ void ContinuityAfterCamera(ue3::Object* controller) {
         gMotion.entry = entry;
         gMotion.entryMs = nowMs;
         ++gMotion.lines;
+        if (gTrail.lines.size() < 2000) gTrail.lines.push_back({gC.serial, entry, nowMs});
     }
     if (gShots != gMotion.shotSeen) {
         gMotion.shotSeen = gShots;
@@ -331,6 +408,7 @@ void ContinuityAfterCamera(ue3::Object* controller) {
         if (pm.name.empty()) {
             pm.name = DisplayName(actor, pawn);
             gTrail.names[actor] = {pm.name, ShortName(actor)};
+            gTrail.tags[actor] = ActorTag(actor);
         }
         auto rot = player::Rotation(actor);
         auto const place = player::Location(actor);
@@ -410,6 +488,15 @@ void ContinuityAfterCamera(ue3::Object* controller) {
                                   "the partner", step.cheat.oldOffDeg, step.cheat.newOffDeg, facts.placeAskUnits / 100.0, step.cheat.partnerGainDeg)
                     : std::string();
                 NoteTrailEvent(nowMs, pm.name, kind, detail + lens);
+                if (step.event == cw::FacingEvent::Cheat || step.event == cw::FacingEvent::Deferred) {
+                    TrailAbsorbed a;
+                    a.ms = nowMs;
+                    a.who = pm.name;
+                    a.tag = gTrail.tags[actor];
+                    a.kind = kind;
+                    a.deg = step.sceneTurnDeg;
+                    NoteAbsorbed(std::move(a));
+                }
                 if (pm.logged < 24) {
                     ++pm.logged;
                     log::Info("conversation world: facing: {} at {:.1f} s (entry {}, shot {}): {}: {}{}", pm.name, at, entry, gShots, kind, detail,
@@ -441,6 +528,15 @@ void ContinuityAfterCamera(ue3::Object* controller) {
                           step.sceneTurnDeg, step.yawDeg)
                     : std::format("from {:.0f} deg toward {:.0f}", step.yawDeg, pm.facing.goal ? *pm.facing.goal : step.yawDeg);
                 NoteTrailEvent(nowMs, pm.name, what, detail);
+                if (sceneWord) {
+                    TrailAbsorbed a;
+                    a.ms = nowMs;
+                    a.who = pm.name;
+                    a.tag = gTrail.tags[actor];
+                    a.kind = what;
+                    a.deg = step.sceneTurnDeg;
+                    NoteAbsorbed(std::move(a));
+                }
                 if (pm.logged < 16) {
                     ++pm.logged;
                     log::Info("conversation world: facing: {} at {:.1f} s (entry {}, shot {}): {}: {}{}", pm.name, at, entry, gShots, what, detail,
@@ -607,6 +703,7 @@ void ContinuityAfterCamera(ue3::Object* controller) {
             gTrail.rows.push_back(row);
         }
     }
+    TakeScenePoseAbsorbed();
     TrailTrim(nowMs);
 }
 
@@ -670,7 +767,7 @@ std::string PoseBlendText() {
     return out.empty() ? std::string("no body blended") : out;
 }
 
-std::string WriteTrail(char const* why);  // (below)
+std::string WriteTrail(char const* why, std::uint32_t ended = 0);  // (below; `ended`: the scene that just ended, kept in the ring)
 
 // The scene's end (game/SequelConversationWorld's End).
 void ContinuityEnd(char const* /*why*/) {
@@ -703,7 +800,9 @@ void ContinuityEnd(char const* /*why*/) {
         gScenePosePublished = false;
     }
     // The trail as the scene ends too (a report soon after it has it; our menu opening writes it again, or removes it).
-    if (gContinuity.trail && gMotion.serial == gC.serial && gC.serial != 0) log::Info("conversation world: {}", WriteTrail("the conversation ended"));
+    if (gContinuity.trail && gMotion.serial == gC.serial && gC.serial != 0) {
+        log::Info("conversation world: {}", WriteTrail("the conversation ended", gC.serial));
+    }
 }
 
 // The summary's audit fields (AuditJson) and the records' `motion` (tools/scene_audit.py's pose-jump rule).
@@ -735,20 +834,9 @@ std::filesystem::path TrailFile() {
     return std::filesystem::path(buffer) / L"MEVR" / L"reports" / L"scene-trail.json";
 }
 
-// Writes the last 30 s (or, with none, removes an older file: a report then carries no stale trail). Game thread; a few ms once.
-std::string WriteTrail(char const* why) {
-    std::filesystem::path const file = TrailFile();
-    if (file.empty()) return "scene trail: no LOCALAPPDATA";
-    std::uint64_t const now = GetTickCount64();
-    TrailTrim(now);
-    std::error_code ec;
-    if (gTrail.rows.empty() && gTrail.events.empty()) {
-        bool const removed = std::filesystem::remove(file, ec);
-        return std::format("scene trail: nothing held in the world in the last {:.0f} s{}", kTrailSeconds, removed ? " (an older trail removed)" : "");
-    }
-    std::filesystem::create_directories(file.parent_path(), ec);
-    SYSTEMTIME t{};
-    GetLocalTime(&t);
+// The trail as JSON: the last 30 s of rows and events, and the scene held last's absorbed events and lines (`ended`: that scene's
+// serial when it has just ended, else 0).
+std::string TrailJson(char const* why, std::uint64_t now, std::uint32_t ended, SYSTEMTIME const& t, std::size_t* rowPeople) {
     auto const rel = [&](std::uint64_t ms) { return -static_cast<double>(now - ms) / 1000.0; };
     std::string scenes;
     for (TrailScene const& s : gTrail.scenes) {
@@ -766,39 +854,111 @@ std::string WriteTrail(char const* why) {
     }
     for (auto const& [key, text] : rows) {
         auto const named = gTrail.names.find(key.second);
-        people += std::format("{}\n  {{\"scene\": {}, \"name\": \"{}\", \"id\": \"{}\", \"rows\": [{}]}}", people.empty() ? "" : ",", key.first,
-            JsonText(named != gTrail.names.end() ? named->second.first : std::string("?")),
-            JsonText(named != gTrail.names.end() ? named->second.second : std::string("?")), text);
+        auto const tagged = gTrail.tags.find(key.second);
+        people += std::format("{}\n  {{\"scene\": {}, \"name\": \"{}\", \"id\": \"{}\", \"tag\": \"{}\", \"rows\": [{}]}}", people.empty() ? "" : ",",
+            key.first, JsonText(named != gTrail.names.end() ? named->second.first : std::string("?")),
+            JsonText(named != gTrail.names.end() ? named->second.second : std::string("?")),
+            JsonText(tagged != gTrail.tags.end() ? tagged->second : std::string()), text);
     }
+    if (rowPeople != nullptr) *rowPeople = rows.size();
     std::string events;
     for (TrailEvent const& e : gTrail.events) {
         events += std::format("{}\n  {{\"t\": {:.2f}, \"scene\": {}, \"who\": \"{}\", \"what\": \"{}\", \"detail\": \"{}\", \"entry\": {}, \"shot\": {}}}",
             events.empty() ? "" : ",", rel(e.ms), e.scene, JsonText(e.who), JsonText(e.what), JsonText(e.detail), e.entry, e.shot);
     }
-    std::string const json = std::format(
-        "{{\"kind\": \"mevr-scene-trail\", \"version\": 1, \"game\": \"" MEVR_GAME_NAME_A "\", \"pid\": {}, \"written\": "
-        "\"{:04}-{:02}-{:02} {:02}:{:02}:{:02}\", \"why\": \"{}\", \"seconds\": {:.0f}, \"hz\": 10,\n"
+    // The scene held last: its absorbed events and its lines, whole (not only its last 30 s).
+    auto const number = [](double v) { return v < 0.0 ? std::string("null") : std::format("{:.1f}", v); };
+    std::string absorbed;
+    for (TrailAbsorbed const& a : gTrail.absorbed) {
+        absorbed += std::format("{}\n  {{\"t\": {:.2f}, \"scene\": {}, \"who\": \"{}\", \"tag\": \"{}\", \"kind\": \"{}\", \"entry\": {}, "
+                                "\"intoLine\": {:.2f}, \"shot\": {}, \"intoShot\": {:.2f}, \"cm\": {}, \"bone\": \"{}\", \"boneCm\": {}, "
+                                "\"boneDeg\": {}, \"gapCm\": {}, \"blendS\": {}, \"deg\": {}}}",
+            absorbed.empty() ? "" : ",", rel(a.ms), a.scene, JsonText(a.who), JsonText(a.tag), JsonText(a.kind), a.entry, a.intoLine, a.shot,
+            a.intoShot, number(a.cm), JsonText(a.bone), number(a.boneCm), number(a.boneDeg), number(a.gapCm),
+            a.blendS < 0.0 ? std::string("null") : std::format("{:.2f}", a.blendS), number(a.deg));
+    }
+    std::string lines;
+    for (TrailLine const& l : gTrail.lines) {
+        lines += std::format("{}{{\"scene\": {}, \"entry\": {}, \"t\": {:.2f}}}", lines.empty() ? "" : ", ", l.scene, l.entry, rel(l.ms));
+    }
+    return std::format(
+        "{{\"kind\": \"mevr-scene-trail\", \"version\": 2, \"game\": \"" MEVR_GAME_NAME_A "\", \"pid\": {}, \"written\": "
+        "\"{:04}-{:02}-{:02} {:02}:{:02}:{:02}\", \"why\": \"{}\", \"seconds\": {:.0f}, \"hz\": 10, \"ended\": {},\n"
         "\"about\": \"The people of the conversations held in the world (first person) in the {:.0f} s before this was written: each row "
         "[t (s before writing), x, y, z (the pawn, world units), yaw (deg), pelvis x, y, z, head x, y, z (the body mesh's component "
         "space: against the pawn), the line's entry, the director's shot count, the dip count]; events: the pose jumps drawn (faster "
-        "than a body could in one tick), the facing decisions (kept, held, eased, re-face, home). game/SequelContinuity.inc, lane POSE1.\",\n"
+        "than a body could in one tick), the facing decisions (kept, held, eased, re-face, home); absorbed: the scene held last, whole: "
+        "each root lock, blend and pop too wide to blend (cm: the pelvis's raw jump; a root lock's horizontal, what it held back) and each "
+        "facing the scene set at once (deg: the raw turn), with its line and shot; lines: that scene's entries as shown. "
+        "game/SequelContinuity.inc, lanes POSE1 and CENSUS1 (tools/pose-census.py calibrate).\",\n"
         "\"columns\": [\"t\", \"x\", \"y\", \"z\", \"yaw\", \"pelvisX\", \"pelvisY\", \"pelvisZ\", \"headX\", \"headY\", \"headZ\", \"entry\", "
-        "\"shot\", \"cut\"],\n\"facing\": {}, \"poseBlend\": {},\n\"scenes\": [{}],\n\"people\": [{}],\n\"events\": [{}]}}\n",
-        GetCurrentProcessId(), t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, JsonText(why), kTrailSeconds, kTrailSeconds,
-        FacingOn() ? "true" : "false", PoseBlendOn() ? "true" : "false", scenes, people, events);
-    std::filesystem::path const temp = file.parent_path() / L"scene-trail.json.part";
+        "\"shot\", \"cut\"],\n\"facing\": {}, \"poseBlend\": {},\n\"scenes\": [{}],\n\"people\": [{}],\n\"events\": [{}],\n"
+        "\"absorbed\": [{}],\n\"lines\": [{}]}}\n",
+        GetCurrentProcessId(), t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, JsonText(why), kTrailSeconds, ended, kTrailSeconds,
+        FacingOn() ? "true" : "false", PoseBlendOn() ? "true" : "false", scenes, people, events, absorbed, lines);
+}
+
+// A file written whole or not at all (a .part beside it, renamed over).
+bool WriteWhole(std::filesystem::path const& file, std::string const& text) {
+    std::error_code ec;
+    std::filesystem::create_directories(file.parent_path(), ec);
+    std::filesystem::path temp = file;
+    temp += L".part";
     FILE* out = _wfopen(temp.c_str(), L"wb");
-    if (out == nullptr) return "scene trail: could not write " + ini::Utf8(temp);
-    std::fwrite(json.data(), 1, json.size(), out);
+    if (out == nullptr) return false;
+    std::fwrite(text.data(), 1, text.size(), out);
     std::fclose(out);
     std::filesystem::rename(temp, file, ec);
     if (ec) {
         std::filesystem::remove(file, ec);
         std::filesystem::rename(temp, file, ec);
     }
+    return !ec;
+}
+
+// Writes the last 30 s (or, with none, removes an older file: a report then carries no stale trail). Game thread; a few ms once.
+std::string WriteTrail(char const* why, std::uint32_t ended) {
+    std::filesystem::path const file = TrailFile();
+    if (file.empty()) return "scene trail: no LOCALAPPDATA";
+    std::uint64_t const now = GetTickCount64();
+    TrailTrim(now);
+    std::error_code ec;
+    if (gTrail.rows.empty() && gTrail.events.empty() && gTrail.absorbed.empty()) {
+        bool const removed = std::filesystem::remove(file, ec);
+        return std::format("scene trail: nothing held in the world in the last {:.0f} s{}", kTrailSeconds, removed ? " (an older trail removed)" : "");
+    }
+    SYSTEMTIME t{};
+    GetLocalTime(&t);
+    std::size_t people = 0;
+    std::string const json = TrailJson(why, now, ended, t, &people);
+    if (!WriteWhole(file, json)) return "scene trail: could not write " + ini::Utf8(file);
     ++gTrail.written;
-    return std::format("scene trail: {} ({} rows of {} people, {} events, {:.0f} KB; {})", ini::Utf8(file), gTrail.rows.size(), rows.size(),
-        gTrail.events.size(), static_cast<double>(json.size()) / 1024.0, why);
+    std::string ring;
+    // The ring (development machines only: [Report] mode = local, or the developer request files): the ended scene's own file.
+    if (ended != 0) {
+        wchar_t mode[32] = {};
+        std::wstring const settings = engine::SettingsFile().wstring();
+        vr::settings_file::String(L"Report", L"mode", L"", mode, static_cast<DWORD>(std::size(mode)), settings.c_str());
+        if (vr::scene_trail_ring::Wanted(mode, dev_channels::Allowed(engine::SettingsFile()))) {
+            std::string scene;
+            for (TrailScene const& s : gTrail.scenes) {
+                if (s.serial == ended) scene = cw::ConversationKey(s.name);
+            }
+            std::filesystem::path const dir = file.parent_path().parent_path() / L"scene-trails";
+            std::filesystem::path const kept =
+                dir / vr::scene_trail_ring::FileName(t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, scene);
+            if (WriteWhole(kept, json)) {
+                ++gTrail.ringWritten;
+                std::size_t const removed = vr::scene_trail_ring::Prune(dir);
+                ring = std::format("; kept in the ring as {} ({} absorbed events{})", ini::Utf8(kept.filename()), gTrail.absorbed.size(),
+                    removed > 0 ? std::format(", {} older removed", removed) : std::string());
+            } else {
+                ring = "; the ring's copy could not be written";
+            }
+        }
+    }
+    return std::format("scene trail: {} ({} rows of {} people, {} events, {:.0f} KB; {}){}", ini::Utf8(file), gTrail.rows.size(), people,
+        gTrail.events.size(), static_cast<double>(json.size()) / 1024.0, why, ring);
 }
 
 // The console's `mevr convo poseblend|facing|motion|trail`.

@@ -12,6 +12,7 @@
 #include <array>
 #include <atomic>
 #include <cctype>
+#include <deque>
 #include <iterator>
 #include <string>
 #include <unordered_map>
@@ -44,11 +45,22 @@ struct Entry {
     ik::inertial::RootLock lock;
     LARGE_INTEGER last{};
     PersonStats stats;
+    bool haveRaw = false;   // the animation's own pelvis last call (before the root lock): its raw jump at a pop
+    ik::Vec3 rawPelvis;
 };
 // Game thread only. Made on first use (no static initializer: a game that never publishes, ME1, links none of this file).
 std::unordered_map<ue3::Object const*, Entry>& Entries() {
     static std::unordered_map<ue3::Object const*, Entry> entries;
     return entries;
+}
+std::deque<Absorbed>& AbsorbedQueue() {
+    static std::deque<Absorbed> queue;
+    return queue;
+}
+void NoteAbsorbed(Absorbed a) {
+    std::deque<Absorbed>& q = AbsorbedQueue();
+    q.push_back(std::move(a));
+    while (q.size() > kMaxAbsorbed) q.pop_front();
 }
 
 bool ReadGuarded(ue3::Object* mesh, skeleton::BoneAtom* out, int capacity, int* count) {
@@ -114,6 +126,7 @@ bool Bind(ue3::Object* mesh, Entry& e) {
         if (helper) e.judged[static_cast<std::size_t>(i)] = 0;
     }
     e.lock = {};
+    e.haveRaw = false;
     int face = 0;
     if (head >= 0) {
         std::vector<std::uint8_t> under(static_cast<std::size_t>(count), 0);
@@ -171,7 +184,15 @@ void Publish(Request request) {
 void Clear() {
     for (auto& w : gWanted) w.store(nullptr, std::memory_order_release);
     Entries().clear();
+    AbsorbedQueue().clear();
     gFirstPublishMs = 0;
+}
+
+std::vector<Absorbed> TakeAbsorbed() {
+    std::deque<Absorbed>& q = AbsorbedQueue();
+    std::vector<Absorbed> out(std::make_move_iterator(q.begin()), std::make_move_iterator(q.end()));
+    q.clear();
+    return out;
 }
 
 bool Wants(ue3::Object const* component) {
@@ -212,11 +233,28 @@ void AfterPose(ue3::Object* component, float /*deltaTime*/) {
     e.last = start;
     // The root lock first (a line's start pose metres off the pawn drawn where the person stood), then the blend of what is left.
     double const stepS = dt < 0.002 ? 0.0 : dt;  // (two calls in the same frame, a forced update, are the same frame)
+    double rawJump = 0.0;  // the animation's pelvis against its last call (what a pop absorbed: research/103's calibration)
+    if (e.pelvis >= 0 && e.pelvis < count) {
+        ik::Vec3 const raw = pose[static_cast<std::size_t>(e.pelvis)].translation;
+        if (e.haveRaw && stepS > 0.0) rawJump = ik::Length(raw - e.rawPelvis);
+        e.rawPelvis = raw;
+        e.haveRaw = true;
+    }
     if (e.pelvis >= 0 && e.pelvis < count) {
         ik::inertial::RootLock const before = e.lock;
         ik::Vec3 const shift = ik::inertial::StepRootLock(e.lock, pose[static_cast<std::size_t>(e.pelvis)].translation, stepS > 0.0 ? stepS : 0.0,
             gRootLock);
-        if (e.lock.locks != before.locks) ++e.stats.locks;
+        if (e.lock.locks != before.locks) {
+            ++e.stats.locks;
+            Absorbed a;
+            a.mesh = component;
+            a.ms = GetTickCount64();
+            a.kind = "root lock";
+            a.pelvisUnits = ik::Length(shift);
+            a.boneUnits = rawJump;
+            a.bone = e.names[static_cast<std::size_t>(e.pelvis)];
+            NoteAbsorbed(std::move(a));
+        }
         if (ik::Length(shift) > 0.0) {
             for (ik::Transform& t : pose) t.translation = t.translation + shift;
             ++e.stats.lockedPoses;
@@ -229,6 +267,20 @@ void AfterPose(ue3::Object* component, float /*deltaTime*/) {
     if (step.refused) {
         ++e.stats.refused;
         e.stats.maxRefusedUnits = std::max(e.stats.maxRefusedUnits, step.gapUnits);
+    }
+    if (step.popped || step.refused) {
+        Absorbed a;
+        a.mesh = component;
+        a.ms = GetTickCount64();
+        a.kind = step.refused ? "refused" : "pose blend";
+        a.pelvisUnits = rawJump;
+        a.boneUnits = step.popUnits;
+        a.boneDeg = step.popDeg;
+        a.bone = step.popBone >= 0 && static_cast<std::size_t>(step.popBone) < e.names.size() ? e.names[static_cast<std::size_t>(step.popBone)]
+                                                                                              : std::string();
+        a.gapUnits = step.gapUnits;
+        a.blendS = step.blendS;
+        NoteAbsorbed(std::move(a));
     }
     if (step.popped) {
         ++e.stats.pops;

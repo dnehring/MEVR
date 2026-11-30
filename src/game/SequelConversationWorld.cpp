@@ -7,6 +7,7 @@
 // is the BioConversationController); everything after it is one code path.
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
 
+#include "core/DevChannels.hpp"
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
 #include "core/WriteJournal.hpp"
@@ -16,6 +17,7 @@
 #include "core/vr/ConversationWorld.hpp"
 #include "core/vr/HostView.hpp"
 #include "core/vr/SceneContinuity.hpp"
+#include "core/vr/SceneTrailRing.hpp"
 #include "core/vr/SettingsFile.hpp"
 #include "engine/BonePose.hpp"
 #include "engine/GameAdapter.hpp"

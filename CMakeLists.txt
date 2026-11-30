@@ -480,6 +480,8 @@ set(MEVR_MOD_SOURCES
     src/core/vr/ConversationExit.hpp
     src/core/vr/SceneContinuity.cpp
     src/core/vr/SceneContinuity.hpp
+    src/core/vr/SceneTrailRing.cpp
+    src/core/vr/SceneTrailRing.hpp
     src/core/ik/Inertial.cpp
     src/core/ik/Inertial.hpp
     src/core/vr/SceneAction.cpp
@@ -1707,6 +1709,8 @@ if (MEVR_BUILD_TESTS)
         src/core/ik/Inertial.cpp
         tests/SceneContinuityTests.cpp
         src/core/vr/SceneContinuity.cpp
+        tests/SceneTrailRingTests.cpp
+        src/core/vr/SceneTrailRing.cpp
         tests/KnockdownTests.cpp
         tests/HitReactionTests.cpp
         tests/SceneHandsTests.cpp

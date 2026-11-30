@@ -71,4 +71,22 @@ struct Stats {
 Stats GetStats();
 void ResetPeriod();
 
+// What the stage absorbed (lane CENSUS1, research/103: the raw offsets tools/pose-census.py's `calibrate` compares with the census,
+// through the trail ring): each root lock's start (the pelvis's horizontal jump it held back), each blend's start (its pop: the bone,
+// how far it moved, the pelvis's own jump, the widest gap, the blend time chosen) and each pop too wide to blend. Game thread; at
+// most kMaxAbsorbed waiting (the oldest dropped); Clear drops them.
+struct Absorbed {
+    ue3::Object* mesh = nullptr;
+    std::uint64_t ms = 0;          // GetTickCount64
+    char const* kind = "";         // "root lock", "pose blend", "refused"
+    double pelvisUnits = 0.0;      // the pelvis's raw jump this pose (a root lock's: the horizontal shift it held back)
+    double boneUnits = 0.0;        // the pop's bone: how far it moved (component space)
+    double boneDeg = 0.0;          // ... how far its local rotation turned
+    std::string bone;
+    double gapUnits = 0.0;         // the widest gap between the pose drawn and the game's new one
+    double blendS = 0.0;           // the blend's time chosen
+};
+inline constexpr std::size_t kMaxAbsorbed = 256;
+std::vector<Absorbed> TakeAbsorbed();
+
 } // namespace mevr::engine::scene_pose
