@@ -179,6 +179,15 @@ player's weapon's `SFXWeapon.GetPhysicalFireStartLoc` (CallFunction post-handler
 drawn gun (`hand aim: projectile start at the muzzle ...`, once). **[verify]** in the game: LS35/LS36 with the grenade
 launcher drawn, fired, the left hand on its front; the box's front is an estimate of the barrel's end.
 
+**Second pass (the owner in the headset, 2026-11-29 20:12, snapshot 2026-11-29_20-12-18-049):** the launcher "angled backwards",
+the left hand on the wrong end, and a let-go kept it in the hand. The measured grip put the barrel along the right hand's +Y
+(the pistol's: -Y) and the animation's LHIK 14.9 units *behind* the right hand along it: HVYa's model X points back. `game/Weapon`'s
+`BoxEndCheck`: once the gun hangs in the hand, a box muzzle whose barrel points more than 90 degrees from the forearm (the hand
+bone's parent to the hand) becomes the box's back end (-X, turned half round Z), kept per model for the world (`weapon: ...: the
+box's front points N degrees from the forearm`). `game/Holsters`' `StepHeavyLetGo` (ME2): a drawn heavy weapon the grip held goes
+back after `releaseGrace` once the grip opens (`Holster`: TryHolster, in combat SetActionState(explore)); the game's weapon wheel
+draws it again. **[verify]** both in the headset.
+
 ### SFXSeqAct_ForcePlayerIntoCover, refused
 
 The op (a script class in the level packages: ME2 `SFXGameContent`, ME3 `SFXGameContentLiveKismet`, the same script) draws a

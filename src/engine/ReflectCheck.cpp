@@ -2172,6 +2172,7 @@ void CheckClasses() {
     CheckClass<UPlayer>("Engine.Player");
     CheckClass<ULocalPlayer>("Engine.LocalPlayer");
     CheckClass<ASFXWeapon_NativeBase>("SFXGame.SFXWeapon_NativeBase");  // game/Weapon, game/Sights: the zoom flag
+    CheckClass<ASFXHeavyWeapon>("SFXGame.SFXHeavyWeapon");  // game/Holsters: a let-go heavy weapon goes back (no slot)
     CheckClass<AWorldInfo>("Engine.WorldInfo");
     CheckClass<UWorld>("Engine.World");
     CheckClass<UActorComponent>("Engine.ActorComponent");

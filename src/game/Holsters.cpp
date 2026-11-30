@@ -136,6 +136,15 @@ ue3::FieldRef gActionState{"SFXGame.BioPawn", "ActionState", ue3::kEveryGame};
 ue3::FunctionRef gSetActionStateFn{"SFXGame.BioPawnBehavior.SetActionState", ue3::kEveryGame};
 ue3::Function* gSetActionState = nullptr;
 constexpr std::uint8_t kActionStateCombat = 1;  // EActionState.ActionState_Combat
+// ME2's heavy weapon has no slot (le2_squad::WeaponType -1), so the slot machine never sees it held: a let-go of a drawn one
+// is ours (StepHeavyLetGo), put away as a let-go gun is (Holster: TryHolster, in combat SetActionState(explore)); the
+// game's weapon wheel draws it again (the owner, 2026-11-29: "it should just go into my holster").
+ue3::ClassRef gHeavyWeapon{"SFXGame.SFXHeavyWeapon", ue3::kEveryGame};
+struct HeavyLetGo {
+    bool gripWas = false;  // the grip held the heavy weapon on the tick before
+    double openS = -1.0;   // seconds since it opened, while the grace runs; -1 none
+};
+HeavyLetGo gHeavyLetGo;
 #elif defined(MEVR_GAME_LE3)
 // ME3's holster (above): the inventory manager's own SetCurrentWeapon with no weapon, which puts the held one down through
 // its WeaponPuttingDown state (the holster animation, CustomAction 11) and leaves Pawn.Weapon None.
@@ -339,6 +348,7 @@ struct Carried {
     bool drawn = false;   // IsInCombatActionState
     bool switching = false;
     bool switchLosesHeld = false;  // ME3: a heavy weapon is in hand (body_slots::Input::switchLosesHeld); false elsewhere
+    bool heavy = false;            // ME2: the equipped weapon is a heavy weapon (no slot)
 };
 Carried gCarried;
 
@@ -793,6 +803,7 @@ void ReadCarried(Game const& game) {
     gCarried.current = family >= 0 && family < slots::kSlots ? family : -1;
 #if defined(MEVR_GAME_LE2)
     gCarried.drawn = held != nullptr && gActionState.Read<std::uint8_t>(game.pawn).value_or(0) == kActionStateCombat;
+    gCarried.heavy = ue3::runtime::IsAlive(held) && ue3::IsA(held, gHeavyWeapon);
 #else
     gCarried.drawn = held != nullptr;  // ME3 has no holstered action state: an equipped gun is out
     // A heavy weapon in hand: a switch would throw it away, so grabs at the slots are refused while it is (question 13).
@@ -1171,6 +1182,39 @@ void StepDeferred(Game const& game, Link const& link, double strength, double de
     gDeferred = {};
     ++gDeferredDone;
     Holster(game, was.weapon, std::format("{} (after {:.2f} s: {})", was.why, was.age, was.busy), link, strength);
+}
+
+// ME2's heavy weapon let go (gHeavyWeapon above): the grip that held it opens, and after the same grace a let-go gun gets away
+// from its slot (releaseGrace) it goes back, unless the grip closes again first. Only with the grip holding guns (gripHolds)
+// and a holster on; never under the trigger.
+void StepHeavyLetGo(Game const& game, Link const& link, double strength, double deltaSeconds, bool gripDown, bool trigger,
+    bool on, double grace) {
+    bool const heavyOut = on && gCarried.heavy && gCarried.drawn && !gCarried.switching;
+    if (!heavyOut) {
+        gHeavyLetGo = {};
+        return;
+    }
+    if (gripDown) {
+        if (gHeavyLetGo.openS >= 0.0) {
+            log::Info("holsters: the heavy weapon stays out (the grip closed on it again after {:.2f} s)", gHeavyLetGo.openS);
+        }
+        gHeavyLetGo = {true, -1.0};
+        return;
+    }
+    if (gHeavyLetGo.gripWas) {
+        gHeavyLetGo = {false, 0.0};  // just let go: the grace starts
+    } else if (gHeavyLetGo.openS < 0.0) {
+        return;  // never held by the grip since it came out (the game's wheel drew it, the grip open): it stays
+    } else {
+        gHeavyLetGo.openS += std::max(deltaSeconds, 0.0);
+    }
+    if (gHeavyLetGo.openS < grace || trigger) {
+        return;
+    }
+    double const after = gHeavyLetGo.openS;
+    gHeavyLetGo = {};
+    Holster(game, Weapon::None, std::format("heavy weapon let go {:.2f} s ago (no slot: the game's weapon wheel draws it again)", after),
+        link, strength);
 }
 
 // A draw ME2 makes for something the player asked: a power running (BioPawn.IsUsingPower), or a wheel's order waiting for combat
@@ -2068,6 +2112,8 @@ void Tick(double deltaSeconds, Link const& link) {
     }
 #if defined(MEVR_GAME_LE2)
     StepDeferred(*game, link, strength, deltaSeconds, input.gripDown, input.trigger);
+    StepHeavyLetGo(*game, link, strength, deltaSeconds, input.gripDown, input.trigger,
+        gHolds && input.holster != slots::Holster::Off, settings.releaseGrace);
     StepTryHolsterWatch(*game, link, strength, deltaSeconds, input.gripDown);
 #endif
     if (step.returnWaitsForTrigger && !gToldReturnWaits) {

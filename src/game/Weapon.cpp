@@ -280,6 +280,8 @@ struct Resolved {
     std::string name;
     int rangedType = -1;  // RangedType
     std::optional<engine::skeleton::Socket> offHand;  // a socket for the off hand (support grip)
+    bool box = false;         // the muzzle is an end of the model's box (no muzzle socket: FallbackMuzzle)
+    bool boxChecked = false;  // ...and that end was checked against the arm holding it (BoxEndCheck)
 #if defined(MEVR_GAME_LE2)
     std::optional<engine::skeleton::Socket> ammoSocket;
 #endif
@@ -500,19 +502,43 @@ void DescribeForSupport(Live const& live, Resolved& r) {
 // GetMuzzleLoc then answers the right hand socket plus FireOffset, research/le2-vrik.md "Heavy weapons").
 constexpr char const* kMuzzleSocketFallbacks[] = {"Flash_1", "Flash_2", "Tracer"};
 
-// A muzzle for a model with none of the weapon's own: a muzzle-named socket, else the front of the model's reference box on
-// its root bone, along the model's X (every heavy weapon's sockets lie along +X of its root). Nullopt if the pose or the box
-// isn't there yet. `how` says which.
-std::optional<engine::skeleton::Socket> FallbackMuzzle(Live const& live, std::string& how) {
-    for (auto const& named : engine::skeleton::Sockets(live.mesh)) {
-        std::string const name = ue3::runtime::NameText(named.name);
-        for (char const* fallback : kMuzzleSocketFallbacks) {
-            if (name == fallback) {
-                how = std::format("its socket '{}'", name);
-                return named.socket;
-            }
+// A box end (below) decided per model: which end of its box the barrel points to, from the arm holding it (BoxEndCheck), kept
+// for the world so a gun drawn again starts with the right one (its cached grip was measured with it).
+struct BoxEnd {
+    ue3::Object const* asset = nullptr;
+    bool back = false;
+};
+std::array<BoxEnd, 4> gBoxEnds{};
+std::size_t gBoxEndNext = 0;
+void const* gBoxEndWorld = nullptr;
+
+std::optional<bool> BoxEndOf(void const* world, ue3::Object const* asset) {
+    if (world != gBoxEndWorld) {
+        gBoxEnds = {};
+        gBoxEndWorld = world;
+    }
+    for (BoxEnd const& end : gBoxEnds) {
+        if (end.asset == asset && asset != nullptr) {
+            return end.back;
         }
     }
+    return std::nullopt;
+}
+
+void RememberBoxEnd(ue3::Object const* asset, bool back) {
+    for (BoxEnd& end : gBoxEnds) {
+        if (end.asset == asset) {
+            end.back = back;
+            return;
+        }
+    }
+    gBoxEnds[gBoxEndNext] = {asset, back};
+    gBoxEndNext = (gBoxEndNext + 1) % gBoxEnds.size();
+}
+
+// One end of the model's reference box on its root bone, its X along the barrel: the front (+X, the model's own axes) or the
+// back (-X, turned half round Z). Nullopt if the pose or the box isn't there yet.
+std::optional<engine::skeleton::Socket> BoxMuzzle(Live const& live, bool back, ik::Vec3& at) {
     std::span<engine::skeleton::BoneAtom const> const pose = engine::skeleton::SpaceBases(live.mesh);
     ue3::Object* const asset = player::SkeletalMesh(live.mesh);
     void* const boundsAt = asset != nullptr ? gBounds.Address(asset) : nullptr;
@@ -522,15 +548,44 @@ std::optional<engine::skeleton::Socket> FallbackMuzzle(Live const& live, std::st
         static_cast<int>(pose.size()) != engine::skeleton::RefBoneCount(live.mesh)) {
         return std::nullopt;
     }
-    // The point in the mesh's space, with the mesh's own axes, placed on bone 0 the way a socket is.
-    ik::Transform front;
-    front.translation = {static_cast<double>(origin->x) + extent->x, origin->y, origin->z};
+    ik::Transform end;
+    end.translation = {static_cast<double>(origin->x) + (back ? -1.0 : 1.0) * extent->x, origin->y, origin->z};
+    if (back) {
+        end.rotation = ik::Quat{0.0, 0.0, 1.0, 0.0};  // half a turn about Z: X to -X, Z kept
+    }
+    at = end.translation;
     engine::skeleton::Socket socket;
     socket.bone = 0;
     socket.boneKey = engine::skeleton::RefBoneKey(live.mesh, 0);
-    socket.relative = ik::Relative(front, engine::skeleton::ToTransform(pose[0]));
+    socket.relative = ik::Relative(end, engine::skeleton::ToTransform(pose[0]));
     socket.relative.scale = 1.0;
-    how = std::format("the front of its model's box at {} (no muzzle-named socket)", Text(front.translation));
+    return socket;
+}
+
+// A muzzle for a model with none of the weapon's own: a muzzle-named socket, else an end of the model's reference box (the
+// front, +X, as every heavy weapon's sockets lie along +X of its root, until the arm holding it says otherwise: BoxEndCheck).
+// Nullopt if the pose or the box isn't there yet. `how` says which; `box` whether it is the box's.
+std::optional<engine::skeleton::Socket> FallbackMuzzle(Live const& live, void const* world, std::string& how, bool& box) {
+    box = false;
+    for (auto const& named : engine::skeleton::Sockets(live.mesh)) {
+        std::string const name = ue3::runtime::NameText(named.name);
+        for (char const* fallback : kMuzzleSocketFallbacks) {
+            if (name == fallback) {
+                how = std::format("its socket '{}'", name);
+                return named.socket;
+            }
+        }
+    }
+    std::optional<bool> const decided = BoxEndOf(world, player::SkeletalMesh(live.mesh));
+    bool const back = decided.value_or(false);
+    ik::Vec3 at;
+    auto socket = BoxMuzzle(live, back, at);
+    if (!socket) {
+        return std::nullopt;
+    }
+    box = true;
+    how = std::format("the {} of its model's box at {} (no muzzle-named socket{})", back ? "back (-X)" : "front (+X)", Text(at),
+        decided ? ", the end found when it was last held" : "; checked against the arm once in the hand");
     return socket;
 }
 
@@ -545,7 +600,10 @@ void Verify(Live const& live, Resolved& r) {
     bool fallback = false;
     if (!socket) {
         std::string how;
-        socket = FallbackMuzzle(live, how);
+        bool box = false;
+        socket = FallbackMuzzle(live, r.world, how, box);
+        r.box = box;
+        r.boxChecked = box && BoxEndOf(r.world, r.asset).has_value();
         if (!socket) {
             if (r.attempts >= kVerifyAttempts) {
                 r.failed = true;
@@ -642,6 +700,51 @@ ik::Transform GunHand(ue3::Object const* body, std::span<engine::skeleton::BoneA
         }
     }
     return engine::skeleton::ToTransform(pose[static_cast<std::size_t>(hand)]);
+}
+
+// A box muzzle (FallbackMuzzle) checked once the gun hangs in the hand: the game's animation holds a gun with its barrel
+// forward along the forearm, so a barrel toward the elbow is the box's other end (ME2's grenade launcher, HVYa: its model's X
+// points back; the owner, 2026-11-29: "angled backwards"). True if the muzzle changed (the grip is measured again).
+bool BoxEndCheck(Live const& live, Body const& body) {
+    Resolved& r = *gResolved;
+    if (!r.box || r.boxChecked || vr::controllers::Latest().gunInLeft) {
+        return false;
+    }
+    std::span<engine::skeleton::BoneAtom const> const pose = engine::skeleton::SpaceBases(live.body);
+    int const hand = body.hand;
+    int const elbow = hand >= 0 && static_cast<std::size_t>(hand) < body.parents.size() ? body.parents[hand] : -1;
+    if (elbow < 0 || static_cast<std::size_t>(hand) >= pose.size() || static_cast<std::size_t>(elbow) >= pose.size()) {
+        return false;
+    }
+    ik::Affine const bodyToWorld = engine::skeleton::LocalToWorld(live.body);
+    ik::Vec3 const forearm = ik::TransformPoint(bodyToWorld, engine::skeleton::ToTransform(pose[hand]).translation) -
+        ik::TransformPoint(bodyToWorld, engine::skeleton::ToTransform(pose[elbow]).translation);
+    auto const frame = MuzzleFrame(live.mesh, r.socket);
+    if (ik::Length(forearm) < 1.0 || !frame) {
+        return false;
+    }
+    Muzzle const muzzle = ToMuzzle(*frame, engine::skeleton::LocalToWorld(live.mesh), r.axis);
+    double const degrees = Degrees(V(muzzle.barrel), forearm);
+    bool const back = degrees > 90.0;
+    r.boxChecked = true;
+    RememberBoxEnd(r.asset, back);
+    log::Info("weapon: {}: the box's front points {:.0f} degrees from the forearm ({} to {}): {}", r.name, degrees,
+        BoneName(body, elbow), BoneName(body, hand),
+        back ? "toward the elbow, so its muzzle is the box's back end (the model's X points back)" : "forward: its muzzle stays");
+    if (!back) {
+        return false;
+    }
+    ik::Vec3 at;
+    auto const socket = BoxMuzzle(live, true, at);
+    if (!socket) {
+        return false;
+    }
+    r.socket = *socket;
+    gGrip.reset();
+    ResetGripMeasurement();
+    gFollow = {};
+    log::Info("weapon: {}: its muzzle is now the back of its model's box at {}", r.name, Text(at));
+    return true;
 }
 
 // The grip: muzzle, barrel and up in the right hand bone's axes, measured while the hand holds
@@ -964,6 +1067,7 @@ void Tick(bool wanted) {
         SetStatus(std::format("{}: not in the right hand", gResolved->name));
         return;
     }
+    BoxEndCheck(*live, *body);
     auto const frame = MuzzleFrame(live->mesh, gResolved->socket);
     if (!frame) {
         SetStatus(std::format("{}: no pose", gResolved->name));
