@@ -2009,12 +2009,12 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Lives in (to build):** the one core `core/ik/HandContact` (walls with an extent, `WorldFeel`, the hand's `Proxy`) and a new
   `core/ik/ContactShapes`; `game/HandContact` (people by tiers: shapes fitted to every character mesh from the player's game
   files by `mevr-rig contact`, run by MEVR Setup; else the game's own physics bodies; else today's capsules; every drawn
-  component of a pawn, and scene people who are not pawns; the world by zero-extent lines from each hand kept as patches);
+  component of a pawn, and scene people who are not pawns; the world by zero-extent lines from each hand kept as patches; the hand conforms: the palm turns flat, the fingers stop at and lie along the surface);
   `game/WorldTrace` `AlongPassing`; the bench `mevr-contact-bench` (how far a hand sinks into or stops above a model, per tier).
 - **Per game:** the same module; the data file per game; which components a pawn draws is each game's ([verify], step 2.2).
 - **Order:** step 0 measures today's error and counts what lines cannot see (offline); 1 the fitter; 2 people in the game; 3
   the world; 4 the hand's proxy; 5 the headset. Replaces research/81's D7 (b) (a box trace stops on invisible volumes).
-- **Closes when:** the bench's targets hold on the first table of rigs, a hand replay stops on a squadmate's chest and hip,
+- **Closes when:** the bench's targets hold on the first table of rigs, a hand replay stops and lies flat on a squadmate's chest and hip,
   a krogan and a table on each game's fake headset within budget, and the owner's headset verdict. **Who:** unassigned.
 
 ### Closed (checks only)
@@ -2134,13 +2134,7 @@ although Mars' gondola is open (the cable car's script: the vault admitted with 
 beginning nothing while the car isn't docked; research/81 section 9.9); the gondola with the car docked and Menae past the 500
 gate are the headset check's (T33). ME1's enemies' aim point is not asked (nothing depends on it, research/23 10.8.5).
 
-**Asked 2026-11-30** (T62; research/104 section 9, a plan, offline): real hand collision. **Q1** a controller pushed far past a
-surface: (a) the hand stays on the surface (recommended), (b) past about 35 cm an outline at the controller, (c) it lets go.
-**Q2** your own body: (a) not in this work (recommended: the holsters and the vent are reached there), (b) the torso and thighs
-stop your hands. **Q3** the hand turning flat and fingers curling onto a surface: (a) position only now (recommended), (b) a
-later step. **Q4** props the game gives no collision: (a) leave them, (b) shapes for static meshes from the game files (after
-step 0.4's count). **Q5** Setup's extra time for the shapes (a minute or two a game, [measure]): (a) always (recommended), (b) an
-option. Today: nothing changes until the steps are built.
+**Answered 2026-11-30** (T62; research/104 section 9): real hand collision. **Q1** "be like Half-Life: Alyx; ideally conform to the surface like a real hand": the drawn hand stays on the surface however far the controller goes and conforms (the palm turns flat, the fingers stop at and lie along it; research/104 section 5.1); **Q2** your own body is not in this work; **Q3** is Q1's, now; **Q5** Setup always builds the shapes. **Q4** (props the game gives no collision) waits for step 0.4's counts. Hands that hold a gun or a rung never turn.
 
 **Asked 2026-11-21** (lane TRAV1, T57; research/81 section 3.2, offline): ladders and every whole-body move through one system.
 **D1** how a ladder is climbed: (d) grip a rung or rail (a tick entering reach, a click on the grip), then a dip from black of about

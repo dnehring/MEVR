@@ -10,6 +10,12 @@ sees, not at a guess around its bones.
 **State: a plan. Nothing here is built.** Every number below marked [measure] or [verify] is unknown until its step runs.
 This note is written so a later lane can build from it step by step (section 7).
 
+**The owner's answers, 2026-11-30** (section 9 has the questions): **Q1** "Be like Half-Life: Alyx. Ideally conform to the
+surface like a real hand would behave": the drawn hand stays on the surface however far the controller goes, **and conforms**:
+it turns to lie on what it touches and its fingers stop at, and lie along, the surface (section 5, which Q3 pulled in from
+"later"). **Q2** the recommendation: your own body is not in this work. **Q3** is Q1's. **Q4** waits for step 0.4's counts.
+**Q5** the recommendation: Setup always builds the shapes.
+
 ## 1. What exists, and why it falls short
 
 Research/73 (2026-11-18, the gun 2026-11-24) built hand contact on every game: `core/ik/HandContact` (the push-out, MIT,
@@ -149,7 +155,11 @@ pass-over loop moves there as `AlongPassing(tracer, from, to, pass)`).
      1 cm of travel). Stops tunnelling while the hand is tracked; this is the line that makes a table top solid from above.
    - *Feelers* (two a tick, taken in turn from six: the hand's own axes both ways, from the drawn palm, the radius plus 3 cm
      long): find the surface beside a hand that slides along one wall into another, and an edge the other lines pass.
+   - *Approach* (the conforming hand, section 5.1): from the palm along its outward normal for 8 cm, so the hand can begin
+     to turn flat before it lands.
    - With a gun in the hand: the bore's line from the wrist to the muzzle plus the gun's radius (today's second trace).
+   - So at most five a hand (reach, sweep, approach, one feeler, the bore), nine in all with both hands; the budget below is
+     what decides.
 2. **Passed over**: pawns and scene people that have shapes of their own (they are section 3's), the player's own things
    (`Actor.Owner` the pawn), as today. A person with no shapes at all is *not* passed over: the line then stops on their
    physics body, better than nothing.
@@ -183,8 +193,51 @@ takes a small rigid set (`Proxy`: spheres and capsules in the hand bone's frame)
   fist is shorter than an open hand), and the **gun's capsule** on whichever hand holds it (research/89).
 - The forearm is not in the proxy: the arm is solved after the hand, and a forearm contact that moves the hand reads as
   wrong more often than right. The elbow can still pass through things; noted, not planned.
-- The hand's **rotation** is untouched in this plan (the hand does not turn to lie flat). That and fingers that curl onto a
-  surface are section 9's options.
+
+### 5.1 The conforming hand (the owner's Q1 and Q3: "like Half-Life: Alyx", "like a real hand would behave")
+
+Alyx's hand is a physical thing that rests on what it meets: it does not sink, it lies flat on a table, its fingers don't
+pass through a surface, and a loose hand drapes over a rounded edge. Three parts, one core (`ik::hand_contact::Conform`, MIT,
+tested offline), all driven by the one probe the push-out already has (`Probe(point) -> {clearance, normal}` over the people's
+shapes and the world's patches; no trace of its own):
+
+1. **The palm turns flat.** The palm's outward normal `p` (the fingers module's `HandAxes::palm`, in the hand bone's frame,
+   turned with the goal) is turned toward the surface (`-n`) about the palm's contact point, so the palm stays where the
+   push-out put it.
+   - *Weight* = a smoothstep of the palm's clearance `c` (1 at 1 cm or less, 0 at 6 cm or more) times an angle gate (full when
+     `p` is within 70 degrees of `-n`, fading to 0 at 110: the back of a hand pushed at a wall stays a back of a hand: the
+     knuckles meet it).
+   - *Limits*: at most 50 degrees of turn (`turnMaxDeg`) and 6 rad/s (`turnRateRadS`), so a hand never snaps; the roll about the
+     surface's normal is the controller's (the hand points where the controller points).
+   - *Approach*: because the weight starts at 6 cm, the hand has begun to settle flat before it lands, which is what a hand
+     does. The distance comes from an *approach line* (one more trace per hand, along `p` for 8 cm from the palm), so it works
+     for a wall the push-out has not touched yet.
+2. **The fingers stop at the surface** (after the arm is solved, in the fingers' writer: `engine/BonePose`, with the capsules
+   and patches in the request). For each finger the joints are capsules (0.9 cm, the thumb's 1.0); the finger's curl is the
+   largest value at or under the controller's that leaves every joint clear of the probe (six bisection steps on one scalar:
+   a curl is monotone in how far the joints go in, which the tests assert). A fist closing on a table top stops at its
+   knuckles; a hand pressed to a chest keeps its fingers on it.
+3. **The fingers lie along it, and drape** (`drape`): with the palm within 3 cm of a surface, and the controller's grip under
+   0.3 (an open hand), a finger whose tip floats within 3 cm of the surface is curled until the tip touches it, at most 0.4 of
+   a full curl (`drapeMaxCurl`): an open hand rests on a table, a chest, a shoulder, an edge, with the fingers following the
+   shape. Off the surface it eases back over 0.2 s. Never for the thumb unless its tip is the nearest.
+
+Rules for all three:
+
+- **A hand that holds a gun or a rung does not turn** (the aim and the grip follow the controller; the gun hand only stops and
+  slides, the palm's turn would aim the shots), nor does a hand the support grip holds. The free hand's fingers still stop, and
+  a hand in a scripted scene action (T54) follows the scene's rules, not this.
+- The controller, the holsters, the gestures and the aim are untouched, as in research/73. The drawn hand's turn and fingers
+  are drawn only.
+- The haptics are unchanged (the click on contact, the hum while pressed); the press depth is the controller's depth past
+  the surface, as now.
+- Settings (appended once, `[HandContact]`): `conform` 1, `turnMaxDeg` 50, `turnRateRadS` 6, `fingerStop` 1, `drape` 1,
+  `drapeMaxCurl` 0.4; console `mevr contact conform|fingers|drape on|off|auto`. Default on, by the owner's word; the numbers
+  are [verify] in the headset.
+- **What would look wrong, to watch for** (the checks of step 4): a palm that rocks as the controller wobbles at the edge of
+  the 6 cm band (hysteresis: it turns in under 6 cm and lets go past 8); a hand turned oddly at a corner where two patches
+  meet (the weighted mean of the two normals, never a jump); a finger bent backward by a surface behind it (the bisection
+  only ever lowers a curl below the wanted one, except drape, which only raises up to its cap).
 
 ## 6. Measured before built: the bench
 
@@ -249,8 +302,21 @@ game runs are one at a time (`run-lock.ps1`, the caps of `cap-game-runs`).
    a hand swept along a wall into a corner; nothing in open space is ever a wall (30 s walking with the hands out: zero
    patches); the cost.
 
-**Step 4. The hand's proxy** (fingers with the palm, the gun in either hand through the same path), tests in
-`tests/HandContactTests.cpp`, the same replays.
+**Step 4. The hand's proxy and the conforming hand** (section 5 and 5.1).
+1. `Proxy` (palm, fingertip sphere, the gun on whichever hand holds it) in `PushOutHeld`; tests in `tests/HandContactTests.cpp`.
+2. `ik::hand_contact::Conform` in `core/ik/HandContact` with tests: a palm 1 cm over a table plane ends flat to within 2
+   degrees; a palm facing away from it does not turn; between 70 and 110 degrees the turn fades; the turn never passes
+   `turnMaxDeg` or `turnRateRadS`; the weight eases in under 6 cm and out past 8 (hysteresis); two patches at a corner give the
+   mean normal; a gun hand, a rung-held hand and a support-held hand never turn; a finger's stopped curl is the largest clear
+   one and never above the wanted one; drape raises a curl only inside its band and only to its cap; all of it zero when
+   `conform` is 0 (the hand then is exactly step 3's).
+3. The writer: the palm's turn in `ApplyContact` (before `PoseArm`); the fingers' stop and drape in the fingers' stage, with
+   the probe from the request; the approach line in `FillWorld`.
+4. `[HandContact]` keys, console, heartbeat (per hand: turned degrees, fingers stopped, drape), snapshot fields.
+5. *Check on the fake headset:* a hand replay lowered onto a table, pressed to a wall at 45 degrees, to a squadmate's chest,
+   and swept along a wall past a corner: the eye snapshots show the hand flat, the fingers on the surface and nothing through
+   it; the wrist and fingers' numbers in the snapshot; the same pose with `conform off` for comparison. The gun in the hand
+   against the same wall: stops, does not turn, shots as drawn (as 2026-11-24).
 
 **Step 5. The headset.** Lines in `notes/headset-checklist.md` (people per race, walls, tables, the far push, the hum); the
 owner's verdict once. `docs/systems/hands-and-body.md` "Hand contact", the ledger's G59, the plan's T62 and research/73's
@@ -272,20 +338,16 @@ owner's verdict once. `docs/systems/hands-and-body.md` "Hand contact", the ledge
 7. **Setup's time and the file's size** [measure]: thousands of meshes; if the file passes about 50 MB, shapes are stored
    for LOD 0 of the distinct meshes pawns can wear only (by the census of who wears what).
 
-## 9. The owner's decisions (recommendation first; nothing player-facing changes without a yes)
+## 9. The owner's decisions (asked and answered 2026-11-30; the block at the top has the answers)
 
-- **Q1. A controller pushed far past a surface.** (a) The hand stays on the surface however far the controller goes
-  (recommended; Half-Life: Alyx's rule, and section 4's push makes it stable). (b) Past about 35 cm the drawn hand fades to
-  an outline at the controller. (c) Past that distance it lets go and returns to the controller.
-- **Q2. Your own body.** (a) Not in this work (recommended: the holsters and the vent are reached on the body, and the
-  drawn hand hanging off the controller there would hurt them). (b) The torso and thighs stop your hands too, with the
-  holsters' zones left open.
-- **Q3. The hand turning.** (a) Position only (this plan). (b) Later: the hand turns to lie flat on what it presses, and the
-  fingers curl onto it; a step of its own after this lands, with options then.
-- **Q4. Props the game gives no collision** (if step 0.4's count is large): (a) leave them; (b) P6: shapes for static meshes
-  from the game files, built by Setup as the people's are.
-- **Q5. Setup's extra time** for the contact shapes (expected a minute or two a game [measure]): (a) always (recommended);
-  (b) an option in Setup, tier B without it.
+- **Q1. A controller pushed far past a surface.** **Answered: (a)** the hand stays on the surface however far the controller
+  goes, "like Half-Life: Alyx", and conforms to it (section 5.1). Not taken: (b) an outline at the controller past 35 cm; (c)
+  letting go.
+- **Q2. Your own body.** **Answered: (a)**, not in this work (the holsters and the vent are reached on the body).
+- **Q3. The hand turning.** **Answered, in Q1's words: now**, not later (section 5.1).
+- **Q4. Props the game gives no collision.** **Waits for step 0.4's counts**: (a) leave them; (b) P6, shapes for static
+  meshes from the game files, built by Setup as the people's are.
+- **Q5. Setup's extra time** for the contact shapes (a minute or two a game [measure]). **Answered: (a)**, always.
 
 ## 10. Rejected
 
