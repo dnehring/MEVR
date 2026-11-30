@@ -2259,6 +2259,7 @@ struct SceneAudit {
     };
     std::map<void const*, Face> faces;
     cw::EyeHeightAudit eye;      // the eyes over the floor traced under them against the player's (ME1's eye-height rule)
+    bool eyeUnmeasuredLogged = false;  // (why the rule could not measure: logged once a scene)
     std::string tripped;
 };
 SceneAudit gAudit;
@@ -2316,11 +2317,19 @@ void AuditStep(ue3::Object* controller, ue3::Object* pawn, std::vector<ue3::Obje
             body_scale::ShepardStandingEyeM(), arm_ik::BodyScaleNow());
         vr::host_view::State const view = vr::host_view::Latest();
         double const upm = view.unitsPerMeter > 0.0f ? view.unitsPerMeter : 100.0;
-        if (auto const floor = conversation_walk::FloorZ(pawn, cw::Vec3{eyes.x, eyes.y, eyes.z - 100.0}, true)) {
+        auto const floor = conversation_walk::FloorZ(pawn, cw::Vec3{eyes.x, eyes.y, eyes.z - 100.0}, true, true);
+        if (floor) {
             if (auto const v = cw::EyeHeightAuditStep(gAudit.eye, eyes.z, *floor, expected, upm, dt); v && v->trip) {
                 trip("eye-height", std::format("the eyes drawn {:.2f} m above the floor under them, the player's {:.2f} m: {:+.2f} m ({})",
                     (eyes.z - *floor) / upm, *expected, v->offM, v->offM > 0 ? "floating" : "sunk"));
             }
+        }
+        if ((!floor || !expected) && !gAudit.eyeUnmeasuredLogged) {
+            gAudit.eyeUnmeasuredLogged = true;
+            log::Info("conversation world: conversation {}: audit: the eyes' height not measured at {:.1f} s: {} (the eyes at ({:.0f}, {:.0f}, "
+                      "{:.0f}), Shepard's pin at ({:.0f}, {:.0f}, {:.0f}))", gC.serial, at,
+                !floor ? "no floor traced within 4 m under the eyes" : "no eye height of the player's to compare", eyes.x, eyes.y, eyes.z,
+                gC.pin.x, gC.pin.y, gC.pin.z);
         }
     }
     ue3::Object* const speaker = gSpeakerNow.Read<ue3::Object*>(gC.controller).value_or(nullptr);

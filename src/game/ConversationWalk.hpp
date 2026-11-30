@@ -90,8 +90,10 @@ struct Blocker {
 Blocker BlockerBetween(ue3::Object* tracer, ue3::Vector const& from, ue3::Vector const& to);
 
 // The floor under a point: a trace straight down from 1 m above to 3 m below it, level geometry first, then (`actors`) actors too
-// (a lift's floor is an InterpActor). Also the sequels' live audit's eye-height rule (research/69 item 50).
-std::optional<double> FloorZ(ue3::Object* tracer, cw::Vec3 const& at, bool actors);
+// (a lift's floor is an InterpActor). `box`: last, a small box swept down (a floor that blocks only non-zero-extent traces, as the
+// pawn's cylinder: ME2's Normandy deck at Samara's, where a line found nothing, lane HEIGHT2). Also the sequels' live audit's
+// eye-height rule (research/69 item 50).
+std::optional<double> FloorZ(ue3::Object* tracer, cw::Vec3 const& at, bool actors, bool box = false);
 
 // The gathered triggers dropped (a mode changed): gathered again at the next step.
 void ForgetTriggers();

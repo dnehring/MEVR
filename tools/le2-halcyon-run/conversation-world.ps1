@@ -136,11 +136,15 @@ try {
         }
     }
 } finally {
-    Steer-Stop
+    # With -StandEye the replay (its floor sample) stops only after the world mode is given back (that ends the scene): stopped
+    # first, the player's eye fell back to the null driver's 1.7526 m a second before the end, an 11.6 cm step at 1.869 m in every
+    # scene's height measure (research/69 item 50, lane HEIGHT2).
+    if ($StandEye -le 0) { Steer-Stop }
     foreach ($line in $Finally) { Steer-Note ("finally: {0}: {1}" -f $line, (Steer-Ask $line).Trim()) }
     if ($Hide) { Steer-Note ('broken run off: ' + (Steer-Ask "mevr convo hide $Hide off").Trim()) }
     if ($Stances) { Steer-Note ('stances back: ' + (Steer-Ask 'mevr convo stances auto').Trim()) }
     Steer-Note ('world back: ' + (Steer-Ask 'mevr convo world auto').Trim())
+    if ($StandEye -gt 0) { Start-Sleep -Milliseconds 500; Steer-Stop }
     $lines = @(ReadLines $log | Select-Object -Skip $from | Select-String 'conversation world:|halcyon bridge: (a conversation|the conversation)|depth of field|letterbox') |
         ForEach-Object { $_.Line }
     $lines += '--- renderer'

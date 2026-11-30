@@ -213,11 +213,12 @@ try {
 } finally {
     Steer-Note ('walking at the end: ' + (Steer-Ask 'mevr convo walking').Trim())
     Steer-Ask 'mevr convo walk off' | Out-Null
-    Steer-Stop
+    if ($StandEye -le 0) { Steer-Stop }  # (with -StandEye after the world mode is given back: conversation-world.ps1's reason)
     if ($Stances) { Steer-Note ('stances back: ' + (Steer-Ask 'mevr convo stances auto').Trim()) }
     Steer-Note ('guard back: ' + (Steer-Ask 'mevr convo walkguard on').Trim())
     Steer-Note ('triggers back: ' + (Steer-Ask 'mevr convo walktriggers auto').Trim())
     Steer-Note ('world back: ' + (Steer-Ask 'mevr convo world auto').Trim())
+    if ($StandEye -gt 0) { Start-Sleep -Milliseconds 500; Steer-Stop }
     $lines = @(ReadLines $log | Select-Object -Skip $from | Select-String 'conversation world: (walk:|conversation \d+ \(|conversation \d+: (opening|the stick|the walk)|moment \d+: (the stick|the walk|a matinee)|scene \d+: the walk|the test stick|conversation \d+: .*after|moment \d+: .* after)') |
         ForEach-Object { $_.Line }
     Set-Content -LiteralPath (Join-Path $out 'walk.txt') -Value $lines -Encoding utf8

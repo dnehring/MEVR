@@ -1780,6 +1780,7 @@ void CheckParams() {
     PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceEnd);
     PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceStart);
     PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", bTraceActors);
+    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", Extent);
     PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", ReturnValue);
     PARAM(USequenceOp_execForceActivateInput_Parms, "Engine.SequenceOp.ForceActivateInput", InputIdx);
     PARAM(AActor_execPointCheckComponent_Parms, "Engine.Actor.PointCheckComponent", InComponent);
@@ -2823,6 +2824,7 @@ void CheckParams() {
     PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceEnd);
     PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceStart);
     PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", bTraceActors);
+    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", Extent);
     PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", ReturnValue);
     PARMS(AActor_execTrace_Parms, "Engine.Actor.Trace");
     PARAM(ABioPawn_execIsHostile_Parms, "SFXGame.BioPawn.IsHostile", Other);
@@ -4265,6 +4267,7 @@ void CheckFunctions() {
     PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceEnd);
     PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceStart);
     PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", bTraceActors);
+    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", Extent);
     PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", ReturnValue);
     CheckField("Engine.Actor", "Owner", SDK_FIELD(AActor, Owner));  // game/HandContact: the player's own things, passed over
     CheckFunction("SFXGame.SFXWeapon.GetPlayerAimError");
@@ -5203,6 +5206,7 @@ void CheckConversationWalk() {
     PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceEnd);
     PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", TraceStart);
     PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", bTraceActors);
+    PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", Extent);
     PARAM(AActor_execTrace_Parms, "Engine.Actor.Trace", ReturnValue);
     PARAM(AActor_execFastTrace_Parms, "Engine.Actor.FastTrace", TraceEnd);
     PARAM(AActor_execFastTrace_Parms, "Engine.Actor.FastTrace", TraceStart);

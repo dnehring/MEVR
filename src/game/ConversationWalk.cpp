@@ -49,18 +49,22 @@ double Distance3(cw::Vec3 const& a, cw::Vec3 const& b) {
 // The floor under a point: a trace straight down from 1 m above to 3 m below it, level geometry first, then (`actors`) actors too: a
 // lift's or a shuttle's floor is an InterpActor, not level geometry (ME3's prologue elevator: "no floor under it" for every step,
 // research/97 section 3).
-std::optional<double> FloorZ(ue3::Object* tracer, cw::Vec3 const& at, bool actors) {
+std::optional<double> FloorZ(ue3::Object* tracer, cw::Vec3 const& at, bool actors, bool box) {
     ue3::Function* const fn = gTrace.Get();
     if (fn == nullptr || tracer == nullptr) return std::nullopt;
-    for (bool const withActors : {false, true}) {
-        if (withActors && !actors) break;
+    constexpr float kBox = 4.0f;  // the box's half size (units): its hit is the box's centre, kBox over the floor
+    for (int pass = 0; pass < 3; ++pass) {
+        bool const withActors = pass >= 1;
+        bool const withBox = pass == 2;
+        if ((withActors && !actors) || (withBox && !box)) continue;
         ue3::Params p(ue3::runtime::Get(), fn);
         if (!p.Valid()) return std::nullopt;
         p.Set("TraceStart", ue3::Vector{static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.z + 100.0)});
         p.Set("TraceEnd", ue3::Vector{static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.z - 300.0)});
         p.SetBool("bTraceActors", withActors);
+        if (withBox && !p.Set("Extent", ue3::Vector{kBox, kBox, kBox})) continue;
         if (!ue3::runtime::Call(tracer, fn, p) || p.Return<ue3::Object*>().value_or(nullptr) == nullptr) continue;
-        if (auto const hit = p.Get<ue3::Vector>("HitLocation")) return hit->z;
+        if (auto const hit = p.Get<ue3::Vector>("HitLocation")) return withBox ? hit->z - kBox : hit->z;
     }
     return std::nullopt;
 }
