@@ -5,11 +5,15 @@ hanging at the sides. For measuring a place on the fake headset whatever way the
 survey): replayed in a loop, every direction is in view for the same share of a probe of `seconds` (one turn).
 
     python tools/make-look-recording.py out.mevrrec [seconds] [hz] [--sweep YAW] [--pitch DEG] [--eye-height M]
+        [--eye-fovs L,R,U,D,L,R,U,D] [--ipd M]
 
 seconds: one full turn (default 20). --sweep YAW: back and forth between -YAW and +YAW degrees instead of a full turn (one
 there-and-back per `seconds`). --yaw DEG: the head held DEG degrees to the right (+) the whole time, looking at one
 thing (e.g. someone walking in a scene). --pitch: the head pitched DEG degrees (+ up). --eye-height: the head's height in tracking
-space (default 0 relative to the recentered head; the null headset's STAGE height is separately 1.7526 m)."""
+space (default 0 relative to the recentered head; the null headset's STAGE height is separately 1.7526 m).
+--eye-fovs: each eye's FOV in degrees, left eye then right (left, right, up, down each), replayed with replay.ps1 -Fovs:
+a headset's asymmetric eyes on the fake headset, whose symmetric ones hide every mode-2 bug (research/30 9.4, research/102).
+A Quest 3 over Virtual Desktop: -54,40,44,-55,-40,54,44,-55 (the MEVR-STEREO line of a report's log). --ipd: metres (0.064)."""
 import math
 import struct
 import sys
@@ -41,7 +45,7 @@ def main():
     fixed = option("--yaw", float("nan"))
     pitch = option("--pitch", 0.0)
     eye_h = option("--eye-height", 0.0)
-    taken = {i + 1 for i, a in enumerate(sys.argv) if a in ("--sweep", "--pitch", "--eye-height", "--yaw")}
+    taken = {i + 1 for i, a in enumerate(sys.argv) if a in ("--sweep", "--pitch", "--eye-height", "--yaw", "--eye-fovs", "--ipd")}
     args = [a for i, a in enumerate(sys.argv) if i > 0 and not a.startswith("--") and i not in taken]
     if not args:
         print(__doc__)
@@ -49,8 +53,15 @@ def main():
     out = args[0]
     seconds = float(args[1]) if len(args) > 1 else 20.0
     hz = float(args[2]) if len(args) > 2 else 90.0
-    ipd = 0.064
+    ipd = option("--ipd", 0.064)
     fov = (-0.785, 0.785, 0.785, -0.785)  # left, right, up, down (radians)
+    eye_fovs = (fov, fov)
+    if "--eye-fovs" in sys.argv:
+        deg = [float(v) for v in sys.argv[sys.argv.index("--eye-fovs") + 1].split(",")]
+        if len(deg) != 8:
+            print("--eye-fovs takes 8 numbers: the left eye's left, right, up, down, then the right eye's")
+            return 2
+        eye_fovs = (tuple(math.radians(v) for v in deg[:4]), tuple(math.radians(v) for v in deg[4:]))
     hand_q = (0.0, 0.0, 0.0, 1.0)  # pointing ahead
     valid = (1 << 4) | (1 << 5)  # gripValid, aimValid
     n = int(seconds * hz)
@@ -68,7 +79,7 @@ def main():
         # The hands hang at the sides of a body facing the recording's start (they don't follow the head).
         left = (*hand_q, -0.22, eye_h - 0.75, -0.05)
         right_hand = (*hand_q, 0.22, eye_h - 0.75, -0.05)
-        frames.append(FRAME.pack(int(t * 1e9), 3, *eyes[0], *fov, *eyes[1], *fov,
+        frames.append(FRAME.pack(int(t * 1e9), 3, *eyes[0], *eye_fovs[0], *eyes[1], *eye_fovs[1],
                                  valid, 0.0, 0.0, 0.0, 0.0, *left, *left,
                                  valid, 0.0, 0.0, 0.0, 0.0, *right_hand, *right_hand))
     with open(out, "wb") as f:

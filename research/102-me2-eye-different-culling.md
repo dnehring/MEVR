@@ -124,6 +124,29 @@ All `[Performance]` keys are re-read once a second from `%LOCALAPPDATA%\MEVR\set
    (`symptom`: black boxes / bars, different per eye, through doorways; `check`: the aligned eye diff of section 2), and
    update docs/trilogy-parity-ledger.md if a lever's state on ME2 changes.
 
+## 5a. The first A/B attempt: no reproduction on the fake headset (2026-11-30)
+
+Run `%LOCALAPPDATA%\MEVR\sessions\20261130-061836-027-LE2-eyecull` (holder `eyecull`, build-trilogy at main 3074a21c (with
+a1b4e90d), restored with 0 differences). The owner's career `John_32_Vanguard_261126_4c6fa39`, `AutoSave.pcsav`
+(Biop_Procer, the pawn at (-26703, 25796, 991)). Still poses with the Quest 3's eyes: `tools/make-look-recording.py out
+10 90 --yaw <deg> --eye-fovs -54,40,44,-55,-40,54,44,-55 --ipd 0.0628` (the two options added for this), replayed with
+`tools/replay.ps1 -Loop -Fovs`; the log confirmed mode 2 with those frusta.
+
+- Yaw 90 from that spot looks down a corridor at a far two-panel Cerberus door through a doorway: the same kind of
+  view as report 2. **Both eyes drew both panels** in every snapshot (5 pairs: still, the game running, our menu open
+  through `mainmenu.request` `open`/`close`, and a second still a few seconds later). The aligned eye diff (section 2)
+  showed parallax only. Yaws 0, 180 and 270: nothing missing either.
+- So the bug needs something the fake headset run did not have. Candidates, in order: (a) the exact place of report 2
+  (its door may be another one: the snapshot JSON has no world position; the owner's `ChapterSave.pcsav` of 20:49 is a
+  second start point); (b) real head motion: Umbra's query results arrive a render or more after they were issued and
+  its query pipeline "runs across consecutive resolves regardless of eye" (research/35 attempt 46), so with a moving
+  head each eye's visibility can come from tests drawn from the other eye's or an older pose; a still replay hides that;
+  (c) Virtual Desktop's frame timing (the GPU busier, more unready reads) on the owner's machine.
+- Next: a replayed **moving** pose (`--sweep 10` with the same `--eye-fovs`, a 2-4 s period) at report 2's door, a
+  snapshot burst (`snapshot.ps1 -Count 6 -Interval 1`), and only then the A/B of section 5's step 5. If (b) holds, the fix
+  is in the shared Umbra camera and pipeline (H2), not in a matrix. In the headset meanwhile, the owner's quick check
+  stays `umbraEyeMatrix=0` / `umbraShareResults=0` under `[Performance.LE2]` (notes/headset-checklist.md).
+
 ## 6. Not this bug, noted on the way
 
 - Report `2026-11-29-193916-LE2` ("a black box around my eyesight ... can't see anything in my peripheral", talking to
