@@ -7,6 +7,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **MEVR Setup: a game that is just closing no longer blocks an install.** Clicking Install, Repair or Uninstall right as the game
+  (or its launcher) closed could be refused with "close it first" for a moment, because the closing game was counted as still
+  running. Now only a game that is actually running refuses them. Checked by tests, not yet on a player's machine.
+
 - **All three games, first-person conversations (experimental): you no longer end up looking over a ledge's edge.** Walking with
   the left stick in a conversation used to stop only once your body stood right at the edge of a drop, so your view could hang out
   over it (on Mass Effect 1 your view sits a little behind your body, so walking backward toward an edge put you looking down from

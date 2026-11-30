@@ -2603,6 +2603,39 @@ void TestGameRunningRefuses() {
     fs::remove_all(base, ec);
 }
 
+// GameRunningIn's second look at each listed game (detect::LookAtProcess, the machine's own processes): a process that
+// runs has its path; one that has exited is gone, even while a handle still holds it open, as Steam or the launcher holds a
+// closing game. Before 2026-11-30 an exited one couldn't be read and counted as running, so a game closing as the player
+// clicked Install could refuse it for a moment.
+void TestLookAtProcess() {
+    namespace d = mevr::install::detect;
+    fs::path image;
+    ICHECK(d::LookAtProcess(GetCurrentProcessId(), image) == d::ProcessLook::Image);
+    wchar_t self[MAX_PATH * 2]{};
+    GetModuleFileNameW(nullptr, self, static_cast<DWORD>(std::size(self)));
+    std::error_code ec;
+    ICHECK(fs::equivalent(image, fs::path(self), ec));
+    // No process has this id (ids are multiples of 4 and never reach it).
+    ICHECK(d::LookAtProcess(0x7FFFFFF0ul, image) == d::ProcessLook::Gone);
+    wchar_t system[MAX_PATH]{};
+    GetSystemDirectoryW(system, MAX_PATH);
+    std::wstring command = L"\"" + (fs::path(system) / L"cmd.exe").wstring() + L"\" /c exit 3";
+    STARTUPINFOW startup{};
+    startup.cb = sizeof startup;
+    PROCESS_INFORMATION child{};
+    bool const started = CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr,
+                                        &startup, &child) != FALSE;
+    ICHECK(started);
+    if (!started) {
+        return;
+    }
+    CloseHandle(child.hThread);
+    ICHECK(WaitForSingleObject(child.hProcess, 30000) == WAIT_OBJECT_0);
+    // Exited, our handle still holding it open: gone, not unreadable.
+    ICHECK(d::LookAtProcess(child.dwProcessId, image) == d::ProcessLook::Gone);
+    CloseHandle(child.hProcess);
+}
+
 } // namespace
 
 void RunInstallTests(int& failures) {
@@ -2645,4 +2678,5 @@ void RunInstallTests(int& failures) {
     TestGames();
     TestBodies();
     TestGameRunningRefuses();
+    TestLookAtProcess();
 }

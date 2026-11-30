@@ -109,13 +109,19 @@ std::filesystem::path HalcyonLogPath();
 std::filesystem::path RendererLogPath(GameId game);
 
 // ---- The machine --------------------------------------------------------------------------------------------------
-// A process with this exe name is running (e.g. L"MassEffect1.exe").
+// A process with this exe name is running (e.g. L"MassEffect1.exe"): listed, and not exited since (LookAtProcess).
 bool ProcessRunning(wchar_t const* exeName);
+// A process from the process list, looked at again by its id. Gone: it has exited since the list was taken (no process has
+// that id any more, or it has an exit code: a closing game that Steam or the launcher still holds open). Unreadable: it runs
+// but its path can't be read (another user's, an elevated one). Image: it runs, and `image` is its exe's full path.
+enum class ProcessLook { Gone, Unreadable, Image };
+ProcessLook LookAtProcess(unsigned long processId, std::filesystem::path& image);
 // The game or its launcher is running (files would be locked, and the game rewrites its ini files on exit).
 bool GameRunning();
 // The game or launcher of the install at `root` is running: a MassEffect1.exe / MassEffectLauncher.exe whose image is
 // under `root` (or the same file by another path), or one whose path can't be read (counted, to be safe). Another copy
-// of the game (a second install, or a fake game folder for tests) doesn't count.
+// of the game (a second install, or a fake game folder for tests) doesn't count, nor does one that exited during the check
+// (a game closing as the player clicks Install, 2026-11-30: it had counted as unreadable, so running).
 bool GameRunningIn(std::filesystem::path const& root);
 // The same for another of the three games (its exe, and the launcher they share).
 bool GameRunningIn(std::filesystem::path const& root, GameId game);

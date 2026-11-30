@@ -404,6 +404,30 @@ fs::path RendererLogPath(GameId game) {
     return fs::path(buffer) / Spec(game).rendererLogDir / Spec(game).rendererLog;
 }
 
+ProcessLook LookAtProcess(unsigned long processId, fs::path& image) {
+    HANDLE const process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId);
+    if (process == nullptr) {
+        // No process has this id any more: ERROR_INVALID_PARAMETER. Any other refusal (access denied) is one that runs.
+        return GetLastError() == ERROR_INVALID_PARAMETER ? ProcessLook::Gone : ProcessLook::Unreadable;
+    }
+    wchar_t buffer[MAX_PATH * 2]{};
+    DWORD size = static_cast<DWORD>(std::size(buffer));
+    bool const known = QueryFullProcessImageNameW(process, 0, buffer, &size) != FALSE;
+    // Asked after the path, so a process that exits between the two is seen as exited. (One that exits with code 259,
+    // STILL_ACTIVE's value, counts as running: the safe side.)
+    DWORD code = STILL_ACTIVE;
+    bool const exited = GetExitCodeProcess(process, &code) != FALSE && code != STILL_ACTIVE;
+    CloseHandle(process);
+    if (exited) {
+        return ProcessLook::Gone;
+    }
+    if (!known) {
+        return ProcessLook::Unreadable;
+    }
+    image = fs::path(std::wstring(buffer, size));
+    return ProcessLook::Image;
+}
+
 bool ProcessRunning(wchar_t const* exeName) {
     HANDLE const snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snapshot == INVALID_HANDLE_VALUE) {
@@ -413,7 +437,8 @@ bool ProcessRunning(wchar_t const* exeName) {
     entry.dwSize = sizeof entry;
     bool running = false;
     for (BOOL ok = Process32FirstW(snapshot, &entry); ok && !running; ok = Process32NextW(snapshot, &entry)) {
-        running = _wcsicmp(entry.szExeFile, exeName) == 0;
+        fs::path image;
+        running = _wcsicmp(entry.szExeFile, exeName) == 0 && LookAtProcess(entry.th32ProcessID, image) != ProcessLook::Gone;
     }
     CloseHandle(snapshot);
     return running;
@@ -472,21 +497,17 @@ bool GameRunningIn(fs::path const& root, GameId game) {
         if (_wcsicmp(entry.szExeFile, spec.exeW) != 0 && _wcsicmp(entry.szExeFile, L"MassEffectLauncher.exe") != 0) {
             continue;
         }
-        // Whose game is it? One we can't ask about counts as this one's (the safe side).
-        HANDLE const process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
-        if (process == nullptr) {
+        // Whose game is it? One that has exited since the list was taken is no one's (a game closing during the check); one
+        // we can't ask about counts as this one's (the safe side).
+        fs::path exe;
+        ProcessLook const look = LookAtProcess(entry.th32ProcessID, exe);
+        if (look == ProcessLook::Gone) {
+            continue;
+        }
+        if (look == ProcessLook::Unreadable) {
             running = true;
             break;
         }
-        wchar_t image[MAX_PATH * 2]{};
-        DWORD size = static_cast<DWORD>(std::size(image));
-        bool const known = QueryFullProcessImageNameW(process, 0, image, &size) != FALSE;
-        CloseHandle(process);
-        if (!known) {
-            running = true;
-            break;
-        }
-        fs::path const exe(std::wstring(image, size));
         std::error_code ec;
         // Under this root by its path, or the same file reached another way (a junction, a subst drive).
         running = PathUnder(exe, root) || fs::equivalent(exe, gameExe, ec) || fs::equivalent(exe, launcherExe, ec);
