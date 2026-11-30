@@ -68,7 +68,7 @@ MEVR Setup, reports, the shipped defaults and release engineering (the skill rel
   only, a cover of every character mesh) into `%LOCALAPPDATA%\MEVR\rig\<G>\contact-shapes.bin` (written as `.tmp` and moved
   over the old one only when the header says whole; recipe in `contact-setup.json`: the builder and the list; kept when it
   matches). It touches nothing in the game folder; a failure only warns (the hands then stop at the game's own physics bodies
-  or bone capsules). About 8 s on ME1, 80 s on ME2, a few minutes on ME3 on a busy machine (to retime when quiet); 3, 6 and 13 MB.
+  or bone capsules). About 8 s on ME1, 80 s on ME2, 27 s on ME3 (a mesh over 12 m across, a ship, is skipped); 3, 7 and 8 MB.
   The release script copies the lists to `payload\rig\contact`; tested on a fake game only (`mevr-tests`: the command line,
   the file check, the recipe).
 

@@ -45,6 +45,7 @@ internal static class ContactFit
         public float Near = 2.5f;       // points closer than this to the tangent vertex don't bound the ball (the skin's own noise)
         public float Smooth = 1.5f;     // a vertex's normal averages those of the vertices within this (cm): the skin's noise out
         public int MaxCandidates = 6000;
+        public float MaxSize = 1200f;   // cm: a mesh larger than this in any direction is a ship or a set piece, not fitted
         public float MergeTol = 0.25f;  // balls merge into one capsule when their radii differ by at most this share
         public bool Merge = true;
         public bool Parity = false;
@@ -182,6 +183,17 @@ internal static class ContactFit
         int count = positions.Length;
         var rest = surface.Rest;
         var parent = surface.Parent;
+        // A ship or a set piece is not somebody's body (the ME3 run: a dreadnought's model took 22 minutes of a 28-minute build):
+        // past 12 m nothing is fitted. A big creature (a brute, an Atlas) is covered to a share of its size, not 1.5 cm of 4 m.
+        Vector3 lo = new(float.MaxValue), hi = new(float.MinValue);
+        foreach (var p in positions) { lo = Vector3.Min(lo, p); hi = Vector3.Max(hi, p); }
+        float size = count == 0 ? 0f : MathF.Max(hi.X - lo.X, MathF.Max(hi.Y - lo.Y, hi.Z - lo.Z));
+        if (size > o.MaxSize)
+        {
+            report.Line($"contact shapes: {size / 100f:F0} m across: not a character, no shapes");
+            return new List<Shape>();
+        }
+        float cover = o.Cover * Math.Clamp(size / 220f, 1f, 4f);  // 220 cm: a tall human's height
         // The surface as points: vertices first (index = vertex), then edge midpoints and triangle centres.
         var index = surface.Index;
         int tris = index.Length / 3;
@@ -372,7 +384,7 @@ internal static class ContactFit
         {
             int bone = carrier[v];
             kept.Add((bone, c, r));
-            float reach = r + o.Cover;
+            float reach = r + cover;
             grid.Range(c, reach, out int x0, out int x1, out int y0, out int y1, out int z0, out int z1);
             for (int z = z0; z <= z1; ++z)
                 for (int y = y0; y <= y1; ++y)
@@ -381,7 +393,7 @@ internal static class ContactFit
                         {
                             if (u >= count || carrier[u] != bone) continue;
                             float d = Vector3.Distance(positions[u], c);
-                            if (d <= reach && d >= r - o.Cover) covered[u] = true;
+                            if (d <= reach && d >= r - cover) covered[u] = true;
                         }
             covered[v] = true;
         }
@@ -469,6 +481,11 @@ internal static class ContactFit
             foreach (var group in kept.GroupBy(k => k.bone))
             {
                 var balls = group.OrderByDescending(k => k.r).ToList();
+                if (balls.Count > 1200)  // the pairing below is quadratic in a carrier's balls: a carrier this full stays balls
+                {
+                    foreach (var b in balls) shapes.Add(new Shape(b.bone, b.c, b.c, b.r));
+                    continue;
+                }
                 var used = new bool[balls.Count];
                 for (int i = 0; i < balls.Count; ++i)
                 {
@@ -600,6 +617,7 @@ internal static class ContactFit
                         {
                             Console.Error.WriteLine($"slow: {name} {mesh.LODModels[0].NumVertices} vertices, {mesh.LODModels[0].IndexBuffer.Length / 3} triangles -> {shapes.Count} shapes in {meshWatch.ElapsedMilliseconds} ms");
                         }
+                        if (shapes.Count == 0) continue;  // not a character (a ship), or nothing to fit
                         var carriers = shapes.Select(s => s.Bone).Distinct().OrderBy(b => b).ToList();
                         var rest = Skeleton.Rest(mesh);
                         string[] names = carriers.Select(b => mesh.RefSkeleton[b].Name.Instanced).ToArray();

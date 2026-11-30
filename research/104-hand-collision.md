@@ -548,8 +548,12 @@ census's key: name, vertex count, position hash, so copies are fitted once); MEV
   `MEVR_*.pcc` Setup built, into one file), `contact fit --selftest` (a made cylinder fits one capsule of radius 3.99, a sphere one
   shape of 7.87). `tools/rig/contact-packages.py` writes `contact-packages-LEn.txt`, a greedy cover of every distinct character
   mesh (69, 132, 189 packages: identifiers only, committed). Times: ME1 8 s (308 meshes, 3.3 MB), ME2 80 s (582 meshes with the
-  MEVR bodies, 7.1 MB). **ME3 was 1,678 s** (709 meshes, 12.8 MB) with the machine busy: a few giant meshes are superlinear (the
-  fitter now prints `slow:` for any mesh over 4 s; see "Open" below).
+  MEVR bodies, 7.1 MB). **ME3 was 1,678 s** (709 meshes, 12.8 MB) until the `slow:` lines named the cause: not characters
+  at all. `GethDred_World` (a dreadnought) alone took 1,337 s, then `RPR_BOS_NKDa_MDL` (a Reaper brute, 25k vertices, 9,593
+  shapes, 133 s), Alliance ships, Sovereign, the Normandy's cinematic model. Fixed the same day: a mesh over 12 m across is not
+  fitted, the coverage of a big creature scales with its size (1.5 cm of a 2.2 m body, up to 6 cm of a very large one), and a
+  carrier with more than 1,200 balls skips the quadratic merge. **ME3 now 27 s** (793 meshes with the MEVR bodies, 8.3 MB;
+  the humans', asari's and krogan's results unchanged: 509 and 1,043 shapes, the same errors).
 - `src/install/Bodies.cpp` `BuildContact`: Setup runs it after the bodies, refits after every bodies rebuild (the new meshes),
   writes `rig\<GAME>\contact-shapes.bin` through a temp file, a failure only warns (docs/systems/installer-and-release.md).
 - `core/ik/ContactShapes` (reader, `Find`, `Bind`, `Place`; `tests/ContactShapesTests.cpp`: the parser's refusals, the lookup,
@@ -575,8 +579,7 @@ can be aimed at a place.
 
 **Open.**
 
-1. **The ME3 fit's time** (1,678 s): find the superlinear step by the `slow:` lines (candidates: the capsule merge is
-   quadratic per carrier, the on-demand balls are per vertex) and cap it; target a minute or two a game.
+1. ~~The ME3 fit's time~~ done (27 s; above). ME1 8 s, ME2 80 s, ME3 27 s: well inside Q5's minute or two.
 2. Tier B (the game's physics bodies) for a rig with no record: not wired; a model Setup could not fit keeps the bone
    capsules, which are wrong on creatures. Little loses while Setup's list covers every mesh the game and its DLC had.
 3. Which components a pawn draws beyond the body and the head (helmets, visors, ME2 and ME3 armour pieces): the head component
