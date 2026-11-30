@@ -113,10 +113,11 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   only where the stick has put Shepard. `[Cover] scripted = 0` gives the scripts the game's own answer again. **The cover
   tutorials themselves are skipped**: the steps that wait for you to take cover (and move along it) go on at once, since VR
   cover is just your body behind something; `[Cover] scriptedTutorials = body` makes them wait for your body instead.
-- **Mass Effect 2 and 3: Y reloads.** On foot, the left controller's Y reloads the gun in your hand (the game's own reload;
-  its X is the hand power wheel). A full magazine or no clips buzzes your left hand. Y keeps its own meaning everywhere else
-  (getting off a mounted gun or out of an Atlas in Mass Effect 3), and Mass Effect 1's Y is still medi-gel. `[Reload] yButton = 0`
-  gives the game its Y again. Checked by script on Mass Effect 2, not yet on Mass Effect 3 or in a headset.
+- **B and Y swapped on foot, every game.** B (the gun hand) reloads the gun in your hand on Mass Effect 2 and 3 (the game's own
+  reload; their X is the hand power wheel) and is the medi-gel on Mass Effect 1; a full magazine or no clips buzzes your right
+  hand. Y (the left hand) is squad placement now: hold it and throw the arc from your left hand, double-tap it to call the squad
+  back. Y keeps its own meaning off foot (getting off a mounted gun or out of an Atlas in Mass Effect 3). `[Reload] bButton = 0`
+  turns the reload off. The reload was checked by script on Mass Effect 2; the swap itself not yet in a headset.
 - **Mass Effect 2 and 3: an empty gun reloads itself as soon as it's in your hand.** VR has no reload button, and the game
   reloaded an empty gun only when you pulled its trigger, so ME2's first mission seemed to stop at "press X to reload" after
   you picked up the first thermal clips. Now drawing the empty pistol reloads it, and a gun you shoot empty reloads without

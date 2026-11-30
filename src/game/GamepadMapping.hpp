@@ -261,8 +261,10 @@ struct Latches {
     // began while the mod owned the click: its crouch toggle). A kept press never reaches leftClick's gate, so no tap pulse.
     bool leftClickDown = false;
     bool leftClickKept = false;
-    // Y with Options::modReloadY: whether this press is kept from the game (it began while the mod owned Y: its reload).
+    // Y with Options::modOwnsY: whether this press is kept from the game (it began while the mod owned Y: squad placement).
     bool yKept = false;
+    // B with Options::bAsGameY: whether this press reaches the game as Y (it began while the flag was set: ME1's medi-gel).
+    bool bAsY = false;
     // R3 likewise, with Options::gateRightClick (ME2's pad path: the both-sticks hold for our menu comes before any use of
     // either click, the owner 2026-11-14).
     ClickGate rightClick;
@@ -382,10 +384,14 @@ struct Options {
     // Console_NavAssistanceOrCoverTurn (a cover turn, a point of interest or the area map); the area map stays on the
     // omni-tool's Map entry. LE1 leaves it off: ME1's L3 is the game's own crouch toggle (Console_Crouch, ToggleCrouch).
     bool keepCrouchClick = false;
-    // Y is the mod's reload (game/Reload, [Reload] button): on the sequels in VR on foot, where the game's Y is quick power 3
-    // (TryUsePower 2) and its own reload (X) is the hand power wheel's. A press that begins while it's set is kept from the game
-    // until released (Latches::yKept), whatever the flag does meanwhile. Travels across the boundary (kFlagModReloadY).
-    bool modReloadY = false;
+    // Y is the mod's (game/SquadPlace: squad placement from the left hand, the owner 2026-11-29): in VR on foot, every game
+    // (the sequels' Y was quick power 3, ME1's its medi-gel, which bAsGameY moves to B). A press that begins while it's set is
+    // kept from the game until released (Latches::yKept), whatever the flag does meanwhile. Travels across the boundary
+    // (kFlagModOwnsY).
+    bool modOwnsY = false;
+    // B reaches the game as Y (ME1 on foot: its medi-gel, Console_FirstAid; B itself is kept from the game there, meleeButton). A
+    // press keeps the meaning it began with (Latches::bAsY). Travels across the boundary (kFlagBAsGameY).
+    bool bAsGameY = false;
     // The left trigger holds the game's own weapon wheel open (game/squad_weapons, ME1, kFlagNativeWheel):
     // the steering stick (wheelStick) reaches the game as the right stick once it has been centred since
     // the wheel opened; the left stick never walks, B and the stick clicks are the mod's; A still reaches
@@ -464,7 +470,8 @@ inline constexpr std::uint32_t kFlagModPowerHold = 1u << 25;     // Options::mod
 inline constexpr std::uint32_t kFlagSquadPlace = 1u << 26;       // Options::squadPlace (a v32 host of 2026-11-05 or later)
 inline constexpr std::uint32_t kFlagHandPowerWheel = 1u << 27;   // Options::handPowerWheel (2026-11-07)
 inline constexpr std::uint32_t kFlagModCrouchClick = 1u << 28;   // Options::modCrouchClick (2026-11-18)
-inline constexpr std::uint32_t kFlagModReloadY = 1u << 29;       // Options::modReloadY (2026-11-29)
+inline constexpr std::uint32_t kFlagModOwnsY = 1u << 29;       // Options::modOwnsY (2026-11-29)
+inline constexpr std::uint32_t kFlagBAsGameY = 1u << 30;       // Options::bAsGameY (2026-11-29)
 std::uint32_t ToFlags(Options const& options);
 Options FromFlags(float distance, float acquire, float release, std::uint32_t flags);
 

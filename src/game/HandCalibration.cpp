@@ -710,8 +710,8 @@ constexpr char const* kReloadBlock =
     "; onEmpty: 1 = an empty gun reloads itself as soon as it's in your hand (VR has no reload button); 0 = only when\n"
     "; you pull the trigger, as the game does.\n"
     "onEmpty = 1\n"
-    "; yButton: 1 = the Y button reloads the gun in your hand on foot; 0 = Y is the game's (its quick power 3).\n"
-    "yButton = 1\n";
+    "; bButton: 1 = the B button reloads the gun in your hand on foot; 0 = B does nothing on foot.\n"
+    "bButton = 1\n";
 #endif
 
 // Appended to a settings file that has no [Vent] yet (and part of a new file).
@@ -1950,7 +1950,7 @@ Reload ReadReload(Ini const& ini) {
     double value = 0.0;
     if (Number(ini, "Reload", "enabled", value)) r.enabled = value != 0.0;
     if (Number(ini, "Reload", "onEmpty", value)) r.onEmpty = value != 0.0;
-    if (Number(ini, "Reload", "yButton", value)) r.yButton = value != 0.0;
+    if (Number(ini, "Reload", "bButton", value)) r.bButton = value != 0.0;
     if (Number(ini, "Reload", "holdTimeoutS", value)) r.holdTimeoutS = std::clamp(value, 1.0, 60.0);
     if (Number(ini, "Reload", "maxStepM", value)) r.maxStepM = std::clamp(value, 0.05, 1.0);
     if (Number(ini, "Reload", "hapticAmplitude", value)) r.hapticAmplitude = std::clamp(value, 0.0, 1.0);
@@ -1973,11 +1973,11 @@ Reload ReadReload(Ini const& ini) {
 std::string Describe(Reload const& r) {
     return std::format("{}: the pouch ({:.2f}, {:.2f}, {:.2f}) r {:.2f}, seated ({:.2f}, {:.2f}, {:.2f}) r {:.2f}; a clip held at most {:.0f} s; "
                        "a jump past {:.2f} m re-arms; haptics {:.2f}; the receiver is [Vent]'s zone; an empty magazine reloads {}; "
-                       "Y {}",
+                       "B {}",
         r.enabled ? "on" : "off", r.pouch.offset.x, r.pouch.offset.y, r.pouch.offset.z, r.pouch.radius, r.seatedPouch.offset.x,
         r.seatedPouch.offset.y, r.seatedPouch.offset.z, r.seatedPouch.radius, r.holdTimeoutS, r.maxStepM, r.hapticAmplitude,
         r.onEmpty ? "itself once the gun is in your hand (onEmpty = 1)" : "at the trigger only, as the game does (onEmpty = 0)",
-        r.yButton ? "reloads on foot (yButton = 1)" : "is the game's (yButton = 0)");
+        r.bButton ? "reloads on foot (bButton = 1)" : "does nothing on foot (bButton = 0)");
 }
 
 Reload gReload;

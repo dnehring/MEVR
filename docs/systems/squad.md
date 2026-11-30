@@ -37,6 +37,12 @@ Squad weapons, squad context and orders, placement by the B arc. Moved verbatim 
 
 ## Squad placement by an arc
 
+- **Since 2026-11-29 it is Y and the left hand** (the owner: B and Y swapped, B is the reload on ME2 and ME3 and the medi-gel on
+  ME1): read "B" below as Y and "the right hand" as the left (`game/SquadPlace` `kHand`, `controllers.left`). Y is kept from the
+  game on foot while placement owns it (`gamepad::Options::modOwnsY`); ME1's own Y (medi-gel, `UseFirstAid`) reaches the game
+  from B (`Options::bAsGameY`, each press decided when it goes down; `TestReloadY`). Not run yet: the owner checks it in the
+  headset.
+
 - LE1 squad placement by an arc ([research/54](../../research/54-voice-squad-commands.md) "Placement by an arc", 2026-11-05; HostServices v32
   `setSquadPlace`; rules `core/vr/SquadPlace`, unit-tested; `game/SquadPlace`; host `plugin/SquadPlaceDraw`): **hold the right B on foot**:
   an arc leaves the right hand's aim like a thrown ball (`[SquadOrders] placeSpeedMS` 14, `placeRangeM` 30; traced segment by segment with

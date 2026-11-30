@@ -18,7 +18,6 @@
 #include "game/SquadWeapons.hpp"
 #include "game/SquadPlace.hpp"
 #include "game/PowerWheel.hpp"
-#include "game/Reload.hpp"
 #include "game/Throwables.hpp"
 #include "game/Vent.hpp"
 #include "game/ViewAnchor.hpp"
@@ -297,14 +296,13 @@ void Tick(double deltaSeconds, bool requested) {
     throwables::AdjustPad(options);  // X off on foot if turned off; no RB from a squeeze at the grenade slot
     melee::AdjustPad(options);  // B never the game's melee on foot (meleeButton = 0): squad placement's, every game
     comfort::AdjustPad(options);  // our own turn (no right-stick X for the game) and walking toward the left hand
-    squad_place::AdjustPad(options);  // the right stick is squad placement's selector while B is held
+    squad_place::AdjustPad(options);  // Y on foot is placement's (kept from the game; ME1's medi-gel on B); no turn while placing
     mako_controls::AdjustPad(options);  // the Mako's lever and stick (research/46): a squeeze there is theirs, and their buttons
     cockpit_panel::AdjustPad(options);  // the cockpit's extraction handle (research/48 section 27): a squeeze there is the handle's
     options.cockpitLook = cockpit_probe::Riding();  // the head looks round the cockpit in the Mako (research/47)
     options.physicalCrouch = posture::PhysicallyCrouched();  // the host's crouch camera keeps the real head's height
 #if !defined(MEVR_GAME_LE1)
     posture::AdjustPad(options);  // the sequels' L3 is the crouch toggle (the mod's), kept from the game
-    reload::AdjustPad(options);  // the sequels' Y on foot is the reload (the mod's), kept from the game
 #endif
     gFlags.store(gamepad::ToFlags(options), std::memory_order_relaxed);
 #if defined(MEVR_GAME_LE1)

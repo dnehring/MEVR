@@ -55,7 +55,7 @@ vehicle, 10 orbital); shared code asks `engine::adapter::GameMode`
 | A | the game's A | traversal watches for a double tap | A | **a double A at a vaultable obstacle vaults** (ME2 only); A never snaps into cover |
 | B | squad placement (hold, double tap) | squad placement | nothing | same; ME2 loses leave-cover and leave-level on B (the menu's Leave entry stands in) |
 | X | hand power wheel | power wheel | nothing | same; but X is ME2's reload, so the controllers have no reload button |
-| Y | reload (the gun in the right hand), since 2026-11-29 | game/Reload on foot (`[Reload] yButton`) | nothing on foot (kept: `Options::modReloadY`); Y elsewhere | ME2's own Y on foot is quick power 3 (`Console_UsePower3`, `TryUsePower 2`, BIOInput.ini); ME1's is medi-gel (unchanged) |
+| Y | squad placement from the left hand, since 2026-11-29 (B and Y swapped; B reloads, `[Reload] bButton`) | game/SquadPlace on foot | nothing on foot (kept: `Options::modOwnsY`); Y elsewhere | ME2's own Y on foot is quick power 3 (`Console_UsePower3`, `TryUsePower 2`, BIOInput.ini); ME1's is medi-gel (unchanged) |
 | left stick | walks toward the head | power wheel > squad menu > walk | stick | same |
 | left stick click | crouch toggle after 100 ms | chord > the game | L3 | in VR on foot the mod's crouch toggle, kept from the game (whose L3 is `Console_ShowMap`: the area map, the objective radar); lane M2W 2026-11-18, research/23 section 8.3 |
 | right stick X | turn (the game's, or snap) | squad menu > placement selector > comfort | stick X unless the mod turns | same |

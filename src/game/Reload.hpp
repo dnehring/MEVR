@@ -21,9 +21,10 @@
 //   aborted    no longer reloading with the counts unchanged; rejected: never reloading within 0.6 s, counts unchanged.
 // The game's own R and its automatic reload stay. Apart from the gesture (on whether [Reload] enabled or not): an empty
 // magazine reloads itself once the gun is in the right hand ([Reload] onEmpty, on by default, 2026-11-29: VR has no reload
-// button; the game alone reloads an empty gun only at a trigger pull). And Y on foot reloads the gun in the right hand
-// ([Reload] yButton, on by default, the owner 2026-11-29): the same TryReload, the press kept from the game (AdjustPad); a
-// refusal (a full magazine, no clips, the game busy) buzzes the left hand. Logs `reload:`; snapshot "mod"."reload";
+// button; the game alone reloads an empty gun only at a trigger pull). And B on foot reloads the gun in the right hand
+// ([Reload] bButton, on by default, the owner 2026-11-29: B and Y swapped, Y is squad placement's): the same TryReload, B
+// already kept from the game on foot (meleeButton = 0); a refusal (a full magazine, no clips, the game busy) buzzes the right
+// hand. Logs `reload:`; snapshot "mod"."reload";
 // `mevr reload ...`.
 namespace mevr::game::reload {
 
@@ -39,9 +40,6 @@ bool TryStartup();
 void Tick(double deltaSeconds, Link const& link);
 // This tick the left grip is the reload's (a clip held): not a free hand for other gestures.
 bool ClaimedLeft();
-// Y on foot is the reload's ([Reload] yButton, the sequels in VR): Options::modReloadY, so the host keeps that Y from the
-// game (it was ME2's and ME3's quick power 3). Called by game/support_grip with the other pad adjustments. As of the last Tick.
-void AdjustPad(gamepad::Options& options);
 std::string StatusJson();
 void LogStats();
 void Shutdown();

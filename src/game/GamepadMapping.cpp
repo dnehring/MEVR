@@ -359,7 +359,8 @@ std::uint32_t ToFlags(Options const& options) {
            (options.cockpitLook ? kFlagCockpitLook : 0u) | (options.physicalCrouch ? kFlagPhysicalCrouch : 0u) |
            (options.powerWheel ? kFlagPowerWheel : 0u) | (options.modPowerHold ? kFlagModPowerHold : 0u) |
            (options.squadPlace ? kFlagSquadPlace : 0u) | (options.handPowerWheel ? kFlagHandPowerWheel : 0u) |
-           (options.modCrouchClick ? kFlagModCrouchClick : 0u) | (options.modReloadY ? kFlagModReloadY : 0u) |
+           (options.modCrouchClick ? kFlagModCrouchClick : 0u) | (options.modOwnsY ? kFlagModOwnsY : 0u) |
+           (options.bAsGameY ? kFlagBAsGameY : 0u) |
            ((static_cast<std::uint32_t>(options.wheelStick) << kWheelStickShift) & kWheelStickMask) |
            ((static_cast<std::uint32_t>(options.rbSource) << kRbSourceShift) & kRbSourceMask);
 }
@@ -388,7 +389,8 @@ Options FromFlags(float distance, float acquire, float release, std::uint32_t fl
     options.modPowerHold = (flags & kFlagModPowerHold) != 0;
     options.squadPlace = (flags & kFlagSquadPlace) != 0;
     options.modCrouchClick = (flags & kFlagModCrouchClick) != 0;
-    options.modReloadY = (flags & kFlagModReloadY) != 0;
+    options.modOwnsY = (flags & kFlagModOwnsY) != 0;
+    options.bAsGameY = (flags & kFlagBAsGameY) != 0;
     std::uint32_t const stick = (flags & kWheelStickMask) >> kWheelStickShift;
     options.wheelStick = stick <= static_cast<std::uint32_t>(WheelStick::Either) ? static_cast<WheelStick>(stick) : WheelStick::Right;
     std::uint32_t const source = (flags & kRbSourceMask) >> kRbSourceShift;
@@ -545,11 +547,20 @@ XINPUT_GAMEPAD FromControllers(vr::controllers::State const& input, Latches& lat
         std::uint8_t mask;
         bool allowed;  // reaches the game as its own button (B / X can be the physical melee's and throw's only)
     };
-    // Y kept from the game for this press if it began while the mod owned Y (Options::modReloadY: its reload).
+    // Y kept from the game for this press if it began while the mod owned Y (Options::modOwnsY: squad placement); B sent as Y
+    // for this press if it began with Options::bAsGameY (ME1's medi-gel). Each decided when its button goes down.
     if (l.secondary && (latches.faceDown & 4) == 0) {
-        latches.yKept = options.modReloadY;
+        latches.yKept = options.modOwnsY;
     } else if (!l.secondary) {
         latches.yKept = false;
+    }
+    if (r.secondary && (latches.faceDown & 1) == 0) {
+        latches.bAsY = options.bAsGameY;
+    } else if (!r.secondary) {
+        latches.bAsY = false;
+    }
+    if (r.secondary && latches.bAsY) {
+        buttons |= XINPUT_GAMEPAD_Y;
     }
     Face const faces[] = {
         {r.secondary, RbSource::B, XINPUT_GAMEPAD_B, 1, options.meleeButton},

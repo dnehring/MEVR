@@ -6910,14 +6910,14 @@ void TestFaceButtonsOff() {
     CHECK((pad.wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER) != 0 && (pad.wButtons & XINPUT_GAMEPAD_B) == 0);
 }
 
-// Y as the mod's reload (Options::modReloadY, the sequels on foot): kept from the game for a press that began while the mod
+// Y as the mod's reload (Options::modOwnsY, the sequels on foot): kept from the game for a press that began while the mod
 // owned it, whatever the flag does until the release; a press that began without it is the game's to the end.
 void TestReloadY() {
     using namespace mevr::game::gamepad;
     mevr::vr::controllers::State state;
     Latches latches;
     Options owned;
-    owned.modReloadY = true;
+    owned.modOwnsY = true;
     Options const free{};
     state.left.secondary = true;  // Y down while owned
     CHECK((FromControllers(state, latches, owned).wButtons & XINPUT_GAMEPAD_Y) == 0);
@@ -6932,9 +6932,27 @@ void TestReloadY() {
     state.left.secondary = true;
     CHECK((FromControllers(state, latches, owned).wButtons & XINPUT_GAMEPAD_Y) == 0);
     // The flag round-trips; none sent (an older mod) leaves Y the game's.
-    CHECK(FromFlags(-1.0f, 0.12f, 0.22f, ToFlags(owned)).modReloadY);
-    CHECK(!FromFlags(-1.0f, 0.12f, 0.22f, 0u).modReloadY);
-    CHECK((kFlagModReloadY & (kRbSourceMask | kWheelStickMask | kFlagModCrouchClick | kFlagHandPowerWheel)) == 0);
+    CHECK(FromFlags(-1.0f, 0.12f, 0.22f, ToFlags(owned)).modOwnsY);
+    CHECK(!FromFlags(-1.0f, 0.12f, 0.22f, 0u).modOwnsY);
+    CHECK((kFlagModOwnsY & (kRbSourceMask | kWheelStickMask | kFlagModCrouchClick | kFlagHandPowerWheel)) == 0);
+    // ME1: B (kept from the game, meleeButton = 0) reaches the game as Y (its medi-gel) for a press begun with bAsGameY.
+    Latches me1;
+    Options medigel;
+    medigel.meleeButton = false;
+    medigel.modOwnsY = true;
+    medigel.bAsGameY = true;
+    mevr::vr::controllers::State b;
+    b.right.secondary = true;
+    XINPUT_GAMEPAD pad = FromControllers(b, me1, medigel);
+    CHECK((pad.wButtons & XINPUT_GAMEPAD_Y) != 0 && (pad.wButtons & XINPUT_GAMEPAD_B) == 0);
+    b.right.secondary = false;
+    FromControllers(b, me1, medigel);
+    Options off = medigel;
+    off.bAsGameY = false;
+    b.right.secondary = true;
+    CHECK((FromControllers(b, me1, off).wButtons & (XINPUT_GAMEPAD_Y | XINPUT_GAMEPAD_B)) == 0);
+    CHECK(FromFlags(-1.0f, 0.12f, 0.22f, ToFlags(medigel)).bAsGameY);
+    CHECK((kFlagBAsGameY & (kFlagModOwnsY | kRbSourceMask | kWheelStickMask | kFlagModCrouchClick)) == 0);
 }
 
 // ---- The recenter that corrects a tilted base space (core/vr/Recenter) ----------------------------------

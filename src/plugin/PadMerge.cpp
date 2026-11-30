@@ -141,7 +141,7 @@ gp::Options ConversationTriggers(gp::Options options) {
     options.nativeWheel = options.wheelPressA = false;
     options.handPowerWheel = options.squadPlace = false;
     options.meleeButton = options.grenadeButton = true;
-    options.modReloadY = false;           // Y is the game's there (the reload's only on foot)
+    options.modOwnsY = options.bAsGameY = false;  // Y and B are the game's there (placement and ME1's medi-gel on B: on foot)
     options.rbSource = gp::RbSource::None;
     return options;
 }

@@ -43,7 +43,7 @@ namespace json = vr::test_request;
 
 namespace {
 
-constexpr int kRight = 1;            // the haptic's hand
+constexpr int kHand = 0;             // the placing hand: the left (Y), the owner 2026-11-29; the haptic's too
 constexpr double kChestUnits = 50.0; // a squadmate's chest above their location (as game/SquadOrders)
 constexpr int kDrawPoints = 24;
 constexpr double kPlausibleUnits = 10.0;
@@ -88,6 +88,7 @@ constexpr float kPointToleranceUnits = 60.0f;
 sp::Machine gMachine;
 double gUpm = engine::kUnitsPerMeter;
 bool gStoodDown = false;  // the last tick stood down because B is the game's own button (logged on each change)
+bool gOwnsY = false;      // Y is placement's this tick (AdjustPad: the host keeps a new Y press from the game)
 bool gPublished = false;  // the last view sent was active (one inactive view follows the end)
 
 // The console's stand-in for B (no tracked controllers): held with the arc from the head at a pitch.
@@ -308,14 +309,13 @@ void Tick(double deltaSeconds, Link const& link) {
     if (frame && frame->unitsPerMeter > 0.0) gUpm = frame->unitsPerMeter;
     bool const onFoot = mode && *mode == 0 && pawn != nullptr;
     gClock += deltaSeconds;
-    bool const tracked = controllers.active && controllers.right.aimValid;
+    bool const tracked = controllers.active && controllers.left.aimValid;
     bool const scripted = !gSim.script.empty();
     bool const simulated = gSim.held || gSim.releasing || scripted;
-    // The controller's B is the game's own button on foot now (game/Melee's real state of it: [Throwables] meleeButton = 1 or
-    // enabled = 0, or a host without the pad flag): the same press would also be the game's melee (ME2's TryMelee), so placement
-    // stands down. Since 2026-11-17 every game keeps it (the owner: B is placement's on ME2 and ME3 as on ME1). The console's
-    // stand-in presses no game button.
-    bool const melee = onFoot && tracked && !simulated && melee::BIsGameButton();
+    // Placement is Y's, thrown from the left hand (the owner, 2026-11-29: B and Y swapped; B is the reload on ME2 and ME3, the
+    // medi-gel on ME1). Y is kept from the game on foot while placement owns it (AdjustPad: Options::modOwnsY), so no game
+    // button stands it down any more.
+    bool const melee = false;
     if (melee != gStoodDown && s.enabled && s.place) {
         log::Info("{}", melee ? "squad place: off while B reaches the game as its own button (its melee): [Throwables] meleeButton = 1 "
                                 "or enabled = 0, or a host without the pad flag"
@@ -323,16 +323,19 @@ void Tick(double deltaSeconds, Link const& link) {
     }
     gStoodDown = melee;
     gSim.releasing = false;
-    bool button = gSim.held || (tracked && controllers.right.secondary);
+    bool button = gSim.held || (tracked && controllers.left.secondary);  // Y
     if (scripted) {
         button = gSim.script.front();
         gSim.script.erase(gSim.script.begin());
     }
-    // The right hand where the squad wheel reads it: the grip (the palm), else the aim pose; tracking space.
-    XrVector3f const palm = controllers.right.gripValid ? controllers.right.grip.position : controllers.right.aim.position;
+    // The left hand where the squad wheel reads it: the grip (the palm), else the aim pose; tracking space.
+    XrVector3f const palm = controllers.left.gripValid ? controllers.left.grip.position : controllers.left.aim.position;
     auto members = squad_weapons::Members();
     bool usable = s.enabled && s.place && !melee && !link.menuOpen && onFoot && frame.has_value() && (tracked || simulated) &&
         !squad_weapons::IsOpen() && !power_wheel::IsOpen();
+    // Y is placement's on foot in the head-tracked world (kept from the game: ME1's medi-gel moves to B, the sequels' quick
+    // power 3 is gone), whether or not this press can place.
+    gOwnsY = s.enabled && s.place && onFoot && frame.has_value() && tracked && !link.menuOpen;
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     if (usable) {
         usable = Le2CanOrder(controller);
@@ -363,8 +366,8 @@ void Tick(double deltaSeconds, Link const& link) {
             direction = {static_cast<float>(std::cos(pitch) * std::cos(yaw)), static_cast<float>(std::cos(pitch) * std::sin(yaw)),
                 static_cast<float>(std::sin(pitch))};
         } else {
-            originM = Metres(engine::ToWorld(*frame, controllers.right.aim.position), gUpm);
-            engine::Basis const aim = engine::OrientationToWorld(*frame, controllers.right.aim.orientation);
+            originM = Metres(engine::ToWorld(*frame, controllers.left.aim.position), gUpm);
+            engine::Basis const aim = engine::OrientationToWorld(*frame, controllers.left.aim.orientation);
             direction = {static_cast<float>(aim.forward.x), static_cast<float>(aim.forward.y), static_cast<float>(aim.forward.z)};
         }
         if (!gMachine.Picking()) {  // no arc while the squad wheel is up
@@ -405,7 +408,7 @@ void Tick(double deltaSeconds, Link const& link) {
     };
     if (step.started) {
         ++gStarted;
-        if (link.haptic != nullptr) link.haptic(kRight, 0.04f, 0.4f);
+        if (link.haptic != nullptr) link.haptic(kHand, 0.04f, 0.4f);
         if (gMachine.Picking() && frame) {
             // The squad wheel where the hand is, facing the eyes, upright (the power wheel's placement at the left palm).
             XrVector3f const at = simulated ? engine::ToTracking(*frame, frame->headWorld) : palm;
@@ -422,14 +425,14 @@ void Tick(double deltaSeconds, Link const& link) {
             gWheelPose = pw::Place(start, frame->head.position, kWheelTowardM);
             gWheelOpenedAt = gClock;
             gLitAt = gClock;
-            log::Info("squad place: the squad wheel at the right hand: move it toward a squadmate (left, right) or up for the squad");
+            log::Info("squad place: the squad wheel at the left hand: move it toward a squadmate (left, right) or up for the squad");
         } else {
             log::Info("squad place: aiming a place for {}", whoName(step.member));
         }
     }
     if (step.highlightChanged) {
         gLitAt = gClock;
-        if (link.haptic != nullptr) link.haptic(kRight, 0.02f, 0.3f);
+        if (link.haptic != nullptr) link.haptic(kHand, 0.02f, 0.3f);
     }
     // Who's picked, felt without looking: one pulse for the left squadmate, two for the right, a longer one for the squad.
     if (step.picked) {
@@ -437,9 +440,9 @@ void Tick(double deltaSeconds, Link const& link) {
         int const member = gMachine.Member();
         if (link.haptic != nullptr) {
             if (member == sp::kSquadTile) {
-                link.haptic(kRight, 0.09f, 0.45f);
+                link.haptic(kHand, 0.09f, 0.45f);
             } else {
-                link.haptic(kRight, 0.03f, 0.6f);
+                link.haptic(kHand, 0.03f, 0.6f);
                 if (member == 1) gSecondPulseAt = gClock + 0.09;
             }
         }
@@ -447,7 +450,7 @@ void Tick(double deltaSeconds, Link const& link) {
     }
     if (gSecondPulseAt >= 0.0 && gClock >= gSecondPulseAt) {
         gSecondPulseAt = -1.0;
-        if (link.haptic != nullptr) link.haptic(kRight, 0.03f, 0.6f);
+        if (link.haptic != nullptr) link.haptic(kHand, 0.03f, 0.6f);
     }
     if (step.regroup) {
         ++gRegroups;
@@ -456,18 +459,18 @@ void Tick(double deltaSeconds, Link const& link) {
         action.who.kind = sc::Who::All;
         action.order = sc::Order::Follow;
         std::string const outcome = squad_orders::Give(action);
-        gLast = std::format("B double-tapped: the squad back to Shepard: {}", outcome);
+        gLast = std::format("Y double-tapped: the squad back to Shepard: {}", outcome);
         log::Info("squad place: {}", gLast);
-        if (link.haptic != nullptr) link.haptic(kRight, 0.12f, 0.8f);
+        if (link.haptic != nullptr) link.haptic(kHand, 0.12f, 0.8f);
     }
     if (step.landingChanged && link.haptic != nullptr) {
-        link.haptic(kRight, 0.02f, gArc.landing == sp::Landing::Floor ? 0.3f : 0.15f);
+        link.haptic(kHand, 0.02f, gArc.landing == sp::Landing::Floor ? 0.3f : 0.15f);
     }
     if (step.cancelled) {
         ++gCancelled;
         gLast = std::format("called off for {}: {}", whoName(step.member), step.why);
         log::Info("squad place: {}", gLast);
-        if (link.haptic != nullptr && std::string_view(step.why) != "a blip") link.haptic(kRight, 0.05f, 0.6f);
+        if (link.haptic != nullptr && std::string_view(step.why) != "a blip") link.haptic(kHand, 0.05f, 0.6f);
     }
     if (step.given) {
         ++gGiven;
@@ -498,7 +501,7 @@ void Tick(double deltaSeconds, Link const& link) {
         gLast = std::format("{} for {}, {:.1f} m from Shepard at ({:.0f}, {:.0f}, {:.0f}): {}", sp::Name(step.order),
             whoName(step.member), gArc.fromPlayerM, gArc.point.x, gArc.point.y, gArc.point.z, outcome);
         log::Info("squad place: {}", gLast);
-        if (link.haptic != nullptr) link.haptic(kRight, 0.08f, 0.8f);
+        if (link.haptic != nullptr) link.haptic(kHand, 0.08f, 0.8f);
     }
     bool const follow = gArc.landing == sp::Landing::Floor && gArc.fromPlayerM <= settings.followWithinM;
     PublishView(link, frame ? &*frame : nullptr, arcSettings, follow, members, hand);
@@ -558,8 +561,12 @@ bool Holding() {
 
 void AdjustPad(gamepad::Options& options) {
     if (gMachine.Holding()) {
-        options.squadPlace = true;  // the right stick is the selector's while B is held: no turn, no camera
+        options.squadPlace = true;  // the right stick held still while Y places: no turn, no camera
     }
+    options.modOwnsY = gOwnsY;  // Y on foot is placement's, kept from the game
+#if defined(MEVR_GAME_LE1)
+    options.bAsGameY = gOwnsY;  // ME1's medi-gel (its Y, UseFirstAid) moves to B (the owner, 2026-11-29)
+#endif
 }
 
 std::string StatusJson() {

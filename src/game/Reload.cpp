@@ -14,6 +14,7 @@
 #include "game/BodyCalibration.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/HeadTracking.hpp"
+#include "game/Melee.hpp"
 #include "game/Holsters.hpp"
 #include "game/Player.hpp"
 #include "game/PowerWheel.hpp"
@@ -400,22 +401,25 @@ void ReloadOnEmpty(double now, bool on) {
 }
 #endif
 
-// Y on foot (`[Reload] yButton`, on by default, the owner 2026-11-29: "Yes please" to Y calling the game's reload directly):
-// owned while on foot in the head-tracked world with the controllers active (the host keeps an owned press from the game,
-// Options::modReloadY); each owned press asks TryReload for the gun in the right hand, or buzzes the left hand if there's
-// nothing the game would reload (no gun, a full magazine, no clips, a reload already running).
-bool gYOwned = false;     // AdjustPad: the host keeps a new Y press from the game
-bool gYWasDown = false;   // the controller's Y, last tick
+// B on foot (`[Reload] bButton`, on by default, the owner 2026-11-29: the reload on the gun hand's button, B and Y swapped,
+// squad placement now Y's): owned while on foot in the head-tracked world with the controllers active and B kept from the
+// game (game/Melee: meleeButton = 0, B never the game's melee on foot); each owned press asks TryReload for the gun in the
+// right hand, or buzzes the right hand if there's nothing the game would reload (no gun, a full magazine, no clips, a reload
+// already running).
+// (the g Y names are the button's first home, kept: B since the same day)
+bool gYOwned = false;     // a new B press is the reload's (on foot, B kept from the game)
+bool gYWasDown = false;   // the controller's B, last tick
 bool gYPressOwned = false;  // the current press began while owned
 unsigned gYPresses = 0;   // this period
 unsigned gYRefused = 0;
 
 #if !defined(MEVR_GAME_LE1)
-void ReloadOnY(double now, bool on, Link const& link, double strength) {
+void ReloadOnB(double now, bool on, Link const& link, double strength) {
     vr::controllers::State const controllers = vr::controllers::Latest();
     auto const mode = head_tracking::GameMode();
-    gYOwned = on && mode && *mode == 0 && vr::host_view::Latest().valid && controllers.active && !body_calibration::Calibrating();
-    bool const down = controllers.active && controllers.left.secondary;
+    gYOwned = on && mode && *mode == 0 && vr::host_view::Latest().valid && controllers.active && !body_calibration::Calibrating() &&
+        !melee::BIsGameButton();
+    bool const down = controllers.active && controllers.right.secondary;
     bool const pressed = down && !gYWasDown;
     gYWasDown = down;
     if (pressed) {
@@ -430,26 +434,26 @@ void ReloadOnY(double now, bool on, Link const& link, double strength) {
     ue3::Object* const gun = weapon::HeldObject();
     if (gun == nullptr) {
         ++gYRefused;
-        log::Info("reload: Y: no gun in the right hand (draw one from its holster first)");
-        Pulse(link, kLeft, ik::throwing::RefusedBuzz(strength));
+        log::Info("reload: B: no gun in the right hand (draw one from its holster first)");
+        Pulse(link, kRight, ik::throwing::RefusedBuzz(strength));
         return;
     }
     Ammo const ammo = ReadAmmo(gun);
     bool const reloading = Reloading(gun);
     if (gRequest || reloading) {
-        log::Info("reload: Y: the game is already reloading ({})", AmmoText(ammo));
+        log::Info("reload: B: the game is already reloading ({})", AmmoText(ammo));
         return;
     }
     if (!CanReload(gun)) {
         ++gYRefused;
-        log::Info("reload: Y: the game wouldn't reload now ({}): a full magazine, no clips left, or busy", AmmoText(ammo));
-        Pulse(link, kLeft, ik::throwing::RefusedBuzz(strength));
+        log::Info("reload: B: the game wouldn't reload now ({}): a full magazine, no clips left, or busy", AmmoText(ammo));
+        Pulse(link, kRight, ik::throwing::RefusedBuzz(strength));
         return;
     }
     static std::uint64_t serial = 3000000;
     rq::RequestKey key{gEpoch, ++serial, {}};
-    Ask(key, gun, ammo, now, "Y", false);
-    Pulse(link, kLeft, ik::throwing::GrabClick(strength));
+    Ask(key, gun, ammo, now, "B", false);
+    Pulse(link, kRight, ik::throwing::GrabClick(strength));
 }
 #endif
 
@@ -518,7 +522,7 @@ void Tick(double deltaSeconds, Link const& link) {
         return;
     }
     ReloadOnEmpty(now, settings.onEmpty);
-    ReloadOnY(now, settings.yButton, link, settings.hapticAmplitude);
+    ReloadOnB(now, settings.bButton, link, settings.hapticAmplitude);
     if (!settings.enabled) {
         Inactive("off ([Reload] enabled = 0)");
         return;
@@ -682,10 +686,6 @@ bool ClaimedLeft() {
     return gClaimed;
 }
 
-void AdjustPad(gamepad::Options& options) {
-    options.modReloadY = gYOwned;  // always false on LE1 (no reload there: Y stays its medi-gel)
-}
-
 std::string StatusJson() {
     namespace json = vr::test_request;
     std::string request = "null";
@@ -711,10 +711,10 @@ void LogStats() {
     if (!gEnabled && gGrabs == 0 && gEmptyRequests == 0 && gYPresses == 0) {
         return;
     }
-    log::Info("    reload: {}; {}; Y {}; this period: {} Y presses ({} refused), {} clips taken, {} refused, {} dropped, {} insertions, "
+    log::Info("    reload: {}; {}; B {}; this period: {} B presses ({} refused), {} clips taken, {} refused, {} dropped, {} insertions, "
               "{} requests ({} for an empty magazine; {} reloaded, {} aborted, {} refused by the game){}; the pouch {:.2f} m from the "
               "left hand",
-        gWhy, gActive ? AmmoText(gAmmo) : std::string("-"), gYOwned ? "reloads" : "the game's", gYPresses, gYRefused, gGrabs, gRefusals,
+        gWhy, gActive ? AmmoText(gAmmo) : std::string("-"), gYOwned ? "reloads" : "not the reload's", gYPresses, gYRefused, gGrabs, gRefusals,
         gDrops, gInsertions, gRequests, gEmptyRequests, gFinished, gAborted, gRejected,
         gRequest ? std::format("; request {} in flight{}", gRequest->key.serial, gRequest->accepted ? " (reloading)" : "") : std::string(),
         gPouchDistance);

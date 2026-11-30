@@ -548,12 +548,12 @@ Vent GetVent();
 //   onEmpty          1 (the default, 2026-11-29): an empty magazine reloads itself as soon as the gun is in the right hand
 //                    (the game's own reload; the game alone reloads an empty gun only at a trigger pull, and VR has no
 //                    reload button: ME2's Lazarus tutorial waits for a reload); 0 = only at the trigger, as the game does
-//   yButton          1 (the default, the owner 2026-11-29): Y reloads on foot in VR (the game's own reload, called by the mod;
-//                    the game never sees that Y: it was ME2's and ME3's quick power 3); 0 = Y the game's again
+//   bButton          1 (the default, the owner 2026-11-29): B reloads on foot in VR (the game's own reload, called by the mod;
+//                    B is kept from the game on foot, its melee the physical stroke; Y is squad placement's); 0 = none
 struct Reload {
     bool enabled = false;
     bool onEmpty = true;
-    bool yButton = true;
+    bool bButton = true;
     ik::body_slots::Slot pouch{"pouch", ik::body_slots::Weapon::None, {-0.20, -0.60, 0.02}, 0.13};
     ik::body_slots::Slot seatedPouch{"seatedPouch", ik::body_slots::Weapon::None, {-0.28, -0.42, 0.18}, 0.20};
     double holdTimeoutS = 8.0;
