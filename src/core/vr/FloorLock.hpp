@@ -8,7 +8,7 @@
 
 namespace mevr::vr::floor_lock {
 
-// What a held world view stands on (a conversation or a scripted moment shown in the world, first person; research/69 item 49,
+// What a held world view stands on (a conversation or a scripted moment shown in the world, first person; research/69 item 50,
 // the owner's rule of 2026-11-30): "my height matches whatever my actual height is ... if I was just controlling my regular
 // body". While the view stands at Shepard its height is the floor lock's on foot, every frame: the floor under his cylinder plus
 // the player's live STAGE eye (Correct below, with the held floor in PawnSample::floorZ); the hold gives only the place on the
@@ -87,7 +87,7 @@ Result Correct(Context const& context, floor::State const& sample, std::uint64_t
 // 0.2..2.7 m (as ValidFloor) or a value that isn't finite.
 std::optional<double> HeldBaseZ(double floorZ, double eyeM, double unitsPerMeter, double commonZ);
 
-// The measure of the held view's height (research/69 item 49): each frame drawn the centre's height over the held floor against
+// The measure of the held view's height (research/69 item 50): each frame drawn the centre's height over the held floor against
 // the player's eye (its error, metres), its largest error and every step of the error over `jumpM` in one frame; the floor's
 // own steps (a ride, a teleport under a dip) apart. The host feeds it the frames it corrects or would (the broken run).
 struct HeldFrame {
@@ -104,11 +104,13 @@ struct HeldNote {
     bool ended = false;
     bool jump = false;         // the error stepped over jumpM in this frame
     bool floorStep = false;    // the floor stepped over jumpM in this frame (the view follows: a ride, a teleport)
+    bool eyeStep = false;      // the eyes' height over the floor stepped over jumpM in this frame (with the player's eye, or not)
     bool standChanged = false; // Shepard <-> Apart within a stretch
     double errorM = 0.0;       // this frame's: (centreZ - floorZ) / unitsPerMeter - eyeM
     double stepM = 0.0;        // the error's step from the frame before
     double floorStepM = 0.0;   // the floor's step from the frame before
     double overFloorM = 0.0;   // (centreZ - floorZ) / unitsPerMeter
+    double overStepM = 0.0;    // the eyes' height over the floor: its step from the frame before
 };
 struct HeldStretch {
     std::uint64_t frames = 0;
@@ -119,6 +121,8 @@ struct HeldStretch {
     double maxStepM = 0.0;
     unsigned floorSteps = 0;
     double maxFloorStepM = 0.0;
+    unsigned eyeSteps = 0;     // frames whose eyes-over-floor stepped over jumpM (a jump of the drawn view relative to its floor)
+    double maxEyeStepM = 0.0;
     std::uint64_t beganMs = 0;
 };
 class HeldWatch {
@@ -133,6 +137,7 @@ private:
     HeldStand stand_ = HeldStand::None;
     double lastErrorM_ = 0.0;
     double lastFloorZ_ = 0.0;
+    double lastOverM_ = 0.0;
     HeldStretch stretch_;
 };
 

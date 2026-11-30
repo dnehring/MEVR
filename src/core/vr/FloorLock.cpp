@@ -84,14 +84,22 @@ HeldNote HeldWatch::Feed(HeldFrame const& f) {
     if (!on_) {
         on_ = true;
         stretch_ = {};
-        stretch_.beganMs = f.ms;
+        stretch_.beganMs = stretch_.maxAtMs = f.ms;
         note.began = true;
     } else {
         note.stepM = note.errorM - lastErrorM_;
         note.floorStepM = (f.floorZ - lastFloorZ_) / f.unitsPerMeter;
+        note.overStepM = note.overFloorM - lastOverM_;
         note.standChanged = f.stand != stand_;
         note.jump = std::abs(note.stepM) > jumpM_;
         note.floorStep = std::abs(note.floorStepM) > jumpM_;
+        note.eyeStep = std::abs(note.overStepM) > jumpM_;
+        if (note.eyeStep) {
+            ++stretch_.eyeSteps;
+        }
+        if (std::abs(note.overStepM) > std::abs(stretch_.maxEyeStepM)) {
+            stretch_.maxEyeStepM = note.overStepM;
+        }
         if (note.jump) {
             ++stretch_.jumps;
         }
@@ -116,6 +124,7 @@ HeldNote HeldWatch::Feed(HeldFrame const& f) {
     stand_ = f.stand;
     lastErrorM_ = note.errorM;
     lastFloorZ_ = f.floorZ;
+    lastOverM_ = note.overFloorM;
     return note;
 }
 

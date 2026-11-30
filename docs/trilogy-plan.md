@@ -1530,7 +1530,7 @@ These unblock the most: almost every other entry gets smaller once they land.
   GUI screen (`MevrSeams::ConversationHandover` in `WorldUiOwnsGui`); ME3's console fixtures (`mevr instances`, `activate`,
   `setloc`). Seen on ME2 (Tali's, Samara's) and ME3 (the docking officer): the eyes and their height; the presence table misses
   ME3's comm calls whose player VO track names `Player` (the docking officer stayed on the screen by the load rule).
-- **Done since (lane HEIGHT1, 2026-11-30, research/69 item 49):** the eyes' height in every held view (conversations after the
+- **Done since (lane HEIGHT1, 2026-11-30, research/69 item 50):** the eyes' height in every held view (conversations after the
   opening's first half second, and moments) is the floor lock's on foot every frame, on the three games through one shared rule
   (core `vr::floor_lock::StandFor`, `HeldBaseZ`, the host's `HeldApplies`; the adapters `StepHeldHeight` in ME1's and the
   sequels' modules); the easing (`cw::EyeHeightStep`) is the broken run `mevr convo eyeheight old`. Measured on ME1's fake

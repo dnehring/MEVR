@@ -74,3 +74,6 @@
 
 ## 2026-11-28
 * **Create**: [The game's AI ends a circle walk short of its place](gotchas/ai-walk-short-stop-taken-for-arrival.md), after lane AUD2 read Miranda's doorway finding as run-to-run variance: the third time a short AI stop was taken for an arrival (lanes FPC6, FPC9, AUD2); lane CIRC1 judges where a walk ends.
+
+## 2026-11-30
+* **Create**: [A held world view took its height from the hold, not the floor lock](gotchas/held-view-height-not-the-floor-locks.md), after the owner's third report of the council scenes' height (2026-11-13 floating, 2026-11-17 a few cm high, 2026-11-30 "my height would just jump up"): lane HEIGHT1 gives held views the floor lock's height every frame (research/69 item 50).

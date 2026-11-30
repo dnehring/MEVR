@@ -387,7 +387,7 @@ int RunFloorLockTests() {
         CHECK(cold.Holding());  // the next move does
     }
 
-    // A held world view's height is the floor lock's on foot (research/69 item 49, the owner's rule of 2026-11-30): the floor under
+    // A held world view's height is the floor lock's on foot (research/69 item 50, the owner's rule of 2026-11-30): the floor under
     // Shepard plus the live STAGE eye every frame, whatever the held place's own height (an opening from his head bone, a cut's
     // re-hold, a ride); seated, it is the seat's; the broken run's (no lock) is the held place plus the head's offsets.
     {
@@ -503,7 +503,7 @@ int RunFloorLockTests() {
         n = watch.Feed(frame(1393.0, 1233.0, 1.60, 133));       // the floor rose 2.33 m and the eyes with it: a floor step, no jump
         CHECK(!n.jump && n.floorStep && Near(n.floorStepM, 2.33) && Near(n.errorM, 0.0));
         n = watch.Feed(frame(1348.0, 1233.0, 1.15, 144));       // a squat: the eye and the view down together
-        CHECK(!n.jump && Near(n.errorM, 0.0));
+        CHECK(!n.jump && Near(n.errorM, 0.0) && n.eyeStep && Near(n.overStepM, -0.45));  // the view's own step, with the eye
         n = watch.Feed(frame(1348.0, 1233.0, 1.15, 155, fl::HeldStand::Apart));
         CHECK(n.standChanged && !n.jump);
         fl::HeldFrame gone;
@@ -512,6 +512,7 @@ int RunFloorLockTests() {
         CHECK(watch.Stretch().frames == 6 && watch.Stretch().lockedFrames == 6 && watch.Stretch().jumps == 1);
         CHECK(Near(watch.Stretch().maxErrorM, 0.30) && watch.Stretch().maxAtMs == 100 && Near(watch.Stretch().maxStepM, -0.28));
         CHECK(watch.Stretch().floorSteps == 1 && Near(watch.Stretch().maxFloorStepM, 2.33));
+        CHECK(watch.Stretch().eyeSteps == 2 && Near(watch.Stretch().maxEyeStepM, -0.45));  // the cut's -0.28 and the squat's
         CHECK(!watch.Feed(gone).ended);  // ended once
         CHECK(watch.Feed(frame(1160.0, 1000.0, 1.60, 200)).began && watch.Stretch().frames == 1);  // a new stretch starts clean
     }

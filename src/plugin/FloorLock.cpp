@@ -52,7 +52,7 @@ struct MoveLog {
 };
 MoveLog gMoveLog;
 vr::calibration::SeatedMotion gSeatedMotion; // game/render-build thread, shared by both eyes
-// The held view's height, measured each frame (core HeldWatch; research/69 item 49): its stretches, steps and largest error.
+// The held view's height, measured each frame (core HeldWatch; research/69 item 50): its stretches, steps and largest error.
 fl::HeldWatch gHeldWatch;
 unsigned gHeldJumpsLogged = 0;      // this stretch's jump lines (the rest counted in its summary)
 unsigned gHeldFloorStepsLogged = 0;
@@ -233,7 +233,7 @@ float Translate(bool replay, float rawCameraZ, float rightZ, float upZ, float fo
             std::lock_guard lock(gMutex);
             if (gPair.sequence == gPending.sequence) vr::host_view::Publish(view, view.timeMs);
         }
-        // The held view's height, measured (research/69 item 49): the frames the mod says a held view stands at Shepard or apart
+        // The held view's height, measured (research/69 item 50): the frames the mod says a held view stands at Shepard or apart
         // from him, the rule on or off (its broken run), against the eye the lock uses.
         {
             auto const stand = static_cast<fl::HeldStand>(gPair.context.pawn.heldStand);
@@ -268,12 +268,18 @@ float Translate(bool replay, float rawCameraZ, float rightZ, float upZ, float fo
                 log::Info("floor lock: held {}: the floor stepped {:+.3f} m in one frame and the eyes went with it ({:.3f} m over it, "
                           "{:+.3f} m)", fl::Name(stand), note.floorStepM, note.overFloorM, note.errorM);
             }
+            if (note.eyeStep && !note.jump && gHeldFloorStepsLogged < 12) {
+                ++gHeldFloorStepsLogged;
+                log::Info("floor lock: held {}: the eyes over the floor stepped {:+.3f} m in one frame with the player's eye (now {:.3f} m, "
+                          "{:+.3f} m)", fl::Name(stand), note.overStepM, note.overFloorM, note.errorM);
+            }
             if (note.ended) {
                 log::Info("floor lock: the held view ended after {:.1f} s ({} frames, {} with the held lock): the eyes' largest error "
-                          "{:+.3f} m ({:.1f} s in), {} step(s) over 3 cm in a frame (the largest {:+.3f} m), the floor stepped over 3 cm "
-                          "{} time(s) (the largest {:+.3f} m)",
+                          "{:+.3f} m ({:.1f} s in), {} step(s) of the error over 3 cm in a frame (the largest {:+.3f} m), the eyes over "
+                          "the floor stepped over 3 cm {} time(s) (the largest {:+.3f} m), the floor {} time(s) (the largest {:+.3f} m)",
                     static_cast<double>(gHeldLastMs - st.beganMs) / 1000.0, st.frames, st.lockedFrames, st.maxErrorM,
-                    static_cast<double>(st.maxAtMs - st.beganMs) / 1000.0, st.jumps, st.maxStepM, st.floorSteps, st.maxFloorStepM);
+                    static_cast<double>(st.maxAtMs >= st.beganMs ? st.maxAtMs - st.beganMs : 0) / 1000.0, st.jumps, st.maxStepM,
+                    st.eyeSteps, st.maxEyeStepM, st.floorSteps, st.maxFloorStepM);
             }
             if (heldFrame) gHeldLastMs = now;
         }

@@ -190,7 +190,7 @@ trace's `Twist*` columns, `tools/wrist-audit.py`, `tools/le2-halcyon-run/wrist.p
   until that camera has settled after the move (within 2 cm; else eased after 1.5 s): the pawn steps up to 1.1 m at a time
   under a smooth camera. Log `floor lock: a traversal move began`, `... the traversal hold released`.
 - **In held world views too** (the owner, 2026-11-30, after the council hearing: "my height matches whatever my actual height is
-  ... if I was just controlling my regular body"; [research/69 item 49](../../research/69-conversations-everywhere.md)): a
+  ... if I was just controlling my regular body"; [research/69 item 50](../../research/69-conversations-everywhere.md)): a
   conversation or a moment shown in the world, first person, gets the same height every frame. The mod's adapters (ME1's
   `game/ConversationWorld` `StepHeldHeight`, the sequels' `game/SequelConversationWorld` `StepHeldHeight`) say with each tick what
   the held view stands on (`vr::floor_lock::HeldStand`, `StandFor`; `player::SetHeldView`, sent in the pawn sample's

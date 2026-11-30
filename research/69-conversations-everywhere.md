@@ -388,6 +388,11 @@ offline and, where said, run on the fake headset; nothing on this list has been 
     followed him into the sky: never followed now, and a remote shot can go to the 3D screen (`worldRemoteShots = screen`, the
     default since the owner's yes, 2026-11-22); the circle became a formation where everyone sees everyone (`cw::MakeFormation`,
     `cw::SeeEachOther`), the squad on it; the audit's `in-a-line`. The drop was not reproduced as described (an owner question).
+50. **The held view at the player's own height, every frame** (the owner, 2026-11-30: "my height would just jump up ... I'd
+    rather have a robust fix"; "The held view at the player's own height" below): the floor lock's height in every held view
+    (conversations and moments, the three games through one shared rule), the hold giving only the place on the floor; measured on
+    the fake headset at 1.869 and 2.05 m, the old rule's jumps (up to +0.73 m, a 0.61 m drop, 0.37 m steps, 3 cm easing frames)
+    gone; the seat's eye kept. [verify] in the headset (notes/headset-checklist.md).
 
 **Audio (handed to a separate agent, 2026-11-10; the owner: less valuable than item 1, done in parallel)**: its branch is
 merged on main (`72fc6cb`, A1-A3) and its in-game checks were run (`adc20e8`, "To check in the game" item 9); A4-A6 below.
@@ -4486,6 +4491,162 @@ sequels' wording), the end's `convo: continuity: ...`, and ME1's actor at each l
 `owner` or the tag; ME1's census also names the line's speaker `speaker`), the absorbed events (`convo: absorbed: ...`) where the
 sequels have the trail ring; and leave seated actors' pose pops out (or mark them).
 
+### The held view at the player's own height, every frame (2026-11-30; item 50, lane HEIGHT1)
+
+**The owner, 2026-11-30:** "issues on Mass Effect 1 when it came to getting the height correct when we would do things like the
+opening scene with the council, where apparently in the null headset it was not reliably reporting the height value. So we would
+struggle consistently where my height would just jump up. So ideally I'd rather have a robust fix to ensure that my height matches
+whatever my actual height is would be in game if I was just controlling my regular body." The third report of the same scenes
+(item 39, 2026-11-13: floating 0.7 m; item 44, 2026-11-17: 6-8 cm high at the podium); gotcha
+`docs/knowledge/gotchas/held-view-height-not-the-floor-locks.md`.
+
+**1. Why it kept coming back: every hold had a height of its own.** On foot the floor lock (`core/vr/FloorLock` `Correct`, the host's
+`plugin/FloorLock` `Translate`) draws the eye centre at `pawn floor + unitsPerMeter * live STAGE eye` every frame, whatever the
+game's camera does. In a held view (a conversation, game mode 5; a moment, mode 6) it stood down (`Applies` needs mode 0 and a
+first-person camera mode): the host drew `held place Z + the head's common offsets`, so the height was whatever the hold had
+captured, and item 44's `StepEyeHeight` then eased the difference at 1 m/s for 1.5 s after the opening and 0.3 m/s after (only in
+conversations; not in moments). Every place that writes the held view's vertical in ME1 (`game/ConversationWorld.cpp`):
+- `Begin`: the view on foot (`gFoot.location`, the floor lock's base `centreZ - commonZ` when it was locked on foot) moved by the
+  pawn's move since; else Shepard's head bone plus the learned eyes (`gFoot.eyeFromHead`, `MarkHeadOf`: the bone's height in the
+  scene's pose, scaled about the floor by the body scale); else the last view on foot.
+- `OpeningWithoutCut`: the view on foot moved to where Shepard is put back (`eyes + lift`), or kept where the player stood while the
+  view walks to the mark (`viewWalks`: detached).
+- `FinishOpening` (a Cut, a staged scene): his head bone plus the eyes (the floor lock's override there needed `view.floorLocked`,
+  never true in a held mode).
+- the head follower's re-hold in `Tick` (`gC.hold = gC.follow.place` after `Shepard's head bone JUMPED`: the place moves by the
+  head bone's own move, its vertical included).
+- `TeleportPlayerTo` (the game's fade to black moves the player), `MovePlayer` (the walk's step over the traced floor; a detached
+  view rejoining his pawn), `RideBase` (a lift's move), `TurnBy` (flat).
+- `TickMoment`: the track carrying him (his pawn's steps, a ride's 0.3-0.45 m a tick), a jump under the game's black or to another
+  composition (`here + offset`, the offset carrying the old height over the old feet), the carry to where the script wants him,
+  `DeclineRemote` back to the hold before a jump; `BeginMomentView`: the view on foot moved by the pawn's move.
+- `StepSeat` / `StepSeatFollow`: the seat's move (the seat sets the eye: research/76 section 12.4).
+- `StepEyeHeight`: the easing above.
+The sequels (`game/SequelConversationWorld.cpp`): `gC.held = gC.pin + gC.eyeOffset` (the offset taken from the view on foot or the
+eyes from his head bone at a Cut, eased by `cw::EyeHeightStep`, moved by the seat), a moment's `gM.feet + gM.eyeOffset` (the feet
+taking his height near him), `RideBase` moving the pin.
+
+**2. The rule (the fix): the held view's height is the floor lock's.** One shared core, a per-game adapter:
+1. `core/vr/FloorLock.hpp`: `enum class HeldStand { None, Shepard, Apart }` and `StandFor(HeldFacts{shown, seated, apart})`: None
+   unless the mod holds the world view (`shown`) and unless Shepard is seated; Apart while the view walks apart from his pawn; else
+   Shepard. `PawnSample` carries it in its padding (`std::uint8_t heldStand`, `bool heldLock`; `static_assert(sizeof == 40)`: the
+   HostServices size gate is unchanged); `Context::view` (a drawn world view); `HeldApplies(Context)` (enabled, a drawn view, the
+   stand Shepard or Apart, `heldLock`, no menu); `Correct` takes `HeldApplies` first (it wins over the on-foot gates: the held floor
+   is the view's) and then uses the same formula, `floorZ + unitsPerMeter * (eye + manual trim)` (the seated player's eye too),
+   `Result::held` set; `HeldBaseZ(floorZ, eyeM, unitsPerMeter, commonZ) = floorZ + unitsPerMeter * eyeM - commonZ` (nullopt outside
+   0.2..2.7 m) for the mod's half; `HeldWatch` the measure (below).
+2. The host (`plugin/FloorLock.cpp` `Translate`): `Queue` sets `context.view = view.valid`; the seated eye is solved for a held view
+   too; `MoveHold` is not eligible on a held frame; the published `floorLocked` is `active && !held` (arm IK, body scale and the
+   on-foot holds read it as the on-foot lock, unchanged); `FloorViewLook` (the look latched with the floor) only for the on-foot
+   lock: a held view keeps the renderer's own look; the published `pawnFloorZ` is the held floor; `StatusJson` adds `held`,
+   `heldLock`, `heldMaxErrorM`, `heldJumps`.
+3. The mod (`game/Player.cpp`): `SetHeldView(stand, apartFloorZ, lock)` (the adapters' word, stale after 250 ms) and
+   `PublishedFloorLockSample()` (FloorLockSample plus the word: for Shepard's stand the floor under his cylinder read right there,
+   at the camera update, `Location.z - CollisionHalfHeight`; for Apart the floor the adapter gave), sent at the camera update and
+   each mod tick (`mod/Mod.cpp`). `FloorLockSample` itself is unchanged (arm IK's legs read its on-foot floor).
+4. ME1's adapter (`game/ConversationWorld.cpp` `StepHeldHeight(pawn, shown, view)`), called just before each hold is published:
+   in `Tick` with `shown` = the hold is rendered and `gC.openingDone` (the opening's first half second keeps the view on foot, whose
+   base is already the floor lock's), in `TickMoment` with the hold rendered. Facts: `SeatHolding()` (the seat place rule, from the
+   sit-down's start to the cut up), `gC.detached`; Apart's floor `gC.detachedAt.z - CollisionHalfHeight` (`HeldFloorView`'s). It
+   says the word and sets `gC.hold.z` (and `gC.follow.place.z` by as much) to `HeldBaseZ` with the hold's own basis and the latest
+   view's offsets and STAGE eye. A `HeldWordEnd` guard at `Tick`'s top says None at the end of any tick that held nothing.
+5. The sequels' adapter (`game/SequelConversationWorld.cpp` `StepHeldHeight(pawn, facts, base, eyeOffset, facing, ...)`): the
+   conversation after it is placed (`{gC.placed, seated, false}`, base the pin, `gC.eyeOffset.z` set), the moment (`{true,
+   SeatHolding(gM.seat, gM.seatPlace), apart >= 1.2 m}`, base the moment's feet); the same guard.
+6. The old rule is the broken run `mevr convo eyeheight old` on every game (`StepEyeHeight` through `cw::EyeHeightStep`, the
+   stand still said with `heldLock` false so the host measures it); `mevr convo eyeheight live` the rule.
+
+**The exceptions, and what each does.** Seated (`StandFor` None while the seat holds): the seat's move under its dip sets the eye
+(research/76 section 12.4), the player's head moves it from there; getting up, the rule resumes under the up-cut's dip. Apart (the
+view walking alone to Shepard's mark, "the view left him" in a moment): the floor under the player's own place, which the walk
+keeps on the traced floor. A ride (`RideBase`, a moment's ride steps): no exception is needed: the floor under him moves with the
+ride and the eyes go with it at the player's height (a traversal move's `MoveHold` is the on-foot lock's alone: no native move plays
+in a held view). Not covered: the 3D and flat screens (no world view), the opening's first half second (the view on foot).
+
+**The measure (`HeldWatch`, the host).** Each frame drawn with a stand said (rule on or off), the error `(centreZ - floorZ) /
+unitsPerMeter - eye` against the eye the lock uses; logs `floor lock: a held view stands <stand>: the eyes X m over its floor, the
+player's Y m (+E m); the held lock on|off`, every step of the error over 3 cm in one frame (`floor lock: held <stand>: the eyes'
+height stepped ...; the floor stepped ...`, the first 24 a stretch), the floor's own steps over 3 cm with the eyes following and the
+eyes' own steps over 3 cm with the player's eye (`... the eyes over the floor stepped ... with the player's eye`; 12 of both), and
+`floor lock: the held view ended after S s (N frames, M with the held lock): the eyes' largest error ..., K step(s) of the error over
+3 cm ..., the eyes over the floor stepped over 3 cm ... time(s) ..., the floor ... time(s) ...`. Unit tests: `tests/FloorLockTests.cpp` (the stands; the owner's 1.973, 1.60 and 1.7526 m at
+held places 1.0-2.6 m high and three common offsets; `HeldBaseZ` drawing the same eyes with no correction; a 0.45 m squat; a 2.33 m
+ride in 30 ticks, carried or left behind; a 0.4 m re-hold; Apart's floor; the seat untouched; the broken run; the gates; the
+held word winning over the on-foot gates; the measure's stretch, jumps and floor steps).
+
+**3. Measured on the fake headset** (lane HEIGHT1, 2026-11-30; `tools/fake-headset-session.ps1`, John02's validation saves through
+`tools/conversation-from-save.ps1`, the replayed hands and head of a version 2 recording, `make-walk-recording.py --stand-eye H
+--hands view --ease 0.5`, plans `forward:14,stand:8,crouch@0.45:4,stand:300` for the council (the stick pushed through Anderson's
+walk) and `stand:6,crouch@0.45:4,stand:300` for the rest, `mevr body scale H/1.665`; each scene with `mevr convo eyeheight old`,
+then again with `live`; saves, inis and the installed build restored). The heights: the owner's calibrated standing eye, 1.869 m
+(`tools/owner-calibration.ps1`), and 2.05 m (a height neither his nor the null driver's 1.7526 m, above it as the gotcha
+replay-leaves-the-floor-sample-live asks). The scenes: the council hearing (slot 80: Anderson's walk, a moment with the view
+walking to him while the track carries his hidden pawn 2.33 m up into the chamber, `riseM` 2.33, the view on the floor of its own
+place behind him; the hearing, a staged cut onto the podium, 1.10 m over the view's floor; ended by the runner at 14 s, then the
+talks with Anderson and Udina, `sta90_captain_dlg` and `sta20_captain_dlg`); Anoleis (slot 83, a conversation with camera cuts and
+his mark across the room); Liara's intro (slot 92, a moment walking Shepard, the view apart, a cut to another composition, then the
+conversation with a walk-in by the view); Wrex at Fist's (slot 87, Chora's Den: Shepard sits from the opening, gets up 10 s in;
+the seated exception); the dancer's seat (`sta60_stripperseat` through `conversation-launch.ps1 -NoOpen` after Wrex's): **not
+reached** both times, as on 2026-11-21 (research/76 section 11): the launcher's Shepard fell through the unloaded chunk (his pawn
+10 m down in a second) and the scene went to the 3D screen (`no place for the player`); Wrex's seat stands for the seated case.
+
+At 1.869 m (session `%LOCALAPPDATA%\MEVR\sessions\2026-11-30_12-21-32-height1-1869`, the build before the rebase onto main,
+`80c4d811` plus this lane): the largest error of the eyes over the held floor against the replayed STAGE eye, and every step of it
+over 3 cm in one frame, with its cause (the mod's lines just before it):
+
+| scene | old rule | the rule (live) |
+|---|---|---|
+| council: Anderson's walk (moment, apart) | -0.116 m: the replay's start (the null driver's 1.753 m became the recording's 1.869 m with no head move: a replay artifact, never caught up in a moment); +0.037 m step at the walk's black-screen move | 0.000 m in 690 of 690 frames locked; the replay's start followed |
+| council: the hearing's opening (a cut onto the podium, the floor +1.104 m) | +0.137 m step: the opening's hold from his head bone, 7.7 cm over the player's; eased down in two 3.4 cm frames (1 m/s) | 0.000 m: the eyes on the podium at once, the floor's step under the opening's dip |
+| council: `sta90_captain_dlg` after the hearing (a walk-in from the podium) | **+0.732 m** at its opening (the held place 0.73 m over the player's standing height for 0.1 s: steps of -0.063, -0.063, then **-0.610 m in one frame** as his pawn was put back on the podium): the owner's "jump" | 0.000 m in 551 of 551 frames |
+| council: `sta20_captain_dlg` | +0.059 m at its opening, a -0.043 m step (easing) | 0.000 m in 154 of 154 |
+| Anoleis | -0.116 m (the replay's start, eased in 3.2 cm frames) | 0.000 m in 764 of 764 |
+| Liara's intro (moment, then conversation) | -0.154 m: the replay's start never caught up in the moment (no easing there), -0.038 m more at the cut to another composition (the floor 3.8 cm lower, the view not); the walk-in's start +0.038 m | 0.000 m in 738 of 738; the floor's steps (-0.038, +0.102 m at the stand's changes) followed |
+| Wrex at Fist's (seated 0.1-10.8 s) | -0.125 m as he got up (the seat's view back 12.5 cm under the player's height, eased at 0.3 m/s) | the seat's eye while seated (no stand); 0.000 m from the get-up on, 378 of 378 |
+
+At 2.05 m (session `%LOCALAPPDATA%\MEVR\sessions\2026-11-30_12-37-09-height1-205`, the build rebased onto main `e5aed680`, the
+measure counting the eyes' own steps too):
+
+| scene | old rule | the rule (live) |
+|---|---|---|
+| council: Anderson's walk (moment, apart) | -0.297 m: the replay's start, not caught up in the moment | 0.000 m, 705 of 705 frames locked; the replay's start (+0.297 m) followed |
+| council: the hearing's opening (the floor +1.86 m over the view's) | **+0.373 m step in one frame** to +0.076 m over the player's (the head bone's hold), eased in two 3.6 cm frames | 0.000 m: the eyes at 2.050 m over the podium in the frame of the cut |
+| council: `sta90_captain_dlg` | +0.037 m at its opening, a 3.3 cm easing step (this time no 0.73 m: the old rule's result depends on the frame the opening is taken in) | 0.000 m, 537 of 537 |
+| council: `sta20_captain_dlg` | +0.037 m, a 3.3 cm step | 0.000 m, 155 of 155 |
+| Anoleis | -0.297 m (the replay's start), then **nine 3.1-3.2 cm steps a frame** (the 1 m/s easing) | 0.000 m, 769 of 769 |
+| Liara's intro | -0.335 m: the replay's start never caught up, -0.038 m more at the cut | 0.000 m, 705 of 705; the floor's -0.038 and +0.102 m at the stand's changes followed |
+| Wrex at Fist's (seated 0.1-11.9 s) | -0.127 m as he got up | the seat's eye while seated; 0.000 m from the get-up, 375 of 375 |
+
+In every live stretch every frame drawn had the held lock and no step of the error came over 3 cm (the largest 0.000 m: the host
+draws the floor lock's centre, so the measure is the lock's coverage and the floor's steps; the audit's independent check is
+below). The eyes' own steps over 3 cm a frame in the live stretches are the player's: the replay's start (+0.297 m, the recording's
+floor sample taking over from the null driver's, which no real head does) and the eased squat (up to 4.6 cm a 31-47 ms frame at
+the fake headset's 31 fps); the floor's steps (the hearing's podium +1.86 m, Liara's -0.04 and +0.10 m) came at the stand's changes,
+in the frame of a cut or a joining under the mod's dip. **Before, the jumps had four causes:** the opening's hold from his head bone
+(+0.08 m over the player's at the hearing, a +0.37 m step at 2.05 m); a walk-in opening that kept the podium's height (+0.73 m at
+1.869 m, then a 0.61 m drop as his pawn was put back: the owner's "jump up", which a different frame of the same opening at 2.05 m
+did not show); the easing (3.1-3.6 cm a frame at 1 m/s, 1 cm at 0.3 m/s); and any change of the player's own eye height
+(the replay's start here, a recenter or another player in the headset) followed only at the easing's speed in a conversation and
+never in a moment (-0.15 m and -0.34 m in Liara's).
+
+**ME1's regression set with the rule** (`tools/conversation-audit.ps1 -IgnoreSlot`, session
+`%LOCALAPPDATA%\MEVR\sessions\2026-11-30_12-48-07-audit`, the rebased build): 16 scenes, every held stretch locked on every frame
+(13 stretches, 237 to 1115 frames each, the largest error 0.000 m, no step of it over 3 cm). The audit's own `eye-height` rule, which
+measures independently (the drawn eyes over the floor traced under the eyes, against the headset's eye: the audit's hands are
+version 1 recordings, so the null driver's 1.7526 m moved by the replayed head), never tripped: at most 0.03-0.04 m off in eleven
+scenes, 0.18 m at Wrex at Fist's (his cylinder stands 0.12-0.14 m above the traced floor there, research/le2-conversations-in-world.md
+23.5: the on-foot lock's height reads high to a trace under the eyes; under the rule's 0.3 m), not measured in Liara's
+conversation and Girard's (a view walking apart: the rule skips it). Two findings, both the baseline's kind (Benezia's
+`face-off-you`, the induction's Udina at 2.4 s `face-off-you`); against the baseline 2 "regressions", the same two every run since
+2026-11-21 (research/76 section 11: the asari scientist's faces median 13 -> 22 degrees, Liara's intro moment's "Shepard's head from
+the eyes None -> 0.1 m"), not this rule's; the baseline was not rewritten.
+
+**Not verified:** the headset (notes/headset-checklist.md, the council line); ME2 and ME3 (the sequels' adapter builds and its
+offline tests pass; no sequel game was run: Miranda's first meeting, runner slot 991, is the next check); the dancer's seat at
+Chora's Den (the launcher's Shepard fell through the unloaded chunk: Wrex's seat stood for the seated case); a lift ride in a
+conversation (`RideBase`) and a traversal move in a held view (no scene of the runs had one); the manual height (`[Body]` trim)
+and a seated player ("I play seated") in a held view (the same `Correct` as on foot, unit-tested only).
+
 ## To check in the game
 
 In this order, on the fake headset, when the game folder is free (saves backed up first, as always):
@@ -4974,3 +5135,7 @@ OpenAL Soft in `ASI\audio` as `tools/deploy-asi.ps1` puts it; one fixed head for
   two launches on the fake headset (sessions `2026-11-30_06-01-45-me1cont`, `2026-11-30_07-14-17-me1cont2`): Benezia's death 3 pose
   jumps in sight to 0, Anoleis, Wrex at Fist's and Avina 0 and 0, the walk's guard held in every play; the census's ME1 predictions
   checked against the game for the first time.
+- 2026-11-30, **item 50** (lane HEIGHT1): the held view's height is the floor lock's every frame on the three games (core
+  `vr::floor_lock::HeldStand`/`StandFor`/`HeldApplies`/`HeldBaseZ`/`HeldWatch`, the host's `Correct`, the adapters' `StepHeldHeight`);
+  the old easing is the broken run `mevr convo eyeheight old`; measured on ME1's fake headset at 1.869 and 2.05 m (sessions
+  `2026-11-30_12-21-32-height1-1869`, `2026-11-30_12-37-09-height1-205`), the regression set once.

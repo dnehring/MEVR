@@ -1167,7 +1167,7 @@ void LearnEyeFromHead(ue3::Object* pawn, ue3::Vector const& povLocation, ue3::Ro
 }
 
 // The old rule (ME1's research/69 item 44; core cw::EyeHeightStep), kept only as the broken run `mevr convo eyeheight old` (the
-// before of item 49, as ME1's): while the conversation is held, the drawn eye centre (the host's view.centreZ: the held place plus
+// before of item 50, as ME1's): while the conversation is held, the drawn eye centre (the host's view.centreZ: the held place plus
 // the head's own lean) was eased to Shepard's cylinder floor plus the player's live STAGE eye, 1 m/s for the opening's first
 // 1.5 s, 0.3 m/s after.
 ue3::FieldRef gPawnCylinder{"Engine.Pawn", "CylinderComponent", ue3::kEveryGame};
@@ -1203,7 +1203,7 @@ void StepEyeHeight(ue3::Object* pawn, std::uint64_t now, double dt) {
 }
 
 // The held view's height is the player's on foot (ME1's StepHeldHeight, game/ConversationWorld; the owner, 2026-11-30;
-// research/69 item 49): each tick that holds the view in the world says to the host what it stands on (core
+// research/69 item 50): each tick that holds the view in the world says to the host what it stands on (core
 // vr::floor_lock::StandFor: at Shepard, apart from him, or nothing while the seat sets the eye), and the host's floor lock draws the
 // eyes at that floor plus the live STAGE eye every frame; the held place's height (`eyeOffset.z` over `base`, the pin or the
 // moment's feet) is set to where that puts it (vr::floor_lock::HeldBaseZ), so a stand-down starts level.
@@ -3009,7 +3009,7 @@ bool TickMoment(conversation_world::Link const& link, ue3::Object* controller, s
         }
     }
     {
-        // The held view's height: the floor lock's on foot (ME1's StepHeldHeight; research/69 item 49): at Shepard within 1.2 m of his
+        // The held view's height: the floor lock's on foot (ME1's StepHeldHeight; research/69 item 50): at Shepard within 1.2 m of his
         // pawn (the feet on his floor, above), else apart at the floor under the player's own place; nothing while the seat sets it.
         double const apartNow = at ? std::hypot(at->x - gM.feet.x, at->y - gM.feet.y) : 1e9;
         StepHeldHeight(pawn, {true, SeatHolding(gM.seat, gM.seatPlace), apartNow >= 120.0}, gM.feet, gM.eyeOffset,
@@ -3539,7 +3539,7 @@ void Tick(conversation_world::Link const& link) {
     if (gC.placed && !gC.skipped && gSettings.lightingOff) scene_lighting::Hold("a conversation held in the world");
     bool const seated = gSeatFollow ? gC.seat.following : cw::SeatHolds(gC.seatPlace);
     if (gC.placed && now > gC.placedMs && !seated) {
-        // The old rule's easing: only in the broken run `mevr convo eyeheight old` (research/69 item 49).
+        // The old rule's easing: only in the broken run `mevr convo eyeheight old` (research/69 item 50).
         double const dt = gC.eyeMs != 0 ? std::clamp(static_cast<double>(now - gC.eyeMs) / 1000.0, 0.0, 0.1) : 0.0;
         StepEyeHeight(pawn, now, dt);
     }
@@ -3826,7 +3826,7 @@ std::string Console(std::string_view args) {
     }
     if (a.rfind("eyeheight", 0) == 0) {
         // `mevr convo eyeheight old|live` (ME1's): old brings back the old rule (eased toward the player's height, no held lock in
-        // the host) for a broken run; live is the rule (the floor lock's height every frame; research/69 item 49).
+        // the host) for a broken run; live is the rule (the floor lock's height every frame; research/69 item 50).
         std::string v = a.substr(9);
         v.erase(0, v.find_first_not_of(' '));
         if (v == "old" || v == "live") {

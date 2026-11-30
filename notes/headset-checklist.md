@@ -478,10 +478,15 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
 - [ ] **Long dialogue choices** (2026-11-11, research/69 item 23; built, not yet run in the game): a wheel with long replies
   (the hearing's "The Council won't help us.") shows each reply whole on the wheel, the same text size as before, and no stray
   letters elsewhere in view.
-- [ ] **The council hearing at your own height** (2026-11-13, research/69 item 39, "The view that floated"; fake headset: the
-  opening on the mark, the cut under the fade): John02 slot 80, walk with Anderson, then the hearing: you stand on the podium's
-  floor at your own eye height, not floating; when the hearing ends and the screen goes black you are with Anderson and Udina
-  (a short fade), and you can walk with them or stay. `python tools/conversation-session.py` afterwards: no `audit:eye-height`.
+- [ ] **The council hearing at your own height, every moment** (2026-11-30, research/69 item 50, lane HEIGHT1; the rule: a held
+  view's height is the floor lock's on foot, every frame; fake headset: measured at 1.869 m and 2.05 m, the old rule against it):
+  John02 slot 80, walk with Anderson and the ride up, then the hearing, then the talk with Anderson and Udina after its fade:
+  your eyes stay exactly as high over the floor as on foot the whole way, with no jump up at the hearing's start, at a cut to
+  Shepard's place or after the fade, and nothing that slowly sinks or rises; crouch for a second anywhere and the view goes down
+  with you and comes back up. When the screen goes black you are with Anderson and Udina (a short fade), and you can walk with
+  them or stay. Then sit at the dancer's seat in Chora's Den: the seat still sets your view. The log afterwards (`tools/mevr-log.ps1
+  -Game LE1 -Tag 'floor lock: (a held|held|the held)'`): every `the held view ended ... largest error` within 0.02 m, no `the eyes'
+  height stepped` lines but the seat's and the cuts' under a dip.
 - [ ] **Virmire's briefing and the fade inside a scene** (2026-11-14, research/69 item 40; fake headset: the 0.66 m step walked,
   no second blink; a move past 1.5 m under a scene's own fade not seen in the game yet): Kirrahe's briefing at the camp: when the
   screen goes black and people move, you end up beside Shepard's new place (a short step walked, a longer one under one dip), with
