@@ -12592,6 +12592,8 @@ int RunContinuityLe1Tests();
 int RunSceneTrailRingTests();
 // tests/StageOnceTests.cpp: one place per person for a first-person conversation (lane STAGE1; core/vr/StageOnce).
 int RunStageOnceTests();
+// tests/WalkGuardTests.cpp: the walk's guard and audit, one for the three games, and the ledge fix (lane WALK2; core/vr/WalkGuard).
+int RunWalkGuardTests();
 // tests/SoundPlaceTests.cpp: where sounds come from on foot (research/69 A1).
 int RunSoundPlaceTests();
 int RunGuiEventsTests();
@@ -12862,6 +12864,7 @@ int main() {
     gFailures += RunContinuityLe1Tests();
     gFailures += RunSceneTrailRingTests();
     gFailures += RunStageOnceTests();
+    gFailures += RunWalkGuardTests();
     gFailures += RunSoundPlaceTests();
     gFailures += RunGuiEventsTests();
     gFailures += RunOmniPadTests();

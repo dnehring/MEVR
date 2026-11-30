@@ -349,6 +349,12 @@ check('3 of 12' in detail['detail'] and 'StaticMeshCollectionActor_1369' in deta
 ledge = [walked(record(t, 'tick', 0.05, [ahead(10)]), offLedge=1, ledgeM=2.1, ledgeAtS=3.0) for t in (2.0, 4.0)]
 check(walk_rules(ledge) == {'walk-off-ledge'} and '2.10 m' in next(f['detail'] for f in sa.findings(ledge) if f['rule'] == 'walk-off-ledge'),
       f'a walk off the platform is walk-off-ledge: {sa.findings(ledge)}')
+# The ledge's edge (lane WALK2): the walk stopped with the drawn eyes over a drop (ME1's Wrex at Fist's: 1.9 m); older records without
+# the count are no finding.
+eyes_drop = [walked(record(t, 'tick', 0.05, [ahead(10)]), eyesOverDrop=1, eyesDropM=1.9, eyesDropAtS=1.6) for t in (2.0, 4.0)]
+check(walk_rules(eyes_drop) == {'walk-eyes-over-drop'} and '1.90 m' in next(f['detail'] for f in sa.findings(eyes_drop) if f['rule'] == 'walk-eyes-over-drop'),
+      f'a walk that leaves the eyes over the drop is walk-eyes-over-drop: {sa.findings(eyes_drop)}')
+check(walk_rules(guarded) == set(), 'records without eyesOverDrop (before lane WALK2) are no finding')
 trigger = [walked(record(t, 'tick', 0.05, [ahead(10)]), acrossTrigger=1, triggerBy='BioTriggerStream_10', triggerAtS=0.4) for t in (0.5, 2.0)]
 check(walk_rules(trigger) == {'walk-across-trigger'}, f'a step across the script trigger is walk-across-trigger: {walk_rules(trigger)}')
 early = [walked(record(0.0, 'begin', 0.05, [ahead(10)]), acrossTrigger=1, triggerBy='BioTriggerVolume_11', triggerAtS=0.2)]
@@ -360,7 +366,7 @@ odd = [sequel(record(t, 'tick', 0.05, [ahead(10)]), 'LE3') for t in (0.0, 2.0)]
 for st in odd:
     st['player']['walk'] = {'guard': True, 'audit': None}
 check(walk_rules(odd) == set(), 'a record whose audit is null is not judged')
-for rule in ('walk-through-wall', 'walk-off-ledge', 'walk-across-trigger'):
+for rule in ('walk-through-wall', 'walk-off-ledge', 'walk-across-trigger', 'walk-eyes-over-drop'):
     check(rule in sa.ABSOLUTE and rule in sa.RULES and sa.RULES[rule][0] == 3, f'{rule}: severity 3, never excused by a baseline')
 again = sa.compare({'LE2:test_dlg': sa.numbers(through)}, {'LE2:test_dlg': sa.numbers(through)})
 check(any('walk-through-wall again' in w for _, w in again), f'walk-through-wall in the baseline still fails: {again}')

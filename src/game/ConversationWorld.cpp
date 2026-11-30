@@ -29,6 +29,7 @@
 #include "engine/Skeleton.hpp"
 #include "engine/XrToUnreal.hpp"
 #include "game/ConsoleRequest.hpp"
+#include "game/ConversationWalk.hpp"
 #include "game/GalaxyDump.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/Player.hpp"
@@ -1593,16 +1594,13 @@ ue3::Vector EnginePoint(ik::Vec3 v) {
 // start during this conversation and may never fire again), a step out of a streaming volume would stream its area out. So
 // a step may not change which triggers Shepard's cylinder overlaps: the triggers near the conversation are gathered (every
 // Engine.Trigger and TriggerVolume whose collision is within the leash) and each step asks the engine's own point check,
-// Actor.PointCheckComponent with the cylinder as a box, at both ends.
+// Actor.PointCheckComponent with the cylinder as a box, at both ends. The walk's own check is the shared guard's since lane WALK2
+// (game/ConversationWalk: the same rule for the three games); these remain for the walk-in's mark behind a trigger.
 struct TriggerNear {
     ue3::Object* actor = nullptr;
     ue3::Object* component = nullptr;
     std::string name;
 };
-std::vector<TriggerNear> gTriggers;
-std::uint64_t gTriggersMs = 0;
-std::uint32_t gTriggersFor = 0;  // the conversation (its number) they were gathered for
-
 bool Overlaps(TriggerNear const& t, ik::Vec3 at, ik::Vec3 extent) {
     ue3::Params p(ue3::runtime::Get(), gPointCheck.Get());
     if (!p.Valid() || !p.Set("InComponent", t.component) ||
@@ -1616,19 +1614,6 @@ bool Overlaps(TriggerNear const& t, ik::Vec3 at, ik::Vec3 extent) {
 
 // The triggers and trigger volumes whose collision is within `reach` of `at` (a box, 400 units up and down).
 std::vector<TriggerNear> TriggersNear(ik::Vec3 at, double reach);
-
-// The walking rule's trigger mode (worldMoveTriggers: 2 only those the level's script listens to; game/ConversationWalkLe1.inc).
-int WalkTriggerMode();
-std::vector<TriggerNear> ScriptListened(std::vector<TriggerNear> const& all);
-ik::Vec3 gTriggersAt;  // where they were gathered around
-
-void GatherTriggers(ik::Vec3 anchor) {
-    gTriggers = TriggersNear(anchor, gSettings.moveLeashM * kUnitsPerMeter + 300.0);
-    if (WalkTriggerMode() == 2) {
-        gTriggers = ScriptListened(gTriggers);
-    }
-    gTriggersAt = anchor;
-}
 
 std::vector<TriggerNear> TriggersNear(ik::Vec3 anchor, double reach) {
     std::vector<TriggerNear> found;
@@ -1664,43 +1649,9 @@ ik::Vec3 PawnExtent(ue3::Object* pawn) {
     return {radius, radius, half};
 }
 
-// True if the step from `from` to `to` begins or ends a trigger's touch; `which` and `enters` say which and how.
-// (A walk-in's way to Shepard's mark stops at such an edge too, even of a trigger the mark stands in: the council's podium
-// is 13 m past one. Letting those through was written and taken out again on 2026-11-10: a second touch of a volume in
-// the conversation's first ticks ended the council's hearing, and what a touch sets off is the level's to say.)
-bool StepChangesTouch(ue3::Object* pawn, ik::Vec3 anchor, ik::Vec3 from, ik::Vec3 to, std::string& which, bool& enters) {
-    std::uint64_t const now = GetTickCount64();
-    // (Gathered again past 3 m from where they were: the walking rule's circle follows a walk-and-talk.)
-    if (gTriggersFor != gC.number || now - gTriggersMs > 5000 || Dist(anchor, gTriggersAt) > 300.0) {
-        bool const first = gTriggersFor != gC.number;
-        GatherTriggers(anchor);
-        gTriggersFor = gC.number;
-        gTriggersMs = now;
-        if (first) {
-            std::string names;
-            for (TriggerNear const& t : gTriggers) {
-                names += (names.empty() ? "" : ", ") + t.name;
-            }
-            log::Info("convo: the walk's triggers: {} within the leash of the owner{} (worldMoveTriggers {}){}{}", gTriggers.size(),
-                WalkTriggerMode() == 2 ? " whose touch the level's script listens to" : "", WalkTriggerMode(), names.empty() ? "" : ": ",
-                names.size() > 600 ? names.substr(0, 600) + " ..." : names);
-        }
-    }
-    ik::Vec3 const extent = PawnExtent(pawn);
-    for (TriggerNear const& t : gTriggers) {
-        if (!ue3::runtime::IsAlive(t.actor)) {
-            continue;
-        }
-        bool const before = Overlaps(t, from, extent);
-        bool const after = Overlaps(t, to, extent);
-        if (before != after) {
-            which = t.name;
-            enters = after;
-            return true;
-        }
-    }
-    return false;
-}
+// (A walk-in's way to Shepard's mark stops at a trigger's edge too (the shared guard), even of a trigger the mark stands in: the
+// council's podium is 13 m past one. Letting those through was written and taken out again on 2026-11-10: a second touch of a
+// volume in the conversation's first ticks ended the council's hearing, and what a touch sets off is the level's to say.)
 
 bool PutAt(ue3::Object* actor, ik::Vec3 point) {
     ue3::Params p(ue3::runtime::Get(), gSetLocation.Get());
@@ -5725,9 +5676,11 @@ void MovePlayer(ue3::Object* pawn, engine::TrackingFrame& frame, vr::host_view::
                             : gC.wantedMark                   ? *gC.wantedMark
                             : gMomentWalk && gMomentShepardAt ? *gMomentShepardAt
                                                               : WalkCentre(*gC.boundaryAt);
-    bool const movesPawn = !gC.detached && !gMomentWalk;  // (the walk audit's triggers: a step of his pawn touches them)
+    bool const movesPawn = !gC.detached && !gMomentWalk;  // (the guard's and the walk audit's triggers: a step of his pawn touches them)
+    // The step's facts for the shared guard and audit (game/ConversationWalk): the pawn, the circle, the drawn eyes from here.
+    conversation_walk::Step const walkFacts = WalkStepFacts(pawn, anchor, V(*at), movesPawn);
     if (measured) {
-        WalkAuditStop(pawn, movesPawn, anchor);  // (the rest of a stretch where the walk stopped)
+        WalkAuditStop(walkFacts);  // (the rest of a stretch where the walk stopped)
     }
     // Where the player faces: the head in the world through the held frame; without a VR view (a flat game), the held view's yaw.
     double headYaw = YawDeg(gC.holdRotation);
@@ -5760,9 +5713,9 @@ void MovePlayer(ue3::Object* pawn, engine::TrackingFrame& frame, vr::host_view::
             double const dx = gWalkOverride.worldTo->first - at->x, dy = gWalkOverride.worldTo->second - at->y;
             world = std::hypot(dx, dy) < 10.0 ? std::nullopt : std::optional<double>(std::atan2(dy, dx) * kRadToDeg);  // (there: no push)
         }
-        double const r = world ? (*world - headYaw) / kRadToDeg : 0.0;
-        stickX = world ? static_cast<float>(std::sin(r)) : 0.0f;
-        stickY = world ? static_cast<float>(std::cos(r)) : 0.0f;
+        auto const [tx, ty] = world ? cw::StickToward(*world, headYaw) : std::pair<double, double>{0.0, 0.0};
+        stickX = static_cast<float>(tx);
+        stickY = static_cast<float>(ty);
     }
     if (gC.steerTo) {
         // The simulated stick: the direction to the place in the head's frame (forward is +Y, right +X), full until the last
@@ -5834,17 +5787,11 @@ void MovePlayer(ue3::Object* pawn, engine::TrackingFrame& frame, vr::host_view::
             }
         }
     }
-    // The walking rule: the clearance is the drawn eyes' (they stand a little apart from his pawn), not the pawn's.
-    ik::Vec3 eye{0.0, 0.0, 0.0};
-    if (WalkRuleOn() && gWalkGuardOn && gDrawnEyes && !gMomentWalk) {
-        eye = {gDrawnEyes->x - at->x, gDrawnEyes->y - at->y, 0.0};
-        if (std::hypot(eye.x, eye.y) > 80.0) {
-            eye = {0.0, 0.0, 0.0};  // (a view walking apart: the feet's own clearance)
-        }
-    }
-    cw::ClearStep clear = cw::KeepClear(WalkPoint(V(*at) + eye), {step.place.x + eye.x, step.place.y + eye.y, step.place.z}, people,
+    // The walking rule: the clearance is the drawn eyes' (they stand a little apart from his pawn), not the pawn's (past 0.8 m, a view
+    // walking apart: the feet's own clearance).
+    bool const atEyes = WalkRuleOn() && conversation_walk::Test().guard && gDrawnEyes && !gMomentWalk;
+    cw::ClearStep const clear = cw::KeepClearAtEyes(WalkPoint(V(*at)), step.place, atEyes ? walkFacts.eyeOffset : std::nullopt, people,
         gSettings.moveClearM * kUnitsPerMeter);
-    clear.place = {clear.place.x - eye.x, clear.place.y - eye.y, clear.place.z};
     if (clear.held) {
         ++gC.clearHits;
     }
@@ -5856,59 +5803,33 @@ void MovePlayer(ue3::Object* pawn, engine::TrackingFrame& frame, vr::host_view::
         return;
     }
     ik::Vec3 target = WalkPoint(clear.place);
-    if (WalkRuleOn()) {
-        // The walking rule's guard (GuardStep): the floor (actors too; none here either keeps the height), the walls' line (a closed
-        // door too), the script's triggers (worldMoveTriggers 2), never while a moment's track or the view alone walks him.
-        target.z = at->z;
-        std::string which;
-        if (std::optional<int> const refused = GuardStep(pawn, anchor, V(*at), target, gSettings.moveTriggers && movesPawn, which)) {
-            if (*refused == kTrigger) {
+    target.z = at->z;
+    {
+        // The walk's guard, one for the three games (game/ConversationWalk; the rules core/vr/WalkGuard): the floor (actors too; none
+        // here either keeps the height), the walls' line (a closed door too), the triggers by worldMoveTriggers (2: the script's), never
+        // while a moment's track or the view alone walks him (the script wants him through the triggers on the way, the council's
+        // streaming volume among them; the view alone touches nothing), and a drop just ahead of the step and of the drawn eyes
+        // (lane WALK2). `walkrule old`: ME1's walk before the rule through the same guard (level geometry, no floor refused).
+        cw::Vec3 to = WalkPoint(target);
+        cw::GuardVerdict const verdict = conversation_walk::GuardStep(walkFacts, WalkPoint(V(*at)), to);
+        if (verdict.refused) {
+            if (*verdict.refused == cw::WalkRefusal::Trigger) {
                 ++gC.triggerHits;
-                if (gC.triggerName != which) {
-                    gC.triggerName = which;
-                    log::Info("convo: at {:.1f} s the walk stops at {}: the step would begin or end its touch, which the level's script listens to",
-                        Seconds(), which);
+                if (gC.triggerName != verdict.which) {
+                    gC.triggerName = verdict.which;
+                    log::Info("convo: at {:.1f} s the walk stops at {}: the step would {} it (a trigger's touch belongs to the level's script)",
+                        Seconds(), verdict.which, verdict.enters ? "enter" : "leave");
                 }
             } else {
                 ++gC.moveRefused;
             }
             if (measured && pushedNow) {
-                NoteWalkRefused(*refused, which, dtS);
+                NoteWalkRefused(verdict, dtS);
             }
             stop();
             return;
         }
-    } else {
-    // The floor under the target, the pawn's height above its own floor kept; a ledge or a step refused.
-    auto const floorHere = FloorZ(pawn, V(*at));
-    auto const floorThere = FloorZ(pawn, target);
-    if (!floorHere || !floorThere || std::abs(*floorThere - *floorHere) > 60.0) {
-        ++gC.moveRefused;
-        stop();
-        return;
-    }
-    target.z = at->z + (*floorThere - *floorHere);
-    if (!LineOfSight(pawn, V(*at), target)) {
-        ++gC.moveRefused;
-        stop();
-        return;
-    }
-    }
-    // (Not during a moment: the script wants him through the triggers on the way, the council's streaming volume among them.)
-    // (Nor while the view walks alone: the pawn does not move, so nothing is touched.)
-    if (!WalkRuleOn() && gSettings.moveTriggers && !gMomentWalk && !gC.detached) {
-        std::string which;
-        bool enters = false;
-        if (StepChangesTouch(pawn, anchor, V(*at), target, which, enters)) {
-            ++gC.triggerHits;
-            if (gC.triggerName != which) {
-                gC.triggerName = which;
-                log::Info("convo: at {:.1f} s the walk stops at {}: the step would {} it, and a trigger's touch belongs to the level's script",
-                    Seconds(), which, enters ? "enter" : "leave");
-            }
-            stop();
-            return;
-        }
+        target = WalkPoint(to);
     }
     if (!gC.detached && !PutAt(pawn, target)) {
         ++gC.moveRefused;
@@ -5945,7 +5866,7 @@ void MovePlayer(ue3::Object* pawn, engine::TrackingFrame& frame, vr::host_view::
         w.walkedUnits += stepLen;
         w.wheelUpWalkedUnits += gC.wheel ? stepLen : 0.0;
         w.walkedS += pushedNow ? dtS : 0.0;
-        AuditWalkStep(pawn, V(*at), actual ? V(*actual) : target, movesPawn, anchor);
+        AuditWalkStep(walkFacts, V(*at), actual ? V(*actual) : target);
     }
     if (guided) {
         gC.guidedUnits += stepLen;

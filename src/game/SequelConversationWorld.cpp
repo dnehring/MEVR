@@ -25,6 +25,7 @@
 #include "engine/ScenePose.hpp"
 #include "game/AiWalk.hpp"
 #include "game/ArmIk.hpp"
+#include "game/ConversationWalk.hpp"
 #include "game/DepthOfFieldHold.hpp"
 #include "game/SceneLighting.hpp"
 #include "game/HandCalibration.hpp"
@@ -276,43 +277,9 @@ bool TrackMovedLately(void const* actor, std::uint64_t withinMs) {
 }
 
 // Where and why the stick didn't walk in a held scene (research/97, lane AUD3; SequelWalk.inc): the seconds the player pushed the
-// stick (past 0.3) and it walked, and the seconds it was held, by cw::WalkHold and by the walk's own refusals (the circle, a
-// person, the floor, a ledge, a wall, a trigger's edge).
-struct WalkStats {
-    double heldS = 0.0;       // the scene held in the world
-    double wheelUpS = 0.0;    // ... with the wheel up
-    double stickS = 0.0;      // the stick pushed
-    double walkedS = 0.0;     // ... and the player walked
-    double holdS[7] = {};     // ... held by cw::WalkHold (index: the enum)
-    double leashS = 0.0;      // ... at the circle's edge, no step left
-    double peopleS = 0.0;     // ... a person in the way, no step left
-    double refusedS[4] = {};  // ... refused: no floor, a ledge, a wall, a trigger's edge
-    double walkedUnits = 0.0;
-    double wheelUpWalkedUnits = 0.0;
-    unsigned refusals[4] = {};
-    std::string trigger;      // the first trigger whose edge held a step
-    bool logged[7] = {};
-    int triggers = -1;        // the scene's last tick walked with this worldMoveTriggers mode (-1: no tick yet)
-    // The walk's own audit (SequelWalk.inc AuditWalkStep, lane RULES1): what the walked path did, judged apart from the guard.
-    struct Audit {
-        bool have = false;
-        ue3::Vector from{};        // where the stretch being walked began
-        ue3::Vector last{};        // where the last walked step ended
-        double units = 0.0;        // walked since `from`
-        std::uint64_t lastMs = 0;  // the last walked step
-        unsigned stretches = 0;
-        double auditedUnits = 0.0;
-        unsigned wall = 0;         // stretches through a wall or a closed door
-        unsigned ledge = 0;        // ... off a ledge (the floor more than 60 units up or down, or none past one)
-        unsigned trigger = 0;      // ... across the edge of a trigger the level's script listens to
-        std::string wallBy;
-        std::string triggerBy;
-        double ledgeUnits = 0.0;   // the largest drop or rise (300: no floor there)
-        double wallAtS = -1.0;
-        double ledgeAtS = -1.0;
-        double triggerAtS = -1.0;
-    } audit;
-};
+// stick (past 0.3) and it walked, and the seconds it was held, by cw::WalkHold and by the walk guard's refusals; the walk's own
+// audit (lane RULES1). One measure for the three games since lane WALK2 (core/vr/WalkGuard).
+using WalkStats = cw::WalkStats;
 std::string WalkSummary(WalkStats const& w, char const* what, std::uint32_t serial);  // (SequelWalk.inc)
 
 struct Conversation {
@@ -821,37 +788,10 @@ struct Blocker {
     std::string name;
     double units = -1.0;
 };
-ue3::FunctionRef gBlockTrace{"Engine.Actor.Trace", ue3::kEveryGame};
-ue3::ClassRef gBlockPawnClass{"Engine.Pawn", ue3::kEveryGame};
+// (One for the three games since lane WALK2: game/ConversationWalk's, the walk guard's walls' line.)
 Blocker BlockerBetween(ue3::Object* tracer, ue3::Vector const& from, ue3::Vector const& to) {
-    Blocker out;
-    ue3::Function* const fn = gBlockTrace.Get();
-    double const length = Distance(from, to);
-    if (tracer == nullptr || fn == nullptr || !(length > 1.0)) return out;
-    ue3::Vector start = from;
-    for (int pass = 0; pass < 4; ++pass) {
-        ue3::Params p(ue3::runtime::Get(), fn);
-        if (!p.Valid() || !p.Set("TraceStart", start) || !p.Set("TraceEnd", to)) return out;
-        p.SetBool("bTraceActors", true);
-        if (!ue3::runtime::Call(tracer, fn, p)) return out;
-        ue3::Object* const actor = p.Return<ue3::Object*>().value_or(nullptr);
-        std::optional<ue3::Vector> const hit = p.Get<ue3::Vector>("HitLocation");
-        if (actor == nullptr || !hit) return out;
-        ue3::Class* const pawnClass = gBlockPawnClass.Get();
-        if (pawnClass != nullptr && ue3::runtime::Get().IsA(actor, pawnClass)) {
-            // A person: on past them (2 units beyond where the line met them).
-            double const dx = to.x - hit->x, dy = to.y - hit->y, dz = to.z - hit->z;
-            double const left = std::sqrt(dx * dx + dy * dy + dz * dz);
-            if (left < 4.0) return out;
-            start = {static_cast<float>(hit->x + dx / left * 2.0), static_cast<float>(hit->y + dy / left * 2.0),
-                static_cast<float>(hit->z + dz / left * 2.0)};
-            continue;
-        }
-        out.name = ue3::runtime::Get().NameText(actor);
-        out.units = Distance(from, *hit);
-        return out;
-    }
-    return out;
+    conversation_walk::Blocker const b = conversation_walk::BlockerBetween(tracer, from, to);
+    return {b.name, b.units};
 }
 
 // Each game's look-at chain (whom a person looks at, the game's call to change it).
@@ -2428,12 +2368,13 @@ std::string AuditJson() {
                        "\"faceOver35\": {}, \"faceSamples\": {}, \"faceAxisUnknown\": {}, \"speakerBehindS\": {:.1f}, \"closeMinM\": {:.2f}, "
                        "\"sampledS\": {:.1f}, \"sightCheckedS\": {:.1f}, \"personUndrawnS\": {:.1f}, \"personUndrawn\": \"{}\", "
                        "\"nearOverS\": {:.1f}, \"nearMax\": {:.0f}, \"walkAuditedM\": {:.2f}, \"walkThroughWall\": {}, \"walkWallBy\": \"{}\", "
-                       "\"walkOffLedge\": {}, \"walkLedgeM\": {:.2f}, \"walkAcrossTrigger\": {}, \"walkTriggerBy\": \"{}\", {}, \"tripped\": \"{}\"}}",
+                       "\"walkOffLedge\": {}, \"walkLedgeM\": {:.2f}, \"walkAcrossTrigger\": {}, \"walkTriggerBy\": \"{}\", \"walkEyesOverDrop\": {}, "
+                       "\"walkEyesDropM\": {:.2f}, {}, \"tripped\": \"{}\"}}",
         gAudit.gapMaxM, gAudit.gapOverS, gAudit.lookAtBodyS, total.n != 0 ? total.sum / total.n : 0.0, total.maxDeg, total.over35, total.n,
         unknown, gAudit.speakerBehindS, gAudit.closeMinM, gAudit.sampledS, gAudit.sightCheckedS, gAudit.personUndrawnS,
         JsonText(gAudit.personUndrawn), gAudit.nearOverS, gAudit.nearMax, gC.walk.audit.auditedUnits / 100.0, gC.walk.audit.wall,
         JsonText(gC.walk.audit.wallBy), gC.walk.audit.ledge, gC.walk.audit.ledgeUnits / 100.0, gC.walk.audit.trigger,
-        JsonText(gC.walk.audit.triggerBy), ContinuityAuditFields(), gAudit.tripped);
+        JsonText(gC.walk.audit.triggerBy), gC.walk.audit.eyesDrop, gC.walk.audit.eyesDropUnits / 100.0, ContinuityAuditFields(), gAudit.tripped);
 }
 
 // The test hides (`mevr convo hide`), each tick of a held scene: hidden while switched on, shown again when off.
