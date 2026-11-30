@@ -590,6 +590,8 @@ void ApplyContact(Request const& request, std::span<ik::Transform const> pose, b
         hc::HeldResult const result = hc::PushOutHeld(wanted, radius, gun, contact.capsules, contact.walls, previous);
         ContactHand& hand = sample.hands[1];
         hand.handRadius = radius;
+        hand.palm = wanted;
+        hand.hasPalm = true;
         if (result.touching) {
             goals[1].wrist = goals[1].wrist + result.delta;
             tPreviousRight = result.placed;
@@ -643,6 +645,8 @@ void ApplyContact(Request const& request, std::span<ik::Transform const> pose, b
     }
     ContactHand& hand = sample.hands[0];
     hand.handRadius = radius;
+    hand.palm = wanted;
+    hand.hasPalm = true;
     if (!result.touching) {
         tPreviousLeft.reset();
         return;

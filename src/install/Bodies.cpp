@@ -533,7 +533,8 @@ bool BuildIn(Transaction& tx, Payload const& payload, bool force, ProgressFn con
         progress(Step{"The moving bodies are in", 100});
     }
     if (ok) {
-        BuildContact(tx, payload, force, progress, cancel);
+        // Always again here: the bodies were just rebuilt, and their rigged meshes (new names) are among what the shapes cover.
+        BuildContact(tx, payload, true, progress, cancel);
     }
     return ok;
 }

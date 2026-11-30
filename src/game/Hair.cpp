@@ -1252,7 +1252,7 @@ std::string CallOn(std::string const& what, std::string const& function, std::st
     return "no live object holding '" + what + "' has " + function;
 }
 
-std::string Bring(std::string const& what, int which) {
+std::string Bring(std::string const& what, int which, double metres = 1.5) {
     ue3::Object* playerPawn = nullptr;
     ue3::Object* const world = PlayerWorld(&playerPawn);
     std::optional<ue3::Vector> const at = playerPawn != nullptr ? player::Location(playerPawn) : std::nullopt;
@@ -1325,8 +1325,8 @@ std::string Bring(std::string const& what, int which) {
     }
     double const yaw = static_cast<double>(facing->yaw) * (2.0 * 3.14159265358979323846 / 65536.0);
     ue3::Vector to = *at;
-    to.x += static_cast<float>(std::cos(yaw) * 1.5 * engine::kUnitsPerMeter);
-    to.y += static_cast<float>(std::sin(yaw) * 1.5 * engine::kUnitsPerMeter);
+    to.x += static_cast<float>(std::cos(yaw) * metres * engine::kUnitsPerMeter);
+    to.y += static_cast<float>(std::sin(yaw) * metres * engine::kUnitsPerMeter);
     ue3::Rotator face{};
     face.yaw = (facing->yaw + 32768) & 0xFFFF;
     ue3::Params hide(ue3::runtime::Get(), setHidden);
@@ -1774,14 +1774,18 @@ std::string Command(std::string const& args) {
     if (verb == "bring") {
         std::string what;
         int which = 0;
+        double metres = 1.5;
         words >> what;
         if (!(words >> which)) {
             which = 0;
         }
-        if (what.empty()) {
-            return "mevr hair bring <part of a pawn's name, hair or body mesh> [k]";
+        if (double d = 0.0; words >> d) {
+            metres = std::clamp(d, 0.2, 5.0);  // how far ahead of the player (hand contact checks: a person within a hand's reach)
         }
-        return Bring(what, which);
+        if (what.empty()) {
+            return "mevr hair bring <part of a pawn's name, hair or body mesh> [k] [metres ahead, default 1.5]";
+        }
+        return Bring(what, which, metres);
     }
     if (verb == "bodies") {
         // Which bodies near wear a rigged stand-in, and what the lookup by name found for each mesh this level.

@@ -305,8 +305,12 @@ struct Person {
     int capsules = 0;
     char tier = 'C';           // 'A': the fitted shapes of their own model; 'C': a capsule per bone by its name
     int shapeComponents = 0;   // tier A: the drawn components (body, head) whose shapes were placed
+    bool hasBounds = false;    // tier A: where the placed capsules are in the WORLD, against the pawn's own place (the check that
+    ik::Vec3 boundsMin;        // the transform chain from the bone frames to the request is right: `mevr contact people`)
+    ik::Vec3 boundsMax;
 };
 std::vector<Person> gPeople;
+std::optional<ik::Affine> gComponentToWorld;  // the last fill's: the writer's hand points (component space) in the world, for the console
 int gLastCapsules = 0;
 std::string gStatus = "not run yet";
 
@@ -411,6 +415,7 @@ void Fill(engine::bone_pose::Request& request, ue3::Object* playerPawn, ik::Affi
     // The fitted shapes of one drawn component (a person's body, their head), placed into the request: the bones within the
     // hand's reach of the player only (a fitted body is a few hundred capsules, the bone set a dozen). False when the component
     // has no fitted record or isn't posed.
+    gComponentToWorld = ik::InverseAffine(worldToComponent);
     ik::Vec3 const playerAt = ik::TransformPoint(worldToComponent, {static_cast<double>(at->x), static_cast<double>(at->y), static_cast<double>(at->z)});
     double const reachUnits = (1.2 + gSettings.handRadiusM) * unitsPerMeterHere;
     auto placeShapes = [&](ue3::Object* component, Person& person) {
@@ -431,9 +436,20 @@ void Fill(engine::bone_pose::Request& request, ue3::Object* playerPawn, ik::Affi
         if (!(scale > 1e-6) || !std::isfinite(scale)) {
             return false;
         }
+        std::size_t const before = request.contact.capsules.size();
         person.capsules += static_cast<int>(
             ik::contact_shapes::Place(*body->shapes, body->carrierBone, pose, toRequest, scale, playerAt, reachUnits, request.contact.capsules));
         ++person.shapeComponents;
+        if (auto const back = ik::InverseAffine(worldToComponent)) {
+            for (std::size_t i = before; i < request.contact.capsules.size(); ++i) {
+                for (ik::Vec3 const end : {request.contact.capsules[i].a, request.contact.capsules[i].b}) {
+                    ik::Vec3 const w = ik::TransformPoint(*back, end);
+                    person.boundsMin = person.hasBounds ? ik::Vec3{std::min(person.boundsMin.x, w.x), std::min(person.boundsMin.y, w.y), std::min(person.boundsMin.z, w.z)} : w;
+                    person.boundsMax = person.hasBounds ? ik::Vec3{std::max(person.boundsMax.x, w.x), std::max(person.boundsMax.y, w.y), std::max(person.boundsMax.z, w.z)} : w;
+                    person.hasBounds = true;
+                }
+            }
+        }
         return true;
     };
     for (auto const& [distance, pawn] : nearby) {
@@ -786,6 +802,12 @@ std::string Command(std::string const& args) {
             if (p.tier == 'A') {
                 out += std::format("\n  {:#x} at {:.2f} m: tier A, the fitted shapes of {} component(s), {} capsules in reach",
                     reinterpret_cast<std::uintptr_t>(p.pawn), p.distanceM, p.shapeComponents, p.capsules);
+                if (p.hasBounds) {
+                    std::optional<ue3::Vector> const there = player::Location(p.pawn);
+                    out += std::format("; their capsules span world x {:.0f}..{:.0f}, y {:.0f}..{:.0f}, z {:.0f}..{:.0f}; the pawn is at {}",
+                        p.boundsMin.x, p.boundsMax.x, p.boundsMin.y, p.boundsMax.y, p.boundsMin.z, p.boundsMax.z,
+                        there ? std::format("({:.0f}, {:.0f}, {:.0f})", there->x, there->y, there->z) : std::string("?"));
+                }
             } else {
                 out += std::format("\n  {:#x} at {:.2f} m: tier C, {} parts, {} capsules", reinterpret_cast<std::uintptr_t>(p.pawn), p.distanceM,
                     p.parts, p.capsules);
@@ -795,7 +817,12 @@ std::string Command(std::string const& args) {
             for (int side : {0, 1}) {
                 auto const& h = sample->hands[side];
                 double const toMeters = h.handRadius > 0.0 ? gSettings.handRadiusM / h.handRadius : 0.0;
-                out += std::format("\n  {} hand: {}", side == 0 ? "left" : "right",
+                std::string where;
+                if (h.hasPalm && gComponentToWorld) {
+                    ik::Vec3 const w = ik::TransformPoint(*gComponentToWorld, h.palm);
+                    where = std::format(" (palm at world {:.0f}, {:.0f}, {:.0f})", w.x, w.y, w.z);
+                }
+                out += std::format("\n  {} hand{}: {}", side == 0 ? "left" : "right", where,
                     h.touching ? std::format("{} the {} ({:.1f} cm in, the hand kept {:.1f} cm out)", h.byGun ? "its gun at" : "touching",
                                      hc::PartName(h.part), h.depth * toMeters * 100.0, h.moved * toMeters * 100.0)
                                : std::string("free"));

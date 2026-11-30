@@ -9,7 +9,7 @@ mesh (8 bones or more, 300 vertices or more, not hair; distinct = name, vertices
 folder. The lists are package NAMES only (identifiers, no game data): committed, so MEVR Setup scans about 70 to 200 packages a
 game instead of thousands. A DLC the player lacks is skipped by the tool; a mod's or a new DLC's meshes are not in the list, and
 fall to the game's own physics bodies or today's capsules (run `fit-all` without --packages to scan everything).
-Packages MEVR built itself (MEVR_*) are left out: Setup runs this after building them and passes them separately.
+Packages MEVR built itself (MEVR_*) are left out of the list; `fit-all --packages` adds every MEVR_*.pcc in the game CookedPCConsole.
 """
 import csv
 import collections

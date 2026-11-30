@@ -559,6 +559,10 @@ internal static class ContactFit
         {
             files = File.ReadAllLines(list).Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith('#'))
                 .Select(l => Path.Combine(root, l.Replace('/', Path.DirectorySeparatorChar))).Where(File.Exists).ToList();
+            // The packages MEVR Setup built from the player's files (the rigged bodies, Miranda: soft-tissue bones, new mesh names)
+            // are not in the list (they differ per install): every MEVR_*.pcc in the game's CookedPCConsole joins it.
+            string cooked = Path.Combine(root, "CookedPCConsole");
+            if (Directory.Exists(cooked)) files.AddRange(Directory.EnumerateFiles(cooked, "MEVR_*.pcc"));
         }
         else
         {
@@ -590,7 +594,12 @@ internal static class ContactFit
                         if (!CharacterMesh(name, mesh)) continue;
                         string key = $"{name}|{mesh.LODModels[0].NumVertices}|{mesh.RefSkeleton.Length}";
                         if (results.ContainsKey(key)) continue;
+                        var meshWatch = Stopwatch.StartNew();
                         var shapes = Fit(mesh, new Report(), options);
+                        if (meshWatch.ElapsedMilliseconds > 4000)
+                        {
+                            Console.Error.WriteLine($"slow: {name} {mesh.LODModels[0].NumVertices} vertices, {mesh.LODModels[0].IndexBuffer.Length / 3} triangles -> {shapes.Count} shapes in {meshWatch.ElapsedMilliseconds} ms");
+                        }
                         var carriers = shapes.Select(s => s.Bone).Distinct().OrderBy(b => b).ToList();
                         var rest = Skeleton.Rest(mesh);
                         string[] names = carriers.Select(b => mesh.RefSkeleton[b].Name.Instanced).ToArray();

@@ -720,6 +720,8 @@ struct ContactHand {
     double moved = 0.0;         // how far the drawn hand was moved off its goal
     ik::hand_contact::Part part = ik::hand_contact::Part::None;  // what it touched (the deepest; Wall, or Gun for the other hand)
     bool byGun = false;         // the gun in this hand made that touch (not the palm)
+    ik::Vec3 palm;              // where the controller put the palm (component space, before any push): the hand the contact is judged for
+    bool hasPalm = false;
 };
 struct ContactSample {
     std::array<ContactHand, 2> hands;
