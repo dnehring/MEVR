@@ -1534,7 +1534,7 @@ These unblock the most: almost every other entry gets smaller once they land.
   opening's first half second, and moments) is the floor lock's on foot every frame, on the three games through one shared rule
   (core `vr::floor_lock::StandFor`, `HeldBaseZ`, the host's `HeldApplies`; the adapters `StepHeldHeight` in ME1's and the
   sequels' modules); the easing (`cw::EyeHeightStep`) is the broken run `mevr convo eyeheight old`. Measured on ME1's fake
-  headset; ME2 and ME3 not run.
+  headset at two heights; ME2 once at the null driver's height (Miranda's first meeting, every frame locked); ME3 not run.
 - **Done since (lane FPC4, 2026-11-20, section 9 there):** ME1's records from above on both sequels (`mevr convo stance[s]`,
   judged by `tools/scene_audit.py` unchanged: person-not-drawn, body-not-drawn and the rest; the canary `mevr convo hide
   body|person`); ME1's eyes stand-in (`worldLookEyes`: ME2 `BioPawn.SetLookAtTarget`, ME3 `SFXModule_LookAt.ChangeTarget`; seen

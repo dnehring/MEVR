@@ -4641,8 +4641,16 @@ conversation and Girard's (a view walking apart: the rule skips it). Two finding
 2026-11-21 (research/76 section 11: the asari scientist's faces median 13 -> 22 degrees, Liara's intro moment's "Shepard's head from
 the eyes None -> 0.1 m"), not this rule's; the baseline was not rewritten.
 
-**Not verified:** the headset (notes/headset-checklist.md, the council line); ME2 and ME3 (the sequels' adapter builds and its
-offline tests pass; no sequel game was run: Miranda's first meeting, runner slot 991, is the next check); the dancer's seat at
+**ME2, once** (`tools/sequel-conversation-audit.ps1 -Game LE2 -Only LE2:procer_vixen_intro_d`, Miranda's first meeting from the
+fixture in runner slot 991; session `%LOCALAPPDATA%\MEVR\sessions\20261130-130509-263-LE2-sequel-audit`, restored): the sequels'
+adapter said the stand and the host locked every frame, `the held view ended after 60.7 s (1858 frames, 1858 with the held lock):
+the eyes' largest error +0.000 m`, no step over 3 cm. Only at the null driver's height: the sequels' runner replays a version 1
+recording (`tools/steer-common.ps1` passes no `--stand-eye`), so the two heights were not played on ME2. The set's judge found
+three things, one new against its baseline, Wilson's `pose-jump` (5 pose jumps drawn, 17 cm, his own animation's; the census
+lists his pelvis pop at the line's start, research/103 section 3), which the view's height does not touch; not played twice.
+
+**Not verified:** the headset (notes/headset-checklist.md, the council line); ME2 at two heights and ME3 at all (the adapter
+builds and its offline tests pass); the dancer's seat at
 Chora's Den (the launcher's Shepard fell through the unloaded chunk: Wrex's seat stood for the seated case); a lift ride in a
 conversation (`RideBase`) and a traversal move in a held view (no scene of the runs had one); the manual height (`[Body]` trim)
 and a seated player ("I play seated") in a held view (the same `Correct` as on foot, unit-tested only).
