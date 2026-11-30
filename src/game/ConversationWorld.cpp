@@ -7,6 +7,7 @@
 #include "core/WriteJournal.hpp"
 #include "core/ik/BodyScale.hpp"
 #include "core/ik/Rigid.hpp"
+#include "core/ik/SeatedBody.hpp"
 #include "core/vr/Comfort.hpp"
 #include "core/vr/Controllers.hpp"
 #include "core/vr/HostView.hpp"
@@ -4766,8 +4767,9 @@ Seat gSeat;
 // A seat is a place (research/76 Q2 (a), section 11; core cw::StepSeatPlace): the rule. `mevr convo seat follow` brings back the view
 // that follows his sit-down (gSeat, StepSeatFollow) for one session: the broken run.
 cw::SeatPlaceState gSeatPlace;
-// The seat's eye as the Mako's (StepSeat; research/76 section 12.4): how far the view went past the sit's head to his upright
-// seated head, taken back when he gets up. `mevr convo seat upright off` (the broken run): the sit's head, as before.
+// The seat's eye as the Mako's (StepSeat; research/76 section 12.4): the view's whole move at the cut down (the player's eye to the
+// seat's eye, wherever the real head was), taken back exactly when he gets up. `mevr convo seat upright off` (the broken run): the
+// sit's own move, his head scaled.
 ik::Vec3 gSeatUpright{};
 bool gSeatUprightOn = true;
 bool gSeatFollow = false;
@@ -7108,26 +7110,44 @@ void StepSeat(ue3::Object* pawn, double dt) {
     // The seat sets the eye, as the Mako's cockpit does (research/76 section 12.4; the owner, 2026-11-25: Chora's Den still showed
     // his shoulder): the view goes to his head as an upright spine holds it over the seat's hips, not to the sit's own head (the
     // dancer's seat leans him 0.5 m forward and down; the body then bent 62 degrees to reach the view). The same amount back up.
-    ik::Vec3 upright{};
+    // 2026-11-29 (the owner's second run: the sit's head was already upright, 0.03 m off, yet the eye sat 0.54 m over the hips and
+    // 0.5 m off them, the audit's eye 0.74 m under the standing eye): the eye is set outright, wherever the player's real head is.
+    // The player's eye (this tick's view) goes to the seat's eye, the upright head straight over the seat's bottom spine joint at
+    // the body's size, 0.10 m ahead of the head bone along the head's flat forward; getting up undoes exactly that move.
     if (down) {
-        if (auto const seat = arm_ik::SeatUprightHeadComponent(); seat && gSeatUprightOn) {
+        gSeatUpright = {};
+        auto const seat = gSeatUprightOn ? arm_ik::SeatUprightHeadComponent() : std::nullopt;
+        auto const frame = view_anchor::Current();
+        if (seat && frame) {
             ik::Affine const toWorld = engine::skeleton::LocalToWorld(player::Mesh(pawn));
-            ik::Vec3 const delta = ik::TransformPoint(toWorld, seat->upright) - ik::TransformPoint(toWorld, seat->animated);
+            ik::Vec3 const bottom = ik::TransformPoint(toWorld, seat->bottom);
+            ik::Vec3 const top = ik::TransformPoint(toWorld, seat->upright);
             double const s = std::isfinite(scale) && scale > 0.0 ? scale : 1.0;
-            upright = delta * s;
-            if (!(ik::Length(upright) < 1.5 * kUnitsPerMeter)) {
-                upright = {};
+            double const floor = at->z - half;
+            ik::Vec3 eye{bottom.x, bottom.y, floor + (top.z - floor) * s};
+            double const fx = frame->rotation.forward.x;
+            double const fy = frame->rotation.forward.y;
+            if (double const flat = std::hypot(fx, fy); flat > 1e-3) {
+                double const ahead = ik::seated_body::kHeadBoneBehindEyeM * kUnitsPerMeter * s;
+                eye.x += fx / flat * ahead;
+                eye.y += fy / flat * ahead;
+            }
+            ik::Vec3 const from{frame->headWorld.x, frame->headWorld.y, frame->headWorld.z};
+            ik::Vec3 const to = eye - from;
+            if (ik::Length(to) < 2.0 * kUnitsPerMeter) {
+                log::Info("convo: seat: the seat sets the eye (the Mako's rule): the view {:.2f} m to it ({:.2f} m flat, {:.2f} m up), "
+                          "the sit's own move {:.2f} m; the eye {:.2f} m over the seat's spine joint",
+                    ik::Length(to) / kUnitsPerMeter, std::hypot(to.x, to.y) / kUnitsPerMeter, to.z / kUnitsPerMeter,
+                    ik::Length(move) / kUnitsPerMeter, (eye.z - bottom.z) / kUnitsPerMeter);
+                move = to;
+                gSeatUpright = to;
+            } else {
+                log::Info("convo: seat: the seat's eye {:.2f} m from the view: too far, the sit's own move", ik::Length(to) / kUnitsPerMeter);
             }
         }
-        gSeatUpright = upright;
-    } else {
-        move = move - gSeatUpright;
+    } else if (ik::Length(gSeatUpright) > 0.0) {
+        move = ik::Vec3{0.0, 0.0, 0.0} - gSeatUpright;  // back where the view stood
         gSeatUpright = {};
-    }
-    move = move + upright;
-    if (ik::Length(upright) > 0.0) {
-        log::Info("convo: seat: the view at his upright seated head, {:.2f} m from the sit's ({:.2f} m flat, {:.2f} m up)",
-            ik::Length(upright) / kUnitsPerMeter, std::hypot(upright.x, upright.y) / kUnitsPerMeter, upright.z / kUnitsPerMeter);
     }
     gC.hold = gC.hold + move;
     ++gC.cut;  // the host dips from black: the one move
