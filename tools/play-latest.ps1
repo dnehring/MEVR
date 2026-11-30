@@ -47,9 +47,10 @@ $repo = Split-Path $common -Parent
 if (-not $Worktree) { $Worktree = Join-Path $repo '.claude\worktrees\play-latest' }
 $build = Join-Path $Worktree 'build-mono'
 
-# ---- Nothing may be running --------------------------------------------------------------------------------------------
+# ---- None of the games installed to may be running (another game may: its ASI is not touched) ---------------------------
 if (-not $NoInstall) {
-    if (Get-Process MassEffect* -ErrorAction SilentlyContinue) { throw 'A game is running: quit it first (its ASI is locked while it runs).' }
+    $running = @($Games | ForEach-Object { 'MassEffect' + $_.Substring(2) } | Where-Object { Get-Process $_ -ErrorAction SilentlyContinue })
+    if ($running.Count -gt 0) { throw "$($running -join ', ') is running: quit it first (its ASI is locked while it runs)." }
     $lock = (& (Join-Path $repo 'tools\le2-halcyon-run\run-lock.ps1') -Status 2>&1 | Out-String)
     if ($lock -notmatch 'free') { throw "The one-game-run lock is held: $($lock.Trim())" }
 }
