@@ -13,19 +13,19 @@ this one refuses while theirs is held. A game running while no lock is held is s
 driving ME2 by hand): leave it alone and wait.
 
 **Every take has a cap** (the owner, 2026-11-29: "a reasonable cap for how long a session can drive so we're not wasting
-time/hanging on failure"): a deadline 45 minutes after the take (`-MaxMinutes`), which a holder still making progress pushes
-with `run-lock.ps1 -Extend -Holder <you> [-Minutes 30]`, never past 2 hours from the take (`-HardMinutes`; after that,
+time/hanging on failure"): a deadline 30 minutes after the take (`-MaxMinutes`), which a holder still making progress pushes
+with `run-lock.ps1 -Extend -Holder <you> [-Minutes 15]`, never past an hour from the take (`-HardMinutes`; after that,
 restore and start a new stretch). A hidden watchdog (`run-watchdog.ps1`, started by the take) ends the run when the
 deadline passes, or when the holder's game shows no world for 10 minutes on end (a load that never finishes, a blocked
 game thread, no frames): it stops the game and runs the stretch's `restore.ps1` (prep.ps1 gives it the line), or, for a
 take by hand without `-Restore '<command>'`, releases the lock and says the holder's own restore was not run (a game left
 running with the fake headset off is left alone: it may be the owner's). `run-lock.ps1 -Status` and `tools\mevr-status.ps1`
 show the deadline and what the watchdog did (`%LOCALAPPDATA%\MEVR\run-watchdog.json`, `run-watchdog.log`). Plan a
-stretch as 45 minutes of game time, extend when a step answers, and stop a step that hasn't answered after two tries.
+stretch as 30 minutes of game time (POSE1's stretches took 12-18), extend when a step answers, and stop a step that hasn't answered after two tries.
 
 ```powershell
 tools\le2-halcyon-run\run-lock.ps1 -Status
-tools\le2-halcyon-run\run-lock.ps1 -Extend -Holder <session name> [-Minutes 30]   # a run still making progress: push the cap
+tools\le2-halcyon-run\run-lock.ps1 -Extend -Holder <session name> [-Minutes 15]   # a run still making progress: push the cap
 tools\le2-halcyon-run\prep.ps1 -Holder <session name> [-Tag what] [-Diagnostics] [-FirstVrStart] [-CalibrationKey owner|<key>]   # once per stretch: backups, loader, deploy, fake headset
 tools\le2-halcyon-run\launch.ps1 -Holder <session name> [-Kill]                                           # each run: Steam's -game 2, waits for the XR session
 tools\le2-halcyon-run\load.ps1 -Holder <session name> [-Save <career>\<file>.pcsav]   # default LE2: Freedom's Progress

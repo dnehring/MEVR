@@ -17,11 +17,11 @@ enough; every script's header says what it checks and its flags. Script the game
 tools\le2-halcyon-run\run-lock.ps1 -Status
 tools\le2-halcyon-run\run-lock.ps1 -Take -Holder <you> -Note <what for>   # only around a run prep doesn't cover (an LE1 run)
 tools\le2-halcyon-run\run-lock.ps1 -Release -Holder <you>
-tools\le2-halcyon-run\run-lock.ps1 -Extend -Holder <you> [-Minutes 30]   # the run still makes progress: push the cap
+tools\le2-halcyon-run\run-lock.ps1 -Extend -Holder <you> [-Minutes 15]   # the run still makes progress: push the cap
 ```
 
-**The cap** (the owner, 2026-11-29): a stretch may drive the game 45 minutes from its take; `-Extend` pushes the deadline
-while a run makes progress, never past 2 hours from the take. A watchdog ends the run at the deadline, or after 10 minutes
+**The cap** (the owner, 2026-11-29): a stretch may drive the game 30 minutes from its take; `-Extend` pushes the deadline
+while a run makes progress, never past an hour from the take. A watchdog ends the run at the deadline, or after 10 minutes
 with no world drawn (a stuck load, a blocked game thread): it stops the game and runs the stretch's `restore.ps1`. Plan
 for it: stop a step that has not answered after two tries, extend only when a step just answered, and read
 `run-lock.ps1 -Status` (or `tools\mevr-status.ps1`) when a command finds the game gone: the watchdog says why it ended it.

@@ -12,11 +12,11 @@
 #   run-lock.ps1 -Take -Wait -Holder <session name> [-TimeoutS 7200]   (waits for the release, then takes it: run it with
 #                 run_in_background and carry on until its notification, never a loop of -Status; research/93: 375 polls,
 #                 10.5 h, and 1,305 -Status calls in seven weeks)
-#   run-lock.ps1 -Extend -Holder <session name> [-Minutes 30]   (pushes the cap's deadline: see below)
+#   run-lock.ps1 -Extend -Holder <session name> [-Minutes 15]   (pushes the cap's deadline: see below)
 #
 # The cap (the owner, 2026-11-29: "a reasonable cap for how long a session can drive so we're not wasting time/hanging on
-# failure"): a take has a deadline, -MaxMinutes (45) from the take; a holder still making progress pushes it with -Extend
-# (-Minutes, 30 by default), never past -HardMinutes (120) from the take. A hidden watchdog (run-watchdog.ps1, one per lock)
+# failure"): a take has a deadline, -MaxMinutes (30) from the take; a holder still making progress pushes it with -Extend
+# (-Minutes, 15 by default), never past -HardMinutes (60) from the take. A hidden watchdog (run-watchdog.ps1, one per lock)
 # ends the run when the deadline passes, or when the holder's game shows no world for 10 minutes on end (a load that never
 # finishes, a blocked game thread, no frames): it stops the game, runs the holder's -Restore command (prep.ps1 gives its
 # restore.ps1 line; a take by hand may give its own), or else releases the lock and says the holder's restore was not run.
@@ -30,9 +30,9 @@ param(
     [string]$Note = '',
     [switch]$Wait,
     [int]$TimeoutS = 7200,
-    [int]$MaxMinutes = 45,
-    [int]$HardMinutes = 120,
-    [int]$Minutes = 30,
+    [int]$MaxMinutes = 30,
+    [int]$HardMinutes = 60,
+    [int]$Minutes = 15,
     [string]$Restore = '',     # a PowerShell command line the watchdog runs to put the machine back (it must release the lock)
     [switch]$NoWatchdog        # tests only: take without starting the watchdog
 )
