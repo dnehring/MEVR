@@ -136,7 +136,13 @@ a1b4e90d), restored with 0 differences). The owner's career `John_32_Vanguard_26
   view as report 2. **Both eyes drew both panels** in every snapshot (5 pairs: still, the game running, our menu open
   through `mainmenu.request` `open`/`close`, and a second still a few seconds later). The aligned eye diff (section 2)
   showed parallax only. Yaws 0, 180 and 270: nothing missing either.
-- So the bug needs something the fake headset run did not have. Candidates, in order: (a) the exact place of report 2
+- **The save was past the reports' place** (the owner, 2026-11-30: "that auto save went too far, it's no longer in the
+  mission"). Its header streams `BioA_ProCer_350`, `_310`, `_270` (Lazarus's late part); report 2's snapshot JSON says the
+  hand's aim ray hit `StaticMeshCollectionActor_1320` in **`BioA_ProCer_210`**, so the misty door is in sublevel 210.
+  The career's saves: `Save_0001.pcsav` (11-26) starts at `BioD_ProCer_100RezRoom` (the mission's start, before 210),
+  `ChapterSave.pcsav` (11-29 20:49) is already Freedom's Progress. Reaching 210 means playing on from Save_0001 or a save
+  the owner makes at the door (one `Save` there from the game's menu is the cheapest start point).
+- So the run did not test the reported place, and the bug may also need something else the fake headset run did not have. Candidates, in order: (a) the exact place of report 2
   (its door may be another one: the snapshot JSON has no world position; the owner's `ChapterSave.pcsav` of 20:49 is a
   second start point); (b) real head motion: Umbra's query results arrive a render or more after they were issued and
   its query pipeline "runs across consecutive resolves regardless of eye" (research/35 attempt 46), so with a moving
