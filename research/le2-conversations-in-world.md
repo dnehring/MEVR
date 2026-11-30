@@ -1642,4 +1642,9 @@ real move waits for it to end).
 - **ME3 in the game**: built and unit-tested, not run; ME3's hub people are stunt actors (no pawn): their re-stages are judged and
   counted, never carried out (the authored composition stays, as before).
 - **The true skip of a walk-in** (the animation started at its arrival frame) is not built; the hold is its stand-in.
-- **ME1**: no re-stage onto another node exists there (research/103 4.3); its adapter does not call the core (its objects compared).
+- **ME1**: no re-stage onto another node exists there (research/103 4.3); its adapter does not call the core. Its objects compared
+  with main's (both built in the same tree, COFF sections without the debug ones, COMDATs by symbol): `SequelConversationWorld` the
+  same (its LE1 compile holds no code; only the debug-derived `.chks64` differs), ME1's own `game/ConversationWorld`,
+  `core/vr/ConversationWorld`, `ConversationFlow`, `SceneContinuity`, `BonePose` and `Mod` the same; `engine/ScenePose` differs by
+  this lane's additions only, all behind `scene_pose::Wants`, which ME1 never makes true (it publishes no scene); `StageOnce` is a new
+  object nothing of ME1's calls.
