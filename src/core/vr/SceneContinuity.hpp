@@ -138,4 +138,31 @@ struct FacingStep {
 };
 FacingStep StepSceneFacing(FacingState& state, FacingFacts const& facts, FacingLimits const& limits = {});
 
+// ---- A game's placement drawn at a body's pace (lane ME1CONT, 2026-11-30; ME1's adapter, game/ConversationContinuityLe1.inc) -------
+// ME1's keep-in-place accepts a small placement the game repeats (cw::Insists, up to 1 m) and lets one under its jump threshold
+// (30 units) through: each drawn in one tick, a pop by the property. Seen by the player, such a placement is drawn as a glide toward
+// it at a walking pace (`unitsPerS`), arriving within `arriveUnits`; out of his sight it is taken at once. One glide per person: a
+// newer placement replaces the goal. The pace is flat (the height follows in proportion: a floor's rise comes with the step).
+struct PlaceGlideLimits {
+    double unitsPerS = 140.0;   // ME1's worldMoveSpeedMS: a walk
+    double arriveUnits = 2.0;
+};
+struct PlaceGlide {
+    bool on = false;
+    Vec3 goal;
+};
+struct PlaceGlideStep {
+    Vec3 place;            // where to draw the person now
+    bool atOnce = false;   // taken at once (out of the player's sight)
+    bool arrived = false;  // the glide ended on its goal this step
+};
+// `shown`: the place drawn last; `goal`: a new placement of the game's (nullopt: none this tick, the glide goes on); `outOfSight`:
+// the person can't be seen now.
+PlaceGlideStep StepPlaceGlide(PlaceGlide& state, Vec3 const& shown, std::optional<Vec3> const& goal, bool outOfSight, double dtS,
+    PlaceGlideLimits const& limits = {});
+
+// Whether a point in the head's own frame (OpenXR's: -Z forward, metres or units alike) is within `coneDeg` of where the head faces
+// (the out-of-sight test of the re-stages: game/SequelContinuity.inc's OutOfSight, ME1's adapter).
+bool InViewCone(Vec3 const& inHead, double coneDeg);
+
 } // namespace mevr::vr::conversation_world

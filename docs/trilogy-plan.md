@@ -1692,6 +1692,19 @@ These unblock the most: almost every other entry gets smaller once they land.
   script went on, the broken run is caught; ME3's walk (`MoveToSlot`) still unchecked (no pawn in a hub conversation).
   ME3's line visibility tracks counted (about 287 in 50 conversations hide people), not held:
   owner question 6. Teleports of a person in view next on all three (section 7 there).
+- **Done since (lane ME1CONT, 2026-11-30, [research/69](../research/69-conversations-everywhere.md) item 49):** ME1 runs the
+  continuity layer and the walking rule through the shared core, ME1's adapter in `game/ConversationContinuityLe1.inc` and
+  `game/ConversationWalkLe1.inc` (`engine/ScenePose` on LE1 too; the core's new `cw::StepPlaceGlide` and `cw::InViewCone`): the
+  property (`pose-jump` in ME1's live audit, summary and records), the pose blend and root lock, keep-in-place's facing through
+  `cw::StepSceneFacing` (kept, the camera's cheats dropped, held, out of sight, eased; ME1's re-face and way home on top), ME1's
+  accepted placements glided in view (`worldPlaceGlide`, ME1's own key), stage marks taken out of sight; the walking rule
+  (`cw::DecideWalk`'s holds, the circle following a walk-and-talk, the script's triggers only, closed doors, the floor of actors,
+  people clear of the eyes, the walk audit on ME1's records). V on ME1 by script (the fake headset, each scene off and on in one
+  launch, four scenes): Benezia's death 3 pose jumps in sight to 0 (a 3.01 m pelvis jump 3 s into a line drawn as a 0.35 m blend),
+  Anoleis, Wrex at Fist's and Avina 0 and 0; the guard held in every play; the census checked against ME1 for the first time (the
+  standing people's pose pops within 5 cm, 3 of 4 facings within 5 deg, a seated Anoleis's pops false alarms, Wrex at Fist's pawns
+  hidden and not measurable). The sequels' objects unchanged; the headset check owed; the keys wait for the
+  owner's yes (docs/systems/conversations-world.md "Continuity and the walking rule on ME1").
 
 #### T50 Audio: two ears, and sounds placed where they are [G37, G38]
 - **State:** LE1 done · LE2 n/a (two ears) / build (placement) · LE3 n/a / build (audit 2026-11-27)

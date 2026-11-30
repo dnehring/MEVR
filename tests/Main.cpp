@@ -12586,6 +12586,8 @@ int RunConversationExitTests();
 // core/vr/SceneContinuity).
 int RunInertialTests();
 int RunSceneContinuityTests();
+// tests/ContinuityLe1Tests.cpp: what ME1's continuity adapter takes from the core (lane ME1CONT; cw::StepPlaceGlide, cw::InViewCone).
+int RunContinuityLe1Tests();
 // tests/SceneTrailRingTests.cpp: the scene-trail ring, kept on development machines only (lane CENSUS1; core/vr/SceneTrailRing).
 int RunSceneTrailRingTests();
 // tests/StageOnceTests.cpp: one place per person for a first-person conversation (lane STAGE1; core/vr/StageOnce).
@@ -12857,6 +12859,7 @@ int main() {
     gFailures += RunConversationExitTests();
     gFailures += RunInertialTests();
     gFailures += RunSceneContinuityTests();
+    gFailures += RunContinuityLe1Tests();
     gFailures += RunSceneTrailRingTests();
     gFailures += RunStageOnceTests();
     gFailures += RunSoundPlaceTests();

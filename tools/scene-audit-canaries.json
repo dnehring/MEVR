@@ -157,7 +157,7 @@
   },
   "owner-walked": {
    "LE1": {
-    "none": "ME1's records carry no walk kind (`walk.kind` is the sequels' circle's): the rule can't fire on ME1"
+    "none": "ME1's records carry `walk.kind` and `walk.from` since lane ME1CONT (2026-11-30), but ME1's circle keeps the owner where it stands (worldCircleOwnerStays) and its set has no broken run that walks it: a canary waits for one"
    },
    "LE2": {
     "canary": "owner-walks"
@@ -201,7 +201,7 @@
   },
   "walk-through-wall": {
    "LE1": {
-    "none": "ME1's records have no walk audit (game/ConversationWorld unchanged by lane RULES1; ME1's batch, step 5, brings it)"
+    "none": "ME1's records carry the walk audit since lane ME1CONT (2026-11-30, `player.walk.audit`; `mevr convo walkguard walls off` is its broken switch), but ME1's set has no broken run with a push into a wall yet"
    },
    "LE2": {
     "canary": "walk-through-door"
@@ -212,7 +212,7 @@
   },
   "walk-off-ledge": {
    "LE1": {
-    "none": "ME1's records have no walk audit (ME1's batch, step 5)"
+    "none": "ME1's records carry the walk audit since lane ME1CONT (2026-11-30; `mevr convo walkguard floor off` is its broken switch), but ME1's set has no broken run with a push off a ledge yet"
    },
    "LE2": {
     "canary": "walk-through-door"
@@ -223,7 +223,7 @@
   },
   "walk-across-trigger": {
    "LE1": {
-    "none": "ME1's records have no walk audit (ME1's batch, step 5)"
+    "none": "ME1's records carry the walk audit since lane ME1CONT (2026-11-30; `mevr convo walktriggers off` is its broken switch: Benezia's slot 86 has the script's triggers within the circle), but ME1's set has no broken run with that push yet"
    },
    "LE2": {
     "canary": "walk-across-trigger"
@@ -234,7 +234,7 @@
   },
   "pose-jump": {
    "LE1": {
-    "none": "ME1's records have no `motion` (lane POSE1 left game/ConversationWorld unchanged; the core's cw::JudgeMotion is ME1's to adopt in its batch with its regression set)"
+    "none": "ME1's records carry `motion` since lane ME1CONT (2026-11-30, game/ConversationContinuityLe1.inc); the broken switch is `mevr convo continuity off` (Benezia's slot 86 then draws 3 jumps), not yet an entry of ME1's set's canaries"
    },
    "LE2": {
     "none": "the set's baselines were written before the rule (lane POSE1): the canary (`mevr convo facing off` and `mevr convo poseblend off`, the snaps back) waits for the set's baselines played with the continuity on; lane POSE1's A/B in Jacob's scenes is the measurement (research/le2-conversations-in-world.md section 21)"
