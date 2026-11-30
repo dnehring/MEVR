@@ -44,10 +44,23 @@ there); a DLC's copy of a base conversation counts once.
 |---|---|
 | `conversation` | A `BioConversation`'s graph: `entries` (`exportId`, `speaker`, `listener`, `replies`), `replies` (`exportId`, `type`, `entries`), `speakers`' tags, `starting`; `package`, `folder`. No text. |
 | `line` | A line matinee (the conversation's `MatineeSequence`, ME1's `m_pEvtSystemSeq`: `BioSeqEvt_ConvNode` `node` -> `SeqAct_Interp` -> `data`): `length`; `gestures` per actor (`BioEvtSysTrackGesture`: `actor` from `m_nmFindActor` or ME1's `sActorTag`, `startSet`/`startPose`/`startOffset`, each key's `t`, pose, gesture and transition set and anim, `rate`, `startOffset`, `endOffset`, `blendIn`, `blendOut`, `weight`, `transBlend`, `oneShot`, `chain`, `untilNext`, `snap`); `facings` (`BioEvtSysTrackSetFacing` keys: `t`, `node`, `ori`, `apply`); `cameras` (switch keys) and `cuts` (the director's). |
-| `anim` | Each animation a line names, once: found in the conversation's own package's `BioDynamicAnimSet` (`m_nmOrigSetName`, its `Sequences`; an imported sequence from the first package that exports it); `length`, `frames`, `fps`, `step`; `pelvis` (x, y, z per sample: `God` -> `Root` -> `Pelvis` composed, the body mesh's component space) and `heading` at about 10 Hz, the last frame exact; `chain`; `links` (each chain link's own translation and rotation at the first and last frame); `rotationOnly`. |
+| `anim` | Each animation a line names, once: found in the conversation's own package's `BioDynamicAnimSet` (`m_nmOrigSetName`, its `Sequences`; an imported sequence from the first package that exports it); `length`, `frames`, `fps`, `step`; `pelvis` (x, y, z per sample: `God` -> `Root` -> `Pelvis` composed, the body mesh's component space) and `heading` at about 10 Hz, the last frame exact; `chain`; `links` (each chain link's own translation and rotation at the first and last frame); `linksAt` (the same at every sample: 7 numbers per link, for composing the pelvis on another mesh); `track0` (the set's root track); `rotationOnly` and `rotationOnlySet` (whether the set serializes the flag at all: absent, it is `Default__BioAnimSetData`'s, true on ME2); `translationBones`. |
 | `summary` | Last line: packages, conversations, lines, animations, the ones named and not found, the chains seen, seconds. |
 
 `--pose-probe <regex>` lists every export and import whose path matches, in every package (where a set or a sequence lives).
+
+### Rig census (research/103 section 10)
+
+`conversation-scan <BioGame> scratch\pose-census\le2-rigs.jsonl --rig-census --game LE2 [--only <file text>] [--threads 6]`: whose
+mesh each placed person is, for `pose-census.py --rigs`. ME2 about 2 minutes (every package's tables indexed for the meshes and the
+default objects).
+
+| Record | What it holds |
+|---|---|
+| `rigpawn` | Each pawn or stunt actor placed in a level: `tag`, `class`, `package`, its body `mesh` (the instance's `Mesh` component's `SkeletalMesh`, else that component's archetype's, else its class default object's: `via`). |
+| `rigmesh` | Each mesh named: `bones`, the `root` bone, `hasGod`/`hasRoot`/`hasPelvis`/`hasHead`, and `chain` (root bone to `Pelvis`: each link's `name`, `parent`, reference-pose `t` and `q`). |
+| `rigdefaults` | `BioAnimSetData`'s and `AnimSet`'s class-default `bAnimRotationOnly`. |
+| `summary` | Last line: packages, people, with a mesh, meshes read, how each mesh was found. |
 
 ## Hands census (all three games)
 
