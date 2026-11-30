@@ -37,7 +37,8 @@ MEVR Setup, reports, the shipped defaults and release engineering (the skill rel
   status lists what it would fix (research/33 section 9). Texture packs: the pack's page
   plus Mass Effect Modder's CLI, never bundled or auto-downloaded (Nexus terms). In game, Display > Optional content
   writes `%LOCALAPPDATA%\MEVR\setup.request`; the host's ExitProcess hook starts `ASI\MEVR-Setup.exe --request`.
-  Test only on a fake game: `tools/setup/test-fake-game.ps1` (`scratch\fakegame`); pages offline:
+  Test only on a fake game: `tools/setup/test-fake-game.ps1` (`scratch\fakegame`; the unit tests ask
+  `detect::SetGameRunningProbeForTests`, never the machine's processes, so another session's game can't refuse their installs); pages offline:
   `MEVR-Setup.exe --preview <folder>`. Release: `tools/package-release.ps1 [-Zip]` into `dist\` (local only; it copies
   the third-party licence texts into `licenses\` and refuses while the ASI links LExSDKv2 unless `-LexSdkPermission`).
   **LExSDKv2 has no licence, so the players' build has none of it, on any game** (LE1 2026-10-26; LE2 and LE3

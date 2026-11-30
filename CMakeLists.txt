@@ -2070,15 +2070,18 @@ if (MEVR_BUILD_TESTS)
         add_test(NAME mevr-le2-control-client COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/qa-le2/test-control.py)
         add_test(NAME mevr-le2-export-state COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/qa-le2/test-export-state.py)
         add_test(NAME mevr-le2-save-evidence COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/qa-le2/test-save-evidence.py)
+        # These start dozens of processes each (the C++ codec per frame): 5-16 s on a quiet machine, up to 60 s under a parallel build
+        # and another session's game (2026-11-29: the client timed out at 60 s, export-state took 55 s, save-evidence 52 s), so their
+        # timeouts leave room for a loaded machine (lane TOOLS1).
         set_tests_properties(mevr-le2-save-evidence PROPERTIES
-            ENVIRONMENT "LE2_CONTROL_CPP=$<TARGET_FILE:mevr-le2-control-codec-tests>" TIMEOUT 60)
+            ENVIRONMENT "LE2_CONTROL_CPP=$<TARGET_FILE:mevr-le2-control-codec-tests>" TIMEOUT 240)
         set_tests_properties(mevr-le2-export-state PROPERTIES
-            ENVIRONMENT "LE2_CONTROL_CPP=$<TARGET_FILE:mevr-le2-control-codec-tests>" TIMEOUT 60)
+            ENVIRONMENT "LE2_CONTROL_CPP=$<TARGET_FILE:mevr-le2-control-codec-tests>" TIMEOUT 240)
         set_tests_properties(mevr-le2-control-client PROPERTIES
             ENVIRONMENT "LE2_CONTROL_CPP=$<TARGET_FILE:mevr-le2-control-codec-tests>")
         add_test(NAME mevr-le2-control-attach COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/qa-le2/test-control-attach.py)
         add_test(NAME mevr-le2-control-negative COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/qa-le2/test-control-negative.py)
-        set_tests_properties(mevr-le2-launch mevr-le2-control-client mevr-le2-control-attach PROPERTIES TIMEOUT 60)
+        set_tests_properties(mevr-le2-launch mevr-le2-control-client mevr-le2-control-attach PROPERTIES TIMEOUT 240)
         add_test(NAME mevr-le2-control-producer-smoke COMMAND Python3::Interpreter -B
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/le2-control/ProducerSmoke.py $<TARGET_FILE:mevr-le2-control-host-tests>)
         set_tests_properties(mevr-le2-control-producer-smoke PROPERTIES TIMEOUT 45)

@@ -359,6 +359,111 @@ def test_trail_jumps():
     shutil.rmtree(folder, ignore_errors=True)
 
 
+def test_le1_logs():
+    """ME1's LE1MEVR.log (lane TOOLS1): `convo:` lines, the begin line's owner, `; tag <Tag> (the owner)`, the absorbed events where
+    the sequels have the ring, the facings as the scene's words, ME1's `speaker` tracks, a seated person, a play that sampled nobody,
+    the tick after a line's start. A synthetic excerpt in ME1's wording (no game's log)."""
+    folder = tempfile.mkdtemp(prefix='mevr-pose-census-le1-')
+    log = os.path.join(folder, 'LE1MEVR.log')
+    tag = '; tag le1_walk (the owner)'
+    lines_ = [
+        # The layer on: a root lock and its blend at E1's start, a finger's blend (no pelvis), the scene's words (40 at E1, 57 at E2's
+        # first tick, which an older build named the line before; ME1's own re-face ignored), the guard seated.
+        '[10:00:00.000] [info] convo: conversation 7 began: BioConversation c.le1_walk_D.le1_walk_dlg (owner BioPawn_1, player SFXPawn_Player_0, '
+        'stage BioStage_0 at (0, 0, 0)); shown in the world (first person)',
+        '[10:00:00.000] [info] convo: at 0.0 s BioPawn_1 speaks to SFXPawn_Player_0; its head bone\'s axes are 1/2/3 deg off its line to Shepard\'s eyes',
+        '[10:00:00.000] [info] convo: at 0.0 s the line: "Someone: One."',
+        '[10:00:00.050] [info] convo: pose blend: conversation 7: 2 bodies through the inertial blend (worldPoseBlendS 0.40), the root lock on',
+        "[10:00:00.500] [info] convo: BioPawn_2's body keeps the scene's facing for the player: seated (its head 0.42 m above its place)",
+        '[10:00:00.600] [info] convo: absorbed: BioPawn_2 pose blend: pelvis 0 cm, LeftIndexFinger2 14 cm / 1 deg, gap 14 cm, blend 0.40 s '
+        '(at 0.6 s, entry 0 (0.60 s into it), shot 1 (0.60 s into it)); tag le1_guard',
+        '[10:00:04.500] [info] convo: at 4.5 s the line: "Someone: Two."',
+        '[10:00:04.500] [info] convo: absorbed: BioPawn_1 root lock: pelvis 244 cm, Pelvis 244 cm / 0 deg, gap 0 cm, blend 0.00 s '
+        '(at 4.5 s, entry 1 (0.00 s into it), shot 1 (4.50 s into it))' + tag,
+        '[10:00:04.500] [info] convo: absorbed: BioPawn_1 pose blend: pelvis 244 cm, LeftToe 51 cm / 7 deg, gap 51 cm, blend 0.40 s '
+        '(at 4.5 s, entry 1 (0.00 s into it), shot 1 (4.50 s into it))' + tag,
+        "[10:00:05.500] [info] convo: facing: BioPawn_1 at 5.5 s (entry 1, shot 1): facing cheat dropped: the scene's facing 58 deg at once, "
+        "40 deg from the one drawn (18): 40 deg nearer the director's camera (88 off it, the one drawn 128), its place 0.00 m: kept as it was" + tag,
+        '[10:00:05.600] [info] convo: absorbed: BioPawn_1 pose blend: pelvis 0 cm, RightRingFinger2 47 cm / 19 deg, gap 47 cm, blend 0.40 s '
+        '(at 5.6 s, entry 1 (1.10 s into it), shot 1 (5.60 s into it))' + tag,
+        '[10:00:06.200] [info] convo: at 6.2 s the line: "Someone: Three."',
+        "[10:00:06.200] [info] convo: facing: BioPawn_1 at 6.2 s (entry 1, shot 1): facing cheat dropped: the scene's facing 115 deg at once, "
+        "97 deg from the one drawn (18): 97 deg nearer the director's camera (31 off it, the one drawn 128), its place 0.00 m: kept as it was" + tag,
+        '[10:00:06.300] [info] console: mevr convo -> convo: mode world; game mode 5; conversation 7 (BioConversation c.le1_walk_D.le1_walk_dlg), '
+        '6.3 s, 1 shots, speaker BioPawn_1, entry 2, wheel down; actors: SFXPawn_Player_0 (0, 0, 0)',
+        "[10:00:07.000] [info] convo: facing: BioPawn_1 at 7.0 s (entry 2, shot 1): re-face: the scene's facing 140 deg at once, 0 deg from the "
+        "one drawn (141): the player stayed past what the look-at covers (ME1's re-face)" + tag,
+        '[10:00:09.000] [info] convo: continuity: conversation 7: 0 pose jumps drawn in the player\'s sight (...), the facing on (worldTurn), '
+        'the camera\'s cheats dropped (2 dropped), ..., the pose blend on (inertial, the root lock on; 1 root locks at most 244 cm, 2 blends, '
+        '0 too wide); BioPawn_1: 0 jumps',
+        # The layer off: the start's two ticks (the second the start's tail, not the start again), ME1's own facing (not measurable).
+        '[10:01:00.000] [info] convo: conversation 8 began: BioConversation c.le1_walk_D.le1_walk_dlg (owner BioPawn_1, player SFXPawn_Player_1, '
+        'stage BioStage_0 at (0, 0, 0)); shown in the world (first person)',
+        '[10:01:04.500] [info] convo: pose jump: BioPawn_1 pelvis 245 cm, head 240 cm in one tick of 33 ms (at 4.5 s, entry 1 (0.00 s into it), '
+        'shot 1 (4.50 s into it))' + tag,
+        '[10:01:04.530] [info] convo: pose jump: BioPawn_1 pelvis 12 cm, head 16 cm in one tick of 33 ms (at 4.5 s, entry 1 (0.03 s into it), '
+        'shot 1 (4.53 s into it))' + tag,
+        '[10:01:09.000] [info] convo: continuity: conversation 8: 2 pose jumps drawn in the player\'s sight (...), the facing off (worldTurn), '
+        'the camera\'s cheats kept (0 dropped), ..., the pose blend off (inertial, the root lock off; 0 root locks at most 0 cm, 0 blends, '
+        '0 too wide); BioPawn_1: 2 jumps',
+        # Its people never drawn: nobody sampled, nothing measurable.
+        '[10:02:00.000] [info] convo: conversation 9 began: BioConversation c.le1_walk_D.le1_walk_dlg (owner BioPawn_1, player SFXPawn_Player_2, '
+        'stage BioStage_0 at (0, 0, 0)); shown in the world (first person)',
+        '[10:02:06.300] [info] console: mevr convo -> convo: mode world; game mode 5; conversation 9 (BioConversation c.le1_walk_D.le1_walk_dlg), '
+        '6.3 s, 1 shots, speaker BioPawn_1, entry 2, wheel down; actors: SFXPawn_Player_2 (0, 0, 0)',
+        '[10:02:09.000] [info] convo: continuity: conversation 9: 0 pose jumps drawn in the player\'s sight (...), the facing off (worldTurn), '
+        'the camera\'s cheats kept (0 dropped), ..., the pose blend off (inertial, the root lock off; 0 root locks at most 0 cm, 0 blends, '
+        '0 too wide); nobody sampled',
+    ]
+    with open(log, 'w', encoding='utf-8') as f:
+        f.write('\n'.join(lines_) + '\n')
+    plays = pc.read_logs([log])
+    check(len(plays) == 3 and all(p.get('game') == 'LE1' and p['key'] == 'le1_walk' for p in plays), f'ME1\'s begin lines ({plays})')
+    on, off, unseen = plays
+    check(on['blendOn'] is True and on['facingOn'] is True and off['blendOn'] is False and off['facingOn'] is False,
+          'ME1\'s continuity line (`convo:`)')
+    check(on['order'] == [0, 1, 2] and on['starts'] == {0: 0.0, 1: 4.5, 2: 6.2}, f'the lines and their starts ({on["order"]}, {on.get("starts")})')
+    pose = [e for e in on['absorbed'] if e['kind'] in ('root lock', 'pose blend')]
+    check([(e['kind'], e['cm'], e['owner']) for e in pose] == [('root lock', 244.0, True), ('pose blend', 244.0, True)],
+          f'the absorbed lines, a finger\'s blend left out ({pose})')
+    faces = [(e['entry'], e['intoLine'], e['deg'], e['speaker']) for e in on['absorbed'] if e['kind'].startswith('facing')]
+    check(faces == [(1, 1.0, 40.0, True), (2, 0.0, 57.0, True)],
+          f'the scene\'s words against each other, the second at E2\'s first tick, the re-face left out ({faces})')
+    check(on['seatedActors'] == {'le1_guard'}, f'the seated guard by its tag ({on["seatedActors"]})')
+    owner_body = [{'t': 1.0, 'node': 'Node1', 'ori': 18.0, 'apply': True}]
+    conv, lines = conversation('c.le1_walk_D.le1_walk_dlg', [
+        line(4.5, [track('owner', ('Std', 'Idle', 0.3)), track('le1_guard', ('Std', 'Idle', 0.3))],
+             facings=[{'actor': 'speaker', 'keys': owner_body}]),
+        line(1.7, [track('owner', ('Urgent', 'UrgentIdle', 0.04), [gesture(0.0, 'Urgent', 'UrgentEnter')]), track('le1_guard', ('Std', 'Idle', 0.3))],
+             facings=[{'actor': 'speaker', 'keys': [{'t': 1.0, 'node': 'Node1', 'ori': 58.0, 'apply': True}]}]),
+        line(3.0, [track('owner', ('Urgent', 'UrgentIdle', 1.7)),
+                   track('le1_guard', ('Urgent', 'UrgentIdle', 0.04), [gesture(0.0, 'Urgent', 'UrgentEnter')])],
+             facings=[{'actor': 'speaker', 'keys': [{'t': 0.0, 'node': 'Node1', 'ori': 115.0, 'apply': True}]}]),
+    ])
+    rows, alarms = pc.calibrate_play(on, conv, lines, ANIMS, TICK, None)
+    body = [r for r in rows if r['kind'] == 'pose']
+    check(len(body) == 2 and all(r['actor'] == 'owner' and r['predicted'] is not None and abs(r['predicted'] - 244.0) <= 10.0 for r in body),
+          f'the owner\'s root lock and blend matched to the start pop ({body})')
+    turns = sorted((r['entry'], r['actor'], r['measured'], r['predicted']) for r in rows if r['kind'] == 'facing')
+    check(turns == [(1, 'speaker', 40.0, 40.0), (2, 'speaker', 57.0, 57.0)], f'the facings matched to ME1\'s `speaker` tracks ({turns})')
+    seated = [a for a in alarms if (a.get('why') or '').startswith('seated')]
+    check(len(seated) == 1 and seated[0]['actor'] == 'le1_guard' and seated[0]['line'] == 'E2' and len(alarms) == 1,
+          f'the seated guard\'s predicted pop listed, not counted ({alarms})')
+    rows, alarms = pc.calibrate_play(off, conv, lines, ANIMS, TICK, None)
+    body = sorted((r['measured'], r['predicted'] is not None, r.get('note')) for r in rows if r['kind'] == 'pose')
+    check(body == [(12.0, False, "the tick after the line's start"), (245.0, True, None)], f'the start and the tick after it ({body})')
+    check(all((a.get('why') or '').startswith('not measurable') or (a.get('why') or '').startswith('seated') for a in alarms)
+          and any(a['kind'] == 'facing' for a in alarms), f'ME1\'s own facing: its predicted turns not measurable ({alarms})')
+    rows, alarms = pc.calibrate_play(unseen, conv, lines, ANIMS, TICK, None)
+    check(not rows and alarms and all('nobody sampled' in (a.get('why') or '') for a in alarms if a['actor'] != 'le1_guard'),
+          f'a play that sampled nobody measures nothing ({alarms})')
+    summary = pc.calibration_summary([{'kind': 'pose', 'first': False, 'seated': True, 'measured': 0.0, 'predicted': 95.0},
+                                      {'kind': 'pose', 'first': False, 'seated': False, 'measured': 48.0, 'predicted': 45.0}],
+                                     {'pose': 10.0, 'facing': 5.0}, {'pose': 30.0, 'facing': 15.0})
+    check(summary[0].startswith('  pose: 1 measured past the first line; within 10 cm on 1'), f'a seated row is not counted ({summary})')
+    shutil.rmtree(folder, ignore_errors=True)
+
+
 VECTOR = os.path.join(HERE, 'continuity-vector.json')
 
 
@@ -406,7 +511,7 @@ def test_layer_vector():
 def main():
     for test in (test_body, test_line_start_pop, test_carried_gesture, test_facing, test_runs_and_classes, test_squad_and_mirror,
                  test_calibration_readers, test_after_layer, test_dialogue_gestures, test_far_jumps, test_rigs, test_trail_jumps,
-                 test_layer_vector):
+                 test_le1_logs, test_layer_vector):
         test()
     print(f'pose census tests: {"FAILED " + str(len(failures)) if failures else "ok"}')
     return 1 if failures else 0

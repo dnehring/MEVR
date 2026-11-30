@@ -8,6 +8,7 @@
 #include <TlHelp32.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <charconv>
 #include <cwctype>
@@ -445,7 +446,18 @@ bool GameRunningIn(fs::path const& root) {
     return GameRunningIn(root, GameId::LE1);
 }
 
+namespace {
+std::atomic<GameRunningProbe> gGameRunningProbe{nullptr};
+} // namespace
+
+GameRunningProbe SetGameRunningProbeForTests(GameRunningProbe probe) {
+    return gGameRunningProbe.exchange(probe);
+}
+
 bool GameRunningIn(fs::path const& root, GameId game) {
+    if (GameRunningProbe const probe = gGameRunningProbe.load()) {
+        return probe(root, game);
+    }
     GameSpec const& spec = Spec(game);
     HANDLE const snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snapshot == INVALID_HANDLE_VALUE) {

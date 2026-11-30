@@ -8,6 +8,8 @@ what it has to absorb, so motion lanes can tune and rank their work without hold
                                        [--scans <scan folder or .jsonl ...>] [--doors <class dump>] [--rigs <rig census .jsonl ...>]
     python -I tools/pose-census.py scene --census <.jsonl> <scene key> [--tick S] [--scans ...] [--rigs ...]
     python -I tools/pose-census.py calibrate --census <.jsonl> [--logs <LE?MEVR.log ...>] [--trails <dir>] [--tick S] [--scans ...] [--rigs ...]
+    (an ME1 log, LE1MEVR.log, is read too since lane TOOLS1: its `convo:` lines, the absorbed events in it where the sequels have the
+    ring, the scene's facing words measured against each other, a seated person's and an undrawn scene's pops listed, not counted)
 
 Since lane CENSUS2 (research/103 sections 3.1, 9-11): what the player still sees after the layer (a port of its C++, per line:
 `after` pops, `walkins.csv`), each person's mesh from the rig census (`conversation-scan --rig-census`: the pelvis composed on it, a
@@ -1679,11 +1681,30 @@ def scene(argv):
 LOG_LINE = re.compile(r'^\[(\d\d):(\d\d):(\d\d)\.(\d\d\d)\] \[\w+\] ?(.*)$')
 BEGINS = re.compile(r'conversation world: conversation (\d+) \(BioConversation (\S+)\) begins: shown in the world')
 ENDS = re.compile(r'conversation world: conversation (\d+) ends')
-JUMP = re.compile(r'conversation world: pose jump: (\S+) (.+?) in one tick of (\d+) ms \(at ([\d.]+) s, entry (-?\d+) \(([\d.]+) s into it\), shot (\d+)')
+# (ME1 writes `convo:` where the sequels write `conversation world:`, the rest of these lines in their wording.)
+JUMP = re.compile(r'(?:conversation world|convo): pose jump: (\S+) (.+?) in one tick of (\d+) ms \(at ([\d.]+) s, entry (-?\d+) \(([\d.]+) s into it\), shot (\d+)')
 PART = re.compile(r'(yaw|place|pelvis|head) (\d+) (deg|cm)')
-CONTINUITY = re.compile(r'conversation world: continuity: conversation (\d+): .*?the facing (on|off) \(worldTurn\).*?the pose blend (on|off)')
+CONTINUITY = re.compile(r'(?:conversation world|convo): continuity: conversation (\d+): .*?the facing (on|off) \(worldTurn\).*?the pose blend (on|off)')
 FACING = re.compile(r'conversation world: facing: (\S+) at ([\d.]+) s \(entry (-?\d+), shot (\d+)\): (facing kept|facing held|facing eased|facing cheat dropped|facing deferred): '
                     r"the scene's facing (-?[\d.]+) deg(?: at once)?, (-?[\d.]+) deg from the one drawn")
+
+# ME1's own lines (game/ConversationWorld.cpp, ConversationContinuityLe1.inc; research/69 item 49): its begin line (with the owner's
+# pawn), the pose stage's absorbed events (where the sequels have the trail ring), its facings with the drawn yaw, each person's tag
+# and owner at a line's end, each line's start and speaker, a seated person, the status the runner polls, the bodies the blend took.
+ME1_BEGINS = re.compile(r'convo: conversation (\d+) began: BioConversation (\S+) \(owner (\S+?), .*\); shown in the world')
+ME1_ABSORBED = re.compile(r'convo: absorbed: (\S+) (root lock|pose blend|refused): pelvis (\d+) cm, (\S+) (\d+) cm / (\d+) deg, gap (\d+) cm, '
+                          r'blend ([\d.]+) s \(at ([\d.]+) s, entry (-?\d+) \(([\d.]+) s into it\), shot (\d+)')
+ME1_FACING = re.compile(r"convo: facing: (\S+) at ([\d.]+) s \(entry (-?\d+), shot (\d+)\): ([a-z -]+?): the scene's facing (-?[\d.]+) deg at once, "
+                        r'(-?[\d.]+) deg from the one drawn \((-?[\d.]+)\)(.*)$')
+ME1_TAG = re.compile(r'; tag (\S+)( \(the owner\))?\s*$')
+ME1_LINE = re.compile(r'convo: at ([\d.]+) s the line: "([^:"]*):')
+ME1_SPEAKS = re.compile(r'convo: at ([\d.]+) s (\S+) speaks to ')
+ME1_SEATED = re.compile(r"convo: (\S+)'s body keeps the scene's facing for the player: seated")
+ME1_STATUS = re.compile(r'convo: mode world; .*?conversation (\d+) \(BioConversation [^)]*\), ([\d.]+) s, .*?entry (-?\d+)')
+ME1_BODIES = re.compile(r'convo: pose blend: conversation (\d+): (\d+) bodies through the inertial blend')
+# The scene's own words among ME1's facing decisions (a re-face and the way home are ME1's rules, a timed-out ease repeats a word).
+ME1_WORDS = ('facing kept', 'facing held', 'facing eased', 'facing cheat dropped', 'facing deferred', 'facing out of sight')
+LINE_LAG_S = 0.15            # a line's text is logged up to a tick after its entry became current
 
 # Who a log's display name is in a conversation's tracks (the sequels' names: DisplayName, else the pawn's object name). A trail
 # from the ring names the tag itself (its people's `tag`).
@@ -1696,25 +1717,30 @@ NAME_TAGS = {
 }
 
 
-def actor_candidates(name, conv_key, tag=None):
+def actor_candidates(name, conv_key, tag=None, owner=False, speaker=False):
     """The census actors (a track's m_nmFindActor, lower case) a measured person may be: the trail's tag first, then the names'
-    tags, then the conversation's owner when one of those tags begins its key (procer_vixen_intro_d's owner is procer_vixen)."""
+    tags, then the conversation's owner when one of those tags begins its key (procer_vixen_intro_d's owner is procer_vixen) or the
+    log says so (ME1's `(the owner)`), then `speaker` when the person speaks the line (ME1's census names a track without a
+    m_nmFindActor so)."""
     n = norm(name)
     out = []
-    if tag:
+    if tag and tag != '-':
         out.append(norm(tag))
     for who, tags in NAME_TAGS.items():
         if who in n:
             out.extend(tags)
             if any(conv_key.startswith(t) for t in tags):
                 out.append('owner')
-    if tag and conv_key.startswith(norm(tag)):
+    if (tag and tag != '-' and conv_key.startswith(norm(tag))) or owner:
         out.append('owner')
+    if speaker:
+        out.append('speaker')
     return out
 
 
 def read_logs(paths):
-    """Each conversation of the logs: {'conversation', 'key', 'facingOn', 'blendOn', 'jumps': [...], 'facings': [...]}."""
+    """Each conversation of the logs: {'conversation', 'key', 'facingOn', 'blendOn', 'jumps': [...], 'facings': [...]}; an ME1 log's
+    (LE1MEVR.log: `convo:` lines) also its absorbed events and facings as the trail ring gives them (finish_le1)."""
     plays = []
     for path in paths:
         current = {}
@@ -1732,26 +1758,67 @@ def read_logs(paths):
                                        'conversation': b.group(2), 'key': scene_key(b.group(2)), 'facingOn': None, 'blendOn': None,
                                        'jumps': [], 'facings': [], 'entries': set()}
                 plays.append(current[b.group(1)])
-                last = b.group(1)
+                continue
+            if b := ME1_BEGINS.search(msg):
+                # (An ME1 session keeps LE1MEVR.log in its own folder; one launch plays a scene off and on: each by its number.)
+                current[b.group(1)] = {'source': f"{os.path.basename(os.path.dirname(os.path.abspath(path)))} #{b.group(1)}", 'number': b.group(1),
+                                       'conversation': b.group(2), 'key': scene_key(b.group(2)), 'facingOn': None, 'blendOn': None,
+                                       'jumps': [], 'facings': [], 'entries': set(), 'game': 'LE1', 'owner': b.group(3), 'absorbed': [],
+                                       'words': [], 'lineStarts': [], 'speaks': [], 'status': [], 'seated': set(), 'tags': {}, 'bodies': None,
+                                       'nobodySampled': False}
+                plays.append(current[b.group(1)])
                 continue
             if c := CONTINUITY.search(msg):
                 if c.group(1) in current:
                     current[c.group(1)]['facingOn'] = c.group(2) == 'on'
                     current[c.group(1)]['blendOn'] = c.group(3) == 'on'
+                    if current[c.group(1)].get('game') == 'LE1' and msg.rstrip().endswith('; nobody sampled'):
+                        current[c.group(1)]['nobodySampled'] = True  # the measure saw nobody (the conversation's pawns not drawn)
                 continue
             if not current:
                 continue
+            if (s := ME1_STATUS.search(msg)) and s.group(1) in current:
+                current[s.group(1)]['status'].append((int(s.group(3)), float(s.group(2))))
+                continue
+            if (s := ME1_BODIES.search(msg)) and s.group(1) in current:
+                current[s.group(1)]['bodies'] = int(s.group(2))
+                continue
             play = current[max(current, key=int)]
+            le1 = play.get('game') == 'LE1'
+            tag = ME1_TAG.search(msg) if le1 else None
             if j := JUMP.search(msg):
                 parts = {p: float(v) for p, v, _ in PART.findall(j.group(2))}
                 play['jumps'].append({'who': j.group(1), 'parts': parts, 'tickMs': float(j.group(3)), 'at': float(j.group(4)),
-                                      'entry': int(j.group(5)), 'intoLine': float(j.group(6)), 'shot': int(j.group(7))})
+                                      'entry': int(j.group(5)), 'intoLine': float(j.group(6)), 'shot': int(j.group(7)),
+                                      'tag': tag.group(1) if tag else None, 'owner': bool(tag and tag.group(2))})
                 play['entries'].add(int(j.group(5)))
             elif f := FACING.search(msg):
                 play['facings'].append({'who': f.group(1), 'at': float(f.group(2)), 'entry': int(f.group(3)), 'what': f.group(5),
                                         'deg': abs(float(f.group(7)))})
                 play['entries'].add(int(f.group(3)))
+            elif not le1:
+                continue
+            elif a := ME1_ABSORBED.search(msg):
+                play['absorbed'].append({'kind': a.group(2), 'who': a.group(1), 'tag': tag.group(1) if tag else None, 'owner': bool(tag and tag.group(2)),
+                                         'cm': float(a.group(3)), 'bone': a.group(4), 'boneCm': float(a.group(5)), 'boneDeg': float(a.group(6)),
+                                         'gapCm': float(a.group(7)), 'blendS': float(a.group(8)), 'at': float(a.group(9)),
+                                         'entry': int(a.group(10)), 'intoLine': float(a.group(11)), 'shot': int(a.group(12))})
+            elif f := ME1_FACING.search(msg):
+                rest = f.group(9)
+                play['words'].append({'who': f.group(1), 'at': float(f.group(2)), 'entry': int(f.group(3)), 'what': f.group(5).strip(),
+                                      'scene': float(f.group(6)), 'fromDrawn': abs(float(f.group(7))), 'drawn': float(f.group(8)),
+                                      'unseenWait': 'after 0.0 s' not in rest, 'tag': tag.group(1) if tag else None,
+                                      'owner': bool(tag and tag.group(2))})
+            elif s := ME1_LINE.search(msg):
+                play['lineStarts'].append((float(s.group(1)), s.group(2).strip()))
+            elif s := ME1_SPEAKS.search(msg):
+                play['speaks'].append((float(s.group(1)), s.group(2)))
+            elif s := ME1_SEATED.search(msg):
+                play['seated'].add(s.group(1))
     for play in plays:
+        if play.get('game') == 'LE1':
+            finish_le1(play)
+            continue
         began = collections.defaultdict(lambda: float('inf'))
         for j in play['jumps']:
             began[j['entry']] = min(began[j['entry']], j['at'] - j['intoLine'])
@@ -1759,6 +1826,90 @@ def read_logs(paths):
             began[f['entry']] = min(began[f['entry']], f['at'])
         play['order'] = [e for e, _ in sorted(began.items(), key=lambda kv: kv[1]) if e >= 0]
     return plays
+
+
+def finish_le1(play):
+    """An ME1 play read whole: the lines in the order shown (the entries its events and the runner's status name, each line's start
+    from its first event's 'into' or the last line spoken before the entry was first seen), each event's roles (the owner, the
+    line's speaker), the facings as the scene's words measured against each other (what the census predicts: the first against the
+    yaw drawn), the absorbed events in the trail ring's form, and what the play can't measure."""
+    inf = float('inf')
+    exact = {}
+    for e in play['jumps'] + play['absorbed']:
+        exact[e['entry']] = min(exact.get(e['entry'], inf), e['at'] - e['intoLine'])
+    seen = collections.defaultdict(lambda: inf)
+    for entry, t in play['status']:
+        seen[entry] = min(seen[entry], t)
+    for w in play['words']:
+        seen[w['entry']] = min(seen[w['entry']], w['at'])
+    for entry, t in exact.items():
+        seen[entry] = min(seen[entry], t)
+    order = [e for e, _ in sorted(seen.items(), key=lambda kv: kv[1]) if e >= 0]
+    spoken = sorted(t for t, who in play['lineStarts'] if norm(who) != 'shepard')  # (a reply is Shepard's: no entry)
+    start, prev = {}, -inf
+    for e in order:
+        if e in exact:
+            start[e] = exact[e]
+        else:
+            before = [t for t in spoken if prev + 0.05 < t <= seen[e] + LINE_LAG_S]
+            start[e] = before[-1] if before else seen[e]
+        prev = start[e]
+    play['order'] = order
+    play['starts'] = start
+
+    def speaker_at(t):
+        return next((who for ts, who in reversed(play['speaks']) if ts <= t + 0.05), None)
+
+    def roles(e, t):
+        if e.get('tag'):
+            play['tags'][e['who']] = e['tag']
+        e['owner'] = e.get('owner') or e['who'] == play['owner']
+        e['speaker'] = speaker_at(t) == e['who']
+
+    for j in play['jumps']:
+        roles(j, j['at'])
+    # A pelvis under the measure's 8 cm is a blend for another bone (a finger's), no pelvis jump: what the measure with the layer off
+    # would not have logged either. (A root lock and the blend it began with are two events of one tick, as in the ring.)
+    pose = []
+    for a in play['absorbed']:
+        roles(a, a['at'])
+        if a['cm'] >= JUMP_CM or a['kind'] == 'refused':
+            pose.append(a)
+    play['poseRecorded'] = bool(play['blendOn']) and (play['bodies'] or 0) > 0  # the blend saw every body: nothing absorbed, nothing popped
+    play['absorbed'] = pose
+    # The facings: each a scene's word against the one before (the first against the yaw drawn then, which was the scene's).
+    word = {}
+    for w in sorted(play['words'], key=lambda w: w['at']):
+        roles(w, w['at'])
+        entry = w['entry']
+        i = order.index(entry) if entry in order else -1
+        if 0 <= i < len(order) - 1 and abs(w['at'] - start[order[i + 1]]) <= LINE_LAG_S:
+            entry = order[i + 1]  # set at the next line's first tick (before ME1CONT's last build it named the line before)
+        if w['what'] not in ME1_WORDS or (w['what'] == 'facing out of sight' and w['unseenWait']):
+            continue
+        deg = abs(wrap(w['scene'] - word.get(w['who'], w['drawn'])))
+        word[w['who']] = w['scene']
+        play['absorbed'].append({'kind': w['what'], 'who': w['who'], 'tag': w['tag'], 'owner': w['owner'], 'speaker': w['speaker'],
+                                 'entry': entry, 'intoLine': round(max(0.0, w['at'] - start.get(entry, w['at'])), 3), 'deg': deg,
+                                 'at': w['at'], 'approx': True})
+        play['entries'].add(entry)
+    for e in play['absorbed']:
+        play['entries'].add(e['entry'])
+    # What the play can't measure: nobody sampled (the conversation's pawns not drawn: Wrex at Fist's), no body through the blend, or
+    # with the facing off ME1's own facing (the scene's words are logged with it on).
+    if play['nobodySampled']:
+        play['poseUnmeasured'] = play['facingUnmeasured'] = 'nobody sampled: its people not drawn'
+    elif play['blendOn'] and play['bodies'] == 0:
+        play['poseUnmeasured'] = 'no body went through the blend: its people not drawn'
+    if play['facingOn'] is False and not play.get('facingUnmeasured'):
+        play['facingUnmeasured'] = "the facing off: ME1's own (the scene's words are logged with it on)"
+    # A seated person (ME1 logs who keeps the scene's facing seated): the census's pose pops for them are a chair's, listed not counted.
+    play['seatedActors'] = set()
+    for name in play['seated']:
+        if name == play['owner']:
+            play['seatedActors'].add('owner')
+        if play['tags'].get(name) and play['tags'][name] != '-':
+            play['seatedActors'].add(norm(play['tags'][name]))
 
 
 def read_trails(folder):
@@ -1826,9 +1977,9 @@ def predicted_for(pops, entry, actor_names, kind):
     return [p for p in pops if p['line'] == line and p['actor'] in actor_names and p['kind'] in kind]
 
 
-def resolve_actor(pops, entry, name, tag=None, conv_key=''):
+def resolve_actor(pops, entry, name, tag=None, conv_key='', owner=False, speaker=False):
     """The census actor a measured name stands for in this line: the first candidate with a pop there, else the first present."""
-    cands = actor_candidates(name, conv_key, tag)
+    cands = actor_candidates(name, conv_key, tag, owner, speaker)
     actors = {p['actor'] for p in pops if p['line'] == f'E{entry}'}
     squad = {a for p in pops if p['line'] == f'E{entry}' for a in p.get('actors', [])}
     for c in cands:
@@ -1863,7 +2014,8 @@ def calibrate(argv):
     tolerance = {'pose': float(option(argv, '--tol-cm', '10')), 'facing': float(option(argv, '--tol-deg', '5'))}
     big = {'pose': ROOT_LOCK_CM, 'facing': TURN_DEG}
     print(f'calibration: {len(plays)} plays read ({sum(1 for p in plays if p.get("blendOn") is False)} with the pose blend off, '
-          f'{sum(1 for p in plays if p.get("absorbed"))} from the trail ring); tolerance {tolerance["pose"]:.0f} cm, {tolerance["facing"]:.0f} deg')
+          f'{sum(1 for p in plays if p.get("absorbed") and p.get("game") != "LE1")} from the trail ring, '
+          f'{sum(1 for p in plays if p.get("game") == "LE1")} from ME1 logs); tolerance {tolerance["pose"]:.0f} cm, {tolerance["facing"]:.0f} deg')
     summary = calibration_summary(rows, tolerance, big)
     for line in summary:
         print(line)
@@ -1873,12 +2025,19 @@ def calibrate(argv):
         print(f"    {r['kind']:<6} {r['scene']} E{r['entry']} +{r['at']:.2f} s {r['who']} ({r['actor'] or '?'}): measured {r['measured']:.0f} {unit}, "
               f"predicted {pred}" + (f"  [{r['absorbed']}]" if r.get('absorbed') else '') + ('  (the first line)' if r['first'] else '')
               + (f"  ({r['rig']}: not counted)" if r['kind'] == 'pose' and r.get('rig') in UNCOUNTED else '')
+              + ('  (seated: not counted)' if r.get('seated') else '') + (f"  ({r['note']})" if r.get('note') else '')
               + f"  ({r['source']})")
-    # The predicted pops of the lines each play showed that nothing measured (the census's false alarms).
-    for a in alarms:
+    # The predicted pops of the lines each play showed that nothing measured (the census's false alarms); those the play could not
+    # have measured (its people not drawn, ME1's own facing) or a seated person's (a chair holds the pelvis) listed apart, not counted.
+    counted_alarms = [a for a in alarms if not a.get('why')]
+    for a in counted_alarms:
         print(f"    not measured: {a['scene']} {a['line']} {a['actor']} at {a['t']:.2f} s: predicted {a['size']} ({a['source']})")
-    print(f'  predicted pops past the measure on the lines the plays showed, not measured: {len(alarms)} '
-          f'(pose {sum(1 for a in alarms if a["kind"] == "pose")}, facing {sum(1 for a in alarms if a["kind"] == "facing")})')
+    for a in alarms:
+        if a.get('why'):
+            print(f"    {a['why']}: {a['scene']} {a['line']} {a['actor']} at {a['t']:.2f} s: predicted {a['size']} ({a['source']})")
+    print(f'  predicted pops past the measure on the lines the plays showed, not measured: {len(counted_alarms)} '
+          f'(pose {sum(1 for a in counted_alarms if a["kind"] == "pose")}, facing {sum(1 for a in counted_alarms if a["kind"] == "facing")})'
+          + (f'; {len(alarms) - len(counted_alarms)} more not counted (seated, or not measurable in that play)' if len(alarms) > len(counted_alarms) else ''))
     return 0
 
 
@@ -1939,8 +2098,9 @@ def calibration_summary(rows, tolerance, big):
     """Per kind: how many measured jumps the census reproduced within the tolerance, over the lines after the first."""
     out = []
     for kind in ('pose', 'facing'):
-        # A body of a rig the census can't compose (research/103 section 10) is listed and kept out: its pose is not the census's.
-        rs = [r for r in rows if r['kind'] == kind and not r['first'] and not (kind == 'pose' and r.get('rig') in UNCOUNTED)]
+        # A body of a rig the census can't compose (research/103 section 10) is listed and kept out: its pose is not the census's; so
+        # is a seated person's (a chair holds the pelvis its gestures would move: ME1's Anoleis).
+        rs = [r for r in rows if r['kind'] == kind and not r['first'] and not (kind == 'pose' and (r.get('rig') in UNCOUNTED or r.get('seated')))]
         unit = 'cm' if kind == 'pose' else 'deg'
         hit = [r for r in rs if r['predicted'] is not None and abs(r['predicted'] - r['measured']) <= tolerance[kind]]
         bigs = [r for r in rs if r['measured'] >= big[kind]]
@@ -2003,25 +2163,32 @@ def calibrate_play(play, conv, lines, anims, tick, stage, rigs=None, owner_tag=N
     play = dict(play, ownerTag=owner_tag)
     rows, used = [], set()
     measured = []
+
+    def roles(e):
+        # (ME1's log says who owns the conversation and who speaks: its census names a track without a find-actor `speaker`.)
+        return {'owner': bool(e.get('owner')), 'speaker': bool(e.get('speaker')), 'approx': bool(e.get('approx'))}
+
     if play.get('blendOn') is False:
         for j in play['jumps']:
             if j['parts'].get('pelvis') is not None:
                 measured.append(('pose', j['who'], j.get('tag'), j['entry'], j['intoLine'], j['parts']['pelvis'], (j['tickMs'] or tick * 1000) / 1000.0,
-                                 'out of sight' if j.get('unseen') else None))
+                                 'out of sight' if j.get('unseen') else None, roles(j)))
     if play.get('facingOn') is False:
         for j in play['jumps']:
             if j['parts'].get('yaw') is not None:
                 measured.append(('facing', j['who'], j.get('tag'), j['entry'], j['intoLine'], j['parts']['yaw'], (j['tickMs'] or tick * 1000) / 1000.0,
-                                 'out of sight' if j.get('unseen') else None))
+                                 'out of sight' if j.get('unseen') else None, roles(j)))
     for e in play.get('absorbed', []):
         if e.get('entry') is None:
             continue
         if e.get('kind') in ('root lock', 'pose blend', 'refused') and e.get('cm') is not None:
             measured.append(('pose', e.get('who') or '', e.get('tag'), int(e['entry']), float(e.get('intoLine') or 0.0), float(e['cm']),
-                             tick, e['kind']))
+                             tick, e['kind'], roles(e)))
         elif str(e.get('kind', '')).startswith('facing') and e.get('deg') is not None and float(e['deg']) >= KEEP_DEG:
             measured.append(('facing', e.get('who') or '', e.get('tag'), int(e['entry']), float(e.get('intoLine') or 0.0), float(e['deg']),
-                             tick, e['kind']))
+                             tick, e['kind'], roles(e)))
+    seated = play.get('seatedActors') or set()
+    started = {}  # (who, the start pop) -> when the first measured jump matched to it was
     # The replies after each entry on the path: the measure names the entry still (a reply is no entry), so a jump late in an entry
     # may be the start of the reply the player picked (the runner picks as soon as the wheel shows, before the entry's end: lane
     # CENSUS2's Veetor door, Miranda's 3.8 m at R0 measured 11.67 s into the 12.14 s E0).
@@ -2030,38 +2197,49 @@ def calibrate_play(play, conv, lines, anims, tick, stage, rigs=None, owner_tag=N
         if a.startswith('E') and b.startswith('R'):
             replies_after[a].add(b)
     lengths = {n: float(lines_of(conv, lines).get(n, {}).get('length') or 0.0) for n in path}
-    for kind, who, tag, entry, into, size, mtick, absorbed in measured:
+    for kind, who, tag, entry, into, size, mtick, absorbed, flags in measured:
         ln = f'E{entry}'
         late = into >= lengths.get(ln, 0.0) - 1.5
         reps = replies_after.get(ln, set()) if late else set()
         mine = [p for p in pops if (p['line'] == ln or (p['line'] in reps and p['t'] <= 0.15))
                 and (p['kind'] in ('start', 'key') if kind == 'pose' else p['kind'] == 'facing')]
-        actor = resolve_actor(mine, entry, who, tag, play['key'])
+        actor = resolve_actor(mine, entry, who, tag, play['key'], flags['owner'], flags['speaker'])
         if actor is None:
-            cands = actor_candidates(who, play['key'], tag)
+            cands = actor_candidates(who, play['key'], tag, flags['owner'], flags['speaker'])
             actor = next((c for c in cands if any(p['actor'] == c for p in mine)), None)
         if actor is None and tag and play.get('ownerTag') and norm(tag) == norm(play['ownerTag']):
             actor = 'owner'  # the conversation's owner by the start's ownerTag (the trail names the pawn's tag)
         window = 1.5 * max(mtick, tick)
         if kind == 'pose':
-            # A measured jump is one tick's: a line's start, or one tick of a run of them inside the line (its largest tick's size).
+            # A measured jump is one tick's: a line's start (one tick: the tick after it is not the start again), or one tick of a run
+            # of them inside the line (its largest tick's size).
             cand = [p for p in mine if p['actor'] == actor and ((p['kind'] == 'start' and (into <= window or p['line'] in reps)) or
                                                                  (p['kind'] == 'key' and p['t'] - window <= into <= p.get('tEnd', p['t']) + window))]
         else:
-            cand = [p for p in mine if p['actor'] == actor and (abs(p['t'] - into) <= 0.15 or p['line'] in reps)]
+            # (An ME1 facing's time into its line is the log's tenth of a second against the line's start: a little more room.)
+            near_s = 0.25 if flags['approx'] else 0.15
+            cand = [p for p in mine if p['actor'] == actor and (abs(p['t'] - into) <= near_s or p['line'] in reps)]
         best = min(cand, key=lambda p: abs((p.get('tickCm', p.get('cm')) if kind == 'pose' else p.get('deg')) - size), default=None)
+        note = None
+        if kind == 'pose' and best is not None and best['kind'] == 'start':
+            # A start pop is one tick: a later tick matched to it again is the tick after (ME1's Benezia: 48 cm at E59's start, 12 cm
+            # the tick after), not the start (the same tick's root lock and blend are both the start).
+            first_at = started.setdefault((who, id(best)), into)
+            if into - first_at > 0.005:
+                best, note = None, "the tick after the line's start"
         if best is not None:
             used.add(id(best))
-        rows.append({'source': play['source'], 'scene': play['key'], 'entry': entry, 'who': who, 'actor': actor, 'kind': kind,
+        rows.append({'source': play['source'], 'scene': play['key'], 'entry': entry, 'who': who, 'actor': actor, 'kind': kind, 'note': note,
                      'at': into, 'measured': size,
                      'predicted': None if best is None else (best.get('tickCm', best.get('cm')) if kind == 'pose' else best.get('deg')),
                      'absorbed': absorbed,
                      'first': best['line'] == path[0] if best is not None else (entry == int(path[0][1:]) if path[0].startswith('E') else False),
                      'line': best['line'] if best is not None else ln,
-                     'rig': next((p.get('rig') for p in pops if p['actor'] == actor and p.get('rig')), None)})
+                     'rig': next((p.get('rig') for p in pops if p['actor'] == actor and p.get('rig')), None),
+                     'seated': kind == 'pose' and (who in play.get('seated', ()) or actor in seated)})
     alarms = []
-    pose_on = play.get('blendOn') is False or bool(play.get('absorbed'))
-    face_on = play.get('facingOn') is False or bool(play.get('absorbed'))
+    pose_on = (play.get('blendOn') is False or bool(play.get('absorbed')) or bool(play.get('poseRecorded'))) and not play.get('poseUnmeasured')
+    face_on = (play.get('facingOn') is False or bool(play.get('absorbed'))) and not play.get('facingUnmeasured')
     first = path[0]
     for p in pops:
         if id(p) in used or p['line'] == first:
@@ -2075,12 +2253,21 @@ def calibrate_play(play, conv, lines, anims, tick, stage, rigs=None, owner_tag=N
             continue  # a reply the play ended on (never seen to play)
         if p.get('rig') in UNCOUNTED and p['kind'] in ('start', 'key'):
             continue
-        if p['kind'] in ('start', 'key') and pose_on and p['class'] in ('root-lock', 'as-is'):
+        body = p['kind'] in ('start', 'key') and p['class'] in ('root-lock', 'as-is')
+        turn = p['kind'] == 'facing' and p['class'] == 'jump'
+        why = None
+        if body and play.get('poseUnmeasured'):
+            why = 'not measurable: ' + play['poseUnmeasured']
+        elif turn and play.get('facingUnmeasured'):
+            why = 'not measurable: ' + play['facingUnmeasured']
+        elif body and p['actor'] in seated:
+            why = 'seated: a chair holds the pelvis the census moves'
+        if body and (pose_on or why):
             alarms.append({'scene': play['key'], 'line': p['line'], 'actor': p['actor'], 't': p['t'], 'kind': 'pose',
-                           'size': f"{p['cm']:.0f} cm", 'source': play['source']})
-        elif p['kind'] == 'facing' and face_on and p['class'] == 'jump':
+                           'size': f"{p['cm']:.0f} cm", 'source': play['source'], 'why': why})
+        elif turn and (face_on or why):
             alarms.append({'scene': play['key'], 'line': p['line'], 'actor': p['actor'], 't': p['t'], 'kind': 'facing',
-                           'size': f"{p['deg']:.0f} deg", 'source': play['source']})
+                           'size': f"{p['deg']:.0f} deg", 'source': play['source'], 'why': why})
     return rows, alarms
 
 
