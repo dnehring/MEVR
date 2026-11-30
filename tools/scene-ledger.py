@@ -6,6 +6,7 @@ and what to play next. The owner's question: "which scenes are troublesome, with
     python -I tools/scene-ledger.py inventory [--stances <dir>] [--logs <log> ...]
     python -I tools/scene-ledger.py run --game LE1|LE2|LE3 --scans <folder or .jsonl ...> [--doors <class dump>] [--out <folder>]
                                         [--exe <mevr-scene-predict.exe>] [--stances <dir>] [--logs <log> ...] [--top N]
+                                        [--pose-census <conversation-scan --pose-census .jsonl> [--trails <ring folder>]]
     python -I tools/scene-ledger.py diff <before ledger.jsonl> <after ledger.jsonl>
 
 `run` writes into --out (default scratch/scene-ledger/<game>; everything there is game data: keep it in scratch):
@@ -27,8 +28,11 @@ tools/conversation-session.py (ME1's summary `audit`; the sequels' since researc
   doorway         the circle walks someone to within 1 m of a placed door
   unreachable     Shepard's mark more than 4 m (the walking area) from where the player engages, or a door between
   walk-out        a line walks Shepard past the 4 m circle (the census's `far`)
-and the opening (cw::DecideOpening: stay, walk in, cut; a cut is a dip). Every other audit rule (faces, looks, drawing, vanishing,
-the body) needs the game: the report gives its observed frequency per scene instead.
+and the opening (cw::DecideOpening: stay, walk in, cut; a cut is a dip). With --pose-census (research/103, tools/pose-census.py):
+  pose-jump       a line after the first makes a pop the continuity layer must absorb (a root lock or wider, a facing at once past
+                  15 degrees), calibrated per play over the lines it showed against raw plays (the layer off, or the trail ring)
+Every other audit rule (faces, looks, drawing, vanishing, the body) needs the game: the report gives its observed frequency per
+scene instead.
 Tests: tests/ScenePredictTests.py (ctest mevr-scene-predict).
 """
 import collections
@@ -59,10 +63,15 @@ audit = _load('scene_audit', 'scene_audit.py')
 session = _load('conversation_session', 'conversation-session.py')
 presence = census.presence
 
-SEVERITY = {'too-close': 2, 'speaker-hidden': 2, 'in-a-line': 2, 'doorway': 2, 'unreachable': 2, 'walk-out': 1, 'cut': 1}
+SEVERITY = {'too-close': 2, 'speaker-hidden': 2, 'in-a-line': 2, 'doorway': 2, 'unreachable': 2, 'walk-out': 1, 'cut': 1, 'pose-jump': 1}
 PREDICTED = ('too-close', 'speaker-hidden', 'in-a-line', 'doorway', 'unreachable', 'walk-out', 'cut')
 # Rules the records observe that the geometry predicts (the calibration's rows); the rest are observed only.
 CALIBRATED = ('too-close', 'speaker-hidden', 'in-a-line', 'unreachable', 'walk-out', 'cut')
+# With --pose-census (research/103, the continuity census: tools/pose-census.py): `pose-jump`, a line whose poses or facings make a
+# pop the continuity layer has to absorb (a root lock or wider, a facing set at once past 15 degrees), on any line after the first.
+# Calibrated per play over the lines it showed, against the raw jumps of plays with the layer off and the trail ring's absorbed events
+# (the live audit's own `pose-jump` counts only what the layer let through: never the census's question).
+POSE_RULE = 'pose-jump'
 USE_UNITS = 250.0      # the player stands this far in front of a stage (or 150 of an owner) when he engages it
 STEP_UNITS = 300.0     # ... or this far past an event's originator that stands away from the owner (a door, a console)
 NODE = re.compile(r'^node(\d+)$', re.IGNORECASE)
@@ -399,6 +408,8 @@ def predicted_rules(row, pred):
         rules.append('walk-out')
     if (pred or {}).get('opening') == 'cut':
         rules.append('cut')
+    if row.get('posePredicted'):
+        rules.append(POSE_RULE)
     return sorted(set(rules))
 
 
@@ -423,7 +434,7 @@ def build_rows(game, scenes, preds, plays):
     return rows
 
 
-def rates(rows):
+def rates(rows, predicted=PREDICTED):
     lines = []
     world = [r for r in rows if r['world']]
     geo = [r for r in world if r['geometry']]
@@ -431,12 +442,12 @@ def rates(rows):
                  f'predict from (a stage or an owner placed in the level)')
     kinds = sorted({r['kind'] for r in world})
     lines.append('predicted error rate (share of the scenes shown in the world with each finding), by kind:')
-    lines.append('  ' + 'kind'.ljust(8) + ''.join(r.rjust(15) for r in PREDICTED) + '   any'.rjust(8) + '   n'.rjust(6))
+    lines.append('  ' + 'kind'.ljust(8) + ''.join(r.rjust(15) for r in predicted) + '   any'.rjust(8) + '   n'.rjust(6))
     for kd in kinds + ['all']:
         group = [r for r in world if kd in ('all', r['kind'])]
         if not group:
             continue
-        cells = ''.join(f"{sum(1 for r in group if p in r['predicted']) / len(group) * 100:14.0f}%" for p in PREDICTED)
+        cells = ''.join(f"{sum(1 for r in group if p in r['predicted']) / len(group) * 100:14.0f}%" for p in predicted)
         anyp = sum(1 for r in group if set(r['predicted']) - {'cut'}) / len(group) * 100
         lines.append('  ' + kd.ljust(8) + cells + f'{anyp:7.0f}%' + f'{len(group):6d}')
     openings = collections.Counter(r['opening'] for r in geo)
@@ -444,13 +455,34 @@ def rates(rows):
     return lines
 
 
-def calibration(rows, scenes, preds, plays, game):
+def pose_calibration(game, pose_plays):
+    """`pose-jump`'s row: per scene, the census over the lines each raw play showed against what it measured or absorbed (a scene has
+    it when half its plays or more do; research/103)."""
+    tp = fp = fn = tn = 0
+    for (g, key), verdicts in sorted(pose_plays.items()):
+        vs = [v for v in verdicts if v is not None and v[1] is not None]
+        if g != game or not vs:
+            continue
+        said = sum(1 for v in vs if v[0]) * 2 >= len(vs)
+        seen = sum(1 for v in vs if v[1]) * 2 >= len(vs)
+        tp += said and seen
+        fp += said and not seen
+        fn += seen and not said
+        tn += not said and not seen
+    hit = f'{tp / (tp + fn) * 100:5.0f}%' if tp + fn else '    -'
+    fa = f'{fp / (fp + tn) * 100:5.0f}%' if fp + tn else '    -'
+    return f'  {POSE_RULE:<14} {tp:3d} {fp:3d} {fn:3d} {tn:3d}   {hit}        {fa}   (raw plays: the layer off, or the trail ring)'
+
+
+def calibration(rows, scenes, preds, plays, game, pose_plays=None):
     """Per rule: over the scenes with an observed play, how often the prediction and the plays agree."""
     lines = []
     observed = [r for r in rows if r['plays'] and r['geometry']]
     lines.append(f'calibration: {len(observed)} scenes with both a prediction and an observed play '
                  f'({sum(r["plays"] for r in observed)} plays; records {sum(1 for r in observed for p in plays[(game, r["key"])] if p["source"] == "records")})')
     lines.append('  rule            TP  FP  FN  TN   hit rate  false alarms  (per scene: a rule in half its plays or more)')
+    if pose_plays is not None:
+        lines.append(pose_calibration(game, pose_plays))
     for rule in CALIBRATED:
         tp = fp = fn = tn = 0
         for r in observed:
@@ -597,6 +629,30 @@ def stances_dir(argv):
     return option(argv, '--stances', os.path.join(os.environ.get('LOCALAPPDATA', ''), 'MEVR', 'stances'))
 
 
+def pose_census(game, scenes, census_path, scan_paths, logs, trails):
+    """The continuity census's `pose-jump` (research/103): marks each scene it predicts for (`posePredicted`) and returns the raw
+    plays' verdicts by (game, key) for the calibration (tools/pose-census.py's play_verdict)."""
+    pc = _load('pose_census', 'pose-census.py')
+    convs, lines, anims, _ = pc.load(census_path)
+    stages = pc.load_stages(scan_paths)
+    by_key = {pc.scene_key(n): c for n, c in convs.items()}
+    for key, row in scenes.items():
+        conv = by_key.get(key)
+        if conv is None:
+            continue
+        pops, nodes, starts = pc.predict_conversation(conv, lines, anims, stage=stages.get(key))
+        row['posePredicted'] = any(p['line'] not in starts for p in pc.raw_pops(pops))
+    ring = trails or os.path.join(os.environ.get('LOCALAPPDATA', ''), 'MEVR', 'scene-trails')
+    raw = pc.read_logs(logs) + (pc.read_trails(ring) if os.path.isdir(ring) else [])
+    verdicts = collections.defaultdict(list)
+    for play in raw:
+        conv = by_key.get(play['key'])
+        if conv is None or play['key'] not in scenes:
+            continue
+        verdicts[(game, play['key'])].append(pc.play_verdict(play, conv, lines, anims, stage=stages.get(play['key'])))
+    return verdicts
+
+
 def run(argv):
     game = option(argv, '--game')
     if game not in GAMES:
@@ -614,10 +670,14 @@ def run(argv):
     by_id = {i['id']: i for i in inputs}
     logs = options(argv, '--logs') or default_logs()
     plays = merge(observed_records(stances_dir(argv)), observed_logs(logs))
+    pose_plays, predicted = None, PREDICTED
+    if option(argv, '--pose-census'):
+        pose_plays = pose_census(game, scenes, option(argv, '--pose-census'), paths, logs, option(argv, '--trails'))
+        predicted = PREDICTED + (POSE_RULE,)
     rows = build_rows(game, scenes, preds, plays)
     report = [f'{game}: the scene ledger ({len(paths)} scan files; {len(logs)} logs; records from {stances_dir(argv)})']
-    report += rates(rows)
-    report += calibration(rows, by_id, preds, plays, game)
+    report += rates(rows, predicted)
+    report += calibration(rows, by_id, preds, plays, game, pose_plays)
     report.append(f'play next (the riskiest scenes shown in the world, the unplayed first):')
     report += play_next(rows, int(option(argv, '--top', '15')))
     write(rows, folder, report)

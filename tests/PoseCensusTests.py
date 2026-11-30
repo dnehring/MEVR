@@ -1,0 +1,237 @@
+# SPDX-License-Identifier: MIT
+"""Tests for tools/pose-census.py (the continuity census, research/103), over synthetic conversations, lines and animations (no
+game data): the body a gesture track draws, a line's start pop and the gesture carried across a line, the facing keys, the runs of
+jumps inside a line, the squad's one person, the mirrored gesture, what the layer does with each pop, and the calibration's log and
+trail-ring readers. Run: python -I tests/PoseCensusTests.py (ctest mevr-pose-census)."""
+import importlib.util
+import json
+import os
+import shutil
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location('pose_census', os.path.join(HERE, '..', 'tools', 'pose-census.py'))
+pc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pc)
+failures = []
+TICK = 1.0 / 30.0
+
+
+def check(ok, what):
+    if not ok:
+        failures.append(what)
+        print('FAILED:', what)
+
+
+def near(a, b, tol=0.6):
+    return a is not None and b is not None and abs(a - b) <= tol
+
+
+def anim(set_, seq, points, length, headings=None):
+    """An animation whose pelvis goes through `points` evenly over `length` seconds (sampled at 10 Hz, as the census writes)."""
+    frames = int(round(length * 30)) + 1
+    step = 3
+    idx = list(range(0, frames, step))
+    if idx[-1] != frames - 1:
+        idx.append(frames - 1)
+    pelvis, heading = [], []
+    for i in idx:
+        f = i / (frames - 1) * (len(points) - 1) if frames > 1 else 0.0
+        lo = min(int(f), len(points) - 2) if len(points) > 1 else 0
+        w = f - lo if len(points) > 1 else 0.0
+        a, b = points[lo], points[min(lo + 1, len(points) - 1)]
+        pelvis += [a[k] + (b[k] - a[k]) * w for k in range(3)]
+        heading.append(0.0 if headings is None else headings)
+    return pc.Anim({'set': set_, 'seq': seq, 'length': length, 'frames': frames, 'step': step, 'fps': (frames - 1) / length,
+                    'pelvis': pelvis, 'heading': heading})
+
+
+IDLE = anim('Std', 'Idle', [(0.7, 0.7, 100.9), (0.7, 0.7, 100.9)], 5.0)
+URGENT_IDLE = anim('Urgent', 'UrgentIdle', [(-9.1, -1.6, 99.8), (-9.1, -1.6, 99.8)], 4.0)
+WALK_IN = anim('Urgent', 'UrgentEnter', [(-250.4, 0.8, 94.9), (-9.1, -1.6, 99.8)], 2.4)        # walks in from 2.5 m back
+LONG_WALK = anim('Wander', 'LongWalk', [(-640.0, 0.7, 100.9), (0.7, 0.7, 100.9)], 7.8)          # a 6.4 m walk-in
+DESK_IDLE = anim('Desk', 'DeskIdleB', [(23.8, 81.8, 59.1), (23.8, 81.8, 59.1)], 3.0)
+DESK_TWITCH = anim('Desk', 'DeskTwitch', [(23.8, -81.8, 59.1), (23.8, -81.8, 59.1)], 3.0)    # the set's twitch, mirrored
+ANIMS = {a.key: a for a in (IDLE, URGENT_IDLE, WALK_IN, LONG_WALK, DESK_IDLE, DESK_TWITCH)}
+
+
+def track(actor, start=('Std', 'Idle', 0.5), keys=()):
+    return {'actor': actor, 'startSet': start[0], 'startPose': start[1], 'startOffset': start[2], 'keys': list(keys)}
+
+
+def gesture(t, set_, seq, so=0.0, blend_in=0.0, until=False, one_shot=True, rate=1.0):
+    return {'t': t, 'gestureSet': set_, 'gesture': seq, 'startOffset': so, 'endOffset': 0.0, 'rate': rate, 'blendIn': blend_in,
+            'blendOut': 0.1, 'weight': 1.0, 'oneShot': one_shot, 'untilNext': until}
+
+
+def conversation(name, lines):
+    """A chain E0 -> E1 -> ... (no replies with matinees between: auto-continue replies), each a line record."""
+    entries, replies, recs = [], [], {}
+    for i, line in enumerate(lines):
+        entries.append({'exportId': 100 + i, 'speaker': 0, 'replies': [i] if i + 1 < len(lines) else []})
+        if i + 1 < len(lines):
+            replies.append({'exportId': 900 + i, 'type': 'REPLY_AUTOCONTINUE', 'entries': [i + 1]})
+        recs[(name, 100 + i)] = dict(line, kind='line', node=100 + i, conversation=name)
+    return {'kind': 'conversation', 'name': name, 'speakers': ['hench_leading'], 'starting': [0], 'entries': entries,
+            'replies': replies}, recs
+
+
+def line(length, gestures=(), facings=(), cuts=()):
+    return {'length': length, 'gestures': list(gestures), 'facings': list(facings), 'cameras': [], 'cuts': list(cuts)}
+
+
+def test_body():
+    # The starting pose alone; a gesture at the start with no blend: its frame (one tick in).
+    tr = track('jacob', ('Urgent', 'UrgentIdle', 0.04))
+    check(near(pc.body_at(tr, TICK, ANIMS)[0], -9.1), 'the starting pose alone draws its own pelvis')
+    tr = track('jacob', ('Urgent', 'UrgentIdle', 0.04), [gesture(0.0, 'Urgent', 'UrgentEnter')])
+    x = pc.body_at(tr, TICK, ANIMS)[0]
+    check(-250.0 < x < -240.0, f'a gesture at the start with no blend draws its frame a tick in ({x:.1f})')
+    # Blended in over 0.3 s: a third of the way at 0.1 s.
+    tr = track('jacob', ('Std', 'Idle', 0.0), [gesture(0.0, 'Urgent', 'UrgentEnter', blend_in=0.3)])
+    x = pc.body_at(tr, 0.1, ANIMS)[0]
+    check(-80.0 < x < -70.0, f'a gesture blended in is drawn part of the way ({x:.1f})')
+    # A one-shot gesture ends (its blend out done): the pose again.
+    check(near(pc.body_at(tr, 3.0, ANIMS)[0], 0.7), 'after a one-shot gesture ends, the pose')
+    # A missing animation: no body.
+    check(pc.body_at(track('x', ('Std', 'Nothing', 0.0)), 0.1, ANIMS) is None, 'an animation not in the census: no body')
+
+
+def test_line_start_pop():
+    # Jacob's line on Lazarus (research/103's calibration): standing in the idle, the next line starts its walk-in at once.
+    conv, lines = conversation('c.jacob_dlg', [
+        line(4.5, [track('hench_leading', ('Std', 'Idle', 0.3))]),
+        line(1.7, [track('hench_leading', ('Urgent', 'UrgentIdle', 0.04), [gesture(0.0, 'Urgent', 'UrgentEnter')])]),
+    ])
+    pops, nodes, starts = pc.predict_conversation(conv, lines, ANIMS, TICK)
+    start = [p for p in pops if p['kind'] == 'start' and p['line'] == 'E1']
+    check(len(start) == 1 and 235.0 < start[0]['cm'] < 252.0, f'the walk-in starting metres off is a start pop ({start})')
+    check(start and start[0]['class'] == 'root-lock', 'a start pop of 2.4 m is the root lock\'s')
+    walk = [p for p in pops if p['kind'] == 'key' and p['line'] == 'E1']
+    check(not walk, f'the walk-in itself, under 3 m/s, is no pop ({walk})')
+    check(starts == {'E0'} and nodes['E0']['next'] == {'E1'}, 'the graph through an auto-continue reply')
+
+
+def test_carried_gesture():
+    # A walk-in still playing as its line ends goes on into a line with no key: no pop (Jacob's E0 to E1 on Lazarus).
+    conv, lines = conversation('c.walk_dlg', [
+        line(4.8, [track('hench_leading', ('Std', 'Idle', 0.0), [gesture(0.0, 'Wander', 'LongWalk', so=0.5)])]),
+        line(2.9, [track('hench_leading', ('Std', 'Idle', 2.9))]),
+    ])
+    pops, _, _ = pc.predict_conversation(conv, lines, ANIMS, TICK)
+    check(not [p for p in pops if p['line'] == 'E1'], f'a carried walk-in crosses the line with no pop ({pops})')
+    # ... but the next line's first key ends it: a pose change at 1 s is a pop back to the pose.
+    conv, lines = conversation('c.cut_dlg', [
+        line(4.8, [track('hench_leading', ('Std', 'Idle', 0.0), [gesture(0.0, 'Wander', 'LongWalk', so=0.5)])]),
+        line(2.9, [track('hench_leading', ('Std', 'Idle', 2.9), [{'t': 1.0, 'poseSet': 'Std', 'pose': 'Idle', 'snap': True}])]),
+    ])
+    pops, _, _ = pc.predict_conversation(conv, lines, ANIMS, TICK)
+    key = [p for p in pops if p['line'] == 'E1' and p['kind'] == 'key']
+    check(key and key[0]['tickCm'] > 30.0, f'the carried gesture ends at the next line\'s first key ({key})')
+
+
+def test_facing():
+    keys = lambda *ks: [{'actor': 'owner', 'keys': [{'t': t, 'node': n, 'ori': o, 'apply': a} for t, n, o, a in ks]}]
+    yaws = {'node1': (0, 0, 0, 0.0), 'node3': (100, 0, 0, 111.0), 'pup1_1': (0, 100, 0, 169.5)}
+    conv, lines = conversation('c.face_dlg', [
+        line(3.0, facings=keys((0.0, 'Node1', 30.0, True))),
+        line(2.5, facings=keys((1.566, 'Node1', -20.0, True))),            # 50 deg at once on the same node (the catwalk's)
+        line(2.0, facings=keys((0.0, 'Node1', -15.0, True))),              # 5: kept
+        line(2.0, facings=keys((0.0, 'Node3', 70.0, True))),               # onto another node: its own heading + 70
+        line(2.0, facings=keys((0.0, 'Pup1_1', 0.0, False))),              # moved, not turned
+    ])
+    pops, _, _ = pc.predict_conversation(conv, lines, ANIMS, TICK, stage=yaws)
+    f = {p['line']: p for p in pops if p['kind'] == 'facing'}
+    check(near(f.get('E1', {}).get('deg'), 50.0) and f['E1']['class'] == 'jump', f'a facing set at once on the same node ({f.get("E1")})')
+    check(f.get('E2', {}).get('class') == 'kept', f'a turn under worldTurnKeepDeg is kept ({f.get("E2")})')
+    # From Node1 at -15 (heading 0 - 15) onto Node3 at 70 (heading 111 + 70 = 181): 164 degrees.
+    check(near(f.get('E3', {}).get('deg'), 164.0, 1.0), f'onto another node the turn is the nodes\' headings plus the orientations ({f.get("E3")})')
+    restage = [p for p in pops if p['kind'] == 'restage']
+    check({p['line'] for p in restage} == {'E3', 'E4'}, f're-stages onto another node, with or without a turn ({restage})')
+    check(all(p.get('m') is not None for p in restage), 'a re-stage\'s distance from the stage\'s nodes')
+    check('E4' not in f, 'bApplyOrientation false moves, never turns')
+    # A person's first key: turned by its orientation from its node's own heading (Miranda's 25 at the shuttle bay).
+    conv, lines = conversation('c.first_dlg', [line(2.0), line(2.0, facings=keys((0.0, 'Node1', 25.0, True)))])
+    pops, _, _ = pc.predict_conversation(conv, lines, ANIMS, TICK, stage=yaws)
+    check([p['deg'] for p in pops if p['kind'] == 'facing'] == [25.0], 'a first key turns by its orientation')
+    # ... but not in a conversation's first line (the opening's: never measured).
+    conv, lines = conversation('c.opening_dlg', [line(2.0, facings=keys((0.0, 'Node1', 25.0, True)))])
+    pops, _, _ = pc.predict_conversation(conv, lines, ANIMS, TICK, stage=yaws)
+    check(not [p for p in pops if p['kind'] == 'facing'], 'the opening\'s first keys are no pops')
+
+
+def test_runs_and_classes():
+    sim = [(i * TICK, (0.0, 0.0, 0.0)) for i in range(3)] + [((3 + i) * TICK, (60.0 * (i + 1), 0.0, 0.0)) for i in range(3)] \
+        + [((6 + i) * TICK, (180.0, 0.0, 0.0)) for i in range(3)]
+    runs = pc.jump_runs(sim, pc.jump_limit_cm(TICK), TICK)
+    check(len(runs) == 1 and runs[0]['ticks'] == 3 and near(runs[0]['cm'], 180.0) and near(runs[0]['tickCm'], 60.0),
+          f'consecutive jumping ticks are one event ({runs})')
+    check(pc.pose_class(5.0) is None and pc.pose_class(20.0) == 'blend' and pc.pose_class(100.0) == 'root-lock'
+          and pc.pose_class(400.0) == 'as-is', 'what the layer does with a pop, by its size')
+    check(pc.facing_class(5.0) == 'kept' and pc.facing_class(12.0) == 'eased' and pc.facing_class(40.0) == 'jump', 'and with a facing')
+    check(near(pc.blend_seconds(10.0), 0.4) and near(pc.blend_seconds(1000.0), 2.0) and near(pc.blend_seconds(250.0), 1.74, 0.01),
+          'the blend time stretched to the glide limit')
+    check(pc.scene_key('pkg_D.procer_vixen_intro_d_dlg') == 'procer_vixen_intro_d', 'the scene key')
+
+
+def test_squad_and_mirror():
+    same = {'line': 'E1', 'kind': 'key', 't': 0.6, 'cm': 221.0}
+    merged = pc.merge_squad([dict(same, actor='hench_garrus'), dict(same, actor='hench_tali'), dict(same, actor='owner')])
+    check(len(merged) == 2 and merged[0]['actor'] == 'hench_*' and merged[0]['squad'] == 2, f'the squad\'s identical pops are one ({merged})')
+    tr = track('owner', ('Desk', 'DeskIdleB', 0.0), [gesture(0.0, 'Desk', 'DeskTwitch', blend_in=0.1, one_shot=False)])
+    y = pc.body_at(tr, 0.5, ANIMS)[1]
+    check(near(y, 81.8), f'a gesture that is its pose mirrored plays mirrored onto it ({y:.1f})')
+
+
+def test_calibration_readers():
+    folder = tempfile.mkdtemp(prefix='mevr-pose-census-')
+    log = os.path.join(folder, 'LE2MEVR.log')
+    with open(log, 'w', encoding='utf-8') as f:
+        f.write('[22:16:12.796] [info] conversation world: conversation 2 (BioConversation c.jacob_dlg) begins: shown in the world, first person\n')
+        f.write('[22:16:20.100] [info] conversation world: pose jump: Wilson head 11 cm in one tick of 32 ms (at 7.8 s, entry 0 (0.06 s into it), shot 8)\n')
+        f.write('[22:16:25.139] [info] conversation world: pose jump: Jacob yaw 29 deg, pelvis 241 cm, head 238 cm in one tick of 33 ms '
+                '(at 12.3 s, entry 1 (0.00 s into it), shot 8)\n')
+        f.write('[22:17:00.000] [info] conversation world: continuity: conversation 2: 2 pose jumps drawn ... the facing off (worldTurn), '
+                'the camera\'s cheats kept ... the pose blend off (inertial; worldPoseBlend); nobody sampled\n')
+    plays = pc.read_logs([log])
+    check(len(plays) == 1 and plays[0]['blendOn'] is False and plays[0]['facingOn'] is False, f'the continuity line ({plays})')
+    check(plays[0]['order'] == [0, 1] and plays[0]['jumps'][1]['parts'] == {'yaw': 29.0, 'pelvis': 241.0, 'head': 238.0},
+          f'the pose jump lines and the lines\' order ({plays[0]})')
+    conv, lines = conversation('c.jacob_dlg', [
+        line(4.5, [track('hench_leading', ('Std', 'Idle', 0.3))]),
+        line(1.7, [track('hench_leading', ('Urgent', 'UrgentIdle', 0.04), [gesture(0.0, 'Urgent', 'UrgentEnter')])]),
+    ])
+    rows, alarms = pc.calibrate_play(plays[0], conv, lines, ANIMS, TICK, None)
+    pose = [r for r in rows if r['kind'] == 'pose' and r['measured'] == 241.0]
+    check(pose and pose[0]['actor'] == 'hench_leading' and 235.0 < pose[0]['predicted'] < 252.0, f'a measured start pop matched ({rows})')
+    verdict = pc.play_verdict(plays[0], conv, lines, ANIMS, TICK)
+    check(verdict == (True, True), f'the ledger\'s pose-jump verdict for the play ({verdict})')
+    # The trail ring's file: the ended scene's absorbed events and lines.
+    ring = os.path.join(folder, 'ring')
+    os.makedirs(ring)
+    with open(os.path.join(ring, '20261130-101010-000-jacob.json'), 'w', encoding='utf-8') as f:
+        json.dump({'kind': 'mevr-scene-trail', 'version': 2, 'ended': 3, 'facing': True, 'poseBlend': True,
+                   'scenes': [{'scene': 3, 'conversation': 'BioConversation c.jacob_dlg'}],
+                   'people': [{'scene': 3, 'name': 'Jacob', 'tag': 'hench_leading', 'rows': []}],
+                   'absorbed': [{'scene': 3, 'who': 'Jacob', 'tag': 'hench_leading', 'kind': 'root lock', 'entry': 1, 'intoLine': 0.0,
+                                 'cm': 240.0}],
+                   'lines': [{'scene': 3, 'entry': 0, 't': -10.0}, {'scene': 3, 'entry': 1, 't': -5.0}]}, f)
+    trails = pc.read_trails(ring)
+    check(len(trails) == 1 and trails[0]['order'] == [0, 1] and trails[0]['absorbed'][0]['tag'] == 'hench_leading',
+          f'the ring\'s scene read ({trails})')
+    rows, _ = pc.calibrate_play(trails[0], conv, lines, ANIMS, TICK, None)
+    check(rows and rows[0]['absorbed'] == 'root lock' and abs(rows[0]['predicted'] - 240.0) < 10.0, f'an absorbed root lock matched ({rows})')
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+def main():
+    for test in (test_body, test_line_start_pop, test_carried_gesture, test_facing, test_runs_and_classes, test_squad_and_mirror,
+                 test_calibration_readers):
+        test()
+    print(f'pose census tests: {"FAILED " + str(len(failures)) if failures else "ok"}')
+    return 1 if failures else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

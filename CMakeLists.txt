@@ -2088,6 +2088,9 @@ if (MEVR_BUILD_TESTS)
         add_test(NAME mevr-acted-on-table COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/ActedOnTableTests.py)
         # The rules over first-person scenes' stance records (tools/scene_audit.py, research/69 "Auditing scenes by rule").
         add_test(NAME mevr-scene-audit COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneAuditTests.py)
+        # The continuity census (tools/pose-census.py, research/103): the pops a line's poses and facings predict, over synthetic
+        # lines, and the calibration's log and trail-ring readers.
+        add_test(NAME mevr-pose-census COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/PoseCensusTests.py)
         # A canary for every one of those rules, per game (tools/scene_canaries.py over tools/scene-audit-canaries.json, lane RULES1):
         # a rule added without its row, or a row naming a canary the sets lack, fails it.
         add_test(NAME mevr-scene-canaries COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneCanariesTests.py)
