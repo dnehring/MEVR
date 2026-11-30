@@ -283,7 +283,17 @@ Step 0 of research/104 (offline; the fitter itself is step 1) added the `contact
   within `--cover` (1.5 cm) of a shape; balls on a line merge into capsules. **Never outside the model by construction.** The
   bench reads the file next to the probe as tier A (`--tier a|b|c|all`, `--debug-air` for what stops a walk early);
   `tools/contact-bench/fit-bench.py LE3 [--only human-f,krogan] [-- <fit options>]` fits and measures a game's table rigs in one
-  line each. Local game data, never committed.
+  line each. Local game data, never committed. **Self-test: `mevr-rig contact fit --selftest`** (no game needed): a made cylinder
+  (radius 4, 30 long) must fit capsules of about its radius lying on its axis and none outside it, a made sphere (radius 8) shapes
+  of about its radius at its centre; exit 0 when both hold (2026-11-30: one capsule of 3.99, one shape of 7.87).
+- `mevr-rig contact fit-all <BioGame folder> --out <contact-shapes.bin> [--packages <list>] [--threads n] [--name regex]
+  [--json-dir folder] [--cover cm]`: every character mesh (8 bones or more, 300 vertices or more, not hair) of the listed packages
+  (every `.pcc` under the folder without a list), fitted once per distinct (name, vertices, bones), into **one file the mod reads**
+  (format in `ContactFit.RunAll`'s comment: `MEVRCS01`, a stamp of the packages' names, sizes and times, then per mesh its carrier
+  bones' names and its capsules in each bone's bind frame). `contact-packages-LE1/2/3.txt` are the package lists: a greedy cover
+  of every distinct character mesh the game and its DLC had (69, 132 and 189 packages; identifiers only, committed), made by
+  `python -I tools/rig/contact-packages.py LE1 LE2 LE3` from the census; a missing DLC is skipped, a mod's or a new DLC's
+  meshes are not in the list (run without `--packages` to scan everything).
 
 ## What the tool edits (LE's skeletal meshes)
 

@@ -35,6 +35,7 @@ internal static class Contact
             "census" => CensusRun(args),
             "actors" => ActorsRun(args),
             "fit" => ContactFit.Run(args),
+            "fit-all" => ContactFit.RunAll(args),
             _ => 2,
         };
     }

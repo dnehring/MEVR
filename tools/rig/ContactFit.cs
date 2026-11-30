@@ -167,8 +167,23 @@ internal static class ContactFit
                 carrier[v] = bone < 0 ? -1 : (Soft(lower[bone]) ? bone : fold[bone]);
             }
         }
+        return FitSurface(new Surface(positions, lod.IndexBuffer.Select(i => (int)i).ToArray(), carrier,
+                                      skeleton.Select((b, i) => i == 0 ? -1 : b.ParentIndex).ToArray(), Skeleton.Rest(mesh)), report, o, watch);
+    }
+
+    // What the fit needs of a mesh: its vertices, triangles, each vertex's carrier bone, the skeleton's parents and rest pose.
+    // (The self-test builds one by hand: a cylinder and a sphere.)
+    public sealed record Surface(Vector3[] Positions, int[] Index, int[] Carrier, int[] Parent, List<Skeleton.Pose> Rest);
+
+    public static List<Shape> FitSurface(Surface surface, Report report, Options o, Stopwatch watch)
+    {
+        var positions = surface.Positions;
+        var carrier = surface.Carrier;
+        int count = positions.Length;
+        var rest = surface.Rest;
+        var parent = surface.Parent;
         // The surface as points: vertices first (index = vertex), then edge midpoints and triangle centres.
-        var index = lod.IndexBuffer;
+        var index = surface.Index;
         int tris = index.Length / 3;
         var points = new List<Vector3>(count + tris * 4);
         var pointCarrier = new List<int>(count + tris * 4);
@@ -187,19 +202,18 @@ internal static class ContactFit
             points.Add((p2 + p0) * 0.5f); pointCarrier.Add(carrier[c]);
             points.Add((p0 + p1 + p2) / 3f); pointCarrier.Add(carrier[a]);
         }
-        var rest = Skeleton.Rest(mesh);
-        var child = new int[skeleton.Length];
+        var child = new int[parent.Length];
         Array.Fill(child, -1);
-        for (int i = 1; i < skeleton.Length; ++i)  // the farthest child: a limb's axis, not its twist bone's
+        for (int i = 1; i < parent.Length; ++i)  // the farthest child: a limb's axis, not its twist bone's
         {
-            int p = skeleton[i].ParentIndex;
+            int p = parent[i];
             if (p >= 0 && (child[p] < 0 || Vector3.Distance(rest[i].Position, rest[p].Position) > Vector3.Distance(rest[child[p]].Position, rest[p].Position))) child[p] = i;
         }
         // From the bone's axis (it to its farthest child) to a point: the skeleton lies inside the body.
         // The axis of a carrier: its bone's point through the centroid of the vertices it carries and as far again (a blob's centre
         // for a head or a trunk, along the limb for an arm), else the bone to its farthest child.
-        var centroid = new Vector3[skeleton.Length];
-        var carried = new int[skeleton.Length];
+        var centroid = new Vector3[parent.Length];
+        var carried = new int[parent.Length];
         for (int v = 0; v < count; ++v)
         {
             if (carrier[v] < 0) continue;
@@ -297,22 +311,29 @@ internal static class ContactFit
             int me = carrier[v];
             if (me < 0 || n == Vector3.Zero) return (p, 0f);
             float r = o.MaxRadius;
-            float reach = 2f * o.MaxRadius;
-            grid.Range(p, reach, out int x0, out int x1, out int y0, out int y1, out int z0, out int z1);
             float near2 = o.Near * o.Near;
-            for (int z = z0; z <= z1; ++z)
-                for (int y = y0; y <= y1; ++y)
-                    for (int x = x0; x <= x1; ++x)
-                        foreach (int u in grid.Cell(x, y, z))
-                        {
-                            Vector3 d = pts[u] - p;
-                            float l2 = d.LengthSquared();
-                            if (l2 < near2 || l2 > reach * reach) continue;
-                            float nd = Vector3.Dot(n, d);
-                            if (nd >= -1e-4f) continue;
-                            float ru = l2 / (-2f * nd);
-                            if (ru < r) r = ru;
-                        }
+            int x0, x1, y0, y1, z0, z1;
+            // A point farther than twice the radius found so far cannot lower it (r_u >= |d| / 2): look 8 cm round first, wider
+            // only while the radius is still more than half the reach (the same result as looking 2 * MaxRadius, a fraction of the work).
+            for (float reach = Math.Min(8f, 2f * o.MaxRadius); ; )
+            {
+                grid.Range(p, reach, out x0, out x1, out y0, out y1, out z0, out z1);
+                for (int z = z0; z <= z1; ++z)
+                    for (int y = y0; y <= y1; ++y)
+                        for (int x = x0; x <= x1; ++x)
+                            foreach (int u in grid.Cell(x, y, z))
+                            {
+                                Vector3 d = pts[u] - p;
+                                float l2 = d.LengthSquared();
+                                if (l2 < near2 || l2 > reach * reach) continue;
+                                float nd = Vector3.Dot(n, d);
+                                if (nd >= -1e-4f) continue;
+                                float ru = l2 / (-2f * nd);
+                                if (ru < r) r = ru;
+                            }
+                if (2f * r <= reach || reach >= 2f * o.MaxRadius) break;
+                reach = Math.Min(2f * r, 2f * o.MaxRadius);
+            }
             // Owned: most points around the centre follow this carrier.
             for (int attempt = 0; attempt < 8 && r >= o.MinRadius; ++attempt)
             {
@@ -510,9 +531,210 @@ internal static class ContactFit
         return sb.ToString();
     }
 
+    static bool CharacterMesh(string name, SkeletalMesh mesh) =>
+        mesh.RefSkeleton.Length >= 8 && mesh.LODModels.Length > 0 && mesh.LODModels[0].NumVertices >= 300 &&
+        !System.Text.RegularExpressions.Regex.IsMatch(name, "HIR_|HAIR", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    sealed record Fitted(string Name, int Vertices, int Bones, string[] Carriers, List<(int carrier, Vector3 a, Vector3 b, float r)> Shapes);
+
+    // `contact fit-all <BioGame folder> --out <contact-shapes.bin> [--packages <list>] [--threads n] [--name regex] [--json-dir folder]
+    // [--cover cm]`: every character mesh of the listed packages (every .pcc under the folder without a list), fitted once per
+    // distinct (name, vertices, bones), into one file the mod reads (core/ik/ContactShapes, research/104 step 2):
+    //   "MEVRCS01", u32 version 1, u64 stamp (the packages' names, sizes and times), u32 meshCount, then per mesh: u16 nameLen + name,
+    //   u32 vertices, u16 bones, u16 carrierCount + each carrier's bone name (u16 len + bytes), u32 shapeCount, then per shape
+    //   u16 carrier, f32 a[3], f32 b[3], f32 radius (the bone's own bind frame, game units). Little endian.
+    // The list (tools/rig/contact-packages-LEn.txt: package paths under the folder, identifiers only) holds a cover of every
+    // character mesh the game and its DLC had when it was made (tools/rig/contact-packages.py); a missing file is skipped.
+    public static int RunAll(string[] args)
+    {
+        string root = args[2];
+        string outPath = Program.Arg(args, "--out") ?? throw new ArgumentException("--out <file> needed");
+        int threads = int.Parse(Program.Arg(args, "--threads") ?? "4", CultureInfo.InvariantCulture);
+        string nameFilter = Program.Arg(args, "--name");
+        string jsonDir = Program.Arg(args, "--json-dir");
+        var options = new Options();
+        if (Program.Arg(args, "--cover") is { } cv) options.Cover = float.Parse(cv, CultureInfo.InvariantCulture);
+        List<string> files;
+        if (Program.Arg(args, "--packages") is { } list)
+        {
+            files = File.ReadAllLines(list).Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith('#'))
+                .Select(l => Path.Combine(root, l.Replace('/', Path.DirectorySeparatorChar))).Where(File.Exists).ToList();
+        }
+        else
+        {
+            files = Directory.EnumerateFiles(root, "*.pcc", SearchOption.AllDirectories).ToList();
+        }
+        files.Sort(StringComparer.OrdinalIgnoreCase);
+        ulong stamp = 1469598103934665603UL;
+        foreach (var f in files)
+        {
+            var info = new FileInfo(f);
+            foreach (char ch in $"{Path.GetRelativePath(root, f)}|{info.Length}|{info.LastWriteTimeUtc.Ticks};") stamp = (stamp ^ ch) * 1099511628211UL;
+        }
+        var results = new System.Collections.Concurrent.ConcurrentDictionary<string, Fitted>();
+        int done = 0, parsed = 0;
+        var watch = Stopwatch.StartNew();
+        System.Threading.Tasks.Parallel.ForEach(files, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = threads }, file =>
+        {
+            try
+            {
+                using var package = MEPackageHandler.OpenMEPackage(file, forceLoadFromDisk: true);
+                foreach (var e in package.Exports.Where(e => e.ClassName == "SkeletalMesh"))
+                {
+                    string name = e.ObjectName.Instanced;
+                    if (nameFilter != null && !System.Text.RegularExpressions.Regex.IsMatch(name, nameFilter)) continue;
+                    try
+                    {
+                        var mesh = ObjectBinary.From<SkeletalMesh>(e);
+                        System.Threading.Interlocked.Increment(ref parsed);
+                        if (!CharacterMesh(name, mesh)) continue;
+                        string key = $"{name}|{mesh.LODModels[0].NumVertices}|{mesh.RefSkeleton.Length}";
+                        if (results.ContainsKey(key)) continue;
+                        var shapes = Fit(mesh, new Report(), options);
+                        var carriers = shapes.Select(s => s.Bone).Distinct().OrderBy(b => b).ToList();
+                        var rest = Skeleton.Rest(mesh);
+                        string[] names = carriers.Select(b => mesh.RefSkeleton[b].Name.Instanced).ToArray();
+                        var local = new List<(int, Vector3, Vector3, float)>();
+                        foreach (var s in shapes)
+                        {
+                            var inv = Quaternion.Inverse(rest[s.Bone].Rotation);
+                            local.Add((carriers.IndexOf(s.Bone), Vector3.Transform(s.A - rest[s.Bone].Position, inv),
+                                       Vector3.Transform(s.B - rest[s.Bone].Position, inv), s.Radius));
+                        }
+                        results.TryAdd(key, new Fitted(name, (int)mesh.LODModels[0].NumVertices, mesh.RefSkeleton.Length, names, local));
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.Error.WriteLine($"{Path.GetFileName(file)} {name}: {ex.GetType().Name}: {ex.Message}");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"{Path.GetFileName(file)}: {ex.Message}");
+            }
+            int n = System.Threading.Interlocked.Increment(ref done);
+            if (n % 20 == 0) Console.Error.WriteLine($"  {n} of {files.Count} packages, {results.Count} meshes fitted, {watch.Elapsed.TotalSeconds:F0} s");
+        });
+        var ordered = results.Values.OrderBy(f => f.Name, StringComparer.Ordinal).ThenBy(f => f.Vertices).ToList();
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outPath)));
+        using (var w = new BinaryWriter(File.Create(outPath), Encoding.UTF8))
+        {
+            void Str(string s) { var b = Encoding.UTF8.GetBytes(s); w.Write((ushort)b.Length); w.Write(b); }
+            w.Write(Encoding.ASCII.GetBytes("MEVRCS01"));
+            w.Write(1u);
+            w.Write(stamp);
+            w.Write((uint)ordered.Count);
+            foreach (var m in ordered)
+            {
+                Str(m.Name);
+                w.Write((uint)m.Vertices);
+                w.Write((ushort)m.Bones);
+                w.Write((ushort)m.Carriers.Length);
+                foreach (var c in m.Carriers) Str(c);
+                w.Write((uint)m.Shapes.Count);
+                foreach (var (carrier, a, b, r) in m.Shapes)
+                {
+                    w.Write((ushort)carrier);
+                    w.Write(a.X); w.Write(a.Y); w.Write(a.Z);
+                    w.Write(b.X); w.Write(b.Y); w.Write(b.Z);
+                    w.Write(r);
+                }
+            }
+        }
+        if (jsonDir != null)
+        {
+            Directory.CreateDirectory(jsonDir);
+            var ci = CultureInfo.InvariantCulture;
+            foreach (var m in ordered)
+            {
+                var sb = new StringBuilder($"{{\"format\":\"mevr-contact-shapes\",\"mesh\":\"{m.Name}\",\"vertices\":{m.Vertices},\"bones\":{m.Bones},\"shapes\":[");
+                for (int i = 0; i < m.Shapes.Count; ++i)
+                {
+                    var (carrier, a, b, r) = m.Shapes[i];
+                    sb.Append(i == 0 ? "\n" : ",\n").Append(string.Format(ci, "{{\"bone\":\"{0}\",\"a\":[{1:F2},{2:F2},{3:F2}],\"b\":[{4:F2},{5:F2},{6:F2}],\"r\":{7:F2}}}", m.Carriers[carrier], a.X, a.Y, a.Z, b.X, b.Y, b.Z, r));
+                }
+                File.WriteAllText(Path.Combine(jsonDir, $"{m.Name}.{m.Vertices}.shapes.json"), sb.Append("\n]}\n").ToString());
+            }
+        }
+        long shapesTotal = ordered.Sum(m => (long)m.Shapes.Count);
+        Console.WriteLine($"{ordered.Count} meshes, {shapesTotal} shapes ({new FileInfo(outPath).Length / 1024} KB) from {files.Count} packages " +
+                          $"({parsed} meshes read) in {watch.Elapsed.TotalSeconds:F0} s -> {outPath}");
+        return 0;
+    }
+
     // `contact fit <package> <mesh path end> --out <folder> [--max-radius cm] [--cover cm] [--no-merge]`: writes <mesh>.shapes.json.
+    // `contact fit --selftest`: a made cylinder (radius 4, length 30, one bone) fits a few capsules of about its radius lying on its
+    // axis, none outside it; a made sphere (radius 8) fits shapes of about its radius at its centre. Exit 0 when both hold.
+    static int SelfTest()
+    {
+        // A closed surface of revolution round Z: `profile` as (z, radius) from the bottom to the top, 48 segments.
+        Surface Revolution(List<(float z, float r)> profile)
+        {
+            const int segments = 48;
+            var positions = new List<Vector3>();
+            var index = new List<int>();
+            foreach (var (z, r) in profile)
+                for (int s = 0; s < segments; ++s)
+                {
+                    float a = 2f * MathF.PI * s / segments;
+                    positions.Add(new Vector3(r * MathF.Cos(a), r * MathF.Sin(a), z));
+                }
+            for (int k = 0; k + 1 < profile.Count; ++k)
+                for (int s = 0; s < segments; ++s)
+                {
+                    int a = k * segments + s, b = k * segments + (s + 1) % segments, c = a + segments, d = b + segments;
+                    index.AddRange(new[] { a, b, c, b, d, c });
+                }
+            positions.Add(new Vector3(0, 0, profile[0].z));  // the caps' middles
+            positions.Add(new Vector3(0, 0, profile[^1].z));
+            int bottom = positions.Count - 2, top = positions.Count - 1, last = (profile.Count - 1) * segments;
+            for (int s = 0; s < segments; ++s)
+            {
+                index.AddRange(new[] { bottom, (s + 1) % segments, s });
+                index.AddRange(new[] { top, last + s, last + (s + 1) % segments });
+            }
+            var carrier = Enumerable.Repeat(1, positions.Count).ToArray();
+            var rest = new List<Skeleton.Pose>
+            {
+                new(Quaternion.Identity, Vector3.Zero),
+                new(Quaternion.Identity, new Vector3(0, 0, profile[0].z)),
+                new(Quaternion.Identity, new Vector3(0, 0, profile[^1].z)),
+            };
+            return new Surface(positions.ToArray(), index.ToArray(), carrier, new[] { -1, 0, 1 }, rest);
+        }
+        var options = new Options();
+        bool ok = true;
+        void Check(string what, bool pass, string detail)
+        {
+            Console.WriteLine($"  {(pass ? "PASS" : "FAIL")} {what}: {detail}");
+            ok &= pass;
+        }
+        var cylinder = new List<(float, float)>();
+        for (int i = 0; i <= 75; ++i) cylinder.Add((i * 0.4f, 4f));
+        var cyl = FitSurface(Revolution(cylinder), new Report(), options, Stopwatch.StartNew());
+        float cylRadius = cyl.Count == 0 ? 0f : cyl.Max(s => s.Radius);
+        float cylOut = cyl.Count == 0 ? 99f : cyl.Max(s => MathF.Max(MathF.Sqrt(s.A.X * s.A.X + s.A.Y * s.A.Y), MathF.Sqrt(s.B.X * s.B.X + s.B.Y * s.B.Y)) + s.Radius);
+        Check("cylinder (r 4, 30 long)", cyl.Count is >= 1 and <= 5 && cylRadius >= 3.4f && cylOut <= 4.15f,
+              $"{cyl.Count} capsules, largest radius {cylRadius:F2} (>= 3.4), furthest edge {cylOut:F2} from the axis (<= 4.15)");
+        var sphere = new List<(float, float)>();
+        for (int i = 0; i <= 40; ++i)
+        {
+            float t = MathF.PI * i / 40f;
+            sphere.Add((-8f * MathF.Cos(t), 8f * MathF.Sin(t)));
+        }
+        var sph = FitSurface(Revolution(sphere), new Report(), options, Stopwatch.StartNew());
+        float sphRadius = sph.Count == 0 ? 0f : sph.Max(s => s.Radius);
+        float sphOut = sph.Count == 0 ? 99f : sph.Max(s => MathF.Max(s.A.Length(), s.B.Length()) + s.Radius);
+        Check("sphere (r 8)", sph.Count is >= 1 and <= 6 && sphRadius >= 6.5f && sphOut <= 8.15f,
+              $"{sph.Count} shapes, largest radius {sphRadius:F2} (>= 6.5), furthest edge {sphOut:F2} from the centre (<= 8.15)");
+        Console.WriteLine(ok ? "contact fit self-test: ok" : "contact fit self-test: FAILED");
+        return ok ? 0 : 1;
+    }
+
     public static int Run(string[] args)
     {
+        if (args.Contains("--selftest")) return SelfTest();
         string outDir = Program.Arg(args, "--out") ?? ".";
         using var package = MEPackageHandler.OpenMEPackage(args[2], forceLoadFromDisk: true);
         var export = Lex.FindMesh(package, args[3]);

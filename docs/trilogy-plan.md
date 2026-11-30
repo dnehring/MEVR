@@ -2025,8 +2025,8 @@ These unblock the most: almost every other entry gets smaller once they land.
   Vanguard's Charge), ME2's evolutions written, weapons verified. **Who:** this session (2026-11-23).
 
 #### T62 Real hand collision: the model's surface and the world [G59; T57's D7 (b)]
-- **State:** LE1 plan · LE2 plan · LE3 plan. Nothing built; [research/104](../research/104-hand-collision.md) is the plan and
-  the implementation guide (2026-11-30).
+- **State:** LE1 plan · LE2 plan · LE3 plan. Steps 0 and 1 (offline) built 2026-11-30, nothing in the game yet;
+  [research/104](../research/104-hand-collision.md) is the plan and the implementation guide (sections 11 to 12 the results).
 - **Why:** the owner, 2026-11-30: "my hand can go through any object and it breaks immersion ... the skeleton will block hands
   but the model itself is typically larger than the skeleton" (breasts, glutes, krogan). Today's contact (research/73) is a
   human's radius around each bone, the body mesh of pawns only, and walls for the hand that holds a gun only.
@@ -2036,7 +2036,7 @@ These unblock the most: almost every other entry gets smaller once they land.
   component of a pawn, and scene people who are not pawns; the world by zero-extent lines from each hand kept as patches; the hand conforms: the palm turns flat, the fingers stop at and lie along the surface);
   `game/WorldTrace` `AlongPassing`; the bench `mevr-contact-bench` (how far a hand sinks into or stops above a model, per tier).
 - **Per game:** the same module; the data file per game; which components a pawn draws is each game's ([verify], step 2.2).
-- **Step 0 done 2026-11-30** (research/104 section 11, offline): today's capsules sink a krogan's chest 8 to 9.5 cm on average (half the walks miss it), an elcor 13.5 cm, a varren 6.4 cm; human rigs 0.6 to 4 cm (the asari's breast 5.3 cm); the game's physics bodies halve the creatures' error but are worse on humans; 26% (ME2) and 29% (ME3) of placed props say `CollideActors = false`; placed scene people who are not pawns exist on ME2 and ME3 (the Citadel crowds). Left in step 0: the six test poses, the prop count by size.
+- **Step 0 done 2026-11-30** (research/104 section 11, offline): today's capsules sink a krogan's chest 8 to 9.5 cm on average (half the walks miss it), an elcor 13.5 cm, a varren 6.4 cm; human rigs 0.6 to 4 cm (the asari's breast 5.3 cm); the game's physics bodies halve the creatures' error but are worse on humans; 26% (ME2) and 29% (ME3) of placed props say `CollideActors = false`; placed scene people who are not pawns exist on ME2 and ME3 (the Citadel crowds). **Later 2026-11-30** (section 11.1): the owner's human-female bust is 5.8 cm deep at the 95th percentile (glutes 18 cm) behind a 1.1 cm average; the six poses move today's error by under 1 cm (the coverage is the problem, not the joints); by name, ME1's collision-less props are light effects, ME2 and ME3 have a fifth of their walls, pillars, railings, windows and seats without collision (Q4: ME1 leave, ME2/ME3 P6, the owner's call). **Step 1 started** (section 12): `mevr-rig contact fit` (the largest sphere tangent to the skin that holds no mesh point, greedy cover, capsule merge: never outside the model) gets a 95th percentile of 1.8 to 2.2 cm on human, asari, krogan and turian (today 5.8 to 20.5), 0% missed, 300 to 1,000 capsules a mesh; `fit-all` writes one file per game from package lists (69, 132, 189 packages cover every character mesh); self-test passes. Left in step 1: Setup's step.
 - **Order:** step 0 measures today's error and counts what lines cannot see (offline); 1 the fitter; 2 people in the game; 3
   the world; 4 the hand's proxy; 5 the headset. Replaces research/81's D7 (b) (a box trace stops on invisible volumes).
 - **Closes when:** the bench's targets hold on the first table of rigs, a hand replay stops and lies flat on a squadmate's chest and hip,
