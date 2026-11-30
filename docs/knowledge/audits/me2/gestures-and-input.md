@@ -55,7 +55,7 @@ vehicle, 10 orbital); shared code asks `engine::adapter::GameMode`
 | A | the game's A | traversal watches for a double tap | A | **a double A at a vaultable obstacle vaults** (ME2 only); A never snaps into cover |
 | B | squad placement (hold, double tap) | squad placement | nothing | same; ME2 loses leave-cover and leave-level on B (the menu's Leave entry stands in) |
 | X | hand power wheel | power wheel | nothing | same; but X is ME2's reload, so the controllers have no reload button |
-| Y | the game's Y | - | Y | what ME2 does with it: not established |
+| Y | reload (the gun in the right hand), since 2026-11-29 | game/Reload on foot (`[Reload] yButton`) | nothing on foot (kept: `Options::modReloadY`); Y elsewhere | ME2's own Y on foot is quick power 3 (`Console_UsePower3`, `TryUsePower 2`, BIOInput.ini); ME1's is medi-gel (unchanged) |
 | left stick | walks toward the head | power wheel > squad menu > walk | stick | same |
 | left stick click | crouch toggle after 100 ms | chord > the game | L3 | in VR on foot the mod's crouch toggle, kept from the game (whose L3 is `Console_ShowMap`: the area map, the objective radar); lane M2W 2026-11-18, research/23 section 8.3 |
 | right stick X | turn (the game's, or snap) | squad menu > placement selector > comfort | stick X unless the mod turns | same |
@@ -95,7 +95,7 @@ vehicle, 10 orbital); shared code asks `engine::adapter::GameMode`
 | INP-17 | same | same core rule | - | [SquadPlace.hpp](../../../../src/core/vr/SquadPlace.hpp) |
 | INP-18 | same core, other inputs | X reserved by the same flag | X is ME2's reload: with X taken and the hand reload off, the controllers cannot reload on demand (the game reloads an empty gun by itself) | [PowerWheel.cpp](../../../../src/game/PowerWheel.cpp):1982; powers audit |
 | INP-19 | same | same flag | - | powers audit PWR-06 |
-| INP-20 | unknown | Y passes | what ME2 binds to Y on foot was not established; `mevr calltrace 5` with a Y press would say | - |
+| INP-20 | adapter (2026-11-29) | Y on foot is the mod's reload | ME2's BIOInput.ini (Coalesced_INT.bin): Y on foot `Console_UsePower3` (`TryUsePower 2`), in the vehicle `Console_VehicleMine`, in GUI `Console_MapAndPhotoMode`; X `Console_Weapon` (tap reload, hold swap), LB `Console_WeaponWheelAndQuickPower1` (tap `TryUsePower 0`, hold the wheel). Y now `SFXGameModeDefault.TryReload` through game/Reload, the press kept from the game on foot; seen on the fake headset (no `TryUsePower`) | [Reload.cpp](../../../../src/game/Reload.cpp) `ReloadOnY` |
 | INP-21 | adapter | the mod calls `SFXGameModeDefault.EnterPowerWheel` after 0.3 s; a tap does nothing | R3 is kept from ME2 entirely (ME1 still gets it): ME2's R3 opens the area map | [HalcyonSequelBridge.cpp](../../../../src/plugin/HalcyonSequelBridge.cpp):372-377; holsters audit HOL-21 |
 | INP-22 | missing | Halcyon ME2's recenter is a double tap of Back | Back comes from the left menu button with the left grip: a menu button, which the owner's rule forbids relying on. Left: our menu's Recenter and opening the menu | [me2_menu.cpp](../../../../src/halcyon/le2/me2_menu.cpp):166-208, 485 |
 | INP-23 | same | `GateClick`; on ME2 R3 is gated the same way | - | [GamepadMapping.cpp](../../../../src/game/GamepadMapping.cpp):574 |

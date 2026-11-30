@@ -66,7 +66,8 @@ left hand moving with it, the right hand stretched out to a person's chest, --re
 eyes (default 0.80,0.48), pointing ahead 10 degrees down.
 The plan also accepts `l3` (the left stick click: the crouch toggle on foot), `back-button` (left menu with left grip, mapped to pad Back), `start-button` (left menu alone:
 pad Start, the game's own pause menu), `r3` (right stick click), `x` (the left primary: pad X; ME3's system map binds
-Exit to it) and `b` (the right secondary: pad B; ME3's orbit backs out with it). For ME2/ME3's existing Back double-tap recenter use
+Exit to it), `y` (the left secondary: pad Y; the sequels' reload on foot, game/Reload) and `b` (the right secondary: pad B;
+ME3's orbit backs out with it). For ME2/ME3's existing Back double-tap recenter use
 `--plan stand:2,back-button:0.12,stand:0.12,back-button:0.12,stand:12 --live-head` with replay `-Inputs`.
 A segment may join several with `+` (the stick of the one that moves it, every button of each): `forward+lt:3` holds the
 left trigger while pushing forward, `lt`/`rt` hold the left/right trigger alone (ME3's galaxy map scans with LT), and
@@ -109,7 +110,7 @@ SEGMENTS = [("forward", 0.0, 1.0), ("strafe right", 1.0, 0.0), ("back", 0.0, -1.
 # Plan-only segments (not in the default loop): the head lowered, the stick still.
 EXTRA = [("crouch", 0.0, 0.0), ("step", 0.0, 0.0), ("lean", 0.0, 0.0), ("reach", 0.0, 0.0), ("a", 0.0, 0.0), ("sprint", 0.0, 1.0),
          ("back-button", 0.0, 0.0), ("start-button", 0.0, 0.0), ("r3", 0.0, 0.0), ("l3", 0.0, 0.0), ("x", 0.0, 0.0),
-         ("b", 0.0, 0.0)]
+         ("b", 0.0, 0.0), ("y", 0.0, 0.0)]
 
 
 def head_orientation(yaw_deg, pitch_deg):
@@ -359,7 +360,7 @@ def main():
             flags = (0 if live_head else 1) | (0 if tracking == "none" else 2)
             f.write(FRAME.pack(int(t * 1e9), flags, *e0, *fov, *e1, *fov,
                                (valid if tracking in ("both", "left") else 0) | (8 if parts & {"back-button", "start-button"} else 0) | (2 if "x" in parts else 0)
-                               | (1 if "l3" in parts else 0),
+                               | (1 if "l3" in parts else 0) | (4 if "y" in parts else 0),
                                1.0 if "lt" in parts else 0.0,
                                1.0 if parts & {"back-button", "lgrip"} else 0.0, sx * stick, sy * stick, *lh, *lh,
                                (valid if tracking in ("both", "right") else 0) | (2 if parts & {"a", "sprint"} else 0) | (1 if "r3" in parts else 0) | (4 if "b" in parts else 0),

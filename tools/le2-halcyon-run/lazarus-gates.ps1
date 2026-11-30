@@ -15,6 +15,7 @@
 #   ls10-draw LS10 with no trigger pull: put at the ammo container, the pistol drawn and held; [Reload] onEmpty reloads the
 #             empty magazine, the tutorial's event and its save follow (`reload: the magazine is empty`). Run LS7 first
 #             (`cover-crouch.ps1 -Phases step`): the event saves only at level state 10, which the cover tutorial sets
+#   y         after ls10-draw: Y at a full magazine refused, one shot then Y reloads ([Reload] yButton), no TryUsePower
 #   recenter  BETA2's right stick double-click (two r3 within 400 ms: `recenter (ME1's controller recenter)`), then a single
 #             click and a 0.5 s hold (the power wheel's, never a recenter); the view's yaw before and after from `mevr state`
 param(
@@ -167,6 +168,20 @@ if ($Phases -contains 'ls10-draw') {
     Note ("reload status after the draw -> " + ((Ask 'mevr reload status') -replace "`n", ' | '))
     $lines = NewLines $from 'call trace:|reload:'
     $lines | Set-Content -LiteralPath (Join-Path $out 'ls10-draw-trace.txt') -Encoding utf8
+    foreach ($l in $lines) { Note "  $l" }
+}
+if ($Phases -contains 'y') {
+    # The Y reload ([Reload] yButton; after ls10-draw: the pistol in the hand with clips): Y at a full magazine is refused, one
+    # shot then Y reloads, and the game never sees that Y (no TryUsePower: ME2's Y is quick power 3).
+    $from = (ReadLog).Count
+    Note (Ask 'mevr calltrace 25 tryreload tryusepower transitiontoreload')
+    Note ("before -> " + ((Ask 'mevr reload status') -replace "`n", ' | '))
+    Play 'stand+grip:1,stand+grip+y:0.2,stand+grip:2' 'y-full.mevrrec'
+    Note ("Y at a full magazine -> " + ((Ask 'mevr reload status') -replace "`n", ' | '))
+    Play 'stand+grip:1,stand+grip+rt:0.3,stand+grip:1.5,stand+grip+y:0.2,stand+grip:3' 'y-after-shot.mevrrec'
+    Note ("one shot, then Y -> " + ((Ask 'mevr reload status') -replace "`n", ' | '))
+    $lines = NewLines $from 'call trace:|reload:'
+    $lines | Set-Content -LiteralPath (Join-Path $out 'y-trace.txt') -Encoding utf8
     foreach ($l in $lines) { Note "  $l" }
 }
 if ($Phases -contains 'bypass') {

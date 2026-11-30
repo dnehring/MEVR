@@ -141,6 +141,7 @@ gp::Options ConversationTriggers(gp::Options options) {
     options.nativeWheel = options.wheelPressA = false;
     options.handPowerWheel = options.squadPlace = false;
     options.meleeButton = options.grenadeButton = true;
+    options.modReloadY = false;           // Y is the game's there (the reload's only on foot)
     options.rbSource = gp::RbSource::None;
     return options;
 }

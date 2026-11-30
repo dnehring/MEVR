@@ -6910,6 +6910,33 @@ void TestFaceButtonsOff() {
     CHECK((pad.wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER) != 0 && (pad.wButtons & XINPUT_GAMEPAD_B) == 0);
 }
 
+// Y as the mod's reload (Options::modReloadY, the sequels on foot): kept from the game for a press that began while the mod
+// owned it, whatever the flag does until the release; a press that began without it is the game's to the end.
+void TestReloadY() {
+    using namespace mevr::game::gamepad;
+    mevr::vr::controllers::State state;
+    Latches latches;
+    Options owned;
+    owned.modReloadY = true;
+    Options const free{};
+    state.left.secondary = true;  // Y down while owned
+    CHECK((FromControllers(state, latches, owned).wButtons & XINPUT_GAMEPAD_Y) == 0);
+    CHECK((FromControllers(state, latches, free).wButtons & XINPUT_GAMEPAD_Y) == 0);  // still the same press
+    state.left.secondary = false;
+    CHECK((FromControllers(state, latches, free).wButtons & XINPUT_GAMEPAD_Y) == 0);
+    state.left.secondary = true;  // a new press without the mod's claim: the game's Y
+    CHECK((FromControllers(state, latches, free).wButtons & XINPUT_GAMEPAD_Y) != 0);
+    CHECK((FromControllers(state, latches, owned).wButtons & XINPUT_GAMEPAD_Y) != 0);  // claimed mid-press: stays the game's
+    state.left.secondary = false;
+    FromControllers(state, latches, owned);
+    state.left.secondary = true;
+    CHECK((FromControllers(state, latches, owned).wButtons & XINPUT_GAMEPAD_Y) == 0);
+    // The flag round-trips; none sent (an older mod) leaves Y the game's.
+    CHECK(FromFlags(-1.0f, 0.12f, 0.22f, ToFlags(owned)).modReloadY);
+    CHECK(!FromFlags(-1.0f, 0.12f, 0.22f, 0u).modReloadY);
+    CHECK((kFlagModReloadY & (kRbSourceMask | kWheelStickMask | kFlagModCrouchClick | kFlagHandPowerWheel)) == 0);
+}
+
 // ---- The recenter that corrects a tilted base space (core/vr/Recenter) ----------------------------------
 bool SameQuat(XrQuaternionf a, XrQuaternionf b) {
     return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
@@ -12906,6 +12933,7 @@ int main() {
     TestSwing();
     TestArcPoints();
     TestFaceButtonsOff();
+    TestReloadY();
     TestBodySlotGeometry();
     TestBodySlotMachine();
     TestBodySlotHolding();

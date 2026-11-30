@@ -719,8 +719,9 @@ These unblock the most: almost every other entry gets smaller once they land.
   automatic reload work as always. Apart from the gesture (2026-11-29, the owner blocked at Lazarus's reload tutorial): an
   empty magazine reloads itself once the gun is in the right hand (`[Reload] onEmpty`, on; research/le2-tutorial-gates.md
   LS10, its check `lazarus-gates.ps1 -Phases ls10-draw` after LS7: seen on ME2 2026-11-29, the tutorial's save followed;
-  ME3 not run). A partial magazine still has no reload in VR: part of
-  the redesign. What follows is the record of the first gesture.
+  ME3 not run). And Y on foot reloads (`[Reload] yButton`, the owner 2026-11-29: the game's TryReload called by the mod, the
+  press kept from the game, ME1's Y untouched; seen on ME2 by `lazarus-gates.ps1 -Phases y`, ME3 not run; docs/systems/
+  weapons.md "The reload"). What follows is the record of the first gesture.
 - **Lives in:** `game/Reload` (the adapter), `core/vr/PhysicalReloadRequest.hpp` (the coordinator, 18 tests) and `core/vr/ReloadGesture` (the gesture:
   the pouch, the clip held, the receiver entered from outside, Overlord's contact invariants; unit-tested with the
   coordinator, 2026-11-16, research/le2-vrik.md "The reload by hand: the gesture's core"), with `core/ik/BodySlots` for

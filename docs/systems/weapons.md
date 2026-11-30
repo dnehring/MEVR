@@ -122,6 +122,26 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   `tools/make-rack-recording.py` the whole gesture under a replay with `-Inputs`. Logs `vent: rack:`; snapshot
   `"mod"."vent"."rack"`.
 
+## The reload (ME2, ME3)
+
+- The sequels reload thermal clips; their reload button (X: `Console_Weapon`, tap `SwapWeaponIfEmpty | TryReload`, hold
+  `TrySwapWeapon`) is the hand power wheel's in VR, so `game/Reload` gives the game's own reload two other ways, both through
+  `SFXGameModeDefault.TryReload` called by the mod (never a pad press: no tap's weapon swap, no hold), each followed to its end
+  (`reload: ... reloaded after 1.50 s`), the game counting the ammo:
+  - **Y on foot** (`[Reload] yButton = 1`, the owner 2026-11-29; ME1's Y stays its medi-gel): the game's Y there is quick power 3
+    (`Console_UsePower3`, `TryUsePower 2`; ME3 the same on release), never sent: `Options::modReloadY`
+    (`gamepad::kFlagModReloadY`) keeps a press that began on foot in the head-tracked world from the game until released; every
+    other mode keeps its Y (ME3's mounted gun and Atlas exits, ME2's Hammerhead, menus). A refusal (no gun in the right hand, a
+    full magazine, no clips, a reload running) buzzes the left hand. Seen on ME2 2026-11-29 (`lazarus-gates.ps1 -Phases y`):
+    Y at 12/0/51 refused, one shot then Y 11/1/51 -> 12/0/50, no `TryUsePower` in the trace.
+  - **An empty magazine reloads itself** once the gun is in the right hand (`[Reload] onEmpty = 1`): the game alone does only at
+    a trigger pull; ME2's Lazarus tutorial (LS10) waits for a reload after the first clips (research/le2-tutorial-gates.md).
+- The reload by hand (the hip pouch and the receiver, `[Reload] enabled`) stays off until its gesture is redesigned with the
+  owner (research/thermal-clips.md; a per-weapon rack like Shepard's own reload, the owner 2026-11-29).
+- **Found, not fixed:** the left trigger reaches the sequels as LB (`[Controls] leftTrigger = lb`), whose tap is
+  `TryUsePower 0` (`Console_WeaponWheelAndQuickPower1`): a pull shorter than 0.3 s may cast quick power 1 [verify with a call
+  trace].
+
 ## Gun sights
 
 - LE1 gun sights ([research/21](../../research/21-sights-and-scopes.md), HostServices v13): a collimated red

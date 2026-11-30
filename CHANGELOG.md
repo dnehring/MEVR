@@ -111,6 +111,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   stopped at "press A to take cover". Now taking cover with your body counts for them: stand within about a metre of the
   cover, behind it, and crouch if it's low (a real crouch, or the left stick click). Your real steps and leans count, not
   only where the stick has put Shepard. `[Cover] scripted = 0` gives the scripts the game's own answer again.
+- **Mass Effect 2 and 3: Y reloads.** On foot, the left controller's Y reloads the gun in your hand (the game's own reload;
+  its X is the hand power wheel). A full magazine or no clips buzzes your left hand. Y keeps its own meaning everywhere else
+  (getting off a mounted gun or out of an Atlas in Mass Effect 3), and Mass Effect 1's Y is still medi-gel. `[Reload] yButton = 0`
+  gives the game its Y again. Checked by script on Mass Effect 2, not yet on Mass Effect 3 or in a headset.
 - **Mass Effect 2 and 3: an empty gun reloads itself as soon as it's in your hand.** VR has no reload button, and the game
   reloaded an empty gun only when you pulled its trigger, so ME2's first mission seemed to stop at "press X to reload" after
   you picked up the first thermal clips. Now drawing the empty pistol reloads it, and a gun you shoot empty reloads without

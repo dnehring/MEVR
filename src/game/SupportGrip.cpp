@@ -18,6 +18,7 @@
 #include "game/SquadWeapons.hpp"
 #include "game/SquadPlace.hpp"
 #include "game/PowerWheel.hpp"
+#include "game/Reload.hpp"
 #include "game/Throwables.hpp"
 #include "game/Vent.hpp"
 #include "game/ViewAnchor.hpp"
@@ -303,6 +304,7 @@ void Tick(double deltaSeconds, bool requested) {
     options.physicalCrouch = posture::PhysicallyCrouched();  // the host's crouch camera keeps the real head's height
 #if !defined(MEVR_GAME_LE1)
     posture::AdjustPad(options);  // the sequels' L3 is the crouch toggle (the mod's), kept from the game
+    reload::AdjustPad(options);  // the sequels' Y on foot is the reload (the mod's), kept from the game
 #endif
     gFlags.store(gamepad::ToFlags(options), std::memory_order_relaxed);
 #if defined(MEVR_GAME_LE1)
