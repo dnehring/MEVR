@@ -495,17 +495,70 @@ void DescribeForSupport(Live const& live, Resolved& r) {
         list.empty() ? std::string("none") : list, chosen.empty() ? std::string("none by name") : chosen);
 }
 
+// Muzzle sockets by name, for a model without the weapon's own MuzzleSocketName (ME2's heavy weapons all name 'Flash_2', but
+// the missile launcher's model HVYb has only Flash_1 and the grenade launcher's HVYa no socket at all: the game's own
+// GetMuzzleLoc then answers the right hand socket plus FireOffset, research/le2-vrik.md "Heavy weapons").
+constexpr char const* kMuzzleSocketFallbacks[] = {"Flash_1", "Flash_2", "Tracer"};
+
+// A muzzle for a model with none of the weapon's own: a muzzle-named socket, else the front of the model's reference box on
+// its root bone, along the model's X (every heavy weapon's sockets lie along +X of its root). Nullopt if the pose or the box
+// isn't there yet. `how` says which.
+std::optional<engine::skeleton::Socket> FallbackMuzzle(Live const& live, std::string& how) {
+    for (auto const& named : engine::skeleton::Sockets(live.mesh)) {
+        std::string const name = ue3::runtime::NameText(named.name);
+        for (char const* fallback : kMuzzleSocketFallbacks) {
+            if (name == fallback) {
+                how = std::format("its socket '{}'", name);
+                return named.socket;
+            }
+        }
+    }
+    std::span<engine::skeleton::BoneAtom const> const pose = engine::skeleton::SpaceBases(live.mesh);
+    ue3::Object* const asset = player::SkeletalMesh(live.mesh);
+    void* const boundsAt = asset != nullptr ? gBounds.Address(asset) : nullptr;
+    ue3::Vector const* const origin = gBoundsOrigin.In<ue3::Vector>(boundsAt);
+    ue3::Vector const* const extent = gBoundsExtent.In<ue3::Vector>(boundsAt);
+    if (pose.empty() || origin == nullptr || extent == nullptr || !(extent->x > 1.0f) ||
+        static_cast<int>(pose.size()) != engine::skeleton::RefBoneCount(live.mesh)) {
+        return std::nullopt;
+    }
+    // The point in the mesh's space, with the mesh's own axes, placed on bone 0 the way a socket is.
+    ik::Transform front;
+    front.translation = {static_cast<double>(origin->x) + extent->x, origin->y, origin->z};
+    engine::skeleton::Socket socket;
+    socket.bone = 0;
+    socket.boneKey = engine::skeleton::RefBoneKey(live.mesh, 0);
+    socket.relative = ik::Relative(front, engine::skeleton::ToTransform(pose[0]));
+    socket.relative.scale = 1.0;
+    how = std::format("the front of its model's box at {} (no muzzle-named socket)", Text(front.translation));
+    return socket;
+}
+
 // Checks the weapon's muzzle against the engine's and picks the barrel axis (logged). Leaves
 // `r` pending if the weapon's pose isn't there yet.
 void Verify(Live const& live, Resolved& r) {
     ++r.attempts;
-    std::string const socketText = ue3::runtime::NameText(r.socketName);
-    auto const socket = engine::skeleton::FindSocket(live.mesh, r.socketName);
+    std::string socketText = ue3::runtime::NameText(r.socketName);
+    auto socket = engine::skeleton::FindSocket(live.mesh, r.socketName);
+    // The game's own muzzle isn't on the model: ours stands in, and the native GetMuzzleLoc (the hand's socket then) is only
+    // logged against it. HandAim spawns the player's projectiles at it (SFXWeapon.GetPhysicalFireStartLoc).
+    bool fallback = false;
     if (!socket) {
-        r.failed = true;
-        log::Warn("weapon: {}: muzzle socket '{}' not found on {}: shots and the hand keep the controller's aim", r.name,
-            socketText, FullName(player::SkeletalMesh(live.mesh)));
-        return;
+        std::string how;
+        socket = FallbackMuzzle(live, how);
+        if (!socket) {
+            if (r.attempts >= kVerifyAttempts) {
+                r.failed = true;
+                log::Warn("weapon: {}: muzzle socket '{}' not found on {}, and no stand-in (no muzzle-named socket, its pose or "
+                          "its box missing): shots and the hand keep the controller's aim",
+                    r.name, socketText, FullName(player::SkeletalMesh(live.mesh)));
+            }
+            return;
+        }
+        fallback = true;
+        log::Info("weapon: {}: muzzle socket '{}' not on {}: its muzzle is {}", r.name, socketText,
+            FullName(player::SkeletalMesh(live.mesh)), how);
+        socketText = std::format("{} (stand-in)", how);
     }
     r.socket = *socket;
     auto const frame = MuzzleFrame(live.mesh, *socket);
@@ -535,13 +588,15 @@ void Verify(Live const& live, Resolved& r) {
     log::Info("weapon: {} (mesh {}): muzzle socket '{}' on bone {}({}), offset {}: muzzle {} vs GetMuzzleLoc {}: {} ({:.2f} units)",
         r.name, FullName(player::SkeletalMesh(live.mesh)), socketText,
         ue3::runtime::NameText(socket->boneKey), socket->bone, Text(offset), Text(frame->origin), Text(native),
-        match ? "match" : "MISMATCH", error);
-    if (!match) {
+        fallback ? "not compared (the game's answer is the hand's socket)" : match ? "match" : "MISMATCH", error);
+    if (!match && !fallback) {
         r.failed = true;
         log::Warn("weapon: {}: muzzle not verified; shots and the hand keep the controller's aim", r.name);
         return;
     }
-    LogSocketNative(live.mesh, ue3::Name::FromKey(r.socketName), *frame);
+    if (!fallback) {
+        LogSocketNative(live.mesh, ue3::Name::FromKey(r.socketName), *frame);
+    }
 
     // The barrel: the socket's X, unless that points away from the muzzle's side of the weapon.
     ik::Affine const meshToWorld = engine::skeleton::LocalToWorld(live.mesh);

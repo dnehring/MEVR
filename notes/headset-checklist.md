@@ -1073,6 +1073,9 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
 - [ ] ME2, the server room (LS36): hold the left trigger, the game's weapon wheel opens; the left stick to the heavy weapon and
   A equips it; the tutorial moves on (seen by script: the left stick at 225 degrees and A). Is the wheel's left stick and A
   natural in the headset, or does it need a hand route (the owner's call)?
+- [ ] ME2, the grenade launcher in hand (LS36-LS37): it sits in your right hand, grenades leave its barrel along it (not your
+  chest), the left hand takes its front, and the four mechs can be fought; is the muzzle's place (the front of its model's
+  box, an estimate) right? (research/le2-tutorial-gates.md "The cause", report 2026-11-29-193625-LE2)
 - [ ] ME2, the catwalk's Pull tutorial (LS65): the fight starts with Shepard standing where the scene put him, never in the game's
   cover (seen by script, also loading a save made there); then Jacob's Pull by order: by voice ("Jacob, pull") or on the game's
   power wheel (the right stick click held, the left stick toward Jacob's Pull, A). Both cast by script (lane BETA6); is the

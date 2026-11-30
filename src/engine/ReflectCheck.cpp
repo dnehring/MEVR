@@ -2592,6 +2592,7 @@ void CheckFunctions() {
         "SFXGame.SFXModule_AimAssist.ViewAdhesion",
         "SFXGame.SFXWeapon.GetWeaponRecoil",              // game/GunKick (M3.3)
         "SFXGame.SFXWeapon.GetMuzzleLoc",                 // game/Weapon (M3.3)
+        "SFXGame.SFXWeapon.GetPhysicalFireStartLoc",      // game/HandAim: projectiles from the muzzle
         "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation",
         "SFXGame.BioPawn.GetWeaponStartTraceLocation",
         // game/Posture (research/23 section 7): the crouch, leaving a cover, refusing the cover snapping
@@ -2751,6 +2752,8 @@ void CheckParams() {
     PARMS(ASFXWeapon_execGetWeaponRecoil_Parms, "SFXGame.SFXWeapon.GetWeaponRecoil");
     PARAM(ASFXWeapon_execGetMuzzleLoc_Parms, "SFXGame.SFXWeapon.GetMuzzleLoc", ReturnValue);
     PARMS(ASFXWeapon_execGetMuzzleLoc_Parms, "SFXGame.SFXWeapon.GetMuzzleLoc");
+    PARAM(ASFXWeapon_execGetPhysicalFireStartLoc_Parms, "SFXGame.SFXWeapon.GetPhysicalFireStartLoc", ReturnValue);
+    PARMS(ASFXWeapon_execGetPhysicalFireStartLoc_Parms, "SFXGame.SFXWeapon.GetPhysicalFireStartLoc");
     PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", InSocketName);
     PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", OutLocation);
     PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", OutRotation);
@@ -4330,6 +4333,7 @@ void CheckFunctions() {
     CheckFunction("SFXGame.SFXWeapon.GetAdjustedAim");
     CheckFunction("SFXGame.BioPawn.GetWeaponStartTraceLocation");
     CheckFunction("SFXGame.SFXWeapon.GetMuzzleLoc");
+    CheckFunction("SFXGame.SFXWeapon.GetPhysicalFireStartLoc");
     CheckFunction("Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation");
 
     CheckFunction("SFXGame.SFXGameModeGalaxy.ScanSystem");
@@ -4417,6 +4421,8 @@ void CheckParams() {
     PARMS(ABioPawn_execGetWeaponStartTraceLocation_Parms, "SFXGame.BioPawn.GetWeaponStartTraceLocation");
     PARAM(ASFXWeapon_execGetMuzzleLoc_Parms, "SFXGame.SFXWeapon.GetMuzzleLoc", ReturnValue);
     PARMS(ASFXWeapon_execGetMuzzleLoc_Parms, "SFXGame.SFXWeapon.GetMuzzleLoc");
+    PARAM(ASFXWeapon_execGetPhysicalFireStartLoc_Parms, "SFXGame.SFXWeapon.GetPhysicalFireStartLoc", ReturnValue);
+    PARMS(ASFXWeapon_execGetPhysicalFireStartLoc_Parms, "SFXGame.SFXWeapon.GetPhysicalFireStartLoc");
     PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", InSocketName);
     PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", OutLocation);
     PARAM(USkeletalMeshComponent_execGetSocketWorldLocationAndRotation_Parms, "Engine.SkeletalMeshComponent.GetSocketWorldLocationAndRotation", OutRotation);

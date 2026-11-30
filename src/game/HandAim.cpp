@@ -601,6 +601,37 @@ void OnStartTraceCall(ue3::Object* context, ue3::Function* /*function*/, void* r
     }
 }
 
+// A projectile's spawn point (SFXWeapon.GetProjectileFirePosition: ProjLoc = GetPhysicalFireStartLoc(AimDir) = GetMuzzleLoc(),
+// then a FastTrace from where the start trace hit back to it, ProjLoc = StartTrace if blocked). For a model without the
+// weapon's MuzzleSocketName (ME2's grenade launcher) GetMuzzleLoc answers the body's right hand socket plus FireOffset, not
+// the drawn gun: the player's weapon's projectiles start at our muzzle (the same point for a model with that socket).
+ue3::FunctionRef gSfxWeaponFireStartFn{"SFXGame.SFXWeapon.GetPhysicalFireStartLoc", ue3::kEveryGame};
+bool gLoggedFireStart = false;
+
+void OnFireStartCall(ue3::Object* context, ue3::Function* /*function*/, void* result) {
+    ue3::Object* const pawn = player::Pawn(player::Controller());
+    if (pawn == nullptr || context == nullptr || result == nullptr ||
+        gPawnWeapon.Read<ue3::Object*>(pawn).value_or(nullptr) != context) {
+        return;
+    }
+    auto const muzzle = BarrelMuzzle();
+    if (!muzzle) {
+        return;
+    }
+    ue3::Vector& out = *static_cast<ue3::Vector*>(result);
+    engine::UnrealVector const game{out.x, out.y, out.z};
+    out = {static_cast<float>(muzzle->location.x), static_cast<float>(muzzle->location.y), static_cast<float>(muzzle->location.z)};
+    write_journal::Wrote("HandAim.fire start (CF result)", &out);
+    if (!gLoggedFireStart) {
+        gLoggedFireStart = true;
+        double const dx = game.x - muzzle->location.x, dy = game.y - muzzle->location.y, dz = game.z - muzzle->location.z;
+        log::Info("hand aim: projectile start at the muzzle ({:.0f}, {:.0f}, {:.0f}); the weapon said ({:.0f}, {:.0f}, {:.0f}), "
+                  "{:.1f} units away",
+            muzzle->location.x, muzzle->location.y, muzzle->location.z, game.x, game.y, game.z,
+            std::sqrt(dx * dx + dy * dy + dz * dz));
+    }
+}
+
 void OnSfxWeaponAimEvent(ue3::Object* context, ue3::Function* /*function*/, void* parms, void* /*result*/) {
     ShotAimed(context, gSfxWeaponAimReturn.In<ue3::Rotator>(parms));
 }
@@ -655,6 +686,11 @@ bool TryStartup() {
         engine::call_function::AddPostHandler(start, &OnStartTraceCall);
     } else {
         log::Warn("hand aim: BioPawn.GetWeaponStartTraceLocation not found: shots along the gun barrel keep the game's start");
+    }
+    if (ue3::Function* const fireStart = gSfxWeaponFireStartFn.Get()) {
+        engine::call_function::AddPostHandler(fireStart, &OnFireStartCall);
+    } else {
+        log::Warn("hand aim: SFXWeapon.GetPhysicalFireStartLoc not found: projectiles keep the game's start");
     }
 #endif
     return true;
@@ -788,6 +824,7 @@ void Shutdown() {
     gLoggedStartMoved = false;
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     gLoggedSequelStart = false;
+    gLoggedFireStart = false;
 #endif
     gLoggedAtMuzzle = false;
     gLoggedElsewhere = false;

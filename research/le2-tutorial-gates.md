@@ -166,6 +166,19 @@ New console verbs on the sequels: `mevr stream chunks [text]` (each streaming le
 BIOG_WPN_HVY_R.HVYa.WPN_HVY_MDL: shots and the hand keep the controller's aim`, `not usable`: the heavy weapon isn't held by
 VRIK's weapon module (its shots follow the controller). For T22.
 
+**The cause (2026-11-29, the owner's report 2026-11-29-193625-LE2: "shooting up from Shepard's chest", the forward grip
+refused, the tutorial stuck):** every ME2 heavy weapon names `MuzzleSocketName = 'Flash_2'`, but the models differ
+(`conversation-scan --class-dump SkeletalMeshSocket` over every package): HVYc-HVYf have Flash_1, Flash_2 and Tracer along +X of
+Root; HVYb (missile launcher) only Flash_1 and Ammo; HVYa (`WPN_HVY_MDL`, the grenade launcher) has no socket at all.
+`SFXWeapon.GetMuzzleLoc` then answers the body's `RightHandSocketName` socket plus `FireOffset`, and
+`SFXWeapon.GetProjectileFirePosition` spawns the grenade there, or at `GetWeaponStartTraceLocation` (inside the pawn) when the
+FastTrace back from the aim's hit to it is blocked. **Fix:** `game/Weapon`'s `FallbackMuzzle`: a muzzle-named socket
+(Flash_1, Flash_2, Tracer), else the front of the model's reference box on bone 0 along the model's X; the native
+GetMuzzleLoc is logged, not compared, for such a stand-in (`weapon: ...: its muzzle is ...`). `game/HandAim` rewrites the
+player's weapon's `SFXWeapon.GetPhysicalFireStartLoc` (CallFunction post-handler) to our muzzle, so projectiles start at the
+drawn gun (`hand aim: projectile start at the muzzle ...`, once). **[verify]** in the game: LS35/LS36 with the grenade
+launcher drawn, fired, the left hand on its front; the box's front is an estimate of the barrel's end.
+
 ### SFXSeqAct_ForcePlayerIntoCover, refused
 
 The op (a script class in the level packages: ME2 `SFXGameContent`, ME3 `SFXGameContentLiveKismet`, the same script) draws a
