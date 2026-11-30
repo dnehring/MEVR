@@ -413,6 +413,10 @@ if ($NoRig) {
     $planFiles = @('players.jsonc')
     foreach ($g in $players.games.PSObject.Properties) { $planFiles += @($g.Value.bodies) + @($g.Value.also) }
     foreach ($f in ($planFiles | Where-Object { $_ } | Select-Object -Unique)) { Copy-Item (Join-Path $plansDir $f) (Join-Path $rigDir 'plans') }
+    # The hands' collision shapes (research/104; install/Bodies BuildContact): the package lists `mevr-rig contact fit-all` scans
+    # (package names only). A release without them still installs; the hands then stop at bone capsules.
+    New-Item -ItemType Directory -Force (Join-Path $rigDir 'contact') | Out-Null
+    Get-ChildItem (Join-Path $repo 'tools\rig') -Filter 'contact-packages-LE*.txt' | Copy-Item -Destination (Join-Path $rigDir 'contact')
     $rigBytes = (Get-ChildItem -Recurse -File $rigDir | Measure-Object Length -Sum).Sum
     Write-Output ("Body builder: payload\rig ({0} files, {1:N1} MB; plans {2})" -f @(Get-ChildItem -Recurse -File $rigDir).Count, ($rigBytes / 1MB), ($planFiles -join ', '))
 }

@@ -68,6 +68,24 @@ std::wstring CommandLine(std::filesystem::path const& exe, GameId game, std::fil
 // an install over one that has them, built from it, doesn't build again. "" without the builder.
 std::string Recipe(std::filesystem::path const& rigDir);
 
+// ---- The hands' collision shapes (research/104 step 1): `mevr-rig contact fit-all` ------------------------------------------
+// Built with the bodies, from the same builder: every character mesh of the game fitted with capsules just under its skin, into ONE
+// file, %LOCALAPPDATA%\MEVR\rig\<GAME>\contact-shapes.bin, that core/ik/ContactShapes reads (a hand stops at the model's own
+// surface, not at a bone's tube). The packages it reads are payload\rig\contact\contact-packages-<GAME>.txt (a cover of every
+// character mesh the game and its DLC had: package names only); the work takes about a minute on ME1 and ME2 and a few on ME3.
+// It touches nothing in the game folder, and a failure only warns: the mod falls back to the game's own physics bodies, then to
+// bone capsules. Removed with the bodies; the folder stays with the "%LOCALAPPDATA%\MEVR" box like the rest of rig\<GAME>.
+inline constexpr char kContactFile[] = "contact-shapes.bin";
+inline constexpr char kContactSetupFile[] = "contact-setup.json";  // in rig\<GAME>: the recipe that made the file
+// The package list for a game in the payload, and the builder's command line for it (every path quoted).
+std::filesystem::path ContactList(std::filesystem::path const& rigDir, GameId game);
+std::wstring ContactCommandLine(std::filesystem::path const& exe, GameId game, std::filesystem::path const& gameRoot,
+    std::filesystem::path const& list, std::filesystem::path const& out, int threads);
+// A hash of the builder and the game's package list: the same recipe makes the same file. "" without either.
+std::string ContactRecipe(std::filesystem::path const& rigDir, GameId game);
+// The file is the builder's (`MEVRCS01`, version 1, at least one mesh): what Setup checks before it keeps one.
+bool ContactFileValid(std::filesystem::path const& file, int* meshes = nullptr);
+
 // ---- What's installed --------------------------------------------------------------------------------------------------
 struct State {
     std::vector<std::string> packages;  // the files on record (bare names)

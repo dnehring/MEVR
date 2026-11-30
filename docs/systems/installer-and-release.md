@@ -63,6 +63,14 @@ MEVR Setup, reports, the shipped defaults and release engineering (the skill rel
   runs `payload\rig\mevr-rig.exe bodies` (tools/rig, self-contained, Legendary Explorer's library) on the player's own game
   files, last and at below-normal priority, puts the packages in CookedPCConsole with TOC entries in the manifest and the
   index and colliders in `%LOCALAPPDATA%\MEVR\rig\<G>`; a failed build only warns. Never ship the built packages.
+  **The hands' collision shapes** (research/104 step 1, `install/Bodies` `BuildContact`, 2026-11-30): after the bodies the same
+  builder runs `mevr-rig contact fit-all` over `payload\rig\contact\contact-packages-<G>.txt` (tools/rig's lists: package names
+  only, a cover of every character mesh) into `%LOCALAPPDATA%\MEVR\rig\<G>\contact-shapes.bin` (written as `.tmp` and moved
+  over the old one only when the header says whole; recipe in `contact-setup.json`: the builder and the list; kept when it
+  matches). It touches nothing in the game folder; a failure only warns (the hands then stop at the game's own physics bodies
+  or bone capsules). About 8 s on ME1, 80 s on ME2, a few minutes on ME3 on a busy machine (to retime when quiet); 3, 6 and 13 MB.
+  The release script copies the lists to `payload\rig\contact`; tested on a fake game only (`mevr-tests`: the command line,
+  the file check, the recipe).
 
 ## Report a problem
 

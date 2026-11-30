@@ -11,9 +11,11 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstring>
 #include <format>
 #include <fstream>
 #include <system_error>
+#include <thread>
 
 namespace mevr::install::bodies {
 namespace {
@@ -305,11 +307,114 @@ std::string Recipe(fs::path const& rigDir) {
     return Sha256(all);
 }
 
+fs::path ContactList(fs::path const& rigDir, GameId game) {
+    return rigDir / L"contact" / (L"contact-packages-" + detect::Wide(Spec(game).key) + L".txt");
+}
+
+std::wstring ContactCommandLine(fs::path const& exe, GameId game, fs::path const& gameRoot, fs::path const& list, fs::path const& out, int threads) {
+    std::wstring const key = detect::Wide(Spec(game).key);  // "LE1": the game's folder is "ME1"
+    fs::path const bioGame = gameRoot / L"Game" / (L"ME" + key.substr(2)) / L"BioGame";
+    return packs::QuoteArg(exe.wstring()) + L" contact fit-all " + packs::QuoteArg(bioGame.wstring()) + L" --out " + packs::QuoteArg(out.wstring()) +
+        L" --packages " + packs::QuoteArg(list.wstring()) + L" --threads " + std::to_wstring(threads) + L" --game " + key + L" --game-root " +
+        packs::QuoteArg(gameRoot.wstring());
+}
+
+std::string ContactRecipe(fs::path const& rigDir, GameId game) {
+    std::error_code ec;
+    fs::path const dll = rigDir / L"mevr-rig.dll";
+    fs::path const list = ContactList(rigDir, game);
+    if (!fs::exists(dll, ec) || !fs::exists(list, ec)) {
+        return {};
+    }
+    return Sha256("contact-shapes 1\n" + Sha256File(dll) + "\n" + Sha256File(list) + "\n");
+}
+
+bool ContactFileValid(fs::path const& file, int* meshes) {
+    std::ifstream in(file, std::ios::binary);
+    char head[8 + 4 + 8 + 4] = {};
+    if (!in.read(head, sizeof head) || std::string_view(head, 8) != "MEVRCS01") {
+        return false;
+    }
+    std::uint32_t version = 0, count = 0;
+    std::memcpy(&version, head + 8, 4);
+    std::memcpy(&count, head + 20, 4);
+    if (version != 1 || count == 0) {
+        return false;
+    }
+    if (meshes != nullptr) {
+        *meshes = static_cast<int>(count);
+    }
+    return true;
+}
+
 State ReadState(Layout const& layout) {
     Transaction tx(layout);
     tx.Load();
     return StateOf(tx);
 }
+
+namespace {
+// The hands' collision shapes (kContactFile): best effort, every failure a warning (the mod falls back to the game's physics
+// bodies, then to bone capsules). Built into a temporary file and moved over the old one only when the builder says it is whole.
+void BuildContact(Transaction& tx, Payload const& payload, bool force, ProgressFn const& progress, std::atomic<bool> const* cancel) {
+    Layout const& layout = tx.Where();
+    std::string const name = layout.Game().name;
+    fs::path const dir = GameDir(layout.game);
+    std::string const recipe = ContactRecipe(payload.RigDir(), layout.game);
+    if (dir.empty() || recipe.empty()) {
+        tx.Note("this release has no collision-shape package list for " + name + ": the hands stop at bone capsules");
+        return;
+    }
+    fs::path const file = dir / detect::Wide(kContactFile);
+    fs::path const setup = dir / detect::Wide(kContactSetupFile);
+    if (!force && ContactFileValid(file)) {
+        auto const text = ReadFile(setup);
+        auto const v = text ? json::Parse(*text) : std::nullopt;
+        if (v && v->IsObject() && v->String("recipe") == recipe) {
+            tx.Note("the collision shapes for " + name + " are built already from this release's recipe: kept");
+            return;
+        }
+    }
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    fs::path const tmp = dir / (detect::Wide(kContactFile) + L".tmp");
+    fs::path const log = RigDir() / (L"contact-" + detect::Wide(layout.Game().key) + L".log");
+    RemoveFileRetrying(tmp);
+    {
+        std::ofstream head(log, std::ios::binary | std::ios::trunc);
+        head << "MEVR Setup " << NowIso() << ": fitting " << layout.Game().key << "'s collision shapes from " << detect::Utf8(layout.root.wstring()) << "\n";
+    }
+    int const threads = std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 2, 2, 6);
+    if (progress) {
+        progress(Step{"Fitting the hands' collision shapes to your " + name + " models", 0});
+    }
+    tx.Note("fitting the hands' collision shapes to your " + name + " models (below-normal priority; log " + detect::Utf8(log.wstring()) + ")");
+    auto const started = std::chrono::steady_clock::now();
+    int const code = RunBuilder(ContactCommandLine(payload.RigExe(), layout.game, layout.root, ContactList(payload.RigDir(), layout.game), tmp, threads),
+        payload.RigDir(), log, progress, cancel);
+    int const seconds = static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count());
+    int meshes = 0;
+    if (code != 0 || !ContactFileValid(tmp, &meshes)) {
+        RemoveFileRetrying(tmp);
+        tx.Note(code == -2 ? "warning: the collision shapes' build was stopped: the hands stop at bone capsules until Optional content builds them"
+                           : std::format("warning: the collision-shape builder failed (exit {}): the hands stop at bone capsules; see {}", code, detect::Utf8(log.wstring())));
+        return;
+    }
+    RemoveFileRetrying(file);
+    if (!MoveFileRetrying(tmp, file)) {
+        tx.Note("warning: couldn't move the collision shapes into " + detect::Utf8(dir.wstring()) + " (error " + std::to_string(GetLastError()) + ")");
+        return;
+    }
+    json::Value record = json::Value::Object();
+    record["recipe"] = json::Value(recipe);
+    record["game"] = json::Value(layout.Game().key);
+    record["builtAt"] = json::Value(NowIso());
+    record["seconds"] = json::Value(seconds);
+    record["meshes"] = json::Value(meshes);
+    WriteFileAtomic(setup, json::Write(record));
+    tx.Note(std::format("fitted collision shapes to {} models for {} in {} s", meshes, name, seconds));
+}
+} // namespace
 
 bool BuildIn(Transaction& tx, Payload const& payload, bool force, ProgressFn const& progress, std::atomic<bool> const* cancel) {
     Layout const& layout = tx.Where();
@@ -327,6 +432,7 @@ bool BuildIn(Transaction& tx, Payload const& payload, bool force, ProgressFn con
     State const before = StateOf(tx);
     if (!force && before.Built() && before.damaged.empty() && before.indexThere && before.recipe == recipe) {
         tx.Note("the moving bodies for " + name + " are built already from this release's game-file recipe: kept");
+        BuildContact(tx, payload, false, progress, cancel);
         return true;
     }
     std::string why;
@@ -426,6 +532,9 @@ bool BuildIn(Transaction& tx, Payload const& payload, bool force, ProgressFn con
     if (progress) {
         progress(Step{"The moving bodies are in", 100});
     }
+    if (ok) {
+        BuildContact(tx, payload, force, progress, cancel);
+    }
     return ok;
 }
 
@@ -468,7 +577,8 @@ bool RemoveIn(Transaction& tx) {
     fs::path const dir = GameDir(layout.game);
     if (!dir.empty()) {
         RemoveTree(dir / L"colliders");
-        for (std::string const& f : {IndexName(layout.game), std::string("MEVR_Miranda.json"), std::string(kResultFile), std::string(kRecipeFile)}) {
+        for (std::string const& f : {IndexName(layout.game), std::string("MEVR_Miranda.json"), std::string(kResultFile), std::string(kRecipeFile),
+                                     std::string(kContactFile), std::string(kContactSetupFile)}) {
             RemoveFileRetrying(dir / detect::Wide(f));
         }
     }

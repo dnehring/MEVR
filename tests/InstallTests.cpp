@@ -2356,6 +2356,50 @@ void TestBodies() {
     ICHECK(bodies::CookedFile(GameId::LE3, "MEVR_Miranda.pcc") == "Game/ME3/BioGame/CookedPCConsole/MEVR_Miranda.pcc");
     ICHECK(bodies::TocName("MEVR_Bodies_LE1.pcc") == "BioGame\\CookedPCConsole\\MEVR_Bodies_LE1.pcc");
     ICHECK(bodies::GameDir(GameId::LE2).filename() == L"LE2" && bodies::GameDir(GameId::LE2).parent_path().filename() == L"rig");
+    // ---- The hands' collision shapes (research/104): the command line, the list's place, the file's check.
+    ICHECK(bodies::ContactList(L"P\\rig", GameId::LE3) == fs::path(L"P\\rig") / L"contact" / L"contact-packages-LE3.txt");
+    ICHECK(bodies::ContactCommandLine(L"C:\\a b\\mevr-rig.exe", GameId::LE3, L"D:\\Mass Effect", L"P\\rig\\contact\\l.txt", L"O\\c.bin.tmp", 4) ==
+           L"\"C:\\a b\\mevr-rig.exe\" contact fit-all \"D:\\Mass Effect\\Game\\ME3\\BioGame\" --out \"O\\c.bin.tmp\" --packages \"P\\rig\\contact\\l.txt\" "
+           L"--threads 4 --game LE3 --game-root \"D:\\Mass Effect\"");
+    {
+        fs::path const dir = fs::path(mevr::tests::TempRoot()) / L"mevr-install-contact";
+        std::error_code ce;
+        fs::remove_all(dir, ce);
+        fs::create_directories(dir, ce);
+        auto write = [&](char const* name, std::string const& magic, std::uint32_t version, std::uint32_t meshes) {
+            std::ofstream out(dir / name, std::ios::binary);
+            out.write(magic.data(), static_cast<std::streamsize>(magic.size()));
+            std::uint64_t const stamp = 7;
+            out.write(reinterpret_cast<char const*>(&version), 4);
+            out.write(reinterpret_cast<char const*>(&stamp), 8);
+            out.write(reinterpret_cast<char const*>(&meshes), 4);
+        };
+        write("good.bin", "MEVRCS01", 1, 3);
+        write("empty.bin", "MEVRCS01", 1, 0);
+        write("oldversion.bin", "MEVRCS01", 2, 3);
+        write("wrongmagic.bin", "MEVRCS02", 1, 3);
+        int meshes = 0;
+        ICHECK(bodies::ContactFileValid(dir / "good.bin", &meshes) && meshes == 3);
+        ICHECK(!bodies::ContactFileValid(dir / "empty.bin") && !bodies::ContactFileValid(dir / "oldversion.bin") &&
+               !bodies::ContactFileValid(dir / "wrongmagic.bin") && !bodies::ContactFileValid(dir / "missing.bin"));
+        {
+            std::ofstream shortFile(dir / "short.bin", std::ios::binary);
+            shortFile << "MEVRCS01";
+        }
+        ICHECK(!bodies::ContactFileValid(dir / "short.bin"));
+        // The recipe needs the builder's dll and the game's list; either gone, none.
+        fs::path const rig = dir / L"rig";
+        fs::create_directories(rig / L"contact", ce);
+        ICHECK(bodies::ContactRecipe(rig, GameId::LE1).empty());
+        { std::ofstream(rig / L"mevr-rig.dll") << "builder"; }
+        ICHECK(bodies::ContactRecipe(rig, GameId::LE1).empty());
+        { std::ofstream(rig / L"contact" / L"contact-packages-LE1.txt") << "a.pcc\n"; }
+        std::string const recipe = bodies::ContactRecipe(rig, GameId::LE1);
+        ICHECK(recipe.size() == 64);
+        { std::ofstream(rig / L"contact" / L"contact-packages-LE1.txt") << "a.pcc\nb.pcc\n"; }
+        ICHECK(bodies::ContactRecipe(rig, GameId::LE1) != recipe);  // another list, another recipe
+        fs::remove_all(dir, ce);
+    }
 
     std::filesystem::path const temp = mevr::tests::TempRoot();
     fs::path const base = fs::path(temp) / L"mevr-install-bodies";

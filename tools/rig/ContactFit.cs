@@ -615,6 +615,8 @@ internal static class ContactFit
             }
             int n = System.Threading.Interlocked.Increment(ref done);
             if (n % 20 == 0) Console.Error.WriteLine($"  {n} of {files.Count} packages, {results.Count} meshes fitted, {watch.Elapsed.TotalSeconds:F0} s");
+            // MEVR Setup's progress line (install/Bodies ParseProgress): "progress <percent> <text>".
+            if (n % 5 == 0 || n == files.Count) Console.Error.WriteLine($"progress {n * 100 / Math.Max(1, files.Count)} Fitting the hands' collision shapes ({results.Count} models)");
         });
         var ordered = results.Values.OrderBy(f => f.Name, StringComparer.Ordinal).ThenBy(f => f.Vertices).ToList();
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outPath)));
