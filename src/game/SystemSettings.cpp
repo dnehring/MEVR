@@ -95,7 +95,7 @@ bool ReplayByFile(fs::path const& path) {
     return sharePass == 2 || sharePass == 3 || sharePass == 5;
 }
 
-#if defined(MEVR_GAME_LE1)
+#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
 bool ReadUbool(void const* address, bool* out) {
     __try {
         *out = *static_cast<std::uint32_t const volatile*>(address) != 0;
@@ -107,11 +107,15 @@ bool ReadUbool(void const* address, bool* out) {
 #endif
 
 std::optional<LiveShadows> ReadLiveShadows() {
-#if defined(MEVR_GAME_LE1)
+#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+    // The three games' switches (engine/Addresses.hpp; ME2's and ME3's since 2026-11-29, research/62 "The shadows at their
+    // source"). One without a table entry of its own (ME2's DynamicShadows) is trusted through LightEnvironmentShadows':
+    // the same settings object, its fields 4 bytes apart.
     std::uint32_t const rvas[2] = {engine::addresses::kDynamicShadowsSetting, engine::addresses::kLightEnvironmentShadowsSetting};
     bool values[2] = {};
     for (int i = 0; i < 2; ++i) {
-        exe::Result const* const checked = exe::Find(rvas[i]);
+        exe::Result const* checked = exe::Find(rvas[i]);
+        if (checked == nullptr) checked = exe::Find(engine::addresses::kLightEnvironmentShadowsSetting);
         void const* const address = checked != nullptr && exe::AtItsRva(checked->status) ? exe::Resolve(rvas[i]) : nullptr;
         if (address == nullptr || !ReadUbool(address, &values[i])) {
             return std::nullopt;

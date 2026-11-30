@@ -106,6 +106,7 @@
     "engine/ReflectCheck",
     "engine/SceneView",
     "engine/SelectionGaze",
+    "engine/ShadowOptions",
     "engine/Skeleton",
     "engine/VoicePlace",
     "engine/XrToUnreal",
@@ -412,6 +413,7 @@
     "engine/ReflectCheck",
     "engine/SceneView",
     "engine/SelectionGaze",
+    "engine/ShadowOptions",
     "engine/Skeleton",
     "engine/VoicePlace",
     "engine/XrToUnreal",
@@ -721,6 +723,7 @@
     "engine/ReflectCheck",
     "engine/SceneView",
     "engine/SelectionGaze",
+    "engine/ShadowOptions",
     "engine/Skeleton",
     "engine/VoicePlace",
     "engine/XrToUnreal",
@@ -1415,6 +1418,29 @@
     }
    },
    "namespace": "engine::selection_gaze"
+  },
+  "engine/ShadowOptions": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    }
+   },
+   "namespace": "engine::shadow_options"
   },
   "engine/Skeleton": {
    "games": {

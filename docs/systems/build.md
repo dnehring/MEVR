@@ -40,7 +40,13 @@ What CLAUDE.md's Build section held beyond its short rules. Moved verbatim from 
   back once), so **the mod applies the VR values itself** (`game/SystemSettings`, hot-reloaded): `scale set
   DynamicShadows False` on every game (ME1's cost lever; on ME2 and ME3 since the owner's ME2 test of 2026-11-17 night: the
   shadows differed between the eyes, "disable the shadows entirely for both eyes"; there `LightEnvironmentShadows False`
-  always too, `engine::adapter::kVrDynamicShadows`, `kVrCharacterShadowsOff`; Setup's sequel path still writes the game's),
+  always too, `engine::adapter::kVrDynamicShadows`, `kVrCharacterShadowsOff`; Setup's sequel path still writes the game's).
+  **At their source since 2026-11-29** ([research/62](../../research/62-motion-blur-and-menu-pacing.md) "The shadows at their
+  source"): on ME1 `engine/ShadowOptions` pre-hooks `BioGamerProfile.ApplyGraphicsOptions` with the profile's shadow option
+  off in a copy, so the game's own re-applies (conversations, cinematics, menus) keep shadows off and the saved profile is
+  never changed; on all three games the live switches are read (ME2's and ME3's in `engine/Addresses.hpp` too), and the
+  shadow keys are sent after a return only when one reads on. ME3's re-apply (profile option 124) is still corrected after
+  the fact; log `shadow options:`,
   `MotionBlur False`, `FoliageDrawRadiusMultiplier 0.5` (and `LightEnvironmentShadows False` while
   the second eye is a replay, sharePass 2/3/5: the right eye drew character shadows where the left eye sees them, research/37
   2026-11-13; **the host says whether it is**, HostServices v43 `secondEyeIsReplay` = `render_levers::SecondEyeIsReplay()`,

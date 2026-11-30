@@ -28,6 +28,7 @@
 #include "engine/CallFunction.hpp"
 #include "engine/CodeDump.hpp"
 #include "engine/BodyBounds.hpp"
+#include "engine/ShadowOptions.hpp"
 #include "engine/NameLookup.hpp"
 #include "engine/VoicePlace.hpp"
 #include "engine/CoverAcquire.hpp"
@@ -301,6 +302,8 @@ bool gPowerVfxOn = false;   // the charge's StartPhase handler is registered (ga
 bool gBonePoseTried = false;  // the arm writeback hook goes in the first time arm IK is turned on
 bool gBonePoseHooked = false;
 bool gBodyBoundsHooked = false;  // the player's body bounds padded (engine/BodyBounds): goes in with the arm writeback
+bool gShadowOptionsTried = false;   // ME1's ApplyGraphicsOptions with the shadow option off (engine/ShadowOptions)
+bool gShadowOptionsHooked = false;
 // The cover test hook (engine/cover_acquire) goes in the first time noCover is wanted (game/posture).
 bool gCoverHookTried = false;
 bool gCoverHooked = false;
@@ -579,6 +582,11 @@ void EnsureNameLookup() {
 // first wanted (game thread, outside the pawns' tick).
 void EnsureCoverHook() {
     using namespace mevr;
+    // ME1's shadows kept off at their source (engine/ShadowOptions, research/62): once, whenever VR wants them off.
+    if (!gShadowOptionsTried && engine::adapter::kVrCharacterShadowsOff && !engine::adapter::kVrDynamicShadows) {
+        gShadowOptionsTried = true;
+        gShadowOptionsHooked = engine::shadow_options::Install(*gInit);
+    }
     if (!gCoverHookTried && game::posture::WantsCoverHook()) {
         gCoverHookTried = true;
         gCoverHooked = engine::cover_acquire::Install(*gInit);
@@ -2425,6 +2433,11 @@ MEVR_MOD_API void MevrModShutdown() {
             "the UpdateBounds hook couldn't be removed, or a call was still inside it");
     }
     gBodyBoundsHooked = false;
+    if (gInit && gShadowOptionsHooked) {
+        removed(engine::shadow_options::Uninstall(*gInit, !exiting),
+            "the ApplyGraphicsOptions hook couldn't be removed, or a call was still inside it");
+    }
+    gShadowOptionsTried = gShadowOptionsHooked = false;
     game::vr_cover::Shutdown();  // a cover normal still held, back
     game::posture::Shutdown(exiting);  // stands Shepard up from a crouch of ours; stops refusing cover
     if (gInit && gCoverHooked) {

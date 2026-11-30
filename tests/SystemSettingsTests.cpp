@@ -27,13 +27,11 @@ std::optional<settings::LiveShadows> LiveShadowsNow() { return liveShadows; }
 #endif
 }
 namespace mevr::log { void Write(std::string_view, std::string_view) {} }
-#if defined(MEVR_GAME_LE1)
-// ReadLiveShadows' exe lookups: no exe in a test (unknown: the commands as before).
+// ReadLiveShadows' exe lookups (every game since 2026-11-29): no exe in a test (unknown: the commands as before).
 namespace mevr::exe {
 Result const* Find(std::uint32_t) { return nullptr; }
 void* Resolve(std::uintptr_t) { return nullptr; }
 }
-#endif
 namespace mevr::engine { void const* World() { return nullptr; } }
 namespace mevr::game::head_tracking { std::optional<unsigned char> GameMode() { return std::nullopt; } }
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)

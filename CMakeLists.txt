@@ -535,6 +535,8 @@ set(MEVR_MOD_SOURCES
     src/engine/ExitHooks.cpp
     src/engine/ExitHooks.hpp
     src/engine/BodyBounds.cpp
+    src/engine/ShadowOptions.cpp
+    src/engine/ShadowOptions.hpp
     src/engine/NameLookup.cpp
     src/engine/BodyBounds.hpp
     src/engine/VoicePlace.cpp

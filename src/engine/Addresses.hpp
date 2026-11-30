@@ -110,6 +110,11 @@ inline constexpr std::uint32_t kGNatives = 0x16DD3C0;
 // return to gameplay (research/62 "The shadows' return").
 inline constexpr std::uint32_t kDynamicShadowsSetting = 0x179614C;
 inline constexpr std::uint32_t kLightEnvironmentShadowsSetting = 0x1796150;
+// BioGamerProfile.ApplyGraphicsOptions' native body (the exec thunk 0xB9CC00 reaches it through vtable +0x480): it sets
+// both switches above, and the engine client's copy, from bit 3 of the options' flag word at +0xAC (the profile's shadow
+// option). engine/ShadowOptions pre-hooks it with that bit cleared in a copy, so every re-apply, a scene's included, keeps
+// shadows off without touching the saved profile (research/62 "The shadows at their source").
+inline constexpr std::uint32_t kApplyGraphicsOptions = 0x9FF380;
 
 // Blur/no-blur combined post-process variants. Local native-layout comparison: research/62.
 inline constexpr std::uint32_t kMotionBlurProxyRender = 0x279360;
@@ -198,6 +203,8 @@ inline constexpr Entry kTable[] = {
         "48 8B 0D ?? ?? ?? ?? 48 8B 01 44 8B C3 48 8B D7 48 8B 5C 24 30 48 83 C4 20 5F 48 FF 60 20",
         0, 0, "mod (engine strings)"},
     {"GNatives", kGNatives, Kind::Data, "74 13 0F B7 C0 48 8D 0D ?? ?? ?? ?? 48 8B 04 C1", 8, 0x102E31, "mod (diagnostics)"},
+    {"BioGamerProfile::ApplyGraphicsOptions", kApplyGraphicsOptions, Kind::Function,
+        "40 53 48 83 EC 30 48 8B 0D ?? ?? ?? ?? 48 8B DA 48 89 7C 24", 0, 0, "mod (shadow options)"},
     // ApplyGraphicsOptions' two stores of the profile's shadow option.
     {"GSystemSettings.DynamicShadows", kDynamicShadowsSetting, Kind::Data,
         "?? ?? 00 00 00 00 89 05 ?? ?? ?? ?? 89 05 ?? ?? ?? ?? F3 0F 11 05 ?? ??", 8, 0x9FF46D, "mod (system settings)"},
@@ -346,7 +353,16 @@ inline constexpr le1::MotionBlurProxyPair kMotionBlurProxyPairs[] = {
     {0x10931F8, 0x1093158, 0x2723B679797B8B86ull, 0x21761A01E2EB112Full},
 };
 
+// GSystemSettings' live shadow switches on ME2 (0x161ED90 + 0x3F4 / + 0x3F8, UBOOLs: the scale-set table 0x394060 pairs the
+// names with them). No code re-applies them but the console's scale set (research/62 "The shadows at their source"), so
+// game/SystemSettings reads them and sends the shadow keys again only when one reads on. DynamicShadows has no unique
+// reference of its own: it is checked through its neighbour's entry (the same object, 4 bytes before).
+inline constexpr std::uint32_t kLightEnvironmentShadowsSetting = 0x161F188;
+inline constexpr std::uint32_t kDynamicShadowsSetting = kLightEnvironmentShadowsSetting - 4;
+
 inline constexpr Entry kTable[] = {
+    {"GSystemSettings.LightEnvironmentShadows", kLightEnvironmentShadowsSetting, Kind::Data,
+        "00 00 01 74 0C 44 39 3D ?? ?? ?? ?? 41 8B C7 75", 8, 0x18C42F, "mod (system settings)"},
     // The host's hooks.
     {"UObject::ProcessEvent", kProcessEvent, Kind::Function, "40 55 41 56 41 57 48 81 EC 90 00 00 00 48 8D 6C 24 20 48 C7", 0, 0,
         "host, mod"},
@@ -616,7 +632,17 @@ inline constexpr le1::MotionBlurProxyPair kMotionBlurProxyPairs[] = {
     {0x1157EC8, 0x1157E28, 0x682EAA364BF8D6F0ull, 0x2A143EDF5F7AC152ull},
 };
 
+// GSystemSettings' live shadow switches on ME3 (0x189A410 + 0x414 / + 0x418, UBOOLs: the scale-set table 0x3AB0F0). A
+// profile-apply function (0xC08940) sets DynamicShadows from option 124 (research/62 "The shadows at their source"), so
+// game/SystemSettings reads both and sends the shadow keys again only when one reads on.
+inline constexpr std::uint32_t kDynamicShadowsSetting = 0x189A824;
+inline constexpr std::uint32_t kLightEnvironmentShadowsSetting = 0x189A828;
+
 inline constexpr Entry kTable[] = {
+    {"GSystemSettings.DynamicShadows", kDynamicShadowsSetting, Kind::Data,
+        "?? ?? 40 0F 94 C0 89 05 ?? ?? ?? ?? 48 8B 03 4C 8D 44 24 40 BA 38 00 00", 8, 0xC089F6, "mod (system settings)"},
+    {"GSystemSettings.LightEnvironmentShadows", kLightEnvironmentShadowsSetting, Kind::Data,
+        "00 00 01 74 0C 44 39 3D ?? ?? ?? ?? 41 8B C7 75", 8, 0x1A2A0F, "mod (system settings)"},
     {"MotionBlurProxy::Render", kMotionBlurProxyRender, Kind::Function, "48 8B C4 56 57 41 54 41 56 41 57 48 81 EC 80 00 00 00 48 C7 40 A0 FE FF FF FF", 0, 0, "motion blur guard"},
     {"NoBlurProxy::Render", kNoBlurProxyRender, Kind::Function, "48 8B C4 56 57 41 54 41 56 41 57 48 81 EC 80 00 00 00 48 C7 40 A0 FE FF FF FF", 0, 0, "motion blur guard"},
     {"MotionBlurProxy.Pair1.Blur", 0x1154B20, Kind::Data, "48 8D 05 ?? ?? ?? ?? 48 89 03 48 85 FF 74 0A F3", 3, 0x3D5314, "motion blur guard"},
