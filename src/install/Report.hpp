@@ -165,7 +165,12 @@ struct Moment {
     std::string gameMode;      // the mod's game mode number, as text
     std::string snapshot;      // the snapshot's file name in the zip
     double recentSeconds = 0;  // the movements before the menu opened (recording/recent.mevrrec)
-    bool Any() const { return !description.empty() || !map.empty() || !snapshot.empty() || recentSeconds > 0; }
+    // The people of a conversation held in the world before the menu opened (scene/scene-trail.json, lane POSE1): how many
+    // trails, the events (pose jumps, facing turns) and of them the pose jumps.
+    int sceneTrailPeople = 0;
+    int sceneTrailEvents = 0;
+    int sceneTrailJumps = 0;
+    bool Any() const { return !description.empty() || !map.empty() || !snapshot.empty() || recentSeconds > 0 || sceneTrailPeople > 0; }
 };
 // The level, the weapon and the game mode from a snapshot's JSON ("mod": the mod's state); the others stay empty.
 Moment ParseMoment(std::string_view snapshotJson);
@@ -252,6 +257,9 @@ struct Options {
     std::int64_t now = 0;              // the zip's name and times (0: now)
     std::string description;           // the player's own words (the in-game menu's dictation)
     std::filesystem::path recent;      // the last seconds of movement (plugin/TestLoop's SaveRecent), added as recording/recent.mevrrec
+    // The scene's people before the menu opened (game/SequelContinuity.inc's %LOCALAPPDATA%\MEVR\reports\scene-trail.json), added as
+    // scene/scene-trail.json when it was written within the last 15 minutes (a menu report; empty: none asked).
+    std::filesystem::path sceneTrail;
     int keepNewest = 0;                // > 0: afterwards only the newest this many MEVR-report-*.zip stay in the folder written to
     bool deferResult = false;          // Write leaves report.result to WriteResult (a send to the relay comes first)
     bool noZip = false;                // Write only finishes REPORT.md (development mode's inbox takes the files: WriteInbox)

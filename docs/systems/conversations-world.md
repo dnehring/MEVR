@@ -542,6 +542,79 @@ player (`cw::SquadFormation`, 1.7 m out, 0.5 m back, facing the owner) when the 
 instead of staying behind the player; log `conversation world: squad: <who>'s walk into the ring was refused by the AI at once: it
 walks N m to its side beside you instead (worldSquadFallback ...)`, the squad's console line counts them.
 
+## Continuity: no drawn body pops (the sequels; lane POSE1, 2026-11-29)
+
+[research/le2-conversations-in-world.md section 21](../../research/le2-conversations-in-world.md) is the record (the owner, of
+Jacob on Lazarus: "characters would almost have discrete animation frames and they wouldn't transition"; "Ideally I want a robust
+fix"). ME2's director re-stages people at every camera cut (every 3-4 s) and each line starts its own pose; the flat game hides each
+pop behind its cut, the player's place sees all of them. A continuity layer on the shared core, the sequels' adapter
+`game/SequelContinuity.inc` (included by `game/SequelConversationWorld`); ME1's `game/ConversationWorld` is unchanged (its compiled
+code compared) and free to adopt the core:
+- **The property** (the live audit's `pose-jump`, `cw::JudgeMotion` in `core/vr/SceneContinuity`): no drawn body part of a scene's
+  person moves faster than a body could, a real walk excused (ours, the circle's, a matinee's track). After the camera's update (the
+  last thing before the frame is drawn) each person of a held conversation is sampled: the pawn's yaw (a turn past max(15 deg,
+  240 deg/s x the tick)), its place (8 cm, 3 m/s) and its pelvis and head in the body mesh's component space (8 cm, 3 m/s).
+  `conversation world: pose jump: <who> <what> in one tick of N ms (at N s, entry E (N s into it), shot S)` per jump (the first 40
+  a scene), the audit's `conversation world: audit: pose-jump: ...` once, the summary's `audit` (`poseJumps`, `poseJumpYaw`,
+  `poseJumpPlace`, `poseJumpPose`, `poseJumpMaxDeg`, `poseJumpMaxCm`, `poseJumpWho`, `poseJumpWhat`, `poseJumpAtS`, and the facing's
+  `facingKept`/`Held`/`Eased`/`Reface`), the records' `motion` (judged by `tools/scene_audit.py`'s `pose-jump`), the end's
+  `conversation world: continuity: conversation N: ...` (per person, and how many jumps came within 0.25 s of a new line or shot;
+  shots are counted by the director's near plane changing). Keys `[Cinematics] worldPoseJumpDeg` (15), `worldPoseJumpCm` (8): the
+  measure's floors only.
+- **The pose** (`core/ik/Inertial`, `engine/ScenePose`): inertialization (David Bollo, GDC 2018) or dead blending (Daniel Holden,
+  2023: the drawn pose carried on along its decaying velocity, half-life 0.15 s, blended to the game's new pose by a smoothstep over
+  the blend time), one key `[Cinematics] worldPoseBlendKind = inertial | dead`, `mevr convo poseblend inertial|dead`: each person's
+  body mesh goes
+  through engine/BonePose's UpdateSkelPose hook (`scene_pose::AfterPose`, the sequels only, before the hair stage); where a bone moved
+  faster than `worldPoseSpeedMS` (4 m/s, or 900 deg/s of its local rotation) since the last animated pose, the pose is drawn from the
+  one drawn last plus an offset per bone in its parent's space (so bone lengths hold) that decays to nothing, critically damped,
+  over `worldPoseBlendS` (0.4 s), the drawn motion's velocity carried in; between pops the game's pose is drawn untouched (the
+  gestures, the look-at chain). The face's bones (everything below the head bone) keep the animation's own local transforms on the
+  blended head, so the lip sync never lags. The helper bones (the IK targets `LHIK`/`RHIK`, the IK poles `*-Swivel`, `God`, `Camera`)
+  are left out of the pop test. A big pop's blend is stretched so no bone glides faster than `worldPoseGlideMS` (2.5 m/s), at most
+  2 s; a gap wider than 3 m is no body's motion (a broken machine's parts, a teleport: the catwalk's sabotaged mech jumped 65 m) and
+  is taken as the game draws it. **The root lock** (`worldPoseRootLock` 1, `worldPoseRootLockM` 0.3; `mevr convo rootlock
+  on|off|auto`): a pelvis that jumps more than 0.3 m in one pose (a line's animation starting the body metres off its pawn, the
+  stage having expected the pawn on another mark) is drawn where it stood, the whole pose shifted back, until the animation's pelvis
+  is back within 5 cm. A mesh not posed for 0.12 s or more starts over. `[Cinematics] worldPoseBlend` (1),
+  `mevr convo poseblend on|off|auto`; log `scene pose: <mesh>'s skeleton bound: N bones, N of them the face's`, `conversation world:
+  pose blend: conversation N: <who>: N pops (the last <bone> N cm / N deg at N s), blended in N of N poses, offsets at most ...,
+  N us a pose`.
+- **The facing** (`cw::StepSceneFacing`): a facing the scene sets at once (a cut's re-stage, a line's SetFacing key) is never drawn
+  at once: within `worldTurnKeepDeg` (10) of the facing drawn it is dropped (they keep what they were doing); one that would turn
+  someone engaged with the player (the speaker or the one spoken to, looking at him, within `worldTurnWithinM` 4 m, `cw::MayReface`)
+  away from him past `worldTurnComfortDeg` (80) is held (ME1's rule); any other becomes a turn at up to `worldTurnDegPerS` (60, ME1's
+  eased turn `cw::TurnStepDeg`), so they still end up facing where the director meant; a turn the game makes gradually is followed.
+  ME1's re-face for the player (`cw::StepAttention`: past 80 degrees for `worldTurnDwellS` 1 s, to `worldTurnSettleDeg` 40) and its
+  way home `worldTurnHomeS` (3 s) after the last line with him run on top. Written after the camera's update as the pawn's rotation
+  and its desired rotation (`Engine.Actor.SetRotation`, `SFXGame.BioPawn.BioSetDesiredRotation`; ReflectCheck `CheckSceneContinuity`).
+  ME1's key `[Cinematics] worldTurn` (roles; `off`: the game's facings, set at once), `mevr convo facing on|off|auto`; log
+  `conversation world: facing: <who> at N s (entry E, shot S): facing kept|held|eased|re-face|home: ...` (the first 16 of each).
+  ME3's stunt actors (no pawn) keep their facing; their pose is blended.
+- **The camera's cheats dropped** (the owner's yes of 2026-11-29; `cw::JudgeCameraCheat`): many re-stages at a cut only frame the
+  director's camera. A facing set at once whose new facing points toward the director's camera of the new shot (the game's camera
+  after its update) by `worldCheatGainDeg` (10) more than the facing drawn, with its placement moving at most `worldCheatPlaceM`
+  (0.6 m), and no nearer the one the person attends to (its look target, else its part's partner), is a cheat: dropped (they keep
+  what they were doing). `[Cinematics] worldCameraCheats = drop | keep` (drop), `mevr convo cheats drop|keep|auto`; log
+  `conversation world: facing: <who> ...: facing cheat dropped: the scene's facing N deg points N deg off the director's camera, the
+  one drawn N (...)`.
+- **A real re-stage out of the player's sight** (the owner's yes of 2026-11-29): one the rules above turn to is carried out at once
+  while the person is out of the player's sight (both its head and its middle outside the drawn view's cone of
+  `worldRestageViewDeg` 70 degrees, or behind him); seen, it waits up to `worldRestageWaitS` (3 s) for that, and then turns in view
+  at the natural rate. The same for a place: someone the circle, the squad's formation and the owner's stay leave alone (bystanders),
+  asked onto a mark farther than `worldRestageKeepM` (0.5 m; nearer is dropped), is put there out of sight (`Actor.SetLocation`, never
+  in view) or walks there with the game's AI after the wait (the circle's walker, kind `restage`). `[Cinematics] worldRestageMoves`
+  (1; 0 turns both waits off), `mevr convo restage on|off|auto`; logs `facing deferred`, `facing out of sight`, `facing timed out`,
+  `conversation world: re-stage: <who> ...` (deferred, out of sight after N s, walked). The stage once per conversation (one place
+  per person for the whole scene) is a later lane's.
+- **The place** otherwise unchanged: the stage's placements of the people kept are withheld at the source and a jump of 0.3-6 m
+  undone before the frame is drawn (above); the property measures what is left.
+- **The report's trail**: the last 30 s of each person of the conversations held in the world (place, yaw, pelvis and head against
+  the pawn at 10 Hz; every pose jump and facing decision), written to `%LOCALAPPDATA%\MEVR\reports\scene-trail.json` as our menu
+  opens (`NoteMainMenu`, no host change), removed when no scene was held in those 30 s; MEVR Setup's menu report copies a fresh one
+  (15 minutes) as `scene/scene-trail.json` and names it in REPORT.md's "The moment". `[Cinematics] worldSceneTrail` (1),
+  `mevr convo trail` writes it now; `mevr convo motion` prints the scene's counts.
+
 ## The scene ledger: every scene's error rate without playing it (lane SCN1)
 
 [research/98](../../research/98-scene-ledger.md) (2026-11-28) answers the owner's "which scenes are troublesome, without playing

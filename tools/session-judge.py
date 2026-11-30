@@ -245,6 +245,17 @@ RULES = [
          pattern=r"^posture: the game didn't take the (\w+) after",
          detail=lambda m: m.group(1),
          why="a crouch or stand the mod asked for never happened"),
+    # First-person scenes on the sequels (lane POSE1, game/SequelContinuity.inc): someone of a held conversation drawn moving faster
+    # than a body could (the owner's "discrete animation frames" of Jacob, 2026-11-29), and the people's pose blend stopping.
+    dict(id="scene-pose-jump", severity="warn",
+         pattern=r"^conversation world: audit: pose-jump: (.+?) in one tick",
+         detail=lambda m: m.group(1),
+         why="someone of a first-person conversation was drawn moving faster than a body could: a facing, place or pose set at once "
+             "at a camera cut or a line's start (research/le2-conversations-in-world.md section 21)"),
+    dict(id="scene-pose-blend-stopped", severity="bad",
+         pattern=r"^conversation world: pose blend: .*the stage stopped",
+         why="the scene's people's inertial blend (engine/ScenePose) met an access violation and stopped for the session: every "
+             "cut's re-stage and line start pops again"),
     dict(id="message-box-in-play", severity="note",
          pattern=r"^\[MEVR-CROSSHAIR\] tag=MessageBox",
          when=lambda m, s, t: s.on_foot is not False,

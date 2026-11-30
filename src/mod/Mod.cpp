@@ -2293,6 +2293,10 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         // The sequels' conversations in the world, ME1's rules (T49): after world_ui, its Hold is ours in mode 5 (ME2) or 7 (ME3).
         // Its source hooks (engine/ConversationHooks) and their providers are its own: ME1's modules below don't tick here.
         EnsureConversationHooks();
+        // Our menu's state (the report's scene trail is written as it opens) and the people's pose blend's hook (lane POSE1).
+        game::sequel_conversation_world::NoteMainMenu(MEVR_HOST_HAS(mainMenu) && gHost->mainMenu != nullptr &&
+            (gHost->mainMenu() & kMainMenuOpen) != 0);
+        if (game::sequel_conversation_world::WantsPoseHook()) EnsureBonePoseHook();
         game::sequel_conversation_world::Tick(ConversationWorldLink());
         // Scene actions (research/75): after the scene's tick, the player performs Shepard's scripted hand action in a held scene.
         {

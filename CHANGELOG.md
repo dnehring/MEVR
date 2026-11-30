@@ -7,6 +7,15 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Mass Effect 2 and 3, first-person conversations (experimental): people no longer jump from pose to pose.** The game re-stages
+  everyone at each camera cut and starts every line from a new pose; the flat game hides that behind its cut, but standing in the
+  scene you saw Jacob snap to a new facing, or start a line two metres away and walk backward to where he stood. Now a new pose
+  blends in from the one before (the gestures and the lip sync keep playing), a line that would start someone away from where they
+  stand plays in place, and a new facing becomes a turn at a natural pace; little turns that only framed the game's camera are
+  dropped, and a bigger change happens while you're looking elsewhere when it can. Someone talking to you no longer swings away from
+  you at a cut. Checked by script on Mass Effect 2, not yet in a headset. The menu's Report a bug now also keeps the last 30 seconds
+  of where the people of the scene stood and turned.
+
 - **Mass Effect 2 and 3, first-person conversations (experimental): walking around a conversation keeps to the floor.** The
   left stick no longer walks you through walls or closed doors, off ledges or out of a seat in a scripted scene, and never into a
   trigger the level's script is waiting on (which could start the next scene mid-conversation); you stop a little further from the

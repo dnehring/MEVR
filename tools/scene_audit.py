@@ -80,7 +80,14 @@ RULES = {
     'walk-through-wall': (3, "the player's walk passed through a wall or a closed door"),
     'walk-off-ledge': (3, "the player's walk stepped off a ledge or up a rise past the walk's limit (60 units)"),
     'walk-across-trigger': (3, "the player's walk crossed the edge of a trigger the level's script listens to"),
+    # The owner, of Jacob on Lazarus (2026-11-29; lane POSE1, research/le2-conversations-in-world.md section 21): "characters would
+    # almost have discrete animation frames and they wouldn't transition". A person of the scene drawn moving faster than a body
+    # could in one tick, a real walk excused (the sequels' records' `motion`, the live audit's counts so far: game/SequelContinuity.inc,
+    # cw::JudgeMotion): the facing at once, the place, the pelvis or the head against the pawn. ME1's records have no `motion` yet.
+    'pose-jump': (2, "someone of the scene was drawn moving faster than a body could (a snap at a cut or a line's start)"),
 }
+
+POSE_JUMPS = 1  # pose jumps in a scene (the records' motion.poseJumps, the scene's total so far): a finding from this many
 
 WALK_AUDIT = {  # rule: (the audit's count, the name it gives, when, what it says)
     'walk-through-wall': ('throughWall', 'wallBy', 'wallAtS', 'through {by}'),
@@ -115,6 +122,22 @@ def walk_findings(records):
                         + (' (the guard off)' if guard is False else '')))
             break
     return out
+
+def motion_findings(records):
+    """[(record, detail, who)] of the pose-jump property: the first record whose `motion.poseJumps` (a scene's total so far) reaches
+    POSE_JUMPS, with the last record's totals (the sequels' records since lane POSE1); none for records without `motion`."""
+    for st in records:
+        motion = st.get('motion')
+        if not isinstance(motion, dict) or (motion.get('poseJumps') or 0) < POSE_JUMPS:
+            continue
+        last = records[-1].get('motion') if isinstance(records[-1].get('motion'), dict) else motion
+        n = max(motion.get('poseJumps', 0), last.get('poseJumps', 0))
+        detail = (f"{n} jumps drawn (the facing {last.get('poseJumpYaw', 0)}, the place {last.get('poseJumpPlace', 0)}, the pose "
+                  f"{last.get('poseJumpPose', 0)}; at most {last.get('poseJumpMaxDeg', 0):.0f} deg, {last.get('poseJumpMaxCm', 0):.0f} cm); "
+                  f"the first {motion.get('poseJumpWhat') or '?'} at {motion.get('poseJumpAtS', -1):.1f} s")
+        return [(st, detail, motion.get('poseJumpWho') or '?')]
+    return []
+
 
 STILL_GRIP_M = 0.02      # the controllers count as still within 2 cm in the head's axes
 AUTHORED_CHEST_U = 0.5   # the chest's largest move against the head over a still stretch (units, about cm)
@@ -609,6 +632,8 @@ def findings(records):
                     f"by a walk into the {walk['kind']}")
     for rule, st, detail in walk_findings(records):
         add(rule, st, 'the walk', detail)
+    for st, detail, who in motion_findings(records):
+        add('pose-jump', st, who, detail)
     last_walk = records[-1].get('walkAlong') or {}
     if moment and last_walk.get('pauses', 0) >= WALK_PAUSES:
         add('walk-pauses', records[-1], 'the walk', f"{last_walk['pauses']} pauses, {last_walk.get('pausedS', 0):.0f} s in all")

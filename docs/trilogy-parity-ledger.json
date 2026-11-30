@@ -104,6 +104,7 @@
     "engine/NativesDump",
     "engine/ProcessEvent",
     "engine/ReflectCheck",
+    "engine/ScenePose",
     "engine/SceneView",
     "engine/SelectionGaze",
     "engine/ShadowOptions",
@@ -412,6 +413,7 @@
     "engine/NativesDump",
     "engine/ProcessEvent",
     "engine/ReflectCheck",
+    "engine/ScenePose",
     "engine/SceneView",
     "engine/SelectionGaze",
     "engine/ShadowOptions",
@@ -723,6 +725,7 @@
     "engine/NativesDump",
     "engine/ProcessEvent",
     "engine/ReflectCheck",
+    "engine/ScenePose",
     "engine/SceneView",
     "engine/SelectionGaze",
     "engine/ShadowOptions",
@@ -1375,6 +1378,29 @@
     }
    },
    "namespace": "engine::reflect_check"
+  },
+  "engine/ScenePose": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "ungated"
+    }
+   },
+   "namespace": "engine::scene_pose"
   },
   "engine/SceneView": {
    "games": {

@@ -13,7 +13,9 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -523,6 +525,48 @@ void TestMoment() {
     RCHECK(report::ReadRelayAnswer(502, "<html>").error == "the relay answered 502");
 }
 
+// The scene's people before the menu opened (lane POSE1): the mod's scene-trail.json comes as scene/scene-trail.json when fresh,
+// named in REPORT.md with its counts; an old one (a scene long before) stays out.
+void TestSceneTrail() {
+    namespace fs = std::filesystem;
+    fs::path const local = mevr::tests::TempRoot() / L"report-scene-trail";
+    std::error_code ec;
+    fs::remove_all(local, ec);
+    fs::create_directories(local / L"reports", ec);
+    fs::path const trail = local / L"reports" / L"scene-trail.json";
+    {
+        std::ofstream out(trail, std::ios::binary);
+        out << R"({"kind": "mevr-scene-trail", "version": 1, "game": "LE2", "people": [{"name": "Jacob", "rows": [[-1.0, 0, 0, 0, 90]]},)"
+               R"( {"name": "Wilson", "rows": []}], "events": [{"t": -2.0, "what": "pose-jump", "detail": "yaw 74 deg"},)"
+               R"( {"t": -1.5, "what": "facing eased", "detail": "x"}]})";
+    }
+    report::Options options;
+    options.game = mevr::install::GameId::LE2;
+    options.localData = local;
+    options.halcyonLog = local / L"no-renderer-log.txt";  // (not the machine's own)
+    options.description = "Jacob jumped";
+    options.sceneTrail = trail;
+    report::Redactor const none({}, {}, {});
+    report::Bundle const b = report::Collect(options, none);
+    bool const has = std::any_of(b.files.begin(), b.files.end(), [](report::File const& f) { return f.name == "scene/scene-trail.json"; });
+    RCHECK(has);
+    RCHECK(b.moment.sceneTrailPeople == 2 && b.moment.sceneTrailEvents == 2 && b.moment.sceneTrailJumps == 1);
+    std::string const md = report::BuildReportMd(b);
+    RCHECK(Has(md, "scene/scene-trail.json (2 trails at 10 Hz"));
+    RCHECK(Has(md, "2 events, 1 of them pose jumps"));
+    // An hour old: not this moment's.
+    fs::last_write_time(trail, fs::file_time_type::clock::now() - std::chrono::hours(1), ec);
+    report::Bundle const old = report::Collect(options, none);
+    RCHECK(std::none_of(old.files.begin(), old.files.end(), [](report::File const& f) { return f.name == "scene/scene-trail.json"; }));
+    RCHECK(old.moment.sceneTrailPeople == 0);
+    // No trail asked (a report from MEVR Setup itself): none, whatever is there.
+    fs::last_write_time(trail, fs::file_time_type::clock::now(), ec);
+    options.sceneTrail.clear();
+    report::Bundle const notAsked = report::Collect(options, none);
+    RCHECK(std::none_of(notAsked.files.begin(), notAsked.files.end(), [](report::File const& f) { return f.name == "scene/scene-trail.json"; }));
+    fs::remove_all(local, ec);
+}
+
 // Development mode (research/101 "Local mode"): the report unpacked into the inbox, report.json beside it, the newest kept.
 void TestInbox() {
     namespace fs = std::filesystem;
@@ -597,6 +641,7 @@ void RunReportTests(int& failures) {
     TestReportMd();
     TestMoment();
     TestInbox();
+    TestSceneTrail();
     TestOtherGamesCrashAndStore();
     TestMarks();
 }

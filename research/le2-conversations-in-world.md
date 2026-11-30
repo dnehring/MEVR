@@ -1386,4 +1386,153 @@ turned him again. The player's movement does not move him (the circle formed onc
 **Cause:** the sequels have no body re-face: ME1 turns someone the stage turns toward Shepard's hidden mark or away from the one
 they talk to, at an eased pace (`worldTurn`, `cw::MayReface`, `StageFacingForPlayer` in `game/ConversationWorld.cpp`); the
 parity ledger's G36 names it as a gap. **Not fixed here**: the port of ME1's re-face to `game/SequelConversationWorld` is the
-next step.
+next step. (Done in section 21, where the measurement found a second, larger cause.)
+
+## 21. Continuity: no drawn body pops (lane POSE1, 2026-11-29)
+
+**The owner's words** (the session of report `2026-11-29-204726-LE2`, read only): "characters would almost have discrete animation
+frames and they wouldn't transition"; of Jacob, "standing still, and then a next animation frame where it's as if he was walking
+backward and then stood up back to his position"; and later, of the fix, "Ideally I want a robust fix. I don't know how we can have
+a good enough rule that will make the scene more dynamic". Their design answers during the lane (relayed by the coordinator): continuity
+first (a re-stage near where someone stands is dropped), no near-enough thresholds as the main mechanism but a layer that keeps
+every drawn body continuous, dead blending as an A/B against inertialization, the camera's cheats dropped, a real re-stage carried
+out out of the player's sight, and ME1's transitions not taken as the model ("ME1 still has some strange behaviors").
+
+### 21.1 The measure (the property)
+
+`cw::JudgeMotion` (`core/vr/SceneContinuity`, unit-tested): after the camera's update (the last game-thread point before the frame
+is drawn; UE3 updates the cameras after every actor's tick), each person of a held conversation is sampled: the pawn's yaw and
+place, and the pelvis and head bones in the body mesh's component space (against the pawn). A tick's change faster than a body
+moves is a jump: the yaw past max(15 deg, 240 deg/s x the tick), the place past max(8 cm, 3 m/s x the tick), a bone past max(8 cm,
+3 m/s x the tick); a real walk (ours, the circle's, a matinee's track) excuses the place and the yaw. The live audit's `pose-jump`,
+per jump `conversation world: pose jump: ...` with the line's entry, the time into it, the director's shot count (each new near
+plane) and the time into the shot; the end's `conversation world: continuity: ...`; the summary's and the records' counts
+(`tools/scene_audit.py`'s `pose-jump`).
+
+### 21.2 Before: what pops, and why (the fake headset, 2026-11-29 22:08-22:25, session `20261129-220653-228-LE2-pose1`)
+
+Played with `tools/scene-reach.ps1` (Lazarus's fixtures; the fake headset runs at about 30 fps, so a tick is 31-37 ms) and
+`mevr convo facing off`, `mevr convo poseblend off` (the old behaviour):
+
+| Scene | Jumps | Facing | Pose | Within 0.25 s of a new line | Largest |
+|---|---|---|---|---|---|
+| `procer_leading_intro_d` (Jacob, the catwalk; 10 lines, 8 shots) | 9 | 3 | 7 | 5 | Jacob yaw 50 deg, pelvis 28 / head 35 cm |
+| `procer_vixen_intro_d` (Miranda, Jacob, Wilson; 12 lines, 9 shots) | 21 | 6 | 16 | 12 | Jacob's pelvis 241 cm, Wilson's 134, Miranda's 83 |
+
+Two causes, both seen in the per-jump lines:
+1. **The facing set at once** at a cut or a line (`SetPositionRotator`'s facing-only path, section 2): Jacob 50 and 40 degrees in
+   one tick on the catwalk, Wilson 25 and 37, Miranda 25, 31 and 45 at the shuttle bay. This is section 20.2's cause.
+2. **The line's own start pose, metres off the pawn** (the brief's second suspect, now measured): at the first frame of entry 7
+   Jacob's pelvis and head jump 241 and 238 cm in the mesh's own space, Wilson's 134 cm, and Miranda's 83 cm at entry 8; for the next
+   0.2 s Jacob's pelvis moves 10 cm a tick (3 m/s) back toward the pawn. The flat game moves the actor onto the stage's mark and cuts;
+   the line's animation walks the body in from its authored start. With the placement withheld (people kept where they stand,
+   ME1's rule) the body starts metres from its pawn and walks back to it: the owner's "walking backward and then stood up back to his
+   position". The mech beside Jacob on the catwalk (`SFXPawn_ProCer_SabotagedMech_0`) pops 12-22 cm at each of its line starts.
+
+### 21.3 What was built (shared core, the sequels' adapter; ME1 unchanged)
+
+- `core/ik/Inertial` (unit-tested, `tests/InertialTests.cpp`): the pose blend. Inertialization (Bollo, GDC 2018: an offset per bone
+  in its parent's space, critically damped, the drawn velocity carried in) or dead blending (Holden 2023: the drawn pose carried
+  along its decaying velocity, smoothstep to the game's), one key (`worldPoseBlendKind`); a pop is a bone moving faster than 4 m/s
+  or 900 deg/s between two animated poses (the IK helper bones, `LHIK`/`RHIK`, left out of the test: they jump by design); the blend's
+  time stretched so no bone glides faster than 2.5 m/s (`worldPoseGlideMS`; the critically damped offset's fastest is about
+  1.74 x0 / T); the face (everything below the head) keeps the animation's own local transforms, so lip sync never lags. The root
+  lock (`StepRootLock`): a pelvis that jumps more than 0.3 m in one pose is drawn where it stood, the whole pose shifted back, until
+  the animation's pelvis is back within 5 cm (the walk-in played in place).
+- `engine/ScenePose`: the stage in engine/BonePose's UpdateSkelPose hook for the published meshes (the sequels only; before the hair
+  stage). No static initializer nor TLS: ME1's mod links its code (as every game's, unreferenced) and never runs it.
+- `core/vr/SceneContinuity` (unit-tested, `tests/SceneContinuityTests.cpp`): the property, the facing (`StepSceneFacing`: kept within
+  10 deg, the camera's cheats, ME1's hold for the player, out of sight at once, else a wait of up to 3 s, else ME1's eased turn at
+  60 deg/s; ME1's re-face and way home on top), the cheat test (`JudgeCameraCheat`).
+- `game/SequelContinuity.inc`: the adapter (the facts from the game, the writes after the camera's update: `Engine.Actor.SetRotation`
+  and `SFXGame.BioPawn.BioSetDesiredRotation`, the meshes to the stage each tick, the deferred places, the trail for the menu's
+  report); `docs/systems/conversations-world.md` "Continuity" has every key and log line.
+
+### 21.4 After (the first stretch's second pass: the inertial blend and the facing, no root lock, no cheats nor out-of-sight yet)
+
+| Scene | Jumps | Facing | Pose | Largest |
+|---|---|---|---|---|
+| `procer_vixen_intro_d` | 15 (was 21) | 0 (was 6) | 15 | 19 cm a tick (was 241 cm at once) |
+
+Every one of the 15 left is the blend's glide of entry 7's and 8's big pops (10-19 cm a tick for 0.2 s, 3-6 m/s): the reason for the
+stretched blend time and the root lock (21.5). The facing: Jacob eased 7 times (the scene's largest at once 28 deg), Wilson 6 (36),
+Miranda 4 (127) with 2 re-faces for the player and 1 way home. The blend's cost: 8-11 us a pose on average, at most 657 us (Miranda's
+first, binding her skeleton), 110-142 bones each (33-61 the face's). `procer_leading_intro_d`'s second play did not start (the
+scene-reach fire found no start: section 21.6) and `procer_techpwrs_tutor_a`'s approach stalled in both passes (as in lane RUNS1).
+
+### 21.5 The owner's additions, built the same day
+
+- **The root lock and the glide limit** (21.3): from 21.4's data, the line-start pops were the body put metres off its pawn and
+  walked back; the blend alone turned a 2.41 m pop into a 0.4 s glide (6 m/s). Now the pelvis is held where it stood and the blend's
+  time is stretched to keep under 2.5 m/s.
+- **Dead blending** as an A/B (`worldPoseBlendKind`, `mevr convo poseblend dead`).
+- **The camera's cheats dropped** (`cw::JudgeCameraCheat`; `worldCameraCheats`, `worldCheatGainDeg` 10, `worldCheatPlaceM` 0.6): a
+  re-stage whose new facing points toward the director's camera of the new shot (the game's camera after its update) 10 degrees or
+  more than the old facing did, moving the place at most 0.6 m and turning no nearer the one the person attends to.
+- **A real re-stage out of the player's sight** (`worldRestageMoves`, `worldRestageWaitS` 3, `worldRestageViewDeg` 70,
+  `worldRestageKeepM` 0.5): a facing, or a bystander's place (never someone the circle, the squad or the owner's stay holds), carried
+  out at once while the person is outside the drawn view's 70-degree cone about where the head faces (head and middle both), else
+  waited for up to 3 s from the first deferred word (a newer word replaces the old one, the wait goes on), then turned to in view at
+  60 deg/s or walked to with the game's AI. Never a teleport in view.
+
+### 21.6 The numbers (fake headset, 2026-11-29; four launches, sessions under `%LOCALAPPDATA%\MEVR\sessions`)
+
+The second stretch onward ran at about 125 fps (8 ms ticks; the first at 32 fps had builds of mine loading the machine), and from
+the third the property counts what the player could see apart from what happened out of his sight (the replayed head looks one way,
+so in Miranda's scene most of the line-start pops happen beside or behind the view).
+
+| Scene, pass | Session | Drawn jumps (seen + out of sight) | Facing | Pose | Notes |
+|---|---|---|---|---|---|
+| catwalk, off (the old snaps) | `...220653-228-LE2-pose1` | 9 | 3 | 7 | Jacob 50 deg, 35 cm; the mech 12-22 cm at its lines |
+| catwalk, off | `...224942-617-LE2-pose1c` | 3 + 6 | 3 | 1 | the same scene, the split measure |
+| catwalk, all on (inertial) | `...223148-847-LE2-pose1b` | 0 | 0 | 0 | Jacob: 30 re-aims under 10 deg kept, 4 deferred (the wait's reset, fixed after) |
+| Miranda, off | `...220653-228-LE2-pose1` | 21 | 6 | 16 | 12 at line starts; Jacob 241 cm, Wilson 134, Miranda 83 |
+| Miranda, off | `...224942-617-LE2-pose1c` | 1 + 20 | | | |
+| Miranda, blend and facing only (no lock) | `...220653-228-LE2-pose1` | 15 | 0 | 15 | every one the blend's glide of a 2.4 m pop |
+| Miranda, all on (inertial) | `...223148-847-LE2-pose1b` | 6 | 6 | 0 | the 6: facings applied out of sight on purpose |
+| Miranda, all on (dead) | `...223148-847-LE2-pose1b` | 7 | 7 | 0 | the 7 out of sight likewise; 4 camera cheats dropped |
+| Miranda, all on (inertial, final) | `...224942-617-LE2-pose1c` | 0 + 8 | 0 | 0 | 12 facings out of sight, 1 waited 0.7 s, 2 cheats dropped |
+| catwalk, all on (inertial, final) | `...230606-002-LE2-pose1d` | 0 + 1 | 0 | 0 | Jacob: 3 deferred, 2 timed out and turned in view; the mech's blend at most 0.98 s |
+| Miranda, all on (dead, final) | `...230606-002-LE2-pose1d` | 0 + 7 | 0 | 0 | 10 facings out of sight, 1 waited 0.8 s |
+
+So on both scenes, from the old snaps to the final defaults: the jumps the player could see 3 to 0 (catwalk) and 1 to 0 (Miranda),
+every jump drawn 9 to 1 and 21 to 7-8, the pose jumps 7 to 0 and 16 to 0; what is left is out of his sight by design (a re-stage's
+facing taken while he looks elsewhere).
+
+The blend, per person and scene (inertial): Jacob 14-80 pops, Wilson 36-139, Miranda 6-24 (most from finger and IK-helper bones; the
+helpers left out of the test since); the root lock engaged once each in Miranda's scene and held 84 cm (Miranda), 134 cm (Wilson) and
+241-249 cm (Jacob) for the rest of their line; the longest blend 0.45-1.7 s; 9-20 us a pose on average, at most about 0.6 ms (binding
+a skeleton). Dead blending and inertialization both leave no pose jump in sight; dead blending's blends ran longer (1.18-1.45 s
+against 0.58-1.73 s) for the same pops; inertialization stays the default (`worldPoseBlendKind = inertial`), the A/B a key away.
+
+**The mech**: on the catwalk the sabotaged mech's skeleton jumps up to 65 m between poses (a broken machine's parts), 751 pops in a
+minute, and the blend had stretched to 45 s and drawn it in between poses the whole scene (the second stretch). Since then a gap over
+3 m is taken as the game draws it, and no blend lasts over 2 s.
+
+**The camera's cheats**: 0 on the catwalk, 2-4 in Miranda's scene (Jacob, 12 deg nearer the lens, his place unchanged, a little away
+from whom he attends to). The rule fires rarely; the other re-stages' camera angles are now in their log lines.
+
+**Not reached by script**: `procer_techpwrs_tutor_a` (Jacob and Wilson's tech-powers lesson): scene-reach's approach stalls 0.01 m short
+of a waypoint (as lane RUNS1 found), and standing the player in its `BioTriggerVolume` by `mevr setloc` began nothing in 10 s (the
+level's state gates it). `procer_leading_intro_d` plays once per launch: its second play's fire finds no start (both stretches).
+
+### 21.7 What is not done, and the follow-ups
+
+- **The headset**: nothing here was seen by a person; the property is a measure, not an eye (notes/headset-checklist.md has the
+  line). Open questions for that check: does a 2.4 m walk-in played in place (the root lock) read as a shuffle; do bodies that
+  blend for 0.4-1.7 s at a line start look slow; do the out-of-sight facings ever catch the eye at the edge of the view (the cone is
+  70 degrees, `worldRestageViewDeg`).
+- **ME3**: built and unit-tested, not run (its stunt actors take the pose blend, their facing stays the scene's).
+- **The tech-powers lesson** was not reached by script (21.6).
+- **Bones that flip**: a finger's or an IK helper's local rotation jumps 160-180 degrees at some pops (`offsets at most ... 167 deg
+  (LeftRingFinger)`): blended, a finger turns over half a second; seen by no one yet.
+- **The canary** for `pose-jump` on ME2 waits for the set's baselines played with the continuity on (`tools/scene-audit-canaries.json`).
+- **ME1** (not changed here; for its batch with its regression set): its keep-in-place eases every facing set at once for anyone not
+  engaged with the player (no keep under a few degrees, no camera-cheat test, no out-of-sight carry), so the director's per-shot
+  re-aims become a string of small visible turns; its "gradual" test (under max(2, 360 x the tick) degrees: 12 degrees at 30 fps)
+  follows the game's at-once facings below that size in one tick, and its eased turn's goal is dropped 1 degree short, so the stage
+  re-asserting the facing ends each turn with a one-tick snap; it has no pose blend and no root lock, so a line's start pose pops (and
+  a walk-in from a withheld mark would walk back to the pawn, as Jacob's did here); a placement the game repeats (`cw::Insists`, up to
+  1 m) is accepted at once, a snap; its walk to the stage's marks (`worldWalk = 1`) walks people in view after 2.5 s with no
+  out-of-sight carry. `cw::StepSceneFacing`, `cw::JudgeMotion`, `ik::inertial` and `engine/ScenePose` are written to take ME1's
+  adapter as they are.

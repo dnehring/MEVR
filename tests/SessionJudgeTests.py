@@ -99,6 +99,9 @@ BAD = [
     # ME3 with hdrDisplay = 0 (lane STEREO2, 2026-11-29): the title's 8-bit swap chain resized to float at startup.
     line(83, "hdr display: the game resized its swap chain: asked 3072x2216 format 10 (2 buffers), now 3072x2216 format 10, on "
          "\\\\.\\DISPLAY1 (hr 0x00000000; 10 display answers so far)"),
+    # Jacob on Lazarus (lane POSE1): the facing set at once at a cut, and the people's blend stopped.
+    line(84, "conversation world: audit: pose-jump: Jacob yaw 74 deg in one tick of 31 ms (entry 3, 0.02 s into it, shot 4) (at 12.3 s)"),
+    line(85, "conversation world: pose blend: conversation 2: Jacob: 3 pops (none), blended in 0 of 10 poses; the stage stopped (an access violation)"),
 ]
 
 # A quiet stretch: the same modules saying the good things, and the excused look-alikes.
@@ -164,7 +167,8 @@ BAD_RULES = ["armik-third-person-on-foot", "armik-anchor-flapping", "traversal-r
              "holster-stays-out", "holster-unasked-draw", "crouchbody-drop-not-crouched", "process-event-off-thread",
              "swapchain-refused", "first-chance-av-ours", "vr-cover-never-covered", "posture-flip-flop", "frame-rate-low",
              "crash-report", "engine-free-corrupt-pointer", "reflect-field-misfit", "traversal-scene-blocked-matinee",
-             "holster-not-taken", "traversal-step-failed", "stereo-flat", "float-swap-chain", "float-swap-chain-resize"]
+             "holster-not-taken", "traversal-step-failed", "stereo-flat", "float-swap-chain", "float-swap-chain-resize",
+             "scene-pose-jump", "scene-pose-blend-stopped"]
 QUIET_RULES = [r for r in BAD_RULES if r != "frame-rate-low"] + ["frame-rate-low"]
 
 root = tempfile.mkdtemp(prefix=f"mevr-tests-{os.getpid()}-")
