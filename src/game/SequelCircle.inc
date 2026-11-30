@@ -269,13 +269,19 @@ bool CircleWalking(void const* actor) {
 }
 
 // Someone we moved by SetLocation: the keep-in-place takes its new place as where it stands.
+std::map<void const*, std::uint64_t> gMovedByUsMs;  // (stage once: a facing set by our own put is never the stage's to drop)
 void NoteMovedByUs(ue3::Object* actor, ue3::Vector const& at) {
+    gMovedByUsMs[actor] = GetTickCount64();
     for (Kept& k : gC.kept) {
         if (k.actor == actor) {
             k.at = at;
             cw::Calm(k.insist);
         }
     }
+}
+bool MovedByUsLately(void const* actor, std::uint64_t withinMs) {
+    auto const it = gMovedByUsMs.find(actor);
+    return it != gMovedByUsMs.end() && GetTickCount64() - it->second <= withinMs;
 }
 
 double FlatUnits(ue3::Vector const& a, ue3::Vector const& b) {

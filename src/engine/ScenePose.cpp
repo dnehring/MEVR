@@ -12,6 +12,7 @@
 #include <array>
 #include <atomic>
 #include <cctype>
+#include <cmath>
 #include <deque>
 #include <iterator>
 #include <string>
@@ -28,6 +29,7 @@ std::array<std::atomic<ue3::Object const*>, kMaxPeople> gWanted{};
 std::atomic<bool> gBroken{false};
 ik::inertial::Settings gSettings;
 ik::inertial::RootLockLimits gRootLock;
+bool gWalkInHold = false;  // Request::walkInHold (lane STAGE1)
 std::uint64_t gPublishedMs = 0;
 std::uint64_t gFirstPublishMs = 0;
 std::uint64_t gRejected = 0;
@@ -47,6 +49,18 @@ struct Entry {
     PersonStats stats;
     bool haveRaw = false;   // the animation's own pelvis last call (before the root lock): its raw jump at a pop
     ik::Vec3 rawPelvis;
+    // The walk-in under the lock (lane STAGE1): the feet (their drawn places last call, component space), the pose drawn last call
+    // (component space: a hold's pose), the pose held while the lock holds (Request::walkInHold), and whether the last call held.
+    int leftFoot = -1;
+    int rightFoot = -1;
+    bool haveFeet = false;
+    ik::Vec3 lastLeftFoot, lastRightFoot;
+    std::vector<ik::Transform> lastDrawn;
+    std::vector<ik::Transform> held;
+    bool holding = false;
+    double holdS = 0.0;       // this hold so far
+    double holdStillS = 0.0;  // ... the animation's pelvis no longer walking
+    bool holdDone = false;    // this lock's hold has ended (one hold per lock)
 };
 // Game thread only. Made on first use (no static initializer: a game that never publishes, ME1, links none of this file).
 std::unordered_map<ue3::Object const*, Entry>& Entries() {
@@ -119,6 +133,8 @@ bool Bind(ue3::Object* mesh, Entry& e) {
         std::string const n = Lower(skel->names[static_cast<std::size_t>(i)]);
         if (head < 0 && n == "head") head = i;
         if (e.pelvis < 0 && n == "pelvis") e.pelvis = i;
+        if (e.leftFoot < 0 && (n == "leftankle" || n == "leftfoot")) e.leftFoot = i;  // (the ME rigs' foot is the ankle)
+        if (e.rightFoot < 0 && (n == "rightankle" || n == "rightfoot")) e.rightFoot = i;
         // The helpers, which jump by design and carry no skin of their own: the IK targets (LHIK, RHIK), the IK poles (*-Swivel:
         // LeftShoulder-Swivel jumped 134 cm with nothing drawn moving), the root's God and Camera.
         bool const helper = (n.size() >= 2 && n.compare(n.size() - 2, 2, "ik") == 0) || n.find("swivel") != std::string::npos || n == "god" ||
@@ -127,6 +143,11 @@ bool Bind(ue3::Object* mesh, Entry& e) {
     }
     e.lock = {};
     e.haveRaw = false;
+    e.haveFeet = false;
+    e.lastDrawn.clear();
+    e.held.clear();
+    e.holding = false;
+    e.holdDone = false;
     int face = 0;
     if (head >= 0) {
         std::vector<std::uint8_t> under(static_cast<std::size_t>(count), 0);
@@ -161,6 +182,7 @@ void Publish(Request request) {
     }
     gSettings = request.settings;
     gRootLock = request.rootLock;
+    gWalkInHold = request.walkInHold;
     gPublishedMs = GetTickCount64();
     if (gFirstPublishMs == 0) gFirstPublishMs = gPublishedMs;
     if (request.meshes.size() > static_cast<std::size_t>(kMaxPeople)) request.meshes.resize(kMaxPeople);
@@ -234,9 +256,13 @@ void AfterPose(ue3::Object* component, float /*deltaTime*/) {
     // The root lock first (a line's start pose metres off the pawn drawn where the person stood), then the blend of what is left.
     double const stepS = dt < 0.002 ? 0.0 : dt;  // (two calls in the same frame, a forced update, are the same frame)
     double rawJump = 0.0;  // the animation's pelvis against its last call (what a pop absorbed: research/103's calibration)
+    double rawFlatSpeed = 0.0;  // ... its flat speed (units/s): the walk-in still walking (lane STAGE1's hold)
     if (e.pelvis >= 0 && e.pelvis < count) {
         ik::Vec3 const raw = pose[static_cast<std::size_t>(e.pelvis)].translation;
-        if (e.haveRaw && stepS > 0.0) rawJump = ik::Length(raw - e.rawPelvis);
+        if (e.haveRaw && stepS > 0.0) {
+            rawJump = ik::Length(raw - e.rawPelvis);
+            rawFlatSpeed = std::hypot(raw.x - e.rawPelvis.x, raw.y - e.rawPelvis.y) / stepS;
+        }
         e.rawPelvis = raw;
         e.haveRaw = true;
     }
@@ -260,9 +286,53 @@ void AfterPose(ue3::Object* component, float /*deltaTime*/) {
             ++e.stats.lockedPoses;
             e.stats.maxLockUnits = std::max(e.stats.maxLockUnits, ik::Length(shift));
         }
+        if (e.lock.locked && stepS > 0.0) e.stats.lockedS += stepS;
     }
-    bool const shifted = e.lock.locked;
+    // The walk-in held (Request::walkInHold, lane STAGE1): while the lock holds and the animation's pelvis still walks, the body drawn
+    // as it was when the lock began (the face's bones the animation's on it); then the blend carries it into the animation's pose.
+    // At most kHoldMaxS (a walk the stage once rule left on the spot is short; a longer one is played shifted after it).
+    constexpr double kHoldMaxS = 2.0;
+    constexpr double kWalkingUnitsPerS = 15.0;
+    bool releasedHold = false;
+    if (gWalkInHold && e.lock.locked && !e.holdDone && e.lastDrawn.size() == static_cast<std::size_t>(count)) {
+        if (!e.holding) {
+            e.holding = true;
+            e.held = e.lastDrawn;
+            e.holdS = 0.0;
+            e.holdStillS = 0.0;
+        }
+        e.holdS += stepS;
+        e.holdStillS = rawFlatSpeed < kWalkingUnitsPerS ? e.holdStillS + stepS : 0.0;
+        if (e.holdS > kHoldMaxS || e.holdStillS >= 0.25) {
+            e.holding = false;  // the walk-in arrived where it stops (or it is too long to hold): the lock's shifted pose from now
+            e.holdDone = true;  // (once per lock)
+            releasedHold = true;
+        }
+    } else if (e.holding) {
+        e.holding = false;
+        releasedHold = true;
+    }
+    if (!e.lock.locked) e.holdDone = false;
+    if (e.holding) {
+        static std::vector<ik::Transform> animated;
+        animated.assign(pose.begin(), pose.end());
+        for (int i = 0; i < count; ++i) {
+            std::size_t const u = static_cast<std::size_t>(i);
+            int const p = e.parents[u];
+            if (e.blended[u] != 0 || p < 0) {
+                pose[u] = e.held[u];
+            } else {
+                pose[u] = ik::Compose(ik::Relative(animated[u], animated[static_cast<std::size_t>(p)]), pose[static_cast<std::size_t>(p)]);
+            }
+        }
+        ++e.stats.heldPoses;
+    }
+    bool const shifted = e.lock.locked || e.holding;
     ik::inertial::Step const step = ik::inertial::Advance(e.state, pose, e.parents, e.blended, stepS, gSettings, e.judged);
+    if (releasedHold) {
+        ++e.stats.holdReleases;
+        e.stats.maxHoldGapUnits = std::max(e.stats.maxHoldGapUnits, step.gapUnits);
+    }
     if (step.popped) e.stats.maxBlendS = std::max(e.stats.maxBlendS, step.blendS);
     if (step.refused) {
         ++e.stats.refused;
@@ -307,6 +377,19 @@ void AfterPose(ue3::Object* component, float /*deltaTime*/) {
             e.stats.lastReject = "the pose can't be written";
             ++gRejected;
         }
+    }
+    // What was drawn (the hold's pose when one begins), and the drawn feet's flat travel while the lock holds (lane STAGE1: the legs
+    // stepping on the spot under the lock, still under a hold).
+    e.lastDrawn.assign(pose.begin(), pose.end());
+    if (e.leftFoot >= 0 && e.rightFoot >= 0 && e.leftFoot < count && e.rightFoot < count) {
+        ik::Vec3 const l = pose[static_cast<std::size_t>(e.leftFoot)].translation;
+        ik::Vec3 const r = pose[static_cast<std::size_t>(e.rightFoot)].translation;
+        if (e.haveFeet && e.lock.locked && stepS > 0.0) {
+            e.stats.lockFootUnits += std::hypot(l.x - e.lastLeftFoot.x, l.y - e.lastLeftFoot.y) + std::hypot(r.x - e.lastRightFoot.x, r.y - e.lastRightFoot.y);
+        }
+        e.lastLeftFoot = l;
+        e.lastRightFoot = r;
+        e.haveFeet = true;
     }
     LARGE_INTEGER end;
     QueryPerformanceCounter(&end);

@@ -18,6 +18,7 @@
 #include "core/vr/HostView.hpp"
 #include "core/vr/SceneContinuity.hpp"
 #include "core/vr/SceneTrailRing.hpp"
+#include "core/vr/StageOnce.hpp"
 #include "core/vr/SettingsFile.hpp"
 #include "engine/BonePose.hpp"
 #include "engine/GameAdapter.hpp"

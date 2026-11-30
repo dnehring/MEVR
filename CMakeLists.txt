@@ -482,6 +482,8 @@ set(MEVR_MOD_SOURCES
     src/core/vr/SceneContinuity.hpp
     src/core/vr/SceneTrailRing.cpp
     src/core/vr/SceneTrailRing.hpp
+    src/core/vr/StageOnce.cpp
+    src/core/vr/StageOnce.hpp
     src/core/ik/Inertial.cpp
     src/core/ik/Inertial.hpp
     src/core/vr/SceneAction.cpp
@@ -1711,6 +1713,8 @@ if (MEVR_BUILD_TESTS)
         src/core/vr/SceneContinuity.cpp
         tests/SceneTrailRingTests.cpp
         src/core/vr/SceneTrailRing.cpp
+        tests/StageOnceTests.cpp
+        src/core/vr/StageOnce.cpp
         tests/KnockdownTests.cpp
         tests/HitReactionTests.cpp
         tests/SceneHandsTests.cpp
@@ -2091,6 +2095,9 @@ if (MEVR_BUILD_TESTS)
         # The continuity census (tools/pose-census.py, research/103): the pops a line's poses and facings predict, over synthetic
         # lines, and the calibration's log and trail-ring readers.
         add_test(NAME mevr-pose-census COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/PoseCensusTests.py)
+        # Stage once offline (tools/stage-once-plan.py, lane STAGE1): the space, a shuffle dropped, a real move and its new home, the
+        # squad never moved for distance alone, the facings of another place.
+        add_test(NAME mevr-stage-once-plan COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/StageOncePlanTests.py)
         # A canary for every one of those rules, per game (tools/scene_canaries.py over tools/scene-audit-canaries.json, lane RULES1):
         # a rule added without its row, or a row naming a canary the sets lack, fails it.
         add_test(NAME mevr-scene-canaries COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneCanariesTests.py)

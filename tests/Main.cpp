@@ -12588,6 +12588,8 @@ int RunInertialTests();
 int RunSceneContinuityTests();
 // tests/SceneTrailRingTests.cpp: the scene-trail ring, kept on development machines only (lane CENSUS1; core/vr/SceneTrailRing).
 int RunSceneTrailRingTests();
+// tests/StageOnceTests.cpp: one place per person for a first-person conversation (lane STAGE1; core/vr/StageOnce).
+int RunStageOnceTests();
 // tests/SoundPlaceTests.cpp: where sounds come from on foot (research/69 A1).
 int RunSoundPlaceTests();
 int RunGuiEventsTests();
@@ -12856,6 +12858,7 @@ int main() {
     gFailures += RunInertialTests();
     gFailures += RunSceneContinuityTests();
     gFailures += RunSceneTrailRingTests();
+    gFailures += RunStageOnceTests();
     gFailures += RunSoundPlaceTests();
     gFailures += RunGuiEventsTests();
     gFailures += RunOmniPadTests();

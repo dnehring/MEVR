@@ -29,6 +29,11 @@ struct Request {
     // The root lock (ik::inertial::StepRootLock), before the blend: a line's animation that starts the body metres off its pawn
     // (the pelvis jumping) is drawn where the person stood until the animation's pelvis is back.
     ik::inertial::RootLockLimits rootLock;
+    // While the root lock holds (lane STAGE1, an A/B for the owner: [Cinematics] worldPoseWalkIn = lock | hold): false draws the
+    // line's walk-in on the spot, shifted back (the legs stepping where the person stands); true holds the body as it was drawn
+    // when the lock began (the face's bones still the animation's, so the lip sync goes on) and lets the blend carry it into the
+    // animation's pose once the walk-in has arrived: the walk is skipped, never walked on the spot.
+    bool walkInHold = false;
 };
 // Game thread: from the next call on; Clear stops the stage (every pose the engine's again at once: a blend under way is dropped).
 void Publish(Request request);
@@ -62,6 +67,13 @@ struct PersonStats {
     double maxLockUnits = 0.0;      // the largest shift back
     std::uint64_t lockedPoses = 0;  // poses drawn shifted back
     char const* lastReject = nullptr;
+    // The walk-in under the root lock (lane STAGE1): how long the lock held, how far the drawn feet moved meanwhile (component space,
+    // flat: the legs stepping on the spot under `lock`, still under `hold`), and the hold's ends (the blend into the animation's pose).
+    double lockedS = 0.0;
+    double lockFootUnits = 0.0;
+    std::uint64_t heldPoses = 0;    // poses drawn held (Request::walkInHold)
+    std::uint64_t holdReleases = 0;
+    double maxHoldGapUnits = 0.0;   // the widest gap a hold's end left to the blend
 };
 struct Stats {
     std::vector<PersonStats> people;
