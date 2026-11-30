@@ -43,7 +43,7 @@ folder, which the release session holds.
 | 5 | Walking and the level's triggers | read; built; **checked in the game** (9 triggers found by the medical bay, the walk stopped at the first one's edge) | `SetLocation` begins and ends touches like any move, so a walk could fire a trigger. A step that would change which triggers Shepard's cylinder overlaps is refused. |
 | 6 | Authored scenes (the game walks Shepard, frames the scene) | **proposal** ("Authored scenes: a treatment per kind of track"): about thirty moments in the game move Shepard by a track; nothing built | the council moment read from the level's script |
 | 47 | Level cutscenes by kind (lane CUT1, research/85) | census done (228 in ME1: story 102, transition 73, flavour 40, remote footage 13); treatments designed, the owner to choose; the half rate for remote shots built and **checked in the game**; two moment bugs fixed and checked (below) | The comm room's transmission is filmed in the comm room (its footage is video on the room's screens): it plays in first person since item 46's parking fix. In it the walk-along rule had paused the matinee 120 s (Shepard parked: no walk to wait for now) and Shepard's authored body stood in the room (hidden while it stands over 1 m from the player, research/76). ME1's own cinematic skip does nothing to level cutscenes. |
-| 49 | Continuity and the walking rule on ME1 (lane ME1CONT) | built on the shared core with ME1's adapter; **checked in the game** on the fake headset (two scenes, each off and on in one launch: four plays); the headset check owed | Benezia's death: 3 pose jumps drawn (a 48 cm line start, a 3.01 m pelvis jump 3 s into the line) with the layer off, 0 with it on; Anoleis (seated): 0 and 0. The census's ME1 predictions checked against the game for the first time (below). The walk's guard held in every play (through a wall 0, off a ledge 0, across the script's trigger 0). |
+| 49 | Continuity and the walking rule on ME1 (lane ME1CONT) | built on the shared core with ME1's adapter; **checked in the game** on the fake headset (four scenes in two launches, each off and on in its launch); the headset check owed | Benezia's death: 3 pose jumps drawn (a 48 cm line start, a 3.01 m pelvis jump 3 s into the line) with the layer off, 0 with it on; Anoleis (seated), Wrex at Fist's (its pawns hidden: not measurable) and Avina: 0 and 0. The census's ME1 predictions checked against the game for the first time (below). The walk's guard held in every play (through a wall 0, off a ledge 0, across the script's trigger 0). |
 | 2 | The sweep: every conversation in its plot state | planned ("The sweep: plan"); **phase 1 built** ("The sweep: progress"): the game slot, the catalogue's levels, predictions, the judge, the flowed scene's summary line | 28 of 491 played by the survey (research/59), 5 more by hand on 2026-11-09 |
 
 ## What remains for a complete dialogue system (2026-11-10, late evening; supersedes the Status table above for planning)
@@ -4412,12 +4412,28 @@ by `mevr convo walk toward 0|90|180|270` and `walk to owner`; about 30 fps):
 | `ice20_anoleis` (83; the census's first; Anoleis seated) | 5 (E132, 138, 143, 144, 150) | 0 (0, 0) | 0 | 4 finger pops blended (RightRingFinger2 47 and 62 cm, the property's pelvis and head don't see them) |
 | `ice60_matriarch` (86; the census's 13th; Benezia's death) | 4 (E53, 54, 59, 63) | 3 (0, 0): Benezia's pelvis 48 cm at E59's start, 12 cm the tick after, 301 cm 3.03 s into E59 | 0 | the root lock held 47 cm at E59's start, the 3.03 m jump drawn as a 0.35 m blend; facings: 2 dropped as the camera's cheats (40 and 97 deg toward the lens), 1 held (180 deg away from the player), 1 re-face, 1 way home |
 
+A second launch (session `%LOCALAPPDATA%\MEVR\sessions\2026-11-30_07-14-17-me1cont2`, the lane's head build, the same A/B; pushes
+toward 0 and 180 degrees and through the circle at the owner):
+
+| Scene (John02 slot) | Lines | Off: jumps in sight | On: jumps in sight | What the layer did (on) |
+|---|---|---|---|---|
+| `sta60_wrex_at_fists` (87; 8 lines, linear) | 6 (E0-E5) | 0 | 0 | 1 facing dropped as the camera's cheat (Wrex, 50 deg toward the lens at E5); no body published: the conversation's two pawns (Wrex, the bouncer) are hidden and never drawn in this scene, so what the player sees of them is not these pawns, and neither the property nor the blend sees it |
+| `sta20_avina_keeper` (89; the baseline) | 3 | 0 | 0 | Avina's body through the blend, 871 poses, no pop |
+
 The live audit's other rules, off against on (the summary's `audit`): eyes-off-body never (gap at most 0.10 / 0.11 m), hands off the
 controllers never (at most 0.08 / 0.15 m), speaker-behind never (0 s), too-close never (nearest 3.26-3.67 m), face-off-you Benezia's
 only (her dying animation, in the baseline: mean 51 deg off, 47 on). New in the on pass's Anoleis: `eye-height` (+0.52 m for a
 moment): the walk toward 90 degrees stopped at the edge of Anoleis's raised floor (`a wall: BioInert_8`), the game's own drop began
 (0.10 m) and the drawn eyes stood over the lower floor; the guard held (no ledge, no wall crossed). The off pass's Anoleis had
-`person-not-drawn` (1.4 s) where its walk went. Both are the test pushes' places, not the layer.
+`person-not-drawn` (1.4 s) where its walk went. Both are the test pushes' places, not the layer. The second launch's Wrex on pass
+tripped `eye-height` the same way (+1.16 m): the push toward 0 degrees was refused at a ledge (`a ledge or a step past 60 units`,
+1.4 s) with the pawn's centre at the edge and the drawn eyes over the drop; its off pass never walked (Shepard read as seated, 3.0 s
+held). The guard checks the floor where the step ends, as on the sequels, so the body can stand half over an edge: a floor check a
+little past the step (as the walls' 35 units) would keep the eyes over the floor, on all three games (not built: a change to the
+sequels' rule too). Through the circle: the push straight at Avina (`walk to owner`) stopped short of her, her centre 0.85 m from
+the eyes with ME1's walk and 0.92 m with the rule's (the clearance now taken from the eyes); `too-close` (0.5 m) never; Avina's
+`eye-height` stayed under its second in both (at most +0.69 m). Run 2's records: no finding in any play; Wrex's and Avina's live
+audits otherwise the same off and on (gap at most 0.10-0.11 m, hands at most 0.07-0.14 m off the controllers, speaker-behind 0 s).
 
 **The walking rule held** in every play: the walk audit found nothing (through a wall or door 0, off a ledge 0, across the script's
 trigger 0: Anoleis 9.28 m off and 5.54 m on, Benezia 2.83 and 2.68 m audited). On: Anoleis's walk stopped at an actor
@@ -4441,6 +4457,12 @@ over each play's entries):
 - Anoleis (seated, E150): 4 key pops predicted for him (65, 22, 64, 30 cm), none measured off or on: his seated pose holds the pelvis
   the gesture track would move; the layer blended four finger pops at other times instead. The census's prediction for a seated
   actor is a false alarm.
+- Wrex at Fist's (E0-E5): the facing at E5 predicted 45 deg, measured 50 (the scene's word); its 4 pose pops (the bouncer's line
+  starts 17 and 16 cm, Wrex's 34 and 33 cm at E5) can't be measured: the conversation's pawns are hidden there (above).
+- Avina (E0, E6, ...: 3 lines): nothing predicted on the path, nothing measured.
+- In all: of the pops the game could show on the lines played, the pose pops of standing people were reproduced within 5 cm (2 of 2,
+  both of root-lock size), the facings within 5 deg on 3 of 4 (40, 57, 45/50; one 83 against 97); the false alarms are a seated
+  actor's pose pops (4); the unmeasurable ones a scene whose pawns are hidden (4).
 
 **The sequels unchanged** (each LE2 and LE3 object of the units this lane touched, built from main `b5f6640d` and from the lane's
 commit in the same `build-trilogy` tree, compared section by section without the debug sections and the object checksum `.chks64`,
@@ -4948,6 +4970,7 @@ OpenAL Soft in `ASI\audio` as `tools/deploy-asi.ps1` puts it; one fixed head for
   own flow; a parked Shepard is never followed (the clouds); remote shots to the 3D screen built behind `worldRemoteShots`; the
   formation (`cw::MakeFormation`, the squad on it, the least walking in all) on ME1 and the sequels; `scene_audit`'s `in-a-line`.
 - 2026-11-30, **item 49** (lane ME1CONT): lane POSE1's continuity layer and lane WALK1's walking rule on ME1 through the shared core
-  (`game/ConversationContinuityLe1.inc`, `game/ConversationWalkLe1.inc`; `engine/ScenePose` on LE1); two scenes played off and on in
-  one launch on the fake headset (session `2026-11-30_06-01-45-me1cont`): Benezia's death 3 pose jumps in sight to 0, Anoleis 0 and
-  0, the walk's guard held in every play; the census's ME1 predictions checked against the game for the first time.
+  (`game/ConversationContinuityLe1.inc`, `game/ConversationWalkLe1.inc`; `engine/ScenePose` on LE1); four scenes played off and on in
+  two launches on the fake headset (sessions `2026-11-30_06-01-45-me1cont`, `2026-11-30_07-14-17-me1cont2`): Benezia's death 3 pose
+  jumps in sight to 0, Anoleis, Wrex at Fist's and Avina 0 and 0, the walk's guard held in every play; the census's ME1 predictions
+  checked against the game for the first time.

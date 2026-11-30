@@ -1689,9 +1689,10 @@ These unblock the most: almost every other entry gets smaller once they land.
   accepted placements glided in view (`worldPlaceGlide`, ME1's own key), stage marks taken out of sight; the walking rule
   (`cw::DecideWalk`'s holds, the circle following a walk-and-talk, the script's triggers only, closed doors, the floor of actors,
   people clear of the eyes, the walk audit on ME1's records). V on ME1 by script (the fake headset, each scene off and on in one
-  launch): Benezia's death 3 pose jumps in sight to 0 (a 3.01 m pelvis jump 3 s into a line drawn as a 0.35 m blend), Anoleis 0 and
-  0; the guard held in every play; the census checked against ME1 for the first time (Benezia's pops within 3-5 cm, two of three
-  facings exact, a seated Anoleis's pops false alarms). The sequels' objects unchanged; the headset check owed; the keys wait for the
+  launch, four scenes): Benezia's death 3 pose jumps in sight to 0 (a 3.01 m pelvis jump 3 s into a line drawn as a 0.35 m blend),
+  Anoleis, Wrex at Fist's and Avina 0 and 0; the guard held in every play; the census checked against ME1 for the first time (the
+  standing people's pose pops within 5 cm, 3 of 4 facings within 5 deg, a seated Anoleis's pops false alarms, Wrex at Fist's pawns
+  hidden and not measurable). The sequels' objects unchanged; the headset check owed; the keys wait for the
   owner's yes (docs/systems/conversations-world.md "Continuity and the walking rule on ME1").
 
 #### T50 Audio: two ears, and sounds placed where they are [G37, G38]
