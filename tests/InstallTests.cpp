@@ -75,6 +75,19 @@ std::string Read(fs::path const& file) {
     return mevr::install::ReadFile(file).value_or("<missing>");
 }
 
+// The machine's processes never reach these tests (detect::SetGameRunningProbeForTests, set for the whole run): another
+// session's game on this machine, starting or closing, can't be read for a moment and counted as the fake folder's, so an
+// install refused "close it first" mid-test (TestBodies' uninstall, 2026-11-29 and 11-30). A test that needs a running game
+// names its folder and game here (TestGameRunningRefuses).
+struct FakeRunningGame {
+    fs::path root;
+    mevr::install::GameId game = mevr::install::GameId::LE1;
+} gFakeRunning;
+
+bool FakeGameRunningIn(fs::path const& root, mevr::install::GameId game) {
+    return !gFakeRunning.root.empty() && game == gFakeRunning.game && root.lexically_normal() == gFakeRunning.root.lexically_normal();
+}
+
 void TestJson() {
     auto const v = json::Parse(R"({"a": [1, 2.5, -3e2], "s": "x\"y\\z\u00e9\ud83d\ude00", "t": true, "n": null, "o": {"k": "v"}})");
     ICHECK(v.has_value());
@@ -1027,12 +1040,7 @@ void TestTransaction() {
 
     // A full install with the Installer on the same folder. The fake exe has no version (ignoreVersion); the fake
     // bink2w64.dll has no version resource, so with an original behind it it's "another proxy", used as it is. The
-    // Installer refuses to run while this folder's game does: then this part is skipped (a real game elsewhere doesn't count).
-    if (detect::GameRunningIn(root)) {
-        std::printf("  (the game is running: the Installer part of TestTransaction is skipped)\n");
-        fs::remove_all(root.parent_path(), ec);
-        return;
-    }
+    // machine's processes never reach these tests (FakeGameRunningIn): no game, real or not, refuses this install.
     Write(layout.Win64() / L"bink2w64_original.dll", "RAD original");
     InstallOptions options;
     options.ignoreVersion = true;
@@ -1076,10 +1084,6 @@ void TestQaFixes() {
     std::filesystem::path const temp = mevr::tests::TempRoot();
     fs::path const base = fs::path(temp) / L"mevr-install-qa";
     fs::path const root = base / L"Mass Effect Legendary Edition";
-    if (detect::GameRunningIn(root)) {
-        std::printf("  (a game runs from the test folder: TestQaFixes is skipped)\n");
-        return;
-    }
     std::error_code ec;
     fs::remove_all(base, ec);
     Layout const layout{root};
@@ -1318,10 +1322,6 @@ void TestFirstRunInstall() {
     std::filesystem::path const temp = mevr::tests::TempRoot();
     fs::path const base = fs::path(temp) / L"mevr-install-firstrun";
     fs::path const root = base / L"Mass Effect Legendary Edition";
-    if (detect::GameRunningIn(root)) {
-        std::printf("  (a game runs from the test folder: TestFirstRunInstall is skipped)\n");
-        return;
-    }
     std::error_code ec;
     fs::remove_all(base, ec);
     Layout const layout{root};
@@ -1766,10 +1766,6 @@ void TestVoice() {
 
     // ---- The manifest's content entries on a fake game.
     fs::path const root = base / L"Mass Effect Legendary Edition";
-    if (detect::GameRunningIn(root)) {
-        std::printf("  (a game runs from the test folder: TestVoice's file part is skipped)\n");
-        return;
-    }
     Layout const layout{root};
     Write(layout.Win64() / L"MassEffect1.exe", "exe");
     Write(layout.Win64() / L"bink2w64.dll", "RAD original");
@@ -1902,9 +1898,6 @@ void TestAudio() {
     using namespace mevr::install;
     fs::path const base = mevr::tests::TempRoot() / L"mevr-install-audio";
     fs::path const root = base / L"Mass Effect Legendary Edition";
-    if (detect::GameRunningIn(root)) {
-        return;
-    }
     std::error_code ec;
     fs::remove_all(base, ec);
     Layout const layout{root};
@@ -1971,7 +1964,9 @@ void TestBusyFile() {
     bool const wrote = mevr::install::WriteFileAtomic(file, "new");
     double const ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     release.join();
-    ICHECK(wrote && Read(file) == "new" && ms >= 90.0 && ms < 1300.0);
+    // At most the retries' waits (1.27 s in all) with a margin: on a machine busy with a parallel build and another session's
+    // game the waits overshoot (1431 ms on 2026-11-29 failed a bound of 1300 ms).
+    ICHECK(wrote && Read(file) == "new" && ms >= 90.0 && ms < 5000.0);
     std::printf("install: a write over a file held 100 ms went through after %.0f ms (refused at once with error %lu)\n", ms,
         refused);
     // Read-only: refused at once (no retries), with the error for the message.
@@ -2131,10 +2126,6 @@ void TestGames() {
     // ---- A fake Legendary Edition with the three games; Mass Effect 2 and 3 installed, repaired, uninstalled.
     fs::path const base = fs::path(mevr::tests::TempRoot()) / L"mevr-install-games";
     fs::path const root = base / L"Mass Effect Legendary Edition";
-    if (detect::GameRunningIn(root, GameId::LE2) || detect::GameRunningIn(root, GameId::LE3)) {
-        std::printf("  (a game runs from the test folder: the rest of TestGames is skipped)\n");
-        return;
-    }
     std::error_code ec;
     fs::remove_all(base, ec);
     fs::path const payloadDir = base / L"payload";
@@ -2369,10 +2360,6 @@ void TestBodies() {
     std::filesystem::path const temp = mevr::tests::TempRoot();
     fs::path const base = fs::path(temp) / L"mevr-install-bodies";
     fs::path const root = base / L"Mass Effect Legendary Edition";
-    if (detect::GameRunningIn(root, GameId::LE2)) {
-        std::printf("  (a game runs from the test folder: TestBodies' install part is skipped)\n");
-        return;
-    }
     std::error_code ec;
     fs::remove_all(base, ec);
     fs::remove_all(bodies::RigDir(), ec);
@@ -2529,6 +2516,49 @@ void TestBodies() {
     fs::remove_all(bodies::RigDir(), ec);
 }
 
+// The installer still refuses while the folder's game runs (Preflight asks detect::GameRunningIn): Install, Repair and
+// Uninstall, with nothing written. The running game is injected (FakeGameRunningIn); a player's setup asks the machine.
+void TestGameRunningRefuses() {
+    using namespace mevr::install;
+    fs::path const base = mevr::tests::TempRoot() / L"mevr-install-running";
+    fs::path const root = base / L"Mass Effect Legendary Edition";
+    std::error_code ec;
+    fs::remove_all(base, ec);
+    fs::path const payloadDir = base / L"payload";
+    Write(payloadDir / L"LE1MEVR.asi", "ASI 1");
+    Write(payloadDir / L"LE2MEVR.asi", "ASI 2");
+    Write(payloadDir / L"bink2w64.dll", "our loader");
+    Write(payloadDir / L"fonts" / L"A.ttf", "font");
+    Write(payloadDir / L"menu" / L"main.rml", "<rml/>");
+    Payload const payload{payloadDir};
+    Layout const layout{root, GameId::LE2};
+    Write(layout.Win64() / L"MassEffect2.exe", "exe");
+    Write(layout.Win64() / L"bink2w64.dll", "a proxy");
+    Write(layout.Win64() / L"bink2w64_original.dll", "RAD original");
+    InstallOptions options;
+    options.ignoreVersion = true;
+    options.gameSettings = false;
+    auto const refused = [](Outcome const& o) {
+        return !o.ok && std::find(o.errors.begin(), o.errors.end(), "Mass Effect (or its launcher) is running: close it first") != o.errors.end();
+    };
+    // Not installed, the game running: nothing goes in.
+    gFakeRunning = {root, GameId::LE2};
+    auto const before = Tree(root);
+    ICHECK(refused(Install(layout, payload, options)) && Tree(root) == before);
+    ICHECK(ReadStatus(root, "Folder", GameId::LE2).gameRunning);
+    // Installed with the game closed; running again, every step refuses and every file stays as it was.
+    gFakeRunning = {};
+    ICHECK(Ok(Install(layout, payload, options)) && !ReadStatus(root, "Folder", GameId::LE2).gameRunning);
+    auto const installed = Tree(root);
+    gFakeRunning = {root, GameId::LE2};
+    ICHECK(refused(Install(layout, payload, options)) && refused(Repair(layout, payload)) && refused(Uninstall(layout, false, {})));
+    ICHECK(Tree(root) == installed);
+    // Closed again: the uninstall goes through.
+    gFakeRunning = {};
+    ICHECK(Ok(Uninstall(layout, false, {})) && Tree(root) == before);
+    fs::remove_all(base, ec);
+}
+
 } // namespace
 
 void RunInstallTests(int& failures) {
@@ -2544,6 +2574,11 @@ void RunInstallTests(int& failures) {
         wchar_t const* value;
         ~PutBack() { SetEnvironmentVariableW(L"LOCALAPPDATA", value); }
     } const putBack{hadLocal > 0 && hadLocal < MAX_PATH ? realLocal : nullptr};
+    // Never the machine's processes either: whether a fake folder's game runs is FakeGameRunningIn's answer.
+    struct ProbeBack {
+        mevr::install::detect::GameRunningProbe value;
+        ~ProbeBack() { mevr::install::detect::SetGameRunningProbeForTests(value); }
+    } const probeBack{mevr::install::detect::SetGameRunningProbeForTests(&FakeGameRunningIn)};
     TestJson();
     TestSteamVrSettings();
     TestIni();
@@ -2565,4 +2600,5 @@ void RunInstallTests(int& failures) {
     TestBusyFile();
     TestGames();
     TestBodies();
+    TestGameRunningRefuses();
 }

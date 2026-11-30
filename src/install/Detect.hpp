@@ -119,6 +119,12 @@ bool GameRunning();
 bool GameRunningIn(std::filesystem::path const& root);
 // The same for another of the three games (its exe, and the launcher they share).
 bool GameRunningIn(std::filesystem::path const& root, GameId game);
+// The unit tests' seam: while one is set, GameRunningIn asks it instead of the machine's processes, so the tests' fake game
+// folders never see another session's game (one starting or closing can't be read and counts, on the safe side: an install
+// refused "close it first" mid-test, 2026-11-29 and 11-30). Only tests set it; the setup, the launcher and the installer
+// never do, so a player's install still refuses while the game runs. Returns the one it replaces (nullptr: the machine).
+using GameRunningProbe = bool (*)(std::filesystem::path const& root, GameId game);
+GameRunningProbe SetGameRunningProbeForTests(GameRunningProbe probe);
 // `file` lies inside the folder `root` (case-insensitive, either slash, a \\?\ prefix ignored). Pure.
 bool PathUnder(std::filesystem::path const& file, std::filesystem::path const& root);
 // We can create files in `dir` (else: run as administrator).
