@@ -1487,9 +1487,11 @@ These unblock the most: almost every other entry gets smaller once they land.
   a body up to 2.41 m off its pawn), then a continuity layer on the shared core (`core/ik/Inertial`: inertialization or dead
   blending with a glide limit and a root lock; `core/vr/SceneContinuity`: the property, ME1's re-face as the facing's rule with the
   camera's cheats dropped and real re-stages carried out out of the player's sight) and the sequels' adapter
-  (`game/SequelContinuity.inc`, `engine/ScenePose`); the menu's bug report carries the scene's trail (`scene/scene-trail.json`). ME1
-  unchanged (its compiled objects compared); ME3 built and unit-tested, not run. Its keys are on by default in the world mode and
-  wait for the owner's yes (docs/systems/conversations-world.md "Continuity").
+  (`game/SequelContinuity.inc`, `engine/ScenePose`); the menu's bug report carries the scene's trail (`scene/scene-trail.json`). On
+  the fake headset the jumps in the player's sight went 3 to 0 (Jacob's catwalk talk) and 1 to 0 (Miranda's), the pose jumps 7 and
+  16 to 0; the tech-powers lesson was not reached by script. ME1 unchanged (its compiled objects compared); ME3 built and
+  unit-tested, not run; the headset check owed. Its keys are on by default in the world mode and wait for the owner's yes
+  (docs/systems/conversations-world.md "Continuity").
 - **Lives in:** ME1 `game/ConversationWorld`, `ConversationFlow`, `AuthoredMoment`, `engine/ConversationHooks`; the sequels
   `game/SequelConversationWorld` (one module, a per-game reader of the live conversation) on ME1's shared rules in
   `core/vr/ConversationWorld`; the host's v33 `setConversationWorld`, `plugin/WorldUi`'s conversation hold
