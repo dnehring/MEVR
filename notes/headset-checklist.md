@@ -1,6 +1,19 @@
 <!-- SPDX-License-Identifier: MIT -->
 # What still needs testing in the headset
 
+- [ ] 2026-11-30 **Hand contact: the model's own surface and the world** (lane HC0; research/104 sections 11 to 14, T62). Build:
+  run MEVR Setup (or `mevr-rig contact fit-all` by hand: `tools/rig/README.md`) so `%LOCALAPPDATA%\MEVR\rig\<GAME>\contact-shapes.bin`
+  exists; `mevr contact people` should name each person near "tier A". In the headset: (1) put your hand into a woman's chest
+  and hip (Miranda, Samara, Tali, an asari) and a krogan's chest and hump: the hand should stop at the skin, not the bone; say
+  where it still goes in (the number to give: how many cm). (2) Press an open hand to a wall, a door, a crate, a table top from
+  above and sweep it along a wall past a corner: it should not pass through; say if it flickers, sticks or jumps (the patch
+  cache and the sweep line are not built yet, so a fast hand may still tunnel). (3) A prop you can see that still lets the
+  hand through (a railing, a pillar, a chair on ME2 or ME3): note which (the prop census says a fifth of ME2's and ME3's
+  solid-looking meshes carry no collision: the plan's P6, the owner's call). (4) Frame time with 8 people near.
+  `[HandContact] shapes 0` and `mevr contact shapes off` give the old bone capsules for a comparison. **Not built yet:** the palm
+  turning flat to a surface, the fingers stopping and draping (research/104 section 5.1: the owner's "like Half-Life: Alyx").
+  Claude alone, already: ME2 (Miranda's rigged body on tier A, a palm touching 1.2 cm in; a door holding the gun hand and the
+  left hand's reach line); ME1 and ME3 not run in the game.
 - [ ] 2026-11-21 per-eye depth for runtime reprojection (lane DEP1, research/78 sections 9-10; `[Stereo.LE1] submitDepth = 1`
   in `%LOCALAPPDATA%\MEVR\settings.ini`, off by default): first the fake-headset check of section 9 (Claude alone: the
   extension, the clear sequence, `P[10]`/`P[14]`, alignment (0, 0) in `snapshot.ps1`'s output). Then in the headset, the same
