@@ -261,6 +261,19 @@ def test_after_layer():
     check(pc.facing_after(11.0, 1 / 30)[0] == 'followed', 'at 30 fps the game\'s own gradual turn takes 12 deg at once')
 
 
+def test_dialogue_gestures():
+    # Rule 8 (research/103, the Veetor door): a still dialogue gesture over a seated pose leaves the pelvis to the pose; a dialogue
+    # walk-in (its pelvis travels) still moves the body.
+    seated = anim('HMM_WI_Desk', 'DeskIdle', [(24.0, -82.0, 59.0), (24.0, -82.0, 59.0)], 2.4)
+    shake = anim('HMM_DL_StandingDefault', 'HeadShake', [(1.0, 1.0, 101.0), (1.0, 0.0, 101.0)], 2.2)
+    rifle = anim('HMM_DL_RifleMove', 'RifleEnter', [(-619.0, 1.6, 90.0), (-19.0, 1.6, 90.0)], 4.0)
+    anims = {**ANIMS, seated.key: seated, shake.key: shake, rifle.key: rifle}
+    tr = track('owner', ('HMM_WI_Desk', 'DeskIdle', 0.0), [gesture(0.5, 'HMM_DL_StandingDefault', 'HeadShake', blend_in=0.1)])
+    check(near(pc.body_at(tr, 1.0, anims)[2], 59.0), 'a still dialogue gesture leaves the seated pelvis where it is')
+    tr = track('owner', ('Std', 'Idle', 0.0), [gesture(0.0, 'HMM_DL_RifleMove', 'RifleEnter')])
+    check(pc.body_at(tr, 0.1, anims)[0] < -500.0, 'a dialogue walk-in still moves the body')
+
+
 def test_far_jumps():
     # A walk-in from 6.4 m back: a real move; a static 4 m shuffle; two people jumping at a cut: a scene change.
     conv, lines = conversation('c.far_dlg', [
@@ -392,7 +405,8 @@ def test_layer_vector():
 
 def main():
     for test in (test_body, test_line_start_pop, test_carried_gesture, test_facing, test_runs_and_classes, test_squad_and_mirror,
-                 test_calibration_readers, test_after_layer, test_far_jumps, test_rigs, test_trail_jumps, test_layer_vector):
+                 test_calibration_readers, test_after_layer, test_dialogue_gestures, test_far_jumps, test_rigs, test_trail_jumps,
+                 test_layer_vector):
         test()
     print(f'pose census tests: {"FAILED " + str(len(failures)) if failures else "ok"}')
     return 1 if failures else 0

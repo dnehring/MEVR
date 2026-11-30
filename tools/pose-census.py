@@ -4,10 +4,15 @@ jump, predicted from the installed game files alone, and how far the prediction 
 (research/le2-conversations-in-world.md section 21) absorbs these jumps in the game; the census says, for every scene and line,
 what it has to absorb, so motion lanes can tune and rank their work without holding the game.
 
-    python -I tools/pose-census.py run --game LE2|LE3 --census <pose census .jsonl> [--out <folder>] [--tick S] [--top N]
-                                       [--scans <scan folder or .jsonl ...>] [--doors <class dump>]
-    python -I tools/pose-census.py scene --census <.jsonl> <scene key> [--tick S]
-    python -I tools/pose-census.py calibrate --census <.jsonl> [--logs <LE?MEVR.log ...>] [--trails <dir>] [--tick S]
+    python -I tools/pose-census.py run --game LE1|LE2|LE3 --census <pose census .jsonl> [--out <folder>] [--tick S] [--top N]
+                                       [--scans <scan folder or .jsonl ...>] [--doors <class dump>] [--rigs <rig census .jsonl ...>]
+    python -I tools/pose-census.py scene --census <.jsonl> <scene key> [--tick S] [--scans ...] [--rigs ...]
+    python -I tools/pose-census.py calibrate --census <.jsonl> [--logs <LE?MEVR.log ...>] [--trails <dir>] [--tick S] [--scans ...] [--rigs ...]
+
+Since lane CENSUS2 (research/103 sections 3.1, 9-11): what the player still sees after the layer (a port of its C++, per line:
+`after` pops, `walkins.csv`), each person's mesh from the rig census (`conversation-scan --rig-census`: the pelvis composed on it, a
+rig the census can't compose listed and not counted), the jumps past 3 m sorted (`far.csv`, `far-scenes.csv`), and two refits from
+the out-of-sample plays (a pose's transition carried into the next line; a still dialogue gesture above the pelvis only).
 
 The census (the facts) is `conversation-scan <BioGame> <out.jsonl> --pose-census --game LE2|LE3` (tools/conversation-scan,
 PoseCensus.cs): each conversation's graph, each line matinee's gesture, facing and camera tracks, and the pelvis curve of every
@@ -325,6 +330,15 @@ def track_sets(track):
     return {norm(s).split('_')[0] for s, _ in track_needs(track)}
 
 
+NON_HUMANOID = ('rpr', 'sov', 'nca', 'rbt', 'cbt', 'lmch', 'yah')  # set families of rigs not on the human chain (section 10)
+
+
+def non_humanoid(set_name):
+    """A set authored on a rig other than the human chain's (reapers, Sovereign, the NCA aliens, robots, creatures and mechs)."""
+    parts = norm(set_name).split('_')
+    return parts[0] in NON_HUMANOID or (parts[0] == 'amb' and len(parts) > 1 and parts[1] in NON_HUMANOID) or 'sov' == parts[0]
+
+
 # ---- One gesture track's body ---------------------------------------------------------------------------------------------------
 
 def _keys(track):
@@ -365,13 +379,25 @@ def gesture_span(key, anim, keys):
     return key['t'], end
 
 
-def moves_body(gesture_set):
-    """Whether a gesture moves the body (its pelvis) or only what stands above it (research/103 section 3.1, lane CENSUS2, [verify]:
+STILL_GESTURE_CM = 10.0      # a gesture whose pelvis stays within this through its play moves no body (rule 8)
+FULL_BODY_GESTURES = False   # --full-body-gestures: rule 8 off (CENSUS1's reading: every gesture moves the body), for an A/B
+
+
+def moves_body(gesture_set, anim=None):
+    """Whether a gesture moves the body (its pelvis) or only what stands above it (research/103 rule 8, lane CENSUS2, [verify]:
     Veetor at his desk in profre_veetor_door_d played six HMM_DL_HeadGesture and HMM_DL_StandingDefault gestures over a seated pose
     with no pelvis jump in the game, where a full-body gesture would have stood him up 39-95 cm a tick; every pelvis pop POSE1
-    measured came from a DP, FC or WI set). The dialogue sets (HMM_DL_*, HMF_DL_*) are taken as the upper body's."""
+    measured came from a DP, FC or WI set). A dialogue set's gesture (HMM_DL_*, HMF_DL_*) whose own pelvis stays put (a nod, a
+    shake, a look) is taken as the upper body's; one whose pelvis travels (DL_RifleMove's walk-ins) moves the body."""
     parts = norm(gesture_set).split('_')
-    return not (len(parts) > 1 and parts[0] in HUMAN_SETS and parts[1] == 'dl')
+    if FULL_BODY_GESTURES or not (len(parts) > 1 and parts[0] in HUMAN_SETS and parts[1] == 'dl'):
+        return True
+    if anim is None or not anim.pelvis:
+        return False
+    if getattr(anim, '_still', None) is None:
+        p0 = anim.pelvis[0]
+        anim._still = max(dist(p0, p) for p in anim.pelvis) <= STILL_GESTURE_CM
+    return not anim._still
 
 
 def active_gesture(keys, t, anims):
@@ -431,7 +457,7 @@ def body_at(track, t, anims, base_only=False):
     if base_only:
         return base
     g = active_gesture(keys, t, anims)
-    if g is None or g[3] <= 0.0 or not moves_body(g[0].get('gestureSet')):
+    if g is None or g[3] <= 0.0 or not moves_body(g[0].get('gestureSet'), g[1]):
         return base  # (a dialogue set's gesture takes the slot, and leaves the pelvis to the pose)
     k, anim, local, w, _ = g
     at = anim.pelvis_at(local, loop=not k.get('oneShot') and anim.length > 0 and local > anim.length)
@@ -614,7 +640,7 @@ def pass_through(state, length, anims):
     local2 = local + length * (rate if rate > 0 else 1.0)
     if anim is None or (not until_next and local2 >= anim.length - end_offset):
         return (base, base, None, trans)
-    if not moves_body(gset):
+    if not moves_body(gset, anim):
         return (base, base, (gset, gname, round(local2, 3), rate, end_offset, weight, blend_out, one_shot, until_next, mirror), trans)
     g = anim.pelvis_at(local2, loop=not one_shot and anim.length > 0 and local2 > anim.length)
     if g is not None and mirror:
@@ -630,7 +656,7 @@ def drawing_at(track, t, anims):
     keys = _keys(track)
     g = active_gesture(keys, t, anims)
     rate = 1.0
-    if g is not None and g[3] >= 0.5 and moves_body(g[0].get('gestureSet')):
+    if g is not None and g[3] >= 0.5 and moves_body(g[0].get('gestureSet'), g[1]):
         k, anim, local, _, _ = g
         name, local = (norm(k.get('gestureSet')), norm(k['gesture'])), local
         rate = (k.get('rate') or 1.0) if (k.get('rate') or 1.0) > 0 else 1.0
@@ -986,6 +1012,9 @@ def predict_conversation(conv, lines, anims, tick=TICK_S, max_states=6, stage=No
         family = rig_family((rec or {}).get('mesh'))
         if verdict == 'known' and family in MACHINES and any(s in HUMAN_SETS for f in facts.values() if actor in f['tracks'] for s in track_sets(f['tracks'][actor])):
             verdict = 'rig unknown'  # a machine playing a human set: its own drivers (the sabotaged mech, research/103 section 10)
+        sets = {norm(s) for f in facts.values() if actor in f['tracks'] for s, _ in track_needs(f['tracks'][actor])}
+        if verdict == 'mesh unknown' and sets and all(non_humanoid(s) for s in sets):
+            verdict = 'rig unknown'  # no mesh found and only a non-humanoid's sets (ME3's reapers, an elcor): not a human body
         rig_of[actor] = {'verdict': verdict, 'family': family, 'class': cls}
         anims_of[actor] = RigAnims(anims, rec, rigs['rotationOnly']) if verdict == 'known' and rec else anims
 
@@ -2052,9 +2081,13 @@ def calibrate_play(play, conv, lines, anims, tick, stage, rigs=None, owner_tag=N
 
 
 def main(argv):
+    global FULL_BODY_GESTURES
     if not argv or argv[0] not in ('run', 'scene', 'calibrate'):
         print(__doc__)
         return 2
+    if '--full-body-gestures' in argv:
+        FULL_BODY_GESTURES = True
+        argv = [a for a in argv if a != '--full-body-gestures']
     return {'run': run, 'scene': scene, 'calibrate': calibrate}[argv[0]](argv[1:])
 
 
