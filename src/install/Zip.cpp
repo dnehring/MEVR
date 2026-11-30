@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstring>
 #include <ctime>
 
@@ -220,8 +221,18 @@ void Writer::Add(std::string_view name, std::string_view bytes) {
     e.crc = Crc32(bytes);
     e.size = static_cast<std::uint32_t>(bytes.size());
     e.offset = static_cast<std::uint32_t>(out_.size());
-    std::string deflated = bytes.empty() ? std::string() : Deflate(bytes);
-    bool const deflate = !bytes.empty() && deflated.size() < bytes.size();
+    // Already compressed (a snapshot's eye images: about 10 MB each): stored as they are, never run through Deflate first
+    // only to be stored anyway (2026-11-29: most of a report's CPU).
+    auto ends = [&](std::string_view s) {
+        if (name.size() < s.size()) return false;
+        for (std::size_t i = 0; i < s.size(); ++i) {
+            if (std::tolower(static_cast<unsigned char>(name[name.size() - s.size() + i])) != s[i]) return false;
+        }
+        return true;
+    };
+    bool const compressed = ends(".png") || ends(".jpg") || ends(".jpeg") || ends(".zip") || ends(".gz");
+    std::string deflated = bytes.empty() || compressed ? std::string() : Deflate(bytes);
+    bool const deflate = !bytes.empty() && !compressed && deflated.size() < bytes.size();
     e.method = deflate ? 8 : 0;
     e.compressedSize = static_cast<std::uint32_t>(deflate ? deflated.size() : bytes.size());
     PutLe32(out_, 0x04034b50u);

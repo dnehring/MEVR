@@ -1252,6 +1252,21 @@ Sent ReadRelayAnswer(int status, std::string_view body) {
     return s;
 }
 
+bool OtherGamesCrash(Crash const& crash, std::string_view exe) {
+    auto lower = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return s;
+    };
+    std::string text = crash.exception + " " + crash.location;
+    for (std::string const& f : crash.nativeFrames) text += " " + f;
+    text = lower(text);
+    std::string const mine = lower(std::string(exe));
+    for (char const* other : {"masseffect1.exe", "masseffect2.exe", "masseffect3.exe"}) {
+        if (other != mine && text.find(other) != std::string::npos && text.find(mine) == std::string::npos) return true;
+    }
+    return false;
+}
+
 std::string InboxJson(Bundle const& b, std::string_view when) {
     json::Value v = json::Value::Object();
     v["time"] = std::string(when);
@@ -1619,6 +1634,9 @@ Bundle Collect(Options const& options, Redactor const& redactor) {
         auto const prevTime = report_marks::Modified(game ? logs / (modName + L".prev.log") : local / (modName + L".prev.log"));
         using namespace std::chrono_literals;
         b.crash.stale = crashTime && prevTime && *crashTime + 60s < *prevTime;
+        // crash-breadcrumbs.txt is the three games' one file: a crash in another game's exe isn't this report's problem
+        // (2026-11-29: an ME3 crash from the day before headed every ME1 and ME2 report).
+        if (OtherGamesCrash(b.crash, spec.exe)) b.crash.stale = true;
     }
     b.facts = ReadLogFacts(text(modLogName).empty() ? text(modPrevLogName) : text(modLogName), halcyonSession);
     b.diffs = !text("settings/settings.ini").empty() ? DiffSharedSettings(text("settings/settings.ini"), options.game)
@@ -1699,6 +1717,13 @@ Result Write(Bundle& bundle, Options const& options) {
 
     Redactor const redactor = Redactor::ForThisMachine();
     bundle.reportMd = redactor.Apply(BuildReportMd(bundle), &bundle.redactions);
+    if (options.noZip) {
+        r.ok = true;
+        r.folder = "inbox";
+        if (!local.empty()) report_marks::Touch(report_marks::LastMark(local), "kept in the inbox");
+        if (!options.deferResult) WriteResult(bundle, r, options, nullptr);
+        return r;
+    }
     zip::Writer writer(static_cast<std::int64_t>(t));
     writer.Add("REPORT.md", bundle.reportMd);
     for (File const& f : bundle.files) {
