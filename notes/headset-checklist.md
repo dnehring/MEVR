@@ -1062,6 +1062,11 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
 - [ ] A walk-and-talk held in first person (a scene whose lines walk Shepard; ME3's `proear_anderson_debris_m`, Grissom's
   `cerjcb_facility_walkntalk_m`): the walking area follows the scene's walk, so you can walk along with the people and fall
   behind without stopping at the 4 m edge where it began.
+- [ ] 2026-11-30 The ledge's edge on all three games (lane WALK2; research/le2-conversations-in-world.md section 23,
+  docs/systems/conversations-world.md "The ledge's edge"): in a first-person conversation, walk toward a drop (ME1: Wrex at Fist's,
+  John02 slot 87, backward toward the edge; ME3: Avina's platform at the Refugee Camp) forward and backward. You stop a short step
+  before the edge with the floor still under your view, never looking down over it; stairs and small steps are walked as before.
+  Say whether the stop comes too early. (Claude checked the stops by script; the feel is yours.)
 
 ### The Hammerhead (T35; the chase camera by default since 2026-11-28, the owner)
 - [ ] ME2's Firewalker mission (`BioD_N7DriveBy`, installed by MEVR Setup): drive with the default chase camera (comfort, the
