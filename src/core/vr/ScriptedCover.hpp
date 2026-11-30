@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 
 // The level scripts' "is the player in cover?" for a VR player (research/23 section 9, 2026-11-26). ME2 and ME3 never snap a
 // VR player into cover ([Hands] noCover), so a script that waits for Shepard to be in the game's cover never gets its yes:
@@ -63,6 +64,12 @@ struct Verdict {
 // The slot the player has taken cover at, or why none. The nearest slot in reach decides; a slot passed for low cover while
 // standing still lets a high slot nearby count.
 Verdict Judge(Player const& player, std::span<Slot const> slots, Settings const& settings);
+
+// A tutorial's question (the owner, 2026-11-29: "take cover, then move into position" makes no sense in VR; skip that part of
+// the tutorial): the asking Kismet op's path names a tutorial sequence (ME2's LS7_Cover_Tutorial_A, LS15_VaultTutorial,
+// LS25_CoverTutorial: "tutorial" in any case, anywhere in the path). `[Cover] scriptedTutorials = skip` (the default) answers
+// those yes at once; every other script is judged from the body.
+bool IsTutorialCheck(std::string_view opPath);
 
 // A script's cover entry for the player (lane BETA5, 2026-11-27; research/le2-tutorial-gates.md "LS65"): ME2's and ME3's
 // SFXSeqAct_ForcePlayerIntoCover put Shepard at a slot and call the controller's AcquireCover, which puts the player into the

@@ -17,6 +17,27 @@ char const* Name(Why why) {
     return "?";
 }
 
+bool IsTutorialCheck(std::string_view opPath) {
+    constexpr std::string_view kWord = "tutorial";
+    if (opPath.size() < kWord.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i + kWord.size() <= opPath.size(); ++i) {
+        bool same = true;
+        for (std::size_t k = 0; k < kWord.size() && same; ++k) {
+            char c = opPath[i + k];
+            if (c >= 'A' && c <= 'Z') {
+                c = static_cast<char>(c - 'A' + 'a');
+            }
+            same = c == kWord[k];
+        }
+        if (same) {
+            return true;
+        }
+    }
+    return false;
+}
+
 namespace {
 
 // How well a slot fits: the order of the reasons (a better reason wins), then the distance.

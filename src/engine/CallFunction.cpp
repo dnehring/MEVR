@@ -121,6 +121,18 @@ std::uint8_t* ReadLocals(FFrame const* stack) {
     }
 }
 
+// The frame's Object (the object running the calling function), or null.
+ue3::Object* ReadObject(FFrame const* stack) {
+    __try {
+        return *reinterpret_cast<ue3::Object* const*>(reinterpret_cast<std::uint8_t const*>(stack) + adapter::kFrame.object);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
+// The calling frame's Object while an answer handler runs (the game thread only: script runs there).
+thread_local ue3::Object* tAnswerCallerObject = nullptr;
+
 // True: the handler answered the call (its EX_EndFunctionParms consumed, the result written by the handler).
 bool TryAnswer(ue3::Object* context, FFrame* stack, void* result, ue3::Function* function, AnswerHandler handler) {
     ue3::Function* caller = nullptr;
@@ -138,7 +150,10 @@ bool TryAnswer(ue3::Object* context, FFrame* stack, void* result, ue3::Function*
     BeginCrumb const begin = gBeginCrumb.load(std::memory_order_relaxed);
     EndCrumb const end = gEndCrumb.load(std::memory_order_relaxed);
     std::uint64_t const crumb = begin != nullptr ? begin(function, context) : 0;
+    ue3::Object* const outerCaller = tAnswerCallerObject;
+    tAnswerCallerObject = ReadObject(stack);
     bool const answered = handler(context, function, caller, ReadLocals(stack), result);
+    tAnswerCallerObject = outerCaller;
     if (begin != nullptr && end != nullptr) {
         end(crumb);
     }
@@ -243,6 +258,10 @@ void AddFramePostHandler(ue3::Function* function, FramePostHandler handler) {
 
 void AddSkipHandler(ue3::Function* function, SkipHandler handler) {
     gSkips.push_back({function, handler});
+}
+
+ue3::Object* AnswerCallerObject() {
+    return tAnswerCallerObject;
 }
 
 void AddAnswerHandler(ue3::Function* function, AnswerHandler handler) {

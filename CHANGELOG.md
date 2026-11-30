@@ -110,7 +110,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   snaps you into the game's cover, and some missions wait until you're "in cover" before they go on: ME2's first mission
   stopped at "press A to take cover". Now taking cover with your body counts for them: stand within about a metre of the
   cover, behind it, and crouch if it's low (a real crouch, or the left stick click). Your real steps and leans count, not
-  only where the stick has put Shepard. `[Cover] scripted = 0` gives the scripts the game's own answer again.
+  only where the stick has put Shepard. `[Cover] scripted = 0` gives the scripts the game's own answer again. **The cover
+  tutorials themselves are skipped**: the steps that wait for you to take cover (and move along it) go on at once, since VR
+  cover is just your body behind something; `[Cover] scriptedTutorials = body` makes them wait for your body instead.
 - **Mass Effect 2 and 3: Y reloads.** On foot, the left controller's Y reloads the gun in your hand (the game's own reload;
   its X is the hand power wheel). A full magazine or no clips buzzes your left hand. Y keeps its own meaning everywhere else
   (getting off a mounted gun or out of an Atlas in Mass Effect 3), and Mass Effect 1's Y is still medi-gel. `[Reload] yButton = 0`

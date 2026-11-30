@@ -53,6 +53,9 @@ void AddPostHandler(ue3::Function* function, Handler handler);
 void AddFramePostHandler(ue3::Function* function, FramePostHandler handler);
 // Only for a function without parameters (the caller checks with our reflection layer), as AddSkipHandler.
 void AddAnswerHandler(ue3::Function* function, AnswerHandler handler);
+// Inside an AnswerHandler only: the calling frame's Object (the object running `caller`, e.g. the Kismet op whose Activated
+// asks), or null (outside one, or a frame that can't be read). Unchecked: confirm it's alive and of the class you expect.
+ue3::Object* AnswerCallerObject();
 // Only for a script function without parameters (not native; the caller checks with our reflection layer): a skip
 // consumes the call's EX_EndFunctionParms token, as the engine's own parameter loop would, and runs nothing else. If
 // that token isn't the next bytecode byte the call runs as normal (logged once).

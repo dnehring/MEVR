@@ -107,8 +107,21 @@ void TestScriptedEntry() {
     CHECK(sc::DecideEntry({}) == sc::Entry::Game);
 }
 
+// A tutorial's question is skipped (the owner, 2026-11-29): the asking op's path names a tutorial sequence, in any case.
+void TestTutorialCheck() {
+    CHECK(sc::IsTutorialCheck("BioD_ProCer_120Observe.TheWorld.PersistentLevel.Main_Sequence.LS25_CoverTutorial.SFXSeqAct_IsPawnInCover_0"));
+    CHECK(sc::IsTutorialCheck("BioD_ProCer_100RezRoom.TheWorld.PersistentLevel.Main_Sequence.LS7_Cover_Tutorial_A.SFXSeqAct_IsInCover_0"));
+    CHECK(sc::IsTutorialCheck("biod_ProCer_110hallway.TheWorld.PersistentLevel.Main_Sequence.LS15_VaultTutorial.SFXSeqAct_IsPawnInCover_1"));
+    CHECK(sc::IsTutorialCheck("TUTORIAL"));
+    CHECK(!sc::IsTutorialCheck("BioD_ProCer_120Observe.TheWorld.PersistentLevel.Main_Sequence.LS27_MechWaves.SFXSeqAct_IsPawnInCover_0"));
+    CHECK(!sc::IsTutorialCheck("Crate_Explosive01_Prefab.SFXSeqAct_IsPawnInCover_0"));
+    CHECK(!sc::IsTutorialCheck("Tutoria"));
+    CHECK(!sc::IsTutorialCheck(""));
+}
+
 int RunScriptedCoverTests() {
     gFailures = 0;
+    TestTutorialCheck();
     TestScriptedEntry();
     TestCrouchedAtLowCover();
     TestStandingAtLowCover();

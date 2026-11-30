@@ -79,6 +79,7 @@ ue3::FieldRef gAcquirePct{gAcquireCovInfo, "LtToRtPct"};
 // ---- Settings ------------------------------------------------------------------------------------------------------------
 bool gOn = true;                  // [Cover] scripted
 bool gFromEyes = true;            // [Cover] scriptedFrom = eyes (the default) | body
+bool gSkipTutorials = true;       // [Cover] scriptedTutorials = skip (the default) | body
 std::optional<bool> gOverride;    // `mevr cover scripted on|off`, until the mod reloads
 sc::Settings gSettings;           // [Cover] scriptedReachM
 std::uint64_t gSettingsAtMs = 0;
@@ -106,10 +107,16 @@ void RefreshSettings() {
     if (auto const v = ini::Get(loaded.file, "Cover", "scriptedFrom")) {
         fromEyes = *v != "body";
     }
+    bool skipTutorials = true;
+    if (auto const v = ini::Get(loaded.file, "Cover", "scriptedTutorials")) {
+        skipTutorials = *v != "body";
+    }
     std::string const text = on ? std::format("on: a level script that asks whether you're in cover hears yes when {} within "
-                                              "{:.2f} m of one of its cover slots, behind it (crouched at low cover)",
+                                              "{:.2f} m of one of its cover slots, behind it (crouched at low cover); {}",
                                       fromEyes ? "Shepard's pawn moved by your real steps and leans stands" : "Shepard's pawn stands",
-                                      s.reachM)
+                                      s.reachM,
+                                      skipTutorials ? "a tutorial's question is answered yes at once (scriptedTutorials = skip)"
+                                                    : "a tutorial's too (scriptedTutorials = body)")
                                 : std::string("off ([Cover] scripted = 0): level scripts get the game's own answer (never in cover in VR)");
     if (text != gSettingsText) {
         log::Info("scripted cover: {}", text);
@@ -117,6 +124,7 @@ void RefreshSettings() {
     }
     gOn = on;
     gFromEyes = fromEyes;
+    gSkipTutorials = skipTutorials;
     gSettings = s;
 }
 
@@ -299,6 +307,21 @@ void Note(std::string const& check, std::string const& slot, sc::Verdict const& 
     log::Info("scripted cover: {} asks whether you're in cover: {}", check, gLast.substr(check.size() + 2));
 }
 
+// A tutorial's question ([Cover] scriptedTutorials = skip, core's IsTutorialCheck): answered yes at once, logged once per op.
+bool SkipTutorial(std::string const& opPath) {
+    if (!gSkipTutorials || !sc::IsTutorialCheck(opPath)) {
+        return false;
+    }
+    std::string const key = opPath + "|tutorial";
+    if (key != gLastKey) {
+        gLastKey = key;
+        gLast = std::format("{}: yes (a tutorial: VR skips its wait for the game's cover)", opPath);
+        log::Info("scripted cover: {} asks whether you're in cover: yes at once (a tutorial: VR skips its wait for the game's "
+                  "cover; [Cover] scriptedTutorials = body judges it from your body)", opPath);
+    }
+    return true;
+}
+
 // The caller is a Kismet op's Activated (a SequenceOp subclass's own): the level script's question.
 bool IsKismetActivated(ue3::Function const* caller) {
     if (caller == nullptr) {
@@ -327,6 +350,12 @@ bool OnIsInCover(ue3::Object* context, ue3::Function* /*function*/, ue3::Functio
         return false;
     }
     ++gCounts.scriptAsked;
+    if (ue3::Object* const op = engine::call_function::AnswerCallerObject(); op != nullptr && ue3::runtime::IsAlive(op) &&
+        SkipTutorial(ue3::runtime::Get().PathName(op))) {
+        ++gCounts.scriptYes;
+        *static_cast<std::uint32_t*>(result) = 1;
+        return true;
+    }
     sc::Player const player = PlayerOf(context);
     RefreshNearSlots(context, ue3::Vector{static_cast<float>(player.at.x), static_cast<float>(player.at.y), static_cast<float>(player.at.z)});
     sc::Verdict const v = sc::Judge(player, gNearSlots, gSettings);
@@ -470,6 +499,16 @@ void AfterNativeCheck(void* actionAddress) {
         return;  // the game said yes itself
     }
     ++gCounts.nativeAsked;
+    if (SkipTutorial(ue3::runtime::Get().PathName(action))) {
+        ++gCounts.nativeYes;
+        void* const yes = outputs->At(0);
+        void* const no = outputs->At(1);
+        gImpulse.WriteBool(yes, true);
+        write_journal::Wrote("ScriptedCover.yes", yes, 4);
+        gImpulse.WriteBool(no, false);
+        write_journal::Wrote("ScriptedCover.no", no, 4);
+        return;
+    }
     std::vector<sc::Slot> slots;
     std::vector<std::pair<ue3::Object*, int>> ids;
     ue3::Class* const coverLink = gCoverLinkClass.Get();

@@ -73,7 +73,12 @@ The controllers as the game's pad, cover, crouch, sprint, ME2's vault, walking a
   leans count; `body` the pawn alone; never the eyes' world place, which sits 0.35 m ahead of ME2's pawn). The scripted checks
   (`SFXSeqAct_IsInCover`, `SFXSeqCond_IsInCover`) through an answer handler on `BioPawn.IsInCover` inside a SequenceOp's
   `Activated`; the native `SFXSeqAct_IsPawnInCover` (LE2 0xBC1D00, LE3 0xC2E150) through a post-hook on its Activated
-  (`engine/KismetCoverCheck`). `[Cover] scripted = 0` off; `mevr cover scripted [on|off|auto|test]`; logs `scripted cover:`.
+  (`engine/KismetCoverCheck`). **A tutorial's question is answered yes at once** (`[Cover] scriptedTutorials = skip`, the
+  default; the owner 2026-11-29, LS25's "take cover, then move along it" makes no sense in VR): the asking op's path names a
+  tutorial sequence (`vr::scripted_cover::IsTutorialCheck`: LS7_Cover_Tutorial_A, LS15_VaultTutorial, LS25_CoverTutorial); the
+  script route finds its op through the calling frame's Object (`engine::call_function::AnswerCallerObject`); `body` judges
+  them from the body as every other script. `[Cover] scripted = 0` off; `mevr cover scripted [on|off|auto|test]`; logs
+  `scripted cover:`.
   **One sprint for the trilogy** (the owner, 2026-11-16, "Unified sprint"; `game/Sprint`): the binding's `OnHold StormOn` reaches
   StormOn through ProcessEvent (a timer), so a CallFunction skip never saw it (the game's own sprint ran on ME1 from 2026-11-06 to
   11-16); now StormOn runs and its intent `BioPlayerController.bWantsToStorm` is withdrawn right after (both hooks' post-handlers),

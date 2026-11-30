@@ -824,6 +824,15 @@ that asks "in cover" goes on to need more of the game's cover (a lean, a cover a
 `SFXSeqCond_IsInCover` adds the pawn's `CurrentLink` to an "Occupied Cover" list, empty for a VR player). Since 2026-11-27 the
 Lazarus tutorials have run on the fake headset from the owner's career with a real step and squat (section 10.3).
 
+**The tutorials are skipped since 2026-11-29** (the owner's report at LS25, `BioD_ProCer_120Observe`: "it wants me to take cover
+and then move into a position ... doesn't really make sense ... disable this part of the tutorial"; the log had 1077 native
+asks in a minute, all `too far from the cover; CoverLink_21 slot 0 at 1.65-1.97 m`). LS25's sequence (`conversation-scan
+--sequence "BioD_ProCer_120Observe:LS25"`) waits on one op only: `SFXSeqAct_IsPawnInCover_0` over 19 cover links, looped by a
+`SeqAct_Delay` until Yes; Yes plays "Stay in cover while you take out those mechs", cancels the hint and sets the level state
+27 (the mech waves); the hints about moving along the cover gate nothing. So `[Cover] scriptedTutorials = skip` (default) answers
+a question whose op path holds "tutorial" yes at once, both routes; other scripts (the 50 more levels' native checks, ME3's
+combat checks) stay judged from the body. **[verify]**: LS25 skipped in a run (the owner was in the game at the time).
+
 ## 10. The crouch at cover on ME2 and ME3, end to end (2026-11-27, lane CRCH1)
 
 The owner, 2026-11-27, ME2's Lazarus prologue in a new career: "I can't automatically have the game register me crouched as
