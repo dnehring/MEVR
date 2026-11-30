@@ -3466,9 +3466,13 @@ void Tick(conversation_world::Link const& link) {
             gC.eyeOffset = {eyes.x - pawnAt->x, eyes.y - pawnAt->y, eyes.z - pawnAt->z};
             gC.eyesFrom = gEyeFromHead.learned ? "his head bone (the eyes as learned on foot)" : "his head bone (the game's measure)";
         }
+        // The held view is a view on foot: the FOV on foot, never the director's shot's (the camera's POV here is his: 23.9
+        // degrees in the 2026-11-29 report, clamped to 60, which ME2's renderer then kept as a cutscene's narrow window: a black
+        // box round the scene). The camera's own only without a view on foot.
         ue3::Object* const camera = player::Camera(controller);
         auto const pov = camera != nullptr ? player::CameraPov(camera) : std::nullopt;
-        gC.fov = pov && pov->fov != nullptr ? std::clamp(*pov->fov, 60.0f, 110.0f) : 90.0f;
+        gC.fov = gFootPov.valid ? std::clamp(gFootPov.fov, 60.0f, 110.0f)
+                 : pov && pov->fov != nullptr ? std::clamp(*pov->fov, 60.0f, 110.0f) : 90.0f;
         gC.placed = true;
         gC.placedMs = now;
         if (gC.opening == cw::Opening::Cut) ++gCutSerial;  // another space: the player is put at his mark under a dip (ME1's)

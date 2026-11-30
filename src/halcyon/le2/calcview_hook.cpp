@@ -204,6 +204,9 @@ constexpr std::uintptr_t kDrawRva = 0x6D0A00;    // FViewportClient::Draw (calcv
 using DrawFn = void(__fastcall*)(void*, void*, void*);   // Draw(FViewport*, FCanvas*) - vtable slot 2
 DrawFn g_origDraw = nullptr;
 thread_local bool t_replay = false;              // true = the pass-1 (replay) render
+// [MEVR] This build's view is held at the player's place (MevrSeams::WorldViewHoldBegin: a first-person conversation, T49, or
+// the galaxy map): a view on foot, so the FOV fill treats it as gameplay, never as a cutscene (ApplyFov's narrow exit).
+thread_local bool t_mevrWorldViewHeld = false;
 std::atomic<uint64_t> g_sfrReplays{0};           // replay Draws fired (log throttle)
 std::atomic<uint64_t> g_sfrReplayFaults{0};      // SEH-caught faults in the replay Draw
 // [PERF] replay-cost accumulators (game thread writes, me2_xr reads+resets for the [PERF] line).
@@ -1015,7 +1018,11 @@ void ApplyFov(std::uintptr_t sv) noexcept
     }
 
     // Narrow + no weapon = a conversation/cutscene -> leave raw so it's detected and goes MONO (flat panel).
-    if (gh < 0.59f && !weaponOut) { FovExit("narrowNoWeapon"); return; }
+    // [MEVR] ...except a view the mod holds at the player's place (a first-person conversation, the galaxy map): that is a view
+    // on foot at the held FOV, whatever it is (60 degrees in the 2026-11-29 report), and kept raw it filled a 60 x 36 degree
+    // window of the headset, black around it (the owner's "black box around my eyesight" talking to Jacob). The cinematic
+    // detector reads the raw FOV published above, so the fill can't fool it (ME3's tree has no such exit).
+    if (gh < 0.59f && !weaponOut && !t_mevrWorldViewHeld) { FovExit("narrowNoWeapon"); return; }
 
     // Continuous fill + zoom (this is what ME1's working ADS does): the mod always SUBMITS the headset target
     // (th/tv) so the image fills the headset; the RENDER FOV is the headset target at gameplay rest (=> 1:1,
@@ -1350,6 +1357,12 @@ void* __fastcall CalcViewDetour(void* lp, void* family, void* loc, void* rot, vo
         bool on;
         ~MevrHeldView() { if (on) ::MevrSeams::WorldViewHoldEnd(); }
     } const mevrHeldView{g_vrEnabled.load(std::memory_order_acquire) && isP1 && mevrMapMode && ::MevrSeams::WorldViewHoldBegin()};
+    // [MEVR] For ApplyFov and the fill at the source below: a held view fills the headset as on foot (cleared on every return).
+    struct MevrHeldFill
+    {
+        explicit MevrHeldFill(bool on) noexcept { t_mevrWorldViewHeld = on; }
+        ~MevrHeldFill() { t_mevrWorldViewHeld = false; }
+    } const mevrHeldFill{mevrHeldView.on};
 #endif
 
     // ---- [FILLSRC] gameplay fill at the SOURCE --------------------------------------------------
@@ -1394,7 +1407,7 @@ void* __fastcall CalcViewDetour(void* lp, void* family, void* loc, void* rot, vo
             if (gh >= 0.55f) g_restHalfFov.store(gh, std::memory_order_relaxed);   // same rest capture as ApplyFov
             float rest = g_restHalfFov.load(std::memory_order_relaxed);
             if (rest < 0.45f) rest = 0.61f;
-            if (!(gh < 0.59f && !weaponOut))   // narrow + no weapon stays raw -> mono/cinematic detection intact
+            if (!(gh < 0.59f && !weaponOut) || t_mevrWorldViewHeld)   // narrow + no weapon stays raw -> mono/cinematic detection intact ([MEVR] not a held view: ApplyFov)
             {
                 // [MEVR] No aim zoom in VR (the owner, 2026-11-17: aiming down an assault rifle or a shotgun magnified the whole view,
                 // "really disorienting ... should be thoroughly disabled"; ME1 never zooms the view, its scopes are a picture at the

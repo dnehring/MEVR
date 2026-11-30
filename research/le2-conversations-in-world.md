@@ -1310,3 +1310,38 @@ hands of sections 13-14 wherever no scene action acts; ME2's Kasumi bar leaning 
 The LE1 objects of every translation unit this lane touched (Mod, ConsoleRequest, ReflectCheck, ModLoader, PadMerge,
 MainMenuSettings, SequelConversationWorld) are compared with main's build, COFF sections without the debug ones
 (`scratch/fpc/objcmp.py`, private). Result in the lane's report.
+
+## 19. The black box round the view (2026-11-29, the owner's report talking to Jacob)
+
+**Symptom** (report `2026-11-29-193916-LE2`, Biop_Procer, the first conversation with Jacob, first person in the world): "a black
+box around my eyesight so I can't see anything in my peripheral". The same thing as the cinematic detector's old "white box"
+([CINEFLAT] in `src/halcyon/le2/me2_xr.cpp`): the scene in a window in the middle of the headset, black round it.
+
+**Evidence.** The report's snapshot JSON: `stereo.submitted.leftFov` / `rightFov` = `[-0.5236, 0.5236, 0.31401, -0.31401]` (a
+60 x 36 degree window, 16:9) while `stereo.runtimeFov` is about -54/+40 x +44/-55 degrees; the projection layers declare
+`fov` +-30 x +-18 degrees. `cineScreen.active` false, `firstPerson.semanticMode` conversation and the log's `conversation world:
+the view held at the player's place ...`: the conversation was held in the world (T49), not on the 3D screen. The heartbeat's
+camera FOV was 70.0 on foot and 23.9 (the director's shot) in the scene.
+
+**Cause, two parts.**
+
+1. `SequelConversationWorld`'s placement took the held view's FOV from the player camera's POV at that moment, which in a
+   conversation is the director's shot (23.9 degrees), clamped to 60 (`gC.fov = clamp(*pov->fov, 60, 110)`). The held view is a
+   view on foot; its FOV should be the one on foot (70).
+2. ME2's renderer (`calcview_hook.cpp` `ApplyFov` and the fill at the source) widens a view to the headset's window only when its
+   FOV is gameplay's: a half-FOV under 0.59 rad (34 degrees) with no weapon out is taken for a cutscene and left raw
+   (`[FOVEXIT] reason=narrowNoWeapon`), and the submit declares what was rendered. The held view at 60 degrees (half 0.5236) fell
+   into that exit: rendered and declared at 60 x 36 degrees. ME3's tree has no such exit (it fills every gameplay view), so ME3
+   didn't show it.
+
+**Fix** (one rule for every first-person conversation and the galaxy map, not per scene):
+
+- `src/halcyon/le2/calcview_hook.cpp`: a view the mod holds at the player's place (`MevrSeams::WorldViewHoldBegin` said yes for
+  this build: `t_mevrWorldViewHeld`) is a view on foot: `ApplyFov` and the fill at the source never take the narrow exit for it,
+  so it renders and declares the headset's window. The cinematic detector reads the raw FOV published before the fill, so it is
+  untouched.
+- `src/game/SequelConversationWorld.cpp`: the placement's FOV is the view on foot's (`gFootPov.fov`), the camera's only without
+  one.
+
+**Check:** in a held conversation on ME2 the snapshot's `stereo.submitted` FOV equals the eyes' (the symmetric window, not +-30 x
++-18), and `MELE2VR_Log.txt` has no `[FOVEXIT] reason=narrowNoWeapon` while the conversation is held.
