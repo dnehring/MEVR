@@ -322,6 +322,37 @@ try {
             Check ($rows.Count -eq 1 -and $rows[0].pid -eq 6 -and $rows[0].startedUtc -eq 'b' -and $rows[0].source -eq 'le3-current.json')
         } finally { $env:LOCALAPPDATA = $oldData }
     }
+    Case 'the run lock''s cap: -Extend stops at the hard deadline, the watchdog ends an overrun run and releases it' {
+        $oldData = $env:LOCALAPPDATA
+        $env:LOCALAPPDATA = Join-Path $root 'watchdog-appdata'
+        try {
+            $mevr = Join-Path $env:LOCALAPPDATA 'MEVR'; New-Item -ItemType Directory -Force $mevr | Out-Null
+            $lockFile = Join-Path $mevr 'game-run.lock'
+            function Write-TestLock([double]$deadlineS, [double]$hardS) {
+                $now = Get-Date
+                $o = [pscustomobject]@{ holder = 'wt'; since = $now.AddMinutes(-2).ToString('s'); note = 'synthetic'
+                    deadline = $now.AddSeconds($deadlineS).ToString('s'); hardDeadline = $now.AddSeconds($hardS).ToString('s'); extensions = 0
+                    restore = "& 'C:\nowhere\restore.ps1' -Holder 'wt' -Game LE2" }
+                [IO.File]::WriteAllText($lockFile, ($o | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
+            }
+            Write-TestLock -1 600
+            & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-lock.ps1" -Extend -Holder wt -Minutes 1 -NoWatchdog | Out-Null
+            $l = Get-Content -LiteralPath $lockFile -Raw | ConvertFrom-Json
+            Check ([datetime]$l.deadline -gt (Get-Date) -and [int]$l.extensions -eq 1)
+            & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-lock.ps1" -Extend -Holder wt -Minutes 500 -NoWatchdog | Out-Null
+            $l = Get-Content -LiteralPath $lockFile -Raw | ConvertFrom-Json
+            Check ($l.deadline -eq $l.hardDeadline -and [int]$l.extensions -eq 2)
+            & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-lock.ps1" -Extend -Holder wt -Minutes 1 -NoWatchdog | Out-Null
+            $l = Get-Content -LiteralPath $lockFile -Raw | ConvertFrom-Json
+            Check ($l.deadline -eq $l.hardDeadline)   # a shorter extension never shortens the cap
+            Reject { & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-lock.ps1" -Extend -Holder someone-else -NoWatchdog; if ($LASTEXITCODE) { throw 'refused' } }
+            Write-TestLock -1 600
+            & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-watchdog.ps1" -Holder wt -IntervalS 0.2 -Simulate | Out-Null
+            $w = Get-Content -LiteralPath (Join-Path $mevr 'run-watchdog.json') -Raw | ConvertFrom-Json
+            Check ($w.state -eq 'tripped' -and $w.why -like 'over the cap*' -and (@($w.actions) -join ';') -like '*would run the restore*')
+            Check (-not (Test-Path -LiteralPath $lockFile))
+        } finally { $env:LOCALAPPDATA = $oldData }
+    }
     $live = Join-Path $root 'live'; $backup = Join-Path $root 'backup'; $manifest = Join-Path $root 'before.json'
     New-Item -ItemType Directory $live | Out-Null
     [IO.File]::WriteAllText("$live\save[1].pcsav", 'synthetic save bytes')

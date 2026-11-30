@@ -70,7 +70,11 @@ if ($RendererPreview -and $open) {
 # A second game stretch by the same holder must not create overlapping profile backups.
 $other = Get-RunNames $(if ($Game -eq 'LE2') { 'LE3' } else { 'LE2' })
 if (Test-Path -LiteralPath $other.current) { throw 'Another game stretch remains open; restore it first' }
-& powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-lock.ps1" -Take -Holder $Holder -Note "$Game runs ($Tag), desktopDump=$([bool]$DesktopDump)"
+# The run lock's watchdog runs this stretch's restore if the run overruns its cap or sits with no world (run-lock.ps1's header).
+$restoreLine = "& '$PSScriptRoot\restore.ps1' -Holder '$($Holder -replace "'", "''")' -Game $Game" +
+    $(if ($DesktopDump) { ' -DesktopDump' } else { '' }) + $(if ($EngineProbe) { ' -EngineProbe' } else { '' }) +
+    $(if ($EngineRequests) { ' -EngineRequests' } else { '' }) + $(if ($RendererPreview) { ' -RendererPreview' } else { '' })
+& powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\run-lock.ps1" -Take -Holder $Holder -Note "$Game runs ($Tag), desktopDump=$([bool]$DesktopDump)" -Restore $restoreLine
 if ($LASTEXITCODE -ne 0) { throw 'The run lock is not ours' }
 if (-not $open) {
     $proxy = Get-Item -LiteralPath "$G\ME1\Binaries\Win64\bink2w64.dll"

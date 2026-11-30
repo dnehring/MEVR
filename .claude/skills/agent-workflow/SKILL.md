@@ -40,6 +40,10 @@ started again (a new launch) is read from its start. Use them before asking the 
 - The game is held by someone else: `tools\le2-halcyon-run\run-lock.ps1 -Take -Wait -Holder <you> -Note <why>` in the
   background (one notification when you have it; it says every 5 min what it waits for). Or stop: one game run at a time,
   and a refusal means stop (memory: stop-when-lock-refused).
+- A game run is capped (2026-11-29): a take of the run lock gives 45 minutes, `run-lock.ps1 -Extend -Holder <you>` adds 30
+  while the run makes progress (never past 2 hours), and a watchdog ends the run at the deadline or after 10 minutes with no
+  world drawn, restoring the machine (tools/le2-halcyon-run/README.md). A take by hand around another runner names its
+  restore with `-Restore '<command>'`.
 - Subagents are cut at 3 minutes in the foreground: everything slow goes to the background.
 
 ## 3. Fresh worktrees and builds

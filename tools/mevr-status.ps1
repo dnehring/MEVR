@@ -53,16 +53,31 @@ Say ("vr:       SteamVR " + $(if ($vr) { 'running' } else { 'not running' }) + "
 # ---- Who holds the game -------------------------------------------------------------------------------------------------
 $locks = @()
 foreach ($f in @(Get-ChildItem -LiteralPath $MevrDataDir -Filter '*.lock' -File -ErrorAction SilentlyContinue)) {
-    $holder = ''; $since = $f.LastWriteTime
-    try { $c = Get-Content -Raw -LiteralPath $f.FullName | ConvertFrom-Json; $holder = "$($c.holder)$(if ($c.note) { " ($($c.note))" })"; if ($c.since) { $since = [datetime]$c.since } } catch { $holder = (Get-Content -Raw -LiteralPath $f.FullName -ErrorAction SilentlyContinue) }
-    $locks += [ordered]@{ lock = $f.Name; holder = "$holder".Trim(); since = $since.ToString('s'); age = Age $since }
+    $holder = ''; $since = $f.LastWriteTime; $cap = ''
+    try {
+        $c = Get-Content -Raw -LiteralPath $f.FullName | ConvertFrom-Json; $holder = "$($c.holder)$(if ($c.note) { " ($($c.note))" })"; if ($c.since) { $since = [datetime]$c.since }
+        # The run lock's cap (tools/le2-halcyon-run/run-lock.ps1: the deadline the watchdog ends a run at).
+        if ($c.PSObject.Properties['deadline'] -and $c.deadline) { $cap = "; cap in $([int](([datetime]$c.deadline) - $now).TotalMinutes) min (deadline $($c.deadline))" }
+    } catch { $holder = (Get-Content -Raw -LiteralPath $f.FullName -ErrorAction SilentlyContinue) }
+    $locks += [ordered]@{ lock = $f.Name; holder = "$holder".Trim(); since = $since.ToString('s'); age = Age $since; cap = $cap }
 }
 $slot = Join-Path $MevrDataDir 'game-slot\lock.json'
 if (Test-Path -LiteralPath $slot) { $locks += [ordered]@{ lock = 'game-slot'; holder = (Get-Content -Raw $slot | ConvertFrom-Json).holder; since = (Get-Item $slot).LastWriteTime.ToString('s'); age = Age (Get-Item $slot).LastWriteTime } }
 $report.locks = $locks
 if ($locks) {
-    foreach ($l in $locks) { Say "lock:     $($l.lock) held by $($l.holder) for $($l.age)$(if ($v.State -eq 'no-game') { ' (no game running: stale? ask its holder before breaking it)' })" }
+    foreach ($l in $locks) { Say "lock:     $($l.lock) held by $($l.holder) for $($l.age)$($l.cap)$(if ($v.State -eq 'no-game') { ' (no game running: stale? ask its holder before breaking it)' })" }
 } else { Say 'lock:     the game is free (no run lock, no game slot)' }
+# The run lock's watchdog: a run it ended in the last 12 hours (run-watchdog.ps1).
+$wd = Join-Path $MevrDataDir 'run-watchdog.json'
+if (Test-Path -LiteralPath $wd) {
+    try {
+        $w = Get-Content -Raw -LiteralPath $wd | ConvertFrom-Json
+        $report.watchdog = $w
+        if ($w.state -eq 'tripped' -and ($now - [datetime]$w.at).TotalHours -lt 12) {
+            Say "watchdog: ended '$($w.holder)''s run $(Age ([datetime]$w.at)) ago: $($w.why); $(@($w.actions) -join '; ')"
+        }
+    } catch {}
+}
 
 # ---- The builds installed -----------------------------------------------------------------------------------------------
 $mainHead = Git @('rev-parse', 'main')
