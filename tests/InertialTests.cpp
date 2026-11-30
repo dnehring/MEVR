@@ -2,11 +2,17 @@
 // Offline tests for the pose that never jumps (core/ik/Inertial, lane POSE1): the decay, the pop test, the blend that starts at
 // the drawn pose and ends at the game's, bones left out (the face), bone lengths kept, and a long gap that drops the blend.
 
+#include "core/Json.hpp"
 #include "core/ik/Inertial.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -335,6 +341,75 @@ void TestGlideAndRootLock() {
     CHECK(mevr::ik::Length(in::StepRootLock(off, {-240.0, 0, 0}, dt, none)) == 0.0);
 }
 
+// The shared continuity vector (tests/continuity-vector.json, lane CENSUS2; research/103 section 9): tools/pose-census.py's port of
+// the layer drew these pelvises, one bone through StepRootLock then Advance at the defaults, tick by tick (the first call dt 0).
+// The C++ it ports must draw the same within 0.01 units, with the same events ("lock", "blend", "refused", "lock+blend"), as
+// engine/ScenePose calls it: the lock's shift added to the pose, then the blend.
+void TestSharedVector() {
+    std::filesystem::path const file = std::filesystem::path(__FILE__).parent_path() / "continuity-vector.json";
+    std::ifstream stream(file, std::ios::binary);
+    std::string const text{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+    std::optional<mevr::json::Value> const doc = mevr::json::Parse(text);
+    CHECK(doc.has_value());
+    if (!doc) {
+        std::printf("  (the vector: %s can't be read)\n", file.string().c_str());
+        return;
+    }
+    std::vector<mevr::json::Value> const& cases = doc->Get("cases").Items();
+    CHECK(cases.size() == 3);
+    std::vector<int> const parents{-1};
+    std::vector<std::uint8_t> const blended{1};
+    for (mevr::json::Value const& c : cases) {
+        std::vector<mevr::json::Value> const& pelvis = c.Get("pelvis").Items();
+        std::vector<mevr::json::Value> const& drawn = c.Get("drawn").Items();
+        std::vector<mevr::json::Value> const& events = c.Get("events").Items();
+        CHECK(!pelvis.empty() && drawn.size() == pelvis.size() && events.size() == pelvis.size());
+        if (pelvis.empty() || drawn.size() != pelvis.size() || events.size() != pelvis.size()) continue;
+        double const tick = c.Number("dt");
+        in::RootLock lock;
+        in::RootLockLimits const limits;
+        in::State state;
+        in::Settings const settings;
+        double worst = 0.0;
+        std::size_t worstAt = 0;
+        std::size_t eventsWrong = 0;
+        std::string firstWrong;
+        for (std::size_t i = 0; i < pelvis.size(); ++i) {
+            auto const& p = pelvis[i].Items();
+            auto const& d = drawn[i].Items();
+            if (p.size() != 3 || d.size() != 3) {
+                ++eventsWrong;
+                continue;
+            }
+            double const dt = i == 0 ? 0.0 : tick;
+            Vec3 const animated{p[0].AsNumber(), p[1].AsNumber(), p[2].AsNumber()};
+            std::uint64_t const locksBefore = lock.locks;
+            Vec3 const shift = in::StepRootLock(lock, animated, dt, limits);
+            bool const began = lock.locks != locksBefore;
+            std::vector<Transform> pose(1);
+            pose[0].translation = animated + shift;
+            in::Step const step = in::Advance(state, pose, parents, blended, dt, settings);
+            std::string event = began ? "lock" : "";
+            if (step.refused || step.popped) event += std::string(began ? "+" : "") + (step.refused ? "refused" : "blend");
+            Vec3 const& at = pose[0].translation;
+            for (double const off : {std::abs(at.x - d[0].AsNumber()), std::abs(at.y - d[1].AsNumber()), std::abs(at.z - d[2].AsNumber())}) {
+                if (off > worst) {
+                    worst = off;
+                    worstAt = i;
+                }
+            }
+            if (event != events[i].AsString()) {
+                if (eventsWrong++ == 0) firstWrong = "tick " + std::to_string(i) + ": \"" + event + "\" against \"" + events[i].AsString() + "\"";
+            }
+        }
+        std::string const name = c.String("name");
+        std::printf("continuity vector \"%s\": %zu ticks, worst %.4f units (tick %zu), %zu event(s) differ%s%s\n", name.c_str(), pelvis.size(),
+            worst, worstAt, eventsWrong, eventsWrong ? ", first " : "", firstWrong.c_str());
+        CHECK(worst <= 0.01);
+        CHECK(eventsWrong == 0);
+    }
+}
+
 } // namespace
 
 int RunInertialTests() {
@@ -347,5 +422,6 @@ int RunInertialTests() {
     TestVelocityCarried();
     TestDeadBlend();
     TestGlideAndRootLock();
+    TestSharedVector();
     return gFailures;
 }
