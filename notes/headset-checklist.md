@@ -1033,6 +1033,12 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 [docs/trilogy-plan.md](../docs/trilogy-plan.md) "Headset-only checks"; T-numbers are its features. ME2's earlier lines
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
+### ME2's eye-different culling: black boxes through doorways (2026-11-29; research/102, open)
+- [ ] Lazarus: the far room through the doorway at the top of the stairs, and the two-panel misty door in the corridor:
+  both eyes show the same meshes (no black box or bar in one eye only, no flicker). Borrowed Umbra answers are fixed
+  (a1b4e90d); the mirrored door panels are not. If they persist: `umbraEyeMatrix=0`, then `umbraShareResults=0`, under
+  `[Performance.LE2]` in settings.ini (re-read every second), and say which one changes the panels.
+
 ### Walking in the sequels' first-person scenes (lane AUD3, 2026-11-28; the owner's rule since lane WALK1; research/97 5.6, T49)
 - [ ] ME3 with first-person conversations on, at the Citadel (Avina at the Refugee Camp, Sommers at the Presidium): walk with the
   left stick while people talk (the wheel down): you stop at ledges and walls, a step away from people (not in their faces), never

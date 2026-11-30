@@ -1,0 +1,133 @@
+<!-- SPDX-License-Identifier: MIT -->
+# 102. ME2: each eye drops different meshes (black boxes between the eyes)
+
+Status (2026-11-29): **open**. One contributing cause is fixed (a1b4e90d, section 3). The main cause is not found yet;
+section 4 lists the hypotheses and section 5 the steps that decide between them. Written as a handoff: an agent with no
+memory of the session that wrote it should be able to continue from here.
+
+## 1. The symptom (the owner, ME2, Quest 3 over Virtual Desktop, 2026-11-29)
+
+Two in-game reports from the menu, both on Lazarus (`Biop_Procer`, ME2's opening level):
+
+- `%LOCALAPPDATA%\MEVR\reports\inbox\2026-11-29-193353-LE2` (build 12cff8c8): "strange dual shadow problem where left
+  eye and right eye has an overlapping black box in the depths". Spoken in the headset as "dark shadows that differ
+  between the left and right eye, a weird flicker".
+- `%LOCALAPPDATA%\MEVR\reports\inbox\2026-11-29-202144-LE2` (build a1b4e90d, the fix in section 3 running): "black
+  shadow through the mist". The owner also described steam at a doorway whose "depth is slightly wrong between the eyes";
+  in this report's snapshot the steam itself is fine, and the "wrong depth" is the same missing-mesh effect seen through it.
+
+Each report folder holds `snapshot/<time>-left-world.png` and `-right-world.png` (4352 x 2448, each eye as drawn, the
+game paused in the menu), the snapshot JSON, `logs/LE2MEVR.log` and `logs/MELE2VR_Log.txt`. The images are game data:
+never commit them.
+
+**It is not shadows.** Both logs read `system settings: back to gameplay ...: the shadows are still as wanted (the game's
+own switches: dynamic off, character off)`: dynamic and character shadows were off.
+
+## 2. What the eye images show (how to see it again)
+
+Scale both eyes to 1088 wide, find the horizontal shift that best aligns them over the middle rows (the far scenery:
+266-267 px at that scale for both reports, from the eyes' asymmetric frusta), and compare the aligned pair. The script
+used is short; rewrite it from this description (PIL + numpy: mean absolute difference over shifts 150-350, then crop
+the region that differs at full resolution). Everything differs only by parallax except one region in each report:
+
+- **Report 1 (the stairs, doorway to a far room):** through the doorway at the top of the stairs, the left eye is
+  missing a horizontal band at the far room's counter; the right eye is missing a large block at the doorway's upper left.
+  Where a mesh is missing, the void behind it shows black: the "black box".
+- **Report 2 (the corridor, a two-panel door with mist):** the far door has two panels. **The left eye draws the left
+  panel and drops the right one; the right eye draws the right panel and drops the left one** (mirror images). Through
+  the gap the dark misty room behind shows: the "black bar through the mist".
+
+Both are whole meshes present in one eye and absent in the other: a **visibility (culling) difference between the eyes**,
+not lighting, shading or depth.
+
+## 3. Fixed: the second eye's borrowed Umbra answers (a1b4e90d)
+
+ME2's default `[Performance] umbraShareResults = 1` (since 2026-11-17, research/sequel-render-levers.md "The batch
+before the headset test") lets the second eye's unready Umbra query reads take the first eye's result of the same frame,
+**matched by position** (the i-th read gets the first eye's i-th result; `GetQueryDataHook` in
+`src/plugin/RenderLevers.cpp`). On the sequels each eye has its own frustum, so the two eyes' query lists can differ;
+after the first difference every borrowed answer belongs to another occluder, and a borrowed 0 ("no pixels passed")
+hid meshes the second eye sees. Umbra's one camera serves both passes, so a wrong "hidden" can carry into the first
+eye's next frame.
+
+The fix: a borrowed answer may only make something drawn. A borrowed 0 becomes the largest result the first eye read
+that frame (`1 << 20` with none); a nonzero one is kept (`src/core/vr/BorrowedUmbraResult.hpp`, compile-time checked).
+The levers line counts it: `Umbra results from the first eye: N a frame (M answered visible instead of hidden), ...`.
+Same code on ME3 (its default is also 1); ME1 has the lever off and is unchanged.
+
+**Why this is not the whole story:** in report 2 (with the fix) the levers line reads `Umbra results from the first eye:
+0 a frame (0.1 answered visible instead of hidden)`. At that spot the second eye almost never borrows, yet the panels
+still split. [verify] whether the fix changed anything at report 1's doorway; it was never A/B'd.
+
+Unverified detail of the fix: Umbra may compare a result against a threshold larger than 1 pixel. The fix answers with
+a count the first eye actually got for a visible occluder, which should clear any threshold, but a borrowed *small
+nonzero* result is still passed through and could fall under one. [verify] if holes persist with `umbraShareResults = 1`
+and vanish with 0.
+
+## 4. Hypotheses for the main cause
+
+The mirror image in report 2 is the strongest clue: **each eye's culling looks shifted sideways, in opposite
+directions per eye.** That is what happens when a visibility test is drawn or computed with a different frustum than the
+one the eye's image (and depth buffer) is drawn with.
+
+Background: ME2 renders life-size stereo in **mode 2** (each eye its own off-centre frustum; the log's `[MEVR-STEREO]
+stereo mode 2: life-size, each eye's own frustum ... pass 0 = left eye ... tan (-1.376, 0.839, 0.966, -1.428)`). In mode
+2 only the view's TranslatedViewProjection (FViewInfo `+0x1D0`) carries the eye's frustum; the world-space
+ViewProjection (`+0x260`) keeps the CPU's **symmetric window** (research/30 sections 9.4-9.6, research/35 attempt 36).
+Anything that projects through `+0x260` lands up to the eye's off-centre offset away from where the eye drew it, in
+opposite directions for the two eyes. Known cases of this class: ME1's Umbra queries (fixed by `umbraEyeMatrix`), ME1's
+sun sprite (REN-05), ME3's lens flares (fixed by `flareWindow`).
+
+| # | Hypothesis | For | Against / unknown | Decides it |
+|---|---|---|---|---|
+| H1 | **The engine's own per-primitive occlusion test** (UE3's, not Umbra's: LE1 `0x759240` "before-lights pass", ME2 `0x336B20` in research/sequel-render-levers.md's table) draws its bounding boxes with `+0x260` on ME2, or with a matrix that isn't the eye's | On LE1 it uses `+0x1D0` (research/35 attempt 36, research/37 line ~410), but ME2's build differs by 22 bytes of offsets there; mirror-image loss fits exactly | Not read on ME2 | Ghidra: which view offset ME2's occlusion-box draw passes to the RHI; or an A/B with `ue3QueryWait` and a lever that skips that test |
+| H2 | **Umbra's own camera** (one per local player, shared by both passes; parameter getter `0xD59740` on ME2) is set from the symmetric window or the eyes' centre, so Umbra's software culling or its choice of which objects to query is per-eye wrong | One camera for two eyes; Umbra decides before the queries `umbraEyeMatrix` fixes | `umbraEyeMatrix` reports `8218 renders fixed, 0 already right` in report 2, so the query *matrix* is fixed, but the camera Umbra culls with is not touched by it | A/B mode 1 vs mode 2 (below); read what the getter returns per pass |
+| H3 | **`umbraEyeMatrix` itself is wrong on ME2** (it puts the world-space equivalent of `+0x1D0` into `+0x260` around `UmbraCommander::IssueOcclusionQueries`; ME2's `+0x1D0` is the translated one, and the log's `the view matrix is the translated one moved by plus the pre-view translation` says the conversion is applied), e.g. a sign or pre-view-translation slip that shifts the queries | It is the one place the mod rewrites a culling matrix on ME2; research/sequel-render-levers.md called it "a no-op until each eye has its own frustum", and mode 2 on ME2 came after that note | It fixed the same symptom on ME1 | A/B `umbraEyeMatrix` 0 vs 1 at the door |
+| H4 | **Per-eye scene view states** (`perEyeViewState = 1`, ME2's default, Halcyon's own): each eye's own occlusion history, so a mesh hidden once in one eye stays hidden by its stale history | Flicker; each eye different | Doesn't explain a mirror image by itself | A/B `perEyeViewState` 0 vs 1 (0 costs 7-12 ms: a test only) |
+| H5 | The remaining `umbraShareResults` path (section 3's threshold caveat) | It caused at least part of report 1 | Report 2 borrows ~0 a frame | A/B `umbraShareResults` 0 vs 1 |
+
+Expected result if the mode-2 class is right (H1-H3): **with the eyes on the shared symmetric window (mode 1) the
+panels are whole in both eyes.** That one control separates "a frustum mismatch somewhere" from "per-eye state" (H4, H5).
+
+## 5. Next steps (in order; each is one settings change and a same-pose eye pair)
+
+All `[Performance]` keys are re-read once a second from `%LOCALAPPDATA%\MEVR\settings.ini` (put them under
+`[Performance.LE2]`), so the whole A/B runs inside one game launch.
+
+1. **Get a save at the door.** The owner's career autosaves on Lazarus are there (report 2 was taken in the corridor
+   with the two-panel door). Back up the Save folder and inis first (memory: back up saves before runs). Use the skill
+   `sequel-run` (`tools/le2-halcyon-run/`, take `run-lock.ps1` first; prep/restore scripts) and load the save by
+   script (`load.ps1`).
+2. **Use the owner's eye shapes, not the fake headset's.** The null driver's symmetric eyes hide every mode-2 bug (they
+   hid ME3's flares: research/30 9.4). Replay a still pose with the Quest 3's FOVs from the report's log: left
+   (-54.0, 40.0, 44.0, -55.0) deg, right (-40.0, 54.0, 44.0, -55.0), 63 mm apart (`tools/replay.ps1 -Fovs`, a still
+   recording made with `make-look-recording.py`; skill `test-loop`). Face the two-panel door.
+3. **Baseline pair** (`tools/snapshot.ps1`): confirm the mirrored panel loss reproduces. If it doesn't, the bug needs
+   the owner's runtime (Virtual Desktop) or head motion: then ask for a headset A/B with the same keys instead.
+4. **The control:** mode 1 (each eye cut from the shared symmetric window). On ME3 this is `MELE3VR.ini [VR]
+   MetricEyeFrustum = 0`; find ME2's equivalent in `src/halcyon/le2` (`MevrPlanStereo` / `SetMevrEyeFrustum`, and what
+   `ApplyMevrBaseline` pins). Panels whole in mode 1 -> H1-H3; still split -> H4/H5.
+5. **One lever at a time**, a pair each: `umbraEyeMatrix = 0`, `umbraShareResults = 0`, `perEyeViewState = 0`,
+   `ue3QueryWait = 0`. Note which change makes both panels appear in both eyes, and read the levers line
+   (`tools/mevr-log.ps1 -Game LE2 -Tag "render levers"`) for each.
+6. **Then the fix**, by what step 4-5 found:
+   - H1: give ME2's engine occlusion test the eye's matrix, as `umbraEyeMatrix` does for Umbra (a new address: skill
+     `native-code`, row in `engine/Addresses.hpp`, ctest `mevr-rva-table`).
+   - H2: set Umbra's camera per pass from the eye (position and the eye's own frustum), or from a frustum that is the
+     union of both eyes; check ME1 (it uses mode 2 too: does it have the same split in a doorway? if not, why not).
+   - H3: correct the matrix `umbraEyeMatrix` writes on ME2 (compare against the eye's `+0x1D0` plus the pre-view
+     translation, numerically, in a log line for one render).
+   - H4: not a fix by itself (0 costs 7-12 ms); look at why the stale history isn't refreshed.
+7. **Keep ME1 unchanged:** the same-pose pair before and after on ME1 (CLAUDE.md "How we work"), since
+   `plugin/RenderLevers` is shared.
+8. Record the outcome here, add a row to `docs/knowledge/gotchas` if it is a recurrence of the mode-2 class
+   (`symptom`: black boxes / bars, different per eye, through doorways; `check`: the aligned eye diff of section 2), and
+   update docs/trilogy-parity-ledger.md if a lever's state on ME2 changes.
+
+## 6. Not this bug, noted on the way
+
+- Report `2026-11-29-193916-LE2` ("a black box around my eyesight ... can't see anything in my peripheral", talking to
+  Jacob) is the 3D cinema screen's frame or vignette, a different system (docs/systems/cinema-screen.md). Unexamined.
+- Steam and heat haze can show genuinely wrong depth in VR through screen-space distortion (research/30 9.4: `[DISTFIX]`
+  assumes a centred window, wrong in mode 2). Report 2's steam was not that; keep it in mind if a distortion effect is
+  ever reported.
