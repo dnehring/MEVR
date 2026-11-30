@@ -4425,6 +4425,12 @@ trigger 0: Anoleis 9.28 m off and 5.54 m on, Benezia 2.83 and 2.68 m audited). O
 (`BioTriggerVolume_2`, `BioTrigger_1`, `BioTriggerVolume_1`: 9.1 s held at a trigger's edge), as the old rule did (they are the
 script's); the wheel up held the stick 1.1-3.9 s; no walk with the wheel up.
 
+**From the records** (`tools/conversation-stance.py --findings`, the rules of `tools/scene_audit.py` over the records from above, which
+carry `motion`, `player.walk.audit` and the people's `walk.kind`/`from` since this lane): the off pass's Benezia `pose-jump` (3 jumps,
+the first her pelvis 48 cm at 19.1 s) and none on; `walk-through-wall`, `walk-off-ledge`, `walk-across-trigger` and `owner-walked`
+quiet in all four plays; Benezia's `face-off-you` (88 deg at line 53: her own animation, in the baseline) in both; Anoleis's on pass
+clean, its off pass `person-not-drawn` (above).
+
 **The census's ME1 predictions against the game, the first time** (research/103; by hand: `tools/pose-census.py calibrate` reads the
 sequels' `conversation world:` lines and the trail ring, not ME1's `convo:` lines, so a scratch script reused its `predict_conversation`
 over each play's entries):
@@ -4435,6 +4441,14 @@ over each play's entries):
 - Anoleis (seated, E150): 4 key pops predicted for him (65, 22, 64, 30 cm), none measured off or on: his seated pose holds the pelvis
   the gesture track would move; the layer blended four finger pops at other times instead. The census's prediction for a seated
   actor is a false alarm.
+
+**The sequels unchanged** (each LE2 and LE3 object of the units this lane touched, built from main `b5f6640d` and from the lane's
+commit in the same `build-trilogy` tree, compared section by section without the debug sections and the object checksum `.chks64`,
+relocations by symbol): `engine/BonePose` identical (the `#if` names LE1 too), `engine/ScenePose` identical, the sequels' module
+`game/SequelConversationWorld` identical (it includes the changed `core/vr/SceneContinuity.hpp`), `core/vr/SceneContinuity` 0 sections
+changed and 17 added (`StepPlaceGlide`, `InViewCone` and what they use); `game/ConversationWorld` differs on both (ME1's module, compiled
+into every game's mod and ticked only on LE1; on the sequels only its console verbs are reachable, through `mevr convo <verb>`, and the
+new ones touch ME1's own state).
 
 **What `pose-census.py calibrate` needs for ME1** (CENSUS2's tool, not edited here): read ME1's begin line (`convo: conversation <n>
 began: BioConversation <name>`), the jumps and facings with `convo:` in place of `conversation world:` (the rest of each line is the
@@ -4925,3 +4939,7 @@ OpenAL Soft in `ASI\audio` as `tools/deploy-asi.ps1` puts it; one fixed head for
 - 2026-11-22, **item 46** (lane FPC9): the owner's comm room, Ashley and drop reports reproduced on the fake headset by the game's
   own flow; a parked Shepard is never followed (the clouds); remote shots to the 3D screen built behind `worldRemoteShots`; the
   formation (`cw::MakeFormation`, the squad on it, the least walking in all) on ME1 and the sequels; `scene_audit`'s `in-a-line`.
+- 2026-11-30, **item 49** (lane ME1CONT): lane POSE1's continuity layer and lane WALK1's walking rule on ME1 through the shared core
+  (`game/ConversationContinuityLe1.inc`, `game/ConversationWalkLe1.inc`; `engine/ScenePose` on LE1); four scenes played off and on in
+  one launch on the fake headset (session `2026-11-30_06-01-45-me1cont`): Benezia's death 3 pose jumps in sight to 0, Anoleis 0 and
+  0, the walk's guard held in every play; the census's ME1 predictions checked against the game for the first time.

@@ -658,7 +658,7 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 78 | 76 | 63 | run 89, out 4, ungated 31, unreferenced 13, unbuilt 4 | 29 of 76 | 90 |
+| LE1 | halcyon-le1 | 78 | 76 | 63 | run 90, out 4, ungated 32, unreferenced 11, unbuilt 4 | 29 of 76 | 90 |
 | LE2 | halcyon-le2 | 81 | 70 | 61 | run 81, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 68 of 76 | 4 |
 | LE3 | halcyon-le3 | 82 | 68 | 62 | run 80, ready 8, out 13, ungated 32, unreferenced 5, unbuilt 3 | 69 of 76 | 2 |
 <!-- /parity:summary -->
@@ -905,7 +905,7 @@ Helpers applied, in order:
 | `engine/NativesDump` | run | run | run |
 | `engine/ProcessEvent` | ungated | ungated | ungated |
 | `engine/ReflectCheck` | run | run | run |
-| `engine/ScenePose` | unreferenced | ungated | ungated |
+| `engine/ScenePose` | ungated | ungated | ungated |
 | `engine/SceneView` | ungated | ungated | ungated |
 | `engine/SelectionGaze` | ungated | ungated | ungated |
 | `engine/ShadowOptions` | ungated | ungated | ungated |
@@ -990,7 +990,7 @@ Helpers applied, in order:
 | `game/QaCombo` | run | run | run |
 | `game/Reflections` | run | run | run |
 | `game/Reload` | out | run | run |
-| `game/SceneAction` | unreferenced | run | run |
+| `game/SceneAction` | run | run | run |
 | `game/SceneCaptureRig` | run | run | run |
 | `game/SceneLighting` | unreferenced | run | run |
 | `game/SceneWaits` | run | run | run |
