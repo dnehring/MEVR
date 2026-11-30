@@ -276,6 +276,37 @@ void TestGlideAndRootLock() {
         CHECK(fastest <= set.glideUnitsPerS * 1.1);   // never faster than a body (about)
         CHECK(Near(last, -240.0, 1e-3));              // and there in the end
     }
+    // No body moves 6.5 m in a frame (the catwalk's sabotaged mech, 65 m): the game's pose taken, nothing blended.
+    {
+        Body body;
+        in::State s;
+        in::Settings const set;
+        double const dt = 1.0 / 90.0;
+        for (int f = 0; f < 3; ++f) {
+            std::vector<Transform> p = body.Component();
+            in::Advance(s, p, body.parents, body.blended, dt, set);
+        }
+        body.local[1].translation.x = 650.0;
+        std::vector<Transform> p = body.Component();
+        in::Step const st = in::Advance(s, p, body.parents, body.blended, dt, set);
+        CHECK(st.refused && !st.wrote && Near(p[1].translation.x, 650.0, 1e-9) && !s.blending);
+        // A pop of 2.9 m is still a body's: blended, its time capped at maxBlendS.
+        body.local[1].translation.x = 360.0;
+        p = body.Component();
+        in::Step const capped = in::Advance(s, p, body.parents, body.blended, dt, set);
+        CHECK(capped.popped && !capped.refused && capped.blendS <= set.maxBlendS + 1e-9 && capped.blendS > 1.9);
+        // A helper bone left out of the test (judged 0) neither pops nor stretches the blend.
+        std::vector<std::uint8_t> judged{1, 1, 0, 0};
+        in::State h;
+        Body hb;
+        for (int f = 0; f < 3; ++f) {
+            std::vector<Transform> q = hb.Component();
+            in::Advance(h, q, hb.parents, hb.blended, dt, set, judged);
+        }
+        hb.local[2].translation.x = 150.0;  // the "head" (judged out here) jumps
+        std::vector<Transform> q = hb.Component();
+        CHECK(!in::Advance(h, q, hb.parents, hb.blended, dt, set, judged).popped);
+    }
     // The root lock: the pelvis jumps 240 units at a line's start and walks back at 300 units/s: drawn where it stood throughout.
     in::RootLock lock;
     in::RootLockLimits const limits;

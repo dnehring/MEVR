@@ -45,6 +45,10 @@ struct Settings {
     // A big pop takes longer than blendS: the blend's time is stretched so no bone glides faster than this (the inertial offset's
     // fastest is about 1.74 x0 / T, dead blending's 1.5 x0 / T): the property "no drawn part faster than a body", by construction.
     double glideUnitsPerS = 250.0;
+    double maxBlendS = 2.0;          // ... but never longer than this
+    // A gap wider than this between the pose drawn and the game's new one is no body's motion (a ragdoll, a broken machine's parts,
+    // a teleport of the mesh: the catwalk's sabotaged mech jumped 65 m): the game's pose is taken as it is, no blend.
+    double maxGapUnits = 300.0;
 };
 
 // The root lock (lane POSE1's data: ME2's line animations start some people's bodies metres off their pawns, Jacob's pelvis 2.41 m
@@ -116,6 +120,8 @@ struct Step {
     int offsetBone = -1;      // ... its bone
     bool ended = false;       // a blend ran out this call
     double blendS = 0.0;      // at a pop: the blend's time chosen (stretched for a big one)
+    bool refused = false;     // a pop too wide to blend (maxGapUnits): the game's pose taken
+    double gapUnits = 0.0;    // at a pop: the widest gap between the pose drawn and the game's (judged bones)
 };
 
 // Starts over (another mesh, a level change): the next call only records.

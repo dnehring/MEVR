@@ -570,7 +570,13 @@ code compared) and free to adopt the core:
   one drawn last plus an offset per bone in its parent's space (so bone lengths hold) that decays to nothing, critically damped,
   over `worldPoseBlendS` (0.4 s), the drawn motion's velocity carried in; between pops the game's pose is drawn untouched (the
   gestures, the look-at chain). The face's bones (everything below the head bone) keep the animation's own local transforms on the
-  blended head, so the lip sync never lags. A mesh not posed for 0.12 s or more starts over. `[Cinematics] worldPoseBlend` (1),
+  blended head, so the lip sync never lags. The helper bones (the IK targets `LHIK`/`RHIK`, the IK poles `*-Swivel`, `God`, `Camera`)
+  are left out of the pop test. A big pop's blend is stretched so no bone glides faster than `worldPoseGlideMS` (2.5 m/s), at most
+  2 s; a gap wider than 3 m is no body's motion (a broken machine's parts, a teleport: the catwalk's sabotaged mech jumped 65 m) and
+  is taken as the game draws it. **The root lock** (`worldPoseRootLock` 1, `worldPoseRootLockM` 0.3; `mevr convo rootlock
+  on|off|auto`): a pelvis that jumps more than 0.3 m in one pose (a line's animation starting the body metres off its pawn, the
+  stage having expected the pawn on another mark) is drawn where it stood, the whole pose shifted back, until the animation's pelvis
+  is back within 5 cm. A mesh not posed for 0.12 s or more starts over. `[Cinematics] worldPoseBlend` (1),
   `mevr convo poseblend on|off|auto`; log `scene pose: <mesh>'s skeleton bound: N bones, N of them the face's`, `conversation world:
   pose blend: conversation N: <who>: N pops (the last <bone> N cm / N deg at N s), blended in N of N poses, offsets at most ...,
   N us a pose`.

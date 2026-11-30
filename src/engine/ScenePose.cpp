@@ -107,8 +107,11 @@ bool Bind(ue3::Object* mesh, Entry& e) {
         std::string const n = Lower(skel->names[static_cast<std::size_t>(i)]);
         if (head < 0 && n == "head") head = i;
         if (e.pelvis < 0 && n == "pelvis") e.pelvis = i;
-        // The IK helpers (LHIK, RHIK): targets a gesture or a held weapon moves at once by design, no skin of their own.
-        if (n.size() >= 2 && n.compare(n.size() - 2, 2, "ik") == 0) e.judged[static_cast<std::size_t>(i)] = 0;
+        // The helpers, which jump by design and carry no skin of their own: the IK targets (LHIK, RHIK), the IK poles (*-Swivel:
+        // LeftShoulder-Swivel jumped 134 cm with nothing drawn moving), the root's God and Camera.
+        bool const helper = (n.size() >= 2 && n.compare(n.size() - 2, 2, "ik") == 0) || n.find("swivel") != std::string::npos || n == "god" ||
+            n == "camera";
+        if (helper) e.judged[static_cast<std::size_t>(i)] = 0;
     }
     e.lock = {};
     int face = 0;
@@ -223,6 +226,10 @@ void AfterPose(ue3::Object* component, float /*deltaTime*/) {
     bool const shifted = e.lock.locked;
     ik::inertial::Step const step = ik::inertial::Advance(e.state, pose, e.parents, e.blended, stepS, gSettings, e.judged);
     if (step.popped) e.stats.maxBlendS = std::max(e.stats.maxBlendS, step.blendS);
+    if (step.refused) {
+        ++e.stats.refused;
+        e.stats.maxRefusedUnits = std::max(e.stats.maxRefusedUnits, step.gapUnits);
+    }
     if (step.popped) {
         ++e.stats.pops;
         e.stats.lastPopBone = step.popBone;

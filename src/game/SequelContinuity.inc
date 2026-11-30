@@ -180,6 +180,7 @@ struct PersonMotion {
     bool haveSceneYaw = false;
     double lastSceneYaw = 0.0;  // the scene's last facing set at once (its next word is news)
     unsigned cheats = 0, deferred = 0, unseen = 0, timedOut = 0;
+    unsigned unseenJumps = 0;  // jumps drawn out of the player's sight (not the property's)
     // A real re-stage's place, waiting for the person to be out of the player's sight (worldRestageMoves).
     std::uint64_t wantSeenMs = 0;
     std::optional<ue3::Vector> pendingPlace;
@@ -206,6 +207,7 @@ struct SceneMotion {
     unsigned kept = 0, held = 0, eased = 0, reface = 0, home = 0;
     unsigned cheats = 0, deferred = 0, unseen = 0, timedOut = 0;
     unsigned placeDropped = 0, placeDeferred = 0, placeUnseen = 0, placeWalked = 0;
+    unsigned unseenJumps = 0;       // jumps drawn out of the player's sight (not the property's)
     double waitedTotalS = 0.0;      // the deferred facings' and places' waits, summed (unseen or timed out)
     bool published = false;         // the bodies published to engine/ScenePose this scene
 };
@@ -402,10 +404,16 @@ void ContinuityAfterCamera(ue3::Object* controller) {
                     ? std::format("turned to {:.0f} deg at once out of the player's sight (after {:.1f} s)", step.yawDeg, step.waitedS)
                     : std::format("still in sight after {:.1f} s: turned to it in view at up to {:.0f} deg/s", step.waitedS,
                           gContinuity.facingLimits.turnDegPerS);
-                NoteTrailEvent(nowMs, pm.name, kind, detail);
+                // (How near each real re-stage came to a cheat: the director's camera off the old and the new facing, the place.)
+                std::string const lens = step.event != cw::FacingEvent::Cheat && facts.cameraBearingDeg && step.sceneTurnDeg > 0.0
+                    ? std::format("; the director's camera {:.0f} deg off the old facing, {:.0f} off the new, the place {:.2f} m, {:+.0f} deg toward "
+                                  "the partner", step.cheat.oldOffDeg, step.cheat.newOffDeg, facts.placeAskUnits / 100.0, step.cheat.partnerGainDeg)
+                    : std::string();
+                NoteTrailEvent(nowMs, pm.name, kind, detail + lens);
                 if (pm.logged < 24) {
                     ++pm.logged;
-                    log::Info("conversation world: facing: {} at {:.1f} s (entry {}, shot {}): {}: {}", pm.name, at, entry, gShots, kind, detail);
+                    log::Info("conversation world: facing: {} at {:.1f} s (entry {}, shot {}): {}: {}{}", pm.name, at, entry, gShots, kind, detail,
+                        lens);
                 }
             }
             // A decision is news once per word of the scene's (a stage that repeats its facing each tick repeats the decision).
@@ -528,7 +536,15 @@ void ContinuityAfterCamera(ue3::Object* controller) {
         }
         if (pm.have) {
             cw::MotionJump const jump = cw::JudgeMotion(pm.last, sample, dt, walking, gContinuity.motion);
-            if (jump.Any()) {
+            // A jump out of the player's sight (behind him, outside the view's cone) is no pop he sees: counted apart, never the
+            // audit's (the out-of-sight re-stages make them on purpose).
+            bool const unseen = jump.Any() && OutOfSight(actor, *place).value_or(false);
+            if (unseen) {
+                ++pm.unseenJumps;
+                ++gMotion.unseenJumps;
+                NoteTrailEvent(nowMs, pm.name, "jump out of sight", cw::Describe(jump));
+            }
+            if (jump.Any() && !unseen) {
                 ++pm.jumps;
                 ++gMotion.jumps;
                 if (jump.parts & cw::kMotionYaw) { ++pm.yaw; ++gMotion.yaw; }
@@ -640,12 +656,13 @@ std::string PoseBlendText() {
             if (actor != nullptr && PersonMesh(static_cast<ue3::Object*>(const_cast<void*>(actor))) == p.mesh) who = names.first;
         }
         out += std::format("{}{}: {} pops ({}), blended in {} of {} poses (the longest blend {:.2f} s), offsets at most {:.0f} cm / {:.0f} "
-                           "deg ({}); root locks {} (at most {:.0f} cm back, {} poses); {:.0f} us a pose (at most {:.0f}), {} bones ({} the face's){}",
+                           "deg ({}); {} too wide to blend (at most {:.0f} cm); root locks {} (at most {:.0f} cm back, {} poses); {:.0f} us a pose "
+                           "(at most {:.0f}), {} bones ({} the face's){}",
             out.empty() ? "" : "; ", who, p.pops,
             p.pops > 0 ? std::format("the last {} {:.0f} cm / {:.0f} deg at {:.1f} s", p.lastPopName, p.lastPopUnits, p.lastPopDeg, p.lastPopAtS)
                        : std::string("none"),
             p.written, p.calls, p.maxBlendS, p.maxOffsetUnits, p.maxOffsetDeg, p.maxOffsetBone.empty() ? std::string("-") : p.maxOffsetBone,
-            p.locks, p.maxLockUnits, p.lockedPoses,
+            p.refused, p.maxRefusedUnits, p.locks, p.maxLockUnits, p.lockedPoses,
             p.calls > 0 ? p.microsTotal / static_cast<double>(p.calls) : 0.0, p.microsMax, p.bones, p.face,
             p.lastReject != nullptr ? std::string(", ") + p.lastReject : std::string());
     }
@@ -667,12 +684,13 @@ void ContinuityEnd(char const* /*why*/) {
                 pm.held, pm.eased, pm.deferred, pm.unseen, pm.timedOut, pm.sceneTurnMaxDeg, pm.reface, pm.home, pm.placeDropped,
                 pm.placeDeferred, pm.placeUnseen, pm.placeWalked);
         }
-        log::Info("conversation world: continuity: conversation {}: {} pose jumps drawn ({} of the facing, {} of the place, {} of the pose; "
-                  "{} within 0.25 s of a new line, {} of a new shot; {} lines, {} shots); the facing {} (worldTurn), the camera's cheats {} "
+        log::Info("conversation world: continuity: conversation {}: {} pose jumps drawn in the player's sight ({} of the facing, {} of the "
+                  "place, {} of the pose; {} within 0.25 s of a new line, {} of a new shot; {} lines, {} shots), {} more out of his sight; "
+                  "the facing {} (worldTurn), the camera's cheats {} "
                   "(worldCameraCheats: {} dropped), re-stages out of sight {} (worldRestageMoves: facings {} deferred, {} out of sight, {} timed "
                   "out; places {} deferred, {} out of sight, {} walked; {:.1f} s waited), the pose blend {} ({}; worldPoseBlend); {}",
             gC.serial, gMotion.jumps, gMotion.yaw, gMotion.place, gMotion.bones, gMotion.jumpsAtLineStart, gMotion.jumpsAtShot, gMotion.lines,
-            gShots, FacingOn() ? "on" : "off", gContinuity.facingLimits.cheat.on ? "dropped" : "kept", gMotion.cheats,
+            gShots, gMotion.unseenJumps, FacingOn() ? "on" : "off", gContinuity.facingLimits.cheat.on ? "dropped" : "kept", gMotion.cheats,
             gContinuity.restageMoves ? "on" : "off", gMotion.deferred, gMotion.unseen, gMotion.timedOut, gMotion.placeDeferred,
             gMotion.placeUnseen, gMotion.placeWalked, gMotion.waitedTotalS, PoseBlendOn() ? "on" : "off",
             ik::inertial::Name(gContinuity.blend.method), people.empty() ? std::string("nobody sampled") : people);
@@ -695,12 +713,13 @@ std::string ContinuityAuditFields() {
                        "\"poseJumpMaxCm\": {:.0f}, \"poseJumpWho\": \"{}\", \"poseJumpWhat\": \"{}\", \"poseJumpAtS\": {:.1f}, "
                        "\"facingKept\": {}, \"facingHeld\": {}, \"facingEased\": {}, \"facingReface\": {}, \"facingCheats\": {}, "
                        "\"facingDeferred\": {}, \"facingUnseen\": {}, \"facingTimedOut\": {}, \"placeDeferred\": {}, \"placeUnseen\": {}, "
-                       "\"placeWalked\": {}",
+                       "\"placeWalked\": {}, \"poseJumpsUnseen\": {}",
         mine ? gMotion.jumps : 0u, mine ? gMotion.yaw : 0u, mine ? gMotion.place : 0u, mine ? gMotion.bones : 0u, mine ? gMotion.maxYawDeg : 0.0,
         mine ? gMotion.maxBoneUnits : 0.0, JsonText(mine ? gMotion.firstWho : std::string()), JsonText(mine ? gMotion.firstWhat : std::string()),
         mine ? gMotion.firstAtS : -1.0, mine ? gMotion.kept : 0u, mine ? gMotion.held : 0u, mine ? gMotion.eased : 0u, mine ? gMotion.reface : 0u,
         mine ? gMotion.cheats : 0u, mine ? gMotion.deferred : 0u, mine ? gMotion.unseen : 0u, mine ? gMotion.timedOut : 0u,
-        mine ? gMotion.placeDeferred : 0u, mine ? gMotion.placeUnseen : 0u, mine ? gMotion.placeWalked : 0u);
+        mine ? gMotion.placeDeferred : 0u, mine ? gMotion.placeUnseen : 0u, mine ? gMotion.placeWalked : 0u,
+        mine ? gMotion.unseenJumps : 0u);
 }
 std::string ContinuityRecordJson() {
     return "{" + ContinuityAuditFields() + std::format(", \"facing\": {}, \"poseBlend\": {}, \"poseBlendKind\": \"{}\", \"cameraCheats\": {}, "

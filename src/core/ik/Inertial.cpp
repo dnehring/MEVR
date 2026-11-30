@@ -164,14 +164,26 @@ Step Advance(State& state, std::span<Transform> pose, std::span<int const> paren
             }
         }
         if (worst > 1.0) {
-            // The blend's time: blendS, stretched so the largest gap between the pose drawn and the game's new one (component space)
-            // is never crossed faster than glideUnitsPerS.
+            // The blend's time: blendS, stretched so the largest gap between the pose drawn and the game's new one (component space,
+            // the judged bones: an IK pole may stand anywhere) is never crossed faster than glideUnitsPerS, at most maxBlendS.
             double gap = 0.0;
             for (std::size_t i = 0; i < n && state.drawnAt.size() == n; ++i) {
-                if (blended[i] != 0) gap = std::max(gap, Length(state.drawnAt[i] - pose[i].translation));
+                if (blended[i] != 0 && judged[i] != 0) gap = std::max(gap, Length(state.drawnAt[i] - pose[i].translation));
+            }
+            out.gapUnits = gap;
+            if (gap > settings.maxGapUnits) {
+                // No body moves so: the game's pose as it is, the state started over from it.
+                out.refused = true;
+                ++state.pops;
+                state.blending = false;
+                state.offsets.assign(n, BoneOffset{});
+                remember(true);
+                state.drawnDtS = 0.0;
+                return out;
             }
             double const k = settings.method == Method::Dead ? 1.5 : 1.74;
-            state.blendS = std::max(settings.blendS, k * gap / std::max(settings.glideUnitsPerS, 1.0));
+            state.blendS = std::clamp(k * gap / std::max(settings.glideUnitsPerS, 1.0), settings.blendS,
+                std::max(settings.blendS, settings.maxBlendS));
             out.blendS = state.blendS;
         }
         if (worst > 1.0 && settings.method == Method::Dead) {

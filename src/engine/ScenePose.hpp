@@ -56,6 +56,8 @@ struct PersonStats {
     double microsTotal = 0.0;       // the stage's own time (read, blend, write), summed
     double microsMax = 0.0;
     double maxBlendS = 0.0;         // the longest blend time chosen (stretched for a big pop)
+    std::uint64_t refused = 0;      // pops too wide to blend (no body moves so: a ragdoll, a broken machine, a teleport)
+    double maxRefusedUnits = 0.0;
     std::uint64_t locks = 0;        // root locks (a line's start that put the body off its pawn)
     double maxLockUnits = 0.0;      // the largest shift back
     std::uint64_t lockedPoses = 0;  // poses drawn shifted back
