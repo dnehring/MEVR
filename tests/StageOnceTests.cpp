@@ -6,6 +6,8 @@
 
 #include "core/vr/StageOnce.hpp"
 
+#include "core/ik/Inertial.hpp"
+
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -125,6 +127,21 @@ void TestFacingAndWay() {
     CHECK(!cw::WalkPassesPlayer({400.0, 0.0, 0.0}, {100.0, 0.0, 0.0}, eyes, {}, 70.0));
 }
 
+// The census's pose pops "over 3 m" (research/103's "as is" class) as engine/ScenePose draws them: the root lock runs before the blend
+// and has no upper limit, so a line that starts the pelvis 6.41 m off the pawn (Miranda's E5 walk-in, procer_vixen_intro_d) is held
+// where the body stood, the blend's maxGapUnits (3 m) never seeing it (research/le2-conversations-in-world.md 22.3).
+void TestRootLockHasNoUpperLimit() {
+    namespace in = mevr::ik::inertial;
+    in::RootLock lock;
+    in::RootLockLimits const limits;
+    double const dt = 1.0 / 30.0;
+    (void)in::StepRootLock(lock, {0.0, 0.0, 95.0}, dt, limits);
+    (void)in::StepRootLock(lock, {0.0, 0.0, 95.0}, dt, limits);
+    mevr::ik::Vec3 const shift = in::StepRootLock(lock, {641.0, 0.0, 95.0}, dt, limits);
+    CHECK(lock.locked && std::abs(shift.x + 641.0) < 1e-6 && std::abs(shift.y) < 1e-9);
+    CHECK(in::Settings{}.maxGapUnits < 641.0);  // (the blend alone would have drawn it as is)
+}
+
 } // namespace
 
 int RunStageOnceTests() {
@@ -132,5 +149,6 @@ int RunStageOnceTests() {
     TestSpace();
     TestJudge();
     TestFacingAndWay();
+    TestRootLockHasNoUpperLimit();
     return gFailures;
 }

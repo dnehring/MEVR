@@ -1591,6 +1591,7 @@ pop that comes with them (the authored walk's size) or left unknown.
 | who, real / dropped | the owner 178 / 282, others 184 / 120, the squad 8 / 132 | |
 | how far a real move goes (from home) | median 5.3 m; quartiles 3.0 and 12.3 m | |
 | facings of another place dropped (first way through) | 74 (431 other facings of 10 deg or more left to section 21) | 0 |
+| the space's radius (130 scenes with re-stages and stage places) | median 2.3 m; quartiles 1.3 and 6.0 m; 90% 10.3 m | |
 
 What the player sees per re-stage: before (section 21 alone) ME2's re-stages made 170 turns of 10 degrees or more (eased in view or
 set out of sight) and 293 bystander moves, in 93 scenes; after, the 534 dropped ones show nothing and 370 real ones are walks or
@@ -1605,7 +1606,8 @@ The thresholds across every ME2 scene (re-stages dropped / real): `worldStageOnc
 the same person in only 58 of ME2's (46 real, 12 dropped) and 15 of ME3's; the rest (138 and 336) are walks inside a line's own
 animation. And by the code's order they are not drawn as is: engine/ScenePose runs the root lock before the blend, and the lock has no
 upper limit (any horizontal pelvis jump past `worldPoseRootLockM` is held; the blend's 3 m `maxGapUnits` only sees what is left), so
-these are walk-ins played on the spot, like the smaller ones [verify in the game: section 22.6]. Stage once walks the real ones' with
+these are walk-ins played on the spot, like the smaller ones (`tests/StageOnceTests.cpp` holds a 6.41 m jump; in the game: section
+22.6). Stage once walks the real ones' with
 the AI; the dropped ones' stay on the spot.
 
 ### 22.4 The root lock's walk-ins on the spot, and the hold (the coordinator's measure; `worldPoseWalkIn`)
