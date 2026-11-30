@@ -4879,7 +4879,17 @@ void TestSquadContext() {
     r = Validate(*ParseLine("ALL|-|-|attack|-"), noAim, groups, deictics, history);
     CHECK(r.ok && r.group == 1);  // then the look (trooper 12 is in E1)
     noAim.gazeTarget = 0;
-    CHECK(!Validate(*ParseLine("ALL|-|-|attack|-"), noAim, groups, deictics, history).ok);
+    {
+        // Then the nearest enemy (2026-11-29: a vague order is carried out); none at all: refused.
+        int nearest = 0;
+        float nearestM = 1e9f;
+        for (Group const& g : groups) {
+            if (g.distanceM < nearestM) { nearestM = g.distanceM; nearest = g.id; }
+        }
+        r = Validate(*ParseLine("ALL|-|-|attack|-"), noAim, groups, deictics, history);
+        CHECK(r.ok && r.group == nearest && nearest != 0);
+        CHECK(!Validate(*ParseLine("ALL|-|-|attack|-"), noAim, {}, deictics, history).ok);
+    }
     r = Validate(*ParseLine("W|-|-|attack|AIM"), scene, groups, deictics, history);
     CHECK(r.ok && r.group == 2 && r.runnerUp == 0);  // no other destroyer group
     r = Validate(*ParseLine("W|-|-|attack|GAZE"), scene, groups, deictics, history);

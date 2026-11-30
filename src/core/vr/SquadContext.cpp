@@ -704,6 +704,9 @@ Resolved Validate(Action const& action, Scene const& scene, std::vector<Group> c
         if (wantsTarget && r.order != Order::Move) {
             r.group = GroupOf(groups, scene.aimTarget);
             if (r.group == 0) r.group = GroupOf(groups, scene.gazeTarget);
+            // Then the nearest enemy (the owner, 2026-11-29: "Jacob, use your biotic abilities" while looking at Jacob was refused
+            // for no target; a vague order should still be carried out).
+            if (r.group == 0) r.group = nearestOther(0, std::string());
         }
         break;
     case Target::Group:

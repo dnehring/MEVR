@@ -113,6 +113,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   only where the stick has put Shepard. `[Cover] scripted = 0` gives the scripts the game's own answer again. **The cover
   tutorials themselves are skipped**: the steps that wait for you to take cover (and move along it) go on at once, since VR
   cover is just your body behind something; `[Cover] scriptedTutorials = body` makes them wait for your body instead.
+- **Voice orders: "use your powers" works.** "Jacob, use your biotics" (or "your powers", "abilities") has him use one of his
+  own powers, the first one ready; and a power or attack order with no target named, aimed at or looked at goes to the nearest
+  enemy instead of being refused.
 - **B and Y swapped on foot, every game.** B (the gun hand) reloads the gun in your hand on Mass Effect 2 and 3 (the game's own
   reload; their X is the hand power wheel) and is the medi-gel on Mass Effect 1; a full magazine or no clips buzzes your right
   hand. Y (the left hand) is squad placement now: hold it and throw the arc from your left hand, double-tap it to call the squad

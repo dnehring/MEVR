@@ -89,6 +89,10 @@ Case const kCases[] = {
     {Kind::Pass, "Garrus, overload the destroyer's shields", "G|-|OVR|use|E2"},
     // Powers: named plainly, with an attack verb, with "use", with the owner left out when only one present has it.
     {Kind::Pass, "Garrus, overload", "G|-|OVR|use|-"},
+    // A power unnamed (the owner, 2026-11-29: "Jacob, use your biotic abilities"): the squadmate's first ready one.
+    {Kind::Pass, "Garrus, use your powers", "G|-|OVR|use|-"},
+    {Kind::Pass, "Wrex, use your biotics on the destroyer", "W|-|THR|use|E2"},
+    {Kind::Pass, "Wrex, biotic abilities", "W|-|THR|use|-"},
     {Kind::Pass, "overload", "G|-|OVR|use|-"},
     {Kind::Pass, "Garrus, hit him with an overload", "G|-|OVR|use|PT1"},
     {Kind::Pass, "Garrus, use overload on the destroyer", "G|-|OVR|use|E2"},

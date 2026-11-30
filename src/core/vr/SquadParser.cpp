@@ -15,6 +15,7 @@ enum class Tag : std::uint8_t {
     None, Stop, Name, All, Order, Power, Weapon, Deictic, Place, Sector, Flag, Elevation, Surface, Type, Generic, Aim, Gaze, Other,
     LastTarget, Conj, No, Cancel, Repeat, Equip, Until, Stay, NoRetreat, ComeBack, Support,
     Landmark,     // "crate", "wall", "cover": a piece of the level's cover (only while the scene lists some)
+    AnyPower,     // "your biotics", "a power", "abilities": one of the named squadmate's powers, unnamed (the owner, 2026-11-29)
     Statement,    // "I'm hit", "watch out", "nice shot": said over the radio, not an order
     Unsupported   // "hold fire", "medi-gel", "reload": orders the game has no call for (refused by name, not guessed at)
 };
@@ -176,6 +177,10 @@ std::vector<Phrase> const& Vocabulary() {
             Tag::Elevation, static_cast<int>(sc::Elevation::Above));
         Add(p, {"below", "down below", "below us", "downstairs", "low ones", "down low", "lower", "down"}, Tag::Elevation,
             static_cast<int>(sc::Elevation::Below));
+        // Never a word a power's own name starts with ("Biotic Charge", "Tech Armor"): those stay the power named.
+        Add(p, {"biotic abilities", "biotic ability", "biotic powers", "biotics", "tech powers", "tech abilities", "abilities", "ability",
+                   "powers", "your powers", "your biotics", "your abilities"},
+            Tag::AnyPower);
         Add(p, {"enemy", "enemies", "hostiles", "hostile", "troops", "soldiers", "targets", "guys", "bad guys", "group", "squad of them", "units",
                    "contacts", "tangos"},
             Tag::Generic);
@@ -544,8 +549,8 @@ Parsed Parse(std::string_view transcript, sc::Scene const& scene, std::vector<sc
     std::vector<std::pair<std::size_t, std::size_t>> clauses;
     std::size_t from = start;
     auto const isVerbish = [](Tag t) {
-        return t == Tag::Order || t == Tag::Power || t == Tag::Weapon || t == Tag::Equip || t == Tag::Repeat || t == Tag::Cancel || t == Tag::Support ||
-            t == Tag::Deictic || t == Tag::Place;
+        return t == Tag::Order || t == Tag::Power || t == Tag::AnyPower || t == Tag::Weapon || t == Tag::Equip || t == Tag::Repeat ||
+            t == Tag::Cancel || t == Tag::Support || t == Tag::Deictic || t == Tag::Place;
     };
     // A target named without a verb ("Wrex, the destroyer") is an order too, for what follows it.
     auto const isTargetish = [](Tag t) {
@@ -616,6 +621,7 @@ Parsed Parse(std::string_view transcript, sc::Scene const& scene, std::vector<sc
         sc::Action& act = clause.action;
         bool anyOrderWord = false;
         bool cancel = false, repeat = false, equip = false, support = false, statement = false, unsupported = false, generic = false;
+        bool anyPower = false;
         std::optional<sc::Order> verb;
         int deictic = -1;
         bool deicticPlace = false;
@@ -674,6 +680,10 @@ Parsed Parse(std::string_view transcript, sc::Scene const& scene, std::vector<sc
             case Tag::Unsupported: unsupported = true; break;
             case Tag::Power:
                 act.power = t.code;
+                anyOrderWord = true;
+                break;
+            case Tag::AnyPower:
+                anyPower = true;
                 anyOrderWord = true;
                 break;
             case Tag::Weapon:
@@ -768,6 +778,32 @@ Parsed Parse(std::string_view transcript, sc::Scene const& scene, std::vector<sc
             if (owners == 1) act.who = {sc::Who::Member, owner};
         }
         carried = act.who;
+        // "Jacob, use your biotics": no power named, one squadmate: that one's first ready power (else the first), as the
+        // roster lists them; "use your" was the equip verb for it, not a weapon.
+        if (anyPower && act.power.empty() && act.weapon < 0 && act.who.kind == sc::Who::Member) {
+            sc::Member const* member = nullptr;
+            for (sc::Member const& m : scene.party) {
+                if (m.letter == act.who.letter) member = &m;
+            }
+            std::string pick;
+            if (member != nullptr) {
+                for (sc::Power const& pw : member->powers) {
+                    if (pick.empty() && pw.readyInS <= 0.0f && (pw.targets & sc::PowerHostile) != 0) pick = pw.code;
+                }
+                if (pick.empty() && !member->powers.empty()) pick = member->powers.front().code;
+            }
+            if (pick.empty()) {
+                for (sc::RosterEntry const& e : roster) {
+                    if (e.letter == act.who.letter && !e.powers.empty()) pick = e.powers.front().first;
+                }
+            }
+            if (!pick.empty()) {
+                act.power = pick;
+                equip = false;
+                if (!verb || *verb == sc::Order::Attack) verb = sc::Order::Use;
+                parsed.notes += std::format("'a power' taken as {}'s {}; ", act.who.letter, pick);
+            }
+        }
         // The order.
         if (repeat) {
             act.order = sc::Order::Repeat;
