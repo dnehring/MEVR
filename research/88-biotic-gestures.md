@@ -489,3 +489,40 @@ none). The lock's tick, the ready-again tick, the shield's chest tick and the re
 
 Not checked yet: all of it in the headset (the owner's next try): whether the grace's 0.25 s feels right for a throw, whether
 the nine feels can be told apart on a Quest over Virtual Desktop, and whether a near miss's hum (wound up, not cast) helps.
+
+## 14. A gesture with nothing on it spends nothing; the Charge only at an enemy (2026-11-29, the owner's ME2 session)
+
+The owner on Freedom's Progress (a Vanguard: Biotic Charge the only biotic, auto-assigned to the fist push), against two
+sabotaged mechs: the punch "doesn't seem to be registering". Their `LE2MEVR.log`, 20:34:05-20:34:20, six tries:
+
+| time | what the detector saw | outcome |
+| --- | --- | --- |
+| 05.560, 09.949, 13.272 | an open push (the grip under 0.3 at the window's start and at its end) | refused: "no power of the player's is assigned to it" |
+| 11.189, 12.302 | a fist pull (the fist out, drawn back fast: the punch's draw) | "fistpull not cast: ... no power ... assigned" |
+| 11.564 | the fist push, 0.37 s after that fist pull | "held back (another cast 0.37 s ago: ... the arm's return after a fistpull)" |
+| 13.672 | an open pull after the open push | held back the same way |
+| 20.221 | the fist push | "Biotic Charge at no actor (3800, -23312, 1379): started"; no `a Biotic Charge phase began` followed (no hostile awake since 17.927: the mechs were down) |
+
+**Why.** `StepGestures` fired whatever matched, assigned or not: the unassigned fist pull set `State::last` and `lastMotion`,
+so the cooldown (`cooldownS` 0.6) and the arm's-return gate (`switchS` 0.5) held back the punch the draw was winding up. And the
+Charge isn't in ME2's power table: its PowerType 2 made it a place power, so with no enemy locked or sought it was cast at the
+spot the gaze landed on; `ActivatePower` answered true, the game did nothing.
+
+**The rule now** (`core/vr/BioticGestures`, `Input::live`, `Step::unassigned`; test `TestUnassigned`):
+
+1. `game/PowerWheel` passes the gestures with a power (`gBioPowers`) as `Input::live`, a bit per `Index(gesture)`; all by default.
+2. A motion that matches, focused, with no power on it is reported once (`Step::unassigned`, its `armed` spent) and spends
+   nothing else: no cooldown, no arm's return, no wind-up (`consider` skips it, so the hum is the live gesture's). The shield
+   without a power neither builds nor casts. A drawn-back fist before a punch, or a quick reach out before a pull, no longer holds
+   the real gesture back.
+3. The game answers it as before ("Nothing assigned": the refusal buzz for a push, a punch or the shield; a log line for the others).
+4. The cost: the return of an unassigned motion is no longer held back either (an open push with nothing on it, then the hand
+   coming back fast, can cast an assigned pull). Accepted: the unassigned push already buzzed "Nothing assigned".
+
+**The Charge** (`ChargeLike` in `game/PowerWheel`, ME2's `Le2UnknownPower` and ME3's `Le3Power`): `BioticCharge` is a target
+power (`pw::Aim::Target`): with no enemy locked or sought the cast is refused "needs an enemy" (the "No target" buzz) instead.
+ME2's `SFXPowerScript_BioticCharge.CanStartPower` wants a selection target; the lock's target is made the selection for the call
+(section 11), unchanged.
+
+The open pushes (three of six tries) were the hand open: the fist layer needs the grip past 0.6 through the motion. Not checked
+yet: the owner's next try in ME2.

@@ -111,6 +111,11 @@ struct Input {
     // firing (Push::progress, the wind-up's).
     bool pushFired = false;
     float pushProgress = 0.0f;
+    // The gestures with a power assigned, a bit per Index(gesture) (game/PowerWheel's assignment; all by default). One without
+    // is reported (Step::unassigned) but spends nothing: no cooldown, no arm's return, no wind-up (the owner's ME2 session,
+    // 2026-11-29: a Vanguard's fist drawn back to punch was a fist pull with nothing on it, and its return gate held the
+    // punch, the Charge, back 0.37 s later).
+    std::uint16_t live = (1u << kGestures) - 1u;
 };
 
 struct Sample {
@@ -152,6 +157,7 @@ struct Step {
     Gesture fired = Gesture::None;
     Gesture refused = Gesture::None;  // a motion that matched but the cooldown or the switch gate held it (logged)
     Gesture unfocused = Gesture::None;  // a motion that matched without the trigger held (logged: the trigger's hint)
+    Gesture unassigned = Gesture::None; // a motion that matched, focused, with no power on it (Input::live): nothing spent
     // The chest point is the shield's now (the hand in it, the trigger off for shieldFocusClearS): its target shows. Entered:
     // it became so this tick (the tick in the hand), never while a push is made from the chest with the trigger held.
     bool shieldOffered = false;

@@ -42,6 +42,9 @@ struct Run {
     std::vector<bio::Gesture> unfocused;
     bool focus = true;  // the left trigger held (the biotic focus)
     float pushProgress = 0.0f;  // the push's own detector's progress (core/vr/PowerWheel's Push::progress)
+    std::uint16_t live = (1u << bio::kGestures) - 1u;  // the gestures with a power (Input::live)
+    std::vector<bio::Gesture> unassigned;
+    std::array<int, bio::kGestures> builtTicks{};      // ticks each gesture was the wind-up
     int graced = 0;             // casts on the grace (the trigger or the fist let go partway)
     float releasedS = 0.0f;     // the last such cast's
     // The wind-up seen before the first cast: the gesture building furthest, its peak, and the ticks it was seen.
@@ -60,7 +63,10 @@ struct Run {
         in.pushFired = push;
         in.pushProgress = pushProgress;
         in.focus = focus;
+        in.live = live;
         bio::Step const step = bio::StepGestures(state, in, settings);
+        if (step.unassigned != bio::Gesture::None) unassigned.push_back(step.unassigned);
+        if (int const i = bio::Index(step.building); i >= 0) ++builtTicks[static_cast<std::size_t>(i)];
         if (step.graced) {
             ++graced;
             releasedS = step.releasedS;
@@ -917,9 +923,64 @@ void TestWindUp() {
     }
 }
 
+// A gesture with no power spends nothing (the owner's ME2 session, 2026-11-29: a Vanguard with the Charge alone, on the punch,
+// drew the fist back before punching; the draw was a fist pull with nothing on it, whose arm's-return gate held the punch).
+void TestUnassigned() {
+    auto const only = [](bio::Gesture g) { return static_cast<std::uint16_t>(1u << bio::Index(g)); };
+    auto const drawThenPunch = [](Run& r) {
+        HoldFist(r, {-0.15f, 1.4f, -0.5f}, kPalmSide, 0.2);
+        MoveFist(r, {-0.15f, 1.4f, -0.5f}, {-0.15f, 1.4f, -0.15f}, kPalmSide, 0.15);  // drawn back: a fist pull
+        MoveFist(r, {-0.15f, 1.4f, -0.15f}, {-0.15f, 1.4f, -0.45f}, kPalmSide, 0.12);
+        r.Tick({-0.15f, 1.4f, -0.5f}, kPalmSide, 0.9f, true);                         // the punch, 0.12 s later
+    };
+    // Only the punch has a power: the draw is reported, the punch casts.
+    {
+        Run r;
+        r.live = only(bio::Gesture::FistPush);
+        drawThenPunch(r);
+        CHECK(r.Count(bio::Gesture::FistPull) == 0);
+        CHECK(r.Count(bio::Gesture::FistPush) == 1);
+        CHECK(r.refused.empty());
+        CHECK(r.unassigned.size() == 1 && r.unassigned.front() == bio::Gesture::FistPull);
+        CHECK(r.builtTicks[static_cast<std::size_t>(bio::Index(bio::Gesture::FistPull))] == 0);  // no wind-up for nothing
+    }
+    // Both with powers: the pull casts and holds the punch back, as before (the arm's return).
+    {
+        Run r;
+        drawThenPunch(r);
+        CHECK(r.Count(bio::Gesture::FistPull) == 1);
+        CHECK(r.Count(bio::Gesture::FistPush) == 0);
+        CHECK(!r.refused.empty() && r.refused.back() == bio::Gesture::FistPush);
+        CHECK(r.unassigned.empty());
+    }
+    // An unassigned push is answered once, and nothing fires.
+    {
+        Run r;
+        r.live = only(bio::Gesture::FistPush);
+        r.Hold({-0.15f, 1.4f, -0.4f}, kPalmSide, 0.2);
+        r.Tick({-0.15f, 1.4f, -0.5f}, kPalmSide, 0.0f, true);
+        r.Hold({-0.15f, 1.4f, -0.5f}, kPalmSide, 0.2);
+        CHECK(r.fired.empty());
+        CHECK(r.unassigned.size() == 1 && r.unassigned.front() == bio::Gesture::Push);
+    }
+    // No shield power: the squeeze on the chest neither casts nor builds.
+    {
+        Run r;
+        r.focus = false;
+        r.live = only(bio::Gesture::FistPush);
+        XrVector3f const chest = bio::ShieldCentre(kHead, r.settings);
+        r.Hold(chest, kPalmSide, 0.1);
+        r.Hold(chest, kPalmSide, 0.3, 0.9f);
+        CHECK(r.Count(bio::Gesture::Shield) == 0);
+        CHECK(r.builtTicks[static_cast<std::size_t>(bio::Index(bio::Gesture::Shield))] == 0);
+        CHECK(r.unassigned.size() == 1 && r.unassigned.front() == bio::Gesture::Shield);
+    }
+}
+
 int RunBioticGestureTests() {
     gFailures = 0;
     TestLift();
+    TestUnassigned();
     TestPull();
     TestFocus();
     TestGrace();

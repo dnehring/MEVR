@@ -164,6 +164,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   leaves your hand. A push hums smoothly, a pull tugs, a slam trembles, and fist gestures feel heavier and lower than
   open-hand ones. Pulling the trigger clicks, and closing your fist clicks harder. The hum only plays when the power is ready
   and has a target, so it means the cast will happen. `[PowerWheel] bioticHaptics = 0` brings back the old ticks.
+- **Fixed: drawing your fist back before a biotic punch could stop the punch (all three games).** Pulling your fist back
+  counted as the fist pull gesture even with no power on it, and the punch right after was held back as the arm's return. A
+  gesture with no power now gets its "Nothing assigned" buzz and holds nothing back. And Mass Effect 2 and 3's Biotic Charge
+  only goes at an enemy: with none in sight it says "No target" instead of doing nothing.
 - **Quick grabs at your holsters draw the gun (all three games).** A grab that misses the holster by a moment still
   draws: squeezing the grip just after your hand left it, or a moment before your hand got there. `[Holsters]
   grabBufferS = 0` turns it off.

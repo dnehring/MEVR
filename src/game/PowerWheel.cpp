@@ -414,6 +414,16 @@ pw::SelfGesture GestureFor(Power const& power) {
     return power.nativeGesture.value_or(pw::SelfGestureFor(power.label.c_str()));
 }
 
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+// The Biotic Charge flies Shepard at an enemy and only at one (ME2's SFXPowerScript_BioticCharge.CanStartPower wants a selection
+// target): a target power, so a cast with no enemy is refused as "No target" rather than "started" at a spot where nothing
+// happens (the owner's ME2 session, 2026-11-29: a punch after the mechs were down, no Charge phase followed).
+bool ChargeLike(std::string_view base) {
+    if (auto const underscore = base.rfind('_'); underscore != std::string_view::npos) base.remove_prefix(underscore + 1);
+    return base == "BioticCharge";
+}
+#endif
+
 #if defined(MEVR_GAME_LE3)
 // Metadata is attached to actual native instances, never a synthetic roster. Unknown/DLC
 // names keep their identity and a generic icon; the native PowerType chooses self vs aimed.
@@ -459,7 +469,7 @@ std::optional<Power> Le3Power(ue3::Object* object, bool includeUnlearned) {
     auto const gesture = pw::NativeSelfGesture(ammo, revive, *type == 3, ue3::IsA(object, le3_powers::weaponBuffClass));
     bool const self = gesture != pw::SelfGesture::None;  // installed EPowerType: Buff = 3
     text.info = {text.label.c_str(), text.name.c_str(), known != nullptr ? known->discipline : std::uint8_t{2},
-        known != nullptr ? known->icon : 0, self ? pw::Aim::None : pw::Aim::Place};
+        known != nullptr ? known->icon : 0, self ? pw::Aim::None : ChargeLike(text.label) ? pw::Aim::Target : pw::Aim::Place};
     Power power;
     power.object = object;
     power.name = *name;
@@ -511,10 +521,11 @@ pw::PowerInfo const* Le2UnknownPower(std::string const& label, std::optional<std
             if (i > 0 && upper && words[i - 1] >= 'a' && words[i - 1] <= 'z') text.name += ' ';
             text.name += words[i];
         }
-        pw::Aim const aim = powerType ? pw::Le2AimOfPowerType(*powerType) : pw::Aim::Place;
+        pw::Aim aim = powerType ? pw::Le2AimOfPowerType(*powerType) : pw::Aim::Place;
+        if (ChargeLike(words)) aim = pw::Aim::Target;
         text.info = {text.label.c_str(), text.name.c_str(), std::uint8_t{2}, 0, aim};
         log::Info("power wheel: ME2's {} isn't in the power table: on the wheel as '{}', {} (the game's PowerType {}), a generic icon",
-            label, text.name, aim == pw::Aim::None ? "cast on yourself" : "aimed at a place",
+            label, text.name, aim == pw::Aim::None ? "cast on yourself" : aim == pw::Aim::Target ? "aimed at an enemy only" : "aimed at a place",
             powerType ? std::to_string(*powerType) : std::string("unread"));
     }
     return &text.info;
@@ -2184,8 +2195,13 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
     in.gripFree = !grenade && !vent::ClaimedLeft() && !voice::ClaimedLeft() && !support_grip::Held();
     in.pushFired = pushed;
     in.pushProgress = hand ? gPush.progress : 0.0f;
+    in.live = 0;
+    for (int g = 0; g < bio::kGestures; ++g) {
+        if (gBioPowers[static_cast<std::size_t>(g)]) in.live = static_cast<std::uint16_t>(in.live | (1u << g));
+    }
     bio::Step const step = bio::StepGestures(gBioState, in, gBioSettings);
-    bio::Gesture const fired = asked != bio::Gesture::None ? asked : step.fired;
+    // A motion with nothing on it is still answered ("Nothing assigned" below) but spent nothing in the detector.
+    bio::Gesture const fired = asked != bio::Gesture::None ? asked : step.fired != bio::Gesture::None ? step.fired : step.unassigned;
     if (step.unfocused != bio::Gesture::None && gClock - gBioUnfocusedAt > 2.0) {
         gBioUnfocusedAt = gClock;
         log::Info("power wheel: biotics: a {} without the left trigger held: not cast (hold it as the motion begins; let go no "

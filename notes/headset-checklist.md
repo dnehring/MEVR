@@ -180,6 +180,9 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   can you tell the nine apart (a push's smooth hum, a pull's tug, a slam's tremble, the fist layer heavier), the snap at the
   cast, the thump as the power leaves the hand (ME1 about half a second later), the focus's and the fist's clicks? Too strong,
   too weak (`haptic`)? The log: `... counted though the trigger was let go`, `... wound up to N% ... not cast`.
+- [ ] A Vanguard's punch after drawing the fist back (2026-11-29, research/88 section 14; ME2's Freedom's Progress): trigger
+  and grip held, the fist drawn back and punched at an enemy: the Charge every time, never held back ("held back ... after a
+  fistpull" gone from the log)? With no enemy around: the "No target" buzz, no silent "started"?
 - [ ] X only selects powers on foot (tap and hold); a grip at the left chest throws on a fast release; X still works in Mako/menus/conversations; check Overkill disabled diagnostics with assault rifle drawn/holstered (2026-11-07, x-button; research/55 section 6).
 - [ ] Self-cast confirmation (2026-11-07, power-confirmation; research/55 section 10): equip Overkill/Marksman with a rifle
   and pistol; find the orange target on the gun's receiver/barrel, approach to cyan, slap fast and touch slowly (0.35 s

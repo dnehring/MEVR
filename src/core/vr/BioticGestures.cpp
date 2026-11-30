@@ -256,6 +256,11 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
             state.lastMotion = in.time;
         }
     };
+    // A gesture with a power on it (Input::live): one without spends nothing (a fist drawn back to punch is a fist pull).
+    auto live = [&](Gesture gesture) {
+        int const i = Index(gesture);
+        return i >= 0 && ((in.live >> i) & 1u) != 0;
+    };
     // A motion that matched: cast, or say why not. True when this tick is spent. `armed` is spent unless the trigger wasn't
     // held (then the same motion casts once it has been held through the window: pulled as the motion starts).
     auto matched = [&](Gesture gesture, double window, bool& armed) {
@@ -263,7 +268,11 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
             out.unfocused = gesture;
             return false;
         }
-        armed = false;
+        armed = false;  // reported once a motion, whatever follows
+        if (!live(gesture)) {
+            out.unassigned = gesture;  // no cooldown, no arm's return: the next motion is free
+            return false;
+        }
         if (cooling || switching(gesture)) {
             out.refused = gesture;
             return false;
@@ -281,7 +290,7 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
     };
     // The wind-up: the motion furthest on its way to casting, among those that would cast now.
     auto consider = [&](Gesture gesture, float progress, double window) {
-        if (!(progress > 0.0f) || !focused(window) || cooling || switching(gesture)) return;
+        if (!(progress > 0.0f) || !live(gesture) || !focused(window) || cooling || switching(gesture)) return;
         progress = std::min(progress, 1.0f);
         if (progress > out.progress) {
             out.progress = progress;
@@ -332,13 +341,15 @@ Step StepGestures(State& state, Input const& in, Settings const& s) {
             out.shieldDropped = why;
         } else if (in.time - state.shieldSqueezedAt >= s.shieldHoldS) {
             state.shieldPending = false;
-            if (in.time - state.lastShield < s.cooldownS) {
+            if (!live(Gesture::Shield)) {
+                out.unassigned = Gesture::Shield;
+            } else if (in.time - state.lastShield < s.cooldownS) {
                 out.refused = Gesture::Shield;
             } else {
                 fire(Gesture::Shield);
                 return out;
             }
-        } else if (in.time - state.lastShield >= s.cooldownS) {
+        } else if (live(Gesture::Shield) && in.time - state.lastShield >= s.cooldownS) {
             // The hold's own wind-up.
             out.building = Gesture::Shield;
             out.progress = std::clamp(static_cast<float>((in.time - state.shieldSqueezedAt) / std::max(s.shieldHoldS, 1e-3f)), 0.0f, 1.0f);
