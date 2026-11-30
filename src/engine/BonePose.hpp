@@ -192,6 +192,9 @@ struct Contact {
     ik::Vec3 gunMuzzle;       // the muzzle from the right hand bone, in its axes, unscaled (as Support::muzzle)
     double gunRadius = 0.0;   // component units (the scaled world, like handRadius)
     std::vector<ik::hand_contact::Wall> walls;  // component space, the scaled world (like the capsules)
+    // The other hand's (the one that is not the gun hand; research/104 section 4): the surfaces its arm's line met between the
+    // shoulder and its palm, each holding the palm off (Wall::palm). The gun hand's are `walls`, with or without a gun.
+    std::vector<ik::hand_contact::Wall> freeWalls;
     bool otherHand = false;
 };
 

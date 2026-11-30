@@ -233,6 +233,36 @@ std::optional<Capsule> CapsuleOf(BonePart const& part, std::span<Vec3 const> pos
     return capsule;
 }
 
+WallsResult PushOutOfWalls(Vec3 point, double radius, std::span<Wall const> walls) {
+    WallsResult out;
+    out.point = point;
+    if (!Finite(point) || !(radius > 0.0)) {
+        return out;
+    }
+    for (int pass = 0; pass < 2; ++pass) {
+        for (std::size_t i = 0; i < walls.size(); ++i) {
+            Wall const& w = walls[i];
+            if (!w.palm || !Finite(w.point) || !Finite(w.normal) || Length(w.normal) < 0.5) {
+                continue;
+            }
+            Vec3 const n = Normalize(w.normal);
+            double const above = Dot(out.point - w.point, n);
+            if (above >= radius) {
+                continue;
+            }
+            double const wanted = Dot(point - w.point, n);
+            if (pass == 0 && radius - wanted > out.depth) {
+                out.depth = radius - wanted;
+                out.wall = static_cast<int>(i);
+                out.normal = n;
+            }
+            out.point = out.point + n * (radius - above);
+            out.touching = true;
+        }
+    }
+    return out;
+}
+
 Vec3 ClosestOnSegment(Vec3 p, Vec3 a, Vec3 b) {
     Vec3 const ab = b - a;
     double const lengthSquared = Dot(ab, ab);

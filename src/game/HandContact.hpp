@@ -46,6 +46,17 @@ struct HeldGun {
 // unless [HandContact] on and gun, first person, the right arm's goal in component space with a rotation.
 void FillGun(engine::bone_pose::Request& request, ue3::Object* playerPawn, HeldGun const& gun, ik::Affine const& componentToWorld,
     ik::Affine const& worldToComponent, bool firstPerson);
+// The world against the free hand, and against the gun hand when it holds no gun (research/104 section 4, the owner 2026-11-30: "my
+// hand can go through any object"): each hand's reach line, from its shoulder (the upper arm bone as drawn, component space, by
+// body arm: 0 left, 1 right) through the wanted wrist and a palm's length beyond, is traced like the gun's; a surface met holds
+// the drawn palm off it (Request::contact.freeWalls for the other hand, .walls for the gun hand). The gun hand with a gun in the
+// request is FillGun's (its arm line is traced there). Off with `walls` off. After Fill and FillGun.
+struct Shoulders {
+    double at[2][3] = {{0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}};
+    bool valid[2] = {false, false};
+};
+void FillWorld(engine::bone_pose::Request& request, ue3::Object* playerPawn, Shoulders const& shoulders, ik::Affine const& componentToWorld,
+    ik::Affine const& worldToComponent, bool firstPerson);
 // Leaves the gun out this tick (no gun aimed): for the status.
 void NoGun(char const* why);
 

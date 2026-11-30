@@ -322,6 +322,48 @@ void World() {
 
 } // namespace
 
+// The free hand against the walls that hold the palm (research/104 section 4): a floor of plane + radius, a corner, the walls
+// that are not the palm's, and what must be refused.
+void WallsAlone() {
+    hc::Wall table;  // a table top: the plane z = 100, out of it up
+    table.point = {0.0, 0.0, 100.0};
+    table.normal = {0.0, 0.0, 1.0};
+    table.palm = true;
+    std::vector<hc::Wall> walls{table};
+    // A palm 3 cm under the top (units cm, hand radius 4.5): up to 4.5 above it.
+    hc::WallsResult r = hc::PushOutOfWalls({10.0, 5.0, 97.0}, 4.5, walls);
+    CHECK(r.touching && Near(r.point, {10.0, 5.0, 104.5}) && Near(r.depth, 7.5) && r.wall == 0 && Near(r.normal, {0.0, 0.0, 1.0}));
+    // Already clear (6 cm above): untouched. Exactly at the radius: untouched.
+    r = hc::PushOutOfWalls({0.0, 0.0, 106.0}, 4.5, walls);
+    CHECK(!r.touching && Near(r.point, {0.0, 0.0, 106.0}) && r.wall == -1);
+    r = hc::PushOutOfWalls({0.0, 0.0, 104.5}, 4.5, walls);
+    CHECK(!r.touching);
+    // A wall that is not the palm's (the gun's) is not this hand's.
+    walls[0].palm = false;
+    r = hc::PushOutOfWalls({0.0, 0.0, 97.0}, 4.5, walls);
+    CHECK(!r.touching && Near(r.point, {0.0, 0.0, 97.0}));
+    walls[0].palm = true;
+    // A corner: the table and a wall at x = 50 facing -x (the hand came from -x): both leave it clear.
+    hc::Wall side;
+    side.point = {50.0, 0.0, 0.0};
+    side.normal = {-1.0, 0.0, 0.0};
+    side.palm = true;
+    walls.push_back(side);
+    r = hc::PushOutOfWalls({48.0, 0.0, 99.0}, 4.5, walls);
+    CHECK(r.touching && r.point.z >= 104.5 - 1e-9 && r.point.x <= 45.5 + 1e-9);
+    // A normal that is not a unit is used as its direction; a zero normal, a NaN point or a zero radius change nothing.
+    walls.assign(1, table);
+    walls[0].normal = {0.0, 0.0, 3.0};
+    r = hc::PushOutOfWalls({0.0, 0.0, 99.0}, 4.5, walls);
+    CHECK(r.touching && Near(r.point, {0.0, 0.0, 104.5}));
+    walls[0].normal = {0.0, 0.0, 0.0};
+    CHECK(!hc::PushOutOfWalls({0.0, 0.0, 99.0}, 4.5, walls).touching);
+    walls[0].normal = {0.0, 0.0, 1.0};
+    CHECK(!hc::PushOutOfWalls({std::nan(""), 0.0, 99.0}, 4.5, walls).touching && !hc::PushOutOfWalls({0.0, 0.0, 99.0}, 0.0, walls).touching);
+    // Nothing to push out of.
+    CHECK(!hc::PushOutOfWalls({0.0, 0.0, 0.0}, 4.5, {}).touching);
+}
+
 int RunHandContactTests() {
     gFailures = 0;
     Classify();
@@ -332,6 +374,7 @@ int RunHandContactTests() {
     GunPush();
     Haptics();
     World();
+    WallsAlone();
     std::printf("hand contact tests: %s\n", gFailures == 0 ? "ok" : "FAILED");
     return gFailures;
 }

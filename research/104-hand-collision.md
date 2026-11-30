@@ -585,3 +585,27 @@ can be aimed at a place.
 3. Which components a pawn draws beyond the body and the head (helmets, visors, ME2 and ME3 armour pieces): the head component
    is read by `kBioPawnHeadMesh`; the rest is step 2.2's list from a running game.
 4. Scene people who are not pawns (step 2.4), then the world lines and the conforming hand (steps 3 and 4).
+
+## 14. Step 3, first part: the reach line of each hand (2026-11-30, lane HC0)
+
+**Built** (the smallest part of section 4 that closes the owner's "my hand goes through any object" for the empty hand):
+`ik::hand_contact::PushOutOfWalls` (the free palm pushed out of the walls that hold the palm; two passes for a corner; a plane
+moved out by the hand's radius; unit-tested in `tests/HandContactTests.cpp` `WallsAlone`: a table top from 3 cm under, a palm
+already clear, a wall that is not the palm's, a corner, a non-unit and a zero normal, a NaN, nothing to push out of),
+`Request::contact.freeWalls` (the other hand's), the writer's left-hand path (`engine/BonePose` `ApplyContact`: after the people,
+the walls; the part reads `Wall`), and `game/HandContact::FillWorld` (each hand's line from its shoulder as drawn through the
+wanted wrist and the hand's radius and a palm's length past it, traced like the gun's `TraceWall`; a surface met is a `Wall` for
+that hand; the gun hand with a gun in the request is `FillGun`'s as before; the gun hand without a gun is now covered). `[HandContact]
+walls` and `mevr contact walls on|off|auto` govern it; `mevr contact people` prints "the world:" lines and the walls count.
+
+**Run on ME2's fake headset** (the player walked forward 13 m at the spaceport into a door, hands held out): the left hand's
+reach met `SFXDoor_0` 12.2 then 24.6 cm in (normal 0 1 0, toward the player), the gun hand's arm line was held against it for
+seconds (89 cm in, the hand kept 89 cm out: the whole arm and gun drawn back at the body); with `walls off` the gun and its ammo
+readout are out in front through the door. Cost: one reach line a hand a tick (2 traces a tick with a gun, +1 or 2 without).
+
+**Not yet** (honest): the patch cache (a wall remembered 0.25 s so a hand sliding along it does not flicker as the line misses),
+the sweep line (a table top from above at speed), the feelers and the approach line; the conforming hand (section 5.1: the palm
+turning flat, the fingers stopping and draping) is step 4 and not started; no same-pose table-top check yet (the spaceport's
+crates were not reached); the `mevr contact` console has no hand-aimed check for the world, only the log's first walls
+(`LogWall`). Open: whether the reach line's end (the wrist plus the radius plus 6 cm) catches the flat of a hand held just over a
+table; step 3.4's headset-free check is a recording that lowers a hand onto a table top.

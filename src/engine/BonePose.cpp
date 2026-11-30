@@ -617,7 +617,7 @@ void ApplyContact(Request const& request, std::span<ik::Transform const> pose, b
     double const dt = std::isfinite(deltaTime) && deltaTime > 0.0 ? (std::min)(deltaTime, 0.1) : 0.0;
     tOtherHandWeight = supportBusy ? 0.0 : (std::min)(1.0, tOtherHandWeight + dt / kOtherHandEaseS);
     bool const gunInTheWay = contact.otherHand && gun.has_value() && !supportBusy;
-    if (!usable(0) || leftOnGun || (contact.capsules.empty() && !gunInTheWay)) {
+    if (!usable(0) || leftOnGun || (contact.capsules.empty() && !gunInTheWay && contact.freeWalls.empty())) {
         tPreviousLeft.reset();
         return;
     }
@@ -643,6 +643,15 @@ void ApplyContact(Request const& request, std::span<ik::Transform const> pose, b
         }
         result.point = people.point + (result.point - people.point) * tOtherHandWeight;
     }
+    // The world: the surfaces the arm's line met on its way to the palm (game/HandContact FillWorld). After the people, so a palm
+    // pushed off a person into a table stays off both.
+    hc::WallsResult const walls = hc::PushOutOfWalls(result.point, radius, contact.freeWalls);
+    bool const byWall = walls.touching;
+    if (byWall) {
+        result.point = walls.point;
+        result.depth = (std::max)(result.depth, walls.depth);
+        result.touching = true;
+    }
     ContactHand& hand = sample.hands[0];
     hand.handRadius = radius;
     hand.palm = wanted;
@@ -656,7 +665,8 @@ void ApplyContact(Request const& request, std::span<ik::Transform const> pose, b
     hand.touching = true;
     hand.depth = result.depth;
     hand.moved = ik::Length(result.point - wanted);
-    hand.part = result.capsule == gunIndex && gunIndex >= 0 ? hc::Part::Gun : partOf(result.capsule);
+    hand.part = byWall && walls.depth >= result.depth - 1e-9 ? hc::Part::Wall
+        : result.capsule == gunIndex && gunIndex >= 0 ? hc::Part::Gun : partOf(result.capsule);
 }
 
 void Write(Mesh* self, float deltaTime) {
@@ -1118,7 +1128,7 @@ void Write(Mesh* self, float deltaTime) {
     if (request.contact.enabled) {
         ContactSample contactSample;
         contactSample.capsules = static_cast<int>(request.contact.capsules.size());
-        contactSample.walls = static_cast<int>(request.contact.walls.size());
+        contactSample.walls = static_cast<int>(request.contact.walls.size() + request.contact.freeWalls.size());
         ApplyContact(request, pose, support, haveGoal, goals, contactSample, deltaTime, mirrored);
         AcquireSRWLockExclusive(&gSampleLock);
         gContactMesh = self;

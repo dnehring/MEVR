@@ -1464,6 +1464,7 @@ void Drive(double deltaSeconds) {
     bool gunAimed = false;
     bool supportRequested = false;
     std::optional<hand_contact::HeldGun> heldGun;  // the gun aimed by the right hand, for hand contact (research/73 section 5)
+    hand_contact::Shoulders shoulders;             // each arm's shoulder as drawn, for the reach lines (research/104 section 4)
     if (targets.source == hand_targets::Source::DesktopTest) {
         if (!arms[kRight]) {
             return Stop("desktop test: no usable right arm chain in the skeleton");
@@ -1808,6 +1809,17 @@ void Drive(double deltaSeconds) {
                 request.gunKick.backUnits = kick.backM * targets.body.unitsPerMeter;
             }
         }
+        // Each arm's shoulder as drawn: where the reach line of the world contact starts (inside the player's own space).
+        for (int armIndex : {kLeft, kRight}) {
+            int const upper = arms[armIndex] ? arms[armIndex]->upper : -1;
+            if (upper >= 0 && static_cast<std::size_t>(upper) < pose.size()) {
+                ik::Vec3 const at = engine::skeleton::ToTransform(pose[static_cast<std::size_t>(upper)]).translation;
+                shoulders.at[armIndex][0] = at.x;
+                shoulders.at[armIndex][1] = at.y;
+                shoulders.at[armIndex][2] = at.z;
+                shoulders.valid[armIndex] = std::isfinite(at.x) && std::isfinite(at.y) && std::isfinite(at.z);
+            }
+        }
         // The gun for hand contact (research/73 section 5): its bore in the hand, the drawn hand's scale, the shoulder its arm's
         // line starts from (the walls' trace).
         if (gunAimed && heldGrip && arms[kRight]) {
@@ -2108,6 +2120,10 @@ void Drive(double deltaSeconds) {
     } else {
         hand_contact::NoGun("standing by: no gun aimed by the right hand");
     }
+    // ...and each hand's reach line to the world: a surface between the shoulder and the palm holds the drawn hand off it
+    // (research/104 section 4), the gun hand when it holds no gun, the other hand always.
+    hand_contact::FillWorld(request, body->pawn, shoulders, componentToWorld, *worldToComponent,
+        targets.anchor == hand_targets::Anchor::View);
     fillBase();
     // The goals in the frame the mesh is drawn in (core/ik/GoalStep GoalsInNextFrame, research/84): the next frame's pose update
     // writes them before the game moves and turns the actor, and the view follows its move but not its turn (nor the mesh's own

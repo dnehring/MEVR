@@ -138,7 +138,10 @@ trace's `Twist*` columns, `tools/wrist-audit.py`, `tools/le2-halcyon-run/wrist.p
   bench, `mevr-contact-bench`): the sink in the model at the 95th percentile is 1.8 to 2.2 cm on a human, asari, krogan and turian
   against 5.8 to 20.5 cm for bone capsules. **Run on ME2's fake headset 2026-11-30**: the file read in 15 ms, Miranda's rigged
   MEVR body and Jacob on tier A (241 and 224 capsules in reach, centred on their pawns), a palm touching 1.2 cm in; ME1 and ME3
-  not run in the game yet.
+  not run in the game yet. **The world too, for both hands** (research/104 section 14): each hand's reach line from its shoulder
+  through the wrist and a palm's length beyond is traced (`FillWorld`, like the gun's arm line) and a surface met holds the drawn
+  palm off it (`PushOutOfWalls`, `Request::contact.freeWalls`), the gun hand with no gun included; `mevr contact walls on|off|auto`.
+  Seen on ME2's fake headset against a door.
 
 ## The gun in either hand
 

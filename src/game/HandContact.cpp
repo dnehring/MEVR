@@ -332,6 +332,13 @@ struct GunState {
     int walls = 0;
 };
 GunState gGun;
+// The reach lines of both hands (FillWorld) this tick.
+struct WorldReach {
+    std::string status = "not run yet";
+    int lines = 0;
+    std::array<int, 2> walls{0, 0};
+};
+WorldReach gWorldReach;
 struct GunPeriod {
     int ticks = 0;         // ticks with the gun in the request
     int traces = 0;
@@ -704,6 +711,54 @@ void FillGun(engine::bone_pose::Request& request, ue3::Object* playerPawn, HeldG
                                  : std::format("on: people and walls ({} traces, nothing in the way)", gGun.traces);
 }
 
+void FillWorld(engine::bone_pose::Request& request, ue3::Object* playerPawn, Shoulders const& shoulders, ik::Affine const& componentToWorld,
+    ik::Affine const& worldToComponent, bool firstPerson) {
+    RefreshSettings();
+    gWorldReach = {};
+    if (!gSettings.on || !gSettings.walls || !firstPerson || playerPawn == nullptr) {
+        gWorldReach.status = !gSettings.on ? "off (hand contact off)" : !gSettings.walls ? "off (walls off)" : "standing by: not first person";
+        return;
+    }
+    double const perWorld = ik::Length(ik::TransformDirection(worldToComponent, {1.0, 0.0, 0.0}));
+    double const toComponent = perWorld > 1e-6 && std::isfinite(perWorld) ? perWorld : 1.0;
+    double const unitsPerMeterHere = engine::kUnitsPerMeter * toComponent;
+    if (!(request.contact.handRadius > 0.0)) {
+        request.contact.handRadius = gSettings.handRadiusM * unitsPerMeterHere;
+    }
+    // From the shoulder through the wanted wrist and past it by the hand's radius and about a palm: what the hand is about to be in.
+    double const beyondWorld = (gSettings.handRadiusM + 0.06) * engine::kUnitsPerMeter;
+    for (int hand : {0, 1}) {
+        if (hand == 1 && gGun.inRequest) {
+            continue;  // the gun hand's arm line is FillGun's
+        }
+        int const bodyArm = request.mirror.enabled ? 1 - hand : hand;
+        engine::bone_pose::Arm const& arm = request.arms[bodyArm];
+        if (arm.target != engine::bone_pose::Target::Component || !shoulders.valid[bodyArm]) {
+            continue;
+        }
+        ik::Vec3 const shoulderW = ik::TransformPoint(componentToWorld, {shoulders.at[bodyArm][0], shoulders.at[bodyArm][1], shoulders.at[bodyArm][2]});
+        ik::Vec3 const wristW = ik::TransformPoint(componentToWorld, arm.wrist);
+        double const reach = ik::Length(wristW - shoulderW);
+        if (!(reach > 1.0) || !std::isfinite(reach)) {
+            continue;
+        }
+        ik::Vec3 const endW = wristW + (wristW - shoulderW) * (beyondWorld / reach);
+        ++gWorldReach.lines;
+        if (std::optional<WallHit> const hit = TraceWall(playerPawn, shoulderW, endW)) {
+            hc::Wall wall;
+            wall.point = ik::TransformPoint(worldToComponent, hit->at);
+            wall.normal = ik::Normalize(ik::TransformDirection(worldToComponent, hit->normal), {0.0, 0.0, 1.0});
+            wall.palm = true;
+            (hand == 0 ? request.contact.freeWalls : request.contact.walls).push_back(wall);
+            request.contact.enabled = true;
+            ++gWorldReach.walls[hand];
+            LogWall(hand == 0 ? "the left hand's reach" : "the right hand's reach", *hit, ik::Length(endW - hit->at) / engine::kUnitsPerMeter * 100.0);
+        }
+    }
+    gWorldReach.status = std::format("on: {} reach line(s), {} wall(s) on the left hand's and {} on the right's", gWorldReach.lines,
+        gWorldReach.walls[0], gWorldReach.walls[1]);
+}
+
 void Tick(double /*deltaSeconds*/, Haptics const& haptics) {
     std::optional<engine::bone_pose::ContactSample> const sample = engine::bone_pose::LatestContact();
     std::uint64_t const now = GetTickCount64();
@@ -793,7 +848,7 @@ std::string Command(std::string const& args) {
         return std::format("hand contact: {} {} ({})", verb, state, state == "auto" ? "as [HandContact] says" : "until auto or a reload");
     }
     if (verb.empty() || verb == "people" || verb == "status") {
-        std::string out = "hand contact: " + gStatus + "\n  the gun: " + gGun.status;
+        std::string out = "hand contact: " + gStatus + "\n  the gun: " + gGun.status + "\n  the world: " + gWorldReach.status;
         out += gShapesFile ? std::format("\n  fitted shapes: {} models, {} capsules in the file ({})", gShapesFile->MeshCount(),
                                  gShapesFile->ShapeCount(), gSettings.shapes ? "on" : "off")
                            : std::string(gSettings.shapes ? "\n  fitted shapes: no file (MEVR Setup builds contact-shapes.bin): bone capsules"

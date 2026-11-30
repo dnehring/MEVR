@@ -100,6 +100,18 @@ struct Wall {
     double gunFrom = 2.0;
 };
 
+// The palm alone (the free hand, with no gun: research/104 section 4) pushed out of the walls that hold the palm: each such wall's
+// plane, moved out by `radius`, is a floor the palm's centre does not go below; two passes, so a corner of two walls leaves it clear
+// of both. `depth` is how far the wanted point went in at the deepest (same units as `radius`), `wall` that wall's index.
+struct WallsResult {
+    Vec3 point;
+    bool touching = false;
+    double depth = 0.0;
+    int wall = -1;
+    Vec3 normal;  // the deepest wall's normal (unit)
+};
+WallsResult PushOutOfWalls(Vec3 point, double radius, std::span<Wall const> walls);
+
 // Where the hand and its gun were put (PushOutHeld's), kept for the next call's side.
 struct Held {
     Vec3 palm;
