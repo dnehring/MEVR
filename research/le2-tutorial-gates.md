@@ -93,8 +93,14 @@ asks the game's own `SFXGameModeDefault.TryReload` by itself once the gun is ver
 magazine and spare clips (`[Reload] onEmpty`, on by default; separate from the reload by hand, which stays off): drawing
 the pistol at LS10 should fire `SFXSeqEvt_TutorialReload`. Its check: `lazarus-gates.ps1 -Phases ls10-draw` (Save_0001,
 put at `SFXAmmoContainer_1`, the pistol drawn and held, no trigger): expect `reload: the magazine is empty:
-SFXGameModeDefault.TryReload`, then the trace's `GenerateTutorialEvent` and `SFXSeqAct_SaveGame_1`. **[verify]: not run yet**
-(the game was in use).
+SFXGameModeDefault.TryReload`, then the trace's `GenerateTutorialEvent` and `SFXSeqAct_SaveGame_1`. **Seen 2026-11-29**
+(fake headset, after `cover-crouch.ps1 -Phases step` passed LS7): the touch gave the clips and the pistol, already in the hand,
+reloaded 1.2 s later with no trigger (`reload: the magazine is empty: ... (magazine 0, used 12, spare 63)`), then
+`TransitionToReload` -> `GenerateTutorialEvent`, the tutorial's `SFXSeqAct_SaveGame_1` 1.0 s after, `reloaded after 1.50 s:
+magazine 12, used 0, spare 51`. **The sequence takes the reload only at level state 10** (LS10's `SFXSeqEvt_TutorialReload` ->
+`SeqCond_CompareInt_1`: `ProCer_LevelState` == 10, which LS7's cover tutorial sets): a run that puts Shepard at the container
+from Save_0001 without LS7 sees the event and no save. The tutorial events themselves go on at LS10's start, before the touch,
+so a reload in the touch's tick counts.
 
 **Not reached by script:** LS36 (the heavy weapon's equip), LS40's custom action, LS65 (Pull at the squad), LS85's cast, LS87;
 their sublevels (`150ServerRoom` on) are not streamed at Save_0001, and the runner can't stream ME2's (no `mevr stream` on
