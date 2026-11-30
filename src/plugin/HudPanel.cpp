@@ -131,6 +131,14 @@ bool TintFactor(D3D11_RENDER_TARGET_BLEND_DESC const& rt, D3D11_BLEND& out) {
     }
 }
 
+// The float frame (an HDR display; research/le2-hdr.md section 10): the sequels draw their UI into the game's own float frame
+// target with its HDR Scaleform shaders, which write the 8-bit frame's encoded colour times a constant: 0.757 on this machine
+// (ME2, Freedom's Progress, the same HUD in both frames, every channel and level, alpha unchanged; HDRBrightnessScale, display
+// 400 nits, PaperWhiteNitsUI 900 [verify] on other displays and settings). The panel's blit undoes it, so the panel's colour
+// is the 8-bit frame's. Set while the panel's draws come from a float target (Redirect).
+constexpr float kFloatFrameUiGain = 1.0f / 0.757f;
+std::atomic<bool> gPanelFromFloatFrame{false};
+
 bool IsFloatFormat(DXGI_FORMAT f) {
     return f == DXGI_FORMAT_R16G16B16A16_FLOAT || f == DXGI_FORMAT_R32G32B32A32_FLOAT ||
         f == DXGI_FORMAT_R11G11B10_FLOAT;
@@ -195,7 +203,7 @@ float4 PSMain(VSOut i) : SV_Target {
             c *= params.y;
             c /= max(1.0, max(c.r, max(c.g, c.b)));
         } else {
-            c = saturate(c);
+            c = saturate(c * params.y);  // params.y: 1, or the float frame's UI gain (FloatFrameUiGain)
             c = (c <= 0.04045) ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
         }
         if (params.z > 0.0) {
@@ -731,7 +739,17 @@ bool Redirect(ID3D11DeviceContext* context, void (*draw)(void*), void* user, boo
             LogBoth(line);
         }
     }
-    ID3D11RenderTargetView* panelRtv = (over || tint) ? Target(context, td.Width, td.Height, static_cast<int>(rd.Format)) : nullptr;
+    // The sequels' UI target is the 8-bit backbuffer, or in the float frame (an HDR display: research/le2-hdr.md section 10) the
+    // game's own R16G16B16A16_FLOAT frame target, whose values are the 8-bit frame's encoded ones (its final draw decodes them):
+    // the panel stays 8-bit then, so the UI's colour, its clamp and the panel's blit are the 8-bit frame's.
+    bool const fromFloatFrame = IsFloatFormat(rd.Format);
+    if (fromFloatFrame != gPanelFromFloatFrame.exchange(fromFloatFrame, std::memory_order_relaxed)) {
+        LogBoth(fromFloatFrame ? "[MEVR-HUD] the UI comes from the float frame's own target: an 8-bit panel, its colour times " +
+                                     std::to_string(kFloatFrameUiGain) + " (the HDR UI shaders' scale undone)"
+                               : std::string("[MEVR-HUD] the UI comes from an 8-bit target again"));
+    }
+    int const panelFormat = fromFloatFrame ? static_cast<int>(DXGI_FORMAT_R8G8B8A8_UNORM) : static_cast<int>(rd.Format);
+    ID3D11RenderTargetView* panelRtv = (over || tint) ? Target(context, td.Width, td.Height, panelFormat) : nullptr;
     if (panelRtv == nullptr) {
         if (!over && !tint) gNotOver.fetch_add(1, std::memory_order_relaxed);
         if (gameBlend != nullptr) gameBlend->Release();
@@ -858,7 +876,10 @@ ID3D11Texture2D* Blit(ID3D11DeviceContext* context, ID3D11Device* device, QuadSw
     }
     if (rtv != nullptr) {
         PanelParams params{{factor, gPanel.width, gPanel.height, 0},
-            {SamplesLinear(gPanel.format) ? 1.0f : 0.0f, IsFloatFormat(gPanel.format) ? whiteScale : 1.0f, options.backdrop, 0.0f},
+            {SamplesLinear(gPanel.format) ? 1.0f : 0.0f,
+                IsFloatFormat(gPanel.format) ? whiteScale
+                : gPanelFromFloatFrame.load(std::memory_order_relaxed) ? kFloatFrameUiGain : 1.0f,
+                options.backdrop, 0.0f},
             {static_cast<std::int32_t>(window.x), static_cast<std::int32_t>(window.y), 0, 0}, {}};
         for (unsigned m = 0; m < masks.count && m < Masks::kMax; ++m) {
             params.masks[m][0] = masks.rects[m].x0;

@@ -1034,6 +1034,8 @@ void DumpUiCallers(const char* tag) noexcept
 // the whole UI treatment provably never engages while every gate term reads as it should pass.
 std::atomic<uint64_t> g_ugCalls{0}, g_ugPreFail{0}, g_ugVpFail{0}, g_ugBlendFail{0}, g_ugExcl{0}, g_ugUiTrue{0};
 std::atomic<uint32_t> g_ugLastFmt{0}, g_ugLastRtvW{0};
+bool MevrFloatFrameTargetBound() noexcept;   // [MEVR] below, with the float frame's globals
+void MevrNoteFloatUiDraw() noexcept;
 
 // A UI draw = full-viewport + LDR backbuffer target + alpha-blended (vs the opaque world composite).
 // Scaleform draws menus/HUD this way. Fills vpOut with the (full) viewport when true.
@@ -1043,8 +1045,12 @@ bool IsUiDrawNow(ID3D11DeviceContext* ctx, D3D11_VIEWPORT& vpOut) noexcept
     g_ugCalls.fetch_add(1, std::memory_order_relaxed);
     g_ugLastFmt.store(static_cast<uint32_t>(g_currentRtvFormat), std::memory_order_relaxed);
     g_ugLastRtvW.store(g_currentRtvWidth, std::memory_order_relaxed);
-    if (!(g_backbufferWidth > 0 && g_currentRtvFormat == DXGI_FORMAT_R8G8B8A8_UNORM &&
-          g_currentRtvWidth == g_backbufferWidth))
+    // [MEVR] the float frame (g_mevrBbFloat): the game draws its UI into its own R16G16B16A16_FLOAT frame target, which plays
+    // the 8-bit backbuffer's part (its values are the 8-bit frame's encoded ones, before the game's final draw), so that target
+    // passes as the backbuffer does; the tests below sort its draws as they sort the backbuffer's (research/le2-hdr.md section 10).
+    const bool mevrFloatUi = MevrFloatFrameTargetBound();
+    if (!(g_backbufferWidth > 0 && ((g_currentRtvFormat == DXGI_FORMAT_R8G8B8A8_UNORM &&
+          g_currentRtvWidth == g_backbufferWidth) || mevrFloatUi)))
         { g_ugPreFail.fetch_add(1, std::memory_order_relaxed); return false; }
     UINT num = 1;
     ctx->RSGetViewports(&num, &vpOut);
@@ -1124,6 +1130,7 @@ bool IsUiDrawNow(ID3D11DeviceContext* ctx, D3D11_VIEWPORT& vpOut) noexcept
         }
     }
     (isUi ? g_ugUiTrue : g_ugExcl).fetch_add(1, std::memory_order_relaxed);
+    if (isUi && mevrFloatUi) MevrNoteFloatUiDraw();   // [MEVR] the float frame's UI census
     return isUi;
 }
 
@@ -1244,6 +1251,31 @@ unsigned g_sfrPassOpens = 0;             // confirmed pass-opening groups this p
 
 constexpr int kSfrModeValue = 4;     // VrMode::Sfr
 inline bool SfrModeActive() noexcept { return ME2VR::CalcViewHook::GetVrMode() == kSfrModeValue; }
+
+// [MEVR] the float frame's UI (research/le2-hdr.md section 10). ME2 draws its UI into its own frame target, once in each of its
+// two Draws: the first batch before pass 0's raw copy (so it was in the left eye), the second after it (the right eye). With the
+// target passing IsUiDrawNow, both batches reach the HUD panel as the 8-bit frame's do, the second replacing the first.
+std::uint64_t g_mevrFloatUiBeforeCopy = 0;   // UI draws into the frame target this census, before pass 0's raw copy (render thread)
+std::uint64_t g_mevrFloatUiAfterCopy = 0;    // and after it
+bool MevrFloatFrameTargetBound() noexcept
+{
+#if defined(MEVR_ASI)
+    return g_mevrBbFloat && g_mevrFrameTargetPtr != 0 && g_currentRtvResourcePtr == g_mevrFrameTargetPtr;
+#else
+    return false;
+#endif
+}
+void MevrNoteFloatUiDraw() noexcept
+{
+    ++(g_mevrPass0RawPending ? g_mevrFloatUiAfterCopy : g_mevrFloatUiBeforeCopy);
+}
+// The UI's "after the left eye" for the HUD panel: the 8-bit frame's (pass 0 captured), or the float frame's (pass 0's raw copy
+// taken this present; it is finished only at the frame's end, after the UI, so SfrUiMirrorArmed stays false through the UI: no
+// mirror, since each pass draws its own batch into its own eye).
+inline bool MevrUiAfterLeftEye(bool mirrorArmed) noexcept
+{
+    return mirrorArmed || (g_mevrBbFloat && g_mevrPass0RawPending && SfrModeActive());
+}
 
 #if defined(MEVR_ASI)
 // [MEVR] the float frame's own target (see g_mevrBbFloat): the source the game's backbuffer draw reads, when it is a float
@@ -1602,7 +1634,7 @@ template <typename DrawThunk>
 bool MevrHudPanelDraw(ID3D11DeviceContext* ctx, DrawThunk& draw, bool textBatch) noexcept
 {
     return ::MevrSeams::HudPanelDraw(ctx, [](void* d) noexcept { (*static_cast<DrawThunk*>(d))(); }, &draw, textBatch,
-                                             SfrUiMirrorArmed());
+                                             MevrUiAfterLeftEye(SfrUiMirrorArmed()));   // [MEVR] the float frame's too
 }
 
 // [MEVR] research/57 section 12: a figure screen of ours renders flat (GetMenuMode) but stands on our panel: a UI draw of its
@@ -2996,6 +3028,28 @@ HRESULT STDMETHODCALLTYPE PresentHook(IDXGISwapChain* swapChain, UINT syncInterv
             ME2VR::Log::Line(gb);
         }
     }
+#if defined(MEVR_ASI)
+    // [MEVR] the float frame's UI census (research/le2-hdr.md section 10): every 2 s for the first minute of float frames, then
+    // every minute; how many UI draws went into the frame target before pass 0's raw copy (the left eye's batch) and after it.
+    if (g_mevrBbFloat && SfrModeActive())
+    {
+        static uint64_t s_fuN = 0;
+        static uint64_t s_fuBefore = 0, s_fuAfter = 0, s_fuPresents = 0;
+        s_fuBefore += g_mevrFloatUiBeforeCopy; s_fuAfter += g_mevrFloatUiAfterCopy; ++s_fuPresents;
+        const uint64_t n = s_fuN++;
+        if (n < 3600 ? (n % 240) == 239 : (n % 7200) == 7199)
+        {
+            char fb[288] = {};
+            sprintf_s(fb, "[MEVR-UI] float frame: the game's UI drew into its own frame target %llu times before pass 0's copy "
+                          "(the left eye's batch) and %llu after it, in %llu presents; the frame target %s",
+                      static_cast<unsigned long long>(s_fuBefore), static_cast<unsigned long long>(s_fuAfter),
+                      static_cast<unsigned long long>(s_fuPresents), g_mevrFrameTargetPtr != 0 ? "learnt" : "not learnt yet");
+            ME2VR::Log::Line(fb);
+            s_fuBefore = s_fuAfter = s_fuPresents = 0;
+        }
+    }
+    g_mevrFloatUiBeforeCopy = g_mevrFloatUiAfterCopy = 0;
+#endif
     // [CLEARMAP] flush the per-present clear map: always on a clear-count CHANGE (the exact moment the
     // frame structure shifts and stereo dies), plus a heartbeat every ~4s for the healthy baseline.
     if (SfrModeActive() && ME2VR::Log::DiagnosticsOn())

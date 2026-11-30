@@ -956,6 +956,10 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   against `[Colour] profile = custom`, `gamma = 1.10` in `ASI\LE2MEVR.ini`; on the Quest, ME1's `quest` profile against
   contrast 1.06, saturation 1.12, mid-tones 1.0, black +0.03 (custom). Which keeps the shadows readable without looking
   grey; any bands in the dark sky or ceilings.
+- [ ] ME2 with Windows HDR on, the float frame (lane HUD1, 2026-11-29; research/le2-hdr.md section 10; the log says `the
+  game's swap chain is ... format 10`): the HUD, the "use" prompt and the squad block on the body-locked panel in front of
+  you, at one depth, not in each eye at one screen place; the panel's white as bright as in an 8-bit session (the HDR UI
+  shaders' 0.757 undone); the world still in depth. ME3 the same once its float frame shows (not checked there).
 
 - **ME3, first-person conversations (lane FPC-ME3):** Khalisah's interview at the embassies should open on the 3D screen (its
   speaker is hidden); the Prothean's moment there in first person, the wheel low in front; a Citadel rapid-transit ride after a

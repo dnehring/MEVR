@@ -21,6 +21,8 @@ bitten: [2026-11-14, 2026-11-29]
 | `source-left.png` and `source-right.png` pixel-identical outside menus while the JSON says stereo mode 2 | `snapshots\<stamp>-source-*.png`, 2026-11-29 |
 | every `[MEVR-STEREO] submit` line "0.0000 m apart"; `[STEREODEAD] ... NO-OP` every second or two; render 1 without "(left eye's snapshot N)" in the depth layer's clear lines | `MELE2VR_Log.txt`, `Logs\LE2MEVR.log`, 2026-11-29 |
 | `the game's swap chain is 4352x2448 format 10` after three `answered SDR` lines | `Logs\LE2MEVR.log`, 2026-11-29 |
+| "almost a type of double vision when it comes to things like the heads-up display. It's now putting the click to interact on both the left and right display options. And more importantly, their position is almost mirrored instead of trying to do a depth effect for the menus." | the owner in ME2, build 0.5.0+6cbc82a709 (the float-frame stereo fix in), 2026-11-29 |
+| `overlays: game UI goes to the body-locked HUD panel` and then no `[MEVR-HUD] UI draw to the HUD panel` or `[MEVR-HUD] panel layer:` line in the whole session; `session-judge.py`: `[bad] float-ui-in-eyes` | `Logs\LE2MEVR.log`, 2026-11-29 17:17 |
 | ME3: `[PRESENTATION] submit=CAPTURE_STALL_MONO` through gameplay, both eyes the 1024x1024 mono quad, `[SFRORDER] ... C C C C C C D`, `the game resized its swap chain: asked 3072x2216 format 10` | `ME3PassiveDxgiProbe.log`, `Logs\LE3MEVR.log`, lane STEREO2 on the fake headset with `hdrDisplay = 0`, 2026-11-29 |
 
 # Cause
@@ -75,8 +77,16 @@ startup, so the key must be there before the launch) and `load.ps1 -Fixture cita
   backbuffer draw's source and its draws mark the passes. Pass 0's image is copied from it as pass 1 opens, and the game's
   final draw is run once more on it into the left eye, so both eyes get the game's own tonemap. On the fake headset with
   `hdrDisplay = 0` (title format 28, format 10 after the load's resize) the eyes differ by 35% of pixels with medians 70/70
-  and p90 227/227, 0.063 m apart. `hdrDisplay = -1` is unchanged (format 28, 33%, 46/46). The UI in a float frame still goes
-  into the eyes, not to the HUD panel (`IsUiDrawNow` wants format 28).
+  and p90 227/227, 0.063 m apart. `hdrDisplay = -1` is unchanged (format 28, 33%, 46/46). The UI in a float frame still went
+  into the eyes, not to the HUD panel (`IsUiDrawNow` wants format 28): each eye its own pass's HUD at one screen place, the
+  owner's "double vision" (2026-11-29 evening).
+- Since 2026-11-29 (lane HUD1, research/le2-hdr.md section 10) the float frame's UI reaches the HUD panel: `IsUiDrawNow` in
+  le2 and le3 d3d_capture.cpp accepts the game's own float frame target by pointer, the panel's "after the left eye" counts
+  from pass 0's raw copy, a float UI target gets an 8-bit panel, and the panel's blit undoes the HDR UI shaders' dimming
+  (0.757 on this machine). Fake headset, `hdrDisplay = 0`, Save 4: no HUD in either eye source, the HUD layer at the 8-bit
+  coverage, the eyes still 40% apart. The census line `[MEVR-UI] float frame: the game's UI drew into its own frame target N
+  times before pass 0's copy ... and N after it` says where the draws went; `session-judge.py`'s `float-ui-in-eyes` says when
+  none reached the panel.
 - ME3 has it too, and the same fix since 2026-11-29 (lane STEREO2; `[MEVR]` in le3 d3d_capture.cpp: `MevrLearnFrameTarget`,
   the frame target's draws arming `SfrNoteBackbufferDraw`, the raw copy at the arming clear in `SfrMaybeCapturePass0AtClear`,
   `MevrFloatFinalDraw` and `MevrFinishFloatPass0`). With `hdrDisplay = 0` ME3 resizes its swap chain to format 10 at startup
