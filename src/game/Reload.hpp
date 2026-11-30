@@ -17,7 +17,9 @@
 //   accepted   BioPlayerController.IsReloading turned true (or the weapon entered its reload state);
 //   finished   no longer reloading, with the clip's rounds back (the magazine's count up, or the used count down);
 //   aborted    no longer reloading with the counts unchanged; rejected: never reloading within 0.6 s, counts unchanged.
-// The game's own R and its automatic reload stay. Logs `reload:`; snapshot "mod"."reload"; `mevr reload ...`.
+// The game's own R and its automatic reload stay. Apart from the gesture (on whether [Reload] enabled or not): an empty
+// magazine reloads itself once the gun is in the right hand ([Reload] onEmpty, on by default, 2026-11-29: VR has no reload
+// button; the game alone reloads an empty gun only at a trigger pull). Logs `reload:`; snapshot "mod"."reload"; `mevr reload ...`.
 namespace mevr::game::reload {
 
 // What the host offers this tick (Mod.cpp fills it from HostServices).

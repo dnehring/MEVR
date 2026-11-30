@@ -111,6 +111,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   stopped at "press A to take cover". Now taking cover with your body counts for them: stand within about a metre of the
   cover, behind it, and crouch if it's low (a real crouch, or the left stick click). Your real steps and leans count, not
   only where the stick has put Shepard. `[Cover] scripted = 0` gives the scripts the game's own answer again.
+- **Mass Effect 2 and 3: an empty gun reloads itself as soon as it's in your hand.** VR has no reload button, and the game
+  reloaded an empty gun only when you pulled its trigger, so ME2's first mission seemed to stop at "press X to reload" after
+  you picked up the first thermal clips. Now drawing the empty pistol reloads it, and a gun you shoot empty reloads without
+  another pull. `[Reload] onEmpty = 0` keeps the game's own behaviour. Not yet checked in the game.
 - **Fixed: your real crouch stopped counting after a few steps with the stick (all three games).** Crouched with the weapon
   away, Mass Effect 1 and 2 stand Shepard up to walk; after two or three short pushes of the stick the mod took that for the
   game insisting and stopped crouching him again, so at a crate he stood while you crouched. Now he crouches again as soon as

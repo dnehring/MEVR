@@ -716,7 +716,10 @@ These unblock the most: almost every other entry gets smaller once they land.
 - **Why later:** the owner, 2026-11-16: "putting my left hand to the hip makes no sense ... So don't enable that flow."
   Off by default on both sequels since then (`[Reload] enabled = 0`; an older file's 1 moved to 0 once, marker
   `enabledMoved`; lane RL); the code stays for a gesture redesigned with the owner. The game's own reload button and its
-  automatic reload work as always. What follows is the record of the first gesture.
+  automatic reload work as always. Apart from the gesture (2026-11-29, the owner blocked at Lazarus's reload tutorial): an
+  empty magazine reloads itself once the gun is in the right hand (`[Reload] onEmpty`, on; research/le2-tutorial-gates.md
+  LS10, its check `lazarus-gates.ps1 -Phases ls10-draw`, not run yet). A partial magazine still has no reload in VR: part of
+  the redesign. What follows is the record of the first gesture.
 - **Lives in:** `game/Reload` (the adapter), `core/vr/PhysicalReloadRequest.hpp` (the coordinator, 18 tests) and `core/vr/ReloadGesture` (the gesture:
   the pouch, the clip held, the receiver entered from outside, Overlord's contact invariants; unit-tested with the
   coordinator, 2026-11-16, research/le2-vrik.md "The reload by hand: the gesture's core"), with `core/ik/BodySlots` for

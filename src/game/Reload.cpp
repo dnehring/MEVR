@@ -361,6 +361,45 @@ void Ask(rq::RequestKey const& key, ue3::Object* gun, Ammo const& before, double
 }
 #endif
 
+#if !defined(MEVR_GAME_LE1)
+// An empty magazine reloads itself (`[Reload] onEmpty`, on by default, 2026-11-29): VR has no reload button, and the game
+// reloads an empty gun only when its trigger is pulled (ME2's Lazarus tutorial waits for a reload after the first clips).
+// The gun verified in the right hand, on foot, its magazine at 0 with spare clips (or infinite ones), the game not
+// reloading and willing (CanReload): the game's own TryReload, as the button would, followed like the gesture's. Looked at
+// every kEmptyLookS; after a request, kEmptyRetryS before the next (a refusal: a power, a melee, leaning out of cover).
+constexpr double kEmptyLookS = 0.25;
+constexpr double kEmptyRetryS = 1.0;
+double gEmptyNextS = 0.0;
+unsigned gEmptyRequests = 0;  // this period
+
+void ReloadOnEmpty(double now, bool on) {
+    if (!on || gRequest || now < gEmptyNextS) {
+        return;
+    }
+    gEmptyNextS = now + kEmptyLookS;
+    auto const mode = head_tracking::GameMode();
+    if (!mode || *mode != 0 || !vr::host_view::Latest().valid) {
+        return;
+    }
+    ue3::Object* const gun = weapon::HeldObject();
+    if (gun == nullptr) {
+        return;
+    }
+    Ammo const ammo = ReadAmmo(gun);
+    if (!ammo.valid || ammo.loaded != 0 || !ammo.canBeReloaded || (ammo.spare <= 0 && !ammo.infinite)) {
+        return;
+    }
+    if (Reloading(gun) || !CanReload(gun)) {
+        return;
+    }
+    gEmptyNextS = now + kEmptyRetryS;
+    ++gEmptyRequests;
+    static std::uint64_t serial = 2000000;
+    rq::RequestKey key{gEpoch, ++serial, {}};
+    Ask(key, gun, ammo, now, "the magazine is empty", false);
+}
+#endif
+
 [[maybe_unused]] void Inactive(std::string why) {
     if (gMachine.Holding()) {
         log::Info("reload: the clip in the left hand is gone ({})", why);
@@ -424,6 +463,7 @@ void Tick(double deltaSeconds, Link const& link) {
         Inactive("waiting for the script functions");
         return;
     }
+    ReloadOnEmpty(now, settings.onEmpty);
     if (!settings.enabled) {
         Inactive("off ([Reload] enabled = 0)");
         return;
@@ -609,16 +649,17 @@ std::string StatusJson() {
 
 void LogStats() {
 #if !defined(MEVR_GAME_LE1)
-    if (!gEnabled && gGrabs == 0) {
+    if (!gEnabled && gGrabs == 0 && gEmptyRequests == 0) {
         return;
     }
-    log::Info("    reload: {}; {}; this period: {} clips taken, {} refused, {} dropped, {} insertions, {} requests ({} reloaded, {} "
-              "aborted, {} refused by the game){}; the pouch {:.2f} m from the left hand",
-        gWhy, gActive ? AmmoText(gAmmo) : std::string("-"), gGrabs, gRefusals, gDrops, gInsertions, gRequests, gFinished, gAborted,
-        gRejected, gRequest ? std::format("; request {} in flight{}", gRequest->key.serial, gRequest->accepted ? " (reloading)" : "") : std::string(),
+    log::Info("    reload: {}; {}; this period: {} clips taken, {} refused, {} dropped, {} insertions, {} requests ({} for an empty "
+              "magazine; {} reloaded, {} aborted, {} refused by the game){}; the pouch {:.2f} m from the left hand",
+        gWhy, gActive ? AmmoText(gAmmo) : std::string("-"), gGrabs, gRefusals, gDrops, gInsertions, gRequests, gEmptyRequests,
+        gFinished, gAborted, gRejected,
+        gRequest ? std::format("; request {} in flight{}", gRequest->key.serial, gRequest->accepted ? " (reloading)" : "") : std::string(),
         gPouchDistance);
     gGrabs = gRefusals = gDrops = gInsertions = 0;
-    gRequests = gFinished = gAborted = gRejected = 0;
+    gRequests = gFinished = gAborted = gRejected = gEmptyRequests = 0;
 #endif
 }
 

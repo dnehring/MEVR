@@ -87,6 +87,15 @@ lazarus-gates.ps1` (new) and `cover-crouch.ps1 -Phases step`. Sessions `%LOCALAP
 **The reload by hand was off** (`mevr reload try` at an empty magazine with no clips: `the game wouldn't reload now`), so the
 gate rests on the game's automatic reload, which the census table's route predicted.
 
+**The owner, 2026-11-29: "I have to try to do a reload to be able to proceed in the intro, and I don't have a reload
+button".** The automatic reload needs a trigger pull on the empty pistol, which nothing tells a VR player. So `game/Reload`
+asks the game's own `SFXGameModeDefault.TryReload` by itself once the gun is verified in the right hand with an empty
+magazine and spare clips (`[Reload] onEmpty`, on by default; separate from the reload by hand, which stays off): drawing
+the pistol at LS10 should fire `SFXSeqEvt_TutorialReload`. Its check: `lazarus-gates.ps1 -Phases ls10-draw` (Save_0001,
+put at `SFXAmmoContainer_1`, the pistol drawn and held, no trigger): expect `reload: the magazine is empty:
+SFXGameModeDefault.TryReload`, then the trace's `GenerateTutorialEvent` and `SFXSeqAct_SaveGame_1`. **[verify]: not run yet**
+(the game was in use).
+
 **Not reached by script:** LS36 (the heavy weapon's equip), LS40's custom action, LS65 (Pull at the squad), LS85's cast, LS87;
 their sublevels (`150ServerRoom` on) are not streamed at Save_0001, and the runner can't stream ME2's (no `mevr stream` on
 ME2; never `streamlevelin`). Walking there needs the level's own transitions (doors, the mechs' fights): the next lane's work.

@@ -12,6 +12,8 @@
 #             SFXWeapon.StartReload.TransitionToReload): a call trace over `mevr reload try` (the reload by hand's request)
 #   storm     the storm tutorial's event (LS40, GenerateTutorialEvent(5) inside SFXGameModeDefault.StormOn): a call trace over a
 #             replayed A held with the stick forward
+#   ls10-draw LS10 with no trigger pull: put at the ammo container, the pistol drawn and held; [Reload] onEmpty reloads the
+#             empty magazine, the tutorial's event and its save follow (`reload: the magazine is empty`)
 #   recenter  BETA2's right stick double-click (two r3 within 400 ms: `recenter (ME1's controller recenter)`), then a single
 #             click and a 0.5 s hold (the power wheel's, never a recenter); the view's yaw before and after from `mevr state`
 param(
@@ -144,6 +146,25 @@ if ($Phases -contains 'ls10') {
     Note ("reload status after the shots -> " + ((Ask 'mevr reload status') -replace "`n", ' | '))
     $lines = NewLines $from 'call trace:|reload:'
     $lines | Set-Content -LiteralPath (Join-Path $out 'ls10-trace.txt') -Encoding utf8
+    foreach ($l in $lines) { Note "  $l" }
+}
+if ($Phases -contains 'ls10-draw') {
+    # LS10 with no trigger: Shepard put at the ammo container (the touch gives the clips), then the pistol only drawn and held
+    # ([Reload] onEmpty: an empty magazine reloads itself once the gun is in the hand; the tutorial's event and save follow).
+    $found = Ask 'mevr instances SFXGame.SFXAmmoContainer' 30
+    Note ("ammo containers -> " + ($found -replace "`n", ' | '))
+    if ($found -match '(?m)SFXAmmoContainer_1 at (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)') {
+        Note (Ask ('mevr cover put me {0} {1} {2}' -f $Matches[1], $Matches[2], ([double]::Parse($Matches[3], $inv) + 60)))
+        Start-Sleep -Seconds 3
+    } else { Note 'no place for SFXAmmoContainer_1 in the answer: the touch is not made by script' }
+    Note ("reload status after the touch -> " + ((Ask 'mevr reload status') -replace "`n", ' | '))
+    $from = (ReadLog).Count
+    Note (Ask 'mevr calltrace 20 generatetutorialevent transitiontoreload savegame')
+    Play 'stand+grip:6' 'ls10-draw.mevrrec'
+    Start-Sleep -Seconds 4
+    Note ("reload status after the draw -> " + ((Ask 'mevr reload status') -replace "`n", ' | '))
+    $lines = NewLines $from 'call trace:|reload:'
+    $lines | Set-Content -LiteralPath (Join-Path $out 'ls10-draw-trace.txt') -Encoding utf8
     foreach ($l in $lines) { Note "  $l" }
 }
 if ($Phases -contains 'bypass') {
