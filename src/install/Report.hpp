@@ -111,6 +111,9 @@ struct Crash {
 };
 // crash-breadcrumbs.txt (plugin/CrashBreadcrumbs, research/36).
 Crash ParseCrash(std::string_view breadcrumbs, std::size_t maxFrames = 12);
+// The crash names another of the three games' exes and not `exe` (this report's game's): the shared crash file is from a
+// session of another game, so Collect marks it stale (not the headline).
+bool OtherGamesCrash(Crash const& crash, std::string_view exe);
 
 // ---- Settings that differ from the defaults ----------------------------------------------------------------------
 struct SettingDiff {
@@ -251,6 +254,7 @@ struct Options {
     std::filesystem::path recent;      // the last seconds of movement (plugin/TestLoop's SaveRecent), added as recording/recent.mevrrec
     int keepNewest = 0;                // > 0: afterwards only the newest this many MEVR-report-*.zip stay in the folder written to
     bool deferResult = false;          // Write leaves report.result to WriteResult (a send to the relay comes first)
+    bool noZip = false;                // Write only finishes REPORT.md (development mode's inbox takes the files: WriteInbox)
 };
 
 Bundle Collect(Options const& options, Redactor const& redactor);

@@ -535,7 +535,10 @@ int RunReport(Cli const& cli, std::optional<fs::path> const& root, std::string c
     std::string install;  // this install's random id ([Report] install), for the relay's counter
     bool keepLocal = false;  // development mode: into %LOCALAPPDATA%\MEVR\reports\inbox, not the relay
     if (cli.fromGame) {
-        SetPriorityClass(GetCurrentProcess(), PROCESS_MODE_BACKGROUND_BEGIN);
+        // Below normal, not the background mode: that mode also drops the disk and memory priority so far that a report
+        // which takes 2.6 s at normal priority took 84 s beside a running ME1 (2026-11-29). Below normal still yields the
+        // CPU to the game.
+        SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
         if (auto const text = mevr::install::ReadFile(marks::RequestFile(local))) {
             if (auto const request = mevr::json::Parse(*text)) {
                 options.snapshot = options.snapshot || request->Bool("snapshot");
@@ -564,6 +567,7 @@ int RunReport(Cli const& cli, std::optional<fs::path> const& root, std::string c
                     keepLocal = true;
                     relay.clear();
                     options.deferResult = true;
+                    options.noZip = true;  // the inbox folder holds it all: no zip to write and keep
                     issueAfterGame = false;
                 }
             }
@@ -638,7 +642,6 @@ int RunReport(Cli const& cli, std::optional<fs::path> const& root, std::string c
             CloseHandle(game);
         }
         // A browser started from here would inherit the background priority (CreateProcess: below normal is inherited).
-        SetPriorityClass(GetCurrentProcess(), PROCESS_MODE_BACKGROUND_END);
         SetPriorityClass(GetCurrentProcess(), NORMAL_PRIORITY_CLASS);
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);  // ShellExecute's URL handlers want COM
         std::wstring const url = detect::Wide(report::IssueUrl(bundle));

@@ -555,6 +555,25 @@ void TestInbox() {
     fs::remove_all(inbox, ec);
 }
 
+// 2026-11-29: an ME3 crash headed ME1 and ME2 reports; eye images went through Deflate for nothing.
+void TestOtherGamesCrashAndStore() {
+    report::Crash c;
+    c.present = true;
+    c.location = "MassEffect3.exe+0xBC93F4";
+    RCHECK(report::OtherGamesCrash(c, "MassEffect1.exe"));
+    RCHECK(!report::OtherGamesCrash(c, "MassEffect3.exe"));
+    c.location = "ntdll.dll+0x1A12D";
+    c.nativeFrames = {"ntdll.dll+0x1A12D", "MassEffect1.exe+0x123"};
+    RCHECK(!report::OtherGamesCrash(c, "MassEffect1.exe"));
+    RCHECK(report::OtherGamesCrash(c, "MassEffect2.exe"));
+
+    mevr::install::zip::Writer w;
+    w.Add("snapshot/eye.PNG", std::string(5000, 'a'));  // compressible, but a PNG: stored
+    w.Add("logs/x.log", std::string(5000, 'a'));
+    w.Finish();
+    RCHECK(w.Entries().size() == 2 && w.Entries()[0].method == 0 && w.Entries()[1].method == 8);
+}
+
 void TestMarks() {
     namespace marks = mevr::install::report_marks;
     using namespace std::chrono_literals;
@@ -578,5 +597,6 @@ void RunReportTests(int& failures) {
     TestReportMd();
     TestMoment();
     TestInbox();
+    TestOtherGamesCrashAndStore();
     TestMarks();
 }
