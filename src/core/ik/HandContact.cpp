@@ -61,6 +61,7 @@ char const* PartName(Part part) {
     case Part::Rung: return "rung";
     case Part::Rail: return "rail";
     case Part::Ledge: return "ledge";
+    case Part::Body: return "body";
     }
     return "?";
 }
@@ -147,7 +148,8 @@ double RadiusMeters(Part part) {
     case Part::Wall:
     case Part::Rung:
     case Part::Rail:
-    case Part::Ledge: break;
+    case Part::Ledge:
+    case Part::Body: break;
     }
     return 0.0;
 }

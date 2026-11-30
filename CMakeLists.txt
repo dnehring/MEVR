@@ -368,6 +368,8 @@ set(MEVR_MOD_SOURCES
     src/core/ik/GoalStep.hpp
     src/core/ik/HandContact.cpp
     src/core/ik/HandContact.hpp
+    src/core/ik/ContactShapes.cpp
+    src/core/ik/ContactShapes.hpp
     src/core/ik/HandMirror.cpp
     src/core/ik/HandMirror.hpp
     src/core/ik/Clip.cpp
@@ -1770,6 +1772,7 @@ if (MEVR_BUILD_TESTS)
         tests/TraversalTests.cpp
         tests/GoalStepTests.cpp
         tests/HandContactTests.cpp
+        tests/ContactShapesTests.cpp
         tests/GunHandTests.cpp
         tests/ForearmTwistTests.cpp
         tests/ClipTests.cpp
@@ -1813,6 +1816,7 @@ if (MEVR_BUILD_TESTS)
         src/core/ik/Fingers.cpp
         src/core/ik/GoalStep.cpp
         src/core/ik/HandContact.cpp
+        src/core/ik/ContactShapes.cpp
         src/core/ik/HandMirror.cpp
         src/core/vr/Handedness.cpp
         src/core/vr/GunHand.cpp
@@ -2420,6 +2424,7 @@ if (MEVR_BUILD_TESTS)
         tools/contact-bench/Main.cpp
         src/core/Json.cpp
         src/core/ik/HandContact.cpp
+        src/core/ik/ContactShapes.cpp
         src/core/ik/Rigid.cpp
         src/core/ik/Ik.cpp
         src/core/ik/BoneNames.cpp

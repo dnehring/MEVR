@@ -22,7 +22,8 @@ namespace mevr::ik::hand_contact {
 // section 3.3, the owner's D7 (a) of 2026-11-21: "first the shapes the game knows"): a ladder's rungs and rails, a cover's
 // top edge; Wall is traced geometry.
 enum class Part : std::uint8_t { None, Spine, Collar, Neck, Head, UpperArm, Forearm, Hand, Thigh, Shin, Foot, Gun, Wall, Rung, Rail,
-    Ledge };
+    Ledge,
+    Body };  // Body: a shape fitted to a person's own model (core/ik/ContactShapes, research/104), whichever bone carries it
 // A part of the world (not of a person, nor the held gun).
 bool IsWorld(Part part);
 char const* PartName(Part part);

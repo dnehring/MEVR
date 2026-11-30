@@ -12553,6 +12553,8 @@ int RunTraversalTests();
 int RunGoalStepTests();
 // tests/HandContactTests.cpp: the hand stopped at other characters' bodies (core/ik/HandContact, research/73).
 int RunHandContactTests();
+// tests/ContactShapesTests.cpp: the hands' shapes fitted to each model (core/ik/ContactShapes, research/104).
+int RunContactShapesTests();
 int RunGunHandTests();
 int RunForearmTwistTests();
 // tests/HairChainTests.cpp: hair on simulated bone chains (core/ik/HairChain, docs/trilogy-hair-plan.md).
@@ -12835,6 +12837,7 @@ int main() {
     gFailures += RunTraversalTests();
     gFailures += RunGoalStepTests();
     gFailures += RunHandContactTests();
+    gFailures += RunContactShapesTests();
     gFailures += RunGunHandTests();
     gFailures += RunForearmTwistTests();
     gFailures += RunClipTests();

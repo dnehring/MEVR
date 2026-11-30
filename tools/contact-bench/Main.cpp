@@ -11,6 +11,7 @@
 // the mesh skinned by its weights, the tiers' shapes riding the posed bones); a trunk point is labelled bust, belly, back, glute or side by where it is.
 // Tier C: today's capsules by bone name (core/ik/HandContact PartsFor). Tier B: the physics asset's bodies (the game's own).
 #include "core/Json.hpp"
+#include "core/ik/ContactShapes.hpp"
 #include "core/ik/HandContact.hpp"
 #include "core/ik/Rigid.hpp"
 
@@ -23,6 +24,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -43,6 +45,8 @@ struct Probe {
     std::vector<std::uint16_t> bones;   // 4 a vertex
     std::vector<std::uint32_t> triangles;
     json::Value bodies;
+    std::shared_ptr<ik::contact_shapes::File> shapesFile;  // --shapes-file: the builder's contact-shapes.bin, read by the mod's own reader
+    std::uint32_t vertexCount = 0;
     json::Value fitted;  // tier A: <mesh>.shapes.json's shapes (bone, a, b, r in the bone's frame), if the file is there
 };
 
@@ -104,6 +108,7 @@ bool Load(std::string const& jsonPath, Probe& p) {
         return false;
     }
     p.positions.resize(vertexCount);
+    p.vertexCount = vertexCount;
     for (std::uint32_t i = 0; i < vertexCount; ++i) {
         p.positions[i] = {xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]};
     }
@@ -290,6 +295,22 @@ std::vector<Shape> TierB(Probe const& p, std::vector<ik::Transform> const& pose,
 // Tier A: the fitted shapes (tools/rig ContactFit): per shape its bone and two points in the BONE's frame and a radius.
 std::vector<Shape> TierA(Probe const& p, std::vector<ik::Transform> const& pose) {
     std::vector<Shape> out;
+    if (p.shapesFile) {  // the file the mod reads, through the mod's reader and placer (core/ik/ContactShapes)
+        std::string name = p.mesh;
+        if (auto const dot = name.rfind('.'); dot != std::string::npos) name = name.substr(dot + 1);
+        auto const* mesh = p.shapesFile->Find(name, static_cast<int>(p.names.size()), p.vertexCount);
+        if (mesh == nullptr) {
+            return out;
+        }
+        std::vector<int> const bound = ik::contact_shapes::Bind(*mesh, p.names);
+        std::vector<hc::Capsule> capsules;
+        ik::Affine identity;
+        ik::contact_shapes::Place(*mesh, bound, pose, identity, 1.0, {0, 0, 0}, 1e9, capsules);
+        for (hc::Capsule const& c : capsules) {
+            out.push_back({c.a, c.b, c.radius});
+        }
+        return out;
+    }
     std::map<std::string, int> byName;
     for (std::size_t i = 0; i < p.names.size(); ++i) {
         byName.emplace(p.names[i], static_cast<int>(i));
@@ -767,7 +788,7 @@ int main(int argc, char** argv) {
     }
     if (!a.count("--probe")) {
         std::fprintf(stderr,
-                     "mevr-contact-bench --probe <name.probe.json> [--tier c|b|all] [--radius 4.5] [--samples 4000] [--csv out.csv] [--list] [--poses]\n"
+                     "mevr-contact-bench --probe <name.probe.json> [--tier c|b|all] [--radius 4.5] [--samples 4000] [--csv out.csv] [--list] [--poses] [--shapes-file contact-shapes.bin]\n"
                      "mevr-contact-bench --census <meshes.csv>   (which rigs today's bone names give capsules to: research/104 step 0.2)\n"
                      "--poses: also each elbow and knee at 90 degrees, the shoulders raised, a bow (the mesh skinned by its weights)\n");
         return 2;
@@ -775,6 +796,19 @@ int main(int argc, char** argv) {
     Probe probe;
     if (!Load(a["--probe"], probe)) {
         return 1;
+    }
+    if (a.count("--shapes-file")) {
+        std::ifstream sf(a["--shapes-file"], std::ios::binary);
+        std::string const bytes((std::istreambuf_iterator<char>(sf)), std::istreambuf_iterator<char>());
+        std::string why;
+        auto parsed = ik::contact_shapes::File::Parse(bytes, &why);
+        if (!parsed) {
+            std::fprintf(stderr, "%s: %s\n", a["--shapes-file"].c_str(), why.c_str());
+            return 1;
+        }
+        std::printf("shapes file: %zu meshes, %zu shapes, stamp %llx\n", parsed->MeshCount(), parsed->ShapeCount(),
+                    static_cast<unsigned long long>(parsed->Stamp()));
+        probe.shapesFile = std::make_shared<ik::contact_shapes::File>(std::move(*parsed));
     }
     g_debugAir = a.count("--debug-air") != 0;
     double const radius = std::stod(a["--radius"]);
