@@ -1340,6 +1340,12 @@ Claude checks the rest on the fake headset (`tools/sequel-conversation-audit.ps1
       speak? (`mevr convo circle authored off` is the old way, where they walked into an oval.)
 - [ ] ME2, the Illusive Man's call after Freedom's Progress (`profre_illusive_d`): it plays on the 3D screen now (it was held in
       first person facing a figure 284 m away). Is the screen right for it?
+- [ ] ME2, Jacob on Lazarus (the first talk on the catwalk, `procer_leading_intro_d`, and the tech-powers talk with Wilson,
+      `procer_techpwrs_tutor_a`) in first person (lane POSE1, research/le2-conversations-in-world.md section 21): at each camera cut
+      and each new line, does Jacob move continuously (a pose blending in within about half a second, a new facing as a turn at a
+      natural pace), with no snap and no "walking backward and back"? Do his gestures and lip sync still play as the scene has them,
+      and does anyone now look sluggish or drift? Then once with `mevr convo poseblend off` and `mevr convo facing off` (the old
+      snaps) to compare. If anything looked off, report a bug from the menu right away: it now carries the scene's trail.
 
 ### One settings file for the three games (lane SET, 2026-11-18; research/25 section 20)
 

@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT
 # The owner's bug reports from the game's menu in development mode ([Report] mode = local, research/101 "Local mode"): each
 # is a folder in %LOCALAPPDATA%\MEVR\reports\inbox (REPORT.md first, logs/, settings/, snapshot/, recording/recent.mevrrec,
-# report.json). One call, always exit 0. For every agent: look here when the owner says "I reported it" or "see my report".
+# scene/scene-trail.json when a first-person conversation was held on ME2 or ME3 in the 30 s before the menu: each person's place,
+# yaw, pelvis and head at 10 Hz and every pose jump and facing decision, lane POSE1; report.json). One call, always exit 0. For
+# every agent: look here when the owner says "I reported it" or "see my report".
 #
 #   powershell -NoProfile -File tools\mevr-reports.ps1                 # the newest 10: new ones marked, the owner's words
 #   powershell -NoProfile -File tools\mevr-reports.ps1 -Show latest    # REPORT.md of the newest (or -Show <folder name>)

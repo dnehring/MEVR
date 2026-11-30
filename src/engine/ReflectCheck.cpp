@@ -4786,6 +4786,14 @@ void CheckSceneLighting() {
     CheckField("Engine.InterpTrack", "bDisableTrack", SDK_BOOL(UInterpTrack, bDisableTrack));
 }
 
+// game/SequelContinuity.inc (lane POSE1): a facing the scene sets at once is turned to by ours, written as the pawn's rotation
+// (Engine.Actor.SetRotation, checked above) and its desired rotation (else its physics turns it back); also the circle's arrivals.
+void CheckSceneContinuity() {
+    CheckFunction("SFXGame.BioPawn.BioSetDesiredRotation");
+    PARAM(ABioPawn_execBioSetDesiredRotation_Parms, "SFXGame.BioPawn.BioSetDesiredRotation", rDesiredRotation);
+    PARAM(ABioPawn_execBioSetDesiredRotation_Parms, "SFXGame.BioPawn.BioSetDesiredRotation", bForce);
+}
+
 // game/SequelConversationWorld's looks at the player's drawn eyes and its records from above (lane FPC4; ME1's worldLookEyes and
 // stances): each game's look-at chain (SequelLook.inc), the eyes' stand-in, what was drawn, the broken runs' hides.
 void CheckSequelConversationLooks() {
@@ -5290,6 +5298,7 @@ bool Run(hook::Context& context) {
     CheckSequelConversationExit();
     CheckSequelConversationLooks();
     CheckSceneLighting();
+    CheckSceneContinuity();
     CheckSequelConversationWalk();
     CheckSceneActions();
     CheckQaCombo();

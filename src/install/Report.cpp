@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -1004,6 +1005,11 @@ std::string BuildWith(Bundle const& b, std::size_t problemLimit, std::size_t dif
             md += std::format("- The {:.0f} s of head and controller movement before the menu opened: recording/recent.mevrrec "
                               "(tools/replay.ps1 plays it back on a fake headset; tools/mevrrec.py prints it)\n", m.recentSeconds);
         }
+        if (m.sceneTrailPeople > 0) {
+            md += std::format("- The people of the conversation held in the world before the menu opened: scene/scene-trail.json "
+                              "({} trails at 10 Hz: place, body yaw, pelvis and head against the pawn; {} events, {} of them pose jumps "
+                              "drawn faster than a body could move)\n", m.sceneTrailPeople, m.sceneTrailEvents, m.sceneTrailJumps);
+        }
         md += "\n";
     }
 
@@ -1611,6 +1617,29 @@ Bundle Collect(Options const& options, Redactor const& redactor) {
             b.files.push_back(std::move(f));
         } else {
             b.missing.push_back("recording/recent.mevrrec (the recent movements weren't saved)");
+        }
+    }
+    // The scene's people before the menu opened (lane POSE1): the mod writes it as our menu opens while, or within 30 s after, a
+    // conversation was held in the world in first person, and removes it when none was; only a fresh one (15 minutes) comes.
+    if (!options.sceneTrail.empty()) {
+        std::error_code trailError;
+        if (fs::is_regular_file(options.sceneTrail, trailError)) {
+            auto const written = fs::last_write_time(options.sceneTrail, trailError);
+            bool const fresh = !trailError && fs::file_time_type::clock::now() - written < std::chrono::minutes(15);
+            Excerpt e = ReadText(options.sceneTrail);
+            if (fresh && e.found && !e.locked) {
+                if (auto const value = json::Parse(e.text); value && value->Get("kind").IsString() &&
+                    value->String("kind") == "mevr-scene-trail") {
+                    b.moment.sceneTrailPeople = static_cast<int>(value->Get("people").Items().size());
+                    b.moment.sceneTrailEvents = static_cast<int>(value->Get("events").Items().size());
+                    for (json::Value const& ev : value->Get("events").Items()) {
+                        if (ev.String("what") == "pose-jump") ++b.moment.sceneTrailJumps;
+                    }
+                }
+                std::size_t const size = e.text.size();
+                addText("scene/scene-trail.json", std::move(e.text), size,
+                    "the scene's people before the menu opened, written " + FileTimeText(options.sceneTrail));
+            }
         }
     }
 

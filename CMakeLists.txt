@@ -478,6 +478,10 @@ set(MEVR_MOD_SOURCES
     src/core/vr/HitReaction.hpp
     src/core/vr/ConversationExit.cpp
     src/core/vr/ConversationExit.hpp
+    src/core/vr/SceneContinuity.cpp
+    src/core/vr/SceneContinuity.hpp
+    src/core/ik/Inertial.cpp
+    src/core/ik/Inertial.hpp
     src/core/vr/SceneAction.cpp
     src/core/vr/SceneAction.hpp
     src/core/vr/SceneActionTable.inc
@@ -526,6 +530,8 @@ set(MEVR_MOD_SOURCES
     src/engine/ClipPose.hpp
     src/engine/HairPose.cpp
     src/engine/HairPose.hpp
+    src/engine/ScenePose.cpp
+    src/engine/ScenePose.hpp
     src/engine/CallFunction.cpp
     src/engine/CallFunction.hpp
     src/engine/CodeDump.cpp
@@ -1697,6 +1703,10 @@ if (MEVR_BUILD_TESTS)
         tests/BodyScaleTests.cpp
         tests/EyesInBodyTests.cpp
         tests/HeadDriveTests.cpp
+        tests/InertialTests.cpp
+        src/core/ik/Inertial.cpp
+        tests/SceneContinuityTests.cpp
+        src/core/vr/SceneContinuity.cpp
         tests/KnockdownTests.cpp
         tests/HitReactionTests.cpp
         tests/SceneHandsTests.cpp

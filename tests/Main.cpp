@@ -12582,6 +12582,10 @@ int RunFlareWindowTests();
 int RunConversationWorldTests();
 // tests/ConversationExitTests.cpp: people leaving a first-person conversation (research/conversation-exits.md).
 int RunConversationExitTests();
+// tests/InertialTests.cpp, tests/SceneContinuityTests.cpp: a scene's people never pop (lane POSE1; core/ik/Inertial,
+// core/vr/SceneContinuity).
+int RunInertialTests();
+int RunSceneContinuityTests();
 // tests/SoundPlaceTests.cpp: where sounds come from on foot (research/69 A1).
 int RunSoundPlaceTests();
 int RunGuiEventsTests();
@@ -12847,6 +12851,8 @@ int main() {
     gFailures += RunFlareWindowTests();
     gFailures += RunConversationWorldTests();
     gFailures += RunConversationExitTests();
+    gFailures += RunInertialTests();
+    gFailures += RunSceneContinuityTests();
     gFailures += RunSoundPlaceTests();
     gFailures += RunGuiEventsTests();
     gFailures += RunOmniPadTests();

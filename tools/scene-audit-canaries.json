@@ -231,6 +231,17 @@
    "LE3": {
     "canary": "walk-across-trigger"
    }
+  },
+  "pose-jump": {
+   "LE1": {
+    "none": "ME1's records have no `motion` (lane POSE1 left game/ConversationWorld unchanged; the core's cw::JudgeMotion is ME1's to adopt in its batch with its regression set)"
+   },
+   "LE2": {
+    "none": "the set's baselines were written before the rule (lane POSE1): the canary (`mevr convo facing off` and `mevr convo poseblend off`, the snaps back) waits for the set's baselines played with the continuity on; lane POSE1's A/B in Jacob's scenes is the measurement (research/le2-conversations-in-world.md section 21)"
+   },
+   "LE3": {
+    "none": "no ME3 scene of the set was played with the rule yet (lane POSE1 built and unit-tested ME3, no ME3 run)"
+   }
   }
  }
 }

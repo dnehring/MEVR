@@ -195,6 +195,10 @@ def judge(mod, halcyon=()):
                 'look-at-body': f"looks meant for you on Shepard's body for {audit.get('lookAtBodyS', 0):.1f} s",
                 'too-close': f"someone {audit.get('closeMinM', 0):.2f} m from your eyes",
                 'speaker-behind': f"someone speaking to you from behind for {audit.get('speakerBehindS', 0):.1f} s",
+                # The sequels since lane POSE1 (game/SequelContinuity.inc): someone drawn moving faster than a body could.
+                'pose-jump': f"{audit.get('poseJumps', 0)} jumps drawn (the facing {audit.get('poseJumpYaw', 0)}, the place "
+                             f"{audit.get('poseJumpPlace', 0)}, the pose {audit.get('poseJumpPose', 0)}; the first {audit.get('poseJumpWho', '?')} "
+                             f"{audit.get('poseJumpWhat', '?')} at {audit.get('poseJumpAtS', -1):.1f} s)",
             }.get(rule, rule)))
         if audit.get('faceSamples', 0) >= 10 and audit.get('faceOver35', 0) * 4 > audit['faceSamples']:
             found.append(('audit:face-off-you', f"faces of looks meant for you 35 degrees or more off your eyes in {audit['faceOver35']} of "

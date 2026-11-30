@@ -84,4 +84,10 @@ ue3::Object* ScenePeople(std::vector<ue3::Object*>& people);
 void DipFromBlack();
 std::uint32_t CutCount();
 
+// Continuity (lane POSE1, game/SequelContinuity.inc): the scene people's bodies through engine/ScenePose's inertial blend wants the
+// UpdateSkelPose hook (Mod.cpp puts it in), and our menu's state each tick: as it opens, the last 30 s of each scene person's trail
+// goes to %LOCALAPPDATA%\MEVR\reports\scene-trail.json, for the menu's bug report (src/install/Report.cpp copies it).
+bool WantsPoseHook();
+void NoteMainMenu(bool open);
+
 } // namespace mevr::game::sequel_conversation_world

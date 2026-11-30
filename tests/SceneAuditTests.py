@@ -367,5 +367,27 @@ check(any('walk-through-wall again' in w for _, w in again), f'walk-through-wall
 clean_base = sa.compare({'LE2:test_dlg': sa.numbers(guarded)}, {'LE2:test_dlg': sa.numbers(guarded)})
 check(clean_base == [], f'the guarded walk against itself is no regression: {clean_base}')
 
+# The pose-jump property (lane POSE1): the sequels' records carry `motion` (the scene's live counts so far); the first record that
+# counts a jump is the finding, with the last record's totals; none without `motion` (ME1's) or with 0.
+def with_motion(records, counts):
+    for st, n in zip(records, counts):
+        if n is None:
+            continue
+        st['motion'] = {'poseJumps': n, 'poseJumpYaw': n, 'poseJumpPlace': 0, 'poseJumpPose': 0, 'poseJumpMaxDeg': 74.0 if n else 0.0,
+                        'poseJumpMaxCm': 0.0, 'poseJumpWho': 'Jacob' if n else '', 'poseJumpWhat': 'yaw 74 deg' if n else '',
+                        'poseJumpAtS': 3.4 if n else -1.0, 'facing': False, 'poseBlend': False}
+    return records
+
+
+snappy = with_motion([record(0.0, 'begin', 0.08, [ahead(10)]), record(2.0, 'opening', 0.08, [ahead(8)]),
+                      record(5.0, 'line-3', 0.07, [ahead(12)])], [0, 2, 5])
+pose = [f for f in sa.findings(snappy) if f['rule'] == 'pose-jump']
+check(len(pose) == 1 and pose[0]['who'] == 'Jacob' and '5 jumps drawn' in pose[0]['detail'] and pose[0]['tag'] == 'opening',
+      f'jumps in the records are one pose-jump finding with the totals: {pose}')
+smooth = with_motion([record(0.0, 'begin', 0.08, [ahead(10)]), record(2.0, 'opening', 0.08, [ahead(8)])], [0, 0])
+check('pose-jump' not in rules(smooth), 'a scene whose counts stay 0 has no pose-jump')
+check('pose-jump' not in rules(clean), "records without `motion` (ME1's) are not judged for pose jumps")
+check(sa.RULES['pose-jump'][0] == 2 and 'pose-jump' not in sa.ABSOLUTE, 'pose-jump: severity 2, a baseline may hold it')
+
 print(f"scene audit tests: {'ok' if not failures else f'{len(failures)} FAILED'}")
 sys.exit(1 if failures else 0)

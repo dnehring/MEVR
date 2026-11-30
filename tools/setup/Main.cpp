@@ -553,6 +553,8 @@ int RunReport(Cli const& cli, std::optional<fs::path> const& root, std::string c
                     if (!cli.reportDir) options.outputDir = local / L"reports";
                     options.keepNewest = 5;
                     options.worldEyes = true;
+                    // The scene's people before the menu opened (the mod's, as our menu opened: lane POSE1), when fresh.
+                    options.sceneTrail = local / L"reports" / L"scene-trail.json";
                 }
                 issueAfterGame = request->Bool("issueAfterGame");
                 gamePid = static_cast<DWORD>(request->Number("pid"));

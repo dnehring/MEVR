@@ -10,12 +10,16 @@
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
 #include "core/WriteJournal.hpp"
+#include "core/ik/Inertial.hpp"
 #include "core/ik/Rigid.hpp"
 #include "core/vr/Controllers.hpp"
 #include "core/vr/ConversationWorld.hpp"
 #include "core/vr/HostView.hpp"
+#include "core/vr/SceneContinuity.hpp"
 #include "core/vr/SettingsFile.hpp"
+#include "engine/BonePose.hpp"
 #include "engine/GameAdapter.hpp"
+#include "engine/ScenePose.hpp"
 #include "game/AiWalk.hpp"
 #include "game/ArmIk.hpp"
 #include "game/DepthOfFieldHold.hpp"
@@ -48,6 +52,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <deque>
 #include <filesystem>
 #include <format>
 #include <map>
@@ -101,6 +106,7 @@ ue3::FieldRef gNearClip{"Engine.LocalPlayer", "NearClipPlane", ue3::kEveryGame};
 float gFootNear = 10.0f;      // the plane on foot (read each tick there)
 float gNearReplaced = 0.0f;   // the director's plane last replaced (logged when it changes)
 unsigned gNearWrites = 0;
+unsigned gShots = 0;          // the director's shots seen (each new near plane: a camera cut; SequelContinuity.inc's context)
 float gDrawnNear = -1.0f;    // the near plane the last held frame was drawn with (after the write-back; the records')
 std::optional<bool> gCameraOverride;  // `mevr convo camera on|off` over [Cinematics] worldCamera
 bool gCameraFile = false;
@@ -246,6 +252,9 @@ struct Kept {
     unsigned refusals = 0;   // SetLocation said no: after three, left to the game (logged once)
     unsigned atSource = 0;   // stage placements withheld at the source (engine/ConversationHooks)
     bool loggedSource = false;
+    // The last place the stage asked for (withheld; game/SequelContinuity.inc's re-stages: the cheat's place, the deferred move).
+    ue3::Vector wantAt{};
+    std::uint64_t wantMs = 0;
 };
 
 // The actors a matinee's move track moved lately (the move track's hook writes, the camera update reads; both on the game
@@ -504,6 +513,8 @@ bool KeepAtSource(void const* conversation, void const* actor, float const* loca
         if (k.actor == actor) {
             ++k.atSource;
             ++gC.peopleAtSource;
+            k.wantAt = {location[0], location[1], location[2]};
+            k.wantMs = GetTickCount64();
             return true;
         }
     }
@@ -1446,6 +1457,8 @@ std::string AuditJson();
 void AuditWalkTrip(bool moment, std::uint32_t serial, char const* rule, std::string const& detail, double atS);
 std::string JsonText(std::string_view s);
 void CircleEnd(char const* why);              // (game/SequelCircle.inc)
+void ContinuityAfterCamera(ue3::Object* controller);  // (game/SequelContinuity.inc)
+void ContinuityEnd(char const* why);
 bool CircleWalking(void const* actor);
 bool CircleComposing();
 bool StancesOn();
@@ -1535,6 +1548,7 @@ void End(conversation_world::Link const& link, char const* why) {
                   "withheld; end facing {}, source {}", gC.serial, why, hooks.placements, hooks.kept, hooks.trackMoves, hooks.trackKept,
             gEndFacing ? "on" : "off", gSourceOn ? "on" : "off");
     }
+    ContinuityEnd(why);  // the scene's pose jumps and facings, the pose blend's numbers, the blend let go
     if (gC.placed) view_anchor::Hold(std::nullopt);
     if (gC.placed || gC.early) gEndedShownMs = GetTickCount64();
     if (gC.placed && !gC.skipped) FaceOnFoot(gC.facing, gC.serial);
@@ -1728,6 +1742,7 @@ void OnUpdateCamera(ue3::Object* camera, ue3::Function* /*function*/, void* /*pa
                 log::Info("conversation world: the director's near plane is {:.1f} units in this shot: the on-foot plane ({:.1f}) "
                           "kept instead ({} writes so far)", *plane, gFootNear, gNearWrites);
                 gNearReplaced = *plane;
+                ++gShots;
             }
             *plane = gFootNear;
             write_journal::Wrote("ConversationWorld.nearClipPlane", plane, sizeof(float));
@@ -1752,6 +1767,12 @@ void OnUpdateCamera(ue3::Object* camera, ue3::Function* /*function*/, void* /*pa
         }
     }
     if (!gC.on || !gC.placed) return;  // (a moment: the script's Shepard walks, nobody is kept)
+    // Whatever the keep-in-place below does (or returns early for), the facings and the measure of what will be drawn come last
+    // (game/SequelContinuity.inc, lane POSE1): after every move of ours, before the frame is drawn.
+    struct ContinuityLast {
+        ue3::Object* controller;
+        ~ContinuityLast() { ContinuityAfterCamera(controller); }
+    } const continuityLast{controller};
     if (!gSettings.stay) return;
     if (gC.controller == nullptr || !ue3::runtime::IsAlive(gC.controller)) return;
     ue3::Function* const setLocation = gSetLocation.Get();
@@ -1998,6 +2019,8 @@ bool IsSquad(ue3::Object* actor) {
 // The conversational circle and the squad's formation (ME1's worldCircle and worldSquadGather).
 #include "game/SequelCircle.inc"
 #include "game/SequelWalk.inc"
+// Continuity: the facing, the pose blend's publishing, the pose-jump property and the report's trail (lane POSE1).
+#include "game/SequelContinuity.inc"
 
 // One record. `moment`: a moment's (the people everyone shown within 20 m); else the held conversation's.
 std::string WriteStance(std::string const& tag, bool moment) {
@@ -2142,7 +2165,7 @@ std::string WriteStance(std::string const& tag, bool moment) {
         "\"player\": {{\"at\": {}, \"yaw\": {:.0f}, \"eyes\": {}, \"eyesDrawn\": {}, \"bodyFromEyesM\": {}, \"detached\": {}, "
         "\"bodyHiddenBy\": {}, \"headDrive\": {}, \"armsScene\": {}, \"sceneHands\": {}, \"sceneAction\": {}, \"turnedDeg\": {:.0f}, \"boundary\": {}, \"boundaryM\": {:.2f}, \"floor\": {:.0f}, \"eyesTarget\": {}, \"sceneWants\": {}, "
         "\"steering\": false, \"armIk\": \"{}\", \"hands\": {}, \"bodyDrawnAgoS\": {}, \"nearPlane\": {:.0f}, \"walk\": {}}},\n"
-        "\"people\": [{}],\n\"others\": [{}],\n\"circle\": {},\n\"ahead\": {{\"now\": [], \"later\": []}}}}\n",
+        "\"people\": [{}],\n\"others\": [{}],\n\"circle\": {},\n\"motion\": {},\n\"ahead\": {{\"now\": [], \"later\": []}}}}\n",
         JsonText(name), moment ? gM.serial : gC.serial, JsonText(tag), seconds, moment ? std::string("null") : CircleAuthoredJson(),
         moment ? "moment" : cw::Name(gC.opening), start, entry, gCutSerial,
         P3(held), YawDeg(facing), P3(eyes), gDrawnEyes ? "true" : "false",
@@ -2152,7 +2175,8 @@ std::string WriteStance(std::string const& tag, bool moment) {
         gSettings.leashUnits / 100.0, floor, gEyesState.on ? "true" : "false",
         !moment && gC.sceneWantsShepard ? P3(V(gC.sceneWants)) : std::string("null"), JsonText(arm_ik::Status().substr(0, 40)),
         arm_ik::HandsJson(), bodyDrawnAgo ? std::format("{:.2f}", std::min(*bodyDrawnAgo, 600.0)) : std::string("null"),
-        moment ? -1.0f : gDrawnNear, WalkJson(moment), people, others, moment ? std::string("null") : CircleJson(pawn));
+        moment ? -1.0f : gDrawnNear, WalkJson(moment), people, others, moment ? std::string("null") : CircleJson(pawn),
+        moment ? std::string("null") : ContinuityRecordJson());
     wchar_t buffer[MAX_PATH] = {};
     if (GetEnvironmentVariableW(L"LOCALAPPDATA", buffer, MAX_PATH) == 0) return "stance: no LOCALAPPDATA";
     std::filesystem::path const folder = std::filesystem::path(buffer) / L"MEVR" / L"stances";
@@ -2401,12 +2425,12 @@ std::string AuditJson() {
                        "\"faceOver35\": {}, \"faceSamples\": {}, \"faceAxisUnknown\": {}, \"speakerBehindS\": {:.1f}, \"closeMinM\": {:.2f}, "
                        "\"sampledS\": {:.1f}, \"sightCheckedS\": {:.1f}, \"personUndrawnS\": {:.1f}, \"personUndrawn\": \"{}\", "
                        "\"nearOverS\": {:.1f}, \"nearMax\": {:.0f}, \"walkAuditedM\": {:.2f}, \"walkThroughWall\": {}, \"walkWallBy\": \"{}\", "
-                       "\"walkOffLedge\": {}, \"walkLedgeM\": {:.2f}, \"walkAcrossTrigger\": {}, \"walkTriggerBy\": \"{}\", \"tripped\": \"{}\"}}",
+                       "\"walkOffLedge\": {}, \"walkLedgeM\": {:.2f}, \"walkAcrossTrigger\": {}, \"walkTriggerBy\": \"{}\", {}, \"tripped\": \"{}\"}}",
         gAudit.gapMaxM, gAudit.gapOverS, gAudit.lookAtBodyS, total.n != 0 ? total.sum / total.n : 0.0, total.maxDeg, total.over35, total.n,
         unknown, gAudit.speakerBehindS, gAudit.closeMinM, gAudit.sampledS, gAudit.sightCheckedS, gAudit.personUndrawnS,
         JsonText(gAudit.personUndrawn), gAudit.nearOverS, gAudit.nearMax, gC.walk.audit.auditedUnits / 100.0, gC.walk.audit.wall,
         JsonText(gC.walk.audit.wallBy), gC.walk.audit.ledge, gC.walk.audit.ledgeUnits / 100.0, gC.walk.audit.trigger,
-        JsonText(gC.walk.audit.triggerBy), gAudit.tripped);
+        JsonText(gC.walk.audit.triggerBy), ContinuityAuditFields(), gAudit.tripped);
 }
 
 // The test hides (`mevr convo hide`), each tick of a held scene: hidden while switched on, shown again when off.
@@ -3584,11 +3608,14 @@ void Tick(conversation_world::Link const& link) {
         ApplyTestHides(controller, gOwner.Read<ue3::Object*>(gC.controller).value_or(nullptr));
         StanceStep(people);
         if (!gC.skipped) AuditStep(controller, pawn, people);  // ME1's live audit: the end's summary (a log only)
+        ContinuityTick(people, pawn);  // the people's bodies through the inertial blend (game/SequelContinuity.inc)
     }
 }
 
 void Shutdown(conversation_world::Link const& link) {
     End(link, "the mod is shutting down");
+    engine::scene_pose::Clear();
+    gScenePosePublished = false;
     ReleaseHeadDrive("the mod is shutting down");
     ReleaseWalkAlong("the mod is shutting down");
     engine::conversation_hooks::SetKeepProvider(nullptr);
@@ -3599,6 +3626,19 @@ void Shutdown(conversation_world::Link const& link) {
 
 bool InWorld() {
     return gC.on && gC.placed;
+}
+
+bool WantsPoseHook() {
+    ReadContinuitySettings();
+    return WorldWanted() && PoseBlendOn() && gC.on && gC.placed && !gC.skipped;
+}
+
+void NoteMainMenu(bool open) {
+    if (open && !gTrail.menuWasOpen) {
+        ReadContinuitySettings();
+        if (gContinuity.trail) log::Info("conversation world: our menu opened: {}", WriteTrail("our menu opened"));
+    }
+    gTrail.menuWasOpen = open;
 }
 
 bool WantsHooks() {
@@ -3690,6 +3730,8 @@ std::string SlotOf(char const* what, void const* object, std::size_t slot) {
 std::string Console(std::string_view args) {
     std::string a(args);
     a.erase(0, a.find_first_not_of(' '));
+    // Continuity (lane POSE1): `poseblend on|off|auto`, `facing on|off|auto`, `motion`, `trail`.
+    if (auto const continuity = ContinuityConsole(a)) return *continuity;
     if (a == "vtables") {
         ue3::Object* const controller = player::Controller();
         ue3::Object* const world = controller != nullptr ? gActorWorldInfo.Read<ue3::Object*>(controller).value_or(nullptr) : nullptr;

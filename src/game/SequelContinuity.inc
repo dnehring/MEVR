@@ -1,0 +1,863 @@
+// SPDX-License-Identifier: MIT
+// Continuity on the sequels (lane POSE1, 2026-11-29; included by game/SequelConversationWorld.cpp inside its anonymous namespace,
+// after the circle and the walk). The owner, of Jacob on Lazarus: "characters would almost have discrete animation frames and they
+// wouldn't transition"; "Ideally I want a robust fix". ME2's director re-stages people at every camera cut (every 3-4 s) and each
+// line starts its own pose; the flat game hides it behind the cut, the player's place sees every pop. Three parts, on the shared
+// core (core/vr/SceneContinuity, core/ik/Inertial), this file the sequels' adapter:
+//   - The property (the live audit's `pose-jump`): after the camera's update, the last thing before the frame is drawn, each person
+//     of a held conversation is sampled (the pawn's yaw and place, its pelvis and head in the mesh's component space) and judged
+//     against the last tick (cw::JudgeMotion: faster than a body could, a real walk excused): `conversation world: pose jump: ...`
+//     per jump (the first 40 a scene), the audit's line once, the summary's `audit` counts, the records' `motion`.
+//   - The pose: the people's body meshes published to engine/ScenePose (the inertial blend in the UpdateSkelPose hook): a cut's
+//     re-stage pose, a new line's start pose or a gesture's pop is drawn as a smooth move from the pose before. [Cinematics]
+//     worldPoseBlend (1), worldPoseBlendS (0.4), worldPoseSpeedMS (4); `mevr convo poseblend on|off|auto` (the A/B).
+//   - The facing: a facing the scene sets at once is kept (within worldTurnKeepDeg), held (it would turn someone engaged with the
+//     player away from him) or turned to at ME1's rate, and ME1's re-face for the player on top (cw::StepSceneFacing). ME1's keys and
+//     defaults: worldTurn (roles; off: the game's facings, set at once), worldTurnDegPerS 60, worldTurnComfortDeg 80,
+//     worldTurnSettleDeg 40, worldTurnDwellS 1, worldTurnWithinM 4, worldTurnHomeS 3; new: worldTurnKeepDeg (10). Written after the
+//     camera's update as the pawn's rotation and its desired rotation; `mevr convo facing on|off|auto`.
+// The trail for the menu's bug report: each person's place, yaw, pelvis and head at 10 Hz and every jump and turn, the last 30 s,
+// written to %LOCALAPPDATA%\MEVR\reports\scene-trail.json as our menu opens (NoteMainMenu; src/install/Report.cpp copies it).
+
+struct ContinuitySettings {
+    bool poseBlend = true;
+    ik::inertial::Settings blend;
+    ik::inertial::RootLockLimits rootLock;  // worldPoseRootLock (1), worldPoseRootLockM (0.3)
+    bool facing = true;
+    cw::FacingLimits facingLimits;
+    double turnWithinUnits = 400.0;
+    cw::MotionLimits motion;
+    bool trail = true;
+    // A real re-stage's move of someone the circle and the squad leave alone, carried out out of the player's sight (the owner's yes
+    // of 2026-11-29): worldRestageMoves (1), a move within worldRestageKeepM (0.5) dropped, the view's cone worldRestageViewDeg (70).
+    bool restageMoves = true;
+    double restageKeepUnits = 50.0;
+    double viewConeDeg = 70.0;
+    std::uint64_t ms = 0;
+};
+ContinuitySettings gContinuity;
+std::optional<bool> gPoseBlendOverride;  // `mevr convo poseblend on|off|auto`
+std::optional<ik::inertial::Method> gPoseBlendKindOverride;  // `mevr convo poseblend inertial|dead`
+std::optional<bool> gFacingOverride;     // `mevr convo facing on|off|auto`
+std::optional<bool> gCheatsOverride;     // `mevr convo cheats drop|keep|auto`
+std::optional<bool> gRestageOverride;    // `mevr convo restage on|off|auto` (the out-of-sight deferral, facings and places)
+std::optional<bool> gRootLockOverride;   // `mevr convo rootlock on|off|auto`
+
+void ReadContinuitySettings() {
+    std::uint64_t const now = GetTickCount64();
+    if (gContinuity.ms != 0 && now - gContinuity.ms < 2000) return;
+    gContinuity.ms = now;
+    std::wstring const path = engine::SettingsFile().wstring();
+    auto const number = [&](wchar_t const* key, double fallback, double low, double high) {
+        wchar_t text[32] = {};
+        vr::settings_file::String(L"Cinematics", key, L"", text, static_cast<DWORD>(std::size(text)), path.c_str());
+        std::string narrow;
+        for (wchar_t const* c = text; *c != 0; ++c) narrow.push_back(static_cast<char>(*c & 0x7F));
+        return std::clamp(ini::Number(narrow).value_or(fallback), low, high);
+    };
+    ContinuitySettings& c = gContinuity;
+    c.poseBlend = number(L"worldPoseBlend", 1.0, 0.0, 1.0) != 0.0;
+    c.blend.blendS = number(L"worldPoseBlendS", 0.4, 0.05, 2.0);
+    c.blend.speedUnitsPerS = number(L"worldPoseSpeedMS", 4.0, 0.5, 20.0) * 100.0;
+    c.blend.glideUnitsPerS = number(L"worldPoseGlideMS", 2.5, 0.5, 20.0) * 100.0;
+    c.rootLock.on = number(L"worldPoseRootLock", 1.0, 0.0, 1.0) != 0.0;
+    c.rootLock.jumpUnits = number(L"worldPoseRootLockM", 0.3, 0.05, 5.0) * 100.0;
+    {
+        wchar_t text[16] = {};
+        vr::settings_file::String(L"Cinematics", L"worldTurn", L"roles", text, static_cast<DWORD>(std::size(text)), path.c_str());
+        std::string narrow;
+        for (wchar_t const* p = text; *p != 0; ++p) narrow.push_back(static_cast<char>(*p & 0x7F));
+        c.facing = cw::ParseTurnRule(narrow, cw::TurnRule::Roles) != cw::TurnRule::Off;  // look and always: the roles' rule here
+    }
+    c.facingLimits.turnDegPerS = number(L"worldTurnDegPerS", 60.0, 10.0, 1000.0);
+    c.facingLimits.keepDeg = number(L"worldTurnKeepDeg", 10.0, 0.0, 90.0);
+    c.facingLimits.attention.comfortDeg = number(L"worldTurnComfortDeg", 80.0, 5.0, 180.0);
+    c.facingLimits.attention.settleDeg = number(L"worldTurnSettleDeg", 40.0, 0.0, 90.0);
+    c.facingLimits.attention.dwellS = number(L"worldTurnDwellS", 1.0, 0.0, 30.0);
+    c.facingLimits.homeS = number(L"worldTurnHomeS", 3.0, -1.0, 600.0);
+    c.turnWithinUnits = number(L"worldTurnWithinM", 4.0, 0.0, 100.0) * 100.0;
+    c.motion.minTurnDeg = number(L"worldPoseJumpDeg", 15.0, 1.0, 180.0);
+    c.motion.minBoneUnits = number(L"worldPoseJumpCm", 8.0, 1.0, 100.0);
+    c.trail = number(L"worldSceneTrail", 1.0, 0.0, 1.0) != 0.0;
+    {
+        wchar_t text[16] = {};
+        vr::settings_file::String(L"Cinematics", L"worldPoseBlendKind", L"inertial", text, static_cast<DWORD>(std::size(text)), path.c_str());
+        c.blend.method = gPoseBlendKindOverride.value_or(std::wstring_view(text) == L"dead" ? ik::inertial::Method::Dead : ik::inertial::Method::Inertial);
+        vr::settings_file::String(L"Cinematics", L"worldCameraCheats", L"drop", text, static_cast<DWORD>(std::size(text)), path.c_str());
+        c.facingLimits.cheat.on = gCheatsOverride.value_or(std::wstring_view(text) != L"keep" && std::wstring_view(text) != L"0");
+    }
+    c.facingLimits.cheat.gainDeg = number(L"worldCheatGainDeg", 10.0, 0.0, 90.0);
+    c.facingLimits.cheat.placeUnits = number(L"worldCheatPlaceM", 0.6, 0.0, 5.0) * 100.0;
+    c.restageMoves = gRestageOverride.value_or(number(L"worldRestageMoves", 1.0, 0.0, 1.0) != 0.0);
+    c.facingLimits.outOfSightWaitS = c.restageMoves ? number(L"worldRestageWaitS", 3.0, 0.0, 60.0) : 0.0;
+    c.restageKeepUnits = number(L"worldRestageKeepM", 0.5, 0.0, 10.0) * 100.0;
+    c.viewConeDeg = number(L"worldRestageViewDeg", 70.0, 20.0, 179.0);
+}
+
+// Out of the player's sight: both the head and the middle of the body outside the drawn view's cone of viewConeDeg about where
+// the head faces (the eye's half view and a margin), or behind him; nullopt without a view.
+std::optional<bool> OutOfSight(ue3::Object* actor, ue3::Vector const& place) {
+    auto const frame = view_anchor::Current();
+    if (!frame || !vr::host_view::Latest().valid) return std::nullopt;
+    XrPosef const& head = frame->head;
+    ik::Quat const toHead = ik::Conjugate({head.orientation.x, head.orientation.y, head.orientation.z, head.orientation.w});
+    double const cone = std::cos(gContinuity.viewConeDeg * (3.14159265358979323846 / 180.0));
+    auto const seen = [&](ik::Vec3 const& p) {
+        XrVector3f const t = engine::ToTracking(*frame, engine::UnrealVector{p.x, p.y, p.z});
+        ik::Vec3 const v = ik::Rotate(toHead, {t.x - head.position.x, t.y - head.position.y, t.z - head.position.z});
+        double const l = ik::Length(v);
+        return l > 1e-6 && -v.z / l >= cone;  // within the cone about -Z (OpenXR's forward)
+    };
+    std::optional<HeadPose> const headPose = HeadPoseOf(actor);
+    ik::Vec3 const top = headPose ? headPose->at : ik::Vec3{place.x, place.y, place.z + 70.0};
+    return !seen(top) && !seen(ik::Vec3{place.x, place.y, place.z});
+}
+
+bool PoseBlendOn() {
+    return gPoseBlendOverride.value_or(gContinuity.poseBlend);
+}
+bool FacingOn() {
+    return gFacingOverride.value_or(gContinuity.facing);
+}
+
+// ---- The trail (the last 30 s, every person of the held scenes) -----------------------------------------------------------------
+constexpr double kTrailSeconds = 30.0;
+struct TrailRow {
+    std::uint64_t ms = 0;
+    std::uint32_t scene = 0;
+    void const* actor = nullptr;
+    float x = 0, y = 0, z = 0, yaw = 0;
+    bool bones = false;
+    float px = 0, py = 0, pz = 0, hx = 0, hy = 0, hz = 0;
+    std::int32_t entry = -1;
+    std::uint32_t shot = 0;
+    std::uint32_t cut = 0;
+};
+struct TrailEvent {
+    std::uint64_t ms = 0;
+    std::uint32_t scene = 0;
+    std::string who;
+    std::string what;    // "pose-jump", "facing kept", "facing held", "facing eased", "re-face", "home", "pose blend"
+    std::string detail;
+    std::int32_t entry = -1;
+    std::uint32_t shot = 0;
+};
+struct TrailScene {
+    std::uint32_t serial = 0;
+    std::uint64_t startMs = 0;
+    std::string name;
+};
+struct Trail {
+    std::deque<TrailRow> rows;
+    std::deque<TrailEvent> events;
+    std::vector<TrailScene> scenes;
+    std::map<void const*, std::pair<std::string, std::string>> names;  // actor: display name, object name
+    bool menuWasOpen = false;
+    unsigned written = 0;
+};
+Trail gTrail;
+
+void TrailTrim(std::uint64_t now) {
+    std::uint64_t const keep = static_cast<std::uint64_t>(kTrailSeconds * 1000.0);
+    while (!gTrail.rows.empty() && now - gTrail.rows.front().ms > keep) gTrail.rows.pop_front();
+    while (!gTrail.events.empty() && now - gTrail.events.front().ms > keep) gTrail.events.pop_front();
+    while (gTrail.rows.size() > 20000) gTrail.rows.pop_front();
+    while (gTrail.events.size() > 2000) gTrail.events.pop_front();
+}
+
+// ---- The scene's motion (the property, the facing's decisions) -------------------------------------------------------------------
+struct PersonMotion {
+    std::string name;
+    bool have = false;
+    cw::MotionSample last;
+    cw::FacingState facing;
+    std::uint64_t trailMs = 0;
+    unsigned jumps = 0, yaw = 0, place = 0, bones = 0;
+    double maxYawDeg = 0.0, maxBoneUnits = 0.0, maxPlaceUnits = 0.0;
+    unsigned kept = 0, held = 0, eased = 0, reface = 0, home = 0;
+    double sceneTurnMaxDeg = 0.0;
+    unsigned logged = 0;  // facing decisions logged for this person
+    bool haveSceneYaw = false;
+    double lastSceneYaw = 0.0;  // the scene's last facing set at once (its next word is news)
+    unsigned cheats = 0, deferred = 0, unseen = 0, timedOut = 0;
+    // A real re-stage's place, waiting for the person to be out of the player's sight (worldRestageMoves).
+    std::uint64_t wantSeenMs = 0;
+    std::optional<ue3::Vector> pendingPlace;
+    std::uint64_t pendingPlaceMs = 0;
+    unsigned placeDropped = 0, placeDeferred = 0, placeUnseen = 0, placeWalked = 0;
+};
+struct SceneMotion {
+    std::uint32_t serial = 0;
+    LARGE_INTEGER last{};
+    double qpcPerS = 0.0;
+    std::map<void const*, PersonMotion> people;
+    unsigned jumps = 0, yaw = 0, place = 0, bones = 0;
+    double maxYawDeg = 0.0, maxBoneUnits = 0.0;
+    std::string firstWho, firstWhat;
+    double firstAtS = -1.0;
+    unsigned logged = 0;
+    std::int32_t entry = -2;
+    std::uint64_t entryMs = 0;
+    unsigned lines = 0;
+    unsigned jumpsAtLineStart = 0;  // within 0.25 s of a new line
+    unsigned jumpsAtShot = 0;       // within 0.25 s of a new director's shot
+    std::uint32_t shotSeen = 0;
+    std::uint64_t shotMs = 0;
+    unsigned kept = 0, held = 0, eased = 0, reface = 0, home = 0;
+    unsigned cheats = 0, deferred = 0, unseen = 0, timedOut = 0;
+    unsigned placeDropped = 0, placeDeferred = 0, placeUnseen = 0, placeWalked = 0;
+    double waitedTotalS = 0.0;      // the deferred facings' and places' waits, summed (unseen or timed out)
+    bool published = false;         // the bodies published to engine/ScenePose this scene
+};
+SceneMotion gMotion;
+bool gScenePosePublished = false;
+
+// The pelvis and head bones of a body mesh, per skeleton (-1: none).
+std::map<ue3::Object const*, std::pair<int, int>> gMotionBones;
+std::pair<int, int> MotionBones(ue3::Object* mesh) {
+    ue3::Object const* const asset = mesh != nullptr ? player::SkeletalMesh(mesh) : nullptr;
+    if (asset == nullptr) return {-1, -1};
+    auto it = gMotionBones.find(asset);
+    if (it == gMotionBones.end()) {
+        int pelvis = -1, head = -1;
+        if (auto const skeleton = engine::skeleton::ReadRefSkeleton(mesh)) {
+            for (std::size_t i = 0; i < skeleton->names.size(); ++i) {
+                std::string const n = ini::Lower(skeleton->names[i]);
+                if (pelvis < 0 && n == "pelvis") pelvis = static_cast<int>(i);
+                if (head < 0 && n == "head") head = static_cast<int>(i);
+            }
+        }
+        it = gMotionBones.emplace(asset, std::pair<int, int>{pelvis, head}).first;
+    }
+    return it->second;
+}
+
+// The keep-in-place's entry for someone (the place the stage last asked for), or null.
+Kept const* KeptOf(ue3::Object const* actor) {
+    for (Kept const& k : gC.kept) {
+        if (k.actor == actor) return &k;
+    }
+    return nullptr;
+}
+
+// Someone the circle or the squad's formation gave a place or walked (their place is the circle's: the stage's re-stage leaves it).
+bool CircleTouched(ue3::Object const* actor) {
+    if (gCircle.serial != gC.serial) return false;
+    for (ue3::Object const* const id : gCircle.ids) {
+        if (id == actor) return true;
+    }
+    for (CircleWalker const& w : gCircle.walkers) {
+        if (w.actor == actor && std::string_view(w.kind) != "restage") return true;
+    }
+    return false;
+}
+
+// Turned to `yawDeg` as drawn now: the pawn's rotation and its desired rotation (ME1's SetRotation and SetDesired: else the pawn's
+// physics turns it back within the tick).
+void TurnBodyTo(ue3::Object* actor, ue3::Rotator const& now, double yawDeg) {
+    ue3::Rotator r = now;
+    r.yaw = static_cast<std::int32_t>(std::lround(yawDeg * 65536.0 / 360.0));
+    if (ue3::Function* const setRotation = gSetRotation.Get()) {
+        ue3::Params p(ue3::runtime::Get(), setRotation);
+        if (p.Valid() && p.Set("NewRotation", r)) ue3::runtime::Call(actor, setRotation, p);
+    }
+    if (ue3::Function* const desired = gBioSetDesiredRotation.Get(); desired != nullptr && player::IsBioPawn(actor)) {
+        ue3::Params p(ue3::runtime::Get(), desired);
+        if (p.Valid() && p.Set("rDesiredRotation", r) && p.SetBool("bForce", false)) ue3::runtime::Call(actor, desired, p);
+    }
+}
+
+void NoteTrailEvent(std::uint64_t now, std::string const& who, std::string what, std::string detail) {
+    gTrail.events.push_back({now, gC.serial, who, std::move(what), std::move(detail), gMotion.entry, gShots});
+}
+
+// After the camera's update (OnUpdateCamera, the last thing before the frame is drawn): the facing, then the property and the trail.
+void ContinuityAfterCamera(ue3::Object* controller) {
+    if (!gC.on || !gC.placed || gC.skipped || gC.controller == nullptr || !ue3::runtime::IsAlive(gC.controller)) return;
+    ReadContinuitySettings();
+    LARGE_INTEGER qpc;
+    QueryPerformanceCounter(&qpc);
+    if (gMotion.serial != gC.serial) {
+        gMotion = {};
+        gMotion.serial = gC.serial;
+        LARGE_INTEGER f;
+        QueryPerformanceFrequency(&f);
+        gMotion.qpcPerS = static_cast<double>(f.QuadPart);
+        gMotion.shotSeen = gShots;
+        ue3::Object* const data = ConversationData(gC.controller);
+        gTrail.scenes.push_back({gC.serial, gC.startMs, data != nullptr ? ue3::runtime::FullName(data) : std::string()});
+        if (gTrail.scenes.size() > 16) gTrail.scenes.erase(gTrail.scenes.begin());
+    }
+    double const dt = gMotion.last.QuadPart != 0 ? static_cast<double>(qpc.QuadPart - gMotion.last.QuadPart) / gMotion.qpcPerS : 0.0;
+    gMotion.last = qpc;
+    std::uint64_t const nowMs = GetTickCount64();
+    double const at = static_cast<double>(nowMs - gC.startMs) / 1000.0;
+    std::int32_t const entry = gEntryNow.Read<std::int32_t>(gC.controller).value_or(-1);
+    if (entry != gMotion.entry) {
+        gMotion.entry = entry;
+        gMotion.entryMs = nowMs;
+        ++gMotion.lines;
+    }
+    if (gShots != gMotion.shotSeen) {
+        gMotion.shotSeen = gShots;
+        gMotion.shotMs = nowMs;
+    }
+    ue3::Object* const pawn = controller != nullptr ? player::Pawn(controller) : nullptr;
+    ue3::Object* const player = ConversationPlayer(gC.controller);
+    auto const id = [](ue3::Object const* o) { return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(o)); };
+    ue3::Object* const speaker = gSpeakerNow.Read<ue3::Object*>(gC.controller).value_or(nullptr);
+    ue3::Object* listener = gListenerNow.Read<ue3::Object*>(gC.controller).value_or(nullptr);
+    bool const shepardSpeaks = speaker != nullptr && (speaker == pawn || speaker == player);
+    // ME1's: a line of someone else's with no listener is spoken to the player.
+    if (listener == player || (listener == nullptr && speaker != nullptr && !shepardSpeaks)) listener = pawn;
+    ue3::Object* const speakerNow = shepardSpeaks ? pawn : speaker;
+    ue3::Object* const eyesTarget = gEyesState.target.Live();
+    double const fromMark = std::hypot(gC.pin.x - gC.markAt.x, gC.pin.y - gC.markAt.y);
+    bool const facingOn = FacingOn();
+    // The director's camera of this shot (the game's camera after its update: the held view is swapped in at render time only).
+    std::optional<ue3::Vector> directorAt;
+    if (ue3::Object* const camera = controller != nullptr ? player::Camera(controller) : nullptr) {
+        if (auto const pov = player::CameraPov(camera); pov && pov->location != nullptr && !CameraHeld()) directorAt = *pov->location;
+    }
+    ue3::Object* const owner = gOwner.Read<ue3::Object*>(gC.controller).value_or(nullptr);
+    for (ue3::Object* const actor : Speakers(gC.controller, player)) {
+        if (actor == nullptr || actor == pawn || actor == player || !ue3::runtime::IsAlive(actor) || !IsPerson(actor) ||
+            gActorHiddenRead.ReadBool(actor).value_or(false)) {
+            continue;
+        }
+        PersonMotion& pm = gMotion.people[actor];
+        if (pm.name.empty()) {
+            pm.name = DisplayName(actor, pawn);
+            gTrail.names[actor] = {pm.name, ShortName(actor)};
+        }
+        auto rot = player::Rotation(actor);
+        auto const place = player::Location(actor);
+        if (!rot || !place) continue;
+        bool const walking = CircleWalking(actor) || TrackMovedLately(actor, 500);
+        // The facing (BioPawns: ME3's stunt actors keep their authored composition).
+        if (facingOn && player::IsBioPawn(actor)) {
+            cw::FacingFacts facts;
+            facts.actualYawDeg = YawDeg(*rot);
+            facts.dtS = std::clamp(dt, 0.0, 0.1);
+            facts.nowS = at;
+            facts.own = walking;
+            // Whom it attends to (the game's own look-at target, else its part's partner: ME1's RoleLook), and whether its body may
+            // re-face for the player (one of the pair, near, not seated, the player not where the stage composed Shepard).
+            cw::Role const role = cw::RoleOf(id(actor), id(speakerNow), id(listener));
+            LookNow const look = LookOf(actor);
+            bool const lookAtPlayer = look.target != nullptr && (look.target == pawn || look.target == player || look.target == eyesTarget);
+            bool const partnerPlayer = look.target == nullptr && cw::PartnerOf(id(actor), id(speakerNow), id(listener)) == id(pawn);
+            constexpr double kDegPerRad = 180.0 / 3.14159265358979323846;
+            if (role != cw::Role::Bystander && (lookAtPlayer || partnerPlayer) && gDrawnEyes) {
+                double const dx = gDrawnEyes->x - place->x, dy = gDrawnEyes->y - place->y;
+                std::optional<HeadPose> const head = HeadPoseOf(actor);
+                double const headAbove = head ? head->at.z - place->z : 1e9;
+                if (std::hypot(dx, dy) <= gContinuity.turnWithinUnits && std::hypot(dx, dy) > 20.0 && cw::MayReface(fromMark, headAbove)) {
+                    facts.playerBearingDeg = std::atan2(dy, dx) * kDegPerRad;
+                }
+            }
+            // The camera's cheats: the lens's bearing, whom it attends to (its look target, else its part's partner; the player at
+            // his drawn eyes), and the move its withheld placement asked for with this facing (within 0.3 s).
+            if (directorAt && std::hypot(directorAt->x - place->x, directorAt->y - place->y) > 20.0) {
+                facts.cameraBearingDeg = std::atan2(directorAt->y - place->y, directorAt->x - place->x) * kDegPerRad;
+            }
+            ue3::Object* const partner = look.target != nullptr ? look.target
+                : reinterpret_cast<ue3::Object*>(static_cast<std::uintptr_t>(cw::PartnerOf(id(actor), id(speakerNow), id(listener))));
+            std::optional<ik::Vec3> partnerAt;
+            if (partner == pawn || partner == player || (partner != nullptr && partner == eyesTarget)) {
+                if (gDrawnEyes) partnerAt = *gDrawnEyes;
+            } else if (partner != nullptr && ue3::runtime::IsAlive(partner)) {
+                if (auto const theirs = player::Location(partner)) partnerAt = V(*theirs);
+            }
+            if (partnerAt && std::hypot(partnerAt->x - place->x, partnerAt->y - place->y) > 20.0) {
+                facts.partnerBearingDeg = std::atan2(partnerAt->y - place->y, partnerAt->x - place->x) * kDegPerRad;
+            }
+            if (Kept const* const k = KeptOf(actor); k != nullptr && k->wantMs != 0 && nowMs - k->wantMs <= 300) {
+                facts.placeAskUnits = std::hypot(k->wantAt.x - k->at.x, k->wantAt.y - k->at.y);
+            }
+            if (gContinuity.restageMoves) facts.outOfSight = OutOfSight(actor, *place);
+            cw::FacingStep const step = cw::StepSceneFacing(pm.facing, facts, gContinuity.facingLimits);
+            if (step.event == cw::FacingEvent::Cheat || step.event == cw::FacingEvent::Deferred || step.event == cw::FacingEvent::Unseen ||
+                step.timedOut) {
+                // (Each is one decision: the core re-decides only on a new word of the scene's.)
+                char const* const kind = step.event == cw::FacingEvent::Cheat ? "facing cheat dropped"
+                    : step.event == cw::FacingEvent::Deferred ? "facing deferred"
+                    : step.event == cw::FacingEvent::Unseen ? "facing out of sight" : "facing timed out";
+                unsigned& n = step.event == cw::FacingEvent::Cheat ? pm.cheats : step.event == cw::FacingEvent::Deferred ? pm.deferred
+                    : step.event == cw::FacingEvent::Unseen ? pm.unseen : pm.timedOut;
+                ++n;
+                ++(step.event == cw::FacingEvent::Cheat ? gMotion.cheats : step.event == cw::FacingEvent::Deferred ? gMotion.deferred
+                    : step.event == cw::FacingEvent::Unseen ? gMotion.unseen : gMotion.timedOut);
+                if (step.event == cw::FacingEvent::Unseen || step.timedOut) gMotion.waitedTotalS += step.waitedS;
+                std::string const detail = step.event == cw::FacingEvent::Cheat
+                    ? std::format("the scene's facing {:.0f} deg points {:.0f} deg off the director's camera, the one drawn {:.0f} ({:.0f} deg "
+                                  "nearer the lens), its place {:.2f} m, {:.0f} deg {} its partner: kept as it was ({:.0f})",
+                          facts.actualYawDeg, step.cheat.newOffDeg, step.cheat.oldOffDeg, step.cheat.oldOffDeg - step.cheat.newOffDeg,
+                          facts.placeAskUnits / 100.0, std::abs(step.cheat.partnerGainDeg), step.cheat.partnerGainDeg >= 0.0 ? "nearer" : "farther from",
+                          step.yawDeg)
+                    : step.event == cw::FacingEvent::Deferred
+                    ? std::format("the scene's facing {:.0f} deg, {:.0f} deg from the one drawn, in the player's sight: waits up to {:.1f} s "
+                                  "for him to look away", facts.actualYawDeg, step.sceneTurnDeg, gContinuity.facingLimits.outOfSightWaitS)
+                    : step.event == cw::FacingEvent::Unseen
+                    ? std::format("turned to {:.0f} deg at once out of the player's sight (after {:.1f} s)", step.yawDeg, step.waitedS)
+                    : std::format("still in sight after {:.1f} s: turned to it in view at up to {:.0f} deg/s", step.waitedS,
+                          gContinuity.facingLimits.turnDegPerS);
+                NoteTrailEvent(nowMs, pm.name, kind, detail);
+                if (pm.logged < 24) {
+                    ++pm.logged;
+                    log::Info("conversation world: facing: {} at {:.1f} s (entry {}, shot {}): {}: {}", pm.name, at, entry, gShots, kind, detail);
+                }
+            }
+            // A decision is news once per word of the scene's (a stage that repeats its facing each tick repeats the decision).
+            bool const sceneWord = step.event == cw::FacingEvent::Kept || step.event == cw::FacingEvent::Held || step.event == cw::FacingEvent::Eased;
+            bool const news = !sceneWord || !pm.haveSceneYaw || std::abs(std::remainder(facts.actualYawDeg - pm.lastSceneYaw, 360.0)) > 1.0;
+            if (sceneWord) {
+                pm.lastSceneYaw = facts.actualYawDeg;
+                pm.haveSceneYaw = true;
+            }
+            char const* what = nullptr;
+            if (news) {
+                switch (step.event) {
+                    case cw::FacingEvent::Kept: ++pm.kept; ++gMotion.kept; what = "facing kept"; break;
+                    case cw::FacingEvent::Held: ++pm.held; ++gMotion.held; what = "facing held"; break;
+                    case cw::FacingEvent::Eased: ++pm.eased; ++gMotion.eased; what = "facing eased"; break;
+                    case cw::FacingEvent::Reface: ++pm.reface; ++gMotion.reface; what = "re-face"; break;
+                    case cw::FacingEvent::Home: ++pm.home; ++gMotion.home; what = "home"; break;
+                    default: break;
+                }
+            }
+            pm.sceneTurnMaxDeg = std::max(pm.sceneTurnMaxDeg, step.sceneTurnDeg);
+            if (what != nullptr) {
+                std::string const detail = sceneWord
+                    ? std::format("the scene's facing {:.0f} deg at once, {:.0f} deg from the one drawn ({:.0f})", facts.actualYawDeg,
+                          step.sceneTurnDeg, step.yawDeg)
+                    : std::format("from {:.0f} deg toward {:.0f}", step.yawDeg, pm.facing.goal ? *pm.facing.goal : step.yawDeg);
+                NoteTrailEvent(nowMs, pm.name, what, detail);
+                if (pm.logged < 16) {
+                    ++pm.logged;
+                    log::Info("conversation world: facing: {} at {:.1f} s (entry {}, shot {}): {}: {}{}", pm.name, at, entry, gShots, what, detail,
+                        step.event == cw::FacingEvent::Eased ? std::format(", turned to at up to {:.0f} deg/s", gContinuity.facingLimits.turnDegPerS)
+                        : step.event == cw::FacingEvent::Held ? std::string(", it would turn them away from the player they attend to")
+                        : step.event == cw::FacingEvent::Kept ? std::format(" (within worldTurnKeepDeg {:.0f})", gContinuity.facingLimits.keepDeg)
+                        : step.event == cw::FacingEvent::Reface ? std::string(": the player stayed past what the look-at covers (ME1's re-face)")
+                                                                : std::string(": its last line with the player is over (ME1's way home)"));
+                }
+            }
+            if (step.write) {
+                TurnBodyTo(actor, *rot, step.yawDeg);
+                if (auto const after = player::Rotation(actor)) rot = after;
+            }
+        } else {
+            pm.facing = {};
+        }
+        // A real re-stage's place (worldRestageMoves; the owner's yes of 2026-11-29): someone the circle, the squad's formation and the
+        // owner's stay leave alone, asked onto a mark farther than worldRestageKeepM (nearer: dropped, they keep what they were doing),
+        // goes there at once out of the player's sight, or walks there with the game's AI after worldRestageWaitS in view. Never a
+        // teleport in view.
+        if (gContinuity.restageMoves && player::IsBioPawn(actor)) {
+            if (Kept const* const k = KeptOf(actor); k != nullptr && k->wantMs != 0 && k->wantMs != pm.wantSeenMs) {
+                pm.wantSeenMs = k->wantMs;
+                double const away = std::hypot(k->wantAt.x - k->at.x, k->wantAt.y - k->at.y);
+                bool const same = pm.pendingPlace && std::hypot(k->wantAt.x - pm.pendingPlace->x, k->wantAt.y - pm.pendingPlace->y) < 10.0;
+                bool const ours = actor == owner || IsSquad(actor) || CircleTouched(actor);
+                if (!ours && !same) {
+                    if (away <= gContinuity.restageKeepUnits) {
+                        pm.pendingPlace.reset();
+                        if (away > 2.0) {
+                            ++pm.placeDropped;
+                            ++gMotion.placeDropped;
+                        }
+                    } else {
+                        pm.pendingPlace = k->wantAt;
+                        pm.pendingPlaceMs = nowMs;
+                        ++pm.placeDeferred;
+                        ++gMotion.placeDeferred;
+                        std::string const detail = std::format("the stage asks it onto a mark {:.2f} m away: it keeps its place until out of the "
+                                                               "player's sight (at most {:.1f} s, then it walks there)", away / 100.0,
+                            gContinuity.facingLimits.outOfSightWaitS);
+                        NoteTrailEvent(nowMs, pm.name, "place deferred", detail);
+                        log::Info("conversation world: re-stage: {} at {:.1f} s (entry {}, shot {}): {}", pm.name, at, entry, gShots, detail);
+                    }
+                }
+            }
+            if (pm.pendingPlace && !walking) {
+                double const waited = static_cast<double>(nowMs - pm.pendingPlaceMs) / 1000.0;
+                if (OutOfSight(actor, *place).value_or(false)) {
+                    bool const put = PutPersonAt(actor, *pm.pendingPlace, YawDeg(*rot));
+                    if (put) {
+                        ++pm.placeUnseen;
+                        ++gMotion.placeUnseen;
+                        gMotion.waitedTotalS += waited;
+                        pm.have = false;  // (its next sample starts over: a move nobody saw)
+                    }
+                    std::string const detail = put ? std::format("put on its mark out of the player's sight after {:.1f} s", waited)
+                                                   : std::string("could not be put on its mark (SetLocation refused): it stays");
+                    NoteTrailEvent(nowMs, pm.name, "place out of sight", detail);
+                    log::Info("conversation world: re-stage: {} at {:.1f} s: {}", pm.name, at, detail);
+                    pm.pendingPlace.reset();
+                    if (put) continue;
+                } else if (waited >= gContinuity.facingLimits.outOfSightWaitS) {
+                    ++pm.placeWalked;
+                    ++gMotion.placeWalked;
+                    gMotion.waitedTotalS += waited;
+                    double const away = std::hypot(pm.pendingPlace->x - place->x, pm.pendingPlace->y - place->y);
+                    QueueWalk(actor, pm.name, "restage", *pm.pendingPlace, YawDeg(*rot), nowMs);
+                    std::string const detail = std::format("still in sight after {:.1f} s: walks {:.2f} m to its mark with the game's AI", waited,
+                        away / 100.0);
+                    NoteTrailEvent(nowMs, pm.name, "place walked", detail);
+                    log::Info("conversation world: re-stage: {} at {:.1f} s: {}", pm.name, at, detail);
+                    pm.pendingPlace.reset();
+                }
+            }
+        }
+        // The property: what is drawn now against the last tick.
+        cw::MotionSample sample;
+        sample.yawDeg = YawDeg(*rot);
+        sample.place = {place->x, place->y, place->z};
+        ue3::Object* const mesh = PersonMesh(actor);
+        if (auto const [pelvis, head] = MotionBones(mesh); mesh != nullptr && (pelvis >= 0 || head >= 0)) {
+            auto const bases = engine::skeleton::SpaceBases(mesh);
+            if (pelvis >= 0 && static_cast<std::size_t>(pelvis) < bases.size()) {
+                sample.hasPelvis = true;
+                sample.pelvis = {bases[static_cast<std::size_t>(pelvis)].tx, bases[static_cast<std::size_t>(pelvis)].ty, bases[static_cast<std::size_t>(pelvis)].tz};
+            }
+            if (head >= 0 && static_cast<std::size_t>(head) < bases.size()) {
+                sample.hasHead = true;
+                sample.head = {bases[static_cast<std::size_t>(head)].tx, bases[static_cast<std::size_t>(head)].ty, bases[static_cast<std::size_t>(head)].tz};
+            }
+        }
+        if (pm.have) {
+            cw::MotionJump const jump = cw::JudgeMotion(pm.last, sample, dt, walking, gContinuity.motion);
+            if (jump.Any()) {
+                ++pm.jumps;
+                ++gMotion.jumps;
+                if (jump.parts & cw::kMotionYaw) { ++pm.yaw; ++gMotion.yaw; }
+                if (jump.parts & cw::kMotionPlace) { ++pm.place; ++gMotion.place; }
+                if (jump.parts & (cw::kMotionPelvis | cw::kMotionHead)) { ++pm.bones; ++gMotion.bones; }
+                double const bone = std::max(jump.pelvisUnits, jump.headUnits);
+                if (jump.parts & cw::kMotionYaw) {
+                    pm.maxYawDeg = std::max(pm.maxYawDeg, jump.yawDeg);
+                    gMotion.maxYawDeg = std::max(gMotion.maxYawDeg, jump.yawDeg);
+                }
+                if (jump.parts & (cw::kMotionPelvis | cw::kMotionHead)) {
+                    pm.maxBoneUnits = std::max(pm.maxBoneUnits, bone);
+                    gMotion.maxBoneUnits = std::max(gMotion.maxBoneUnits, bone);
+                }
+                if (jump.parts & cw::kMotionPlace) pm.maxPlaceUnits = std::max(pm.maxPlaceUnits, jump.placeUnits);
+                double const intoLine = static_cast<double>(nowMs - gMotion.entryMs) / 1000.0;
+                double const intoShot = gMotion.shotMs != 0 ? static_cast<double>(nowMs - gMotion.shotMs) / 1000.0 : -1.0;
+                if (intoLine <= 0.25) ++gMotion.jumpsAtLineStart;
+                if (intoShot >= 0.0 && intoShot <= 0.25) ++gMotion.jumpsAtShot;
+                std::string const what = cw::Describe(jump);
+                std::string const context = std::format("at {:.1f} s, entry {} ({:.2f} s into it), shot {}{}", at, entry, intoLine, gShots,
+                    intoShot >= 0.0 ? std::format(" ({:.2f} s into it)", intoShot) : std::string());
+                if (gMotion.firstAtS < 0.0) {
+                    gMotion.firstAtS = at;
+                    gMotion.firstWho = pm.name;
+                    gMotion.firstWhat = what;
+                }
+                AuditWalkTrip(false, gC.serial, "pose-jump", std::format("{} {} in one tick of {:.0f} ms (entry {}, {:.2f} s into it, shot {})",
+                    pm.name, what, dt * 1000.0, entry, intoLine, gShots), at);
+                if (gMotion.logged < 40) {
+                    ++gMotion.logged;
+                    log::Info("conversation world: pose jump: {} {} in one tick of {:.0f} ms ({})", pm.name, what, dt * 1000.0, context);
+                }
+                NoteTrailEvent(nowMs, pm.name, "pose-jump", what + " (" + context + ")");
+            }
+        }
+        pm.last = sample;
+        pm.have = true;
+        // The trail: 10 Hz.
+        if (gContinuity.trail && nowMs - pm.trailMs >= 100) {
+            pm.trailMs = nowMs;
+            TrailRow row;
+            row.ms = nowMs;
+            row.scene = gC.serial;
+            row.actor = actor;
+            row.x = place->x;
+            row.y = place->y;
+            row.z = place->z;
+            row.yaw = static_cast<float>(sample.yawDeg);
+            row.bones = sample.hasPelvis || sample.hasHead;
+            row.px = static_cast<float>(sample.pelvis.x);
+            row.py = static_cast<float>(sample.pelvis.y);
+            row.pz = static_cast<float>(sample.pelvis.z);
+            row.hx = static_cast<float>(sample.head.x);
+            row.hy = static_cast<float>(sample.head.y);
+            row.hz = static_cast<float>(sample.head.z);
+            row.entry = entry;
+            row.shot = gShots;
+            row.cut = gCutSerial;
+            gTrail.rows.push_back(row);
+        }
+    }
+    TrailTrim(nowMs);
+}
+
+// Each tick of a held conversation (game thread): the bodies published to engine/ScenePose while the blend is on.
+void ContinuityTick(std::vector<ue3::Object*> const& people, ue3::Object* pawn) {
+    ReadContinuitySettings();
+    if (!PoseBlendOn() || gC.skipped || !gC.placed) {
+        if (gScenePosePublished) {
+            engine::scene_pose::Clear();
+            gScenePosePublished = false;
+            log::Info("conversation world: pose blend: off ({}): every body's pose the game's again",
+                gPoseBlendOverride ? "mevr convo poseblend" : "[Cinematics] worldPoseBlend");
+        }
+        return;
+    }
+    engine::scene_pose::Request request;
+    request.settings = gContinuity.blend;
+    request.rootLock = gContinuity.rootLock;
+    if (gRootLockOverride) request.rootLock.on = *gRootLockOverride;
+    for (ue3::Object* const actor : people) {
+        if (actor == nullptr || actor == pawn || !ue3::runtime::IsAlive(actor) || !IsPerson(actor) ||
+            gActorHiddenRead.ReadBool(actor).value_or(false)) {
+            continue;
+        }
+        if (ue3::Object* const mesh = PersonMesh(actor); mesh != nullptr && ue3::runtime::IsAlive(mesh)) request.meshes.push_back(mesh);
+        if (request.meshes.size() >= static_cast<std::size_t>(engine::scene_pose::kMaxPeople)) break;
+    }
+    if (!gMotion.published && gMotion.serial == gC.serial) {
+        gMotion.published = true;
+        log::Info("conversation world: pose blend: conversation {}: {} bodies through the {} blend (worldPoseBlendS {:.2f}, a pop "
+                  "past {:.1f} m/s or {:.0f} deg/s){}", gC.serial, request.meshes.size(), ik::inertial::Name(gContinuity.blend.method),
+            gContinuity.blend.blendS,
+            gContinuity.blend.speedUnitsPerS / 100.0, gContinuity.blend.turnDegPerS,
+            engine::bone_pose::Installed() ? "" : "; the UpdateSkelPose hook is not in: nothing is blended");
+    }
+    engine::scene_pose::Publish(std::move(request));
+    gScenePosePublished = true;
+}
+
+// The pose blend's line for a scene (the end, `mevr convo motion`).
+std::string PoseBlendText() {
+    engine::scene_pose::Stats const s = engine::scene_pose::GetStats();
+    std::string out;
+    for (engine::scene_pose::PersonStats const& p : s.people) {
+        std::string who = ShortName(nullptr);
+        for (auto const& [actor, names] : gTrail.names) {
+            if (actor != nullptr && PersonMesh(static_cast<ue3::Object*>(const_cast<void*>(actor))) == p.mesh) who = names.first;
+        }
+        out += std::format("{}{}: {} pops ({}), blended in {} of {} poses (the longest blend {:.2f} s), offsets at most {:.0f} cm / {:.0f} "
+                           "deg ({}); root locks {} (at most {:.0f} cm back, {} poses); {:.0f} us a pose (at most {:.0f}), {} bones ({} the face's){}",
+            out.empty() ? "" : "; ", who, p.pops,
+            p.pops > 0 ? std::format("the last {} {:.0f} cm / {:.0f} deg at {:.1f} s", p.lastPopName, p.lastPopUnits, p.lastPopDeg, p.lastPopAtS)
+                       : std::string("none"),
+            p.written, p.calls, p.maxBlendS, p.maxOffsetUnits, p.maxOffsetDeg, p.maxOffsetBone.empty() ? std::string("-") : p.maxOffsetBone,
+            p.locks, p.maxLockUnits, p.lockedPoses,
+            p.calls > 0 ? p.microsTotal / static_cast<double>(p.calls) : 0.0, p.microsMax, p.bones, p.face,
+            p.lastReject != nullptr ? std::string(", ") + p.lastReject : std::string());
+    }
+    if (s.broken) out += "; the stage stopped (an access violation)";
+    return out.empty() ? std::string("no body blended") : out;
+}
+
+std::string WriteTrail(char const* why);  // (below)
+
+// The scene's end (game/SequelConversationWorld's End).
+void ContinuityEnd(char const* /*why*/) {
+    if (gMotion.serial == gC.serial && gC.serial != 0) {
+        std::string people;
+        for (auto const& [actor, pm] : gMotion.people) {
+            people += std::format("{}{}: {} jumps (yaw {}, place {}, pose {}; at most {:.0f} deg, {:.0f} cm), facings kept {} cheats {} held {} "
+                                  "eased {} deferred {} (out of sight {}, timed out {}) (the scene's largest at once {:.0f} deg), re-faces {}, "
+                                  "home {}, places dropped {} deferred {} (out of sight {}, walked {})",
+                people.empty() ? "" : "; ", pm.name, pm.jumps, pm.yaw, pm.place, pm.bones, pm.maxYawDeg, pm.maxBoneUnits, pm.kept, pm.cheats,
+                pm.held, pm.eased, pm.deferred, pm.unseen, pm.timedOut, pm.sceneTurnMaxDeg, pm.reface, pm.home, pm.placeDropped,
+                pm.placeDeferred, pm.placeUnseen, pm.placeWalked);
+        }
+        log::Info("conversation world: continuity: conversation {}: {} pose jumps drawn ({} of the facing, {} of the place, {} of the pose; "
+                  "{} within 0.25 s of a new line, {} of a new shot; {} lines, {} shots); the facing {} (worldTurn), the camera's cheats {} "
+                  "(worldCameraCheats: {} dropped), re-stages out of sight {} (worldRestageMoves: facings {} deferred, {} out of sight, {} timed "
+                  "out; places {} deferred, {} out of sight, {} walked; {:.1f} s waited), the pose blend {} ({}; worldPoseBlend); {}",
+            gC.serial, gMotion.jumps, gMotion.yaw, gMotion.place, gMotion.bones, gMotion.jumpsAtLineStart, gMotion.jumpsAtShot, gMotion.lines,
+            gShots, FacingOn() ? "on" : "off", gContinuity.facingLimits.cheat.on ? "dropped" : "kept", gMotion.cheats,
+            gContinuity.restageMoves ? "on" : "off", gMotion.deferred, gMotion.unseen, gMotion.timedOut, gMotion.placeDeferred,
+            gMotion.placeUnseen, gMotion.placeWalked, gMotion.waitedTotalS, PoseBlendOn() ? "on" : "off",
+            ik::inertial::Name(gContinuity.blend.method), people.empty() ? std::string("nobody sampled") : people);
+        if (gScenePosePublished || gMotion.published) {
+            log::Info("conversation world: pose blend: conversation {}: {}", gC.serial, PoseBlendText());
+        }
+    }
+    if (gScenePosePublished) {
+        engine::scene_pose::Clear();
+        gScenePosePublished = false;
+    }
+    // The trail as the scene ends too (a report soon after it has it; our menu opening writes it again, or removes it).
+    if (gContinuity.trail && gMotion.serial == gC.serial && gC.serial != 0) log::Info("conversation world: {}", WriteTrail("the conversation ended"));
+}
+
+// The summary's audit fields (AuditJson) and the records' `motion` (tools/scene_audit.py's pose-jump rule).
+std::string ContinuityAuditFields() {
+    bool const mine = gMotion.serial == gC.serial && gC.serial != 0;
+    return std::format("\"poseJumps\": {}, \"poseJumpYaw\": {}, \"poseJumpPlace\": {}, \"poseJumpPose\": {}, \"poseJumpMaxDeg\": {:.0f}, "
+                       "\"poseJumpMaxCm\": {:.0f}, \"poseJumpWho\": \"{}\", \"poseJumpWhat\": \"{}\", \"poseJumpAtS\": {:.1f}, "
+                       "\"facingKept\": {}, \"facingHeld\": {}, \"facingEased\": {}, \"facingReface\": {}, \"facingCheats\": {}, "
+                       "\"facingDeferred\": {}, \"facingUnseen\": {}, \"facingTimedOut\": {}, \"placeDeferred\": {}, \"placeUnseen\": {}, "
+                       "\"placeWalked\": {}",
+        mine ? gMotion.jumps : 0u, mine ? gMotion.yaw : 0u, mine ? gMotion.place : 0u, mine ? gMotion.bones : 0u, mine ? gMotion.maxYawDeg : 0.0,
+        mine ? gMotion.maxBoneUnits : 0.0, JsonText(mine ? gMotion.firstWho : std::string()), JsonText(mine ? gMotion.firstWhat : std::string()),
+        mine ? gMotion.firstAtS : -1.0, mine ? gMotion.kept : 0u, mine ? gMotion.held : 0u, mine ? gMotion.eased : 0u, mine ? gMotion.reface : 0u,
+        mine ? gMotion.cheats : 0u, mine ? gMotion.deferred : 0u, mine ? gMotion.unseen : 0u, mine ? gMotion.timedOut : 0u,
+        mine ? gMotion.placeDeferred : 0u, mine ? gMotion.placeUnseen : 0u, mine ? gMotion.placeWalked : 0u);
+}
+std::string ContinuityRecordJson() {
+    return "{" + ContinuityAuditFields() + std::format(", \"facing\": {}, \"poseBlend\": {}, \"poseBlendKind\": \"{}\", \"cameraCheats\": {}, "
+                                                       "\"restageMoves\": {}}}", FacingOn() ? "true" : "false", PoseBlendOn() ? "true" : "false",
+        ik::inertial::Name(gContinuity.blend.method), gContinuity.facingLimits.cheat.on ? "true" : "false",
+        gContinuity.restageMoves ? "true" : "false");
+}
+
+// ---- The trail's file ------------------------------------------------------------------------------------------------------------
+std::filesystem::path TrailFile() {
+    wchar_t buffer[MAX_PATH] = {};
+    if (GetEnvironmentVariableW(L"LOCALAPPDATA", buffer, MAX_PATH) == 0) return {};
+    return std::filesystem::path(buffer) / L"MEVR" / L"reports" / L"scene-trail.json";
+}
+
+// Writes the last 30 s (or, with none, removes an older file: a report then carries no stale trail). Game thread; a few ms once.
+std::string WriteTrail(char const* why) {
+    std::filesystem::path const file = TrailFile();
+    if (file.empty()) return "scene trail: no LOCALAPPDATA";
+    std::uint64_t const now = GetTickCount64();
+    TrailTrim(now);
+    std::error_code ec;
+    if (gTrail.rows.empty() && gTrail.events.empty()) {
+        bool const removed = std::filesystem::remove(file, ec);
+        return std::format("scene trail: nothing held in the world in the last {:.0f} s{}", kTrailSeconds, removed ? " (an older trail removed)" : "");
+    }
+    std::filesystem::create_directories(file.parent_path(), ec);
+    SYSTEMTIME t{};
+    GetLocalTime(&t);
+    auto const rel = [&](std::uint64_t ms) { return -static_cast<double>(now - ms) / 1000.0; };
+    std::string scenes;
+    for (TrailScene const& s : gTrail.scenes) {
+        scenes += std::format("{}\n  {{\"scene\": {}, \"conversation\": \"{}\", \"startS\": {:.1f}}}", scenes.empty() ? "" : ",", s.serial,
+            JsonText(s.name), rel(s.startMs));
+    }
+    std::string people;
+    std::map<std::pair<std::uint32_t, void const*>, std::string> rows;
+    for (TrailRow const& r : gTrail.rows) {
+        std::string& out = rows[{r.scene, r.actor}];
+        out += std::format("{}[{:.2f}, {:.1f}, {:.1f}, {:.1f}, {:.1f}, ", out.empty() ? "\n    " : ",\n    ", rel(r.ms), r.x, r.y, r.z, r.yaw);
+        out += r.bones ? std::format("{:.1f}, {:.1f}, {:.1f}, {:.1f}, {:.1f}, {:.1f}", r.px, r.py, r.pz, r.hx, r.hy, r.hz)
+                       : std::string("null, null, null, null, null, null");
+        out += std::format(", {}, {}, {}]", r.entry, r.shot, r.cut);
+    }
+    for (auto const& [key, text] : rows) {
+        auto const named = gTrail.names.find(key.second);
+        people += std::format("{}\n  {{\"scene\": {}, \"name\": \"{}\", \"id\": \"{}\", \"rows\": [{}]}}", people.empty() ? "" : ",", key.first,
+            JsonText(named != gTrail.names.end() ? named->second.first : std::string("?")),
+            JsonText(named != gTrail.names.end() ? named->second.second : std::string("?")), text);
+    }
+    std::string events;
+    for (TrailEvent const& e : gTrail.events) {
+        events += std::format("{}\n  {{\"t\": {:.2f}, \"scene\": {}, \"who\": \"{}\", \"what\": \"{}\", \"detail\": \"{}\", \"entry\": {}, \"shot\": {}}}",
+            events.empty() ? "" : ",", rel(e.ms), e.scene, JsonText(e.who), JsonText(e.what), JsonText(e.detail), e.entry, e.shot);
+    }
+    std::string const json = std::format(
+        "{{\"kind\": \"mevr-scene-trail\", \"version\": 1, \"game\": \"" MEVR_GAME_NAME_A "\", \"pid\": {}, \"written\": "
+        "\"{:04}-{:02}-{:02} {:02}:{:02}:{:02}\", \"why\": \"{}\", \"seconds\": {:.0f}, \"hz\": 10,\n"
+        "\"about\": \"The people of the conversations held in the world (first person) in the {:.0f} s before this was written: each row "
+        "[t (s before writing), x, y, z (the pawn, world units), yaw (deg), pelvis x, y, z, head x, y, z (the body mesh's component "
+        "space: against the pawn), the line's entry, the director's shot count, the dip count]; events: the pose jumps drawn (faster "
+        "than a body could in one tick), the facing decisions (kept, held, eased, re-face, home). game/SequelContinuity.inc, lane POSE1.\",\n"
+        "\"columns\": [\"t\", \"x\", \"y\", \"z\", \"yaw\", \"pelvisX\", \"pelvisY\", \"pelvisZ\", \"headX\", \"headY\", \"headZ\", \"entry\", "
+        "\"shot\", \"cut\"],\n\"facing\": {}, \"poseBlend\": {},\n\"scenes\": [{}],\n\"people\": [{}],\n\"events\": [{}]}}\n",
+        GetCurrentProcessId(), t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, JsonText(why), kTrailSeconds, kTrailSeconds,
+        FacingOn() ? "true" : "false", PoseBlendOn() ? "true" : "false", scenes, people, events);
+    std::filesystem::path const temp = file.parent_path() / L"scene-trail.json.part";
+    FILE* out = _wfopen(temp.c_str(), L"wb");
+    if (out == nullptr) return "scene trail: could not write " + ini::Utf8(temp);
+    std::fwrite(json.data(), 1, json.size(), out);
+    std::fclose(out);
+    std::filesystem::rename(temp, file, ec);
+    if (ec) {
+        std::filesystem::remove(file, ec);
+        std::filesystem::rename(temp, file, ec);
+    }
+    ++gTrail.written;
+    return std::format("scene trail: {} ({} rows of {} people, {} events, {:.0f} KB; {})", ini::Utf8(file), gTrail.rows.size(), rows.size(),
+        gTrail.events.size(), static_cast<double>(json.size()) / 1024.0, why);
+}
+
+// The console's `mevr convo poseblend|facing|motion|trail`.
+std::optional<std::string> ContinuityConsole(std::string const& a) {
+    auto const word = [&](std::size_t n) {
+        std::string v = a.size() > n ? a.substr(n) : std::string();
+        v.erase(0, v.find_first_not_of(' '));
+        return v;
+    };
+    if (a.rfind("poseblend", 0) == 0) {
+        std::string const v = word(9);
+        if (v == "on" || v == "off") gPoseBlendOverride = v == "on";
+        if (v == "inertial" || v == "dead") {
+            gPoseBlendOverride = true;
+            gPoseBlendKindOverride = v == "dead" ? ik::inertial::Method::Dead : ik::inertial::Method::Inertial;
+        }
+        if (v == "auto") {
+            gPoseBlendOverride.reset();
+            gPoseBlendKindOverride.reset();
+        }
+        gContinuity.ms = 0;
+        ReadContinuitySettings();
+        return std::format("conversation world: the pose blend {}, {} ({}; worldPoseBlendKind, worldPoseBlendS {:.2f}); {}", PoseBlendOn() ? "on" : "off",
+            ik::inertial::Name(gContinuity.blend.method), gPoseBlendOverride ? "mevr convo poseblend" : "[Cinematics] worldPoseBlend",
+            gContinuity.blend.blendS, PoseBlendText());
+    }
+    if (a.rfind("rootlock", 0) == 0) {
+        std::string const v = word(8);
+        if (v == "on" || v == "off") gRootLockOverride = v == "on";
+        if (v == "auto") gRootLockOverride.reset();
+        gContinuity.ms = 0;
+        ReadContinuitySettings();
+        return std::format("conversation world: the root lock {} ({}; worldPoseRootLockM {:.2f}): {}",
+            gRootLockOverride.value_or(gContinuity.rootLock.on) ? "on" : "off", gRootLockOverride ? "mevr convo rootlock" : "[Cinematics] worldPoseRootLock",
+            gContinuity.rootLock.jumpUnits / 100.0, PoseBlendText());
+    }
+    if (a.rfind("cheats", 0) == 0) {
+        std::string const v = word(6);
+        if (v == "drop" || v == "on" || v == "keep" || v == "off") gCheatsOverride = v == "drop" || v == "on";
+        if (v == "auto") gCheatsOverride.reset();
+        gContinuity.ms = 0;
+        ReadContinuitySettings();
+        return std::format("conversation world: the camera's cheats {} ({}; worldCheatGainDeg {:.0f}, worldCheatPlaceM {:.2f}): {} this scene",
+            gContinuity.facingLimits.cheat.on ? "dropped" : "kept", gCheatsOverride ? "mevr convo cheats" : "[Cinematics] worldCameraCheats",
+            gContinuity.facingLimits.cheat.gainDeg, gContinuity.facingLimits.cheat.placeUnits / 100.0, gMotion.cheats);
+    }
+    if (a.rfind("restage", 0) == 0) {
+        std::string const v = word(7);
+        if (v == "on" || v == "off") gRestageOverride = v == "on";
+        if (v == "auto") gRestageOverride.reset();
+        gContinuity.ms = 0;
+        ReadContinuitySettings();
+        if (!gContinuity.restageMoves) {
+            for (auto& [actor, pm] : gMotion.people) pm.pendingPlace.reset();
+        }
+        return std::format("conversation world: re-stages out of the player's sight {} ({}; worldRestageWaitS {:.1f}, worldRestageViewDeg {:.0f}): "
+                           "this scene facings {} deferred, {} out of sight, {} timed out; places {} deferred, {} out of sight, {} walked",
+            gContinuity.restageMoves ? "on" : "off", gRestageOverride ? "mevr convo restage" : "[Cinematics] worldRestageMoves",
+            gContinuity.facingLimits.outOfSightWaitS, gContinuity.viewConeDeg, gMotion.deferred, gMotion.unseen, gMotion.timedOut,
+            gMotion.placeDeferred, gMotion.placeUnseen, gMotion.placeWalked);
+    }
+    if (a.rfind("facing", 0) == 0) {
+        std::string const v = word(6);
+        if (v == "on" || v == "off") gFacingOverride = v == "on";
+        if (v == "auto") gFacingOverride.reset();
+        gContinuity.ms = 0;
+        ReadContinuitySettings();
+        if (!FacingOn()) {
+            for (auto& [actor, pm] : gMotion.people) pm.facing = {};
+        }
+        return std::format("conversation world: the facing {} ({}): this scene kept {}, held {}, eased {}, re-faced {}", FacingOn() ? "on" : "off",
+            gFacingOverride ? "mevr convo facing" : "[Cinematics] worldTurn", gMotion.kept, gMotion.held, gMotion.eased, gMotion.reface);
+    }
+    if (a == "motion") {
+        return std::format("conversation world: motion this scene: {}", ContinuityRecordJson());
+    }
+    if (a.rfind("trail", 0) == 0) {
+        return WriteTrail("mevr convo trail");
+    }
+    return std::nullopt;
+}
