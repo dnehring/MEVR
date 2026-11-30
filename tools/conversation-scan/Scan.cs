@@ -362,10 +362,15 @@ internal static class Scan
                     pos[i] = pos[b.ParentIndex] + System.Numerics.Vector3.Transform(b.Position, rot[b.ParentIndex]);
                 }
                 double lx = pos[i].X * scale, ly = pos[i].Y * scale;
+                // The node's heading in the world (research/103, the continuity census: a facing key's fOrientation is taken from
+                // its node's): where the bone's X axis points, flat, turned by the stage's yaw.
+                var axis = System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitX, rot[i]);
+                double heading = Math.Atan2(axis.Y, axis.X) * 180.0 / Math.PI + yawDeg;
                 nodes.Add(new Dictionary<string, object>
                 {
                     ["name"] = b.Name.Instanced,
                     ["at"] = new[] { Math.Round(x0 + c * lx - s * ly, 0), Math.Round(y0 + s * lx + c * ly, 0), Math.Round(z0 + pos[i].Z * scale, 0) },
+                    ["yaw"] = Math.Round((heading + 540.0) % 360.0 - 180.0, 1),
                 });
             }
         }

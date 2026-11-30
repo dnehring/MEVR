@@ -23,6 +23,7 @@ internal static class Program
             Console.Error.WriteLine("conversation-scan <ISACT folder> <out folder> --vo-extract <list.tsv>  lines' recordings as WAV (Thespian mode's bench, research/70)");
             Console.Error.WriteLine("conversation-scan <CookedPCConsole> <out> --state-events <id,id,...> [--game LE2 --only <package>]   direct serialized state-transition elements");
             Console.Error.WriteLine("conversation-scan <BioGame> <out.jsonl> --hands-census [--game LE1|LE2|LE3] [--only <text>] [--threads n]  scripted scenes where Shepard's hands may act (research/74)");
+            Console.Error.WriteLine("conversation-scan <BioGame> <out.jsonl> --pose-census [--game LE2|LE3] [--only <text>] [--threads n]  every conversation line's poses, facings, cuts and animations' pelvis curves (research/103)");
             Console.Error.WriteLine("conversation-scan <BioGame> <out.jsonl> --traversal-census [--game LE1|LE2|LE3] [--only <text>] [--threads n]  ladders, cover moves and traversal classes (research/81)");
             Console.Error.WriteLine("conversation-scan <BioGame> <out.jsonl> --nav-graph <BioP_package>[,<more>] [--game LE2|LE3] [--with-nodes] [--doors-shut] [--threads n]  a level's walking regions and the traversal moves it requires (research/81 section 9)");
             Console.Error.WriteLine("conversation-scan <BioGame> <out.jsonl> --power-census [--game LE1|LE2|LE3] [--threads n]  power classes, defaults, talent tables, power config (research/86)");
@@ -111,6 +112,16 @@ internal static class Program
                 || output.Equals(source, StringComparison.OrdinalIgnoreCase)
                 || output.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("LE2 and LE3 inspection require a new output file outside the input package directory.");
+        }
+        if (args.SkipWhile(a => a != "--pose-probe").Skip(1).FirstOrDefault() is { } probe)
+        {
+            return PoseCensus.Probe(args[0], args[1], probe);
+        }
+        if (args.Contains("--pose-census"))
+        {
+            string threads = args.SkipWhile(a => a != "--threads").Skip(1).FirstOrDefault();
+            return PoseCensus.Run(args[0], args[1], args.SkipWhile(a => a != "--only").Skip(1).FirstOrDefault(),
+                threads != null ? int.Parse(threads) : 4);
         }
         if (args.Contains("--hands-census"))
         {
