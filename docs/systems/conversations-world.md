@@ -666,8 +666,8 @@ field names; `tools/conversation-session.py --game LE2|LE3` reads the sequels' s
 due to how it handles the transitions"; "always prefer the prior movements ... remove jumps if it means they end up in a similar
 location"; and, relayed 2026-11-30, "We can try the new walking rule"). ME1's `game/ConversationWorld` runs the sequels' continuity
 layer and walking rule through the same shared core, with ME1's adapter in two files it includes: `game/ConversationContinuityLe1.inc`
-(before `KeepInPlace`) and `game/ConversationWalkLe1.inc` (before `MovePlayer`). Every key is the sequels' and read the same way
-(`[Cinematics]`, `[Cinematics.LE1]` over it), on by default in the world mode only:
+(before `KeepInPlace`) and `game/ConversationWalkLe1.inc` (before `MovePlayer`). Every key but `worldPlaceGlide` is the sequels' and
+read the same way (`[Cinematics]`, `[Cinematics.LE1]` over it), on by default in the world mode only (waiting for the owner's yes):
 - **The property**: the live audit's `pose-jump` on ME1 (`cw::JudgeMotion` after keep-in-place in the camera's update; Shepard left
   out: his body is the player's). `convo: pose jump: <who> <what> in one tick of <ms> ms (at <s> s, entry <e> (<s> s into it), shot
   <n>)[; out of the player's sight | ; under the black (not seen)]; tag <Tag>[ (the owner)]`, the sequels' wording with `convo:` for

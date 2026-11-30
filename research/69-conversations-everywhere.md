@@ -43,7 +43,7 @@ folder, which the release session holds.
 | 5 | Walking and the level's triggers | read; built; **checked in the game** (9 triggers found by the medical bay, the walk stopped at the first one's edge) | `SetLocation` begins and ends touches like any move, so a walk could fire a trigger. A step that would change which triggers Shepard's cylinder overlaps is refused. |
 | 6 | Authored scenes (the game walks Shepard, frames the scene) | **proposal** ("Authored scenes: a treatment per kind of track"): about thirty moments in the game move Shepard by a track; nothing built | the council moment read from the level's script |
 | 47 | Level cutscenes by kind (lane CUT1, research/85) | census done (228 in ME1: story 102, transition 73, flavour 40, remote footage 13); treatments designed, the owner to choose; the half rate for remote shots built and **checked in the game**; two moment bugs fixed and checked (below) | The comm room's transmission is filmed in the comm room (its footage is video on the room's screens): it plays in first person since item 46's parking fix. In it the walk-along rule had paused the matinee 120 s (Shepard parked: no walk to wait for now) and Shepard's authored body stood in the room (hidden while it stands over 1 m from the player, research/76). ME1's own cinematic skip does nothing to level cutscenes. |
-| 49 | Continuity and the walking rule on ME1 (lane ME1CONT) | built on the shared core with ME1's adapter; **checked in the game** on the fake headset (four scenes, each off and on in one launch); the headset check owed | Benezia's death: 3 pose jumps drawn (a 48 cm line start, a 3.01 m pelvis jump 3 s into the line) with the layer off, 0 with it on; Anoleis (seated): 0 and 0. The census's ME1 predictions checked against the game for the first time (below). The walk's guard held in every play (through a wall 0, off a ledge 0, across the script's trigger 0). |
+| 49 | Continuity and the walking rule on ME1 (lane ME1CONT) | built on the shared core with ME1's adapter; **checked in the game** on the fake headset (two scenes, each off and on in one launch: four plays); the headset check owed | Benezia's death: 3 pose jumps drawn (a 48 cm line start, a 3.01 m pelvis jump 3 s into the line) with the layer off, 0 with it on; Anoleis (seated): 0 and 0. The census's ME1 predictions checked against the game for the first time (below). The walk's guard held in every play (through a wall 0, off a ledge 0, across the script's trigger 0). |
 | 2 | The sweep: every conversation in its plot state | planned ("The sweep: plan"); **phase 1 built** ("The sweep: progress"): the game slot, the catalogue's levels, predictions, the judge, the flowed scene's summary line | 28 of 491 played by the survey (research/59), 5 more by hand on 2026-11-09 |
 
 ## What remains for a complete dialogue system (2026-11-10, late evening; supersedes the Status table above for planning)
@@ -4450,6 +4450,14 @@ changed and 17 added (`StepPlaceGlide`, `InViewCone` and what they use); `game/C
 into every game's mod and ticked only on LE1; on the sequels only its console verbs are reachable, through `mevr convo <verb>`, and the
 new ones touch ME1's own state).
 
+**Not verified** (the run's scenes didn't exercise them, or nothing can by script): the headset (notes/headset-checklist.md has
+the line: a blend's speed, a root-locked line start, the turns, the out-of-sight changes at the view's edge); the placement glide (no
+placement the game repeats or under the 30-unit jump came in these plays: `yielded` 0); a stage's mark taken out of sight and the
+facings deferred or carried out of sight (0: the fake headset's replayed head faced the scene); the walking rule in moments (ME1's
+MovePlayer walks a moment's view too and the rule's holds apply there; no moment was played); the circle following a walk-and-talk
+(no scene that walks Shepard was played); ME1's regression set (`tools/conversation-audit.ps1`) and its baselines (not run, not
+rewritten); the property sees the pelvis and the head only, so a hand's pop (Anoleis's fingers) is the blend's, not the audit's.
+
 **What `pose-census.py calibrate` needs for ME1** (CENSUS2's tool, not edited here): read ME1's begin line (`convo: conversation <n>
 began: BioConversation <name>`), the jumps and facings with `convo:` in place of `conversation world:` (the rest of each line is the
 sequels' wording), the end's `convo: continuity: ...`, and ME1's actor at each line's end (`; tag <Tag>[ (the owner)]`: the census's
@@ -4940,6 +4948,6 @@ OpenAL Soft in `ASI\audio` as `tools/deploy-asi.ps1` puts it; one fixed head for
   own flow; a parked Shepard is never followed (the clouds); remote shots to the 3D screen built behind `worldRemoteShots`; the
   formation (`cw::MakeFormation`, the squad on it, the least walking in all) on ME1 and the sequels; `scene_audit`'s `in-a-line`.
 - 2026-11-30, **item 49** (lane ME1CONT): lane POSE1's continuity layer and lane WALK1's walking rule on ME1 through the shared core
-  (`game/ConversationContinuityLe1.inc`, `game/ConversationWalkLe1.inc`; `engine/ScenePose` on LE1); four scenes played off and on in
+  (`game/ConversationContinuityLe1.inc`, `game/ConversationWalkLe1.inc`; `engine/ScenePose` on LE1); two scenes played off and on in
   one launch on the fake headset (session `2026-11-30_06-01-45-me1cont`): Benezia's death 3 pose jumps in sight to 0, Anoleis 0 and
   0, the walk's guard held in every play; the census's ME1 predictions checked against the game for the first time.
