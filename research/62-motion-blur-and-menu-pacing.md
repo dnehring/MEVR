@@ -235,6 +235,48 @@ unchanged. Tests: `tests/SystemSettingsTests.cpp`. [verify] in the game: which r
 no cinematic leaves shadows on in one eye with the switches reading off (the render thread's copy follows the game
 thread's switch through the settings propagation, research/62 above, but that is read from the code, not measured).
 
+### The shadows at their source, on the three games (2026-11-29)
+
+The owner asked whether the shadows can be disabled for good instead of being switched off after every return to
+gameplay. The occasion was a menu bug report: on ME1 the game turns shadows back on in every conversation, and the mod
+turns them off again only when gameplay resumes. This read of the native code (private Ghidra projects, `tools/xref.py`
+on the spliced exes) is in our own words.
+
+- **ME1: the profile's shadow option is the only source.**
+  - `ApplyGraphicsOptions` (`0x9FF380`) is the only code with a direct reference to DynamicShadows (`0x179614C`).
+  - It sets DynamicShadows, LightEnvironmentShadows (`0x1796150`) and the engine client's copy (`GEngine + 0x7C0`, then
+    `+0x80`) all from one bit: bit 3 of the profile options' flag word at `+0xAC` of the options it is given.
+  - That bit is the PC options page's shadow detail, which it stores as profile option 33 (`SetOption(33, ...)` in
+    `BioSFHandler_PCOptions.ApplyVideoChanges`).
+  - So while that bit is 0, any re-apply (a scene, a menu) writes "off", and nothing has to switch them back.
+- **ME3: also a profile option.**
+  - A native profile-apply function (`0xC08940`, the only direct reference to DynamicShadows at `0x189A824`) reads
+    option 124 through the profile's get-option slot (vtable `+0x300`) and sets DynamicShadows to "on when the option is
+    0".
+  - It doesn't write LightEnvironmentShadows (`0x189A828`, read only by render code).
+  - The settings object is `0x189A410` (DynamicShadows `+0x414`, LightEnvironmentShadows `+0x418`); `UEngine::Exec`
+    `0x50BE20` hands it to the scale-set handler `0x3AB0F0`.
+  - **[verify]** that option 124 is the options page's shadows, and which value means off.
+- **ME2: no re-apply path found.**
+  - The settings object is `0x161ED90` (DynamicShadows `+0x3F4` = `0x161F184`, LightEnvironmentShadows `+0x3F8` =
+    `0x161F188`); `UEngine::Exec` `0x500050` hands it to the scale-set handler `0x394060`.
+  - The only direct reference to DynamicShadows is a startup initializer (`0x25F10`) that copies it into another settings
+    block. LightEnvironmentShadows has only render-side reads.
+  - So, apart from the console's `scale set` and the settings file's load (both through the name table, which a byte scan
+    doesn't see), nothing turns ME2's shadows back on. "No direct reference" is strong evidence, not proof **[verify]** in
+    the game by reading the two switches after a conversation.
+
+**What this allows.** These are proposals, not built.
+1. **ME1 and ME3:** set the profile's shadow option to off once per session (ME1 option 33, the bit above; ME3 option 124,
+   value **[verify]**), through the reflection layer (`BioGamerProfile.SetOption`, a ReflectCheck row). The game's own
+   re-applies then keep shadows off in scenes too, which is the owner's conversation bug.
+   - Open: whether the change is saved to the player's profile (the third argument of `SetOption` **[verify]**). If so,
+     the game would show shadows off outside VR too. The other way is a pre-hook on ME1's `0x9FF380` that clears the bit
+     only in what it applies.
+2. **All three:** read the live switches (ME1's, as now; ME2's and ME3's at the addresses above, added to
+   `engine/Addresses.hpp` with patterns), and send the shadow keys only when one reads on. With 1 in place they never do,
+   so the 110-580 ms of `scale set` at each return to gameplay goes away.
+
 The other stalls at those transitions are the game's own: the galaxy map's level streaming in at its opening (2.3 s with
 no log line from either thread, ending in `convo flow: scan (the streaming levels changed)`), out at its closing (1.1 s),
 and the arrival's levels after a docking cutscene (2.0 s). Nothing of ours runs in them; covering them is a frame loop of
