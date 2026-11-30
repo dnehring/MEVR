@@ -296,7 +296,7 @@ void ContinuityFacing(Stay& st, ue3::Object* actor, ue3::Rotator const& rot, dou
     if (moved > std::max(2.0, 360.0 * facts.dtS)) {
         if (auto const forPlayer = StageFacingForPlayer(st, actualYaw)) {
             facts.actualYawDeg = *forPlayer;
-            if (!pm.haveWord || std::abs(YawDiffDeg(actualYaw, pm.lastWord)) > 1.0) {
+            if (!pm.haveWord || std::abs(YawDiffDeg(*forPlayer, pm.lastWord)) > 1.0) {  // (once a word: the stage may repeat it)
                 ++gC.facingsToEyes;
                 ++pm.toEyes;
                 ++gMotion.toEyes;
