@@ -108,6 +108,13 @@ function Trip($h, [string]$why) {
 $first = Read-Lock
 if (-not $first -or $first.holder -ne $Holder) { exit 0 }
 $script:since = $first.since
+# One watchdog per take: two takes a moment apart (prep.ps1's, then the runner's own) each start one before either has
+# written its state (seen 2026-11-30: two "released" lines for one take). A named mutex decides; the second leaves at once.
+$mutexName = 'Local\MEVR-run-watchdog-' + (("$Holder-$($first.since)") -replace '[^A-Za-z0-9-]', '_')
+$script:mutex = New-Object System.Threading.Mutex($false, $mutexName)
+$owned = $false
+try { $owned = $script:mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
+if (-not $owned) { exit 0 }
 Write-State 'watching'
 Log "watching (deadline $($first.deadline), hard $($first.hardDeadline), stuck after $StuckMinutes min with no world)"
 $notDrawnSince = $null
