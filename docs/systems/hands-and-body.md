@@ -189,6 +189,21 @@ trace's `Twist*` columns, `tools/wrist-audit.py`, `tools/le2-halcyon-run/wrist.p
   (`PawnSample::traversalMove`), and `vr::floor_lock::MoveHold` holds the pawn's floor where it stood below the game's camera
   until that camera has settled after the move (within 2 cm; else eased after 1.5 s): the pawn steps up to 1.1 m at a time
   under a smooth camera. Log `floor lock: a traversal move began`, `... the traversal hold released`.
+- **In held world views too** (the owner, 2026-11-30, after the council hearing: "my height matches whatever my actual height is
+  ... if I was just controlling my regular body"; [research/69 item 49](../../research/69-conversations-everywhere.md)): a
+  conversation or a moment shown in the world, first person, gets the same height every frame. The mod's adapters (ME1's
+  `game/ConversationWorld` `StepHeldHeight`, the sequels' `game/SequelConversationWorld` `StepHeldHeight`) say with each tick what
+  the held view stands on (`vr::floor_lock::HeldStand`, `StandFor`; `player::SetHeldView`, sent in the pawn sample's
+  `heldStand`/`heldLock`, the size unchanged): at Shepard (the floor under his cylinder, read at the camera update), apart from
+  him while the view walks alone (the floor under the player's own place), or nothing while Shepard is seated (the seat sets the
+  eye). The host's `Correct` (`HeldApplies`, which wins over the on-foot gates) then puts the centre at that floor plus the live
+  STAGE eye (the seated player's eye and the manual height as on foot), and the mod sets the held place's own height to where
+  that puts it (`HeldBaseZ`), so a stand-down starts level. `floorLocked` stays the on-foot lock's (arm IK, body scale and the
+  on-foot holds read it); the held lock shows in `centreZ`, `floorCorrection` and `pawnFloorZ`, and keeps the renderer's own
+  look latch. Logs `floor lock: a held view stands at Shepard ...`, `floor lock: held ...: the eyes' height stepped ...` (any
+  step over 3 cm in a frame), `floor lock: the held view ended after ... the eyes' largest error ...` (core `HeldWatch`);
+  snapshot `"floorLock"."held"`, `"heldMaxErrorM"`, `"heldJumps"`. Broken run: `mevr convo eyeheight old` (the old easing of item
+  44, no held lock).
 
 ## Camera shakes, camera collision, body bounds
 

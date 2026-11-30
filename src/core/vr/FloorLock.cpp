@@ -6,9 +6,28 @@
 
 namespace mevr::vr::floor_lock {
 
+char const* Name(HeldStand stand) {
+    switch (stand) {
+    case HeldStand::Shepard: return "at Shepard";
+    case HeldStand::Apart: return "apart from Shepard";
+    default: return "none";
+    }
+}
+
+HeldStand StandFor(HeldFacts const& f) {
+    if (!f.shown || f.seated) return HeldStand::None;
+    return f.apart ? HeldStand::Apart : HeldStand::Shepard;
+}
+
 bool Applies(Context const& c) {
     return c.enabled && c.world && c.firstPerson && c.pawn.onFoot && c.pawn.pawn && c.pawn.cameraOwned &&
         !c.pawn.cover && !c.cutscene && !c.screen && !c.frontEnd && !c.galaxyCamera && !c.menu;
+}
+
+bool HeldApplies(Context const& c) {
+    auto const stand = static_cast<HeldStand>(c.pawn.heldStand);
+    return c.enabled && c.view && c.pawn.heldLock && (stand == HeldStand::Shepard || stand == HeldStand::Apart) && !c.menu &&
+        !c.screen && !c.frontEnd && !c.galaxyCamera;
 }
 
 bool Fresh(std::uint64_t sampleMs, std::uint64_t nowMs) {
@@ -26,16 +45,78 @@ Result Correct(Context const& c, floor::State const& s, std::uint64_t nowMs,
     bool const heightValid = c.pawn.seated
         ? seatedEyeM && std::isfinite(*seatedEyeM) && *seatedEyeM > 0.2 && *seatedEyeM < 2.7
         : ValidFloor(s, nowMs);
-    if (!Applies(c) || !c.pawn.floorValid || !Fresh(c.pawn.timeMs, nowMs) || !heightValid ||
+    // A held view's word wins over the on-foot gates: its floor is the held one (a moment on foot under a matinee's camera too).
+    bool const held = HeldApplies(c);
+    if ((!held && !Applies(c)) || !c.pawn.floorValid || !Fresh(c.pawn.timeMs, nowMs) || !heightValid ||
         !std::isfinite(c.pawn.floorZ) || !std::isfinite(rawCameraZ) || !std::isfinite(commonWorldZ) ||
         !std::isfinite(unitsPerMeter) || unitsPerMeter <= 0.0) {
         return out;
     }
     out.active = true;
+    out.held = held;
     double const trim = std::isfinite(c.heightOffsetM) ? std::clamp(c.heightOffsetM, -0.5, 0.5) : 0.0;
     out.centreZ = c.pawn.floorZ + unitsPerMeter * ((c.pawn.seated ? *seatedEyeM : static_cast<double>(s.eyeHeight)) + trim);
     out.correction = out.centreZ - (rawCameraZ + commonWorldZ);
     return out;
+}
+
+std::optional<double> HeldBaseZ(double floorZ, double eyeM, double unitsPerMeter, double commonZ) {
+    if (!std::isfinite(floorZ) || !std::isfinite(eyeM) || !(eyeM > 0.2 && eyeM < 2.7) || !std::isfinite(unitsPerMeter) ||
+        !(unitsPerMeter > 0.0) || !std::isfinite(commonZ)) {
+        return std::nullopt;
+    }
+    return floorZ + unitsPerMeter * eyeM - commonZ;
+}
+
+HeldNote HeldWatch::Feed(HeldFrame const& f) {
+    HeldNote note;
+    bool const usable = f.stand != HeldStand::None && std::isfinite(f.centreZ) && std::isfinite(f.floorZ) &&
+        std::isfinite(f.eyeM) && f.eyeM > 0.2 && f.eyeM < 2.7 && std::isfinite(f.unitsPerMeter) && f.unitsPerMeter > 0.0;
+    if (!usable) {
+        if (on_) {
+            on_ = false;
+            note.ended = true;
+        }
+        return note;
+    }
+    note.overFloorM = (f.centreZ - f.floorZ) / f.unitsPerMeter;
+    note.errorM = note.overFloorM - f.eyeM;
+    if (!on_) {
+        on_ = true;
+        stretch_ = {};
+        stretch_.beganMs = f.ms;
+        note.began = true;
+    } else {
+        note.stepM = note.errorM - lastErrorM_;
+        note.floorStepM = (f.floorZ - lastFloorZ_) / f.unitsPerMeter;
+        note.standChanged = f.stand != stand_;
+        note.jump = std::abs(note.stepM) > jumpM_;
+        note.floorStep = std::abs(note.floorStepM) > jumpM_;
+        if (note.jump) {
+            ++stretch_.jumps;
+        }
+        if (std::abs(note.stepM) > std::abs(stretch_.maxStepM)) {
+            stretch_.maxStepM = note.stepM;
+        }
+        if (note.floorStep) {
+            ++stretch_.floorSteps;
+        }
+        if (std::abs(note.floorStepM) > std::abs(stretch_.maxFloorStepM)) {
+            stretch_.maxFloorStepM = note.floorStepM;
+        }
+    }
+    ++stretch_.frames;
+    if (f.lock) {
+        ++stretch_.lockedFrames;
+    }
+    if (std::abs(note.errorM) > std::abs(stretch_.maxErrorM)) {
+        stretch_.maxErrorM = note.errorM;
+        stretch_.maxAtMs = f.ms;
+    }
+    stand_ = f.stand;
+    lastErrorM_ = note.errorM;
+    lastFloorZ_ = f.floorZ;
+    return note;
 }
 
 Result MoveHold::Step(MoveInput const& in, MoveHoldSettings const& settings) {

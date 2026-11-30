@@ -43,7 +43,11 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   dropped, and a bigger change happens while you're looking elsewhere when it can. Someone talking to you no longer swings away from
   you at a cut. Checked by script on Mass Effect 2, not yet in a headset. The menu's Report a bug now also keeps the last 30 seconds
   of where the people of the scene stood and turned.
-
+- **First-person conversations and scripted scenes: you stay at your own height.** In a conversation or a scripted walk shown in
+  the world (the Council hearing, the walk with Anderson and the ride up to the chamber), your eyes are now exactly as high over
+  the floor under Shepard as your own eyes are over your floor, every moment, as when you walk around yourself: no jump up at a
+  scene's start or when the scene cuts to Shepard's place, no slow sinking back afterwards, and crouching lowers your view. Where
+  Shepard sits, the seat still sets your view. Mass Effect 1, 2 and 3. Checked by script on Mass Effect 1, not yet in a headset.
 - **Mass Effect 2 and 3, first-person conversations (experimental): walking around a conversation keeps to the floor.** The
   left stick no longer walks you through walls or closed doors, off ledges or out of a seat in a scripted scene, and never into a
   trigger the level's script is waiting on (which could start the next scene mid-conversation); you stop a little further from the

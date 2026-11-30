@@ -54,11 +54,19 @@ ue3::FieldRef gCameraMode{"SFXGame.SFXCameraNativeBase", "CurrentCameraMode", ue
 ue3::FieldRef gTo{"SFXGame.SFXCameraMode_Interpolate", "To", ue3::kEveryGame};
 ue3::FunctionRef gUpdateCamera{"Engine.Camera.UpdateCamera", ue3::kEveryGame};
 void (*gPublishFloor)(vr::floor_lock::PawnSample const*) = nullptr;
+// The held view's word (SetHeldView), game thread.
+struct HeldWord {
+    vr::floor_lock::HeldStand stand = vr::floor_lock::HeldStand::None;
+    double apartFloorZ = 0.0;
+    bool lock = false;
+    std::uint64_t ms = 0;
+};
+HeldWord gHeld;
 
 void OnFloorCamera(ue3::Object* camera, ue3::Function*, void*, void*) {
     auto* const pc = Controller();
     if (gPublishFloor != nullptr && pc != nullptr && CameraOwner(camera) == pc) {
-        auto const sample = FloorLockSample();
+        auto const sample = PublishedFloorLockSample();
         gPublishFloor(&sample);
     }
 }
@@ -189,6 +197,36 @@ vr::floor_lock::PawnSample FloorLockSample() {
             }
         }
     }
+    return out;
+}
+
+void SetHeldView(vr::floor_lock::HeldStand stand, double apartFloorZ, bool lock) {
+    gHeld = {stand, apartFloorZ, lock, GetTickCount64()};
+}
+
+vr::floor_lock::PawnSample PublishedFloorLockSample() {
+    namespace fl = vr::floor_lock;
+    fl::PawnSample out = FloorLockSample();
+    std::uint64_t const now = GetTickCount64();
+    if (gHeld.stand == fl::HeldStand::None || gHeld.ms == 0 || now - gHeld.ms > 250) {
+        return out;
+    }
+    // The held floor: under Shepard's cylinder now (the camera update's, so a lift or a matinee's step this tick counts), or the
+    // floor under the player's own place the adapter gave.
+    std::optional<double> floor;
+    if (gHeld.stand == fl::HeldStand::Shepard) {
+        if (ue3::Object* const pawn = BioPawn(Controller())) {
+            auto const at = Location(pawn);
+            auto const half = CollisionHalfHeight(pawn);
+            if (at && half && std::isfinite(at->z)) floor = static_cast<double>(at->z) - *half;
+        }
+    } else if (std::isfinite(gHeld.apartFloorZ)) {
+        floor = gHeld.apartFloorZ;
+    }
+    out.heldStand = static_cast<std::uint8_t>(gHeld.stand);
+    out.heldLock = gHeld.lock && floor.has_value();
+    out.floorValid = floor.has_value();
+    out.floorZ = floor.value_or(0.0);
     return out;
 }
 

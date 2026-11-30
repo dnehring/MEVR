@@ -4861,10 +4861,14 @@ bool SeatHolding() {
     return gSeatFollow ? gSeat.on || gSeat.following : cw::SeatHolds(gSeatPlace);
 }
 
-// The eyes' height kept at the player's over the floor under Shepard (StepEyeHeight, below).
+// The eyes' height kept at the player's over the floor under Shepard (StepHeldHeight, below; the old rule's StepEyeHeight only in
+// the broken run `mevr convo eyeheight old`).
 double gEyeFixUnits = 0.0;  // how far it moved the view in this scene (logged at its end)
 bool gEyeFixLogged = false;
-double gOpenedAtS = -1.0;   // when it first acted in this scene (the opening's faster rate)
+double gOpenedAtS = -1.0;   // when it first acted in this scene (the old rule's faster rate under the opening)
+bool gEyeHeightOld = false; // `mevr convo eyeheight old`: the broken run (the old easing, no held lock)
+bool gHeldWordSet = false;  // this tick said the held view's word (else Tick's end says None)
+vr::floor_lock::HeldStand gHeldStandLogged = vr::floor_lock::HeldStand::None;
 
 void ClearTrail() {
     gTrail.clear();
@@ -7138,41 +7142,73 @@ void RideBase(ue3::Object* pawn) {
     }
 }
 
-// The eyes at the player's own height over the floor under Shepard (the owner, 2026-11-17, at the council hearing's podium: "my
-// height is closer, but I'm still floating above where I should be"; research/69 item 44). An opening at his mark takes the
-// held view from his head bone, whose height follows the scene's animation (the hearing's pose held it 7 cm over his standing
-// reference: the drawn eyes 1.90 m over the podium for a player whose eyes are 1.84 m), and the floor lock stands down in the
-// conversation's mode. So while the view stands at his pawn (not walking apart, not seated), the drawn centre the host
-// reports (view.centreZ: the held view, the framing and the head's own pose) is brought to the floor under his cylinder
-// (Location.z - CollisionHeight, the floor lock's floor) plus the player's live standing eye height (view.stageEyeM, the floor
-// lock's eye): at 1 m/s for the opening's first 1.5 s (under its dip), 0.3 m/s after, nothing within 1 cm.
-// (gEyeFixUnits, gEyeFixLogged, gOpenedAtS: above, with gSeat.)
+// The old rule (research/69 item 44, 2026-11-17), kept only as the broken run `mevr convo eyeheight old` (the before of item 49):
+// while the view stands at his pawn, the drawn centre the host reports was eased to the floor under his cylinder plus the live
+// STAGE eye, 1 m/s for the opening's first 1.5 s, 0.3 m/s after, through the shared cw::EyeHeightStep (the sequels' too).
 void StepEyeHeight(ue3::Object* pawn, vr::host_view::State const& view, double dt) {
-    if (pawn == nullptr || gC.detached || SeatHolding() || !view.valid || !view.centreValid || !gInWorld) {
+    if (!gEyeHeightOld || pawn == nullptr || gC.detached || SeatHolding() || !view.valid || !view.centreValid || !gInWorld) {
         return;
     }
-    double const eyeM = view.stageEyeM > 0.5 && view.stageEyeM < 2.6 ? view.stageEyeM
-                        : gFloorNow && gFloorNow->valid ? static_cast<double>(gFloorNow->eyeHeight) : 0.0;
-    ue3::Object* const cylinder = gPawnCylinder.Read<ue3::Object*>(pawn).value_or(nullptr);
-    auto const height = cylinder != nullptr ? gCylinderHeight.Read<float>(cylinder) : std::nullopt;
+    auto const height = player::CollisionHalfHeight(pawn);
     auto const at = player::Location(pawn);
-    if (eyeM < 0.5 || !height || *height <= 0.0f || *height >= 300.0f || !at) {
+    if (!height || !at) {
         return;
     }
-    double const floor = at->z - *height;
-    double const err = floor + eyeM * kUnitsPerMeter - view.centreZ;
-    if (std::abs(err) <= 1.0) {
-        return;
-    }
-    double const rate = (gOpenedAtS >= 0.0 && Seconds() - gOpenedAtS < 1.5 ? 1.0 : 0.3) * kUnitsPerMeter;
-    double const step = std::clamp(err, -rate * std::clamp(dt, 0.0, 0.1), rate * std::clamp(dt, 0.0, 0.1));
+    cw::EyeHeightFacts facts;
+    facts.floorZ = at->z - *height;
+    facts.eyeM = view.stageEyeM > 0.5 && view.stageEyeM < 2.6 ? view.stageEyeM
+                 : gFloorNow && gFloorNow->valid ? static_cast<double>(gFloorNow->eyeHeight) : 0.0;
+    facts.drawnZ = view.centreZ;
+    facts.unitsPerMeter = kUnitsPerMeter;
+    facts.dtS = dt;
+    facts.opening = gOpenedAtS >= 0.0 && Seconds() - gOpenedAtS < 1.5;
+    double const step = cw::EyeHeightStep(facts);
     gC.hold.z += step;
     gC.follow.place.z += step;
     gEyeFixUnits += std::abs(step);
-    if (!gEyeFixLogged && std::abs(err) > 3.0) {
+    double const err = facts.floorZ + facts.eyeM * kUnitsPerMeter - view.centreZ;
+    if (!gEyeFixLogged && std::abs(err) > 3.0 && step != 0.0) {
         gEyeFixLogged = true;
-        log::Info("convo: at {:.1f} s the drawn eyes are {:.2f} m over the floor under Shepard, the player's {:.2f} m: the view goes {} by {:.2f} m",
-            Seconds(), (view.centreZ - floor) / kUnitsPerMeter, eyeM, err > 0 ? "up" : "down", std::abs(err) / kUnitsPerMeter);
+        log::Info("convo: at {:.1f} s the drawn eyes are {:.2f} m over the floor under Shepard, the player's {:.2f} m: the view goes {} by {:.2f} m "
+                  "(the old rule: mevr convo eyeheight old)", Seconds(), (view.centreZ - facts.floorZ) / kUnitsPerMeter, facts.eyeM,
+            err > 0 ? "up" : "down", std::abs(err) / kUnitsPerMeter);
+    }
+}
+
+// The held view's height is the player's on foot (the owner, 2026-11-30, after the council hearing: "I'd rather have a robust fix
+// to ensure that my height matches whatever my actual height is would be in game if I was just controlling my regular body";
+// research/69 item 49). Each tick that holds the view in the world says to the host what it stands on (core
+// vr::floor_lock::StandFor): at Shepard (the floor under his cylinder), apart from him while the view walks alone (the floor under
+// the player's own place, gC.detachedAt: HeldFloorView's), or nothing while he is seated (the seat sets the eye: StepSeat). The
+// host's floor lock then draws the eyes at that floor plus the live STAGE eye every frame (core Correct, as on foot: a crouch, a
+// ride and a cut's re-hold all come out right), and the held place's own height is set to where that puts it
+// (vr::floor_lock::HeldBaseZ), so the host's correction stays the head's move since this tick and a stand-down starts level.
+// Nothing eases, nothing is captured: the opening's head bone, a cut's re-hold and a ride decide only the place on the floor.
+void StepHeldHeight(ue3::Object* pawn, bool shown, vr::host_view::State const& view) {
+    namespace fl = vr::floor_lock;
+    gHeldWordSet = true;
+    auto const half = pawn != nullptr ? player::CollisionHalfHeight(pawn) : std::nullopt;
+    auto const at = pawn != nullptr ? player::Location(pawn) : std::nullopt;
+    fl::HeldStand const stand = half && at ? fl::StandFor({shown, SeatHolding(), gC.detached}) : fl::HeldStand::None;
+    double const floor = stand == fl::HeldStand::Apart ? gC.detachedAt.z - *half : at ? at->z - half.value_or(0.0) : 0.0;
+    player::SetHeldView(stand, floor, !gEyeHeightOld);
+    if (stand != gHeldStandLogged) {
+        log::Info("convo: at {:.1f} s the held view stands {}{}", Seconds(), fl::Name(stand),
+            stand == fl::HeldStand::None ? (shown ? " (seated: the seat sets the eye)" : "")
+            : gEyeHeightOld ? ": its height the old rule's (mevr convo eyeheight old)" : ": its height the floor lock's on foot, every frame");
+        gHeldStandLogged = stand;
+    }
+    if (stand == fl::HeldStand::None || gEyeHeightOld || !view.valid) {
+        return;
+    }
+    double const eyeM = view.stageEyeM > 0.2 && view.stageEyeM < 2.7 ? view.stageEyeM
+                        : gFloorNow && gFloorNow->valid ? static_cast<double>(gFloorNow->eyeHeight) : 0.0;
+    auto const basis = engine::ToBasis(engine::UnrealRotation{gC.holdRotation.pitch, gC.holdRotation.yaw, gC.holdRotation.roll});
+    double const commonZ = basis.right.z * view.offsetRight + basis.up.z * view.offsetUp + basis.forward.z * view.offsetForward;
+    if (auto const z = fl::HeldBaseZ(floor, eyeM, view.unitsPerMeter, commonZ)) {
+        double const step = *z - gC.hold.z;
+        gC.hold.z = *z;
+        gC.follow.place.z += step;
     }
 }
 
@@ -7814,6 +7850,8 @@ bool TickMoment(Link const& link, ue3::Object* pawn, std::optional<std::uint8_t>
     gMomentShepardAt = gMoment.pawnAt;
     std::optional<engine::TrackingFrame> frame;
     vr::host_view::State const view = vr::host_view::Latest();
+    // The held view's height: the floor lock's on foot (research/69 item 49; the moments too since 2026-11-30).
+    StepHeldHeight(pawn, gPov.location != nullptr && now - gPov.pointerMs < 500, view);
     if (view.valid && gInWorld) {
         frame = engine::FromCameraView(engine::UnrealVector{gC.hold.x, gC.hold.y, gC.hold.z},
             engine::UnrealRotation{gC.holdRotation.pitch, gC.holdRotation.yaw, gC.holdRotation.roll}, {view.lookPitch, view.lookYaw, 0},
@@ -8834,6 +8872,16 @@ bool WantsScriptHook() {
 }
 
 void Tick(double deltaSeconds, Link const& link) {
+    // A tick that holds no view in the world says so to the host's floor lock (StepHeldHeight says the word when one is held).
+    struct HeldWordEnd {
+        ~HeldWordEnd() {
+            if (!gHeldWordSet) {
+                player::SetHeldView(vr::floor_lock::HeldStand::None, 0.0, false);
+                gHeldStandLogged = vr::floor_lock::HeldStand::None;
+            }
+            gHeldWordSet = false;
+        }
+    } heldWordEnd;
     gLink = link;
     gFloorNow = link.floor;
     RefreshSettings();
@@ -8975,7 +9023,10 @@ void Tick(double deltaSeconds, Link const& link) {
     // on the game camera; before the host shows the world (its first frames), the frame on foot moved to the held place.
     std::optional<engine::TrackingFrame> frame;
     vr::host_view::State const view = vr::host_view::Latest();
-    StepEyeHeight(pawn, view, deltaSeconds);  // the eyes at the player's own height over the floor under Shepard
+    StepEyeHeight(pawn, view, deltaSeconds);  // the old rule's easing: only in the broken run `mevr convo eyeheight old`
+    // The eyes at the player's own height over the floor under Shepard: the floor lock's on foot (research/69 item 49). Not in the
+    // opening's first half second: the view is still the one on foot (its base the floor lock's), Shepard perhaps at a mark.
+    StepHeldHeight(pawn, gPov.location != nullptr && now - gPov.ms < 500 && gC.openingDone, view);
     if (view.valid && gInWorld) {
         frame = engine::FromCameraView(engine::UnrealVector{gC.hold.x, gC.hold.y, gC.hold.z},
             engine::UnrealRotation{gC.holdRotation.pitch, gC.holdRotation.yaw, gC.holdRotation.roll}, {view.lookPitch, view.lookYaw, 0},
@@ -9384,6 +9435,19 @@ std::string Command(std::string const& rest) {
             log::Info("convo: markhead {} ({})", w, gMarkHeadOld ? "a fixed bug brought back for a broken run" : "as built");
         }
         return std::format("convo: Shepard's head for the player's place: {}", gMarkHeadOld ? "old (scaled about the view: a broken run)" : "new");
+    }
+    if (verb == "eyeheight") {
+        // A broken run (research/69 item 49): `eyeheight old` brings back the old rule (the opening's height from the head bone or
+        // the view on foot, then eased at 1 m/s and 0.3 m/s; no held lock in the host), `eyeheight live` the rule (the floor
+        // lock's height every frame). Never set otherwise.
+        std::string w;
+        words >> w;
+        if (w == "old" || w == "live") {
+            gEyeHeightOld = w == "old";
+            log::Info("convo: eyeheight {} ({})", w, gEyeHeightOld ? "a fixed bug brought back for a broken run" : "as built");
+        }
+        return std::format("convo: the held view's height: {}", gEyeHeightOld ? "old (eased toward the player's: a broken run)"
+                                                                               : "live (the floor lock's on foot, every frame)");
     }
     if (verb == "endfacing") {
         std::string w;

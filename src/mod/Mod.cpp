@@ -2063,7 +2063,7 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         game::head_tracking::RefreshGameMode();
         if (gHostOwnsVr && MEVR_HOST_HAS(setFloorLockSample) && gHost->setFloorLockSample != nullptr &&
             gHost->floorLockSampleSize == sizeof(vr::floor_lock::PawnSample)) {
-            auto const sample = game::player::FloorLockSample();
+            auto const sample = game::player::PublishedFloorLockSample();  // with the held view's word (research/69 item 49)
             gHost->setFloorLockSample(&sample);
         }
     }

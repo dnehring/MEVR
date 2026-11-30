@@ -52,6 +52,11 @@ struct MoveLog {
 };
 MoveLog gMoveLog;
 vr::calibration::SeatedMotion gSeatedMotion; // game/render-build thread, shared by both eyes
+// The held view's height, measured each frame (core HeldWatch; research/69 item 49): its stretches, steps and largest error.
+fl::HeldWatch gHeldWatch;
+unsigned gHeldJumpsLogged = 0;      // this stretch's jump lines (the rest counted in its summary)
+unsigned gHeldFloorStepsLogged = 0;
+std::uint64_t gHeldLastMs = 0;      // the last frame fed (a gap of frames without one ends the stretch)
 std::uint64_t gLogMs = 0;
 double gLoggedCorrection = 0.0;
 double gLoggedHeight = 0.0;
@@ -89,6 +94,7 @@ void Queue(vr::host_view::State const& view, vr::floor::State const& floor, bool
     p.floor = floor;
     p.arm = mevr::host::renderer::HeadArmSequence();
     p.context.world = view.valid && ordinaryWorld;
+    p.context.view = view.valid;  // a held world view's lock needs a drawn world view, not the ordinary on-foot one
     p.context.firstPerson = mevr::host::renderer::FirstPersonOwned();
     // The shared menu is an overlay over this same world: hiding its controller
     // input must not lower the view to the native camera height. Ordinary-world,
@@ -114,6 +120,7 @@ void Reset() {
     gPawn = {};
     gMoveHold.Reset();
     gMoveLog = {};
+    gHeldWatch = fl::HeldWatch{};
     gManualHeight = 0.0f;
     vr::host_view::Reset();
 }
@@ -144,14 +151,15 @@ float Translate(bool replay, float rawCameraZ, float rightZ, float upZ, float fo
         auto const position = gPair.context.pawn.seated ? vr::calibration::PlayPosition::Seated
                                                        : vr::calibration::PlayPosition::Standing;
         if (position == vr::calibration::PlayPosition::Standing) gSeatedMotion.Reset();
-        auto const seatedEye = fl::Applies(gPair.context) && gPair.view.valid
+        auto const seatedEye = (fl::Applies(gPair.context) || fl::HeldApplies(gPair.context)) && gPair.view.valid
             ? gSeatedMotion.Eye(position, gPair.context.pawn.standingEyeM,
                 fl::ValidFloor(gPair.floor, now) ? std::optional<double>(gPair.floor.eyeHeight) : std::nullopt,
                 gPair.view.head.position.y, gPair.floor.sessions, gPair.floor.recenters)
             : std::nullopt;
         fl::Result const fresh = fl::Correct(gPair.context, gPair.floor, now, rawCameraZ, commonZ, gPair.view.unitsPerMeter, seatedEye);
+        // (A held view's lock is no traversal move's: its hold is the mod's, its floor the held one.)
         bool const eligible = gPair.context.enabled && gPair.context.world && gPair.context.firstPerson && gPair.view.valid &&
-            gPair.context.pawn.pawn && fl::Fresh(gPair.context.pawn.timeMs, now) && !gPair.context.menu;
+            gPair.context.pawn.pawn && fl::Fresh(gPair.context.pawn.timeMs, now) && !gPair.context.menu && !fresh.held;
         fl::MoveInput moveIn;
         moveIn.fresh = fresh;
         moveIn.moving = gPair.context.pawn.traversalMove;
@@ -212,7 +220,9 @@ float Translate(bool replay, float rawCameraZ, float rightZ, float upZ, float fo
                 gPairResult.centreZ - eyeBefore, gPairResult.correction);
         }
         auto& view = gPair.view;
-        view.floorLocked = gPairResult.active;
+        // `floorLocked` stays the on-foot lock's (arm IK, body scale and the on-foot holds read it so); a held view's lock shows
+        // in centreZ, floorCorrection and pawnFloorZ (its held floor).
+        view.floorLocked = gPairResult.active && !gPairResult.held;
         view.centreValid = gPair.context.enabled && view.valid && std::isfinite(gPairResult.centreZ);
         view.centreZ = gPairResult.centreZ;
         view.pawnFloorZ = gPair.context.pawn.floorZ;
@@ -223,13 +233,57 @@ float Translate(bool replay, float rawCameraZ, float rightZ, float upZ, float fo
             std::lock_guard lock(gMutex);
             if (gPair.sequence == gPending.sequence) vr::host_view::Publish(view, view.timeMs);
         }
+        // The held view's height, measured (research/69 item 49): the frames the mod says a held view stands at Shepard or apart
+        // from him, the rule on or off (its broken run), against the eye the lock uses.
+        {
+            auto const stand = static_cast<fl::HeldStand>(gPair.context.pawn.heldStand);
+            bool const heldFrame = view.valid && stand != fl::HeldStand::None && gPair.context.pawn.floorValid &&
+                fl::Fresh(gPair.context.pawn.timeMs, now);
+            fl::HeldFrame frame;
+            frame.stand = heldFrame ? stand : fl::HeldStand::None;
+            frame.lock = gPairResult.held;
+            frame.centreZ = gPairResult.centreZ;
+            frame.floorZ = gPair.context.pawn.floorZ;
+            frame.eyeM = gPair.context.pawn.seated && seatedEye ? *seatedEye : static_cast<double>(gPair.floor.eyeHeight);
+            if (gPairResult.held) frame.eyeM += std::clamp(std::isfinite(gPair.context.heightOffsetM) ? gPair.context.heightOffsetM : 0.0, -0.5, 0.5);
+            frame.unitsPerMeter = view.unitsPerMeter;
+            frame.ms = now;
+            fl::HeldNote const note = gHeldWatch.Feed(frame);
+            fl::HeldStretch const& st = gHeldWatch.Stretch();
+            if (note.began) {
+                gHeldJumpsLogged = gHeldFloorStepsLogged = 0;
+                log::Info("floor lock: a held view stands {}: the eyes {:.3f} m over its floor, the player's {:.3f} m ({:+.3f} m); "
+                          "the held lock {}", fl::Name(stand), note.overFloorM, frame.eyeM, note.errorM,
+                    gPairResult.held ? "on: the floor lock's height every frame" : "off (the old rule: `mevr convo eyeheight old`)");
+            }
+            if ((note.jump || note.standChanged) && gHeldJumpsLogged < 24) {
+                ++gHeldJumpsLogged;
+                log::Info("floor lock: held {}: the eyes' height stepped {:+.3f} m in one frame ({:.0f} ms): now {:.3f} m over the floor, "
+                          "the player's {:.3f} m ({:+.3f} m); the floor stepped {:+.3f} m{}", fl::Name(stand), note.stepM,
+                    static_cast<double>(now - gHeldLastMs), note.overFloorM, frame.eyeM, note.errorM, note.floorStepM,
+                    note.standChanged ? " (the stand changed)" : "");
+            }
+            if (note.floorStep && !note.jump && gHeldFloorStepsLogged < 12) {
+                ++gHeldFloorStepsLogged;
+                log::Info("floor lock: held {}: the floor stepped {:+.3f} m in one frame and the eyes went with it ({:.3f} m over it, "
+                          "{:+.3f} m)", fl::Name(stand), note.floorStepM, note.overFloorM, note.errorM);
+            }
+            if (note.ended) {
+                log::Info("floor lock: the held view ended after {:.1f} s ({} frames, {} with the held lock): the eyes' largest error "
+                          "{:+.3f} m ({:.1f} s in), {} step(s) over 3 cm in a frame (the largest {:+.3f} m), the floor stepped over 3 cm "
+                          "{} time(s) (the largest {:+.3f} m)",
+                    static_cast<double>(gHeldLastMs - st.beganMs) / 1000.0, st.frames, st.lockedFrames, st.maxErrorM,
+                    static_cast<double>(st.maxAtMs - st.beganMs) / 1000.0, st.jumps, st.maxStepM, st.floorSteps, st.maxFloorStepM);
+            }
+            if (heldFrame) gHeldLastMs = now;
+        }
         if (fl::Applies(gPair.context) && !gPair.context.pawn.seated && !fl::ValidFloor(gPair.floor, now) && !gWarned) {
             gWarned = true;
             log::Warn("floor lock: no fresh valid STAGE/LOCAL_FLOOR sample; using the old camera behaviour");
         }
         bool const changed = std::abs(gPairResult.correction - gLoggedCorrection) > 0.1 ||
             std::abs(view.stageEyeM - gLoggedHeight) > 0.001;
-        if (gPairResult.active && (gLogMs == 0 || now - gLogMs >= (changed ? 1000u : 10000u))) {
+        if (gPairResult.active && !gPairResult.held && (gLogMs == 0 || now - gLogMs >= (changed ? 1000u : 10000u))) {
             gLogMs = now;
             gLoggedCorrection = gPairResult.correction;
             gLoggedHeight = view.stageEyeM;
@@ -242,13 +296,15 @@ float Translate(bool replay, float rawCameraZ, float rightZ, float upZ, float fo
         std::string const status = std::format("{{\"enabled\": {}, \"active\": {}, \"rawCameraZ\": {}, \"pawnFloorZ\": {}, "
             "\"stageEyeM\": {}, \"correction\": {}, \"centreZ\": {}, \"floorSequence\": {}, \"floorTimeMs\": {}, \"unitsPerMeter\": {}, "
             "\"finalEyeM\": {}, \"viewArm\": {}, \"source\": \"{}\", \"seated\": {}, \"standingEyeM\": {}, \"heightOffsetM\": {}, "
-            "\"moveHold\": \"{}\"}}",
+            "\"moveHold\": \"{}\", \"held\": \"{}\", \"heldLock\": {}, \"heldMaxErrorM\": {}, \"heldJumps\": {}}}",
             gPair.context.enabled, view.floorLocked, number(rawCameraZ), number(view.pawnFloorZ), number(view.stageEyeM),
             number(view.floorCorrection), number(view.centreZ), view.floorSequence, gPair.floor.timeMs, number(view.unitsPerMeter),
             view.unitsPerMeter > 0.0f ? number((view.centreZ - view.pawnFloorZ) / view.unitsPerMeter) : "null",
             gPair.arm, vr::floor::Name(gPair.floor.source), gPair.context.pawn.seated, number(gPair.context.pawn.standingEyeM),
             number(gPair.context.heightOffsetM),
-            phase == fl::MoveHold::Phase::Moving ? "moving" : phase == fl::MoveHold::Phase::Settling ? "settling" : "none");
+            phase == fl::MoveHold::Phase::Moving ? "moving" : phase == fl::MoveHold::Phase::Settling ? "settling" : "none",
+            gHeldWatch.On() ? fl::Name(static_cast<fl::HeldStand>(gPair.context.pawn.heldStand)) : "none", gPairResult.held,
+            number(gHeldWatch.Stretch().maxErrorM), gHeldWatch.Stretch().jumps);
         std::lock_guard lock(gMutex);
         gStatus = status;
     } else if (gPair.context.enabled) {
@@ -271,7 +327,8 @@ namespace MELEVR::MevrBridge {
 bool FloorLockEnabled() noexcept { return mevr::host::floor_lock::Enabled(); }
 void FloorViewLook(bool* on, float* yaw, float* pitch, std::uint64_t* arm) noexcept {
     using namespace mevr::host::floor_lock;
-    if (!gPairResult.active) return;
+    // The on-foot lock's look latch only: a held view keeps the renderer's own look (its height alone is the lock's).
+    if (!gPairResult.active || gPairResult.held) return;
     *on = gPair.view.headLook;
     *yaw = static_cast<float>(-gPair.view.lookYaw);
     *pitch = static_cast<float>(gPair.view.lookPitch);

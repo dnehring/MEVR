@@ -45,6 +45,14 @@ std::optional<ue3::Rotator> Rotation(ue3::Object const* actor);
 std::optional<double> CollisionHalfHeight(ue3::Object* pawn);
 // Stable cylinder floor and actual on-foot camera ownership; reflection failures stand down.
 vr::floor_lock::PawnSample FloorLockSample();
+// The held view's word for the host's floor lock (vr::floor_lock::HeldStand; research/69 item 49): the conversation world's
+// adapters say it with each tick that holds a view in the world, `apartFloorZ` the floor under the player's own place when the
+// view walks apart from Shepard (his own floor is read at the camera update), `lock` false for the broken run. A tick that holds
+// none says None (it also goes stale after 250 ms).
+void SetHeldView(vr::floor_lock::HeldStand stand, double apartFloorZ, bool lock);
+// FloorLockSample with the held view's word: what the host is sent (at the camera update and each mod tick). A held view's floor
+// replaces the on-foot one in floorZ/floorValid; FloorLockSample itself stays the on-foot reading its other readers want.
+vr::floor_lock::PawnSample PublishedFloorLockSample();
 // Register before installing ProcessEvent handlers; refresh at the camera update as well as each mod tick.
 void PublishFloorLockOnCamera(void (*publish)(vr::floor_lock::PawnSample const*));
 std::optional<bool> Crouched(ue3::Object const* pawn);

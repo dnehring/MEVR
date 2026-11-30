@@ -273,7 +273,13 @@ First-person conversations and moments (ME1's, the rules the sequels' `game/Sequ
   seat** (`PlayerSeated`: his animated head under 0.62 m above his place for 0.5 s, not crouched); **the view sits with him**
   (`StepSeat`, any conversation in the world: his head 15 cm under his standing height, the view follows it into the seat and
   back up, 1 m/s, a 4 cm deadband, the legs the seat's), and the dancer's seat at Chora's Den is a seated scene
-  (`cw::IsSeatedScene`, the scan's `SEATED_IN_WORLD`: staged, no longer a set piece; research/69 item 43); the stances follow
+  (`cw::IsSeatedScene`, the scan's `SEATED_IN_WORLD`: staged, no longer a set piece; research/69 item 43); **the eyes are at the
+  player's own height every frame, as on foot** (the owner, 2026-11-30; research/69 item 49; the floor lock's held views,
+  [hands-and-body.md](hands-and-body.md)): in a conversation after its opening's first half second and in a moment, ME1 and the
+  sequels alike, the held view's height is the floor under Shepard plus the live STAGE eye (a crouch lowers it, a ride carries it),
+  the floor under the player's own place while the view walks apart from him, the seat's while he sits; the opening's head bone,
+  a cut's re-hold and a ride set only the place on the floor (`StepHeldHeight`, `vr::floor_lock::StandFor`/`HeldBaseZ`; item 44's
+  easing, `StepEyeHeight` with `cw::EyeHeightStep`, is the broken run `mevr convo eyeheight old`); the stances follow
   a whole scene (`begin`, after each dip and walk, whenever someone moved a metre or turned 40 degrees; bystanders as `others`);
   logs `convo: circle:`, `convo: squad:`, `convo: stance:`, `convo: eyes:`, `convo: steer:`;
   while it walks, his hidden (unposed) head bone never moves the view, nor for 1.5 s after he is shown again

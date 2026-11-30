@@ -386,5 +386,134 @@ int RunFloorLockTests() {
         cold.Step(in(stepFresh, true, 1090.0, 1192.0));
         CHECK(cold.Holding());  // the next move does
     }
+
+    // A held world view's height is the floor lock's on foot (research/69 item 49, the owner's rule of 2026-11-30): the floor under
+    // Shepard plus the live STAGE eye every frame, whatever the held place's own height (an opening from his head bone, a cut's
+    // re-hold, a ride); seated, it is the seat's; the broken run's (no lock) is the held place plus the head's offsets.
+    {
+        auto heldAt = [](double floorZ, fl::HeldStand stand = fl::HeldStand::Shepard, bool lock = true) {
+            fl::Context k;
+            k.world = false;  // a conversation (mode 5) or a moment (mode 6): never the ordinary on-foot world
+            k.view = true;
+            k.firstPerson = true;
+            k.pawn.pawn = true;
+            k.pawn.onFoot = false;
+            k.pawn.floorValid = true;
+            k.pawn.floorZ = floorZ;
+            k.pawn.timeMs = 1000;
+            k.pawn.heldStand = static_cast<std::uint8_t>(stand);
+            k.pawn.heldLock = lock;
+            return k;
+        };
+        auto Near = [](double a, double b) { return std::abs(a - b) < 1e-3; };  // float eye heights
+        // The stands, in one place: shown and standing at him, apart while the view walks alone, nothing seated or not shown.
+        CHECK(fl::StandFor({true, false, false}) == fl::HeldStand::Shepard);
+        CHECK(fl::StandFor({true, false, true}) == fl::HeldStand::Apart);
+        CHECK(fl::StandFor({true, true, false}) == fl::HeldStand::None);
+        CHECK(fl::StandFor({true, true, true}) == fl::HeldStand::None);
+        CHECK(fl::StandFor({false, false, false}) == fl::HeldStand::None);
+        // The replayed heights (the owner's calibrated 1.973 m, a 1.60 m player, the null driver's 1.7526): the eyes there over his
+        // floor at every held place's height (his head bone 0.7 m high or low, the hearing's pose) and with the head's offsets.
+        for (float eyeM : {1.973f, 1.60f, 1.7526f}) {
+            for (double units : {50.0, 100.0}) {
+                for (double raw : {1000.0 + units * 1.0, 1000.0 + units * 1.9, 1000.0 + units * 2.6}) {
+                    for (double common : {-4.1, 0.0, 22.5}) {
+                        auto const r = fl::Correct(heldAt(1000.0), Sample(eyeM), 1000, raw, common, units);
+                        CHECK(r.active && r.held);
+                        CHECK(Near((r.centreZ - 1000.0) / units, eyeM));
+                        CHECK(Close(raw + common + r.correction, r.centreZ));
+                        // The mod's half: the held place at HeldBaseZ draws the same eyes with no correction to make.
+                        auto const base = fl::HeldBaseZ(1000.0, eyeM, units, common);
+                        CHECK(base && Near(*base + common, r.centreZ));
+                        CHECK(Near(fl::Correct(heldAt(1000.0), Sample(eyeM), 1000, *base, common, units).correction, 0.0));
+                    }
+                }
+            }
+        }
+        // A physical crouch (a 0.45 m squat from 1.60 m): the eyes go down 0.45 m with the head, as on foot.
+        auto const upright = fl::Correct(heldAt(1000.0), Sample(1.60f), 1000, 1180.0, 0.0, 100.0);
+        auto const squat = fl::Correct(heldAt(1000.0), Sample(1.15f), 1000, 1180.0, -45.0, 100.0);
+        CHECK(Near(upright.centreZ - squat.centreZ, 45.0));
+        CHECK(Near((squat.centreZ - 1000.0) / 100.0, 1.15));
+        // A ride of 2.33 m (the council chamber's): the floor under him rises tick by tick and the eyes keep their height over it
+        // whatever the held place does (carried along, or left behind).
+        for (int i = 0; i <= 30; ++i) {
+            double const floorZ = 1000.0 + 233.0 * i / 30.0;
+            for (double raw : {1180.0, 1180.0 + 233.0 * i / 30.0}) {
+                auto const r = fl::Correct(heldAt(floorZ), Sample(1.60f), 1000, raw, 0.0, 100.0);
+                CHECK(r.active && Near(r.centreZ, floorZ + 160.0));
+            }
+        }
+        // A cut that re-holds (the follower's jump of his head bone, 0.88 m and 0.4 m up): the eyes don't move.
+        auto const beforeCut = fl::Correct(heldAt(1000.0), Sample(1.60f), 1000, 1170.0, 3.0, 100.0);
+        auto const afterCut = fl::Correct(heldAt(1000.0), Sample(1.60f), 1000, 1210.0, 3.0, 100.0);
+        CHECK(Near(beforeCut.centreZ, afterCut.centreZ));
+        // Apart from him (the view walking to his mark): the floor given is the player's own place's.
+        auto const apart = fl::Correct(heldAt(1040.0, fl::HeldStand::Apart), Sample(1.60f), 1000, 1300.0, 0.0, 100.0);
+        CHECK(apart.active && apart.held && Near(apart.centreZ, 1200.0));
+        // The seat untouched: no stand while seated, so the held place and the head's offsets as before (the seat's eye).
+        auto const seat = fl::Correct(heldAt(1000.0, fl::HeldStand::None), Sample(1.60f), 1000, 1105.0, 2.0, 100.0);
+        CHECK(!seat.active && !seat.held && seat.correction == 0.0 && Close(seat.centreZ, 1107.0));
+        // The broken run (`mevr convo eyeheight old`): the stand is said, the lock off: nothing corrected.
+        auto const old = fl::Correct(heldAt(1000.0, fl::HeldStand::Shepard, false), Sample(1.60f), 1000, 1230.0, 2.0, 100.0);
+        CHECK(!old.active && Close(old.centreZ, 1232.0));
+        // Gates: no drawn world view, a menu, the lock disabled, a stale pawn sample, no floor, no STAGE eye: nothing.
+        auto gate = [&](fl::Context const& k, floor::State const& s2 = Sample(1.60f)) {
+            return !fl::Correct(k, s2, 1000, 1230.0, 0.0, 100.0).active;
+        };
+        auto k = heldAt(1000.0); k.view = false; CHECK(gate(k));
+        k = heldAt(1000.0); k.menu = true; CHECK(gate(k));
+        k = heldAt(1000.0); k.enabled = false; CHECK(gate(k));
+        k = heldAt(1000.0); k.pawn.timeMs = 700; CHECK(gate(k));
+        k = heldAt(1000.0); k.pawn.floorValid = false; CHECK(gate(k));
+        k = heldAt(1000.0); k.pawn.heldStand = 7; CHECK(gate(k));
+        floor::State none = Sample(1.60f); none.valid = false; CHECK(gate(heldAt(1000.0), none));
+        // The held word wins over the on-foot gates (a moment under a matinee's camera on foot): the held floor, Result::held.
+        auto both = Ordinary();
+        both.view = true;
+        both.pawn.heldStand = static_cast<std::uint8_t>(fl::HeldStand::Apart);
+        both.pawn.heldLock = true;
+        both.pawn.floorZ = 900.0;
+        auto const wins = fl::Correct(both, Sample(1.60f), 1000, 1400.0, 0.0, 100.0);
+        CHECK(wins.active && wins.held && Near(wins.centreZ, 1060.0));
+        CHECK(!fl::Correct(Ordinary(), Sample(1.60f), 1000, 1400.0, 0.0, 100.0).held);  // on foot is not held
+        // HeldBaseZ refuses what the lock would.
+        CHECK(!fl::HeldBaseZ(1000.0, 0.1, 100.0, 0.0) && !fl::HeldBaseZ(1000.0, 2.8, 100.0, 0.0));
+        CHECK(!fl::HeldBaseZ(NAN, 1.6, 100.0, 0.0) && !fl::HeldBaseZ(1000.0, 1.6, 0.0, 0.0) && !fl::HeldBaseZ(1000.0, 1.6, 100.0, NAN));
+
+        // The measure: a stretch of held frames, its largest error, the error's steps over 3 cm and the floor's steps apart.
+        fl::HeldWatch watch;
+        auto frame = [](double centreZ, double floorZ, double eyeM, std::uint64_t ms, fl::HeldStand stand = fl::HeldStand::Shepard) {
+            fl::HeldFrame f;
+            f.stand = stand;
+            f.lock = true;
+            f.centreZ = centreZ;
+            f.floorZ = floorZ;
+            f.eyeM = eyeM;
+            f.unitsPerMeter = 100.0;
+            f.ms = ms;
+            return f;
+        };
+        auto n = watch.Feed(frame(1190.0, 1000.0, 1.60, 100));  // 0.30 m high: the old opening's head bone
+        CHECK(n.began && Near(n.errorM, 0.30) && Near(n.overFloorM, 1.90) && watch.On());
+        n = watch.Feed(frame(1188.0, 1000.0, 1.60, 111));       // eased 2 cm: not over 3 cm
+        CHECK(!n.jump && Near(n.stepM, -0.02));
+        n = watch.Feed(frame(1160.0, 1000.0, 1.60, 122));       // a cut re-held 28 cm lower: a jump
+        CHECK(n.jump && Near(n.stepM, -0.28) && !n.floorStep);
+        n = watch.Feed(frame(1393.0, 1233.0, 1.60, 133));       // the floor rose 2.33 m and the eyes with it: a floor step, no jump
+        CHECK(!n.jump && n.floorStep && Near(n.floorStepM, 2.33) && Near(n.errorM, 0.0));
+        n = watch.Feed(frame(1348.0, 1233.0, 1.15, 144));       // a squat: the eye and the view down together
+        CHECK(!n.jump && Near(n.errorM, 0.0));
+        n = watch.Feed(frame(1348.0, 1233.0, 1.15, 155, fl::HeldStand::Apart));
+        CHECK(n.standChanged && !n.jump);
+        fl::HeldFrame gone;
+        n = watch.Feed(gone);
+        CHECK(n.ended && !watch.On());
+        CHECK(watch.Stretch().frames == 6 && watch.Stretch().lockedFrames == 6 && watch.Stretch().jumps == 1);
+        CHECK(Near(watch.Stretch().maxErrorM, 0.30) && watch.Stretch().maxAtMs == 100 && Near(watch.Stretch().maxStepM, -0.28));
+        CHECK(watch.Stretch().floorSteps == 1 && Near(watch.Stretch().maxFloorStepM, 2.33));
+        CHECK(!watch.Feed(gone).ended);  // ended once
+        CHECK(watch.Feed(frame(1160.0, 1000.0, 1.60, 200)).began && watch.Stretch().frames == 1);  // a new stretch starts clean
+    }
     return gFailures;
 }
