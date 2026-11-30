@@ -264,20 +264,39 @@ void TestPowerHold() {
         in.nowMs = now;
         return pad::PowerHoldFromStickClick(s, in);
     };
-    // A hold: nothing until kPowerHoldMs, then open once; the release closes it.
+    // A hold: nothing until kPowerHoldMs, then open once; it stays up after the release, the next click closes it (2026-11-29).
     CHECK(!step(true, 0).open && s.phase == Phase::Pending);
     CHECK(!step(true, pad::kPowerHoldMs - 1).open);
     pad::PowerHoldStep const opened = step(true, 1);
     CHECK(opened.open && !opened.close && s.phase == Phase::Open);
     CHECK(!step(true, 2000).open);  // held on: no second open
-    pad::PowerHoldStep const closed = step(false, 10);
-    CHECK(closed.close && !closed.open && s.phase == Phase::Idle);
-    // A tap: nothing at all, ever.
+    pad::PowerHoldStep const released = step(false, 10);
+    CHECK(!released.close && !released.open && s.phase == Phase::Open);
+    pad::PowerHoldStep const closed = step(true, 3000);
+    CHECK(closed.close && !closed.open && s.phase == Phase::Ignored);
+    CHECK(!step(false, 50).open && s.phase == Phase::Idle);
+    // A tap: open once the double-click window has passed, then the next click closes it.
     now += 1000;
     pad::PowerHoldStep const tapDown = step(true, 0);
     pad::PowerHoldStep const tapUp = step(false, 80);
-    pad::PowerHoldStep const tapLater = step(false, 1000);
-    CHECK(!tapDown.open && !tapUp.open && !tapUp.close && !tapLater.open && s.phase == Phase::Idle);
+    CHECK(!tapDown.open && !tapUp.open && s.phase == Phase::TapWait);
+    CHECK(!step(false, pad::kRbDoubleClickMs - 80).open);
+    CHECK(step(false, 1).open && s.phase == Phase::Open);
+    CHECK(step(true, 500).close);
+    step(false, 50);
+    // The game closed it (a power picked): the next click opens again instead of closing nothing.
+    now += 1000;
+    step(true, 0);
+    CHECK(step(true, pad::kPowerHoldMs).open);
+    step(false, 10);
+    pad::PowerWheelClosedByGame(s);
+    CHECK(s.phase == Phase::Idle);
+    now += 1000;
+    step(true, 0);
+    CHECK(step(true, pad::kPowerHoldMs).open);
+    step(false, 10);
+    CHECK(step(true, 200).close);
+    step(false, 10);
     // A double-click (the recenter), the second click held: neither opens.
     now += 1000;
     step(true, 0);
@@ -310,9 +329,11 @@ void TestPowerHold() {
     step(true, 0);
     in.stickX = 0.9f;
     CHECK(step(true, pad::kPowerHoldMs).open);
-    CHECK(step(false, 500).close);
+    CHECK(!step(false, 500).close);  // steering with the click let go: still up
     in.stickX = 0.0f;
-    // Not the source (or no clock): nothing opens; a wheel already open still closes at the release.
+    CHECK(step(true, 500).close);
+    step(false, 10);
+    // Not the source (or no clock): nothing opens; a wheel already open still closes at the next click.
     now += 1000;
     in.enabled = false;
     CHECK(!step(true, 0).open && !step(true, 1000).open);
@@ -322,7 +343,9 @@ void TestPowerHold() {
     step(true, 0);
     CHECK(step(true, pad::kPowerHoldMs).open);
     in.enabled = false;
-    CHECK(step(false, 10).close);
+    CHECK(!step(false, 10).close);
+    CHECK(step(true, 300).close);
+    step(false, 10);
     in.enabled = true;
     pad::PowerHold noClock;
     pad::RbClickInput none;

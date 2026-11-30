@@ -113,6 +113,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   only where the stick has put Shepard. `[Cover] scripted = 0` gives the scripts the game's own answer again. **The cover
   tutorials themselves are skipped**: the steps that wait for you to take cover (and move along it) go on at once, since VR
   cover is just your body behind something; `[Cover] scriptedTutorials = body` makes them wait for your body instead.
+- **The game's power wheel stays up after a right stick click.** Click the right stick once (or hold it) and the wheel with your
+  squad's powers opens and stays open while you steer it with the stick; click again to close it. A double click is still the
+  recenter.
 - **Voice orders: "use your powers" works.** "Jacob, use your biotics" (or "your powers", "abilities") has him use one of his
   own powers, the first one ready; and a power or attack order with no target named, aimed at or looked at goes to the nearest
   enemy instead of being refused.

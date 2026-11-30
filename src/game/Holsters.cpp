@@ -595,8 +595,8 @@ void TickPowerHold(vr::controllers::State const& controllers) {
             gPowerOpened = InMode(after, Mode::PowerWheel);
             gPowerOpens += gPowerOpened ? 1 : 0;
             gPowerRefused += gPowerOpened ? 0 : 1;
-            log::Info("holsters: the right stick click held {} ms: {} {}", gamepad::kPowerHoldMs, kEnterPowerWheelName,
-                gPowerOpened ? std::string("opened the game's power wheel")
+            log::Info("holsters: the right stick click (a tap, or held {} ms): {} {}", gamepad::kPowerHoldMs, kEnterPowerWheelName,
+                gPowerOpened ? std::string("opened the game's power wheel (it stays up: click again to close it)")
                              : std::format("didn't open it (game mode {} after the call: combat not allowed here?)",
                                    after ? std::to_string(*after) : std::string("unknown")));
         }
@@ -609,10 +609,18 @@ void TickPowerHold(vr::controllers::State const& controllers) {
         wheel = pc != nullptr && player::IsBioPlayerController(pc) ? ModeOf(pc, gGameModePowerWheel, &now) : nullptr;
     }
     bool const wheelOpen = wheel != nullptr && InMode(now, Mode::PowerWheel);
+    // The toggle (2026-11-29): a wheel seen open that the game has closed itself (a power picked, a cutscene) is over, so the
+    // next click opens it again instead of closing nothing.
+    if (gPowerHold.phase == gamepad::PowerHold::Phase::Open && gPowerWatch.asked && gPowerWatch.opened && !wheelOpen && !step.open) {
+        gamepad::PowerWheelClosedByGame(gPowerHold);
+        gPowerWatch.asked = gPowerWatch.opened = false;
+        gPowerOpened = false;
+        log::Info("holsters: the game closed its power wheel itself: the next right stick click opens it again");
+    }
     switch (gamepad::WatchPowerWheel(gPowerWatch, step, asked, wheelOpen, in.click, in.nowMs)) {
     case gamepad::PowerWheelClose::AtRelease:
         CallNoParms(wheel, gExitPowerWheel);
-        log::Info("holsters: the right stick click let go: SFXGameModePowerWheel.ExitPowerWheel (the game's power wheel closed)");
+        log::Info("holsters: the right stick clicked again: SFXGameModePowerWheel.ExitPowerWheel (the game's power wheel closed)");
         break;
     case gamepad::PowerWheelClose::Late:
         CallNoParms(wheel, gExitPowerWheel);

@@ -74,7 +74,8 @@ struct RbClickInput {
 // One step. True while the game should see RB.
 bool RbFromStickClick(RbClick& state, RbClickInput const& input);
 
-// The right stick click held opens the game's power wheel and letting go closes it; a tap does nothing (the user,
+// (Since 2026-11-29 a toggle: PowerHold::Phase.) Until then: the right stick click held opened the game's power wheel and
+// letting go closed it; a tap did nothing (the user,
 // 2026-11-05: hold only, the cast is the left hand's push, research/55). RB can't give that: the game's binding (OnHold
 // 0.3 EnterPowerWheel | OnTap 0.3 TryUseMappedPower) casts the mapped power for any RB shorter than its 0.3 s, so the
 // mod calls the wheel's own functions (game/holsters) and the host sends no RB from the click (Options::modPowerHold).
@@ -82,11 +83,15 @@ bool RbFromStickClick(RbClick& state, RbClickInput const& input);
 // Halcyon's double-click recenter (press to press within kRbDoubleClickMs) never opens it.
 inline constexpr std::uint64_t kPowerHoldMs = 300;  // the game's own hold time
 struct PowerHold {
+    // Since 2026-11-29 (the owner: the stick can't steer the wheel while its click is held) a toggle: a hold opens it at
+    // kPowerHoldMs as before, a tap opens it once kRbDoubleClickMs has passed without a second press (a double click stays the
+    // recenter), and it stays up after the release until the next press, which closes it.
     enum class Phase : std::uint8_t {
-        Idle,     // no press, or a press that's over (a tap: nothing)
+        Idle,     // no press, or a press that's over
         Pending,  // pressed alone, not yet held kPowerHoldMs
-        Open,     // the wheel was opened: it closes at the release
-        Ignored,  // this press doesn't open it
+        TapWait,  // a tap: waiting out the double-click window before it opens
+        Open,     // the wheel was opened: it closes at the next press
+        Ignored,  // this press doesn't open it (or it closed the wheel): until its release
     };
     Phase phase = Phase::Idle;
     bool down = false;              // the click, last step
@@ -94,9 +99,13 @@ struct PowerHold {
     std::uint64_t lastPressMs = 0;  // the last press Halcyon's double-click counts (0: none)
 };
 struct PowerHoldStep {
-    bool open = false;   // held kPowerHoldMs alone: open the wheel now
-    bool close = false;  // let go after it opened: close it now
+    bool open = false;   // held kPowerHoldMs alone, or a lone tap: open the wheel now
+    bool close = false;  // the next press after it opened: close it now
 };
+// The game closed the wheel itself (a power picked, a cutscene): an open state forgets it, so the next click opens again.
+inline void PowerWheelClosedByGame(PowerHold& state) {
+    if (state.phase == PowerHold::Phase::Open) state.phase = PowerHold::Phase::Idle;
+}
 // One step. `input.enabled`: a new press may open the wheel (one already open closes at the release either way);
 // `input.nowMs` a nonzero millisecond clock (0: nothing opens, a hold can't be told from a tap).
 PowerHoldStep PowerHoldFromStickClick(PowerHold& state, RbClickInput const& input);

@@ -147,9 +147,11 @@ PowerHoldStep PowerHoldFromStickClick(PowerHold& s, RbClickInput const& in) {
         }
         bool const deflected = std::abs(in.stickX) > kRbStickCentered || std::abs(in.stickY) > kRbStickCentered;
         if (s.phase == Phase::Open) {
-            // A release this step never saw: close first, and this press opens nothing.
+            // The wheel stays up after its press (the owner, 2026-11-29: steering it while holding the click doesn't work):
+            // the next click closes it, and counts toward no double-click.
             step.close = true;
             s.phase = Phase::Ignored;
+            s.lastPressMs = 0;
         } else if (!in.enabled || in.nowMs == 0 || second || in.reserved || in.otherClick || deflected) {
             s.phase = Phase::Ignored;
         } else {
@@ -162,18 +164,22 @@ PowerHoldStep PowerHoldFromStickClick(PowerHold& s, RbClickInput const& in) {
         if (in.otherClick || in.reserved || in.nowMs == 0) {
             s.phase = Phase::Ignored;
         } else if (!in.click) {
-            s.phase = Phase::Idle;  // a tap: nothing
+            s.phase = Phase::TapWait;  // a tap: it opens once no second click comes (that pair is the recenter)
         } else if (in.nowMs - s.pressMs >= kPowerHoldMs) {
             s.phase = Phase::Open;
             step.open = true;
         }
         break;
-    case Phase::Open:
-        if (!in.click) {
+    case Phase::TapWait:
+        if (!in.enabled || in.reserved || in.otherClick || in.nowMs == 0) {
             s.phase = Phase::Idle;
-            step.close = true;
+        } else if (in.nowMs - s.pressMs > kRbDoubleClickMs) {
+            s.phase = Phase::Open;
+            step.open = true;
         }
         break;
+    case Phase::Open:
+        break;  // up until the next click (or the game closes it: ClosedByGame)
     case Phase::Ignored:
         if (!in.click) {
             s.phase = Phase::Idle;
