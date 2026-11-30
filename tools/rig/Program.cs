@@ -97,6 +97,7 @@ internal static class Program
             "contents" => Contents.Run(args),
             "find" => Contents.Find(args),
             "colliders" => Colliders.Run(args),
+            "contact" => Contact.Run(args),
             "place" => Placement.Run(args),
             "census" => Census.Run(args),
             "sizes" => Sizes.Run(args),

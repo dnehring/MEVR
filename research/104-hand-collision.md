@@ -70,7 +70,9 @@ Facts the design rests on (each already in the repository):
 
 ## 3. People: the model's own surface
 
-Three sources, best first; a person uses the best one it has, and `mevr contact people` says which.
+Three sources; a person uses tier A if the file has their mesh, else (step 0, section 11) **tier C if the rig gets a human's
+full set of capsules from its bone names, tier B for any other rig** (the physics bodies are better than the capsules on
+creatures and worse on humans), and `mevr contact people` says which.
 
 ### 3.1 Tier A: shapes fitted to every character mesh (the fix for the owner's complaint)
 
@@ -263,14 +265,17 @@ in the bind pose and 2 cm or less in the test poses; worst 3 cm outside joints. 
 Each step is its own commit with its check. Steps 0, 1 and 3.1 to 3.2 need no game and can run as two lanes at once; the
 game runs are one at a time (`run-lock.ps1`, the caps of `cap-game-runs`).
 
-**Step 0. Measure what is there (offline).**
+**Step 0. Measure what is there (offline). Done 2026-11-30 except 0.4b and 0.5; results in section 11.**
 1. `mevr-rig contact --probe` and `mevr-contact-bench` (section 6) with tier C (today's `PartsFor` on the probe's skeleton)
    and tier B (the probe's physics bodies). *Check:* the table for the meshes above; the bench's own self-test on a made
    cylinder and sphere (sink and air 0 for an exact capsule).
 2. Every skeleton's bone names from `mevr-rig census --name .` against `ik::hand_contact::Classify`: which rigs tier C misses.
 3. Count scene people who are not pawns, per game (the skill `game-data-census`).
 4. Count drawn static meshes without line collision in ten levels a game (the same skill).
-   *Result:* section 6's table and these counts written into this note; the targets confirmed or changed.
+   4b. Weigh the prop count by mesh size and by what a level's playable bounds hold (the actors census gives only counts).
+   5. The bench's six test poses (each elbow and knee at 90 degrees, the shoulders raised, a bow: skin the vertices by their
+      weights, put the shapes on the posed bones), before step 1's targets are fixed.
+   *Result:* section 6's table and these counts written into this note (section 11); the targets confirmed or changed.
 
 **Step 1. The fitter.**
 1. `Colliders.Fit` takes its bone filter and radius caps as parameters (the hair's call unchanged: its files byte for byte
@@ -360,3 +365,70 @@ owner's verdict once. `docs/systems/hands-and-body.md` "Hand contact", the ledge
 - **Reading vertices at run time**: the game keeps none on the CPU.
 - **Bigger radii per race** typed by hand: the fault again one race later; the fitted file is the rule from the data.
 - **A commit of the fitted shapes**: they are the game's models in another form; built on the player's machine.
+
+## 11. Step 0 results (lane HC0, 2026-11-30, offline)
+
+**What ran.** `mevr-rig contact census` and `actors` on all three games (4,949, 6,543 and 7,947 packages, DLC included),
+`mevr-rig contact probe` per mesh, `mevr-contact-bench` (tools/contact-bench; tools/rig/README.md "Contact shapes"). The bench
+walks a 4.5 cm sphere in along the outward normal of about 3,000 sampled surface points of each rig's biggest body mesh, in the
+bind pose, and compares the first touch of the mesh with the first touch of the tier's shapes. **Sink** is how far deeper than
+the skin the hand went before the tier stopped it, **miss** is a walk the tier never stopped within 15 cm of the skin (the hand
+passes through the body); both in cm, feet left out. The mesh is a point set (vertices, edge midpoints, triangle centres), so
+differences under about 4 mm are noise. Tier A (the fitted shapes) does not exist yet, so it is not in the table; the first
+numbers for it come with step 1. **Not yet done: the six test poses** (a bent elbow, a raised shoulder), so the table is
+the stiff bind pose, which flatters every tier at the joints.
+
+**The table** (ALL regions but feet; mean sink / 95th percentile sink / miss, cm and %; tier C = today's capsules by bone name,
+tier B = the game's own physics bodies as the physics asset names them):
+
+| rig (biggest body mesh) | tier C today | tier B physics |
+|---|---|---|
+| human female, ME1 / ME2 / ME3 | 0.6 / 4.0 / 0% · 1.1 / 5.5 / 0% · 1.1 / 5.8 / 0% | 0.5 / 7.5 · 0.8 / 6.8 · 2.6 / 8.5 |
+| human male, ME1 / ME2 / ME3 | 1.8 / 6.2 / 0% · 2.6 / 9.5 / 1% · 4.0 / 12.2 / 2% | 1.7 / 8.8 · 4.5 / 12.8 · 4.3 / 12.8 |
+| asari (ME2, ME3) | 1.1 / 11.8 · 0.8 / 7.2 | 1.7 / 9.2 · 1.6 / 7.2 |
+| **krogan** (ME1, ME2, ME3) | **9.4 / 21.8 / 51%** · **9.5 / 22.2 / 51%** · **8.1 / 20.8 / 23%** | 4.8 / 15.0 / 7% · 4.1 / 15.0 / 4% · 5.7 / 18.0 / 8% |
+| **elcor** (all three) | **13.2-13.7 / 19.5 / 65-66%** | 4.2-4.6 / 17.5-18.2 / 7-8% |
+| **varren** (all three) | **6.4 / 19.2 / 63%** | 2.8-3.5 / 15-20 / 3% (ME3: 78%) |
+| turian | 4.4-6.8 / 15.5-18.8 / 5-11% | 2.3-5.2 / 10-13.8 / 2-3% |
+| geth | 1.0-4.4 / 6.8-16 / 3-12% | 2.1-2.9 / 9-14 / 1-21% |
+| salarian, quarian, drell, husk, hanar | 0.5-2.5 / 5-14 / 0-13% | 0.3-2.3 / 4.5-14 / 0-4% |
+
+**What it says.**
+
+1. **Your report holds, and it is the non-human rigs.** A krogan's chest, hump and pelvis are 8 to 9.5 cm deep on average and
+   half the walks at it never touch a capsule at all (51% on ME1 and ME2, 23% on ME3's rig); an elcor 13.5 cm and two thirds
+   missed; a varren 6.4 cm and 63% missed. The human rigs are close on average (0.6 to 4 cm) but their worst fifth is 4 to
+   12 cm: on the asari the breast region alone is 5.3 cm deep on average (95th 9.8 cm), the owner's case.
+2. **The game's physics bodies (tier B) are not a better tier everywhere.** They roughly halve the non-human errors (krogan 9.4
+   to 4.8) but are worse than today's capsules on human bodies (ME2 human male 2.6 to 4.5, ME3 human female 1.1 to 2.6): they
+   are coarse boxes. The fallback order of section 3 changes: **tier C for a rig that gets a human's full set of capsules;
+   tier B for any other rig** (and for any rig where C's set is short, below). Tier A replaces both once the file exists.
+3. **The bone-name census** (a rig "short" has fewer than 3 spine, a neck, a head, 2 of each arm part, 2 thighs, 2 shins):
+   ME1 14 of 34 skeletons (1,173 of 2,400 character meshes), ME2 21 of 56 (1,406 of 3,430), ME3 42 of 109 (1,714 of 4,827).
+   Most are head-only meshes (4 spine capsules, nothing else: the heads are their own components, section 3.1) and vehicles;
+   the real gaps are the creatures, which get no arms or legs at all: ME3's Atlas, swarmers, harvesters, brutes, scions and the
+   large Reaper forms, ME1's Thresher Maw and Rachni, ME2's Reaper-built units, and the Citadel crowd rigs. So the human and
+   humanoid rigs (the squad, almost every NPC) are covered by today's names; the creatures need tier A or B.
+4. **People who are not pawns exist, mostly as scenery.** Placed SkeletalMeshActors wearing a character mesh (counts across
+   level packages, DLC copies included, so only the proportions mean anything): ME1 730, ME2 2,083, ME3 1,136; on ME3 almost all
+   in the Citadel's crowd and decoration packages (40 to 44 per package), on ME2 1,225 in gameplay levels. Whether any of them
+   is reachable in a scene is the run-time check of step 2.4; the count says it cannot be dismissed on ME2 and ME3. The count
+   of placed "pawns" in the same census is not trustworthy (a class name ending in Pawn includes archetype-like objects) and
+   is left out.
+5. **Props without line collision are a large share, not a rounding error** (placed StaticMeshComponents that say
+   `CollideActors = false` outright, a lower bound because a component that never mentions it takes its class default, not read
+   here): ME1 11%, ME2 26%, ME3 29% of all placed meshes; in the base game's gameplay levels (BioD) ME2 15% and ME3 37%, in the art
+   levels (BioA, backgrounds and set dressing) 27 to 29%. `BlockZeroExtent = false` (a mesh bullets pass) is only 0.1 to 0.6%.
+   This is not yet "how many of the props near the player": it counts every placed mesh including skyboxes, grass and far
+   scenery. **Q4 stays open** with this number on the owner's table: the sequels' share is big enough that P6 (shapes for static
+   meshes from the game files) is likely worth its cost, and the next measure (step 0.4b) weighs the count by a mesh's size and
+   by what a level's playable bounds hold.
+
+**Changes to the plan from step 0** (applied in sections 3 and 7 above by this note): the fallback order (point 2); the head
+and the crowd/scene extras confirmed as part of step 2; a step 0.4b; a step 0.5, the bench's six test poses, before step 1's
+targets are fixed (the stiff bind pose is the optimistic case).
+
+**Open from step 0.** (a) The six poses (0.5). (b) Whether a krogan's CTHb mesh (ME3's, 123 bones with a hump) and HVYb
+(ME1/ME2's) are both representative: the table took each game's biggest mesh. (c) The physics-asset matching is by name
+tokens and bone subset; for a few rigs (ME3's human female picked an HVYa asset) it is a guess, so a tier B number for one
+mesh is one data point. (d) The bench ran against the sphere only; the fingers' radius (section 5) is unmeasured.

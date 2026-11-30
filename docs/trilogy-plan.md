@@ -2012,6 +2012,7 @@ These unblock the most: almost every other entry gets smaller once they land.
   component of a pawn, and scene people who are not pawns; the world by zero-extent lines from each hand kept as patches; the hand conforms: the palm turns flat, the fingers stop at and lie along the surface);
   `game/WorldTrace` `AlongPassing`; the bench `mevr-contact-bench` (how far a hand sinks into or stops above a model, per tier).
 - **Per game:** the same module; the data file per game; which components a pawn draws is each game's ([verify], step 2.2).
+- **Step 0 done 2026-11-30** (research/104 section 11, offline): today's capsules sink a krogan's chest 8 to 9.5 cm on average (half the walks miss it), an elcor 13.5 cm, a varren 6.4 cm; human rigs 0.6 to 4 cm (the asari's breast 5.3 cm); the game's physics bodies halve the creatures' error but are worse on humans; 26% (ME2) and 29% (ME3) of placed props say `CollideActors = false`; placed scene people who are not pawns exist on ME2 and ME3 (the Citadel crowds). Left in step 0: the six test poses, the prop count by size.
 - **Order:** step 0 measures today's error and counts what lines cannot see (offline); 1 the fitter; 2 people in the game; 3
   the world; 4 the hand's proxy; 5 the headset. Replaces research/81's D7 (b) (a box trace stops on invisible volumes).
 - **Closes when:** the bench's targets hold on the first table of rigs, a hand replay stops and lies flat on a squadmate's chest and hip,

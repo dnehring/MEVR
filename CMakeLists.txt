@@ -2403,6 +2403,20 @@ if (MEVR_BUILD_TESTS)
     target_compile_definitions(mevr-hair-bench PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(mevr-hair-bench PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
 
+    # How far a hand collider set is from the model, offline (research/104 section 6, tools/contact-bench): reads
+    # `mevr-rig contact probe`'s files.
+    add_executable(mevr-contact-bench
+        tools/contact-bench/Main.cpp
+        src/core/Json.cpp
+        src/core/ik/HandContact.cpp
+        src/core/ik/Rigid.cpp
+        src/core/ik/Ik.cpp
+        src/core/ik/BoneNames.cpp
+    )
+    target_include_directories(mevr-contact-bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_compile_definitions(mevr-contact-bench PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_options(mevr-contact-bench PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
+
     # Every program ctest runs, as one target: CI (.github/workflows) and tools/package-release.ps1 build it before ctest.
     # The loader too: mevr-tests installs the bink2w64.dll built next to it into its fake game.
     add_custom_target(mevr-test-programs)

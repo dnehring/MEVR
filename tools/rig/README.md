@@ -252,6 +252,27 @@ than its pose the hair sinks, mean / peak / steps past 5 mm, the walk 5.1 / 43.6
 as calm (jitter 0.7 mm, settled 0.22 s). Her suit (`HMF_ARM_MIRa_MDL`) has `"colliders": false`: its high collar's inside held
 the nape's hair (the walk's hair never settled, worse than without).
 
+## Contact shapes (research/104: the hands' collision)
+
+Step 0 of research/104 (offline; the fitter itself is step 1) added the `contact` verb (`Contact.cs`) and a bench:
+
+- `mevr-rig contact census <BioGame> <out folder> [--threads n]` (`contact-census.ps1 -Game LEn`, Idle priority, about ten minutes
+  a game): every skeletal mesh (file, path, LOD 0's vertices, bone count, each bone's parent, the bone names) into `meshes.csv` and
+  every physics asset (the game's own hit volumes: its bodies' bones) into `physics.csv`; then `mevr-rig contact actors` into
+  `actors.csv`: per level package the placed pawns, SkeletalMeshActors (and how many wear a character's mesh), the placed
+  StaticMeshComponents, and how many of those have `CollideActors` or `BlockZeroExtent` switched off (props no line trace can
+  stop on). Local, in `%LOCALAPPDATA%\MEVR\rig\contact\<GAME>\`; never committed.
+- `mevr-rig contact probe <package> <mesh> --out <folder> [--physics <asset path end> [--physics-package <package>]]`: one mesh's
+  LOD 0 for the bench: `<mesh>.probe.json` (the skeleton's local bind pose, the physics asset's bodies as spheres, sphyls and
+  boxes in each bone's frame: a KBoxElem's X, Y, Z are full lengths, a KSphylElem lies along its matrix's Z) and
+  `<mesh>.probe.bin` (positions, bone weights and indices, triangles; little endian).
+- `mevr-contact-bench --probe <file>` (`tools/contact-bench`, CMake target `mevr-contact-bench`): walks a hand-sized sphere in along
+  each sampled surface point's outward normal and compares where the mesh stops it with where today's capsules (tier C) and the
+  physics asset's bodies (tier B) stop it: sink (deeper than the skin) and air (stopped short), per region, in cm. `--census
+  <meshes.csv>`: which rigs' bone names give today's capsules their parts. `tools/contact-bench/run-table.py LE3 [LE1 LE2]`:
+  the biggest body mesh of each race, its best-matching physics asset (the bones a subset of the mesh's, the most name tokens
+  shared), probe and bench, into `table-<GAME>.md` beside the census.
+
 ## What the tool edits (LE's skeletal meshes)
 
 - Per LOD one or more chunks; a chunk's vertices are a range of the GPU skin buffer, rigid (one bone, stored at weight 255)
