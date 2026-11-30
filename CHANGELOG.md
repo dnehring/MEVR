@@ -7,6 +7,15 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Mass Effect 1, first-person conversations (experimental): people no longer jump from pose to pose, and walking follows the
+  sequels' rules.** As on Mass Effect 2 and 3: a line that starts someone in a new pose blends in from the one before (the gestures
+  and the lip sync keep playing), a line that would start someone away from where they stand plays in place, a new facing becomes a
+  turn at a natural pace (little turns that only framed the game's camera are dropped, and bigger changes happen while you're
+  looking elsewhere when they can), and a small shuffle the game makes is a walk, not a hop. Walking around a conversation now keeps
+  you out of closed doors as well as walls, only stops at the triggers the level's script is waiting on, and holds while the screen
+  is black, while a lift or ride you stand on moves, and while your hands are busy with the scene; when a conversation walks Shepard
+  along, the area you can walk in goes with it. Checked by script, not yet in a headset.
+
 - **Mass Effect 2 and 3, first-person conversations (experimental): people no longer jump from pose to pose.** The game re-stages
   everyone at each camera cut and starts every line from a new pose; the flat game hides that behind its cut, but standing in the
   scene you saw Jacob snap to a new facing, or start a line two metres away and walk backward to where he stood. Now a new pose

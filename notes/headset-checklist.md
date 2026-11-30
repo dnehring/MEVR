@@ -303,6 +303,13 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   over; tutorial pop-ups. (research/53 section 3)
 
 ### Galaxy map, conversations (session: VR mod for Mass Effect Legendary Edition)
+- [ ] 2026-11-30 ME1's continuity and the walking rule (lane ME1CONT; research/69 item 49, docs/systems/conversations-world.md
+  "Continuity and the walking rule on ME1"): John02 slot 83 (Anoleis on Noveria) and 86 (Benezia), `conversations = world`. Does
+  anyone still snap at a line's start or a cut (watch the one speaking and anyone beside them)? Does a line that used to start
+  someone a metre off now look like a shuffle in place, and does a blend at a line's start look slow? Do the turns read as turns, and
+  do the out-of-sight changes ever catch the eye at the edge of the view? Walk with the left stick: along a wall, into a closed door,
+  toward a ledge and through the group: it should stop at each, never at an invisible edge where nothing is, and not walk while the
+  screen is black. `mevr convo continuity off` and `mevr convo walkrule old` are ME1 as it was, for comparison.
 - [ ] 2026-11-20 People leaving a first-person conversation (lane EXIT; research/conversation-exits.md): John02 slot 80, the
   council hearing played to its end in first person (`conversations = world`; `worldExit` is walk by default). After the
   conversation with Anderson and Udina, Udina should turn and walk off across the chamber and be gone once out of your view,

@@ -178,4 +178,40 @@ FacingStep StepSceneFacing(FacingState& state, FacingFacts const& facts, FacingL
     return step;
 }
 
+PlaceGlideStep StepPlaceGlide(PlaceGlide& state, Vec3 const& shown, std::optional<Vec3> const& goal, bool outOfSight, double dtS,
+    PlaceGlideLimits const& limits) {
+    PlaceGlideStep step;
+    step.place = shown;
+    if (goal) {
+        state.on = true;
+        state.goal = *goal;
+    }
+    if (!state.on) return step;
+    if (outOfSight) {
+        step.place = state.goal;  // nobody sees it: at once
+        step.atOnce = true;
+        step.arrived = true;
+        state.on = false;
+        return step;
+    }
+    double const dx = state.goal.x - shown.x, dy = state.goal.y - shown.y, dz = state.goal.z - shown.z;
+    double const flat = std::hypot(dx, dy);
+    double const pace = std::max(0.0, limits.unitsPerS) * std::max(0.0, dtS);
+    if (flat <= std::max(limits.arriveUnits, pace)) {
+        step.place = state.goal;
+        step.arrived = true;
+        state.on = false;
+        return step;
+    }
+    double const f = pace / flat;
+    step.place = {shown.x + dx * f, shown.y + dy * f, shown.z + dz * f};
+    return step;
+}
+
+bool InViewCone(Vec3 const& inHead, double coneDeg) {
+    double const l = std::sqrt(inHead.x * inHead.x + inHead.y * inHead.y + inHead.z * inHead.z);
+    double const cone = std::cos(std::clamp(coneDeg, 0.0, 180.0) * (3.14159265358979323846 / 180.0));
+    return l > 1e-6 && -inHead.z / l >= cone;
+}
+
 } // namespace mevr::vr::conversation_world

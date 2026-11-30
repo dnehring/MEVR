@@ -1709,6 +1709,7 @@ if (MEVR_BUILD_TESTS)
         src/core/ik/Inertial.cpp
         tests/SceneContinuityTests.cpp
         src/core/vr/SceneContinuity.cpp
+        tests/ContinuityLe1Tests.cpp
         tests/SceneTrailRingTests.cpp
         src/core/vr/SceneTrailRing.cpp
         tests/KnockdownTests.cpp

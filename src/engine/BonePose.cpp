@@ -17,7 +17,7 @@
 #include "game/FirewalkerCrewPose.hpp"
 #include "game/SkycarSeat.hpp"
 #endif
-#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
 #include "engine/ScenePose.hpp"
 #endif
 #include "engine/Skeleton.hpp"
@@ -2141,9 +2141,9 @@ void UpdateSkelPoseHook(Mesh* self, float deltaTime, unsigned tickFaceFx, unsign
         if (clip_pose::Wants(self)) {
             clip_pose::AfterPose(self, deltaTime);  // a generated clip first: the hair then reacts to it
         }
-#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
         if (scene_pose::Wants(self)) {
-            scene_pose::AfterPose(self, deltaTime);  // a held scene's people never pop (lane POSE1): before the hair reacts to them
+            scene_pose::AfterPose(self, deltaTime);  // a held scene's people never pop (lanes POSE1, ME1CONT): before the hair reacts
         }
 #endif
 #if defined(MEVR_GAME_LE2)

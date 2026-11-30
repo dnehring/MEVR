@@ -8,10 +8,14 @@
 #include "core/ik/BodyScale.hpp"
 #include "core/ik/Rigid.hpp"
 #include "core/ik/SeatedBody.hpp"
+#include "core/ik/Inertial.hpp"
 #include "core/vr/Comfort.hpp"
 #include "core/vr/Controllers.hpp"
 #include "core/vr/HostView.hpp"
+#include "core/vr/SceneContinuity.hpp"
+#include "engine/BonePose.hpp"
 #include "engine/CallFunction.hpp"
+#include "engine/ScenePose.hpp"
 #include "engine/ProcessEvent.hpp"
 #include "engine/ConversationHooks.hpp"
 #include "engine/NameLookup.hpp"
@@ -28,6 +32,7 @@
 #include "game/GalaxyDump.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/Player.hpp"
+#include "game/SceneAction.hpp"
 #include "game/SceneWaits.hpp"
 #include "game/SequelConversationWorld.hpp"
 #include "game/SquadWeapons.hpp"
@@ -434,6 +439,11 @@ std::uint64_t gSettingsMs = 0;
 std::string gSettingsText;
 std::optional<cw::Mode> gModeOverride;  // `mevr convo world on|off|screen|vr` (tests); not saved
 
+// The continuity layer's keys and the walking rule's (game/ConversationContinuityLe1.inc, game/ConversationWalkLe1.inc: lane
+// ME1CONT), read with the rest of [Cinematics].
+void ReadContinuity(ini::File const& file);
+void ReadWalkRule(ini::File const& file);
+
 void ReadCrop(ini::File const& file, char const* key, float (&out)[4]) {
     std::fill(std::begin(out), std::end(out), 0.0f);
     if (auto const text = ini::Get(file, "Cinematics", key)) {
@@ -608,6 +618,8 @@ void RefreshSettings() {
     }
     ReadCrop(loaded.file, "subtitleCrop", s.subtitleCrop);
     ReadCrop(loaded.file, "wheelCrop", s.wheelCrop);
+    ReadContinuity(loaded.file);
+    ReadWalkRule(loaded.file);
     std::string const text = std::format("conversations = {}, worldFollow = {}, subtitles {:.1f} deg tall {:.2f} m under the face, the wheel "
                                          "{} {:.2f} m wide, set pieces {}, the game's camera {}, worldWalk = {} (settle {:.2f} s, "
                                          "min {:.2f} m, speed {:.2f} m/s), the opening {}, arrange {} ({:.1f} m, {:.0f} deg), the player's walk {}, "
@@ -897,6 +909,11 @@ DirectedCamera gDirected;
 bool gOwnCamera = false;
 
 void KeepInPlace(ue3::Object* pawn);
+void ContinuityPublish();      // game/ConversationContinuityLe1.inc (lane ME1CONT)
+void ContinuityAfterCamera();
+bool RestageOn();
+std::optional<bool> OutOfSight(ue3::Object* actor, ik::Vec3 const& place);
+void NotePlaceUnseen(ue3::Object* actor);
 void StanceTick(ue3::Object* pawn);
 std::string WriteStance(std::string const& tag);
 std::string JsonText(std::string_view s);
@@ -1037,6 +1054,8 @@ void OnUpdateCamera(ue3::Object* camera, ue3::Function* /*function*/, void* /*pa
         // bone, which was still at the mark: the view at one place, his body 4 m off. The mod's tick begins the new one.
         if (*mode == kModeConversation && KeepsTheLiveConversation(controller)) {
             KeepInPlace(player::Pawn(controller));  // after the conversation's placements of this tick, before its draw
+            ContinuityPublish();      // the people's bodies to the pose blend (lane ME1CONT)
+            ContinuityAfterCamera();  // ... and what is drawn now judged against the last tick (the live audit's pose-jump)
         }
         if (!gCameraHold.on && gArmedSince != 0 && gPov.ms - gArmedSince < 150 && gFoot.have) {
             // The mode's first tick, the mod armed on foot a moment ago and its own tick not yet here: the frame drawn now
@@ -1271,6 +1290,7 @@ struct Convo {
     double relocateUntilS = -1.0; // a staged scene's new composition under the script's black screen: placements taken until then
     int relocated = 0;             // people placed at once under it
     std::optional<ik::Vec3> sceneWants;  // the mark the stage last asked Shepard onto under the script's black screen
+    std::optional<ik::Vec3> shepardAsk;  // ... and outside it (withheld): the walking rule's circle follows a walk-and-talk's asks
     std::optional<ik::Vec3> eyesMeant;   // where an opening at Shepard's mark meant the eyes, checked against the drawn eyes ...
     std::uint64_t eyesMeantFromMs = 0;   // ... from 0.3 s on (a frame or two of the view before it can still be on screen)
     std::uint64_t eyesMeantUntilMs = 0;  // ... to 1.3 s (under its dip)
@@ -1369,6 +1389,10 @@ struct WalkOverride {
     float x = 0.0f;
     float y = 0.0f;
     std::uint64_t untilMs = 0;
+    // `mevr convo walk toward <yaw> [s]` / `walk to <x> <y> [s]` (the sequels' test pushes, lane ME1CONT): the stick turned each tick
+    // so the walk goes that world way, or straight at that place, whatever the head faces.
+    std::optional<double> worldYawDeg;
+    std::optional<std::pair<double, double>> worldTo;
 };
 WalkOverride gWalkOverride;
 
@@ -1415,6 +1439,15 @@ struct Stay {
     double speedUnitsPerS = 0.0;
     bool tracked = false;  // a matinee's move track moves this actor (an authored walk): never undone
     cw::Insistence insist; // the same small placement asked tick after tick: the game's own, accepted (cw::Insists)
+    // Continuity (lane ME1CONT; game/ConversationContinuityLe1.inc): the facing through the core (cw::StepSceneFacing), a placement
+    // of the game's drawn at a walking pace (cw::StepPlaceGlide), the stage's last ask (its move, for the camera's cheats), and what
+    // kind of walk this is (the records' `walk.kind`: stage, kept, circle, squad, seat) and where it began.
+    cw::FacingState facing;
+    cw::PlaceGlide glide;
+    std::uint64_t askMs = 0;
+    double askUnits = 0.0;
+    char const* walkKind = "";
+    ik::Vec3 walkFrom;
     cw::AttentionState attention;  // whether its body turns toward whom it looks at (cw::StepAttention)
     std::optional<double> facingGoal;  // a facing the stage set at once, taken as a turn (nobody to look at)
     ue3::Object* lookAt = nullptr; // whom it looks at now, since when, and whether the head's reach was logged for it
@@ -1486,6 +1519,12 @@ bool KeepAtSource(void const* conversation, void const* actor, float const* loca
             double const away = std::hypot(location[0] - st.place.x, location[1] - st.place.y);
             gC.sourceFarUnits = std::max(gC.sourceFarUnits, away);
             ik::Vec3 const mark{location[0], location[1], location[2]};
+            // (Continuity: the move its facing came with, for the camera's cheats; Shepard's asks for the walking rule's circle.)
+            st.askMs = GetTickCount64();
+            st.askUnits = away;
+            if (actor == gC.playerPawn) {
+                gC.shepardAsk = mark;
+            }
             // Asked again for the mark it is already walking to or waiting for: nothing new.
             bool const same = st.walk.Phase() != cw::WalkPhase::Idle &&
                 std::hypot(location[0] - st.walk.Wanted().x, location[1] - st.walk.Wanted().y) < 30.0;
@@ -1515,6 +1554,8 @@ bool KeepAtSource(void const* conversation, void const* actor, float const* loca
                     EndWalk(st, "retarget", "the stage asks another mark");
                     st.walk.Jump(WalkPoint(mark), WalkPoint(st.place), static_cast<double>(GetTickCount64()) / 1000.0,
                         gSettings.walkMinM * kUnitsPerMeter);
+                    st.walkKind = "stage";
+                    st.walkFrom = st.place;
                 }
             } else if (away <= 30.0 && st.walk.Phase() == cw::WalkPhase::Waiting) {
                 // Asked back onto where it stands before its walk began: the earlier mark was the camera's, not a move.
@@ -1576,8 +1617,17 @@ bool Overlaps(TriggerNear const& t, ik::Vec3 at, ik::Vec3 extent) {
 // The triggers and trigger volumes whose collision is within `reach` of `at` (a box, 400 units up and down).
 std::vector<TriggerNear> TriggersNear(ik::Vec3 at, double reach);
 
+// The walking rule's trigger mode (worldMoveTriggers: 2 only those the level's script listens to; game/ConversationWalkLe1.inc).
+int WalkTriggerMode();
+std::vector<TriggerNear> ScriptListened(std::vector<TriggerNear> const& all);
+ik::Vec3 gTriggersAt;  // where they were gathered around
+
 void GatherTriggers(ik::Vec3 anchor) {
     gTriggers = TriggersNear(anchor, gSettings.moveLeashM * kUnitsPerMeter + 300.0);
+    if (WalkTriggerMode() == 2) {
+        gTriggers = ScriptListened(gTriggers);
+    }
+    gTriggersAt = anchor;
 }
 
 std::vector<TriggerNear> TriggersNear(ik::Vec3 anchor, double reach) {
@@ -1620,7 +1670,8 @@ ik::Vec3 PawnExtent(ue3::Object* pawn) {
 // the conversation's first ticks ended the council's hearing, and what a touch sets off is the level's to say.)
 bool StepChangesTouch(ue3::Object* pawn, ik::Vec3 anchor, ik::Vec3 from, ik::Vec3 to, std::string& which, bool& enters) {
     std::uint64_t const now = GetTickCount64();
-    if (gTriggersFor != gC.number || now - gTriggersMs > 5000) {
+    // (Gathered again past 3 m from where they were: the walking rule's circle follows a walk-and-talk.)
+    if (gTriggersFor != gC.number || now - gTriggersMs > 5000 || Dist(anchor, gTriggersAt) > 300.0) {
         bool const first = gTriggersFor != gC.number;
         GatherTriggers(anchor);
         gTriggersFor = gC.number;
@@ -1630,7 +1681,9 @@ bool StepChangesTouch(ue3::Object* pawn, ik::Vec3 anchor, ik::Vec3 from, ik::Vec
             for (TriggerNear const& t : gTriggers) {
                 names += (names.empty() ? "" : ", ") + t.name;
             }
-            log::Info("convo: the walk's triggers: {} within the leash of the owner{}{}", gTriggers.size(), names.empty() ? "" : ": ", names);
+            log::Info("convo: the walk's triggers: {} within the leash of the owner{} (worldMoveTriggers {}){}{}", gTriggers.size(),
+                WalkTriggerMode() == 2 ? " whose touch the level's script listens to" : "", WalkTriggerMode(), names.empty() ? "" : ": ",
+                names.size() > 600 ? names.substr(0, 600) + " ..." : names);
         }
     }
     ik::Vec3 const extent = PawnExtent(pawn);
@@ -2072,6 +2125,30 @@ bool WalkToMark(Stay& st, ik::Vec3 previousKept, double nowS, double dt, double&
         if (gWalkVelocity.In<ue3::Vector>(st.actor) == nullptr || gSetRotation.Get() == nullptr) {
             EndWalk(st, "end", "walk reflection missing; keeping in place");
             return false;
+        }
+        // Continuity (lane ME1CONT; worldRestageMoves): a stage's mark the person would walk to (the stage's or a placement kept back,
+        // not the circle's, the squad's, a seat's, nor the owner's) taken at once while out of the player's sight; seen, it waits for
+        // the settle (worldWalkSettleS) and is walked to as before. Never a teleport in view.
+        if (RestageOn() && (std::string_view(st.walkKind) == "stage" || std::string_view(st.walkKind) == "kept") &&
+            st.actor != gOwner.Read<ue3::Object*>(gC.object).value_or(nullptr) && !IsSquad(st.actor) &&
+            Dist(st.place, WalkPoint(st.walk.Wanted())) >= gSettings.walkMinM * kUnitsPerMeter &&
+            OutOfSight(st.actor, st.place).value_or(false)) {
+            ik::Vec3 const mark = WalkPoint(st.walk.Wanted());
+            double const away = Dist(st.place, mark);
+            bool const put = PutAt(st.actor, mark);
+            if (auto const now = player::Location(st.actor); put && now) {
+                st.place = V(*now);  // (its facing: the stage's, applied with the ask; the facing rule's from here)
+                NotePlaceUnseen(st.actor);
+                log::Info("convo: walk: {} put on its mark {:.2f} m away at once, out of the player's sight (worldRestageMoves)", st.name,
+                    away / kUnitsPerMeter);
+            } else {
+                log::Info("convo: walk: {}'s mark {:.2f} m away could not be taken out of sight (SetLocation refused): walked as before",
+                    st.name, away / kUnitsPerMeter);
+            }
+            if (put) {
+                st.walk.End();
+                return false;
+            }
         }
         if (st.walk.StartIfSettled(WalkPoint(st.place), nowS, gSettings.walkSettleS, gSettings.walkMinM * kUnitsPerMeter)) {
             previousKept = st.place;  // start from the actor's actual place when the wait finishes
@@ -3206,6 +3283,8 @@ void WalkIntoCircle(Stay& st, ue3::Object* pawn, cw::CircleSpot const& spot, dou
     st.seatYaw = spot.faceYawDeg;  // on arrival it faces the circle's middle
     double const delay = cw::StaggerSeconds(order, gSettings.circleSettings);
     st.walk.Jump(WalkPoint(at), WalkPoint(st.place), nowS - gSettings.walkSettleS - 0.1 + delay, gSettings.walkMinM * kUnitsPerMeter);
+    st.walkKind = "circle";
+    st.walkFrom = st.place;
     ++gC.circleWalked;
     log::Info("convo: circle: {} {} and walks {:.1f} m into the circle{} (its place at {:.0f} deg, facing {:.0f} deg){}", st.name, why,
         spot.walkUnits / kUnitsPerMeter, delay > 0.0 ? std::format(" after {:.1f} s", delay) : std::string(), spot.angleDeg, spot.faceYawDeg,
@@ -3449,6 +3528,8 @@ void GatherSquad(ue3::Object* pawn, ue3::Object* speakerNow, ue3::Object* listen
         st.seatYaw = spot.faceYawDeg;
         st.walk.Jump(WalkPoint(at), WalkPoint(st.place), nowS - gSettings.walkSettleS - 0.1 + spot.delaySeconds,
             gSettings.walkMinM * kUnitsPerMeter);
+        st.walkKind = "squad";
+        st.walkFrom = st.place;
         ++gC.squadWalked;
         log::Info("convo: squad: {} walks {:.1f} m to its place beside you after {:.1f} s (facing {:.0f} deg){}", st.name,
             away / kUnitsPerMeter, spot.delaySeconds, spot.faceYawDeg, held ? ", held there by the squad's HOLD formation" : "");
@@ -4120,6 +4201,9 @@ void StepAudit(ue3::Object* speaker, ue3::Object* listener) {
     }
 }
 
+// Continuity: no visible body pops (lane ME1CONT; the shared core through ME1's adapter).
+#include "game/ConversationContinuityLe1.inc"
+
 void KeepInPlace(ue3::Object* pawn) {
     if (!gC.on || !gInWorldForStay || !gSettings.stay || gSetLocation.Get() == nullptr || gC.object == nullptr ||
         !ue3::runtime::IsAlive(gC.object)) {
@@ -4198,6 +4282,8 @@ void KeepInPlace(ue3::Object* pawn) {
                 // Walk into its seat at once (the settle time is for the stage's marks, which may bounce).
                 st.seatYaw = seat->yawDeg;
                 st.walk.Jump(WalkPoint(seat->seat), WalkPoint(st.place), nowS - gSettings.walkSettleS - 0.1, gSettings.walkMinM * kUnitsPerMeter);
+                st.walkKind = "seat";
+                st.walkFrom = st.place;
                 ++gC.seatWalked;
                 log::Info("convo: {} walks into a seat in view, {:.1f} m away (the opening had no cut)", st.name, Dist(st.place, seat->seat) / kUnitsPerMeter);
                 gC.seatWalks.erase(seat);
@@ -4263,7 +4349,17 @@ void KeepInPlace(ue3::Object* pawn) {
         }
         if (unexplained >= kJumpUnits && d < kStayMaxUnits) {
             ik::Vec3 const wanted = V(*at);  // capture BEFORE undoing the game's native placement
-            if (cw::Insists(st.insist, cw::Vec3{wanted.x, wanted.y, wanted.z}, d)) {
+            bool const insists = cw::Insists(st.insist, cw::Vec3{wanted.x, wanted.y, wanted.z}, d);
+            if (insists && !isShepard && GlideOn()) {
+                // Continuity (lane ME1CONT): the game's own small move, taken as before, but drawn at a walking pace while the
+                // player can see it and at once out of his sight (cw::StepPlaceGlide): accepted at once it was a pop of up to 1 m.
+                // (The insistence is left counting: the game asks again each tick until the glide is there.)
+                if (!st.glide.on) {
+                    ++gC.yielded;
+                    EndWalk(st, "cancel", "the game insisted on its placement");
+                }
+                GlidePlace(st, t.actor, wanted, dt, "asked again and again: its own small move");
+            } else if (insists) {
                 // The game asks for the same small placement tick after tick (a walk's last step onto its goal, a floor): its
                 // own move, and undoing it only repeats the fight (512 times for Lieutenant Durand, 2026-11-10).
                 cw::Calm(st.insist);
@@ -4274,27 +4370,48 @@ void KeepInPlace(ue3::Object* pawn) {
                 st.place = wanted;
                 st.shownYaw = YawDeg(*rot);
                 continue;
+            } else {
+                st.glide = {};  // (a newer placement far off: kept in place and walked to, as before)
+                bool const moved = PutAt(t.actor, st.place);
+                EndWalk(st, "cancel", "a newer placement restarts the wait");
+                ++st.kept;
+                ++gC.kept;
+                log::Info("convo: at {:.1f} s {} kept in place: the game put {} {:.2f} m away{}", Seconds(), isShepard ? "Shepard" : t.name,
+                    isShepard ? "him" : "it", d / kUnitsPerMeter, moved ? "" : " (SetLocation refused: it stays there)");
+                if (!moved) {
+                    st.place = V(*at);
+                }
+                st.walk.Jump(WalkPoint(wanted), WalkPoint(st.place), nowS, gSettings.walkMinM * kUnitsPerMeter);
+                st.walkKind = "kept";
+                st.walkFrom = st.place;
+                if (!moved) EndWalk(st, "cancel", "SetLocation refused the undo");
+                if (isShepard || gSettings.walk == 0) st.walk.End();  // remember the mark/time, but never walk Shepard
             }
-            bool const moved = PutAt(t.actor, st.place);
-            EndWalk(st, "cancel", "a newer placement restarts the wait");
-            ++st.kept;
-            ++gC.kept;
-            log::Info("convo: at {:.1f} s {} kept in place: the game put {} {:.2f} m away{}", Seconds(), isShepard ? "Shepard" : t.name,
-                isShepard ? "him" : "it", d / kUnitsPerMeter, moved ? "" : " (SetLocation refused: it stays there)");
-            if (!moved) {
-                st.place = V(*at);
-            }
-            st.walk.Jump(WalkPoint(wanted), WalkPoint(st.place), nowS, gSettings.walkMinM * kUnitsPerMeter);
-            if (!moved) EndWalk(st, "cancel", "SetLocation refused the undo");
-            if (isShepard || gSettings.walk == 0) st.walk.End();  // remember the mark/time, but never walk Shepard
         } else {
             if (d >= kStayMaxUnits) {
                 EndWalk(st, "cancel", "a scripted entrance was let through");
                 ++gC.letGo;
+                st.glide = {};
                 log::Info("convo: at {:.1f} s {} moved {:.1f} m at once: a scripted entrance, let through", Seconds(), t.name,
                     d / kUnitsPerMeter);
             }
-            st.place = V(*at);  // its own walking, or a jump let through
+            // Continuity (lane ME1CONT): a placement under the 30-unit jump that moves someone faster than a body could (the property's
+            // measure: past max(8 units, 3 m/s); not the engine's own movement, which its velocity explains), and the rest of a glide
+            // under way, drawn at a walking pace in the player's sight (cw::StepPlaceGlide); before, each was taken in one tick.
+            bool glided = false;
+            if (!isShepard && GlideOn() && d < kStayMaxUnits && st.walk.Phase() != cw::WalkPhase::Walking) {
+                auto const velocity = gWalkVelocity.Read<ue3::Vector>(t.actor);
+                double const engineUnits = velocity ? std::hypot(velocity->x, velocity->y) * elapsed : 0.0;
+                bool const pop = elapsed > 0.0 && elapsed <= 0.12 && d > std::max(8.0, 300.0 * elapsed) && engineUnits < 0.5 * d;
+                if (st.glide.on || pop) {
+                    GlidePlace(st, t.actor, d > 2.0 ? std::optional<ik::Vec3>(V(*at)) : std::nullopt, dt,
+                        st.glide.on ? "the rest of a glide" : "under ME1's jump threshold, faster than a body");
+                    glided = true;
+                }
+            }
+            if (!glided) {
+                st.place = V(*at);  // its own walking, or a jump let through
+            }
             cw::Calm(st.insist);
         }
         if (isShepard || gSettings.walk == 0 ||
@@ -4396,16 +4513,26 @@ void KeepInPlace(ue3::Object* pawn) {
         if (walking) {
             st.attention = {};
             st.turnUntilS = 0.0;
+            st.facing = {};  // (the walk turns it: the core's facing starts over from where the walk leaves it)
         } else if (gSettings.turnRule == cw::TurnRule::Off || (!always && !player::IsBioPawn(t.actor))) {
             st.attention = {};
             st.turnUntilS = 0.0;
+            st.facing = {};
             st.shownYaw = actualYaw;
             continue;
         } else if (gSettings.turnRule == cw::TurnRule::Always) {
             if (bearing) {
                 target = *bearing;
             }
+        } else if (ContinuityFacingOn()) {
+            // Continuity (lane ME1CONT): the stage's at-once facings through the core (cw::StepSceneFacing: kept, dropped as the
+            // camera's cheat, held, carried out of the player's sight or turned to at worldTurnDegPerS; ME1's re-face for the player
+            // and its way home on top), the facing drawn written there.
+            st.attention = {};
+            ContinuityFacing(st, t.actor, *rot, actualYaw, bearing, lookBearing, nowS, dt);
+            continue;
         } else {
+            st.facing = {};
             double const moved = std::abs(YawDiffDeg(actualYaw, st.shownYaw));
             bool const gradual = moved <= std::max(2.0, 360.0 * dt);  // the game turning it, not a facing set at once
             if (st.turnUntilS != 0.0) {
@@ -4750,6 +4877,7 @@ struct Ride {
     std::uint64_t ms = 0;
     double units = 0.0;  // ridden in this scene (logged at its end)
     bool logged = false;
+    std::uint64_t movedMs = 0;  // when it last moved him (the walking rule's ride hold: cw::WalkFacts::riding)
 };
 Ride gRide;
 
@@ -5439,6 +5567,9 @@ bool PlayerSeated(ue3::Object* pawn) {
     return true;
 }
 
+// The walking rule (lane ME1CONT; the shared core through ME1's adapter).
+#include "game/ConversationWalkLe1.inc"
+
 void MovePlayer(ue3::Object* pawn, engine::TrackingFrame& frame, vr::host_view::State const& view, double dt) {
     TurnPlayer(dt);
     auto stop = [&] {
@@ -5448,15 +5579,30 @@ void MovePlayer(ue3::Object* pawn, engine::TrackingFrame& frame, vr::host_view::
             gC.moving = false;
         }
     };
+    // The walk's measures (the walking rule's WalkStats): a conversation's, not a moment's.
+    bool const measured = gC.on && gC.world && !gMomentWalk;
+    double const dtS = std::clamp(dt, 0.0, 0.1);
+    vr::controllers::State const controllers = SticksNow();
+    double const pushed = controllers.active ? std::hypot(controllers.left.stickX, controllers.left.stickY) : 0.0;
+    bool const testStick = gWalkOverride.untilMs > GetTickCount64();
+    bool const pushedNow = pushed > 0.3 || testStick;  // a push the player means
+    if (measured && gC.openingDone) {
+        WalkStats& w = WalkNow();
+        w.heldS += dtS;
+        w.wheelUpS += gC.wheel ? dtS : 0.0;
+        w.stickS += pushedNow ? dtS : 0.0;
+        w.triggers = WalkTriggerMode();
+    }
     if (!gSettings.move || !gC.openingDone || pawn == nullptr || !ue3::runtime::IsAlive(pawn) || gSetLocation.Get() == nullptr ||
         SeatHoldsStick() || PlayerSeated(pawn)) {
+        if (measured && pushedNow && gC.openingDone && (SeatHoldsStick() || PlayerSeated(pawn))) {
+            NoteWalkHeld(cw::WalkHold::Seat, dtS);
+        }
         stop();
         return;
     }
     // The stick: `mevr convo walk` while it lasts, else the left controller's; the wheel's while the wheel is up.
     float stickX = 0.0f, stickY = 0.0f;
-    vr::controllers::State const controllers = SticksNow();
-    double const pushed = controllers.active ? std::hypot(controllers.left.stickX, controllers.left.stickY) : 0.0;
     // After a cut or a dip the view stands somewhere new: a stick still out from before walks again only once it has been let
     // go, as after a reply's pick (the owner's council hearing, 2026-11-13: pushed through the cut from the walk with
     // Anderson, it walked the player 4 m off Shepard's mark in the hearing's first seconds).
@@ -5468,13 +5614,21 @@ void MovePlayer(ue3::Object* pawn, engine::TrackingFrame& frame, vr::host_view::
             log::Info("convo: at {:.1f} s the stick is still out ({:.2f}) through a cut: not a walk until it is let go", Seconds(), pushed);
         }
     }
-    // The wheel's until it has been let go (`mevr convo sticklatch off`, a broken run: walks as soon as the wheel is down).
-    bool const stickWalks = gStickLatchOff ? !gC.wheel : cw::StickWalks(gC.wheelStick, gC.wheel, pushed);
+    // When the stick walks: the walking rule (cw::DecideWalk; lane ME1CONT): the wheel up keeps it, the stick that picked (or crossed
+    // the cut above) walks only once let go, and the game's black, a ride and a scene action hold it; `mevr convo walkrule old`: ME1's
+    // before (the wheel and the latch). `mevr convo sticklatch off`, a broken run: no latch (walks as soon as the wheel is down).
+    cw::WalkDecision const decision = DecideWalkNow(pushed);
+    bool const stickWalks = decision.walks;
+    bool testWalks = false;  // the test stick walks this tick (its world-aimed push is turned into a stick below, once the head's yaw is known)
     if (gC.wheel) {
         // (the stick steers the wheel)
-    } else if (gWalkOverride.untilMs > GetTickCount64()) {
-        stickX = gWalkOverride.x;
-        stickY = gWalkOverride.y;
+    } else if (testStick) {
+        // (`mevr convo walk` goes round the latch, as before; the rule's other holds stand)
+        if (!HoldsTestStick(decision)) {
+            testWalks = true;
+            stickX = gWalkOverride.x;
+            stickY = gWalkOverride.y;
+        }
     } else if (controllers.active && stickWalks) {
         stickX = controllers.left.stickX;
         stickY = controllers.left.stickY;
@@ -5483,6 +5637,9 @@ void MovePlayer(ue3::Object* pawn, engine::TrackingFrame& frame, vr::host_view::
         gC.wheelStickNoted = true;
         ++gC.wheelSticks;
         log::Info("convo: at {:.1f} s the stick that picked the reply is still out ({:.2f}): not a walk until it is let go", Seconds(), pushed);
+    }
+    if (measured && pushedNow && (gC.wheel || !(testStick ? testWalks : stickWalks))) {
+        NoteWalkHeld(gC.wheel ? cw::WalkHold::Wheel : decision.hold, dtS);  // (the wheel, the latch, the black, a ride, a scene action)
     }
     auto at = player::Location(pawn);
     if (!at) {
@@ -5563,10 +5720,15 @@ void MovePlayer(ue3::Object* pawn, engine::TrackingFrame& frame, vr::host_view::
     // A walk-in on its way (guided or by the player's own stick) has the boundary around the mark it is wanted at: around where the
     // conversation began it stopped the player 4 m out and slid him along its edge (2026-11-13, Anderson and Udina 12.5 m on
     // after the hearing: "I physically can't move, but I'm being slightly teleported").
+    // (The walking rule: the boundary's circle follows a walk-and-talk, WalkCentre: cw::FollowSceneWalk.)
     ik::Vec3 const anchor = along                             ? ik::Vec3{along->x, along->y, along->z}
                             : gC.wantedMark                   ? *gC.wantedMark
                             : gMomentWalk && gMomentShepardAt ? *gMomentShepardAt
-                                                              : *gC.boundaryAt;
+                                                              : WalkCentre(*gC.boundaryAt);
+    bool const movesPawn = !gC.detached && !gMomentWalk;  // (the walk audit's triggers: a step of his pawn touches them)
+    if (measured) {
+        WalkAuditStop(pawn, movesPawn, anchor);  // (the rest of a stretch where the walk stopped)
+    }
     // Where the player faces: the head in the world through the held frame; without a VR view (a flat game), the held view's yaw.
     double headYaw = YawDeg(gC.holdRotation);
     if (guided) {
@@ -5589,6 +5751,18 @@ void MovePlayer(ue3::Object* pawn, engine::TrackingFrame& frame, vr::host_view::
     } else if (view.valid) {
         engine::Basis const head = engine::OrientationToWorld(frame, view.head.orientation);
         headYaw = std::atan2(head.forward.y, head.forward.x) * kRadToDeg;
+    }
+    if (testWalks && !guided && (gWalkOverride.worldYawDeg || gWalkOverride.worldTo)) {
+        // `mevr convo walk toward <yaw>` / `walk to <x> <y>`: the stick that walks that world way from the head's facing (cw::StepPlayer:
+        // forward (cos, sin) of the head's yaw, right (-sin, cos)).
+        std::optional<double> world = gWalkOverride.worldYawDeg;
+        if (gWalkOverride.worldTo) {
+            double const dx = gWalkOverride.worldTo->first - at->x, dy = gWalkOverride.worldTo->second - at->y;
+            world = std::hypot(dx, dy) < 10.0 ? std::nullopt : std::optional<double>(std::atan2(dy, dx) * kRadToDeg);  // (there: no push)
+        }
+        double const r = world ? (*world - headYaw) / kRadToDeg : 0.0;
+        stickX = world ? static_cast<float>(std::sin(r)) : 0.0f;
+        stickY = world ? static_cast<float>(std::cos(r)) : 0.0f;
     }
     if (gC.steerTo) {
         // The simulated stick: the direction to the place in the head's frame (forward is +Y, right +X), full until the last
@@ -5628,6 +5802,10 @@ void MovePlayer(ue3::Object* pawn, engine::TrackingFrame& frame, vr::host_view::
         ++gC.leashHits;
     }
     if (!step.moved) {
+        // (on the edge, StepPlayer's slide can leave him a hair outside it: a step outward is then refused without atLeash)
+        if (measured && pushedNow && (step.atLeash || std::hypot(at->x - anchor.x, at->y - anchor.y) >= gSettings.moveLeashM * kUnitsPerMeter - 1.0)) {
+            WalkNow().leashS += dtS;
+        }
         stop();
         return;
     }
@@ -5656,15 +5834,51 @@ void MovePlayer(ue3::Object* pawn, engine::TrackingFrame& frame, vr::host_view::
             }
         }
     }
-    cw::ClearStep const clear = cw::KeepClear(WalkPoint(V(*at)), step.place, people, gSettings.moveClearM * kUnitsPerMeter);
+    // The walking rule: the clearance is the drawn eyes' (they stand a little apart from his pawn), not the pawn's.
+    ik::Vec3 eye{0.0, 0.0, 0.0};
+    if (WalkRuleOn() && gWalkGuardOn && gDrawnEyes && !gMomentWalk) {
+        eye = {gDrawnEyes->x - at->x, gDrawnEyes->y - at->y, 0.0};
+        if (std::hypot(eye.x, eye.y) > 80.0) {
+            eye = {0.0, 0.0, 0.0};  // (a view walking apart: the feet's own clearance)
+        }
+    }
+    cw::ClearStep clear = cw::KeepClear(WalkPoint(V(*at) + eye), {step.place.x + eye.x, step.place.y + eye.y, step.place.z}, people,
+        gSettings.moveClearM * kUnitsPerMeter);
+    clear.place = {clear.place.x - eye.x, clear.place.y - eye.y, clear.place.z};
     if (clear.held) {
         ++gC.clearHits;
     }
     if (!clear.moved) {
+        if (measured && pushedNow) {
+            WalkNow().peopleS += dtS;
+        }
         stop();
         return;
     }
     ik::Vec3 target = WalkPoint(clear.place);
+    if (WalkRuleOn()) {
+        // The walking rule's guard (GuardStep): the floor (actors too; none here either keeps the height), the walls' line (a closed
+        // door too), the script's triggers (worldMoveTriggers 2), never while a moment's track or the view alone walks him.
+        target.z = at->z;
+        std::string which;
+        if (std::optional<int> const refused = GuardStep(pawn, anchor, V(*at), target, gSettings.moveTriggers && movesPawn, which)) {
+            if (*refused == kTrigger) {
+                ++gC.triggerHits;
+                if (gC.triggerName != which) {
+                    gC.triggerName = which;
+                    log::Info("convo: at {:.1f} s the walk stops at {}: the step would begin or end its touch, which the level's script listens to",
+                        Seconds(), which);
+                }
+            } else {
+                ++gC.moveRefused;
+            }
+            if (measured && pushedNow) {
+                NoteWalkRefused(*refused, which, dtS);
+            }
+            stop();
+            return;
+        }
+    } else {
     // The floor under the target, the pawn's height above its own floor kept; a ledge or a step refused.
     auto const floorHere = FloorZ(pawn, V(*at));
     auto const floorThere = FloorZ(pawn, target);
@@ -5679,9 +5893,10 @@ void MovePlayer(ue3::Object* pawn, engine::TrackingFrame& frame, vr::host_view::
         stop();
         return;
     }
+    }
     // (Not during a moment: the script wants him through the triggers on the way, the council's streaming volume among them.)
     // (Nor while the view walks alone: the pawn does not move, so nothing is touched.)
-    if (gSettings.moveTriggers && !gMomentWalk && !gC.detached) {
+    if (!WalkRuleOn() && gSettings.moveTriggers && !gMomentWalk && !gC.detached) {
         std::string which;
         bool enters = false;
         if (StepChangesTouch(pawn, anchor, V(*at), target, which, enters)) {
@@ -5724,6 +5939,14 @@ void MovePlayer(ue3::Object* pawn, engine::TrackingFrame& frame, vr::host_view::
     double const stepLen = std::hypot(delta.x, delta.y);
     gC.movedUnits += stepLen;
     ++gC.moveSteps;
+    if (measured) {
+        // The walking rule's measures and the walk's own audit (the path traced apart from the guard's verdict).
+        WalkStats& w = WalkNow();
+        w.walkedUnits += stepLen;
+        w.wheelUpWalkedUnits += gC.wheel ? stepLen : 0.0;
+        w.walkedS += pushedNow ? dtS : 0.0;
+        AuditWalkStep(pawn, V(*at), actual ? V(*actual) : target, movesPawn, anchor);
+    }
     if (guided) {
         gC.guidedUnits += stepLen;
         gC.guideProgressed = stepLen > 0.01;
@@ -5908,13 +6131,14 @@ std::string AuditJson() {
                        "\"handsInViewS\": {:.1f}, \"bodyCheckedS\": {:.1f}, \"bodyUndrawnS\": {:.1f}, \"bodyUndrawnMaxS\": {:.1f}, "
                        "\"sightCheckedS\": {:.1f}, \"personUndrawnS\": {:.1f}, \"personUndrawn\": \"{}\", \"nearOverS\": {:.1f}, "
                        "\"nearMax\": {:.0f}, \"picksHeld\": {}, \"movedByPickM\": {:.2f}, \"turnsTested\": {}, \"turnMaxDeg\": {:.0f}, "
-                       "\"eyeCheckedS\": {:.1f}, \"eyeOffS\": {:.1f}, \"eyeOffMaxM\": {:.2f}, \"tripped\": \"{}\"}}",
+                       "\"eyeCheckedS\": {:.1f}, \"eyeOffS\": {:.1f}, \"eyeOffMaxM\": {:.2f}, {}, \"walk\": {}, \"tripped\": \"{}\"}}",
         gC.audit.gapMaxM, gC.audit.gapOverS, gC.audit.lookAtBodyS, faces.n != 0 ? faces.sum / faces.n : 0.0, faces.maxDeg,
         faces.over35, faces.n, unknown, gC.audit.speakerBehindS, gC.audit.closeMinM, gC.audit.sampledS, gC.audit.thirdPersonS,
         gC.audit.armDrivenS, gC.audit.handsSampledS, gC.audit.handsOffS, gC.audit.handsOffMaxM, gC.audit.handsInViewS,
         gC.audit.bodyCheckedS, gC.audit.bodyUndrawnS, gC.audit.bodyUndrawnMaxS, gC.audit.sightCheckedS, gC.audit.personUndrawnS,
         JsonText(gC.audit.personUndrawn), gC.audit.nearOverS, gC.audit.nearMax, gC.audit.picksHeld, gC.audit.movedByPickM,
-        gC.audit.turnsTested, gC.audit.turnMaxDeg, gC.audit.eyeCheckedS, gC.audit.eyeOffS, gC.audit.eyeOffMaxM, gC.audit.tripped);
+        gC.audit.turnsTested, gC.audit.turnMaxDeg, gC.audit.eyeCheckedS, gC.audit.eyeOffS, gC.audit.eyeOffMaxM,
+        ContinuityAuditFields(), WalkJson(), gC.audit.tripped);
 }
 
 void End(char const* why) {
@@ -6048,6 +6272,11 @@ void End(char const* why) {
     }
     if (gC.moving && ue3::runtime::IsAlive(gC.playerPawn)) {
         WalkVelocity(gC.playerPawn, {});
+    }
+    // Continuity and the walking rule (lane ME1CONT): the scene's account, the pose stage cleared.
+    ContinuityEnd();
+    if (gC.world) {
+        log::Info("convo: {}", WalkSummary());
     }
     // One line for the survey (tools/conversation-survey.ps1) and the sweep's judge: everything above as numbers.
     std::string entryPath;
@@ -6952,6 +7181,7 @@ void RideBase(ue3::Object* pawn) {
         return;  // still, or a jump of the floor itself (not a ride: the scene's own rules)
     }
     gRide.units += len;
+    gRide.movedMs = now;
     if (!gRide.logged) {
         gRide.logged = true;
         log::Info("convo: at {:.1f} s what Shepard stands on moves ({}, {:.2f} m this tick): the player rides with it",
@@ -7921,8 +8151,10 @@ std::string WriteStance(std::string const& tag) {
         auto const st = std::find_if(gStay.begin(), gStay.end(), [&](Stay const& s) { return s.actor == t.actor; });
         std::string walk = "null";
         if (st != gStay.end() && st->walk.Phase() != cw::WalkPhase::Idle) {
-            walk = std::format("{{\"phase\": \"{}\", \"to\": {}}}", st->walk.Phase() == cw::WalkPhase::Walking ? "walking" : "waiting",
-                P3(WalkPoint(st->walk.Wanted())));
+            // (`kind` and `from` since lane ME1CONT: tools/scene_audit.py's owner-walked reads them, as the sequels' records')
+            walk = std::format("{{\"phase\": \"{}\", \"to\": {}, \"kind\": \"{}\", \"from\": {}}}",
+                st->walk.Phase() == cw::WalkPhase::Walking ? "walking" : "waiting", P3(WalkPoint(st->walk.Wanted())), st->walkKind,
+                P3(st->walkFrom));
         }
         auto const head = HeadOf(t.actor);
         bool const squad = IsSquad(t.actor);
@@ -8081,7 +8313,8 @@ std::string WriteStance(std::string const& tag) {
         "\"entry\": {}, \"line\": \"{}\", \"unitsPerMeter\": {:.0f}, \"walkAlong\": {},\n"
         "\"player\": {{\"at\": {}, \"yaw\": {:.0f}, \"eyes\": {}, \"eyesDrawn\": {}, \"bodyFromEyesM\": {}, \"detached\": {}, \"bodyHiddenBy\": {}, \"headDrive\": {}, \"turnedDeg\": {:.0f}, "
         "\"boundary\": {}, \"boundaryM\": {:.2f}, \"floor\": {:.0f}, \"eyesTarget\": {}, \"sceneWants\": {}, \"steering\": {}, "
-        "\"armIk\": \"{}\", \"hands\": {}, \"bodyDrawnAgoS\": {}, \"nearPlane\": {:.0f}}},\n"
+        "\"armIk\": \"{}\", \"hands\": {}, \"bodyDrawnAgoS\": {}, \"nearPlane\": {:.0f}, \"walk\": {}}},\n"
+        "\"motion\": {},\n"
         "\"people\": [{}],\n\"others\": [{}],\n\"circle\": {},\n\"walls\": {{\"from\": {}, \"floor\": {:.0f}, \"reach\": {:.0f}, \"scans\": [{}]}},\n"
         "\"ahead\": {{\"now\": [{}], \"later\": [{}]}}}}\n",
         JsonText(name), gC.number, JsonText(tag), Seconds(), gC.staged ? "true" : "false",
@@ -8100,6 +8333,7 @@ std::string WriteStance(std::string const& tag) {
         gC.sceneWants ? P3(*gC.sceneWants) : std::string("null"), gC.steerTo ? "true" : "false",
         JsonText(arm_ik::Status().substr(0, 40)), arm_ik::HandsJson(),
         bodyDrawnAgo ? std::format("{:.2f}", std::min(*bodyDrawnAgo, 600.0)) : std::string("null"), moment ? -1.0f : gDrawnNear,
+        moment ? std::string("null") : WalkJson(), moment ? std::string("null") : ContinuityRecordJson(),
         people, others, circle, P3(middle), floor, kReach, walls, aheadNow, aheadLater);
     wchar_t buffer[MAX_PATH] = {};
     if (GetEnvironmentVariableW(L"LOCALAPPDATA", buffer, MAX_PATH) == 0) {
@@ -9005,13 +9239,62 @@ std::string Command(std::string const& rest) {
         return BodyLine(controller, controller != nullptr ? player::Pawn(controller) : nullptr,
             controller != nullptr ? player::GameMode(controller) : std::nullopt);
     }
+    {
+        // Continuity and the walking rule (lane ME1CONT): `poseblend|rootlock|facing|cheats|restage|glide|continuity|motion` and
+        // `walkrule|walkguard|walktriggers|walking`, each with the rest of the line.
+        std::size_t const from = rest.find(verb);
+        std::string args = from == std::string::npos ? std::string() : rest.substr(from + verb.size());
+        args.erase(0, std::min(args.size(), args.find_first_not_of(' ')));
+        while (!args.empty() && (args.back() == ' ' || args.back() == '\r' || args.back() == '\n')) {
+            args.pop_back();
+        }
+        if (auto const out = ContinuityConsole(verb, args)) {
+            return *out;
+        }
+        if (auto const out = WalkConsole(verb, args)) {
+            return *out;
+        }
+    }
     if (verb == "walk") {
-        // Tests without controllers: `mevr convo walk <x> <y> [seconds]` is the left stick for that long (default 3 s); `walk off`.
+        // Tests without controllers: `mevr convo walk <x> <y> [seconds]` is the left stick for that long (default 3 s); `walk off`;
+        // `walk toward <yaw> [seconds]` / `walk to <x> <y> [seconds]`: the stick that walks that world way, or straight at that place
+        // (the sequels' test pushes: a wall, a ledge, the circle; lane ME1CONT).
         std::string x;
         words >> x;
         if (x == "off" || x.empty()) {
             gWalkOverride = {};
-            return x.empty() ? std::string("usage: mevr convo walk <x> <y> [seconds] | off") : std::string("convo: the walk override is off");
+            return x.empty() ? std::string("usage: mevr convo walk <x> <y> [seconds] | toward <yaw> [s] | to <x> <y> [s] | off")
+                             : std::string("convo: the walk override is off");
+        }
+        if (x == "toward" || x == "to") {
+            std::string a, b, s;
+            words >> a;
+            // (`walk to owner [s]`: at the conversation's owner, where it stands now: the walk through the circle)
+            std::optional<ue3::Vector> ownerAt;
+            if (x == "to" && a == "owner" && gC.object != nullptr && ue3::runtime::IsAlive(gC.object)) {
+                if (ue3::Object* const owner = gOwner.Read<ue3::Object*>(gC.object).value_or(nullptr); owner != nullptr && ue3::runtime::IsAlive(owner)) {
+                    ownerAt = player::Location(owner);
+                }
+            }
+            if (x == "to" && !ownerAt) words >> b;
+            words >> s;
+            auto const pa = ownerAt ? std::optional<double>(ownerAt->x) : ini::Number(a);
+            auto const pb = ownerAt ? std::optional<double>(ownerAt->y) : x == "to" ? ini::Number(b) : std::optional<double>(0.0);
+            if (!pa || !pb) {
+                return "usage: mevr convo walk toward <yaw> [seconds] | to <x> <y> [seconds]";
+            }
+            double const seconds = std::clamp(s.empty() ? 3.0 : ini::Number(s).value_or(3.0), 0.1, 60.0);
+            gWalkOverride = {};
+            if (x == "to") {
+                gWalkOverride.worldTo = std::pair<double, double>{*pa, *pb};
+            } else {
+                gWalkOverride.worldYawDeg = *pa;
+            }
+            gWalkOverride.untilMs = GetTickCount64() + static_cast<std::uint64_t>(seconds * 1000.0);
+            std::string const where = x == "to" ? std::format("to ({:.0f}, {:.0f})", *pa, *pb) : std::format("toward yaw {:.0f}", *pa);
+            log::Info("convo: the test stick {} for {:.1f} s (mevr convo walk {})", where, seconds, x);
+            return std::format("convo: the stick walks {} for {:.1f} s (worldMove {}, conversation {})", where, seconds, gSettings.move ? "on" : "off",
+                gC.on ? "running" : "none");
         }
         double sx = 0.0, sy = 0.0, seconds = 3.0;
         std::string y, s;

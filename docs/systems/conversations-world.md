@@ -659,3 +659,54 @@ ctest `mevr-scene-predict` (`tests/ScenePredictTests.py`). **The sequels' live a
 ME1's `StepAudit` rules and thresholds, records on or off): `conversation world: audit: <rule>: ...` as a rule trips, and at each
 held conversation's end `conversation world: summary {..., "opening", "markM", "cuts", "playerWalkedM", "audit": {...}}` with ME1's
 field names; `tools/conversation-session.py --game LE2|LE3` reads the sequels' sessions as ME1's. A log only: no behaviour changed.
+
+## Continuity and the walking rule on ME1 (lane ME1CONT, 2026-11-30)
+
+[research/69 item 49](../../research/69-conversations-everywhere.md) is the record (the owner: "ME1 still has some strange behaviors
+due to how it handles the transitions"; "always prefer the prior movements ... remove jumps if it means they end up in a similar
+location"; and, relayed 2026-11-30, "We can try the new walking rule"). ME1's `game/ConversationWorld` runs the sequels' continuity
+layer and walking rule through the same shared core, with ME1's adapter in two files it includes: `game/ConversationContinuityLe1.inc`
+(before `KeepInPlace`) and `game/ConversationWalkLe1.inc` (before `MovePlayer`). Every key is the sequels' and read the same way
+(`[Cinematics]`, `[Cinematics.LE1]` over it), on by default in the world mode only:
+- **The property**: the live audit's `pose-jump` on ME1 (`cw::JudgeMotion` after keep-in-place in the camera's update; Shepard left
+  out: his body is the player's). `convo: pose jump: <who> <what> in one tick of <ms> ms (at <s> s, entry <e> (<s> s into it), shot
+  <n>)[; out of the player's sight | ; under the black (not seen)]; tag <Tag>[ (the owner)]`, the sequels' wording with `convo:` for
+  `conversation world:` and the census's actor at the end; the end's `convo: continuity: conversation <n>: ...` and `convo: pose
+  blend: ...`; the summary's `audit` and the records' `motion` carry the sequels' fields (`poseJumps`, ...; ME1 adds
+  `poseJumpsBlack`, `facingToEyes`, `placeGlided`, `placeGlidedUnseen`, `placeUnseen`, `rootLocks`, `poseBlends`). What the pose stage
+  absorbed: `convo: absorbed: <who> root lock|pose blend|refused: pelvis <cm> cm, <bone> ...` (the first 60 a scene).
+- **The pose** (`worldPoseBlend` 1, `worldPoseBlendS`, `worldPoseSpeedMS`, `worldPoseGlideMS`, `worldPoseBlendKind`,
+  `worldPoseRootLock` 1, `worldPoseRootLockM` 0.3): the conversation's people's body meshes (not Shepard's) published to
+  `engine/ScenePose` once the opening is done (`engine/BonePose`'s hook calls it on LE1 too since this lane).
+- **The facing** (`worldTurn = roles`, ME1's default): keep-in-place's facing through `cw::StepSceneFacing`: a facing the stage sets at
+  once is kept within `worldTurnKeepDeg` (10), dropped as the camera's cheat (`worldCameraCheats`, `worldCheatGainDeg`,
+  `worldCheatPlaceM`: the director's camera is the game's before the hold), held for the player (ME1's), carried out at once out of
+  the player's sight or waited for (`worldRestageMoves`, `worldRestageWaitS` 3, `worldRestageViewDeg` 70), else turned to at
+  `worldTurnDegPerS`; ME1's re-face and way home on top (`worldTurnComfortDeg`, `worldTurnSettleDeg`, `worldTurnDwellS`,
+  `worldTurnWithinM`, `worldTurnHomeS`); the stage's facing at Shepard's body away from the player is taken as one at the eyes
+  (ME1's `facingsToEyes`). `worldTurn = look | always | off` keep ME1's own rules; `worldTurnWay` (the game's turn in place) is not
+  used under the core (its default, slide, is the core's eased turn).
+- **The places**: a placement ME1 used to take at once is drawn at `worldWalkSpeedMS` in the player's sight and taken at once out of
+  it (`cw::StepPlaceGlide`; **`worldPlaceGlide`** 1, ME1's own key): the small move the game repeats (`cw::Insists`, up to 1 m) and a
+  placement under the 30-unit jump that moves someone faster than a body (past max(8 units, 3 m/s), not the engine's own movement,
+  which the pawn's velocity explains). A stage's mark someone would walk to (`worldWalk`; the stage's or a placement kept back, not
+  the circle's, the squad's, a seat's, nor the owner's) is taken at once while out of the player's sight (`worldRestageMoves`), walked
+  to as before otherwise.
+- **The walking rule** (the sequels' since lane WALK1, "Walking in the sequels' held scenes" above): `cw::DecideWalk` holds the stick,
+  besides the wheel, the latch and the seat (ME1's), during the game's black screen or fade and 1.5 s after, while a lift or ride
+  moves him, and while a scene action has his hands; the circle (`worldMoveLeashM` 4) follows a walk-and-talk (`cw::FollowSceneWalk`
+  on his withheld move track's place, else the stage's withheld asks for him); only the triggers the level's script listens to stop
+  a step (`worldMoveTriggers` 2, read 0..2 on ME1 now; 1 is ME1's every trigger before); the walls' line takes a closed door
+  (`BlockerBetween`, 35 units past the step); the floor's trace takes actors (a lift) and no floor here either keeps the height; people
+  kept clear of the drawn eyes. The walk measured (`convo: walk: conversation <n> ...` at the end, the summary's `audit.walk`, the
+  records' `player.walk` with its `audit`: `tools/scene_audit.py`'s walk-through-wall, walk-off-ledge, walk-across-trigger now judge
+  ME1's records too; the records' `walk.kind` and `walk.from` for `owner-walked`). Unchanged: 1.4 m/s with the wheel down within
+  4 m, the guided walk-in off (`worldWalkInS` -1), ME1's steer after a black screen and the view's walk-in; no walk-in ring.
+- **Console** (`mevr convo ...`): `poseblend on|off|auto|inertial|dead`, `rootlock`, `facing` (off: ME1's own facing), `cheats
+  drop|keep|auto`, `restage`, `glide`, `continuity on|off|auto` (every part at once: the A/B), `motion`; `walkrule new|old|auto` (old:
+  ME1's walk before the rule), `walkguard [floor|walls|doors] on|off`, `walktriggers all|script|off|auto`, `walking`, `walk toward
+  <yaw> [s]`, `walk to <x> <y> [s]`, `walk to owner [s]`.
+- **Shared with the sequels**: the core (`core/vr/SceneContinuity`: `StepSceneFacing`, `JudgeMotion`, `JudgeCameraCheat`, and new
+  `StepPlaceGlide`, `InViewCone`; `core/ik/Inertial`; `engine/ScenePose`; `cw::DecideWalk`, `FollowSceneWalk`, `StepPlayer`,
+  `KeepClear`). Not yet shared: the engine-side walk guard (floor, walls, triggers, the walk audit) lives in both `game/SequelWalk.inc`
+  and ME1's adapter (ME1's guard came first, the sequels' copied it); one game module for both is the next step.
