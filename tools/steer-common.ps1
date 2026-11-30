@@ -5,6 +5,7 @@
 #
 #   . tools\steer-common.ps1
 #   Steer-Init -Out <folder> [-Hold 'grip']           # the parts every replay holds (here the right grip: a drawn gun stays)
+#              [-StandEye 1.869]                       # the replays stand the player's eyes that high (version 2 recordings)
 #   Steer-Hold                                         # tracked hands standing still until the next replay
 #   Walk-To -X -9250 -Y 8420 [-Within 60]              # short pushes until within that many units (flat), or stuck
 #   Steer-Face -Yaw -90                                # the view turned to a world yaw (UE degrees: 0 +X, 90 +Y)
@@ -30,10 +31,16 @@ $script:SteerCount = 0
 $script:SteerSpeed = 380.0       # units per second at the replay's stick (0.9: a run), corrected by every push
 $script:SteerController = $null  # the player controller's class name for `set`
 $script:SteerLocked = $false     # the view yaw is known (Steer-Face set and checked it): pushes deflected by walls don't relearn it
+$script:SteerStandEye = 0.0      # > 0: every replay a version 2 recording standing this many metres (make-walk-recording.py --stand-eye)
 
+# -StandEye M (research/69 item 50, lane HEIGHT2): the replays carry a floor sample of a player whose eyes stand M metres over the
+# real floor (version 2 recordings, `--stand-eye M --ease 0.5`, as ME1's height runs); 0 keeps version 1 (the null driver's 1.7526 m
+# moved by the replayed head). Never under 1.7526 m (gotcha replay-leaves-the-floor-sample-live: the posture's standing reference
+# only rises).
 function Steer-Init([Parameter(Mandatory)][string]$Out, [string]$Hold = '', [double]$Pitch = 0.0, [double]$Yaw = 0.0,
-    [ValidateSet('view', 'chest')][string]$Hands = 'view') {
+    [ValidateSet('view', 'chest')][string]$Hands = 'view', [double]$StandEye = 0.0) {
     New-Item -ItemType Directory -Force $Out | Out-Null
+    $script:SteerStandEye = $StandEye
     $script:SteerHands = $Hands
     $script:SteerOut = $Out
     $script:SteerHold = (($Hold -split '\+') | Where-Object { $_ }) -join '+'
@@ -104,7 +111,11 @@ function Steer-Play([Parameter(Mandatory)][string]$Plan, [switch]$NoTail) {
     if (-not $NoTail) { $parts += $(if ($script:SteerHold) { "stand+$($script:SteerHold):600" } else { 'stand:600' }) }
     $script:SteerCount++
     $file = Join-Path $script:SteerOut ('steer-{0:D3}.mevrrec' -f $script:SteerCount)
-    $made = & python (Join-Path $script:SteerRoot 'tools\make-walk-recording.py') $file --plan ($parts -join ',') --hands $script:SteerHands --pitch $script:SteerPitch --yaw $script:SteerYaw
+    $height = @()
+    if ($script:SteerStandEye -gt 0) {
+        $height = @('--stand-eye', $script:SteerStandEye.ToString([Globalization.CultureInfo]::InvariantCulture), '--ease', '0.5')
+    }
+    $made = & python (Join-Path $script:SteerRoot 'tools\make-walk-recording.py') $file --plan ($parts -join ',') --hands $script:SteerHands --pitch $script:SteerPitch --yaw $script:SteerYaw @height
     if ($LASTEXITCODE -ne 0) { throw "make-walk-recording.py failed: $made" }
     $request = Write-MevrRequest 'replay.request' ((Resolve-Path -LiteralPath $file).Path + ' inputs=1')
     $deadline = (Get-Date).AddSeconds(5)

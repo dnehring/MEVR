@@ -89,6 +89,10 @@ struct Blocker {
 };
 Blocker BlockerBetween(ue3::Object* tracer, ue3::Vector const& from, ue3::Vector const& to);
 
+// The floor under a point: a trace straight down from 1 m above to 3 m below it, level geometry first, then (`actors`) actors too
+// (a lift's floor is an InterpActor). Also the sequels' live audit's eye-height rule (research/69 item 50).
+std::optional<double> FloorZ(ue3::Object* tracer, cw::Vec3 const& at, bool actors);
+
 // The gathered triggers dropped (a mode changed): gathered again at the next step.
 void ForgetTriggers();
 

@@ -1103,6 +1103,23 @@ struct EyeHeightLimits {
     double maxEyeM = 2.6;
 };
 double EyeHeightStep(EyeHeightFacts const& facts, EyeHeightLimits const& limits = {});
+// The live audit's eye-height rule on the three games (research/69 "The view that floated", 2026-11-13; item 50): independent of
+// the floor lock, the drawn eyes over the floor traced under them (`eyesZ`, `floorZ`, Unreal units) against the player's own eyes
+// (AuditEyeM: the headset's eyes over the real floor, else Shepard's standing eyes at the drawn body's size). Each sample adds
+// `dtS` to `checkedS`, keeps the largest signed error (+ floating) and adds `dtS` to `offS` while `tripM` or more off; the rule
+// trips once `offS` reaches `tripS`. nullopt (nothing counted) without an expected eye or units.
+struct EyeHeightAudit {
+    double checkedS = 0.0;
+    double offS = 0.0;
+    double offMaxM = 0.0;  // signed: + too high (floating), - too low (sunk)
+};
+struct EyeHeightVerdict {
+    double offM = 0.0;
+    bool trip = false;
+};
+std::optional<double> AuditEyeM(std::optional<double> headsetEyeM, std::optional<double> shepardEyeM, double bodyScale);
+std::optional<EyeHeightVerdict> EyeHeightAuditStep(EyeHeightAudit& audit, double eyesZ, double floorZ, std::optional<double> expectedM,
+    double unitsPerMeter, double dtS, double tripM = 0.3, double tripS = 1.0);
 // Where the first-person eyes are drawn from Shepard's head bone (forward, right, up in the view's yaw; Unreal units), learned on
 // foot from the game's own first-person camera (its POV: the renderer's lean comes after it) against his animated head bone,
 // for a scene held at his mark when no view on foot is fresh (ME1's eyeFromHead, a constant measured the same way: forward 8.9,

@@ -14,6 +14,9 @@
 #   tools\sequel-conversation-audit.ps1 -Holder <you> [-Game ...] -WriteBaseline   the run's numbers become the baseline
 #   tools\sequel-conversation-audit.ps1 [-Game ...] -Judge <yyyy-MM-ddTHH:mm:ss> [-WriteBaseline]   judge records already written
 #   tools\sequel-conversation-audit.ps1 [-Game ...] -Plan                          what it would play, no game
+#   ... [-StandEye 1.869] [-Before 'mevr convo eyeheight old']   every scene's replays standing the player's eyes that high (version 2
+#                                       recordings, steer-common's Steer-Init -StandEye; research/69 item 50) and extra console
+#                                       lines before each scene's start (after its own `before`)
 #
 # A set entry: `key` (the -Only word), `kind`, a `save` (<career>\<file>, or a file of the set's top-level `career`; loaded only,
 # never written) or a `fixture` (written into the run's own slot 990-999 of a test career: lazarus-fixture.py with `state`, else
@@ -38,7 +41,9 @@ param(
     [switch]$Plan,
     [switch]$Canaries,
     [string[]]$Canary = @(),
-    [string]$Results = ''
+    [string]$Results = '',
+    [double]$StandEye = 0.0,
+    [string[]]$Before = @()
 )
 # Continue: under Stop, PowerShell 5.1 turns a native command's stderr into a terminating error (a load whose receipt failed only
 # because the level's own autosave changed the save descriptor stopped a whole run, 2026-11-28); exit codes are checked instead.
@@ -108,7 +113,7 @@ function Play-Scene($s, [string[]]$extraBefore, [string[]]$finally) {
     $hands = if ($s.hands) { $s.hands } elseif ($data.hands) { $data.hands } else { 'view' }
     $tag = (($s.key -split '[:. ]')[-1] -replace '[^A-Za-z0-9_-]', '-')
     $start = if ($s.start -match '^(a|fire:.+)$') { $s.start } else { 'wait' }  # else the save or the level plays it
-    $before = @($s.before) + @($extraBefore) | Where-Object { $_ }
+    $before = @($s.before) + @($extraBefore) + @($script:Before) | Where-Object { $_ }  # (-Before: the script's, every scene's)
     # An entry of the walking check (research/97 section 5.6, `walkCheck`) or one the save or level starts by itself:
     # conversation-walk.ps1 (it waits for a scene, `-Start wait`).
     $walkCheck = [bool]$s.walkCheck -or $start -eq 'wait'
@@ -126,6 +131,7 @@ function Play-Scene($s, [string[]]$extraBefore, [string[]]$finally) {
         if ($s.walk) { $cw.Walk = [double]$s.walk }
         if ($finally.Count -gt 0) { $cw.Finally = [string[]]$finally }
     }
+    if ($StandEye -gt 0) { $cw.StandEye = $StandEye }
     if ($s.seconds) { $cw.Seconds = [double]$s.seconds }
     if ($null -ne $s.pitch) { $cw.Pitch = [double]$s.pitch }
     if ($before.Count -gt 0) { $cw.Before = [string[]]$before }

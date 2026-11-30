@@ -25,6 +25,7 @@
 #include "engine/ScenePose.hpp"
 #include "game/AiWalk.hpp"
 #include "game/ArmIk.hpp"
+#include "game/BodyScale.hpp"
 #include "game/ConversationWalk.hpp"
 #include "game/DepthOfFieldHold.hpp"
 #include "game/SceneLighting.hpp"
@@ -2257,9 +2258,11 @@ struct SceneAudit {
         bool AxisUnknown() const { return n >= 10 && band * 5 >= n * 4; }
     };
     std::map<void const*, Face> faces;
+    cw::EyeHeightAudit eye;      // the eyes over the floor traced under them against the player's (ME1's eye-height rule)
     std::string tripped;
 };
 SceneAudit gAudit;
+std::optional<vr::floor::State> gFloorNow;  // the headset's eyes above the real floor, as the last tick had it (the audit's eye height)
 
 void AuditStep(ue3::Object* controller, ue3::Object* pawn, std::vector<ue3::Object*> const& people) {
     std::uint64_t const now = GetTickCount64();
@@ -2302,6 +2305,22 @@ void AuditStep(ue3::Object* controller, ue3::Object* pawn, std::vector<ue3::Obje
         if (gDrawnNear > 15.0f) {
             gAudit.nearOverS += dt;
             if (gAudit.nearOverS >= 0.5) trip("near-plane", std::format("the frame drawn with a near plane of {:.0f} units", gDrawnNear));
+        }
+    }
+    // The eyes' height (ME1's rule, cw::EyeHeightAuditStep; research/69 item 50): the drawn eyes over the floor traced under them
+    // against the player's eyes over the real floor, measured apart from the floor lock (its floor is Shepard's cylinder's). Not
+    // while the seat sets the eye (the held word None once placed: the rule's exception).
+    if (gHeldStandLogged != vr::floor_lock::HeldStand::None) {
+        std::optional<double> const expected = cw::AuditEyeM(
+            gFloorNow && gFloorNow->valid ? std::optional<double>(gFloorNow->eyeHeight) : std::nullopt,
+            body_scale::ShepardStandingEyeM(), arm_ik::BodyScaleNow());
+        vr::host_view::State const view = vr::host_view::Latest();
+        double const upm = view.unitsPerMeter > 0.0f ? view.unitsPerMeter : 100.0;
+        if (auto const floor = conversation_walk::FloorZ(pawn, cw::Vec3{eyes.x, eyes.y, eyes.z - 100.0}, true)) {
+            if (auto const v = cw::EyeHeightAuditStep(gAudit.eye, eyes.z, *floor, expected, upm, dt); v && v->trip) {
+                trip("eye-height", std::format("the eyes drawn {:.2f} m above the floor under them, the player's {:.2f} m: {:+.2f} m ({})",
+                    (eyes.z - *floor) / upm, *expected, v->offM, v->offM > 0 ? "floating" : "sunk"));
+            }
         }
     }
     ue3::Object* const speaker = gSpeakerNow.Read<ue3::Object*>(gC.controller).value_or(nullptr);
@@ -2400,12 +2419,13 @@ std::string AuditJson() {
                        "\"sampledS\": {:.1f}, \"sightCheckedS\": {:.1f}, \"personUndrawnS\": {:.1f}, \"personUndrawn\": \"{}\", "
                        "\"nearOverS\": {:.1f}, \"nearMax\": {:.0f}, \"walkAuditedM\": {:.2f}, \"walkThroughWall\": {}, \"walkWallBy\": \"{}\", "
                        "\"walkOffLedge\": {}, \"walkLedgeM\": {:.2f}, \"walkAcrossTrigger\": {}, \"walkTriggerBy\": \"{}\", \"walkEyesOverDrop\": {}, "
-                       "\"walkEyesDropM\": {:.2f}, {}, \"tripped\": \"{}\"}}",
+                       "\"walkEyesDropM\": {:.2f}, \"eyeCheckedS\": {:.1f}, \"eyeOffS\": {:.1f}, \"eyeOffMaxM\": {:.2f}, {}, \"tripped\": \"{}\"}}",
         gAudit.gapMaxM, gAudit.gapOverS, gAudit.lookAtBodyS, total.n != 0 ? total.sum / total.n : 0.0, total.maxDeg, total.over35, total.n,
         unknown, gAudit.speakerBehindS, gAudit.closeMinM, gAudit.sampledS, gAudit.sightCheckedS, gAudit.personUndrawnS,
         JsonText(gAudit.personUndrawn), gAudit.nearOverS, gAudit.nearMax, gC.walk.audit.auditedUnits / 100.0, gC.walk.audit.wall,
         JsonText(gC.walk.audit.wallBy), gC.walk.audit.ledge, gC.walk.audit.ledgeUnits / 100.0, gC.walk.audit.trigger,
-        JsonText(gC.walk.audit.triggerBy), gC.walk.audit.eyesDrop, gC.walk.audit.eyesDropUnits / 100.0, ContinuityAuditFields(), gAudit.tripped);
+        JsonText(gC.walk.audit.triggerBy), gC.walk.audit.eyesDrop, gC.walk.audit.eyesDropUnits / 100.0, gAudit.eye.checkedS, gAudit.eye.offS,
+        gAudit.eye.offMaxM, ContinuityAuditFields(), gAudit.tripped);
 }
 
 // The test hides (`mevr convo hide`), each tick of a held scene: hidden while switched on, shown again when off.
@@ -3200,6 +3220,7 @@ void Tick(conversation_world::Link const& link) {
             gHeldWordSet = false;
         }
     } heldWordEnd;
+    gFloorNow = link.floor;
     TryStartup();
     RefreshSettings();
     ue3::Object* const controller = player::Controller();

@@ -7,7 +7,7 @@
 #   tools\le2-halcyon-run\conversation-world.ps1 -Holder <you> [-Game LE2|LE3] [-World on|off] [-Start a|fire:<Class>:<text>]
 #       [-FaceYaw <deg>] [-Seconds 40] [-Every 6] [-Walk 0] [-Tag what] [-Stances] [-Hide body|person] [-Hands view|chest]
 #       [-StartInput 0] [-Before 'console line', ...] [-Finally 'console line', ...] [-Pick <position>] [-Replies] [-Skip]
-#       [-Pitch <deg>] [-Yaw <deg>]
+#       [-Pitch <deg>] [-Yaw <deg>] [-StandEye <m>]
 #
 # -Start a                 the tracked hands stand still and A is pressed (the game's use of what the head looks at: the
 #                          mod's interact line names it first); -FaceYaw turns the view there before (Steer-Face).
@@ -32,6 +32,8 @@
 # -Pick <position>         each snapshot's wait, the wheel's reply at that position when a wheel is up (`mevr convo pick`), so
 #                          the conversation goes on by itself (0: never).
 # -Pitch <deg>             the replayed head pitched that far (negative: down; the wheel in front sits 26 degrees down).
+# -StandEye <m>            the replays stand the player's eyes that high over the real floor (version 2 recordings, steer-common's
+#                          Steer-Init -StandEye; the held view's height at the player's, research/69 item 50); 0: version 1.
 # Results: the stretch's session folder, convo-<tag>-<time>\ (steer.txt, console.txt, snapshots.txt, lines.txt: the mod's
 # `conversation world:` lines and the renderer's [VRSTATE] lines since the start).
 param(
@@ -54,7 +56,8 @@ param(
     [switch]$Replies,
     [switch]$Skip,
     [double]$Pitch = 0.0,
-    [double]$Yaw = 0.0
+    [double]$Yaw = 0.0,
+    [double]$StandEye = 0.0
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\common.ps1"
@@ -66,7 +69,7 @@ $open = Get-Content -LiteralPath $current -Raw | ConvertFrom-Json
 if ($open.holder -ne $Holder) { throw "the open $name stretch is held by '$($open.holder)', not '$Holder'" }
 if (-not (Get-Process ('MassEffect' + $Game.Substring(2)) -ErrorAction SilentlyContinue)) { throw "$name is not running" }
 $out = Join-Path $open.session ('convo-' + $Tag + '-' + (Get-Date -Format 'HHmmss'))
-Steer-Init -Out $out -Hands $Hands -Pitch $Pitch -Yaw $Yaw
+Steer-Init -Out $out -Hands $Hands -Pitch $Pitch -Yaw $Yaw -StandEye $StandEye
 $bin = Get-MELEBinDir (Find-MELEInstall).Root $Game
 $log = Join-Path $bin ('Logs\{0}MEVR.log' -f $Game)
 $halcyonLog = Join-Path $env:LOCALAPPDATA ('{0}\{0}_Log.txt' -f $(if ($Game -eq 'LE3') { 'MELE3VR' } else { 'MELE2VR' }))

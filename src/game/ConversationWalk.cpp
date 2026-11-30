@@ -44,6 +44,8 @@ double Distance3(cw::Vec3 const& a, cw::Vec3 const& b) {
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
+} // namespace
+
 // The floor under a point: a trace straight down from 1 m above to 3 m below it, level geometry first, then (`actors`) actors too: a
 // lift's or a shuttle's floor is an InterpActor, not level geometry (ME3's prologue elevator: "no floor under it" for every step,
 // research/97 section 3).
@@ -62,6 +64,8 @@ std::optional<double> FloorZ(ue3::Object* tracer, cw::Vec3 const& at, bool actor
     }
     return std::nullopt;
 }
+
+namespace {
 
 // Level geometry alone on the line (Actor.FastTrace; true: clear, and when it can't be asked).
 bool LevelLineClear(ue3::Object* tracer, cw::Vec3 const& from, cw::Vec3 const& to) {

@@ -8,7 +8,7 @@
 #
 #   tools\le2-halcyon-run\conversation-walk.ps1 -Holder <you> [-Game LE2|LE3] -Start a|fire:<Class>:<text>[@<input>]|wait [-StartInput 0]
 #       [-Guard on|off] [-Triggers auto|all|script|off] [-Wheels 2] [-PushS 3] [-Seconds 60] [-Tag walk] [-Stances] [-Before 'line', ...]
-#       [-Moment] [-Pitch <deg>] [-FaceYaw <deg>] [-Expect <conversation name>] [-BeginWaitS 10]
+#       [-Moment] [-Pitch <deg>] [-FaceYaw <deg>] [-Expect <conversation name>] [-BeginWaitS 10] [-StandEye <m>]
 #       (through powershell -File: -Before 'line one | line two | sleep:3')
 #
 # -Start a      A pressed with the tracked hands still (the game's use of what the head looks at; the interact line names it).
@@ -23,6 +23,7 @@
 #
 # -FaceYaw <deg> the view turned to that world yaw before the start (Steer-Face, as conversation-world.ps1's): a set entry's facing
 #               where the route leaves another (ME3's Avina after the ride, lane CIRC1).
+# -StandEye <m> the replays stand the player's eyes that high (version 2 recordings, conversation-world.ps1's; research/69 item 50).
 # -Wheels <n>   the wheels walked at (each: forward while it is up, then the reply at its first card, then back during the line
 #               that follows); later wheels are answered at once. -Moment: no wheel is waited for (a level cutscene): forward, then
 #               sideways, every -PushS seconds.
@@ -45,7 +46,8 @@ param(
     [double]$Pitch = 0.0,
     [double]$FaceYaw = [double]::NaN,
     [string]$Expect = '',
-    [double]$BeginWaitS = 10
+    [double]$BeginWaitS = 10,
+    [double]$StandEye = 0.0
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\common.ps1"
@@ -57,7 +59,7 @@ $open = Get-Content -LiteralPath $current -Raw | ConvertFrom-Json
 if ($open.holder -ne $Holder) { throw "the open $name stretch is held by '$($open.holder)', not '$Holder'" }
 if (-not (Get-Process ('MassEffect' + $Game.Substring(2)) -ErrorAction SilentlyContinue)) { throw "$name is not running" }
 $out = Join-Path $open.session ('conversation-walk-' + $Tag + '-' + (Get-Date -Format 'HHmmss'))
-Steer-Init -Out $out -Hands chest -Pitch $Pitch
+Steer-Init -Out $out -Hands chest -Pitch $Pitch -StandEye $StandEye
 $bin = Get-MELEBinDir (Find-MELEInstall).Root $Game
 $log = Join-Path $bin ('Logs\{0}MEVR.log' -f $Game)
 function ReadLines([string]$path) {

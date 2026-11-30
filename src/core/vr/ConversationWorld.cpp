@@ -2476,6 +2476,27 @@ double EyeHeightStep(EyeHeightFacts const& facts, EyeHeightLimits const& limits)
     return std::clamp(err, -most, most);
 }
 
+std::optional<double> AuditEyeM(std::optional<double> headsetEyeM, std::optional<double> shepardEyeM, double bodyScale) {
+    if (headsetEyeM && *headsetEyeM >= 1.0 && *headsetEyeM <= 2.5) return headsetEyeM;  // (the fake headset's floor can read 0)
+    if (shepardEyeM && *shepardEyeM > 0.0 && bodyScale > 0.0 && std::isfinite(*shepardEyeM * bodyScale)) return *shepardEyeM * bodyScale;
+    return std::nullopt;
+}
+
+std::optional<EyeHeightVerdict> EyeHeightAuditStep(EyeHeightAudit& audit, double eyesZ, double floorZ, std::optional<double> expectedM,
+    double unitsPerMeter, double dtS, double tripM, double tripS) {
+    if (!expectedM || !(unitsPerMeter > 0.0) || !std::isfinite(eyesZ) || !std::isfinite(floorZ)) return std::nullopt;
+    double const dt = std::max(0.0, dtS);
+    EyeHeightVerdict v;
+    v.offM = (eyesZ - floorZ) / unitsPerMeter - *expectedM;
+    audit.checkedS += dt;
+    if (std::abs(v.offM) > std::abs(audit.offMaxM)) audit.offMaxM = v.offM;
+    if (std::abs(v.offM) >= tripM) {
+        audit.offS += dt;
+        v.trip = audit.offS >= tripS;
+    }
+    return v;
+}
+
 bool NoteEyeFromHead(EyeFromHead& state, Vec3 const& sample, double leanUnits, EyeFromHeadLimits const& limits) {
     if (!(std::abs(leanUnits) <= limits.stillUnits) || !(std::abs(sample.x) <= limits.maxForwardUnits) ||
         !(std::abs(sample.y) <= limits.maxRightUnits) || !(sample.z >= limits.minUpUnits && sample.z <= limits.maxUpUnits)) {
