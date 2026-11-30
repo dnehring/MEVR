@@ -189,6 +189,7 @@
     "game/Reload",
     "game/SceneAction",
     "game/SceneCaptureRig",
+    "game/SceneLighting",
     "game/SceneWaits",
     "game/ScopeCapture",
     "game/ScopeParts",
@@ -496,6 +497,7 @@
     "game/Reload",
     "game/SceneAction",
     "game/SceneCaptureRig",
+    "game/SceneLighting",
     "game/SceneWaits",
     "game/ScopeCapture",
     "game/ScopeParts",
@@ -807,6 +809,7 @@
     "game/Reload",
     "game/SceneAction",
     "game/SceneCaptureRig",
+    "game/SceneLighting",
     "game/SceneWaits",
     "game/ScopeCapture",
     "game/ScopeParts",
@@ -3350,6 +3353,29 @@
     }
    },
    "namespace": "game::capture_rig"
+  },
+  "game/SceneLighting": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::scene_lighting"
   },
   "game/SceneWaits": {
    "games": {

@@ -1345,3 +1345,45 @@ camera FOV was 70.0 on foot and 23.9 (the director's shot) in the scene.
 
 **Check:** in a held conversation on ME2 the snapshot's `stereo.submitted` FOV equals the eyes' (the symmetric window, not +-30 x
 +-18), and `MELE2VR_Log.txt` has no `[FOVEXIT] reason=narrowNoWeapon` while the conversation is held.
+
+## 20. The speaker relit at every shot; Jacob turned away (2026-11-29, the owner's reports talking to Jacob)
+
+### 20.1 Lighting "on a cadence"
+
+**Symptom** (report `2026-11-29-203333-LE2`, Biop_Procer, `procer_leading_intro_d`, held in the world): "different textures or
+different lighting ... applied to him during this conversation ... on a cadence". The log's director's shots changed every 3-4 s
+(`the director's near plane is N units in this shot` at 20:32:59, 33:03, 33:06, 33:10, 33:14, 33:18): the cadence is the
+director's cuts.
+
+**Cause [verify in the game].** ME2's and ME3's conversations carry a lighting track, `SFXGame.BioEvtSysTrackLighting`
+(`m_aLightingKeys`, each a `BioConvLightingData`: `KeyLight_Scale_*`, `FillLight_Scale_*`, `RimLightColor`, `RimLightScale`,
+`RimLightYaw`/`RimLightPitch`, bounced and wrap lighting, `bUseForNextCamera`), keyed per shot: the speaker is relit for each
+camera angle. From the player's place the same person is relit every few seconds for a camera nobody looks through. LE1 has
+no such track. The other candidate, the director's camera's post-process (`Camera.CamPostProcessSettings`,
+`CamOverridePostProcessAlpha`), is untouched by this fix; if the change stays, it is next.
+
+**Fix:** `game/SceneLighting` (shared by the sequels; called by `game/SequelConversationWorld` each tick while a conversation is
+placed in the world): every live `BioEvtSysTrackLighting` gets the engine's own `Engine.InterpTrack.bDisableTrack` (the matinee
+skips a disabled track); the ones it switched off are put back when the conversation ends. `[Cinematics] worldLighting = 1`
+keeps the director's lighting. Log `scene lighting: ...: N of the director's lighting tracks switched off` and `... on again`.
+ReflectCheck rows `CheckSceneLighting`.
+
+**Check:** in a held ME2 conversation the log names the tracks switched off, and a pair of snapshots of the speaker taken
+across a cut shows the same light on his face (A/B with `worldLighting = 1`).
+
+### 20.2 Jacob walking backward and back
+
+**Symptom** (the owner, the same session): "Jacob was standing still, and then a next animation frame where it's as if he was
+walking backward and then stood up back to his position ... is our system too sensitive on user movements?"
+
+**What the log shows** (report `2026-11-29-204118-LE2`, `procer_techpwrs_tutor_a_d`, 20:38:57): the stage put Jacob 1.7 m away
+at the start and the squad rule put him back; the circle walked him 2.65 m to his place (the game's AI, `MoveToGoal`), where he
+turned to face the player (-74 degrees); 0.1 s later the audit tripped `speaker-behind: Jacob speaks to the player 158 deg from
+where his body faces`, and the stage's placements after that were withheld with their facing kept ("turned as the scene
+wants"). The stage's facing for his mark, applied at the circle's place, turned him away from the player, and its next facings
+turned him again. The player's movement does not move him (the circle formed once; nobody walked again).
+
+**Cause:** the sequels have no body re-face: ME1 turns someone the stage turns toward Shepard's hidden mark or away from the one
+they talk to, at an eased pace (`worldTurn`, `cw::MayReface`, `StageFacingForPlayer` in `game/ConversationWorld.cpp`); the
+parity ledger's G36 names it as a gap. **Not fixed here**: the port of ME1's re-face to `game/SequelConversationWorld` is the
+next step.

@@ -19,6 +19,7 @@
 #include "game/AiWalk.hpp"
 #include "game/ArmIk.hpp"
 #include "game/DepthOfFieldHold.hpp"
+#include "game/SceneLighting.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/SquadWeapons.hpp"
 #include "game/WorldDrawn.hpp"
@@ -166,6 +167,9 @@ struct Settings {
     double remoteShotM = 30.0;  // ME1's worldRemoteShotM
     std::string curated;
     bool dofOff = true;          // [Cinematics] worldDof = 0 keeps it: the conversation's depth of field blurs the room
+    // [Cinematics] worldLighting = 0 (the default): the director's per-shot lighting track withheld while the conversation is held
+    // in the world (game/SceneLighting; 1 keeps it: the speaker relit for each camera angle).
+    bool lightingOff = true;
     bool nearPlane = true;       // [Cinematics] worldNearPlane (ME1's key): the on-foot near plane kept through the director's shots
     // ME1's walking during a conversation (research/59, worldMove): the left stick moves Shepard and the view inside the
     // boundary around where the conversation began, never into people (worldMoveLeashM 4, worldMoveSpeedMS 1.4,
@@ -551,6 +555,7 @@ void RefreshSettings() {
     gSettings.stay = vr::settings_file::Int(L"Cinematics", L"worldStay", 1, path.c_str()) != 0;
     gSettings.shepardStays = vr::settings_file::Int(L"Cinematics", L"worldShepardStays", 1, path.c_str()) != 0;
     gSettings.dofOff = vr::settings_file::Int(L"Cinematics", L"worldDof", 0, path.c_str()) == 0;
+    gSettings.lightingOff = vr::settings_file::Int(L"Cinematics", L"worldLighting", 0, path.c_str()) == 0;
     gSettings.nearPlane = vr::settings_file::Int(L"Cinematics", L"worldNearPlane", 1, path.c_str()) != 0;
     gSettings.blackMoves = vr::settings_file::Int(L"Cinematics", L"worldBlackMoves", 1, path.c_str()) != 0;
     {
@@ -1470,6 +1475,7 @@ void ReleaseHeadDrive(char const* why);  // (below: the player's head drives She
 void End(conversation_world::Link const& link, char const* why) {
     if (!gC.on) return;
     ReleaseHeadDrive("the conversation ended");
+    scene_lighting::Release("the conversation ended");
     if (gC.placed && !gC.skipped) {
         if (StancesOn()) log::Info("conversation world: {}", WriteStance("end", false));
         ue3::Object* const controller = player::Controller();
@@ -3513,6 +3519,8 @@ void Tick(conversation_world::Link const& link) {
     if (gC.placed) StepSeatTick(pawn, now);  // the view sits with him (ME1's StepSeat)
     if (gC.placed) StepBlackMove(now);  // the game's fade to black moves the player with Shepard (ME1's worldBlackMoves)
     if (gC.placed) StepScenePlace(pawn, now);  // the scene's own walk of Shepard judged at rest (worldStartPlace = scene)
+    // The director's per-shot lighting (a relight of the speaker for each camera angle) withheld while the scene is in the world.
+    if (gC.placed && !gC.skipped && gSettings.lightingOff) scene_lighting::Hold("a conversation held in the world");
     if (gC.placed && now > gC.placedMs && !(gSeatFollow ? gC.seat.following : cw::SeatHolds(gC.seatPlace))) {
         // The eyes at the player's own height over the floor under Shepard (ME1's StepEyeHeight; not while seated, ME1's).
         double const dt = gC.eyeMs != 0 ? std::clamp(static_cast<double>(now - gC.eyeMs) / 1000.0, 0.0, 0.1) : 0.0;

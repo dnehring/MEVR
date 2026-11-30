@@ -4779,6 +4779,13 @@ void CheckSequelConversationExit() {
     CheckFunction("Engine.Actor.SetRotation");
 }
 
+// game/SceneLighting: the conversation's per-shot lighting track, switched off by the engine's own flag while a conversation
+// is held in the world (research/le2-conversations-in-world.md section 20).
+void CheckSceneLighting() {
+    CheckClass<UBioEvtSysTrackLighting>("SFXGame.BioEvtSysTrackLighting");
+    CheckField("Engine.InterpTrack", "bDisableTrack", SDK_BOOL(UInterpTrack, bDisableTrack));
+}
+
 // game/SequelConversationWorld's looks at the player's drawn eyes and its records from above (lane FPC4; ME1's worldLookEyes and
 // stances): each game's look-at chain (SequelLook.inc), the eyes' stand-in, what was drawn, the broken runs' hides.
 void CheckSequelConversationLooks() {
@@ -5282,6 +5289,7 @@ bool Run(hook::Context& context) {
     CheckSequelSquadAck();
     CheckSequelConversationExit();
     CheckSequelConversationLooks();
+    CheckSceneLighting();
     CheckSequelConversationWalk();
     CheckSceneActions();
     CheckQaCombo();

@@ -16,7 +16,9 @@ First-person conversations and moments (ME1's, the rules the sequels' `game/Sequ
   HUD panel; its subtitle band goes on a quad under the speaker's face, the game's own wheel on a quad above the left hand (the
   stage centred top to bottom on the frame, unlike the HUD's: `DefaultSubtitleCrop`/`DefaultWheelCrop`). The conversation camera's
   depth of field blurs the room: `scale set DepthOfField False` while it lasts, back to BIOEngine.ini's value **read before** (the
-  game writes the live value there). Measured whatever the mode (logs `convo:`: moves, jumps at cuts, gaze, each shot against
+  game writes the live value there). On ME2 and ME3 the director's per-shot lighting track (`BioEvtSysTrackLighting`, the speaker
+  relit for each camera angle) is switched off while a conversation is held (`game/SceneLighting`, `[Cinematics] worldLighting = 1`
+  keeps it; research/le2-conversations-in-world.md section 20). Measured whatever the mode (logs `convo:`: moves, jumps at cuts, gaze, each shot against
   Shepard's place): conversations teleport actors onto marks at camera cuts and half the shots are Shepard's own face. **People
   are kept where they stand** (`worldStay = 1`; research/59 "Keeping people in place"): the placements are native, so a jump past
   30 units in a frame (under 6 m) is undone with `Actor.SetLocation` in the `Camera.UpdateCamera` post-handler (before the draw: 0 of
