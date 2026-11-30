@@ -116,7 +116,8 @@ trace's `Twist*` columns, `tools/wrist-audit.py`, `tools/le2-halcyon-run/wrist.p
   unscaled with the goals); the writer (`engine/BonePose` `ApplyContact`, after the gun kick, before `PoseArm`) pushes each
   hand's palm sphere out of them, keeping the side it came from, a support-held left hand moving with the right. The
   controller is untouched (holsters, gestures). A click on contact and a hum while pressed. Nobody is pushed. Log `hand
-  contact:`; snapshot `"mod"."handContact"`; `mevr contact [on|off|auto|people]` on all three games. Not yet run in a game.
+  contact:`; snapshot `"mod"."handContact"`; `mevr contact [on|off|auto|people]` on all three games. Run on ME2's fake headset
+  2026-11-30 (below).
   **The gun in the hand too** (research/73 section 5, 2026-11-24, the owner's "Alyx-like" collision; `[HandContact] gun`,
   `walls`, `otherHand` 1, `gunRadiusM` 0.025): the gun is a capsule along its bore (`ik::hand_contact::GunOnHand`, from
   `weapon::Grip`) moved with the palm as one rigid thing out of people and walls (`PushOutHeld`); walls are two
@@ -126,6 +127,18 @@ trace's `Twist*` columns, `tools/wrist-audit.py`, `tools/le2-halcyon-run/wrist.p
   support grip holds or blends it; eased back in over 0.25 s). The shots follow the drawn gun (game/weapon takes only the
   kick out), so a gun stopped at a wall shoots from where it is drawn. `mevr contact gun|walls|otherhand on|off|auto`. Seen on ME1's fake
   headset 2026-11-24 (a pistol held off a locked door, research/73 section 5.3); people and the free hand not yet.
+  **A person's own model, not a tube per bone** (research/104, the owner 2026-11-30: a hand goes through a woman's bust, a
+  krogan's chest; `[HandContact] shapes` 1, `mevr contact shapes on|off|auto`): MEVR Setup fits capsules just under each
+  character mesh's skin from the player's game files (`tools/rig` `mevr-rig contact fit-all`, `install/Bodies` `BuildContact`;
+  the file `%LOCALAPPDATA%\MEVR\rig\<GAME>\contact-shapes.bin`, 3 to 13 MB, never committed). The game reads it
+  (`core/ik/ContactShapes`: parse, find by mesh name and bone count, bind the carrier bones, place the capsules of the bones within
+  1.2 m of the player, `Part::Body`) for each person's body and head; a model it lacks keeps the bone capsules (tier C), and
+  tier B, the game's own physics bodies, is not wired yet. `mevr contact people` names each person's tier, the world bounds of
+  their placed capsules next to their pawn (the check of the transform chain) and each hand's palm in the world. Offline (the
+  bench, `mevr-contact-bench`): the sink in the model at the 95th percentile is 1.8 to 2.2 cm on a human, asari, krogan and turian
+  against 5.8 to 20.5 cm for bone capsules. **Run on ME2's fake headset 2026-11-30**: the file read in 15 ms, Miranda's rigged
+  MEVR body and Jacob on tier A (241 and 224 capsules in reach, centred on their pawns), a palm touching 1.2 cm in; ME1 and ME3
+  not run in the game yet.
 
 ## The gun in either hand
 

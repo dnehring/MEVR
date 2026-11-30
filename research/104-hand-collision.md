@@ -539,3 +539,46 @@ of the chest, so a person near costs a few hundred capsule tests, about 0.1 ms f
 **Not yet built** (next in step 1): the binary file and `mevr-rig contact` for every character mesh of a game in one go (the
 census's key: name, vertex count, position hash, so copies are fitted once); MEVR Setup's step; the self-test of the README
 (a made cylinder fits one capsule).
+
+## 13. Steps 1 and 2.1 to 2.2 done; the first run in a game (2026-11-30, lane HC0)
+
+**Built and committed** (all unit-tested or checked on the real files):
+
+- `tools/rig/ContactFit.cs`: `contact fit` (one mesh), `contact fit-all` (a game: every character mesh of a package list, plus the
+  `MEVR_*.pcc` Setup built, into one file), `contact fit --selftest` (a made cylinder fits one capsule of radius 3.99, a sphere one
+  shape of 7.87). `tools/rig/contact-packages.py` writes `contact-packages-LEn.txt`, a greedy cover of every distinct character
+  mesh (69, 132, 189 packages: identifiers only, committed). Times: ME1 8 s (308 meshes, 3.3 MB), ME2 80 s (582 meshes with the
+  MEVR bodies, 7.1 MB). **ME3 was 1,678 s** (709 meshes, 12.8 MB) with the machine busy: a few giant meshes are superlinear (the
+  fitter now prints `slow:` for any mesh over 4 s; see "Open" below).
+- `src/install/Bodies.cpp` `BuildContact`: Setup runs it after the bodies, refits after every bodies rebuild (the new meshes),
+  writes `rig\<GAME>\contact-shapes.bin` through a temp file, a failure only warns (docs/systems/installer-and-release.md).
+- `core/ik/ContactShapes` (reader, `Find`, `Bind`, `Place`; `tests/ContactShapesTests.cpp`: the parser's refusals, the lookup,
+  the binding, the placing with a pose, a scale and the cull) and `Part::Body`. `mevr-contact-bench --shapes-file` runs the real
+  file through the same code: the same numbers as the JSON route.
+- `game/HandContact`: tier A first for each person (their body and their head component), else tier C; `[HandContact] shapes`,
+  `mevr contact shapes on|off|auto`; `mevr contact people` prints each person's tier, the world bounds of their placed capsules
+  against their pawn, and each hand's palm in the world.
+
+**The run on ME2** (fake headset, Save 4 at the spaceport, `sequel-run`'s stretch, restored with zero differences): the file
+was read in 15 ms, 582 models. Two people near: Jacob (the game's body) and **Miranda in the owner's rigged `MEVR_Miranda` body**:
+both tier A with their body and head components, 241 and 224 capsules in reach of the player. Her capsules span world x -1782 to
+-1695, y 21200 to 21288, z -12003 to -11853 beside her pawn at (-1746, 21240, -11909): centred on her, a metre and a half of
+height (the cull at 1.2 m keeps what a hand can reach). With her brought to a palm (`mevr hair bring miranda 0 0.98`) the right
+palm reported "touching the body, 1.2 cm in"; the same pose with `shapes off` (bone capsules) touched the spine 2.9 cm in with the left
+hand and held the gun off at a head capsule 5.5 cm in with the right: the old head capsule (10 cm radius) is bigger than her head.
+`mevr contact people` is the check; no warnings or errors in the log.
+
+**What the run did not show** (honest): the hands in a replay are not a person's chest at a chosen height, so there is no
+same-pose pair of "through the bust" against "stopped at the bust" yet; the check of the plan (step 2.5) still wants a hand
+replay laid on a chest and on a hip, and a krogan (ME3), and ME1. The palm's place in the world is now printed, so a replay
+can be aimed at a place.
+
+**Open.**
+
+1. **The ME3 fit's time** (1,678 s): find the superlinear step by the `slow:` lines (candidates: the capsule merge is
+   quadratic per carrier, the on-demand balls are per vertex) and cap it; target a minute or two a game.
+2. Tier B (the game's physics bodies) for a rig with no record: not wired; a model Setup could not fit keeps the bone
+   capsules, which are wrong on creatures. Little loses while Setup's list covers every mesh the game and its DLC had.
+3. Which components a pawn draws beyond the body and the head (helmets, visors, ME2 and ME3 armour pieces): the head component
+   is read by `kBioPawnHeadMesh`; the rest is step 2.2's list from a running game.
+4. Scene people who are not pawns (step 2.4), then the world lines and the conforming hand (steps 3 and 4).
