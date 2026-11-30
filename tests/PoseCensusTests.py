@@ -225,9 +225,188 @@ def test_calibration_readers():
     shutil.rmtree(folder, ignore_errors=True)
 
 
+def test_after_layer():
+    # The layer at its defaults (research/103 section 9): Jacob's 2.4 m walk-in is held where he stood (the root lock), its walk
+    # back played on the spot until the root reaches the pawn.
+    conv, lines = conversation('c.jacob_dlg', [
+        line(4.5, [track('hench_leading', ('Std', 'Idle', 0.3))]),
+        line(2.6, [track('hench_leading', ('Urgent', 'UrgentIdle', 0.04), [gesture(0.0, 'Urgent', 'UrgentEnter')])]),
+    ])
+    pops, _, _ = pc.predict_conversation(conv, lines, ANIMS, TICK)
+    lock = [p for p in pops if p['kind'] == 'after' and p['what'] == 'lock' and p['line'] == 'E1']
+    check(len(lock) == 1 and lock[0]['of'] == 'start' and 235.0 < lock[0]['cm'] < 252.0, f'the start pop is root-locked ({lock})')
+    walk = lock[0]['walk'] if lock else {}
+    check(walk.get('walkIn') and 2.2 <= walk.get('stepsS', 0) <= 2.45 and walk['anim']['seq'] == 'urgententer',
+          f'its walk-in is played on the spot for the walk\'s length, and the frame where the root arrives is named ({walk})')
+    check(not [p for p in pops if p['kind'] == 'after' and p['what'] in ('as-is', 'jump')], 'nothing drawn as is, no drawn jump')
+    start = [p for p in pops if p['kind'] == 'start' and p['line'] == 'E1']
+    check(start and start[0].get('walkIn', {}).get('walkIn'), 'the start pop carries its walk-in')
+    # A pure vertical jump of 4 m (no root lock: horizontal only) is a gap drawn as is; a vertical 1.5 m one is a blend over 1 s.
+    sim = [(TICK * i, (0.0, 0.0, 100.0)) for i in range(1, 4)] + [(TICK * i, (0.0, 0.0, 500.0)) for i in range(4, 8)]
+    events, _ = pc.after_layer((0.0, 0.0, 100.0), sim, TICK)
+    check([e['kind'] for e in events] == ['as-is'], f'a 4 m gap the lock does not take is drawn as is ({events})')
+    sim = [(TICK * i, (0.0, 0.0, 100.0)) for i in range(1, 4)] + [(TICK * i, (0.0, 0.0, 250.0)) for i in range(4, 80)]
+    events, _ = pc.after_layer((0.0, 0.0, 100.0), sim, TICK)
+    blend = [e for e in events if e['kind'] == 'blend']
+    check(blend and near(blend[0]['blendS'], 1.04, 0.02) and not [e for e in events if e['kind'] == 'jump'],
+          f'a 1.5 m gap blends over 1.74 x 150 / 250 s and never moves faster than a body ({events})')
+    # The root lock off (a mesh without a "pelvis"): a 4 m horizontal jump is the blend's to refuse: as is.
+    sim = [(TICK * i, (0.0, 0.0, 100.0)) for i in range(1, 4)] + [(TICK * i, (400.0, 0.0, 100.0)) for i in range(4, 8)]
+    check([e['kind'] for e in pc.after_layer((0.0, 0.0, 100.0), sim, TICK, lock=False)[0]] == ['as-is'], 'without the lock, as is')
+    check([e['kind'] for e in pc.after_layer((0.0, 0.0, 100.0), sim, TICK)[0]] == ['lock'], 'with it, held (no walk-in: held on)')
+    # The facings: within the game's own turn followed, within the keep kept, else eased (ME1's 60 deg/s, slower near its end).
+    check(pc.facing_after(3.0, 1 / 90)[0] == 'followed' and pc.facing_after(8.0, 1 / 90)[0] == 'kept', 'small facings')
+    what, s = pc.facing_after(90.0, 1 / 90)
+    check(what == 'eased' and 1.9 < s < 2.6, f'a 90 deg facing eased in view ({s} s)')
+    check(pc.facing_after(11.0, 1 / 30)[0] == 'followed', 'at 30 fps the game\'s own gradual turn takes 12 deg at once')
+
+
+def test_dialogue_gestures():
+    # Rule 8 (research/103, the Veetor door): a still dialogue gesture over a seated pose leaves the pelvis to the pose; a dialogue
+    # walk-in (its pelvis travels) still moves the body.
+    seated = anim('HMM_WI_Desk', 'DeskIdle', [(24.0, -82.0, 59.0), (24.0, -82.0, 59.0)], 2.4)
+    shake = anim('HMM_DL_StandingDefault', 'HeadShake', [(1.0, 1.0, 101.0), (1.0, 0.0, 101.0)], 2.2)
+    rifle = anim('HMM_DL_RifleMove', 'RifleEnter', [(-619.0, 1.6, 90.0), (-19.0, 1.6, 90.0)], 4.0)
+    anims = {**ANIMS, seated.key: seated, shake.key: shake, rifle.key: rifle}
+    tr = track('owner', ('HMM_WI_Desk', 'DeskIdle', 0.0), [gesture(0.5, 'HMM_DL_StandingDefault', 'HeadShake', blend_in=0.1)])
+    check(near(pc.body_at(tr, 1.0, anims)[2], 59.0), 'a still dialogue gesture leaves the seated pelvis where it is')
+    tr = track('owner', ('Std', 'Idle', 0.0), [gesture(0.0, 'HMM_DL_RifleMove', 'RifleEnter')])
+    check(pc.body_at(tr, 0.1, anims)[0] < -500.0, 'a dialogue walk-in still moves the body')
+
+
+def test_far_jumps():
+    # A walk-in from 6.4 m back: a real move; a static 4 m shuffle; two people jumping at a cut: a scene change.
+    conv, lines = conversation('c.far_dlg', [
+        line(3.0, [track('owner', ('Std', 'Idle', 0.0))]),
+        line(8.0, [track('owner', ('Std', 'Idle', 0.0), [gesture(0.0, 'Wander', 'LongWalk')])]),
+    ])
+    pops, _, _ = pc.predict_conversation(conv, lines, ANIMS, TICK)
+    far = [p for p in pops if p.get('farKind')]
+    check(len(far) == 1 and far[0]['farKind'] == 'move', f'a walk-in from elsewhere is a real move ({far})')
+    far_anim = anim('Far', 'Stand', [(400.7, 0.7, 100.9), (400.7, 0.7, 100.9)], 3.0)
+    anims = {**ANIMS, far_anim.key: far_anim}
+    conv, lines = conversation('c.shuffle_dlg', [
+        line(3.0, [track('owner', ('Std', 'Idle', 0.0))]),
+        line(3.0, [track('owner', ('Far', 'Stand', 0.0))]),
+    ])
+    pops, _, _ = pc.predict_conversation(conv, lines, anims, TICK)
+    check([p['farKind'] for p in pops if p.get('farKind')] == ['shuffle'], 'one person put 4 m away, standing: a shuffle')
+    conv, lines = conversation('c.cut_dlg', [
+        line(3.0, [track('owner', ('Std', 'Idle', 0.0)), track('hench_leading', ('Std', 'Idle', 0.0))]),
+        line(3.0, [track('owner', ('Far', 'Stand', 0.0)), track('hench_leading', ('Urgent', 'UrgentEnter', 0.0))], cuts=[0.0]),
+    ])
+    pops, _, _ = pc.predict_conversation(conv, lines, anims, TICK)
+    check(any(p.get('farKind') == 'scene change' for p in pops), f'two people jumping at a cut: a scene change ({[p.get("farKind") for p in pops]})')
+
+
+def test_rigs():
+    # The pelvis on a mesh (research/103 section 10): a rotation-only set takes the mesh's Pelvis translation; a human mesh (Pelvis at
+    # Root's origin) changes nothing, a mesh whose Pelvis stands 20 cm forward of its Root turns that offset with the Root.
+    q90 = (0.0, 0.0, 0.7071, 0.7071)
+    rec = {'set': 'HMM_Test', 'seq': 'Turn', 'length': 1.0, 'frames': 31, 'step': 30, 'fps': 30.0, 'chain': ['God', 'Root', 'Pelvis'],
+           'track0': 'God', 'translationBones': ['Root'], 'pelvis': [0.7, 0.7, 100.9, 0.7, 0.7, 100.9], 'heading': [0, 90],
+           'linksAt': [0, 0, 88, 0, 0, 0, 1, 0.7, 0.7, 12.9, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1,
+                       0, 0, 88, 0, 0, 0, 1, 0.7, 0.7, 12.9, *q90, 0, 0, 0, 0, 0, 0, 1]}
+    a = pc.Anim(rec)
+    check(near(pc.compose(a.links[0], a.chain)[2], 100.9, 0.01), 'the links compose to the census\'s pelvis')
+    human = {'mesh': 'BIOG_HMM_X.Y', 'chain': [{'name': 'God', 't': [0, 0, 88.02], 'q': [0, 0, 0, 1]},
+                                                {'name': 'Root', 't': [-0.87, 0, 13.2], 'q': [0, 0, 0, 1]},
+                                                {'name': 'Pelvis', 't': [0, 0, 0], 'q': [0, 0, 0, 1]}]}
+    check(pc.RigAnims({a.key: a}, human).get(a.key) is a, 'on a human mesh the animation is the census\'s own')
+    other = {'mesh': 'BIOG_KRO_X.Y', 'chain': human['chain'][:2] + [{'name': 'Pelvis', 't': [20.0, 0, 0], 'q': [0, 0, 0, 1]}]}
+    b = pc.RigAnims({a.key: a}, other).get(a.key)
+    check(b is not a and near(b.pelvis[0][0], 20.7, 0.05) and near(b.pelvis[-1][1], 20.7, 0.1),
+          f'on a mesh whose Pelvis stands off its Root the offset turns with the Root ({b.pelvis})')
+    rigs = {'pawns': {'hench_grunt': [('BioH_Grunt_00', 'SFXPawn_Grunt', 'BIOG_KRO_X.Y')], 'cin_mech': [('BioD_X', 'SFXPawn_M', 'BIOG_MCH_X.Y')],
+                      'noskel': [('BioD_X', 'BioPawn', 'BIOG_RBT_X.Y')]},
+            'meshes': {'biog_kro_x.y': dict(other, found=True, hasPelvis=True), 'biog_mch_x.y': dict(human, mesh='BIOG_MCH_X.Y', found=True, hasPelvis=True),
+                       'biog_rbt_x.y': {'mesh': 'BIOG_RBT_X.Y', 'found': True, 'hasPelvis': False, 'chain': [{'name': 'Root', 't': [0, 0, 0], 'q': [0, 0, 0, 1]}]}},
+            'rotationOnly': True}
+    check(pc.actor_rig('hench_grunt', rigs)[2] == 'known' and pc.actor_rig('noskel', rigs)[2] == 'rig unknown'
+          and pc.actor_rig('nobody', rigs)[2] == 'mesh unknown', 'the verdicts by the mesh\'s chain')
+    conv, lines = conversation('c.mech_dlg', [
+        line(2.0, [track('cin_mech', ('HMM_Test', 'Turn', 0.0))]),
+        line(2.0, [track('cin_mech', ('Urgent', 'UrgentEnter', 0.0))]),
+    ])
+    pops, _, _ = pc.predict_conversation(conv, lines, {**ANIMS, a.key: a}, TICK, rigs=rigs)
+    check(pops and all(p.get('rig') == 'rig unknown' for p in pops if p['kind'] in ('start', 'key')) and not pc.counted(
+        [p for p in pops if p['kind'] in ('start', 'key')]), f'a machine playing a human set: listed, not counted ({pops})')
+
+
+def test_trail_jumps():
+    # The ring of a play with the layer off: the measure's jumps it kept (in sight and out of it) are measured jumps, by line.
+    folder = tempfile.mkdtemp(prefix='mevr-pose-census-')
+    with open(os.path.join(folder, '20261130-101010-000-jacob.json'), 'w', encoding='utf-8') as f:
+        json.dump({'kind': 'mevr-scene-trail', 'version': 2, 'ended': 3, 'facing': False, 'poseBlend': False,
+                   'scenes': [{'scene': 3, 'conversation': 'BioConversation c.jacob_dlg'}],
+                   'people': [{'scene': 3, 'name': 'Jacob', 'tag': 'hench_leading', 'rows': [[-12.0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]]}],
+                   'events': [{'t': -5.0, 'scene': 3, 'who': 'Jacob', 'what': 'jump out of sight', 'detail': 'pelvis 241 cm, head 238 cm',
+                               'entry': 1, 'shot': 2}],
+                   'absorbed': [], 'lines': [{'scene': 3, 'entry': 0, 't': -10.0}, {'scene': 3, 'entry': 1, 't': -5.0}]}, f)
+    plays = pc.read_trails(folder)
+    check(len(plays) == 1 and plays[0]['jumps'] and plays[0]['jumps'][0]['parts'] == {'pelvis': 241.0, 'head': 238.0}
+          and plays[0]['jumps'][0]['intoLine'] == 0.0 and plays[0]['jumps'][0]['unseen'], f'the trail\'s jumps ({plays})')
+    conv, lines = conversation('c.jacob_dlg', [
+        line(4.5, [track('hench_leading', ('Std', 'Idle', 0.3))]),
+        line(1.7, [track('hench_leading', ('Urgent', 'UrgentIdle', 0.04), [gesture(0.0, 'Urgent', 'UrgentEnter')])]),
+    ])
+    rows, _ = pc.calibrate_play(plays[0], conv, lines, ANIMS, TICK, None)
+    check(rows and rows[0]['absorbed'] == 'out of sight' and 235.0 < rows[0]['predicted'] < 252.0, f'matched ({rows})')
+    # The ledger's pose-jump after the layer, against a play with the layer on: a facing eased past the measure is what it saw.
+    play = dict(plays[0], blendOn=True, facingOn=True, absorbed=[{'kind': 'facing eased', 'entry': 1, 'deg': 40.0}], facings=[])
+    check(pc.play_verdict_after(play, conv, lines, ANIMS, TICK) == (False, True), 'the after-the-layer verdict of a play with the layer on')
+    check(pc.play_verdict_after(dict(play, blendOn=False, facingOn=False), conv, lines, ANIMS, TICK) is None, 'a play with it off says nothing')
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+VECTOR = os.path.join(HERE, 'continuity-vector.json')
+
+
+def layer_vector():
+    """The shared test vector (research/103 section 9): a one-bone skeleton (the pelvis, a root) through the layer at its defaults,
+    tick by tick, as tools/pose-census.py's port draws it. A C++ test that feeds the same inputs to ik::inertial::StepRootLock and
+    ik::inertial::Advance (parents [-1], blended [1]) must draw the same pelvis within 0.01 units."""
+    tick = 1.0 / 90.0
+    cases = []
+    walk = [(0.0, 0.0, 100.0)] * 3 + [(-240.0 + min(240.0, 300.0 * tick * i), 0.0, 100.0) for i in range(90)] + [(0.0, 0.0, 100.0)] * 10
+    up = [(0.0, 0.0, 100.0)] * 3 + [(0.0, 0.0, 250.0)] * 150
+    far = [(0.0, 0.0, 100.0)] * 3 + [(0.0, 0.0, 500.0)] * 5
+    for name, seq in (('a 2.4 m walk-in held by the root lock', walk), ('a 1.5 m rise blended', up), ('a 4 m rise drawn as is', far)):
+        layer, drawn, events = pc.Layer(), [], []
+        for i, p in enumerate(seq):
+            dt = 0.0 if i == 0 else tick
+            shift, began = layer.root_lock(p, dt)
+            shifted = (p[0] + shift[0], p[1] + shift[1], p[2])
+            d, ev = layer.advance(shifted, dt)
+            drawn.append([round(v, 3) for v in d])
+            events.append(('lock' if began else '') + ('' if ev is None else ('+' if began else '') + ev[0]))
+        cases.append({'name': name, 'dt': tick, 'pelvis': [list(p) for p in seq], 'drawn': drawn, 'events': events})
+    return {'about': 'tests/PoseCensusTests.py layer_vector(): the continuity layer (ik::inertial StepRootLock then Advance, defaults: '
+                     'worldPoseRootLockM 0.3, release 5 cm, blendS 0.4, speed 4 m/s, glide 2.5 m/s, max 2 s, gap 3 m) on one bone',
+            'cases': cases}
+
+
+def test_layer_vector():
+    vec = layer_vector()
+    if '--write-vector' in sys.argv or not os.path.exists(VECTOR):
+        with open(VECTOR, 'w', encoding='utf-8', newline='\n') as f:
+            json.dump(vec, f, indent=1)
+            f.write('\n')
+    stored = json.load(open(VECTOR, encoding='utf-8'))
+    for a, b in zip(stored['cases'], vec['cases']):
+        worst = max(max(abs(x - y) for x, y in zip(p, q)) for p, q in zip(a['drawn'], b['drawn']))
+        check(worst <= 0.01 and a['events'] == b['events'], f'the shared vector "{a["name"]}" (python -I tests/PoseCensusTests.py --write-vector '
+                                                            f'after a deliberate change; worst {worst:.3f})')
+    walk = vec['cases'][0]
+    check(walk['events'][3].startswith('lock') and all(abs(d[0]) <= pc.LOCK_RELEASE_CM for d in walk['drawn'][3:]),
+          f'the walk-in is drawn in place (within the release) ({[d[0] for d in walk["drawn"] if abs(d[0]) > 0.01][:5]})')
+    check(vec['cases'][2]['events'][3] == 'refused' and vec['cases'][2]['drawn'][3][2] == 500.0, 'the 4 m rise drawn as is')
+
+
 def main():
     for test in (test_body, test_line_start_pop, test_carried_gesture, test_facing, test_runs_and_classes, test_squad_and_mirror,
-                 test_calibration_readers):
+                 test_calibration_readers, test_after_layer, test_dialogue_gestures, test_far_jumps, test_rigs, test_trail_jumps,
+                 test_layer_vector):
         test()
     print(f'pose census tests: {"FAILED " + str(len(failures)) if failures else "ok"}')
     return 1 if failures else 0

@@ -135,6 +135,7 @@ internal static class PoseCensus
                     {
                         Bones = sp.GetProp<ArrayProperty<NameProperty>>("TrackBoneNames")?.Select(n => n.Value.Instanced).ToList(),
                         RotationOnly = sp.GetProp<BoolProperty>("bAnimRotationOnly")?.Value == true,
+                        RotationOnlySet = sp.GetProp<BoolProperty>("bAnimRotationOnly") != null,
                         TranslationBones = sp.GetProp<ArrayProperty<NameProperty>>("UseTranslationBoneNames")?.Select(n => n.Value.Instanced).ToList() ?? new List<string>(),
                     };
                 }
@@ -530,6 +531,7 @@ internal static class PoseCensus
     {
         public List<string> Bones;
         public bool RotationOnly;
+        public bool RotationOnlySet;
         public List<string> TranslationBones;
     }
 
@@ -570,6 +572,10 @@ internal static class PoseCensus
         Quaternion Rot(int track, int f) => raw[track].Rotations is { Count: > 0 } r ? r[Math.Min(f, r.Count - 1)] : Quaternion.Identity;
         var pelvisAt = new List<double>();
         var headingAt = new List<double>();
+        // Each chain link's own (parent-space) translation and rotation at every sample (research/103 section 10, lane CENSUS2): the
+        // census recomposes the pelvis with a mesh's reference translations where the set takes only rotations (bAnimRotationOnly,
+        // BioAnimSetData's class default) and the link isn't the root track or one of the set's UseTranslationBoneNames.
+        var linksAt = new List<double>();
         foreach (int f in at)
         {
             Matrix4x4 m = Matrix4x4.Identity;
@@ -578,6 +584,9 @@ internal static class PoseCensus
             {
                 m = Local(Rot(i, f), Pos(i, f)) * m;
                 if (i == heading) head = m;
+                Vector3 lp = Pos(i, f);
+                Quaternion lq = Quaternion.Normalize(Rot(i, f));
+                linksAt.AddRange(new[] { R(lp.X, 1), R(lp.Y, 1), R(lp.Z, 1), R(lq.X, 4), R(lq.Y, 4), R(lq.Z, 4), R(lq.W, 4) });
             }
             pelvisAt.Add(R(m.M41, 1));
             pelvisAt.Add(R(m.M42, 1));
@@ -600,11 +609,13 @@ internal static class PoseCensus
             ["links"] = new Dictionary<string, object> { ["first"] = Links(0), ["last"] = Links(frames - 1) },
             ["kind"] = "anim", ["set"] = set, ["seq"] = name, ["path"] = seq.InstancedFullPath, ["length"] = R(length), ["frames"] = frames,
             ["rateScale"] = R(bin.RateScale), ["fps"] = R(fps), ["step"] = step,
-            ["chain"] = chain.Select(i => bones[i]).ToList(), ["tracks"] = bones.Count,
+            ["chain"] = chain.Select(i => bones[i]).ToList(), ["tracks"] = bones.Count, ["track0"] = bones[0],
             // UE3's AnimSet flag: only the rotations played (each bone's translation the mesh's own, the root's excepted) but for
             // the bones named; the census reads every chain link's translation from the animation (research/103 "What is left").
             ["rotationOnly"] = setData?.RotationOnly ?? false, ["translationBones"] = setData?.TranslationBones ?? new List<string>(),
-            ["pelvis"] = pelvisAt, ["heading"] = headingAt,
+            // Whether the set's BioAnimSetData serializes bAnimRotationOnly at all (absent: the class default's, true on ME2).
+            ["rotationOnlySet"] = setData?.RotationOnlySet ?? false,
+            ["pelvis"] = pelvisAt, ["heading"] = headingAt, ["linksAt"] = linksAt,
         };
     }
 }

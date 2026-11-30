@@ -123,6 +123,12 @@ internal static class Program
             return PoseCensus.Run(args[0], args[1], args.SkipWhile(a => a != "--only").Skip(1).FirstOrDefault(),
                 threads != null ? int.Parse(threads) : 4);
         }
+        if (args.Contains("--rig-census"))
+        {
+            string threads = args.SkipWhile(a => a != "--threads").Skip(1).FirstOrDefault();
+            return RigCensus.Run(args[0], args[1], args.SkipWhile(a => a != "--only").Skip(1).FirstOrDefault(),
+                threads != null ? int.Parse(threads) : 4);
+        }
         if (args.Contains("--hands-census"))
         {
             string threads = args.SkipWhile(a => a != "--threads").Skip(1).FirstOrDefault();
