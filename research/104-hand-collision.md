@@ -265,7 +265,8 @@ in the bind pose and 2 cm or less in the test poses; worst 3 cm outside joints. 
 Each step is its own commit with its check. Steps 0, 1 and 3.1 to 3.2 need no game and can run as two lanes at once; the
 game runs are one at a time (`run-lock.ps1`, the caps of `cap-game-runs`).
 
-**Step 0. Measure what is there (offline). Done 2026-11-30 except 0.4b and 0.5; results in section 11.**
+**Step 0. Measure what is there (offline). Done 2026-11-30; results in sections 11 and 11.1 (0.4b was done by mesh name, not by
+size and bounds: the in-game wall sweep of step 3.4 settles the rest).**
 1. `mevr-rig contact --probe` and `mevr-contact-bench` (section 6) with tier C (today's `PartsFor` on the probe's skeleton)
    and tier B (the probe's physics bodies). *Check:* the table for the meshes above; the bench's own self-test on a made
    cylinder and sphere (sink and air 0 for an exact capsule).
@@ -428,7 +429,113 @@ tier B = the game's own physics bodies as the physics asset names them):
 and the crowd/scene extras confirmed as part of step 2; a step 0.4b; a step 0.5, the bench's six test poses, before step 1's
 targets are fixed (the stiff bind pose is the optimistic case).
 
-**Open from step 0.** (a) The six poses (0.5). (b) Whether a krogan's CTHb mesh (ME3's, 123 bones with a hump) and HVYb
-(ME1/ME2's) are both representative: the table took each game's biggest mesh. (c) The physics-asset matching is by name
-tokens and bone subset; for a few rigs (ME3's human female picked an HVYa asset) it is a guess, so a tier B number for one
+**Open from step 0.** (a) ~~The six poses (0.5)~~ done, section 11.1. (b) Whether a krogan's CTHb mesh (ME3's, 123 bones with a
+hump) and HVYb (ME1/ME2's) are both representative: the table took each game's biggest mesh. (c) The physics-asset matching is by
+name tokens and bone subset; for a few rigs (ME3's human female picked an HVYa asset) it is a guess, so a tier B number for one
 mesh is one data point. (d) The bench ran against the sphere only; the fingers' radius (section 5) is unmeasured.
+
+### 11.1 The trunk regions, the six poses and the props by name (2026-11-30, later)
+
+**The owner's report on the human female (2026-11-30): "the hand would go through their breasts, so that's a percentage that
+needs to be considered".** The table's per-rig number hid it: a body's torso row averaged the chest with the back and the ribs.
+The bench now labels each trunk point by where it is and which way it faces (`bust`: the front of the upper torso; `belly`;
+`back`; `glute`: the back of the pelvis and the top of the thigh; `side`), from the body's own frame (pelvis to head, the toes'
+direction), so the regions exist on every rig whatever its bone names. Today's capsules (tier C), sink mean / 95th / worst, cm:
+
+| rig | bust | glutes |
+|---|---|---|
+| human female, ME3 (armour FBDd) | 1.4 / 5.8 / 6.8 | 3.7 / 5.2 / **18.0** |
+| human female, ME2 (HMF_ARM_COL) | 1.5 / 5.5 / 10.0 | 4.3 / **17.8** / 18.0 |
+| human male, ME3 | 5.9 / 13.0 / 21.2 | 5.6 / 9.8 / 15.5 |
+| asari, ME3 / ME2 | 1.5 / 7.8 / **19.0** · 1.8 / 6.2 / 12.0 | 2.0 / 4.0 / 4.2 · **7.9 / 18.0 / 20.5** |
+| turian | 8.9-11.7 / 16-19 / 25 | 2.4-6.1 / 5-8 / 11 |
+| krogan | 10-15.7 / 19-21 / 22.5 | 11-19.6 / 20-29 / 33 |
+| elcor | 18.5-20 / 24-28 | 13.5-14 / 19-20 |
+
+A hand through a breast 5.8 cm at the 95th percentile (10 cm at worst on ME2's) means into a bust that is itself about 8 cm
+deep: the owner's "through". The glutes are the other soft part (18 cm: the thigh capsule is a tube, the glute stands out
+behind it). Both are the shape between the bones, which no capsule per bone gives.
+
+**The six poses** (each elbow and knee at 90 degrees, both shoulders forward 90, a bow of 45 degrees; the mesh skinned by its
+weights, the tiers' shapes on the posed bones): tier C's error moves by under 1 cm from the bind pose on every rig measured
+(ME3 human female 1.1 to 1.1 mean, 5.8 to 6.2 95th; krogan 20.5 to 21.0; turian 18.8 to 19.0). **The joints are not the
+problem; the coverage is.** The risk 1 of section 8 is closed for tier C; tier A is checked the same way below.
+
+**Props, by name** (`contact actors` now also writes `propnames.csv`: every static mesh's name, its components, and how many
+have collision off). The off ones, grouped by a name filter (solid = chair, table, wall, pillar, rail, door, window, terminal,
+console, crate, seat...; decoration = sky, light, cable, pipe, glow, grass, rock, vent...; the rest unclassified):
+
+| | components | collision off | solid-named, off | of them |
+|---|---|---|---|---|
+| ME1 | 100,741 | 14% | 1% (219 of 22,985) | `Volumetric_Sphere01` alone is 5,046 of the 14,341: a light effect |
+| ME2 | 283,040 | 27% | 17% (16,975 of 102,425) | `Wall_30x11_A_01` 755 of 1,555, `Pillar_Large_1x4` 597 of 1,655, railings, windows, `Desk_VI_Cover` 206 of 206 |
+| ME3 | 355,043 | 30% | 21% (21,903 of 105,857) | `Wards_RailingA_01` 517 of 546, `Wall_6x6` 514 of 804, `Shuttle_Interior_Seat` 496 of 950, window clasps and glass, `GUI_Terminal02_03_STATIC` 315 of 400, `Leg_Wall_D01` 452 of 454 |
+
+Reading it: **ME1's props are fine** (almost all its collision-less meshes are volumetric light, decals, bridges and
+background; 1% of the solid-looking ones). **ME2 and ME3 have walls, pillars, railings, windows, seats and terminals with no
+collision**, a fifth of the solid-looking meshes. The level may block them another way (invisible BlockingVolumes under the
+floors and walls; research/23 found zero-extent lines do stop on some of those), so the number is an upper bound on what a hand
+passes through; the run-time check (step 3.4: a hand swept along every wall of Omega's and the Citadel's hubs on the fake
+headset, each wall of a given mesh name counted by whether the hand stops) settles how much of it. **Q4's answer from the
+numbers: ME1 (a) leave them; ME2 and ME3 (b) P6, shapes from the game files for the solid-named static meshes** (a second
+pass after the people's: the same fitter, a mesh without bones). That is still the owner's call, with the check above first.
+
+**Other games' poses** (LE1, LE2 tables, same method): the numbers match ME3's. ME2's asari glutes 7.9 / 18.0 / 20.5, ME2's human
+female 4.3 / 17.8 (the Collector Miranda-like mesh), ME1's human female bust 0.6 / 7.0 / 12.8 and glutes fine, the krogan
+HVYb 10 / 19 / 20 for the bust. The ME1 and ME2 human female meshes are not the ME3 mesh: three rigs, one story.
+
+## 12. Step 1: the fitter (2026-11-30)
+
+`tools/rig/ContactFit.cs`, `mevr-rig contact fit <package> <mesh> --out <folder>` (GPL-3.0 with the tool): writes
+`<mesh>.shapes.json` (bone, two points in the bone's bind frame, a radius); the bench reads it next to the probe as tier A
+(`--tier a|b|c|all`; `tools/contact-bench/fit-bench.py` fits and measures a game's rigs from the first table's list). It
+replaces the plan's "Colliders.Fit takes parameters" (step 1.1): the hair's fit stays byte for byte as it was; the fitter is a
+sibling that shares nothing with it but the idea. **How it works:**
+
+1. **Carriers**: each vertex's heaviest bone through the chunk's bone map; fingers fold into the wrist, toes into the ankle,
+   twist bones into their parent, everything under the head bone into the head; `Breast*`, `Glute*`, `Butt*` and `Belly*`
+   bones carry their own vertices (a vertex they move by 40/255).
+2. **The surface** is the bench's point cloud (vertices, edge midpoints, triangle centres, about 4 mm). Normals are the
+   triangles', averaged over the vertices within 1.5 cm of the same carrier, turned to face away from the carrier's axis
+   (the bone through the centroid of its vertices): a mesh's winding is not trustworthy per part.
+3. **The medial ball.** At a vertex `v` with outward normal `n`, the largest sphere tangent to the skin there that holds no
+   point of the mesh has radius `min over points u (|u-v| > 2.5 cm) of |d|^2 / (-2 n.d)`, `d = u - v`, capped at 14 cm: exact
+   for a cylinder (the limb) and a sphere. So **a shape is never outside the model by construction**; the tangent point is
+   the skin itself. The ball must belong to its carrier (60% of the points around it follow that bone, else it shrinks, still
+   tangent) and its centre must be nearer the carrier's axis than the vertex is.
+4. **Greedy cover**: the balls from a sample of the vertices (at most 6,000), largest first; a ball is kept when its vertex is
+   not yet within `Cover` (1.5 cm) of a kept shape of the same carrier, and then covers its carrier's vertices within `Cover`
+   of its surface. The remaining vertices (not sampled) get their own ball, on demand. A vertex with no ball of 1.5 cm or
+   more (a lip, a fingertip) is left to its neighbours.
+5. **Capsules**: balls of one carrier whose centres lie on a line, radii within 25%, merge into one capsule when it still
+   holds no point of the mesh (a limb becomes a few capsules, a torso stays balls).
+
+**Results** (ME3 meshes, bind pose; tier A with `Cover` 1.5; the sink in cm, mean / 95th percentile; feet and fingers aside):
+
+| rig | shapes | tier A | tier C today | bust (95th / worst) A vs C | glutes (95th / worst) A vs C |
+|---|---|---|---|---|---|
+| human female (FBDd armour) | 509 | 0.4 / 1.8 | 1.1 / 5.8 | **1.5 / 2.8** vs 5.8 / 6.8 | **2.0 / 2.2** vs 5.2 / **18.0** |
+| asari | 281 | 0.5 / 2.0 | 0.8 / 7.2 | 1.2 / 3.2 vs 7.8 / 19.0 | 2.8 / 3.0 vs 4.0 / 4.2 |
+| krogan | 1,043 | 0.4 / 2.2 | **8.2 / 20.5, 22% missed** | 3.2 / 4.5 vs 21.0 / 22.5 | 1.0 / 5.8 vs 29.2 / 32.8 |
+| turian | 875 | 0.4 / 1.8 | 6.7 / 18.8, 11% missed | 1.5 / 4.0 vs 19.2 / 19.8 | 1.5 / 3.0 vs 8.0 / 8.0 |
+
+With `--cover 1.0` the same rigs reach a 95th percentile of 1.2 to 2.8 cm at 800 to 1,500 shapes; with `--cover 2.0` about 2.5
+to 3.8 cm at 200 to 860. In the six poses tier A's 95th percentile goes from 1.5-2.2 (bind) to 2.0-2.8 (worst pose), so the
+joints cost under 1 cm. **The plan's targets (95th percentile of 1 cm in the bind pose, 2 cm in the poses, worst 3 cm outside
+joints) are met on the humans' busts and glutes and missed by 0.5 to 1 cm elsewhere**; the number of shapes is the lever
+(1.0 cm cover). Nothing misses: 0% on every rig.
+
+**Air.** The bench shows tier A stopping a walk early (air) on 5 to 13% of samples, 8 to 15 cm at the 95th percentile. Looked
+at (`--debug-air`): every shape that stopped one is tangent to the mesh (its nearest mesh point is its radius away) and sits
+inside the body; the walks are rays at finger vertices that pass over the palm's ball (the fingers fold into the hand: one
+ball for a krogan's palm) and rays that cross another part's ball. Tier C shows the same on the same rigs (11 to 15 cm). It is
+the folding, not a shape in the air; the number to judge is the sink. The fingertips of an NPC are not worth a shape per
+finger; if the owner finds a hand stopped short of a krogan's fingers, the fix is shapes on the fingers (Minor() in the fitter).
+
+**What a rig costs.** About 300 to 1,000 capsules a mesh; at 28 bytes each 8 to 30 KB; at 600 distinct character meshes a game
+about 5 to 20 MB (the budget of section 8's 7 was 50). At run time a bone's shapes are tested only when the bone is within 1.2 m
+of the chest, so a person near costs a few hundred capsule tests, about 0.1 ms for eight people [measure in step 2.5].
+
+**Not yet built** (next in step 1): the binary file and `mevr-rig contact` for every character mesh of a game in one go (the
+census's key: name, vertex count, position hash, so copies are fitted once); MEVR Setup's step; the self-test of the README
+(a made cylinder fits one capsule).

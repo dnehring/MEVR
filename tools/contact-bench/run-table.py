@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT
 """research/104 step 0.1: the first table of the contact bench, for a set of rigs on one or more games.
 
-    python -I tools/contact-bench/run-table.py LE3 [LE1 LE2] [--only krogan,turian] [--samples 3000]
+    python -I tools/contact-bench/run-table.py LE3 [LE1 LE2] [--only krogan,turian] [--samples 3000] [--poses]
+
+--poses adds the bench's six test poses (each elbow and knee at 90 degrees, the shoulders raised, a bow) to every race's block.
 
 Needs, from `mevr-rig contact census` (tools/rig/contact-census.ps1): %LOCALAPPDATA%\\MEVR\\rig\\contact\\<GAME>\\meshes.csv and
 physics.csv; the rig tool (tools/rig/bin/out or bin/probe) and the bench (build/Release/mevr-contact-bench.exe). For each race it
@@ -41,6 +43,7 @@ def main(argv):
     games = [a for a in argv if a in FOLDER]
     only = None
     samples = '3000'
+    poses = '--poses' in argv
     for i, a in enumerate(argv):
         if a == '--only':
             only = argv[i + 1].split(',')
@@ -104,7 +107,8 @@ def main(argv):
                     report.append(f'## {race}: {mesh_name}: probe failed: {res.stderr.strip().splitlines()[:1]}\n')
                     continue
                 probe = os.path.join(out_dir, mesh_name + '.probe.json')
-                b = subprocess.run([bench, '--probe', probe, '--samples', samples], capture_output=True, text=True)
+                b = subprocess.run([bench, '--probe', probe, '--samples', samples] + (['--poses'] if poses else []),
+                                   capture_output=True, text=True)
                 report.append(f'## {race}: {mesh_name} ({r[2]} vertices, {r[3]} bones; {r[0]})\n')
                 report.append(f'physics asset: {best[1][1] if best else "none matched"}\n')
                 report.append('```\n' + b.stdout + '```\n')

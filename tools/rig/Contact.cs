@@ -34,6 +34,7 @@ internal static class Contact
             "probe" => Probe(args),
             "census" => CensusRun(args),
             "actors" => ActorsRun(args),
+            "fit" => ContactFit.Run(args),
             _ => 2,
         };
     }
@@ -111,6 +112,7 @@ internal static class Contact
         var files = Directory.EnumerateFiles(root, "*.pcc", SearchOption.AllDirectories)
             .Where(f => Path.GetFileName(f).StartsWith("BioD_", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(f).StartsWith("BioA_", StringComparison.OrdinalIgnoreCase)).ToList();
         var rows = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var names = new System.Collections.Concurrent.ConcurrentDictionary<string, (int total, int off)>();
         int done = 0;
         System.Threading.Tasks.Parallel.ForEach(files, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = threads }, file =>
         {
@@ -128,8 +130,16 @@ internal static class Contact
                     else if (c == "StaticMeshComponent")
                     {
                         ++staticMeshComponents;
-                        if (e.GetProperty<BoolProperty>("CollideActors")?.Value == false) ++noCollide;
+                        bool off = false;
+                        if (e.GetProperty<BoolProperty>("CollideActors")?.Value == false) { ++noCollide; off = true; }
                         else if (e.GetProperty<BoolProperty>("BlockZeroExtent")?.Value == false) ++noLine;
+                        // Step 0.4b: which meshes (by name) the off ones are: decoration (cables, glow, rocks) or things a hand meets.
+                        var sm = e.GetProperty<ObjectProperty>("StaticMesh");
+                        string meshName = sm == null ? "" : (package.GetEntry(sm.Value)?.ObjectName.Instanced ?? "");
+                        if (meshName.Length > 0)
+                        {
+                            names.AddOrUpdate(meshName, _ => (1, off ? 1 : 0), (_, v) => (v.total + 1, v.off + (off ? 1 : 0)));
+                        }
                     }
                     else if (c == "SkeletalMeshComponent" && e.Parent is ExportEntry parent && parent.ClassName.Contains("SkeletalMeshActor"))
                     {
@@ -158,7 +168,12 @@ internal static class Contact
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outPath)));
         File.WriteAllLines(outPath, new[] { "file,placedPawns,skeletalMeshActors,characterMeshActors,staticMeshComponents,collideActorsOff,blockZeroExtentOff,interpActors" }
             .Concat(rows.OrderBy(r => r, StringComparer.Ordinal)));
-        Console.WriteLine($"{rows.Count} level packages -> {outPath}");
+        // propnames.csv next to it: every static mesh's name, how many components use it and how many of those have collision off.
+        string namesPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outPath)), "propnames.csv");
+        File.WriteAllLines(namesPath, new[] { "mesh,components,collideActorsOff" }
+            .Concat(names.OrderByDescending(kv => kv.Value.off).ThenBy(kv => kv.Key, StringComparer.Ordinal)
+                .Select(kv => $"{kv.Key},{kv.Value.total},{kv.Value.off}")));
+        Console.WriteLine($"{rows.Count} level packages -> {outPath}; {names.Count} mesh names -> {namesPath}");
         return 0;
     }
 

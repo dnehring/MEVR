@@ -271,7 +271,19 @@ Step 0 of research/104 (offline; the fitter itself is step 1) added the `contact
   physics asset's bodies (tier B) stop it: sink (deeper than the skin) and air (stopped short), per region, in cm. `--census
   <meshes.csv>`: which rigs' bone names give today's capsules their parts. `tools/contact-bench/run-table.py LE3 [LE1 LE2]`:
   the biggest body mesh of each race, its best-matching physics asset (the bones a subset of the mesh's, the most name tokens
-  shared), probe and bench, into `table-<GAME>.md` beside the census.
+  shared), probe and bench, into `table-<GAME>.md` beside the census; `--poses` adds the six test poses (each elbow and knee at 90
+  degrees, the shoulders forward, a bow; the mesh skinned by its weights). The bench labels a trunk point `bust`, `belly`, `back`,
+  `glute` or `side` by where it is and which way it faces, so a soft part is not averaged into a torso row.
+  `contact-census.ps1 -ActorsOnly` also writes `propnames.csv` (every static mesh's name, its components, how many have collision
+  off: which props the lines cannot stop on, by name).
+- `mevr-rig contact fit <package> <mesh> --out <folder> [--cover cm] [--max-radius cm] [--min-radius cm] [--merge-tol share]
+  [--near cm] [--owned share] [--no-merge]` (`ContactFit.cs`, step 1 of research/104, section 12): the mesh's collision shapes
+  fitted just under the skin: capsules each carried by a bone, in that bone's bind frame, into `<mesh>.shapes.json`. The
+  largest sphere tangent to the skin at each vertex that holds no point of the mesh, the largest first until every vertex is
+  within `--cover` (1.5 cm) of a shape; balls on a line merge into capsules. **Never outside the model by construction.** The
+  bench reads the file next to the probe as tier A (`--tier a|b|c|all`, `--debug-air` for what stops a walk early);
+  `tools/contact-bench/fit-bench.py LE3 [--only human-f,krogan] [-- <fit options>]` fits and measures a game's table rigs in one
+  line each. Local game data, never committed.
 
 ## What the tool edits (LE's skeletal meshes)
 
