@@ -507,7 +507,52 @@ def warnings_by_module(entries):
     return found
 
 
-AGGREGATES = [vr_cover_ratio, presses_refused_near_slot, posture_flips, anchor_flips, low_frame_rate]
+FLOAT_ON = re.compile(r"^(?:halcyon le[23] bridge: the game's swap chain is \d+x\d+ format 10 |hdr display: the game's swap chain "
+                      r"\d+x\d+ format 10,|hdr display: the game resized its swap chain: asked .*, now \d+x\d+ format 10,)")
+FLOAT_OFF = re.compile(r"^(?:halcyon le[23] bridge: the game's swap chain is \d+x\d+ format (?!10 )\d+ |hdr display: the game resized "
+                       r"its swap chain: asked .*, now \d+x\d+ format (?!10,)\d+,)")
+PANEL_ARMED = "overlays: game UI goes to the body-locked HUD panel"
+PANEL_DRAWN = re.compile(r"^\[MEVR-HUD\] (?:panel layer: [1-9]\d* UI draws|UI draw to the HUD panel)")
+FLOAT_UI_WAIT_S = 60.0
+
+
+def float_ui_in_eyes(entries):
+    """The float frame (an R16G16B16A16_FLOAT swap chain: Windows HDR on) with the HUD panel armed, and a minute later still no
+    UI draw on the panel: the game's UI went into the eye images, each eye's at one screen place (the owner's 'double vision'
+    of 2026-11-29: the use prompt in both eyes, mirrored, no depth; research/le2-hdr.md section 10). The 8-bit frame's UI
+    reaches the panel within a frame of its arming."""
+    floating, armed_at, drawn, float_first = False, None, False, None
+    examples = []
+    last_t = None
+    for stamp, t, level, text, raw in entries:
+        last_t = t
+        if FLOAT_ON.match(text):
+            floating = True
+            float_first = float_first or (stamp, raw)
+            continue
+        if FLOAT_OFF.match(text):
+            floating, armed_at = False, None
+            continue
+        if not floating:
+            continue
+        if text.startswith(PANEL_ARMED) and armed_at is None:
+            armed_at = (stamp, t, raw)
+        elif PANEL_DRAWN.match(text):
+            drawn = True
+    if drawn or armed_at is None or last_t is None or last_t - armed_at[1] < FLOAT_UI_WAIT_S:
+        return None
+    f = Finding(dict(id="float-ui-in-eyes", severity="bad",
+                     why="the float frame (Windows HDR on: the game's swap chain R16G16B16A16_FLOAT) armed the HUD panel and no UI "
+                         "draw reached it for a minute: the game's UI is in the eye images, each eye's at one screen place, with "
+                         "no depth (the owner's 'double vision' of the use prompt, 2026-11-29; research/le2-hdr.md section 10)"))
+    f.count = 1
+    f.first, f.last = armed_at[0], entries[-1][0]
+    f.summary = f"no '[MEVR-HUD] panel layer' line in {last_t - armed_at[1]:.0f} s after the panel armed in the float frame"
+    f.examples = [float_first[1][:400], armed_at[2][:400]] if float_first else [armed_at[2][:400]]
+    return f
+
+
+AGGREGATES = [vr_cover_ratio, presses_refused_near_slot, posture_flips, anchor_flips, low_frame_rate, float_ui_in_eyes]
 
 
 def halcyon_findings(lines):

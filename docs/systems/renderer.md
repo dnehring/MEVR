@@ -100,7 +100,10 @@ Virtual Desktop streams: the owner's flat ME2 of 2026-11-29), ME2 and ME3 compos
 own and draw the backbuffer once a present, so the same-frame stereo's first eye was never captured (ME2 "0.0000 m apart",
 ME3 `CAPTURE_STALL_MONO`). Since 2026-11-29 both trees' `[MEVR]` d3d_capture learn that target as the final draw's source,
 count its draws as the backbuffer's, copy it raw as pass 1 opens and run the game's own final draw again on the copy into the
-left eye (`MevrLearnFrameTarget`, `MevrFloatFinalDraw`, `MevrFinishFloatPass0`; research/le2-hdr.md section 9). An 8-bit
+left eye (`MevrLearnFrameTarget`, `MevrFloatFinalDraw`, `MevrFinishFloatPass0`; research/le2-hdr.md section 9). The game
+draws its UI into that same target (ME2 once per pass), so `IsUiDrawNow` accepts it by pointer, the HUD panel's "after the left
+eye" counts from pass 0's raw copy, a float UI target gets an 8-bit panel, and the panel's blit undoes the HDR UI shaders'
+dimming (x 1/0.757; research/le2-hdr.md section 10: the owner's "double vision" of the HUD, 2026-11-29). An 8-bit
 frame is untouched. ME3's runs set it with `prep.ps1 -PreviewHdrDisplay 0` (ME3 decides at startup). ME2 snapshots also
 save each eye's source and the eye right after the copy. Our quads
 reach ME2's frame through `MevrBridge::OverlayLayers` (me2_xr.cpp before xrEndFrame; the vignette, the HUD panel and the

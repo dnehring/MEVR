@@ -1231,6 +1231,9 @@ bool IsUiPipelineStateNow(ID3D11DeviceContext* ctx, D3D11_VIEWPORT& vpOut,
 // Scaleform draws menus/HUD this way. Fills vpOut with the (full) viewport when true. The bind-time
 // globals remain only a cheap classifier hint for ordinary UI duplication; SFR capture does its own
 // authoritative render-target query and pipeline-state classification below.
+bool MevrIsFloatFrameTarget(std::uintptr_t resPtr) noexcept;   // [MEVR] below, with the float frame's globals
+void MevrNoteFloatUiDraw() noexcept;
+
 bool IsUiDrawNow(ID3D11DeviceContext* ctx, D3D11_VIEWPORT& vpOut) noexcept
 {
     vpOut = {};
@@ -1240,10 +1243,15 @@ bool IsUiDrawNow(ID3D11DeviceContext* ctx, D3D11_VIEWPORT& vpOut) noexcept
     // D3D11 context contract.
     const CtxRtvEntry* bound = CtxBoundRtv(ctx);
     if (bound == nullptr) return false;
-    if (!(g_backbufferWidth > 0 && bound->fmt == DXGI_FORMAT_R8G8B8A8_UNORM &&
-          bound->w == g_backbufferWidth))
+    // [MEVR] the float frame (g_mevrBbFloat): the game's own R16G16B16A16_FLOAT frame target plays the 8-bit backbuffer's part
+    // (its values are the 8-bit frame's encoded ones, before the game's final draw): it passes as the backbuffer does
+    // (research/le2-hdr.md section 10).
+    const bool mevrFloatUi = MevrIsFloatFrameTarget(bound->resPtr);
+    if (!(g_backbufferWidth > 0 && ((bound->fmt == DXGI_FORMAT_R8G8B8A8_UNORM && bound->w == g_backbufferWidth) || mevrFloatUi)))
         return false;
-    return IsUiPipelineStateNow(ctx, vpOut, true);
+    const bool isUi = IsUiPipelineStateNow(ctx, vpOut, true);
+    if (isUi && mevrFloatUi) MevrNoteFloatUiDraw();   // [MEVR] the float frame's UI census
+    return isUi;
 }
 
 
@@ -1317,7 +1325,28 @@ ID3D11ShaderResourceView* g_mevrPass0RawSrv = nullptr;
 D3D11_TEXTURE2D_DESC g_mevrPass0RawDesc = {};
 bool g_mevrPass0RawTaken = false;              // taken this present (one per present, as the 8-bit capture)
 bool g_mevrPass0RawPending = false;            // taken this present, the final draw not yet run on it
+ID3D11RenderTargetView* g_mevrPass0RawRtv = nullptr;   // the raw copy as a target: the left-eye UI mirror's in the float frame
 #endif
+// [MEVR] the float frame's UI (research/le2-hdr.md section 10): the game draws it into its own frame target (the 8-bit frame's
+// backbuffer draws), so that target passes IsUiDrawNow, its UI reaches the HUD panel after pass 0's raw copy, and the left-eye
+// mirror (when the panel doesn't take a draw) goes into the raw copy, which the game's final draw then finishes into the left eye.
+std::atomic<std::uint64_t> g_mevrFloatUiBeforeCopy{0};   // UI draws into the frame target since the census line, before pass 0's raw copy
+std::atomic<std::uint64_t> g_mevrFloatUiAfterCopy{0};    // and after it
+bool MevrIsFloatFrameTarget(std::uintptr_t resPtr) noexcept
+{
+#if defined(MEVR_ASI)
+    return g_mevrBbFloat && g_mevrFrameTargetPtr != 0 && resPtr == g_mevrFrameTargetPtr;
+#else
+    (void)resPtr;
+    return false;
+#endif
+}
+void MevrNoteFloatUiDraw() noexcept
+{
+#if defined(MEVR_ASI)
+    (g_mevrPass0RawPending ? g_mevrFloatUiAfterCopy : g_mevrFloatUiBeforeCopy).fetch_add(1, std::memory_order_relaxed);
+#endif
+}
 // [SFRFRESH] How long since the left eye was actually captured, in presents. A loading screen or a
 // prerendered movie has no scene render, so the DrawDetour replay never runs and no capture happens -
 // but the SFR submit path still fired, pairing a LIVE backbuffer (right eye) with a STALE capture
@@ -1734,11 +1763,34 @@ bool SfrUiMirrorClassify(ID3D11DeviceContext* ctx) noexcept
 // Re-issue a UI draw into the held pass-0 (left-eye) texture: same viewport/blend/shader state, only
 // the color RTV changes. Keep the game's OWN depth-stencil bound (Scaleform clips the HUD with stencil
 // masks; a null DSV draws masked elements whole = the ME1 red-radar bug). Render thread only.
+// [MEVR] the float frame: pass 0's raw copy taken this present, before the UI; the game's final draw finishes it into the left eye
+// at the frame's end, after the UI, so the left eye's UI goes there (SfrUiMirrorArmed stays false through the UI in that frame).
+inline bool MevrFloatUiAfterLeftEye() noexcept
+{
+#if defined(MEVR_ASI)
+    return SfrModeActive() && g_mevrBbFloat && g_mevrPass0RawPending && g_mevrPass0Raw != nullptr;
+#else
+    return false;
+#endif
+}
+
+ID3D11RenderTargetView* MevrPass0RawRtv() noexcept
+{
+#if defined(MEVR_ASI)
+    if (g_mevrPass0Raw == nullptr || g_gameDevice == nullptr) return nullptr;
+    if (g_mevrPass0RawRtv == nullptr) g_gameDevice->CreateRenderTargetView(g_mevrPass0Raw, nullptr, &g_mevrPass0RawRtv);
+    return g_mevrPass0RawRtv;
+#else
+    return nullptr;
+#endif
+}
+
 template <typename DrawThunk>
 void SfrMirrorUiDrawIntoPass0(ID3D11DeviceContext* ctx, DrawThunk&& draw) noexcept
 {
-    if (!SfrUiMirrorArmed()) return;
-    ID3D11RenderTargetView* rtv = SfrPass0Rtv();
+    const bool mevrFloat = MevrFloatUiAfterLeftEye();   // [MEVR] the float frame: into pass 0's raw copy
+    if (!SfrUiMirrorArmed() && !mevrFloat) return;
+    ID3D11RenderTargetView* rtv = mevrFloat ? MevrPass0RawRtv() : SfrPass0Rtv();
     if (rtv == nullptr) return;
     if (!SfrUiMirrorClassify(ctx)) return;
     ID3D11RenderTargetView* savedRtvs[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT] = {};
@@ -1926,7 +1978,7 @@ void EmitUiDraw(ID3D11DeviceContext* ctx, const D3D11_VIEWPORT& vp, DrawThunk&& 
             auto& call = draw;
             if (::MevrSeams::HudPanelDraw(ctx, [](void* user) noexcept {
                 (*static_cast<typename std::remove_reference<DrawThunk>::type*>(user))();
-            }, &call, false, SfrUiMirrorArmed())) return;
+            }, &call, false, SfrUiMirrorArmed() || MevrFloatUiAfterLeftEye())) return;   // [MEVR] the float frame's too
         }
         // [UIALPHA 2026-08-17] IsUiDrawNow's broad "full viewport + blending" prefilter also
         // catches the club's fullscreen/world FX. The mirror already rejected those non-alpha
@@ -2541,9 +2593,11 @@ bool MevrEnsurePass0Raw(ID3D11Texture2D* like) noexcept
         g_mevrPass0RawDesc.Format == d.Format)
         return true;
     if (g_mevrPass0RawSrv != nullptr) { g_mevrPass0RawSrv->Release(); g_mevrPass0RawSrv = nullptr; }
+    if (g_mevrPass0RawRtv != nullptr) { g_mevrPass0RawRtv->Release(); g_mevrPass0RawRtv = nullptr; }
     if (g_mevrPass0Raw != nullptr) { g_mevrPass0Raw->Release(); g_mevrPass0Raw = nullptr; }
-    d.BindFlags = D3D11_BIND_SHADER_RESOURCE; d.CPUAccessFlags = 0; d.MiscFlags = 0; d.Usage = D3D11_USAGE_DEFAULT;
-    d.MipLevels = 1; d.ArraySize = 1;
+    // A render target too: the left eye's UI mirror goes into it in the float frame (SfrMirrorUiDrawIntoPass0).
+    d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET; d.CPUAccessFlags = 0; d.MiscFlags = 0;
+    d.Usage = D3D11_USAGE_DEFAULT; d.MipLevels = 1; d.ArraySize = 1;
     if (g_gameDevice == nullptr || FAILED(g_gameDevice->CreateTexture2D(&d, nullptr, &g_mevrPass0Raw)) || g_mevrPass0Raw == nullptr)
     { g_mevrPass0Raw = nullptr; return false; }
     if (FAILED(g_gameDevice->CreateShaderResourceView(g_mevrPass0Raw, nullptr, &g_mevrPass0RawSrv)) || g_mevrPass0RawSrv == nullptr)
@@ -4182,6 +4236,25 @@ HRESULT STDMETHODCALLTYPE PresentHook(IDXGISwapChain* swapChain, UINT syncInterv
 #if defined(MEVR_ASI)
     g_mevrPass0RawTaken = false;     // [MEVR] the float frame: one raw pass 0 a present
     g_mevrPass0RawPending = false;   // [MEVR] a raw pass 0 whose final draw never came is dropped (no stale left eye)
+    // [MEVR] the float frame's UI census (research/le2-hdr.md section 10): every 4 s for the first minute of float frames, then
+    // every two minutes; how many UI draws went into the frame target before pass 0's raw copy and after it.
+    if (g_mevrBbFloat && SfrModeActive())
+    {
+        static uint64_t s_fuN = 0, s_fuPresents = 0;
+        ++s_fuPresents;
+        const uint64_t n = s_fuN++;
+        if (n < 3600 ? (n % 240) == 239 : (n % 7200) == 7199)
+        {
+            char fb[288] = {};
+            sprintf_s(fb, "[MEVR-UI] float frame: the game's UI drew into its own frame target %llu times before pass 0's copy "
+                          "and %llu after it, in %llu presents; the frame target %s",
+                      static_cast<unsigned long long>(g_mevrFloatUiBeforeCopy.exchange(0, std::memory_order_relaxed)),
+                      static_cast<unsigned long long>(g_mevrFloatUiAfterCopy.exchange(0, std::memory_order_relaxed)),
+                      static_cast<unsigned long long>(s_fuPresents), g_mevrFrameTargetPtr != 0 ? "learnt" : "not learnt yet");
+            ME2VR::Log::Line(fb);
+            s_fuPresents = 0;
+        }
+    }
 #endif
     g_presentIndex.fetch_add(1, std::memory_order_relaxed);   // [SFRFRESH]
 

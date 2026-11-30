@@ -300,6 +300,38 @@ try:
         status = sj.main(['--mod', clean, '--halcyon', blip_halcyon, '--expect-quiet', 'stereo-dead-sustained'])
     check(status == 0, "ME3's one-second capture stall at a load is not:\n" + buffer.getvalue())
 
+    # The float frame's UI (the owner's 'double vision' of 2026-11-29, research/le2-hdr.md section 10): the HUD panel armed in a
+    # float frame and no UI draw on it for a minute is bad; the same with the UI on the panel, or an 8-bit frame, is not.
+    def float_log(name, fmt, drawn):
+        path = os.path.join(root, name)
+        rows = [line(0, f"hdr display: the game's swap chain 4352x2448 format {fmt}, on \\\\.\\DISPLAY1; its resizes and "
+                        "colour-space questions are watched"),
+                line(0, f"halcyon le2 bridge: the game's swap chain is 4352x2448 format {fmt} (2 buffers, swap effect 4)"),
+                line(4, "overlays: game UI goes to the body-locked HUD panel")]
+        if drawn:
+            rows.append(line(4, "[MEVR-HUD] UI draw to the HUD panel: blend=1 src=5 dst=6 op=1 srcA=2 dstA=6 mask=F, target "
+                                "4352x2448 fmt=10"))
+        rows.append(line(70, "heartbeat #9: 90.0 fps, GWorld=0x1, objects=1, script hooks live"))
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write("\n".join(rows) + "\n")
+        return path
+    for name, fmt, drawn, expect in (('float-ui-eyes.log', 10, False, '--expect'), ('float-ui-panel.log', 10, True, '--expect-quiet'),
+                                     ('sdr-ui.log', 28, False, '--expect-quiet')):
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            status = sj.main(['--mod', float_log(name, fmt, drawn), expect, 'float-ui-in-eyes'])
+        check(status == 0, f"float-ui-in-eyes {expect} on {name}:\n" + buffer.getvalue())
+    # A float frame that ends before a minute has passed is too short to say.
+    short = os.path.join(root, 'float-short.log')
+    with open(short, 'w', encoding='utf-8') as f:
+        f.write("\n".join([line(0, "halcyon le2 bridge: the game's swap chain is 4352x2448 format 10 (2 buffers, swap effect 4)"),
+                           line(4, "overlays: game UI goes to the body-locked HUD panel"),
+                           line(30, "heartbeat #3: 90.0 fps, GWorld=0x1, objects=1, script hooks live")]) + "\n")
+    buffer = io.StringIO()
+    with redirect_stdout(buffer):
+        status = sj.main(['--mod', short, '--expect-quiet', 'float-ui-in-eyes'])
+    check(status == 0, "a float frame under a minute long is not judged:\n" + buffer.getvalue())
+
     # Gameplay snapshots with the same picture in both eyes; a menu's are excused, a stereo pair passes.
     shots = os.path.join(root, 'snapshots')
     os.makedirs(shots)

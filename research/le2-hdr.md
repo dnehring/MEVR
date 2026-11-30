@@ -99,7 +99,7 @@ answer: the grade is already in the float frame, under the reconstruction.
 reconstruct pass after both passes. The UI gate's telemetry agrees: `[UIGATE] calls=71550 ui=0 pre=43950 vp=0 blend=27600
 ... fmt=10 rtvW=4096 bbW=4096`: the UI's draws land on a format-10 target the size of the swap chain, and the gate's
 format test refuses them. Halcyon's `[ME2DISC] OMSetRenderTargets` lines mix runs of both kinds, so which draws go where
-in the float frame is **[verify]** (Step 3 logs it).
+in the float frame was **[verify]**; answered in section 10: the UI's two batches go into the game's own float frame target.
 
 **Why only ME2 goes float on this machine.** Lane B2: with Windows HDR on and `DesiredRange = DynamicRange_SDR`, ME2 makes
 a float swap chain in gameplay, LE1 stays 8-bit. Whether LE3 behaves like ME2 is **[verify]**; if it does, LE3's own
@@ -440,7 +440,9 @@ composes on an HDR desktop. ME2's Setup (M7.2) waits.
 
 - **[verify]** SteamVR's 9 formats and its extensions (Step 5.1).
 - **[verify]** `HDRGamma` live on this install (Step 3; the model says 1.0).
-- **[verify]** what the float frame draws after the HDR pass, and the UI's brightness in it (Steps 3 and 4.5).
+- What the float frame draws after the HDR pass, and the UI's brightness in it (Steps 3 and 4.5): the UI goes into the game's
+  frame target, at 0.757 of the 8-bit colour on this machine (section 10); whether that factor holds on other displays and
+  settings is **[verify]**.
 - **[verify]** LE3 on an HDR desktop (Step 0).
 - **[verify]** whether an 8-bit-plus-dither eye from the FP16 source shows fewer bands than the game's 8-bit frame in a
   headset (Step 5.3), and the PS VR2's DisplayPort colour depth on PC (not found).
@@ -563,6 +565,71 @@ by, so whether the left eye gets ME3's HUD in a float frame is unverified, as is
 
 **Next:** the owner's next session on Virtual Desktop shows which output and question decide; read the `hdr display:`
 lines.
+
+## 10. The float frame's UI: "double vision" of the HUD (2026-11-29, lane HUD1)
+
+**What the owner saw** (ME2, build 0.5.0+6cbc82a709, the float-frame stereo fix of section 9 in): "almost a type of double
+vision when it comes to things like the heads-up display. It's now putting the click to interact on both the left and right
+display options. And more importantly, their position is almost mirrored instead of trying to do a depth effect for the
+menus." Their log (17:17): `the game's swap chain is 4352x2448 format 10` at the first frame, three `answered SDR` lines
+before it, `overlays: game UI goes to the body-locked HUD panel`, and in eight minutes not one `[MEVR-HUD] UI draw to the HUD
+panel` line: nothing reached the panel.
+
+**Where the UI's draws go in a float frame** (section 1's [verify], answered; `[MEVR-UI] float frame:` census, this lane's
+build, fake headset, Save 4): ME2 draws its UI into **the game's own R16G16B16A16_FLOAT frame target** (the one section 9
+learns as the final draw's source), **71 draws before pass 0's raw copy and 71 after it, every present** (`17040 times before
+pass 0's copy ... and 17040 after it, in 240 presents`). That is the 8-bit frame's two UI batches (research/
+le2-renderer-integration.md "Step 4": once in each of the two Draws), drawn into the frame target instead of the backbuffer.
+`IsUiDrawNow` refused them (its format test wants 28), so the first batch went into pass 0's raw copy (the left eye) and the
+second into the frame target (the right eye): each eye its own copy of the HUD at the same screen place, with no depth.
+
+**The fix** (`[MEVR]` in le2 and le3 d3d_capture.cpp, plugin/HudPanel):
+
+1. `IsUiDrawNow` accepts the float frame's own target by pointer (`MevrFloatFrameTargetBound`, ME3: `MevrIsFloatFrameTarget`
+   on the context's bound target) where it accepts the 8-bit backbuffer; the rest of the classifier (full viewport, blended,
+   the scene-reading alpha-composite test) sorts its draws as it sorts the backbuffer's.
+2. The HUD panel's "after the left eye" counts from pass 0's raw copy in a float frame (`MevrUiAfterLeftEye`): the first batch
+   goes to the panel, the second replaces it, as in 8-bit. `SfrUiMirrorArmed` stays false through the UI there, so ME2 mirrors
+   nothing (each pass draws its own batch). ME3 (one batch, after the copy): its fallback mirror, when the panel doesn't take a
+   draw, goes into pass 0's raw copy, which the game's final draw then finishes into the left eye.
+3. A float UI target gets an 8-bit panel (`HudPanel::Redirect`): the frame target holds the 8-bit frame's encoded values (its
+   final draw decodes them), so the panel's blit is the 8-bit one.
+4. **The HDR UI shaders draw dimmer**: the same HUD, same pose, measured on the panel pixel by pixel where both frames are
+   opaque: float = **0.757 x** the 8-bit colour, every channel (R 0.759, G 0.757, B 0.757) and level, alpha unchanged (a
+   power law fits worse: gamma 1.2 leaves 0.056 mean error against the scale's exact fit). The panel's blit multiplies by
+   1 / 0.757 for a float-sourced panel (`kFloatFrameUiGain`). That factor is this machine's (a 400-nit HDR10 display,
+   `PaperWhiteNitsUI` 900, `HDRBrightnessScale` of the `FGFxPixelShaderHDRGFx_*` shaders): **[verify]** on other displays
+   and settings; reading the shaders' constant (section 6 Step 3's pixel-shader seam) would replace the constant.
+5. `session-judge.py` rule `float-ui-in-eyes` (bad): the float frame armed the HUD panel and no UI draw reached it in a minute.
+   It fires on the owner's 17:17 log; quiet on this lane's float run and on 8-bit (ctest mevr-session-judge).
+
+**Fake headset, ME2 Save 4 (Freedom's Progress), the still head:**
+
+`hdrDisplay` from the start (the run's `ASI\LE2MEVR.ini` before the launch; written after it, ME2 has already asked at the
+title and stays 8-bit). "Identical edges": the share of the source-left's strong edges with the same value in source-right
+(the UI at one screen place in both eyes raises it; the world's disparity keeps it near 0.03).
+
+| Run | Swap chain | Eye sources | HUD layer (`-hud.png`) | Eyes (source, > 8 levels apart; median luma; identical edges) | Submit |
+|---|---|---|---|---|---|
+| 0.4.1+1a718bf2 (the owner's last good build), `hdrDisplay = 0` | 28, 10 after the load's resize | the HUD, both eyes the same picture | none | **0%** (byte-identical); 71/71; 1.0 | `totalCaps=0`, STEREODEAD, 0.0000 m apart |
+| main 35fce5b3 (section 9's fix, not this one), `hdrDisplay = 0` | 28, then 10 | **the HUD in both eyes at one place** | none | 38.5%; 71/71; **0.103** | 0.063 m apart |
+| this build, `hdrDisplay = 0`, before the gain | 28, then 10 | no HUD (checked by eye: the squad block and ammo card gone) | coverage 4.44%, colour 0.757 x | 40-41%; 72/72; 0.028 | 0.063 m apart |
+| this build, `hdrDisplay = 0` | 28, then 10 | no HUD | coverage 4.44%, colour **0.997-1.000 x** the 8-bit panel's (mean error 0.007) | 39%; 72/72; 0.030 | 0.063 m apart |
+| this build, `hdrDisplay = -1` | 28 | no HUD | coverage 4.44%, p99 luma 178 | 33-34%; 47/47; 0.032 | 0.063 m apart |
+| this build and 1a718bf2, `hdrDisplay = -1`, the owner's own GamerSettings.ini and BIOEngine.ini | 28 | no HUD | 4.44% | 33-34%; 47/47 | 0.063 m apart |
+
+**Was it a commit? (the owner asked: "the timing is just a little too conspicuous").** Not on this machine: the owner's last
+good build and today's main answer the game's HDR question alike and the game makes the same frame under both (28 with
+`hdrDisplay = -1`, also with the owner's own game settings; 28 then 10 with `0`). The old build has no stereo at all in a float
+frame (no first-eye capture, both eyes one picture); before section 9's fix of the same day, the owner's ME2 was in stereo only
+while it stayed 8-bit. What kept it 8-bit since 2026-11-14: `[Colour] hdrDisplay = -1` (GetDesc1 answered SDR) and, since MEVR
+Setup 0.4.1 (2026-11-26), `[HDR] DesiredRange = DynamicRange_SDR` in GamerSettings.ini. On 2026-11-29 the owner's files said
+`DynamicRange_Auto` again in GamerSettings.ini and BIOEngine.ini (what put Setup's value back is not found), but Auto alone
+keeps 28 here. **Why the owner's game created its swap chain as format 10 directly after three SDR answers (every run here
+creates 28 and resizes) is not reproduced** **[verify]**: what still differs is the OpenXR runtime in the process
+(VirtualDesktopXR against SteamVR's null driver), the loader (LEBinkProxy) and a real Quest session; the hooks' timing is the
+same (GetDesc1 hooked at the game's first factory, the answers 7 s after the attach in both). With this section's fix the float
+frame keeps both stereo and the UI on the panel, whatever decides it.
 
 ## Sources
 
