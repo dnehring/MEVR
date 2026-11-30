@@ -191,6 +191,47 @@ noras_starter_h`) with the layer on, about 50 s: the committed census predicts h
 34 cm start at E38, the refit nothing but a 10 cm start at E58 (a third stretch was queued for it and given up: the game was held by
 other lanes for 45 minutes).
 
+### 3.2 ME1 (lane TOOLS1, 2026-11-30)
+
+`calibrate` reads ME1's log since lane TOOLS1 (lane ME1CONT had compared by hand: research/69 item 49), the census at 33 ms:
+
+```powershell
+python -I tools/pose-census.py calibrate --census scratch\pose-census\le1.jsonl --trails "" --logs <session>\LE1MEVR.log ...
+```
+
+What it reads from `LE1MEVR.log`: the `convo:` lines where the sequels write `conversation world:` (pose jumps, the continuity
+line), ME1's begin line (`convo: conversation <n> began: BioConversation <name> (owner <pawn>, ...); shown in the world`), each
+line's `; tag <Tag>[ (the owner)]`, the absorbed events (`convo: absorbed: ...`: the ring's events on the sequels; a pelvis under 8
+cm is another bone's blend, not a pelvis measurement), the facings as the scene's words against each other (`convo: facing: ...`,
+logged with the layer on: the census predicts the change of the scene's key, so a dropped cheat's 115 after 58 measures 57; the
+first against the yaw drawn; ME1's re-face and way home are its own rules, left out), the line's speaker (`convo: at <t> s <pawn>
+speaks to`: ME1's census names a track without a find-actor `speaker`), each line's start (`convo: at <t> s the line:`, Shepard's
+replies left out) and the entries the runner's `mevr convo` status names. A facing logged at a line's first tick under the line
+before (builds before ME1CONT's last) is the next line's. Listed, not counted: a seated person's pose pops (`<pawn>'s body keeps
+the scene's facing for the player: seated`), a play that sampled nobody or put no body through the blend (its pawns not drawn),
+and the facings of a play with the facing off (ME1's own: no scene's words logged, no jump measured). A start pop is one tick: a
+measured jump the tick after one is "the tick after the line's start" (the sequels' calibration is unchanged by these rules but for
+one such row: Miranda's 2 cm the tick after E8's start, matched to the 82 cm start before).
+
+Over ME1CONT's two sessions (`2026-11-30_06-01-45-me1cont`, `..._07-14-17-me1cont2`: 8 plays, each scene off and on):
+
+| Scene, line | Who (census actor) | Measured | Census |
+|---|---|---|---|
+| `ice60_matriarch` E59 start | Benezia (owner) | pelvis 48 cm (off), 47 cm (on: the root lock and its blend) | 45 cm |
+| `ice60_matriarch` E59 +3.03 s | Benezia (owner) | pelvis 301 cm (off), 303 cm (on) | 298 cm |
+| `ice60_matriarch` E59 +0.03 s | Benezia (owner) | pelvis 12 cm (off) | - (the tick after the start) |
+| `ice60_matriarch` E54 +2.5, E59 start, E59 +3.1 | Benezia (speaker) | 40, 57, 83 deg (on) | 40, 57, 97 |
+| `sta60_wrex_at_fists` E5 start | Wrex (speaker) | 50 deg (on) | 45 |
+| `ice20_anoleis` E150 +4.57 s | Anoleis (owner), seated | nothing, off or on | 95 cm: listed as seated, not counted |
+| `sta60_wrex_at_fists` E5 | Wrex (owner) | not measurable (nobody sampled off, no body through the blend on) | 34, 33 cm: listed |
+
+**Pose: 5 of 6 measured past the first line within 10 cm (every pop of 30 cm or more); facing: 3 of 4 within 5 degrees** (83
+against 97 the one miss); no counted false alarm (10 listed apart: Anoleis seated twice, Wrex's not measurable, Benezia's facings
+with the facing off). ME1CONT's hand comparison listed four pops for Anoleis (65, 22, 64 and 30 cm); the committed census over the
+path the plays showed (E132, E138, R162, E143, E144, R170, E150; the same without the replies) predicts one, 95 cm at E150 +4.57 s
+(where the four came from was not re-derived): either way a seated person's, listed and not counted. Avina: nothing predicted,
+nothing measured.
+
 ## 4. The distribution (every scene shown in the world, the layer's defaults, a 33 ms tick)
 
 ### 4.1 ME2 (962 of 1,136 conversations shown in the world; 18,984 lines with a matinee)
@@ -316,16 +357,15 @@ predicted for 67% of the 407 scenes the ledger shows in the world.
   a human; an asari's and two quarians' quiet lines were confirmed (section 3.1), but no non-human's pop was measured. The mech is
   "rig unknown" (listed, not counted). ME3's people mostly have no mesh the rig census can resolve (stunt actors: section 10).
 - **After the layer** (section 9) is a port of the C++ over the pelvis alone, one line at a time from a layer at rest; the shared
-  vector (`tests/continuity-vector.json`) has no C++ test yet (STAGE1's `tests/InertialTests.cpp` would feed it to `StepRootLock`
-  and `Advance`). Cheats, holds and out-of-sight facings are the player's view's: given as the in-view worst case.
+  vector (`tests/continuity-vector.json`) holds the port and the C++ to each other (section 9). Cheats, holds and out-of-sight
+  facings are the player's view's: given as the in-view worst case.
 - **The jumps past 3 m** (section 11) are sorted by a rule over the pelvis's path, the cuts and the stage; no scene of the three
   kinds was looked at in the game.
 - **Re-stage turns** need the stage nodes' yaws from the plain scan (`--scans`); 1,040 ME2 and 544 ME3 re-stages are counted, their
   turns only where the scan has the stage (the node's X axis as its heading: right on Jacob's 31, not checked elsewhere).
 - **Facings at the opening** and the circle's and squad's own turns are the mod's, not the data's.
 - **The trail ring**: used in the game since lane CENSUS2 (section 6); an owner session with `[Report] mode = local` fills it too.
-- **ME1**: the census reads it (section 4.3); nothing of ME1's was measured to calibrate against (ME1 has no `pose-jump` measure:
-  the live audit's rule is the sequels').
+- **ME1**: the census reads it (section 4.3); measured against the game on four scenes (section 3.2), two of them with pops.
 - **ME3** was not compared with the game (no take was spent on it: section 3.1).
 - **Tag-less sequel tracks** (`actor unknown`, section 10): ME3 has 2,489 such pose pops; who they drive was not read.
 - **Rule 8's reach**: on ME2 it removes 1,565 of 5,490 pose pops at 33 ms (the still dialogue gestures over seated, crouched or
@@ -352,8 +392,11 @@ port of the C++ it follows:
   the next line's pose usually lands back on the anchor and releases it).
 
 `tests/continuity-vector.json` is the shared vector: three one-bone cases (a 2.4 m walk-in held, a 1.5 m rise blended, a 4 m rise
-drawn as is) tick by tick through the port; `tests/PoseCensusTests.py` holds the port to it. A C++ test feeding the same inputs to
-`StepRootLock` and `Advance` (one bone, parents [-1], blended [1]) belongs in `tests/InertialTests.cpp` (STAGE1's).
+drawn as is) tick by tick through the port; `tests/PoseCensusTests.py` holds the port to it, and since lane TOOLS1 (2026-11-30)
+`tests/InertialTests.cpp`'s `TestSharedVector` holds the C++ to it: the same inputs through `StepRootLock`, the shift added, then
+`Advance` (one bone, parents [-1], blended [1], the first call dt 0, the defaults), as engine/ScenePose calls them. They agree: the
+worst difference 0.0003 units (the walk-in), 0.0005 (the rise), 0 (the 4 m rise), every event the same (`lock` at tick 3, `blend`,
+`refused`); the port is the C++'s to 0.01 units, neither changed.
 
 **The layer's order changes the "as is" class.** The root lock has no upper size: a horizontal jump of 4 or 40 m is held like one of
 0.4. So none of the census's "over 3 m" pops is drawn as a teleport on a human rig: each is held where the person stood, and if

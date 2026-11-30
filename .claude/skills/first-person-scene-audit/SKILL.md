@@ -46,7 +46,7 @@ conversation-scan <ME2>\BioGame scratch\pose-census\le2.jsonl --game LE2 --pose-
 conversation-scan <ME2>\BioGame scratch\pose-census\le2-rigs.jsonl --game LE2 --rig-census --threads 6    # each person's mesh
 python -I tools/pose-census.py run --game LE2 --census scratch\pose-census\le2.jsonl --scans scratch\scn1\le2 --doors scratch\scn1\le2-doors.txt --rigs scratch\pose-census\le2-rigs.jsonl [--tick 0.0111]
 python -I tools/pose-census.py scene --census scratch\pose-census\le2.jsonl <scene key> [--scans ...] [--rigs ...]   # one scene, line by line
-python -I tools/pose-census.py calibrate --census scratch\pose-census\le2.jsonl --logs <LE2MEVR.log ...> [--rigs ...]  # against the game
+python -I tools/pose-census.py calibrate --census scratch\pose-census\le2.jsonl --logs <LE2MEVR.log ...> [--rigs ...]  # against the game (ME1: le1.jsonl and a session's LE1MEVR.log, --trails "")
 ```
 
 `run` prints how many pops each of the layer's tools takes (blend, root lock, over 3 m; facings kept, eased, past the measure), in how
