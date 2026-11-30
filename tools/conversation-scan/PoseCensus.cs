@@ -379,7 +379,8 @@ internal static class PoseCensus
     static List<Dictionary<string, object>> Lines(IMEPackage pcc, ExportEntry conv, HashSet<(string, string)> needed)
     {
         var result = new List<Dictionary<string, object>>();
-        int seqIndex = Props(conv)?.GetProp<ObjectProperty>("MatineeSequence")?.Value ?? 0;
+        // The sequels' MatineeSequence; ME1's m_pEvtSystemSeq (its <conversation>_N.Node_Data_Sequence, the same shape inside).
+        int seqIndex = Props(conv)?.GetProp<ObjectProperty>("MatineeSequence")?.Value ?? Props(conv)?.GetProp<ObjectProperty>("m_pEvtSystemSeq")?.Value ?? 0;
         if (pcc.GetEntry(seqIndex) is not ExportEntry sequence) return result;
         foreach (ExportEntry ev in pcc.Exports.Where(e => e.ClassName == "BioSeqEvt_ConvNode" && e.Parent == sequence))
         {
@@ -425,7 +426,10 @@ internal static class PoseCensus
                 PropertyCollection tp = Props(track);
                 if (tp == null) continue;
                 bool disabled = tp.GetProp<BoolProperty>("bDisableTrack")?.Value == true;
+                // Whom it acts on: the sequels' m_nmFindActor, ME1's sActorTag (no tag: the line's speaker, ME1's default).
                 string actor = tp.GetProp<NameProperty>("m_nmFindActor")?.Value.Instanced;
+                if (string.IsNullOrEmpty(actor) || actor == "None") actor = tp.GetProp<StrProperty>("sActorTag")?.Value;
+                if (string.IsNullOrEmpty(actor) && track.ClassName.StartsWith("BioEvtSysTrack", StringComparison.Ordinal)) actor = "speaker";
                 var times = (tp.GetProp<ArrayProperty<StructProperty>>("m_aTrackKeys") ?? new ArrayProperty<StructProperty>("m_aTrackKeys"))
                     .Select(k => (double)(k.GetProp<FloatProperty>("fTime")?.Value ?? 0)).ToList();
                 switch (track.ClassName)
