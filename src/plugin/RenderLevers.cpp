@@ -12,6 +12,7 @@
 #include "core/Exe.hpp"
 #include "core/Hook.hpp"
 #include "core/Log.hpp"
+#include "core/vr/BorrowedUmbraResult.hpp"
 #include "core/vr/SceneCaptureScope.hpp"
 #if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
 #include "core/vr/Spectator.hpp"   // the streamer view: no Umbra query wait while it captures (research/49, 2026-11-23)
@@ -52,6 +53,7 @@ namespace {
 // This game's addresses (engine/Addresses.hpp's rows, by name) and layouts: plugin/RenderLeversTable.hpp. The k...Rva
 // and layout names used below are its constants; the addresses in the comments are LE1's (where each was found).
 using namespace table;
+namespace BorrowedUmbraResult = mevr::vr::borrowed_umbra;
 bool Verified(bool flag);   // defined below: a Layout flag of this game, asked at run time
 
 // research/22 and /32 (Ghidra; .pdata starts checked): SceneRenderB = FSceneRenderer::Render (one call per scene
@@ -152,6 +154,12 @@ ID3D11DeviceContext* gPresentContext = nullptr;   // render thread only: the con
 // the same order from cameras 6 cm apart, so when the second eye's i-th read isn't ready, the first eye's i-th
 // result of the same frame stands in (counted per render; a read past the first eye's count falls back to the
 // wait). An unready first-eye read still waits. [Performance] umbraShareResults.
+// A borrowed answer never hides anything (2026-11-29, the owner's report at ME2's Biop_Procer: black boxes through a
+// doorway, different in each eye): the reads are matched by position, and when the eyes' test lists differ (each eye
+// its own frustum on the sequels) every later answer belongs to another occluder. A borrowed 0 ("no pixels passed")
+// made the second eye drop meshes it sees, and Umbra's one camera carried that into the first eye's next frame. So a
+// borrowed 0 is answered with the largest result the first eye read this frame (a count Umbra took as visible): a
+// few extra draws instead of a hole. Counted in the levers line ("... answered visible instead of hidden").
 // ---- Bound shader states kept alive (research/35, attempt 42) ---------------------------------------------------
 // The stack sampler put 20% of the render thread at the heavy spot (4,100 draws) inside the D3D11 bound-shader-state
 // constructor (0x9A89F0: ID3D11Device::CreateInputLayout with the vertex shader's bytecode), always from the cache-miss
@@ -393,7 +401,8 @@ thread_local int t_umbraQueryIndex = 0;  // results delivered so far in this ren
 constexpr int kMaxUmbraResults = 8192;
 std::uint64_t gFirstEyeResults[kMaxUmbraResults];
 int gFirstEyeResultCount = 0;
-std::atomic<std::uint64_t> gUmbraShared{0}, gUmbraShareMissing{0};
+std::uint64_t gFirstEyeResultMax = 0;  // the largest result the first eye read this frame
+std::atomic<std::uint64_t> gUmbraShared{0}, gUmbraShareMissing{0}, gUmbraShareRaised{0};
 
 void UmbraReadResultHook(void* ctx, int head, int count, std::uint8_t wait) {
     t_inUmbraRead = true;
@@ -1604,6 +1613,7 @@ void SceneRenderHook(void* renderer) {
     t_umbraQueryIndex = 0;
     if (index == 0) {
         gFirstEyeResultCount = 0;
+        gFirstEyeResultMax = 0;
     }
     LARGE_INTEGER begin{}, end{};
     QueryPerformanceCounter(&begin);
@@ -2004,6 +2014,7 @@ int GetQueryDataHook(void* rhi, void* query, void* out, unsigned size, int wait)
                     std::memcpy(&value, out, size >= 8 ? 8 : 4);
                     gFirstEyeResults[i] = value;
                     gFirstEyeResultCount = i + 1;
+                    gFirstEyeResultMax = BorrowedUmbraResult::Max(gFirstEyeResultMax, value);
                 }
                 ++t_umbraQueryIndex;
             } else {
@@ -2018,9 +2029,13 @@ int GetQueryDataHook(void* rhi, void* query, void* out, unsigned size, int wait)
                 return rc;
             }
             if (i < gFirstEyeResultCount) {
-                std::memcpy(out, &gFirstEyeResults[i], size >= 8 ? 8 : 4);
+                BorrowedUmbraResult::Answer const answer = BorrowedUmbraResult::Choose(gFirstEyeResults[i], gFirstEyeResultMax);
+                std::memcpy(out, &answer.value, size >= 8 ? 8 : 4);
                 ++t_umbraQueryIndex;
                 gUmbraShared.fetch_add(1, std::memory_order_relaxed);
+                if (answer.raised) {
+                    gUmbraShareRaised.fetch_add(1, std::memory_order_relaxed);
+                }
                 return 1;
             }
             gUmbraShareMissing.fetch_add(1, std::memory_order_relaxed);
@@ -2334,9 +2349,12 @@ void LogStats(Snapshot const& now, Snapshot const& before) {
         }
         std::uint64_t const shared = gUmbraShared.exchange(0, std::memory_order_relaxed);
         std::uint64_t const missing = gUmbraShareMissing.exchange(0, std::memory_order_relaxed);
+        std::uint64_t const raised = gUmbraShareRaised.exchange(0, std::memory_order_relaxed);
         if (shared != 0 || missing != 0) {
-            share += std::format("; Umbra results from the first eye: {:.0f} a frame, {:.1f} a frame waited past its count",
-                static_cast<double>(shared) / static_cast<double>(frames), static_cast<double>(missing) / static_cast<double>(frames));
+            share += std::format("; Umbra results from the first eye: {:.0f} a frame ({:.1f} answered visible instead of hidden), "
+                "{:.1f} a frame waited past its count",
+                static_cast<double>(shared) / static_cast<double>(frames), static_cast<double>(raised) / static_cast<double>(frames),
+                static_cast<double>(missing) / static_cast<double>(frames));
         }
     }
     draw_replay::Stats const d = draw_replay::TakeStats();
