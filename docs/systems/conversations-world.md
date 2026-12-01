@@ -813,3 +813,22 @@ read the same way (`[Cinematics]`, `[Cinematics.LE1]` over it), on by default in
   `KeepClear`) and, since lane WALK2, the walk's guard and audit (`core/vr/WalkGuard`, `game/ConversationWalk`: "One walk guard and
   walk audit for the three games" above); ME1's adapter keeps only what ME1 knows (its pawn, its eyes, its circle and people, the
   seat, the black, the latch through a cut, `walkrule`).
+
+## The seat is the scene's (the sequels; 2026-12-01, the owner's ask)
+
+[research/le2-conversations-in-world.md section 24](../../research/le2-conversations-in-world.md) is the record (the owner, of ME2's
+meeting with Jacob on Lazarus, crouched behind cover beside him: "I would expect to just see a fade to black transition so that we
+can be placed exactly where Jacob needs us to be placed for that type of a scene"). A scene's crouch or sit is a seat (the seat is a
+place, research/76 section 11), and a seat holds the stick; a seat taken where the player stood while the scene's place for Shepard
+was elsewhere left him crouched 8 m from Jacob, unable to walk there.
+- **The rule** (core `cw::SeatAtScenePlace`; the sequels' `SeatToScenePlace`, called at the seat's cut down): when the scene's place
+  for Shepard (the opening's mark, or the stage's latest placement of him, its height the floor under it plus his half height) is past
+  "where he stands" (`OpeningLimits::stayUnits`, 1.5 m) from the player's place and not another deck (6 m up or down), the seat's own
+  dip also takes the player there: the pin at that place, the view at his seated eyes, facing as he faces. Nearer, he sits where he
+  stands (research/76 section 6.2's rule of 2026-11-21, now the near seat's).
+- **Key** `[Cinematics] worldSeatAtMark` (1; 0 the old rule for every seat), console `mevr convo seatmark on|off|auto` (prints this
+  conversation's moves). Logs `conversation world: conversation N: the seat is the scene's: the dip takes the player N m ...`, `the
+  seat stays where the player stands: ... (another deck)`; the end line's `N seats at the scene's place`; the records'
+  `start.seatMoves`.
+- **Not covered**: moments (a level cutscene's seat keeps the old rule); ME1 (not ported: its game seats set the eye at the seat
+  through `StepSeat`, research/76 section 12.4; whether an ME1 scene seats Shepard away from a walk-in is not checked).

@@ -77,6 +77,7 @@ generated: { by: claude-code/opus-5.5, at: 2026-12-01T18:30:00Z }
 | Per-shot lighting off | | n/a | `game/SceneLighting` |
 | Near plane kept off the view | | `ConversationWorld.cpp` (`worldNearPlane`) | `.cpp` |
 | Held height on foot | | host floor lock (`HEIGHT1`) | host floor lock |
+| Seats (a scene's sit or crouch) | `StepSeatPlace`, `SeatAtScenePlace` | `StepSeat` (a game seat sets the eye) | `StepSeatTick`, `SeatPlaceTick`, `SeatToScenePlace` |
 | The live audit and summary | `JudgeMotion`, `WalkStats` | `StepAudit` | `AuditStep` |
 | The report's trail and the ring of the last 50 | `SceneTrailRing` | not wired (ME1's records carry the motion fields) | `.cpp`, `SequelContinuity.inc` |
 

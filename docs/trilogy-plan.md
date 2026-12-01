@@ -1528,6 +1528,11 @@ These unblock the most: almost every other entry gets smaller once they land.
   scans have no stage for; ME3's 544 judged only by the walk-in that comes with them (no stage nodes in its scans). A walk-in under the
   root lock may be held still instead of walked on the spot (`worldPoseWalkIn = hold`, an A/B, off). Keys on in the world mode, for
   the owner's yes (docs/systems/conversations-world.md "Stage once").
+  The seat is the scene's (2026-12-01, the owner's ask of Jacob's meeting on Lazarus, research/le2-conversations-in-world.md
+  section 24): a seat or crouch whose scene place for Shepard is past "where he stands" takes the player there under the seat's
+  own dip (core `cw::SeatAtScenePlace`, the sequels' `SeatToScenePlace`; `[Cinematics] worldSeatAtMark` 1, `mevr convo seatmark`);
+  within 1.5 m he sits where he stands. ME2 on the fake headset; ME3 built, not run; ME1 not ported (its game seats set the eye
+  through `StepSeat`; whether an ME1 scene seats Shepard away from a walk-in is not checked).
 - **Lives in:** ME1 `game/ConversationWorld`, `ConversationFlow`, `AuthoredMoment`, `engine/ConversationHooks`; the sequels
   `game/SequelConversationWorld` (one module, a per-game reader of the live conversation) on ME1's shared rules in
   `core/vr/ConversationWorld`; the host's v33 `setConversationWorld`, `plugin/WorldUi`'s conversation hold

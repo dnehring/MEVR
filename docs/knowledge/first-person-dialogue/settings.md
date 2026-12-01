@@ -35,6 +35,7 @@ rg -o --no-filename "\"world[A-Za-z]+\"[^)]{0,40}" src/game src/core src/plugin 
 | `worldSetPieces` (ME1) | `screen` | the scan's 21 set pieces on the 3D screen; `world` plays them in first person. Ashley's `cha00_humanfemale_ashley_dlg` is one ([Open issues](open-issues.md)) |
 | `worldOpening` (ME1) | `accept` | the stage's first placements stand until the first drawn frame; `keep` |
 | `worldStartPlace` (sequels) | `scene` | start where the drawn scene has Shepard; `player` where the player stood |
+| `worldSeatAtMark` (sequels) | 1 | a seat or crouch whose scene place is past 1.5 m: the seat's dip takes the player there (2026-12-01); 0 sits where he stands. Console `mevr convo seatmark on\|off\|auto` |
 | `worldMoments` | `view` | a level cutscene that walks Shepard is held in first person from the player's place |
 | `worldExit` | `walk` | people leaving walk away with the AI out of sight; `hold`, `off` |
 | `worldFlow` (ME1) | `all` | walk-up chains played as barks on foot |

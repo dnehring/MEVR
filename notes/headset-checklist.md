@@ -336,6 +336,10 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   over; tutorial pop-ups. (research/53 section 3)
 
 ### Galaxy map, conversations (session: VR mod for Mass Effect Legendary Edition)
+- [ ] 2026-12-01 ME2, Jacob's meeting on Lazarus after the mechs, first person, starting a few metres from Jacob (session: First
+  person dialogue fine-tuning; research/le2-conversations-in-world.md section 24): as Shepard crouches, one fade to black puts you
+  crouched behind the cover beside Jacob, at a natural crouched height, facing as Shepard faces; no crouch where you stood.
+  Within a step and a half of the spot nothing changes. A/B: `mevr convo seatmark off`.
 - [ ] 2026-11-30 ME1's continuity and the walking rule (lane ME1CONT; research/69 item 49, docs/systems/conversations-world.md
   "Continuity and the walking rule on ME1"): John02 slot 83 (Anoleis on Noveria) and 86 (Benezia), `conversations = world`. Does
   anyone still snap at a line's start or a cut (watch the one speaking and anyone beside them)? Does a line that used to start

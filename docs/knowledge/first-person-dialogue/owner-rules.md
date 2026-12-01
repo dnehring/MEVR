@@ -38,6 +38,11 @@ given so it can be found in [Architecture](architecture.md) and [Settings](setti
 - **Start position** (2026-11-28): the sequels start where the drawn scene has Shepard (`worldStartPlace = scene`), research/96
   section 3.5.
 - **The player's own body and arms never vanish** during a scene (2026-11-10).
+- **A seat or crouch belongs to the scene's place** (2026-12-01, Jacob's meeting on Lazarus, crouched behind cover beside him: "I
+  would expect to just see a fade to black transition so that we can be placed exactly where Jacob needs us to be placed for that
+  type of a scene"). When the scene seats or crouches Shepard and its place for him is past "where he stands" (1.5 m) from the
+  player, the seat's dip takes the player there; nearer, he sits where he stands (the 2026-11-21 rule, now for the near seat
+  only). Mechanism: `cw::SeatAtScenePlace`, `[Cinematics] worldSeatAtMark`.
 
 # Shepard's body
 

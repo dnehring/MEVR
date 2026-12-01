@@ -1245,6 +1245,19 @@ SeatPlaceStep StepSeatPlace(SeatPlaceState& state, Vec3 const& head, double head
 bool SeatHolds(SeatPlaceState const& state);
 // The body sits (the seated frame under the player's upper body): from the Down cut until the Up cut.
 bool SeatedBody(SeatPlaceState const& state);
+// The seat is the scene's (the owner, 2026-12-01, of ME2's meeting with Jacob on Lazarus: Shepard crouched behind cover beside him
+// while the player stood 8 m off, "I would expect to just see a fade to black transition so that we can be placed exactly where Jacob
+// needs us to be placed for that type of a scene"). A seat holds the stick, so a seat taken at the player's place while the scene's
+// place for Shepard is elsewhere leaves the player seated where nothing of the scene is, unable to walk there. When the seat's cut
+// comes (SeatCut::Down) and the scene's place for him is farther than OpeningLimits::stayUnits from the player's place (flat), and
+// not another deck (riseMaxUnits), the dip that takes the view into the seat also takes the player there. Within stayUnits he sits
+// where he stands (research/76 section 6.2, the rule of 2026-11-21, kept for the near seat). Unknown or not finite: where he stands.
+struct SeatPlaceFacts {
+    bool known = false;        // the scene's place for Shepard is known (the stage's mark, or its later placement of him)
+    double flatUnits = 0.0;    // from the player's place to it, on the ground
+    double riseUnits = 0.0;    // and up or down
+};
+bool SeatAtScenePlace(SeatPlaceFacts const& facts, OpeningLimits const& limits = {});
 // The view's scale for a seat's move: the player's standing eye (metres) over his standing head above the floor (units, his
 // place's `headAbovePlace` plus the cylinder's half height), in units of the drawn world; 1 when either is unknown; 0.7..1.4.
 double SeatScale(double eyeM, double unitsPerMeter, double standAboveFloorUnits);

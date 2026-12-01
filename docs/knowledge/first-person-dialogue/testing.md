@@ -65,6 +65,13 @@ doc section appended, T49 appended, CHANGELOG appended, [Settings](settings.md) 
 
 # Traps that bit
 
+- **`build-trilogy` is configured with `MEVR_BUILD_TESTS=OFF`** (2026-12-01): its `-Test` says `RESULT ok ... tests=?` and ran
+  nothing. The unit tests (`mevr-tests`, "conversation world tests: ok") run in `build-mono`: `tools/build.ps1 -Tree build-mono
+  -Target @('mevr-tests') -Test` (through `-Command` or in-process: a comma list through `powershell -File` is one string and
+  msbuild says "Project file does not exist").
+- **The shared checkout holds other sessions' unfinished edits**: a whole-tree build can fail in a file you never touched (2026-12-01:
+  `RenderLevers.cpp`'s shadowed `perFrame`, `Addresses.hpp`'s render-lever rows). Build your own targets, leave theirs alone, and
+  say which failures are not yours.
 - **Request files reach any running game**, even another session's. Check `tools/mevr-status.ps1` and the run lock first;
   stop when the lock refuses.
 - **Players' builds ignore the request files** unless `[Debug] requests = 1`.

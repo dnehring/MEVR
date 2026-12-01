@@ -216,8 +216,14 @@ struct Settings {
     // door or a wall) he is put there under a dip; `player` keeps the player where he engaged with the boundary there.
     // [Cinematics] worldStartPlace = scene | player.
     bool startPlaceScene = true;
+    // The seat is the scene's (the owner, 2026-12-01, Jacob's meeting on Lazarus; core cw::SeatAtScenePlace): when Shepard is in his
+    // seat (or the scene's crouch, which the seat rule takes for one) and the scene's place for him is past "where he stands" from the
+    // player's place, the seat's dip takes the player there, the view at Shepard's seated eyes facing as he faces. 0: he sits where
+    // the player stands (the rule of 2026-11-21 for every seat). [Cinematics] worldSeatAtMark.
+    bool seatAtMark = true;
 };
 std::optional<bool> gStartPlaceOverride;  // `mevr convo startplace player|scene|auto` over [Cinematics] worldStartPlace
+std::optional<bool> gSeatAtMarkOverride;  // `mevr convo seatmark on|off|auto` over [Cinematics] worldSeatAtMark
 std::optional<double> gAbsentSightOverride;  // `mevr convo absentsight <m>|auto` over [Cinematics] worldAbsentSightM (units)
 
 // Where Shepard stood on foot, the last game tick before a conversation (ME1's opening: he is put back there).
@@ -373,6 +379,8 @@ struct Conversation {
     unsigned sceneWalkIns = 0;              // the scene's place a walk-in: the boundary and the marker there
     unsigned sceneCuts = 0;                 // ... another space: the player put there under a dip
     double sceneCutUnits = 0.0;
+    unsigned seatMoves = 0;                 // seats whose dip took the player to the scene's place (worldSeatAtMark)
+    double seatMoveUnits = 0.0;
     std::string gameBlocker;          // the first actor met between the eyes and there
     double gameBlockerUnits = -1.0;
     cw::MarkerState marker;
@@ -568,6 +576,7 @@ void RefreshSettings() {
         vr::settings_file::String(L"Cinematics", L"worldStartPlace", L"scene", place, static_cast<DWORD>(std::size(place)), path.c_str());
         gSettings.startPlaceScene = gStartPlaceOverride.value_or(std::wstring_view(place) != L"player");
     }
+    gSettings.seatAtMark = gSeatAtMarkOverride.value_or(metres(L"worldSeatAtMark", 1.0, 0.0, 1.0) != 0.0);
     // ME1's walking keys and limits (game/ConversationWorld's LoadSettings: worldMove 0..1, worldMoveLeashM 0..20, worldMoveSpeedMS
     // 0.2..4, worldMoveClearM 0..3, worldMoveTriggers 0..1); hard-coded on the sequels until research/97.
     gSettings.move = metres(L"worldMove", 1.0, 0.0, 1.0) != 0.0;
@@ -1504,6 +1513,10 @@ void End(conversation_world::Link const& link, char const* why) {
         gLast += std::format("; the scene's place: {} walk-in{}, {} move{} under a dip ({:.2f} m)", gC.sceneWalkIns,
             gC.sceneWalkIns == 1 ? "" : "s", gC.sceneCuts, gC.sceneCuts == 1 ? "" : "s", gC.sceneCutUnits / 100.0);
     }
+    if (gC.seatMoves > 0) {
+        gLast += std::format("; {} seat{} at the scene's place ({:.2f} m under the seat's dip)", gC.seatMoves, gC.seatMoves == 1 ? "" : "s",
+            gC.seatMoveUnits / 100.0);
+    }
     gRide.units = 0.0;
     gRide.logged = false;
     log::Info("conversation world: {}", gLast);
@@ -1604,6 +1617,63 @@ ue3::FieldRef gPawnCrouched{"Engine.Pawn", "bIsCrouched", ue3::kEveryGame};
 std::uint32_t SeatPlaceTick(cw::SeatPlaceState& seat, ue3::Object* pawn, ik::Vec3 const& head, double h, double dt, ue3::Vector& offset,
     char const* what, std::uint32_t serial);
 
+// The seat is the scene's (core cw::SeatAtScenePlace; the owner, 2026-12-01, Jacob's meeting on Lazarus: "a fade to black transition
+// so that we can be placed exactly where Jacob needs us to be placed"). Called at the seat's cut down, whose dip covers it: when the
+// scene's place for Shepard (the stage's latest placement of him, withheld at the source, else the opening's mark) is past "where he
+// stands" from the pin, the pin goes there (his pawn follows it at the next camera update), the view at his seated eyes there (his
+// seated head relative to his pawn, the first-person eyes from it), facing as his pawn faces (his body takes the seat's frame
+// from it). `headRel` is his head minus his pawn's place.
+void SeatToScenePlace(ue3::Object* pawn, ik::Vec3 const& headRel) {
+    if (!gSettings.seatAtMark || pawn == nullptr) return;
+    std::optional<ue3::Vector> place;
+    char const* from = "";
+    constexpr double kSameMarkUnits = 50.0;
+    if (gC.sceneWantsShepard && !(gC.mark && std::hypot(gC.sceneWants.x - gC.mark->x, gC.sceneWants.y - gC.mark->y) <= kSameMarkUnits)) {
+        // The stage's place is a point near its floor, not his centre: his centre stands his half height over the floor under it.
+        // (The pin's height can't judge it: on Lazarus the player stood 0.31 m below the mark, and StepScenePlace's test against the
+        // pin left the place 0.7 m low, the seated eyes 0.33 m over the floor: the first run of 2026-12-01.)
+        place = gC.sceneWants;
+        auto const half = player::CollisionHalfHeight(pawn);
+        auto const floor = conversation_walk::FloorZ(pawn, cw::Vec3{place->x, place->y, place->z + 40.0}, true, true);
+        if (half && floor) place->z = static_cast<float>(*floor + *half);
+        from = "the stage's latest placement of him";
+    } else if (gC.mark) {
+        // The opening's mark: his pawn's own place where the stage put him (a centre the engine settled), the latest ask the same spot.
+        place = gC.mark;
+        from = "the stage's mark at the opening";
+    }
+    cw::SeatPlaceFacts facts;
+    facts.known = place.has_value();
+    if (place) {
+        facts.flatUnits = std::hypot(place->x - gC.pin.x, place->y - gC.pin.y);
+        facts.riseUnits = place->z - gC.pin.z;
+    }
+    if (!cw::SeatAtScenePlace(facts)) {
+        if (facts.known && facts.flatUnits > cw::OpeningLimits{}.stayUnits) {
+            log::Info("conversation world: conversation {}: the seat stays where the player stands: the scene's place for Shepard ({}) is "
+                      "{:.2f} m off but {:+.2f} m up (another deck)", gC.serial, from, facts.flatUnits / 100.0, facts.riseUnits / 100.0);
+        }
+        return;
+    }
+    ue3::Vector const at = *place;
+    auto const rotation = player::Rotation(pawn);
+    ue3::Rotator const facing = rotation ? ue3::Rotator{0, rotation->yaw, 0} : gC.facing;
+    ue3::Vector const eyes = EyeAtHead(engine::UnrealVector{at.x + headRel.x, at.y + headRel.y, at.z + headRel.z}, facing);
+    gC.eyeOffset = {eyes.x - at.x, eyes.y - at.y, eyes.z - at.z};
+    gC.facing = facing;
+    ++gC.seatMoves;
+    gC.seatMoveUnits += facts.flatUnits;
+    gC.pin = at;
+    gC.start = at;
+    gC.sceneDecidedAt = at;
+    gC.circleFollow = {};
+    gC.scenePlace.reset();  // he is there: no boundary or marker
+    log::Info("conversation world: conversation {}: the seat is the scene's: the dip takes the player {:.2f} m ({:+.2f} m up) to {} "
+              "(worldSeatAtMark); the view at his seated eyes ({:.0f}, {:.0f}, {:.0f} from his pawn), facing as he faces ({:.0f} deg)",
+        gC.serial, facts.flatUnits / 100.0, facts.riseUnits / 100.0, from, gC.eyeOffset.x, gC.eyeOffset.y, gC.eyeOffset.z,
+        facing.yaw * (360.0 / 65536.0));
+}
+
 void StepSeatTick(ue3::Object* pawn, std::uint64_t now) {
     double const dt = gC.seatMs != 0 ? std::clamp(static_cast<double>(now - gC.seatMs) / 1000.0, 0.0, 0.1) : 0.0;
     gC.seatMs = now;
@@ -1615,7 +1685,11 @@ void StepSeatTick(ue3::Object* pawn, std::uint64_t now) {
     if (gC.walkMovedMs != 0 && now - gC.walkMovedMs < 600) return;
     double const h = head->z - at->z;
     if (!gSeatFollow) {
-        gCutSerial += SeatPlaceTick(gC.seatPlace, pawn, ik::Vec3{head->x - at->x, head->y - at->y, head->z - at->z}, h, dt, gC.eyeOffset, "conversation", gC.serial);
+        ik::Vec3 const headRel{head->x - at->x, head->y - at->y, head->z - at->z};
+        std::uint32_t const seatsBefore = gC.seatPlace.seats;
+        std::uint32_t const cut = SeatPlaceTick(gC.seatPlace, pawn, headRel, h, dt, gC.eyeOffset, "conversation", gC.serial);
+        if (cut != 0 && gC.seatPlace.seats > seatsBefore) SeatToScenePlace(pawn, headRel);  // the seat's dip covers the move
+        gCutSerial += cut;
         return;
     }
     cw::SeatStep const step = cw::StepSeat(gC.seat, cw::Vec3{head->x, head->y, head->z}, h,
@@ -2127,12 +2201,12 @@ std::string WriteStance(std::string const& tag, bool moment) {
         }
         start = std::format("{{\"from\": {}, \"known\": {}, \"mark\": {}, \"markM\": {:.2f}, \"riseM\": {:.2f}, \"sight\": {}, "
                             "\"markBlocker\": \"{}\", \"markBlockerM\": {:.2f}, \"walkTo\": {}, \"walkM\": {:.2f}, \"walkBlocker\": \"{}\", "
-                            "\"walkBlockerM\": {:.2f}, \"rule\": \"{}\", \"scenePlace\": {}, \"sceneWalkIns\": {}, \"sceneCuts\": {}}}",
+                            "\"walkBlockerM\": {:.2f}, \"rule\": \"{}\", \"scenePlace\": {}, \"sceneWalkIns\": {}, \"sceneCuts\": {}, \"seatMoves\": {}}}",
             P3(V(gC.footAt)), gC.footKnown ? "true" : "false", P3(V(gC.markAt)), gC.markUnits / 100.0, gC.riseUnits / 100.0,
             gC.sightToMark ? "true" : "false", JsonText(gC.markBlocker), gC.markBlockerUnits / 100.0,
             gC.gameShepardUnits > 0.0 ? P3(V(gC.gameShepard)) : std::string("null"), gC.gameShepardUnits / 100.0, JsonText(gC.gameBlocker),
             gC.gameBlockerUnits / 100.0, gSettings.startPlaceScene ? "scene" : "player",
-            gC.scenePlace ? P3(V(*gC.scenePlace)) : std::string("null"), gC.sceneWalkIns, gC.sceneCuts);
+            gC.scenePlace ? P3(V(*gC.scenePlace)) : std::string("null"), gC.sceneWalkIns, gC.sceneCuts, gC.seatMoves);
     }
     std::string const json = std::format(
         "{{\"game\": \"" MEVR_GAME_NAME_A "\", \"conversation\": \"{}\", \"number\": {}, \"tag\": \"{}\", \"seconds\": {:.1f}, "
@@ -3928,6 +4002,19 @@ std::string Console(std::string_view args) {
         return std::format("conversation world: start positions {} ({}); this conversation: {} walk-ins and {} moves under a dip to the "
                            "scene's place", gSettings.startPlaceScene ? "by the scene's place (scene)" : "the player's (player)",
             gStartPlaceOverride ? "mevr convo startplace" : "[Cinematics] worldStartPlace", gC.sceneWalkIns, gC.sceneCuts);
+    }
+    if (a.rfind("seatmark", 0) == 0) {
+        // `mevr convo seatmark on|off|auto` over [Cinematics] worldSeatAtMark (the owner, 2026-12-01): the A/B of the seat that is the
+        // scene's (off: he sits where the player stands, the rule of 2026-11-21).
+        std::string v = a.substr(8);
+        v.erase(0, v.find_first_not_of(' '));
+        if (v == "on" || v == "off") gSeatAtMarkOverride = v == "on";
+        if (v == "auto") gSeatAtMarkOverride.reset();
+        gSettingsMs = 0;
+        RefreshSettings();
+        return std::format("conversation world: a seat away from the scene's place {} ({}); this conversation: {} seats moved the player "
+                           "{:.2f} m in all", gSettings.seatAtMark ? "takes the player there under its dip" : "stays where the player stands",
+            gSeatAtMarkOverride ? "mevr convo seatmark" : "[Cinematics] worldSeatAtMark", gC.seatMoves, gC.seatMoveUnits / 100.0);
     }
     if (a.rfind("nearplane", 0) == 0) {
         std::string v = a.substr(9);

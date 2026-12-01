@@ -352,7 +352,9 @@ The questions lanes NAS2, NAS3, STEP1, STEP2 and SEAT1 left; every answer keeps 
 - **The stepping legs keep their body drop** (up to 0.15 m at a walk, no foot slide) **and their short, quick run steps** (up to 3.4
   a second on ME3, within the straight legs' reach; research/79 section 6.4).
 - **A scene that seats Shepard with no chair under him seats him where he stands** (the sequels' withheld placement; no cut to the
-  chair; section 11).
+  chair; section 11). **Amended 2026-12-01** (the owner, Jacob's meeting on Lazarus): only for a seat within 1.5 m of the scene's
+  place for Shepard; farther, the seat's dip takes the player to that place (`worldSeatAtMark`,
+  research/le2-conversations-in-world.md section 24).
 - **The vault's 0.1 s bend at the landing is accepted** (the body follower meeting the drop; section 11.5).
 
 ## 7. [verify]

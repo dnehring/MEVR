@@ -2577,6 +2577,11 @@ bool SeatedBody(SeatPlaceState const& state) {
     return state.phase == SeatPhase::Seated || state.phase == SeatPhase::GettingUp;
 }
 
+bool SeatAtScenePlace(SeatPlaceFacts const& facts, OpeningLimits const& limits) {
+    if (!facts.known || !std::isfinite(facts.flatUnits) || !std::isfinite(facts.riseUnits)) return false;
+    return facts.flatUnits > limits.stayUnits && std::abs(facts.riseUnits) <= limits.riseMaxUnits;
+}
+
 double SeatScale(double eyeM, double unitsPerMeter, double standAboveFloorUnits) {
     if (!(std::isfinite(eyeM) && eyeM > 0.5 && eyeM < 2.6 && std::isfinite(unitsPerMeter) && unitsPerMeter > 0.0 &&
             std::isfinite(standAboveFloorUnits) && standAboveFloorUnits > 50.0)) {

@@ -1850,3 +1850,65 @@ push the door was open and the walk went through into the hangar. No drop was re
 - **The canaries**: `walk-eyes-over-drop` has a row with reasons per game, no canary yet (`walkguard ahead off` is its switch; the
   first scene that walks the eyes to a drop becomes it).
 - **The headset**: notes/headset-checklist.md has the line.
+
+## 24. The seat is the scene's: Jacob's meeting on Lazarus (2026-12-01, the owner's ask)
+
+**The owner** (2026-12-01, after the fight with the mechs, `procer_leading_intro_d`, Shepard crouched behind cover beside Jacob):
+"if I'm not sitting right next to Jacob, then I'll be immediately put into the crouched animation, which is fine. The problem is that
+I'm just put in the crouched animation exactly where I stood. I think for this one, I would expect to just see a fade to black
+transition so that we can be placed exactly where Jacob needs us to be placed for that type of a scene." The menu report
+`2026-11-29-203115-LE2` was the same scene ("if you don't start on the right location, I won't be able to move").
+
+### 24.1 Why
+
+The report's log (2026-11-29 20:30): the stage's mark for Shepard 8.00 m from where the player stood, in sight, nothing between, so
+ME1's opening rule (`cw::DecideOpening`) gave **WalkIn**: the player keeps his place, Shepard is kept there (his placement withheld
+at the source), the boundary and the floor marker at the mark (`worldStartPlace = scene`). In the same tick the scene's crouch began
+(his head 0.61 m above his place, under `SeatPlaceLimits::sitUnits` 62 without a standing sample; the pawn's `bIsCrouched` false, so
+the seat rule takes the scene's crouch for a seat). The seat is a place (research/76 section 11), and since 2026-11-21 "a scene that
+seats Shepard with no chair under him seats him where he stands" (research/76 section 6.2): the seat's dip took the view 0.59 m down
+at the player's place, 8 m from Jacob, and the seat holds the stick (`cw::DecideWalk`: seated), so the walk-in could never be walked.
+
+### 24.2 The rule
+
+Core `cw::SeatAtScenePlace(SeatPlaceFacts, OpeningLimits)` (`core/vr/ConversationWorld`, unit-tested in
+`tests/ConversationWorldTests.cpp`): at the seat's cut down, when the scene's place for Shepard is known, farther than
+`OpeningLimits::stayUnits` (150) from the player's place on the ground and within `riseMaxUnits` (600) up or down, the seat is the
+scene's. The sequels' adapter `SeatToScenePlace` (game/SequelConversationWorld.cpp, called from `StepSeatTick` when
+`SeatPlaceTick`'s cut was a Down): the pin goes there (his pawn follows it at the next camera update), the view at his seated eyes
+there (`EyeAtHead` from his animated head relative to his pawn), facing as his pawn faces (the seat's body frame is his); the
+boundary and marker cleared, the circle's follow restarted. One dip: the seat's own (no second cut). The place: the opening's mark
+(his pawn's centre where the stage put him) when the stage's latest placement is within 0.5 m of it, else that placement with its
+height from the floor under it plus his half height. Within 1.5 m nothing changes (the 2026-11-21 rule for the near seat).
+`[Cinematics] worldSeatAtMark` (1; 0 the old rule), `mevr convo seatmark on|off|auto`; log `conversation world: conversation N: the
+seat is the scene's: the dip takes the player N m (N m up) to <the opening's mark | the stage's latest placement> (worldSeatAtMark);
+the view at his seated eyes (x, y, z from his pawn), facing as he faces (N deg)`; the end line's `N seats at the scene's place`; the
+records' `start.seatMoves`.
+
+Chosen at the seat's cut rather than at the opening: one fade, not two (the opening's Cut and then the seat's), a sit later in a
+scene is covered too, and the opening's head height (0.61 against 0.62) was too near the threshold to decide on.
+
+### 24.3 In the game (fake headset, the arrival `lazarus-65`, the start fired, the player 2.94 m off the mark and 0.31 m below it)
+
+- Run 1 (session `20261201-135847-621-LE2-seatmark`): `opening walk in`, `Shepard sits down (his head 0.62 m ...)`, the seat's dip,
+  then `the seat is the scene's: the dip takes the player 2.94 m (-0.40 m up) to the stage's latest placement of him`. The height was
+  wrong: the stage's placement is a point near its floor, and the half-height test borrowed from `StepScenePlace` (against the pin)
+  skipped it because the player stood lower; the eyes stood 0.33 m over the floor (the snapshot: just over the cover's top, looking
+  up at the catwalk). Fixed as 24.2 says (the opening's mark when the ask is the same spot, else the floor trace).
+- Run 2: see 24.4.
+
+### 24.4 Run 2 (session `20261201-141438-299-LE2-seatmark2`, the fix of 24.3)
+
+- `opening walk in` (the mark 2.94 m off, +0.31 m up), `Shepard sits down (his head 0.61 m ...)`, 1.5 s later the seat's dip: `the
+  seat is the scene's: the dip takes the player 2.94 m (+0.31 m up) to the stage's mark at the opening (worldSeatAtMark); the view at
+  his seated eyes (17, -14, 16 from his pawn), facing as he faces (4 deg)`. One dip (the seat's), no second cut.
+- The body under the player from then on: `arm IK: seated: Shepard's head bone 0.24 m from your eyes; his hips 0.17 m from under
+  them, 0.66 m below; legs folded and folded` every 2 s to the end; the scene audit's Shepard's head from the eyes 0.22-0.26 m.
+- The snapshot 12 s after: crouched behind the cover, its top below the eyes, the catwalk's fight across the gap; Jacob outside the
+  frame beside the player (the snapshot faces the scene's way, the fake headset's head still).
+- The stick held while seated and while the wheel was up (as before); no walk needed: the player is at the scene's place.
+- Findings: the live audit's `speaker-behind` (Jacob speaks 131 degrees from where his body faces: the authored crouch, both looking
+  over the cover, his line to the Shepard beside him); the records' `pose-jump` (the sabotaged mech's 19 cm, its broken skeleton:
+  section 21) and `authored-motion` (Shepard's chest 3.6 units against his head, the seated body): neither is this rule's.
+- Not run: the old rule's A/B at the same spot (the scene plays once per launch; the owner's report log of 2026-11-29 is the old
+  rule's run at 8 m), ME3's seats, a seat that comes later in a scene, the owner's headset look (notes/headset-checklist.md).

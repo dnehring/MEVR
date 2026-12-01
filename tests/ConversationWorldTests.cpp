@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <span>
 #include <string_view>
 #include <tuple>
@@ -1407,6 +1408,21 @@ void TestEyes() {
     CHECK(st.stood && !seat.on && st.move.z > 0.0);  // up again: the view comes up with him
     cw::SeatState fresh;  // no standing sample: under 62 sits
     CHECK(cw::StepSeat(fresh, {0, 0, 150}, 55.0, false, 0.05).sat);
+
+    // The seat is the scene's (the owner, 2026-12-01, Jacob's meeting on Lazarus): a seat whose scene place is farther than "where he
+    // stands" takes the player there under the seat's dip; nearer, unknown, another deck or not finite: he sits where he stands.
+    {
+        auto at = [](bool known, double flat, double rise) { return cw::SeatAtScenePlace(cw::SeatPlaceFacts{known, flat, rise}); };
+        CHECK(at(true, 800.0, 0.0));                  // Jacob's meeting: 8 m off, the same floor
+        CHECK(!at(true, 150.0, 0.0));                 // within "where he stands" (1.5 m): sits where he stands
+        CHECK(at(true, 151.0, -40.0));                // just past it, a step down
+        CHECK(!at(false, 800.0, 0.0));                // the scene's place not known
+        CHECK(!at(true, 800.0, 700.0));               // another deck: not this rule's
+        CHECK(!at(true, std::nan(""), 0.0) && !at(true, 800.0, std::numeric_limits<double>::infinity()));
+        cw::OpeningLimits wide;
+        wide.stayUnits = 900.0;
+        CHECK(!cw::SeatAtScenePlace(cw::SeatPlaceFacts{true, 800.0, 0.0}, wide));  // the limits are the opening's
+    }
 
     // A seat is a place (research/76 Q2 (a)): nothing moves while he sits down; once his head holds still the view goes there in
     // one move (scaled to the player's size), and back the same way once he stands again.

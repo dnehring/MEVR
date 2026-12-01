@@ -7,6 +7,12 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Mass Effect 2 and 3, first-person conversations: a scene that sits or crouches Shepard puts you there.** When a conversation
+  has Shepard crouch or sit somewhere other than where you are standing (meeting Jacob behind cover on Lazarus), the fade into the
+  seat now also takes you to that place, at Shepard's eyes beside the people of the scene. Before, you crouched where you stood,
+  away from the scene, and could not walk while crouched. Within a step and a half of the place nothing changes. Setting
+  `worldSeatAtMark` in `[Cinematics]` (on). Checked on a test headset in ME2; not yet in ME3 or the headset.
+
 - **All three games: tech powers by gesture.** Your left-hand power wheel now has a **Tech** tile next to Biotics. Equip it and
   the same motions you use for biotics (left trigger held, hand off the gun) cast your tech powers: push for Overload, punch
   with a fist for Incinerate, pull for Energy Drain, yank with a fist for AI Hacking or Sabotage, raise your palm to launch a
