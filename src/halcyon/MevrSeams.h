@@ -642,9 +642,6 @@ void QuestPacingFrame(void* session, int state, bool capped, std::uint64_t level
     std::int64_t period, bool shouldRender, std::int64_t prediction, unsigned layers, int result) noexcept;
 // The session's STOPPING, before xrEndSession: a temporary refresh rate or performance hint put back, the watch suspended.
 void QuestPacingStopped() noexcept;
-// Moves each time the host put a display rate in place ([Performance] refreshHz, the sequels' 90 Hz since 2026-11-30): the
-// renderer's cadence lock, learned once a session from xrGetDisplayRefreshRateFB, learns the rate again when it changes.
-unsigned DisplayRefreshGeneration() noexcept;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Room left for one-Draw stereo ([Performance] sharePass = 5, research/37) on a sequel: LE1's seams for it are

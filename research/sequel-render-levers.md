@@ -1602,6 +1602,8 @@ replayed (`look-10s-q3.mevrrec`: a full turn every 10 s, `--eye-fovs -54,40,44,-
   rate (`XR_FB_display_refresh_rate`) but stays off on VDXR by design (its runtime calls were a judder suspect, 2026-11-07);
   whether the mod should ask VD for 90 Hz (or cap per game) is the owner's call, not a player setting (memory: no player
   runtime tweaks).
-- **Done (the owner's yes, 2026-11-30): the sequels ask for 90 Hz**, `[Performance] refreshHz` (default 90 on LE2 and LE3),
-  docs/systems/performance.md "The sequels at 90 Hz". The owner: "it's common for players to use 144hz with reprojection
-  enabled however it didn't look very smooth in headset when panning".
+- **Decided (the owner, 2026-11-30): the mod does not ask for a refresh rate.** A `[Performance] refreshHz` that asked the
+  runtime for 90 Hz on the sequels was built (44d7381f) and removed the same night: players pick 144 Hz on purpose so that
+  reprojection runs; the intended state is a game at 72 fps that the runtime's reprojection doubles to 144, which looks
+  smoother than a native 90. So the runtime's rate stands, and the cabin's work (6.8 ms against a 6.94 ms period) is to be
+  read against a 72 fps target (13.9 ms) under reprojection, not against 144. Don't add a refresh request back without asking.

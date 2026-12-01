@@ -144,16 +144,6 @@ int RunQuestPacingTests() {
     CHECK(qp::Actions("refresh,performance,refresh", false) == std::vector<qp::Action>({qp::Action::Refresh, qp::Action::Performance}));
     CHECK(qp::Actions("bogus", true).empty());
     CHECK(qp::Actions("refresh,", true).empty());
-    // refreshHz (the sequels' 90 Hz, 2026-11-30): the listed rate nearest the target; nothing when already there or unasked.
-    std::vector<float> const quest{72.0f, 80.0f, 90.0f, 120.0f, 144.0f};
-    CHECK(qp::ChooseRefreshRate(90.0f, 144.0f, quest) == 90.0f);
-    CHECK(qp::ChooseRefreshRate(90.0f, 90.0f, quest) == 0.0f);
-    CHECK(qp::ChooseRefreshRate(90.0f, 90.2f, quest) == 0.0f);
-    CHECK(qp::ChooseRefreshRate(0.0f, 144.0f, quest) == 0.0f);
-    CHECK(qp::ChooseRefreshRate(90.0f, 144.0f, {}) == 0.0f);
-    CHECK(qp::ChooseRefreshRate(90.0f, 120.0f, {72.0f, 120.0f}) == 72.0f);   // nearest listed: 72 is 18 away, 120 is 30
-    CHECK(qp::ChooseRefreshRate(100.0f, 144.0f, {90.0f, 110.0f, 144.0f}) == 90.0f);   // a tie takes the lower
-    CHECK(qp::ChooseRefreshRate(90.0f, 144.0f, {144.0f}) == 0.0f);   // only the current rate
     // The frame loop's wait per game (T10): ME1's auto waits early except for a streamed Meta headset (the expression
     // plugin/PerfProbeLe1.cpp had: automatic ? (streamed ? 0 : 1) : (_wtoi(text) != 0)); the sequels' auto keeps their
     // renderers' late wait for every headset; a number forces either on every game.

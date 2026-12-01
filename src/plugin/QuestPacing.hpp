@@ -35,7 +35,4 @@ void Stopped() noexcept;
 // [Performance] earlyFrameWait (vr::quest_pacing::EarlyWait), re-read once a second, logged when it changes.
 // `autoEarlyElsewhere`: the game's auto for a headset that isn't a streamed Meta one (ME1 true, the sequels false).
 bool EarlyFrameWait(bool autoEarlyElsewhere) noexcept;
-// Counts the display rate changes [Performance] refreshHz put in place (once the runtime runs at the asked rate): a renderer
-// that learned the rate once a session learns it again when this moves (MevrSeams::DisplayRefreshGeneration).
-unsigned RefreshGeneration() noexcept;
 } // namespace mevr::host::quest_pacing

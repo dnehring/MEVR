@@ -37,20 +37,6 @@ char const* Name(Action a) {
     default: return "performance";
     }
 }
-float ChooseRefreshRate(float target, float current, std::vector<float> const& listed) {
-    if (!(target > 0.0f)) return 0.0f;
-    float best = 0.0f, bestDistance = 1e9f;
-    for (float rate : listed) {
-        if (!std::isfinite(rate) || rate <= 20.0f || rate >= 1000.0f) continue;
-        float const distance = std::abs(rate - target);
-        if (distance < bestDistance - 1e-3f || (std::abs(distance - bestDistance) <= 1e-3f && rate < best)) {
-            best = rate;
-            bestDistance = distance;
-        }
-    }
-    if (best == 0.0f || std::abs(best - current) < 0.5f) return 0.0f;
-    return best;
-}
 void Detector::Suspend() {
     readings_.clear();
     healthySince_ = 0;

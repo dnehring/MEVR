@@ -1074,10 +1074,6 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
   size 2288x2448; both eyes had it). Pitch the head down and look for any other straight-edged dark band.
 - [ ] ME2's title sequence flickers in the left eye only (the owner, 2026-11-30): not looked at; say whether it still does.
 
-### The sequels at 90 Hz (`[Performance] refreshHz`, 2026-11-30; docs/systems/performance.md)
-- [ ] ME2 or ME3 over Virtual Desktop set to 144 Hz: the game's log says `quest pacing: ... asked for 90 Hz` and then `the
-  display runs at 90 Hz`; panning the head in Shepard's cabin is smooth; Virtual Desktop's own rate shows 90 while the game runs.
-
 ### Walking in the sequels' first-person scenes (lane AUD3, 2026-11-28; the owner's rule since lane WALK1; research/97 5.6, T49)
 - [ ] ME3 with first-person conversations on, at the Citadel (Avina at the Refugee Camp, Sommers at the Presidium): walk with the
   left stick while people talk (the wheel down): you stop at ledges and walls, a step away from people (not in their faces), never

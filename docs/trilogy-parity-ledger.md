@@ -658,9 +658,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 78 | 76 | 63 | run 91, out 5, ungated 32, unreferenced 11, unbuilt 4 | 29 of 78 | 90 |
-| LE2 | halcyon-le2 | 81 | 70 | 61 | run 83, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 70 of 78 | 4 |
-| LE3 | halcyon-le3 | 82 | 68 | 62 | run 82, ready 8, out 13, ungated 32, unreferenced 5, unbuilt 3 | 71 of 78 | 2 |
+| LE1 | halcyon-le1 | 78 | 76 | 63 | run 91, out 5, ungated 32, unreferenced 11, unbuilt 4 | 29 of 77 | 90 |
+| LE2 | halcyon-le2 | 81 | 70 | 61 | run 83, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 69 of 77 | 4 |
+| LE3 | halcyon-le3 | 82 | 68 | 62 | run 82, ready 8, out 13, ungated 32, unreferenced 5, unbuilt 3 | 70 of 77 | 2 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -1050,7 +1050,6 @@ The common vocabulary (`namespace MevrSeams`, `src/halcyon/MevrSeams.h`): `yes` 
 | `DepthLayerInstance` | yes | yes | yes |
 | `DepthLayerSubmit` | yes | yes | yes |
 | `DepthLayerWanted` | yes | yes | yes |
-| `DisplayRefreshGeneration` | - | yes | yes |
 | `EarlyFrameWait` | - | yes | yes |
 | `EyeEffects` | yes | yes | yes |
 | `EyeEffectsWanted` | yes | - | - |

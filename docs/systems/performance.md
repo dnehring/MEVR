@@ -125,19 +125,6 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   frame's two eyes call by call (run it first: it says whether the replay's substitution covers the eye's constants).
   There is no depth pre-pass to skip: `0x76C1D0` is the base pass (research/32).
 
-## The sequels at 90 Hz: `[Performance] refreshHz`
-
-- The owner, 2026-11-30: the sequels run at 90 Hz. A Quest 3 over Virtual Desktop ran ME3 at 144 Hz (a 6.94 ms period),
-  84-141 fps in Shepard's cabin, whose render thread needs 6.8 ms (research/sequel-render-levers.md "ME3, Shepard's cabin");
-  144 Hz with reprojection didn't pan smoothly. `plugin/QuestPacing` asks the runtime for the listed rate nearest
-  `[Performance] refreshHz` (`XR_FB_display_refresh_rate`; `core/vr/QuestPacing` `ChooseRefreshRate`) once each session runs,
-  reads it back until in place (or gives up after 5 s), then tells the renderer, whose cadence lock was learned once a
-  session (`MevrSeams::DisplayRefreshGeneration`, `[MEVR]` in `src/halcyon/le2|le3/me2_xr.cpp`). Default 90 on LE2 and LE3,
-  0 (the runtime's own) on LE1, whose renderer is not told of a change. Re-read once a second; a change applies in the
-  running session. Log: `quest pacing: the display runs at X Hz (listed: ...); asked for 90 Hz`, then `the display runs at
-  90 Hz ... the renderer re-learns its period`. Virtual Desktop's runtime lists the extension (the owner's LE1 log); the
-  fake headset lists only 90, so the switch itself is checked by `mevr-quest-pacing-refresh-hz` and in the headset.
-
 ## The sequels' frame at their heavy places
 
 - [research/94](../../research/94-sequel-performance-pass.md) (lane BETA11, 2026-11-28): ME2's Lazarus (fixtures by level
