@@ -6,7 +6,7 @@ tags: [test-loop, replay, floor, posture, floor-lock, fake-headset, host]
 status: stable
 timestamp: 2026-11-19T12:00:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-11-19T12:00:00Z }
-bitten: [2026-11-07, 2026-11-16, 2026-11-18, 2026-11-19, 2026-11-27]
+bitten: [2026-11-07, 2026-11-16, 2026-11-18, 2026-11-19, 2026-11-27, 2026-11-30]
 ---
 
 # Symptom
@@ -19,6 +19,7 @@ bitten: [2026-11-07, 2026-11-16, 2026-11-18, 2026-11-19, 2026-11-27]
 | eyes-in-body.ps1 had to set `[Body] floorLock = 0` "the floor lock reads the live headset's height, which a replay doesn't move" | tools/eyes-in-body.ps1, LE1, 2026-11-18 |
 | the owner, after a headset session: why did I have to find the physical crouch, the reach that crouched Shepard, the "magnetic" pull at cover and the eyes in the body myself? | 2026-11-19 |
 | "the test recording's head move doesn't carry a height drop to the crouch detector" (the scripted cover's check crouched by L3 instead) | research/23 section 9, 2026-11-27: the recordings had no drop (one head part per segment: `step` without `crouch`), and their `--stand-eye 1.65` sat under the null driver's 1.7526 m, which the posture's standing reference (a rising maximum) kept, so every drop counted 10 cm short; research/23 section 10.1 |
+| `floor lock: held at Shepard: the eyes' height stepped +0.116 m in one frame ... the player's 1.753 m` a second before every held scene's end at 1.869 m | the sequels' runner, 2026-11-30 (research/69 item 50 section 4): `conversation-world.ps1` stopped the replay before giving the world mode back, so the floor sample fell to the null driver's inside the held view; with `-StandEye` the replay now stops after the scene |
 
 # Cause
 

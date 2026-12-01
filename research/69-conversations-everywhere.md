@@ -392,7 +392,8 @@ offline and, where said, run on the fake headset; nothing on this list has been 
     rather have a robust fix"; "The held view at the player's own height" below): the floor lock's height in every held view
     (conversations and moments, the three games through one shared rule), the hold giving only the place on the floor; measured on
     the fake headset at 1.869 and 2.05 m, the old rule's jumps (up to +0.73 m, a 0.61 m drop, 0.37 m steps, 3 cm easing frames)
-    gone; the seat's eye kept. [verify] in the headset (notes/headset-checklist.md).
+    gone; the seat's eye kept. ME2 and ME3 at both heights by lane HEIGHT2 (section 4 there: every frame locked; the audit's
+    eye-height rule shared and on the sequels). [verify] in the headset (notes/headset-checklist.md).
 
 **Audio (handed to a separate agent, 2026-11-10; the owner: less valuable than item 1, done in parallel)**: its branch is
 merged on main (`72fc6cb`, A1-A3) and its in-game checks were run (`adc20e8`, "To check in the game" item 9); A4-A6 below.
@@ -4649,8 +4650,90 @@ recording (`tools/steer-common.ps1` passes no `--stand-eye`), so the two heights
 three things, one new against its baseline, Wilson's `pose-jump` (5 pose jumps drawn, 17 cm, his own animation's; the census
 lists his pelvis pop at the line's start, research/103 section 3), which the view's height does not touch; not played twice.
 
-**Not verified:** the headset (notes/headset-checklist.md, the council line); ME2 at two heights and ME3 at all (the adapter
-builds and its offline tests pass); the dancer's seat at
+**4. ME2 and ME3 at the owner's height** (lane HEIGHT2, 2026-11-30). **The runner at a given height:** `tools/steer-common.ps1`
+`Steer-Init -StandEye M` makes every replay a version 2 recording (`make-walk-recording.py --stand-eye M --ease 0.5`, ME1's);
+`tools/le2-halcyon-run/conversation-world.ps1` and `conversation-walk.ps1` take `-StandEye`, and `tools/sequel-conversation-audit.ps1`
+takes `-StandEye` and `-Before '<console line>'` for every scene (here `mevr convo eyeheight old|live`). Each stretch: prep and launch
+once, the scenes with `old`, then again with `live` (`-NoPrep`), finish. The sequels honour `mevr convo eyeheight old|live` (their
+`StepEyeHeight`, the stand still said with the held lock off), so both rules were measured. The first ME2 run showed the runner's
+own step: the replay (its floor sample) was stopped a second before the scene's end, so the player's eye fell back to the null
+driver's 1.7526 m inside the held view (an 11.6 cm step at 1.869 m in every scene, `the eyes' height stepped +0.116 m` under the old
+rule, `the eyes over the floor stepped -0.116 m with the player's eye` under the rule); since then, with `-StandEye`, the replay stops
+after the world mode is given back (the 2.05 m runs have no such step).
+
+**The audit's eye-height rule on the sequels** (they had none: ME1's live audit alone had it): one shared rule now,
+`cw::AuditEyeM` and `cw::EyeHeightAuditStep` (core `ConversationWorld`, unit-tested in `tests/ConversationWorldTests.cpp` `TestEyes`),
+called by ME1's live audit and the sequels' (`game/SequelConversationWorld` `AuditStep`: the drawn eyes over the floor traced under
+them with `conversation_walk::FloorZ`, level geometry, then actors, then a 4-unit box (`Engine.Actor.Trace`'s `Extent`, its
+ReflectCheck rows); against the headset's eye, else Shepard's standing eye at the body's scale; 0.3 m for a second trips
+`conversation world: audit: eye-height`; not while the seat sets the eye; the summary's `eyeCheckedS`, `eyeOffS`, `eyeOffMaxM`; a
+scene it cannot measure logs once why). Conversations only: the sequels' moments have no live audit.
+
+ME2 (Mass Effect 2, sessions `%LOCALAPPDATA%\MEVR\sessions\20261130-161020-182-LE2-height2-le2-1869` and
+`20261130-163155-877-LE2-height2-le2-205`; the set's Miranda (`procer_vixen_intro_d`, the fixture in slot 991), Samara on the
+Normandy (`normw_starter_h`, a stage: a Cut 15.4 m to its mark), Tali's introduction (`profre_tali_intro_d`: the level's moment with
+the view apart, then the conversation, and the walk-up from 8 m)); the largest error of the eyes over the held floor against the
+replayed STAGE eye (HeldWatch), and the audit's largest error (the trace under the eyes):
+
+| scene | 1.869 m, old rule | 1.869 m, the rule | 2.05 m, old rule | 2.05 m, the rule |
+|---|---|---|---|---|
+| Miranda (walk-in, 60 s) | 0.000 m (the runner's end step only) | 0.000 m, 1858 of 1858 frames locked; audit 0.14 m (the end step) | 0.000 m | 0.000 m, 1846 of 1846; audit 0.02 m |
+| Samara (a Cut to the stage, 49 s) | -0.052 m at the opening (the eyes from his head bone), gone in one frame | 0.000 m, 1506 of 1506; again 1474 of 1474 with the box trace, audit 0.02 m over 46.5 s | -0.031 m at the opening, gone in one frame | 0.000 m, 1474 of 1474 |
+| Tali's moment (apart, 13 s) | 0.000 m | 0.000 m, 407 of 407 | 0.000 m | 0.000 m, 407 of 407 |
+| Tali's conversation after it (62 s) | 0.000 m (the end step) | 0.000 m, 1916 of 1916; audit 0.02 m | 0.000 m | 0.000 m, 1900 of 1900; audit 0.02 m |
+| Tali's walk-up (10 s) | 0.000 m | 0.000 m, 325 of 325; audit 0.02 m | 0.000 m | 0.000 m, 324 of 324; audit 0.02 m |
+
+On ME2 the old rule was already nearly right in these scenes: their openings take the view on foot (the floor lock's base), and the
+replay's height was in place before each scene began (`Steer-Hold` before the start, unlike ME1's runs, whose replay started at the
+scene); only Samara's Cut opening, which takes the eyes from Shepard's head bone, came 3-5 cm low for one frame. The rule makes every
+frame exact. The audit measured nothing at Samara's (`no floor traced within 4 m under the eyes`, the eyes at (1489, 5366, -342) on
+the Normandy's deck): a line trace found no floor there, with actors or without. The 4-unit box was added for it and Samara played
+once more with the rule (session `20261130-181815-124-LE2-height2-le2-samara`): the audit measured 46.5 s of the scene, at most 0.02 m
+off, the host 1474 of 1474 frames locked. The set's judge found what it finds without this lane (Wilson's `pose-jump` at Miranda's, against the baseline; at
+2.05 m live also Miranda's faces median 38 -> 45 degrees); none of it is the view's height.
+
+ME3 (Mass Effect 3, `-RendererPreview`, sessions `20261130-165332-003-LE3-height2-le3-1869`, `20261130-173303-754-LE3-height2-le3-205`
+`20261130-180113-641-LE3-height2-le3-avina` and `20261130-181155-265-LE3-height2-le3-avina2`; the set's Aria (`citwrd_aria2_oraka_d`, a Cut opening, the runner's walk pushes
+into her booth), Avina (`cithub_avina_camps_d`, a stay opening after the route's `mevr setloc`), the refugee leader
+(`citund_refugee_leader_d`, a Cut opening after the stage's teleport); all three are `walkCheck` entries, played by
+`conversation-walk.ps1`, the stick pushed forward at the wheel and back after the pick):
+
+| scene | 1.869 m, old rule | 1.869 m, the rule | 2.05 m, old rule | 2.05 m, the rule |
+|---|---|---|---|---|
+| Aria (21 s) | -0.455 m: the walk lifted Shepard's floor +0.454 m in one frame and +0.54 m in four more (the guard: `a drop just ahead: past the step`), the eyes stayed; then the seat rule flickered (`Shepard sits down` 18 times, his head 0.57 m over his raised place against 0.73 standing): 17 stretches of 0.2-0.3 s at -0.31 to -0.34 m | 0.000 m, 622 of 622; the floor's 5 steps followed (+0.454, +0.131, +0.140, +0.140, +0.125 m); audit 0.48 m for 0.2 s (no trip) | -0.537 m: the same lift (+0.454, then +0.52 m in four frames) | 0.000 m, 617 of 617; the walk did not lift him this time; audit 0.02 m |
+| Avina, the route's z -171510 (25 s) | +0.847 m, 18 steps of the error over 3 cm | 0.000 m, 734 of 734; the floor's 15 steps followed, one of +0.840 m; **audit eye-height tripped, +0.86 m floating** from 2.8 s | +0.852 m, 17 steps | 0.000 m, 734 of 734; the floor's 17 steps, one of +0.862 m; **audit tripped, +0.86 m** |
+| Avina from the ride's arrival (the route's `setloc` at the floor's height refused; 25 s) | -0.982 m: the walk lifted his floor +0.987 m in one frame, back -0.982 m at 21 s | 0.000 m, 760 of 760 and again 745 of 745 (`height2-le3-avina2`); both steps followed each time; audit -0.15 m and -0.13 m | not played | not played |
+| the refugee leader (23 s) | -0.013 m at the opening | 0.000 m, 718 of 718; audit 0.02 m | -0.017 m at the opening | 0.000 m, 715 of 715; audit 0.02 m |
+
+**What the audit's rule found:** at Avina's the eyes stood 0.86 m over the floor under them for the whole scene at both heights and
+under both rules, while the host's measure said 0.000 m: the floor the rule stands on (Shepard's cylinder) was 0.95 m over the floor
+round it. The set's route puts his pawn at z -171510 (`mevr setloc`): on foot before the move the pawn's floor read -171692.8, five
+seconds after it -171598.1, after the scene -171697.3 (`floor lock: raw camera Z ..., pawn floor Z ...`); the stage's mark is at
+-171609. SetLocation refuses that place at the floor's height (z -171609 and -171605: `returned false`, the pawn left 25 m off at the
+ride's arrival, where the two further plays began), so the pawn there is either held up by something about 0.95 m tall at his place
+(the eyes, 0.35 m off it, over the floor beside it) or hovering. A runner's fixture either way, not the rule: the route keeps z
+-171510 (CIRC1's baseline was recorded from it) and the set's entry now says so. This is the case the independent rule is for: the
+host's measure is the rule's own coverage, blind to a floor that is not the player's.
+
+**What the walk does to Shepard's floor on ME3 (not this rule's, not fixed here):** the runner's stick, pushed in a held scene, twice
+lifted Shepard's pawn by about a metre in a fraction of a second: at Aria's booth +0.45 m in one frame and +0.54 m in the next four,
+at Avina's kiosk (from the ride's arrival) +0.99 m in one frame and back -0.98 m when walked back. The walk's own audit counted no
+ledge (`walkOffLedge 0`, its limit 60 units), so the step itself was within the guard and the engine's move of the pinned pawn
+climbed the furniture; the audit's trace under the eyes found the raised floor too (-0.15 m at Avina's), so the eyes were where a
+player standing on it would be. The rule follows the floor under Shepard as the floor lock on foot does (no easing of the floor's
+steps, item 50's design), so the player's view jumps with it; the old rule left the eyes and sank them by as much (-0.46 to -0.98 m),
+and at Aria's its seat rule flickered. A question for the walk (research/97, the walk guard): a pinned pawn the engine lifts onto
+furniture should be refused like a ledge.
+
+**The exceptions on the sequels:** Apart is verified on ME2 (Tali's moment, the view apart, 407 of 407 frames at the player's height
+at both heights). Seated is not: none of the played scenes sat Shepard by the seat rule but the false sits above (the old rule's
+flicker at Aria's, one-frame sits at Avina's opening and end with his head under his place, `stood up again before it settled:
+nothing moved`); Aria's "Shepard seated in 8 of its lines" were not reached by the runner's picks. The moments on ME3: the drink at
+Purgatory's bar said its stand (`moment 4: the held view stands at Shepard`) but the host drew no held frame of it and the runner
+reported `no conversation began`; its live play was cut by the watchdog's cap (33 minutes).
+
+**Not verified:** the headset (notes/headset-checklist.md, the council line); a seated held view on the sequels; the sequels' moments by the audit (it has none for them); ME3's moments at all
+(the drink not held); the dancer's seat at
 Chora's Den (the launcher's Shepard fell through the unloaded chunk: Wrex's seat stood for the seated case); a lift ride in a
 conversation (`RideBase`) and a traversal move in a held view (no scene of the runs had one); the manual height (`[Body]` trim)
 and a seated player ("I play seated") in a held view (the same `Correct` as on foot, unit-tested only).
@@ -5147,3 +5230,7 @@ OpenAL Soft in `ASI\audio` as `tools/deploy-asi.ps1` puts it; one fixed head for
   `vr::floor_lock::HeldStand`/`StandFor`/`HeldApplies`/`HeldBaseZ`/`HeldWatch`, the host's `Correct`, the adapters' `StepHeldHeight`);
   the old easing is the broken run `mevr convo eyeheight old`; measured on ME1's fake headset at 1.869 and 2.05 m (sessions
   `2026-11-30_12-21-32-height1-1869`, `2026-11-30_12-37-09-height1-205`), the regression set once.
+- 2026-11-30, **item 50 on the sequels** (lane HEIGHT2): ME2 and ME3 played at 1.869 and 2.05 m, old rule and rule (section 4 of
+  "The held view at the player's own height"); the sequels' runner replays version 2 recordings (`-StandEye`) and stops the replay
+  after the scene; the audit's eye-height rule shared (`cw::EyeHeightAuditStep`) and on the sequels, with a box trace where a line
+  finds no floor.
