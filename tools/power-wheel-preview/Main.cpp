@@ -7,9 +7,10 @@
 //   mevr-power-wheel-preview [output folder] [fonts folder]   (default: .\power-wheel-preview; fonts: third_party\fonts)
 //
 //   <scene>.png         the wheel with its glow: biotic-six (the concept's arrangement, Lift chosen), each tile chosen in
-//                       turn, none chosen, tech, sentinel (one cooling down, one disabled), eight entries, half open,
-//                       the hand moved toward a tile; source-*: the light from the omni-tool on the hand, moving;
-//                       squad-*: the squad's power wheel at the right hand (two sides, a refusal's red flash, one squadmate)
+//                       turn, none chosen, tech, cooling (the cooldowns filling from each tile's bottom), sentinel (one
+//                       cooling down, one disabled), eight entries, half open, the hand moved toward a tile; source-*: the
+//                       light from the omni-tool on the hand, moving; squad-*: the squad's power wheel at the right hand
+//                       (two sides, the cooldowns filling, a refusal's red flash, one squadmate)
 //   <scene>-raw.png     the same without the glow (biotic-six only)
 //   hint.png            the first-time hint card
 //   icons.png           every icon on a tile's glass, in Icon order
@@ -305,6 +306,13 @@ int main(int argc, char** argv) {
             Make(gpu, "Neural Shock", I::NeuralShock, D::Tech), Make(gpu, "Shield Boost", I::ShieldBoost, D::Tech)};
         v.selected = 0;
         wheel(v, "tech");
+        // The cooldowns filling from each tile's bottom (an arch at the top, a bowl at the bottom).
+        v.entries[1].cooldown = 0.85f;
+        v.entries[2].cooldown = 0.6f;
+        v.entries[3].cooldown = 0.35f;
+        v.entries[4].cooldown = 0.1f;
+        v.entries[5].cooldown = 0.5f;
+        wheel(v, "cooling");
     }
     {
         draw::WheelView v;
@@ -363,6 +371,18 @@ int main(int argc, char** argv) {
             Make(gpu, "Overload", I::Overload, D::Tech)};
         kaidan[2].cooldown = 0.6f;
         wheel(squad(liara, kaidan, "Liara", "Kaidan", 2), "squad-four-three");
+        {
+            // The cooldowns filling from each tile's bottom, from just cast to nearly ready.
+            std::vector<draw::Entry> cooling = liara;
+            std::vector<draw::Entry> cooling2 = kaidan;
+            cooling[0].cooldown = 0.9f;
+            cooling[1].cooldown = 0.65f;
+            cooling[2].cooldown = 0.4f;
+            cooling2[0].cooldown = 0.75f;
+            cooling2[1].cooldown = 0.15f;
+            cooling2[2].cooldown = 0.5f;
+            wheel(squad(cooling, cooling2, "Liara", "Kaidan", 3), "squad-cooling");
+        }
         draw::WheelView refused = squad(liara, kaidan, "Liara", "Kaidan", 6);
         refused.refusedFor = 0.1f;
         wheel(refused, "squad-refused");

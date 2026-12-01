@@ -305,19 +305,30 @@ void DrawTile(ImDrawList* dl, Fonts const& fonts, WheelView const& view, Entry c
     }
     dl->AddPolyline(inset.data(), static_cast<int>(inset.size()), WithAlpha(theme.inset, alpha * dim), ImDrawFlags_Closed, 1.2f);
 
-    // Its cooldown: a veil, and the border lit only as far as it has recharged.
-    if (entry.cooldown > 0.0f) {
-        FillStrip(dl, t.strip, WithAlpha(Rgba(0, 0, 0, 150), alpha * entry.cooldown), WithAlpha(Rgba(0, 0, 0, 110), alpha * entry.cooldown));
-    }
+    // Its cooldown, as the game's HUD shows it (the owner, 2026-12-01: "like water filling up a container"): the tile fills
+    // from its bottom as it recharges, level whatever the tile's angle (the canvas is upright); the part still to fill is veiled,
+    // the surface a bright line; the border dim until it is ready. The clip rects cut exactly to the tile's own shape, so a
+    // tile the level splits in two (an arch's feet) fills as two pools.
     float const thickness = t.chosen ? 2.6f : 1.8f;
     ImU32 const border = WithAlpha(theme.border, alpha * dim);
     if (entry.cooldown > 0.0f) {
-        dl->AddPolyline(outline.data(), static_cast<int>(outline.size()), WithAlpha(theme.border, alpha * 0.35f), ImDrawFlags_Closed, thickness);
-        std::size_t const lit = static_cast<std::size_t>(std::lround((1.0f - entry.cooldown) * static_cast<float>(t.strip.outer.size() - 1))) + 1;
-        std::vector<ImVec2> const outer = ToCanvas(t.strip.outer);
-        if (lit >= 2) {
-            dl->AddPolyline(outer.data(), static_cast<int>(std::min(lit, outer.size())), border, 0, thickness);
+        float top = FLT_MAX;
+        float bottom = -FLT_MAX;
+        for (ImVec2 p : outline) {
+            top = std::min(top, p.y);
+            bottom = std::max(bottom, p.y);
         }
+        float const charged = 1.0f - std::clamp(entry.cooldown, 0.0f, 1.0f);
+        float const level = bottom - charged * (bottom - top);
+        dl->PushClipRect({0.0f, top - 4.0f}, {static_cast<float>(kCanvas), level}, true);
+        FillStrip(dl, t.strip, WithAlpha(Rgba(0, 0, 0, 175), alpha), WithAlpha(Rgba(0, 0, 0, 135), alpha));
+        dl->PopClipRect();
+        if (charged > 0.0f) {
+            dl->PushClipRect({0.0f, level - 1.0f}, {static_cast<float>(kCanvas), level + 1.0f}, true);
+            FillStrip(dl, t.strip, WithAlpha(theme.border, alpha * 0.9f), WithAlpha(theme.border, alpha * 0.9f));
+            dl->PopClipRect();
+        }
+        dl->AddPolyline(outline.data(), static_cast<int>(outline.size()), WithAlpha(theme.border, alpha * 0.35f), ImDrawFlags_Closed, thickness);
     } else {
         dl->AddPolyline(outline.data(), static_cast<int>(outline.size()), border, ImDrawFlags_Closed, thickness);
         dl->AddPolyline(outline.data(), static_cast<int>(outline.size()), WithAlpha(theme.borderCore, alpha * dim * (t.chosen ? 0.9f : 0.55f)),

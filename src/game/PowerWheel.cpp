@@ -1224,9 +1224,10 @@ std::optional<Sought> Seek(ue3::Object* pawn, engine::UnrealVector const& from, 
     for (Seen const& seen : gSeen) {
         candidates.push_back({reinterpret_cast<std::uint64_t>(seen.pawn), seen.angleDeg, seen.gazeDeg, seen.distanceM, seen.visible, seen.gunDeg});
     }
+    // No gun's step for the squad's orders (the owner, 2026-12-01): the gun is in the hand picking the tile.
+    float const gunDeg = squad_power_wheel::IsOpen() ? 0.0f : gLockSettings.gunDeg;
     std::vector<std::uint64_t> const order =
-        pw::SeekOrder(candidates, reinterpret_cast<std::uint64_t>(gSought.pawn), gSeekDeg, gLockSettings.rangeM, gazeToo,
-            gLockSettings.gunDeg);
+        pw::SeekOrder(candidates, reinterpret_cast<std::uint64_t>(gSought.pawn), gSeekDeg, gLockSettings.rangeM, gazeToo, gunDeg);
     double ms = 0.0;
     int tried = 0;
     std::optional<Sought> found;
@@ -2474,12 +2475,14 @@ engine::UnrealVector gLentDirection{};
 bool gLentRaised = false;           // the left hand was raised: its ray, else the head's
 std::uint64_t gLentLocks = 0, gLentTaken = 0;
 
-// The lock, the seek and a place power's spot for the lent power, as TickLock runs them for the equipped one, with three
+// The lock, the seek and a place power's spot for the lent power, as TickLock runs them for the equipped one, with four
 // differences: no push, gesture or biotic casts (A on the squad's wheel orders); the left hand's ray only while the arm is raised,
-// else the head's (the hand down at the side would put a place power at Shepard's feet); the seek by the gaze too.
+// else the head's (the hand down at the side would put a place power at Shepard's feet); the seek by the gaze too; and no gun's
+// target (the owner, 2026-12-01: the right hand holding the gun is picking the tile, so its barrel points wherever the tile is).
 void TickLent(Link const& link, vr::host_view::State const& view, vr::controllers::State const& controllers, ue3::Object* pawn,
     bool onFoot, pw::LockView& marker) {
-    pw::LockSettings const& s = gLockSettings;
+    pw::LockSettings s = gLockSettings;
+    s.gunDeg = 0.0f;
     Lent const lent = *gLent;
     gLentReady = false;
     std::optional<engine::TrackingFrame> const frame = view_anchor::Current();

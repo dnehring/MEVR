@@ -251,7 +251,8 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   game paused; the first squadmate's powers down the left side, the second's down the right, each named at the top. (1) Do the
   tiles light as your right hand moves toward them, and with the right stick? Is the layout readable with many powers (ME1's
   late game: up to 8 a side, the wheel grows to 0.60 m)? (2) Light Throw or Overload with an enemy in front: does the marker
-  land on it (the left hand pointing, the gun aimed, or just looking)? (3) A: does the squadmate use it on that enemy, the game
+  land on it (the left hand pointing or just looking; the gun no longer picks)? Cast one of a squadmate's powers, open the
+  wheel again: does its tile read as filling from the bottom (the same on the left-hand wheel)? (3) A: does the squadmate use it on that enemy, the game
   run again, the wheel close? (4) A on a cooling power or with no enemy marked: a red flash, a buzz, still open? (5) Click again
   closes it unordered; a double click still recenters. (6) The first opening of a session: one frame of about 0.3 s while
   the host builds the wheels' fonts and glow (the same as the left-hand wheel's first opening); is it felt? Claude alone,

@@ -11,8 +11,10 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   It opens a wheel of your squad's powers at your right hand, in the look of your own power wheel: the first squadmate's powers
   down its left side, the second's down its right, each named at the top, and the game pauses as it did under the game's wheel.
   Move your right hand (or the right stick) to a power; the enemy it would go to is marked just as for your own powers (point your
-  left hand at another enemy, or aim your gun at one, to change it); press A and your squadmate uses it, the game runs again and
-  the wheel closes. A power still cooling down, or one with no enemy marked, flashes red and the wheel stays open. Click the stick
+  left hand at another enemy, or look at one, to change it; the gun in your right hand doesn't pick, since that hand is on the
+  wheel); press A and your squadmate uses it, the game runs again and the wheel closes. A power still cooling down, or one with no
+  enemy marked, flashes red and the wheel stays open. On both power wheels a power cooling down now fills its tile from the bottom
+  as it recharges, like the game's own power icons. Click the stick
   again to close it without an order. Checked by tests and by script on Mass Effect 2 (Jacob's Pull at a drone); not yet on
   Mass Effect 1 or 3 with a trained squad, nor in a headset.
 

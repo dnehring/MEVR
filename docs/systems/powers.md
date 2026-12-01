@@ -49,7 +49,11 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
   Menus, conversations, the Mako and other game modes keep their game X. While open the left stick, L3, X, the
   left trigger and grip are its own (`gamepad::kFlagPowerWheel`, `Latches::powerHeld` until released) and the squad's trigger stands down
   (`power_wheel::OwnsLeftHand`). **The look is the omni-tool's projection** (research/55 section 5 "The omni-tool's projection", 03a6a08;
-  the squad wheel shares it): orange light over see-through tiles, the chosen tile ME1 cyan, no rings, spokes or N7 mark; **the light
+  the squad wheel shares it): orange light over see-through tiles, the chosen tile ME1 cyan, no rings, spokes or N7 mark; **a tile
+  cooling down fills from its bottom** as it recharges, as the game's HUD shows it (the owner, 2026-12-01: "like water filling up
+  a container"; until then a veil that faded and a border traced round): the part still to fill dark, a bright line at the
+  level, level whatever the tile's angle (an arch's feet fill as two pools), the border bright again once ready
+  (`DrawTile`, clip rects on the tile's own shape; offline `cooling.png`, `squad-cooling.png`); **the light
   comes from the omni-tool's display on Shepard's hand** (2026-11-06, the user: "actually connect to the omni-tool"; research/55 "The
   light from the omni-tool, alive"): the mod sends `omni_tool::DisplayWorld` in the left grip's frame (`View::source`, the View
   grew: host and mod together), the host puts it on this frame's grip and where the eyes see it on the wheel (`SeenInPlane`), the
@@ -112,10 +116,12 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
   `squad-*.png` (4 and 3, 7 and 5, 8 and 8, 4 and 8, a refusal, one squadmate). The roster is each game's own (`power_wheel::SquadRoster`: ME1's behaviour's `m_powers`, trained, the power table's
   under a henchman suffix too, else left off with a log line; ME2's power manager with its evolved instances, an ammo power not
   dimmed for Shepard's gun; ME3's native powers), read every 0.25 s while open; the look is the power wheel's (dim when the game
-  won't let it be used, the cooldown ring). **Picking:** the right hand's travel from the centre (2.5 cm dead zone, 6 degrees to
+  won't let it be used, each power's cooldown filling its tile from the bottom; the game is paused under the wheel, so it shows
+  where each stood at the opening). **Picking:** the right hand's travel from the centre (2.5 cm dead zone, 6 degrees to
   change) or the right stick pushed past half picks, a tick in the right hand. **The target is Shepard's targeting, lent**
-  (`power_wheel::Lend`/`TickLent`): the left hand pointing (raised `lockReachM` ahead of the eyes), else the gun's target, else
-  the automatic pick by the hand and the gaze; with the arm down the head's ray stands in for the hand's (a place power at
+  (`power_wheel::Lend`/`TickLent`): the left hand pointing (raised `lockReachM` ahead of the eyes), else the automatic pick by
+  the hand and the gaze, never the gun's target (the owner, 2026-12-01: the right hand holding the gun is picking the tile, so
+  its barrel points wherever the tile is; `lockGunDeg` 0 for the lent lock and the seek); with the arm down the head's ray stands in for the hand's (a place power at
   Shepard's feet otherwise), and the seek takes the gaze too; the marker (`powerlock`) shows the squadmate's power's icon and
   readiness; nothing of Shepard's is pushed, gestured or cast meanwhile (`TickLock` stands down while it's open). **A orders it**
   (`gamepad::Options::squadPowers`, `kFlagSquadPowers`: A pressed while it's open and the right stick are kept from the game,
