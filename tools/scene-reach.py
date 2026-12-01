@@ -8,6 +8,9 @@ the saves this machine has. Identifiers and places only; everything this writes 
     python -I tools/scene-reach.py route  --game LE2|LE3 --scene <key or conversation name> [as routes]   one route, as JSON
     python -I tools/scene-reach.py sample --game LE2|LE3 [--out <folder>] [--per 2]    a sample of every kind and hold, reachable first
     python -I tools/scene-reach.py tally  --game LE2|LE3 [--out <folder>]             the runs' results (results.jsonl) per kind
+    python -I tools/scene-reach.py modes  --game LE2|LE3 [--write]    started runs judged again from their stretch's log: a scene
+                                                                      sent to the 3D screen after its begin line is not first person
+    python -I tools/scene-reach.py mode   --file <walk.txt> [--conversation <name>]   one run's final mode (conversation-walk.ps1)
 
 A route (one JSON object, `routes.jsonl` one per scene shown in the world):
   id, key, name, kind, hold, startFlags     the ledger's row (tools/sequel-scene-census.py's kinds, holds and start flags)
@@ -696,13 +699,130 @@ def tally_cmd(argv):
     for k in sorted(by_kind):
         rs = by_kind[k]
         ok = sum(1 for r in rs if r.get('outcome') == 'started')
+        world = sum(1 for r in rs if r.get('outcome') == 'started' and r.get('world'))
         why = collections.Counter(r.get('outcome') for r in rs if r.get('outcome') != 'started')
-        print(f'  {k:12} started {ok} of {len(rs)}' + (('; ' + ', '.join(f'{w} {n}' for w, n in why.most_common())) if why else ''))
+        print(f'  {k:12} started {ok} of {len(rs)} ({world} first person, {ok - world} on the 3D screen)' +
+              (('; ' + ', '.join(f'{w} {n}' for w, n in why.most_common())) if why else ''))
+    return 0
+
+
+BEGINS = re.compile(r'conversation world: conversation (\d+) \((.+?)\) begins: (.+)$')
+SCREEN_AFTER = re.compile(r'conversation world: conversation (\d+): (.*): (on the 3D screen.*)$')
+LOG_CLOCK = re.compile(r'^\[(\d\d):(\d\d):(\d\d)\.\d+\]')
+
+
+def final_mode(lines, conversation=''):
+    """A run's scene mode from the mod's log lines (lane RUNS2): the conversation that began (the first, or the first whose name
+    holds `conversation`), its mode at the begin line, and its final mode. The begin line says `shown in the world` before the
+    presence rules at the opening have run; when they send it to the 3D screen a moment later (`conversation N: no place for the
+    player in this scene (...): on the 3D screen`, procer_illusive_intro_d at 0.35 s) it was never played first person. None when
+    nothing began."""
+    began = None
+    for line in lines:
+        m = BEGINS.search(line)
+        if m:
+            if began:
+                break  # the next conversation: this one's mode is settled
+            if conversation and conversation not in m.group(2):
+                continue
+            began = {'serial': m.group(1), 'conversation': m.group(2), 'modeAtBegin': m.group(3).strip(), 'mode': m.group(3).strip()}
+            continue
+        s = SCREEN_AFTER.search(line)
+        if began and s and s.group(1) == began['serial'] and 'shown in the world' in began['mode']:
+            why = s.group(2).split(' (')[0]
+            began['mode'] = f'on the 3D screen after its begin ({why})'
+    if began:
+        began['world'] = 'shown in the world' in began['mode']
+    return began
+
+
+def mode_cmd(argv):
+    """One run's mode, as JSON (tools/le2-halcyon-run/conversation-walk.ps1 at its end: reach.json's `mode` and `world`)."""
+    with open(option(argv, '--file'), encoding='utf-8-sig', errors='replace') as f:
+        print(json.dumps(final_mode(f.read().splitlines(), option(argv, '--conversation', '') or '')))
+    return 0
+
+
+def modes_cmd(argv):
+    """The started runs of results.jsonl judged again from their stretch's log (final_mode): a scene the module sent to the 3D
+    screen after its begin line counted as shown in the world before lane RUNS2's fix. --write rewrites results.jsonl."""
+    game = option(argv, '--game')
+    folder = out_dir(argv, game)
+    local = os.environ.get('LOCALAPPDATA', '')
+    if option(argv, '--sessions'):
+        # Stretches whose results file is gone (a lane's worktree pruned): every run folder's reach.json, judged from the
+        # stretch's log in the 15 minutes after the folder was made (the conversation's own begin line, the first of its name).
+        res = []
+        for session in option(argv, '--sessions').split(','):
+            for run in sorted(glob.glob(os.path.join(local, 'MEVR', 'sessions', session, 'conversation-walk-reach-*'))):
+                try:
+                    with open(os.path.join(run, 'reach.json'), encoding='utf-8-sig') as f:
+                        rj = json.load(f)
+                except (OSError, ValueError):
+                    continue
+                if not rj.get('began') or not rj.get('rightScene', True):
+                    continue
+                stamp = re.search(r'(\d\d)(\d\d)(\d\d)$', run)
+                end = (int(stamp.group(1)) * 3600 + int(stamp.group(2)) * 60 + int(stamp.group(3)) + 900) % 86400
+                res.append({'key': (rj.get('expect') or rj.get('conversation') or '?'), 'id': rj.get('expect') or '', 'outcome': 'started',
+                            'session': session, 'folder': os.path.basename(run), 'mode': rj.get('mode'), 'world': rj.get('world'),
+                            'when': 'T%02d:%02d:%02d' % (end // 3600, end % 3600 // 60, end % 60)})
+        argv = [a for a in argv if a != '--write']   # (nothing to rewrite: printed only)
+    else:
+        path = os.path.join(folder, 'results.jsonl')
+        res = [json.loads(t) for t in open(path, encoding='utf-8') if t.strip()]
+    logs = {}
+    changed = 0
+    for r in res:
+        if r.get('outcome') != 'started' or not r.get('session') or not r.get('folder'):
+            continue
+        log = os.path.join(local, 'MEVR', 'sessions', r['session'], 'logs', f'{game}MEVR.log')
+        if log not in logs:
+            try:
+                with open(log, encoding='utf-8', errors='replace') as f:
+                    logs[log] = f.read().splitlines()
+            except OSError:
+                logs[log] = None
+        if not logs[log]:
+            print(f"  {r['key']}: no log {log}")
+            continue
+        m = re.search(r'(\d\d)(\d\d)(\d\d)$', r['folder'])
+        w = re.search(r'T(\d\d):(\d\d):(\d\d)', r.get('when', ''))
+        if not m or not w:
+            continue
+        lo = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+        hi = int(w.group(1)) * 3600 + int(w.group(2)) * 60 + int(w.group(3))
+
+        def inside(line):
+            c = LOG_CLOCK.match(line)
+            if not c:
+                return False
+            t = int(c.group(1)) * 3600 + int(c.group(2)) * 60 + int(c.group(3))
+            return lo <= t <= hi if lo <= hi else (t >= lo or t <= hi)   # (a run across midnight)
+        name = (r.get('id') or r['key']).split(':')[-1]
+        mode = final_mode([line for line in logs[log] if inside(line)], name)
+        if not mode:
+            print(f"  {r['key']} ({r['folder']}): no begin line found in its window")
+            continue
+        was = r.get('world')
+        r['modeAtBegin'] = mode['modeAtBegin']
+        r['mode'] = mode['mode']
+        r['world'] = mode['world']
+        if was != mode['world']:
+            changed += 1
+            print(f"  {r['key']} ({r['session']} {r['folder']}): world {was} -> {mode['world']}: {mode['mode']}")
+        elif option(argv, '--sessions'):
+            print(f"  {r['key']} ({r['session']} {r['folder']}): world {mode['world']}: {mode['mode']}")
+    print(f'{game}: {changed} started runs judged again ({"written" if "--write" in argv else "not written: --write"})')
+    if '--write' in argv and changed:
+        with open(path, 'w', encoding='utf-8', newline='\n') as f:
+            for r in res:
+                f.write(json.dumps(r, separators=(',', ':')) + '\n')
     return 0
 
 
 def main(argv):
-    cmds = {'routes': routes_cmd, 'route': route_cmd, 'sample': sample_cmd, 'tally': tally_cmd}
+    cmds = {'routes': routes_cmd, 'route': route_cmd, 'sample': sample_cmd, 'tally': tally_cmd, 'modes': modes_cmd, 'mode': mode_cmd}
     if not argv or argv[0] not in cmds:
         print(__doc__)
         return 2

@@ -17,10 +17,10 @@
     "canary": "body-left-at-the-mark"
    },
    "LE2": {
-    "none": "`mevr convo headdrive off` put no judged record of the set apart from the eyes (lane RULES1: Samara's starter clean, Tali's reintroduction without eyes-off-body or hands-off-controllers), and no other switch leaves the body away on the sequels; ME1's body-left-at-the-mark has no sequel twin yet"
+    "canary": "body-left-behind"
    },
    "LE3": {
-    "canary": "walk-off-the-platform"
+    "canary": "body-left-behind"
    }
   },
   "face-off-you": {
@@ -97,7 +97,7 @@
     "none": "`mevr convo headdrive off` put no judged record of the set apart from the eyes (lane RULES1: Samara's starter clean, Tali's reintroduction without eyes-off-body or hands-off-controllers), and no other switch leaves the body away on the sequels; ME1's body-left-at-the-mark has no sequel twin yet"
    },
    "LE3": {
-    "none": "`mevr convo headdrive off` in a held conversation changes nothing (lane RULES1: Avina's played clean with it and the eyes stand-in off), and the set's one moment, Purgatory's drink, is a scene action now (the player's hands): no switch leaves the body or a look apart on ME3"
+    "canary": "body-left-behind"
    }
   },
   "body-not-drawn": {

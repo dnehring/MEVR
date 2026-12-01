@@ -483,8 +483,124 @@ Tools and runner (not the mod):
 
 Game time: ME2 2 h 14 min (canaries 22 min, set 27 min, reach 81 min), ME3 43 min (prep, the rides learned, canaries 28 min).
 
+## 12. The tools fixed, and ME3's repeated runs (lane RUNS2, 2026-11-29; docs/scene-confidence-plan.md step 3)
+
+**Why.** The owner, 2026-11-29: "Start on both lanes". Section 11.5's five tool faults first (each with a test), then ME3's runs that
+RUNS1 could not play, then ME2's set once more with fix (c). Nothing in the mod's behaviour changed: one test switch, off by default.
+Counts and IDs only; the records, logs and results stay in `scratch\`.
+
+### 12.1 The tool fixes (commit `37680457` and its follow-ups; tests in brackets)
+
+| # | Fault (11.5) | Fix | Test |
+|---|---|---|---|
+| a | ME3's walk-off-the-platform no longer leaves the body behind (it drops with the player), so `eyes-off-body` had no canary | two test switches in `game/SequelWalk.inc`, off by default: `mevr convo walkpin hold\|follow` (held, the stick walks the view alone in a conversation, `WalkViewApart` added to the held place, and Shepard's pawn stays on the pin) and `mevr convo bodyaway on\|off` (ME1's broken run of the name: off, the body follower draws no body under the view; one line in `BodyAway`). New canary `body-left-behind` on Avina's scene (ME3) and Samara's starter (ME2): both switches and `mevr convo headdrive off` (the head drive's fallback hides a body left away, and a hidden body's gap is not judged, `scene_audit.judges_gap`). With the pin held alone the canary stayed quiet twice: the follower drew his body under the eyes 1.24 m from the pawn (gap 0.1 m), which is the rule working, not a fault. walk-off-the-platform keeps `walk-off-ledge` only | the canary plays (12.2): 3 of 3 |
+| b | ME3's walk-across-trigger canary flaky (the walk check's own pushes went 3.39 m and crossed nothing once) | aimed: `mevr convo walk to -9350 17800 30` straight across BioTriggerVolume_11's edge (RUNS1's crossing play passed it near (-9233, 17863)), the entry played without the walk check's pushes (`set`: `walkCheck` false), sent once the scene is under way (new `conversation-world.ps1 -During`, a set entry's `during`): sent before the start, the stick was still out through Sommers' opening cut and the walk rule held it all scene (0.00 m, the first play) | the canary plays (12.2): 3 of 3 |
+| c | ME2's two Tali entries shared one baseline key; the later play (the walk-up) won, so the reintroduction's findings never reached the comparison | a set entry's `id` (`reintroduction`, `walk-up`); `tools/sequel-conversation-audit.ps1` appends each entry's window (game, key, id, canary, since, until) to `%LOCALAPPDATA%\MEVR\audit-entries.jsonl`, and `scene_audit.baseline_key` keys that entry's conversation `<scene key>#<id>` (a moment keeps its matinee's key). **A set entry the baseline lacks now regresses on each of its findings** (before, a scene missing from the baseline was never compared at all); outside a set entry it is a note naming them. `scene_canaries.py check` requires an id on each entry of a key the set plays twice, and reads a canary's baseline by its entry. ME2's baseline migrated, not re-recorded: its `profre_tali_intro_d_dlg` was the walk-up's play (6 records, a walk-in, in-a-line and squad-behind) and is now `#walk-up`; **`#reintroduction` has no baseline**, so its findings (RUNS1: speaker-hidden, face-off-you, in-a-line, 3 of 3) fail the set until FIX2's fix removes them or the owner accepts them (then `-WriteBaseline`) | SceneAuditTests (windows, keys, compare), SceneCanariesTests (ids, the entry's baseline) |
+| d | `conversation-walk.ps1` recorded "shown in the world" from the begin line, before the presence rules at the opening ran (`procer_illusive_intro_d`: the 3D screen 0.35 s later) | the run's final mode: `walk.txt` keeps the `conversation N: ...: on the 3D screen` line, `tools/scene-reach.py mode` reads it, `reach.json` gets `mode`, `world` and `modeAtBegin`; `scene-reach.py modes --game <g> [--write] [--sessions <stretch>]` judges old runs again from their stretch's log; `tally` counts first person apart. Judged again: ME2's `procer_illusive_intro_d` (REACH1's run and RUNS1's three), ME3's `citprs_samara_d` and `citprs_batmil_sadbat_d` (REACH1's) were on the 3D screen: research/99 sections 4, 5, 8 corrected (ME2 6 of 7 started held first person, ME3 6 of 8) | SceneReachTests (8) |
+| e | the scene ledger's log plays included the canary runs | the broken runs' windows: the entries file's `canary` rows, every `%LOCALAPPDATA%\MEVR\canaries\*.jsonl` line (now with `until`; before, until the next line's `since`, at most 5 min), and ME1's canary games (`conversation-audit.ps1 -Canaries` writes its window too); `scene-ledger.py run`/`inventory` leave the records and log plays inside them out (`--keep-canaries` keeps them), the baselines never take a broken run's scene | ScenePredictTests (`test_canary_windows`) |
+
+Also new: `python -I tools/scene-ledger.py plays --game <g> --since <t> [--until <t>]`, this section's tables from the records (per kind
+the plays and the share with a finding no baseline excuses, by A / fallback / set from the reach results and the entry windows; per
+rule the per-scene frequency; a line per play with its run).
+
+### 12.2 ME3's canaries (stretch `...-LE3-runs2-le3`, 11:10-14:15, `-RendererPreview`, restored with 0 differences)
+
+| Canary | Rule | First gate (11:16-11:33) | After the fix | Plays caught |
+|---|---|---|---|---|
+| walk-across-trigger (Sommers) | walk-across-trigger | QUIET: the stick held all scene (0.00 m walked: still out through the opening's cut) | `during`: walk to (-9350, 17800) once the scene is under way | **3 of 3** (BioTriggerVolume_11 at 9.0-9.1 s, 1 of 11-12 stretches) |
+| body-left-behind (Avina) | eyes-off-body, hands-off-controllers | QUIET twice more with the pin held alone (the follower drew the body under the eyes, gap 0.1 m) | `bodyaway off` added | **3 of 3** (eyes-off-body 11 records, at most 1.80/1.81/1.84 m; hands-off-controllers 1.31-1.32 m) |
+| walk-off-the-platform (Avina) | walk-off-ledge | fired | | 1 of 1 |
+| body-vanished (Avina) | body-not-drawn | fired | | 1 of 1 |
+
+**The gate passed**: every ME3 rule with a canary fired (5 of 21 now: hands-off-controllers added, from `none`). `person-not-drawn` stays
+blind on ME3 (section 10.3). Results: `%LOCALAPPDATA%\MEVR\canaries\LE3-20261129-11*.jsonl`, `-12*.jsonl`. ME2's body-left-behind
+(Samara's starter) is in the table but **not played** (12.6).
+
+### 12.3 ME3: what was played (PARTIAL: stopped at 14:12 for the owner's beta test)
+
+- **Scene-reach**, research/99's eight started scenes: `citprs_samara_d` and `citprs_batmil_sadbat_d` once each (both **on the 3D
+  screen** after their begin lines, as 12.1 d found: no first-person play), the other six 3 runs each (18 runs, every one started and
+  held first person). All started by a fallback (the level's script: the event's first action or the start); **A started none** (the
+  straight walk where the Citadel has no navigation leaves the player short, research/99 section 8).
+- **The regression set**: one pass begun (Sommers played and judged; Oraka's play abandoned at the stop); the other passes, the
+  refugee leader, the drink, the prologue and the docking call not played.
+
+### 12.4 ME3: observed rates per kind (`scene-ledger.py plays --game LE3 --since 2026-11-29T11:15`; canary windows left out)
+
+| Kind | Scenes | Plays | Plays with an un-excused finding | By A / fallback / set |
+|---|---|---|---|---|
+| framed | 4 (Avina, Oraka, kidnapped, wounded batarian) | 12 | **7 (58%)** | 0 / 12 (7) / 0 |
+| stage | 2 (Sommers, Aria's seat) | 7 | **3 (43%)** | 0 / 6 (3) / 1 (0) |
+| **all** | **6** | **19** | **10 (53%)** | A 0, fallback 18 (10), set 1 (0) |
+
+Per rule, the per-scene frequency (un-excused plays of the scene's plays):
+
+| Rule (severity) | Scenes and frequency | Excused by a baseline |
+|---|---|---|
+| too-close (2) | `citwrd_aria2_oraka_d` 3 of 3 | |
+| speaker-behind (2) | `citwrd_aria2_oraka_d` 3 of 3 | `cithub_avina_camps_d` 1 of 3 |
+| in-a-line (2) | `citprs_wounded_batarian_d` 3 of 3; `citwrd_rp1_aria_d` 3 of 3 | |
+| face-off-you (2) | `citprs_wounded_batarian_d` 3 of 3; `citwrd_aria2_oraka_d` 1 of 3 | `citdoc_vengeance_sommers_d` 1 of 4; Avina 1 of 3 |
+| look-at-body (3) | `cithub_avina_camps_d` 1 of 3 | |
+| every other rule, the three walk rules included | none in 19 plays | |
+
+Clean in every play: `citdoc_vengeance_sommers_d` 4 of 4 (one excused face-off-you), `citprs_kidnapped_d` 3 of 3 (black, seated,
+the scene's walk). **Repeatable, not flaky:** 5 of the 7 open (scene, rule) pairs showed in every play.
+
+### 12.5 The recalibration (ME3; `scene-ledger.py run --game LE3`, records and logs, 69 broken runs' windows left out)
+
+| Rule | ME3 before (11.4: 11 scenes, 38 plays) | **ME3 now (13 scenes, 104 plays, 57 by records)** |
+|---|---|---|
+| Shepard's mark (place) | 17: median 0.00, 76% within 1.5 m | 36: median 1.00 m, **64%** |
+| people at the opening | 34: 97% | 50: median 0.18 m, **98%** |
+| where the player engages | 17: 6% | 36: median 16.7 m, **3%** |
+| too-close (TP/FP/FN/TN) | 0/0/1/10 | 0/0/3/8: hit 0% |
+| speaker-hidden | 0/0/3/8 | 0/0/3/8 |
+| in-a-line | 0/0/4/7 | 0/0/5/6: hit 0% |
+| unreachable | 1/0/6/0 | 1/0/6/0 |
+| walk-out | 1/1/3/2 | 1/1/3/2 |
+| cut | 0/0/6/1 | 0/0/6/1 |
+
+Read: on ME3 the predictor finds **none** of the composition faults the game shows (too-close, in-a-line: 0 hits in 13 scenes; it
+predicts them for no ME3 scene at all, 0% in every kind), so its ME3 rates say nothing about them; the people's places stay
+trustworthy (98%), Shepard's mark less so than RUNS1 read (64%), the engage place not at all (fired starts teleport). Observed only:
+face-off-you 6 scenes, 33% of their plays; eyes-off-body 6 scenes, 36% (older plays, the logs' live audit: none in this stretch's
+records outside the canaries); speaker-behind 2, 50%; person-not-drawn 2, 29%; hands-off-controllers 1; look-at-body 1, 7%.
+
+### 12.6 Ranked findings (frequency, then severity; nothing fixed in the mod), and what was not reached
+
+Run IDs are `conversation-walk-reach-HHMMSS` in the ME3 stretch's folder.
+
+| # | Scene | Rule (sev) | Plays | Runs |
+|---|---|---|---|---|
+| 1 | `citwrd_aria2_oraka_d` | too-close (2) | 3 of 3 | reach-123544, reach-130813, reach-134045 |
+| 2 | `citwrd_aria2_oraka_d` | speaker-behind (2) | 3 of 3 | the same |
+| 3 | `citprs_wounded_batarian_d` | in-a-line (2) | 3 of 3 | reach-125722, reach-132952, reach-140228 |
+| 4 | `citprs_wounded_batarian_d` | face-off-you (2) | 3 of 3 | the same |
+| 5 | `citwrd_rp1_aria_d` | in-a-line (2) | 3 of 3 | reach-124636, reach-131905, reach-135139 |
+| 6 | `cithub_avina_camps_d` | look-at-body (3) | 1 of 3 | reach-130247 |
+| 7 | `citwrd_aria2_oraka_d` | face-off-you (2) | 1 of 3 | reach-134045 |
+
+**Not reached** (the stop for the owner's beta test): ME3's set passes 2-3 and its refugee leader, drink, prologue and docking call;
+**ME2's set rerun with fix (c)** (so ME2's honest result, `#reintroduction` against no baseline, is still unplayed: RUNS1's records
+predict speaker-hidden, face-off-you and in-a-line there, 3 of 3) and ME2's body-left-behind canary; A-started ME3 plays (none).
+
+**Per-play time** (the owner's question): a reach run took 5.3 min on ME3. Measured on Oraka's 13:05 run: the save's load to the
+docking officer's ride wheel 3.0 min (`load.ps1`'s engine load and its identity checks, then `game-watch -UntilWorld`), the ride 0.3
+min (its own load), the approach and the starts 1.1 min (the straight 6 m walk, A, 10 s per start tried), the scene 0.9 min (45 s,
+the lines at full length: the runner never skips a line, it answers each wheel with its first reply), the judging after. Several
+scenes could share a load (the arrivals group them: ride 0 Oraka and Sommers, ride 1 Avina, the wounded batarian and batmil, ride 2
+Samara and the kidnapping, ride 3 Aria's seat: 8 scenes on 4 arrivals) at the cost of each scene's independence (an earlier scene's
+plot and level state carries into the next); a repeat of one scene needs the load again. Not built here.
+
+Game time: ME3 3 h 05 min (prep and launch 6 min, the canaries 19 + 27 + 13 min, the reach runs 1 h 48 min, the set 7 min, the
+restore); ME2 none.
+
 ## Log
 
+- 2026-11-29 (lane RUNS2, section 12): the five tool fixes and their tests; the walkpin and bodyaway test switches; ME3's canaries
+  3 of 3; ME3's partial runs (19 plays of 6 scenes, 2 more on the 3D screen); stopped at 14:12 for the owner's beta test, restored
+  with 0 differences; ME2's set rerun not played.
 - 2026-11-29 (lane RUNS1, section 11): the canaries on both sequels (ME3: two quiet, diagnosed); ME2's set 3 passes and 29 reach
   runs; the recalibration from canary-free records; the canary report's `--only`; the ME3 platform canary's trigger guard off.
 - 2026-11-28 (lane SCN1): the scanner's `pawn` records and stage nodes; `mevr-scene-predict`; `tools/scene-ledger.py`; the

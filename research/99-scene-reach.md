@@ -65,7 +65,7 @@ few scenes' packages by themselves; most rows need the map's own `open`, whose p
 | `procer_vixen_intro_d` (stage; ride, black, wheel: the census's "ride" is the scene's own door sliding) | lazarus-100 fixture | **yes**, in the world | the event's first action | the walk check's stick walked 6.58 m during it (0.00 m with the wheel up) |
 | `procer_vixen_shuttle_d` (framed; **seat, black**, wheel) | lazarus-100 | **yes**, in the world, twice | the start | **seated** held the stick every push (`held: seated 9.0 s`, 0.00 m walked); the 120 s run played to its end, which goes to the game's black (`BlackScreen` panel, the conversation's end) and the shuttle's movie |
 | `profre_veetor_door_d` (framed; **black**, wheel, trigger) | freedom-veetor fixture | **yes**, in the world | **A** at the door, after the walk up (one of its three legs stopped short) | the player's own start |
-| `procer_illusive_intro_d` (framed; wheel) | lazarus-120 fixture | **yes**, in the world | the event's first action | a touch start: the walk into its trigger fired nothing (the level's script waited on another state) |
+| `procer_illusive_intro_d` (framed; wheel) | lazarus-120 fixture | **yes**, but **on the 3D screen** (corrected 2026-11-29, lane RUNS2: the begin line said "shown in the world"; the presence rules at the opening sent it to the 3D screen a moment later, its owner 284 m away) | the event's first action | a touch start: the walk into its trigger fired nothing (the level's script waited on another state) |
 | `normw_starter_h`, `norgt_starter_h` (stage) | the Normandy save | **yes**, in the world | the start; the event's first action | straight-line walks (no navigation on the Normandy) |
 | `nor_cook_d` (stage) | the Normandy | no: approach-blocked | | the straight line ran into the galley; A found nothing; the fired start did nothing |
 | `procer_leading_briefing_d`, `procer_vixen_briefing_d` (stage) | lazarus-120 | no: not-started | | the briefing room's exit script is gated (the fixture's known stop: three spent power ranks) |
@@ -75,9 +75,10 @@ few scenes' packages by themselves; most rows need the map's own `open`, whose p
 | `ptymtl_carride_d` (framed; **ride**, pace), `omghub_newbartender_d`, `cithub_barkeep_d` (`open` of their maps) | `open` | no: approach-blocked, nothing fired began them | | the maps loaded by the game's own `open`; the late career's plot and an `open` that skips the hub's arrival script leave their starts dead |
 | `nor_ai_tour_observ_d` (free) | | no-route | | its start names no place (a remote event) |
 
-**ME2's counts per kind** (a scene counts once, its last run): framed 4 of 6 started, stage 3 of 8, free 0 of 2, walks 0 of 2;
-by hold: black 3 of 4, seat 1 of 2, ride 1 of 2 (the door-slide one; the car ride not), pace 0 of 1. **7 of 18 started**, every one
-held in the world; 1 by A, 4 by the event's first action, 2 by the start. A walk-and-talk where Shepard walks continuously: **none on a map this machine
+**ME2's counts per kind** (a scene counts once, its last run): framed 4 of 6 started (3 first person, 1 on the 3D screen), stage
+3 of 8, free 0 of 2, walks 0 of 2; by hold: black 3 of 4, seat 1 of 2, ride 1 of 2 (the door-slide one; the car ride not), pace 0
+of 1. **7 of 18 started, 6 held first person** (corrected 2026-11-29: `procer_illusive_intro_d` went to the 3D screen after its
+begin line; the runner read the begin line only, section 9); 1 by A, 4 by the event's first action, 2 by the start. A walk-and-talk where Shepard walks continuously: **none on a map this machine
 reaches** (the census's two, `arvintro_email_c` and `endgm2_huddle_03a_d`, are on the Normandy's DLC deck and the last mission).
 The game autosaves into the career when an `open` loads a hub (John_12's AutoSave became the Citadel's): `finish.ps1` put it back.
 
@@ -90,13 +91,13 @@ Underbelly, the Embassies, the Wards), the prologue's `open` 5 (its start only).
 | Scene (kind; holds) | Arrival | Started? | By | Notes |
 |---|---|---|---|---|
 | `cithub_avina_camps_d` (framed; wheel) | ride 1 | **yes**, in the world | **A** | a straight walk (no navigation on the Citadel) |
-| `citprs_samara_d` (framed) | ride 2 | **yes**, in the world | the event's first action | A from the walk's end found nothing to use |
+| `citprs_samara_d` (framed) | ride 2 | **yes**, but **on the 3D screen** (corrected 2026-11-29: the presence rules at the opening, after the begin line) | the event's first action | A from the walk's end found nothing to use |
 | `citwrd_aria2_oraka_d` (framed; seat in some lines) | Save_0090 first: **not-streamed** (the save's record says the Presidium is drawn; loaded, it is not); then ride 0 | **yes**, in the world | the start | this play's branch never seated him (as research/97's) |
 | `citdoc_vengeance_sommers_d` (stage; pace, trigger) | ride 0 | **yes**, in the world | the event's first action | the scene's asks jump per line (research/97 section 3 item 3) |
 | `citwrd_rp1_aria_d` (stage; **seat**, trigger) | ride 3 | **yes**, in the world | the event's first action | **seated** held the stick (`held: seated 5.7 s`, 0.00 m) |
 | `citprs_kidnapped_d` (framed; **black**, pace, far) | ride 2 | **yes**, in the world | the event's first action (a teleport) | **the scene's own black screen** (`BioSeqAct_BlackScreen_3`) at its start, `under the game's fade to black the scene wants Shepard 9.07 m away: the player goes with him under a dip`; **seated** held the stick; the circle followed the scene's walk 1.61 m (`player.walk.followedM`) |
 | `citprs_wounded_batarian_d` (framed; black, pace, far, trigger) | ride 1 | **yes**, in the world | the event's first action | a touch start whose walk-in fired nothing; the scene's asks jump (476 m summed, no follow) |
-| `citprs_batmil_sadbat_d` (framed; pace) | ride 1 | **yes**, in the world | the start | |
+| `citprs_batmil_sadbat_d` (framed; pace) | ride 1 | **yes**, but **on the 3D screen** (corrected 2026-11-29: the presence rules at the opening, after the begin line) | the start | |
 | `norhen_lia_char_moment_m` (framed; seat, black, pace), `nor_comm_open_cerjcb_d` (stage) | the Normandy saves | no: not-started | | the career's plot is past them (their starts' gates and plot checks) |
 | `norkro_summit_prelude_m` (framed; black, pace, far) | the Normandy | no: approach-blocked, nothing fired began it | | the galaxy map's own event (a pick on the map) is its start |
 | `nor_joker_bridge_d` (walks) | the Normandy | no: approach-blocked | | the straight 50 m walk from the CIC to the bridge stopped at once (the galaxy map's platform between) |
@@ -104,9 +105,11 @@ Underbelly, the Embassies, the Wards), the prologue's `open` 5 (its start only).
 | **`proear_anderson_debris_m`** (framed; pace, far: the named walk-and-talk) | `open BioP_ProEar` | **no: not-streamed** | | `BioD_ProEar_210Child` is not loaded after the prologue's `open` (5 packages drawn, the prologue's start); it streams only as the prologue is played up to it, and the machine has no save inside the prologue |
 | `citprs_kaid_talk1_d` (free), `nor_adams_quest_d` (free) | `open BioP_CitHub`; the Normandy | no: not-streamed; no-route | | |
 
-**ME3's counts per kind** (a scene once, its last run): framed 6 of 10 started, stage 2 of 3, walks 0 of 1, free 0 of 2, remote 0 of 1;
-by hold: seat 2 of 3, black 2 of 5, pace 4 of 8, far 2 of 4, ride 0 of 1. **8 of 17 started**, every one held in the world; 1 by A,
-the rest by the level's script from the event's first action (5) or the start (2) after A or the trigger found nothing.
+**ME3's counts per kind** (a scene once, its last run): framed 6 of 10 started (4 first person, 2 on the 3D screen), stage 2 of 3,
+walks 0 of 1, free 0 of 2, remote 0 of 1; by hold: seat 2 of 3, black 2 of 5, pace 4 of 8 (3 first person), far 2 of 4, ride 0 of
+1. **8 of 17 started, 6 held first person** (corrected 2026-11-29: `citprs_samara_d` and `citprs_batmil_sadbat_d` went to the 3D
+screen after their begin lines); 1 by A, the rest by the level's script from the event's first action (5) or the start (2) after A
+or the trigger found nothing.
 
 ## 6. The failure classes (why a route doesn't start its scene)
 
@@ -145,9 +148,12 @@ Not built. Every part has an ME1 counterpart already, so it is wiring, not resea
 | a seat | **yes**: `procer_vixen_shuttle_d` (`held: seated`, 0.00 m walked) | **yes**: `citwrd_rp1_aria_d`, `citprs_kidnapped_d` (`held: seated`) |
 | a walk-and-talk, Shepard walking continuously | **none reachable** (the two in the census are on the last mission and a DLC deck) | **no** for the named `proear_anderson_debris_m` (not-streamed: the prologue is reached only by playing it); `citprs_kidnapped_d`'s circle followed the scene's move 1.61 m, the nearest seen |
 
-**The rate per game** (a scene counted once, its last run): **ME2 7 of 18 started, ME3 8 of 17**; every started scene began in
-the world, first person. By kind: ME2 framed 4/6, stage 3/8, free 0/2, walks 0/2; ME3 framed 6/10, stage 2/3, walks 0/1, free 0/2,
-remote 0/1. By how: of the 15 started, 2 by A (the player's own use), 9 by the event's first action, 4 by the start action (after A or
+**The rate per game** (a scene counted once, its last run): **ME2 7 of 18 started, ME3 8 of 17**; **held first person: ME2 6, ME3
+6** (corrected 2026-11-29, lane RUNS2: three started scenes, ME2's `procer_illusive_intro_d` and ME3's `citprs_samara_d` and
+`citprs_batmil_sadbat_d`, were counted "in the world" from their begin lines, and the presence rules at the opening sent each to the 3D
+screen a moment later; `python -I tools/scene-reach.py modes --game <game> --sessions <stretch>` judges a stretch's runs again from its
+log). By kind: ME2 framed 4/6 (3 first person), stage 3/8, free 0/2, walks 0/2; ME3 framed 6/10 (4 first person), stage 2/3, walks
+0/1, free 0/2, remote 0/1. By how: of the 15 started, 2 by A (the player's own use), 9 by the event's first action, 4 by the start action (after A or
 the trigger found nothing). Of the 20 not started: approach-blocked 7 (ME2 5, four of them `open` hubs; ME3 2), not-streamed 6 (ME2 2,
 ME3 4), not-started 5 (ME2 3, ME3 2), no-route 2, other-scene 0 as a last run (1 earlier run).
 
@@ -165,6 +171,10 @@ began it (`by`), so a later pass can count A only (`-NoFallback`).
   0.5.0+dc13cb779c unchanged on all three games): the routes for every ledger row of ME2 and ME3; the arrivals by save, fixture,
   ride and `open`; the nav graph's walk from where the arrival left the player (Lazarus: no teleport); the A press; the fire chain;
   the begin detection; the holds (seated, the black move, the wheel) in the walk lines; the records from above for each started scene.
+- **Corrected (2026-11-29, lane RUNS2):** `conversation-walk.ps1` wrote `reach.json`'s mode from the module's begin line, which says
+  "shown in the world" before the presence rules at the opening run; it now reads the scene's final mode (the `conversation N: ...:
+  on the 3D screen` line after the begin, `tools/scene-reach.py mode`), keeps the begin's as `modeAtBegin`, and `tally` counts first
+  person apart. Three of the 15 started scenes above were on the 3D screen (sections 4, 5 and 8 corrected).
 - **Not verified:** a ride held in the world (none reached); a continuous walk-and-talk held (none reached); the black hold of a
   black line inside ME2's Veetor and Miranda scenes (the 30 s window ended first); `-NoFallback`'s count (every run used the
   fallbacks); ME1 (section 7); the walk through a door that opens on A (one try, the door stayed shut: a state-locked door).
@@ -190,3 +200,5 @@ On another machine the arrival is skipped (no file), as the LE2 fixtures are.
 - 00:42-01:45: the run lock held by lane RULES1 (waited for).
 - 01:46-02:45: stretch `...-LE3-reach1-le3`: the arrivals learned, 17 ME3 scenes, 19 runs; the measured arrival ranking and the
   straight walk from here in the run; restored, 0 differences.
+- 2026-11-29 (lane RUNS2): the final mode read after the begin line; REACH1's and RUNS1's runs judged again from their stretches'
+  logs: three started scenes were on the 3D screen (sections 4, 5, 8, 9).

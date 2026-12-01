@@ -142,6 +142,64 @@ def test_rows_calibration_diff():
     check(code == 1 and '+ LE2:b: in-a-line' in out and '- LE2:a: too-close' in out, f'diff:\n{out}')
 
 
+def test_canary_windows():
+    """The broken runs' windows (lane RUNS2): from the runner's entry windows and the canary results files (a line without
+    `until` ends at the next line's `since`, the last after CANARY_TAIL_MIN); records and log plays inside them are left out."""
+    import datetime
+    local = tempfile.mkdtemp(prefix='mevr-scene-ledger-')
+    os.makedirs(os.path.join(local, 'MEVR', 'canaries'))
+    with open(os.path.join(local, 'MEVR', 'canaries', 'LE3-20261129-094928.jsonl'), 'w', encoding='utf-8') as f:
+        f.write(json.dumps({'canary': 'a', 'since': '2026-11-29T09:50:00'}) + '\n')
+        f.write(json.dumps({'canary': 'b', 'since': '2026-11-29T09:55:00'}) + '\n')
+        f.write(json.dumps({'canary': 'c', 'since': '2026-11-29T10:30:00', 'until': '2026-11-29T10:33:00'}) + '\n')
+    with open(os.path.join(local, 'MEVR', 'audit-entries.jsonl'), 'w', encoding='utf-8') as f:
+        f.write(json.dumps({'game': 'LE2', 'key': 'k', 'canary': None, 'since': '2026-11-29T11:00:00', 'until': '2026-11-29T11:05:00'}) + '\n')
+        f.write(json.dumps({'game': 'LE2', 'key': 'k', 'canary': 'd', 'since': '2026-11-29T12:00:00', 'until': '2026-11-29T12:05:00'}) + '\n')
+    w = ledger.canary_windows(local)
+    t = datetime.datetime.fromisoformat
+    check(len(w) == 4, f'four windows (the set entry with no canary is none): {w}')
+    check(ledger.in_windows(t('2026-11-29T09:54:59'), w) and ledger.in_windows(t('2026-11-29T09:59:00'), w)
+          and not ledger.in_windows(t('2026-11-29T10:01:00'), w), 'without until: to the next since, at most CANARY_TAIL_MIN (5)')
+    check(ledger.in_windows(t('2026-11-29T12:01:00'), w) and not ledger.in_windows(t('2026-11-29T11:01:00'), w),
+          "the runner's canary window counts, a set entry's doesn't")
+    # A stretch's log by its session's stamp (a line past midnight is the next day's); a record by its file name's stamp.
+    day = ledger.log_day(os.path.join(local, 'MEVR', 'sessions', '20261128-234656-167-LE2-reach1-le2', 'logs', 'LE2MEVR.log'))
+    check(ledger.log_when(day, 23 * 3600 + 50 * 60) == t('2026-11-28T23:50:00') and ledger.log_when(day, 600) == t('2026-11-29T00:10:00'),
+          f'the log clock to a date: {day}')
+    stances = os.path.join(local, 'stances')
+    os.makedirs(stances)
+    rec = {'game': 'LE2', 'conversation': 'BioConversation x_d.x_dlg', 'number': 1, 'tag': 'tick', 'seconds': 1.0, 'opening': 'stay',
+           'player': {'at': [0, 0, 0], 'yaw': 0, 'eyes': [0, 0, 0], 'bodyFromEyesM': 0.1}, 'people': []}
+    for name in ('2026-11-29_12-01-00-000-1-x.json', '2026-11-29_13-01-00-000-1-x.json'):
+        with open(os.path.join(stances, name), 'w', encoding='utf-8') as f:
+            json.dump(rec, f)
+    kept = ledger.observed_records(stances, w)
+    every = ledger.observed_records(stances)
+    check(sum(len(v) for v in kept.values()) == 1 and sum(len(v) for v in every.values()) == 2,
+          f'a record in a canary window is left out: {dict(kept)} / {dict(every)}')
+    # Step 3's tables (`plays`): a play by the reach runner's A, one by its fallback, one of a set entry under its own key; a rule the
+    # scene's baseline holds is excused, an absolute one never.
+    recs = []
+    for i, name in enumerate(('2026-11-29_14-00-00-000-1-x.json', '2026-11-29_14-10-00-000-1-x.json', '2026-11-29_14-20-00-000-1-x.json')):
+        r = dict(rec, number=i + 1, _file=os.path.join(stances, name))
+        recs.append(r)
+    entries = [{'game': 'LE2', 'key': 'LE2:x', 'id': 'two', 'since': t('2026-11-29T14:19:00'), 'until': t('2026-11-29T14:21:00')}]
+    reach = [(t('2026-11-29T13:59:00'), t('2026-11-29T14:01:00'), {'by': 'A', 'folder': 'conversation-walk-reach-135900'}),
+             (t('2026-11-29T14:09:00'), t('2026-11-29T14:11:00'), {'by': 'the event fired', 'folder': 'conversation-walk-reach-140900'})]
+    base = {'LE2:x_dlg': {'findings': ['face-off-you', 'walk-off-ledge']}, 'LE2:x_dlg#two': {'findings': []}}
+    real = ledger.audit.findings
+    ledger.audit.findings = lambda records: [{'rule': 'face-off-you'}, {'rule': 'walk-off-ledge'}]
+    try:
+        rows = ledger.plays_table('LE2', ledger.audit.group(recs), entries, reach, {'x': 'framed'}, base)
+    finally:
+        ledger.audit.findings = real
+    by = [(r['by'], r['key'], r['open']) for r in rows]
+    check(by == [('A', 'LE2:x_dlg', ['walk-off-ledge']), ('fallback', 'LE2:x_dlg', ['walk-off-ledge']),
+                 ('set', 'LE2:x_dlg#two', ['face-off-you', 'walk-off-ledge'])], f'the plays: {by}')
+    table = '\n'.join(ledger.plays_report(rows))
+    check('| framed | 2 | 3 | 3 (100%) | 1 (1) / 1 (1) / 1 (1) |' in table, f'the kind row:\n{table}')
+
+
 def main():
     if len(sys.argv) < 2 or not os.path.exists(sys.argv[1]):
         print('usage: ScenePredictTests.py <mevr-scene-predict.exe>')
@@ -149,6 +207,7 @@ def main():
     test_predictor(sys.argv[1])
     test_input_rule()
     test_rows_calibration_diff()
+    test_canary_windows()
     print('scene predictor tests:', 'FAILED ' + str(len(failures)) if failures else 'ok')
     return 1 if failures else 0
 

@@ -395,5 +395,44 @@ check('pose-jump' not in rules(smooth), 'a scene whose counts stay 0 has no pose
 check('pose-jump' not in rules(clean), "records without `motion` (ME1's) are not judged for pose jumps")
 check(sa.RULES['pose-jump'][0] == 2 and 'pose-jump' not in sa.ABSOLUTE, 'pose-jump: severity 2, a baseline may hold it')
 
+# Set entries (lane RUNS2): two entries of one conversation keep their own baseline keys by the runner's windows, a moment and
+# another conversation keep theirs, a broken run's window is marked, and a set entry the baseline lacks regresses on its findings.
+import datetime
+import json
+import tempfile
+folder = tempfile.mkdtemp(prefix='mevr-scene-audit-')
+entries_file = os.path.join(folder, 'audit-entries.jsonl')
+with open(entries_file, 'w', encoding='utf-8') as f:
+    for row in ({'game': 'LE2', 'key': 'LE2:tali_intro', 'id': 'reintroduction', 'canary': None,
+                 'since': '2026-11-12T20:00:00', 'until': '2026-11-12T20:00:20'},
+                {'game': 'LE2', 'key': 'LE2:tali_intro', 'id': 'walk-up', 'canary': None,
+                 'since': '2026-11-12T20:00:30', 'until': '2026-11-12T20:00:50'},
+                {'game': 'LE2', 'key': 'LE2:other', 'id': None, 'canary': 'in-your-face',
+                 'since': '2026-11-12T20:00:51', 'until': '2026-11-12T20:00:59'}):
+        f.write(json.dumps(row) + '\n')
+    f.write('not json\n')
+windows = sa.load_entries(entries_file)
+check(len(windows) == 3 and isinstance(windows[0]['since'], datetime.datetime), f'the windows read (a bad line skipped): {windows}')
+check(sa.load_entries(os.path.join(folder, 'none.jsonl')) == [], 'no windows file: no windows')
+first = [sequel(record(t, 'tick', 0.05, [ahead(10)], conversation='BioConversation tali_intro_d.tali_intro_dlg'), 'LE2') for t in (5.0, 7.0)]
+second = [sequel(record(t, 'tick', 0.05, [ahead(10)], conversation='BioConversation tali_intro_d.tali_intro_dlg'), 'LE2') for t in (35.0, 37.0)]
+moment = [sequel(record(t, 'moment', 0.0, [], opening='moment', conversation='SeqAct_Interp BioD_X.Tali.SeqAct_Interp_0'), 'LE2') for t in (2.0, 3.5)]
+check(sa.baseline_key(first, windows) == 'LE2:tali_intro_dlg#reintroduction' and sa.baseline_key(second, windows) == 'LE2:tali_intro_dlg#walk-up',
+      f'each entry its own key: {sa.baseline_key(first, windows)}, {sa.baseline_key(second, windows)}')
+check(sa.baseline_key(first, []) == 'LE2:tali_intro_dlg', 'without windows the key is the scene key (as before)')
+check(sa.baseline_key(moment, windows) == moment[-1]['game'] + ':' + moment[-1]['conversation'], "the entry's moment keeps its matinee's key")
+late = [sequel(record(t, 'tick', 0.05, [ahead(10)], conversation='x_dlg'), 'LE2') for t in (55.0, 56.0)]
+check((sa.entry_of(late, windows) or {}).get('canary') == 'in-your-face', "a broken run's scene is in its canary's window")
+ME3 = [sequel(record(t, 'tick', 0.05, [ahead(10)], conversation='BioConversation tali_intro_d.tali_intro_dlg'), 'LE3') for t in (5.0, 7.0)]
+check(sa.entry_of(ME3, windows) is None, "another game's window doesn't take a scene")
+bad = dict(sa.numbers(guarded), findings=['speaker-hidden', 'face-off-you'])
+unbased = sa.compare({}, {'LE2:a#reintroduction': bad}, played={'LE2:a#reintroduction'})
+check(len(unbased) == 1 and not sa.is_note(unbased[0][1]) and 'speaker-hidden' in unbased[0][1],
+      f'a set entry the baseline lacks regresses on its findings: {unbased}')
+outside = sa.compare({}, {'LE2:a': bad})
+check(len(outside) == 1 and sa.is_note(outside[0][1]) and 'face-off-you' in outside[0][1], f'outside the set, a note naming them: {outside}')
+check(all(sa.is_note(w) for _, w in sa.compare({}, {'LE2:a#x': sa.numbers(guarded)}, played={'LE2:a#x'})), 'a clean unbaselined entry: a note')
+check(sa.is_note('not played in this run'), "a scene the run didn't play stays a note")
+
 print(f"scene audit tests: {'ok' if not failures else f'{len(failures)} FAILED'}")
 sys.exit(1 if failures else 0)

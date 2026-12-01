@@ -111,5 +111,24 @@ check(r['method'] == 'use' and r['approach']['from'] == 'line', 'a talk-to with 
 check(abs(reach.flat(r['stand'], [0, 0, 0]) - reach.STAND_TALK) < 1.0, 'the stand point is the talk distance from the owner')
 check(abs(((r['face'] - 270.0) + 180.0) % 360.0 - 180.0) < 1.0, f"the player faces the owner, who faces him (got {r['face']})")
 
+# 8. The final mode (lane RUNS2): a begin line that says "shown in the world" and the presence rules sending it to the 3D screen
+# a moment later is the 3D screen's; another conversation's line doesn't count; a load's screen at the begin stays as it is.
+log = ['[08:39:05.165] [info] conversation world: conversation 7 (BioConversation tst_a_d.tst_a_dlg) begins: shown in the world, first person',
+       '[08:39:05.500] [info] conversation world: conversation 7: no place for the player in this scene (absent: the presence rules at the '
+       'opening; its people: X shown; the owner 284.0 m away, out of sight): on the 3D screen (worldAutoScreen = on)']
+m = reach.final_mode(log)
+check(m and not m['world'] and m['modeAtBegin'].startswith('shown in the world') and 'no place for the player' in m['mode'],
+      f'a scene sent to the 3D screen after its begin is not first person: {m}')
+held = reach.final_mode([log[0], log[1].replace('on the 3D screen (worldAutoScreen = on)', 'held in the world by hand (mevr convo world on)')])
+check(held and held['world'], f'held by hand: first person: {held}')
+other = reach.final_mode([log[0], log[1].replace('conversation 7:', 'conversation 8:')])
+check(other and other['world'], "another conversation's screen line doesn't change it")
+loaded = reach.final_mode(['[1] conversation world: conversation 3 (BioConversation b_d.b_dlg) begins: the game opened it around a load '
+                           '(not 3 s on foot before it): left on the 3D screen'])
+check(loaded and not loaded['world'], 'a load\'s 3D screen at the begin')
+pick = reach.final_mode(['conversation world: conversation 2 (BioConversation z_d.z_dlg) begins: shown in the world, first person'] + log, 'tst_a')
+check(pick and pick['serial'] == '7' and not pick['world'], f'the named conversation: {pick}')
+check(reach.final_mode(['nothing here']) is None, 'nothing began: None')
+
 print('scene-reach tests:', 'FAILED %d' % len(failures) if failures else 'all passed')
 sys.exit(1 if failures else 0)

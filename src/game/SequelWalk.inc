@@ -20,6 +20,16 @@
 
 namespace cwalk = conversation_walk;
 
+// `mevr convo walkpin hold|follow` (lane RUNS2, research/98 section 12): eyes-off-body's broken run. Held, the stick walks the view
+// alone in a conversation and Shepard's pawn stays on the pin (his body left behind, as a view walking apart from him would leave it);
+// follow (the rule) walks the pin. A test switch, follow by default.
+bool gWalkPinHeld = false;
+ue3::Vector gWalkApart{};         // how far the view walked off the pin while held, this conversation
+std::uint32_t gWalkApartFor = 0;  // the conversation it is for
+// `mevr convo bodyaway on|off` (lane RUNS2; ME1's broken run of the same name): off, the body follower stands down in held scenes
+// (SequelConversationWorld's BodyAway: no body slid to where the view stands), so a view apart from the pawn leaves his body
+// there. With `walkpin hold` it is the body left behind that eyes-off-body must catch. A test switch, on by default.
+bool gBodyAwayTestOff = false;
 struct WalkOverride {
     float x = 0.0f;
     float y = 0.0f;
@@ -113,7 +123,13 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
     w.heldS += dt;
     bool const wheelUp = WheelUp(controller);
     if (wheelUp) w.wheelUpS += dt;
-    auto const [sx, sy] = WalkStick(pads, yawDeg, gC.pin);
+    if (gWalkApartFor != gC.serial) {
+        gWalkApartFor = gC.serial;
+        gWalkApart = {};
+    }
+    // Where the walk stands: the pin, or with `walkpin hold` the view's own place off it (the pin itself stays).
+    ue3::Vector const walker = gWalkPinHeld ? ue3::Vector{gC.pin.x + gWalkApart.x, gC.pin.y + gWalkApart.y, gC.pin.z} : gC.pin;
+    auto const [sx, sy] = WalkStick(pads, yawDeg, walker);
     double const magnitude = std::hypot(sx, sy);
     bool const pushed = magnitude > kWalkPushed;
     if (pushed) w.stickS += dt;
@@ -124,7 +140,7 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
     cw::Vec3 const anchor = cw::FollowSceneWalk(gC.circleFollow, {gC.start.x, gC.start.y, gC.start.z}, wants);
     ue3::Vector const centre{static_cast<float>(anchor.x), static_cast<float>(anchor.y), static_cast<float>(anchor.z)};
     double const atS = static_cast<double>(GetTickCount64() - gC.startMs) / 1000.0;
-    cwalk::Step const facts = WalkStepFacts(pawn, centre, gC.pin, true, gC.serial);
+    cwalk::Step const facts = WalkStepFacts(pawn, centre, walker, true, gC.serial);
     cwalk::AuditStop(w, facts, atS, WalkTrip(false, gC.serial, atS));  // (the rest of a stretch where the walk stopped)
     cw::WalkFacts decide = SharedWalkFacts(w, magnitude, gC.walkCutSeen);
     decide.wheelUp = wheelUp;
@@ -135,7 +151,7 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
         if (pushed) cwalk::NoteHeld(w, d.hold, dt, WalkWho("conversation", gC.serial));
         return;
     }
-    cw::Vec3 const from{gC.pin.x, gC.pin.y, gC.pin.z};
+    cw::Vec3 const from{walker.x, walker.y, walker.z};
     cw::PlayerStep const step = cw::StepPlayer(from, anchor, gSettings.leashUnits, sx, sy, yawDeg, gSettings.speedUnitsPerS, dt);
     if (!step.moved) {
         // (on the edge, StepPlayer's slide can leave him a hair outside it: a step outward is then refused without atLeash)
@@ -171,14 +187,26 @@ void WalkConversationTick(ue3::Object* controller, ue3::Object* pawn, vr::contro
         return;
     }
     ue3::Vector const next{static_cast<float>(to.x), static_cast<float>(to.y), static_cast<float>(to.z)};
-    double const moved = std::hypot(static_cast<double>(next.x) - gC.pin.x, static_cast<double>(next.y) - gC.pin.y);
+    double const moved = std::hypot(static_cast<double>(next.x) - walker.x, static_cast<double>(next.y) - walker.y);
     gC.walkedUnits += moved;
     w.walkedUnits += moved;
     if (wheelUp) w.wheelUpWalkedUnits += moved;
     if (pushed) w.walkedS += dt;
     if (moved > 0.5) gC.walkMovedMs = GetTickCount64();
     cwalk::AuditStep(w, facts, from, W(next), atS, WalkTrip(false, gC.serial, atS));
+    if (gWalkPinHeld) {
+        // The broken run: the view walks (WalkViewApart, added to the held place), his pawn stays where it is.
+        gWalkApart.x += next.x - walker.x;
+        gWalkApart.y += next.y - walker.y;
+        return;
+    }
     gC.pin = next;
+}
+
+// The view's place off the pin under `mevr convo walkpin hold` (zero by the rule): SequelConversationWorld adds it to the held place
+// (pin + the eyes' offset), apart from the eyes' offset, which the opening and the seat set again as they go.
+ue3::Vector WalkViewApart() {
+    return gWalkPinHeld && gWalkApartFor == gC.serial ? gWalkApart : ue3::Vector{};
 }
 
 // A moment held in the world: the stick walks the view alone (the script's Shepard is his), inside the circle round his place.
@@ -254,7 +282,7 @@ std::string WalkJson(bool moment) {
         moment ? 0.0 : gC.circleFollow.followedUnits);
 }
 
-// `mevr convo walk|walktriggers|walkguard|walking` (research/97).
+// `mevr convo walk|walktriggers|walkguard|walkpin|bodyaway|walking` (research/97).
 std::optional<std::string> WalkConsole(std::string const& a) {
     for (char const* const verb : {"walktriggers", "walkguard"}) {
         if (a.rfind(verb, 0) != 0) continue;
@@ -263,6 +291,28 @@ std::optional<std::string> WalkConsole(std::string const& a) {
         auto out = cwalk::Console(verb, v, "conversation world:", WalkTriggerSetting());
         RefreshSettings();
         return out;
+    }
+    if (a.rfind("bodyaway", 0) == 0) {
+        std::string v = a.substr(8);
+        v.erase(0, v.find_first_not_of(' '));
+        if (v == "on" || v == "off") {
+            gBodyAwayTestOff = v == "off";
+            log::Info("conversation world: the body follower in held scenes {} (mevr convo bodyaway {})",
+                gBodyAwayTestOff ? "off (a broken run: his body stays the pawn's wherever the view stands)" : "on (the rule)", v);
+        }
+        return std::format("conversation world: the body follower in held scenes {}", gBodyAwayTestOff
+            ? "off (the broken run: his body stays the pawn's wherever the view stands)" : "on (the rule: his body under the view)");
+    }
+    if (a.rfind("walkpin", 0) == 0) {
+        std::string v = a.substr(7);
+        v.erase(0, v.find_first_not_of(' '));
+        if (v == "hold" || v == "follow") {
+            gWalkPinHeld = v == "hold";
+            log::Info("conversation world: the walk's pin {} (mevr convo walkpin {})", gWalkPinHeld
+                ? "held: the stick walks the view alone, Shepard's pawn stays (a broken run: eyes-off-body must catch it)" : "follows the walk (the rule)", v);
+        }
+        return std::format("conversation world: the walk's pin {} ({:.2f} m apart this conversation)", gWalkPinHeld
+            ? "held (the broken run: the view walks off his body)" : "follows the walk (the rule)", std::hypot(gWalkApart.x, gWalkApart.y) / 100.0);
     }
     if (a == "walking") {
         return std::format("conversation world: {}; {}; the circle {:.1f} m, {:.2f} m/s with the wheel down, {:.2f} m clear of people",

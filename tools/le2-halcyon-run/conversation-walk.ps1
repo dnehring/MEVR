@@ -216,9 +216,23 @@ try {
     Steer-Note ('guard back: ' + (Steer-Ask 'mevr convo walkguard on').Trim())
     Steer-Note ('triggers back: ' + (Steer-Ask 'mevr convo walktriggers auto').Trim())
     Steer-Note ('world back: ' + (Steer-Ask 'mevr convo world auto').Trim())
-    $lines = @(ReadLines $log | Select-Object -Skip $from | Select-String 'conversation world: (walk:|conversation \d+ \(|conversation \d+: (opening|the stick|the walk)|moment \d+: (the stick|the walk|a matinee)|scene \d+: the walk|the test stick|conversation \d+: .*after|moment \d+: .* after)') |
+    $lines = @(ReadLines $log | Select-Object -Skip $from | Select-String 'conversation world: (walk:|conversation \d+ \(|conversation \d+: (opening|the stick|the walk)|moment \d+: (the stick|the walk|a matinee)|scene \d+: the walk|the test stick|conversation \d+: .*after|conversation \d+: .*: on the 3D screen|moment \d+: .* after)') |
         ForEach-Object { $_.Line }
     Set-Content -LiteralPath (Join-Path $out 'walk.txt') -Value $lines -Encoding utf8
+    # The scene's final mode (lane RUNS2): the begin line says `shown in the world` before the presence rules at the opening ran,
+    # and they can send it to the 3D screen a moment later (procer_illusive_intro_d): reach.json keeps the begin's as modeAtBegin.
+    $reachFile = Join-Path $out 'reach.json'
+    if ($reach -and $reach.began -and (Test-Path -LiteralPath $reachFile)) {
+        $final = & python -I (Join-Path $script:SteerRoot 'tools\scene-reach.py') mode --file (Join-Path $out 'walk.txt') --conversation $reach.conversation 2>&1 | Select-Object -Last 1
+        try { $final = $final | ConvertFrom-Json } catch { $final = $null }
+        if ($final -and $final.mode) {
+            $reach.modeAtBegin = $reach.mode
+            $reach.mode = $final.mode
+            $reach.world = [bool]$final.world
+            $reach | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $reachFile -Encoding utf8
+            if (-not $final.world -and $reach.modeAtBegin -match 'shown in the world') { Steer-Note ("the scene's final mode: " + $final.mode) }
+        }
+    }
     Steer-Snapshots -Since $started | Out-Null
     Steer-Note ("walk lines: {0} -> {1}" -f $lines.Count, (Join-Path $out 'walk.txt'))
     if ($Stances) {

@@ -29,6 +29,9 @@
 # -Pitch, -Yaw             the replayed head pitched (negative: down) or turned right that far for the whole run.
 # -Before 'line', ...      console lines run before the start (`god`, `mevr setloc ...`, a broken run's switch such as `mevr convo
 #                          circle ownerwalks on`); `sleep:<s>` waits that long. -Finally lines run at the end (the switch off).
+# -During 'line', ...      console lines run once the scene is under way, at the first snapshot (-Every seconds after the
+#                          start): a broken run's test stick (`mevr convo walk to <x> <y> <s>`) sent before a scene that opens with
+#                          a cut is a stick still out through the cut, and the walk rule holds it (lane RUNS2).
 # -Pick <position>         each snapshot's wait, the wheel's reply at that position when a wheel is up (`mevr convo pick`), so
 #                          the conversation goes on by itself (0: never).
 # -Pitch <deg>             the replayed head pitched that far (negative: down; the wheel in front sits 26 degrees down).
@@ -54,7 +57,8 @@ param(
     [switch]$Replies,
     [switch]$Skip,
     [double]$Pitch = 0.0,
-    [double]$Yaw = 0.0
+    [double]$Yaw = 0.0,
+    [string[]]$During = @()
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\common.ps1"
@@ -130,6 +134,9 @@ try {
         if (-not $walked) {
             $walked = $true
             $null = Steer-Push -Angle 0 -Seconds $Walk
+        }
+        if ($n -eq 1) {
+            foreach ($line in $During) { Steer-Note ("during: {0}: {1}" -f $line, (Steer-Ask $line).Trim()) }
         }
     }
 } finally {

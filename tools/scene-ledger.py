@@ -3,12 +3,20 @@
 predict of it without playing it, what every run and session that played it observed, how far the prediction can be trusted,
 and what to play next. The owner's question: "which scenes are troublesome, without playing them".
 
-    python -I tools/scene-ledger.py inventory [--stances <dir>] [--logs <log> ...]
+    python -I tools/scene-ledger.py inventory [--stances <dir>] [--logs <log> ...] [--keep-canaries]
     python -I tools/scene-ledger.py run --game LE1|LE2|LE3 --scans <folder or .jsonl ...> [--doors <class dump>] [--out <folder>]
-                                        [--exe <mevr-scene-predict.exe>] [--stances <dir>] [--logs <log> ...] [--top N]
+                                        [--exe <mevr-scene-predict.exe>] [--stances <dir>] [--logs <log> ...] [--top N] [--keep-canaries]
                                         [--pose-census <conversation-scan --pose-census .jsonl> [--trails <ring folder>]
                                          [--rigs <conversation-scan --rig-census .jsonl ...>]]
+
+The broken runs' plays (the canaries: tools/scene-audit-canaries.ps1, sequel-conversation-audit.ps1 -Canaries) are left out of the
+observed plays, records and logs alike, by the windows the canary runner writes (canary_windows; lane RUNS2); --keep-canaries keeps
+them.
     python -I tools/scene-ledger.py diff <before ledger.jsonl> <after ledger.jsonl>
+    python -I tools/scene-ledger.py plays --game LE2|LE3 --since <time> [--until <time>] [--json <file>] [--keep-canaries]
+                                        a stretch's plays (step 3's tables): per kind the plays and the share with a finding no
+                                        baseline excuses, by A / fallback / set (the reach runner's results.jsonl, the set's entry
+                                        windows); per rule the per-scene frequency; one line per play with its run
 
 `run` writes into --out (default scratch/scene-ledger/<game>; everything there is game data: keep it in scratch):
   scenes.jsonl       the predictor's input per scene (tools/scene-predict: the census's places, the conversation's graph)
@@ -41,6 +49,7 @@ Tests: tests/ScenePredictTests.py (ctest mevr-scene-predict).
 """
 import collections
 import csv
+import datetime
 import glob
 import importlib.util
 import json
@@ -310,10 +319,52 @@ def scene_key(conversation):
     return presence.key(conversation or '')
 
 
-def observed_records(folder):
-    """{(game, key): [play]} from the stance records: each play judged by tools/scene_audit.py's rules."""
+CANARY_TAIL_MIN = 5    # a broken run's window when its results line has no `until` and no later line follows (they took 2-4 min)
+
+
+def canary_windows(local=None):
+    """[(since, until)] of the broken runs (lane RUNS2, research/98 section 12): a canary's plays are no scene's own, so the plays
+    leave them out. From the set entries' windows the runner writes (scene_audit.ENTRIES: `canary` named) and every canary results
+    file (%LOCALAPPDATA%\\MEVR\\canaries\\*.jsonl: `since`, `until` since 2026-11-29; before that, until the next line's `since`)."""
+    local = local if local is not None else os.environ.get('LOCALAPPDATA', '')
+    out = [(e['since'], e['until']) for e in audit.load_entries(os.path.join(local, 'MEVR', 'audit-entries.jsonl')) if e.get('canary')]
+    for path in sorted(glob.glob(os.path.join(local, 'MEVR', 'canaries', '*.jsonl'))):
+        rows = []
+        try:
+            with open(path, encoding='utf-8-sig') as f:
+                for line in f:
+                    try:
+                        row = json.loads(line)
+                        rows.append((datetime.datetime.fromisoformat(row['since']),
+                                     datetime.datetime.fromisoformat(row['until']) if row.get('until') else None))
+                    except (ValueError, KeyError, TypeError):
+                        continue
+        except OSError:
+            continue
+        rows.sort(key=lambda r: r[0])
+        for i, (since, until) in enumerate(rows):
+            if until is None:
+                tail = since + datetime.timedelta(minutes=CANARY_TAIL_MIN)
+                until = min(rows[i + 1][0], tail) if i + 1 < len(rows) else tail
+            out.append((since, until))
+    return out
+
+
+def in_windows(when, windows):
+    return when is not None and any(a <= when <= b for a, b in windows)
+
+
+def observed_records(folder, windows=()):
+    """{(game, key): [play]} from the stance records: each play judged by tools/scene_audit.py's rules. A record within a broken
+    run's window (`windows`, canary_windows) is left out."""
     stances = []
     for path in glob.glob(os.path.join(folder, '*.json')):
+        if windows:
+            try:
+                if in_windows(audit.stamp_of(path), windows):
+                    continue
+            except ValueError:
+                pass
         try:
             st = json.load(open(path, encoding='utf-8'))
         except (OSError, ValueError):
@@ -361,8 +412,38 @@ def default_logs():
     return logs
 
 
-def observed_logs(paths):
-    """{(game, key): [play]} from the mod's logs, judged by tools/conversation-session.py (its `audit:` findings are the summary's)."""
+SESSION_STAMP = re.compile(r'[\\/](\d{8})-(\d{2})(\d{2})(\d{2})-\d+-LE\d')
+
+
+def log_day(path):
+    """(date, seconds of day it starts) for a log whose lines carry only the clock: a stretch's log by its session folder's stamp
+    (its lines past midnight are the next day's), else the file's last write (its lines later than that clock, the day before)."""
+    m = SESSION_STAMP.search(path)
+    if m:
+        day = datetime.datetime.strptime(m.group(1), '%Y%m%d').date()
+        return day, int(m.group(2)) * 3600 + int(m.group(3)) * 60 + int(m.group(4)), True
+    try:
+        t = datetime.datetime.fromtimestamp(os.path.getmtime(path))
+    except OSError:
+        return None, 0, False
+    return t.date(), t.hour * 3600 + t.minute * 60 + t.second, False
+
+
+def log_when(path_day, seconds):
+    """The datetime of a log line `seconds` into its day (log_day's answer)."""
+    day, mark, from_start = path_day
+    if day is None:
+        return None
+    if from_start and seconds < mark:
+        day = day + datetime.timedelta(days=1)
+    elif not from_start and seconds > mark + 60:
+        day = day - datetime.timedelta(days=1)
+    return datetime.datetime.combine(day, datetime.time()) + datetime.timedelta(seconds=seconds)
+
+
+def observed_logs(paths, windows=()):
+    """{(game, key): [play]} from the mod's logs, judged by tools/conversation-session.py (its `audit:` findings are the summary's).
+    A conversation that began within a broken run's window (`windows`) is left out."""
     plays = collections.defaultdict(list)
     seen = set()
     for path in paths:
@@ -375,8 +456,11 @@ def observed_logs(paths):
                 mod = session.parse(f, session.LINE)
         except OSError:
             continue
+        day = log_day(path) if windows else (None, 0, False)
         for s in session.judge(mod):
             if s['kind'] != 'conversation':
+                continue
+            if windows and in_windows(log_when(day, s['start']), windows):
                 continue
             key = scene_key(s['name'])
             stamp = (game, key, round(s['start']), len(mod))
@@ -687,13 +771,15 @@ def run(argv):
     preds = predict(inputs, predictor_exe(option(argv, '--exe')), folder)
     by_id = {i['id']: i for i in inputs}
     logs = options(argv, '--logs') or default_logs()
-    plays = merge(observed_records(stances_dir(argv)), observed_logs(logs))
+    windows = [] if '--keep-canaries' in argv else canary_windows()
+    plays = merge(observed_records(stances_dir(argv), windows), observed_logs(logs, windows))
     pose_plays, predicted = None, PREDICTED
     if option(argv, '--pose-census'):
         pose_plays = pose_census(game, scenes, option(argv, '--pose-census'), paths, logs, option(argv, '--trails'), options(argv, '--rigs'))
         predicted = PREDICTED + (POSE_RULE, POSE_RAW_RULE)
     rows = build_rows(game, scenes, preds, plays)
-    report = [f'{game}: the scene ledger ({len(paths)} scan files; {len(logs)} logs; records from {stances_dir(argv)})']
+    report = [f'{game}: the scene ledger ({len(paths)} scan files; {len(logs)} logs; records from {stances_dir(argv)}; '
+              f'{len(windows)} broken runs\' windows left out)']
     report += rates(rows, predicted)
     report += calibration(rows, by_id, preds, plays, game, pose_plays)
     report.append(f'play next (the riskiest scenes shown in the world, the unplayed first):')
@@ -731,9 +817,10 @@ def diff(argv):
 
 
 def inventory(argv):
-    plays = observed_records(stances_dir(argv))
+    windows = [] if '--keep-canaries' in argv else canary_windows()
+    plays = observed_records(stances_dir(argv), windows)
     logs = options(argv, '--logs') or default_logs()
-    log_plays = observed_logs(logs)
+    log_plays = observed_logs(logs, windows)
     for game in GAMES:
         rec = {k: v for k, v in plays.items() if k[0] == game}
         lg = {k: v for k, v in log_plays.items() if k[0] == game}
@@ -748,11 +835,140 @@ def inventory(argv):
     return 0
 
 
+def reach_windows(game):
+    """[(since, until, result)] of tools/scene-reach.ps1's runs (results.jsonl: the run's folder time to its line's `when`)."""
+    path = os.path.join(ROOT, 'scratch', 'scene-reach', game.lower(), 'results.jsonl')
+    out = []
+    if not os.path.exists(path):
+        return out
+    for text in open(path, encoding='utf-8'):
+        try:
+            r = json.loads(text)
+            end = datetime.datetime.fromisoformat(r['when'])
+            m = re.search(r'(\d\d)(\d\d)(\d\d)$', r.get('folder') or '')
+        except (ValueError, KeyError):
+            continue
+        if not m:
+            continue
+        start = end.replace(hour=int(m.group(1)), minute=int(m.group(2)), second=int(m.group(3)))
+        if start > end:
+            start -= datetime.timedelta(days=1)
+        out.append((start, end, r))
+    return out
+
+
+def plays_table(game, groups, entries, reach, kinds, base):
+    """One row per play of a game's scenes (records grouped by tools/scene_audit.py): its kind, how it started (the set's route, A,
+    or a fallback the reach runner fired), its findings and which of them no baseline excuses (a rule the scene's baseline holds,
+    under the entry's own key, and not one of scene_audit.ABSOLUTE)."""
+    rows = []
+    for (_day, _number, _name, _part), records in sorted(groups.items(), key=lambda kv: kv[1][0]['_file']):
+        records.sort(key=lambda s: s['_file'])
+        last = records[-1]
+        if last.get('game', 'LE1') != game or not last['player'].get('eyes'):
+            continue
+        moment = last.get('opening') == 'moment'
+        key = audit.baseline_key(records, entries)
+        census_key = scene_key(last['conversation'])
+        at = audit.stamp_of(records[0]['_file'])
+        entry = audit.entry_of(records, entries)
+        run = next((r for a, b, r in reach if a <= at <= b), None)
+        if entry:
+            by, run_id = 'set', f"set-{entry['since'].strftime('%H%M%S')}"
+        elif run:
+            by, run_id = ('A' if run.get('by') == 'A' else 'fallback'), run.get('folder', '').replace('conversation-walk-', '')
+        else:
+            by, run_id = 'other', ''
+        try:
+            found = audit.findings(records)
+        except (KeyError, TypeError, ValueError):
+            found = []
+        rules = sorted({f['rule'] for f in found})
+        held = set((base.get(key) or {}).get('findings') or [])
+        open_rules = [r for r in rules if r not in held or r in audit.ABSOLUTE]
+        rows.append({'game': game, 'key': key, 'scene': census_key, 'kind': 'moment' if moment else kinds.get(census_key, '?'),
+                     'at': at.isoformat(timespec='seconds'), 'by': by, 'run': run_id, 'records': len(records), 'rules': rules,
+                     'open': open_rules, 'baseline': key in base,
+                     'severity': {r: audit.RULES[r][0] for r in rules if r in audit.RULES}})
+    return rows
+
+
+def plays_report(rows):
+    """Per kind: plays, the share with a finding no baseline excuses, and by A / fallback / set; per rule and scene, how often."""
+    lines = ['| Kind | Scenes | Plays | With an un-excused finding | By A / fallback / set |', '|---|---|---|---|---|']
+    for kind in sorted({r['kind'] for r in rows}) + ['all']:
+        rs = [r for r in rows if kind in ('all', r['kind'])]
+        bad = [r for r in rs if r['open']]
+        by = collections.Counter(r['by'] for r in rs)
+        bad_by = collections.Counter(r['by'] for r in bad)
+        lines.append(f"| {kind} | {len({r['key'] for r in rs})} | {len(rs)} | {len(bad)} ({len(bad) * 100 // max(1, len(rs))}%) | "
+                     + ' / '.join(f"{by[b]} ({bad_by[b]})" for b in ('A', 'fallback', 'set')) + (f", other {by['other']}" if by['other'] else '') + ' |')
+    lines += ['', '| Rule (severity) | Scene: un-excused plays of its plays | Excused by a baseline |', '|---|---|---|']
+    rules = sorted({x for r in rows for x in r['rules']}, key=lambda x: (-audit.RULES.get(x, (0,))[0], x))
+    for rule in rules:
+        opened, excused = [], []
+        for key in sorted({r['key'] for r in rows}):
+            rs = [r for r in rows if r['key'] == key]
+            n_open = sum(1 for r in rs if rule in r['open'])
+            n_exc = sum(1 for r in rs if rule in r['rules'] and rule not in r['open'])
+            short = key.split(':', 1)[-1].split('.')[-1]
+            if n_open:
+                opened.append(f'`{short}` {n_open} of {len(rs)}')
+            if n_exc:
+                excused.append(f'`{short}` {n_exc} of {len(rs)}')
+        lines.append(f"| {rule} ({audit.RULES.get(rule, ('?',))[0]}) | {'; '.join(opened) or '-'} | {'; '.join(excused) or '-'} |")
+    return lines
+
+
+def plays_cmd(argv):
+    """`plays --game LE3 --since <time> [--until <time>] [--json <file>]`: the plays of a stretch, broken runs left out (lane RUNS2)."""
+    game = option(argv, '--game')
+    if game not in GAMES:
+        sys.exit('--game LE1, LE2 or LE3')
+    since = datetime.datetime.fromisoformat(option(argv, '--since', '2000-01-01T00:00:00'))
+    until = datetime.datetime.fromisoformat(option(argv, '--until', '2100-01-01T00:00:00'))
+    windows = [] if '--keep-canaries' in argv else canary_windows()
+    entries = [e for e in audit.load_entries() if not e.get('canary')]
+    stances = []
+    for path in glob.glob(os.path.join(stances_dir(argv), '*.json')):
+        try:
+            t = audit.stamp_of(path)
+        except ValueError:
+            continue
+        if not (since <= t <= until) or in_windows(t, windows):
+            continue
+        try:
+            st = json.load(open(path, encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        if isinstance(st, dict) and 'player' in st and 'people' in st and 'number' in st:
+            st['_file'] = path
+            stances.append(st)
+    ledger_file = option(argv, '--ledger', os.path.join(ROOT, 'scratch', 'scene-ledger', game.lower(), 'ledger.jsonl'))
+    kinds = {}
+    if os.path.exists(ledger_file):
+        for text in open(ledger_file, encoding='utf-8'):
+            row = json.loads(text)
+            kinds[row['key']] = row['kind']
+    with open(os.path.join(HERE, f'conversation-audit-baseline-{game.lower()}.json'), encoding='utf-8') as f:
+        base = json.load(f)['scenes']
+    rows = plays_table(game, audit.group(stances), entries, reach_windows(game), kinds, base)
+    print('\n'.join(plays_report(rows)))
+    print()
+    for r in rows:
+        print(f"{r['at']} {r['run']:>22} {r['by']:8} {r['kind']:7} {r['key'].split(':', 1)[-1][:60]:60} open: {', '.join(r['open']) or '-'}"
+              f"{'; excused: ' + ', '.join(sorted(set(r['rules']) - set(r['open']))) if set(r['rules']) - set(r['open']) else ''}")
+    if option(argv, '--json'):
+        with open(option(argv, '--json'), 'w', encoding='utf-8', newline='\n') as f:
+            json.dump(rows, f, indent=1)
+    return 0
+
+
 def main(argv):
-    if not argv or argv[0] not in ('run', 'diff', 'inventory'):
+    if not argv or argv[0] not in ('run', 'diff', 'inventory', 'plays'):
         print(__doc__)
         return 2
-    return {'run': run, 'diff': diff, 'inventory': inventory}[argv[0]](argv[1:])
+    return {'run': run, 'diff': diff, 'inventory': inventory, 'plays': plays_cmd}[argv[0]](argv[1:])
 
 
 if __name__ == '__main__':

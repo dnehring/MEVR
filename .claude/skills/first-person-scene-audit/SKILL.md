@@ -126,7 +126,12 @@ line of `scratch\scene-reach\<game>\results.jsonl` (outcome and why); what each 
    `view`, `walkCheck` false). The walk guard's rules (`walk-through-wall`, `walk-off-ledge`, `walk-across-trigger`) read the
    records' `player.walk.audit` (the sequels' walked path traced apart from the guard); their broken runs switch one guard check
    off (`mevr convo walktriggers off`, `walkguard doors off`, `walkguard floor|walls off`) and push the stick (`mevr convo walk
-   toward <yaw> s`, `walk to <x> <y> s`, or the entry's `walk`).
+   toward <yaw> s`, `walk to <x> <y> s`, or the entry's `walk`). **A stick sent before a scene that opens with a cut is held all
+   scene** (the walk rule's latch): send it once the scene runs with the entry's `during` (lane RUNS2). eyes-off-body's broken run on
+   the sequels is `bodyaway off` + `walkpin hold` + `headdrive off` (the body follower otherwise draws the body under the view).
+   Two set entries of one conversation each carry an `id`: the judge keys that conversation `<key>#<id>` from the runner's windows
+   (`%LOCALAPPDATA%\MEVR\audit-entries.jsonl`), and an entry the baseline lacks regresses on its findings. Canary plays are left out
+   of the ledger by those windows; `python -I tools/scene-ledger.py plays --game <g> --since <t>` gives step 3's tables.
 2. Any records, any time, no game: `python tools/conversation-stance.py --findings --since <time>` (rules: `tools/scene_audit.py`),
    `--baseline-compare <file>`; `tools\conversation-audit.ps1 -Judge <time>` judges an earlier run again.
 3. A headset session: `python tools/conversation-session.py` lists, per scene, the mod's live audit (`audit:<rule>`: the same rules,

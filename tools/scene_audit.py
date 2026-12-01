@@ -7,6 +7,7 @@ them: findings per scene, a scene's numbers, and a baseline to compare a later r
 "You" is where the player's eyes are drawn (`player.eyes`); records without it (before 2026-11-12 19:00) are not judged.
 """
 import datetime
+import json
 import math
 import os
 
@@ -305,6 +306,55 @@ def scene_key(records):
     key = name.split('.')[-1] if records[-1].get('opening') != 'moment' else name
     game = records[-1].get('game')
     return f"{game}:{key}" if game and game != 'LE1' else key
+
+
+# The set entries the sequels' runner played (tools/sequel-conversation-audit.ps1 appends one line per entry: game, key, its `id`,
+# since, until, and `canary` for a broken run): two entries of one conversation (ME2's Tali reintroduction and walk-up) played the
+# same conversation, so a baseline by conversation alone kept only the later play (lane RUNS2, research/98 section 12).
+ENTRIES = os.path.join(os.environ.get('LOCALAPPDATA', ''), 'MEVR', 'audit-entries.jsonl')
+
+
+def load_entries(path=None):
+    """The entry windows: [{game, key, id, canary, since, until}] with since/until as datetimes; none when the file is absent."""
+    path = path or ENTRIES
+    out = []
+    if not path or not os.path.exists(path):
+        return out
+    with open(path, encoding='utf-8-sig') as f:
+        for line in f:
+            try:
+                row = json.loads(line)
+                row['since'] = datetime.datetime.fromisoformat(row['since'])
+                row['until'] = datetime.datetime.fromisoformat(row['until'])
+            except (ValueError, KeyError, TypeError):
+                continue
+            out.append(row)
+    return out
+
+
+def entry_of(records, entries):
+    """The entry window a scene's first record falls in (the latest such window), else None."""
+    if not entries or not records:
+        return None
+    try:
+        t = stamp_of(records[0]['_file'])
+    except (KeyError, ValueError):
+        return None
+    game = records[-1].get('game', 'LE1')
+    hits = [e for e in entries if e['since'] <= t <= e['until'] and e.get('game', game) == game]
+    return max(hits, key=lambda e: e['since']) if hits else None
+
+
+def baseline_key(records, entries=None):
+    """A scene's key in a baseline: scene_key, and `#<id>` after it when the scene is the conversation of a set entry with an `id`
+    (the set gives one to each entry of a conversation it plays more than once); a moment and another conversation keep theirs."""
+    key = scene_key(records)
+    entry = entry_of(records, entries)
+    if not entry or not entry.get('id'):
+        return key
+    want = str(entry.get('key', '')).split(':', 1)[-1]
+    bare = key.split(':', 1)[-1]
+    return f"{key}#{entry['id']}" if want and bare.startswith(want) and records[-1].get('opening') != 'moment' else key
 
 
 def meant_for_you(p):
@@ -678,9 +728,30 @@ def numbers(records):
     }
 
 
-def compare(base, now):
-    """Regressions of a run against a baseline: [(scene, what)]; scenes missing from the run as notes."""
+NOTES = ('not played in this run', 'not in the baseline, clean', 'not in the baseline: ')
+
+
+def is_note(what):
+    """A compare line that is no regression: a scene the run didn't play, or one the baseline lacks outside a set entry."""
+    return what.startswith(NOTES)
+
+
+def compare(base, now, played=None):
+    """Regressions of a run against a baseline: [(scene, what)]; scenes missing from the run as notes. A scene played that the
+    baseline lacks: when it is in `played` (keys the sequels' runner played as a set entry, lane RUNS2) each finding is a regression,
+    since nothing excuses it (an entry the set plays twice was hidden behind the other's key until 2026-11-29); else a note naming
+    its findings."""
     out = []
+    for key, n in sorted(now.items()):
+        if key in base:
+            continue
+        rules = ', '.join(n['findings'])
+        if not n['findings']:
+            out.append((key, 'not in the baseline, clean'))
+        elif played is not None and key in played:
+            out.append((key, f"a set entry the baseline lacks: {rules} (none excused)"))
+        else:
+            out.append((key, f"not in the baseline: {rules}"))
     for key, b in sorted(base.items()):
         n = now.get(key)
         if n is None:

@@ -16,6 +16,8 @@ Shepard's own body left on a mark away from the player):
   python tools/conversation-stance.py --findings [--since ...]   # per scene: what the rules found (tools/scene_audit.py)
   python tools/conversation-stance.py --baseline-write <file> [--since ...]   # each scene's numbers, kept to compare with
   python tools/conversation-stance.py --baseline-compare <file> [--since ...] # regressions against them (exit code 1 if any)
+      (both read the set entries' windows, %LOCALAPPDATA%\\MEVR\\audit-entries.jsonl or --entries <file>: an entry with an `id`
+      keeps its conversation as <key>#<id>, and a broken run's scenes are left out; lane RUNS2)
 
 "You" is where the player's eyes are drawn (the record's `player.eyes`: the held place moved by the host's render-side view
 offset, 0.43 m behind and 0.18 m below it with the shipped settings, and the head's tracking); records written before
@@ -451,15 +453,17 @@ def print_audit(groups):
     return 0
 
 
-def print_findings(groups):
-    """What the rules found, per scene (tools/scene_audit.py), the most severe first; a line for a clean scene."""
+def print_findings(groups, entries=None):
+    """What the rules found, per scene (tools/scene_audit.py), the most severe first; a line for a clean scene (a set entry's
+    conversation with its `#id`)."""
     total = 0
     for (day, number, name, _part), stances in sorted(groups.items(), key=lambda kv: kv[1][0]['_file']):
         found = scene_audit.findings(stances)
         if not stances[-1]['player'].get('eyes'):
             continue
         total += len(found)
-        label = f"{name.split('.')[-1]} ({number}; {stances[-1].get('opening', '-')}{', staged' if stances[-1].get('staged') else ''})"
+        part = scene_audit.baseline_key(stances, entries).partition('#')[2]
+        label = f"{name.split('.')[-1]}{'#' + part if part else ''} ({number}; {stances[-1].get('opening', '-')}{', staged' if stances[-1].get('staged') else ''})"
         if not found:
             print(f"{label}: clean ({len(stances)} records)")
             continue
@@ -470,12 +474,20 @@ def print_findings(groups):
     return 0
 
 
-def baseline(groups, write, compare):
-    """Each scene's numbers (the latest run of each), written as a baseline or compared with one."""
+def baseline(groups, write, compare, entries=None):
+    """Each scene's numbers (the latest run of each; a set entry's conversation under its own key, scene_audit.baseline_key),
+    written as a baseline or compared with one. A broken run's scenes (`canary` in their entry window) are never baselined."""
     now = {}
+    played = set()
     for (day, number, name, _part), stances in sorted(groups.items(), key=lambda kv: kv[1][0]['_file']):
         if stances[-1]['player'].get('eyes'):
-            now[scene_audit.scene_key(stances)] = scene_audit.numbers(stances)
+            entry = scene_audit.entry_of(stances, entries)
+            if entry and entry.get('canary'):
+                continue
+            key = scene_audit.baseline_key(stances, entries)
+            now[key] = scene_audit.numbers(stances)
+            if entry:
+                played.add(key)
     if write:
         with open(write, 'w', encoding='utf-8', newline='\n') as fh:
             json.dump({'written': datetime.datetime.now().isoformat(timespec='seconds'), 'scenes': now}, fh, indent=1, sort_keys=True)
@@ -484,10 +496,10 @@ def baseline(groups, write, compare):
         return 0
     with open(compare, encoding='utf-8') as fh:
         base = json.load(fh)['scenes']
-    found = scene_audit.compare(base, now)
-    regressions = [r for r in found if r[1] != 'not played in this run']
+    found = scene_audit.compare(base, now, played)
+    regressions = [r for r in found if not scene_audit.is_note(r[1])]
     for key, what in found:
-        print(f"{'REGRESSION' if what != 'not played in this run' else 'note'}: {key}: {what}")
+        print(f"{'note' if scene_audit.is_note(what) else 'REGRESSION'}: {key}: {what}")
     print(f"{len(now)} scenes against {len(base)} in the baseline: {len(regressions)} regression{'s' if len(regressions) != 1 else ''}")
     return 1 if regressions else 0
 
@@ -502,6 +514,7 @@ def main(argv):
     show_findings = '--findings' in argv
     argv = [a for a in argv if a not in ('--heads', '--audit', '--findings')]
     baseline_write = baseline_compare = None
+    entries_file = None  # the set entries' windows (scene_audit.ENTRIES, written by tools/sequel-conversation-audit.ps1)
     i = 1
     while i < len(argv):
         a = argv[i]
@@ -519,6 +532,10 @@ def main(argv):
             continue
         if a == '--baseline-compare':
             baseline_compare = argv[i + 1]
+            i += 2
+            continue
+        if a == '--entries':
+            entries_file = argv[i + 1]
             i += 2
             continue
         if os.path.isdir(a):
@@ -547,9 +564,9 @@ def main(argv):
         stances.append(st)
     groups = scene_audit.group(stances)
     if show_findings:
-        return print_findings(groups)
+        return print_findings(groups, scene_audit.load_entries(entries_file))
     if baseline_write or baseline_compare:
-        return baseline(groups, baseline_write, baseline_compare)
+        return baseline(groups, baseline_write, baseline_compare, scene_audit.load_entries(entries_file))
     if audit:
         return print_audit(groups)
     if heads:
