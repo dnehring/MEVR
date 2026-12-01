@@ -153,6 +153,41 @@ a1b4e90d), restored with 0 differences). The owner's career `John_32_Vanguard_26
   is in the shared Umbra camera and pipeline (H2), not in a matrix. In the headset meanwhile, the owner's quick check
   stays `umbraEyeMatrix=0` / `umbraShareResults=0` under `[Performance.LE2]` (notes/headset-checklist.md).
 
+## 5b. Live A/B with the owner in the headset: the first eye's own answers are wrong (2026-11-30)
+
+The owner, in the headset in the very first hallway (`BioA_ProCer_110`, aiming at `biod_ProCer_110hallway` `SFXDoor_3`),
+installed build 913f6d02 (a1b4e90d in), levers live through `%LOCALAPPDATA%\MEVR\settings.ini` `[Performance.LE2]`:
+
+| Change (one at a time, put back after) | The owner's verdict |
+|---|---|
+| `umbraEyeMatrix=0` | **worse**: the floor in front of and behind the doorway starts culling too |
+| `umbraShareResults=0` (each eye waits for its own results) | the shadow stays |
+| console `show lensflares` (off) | stays (the flare discs do sit differently per eye: a separate, smaller matter) |
+| console `show dynamicshadows` (off) | stays |
+| which eye | **only the right eye** sees it; the left sees nothing there |
+
+What it is (snapshots `2026-11-30_19-40-49-843`, `19-41-51-046` taken through the request file, the eyes aligned on
+the room beyond the door, shift ~267 px at 1088 wide): **the right eye draws a door leaf (grey, a Cerberus logo, in the
+fog it reads as a grey "shadow") just inside the doorway's left jamb; the left eye draws nothing there and sees the far
+room's wall through it.** A leaf standing in the open doorway cannot be occluded, so the right eye is right and the left
+eye (the first pass) drops a visible mesh. The levers line agrees: 12.5 of the 14 answers a frame the right eye borrowed
+were 0 from the first eye ("answered visible instead of hidden", a1b4e90d's rule), and with sharing off the right eye's
+own results still draw it.
+
+The likeliest mechanism (H2, sharpened): Umbra's query pipeline runs across consecutive resolves regardless of eye
+(research/35 attempt 46), so **the first eye reads results of queries issued in the previous resolve, which was the
+previous frame's second eye** (its depth buffer, its position): each eye culls by the other eye's occlusion. That is the
+mirrored pattern of report 2 (each eye drops the panel the other eye cannot see) and the doorway here (the left jamb
+hides the leaf from one eye's view). `umbraEyeMatrix=0` made it worse because the queries then also miss the eye's depth.
+
+Fix candidates, in order:
+1. **Conservative, both eyes** (a1b4e90d's rule extended to the first eye): an object the first eye's answer hides is drawn
+   when the other eye's latest answer for the same query was visible; costs a few draws, ends every disagreement.
+2. **Per-eye query pipelines**: keep Umbra's pending queries and results per eye (ping-pong by pass), so each eye reads
+   the answers of its own previous pass. Right, but the area attempt 46 broke three times; needs care.
+Check: the owner's place (the first hallway, look at the open door's left jamb), right eye against left; then the
+mirrored door of report 2. ME1 is untouched (the levers involved are LE2's defaults).
+
 ## 6. Not this bug, noted on the way
 
 - Report `2026-11-29-193916-LE2` ("a black box around my eyesight ... can't see anything in my peripheral", talking to
