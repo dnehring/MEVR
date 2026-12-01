@@ -9,6 +9,7 @@
 #include "core/vr/InteractLabel.hpp"
 #include "core/vr/PowerWheel.hpp"
 #include "core/vr/SquadPlace.hpp"
+#include "core/vr/SquadPowerWheel.hpp"
 #include "plugin/Glow.hpp"
 #include "plugin/Renderer.hpp"
 #include "plugin/PowerIcons.hpp"
@@ -379,9 +380,84 @@ int LockLayer(Frame const& frame, XrCompositionLayerQuad const** out, int capaci
     return 1;
 }
 
+// The squad's power wheel at the right hand (core/vr/SquadPowerWheel's View, HostServices v51; the owner, 2026-12-01): the power
+// wheel's look, the first squadmate's powers down the left side and the second's down the right, each side named at its top
+// corner, the lit one pulled out, its light from the gap at the bottom (the right forearm wears no omni-tool). It shares squad
+// placement's canvas: the two are never up together (game/SquadPowerWheel and game/SquadPlace stand down for each other). 0 or 1
+// quads.
+std::uint32_t gSquadPowersLogged = 0;  // the opening whose drawing was logged
+bool gSquadPowersSizeLogged = false;
+int SquadPowersLayer(Frame const& frame, XrCompositionLayerQuad const** out, int capacity) {
+    namespace spw = vr::squad_power_wheel;
+    spw::View const view = spw::Latest();
+    if (capacity <= 0 || view.open == 0) {
+        return 0;
+    }
+    if (view.size != sizeof(spw::View)) {
+        if (!gSquadPowersSizeLogged) {
+            gSquadPowersSizeLogged = true;
+            log::Warn("squad power wheel: the mod's view is {} bytes, the host's {}: not drawn; rebuild both", view.size, sizeof(spw::View));
+        }
+        return 0;
+    }
+    if (!frame.worldFrame || frame.menuOpen || frame.session == XR_NULL_HANDLE || frame.context == nullptr || frame.device == nullptr) {
+        return 0;
+    }
+    gSquad.name = "squadwheel";
+    if (!EnsureGpu(frame.device, frame.context) || !EnsureSwapchain(frame.session, gSquad)) {
+        return 0;
+    }
+    std::uint64_t const now = GetTickCount64();
+    float const dt = gSquadDrawMs == 0 ? 1.0f / 72.0f : static_cast<float>(now - gSquadDrawMs) / 1000.0f;
+    gSquadDrawMs = now;
+    float const widthM = std::clamp(view.widthM, 0.15f, 1.0f);
+    float const pixelsPerM = static_cast<float>(draw::kCanvas) / widthM;
+    draw::WheelView wheel;
+    int const count = std::clamp<int>(view.count, 0, spw::kMaxEntries);
+    for (int i = 0; i < count; ++i) {
+        spw::ViewEntry const& e = view.entries[i];
+        draw::Entry entry;
+        entry.label.assign(e.label, strnlen(e.label, sizeof(e.label)));
+        entry.icon = Icon(e.icon);
+        entry.discipline = e.discipline == 1 ? draw::Discipline::Tech : e.discipline == 2 ? draw::Discipline::Combat : draw::Discipline::Biotic;
+        entry.cooldown = std::clamp(e.cooldown, 0.0f, 1.0f);
+        entry.enabled = e.enabled != 0;
+        wheel.entries.push_back(std::move(entry));
+        wheel.angles.push_back(e.angleDeg);
+    }
+    for (int s = 0; s < spw::kSides; ++s) {
+        wheel.sideNames[static_cast<std::size_t>(s)].assign(view.names[s], strnlen(view.names[s], sizeof(view.names[s])));
+    }
+    wheel.halfWidthDeg = view.halfWidthDeg;
+    wheel.layout.gapCentreDeg = -90.0f;  // the light from the bottom, where the forearm comes in
+    wheel.selected = view.selected;
+    wheel.selectedFor = view.selectedFor;
+    wheel.refusedFor = view.refusedFor;
+    wheel.open = std::clamp(view.openFor / 0.18f, 0.0f, 1.0f);
+    wheel.time = view.openFor;
+    wheel.emblem = draw::Emblem::N7;
+    wheel.hand = {};
+    Render(frame.context, gSquad, dt, [&](ImDrawList* dl) { draw::DrawWheel(dl, gGpu.fonts, wheel); });
+    if (!Submit(frame.context, gSquad)) {
+        return 0;
+    }
+    float const up = (draw::kCentreY - static_cast<float>(draw::kCanvas) * 0.5f) / pixelsPerM;
+    gSquad.quad = Quad(frame, gSquad, view.pose, 0.0f, up, widthM);
+    out[0] = &gSquad.quad;
+    if (gSquadPowersLogged != view.serial) {
+        gSquadPowersLogged = view.serial;
+        log::Info("squad power wheel: #{} drawn, {} tiles ({} | {}), {:.2f} m wide at ({:.2f}, {:.2f}, {:.2f}) m", view.serial, count,
+            wheel.sideNames[0], wheel.sideNames[1], widthM, view.pose.position.x, view.pose.position.y, view.pose.position.z);
+    }
+    return 1;
+}
+
 // Squad placement's wheel (core/vr/SquadPlace's View while picking, HostServices v32): the power wheel's look at the right hand,
 // [first squadmate] left, [Squad] up, [second] right, the lit one pulled out; 0 or 1 quads.
 int SquadLayer(Frame const& frame, XrCompositionLayerQuad const** out, int capacity) {
+    if (int const n = SquadPowersLayer(frame, out, capacity); n > 0) {
+        return n;  // the squad's power wheel has the canvas
+    }
     vr::squad_place::View const view = vr::squad_place::Latest();
     if (capacity <= 0 || view.active == 0 || view.wheel == 0 || view.size != sizeof(vr::squad_place::View) || view.tiles == 0) {
         gSquadLogged = view.active != 0 && view.wheel != 0 && gSquadLogged;

@@ -17,6 +17,7 @@
 #include "game/Holsters.hpp"
 #include "game/Player.hpp"
 #include "game/PowerWheel.hpp"
+#include "game/SquadPowerWheel.hpp"
 #include "game/SupportGrip.hpp"
 #include "game/Throwables.hpp"
 #include "game/ViewAnchor.hpp"
@@ -1335,7 +1336,9 @@ void Tick(double deltaSeconds, Link const& link) {
     facts.modeTakesIt = mode == 0;
 #endif
     facts.menuOpen = link.menuOpen;
-    facts.powerWheel = power_wheel::OwnsLeftHand();
+    // The squad's power wheel at the right hand too: the game's weapon wheel pauses the world itself, and the squad's power wheel
+    // giving its pause back under it would let the game run behind it (its pad flag keeps the trigger from the game meanwhile).
+    facts.powerWheel = power_wheel::OwnsLeftHand() || squad_power_wheel::IsOpen();
     facts.supportGrip = support_grip::Held();
     gRoute = menu::RouteTrigger(facts);
     if (settings.enabled && link.supported && !controls.leftTriggerLB && !gToldTriggerSetting) {
@@ -1366,7 +1369,7 @@ void Tick(double deltaSeconds, Link const& link) {
     }
     bool const pulled = gTrigger && !wasDown;
     // A pull while the power wheel has the left hand (research/55: its pinch equips a power) is never the squad's.
-    bool const newPull = pulled && gTriggerOwned && !power_wheel::OwnsLeftHand();
+    bool const newPull = pulled && gTriggerOwned && !facts.powerWheel;
     if (pulled && !gTriggerOwned && mode == 0 && settings.enabled && controls.leftTriggerLB && !link.menuOpen &&
         !facts.powerWheel) {
         log::Info("squad: left trigger pulled: the game's own LB ({}): its hold opens the game's weapon wheel",

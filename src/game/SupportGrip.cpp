@@ -17,6 +17,7 @@
 #include "game/Posture.hpp"
 #include "game/SquadWeapons.hpp"
 #include "game/SquadPlace.hpp"
+#include "game/SquadPowerWheel.hpp"
 #include "game/PowerWheel.hpp"
 #include "game/Throwables.hpp"
 #include "game/Vent.hpp"
@@ -297,6 +298,7 @@ void Tick(double deltaSeconds, bool requested) {
     melee::AdjustPad(options);  // B never the game's melee on foot (meleeButton = 0): squad placement's, every game
     comfort::AdjustPad(options);  // our own turn (no right-stick X for the game) and walking toward the left hand
     squad_place::AdjustPad(options);  // Y on foot is placement's (kept from the game; ME1's medi-gel on B); no turn while placing
+    squad_power_wheel::AdjustPad(options);  // A and the right stick are the squad's power wheel's while it's open
     mako_controls::AdjustPad(options);  // the Mako's lever and stick (research/46): a squeeze there is theirs, and their buttons
     cockpit_panel::AdjustPad(options);  // the cockpit's extraction handle (research/48 section 27): a squeeze there is the handle's
     options.cockpitLook = cockpit_probe::Riding();  // the head looks round the cockpit in the Mako (research/47)

@@ -65,6 +65,7 @@
     "vr/SquadMenu",
     "vr/SquadParser",
     "vr/SquadPlace",
+    "vr/SquadPowerWheel",
     "vr/SquadRetreat",
     "vr/SquadStanding",
     "vr/TestRequest",
@@ -208,6 +209,7 @@
     "game/SquadContext",
     "game/SquadOrders",
     "game/SquadPlace",
+    "game/SquadPowerWheel",
     "game/SquadWeapons",
     "game/SupportGrip",
     "game/SystemSettings",
@@ -377,6 +379,7 @@
     "vr/Spectator",
     "vr/SquadMenu",
     "vr/SquadPlace",
+    "vr/SquadPowerWheel",
     "vr/TestRequest",
     "vr/Thespian",
     "vr/TransitionFade",
@@ -519,6 +522,7 @@
     "game/SquadContext",
     "game/SquadOrders",
     "game/SquadPlace",
+    "game/SquadPowerWheel",
     "game/SquadWeapons",
     "game/SupportGrip",
     "game/SystemSettings",
@@ -690,6 +694,7 @@
     "vr/Spectator",
     "vr/SquadMenu",
     "vr/SquadPlace",
+    "vr/SquadPowerWheel",
     "vr/TestRequest",
     "vr/Thespian",
     "vr/TransitionFade",
@@ -834,6 +839,7 @@
     "game/SquadContext",
     "game/SquadOrders",
     "game/SquadPlace",
+    "game/SquadPowerWheel",
     "game/SquadWeapons",
     "game/SupportGrip",
     "game/SystemSettings",
@@ -3800,6 +3806,29 @@
    },
    "namespace": "game::squad_place"
   },
+  "game/SquadPowerWheel": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::squad_power_wheel"
+  },
   "game/SquadWeapons": {
    "games": {
     "LE1": {
@@ -5005,6 +5034,7 @@
     "setSight": "WithSights",
     "setSpectator": "WithSpectator",
     "setSquadPlace": "BuildServices",
+    "setSquadPowerWheel": "BuildServices",
     "setStatus": "WithRenderer",
     "setSupportGrip": "WithPadMerge",
     "setThespian": "WithLe1ExtraUi",
@@ -5094,6 +5124,7 @@
     "setSight": "WithSights",
     "setSpectator": "WithSpectator",
     "setSquadPlace": "BuildServices",
+    "setSquadPowerWheel": "BuildServices",
     "setStatus": "WithRenderer",
     "setSupportGrip": "WithPadMerge",
     "setThespian": "BuildServices",
@@ -5175,6 +5206,7 @@
     "setSight": "WithSights",
     "setSpectator": "WithSpectator",
     "setSquadPlace": "BuildServices",
+    "setSquadPowerWheel": "BuildServices",
     "setStatus": "WithRenderer",
     "setSupportGrip": "WithPadMerge",
     "setThespian": "BuildServices",

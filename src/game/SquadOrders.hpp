@@ -3,6 +3,7 @@
 
 #include "core/vr/SquadContext.hpp"
 #include "engine/XrToUnreal.hpp"
+#include "ue3/Types.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -40,6 +41,12 @@ std::string GiveAt(vr::squad_context::Action const& action, engine::UnrealVector
 // from the pose history `secondsAgo`, each action given as above; below [SquadOrders] minConfidence nothing is given and the
 // unresolved words are the answer (where a model would take over). The outcomes, one line per clause.
 std::string Say(std::string_view transcript, double secondsAgo = 0.5);
+// A squadmate's power at what the caller chose (game/SquadPowerWheel: Shepard's targeting's answer, the owner 2026-12-01), through
+// the same game calls as a spoken power order: ME1's member AI told directly (BioAiController.AddUsePower, as ordered by the
+// player, the target given) when there's a target, else [SquadOrders] powerRoute; ME2's henchman order and OnPowerOrdered; ME3's
+// SquadOrderUsePower with the target. `squadIndex`: squad_weapons::MemberView::squadIndex. `ok`: the game took it, as far as its
+// calls say (the cast itself comes later). The outcome in words (the log's).
+std::string GivePower(int squadIndex, ue3::Name power, ue3::Object* target, std::optional<engine::UnrealVector> point, bool& ok);
 
 std::string StatusJson();
 void LogStats();

@@ -16,6 +16,7 @@
 #include "game/Player.hpp"
 #include "game/SquadWeapons.hpp"
 #include "game/SquadPlace.hpp"
+#include "game/SquadPowerWheel.hpp"
 #include "game/Traversal.hpp"
 #include "game/ViewAnchor.hpp"
 #include "ue3/Handles.hpp"
@@ -293,8 +294,9 @@ void Tick(double deltaSeconds, Link const& link) {
     gSettings = hand_calibration::GetComfort();
     vr::controllers::State const controllers = vr::controllers::Latest();
     bool const tracked = controllers.active;
-    // While squad placement's B is held the right stick steps its selector, not the turn.
-    float const stickX = tracked && !squad_place::Holding() ? controllers.right.stickX : 0.0f;
+    // While squad placement's B is held the right stick steps its selector, not the turn; while the squad's power wheel is open
+    // it picks on it.
+    float const stickX = tracked && !squad_place::Holding() && !squad_power_wheel::IsOpen() ? controllers.right.stickX : 0.0f;
     float const moveX = tracked ? controllers.left.stickX : 0.0f;
     float const moveY = tracked ? controllers.left.stickY : 0.0f;
     bool const onFoot = head_tracking::OnFoot()
@@ -303,7 +305,7 @@ void Tick(double deltaSeconds, Link const& link) {
 #endif
         ;
     bool const squad = squad_weapons::IsOpen();
-    bool const movementBlocked = squad || power_wheel::IsOpen() || squad_place::Holding();
+    bool const movementBlocked = squad || power_wheel::IsOpen() || squad_place::Holding() || squad_power_wheel::IsOpen();
     Why why = Why::Turning;
     bool turnedThisTick = false;
     bool snapped = false;

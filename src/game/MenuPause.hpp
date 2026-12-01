@@ -19,7 +19,14 @@ struct Link {
 };
 
 void Tick(Link const& link);
-// The game is paused by the main menu now (we paused it and haven't unpaused yet): game/GameMenuRequest waits for it.
+// The squad's power wheel at the right hand holds the same pause (game/SquadPowerWheel, the owner 2026-12-01: "it still does the
+// pause type of experience" the game's own power wheel gave, whose Activated paused the world: research/55 section 2): wanted
+// while `want` is true, the pause kept while the menu or the wheel wants it. It acts at once, so the wheel's order goes out with
+// the game running again, as the game's own wheel unpaused before ApplyTacticalOrders. Returns whether the game is paused by us
+// after the call (a hold can't pause outside the controllable modes, or where ME3's admission refuses).
+bool HoldFor(bool want, char const* why);
+// The game is paused by the main menu (or the squad's power wheel) now (we paused it and haven't unpaused yet):
+// game/GameMenuRequest waits for it.
 bool Paused();
 // Unpauses if the menu paused the game (not while the process exits).
 void Shutdown(bool exiting);

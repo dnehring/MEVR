@@ -2,10 +2,14 @@
 #pragma once
 
 #include "core/vr/PowerWheel.hpp"
+#include "engine/XrToUnreal.hpp"
 #include "game/GamepadMapping.hpp"
+#include "ue3/Types.hpp"
 
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // The shared power wheel at the left hand (research/55; sequel adapters in PowerWheel.cpp,
 // research/le3-powers.md). LE1 maps BioPower; LE2/LE3 select a live native power without writing quick slots.
@@ -52,5 +56,40 @@ std::string StatusJson();
 void LogStats();
 // Mod shutdown: the host's wheel closed.
 void Shutdown(Link const& link);
+
+// ---- The squad's power wheel at the right hand (game/SquadPowerWheel, the owner 2026-12-01) ---------------------------------
+// A squadmate's powers, read by this wheel's own roster reader for each game (ME1's behaviour's m_powers, ME2's power manager with
+// its evolved instances, ME3's native powers), without No power and the Biotics fold. ME1's powers its table doesn't know keep a
+// tile under their words. Game thread.
+struct SquadPower {
+    ue3::Object* object = nullptr;  // the squadmate's power
+    ue3::Name name{};               // the game's own name: the order's nmPower
+    std::string label;
+    vr::power_wheel::PowerInfo const* info = nullptr;  // never null in the list
+    float cooldown = 0.0f;          // 0..1 of its cooldown still to run
+    bool enabled = true;            // the game would let it be used now
+};
+std::vector<SquadPower> SquadRoster(ue3::Object* pawn);
+
+// Shepard's targeting lent to a squadmate's power (the owner, 2026-12-01: "the same as shepards targetting"): while lent, each
+// tick runs the lock, the seek and a place power's spot for that power as for the equipped one (the left hand points, else the
+// gun's target, else the automatic pick by the hand and the gaze; the seek by the gaze too, as the biotic gestures': the right
+// hand is on the squad's wheel), the marker shows its icon and readiness, and nothing is pushed, gestured or cast by biotics.
+// Lend each tick while the squad's wheel has a power lit; nullopt gives the targeting back.
+struct Lent {
+    vr::power_wheel::PowerInfo const* info = nullptr;
+    ue3::Object* object = nullptr;  // the squadmate's power (ME3 asks it which targets it takes)
+    float cooldown = 0.0f;
+    bool enabled = true;
+};
+void Lend(std::optional<Lent> const& power);
+// What the marker shows for the lent power now, as a cast would take it: the locked enemy, else the one sought (taken, its way
+// planned again), else a place power's spot, else nothing. `what` names the order for the log.
+struct AimTaken {
+    ue3::Object* target = nullptr;
+    std::optional<engine::UnrealVector> at;  // the target's chest, or the spot
+    vr::power_wheel::AimPick pick = vr::power_wheel::AimPick::None;
+};
+AimTaken TakeLentAim(std::string const& what);
 
 }  // namespace mevr::game::power_wheel

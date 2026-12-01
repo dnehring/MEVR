@@ -272,6 +272,10 @@ struct Latches {
     bool leftClickKept = false;
     // Y with Options::modOwnsY: whether this press is kept from the game (it began while the mod owned Y: squad placement).
     bool yKept = false;
+    // A with Options::squadPowers: down last step, and whether this press is kept from the game (it began while the squad's power
+    // wheel was open).
+    bool aDown = false;
+    bool aKept = false;
     // B with Options::bAsGameY: whether this press reaches the game as Y (it began while the flag was set: ME1's medi-gel).
     bool bAsY = false;
     // R3 likewise, with Options::gateRightClick (ME2's pad path: the both-sticks hold for our menu comes before any use of
@@ -446,6 +450,12 @@ struct Options {
     // Squad placement's B is held (game/SquadPlace): the right stick steps its selector, so the game sees it centred (no turn,
     // no camera). Set only on foot.
     bool squadPlace = false;
+    // The squad's power wheel at the right hand is open (game/SquadPowerWheel, the owner 2026-12-01): the right stick picks on
+    // it, so the game sees it centred, and A orders the lit power: a press that begins while it's set is kept from the game until
+    // released (Latches::aKept), whatever the flag does meanwhile. The left trigger reaches the game as nothing meanwhile (no LT,
+    // no LB: the game's weapon wheel would pause the world under it). Set only on foot. Travels across the boundary
+    // (kFlagSquadPowers).
+    bool squadPowers = false;
     SupportInput support;
 };
 
@@ -481,6 +491,8 @@ inline constexpr std::uint32_t kFlagHandPowerWheel = 1u << 27;   // Options::han
 inline constexpr std::uint32_t kFlagModCrouchClick = 1u << 28;   // Options::modCrouchClick (2026-11-18)
 inline constexpr std::uint32_t kFlagModOwnsY = 1u << 29;       // Options::modOwnsY (2026-11-29)
 inline constexpr std::uint32_t kFlagBAsGameY = 1u << 30;       // Options::bAsGameY (2026-11-29)
+// The last bit: a flag after it needs HostServices::setSupportGrip's flags widened (host and mod together).
+inline constexpr std::uint32_t kFlagSquadPowers = 1u << 31;    // Options::squadPowers (HostServices v51, 2026-12-01)
 std::uint32_t ToFlags(Options const& options);
 Options FromFlags(float distance, float acquire, float release, std::uint32_t flags);
 

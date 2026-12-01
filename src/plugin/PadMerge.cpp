@@ -139,7 +139,7 @@ gp::Options ConversationTriggers(gp::Options options) {
     // In particular, walking toward the hand rotates ME3's reply wheel selection unless disabled.
     options.handWalk = options.modTurns = false;
     options.nativeWheel = options.wheelPressA = false;
-    options.handPowerWheel = options.squadPlace = false;
+    options.handPowerWheel = options.squadPlace = options.squadPowers = false;
     options.meleeButton = options.grenadeButton = true;
     options.modOwnsY = options.bAsGameY = false;  // Y and B are the game's there (placement and ME1's medi-gel on B: on foot)
     options.rbSource = gp::RbSource::None;

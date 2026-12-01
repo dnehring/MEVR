@@ -739,9 +739,10 @@ void DrawWheel(ImDrawList* dl, Fonts const& fonts, WheelView const& view) {
     float const open = Ease(view.open);
     float const alpha = std::clamp(view.open * 1.6f, 0.0f, 1.0f);
     float const spread = 0.55f + 0.45f * open;  // the tiles fly out from the palm as it opens
-    std::vector<float> const angles = pw::Angles(count, view.layout);
+    std::vector<float> const angles =
+        view.angles.size() == static_cast<std::size_t>(count) ? view.angles : pw::Angles(count, view.layout);
     pw::TileSettings tile = view.tile;
-    tile.halfWidthDeg = pw::HalfWidthDeg(count, view.tile, view.layout);
+    tile.halfWidthDeg = view.halfWidthDeg > 0.0f ? view.halfWidthDeg : pw::HalfWidthDeg(count, view.tile, view.layout);
     float const middle = (tile.innerRadius + tile.outerRadius) * 0.5f;
 
     // Each tile's place.
@@ -860,6 +861,34 @@ void DrawWheel(ImDrawList* dl, Fonts const& fonts, WheelView const& view) {
     for (TileDraw const& t : tiles) {
         if (t.chosen) {
             DrawTile(dl, fonts, view, view.entries[static_cast<std::size_t>(t.index)], t, alpha);
+            // An order refused (cooling down, no target): the chosen tile's outline flashes red.
+            if (view.refusedFor < 0.5f) {
+                std::vector<pw::Vec2> const outline = pw::Outline(t.strip);
+                std::vector<ImVec2> points;
+                points.reserve(outline.size());
+                for (pw::Vec2 const& p : outline) {
+                    points.push_back(ToCanvas(p));
+                }
+                float const fade = 1.0f - std::clamp(view.refusedFor / 0.5f, 0.0f, 1.0f);
+                dl->AddPolyline(points.data(), static_cast<int>(points.size()), WithAlpha(Rgba(255, 64, 48), alpha * fade), ImDrawFlags_Closed,
+                    5.0f);
+            }
+        }
+    }
+    // The squad's wheel: each side's squadmate at its top corner, over a short rule.
+    if (fonts.title != nullptr) {
+        for (int s = 0; s < 2; ++s) {
+            std::string const& name = view.sideNames[static_cast<std::size_t>(s)];
+            if (name.empty()) {
+                continue;
+            }
+            std::string const text = Upper(name);
+            float constexpr kSize = 46.0f;
+            float const width = fonts.title->CalcTextSizeA(kSize, FLT_MAX, 0.0f, text.c_str()).x;
+            float const x = s == 0 ? 44.0f : static_cast<float>(kCanvas) - 44.0f - width;
+            dl->AddText(fonts.title, kSize, {x, 30.0f}, WithAlpha(Rgba(255, 157, 90), alpha), text.c_str());
+            float const ruleFrom = s == 0 ? x : x + width - 160.0f;
+            dl->AddLine({ruleFrom, 84.0f}, {ruleFrom + 160.0f, 84.0f}, WithAlpha(kLine, alpha * 0.8f), 2.0f);
         }
     }
 }

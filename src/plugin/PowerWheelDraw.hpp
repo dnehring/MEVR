@@ -64,6 +64,13 @@ struct WheelView {
     std::optional<vr::power_wheel::Vec2> source;
     vr::power_wheel::LayoutSettings layout;
     vr::power_wheel::TileSettings tile;
+    // The squad's power wheel at the right hand (core/vr/SquadPowerWheel): each entry's own centre (empty, or a count that
+    // doesn't match: the layout's), every tile's half-width (0: the layout's), each side's squadmate at the top corners ("" for
+    // none), and the seconds since an order was refused (the chosen tile's outline flashes red for half a second).
+    std::vector<float> angles;
+    float halfWidthDeg = 0.0f;
+    std::array<std::string, 2> sideNames{};
+    float refusedFor = 10.0f;
 };
 void DrawWheel(ImDrawList* dl, Fonts const& fonts, WheelView const& view);
 

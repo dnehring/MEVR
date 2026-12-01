@@ -28,6 +28,8 @@ bool gLookedUp = false;
 #endif
 bool gPaused = false;     // we paused the game
 bool gWasOpen = false;
+bool gHeld = false;        // the squad's power wheel wants the pause (HoldFor)
+bool gMenuWanted = false;  // the main menu wanted it at the last tick
 std::string gLast = "never";
 
 #if defined(MEVR_GAME_LE1)
@@ -156,12 +158,43 @@ bool Pause(bool, char const*) {
 }
 #endif
 
+// Where the player is in control: on foot or in a vehicle (ME1's 0 and 1), ME3's Atlas too, through each game's table (ME2's 1 is
+// its power wheel, its Hammerhead 4: engine/GameAdapter.hpp).
+bool Controllable(std::optional<unsigned char> const& mode) {
+    return mode && (engine::adapter::GameMode(*mode) == engine::adapter::Mode::OnFoot ||
+        engine::adapter::GameMode(*mode) == engine::adapter::Mode::Vehicle ||
+        engine::adapter::GameMode(*mode) == engine::adapter::Mode::Atlas);
+}
+
 } // namespace
+
+bool HoldFor(bool want, char const* why) {
+    if (want == gHeld) {
+        return gPaused;
+    }
+    gHeld = want;
+    if (want) {
+        if (!gPaused) {
+            std::optional<unsigned char> const mode = head_tracking::GameMode();
+            if (Controllable(mode)) {
+                gPaused = Pause(true, why);
+            } else {
+                gLast = std::format("not paused for {}: game mode {}", why, mode ? static_cast<int>(*mode) : -1);
+            }
+        }
+        return gPaused;
+    }
+    if (gPaused && !gMenuWanted && Pause(false, why)) {
+        gPaused = false;
+    }
+    return gPaused;
+}
 
 void Tick(Link const& link) {
     std::uint32_t const state = link.state != nullptr ? link.state() : 0u;
     bool const open = (state & kMainMenuOpen) != 0;
-    bool const wanted = open && (state & kMainMenuPause) != 0;
+    gMenuWanted = open && (state & kMainMenuPause) != 0;
+    bool const wanted = gMenuWanted || gHeld;
     bool worldChanged = false;
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     worldChanged = gPaused && ue3::runtime::Up() && gOwner.Owner() != reinterpret_cast<std::uintptr_t>(CurrentWorld());
@@ -177,13 +210,8 @@ void Tick(Link const& link) {
         // controllers go to the menu) and the game comes back to mode 0, which tried nothing until 2026-11-06 and left
         // the game running behind the menu (Codex review, gameM#3).
         std::optional<unsigned char> const mode = head_tracking::GameMode();
-        // On foot or in a vehicle (ME1's 0 and 1), ME3's Atlas too, through each game's table (ME2's 1 is its power wheel,
-        // its Hammerhead 4: engine/GameAdapter.hpp).
-        bool const controllable = mode && (engine::adapter::GameMode(*mode) == engine::adapter::Mode::OnFoot ||
-            engine::adapter::GameMode(*mode) == engine::adapter::Mode::Vehicle ||
-            engine::adapter::GameMode(*mode) == engine::adapter::Mode::Atlas);
-        if (controllable) {
-            gPaused = Pause(true, "the main menu is open");
+        if (Controllable(mode)) {
+            gPaused = Pause(true, gMenuWanted ? "the main menu is open" : "the squad's power wheel is open");
             gWasOpen = true;  // tried: a failed call isn't repeated every tick
         } else {
             gLast = std::format("not paused yet: game mode {}", mode ? static_cast<int>(*mode) : -1);
@@ -207,10 +235,13 @@ void Shutdown(bool exiting) {
 #endif
     gPaused = false;
     gWasOpen = false;
+    gHeld = false;
+    gMenuWanted = false;
 }
 
 std::string StatusJson() {
-    return std::format("{{\"paused\": {}, \"last\": \"{}\"}}", gPaused ? "true" : "false", gLast);
+    return std::format("{{\"paused\": {}, \"heldBySquadPowerWheel\": {}, \"last\": \"{}\"}}", gPaused ? "true" : "false",
+        gHeld ? "true" : "false", gLast);
 }
 
 } // namespace mevr::game::menu_pause

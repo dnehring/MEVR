@@ -366,7 +366,7 @@ std::uint32_t ToFlags(Options const& options) {
            (options.powerWheel ? kFlagPowerWheel : 0u) | (options.modPowerHold ? kFlagModPowerHold : 0u) |
            (options.squadPlace ? kFlagSquadPlace : 0u) | (options.handPowerWheel ? kFlagHandPowerWheel : 0u) |
            (options.modCrouchClick ? kFlagModCrouchClick : 0u) | (options.modOwnsY ? kFlagModOwnsY : 0u) |
-           (options.bAsGameY ? kFlagBAsGameY : 0u) |
+           (options.bAsGameY ? kFlagBAsGameY : 0u) | (options.squadPowers ? kFlagSquadPowers : 0u) |
            ((static_cast<std::uint32_t>(options.wheelStick) << kWheelStickShift) & kWheelStickMask) |
            ((static_cast<std::uint32_t>(options.rbSource) << kRbSourceShift) & kRbSourceMask);
 }
@@ -397,6 +397,7 @@ Options FromFlags(float distance, float acquire, float release, std::uint32_t fl
     options.modCrouchClick = (flags & kFlagModCrouchClick) != 0;
     options.modOwnsY = (flags & kFlagModOwnsY) != 0;
     options.bAsGameY = (flags & kFlagBAsGameY) != 0;
+    options.squadPowers = (flags & kFlagSquadPowers) != 0;
     std::uint32_t const stick = (flags & kWheelStickMask) >> kWheelStickShift;
     options.wheelStick = stick <= static_cast<std::uint32_t>(WheelStick::Either) ? static_cast<WheelStick>(stick) : WheelStick::Right;
     std::uint32_t const source = (flags & kRbSourceMask) >> kRbSourceShift;
@@ -504,10 +505,14 @@ XINPUT_GAMEPAD FromControllers(vr::controllers::State const& input, Latches& lat
     if (options.makoStick) {
         pad.sThumbRX = pad.sThumbRY = 0;  // ...and the thumbstick aims its turret (also inside the "pushed" radius above)
     }
-    if (options.squadPlace) {
-        pad.sThumbRX = pad.sThumbRY = 0;  // squad placement's selector (game/SquadPlace) while B is held
+    if (options.squadPlace || options.squadPowers) {
+        // Squad placement's selector while Y is held (game/SquadPlace); the squad's power wheel's pick while it's open
+        // (game/SquadPowerWheel).
+        pad.sThumbRX = pad.sThumbRY = 0;
     }
-    pad.bLeftTrigger = options.leftTrigger && !options.leftTriggerShoulder ? ToTrigger(l.trigger) : BYTE{0};
+    // The squad's power wheel is open (Options::squadPowers): the left trigger reaches the game as nothing, so the game's own
+    // weapon wheel (LB's hold) can't open under it.
+    pad.bLeftTrigger = options.leftTrigger && !options.leftTriggerShoulder && !options.squadPowers ? ToTrigger(l.trigger) : BYTE{0};
     pad.bRightTrigger = ToTrigger(r.trigger);
 
     WORD buttons = 0;
@@ -525,7 +530,7 @@ XINPUT_GAMEPAD FromControllers(vr::controllers::State const& input, Latches& lat
     }
     if (latches.left == LeftGrip::Shoulder && options.gripShoulder) buttons |= XINPUT_GAMEPAD_LEFT_SHOULDER;
     bool const leftTriggerDown = Latch(latches.leftTrigger, l.trigger);
-    if (options.leftTriggerShoulder && leftTriggerDown) buttons |= XINPUT_GAMEPAD_LEFT_SHOULDER;
+    if (options.leftTriggerShoulder && leftTriggerDown && !options.squadPowers) buttons |= XINPUT_GAMEPAD_LEFT_SHOULDER;
     if (latches.left == LeftGrip::Support && options.supportAims) pad.bLeftTrigger = 255;
     // The right grip is RB, except a squeeze that began at a body holster (Options::rightGripFree) or
     // while the grip holds the gun (Options::rightGripHolds): that one stays off RB until the grip
@@ -605,7 +610,14 @@ XINPUT_GAMEPAD FromControllers(vr::controllers::State const& input, Latches& lat
         rb = true;
     }
     if (rb) buttons |= XINPUT_GAMEPAD_RIGHT_SHOULDER;
-    if (r.primary || (options.nativeWheel && options.wheelPressA)) buttons |= XINPUT_GAMEPAD_A;
+    // A kept from the game for this press if it began while the squad's power wheel was open (Options::squadPowers: A orders on it).
+    if (r.primary && !latches.aDown) {
+        latches.aKept = options.squadPowers;
+    } else if (!r.primary) {
+        latches.aKept = false;
+    }
+    latches.aDown = r.primary;
+    if ((r.primary && !latches.aKept) || (options.nativeWheel && options.wheelPressA)) buttons |= XINPUT_GAMEPAD_A;
     // A left click that begins while the mod owns it (Options::keepCrouchClick: its crouch toggle) is kept from the game until
     // it's let go, as the right click below; it never reaches the gate either, so no tap pulse follows its release.
     if (l.stickClick && !latches.leftClickDown) {

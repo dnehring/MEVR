@@ -508,6 +508,8 @@ set(MEVR_MOD_SOURCES
     src/core/vr/SquadGesture.hpp
     src/core/vr/SquadPlace.cpp
     src/core/vr/SquadPlace.hpp
+    src/core/vr/SquadPowerWheel.cpp
+    src/core/vr/SquadPowerWheel.hpp
     src/core/vr/SquadParser.cpp
     src/core/vr/SquadParser.hpp
     src/core/vr/SquadRetreat.cpp
@@ -708,6 +710,8 @@ set(MEVR_MOD_SOURCES
     src/game/SquadOrders.hpp
     src/game/SquadPlace.cpp
     src/game/SquadPlace.hpp
+    src/game/SquadPowerWheel.cpp
+    src/game/SquadPowerWheel.hpp
     src/game/SquadAck.cpp
     src/game/SquadAck.hpp
     src/game/CockpitProbe.cpp
@@ -989,6 +993,8 @@ set(MEVR_HALCYON_HOST_SOURCES
     src/core/vr/SquadGesture.hpp
     src/core/vr/SquadPlace.cpp
     src/core/vr/SquadPlace.hpp
+    src/core/vr/SquadPowerWheel.cpp
+    src/core/vr/SquadPowerWheel.hpp
     src/core/vr/SquadParser.cpp
     src/core/vr/SquadParser.hpp
     src/core/vr/SquadRetreat.cpp
@@ -1303,7 +1309,7 @@ function(mevr_add_plugin game)
             # Traversal's cue and blink (research/le2-traversal.md).
             src/plugin/TraversalCue.cpp src/plugin/TraversalCue.hpp src/core/vr/Traversal.cpp src/core/vr/Traversal.hpp
             # ME1's left-hand power wheel, coach and target marker.
-            src/core/vr/PowerWheel.cpp src/core/vr/SquadPlace.cpp
+            src/core/vr/PowerWheel.cpp src/core/vr/SquadPlace.cpp src/core/vr/SquadPowerWheel.cpp
             src/plugin/PowerWheel.cpp src/plugin/PowerWheelDraw.cpp src/plugin/PowerIcons.cpp src/plugin/Glow.cpp
             src/plugin/SquadPlaceDraw.cpp src/plugin/GalaxyHologramDraw.cpp
             src/core/vr/SquadMenu.cpp
@@ -1398,7 +1404,7 @@ function(mevr_add_plugin game)
             src/plugin/ScopeCaptureSource.cpp src/plugin/SightLayers.cpp src/plugin/SightPictures.cpp
             # The streamer view (research/49): the spectator's composite and window, every game's host since 2026-11-23.
             src/plugin/Spectator.cpp src/plugin/Spectator.hpp src/core/vr/Spectator.cpp src/core/vr/Spectator.hpp
-            src/core/vr/PowerWheel.cpp src/core/vr/SquadPlace.cpp src/core/vr/InteractLabel.cpp
+            src/core/vr/PowerWheel.cpp src/core/vr/SquadPlace.cpp src/core/vr/SquadPowerWheel.cpp src/core/vr/InteractLabel.cpp
             src/plugin/SquadPlaceDraw.cpp src/plugin/GalaxyHologramDraw.cpp src/core/vr/GalaxyHologram.cpp
             src/plugin/GalaxyHologram.cpp
             src/core/vr/GalaxyMap.cpp src/core/vr/GalaxyMap.hpp
@@ -1712,6 +1718,8 @@ if (MEVR_BUILD_TESTS)
         tests/MetricStereoSequelTests.cpp
         tests/VoiceMenuTests.cpp
         tests/SquadPlaceTests.cpp
+        tests/SquadPowerWheelTests.cpp
+        src/core/vr/SquadPowerWheel.cpp
         tests/BodyScaleTests.cpp
         tests/EyesInBodyTests.cpp
         tests/HeadDriveTests.cpp

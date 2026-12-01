@@ -1418,7 +1418,15 @@ These unblock the most: almost every other entry gets smaller once they land.
   order). Seen at Lazarus: Jacob's Pull at a mech of `BioSquadCombat_4` (`InstantUsePower`, `OnCastAt`, the LS65 tutorial's
   gate), Wilson's Overload ordered (LS87's `SFXSeqEvt_OrderedPower`, the mechs and crates went). A VR player orders a power
   by voice ("Jacob, pull") or on the game's power wheel (the right stick click held, the left stick toward the squadmate's
-  power, A: Jacob's at 270 degrees), neither needs a menu button.
+  power, A: Jacob's at 270 degrees), neither needs a menu button. **Since 2026-12-01 the click opens the squad's own power
+  wheel instead** (below).
+- **Built 2026-12-01, every game (G64; the owner: "emulate how we do our own power selection wheel and then map that to the
+  right analog stick"):** the squad's power wheel at the right hand replaces the game's on the right stick click: the first
+  squadmate's powers down its left side, the second's down its right, the game paused as under the game's wheel; the hand (or
+  the right stick) lights one, Shepard's targeting is lent to it (its marker), A orders it through the shared dispatcher
+  (`squad_orders::GivePower`: each game's power order above) and closes it; one order per opening (the owner's choice).
+  `core/vr/SquadPowerWheel` (unit-tested), `game/SquadPowerWheel`, HostServices v51; docs/systems/powers.md. Not run in a game
+  yet: ME1's `AddUsePower` with a target is [verify]; the closing check below covers it ("cast the power given").
 - **Left, ME2 and ME3:** attack orders in combat; ME3's everything (the combat save: `place.ps1 -Game LE3`).
   **ME3 adds** healing and revive.
 - **Done (lane AU4, 2026-11-18):** the acknowledgement (G34): `game/SquadAck` hears the AI's own `TriggerVocalizationEvent` on

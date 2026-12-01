@@ -14,6 +14,7 @@
 #include "game/HeadTracking.hpp"
 #include "game/Le2Squad.hpp"
 #include "game/Player.hpp"
+#include "game/SquadPowerWheel.hpp"
 #include "game/Throwables.hpp"
 #include "ue3/Handles.hpp"
 #include "ue3/Runtime.hpp"
@@ -101,14 +102,6 @@ ue3::Function* gTryHolster = nullptr;
 ue3::Function* gIsInCombatActionState = nullptr;
 ue3::Function* gIsSwitchingWeapons = nullptr;
 ue3::Function* gGetRangedWeaponType = nullptr;
-// The game's power wheel by holding the right stick click (gamepad::PowerHoldFromStickClick, research/19 "Hold only"):
-// EnterPowerWheel after the hold, ExitPowerWheel (what letting go of RB does in the wheel) at the release.
-ue3::ClassRef gGameModePowerWheel{"SFXGame.SFXGameModePowerWheel"};
-ue3::FieldRef gCurrentMode{"SFXGame.SFXGameModeManager", "CurrentMode"};
-ue3::FunctionRef gExitPowerWheelFn{"SFXGame.SFXGameModePowerWheel.ExitPowerWheel"};
-ue3::Function* gEnterPowerWheel = nullptr;
-ue3::Function* gExitPowerWheel = nullptr;
-constexpr char const* kEnterPowerWheelName = "SFXGameModeDefault.EnterPowerWheel";
 #else
 // The sequels' adapter (research/le2-vrik.md "Holsters and the reload on the sequels"): the same module, each game's
 // names. What the player carries is the pawn's inventory chain by weapon family (game/Le2Squad: no quick slots); the
@@ -179,24 +172,10 @@ ue3::FunctionRef gNextWeaponFn{"SFXGame.SFXGameModeDefault.NextWeapon", ue3::kEv
 ue3::FunctionRef gPrevWeaponFn{"SFXGame.SFXGameModeDefault.PrevWeapon", ue3::kEveryGame};
 constexpr std::size_t kTriggerRoutes = 2;  // the first two of gDrawRoutes are the triggers: refused without a buzz
 std::array<ue3::Function*, 5> gDrawRoutes{};
-// The game's power wheel by holding the right stick click, ME1's rule (research/19 "Hold only"). ME2's and ME3's RB is ME1's
-// binding (Console_PowerWheelAndQuickPower2: OnTap 0.3 TryUsePower 1 | OnHold 0.3 EnterPowerWheel; ME2's BIOInput.ini, ME3's
-// Coalesced.bin), so a plain RB from the click quick-cast the second mapped power on a tap until 2026-11-17. The open:
-// ME2's SFXGameModeDefault.EnterPowerWheel (GameModeManager2.EnableMode(1)), ME3's SFXGameModeBase.EnterPowerWheel
-// (EnableMode(3); the default mode inherits it); both refuse where IsCombatEnabled is false, and ME3's tries again by a
-// 0.2 s timer during an animated transition. The close: SFXGameModePowerWheel.ExitPowerWheel (letting go of RB in the wheel).
-#if defined(MEVR_GAME_LE3)
-ue3::FunctionRef gEnterPowerWheelFn{"SFXGame.SFXGameModeBase.EnterPowerWheel", ue3::kEveryGame};
-constexpr char const* kEnterPowerWheelName = "SFXGameModeBase.EnterPowerWheel";
-#else
-ue3::FunctionRef gEnterPowerWheelFn{"SFXGame.SFXGameModeDefault.EnterPowerWheel", ue3::kEveryGame};
-constexpr char const* kEnterPowerWheelName = "SFXGameModeDefault.EnterPowerWheel";
-#endif
-ue3::ClassRef gGameModePowerWheel{"SFXGame.SFXGameModePowerWheel", ue3::kEveryGame};
-ue3::FieldRef gCurrentMode{"SFXGame.SFXGameModeManager", "CurrentMode", ue3::kEveryGame};
-ue3::FunctionRef gExitPowerWheelFn{"SFXGame.SFXGameModePowerWheel.ExitPowerWheel", ue3::kEveryGame};
-ue3::Function* gEnterPowerWheel = nullptr;
-ue3::Function* gExitPowerWheel = nullptr;
+// The right stick click is the squad's power wheel's (game/SquadPowerWheel, the owner 2026-12-01), on every game: ME2's and
+// ME3's RB is ME1's binding (Console_PowerWheelAndQuickPower2: OnTap 0.3 TryUsePower 1 | OnHold 0.3 EnterPowerWheel; ME2's
+// BIOInput.ini, ME3's Coalesced.bin), so a plain RB from the click would quick-cast the second mapped power on a tap: the click is
+// never RB (kFlagModPowerHold). Until 2026-12-01 it opened the game's own power wheel (EnterPowerWheel / ExitPowerWheel).
 // The pawn's own busy questions (both sequels' BioPawn): ME2's TryHolster asks the first three before a holster (below), and a
 // grab's draw the game didn't take says which of them held it up (DrawBlocker, the draw-follow: research/19 section 14, ported
 // to the sequels by lane BETA12). ME3's pawn also answers whether a blocking custom action runs (its powers, melee and evades
@@ -255,11 +234,10 @@ unsigned gUndone = 0, gUndoLeft = 0, gUndoDeliberate = 0, gCombatHolsters = 0, g
 #endif
 #endif
 gamepad::PowerHold gPowerHold;
-gamepad::PowerWheelWatch gPowerWatch;  // the wheel asked for on this hold, and a late opening after its release
-bool gPowerHoldOn = false;   // this tick: the mod opens the wheel from the click's hold (kFlagModPowerHold)
-bool gPowerOpened = false;   // we opened the wheel and haven't closed it yet
-unsigned gPowerOpens = 0;    // heartbeat counters
-unsigned gPowerRefused = 0;
+bool gPowerHoldOn = false;   // this tick: the click is the squad's power wheel's toggle (kFlagModPowerHold)
+bool gPowerOpened = false;   // the squad's power wheel is open
+unsigned gPowerOpens = 0;    // heartbeat counters: clicks that asked it open...
+unsigned gPowerRefused = 0;  // ...and openings it refused
 
 bool gStarted = false;
 slots::Machine gMachine;
@@ -540,42 +518,15 @@ std::optional<Game> ReadGame(std::string& why) {
     return game;
 }
 
-// ---- The game's power wheel, held open by the right stick click (every game: ME1's rule) ----
-// The user, 2026-11-05: the click only opens the wheel while it's held; a tap casts nothing (the cast is the left hand's
-// push, research/55). The game's RB binding (OnHold 0.3 EnterPowerWheel | OnTap 0.3 TryUseMappedPower; the sequels' the
-// same with TryUsePower 1) casts the mapped power for any RB shorter than 0.3 s, so while gPowerHoldOn the host sends no RB
-// from the click and the mod opens and closes the wheel itself, on the game thread: EnterPowerWheel on the default mode
-// once the click has been held kPowerHoldMs alone (the game's own hold time), SFXGameModePowerWheel.ExitPowerWheel at the
-// release (gamepad::WatchPowerWheel). The modes by each game's numbers (engine::adapter::GameMode).
-
-bool InMode(std::optional<std::uint8_t> mode, engine::adapter::Mode context) {
-    return mode && engine::adapter::GameMode(*mode) == context;
-}
-
-// The player controller's game mode manager's mode of class `cls`, and the manager's current mode (EGameModes).
-ue3::Object* ModeOf(ue3::Object* controller, ue3::ClassRef& cls, std::optional<std::uint8_t>* current = nullptr) {
-    ue3::Object* const manager = controller != nullptr ? gGameModeManager.Read<ue3::Object*>(controller).value_or(nullptr) : nullptr;
-    if (current != nullptr) {
-        *current = manager != nullptr ? gCurrentMode.Read<std::uint8_t>(manager) : std::nullopt;
-    }
-    ue3::TArray<ue3::Object*> const* const modes = manager != nullptr ? gGameModes.In<ue3::TArray<ue3::Object*>>(manager) : nullptr;
-    for (int i = 0; modes != nullptr && i < modes->Count(); ++i) {
-        ue3::Object* const mode = modes->data[i];
-        if (mode != nullptr && ue3::IsA(mode, cls)) {
-            return mode;
-        }
-    }
-    return nullptr;
-}
-
-void CallNoParms(ue3::Object* object, ue3::Function* function) {
-    ue3::Params parms(ue3::runtime::Get(), function);
-    ue3::runtime::Call(object, function, parms);  // directly: never a generated wrapper
-}
-
+// ---- The squad's power wheel on the right stick click (every game; the owner, 2026-12-01) ----
+// The click toggles the squad's power wheel at the right hand (game/SquadPowerWheel), which replaced the game's own power wheel
+// here: a tap or a hold opens it (gamepad::PowerHoldFromStickClick's toggle; a double click stays Halcyon's recenter), the next
+// press closes it unordered; the wheel closes itself after an order, a refused opening or a menu, and the toggle then forgets its
+// open state, so the next click opens it again. The game's RB binding (OnHold 0.3 EnterPowerWheel | OnTap 0.3
+// TryUseMappedPower; the sequels' the same with TryUsePower 1) would cast the mapped power for any RB shorter than 0.3 s, so the
+// host sends no RB from the click while gPowerHoldOn (kFlagModPowerHold). Game thread.
 void TickPowerHold(vr::controllers::State const& controllers) {
-    gPowerHoldOn = gHolds && gRbSource == gamepad::RbSource::RightStickClick && gEnterPowerWheel != nullptr &&
-        gExitPowerWheel != nullptr && ue3::runtime::Up();
+    gPowerHoldOn = gHolds && gRbSource == gamepad::RbSource::RightStickClick && ue3::runtime::Up();
     gamepad::RbClickInput in;
     in.click = controllers.active && controllers.right.stickClick;
     in.stickX = controllers.right.stickX;
@@ -584,69 +535,23 @@ void TickPowerHold(vr::controllers::State const& controllers) {
     in.enabled = gPowerHoldOn;
     in.nowMs = controllers.timeMs;  // GetTickCount64 at the sample: the host's clock for RB's same rules
     gamepad::PowerHoldStep const step = gamepad::PowerHoldFromStickClick(gPowerHold, in);
-    using engine::adapter::Mode;
-    bool asked = false;
     if (step.open) {
-        std::string why;
-        std::optional<Game> const game = ReadGame(why);
-        std::optional<std::uint8_t> before;
-        if (game) {
-            ModeOf(game->controller, gGameModePowerWheel, &before);
+        ++gPowerOpens;
+        squad_power_wheel::AskOpen();
+        log::Info("holsters: the right stick click (a tap, or held {} ms): the squad's power wheel asked open", gamepad::kPowerHoldMs);
+    } else if (step.close) {
+        if (squad_power_wheel::IsOpen()) {
+            squad_power_wheel::AskClose();
+            log::Info("holsters: the right stick clicked again: the squad's power wheel asked closed");
         }
-        if (!game || !InMode(before, Mode::OnFoot)) {
-            ++gPowerRefused;
-            log::Info("holsters: the right stick click held: the power wheel opens only on foot ({})",
-                !game ? why : before ? std::format("game mode {}", *before) : std::string("game mode unknown"));
-        } else {
-            CallNoParms(game->mode, gEnterPowerWheel);
-            asked = true;
-            std::optional<std::uint8_t> after;
-            ModeOf(game->controller, gGameModePowerWheel, &after);
-            gPowerOpened = InMode(after, Mode::PowerWheel);
-            gPowerOpens += gPowerOpened ? 1 : 0;
-            gPowerRefused += gPowerOpened ? 0 : 1;
-            log::Info("holsters: the right stick click (a tap, or held {} ms): {} {}", gamepad::kPowerHoldMs, kEnterPowerWheelName,
-                gPowerOpened ? std::string("opened the game's power wheel (it stays up: click again to close it)")
-                             : std::format("didn't open it (game mode {} after the call: combat not allowed here?)",
-                                   after ? std::to_string(*after) : std::string("unknown")));
-        }
-    }
-    // The wheel now, read only while a hold or a late opening is watched.
-    ue3::Object* wheel = nullptr;
-    std::optional<std::uint8_t> now;
-    if (asked || gPowerWatch.asked || gPowerWatch.lateUntilMs != 0) {
-        ue3::Object* const pc = player::Controller();
-        wheel = pc != nullptr && player::IsBioPlayerController(pc) ? ModeOf(pc, gGameModePowerWheel, &now) : nullptr;
-    }
-    bool const wheelOpen = wheel != nullptr && InMode(now, Mode::PowerWheel);
-    // The toggle (2026-11-29): a wheel seen open that the game has closed itself (a power picked, a cutscene) is over, so the
-    // next click opens it again instead of closing nothing.
-    if (gPowerHold.phase == gamepad::PowerHold::Phase::Open && gPowerWatch.asked && gPowerWatch.opened && !wheelOpen && !step.open) {
+    } else if (gPowerHold.phase == gamepad::PowerHold::Phase::Open && squad_power_wheel::Idle()) {
+        // It closed itself (an order, a refused opening, a menu): the next click opens it again instead of closing nothing.
         gamepad::PowerWheelClosedByGame(gPowerHold);
-        gPowerWatch.asked = gPowerWatch.opened = false;
-        gPowerOpened = false;
-        log::Info("holsters: the game closed its power wheel itself: the next right stick click opens it again");
-    }
-    switch (gamepad::WatchPowerWheel(gPowerWatch, step, asked, wheelOpen, in.click, in.nowMs)) {
-    case gamepad::PowerWheelClose::AtRelease:
-        CallNoParms(wheel, gExitPowerWheel);
-        log::Info("holsters: the right stick clicked again: SFXGameModePowerWheel.ExitPowerWheel (the game's power wheel closed)");
-        break;
-    case gamepad::PowerWheelClose::Late:
-        CallNoParms(wheel, gExitPowerWheel);
-        log::Info("holsters: the game opened its power wheel after the right stick click was let go (it tries again during an "
-                  "animated transition): SFXGameModePowerWheel.ExitPowerWheel, nobody holds it");
-        break;
-    case gamepad::PowerWheelClose::None:
-        if (step.close && gPowerOpened) {
-            log::Info("holsters: the right stick click let go: the power wheel had already closed (game mode {})",
-                now ? std::to_string(*now) : std::string("unknown"));
+        if (!gPowerOpened) {
+            ++gPowerRefused;
         }
-        break;
     }
-    if (step.close) {
-        gPowerOpened = false;
-    }
+    gPowerOpened = squad_power_wheel::IsOpen();
 }
 
 #if defined(MEVR_GAME_LE1)
@@ -1659,11 +1564,7 @@ bool TryStartup() {
     }
     gFireWeapon = gFireWeaponFn.Get();
     gSeatedWheelCallers = {gEnterWeaponWheelFn.Get(), gWeaponWheelDeactivatedFn.Get()};
-    gEnterPowerWheel = gEnterPowerWheelFn.Get();
-    gExitPowerWheel = gExitPowerWheelFn.Get();
-    log::Info("holsters: the right stick click's hold {}", gEnterPowerWheel != nullptr && gExitPowerWheel != nullptr
-            ? "opens the game's power wheel (SFXGameModeDefault.EnterPowerWheel, SFXGameModePowerWheel.ExitPowerWheel); a tap casts nothing"
-            : "can't open the power wheel itself (EnterPowerWheel or ExitPowerWheel not found): the click stays RB (a tap casts the mapped power)");
+    log::Info("holsters: the right stick click toggles the squad's power wheel at the right hand (game/SquadPowerWheel); it's never RB");
     ue3::FunctionRef* const allowed[] = {&gUseFirstAidFn, &gTryUseMappedPowerFn, &gEnterPowerWheelFn};
     std::string allowedText;
     for (std::size_t i = 0; i < gAllowedCallers.size(); ++i) {
@@ -1726,18 +1627,7 @@ bool TryStartup() {
         ""
 #endif
     );
-    gEnterPowerWheel = gEnterPowerWheelFn.Get();
-    gExitPowerWheel = gExitPowerWheelFn.Get();
-    bool const wheelNames = gEnterPowerWheel != nullptr && gExitPowerWheel != nullptr && gGameModePowerWheel.Get() != nullptr &&
-        gCurrentMode.Get() != nullptr;
-    if (!wheelNames) {
-        gEnterPowerWheel = gExitPowerWheel = nullptr;  // TickPowerHold stands down: the click stays RB
-    }
-    log::Info("holsters: the right stick click's hold {}", wheelNames
-            ? std::format("opens the game's power wheel ({}, SFXGameModePowerWheel.ExitPowerWheel); a tap casts nothing",
-                  kEnterPowerWheelName)
-            : std::string("can't open the power wheel itself (EnterPowerWheel, ExitPowerWheel, the power wheel mode or the "
-                          "manager's CurrentMode not found): the click stays RB (a tap casts the second mapped power)"));
+    log::Info("holsters: the right stick click toggles the squad's power wheel at the right hand (game/SquadPowerWheel); it's never RB");
     return gStarted;
 #endif
 }
@@ -2279,7 +2169,7 @@ void LogStats() {
     log::Info("    holsters: {}; {}; yaw from {}; in {}; this period: {} entries, {} draws, {} holsters, {} refusals, {} game draws refused, "
               "nearest {}, strongest contact buzz {:.2f}; eye height {:.2f} m from {}{}{}{}",
         gWhy, gHolds ? std::format("the grip holds the gun ({})", gPowerHoldOn
-                                       ? std::format("the right stick click's hold opens the power wheel: {} opened, {} refused",
+                                       ? std::format("the right stick click toggles the squad's power wheel: {} asked open, {} refused",
                                              gPowerOpens, gPowerRefused)
                                        : std::format("RB: {}", gamepad::Name(gRbSource)))
                      : std::string("the grip is RB"),
@@ -2368,12 +2258,10 @@ void Shutdown() {
     gLoggedWhy.clear();
 #if defined(MEVR_GAME_LE1)
     gSwitchToWeapon = gTryHolster = gIsInCombatActionState = gIsSwitchingWeapons = gGetRangedWeaponType = nullptr;
-    gEnterPowerWheel = gExitPowerWheel = nullptr;
     gAllowedCallers.fill(nullptr);
     gSeatedWheelCallers.fill(nullptr);
 #else
     gSwitchWeapon = gTryHolster = gGetStateName = nullptr;
-    gEnterPowerWheel = gExitPowerWheel = nullptr;
     gDrawRoutes.fill(nullptr);
 #if defined(MEVR_GAME_LE2)
     gSetActionState = nullptr;
@@ -2385,7 +2273,6 @@ void Shutdown() {
 #endif
 #endif
     gPowerHold = {};
-    gPowerWatch = {};
     gPowerHoldOn = false;
     gPowerOpened = false;
     gPowerOpens = gPowerRefused = 0;

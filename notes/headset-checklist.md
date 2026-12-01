@@ -246,8 +246,15 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   Is the hidden look clear at a glance, and is it steady (no flicking between two enemies)? Can you put Singularity or Stasis on
   empty ground by pointing away from enemies? (Hidden enemies sought, curved round and hit on all three games on the fake
   headset: research/86 10.10.1 and 10.11.)
-- [ ] Hold the right stick click 0.3 s: the game's own power wheel opens, steers with the right stick, closes when you let
-  go. A quick click does nothing; a double-click still recenters. (research/19 "Hold only")
+- [ ] 2026-12-01 **The squad's power wheel at the right hand** (docs/systems/powers.md, G64; replaces the game's own wheel on the
+  right stick click), every game. Click the right stick on foot with two squadmates: the wheel opens at your right palm, the
+  game paused; the first squadmate's powers down the left side, the second's down the right, each named at the top. (1) Do the
+  tiles light as your right hand moves toward them, and with the right stick? Is the layout readable with many powers (ME1's
+  late game: up to 8 a side, the wheel grows to 0.60 m)? (2) Light Throw or Overload with an enemy in front: does the marker
+  land on it (the left hand pointing, the gun aimed, or just looking)? (3) A: does the squadmate use it on that enemy, the game
+  run again, the wheel close? (4) A on a cooling power or with no enemy marked: a red flash, a buzz, still open? (5) Click again
+  closes it unordered; a double click still recenters. Before the headset, Claude's fake-headset run: ME1 with a squad and
+  hostiles, `mevr squadpowers open`, `pick <n>`, `a`, the log's `squad orders: ... by the squad's power wheel` and the cast.
 
 ### Melee by gesture (session: Biotic/tech attack targeting system)
 - [ ] With your weapon away, make a fist with your right hand (squeeze the grip and the trigger) and punch an enemy:

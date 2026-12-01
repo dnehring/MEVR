@@ -47,6 +47,7 @@
 #include "core/vr/InteractLabel.hpp"
 #include "core/vr/PowerWheel.hpp"
 #include "core/vr/SquadPlace.hpp"
+#include "core/vr/SquadPowerWheel.hpp"
 #include "core/vr/SquadMenu.hpp"
 #include "core/vr/Sights.hpp"
 #include "core/vr/ScopeCapture.hpp"
@@ -668,6 +669,12 @@ HostServices BuildServices() {
     services.squadPlaceSize = static_cast<std::uint32_t>(sizeof(vr::squad_place::View));
     services.setSquadPlace = [](vr::squad_place::View const* view) {
         vr::squad_place::Publish(view != nullptr && view->size == sizeof(vr::squad_place::View) ? *view : vr::squad_place::View{});
+    };
+    // v51: the squad's power wheel at the right hand (core/vr/SquadPowerWheel), drawn on squad placement's canvas.
+    services.squadPowerWheelSize = static_cast<std::uint32_t>(sizeof(vr::squad_power_wheel::View));
+    services.setSquadPowerWheel = [](vr::squad_power_wheel::View const* view) {
+        vr::squad_power_wheel::Publish(
+            view != nullptr && view->size == sizeof(vr::squad_power_wheel::View) ? *view : vr::squad_power_wheel::View{});
     };
     services.vfxSize = static_cast<std::uint32_t>(sizeof(vr::vfx::DashEvent));   // v45: the power VFX (research/86 section 9.7)
     services.setVfx = &vfx::Set;

@@ -722,8 +722,10 @@ std::vector<std::pair<std::string, std::string>> GuideTexts(GuideInput const& in
     }
     std::string const turnHow = in.turn == "snap" ? "Turn in steps (Comfort > Turn style)." : "Turn (Comfort > Turn style).";
     if (power == "r3") {
-        put("rstick", "Turn, hold: powers", turnHow + " Hold the click: the game's power wheel, steered with this stick; "
-                                            "let go to close it. Double-click: recenter the view.");
+        // The squad's power wheel at the right hand (game/SquadPowerWheel, the owner 2026-12-01).
+        put("rstick", "Turn, squad powers", turnHow + " Click: your squad's powers at your right hand, the game paused. "
+                                                   "Move the hand (or this stick) to one; the target is marked as for your own "
+                                                   "powers; A orders it. Click again to close. Double-click: recenter the view.");
     } else {
         put("rstick", "Turn", turnHow + " Double-click the stick to recenter the view.");
     }
@@ -755,7 +757,7 @@ std::vector<std::pair<std::string, std::string>> GuideTexts(GuideInput const& in
                                              : std::string("Off (Controls > Physical grenades and melee)."));
 
     // ---- Powers (research/55): the wheel at the left hand, the lock and the push, the self-cast gestures ----
-    std::string const gameWheel = power == "r3" ? "hold the right stick click for the game's power wheel"
+    std::string const gameWheel = power == "r3" ? "the right stick click is your squad's powers only"
                                 : power == "grip" ? "hold the right grip for the game's power wheel"
                                 : power == "none" || power.empty() ? "the game's power wheel isn't on a button (Controls)"
                                                                    : "hold " + Upper(power) + " for the game's power wheel";

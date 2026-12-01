@@ -22,6 +22,7 @@
 #include "game/SquadContext.hpp"
 #include "game/SquadOrders.hpp"
 #include "game/SquadPlace.hpp"
+#include "game/SquadPowerWheel.hpp"
 #include "game/SquadWeapons.hpp"
 #include "game/Sprint.hpp"
 #include "game/Voice.hpp"
@@ -1021,6 +1022,13 @@ std::optional<std::string> RunOurs(ue3::Object* pc, std::string const& line) {
         std::string rest;
         std::getline(words, rest);
         return squad_place::Console(rest);
+    }
+    if (verb == "squadpowers") {
+        // `mevr squadpowers [open|close|hand x y|pick n|stick x y|a|roster|status]`: the squad's power wheel at the right hand
+        // (game/SquadPowerWheel) without tracked controllers.
+        std::string rest;
+        std::getline(words, rest);
+        return squad_power_wheel::Console(rest);
     }
     if (verb == "order") {
         // `mevr order WHO|WEAPON|POWER|ORDER|TARGET`: an action line (research/54) validated against the squad context and
@@ -2615,6 +2623,7 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
     if (verb == "zoomshots") { std::string rest; std::getline(words, rest); return zoomed_shots::Console(rest); }
     // The squad's lines as on ME2 (the same modules: research/le3-squad.md's checks, tools/le2-halcyon-run/place.ps1).
     if (verb == "place") { std::string rest; std::getline(words, rest); return squad_place::Console(rest); }
+    if (verb == "squadpowers") { std::string rest; std::getline(words, rest); return squad_power_wheel::Console(rest); }
     if (verb == "squad") return squad_weapons::StatusJson();
     if (verb == "say") { std::string rest; std::getline(words, rest); return squad_orders::Say(rest); }
     if (verb == "order") {
@@ -2980,6 +2989,11 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
         std::string rest;
         std::getline(words, rest);
         return squad_place::Console(rest);
+    }
+    if (verb == "squadpowers") {
+        std::string rest;
+        std::getline(words, rest);
+        return squad_power_wheel::Console(rest);
     }
     if (verb == "zoomshots") {
         std::string rest;

@@ -70,10 +70,12 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   on|off` for an A/B, `tools/le2-halcyon-run/draw-follow.ps1`); a cast
   with the weapon away kept the pawn busy 3.6-3.7 s (its finished `BioActivePower` waits a fixed 3 s for casting-animation
   flags no animation clears): game/PowerWheel clears them once it's finished (`mevr powerwheel unarmed finish on|off`); each
-  visit's log names the hand's offset from the slot's centre and the grip's peak. **The right stick click held 0.3 s opens
-  the game's power wheel, let go closes it, a tap casts nothing** (the user, 2026-11-05; research/19 "Hold only"): the mod calls
-  `EnterPowerWheel`/`ExitPowerWheel` itself (`gamepad::PowerHoldFromStickClick`) and the click is never RB (`kFlagModPowerHold`),
-  because the game's RB casts the mapped power for any press under its 0.3 s; `powerWheel = y/x/b` are still RB.
+  visit's log names the hand's offset from the slot's centre and the grip's peak. **The right stick click toggles the squad's
+  power wheel at the right hand** (since 2026-12-01, the owner; docs/systems/powers.md "The squad's power wheel at the right
+  hand"; until then it held the game's own power wheel open: `EnterPowerWheel`/`ExitPowerWheel`, the user's rule of 2026-11-05,
+  research/19 "Hold only", a toggle since 2026-11-29): `gamepad::PowerHoldFromStickClick`'s toggle asks `squad_power_wheel`
+  open and closed, and the click is never RB (`kFlagModPowerHold`), because the game's RB casts the mapped power for any press
+  under its 0.3 s; `powerWheel = y/x/b` are still RB (the game's own wheel).
   Contact haptics while the hand is in a slot
   (host `core/vr/Haptics`); the slots scale with the standing eye height from the floor (host
   `core/xr/Floor`, STAGE). Seated uses fixed-metre head-relative reach points instead (research/19 section 12): raised,

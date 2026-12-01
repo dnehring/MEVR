@@ -6965,6 +6965,40 @@ void TestReloadY() {
     CHECK((kFlagBAsGameY & (kFlagModOwnsY | kRbSourceMask | kWheelStickMask | kFlagModCrouchClick)) == 0);
 }
 
+// The squad's power wheel at the right hand is open (Options::squadPowers, game/SquadPowerWheel, 2026-12-01): A is kept from the
+// game for a press that began while it was open, to that press's release; the right stick reaches the game centred; the left
+// trigger reaches it as nothing (no LT, no LB: the game's weapon wheel would pause the world under it).
+void TestSquadPowersPad() {
+    using namespace mevr::game::gamepad;
+    mevr::vr::controllers::State state;
+    state.active = true;
+    Latches latches;
+    Options open;
+    open.squadPowers = true;
+    open.leftTriggerShoulder = true;
+    Options closed = open;
+    closed.squadPowers = false;
+    state.right.primary = true;  // A down while it's open: kept, even once it's closed, to the release
+    CHECK((FromControllers(state, latches, open).wButtons & XINPUT_GAMEPAD_A) == 0);
+    CHECK((FromControllers(state, latches, closed).wButtons & XINPUT_GAMEPAD_A) == 0);
+    state.right.primary = false;
+    FromControllers(state, latches, closed);
+    state.right.primary = true;  // a new press with it closed: the game's A, to the end
+    CHECK((FromControllers(state, latches, closed).wButtons & XINPUT_GAMEPAD_A) != 0);
+    CHECK((FromControllers(state, latches, open).wButtons & XINPUT_GAMEPAD_A) != 0);
+    state.right.primary = false;
+    state.right.stickX = 0.9f;
+    state.right.stickY = -0.6f;
+    state.left.trigger = 1.0f;
+    XINPUT_GAMEPAD pad = FromControllers(state, latches, open);
+    CHECK(pad.sThumbRX == 0 && pad.sThumbRY == 0 && pad.bLeftTrigger == 0 && (pad.wButtons & XINPUT_GAMEPAD_LEFT_SHOULDER) == 0);
+    pad = FromControllers(state, latches, closed);
+    CHECK(pad.sThumbRX != 0 && (pad.wButtons & XINPUT_GAMEPAD_LEFT_SHOULDER) != 0);
+    CHECK(FromFlags(-1.0f, 0.12f, 0.22f, ToFlags(open)).squadPowers);
+    CHECK(!FromFlags(-1.0f, 0.12f, 0.22f, ToFlags(closed)).squadPowers);
+    CHECK((kFlagSquadPowers & (kFlagBAsGameY | kFlagModOwnsY | kRbSourceMask | kWheelStickMask | kFlagModCrouchClick)) == 0);
+}
+
 // ---- The recenter that corrects a tilted base space (core/vr/Recenter) ----------------------------------
 bool SameQuat(XrQuaternionf a, XrQuaternionf b) {
     return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
@@ -10945,7 +10979,7 @@ void TestMenuSettings() {
             CHECK(ms::Find(k) != nullptr && ms::Find(k)->type == ms::Type::Text);  // the page binds every one
         }
         CHECK(text(shipped, "guide_lt") == "Weapon wheel" && text(shipped, "guide_rt") == "Fire");
-        CHECK(text(shipped, "guide_rstick") == "Turn, hold: powers");
+        CHECK(text(shipped, "guide_rstick") == "Turn, squad powers");  // the squad's power wheel at the right hand (2026-12-01)
         CHECK(text(shipped, "guide_rstick_how").find("recenter") != std::string::npos);
         CHECK(text(shipped, "guide_rgrip") == "Draw and holster");
         CHECK(text(shipped, "guide_x") == "Power wheel" && text(shipped, "guide_y") == "Medi-gel" && text(shipped, "guide_b") == "Back (menus)");
@@ -12509,6 +12543,8 @@ int RunMetricStereoSequelTests();
 // tests/VoiceMenuTests.cpp: the main menu's Voice page (research/54 "The menu's Voice page").
 int RunVoiceMenuTests();
 int RunSquadPlaceTests();
+// tests/SquadPowerWheelTests.cpp: the squad's power wheel at the right hand (core/vr/SquadPowerWheel).
+int RunSquadPowerWheelTests();
 int RunBodyScaleTests();
 // tests/EyesInBodyTests.cpp: the eyes inside the body (core/ik/TorsoPose's crouch, research/29).
 int RunEyesInBodyTests();
@@ -12811,6 +12847,7 @@ int main() {
     gFailures += RunMetricStereoSequelTests();
     gFailures += RunVoiceMenuTests();
     gFailures += RunSquadPlaceTests();
+    gFailures += RunSquadPowerWheelTests();
     gFailures += RunBodyScaleTests();
     gFailures += RunEyesInBodyTests();
     gFailures += RunHeadDriveTests();
@@ -12983,6 +13020,7 @@ int main() {
     TestArcPoints();
     TestFaceButtonsOff();
     TestReloadY();
+    TestSquadPowersPad();
     TestBodySlotGeometry();
     TestBodySlotMachine();
     TestBodySlotHolding();

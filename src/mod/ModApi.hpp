@@ -80,6 +80,9 @@ struct Panel;
 namespace vr::squad_place {
 struct View;
 }
+namespace vr::squad_power_wheel {
+struct View;
+}
 namespace vr::conversation_world {
 struct State;
 }
@@ -109,7 +112,7 @@ struct Event;
 // `controllers`. The controller-aim branch had {view, setHandAim}; the review-fix branch (commit
 // f95d01d) had {u32 controllerStateSize, setProcessEventCallback}. Version 4 is their merge. So a
 // mod reads nothing past `controllers` from a v3 host: `view` and `setHandAim` only from v4 on.
-inline constexpr int kHostServicesVersion = 50;
+inline constexpr int kHostServicesVersion = 51;
 
 // HostServices::mainMenu's bits (v16).
 inline constexpr std::uint32_t kMainMenuOpen = 1u;   // our main menu is open
@@ -512,7 +515,21 @@ struct HostServices {
 
     // v50: the LE2 Skycar's chassis and moving steering grips, sampled on the game thread.
     bool (*readSkycarSeat)(vr::skycar_seat::Frame*) = nullptr;
+
+    // v51: the squad's power wheel at the right hand (core/vr/SquadPowerWheel's View; game/SquadPowerWheel, the owner 2026-12-01):
+    // while it's open the mod sends it each game tick (the squadmates' powers down its two sides, the lit one, where it stands);
+    // the host draws it with the power wheel's look on squad placement's canvas, and says closed once it's 250 ms old. The mod
+    // sends only if squadPowerWheelSize matches its sizeof(View). Any thread.
+    std::uint32_t squadPowerWheelSize = 0;
+    void (*setSquadPowerWheel)(vr::squad_power_wheel::View const* view) = nullptr;
 };
+
+// The host's v51 squad power wheel, or null from an older host (the wheel then works undrawn).
+inline auto SquadPowerWheelPublisher(HostServices const* host) -> void (*)(vr::squad_power_wheel::View const*) {
+    return host != nullptr && host->version >= 51 &&
+        host->servicesSize >= offsetof(HostServices, setSquadPowerWheel) + sizeof(HostServices::setSquadPowerWheel)
+        ? host->setSquadPowerWheel : nullptr;
+}
 
 // The host's v49 gun hand, or null from an older host (the gun then stays in the right hand).
 inline auto GunHandPublisher(HostServices const* host) -> void (*)(int) {

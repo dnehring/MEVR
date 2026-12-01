@@ -938,6 +938,44 @@ std::string Give(sc::Action const& action) {
     return GiveResolved(action, std::nullopt, {});
 }
 
+std::string GivePower(int squadIndex, ue3::Name power, ue3::Object* target, std::optional<engine::UnrealVector> point, bool& ok) {
+    ok = false;
+    ue3::Object* controller = nullptr;
+    if (!LayerReady() || !Functions(controller) || controller == nullptr) {
+        return "refused: the squad's order functions aren't reachable now";
+    }
+    Recipient rc;
+    for (squad_weapons::MemberView const& m : squad_weapons::Members(true)) {
+        if (m.squadIndex == squadIndex) {
+            rc = {m.squadIndex, squad_context::LetterOf(m.classId), m.name, m.pawn};
+        }
+    }
+    if (rc.pawn == nullptr) {
+        return std::format("refused: no squadmate {} in the squad now", squadIndex);
+    }
+    if (target != nullptr) {
+        point.reset();  // an enemy: the order's own target (a place power aimed at an enemy goes to the enemy)
+    }
+    hand_calibration::SquadOrders const s = hand_calibration::GetSquadOrders();
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+    std::string const route = "native";
+#else
+    // ME1: the tactical order takes no target (ApplyTacticalOrders picks its own), so a chosen enemy goes to the member's AI.
+    std::string const route = target != nullptr ? std::string("ai") : s.powerRoute;
+#endif
+    std::string const result = CallUsePower(controller, rc, power, target, route, point);
+    ok = result.find("refused") == std::string::npos && result.find("not called") == std::string::npos &&
+         result.find("wasn't found") == std::string::npos && result.find("unavailable") == std::string::npos &&
+         result.find("no AI controller") == std::string::npos;
+    gLast = std::format("{}'s {}{} by the squad's power wheel ({} route) -> {}", rc.name, ue3::runtime::NameText(power),
+        target != nullptr ? std::format(" at {}", ue3::runtime::FullName(target))
+        : point          ? std::format(" at ({:.0f}, {:.0f}, {:.0f})", point->x, point->y, point->z)
+                         : std::string(),
+        route, result);
+    log::Info("squad orders: {}", gLast);
+    return result;
+}
+
 std::string GiveAt(sc::Action const& action, engine::UnrealVector const& point, bool untilCalledBack) {
     sp::StandingHint hint;
     if (untilCalledBack) {

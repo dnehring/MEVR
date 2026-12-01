@@ -85,6 +85,44 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
   `hapticPulseHz`/`hapticContinuous`, no host change; what each runtime and controller renders of them, and a PCM path for
   Link: research/105); logs `... counted though the trigger was let go`, `... wound up to N% ... not cast`. Logs `power wheel:`; snapshot `"mod"."powerWheel"`, layers `powerwheel`, `powerhint`, `powerlock`.
 
+## The squad's power wheel at the right hand
+
+- **The right stick click opens the squad's powers at the right hand** (the owner, 2026-12-01: "emulate how we do our own power
+  selection wheel and then map that to the right analog stick ... a left side and a right side ... when we click A to target, it
+  then closes the squad menu on the right hand"; his answers the same day: the target is "the same as shepards targetting for now",
+  and one order per opening). It replaces the game's own power wheel on the click, every game. Rules `core/vr/SquadPowerWheel`
+  (unit-tested, `tests/SquadPowerWheelTests.cpp`), the mod's `game/SquadPowerWheel`, the host's drawing in `plugin/PowerWheel`
+  (`SquadPowersLayer`, HostServices v51 `setSquadPowerWheel`, on squad placement's canvas `squadwheel`: never up together).
+  **Opening:** `game/Holsters`' toggle (`gamepad::PowerHoldFromStickClick`: a tap or a hold opens, the next press closes, a double
+  click stays the recenter) asks it open; on foot in VR, a squadmate with a power, combat enabled, nothing else holding the hands
+  (the left-hand wheel, the squad's weapon wheel, Y's placement, our menu) it opens at the right palm, fixed in the room, facing
+  the eyes, `power_wheel::Place`'s way; else a buzz and a log line why. **The game pauses** as under the game's own wheel (ME1's
+  `SFXGameModePowerWheel.Activated` paused the world: research/55 section 2): `menu_pause::HoldFor`, the main menu's pause (ME1
+  `WorldInfo.PauseGame`, ME2 `bPlayersOnly`, ME3 `BioWorldInfo.PauseGame` with its admission), held while it's open.
+  **The layout:** the first squadmate's powers down the left side, the second's down the right, each side's name at its top
+  corner (`squad_power_wheel::MakeLayout`: a 24-degree gap at the top between the sides, 64 at the bottom where the forearm comes
+  in and the light comes from; tiles at most 44 degrees apart, centred on their side, every tile the narrowest side's width; one
+  squadmate round the whole wheel), the wheel 0.42 m wide up to four a side and 0.045 m wider for each more (0.60 m at eight,
+  `WidthFor`). The roster is each game's own (`power_wheel::SquadRoster`: ME1's behaviour's `m_powers`, trained, the power table's
+  under a henchman suffix too, else left off with a log line; ME2's power manager with its evolved instances, an ammo power not
+  dimmed for Shepard's gun; ME3's native powers), read every 0.25 s while open; the look is the power wheel's (dim when the game
+  won't let it be used, the cooldown ring). **Picking:** the right hand's travel from the centre (2.5 cm dead zone, 6 degrees to
+  change) or the right stick pushed past half picks, a tick in the right hand. **The target is Shepard's targeting, lent**
+  (`power_wheel::Lend`/`TickLent`): the left hand pointing (raised `lockReachM` ahead of the eyes), else the gun's target, else
+  the automatic pick by the hand and the gaze; with the arm down the head's ray stands in for the hand's (a place power at
+  Shepard's feet otherwise), and the seek takes the gaze too; the marker (`powerlock`) shows the squadmate's power's icon and
+  readiness; nothing of Shepard's is pushed, gestured or cast meanwhile (`TickLock` stands down while it's open). **A orders it**
+  (`gamepad::Options::squadPowers`, `kFlagSquadPowers`: A pressed while it's open and the right stick are kept from the game,
+  game/comfort doesn't turn): enabled and not cooling down, an aimed power takes what the marker shows (`TakeLentAim`: the locked
+  enemy, else the sought one, else a place power's spot; none: refused), the game runs again and `squad_orders::GivePower` sends
+  each game's own order (ME1: the member's `BioAiController.AddUsePower` with the target, `[SquadOrders] powerRoute` without one;
+  ME2: `HenchmanOrderUsePower` then `OnPowerOrdered`; ME3: `SquadOrderUsePower` with the target), a pulse, the wheel closes. A
+  refusal keeps it open: the lit tile's outline flashes red, a soft buzz, the log says why. The click again, our menu, a
+  conversation or leaving foot closes it with nothing ordered. Console: `mevr squadpowers [open|close|hand x y|pick n|stick x
+  y|a|roster|status]` (no controllers needed); logs `squad power wheel:`, `power wheel: Shepard's targeting lent to the squad's
+  ...`, `squad orders: ... by the squad's power wheel`; snapshot `"mod"."squadPowerWheel"`, `"mod"."powerWheel"."lent"`,
+  `"mod"."menuPause"."heldBySquadPowerWheel"`. Not run in the game yet: notes/headset-checklist.md.
+
 ## The power VFX
 
 - **The power VFX** (T59, [research/86](../../research/86-powers-and-vfx.md) sections 7-9; the owner, 2026-11-23: our own renderer for

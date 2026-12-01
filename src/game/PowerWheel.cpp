@@ -23,6 +23,7 @@
 #include "game/PowerVfx.hpp"
 #include "game/SequelPowers.hpp"
 #include "game/Player.hpp"
+#include "game/SquadPowerWheel.hpp"
 #include "game/SquadWeapons.hpp"
 #include "game/SupportGrip.hpp"
 #include "game/Throwables.hpp"
@@ -2463,8 +2464,121 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
     publish();
 }
 
+// ---- Shepard's targeting lent to the squad's power wheel (game/SquadPowerWheel; the owner, 2026-12-01) ---------------------------
+std::optional<Lent> gLent;          // this tick's lent power (Lend); nullopt: Shepard's own
+std::string gLentName;              // the lent power's name at the last tick (a change is logged)
+bool gLentReady = false;            // the last lent tick could aim (on foot, a head-tracked view)
+ue3::Object* gLentPawn = nullptr;   // ...and its pawn and ray: where TakeLentAim seeks from
+engine::UnrealVector gLentFrom{};
+engine::UnrealVector gLentDirection{};
+bool gLentRaised = false;           // the left hand was raised: its ray, else the head's
+std::uint64_t gLentLocks = 0, gLentTaken = 0;
+
+// The lock, the seek and a place power's spot for the lent power, as TickLock runs them for the equipped one, with three
+// differences: no push, gesture or biotic casts (A on the squad's wheel orders); the left hand's ray only while the arm is raised,
+// else the head's (the hand down at the side would put a place power at Shepard's feet); the seek by the gaze too.
+void TickLent(Link const& link, vr::host_view::State const& view, vr::controllers::State const& controllers, ue3::Object* pawn,
+    bool onFoot, pw::LockView& marker) {
+    pw::LockSettings const& s = gLockSettings;
+    Lent const lent = *gLent;
+    gLentReady = false;
+    std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
+    char const* const why = !onFoot ? "not on foot" : pawn == nullptr ? "no pawn" : (!frame || !view.valid) ? "no head-tracked world view" : nullptr;
+    if (why != nullptr || lent.info == nullptr) {
+        gLockWhy = why != nullptr ? why : "lent nothing";
+        gLock = {};
+        gTarget = nullptr;
+        ClearSought(gLockWhy.c_str());
+        return;
+    }
+    gLockWhy = "lent to the squad's power wheel";
+    if (gLentName != lent.info->name) {
+        gLentName = lent.info->name;
+        log::Info("power wheel: Shepard's targeting lent to the squad's {} ({})", gLentName,
+            lent.info->aim == pw::Aim::None ? "it aims at nothing" : lent.info->aim == pw::Aim::Target ? "an enemy" : "an enemy or a place");
+    }
+    bool const hand = controllers.active && controllers.left.aimValid;
+    XrVector3f const forwardFlat = HeadForwardFlat(view.head.orientation);
+    float const reach = hand ? (controllers.left.aim.position.x - view.head.position.x) * forwardFlat.x +
+                                   (controllers.left.aim.position.z - view.head.position.z) * forwardFlat.z
+                             : 0.0f;
+    gLentRaised = hand && reach >= s.reachM;
+    XrPosef const aim = gLentRaised ? controllers.left.aim : view.head;
+    double const upm = frame->unitsPerMeter > 0.0 ? frame->unitsPerMeter : engine::kUnitsPerMeter;
+    engine::UnrealVector const origin = engine::ToWorld(*frame, aim.position);
+    engine::UnrealVector const direction = engine::OrientationToWorld(*frame, aim.orientation).forward;
+    engine::UnrealVector const eye = engine::ToWorld(*frame, view.head.position);
+    engine::UnrealVector const gaze = engine::OrientationToWorld(*frame, view.head.orientation).forward;
+    if (lent.info->aim != pw::Aim::None) {
+        Scan(pawn, origin, direction, eye, gaze, upm, s, lent.object);
+    }
+    std::vector<pw::LockCandidate> candidates;
+    for (Seen const& seen : gSeen) {
+        candidates.push_back({reinterpret_cast<std::uint64_t>(seen.pawn), seen.angleDeg, seen.gazeDeg, seen.distanceM, seen.visible, seen.gunDeg});
+    }
+    std::uint64_t const id = lent.info->aim != pw::Aim::None ? pw::UpdateLock(gLock, candidates, gClock, s) : 0;
+    ue3::Object* target = nullptr;
+    for (Seen const& seen : gSeen) {
+        if (reinterpret_cast<std::uint64_t>(seen.pawn) == id) {
+            target = seen.pawn;
+            gTargetAt = seen.at;
+            gTargetVisible = seen.visible;
+            if (target != gTarget) {
+                ++gLentLocks;
+                log::Info("power wheel: the squad's {} locked on {} ({:.1f} m, {:.1f} deg from the {}'s ray, {:.1f} from the gaze, {}; {})",
+                    lent.info->name, NameOf(target), seen.distanceM, seen.angleDeg, gLentRaised ? "left hand" : "head", seen.gazeDeg,
+                    GunText(seen), LockWhy());
+                if (link.haptic != nullptr && gSettings.haptic > 0.0f) {
+                    link.haptic(0, 0.02f, gSettings.haptic);
+                }
+            }
+        }
+    }
+    gTarget = target;
+    engine::UnrealVector from = Plus(origin, Scaled(direction, 0.06 * upm));
+    UpdateSought(pawn, from, direction, true, lent.info->aim != pw::Aim::None, target != nullptr, false);
+    if (target == nullptr && gSought.pawn == nullptr && lent.info->aim == pw::Aim::Place) {
+        gPlace = Land(pawn, origin, direction, s.rangeM * upm);
+    }
+    gLentPawn = pawn;
+    gLentFrom = from;
+    gLentDirection = direction;
+    gLentReady = true;
+    Power shown;
+    shown.object = lent.object;
+    shown.info = lent.info;
+    shown.label = lent.info->label;
+    shown.cooldown = lent.cooldown;
+    shown.enabled = lent.enabled;
+    FillMarker(marker, shown, lent.info->discipline, target, *frame);
+}
+
 void TickLock(Link const& link, vr::host_view::State const& view, vr::controllers::State const& controllers, ue3::Object* controller,
     ue3::Object* pawn, bool onFoot) {
+    if (squad_power_wheel::IsOpen()) {
+        // The squad's power wheel is open (the game paused under it): Shepard's targeting is its, lent to the lit power, or
+        // stood down with nothing lit; nothing of Shepard's is pushed, gestured or cast by biotics meanwhile.
+        pw::LockView marker;
+        gSeen.clear();
+        gPlace.reset();
+        gPick = pw::AimPick::None;
+        gOmniAiming = false;
+        gSelfView = {};
+        gSelfCast = {};
+        if (gLent) {
+            TickLent(link, view, controllers, pawn, onFoot, marker);
+        } else {
+            gLentReady = false;
+            gLockWhy = "the squad's power wheel is open, nothing lit";
+            gLock = {};
+            gTarget = nullptr;
+            ClearSought("the squad's power wheel is open");
+        }
+        if (link.publishLock != nullptr) {
+            link.publishLock(&marker);
+        }
+        return;
+    }
     if (gBiotics) {
         TickBiotics(link, view, controllers, controller, pawn, onFoot);
         return;
@@ -2968,7 +3082,7 @@ void Tick(double deltaSeconds, Link const& link) {
         bool const down = controllers.active && (gBioTriggerDown ? left.trigger > 0.3f : left.trigger >= 0.5f);
         // Armed: a pull now would be the biotics' (so the game gets no LB or LT from it even on its first frame: AdjustPad).
         gBioTriggerArmed = gBiotics && gBioSettings.on && gBioSettings.requireTrigger && onFoot && !link.menuOpen && !gMachine.open &&
-                           !gHeldAfter && !support_grip::Held() && !squad_weapons::IsOpen();
+                           !gHeldAfter && !support_grip::Held() && !squad_weapons::IsOpen() && !squad_power_wheel::IsOpen();
         if (down && !gBioTriggerDown) {
             gBioTriggerOwned = gBioTriggerArmed;
             if (gBioTriggerOwned) {
@@ -3006,6 +3120,8 @@ void Tick(double deltaSeconds, Link const& link) {
         why = "the left controller isn't tracked";
     } else if (squad_weapons::IsOpen()) {
         why = "the squad's weapon wheel is open";
+    } else if (squad_power_wheel::IsOpen()) {
+        why = "the squad's power wheel is open";
     } else if (!CallBool(PlayerInput(controller), gIsCombatEnabledFn)) {
         why = "powers can't be used here (combat is disabled)";
     }
@@ -3545,7 +3661,7 @@ std::string StatusJson() {
                        "\"lock\": {{\"why\": {}, \"target\": {}, \"automatic\": {}, \"gun\": {}, \"seen\": {}, \"locks\": {}, "
         "\"pushes\": {}, \"casts\": {}, \"refused\": {}, \"lastCast\": {}, \"pick\": {}, \"sought\": {}, \"soughtHidden\": {}, "
         "\"soughtShows\": {}, \"soughtTaken\": {}, \"soughtSearches\": {}, \"soughtMsMax\": {}}}, \"castFreeze\": {{\"moments\": {}, \"freezes\": {}, "
-        "\"last\": {}, \"power\": {}}}, \"biotics\": {}}}",
+        "\"last\": {}, \"power\": {}}}, \"biotics\": {}, \"lent\": {}}}",
         gSettings.on ? "true" : "false", json::JsonString(gWhy), gMachine.open ? "true" : "false", gMachine.toggled ? "true" : "false",
         gMachine.serial, roster, gMachine.selected, json::JsonNumber(gView.hand.x), json::JsonNumber(gView.hand.y),
         json::JsonNumber(gView.pose.position.x), json::JsonNumber(gView.pose.position.y), json::JsonNumber(gView.pose.position.z),
@@ -3562,7 +3678,11 @@ std::string StatusJson() {
                     "\"last\": {}}}",
             gBioSettings.on ? "true" : "false", gBiotics ? "true" : "false", gBioTriggerOwned ? "true" : "false",
             json::JsonString(DescribeBiotics(gBioPowers)), JoinCounts(gBioCasts, ", "), JoinCounts(gBioRefused, ", "),
-            json::JsonString(gBioLast)));
+            json::JsonString(gBioLast)),
+        // Shepard's targeting lent to the squad's power wheel (game/SquadPowerWheel).
+        std::format("{{\"power\": {}, \"ready\": {}, \"ray\": {}, \"locks\": {}, \"taken\": {}}}",
+            json::JsonString(gLent && gLent->info != nullptr ? gLent->info->name : "none"), gLentReady ? "true" : "false",
+            json::JsonString(gLentRaised ? "left hand" : "head"), gLentLocks, gLentTaken));
 }
 
 void LogStats() {
@@ -3604,6 +3724,130 @@ void Shutdown(Link const& link) {
     gNoWay.clear();
     gTarget = nullptr;
     gLock = {};
+    gLent.reset();
+    gLentName.clear();
+    gLentReady = false;
+}
+
+// ---- The squad's power wheel (game/SquadPowerWheel) ------------------------------------------------------------------------
+
+namespace {
+#if !defined(MEVR_GAME_LE2) && !defined(MEVR_GAME_LE3)
+// ME1: a squadmate's power the table doesn't know by its own label may be the player's under a henchman's suffix
+// ("..._NPC", "..._Henchman"); else it's left off the squad's wheel (melee, healing, the armour emitter, as on the player's),
+// named once in the log so a missing power can be added to the table.
+std::vector<std::string> gSquadUnknown;
+pw::PowerInfo const* Me1SquadInfo(std::string const& label) {
+    if (pw::PowerInfo const* const known = pw::FindPower(label.c_str())) {
+        return known;
+    }
+    for (std::string_view const suffix : {"_NPC", "_Npc", "_npc", "_Henchman", "_HM"}) {
+        if (label.size() > suffix.size() && label.ends_with(suffix)) {
+            std::string const base = label.substr(0, label.size() - suffix.size());
+            if (pw::PowerInfo const* const known = pw::FindPower(base.c_str())) {
+                return known;
+            }
+        }
+    }
+    if (std::find(gSquadUnknown.begin(), gSquadUnknown.end(), label) == gSquadUnknown.end()) {
+        gSquadUnknown.push_back(label);
+        log::Info("power wheel: a squadmate's {} isn't in the power table: not on the squad's wheel", label);
+    }
+    return nullptr;
+}
+#endif
+}  // namespace
+
+std::vector<SquadPower> SquadRoster(ue3::Object* pawn) {
+    std::vector<SquadPower> out;
+    if (!ue3::runtime::IsAlive(pawn)) {
+        return out;
+    }
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+    for (Power const& p : ReadRoster(pawn, false)) {
+        if (p.info == nullptr || pw::IsNoPower(p.label.c_str())) {
+            continue;
+        }
+#if defined(MEVR_GAME_LE2)
+        // The player's roster dims an ammo power for Shepard's held weapon (Le2Power): a squadmate's isn't Shepard's.
+        bool const enabled = p.enabledCount > 0 && p.gameEnabled.value_or(true);
+#else
+        bool const enabled = p.enabled;
+#endif
+        out.push_back({p.object, p.name, p.label, p.info, p.cooldown, enabled});
+    }
+#else
+    ue3::Object* const behavior = gBehavior.Read<ue3::Object*>(pawn).value_or(nullptr);
+    auto const list = behavior != nullptr ? gPowers.ElementsOf(behavior) : std::nullopt;
+    if (!list) {
+        return out;
+    }
+    for (std::int32_t i = 0; i < list->count && i < 64; ++i) {
+        void* const slot = list->At(i);
+        ue3::Object* const power = slot != nullptr ? *static_cast<ue3::Object**>(slot) : nullptr;
+        if (power == nullptr || !ue3::runtime::IsAlive(power)) {
+            continue;
+        }
+        Power p;
+        p.object = power;
+        p.name = gPowerName.Read<ue3::Name>(power).value_or(ue3::Name{});
+        p.label = ue3::runtime::NameText(p.name);
+        p.enabledCount = gEnabledCount.Read<std::int32_t>(power).value_or(-1);
+        if (p.label.empty() || p.label == "None" || p.enabledCount == 0) {
+            continue;  // not trained
+        }
+        p.info = Me1SquadInfo(p.label);
+        if (p.info == nullptr) {
+            continue;
+        }
+        float const remaining = std::max(0.0f, gCooldownRemaining.Read<float>(power).value_or(0.0f));
+        float const total = gTotalCooldown.Read<float>(power).value_or(0.0f);
+        p.cooldown = total > 0.01f ? std::clamp(remaining / total, 0.0f, 1.0f) : (remaining > 0.0f ? 1.0f : 0.0f);
+        p.suppressed = gSuppressed.Read<std::int32_t>(power).value_or(-1);
+        ReadEnabled(p, power);
+        out.push_back({p.object, p.name, p.label, p.info, p.cooldown, p.enabled});
+    }
+    std::stable_sort(out.begin(), out.end(), [](SquadPower const& a, SquadPower const& b) { return a.info->discipline < b.info->discipline; });
+#endif
+    return out;
+}
+
+void Lend(std::optional<Lent> const& power) {
+    if (!power && gLent) {
+        // Given back: Shepard's targeting starts afresh (the squad's target isn't the equipped power's).
+        gLock = {};
+        gTarget = nullptr;
+        ClearSought("the squad's power wheel gave the targeting back");
+        gLentName.clear();
+        gLentReady = false;
+    }
+    gLent = power && power->info != nullptr ? power : std::nullopt;
+}
+
+AimTaken TakeLentAim(std::string const& what) {
+    AimTaken out;
+    if (!gLent || !gLentReady || gLent->info == nullptr || gLent->info->aim == pw::Aim::None) {
+        return out;
+    }
+    if (gTarget != nullptr && ue3::runtime::IsAlive(gTarget)) {
+        out.target = gTarget;
+        out.at = Plus(gTargetAt, {0.0, 0.0, kChestUnits});
+        out.pick = pw::AimPick::Locked;
+        log::Info("power wheel: {} takes the locked {} ({})", what, NameOf(gTarget), LockWhy());
+    } else if (auto found = TakeSought(gLentPawn, gLentFrom, gLentDirection, true, what)) {
+        out.target = found->seen.pawn;
+        out.at = Plus(found->seen.at, {0.0, 0.0, kChestUnits});
+        out.pick = pw::AimPick::Sought;
+    } else if (gLent->info->aim == pw::Aim::Place && gPlace) {
+        out.at = gPlace;
+        out.pick = pw::AimPick::Place;
+        log::Info("power wheel: {} takes the spot the {}'s ray meets ({:.0f}, {:.0f}, {:.0f})", what, gLentRaised ? "left hand" : "head",
+            gPlace->x, gPlace->y, gPlace->z);
+    }
+    if (out.pick != pw::AimPick::None) {
+        ++gLentTaken;
+    }
+    return out;
 }
 
 }  // namespace mevr::game::power_wheel

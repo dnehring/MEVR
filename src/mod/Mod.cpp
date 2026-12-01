@@ -132,6 +132,7 @@
 #include "game/SquadContext.hpp"
 #include "game/SquadOrders.hpp"
 #include "game/SquadPlace.hpp"
+#include "game/SquadPowerWheel.hpp"
 #include "game/BodyBase.hpp"
 #include "game/BodyScale.hpp"
 #include "game/Voice.hpp"
@@ -1172,6 +1173,27 @@ mevr::game::squad_place::Link SquadPlaceLink() {
     return link;
 }
 
+// Host renderer (HostServices v51): the squad's power wheel at the right hand (game/SquadPowerWheel), drawn if the host's View
+// matches ours.
+mevr::game::squad_power_wheel::Link SquadPowerWheelLink() {
+    using namespace mevr;
+    game::squad_power_wheel::Link link;
+    if (!gHostOwnsVr) {
+        return link;
+    }
+    if (gHost->version >= 9) {
+        link.haptic = gHost->hapticPulse;
+    }
+    if (auto* const publish = SquadPowerWheelPublisher(gHost);
+        publish != nullptr && gHost->squadPowerWheelSize == sizeof(vr::squad_power_wheel::View)) {
+        link.publish = publish;
+    }
+    if (MEVR_HOST_HAS(mainMenu) && gHost->mainMenu != nullptr) {
+        link.menuOpen = (gHost->mainMenu() & (kMainMenuOpen | kOmniRailOpen)) != 0;
+    }
+    return link;
+}
+
 // Host renderer: the physical vent (research/45): the left grip's report (v11) and the controller pulses (v9/v10).
 mevr::game::vent::Link VentLink() {
     using namespace mevr;
@@ -1242,7 +1264,7 @@ bool ActionMenuOpen() {
     return (MEVR_HOST_HAS(mainMenu) && gHost->mainMenu != nullptr &&
             (gHost->mainMenu() & (kMainMenuOpen | kOmniRailOpen)) != 0) ||
         game::world_ui::WristScreenUp() || game::view_anchor::Held() ||
-        game::power_wheel::IsOpen() || game::squad_weapons::IsOpen();
+        game::power_wheel::IsOpen() || game::squad_weapons::IsOpen() || game::squad_power_wheel::IsOpen();
 }
 bool ActionCalibrating() {
     using namespace mevr;
@@ -1275,6 +1297,7 @@ char const* ActionSceneWhy() {
     if (game::world_ui::WristScreenUp()) return "a game screen is up on the wrist";
     if (game::view_anchor::Held()) return "the view is held (a game screen or a scene)";
     if (game::power_wheel::IsOpen()) return "the power wheel is open";
+    if (game::squad_power_wheel::IsOpen()) return "the squad's power wheel is open";
     if (game::squad_weapons::IsOpen()) return "the squad's weapon wheel is open";
     if (ActionCalibrating()) return "calibrating";
     auto* pc = game::player::Controller();
@@ -1633,7 +1656,7 @@ void PublishStatus() {
         "\"weapon\": {{\"type\": {}, \"key\": \"0x{:X}\", \"status\": {}}}, "
         "\"supportGrip\": {{\"held\": {}, \"blend\": {}}}, \"holsters\": {}, \"squad\": {}, \"sights\": {}, \"scopeCapture\": {}, \"throwables\": {}, \"vent\": {}, \"reload\": {}, "
         "\"posture\": {}, \"viewLevel\": {}, \"gunKick\": {}, \"calibration\": {}, \"menuPause\": {}, \"gameMenu\": {}, \"torso\": {}, \"comfort\": {}, \"stance\": {}, \"interact\": {}, "
-        "\"fingers\": {}, \"hudPieces\": {}, \"mako\": {}, \"makoGunner\": {}, \"cockpitProbe\": {}, \"makoControls\": {}, \"spectator\": {}, \"galaxyMap\": {}, \"worldUi\": {}, \"squadContext\": {}, \"squadOrders\": {}, \"squadAck\": {}, \"voice\": {}, \"powerWheel\": {}, \"guiCursor\": {}, \"vrCover\": {}, \"squadPlace\": {}, \"bodyScale\": {}, \"conversationWorld\": {}, \"sprint\": {}, \"soundPlace\": {}, \"cameraCollision\": {}, \"cameraShake\": {}}}",
+        "\"fingers\": {}, \"hudPieces\": {}, \"mako\": {}, \"makoGunner\": {}, \"cockpitProbe\": {}, \"makoControls\": {}, \"spectator\": {}, \"galaxyMap\": {}, \"worldUi\": {}, \"squadContext\": {}, \"squadOrders\": {}, \"squadAck\": {}, \"voice\": {}, \"powerWheel\": {}, \"guiCursor\": {}, \"vrCover\": {}, \"squadPlace\": {}, \"squadPowerWheel\": {}, \"bodyScale\": {}, \"conversationWorld\": {}, \"sprint\": {}, \"soundPlace\": {}, \"cameraCollision\": {}, \"cameraShake\": {}}}",
         json::JsonString(__DATE__ " " __TIME__), gHooked ? "true" : "false", mode ? std::to_string(*mode) : std::string("null"),
         NoHeadset() ? "true" : "false", game::arm_ik::Enabled() ? "true" : "false", json::JsonString(game::arm_ik::Status()),
         json::JsonString(game::arm_ik::HandSource()), game::arm_ik::RightHandAimsGun() ? "true" : "false",
@@ -1645,7 +1668,7 @@ void PublishStatus() {
         game::view_level::StatusJson(), game::gun_kick::StatusJson(), game::body_calibration::StatusJson(), game::menu_pause::StatusJson(), game::game_menu_request::StatusJson(),
         game::body_follow::StatusJson(), game::comfort::StatusJson(), game::combat_stance::StatusJson(),
         game::interact::StatusJson(), game::fingers::StatusJson(), game::hud_pieces::StatusJson(), game::mako::StatusJson(), game::mako_gunner::StatusJson(), game::cockpit_probe::StatusJson(), game::mako_controls::StatusJson(),
-        game::spectator::StatusJson(), game::galaxy_map::StatusJson(), game::world_ui::StatusJson(), game::squad_context::StatusJson(), game::squad_orders::StatusJson(), game::squad_ack::StatusJson(), game::voice::StatusJson(), game::power_wheel::StatusJson(), game::gui_cursor::StatusJson(), game::vr_cover::StatusJson(), game::squad_place::StatusJson(), game::body_scale::StatusJson(),
+        game::spectator::StatusJson(), game::galaxy_map::StatusJson(), game::world_ui::StatusJson(), game::squad_context::StatusJson(), game::squad_orders::StatusJson(), game::squad_ack::StatusJson(), game::voice::StatusJson(), game::power_wheel::StatusJson(), game::gui_cursor::StatusJson(), game::vr_cover::StatusJson(), game::squad_place::StatusJson(), game::squad_power_wheel::StatusJson(), game::body_scale::StatusJson(),
         game::conversation_world::StatusJson(), game::sprint::StatusJson(), game::sound_place::StatusJson(), game::camera_collision::StatusJson(), game::camera_shake::StatusJson());
     // Blocks of modules added since (appended before the closing brace, so the long list above stays as it is).
     std::string full = status;
@@ -1845,6 +1868,7 @@ void Heartbeat() {
         game::squad_context::LogStats();
         game::squad_orders::LogStats();
         game::squad_place::LogStats();
+        game::squad_power_wheel::LogStats();
     game::body_scale::LogStats();
     game::body_base::LogStats();
         game::conversation_world::LogStats();
@@ -2235,6 +2259,9 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         game::voice::Tick(deltaSeconds, VoiceLink());  // before the flat orders: the radio claims its squeeze
         game::squad_orders::Tick(deltaSeconds, SquadOrdersLink());
         game::squad_place::Tick(deltaSeconds, SquadPlaceLink());  // the right B's arc: a move through the same dispatcher
+        // The squad's power wheel at the right hand (the right stick click), after the power wheel's tick, whose lent targeting is
+        // this tick's.
+        game::squad_power_wheel::Tick(deltaSeconds, SquadPowerWheelLink());
         // Which hand holds the gun (research/89): after every feature that claims the free hand's squeeze this tick; the host
         // swaps the hands in its next sample while the gun is in the left.
         game::gun_hand::Tick(deltaSeconds, {GunHandPublisher(gHost)});
@@ -2546,6 +2573,7 @@ MEVR_MOD_API void MevrModShutdown() {
     game::squad_context::Shutdown();
     game::squad_orders::Shutdown();
     game::squad_place::Shutdown();
+    game::squad_power_wheel::Shutdown(SquadPowerWheelLink());
     game::body_scale::Shutdown();
     game::body_base::Shutdown();
     game::squad_ack::Shutdown();

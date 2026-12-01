@@ -49,12 +49,12 @@ rows the change touches.
 ## Totals
 
 <!-- parity:totals -->
-100 rows.
+101 rows.
 
 | game | shared | adapted | forked | missing | n/a | present and verified (V) | present, unverified (U) |
 |---|---|---|---|---|---|---|---|
-| LE2 | 24 | 57 | 2 | 9 | 6 | 64 | 19 |
-| LE3 | 24 | 57 | 3 | 7 | 8 | 42 | 42 |
+| LE2 | 25 | 57 | 2 | 9 | 6 | 64 | 20 |
+| LE3 | 25 | 57 | 3 | 7 | 8 | 42 | 43 |
 
 Cells not in the ledger's form (`**kind** V|U ...`):
 
@@ -296,6 +296,7 @@ The [technique groups](#renderer-techniques-by-group) summary follows the table.
 | G61 | Biotics round cover, automatic (`core/vr/PowerArc`, `game/PowerArc`, `game/PowerWheel` `Seek`, `bolt::Event::bend`; research/86 sections 10.10-10.11, T59): the gentlest clear curve from the palm (left, right, over, a late hook), a lock kept 3 s behind cover, a push with nothing locked seeking within 25 degrees; enemy first (section 10.11: every aimed power takes the lock, else the sought enemy, else a place power's spot; the marker shows it before the push, a hidden one with its own look); fixture `tools/power-arc-cover.ps1`; ME1 V: the bolt draws the curve (no projectile of the game's); mercenaries wholly hidden behind UNC20's rocks sought round or over and hit: Throw thrown, Lift lifted, Warp health 45 to 39 (sessions `2026-11-24_19-04-48-archidden1`, `..._19-09-54-archidden1`); enemy first: the marker showed the hidden mercenary 4.5-7 s before each push and the push took it, Throw killed it, Lift lifted it (session `2026-11-24_22-03-49-efirst1`) | **shared** V: drones wholly hidden from the hand sought, the game's projectile steered over (`AcquiredTarget` off), gone off 0.28-0.65 m from the chest; in the Explode's call Throw killed one, Pull shields 180 to 146, Warp 180 to 16 (session `20261124-181814-420-LE2-archidden`); enemy first: the marker showed the hidden drone 3.4-15 s before each push and the push took it, Throw, Pull (lifted, killed) and Warp (shields 180 to 14) (sessions `20261124-213104-525-LE2-archidden`, `20261124-214825-597-LE2-archidden`) | **shared** V: troopers spawned behind cover (`mevr spawnarch`) sought round the left, the game's projectile steered (`bSeekingEnabled` off), gone off 0.37-0.48 m from the chest: Throw thrown, health 251 to 85, Pull 251 to 190, Warp 251 to 60 (session `20261124-185028-879-LE3-archidden3`); enemy first: each push on the tick the marker showed the hidden trooper took it, Throw 251 to 144, Warp 251 to 60, Pull 251 to 201 (sessions `20261124-215622-949-LE3-archidden3`, `20261124-220058-088-LE3-archidden3`) | The headset; an enemy moving while the power flies. |
 | G62 | The gun in either hand (`game/GunHand`, `core/vr/GunHand`, `core/vr/Handedness`, `core/ik/HandMirror`, `engine/BonePose` `Mirror`; HostServices v49 `setGunHand`; research/89; the owner 2026-11-24: the squad's and the powers' controls mirror to the free hand): the free hand draws at a holster, a pass by letting go with the gun hand while both hold it; the host publishes the controllers in role order (the sticks kept), the writer mirrors the hold onto Shepard's left arm (ported from the unmerged left-hand-mode branch); built, unit-tested (tests/GunHandTests.cpp); ME1 V on the fake headset 2026-11-24 (research/89 section 6: the pass, the left-hand hold, the left hand's own draw) | **shared** U: the same (ME2's Prop01 under the right wrist, research/le2-vrik.md) | **shared** U: the same; ME3's Prop01 [verify] | All: on the fake headset `mevr gunhand left` with a gun drawn and a hand replay, the snapshot's left hand on the gun; a replayed left-grip draw at a holster (research/89 section 6); then the headset. |
 | G63 | Traversal, mount and fall (ME1: `BioActiveMount`/`BioActiveFall` observed by `game/Le1Traversal.inc`, the one traversal system's ME1 adapter in `game/Traversal`; research/81 sections 3.4 and 8, T57; the owner's D10 (a)) | **n/a**: ME2 has no mount and fall (its vault and climb are the sequel-only vault row) | **n/a**: ME3's whole-body moves are ladders, vaults, climbs and gap jumps (the sequel-only rows) | ME1 itself: built U (`traversal::Moving()`/`FloorMoving()` through a mount or fall, the cue at `Engine.Pawn.m_vBioMountLocation`), not run in a game: a mount at a volume on the fake headset (Feros `BIOA_FRE34`, 40 volumes), `traversal LE1:` lines and `floor lock: a traversal move began`. |
+| G64 | The squad's power wheel at the right hand, on the right stick click (`core/vr/SquadPowerWheel`, `game/SquadPowerWheel`, host `plugin/PowerWheel` `SquadPowersLayer`, HostServices v51 `setSquadPowerWheel`; its roster `power_wheel::SquadRoster`, Shepard's targeting lent through `power_wheel::Lend`/`TakeLentAim`, the orders `squad_orders::GivePower`, the pause `menu_pause::HoldFor`; docs/systems/powers.md; the owner 2026-12-01, replacing the game's own power wheel on the click): ME1 built U, the layout and one opening unit-tested (`tests/SquadPowerWheelTests.cpp`), not run in a game | **shared** U: one module; the roster ME2's power manager (`Le2Power`, an ammo power not dimmed for Shepard's gun), the order G31's `HenchmanOrderUsePower` + `OnPowerOrdered` | **shared** U: one module; the roster ME3's native powers (`Le3Power`), the order G31's `SquadOrderUsePower` with the target | ME1 first on the fake headset with a squad and hostiles: `mevr squadpowers open`, `pick <n>`, `a`, then `squad orders: ... by the squad's power wheel` and the squadmate's cast (ME1's `AddUsePower` route with a target is [verify]); the sequels the same on Save 4 (ME2) and the combat fixture (ME3); then the headset (notes/headset-checklist.md). |
 
 ### Sequel-only systems
 
@@ -570,7 +571,7 @@ table below stays as the map of where each row's work was written before.
 | G24 | docs/le2-validation-coverage.md "Hacking and bypass" |
 | G25 | docs/galaxy-projector-handoff.md "Remaining work" 1-5; docs/le2-m6-implementation-guide.md G; research/le3-galaxy.md; L3-9 |
 | G27, G28 | docs/le2-m6-implementation-guide.md A; docs/le2-continuation-plan.md M6 table (wrist/gun, labels); L3-4 |
-| G29-G35, G57 | docs/le2-m6-implementation-guide.md B-E; docs/le2-m6-squad-implementation.md; research/55; research/70; research/le3-powers.md; research/le3-squad.md; L3-6 |
+| G29-G35, G57, G64 | docs/trilogy-plan.md T46 (G64, 2026-12-01); docs/le2-m6-implementation-guide.md B-E; docs/le2-m6-squad-implementation.md; research/55; research/70; research/le3-powers.md; research/le3-squad.md; L3-6 |
 | G36, G38 | research/le2-conversations-in-world.md (G36, release scope since 2026-11-19); docs/le2-m6-implementation-guide.md F; **none** for sound placement |
 | G41, G42, G43 | docs/le2-port-implementation-plan.md P4 (reload); research/le3-melee-audit.md, L3-7 |
 | G44 | docs/le2-continuation-plan.md M6 ("the Hammerhead has its own later pass"); docs/le2-from-le1.md 3.8; P8 |
@@ -658,9 +659,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 78 | 76 | 63 | run 91, out 5, ungated 32, unreferenced 11, unbuilt 4 | 29 of 77 | 90 |
-| LE2 | halcyon-le2 | 81 | 70 | 61 | run 83, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 69 of 77 | 4 |
-| LE3 | halcyon-le3 | 82 | 68 | 62 | run 82, ready 8, out 13, ungated 32, unreferenced 5, unbuilt 3 | 70 of 77 | 2 |
+| LE1 | halcyon-le1 | 78 | 77 | 64 | run 92, out 5, ungated 32, unreferenced 11, unbuilt 4 | 29 of 77 | 90 |
+| LE2 | halcyon-le2 | 81 | 71 | 62 | run 84, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 69 of 77 | 4 |
+| LE3 | halcyon-le3 | 82 | 69 | 63 | run 83, ready 8, out 13, ungated 32, unreferenced 5, unbuilt 3 | 70 of 77 | 2 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -779,7 +780,7 @@ defined in the tool's header:
 ### Host core files per game
 
 <!-- parity:core -->
-In all three hosts (65): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `Version`, `Window`, `d3d11/ShaderReflect`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/DepthLayer`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Handedness`, `vr/Haptics`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/QuestPacing`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/Spectator`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Traversal`, `vr/Upscale`, `vr/VfxBolt`, `vr/VfxDash`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`.
+In all three hosts (66): `Exe`, `ExeCheck`, `Hook`, `Hotkey`, `Ini`, `Json`, `Log`, `PngFile`, `Version`, `Window`, `d3d11/ShaderReflect`, `gfx/Raster`, `gfx/Swf`, `gfx/SwfFont`, `voice/ScriptMatch`, `vr/AimRay`, `vr/Calibration`, `vr/CineScreen`, `vr/Colour`, `vr/CombatStance`, `vr/Comfort`, `vr/Controllers`, `vr/ConversationWorld`, `vr/DepthLayer`, `vr/FloorLock`, `vr/FrameProbe`, `vr/GalaxyHologram`, `vr/GalaxyMap`, `vr/GameMenuRequest`, `vr/GamePointer`, `vr/GuiEvents`, `vr/Handedness`, `vr/Haptics`, `vr/HostView`, `vr/HudPieces`, `vr/ImageConvert`, `vr/InteractLabel`, `vr/LayerComposite`, `vr/MenuPointer`, `vr/MetricStereo`, `vr/OmniRail`, `vr/OverlayPlacement`, `vr/PoseRecording`, `vr/PowerWheel`, `vr/PresentationHold`, `vr/QuestPacing`, `vr/Recenter`, `vr/ScopeArt`, `vr/ScopeCapture`, `vr/ScreenMatrix`, `vr/Sights`, `vr/Spectator`, `vr/SquadMenu`, `vr/SquadPlace`, `vr/SquadPowerWheel`, `vr/TestRequest`, `vr/Thespian`, `vr/TransitionFade`, `vr/Traversal`, `vr/Upscale`, `vr/VfxBolt`, `vr/VfxDash`, `vr/WheelCrop`, `vr/WorldUi`, `xr/Floor`, `xr/Input`.
 
 | src/core (host) | LE1 | LE2 | LE3 |
 |---|---|---|---|
@@ -853,6 +854,7 @@ Helpers applied, in order:
 | `setSight` | WithSights | WithSights | WithSights |
 | `setSpectator` | WithSpectator | WithSpectator | WithSpectator |
 | `setSquadPlace` | BuildServices | BuildServices | BuildServices |
+| `setSquadPowerWheel` | BuildServices | BuildServices | BuildServices |
 | `setStatus` | WithRenderer | WithRenderer | WithRenderer |
 | `setSupportGrip` | WithPadMerge | WithPadMerge | WithPadMerge |
 | `setThespian` | WithLe1ExtraUi | BuildServices | BuildServices |
@@ -1010,6 +1012,7 @@ Helpers applied, in order:
 | `game/SquadContext` | run | run (ME1-only handles) | run (ME1-only handles) |
 | `game/SquadOrders` | run | run (ME1-only handles) | run (ME1-only handles) |
 | `game/SquadPlace` | run | run | run |
+| `game/SquadPowerWheel` | run | run | run |
 | `game/SquadWeapons` | run | run | run |
 | `game/SupportGrip` | ungated | ungated | ungated |
 | `game/SystemSettings` | ungated | ungated | ungated |

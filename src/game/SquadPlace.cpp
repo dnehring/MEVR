@@ -18,6 +18,7 @@
 #include "game/PowerWheel.hpp"
 #include "game/SquadContext.hpp"
 #include "game/SquadOrders.hpp"
+#include "game/SquadPowerWheel.hpp"
 #include "game/SquadWeapons.hpp"
 #include "game/ViewAnchor.hpp"
 #include "ue3/Handles.hpp"
@@ -332,7 +333,7 @@ void Tick(double deltaSeconds, Link const& link) {
     XrVector3f const palm = controllers.left.gripValid ? controllers.left.grip.position : controllers.left.aim.position;
     auto members = squad_weapons::Members();
     bool usable = s.enabled && s.place && !melee && !link.menuOpen && onFoot && frame.has_value() && (tracked || simulated) &&
-        !squad_weapons::IsOpen() && !power_wheel::IsOpen();
+        !squad_weapons::IsOpen() && !power_wheel::IsOpen() && !squad_power_wheel::IsOpen();
     // Y is placement's on foot in the head-tracked world (kept from the game: ME1's medi-gel moves to B, the sequels' quick
     // power 3 is gone), whether or not this press can place.
     gOwnsY = s.enabled && s.place && onFoot && frame.has_value() && tracked && !link.menuOpen;
