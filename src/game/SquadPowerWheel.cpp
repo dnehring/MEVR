@@ -137,6 +137,16 @@ void RefreshRoster() {
     gWidthM = spw::WidthFor(gSideCounts[0], gSideCounts[1]);
 }
 
+// Every squadmate's every power, on the wheel or not and why (power_wheel::SquadRosterDump).
+std::string RosterDump() {
+    std::string out;
+    for (squad_weapons::MemberView const& member : squad_weapons::Members(true)) {
+        out += std::format("{}{}{}: {}", out.empty() ? "" : "\n", member.name, Living(member) ? "" : " (down)",
+            power_wheel::SquadRosterDump(member.pawn));
+    }
+    return out.empty() ? std::string("no squadmates") : out;
+}
+
 std::string RosterText() {
     std::string out;
     for (std::size_t i = 0; i < gTiles.size(); ++i) {
@@ -375,6 +385,9 @@ void Tick(double deltaSeconds, Link const& link) {
         ++gRefusedOpens;
         gLast = std::format("the right stick click: not opened ({})", allowed ? std::string(gMachine.why) : why);
         log::Info("squad power wheel: {}", gLast);
+        if (allowed && gTiles.empty()) {
+            log::Info("squad power wheel: the squad's powers:\n{}", RosterDump());  // why nobody has one on the wheel
+        }
         Haptic(link, 0.12f, kHaptic * 0.5f);
         break;
     case spw::Event::Picked:
@@ -465,7 +478,7 @@ std::string Console(std::string_view args) {
     }
     if (verb == "roster") {
         RefreshRoster();
-        return RosterText();
+        return RosterText() + "\n" + RosterDump();
     }
     return StatusJson();
 }

@@ -70,6 +70,9 @@ struct SquadPower {
     bool enabled = true;            // the game would let it be used now
 };
 std::vector<SquadPower> SquadRoster(ue3::Object* pawn);
+// Every power on the squadmate, on the wheel or not and why (ME1: the label, m_nEnabled, the table's name; the sequels: learned,
+// enabled): `mevr squadpowers roster`, and the log when the squad's wheel finds nobody with a power.
+std::string SquadRosterDump(ue3::Object* pawn);
 
 // Shepard's targeting lent to a squadmate's power (the owner, 2026-12-01: "the same as shepards targetting"): while lent, each
 // tick runs the lock, the seek and a place power's spot for that power as for the equipped one (the left hand points, else the

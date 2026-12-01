@@ -3741,6 +3741,13 @@ pw::PowerInfo const* Me1SquadInfo(std::string const& label) {
     if (pw::PowerInfo const* const known = pw::FindPower(label.c_str())) {
         return known;
     }
+    // A henchman's own name for a player's power (seen on Ashley at UNC20, 2026-12-01: `mevr squadpowers roster`).
+    static constexpr std::pair<std::string_view, char const*> kAliases[] = {{"BW_Carnage_NPC", "BW_CarnageSetup"}};
+    for (auto const& [henchman, player] : kAliases) {
+        if (label == henchman) {
+            return pw::FindPower(player);
+        }
+    }
     for (std::string_view const suffix : {"_NPC", "_Npc", "_npc", "_Henchman", "_HM"}) {
         if (label.size() > suffix.size() && label.ends_with(suffix)) {
             std::string const base = label.substr(0, label.size() - suffix.size());
@@ -3810,6 +3817,45 @@ std::vector<SquadPower> SquadRoster(ue3::Object* pawn) {
     std::stable_sort(out.begin(), out.end(), [](SquadPower const& a, SquadPower const& b) { return a.info->discipline < b.info->discipline; });
 #endif
     return out;
+}
+
+std::string SquadRosterDump(ue3::Object* pawn) {
+    if (!ue3::runtime::IsAlive(pawn)) {
+        return "no pawn";
+    }
+    std::string out;
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+    for (Power const& p : ReadRoster(pawn, true)) {
+        if (p.info == nullptr || pw::IsNoPower(p.label.c_str())) {
+            continue;
+        }
+        out += std::format("{}{} ({}: learned {}, IsEnabled {}, cooling {:.0f}%)", out.empty() ? "" : "; ", p.info->name, p.label,
+            p.enabledCount > 0, p.gameEnabled.value_or(true), p.cooldown * 100.0f);
+    }
+#else
+    ue3::Object* const behavior = gBehavior.Read<ue3::Object*>(pawn).value_or(nullptr);
+    auto const list = behavior != nullptr ? gPowers.ElementsOf(behavior) : std::nullopt;
+    if (!list) {
+        return "no behaviour or no m_powers";
+    }
+    for (std::int32_t i = 0; i < list->count && i < 64; ++i) {
+        void* const slot = list->At(i);
+        ue3::Object* const power = slot != nullptr ? *static_cast<ue3::Object**>(slot) : nullptr;
+        if (power == nullptr || !ue3::runtime::IsAlive(power)) {
+            continue;
+        }
+        std::string const label = ue3::runtime::NameText(gPowerName.Read<ue3::Name>(power).value_or(ue3::Name{}));
+        std::int32_t const rank = gEnabledCount.Read<std::int32_t>(power).value_or(-1);
+        pw::PowerInfo const* const info = label.empty() || label == "None" ? nullptr : Me1SquadInfo(label);
+        Power p;
+        p.enabledCount = rank;
+        ReadEnabled(p, power);
+        out += std::format("{}{} (m_nEnabled {}, {}, IsEnabled {}): {}", out.empty() ? "" : "; ", label, rank,
+            info != nullptr ? std::format("the table's {}", info->name) : std::string("not in the table"), p.gameEnabled.value_or(true),
+            info == nullptr ? "off (not in the table)" : rank == 0 ? "off (untrained)" : "on the wheel");
+    }
+#endif
+    return out.empty() ? std::string("no powers") : out;
 }
 
 void Lend(std::optional<Lent> const& power) {
