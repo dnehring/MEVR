@@ -15,8 +15,8 @@ generated: { by: claude-code/opus-5.5, at: 2026-11-30T19:00:00Z }
 > **Update, later on 2026-11-30: found and fixed on the fake headset (6c666abc), installed for ME2.** It was never
 > culling: the lights' scissor rects are worked out on the CPU's symmetric window and land off each eye's own frustum
 > (research/102 section 5d, gotchas/cpu-window-off-the-eyes-frustum). The fix is `[Performance] scissorToEye` (default 1
-> on LE2 and LE3). **Left:** the owner's headset check on ME2 (notes/headset-checklist.md), ME3 not run (Shepard's
-> quarters), ME2's title sequence flicker in the left eye not looked at, ME1's first eye in mode 2 [verify]. The sections
+> on LE2 and LE3). **Left:** the owner's headset check on ME2 (notes/headset-checklist.md), ME3 the same on the fake headset (Shepard's
+> cabin, the owner's eye size; its headset check is left), ME2's title sequence flicker in the left eye not looked at, ME1's first eye in mode 2 [verify]. The sections
 > below are the state before that and are kept as the record; start from research/102 section 5d.
 
 ## Goal

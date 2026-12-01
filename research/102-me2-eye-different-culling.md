@@ -273,10 +273,27 @@ whole-viewport rects, 4b07c02). The engine sets 22.5 rects a frame in the eyes' 
   frustum (scissorToEye), ...`; one `scissorToEye: pass P rect ... widened to ...` line at the first.
 
 Checked: the oracle above; the full frames at head yaws 0, -60, -100 with mist and flares back on (both eyes alike, no
-artefact); build-trilogy, build-mono, 98 of 98 tests. **Not checked:** the owner's headset; ME3 (the same code, not run;
-the owner saw black lines in Shepard's quarters); ME2's title sequence flickering in the left eye (not looked at: it may
+artefact); build-trilogy, build-mono, 98 of 98 tests. **Not checked:** the owner's headset; ME2 again after the frame rule changed for ME3
+(below; on ME2 the bound viewport was the target's size at every rect, so nothing changes there); ME2's title sequence flickering in the left eye (not looked at: it may
 be another thing); the frame time (rects only grow, a few lights draw over more pixels). **[verify] ME1:** its first eye
 in mode 2 (`oneDrawWindow = 0`) draws the engine's own rects through its own frustum too; no report, not looked at.
+
+### ME3: Shepard's cabin, the same cause, seen as a horizontal cut (2026-11-30, fake headset)
+
+The owner: "face the door and possibly pitch the headset down, you'll see a horizontal shadow". Run on the fake headset
+(`-Game LE3 -RendererPreview`, the owner's `Save_0091`, pawn in `BioP_Nor` at the cabin, the Quest 3's eyes, head yaw -70):
+
+- At the runner's default eye size (3072x2216) nothing showed and `scissorToEye` changed nothing visible. **At the owner's
+  size, `MELE3VR.ini` `RenderW=2288 RenderH=2448` (`prep.ps1 -PreviewRenderSize 2288x2448`), it reproduces**: with
+  `scissorToEye=0` the lamp over the model ships' display is cut along a straight horizontal line (the wall above the
+  line black), in both eyes; with `1` the wall is lit whole. Vertical this time: the CPU's window is far taller than the
+  eye's frustum at that size, so rects land too low. A run must use the owner's render size, not the runner's default.
+- The judge: the same pose with the lever off and on, per eye, `|on - off|` (the scratch `onoff.py`); a still pose changes
+  only where the lever acts (and where fish swim).
+- **ME3 sets a light's rect while the shadow map it has just drawn is still bound** (a 1024x1024 viewport; 7 to 10 of the
+  rects a frame; they differ by 2-3 px between the passes, as screen bounds do). The first build of the fix skipped those
+  as "another viewport"; `WidenEyeScissor` now takes the eye's image (the render's target size) as the rects' frame
+  whatever viewport is bound, and falls back to the bound viewport only when the target's size was not read.
 
 `umbraNeverHide` (5b) stays as a lever, **off by default again** on both sequels: it was aimed at the wrong cause and
 costs draws. Wrong turns of this note, for the record: 5b's "the left eye drops a door leaf" and the stale-pose idea.

@@ -1069,7 +1069,9 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
   (default 1 on LE2 and LE3, a host change), checked on the fake headset with the Quest 3's eyes by an image oracle.
   In the headset, ME2 Lazarus: the first hallway's open door (the owner's `Save_0002`), the doorway at the top of the
   stairs and the two-panel misty door: the far room is lit alike in both eyes, no grey panel, black box or bar in one eye.
-- [ ] ME3, the same fix, not run: Shepard's quarters, where the owner saw black lines (which eye was not noted).
+- [ ] ME3, Shepard's cabin (the owner's `Save_0091`), facing the door: the lamp over the model ships' display lights the
+  whole wall, no straight horizontal cut with black above it (reproduced and fixed on the fake headset at the owner's eye
+  size 2288x2448; both eyes had it). Pitch the head down and look for any other straight-edged dark band.
 - [ ] ME2's title sequence flickers in the left eye only (the owner, 2026-11-30): not looked at; say whether it still does.
 
 ### Walking in the sequels' first-person scenes (lane AUD3, 2026-11-28; the owner's rule since lane WALK1; research/97 5.6, T49)

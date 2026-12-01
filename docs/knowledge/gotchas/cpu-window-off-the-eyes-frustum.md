@@ -18,6 +18,9 @@ Something differs between the eyes, on opposite sides in each, and moves with th
   opposite door panel" (report 2, through mist); "a persistent type of shadow", "only the right eye sees it"; a grey panel
   with a faint logo standing in an open doorway (2026-11-30). Read as occlusion culling for two days. It was the far
   room's wall **drawn but unlit**, a band with a perfectly straight vertical edge.
+- ME3, Shepard's cabin: "a horizontal shadow" facing the door, "black lines" (the owner, 2026-11-30): a lamp's light cut
+  along a straight horizontal line, in both eyes; it showed only at the owner's eye size (2288x2448), not at the runner's
+  default 3072x2216. **Reproduce at the owner's render size.**
 - Earlier members of the class, each met under its own name: ME1's objects popping with head motion (Umbra's occlusion
   queries, research/35 attempt 36, `umbraEyeMatrix`), ME1's sun sprite off the sun (REN-05), ME3's lens flares off their
   lamps, differently per eye (research/le3-flares-and-window.md, `flareWindow`).
@@ -56,7 +59,9 @@ Per member, the CPU's result is moved onto the eye's frustum for that one use:
   (`Widen`: the union of the rect and its place in the eye's image), `plugin/RenderLevers.cpp` `WidenEyeScissor` behind
   `MevrSeams::EyeScissorRects`, called from an inline hook on the real `ID3D11DeviceContext::RSSetScissorRects`
   (`MhRSSetScissorRects`, `src/halcyon/le2/d3d_capture.cpp`, `le3/`). **A vtable patch of that slot never fires**: the
-  game's RHI calls the function directly, as it does the draws and the depth clear.
+  game's RHI calls the function directly, as it does the draws and the depth clear. The rects' frame is the eye's image
+  (the render's target), not the viewport bound at the call: ME3 sets a light's rect while its 1024x1024 shadow map's
+  viewport is still bound.
 - Umbra's occlusion queries: `umbraEyeMatrix` (the eye's matrix in `+0x260` around `UmbraCommander::IssueOcclusionQueries`).
 - ME3's lens flares: `plugin/FlareWindow` (`[Stereo] flareWindow`).
 - ME1's second eye in the one-Draw replay: whole-viewport rects (`plugin/DrawReplay.cpp`, 4b07c02).

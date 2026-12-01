@@ -2413,7 +2413,7 @@ void LogStats(Snapshot const& now, Snapshot const& before) {
         std::uint64_t const scissorCalls = gScissorCalls.exchange(0, std::memory_order_relaxed);
         if (scissorSeen != 0 || scissorCalls != 0) {
             share += std::format("; scissor rects: {:.1f} sets a frame in all, in the eyes' renders {:.1f} rects a frame, {:.1f} widened "
-                "onto the eye's frustum (scissorToEye), {:.1f} in another viewport, {:.1f} with no eye frustum written",
+                "onto the eye's frustum (scissorToEye), {:.1f} set under another viewport (a shadow map's), {:.1f} with no eye frustum written",
                 static_cast<double>(scissorCalls) / static_cast<double>(frames),
                 static_cast<double>(scissorSeen) / static_cast<double>(frames), static_cast<double>(scissorWidened) / static_cast<double>(frames),
                 static_cast<double>(scissorOther) / static_cast<double>(frames), static_cast<double>(scissorNoFrustum) / static_cast<double>(frames));
@@ -3029,9 +3029,17 @@ bool WidenEyeScissor(float vpX, float vpY, float vpW, float vpH, unsigned count,
         gScissorNoFrustum.fetch_add(count, std::memory_order_relaxed);
         return false;   // this pass renders on the CPU's own window: the engine's rects are right
     }
-    if (t_eyeTargetW > 0.0f && (std::abs(vpW - t_eyeTargetW) > 1.5f || std::abs(vpH - t_eyeTargetH) > 1.5f)) {
-        gScissorOtherViewport.fetch_add(count, std::memory_order_relaxed);
-        return false;   // another viewport inside the render (a shadow map's): not the eye's image
+    // The frame the rects are in is the eye's image (the render's target), not the viewport bound at the call: ME3 sets
+    // a light's rect while the shadow map it has just drawn (a 1024 x 1024 viewport) is still bound, and the rects there
+    // differ by the eyes' parallax, as screen bounds do (2026-11-30: 10 of 18 rects a frame in Shepard's cabin).
+    if (t_eyeTargetW > 0.0f && t_eyeTargetH > 0.0f) {
+        if (std::abs(vpW - t_eyeTargetW) > 1.5f || std::abs(vpH - t_eyeTargetH) > 1.5f) {
+            gScissorOtherViewport.fetch_add(count, std::memory_order_relaxed);
+        }
+        vpX = 0.0f;
+        vpY = 0.0f;
+        vpW = t_eyeTargetW;
+        vpH = t_eyeTargetH;
     }
     vr::window_rect::Frustum const eye{written.tan[0].load(std::memory_order_relaxed), written.tan[1].load(std::memory_order_relaxed),
         written.tan[2].load(std::memory_order_relaxed), written.tan[3].load(std::memory_order_relaxed)};
