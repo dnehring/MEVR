@@ -79,7 +79,7 @@ foreach ($n in $names) {
     $state = (Run 'mevr state') -join ' '
     if ($state -notmatch ' at \((-?\d+), (-?\d+), (-?\d+)\)') { Write-Warning "no player place: $state"; continue }
     $out = (Run @("mevr instances SFXStuntActor $($c.spawn)", "mevr spawnarch 0 $([int]$Matches[1] + 100) $($Matches[2]) $($Matches[3]) 0 noai")) -join "`n"
-    if ($out -match 'spawnarch: SFXStuntActor (\S+) from') { $spawned[$n] = ($Matches[1] -replace '^.*\.PersistentLevel\.', 'PersistentLevel.'); "spawned $n as $($spawned[$n])" }
+    if ($out -match 'spawnarch: SFXStuntActor (\S+) from') { $spawned[$n] = $Matches[1]; "spawned $n as $($spawned[$n])" }
     else { Write-Warning "$n wasn't spawned: $out" }
 }
 $slot = 0

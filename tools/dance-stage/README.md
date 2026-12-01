@@ -52,6 +52,10 @@ the club size (Liara's LIAd has no baked club copy: the uniform fallback, breast
 - **The level's own Liara (`SFXStuntActor_20`) is unusable**: her scene builds her. At rest she sits at the world origin,
   her Head/Hair/Gear components have no mesh, and with the scene off she stays that way. A fresh spawn from the archetype
   has no head mesh either (the game assembles the morph head): `mevr dance head` puts one on.
+- **A spawned actor's short name can be another actor's** (2026-11-30): `PersistentLevel.SFXStuntActor_0` is Liara's spawn in
+  `BioP_Nor` and also Joker's actor in `BioD_Nor_001Global`; `mevr dance add`/`head` match by name part, so Joker danced and
+  got Liara's head mesh (`dance stop` does not put a head back: a load does). stage.ps1 now passes the full path
+  (`BioP_Nor.TheWorld.PersistentLevel.SFXStuntActor_N`); `mevr dance add`'s first match should become an exact one.
 - **`mevr hair stream <name>` matches by name part**: `RomLiara` also loaded `RomLiara2`, whose Liara stood on the player.
   `mevr dance stream` matches the whole name. `mevr instances` filters case-sensitively (use the lower-case level name).
 - **Placement**: Shepard's pawn is not where the player stands in the room, and his facing is not the head's; "1.1 m
