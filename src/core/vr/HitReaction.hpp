@@ -13,10 +13,15 @@
 // Knockdown, research/76 section 10.2) stay the game's. The rules here are engine-agnostic and tested offline (tests/HitReactionTests.cpp).
 namespace mevr::vr::hit_reaction {
 
-// Whether a custom action class (ME2, ME3) is a flinch: a damage reaction (the class is of SFXCustomAction_DamageReaction's family:
-// `damageReaction`, or failing that its name says so: impact, flinch, on fire, great pain, a shield breach) that isn't a knockdown
-// (knockdown::ActsOnPlayer: a knockback, a stagger, a blow taken, a grab... keep their own path). Case-insensitive; a package path or
-// a "Class " prefix before the name is fine.
+// Whether a custom action class (ME2, ME3) is a stagger or a stumble ("SFXCustomAction_PlayerStagger", "...ShortStagger",
+// "...StaggerImpact", "...StumbleForward", ME3's "...Staggering"): a heavier flinch, a body stance whose root motion carries the
+// pawn, and the view with it, back (the owner, 2026-12-01: "Refuse staggers"; research/92 section 5). Case-insensitive.
+bool IsStagger(std::string_view actionClass);
+
+// Whether a custom action class (ME2, ME3) is a flinch, refused: a stagger (IsStagger), or a damage reaction (the class is of
+// SFXCustomAction_DamageReaction's family: `damageReaction`, or failing that its name says so: impact, flinch, on fire, great pain, a
+// shield breach) that isn't a knockdown (knockdown::ActsOnPlayer: a knockback, a blow taken, a grab... keep their own path).
+// Case-insensitive; a package path or a "Class " prefix before the name is fine.
 bool IsFlinch(std::string_view actionClass, bool damageReaction);
 
 struct Facts {

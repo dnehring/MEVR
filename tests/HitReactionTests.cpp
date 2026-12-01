@@ -35,10 +35,23 @@ void TestFlinches() {
     // A damage reaction of the family whose name says nothing: still a flinch.
     CHECK(hr::IsFlinch("SFXCustomAction_PlayerReactionStandard", true));
     CHECK(hr::IsFlinch("SFXCustomAction_Power_Standard", true));
+    // Staggers and stumbles are refused with the flinches (the owner, 2026-12-01), family or not, ME2's and ME3's.
+    for (char const* name : {"SFXCustomAction_PlayerStagger", "SFXGame.SFXCustomAction_PlayerStaggerImpact",
+                             "Class SFXGame.SFXCustomAction_PlayerShortStagger", "SFXCustomAction_PlayerStumbleForward",
+                             "SFXCustomAction_ShieldStaggerImpact", "SFXCustomAction_Staggering", "SFXCustomAction_StaggerImpactLeft"}) {
+        CHECK(hr::IsStagger(name));
+        CHECK(hr::IsFlinch(name, true));
+        CHECK(hr::IsFlinch(name, false));
+        // Let through ([Body] hitReactions = 1), a stagger is still a knockdown's (its body hidden under a dip).
+        CHECK(mevr::vr::knockdown::ActsOnPlayer(name));
+    }
+    CHECK(!hr::IsStagger("SFXCustomAction_PlayerStandardImpact"));
+    CHECK(!hr::IsStagger("SFXCustomAction_PlayerKnockbackImpact"));
+    CHECK(!hr::IsStagger(""));
     // Knockdowns keep their own path (core/vr/Knockdown), family or not.
     CHECK(!hr::IsFlinch("SFXCustomAction_PlayerKnockbackImpact", true));
-    CHECK(!hr::IsFlinch("SFXCustomAction_PlayerStaggerImpact", true));
-    CHECK(!hr::IsFlinch("SFXCustomAction_PlayerShortStagger", true));
+    CHECK(!hr::IsFlinch("SFXCustomAction_PlayerKnockback", true));
+    CHECK(!hr::IsFlinch("SFXCustomAction_ExplosiveKnockback", true));
     CHECK(!hr::IsFlinch("SFXCustomAction_PlayerMeleed", true));
     CHECK(!hr::IsFlinch("SFXCustomAction_Ragdoll", false));
     // His own moves, and the empty name.

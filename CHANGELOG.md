@@ -7,6 +7,13 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Mass Effect 2 and 3: no stagger when you're hit hard.** A blast at close range (a mech blowing up next to you after a Biotic
+  Charge, say) used to stagger Shepard: the game carried you and your view about a metre back over two seconds, and your body
+  vanished meanwhile. In VR first person the stagger is now refused like the flinch: you stay where you stand, your body stays
+  yours, and a short buzz in both hands tells you that you were hit; the damage is the game's. Being knocked off your feet,
+  ragdolled or grabbed still hides your body under a short fade. `[Body] hitReactions = 1` brings the game's reactions back.
+  Checked by tests, not yet in the game.
+
 - **MEVR Setup: a game that is just closing no longer blocks an install.** Clicking Install, Repair or Uninstall right as the game
   (or its launcher) closed could be refused with "close it first" for a moment, because the closing game was counted as still
   running. Now only a game that is actually running refuses them. Checked by tests, not yet on a player's machine.

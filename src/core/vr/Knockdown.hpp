@@ -14,7 +14,9 @@ namespace mevr::vr::knockdown {
 // Whether the class of the custom action the player's pawn runs (ME2, ME3: "SFXCustomAction_PlayerKnockbackImpact") is something done
 // to him: a knockback or knockdown, a stagger or stumble, a blow taken (Meleed), a ragdoll, a grab or a takedown, a sync action he is
 // the partner of, a get-up. His own moves (a roll, a mantle, a ladder, his melee, a cover slip) and the flinches (StandardImpact) are
-// not. Case-insensitive; a class prefix or package path before the name is fine.
+// not. A stagger or stumble reaches this path only when the game's reactions are let through (`[Body] hitReactions = 1`): by default
+// core/vr/HitReaction refuses it with the flinches (the owner, 2026-12-01). Case-insensitive; a class prefix or package path before
+// the name is fine.
 bool ActsOnPlayer(std::string_view actionClass);
 
 struct Facts {

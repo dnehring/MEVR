@@ -144,7 +144,8 @@ Verdict& Judge(ue3::Object* action) {
         bool const family = ue3::IsA(action, gDamageReaction);
         v.flinch = hr::IsFlinch(v.name, family);
         log::Info("hit reaction: Shepard's custom action {}: {}", v.name,
-            v.flinch ? "a flinch (refused in VR first person)"
+            v.flinch ? (hr::IsStagger(v.name) ? "a stagger (refused in VR first person with the flinches)"
+                                              : "a flinch (refused in VR first person)")
                      : (family ? "a damage reaction the knockdowns take (game/Knockdown)" : "not a hit reaction"));
         found = gVerdicts.emplace(cls, std::move(v)).first;
     }

@@ -1206,9 +1206,13 @@ reads them) and the game's `Logs\LE2MEVR.log` / `LE3MEVR.log`.
 ### No flinch when hit (lane HIT1, 2026-11-26; research/92)
 - [ ] In a firefight on ME1, ME2 and ME3, stand in the open with the weapon raised to the eye (a red dot or a scope) and get
       shot: does the body, the gun and the view stay still at each hit, the sight on the eye, with a short buzz in both hands?
-      ME2: the shields breaking was the old flinch's strongest. Knockbacks and staggers still dip and hide the body. A/B:
+      ME2: the shields breaking was the old flinch's strongest. Knockbacks still dip and hide the body. A/B:
       `mevr flinch game` / `mevr flinch refuse`; `mevr flinch status` counts; a log `hit reaction: ... got through anyway` is a
       missed path. ME1 is unmeasured.
+- [ ] Staggers refused too (2026-12-01, research/92 section 5): on ME2's Freedom's Progress, a Vanguard's Biotic Charge (fist
+      push) into a sabotaged mech that blows up next to you: do you stay where you landed, the body and hands still yours, with a
+      short buzz, instead of being carried about a metre back with the body gone? The log: `a stagger (refused in VR first person
+      with the flinches)`, no `knockdown:` line.
 
 ### ME3's wrist tap (lane OMN1, 2026-11-26; research/57 section 10)
 - [ ] On foot with the weapon holstered, raise the left wrist: the target (a small ring) sits on Shepard's drawn left forearm,
