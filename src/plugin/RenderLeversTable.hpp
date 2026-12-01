@@ -155,6 +155,10 @@ struct Layout {
     // umbraShareResults: 1 the second eye's unready Umbra query results are the first eye's of the same frame (only
     // where umbraSharedVerified admits the lever); 0 each eye waits for its own (the game's own).
     int umbraShareResultsDefault = 0;
+    // umbraNeverHide: 1 in a stereo frame, an Umbra query result of 0 ("hidden") is answered "visible" in both eyes, since
+    // each eye may read the other eye's occlusion (research/102 section 5b; core/vr/BorrowedUmbraResult); 0 the game's own.
+    // Needs umbraSharedVerified's read hook.
+    int umbraNeverHideDefault = 0;
     // sfrReplayRetry (ME2's renderer only): 1 Halcyon ME2's same-frame retry of a pass 1 that returned in under 100 us
     // (upstream's [NOOPRETRY]); 0 never.
     int sfrReplayRetryDefault = 1;
@@ -233,6 +237,8 @@ inline constexpr Layout kLayout = [] {
     // LE2-20261116-201015): the first eye's Umbra results stand in for the second eye's unready ones, and the renderer's
     // same-frame retry of pass 1 is off (a third scene render on 1-3% of moving frames, on 94-98% with the world paused).
     l.umbraSharedVerified = true; l.umbraShareResultsDefault = 1; l.sfrReplayRetryDefault = 0;
+    // Each eye dropped meshes the other eye's occlusion hid (the owner in the headset, 2026-11-30, research/102 5b).
+    l.umbraNeverHideDefault = 1;
     // The depth layer's taps (research/80 section 3.1): the foreground and finish signatures and the view's offsets were read
     // in ME2's code by lane R2 (research/sequel-render-levers.md, rows "foreground pass" and "scene render finish": V). Not yet
     // run in the game: the group is hooked only with the development spike's [Stereo] submitDepth = 1, so its first run is
@@ -268,6 +274,8 @@ inline constexpr Layout kLayout = [] {
     // The second eye (research/sequel-render-levers.md "The batch before the headset test", stretch
     // LE3-20261116-202316): the first eye's Umbra results stand in for the second eye's unready ones.
     l.umbraSharedVerified = true; l.umbraShareResultsDefault = 1;
+    // ME2's eye-different culling has the same cause here (the same per-pass view states and query pipeline): on with ME2.
+    l.umbraNeverHideDefault = 1;
     // The depth layer's taps (research/80 section 3.1, 8.2): the foreground (0x366280) and finish (0x3675D0) signatures and the
     // view's offsets (+0x60 views, +0x68 count, +0xD0) were read in ME3's code by lane R3 (research/sequel-render-levers.md,
     // rows "foreground pass" and "scene render finish": V); the galaxy capture's foreground and finish (inside an eye render,
@@ -375,7 +383,7 @@ static_assert(kViewStride == 0x12F0 && kStateOcclusionHistory == 0xD10 && kRende
     kLayout.ownsSceneCaptureHooks && kLayout.sceneCaptureVerified,
     "LE1's layouts are the measured ones");
 static_assert(kLayout.perEyeViewStateDefault == 0 && kLayout.umbraQueryWaitDefault == 1 && kLayout.ue3QueryWaitDefault == 1 &&
-    kLayout.umbraShareResultsDefault == 0,
+    kLayout.umbraShareResultsDefault == 0 && kLayout.umbraNeverHideDefault == 0,
     "LE1's lever defaults are the ones its levers have always had");
 #endif
 

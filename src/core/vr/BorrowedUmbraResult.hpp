@@ -9,6 +9,12 @@
 // it shows (the owner's report of 2026-11-29 at ME2's Biop_Procer). The rule: a borrowed answer may only make
 // something drawn. A borrowed 0 becomes the largest result the first eye read this frame (a count Umbra took as
 // visible); with none read, a large count.
+//
+// The same rule on every eye's own answers ([Performance] umbraNeverHide, research/102 section 5b): in stereo, Umbra's
+// query pipeline runs across consecutive resolves regardless of eye, so an eye's "hidden" may be the other eye's
+// occlusion; the owner saw the right eye draw a door leaf in an open doorway that the left eye dropped (ME2, 2026-11-30).
+// With the lever, any 0 an Umbra read returns in a stereo frame is answered with Choose(0, the largest count seen):
+// occlusion stops hiding anything, frustum and portal culling still do.
 
 #include <cstdint>
 

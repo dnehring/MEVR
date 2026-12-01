@@ -403,6 +403,12 @@ std::uint64_t gFirstEyeResults[kMaxUmbraResults];
 int gFirstEyeResultCount = 0;
 std::uint64_t gFirstEyeResultMax = 0;  // the largest result the first eye read this frame
 std::atomic<std::uint64_t> gUmbraShared{0}, gUmbraShareMissing{0}, gUmbraShareRaised{0};
+// [Performance] umbraNeverHide (core/vr/BorrowedUmbraResult, research/102 section 5b): in a stereo frame, an Umbra read's 0
+// in either eye is answered with the largest count seen. Render thread only, like the first eye's results above.
+std::atomic<int> gUmbraNeverHide{kLayout.umbraNeverHideDefault};
+thread_local bool t_umbraNeverHide = false;  // this render: the lever on and a stereo frame
+std::uint64_t gUmbraSeenMax = 0;              // the largest Umbra result read in any render so far
+std::atomic<std::uint64_t> gUmbraNeverHid[kSlots];
 
 void UmbraReadResultHook(void* ctx, int head, int count, std::uint8_t wait) {
     t_inUmbraRead = true;
@@ -1611,6 +1617,7 @@ void SceneRenderHook(void* renderer) {
     gRenderThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
     bool const eyeHistory = BeginEyeHistory(renderer, index);
     t_umbraQueryIndex = 0;
+    t_umbraNeverHide = stereoNow && gUmbraNeverHide.load(std::memory_order_relaxed) != 0;
     if (index == 0) {
         gFirstEyeResultCount = 0;
         gFirstEyeResultMax = 0;
@@ -1991,6 +1998,22 @@ void CommandHook(void* commander, unsigned code) {
 // Per render slot, this log period: reads, reads that asked to wait, reads that came back without a result.
 std::atomic<std::uint64_t> gQueryReads[kSlots], gQueryReadsWait[kSlots], gQueryReadsFailed[kSlots];
 
+// An Umbra read that came back (rc != 0) in this render: remembers the largest count, and under umbraNeverHide answers
+// a 0 with it (core/vr/BorrowedUmbraResult's rule).
+void UmbraNeverHide(void* out, unsigned size, int slot) {
+    std::uint64_t value = 0;
+    std::memcpy(&value, out, size >= 8 ? 8 : 4);
+    gUmbraSeenMax = BorrowedUmbraResult::Max(gUmbraSeenMax, value);
+    if (!t_umbraNeverHide) {
+        return;
+    }
+    BorrowedUmbraResult::Answer const answer = BorrowedUmbraResult::Choose(value, gUmbraSeenMax);
+    if (answer.raised) {
+        std::memcpy(out, &answer.value, size >= 8 ? 8 : 4);
+        gUmbraNeverHid[slot].fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
 int GetQueryDataHook(void* rhi, void* query, void* out, unsigned size, int wait) {
     if (t_renderIndex < 0) {
         return gGetQueryDataOrig(rhi, query, out, size, wait);   // a capture render: the engine's own read, no slot's stats
@@ -2016,6 +2039,7 @@ int GetQueryDataHook(void* rhi, void* query, void* out, unsigned size, int wait)
                     gFirstEyeResultCount = i + 1;
                     gFirstEyeResultMax = BorrowedUmbraResult::Max(gFirstEyeResultMax, value);
                 }
+                UmbraNeverHide(out, size, slot);   // after the raw answer is kept for the second eye
                 ++t_umbraQueryIndex;
             } else {
                 gQueryReadsFailed[slot].fetch_add(1, std::memory_order_relaxed);
@@ -2025,6 +2049,7 @@ int GetQueryDataHook(void* rhi, void* query, void* out, unsigned size, int wait)
         if (t_renderIndex == 1) {
             int rc = gGetQueryDataOrig(rhi, query, out, size, 0);
             if (rc != 0) {
+                UmbraNeverHide(out, size, slot);
                 ++t_umbraQueryIndex;
                 return rc;
             }
@@ -2041,6 +2066,7 @@ int GetQueryDataHook(void* rhi, void* query, void* out, unsigned size, int wait)
             gUmbraShareMissing.fetch_add(1, std::memory_order_relaxed);
             rc = gGetQueryDataOrig(rhi, query, out, size, wait);
             if (rc != 0) {
+                UmbraNeverHide(out, size, slot);
                 ++t_umbraQueryIndex;
             } else {
                 gQueryReadsFailed[slot].fetch_add(1, std::memory_order_relaxed);
@@ -2051,6 +2077,8 @@ int GetQueryDataHook(void* rhi, void* query, void* out, unsigned size, int wait)
     int const rc = gGetQueryDataOrig(rhi, query, out, size, wait);
     if (rc == 0) {
         gQueryReadsFailed[slot].fetch_add(1, std::memory_order_relaxed);
+    } else if (t_inUmbraRead && out != nullptr && size >= 4) {
+        UmbraNeverHide(out, size, slot);   // umbraShareResults off: each eye's own answers
     }
     return rc;
 }
@@ -2355,6 +2383,13 @@ void LogStats(Snapshot const& now, Snapshot const& before) {
                 "{:.1f} a frame waited past its count",
                 static_cast<double>(shared) / static_cast<double>(frames), static_cast<double>(raised) / static_cast<double>(frames),
                 static_cast<double>(missing) / static_cast<double>(frames));
+        }
+        std::uint64_t const neverHid0 = gUmbraNeverHid[0].exchange(0, std::memory_order_relaxed);
+        std::uint64_t const neverHid1 = gUmbraNeverHid[1].exchange(0, std::memory_order_relaxed);
+        if (neverHid0 != 0 || neverHid1 != 0) {
+            share += std::format("; Umbra answers of hidden drawn anyway (umbraNeverHide): {:.1f} a frame in the first eye, "
+                "{:.1f} in the second", static_cast<double>(neverHid0) / static_cast<double>(frames),
+                static_cast<double>(neverHid1) / static_cast<double>(frames));
         }
     }
     draw_replay::Stats const d = draw_replay::TakeStats();
@@ -2679,6 +2714,17 @@ void Tick() {
                                     : "each eye waits for its own Umbra query results (the game's own)",
                 umbraShareRead, gUmbraReadResultHooked ? "" : "; not hooked, so no effect");
         }
+        static int umbraNeverHide = -1;
+        int const neverHideRead = readInt(L"umbraNeverHide", kLayout.umbraNeverHideDefault) != 0 ? 1 : 0;
+        if (neverHideRead != umbraNeverHide) {
+            umbraNeverHide = neverHideRead;
+            gUmbraNeverHide.store(neverHideRead, std::memory_order_relaxed);
+            log::Info("render levers: {} ([Performance] umbraNeverHide = {}){}",
+                neverHideRead != 0 ? "in stereo, an Umbra occlusion answer of hidden is drawn anyway in both eyes (each eye "
+                                     "may read the other eye's occlusion: research/102)"
+                                   : "Umbra's occlusion answers stand as read (the game's own)",
+                neverHideRead, gUmbraReadResultHooked && gQueryDataHooked ? "" : "; not hooked, so no effect");
+        }
         static int flushFirstEye = -1;
         int const flushRead = readInt(L"flushFirstEye", 0) != 0 ? 1 : 0;
         if (flushRead != flushFirstEye) {
@@ -2949,11 +2995,11 @@ bool SfrReplayRetry() noexcept {
 namespace mevr::host::render_levers {
 
 std::string SettingsJson() {
-    return std::format("{{\"umbraQueryWait\": {}, \"ue3QueryWait\": {}, \"perEyeViewState\": {}, \"perEyeOcclusion\": {}, \"umbraEyeMatrix\": {}, \"flushFirstEye\": {}, \"umbraShareResults\": {}, \"keepBoundShaderStates\": {}, \"minScreenRadiusPx\": {}, \"umbraSharedVisibility\": {}, \"pCoresOnly\": {}, \"sharePass\": {}, \"shareFailed\": {}, \"replayFailed\": {}, "
+    return std::format("{{\"umbraQueryWait\": {}, \"ue3QueryWait\": {}, \"perEyeViewState\": {}, \"perEyeOcclusion\": {}, \"umbraEyeMatrix\": {}, \"flushFirstEye\": {}, \"umbraShareResults\": {}, \"umbraNeverHide\": {}, \"keepBoundShaderStates\": {}, \"minScreenRadiusPx\": {}, \"umbraSharedVisibility\": {}, \"pCoresOnly\": {}, \"sharePass\": {}, \"shareFailed\": {}, \"replayFailed\": {}, "
         "\"drawReplay\": {}, \"motionBlurGuard\": {}, \"hooked\": {}}}",
         gUmbraQueryWait.load(std::memory_order_relaxed), gUe3QueryWait.load(std::memory_order_relaxed),
         gPerEyeViewState.load(std::memory_order_relaxed), gPerEyeOcclusion.load(std::memory_order_relaxed),
-        gUmbraEyeMatrix.load(std::memory_order_relaxed), gFlushFirstEye.load(std::memory_order_relaxed), gUmbraShareResults.load(std::memory_order_relaxed), gKeepBoundShaderStates.load(std::memory_order_relaxed), gMinScreenRadiusTenths.load(std::memory_order_relaxed) / 10.0, gUmbraSharedVisibility.load(std::memory_order_relaxed), gPCoresOnly.load(std::memory_order_relaxed),
+        gUmbraEyeMatrix.load(std::memory_order_relaxed), gFlushFirstEye.load(std::memory_order_relaxed), gUmbraShareResults.load(std::memory_order_relaxed), gUmbraNeverHide.load(std::memory_order_relaxed), gKeepBoundShaderStates.load(std::memory_order_relaxed), gMinScreenRadiusTenths.load(std::memory_order_relaxed) / 10.0, gUmbraSharedVisibility.load(std::memory_order_relaxed), gPCoresOnly.load(std::memory_order_relaxed),
         gSharePass.load(std::memory_order_relaxed), gShareFailed.load(std::memory_order_relaxed) ? "true" : "false",
         gReplayFailed.load(std::memory_order_relaxed) ? "true" : "false", draw_replay::StatsJson(),
 #if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE3)
