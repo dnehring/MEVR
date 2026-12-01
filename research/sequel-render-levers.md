@@ -1575,3 +1575,30 @@ running (other lanes): render work 6.5 ms median, not comparable with SP2's quie
 
 **LE1 unchanged:** the same-pose pair before and after (research/30 9.5's last item): identical to the pixel, the log's
 `umbraShareResults = 0` and `DynamicShadows False` as before.
+
+### ME3, Shepard's cabin, at the owner's eye size (2026-11-30)
+
+The owner: "it looks like it is relatively heavy". Stretch `LE3-perfcabin` (2026-11-30 21:56-22:06) (`-RendererPreview -PreviewRenderSize
+2288x2448`, the owner's `MELE3VR.ini` size; the owner's `Save_0091`, `BioP_Nor` at the cabin; build ddeead88), the Quest 3's eyes
+replayed (`look-10s-q3.mevrrec`: a full turn every 10 s, `--eye-fovs -54,40,44,-55,-40,54,44,-55`), no compilers.
+
+| Capture | render work median / p90 / max | GPU span median / p90 | draws median / p90 |
+|---|---|---|---|
+| full turn, 20 s | **6.77** / 9.24 / 15.9 ms (1.0% of frames over 11.1 ms, 8.9% over 9) | 3.49 / 7.45 | 1,672 / 4,557 |
+| still, toward the lounge and the model ships (yaw -100) | 6.61 / 7.26 | 3.35 / 3.93 | 2,650 |
+| still, toward the aquarium and the cabin's entrance (yaw 0) | 7.20 / 9.93 / 15.8 | 6.19 / 7.61 | 4,398 |
+| the same, `show particles` off (the aquarium's fish, plants and bubbles) | 6.61 / 8.66 | 5.09 / 6.80 | 4,131 |
+
+- The render thread sets the pace; the game thread is 2.3 ms. The heavy direction is the aquarium side (4,400 draws a frame
+  against 2,650 the other way); the aquarium's particles are 0.6 ms of render work and 1.1 ms of GPU there.
+- Toward the lounge the second eye's Umbra resolve spends 2.70 ms in its instance calls (the first eye's 0.19 ms; `longest
+  results read 2.00 ms`). **Not** `umbraQueryWait`, `umbraShareResults` or `perEyeViewState`: each A/B'd 1 against 0 under
+  the turn in 2-3 alternated rounds, all within the rounds' spread (render work 6.76-6.92 ms median, p90 7.65-8.44 either way).
+  Unexplained; the next look is `tools/sample-render-thread.ps1 -Under <the instance call's RVA>` held at yaw -100.
+- **The owner's own session ran at 144 Hz.** The owner's last ME3 log before these runs (the run's backup of
+  `Logs\LE3MEVR.log`, 20:05-20:11, the cabin): quest pacing `periodMs 6.944` (Virtual Desktop at 144 Hz), 84, 103, 141, 99 and
+  92 frames a second by minute. At a 6.94 ms period a render thread of 6.8 ms median misses most frames; at 90 Hz the same work
+  fits with 40% to spare. So "heavy" here is the refresh rate as much as the room. `plugin/QuestPacing` can request a refresh
+  rate (`XR_FB_display_refresh_rate`) but stays off on VDXR by design (its runtime calls were a judder suspect, 2026-11-07);
+  whether the mod should ask VD for 90 Hz (or cap per game) is the owner's call, not a player setting (memory: no player
+  runtime tweaks).
