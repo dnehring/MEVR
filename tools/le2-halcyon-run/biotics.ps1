@@ -22,6 +22,10 @@ param(
     [ValidateSet('LE2', 'LE3')][string]$Game = 'LE2',
     [ValidateSet('Biotics', 'Tech')][string]$Tile = 'Biotics',
     [switch]$Drone,
+    # ME3: a Cerberus trooper spawned 10 m ahead from the level's archetype (`mevr spawnarch`, research/86 section 10.10) as each
+    # targeted gesture's replay starts: ME3's loaded saves have no live encounter (the Firebase Dagger quicksave carries the template).
+    [switch]$Trooper,
+    [string]$TrooperTemplate = 'SFXGame.SFXPawn Archetypes.Cerberus.AssaultTrooper',
     [double]$RestS = 9,
     [string[]]$Only = @('lift', 'push', 'pull', 'slam', 'shield', 'fistpush', 'fistlift', 'fistpull', 'fistslam', 'lift-no-trigger')
 )
@@ -132,6 +136,21 @@ function MakeDrone {
     }
     throw 'no drone factory made a drone (they ran out: load the save again)'
 }
+# ME3: the `mevr spawnarch` line that makes a trooper 10 m ahead of the eyes, facing them (sent once the replay has started).
+function MakeTrooper {
+    $scan = Scan 'trooper-look'
+    $eyes = [regex]::Match($scan, 'the eyes at \((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\) looking along \((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\)')
+    if (-not $eyes.Success) { throw 'no view for the trooper''s place (the lock scan saw no eyes)' }
+    $ex, $ey, $ez = [double]$eyes.Groups[1].Value, [double]$eyes.Groups[2].Value, [double]$eyes.Groups[3].Value
+    $fx, $fy = [double]$eyes.Groups[4].Value, [double]$eyes.Groups[5].Value
+    $n = [Math]::Sqrt($fx * $fx + $fy * $fy)
+    $templates = @([regex]::Matches((Ask "mevr instances $TrooperTemplate"), '\n\[(\d+)\] \S+ (\S+)') |
+        Where-Object { $_.Groups[2].Value -notmatch '\.TheWorld\.' })
+    if ($templates.Count -eq 0) { throw "no trooper archetype in memory ($TrooperTemplate)" }
+    $yaw = [Math]::Atan2(-$fy, -$fx) * 180 / [Math]::PI
+    return ('mevr spawnarch {0} {1:F0} {2:F0} {3:F0} {4:F0}' -f $templates[0].Groups[1].Value, ($ex + 1000 * $fx / $n),
+        ($ey + 1000 * $fy / $n), ($ez - 80), $yaw)
+}
 $verdicts = New-Object System.Collections.Generic.List[string]
 function Verdict([string]$what, [bool]$ok, [string]$detail) {
     $line = '{0} {1}: {2}' -f ($(if ($ok) { 'PASS' } else { 'FAIL' }), $what, $detail)
@@ -167,6 +186,8 @@ foreach ($g in $Only) {
     $yaw = 0.0
     if ($targeted -and $Drone) {
         $bring = MakeDrone
+    } elseif ($targeted -and $Trooper) {
+        $bring = MakeTrooper
     } elseif ($targeted) {
         $target = Nearest (Scan "$g-scan")
         if ($target) { $yaw = $target.yaw; Write-Output "$g`: facing $($target.name), $($target.m) m (--yaw $([Math]::Round($yaw, 1)))" }

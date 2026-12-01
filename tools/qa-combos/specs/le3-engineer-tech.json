@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "le3-engineer-tech",
+  "game": "LE3",
+  "description": "ME3: the private quicksave in Firebase Dagger's fight made an Engineer with its six tech powers at rank 1, for tech by gesture (research/88 section 15): tools/le2-halcyon-run/biotics.ps1 -Game LE3 -Tile Tech -Trooper equips the Tech tile and replays each motion at a Cerberus trooper spawned ahead (push Overload, fist punch Incinerate, fist lift Cryo Blast, fist yank Sabotage, lift Combat Drone, slam Sentry Turret).",
+  "base": {"save": "%LOCALAPPDATA%/MEVR/qa-combos/fixtures/me3-spdish-fight-QuickSave.pcsav", "career": "John_12_Vanguard_021024_46e6e39"},
+  "class": "Engineer",
+  "powers": [{"name": "Overload", "rank": 1}, {"name": "Incinerate", "rank": 1}, {"name": "CryoBlast", "rank": 1}, {"name": "Hacking", "rank": 1},
+             {"name": "CombatDrone", "rank": 1}, {"name": "SentryTurret", "rank": 1}],
+  "level": {"map": "Biop_SPDish"},
+  "console": ["god"],
+  "probe": "status"
+}

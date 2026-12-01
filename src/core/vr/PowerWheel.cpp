@@ -310,6 +310,9 @@ PowerInfo const* FindLe2Power(char const* label) {
         {"ShieldJack", "Energy Drain", 1, 7, Aim::Target},
         {"PowerArmor", "Tech Armor", 1, 12, Aim::None},
         {"Cloak", "Tactical Cloak", 1, 14, Aim::None},
+        // ME3's PowerName for two tech powers (game/PowerWheel's Le3Power reads its names here; its aim is the power's own).
+        {"Hacking", "Sabotage", 1, 9, Aim::Target},
+        {"ProtectorDrone", "Defense Drone", 1, 0, Aim::Target},
         {"Fortification", "Fortification", 2, 14, Aim::None},
         {"AdrenalineRush", "Adrenaline Rush", 2, 13, Aim::None},
         {"ConcussiveShot", "Concussive Shot", 2, 18, Aim::Target},

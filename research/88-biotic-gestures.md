@@ -598,3 +598,14 @@ Incinerate, the fist lift Cryo Blast, the fist yank AI Hacking, the lift the Com
 refused by name. The card in the game said TECH with those powers; the hand with the trigger held glowed orange with the orange
 wrist ring (snapshots `2026-12-01_14-46-12-454-powerhint`, `..._14-50-32-062-left`). The six refused pushes in the counts were the
 runner's own aiming replays before each drone was brought ("needs an enemy: none locked"). Restored with 0 differences.
+
+**In ME3 on the fake headset** (2026-12-01, session `20261201-151722-518-LE3-tech3`, renderer preview;
+`tools/qa-combos/specs/le3-engineer-tech.json` on the private Firebase Dagger quicksave, then `biotics.ps1 -Game LE3 -Tile Tech
+-Trooper`: a Cerberus trooper spawned 9.4-9.7 m ahead from the level's archetype before each motion, `mevr spawnarch`): the
+roster and the assignment matched the table (Sabotage as `Hacking`); the wheel Tech, Unity, No power. Each motion, locked on its
+trooper by the left hand, cast once: the push Overload, the fist punch Incinerate, the fist lift Cryo Blast, the fist yank
+Sabotage, the lift the Combat Drone, the slam the Sentry Turret; ME3 answers "native request accepted" (the release not
+observed by the log, as for every ME3 cast). The TECH card and the orange hand with its ring seen in the eyes (snapshots
+`2026-12-01_15-19-09-000-powerhint`, `..._15-23-17-080-left`). Restored with 0 differences. The card showed Sabotage as
+"Hacking": ME3's shown names for `Hacking`, `ProtectorDrone` and `GethShieldBoost` are now Sabotage, Defense Drone and Defense
+Matrix. Not checked: ME1 in a game; the effects on the target (the casts' requests only); the headset.

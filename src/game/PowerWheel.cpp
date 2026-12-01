@@ -493,6 +493,7 @@ std::optional<Power> Le3Power(ue3::Object* object, bool includeUnlearned) {
     if (added) {
         text.label = label;
         text.name = known != nullptr ? known->name : label;
+        if (label == "GethShieldBoost") text.name = "Defense Matrix";  // ME3's name for ME2's Geth Shield Boost
         if (known == nullptr) {
             // A power the table doesn't name (ME3's own, DLC's): its label split into words ("BioticCharge" showed as one
             // word on Save 31's wheel), as the table's names read.
