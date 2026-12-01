@@ -200,6 +200,22 @@ Left: the engine's own per-primitive occlusion (H1; `ue3QueryWait`, the view sta
 view states (H4, `perEyeViewState`), or no culling at all (the leaf posed or placed differently per eye). The owner asked
 for a test that does not need the owner in the loop: next is an oracle on the fake headset (section 5c).
 
+**Later the same evening (the owner in the headset, `Save_0002` of the owner's current career made at the door, 20:23;
+each result read from snapshots taken through the request file, not from verdicts):**
+
+- The owner's reading changed the question: the right eye's leaf stands where a closed or half-open door's leaf would be,
+  the left eye shows the opening clear (the leaf in the wall). Culling only removes, never moves, so the right eye (pass 1)
+  may be drawing a **stale pose or position** of a door that opened, not the left eye hiding it. The owner also sees the
+  ME2 title sequence flicker in the left eye only, and black lines in ME3's Shepard's quarters (eye not yet known).
+- `perEyeViewState=0` (one shared view state, ME1's way; log `both SFR passes render through the game's one scene view
+  state`): **no change**, the right eye still draws the leaf (snapshot `2026-11-30_20-30-58-531`). Per-eye view state ruled out.
+- Console `scale set MotionBlurSkinning False` (no answer from the console) then the save reloaded: **no change** (owner).
+- Console `show skeletalmeshes`: had no visible effect (the hands stayed drawn), so it says nothing about the leaf's kind.
+- What is different about pass 1 on ME2: Halcyon's SFR runs the game's whole viewport Draw a second time for the right eye
+  (`src/halcyon/le2/calcview_hook.cpp`, "run Draw a SECOND time (pass 1, +halfEye) = the whole frame", `SfrReplayDrawSEH`).
+  Anything the engine does once per Draw (a buffer swap, a per-frame update, a frame counter) happens twice a frame there;
+  ME1 replays the first eye's draw calls instead (sharePass 5) and has no such report. **The next suspect.**
+
 ## 5c. The oracle: a scripted reproduction instead of the owner's verdicts
 
 1. A save at the place: `mevr save 990` at the owner's spot in the first hallway (a manual save in the current career,
