@@ -526,3 +526,58 @@ ME2's `SFXPowerScript_BioticCharge.CanStartPower` wants a selection target; the 
 
 The open pushes (three of six tries) were the hand open: the fist layer needs the grip past 0.6 through the motion. Not checked
 yet: the owner's next try in ME2.
+
+## 15. Tech by gesture: a Tech tile, the same motions (2026-12-01, the owner)
+
+The owner, 2026-12-01: "we likely need to extend our power wheel basis gestures to extend also to tech-based effects because
+they're very similar to biotic-based attacks ... the user's own power menu on the left hand ... the same approach that we use
+with biotics now to be applied for tech." Asked as two choices the same day (the options and his picks):
+
+| Question | Options | His pick |
+| --- | --- | --- |
+| How tech joins the gestures | a Tech tile, the same motions / one tile for both (biotic first, tech in the free motions) / new omni-tool motions beside the biotics' | **a Tech tile, the same motions** |
+| The defaults | by what the hand does (attacks, deployables and armour on motions) / only the attacks | **by what the hand does** |
+
+**As built.** `[PowerWheel] tech = 1` (on; the block's comment says so) puts a **Tech** tile on the wheel after Biotics, in place
+of the tech powers its motions cast (`FoldTile` in `game/PowerWheel`; Overload's icon, the tech colours). Equipped, everything
+section 2 says of the Biotics tile holds for it: the push's power (else the first assigned) in the game's mapping, the left
+trigger as the focus with the hand off the gun, the same detectors, thresholds (`biotic*` keys), the fist layer, the grip on the
+chest for its shield, the lock, the cast, the haptics, the hand's glow and the wrist's ring. One tile is equipped at a time
+(`gBioKind`); a Sentinel switches between the two on the wheel. `techLift` ... `techFistSlam = auto | none | <label>` as the
+biotic keys (`bio::Key(gesture, Kind::Tech)`; an explicit label may name any power).
+
+**Which power each motion casts** (`vr::biotics::AutoCandidates(game, gesture, Kind::Tech)`; the first the player has learned
+wins, a power never on two motions):
+
+| Motion | Why | ME1 (2DA label) | ME2 (base name) | ME3 (PowerName) |
+| --- | --- | --- | --- | --- |
+| Push | a zap pushed at them | `EL_EMP_Delivery` (Overload) | `Overload` | `Overload` |
+| Fist punch | a fireball punched out | `DC_Sabotage_Delivery` (Sabotage) | `Incinerate` | `Incinerate` |
+| Pull | their shields drawn in | `DC_Hacking` (AI Hacking: to your side) | `EnergyDrain`, `ShieldJack` | `EnergyDrain` |
+| Fist yank | their systems seized | `MD_Shock` (Neural Shock) | `AIHacking` | `Sabotage`, `Hacking` |
+| Lift | a drone raised from the palm | nothing | `CombatDrone` | `CombatDrone`, `DefenseDrone` |
+| Fist lift | frozen, as Stasis on the biotics' fist lift | nothing | `CryoBlast`, `CryoFreeze` | `CryoBlast` |
+| Slam | something set down | `EL_Damping_Delivery` (Damping) | nothing | `SentryTurret`, `Decoy` |
+| Fist slam | | nothing | `NeuralShock` | nothing |
+| Shield (grip on the chest) | the armour | `AR_ShieldBoost` (Shield Boost) | `TechArmor`, `PowerArmor`, `GethShieldBoost` | `TechArmor`, `DefenseMatrix` |
+
+The labels are what each roster gives (`mevr powerwheel roster`): ME1's 2DA labels (`core/vr/PowerWheel` `FindPower`), ME2's
+`BaseName` through `FindLe2Power` (else the base name), ME3's `PowerName` (its Sabotage's is `Hacking`: `tools/qa-combos/classes.json`).
+Where the games' own `PowerName` differs from the shown name both are listed (ME2's census names Cryo Blast `CryoFreeze`, Tech
+Armor `PowerArmor`, Energy Drain `ShieldJack`). **[verify]** on saves with each: ME2's `CombatDrone`, `EnergyDrain`; ME3's
+`EnergyDrain`, `DefenseDrone`, `DefenseMatrix`, `Decoy`, `SentryTurret` (bonus and class powers no save here has shown yet).
+Tactical Cloak (ME2, ME3) and the tech powers no motion takes keep their tiles.
+
+**What the player sees.** The how-to card says **TECH** and calls the chest row **ARMOR** (`View::coachTech`, the padding byte
+`coachPad` was: the View's size unchanged); `mevr-power-wheel-preview`'s `coach-tech-le3-<n>.png` (ME3 Engineer) and
+`coach-tech-le1-<n>.png` (ME1 Engineer). The hand's glow and the wrist's ring are the omni-tool's orange instead of the
+biotics' blue (`BioticHand::tech` -> `vfx::HandEvent::tech`, the padding byte it was; `vfx::EvaluateHand` draws with
+`vfx::TechPalette()` on the frame's palette 4, `kPalettes` 5, the host's shader `palAlt[20]`; an older host draws it blue). The
+menu's controller guide names Tech beside Biotics (`GuideInput::tech`). Logs and console say `tech` where the tile is Tech:
+`power wheel: Tech equipped: ...`, `power wheel: tech: push (...): ...`; `mevr powerwheel tech` (the assignment, `tech on|off|auto`
+for a session); `mevr powerwheel biotic <gesture>` fires for whichever tile is equipped; status `"biotics"."tile"`.
+
+**Checked:** `RunBioticGestureTests` `TestTechAssignment` (ME1's and ME2's and ME3's Engineers, ME2's Sentinel with both tiles,
+the bonus powers, an explicit label), `TestHand` (the tech hand's palette and light), the three build trees, ctest; the card
+offline. **Not checked:** any of it in a game (a tech power cast through `ActivatePower` from a gesture: ME1's beacons are place
+powers, the drone, turret and decoy deployables [verify]), the labels above, the headset.

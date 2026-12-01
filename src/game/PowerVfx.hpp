@@ -84,6 +84,7 @@ struct BioticHand {
     bool ready[9]{};
     XrPosef grip{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};  // the left GRIP pose (tracking space)
     bool gripValid = false;
+    bool tech = false;  // the Tech tile's gestures: the omni-tool's orange (research/88 section 15)
 };
 void SetBioticHand(BioticHand const& hand);
 

@@ -536,6 +536,29 @@ void TestHand() {
     // Nine (ME1's fist layer at most): more points, still about 12 a segment, none in the gaps.
     int const nine = ringPoints(9);
     CHECK(nine >= 9 * 11 && nine <= 9 * 13);
+    // The Tech tile's hand (research/88 section 15): the same sprites on the frame's tech palette, its light orange; the biotic
+    // hand's stay on the draw's own palette, blue.
+    {
+        vfx::Frame blue;
+        vfx::EvaluateHand(h, 1.0f, vfx::Settings{}, blue);
+        bool own = true;
+        for (vfx::Sprite const& s : blue.sprites) own = own && s.palette == 0;
+        CHECK(own && (blue.palettesSet & (1u << vfx::kTechPalette)) == 0);
+        CHECK(blue.lights[0].colour.b > blue.lights[0].colour.r);
+        vfx::HandEvent t = h;
+        t.tech = 1;
+        t.ring = 1;
+        t.fill[0] = 0.5f;
+        vfx::Frame orange;
+        vfx::EvaluateHand(t, 1.0f, vfx::Settings{}, orange);
+        bool tagged = !orange.sprites.empty();
+        for (vfx::Sprite const& s : orange.sprites) tagged = tagged && s.palette == vfx::kTechPalette;
+        CHECK(tagged);
+        CHECK((orange.palettesSet & (1u << vfx::kTechPalette)) != 0);
+        vfx::Palette const p = orange.palettes[static_cast<std::size_t>(vfx::kTechPalette)];
+        CHECK(p.biotic.r > p.biotic.b && p.bright.r > p.bright.b);
+        CHECK(orange.lightCount == 1 && orange.lights[0].colour.r > orange.lights[0].colour.b);
+    }
 }
 
 }  // namespace

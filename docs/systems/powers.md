@@ -75,7 +75,13 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
   or slam only when the hand rose or fell at least as far as it moved across, `bioticLiftUpright` 1: a rising punch is a punch;
   `core/vr/BioticGestures`, `TickBiotics`, `Coach::Biotics` card);
   `bioticLift`/`Push`/`Pull`/`Shield`/`Slam = auto | none | <label>` (ME1 Lift, Throw, Singularity, Barrier; the sequels
-  Singularity, Throw, Pull, Barrier, Slam); `mevr powerwheel biotics`, `biotic <gesture>`. **The hand glows with the focus, the
+  Singularity, Throw, Pull, Barrier, Slam); `mevr powerwheel biotics`, `biotic <gesture>`. **Tech by gesture** (the owner,
+  2026-12-01: "the same approach that we use with biotics now to be applied for tech"; research/88 section 15; on by default:
+  `[PowerWheel] tech`): a Tech tile after Biotics, the same motions casting the tech powers by what the hand does (push Overload,
+  punch Incinerate or ME1's Sabotage, pull Energy Drain or ME1's AI Hacking, yank AI Hacking or ME3's Sabotage, lift a Combat
+  Drone, fist lift Cryo Blast, slam a Sentry Turret, Decoy or ME1's Damping, the chest Tech Armor, Defense Matrix or Shield
+  Boost; `techLift` ... `techFistSlam`, `vr::biotics::Kind::Tech`); one tile equipped at a time (`gBioKind`), the card says TECH,
+  the hand glows the omni-tool's orange (`vfx::TechPalette`); `mevr powerwheel tech`. **The hand glows with the focus, the
   wrist's ring is the timer** (the owner, 2026-11-23; research/88 section 8): an ember while the powers cool, full when ready, a
   flare and a left-hand tick when ready again (`biotics::StepLook`), a ring of light round the wrist (one for ME2's and ME3's shared
   cooldown, a segment per gesture on ME1), drawn by our renderer on the drawn hand's bones (`vfx::EvaluateHand`, HostServices v46

@@ -120,8 +120,13 @@ Colour Heat(Settings const& settings, float heat);
 struct Palette {
     Colour hot, bright, biotic, deep, smoke;
 };
-inline constexpr int kPalettes = 4;
+// 0 the draw's, 1..3 the bolt's kinds, 4 the Tech tile's hand (the omni-tool's orange; research/88 section 15). The host's
+// shader holds kPalettes - 1 of them (plugin/VfxDraw `palAlt`).
+inline constexpr int kPalettes = 5;
+inline constexpr int kTechPalette = 4;
 Palette PaletteOf(Settings const& settings);
+// The omni-tool's colours by heat (white-hot, amber, orange, ember, smoke), for the tech hand.
+Palette TechPalette();
 
 // Spark: a mote. Shard / Reform: a needle streak along its motion. Wisp: a soft flame of noise eaten away as it ages (`life`),
 // coloured by its own density and heat. Haze: no light, only a shimmer of what is behind it (`distort`). Point: a soft dot of its
@@ -288,7 +293,8 @@ struct HandEvent {
     std::uint8_t visible = 0;        // anything to draw (primed, or a flare)
     std::uint8_t ring = 0;           // the ring's segments, 0..kHandRingMax
     std::uint8_t bones = 0;          // `wrist` and `elbow` are the drawn arm's (else from the controller)
-    std::uint8_t padding = 0;
+    std::uint8_t tech = 0;           // the Tech tile's gestures: the omni-tool's orange (kTechPalette), not the biotics' blue
+                                     // (was padding: the same size; an older host draws it blue)
     float glow = 0.0f;               // 0..1 (StepLook)
     float flare = 0.0f;              // 0..1
     float fill[kHandRingMax]{};      // each segment's recharge, 1 ready

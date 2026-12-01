@@ -109,17 +109,26 @@ char const* Name(Gesture gesture) {
     return "none";
 }
 
-char const* Key(Gesture gesture) {
+char const* KindName(Kind kind) {
+    return kind == Kind::Tech ? "tech" : "biotics";
+}
+
+char const* KindTitle(Kind kind) {
+    return kind == Kind::Tech ? "Tech" : "Biotics";
+}
+
+char const* Key(Gesture gesture, Kind kind) {
+    bool const tech = kind == Kind::Tech;
     switch (gesture) {
-    case Gesture::Lift: return "bioticLift";
-    case Gesture::Push: return "bioticPush";
-    case Gesture::Pull: return "bioticPull";
-    case Gesture::Shield: return "bioticShield";
-    case Gesture::Slam: return "bioticSlam";
-    case Gesture::FistLift: return "bioticFistLift";
-    case Gesture::FistPush: return "bioticFistPush";
-    case Gesture::FistPull: return "bioticFistPull";
-    case Gesture::FistSlam: return "bioticFistSlam";
+    case Gesture::Lift: return tech ? "techLift" : "bioticLift";
+    case Gesture::Push: return tech ? "techPush" : "bioticPush";
+    case Gesture::Pull: return tech ? "techPull" : "bioticPull";
+    case Gesture::Shield: return tech ? "techShield" : "bioticShield";
+    case Gesture::Slam: return tech ? "techSlam" : "bioticSlam";
+    case Gesture::FistLift: return tech ? "techFistLift" : "bioticFistLift";
+    case Gesture::FistPush: return tech ? "techFistPush" : "bioticFistPush";
+    case Gesture::FistPull: return tech ? "techFistPull" : "bioticFistPull";
+    case Gesture::FistSlam: return tech ? "techFistSlam" : "bioticFistSlam";
     case Gesture::None: break;
     }
     return "";
@@ -522,7 +531,34 @@ Look StepLook(LookState& state, LookInput const& in) {
 
 // ---- The assignment ------------------------------------------------------------------------------------------------------
 
-std::vector<char const*> const& AutoCandidates(Game game, Gesture gesture) {
+std::vector<char const*> const& AutoCandidates(Game game, Gesture gesture, Kind kind) {
+    if (kind == Kind::Tech) {
+        // research/88 section 15, the owner's choice of 2026-12-01 ("by what the hand does"): the push zaps (Overload); the fist
+        // punch throws a fireball (Incinerate; ME1 Sabotage's beacon); the pull draws their shields in (Energy Drain; ME1 AI
+        // Hacking turns them to your side); the fist yank seizes their systems (AI Hacking; ME3 Sabotage; ME1 Neural Shock); the
+        // lift raises a drone from the palm (Combat Drone, else ME3's Defense Drone); the fist lift freezes them (Cryo Blast, as the
+        // biotics' fist lift holds them in Stasis); the slam sets something down (ME3 Sentry Turret, else Decoy; ME1 Damping's
+        // beacon); the fist slam ME2's Neural Shock; the grip at the chest the armour (Tech Armor, else Geth Shield Boost or
+        // Defense Matrix; ME1 Shield Boost). The labels as each roster gives them: ME1's 2DA labels, ME2's base names, ME3's
+        // PowerName (its Sabotage is "Hacking"); where the games' own names differ from the shown ones both are listed
+        // (ME2's PowerName CryoFreeze, PowerArmor, ShieldJack) [verify: `mevr powerwheel roster` on a save with each].
+        static std::vector<char const*> const kTechLe1[kGestures] = {{}, {"EL_EMP_Delivery"}, {"DC_Hacking"}, {"AR_ShieldBoost"},
+            {"EL_Damping_Delivery"}, {}, {"DC_Sabotage_Delivery"}, {"MD_Shock"}, {}};
+        static std::vector<char const*> const kTechLe2[kGestures] = {{"CombatDrone"}, {"Overload"}, {"EnergyDrain", "ShieldJack"},
+            {"TechArmor", "PowerArmor", "GethShieldBoost"}, {}, {"CryoBlast", "CryoFreeze"}, {"Incinerate"}, {"AIHacking"},
+            {"NeuralShock"}};
+        static std::vector<char const*> const kTechLe3[kGestures] = {{"CombatDrone", "DefenseDrone"}, {"Overload"}, {"EnergyDrain"},
+            {"TechArmor", "DefenseMatrix"}, {"SentryTurret", "Decoy"}, {"CryoBlast"}, {"Incinerate"}, {"Sabotage", "Hacking"}, {}};
+        static std::vector<char const*> const kNoTech;
+        int const t = Index(gesture);
+        if (t < 0) return kNoTech;
+        switch (game) {
+        case Game::LE1: return kTechLe1[t];
+        case Game::LE2: return kTechLe2[t];
+        case Game::LE3: return kTechLe3[t];
+        }
+        return kNoTech;
+    }
     // research/88 section 3. ME1 (BIOG_2DA_Talents_X labels): Lift, Throw, Barrier, and Singularity on the pull it has no
     // power for (it draws enemies in; the owner, 2026-11-23); no Slam in ME1. ME2 and ME3: no Lift, so Singularity (it lifts
     // what it holds) takes the lift; Slam is the slam (the owner: the lift's inverse).
@@ -549,7 +585,7 @@ std::vector<char const*> const& AutoCandidates(Game game, Gesture gesture) {
 }
 
 int Resolve(std::string_view setting, Game game, Gesture gesture, std::vector<std::string> const& roster,
-    std::vector<std::string> const& taken) {
+    std::vector<std::string> const& taken, Kind kind) {
     auto trimmed = setting;
     while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.front()))) trimmed.remove_prefix(1);
     while (!trimmed.empty() && std::isspace(static_cast<unsigned char>(trimmed.back()))) trimmed.remove_suffix(1);
@@ -563,7 +599,7 @@ int Resolve(std::string_view setting, Game game, Gesture gesture, std::vector<st
     };
     if (SameLabel(trimmed, "none") || trimmed == "0") return -1;
     if (!trimmed.empty() && !SameLabel(trimmed, "auto")) return find(trimmed, false);
-    for (char const* candidate : AutoCandidates(game, gesture)) {
+    for (char const* candidate : AutoCandidates(game, gesture, kind)) {
         if (int const i = find(candidate, true); i >= 0) return i;
     }
     return -1;
@@ -573,7 +609,8 @@ bool Assignment::Any() const {
     return std::any_of(index.begin(), index.end(), [](int i) { return i >= 0; });
 }
 
-Assignment ResolveAll(std::array<std::string, kGestures> const& settings, Game game, std::vector<std::string> const& roster) {
+Assignment ResolveAll(std::array<std::string, kGestures> const& settings, Game game, std::vector<std::string> const& roster,
+    Kind kind) {
     Assignment out;
     std::vector<std::string> taken;
     // Explicit labels first, so auto never takes a power the player gave another gesture; auto in kResolveOrder.
@@ -583,7 +620,7 @@ Assignment ResolveAll(std::array<std::string, kGestures> const& settings, Game g
             std::string_view const setting = settings[static_cast<std::size_t>(g)];
             bool const automatic = setting.empty() || SameLabel(setting, "auto");
             if ((pass == 0) == automatic) continue;
-            int const i = Resolve(setting, game, FromIndex(g), roster, taken);
+            int const i = Resolve(setting, game, FromIndex(g), roster, taken, kind);
             out.index[static_cast<std::size_t>(g)] = i;
             if (i >= 0) taken.push_back(roster[static_cast<std::size_t>(i)]);
         }

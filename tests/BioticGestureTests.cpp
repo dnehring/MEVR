@@ -649,6 +649,92 @@ void TestAssignment() {
     CHECK(std::string(bio::Key(Gesture::Pull)) == "bioticPull");
 }
 
+// Tech by gesture (research/88 section 15, the owner's mapping of 2026-12-01): the Tech tile's lists, by what the hand does, on
+// each game; the biotics' lists never take a tech power, nor the tech's a biotic one.
+void TestTechAssignment() {
+    using bio::Game;
+    using bio::Gesture;
+    using bio::Kind;
+    std::array<std::string, bio::kGestures> const automatic{"auto", "auto", "auto", "auto", "auto", "auto", "auto", "auto", "auto"};
+    auto at = [](bio::Assignment const& a, Gesture g) { return a.index[static_cast<std::size_t>(bio::Index(g))]; };
+    // ME1's Engineer (2DA labels): Overload on the push, Sabotage on the punch, AI Hacking on the pull, Neural Shock on the fist
+    // yank, Damping on the slam, Shield Boost at the chest.
+    {
+        std::vector<std::string> const roster{"EL_EMP_Delivery", "EL_Damping_Delivery", "DC_Sabotage_Delivery", "DC_Hacking", "MD_Shock",
+            "AR_ShieldBoost"};
+        auto const a = bio::ResolveAll(automatic, Game::LE1, roster, Kind::Tech);
+        CHECK(at(a, Gesture::Push) == 0);
+        CHECK(at(a, Gesture::FistPush) == 2);
+        CHECK(at(a, Gesture::Pull) == 3);
+        CHECK(at(a, Gesture::FistPull) == 4);
+        CHECK(at(a, Gesture::Slam) == 1);
+        CHECK(at(a, Gesture::Shield) == 5);
+        CHECK(at(a, Gesture::Lift) == -1 && at(a, Gesture::FistLift) == -1 && at(a, Gesture::FistSlam) == -1);
+        CHECK(!bio::ResolveAll(automatic, Game::LE1, roster).Any());  // the Biotics tile has none of them
+    }
+    // ME2's Engineer (base names; the drone's unknown label is its base name): Overload, Incinerate punched, AI Hacking yanked, the
+    // drone raised, Cryo Blast on the fist lift; no Energy Drain, so the pull has nothing.
+    {
+        std::vector<std::string> const roster{"Overload", "Incinerate", "CryoBlast", "AIHacking", "CombatDrone"};
+        auto const a = bio::ResolveAll(automatic, Game::LE2, roster, Kind::Tech);
+        CHECK(at(a, Gesture::Push) == 0);
+        CHECK(at(a, Gesture::FistPush) == 1);
+        CHECK(at(a, Gesture::FistLift) == 2);
+        CHECK(at(a, Gesture::FistPull) == 3);
+        CHECK(at(a, Gesture::Lift) == 4);
+        CHECK(at(a, Gesture::Pull) == -1);
+        CHECK(at(a, Gesture::Shield) == -1);
+    }
+    // ME2's Sentinel: the Biotics tile has Throw and Warp, the Tech tile Overload, Cryo Blast and Tech Armor (by its PowerName too).
+    {
+        std::vector<std::string> const roster{"Throw", "Warp", "Overload", "CryoFreeze", "PowerArmor"};
+        auto const b = bio::ResolveAll(automatic, Game::LE2, roster);
+        auto const t = bio::ResolveAll(automatic, Game::LE2, roster, Kind::Tech);
+        CHECK(at(b, Gesture::Push) == 0 && at(b, Gesture::FistPush) == 1);
+        CHECK(at(b, Gesture::Shield) == -1);
+        CHECK(at(t, Gesture::Push) == 2 && at(t, Gesture::FistLift) == 3 && at(t, Gesture::Shield) == 4);
+        CHECK(at(t, Gesture::FistPush) == -1);
+    }
+    // ME2's bonus powers: Energy Drain on the pull, Neural Shock on the fist slam, Geth Shield Boost at the chest when no Tech Armor.
+    {
+        std::vector<std::string> const roster{"EnergyDrain", "NeuralShock", "GethShieldBoost"};
+        auto const a = bio::ResolveAll(automatic, Game::LE2, roster, Kind::Tech);
+        CHECK(at(a, Gesture::Pull) == 0 && at(a, Gesture::FistSlam) == 1 && at(a, Gesture::Shield) == 2);
+    }
+    // ME3's Engineer (PowerName): Overload, Incinerate, Cryo Blast, the drone raised, the turret slammed down, Sabotage ("Hacking")
+    // yanked.
+    {
+        std::vector<std::string> const roster{"Overload", "Incinerate", "CryoBlast", "CombatDrone", "SentryTurret", "Hacking"};
+        auto const a = bio::ResolveAll(automatic, Game::LE3, roster, Kind::Tech);
+        CHECK(at(a, Gesture::Push) == 0);
+        CHECK(at(a, Gesture::FistPush) == 1);
+        CHECK(at(a, Gesture::FistLift) == 2);
+        CHECK(at(a, Gesture::Lift) == 3);
+        CHECK(at(a, Gesture::Slam) == 4);
+        CHECK(at(a, Gesture::FistPull) == 5);
+        CHECK(at(a, Gesture::FistSlam) == -1);
+    }
+    // ME3's bonus powers: Decoy slams when there's no turret, Defense Drone raised when there's no Combat Drone, Defense Matrix at the
+    // chest when there's no Tech Armor; Energy Drain pulled.
+    {
+        std::vector<std::string> const roster{"Decoy", "DefenseDrone", "DefenseMatrix", "EnergyDrain"};
+        auto const a = bio::ResolveAll(automatic, Game::LE3, roster, Kind::Tech);
+        CHECK(at(a, Gesture::Slam) == 0 && at(a, Gesture::Lift) == 1 && at(a, Gesture::Shield) == 2 && at(a, Gesture::Pull) == 3);
+    }
+    // An explicit label: a tech key may name any power (here a biotic one), auto still never takes one twice.
+    {
+        std::vector<std::string> const roster{"Overload", "Throw"};
+        std::array<std::string, bio::kGestures> settings = automatic;
+        settings[static_cast<std::size_t>(bio::Index(Gesture::FistPush))] = "Overload";
+        auto const a = bio::ResolveAll(settings, Game::LE3, roster, Kind::Tech);
+        CHECK(at(a, Gesture::FistPush) == 0);
+        CHECK(at(a, Gesture::Push) == -1);
+    }
+    CHECK(std::string(bio::Key(Gesture::FistSlam, Kind::Tech)) == "techFistSlam");
+    CHECK(std::string(bio::Key(Gesture::Lift, Kind::Tech)) == "techLift");
+    CHECK(std::string(bio::KindTitle(Kind::Tech)) == "Tech" && std::string(bio::KindName(Kind::Biotics)) == "biotics");
+}
+
 // The glow and the ring (StepLook): the shared cooldown's one ring (ME2, ME3), ME1's segments, the ember, the flare and the tick
 // when ready, nothing shown unprimed but the tick still given.
 void TestLook() {
@@ -990,6 +1076,7 @@ int RunBioticGestureTests() {
     TestShield();
     TestTracking();
     TestAssignment();
+    TestTechAssignment();
     TestLook();
     if (gFailures == 0) std::printf("biotic gesture tests: ok\n");
     return gFailures;

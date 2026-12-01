@@ -246,6 +246,13 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   Is the hidden look clear at a glance, and is it steady (no flicking between two enemies)? Can you put Singularity or Stasis on
   empty ground by pointing away from enemies? (Hidden enemies sought, curved round and hit on all three games on the fake
   headset: research/86 10.10.1 and 10.11.)
+- [ ] 2026-12-01 **Tech by gesture** (docs/systems/powers.md, research/88 section 15), every game, on a tech class (an
+  Engineer, a Sentinel, an Infiltrator). Hold X, pick **Tech**, let go: does the card say TECH with your powers? With the left
+  trigger held and the hand off the gun: (1) push at an enemy: Overload; (2) a fist punch: Incinerate (ME1 Sabotage); (3) the
+  arm out, yanked back: Energy Drain (ME1 AI Hacking); (4) a fist yank: AI Hacking or Sabotage; (5) palm up low, raised: the
+  Combat Drone appears; (6) a fist raised: Cryo Blast; (7) palm down high, brought down: the Sentry Turret or Decoy (ME1
+  Damping); (8) no trigger, hand on the chest, squeeze: Tech Armor (ME1 Shield Boost). Does the hand glow orange, not blue? A
+  Sentinel: switch Biotics and Tech on the wheel. Claude alone: nothing in a game yet (labels and casts [verify]).
 - [ ] 2026-12-01 **The squad's power wheel at the right hand** (docs/systems/powers.md, G64; replaces the game's own wheel on the
   right stick click), every game. Click the right stick on foot with two squadmates: the wheel opens at your right palm, the
   game paused; the first squadmate's powers down the left side, the second's down the right, each named at the top. (1) Do the

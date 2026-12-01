@@ -633,6 +633,7 @@ void PublishHand(Link const& link) {
     }
     kit::HandEvent h;
     h.visible = 1;
+    h.tech = gHandIn.tech ? 1 : 0;
     h.glow = gHandIn.glow;
     h.flare = gHandIn.flare;
     h.ring = static_cast<std::uint8_t>(std::clamp(gHandIn.ring, 0, kit::kHandRingMax));

@@ -532,6 +532,7 @@ int CoachLayer(Frame const& frame, pw::View const& view, XrCompositionLayerQuad 
         coach.biotics[static_cast<std::size_t>(g)].assign(view.coachBiotics[g], strnlen(view.coachBiotics[g], sizeof(view.coachBiotics[g])));
     }
     coach.trigger = view.coachTrigger != 0;
+    coach.tech = view.coachTech != 0;
     Render(frame.context, gHint, dt, [&](ImDrawList* dl) { draw::DrawCoach(dl, gGpu.fonts, coach); });
     if (!Submit(frame.context, gHint)) {
         return 0;

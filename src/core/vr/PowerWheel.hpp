@@ -185,7 +185,7 @@ struct View {
     // power's name, and the seconds since the equip. The mod sends it each tick while the card is up.
     std::uint8_t coach = 0;
     std::uint8_t coachTrigger = 0;      // Coach::Biotics: the motions need the left trigger held ([PowerWheel] bioticTrigger)
-    std::uint8_t coachPad = 0;
+    std::uint8_t coachTech = 0;         // Coach::Biotics: the Tech tile's card (research/88 section 15; was padding: same size)
     float coachFor = 0.0f;
     char coachName[kLabelBytes] = {};
     SelfView self;

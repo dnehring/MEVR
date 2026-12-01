@@ -352,6 +352,12 @@ Palette PaletteOf(Settings const& settings) {
     return {settings.hot, settings.bright, settings.biotic, settings.deep, settings.smoke};
 }
 
+Palette TechPalette() {
+    // The biotics' ramp's brightness, in the omni-tool's orange (the power wheel's tiles, the gauntlet's light).
+    return {{3.4f, 2.6f, 1.6f, 1.0f}, {2.6f, 1.1f, 0.25f, 1.0f}, {1.6f, 0.42f, 0.06f, 1.0f}, {0.35f, 0.07f, 0.01f, 1.0f},
+        {0.035f, 0.012f, 0.004f, 1.0f}};
+}
+
 Colour Heat(Settings const& s, float h) {
     h = Clamp01(h);
     auto mix = [](Colour a, Colour b, float t) { return Colour{a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1.0f}; };
@@ -950,10 +956,22 @@ Mesh ShellMesh(int shells, float length, float radius, float flatten, float flar
 
 // ---- The biotic hand ----------------------------------------------------------------------------------------------------
 
-void EvaluateHand(HandEvent const& h, float t, Settings const& s, Frame& out) {
+void EvaluateHand(HandEvent const& h, float t, Settings const& base, Frame& out) {
     if (h.visible == 0) {
         return;
     }
+    // The Tech tile's hand: the same light in the omni-tool's orange (its sprites on the frame's kTechPalette, its explicit
+    // colours from the same ramp).
+    Settings s = base;
+    if (h.tech != 0) {
+        Palette const tech = TechPalette();
+        s.hot = tech.hot;
+        s.bright = tech.bright;
+        s.biotic = tech.biotic;
+        s.deep = tech.deep;
+        s.smoke = tech.smoke;
+    }
+    std::size_t const sprite0 = out.sprites.size();
     auto cross = [](XrVector3f a, XrVector3f b) { return XrVector3f{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
     float const glow = Clamp01(h.glow);
     float const flare = Clamp01(h.flare);
@@ -1114,6 +1132,11 @@ void EvaluateHand(HandEvent const& h, float t, Settings const& s, Frame& out) {
             sp.seed = Hash(static_cast<std::uint32_t>(i), 241);
             out.sprites.push_back(sp);
         }
+    }
+    if (h.tech != 0) {
+        out.palettes[static_cast<std::size_t>(kTechPalette)] = PaletteOf(s);
+        out.palettesSet |= 1u << kTechPalette;
+        for (std::size_t i = sprite0; i < out.sprites.size(); ++i) out.sprites[i].palette = static_cast<std::uint8_t>(kTechPalette);
     }
 }
 

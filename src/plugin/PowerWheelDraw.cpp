@@ -698,11 +698,15 @@ void DrawBioticsCoach(ImDrawList* dl, Fonts const& fonts, CoachView const& view,
 
     float const x = boxRight + 26.0f;
     float const right = static_cast<float>(kHintWidth) - m - 22.0f;
-    dl->AddText(fonts.title, 34.0f, {x, m + 10.0f}, WithAlpha(Rgba(255, 157, 90), alpha), "BIOTICS");
-    float const titleWidth = fonts.title->CalcTextSizeA(34.0f, FLT_MAX, 0.0f, "BIOTICS").x;
+    char const* const title = view.tech ? "TECH" : "BIOTICS";
+    // The gesture's word on this card: the Tech tile's shield is its armour.
+    auto word = [&](int g) { return view.tech && g == 3 ? "ARMOR" : kBioticNames[static_cast<std::size_t>(g)]; };
+    dl->AddText(fonts.title, 34.0f, {x, m + 10.0f}, WithAlpha(Rgba(255, 157, 90), alpha), title);
+    float const titleWidth = fonts.title->CalcTextSizeA(34.0f, FLT_MAX, 0.0f, title).x;
     ImU32 const orange = WithAlpha(Rgba(255, 157, 90), alpha);
     if (shown.empty()) {
-        dl->AddText(fonts.body, 24.0f, {x, m + 60.0f}, WithAlpha(Rgba(226, 238, 244), alpha), "No biotic power of yours has a gesture.");
+        dl->AddText(fonts.body, 24.0f, {x, m + 60.0f}, WithAlpha(Rgba(226, 238, 244), alpha),
+            view.tech ? "No tech power of yours has a gesture." : "No biotic power of yours has a gesture.");
         return;
     }
     if (!anyFist) {
@@ -716,7 +720,7 @@ void DrawBioticsCoach(ImDrawList* dl, Fonts const& fonts, CoachView const& view,
             ImU32 const name = WithAlpha(lit ? kLightChosen : Rgba(255, 157, 90), alpha);
             ImU32 const text = WithAlpha(lit ? Rgba(240, 250, 255) : Rgba(200, 214, 222), alpha);
             float const size = rowH - 6.0f;
-            dl->AddText(fonts.title, size, {x, y}, name, kBioticNames[static_cast<std::size_t>(g)]);
+            dl->AddText(fonts.title, size, {x, y}, name, word(g));
             std::string const how = std::string(kBioticHow[static_cast<std::size_t>(g)]) + (g == 3 && view.trigger ? " (no trigger)" : "");
             dl->AddText(fonts.body, size, {x + 104.0f, y}, text, how.c_str());
             std::string const& power = view.biotics[static_cast<std::size_t>(g)];
@@ -729,7 +733,7 @@ void DrawBioticsCoach(ImDrawList* dl, Fonts const& fonts, CoachView const& view,
     // Two columns, the open hand's and the fist's, each gesture with its power; the header says how the one drawn is made.
     bool const shield = current == 3;  // the shield is made without the trigger
     std::string const header = std::string(view.trigger && !shield ? "hold the left trigger. " : "") +
-                               kBioticNames[static_cast<std::size_t>(current)] + ": " + kBioticHow[static_cast<std::size_t>(current)] +
+                               word(current) + ": " + kBioticHow[static_cast<std::size_t>(current)] +
                                (view.trigger && shield ? " (no trigger)" : "");
     dl->AddText(fonts.body, 20.0f, {x + titleWidth + 14.0f, m + 21.0f}, WithAlpha(kLightChosen, alpha), header.c_str());
     float const columnW = (right - x - 24.0f) * 0.5f;
@@ -741,7 +745,7 @@ void DrawBioticsCoach(ImDrawList* dl, Fonts const& fonts, CoachView const& view,
             if (BioticFist(g) != (column == 1)) continue;
             bool const lit = g == current;
             ImU32 const name = WithAlpha(lit ? kLightChosen : Rgba(255, 157, 90), alpha);
-            dl->AddText(fonts.title, 20.0f, {cx, y}, lit ? name : orange, kBioticNames[static_cast<std::size_t>(g)]);
+            dl->AddText(fonts.title, 20.0f, {cx, y}, lit ? name : orange, word(g));
             std::string const& power = view.biotics[static_cast<std::size_t>(g)];
             float const powerWidth = fonts.body->CalcTextSizeA(20.0f, FLT_MAX, 0.0f, power.c_str()).x;
             dl->AddText(fonts.body, 20.0f, {cx + columnW - powerWidth, y}, WithAlpha(lit ? kLightChosen : Rgba(226, 238, 244), alpha),

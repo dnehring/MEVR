@@ -452,6 +452,7 @@ void Settings::Read(menu::Values& v) {
         g.selfGestures = ini.Num("PowerWheel", "selfGestures", 1.0f) != 0.0f;
         g.biotics = ini.Num("PowerWheel", "biotics", 1.0f) != 0.0f;  // research/88
         g.bioticTrigger = ini.Num("PowerWheel", "bioticTrigger", 1.0f) != 0.0f;
+        g.tech = ini.Num("PowerWheel", "tech", 1.0f) != 0.0f;  // research/88 section 15
 #if !defined(MEVR_MENU_LE1)
         g.le2 = true;
         // The double A at a low wall or ledge (game/Traversal's defaults: on, committing; research/81 section 9.5).

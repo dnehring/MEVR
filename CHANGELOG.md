@@ -7,6 +7,14 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **All three games: tech powers by gesture.** Your left-hand power wheel now has a **Tech** tile next to Biotics. Equip it and
+  the same motions you use for biotics (left trigger held, hand off the gun) cast your tech powers: push for Overload, punch
+  with a fist for Incinerate, pull for Energy Drain, yank with a fist for AI Hacking or Sabotage, raise your palm to launch a
+  Combat Drone, a fist raised for Cryo Blast, slam down to set a Sentry Turret or Decoy, and the grip on your chest for Tech
+  Armor (Mass Effect 1: Overload, Sabotage, AI Hacking, Neural Shock, Damping and Shield Boost). A Sentinel switches between
+  Biotics and Tech on the wheel. The how-to card says TECH and your hand glows the omni-tool's orange. Each motion's power is a
+  setting (`techPush` and the rest in `[PowerWheel]`); `tech = 0` hides the tile. Checked by tests; not yet in a game or headset.
+
 - **All three games: your squad's powers at your right hand.** The right stick click no longer opens the game's own power wheel.
   It opens a wheel of your squad's powers at your right hand, in the look of your own power wheel: the first squadmate's powers
   down its left side, the second's down its right, each named at the top, and the game pauses as it did under the game's wheel.

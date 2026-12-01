@@ -657,8 +657,12 @@ std::vector<std::pair<std::string, std::string>> GuideTexts(GuideInput const& in
     std::string const lt = Lower(Trim(in.leftTrigger));
     // With the Biotics tile equipped, a pull with the hand off the gun is the biotics' focus (research/88); on the foregrip the
     // wheel's, as always.
-    std::string const bioticsLt = in.handWheel && in.castLock && in.biotics && in.bioticTrigger
-        ? " With Biotics equipped and your hand off the gun, hold it to cast biotics; on the gun's foregrip it stays the wheel."
+    std::string const bioticsLt = in.handWheel && in.castLock && (in.biotics || in.tech) && in.bioticTrigger
+        ? (in.biotics && in.tech ? " With Biotics or Tech equipped and your hand off the gun, hold it to cast by gesture; on the gun's "
+                                   "foregrip it stays the wheel."
+           : in.tech ? " With Tech equipped and your hand off the gun, hold it to cast tech by gesture; on the gun's foregrip it stays "
+                       "the wheel."
+                     : " With Biotics equipped and your hand off the gun, hold it to cast biotics; on the gun's foregrip it stays the wheel.")
         : "";
 
     // ---- The left controller ----
@@ -785,14 +789,28 @@ std::vector<std::pair<std::string, std::string>> GuideTexts(GuideInput const& in
     std::string const fistPowers = in.le2 ? "a fist punch charges or throws Warp, a fist yank Reaves, a fist slam is Nova or "
                                             "Shockwave, a fist lift Stasis or Shockwave"
                                           : "a fist punch throws Warp, a fist lift is Stasis";
-    out.emplace_back("guide_biotics", !(in.handWheel && in.castLock && in.biotics)
-                                          ? std::string("Off ([PowerWheel] biotics).")
+    // The Tech tile (research/88 section 15, the owner 2026-12-01): the same motions, the tech powers by what the hand does.
+    std::string const techPowers = in.le2 ? "push Overload, punch Incinerate, pull Energy Drain, yank AI Hacking or Sabotage, "
+                                            "lift a Combat Drone, fist lift Cryo Blast, slam a Sentry Turret or Decoy, the chest Tech "
+                                            "Armor"
+                                          : "push Overload, punch Sabotage, pull AI Hacking, yank Neural Shock, slam Damping, the "
+                                            "chest Shield Boost";
+    std::string const tech = in.handWheel && in.castLock && in.tech
+        ? " Tech works the same way: equip Tech on the wheel and the same motions cast your tech powers (" + techPowers + ")."
+        : std::string();
+    out.emplace_back("guide_biotics", !(in.handWheel && in.castLock && (in.biotics || in.tech))
+                                          ? std::string("Off ([PowerWheel] biotics, tech).")
+                                          : !in.biotics
+                                          ? std::string("Equip Tech on the wheel, then cast each tech power by its gesture, no tile to pick. ") +
+                                                (in.bioticTrigger ? "Hold the left trigger with your hand off the gun and move: " : "Move your open left hand: ") +
+                                                techPowers + ". Make a fist too (the grip) for the punch, the yank and the fist lift; "
+                                                "the chest is the grip alone, without the trigger."
                                           : std::string("Equip Biotics on the wheel, then cast each biotic by its gesture, no tile to pick. ") +
                                                 (in.bioticTrigger ? "Hold the left trigger with your hand off the gun and: " : "With your open left hand: ") +
                                                 "raise a low, palm-up hand fast (lift); push toward them (push); arm out, yank it back "
                                                 "(pull); bring a high, palm-down hand down fast (slam). Make a fist too (the grip) for a "
                                                 "second set: " + fistPowers + ". Without the trigger, hand on your chest and squeeze the "
-                                                "grip: the shield. By default these are " + bioticPowers + ".");
+                                                "grip: the shield. By default these are " + bioticPowers + "." + tech);
     return out;
 }
 

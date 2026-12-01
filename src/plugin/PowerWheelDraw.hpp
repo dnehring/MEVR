@@ -99,6 +99,7 @@ struct CoachView {
     // left trigger held. The card draws each assigned gesture in turn and lists them all.
     std::array<std::string, vr::power_wheel::kCoachGestures> biotics{};
     bool trigger = true;
+    bool tech = false;  // the Tech tile's card (research/88 section 15): "TECH", the shield row "ARMOR"
 };
 void DrawCoach(ImDrawList* dl, Fonts const& fonts, CoachView const& view);
 

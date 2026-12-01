@@ -437,23 +437,28 @@ int main(int argc, char** argv) {
         struct Set {
             char const* game;
             std::array<char const*, pwc::kCoachGestures> powers;
+            bool tech = false;
         };
-        // ME1's Adept (Warp and Stasis on the fist layer), ME3's Vanguard (Charge, Nova, Shockwave), a sequel save without fists.
+        // ME1's Adept (Warp and Stasis on the fist layer), ME3's Vanguard (Charge, Nova, Shockwave), a sequel save without fists;
+        // the Tech card (research/88 section 15): ME3's Engineer, ME1's Engineer (coach-tech-<game>-<n>.png).
         for (Set const set : {Set{"le1", {"Lift", "Throw", "Singularity", "Barrier", "", "Stasis", "Warp", "", ""}},
                  Set{"le3", {"", "", "Pull", "", "", "Shockwave", "Biotic Charge", "", "Nova"}},
-                 Set{"le2", {"Singularity", "Throw", "Pull", "Barrier", "Slam", "", "", "", ""}}}) {
+                 Set{"le2", {"Singularity", "Throw", "Pull", "Barrier", "Slam", "", "", "", ""}},
+                 Set{"le3", {"Combat Drone", "Overload", "", "", "Sentry Turret", "Cryo Blast", "Incinerate", "Sabotage", ""}, true},
+                 Set{"le1", {"", "Overload", "AI Hacking", "Shield Boost", "Damping", "", "Sabotage", "Neural Shock", ""}, true}}) {
             int shown = 0;
             for (char const* p : set.powers) shown += *p != 0 ? 1 : 0;
             for (int k = 0; k < shown; ++k) {
                 draw::CoachView v;
                 v.coach = pwc::Coach::Biotics;
-                v.name = "Biotics";
+                v.name = set.tech ? "Tech" : "Biotics";
+                v.tech = set.tech;
                 for (int g = 0; g < pwc::kCoachGestures; ++g) v.biotics[static_cast<std::size_t>(g)] = set.powers[static_cast<std::size_t>(g)];
                 v.time = 2.2f * (static_cast<float>(k) + 0.5f);
                 Picture const picture =
                     Render(gpu, draw::kHintWidth, draw::kHintHeight, [&](ImDrawList* dl) { draw::DrawCoach(dl, gpu.fonts, v); }, true);
-                Save(out / ("coach-biotics-" + std::string(set.game) + "-" + std::to_string(k) + ".png"), draw::kHintWidth,
-                    draw::kHintHeight, OverBackdrop(picture));
+                Save(out / (std::string(set.tech ? "coach-tech-" : "coach-biotics-") + set.game + "-" + std::to_string(k) + ".png"),
+                    draw::kHintWidth, draw::kHintHeight, OverBackdrop(picture));
             }
         }
     }

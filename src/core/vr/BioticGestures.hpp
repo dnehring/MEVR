@@ -25,6 +25,10 @@
 // and no Lift): [PowerWheel] bioticLift / bioticPush / bioticPull / bioticShield / bioticSlam = auto | none | <label>. This
 // is the game-independent part: the detectors and the assignment. game/PowerWheel casts. Unit-tested in
 // tests/BioticGestureTests.cpp.
+// Tech by gesture (the owner, 2026-12-01: "the same approach that we use with biotics now to be applied for tech"; research/88
+// section 15): a second tile, Tech, with the same motions casting the player's tech powers ([PowerWheel] techLift ...
+// techFistSlam), by what the hand does: a zap pushed at them, a fireball punched, their shields drained in, a drone raised
+// from the palm, a turret set down, armour at the chest. One tile is equipped at a time; the detectors are the same.
 //
 // Conventions: tracking space (metres, +Y up, OpenXR's), the left hand's GRIP pose. The left grip's +X is the palm's
 // normal, pointing out of the palm (OpenXR's grip space: "away from the palm in the left hand").
@@ -36,7 +40,13 @@ inline constexpr int kGestures = 9;
 int Index(Gesture gesture);          // -1 for None
 Gesture FromIndex(int index);
 char const* Name(Gesture gesture);   // "lift", "push", "pull", "shield", "slam", "fistlift", "fistpush", "fistpull", "fistslam"
-char const* Key(Gesture gesture);    // the setting's key: "bioticLift" ...
+// Which set the gestures cast: the Biotics tile's or the Tech tile's (the same motions; research/88 section 15).
+enum class Kind : std::uint8_t { Biotics = 0, Tech = 1 };
+inline constexpr int kKinds = 2;
+char const* KindName(Kind kind);     // "biotics", "tech" (the logs, the console)
+char const* KindTitle(Kind kind);    // "Biotics", "Tech" (the tile, the card)
+// The setting's key: "bioticLift" ... for the biotics, "techLift" ... for tech.
+char const* Key(Gesture gesture, Kind kind = Kind::Biotics);
 char const* HowTo(Gesture gesture);  // one line for the log, the console and the how-to card
 // The motions need the trigger (with Settings::requireTrigger); the shield has its own grip.
 bool NeedsFocus(Gesture gesture);
@@ -228,8 +238,9 @@ Look StepLook(LookState& state, LookInput const& input);
 // The games' power labels: ME1's 2DA labels (TK_Lift ...), ME2's base names (Throw, Pull, Slam ...), ME3's PowerName (Throw,
 // Pull, Barrier, Singularity ...).
 enum class Game : std::uint8_t { LE1 = 1, LE2 = 2, LE3 = 3 };
-// The labels `auto` tries for a gesture on a game, in order: the first the player has learned wins.
-std::vector<char const*> const& AutoCandidates(Game game, Gesture gesture);
+// The labels `auto` tries for a gesture on a game, in order: the first the player has learned wins. `kind`: the Biotics tile's
+// lists or the Tech tile's.
+std::vector<char const*> const& AutoCandidates(Game game, Gesture gesture, Kind kind = Kind::Biotics);
 // The order `auto` fills the gestures in: the open hand's first, then the fist's; the fist slam before the fist lift (ME3's
 // Nova takes the slam, so Shockwave, which a Vanguard also has, goes to the lift; on ME2, without Nova, Shockwave slams).
 inline constexpr std::array<Gesture, kGestures> kResolveOrder{Gesture::Push, Gesture::Pull, Gesture::Lift, Gesture::Slam,
@@ -239,13 +250,14 @@ inline constexpr std::array<Gesture, kGestures> kResolveOrder{Gesture::Push, Ges
 // the player's learned powers' labels; `taken` the labels other gestures already took (auto never takes one twice; an
 // explicit label may). Returns the roster index, -1 for none.
 int Resolve(std::string_view setting, Game game, Gesture gesture, std::vector<std::string> const& roster,
-    std::vector<std::string> const& taken);
+    std::vector<std::string> const& taken, Kind kind = Kind::Biotics);
 
 // All of them, in gesture order: explicit labels first, then auto in kResolveOrder.
 struct Assignment {
     std::array<int, kGestures> index{-1, -1, -1, -1, -1, -1, -1, -1, -1};  // into the roster
     bool Any() const;
 };
-Assignment ResolveAll(std::array<std::string, kGestures> const& settings, Game game, std::vector<std::string> const& roster);
+Assignment ResolveAll(std::array<std::string, kGestures> const& settings, Game game, std::vector<std::string> const& roster,
+    Kind kind = Kind::Biotics);
 
 }  // namespace mevr::vr::biotics

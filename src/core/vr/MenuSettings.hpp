@@ -181,6 +181,7 @@ struct GuideInput {
     bool selfGestures = true;            // [PowerWheel] selfGestures: powers on yourself by a gesture of the open left hand
     bool biotics = true;                 // [PowerWheel] biotics: the wheel's Biotics tile, biotics by gesture (research/88)
     bool bioticTrigger = true;           // [PowerWheel] bioticTrigger: the motions with the left trigger held
+    bool tech = true;                    // [PowerWheel] tech: the wheel's Tech tile, the same motions for tech (research/88 s. 15)
     bool le2 = false;
     bool doubleTapA = false;             // the sequels' double A at a low wall or ledge ([Traversal] enabled and commit; research/81 9.5)
 };

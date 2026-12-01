@@ -1376,6 +1376,9 @@ These unblock the most: almost every other entry gets smaller once they land.
   our glow on the hand, the glow plus a ring): `biotics::StepLook`, `vfx::EvaluateHand`, HostServices v46. Seen on ME2 (an Adept
   from the QA tool's `le2-adept-biotics` spec: a focused push cast Throw at the level's drone, the ring refilled, the tick
   came); ME1 and ME3 draw it once their renderers call `MevrSeams::EyeEffects` (research/86 9.12); the headset not yet.
+  **Tech by gesture** (the owner, 2026-12-01; research/88 section 15): a Tech tile, the same motions, the tech powers by what
+  the hand does (`Kind::Tech`, `[PowerWheel] tech`, `techLift` ...), the card TECH, the hand orange. Built for all three games,
+  unit-tested, not run in a game; the sequels' tech labels [verify] on saves with them.
 - **Waits for:** T05's fixtures (ME3). **Who:** GF (the reader); the checks: SQ.
 
 #### T45 The squad's weapons wheel [G30, G57; Forks 5]
