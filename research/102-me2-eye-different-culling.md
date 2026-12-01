@@ -193,8 +193,26 @@ mirrored door of report 2. ME1 is untouched (the levers involved are LE2's defau
 with the largest count read so far (`BorrowedUmbraResult::Choose`, `UmbraNeverHide` in `plugin/RenderLevers.cpp`), so
 Umbra's occlusion never hides anything there; frustum and portal culling still do, flat rendering is untouched. The levers
 line says `Umbra answers of hidden drawn anyway (umbraNeverHide): N a frame in the first eye, M in the second`.
-Not yet run in the game. To check: the door leaf in both eyes at the first hallway; the frame time against `umbraNeverHide=0`
-at a heavy spot (the cost is the meshes occlusion used to remove); if it is too dear, candidate 2.
+**It did not fix it** (the owner, 2026-11-30, build 619b961f; becf7d02's gate never acted on the sequels, 619b961f fixed
+the gate): the levers line showed `Umbra answers of hidden drawn anyway (umbraNeverHide): 9.3 a frame in the first eye,
+9.3 in the second`, and the right eye still drew the leaf the left eye dropped. So Umbra's occlusion is not what drops it.
+Left: the engine's own per-primitive occlusion (H1; `ue3QueryWait`, the view state's occlusion history), the per-pass
+view states (H4, `perEyeViewState`), or no culling at all (the leaf posed or placed differently per eye). The owner asked
+for a test that does not need the owner in the loop: next is an oracle on the fake headset (section 5c).
+
+## 5c. The oracle: a scripted reproduction instead of the owner's verdicts
+
+1. A save at the place: `mevr save 990` at the owner's spot in the first hallway (a manual save in the current career,
+   never over an existing file), or the owner's own save there.
+2. Fake headset (skill `sequel-run`): load it, replay the owner's snapshot pose with the Quest 3's eyes (`make-look-recording.py
+   --yaw/--pitch` from the snapshot's head orientation, `--eye-fovs -54,40,44,-55,-40,54,44,-55 --ipd 0.0628`, `replay.ps1
+   -Loop -Fovs`), snapshot.
+3. The oracle: align the eyes per tile and mark where the right eye is darker than any left-eye match (the scratch script
+   `rightonly.py` of this note's session: 24 px tiles at 1088 wide, a horizontal search of 150-380 px; the jamb's tiles are
+   the reproduction). It must flag the jamb before any lever is judged; if the fake headset never shows it, the owner's
+   live game with request files (snapshot + settings, no verdicts) is the fallback.
+4. Then each lever alone, judged by the oracle: `perEyeViewState=0`, `ue3QueryWait=0`, `umbraNeverHide=0` (control), stereo
+   mode 1 (control); the lever that removes the jamb's flag names the cause.
 
 ## 6. Not this bug, noted on the way
 
