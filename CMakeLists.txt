@@ -2309,6 +2309,13 @@ if (MEVR_BUILD_TESTS)
     target_compile_definitions(mevr-swapchain-probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(mevr-swapchain-probe PRIVATE /W4 /WX /permissive- /utf-8)
 
+    # Whether Virtual Desktop's LibOVR plays buffered haptics and honours a vibration's frequency (tools/vd-haptics-probe,
+    # research/105): its public API only, with the headset connected through Virtual Desktop.
+    add_executable(mevr-vd-haptics-probe tools/vd-haptics-probe/Main.cpp)
+    target_link_libraries(mevr-vd-haptics-probe PRIVATE advapi32)
+    target_compile_definitions(mevr-vd-haptics-probe PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_options(mevr-vd-haptics-probe PRIVATE /W4 /WX /permissive- /utf-8)
+
     # The colour correction, offline (tools/colour-preview, research/27): the shader (core/vr/Colour's prelude) on a
     # D3D11 device of its own, checked against the CPU reference, and the test strip through each preset as PNGs.
     # Also a test: the shader must match the CPU reference within one 8-bit step.

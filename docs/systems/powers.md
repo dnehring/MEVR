@@ -82,8 +82,8 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
   and `core/vr/BioticHaptics` plays each gesture its own hum as it builds (only when its power would cast), snap as it casts and
   thump as the game's power leaves the hand (ME1's ReleasePower, the sequels' projectile within 4 m:
   `power_vfx::PlayerProjectileSpawns`), with a click for the focus and a heavier one for the fist (`bioticHaptics`; HostServices
-  `hapticPulseHz`/`hapticContinuous`, no host change); logs `... counted though the trigger was let go`, `... wound up to N% ...
-  not cast`. Logs `power wheel:`; snapshot `"mod"."powerWheel"`, layers `powerwheel`, `powerhint`, `powerlock`.
+  `hapticPulseHz`/`hapticContinuous`, no host change; what each runtime and controller renders of them, and a PCM path for
+  Link: research/105); logs `... counted though the trigger was let go`, `... wound up to N% ... not cast`. Logs `power wheel:`; snapshot `"mod"."powerWheel"`, layers `powerwheel`, `powerhint`, `powerlock`.
 
 ## The power VFX
 
