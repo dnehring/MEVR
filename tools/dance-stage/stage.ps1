@@ -6,13 +6,13 @@ jiggle applies). Run it with Shepard in the cabin (or anywhere on the Normandy: 
 development build (the console request file) and MEVR_Dances_<GAME> installed (build.ps1).
 
   tools/dance-stage/stage.ps1                         Liara (the one verified in the game; see README "Status")
-  tools/dance-stage/stage.ps1 -Who miranda            Miranda (Liara's spawn with her rigged body, head and hair)
+  tools/dance-stage/stage.ps1 -Who miranda            Miranda (a human-female actor with her rigged body, head and hair)
   tools/dance-stage/stage.ps1 -Who liara,traynor      others: not working yet (no spawn archetype and head worked out)
   tools/dance-stage/stage.ps1 -Dance pod_01           the same dance for all
   tools/dance-stage/stage.ps1 -Underwear              Ashley in the underwear body (NKDc) instead of her romance outfit
   tools/dance-stage/stage.ps1 -Who liara -OnBed      on the bed (doesn't work yet: README "Status")
-  tools/dance-stage/stage.ps1 -KeepRoom               leave the room's props (default: the bed, dressers and so on within
-                                                      -RoomRadius 220 units of a dancer are hidden and non-colliding)
+  tools/dance-stage/stage.ps1 -ClearRoom             hide the props within -RoomRadius (220) units of a dancer (not the default: the first
+                                                      version hid the whole cabin, 2026-11-30; see README)
   tools/dance-stage/stage.ps1 -CycleS 0               keep one dance (default: the next one every 30 s)
   tools/dance-stage/stage.ps1 -Next                   every dancer to her next dance
   tools/dance-stage/stage.ps1 -Stop                   everyone put back, the companions' levels unloaded
@@ -24,7 +24,7 @@ param(
     [double]$Rate = 1.0,
     [switch]$Underwear,
     [switch]$OnBed,
-    [switch]$KeepRoom,            # leave the bed, the dressers and the other props where they are
+    [switch]$ClearRoom,           # hide the bed, the dressers and the other props near a dancer (opt-in: see README, it hid the whole cabin)
     [int]$RoomRadius = 220,       # units from a dancer within which props are hidden
     [switch]$Next,
     [switch]$Stop,
@@ -53,10 +53,11 @@ $cast = @{
     LE3 = [ordered]@{
         liara   = @{ level = 'BioD_Nor_130RomLiara';  key = 'liad';  note = 'nude (LIAd, her romance scene)'
                      spawn = 'LiaraN_NC_Conv'; head = 'PROLiara_R.Liara.ASA_HED_PROBASE_MDL'; headMat = 'ASA_HED_PROLiara_Mat_1a' }
-        # Miranda has no level in the Normandy's world to stream, so she is Liara's spawn (her level only brings the archetype in)
-        # with Miranda's rigged body (the mod's MEVR_Miranda), head and hair put on by the mod, loaded from their packages.
-        miranda = @{ level = 'BioD_Nor_130RomLiara';  key = 'mira';  note = 'Miranda (her rigged underwear body, head and hair)'
-                     spawn = 'LiaraN_NC_Conv'; body = 'MEVR_Miranda.HMF_ARM_NKDc_MEVR'
+        # Miranda has no level in the Normandy's world to stream, and Liara's actor has an asari skeleton her human rigged body, head
+        # and hair don't fit (2026-11-30: blue body, a hair spike): a human-female conversation actor (already in memory), with
+        # Miranda's rigged body (the mod's MEVR_Miranda), head and hair put on by the mod, loaded from their packages.
+        miranda = @{ level = ''; key = 'mira'; note = 'Miranda (her rigged underwear body, head and hair)'
+                     spawn = 'HumanFemale_ARC_MTR_Conversation'; body = 'MEVR_Miranda.HMF_ARM_NKDc_MEVR'
                      head = 'BIOG_HMF_HED_PROMorph_R.PROMiranda.HMF_HED_PROMiranda_MDL'; headMat = ''
                      hair = 'BIOG_HMF_HIR_PRO.Hair_PROMiranda.HMF_HIR_PROMiranda_MDL' }
         ashley  = @{ level = 'BioD_Nor_131RomAshley'; key = 'ashc';  note = 'her romance outfit (ASHc)'; underwear = 'BIOG_HMF_ARM_NKD_R.NKDc.HMF_ARM_NKDc_MDL' }
@@ -68,7 +69,7 @@ foreach ($n in $names) { if (-not $cast.Contains($n)) { throw "no '$n' on $Game 
 
 # Each companion's level loaded hidden, its Kismet events switched off by the mod, then shown: her romance scene never starts
 # (streamed in plainly, it took the game into its cinematic, with its music, and moved her away).
-foreach ($n in $names) { Run "mevr dance stream $($cast[$n].level)" }
+foreach ($n in $names) { if ($cast[$n].level) { Run "mevr dance stream $($cast[$n].level)" } }
 $deadline = (Get-Date).AddSeconds($StreamWaitS + 30)
 do {
     Start-Sleep -Seconds 1
@@ -117,6 +118,6 @@ foreach ($n in $names) {
     ++$slot
 }
 # The room's props around the dancers (the bed, the dressers) hidden: the dances are loops that ignore them. -Stop puts them back.
-if (-not $KeepRoom) { Run "mevr dance room clear $RoomRadius" }
+if ($ClearRoom) { Run "mevr dance room clear $RoomRadius" }
 Run ("mevr dance cycle " + $(if ($CycleS -gt 0) { $CycleS } else { 'off' }))
 Run 'mevr dance status'

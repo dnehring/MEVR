@@ -70,6 +70,15 @@ the club size (Liara's LIAd has no baked club copy: the uniform fallback, breast
 
 ## Status
 
+- Miranda (ME3, 2026-11-30): `stage.ps1 -Who miranda`, seen in a snapshot dancing in her rigged underwear body with her own
+  head and hair. A human-female conversation actor (`HumanFemale_ARC_MTR_Conversation`, already in memory: no level to
+  stream), her body `MEVR_Miranda.HMF_ARM_NKDc_MEVR` (`mevr hair body`), head `BIOG_HMF_HED_PROMorph_R.PROMiranda.HMF_HED_PROMiranda_MDL`
+  and hair `BIOG_HMF_HIR_PRO.Hair_PROMiranda.HMF_HIR_PROMiranda_MDL` (`mevr dance head` / `hair`, loaded by full path). On
+  Liara's actor it failed: the asari skeleton kept the blue body and the hair stretched into a spike.
+- The room (`mevr dance room`, `stage.ps1 -ClearRoom`, opt-in): its first version hid whole StaticMeshCollectionActors, which
+  hold the cabin's walls and floor (the cabin went black, 2026-11-30); collection actors now hide only the components in range.
+  Not yet seen working in the game.
+
 - Liara (ME3): working by the route above, seen in a snapshot (nude, head on, dancing, 2026-11-26).
 - Ashley (`BioD_Nor_131RomAshley`, ASHc; `-Underwear` NKDc) and Traynor (`BioD_Nor_135RomTraynor`, NKDc): not working yet.
   They need the same route: their conversation archetypes (`char_henchmen.Archetypes.Ashley.VariantN.AshleyN_NC_Conversation`,

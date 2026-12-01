@@ -180,6 +180,7 @@ bool Call(ue3::FunctionRef& ref, ue3::Object* on, void (*fill)(ue3::Params&, voi
 // lamp, the chair.
 struct Prop {
     ue3::Object* actor = nullptr;
+    ue3::Object* component = nullptr;  // a StaticMeshCollectionActor holds a room's many meshes (the walls too): only the component is hidden
     bool hiddenWas = false;
     bool collideWas = false;
     bool blockWas = false;
@@ -196,6 +197,13 @@ void RoomRestore() {
     ue3::Reflection& r = ue3::runtime::Get();
     for (Prop const& p : gRoom) {
         if (p.actor == nullptr || !r.IsAlive(p.actor)) continue;
+        if (p.component != nullptr) {
+            if (r.IsAlive(p.component)) {
+                bool const hide = p.hiddenWas;
+                Call(gComponentSetHidden, p.component, [](ue3::Params& q, void const* a) { q.SetBool("NewHidden", *static_cast<bool const*>(a)); }, &hide);
+            }
+            continue;
+        }
         struct Col {
             bool collide, block;
         } col{p.collideWas, p.blockWas};
@@ -246,7 +254,7 @@ std::string Room(std::istringstream& words) {
         if (o == nullptr || !r.IsAlive(o) || !r.IsA(o, cls)) continue;
         ue3::Object* const actor = r.OuterOf(o);
         if (actor == nullptr || !r.IsAlive(actor) || !r.IsA(actor, gActorClass.Get()) || player::IsBioPawn(actor) || IsDancerActor(actor) ||
-            std::find(seen.begin(), seen.end(), actor) != seen.end() || PathOf(actor).find("Default__") != std::string::npos) {
+            PathOf(actor).find("Default__") != std::string::npos) {
             continue;
         }
         auto const* const box = reinterpret_cast<float const*>(reinterpret_cast<std::uint8_t const*>(o) + bounds->offset);  // Origin, BoxExtent
@@ -260,12 +268,23 @@ std::string Room(std::istringstream& words) {
             reached = reached || (level && std::sqrt(gx * gx + gy * gy) <= radius);
         }
         if (!reached) continue;
-        seen.push_back(actor);
+        bool const collection = PathOf(actor).find("Collection") != std::string::npos;
+        ue3::Object* const unit = collection ? o : actor;
+        if (std::find(seen.begin(), seen.end(), unit) != seen.end()) continue;
+        seen.push_back(unit);
         ++count;
         if (count <= 40) {
             out += std::format("\n  {} box ({:.0f}, {:.0f}, {:.0f}) +-({:.0f}, {:.0f}, {:.0f})", PathOf(actor), ox, oy, oz, ex, ey, ez);
         }
-        if (sub == "clear" && std::none_of(gRoom.begin(), gRoom.end(), [&](Prop const& p) { return p.actor == actor; })) {
+        if (sub == "clear" && collection) {
+            Prop p;
+            p.actor = actor;
+            p.component = o;
+            p.hiddenWas = gHiddenGame.ReadBool(o).value_or(false);
+            gRoom.push_back(p);
+            bool const hide = true;
+            Call(gComponentSetHidden, o, [](ue3::Params& q, void const* a) { q.SetBool("NewHidden", *static_cast<bool const*>(a)); }, &hide);
+        } else if (sub == "clear" && std::none_of(gRoom.begin(), gRoom.end(), [&](Prop const& p) { return p.actor == actor; })) {
             Prop p;
             p.actor = actor;
             p.hiddenWas = gHidden.ReadBool(actor).value_or(false);
