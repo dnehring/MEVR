@@ -252,7 +252,8 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   arm out, yanked back: Energy Drain (ME1 AI Hacking); (4) a fist yank: AI Hacking or Sabotage; (5) palm up low, raised: the
   Combat Drone appears; (6) a fist raised: Cryo Blast; (7) palm down high, brought down: the Sentry Turret or Decoy (ME1
   Damping); (8) no trigger, hand on the chest, squeeze: Tech Armor (ME1 Shield Boost). Does the hand glow orange, not blue? A
-  Sentinel: switch Biotics and Tech on the wheel. Claude alone: nothing in a game yet (labels and casts [verify]).
+  Sentinel: switch Biotics and Tech on the wheel. Claude alone, already: ME2 on the fake headset (an Engineer: every motion
+  cast its power at a drone, the Combat Drone too; the TECH card and the orange hand seen in the eyes; research/88 section 15).
 - [ ] 2026-12-01 **The squad's power wheel at the right hand** (docs/systems/powers.md, G64; replaces the game's own wheel on the
   right stick click), every game. Click the right stick on foot with two squadmates: the wheel opens at your right palm, the
   game paused; the first squadmate's powers down the left side, the second's down the right, each named at the top. (1) Do the

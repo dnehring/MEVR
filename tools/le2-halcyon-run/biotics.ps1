@@ -13,10 +13,14 @@
 # start, and `open BioP_SPDish` puts the career's class back), so there a targeted gesture ends in "needs a locked enemy".
 # Results in the stretch's session folder, biotics-<time>\ (recordings, console.txt, lines.txt, verdicts.txt).
 #
-#   tools\le2-halcyon-run\biotics.ps1 -Holder <you> [-Game LE3] [-Drone] [-RestS 9] [-Only lift,push,...]
+# -Tile Tech: the Tech tile instead (research/88 section 15; a spec with the class's tech powers, e.g. le2-engineer-tech), its
+# assignment from `mevr powerwheel tech`, results in tech-<time>\.
+#
+#   tools\le2-halcyon-run\biotics.ps1 -Holder <you> [-Game LE3] [-Tile Biotics|Tech] [-Drone] [-RestS 9] [-Only lift,push,...]
 param(
     [Parameter(Mandatory)][string]$Holder,
     [ValidateSet('LE2', 'LE3')][string]$Game = 'LE2',
+    [ValidateSet('Biotics', 'Tech')][string]$Tile = 'Biotics',
     [switch]$Drone,
     [double]$RestS = 9,
     [string[]]$Only = @('lift', 'push', 'pull', 'slam', 'shield', 'fistpush', 'fistlift', 'fistpull', 'fistslam', 'lift-no-trigger')
@@ -30,7 +34,9 @@ if (-not (Test-Path -LiteralPath $current)) { throw "no $name stretch is open: p
 $open = Get-Content -LiteralPath $current -Raw | ConvertFrom-Json
 if ($open.holder -ne $Holder) { throw "the open $name stretch is held by '$($open.holder)', not '$Holder'" }
 if (-not (Get-Process ("MassEffect" + $Game.Substring(2)) -ErrorAction SilentlyContinue)) { throw "$name is not running" }
-$out = Join-Path $open.session ('biotics-' + (Get-Date -Format 'HHmmss'))
+$kind = $Tile.ToLowerInvariant()  # biotics | tech: the console verb and the logs' word
+$tileLabel = if ($Tile -eq 'Tech') { '__MEVR_TECH__' } else { '__MEVR_BIOTICS__' }
+$out = Join-Path $open.session ($kind + '-' + (Get-Date -Format 'HHmmss'))
 New-Item -ItemType Directory -Force $out | Out-Null
 $log = Join-Path (Get-MELEBinDir (Find-MELEInstall).Root $Game) ("Logs\{0}MEVR.log" -f $Game)
 if ($Only.Count -eq 1 -and $Only[0] -match ',') { $Only = $Only[0] -split ',' }
@@ -57,10 +63,10 @@ function ReadLog {
 # The assignment's first line ("lift Singularity (Singularity), push Throw (ThrowProjectile), slam nothing, ...") and each
 # gesture's "cast N, refused M".
 function Biotics {
-    $text = Ask 'mevr powerwheel biotics'
+    $text = Ask "mevr powerwheel $kind"
     $assigned = @{}
     $counts = @{}
-    $first = ($text -split "`n" | Where-Object { $_ -match 'biotics by gesture' } | Select-Object -First 1)
+    $first = ($text -split "`n" | Where-Object { $_ -match "$kind by gesture" } | Select-Object -First 1)
     foreach ($g in 'fistlift', 'fistpush', 'fistpull', 'fistslam', 'lift', 'push', 'pull', 'shield', 'slam') {
         $m = [regex]::Match($first, "(?:; |, )$g (nothing|[^,(]+) ?\(?")
         $assigned[$g] = if ($m.Success -and $m.Groups[1].Value.Trim() -ne 'nothing') { $m.Groups[1].Value.Trim() } else { '' }
@@ -136,18 +142,18 @@ function Verdict([string]$what, [bool]$ok, [string]$detail) {
 $from = (ReadLog).Count
 Ask 'mevr state' | Write-Output
 $status = Status
-if ($status.equipped -ne '__MEVR_BIOTICS__') {
-    # Equip the Biotics tile through the wheel's console (its roster is read while it is open).
+if ($status.equipped -ne $tileLabel) {
+    # Equip the tile through the wheel's console (its roster is read while it is open).
     $null = Ask 'mevr powerwheel open'
     Start-Sleep -Milliseconds 1200
     $roster = @((Status).roster)
-    $index = [array]::IndexOf($roster, 'Biotics')
-    if ($index -lt 0) { $null = Ask 'mevr powerwheel close'; throw "no Biotics tile on the wheel ($($roster -join ', ')): no biotic power, or [PowerWheel] biotics = 0" }
+    $index = [array]::IndexOf($roster, $Tile)
+    if ($index -lt 0) { $null = Ask 'mevr powerwheel close'; throw "no $Tile tile on the wheel ($($roster -join ', ')): no such power, or [PowerWheel] $kind = 0" }
     $null = Ask "mevr powerwheel pick $index"
     Start-Sleep -Milliseconds 600
     $null = Ask 'mevr powerwheel equip'
     Start-Sleep -Milliseconds 1500
-    if ((Status).equipped -ne '__MEVR_BIOTICS__') { throw 'Biotics did not equip' }
+    if ((Status).equipped -ne $tileLabel) { throw "$Tile did not equip" }
 }
 $state = Biotics
 $state.text | Set-Content -LiteralPath (Join-Path $out 'assignment.txt') -Encoding utf8
@@ -177,7 +183,7 @@ foreach ($g in $Only) {
     Start-Sleep -Milliseconds 9200
     Tool 'replay.ps1' @('-Stop') | Out-Null
     $after = Biotics
-    $lines = @((ReadLog) | Select-Object -Skip $mark | Where-Object { $_ -match 'power wheel: (biotics|cast refused)' -and $_ -notmatch 'is the focus|by gesture (equipped|not equipped):' })
+    $lines = @((ReadLog) | Select-Object -Skip $mark | Where-Object { $_ -match 'power wheel: (biotics|tech|cast refused)' -and $_ -notmatch 'is the focus|by gesture (equipped|not equipped):' })
     $said = ($lines | ForEach-Object { ($_ -replace '^\[[^\]]*\] \[\w+\] ', '') }) -join ' | '
     $cast = $after.counts[$key][0] - $before.counts[$key][0]
     $refused = $after.counts[$key][1] - $before.counts[$key][1]
@@ -196,5 +202,5 @@ $lines = ReadLog
 $new = if ($lines.Count -gt $from) { $lines[$from..($lines.Count - 1)] } else { @() }
 @($new | Where-Object { $_ -match '\] \[\w+\] power wheel:' }) | Set-Content -LiteralPath (Join-Path $out 'lines.txt') -Encoding utf8
 $verdicts | Set-Content -LiteralPath (Join-Path $out 'verdicts.txt') -Encoding utf8
-(Ask 'mevr powerwheel biotics') | Set-Content -LiteralPath (Join-Path $out 'after.txt') -Encoding utf8
+(Ask "mevr powerwheel $kind") | Set-Content -LiteralPath (Join-Path $out 'after.txt') -Encoding utf8
 "results: $out"

@@ -586,5 +586,15 @@ for a session); `mevr powerwheel biotic <gesture>` fires for whichever tile is e
 
 **Checked:** `RunBioticGestureTests` `TestTechAssignment` (ME1's and ME2's and ME3's Engineers, ME2's Sentinel with both tiles,
 the bonus powers, an explicit label), `TestHand` (the tech hand's palette and light), the three build trees, ctest; the card
-offline. **Not checked:** any of it in a game (a tech power cast through `ActivatePower` from a gesture: ME1's beacons are place
-powers, the drone, turret and decoy deployables [verify]), the labels above, the headset.
+offline. **Not checked:** ME1 and ME3 in a game (ME1's beacons are place powers; ME3's turret and decoy deployables [verify]),
+the headset.
+
+**In ME2 on the fake headset** (2026-12-01, session `20261201-144421-942-LE2-tech`; `tools/qa-combos/specs/le2-engineer-tech.json`
+on Save 4, then `tools/le2-halcyon-run/biotics.ps1 -Tile Tech -Drone -Only push,fistpush,fistlift,fistpull,lift,pull`): the roster
+read Overload, Incinerate, Cryo Blast (`CryoFreeze`, now named as the game names it), AI Hacking, Combat Drone; the wheel
+Biotics (the save's bonus Slam), Tech, First Aid, No power; the assignment exactly the table's. Each replayed motion, at an
+assault drone from the level's factory 9.6-9.8 m ahead, locked by the left hand, cast once: the push Overload, the fist punch
+Incinerate, the fist lift Cryo Blast, the fist yank AI Hacking, the lift the Combat Drone (`started`); the pull, with nothing on it,
+refused by name. The card in the game said TECH with those powers; the hand with the trigger held glowed orange with the orange
+wrist ring (snapshots `2026-12-01_14-46-12-454-powerhint`, `..._14-50-32-062-left`). The six refused pushes in the counts were the
+runner's own aiming replays before each drone was brought ("needs an enemy: none locked"). Restored with 0 differences.
