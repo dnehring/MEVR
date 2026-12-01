@@ -2499,6 +2499,7 @@ if (MEVR_BUILD_TESTS)
             src/core/gfx/SwfFont.cpp
             src/core/vr/ImageConvert.cpp
             src/core/vr/PowerWheel.cpp
+            src/core/vr/SquadPowerWheel.cpp
             src/plugin/Glow.cpp
             src/plugin/PowerIcons.cpp
             src/plugin/PowerWheelDraw.cpp

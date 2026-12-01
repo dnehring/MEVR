@@ -225,6 +225,7 @@ struct TileDraw {
     float middle = 0.0f;   // the radius it grows about
     float centre = 0.0f;   // its middle's radius as drawn (grown, pushed out, opened)
     bool chosen = false;
+    float halfWidthDeg = 22.0f;
 };
 
 void DrawTile(ImDrawList* dl, Fonts const& fonts, WheelView const& view, Entry const& entry, TileDraw const& t, float alpha) {
@@ -325,7 +326,11 @@ void DrawTile(ImDrawList* dl, Fonts const& fonts, WheelView const& view, Entry c
     // The icon over the name, upright whatever the tile's angle.
     pw::Vec2 const middle = Mul(Dir(t.angle), t.centre + (view.tile.outerRadius - view.tile.innerRadius) * 0.02f);
     ImVec2 const c = ToCanvas(middle);
-    float const iconSize = 0.70f * (view.tile.outerRadius - view.tile.innerRadius) * t.scale;
+    float iconSize = 0.70f * (view.tile.outerRadius - view.tile.innerRadius) * t.scale;
+    if (!view.angles.empty()) {
+        // The squad's wheel: a crowded side's narrow tile keeps its icon inside (the tile's width at its middle, less a margin).
+        iconSize = std::min(iconSize, 1.6f * t.centre * std::tan(t.halfWidthDeg * kPi / 180.0f));
+    }
     float const labelSize = (fonts.gameFont ? 34.0f : 42.0f) * (t.chosen ? 1.06f : 1.0f);
     float const iconTop = c.y - iconSize * 0.66f;
     float const labelTop = iconTop + iconSize * 0.94f;
@@ -757,7 +762,12 @@ void DrawWheel(ImDrawList* dl, Fonts const& fonts, WheelView const& view) {
         t.scale = 1.0f + 0.10f * grow;
         t.push = 16.0f * grow;
         t.middle = middle;
-        pw::Strip const base = pw::TileStrip(t.angle, tile);
+        pw::TileSettings own = tile;  // the squad's wheel: each side's own width
+        if (view.halfWidths.size() == static_cast<std::size_t>(count)) {
+            own.halfWidthDeg = view.halfWidths[static_cast<std::size_t>(i)];
+        }
+        t.halfWidthDeg = own.halfWidthDeg;
+        pw::Strip const base = pw::TileStrip(t.angle, own);
         t.strip = pw::Transformed(pw::Transformed(base, t.angle, middle, t.scale, t.push), t.angle, 0.0f, spread, 0.0f);
         t.centre = (middle + t.push) * spread;
         tiles.push_back(std::move(t));

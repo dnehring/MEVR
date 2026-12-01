@@ -424,6 +424,7 @@ int SquadPowersLayer(Frame const& frame, XrCompositionLayerQuad const** out, int
         entry.enabled = e.enabled != 0;
         wheel.entries.push_back(std::move(entry));
         wheel.angles.push_back(e.angleDeg);
+        wheel.halfWidths.push_back(e.halfWidthDeg);
     }
     for (int s = 0; s < spw::kSides; ++s) {
         wheel.sideNames[static_cast<std::size_t>(s)].assign(view.names[s], strnlen(view.names[s], sizeof(view.names[s])));

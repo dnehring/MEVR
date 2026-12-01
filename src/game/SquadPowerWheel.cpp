@@ -173,6 +173,7 @@ void Publish(Link const& link, bool open) {
             e.side = static_cast<std::uint8_t>(gLayout.side[static_cast<std::size_t>(i)]);
             e.cooldown = t.power.cooldown;
             e.angleDeg = gLayout.angles[static_cast<std::size_t>(i)];
+            e.halfWidthDeg = gLayout.halfWidths[static_cast<std::size_t>(i)];
         }
         for (int s = 0; s < spw::kSides; ++s) {
             std::snprintf(view.names[s], sizeof(view.names[s]), "%s", gNames[static_cast<std::size_t>(s)].c_str());

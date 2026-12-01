@@ -31,17 +31,26 @@ inline constexpr int kMaxEntries = kSides * kMaxPerSide;
 
 // ---- Where the tiles go ------------------------------------------------------------------------------------------------
 // Conventions as power_wheel's: the wheel's plane with x right and y up, angles in degrees counter-clockwise from +x.
+// The gaps close as the fuller side fills (a crowded side's tiles keep more of their width): the roomy ones up to roomyPerSide
+// tiles, the crowded ones from crowdedPerSide, in between in proportion.
 struct LayoutSettings {
-    float topGapDeg = 24.0f;      // between the two sides at the top
-    float bottomGapDeg = 64.0f;   // between them at the bottom, where the forearm comes in (and the omni-tool's light)
-    float maxStepDeg = 44.0f;     // fewer tiles keep this spacing, centred on their side
-    float spacingDeg = 4.0f;      // the gap between neighbouring tiles
-    float oneSideGapDeg = 70.0f;  // one squadmate: their powers round the whole wheel, this gap at the bottom
+    float topGapDeg = 24.0f;          // between the two sides at the top
+    float bottomGapDeg = 64.0f;       // between them at the bottom, where the forearm comes in (and the omni-tool's light)
+    float crowdedTopGapDeg = 12.0f;
+    float crowdedBottomGapDeg = 16.0f;
+    int roomyPerSide = 4;
+    int crowdedPerSide = 7;
+    float maxStepDeg = 44.0f;         // fewer tiles keep this spacing, centred on their side
+    float spacingDeg = 4.0f;          // the gap between neighbouring tiles
+    float oneSideGapDeg = 70.0f;      // one squadmate: their powers round the whole wheel, this gap at the bottom
 };
 struct Layout {
-    std::vector<float> angles;   // each entry's centre: the left side's, top to bottom, then the right side's, top to bottom
-    std::vector<int> side;       // each entry's side: 0 left (the first squadmate), 1 right (the second)
-    float halfWidthDeg = 22.0f;  // every tile's half-width
+    std::vector<float> angles;      // each entry's centre: the left side's, top to bottom, then the right side's, top to bottom
+    std::vector<int> side;          // each entry's side: 0 left (the first squadmate), 1 right (the second)
+    std::vector<float> halfWidths;  // each entry's half-width: its side's own (a side with fewer tiles keeps them wider)
+    float halfWidthDeg = 22.0f;     // the narrowest
+    float topGapDeg = 0.0f;         // the gaps this layout left (two sides only)
+    float bottomGapDeg = 0.0f;
 };
 // `left`, `right`: the entries on each side (clamped to 0..kMaxPerSide). One side empty: the other's go round the wheel, as the
 // power wheel lays its tiles out, the gap at the bottom.
@@ -105,6 +114,7 @@ struct ViewEntry {
     std::uint8_t padding = 0;
     float cooldown = 0.0f;             // the part of its cooldown still to run, 0..1
     float angleDeg = 0.0f;             // its centre (Layout::angles)
+    float halfWidthDeg = 22.0f;        // its half-width (Layout::halfWidths)
 };
 struct View {
     std::uint32_t size = sizeof(View);  // the mod's sizeof(View): the host draws only a matching one

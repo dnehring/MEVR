@@ -8,7 +8,8 @@
 //
 //   <scene>.png         the wheel with its glow: biotic-six (the concept's arrangement, Lift chosen), each tile chosen in
 //                       turn, none chosen, tech, sentinel (one cooling down, one disabled), eight entries, half open,
-//                       the hand moved toward a tile; source-*: the light from the omni-tool on the hand, moving
+//                       the hand moved toward a tile; source-*: the light from the omni-tool on the hand, moving;
+//                       squad-*: the squad's power wheel at the right hand (two sides, a refusal's red flash, one squadmate)
 //   <scene>-raw.png     the same without the glow (biotic-six only)
 //   hint.png            the first-time hint card
 //   icons.png           every icon on a tile's glass, in Icon order
@@ -16,6 +17,7 @@
 #include "core/PngFile.hpp"
 #include "core/vr/ImageConvert.hpp"
 #include "core/vr/PowerWheel.hpp"
+#include "core/vr/SquadPowerWheel.hpp"
 #include "plugin/Glow.hpp"
 #include "plugin/PowerIcons.hpp"
 #include "plugin/PowerWheelDraw.hpp"
@@ -333,6 +335,43 @@ int main(int argc, char** argv) {
             Make(gpu, "Shield Boost", I::ShieldBoost, D::Tech), Make(gpu, "Unity", I::Unity, D::Combat), Make(gpu, "No power", I::NoPower, D::Combat)};
         v.selected = 10;
         wheel(v, "eleven-no-power");
+    }
+    {
+        // The squad's power wheel at the right hand (core/vr/SquadPowerWheel, 2026-12-01): the first squadmate's powers down the
+        // left side, the second's down the right, each named at its top corner, the light from the bottom gap, as
+        // plugin/PowerWheel's SquadPowersLayer sets it up.
+        namespace spw = mevr::vr::squad_power_wheel;
+        auto squad = [&](std::vector<draw::Entry> const& left, std::vector<draw::Entry> const& right, char const* leftName,
+                         char const* rightName, int selected) {
+            spw::Layout const layout = spw::MakeLayout(static_cast<int>(left.size()), static_cast<int>(right.size()));
+            draw::WheelView v;
+            v.entries = left;
+            v.entries.insert(v.entries.end(), right.begin(), right.end());
+            v.angles = layout.angles;
+            v.halfWidthDeg = layout.halfWidthDeg;
+            v.halfWidths = layout.halfWidths;
+            v.sideNames = {leftName, rightName};
+            v.layout.gapCentreDeg = -90.0f;
+            v.selected = selected;
+            return v;
+        };
+        std::vector<draw::Entry> const liara{Make(gpu, "Lift", I::Lift, D::Biotic), Make(gpu, "Throw", I::Throw, D::Biotic),
+            Make(gpu, "Singularity", I::Singularity, D::Biotic), Make(gpu, "Warp", I::Warp, D::Biotic)};
+        std::vector<draw::Entry> kaidan{Make(gpu, "Throw", I::Throw, D::Biotic), Make(gpu, "Lift", I::Lift, D::Biotic),
+            Make(gpu, "Overload", I::Overload, D::Tech)};
+        kaidan[2].cooldown = 0.6f;
+        wheel(squad(liara, kaidan, "Liara", "Kaidan", 2), "squad-four-three");
+        draw::WheelView refused = squad(liara, kaidan, "Liara", "Kaidan", 6);
+        refused.refusedFor = 0.1f;
+        wheel(refused, "squad-refused");
+        std::vector<draw::Entry> const wrex{Make(gpu, "Throw", I::Throw, D::Biotic), Make(gpu, "Lift", I::Lift, D::Biotic),
+            Make(gpu, "Warp", I::Warp, D::Biotic), Make(gpu, "Stasis", I::Stasis, D::Biotic), Make(gpu, "Barrier", I::Barrier, D::Biotic),
+            Make(gpu, "Immunity", I::Immunity, D::Combat), Make(gpu, "Carnage", I::Carnage, D::Combat)};
+        std::vector<draw::Entry> const tali{Make(gpu, "Overload", I::Overload, D::Tech), Make(gpu, "Sabotage", I::Sabotage, D::Tech),
+            Make(gpu, "Damping", I::Damping, D::Tech), Make(gpu, "AI Hacking", I::Hacking, D::Tech),
+            Make(gpu, "Shield Boost", I::ShieldBoost, D::Tech)};
+        wheel(squad(wrex, tali, "Wrex", "Tali", 3), "squad-seven-five");
+        wheel(squad(liara, {}, "Liara", "", 1), "squad-one");
     }
 
     // The hint card.

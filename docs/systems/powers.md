@@ -101,9 +101,10 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
   `WorldInfo.PauseGame`, ME2 `bPlayersOnly`, ME3 `BioWorldInfo.PauseGame` with its admission), held while it's open.
   **The layout:** the first squadmate's powers down the left side, the second's down the right, each side's name at its top
   corner (`squad_power_wheel::MakeLayout`: a 24-degree gap at the top between the sides, 64 at the bottom where the forearm comes
-  in and the light comes from; tiles at most 44 degrees apart, centred on their side, every tile the narrowest side's width; one
-  squadmate round the whole wheel), the wheel 0.42 m wide up to four a side and 0.045 m wider for each more (0.60 m at eight,
-  `WidthFor`). The roster is each game's own (`power_wheel::SquadRoster`: ME1's behaviour's `m_powers`, trained, the power table's
+  in and the light comes from, closing to 12 and 16 as the fuller side goes from four tiles to seven; tiles at most 44 degrees
+  apart, centred on their side, each side's as wide as its own spacing allows, the icon kept inside a narrow tile; one squadmate
+  round the whole wheel), the wheel 0.42 m wide up to four a side and 0.045 m wider for each more (0.60 m at eight, `WidthFor`).
+  Offline look: `mevr-power-wheel-preview`'s `squad-*.png` (4 and 3, 7 and 5, a refusal, one squadmate). The roster is each game's own (`power_wheel::SquadRoster`: ME1's behaviour's `m_powers`, trained, the power table's
   under a henchman suffix too, else left off with a log line; ME2's power manager with its evolved instances, an ammo power not
   dimmed for Shepard's gun; ME3's native powers), read every 0.25 s while open; the look is the power wheel's (dim when the game
   won't let it be used, the cooldown ring). **Picking:** the right hand's travel from the centre (2.5 cm dead zone, 6 degrees to

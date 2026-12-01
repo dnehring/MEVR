@@ -6,6 +6,7 @@
 
 #include "core/vr/SquadPowerWheel.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -49,27 +50,39 @@ void TestLayout() {
     CHECK(Close(Positive(180.0f - two.angles[2]), Positive(two.angles[0]), 0.01f));  // mirrored about the vertical
     CHECK(Close(Positive(180.0f - two.angles[3]), Positive(two.angles[1]), 0.01f));
     CHECK(Close(two.halfWidthDeg, 20.0f, 0.01f));  // (44 - 4) / 2: two a side keep the widest spacing
-    // Every side's tiles stay inside its arc, clear of both gaps, at every count.
+    CHECK(Close(two.topGapDeg, s.topGapDeg) && Close(two.bottomGapDeg, s.bottomGapDeg));  // roomy
+    // Every side's tiles stay inside its arc, clear of both gaps, at every count; the gaps close as a side fills, never below the
+    // crowded ones; neighbours never overlap; a side's tiles all as wide.
     for (int left = 1; left <= spw::kMaxPerSide; ++left) {
         for (int right = 1; right <= spw::kMaxPerSide; ++right) {
             spw::Layout const l = spw::MakeLayout(left, right, tile, s);
-            CHECK(static_cast<int>(l.angles.size()) == left + right);
+            CHECK(static_cast<int>(l.angles.size()) == left + right && l.halfWidths.size() == l.angles.size());
+            CHECK(l.topGapDeg >= s.crowdedTopGapDeg - 0.01f && l.bottomGapDeg >= s.crowdedBottomGapDeg - 0.01f);
+            float narrowest = 1e9f;
             for (std::size_t i = 0; i < l.angles.size(); ++i) {
                 float const a = Positive(l.angles[i]);
                 float const fromTop = std::abs(a - 90.0f);
                 float const fromBottom = std::abs(a - 270.0f);
-                CHECK(fromTop - l.halfWidthDeg >= s.topGapDeg * 0.5f - 0.01f);
-                CHECK(fromBottom - l.halfWidthDeg >= s.bottomGapDeg * 0.5f - 0.01f);
+                CHECK(fromTop - l.halfWidths[i] >= l.topGapDeg * 0.5f - 0.01f);
+                CHECK(fromBottom - l.halfWidths[i] >= l.bottomGapDeg * 0.5f - 0.01f);
                 CHECK((l.side[i] == 0) == (a > 90.0f && a < 270.0f));
+                CHECK(l.halfWidths[i] <= tile.halfWidthDeg + 0.01f);
+                narrowest = std::min(narrowest, l.halfWidths[i]);
             }
-            // Neighbours on a side don't overlap.
+            CHECK(Close(l.halfWidthDeg, narrowest));
             for (std::size_t i = 1; i < l.angles.size(); ++i) {
                 if (l.side[i] != l.side[i - 1]) continue;
+                CHECK(Close(l.halfWidths[i], l.halfWidths[i - 1]));
                 float const gap = std::abs(Positive(l.angles[i]) - Positive(l.angles[i - 1]));
-                CHECK(gap >= 2.0f * l.halfWidthDeg + s.spacingDeg - 0.01f);
+                CHECK(gap >= l.halfWidths[i] + l.halfWidths[i - 1] + s.spacingDeg - 0.01f);
             }
         }
     }
+    // A crowded side closes the gaps (7 a side: the crowded ones), and the side with fewer tiles keeps them wider.
+    spw::Layout const crowded = spw::MakeLayout(7, 3, tile, s);
+    CHECK(Close(crowded.topGapDeg, s.crowdedTopGapDeg) && Close(crowded.bottomGapDeg, s.crowdedBottomGapDeg));
+    CHECK(crowded.halfWidths[7] > crowded.halfWidths[0]);
+    CHECK(crowded.halfWidths[0] > (136.0f / 7.0f - s.spacingDeg) * 0.5f);  // wider than with the roomy gaps
     // More than a side holds is clamped.
     CHECK(spw::MakeLayout(12, 1).angles.size() == static_cast<std::size_t>(spw::kMaxPerSide + 1));
     // One squadmate: round the whole wheel, the gap at the bottom, all on one side.

@@ -40,33 +40,36 @@ Layout MakeLayout(int left, int right, pw::TileSettings const& tile, LayoutSetti
         out.angles = pw::Angles(count, ring);
         out.side.assign(static_cast<std::size_t>(count), left > 0 ? 0 : 1);
         out.halfWidthDeg = pw::HalfWidthDeg(count, tile, ring, settings.spacingDeg);
+        out.halfWidths.assign(static_cast<std::size_t>(count), out.halfWidthDeg);
         return out;
     }
-    // Each side's arc: half the wheel less half of each gap; its tiles centred on it, top to bottom.
-    float const arc = 180.0f - (settings.topGapDeg + settings.bottomGapDeg) * 0.5f;
-    float const leftCentre = 90.0f + settings.topGapDeg * 0.5f + arc * 0.5f;
+    // The gaps: roomy up to roomyPerSide tiles on the fuller side, crowded from crowdedPerSide, in proportion between.
+    int const fuller = std::max(left, right);
+    float const span = static_cast<float>(std::max(1, settings.crowdedPerSide - settings.roomyPerSide));
+    float const crowd = std::clamp(static_cast<float>(fuller - settings.roomyPerSide) / span, 0.0f, 1.0f);
+    out.topGapDeg = settings.topGapDeg + (settings.crowdedTopGapDeg - settings.topGapDeg) * crowd;
+    out.bottomGapDeg = settings.bottomGapDeg + (settings.crowdedBottomGapDeg - settings.bottomGapDeg) * crowd;
+    // Each side's arc: half the wheel less half of each gap; its tiles centred on it, top to bottom, as wide as its own
+    // spacing allows.
+    float const arc = 180.0f - (out.topGapDeg + out.bottomGapDeg) * 0.5f;
+    float const leftCentre = 90.0f + out.topGapDeg * 0.5f + arc * 0.5f;
     float const rightCentre = 180.0f - leftCentre;
-    auto step = [&](int count) { return count <= 1 ? 0.0f : std::min(settings.maxStepDeg, arc / static_cast<float>(count)); };
-    float narrowest = 0.0f;
+    out.halfWidthDeg = tile.halfWidthDeg;
     auto side = [&](int count, float centre, float direction, int index) {
-        float const s = step(count);
-        if (s > 0.0f) {
-            narrowest = narrowest > 0.0f ? std::min(narrowest, s) : s;
-        }
+        float const step = count <= 1 ? 0.0f : std::min(settings.maxStepDeg, arc / static_cast<float>(count));
+        float const room = count <= 1 ? arc : step;
+        float const half = std::max(1.0f, std::min(tile.halfWidthDeg, (room - settings.spacingDeg) * 0.5f));
+        out.halfWidthDeg = std::min(out.halfWidthDeg, half);
         for (int i = 0; i < count; ++i) {
             // The left side runs down counter-clockwise (direction +1), the right clockwise (-1).
-            float const offset = (static_cast<float>(i) - static_cast<float>(count - 1) * 0.5f) * s;
+            float const offset = (static_cast<float>(i) - static_cast<float>(count - 1) * 0.5f) * step;
             out.angles.push_back(Normalized(centre + direction * offset));
             out.side.push_back(index);
+            out.halfWidths.push_back(half);
         }
     };
     side(left, leftCentre, 1.0f, 0);
     side(right, rightCentre, -1.0f, 1);
-    float half = std::min(tile.halfWidthDeg, (arc - settings.spacingDeg) * 0.5f);
-    if (narrowest > 0.0f) {
-        half = std::min(half, (narrowest - settings.spacingDeg) * 0.5f);
-    }
-    out.halfWidthDeg = std::max(1.0f, half);
     return out;
 }
 
