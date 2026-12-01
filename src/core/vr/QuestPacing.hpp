@@ -19,6 +19,12 @@ std::vector<Action> Actions(std::string_view value, bool streamed);
 // since 2026-11-28, the owner's answer to question 21 after lane BETA11 measured it halving their render thread, research/94).
 bool EarlyWait(bool automatic, int forced, bool streamed, bool autoEarlyElsewhere);
 char const* Name(Action action);
+// [Performance] refreshHz (the owner, 2026-11-30: the sequels at 90 Hz; a Quest 3 over Virtual Desktop ran ME3 at 144 Hz, a
+// 6.94 ms period its 6.8 ms render thread missed, and 144 with reprojection didn't pan smoothly; research/sequel-render-levers.md
+// "ME3, Shepard's cabin"): the display rate to ask the runtime for, given the one it runs at and the ones it lists. Returns the
+// listed rate nearest `target` (the lower of two as near), or 0 when nothing should be asked: no target (0 or less), no list,
+// or the runtime already within half a hertz of that rate.
+float ChooseRefreshRate(float target, float current, std::vector<float> const& listed);
 struct Sample {
     double now = 0, interval = 0, work = 0, period = 0;
     bool eligible = false;

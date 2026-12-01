@@ -1602,3 +1602,6 @@ replayed (`look-10s-q3.mevrrec`: a full turn every 10 s, `--eye-fovs -54,40,44,-
   rate (`XR_FB_display_refresh_rate`) but stays off on VDXR by design (its runtime calls were a judder suspect, 2026-11-07);
   whether the mod should ask VD for 90 Hz (or cap per game) is the owner's call, not a player setting (memory: no player
   runtime tweaks).
+- **Done (the owner's yes, 2026-11-30): the sequels ask for 90 Hz**, `[Performance] refreshHz` (default 90 on LE2 and LE3),
+  docs/systems/performance.md "The sequels at 90 Hz". The owner: "it's common for players to use 144hz with reprojection
+  enabled however it didn't look very smooth in headset when panning".

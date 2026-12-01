@@ -18,6 +18,7 @@
 #include <intrin.h>
 #include <openxr/openxr.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <cwchar>
@@ -55,6 +56,20 @@ int gState = 0, gLayers = 0, gEndResult = 0;
 std::int64_t gPrediction = 0;
 std::string gSetting = "auto", gLastAction = "none";
 bool gAwaitingOutcome = false;
+// [Performance] refreshHz (core/vr/QuestPacing ChooseRefreshRate): the display rate asked of the runtime once a session runs,
+// the sequels' 90 by default (the owner, 2026-11-30: Virtual Desktop's 144 Hz left ME3's render thread no room, and 144 with
+// reprojection didn't pan smoothly); 0 leaves the runtime's own. ME1's default is 0: its renderer learns the rate once a
+// session and isn't told of a change (the sequels' are, through RefreshGeneration).
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+constexpr float kRefreshHzDefault = 90.0f;
+#else
+constexpr float kRefreshHzDefault = 0.0f;
+#endif
+float gRefreshTarget = kRefreshHzDefault;
+float gRefreshAsked = 0;            // the rate asked this session (0: not yet, or nothing to ask)
+double gRefreshNextCheck = 0, gRefreshGiveUpAt = 0;
+bool gRefreshSettled = false;       // this session's target is in place, or was given up
+std::atomic<unsigned> gRefreshGeneration{0};
 
 double Now() {
     LARGE_INTEGER q{}, f{};
@@ -100,6 +115,15 @@ void Read(double now) {
         gActions.clear();
     }
     gMaxTries = static_cast<unsigned>(std::clamp(ini::GetNumber(file, "Performance", "pacingRecoveryTries").value_or(3), 0.0, 16.0));
+    float const refreshTarget = static_cast<float>(std::clamp(ini::GetNumber(file, "Performance", "refreshHz").value_or(kRefreshHzDefault), 0.0, 500.0));
+    static bool refreshLogged = false;
+    if (refreshTarget != gRefreshTarget || !refreshLogged) {
+        refreshLogged = true;
+        gRefreshTarget = refreshTarget;
+        gRefreshSettled = false;   // a changed setting is applied in the running session
+        gRefreshAsked = 0;
+        log::Info("quest pacing: refreshHz = {} (the display rate asked of the runtime; 0 the runtime's own)", refreshTarget);
+    }
     bool const full = ini::Lower(ini::Trim(ini::Get(file, "Performance", "frameLoop").value_or("halcyon"))) == "full";
     if (full != gFull) log::Info("quest pacing: frameLoop = {} (applied at the next frame boundary)", full ? "full" : "halcyon");
     gFull = full;
@@ -206,7 +230,63 @@ void Act(qp::Action action, double now) {
     log::Info("quest pacing: {} request {} -> {} Hz: {} (cadence result pending)", gLastAction, current, target, static_cast<int>(result));
     if (XR_SUCCEEDED(result) && target != current) { gRestoreHz = current; gRestoreAt = now + .5; gRestoreUrgent = false; }
 }
+// The session's display rate to [Performance] refreshHz: asked once the session runs, then read back every half second
+// until the runtime runs at it (the request is asynchronous) or 5 s pass. Once in place, the pacing's own period is learned
+// again and the renderer told (RefreshGeneration). A recovery cycling the rate (pacingRecovery) restores the rate it found,
+// so it comes back to this one.
+void ApplyRefresh(double now, int state) {
+    // Any running session: synchronized, visible (SteamVR's null driver never gives focus) or focused.
+    bool const running = state >= XR_SESSION_STATE_SYNCHRONIZED && state <= XR_SESSION_STATE_FOCUSED;
+    if (gRefreshSettled || !gSession || !gRefreshEnabled || !running || now < gRefreshNextCheck) return;
+    gRefreshNextCheck = now + 0.5;
+    auto get = Proc<PFN_xrGetDisplayRefreshRateFB>("xrGetDisplayRefreshRateFB");
+    if (!get) { gRefreshSettled = true; return; }
+    float current = 0;
+    if (XR_FAILED(get(gSession, &current))) return;
+    if (gRefreshAsked > 0) {
+        if (std::abs(current - gRefreshAsked) < 0.5f) {
+            gRefreshSettled = true;
+            gHaveNativeQuery = false;   // the cadence watch learns the new period
+            gNativePeriod = 0;
+            gRefreshGeneration.fetch_add(1, std::memory_order_release);
+            log::Info("quest pacing: the display runs at {} Hz ([Performance] refreshHz = {}); the renderer re-learns its period", current, gRefreshTarget);
+        } else if (now >= gRefreshGiveUpAt) {
+            gRefreshSettled = true;
+            log::Warn("quest pacing: asked for {} Hz, the display still runs at {} Hz after 5 s: left as it is this session", gRefreshAsked, current);
+        }
+        return;
+    }
+    if (!(gRefreshTarget > 0.0f)) { gRefreshSettled = true; return; }
+    auto enumerate = Proc<PFN_xrEnumerateDisplayRefreshRatesFB>("xrEnumerateDisplayRefreshRatesFB");
+    auto request = Proc<PFN_xrRequestDisplayRefreshRateFB>("xrRequestDisplayRefreshRateFB");
+    uint32_t count = 0;
+    if (!enumerate || !request || XR_FAILED(enumerate(gSession, 0, &count, nullptr)) || count == 0 || count > 64) {
+        gRefreshSettled = true;
+        log::Info("quest pacing: refreshHz = {}: the runtime lists no display rates; its own {} Hz stays", gRefreshTarget, current);
+        return;
+    }
+    std::vector<float> rates(count);
+    if (XR_FAILED(enumerate(gSession, count, &count, rates.data()))) { gRefreshSettled = true; return; }
+    rates.resize(std::min<std::size_t>(count, rates.size()));
+    float const target = qp::ChooseRefreshRate(gRefreshTarget, current, rates);
+    std::string listed;
+    for (float rate : rates) listed += std::format("{}{}", listed.empty() ? "" : " ", rate);
+    if (target == 0.0f) {
+        gRefreshSettled = true;
+        log::Info("quest pacing: the display runs at {} Hz (listed: {}); refreshHz = {} asks nothing more", current, listed, gRefreshTarget);
+        return;
+    }
+    XrResult const result = request(gSession, target);
+    log::Info("quest pacing: the display runs at {} Hz (listed: {}); asked for {} Hz ([Performance] refreshHz = {}): {}",
+        current, listed, target, gRefreshTarget, static_cast<int>(result));
+    if (XR_FAILED(result)) { gRefreshSettled = true; return; }
+    gRefreshAsked = target;
+    gRefreshGiveUpAt = now + 5;
+    // Not a recovery's temporary rate: a recovery that started before must not put the old one back over it.
+    gRestoreHz = 0;
+}
 } // namespace
+unsigned RefreshGeneration() noexcept { return gRefreshGeneration.load(std::memory_order_acquire); }
 RuntimeCall::RuntimeCall() : begin_(gMeasure ? Cycles() : 0) {}
 RuntimeCall::~RuntimeCall() { if (begin_ != 0) gExcluded += Cycles() - begin_; }
 bool NextFramePhase() { return gNext; }
@@ -313,6 +393,7 @@ void Frame(void* session, int state, bool capped, std::uint64_t level,
     gPeriod = gNativePeriod; // runtime prediction may be a throttled MULTIPLE of the real display period
     gPrediction = prediction; gLayers = static_cast<int>(layers); gEndResult = result;
     gEligible = state == XR_SESSION_STATE_FOCUSED && !capped && shouldRender && layers > 0 && XR_SUCCEEDED(result);
+    ApplyRefresh(now, state);
 #if defined(MEVR_WITH_MAIN_MENU)
     gEligible = gEligible && !mevr::host::main_menu::IsOpen();
 #endif
@@ -325,6 +406,9 @@ void Stopped() noexcept {
     gDetector.Suspend();
     gNativePeriod = 0;
     gHaveNativeQuery = false;
+    gRefreshSettled = false;   // a new session asks again
+    gRefreshAsked = 0;
+    gRefreshNextCheck = 0;
 }
 bool EarlyFrameWait(bool autoEarlyElsewhere) noexcept {
     static std::wstring path;

@@ -1393,6 +1393,21 @@ bool SubmitAerFrame(ID3D11Texture2D* backBuffer, const XrPosef& headPose, bool f
 // Learn the headset's TRUE refresh. Order: pinned Hz -> XR_FB_display_refresh_rate -> measure. (ME1 verbatim.)
 void UpdateAerPaceWarmup(XrTime predictedDisplayTime, int pinnedHz) noexcept
 {
+#if defined(MEVR_ASI)
+    // [MEVR] Our host asked the runtime for another display rate ([Performance] refreshHz, the sequels' 90 Hz) and it is in
+    // place: the rate learned once this session is stale, learn it again.
+    {
+        static unsigned s_refreshGeneration = 0;
+        const unsigned generation = ::MevrSeams::DisplayRefreshGeneration();
+        if (generation != s_refreshGeneration)
+        {
+            s_refreshGeneration = generation;
+            g_paceLocked = false; g_refreshRateApplied = false;
+            g_paceWarmAccumSec = 0.0; g_paceWarmCount = 0; g_lastPredictedDisplayTime = 0;
+            XLog("[PACE] [MEVR] the display rate changed (the host's refreshHz): the cadence is learned again");
+        }
+    }
+#endif
     if (pinnedHz > 0)
     {
         const double p = 1.0 / static_cast<double>(pinnedHz);

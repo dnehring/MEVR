@@ -2055,7 +2055,7 @@ if (MEVR_BUILD_TESTS)
     target_compile_options(mevr-quest-pacing-host-tests PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
     add_dependencies(mevr-tests mevr-quest-pacing-host-tests)
     foreach(pacing_case no-headset unsupported refresh cycle single-rate rejected stop-restore performance perf-unsupported psvr2-auto
-            early-auto-le1 early-auto-sequel early-forced)
+            early-auto-le1 early-auto-sequel early-forced refresh-hz refresh-hz-off)
         add_test(NAME mevr-quest-pacing-${pacing_case} COMMAND mevr-quest-pacing-host-tests ${pacing_case})
     endforeach()
     # Every `k...Rva = 0x...` constant in src/ is in our RVA table (engine/Addresses.hpp, research/34 stage 4).

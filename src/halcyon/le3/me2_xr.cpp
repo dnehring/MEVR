@@ -204,6 +204,24 @@ void UpdatePaceWarmup(XrTime predictedDisplayTime, int pinnedHz) noexcept
         g_lastPaceQpc.QuadPart = 0;
     }
     s_previousPinnedHz = pinnedHz;
+#if defined(MEVR_ASI)
+    // [MEVR] Our host asked the runtime for another display rate ([Performance] refreshHz, the sequels' 90 Hz) and it is in
+    // place: the rate learned once this session is stale, learn it again.
+    {
+        static unsigned s_refreshGeneration = 0;
+        const unsigned generation = ::MevrSeams::DisplayRefreshGeneration();
+        if (generation != s_refreshGeneration)
+        {
+            s_refreshGeneration = generation;
+            g_paceLocked = false;
+            g_refreshRateApplied = false;
+            g_paceWarmCount = 0;
+            g_lastPredictedDisplayTime = 0;
+            g_lastPaceQpc.QuadPart = 0;
+            XLog("[PACE] [MEVR] the display rate changed (the host's refreshHz): the cadence is learned again");
+        }
+    }
+#endif
 
     if (pinnedHz > 0)
     {

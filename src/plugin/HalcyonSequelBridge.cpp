@@ -468,6 +468,7 @@ void QuestPacingFrame(void* session, int state, bool capped, std::uint64_t level
     mevr::host::quest_pacing::Frame(session, state, capped, level, period, shouldRender, prediction, layers, result);
 }
 void QuestPacingStopped() noexcept { mevr::host::quest_pacing::Stopped(); }
+unsigned DisplayRefreshGeneration() noexcept { return mevr::host::quest_pacing::RefreshGeneration(); }
 void PerfFirstEyeCaptured(ID3D11DeviceContext* context) noexcept { mevr::host::perf::SeamFirstEyeCaptured(context); }
 void PerfDraw() noexcept { mevr::host::perf::NoteDraws(); }
 

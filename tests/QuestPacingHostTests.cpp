@@ -103,6 +103,36 @@ int main(int argc, char** argv) {
         if (gFailures == 0) std::printf("quest pacing host: %s passed\n", test.c_str());
         return gFailures == 0 ? 0 : 1;
     }
+    // [Performance] refreshHz: the display rate asked once the session is focused, read back until in place, the renderer told
+    // (RefreshGeneration); ME1's default is 0 (this binary is the LE1 variant), so the setting asks for it here.
+    if (test.rfind("refresh-hz", 0) == 0) {
+        bool const off = test == "refresh-hz-off";
+        {
+            std::ofstream file(path);
+            file << "[Performance]\npacingRecovery=off\nrefreshHz=" << (off ? "0" : "90") << '\n';
+        }
+        MELEVR::MevrBridge::QuestPacingInit(reinterpret_cast<void*>(1), reinterpret_cast<void*>(Resolve), true, false);
+        unsigned const before = mevr::host::quest_pacing::RefreshGeneration();
+        Frame(true);
+        if (off) {
+            CHECK(gRequests.empty());
+            CHECK(mevr::host::quest_pacing::RefreshGeneration() == before);
+        } else {
+            CHECK(gRequests == std::vector<float>({80}));   // listed 72 and 80: the nearest to 90
+            Sleep(550); Frame(true);
+            CHECK(gHz == 80 && mevr::host::quest_pacing::RefreshGeneration() == before + 1);
+            CHECK(gLogs.find("the display runs at 80 Hz") != std::string::npos);
+            Sleep(550); Frame(true);
+            CHECK(gRequests.size() == 1);   // asked once a session
+            MELEVR::MevrBridge::QuestPacingStopped();
+            gHz = 72;
+            Frame(true);
+            CHECK(gRequests.size() == 2);   // a new session asks again
+        }
+        mevr::tests::RemoveTempRoot();
+        if (gFailures == 0) std::printf("quest pacing host: %s passed\n", test.c_str());
+        return gFailures == 0 ? 0 : 1;
+    }
     bool const performance = test == "performance" || test == "perf-unsupported";
     bool const cycle = test == "cycle" || test == "single-rate" || test == "rejected" || test == "stop-restore";
     bool const automatic = test == "psvr2-auto";
