@@ -407,6 +407,9 @@ std::atomic<std::uint64_t> gUmbraShared{0}, gUmbraShareMissing{0}, gUmbraShareRa
 // in either eye is answered with the largest count seen. Render thread only, like the first eye's results above.
 std::atomic<int> gUmbraNeverHide{kLayout.umbraNeverHideDefault};
 thread_local bool t_umbraNeverHide = false;  // this render: the lever on and a stereo frame
+// The eye renders the last frame had: the sequels' renderers answer no StereoFrameActive seam (always false there), so a
+// stereo frame is also one after a frame with two eye renders.
+std::atomic<int> gRendersLastFrame{0};
 std::uint64_t gUmbraSeenMax = 0;              // the largest Umbra result read in any render so far
 std::atomic<std::uint64_t> gUmbraNeverHid[kSlots];
 
@@ -1617,7 +1620,8 @@ void SceneRenderHook(void* renderer) {
     gRenderThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
     bool const eyeHistory = BeginEyeHistory(renderer, index);
     t_umbraQueryIndex = 0;
-    t_umbraNeverHide = stereoNow && gUmbraNeverHide.load(std::memory_order_relaxed) != 0;
+    t_umbraNeverHide = (stereoNow || gRendersLastFrame.load(std::memory_order_relaxed) >= 2) &&
+                       gUmbraNeverHide.load(std::memory_order_relaxed) != 0;
     if (index == 0) {
         gFirstEyeResultCount = 0;
         gFirstEyeResultMax = 0;
@@ -2887,6 +2891,7 @@ void OnPresentEnd(ID3D11DeviceContext* context) {
         log::Info("render levers: one Draw: {} matching views and a replayable tail; one Draw a frame resumes", gOneDrawResumeAfter);
     }
     int const renders = gRenderIndex.exchange(0, std::memory_order_relaxed);
+    gRendersLastFrame.store(renders, std::memory_order_relaxed);
     {
         // The world-drawn clock (WorldDrawn, the test loop's status, tools/game-watch.ps1): a loading screen or a hung
         // load presents frames with no scene render in them.
