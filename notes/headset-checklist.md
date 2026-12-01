@@ -193,6 +193,9 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   can you tell the nine apart (a push's smooth hum, a pull's tug, a slam's tremble, the fist layer heavier), the snap at the
   cast, the thump as the power leaves the hand (ME1 about half a second later), the focus's and the fist's clicks? Too strong,
   too weak (`haptic`)? The log: `... counted though the trigger was let go`, `... wound up to N% ... not cast`.
+- [ ] Virtual Desktop's haptics, probed (2026-11-29, research/105 last section; no game running, the headset connected through
+  Virtual Desktop): Claude runs `mevr-vd-haptics-probe.exe query`, then `feel` with the left controller in hand; which of the
+  six narrated steps felt different (1.0, 0.5, 60 Hz, 320 Hz, half strength, the buffered taps and swell)?
 - [ ] A Vanguard's punch after drawing the fist back (2026-11-29, research/88 section 14; ME2's Freedom's Progress): trigger
   and grip held, the fist drawn back and punched at an enemy: the Charge every time, never held back ("held back ... after a
   fistpull" gone from the log)? With no enemy around: the "No target" buzz, no silent "started"?
