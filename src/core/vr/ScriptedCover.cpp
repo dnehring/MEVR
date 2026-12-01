@@ -38,6 +38,35 @@ bool IsTutorialCheck(std::string_view opPath) {
     return false;
 }
 
+bool TutorialAnswers::Answer(std::string_view opPath, double nowS) {
+    std::uint64_t key = 1469598103934665603ull;  // FNV-1a of the path
+    for (char const c : opPath) {
+        key = (key ^ static_cast<unsigned char>(c)) * 1099511628211ull;
+    }
+    Op* op = nullptr;
+    for (Op& o : ops_) {
+        if (o.key == key) {
+            op = &o;
+            break;
+        }
+    }
+    flipped_ = false;
+    if (op == nullptr) {
+        op = &ops_[next_];
+        next_ = (next_ + 1) % kOps;
+        *op = Op{key, nowS, true};
+        return true;
+    }
+    if (nowS - op->atS <= kQuietS) {
+        op->answer = !op->answer;
+        flipped_ = true;
+    } else {
+        op->answer = true;
+    }
+    op->atS = nowS;
+    return op->answer;
+}
+
 namespace {
 
 // How well a slot fits: the order of the reasons (a better reason wins), then the distance.

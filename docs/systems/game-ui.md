@@ -73,8 +73,11 @@ Start and front end, the HUD, using things, the game pointer, the galaxy map, ga
 button VR doesn't use: VR's vault is the double A at the cue, B is the reload). `game/TutorialHints` answers the hint system's two
 questions as the game's own Gameplay option "hints off" would: `SFXGame.BioHintSystemBase.IsHintsOptionDisabled` true and
 `SFXGame.SFXProfileSettings.AreHintsEnabled` false, both by a ProcessEvent post-handler (native callers: ME3's AreHintsEnabled is an
-event) and a CallFunction answer handler (script callers: ME2's IsHintsOptionDisabled reads AreHintsEnabled from script). The
-player's profile (setting 67 on ME2, 62 on ME3) is never written. Only the hints: the levels' tutorial gates stay theirs
+event) and a CallFunction answer handler (script callers: ME2's IsHintsOptionDisabled reads AreHintsEnabled from script). **The
+level scripts' hints** (`BioSeqAct_ShowHint`: LS7's and LS15's) never ask that option (the owner still saw them, 2026-11-30): they
+reach the GUI's ShowHint (ME2 `MassEffectGuiManager.ShowHint`, ME3 `SFXGUIInteraction.ShowHint`), which returns at once when the
+native `SFXGameModeManager.ShouldAllowMessageUI()` says false, unless the hint is forced visible: that question is answered false
+inside ShowHint only (`hints: a hint the game was about to show was hidden`). The player's profile (setting 67 on ME2, 62 on ME3) is never written. Only the hints: the levels' tutorial gates stay theirs
 ([research/le2-tutorial-gates.md](../../research/le2-tutorial-gates.md); the cover checks are `game/ScriptedCover`'s
 `scriptedTutorials = skip`), and a barricade a level requires (LS15's is the only way on) is still crossed by the double A.
 `[Game] hints = 1` gives the game's option back; not on ME1. Log `hints:`; ReflectCheck `CheckTutorialHints`.

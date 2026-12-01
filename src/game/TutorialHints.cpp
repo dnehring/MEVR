@@ -22,8 +22,18 @@ ue3::FunctionRef gOptionDisabled{"SFXGame.BioHintSystemBase.IsHintsOptionDisable
 ue3::FunctionRef gHintsEnabled{"SFXGame.SFXProfileSettings.AreHintsEnabled", kReach};
 ue3::FieldRef gOptionDisabledReturn{gOptionDisabled, "ReturnValue"};
 ue3::FieldRef gHintsEnabledReturn{gHintsEnabled, "ReturnValue"};
+// The level scripts' hints (BioSeqAct_ShowHint, LS7's and LS15's) never ask the option: they reach the GUI's ShowHint, which
+// returns at once when the mode manager's native ShouldAllowMessageUI() answers false (and the hint isn't forced visible). That
+// question is answered false inside ShowHint only.
+ue3::FunctionRef gAllowMessageUi{"SFXGame.SFXGameModeManager.ShouldAllowMessageUI", kReach};
+#if defined(MEVR_GAME_LE2)
+ue3::FunctionRef gShowHint{"SFXGame.MassEffectGuiManager.ShowHint", kReach};
+#else
+ue3::FunctionRef gShowHint{"SFXGame.SFXGUIInteraction.ShowHint", kReach};
+#endif
 
 std::uint64_t gAnswers = 0;
+std::uint64_t gHintsHidden = 0;
 bool gLogged = false;
 
 bool Hide() {
@@ -60,6 +70,16 @@ bool OnHintsEnabledCall(ue3::Object*, ue3::Function*, ue3::Function*, std::uint8
     Note("AreHintsEnabled, from script");
     return true;
 }
+// ShouldAllowMessageUI asked by ShowHint alone: false, so the hint isn't shown. Everyone else's question keeps the game's answer.
+bool OnAllowMessageUiCall(ue3::Object*, ue3::Function*, ue3::Function* caller, std::uint8_t*, void* result) {
+    if (result == nullptr || !Hide() || caller == nullptr || caller != gShowHint.Get()) return false;
+    *static_cast<std::uint32_t*>(result) = 0;
+    if (gHintsHidden++ == 0) {
+        log::Info("hints: a hint the game was about to show was hidden (ShowHint's ShouldAllowMessageUI answered false; [Game] "
+                  "hints = 0)");
+    }
+    return true;
+}
 
 bool gStarted = false;
 
@@ -76,15 +96,21 @@ bool TryStartup() {
         engine::process_event::AddPostHandler(enabled, &OnHintsEnabledEvent);
         engine::call_function::AddAnswerHandler(enabled, &OnHintsEnabledCall);
     }
-    gStarted = disabled != nullptr || enabled != nullptr;
+    ue3::Function* const allow = gAllowMessageUi.Get();
+    ue3::Function* const show = gShowHint.Get();
+    if (allow != nullptr && show != nullptr) {
+        engine::call_function::AddAnswerHandler(allow, &OnAllowMessageUiCall);
+    }
+    gStarted = disabled != nullptr || enabled != nullptr || (allow != nullptr && show != nullptr);
     if (!gStarted) {
-        log::Warn("hints: neither BioHintSystemBase.IsHintsOptionDisabled nor SFXProfileSettings.AreHintsEnabled resolved: the "
-                  "game's tutorial hints stay as its own option says");
+        log::Warn("hints: none of the hint questions resolved (IsHintsOptionDisabled, AreHintsEnabled, ShowHint's "
+                  "ShouldAllowMessageUI): the game's tutorial hints stay as its own option says");
         return false;
     }
-    log::Info("hints: the game's tutorial hints {} in VR ([Game] hints; IsHintsOptionDisabled {}, AreHintsEnabled {})",
+    log::Info("hints: the game's tutorial hints {} in VR ([Game] hints; IsHintsOptionDisabled {}, AreHintsEnabled {}, "
+              "ShowHint's ShouldAllowMessageUI {})",
         Hide() ? "off" : "as the game's own option says", disabled != nullptr ? "answered" : "not found",
-        enabled != nullptr ? "answered" : "not found");
+        enabled != nullptr ? "answered" : "not found", allow != nullptr && show != nullptr ? "answered" : "not found");
     return true;
 }
 

@@ -5172,6 +5172,12 @@ void CheckFocusPause() {
 void CheckTutorialHints() {
     CheckFunction("SFXGame.BioHintSystemBase.IsHintsOptionDisabled");
     CheckFunction("SFXGame.SFXProfileSettings.AreHintsEnabled");
+    CheckFunction("SFXGame.SFXGameModeManager.ShouldAllowMessageUI");
+#if defined(MEVR_GAME_LE2)
+    CheckFunction("SFXGame.MassEffectGuiManager.ShowHint");
+#else
+    CheckFunction("SFXGame.SFXGUIInteraction.ShowHint");
+#endif
 #if defined(MEVR_GAME_LE2)
     PARAM(UBioHintSystemBase_eventIsHintsOptionDisabled_Parms, "SFXGame.BioHintSystemBase.IsHintsOptionDisabled", ReturnValue);
     PARAM(USFXProfileSettings_execAreHintsEnabled_Parms, "SFXGame.SFXProfileSettings.AreHintsEnabled", ReturnValue);

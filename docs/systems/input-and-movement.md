@@ -73,8 +73,10 @@ The controllers as the game's pad, cover, crouch, sprint, ME2's vault, walking a
   leans count; `body` the pawn alone; never the eyes' world place, which sits 0.35 m ahead of ME2's pawn). The scripted checks
   (`SFXSeqAct_IsInCover`, `SFXSeqCond_IsInCover`) through an answer handler on `BioPawn.IsInCover` inside a SequenceOp's
   `Activated`; the native `SFXSeqAct_IsPawnInCover` (LE2 0xBC1D00, LE3 0xC2E150) through a post-hook on its Activated
-  (`engine/KismetCoverCheck`). **A tutorial's question is answered yes at once** (`[Cover] scriptedTutorials = skip`, the
-  default; the owner 2026-11-29, LS25's "take cover, then move along it" makes no sense in VR): the asking op's path names a
+  (`engine/KismetCoverCheck`). **A tutorial's question is answered at once with whichever answer moves it on**
+  (`[Cover] scriptedTutorials = skip`, the default; the owner 2026-11-29, LS25's "take cover, then move along it" makes no sense in
+  VR; since 2026-11-30 `vr::scripted_cover::TutorialAnswers`: yes first, the other answer when the op asks again within 3 s, since
+  LS7's "leave cover" check goes on only on "Not In Cover" and held the owner on yes): the asking op's path names a
   tutorial sequence (`vr::scripted_cover::IsTutorialCheck`: LS7_Cover_Tutorial_A, LS15_VaultTutorial, LS25_CoverTutorial); the
   script route finds its op through the calling frame's Object (`engine::call_function::AnswerCallerObject`); `body` judges
   them from the body as every other script. `[Cover] scripted = 0` off; `mevr cover scripted [on|off|auto|test]`; logs

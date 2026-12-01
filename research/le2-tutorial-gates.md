@@ -56,8 +56,15 @@ prompts". What was read (offline, the scanner above; game data in scratch only):
 - **The hints' own switch**: `BioHintSystemBase.IsHintsOptionDisabled` (ME2 a script event reading
   `SFXProfileSettings.AreHintsEnabled`, profile setting 67; ME3 native, `AreHintsEnabled` an event, setting 62), the game's
   Gameplay option. `game/TutorialHints` answers it "off" on both sequels (docs/systems/game-ui.md "The sequels' tutorial hints are
-  off"). **[verify]** in the game that `BioSeqAct_ShowHint` (Kismet's hints, as at LS15) asks it too: the log's `hints:` line
-  and no hint at LS7/LS15.
+  off"). **Refuted in the game** (the owner, 2026-11-30): the option was answered off (`hints: ... AreHintsEnabled, from
+  script`) and LS7's hints still showed. Kismet's hints reach `MassEffectGuiManager.ShowHint` (ME3 `SFXGUIInteraction.ShowHint`),
+  which asks only `SFXGameModeManager.ShouldAllowMessageUI()` (and `bForceVisible`); that question is now answered false inside
+  ShowHint. **[verify]** no hint at LS7/LS15.
+- **LS7 held the owner for good** (2026-11-30): its second check `SFXSeqAct_IsInCover_0` (after the blast, behind
+  `BioSeqAct_ShowHint_1`) goes on only on **"Not In Cover"** (to `SequenceReference_0`, the next level state); "In Cover" loops
+  back through `SeqAct_Delay_7`. `[Cover] scriptedTutorials = skip` answered every tutorial check yes, so it asked about 75 times a
+  second forever. Since then the skip answers whichever moves the op on (`vr::scripted_cover::TutorialAnswers`: yes first, the
+  other answer when the op asks again within 3 s; unit test `TestTutorialAnswers`). **[verify]** LS7 passes to LS10 in the game.
 
 ## Lazarus (BioP_ProCer): the gates
 

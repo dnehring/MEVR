@@ -71,6 +71,31 @@ Verdict Judge(Player const& player, std::span<Slot const> slots, Settings const&
 // those yes at once; every other script is judged from the body.
 bool IsTutorialCheck(std::string_view opPath);
 
+// The answer that ends a tutorial check's wait (2026-11-30: the owner stuck at LS7). Not every tutorial waits for "in cover":
+// LS7's SFXSeqAct_IsInCover_0, after the blast, loops on "In Cover" (a Delay back to itself) and goes on only on "Not In Cover"
+// (the "leave cover" step), so an answer of yes every time held the level for good. Rule: an op's first question (or one after
+// `kQuietS` without asking) is answered yes; a question within `kQuietS` of the op's last answer means that answer only looped,
+// so the other one is given. Either answer that moves the script on ends its asking.
+class TutorialAnswers {
+public:
+    static constexpr double kQuietS = 3.0;
+    // The answer for this op's question at `nowS` (seconds, any steady clock).
+    bool Answer(std::string_view opPath, double nowS);
+    // The last answer flipped (a loop was seen): for a log line.
+    bool Flipped() const { return flipped_; }
+
+private:
+    static constexpr int kOps = 8;
+    struct Op {
+        std::uint64_t key = 0;
+        double atS = -1e9;
+        bool answer = true;
+    };
+    Op ops_[kOps]{};
+    int next_ = 0;
+    bool flipped_ = false;
+};
+
 // A script's cover entry for the player (lane BETA5, 2026-11-27; research/le2-tutorial-gates.md "LS65"): ME2's and ME3's
 // SFXSeqAct_ForcePlayerIntoCover put Shepard at a slot and call the controller's AcquireCover, which puts the player into the
 // game's cover (its camera, its cover animations and moves: what [Hands] noCover refuses a VR player everywhere else). While a

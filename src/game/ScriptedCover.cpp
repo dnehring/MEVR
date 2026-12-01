@@ -307,19 +307,25 @@ void Note(std::string const& check, std::string const& slot, sc::Verdict const& 
     log::Info("scripted cover: {} asks whether you're in cover: {}", check, gLast.substr(check.size() + 2));
 }
 
-// A tutorial's question ([Cover] scriptedTutorials = skip, core's IsTutorialCheck): answered yes at once, logged once per op.
-bool SkipTutorial(std::string const& opPath) {
+// A tutorial's question ([Cover] scriptedTutorials = skip, core's IsTutorialCheck): answered at once with whichever answer moves
+// it on (core's TutorialAnswers: yes first, the other one when the op asks again at once: LS7's "leave cover" check loops on
+// yes), logged at each change per op. nullopt: not a tutorial's (judged from the body).
+sc::TutorialAnswers gTutorialAnswers;
+
+std::optional<bool> SkipTutorial(std::string const& opPath) {
     if (!gSkipTutorials || !sc::IsTutorialCheck(opPath)) {
-        return false;
+        return std::nullopt;
     }
-    std::string const key = opPath + "|tutorial";
+    bool const yes = gTutorialAnswers.Answer(opPath, static_cast<double>(GetTickCount64()) / 1000.0);
+    std::string const key = opPath + (yes ? "|tutorial yes" : "|tutorial no");
     if (key != gLastKey) {
         gLastKey = key;
-        gLast = std::format("{}: yes (a tutorial: VR skips its wait for the game's cover)", opPath);
-        log::Info("scripted cover: {} asks whether you're in cover: yes at once (a tutorial: VR skips its wait for the game's "
-                  "cover; [Cover] scriptedTutorials = body judges it from your body)", opPath);
+        gLast = std::format("{}: {} (a tutorial: VR skips its wait for the game's cover)", opPath, yes ? "yes" : "no");
+        log::Info("scripted cover: {} asks whether you're in cover: {} at once (a tutorial: VR skips its wait{}; [Cover] "
+                  "scriptedTutorials = body judges it from your body)", opPath, yes ? "yes" : "no",
+            gTutorialAnswers.Flipped() ? ", the other answer only looped back" : "");
     }
-    return true;
+    return yes;
 }
 
 // The caller is a Kismet op's Activated (a SequenceOp subclass's own): the level script's question.
@@ -350,11 +356,12 @@ bool OnIsInCover(ue3::Object* context, ue3::Function* /*function*/, ue3::Functio
         return false;
     }
     ++gCounts.scriptAsked;
-    if (ue3::Object* const op = engine::call_function::AnswerCallerObject(); op != nullptr && ue3::runtime::IsAlive(op) &&
-        SkipTutorial(ue3::runtime::Get().PathName(op))) {
-        ++gCounts.scriptYes;
-        *static_cast<std::uint32_t*>(result) = 1;
-        return true;
+    if (ue3::Object* const op = engine::call_function::AnswerCallerObject(); op != nullptr && ue3::runtime::IsAlive(op)) {
+        if (std::optional<bool> const tutorial = SkipTutorial(ue3::runtime::Get().PathName(op))) {
+            gCounts.scriptYes += *tutorial ? 1 : 0;
+            *static_cast<std::uint32_t*>(result) = *tutorial ? 1 : 0;
+            return true;
+        }
     }
     sc::Player const player = PlayerOf(context);
     RefreshNearSlots(context, ue3::Vector{static_cast<float>(player.at.x), static_cast<float>(player.at.y), static_cast<float>(player.at.z)});
@@ -499,7 +506,10 @@ void AfterNativeCheck(void* actionAddress) {
         return;  // the game said yes itself
     }
     ++gCounts.nativeAsked;
-    if (SkipTutorial(ue3::runtime::Get().PathName(action))) {
+    if (std::optional<bool> const tutorial = SkipTutorial(ue3::runtime::Get().PathName(action))) {
+        if (!*tutorial) {
+            return;  // the game's own no stands
+        }
         ++gCounts.nativeYes;
         void* const yes = outputs->At(0);
         void* const no = outputs->At(1);

@@ -5,6 +5,7 @@
 #include "core/vr/ScriptedCover.hpp"
 
 #include <cstdio>
+#include <string>
 #include <vector>
 
 namespace {
@@ -119,9 +120,36 @@ void TestTutorialCheck() {
     CHECK(!sc::IsTutorialCheck(""));
 }
 
+// The answer that ends a tutorial's wait (2026-11-30, LS7's "leave cover" check looped on yes for good).
+void TestTutorialAnswers() {
+    constexpr char kWaitsForCover[] = "LS15_VaultTutorial.SFXSeqAct_IsPawnInCover_0";
+    constexpr char kWaitsToLeave[] = "LS7_Cover_Tutorial_A.SFXSeqAct_IsInCover_0";
+    sc::TutorialAnswers a;
+    // A check that waits for cover: yes at once, then it stops asking.
+    CHECK(a.Answer(kWaitsForCover, 10.0));
+    CHECK(!a.Flipped());
+    // A check that loops on yes: asked again at once, so no; it then moves on.
+    CHECK(a.Answer(kWaitsToLeave, 20.0));
+    CHECK(!a.Answer(kWaitsToLeave, 20.02));
+    CHECK(a.Flipped());
+    // Had no looped too, yes again (whichever answer moves it on ends it).
+    CHECK(a.Answer(kWaitsToLeave, 20.04));
+    // After a quiet spell the same op starts over at yes.
+    CHECK(a.Answer(kWaitsToLeave, 30.0));
+    CHECK(!a.Flipped());
+    // The first op is still remembered apart: asked again later, yes.
+    CHECK(a.Answer(kWaitsForCover, 40.0));
+    // Many ops: the table wraps, a new op starts at yes.
+    for (int i = 0; i < 20; ++i) {
+        std::string const op = "Tutorial_" + std::to_string(i);
+        CHECK(a.Answer(op, 50.0 + i));
+    }
+}
+
 int RunScriptedCoverTests() {
     gFailures = 0;
     TestTutorialCheck();
+    TestTutorialAnswers();
     TestScriptedEntry();
     TestCrouchedAtLowCover();
     TestStandingAtLowCover();
