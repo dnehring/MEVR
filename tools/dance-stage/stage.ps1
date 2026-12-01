@@ -10,6 +10,8 @@ development build (the console request file) and MEVR_Dances_<GAME> installed (b
   tools/dance-stage/stage.ps1 -Dance pod_01           the same dance for all
   tools/dance-stage/stage.ps1 -Underwear              Ashley in the underwear body (NKDc) instead of her romance outfit
   tools/dance-stage/stage.ps1 -Who liara -OnBed      on the bed (doesn't work yet: README "Status")
+  tools/dance-stage/stage.ps1 -KeepRoom               leave the room's props (default: the bed, dressers and so on within
+                                                      -RoomRadius 220 units of a dancer are hidden and non-colliding)
   tools/dance-stage/stage.ps1 -CycleS 0               keep one dance (default: the next one every 30 s)
   tools/dance-stage/stage.ps1 -Next                   every dancer to her next dance
   tools/dance-stage/stage.ps1 -Stop                   everyone put back, the companions' levels unloaded
@@ -21,6 +23,8 @@ param(
     [double]$Rate = 1.0,
     [switch]$Underwear,
     [switch]$OnBed,
+    [switch]$KeepRoom,            # leave the bed, the dressers and the other props where they are
+    [int]$RoomRadius = 220,       # units from a dancer within which props are hidden
     [switch]$Next,
     [switch]$Stop,
     [int]$StreamWaitS = 8,
@@ -98,5 +102,7 @@ foreach ($n in $names) {
     "$n dances ($($c.note))"
     ++$slot
 }
+# The room's props around the dancers (the bed, the dressers) hidden: the dances are loops that ignore them. -Stop puts them back.
+if (-not $KeepRoom) { Run "mevr dance room clear $RoomRadius" }
 Run ("mevr dance cycle " + $(if ($CycleS -gt 0) { $CycleS } else { 'off' }))
 Run 'mevr dance status'

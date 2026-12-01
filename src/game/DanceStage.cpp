@@ -77,6 +77,11 @@ ue3::FunctionRef gSetSkeletalMesh{"Engine.SkeletalMeshComponent.SetSkeletalMesh"
 ue3::FunctionRef gSetParentAnim{"Engine.SkeletalMeshComponent.SetParentAnimComponent", ue3::kEveryGame};
 ue3::FunctionRef gSetMaterial{"Engine.PrimitiveComponent.SetMaterial", ue3::kEveryGame};
 ue3::FunctionRef gTrace{"Engine.Actor.Trace", ue3::kEveryGame};
+ue3::ClassRef gStaticMeshComponentClass{"Engine.StaticMeshComponent", ue3::kEveryGame};
+ue3::ClassRef gActorClass{"Engine.Actor", ue3::kEveryGame};
+ue3::FieldRef gCollideActors{"Engine.Actor", "bCollideActors", ue3::kEveryGame};
+ue3::FieldRef gBlockActors{"Engine.Actor", "bBlockActors", ue3::kEveryGame};
+ue3::FunctionRef gSetCollision{"Engine.Actor.SetCollision", ue3::kEveryGame};
 ue3::FunctionRef gDynamicLoadObject{"Core.Object.DynamicLoadObject", ue3::kEveryGame};
 
 constexpr double kPi = 3.14159265358979323846;
@@ -166,6 +171,117 @@ bool Call(ue3::FunctionRef& ref, ue3::Object* on, void (*fill)(ue3::Params&, voi
         fill(p, arg);
     }
     return ue3::runtime::Call(on, f, p);
+}
+
+// The room's props near the dancers (`mevr dance room`): a dance of the clubs' kind is a loop with no regard for a bed or a
+// dresser beside it, so the small static meshes (a prop's box no longer than kRoomMaxExtent a side: never the walls, the
+// floor or the ceiling) whose box reaches within the radius of a dancer are hidden and made non-colliding, and put back by
+// `mevr dance room restore`, `stop`, or a level change (their objects gone). Shepard's cabin: the bed, the dressers, the
+// lamp, the chair.
+struct Prop {
+    ue3::Object* actor = nullptr;
+    bool hiddenWas = false;
+    bool collideWas = false;
+    bool blockWas = false;
+};
+std::vector<Prop> gRoom;
+constexpr float kRoomMaxExtent = 160.0f;  // half the longest side of a prop's box, in units
+constexpr float kRoomDefaultRadius = 220.0f;
+
+bool IsDancerActor(ue3::Object const* o) {
+    return std::any_of(gDancers.begin(), gDancers.end(), [&](Dancer const& d) { return d.actor == o; });
+}
+
+void RoomRestore() {
+    ue3::Reflection& r = ue3::runtime::Get();
+    for (Prop const& p : gRoom) {
+        if (p.actor == nullptr || !r.IsAlive(p.actor)) continue;
+        struct Col {
+            bool collide, block;
+        } col{p.collideWas, p.blockWas};
+        Call(gSetCollision, p.actor, [](ue3::Params& q, void const* a) {
+            q.SetBool("bNewColActors", static_cast<Col const*>(a)->collide);
+            q.SetBool("bNewBlockActors", static_cast<Col const*>(a)->block);
+            q.SetBool("bNewIgnoreEncroachers", false);
+        }, &col);
+        bool const hide = p.hiddenWas;
+        Call(gSetHidden, p.actor, [](ue3::Params& q, void const* a) { q.SetBool("bNewHidden", *static_cast<bool const*>(a)); }, &hide);
+    }
+    gRoom.clear();
+}
+
+// `mevr dance room [list | clear | restore] [radius]`: list says what clear would hide.
+std::string Room(std::istringstream& words) {
+    std::string sub;
+    words >> sub;
+    if (sub.empty()) sub = "list";
+    float radius = kRoomDefaultRadius;
+    if (float given = 0.0f; words >> given && given > 0.0f) radius = std::min(given, 600.0f);
+    ue3::Reflection& r = ue3::runtime::Get();
+    if (sub == "restore") {
+        std::size_t const n = gRoom.size();
+        RoomRestore();
+        return std::format("{} prop(s) put back", n);
+    }
+    if (sub != "list" && sub != "clear") {
+        return "mevr dance room [list | clear | restore] [radius units, default 220]";
+    }
+    ue3::Class* const cls = gStaticMeshComponentClass.Get();
+    std::optional<ue3::PropertyInfo> const bounds = r.PropertyOf(r.FindClass("Engine.PrimitiveComponent"), "Bounds");
+    if (cls == nullptr || !bounds || bounds->kind != ue3::Kind::Struct || bounds->elementSize != 28) {
+        return "dance room: no static mesh component or no bounds field here";
+    }
+    std::vector<ue3::Vector> centres;
+    for (Dancer const& d : gDancers) {
+        if (auto const at = player::Location(d.actor)) centres.push_back(*at);
+    }
+    if (centres.empty()) {
+        return "dance room: nobody dances (add a dancer first)";
+    }
+    std::vector<ue3::Object*> seen;
+    std::string out;
+    int count = 0;
+    for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
+        ue3::Object* const o = r.ObjectAt(i);
+        if (o == nullptr || !r.IsAlive(o) || !r.IsA(o, cls)) continue;
+        ue3::Object* const actor = r.OuterOf(o);
+        if (actor == nullptr || !r.IsAlive(actor) || !r.IsA(actor, gActorClass.Get()) || player::IsBioPawn(actor) || IsDancerActor(actor) ||
+            std::find(seen.begin(), seen.end(), actor) != seen.end() || PathOf(actor).find("Default__") != std::string::npos) {
+            continue;
+        }
+        auto const* const box = reinterpret_cast<float const*>(reinterpret_cast<std::uint8_t const*>(o) + bounds->offset);  // Origin, BoxExtent
+        float const ox = box[0], oy = box[1], oz = box[2], ex = box[3], ey = box[4], ez = box[5];
+        if (!std::isfinite(ox + oy + oz + ex + ey + ez) || std::max({ex, ey, ez}) > kRoomMaxExtent || std::max({ex, ey, ez}) <= 0.0f) continue;
+        bool reached = false;
+        for (ue3::Vector const& c : centres) {
+            float const gx = std::max(0.0f, std::fabs(ox - c.x) - ex);
+            float const gy = std::max(0.0f, std::fabs(oy - c.y) - ey);
+            bool const level = oz - ez < c.z + 120.0f && oz + ez > c.z - 120.0f;  // a body's height either side of the dancer's origin
+            reached = reached || (level && std::sqrt(gx * gx + gy * gy) <= radius);
+        }
+        if (!reached) continue;
+        seen.push_back(actor);
+        ++count;
+        if (count <= 40) {
+            out += std::format("\n  {} box ({:.0f}, {:.0f}, {:.0f}) +-({:.0f}, {:.0f}, {:.0f})", PathOf(actor), ox, oy, oz, ex, ey, ez);
+        }
+        if (sub == "clear" && std::none_of(gRoom.begin(), gRoom.end(), [&](Prop const& p) { return p.actor == actor; })) {
+            Prop p;
+            p.actor = actor;
+            p.hiddenWas = gHidden.ReadBool(actor).value_or(false);
+            p.collideWas = gCollideActors.ReadBool(actor).value_or(false);
+            p.blockWas = gBlockActors.ReadBool(actor).value_or(false);
+            gRoom.push_back(p);
+            bool const hide = true;
+            Call(gSetHidden, actor, [](ue3::Params& q, void const* a) { q.SetBool("bNewHidden", *static_cast<bool const*>(a)); }, &hide);
+            Call(gSetCollision, actor, [](ue3::Params& q, void const*) {
+                q.SetBool("bNewColActors", false);
+                q.SetBool("bNewBlockActors", false);
+                q.SetBool("bNewIgnoreEncroachers", false);
+            }, nullptr);
+        }
+    }
+    return std::format("{} {} prop(s) within {:.0f} of a dancer{}", sub == "clear" ? "hid" : "would hide", count, radius, out);
 }
 
 // The dances: sequences of an AnimSet (ours, `<package>.Dances`, first) whose name says dance.
@@ -651,6 +767,7 @@ void StopAll(char const* why) {
     if (gDancers.empty()) {
         return;
     }
+    RoomRestore();
     for (Dancer& d : gDancers) {
         PutBack(d);
     }
@@ -877,6 +994,9 @@ std::string Command(std::string const& args) {
         }
         return "next:" + out;
     }
+    if (verb == "room") {
+        return Room(words);
+    }
     if (verb == "stop") {
         std::size_t const n = gDancers.size();
         StopAll("mevr dance stop");
@@ -885,7 +1005,7 @@ std::string Command(std::string const& args) {
     if (verb.empty() || verb == "status") {
         return StatusJson();
     }
-    return "mevr dance [load | list | add <who> <dance|any> [slot] [rate] | next | stop | status]";
+    return "mevr dance [load | list | add <who> <dance|any> [slot] [rate] | next | stop | room [list|clear|restore] [radius] | status]";
 }
 
 void Tick(double deltaSeconds) {
@@ -901,6 +1021,7 @@ void Tick(double deltaSeconds) {
         gone = gone || !r.IsAlive(d.actor) || !r.IsAlive(d.body) || !r.IsAlive(d.node);
     }
     if (gone) {
+        gRoom.clear();     // their props are gone with the level too
         gDancers.clear();  // a new level: its objects are gone (nothing of ours to put back in them)
         PublishDancers();
         log::Info("dance stage: the dancers are gone (a level change)");

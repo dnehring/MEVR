@@ -16,6 +16,10 @@
 //                                           dance's name (`pod_01`, `kneeling04`) or `any` (the next one not yet danced);
 //                                           slot 0.. on the arc (default the next free), 2 m out, 40 degrees apart
 //   mevr dance next                         every dancer to the next dance
+//   mevr dance room [list|clear|restore] [radius]
+//                                           the room's small props within the radius (units, default 220) of a dancer (the bed,
+//                                           the dressers: a clubs' dance loop ignores them): list says which, clear hides them and
+//                                           takes their collision away, restore (or stop) puts them back
 //   mevr dance stop                         everyone put back
 //   mevr dance status
 namespace mevr::game::dance_stage {
