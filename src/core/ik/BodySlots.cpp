@@ -187,6 +187,7 @@ void Machine::Reset() {
     sinceLeft_ = 1e9;
     lastSlotHolstered_ = false;
     earlyAge_ = -1.0;
+    reachEmpty_ = false;
 }
 
 // gripHolds: a squeeze that takes `slot`'s gun: draws it, or takes the one that's out of it.
@@ -242,16 +243,24 @@ void Machine::UpdateHolding(Input const& input, Step& step) {
                 earlyAge_ = 0.0;  // the hand may get to a slot in a moment, the grip still held
             }
         }
+        // The reach: a squeeze with nothing in hand (and none on its way) is a fist reaching for a holster for as long as it
+        // is held, not only the buffer's 0.2 s (the owner, 2026-12-01: the grip held on the way to the hip drew nothing). A
+        // refusal at a slot keeps reaching: the fist may go on to another.
+        reachEmpty_ = buffer > 0.0 && input.held == Weapon::None && wasReturningGun == Weapon::None;
+        if (reachEmpty_ && step.action == Action::Unavailable) {
+            earlyAge_ = 0.0;
+        }
     } else if (earlyAge_ >= 0.0) {
         // The grab buffer: a squeeze begun just before the hand reached a slot, still held, is taken there on arrival (Early).
         earlyAge_ += std::max(input.deltaSeconds, 0.0);
-        if (!input.gripDown || phase_ != Phase::Grab || earlyAge_ > buffer) {
+        bool const reaching = reachEmpty_ && input.held == Weapon::None;
+        if (!input.gripDown || phase_ != Phase::Grab || (earlyAge_ > buffer && !reaching)) {
             earlyAge_ = -1.0;
         } else if (step.entered >= 0 && inSlot_ >= 0) {
             SqueezeAt(inSlot_, input, step);
             step.buffered = Step::Buffered::Early;
             step.bufferedS = earlyAge_;
-            earlyAge_ = -1.0;
+            earlyAge_ = reaching && step.action == Action::Unavailable ? 0.0 : -1.0;
         }
     }
 
@@ -491,14 +500,15 @@ double Depth(double distance, double radius) {
 Buzz Contact(double depth, double strength, bool holding) {
     double const d = std::isfinite(depth) ? std::clamp(depth, 0.0, 1.0) : 0.0;
     Buzz buzz;
-    // Faint at the edge (and in the hysteresis band), firm at the center; the frequency rises with it.
-    buzz.amplitude = Scaled(strength, (0.08 + 0.27 * d) * (holding ? 0.5 : 1.0));
+    // Felt at the edge (and in the hysteresis band), firm at the center; the frequency rises with it. The edge was 0.08 until
+    // 2026-12-01: the owner, seated in ME2 with the hand at the hip slot's edge (contact 0.10-0.23), felt nothing there.
+    buzz.amplitude = Scaled(strength, (0.17 + 0.22 * d) * (holding ? 0.5 : 1.0));
     buzz.frequency = static_cast<float>(70.0 + 130.0 * d);
     return buzz;
 }
 
 Buzz EnterEdge(double strength) {
-    return {Scaled(strength, 0.55), 160.0f, 0.035f};
+    return {Scaled(strength, 0.55), 160.0f, 0.05f};  // 35 ms until 2026-12-01: too short to notice at the hip
 }
 
 Buzz DrawClick(double strength) {

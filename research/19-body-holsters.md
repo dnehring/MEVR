@@ -1279,7 +1279,8 @@ animation ends it (the gun-out cast never held a draw up in the logs).
 3. **The grab buffer** (`[Holsters] grabBufferS`, 0.2 s; gripHolds only: the old mapping's squeeze away from a slot is RB):
    a new squeeze up to 0.2 s after the hand left a slot takes that slot's gun (`Buffered::Late`), and one begun up to 0.2 s
    before the hand reached a slot, the grip still held, takes it on arrival (`Buffered::Early`); never a slot the gun was put
-   away in on that visit (a let-go at the gun's own slot), never a squeeze held from before (a carried gun passing a slot).
+   away in on that visit (a let-go at the gun's own slot), never a squeeze held from before (a carried gun passing a slot;
+   since 2026-12-01 a squeeze with nothing in hand reaches while held: "The reach" below).
    Unit-tested (`tests/HolsterGrabBufferTests.cpp`). The draw's line says so: `grab at hipRight (squeezed 0.18 s after your
    hand left it: the grab buffer)`.
 4. **Each visit is logged** (`Visit`): the entry with the hand's offset from the centre in the body frame (`10 cm right, 0 cm
@@ -1319,7 +1320,27 @@ Measured (run 6): finished and cleared 0.59, 0.63 and 0.61 s after three casts; 
 in hand at once; one asked at 0.52 s (still casting) taken 0.17 s later; each Throw still threw its target (physics 1 to 10,
 damage) as before the fix.
 
+### The reach, and the edge buzz (2026-12-01)
+
+The owner, seated in ME2: "if I hold the grip at my waist, I'm not able to actually draw the pistol", and no vibration at the
+waist. Their LE2MEVR.log (09:53-09:55): every draw that worked was the grab buffer's Early (the squeeze 0.12-0.17 s before the
+hand arrived); eight visits with the grip at 1.00 the whole time drew nothing (`the grip at most 1.00 ..., nothing grabbed`): the
+squeeze had begun more than 0.2 s before, and the buffer had run out. Every visit stopped at the seated `hipRight`'s edge
+(closest 0.09-0.20 m of r 0.20; 6-15 cm left, 11 cm below to 1 cm above, 17 cm behind to 6 cm ahead of the centre), so the
+contact buzz was its faintest (strongest 0.10-0.23 at haptics 0.5).
+
+- **The reach** (`core/ik/BodySlots`, `Machine::reachEmpty_`): a squeeze begun with nothing in hand (and no let-go gun on its
+  way back) reaches for as long as it is held: whatever slot the hand reaches takes it (`Buffered::Early`, however long the
+  way). A refusal there (a weapon not carried) keeps reaching. A squeeze that took hold of a gun that's out keeps the 0.2 s
+  limit, so a carried gun never switches by passing a slot. Unit-tested (`tests/HolsterGrabBufferTests.cpp`).
+- **The edge buzz**: `Contact` from 0.08 + 0.27 x depth to 0.17 + 0.22 x depth (at haptics 0.5: 0.17 at the edge, 0.39 at the
+  centre, half while holding); `EnterEdge` 35 ms to 50 ms.
+- [verify] in the headset: the fist held on the way draws; the buzz felt at the hip's edge.
+
 ### Open
+- **The seated hip slot's place for the owner** (2026-12-01): ME2's seated `hipRight` (0.28, -0.42, 0.18) r 0.20 was reached
+  on average about 12 cm inward, 4 cm lower and 6 cm further back than its centre (15 visits above). Moving it to about
+  (0.17, -0.46, 0.12) waits for the owner's yes.
 - **The hip slots' place for the owner**: every entry in the 21:32 session was at the edge (0.12-0.14 m from the centre).
   The next session's `entered`/`left` lines say which way the hand sits (right, up, forward of the centre); move
   `[Holsters] hipRight`/`hipLeft` by that, if it's consistent.

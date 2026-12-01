@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The holsters' grab buffer (core/ik/BodySlots, Input::grabBufferS; research/19 section 14, 2026-11-26): with the grip
 // holding the gun, a squeeze just after the hand left a slot, or one begun just before it got there and still held, takes
-// that slot's gun; never a slot the gun was just put away in, never a squeeze held from long before.
+// that slot's gun; never a slot the gun was just put away in. A squeeze with nothing in hand reaches while it is held.
 #include "core/ik/BodySlots.hpp"
 
 #include <cmath>
@@ -92,7 +92,8 @@ int RunHolsterGrabBufferTests() {
         CHECK(s.entered == 0 && s.action == Action::Draw && s.weapon == Weapon::Pistol);
         CHECK(s.buffered == Step::Buffered::Early && s.bufferedS > 0.08 && s.bufferedS < 0.13);
     }
-    // Early, but it got there too late (0.3 s), or the grip opened on the way: nothing.
+    // The reach (2026-12-01): with nothing in hand, a fist held for 1.5 s on the way still draws on arrival; past a
+    // slot whose weapon isn't carried (refused) it goes on reaching and draws at the next.
     {
         Machine m;
         Input in = Base(0.24, 1.0);
@@ -100,8 +101,40 @@ int RunHolsterGrabBufferTests() {
         in.gripDown = in.newSqueeze = true;
         m.Update(in);
         in.newSqueeze = false;
-        Run(m, in, 0.3);
+        Run(m, in, 1.5);
         in.distance[0] = 0.12;
+        Step const s = m.Update(in);
+        CHECK(s.entered == 0 && s.action == Action::Draw && s.weapon == Weapon::Pistol && s.buffered == Step::Buffered::Early);
+
+        Machine r;
+        Input ri = Base(0.24, 1.0);
+        ri.available[1] = false;
+        r.Update(ri);
+        ri.gripDown = ri.newSqueeze = true;
+        r.Update(ri);
+        ri.newSqueeze = false;
+        Run(r, ri, 0.5);
+        ri.distance[1] = 0.10;
+        CHECK(r.Update(ri).action == Action::Unavailable);
+        Run(r, ri, 0.3);
+        ri.distance[1] = 1.0;
+        Run(r, ri, 0.3);
+        ri.distance[0] = 0.12;
+        CHECK(r.Update(ri).action == Action::Draw);
+    }
+    // A squeeze that took hold of a gun that's out has no reach: the buffer's 0.2 s, then nothing. And a grip that opened
+    // on the way: nothing.
+    {
+        Machine m;
+        Input in = Base(0.24, 1.0);
+        in.held = Weapon::Pistol;
+        in.available[1] = true;
+        m.Update(in);
+        in.gripDown = in.newSqueeze = true;
+        m.Update(in);
+        in.newSqueeze = false;
+        Run(m, in, 0.3);
+        in.distance[1] = 0.12;
         CHECK(m.Update(in).action == Action::None);
 
         Machine open;

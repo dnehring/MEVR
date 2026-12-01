@@ -62,7 +62,8 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   animates, `IsSwitchingWeapons`, the game ignores it, so the holster waits for the switch's end unless the grip
   closes again), elsewhere it goes back after `releaseGrace`; the grip is never RB. **Quick grabs** (research/19 section 14,
   2026-11-26): a squeeze up to `[Holsters] grabBufferS` (0.2 s) after the hand left a slot, or begun that long before it got
-  there and still held, takes that slot's gun (`body_slots::Step::buffered`); a grab's draw is followed until the game
+  there and still held, takes that slot's gun (`body_slots::Step::buffered`); with nothing in hand a held squeeze reaches
+  for as long as it is held (2026-12-01, research/19 "The reach"); a grab's draw is followed until the game
   takes it (`DrawWait`: the click then, not at the call; asked again every 0.1 s while the grip holds it, up to 4 s; ME1 since
   2026-11-26, ME2 and ME3 since lane BETA12, 2026-11-28: each game's own draw asked again, `SwitchWeapon` and ME2's
   `SetActionState(combat)`; a draw that waited logs what held it up, the sequels' pawn's own busy questions; `mevr weapon follow

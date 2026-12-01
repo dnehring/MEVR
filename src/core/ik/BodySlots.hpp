@@ -144,7 +144,8 @@ struct Input {
     // gripHolds: the grab buffer (research/19 section 14, 2026-11-26: a quick grab at a hip slot's edge drew nothing). A
     // new squeeze up to this long after the hand left a slot takes that slot's gun (Buffered::Late), and one that began up
     // to this long before the hand reached a slot, the grip still held, takes it on arrival (Buffered::Early). Never a
-    // slot the gun was just put away in on that visit. 0: only a squeeze inside a slot.
+    // slot the gun was just put away in on that visit. 0: only a squeeze inside a slot. With nothing in hand the squeeze
+    // reaches for as long as it is held (2026-12-01): a fist held on the way to the hip draws there however long it took.
     double grabBufferS = 0.2;
 };
 
@@ -227,6 +228,7 @@ private:
     double sinceLeft_ = 1e9;
     bool lastSlotHolstered_ = false;
     double earlyAge_ = -1.0;
+    bool reachEmpty_ = false;  // the squeeze held now began with nothing in hand: it reaches for a holster while held
 };
 // gripHolds: a let-go draw still on its way is waited for this long before the return gives up.
 inline constexpr double kReturnWaitForDrawSeconds = 2.0;
