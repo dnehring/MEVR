@@ -1,4 +1,4 @@
-﻿# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: MIT
 <#
 The dance stage in the running game (tools/dance-stage/README.md): the companions' romance-scene characters streamed into
 the Normandy, each in front of the player looping one of the clubs' exotic dances, wearing game/Hair's rigged body (so the
@@ -6,6 +6,7 @@ jiggle applies). Run it with Shepard in the cabin (or anywhere on the Normandy: 
 development build (the console request file) and MEVR_Dances_<GAME> installed (build.ps1).
 
   tools/dance-stage/stage.ps1                         Liara (the one verified in the game; see README "Status")
+  tools/dance-stage/stage.ps1 -Who miranda            Miranda (Liara's spawn with her rigged body, head and hair)
   tools/dance-stage/stage.ps1 -Who liara,traynor      others: not working yet (no spawn archetype and head worked out)
   tools/dance-stage/stage.ps1 -Dance pod_01           the same dance for all
   tools/dance-stage/stage.ps1 -Underwear              Ashley in the underwear body (NKDc) instead of her romance outfit
@@ -52,6 +53,12 @@ $cast = @{
     LE3 = [ordered]@{
         liara   = @{ level = 'BioD_Nor_130RomLiara';  key = 'liad';  note = 'nude (LIAd, her romance scene)'
                      spawn = 'LiaraN_NC_Conv'; head = 'PROLiara_R.Liara.ASA_HED_PROBASE_MDL'; headMat = 'ASA_HED_PROLiara_Mat_1a' }
+        # Miranda has no level in the Normandy's world to stream, so she is Liara's spawn (her level only brings the archetype in)
+        # with Miranda's rigged body (the mod's MEVR_Miranda), head and hair put on by the mod, loaded from their packages.
+        miranda = @{ level = 'BioD_Nor_130RomLiara';  key = 'mira';  note = 'Miranda (her rigged underwear body, head and hair)'
+                     spawn = 'LiaraN_NC_Conv'; body = 'MEVR_Miranda.HMF_ARM_NKDc_MEVR'
+                     head = 'BIOG_HMF_HED_PROMorph_R.PROMiranda.HMF_HED_PROMiranda_MDL'; headMat = ''
+                     hair = 'BIOG_HMF_HIR_PRO.Hair_PROMiranda.HMF_HIR_PROMiranda_MDL' }
         ashley  = @{ level = 'BioD_Nor_131RomAshley'; key = 'ashc';  note = 'her romance outfit (ASHc)'; underwear = 'BIOG_HMF_ARM_NKD_R.NKDc.HMF_ARM_NKDc_MDL' }
         traynor = @{ level = 'BioD_Nor_135RomTraynor'; key = 'nkdc'; note = 'underwear (NKDc, her romance scene)' }
     }
@@ -90,11 +97,18 @@ $slot = 0
 foreach ($n in $names) {
     $c = $cast[$n]
     if ($spawned[$n]) { $c = $c.Clone(); $c.key = $spawned[$n] }
+    if ($c.body) {
+        # her own rigged body in place of the archetype's (game/Hair puts the archetype's on a moment after the spawn)
+        Start-Sleep -Seconds 3
+        Run "mevr hair body $($c.key) $($c.body)" | Out-Null
+        Start-Sleep -Seconds 1
+    }
     $where = if ($OnBed -and $slot -eq 0) { 'bed' } else { "$slot" }
     $answer = Run "mevr dance add $($c.key) $Dance $where $Rate"
     $answer
     if ($answer -notmatch ' dances ') { Write-Warning "$n didn't start: $($answer -join ' ')"; continue }
     if ($c.head) { Run "mevr dance head $($c.key) $($c.head) $($c.headMat)" }
+    if ($c.hair) { Run "mevr dance hair $($c.key) $($c.hair)" }
     if ($Underwear -and $c.underwear) {
         # game/Hair puts her head and hair back on the other body and swaps in its rigged stand-in.
         Run "mevr hair body $($c.key) $($c.underwear)"

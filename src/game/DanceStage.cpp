@@ -377,6 +377,25 @@ void StepPending(double deltaSeconds) {
     }
 }
 
+// An object of the class by its full path (`Package.Group.Name`), loaded by the engine when no loaded one has it (a head mesh
+// of a character whose level isn't in this world: ME3's Miranda, `BIOG_HMF_HED_PROMorph_R.PROMiranda.HMF_HED_PROMiranda_MDL`).
+ue3::Object* LoadByPath(std::string const& path, ue3::Class* cls) {
+    ue3::Object* const controller = player::Controller();
+    if (controller == nullptr || gDynamicLoadObject.Get() == nullptr || cls == nullptr || path.empty()) {
+        return nullptr;
+    }
+    ue3::memory::OwnedString text(ue3::memory::Widen(path));
+    if (!text.Valid()) {
+        return nullptr;
+    }
+    ue3::Params p(ue3::runtime::Get(), gDynamicLoadObject.Get());
+    if (!p.Set("ObjectName", text.Get()) || !p.Set("ObjectClass", static_cast<ue3::Object*>(cls)) || !p.SetBool("MayFail", true)) {
+        return nullptr;
+    }
+    ue3::runtime::Call(controller, gDynamicLoadObject.Get(), p);
+    return p.Return<ue3::Object*>().value_or(nullptr);
+}
+
 std::string Load() {
     ue3::Object* const controller = player::Controller();
     if (controller == nullptr || gDynamicLoadObject.Get() == nullptr || gAnimSetClass.Get() == nullptr) {
@@ -901,7 +920,9 @@ std::string Command(std::string const& args) {
     if (verb == "pending") {
         return std::format("{} level(s) still loading", gPending.size());
     }
-    if (verb == "head") {
+    if (verb == "head" || verb == "hair") {
+        // `mevr dance hair <who> <mesh> [material]` is the same for the hair component; a mesh given by its full path
+        // (`Package.Group.Name`) that isn't loaded is loaded from its package.
         // mevr dance head <who> <head mesh text> [material text]: a head on a dancer whose head the game never assembled (a stunt
         // actor spawned from a conversation archetype, its romance scene's Kismet off): the loaded mesh and material whose
         // paths hold the texts, the head following the body's pose.
@@ -921,8 +942,11 @@ std::string Command(std::string const& args) {
         std::string const key = Lower(who);
         for (Dancer& d : gDancers) {
             if (Lower(PathOf(d.actor) + " " + PathOf(player::SkeletalMesh(d.body))).find(key) == std::string::npos) continue;
-            ue3::Object* const head = gStuntHead.Read<ue3::Object*>(d.actor).value_or(nullptr);
-            ue3::Object* const mesh = find(gSkelMeshClass.Get(), meshText);
+            ue3::Object* const head = (verb == "hair" ? gStuntHair : gStuntHead).Read<ue3::Object*>(d.actor).value_or(nullptr);
+            ue3::Object* mesh = find(gSkelMeshClass.Get(), meshText);
+            if (mesh == nullptr && meshText.find('.') != std::string::npos) {
+                mesh = LoadByPath(meshText, gSkelMeshClass.Get());  // not in memory: loaded from its package by the full path
+            }
             ue3::Object* const mat = find(gMaterialInterfaceClass.Get(), matText);
             if (head == nullptr || mesh == nullptr) {
                 return std::format("no head component ({}) or no loaded mesh holds '{}'", head != nullptr ? "found" : "none", meshText);
@@ -945,7 +969,7 @@ std::string Command(std::string const& args) {
             bool const hide = false;
             Call(gComponentSetHidden, head, [](ue3::Params& p, void const* x) { p.SetBool("NewHidden", *static_cast<bool const*>(x)); }, &hide);
             write_journal::Wrote("DanceStage.head", head, 0);
-            return std::format("{}: head {} with {}", PathOf(d.actor), PathOf(mesh), mat != nullptr ? PathOf(mat) : std::string("its own material"));
+            return std::format("{}: {} {} with {}", PathOf(d.actor), verb, PathOf(mesh), mat != nullptr ? PathOf(mat) : std::string("its own material"));
         }
         return "nobody dancing holds '" + who + "'";
     }
