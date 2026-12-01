@@ -13,7 +13,8 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   Move your right hand (or the right stick) to a power; the enemy it would go to is marked just as for your own powers (point your
   left hand at another enemy, or aim your gun at one, to change it); press A and your squadmate uses it, the game runs again and
   the wheel closes. A power still cooling down, or one with no enemy marked, flashes red and the wheel stays open. Click the stick
-  again to close it without an order. Checked by tests, not yet in the game.
+  again to close it without an order. Checked by tests and by script on Mass Effect 2 (Jacob's Pull at a drone); not yet on
+  Mass Effect 1 or 3 with a trained squad, nor in a headset.
 
 - **Mass Effect 2 and 3: no stagger when you're hit hard.** A blast at close range (a mech blowing up next to you after a Biotic
   Charge, say) used to stagger Shepard: the game carried you and your view about a metre back over two seconds, and your body

@@ -43,6 +43,7 @@ constexpr int kHand = 1;                // the right hand's haptics
 constexpr float kTowardM = 0.04f;       // the wheel's centre from the palm toward the eyes (the power wheel's)
 constexpr double kRosterRefreshS = 0.25;
 constexpr float kHaptic = 0.35f;        // the power wheel's tick and pulse strength
+constexpr double kViewGraceS = 0.75;    // the head-tracked view may be missing this long while it's open (a long frame)
 
 ue3::FieldRef gPlayerInput{"Engine.PlayerController", "PlayerInput", ue3::kEveryGame};
 ue3::FunctionRef gIsCombatEnabledFn{"SFXGame.BioPlayerInput.IsCombatEnabled", ue3::kEveryGame};
@@ -64,6 +65,7 @@ double gClock = 0.0;
 XrPosef gPose{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};
 float gWidthM = 0.42f;
 double gRefusedAt = -1e9;
+double gViewSeenAt = -1e9;         // the head-tracked view last seen (kViewGraceS)
 bool gAskOpen = false;
 bool gAskClose = false;
 bool gPublished = false;           // the last view sent was open (one closed view follows the end)
@@ -313,12 +315,19 @@ void Tick(double deltaSeconds, Link const& link) {
         RefreshRoster();
     }
 
+    // A moment without the head-tracked view doesn't close it (ME2's Save 4, 2026-12-01: the host's first drawing of the wheel
+    // built its fonts and glow in a 272 ms frame, the view went stale and every module stood down for that frame).
+    bool const viewOk = view.valid && frame.has_value();
+    if (viewOk) {
+        gViewSeenAt = gClock;
+    }
+    bool const viewLost = !viewOk && !(gMachine.open && gClock - gViewSeenAt < kViewGraceS);
     std::string why;
     if (!onFoot) {
         why = mode ? std::format("not on foot (game mode {})", static_cast<int>(*mode)) : std::string("no player");
     } else if (link.menuOpen) {
         why = "our menu or the omni-tool's rail is open";
-    } else if (!view.valid || !frame) {
+    } else if (viewLost) {
         why = "no head-tracked world view";
     } else if (!tracked && !console) {
         why = "the right controller isn't tracked";
@@ -328,7 +337,8 @@ void Tick(double deltaSeconds, Link const& link) {
         why = "the squad's weapon wheel is open";
     } else if (squad_place::Holding()) {
         why = "squad placement is under way";
-    } else if ((asked || gMachine.open) && !CombatEnabled(controller)) {  // asked of the game only when it matters
+    } else if (asked && !gMachine.open && !CombatEnabled(controller)) {
+        // Asked of the game at the opening only: the order's own route asks it again once the game runs.
         why = "powers can't be used here (combat is disabled)";
     }
     bool const allowed = why.empty();
@@ -404,7 +414,7 @@ void Tick(double deltaSeconds, Link const& link) {
         break;
     case spw::Event::Cancelled:
         ++gCancelled;
-        gLast = std::format("#{} closed, nothing ordered ({})", gMachine.serial, gMachine.why);
+        gLast = std::format("#{} closed, nothing ordered ({}{})", gMachine.serial, gMachine.why, allowed ? "" : ": " + why);
         log::Info("squad power wheel: {}", gLast);
         Closed(link, "the squad's power wheel closed");
         break;

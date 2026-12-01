@@ -1425,8 +1425,9 @@ These unblock the most: almost every other entry gets smaller once they land.
   squadmate's powers down its left side, the second's down its right, the game paused as under the game's wheel; the hand (or
   the right stick) lights one, Shepard's targeting is lent to it (its marker), A orders it through the shared dispatcher
   (`squad_orders::GivePower`: each game's power order above) and closes it; one order per opening (the owner's choice).
-  `core/vr/SquadPowerWheel` (unit-tested), `game/SquadPowerWheel`, HostServices v51; docs/systems/powers.md. Not run in a game
-  yet: ME1's `AddUsePower` with a target is [verify]; the closing check below covers it ("cast the power given").
+  `core/vr/SquadPowerWheel` (unit-tested), `game/SquadPowerWheel`, HostServices v51; docs/systems/powers.md. Seen on ME2's
+  Save 4 on the fake headset (Jacob's Pull cast at a drone the lent lock marked); ME1's save had no trained squad power (an ME1
+  order, `AddUsePower` with a target, is [verify]); ME3 not run; the closing check below covers them ("cast the power given").
 - **Left, ME2 and ME3:** attack orders in combat; ME3's everything (the combat save: `place.ps1 -Game LE3`).
   **ME3 adds** healing and revive.
 - **Done (lane AU4, 2026-11-18):** the acknowledgement (G34): `game/SquadAck` hears the AI's own `TriggerVocalizationEvent` on

@@ -120,9 +120,21 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
   ME2: `HenchmanOrderUsePower` then `OnPowerOrdered`; ME3: `SquadOrderUsePower` with the target), a pulse, the wheel closes. A
   refusal keeps it open: the lit tile's outline flashes red, a soft buzz, the log says why. The click again, our menu, a
   conversation or leaving foot closes it with nothing ordered. Console: `mevr squadpowers [open|close|hand x y|pick n|stick x
-  y|a|roster|status]` (no controllers needed); logs `squad power wheel:`, `power wheel: Shepard's targeting lent to the squad's
-  ...`, `squad orders: ... by the squad's power wheel`; snapshot `"mod"."squadPowerWheel"`, `"mod"."powerWheel"."lent"`,
-  `"mod"."menuPause"."heldBySquadPowerWheel"`. Not run in the game yet: notes/headset-checklist.md.
+  y|a|roster|status]` (no controllers needed; `roster` names every power on each squadmate and why it is on the wheel or not,
+  and the log carries it when the wheel finds nobody); logs `squad power wheel:`, `power wheel: Shepard's targeting lent to the
+  squad's ...`, `squad orders: ... by the squad's power wheel`; snapshot `"mod"."squadPowerWheel"`, `"mod"."powerWheel"."lent"`,
+  `"mod"."menuPause"."heldBySquadPowerWheel"`. A moment without the head-tracked view (up to 0.75 s) doesn't close it: the host's
+  first drawing of the power wheels builds their fonts and glow in one long frame (272 ms on ME2).
+  **Seen on the fake headset, 2026-12-01.** ME2's Save 4 (session `20261201-110149-697-LE2-squadpowers`): the wheel opened with
+  Jacob's Pull and Incendiary Ammo down the left side and Miranda's Warp and Overload down the right, the game paused (`menu
+  pause: original world pause captured`), drawn at the hand; the lent targeting locked a drone from the level's factory 10 m ahead
+  (3.4 degrees off the head's ray, no controllers), the marker on it with Pull's icon; A sent Jacob's Pull at it
+  (`HenchmanOrderUsePower queued it on the AI, OnPowerOrdered sent`), the pause given back first, the wheel closed; 5 s later
+  Jacob's Pull (and his shared cooldown) cooled at 44%, Miranda's untouched: the cast. ME1 at UNC20 (sessions
+  `2026-12-01_10-44-00-squadpowers`, `..._10-48-47-squadpowers2`): only Ashley, every power of hers untrained there (m_nEnabled
+  0, IsEnabled false), so the wheel refused to open with the roster in the log; a henchman's Carnage is `BW_Carnage_NPC`
+  (aliased). Not seen: ME1 or ME3 with a trained squad, an ME1 order (`AddUsePower` with a target is [verify]), tracked
+  hands, the headset (notes/headset-checklist.md).
 
 ## The power VFX
 
