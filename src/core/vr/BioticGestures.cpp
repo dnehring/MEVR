@@ -540,15 +540,15 @@ std::vector<char const*> const& AutoCandidates(Game game, Gesture gesture, Kind 
         // biotics' fist lift holds them in Stasis); the slam sets something down (ME3 Sentry Turret, else Decoy; ME1 Damping's
         // beacon); the fist slam ME2's Neural Shock; the grip at the chest the armour (Tech Armor, else Geth Shield Boost or
         // Defense Matrix; ME1 Shield Boost). The labels as each roster gives them: ME1's 2DA labels, ME2's base names, ME3's
-        // PowerName (its Sabotage is "Hacking"); where the games' own names differ from the shown ones both are listed
-        // (ME2's PowerName CryoFreeze, PowerArmor, ShieldJack) [verify: `mevr powerwheel roster` on a save with each].
+        // PowerName (its Sabotage is "Hacking", its Defense Drone "ProtectorDrone", its Defense Matrix "GethShieldBoost"); ME2's
+        // Cryo Blast, Energy Drain and Tech Armor are "CryoFreeze", "ShieldJack", "PowerArmor". Checked against the game files'
+        // power census (every power class's default PowerName and BaseName, research/86 section 2; research/88 section 15).
         static std::vector<char const*> const kTechLe1[kGestures] = {{}, {"EL_EMP_Delivery"}, {"DC_Hacking"}, {"AR_ShieldBoost"},
             {"EL_Damping_Delivery"}, {}, {"DC_Sabotage_Delivery"}, {"MD_Shock"}, {}};
-        static std::vector<char const*> const kTechLe2[kGestures] = {{"CombatDrone"}, {"Overload"}, {"EnergyDrain", "ShieldJack"},
-            {"TechArmor", "PowerArmor", "GethShieldBoost"}, {}, {"CryoBlast", "CryoFreeze"}, {"Incinerate"}, {"AIHacking"},
-            {"NeuralShock"}};
-        static std::vector<char const*> const kTechLe3[kGestures] = {{"CombatDrone", "DefenseDrone"}, {"Overload"}, {"EnergyDrain"},
-            {"TechArmor", "DefenseMatrix"}, {"SentryTurret", "Decoy"}, {"CryoBlast"}, {"Incinerate"}, {"Sabotage", "Hacking"}, {}};
+        static std::vector<char const*> const kTechLe2[kGestures] = {{"CombatDrone"}, {"Overload"}, {"ShieldJack"},
+            {"PowerArmor", "GethShieldBoost"}, {}, {"CryoFreeze"}, {"Incinerate"}, {"AIHacking"}, {"NeuralShock"}};
+        static std::vector<char const*> const kTechLe3[kGestures] = {{"CombatDrone", "ProtectorDrone"}, {"Overload"}, {"EnergyDrain"},
+            {"TechArmor", "GethShieldBoost"}, {"SentryTurret", "Decoy"}, {"CryoBlast"}, {"Incinerate"}, {"Hacking"}, {}};
         static std::vector<char const*> const kNoTech;
         int const t = Index(gesture);
         if (t < 0) return kNoTech;

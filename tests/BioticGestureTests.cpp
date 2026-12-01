@@ -675,7 +675,7 @@ void TestTechAssignment() {
     // ME2's Engineer (base names; the drone's unknown label is its base name): Overload, Incinerate punched, AI Hacking yanked, the
     // drone raised, Cryo Blast on the fist lift; no Energy Drain, so the pull has nothing.
     {
-        std::vector<std::string> const roster{"Overload", "Incinerate", "CryoBlast", "AIHacking", "CombatDrone"};
+        std::vector<std::string> const roster{"Overload", "Incinerate", "CryoFreeze", "AIHacking", "CombatDrone"};
         auto const a = bio::ResolveAll(automatic, Game::LE2, roster, Kind::Tech);
         CHECK(at(a, Gesture::Push) == 0);
         CHECK(at(a, Gesture::FistPush) == 1);
@@ -695,9 +695,10 @@ void TestTechAssignment() {
         CHECK(at(t, Gesture::Push) == 2 && at(t, Gesture::FistLift) == 3 && at(t, Gesture::Shield) == 4);
         CHECK(at(t, Gesture::FistPush) == -1);
     }
-    // ME2's bonus powers: Energy Drain on the pull, Neural Shock on the fist slam, Geth Shield Boost at the chest when no Tech Armor.
+    // ME2's bonus powers: Energy Drain ("ShieldJack") on the pull, Neural Shock on the fist slam, Geth Shield Boost at the chest
+    // when no Tech Armor.
     {
-        std::vector<std::string> const roster{"EnergyDrain", "NeuralShock", "GethShieldBoost"};
+        std::vector<std::string> const roster{"ShieldJack", "NeuralShock", "GethShieldBoost"};
         auto const a = bio::ResolveAll(automatic, Game::LE2, roster, Kind::Tech);
         CHECK(at(a, Gesture::Pull) == 0 && at(a, Gesture::FistSlam) == 1 && at(a, Gesture::Shield) == 2);
     }
@@ -714,10 +715,10 @@ void TestTechAssignment() {
         CHECK(at(a, Gesture::FistPull) == 5);
         CHECK(at(a, Gesture::FistSlam) == -1);
     }
-    // ME3's bonus powers: Decoy slams when there's no turret, Defense Drone raised when there's no Combat Drone, Defense Matrix at the
-    // chest when there's no Tech Armor; Energy Drain pulled.
+    // ME3's bonus powers: Decoy slams when there's no turret, Defense Drone ("ProtectorDrone") raised when there's no Combat Drone,
+    // Defense Matrix ("GethShieldBoost") at the chest when there's no Tech Armor; Energy Drain pulled.
     {
-        std::vector<std::string> const roster{"Decoy", "DefenseDrone", "DefenseMatrix", "EnergyDrain"};
+        std::vector<std::string> const roster{"Decoy", "ProtectorDrone", "GethShieldBoost", "EnergyDrain"};
         auto const a = bio::ResolveAll(automatic, Game::LE3, roster, Kind::Tech);
         CHECK(at(a, Gesture::Slam) == 0 && at(a, Gesture::Lift) == 1 && at(a, Gesture::Shield) == 2 && at(a, Gesture::Pull) == 3);
     }

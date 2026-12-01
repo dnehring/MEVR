@@ -553,20 +553,27 @@ wins, a power never on two motions):
 | --- | --- | --- | --- | --- |
 | Push | a zap pushed at them | `EL_EMP_Delivery` (Overload) | `Overload` | `Overload` |
 | Fist punch | a fireball punched out | `DC_Sabotage_Delivery` (Sabotage) | `Incinerate` | `Incinerate` |
-| Pull | their shields drawn in | `DC_Hacking` (AI Hacking: to your side) | `EnergyDrain`, `ShieldJack` | `EnergyDrain` |
-| Fist yank | their systems seized | `MD_Shock` (Neural Shock) | `AIHacking` | `Sabotage`, `Hacking` |
-| Lift | a drone raised from the palm | nothing | `CombatDrone` | `CombatDrone`, `DefenseDrone` |
-| Fist lift | frozen, as Stasis on the biotics' fist lift | nothing | `CryoBlast`, `CryoFreeze` | `CryoBlast` |
+| Pull | their shields drawn in | `DC_Hacking` (AI Hacking: to your side) | `ShieldJack` (Energy Drain) | `EnergyDrain` |
+| Fist yank | their systems seized | `MD_Shock` (Neural Shock) | `AIHacking` | `Hacking` (Sabotage) |
+| Lift | a drone raised from the palm | nothing | `CombatDrone` | `CombatDrone`, `ProtectorDrone` (Defense Drone) |
+| Fist lift | frozen, as Stasis on the biotics' fist lift | nothing | `CryoFreeze` (Cryo Blast) | `CryoBlast` |
 | Slam | something set down | `EL_Damping_Delivery` (Damping) | nothing | `SentryTurret`, `Decoy` |
 | Fist slam | | nothing | `NeuralShock` | nothing |
-| Shield (grip on the chest) | the armour | `AR_ShieldBoost` (Shield Boost) | `TechArmor`, `PowerArmor`, `GethShieldBoost` | `TechArmor`, `DefenseMatrix` |
+| Shield (grip on the chest) | the armour | `AR_ShieldBoost` (Shield Boost) | `PowerArmor` (Tech Armor), `GethShieldBoost` | `TechArmor`, `GethShieldBoost` (Defense Matrix) |
 
 The labels are what each roster gives (`mevr powerwheel roster`): ME1's 2DA labels (`core/vr/PowerWheel` `FindPower`), ME2's
 `BaseName` through `FindLe2Power` (else the base name), ME3's `PowerName` (its Sabotage's is `Hacking`: `tools/qa-combos/classes.json`).
-Where the games' own `PowerName` differs from the shown name both are listed (ME2's census names Cryo Blast `CryoFreeze`, Tech
-Armor `PowerArmor`, Energy Drain `ShieldJack`). **[verify]** on saves with each: ME2's `CombatDrone`, `EnergyDrain`; ME3's
-`EnergyDrain`, `DefenseDrone`, `DefenseMatrix`, `Decoy`, `SentryTurret` (bonus and class powers no save here has shown yet).
-Tactical Cloak (ME2, ME3) and the tech powers no motion takes keep their tiles.
+**Checked offline against the game files** (2026-12-01): the power census (research/86 section 2, `scratch/power-census/
+le<n>.jsonl`, private) holds every power class's default `PowerName` and `BaseName`; the labels above are the base classes'
+(`SFXPower_ShieldJack` BaseName `ShieldJack`, `SFXPowerCustomAction_ProtectorDroneBase` PowerName `ProtectorDrone`,
+`SFXPowerCustomAction_GethShieldBoost` PowerName `GethShieldBoost` for ME3's Defense Matrix, `SFXPowerCustomAction_AIHacking`
+`Hacking`...); an evolved class's default leaves `BaseName` unset, so a live evolved power keeps its base's. ME1's six labels are
+each in its `Powers_Powers`. The first guesses had three wrong (ME3's `DefenseDrone`, `DefenseMatrix`; ME2's names only as
+second choices). **The same check found ME2's power table wrong since it was written:** `CryoBlast`, `EnergyDrain`, `TechArmor`
+and `TacticalCloak` are ME3's names or none, so ME2's wheel showed Cryo Blast, Energy Drain and Tech Armor as "Cryo Freeze",
+"Shield Jack", "Power Armor" with a generic icon, and Tech Armor and Tactical Cloak (`Cloak` on both sequels) had no chest
+gesture. `FindLe2Power` and the self-gesture table now also carry `CryoFreeze`, `ShieldJack`, `PowerArmor` and `Cloak`.
+Not checked: a roster in a game. Tactical Cloak and the tech powers no motion takes keep their tiles.
 
 **What the player sees.** The how-to card says **TECH** and calls the chest row **ARMOR** (`View::coachTech`, the padding byte
 `coachPad` was: the View's size unchanged); `mevr-power-wheel-preview`'s `coach-tech-le3-<n>.png` (ME3 Engineer) and

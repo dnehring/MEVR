@@ -302,6 +302,14 @@ PowerInfo const* FindLe2Power(char const* label) {
         {"TechArmor", "Tech Armor", 1, 12, Aim::None},
         {"TacticalCloak", "Tactical Cloak", 1, 14, Aim::None},
         {"GethShieldBoost", "Geth Shield Boost", 1, 12, Aim::None},
+        // ME2's own names for four of the above (its BaseName, from the game files' power census, research/88 section 15;
+        // "CryoBlast", "EnergyDrain", "TechArmor" and "TacticalCloak" are ME3's PowerName or no game's): until 2026-12-01 ME2's
+        // wheel showed them as "Cryo Freeze", "Shield Jack", "Power Armor" with a generic icon, and Tech Armor and the cloak
+        // had no chest gesture. ME3's Tactical Cloak is "Cloak" too.
+        {"CryoFreeze", "Cryo Blast", 1, 11, Aim::Target},
+        {"ShieldJack", "Energy Drain", 1, 7, Aim::Target},
+        {"PowerArmor", "Tech Armor", 1, 12, Aim::None},
+        {"Cloak", "Tactical Cloak", 1, 14, Aim::None},
         {"Fortification", "Fortification", 2, 14, Aim::None},
         {"AdrenalineRush", "Adrenaline Rush", 2, 13, Aim::None},
         {"ConcussiveShot", "Concussive Shot", 2, 18, Aim::Target},
@@ -809,6 +817,7 @@ SelfGesture SelfGestureFor(char const* label) {
         {"BW_CarnageSetup", SelfGesture::Gun},   {"SW_Critical", SelfGesture::Gun},      {"TC_TakeDown", SelfGesture::Raise},
         {"AdrenalineRush", SelfGesture::Chest}, {"Barrier", SelfGesture::Chest}, {"TechArmor", SelfGesture::Chest},
         {"TacticalCloak", SelfGesture::Chest}, {"GethShieldBoost", SelfGesture::Chest}, {"Fortification", SelfGesture::Chest},
+        {"PowerArmor", SelfGesture::Chest},     {"Cloak", SelfGesture::Chest},  // ME2's Tech Armor, both sequels' cloak
         {"ArmorPiercingAmmo", SelfGesture::Gun}, {"CryoAmmo", SelfGesture::Gun}, {"DisruptorAmmo", SelfGesture::Gun},
         {"IncendiaryAmmo", SelfGesture::Gun}, {"WarpAmmo", SelfGesture::Gun}, {"ShredderAmmo", SelfGesture::Gun},
     };
