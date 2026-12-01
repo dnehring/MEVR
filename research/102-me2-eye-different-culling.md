@@ -295,6 +295,12 @@ The owner: "face the door and possibly pitch the headset down, you'll see a hori
   as "another viewport"; `WidenEyeScissor` now takes the eye's image (the render's target size) as the rects' frame
   whatever viewport is bound, and falls back to the bound viewport only when the target's size was not read.
 
+- **At the door itself, nothing found** (the owner asked for Shepard closer to it): the pawn moved to 2.5 m in front of
+  the cabin door (`mevr instances SFXGame.SFXPawn_Player`, `mevr setloc 2 -141 3632 1010`; the door is
+  `biod_nor_100cabin` `SFXDoor_2` at -200 3875 900, from `mevr instances SFXGame.SFXDoor`), head yaw -50 for the door,
+  pitches 0, -25, -45: no straight-edged band in either eye, and `scissorToEye` 0 against 1 changes nothing there. Whether
+  the lamp over the display was the owner's "horizontal shadow" is not confirmed; a headset snapshot of it would settle it.
+
 `umbraNeverHide` (5b) stays as a lever, **off by default again** on both sequels: it was aimed at the wrong cause and
 costs draws. Wrong turns of this note, for the record: 5b's "the left eye drops a door leaf" and the stale-pose idea.
 
