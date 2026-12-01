@@ -499,7 +499,8 @@ scale 1.185 (`bodyScale`), `-Long` the hearing to its end. Any of them fails a r
 back 0 times in every held ME2 conversation logged). **The sequels' regression sets, one command:**
 `tools/sequel-conversation-audit.ps1 -Holder <you> -Game LE2|LE3` (the game's `tools/conversation-audit-set-le2.json` or `-le3.json`
 and its `conversation-audit-baseline-<game>.json`; `-Only`, `-NoPrep` in an open stretch, `-Canaries`, `-WriteBaseline`, `-Judge
-<since>`, `-Plan`) plays each scene through the runner (`tools/le2-halcyon-run`: prep, launch, load or a fixture written into the
+<since>`, `-Plan`; `-StandEye M` replays version 2 recordings standing the player's eyes M metres over the floor, `-Before '<line>'`
+adds console lines to every scene such as `mevr convo eyeheight old`: research/69 item 50's runs at the owner's height) plays each scene through the runner (`tools/le2-halcyon-run`: prep, launch, load or a fixture written into the
 run's own slot 990-999, the entry's `route` of console lines, `conversation-world.ps1 -Stances`, or `conversation-walk.ps1` for an
 entry with `walkCheck` or one its save starts, finish; ME3 with `-RendererPreview`) and judges it with `tools/scene_audit.py`'s
 rules; the Lazarus fixture writer takes `--state 100` (Miranda's first meeting at the shuttle bay). **The records' `start`** (the sequels' stance

@@ -1350,6 +1350,28 @@ void TestEyes() {
     f.eyeM = 3.5;
     CHECK(cw::EyeHeightStep(f) == 0.0);
 
+    // The live audit's eye-height rule, the three games' (research/69 item 50): the headset's eye, else Shepard's at the body's
+    // size; 0.3 m off for a second in all trips it; the largest error signed.
+    CHECK(cw::AuditEyeM(1.869, 1.62, 1.1) == 1.869);
+    CHECK(std::abs(*cw::AuditEyeM(0.0, 1.62, 1.1) - 1.782) < 1e-9);  // the fake headset's floor reading 0: Shepard's eyes, scaled
+    CHECK(std::abs(*cw::AuditEyeM(2.9, 1.62, 1.0) - 1.62) < 1e-9);   // no standing eye over 2.5 m
+    CHECK(!cw::AuditEyeM(std::nullopt, std::nullopt, 1.0));
+    CHECK(!cw::AuditEyeM(std::nullopt, 1.62, 0.0));
+    cw::EyeHeightAudit audit;
+    CHECK(!cw::EyeHeightAuditStep(audit, 1205.0, 1000.0, std::nullopt, 100.0, 0.1));  // no expected eye: nothing counted
+    CHECK(audit.checkedS == 0.0);
+    auto v = cw::EyeHeightAuditStep(audit, 1000.0 + 205.0, 1000.0, 2.05, 100.0, 0.1);  // 2.05 m drawn at 2.05 m: on
+    CHECK(v && std::abs(v->offM) < 1e-9 && !v->trip && std::abs(audit.checkedS - 0.1) < 1e-9);
+    v = cw::EyeHeightAuditStep(audit, 1000.0 + 186.9 + 73.2, 1000.0, 1.869, 100.0, 0.5);  // the +0.73 m walk-in opening (ME1, 2026-11-30)
+    CHECK(v && std::abs(v->offM - 0.732) < 1e-9 && !v->trip && std::abs(audit.offS - 0.5) < 1e-9);
+    v = cw::EyeHeightAuditStep(audit, 1000.0 + 186.9 - 40.0, 1000.0, 1.869, 100.0, 0.5);  // sunk 0.40 m: a second off in all
+    CHECK(v && v->trip && std::abs(audit.offMaxM - 0.732) < 1e-9);
+    v = cw::EyeHeightAuditStep(audit, 1000.0 + 186.9 + 29.0, 1000.0, 1.869, 100.0, 0.5);  // 0.29 m: under the rule's 0.3
+    CHECK(v && std::abs(audit.offS - 1.0) < 1e-9);
+    cw::EyeHeightAudit metric;  // the drawn world's own units (metric stereo's)
+    v = cw::EyeHeightAuditStep(metric, 50.0 * 2.0, 0.0, 1.869, 50.0, 0.1);
+    CHECK(v && std::abs(v->offM - (2.0 - 1.869)) < 1e-9);
+
     cw::EyeFromHead e;
     CHECK(!e.learned && cw::EyeFromHeadOr(e, {8.9, 1.7, 29.3}).z == 29.3);  // ME1's constant as the fallback
     CHECK(!cw::NoteEyeFromHead(e, {24.0, -1.0, 13.0}, 30.0));                 // leaning: the body follower is in it

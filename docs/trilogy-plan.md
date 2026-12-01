@@ -1540,6 +1540,12 @@ These unblock the most: almost every other entry gets smaller once they land.
   (core `vr::floor_lock::StandFor`, `HeldBaseZ`, the host's `HeldApplies`; the adapters `StepHeldHeight` in ME1's and the
   sequels' modules); the easing (`cw::EyeHeightStep`) is the broken run `mevr convo eyeheight old`. Measured on ME1's fake
   headset at two heights; ME2 once at the null driver's height (Miranda's first meeting, every frame locked); ME3 not run.
+  **Lane HEIGHT2 (2026-11-30):** ME2 (five held stretches: Miranda, Samara's Cut, Tali's moment apart and both her conversations)
+  and ME3 (Aria, Avina, the refugee leader) played at 1.869 and 2.05 m with the old rule and the rule: every frame locked under
+  the rule, the old one's errors up to -0.54 m on ME3 (the walk lifting Shepard's floor) and 3-5 cm at ME2's Cut opening; the
+  sequels' runner replays version 2 recordings (`-StandEye`); the audit's eye-height rule is shared and on the sequels (it caught
+  the Avina route's place 0.95 m over the floor). Left: a seated held view and ME3's moments; the walk that lifts a pinned
+  Shepard onto furniture (research/69 item 50 section 4).
 - **Done since (lane FPC4, 2026-11-20, section 9 there):** ME1's records from above on both sequels (`mevr convo stance[s]`,
   judged by `tools/scene_audit.py` unchanged: person-not-drawn, body-not-drawn and the rest; the canary `mevr convo hide
   body|person`); ME1's eyes stand-in (`worldLookEyes`: ME2 `BioPawn.SetLookAtTarget`, ME3 `SFXModule_LookAt.ChangeTarget`; seen

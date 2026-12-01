@@ -4050,27 +4050,21 @@ void StepAudit(ue3::Object* speaker, ue3::Object* listener) {
     // The eyes' height (research/69 "The view that floated", 2026-11-13): the drawn eyes above the floor under them against the
     // player's own eyes above the real floor (the headset's), else Shepard's standing eyes at the drawn body's size (the fake
     // headset has no height). 0.3 m off for a second: floating, or sunk into the floor.
+    // The rule is the three games' (cw::EyeHeightAuditStep; the sequels' AuditStep in game/SequelConversationWorld).
     if (!gC.detached) {
-        std::optional<double> expected;
-        if (gFloorNow && gFloorNow->valid && gFloorNow->eyeHeight >= 1.0f && gFloorNow->eyeHeight <= 2.5f) {
-            expected = gFloorNow->eyeHeight;
-        } else if (auto const shepardEye = mevr::game::body_scale::ShepardStandingEyeM()) {
-            expected = *shepardEye * arm_ik::BodyScaleNow();
-        }
+        std::optional<double> const expected = cw::AuditEyeM(
+            gFloorNow && gFloorNow->valid ? std::optional<double>(gFloorNow->eyeHeight) : std::nullopt,
+            mevr::game::body_scale::ShepardStandingEyeM(), arm_ik::BodyScaleNow());
         if (expected) {
             if (auto const floor = FloorZ(gC.playerPawn, eyes - ik::Vec3{0.0, 0.0, 100.0})) {
-                double const off = (eyes.z - *floor) / kUnitsPerMeter - *expected;
-                a.eyeCheckedS += dt;
-                if (std::abs(off) > std::abs(a.eyeOffMaxM)) {
-                    a.eyeOffMaxM = off;
+                cw::EyeHeightAudit eye{a.eyeCheckedS, a.eyeOffS, a.eyeOffMaxM};
+                if (auto const v = cw::EyeHeightAuditStep(eye, eyes.z, *floor, expected, kUnitsPerMeter, dt); v && v->trip) {
+                    trip("eye-height", std::format("the eyes drawn {:.2f} m above the floor under them, the player's {:.2f} m: {:+.2f} m ({})",
+                        (eyes.z - *floor) / kUnitsPerMeter, *expected, v->offM, v->offM > 0 ? "floating" : "sunk"));
                 }
-                if (std::abs(off) >= 0.3) {
-                    a.eyeOffS += dt;
-                    if (a.eyeOffS >= 1.0) {
-                        trip("eye-height", std::format("the eyes drawn {:.2f} m above the floor under them, the player's {:.2f} m: {:+.2f} m ({})",
-                            (eyes.z - *floor) / kUnitsPerMeter, *expected, off, off > 0 ? "floating" : "sunk"));
-                    }
-                }
+                a.eyeCheckedS = eye.checkedS;
+                a.eyeOffS = eye.offS;
+                a.eyeOffMaxM = eye.offMaxM;
             }
         }
     }
