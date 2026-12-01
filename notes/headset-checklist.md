@@ -1067,8 +1067,9 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
 ### ME2's eye-different culling: black boxes through doorways (2026-11-29; research/102, open)
 - [ ] Lazarus: the far room through the doorway at the top of the stairs, and the two-panel misty door in the corridor:
   both eyes show the same meshes (no black box or bar in one eye only, no flicker). Borrowed Umbra answers are fixed
-  (a1b4e90d); the mirrored door panels are not. If they persist: `umbraEyeMatrix=0`, then `umbraShareResults=0`, under
-  `[Performance.LE2]` in settings.ini (re-read every second), and say which one changes the panels.
+  (a1b4e90d). The levers were tried with the owner on 2026-11-30 (research/102 5b: neither helps, `umbraEyeMatrix=0` is
+  worse); the fix is `umbraNeverHide` (becf7d02, a host change): the first hallway's open door shows its left leaf in both
+  eyes, and no stutter against `umbraNeverHide=0` under `[Performance.LE2]` at a heavy spot.
 
 ### Walking in the sequels' first-person scenes (lane AUD3, 2026-11-28; the owner's rule since lane WALK1; research/97 5.6, T49)
 - [ ] ME3 with first-person conversations on, at the Citadel (Avina at the Refugee Camp, Sommers at the Presidium): walk with the

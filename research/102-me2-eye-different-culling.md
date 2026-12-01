@@ -188,6 +188,14 @@ Fix candidates, in order:
 Check: the owner's place (the first hallway, look at the open door's left jamb), right eye against left; then the
 mirrored door of report 2. ME1 is untouched (the levers involved are LE2's defaults).
 
+**Built: candidate 1, becf7d02** (the owner's yes, 2026-11-30): `[Performance] umbraNeverHide` (default 1 on LE2 and LE3,
+0 on LE1; `plugin/RenderLeversTable.hpp`). In a stereo frame every Umbra read that returns 0 in either eye is answered
+with the largest count read so far (`BorrowedUmbraResult::Choose`, `UmbraNeverHide` in `plugin/RenderLevers.cpp`), so
+Umbra's occlusion never hides anything there; frustum and portal culling still do, flat rendering is untouched. The levers
+line says `Umbra answers of hidden drawn anyway (umbraNeverHide): N a frame in the first eye, M in the second`.
+Not yet run in the game. To check: the door leaf in both eyes at the first hallway; the frame time against `umbraNeverHide=0`
+at a heavy spot (the cost is the meshes occlusion used to remove); if it is too dear, candidate 2.
+
 ## 6. Not this bug, noted on the way
 
 - Report `2026-11-29-193916-LE2` ("a black box around my eyesight ... can't see anything in my peripheral", talking to
