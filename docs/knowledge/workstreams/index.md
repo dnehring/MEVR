@@ -1,6 +1,8 @@
 # Where things stand
 
-* [Status on 2026-11-22](status-2026-11-22.md) - The day's progress, what was stopped mid-run and where its work sits, how to resume each lane, and every question waiting on the owner.
+* [Paused work - where everything stands](paused-work.md) - The living start page for resuming any paused work: one row per work stream with its state, what is open first and its hand-over page (since 2026-11-30; updated in every landing that moves a stream).
+* [Paused work: the hand-over pages](paused/index.md) - Each stream's own page: goal, commits, what was verified and not, numbered steps to resume, the owner's open questions.
+* [Status on 2026-11-22](status-2026-11-22.md) - The day's progress, what was stopped mid-run and where its work sits, how to resume each lane, and every question waiting on the owner (history; superseded by the paused-work page).
 
 # How the work is run
 

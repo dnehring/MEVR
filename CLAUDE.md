@@ -147,6 +147,9 @@ switching frameworks.
   symptom sounds familiar, read `docs/knowledge/gotchas/index.md` before investigating; when one bites again, add the
   date and the new wording there.** New ones follow `docs/knowledge/how-to-write.md`; `python tools/check-okf.py
   docs/knowledge` (ctest `mevr-okf`) checks the bundle.
+- **Paused work** (2026-11-30): [docs/knowledge/workstreams/paused-work.md](docs/knowledge/workstreams/paused-work.md) is the
+  living start page for resuming any stream (one row each, its hand-over page under `paused/`). Resuming one: read its page
+  first; landing a change to it: update its page and row in the same commit.
 - `reference/`: read-only third-party clones (gitignored). Recreate with `tools/fetch-references.ps1`.
 - `tools/motion/` (generated animation: NVIDIA ARDY text-to-motion retargeted onto ME skeletons), `tools/rig/` (re-rigged
   characters: hair chains and soft-tissue bones) and `tools/qa-combos/` (QA combinations on every game without a hand-made
