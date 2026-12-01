@@ -1127,6 +1127,9 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
 - [ ] ME2, a bypass on the wrist (B6, lane BETA6): finish one with the left stick and A (by script the stick moved the selector
   and A started it, but a script can't read the nodes in time). Is the whole screen in view (by script it stood half outside
   the view to the left)? The fingertip doesn't play it (after the beta).
+- [ ] ME2 and ME3, the tutorial hints hidden (2026-11-30, `game/TutorialHints`, docs/systems/game-ui.md): Lazarus's cover and
+  vault hints (LS7, LS15) no longer show; the barricade at LS15 crossed by the double A at the "Vault" cue. ME3's Earth prologue:
+  no button prompts either. The log says `hints: the game asked whether its hints are on (...): answered off`.
 
 ### Frame pacing and the recenter on the sequels (lane BETA2, 2026-11-27; research/22 "Frame pacing on the sequels", T10, T43)
 - [ ] The Quest 3 over Link (and over Virtual Desktop), ME2 and ME3, fpsVR on: load a save, walk, then a second load (a door

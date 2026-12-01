@@ -5168,6 +5168,19 @@ void CheckFocusPause() {
     PARAM(ABioWorldInfo_execHasFocus_Parms, "SFXGame.BioWorldInfo.HasFocus", ReturnValue);
 }
 
+// game/TutorialHints (2026-11-30): the hint system's two questions, answered "hints off" on the sequels.
+void CheckTutorialHints() {
+    CheckFunction("SFXGame.BioHintSystemBase.IsHintsOptionDisabled");
+    CheckFunction("SFXGame.SFXProfileSettings.AreHintsEnabled");
+#if defined(MEVR_GAME_LE2)
+    PARAM(UBioHintSystemBase_eventIsHintsOptionDisabled_Parms, "SFXGame.BioHintSystemBase.IsHintsOptionDisabled", ReturnValue);
+    PARAM(USFXProfileSettings_execAreHintsEnabled_Parms, "SFXGame.SFXProfileSettings.AreHintsEnabled", ReturnValue);
+#else
+    PARAM(UBioHintSystemBase_execIsHintsOptionDisabled_Parms, "SFXGame.BioHintSystemBase.IsHintsOptionDisabled", ReturnValue);
+    PARAM(USFXProfileSettings_eventAreHintsEnabled_Parms, "SFXGame.SFXProfileSettings.AreHintsEnabled", ReturnValue);
+#endif
+}
+
 #if defined(MEVR_GAME_LE3)
 // The host's raw reads of ME3's camera blend (plugin/HalcyonSequelBridge.cpp's MevrSeams::InterpolateDestinationWritten, lane
 // BETA13, T34) and the renderer's mode offsets (engine_probe.cpp).
@@ -5321,6 +5334,7 @@ bool Run(hook::Context& context) {
     CheckScriptedCover();
     CheckSequelStreaming();
     CheckFocusPause();
+    CheckTutorialHints();
 #if defined(MEVR_GAME_LE3)
     CheckLe3CameraBlend();
 #endif

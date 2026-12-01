@@ -42,6 +42,23 @@ cast, the hand wheel's `ActivatePower` included), `SFXSeqEvt_OrderedPower` (`Bio
 order), `BioSeqEvt_OnCastAt` (`BioPawn`/`BioArtPlaceable`/`SFXPointOfInterest.OnCastAt`: a power that lands on it, any route),
 `BioSeqEvt_AffectedByPower` (a placeable a power hit), `SeqEvent_Used` (A's use: VR's A with the gaze, research/40).
 
+## The hints, and LS15's barricade (2026-11-30)
+
+The owner: the intro tutorials ask to "vault out of cover via pressing the B button", which VR doesn't use; then "Hide tutorial
+prompts". What was read (offline, the scanner above; game data in scratch only):
+
+- **LS15 (`biod_ProCer_110hallway` `LS15_VaultTutorial`)**: its in-cover check's Yes shows `BioSeqAct_ShowHint_4` (the vault hint)
+  and plays "Vault over the barricade and keep moving"; the level state goes to 17 only from `SeqEvent_Touch_2` on
+  `BioTriggerVolume_5`, past the barricade. The hints gate nothing.
+- **The barricade is the only way on**: `conversation-scan --nav-graph BioP_ProCer` lists `MantleReachSpec_186`..`_195` (x -2705
+  to -2895, y -33330..-33602) as `kind/bridge`, the only link between the hallway's two regions. Hiding the tutorial can't remove
+  it; VR's double A at the cue crosses it (docs/systems/input-and-movement.md "ME2's vault").
+- **The hints' own switch**: `BioHintSystemBase.IsHintsOptionDisabled` (ME2 a script event reading
+  `SFXProfileSettings.AreHintsEnabled`, profile setting 67; ME3 native, `AreHintsEnabled` an event, setting 62), the game's
+  Gameplay option. `game/TutorialHints` answers it "off" on both sequels (docs/systems/game-ui.md "The sequels' tutorial hints are
+  off"). **[verify]** in the game that `BioSeqAct_ShowHint` (Kismet's hints, as at LS15) asks it too: the log's `hints:` line
+  and no hint at LS7/LS15.
+
 ## Lazarus (BioP_ProCer): the gates
 
 | sublevel, sequence | waits for | blocks? | VR's route | state |

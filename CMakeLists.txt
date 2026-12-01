@@ -724,6 +724,8 @@ set(MEVR_MOD_SOURCES
     src/game/Holsters.hpp
     src/game/FocusPause.cpp
     src/game/FocusPause.hpp
+    src/game/TutorialHints.cpp
+    src/game/TutorialHints.hpp
     src/game/CameraCollision.cpp
     src/game/CameraCollision.hpp
     src/game/CameraShake.cpp

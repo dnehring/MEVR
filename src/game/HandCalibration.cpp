@@ -953,7 +953,10 @@ constexpr char const* kGameBlock =
     "pauseUnfocused = 0\n"
     "; cameraCollision: 1 = the game pulls its camera in when a wall stands between it and Shepard, in first person too;\n"
     "; 0 = not while you see through Shepard's eyes on foot (the default: the view dropped to his knees beside walls).\n"
-    "cameraCollision = 0\n";
+    "cameraCollision = 0\n"
+    "; hints: 0 = ME2's and ME3's tutorial hints are hidden (the default: they name the pad's buttons, which VR doesn't use);\n"
+    "; 1 = they show as the game's own Gameplay option says.\n"
+    "hints = 0\n";
 
 fs::path FilePath() {
     return engine::SettingsFile();  // <exe dir>\ASI\<GAME>MEVR.ini, the host's file too
@@ -2492,6 +2495,9 @@ Game ReadGame(Ini const& ini) {
     if (Number(ini, "Game", "cameraCollision", value)) {
         g.cameraCollision = value != 0.0;
     }
+    if (Number(ini, "Game", "hints", value)) {
+        g.hints = value != 0.0;
+    }
     return g;
 }
 
@@ -3817,7 +3823,8 @@ void Refresh() {
     }
     gGame = ReadGame(ini);
     if (std::string const text = std::string(gGame.pauseUnfocused ? "the game pauses while its window has no focus" : "the game runs on without focus") +
-            (gGame.cameraCollision ? ", its camera collision kept in first person" : ", no camera collision in first person");
+            (gGame.cameraCollision ? ", its camera collision kept in first person" : ", no camera collision in first person") +
+            (gGame.hints ? ", the sequels' tutorial hints as the game's option says" : ", the sequels' tutorial hints hidden");
         text != gGameText) {
         gGameText = text;
         log::Info("game: settings: {}", text);

@@ -67,6 +67,18 @@ Start and front end, the HUD, using things, the game pointer, the galaxy map, ga
   panel (the ammo counts, the gun's picture, the clip bar: x 4..266, the bottom 120..6) on the gun at ME1's muzzle offset. ME3's
   HUD anchors its bottom widgets to the frame's bottom as ME1's does.
 
+## The sequels' tutorial hints are off
+
+**ME2's and ME3's tutorial hints are hidden in VR** (the owner, 2026-11-30, after LS15's "vault over the barricade" named a pad
+button VR doesn't use: VR's vault is the double A at the cue, B is the reload). `game/TutorialHints` answers the hint system's two
+questions as the game's own Gameplay option "hints off" would: `SFXGame.BioHintSystemBase.IsHintsOptionDisabled` true and
+`SFXGame.SFXProfileSettings.AreHintsEnabled` false, both by a ProcessEvent post-handler (native callers: ME3's AreHintsEnabled is an
+event) and a CallFunction answer handler (script callers: ME2's IsHintsOptionDisabled reads AreHintsEnabled from script). The
+player's profile (setting 67 on ME2, 62 on ME3) is never written. Only the hints: the levels' tutorial gates stay theirs
+([research/le2-tutorial-gates.md](../../research/le2-tutorial-gates.md); the cover checks are `game/ScriptedCover`'s
+`scriptedTutorials = skip`), and a barricade a level requires (LS15's is the only way on) is still crossed by the double A.
+`[Game] hints = 1` gives the game's option back; not on ME1. Log `hints:`; ReflectCheck `CheckTutorialHints`.
+
 ## The game pointer
 
 - LE1 game pointer ([research/42](../../research/42-game-pointer.md), host `plugin/GamePointer`, math `core/vr/GamePointer`; `[Pointer]`):

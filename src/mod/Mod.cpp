@@ -116,6 +116,7 @@
 #include "game/WorldDrawn.hpp"
 #include "game/PoseCovers.hpp"
 #include "game/AiWalk.hpp"
+#include "game/TutorialHints.hpp"
 #include "game/ConversationExit.hpp"
 #include "game/ConversationWorld.hpp"
 #include "game/SequelConversationWorld.hpp"
@@ -497,6 +498,7 @@ void TryInstallScriptHooks() {
     game::mako_controls::TryStartup();  // the Mako's physical lever and stick (research/46: the SetInputs handlers)
     game::cockpit_probe::TryStartup();  // the cockpit riding in the Mako (research/47: a camera-update handler, inert until asked)
     game::focus_pause::TryStartup();  // [Game] pauseUnfocused (research/47: a BioWorldInfo.Tick handler)
+    game::tutorial_hints::TryStartup();  // [Game] hints: ME2's and ME3's tutorial hints off (answer and post handlers, before the hooks)
     game::camera_collision::TryStartup();  // [Game] cameraCollision (research/69: the camera pulled to Shepard's knees)
     game::camera_shake::TryStartup();  // [Comfort] screenShake, viewShake (research/71: the view shaken by shots and the run)
     game::galaxy_dump::TryStartup();  // the galaxy map's Flash calls, traced on request (research/51 section 8)

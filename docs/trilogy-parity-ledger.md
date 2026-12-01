@@ -658,9 +658,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 78 | 76 | 63 | run 91, out 4, ungated 32, unreferenced 11, unbuilt 4 | 29 of 76 | 90 |
-| LE2 | halcyon-le2 | 81 | 70 | 61 | run 82, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 68 of 76 | 4 |
-| LE3 | halcyon-le3 | 82 | 68 | 62 | run 81, ready 8, out 13, ungated 32, unreferenced 5, unbuilt 3 | 69 of 76 | 2 |
+| LE1 | halcyon-le1 | 78 | 76 | 63 | run 91, out 5, ungated 32, unreferenced 11, unbuilt 4 | 29 of 76 | 90 |
+| LE2 | halcyon-le2 | 81 | 70 | 61 | run 83, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 68 of 76 | 4 |
+| LE3 | halcyon-le3 | 82 | 68 | 62 | run 82, ready 8, out 13, ungated 32, unreferenced 5, unbuilt 3 | 69 of 76 | 2 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -1017,6 +1017,7 @@ Helpers applied, in order:
 | `game/Throwables` | run | out | out |
 | `game/Traversal` | run | run | out |
 | `game/TraversalClimb` | ungated | ungated | ungated |
+| `game/TutorialHints` | out | run | run |
 | `game/UiWorldFigure` | run | out | out |
 | `game/Vent` | run | out | out |
 | `game/ViewAnchor` | ungated | ungated | ungated |

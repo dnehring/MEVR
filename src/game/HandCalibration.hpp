@@ -644,9 +644,12 @@ vr::world_ui::Settings GetWorldUi();
 //                   2026-11-05, the owner's dev setting): it runs on (game/FocusPause)
 //   cameraCollision 1: the game's camera collision in first person too; 0 (the default, 2026-11-11): off while the view is
 //                   head-tracked on foot (game/CameraCollision: it dropped the view to Shepard's knees beside walls)
+//   hints           0 (the default, 2026-11-30, the owner's "Hide tutorial prompts"): ME2's and ME3's tutorial hints hidden
+//                   (game/TutorialHints: they name the pad's buttons); 1: as the game's own Gameplay option says
 struct Game {
     bool pauseUnfocused = false;
     bool cameraCollision = false;
+    bool hints = false;
 };
 Game GetGame();
 

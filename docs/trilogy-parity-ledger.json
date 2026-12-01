@@ -215,6 +215,7 @@
     "game/Throwables",
     "game/Traversal",
     "game/TraversalClimb",
+    "game/TutorialHints",
     "game/UiWorldFigure",
     "game/Vent",
     "game/ViewAnchor",
@@ -525,6 +526,7 @@
     "game/Throwables",
     "game/Traversal",
     "game/TraversalClimb",
+    "game/TutorialHints",
     "game/UiWorldFigure",
     "game/Vent",
     "game/ViewAnchor",
@@ -839,6 +841,7 @@
     "game/Throwables",
     "game/Traversal",
     "game/TraversalClimb",
+    "game/TutorialHints",
     "game/UiWorldFigure",
     "game/Vent",
     "game/ViewAnchor",
@@ -3957,6 +3960,29 @@
     }
    },
    "namespace": "game::traversal::climb"
+  },
+  "game/TutorialHints": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "out"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::tutorial_hints"
   },
   "game/UiWorldFigure": {
    "games": {
