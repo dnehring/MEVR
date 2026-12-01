@@ -102,9 +102,14 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
   **The layout:** the first squadmate's powers down the left side, the second's down the right, each side's name at its top
   corner (`squad_power_wheel::MakeLayout`: a 24-degree gap at the top between the sides, 64 at the bottom where the forearm comes
   in and the light comes from, closing to 12 and 16 as the fuller side goes from four tiles to seven; tiles at most 44 degrees
-  apart, centred on their side, each side's as wide as its own spacing allows, the icon kept inside a narrow tile; one squadmate
-  round the whole wheel), the wheel 0.42 m wide up to four a side and 0.045 m wider for each more (0.60 m at eight, `WidthFor`).
-  Offline look: `mevr-power-wheel-preview`'s `squad-*.png` (4 and 3, 7 and 5, a refusal, one squadmate). The roster is each game's own (`power_wheel::SquadRoster`: ME1's behaviour's `m_powers`, trained, the power table's
+  apart, centred on their side, each side's as wide as its own spacing allows, the icon and name fitted to the tile; one
+  squadmate round the whole wheel). **Two rows** (the owner, 2026-12-01: "when it gets too narrow maybe we consider 2 rows"): a
+  side whose tiles would be narrower than 12 degrees each way in one row (six or more powers) takes two staggered rows, outer
+  and inner alternating down the side in the band from 150 to 410 canvas pixels, so each tile is about twice as wide and still
+  has a direction of its own (the stick picks by direction); the hand picks the tile it is over, the nearest centre past the
+  dead zone, kept until another is 1.2 cm nearer (`PickNearest`; in one row the same as by direction). The wheel is 0.42 m wide up
+  to four tiles a row and 0.045 m wider for each more (`WidthFor` on the fuller row). Offline look: `mevr-power-wheel-preview`'s
+  `squad-*.png` (4 and 3, 7 and 5, 8 and 8, 4 and 8, a refusal, one squadmate). The roster is each game's own (`power_wheel::SquadRoster`: ME1's behaviour's `m_powers`, trained, the power table's
   under a henchman suffix too, else left off with a log line; ME2's power manager with its evolved instances, an ammo power not
   dimmed for Shepard's gun; ME3's native powers), read every 0.25 s while open; the look is the power wheel's (dim when the game
   won't let it be used, the cooldown ring). **Picking:** the right hand's travel from the centre (2.5 cm dead zone, 6 degrees to

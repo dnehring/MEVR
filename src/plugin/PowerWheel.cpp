@@ -425,7 +425,10 @@ int SquadPowersLayer(Frame const& frame, XrCompositionLayerQuad const** out, int
         wheel.entries.push_back(std::move(entry));
         wheel.angles.push_back(e.angleDeg);
         wheel.halfWidths.push_back(e.halfWidthDeg);
+        wheel.innerRadii.push_back(e.innerRadius);
+        wheel.outerRadii.push_back(e.outerRadius);
     }
+    static_assert(spw::kCanvasPx == static_cast<float>(draw::kCanvas), "the squad wheel's pick measures the host's canvas");
     for (int s = 0; s < spw::kSides; ++s) {
         wheel.sideNames[static_cast<std::size_t>(s)].assign(view.names[s], strnlen(view.names[s], sizeof(view.names[s])));
     }

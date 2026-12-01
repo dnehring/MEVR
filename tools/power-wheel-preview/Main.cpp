@@ -350,6 +350,8 @@ int main(int argc, char** argv) {
             v.angles = layout.angles;
             v.halfWidthDeg = layout.halfWidthDeg;
             v.halfWidths = layout.halfWidths;
+            v.innerRadii = layout.innerRadii;
+            v.outerRadii = layout.outerRadii;
             v.sideNames = {leftName, rightName};
             v.layout.gapCentreDeg = -90.0f;
             v.selected = selected;
@@ -371,6 +373,14 @@ int main(int argc, char** argv) {
             Make(gpu, "Damping", I::Damping, D::Tech), Make(gpu, "AI Hacking", I::Hacking, D::Tech),
             Make(gpu, "Shield Boost", I::ShieldBoost, D::Tech)};
         wheel(squad(wrex, tali, "Wrex", "Tali", 3), "squad-seven-five");
+        // Two full sides: eight a side, both in two rows; an inner tile lit.
+        std::vector<draw::Entry> wrexEight = wrex;
+        wrexEight.push_back(Make(gpu, "Shield Boost", I::ShieldBoost, D::Tech));
+        std::vector<draw::Entry> kaidanEight{Make(gpu, "Throw", I::Throw, D::Biotic), Make(gpu, "Lift", I::Lift, D::Biotic),
+            Make(gpu, "Stasis", I::Stasis, D::Biotic), Make(gpu, "Barrier", I::Barrier, D::Biotic), Make(gpu, "Overload", I::Overload, D::Tech),
+            Make(gpu, "Damping", I::Damping, D::Tech), Make(gpu, "Sabotage", I::Sabotage, D::Tech), Make(gpu, "Neural Shock", I::NeuralShock, D::Tech)};
+        wheel(squad(wrexEight, kaidanEight, "Wrex", "Kaidan", 11), "squad-eight-eight");
+        wheel(squad(liara, kaidanEight, "Liara", "Kaidan", 5), "squad-four-eight");
         wheel(squad(liara, {}, "Liara", "", 1), "squad-one");
     }
 

@@ -41,6 +41,10 @@ Layout MakeLayout(int left, int right, pw::TileSettings const& tile, LayoutSetti
         out.side.assign(static_cast<std::size_t>(count), left > 0 ? 0 : 1);
         out.halfWidthDeg = pw::HalfWidthDeg(count, tile, ring, settings.spacingDeg);
         out.halfWidths.assign(static_cast<std::size_t>(count), out.halfWidthDeg);
+        out.innerRadii.assign(static_cast<std::size_t>(count), tile.innerRadius);
+        out.outerRadii.assign(static_cast<std::size_t>(count), tile.outerRadius);
+        out.row.assign(static_cast<std::size_t>(count), 0);
+        out.widthM = WidthFor(count, 0);
         return out;
     }
     // The gaps: roomy up to roomyPerSide tiles on the fuller side, crowded from crowdedPerSide, in proportion between.
@@ -54,11 +58,26 @@ Layout MakeLayout(int left, int right, pw::TileSettings const& tile, LayoutSetti
     float const arc = 180.0f - (out.topGapDeg + out.bottomGapDeg) * 0.5f;
     float const leftCentre = 90.0f + out.topGapDeg * 0.5f + arc * 0.5f;
     float const rightCentre = 180.0f - leftCentre;
+    // Two rows (the owner, 2026-12-01: "when it gets too narrow maybe we consider 2 rows"): the band from twoRowInnerPx to the
+    // tile's outer radius split in two, the outer row and the inner one a gap apart.
+    float const rowDepth = (tile.outerRadius - settings.twoRowInnerPx - settings.rowGapPx) * 0.5f;
+    float const outerRowInner = tile.outerRadius - rowDepth;
+    float const innerRowOuter = outerRowInner - settings.rowGapPx;
     out.halfWidthDeg = tile.halfWidthDeg;
+    int perRow[kSides] = {0, 0};
     auto side = [&](int count, float centre, float direction, int index) {
-        float const step = count <= 1 ? 0.0f : std::min(settings.maxStepDeg, arc / static_cast<float>(count));
-        float const room = count <= 1 ? arc : step;
-        float const half = std::max(1.0f, std::min(tile.halfWidthDeg, (room - settings.spacingDeg) * 0.5f));
+        float step = count <= 1 ? 0.0f : std::min(settings.maxStepDeg, arc / static_cast<float>(count));
+        float half = std::max(1.0f, std::min(tile.halfWidthDeg, ((count <= 1 ? arc : step) - settings.spacingDeg) * 0.5f));
+        bool const two = count >= 2 && half < settings.twoRowsBelowHalfDeg;
+        if (two) {
+            // Staggered: the slots alternate outer, inner, outer..., each row's tiles two slots apart, so every tile keeps a
+            // direction of its own (the stick still picks by direction) and is twice as wide; the outermost tiles' edges stay
+            // inside the arc: ((count - 1) / 2 + 1) slots and a half-width less half a spacing.
+            step = std::min(settings.maxStepDeg, (arc + settings.spacingDeg) / static_cast<float>(count + 1));
+            half = std::max(1.0f, std::min(tile.halfWidthDeg, (2.0f * step - settings.spacingDeg) * 0.5f));
+        }
+        perRow[index] = two ? (count + 1) / 2 : count;
+        out.twoRows = out.twoRows || two;
         out.halfWidthDeg = std::min(out.halfWidthDeg, half);
         for (int i = 0; i < count; ++i) {
             // The left side runs down counter-clockwise (direction +1), the right clockwise (-1).
@@ -66,16 +85,60 @@ Layout MakeLayout(int left, int right, pw::TileSettings const& tile, LayoutSetti
             out.angles.push_back(Normalized(centre + direction * offset));
             out.side.push_back(index);
             out.halfWidths.push_back(half);
+            int const row = !two ? 0 : i % 2 == 0 ? 1 : 2;
+            out.row.push_back(row);
+            out.innerRadii.push_back(row == 0 ? tile.innerRadius : row == 1 ? outerRowInner : settings.twoRowInnerPx);
+            out.outerRadii.push_back(row == 0 ? tile.outerRadius : row == 1 ? tile.outerRadius : innerRowOuter);
         }
     };
     side(left, leftCentre, 1.0f, 0);
     side(right, rightCentre, -1.0f, 1);
+    out.widthM = WidthFor(perRow[0], perRow[1]);
     return out;
 }
 
 float WidthFor(int left, int right) {
     int const fuller = std::clamp(std::max(left, right), 0, kMaxPerSide);
     return 0.42f + 0.045f * static_cast<float>(std::max(0, fuller - 4));
+}
+
+std::vector<pw::Vec2> Centres(Layout const& layout, float widthM) {
+    std::vector<pw::Vec2> out;
+    out.reserve(layout.angles.size());
+    float const metresPerPx = widthM / kCanvasPx;
+    for (std::size_t i = 0; i < layout.angles.size(); ++i) {
+        float const inner = i < layout.innerRadii.size() ? layout.innerRadii[i] : pw::TileSettings{}.innerRadius;
+        float const outer = i < layout.outerRadii.size() ? layout.outerRadii[i] : pw::TileSettings{}.outerRadius;
+        float const r = (inner + outer) * 0.5f * metresPerPx;
+        float const a = layout.angles[i] * 3.14159265f / 180.0f;
+        out.push_back({r * std::cos(a), r * std::sin(a)});
+    }
+    return out;
+}
+
+int PickNearest(pw::Vec2 hand, std::vector<pw::Vec2> const& centres, int current, float deadZoneM, float keepM) {
+    int const n = static_cast<int>(centres.size());
+    if (n == 0) {
+        return -1;
+    }
+    bool const valid = current >= 0 && current < n;
+    if (std::hypot(hand.x, hand.y) < deadZoneM) {
+        return valid ? current : -1;  // the way back to the centre, not a choice
+    }
+    auto distance = [&](int i) {
+        pw::Vec2 const c = centres[static_cast<std::size_t>(i)];
+        return std::hypot(hand.x - c.x, hand.y - c.y);
+    };
+    int best = 0;
+    for (int i = 1; i < n; ++i) {
+        if (distance(i) < distance(best)) {
+            best = i;
+        }
+    }
+    if (valid && best != current && distance(current) - distance(best) < keepM) {
+        return current;
+    }
+    return best;
 }
 
 char const* Name(Event event) {
@@ -91,7 +154,8 @@ char const* Name(Event event) {
     return "?";
 }
 
-Event Step(Machine& m, Input const& in, std::vector<float> const& angles, Settings const& settings) {
+Event Step(Machine& m, Input const& in, std::vector<float> const& angles, Settings const& settings,
+    std::vector<pw::Vec2> const* centres) {
     bool const aPressed = in.a && !m.aWas;
     m.aWas = in.a;
     if (!m.open) {
@@ -148,7 +212,10 @@ Event Step(Machine& m, Input const& in, std::vector<float> const& angles, Settin
         bool const moved = std::hypot(in.hand.x - m.stickHand.x, in.hand.y - m.stickHand.y) > settings.deadZoneM;
         if (!m.stickPicked || moved) {
             m.stickPicked = false;
-            pick = pw::Pick(in.hand, angles, m.selected, byHand);
+            // The tile under the hand when the centres are known (two rows: the inner one nearer the palm); else by direction.
+            pick = centres != nullptr && centres->size() == angles.size()
+                       ? PickNearest(in.hand, *centres, m.selected, settings.deadZoneM, settings.keepM)
+                       : pw::Pick(in.hand, angles, m.selected, byHand);
         }
     }
     bool const changed = pick != m.selected;

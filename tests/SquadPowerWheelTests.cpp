@@ -70,19 +70,47 @@ void TestLayout() {
                 narrowest = std::min(narrowest, l.halfWidths[i]);
             }
             CHECK(Close(l.halfWidthDeg, narrowest));
-            for (std::size_t i = 1; i < l.angles.size(); ++i) {
-                if (l.side[i] != l.side[i - 1]) continue;
-                CHECK(Close(l.halfWidths[i], l.halfWidths[i - 1]));
-                float const gap = std::abs(Positive(l.angles[i]) - Positive(l.angles[i - 1]));
-                CHECK(gap >= l.halfWidths[i] + l.halfWidths[i - 1] + s.spacingDeg - 0.01f);
+            CHECK(l.row.size() == l.angles.size() && l.innerRadii.size() == l.angles.size() && l.outerRadii.size() == l.angles.size());
+            for (std::size_t i = 0; i < l.angles.size(); ++i) {
+                // A side's tiles all as wide; one row on a side, or two alternating outer and inner, staggered.
+                for (std::size_t j = i + 1; j < l.angles.size(); ++j) {
+                    if (l.side[i] != l.side[j]) continue;
+                    CHECK(Close(l.halfWidths[i], l.halfWidths[j]));
+                    float const gap = std::abs(pw::AngleDiff(l.angles[i], l.angles[j]));
+                    CHECK(gap > 1.0f);  // every tile its own direction (the stick picks by it)
+                    if (l.row[i] == l.row[j]) {
+                        CHECK(gap >= l.halfWidths[i] + l.halfWidths[j] + s.spacingDeg - 0.01f);  // no overlap in a row
+                    }
+                }
+                if (i > 0 && l.side[i] == l.side[i - 1] && l.row[i] != 0) {
+                    CHECK(l.row[i] != l.row[i - 1]);  // staggered
+                }
+                // The rows apart: the inner one inside the outer by the gap, never inside the band's start.
+                if (l.row[i] == 2) {
+                    CHECK(l.innerRadii[i] >= s.twoRowInnerPx - 0.01f);
+                    CHECK(l.outerRadii[i] + s.rowGapPx <= tile.outerRadius - (l.outerRadii[i] - l.innerRadii[i]) + 0.01f);
+                } else {
+                    CHECK(Close(l.outerRadii[i], tile.outerRadius));
+                }
+                // Two rows exactly where one row would be too narrow.
+                int const count = l.side[i] == 0 ? left : right;
+                spw::Layout const single = spw::MakeLayout(left, right, tile, spw::LayoutSettings{.twoRowsBelowHalfDeg = 0.0f});
+                CHECK((l.row[i] != 0) == (count >= 2 && single.halfWidths[i] < s.twoRowsBelowHalfDeg));
+                if (l.row[i] != 0) {
+                    CHECK(l.halfWidths[i] > single.halfWidths[i]);  // two rows: wider tiles
+                }
             }
         }
     }
-    // A crowded side closes the gaps (7 a side: the crowded ones), and the side with fewer tiles keeps them wider.
+    // A crowded side closes the gaps (7 a side: the crowded ones); one in one row keeps them wider than they would be with the
+    // roomy gaps; past five a side the tiles take two rows.
     spw::Layout const crowded = spw::MakeLayout(7, 3, tile, s);
     CHECK(Close(crowded.topGapDeg, s.crowdedTopGapDeg) && Close(crowded.bottomGapDeg, s.crowdedBottomGapDeg));
-    CHECK(crowded.halfWidths[7] > crowded.halfWidths[0]);
-    CHECK(crowded.halfWidths[0] > (136.0f / 7.0f - s.spacingDeg) * 0.5f);  // wider than with the roomy gaps
+    CHECK(crowded.row[0] == 1 && crowded.row[1] == 2 && crowded.row[7] == 0 && crowded.twoRows);
+    CHECK(!spw::MakeLayout(5, 5, tile, s).twoRows && spw::MakeLayout(6, 1, tile, s).twoRows);
+    CHECK(spw::MakeLayout(8, 8, tile, s).halfWidthDeg > s.twoRowsBelowHalfDeg);
+    // The width follows the fuller row: two rows of four are as wide as one row of four.
+    CHECK(Close(spw::MakeLayout(8, 8, tile, s).widthM, 0.42f) && Close(spw::MakeLayout(5, 2, tile, s).widthM, 0.465f));
     // More than a side holds is clamped.
     CHECK(spw::MakeLayout(12, 1).angles.size() == static_cast<std::size_t>(spw::kMaxPerSide + 1));
     // One squadmate: round the whole wheel, the gap at the bottom, all on one side.
@@ -188,6 +216,45 @@ void TestOpening() {
     CHECK(spw::Name(spw::Event::Order) != nullptr);
 }
 
+// The hand picks the tile it is over: in one row as by direction, in two rows the inner tile nearer the palm and the outer one
+// further out along almost the same direction.
+void TestPickNearest() {
+    spw::Layout const one = spw::MakeLayout(2, 2);
+    std::vector<pw::Vec2> const c1 = spw::Centres(one, 0.42f);
+    float const r = (222.0f + 410.0f) * 0.5f / spw::kCanvasPx * 0.42f;
+    CHECK(Close(std::hypot(c1[0].x, c1[0].y), r));
+    CHECK(spw::PickNearest({0.01f, 0.0f}, c1, -1, 0.025f, 0.012f) == -1);  // the dead zone
+    CHECK(spw::PickNearest({0.01f, 0.0f}, c1, 2, 0.025f, 0.012f) == 2);    // ...keeps the pick
+    for (std::size_t i = 0; i < c1.size(); ++i) {
+        CHECK(spw::PickNearest(c1[i], c1, -1, 0.025f, 0.012f) == static_cast<int>(i));
+        // At a third of the way out along a tile's direction (past the dead zone), still that tile: as power_wheel::Pick.
+        pw::Vec2 const third{c1[i].x / 3.0f, c1[i].y / 3.0f};
+        CHECK(spw::PickNearest(third, c1, -1, 0.025f, 0.012f) == pw::Pick(third, one.angles, -1, pw::PickSettings{0.025f, 0.0f}));
+    }
+    // Two rows: each tile's own centre picks it; the hysteresis keeps a pick until another is nearer by keepM.
+    spw::Layout const two = spw::MakeLayout(8, 3);
+    std::vector<pw::Vec2> const c2 = spw::Centres(two, two.widthM);
+    CHECK(two.row[0] == 1 && two.row[1] == 2);
+    float const outer = std::hypot(c2[0].x, c2[0].y);
+    float const inner = std::hypot(c2[1].x, c2[1].y);
+    CHECK(inner < outer - 0.03f);  // the inner row a few centimetres nearer the palm
+    for (std::size_t i = 0; i < c2.size(); ++i) {
+        CHECK(spw::PickNearest(c2[i], c2, -1, 0.025f, 0.012f) == static_cast<int>(i));
+    }
+    pw::Vec2 const between{(c2[0].x + c2[1].x) * 0.5f, (c2[0].y + c2[1].y) * 0.5f};
+    CHECK(spw::PickNearest(between, c2, 0, 0.025f, 0.012f) == 0 && spw::PickNearest(between, c2, 1, 0.025f, 0.012f) == 1);
+    // The machine with the centres: the hand on an inner tile lights it.
+    spw::Machine m;
+    spw::Input in;
+    in.allowed = true;
+    in.openAsked = true;
+    CHECK(spw::Step(m, in, two.angles, spw::Settings{}, &c2) == spw::Event::Opened);
+    in.openAsked = false;
+    in.handValid = true;
+    in.hand = c2[3];
+    CHECK(spw::Step(m, in, two.angles, spw::Settings{}, &c2) == spw::Event::Picked && m.selected == 3 && two.row[3] == 2);
+}
+
 void TestLatest() {
     spw::View v;
     v.open = 1;
@@ -204,6 +271,7 @@ int RunSquadPowerWheelTests() {
     TestLayout();
     TestWidth();
     TestOpening();
+    TestPickNearest();
     TestLatest();
     return gFailures;
 }

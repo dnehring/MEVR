@@ -71,6 +71,10 @@ struct WheelView {
     std::vector<float> angles;
     float halfWidthDeg = 0.0f;
     std::vector<float> halfWidths;
+    // Each entry's ring (canvas pixels; two rows on a crowded side: core/vr/SquadPowerWheel's Layout), when it matches the count:
+    // the icon and the name then fit a row's depth.
+    std::vector<float> innerRadii;
+    std::vector<float> outerRadii;
     std::array<std::string, 2> sideNames{};
     float refusedFor = 10.0f;
 };

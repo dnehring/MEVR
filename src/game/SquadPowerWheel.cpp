@@ -58,6 +58,7 @@ struct Tile {
 spw::Machine gMachine;
 std::vector<Tile> gTiles;          // the layout's order: the left side's, then the right side's
 spw::Layout gLayout;
+std::vector<pw::Vec2> gCentres;    // each tile's centre in the wheel's plane (metres): the hand picks the one it is over
 std::array<std::string, spw::kSides> gNames{};
 int gSideCounts[spw::kSides] = {0, 0};
 double gRosterAt = -1e9;
@@ -136,7 +137,8 @@ void RefreshRoster() {
         ++side;
     }
     gLayout = spw::MakeLayout(gSideCounts[0], gSideCounts[1]);
-    gWidthM = spw::WidthFor(gSideCounts[0], gSideCounts[1]);
+    gWidthM = gLayout.widthM;
+    gCentres = spw::Centres(gLayout, gWidthM);
 }
 
 // Every squadmate's every power, on the wheel or not and why (power_wheel::SquadRosterDump).
@@ -186,6 +188,8 @@ void Publish(Link const& link, bool open) {
             e.cooldown = t.power.cooldown;
             e.angleDeg = gLayout.angles[static_cast<std::size_t>(i)];
             e.halfWidthDeg = gLayout.halfWidths[static_cast<std::size_t>(i)];
+            e.innerRadius = gLayout.innerRadii[static_cast<std::size_t>(i)];
+            e.outerRadius = gLayout.outerRadii[static_cast<std::size_t>(i)];
         }
         for (int s = 0; s < spw::kSides; ++s) {
             std::snprintf(view.names[s], sizeof(view.names[s]), "%s", gNames[static_cast<std::size_t>(s)].c_str());
@@ -378,7 +382,7 @@ void Tick(double deltaSeconds, Link const& link) {
     }
     gHand = in.hand;
     bool const wasOpen = gMachine.open;
-    spw::Event const event = spw::Step(gMachine, in, gLayout.angles, spw::Settings{});
+    spw::Event const event = spw::Step(gMachine, in, gLayout.angles, spw::Settings{}, &gCentres);
     switch (event) {
     case spw::Event::Opened:
         ++gOpened;
@@ -477,10 +481,10 @@ std::string Console(std::string_view args) {
         if (n < 0 || n >= static_cast<int>(gLayout.angles.size())) {
             return std::format("usage: mevr squadpowers pick <0..{}> ({})", static_cast<int>(gLayout.angles.size()) - 1, RosterText());
         }
-        float const rad = gLayout.angles[static_cast<std::size_t>(n)] * 3.14159265f / 180.0f;
-        gSim.hand = {0.07f * std::cos(rad), 0.07f * std::sin(rad)};
-        return std::format("the console's hand toward tile {} ({}'s {})", n, gTiles[static_cast<std::size_t>(n)].member,
-            gTiles[static_cast<std::size_t>(n)].power.info->name);
+        gSim.hand = static_cast<std::size_t>(n) < gCentres.size() ? gCentres[static_cast<std::size_t>(n)] : pw::Vec2{};
+        return std::format("the console's hand on tile {} ({}'s {}, {} row)", n, gTiles[static_cast<std::size_t>(n)].member,
+            gTiles[static_cast<std::size_t>(n)].power.info->name,
+            gLayout.row[static_cast<std::size_t>(n)] == 0 ? "the one" : gLayout.row[static_cast<std::size_t>(n)] == 1 ? "the outer" : "the inner");
     }
     if (verb == "a") {
         gSim.aTicks = 2;

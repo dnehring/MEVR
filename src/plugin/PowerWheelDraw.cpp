@@ -226,6 +226,7 @@ struct TileDraw {
     float centre = 0.0f;   // its middle's radius as drawn (grown, pushed out, opened)
     bool chosen = false;
     float halfWidthDeg = 22.0f;
+    float depth = 188.0f;  // outer radius less inner (the squad wheel's rows are shallower)
 };
 
 void DrawTile(ImDrawList* dl, Fonts const& fonts, WheelView const& view, Entry const& entry, TileDraw const& t, float alpha) {
@@ -326,12 +327,17 @@ void DrawTile(ImDrawList* dl, Fonts const& fonts, WheelView const& view, Entry c
     // The icon over the name, upright whatever the tile's angle.
     pw::Vec2 const middle = Mul(Dir(t.angle), t.centre + (view.tile.outerRadius - view.tile.innerRadius) * 0.02f);
     ImVec2 const c = ToCanvas(middle);
+    bool const squad = !view.angles.empty();
     float iconSize = 0.70f * (view.tile.outerRadius - view.tile.innerRadius) * t.scale;
-    if (!view.angles.empty()) {
-        // The squad's wheel: a crowded side's narrow tile keeps its icon inside (the tile's width at its middle, less a margin).
-        iconSize = std::min(iconSize, 1.6f * t.centre * std::tan(t.halfWidthDeg * kPi / 180.0f));
+    float labelSize = (fonts.gameFont ? 34.0f : 42.0f) * (t.chosen ? 1.06f : 1.0f);
+    if (squad) {
+        // The squad's wheel: the icon and the name fit the tile's own depth (a row of two is shallower) and its width at its
+        // middle, less a margin (a crowded side's tile is narrower).
+        float const depthShare = std::clamp(t.depth / (view.tile.outerRadius - view.tile.innerRadius), 0.0f, 1.0f);
+        float const iconShare = depthShare >= 0.99f ? 0.70f : 0.62f;  // a row of two leaves the name more of its depth
+        iconSize = std::min(iconShare * t.depth * t.scale, 1.6f * t.centre * std::tan(t.halfWidthDeg * kPi / 180.0f));
+        labelSize *= std::max(0.72f, depthShare);
     }
-    float const labelSize = (fonts.gameFont ? 34.0f : 42.0f) * (t.chosen ? 1.06f : 1.0f);
     float const iconTop = c.y - iconSize * 0.66f;
     float const labelTop = iconTop + iconSize * 0.94f;
     if (entry.icon != 0) {
@@ -762,14 +768,22 @@ void DrawWheel(ImDrawList* dl, Fonts const& fonts, WheelView const& view) {
         t.scale = 1.0f + 0.10f * grow;
         t.push = 16.0f * grow;
         t.middle = middle;
-        pw::TileSettings own = tile;  // the squad's wheel: each side's own width
+        pw::TileSettings own = tile;  // the squad's wheel: each side's own width, each row's own ring
+        auto const at = static_cast<std::size_t>(i);
         if (view.halfWidths.size() == static_cast<std::size_t>(count)) {
-            own.halfWidthDeg = view.halfWidths[static_cast<std::size_t>(i)];
+            own.halfWidthDeg = view.halfWidths[at];
+        }
+        if (view.innerRadii.size() == static_cast<std::size_t>(count) && view.outerRadii.size() == static_cast<std::size_t>(count) &&
+            view.outerRadii[at] > view.innerRadii[at] + 20.0f) {
+            own.innerRadius = view.innerRadii[at];
+            own.outerRadius = view.outerRadii[at];
+            t.middle = (own.innerRadius + own.outerRadius) * 0.5f;
         }
         t.halfWidthDeg = own.halfWidthDeg;
+        t.depth = own.outerRadius - own.innerRadius;
         pw::Strip const base = pw::TileStrip(t.angle, own);
-        t.strip = pw::Transformed(pw::Transformed(base, t.angle, middle, t.scale, t.push), t.angle, 0.0f, spread, 0.0f);
-        t.centre = (middle + t.push) * spread;
+        t.strip = pw::Transformed(pw::Transformed(base, t.angle, t.middle, t.scale, t.push), t.angle, 0.0f, spread, 0.0f);
+        t.centre = (t.middle + t.push) * spread;
         tiles.push_back(std::move(t));
     }
 
