@@ -103,7 +103,13 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   then drew three times the meshes, and the wait only moved into Umbra's own result reads), **`umbraEyeMatrix`**
   (default 1, attempt 36: Umbra's occlusion queries are drawn with the eye's matrix (+0x1D0's world-space equivalent put
   into +0x260 around `UmbraCommander::IssueOcclusionQueries`), which fixed the objects popping with head motion in the
-  life-size stereo's mode 2; the engine's own occlusion boxes already used +0x1D0), **`keepBoundShaderStates`** (default 1 since
+  life-size stereo's mode 2; the engine's own occlusion boxes already used +0x1D0), **`scissorToEye`** (LE2 and LE3,
+  default 1 since 2026-11-30, research/102 section 5d: the engine's scissor rects, its lights' and projected shadows'
+  screen bounds worked out on the CPU's symmetric window, are widened to hold their place in each eye's own image; without
+  it a light is cut short in one eye, an unlit band with a straight edge, the mirror image in the other eye; an inline hook
+  on the real `RSSetScissorRects`, `core/vr/WindowRect`; 0 the engine's own rects; gotchas/cpu-window-off-the-eyes-frustum),
+  `umbraNeverHide` (default 0: in a stereo frame an Umbra query result of 0 counts as visible in both eyes; built for the
+  same report on a wrong reading, kept as a test lever), **`keepBoundShaderStates`** (default 1 since
   2026-10-24, research/35 attempts 42-43: the D3D11 bound shader states the dynamic-mesh drawing policies rebuild every draw
   (ID3D11Device::CreateInputLayout each time, 300 a frame at a heavy spot) are kept alive by one extra reference through the
   RHI's own AddRef once their key (declaration, VS, PS) is constructed a second time; 15.8-16.5 -> 10.5-11.1 ms at the

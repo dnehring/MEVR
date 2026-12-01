@@ -21,6 +21,8 @@
 #include "plugin/Renderer.hpp"
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
 #include "halcyon/MevrSeams.h"       // MevrSeams::PerEyeViewState, defined at the end of this file
+#include "halcyon/MevrMetricView.h"  // each pass's written frustum, for the engine's scissor rects (scissorToEye)
+#include "core/vr/WindowRect.hpp"
 #endif
 #if defined(MEVR_WITH_HALCYON_LE2)
 #include "halcyon/le2/calcview_hook.h"   // ME2's same-frame replay retries, for the 10 s line
@@ -412,6 +414,13 @@ thread_local bool t_umbraNeverHide = false;  // this render: the lever on and a 
 std::atomic<int> gRendersLastFrame{0};
 std::uint64_t gUmbraSeenMax = 0;              // the largest Umbra result read in any render so far
 std::atomic<std::uint64_t> gUmbraNeverHid[kSlots];
+// [Performance] scissorToEye (core/vr/WindowRect, research/102 section 5d): inside an eye's scene render on the sequels,
+// the engine's scissor rects are widened to hold their place in the eye's own image.
+std::atomic<int> gScissorToEye{kLayout.scissorToEyeDefault};
+thread_local float t_eyeTargetW = 0.0f, t_eyeTargetH = 0.0f;   // this render's target size (0: not read)
+std::atomic<std::uint64_t> gScissorSeen{0}, gScissorWidened{0}, gScissorOtherViewport{0}, gScissorNoFrustum{0};
+std::atomic<bool> gScissorLogged{false};
+std::atomic<std::uint64_t> gScissorCalls{0};   // every RSSetScissorRects the renderer's hook passed on, in or out of a render
 
 void UmbraReadResultHook(void* ctx, int head, int count, std::uint8_t wait) {
     t_inUmbraRead = true;
@@ -1622,6 +1631,8 @@ void SceneRenderHook(void* renderer) {
     t_umbraQueryIndex = 0;
     t_umbraNeverHide = (stereoNow || gRendersLastFrame.load(std::memory_order_relaxed) >= 2) &&
                        gUmbraNeverHide.load(std::memory_order_relaxed) != 0;
+    t_eyeTargetW = static_cast<float>(targetInfo.sizeX);
+    t_eyeTargetH = static_cast<float>(targetInfo.sizeY);
     if (index == 0) {
         gFirstEyeResultCount = 0;
         gFirstEyeResultMax = 0;
@@ -2395,6 +2406,18 @@ void LogStats(Snapshot const& now, Snapshot const& before) {
                 "{:.1f} in the second", static_cast<double>(neverHid0) / static_cast<double>(frames),
                 static_cast<double>(neverHid1) / static_cast<double>(frames));
         }
+        std::uint64_t const scissorSeen = gScissorSeen.exchange(0, std::memory_order_relaxed);
+        std::uint64_t const scissorWidened = gScissorWidened.exchange(0, std::memory_order_relaxed);
+        std::uint64_t const scissorOther = gScissorOtherViewport.exchange(0, std::memory_order_relaxed);
+        std::uint64_t const scissorNoFrustum = gScissorNoFrustum.exchange(0, std::memory_order_relaxed);
+        std::uint64_t const scissorCalls = gScissorCalls.exchange(0, std::memory_order_relaxed);
+        if (scissorSeen != 0 || scissorCalls != 0) {
+            share += std::format("; scissor rects: {:.1f} sets a frame in all, in the eyes' renders {:.1f} rects a frame, {:.1f} widened "
+                "onto the eye's frustum (scissorToEye), {:.1f} in another viewport, {:.1f} with no eye frustum written",
+                static_cast<double>(scissorCalls) / static_cast<double>(frames),
+                static_cast<double>(scissorSeen) / static_cast<double>(frames), static_cast<double>(scissorWidened) / static_cast<double>(frames),
+                static_cast<double>(scissorOther) / static_cast<double>(frames), static_cast<double>(scissorNoFrustum) / static_cast<double>(frames));
+        }
     }
     draw_replay::Stats const d = draw_replay::TakeStats();
     std::uint64_t const fallbacks = gReplayFallbacks.exchange(0, std::memory_order_relaxed);
@@ -2729,6 +2752,17 @@ void Tick() {
                                    : "Umbra's occlusion answers stand as read (the game's own)",
                 neverHideRead, gUmbraReadResultHooked && gQueryDataHooked ? "" : "; not hooked, so no effect");
         }
+        static int scissorToEye = -1;
+        int const scissorToEyeRead = readInt(L"scissorToEye", kLayout.scissorToEyeDefault) != 0 ? 1 : 0;
+        if (scissorToEyeRead != scissorToEye) {
+            scissorToEye = scissorToEyeRead;
+            gScissorToEye.store(scissorToEyeRead, std::memory_order_relaxed);
+            log::Info("render levers: {} ([Performance] scissorToEye = {})",
+                scissorToEyeRead != 0 ? "the engine's scissor rects (its lights' screen bounds, worked out on the CPU's window) "
+                                        "are widened to hold their place in each eye's own image"
+                                      : "the engine's scissor rects stand as worked out on the CPU's window (the game's own)",
+                scissorToEyeRead);
+        }
         static int flushFirstEye = -1;
         int const flushRead = readInt(L"flushFirstEye", 0) != 0 ? 1 : 0;
         if (flushRead != flushFirstEye) {
@@ -2978,13 +3012,65 @@ bool PerEyeViewState() {
     return gPerEyeViewState.load(std::memory_order_relaxed) != 0;
 }
 
+#if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
+// MevrSeams::EyeScissorRects (render thread, the renderer's RSSetScissorRects hook): see the lever's comment above.
+bool WidenEyeScissor(float vpX, float vpY, float vpW, float vpH, unsigned count, long* rects) {
+    gScissorCalls.fetch_add(1, std::memory_order_relaxed);
+    if (rects == nullptr || count == 0 || gScissorToEye.load(std::memory_order_relaxed) == 0) {
+        return false;
+    }
+    int const pass = t_renderIndex;
+    if (t_eyeRenderer == nullptr || pass < 0 || pass > 1 || t_captureDepth != 0) {
+        return false;   // not an eye's scene render (a capture, a third render, our own or the HUD's draws)
+    }
+    gScissorSeen.fetch_add(count, std::memory_order_relaxed);
+    MevrMetricView::WrittenFrustum const& written = MevrMetricView::g_written[pass];
+    if (!written.valid.load(std::memory_order_relaxed)) {
+        gScissorNoFrustum.fetch_add(count, std::memory_order_relaxed);
+        return false;   // this pass renders on the CPU's own window: the engine's rects are right
+    }
+    if (t_eyeTargetW > 0.0f && (std::abs(vpW - t_eyeTargetW) > 1.5f || std::abs(vpH - t_eyeTargetH) > 1.5f)) {
+        gScissorOtherViewport.fetch_add(count, std::memory_order_relaxed);
+        return false;   // another viewport inside the render (a shadow map's): not the eye's image
+    }
+    vr::window_rect::Frustum const eye{written.tan[0].load(std::memory_order_relaxed), written.tan[1].load(std::memory_order_relaxed),
+        written.tan[2].load(std::memory_order_relaxed), written.tan[3].load(std::memory_order_relaxed)};
+    float const cpuTanH = written.cpuTanH.load(std::memory_order_relaxed);
+    float const cpuTanV = written.cpuTanV.load(std::memory_order_relaxed);
+    bool changed = false;
+    for (unsigned i = 0; i < count; ++i) {
+        long* const r = rects + static_cast<std::size_t>(i) * 4;
+        vr::window_rect::Rect const in{r[0], r[1], r[2], r[3]};
+        vr::window_rect::Rect const out = vr::window_rect::Widen(in, vpX, vpY, vpW, vpH, cpuTanH, cpuTanV, eye);
+        if (out.left != in.left || out.top != in.top || out.right != in.right || out.bottom != in.bottom) {
+            if (!gScissorLogged.exchange(true, std::memory_order_relaxed)) {
+                log::Info("render levers: scissorToEye: pass {} rect {},{}..{},{} of a {:.0f}x{:.0f} viewport widened to {},{}..{},{} "
+                          "(the CPU window +-{:.3f} x +-{:.3f}, the eye's tangents L {:.3f} R {:.3f} U {:.3f} D {:.3f})",
+                    pass, in.left, in.top, in.right, in.bottom, vpW, vpH, out.left, out.top, out.right, out.bottom, cpuTanH, cpuTanV,
+                    eye.tanL, eye.tanR, eye.tanU, eye.tanD);
+            }
+            r[0] = out.left;
+            r[1] = out.top;
+            r[2] = out.right;
+            r[3] = out.bottom;
+            changed = true;
+            gScissorWidened.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+    return changed;
+}
+#endif
+
 } // namespace mevr::host::render_levers
 
 #if defined(MEVR_WITH_HALCYON_LE2) || defined(MEVR_WITH_HALCYON_LE3)
-// The seam the sequels' SFR asks (src/halcyon/MevrSeams.h; LE1's tree asks MELEVR::MevrBridge::PerEyeViewState).
+// The seams the sequels' renderers ask (src/halcyon/MevrSeams.h; LE1's tree asks MELEVR::MevrBridge::PerEyeViewState).
 namespace MevrSeams {
 bool PerEyeViewState() noexcept {
     return mevr::host::render_levers::PerEyeViewState();
+}
+bool EyeScissorRects(float vpX, float vpY, float vpW, float vpH, unsigned count, long* rects) noexcept {
+    return mevr::host::render_levers::WidenEyeScissor(vpX, vpY, vpW, vpH, count, rects);
 }
 } // namespace MevrSeams
 #endif

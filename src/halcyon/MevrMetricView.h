@@ -183,6 +183,18 @@ inline std::atomic<unsigned> g_sourceLogs{0};
 inline std::atomic<unsigned> g_sourceCounts[5] = {};
 inline std::atomic<bool> g_narrowEpisode{false};
 
+// [MEVR] What ApplyEyeFrustum last wrote for each pass, for the render thread (the engine's scissor rects are worked out on
+// the CPU's window and moved onto the eye's frustum: core/vr/WindowRect, research/102 section 5d). Written by the game
+// thread a frame ahead of its render; the values only change with the headset's FOVs or the zoom, so a frame's lag is
+// nothing. `valid` false: that pass renders on the CPU's own window (mode 0 or 1, a lowered latch, an orthographic view).
+struct WrittenFrustum
+{
+    std::atomic<float> tan[4] = {};      // left, right, up, down x zoom, as written
+    std::atomic<float> cpuTanH{0.0f}, cpuTanV{0.0f};
+    std::atomic<bool> valid{false};
+};
+inline WrittenFrustum g_written[2];
+
 // Present thread, once per frame shown in stereo.
 inline void Publish(Plan const& plan) noexcept
 {
@@ -398,8 +410,9 @@ inline int WriteEyeFrustum(std::uintptr_t sv, ViewFields const& f, Pass const& p
 template <typename LogFn>
 void ApplyEyeFrustum(std::uintptr_t sv, ViewFields const& f, Plan const& plan, bool replay, float zoom, LogFn log) noexcept
 {
-    if (plan.mode != 2) return;
     const int pass = replay ? 1 : 0;
+    g_written[pass].valid.store(false, std::memory_order_relaxed);   // until this pass's frustum is written below
+    if (plan.mode != 2) return;
     const Pass& p = plan.passes[pass];
     const float z = (zoom > 0.01f) ? zoom : 1.0f;
     // Containment, before writing (pass 0 decides for the Draw): the CPU's window (culling) must hold both eyes' frusta,
@@ -448,6 +461,10 @@ void ApplyEyeFrustum(std::uintptr_t sv, ViewFields const& f, Plan const& plan, b
     const float w = (std::fabs(orig[2]) > 0.01f) ? orig[2] : 1.0f;
     const float cpuTanH = (std::fabs(orig[3]) > 1e-6f) ? w / orig[3] : 0.0f;
     const float cpuTanV = (std::fabs(orig[4]) > 1e-6f) ? w / orig[4] : 0.0f;
+    for (int k = 0; k < 4; ++k) g_written[pass].tan[k].store(p.tan[k] * z, std::memory_order_relaxed);
+    g_written[pass].cpuTanH.store(std::fabs(cpuTanH), std::memory_order_relaxed);
+    g_written[pass].cpuTanV.store(std::fabs(cpuTanV), std::memory_order_relaxed);
+    g_written[pass].valid.store(true, std::memory_order_relaxed);
     const unsigned n = g_frustumLogs.fetch_add(1, std::memory_order_relaxed);
     if (n < 4 || (n % 3600) == 0)
     {

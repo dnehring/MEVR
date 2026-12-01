@@ -77,3 +77,5 @@
 
 ## 2026-11-30
 * **Create**: [A held world view took its height from the hold, not the floor lock](gotchas/held-view-height-not-the-floor-locks.md), after the owner's third report of the council scenes' height (2026-11-13 floating, 2026-11-17 a few cm high, 2026-11-30 "my height would just jump up"): lane HEIGHT1 gives held views the floor lock's height every frame (research/69 item 50).
+* **Create**: [What the engine works out on the CPU's symmetric window lands off each eye's own frustum](gotchas/cpu-window-off-the-eyes-frustum.md), after ME2's eye-different "shadow" through doorways was chased as occlusion culling for two days: the lights' scissor rects (research/102 section 5d).
+* **Update**: [d3d11 swaps per-context vtable entries](gotchas/d3d11-per-context-vtable.md) bit again: a vtable patch of RSSetScissorRects hears no call on ME2.

@@ -230,6 +230,60 @@ each result read from snapshots taken through the request file, not from verdict
 4. Then each lever alone, judged by the oracle: `perEyeViewState=0`, `ue3QueryWait=0`, `umbraNeverHide=0` (control), stereo
    mode 1 (control); the lever that removes the jamb's flag names the cause.
 
+## 5d. The cause and the fix: the lights' scissor rects, off the eye's frustum (2026-11-30, fake headset)
+
+**It was never culling.** Reproduced on the fake headset from the owner's `Save_0002` (the first hallway, `BioA_ProCer_110`)
+with the Quest 3's eyes (`make-look-recording.py --yaw -60 --eye-fovs -54,40,44,-55,-40,54,44,-55 --ipd 0.0628`,
+`replay.ps1 -Loop -Fovs`) and `show particles`, `show fog`, `show lensflares` off for clean images: in the right eye the
+far room's wall next to the door's left jamb is **drawn but unlit**, a band with a perfectly vertical edge; the left eye
+shows it lit. In the mist the unlit band reads as a grey panel or a shadow (sections 5b's "door leaf" was this band).
+
+What the scripted runs showed (the oracle: both eyes aligned on the far room, the band's mean brightness left minus right;
++66 = the band, about +14 = none, the rest is the eyes' own difference there):
+
+| Run | Oracle |
+|---|---|
+| Quest 3 eyes, defaults | +66, every snapshot, at head yaws -60, -80, -100 (not tied to the view's edge) |
+| The null driver's symmetric eyes (replay without `-Fovs`) | both eyes alike: it needs the off-centre frusta |
+| `ue3QueryWait=0`, `umbraNeverHide=0`, `umbraQueryWait=0`, `umbraShareResults=0`, `umbraEyeMatrix=0`, `perEyeViewState=0` (each alone, the switch confirmed in the log) | +66: no visibility lever touches it |
+| **`scissorToEye=1`** (the fix) | **+14**; `=0` in the same launch +66, `=1` again +14 |
+
+**Cause.** The engine clips each dynamic light (and projected shadow) to a scissor rect: the light's screen bounds, worked
+out on the CPU's matrices. In life-size mode 2 those keep the symmetric window (here +-54 x +-57 deg) while the eye's
+image is drawn through its own frustum (the right eye: 40 deg left, 54 right). A direction at tangent t is the window's
+column (t / tanWin + 1) / 2 but the eye's column (t - tanL) / (tanR - tanL): for the right eye every rect lands too far
+right and 20% too narrow, worst at the image's left; for the left eye the mirror image. The light is cut off short of its
+real extent: an unlit band with a straight edge, on opposite sides in the two eyes (report 2's "each eye drops the opposite
+door panel", report 1's black boxes, the flicker with head motion as bands move). The same class as ME1's Umbra queries,
+its sun sprite and ME3's lens flares (section 4), and the same rects research/37 met in ME1's replay (its second eye takes
+whole-viewport rects, 4b07c02). The engine sets 22.5 rects a frame in the eyes' renders at this spot; 17.6 are not whole.
+
+**Fix (`[Performance] scissorToEye`, default 1 on LE2 and LE3, 0 on LE1 where nothing calls it):**
+- `core/vr/WindowRect.hpp` (`window_rect::Widen`): a rect on the window becomes the union of itself and its place in the
+  eye's image (linear in the tangent, a pixel of margin, inside the viewport). The union never shrinks a rect, so a rect
+  the engine did work out for the eye cannot be cut.
+- `src/halcyon/MevrMetricView.h` `g_written[pass]`: the frustum `ApplyEyeFrustum` wrote for each pass and the CPU's window
+  (invalid while a pass renders on the window: modes 0 and 1, a lowered latch).
+- `MevrSeams::EyeScissorRects` (`plugin/RenderLevers.cpp` `WidenEyeScissor`): only inside an eye's scene render (render
+  0 or 1, no capture), only in the eye's own viewport (the render target's size).
+- **The hook is inline on the real `ID3D11DeviceContext::RSSetScissorRects`** (`MhRSSetScissorRects` in
+  `src/halcyon/le2/d3d_capture.cpp` and `le3/`, MinHook, as the draws and the depth clear are): the game's RHI never goes
+  through the patched vtable slot, so Halcyon's vtable hook of it saw no call (the first build of the fix did nothing).
+- The levers line: `scissor rects: N sets a frame in all, in the eyes' renders M rects a frame, K widened onto the eye's
+  frustum (scissorToEye), ...`; one `scissorToEye: pass P rect ... widened to ...` line at the first.
+
+Checked: the oracle above; the full frames at head yaws 0, -60, -100 with mist and flares back on (both eyes alike, no
+artefact); build-trilogy, build-mono, 98 of 98 tests. **Not checked:** the owner's headset; ME3 (the same code, not run;
+the owner saw black lines in Shepard's quarters); ME2's title sequence flickering in the left eye (not looked at: it may
+be another thing); the frame time (rects only grow, a few lights draw over more pixels). **[verify] ME1:** its first eye
+in mode 2 (`oneDrawWindow = 0`) draws the engine's own rects through its own frustum too; no report, not looked at.
+
+`umbraNeverHide` (5b) stays as a lever, **off by default again** on both sequels: it was aimed at the wrong cause and
+costs draws. Wrong turns of this note, for the record: 5b's "the left eye drops a door leaf" and the stale-pose idea.
+
+The scratch oracle (`oracle.py`: far-room alignment by a horizontal shift search at 1088 wide over columns 130-260, rows
+190-300; the band at columns 60-108, rows 215-310 of the right eye) is specific to this pose; the method generalises.
+
 ## 6. Not this bug, noted on the way
 
 - Report `2026-11-29-193916-LE2` ("a black box around my eyesight ... can't see anything in my peripheral", talking to

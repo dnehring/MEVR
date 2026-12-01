@@ -604,6 +604,12 @@ void PerfDraw() noexcept;
 // research/sequel-render-levers.md "Performance research"). Defined by plugin/RenderLevers in the LE2 and LE3 hosts.
 // Not called by LE1: its tree asks MELEVR::MevrBridge::PerEyeViewState, the same lever.
 bool PerEyeViewState() noexcept;
+// Render thread, in the renderer's RSSetScissorRects hook, before the call goes on: inside an eye's scene render in the
+// life-size stereo's mode 2, each rect (left, top, right, bottom: `count` x 4 longs, a D3D11_RECT array) is widened in
+// place to hold its place in the eye's own image; the engine works its scissor rects (lights, projected shadows) out on
+// the CPU's symmetric window, off the eye's frustum (core/vr/WindowRect, research/102 section 5d; [Performance]
+// scissorToEye). vp*: the context's current viewport. True when a rect changed. Defined by plugin/RenderLevers.
+bool EyeScissorRects(float vpX, float vpY, float vpW, float vpH, unsigned count, long* rects) noexcept;
 
 // =====================================================================================================================
 // 7. Frame pacing (plugin/QuestPacing, research/22 "A Quest stuck at half rate after a load"; docs/trilogy-plan.md T10): the

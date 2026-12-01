@@ -2959,6 +2959,32 @@ void STDMETHODCALLTYPE MhClearDepthStencilView(ID3D11DeviceContext* ctx, ID3D11D
     if (g_mhRealClearDSV != nullptr) g_mhRealClearDSV(ctx, dsv, flags, depthVal, stencil);
 }
 
+#if defined(MEVR_ASI)
+// [MEVR] The real RSSetScissorRects, hooked inline like the draws and the depth clear, as ME2's
+// (src/halcyon/le2/d3d_capture.cpp): inside an eye's scene render in life-size mode 2 our host widens each of the
+// engine's scissor rects (worked out on the CPU's symmetric window) to hold its place in the eye's own image
+// (MevrSeams::EyeScissorRects, research/102 section 5d).
+RSSetScissorRectsFn g_mhRealRSSetScissorRects = nullptr;
+void STDMETHODCALLTYPE MhRSSetScissorRects(ID3D11DeviceContext* context, UINT numRects, const D3D11_RECT* rects) noexcept
+{
+    D3D11_RECT mevrRects[4];
+    if (numRects >= 1 && numRects <= 4 && rects != nullptr && context != nullptr)
+    {
+        D3D11_VIEWPORT mevrViewport = {};
+        UINT mevrViewports = 1;
+        context->RSGetViewports(&mevrViewports, &mevrViewport);
+        if (mevrViewports >= 1)
+        {
+            for (UINT i = 0; i < numRects; ++i) mevrRects[i] = rects[i];
+            if (::MevrSeams::EyeScissorRects(mevrViewport.TopLeftX, mevrViewport.TopLeftY, mevrViewport.Width,
+                                             mevrViewport.Height, numRects, &mevrRects[0].left))
+                rects = mevrRects;
+        }
+    }
+    if (g_mhRealRSSetScissorRects != nullptr) g_mhRealRSSetScissorRects(context, numRects, rects);
+}
+#endif
+
 // Warp the finished color frame into 'outTex' using the captured depth. Full pipeline save/restore.
 ID3D11Texture2D* RenderDibrEye(ID3D11Texture2D* backBuffer, ID3D11Texture2D* outTex, ID3D11RenderTargetView* outRtv, float eyeScale) noexcept
 {
@@ -3088,6 +3114,17 @@ void InstallContextHooks(ID3D11DeviceContext* context) noexcept
             ME2VR::Log::Line("[DIBR] MinHook real ClearDepthStencilView=" + HexPointer(realClearDSV) +
                              " (" + std::to_string(cOk) + ")");
         }
+#if defined(MEVR_ASI)
+        // [MEVR] The real RSSetScissorRects (read before the vtable patch below): see MhRSSetScissorRects.
+        {
+            void* realScissor = vtable[kRSSetScissorRectsSlot];
+            const bool sOk = (MH_CreateHook(realScissor, reinterpret_cast<void*>(&MhRSSetScissorRects),
+                                            reinterpret_cast<void**>(&g_mhRealRSSetScissorRects)) == MH_OK) &&
+                             (MH_EnableHook(realScissor) == MH_OK);
+            ME2VR::Log::Line("[MEVR] MinHook real RSSetScissorRects=" + HexPointer(realScissor) +
+                             " (" + std::to_string(sOk) + ")");
+        }
+#endif
     }
 
     if (g_psSetShaderResourcesSlot == nullptr &&

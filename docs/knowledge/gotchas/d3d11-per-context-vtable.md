@@ -6,13 +6,15 @@ tags: [d3d11, hooks, draw-replay]
 status: stable
 timestamp: 2026-10-30T19:53:43Z
 generated: { by: claude-code/fable-5.1, at: 2026-10-30T19:53:43Z }
-bitten: [2026-10-25]
+bitten: [2026-10-25, 2026-11-30]
 ---
 
 # Symptom
 
 A hook on `ID3D11DeviceContext::Draw*` (or a Clear, Copy or Dispatch) counts far fewer calls than the frame draws; the
 recorded tail misses draws. What looked like an "overlay" drawn around our hook was d3d11's own per-context vtable.
+2026-11-30, ME2: Halcyon's vtable patch of `RSSetScissorRects` (slot 45) heard no call at all in gameplay (25 sets a
+frame go by): a fix placed in that hook did nothing until the real function was hooked inline (`MhRSSetScissorRects`).
 
 # Cause
 
