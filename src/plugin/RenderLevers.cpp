@@ -23,6 +23,7 @@
 #include "halcyon/MevrSeams.h"       // MevrSeams::PerEyeViewState, defined at the end of this file
 #include "halcyon/MevrMetricView.h"  // each pass's written frustum, for the engine's scissor rects (scissorToEye)
 #include "core/vr/WindowRect.hpp"
+#include "core/vr/OtherEyeWedge.hpp"
 #endif
 #if defined(MEVR_WITH_HALCYON_LE2)
 #include "halcyon/le2/calcview_hook.h"   // ME2's same-frame replay retries, for the 10 s line
@@ -512,6 +513,178 @@ bool WriteViewProjection(std::uint8_t* view, float const* m) noexcept {
     }
 }
 
+// ---- One Draw's blind wedge: occlusion boxes only the replayed eye sees (research/37 "The other eye's wedge") -------
+// With one engine render a frame on the first eye's own frustum, the engine's occlusion boxes (the before-lights pass's
+// batches, 0x75B9B0) and Umbra's (IssueOcclusionQueries) are drawn through that eye's matrix against its depth: a box only
+// the second eye's outer wedge holds rasterises nothing and its primitive reads "occluded", so things entering that edge
+// of the second eye appear late (core/vr/OtherEyeWedge). Inside those two calls the matrix the boxes are drawn with is
+// known; every user-pointer draw's vertices are tested at EndDrawIndexedPrimitiveUP, the query that draw belongs to is
+// marked at EndOcclusionQuery, and the marked query's read answers "visible" (the GetQueryData hook).
+using tEndDrawUp = void(void* rhi);
+using tEndOcclusionQuery = void(void* rhi, void* query);
+tEndDrawUp* gEndDrawUpOrig = nullptr;
+tEndOcclusionQuery* gEndOcclusionQueryOrig = nullptr;
+bool gWedgeHooked = false;
+std::atomic<int> gOtherEyeWedge{1};
+bool gWedgeLogged = false;   // the settings reader's first line said it once
+namespace ow = mevr::vr::other_eye_wedge;
+struct WedgeContext {
+    bool active = false;
+    float m[16] = {};
+    ow::Range range;
+};
+thread_local WedgeContext t_wedge;
+thread_local bool t_wedgePending = false;   // the current query's draw had a box only the other eye sees
+thread_local float t_umbraWedgeEye[16] = {};   // the eye matrix umbraEyeMatrix put in for this render's Umbra queries
+thread_local bool t_umbraWedgeEyeValid = false;   // ... set this render (cleared at each scene render's start)
+// The marked queries (their ID3D11Query), render thread only: few a frame, each read once a frame later.
+constexpr int kWedgeMarks = 256;
+void* gWedgeMarked[kWedgeMarks];
+std::uint32_t gWedgeMarkedAt[kWedgeMarks];
+int gWedgeMarkCount = 0;
+std::uint32_t gWedgeFrame = 0;   // before-lights passes with the rule active: a mark unread for 8 of them is dropped
+std::atomic<std::uint64_t> gWedgeDraws{0}, gWedgeGroups{0}, gWedgeMarks{0}, gWedgeRaised{0}, gWedgeDropped{0},
+    gWedgeFaults{0}, gWedgeContexts{0};
+
+void WedgeUnmark(void* key) {
+    for (int i = 0; i < gWedgeMarkCount; ++i) {
+        if (gWedgeMarked[i] == key) {
+            --gWedgeMarkCount;
+            gWedgeMarked[i] = gWedgeMarked[gWedgeMarkCount];
+            gWedgeMarkedAt[i] = gWedgeMarkedAt[gWedgeMarkCount];
+            return;
+        }
+    }
+}
+void WedgeMark(void* key) {
+    WedgeUnmark(key);
+    if (gWedgeMarkCount == kWedgeMarks) {   // drop the stale first, then the oldest
+        int write = 0;
+        for (int i = 0; i < gWedgeMarkCount; ++i) {
+            if (gWedgeFrame - gWedgeMarkedAt[i] < 8) {
+                gWedgeMarked[write] = gWedgeMarked[i];
+                gWedgeMarkedAt[write] = gWedgeMarkedAt[i];
+                ++write;
+            }
+        }
+        gWedgeDropped.fetch_add(static_cast<std::uint64_t>(gWedgeMarkCount - write), std::memory_order_relaxed);
+        gWedgeMarkCount = write;
+        if (gWedgeMarkCount == kWedgeMarks) {
+            gWedgeDropped.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+    }
+    gWedgeMarked[gWedgeMarkCount] = key;
+    gWedgeMarkedAt[gWedgeMarkCount] = gWedgeFrame;
+    ++gWedgeMarkCount;
+    gWedgeMarks.fetch_add(1, std::memory_order_relaxed);
+}
+bool WedgeTake(void* key) {
+    for (int i = 0; i < gWedgeMarkCount; ++i) {
+        if (gWedgeMarked[i] == key) {
+            WedgeUnmark(key);
+            return true;
+        }
+    }
+    return false;
+}
+
+// The rule's context for this render: one Draw a frame, its only render, the eye on its own frustum (mode 2). False
+// otherwise (nothing is tested).
+bool WedgeWanted() {
+    return gWedgeHooked && gOtherEyeWedge.load(std::memory_order_relaxed) != 0 && t_renderIndex == 0 &&
+           seam::g_oneDrawStereo.load(std::memory_order_relaxed);
+}
+bool WedgeBegin(float const* m) {
+#if defined(MEVR_WITH_HALCYON)
+    ow::Range range;
+    if (!mevr::host::metric_stereo::OtherEyeWedge(0, &range)) {
+        return false;
+    }
+    std::memcpy(t_wedge.m, m, sizeof(t_wedge.m));
+    t_wedge.range = range;
+    t_wedge.active = true;
+    t_wedgePending = false;
+    gWedgeContexts.fetch_add(1, std::memory_order_relaxed);
+    return true;
+#else
+    (void)m;
+    return false;
+#endif
+}
+void WedgeEnd() {
+    t_wedge.active = false;
+    t_wedgePending = false;
+}
+
+// The RHI's user-pointer draw in progress, tested under SEH (render thread: a fault inside a hook there ends the thread
+// behind the engine's own handler, CLAUDE.md's gotcha).
+bool WedgeTestDraw(void* rhi) noexcept {
+    __try {
+        auto* const r = static_cast<std::uint8_t*>(rhi);
+        auto const* const vertices = *reinterpret_cast<float const* const*>(r + kLayout.rhiUpVertexData);
+        int const count = *reinterpret_cast<int const*>(r + kLayout.rhiUpVertexCount);
+        int const stride = *reinterpret_cast<int const*>(r + kLayout.rhiUpVertexStride);
+        if (vertices == nullptr || count <= 0 || count > 65536 || stride < 12 || stride % 4 != 0) {
+            return false;
+        }
+        int groups = 0;
+        bool const any = ow::AnyOnlyOther(vertices, count, stride / 4, t_wedge.m, t_wedge.range, &groups);
+        gWedgeGroups.fetch_add(static_cast<std::uint64_t>(groups), std::memory_order_relaxed);
+        return any;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        gWedgeFaults.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+}
+void EndDrawUpHook(void* rhi) {
+    if (t_wedge.active && rhi != nullptr) {
+        gWedgeDraws.fetch_add(1, std::memory_order_relaxed);
+        if (WedgeTestDraw(rhi)) {
+            t_wedgePending = true;
+        }
+    }
+    gEndDrawUpOrig(rhi);
+}
+void* QueryResource(void* query) noexcept {
+    __try {
+        return query != nullptr ? *static_cast<void**>(query) : nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        gWedgeFaults.fetch_add(1, std::memory_order_relaxed);
+        return nullptr;
+    }
+}
+void EndOcclusionQueryHook(void* rhi, void* query) {
+    bool const pending = t_wedgePending;
+    t_wedgePending = false;
+    if (pending || gWedgeMarkCount != 0) {
+        if (void* const key = QueryResource(query)) {
+            if (pending) {
+                WedgeMark(key);   // the query's next read answers visible
+            } else {
+                WedgeUnmark(key);   // a query ended again without a wedge box: its old mark is void
+            }
+        }
+    }
+    gEndOcclusionQueryOrig(rhi, query);
+}
+
+// The renderer's first view's TranslatedViewProjection (+0x1D0): the matrix the before-lights pass draws its boxes with.
+bool ReadFirstViewTvp(void* renderer, float out[16]) noexcept {
+    __try {
+        auto* const r = static_cast<std::uint8_t*>(renderer);
+        auto* const views = *reinterpret_cast<std::uint8_t* const*>(r + kRendererViews);
+        if (views == nullptr || *reinterpret_cast<int const*>(r + kRendererViews + 8) <= 0) {
+            return false;
+        }
+        std::memcpy(out, views + kViewTranslatedViewProj, sizeof(float) * 16);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        gWedgeFaults.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+}
+
 void UmbraIssueQueriesInner(void* commander) {
     // umbraSharedVisibility = 2: the second eye issues no occluder queries (its visible set is the first eye's anyway);
     // the results read (command 6) then answers Umbra's pending queries as "visible" without touching the GPU.
@@ -519,9 +692,22 @@ void UmbraIssueQueriesInner(void* commander) {
         gSecondEyeQueriesSkipped.fetch_add(1, std::memory_order_relaxed);
         return;
     }
-    QueryView q;
-    if (gUmbraEyeMatrix.load(std::memory_order_relaxed) == 0 || !ReadQueryView(commander, &q)) {
+    // otherEyeWedge: the boxes are drawn with the eye's world-space matrix this hook put in (on this render's first call;
+    // a later call finds the view's parameters set and draws with the same matrix).
+    auto const issue = [commander](float const* eyeMatrix) {
+        bool const wedge = eyeMatrix != nullptr && WedgeWanted() && WedgeBegin(eyeMatrix);
         gUmbraIssueQueriesOrig(commander);
+        if (wedge) {
+            WedgeEnd();
+        }
+    };
+    QueryView q;
+    if (gUmbraEyeMatrix.load(std::memory_order_relaxed) == 0) {
+        gUmbraIssueQueriesOrig(commander);
+        return;
+    }
+    if (!ReadQueryView(commander, &q)) {
+        issue(t_umbraWedgeEyeValid ? t_umbraWedgeEye : nullptr);
         return;
     }
     if (gTranslationSign == 0) {
@@ -548,7 +734,9 @@ void UmbraIssueQueriesInner(void* commander) {
         gUmbraIssueQueriesOrig(commander);
         return;
     }
-    gUmbraIssueQueriesOrig(commander);
+    std::memcpy(t_umbraWedgeEye, eye, sizeof(eye));
+    t_umbraWedgeEyeValid = true;
+    issue(eye);
     WriteViewProjection(q.view, q.VP);  // the original bytes back (the RHI copied the matrix into its constants at once)
     gUmbraMatrixFixed.fetch_add(1, std::memory_order_relaxed);
 }
@@ -1080,9 +1268,18 @@ void PrepassHook(void* renderer) {
 }
 void BeforeLightsHook(void* renderer) {
     if (t_skipPasses) { return; }
+    // otherEyeWedge: the pass draws its occlusion boxes with the first view's TranslatedViewProjection.
+    float tvp[16];
+    bool const wedge = WedgeWanted() && renderer == t_eyeRenderer && ReadFirstViewTvp(renderer, tvp) && WedgeBegin(tvp);
+    if (wedge) {
+        ++gWedgeFrame;
+    }
     draw_replay::ScissorExempt(true);    // the engine's own occlusion boxes: the whole window (research/37)
     gBeforeLightsOrig(renderer);
     draw_replay::ScissorExempt(false);
+    if (wedge) {
+        WedgeEnd();
+    }
 }
 void DpgPassHook(void* renderer, int dpg, std::uint32_t* dirty) {
     NoteCaptureRenderer(renderer);
@@ -1629,6 +1826,7 @@ void SceneRenderHook(void* renderer) {
     gRenderThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
     bool const eyeHistory = BeginEyeHistory(renderer, index);
     t_umbraQueryIndex = 0;
+    t_umbraWedgeEyeValid = false;
     t_umbraNeverHide = (stereoNow || gRendersLastFrame.load(std::memory_order_relaxed) >= 2) &&
                        gUmbraNeverHide.load(std::memory_order_relaxed) != 0;
     t_eyeTargetW = static_cast<float>(targetInfo.sizeX);
@@ -2029,7 +2227,27 @@ void UmbraNeverHide(void* out, unsigned size, int slot) {
     }
 }
 
+int GetQueryDataInner(void* rhi, void* query, void* out, unsigned size, int wait);
+// otherEyeWedge: a query whose box only the replayed eye sees reads "visible" (never waited for: the GPU can't tell).
 int GetQueryDataHook(void* rhi, void* query, void* out, unsigned size, int wait) {
+    if (gWedgeMarkCount != 0 && out != nullptr && size >= 4 && WedgeTake(query)) {
+        int const rc = GetQueryDataInner(rhi, query, out, size, 0);
+        std::uint64_t value = 0;
+        if (rc != 0) {
+            std::memcpy(&value, out, size >= 8 ? 8 : 4);
+        }
+        if (rc == 0 || value == 0) {
+            BorrowedUmbraResult::Answer const answer = BorrowedUmbraResult::Choose(0, gUmbraSeenMax);
+            std::memcpy(out, &answer.value, size >= 8 ? 8 : 4);
+            gWedgeRaised.fetch_add(1, std::memory_order_relaxed);
+            return 1;
+        }
+        return rc;
+    }
+    return GetQueryDataInner(rhi, query, out, size, wait);
+}
+
+int GetQueryDataInner(void* rhi, void* query, void* out, unsigned size, int wait) {
     if (t_renderIndex < 0) {
         return gGetQueryDataOrig(rhi, query, out, size, wait);   // a capture render: the engine's own read, no slot's stats
     }
@@ -2418,6 +2636,21 @@ void LogStats(Snapshot const& now, Snapshot const& before) {
                 static_cast<double>(scissorSeen) / static_cast<double>(frames), static_cast<double>(scissorWidened) / static_cast<double>(frames),
                 static_cast<double>(scissorOther) / static_cast<double>(frames), static_cast<double>(scissorNoFrustum) / static_cast<double>(frames));
         }
+        std::uint64_t const wedgeContexts = gWedgeContexts.exchange(0, std::memory_order_relaxed);
+        std::uint64_t const wedgeDraws = gWedgeDraws.exchange(0, std::memory_order_relaxed);
+        std::uint64_t const wedgeGroups = gWedgeGroups.exchange(0, std::memory_order_relaxed);
+        std::uint64_t const wedgeMarks = gWedgeMarks.exchange(0, std::memory_order_relaxed);
+        std::uint64_t const wedgeRaised = gWedgeRaised.exchange(0, std::memory_order_relaxed);
+        std::uint64_t const wedgeDropped = gWedgeDropped.exchange(0, std::memory_order_relaxed);
+        std::uint64_t const wedgeFaults = gWedgeFaults.exchange(0, std::memory_order_relaxed);
+        if (wedgeContexts != 0 || wedgeMarks != 0 || wedgeFaults != 0) {
+            auto const wedgePer = [frames](std::uint64_t n) { return static_cast<double>(n) / static_cast<double>(frames); };
+            share += std::format("; the other eye's wedge (otherEyeWedge): {:.1f} query passes a frame, {:.0f} query draws "
+                "({:.0f} boxes) tested, {:.1f} queries only the other eye's wedge holds, {:.1f} reads answered visible{}{}",
+                wedgePer(wedgeContexts), wedgePer(wedgeDraws), wedgePer(wedgeGroups), wedgePer(wedgeMarks), wedgePer(wedgeRaised),
+                wedgeDropped != 0 ? std::format(", {} marks dropped unread", wedgeDropped) : std::string(),
+                wedgeFaults != 0 ? std::format(", {} faults", wedgeFaults) : std::string());
+        }
     }
     draw_replay::Stats const d = draw_replay::TakeStats();
     std::uint64_t const fallbacks = gReplayFallbacks.exchange(0, std::memory_order_relaxed);
@@ -2527,6 +2760,20 @@ bool Install(hook::Context& init) {
             hook::Install(init, "FD3D11DynamicRHI::GetQueryData", getQueryData, &GetQueryDataHook, gGetQueryDataOrig);
         if (!gQueryDataHooked) {
             log::Warn("render levers: GetQueryData hook failed; ue3QueryWait has no effect");
+        }
+    }
+    // otherEyeWedge (research/37 "The other eye's wedge"): only one Draw a frame has a blind wedge, so only with sharePass's
+    // rows and the query read hooked.
+    if (gSharePassReady && gQueryDataHooked &&
+        LeverReady("otherEyeWedge", {{row::kEndDrawUp, kEndDrawUpRva}, {row::kEndOcclusionQuery, kEndOcclusionQueryRva}},
+            kLayout.otherEyeWedgeVerified)) {
+        auto* const endDrawUp = init.ResolveTyped<tEndDrawUp>(kEndDrawUpRva);
+        auto* const endQuery = init.ResolveTyped<tEndOcclusionQuery>(kEndOcclusionQueryRva);
+        gWedgeHooked = endDrawUp != nullptr && endQuery != nullptr &&
+            hook::Install(init, "FD3D11DynamicRHI::EndDrawIndexedPrimitiveUP", endDrawUp, &EndDrawUpHook, gEndDrawUpOrig) &&
+            hook::Install(init, "FD3D11DynamicRHI::EndOcclusionQuery", endQuery, &EndOcclusionQueryHook, gEndOcclusionQueryOrig);
+        if (!gWedgeHooked) {
+            log::Warn("render levers: the RHI's query hooks failed; otherEyeWedge has no effect");
         }
     }
     if (LeverReady("umbraEyeMatrix", {{row::kUmbraIssueQueries, kUmbraIssueQueriesRva}}, kLayout.umbraQueriesVerified)) {
@@ -2871,7 +3118,21 @@ void Tick() {
             int const window = readInt(L"oneDrawWindow", 0) != 0 ? 1 : 0;  // 0 by default since 2026-11-07 (research/37)
             if (gOneDrawWindow.exchange(window, std::memory_order_relaxed) != window) {
                 log::Info("render levers: one Draw a frame renders both eyes on {} ([Performance] oneDrawWindow = {})",
-                    window != 0 ? "the symmetric window" : "each eye's own frustum (an object wholly inside the other eye's outer wedge can stay occluded)", window);
+                    window != 0 ? "the symmetric window" : "each eye's own frustum (the other eye's outer wedge: otherEyeWedge)", window);
+            }
+        }
+        {
+            // research/37 "The other eye's wedge": 1 by default since 2026-12-01 (players' reports of late objects at the
+            // right eye's edge when turning right).
+            int const wedge = readInt(L"otherEyeWedge", 1) != 0 ? 1 : 0;
+            if (gOtherEyeWedge.exchange(wedge, std::memory_order_relaxed) != wedge || !gWedgeLogged) {
+                gWedgeLogged = true;
+                log::Info("render levers: {} ([Performance] otherEyeWedge = {}){}",
+                    wedge != 0 ? "with one Draw a frame on each eye's own frustum, an occlusion box only the other eye's outer wedge "
+                                 "holds counts as visible (the first eye's depth can't test it)"
+                               : "occlusion boxes outside the rendered eye's frustum read as the GPU says (hidden: objects only in "
+                                 "the other eye's outer wedge stay occluded)",
+                    wedge, gWedgeHooked ? "" : "; not hooked, so no effect");
             }
         }
         // Default 5 since 2026-11-05 (the owner: the dev settings are the defaults): one Draw a frame, the second eye
@@ -3094,11 +3355,11 @@ bool SfrReplayRetry() noexcept {
 namespace mevr::host::render_levers {
 
 std::string SettingsJson() {
-    return std::format("{{\"umbraQueryWait\": {}, \"ue3QueryWait\": {}, \"perEyeViewState\": {}, \"perEyeOcclusion\": {}, \"umbraEyeMatrix\": {}, \"flushFirstEye\": {}, \"umbraShareResults\": {}, \"umbraNeverHide\": {}, \"keepBoundShaderStates\": {}, \"minScreenRadiusPx\": {}, \"umbraSharedVisibility\": {}, \"pCoresOnly\": {}, \"sharePass\": {}, \"shareFailed\": {}, \"replayFailed\": {}, "
+    return std::format("{{\"umbraQueryWait\": {}, \"ue3QueryWait\": {}, \"perEyeViewState\": {}, \"perEyeOcclusion\": {}, \"umbraEyeMatrix\": {}, \"flushFirstEye\": {}, \"umbraShareResults\": {}, \"umbraNeverHide\": {}, \"otherEyeWedge\": {}, \"keepBoundShaderStates\": {}, \"minScreenRadiusPx\": {}, \"umbraSharedVisibility\": {}, \"pCoresOnly\": {}, \"sharePass\": {}, \"shareFailed\": {}, \"replayFailed\": {}, "
         "\"drawReplay\": {}, \"motionBlurGuard\": {}, \"hooked\": {}}}",
         gUmbraQueryWait.load(std::memory_order_relaxed), gUe3QueryWait.load(std::memory_order_relaxed),
         gPerEyeViewState.load(std::memory_order_relaxed), gPerEyeOcclusion.load(std::memory_order_relaxed),
-        gUmbraEyeMatrix.load(std::memory_order_relaxed), gFlushFirstEye.load(std::memory_order_relaxed), gUmbraShareResults.load(std::memory_order_relaxed), gUmbraNeverHide.load(std::memory_order_relaxed), gKeepBoundShaderStates.load(std::memory_order_relaxed), gMinScreenRadiusTenths.load(std::memory_order_relaxed) / 10.0, gUmbraSharedVisibility.load(std::memory_order_relaxed), gPCoresOnly.load(std::memory_order_relaxed),
+        gUmbraEyeMatrix.load(std::memory_order_relaxed), gFlushFirstEye.load(std::memory_order_relaxed), gUmbraShareResults.load(std::memory_order_relaxed), gUmbraNeverHide.load(std::memory_order_relaxed), gWedgeHooked ? gOtherEyeWedge.load(std::memory_order_relaxed) : 0, gKeepBoundShaderStates.load(std::memory_order_relaxed), gMinScreenRadiusTenths.load(std::memory_order_relaxed) / 10.0, gUmbraSharedVisibility.load(std::memory_order_relaxed), gPCoresOnly.load(std::memory_order_relaxed),
         gSharePass.load(std::memory_order_relaxed), gShareFailed.load(std::memory_order_relaxed) ? "true" : "false",
         gReplayFailed.load(std::memory_order_relaxed) ? "true" : "false", draw_replay::StatsJson(),
 #if defined(MEVR_WITH_HALCYON) || defined(MEVR_WITH_HALCYON_LE3)

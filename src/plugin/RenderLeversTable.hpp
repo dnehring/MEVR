@@ -52,6 +52,9 @@ inline constexpr char kUmbraInstanceVisible[] = "UmbraCommander visible instance
 // umbraEyeMatrix, umbraShareResults.
 inline constexpr char kUmbraIssueQueries[] = "UmbraCommander::IssueOcclusionQueries";
 inline constexpr char kUmbraReadResult[] = "Umbra read of one query result";
+// otherEyeWedge (research/37 "The other eye's wedge"): every occlusion query's box draw and its end.
+inline constexpr char kEndDrawUp[] = "FD3D11DynamicRHI::EndDrawIndexedPrimitiveUP";
+inline constexpr char kEndOcclusionQuery[] = "FD3D11DynamicRHI::EndOcclusionQuery";
 // sharePass: the renderer kept (1, 2), the replay's tail mark and the passes (3, 5).
 inline constexpr char kDeleteRenderer[] = "FSceneRenderer deleting destructor";
 inline constexpr char kAllocateTargets[] = "FSceneRenderTargets::Allocate";
@@ -86,7 +89,7 @@ inline constexpr char const* kRowNames[] = {
     row::kDeleteRenderer, row::kAllocateTargets, row::kDpgLightTargets, row::kPrepassViews, row::kTranslucencyCheck,
     row::kBeforeLights, row::kDpgPass, row::kDpgLights, row::kForeground, row::kFinish, row::kSceneRenderTargets,
     row::kSceneFrame, row::kDepthDirty, row::kSkipBeforeLights, row::kCommanders, row::kCommanderIndex,
-    row::kCaptureScene, row::kBeginBackBuffer, row::kShowFlagBitsPerWord,
+    row::kCaptureScene, row::kBeginBackBuffer, row::kShowFlagBitsPerWord, row::kEndDrawUp, row::kEndOcclusionQuery,
 };
 
 // ---- Layouts ------------------------------------------------------------------------------------------------------------
@@ -127,6 +130,11 @@ struct Layout {
     std::size_t viewTranslatedViewProj = 0x1D0;
     std::size_t viewPreViewTranslation = 0x250;
     std::size_t viewViewProj = 0x260;
+    // otherEyeWedge: the D3D11 RHI's user-pointer draw in progress, as BeginDrawIndexedPrimitiveUP (LE1 0x99A000) stores it
+    // and EndDrawIndexedPrimitiveUP (0x99DEB0) draws it: the vertex data, the vertex count and the vertex stride.
+    std::size_t rhiUpVertexData = 0x534;
+    std::size_t rhiUpVertexCount = 0x53C;
+    std::size_t rhiUpVertexStride = 0x540;
 
     // ---- Where a game's code calls the same natives differently (each read in that game's code) ----
     // The visible-instance function is also called to keep books, not only to mark an instance visible: the size cull and
@@ -183,6 +191,10 @@ struct Layout {
     // finish's signatures (renderer, dpg, int*, uint*, flag) and (renderer, flag, dirty), and the renderer's +0x60 views,
     // +0x68 count and the view's +0xD0 projection, read in the game's own code. Hooked only with [Stereo] submitDepth = 1.
     bool depthTapsVerified = false;
+    // otherEyeWedge (research/37 "The other eye's wedge"): the RHI's user-pointer draw fields above, the two RHI functions'
+    // signatures and the occlusion query object's ID3D11Query at +0, read in the game's own code. Only one Draw a frame
+    // (sharePass 5, ME1 only) needs it: the sequels render both eyes.
+    bool otherEyeWedgeVerified = false;
 };
 
 // A development build for a sequel's first run and its A/Bs (cmake -DMEVR_RENDER_LEVERS_TRY=ON, never a landed default):
@@ -217,6 +229,7 @@ inline constexpr Layout kLayout = [] {
         l.umbraQueriesVerified = l.umbraSharedVerified = l.occlusionHistoryVerified = l.sharePassVerified =
         l.sceneCaptureVerified = true;
     l.depthTapsVerified = true;   // its taps come through sharePass's pass hooks (the group itself never runs on LE1)
+    l.otherEyeWedgeVerified = true;   // 0x99A000, 0x99DEB0, 0x99E060, 0x9A03F0 read 2026-12-01 (research/37)
     return l;
 }();
 inline constexpr char kGameName[] = "LE1";
@@ -330,6 +343,8 @@ inline constexpr std::uintptr_t kBoundShaderStateCtorRva = Row(row::kBoundShader
 inline constexpr std::uintptr_t kUmbraInstanceVisibleRva = Row(row::kUmbraInstanceVisible);
 inline constexpr std::uintptr_t kUmbraReadResultRva = Row(row::kUmbraReadResult);
 inline constexpr std::uintptr_t kUmbraIssueQueriesRva = Row(row::kUmbraIssueQueries);
+inline constexpr std::uintptr_t kEndDrawUpRva = Row(row::kEndDrawUp);                 // (rhi): draws the RHI's +0x534 vertices
+inline constexpr std::uintptr_t kEndOcclusionQueryRva = Row(row::kEndOcclusionQuery); // (rhi, query)
 
 inline constexpr std::size_t kViewStride = kLayout.viewStride;
 inline constexpr std::uintptr_t kShowFlagBitsPerWord = Row(row::kShowFlagBitsPerWord);   // 0: no renderer is eligible
@@ -375,8 +390,10 @@ static_assert(kSceneRenderRva == 0x76EE20 && kCommanderCommandRva == 0x8C34C0 &&
     kDynamicRhiRva == 0x17938C8 && kSceneFrameRva == 0x178779C && kDepthDirtyRva == 0x1795D38 &&
     kSkipBeforeLightsRva == 0x167D49C && kCommandersRva == 0x1798E88 && kCommanderIndexRva == 0x1795D28 &&
     kBoundShaderStateCtorRva == 0x9A89F0 && kUmbraInstanceVisibleRva == 0x8BE0B0 && kUmbraReadResultRva == 0xD48380 &&
-    kUmbraIssueQueriesRva == 0x8B6550,
+    kUmbraIssueQueriesRva == 0x8B6550 && kEndDrawUpRva == 0x99DEB0 && kEndOcclusionQueryRva == 0x99E060,
     "LE1's render-lever rows in engine/Addresses.hpp must keep their names and RVAs");
+static_assert(kLayout.rhiUpVertexData == 0x534 && kLayout.rhiUpVertexCount == 0x53C && kLayout.rhiUpVertexStride == 0x540 &&
+    kLayout.otherEyeWedgeVerified, "LE1's otherEyeWedge layout is the one read in 0x99A000 and 0x99DEB0");
 static_assert(kViewStride == 0x12F0 && kStateOcclusionHistory == 0xD10 && kRendererViews == 0x60 && kViewState == 0x8 &&
     kRhiAddRefBoundShaderStateSlot == 0x8A0 && kBoundShaderStateHandle == 0xC && kViewUmbraCamera == 0x4D4 &&
     kUmbraCameraImpl == 0x10 && kUmbraCameraImplParams == 0x420 && kInstanceRecordRadius == 0x38 &&

@@ -41,6 +41,12 @@ def option(name, default):
 
 
 def main():
+    # "--eye-fovs=..." is not read (each option takes its value as the next argument): refuse it rather than write the
+    # symmetric default silently (research/37 "The other eye's wedge", 2026-12-01: a whole run on the wrong eyes).
+    joined = [a for a in sys.argv[1:] if a.split("=", 1)[0] in ("--sweep", "--pitch", "--eye-height", "--yaw", "--eye-fovs", "--ipd") and "=" in a]
+    if joined:
+        print(f"{joined[0]}: give the value after a space (e.g. --eye-fovs '-54,40,44,-55,-40,54,44,-55')")
+        return 2
     sweep = option("--sweep", 0.0)
     fixed = option("--yaw", float("nan"))
     pitch = option("--pitch", 0.0)

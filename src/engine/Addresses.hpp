@@ -253,6 +253,16 @@ inline constexpr Entry kTable[] = {
         "render levers"},
     {"Umbra read of one query result", 0xD48380, Kind::Leaf, "89 91 CC 01 00 00 BA 06 00 00 00 44 89 81 C8 01", 0, 0,
         "render levers"},
+    // otherEyeWedge (research/37 "The other eye's wedge"): the RHI's vtable slots +0x5F8 and +0x588 (vtable 0x120FF00),
+    // reached only through it. EndDrawIndexedPrimitiveUP draws the vertices BeginDrawIndexedPrimitiveUP handed out (the
+    // RHI's +0x534 pointer, +0x53C count, +0x540 stride); EndOcclusionQuery(rhi, query) ends query->[0] (its ID3D11Query).
+    // Their user is "render levers (one Draw)", not "render levers": only one Draw a frame (ME1's sharePass 5) has the wedge,
+    // the sequels render both eyes, so ME2 and ME3 need no rows of these names (tests/ExeTests.cpp's same-name rule).
+    {"FD3D11DynamicRHI::EndDrawIndexedPrimitiveUP", 0x99DEB0, Kind::Function,
+        "40 53 48 83 EC 50 48 8B D9 E8 ?? ?? ?? ?? 83 BB", 0, 0, "render levers (one Draw)"},
+    {"FD3D11DynamicRHI::EndOcclusionQuery", 0x99E060, Kind::Leaf,
+        "48 8B 89 7C 01 00 00 48 85 D2 41 B8 0C 00 00 00 49 0F 44 D0 48 8B 01 48 8B 12 48 FF A0 E0 00 00", 0, 0,
+        "render levers (one Draw)"},
     {"Umbra resolve start stamp", 0x1795D40, Kind::Data, "66 0F 5A C0 F3 0F 11 05 ?? ?? ?? ?? E9 ?? ?? ?? ?? B2 01 48", 8,
         0x8C3540, "render levers"},
     {"GSceneRenderTargets", 0x167D0E0, Kind::Data, "96 80 00 00 00 48 8D 0D ?? ?? ?? ?? 89 94 24 90", 8, 0x1CEA75,

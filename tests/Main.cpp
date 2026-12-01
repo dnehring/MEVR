@@ -12616,6 +12616,8 @@ int RunScreenMatrixTests();
 int RunDepthLayerTests();
 // tests/FlareWindowTests.cpp: lens flares in life-size stereo's mode 2 (research/30 section 9.6).
 int RunFlareWindowTests();
+// tests/OtherEyeWedgeTests.cpp: one Draw's blind wedge, an occlusion box only the replayed eye sees (research/37).
+int RunOtherEyeWedgeTests();
 // tests/ConversationWorldTests.cpp: conversations in the world (research/59).
 int RunConversationWorldTests();
 // tests/ConversationExitTests.cpp: people leaving a first-person conversation (research/conversation-exits.md).
@@ -12897,6 +12899,7 @@ int main() {
     gFailures += RunScreenMatrixTests();
     gFailures += RunDepthLayerTests();
     gFailures += RunFlareWindowTests();
+    gFailures += RunOtherEyeWedgeTests();
     gFailures += RunConversationWorldTests();
     gFailures += RunConversationExitTests();
     gFailures += RunInertialTests();

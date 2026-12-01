@@ -719,3 +719,58 @@ default"): `game/SystemSettings` adds `LightEnvironmentShadows False` to its bui
 is 2, 3 or 5 (5 the default); `[SystemSettings] LightEnvironmentShadows = True` in `ASI\LE1MEVR.ini` brings them back. Applied
 in the owner's running game at 22:27:48 (`system settings: scale set ... LightEnvironmentShadows False`). [verify] in the
 headset: no character shadows in either eye, the level's own lighting unchanged.
+
+## 2026-12-01, the other eye's wedge: an occlusion box only the second eye holds reads visible (`[Performance] otherEyeWedge`)
+
+**The report.** Players see "somewhat aggressive culling" at the edge of the view, "mostly when they move their head to
+the right" (the owner, 2026-12-01). That is experiment 10's wedge, accepted on 2026-11-07 when `oneDrawWindow = 0` became
+the default: the frame's only render is the left eye's (pass 0), and its occlusion tests decide what the replayed right
+eye draws. On a Quest 3 (left eye 54 degrees left and 40 right, the right eye the mirror image) the right eye's outer 14
+degrees, the right 26% of its image, are outside the left eye's frustum. Turning right brings new things in there first,
+and they stay occluded until they reach the left eye's view. Turning left they come in on the left eye's side, which
+renders, so nothing is late: the asymmetry the players describe. The CPU frustum cull is not it (the symmetric window holds
+both eyes, experiment 10's containment line), nor `minScreenRadiusPx` (no edge preference).
+
+**Where the boxes are drawn** (read in Ghidra, LE1 2.0.0.48602; the RHI's vtable at 0x120FF00):
+- The engine's own per-primitive queries: `0x762550` batches each primitive's bounds (`FOcclusionQueryBatcher::
+  BatchPrimitive` 0x759030: origin and extent, 0x18 bytes), and the before-lights pass (0x759240) flushes the view's two
+  batchers (view +0x126C and +0x12A4) through `0x75B9B0`: per query `BeginOcclusionQuery` (+0x580), `BeginDrawIndexedPrimitiveUP`
+  (+0x5F0, 0x99A000), 8 corners of 12 bytes per primitive (origin -/+ extent, in the translated space of the view's
+  TranslatedViewProjection, set by the pass with `+0x4C0` from view +0x1D0), `EndDrawIndexedPrimitiveUP` (+0x5F8, 0x99DEB0),
+  `EndOcclusionQuery` (+0x588, 0x99E060). The same pass first draws one 8-corner box per projected shadow the same way.
+- Umbra's: `UmbraCommander::IssueOcclusionQueries` (0x8B6550), one user-pointer draw per query of Umbra's own test geometry
+  (12-byte vertices, 32-bit indices) in world space, through view +0x260, which `umbraEyeMatrix` replaces with the eye's
+  matrix around the call.
+- The read: `GetOcclusionQueryResult` (+0x268, 0x9A03F0) calls `GetQueryData` (0x9A04B0) with the query object's first
+  field (its `ID3D11Query`) and caches the result at +8 with a ready bit at +0x10; the count is divided by the MSAA samples.
+- `BeginDrawIndexedPrimitiveUP` keeps the vertex pointer at RHI +0x534, the vertex count at +0x53C and the stride at +0x540;
+  `EndDrawIndexedPrimitiveUP` draws from them.
+
+**The fix** (`core/vr/OtherEyeWedge`, unit-tested; `plugin/RenderLevers`; on by default). Inside the before-lights pass and
+Umbra's query issue of one Draw's only render, with the plan in mode 2 (`metric_stereo::OtherEyeWedge`: both eyes' tangents,
+the right eye's offset of one eye distance along the view's x), every `EndDrawIndexedPrimitiveUP` tests its corners (groups
+of 8; one convex group otherwise) through the matrix the GPU draws them with: a group wholly beyond one of the left eye's
+four clip planes but beyond none of the right eye's marks the query, `EndOcclusionQuery` keeps the mark against its
+`ID3D11Query`, and that query's next read answers "visible" (the largest Umbra count seen, else 2^20) without waiting.
+A batched query with one such box makes its whole batch visible: only more is drawn, and the replayed eye's depth test
+hides what is truly behind something. Boxes through the eye plane are left to the engine. Log: the levers line's `the
+other eye's wedge` (query passes, query draws and boxes tested, queries marked, reads answered visible). `otherEyeWedge = 0`
+is the old behaviour.
+
+**Measured on the fake headset** (2026-12-01, the players' build of main 1b5789c1 with the change; the career's latest save,
+the world paused; a still head held at six yaws 60 degrees apart, replayed with `-Fovs`; snapshots with the lever 0, 1, 0;
+the eye images compared as the mean absolute difference, 0-255, the right eye over its right 26%):
+- **A Quest 3's eyes** (`make-look-recording.py ... --eye-fovs -54,40,44,-55,-40,54,44,-55 --ipd 0.064`; the plan line
+  `runtime FOV left (-54.0, 40.0, 44.0, -55.0) right (-40.0, 54.0, 44.0, -55.0)`): at one yaw of six the right eye's strip
+  changed with the lever, 4.86 against 2.26 for the two lever-0 shots and 2.83% of its pixels by more than 24: Garrus's
+  weapon on his back, inside the strip, missing with 0 (the wall behind it drawn) and drawn with 1, nothing else. The
+  other five yaws and the left eye at every yaw: 2.2-2.5, the lever-0 pair's own noise. The levers lines: 22-76 query draws
+  (34-183 boxes) tested a frame, 0.2-3.8 queries a frame marked and answered visible, no faults, no dropped marks.
+- **Symmetric eyes** (the null driver's own +-45 degrees, the same six yaws): nothing changes anywhere (2.1-2.5 against
+  2.2-2.4), 40 query draws a frame tested and none marked: without an outer wedge the rule does nothing.
+- Not measured: the cost in frame time (a few queries a frame answered visible, so a few more draws at most) and the
+  headset's own view while turning (`notes/headset-checklist.md`, section 6).
+
+Mistake to avoid: `make-look-recording.py --eye-fovs=-54,...` (with `=`) writes the symmetric default silently; the value
+goes after a space (quoted in PowerShell: `--eye-fovs '-54,40,44,-55,-40,54,44,-55'`). The `[MEVR-STEREO]` plan line's
+`runtime FOV` says which eyes the replay gave.

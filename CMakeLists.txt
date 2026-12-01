@@ -1761,6 +1761,7 @@ if (MEVR_BUILD_TESTS)
         src/core/vr/DepthLayer.cpp
         tests/FlareWindowTests.cpp
         src/core/vr/FlareWindow.cpp
+        tests/OtherEyeWedgeTests.cpp
         tests/ConversationWorldTests.cpp
         tests/ConversationExitTests.cpp
         tests/SoundPlaceTests.cpp

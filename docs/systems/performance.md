@@ -71,7 +71,12 @@ The performance modes, how frame time is measured, and the render levers. Moved 
   owner's QA saw whole meshes drop out frame by frame in both eyes, a floor piece at Eden Prime's fires and the arms and gun
   after a look up and back, gone with the eye's own frustum, research/37's 2026-11-06 section); `oneDrawWindow = 1` is the
   symmetric window (an object only in the other eye's outer wedge then stays visible, 24% of each eye's rendered columns
-  never shown); `eyeScissor = 1` (2026-10-26, off by default) scissors each eye's scene draws to the columns it shows with
+  never shown); **`otherEyeWedge`** (default 1 since 2026-12-01, research/37 "The other eye's wedge": with each eye on its
+  own frustum the frame's only render is the left eye's, and an occlusion box only the right eye's outer wedge holds, 40-54
+  degrees right on a Quest 3, rasterises nothing against the left eye's depth, so objects entering the right edge while the
+  head turns right appeared late; the engine's query boxes (`FD3D11DynamicRHI::EndDrawIndexedPrimitiveUP` inside the
+  before-lights pass and Umbra's `IssueOcclusionQueries`) are tested against both eyes' frusta, `core/vr/OtherEyeWedge`, and
+  a query whose box only the other eye holds reads "visible"; the levers line's `the other eye's wedge` counts); `eyeScissor = 1` (2026-10-26, off by default) scissors each eye's scene draws to the columns it shows with
   the occlusion queries exempt, through scissor-on clones of the engine's rasterizer states, which keep scissoring off:
   worth 1% of GPU at the heavy cell, since the one render's visibility needs depth over the whole window and the cell
   is draw-bound; research/37's 2026-10-26 section, with the vtable re-entrancy lesson); while no record of

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "core/vr/OtherEyeWedge.hpp"
+
 #include <string>
 
 // Life-size (metric) stereo for Halcyon's two-pass stereo, all three games (research/30; the sequels: section 9): the
@@ -18,6 +20,11 @@ std::string StatusJson();
 // nothing is cut (mode 2: each eye renders its own frustum; a symmetric headset; no plan; or the render's own
 // window is not the union of the eyes' filled frusta).
 bool PassShownFraction(int pass, float out[4]);
+
+// research/37 "The other eye's wedge" ([Performance] otherEyeWedge): in mode 2 (each eye on its own frustum), the other
+// render pass's eye frustum in render pass `pass`'s NDC, with the other eye's offset along that pass's view x in game
+// units (core/vr/OtherEyeWedge). False outside mode 2, on the cinema screen or before a plan.
+bool OtherEyeWedge(int pass, mevr::vr::other_eye_wedge::Range* out);
 
 // research/78 (the per-eye depth layer): the last life-size plan's game units per real metre, as rendered (its eye distance
 // in units over the runtime's eye distance in metres: the view's units per metre times the extra depth). False before a

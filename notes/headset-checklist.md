@@ -971,6 +971,9 @@ Turn it on: the menu's Voice page > Thespian mode > Speak Shepard's lines (or `[
   the HUD panel; the Saren fight's timer still where it was. (research/53 section 5.1, the 2026-11-12 report)
 
 ## 6. Picture and performance (session: VR performance optimization)
+- [ ] The right edge when turning right (ME1, 2026-12-01, research/37 "The other eye's wedge", `[Performance] otherEyeWedge`):
+  on the Normandy and in Eden Prime, turn the head right at a normal pace: walls, crates and people at the right edge of the
+  right eye appear with the rest of the view, not a beat later; the levers line counts `the other eye's wedge`.
 - [ ] Flat screen -> world (2026-11-25, research/30 section 10, research/62 "The shadows' return"): the galaxy map's travel and
   return, a menu opening and a flat cutscene's end show black for a moment, never the last picture crossed; after a
   cutscene no shadows in one eye (the log's `the shadows are still as wanted` / `the game turned shadows back on`).

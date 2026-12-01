@@ -175,6 +175,29 @@ bool PassShownFraction(int pass, float out[4]) {
     return out[0] > 0.0f || out[1] > 0.0f || out[2] < 1.0f || out[3] < 1.0f;
 }
 
+bool OtherEyeWedge(int pass, mevr::vr::other_eye_wedge::Range* out) {
+    namespace ow = mevr::vr::other_eye_wedge;
+    if (out == nullptr || pass < 0 || pass > 1) {
+        return false;
+    }
+    std::lock_guard lock(gMutex);
+    MevrSeams::StereoPlan const& p = gStatus.plan;
+    if (!gStatus.planned || p.mode != 2 || gStatus.screen || !(p.ipdUU >= 0.0f)) {
+        return false;
+    }
+    float const* const s = p.passTan[pass];
+    float const* const o = p.passTan[1 - pass];
+    ow::Frustum const self{s[0], s[1], s[2], s[3]};
+    ow::Frustum const other{o[0], o[1], o[2], o[3]};
+    if (!ow::Usable(self) || !ow::Usable(other)) {
+        return false;
+    }
+    int const selfEye = pass == 0 ? p.pass0Eye : 1 - p.pass0Eye;
+    // The other eye is to the right of the left eye (view x right). A 0.02 NDC margin for the eyes' cant and rounding.
+    *out = ow::OtherInSelf(self, other, selfEye == 0 ? p.ipdUU : -p.ipdUU, 0.02f);
+    return true;
+}
+
 } // namespace mevr::host::metric_stereo
 
 namespace MevrSeams {
@@ -246,8 +269,9 @@ void PlanStereo(const StereoPlanInput& in, StereoPlan* out) noexcept {
         // One Draw a frame (research/37, [Performance] sharePass = 5): the frame's only render decides visibility for
         // both eyes, and its occlusion tests (the engine's own and Umbra's, bounding boxes drawn with the GPU matrix
         // against the depth buffer) see only that render's frustum: an object inside the other eye's outer wedge
-        // (18 degrees on a PS VR2) would stay "occluded" and never appear in the replayed eye. Both eyes then render
-        // on the symmetric window, which holds both frusta, at that mode's angular resolution.
+        // (18 degrees on a PS VR2) would stay "occluded" and never appear in the replayed eye. With oneDrawWindow = 1 both
+        // eyes then render on the symmetric window, which holds both frusta, at that mode's angular resolution; with 0 (the
+        // default) each eye keeps its own frustum and [Performance] otherEyeWedge answers such boxes "visible" (research/37).
         bool const oneDraw = mevr::host::render_levers::seam::g_oneDrawStereo.load(std::memory_order_relaxed) &&
                              mevr::host::render_levers::OneDrawWindow();
         // The HUD panel taking the game's UI is the same question on every game (LE1 passes it in as well).
