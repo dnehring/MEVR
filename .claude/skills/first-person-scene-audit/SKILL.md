@@ -8,6 +8,8 @@ description: Audits the first-person conversations and scripted walks (moments) 
 The audits of 2026-11-12 (research/69 "Stances from above", "Heads that look past the player", "Heads at the drawn eyes",
 "Auditing scenes by rule") are the templates. Runs go through the skill **`fake-headset-run`** (`tools/fake-headset-session.ps1`);
 this skill is what to run and how to read it. **Start offline with the scene ledger (section 00)**: it says which scenes to play.
+Context first: `docs/knowledge/first-person-dialogue/start-here.md` (who owns dialogue tuning, the owner's rules, the code map,
+the settings and the open issues); a fix found here goes to the dialogue tuning owner.
 
 ## 00. Offline first: the scene ledger (research/98)
 

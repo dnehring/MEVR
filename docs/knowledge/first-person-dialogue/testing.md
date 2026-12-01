@@ -1,0 +1,88 @@
+---
+type: Playbook
+title: First-person dialogue - how to check a change
+description: The ladder for checking a first-person dialogue change from cheapest to dearest - unit tests and the offline predictors, then the fake headset (reach a scene, the regression sets, the canaries, the walk runner, records), then one owner confirmation - with the tools, the proofs a landing needs and the traps that bit.
+tags: [conversations, first-person, testing, audit, fake-headset]
+status: living
+timestamp: 2026-12-01T18:30:00Z
+generated: { by: claude-code/opus-5.5, at: 2026-12-01T18:30:00Z }
+---
+
+# The ladder
+
+Climb only as far as the question needs; say what question a game run answers before starting it, stop once it has.
+
+1. **Unit tests** (seconds): the rules are pure. `tools/build.ps1 -Tree build-trilogy -Test` and `-Tree build-mono -Test`
+   (both before landing). Dialogue tests: WalkGuardTests, StageOnceTests, SceneTrailRingTests, the conversation-world tests,
+   ctests `mevr-scene-predict`, `mevr-stage-once-plan`, `mevr-pose-census`, `mevr-sequel-scene-census`, `mevr-scene-canaries`,
+   `mevr-le1-save`.
+2. **Offline predictors** (minutes, no game; game data goes to `scratch\`, never the repository; the skill
+   `first-person-scene-audit` walks through them):
+   - `python -I tools/scene-ledger.py run --game LE1|LE2|LE3 --scans <scan folder> --doors <door dump>`: every scene's
+     predicted findings, the error rate per kind and rule, the play-next list; `diff <before> <after>` after a rule change.
+   - `python -I tools/pose-census.py run --game ...` (research/103): every line's pops; `scene <key>` one scene.
+   - `python -I tools/stage-once-plan.py run --game LE2|LE3 ...`: every re-stage judged by stage once.
+   - `tools/conversation-scan` + `tools/conversation-scan.py` (`--verdicts`, `--set-pieces`, `--flow-list`): the classification
+     and the generated tables; `tools/sequel-scene-census.py` for the sequels.
+3. **ME1 unchanged** (minutes): for a sequels-only change, compare ME1's compiled objects before and after (both built in the
+   same tree, COFF sections without the debug ones, COMDATs by symbol; the lanes' private comparer is gone, so no tool exists
+   yet); for a core change, ME1's regression set below.
+4. **The fake headset** (15-30 min a take; the skills `fake-headset-run` for ME1 and `sequel-run` for ME2/ME3): take the run
+   lock in the background, back up saves, deploy, play, restore.
+   - **Reach a scene:** ME1 `tools/conversation-launch.ps1 <name> [-World on] [-Snapshot]` (any conversation, no save; `-Save
+     <career> [-Rewind beat.json]` from the career's plot through `tools/le1-save.py`); ME2/ME3 `tools/scene-reach.ps1 -Holder
+     <you> -Game LE2|LE3 -Scene <ledger key>` (research/99).
+   - **Regression sets:** ME1 `tools/conversation-audit.ps1` (set `tools/conversation-audit-set.json`, baseline
+     `conversation-audit-baseline.json`); ME2/ME3 `tools/sequel-conversation-audit.ps1 -Game LE2|LE3 [-StandEye 1.869]`
+     (sets `conversation-audit-set-le2.json`, `-le3.json`, their baselines).
+   - **Canaries:** `tools/scene-audit-canaries.ps1 -Game LE1|LE2|LE3`: each audit rule's broken run must fire; a rule that
+     stays quiet on its canary is blind.
+   - **The walk:** `tools/le2-halcyon-run/conversation-walk.ps1 -Holder <you> -Game LE2|LE3 -Start ... -Stances` pushes the
+     test stick as a player would (never an automatic walk).
+   - **Judge:** the live audit lines (`conversation world: audit: <rule>` on the sequels, `convo:` on ME1), the end's summary
+     JSON, the records judged by `tools/scene_audit.py`, `python tools/conversation-session.py [--game LE2|LE3]` over a session,
+     eye snapshots (`tools/snapshot.ps1`, the skill `test-loop`). After any action that can start a load, `tools/game-watch.ps1
+     -UntilWorld` (the console answers on a loading screen).
+5. **The owner** (once): a confirmation of what the numbers already passed, with a line in `notes/headset-checklist.md` saying
+   exactly what to look at, where (save slot), and what good looks like.
+
+# Reproduce a scene the owner reported
+
+1. `tools/mevr-reports.ps1 -Show <id>`: the words, map, log tail; `scene/scene-trail.json` is the last 30 s of each person
+   (place, yaw, pelvis and head at 10 Hz, every pose jump and facing decision, the absorbed events).
+2. Find the scene's key (the trail's lines, the log's `conversation world: <n> <name>` or `convo:` lines) and look it up in the
+   ledger and census (is it predicted? which rule?).
+3. Reach it (above) and record; reproduce the finding as an audit line before changing code; the fix is done when the line is
+   gone and the canary still fires.
+
+# What a landing needs
+
+Both trees `-Test` green; the scene ledger diff or the audit set re-judged; ME1 unchanged proven (or its set played); the system
+doc section appended, T49 appended, CHANGELOG appended, [Settings](settings.md) and [Open issues](open-issues.md) updated;
+`python tools/check-okf.py docs/knowledge`; `python tools/parity-ledger.py --write` if a gate or seam moved; land with
+`python tools/land-on-main.py <old-main> <commit>` (worktree lanes) or commit on main by path (shared checkout: never `git add
+-A`).
+
+# Traps that bit
+
+- **Request files reach any running game**, even another session's. Check `tools/mevr-status.ps1` and the run lock first;
+  stop when the lock refuses.
+- **Players' builds ignore the request files** unless `[Debug] requests = 1`.
+- **ME1's dancer seat at Chora's Den is unreachable by script** (Shepard falls through an unloaded chunk; the scene goes to the
+  3D screen). No seated sequel scene has been reached by script either.
+- **John02 slot 89 is a letterboxed cinematic**, not on foot. `procer_techpwrs_tutor_a` cannot be reached by script.
+- **ME3's Avina route is a bad fixture**: it puts the pawn 0.95 m above the floor (kept because its baseline was recorded from
+  it). The audit says +0.86 m while HeldWatch says 0 (HeldWatch cannot see a wrong floor).
+- **Before HEIGHT2 the runner stopped replays early**: frame counts in older records are short.
+- **The census**: two refits were fitted on the same plays; rule 8 (dialogue gestures) is [verify], seen on one scene;
+  non-human rigs (the mech) miss.
+- **ME1's audit baseline** shows two "regressions" every run since 2026-11-21 (the asari scientist's faces 13 -> 22 degrees,
+  Liara's intro "Shepard's head from the eyes"): not any lane's; rewrite with the owner's agreement.
+- **Never** `streamlevelin` (froze the game); `mevr convo pick` only with the wheel up (a pick between lines crashed).
+
+# Citations
+
+- [docs/scene-confidence-plan.md](../../scene-confidence-plan.md) (the steps: reach, rules and canaries, repeated runs, headset
+  pass, ME1's batch); research/98 (the ledger, sections 10-12), research/99 (reach), research/103 (the census), research/96 and
+  97 (the sequels' audits).
+- The skills `first-person-scene-audit`, `fake-headset-run`, `sequel-run`, `test-loop`, `agent-workflow`.

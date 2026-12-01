@@ -32,7 +32,7 @@ stream that is finished and checked in the headset leaves the table (its page st
 
 | stream | state | open first | page |
 |---|---|---|---|
-| Conversations and scenes in first person (coordinator lanes: continuity, stage once, census, walk, held height) | landed, installed | ME3's walk lifts Shepard onto furniture; seated held views on the sequels never reached | [coordinator-lanes](paused/coordinator-lanes.md) |
+| Conversations and scenes in first person (coordinator lanes: continuity, stage once, census, walk, held height) | landed, installed; tuning owned by one session since 2026-12-01 | ME3's walk lifts Shepard onto furniture; seated held views on the sequels never reached | [first-person-dialogue](../first-person-dialogue/start-here.md) (start page, open issues), [coordinator-lanes](paused/coordinator-lanes.md) |
 | ME2 conversations: the black box, per-shot lighting, Jacob's turn-away | landed | the black-box fix not seen in the headset; the lighting cause inferred, not seen | [me2-convo-black-box-and-lighting](paused/me2-convo-black-box-and-lighting.md) |
 | ME2 intro: Thespian lines, Shepard's body in held moments | landed | Thespian on ME2 and the Joker scene not run in the game | [me2-intro-thespian-and-body-in-moments](paused/me2-intro-thespian-and-body-in-moments.md) |
 | Seats like the Mako (ME1's game seats, Chora's Den) | landed | the dancer's seat unreachable by script | [seats-like-the-mako](paused/seats-like-the-mako.md) |

@@ -6,6 +6,10 @@ okf_version: "0.2"
 
 * [Work streams](workstreams/index.md) - The active lines of work, how each was addressed, what is on main and on branches, how lanes are run, and the latest status report.
 
+# First-person dialogue
+
+* [First-person dialogue](first-person-dialogue/index.md) - The start page for any session or agent touching first-person conversations on the three games: who owns them, the owner's binding rules, the architecture and code map, the settings with their defaults, how to check a change, the open issues and a lane brief.
+
 # Gotchas
 
 * [Gotchas](gotchas/index.md) - Problems that bit more than once, or cost enough that they will: the symptom in every wording it had, the cause, the fastest check, the fix in place, and the dates it bit.

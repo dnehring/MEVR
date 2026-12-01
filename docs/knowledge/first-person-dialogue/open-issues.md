@@ -1,0 +1,65 @@
+---
+type: Status
+title: First-person dialogue - open issues
+description: Everything known to be wrong, unverified or undecided in first-person conversations on 2026-12-01 - the owner's reports, the lanes' follow-ups, what was never seen in the game - each with its evidence and the check that would close it. Updated in every landing that moves one.
+tags: [conversations, first-person, status, open-issues]
+status: living
+timestamp: 2026-12-01T18:30:00Z
+generated: { by: claude-code/opus-5.5, at: 2026-12-01T18:30:00Z }
+---
+
+# How to keep this page
+
+One row per issue. When a landing closes one, delete its row and name the commit in the system doc and CHANGELOG; when the
+owner reports a new one, add it with the report's id. The installed builds on 2026-12-01: ME1 0.5.0+022dabf4-dirty, ME2 and
+ME3 2852c480 (all of the dialogue work is in both; `tools/mevr-status.ps1 -Has <commit>` tells).
+
+# The owner's reports (menu reports, all 2026-11-29, before most of the 11-29/30 fixes; none marked seen)
+
+| report | game, place | the owner's words, short | known so far | next |
+|---|---|---|---|---|
+| 2026-11-29-173718-LE1 | ME1, Citadel (BIOA_STA00) | First person with Ashley fails; she "likely has to turn around to face me" | the log classes `cha00_humanfemale_ashley_dlg` a set piece, so it goes to the 3D screen (`worldSetPieces = screen`); the report's headline is a crash in `MassEffect3.exe`, which does not match an ME1 run: read it before trusting it | why the scan calls it framed; whether the set-piece rule is too wide |
+| 2026-11-29-204442-LE2 | ME2, the shuttle | starts as a cinematic; "when I'm in the actual shuttle it should go into first person" | not investigated; seated, a ride (authored seated scenes keep head tracking and refuse traversal, CLAUDE.md) | reach it; the seat and ride rules on the sequels |
+| 2026-11-29-203801-LE2 | ME2, after saving the service personnel | the cinematic "should be a first person experience" | not investigated | find the scene, its verdict, why the 3D screen |
+| 2026-11-29-203115-LE2 | ME2, Jacob's meeting | start off the mark and you can't move; Shepard seen in third person | before `worldStartPlace = scene` (f5d9cfa9) and the walk rule; possibly fixed | replay the meeting on the fake headset |
+| 2026-11-29-203333-LE2 | ME2, Jacob | lighting changes on a cadence | the director's per-shot lighting, off while held since 76d063b1 (`worldLighting` 0); the cause inferred, not seen | the owner's eye or a snapshot pair |
+| 2026-11-29-193916-LE2 | ME2, Jacob | a black box round the view | fixed in aaa02837 (the held view fills the headset), not seen in the headset | [its page](../workstreams/paused/me2-convo-black-box-and-lighting.md) |
+| 2026-11-29-204717-LE2 | ME2, the Illusive Man's hologram | an idea: reveal his world as the scanner goes up | a design idea, not a bug | ask the owner whether it is wanted |
+
+# The lanes' follow-ups (coordinator's page, 2026-11-30)
+
+1. **ME3's walk lifts Shepard onto furniture** (HEIGHT2): +0.45 then +0.54 m over four frames at Aria's booth, +0.99 m in one
+   frame at Avina's kiosk; the walk's audit counted no ledge. Fix in the shared guard (`core/vr/WalkGuard`,
+   `game/ConversationWalk`): refuse a rise past a step height like a ledge. Check: `tools/sequel-conversation-audit.ps1 -Game
+   LE3 -StandEye 1.869` on Aria and Avina, the `eye-height` rule quiet.
+2. **The sequels' seated held view was never reached** (HEIGHT2): Aria's seated lines not reached; the old seat detection
+   flickered 18 times. Needs a seat fixture per game. ME1's Chora's Den seat: the shared `SeatedBody` with `StepSeat` setting
+   the eye (f5781ea5), never seen; the seat may face about 175 degrees off; a few-cm `cw::SeatScale` against `BodyScaleNow`
+   mismatch possible; ME2/ME3 seats have no `StepSeat` yet.
+3. **ME3's moments have no live audit**; the Purgatory drink said its stand but the host drew no held frame. Replay once and
+   read `floor lock: a held view stands` / `the held view ended` in the host log.
+4. **ME3's Avina route is a bad fixture** (0.95 m above the floor): a new route from the ride's arrival and a new baseline.
+5. **RUNS2 partial**: ME3 19 plays of 6 scenes, 53% with a finding no baseline excuses (Oraka's too-close and speaker-behind,
+   the wounded batarian's in-a-line and face-off-you, Aria's seat in-a-line); ME2's set rerun with per-entry keys not played
+   (research/98 section 12.3).
+6. **What reset ME2's DesiredRange to Auto** (not dialogue, but ME2's float swap chain follows it).
+7. **The pose census**: rule 8 seen on one scene only (confirm on `noras_starter_h`); the mech's rig misses; ME3 never checked
+   in the game.
+8. **The true walk-in skip** is not built (`worldPoseWalkIn = hold` is only an A/B).
+9. **ME1's audit baseline**: the two standing "regressions" ([Testing](testing.md) "Traps").
+
+# Never seen in the headset
+
+All of continuity (POSE1), stage once (STAGE1), ME1 on the continuity core and the walking rule (ME1CONT, WALK2), the held
+height (HEIGHT1/2), ME2's black-box and lighting fixes. The owner planned a dialogue test on the evening of 2026-11-30; no
+results had reached the coordinator by 2026-12-01. `notes/headset-checklist.md` "Galaxy map, conversations" lists the checks.
+
+# Decisions waiting on the owner
+
+See [Settings](settings.md) "Waiting on the owner": ratifying the continuity and stage-once keys on by default, ME1's walking
+rule's triggers, and the two options left off.
+
+# Citations
+
+- `tools/mevr-reports.ps1` (the inbox `%LOCALAPPDATA%\MEVR\reports\inbox`); [the coordinator's lanes](../workstreams/paused/coordinator-lanes.md);
+  research/69 item 50 (HEIGHT1/2), research/98 section 12 (RUNS2), research/103 (the census), research/76 sections 11-12 (seats).

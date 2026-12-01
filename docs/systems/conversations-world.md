@@ -3,6 +3,10 @@
 
 First-person conversations and moments (ME1's, the rules the sequels' `game/SequelConversationWorld` follows), the body in scenes, and the audit. Moved verbatim from CLAUDE.md on 2026-11-27 (its "Systems" table is the map of these files); keep it current when the system changes.
 
+**New here? Start at [docs/knowledge/first-person-dialogue](../knowledge/first-person-dialogue/start-here.md)** (2026-12-01): who owns
+the tuning, the owner's binding rules, a code map, the settings with their defaults, how to check a change, the open issues and
+a lane brief. This file is the long form behind it.
+
 ## Conversations in the world, first person
 
 - LE1 conversations in the world, first person ([research/59](../../research/59-conversations-in-world.md), HostServices v33
