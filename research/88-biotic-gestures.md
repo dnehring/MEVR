@@ -608,4 +608,14 @@ Sabotage, the lift the Combat Drone, the slam the Sentry Turret; ME3 answers "na
 observed by the log, as for every ME3 cast). The TECH card and the orange hand with its ring seen in the eyes (snapshots
 `2026-12-01_15-19-09-000-powerhint`, `..._15-23-17-080-left`). Restored with 0 differences. The card showed Sabotage as
 "Hacking": ME3's shown names for `Hacking`, `ProtectorDrone` and `GethShieldBoost` are now Sabotage, Defense Drone and Defense
-Matrix. Not checked: ME1 in a game; the effects on the target (the casts' requests only); the headset.
+Matrix. Not checked: the effects on the target (the casts' requests only); the headset.
+
+**In ME1 on the fake headset** (2026-12-01, session `2026-12-01_16-06-09-tech`; `tools/biotics-check-le1.ps1` with `$Tile =
+'Tech'`: UNC20 on foot, god mode, four hostile soldiers 20 m ahead, every bonus talent, 84, 86, 91, 93, 98 and 99 among them):
+the Tech tile's assignment was the table's, Neural Shock included (talent 98 or 99); Shield Boost was not on the roster (the
+chest had nothing). The wheel read Biotics, Tech, Overkill, No power. The replayed recording cast, each at a soldier 19.6-20.1 m
+off, locked by the left hand or the automatic pick: the push Overload, the pull AI Hacking, the slam Damping, the fist punch
+Sabotage, the fist yank Neural Shock (`started`); the beacon powers (Overload, Damping, Sabotage: ME1's camera-trace place
+powers) took the locked soldier's place. The motions with nothing on them (lift, fist lift, fist slam) refused by name; the lift
+without the trigger cast nothing. The TECH card seen in the eyes (snapshot `2026-12-01_16-09-04-752-powerhint`); the hand's glow
+not caught (the hand out of the eye at the snapshot). Restored: saves, settings and the installed build as before.
