@@ -46,7 +46,17 @@ struct Shell {
     std::vector<float> lineDist;
     std::vector<std::vector<std::uint32_t>> chains;  // version 2: the mesh's plate lines, point indices from the elbow's end
     std::vector<std::vector<LineSample>> lines;      // version 3: the normal map's plate lines
+    std::vector<std::vector<LineSample>> streams;    // version 4: the channels (streams along the forearm, steered by the lines)
     std::size_t Points() const { return first.empty() ? 0 : first.size() - 1; }
+};
+
+// A vertex of a plate line or a channel on the posed surface (LineVertices).
+struct LineVertex {
+    ik::Vec3 pos;
+    ik::Vec3 normal;
+    std::uint32_t corner = 0;  // a point of its triangle (for its part and its place along the arm)
+    bool start = false;        // the first of its line
+    bool stream = false;       // a channel's (else a plate line's)
 };
 
 // Nullopt (with `why`) for anything that isn't the builder's file: a wrong magic or version, a truncated record, an index or
@@ -71,5 +81,9 @@ void Pose(Shell const& shell, std::span<int const> carrierBone, std::span<ik::Tr
 // A plate line's sample on the posed surface: its triangle's posed corners blended by its weights (and their normals). False for a
 // sample whose triangle is out of range.
 bool PlaceSample(Shell const& shell, Posed const& posed, LineSample const& sample, ik::Vec3& point, ik::Vec3& normal);
+
+// Every channel's (and, with `plateLines`, every plate line's: the mesh's chains and the normal map's) vertices on the posed surface,
+// each line's first placed vertex flagged (a sample that can't be placed is skipped without joining two lines). Appended to `out`.
+void LineVertices(Shell const& shell, Posed const& posed, bool plateLines, std::vector<LineVertex>& out);
 
 } // namespace mevr::vr::arm_shell

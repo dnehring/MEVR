@@ -403,6 +403,7 @@ struct ShellState {
     float strength = 1.0f;
     bool sentVfx = false;
     std::vector<vr::vfx::ShellPoint> dots;
+    std::vector<vr::arm_shell::LineVertex> lineVertices;
     std::string dumpTo;  // `shell dump <file>`: what the host is sent next tick, written there (then cleared)
     ue3::Object* asset = nullptr;  // the body's mesh the pieces were loaded for
     std::vector<ShellPiece> pieces;
@@ -690,27 +691,15 @@ void Tick(ShellPublish publishShell) {
                     i < s.along.size() ? s.along[i] : 0.0f, i < s.lineDist.size() ? s.lineDist[i] : 1e3f);
             }
             if (!gShell.skin) continue;
-            for (auto const& chain : s.chains) {
-                for (std::size_t k = 0; k < chain.size(); ++k) {
-                    std::uint32_t const p = chain[k];
-                    toPoint(gShell.posed.points[p], gShell.posed.normals[p],
-                        static_cast<std::uint8_t>((p < piece.pointKind.size() ? piece.pointKind[p] : 3) | vr::vfx::kShellLine |
-                                                  (k == 0 ? vr::vfx::kShellLineStart : 0)),
-                        p < s.along.size() ? s.along[p] : 0.0f, 0.0f);
-                }
-            }
-            for (auto const& line : s.lines) {
-                bool first = true;  // the first sample placed starts the line (a skipped one must not join it to the last line)
-                for (std::size_t k = 0; k < line.size(); ++k) {
-                    ik::Vec3 at, n;
-                    if (!vr::arm_shell::PlaceSample(s, gShell.posed, line[k], at, n)) continue;
-                    std::uint32_t const corner = s.triangles[static_cast<std::size_t>(line[k].triangle) * 3];
-                    toPoint(at, n,
-                        static_cast<std::uint8_t>((corner < piece.pointKind.size() ? piece.pointKind[corner] : 3) | vr::vfx::kShellLine |
-                                                  (first ? vr::vfx::kShellLineStart : 0)),
-                        corner < s.along.size() ? s.along[corner] : 0.0f, 0.0f);
-                    first = false;
-                }
+            // The channels, then the plate lines (core/vr/ArmShell LineVertices; the preview's --shell builds the same).
+            gShell.lineVertices.clear();
+            vr::arm_shell::LineVertices(s, gShell.posed, true, gShell.lineVertices);
+            for (vr::arm_shell::LineVertex const& v : gShell.lineVertices) {
+                std::uint8_t const part = v.corner < piece.pointKind.size() ? piece.pointKind[v.corner] : 3;
+                toPoint(v.pos, v.normal,
+                    static_cast<std::uint8_t>(part | vr::vfx::kShellLine | (v.start ? vr::vfx::kShellLineStart : 0) |
+                                              (v.stream ? vr::vfx::kShellStream : 0)),
+                    v.corner < s.along.size() ? s.along[v.corner] : 0.0f, 0.0f);
             }
         }
         vr::vfx::ArmShellHeader header;

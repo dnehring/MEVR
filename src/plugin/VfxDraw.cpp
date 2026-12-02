@@ -43,7 +43,7 @@ cbuffer Frame : register(b0) {
     float4 depthInfo;     // the engine's device depth d = x + y / z (z in game units, z of them a metre); y 0: metres already
     float4 depthUv;       // xy the part of the depth texture the viewport covers (its top left)
     float4 move;          // the player's move (research/86 9.11): xy where the dash heads in the viewport (uv), z tunnel, w streak
-    float4 palAlt[20];    // the frame's palettes 1..4 (a kit's own colours: the bolt's kinds, the tech hand), each hot, bright, biotic, deep, smoke
+    float4 palAlt[35];    // the frame's palettes 1..7 (a kit's own colours: the bolt's kinds, the tech hand, the arm's zones), each hot, bright, biotic, deep, smoke
 };
 cbuffer PassParams : register(b1) {
     float4 texel;         // xy the source's texel, zw the destination's size
@@ -61,7 +61,7 @@ struct SpriteGpu {
     float seed;
     float heat;
     float distort;
-    uint palette;         // 0 the draw's (palHot ..), 1..4 palAlt's
+    uint palette;         // 0 the draw's (palHot ..), 1..7 palAlt's
     float2 pad;
 };
 struct TrailGpu {
@@ -112,7 +112,7 @@ float DepthTest(float2 svpos, float depth, float tolerance) {
 
 // A palette's colour (`which`: 0 hot, 1 bright, 2 biotic, 3 deep, 4 smoke): palette 0 the draw's, 1..4 the frame's own.
 float3 Pal(uint p, uint which) {
-    if (p >= 1 && p <= 4) return palAlt[(p - 1) * 5 + which].rgb;
+    if (p >= 1 && p <= 7) return palAlt[(p - 1) * 5 + which].rgb;
     if (which == 0) return palHot.rgb;
     if (which == 1) return palBright.rgb;
     if (which == 2) return palBiotic.rgb;
@@ -570,9 +570,10 @@ struct Constants {
     float depthInfo[4];
     float depthUv[4];
     float move[4];
-    float palAlt[20][4];
+    float palAlt[35][4];  // vr::vfx::kPalettes - 1 palettes of 5 colours
 };
 static_assert(sizeof(Constants) % 16 == 0);
+static_assert(sizeof(Constants::palAlt) / sizeof(float[4]) == (vr::vfx::kPalettes - 1) * 5, "the shader's palAlt holds every palette but 0");
 
 struct PassConstants {
     float texel[4];

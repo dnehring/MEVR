@@ -8,6 +8,7 @@
 //     mevr-vfx-preview <out folder> --bolt throw|pull|warp [--distance <m>]   the bolt kit (core/vr/VfxBolt, research/86 section 10):
 //         the cast from the raised left palm to the target box, first person and from the side, as strips and a few large frames
 #include "core/PngFile.hpp"
+#include "core/vr/ArmShell.hpp"
 #include "core/vr/VfxBolt.hpp"
 #include "core/vr/VfxDash.hpp"
 #include "plugin/VfxDraw.hpp"
@@ -460,6 +461,39 @@ int ArmFrozen(int argc, char** argv) {
     }
     std::vector<vfx::ShellPoint> points(count);
     std::memcpy(points.data(), bytes.data() + 20 + headerSize, static_cast<std::size_t>(count) * pointSize);
+    // `--shell <file>`: the lines rebuilt from a (newer) shell file of the same mesh over the dump's posed surface (its first points,
+    // in the shell's order: one piece), as the probe would send them; the shell's cut is worked without a game run.
+    if (std::string const shellPath = arg("--shell"); !shellPath.empty()) {
+        std::ifstream sf(shellPath, std::ios::binary);
+        std::string const shellBytes((std::istreambuf_iterator<char>(sf)), std::istreambuf_iterator<char>());
+        std::string why;
+        auto const shell = mevr::vr::arm_shell::Parse(shellBytes, &why);
+        if (!shell || shell->Points() > points.size()) {
+            std::fprintf(stderr, "%s: %s\n", shellPath.c_str(), shell ? "more points than the dump's surface" : why.c_str());
+            return 1;
+        }
+        std::size_t const n = shell->Points();
+        mevr::vr::arm_shell::Posed posed;
+        for (std::size_t i = 0; i < n; ++i) {
+            posed.points.push_back({points[i].pos.x, points[i].pos.y, points[i].pos.z});
+            posed.normals.push_back({points[i].normal.x, points[i].normal.y, points[i].normal.z});
+        }
+        std::vector<mevr::vr::arm_shell::LineVertex> verts;
+        mevr::vr::arm_shell::LineVertices(*shell, posed, true, verts);
+        std::vector<vfx::ShellPoint> rebuilt(points.begin(), points.begin() + static_cast<std::ptrdiff_t>(n));
+        for (auto const& v : verts) {
+            vfx::ShellPoint sp;
+            sp.pos = {static_cast<float>(v.pos.x), static_cast<float>(v.pos.y), static_cast<float>(v.pos.z)};
+            sp.normal = {static_cast<float>(v.normal.x), static_cast<float>(v.normal.y), static_cast<float>(v.normal.z)};
+            std::uint8_t const part = v.corner < n ? static_cast<std::uint8_t>(points[v.corner].kind & vfx::kShellPart) : 3;
+            sp.kind = static_cast<std::uint8_t>(part | vfx::kShellLine | (v.start ? vfx::kShellLineStart : 0) | (v.stream ? vfx::kShellStream : 0));
+            sp.along = v.corner < n ? points[v.corner].along : 0.0f;
+            sp.lineDist = 0.0f;
+            rebuilt.push_back(sp);
+        }
+        points = std::move(rebuilt);
+        count = static_cast<std::uint32_t>(points.size());
+    }
     header.mode = 1;
     if (!arg("--layers").empty()) header.layers = static_cast<std::uint8_t>(std::atoi(arg("--layers").c_str()));
     if (!arg("--strength").empty()) header.strength = std::strtof(arg("--strength").c_str(), nullptr);

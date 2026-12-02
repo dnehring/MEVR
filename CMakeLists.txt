@@ -2295,6 +2295,9 @@ if (MEVR_BUILD_TESTS)
         src/core/PngFile.cpp
         src/core/vr/VfxDash.cpp
         src/core/vr/VfxBolt.cpp
+        src/core/vr/ArmShell.cpp
+        src/core/ik/Rigid.cpp
+        src/core/ik/Ik.cpp
         src/plugin/VfxDraw.cpp
     )
     target_include_directories(mevr-vfx-preview PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)

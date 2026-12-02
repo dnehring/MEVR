@@ -66,7 +66,7 @@ std::optional<Shell> Parse(std::string_view bytes, std::string* why) {
     }
     Reader in(bytes.substr(8));
     std::uint32_t const version = in.Get<std::uint32_t>();
-    if (version < 1 || version > 3) {
+    if (version < 1 || version > 4) {
         return fail("an unknown version");
     }
     Shell shell;
@@ -168,15 +168,16 @@ std::optional<Shell> Parse(std::string_view bytes, std::string* why) {
             shell.chains.push_back(std::move(chain));
         }
     }
-    if (version >= 3) {
+    // Version 3's plate lines and version 4's channels: the same record, a list of samples each.
+    auto readLines = [&](std::vector<std::vector<LineSample>>& into) {
         std::uint32_t const lineCount = in.Get<std::uint32_t>();
         if (!in.Ok() || lineCount > 100000) {
-            return fail("a bad line count");
+            return false;
         }
         for (std::uint32_t l = 0; l < lineCount; ++l) {
             std::uint16_t const length = in.Get<std::uint16_t>();
             if (!in.Ok() || in.Left() / 12 < length) {
-                return fail("a truncated line");
+                return false;
             }
             std::vector<LineSample> line(length);
             for (LineSample& s : line) {
@@ -184,11 +185,18 @@ std::optional<Shell> Parse(std::string_view bytes, std::string* why) {
                 s.b0 = in.Get<float>();
                 s.b1 = in.Get<float>();
                 if (!in.Ok() || s.triangle >= triangleCount || !Sane(s.b0, 1.01f) || !Sane(s.b1, 1.01f)) {
-                    return fail("a line sample out of range");
+                    return false;
                 }
             }
-            shell.lines.push_back(std::move(line));
+            into.push_back(std::move(line));
         }
+        return true;
+    };
+    if (version >= 3 && !readLines(shell.lines)) {
+        return fail("a bad plate line");
+    }
+    if (version >= 4 && !readLines(shell.streams)) {
+        return fail("a bad channel");
     }
     if (!in.Ok()) {
         return fail("truncated lines");
@@ -211,6 +219,38 @@ bool PlaceSample(Shell const& shell, Posed const& posed, LineSample const& sampl
     double const length = ik::Length(n);
     normal = length > 1e-9 ? n * (1.0 / length) : ik::Vec3{};
     return true;
+}
+
+void LineVertices(Shell const& shell, Posed const& posed, bool plateLines, std::vector<LineVertex>& out) {
+    auto samples = [&](std::vector<std::vector<LineSample>> const& lines, bool stream) {
+        for (auto const& line : lines) {
+            bool first = true;
+            for (LineSample const& s : line) {
+                LineVertex v;
+                if (!PlaceSample(shell, posed, s, v.pos, v.normal)) continue;
+                v.corner = shell.triangles[static_cast<std::size_t>(s.triangle) * 3];
+                v.start = first;
+                v.stream = stream;
+                first = false;
+                out.push_back(v);
+            }
+        }
+    };
+    samples(shell.streams, true);
+    if (!plateLines) return;
+    for (auto const& chain : shell.chains) {
+        for (std::size_t k = 0; k < chain.size(); ++k) {
+            std::uint32_t const p = chain[k];
+            if (p >= posed.points.size()) continue;
+            LineVertex v;
+            v.pos = posed.points[p];
+            v.normal = posed.normals[p];
+            v.corner = p;
+            v.start = k == 0;
+            out.push_back(v);
+        }
+    }
+    samples(shell.lines, false);
 }
 
 std::vector<std::pair<std::uint32_t, std::uint32_t>> Edges(Shell const& shell) {

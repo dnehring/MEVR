@@ -261,12 +261,14 @@ void TestChannels() {
             p.pos = {0.02f * static_cast<float>(i), 1.0f, z};
             p.normal = {0.0f, 0.0f, nz};
             p.kind = static_cast<std::uint8_t>(kit::kShellLine | (i == 0 ? kit::kShellLineStart : 0));
+            p.along = 0.5f;  // mid forearm (the elbow's end fades out)
             points.push_back(p);
         }
     };
     kit::ShellPoint surface;
     surface.pos = {0.0f, 1.0f, -0.4f};
     surface.normal = {0.0f, 0.0f, 1.0f};
+    surface.along = 0.5f;
     points.push_back(surface);
     line(-0.4f, 1.0f);  // faces the eye at the origin's height
     kit::Settings settings;
@@ -288,6 +290,16 @@ void TestChannels() {
     kit::AppendArmSkin(header, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, 1.0f, settings, away);
     CHECK(away.trails.empty() && away.sprites.empty());
     CHECK(facing >= 2);
+    // The same line at the elbow's end (where the shell is cut) fades out: nothing drawn.
+    points.clear();
+    points.push_back(surface);
+    line(-0.4f, 1.0f);
+    for (auto& p : points) p.along = 0.0f;
+    kit::Frame elbow;
+    kit::AppendArmSkin(header, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, 1.0f, settings, elbow);
+    bool dark = true;
+    for (auto const& t : elbow.trails) dark = dark && t.opacity <= 1e-6f;
+    CHECK(dark);
     kit::Frame none;
     header.mode = 0;
     CHECK(kit::AppendArmSkin(header, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, 1.0f, settings, none) == 0);

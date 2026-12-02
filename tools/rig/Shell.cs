@@ -12,7 +12,8 @@
 // (version 3) f32 lineDist (game units to the nearest plate line); u32 triangleCount, per triangle u32 x3 (indices into the
 // points); (version 2) u32 chainCount, per chain u16 length then u32 point indices (a plate line in the mesh, from the elbow's end
 // toward the hand); (version 3) u32 lineCount, per line u16 length then per sample u32 triangle, f32 b0, f32 b1 (a plate line in
-// the normal map, each sample in a triangle: b0 for its first corner, b1 the second, the rest the third; TextureLines.cs).
+// the normal map, each sample in a triangle: b0 for its first corner, b1 the second, the rest the third; TextureLines.cs);
+// (version 4) u32 streamCount, per stream the same as a line (the channels: Streams.cs, from the elbow's end toward the hand).
 //
 // A point is one place on the surface: the GPU's vertices that share a position (split for their UVs or their normals) are one
 // point. A plate line is where the artist split the normals (a hard edge between two faces: a plate's edge, a groove) or where a
@@ -358,6 +359,12 @@ internal static class Shell
             if (Vector3.Dot(normals[pt], radial) > 0f) ++outward;
         }
         float sign = outward * 2 >= points.Count ? 1f : -1f;
+        // The channels (version 4, Streams.cs): streams along the forearm over this surface, steered by its plate lines.
+        var bindPos = points.Select(p => data[first[p]].Position).ToList();
+        var bindNormals = normals.Select(n => n * sign).ToList();
+        var steering = textureLines.Lines.Select(l => (IReadOnlyList<Vector3>)l.Select(SampleAt).ToList())
+            .Concat(chains.Select(c => (IReadOnlyList<Vector3>)c.Select(p => data[first[points[p]]].Position).ToList())).ToList();
+        var streams = Streams.Make(bindPos, bindNormals, tris, steering, e0, axis, axisLen, out string streamNote);
         // The carriers: every bone a kept point rides on.
         var carrierOf = new Dictionary<int, int>();
         var carriers = new List<int>();
@@ -375,7 +382,7 @@ internal static class Shell
         using (var w = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true))
         {
             w.Write(Encoding.ASCII.GetBytes("MEVRSH01"));
-            w.Write(3u);
+            w.Write(4u);
             w.Write((uint)lod.NumVertices);
             w.Write((ushort)mesh.RefSkeleton.Length);
             w.Write((ushort)carriers.Count);
@@ -428,14 +435,25 @@ internal static class Shell
                     w.Write(s.B1);
                 }
             }
+            w.Write((uint)streams.Count);
+            foreach (var channel in streams)
+            {
+                w.Write((ushort)Math.Min(channel.Count, 65535));
+                foreach (var s in channel.Take(65535))
+                {
+                    w.Write((uint)s.Triangle);
+                    w.Write(s.B0);
+                    w.Write(s.B1);
+                }
+            }
         }
         float lineLength = chains.Sum(Length);
         string summary = string.Format(CultureInfo.InvariantCulture,
             "{0} points ({1} GPU vertices), {2} triangles, {3} bones; plate lines in the mesh: {4} hard edges, {5} open borders, {6} chains of " +
-            "{7:0} cm; in the textures: {8} lines of {9:0} cm ({10}); normals {11:0}% out{12}",
+            "{7:0} cm; in the textures: {8} lines of {9:0} cm ({10}); channels: {11}; normals {12:0}% out{13}",
             points.Count, Enumerable.Range(0, count).Count(v => point[placeOf[v]] >= 0), tris.Count / 3, carriers.Count,
             hard, borders, chains.Count, lineLength, textureLines.Lines.Count, textureLength, string.Join("; ", textureLines.Notes),
-            100.0 * outward / points.Count, sign < 0 ? " (flipped)" : "");
+            streamNote, 100.0 * outward / points.Count, sign < 0 ? " (flipped)" : "");
         return (stream.ToArray(), summary);
     }
 }

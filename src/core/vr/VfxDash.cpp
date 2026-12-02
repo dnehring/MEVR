@@ -1319,152 +1319,50 @@ float Facing(ShellPoint const& p, XrVector3f eye) {
     return d > 1e-4f ? Dot(p.normal, to) / d : 0.0f;
 }
 
-// Stage 1 (research/106 section 10): energy along the armour's own plate lines. Each line a run of ribbons that keep their width and
-// heat (Trail::even), lifted 1.5 mm off the plates, in three layers: a wide violet glow (the channel's body), a white-blue core in
-// it, and electric filaments crackling along it (jittered off the line in the plate's plane, re-struck a dozen times a second);
-// pulses flowing toward the hand (the heat rising as one passes, gently: a step from one ribbon to the next read as dashes, round
-// one), sparks riding the lines. Finer on the hand. A segment longer than kJump is a jump between two lines (a skipped sample, an
-// island's edge): the line breaks there. The far side of the arm left out by the normals (ME1 gives the effects no depth).
-void AppendChannels(ShellPoint const* points, std::size_t count, XrVector3f eye, float t, float strength, Settings const& s, Frame& out) {
-    constexpr float kLift = 0.0015f;    // metres off the plate
-    constexpr float kCore = 0.0030f;    // the hot core's width (its halo three times it)
-    constexpr float kGlow = 0.0065f;    // the violet body's width (its halo three times it: about 2 cm across)
-    constexpr float kFilament = 0.0007f;
-    constexpr float kJitter = 0.0035f;  // how far a filament strays off the line
-    constexpr float kSpacing = 0.26f;   // metres between pulses along a line
-    constexpr float kSpeed = 0.22f;     // metres a second toward the hand
-    constexpr float kJump = 0.03f;      // metres: a longer segment is a break in the line
-    constexpr float kSparkEvery = 0.05f;
-    constexpr int kPiece = kTrailPoints - 1;  // segments a ribbon carries (its eight points on the line's own vertices)
-    std::uint32_t lineIndex = 0;
-    std::uint32_t const strike = static_cast<std::uint32_t>(std::max(0.0f, t * 12.0f));  // the filaments' shape, re-struck 12 times a second
-    auto lifted = [&](std::size_t k) { return Add(points[k].pos, Mul(points[k].normal, kLift)); };
-    // A run [start, end) of a line's vertices with no jump in it.
-    auto drawRun = [&](std::size_t start, std::size_t end, std::uint32_t runIndex) {
-        if (end - start < 2) return;
-        std::vector<float> at(end - start, 0.0f);  // distance along the run at each vertex
-        for (std::size_t k = start + 1; k < end; ++k) at[k - start] = at[k - start - 1] + Length(Sub(points[k].pos, points[k - 1].pos));
-        float const length = at.back();
-        if (length < 0.01f) return;
-        float const seed = Hash(runIndex, 977);
-        auto pulse = [&](float d) {
-            float phase = (d - t * kSpeed) / kSpacing + seed * 3.0f;
-            phase -= std::floor(phase);
-            float const x = (phase - 0.5f) * 2.2f;  // a broad swell, not a blip
-            return std::exp(-x * x);
-        };
-        for (std::size_t k = start; k + 1 < end; k += kPiece) {
-            std::size_t const last = std::min(k + kPiece, end - 1);
-            float seen = -1.0f;
-            for (std::size_t v = k; v <= last; ++v) seen = std::max(seen, Facing(points[v], eye));
-            if (seen < 0.02f) continue;  // the far side
-            std::uint8_t const part = static_cast<std::uint8_t>(points[k].kind & kShellPart);
-            float const fine = part == 1 || part == 2 ? 0.6f : 1.0f;  // the wrist's and the fingers' lines are finer
-            float const d = 0.5f * (at[k - start] + at[last - start]);
-            float const bump = pulse(d);
-            float const fade = Ss(0.02f, 0.25f, seen);
-            auto place = [&](Trail& tr, float jitter, std::uint32_t salt) {
-                for (int j = 0; j < kTrailPoints; ++j) {
-                    float const u = static_cast<float>(j) / static_cast<float>(kTrailPoints - 1);
-                    float const pos = u * static_cast<float>(last - k);
-                    std::size_t const a = k + static_cast<std::size_t>(std::floor(pos));
-                    std::size_t const b = std::min(a + 1, last);
-                    XrVector3f p = Lerp(lifted(a), lifted(b), pos - std::floor(pos));
-                    if (jitter > 0.0f) {
-                        // Off the line in the plate's plane, a new zigzag each strike (the ends stay on the line: no gaps).
-                        XrVector3f const along = Sub(points[b].pos, points[a].pos);
-                        XrVector3f side{points[a].normal.y * along.z - points[a].normal.z * along.y,
-                                        points[a].normal.z * along.x - points[a].normal.x * along.z,
-                                        points[a].normal.x * along.y - points[a].normal.y * along.x};
-                        float const sl = Length(side);
-                        float const edge = (j == 0 || j == kTrailPoints - 1) ? 0.0f : 1.0f;
-                        if (sl > 1e-6f) {
-                            float const r = Hash(salt * 7919u + static_cast<std::uint32_t>(j) + static_cast<std::uint32_t>(k) * 31u, strike) * 2.0f - 1.0f;
-                            p = Add(p, Mul(side, jitter * fine * edge * r / sl));
-                        }
-                    }
-                    tr.points[static_cast<std::size_t>(j)] = p;
-                }
-            };
-            // The channel's violet body (low heat reads as the palette's violet), then its hot core.
-            Trail glow;
-            place(glow, 0.0f, 0);
-            glow.width = kGlow * fine;
-            glow.heat = 0.22f + 0.10f * bump;
-            glow.opacity = strength * (0.55f + 0.25f * bump) * fade;
-            glow.even = 1;
-            glow.nearOk = 1;
-            out.trails.push_back(glow);
-            Trail core;
-            place(core, 0.0f, 0);
-            core.width = kCore * fine;
-            core.heat = 0.46f + 0.30f * bump;  // blue-white, white-hot only as a pulse passes
-            core.opacity = strength * (0.70f + 0.30f * bump) * fade;
-            core.even = 1;
-            core.nearOk = 1;
-            out.trails.push_back(core);
-            // Two filaments crackling along it.
-            for (std::uint32_t f = 1; f <= 2; ++f) {
-                Trail filament;
-                place(filament, kJitter, runIndex * 13u + f);
-                filament.width = kFilament;
-                filament.heat = 0.80f;
-                filament.opacity = strength * (0.55f + 0.35f * bump) * fade * (0.6f + 0.4f * Hash(f + runIndex, strike));
-                filament.even = 1;
-                filament.nearOk = 1;
-                out.trails.push_back(filament);
-            }
-        }
-        // Sparks riding the line toward the hand, flickering.
-        int const sparks = std::max(1, static_cast<int>(length / kSparkEvery));
-        for (int n = 0; n < sparks; ++n) {
-            float const h = Hash(runIndex * 131u + static_cast<std::uint32_t>(n), 4513);
-            float d = (h + t * kSpeed * (0.6f + 0.8f * Hash(static_cast<std::uint32_t>(n), runIndex)) / length) * length;
-            d -= std::floor(d / length) * length;
-            std::size_t k = start;
-            while (k + 1 < end && at[k + 1 - start] < d) ++k;
-            std::size_t const b = std::min(k + 1, end - 1);
-            float const span = at[b - start] - at[k - start];
-            float const f = span > 1e-6f ? (d - at[k - start]) / span : 0.0f;
-            ShellPoint const& pa = points[k];
-            if (Facing(pa, eye) < 0.05f) continue;
-            Sprite sp;
-            sp.kind = SpriteKind::Spark;
-            sp.pos = Lerp(lifted(k), lifted(b), f);
-            sp.velocity = Mul(Sub(points[b].pos, pa.pos), 1.0f / std::max(span, 1e-4f) * kSpeed);
-            sp.size = 0.0020f;
-            sp.stretch = 2.5f;
-            float const flicker = 0.6f + 0.4f * std::sin(t * 23.0f + h * 40.0f);
-            sp.colour = Scaled(s.hot, 0.45f * flicker * strength, 1.0f);
-            sp.seed = h;
-            sp.nearOk = 1;
-            out.sprites.push_back(sp);
-        }
-    };
-    std::size_t i = 0;
-    while (i < count) {
-        if ((points[i].kind & kShellLine) == 0) {
-            ++i;
-            continue;
-        }
-        std::size_t const start = i++;
-        while (i < count && (points[i].kind & kShellLine) != 0 && (points[i].kind & kShellLineStart) == 0) ++i;
-        std::size_t const end = i;
-        ++lineIndex;
-        // Broken at every jump.
-        std::size_t run = start;
-        for (std::size_t k = start + 1; k <= end; ++k) {
-            if (k == end || Length(Sub(points[k].pos, points[k - 1].pos)) > kJump) {
-                drawRun(run, k, lineIndex * 64u + static_cast<std::uint32_t>(run - start));
-                run = k;
-            }
-        }
-    }
+// 1-D value noise, 0..1, smooth: the veins' slow wander and breakup.
+float Noise1(float x, std::uint32_t seed) {
+    float const i = std::floor(x);
+    float const f = x - i;
+    std::uint32_t const k = static_cast<std::uint32_t>(static_cast<std::int32_t>(i) + 1000000);
+    float const a = Hash(k, seed), b = Hash(k + 1u, seed);
+    return a + (b - a) * (f * f * (3.0f - 2.0f * f));
 }
 
-}  // namespace
+// The arm's zones (the owner, 2026-12-01: "for the different regions on the arm, the veins and the kind of lit areas were slightly
+// different colors to demonstrate the different zones for the biotic abilities"): the forearm in three bands from the elbow and the
+// hand a fourth, each a little its own hue of the biotics' palette (cobalt, the palette's own violet, magenta, indigo), the boundary
+// between two dithered over about 6% of the forearm so it blends rather than steps. `dither` 0..1.
+std::uint8_t ArmZone(float along, float dither) {
+    float const a = along + (dither - 0.5f) * 0.12f;
+    if (a < 0.33f) return static_cast<std::uint8_t>(kArmZonePalette);
+    if (a < 0.66f) return 0;
+    if (a < 1.02f) return static_cast<std::uint8_t>(kArmZonePalette + 1);
+    return static_cast<std::uint8_t>(kArmZonePalette + 2);
+}
 
-namespace {
+void SetArmZones(Settings const& s, Frame& out) {
+    auto set = [&](int slot, Palette const& p) {
+        out.palettes[static_cast<std::size_t>(slot)] = p;
+        out.palettesSet |= 1u << slot;
+    };
+    // Each the draw's palette turned a little toward its hue (the hot core stays near white in all four).
+    Palette const base = PaletteOf(s);
+    auto toward = [](Colour c, float r, float g, float b, float k) {
+        return Colour{c.r + (r * (c.r + c.g + c.b) / 3.0f - c.r) * k, c.g + (g * (c.r + c.g + c.b) / 3.0f - c.g) * k,
+                      c.b + (b * (c.r + c.g + c.b) / 3.0f - c.b) * k, c.a};
+    };
+    auto hued = [&](float r, float g, float b) {
+        Palette p = base;
+        p.hot = toward(base.hot, r, g, b, 0.15f);
+        p.bright = toward(base.bright, r, g, b, 0.55f);
+        p.biotic = toward(base.biotic, r, g, b, 0.55f);
+        p.deep = toward(base.deep, r, g, b, 0.45f);
+        return p;
+    };
+    set(kArmZonePalette, hued(0.25f, 0.75f, 2.0f));      // the elbow's band: cobalt
+    set(kArmZonePalette + 1, hued(1.55f, 0.25f, 1.20f)); // the wrist's: magenta
+    set(kArmZonePalette + 2, hued(0.75f, 0.45f, 1.80f)); // the hand: indigo
+}
 
 // The way along the forearm toward the hand, from the surface's own points (their `along`: 0 the elbow, 1 the wrist). Zero if the
 // shell has no such spread.
@@ -1482,41 +1380,311 @@ XrVector3f TowardHand(ShellPoint const* points, std::size_t count) {
     return l > 1e-4f ? Mul(d, 1.0f / l) : XrVector3f{};
 }
 
+// The energy fades out toward the elbow, where the shell is cut (the judge, round 4: a hard edge there made the effect a sleeve).
+float ElbowFade(float along) { return Ss(0.04f, 0.30f, along); }
+
+// A plate line's run of vertices with no jump in it.
+struct Run {
+    std::size_t start = 0, end = 0;  // [start, end) in the points
+    std::uint32_t index = 0;         // its noise seed
+    float length = 0.0f;             // metres
+    float score = 0.0f;
+};
+
+// The armour's major lines (the judge, round 4: short traces made dashes, a ladder and a ticked ring that match nothing visible):
+// the runs at least kMinRun long, scored by length and by how much they run along the forearm (the concept's channels run along
+// it), the best kKeep kept, at most kPerZone in each of the arm's zones.
+// Every run of the channels' (`streams`) or the plate lines' vertices, each scored by its length and by how much it runs along the
+// forearm.
+std::vector<Run> CollectRuns(ShellPoint const* points, std::size_t count, XrVector3f hand, bool streams, float minRun) {
+    constexpr float kJump = 0.03f;   // metres: a longer segment is a break in the line
+    std::vector<Run> runs;
+    std::uint32_t line = 0;
+    std::size_t i = 0;
+    auto mine = [&](std::size_t k) { return (points[k].kind & kShellLine) != 0 && ((points[k].kind & kShellStream) != 0) == streams; };
+    while (i < count) {
+        if (!mine(i)) {
+            ++i;
+            continue;
+        }
+        std::size_t const start = i++;
+        while (i < count && mine(i) && (points[i].kind & kShellLineStart) == 0) ++i;
+        std::size_t const end = i;
+        ++line;
+        std::size_t run = start;
+        float length = 0.0f;
+        for (std::size_t k = start + 1; k <= end; ++k) {
+            float const segment = k < end ? Length(Sub(points[k].pos, points[k - 1].pos)) : 0.0f;
+            if (k == end || segment > kJump) {
+                if (k - run >= 2 && length >= minRun) {
+                    Run r;
+                    r.start = run;
+                    r.end = k;
+                    r.index = line * 64u + static_cast<std::uint32_t>(run - start);
+                    r.length = length;
+                    XrVector3f const chord = Sub(points[k - 1].pos, points[run].pos);
+                    float const cl = Length(chord);
+                    float const along = cl > 1e-4f && Length(hand) > 0.5f ? std::fabs(Dot(chord, hand)) / cl : 0.5f;
+                    r.score = length * (0.35f + 0.65f * along);
+                    runs.push_back(r);
+                }
+                run = k;
+                length = 0.0f;
+            } else {
+                length += segment;
+            }
+        }
+    }
+    return runs;
+}
+
+// The plate lines' major runs, for a shell without channels (version 3): at least kMinRun long, the best kKeep, at most kPerZone in
+// each zone.
+std::vector<Run> MajorRuns(ShellPoint const* points, std::size_t count, XrVector3f hand) {
+    constexpr float kMinRun = 0.04f;
+    constexpr std::size_t kKeep = 9;
+    constexpr int kPerZone = 3;
+    std::vector<Run> runs = CollectRuns(points, count, hand, false, kMinRun);
+    std::sort(runs.begin(), runs.end(), [](Run const& a, Run const& b) { return a.score > b.score; });
+    std::vector<Run> kept;
+    int perZone[8] = {};
+    for (Run const& r : runs) {
+        if (kept.size() >= kKeep) break;
+        std::uint8_t const zone = ArmZone(0.5f * (points[r.start].along + points[r.end - 1].along), 0.5f);
+        if (perZone[zone] >= kPerZone) continue;
+        ++perZone[zone];
+        kept.push_back(r);
+    }
+    return kept;
+}
+
+// Stage 1 (research/106 section 10): the veins, along the armour's own plate lines but only loosely (the owner, 2026-12-01: "the
+// veins would look a little bit more wispy, less definite, and it would loosely follow the armor, not be so rigid"). Each line's path
+// wanders a few millimetres off its plate line on slow noise and rises and falls off the plate; along it a faint violet body and a
+// thin blue-white core that breaks up and re-forms as it flows, one filament drifting round it, and most of all wisps streaming along
+// the line toward the hand (the vein is mostly flowing smoke, not a drawn line); sparks now and then. Each part in its zone's colour.
+// A segment longer than kJump is a jump between two lines (a skipped sample, an island's edge): the line breaks there. The far side
+// of the arm left out by the normals (ME1 gives the effects no depth).
+void AppendChannels(ShellPoint const* points, std::vector<Run> const& runs, XrVector3f eye, float t, float strength, Settings const& s,
+                    Frame& out) {
+    constexpr float kLift = 0.002f;     // metres off the plate, at the least ...
+    constexpr float kRise = 0.004f;     // ... and up to this much more, wandering
+    constexpr float kWander = 0.005f;   // metres the path strays sideways off its plate line
+    constexpr float kCore = 0.0024f;    // the core's width (its halo three times it)
+    constexpr float kGlow = 0.0080f;    // the body's width (its halo three times it: about 2.4 cm across)
+    constexpr float kFilament = 0.0006f;
+    constexpr float kSpacing = 0.22f;   // metres between pulses along a line
+    constexpr float kSpeed = 0.20f;     // metres a second toward the hand
+    constexpr float kWispEvery = 0.010f;  // the band is mostly these
+    constexpr float kSparkEvery = 0.09f;
+    constexpr int kPiece = kTrailPoints - 1;  // segments a ribbon carries
+    // A run [start, end) of a line's vertices with no jump in it.
+    auto drawRun = [&](std::size_t start, std::size_t end, std::uint32_t runIndex) {
+        if (end - start < 2) return;
+        std::vector<float> at(end - start, 0.0f);  // distance along the run at each vertex
+        for (std::size_t k = start + 1; k < end; ++k) at[k - start] = at[k - start - 1] + Length(Sub(points[k].pos, points[k - 1].pos));
+        float const length = at.back();
+        if (length < 0.01f) return;
+        float const seed = Hash(runIndex, 977);
+        // Which way the run goes toward the hand (its vertices' places along the arm).
+        float const flowSign = points[end - 1].along >= points[start].along ? 1.0f : -1.0f;
+        // The wandering path at vertex k (distance d along the run).
+        auto path = [&](std::size_t k) {
+            ShellPoint const& p = points[k];
+            std::size_t const a = k > start ? k - 1 : k, b = k + 1 < end ? k + 1 : k;
+            XrVector3f const along = Sub(points[b].pos, points[a].pos);
+            XrVector3f side{p.normal.y * along.z - p.normal.z * along.y, p.normal.z * along.x - p.normal.x * along.z,
+                            p.normal.x * along.y - p.normal.y * along.x};
+            float const sl = Length(side);
+            float const d = at[k - start];
+            float const sway = (Noise1(d * 14.0f + t * 0.35f, runIndex * 3u + 1u) * 2.0f - 1.0f) * kWander;
+            float const lift = kLift + kRise * Noise1(d * 9.0f - t * 0.30f, runIndex * 3u + 2u);
+            XrVector3f out1 = Add(p.pos, Mul(p.normal, lift));
+            if (sl > 1e-6f) out1 = Add(out1, Mul(side, sway / sl));
+            return out1;
+        };
+        auto pulse = [&](float d) {
+            float phase = (flowSign * d - t * kSpeed) / kSpacing + seed * 3.0f;
+            phase -= std::floor(phase);
+            float const x = (phase - 0.5f) * 2.2f;  // a broad swell
+            return std::exp(-x * x);
+        };
+        for (std::size_t k = start; k + 1 < end; k += kPiece) {
+            std::size_t const last = std::min(k + kPiece, end - 1);
+            float seen = -1.0f;
+            for (std::size_t v = k; v <= last; ++v) seen = std::max(seen, Facing(points[v], eye));
+            if (seen < 0.02f) continue;  // the far side
+            std::uint8_t const part = static_cast<std::uint8_t>(points[k].kind & kShellPart);
+            float const fine = part == 1 || part == 2 ? 0.6f : 1.0f;  // the wrist's and the fingers' veins are finer
+            float const d = 0.5f * (at[k - start] + at[last - start]);
+            float const bump = pulse(d);
+            float const fade = Ss(0.02f, 0.25f, seen) * ElbowFade(0.5f * (points[k].along + points[last].along));
+            std::uint8_t const zone = ArmZone(0.5f * (points[k].along + points[last].along), Hash(runIndex * 17u + static_cast<std::uint32_t>(k), 7));
+            // The core comes and goes along the line as it flows; the body less so.
+            float const breakup = Ss(0.30f, 0.70f, Noise1(flowSign * d * 7.0f - t * 0.9f, runIndex * 3u + 3u));
+            float const breakupBody = 0.45f + 0.55f * Ss(0.20f, 0.60f, Noise1(flowSign * d * 4.0f - t * 0.5f, runIndex * 3u + 4u));
+            auto place = [&](Trail& tr, float drift, std::uint32_t salt) {
+                for (int j = 0; j < kTrailPoints; ++j) {
+                    float const u = static_cast<float>(j) / static_cast<float>(kTrailPoints - 1);
+                    float const pos = u * static_cast<float>(last - k);
+                    std::size_t const a = k + static_cast<std::size_t>(std::floor(pos));
+                    std::size_t const b = std::min(a + 1, last);
+                    XrVector3f p = Lerp(path(a), path(b), pos - std::floor(pos));
+                    if (drift > 0.0f) {
+                        // A filament drifting round the vein on its own slow noise (no per-frame zigzag: that read as rigid lightning).
+                        float const dd = at[a - start] + (at[b - start] - at[a - start]) * (pos - std::floor(pos));
+                        float const r = Noise1(dd * 30.0f + t * 1.8f, salt) * 2.0f - 1.0f;
+                        float const up = Noise1(dd * 22.0f - t * 1.4f, salt + 7u);
+                        p = Add(p, Add(Mul(points[a].normal, drift * up), Mul(Sub(path(b), path(a)), 0.0f)));
+                        XrVector3f const along = Sub(points[b].pos, points[a].pos);
+                        XrVector3f side{points[a].normal.y * along.z - points[a].normal.z * along.y,
+                                        points[a].normal.z * along.x - points[a].normal.x * along.z,
+                                        points[a].normal.x * along.y - points[a].normal.y * along.x};
+                        float const sl = Length(side);
+                        if (sl > 1e-6f) p = Add(p, Mul(side, drift * r * fine / sl));
+                    }
+                    tr.points[static_cast<std::size_t>(j)] = p;
+                }
+            };
+            Trail glow;
+            place(glow, 0.0f, 0);
+            glow.width = kGlow * fine;
+            glow.heat = 0.20f + 0.10f * bump;
+            glow.opacity = strength * (0.30f + 0.18f * bump) * breakupBody * fade;
+            glow.even = 1;
+            glow.nearOk = 1;
+            glow.palette = zone;
+            out.trails.push_back(glow);
+            Trail core;
+            place(core, 0.0f, 0);
+            core.width = kCore * fine;
+            core.heat = 0.40f + 0.40f * bump;  // a pulse passing toward the hand reads as the core heating
+            core.opacity = strength * (0.25f + 0.45f * breakup) * (0.60f + 0.40f * bump) * fade;
+            core.even = 1;
+            core.nearOk = 1;
+            core.palette = zone;
+            if (core.opacity > 0.02f) out.trails.push_back(core);
+            Trail filament;
+            place(filament, 0.004f, runIndex * 13u + 1u);
+            filament.width = kFilament;
+            filament.heat = 0.70f;
+            filament.opacity = strength * (0.20f + 0.25f * bump) * fade;
+            filament.even = 1;
+            filament.nearOk = 1;
+            filament.palette = zone;
+            out.trails.push_back(filament);
+        }
+        // Wisps streaming along the vein toward the hand: the vein is mostly flowing smoke.
+        int const wisps = std::max(1, static_cast<int>(length / kWispEvery));
+        for (int n = 0; n < wisps; ++n) {
+            std::uint32_t const id = runIndex * 997u + static_cast<std::uint32_t>(n);
+            float const speed = 0.05f + 0.06f * Hash(id, 300);
+            float u = Hash(id, 301) + t * speed / length;
+            u -= std::floor(u);
+            float const dd = flowSign > 0.0f ? u * length : (1.0f - u) * length;
+            std::size_t k = start;
+            while (k + 1 < end && at[k + 1 - start] < dd) ++k;
+            std::size_t const b = std::min(k + 1, end - 1);
+            float const span = at[b - start] - at[k - start];
+            float const f = span > 1e-6f ? (dd - at[k - start]) / span : 0.0f;
+            float const seenHere = Facing(points[k], eye);
+            if (seenHere < 0.06f) continue;
+            XrVector3f const dir = Mul(Sub(points[b].pos, points[k].pos), flowSign / std::max(span, 1e-4f));
+            Sprite sp;
+            sp.kind = SpriteKind::Wisp;
+            sp.pos = Lerp(path(k), path(b), f);
+            sp.velocity = Add(Mul(dir, 0.08f), Mul(points[k].normal, 0.012f));
+            sp.stretch = 4.5f;
+            sp.size = 0.014f + 0.008f * Hash(id, 302);
+            sp.life = 0.30f + 0.40f * Noise1(u * 6.0f + t * 0.5f, id);
+            sp.seed = Hash(id, 303);
+            sp.heat = 0.45f + 0.30f * pulse(dd);
+            float const ends = Ss(0.0f, 0.12f, u) * (1.0f - Ss(0.88f, 1.0f, u));  // born and gone at the run's ends
+            sp.colour = {1.0f, 1.0f, 1.0f, 0.32f * strength * ends * Ss(0.06f, 0.3f, seenHere) * ElbowFade(points[k].along)};
+            sp.distort = 0.12f;
+            sp.nearOk = 1;
+            sp.palette = ArmZone(points[k].along, Hash(id, 304));
+            if (sp.colour.a > 0.01f) out.sprites.push_back(sp);
+        }
+        // A spark now and then.
+        int const sparks = static_cast<int>(length / kSparkEvery);
+        for (int n = 0; n < sparks; ++n) {
+            std::uint32_t const id = runIndex * 131u + static_cast<std::uint32_t>(n);
+            float const h = Hash(id, 4513);
+            float d = (h + t * kSpeed * (0.6f + 0.8f * Hash(static_cast<std::uint32_t>(n), runIndex)) / length) * length;
+            d -= std::floor(d / length) * length;
+            if (flowSign < 0.0f) d = length - d;
+            std::size_t k = start;
+            while (k + 1 < end && at[k + 1 - start] < d) ++k;
+            std::size_t const b = std::min(k + 1, end - 1);
+            float const span = at[b - start] - at[k - start];
+            float const f = span > 1e-6f ? (d - at[k - start]) / span : 0.0f;
+            if (Facing(points[k], eye) < 0.05f) continue;
+            Sprite sp;
+            sp.kind = SpriteKind::Spark;
+            sp.pos = Lerp(path(k), path(b), f);
+            sp.velocity = Mul(Sub(points[b].pos, points[k].pos), flowSign / std::max(span, 1e-4f) * kSpeed);
+            sp.size = 0.0018f;
+            sp.stretch = 2.5f;
+            float const flicker = 0.6f + 0.4f * std::sin(t * 23.0f + h * 40.0f);
+            sp.colour = Scaled(s.hot, 0.35f * flicker * strength * ElbowFade(points[k].along), 1.0f);
+            sp.seed = h;
+            sp.nearOk = 1;
+            sp.palette = ArmZone(points[k].along, h);
+            out.sprites.push_back(sp);
+        }
+    };
+    for (Run const& r : runs) drawRun(r.start, r.end, r.index);
+}
+
+}  // namespace
+
+namespace {
+
 // The plates lit by the energy (research/106 section 10, the owner of 2026-12-01: "they don't have the ethereal nature of
-// biotics. It looks very flat"): soft violet light painted on the surface round each plate line, fading over 3 cm, breathing
-// slowly along the arm, so the armour glows rather than staying black beside a bright line.
-void AppendPlateLight(ShellPoint const* points, std::size_t count, XrVector3f eye, float t, float strength, Settings const& s, Frame& out) {
-    constexpr float kReach = 0.03f;
+// biotics. It looks very flat"): soft light painted on the surface within kReach of a major line, falling off from it, in that
+// zone's colour, breathing slowly along the arm (the judge, round 4: light within 3 cm of every trace was a coat over the sleeve).
+void AppendPlateLight(ShellPoint const* points, std::size_t count, std::vector<Run> const& runs, XrVector3f eye, float t, float strength,
+                      Settings const& s, Frame& out) {
+    constexpr float kReach = 0.02f;
     for (std::size_t i = 0; i < count; ++i) {
         ShellPoint const& p = points[i];
-        if ((p.kind & kShellLine) != 0 || p.lineDist >= kReach) continue;
+        if ((p.kind & kShellLine) != 0 || p.lineDist >= kReach) continue;  // far from every line: far from the major ones too
         float const seen = Facing(p, eye);
         if (seen < 0.05f) continue;
-        float const close = 1.0f - p.lineDist / kReach;  // (not `near`: Windows.h's macro, CLAUDE.md)
+        float best = kReach;
+        for (Run const& r : runs) {
+            for (std::size_t k = r.start; k < r.end; ++k) best = std::min(best, Length(Sub(points[k].pos, p.pos)));
+        }
+        if (best >= kReach) continue;
+        float const close = 1.0f - best / kReach;  // (not `near`: Windows.h's macro, CLAUDE.md)
         float const breathe = 0.75f + 0.25f * std::sin(t * 1.7f - p.along * 9.0f + Hash(static_cast<std::uint32_t>(i), 71) * 2.0f);
         Sprite sp;
         sp.kind = SpriteKind::Point;
         sp.pos = Add(p.pos, Mul(p.normal, 0.001f));
-        sp.size = 0.011f + 0.006f * close;
-        sp.colour = Scaled(s.biotic, 0.22f * close * close * breathe * strength, Ss(0.05f, 0.3f, seen));
+        sp.size = 0.010f + 0.006f * close;
+        sp.colour = Scaled(s.biotic, 0.20f * close * close * breathe * strength * ElbowFade(p.along), Ss(0.05f, 0.3f, seen));
         sp.nearOk = 1;
+        sp.palette = ArmZone(p.along, Hash(static_cast<std::uint32_t>(i), 72));
         out.sprites.push_back(sp);
     }
 }
 
-// The energy coming off the veins: wisps (the Charge's noise flames) born on a plate line, flowing toward the hand and lifting off
-// the plates as they burn out, a dozen centimetres a second; each anchor reborn elsewhere every cycle. Their thin parts are violet,
-// their dense parts hot, and they warp what is behind them a little.
-void AppendWisps(ShellPoint const* points, std::size_t count, XrVector3f eye, float t, float strength, Settings const& s, Frame& out) {
+// The energy coming off the veins: wisps (the Charge's noise flames) born on a major line, flowing toward the hand and lifting a
+// little off the plates as they burn out; each anchor reborn elsewhere every cycle. Their thin parts are violet, their dense parts
+// hot, and they warp what is behind them a little. Round 5 (the judge: tongues of fire on the silhouette): shorter, thinner, hugging
+// the surface, more shimmer than flame.
+void AppendWisps(ShellPoint const* points, std::size_t count, std::vector<Run> const& runs, XrVector3f hand, XrVector3f eye, float t,
+                 float strength, Settings const& s, Frame& out) {
+    (void)count;
     std::vector<std::size_t> anchors;
-    for (std::size_t i = 0; i < count; ++i) {
-        if ((points[i].kind & kShellLine) != 0 && Facing(points[i], eye) > 0.08f) anchors.push_back(i);
+    for (Run const& r : runs) {
+        for (std::size_t k = r.start; k < r.end; ++k) {
+            if (Facing(points[k], eye) > 0.08f) anchors.push_back(k);
+        }
     }
     if (anchors.empty()) return;
-    XrVector3f const hand = TowardHand(points, count);
-    // Round 4 (frozen frames): small quick wisps read as separate feathers; fewer, bigger, slower, thinner ones overlap into a flowing
-    // mist.
-    int const wisps = std::min(70, static_cast<int>(anchors.size() / 5) + 10);
+    int const wisps = std::min(50, static_cast<int>(anchors.size() / 6) + 8);
     for (int k = 0; k < wisps; ++k) {
         std::uint32_t const kk = static_cast<std::uint32_t>(k);
         float const period = 1.0f + 0.7f * Hash(kk, 80);
@@ -1525,21 +1693,22 @@ void AppendWisps(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
         float const age = cycle - std::floor(cycle);
         std::uint32_t const id = kk * 131u + c;
         ShellPoint const& a = points[anchors[static_cast<std::size_t>(Hash(id, 82) * static_cast<float>(anchors.size())) % anchors.size()]];
-        float const rise = 0.003f + 0.020f * age;
-        float const flow = (0.03f + 0.07f * Hash(id, 83)) * age;
+        float const rise = 0.002f + 0.008f * age;
+        float const flow = (0.03f + 0.06f * Hash(id, 83)) * age;
         XrVector3f const drift = Add(Mul(a.normal, rise), Mul(hand, flow));
         Sprite sp;
         sp.kind = SpriteKind::Wisp;
         sp.pos = Add(a.pos, drift);
-        sp.velocity = Add(Mul(hand, 0.10f), Mul(a.normal, 0.04f));
+        sp.velocity = Add(Mul(hand, 0.10f), Mul(a.normal, 0.015f));
         sp.stretch = 3.0f;
-        sp.size = 0.016f + 0.022f * age * (0.7f + 0.6f * Hash(id, 84));
-        sp.life = 0.15f + 0.85f * age;
+        sp.size = 0.012f + 0.012f * age * (0.7f + 0.6f * Hash(id, 84));
+        sp.life = 0.20f + 0.80f * age;
         sp.seed = Hash(id, 85);
-        sp.heat = 0.62f - 0.35f * age;
-        sp.colour = {1.0f, 1.0f, 1.0f, 0.45f * strength * Ss(0.0f, 0.2f, age) * (1.0f - Ss(0.5f, 1.0f, age))};
-        sp.distort = 0.22f;
+        sp.heat = 0.55f - 0.30f * age;
+        sp.colour = {1.0f, 1.0f, 1.0f, 0.30f * strength * Ss(0.0f, 0.2f, age) * (1.0f - Ss(0.5f, 1.0f, age)) * ElbowFade(a.along)};
+        sp.distort = 0.28f;
         sp.nearOk = 1;
+        sp.palette = ArmZone(a.along, Hash(id, 86));
         if (sp.colour.a > 0.0f) out.sprites.push_back(sp);
     }
     // The aura: a faint violet mist floating a centimetre or two off the veins, drifting toward the hand (most of what reads as
@@ -1555,10 +1724,11 @@ void AppendWisps(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
         ShellPoint const& a = points[anchors[static_cast<std::size_t>(Hash(id, 92) * static_cast<float>(anchors.size())) % anchors.size()]];
         Sprite sp;
         sp.kind = SpriteKind::Point;
-        sp.pos = Add(Add(a.pos, Mul(a.normal, 0.008f + 0.012f * age)), Mul(hand, 0.04f * age));
-        sp.size = 0.030f + 0.020f * Hash(id, 93);
-        sp.colour = Scaled(s.biotic, 0.10f * strength * std::sin(age * 3.14159f), 1.0f);
+        sp.pos = Add(Add(a.pos, Mul(a.normal, 0.006f + 0.008f * age)), Mul(hand, 0.04f * age));
+        sp.size = 0.026f + 0.016f * Hash(id, 93);
+        sp.colour = Scaled(s.biotic, 0.07f * strength * std::sin(age * 3.14159f) * ElbowFade(a.along), 1.0f);
         sp.nearOk = 1;
+        sp.palette = ArmZone(a.along, Hash(id, 94));
         out.sprites.push_back(sp);
     }
     // The shimmer over the forearm: the picture behind the energy wobbles (ME's biotics warp what is behind them).
@@ -1586,11 +1756,16 @@ std::size_t AppendArmSkin(ArmShellHeader const& header, ShellPoint const* points
     std::size_t const before = out.sprites.size() + out.trails.size();
     float const strength = Clamp01(header.strength);
     if ((header.layers & kSkinChannels) != 0) {
-        // Stage 1 (research/106 section 10, as the owner redirected it): the plates' light under the veins, the veins, the energy
-        // coming off them.
-        AppendPlateLight(points, count, eye, timeS, strength, settings, out);
-        AppendChannels(points, count, eye, timeS, strength, settings, out);
-        AppendWisps(points, count, eye, timeS, strength, settings, out);
+        // Stage 1 (research/106 section 10, as the owner redirected it): the armour's major lines; the plates' light under them, the
+        // veins along them, the energy coming off them; each zone of the arm a little its own colour.
+        XrVector3f const hand = TowardHand(points, count);
+        // The channels (version 4 shells: streams along the forearm, steered by the plate lines), else the plate lines' major runs.
+        std::vector<Run> runs = CollectRuns(points, count, hand, true, 0.02f);
+        if (runs.empty()) runs = MajorRuns(points, count, hand);
+        SetArmZones(settings, out);
+        AppendPlateLight(points, count, runs, eye, timeS, strength, settings, out);
+        AppendChannels(points, runs, eye, timeS, strength, settings, out);
+        AppendWisps(points, count, runs, hand, eye, timeS, strength, settings, out);
     }
     return out.sprites.size() + out.trails.size() - before;
 }

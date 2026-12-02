@@ -312,6 +312,16 @@ host's own renderer, in seconds.
      the hand as they burn out, a faint violet mist floating a centimetre or two off them, and a slow shimmer warping what is behind.
      Passes if it reads as biotic energy belonging to that armour (following its lines, not a generic glow), alive (judged on animated
      strips, not one still), with the armour still readable under it.
+   - **Round 4, judged** (ME1 medium and heavy, ME2 N7 and medium, three poses each, two animated strips): **FAIL**. R1 3, R2 2, R3 2,
+     R4 1, R7 2, R8 3. Its read: only ME1's medium armour partly reads as energy following its own armour; the lines are hairline
+     dashes, not channels; ME2's dense traces (179 lines on the N7) and the plate light within 3 cm of any of them make a violet coat
+     over the whole sleeve that ends in a hard edge at the shell's elbow end; short traces (a ladder of dashes, a ticked ring on the
+     heavy armour) match no visible plate; the crackle re-rolls every frame (a stereo shimmer risk) and no energy visibly flows along
+     the lines. Its three changes: a few continuous bands along each armour's major seams, branching toward the wrist, the short traces
+     dropped; no coat (light only near a channel, the effect fading toward the elbow); flow and breathing instead of flicker, the wisps
+     shorter and hugging the surface. The owner, the same hour: "for the different regions on the arm, the veins and the kind of lit
+     areas were slightly different colors to demonstrate the different zones for the biotic abilities. Ideally, the veins would look a
+     little bit more wispy, less definite, and it would loosely follow the armor, not be so rigid."
 2. **The edge glow** (R1, R4, R7). For the concept's charged silhouette: a soft violet rim where the forearm turns away from the eye,
    strongest at the wrist, gone by the elbow. Passes if it follows the silhouette in every pose and adds depth without washing the
    plates.

@@ -120,10 +120,12 @@ Colour Heat(Settings const& settings, float heat);
 struct Palette {
     Colour hot, bright, biotic, deep, smoke;
 };
-// 0 the draw's, 1..3 the bolt's kinds, 4 the Tech tile's hand (the omni-tool's orange; research/88 section 15). The host's
-// shader holds kPalettes - 1 of them (plugin/VfxDraw `palAlt`).
-inline constexpr int kPalettes = 5;
+// 0 the draw's, 1..3 the bolt's kinds, 4 the Tech tile's hand (the omni-tool's orange; research/88 section 15), 5..7 the biotic
+// arm's zones (research/106 section 10: each ability's region of the arm a little its own colour). The host's shader holds
+// kPalettes - 1 of them (plugin/VfxDraw `palAlt`); a sprite's palette is packed in 3 bits, so 8 at most.
+inline constexpr int kPalettes = 8;
 inline constexpr int kTechPalette = 4;
+inline constexpr int kArmZonePalette = 5;  // 5, 6, 7
 Palette PaletteOf(Settings const& settings);
 // The omni-tool's colours by heat (white-hot, amber, orange, ember, smoke), for the tech hand.
 Palette TechPalette();
@@ -328,6 +330,7 @@ struct ShellPoint {
     float lineDist = 1e3f;      // metres to the nearest plate line (surface points)
 };
 inline constexpr std::uint8_t kShellPart = 7u;
+inline constexpr std::uint8_t kShellStream = 32u;  // with kShellLine: a channel's vertex (the shell's streams), not a plate line's
 inline constexpr std::uint8_t kShellLine = 64u;
 inline constexpr std::uint8_t kShellLineStart = 128u;
 
