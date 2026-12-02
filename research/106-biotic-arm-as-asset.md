@@ -432,3 +432,46 @@ host's own renderer, in seconds.
      only light. Its spot is the shell's point there most facing the eyes when the badges first show, kept as the arm turns, moved
      to the side in view after a second turned away. The header grew `icon[9]` and `seconds[9]` (`mevr-vfx-preview --icons
      --seconds`; the count is no longer drawn: the owner's "just the icon and the fill").
+   - **Round 3, the badges concept's placement** (the owner, 2026-12-02: "I think they should be on top of the armor and are angle
+     aware, so they will not just be a flat circle when I'm looking at them. The problem I see right now is just the lack of
+     cohesion between the icons and the biotic veins", then: "Overall I don't think I'm satisfied with the veins. But I want you to
+     just attempt to completely emulate the first concept art. Start with the icon placement first"). The first concept art is
+     `concept/biotic-arm-badges.png` (1672 x 941). **Its measures** (pixels; the forearm from the elbow about x 460 to the wrist's
+     band about x 1010, 340 px across near the elbow and 170 at the wrist; the hand from the wrist to the knuckles about x 1290,
+     about 300 px across): three badges in a **column round the forearm**, centres (640, 455), (725, 560), (650, 690), so a third of
+     the way from the elbow (0.33, 0.48, 0.35 of the forearm on the screen: **the middle row a step further toward the wrist**), at
+     about -48, -7 and +40 degrees round the arm from the side the eye sees (rows about 45 degrees, 3.7 cm, apart); three in a
+     **column across the back of the hand**, centres (1215, 395), (1240, 490), (1230, 605), their icons 0.56-0.63 of the way from the
+     wrist to the knuckles (along about 1.21), from the little finger's side (top) to the thumb's (bottom), rows 105 px (a third of
+     the hand, about 3.2 cm) apart. A badge is about 55 px tall (a sixth of the forearm's width, about 1.7 cm), its icon about 45 px,
+     the whole badge (icon, the count, the arc) about 150 px long, upright and along the arm toward the hand; the colours by row
+     (forearm: cyan-blue, blue, magenta; hand: violet, blue, violet-magenta). **Built** (`AppendEmblems`): the columns at along 0.34
+     (odd rows 0.48) and 1.15 (odd rows 1.17; first 1.22, which on ME1's fist put them on the knuckles' rim), rows 3.7 and 3.0 cm
+     apart across the arm's back, the forearm's column 0.8 cm toward the little finger's side (the face the eye sees of an arm held
+     before it), the first row on the little finger's side, each badge 2.0 cm tall (3.0 cm wide: icon and arc, no count yet),
+     **lying on the armour** 1.5 mm off it (`EmblemVS`: its +x along the arm, its +y round it, four strips bent to the armour's curve
+     measured at the badge), turned round only where it would read upside down (a 0.25 margin). Each badge's place is **on the arm's
+     cross-section** each frame: the surface's points within a band of its row's `along` (wider where the mesh is sparse: ME1's medium
+     armour has six points about the forearm's middle, one at 0.7, so snapping to vertices scattered them), its back from the marks'
+     normals, the badge's height and normal blended from the points near its line across the back, never a finger's point (the
+     shell's fingers are the mod's bones, not always the drawn fist's curl: badges there hung off the fist). **The host's bug** (gotcha
+     `vfx-frame-field-not-cleared`): `plugin/Vfx` never emptied the frame's badges, so they hung where the arm was when the skin came
+     on, every later frame's dropped, since the badges came in (e4455083): the "hovering" and "haphazard" badges of rounds 1 and 2
+     were partly that; the preview (one frame) never showed it. `layers` 8 (`mevr armfx shell on 1 0.3 skin 8`) draws the badges
+     alone (the owner: "temporarily disable the veins so you can better judge the placement"); the host logs each fresh choice
+     (`vfx: badges placed by the arm's back at ...`, each badge's place and how it faces the eye). **The test poses' wrists**
+     (gotcha `test-pose-wrist-bent`; the owner: "the angle of the hand is complete bent ... look at the top of the wrist, right now it
+     looks somewhat twisted inward"): measured from the dumps, every scripted pose had the hand 100-170 degrees off the forearm's
+     line (the IK puts the elbow low at the side, the forearm rising 45-60 degrees; the recording's hand pointed ahead);
+     `tools/arm-pose-solve.py` turns the recording's left grip onto the forearm's line (`top`: the back of the hand to the eye), and
+     two steps in the game took the wrist-top view, the concept's push, reach and side under 1.5 degrees (twist 11-12 degrees in the
+     first two, 26-35 in reach and side). **Judged**: round 1 (in the game, before the cross-sections and the host's fix) 2/5: the
+     hand's column on the knuckle rim and floating off the fist, an outer forearm badge edge-on, badges a fifth small. In the game
+     after them (ME1, `run-wrist2`, session `2026-12-02_07-02-53-wrist3`): the wrist-top view shows the forearm's three in the
+     concept's staggered column and the hand's three across the back of the hand; the push pose the hand's three and the forearm's
+     near the elbow. **The arm's back**: the probe marks each shell
+     point with how much its normal in the armour's **rest pose** faces the back of the left hand there (`ShellPoint::dorsal`, in what
+     was padding, with the header's `kShellDorsal`; the back across the skeleton's finger roots, its sign checked once against the
+     drawn palm: log `armfx shell: the arm's back from the rest pose ...`), so a turned wrist moves nothing: the badges are on the
+     forearm's top and the back of the hand, as the concept's; a shell without the marks (the dumps before 2026-12-02) takes the side
+     facing the eyes when they first show. The veins are not changed in this round.

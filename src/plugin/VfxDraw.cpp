@@ -47,10 +47,10 @@ cbuffer Frame : register(b0) {
     float4 depthUv;       // xy the part of the depth texture the viewport covers (its top left)
     float4 move;          // the player's move (research/86 9.11): xy where the dash heads in the viewport (uv), z tunnel, w streak
     float4 palAlt[35];    // the frame's palettes 1..7 (a kit's own colours: the bolt's kinds, the tech hand, the arm's zones), each hot, bright, biotic, deep, smoke
-    float4 emblemPos[9];     // vr::vfx::Emblem: xyz the plate's centre, w its size (m)
+    float4 emblemPos[9];     // vr::vfx::Emblem: xyz the badge's centre on the armour, w its width (m)
     float4 emblemNormal[9];  // xyz out of the armour, w its alpha
-    float4 emblemUp[9];      // xyz its up along the surface, w the seconds still to run
-    float4 emblemInfo[9];    // x fill (1 ready), y seconds since ready again, z its row in its column (badge heights, + up)
+    float4 emblemRight[9];   // xyz its +x on the armour (along the arm), w the armour's bend across it (1/m)
+    float4 emblemInfo[9];    // x fill (1 ready), y seconds since ready again, z its zone coordinate, w the seconds still to run
     float4 emblemTint[9];    // rgb its zone's colour (bright)
     float4 emblemMeta;       // x how many
 };
@@ -306,7 +306,7 @@ Out2 SpritePS(SpriteOut i) {
 }
 
 )"
-R"(// ---- The biotic arm's badges (vr::vfx::Emblem, research/106 stage 4): one per power, hovering over the armour ------------------
+R"(// ---- The biotic arm's badges (vr::vfx::Emblem, research/106 stage 4): one per power, lying on the armour ----------------------
 Texture2D<float4> emblemAtlas : register(t6);  // 3 x 3 cells of 256 px: each emblem's icon, white on clear (straight alpha)
 struct EmblemOut {
     float4 pos : SV_Position;
@@ -314,17 +314,24 @@ struct EmblemOut {
     nointerpolation uint slot : SLOT;
     float depth : TEXCOORD1;
 };
-static const float2 kEmblemQuad[6] = { float2(-1, -1), float2(1, -1), float2(1, 1), float2(-1, -1), float2(1, 1), float2(-1, 1) };
+// A badge is kEmblemStrips strips across its height (each two triangles), so it can bend round the arm.
+static const uint kEmblemStrips = 4;
+static const float2 kEmblemStrip[6] = { float2(-1, 0), float2(1, 0), float2(1, 1), float2(-1, 0), float2(1, 1), float2(-1, 1) };
 
 EmblemOut EmblemVS(uint id : SV_VertexID) {
     EmblemOut o;
-    uint e = id / 6;
-    float2 c = kEmblemQuad[id % 6];
-    // Facing the eyes over its spot of the armour (the badges concept), half again as wide as it is tall.
-    float3 right = float3(view[0][0], view[0][1], view[0][2]);
-    float3 up = float3(view[1][0], view[1][1], view[1][2]);
+    uint e = id / (6 * kEmblemStrips);
+    uint local = id % (6 * kEmblemStrips);
+    float2 k = kEmblemStrip[local % 6];
+    float2 c = float2(k.x, -1.0 + 2.0 * (float(local / 6) + k.y) / float(kEmblemStrips));
+    // Lying on the armour (the owner, 2026-12-02: "on top of the armor and ... angle aware"): its +x along the arm, its +y round it,
+    // the arm's round falling away under its edges; half again as wide as it is tall.
+    float3 n = normalize(emblemNormal[e].xyz);
+    float3 right = normalize(emblemRight[e].xyz - n * dot(emblemRight[e].xyz, n));
+    float3 up = cross(n, right);
     float halfW = emblemPos[e].w * 0.5, halfH = halfW / 1.5;
-    float3 w = emblemPos[e].xyz + right * (c.x * halfW) + up * ((c.y + 2.0 * emblemInfo[e].z) * halfH);
+    float y = c.y * halfH;
+    float3 w = emblemPos[e].xyz + right * (c.x * halfW) + up * y - n * (0.5 * emblemRight[e].w * y * y);
     float3 vp = mul(view, float4(w, 1.0)).xyz;
     o.pos = mul(proj, float4(vp, 1.0));
     o.local = c;
@@ -747,13 +754,14 @@ struct Constants {
     float palAlt[35][4];  // vr::vfx::kPalettes - 1 palettes of 5 colours
     float emblemPos[9][4];
     float emblemNormal[9][4];
-    float emblemUp[9][4];
+    float emblemRight[9][4];
     float emblemInfo[9][4];
     float emblemTint[9][4];
     float emblemMeta[4];
 };
 static_assert(sizeof(Constants) % 16 == 0);
 static_assert(vr::vfx::kMaxEmblems == 9, "the shader's emblem arrays hold nine");
+constexpr int kEmblemVertices = 4 * 6;  // the shader's kEmblemStrips strips of two triangles: a badge bent round the arm
 static_assert(sizeof(Constants::palAlt) / sizeof(float[4]) == (vr::vfx::kPalettes - 1) * 5, "the shader's palAlt holds every palette but 0");
 
 struct PassConstants {
@@ -1285,8 +1293,8 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
         vr::vfx::Emblem const& e = frame.emblems[static_cast<std::size_t>(k)];
         Set4(c.emblemPos[k], e.pos.x, e.pos.y, e.pos.z, e.size);
         Set4(c.emblemNormal[k], e.normal.x, e.normal.y, e.normal.z, std::clamp(e.alpha, 0.0f, 1.0f));
-        Set4(c.emblemUp[k], e.up.x, e.up.y, e.up.z, e.seconds);
-        Set4(c.emblemInfo[k], e.fill, e.since, e.row, 0.0f);
+        Set4(c.emblemRight[k], e.right.x, e.right.y, e.right.z, e.curve);
+        Set4(c.emblemInfo[k], e.fill, e.since, e.zone, e.seconds);
         // Its zone's colour (the arm's zones: 0 cobalt, 1 the draw's violet, 2 magenta, 3 indigo; palettes 5, 0, 6, 7), the two
         // either side blended.
         float const z = std::clamp(e.zone, 0.0f, 3.0f);
@@ -1457,7 +1465,7 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
         context->PSSetShaderResources(6, 1, atlas);
         context->VSSetShader(emblemVs_.Get(), nullptr, 0);
         context->PSSetShader(emblemPs_.Get(), nullptr, 0);
-        context->Draw(static_cast<UINT>(emblems * 6), 0);
+        context->Draw(static_cast<UINT>(emblems * kEmblemVertices), 0);
     }
     context->VSSetShaderResources(0, 8, none);
     context->PSSetShaderResources(0, 8, none);

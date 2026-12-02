@@ -44,6 +44,9 @@ eases them from the roll the segment before ended at to DEG over the segment (a 
 tilts both controllers' fronts up as a real hand holds them (about 45: an owner's recording, 2026-10-23). The forearm's twist,
 research/14 "The forearm's twist": `--hands chest --hand-pitch 45 --pitch -30 --plan
 stand:2,roll@0:3,rollto@90:2,roll@90:3,rollto@-80:3,roll@-80:3,rollto@0:2,rollsweep@100@0.25:12`.
+--left-quat X,Y,Z,W: the left controller (grip and aim) held at exactly this orientation (tracking space, xyzw) throughout, in place
+of --hand-pitch and the rolls: a pose solved from the drawn arm, e.g. the wrist straight in line with the forearm (the biotic arm's
+test poses, research/106 stage 4).
 --tracking: which controllers have valid grip/aim poses (default both); none clears the recording's controller-active
 flag while retaining the recorded head. The current replay adapter forces active=true while replaying, so none tests
 invalid grips/aims; stop replay to test genuinely inactive controllers on the null headset. Use without replay -Inputs
@@ -197,7 +200,15 @@ def main():
     taken = {i + 1 for i, a in enumerate(sys.argv) if a in ("--yaw", "--pitch", "--eye-height", "--stick", "--plan", "--hands", "--hand-yaw", "--fire",
                                                              "--crouch-drop", "--lean-drop", "--lean-forward", "--tracking",
                                                              "--reach-drop", "--reach-forward", "--reach-hand", "--stand-eye", "--ease",
-                                                             "--step-right", "--step-forward", "--sweep", "--hands-at")}
+                                                             "--step-right", "--step-forward", "--sweep", "--hands-at",
+                                                             "--left-quat")}
+    left_quat = tuple(float(v) for v in sys.argv[sys.argv.index("--left-quat") + 1].split(",")) if "--left-quat" in sys.argv else None
+    if left_quat is not None:
+        norm = math.sqrt(sum(v * v for v in left_quat)) if len(left_quat) == 4 else 0.0
+        if norm < 1e-6:
+            print("--left-quat X,Y,Z,W")
+            return 2
+        left_quat = tuple(v / norm for v in left_quat)
     sweep_text = sys.argv[sys.argv.index("--sweep") + 1] if "--sweep" in sys.argv else ""
     sweep_hz = float(sweep_text.split(":")[0]) if sweep_text else 0.0
     sweep_m = float(sweep_text.split(":")[1]) if ":" in sweep_text else 0.30
@@ -355,6 +366,8 @@ def main():
             if roll is not None:
                 rh = rolled(rh, roll, ahead)
                 lh = rolled(lh, -roll, ahead)
+            if left_quat is not None:  # the left controller at its solved orientation
+                lh = (*left_quat, *lh[4:])
             if w > 0.0:  # the right hand out toward the person
                 rh = (*nlerp(rh[:4], reach_hand[:4], w), *(a + (b - a) * w for a, b in zip(rh[4:], reach_hand[4:])))
             flags = (0 if live_head else 1) | (0 if tracking == "none" else 2)

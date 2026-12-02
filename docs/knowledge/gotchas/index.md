@@ -37,6 +37,7 @@
 * [ME3's area map closes by an animation its B starts, and every B before the end starts it again](me3-area-map-b-restarts-close.md) - The rail's Close backed out of the map 8 times and left the Mission Computer up: B every 12 ticks (about 0.2 s) restarted the map's 0.24 s close; ME3's back-out now gives each screen one B and waits for the next; bitten 2026-11-16 and 2026-11-17.
 
 * [A button the mod claims on its press reaches the game for one frame](pad-claim-a-tick-late.md) - the host builds the pad from the mod's previous tick's flags: the biotics' trigger, claimed on the pull, was LB for one frame and on ME2 cast the game's mapped power under every gesture; claim a button while it would be yours, before the press; bitten 2026-11-23.
+* [The host reuses one effect frame, and a field its per-frame reset forgets keeps the first frames' values](vfx-frame-field-not-cleared.md) - the biotic arm's badges (`emblemCount`) were never emptied, so they hung where the arm had been when the skin came on while the preview (one frame) drew them right; reset every `vr::vfx::Frame` field in `plugin/Vfx`; bitten 2026-12-02.
 
 # Launching and measuring
 
@@ -53,6 +54,7 @@
 * [The LE console prints less than UE3's: what works and what is silent](le-console-quirks.md) - `scale set` and `set` take effect, `getall` and the streaming stats print nothing, `god`/`ghost`/`pause` toggle.
 * [The console answers on a loading screen, so a load that never ends looks like a working game to a script](console-answers-during-a-stuck-load.md) - ME3 sat on its Citadel loading picture for minutes while `mevr state` answered and the lane kept polling; the owner saw it first; judge a load by the world drawn (`tools/game-watch.ps1 -UntilWorld`, the host's world-drawn clock in testloop.status); bitten 2026-11-19 and 2026-11-20.
 * [The players' build's request switch lives in the shared settings.ini](players-build-requests-in-shared-settings.md) - A fake-headset run on build-mono: every console line "No result within 10 s": ASI\LE1MEVR.ini's `[Debug] requests = 1` is read no more since the settings moved to %LOCALAPPDATA%\MEVR\settings.ini; it belongs in `[Debug.LE1]` there (the session tool adds it for the run); bitten 2026-11-21.
+* [A scripted controller's guessed angle bends the drawn wrist off the forearm the arm IK makes](test-pose-wrist-bent.md) - "the angle of the hand is complete bent": the test recordings' hands 100-170 degrees off the forearm's line in every pose, an eye-picked `--hand-pitch` too; solve the left grip from a dump (`tools/arm-pose-solve.py`, `make-walk-recording.py --left-quat`); bitten 2026-12-02 twice.
 
 # Code and tooling
 

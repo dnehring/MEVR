@@ -497,6 +497,9 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
         gFrameValid = false;  // the next frame with something to show evaluates afresh
     } else if (!gFrameValid || gFrameSerial != event.serial || eye == 0 || now - gFrameMs > kSameFrameMs) {
         gFrame.palettesSet = 0;
+        // The arm's badges are each frame's own (2026-12-02: never emptied since they came in, e4455083, so the first frames' places
+        // filled the nine slots and stayed: the badges hung where the arm had been when the skin came on).
+        gFrame.emblemCount = 0;
         if (dashLive) {
             float const ahead = event.running != 0 ? static_cast<float>(now - eventMs) / 1000.0f : 0.0f;
             kit::Evaluate(kit::ToInput(event, ahead, pose.position), gKit, gFrame);
@@ -533,6 +536,12 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
                            ? kit::AppendArmSkin(gShellHeaderCopy, gShellCopy.data(), gShellCopy.size(), pose.position,
                                  static_cast<float>(static_cast<double>(now % 100000) / 1000.0), gKit, gFrame) > 0
                            : kit::AppendShell(gShellCopy.data(), gShellCopy.size(), pose.position, gFrame) > 0);
+        // Each fresh choice of the arm's badges' places (research/106 stage 4): where and how, once.
+        static std::uint32_t loggedBadges = 0;
+        if (kit::LastBadgeNote().serial != loggedBadges) {
+            loggedBadges = kit::LastBadgeNote().serial;
+            log::Info("vfx: {}", kit::LastBadgeNote().text);
+        }
         gFrameMs = now;
         gFrameSerial = event.serial;
         gFrameValid = true;

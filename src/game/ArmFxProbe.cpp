@@ -12,6 +12,7 @@
 #include "engine/Skeleton.hpp"
 #include "engine/XrToUnreal.hpp"
 #include "game/OmniTool.hpp"
+#include "game/PowerVfx.hpp"
 #include "game/PowerWheel.hpp"
 #include "game/ViewAnchor.hpp"
 #include "game/Player.hpp"
@@ -22,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -388,6 +390,9 @@ struct ShellPiece {
     std::vector<std::pair<std::uint32_t, std::uint32_t>> edges;
     std::vector<std::uint8_t> pointKind;  // 0 forearm, 1 wrist, 2 fingers, 3 other (the upper arm's share): the heaviest bone's
     std::vector<std::uint8_t> edgeKind;   // its first point's
+    // Each point's normal on the back of the arm in the armour's rest pose (vr::vfx::ShellPoint `dorsal`, before ShellState's sign):
+    // the back of the hand's direction there, from its finger roots (empty: the skeleton lacks them).
+    std::vector<std::int8_t> dorsal;
 };
 
 struct ShellState {
@@ -410,6 +415,11 @@ struct ShellState {
     std::array<float, vr::vfx::kArmMeters> lastFill{};
     std::array<std::chrono::steady_clock::time_point, vr::vfx::kArmMeters> readyAt{};
     bool sentVfx = false;
+    // The pieces' `dorsal` known (the skeleton's finger roots); `dorsalSign` its sign, checked once against the drawn hand's palm
+    // (the rest pose's cross product in the game's left-handed space: research/106 stage 4).
+    bool dorsalKnown = false;
+    int dorsalSign = 1;
+    bool dorsalChecked = false;
     std::vector<vr::vfx::ShellPoint> dots;
     std::vector<vr::arm_shell::LineVertex> lineVertices;
     std::string dumpTo;  // `shell dump <file>`: what the host is sent next tick, written there (then cleared)
@@ -480,6 +490,35 @@ void LoadShells(ue3::Object* component, ue3::Object* asset) {
         gShell.why = "the body's skeleton is unreadable";
         return;
     }
+    // The rest pose in the component's space, and the back of the left hand in it (out of the hand's back across its finger roots):
+    // each point's `dorsal` is its rest normal along that, the same however the wrist turns.
+    std::size_t const boneCount = skeleton->local.size();
+    std::vector<ik::Transform> rest(boneCount);
+    for (std::size_t i = 0; i < boneCount; ++i) {
+        int const parent = i < skeleton->parents.size() ? skeleton->parents[i] : -1;
+        rest[i] = parent >= 0 && static_cast<std::size_t>(parent) < i ? ik::Compose(skeleton->local[i], rest[static_cast<std::size_t>(parent)])
+                                                                      : skeleton->local[i];
+    }
+    auto boneAt = [&](char const* name) -> std::optional<ik::Vec3> {
+        for (std::size_t i = 0; i < skeleton->names.size() && i < boneCount; ++i) {
+            if (skeleton->names[i] == name) return rest[i].translation;
+        }
+        return std::nullopt;
+    };
+    std::optional<ik::Vec3> back;
+    gShell.dorsalKnown = false;
+    gShell.dorsalChecked = false;
+    gShell.dorsalSign = 1;
+    {
+        auto const wrist = boneAt("LeftWrist"), mid = boneAt("LeftMiddleFinger"), idx = boneAt("LeftIndexFinger"),
+                   pink = boneAt("LeftPinkFinger");
+        if (wrist && mid && idx && pink) {
+            // In tracking space (right-handed) fingers x (index - pinky) is out of the left palm (game/PowerVfx); the game's space is
+            // left-handed, so here the same product is out of the back. The drawn palm checks the sign once (Tick).
+            ik::Vec3 const n = ik::Cross(*mid - *wrist, *idx - *pink);
+            if (ik::Length(n) > 1e-6) back = ik::Normalize(n);
+        }
+    }
     for (std::string const& mesh : WornMeshes(asset)) {
         std::filesystem::path const path = ShellPath(mesh);
         std::ifstream in(path, std::ios::binary);
@@ -510,6 +549,16 @@ void LoadShells(ue3::Object* component, ue3::Object* asset) {
         }
         for (auto const& [a, b] : piece.edges) piece.edgeKind.push_back(pointKind[a]);
         piece.pointKind = std::move(pointKind);
+        if (back) {
+            vr::arm_shell::Posed resting;
+            vr::arm_shell::Pose(*parsed, piece.bound, rest, resting);
+            piece.dorsal.resize(resting.normals.size());
+            for (std::size_t i = 0; i < resting.normals.size(); ++i) {
+                double const d = std::clamp(ik::Dot(resting.normals[i], *back), -1.0, 1.0);
+                piece.dorsal[i] = static_cast<std::int8_t>(std::lround(d * 127.0));
+            }
+            gShell.dorsalKnown = true;
+        }
         int const bound = static_cast<int>(std::count_if(piece.bound.begin(), piece.bound.end(), [](int b) { return b >= 0; }));
         std::size_t samples = 0;
         for (auto const& line : parsed->lines) samples += line.size();
@@ -713,13 +762,14 @@ void Tick(ShellPublish publishShell) {
             return;
         }
         gShell.dots.clear();
-        auto toPoint = [&](ik::Vec3 p, ik::Vec3 n, std::uint8_t kind, float along, float lineDistUnits) {
+        auto toPoint = [&](ik::Vec3 p, ik::Vec3 n, std::uint8_t kind, float along, float lineDistUnits, std::int8_t dorsal) {
             ik::Vec3 const at = ik::TransformPoint(toWorld, p + n * static_cast<double>(gShell.offsetCm));
             ik::Vec3 const dir = ik::TransformDirection(toWorld, n);
             vr::vfx::ShellPoint dot;
             dot.pos = engine::ToTracking(*frame, engine::UnrealVector{at.x, at.y, at.z});
             dot.normal = engine::DirectionToTracking(*frame, engine::UnrealVector{dir.x, dir.y, dir.z});
             dot.kind = kind;
+            dot.dorsal = static_cast<std::int8_t>(gShell.dorsalSign * dorsal);
             dot.along = along;
             dot.lineDist = lineDistUnits / static_cast<float>(engine::kUnitsPerMeter);
             gShell.dots.push_back(dot);
@@ -728,9 +778,10 @@ void Tick(ShellPublish publishShell) {
         for (ShellPiece const& piece : gShell.pieces) {
             vr::arm_shell::Pose(piece.shell, piece.bound, gShell.pose, gShell.posed);
             vr::arm_shell::Shell const& s = piece.shell;
+            auto dorsalOf = [&](std::size_t i) { return i < piece.dorsal.size() ? piece.dorsal[i] : std::int8_t{0}; };
             for (std::size_t i = 0; i < gShell.posed.points.size(); ++i) {
                 toPoint(gShell.posed.points[i], gShell.posed.normals[i], i < piece.pointKind.size() ? piece.pointKind[i] : 3,
-                    i < s.along.size() ? s.along[i] : 0.0f, i < s.lineDist.size() ? s.lineDist[i] : 1e3f);
+                    i < s.along.size() ? s.along[i] : 0.0f, i < s.lineDist.size() ? s.lineDist[i] : 1e3f, dorsalOf(i));
             }
             if (!gShell.skin) continue;
             // The channels, then the plate lines (core/vr/ArmShell LineVertices; the preview's --shell builds the same).
@@ -741,13 +792,38 @@ void Tick(ShellPublish publishShell) {
                 toPoint(v.pos, v.normal,
                     static_cast<std::uint8_t>(part | vr::vfx::kShellLine | (v.start ? vr::vfx::kShellLineStart : 0) |
                                               (v.stream ? vr::vfx::kShellStream : 0)),
-                    v.corner < s.along.size() ? s.along[v.corner] : 0.0f, 0.0f);
+                    v.corner < s.along.size() ? s.along[v.corner] : 0.0f, 0.0f, dorsalOf(v.corner));
+            }
+        }
+        // The rest pose's back checked once against the drawn hand: the hand's points (past the wrist) marked as its back must face
+        // the way the drawn palm doesn't; else every mark's sign flips.
+        if (gShell.dorsalKnown && !gShell.dorsalChecked) {
+            if (XrVector3f palm{}; power_vfx::LeftPalm(palm)) {
+                double agree = 0.0;
+                int counted = 0;
+                for (vr::vfx::ShellPoint const& d : gShell.dots) {
+                    if ((d.kind & vr::vfx::kShellLine) != 0 || d.along < 1.1f || std::abs(d.dorsal) < 64) continue;
+                    double const facing = -(d.normal.x * palm.x + d.normal.y * palm.y + d.normal.z * palm.z);
+                    agree += d.dorsal > 0 ? facing : -facing;
+                    ++counted;
+                }
+                if (counted >= 20) {
+                    gShell.dorsalChecked = true;
+                    if (agree < 0.0) {
+                        gShell.dorsalSign = -gShell.dorsalSign;
+                        for (vr::vfx::ShellPoint& d : gShell.dots) d.dorsal = static_cast<std::int8_t>(-d.dorsal);
+                    }
+                    log::Info("armfx shell: the arm's back from the rest pose {} the drawn palm ({} of the hand's points, {:.2f} each){}",
+                        agree < 0.0 ? "disagreed with" : "agrees with", counted, std::abs(agree) / counted,
+                        agree < 0.0 ? ": its sign turned" : "");
+                }
             }
         }
         vr::vfx::ArmShellHeader header;
         header.mode = gShell.skin ? 1 : 0;
         header.layers = gShell.layers;
         header.strength = gShell.strength;
+        if (gShell.dorsalKnown) header.flags = static_cast<std::uint8_t>(header.flags | vr::vfx::kShellDorsal);
         // Stage 4: each power's refill, and the seconds since it was ready again (the band's surge).
         {
             int count = 0;

@@ -709,6 +709,12 @@ int LeftArm(XrPosef const& grip, XrVector3f& wrist, XrVector3f& elbow, XrVector3
     return ArmFrame(grip, wrist, elbow, fingers, palm);
 }
 
+bool LeftPalm(XrVector3f& palm) {
+    std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
+    XrVector3f wrist{}, elbow{}, fingers{};
+    return frame && DrawnLeftHand(*frame, wrist, elbow, fingers, palm) == 2;
+}
+
 void Tick(double, Link const& link) {
     PublishHand(link);
     TickBolts(link);

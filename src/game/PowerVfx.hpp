@@ -91,6 +91,9 @@ void SetBioticHand(BioticHand const& hand);
 // The left arm where it's drawn (the first-person arm's wrist and elbow, the hand's direction), else from the controller's grip;
 // the drawn bones' count (0: the grip's estimate). What the hand's light and the arm's overlay use.
 int LeftArm(XrPosef const& grip, XrVector3f& wrist, XrVector3f& elbow, XrVector3f& fingers);
+// The drawn left hand's palm (out of it, unit, tracking space), from its finger roots: false when the first-person hand or its
+// fingers aren't drawn. The biotic arm's badges sit on the other side, the back of the hand and the forearm's top (research/106).
+bool LeftPalm(XrVector3f& palm);
 
 // Registers the StartPhase handler (before the CallFunction hook goes in). False where the layer isn't up or the function is
 // missing (logged).

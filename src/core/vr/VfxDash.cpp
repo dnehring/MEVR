@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <numbers>
 
 namespace mevr::vr::vfx {
@@ -1913,113 +1915,230 @@ void AppendLightKnots(ShellPoint const* points, std::size_t count, std::vector<R
     }
 }
 
-// The badges (stage 4), grouped as the concept groups them (the owner, 2026-12-02: "It has them somewhat grouped on the hand and
-// forearm. Yours is somewhat haphazardly placed"; the forearm and the hand are the zones): the first half of the powers a group on
-// the forearm, the rest a group on the back of the hand (three or fewer all on the forearm); in each group the badges side by side
-// across the arm at one place along it, evenly spaced over the arm's face, each hovering a little over the armour and facing the
-// eyes, just the power's icon and the arc of its refill (the renderer's emblem pass). A group's middle is the shell's point at its
-// place most facing the eyes when the badges first show, its rows the points across the arm from there; kept so the group rides on
-// that spot of the armour as the arm turns, and moved to the side in view once its middle has been turned away for a second.
-// Render thread only (both eyes of a frame take the first eye's choice).
+BadgeNote gBadgeNote;  // the last choice of places (LastBadgeNote)
+
+// The badges (stage 4), placed as the badges concept places them (the owner, 2026-12-02: "completely emulate the first concept art.
+// Start with the icon placement first"; research/106 stage 4 has the concept's measures): two columns across the arm, the first half
+// of the powers on the forearm's back a third of the way from the elbow (the middle rows a step further toward the wrist), the rest
+// across the back of the hand halfway to the knuckles (three or fewer all on the forearm), the first row on the little finger's
+// side. Each badge lies on the armour (the renderer bends it round the arm), its +x along the arm toward the hand, turned round
+// where that would read upside down (the owner, 2026-12-02: "on top of the armor and ... angle aware, so they will not just be a
+// flat circle"). The arm's back is the shell's own (`dorsal`, from the armour's rest pose, so a turned wrist moves nothing); a shell
+// without it takes the side facing the eyes when the badges first show, and again once all of them have been turned away a second.
+// Each badge's spot is a place on the arm (along it, and across its back) found on the arm's cross-section there each frame, between
+// the mesh's vertices (a sparse mesh snapped them about), so it rides on the armour as the arm turns. Render thread only.
 void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::size_t count, ArmLayout const& arm, XrVector3f eye,
                    float t, Settings const& s, Frame& out) {
-    constexpr float kForearm = 0.58f, kHand = 1.22f;  // the groups' places along the arm (1 the wrist)
-    constexpr float kRow = 0.036f;                    // metres between badges across the arm
-    constexpr float kHover = 0.008f;                  // metres off the armour
-    struct Group {
-        std::array<std::size_t, kMaxEmblems> at{};  // each badge's shell point
-        int rows = 0;
-        std::size_t middle = 0;
-        float hiddenSince = -1.0f;                  // its middle turned away since (-1: in view)
+    // The judge, round 3 (2/5: the hand's column on the fist's knuckle rim and hanging off it where the shell's fingers are not the
+    // drawn fist's; one forearm badge edge-on): the hand's column on the flat of its back, 40-50% of the way to the knuckles, on no
+    // finger's point; the forearm's turned a little toward the little finger's side, the face the eyes see of an arm held before
+    // them; the badges a little larger.
+    constexpr float kPlace[2] = {0.34f, 1.15f};      // the columns along the arm (0 the elbow, 1 the wrist, the knuckles about 1.35)
+    constexpr float kStagger[2] = {0.14f, 0.02f};    // the odd rows that much further toward the hand (the concept's middle row)
+    constexpr float kSpacing[2] = {0.037f, 0.030f};  // metres between rows round the arm (the concept: about 45 degrees on the forearm)
+    constexpr float kSkew[2] = {-0.008f, 0.0f};      // metres the column's middle sits off the arm's back (- the little finger's side)
+    constexpr float kHeight = 0.020f;                // a badge's height (its width half again): the concept's, a sixth of the forearm
+    constexpr float kLift = 0.0015f;                 // metres off the armour
+    // Each row's colour (the arm's zone coordinate: 0 cobalt, 1 violet, 2 magenta), as the concept colours its badges.
+    constexpr float kRowZone[2][3] = {{0.05f, 0.55f, 1.80f}, {1.05f, 0.10f, 1.55f}};
+    struct Slot {
+        float along = 0.0f;  // its row's place along the arm
+        float side = 0.0f;   // metres across the arm's back from its middle (+ the thumb's side)
+        float sign = 1.0f;   // -1: turned round (its +x toward the elbow)
     };
     struct Pick {
         std::size_t points = 0;
         int meters = 0;
+        bool dorsal = false;
         float lastT = -1e9f;
-        std::array<Group, 2> groups{};
+        float hiddenSince = -1.0f;
+        std::array<std::size_t, 2> anchor{};  // without the marks: each column's point most facing the eyes when chosen (its back)
+        int placed = 0;
+        std::array<Slot, kMaxEmblems> slots{};
     };
     static Pick pick;
     int const n = std::min(arm.meters, kMaxEmblems);
     if (n <= 0) return;
     int const onForearm = n <= 3 ? n : (n + 1) / 2;
     int const rows[2] = {onForearm, n - onForearm};
-    float const places[2] = {kForearm, kHand};
-    XrVector3f const hand = TowardHand(points, count);
-    auto cross = [](XrVector3f a, XrVector3f b) { return XrVector3f{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
-    // A group: its middle (the point near `along` most facing the eyes), then its badges across the arm from there, each the
-    // surface's point nearest its even step across (so they stay on the armour round its curve).
-    auto choose = [&](Group& g, float along, int wanted) {
-        g.rows = 0;
-        g.middle = count;
-        float best = -1e9f;
-        for (std::size_t k = 0; k < count; ++k) {
-            ShellPoint const& p = points[k];
-            if ((p.kind & kShellLine) != 0 || std::fabs(p.along - along) > 0.06f) continue;
-            float const score = Facing(p, eye) - 4.0f * std::fabs(p.along - along);
-            if (score > best) best = score, g.middle = k;
-        }
-        if (g.middle >= count || wanted <= 0) return;
-        ShellPoint const& m = points[g.middle];
-        XrVector3f across = cross(Length(hand) > 0.5f ? hand : XrVector3f{0.0f, 1.0f, 0.0f}, m.normal);
-        float const al = Length(across);
-        if (al < 1e-4f) return;
-        across = Mul(across, 1.0f / al);
-        for (int r = 0; r < wanted; ++r) {
-            float const offset = (static_cast<float>(r) - 0.5f * static_cast<float>(wanted - 1)) * kRow;
-            XrVector3f const want = Add(m.pos, Mul(across, offset));
-            std::size_t nearest = g.middle;
-            float nearestD = 1e9f;
-            for (std::size_t k = 0; k < count; ++k) {
-                ShellPoint const& p = points[k];
-                if ((p.kind & kShellLine) != 0 || std::fabs(p.along - along) > 0.10f) continue;
-                float const d = Length(Sub(p.pos, want));
-                if (d < nearestD) nearestD = d, nearest = k;
-            }
-            g.at[static_cast<std::size_t>(g.rows++)] = nearest;
-        }
-        g.hiddenSince = -1.0f;
+    bool const dorsal = (header.flags & kShellDorsal) != 0;
+    XrVector3f const toHand = TowardHand(points, count);
+    auto unit = [](XrVector3f v, XrVector3f fallback) {
+        float const l = Length(v);
+        return l > 1e-5f ? Mul(v, 1.0f / l) : fallback;
     };
-    bool const fresh = pick.points != count || pick.meters != n || t - pick.lastT > 2.0f || t < pick.lastT;
+    auto cross = [](XrVector3f a, XrVector3f b) { return XrVector3f{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
+    // A badge's place: the armour's surface, never a finger's (the shell's fingers are posed from the bones the mod read, not always
+    // the drawn hand's curl: a badge there hung off the fist).
+    auto surface = [&](std::size_t k) { return (points[k].kind & kShellLine) == 0 && (points[k].kind & kShellPart) != 2; };
+    // The arm's way toward the hand at `along` (the hand's own past the wrist): from the surface a little either side of it.
+    auto axisAt = [&](float along) {
+        XrVector3f lo{}, hi{};
+        int nlo = 0, nhi = 0;
+        for (std::size_t k = 0; k < count; ++k) {
+            if (!surface(k)) continue;
+            float const d = points[k].along - along;
+            if (d > -0.12f && d < -0.04f) lo = Add(lo, points[k].pos), ++nlo;
+            else if (d > 0.04f && d < 0.12f) hi = Add(hi, points[k].pos), ++nhi;
+        }
+        if (nlo == 0 || nhi == 0) return unit(toHand, XrVector3f{0.0f, 1.0f, 0.0f});
+        return unit(Sub(Mul(hi, 1.0f / static_cast<float>(nhi)), Mul(lo, 1.0f / static_cast<float>(nlo))), unit(toHand, XrVector3f{0.0f, 1.0f, 0.0f}));
+    };
+    bool fresh = pick.points != count || pick.meters != n || pick.dorsal != dorsal || t - pick.lastT > 2.0f || t < pick.lastT;
+    // Without the marks, each column's back is its point most facing the eyes when chosen, chosen again once both have been turned
+    // away for a second.
+    if (!fresh && !dorsal) {
+        float seen = -1.0f;
+        for (std::size_t const a : pick.anchor) {
+            if (a < count) seen = std::max(seen, Facing(points[a], eye));
+        }
+        if (seen >= 0.0f) {
+            pick.hiddenSince = -1.0f;
+        } else if (pick.hiddenSince < 0.0f) {
+            pick.hiddenSince = t;
+        } else if (t - pick.hiddenSince > 1.0f) {
+            fresh = true;
+        }
+    }
     if (fresh) {
         pick.points = count;
         pick.meters = n;
-        for (int gi = 0; gi < 2; ++gi) choose(pick.groups[static_cast<std::size_t>(gi)], places[gi], rows[gi]);
-    }
-    pick.lastT = t;
-    int power = 0;
-    for (int gi = 0; gi < 2; ++gi) {
-        Group& g = pick.groups[static_cast<std::size_t>(gi)];
-        if (rows[gi] <= 0) continue;
-        if (g.middle < count) {
-            bool const away = Facing(points[g.middle], eye) < 0.0f;
-            if (!away) {
-                g.hiddenSince = -1.0f;
-            } else if (g.hiddenSince < 0.0f) {
-                g.hiddenSince = t;
-            } else if (t - g.hiddenSince > 1.0f) {
-                choose(g, places[gi], rows[gi]);
+        pick.dorsal = dorsal;
+        pick.hiddenSince = -1.0f;
+        pick.placed = 0;
+        for (int gi = 0; gi < 2; ++gi) {
+            std::size_t& a = pick.anchor[static_cast<std::size_t>(gi)];
+            a = count;
+            float most = -1e9f;
+            for (std::size_t k = 0; k < count; ++k) {
+                if (!surface(k) || std::fabs(points[k].along - kPlace[gi]) > 0.08f) continue;
+                float const score = Facing(points[k], eye) - 3.0f * std::fabs(points[k].along - kPlace[gi]);
+                if (score > most) most = score, a = k;
+            }
+            for (int r = 0; r < rows[gi]; ++r) {
+                Slot slot;
+                slot.along = kPlace[gi] + ((r & 1) != 0 ? kStagger[gi] : 0.0f);
+                slot.side = (static_cast<float>(r) - 0.5f * static_cast<float>(rows[gi] - 1)) * kSpacing[gi] + kSkew[gi];
+                pick.slots[static_cast<std::size_t>(pick.placed++)] = slot;
             }
         }
-        for (int r = 0; r < g.rows; ++r, ++power) {
-            std::size_t const k = g.at[static_cast<std::size_t>(r)];
-            if (k >= count || power >= n) continue;
-            ShellPoint const& p = points[k];
-            XrVector3f up = Sub(hand, Mul(p.normal, Dot(hand, p.normal)));
-            if (Length(up) < 1e-4f) {
-                XrVector3f const ref = std::fabs(p.normal.y) < 0.9f ? XrVector3f{0.0f, 1.0f, 0.0f} : XrVector3f{1.0f, 0.0f, 0.0f};
-                up = Sub(ref, Mul(p.normal, Dot(ref, p.normal)));
+    }
+    pick.lastT = t;
+    // The arm's cross-section at `along`: the surface's points within a band of it (wider where the mesh has few: ME1's medium
+    // armour has six points about the forearm's middle), its way toward the hand, its back (the rest pose's marks' normals, else the
+    // column's chosen point) and the thumb's side across it, its middle the middle of the band's spread across the back.
+    struct Section {
+        std::vector<std::size_t> band;
+        XrVector3f centre{}, axis{}, back{}, thumb{};
+        bool ok = false;
+    };
+    auto section = [&](float along, int gi) {
+        Section sec;
+        for (float const w : {0.05f, 0.09f, 0.14f}) {
+            sec.band.clear();
+            for (std::size_t k = 0; k < count; ++k) {
+                if (surface(k) && std::fabs(points[k].along - along) < w) sec.band.push_back(k);
             }
-            float const ul = Length(up);
+            if (sec.band.size() >= 12) break;
+        }
+        if (sec.band.size() < 3) return sec;
+        XrVector3f c{};
+        for (std::size_t const k : sec.band) c = Add(c, points[k].pos);
+        sec.centre = Mul(c, 1.0f / static_cast<float>(sec.band.size()));
+        sec.axis = axisAt(along);
+        XrVector3f d{};
+        if (dorsal) {
+            for (std::size_t const k : sec.band) d = Add(d, Mul(points[k].normal, std::max(0.0f, static_cast<float>(points[k].dorsal) / 127.0f - 0.3f)));
+        } else if (std::size_t const a = pick.anchor[static_cast<std::size_t>(gi)]; a < count) {
+            d = points[a].normal;
+        }
+        sec.back = unit(Sub(d, Mul(sec.axis, Dot(d, sec.axis))), XrVector3f{});
+        if (Length(sec.back) < 0.5f) return sec;
+        sec.thumb = unit(cross(sec.axis, sec.back), XrVector3f{1.0f, 0.0f, 0.0f});
+        float lo = 1e9f, hi = -1e9f;
+        for (std::size_t const k : sec.band) {
+            float const l = Dot(Sub(points[k].pos, sec.centre), sec.thumb);
+            lo = std::min(lo, l), hi = std::max(hi, l);
+        }
+        sec.centre = Add(sec.centre, Mul(sec.thumb, 0.5f * (lo + hi)));
+        sec.ok = true;
+        return sec;
+    };
+    // The armour `side` metres across the section's back from its middle (+ the thumb's side): its points on the back's side near
+    // that line, their height over the middle and their normals blended by how near they are, so a badge lies between the mesh's
+    // vertices rather than on the nearest one.
+    auto place = [&](Section const& sec, float side, XrVector3f& pos, XrVector3f& normal) {
+        float wsum = 0.0f, h = 0.0f;
+        XrVector3f nsum{};
+        for (float const reach : {0.016f, 0.03f, 0.05f}) {
+            wsum = 0.0f, h = 0.0f, nsum = {};
+            for (std::size_t const k : sec.band) {
+                ShellPoint const& p = points[k];
+                if (Dot(p.normal, sec.back) < 0.0f) continue;
+                XrVector3f const rel = Sub(p.pos, sec.centre);
+                float const off = std::fabs(Dot(rel, sec.thumb) - side);
+                if (off >= reach) continue;
+                float const w = 1.0f - off / reach;
+                h += w * Dot(rel, sec.back);
+                nsum = Add(nsum, Mul(p.normal, w));
+                wsum += w;
+            }
+            if (wsum > 0.3f) break;
+        }
+        if (wsum <= 0.0f) return false;
+        pos = Add(Add(sec.centre, Mul(sec.thumb, side)), Mul(sec.back, h / wsum));
+        normal = unit(nsum, sec.back);
+        return true;
+    };
+    bool const note = fresh;
+    if (note) {
+        ++gBadgeNote.serial;
+        std::snprintf(gBadgeNote.text, sizeof(gBadgeNote.text), "badges placed by %s at %.1f s (eye %.2f %.2f %.2f):",
+                      dorsal ? "the arm's back" : "facing the eye", static_cast<double>(t), static_cast<double>(eye.x),
+                      static_cast<double>(eye.y), static_cast<double>(eye.z));
+    }
+    int power = 0;
+    for (int gi = 0; gi < 2; ++gi) {
+        for (int r = 0; r < rows[gi]; ++r, ++power) {
+            if (power >= pick.placed) break;
+            Slot& slot = pick.slots[static_cast<std::size_t>(power)];
+            Section const sec = section(slot.along, gi);
+            XrVector3f pos{}, normal{};
+            if (!sec.ok || !place(sec, slot.side, pos, normal)) continue;
+            // The armour's bend across it: its normals a centimetre either side.
+            float curve = 0.0f;
+            XrVector3f pa{}, na{}, pb{}, nb{};
+            if (place(sec, slot.side - 0.01f, pa, na) && place(sec, slot.side + 0.01f, pb, nb)) {
+                float const span = Length(Sub(pa, pb));
+                if (span > 0.004f) curve = std::clamp(std::acos(std::clamp(Dot(na, nb), -1.0f, 1.0f)) / span, 0.0f, 45.0f);
+            }
+            XrVector3f const right = unit(Sub(sec.axis, Mul(normal, Dot(sec.axis, normal))), XrVector3f{1.0f, 0.0f, 0.0f});
+            // Read the right way up: its up (normal x right) toward the picture's up there (the world's up across the line of sight),
+            // turned round only past a margin either way.
+            XrVector3f const sight = unit(Sub(pos, eye), XrVector3f{0.0f, 0.0f, -1.0f});
+            XrVector3f const screenUp = unit(Sub(XrVector3f{0.0f, 1.0f, 0.0f}, Mul(sight, sight.y)), XrVector3f{0.0f, 1.0f, 0.0f});
+            if (Dot(cross(normal, Mul(right, slot.sign)), screenUp) < -0.25f) slot.sign = -slot.sign;
+            float const facing = -Dot(normal, sight);
+            if (note) {
+                std::size_t const used = std::strlen(gBadgeNote.text);
+                if (used + 64 < sizeof(gBadgeNote.text)) {
+                    std::snprintf(gBadgeNote.text + used, sizeof(gBadgeNote.text) - used, " [%d %.2f %+.3f at %.2f %.2f %.2f facing %.2f]", power,
+                                  static_cast<double>(slot.along), static_cast<double>(slot.side), static_cast<double>(pos.x),
+                                  static_cast<double>(pos.y), static_cast<double>(pos.z), static_cast<double>(facing));
+                }
+            }
             Emblem e;
-            e.pos = Add(p.pos, Mul(p.normal, kHover));
-            e.normal = p.normal;
-            e.up = ul > 1e-4f ? Mul(up, 1.0f / ul) : XrVector3f{0.0f, 1.0f, 0.0f};
+            e.pos = Add(pos, Mul(normal, kLift));
+            e.normal = normal;
+            e.right = Mul(right, slot.sign);
+            e.size = kHeight * 1.5f;
+            e.curve = curve;
             e.fill = std::clamp(header.fill[power], 0.0f, 1.0f);
             e.since = header.since[power];
             e.seconds = std::max(0.0f, header.seconds[power]);
-            // Seen from behind the arm's surface there: gone (ME1 gives no depth to hide it behind the arm).
-            e.alpha = Ss(-0.05f, 0.25f, Facing(p, eye));
-            e.zone = arm.Zone(places[gi] < 1.0f ? 0.45f : 1.2f, 0.0f) + 0.25f * static_cast<float>(r);
+            // Seen edge on it thins to a line and goes; from behind the arm's surface, gone (ME1 gives no depth to hide it).
+            e.alpha = Ss(0.0f, 0.25f, facing);
+            e.zone = kRowZone[gi][r % 3];
             e.icon = header.icon[power];
             if (e.alpha <= 0.01f || out.emblemCount >= kMaxEmblems) continue;
             out.emblems[static_cast<std::size_t>(out.emblemCount++)] = e;
@@ -2109,11 +2228,20 @@ void AppendWisps(ShellPoint const* points, std::size_t count, std::vector<Run> c
 
 }  // namespace
 
+BadgeNote const& LastBadgeNote() { return gBadgeNote; }
+
 std::size_t AppendArmSkin(ArmShellHeader const& header, ShellPoint const* points, std::size_t count, XrVector3f eye, float timeS,
                           Settings const& settings, Frame& out) {
     if (points == nullptr || count == 0 || header.size != sizeof(ArmShellHeader) || header.mode != 1) return 0;
     std::size_t const before = out.sprites.size() + out.trails.size() + static_cast<std::size_t>(out.emblemCount);
     float const strength = Clamp01(header.strength);
+    // The badges alone (layers kSkinBands without kSkinChannels; the owner, 2026-12-02: "Maybe temporarily disable the veins so you
+    // can better judge the placement"): nothing else of the skin.
+    if ((header.layers & kSkinChannels) == 0 && (header.layers & kSkinBands) != 0) {
+        SetArmZones(settings, out);
+        ArmLayout const arm = LayoutOf(header, points, count);
+        if (arm.meters > 0) AppendEmblems(header, points, count, arm, eye, timeS, settings, out);
+    }
     if ((header.layers & kSkinChannels) != 0) {
         // Stage 1 (research/106 section 10, as the owner redirected it): the armour's major lines; the plates' light under them, the
         // veins along them, the energy coming off them; each zone of the arm a little its own colour.

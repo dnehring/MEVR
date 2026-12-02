@@ -82,3 +82,7 @@
 
 ## 2026-12-01
 * **Create**: [First-person dialogue](first-person-dialogue/index.md), a start page for any process that touches first-person conversations (the owner asked for it on handing their tuning to one session): who owns it, [the owner's rules](first-person-dialogue/owner-rules.md), [the architecture](first-person-dialogue/architecture.md), [the settings with the code's defaults](first-person-dialogue/settings.md), [how to check a change](first-person-dialogue/testing.md), [the open issues](first-person-dialogue/open-issues.md) and [a lane brief](first-person-dialogue/lane-brief.md).
+
+## 2026-12-02
+* **Create**: [The host reuses one effect frame, and a field its per-frame reset forgets keeps the first frames' values](gotchas/vfx-frame-field-not-cleared.md), after the biotic arm's badges hung where the arm had been for four rounds of the owner's feedback.
+* **Create**: [A scripted controller's guessed angle bends the drawn wrist](gotchas/test-pose-wrist-bent.md), after the owner's second report of a bent wrist the same day; `tools/arm-pose-solve.py` solves the test poses.

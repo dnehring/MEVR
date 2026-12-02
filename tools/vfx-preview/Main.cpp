@@ -582,6 +582,31 @@ int ArmFrozen(int argc, char** argv) {
     vfx::Settings const settings;
     vfx::Frame frame;
     float const time = arg("--time").empty() ? 1.0f : std::strtof(arg("--time").c_str(), nullptr);
+    // `--before <dump>`: that dump's frame evaluated first at the same time (the host's choices kept from it, as in a game run whose
+    // pose changed while the skin stayed on).
+    if (std::string const beforePath = arg("--before"); !beforePath.empty()) {
+        std::ifstream bf(beforePath, std::ios::binary);
+        std::string const b((std::istreambuf_iterator<char>(bf)), std::istreambuf_iterator<char>());
+        std::uint32_t bh = 0, bps = 0, bn = 0;
+        if (b.size() > 20 && b.compare(0, 8, "MEVRSK01") == 0) {
+            std::memcpy(&bh, b.data() + 8, 4);
+            if (bh >= vfx::kArmShellHeaderV1 && bh <= sizeof(vfx::ArmShellHeader) && b.size() >= 20 + bh) {
+                vfx::ArmShellHeader bhd;
+                std::memcpy(&bhd, b.data() + 12, bh);
+                bhd.size = sizeof(bhd);
+                bhd.mode = 1;
+                bhd.layers = header.layers;
+                std::memcpy(&bps, b.data() + 12 + bh, 4);
+                std::memcpy(&bn, b.data() + 16 + bh, 4);
+                if (bps == sizeof(vfx::ShellPoint) && b.size() >= 20 + bh + static_cast<std::size_t>(bn) * bps) {
+                    std::vector<vfx::ShellPoint> bp(bn);
+                    std::memcpy(bp.data(), b.data() + 20 + bh, static_cast<std::size_t>(bn) * bps);
+                    vfx::Frame scratch;
+                    vfx::AppendArmSkin(bhd, bp.data(), bp.size(), eye.pose.position, time, settings, scratch);
+                }
+            }
+        }
+    }
     std::size_t const drawn = vfx::AppendArmSkin(header, points.data(), points.size(), eye.pose.position, time, settings, frame);
     vd::Inputs inputs;
     inputs.sceneColour = t.copySrv.Get();
@@ -623,6 +648,24 @@ int ArmFrozen(int argc, char** argv) {
     }
     std::printf("%s: %u points, layers %u, %zu sprites and %zu ribbons drawn (%zu appended)\n", outPath.c_str(), count,
         static_cast<unsigned>(header.layers), frame.sprites.size(), frame.trails.size(), drawn);
+    // The badges: where each is in the eye's picture (crop pixels), how much shows, its fill (the arm's back: the dump's marks or not).
+    if (frame.emblemCount > 0) {
+        std::printf("  badges (%s):", (header.flags & vfx::kShellDorsal) != 0 ? "the arm's back" : "facing the eye");
+        float view[16], proj[16];
+        ViewProj(eye, view, proj);
+        float const tl = std::tan(eye.fov.angleLeft), tr = std::tan(eye.fov.angleRight), tu = std::tan(eye.fov.angleUp),
+                    td = std::tan(eye.fov.angleDown);
+        for (int k = 0; k < frame.emblemCount; ++k) {
+            vfx::Emblem const& e = frame.emblems[static_cast<std::size_t>(k)];
+            float v[3];
+            for (int row = 0; row < 3; ++row) v[row] = view[row * 4] * e.pos.x + view[row * 4 + 1] * e.pos.y + view[row * 4 + 2] * e.pos.z + view[row * 4 + 3];
+            float const u = v[2] < -1e-3f ? (v[0] / -v[2] - tl) / (tr - tl) : -1.0f;
+            float const vv = v[2] < -1e-3f ? (tu - v[1] / -v[2]) / (tu - td) : -1.0f;
+            std::printf(" [%d icon %d at %d,%d alpha %.2f fill %.2f]", k, e.icon, static_cast<int>(u * static_cast<float>(w)) - x0,
+                static_cast<int>(vv * static_cast<float>(h)) - y0, e.alpha, e.fill);
+        }
+        std::printf("\n");
+    }
     return 0;
 }
 

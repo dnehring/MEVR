@@ -180,16 +180,18 @@ struct Trail {
 
 // A power's badge on the arm (research/106 section 10, stage 4; the owner, 2026-12-01: "the biotic power refill level on the arm like
 // the concept art", "further into the forearm and hand", "just has the icon and the fill", "the location on the body is significant,
-// since it acts like zones"): at its power's zone of the forearm or the hand, hovering a little over the armour and facing the eyes,
-// just the power's icon and the arc of its refill beside it (the badges concept), a flash when it is ready again. The renderer draws
-// it from its icon atlas (plugin/VfxDraw's emblem pass).
+// since it acts like zones"; 2026-12-02: "on top of the armor and ... angle aware, so they will not just be a flat circle", "the lack
+// of cohesion between the icons and the biotic veins"): in its group on the forearm's top or the back of the hand, lying on the
+// armour (a decal bent round the arm, seen at the angle the eye sees the armour), on the vein that feeds it, just the power's icon
+// and the arc of its refill beside it (the badges concept), lit as the veins are, a flash when the refill reaches it. The renderer
+// draws it from its icon atlas (plugin/VfxDraw's emblem pass).
 inline constexpr int kMaxEmblems = 9;
 struct Emblem {
-    XrVector3f pos{};           // the badge's centre, hovering over the armour
+    XrVector3f pos{};           // the badge's centre, on the armour (a millimetre or two off it)
     XrVector3f normal{};        // the armour's outward normal under it (unit)
-    XrVector3f up{};            // along the surface toward the hand (unit; the renderer faces the badge to the eyes)
+    XrVector3f right{};         // the badge's +x on the armour: along the arm (unit; toward the hand, or back where that reads upside down)
     float size = 0.046f;        // metres wide (its height two thirds of that)
-    float row = 0.0f;           // (unused since the badges sit at their zones)
+    float curve = 0.0f;         // the armour's bend across the badge (1/m; it lies on the arm's round)
     float fill = 1.0f;          // 0 just cast .. 1 ready
     float since = 1e3f;         // seconds since it was ready again (the flash)
     float seconds = 0.0f;       // the seconds still to run (the game's own count; 0 ready)
@@ -361,9 +363,14 @@ struct ShellPoint {
     XrVector3f pos{};
     XrVector3f normal{};
     std::uint8_t kind = 0;      // bits 0-2 the part; kShellLine: a plate line's vertex; kShellLineStart: a line's first vertex
+    // How much the point faces the arm's back (the back of the hand and the forearm's top; -127 its palm side .. 127), from the
+    // armour's rest pose, so a turned wrist doesn't move it: where the badges sit (the badges concept). Only with the header's
+    // kShellDorsal (in what was padding: the dumps before 2026-12-02 hold whatever was there).
+    std::int8_t dorsal = 0;
     float along = 0.0f;         // -1 the shoulder, 0 the elbow, 1 the wrist, past 1 the hand
     float lineDist = 1e3f;      // metres to the nearest plate line (surface points)
 };
+inline constexpr std::uint8_t kShellDorsal = 1u;  // ArmShellHeader::flags
 inline constexpr std::uint8_t kShellPart = 7u;
 inline constexpr std::uint8_t kShellStream = 32u;  // with kShellLine: a channel's vertex (the shell's streams), not a plate line's
 inline constexpr std::uint8_t kShellLine = 64u;
@@ -384,7 +391,7 @@ struct ArmShellHeader {
     std::uint8_t mode = 0;      // 0 a dot per point (the fit check), 1 the biotic skin
     std::uint8_t layers = 0;    // the skin's layers (kSkin...)
     std::uint8_t meters = 0;    // the bands (kSkinBands), 0..kArmMeters; 0: no meters (all full)
-    std::uint8_t pad = 0;
+    std::uint8_t flags = 0;     // kShellDorsal: the points carry `dorsal` (before 2026-12-02 this byte was padding, always 0)
     float strength = 1.0f;      // 0..1 how charged the arm is
     float fill[kArmMeters]{};   // each band's recharge: 0 just cast .. 1 ready
     float since[kArmMeters]{};  // seconds since it was ready again (its band's surge), large when long ago
@@ -393,6 +400,13 @@ struct ArmShellHeader {
 };
 // The header as it was before the meters (12 bytes): the dumps of 2026-12-01 hold it; readers take it with no meters.
 inline constexpr std::uint32_t kArmShellHeaderV1 = 12;
+
+// The badges' last choice of places (AppendArmSkin, stage 4), for the host's log: `serial` grows with each fresh choice.
+struct BadgeNote {
+    std::uint32_t serial = 0;
+    char text[768]{};
+};
+BadgeNote const& LastBadgeNote();
 
 // Appends a dot per point whose normal faces `eye` (the side of the arm the eye sees: ME1 gives the effects no depth to hide the
 // far side), coloured by its part, to `out`. Returns the dots appended.

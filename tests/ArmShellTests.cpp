@@ -329,16 +329,19 @@ void TestChannels() {
     };
     CHECK(lit(0.0f) > 0.01f);
     CHECK(lit(-0.98f) <= 1e-6f);
-    // Stage 4's badges: two powers make the forearm's group (three or fewer all there), side by side across the arm over the
-    // shell's points facing the eye there, each with its icon, fill and count as sent.
+    // Stage 4's badges, placed as the badges concept places them: two powers make the forearm's column (three or fewer all there),
+    // round the arm a third of the way from the elbow, the second row a step further toward the wrist; each lying on the armour
+    // with its +x along the arm, its icon, fill and count as sent. The arm here: a flat patch facing the eye, running up (+y).
     {
         points.clear();
-        kit::ShellPoint plate = surface;
-        plate.along = 0.58f;  // the forearm group's place
-        plate.pos.x = -0.018f;
-        points.push_back(plate);
-        plate.pos.x = 0.018f;
-        points.push_back(plate);
+        for (int a = 0; a <= 50; ++a) {
+            for (int x = -10; x <= 10; ++x) {
+                kit::ShellPoint p = surface;
+                p.along = 0.02f * static_cast<float>(a);
+                p.pos = {0.005f * static_cast<float>(x), 1.0f + 0.26f * p.along, -0.4f};
+                points.push_back(p);
+            }
+        }
         line(-0.4f, 1.0f);
         kit::ArmShellHeader bands = header;
         bands.layers = static_cast<std::uint8_t>(kit::kSkinChannels | kit::kSkinBands);
@@ -353,6 +356,22 @@ void TestChannels() {
         CHECK(f.emblemCount == 2);
         CHECK(f.emblemCount < 2 || (f.emblems[0].icon == 1022 && f.emblems[0].fill > 0.39f && f.emblems[0].fill < 0.41f &&
                                     f.emblems[0].seconds > 3.4f && f.emblems[0].alpha > 0.5f && f.emblems[1].icon == 1024));
+        if (f.emblemCount == 2) {
+            kit::Emblem const& first = f.emblems[0];
+            kit::Emblem const& second = f.emblems[1];
+            CHECK(first.pos.x < -0.015f && second.pos.x > 0.0f);           // round the arm either side of its middle
+            CHECK(second.pos.y - first.pos.y > 0.025f);                     // the second row further toward the wrist
+            CHECK(first.pos.y > 1.0f + 0.26f * 0.28f && first.pos.y < 1.0f + 0.26f * 0.40f);  // a third of the way from the elbow
+            CHECK(first.normal.z > 0.99f && first.right.y > 0.99f);         // lying on the armour, along the arm
+            CHECK(first.pos.z > -0.4f && first.pos.z < -0.395f);            // a millimetre or two off it
+            CHECK(first.size < 0.031f && first.curve < 1.0f);               // the concept's size; a flat plate doesn't bend it
+        }
+        // The badges alone (the veins off, to judge the placement): no ribbon, no sprite.
+        kit::ArmShellHeader alone = bands;
+        alone.layers = kit::kSkinBands;
+        kit::Frame g;
+        kit::AppendArmSkin(alone, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, 1.0f, settings, g);
+        CHECK(g.emblemCount == 2 && g.trails.empty() && g.sprites.empty());
     }
     kit::Frame none;
     header.mode = 0;
