@@ -104,13 +104,15 @@ internal static class Program
             "export" => Sizes.Export(args),
             "clubs" => Clubs.Run(args),
             "dances" => Dances.Run(args),
+            "shell" => Shell.Run(args),
+            "shell-all" => Shell.RunAll(args),
             _ => Usage(),
         };
     }
 
     private static int Usage()
     {
-        Console.Error.WriteLine("unknown verb: inspect | rig | bodies | contents | find | colliders | place | census | sizes | export | clubs | dances");
+        Console.Error.WriteLine("unknown verb: inspect | rig | bodies | contents | find | colliders | place | census | sizes | export | clubs | dances | shell | shell-all");
         return 2;
     }
 

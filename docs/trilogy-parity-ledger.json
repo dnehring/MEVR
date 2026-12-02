@@ -1645,7 +1645,7 @@
      "legacy": false,
      "me1OnlyHandles": false,
      "part": false,
-     "status": "unreferenced"
+     "status": "run"
     }
    },
    "namespace": "game::arm_fx_probe"

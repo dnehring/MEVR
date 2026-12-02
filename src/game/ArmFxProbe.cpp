@@ -3,8 +3,12 @@
 // probes' (game/HoloProbe), so nothing here is a feature's handle.
 #include "game/ArmFxProbe.hpp"
 
+#include "core/Ini.hpp"
 #include "core/Log.hpp"
+#include "core/vr/ArmShell.hpp"
+#include "engine/GameAdapter.hpp"
 #include "engine/NameLookup.hpp"
+#include "engine/Skeleton.hpp"
 #include "game/OmniTool.hpp"
 #include "game/Player.hpp"
 #include "ue3/Handles.hpp"
@@ -12,9 +16,12 @@
 #include "ue3/Runtime.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <functional>
 #include <optional>
 #include <set>
@@ -365,7 +372,296 @@ std::string MicScalar(std::istringstream& words) {
     return report;
 }
 
+// ---- The arm's shell (research/106 section 9) ------------------------------------------------------------------------------
+// Each mesh Shepard's body wears (ME2's composite: its source pieces) has a shell file from `mevr-rig shell-all` in
+// %LOCALAPPDATA%\MEVR\rig\<GAME>\shells\<mesh>.shell.bin; posed with the body's own SpaceBases and drawn with the game's debug
+// lines, the same frame's pose as the armour it should sit on.
+struct ShellPiece {
+    std::string name;
+    vr::arm_shell::Shell shell;
+    std::vector<int> bound;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> edges;
+    std::vector<std::uint8_t> edgeKind;  // 0 forearm, 1 wrist, 2 fingers, 3 other (the upper arm's share)
+};
+
+struct ShellState {
+    bool on = false;
+    int stride = 1;
+    float offsetCm = 0.3f;
+    // The world's persistent lines, cleared (Actor.FlushPersistentDebugLines) and drawn again each tick: ME1 drew none of the
+    // frame's own lines in the eyes (2026-12-01), as if its batcher were emptied between the mod's tick and the draw.
+    bool persistent = false;
+    ue3::Object* asset = nullptr;  // the body's mesh the pieces were loaded for
+    std::vector<ShellPiece> pieces;
+    std::vector<std::string> missing;
+    vr::arm_shell::Posed posed;
+    std::vector<ik::Transform> pose;
+    std::uint64_t ticks = 0;
+    int lines = 0;
+    double ms = 0.0;
+    std::string why = "off";
+    std::chrono::steady_clock::time_point logged{};
+};
+ShellState gShell;
+
+std::filesystem::path ShellPath(std::string const& mesh) {
+    wchar_t* local = nullptr;
+    std::size_t length = 0;
+    if (_wdupenv_s(&local, &length, L"LOCALAPPDATA") != 0 || local == nullptr) {
+        return {};
+    }
+    std::filesystem::path path = std::filesystem::path(local) / L"MEVR" / L"rig" / MEVR_GAME_NAME_W / L"shells" /
+                                 std::filesystem::path(std::wstring(mesh.begin(), mesh.end()) + L".shell.bin");
+    std::free(local);
+    return path;
+}
+
+// The names of the meshes a body component wears: an ordinary mesh its own; ME2's SFXCompositeSkeletalMesh its source pieces'
+// (SourceMeshNames: full paths, the last part kept).
+std::vector<std::string> WornMeshes(ue3::Object* asset) {
+    std::vector<std::string> out;
+    if (asset == nullptr) return out;
+    ue3::Reflection& r = ue3::runtime::Get();
+    if (ClassName(asset) != "SFXCompositeSkeletalMesh") {
+        out.push_back(r.NameText(asset));
+        return out;
+    }
+    auto const p = r.PropertyOf(r.ClassOf(asset), "SourceMeshNames");
+    if (!p) return out;
+    ue3::TArray<ue3::TArray<wchar_t>> names;
+    std::memcpy(&names, reinterpret_cast<std::uint8_t const*>(asset) + p->offset, sizeof(names));
+    if (names.data == nullptr || names.count <= 0 || names.count > 32) return out;
+    for (std::int32_t i = 0; i < names.count; ++i) {
+        ue3::TArray<wchar_t> const& text = names.data[i];
+        if (text.data == nullptr || text.count <= 1 || text.count > 512) continue;
+        std::string name;
+        for (std::int32_t c = 0; c + 1 < text.count; ++c) name += static_cast<char>(text.data[c] < 128 ? text.data[c] : '?');
+        std::size_t const dot = name.rfind('.');
+        out.push_back(dot == std::string::npos ? name : name.substr(dot + 1));
+    }
+    return out;
+}
+
+std::uint8_t KindOf(std::string const& bone) {
+    if (bone.find("Finger") != std::string::npos) return 2;
+    if (bone.find("Wrist") != std::string::npos) return 1;
+    if (bone.find("Elbow") != std::string::npos) return 0;
+    return 3;
+}
+
+void LoadShells(ue3::Object* component, ue3::Object* asset) {
+    gShell.asset = asset;
+    gShell.pieces.clear();
+    gShell.missing.clear();
+    auto const skeleton = engine::skeleton::ReadRefSkeleton(component);
+    if (!skeleton) {
+        gShell.why = "the body's skeleton is unreadable";
+        return;
+    }
+    for (std::string const& mesh : WornMeshes(asset)) {
+        std::filesystem::path const path = ShellPath(mesh);
+        std::ifstream in(path, std::ios::binary);
+        if (!in) {
+            gShell.missing.push_back(mesh);
+            continue;
+        }
+        std::string const bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::string why;
+        auto parsed = vr::arm_shell::Parse(bytes, &why);
+        if (!parsed) {
+            log::Warn("armfx shell: {} is unreadable ({})", ini::Utf8(path), why);
+            gShell.missing.push_back(mesh + " (unreadable)");
+            continue;
+        }
+        ShellPiece piece;
+        piece.name = mesh;
+        piece.bound = vr::arm_shell::Bind(*parsed, skeleton->names);
+        piece.edges = vr::arm_shell::Edges(*parsed);
+        // An edge's kind from its first point's heaviest carrier.
+        std::vector<std::uint8_t> pointKind(parsed->Points(), 3);
+        for (std::size_t i = 0; i < parsed->Points(); ++i) {
+            float best = -1.0f;
+            for (std::uint32_t k = parsed->first[i]; k < parsed->first[i + 1]; ++k) {
+                auto const& f = parsed->influences[k];
+                if (f.weight > best) best = f.weight, pointKind[i] = KindOf(parsed->carriers[f.carrier]);
+            }
+        }
+        for (auto const& [a, b] : piece.edges) piece.edgeKind.push_back(pointKind[a]);
+        int const bound = static_cast<int>(std::count_if(piece.bound.begin(), piece.bound.end(), [](int b) { return b >= 0; }));
+        log::Info("armfx shell: {} ({} points, {} triangles, {} edges; {} of {} bones on this skeleton; made from a mesh of {} bones, "
+                  "this one has {})", mesh, parsed->Points(), parsed->triangles.size() / 3, piece.edges.size(), bound, piece.bound.size(),
+            parsed->bones, skeleton->names.size());
+        piece.shell = std::move(*parsed);
+        gShell.pieces.push_back(std::move(piece));
+    }
+    gShell.why = gShell.pieces.empty() ? "no shell file for what Shepard wears (mevr-rig shell-all)" : "on";
+}
+
+ue3::Vector ToVector(ik::Vec3 v) { return {static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z)}; }
+
+std::string ShellStatus() {
+    std::string out = std::format("armfx shell: {} ({}); stride {}, offset {:.1f} cm, {} lines; {} lines last tick in {:.2f} ms",
+        gShell.on ? "on" : "off", gShell.why, gShell.stride, gShell.offsetCm, gShell.persistent ? "persistent" : "the frame's", gShell.lines,
+        gShell.ms);
+    for (ShellPiece const& piece : gShell.pieces) {
+        out += std::format("\n  {}: {} points, {} edges", piece.name, piece.shell.Points(), piece.edges.size());
+    }
+    for (std::string const& mesh : gShell.missing) out += "\n  no shell: " + mesh;
+    return out;
+}
+
+// `wear [<mesh>|off]`: another armour already loaded in the level put on Shepard's body (SkeletalMeshComponent.SetSkeletalMesh),
+// so the shell is checked on a second armour without a save for it; `off` puts the original back. No mesh: the loaded
+// candidates (character armour, HMM_/HMF_ ... ARM).
+ue3::Object* gWornOriginal = nullptr;
+
+std::string Wear(std::istringstream& words) {
+    ue3::Object* const pawn = Pawn();
+    ue3::Object* const component = ObjectField(pawn, "Mesh");
+    if (component == nullptr) return "armfx wear: no player body";
+    std::string text;
+    words >> text;
+    ue3::Reflection& r = ue3::runtime::Get();
+    auto loaded = [&](auto&& take) {
+        for (std::int32_t i = 0, n = r.ObjectCount(); i < n; ++i) {
+            ue3::Object* const o = r.ObjectAt(i);
+            if (o == nullptr || !r.IsAlive(o) || (r.FlagsOf(o) & kClassDefaultFlag) != 0) continue;
+            std::string const cls = ClassName(o);
+            if (cls != "SkeletalMesh") continue;
+            std::string const name = r.NameText(o);
+            if ((name.starts_with("HMM_") || name.starts_with("HMF_")) && name.find("_ARM_") != std::string::npos && take(o, name)) return;
+        }
+    };
+    ue3::Object* const now = ObjectField(component, "SkeletalMesh");
+    if (text.empty()) {
+        std::string out = std::format("armfx wear: Shepard wears {}; loaded armour:", ue3::runtime::FullName(now));
+        loaded([&](ue3::Object* o, std::string const&) {
+            out += "\n  " + ue3::runtime::FullName(o);
+            return false;
+        });
+        return out;
+    }
+    ue3::Object* target = nullptr;
+    if (text == "off") {
+        target = gWornOriginal;
+        if (target == nullptr) return "armfx wear: nothing to put back";
+    } else {
+        // `auto`: the first loaded armour other than what Shepard wears that is a whole body (not ME2's composite pieces, not a
+        // review or old copy) and has a shell file: picked and put on in one call (a mesh listed earlier may be gone by then).
+        bool const pick = text == "auto";
+        // Shepard's body type (HMM_ / HMF_, from what he wears: ME2's composite by its pieces): a mesh of the other skinned on this
+        // skeleton is pulled out of shape (ME1's female armour on male Shepard, 2026-12-01).
+        std::vector<std::string> const worn = WornMeshes(now);
+        std::string const body = !worn.empty() && worn.front().starts_with("HMF_") ? "HMF_" : "HMM_";
+        loaded([&](ue3::Object* o, std::string const& name) {
+            if (pick) {
+                if (!name.starts_with(body)) return false;
+                static constexpr std::string_view kSkip[] = {"_Tor_", "_Sld_", "_Slv_", "_Leg_", "_old", "_Old", "Review", "Remaster"};
+                if (o == now || std::any_of(std::begin(kSkip), std::end(kSkip), [&](std::string_view s) { return name.find(s) != std::string::npos; })) {
+                    return false;
+                }
+                std::error_code ec;
+                if (!std::filesystem::exists(ShellPath(name), ec)) return false;
+            } else if (name != text) {
+                return false;
+            }
+            target = o;
+            return true;
+        });
+        if (target == nullptr) return std::format("armfx wear: no loaded armour mesh named '{}' (mevr armfx wear lists them)", text);
+        if (gWornOriginal == nullptr) gWornOriginal = now;
+    }
+    bool const ok = CallOn(component, "SetSkeletalMesh", [&](ue3::Params& p) {
+        p.Set("NewMesh", target);
+        p.SetBool("bKeepSpaceBases", false);
+    });
+    if (text == "off" && ok) gWornOriginal = nullptr;
+    std::string const report = std::format("armfx wear: SetSkeletalMesh({}) {}; Shepard wears {}", ue3::runtime::FullName(target), ok,
+        ue3::runtime::FullName(ObjectField(component, "SkeletalMesh")));
+    log::Info("{}", report);
+    return report;
+}
+
+std::string ShellCommand(std::istringstream& words) {
+    std::string sub;
+    words >> sub;
+    if (sub == "on") {
+        int stride = 1;
+        float offset = 0.3f;
+        std::string lines;
+        words >> stride >> offset >> lines;
+        gShell.persistent = lines == "persistent";
+        gShell.on = true;
+        gShell.stride = std::clamp(stride, 1, 16);
+        gShell.offsetCm = std::clamp(offset, -2.0f, 5.0f);
+        gShell.asset = nullptr;  // load on the next tick
+        gShell.why = "loading";
+    } else if (sub == "off") {
+        if (gShell.persistent) CallOn(Pawn(), "FlushPersistentDebugLines", nullptr);
+        gShell.on = false;
+        gShell.why = "off";
+        gShell.pieces.clear();
+        gShell.asset = nullptr;
+    }
+    std::string const report = ShellStatus();
+    log::Info("{}", report);
+    return report;
+}
+
 }  // namespace
+
+void Tick() {
+    if (!gShell.on) return;
+    auto const started = std::chrono::steady_clock::now();
+    gShell.lines = 0;
+    ue3::Object* const pawn = Pawn();
+    ue3::Object* const component = ObjectField(pawn, "Mesh");
+    ue3::Object* const asset = ObjectField(component, "SkeletalMesh");
+    if (pawn == nullptr || component == nullptr || asset == nullptr || !ue3::runtime::IsAlive(component)) {
+        gShell.why = "no player body";
+        return;
+    }
+    if (asset != gShell.asset) LoadShells(component, asset);
+    std::span<engine::skeleton::BoneAtom> const bases = engine::skeleton::SpaceBases(component);
+    if (bases.empty() || gShell.pieces.empty()) return;
+    gShell.pose.resize(bases.size());
+    for (std::size_t i = 0; i < bases.size(); ++i) gShell.pose[i] = engine::skeleton::ToTransform(bases[i]);
+    ik::Affine const toWorld = engine::skeleton::LocalToWorld(component);
+    ue3::Reflection& r = ue3::runtime::Get();
+    ue3::Function* const draw = r.FindFunction(r.ClassOf(pawn), "DrawDebugLine");
+    if (draw == nullptr) {
+        gShell.why = "no Actor.DrawDebugLine";
+        return;
+    }
+    ue3::Params p(r, draw);
+    if (gShell.persistent) CallOn(pawn, "FlushPersistentDebugLines", nullptr);
+    static constexpr std::uint8_t kColour[4][3] = {{0, 255, 255}, {255, 230, 0}, {255, 0, 255}, {255, 255, 255}};
+    for (ShellPiece const& piece : gShell.pieces) {
+        vr::arm_shell::Pose(piece.shell, piece.bound, gShell.pose, gShell.posed);
+        std::vector<ik::Vec3> world(gShell.posed.points.size());
+        for (std::size_t i = 0; i < world.size(); ++i) {
+            ik::Vec3 const out = gShell.posed.points[i] + gShell.posed.normals[i] * static_cast<double>(gShell.offsetCm);
+            world[i] = ik::TransformPoint(toWorld, out);
+        }
+        for (std::size_t e = 0; e < piece.edges.size(); e += static_cast<std::size_t>(gShell.stride)) {
+            auto const [a, b] = piece.edges[e];
+            std::uint8_t const* const c = kColour[piece.edgeKind[e]];
+            p.Set("LineStart", ToVector(world[a]));
+            p.Set("LineEnd", ToVector(world[b]));
+            p.Set("R", c[0]);
+            p.Set("G", c[1]);
+            p.Set("B", c[2]);
+            p.SetBool("bPersistentLines", gShell.persistent);
+            if (ue3::runtime::Call(pawn, draw, p)) ++gShell.lines;
+        }
+    }
+    ++gShell.ticks;
+    gShell.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+    if (started - gShell.logged > std::chrono::seconds(5)) {
+        gShell.logged = started;
+        log::Info("{}", ShellStatus());
+    }
+}
 
 std::string Command(std::string const& rest) {
     std::istringstream words{rest};
@@ -377,13 +673,16 @@ std::string Command(std::string const& rest) {
     if (verb == "parts") return ListParts();
     if (verb == "part") return Part(words);
     if (verb == "mic") return MicScalar(words);
+    if (verb == "shell") return ShellCommand(words);
+    if (verb == "wear") return Wear(words);
     if (verb == "tint") {
         float red = 0.55f, green = 0.25f, blue = 1.0f;
         words >> red >> green >> blue;
         return omni_tool::TintForTest(red, green, blue);
     }
     return "armfx: emt list | emt <type|name> <fraction> | emt off | find <text> | crust <text> [seconds] | tint <r> <g> <b> | parts | "
-           "part <i|all> <name|off> [fraction] | mic <i> <scalar> <value>";
+           "part <i|all> <name|off> [fraction] | mic <i> <scalar> <value> | shell on [stride] [offset cm] | shell off | shell | "
+           "wear [<mesh>|off]";
 }
 
 }  // namespace mevr::game::arm_fx_probe

@@ -11,8 +11,15 @@
 //   find <text>              loaded effect templates (BioVFXTemplate, ParticleSystem, ...) whose path holds <text>
 //   crust <text> [seconds]   BioVisualEffect.CreateCrustEffect of the first such template on Shepard (ME1, ME2)
 //   tint <r> <g> <b>         the live omni-tool gauntlet's colour particle parameters (game/OmniTool TintForTest)
+//   parts | part <i|all> <name|off> [fraction] | mic <i> <scalar> <value>   the effects material per mesh piece (section 8)
+//   shell on [stride] [offset cm] | shell off | shell   the arm's shell (research/106 section 9: `mevr-rig shell` from the game
+//                            files, core/vr/ArmShell) posed on Shepard's skeleton and drawn as the game's debug lines, every
+//                            `stride`th edge, `offset` cm out along the surface: does it sit on the armour's plates in every pose
+//   wear [<mesh>|off]        another armour mesh loaded in the level put on Shepard's body (the shell's second armour); none: the list
 namespace mevr::game::arm_fx_probe {
 
 std::string Command(std::string const& rest);
+// The shell's lines, while on (game thread, each mod tick).
+void Tick();
 
 }  // namespace mevr::game::arm_fx_probe

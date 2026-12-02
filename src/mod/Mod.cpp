@@ -65,6 +65,7 @@
 #include "game/SystemSettings.hpp"
 #include "game/GameArt.hpp"
 #include "game/HoloProbe.hpp"
+#include "game/ArmFxProbe.hpp"
 #include "game/GameMenuRequest.hpp"
 #include "game/GuiCursor.hpp"
 #include "game/Fingers.hpp"
@@ -2209,6 +2210,7 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
 #endif
         // The power wheel at the left hand (research/55) before the squad's: a pinch that equips a power is never a squad pull.
         game::power_wheel::Tick(deltaSeconds, PowerWheelLink());
+        game::arm_fx_probe::Tick();  // the arm's shell drawn while `mevr armfx shell on` (test only, research/106 section 9)
         game::squad_weapons::Tick(deltaSeconds, SquadLink());
         game::throwables::Tick(deltaSeconds, throwablesLink);
         // Melee by gesture, every game (game/Melee, research/20): ME1's strokes came through the grenades' tick just above; ME2

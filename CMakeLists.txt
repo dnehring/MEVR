@@ -486,6 +486,8 @@ set(MEVR_MOD_SOURCES
     src/core/vr/SceneTrailRing.hpp
     src/core/vr/StageOnce.cpp
     src/core/vr/StageOnce.hpp
+    src/core/vr/ArmShell.cpp
+    src/core/vr/ArmShell.hpp
     src/core/vr/WalkGuard.cpp
     src/core/vr/WalkGuard.hpp
     src/core/ik/Inertial.cpp
@@ -1728,6 +1730,8 @@ if (MEVR_BUILD_TESTS)
         src/core/vr/SquadPowerWheel.cpp
         tests/ArmOverlayTests.cpp
         src/core/vr/ArmOverlay.cpp
+        tests/ArmShellTests.cpp
+        src/core/vr/ArmShell.cpp
         tests/BodyScaleTests.cpp
         tests/EyesInBodyTests.cpp
         tests/HeadDriveTests.cpp

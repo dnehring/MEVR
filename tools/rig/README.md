@@ -295,6 +295,22 @@ Step 0 of research/104 (offline; the fitter itself is step 1) added the `contact
   `python -I tools/rig/contact-packages.py LE1 LE2 LE3` from the census; a missing DLC is skipped, a mod's or a new DLC's
   meshes are not in the list (run without `--packages` to scan everything).
 
+## Arm shells (research/106 section 9: the biotic arm drawn on the armour)
+
+The surface the biotic arm is drawn on, so it sits on whatever armour Shepard wears: `Shell.cs` cuts a mesh's left forearm and hand
+out of LOD 0 (every vertex with at least half its weight on `LeftElbow`, `LeftElbowTwist*`, `LeftWrist` or a left finger, and the
+triangles among them), with each vertex and its authored normal (TangentZ, checked to point away from its bone's axis: 83-98% did
+on ME1 and ME2's armour, flipped if most don't) in each of its bones' bind frames, so the game needs no bind step:
+
+    mevr-rig shell <package> <mesh> --game LE1|LE2|LE3 --out <folder>
+    mevr-rig shell-all <BioGame or CookedPCConsole folder> --game LE1|LE2|LE3 --out <folder> [--packages <regex>] [--name <regex>]
+
+`shell-all`'s packages default to Shepard's armour (`^BIOG_HM[MF]_ARM_.*_R\.pcc$`; a mesh cooked into several is built once, by
+name and vertices). Into `%LOCALAPPDATA%\MEVR\rig\<GAME>\shells\<mesh>.shell.bin` (format in `Shell.cs`'s header, `MEVRSH01`;
+the mod's reader is `core/vr/ArmShell`). 2026-12-01: ME1 73 shells (660-1,400 points each), ME2 81 (ME2's armour is a composite:
+its sleeves pieces `HMM_ARM_SHP?_Slv_MDL` carry the arm), a few seconds a game. Local game data, never committed. In the game:
+`mevr armfx shell on` draws the shell of what Shepard wears (ME2's composite through its `SourceMeshNames`) as debug lines.
+
 ## What the tool edits (LE's skeletal meshes)
 
 - Per LOD one or more chunks; a chunk's vertices are a range of the GPU skin buffer, rigid (one bone, stored at weight 255)
