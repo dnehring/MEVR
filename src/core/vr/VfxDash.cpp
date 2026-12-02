@@ -1918,8 +1918,8 @@ void AppendLightKnots(ShellPoint const* points, std::size_t count, std::vector<R
 BadgeNote gBadgeNote;  // the last choice of places (LastBadgeNote)
 
 // The badges (stage 4; research/106 has every round): v2 (2026-12-02, the owner's photos of his own arm), one line down the middle of
-// the arm's back from the middle of the back of the hand through the wrist toward the elbow, or of its palm's side while the hand is
-// held open with the palm toward the eye; each badge hovering over the armour parallel to it (the renderer bends it round the arm),
+// the arm's back from just below the wrist toward the elbow (the first on the back of the hand only when they don't all fit), or of
+// its palm's side while the hand is held open with the palm toward the eye; each badge hovering over the armour parallel to it (the renderer bends it round the arm),
 // reading across the arm, turned round where that would read upside down. The arm's back is the shell's own (`dorsal`, from the
 // armour's rest pose, so a turned wrist moves nothing); a shell without it takes the side facing the eyes when the badges first
 // show, and again once they have been turned away a second. The line is found on the arm's cross-sections each frame, between the
@@ -2249,6 +2249,7 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
             }
         }
     }
+    std::size_t const handStations = line.size();  // the line's stations before the wrist
     for (float a = 0.97f; a >= kLineEnd - 0.06f; a -= 0.06f) {
         Section const sec = section(a, 0);
         if (!sec.ok) continue;
@@ -2273,11 +2274,25 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
     std::vector<float> at(line.size(), 0.0f);  // metres from the line's hand end
     for (std::size_t i = 1; i < line.size(); ++i) at[i] = at[i - 1] + Length(Sub(line[i].pos, line[i - 1].pos));
     // From the hand's end of the line toward the elbow, kLineSpacing apart (closer where the powers wouldn't fit).
+    // Where each goes along the line (the owner, 2026-12-02: "if we don't have enough power to fill up, it should just start at the
+    // wrist and go downward. We would only use the hand placement for one of the power slots if we just ran out of room"): from just
+    // below the wrist down the forearm kLineSpacing apart; when they don't all fit, the first on the hand and the rest from the wrist,
+    // closer together if they still don't.
+    constexpr float kWristGap = 0.015f;  // metres from the wrist to the first badge on the forearm
     float const reach = line.empty() ? 0.0f : at.back();
-    float const spacing = n > 1 ? std::min(kLineSpacing, reach / static_cast<float>(n - 1)) : kLineSpacing;
+    float const wristAt = handStations < line.size() ? at[handStations] : 0.0f;
+    float const room = std::max(0.0f, reach - wristAt - kWristGap);  // the forearm's length for badges
+    int const fits = static_cast<int>(room / kLineSpacing) + 1;
+    std::array<float, kMaxEmblems> wants{};
+    bool const onHand = n > fits && handStations > 0;
+    int const below = onHand ? n - 1 : n;  // on the forearm
+    float const spacing = below > 1 ? std::min(kLineSpacing, room / static_cast<float>(below - 1)) : kLineSpacing;
+    for (int k = 0; k < n; ++k) {
+        wants[static_cast<std::size_t>(k)] = onHand && k == 0 ? 0.0f : wristAt + kWristGap + spacing * static_cast<float>(onHand ? k - 1 : k);
+    }
     for (int power = 0; power < n && power < pick.placed && line.size() >= 2; ++power) {
         Slot& slot = pick.slots[static_cast<std::size_t>(power)];
-        float const want = spacing * static_cast<float>(power);
+        float const want = wants[static_cast<std::size_t>(power)];
         std::size_t i = 0;
         while (i + 2 < line.size() && at[i + 1] < want) ++i;
         float const span = at[i + 1] - at[i];
