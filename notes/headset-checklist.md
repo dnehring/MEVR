@@ -275,6 +275,17 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   the host builds the wheels' fonts and glow (the same as the left-hand wheel's first opening); is it felt? Claude alone,
   already: ME2's Save 4 on the fake headset (Jacob's Pull cast at a drone the lent marker showed); ME1's UNC20 save had no
   trained squad power; ME3 not run.
+- [ ] 2026-12-02 **ME2: individual cooldowns** (docs/systems/powers.md "Individual cooldowns on ME2 and ME3", research/107; on by
+  default, `[PowerWheel] individualCooldowns`): in a fight with a biotic or tech class, cast one power and at once another: does
+  the second cast, each recharging on its own (the wheel's tiles, the wrist's ring per gesture)? Does combat feel too generous
+  now (balance, research/107 risk 2)? Does any of the game's own HUD look wrong (an empty power meter)? Squadmates still share
+  theirs. Claude alone, already: Save 4's Adept on the fake headset (Shockwave cooling 6 s, Singularity cast at once with its own
+  4.5 s, the manager's shared timer 0; `mevr cooldowns off` gave vanilla back).
+- [ ] 2026-12-02 **ME3: individual cooldowns** (the same): Warp then Throw at once, combos chained at once (prime with Pull,
+  detonate with Throw), Tech Armor or Barrier (does its cooldown start when it explodes or ends, alone?), Cloak broken by another
+  cast as before, Adrenaline Rush locking only itself; the HUD's line above the health arc. Claude alone, already: the Firebase
+  Dagger fight's Adept and Sentinel on the fake headset (Warp 10 s, Throw cast at once with its own 5 s, the grenade untouched;
+  `off` vanilla); Tech Armor never applied by the console's chest gesture there (research/107 section 7.3), so not checked.
 
 ### Melee by gesture (session: Biotic/tech attack targeting system)
 - [ ] With your weapon away, make a fist with your right hand (squeeze the grip and the trigger) and punch an enemy:

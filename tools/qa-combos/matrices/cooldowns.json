@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "id": "cooldowns",
+  "description": "research/107's individual cooldowns: the classes tools/le2-halcyon-run/cooldowns.ps1 checks (run.ps1 steps through the specs of the game it is run for; then cooldowns.ps1 on each: ME2's defaults, ME3 -Trooper -First fistpush -Second push, the Sentinel with -TechArmor).",
+  "specs": ["../specs/le2-adept-cooldowns.json", "../specs/le3-adept-cooldowns.json", "../specs/le3-sentinel-cooldowns.json"]
+}

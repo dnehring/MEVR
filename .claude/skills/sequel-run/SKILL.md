@@ -106,6 +106,10 @@ replayed B (`tools/owner-calibration.ps1` `Close-FirstRunMenuLe2`) or your check
   the class from `tools/qa-combos/specs/le2-adept-biotic-gestures.json`). ME3's loaded saves have no hostile: casts unproven there.
   `-Tile Tech`: the Tech tile's motions instead (an Engineer: `tools/qa-combos/specs/le2-engineer-tech.json`; research/88 s. 15).
   ME3 targets: `-Trooper` spawns a Cerberus trooper ahead before each targeted motion (`le3-engineer-tech.json`'s quicksave).
+- `cooldowns.ps1 [-Game LE3] [-Drone|-Trooper] [-First g] [-Second g] [-TechArmor]` - individual power cooldowns (research/107):
+  two Biotics-tile gestures cast from the console, `mevr cooldowns status` between them (the first cools, the second is ready and
+  casts), then `mevr cooldowns off` for vanilla; specs `le2-adept-cooldowns`, `le3-adept-cooldowns`, `le3-sentinel-cooldowns`.
+  ME2's defaults are place powers (Shockwave, Singularity): its Throw and Warp need a locked enemy, which a drone isn't for long.
 - `melee.ps1` - ME1's melee gesture on ME2 and its reload on an empty magazine; `melee-b.ps1` - B never reaches the game's melee (call trace plus canary).
 - `holsters.ps1` - grabs at the shoulder and hip, let-go holsters, the trigger refused with the weapon away (ME3 too).
 - `vault.ps1 [-Runs 3] [-Mode tap|go|single]` - the vault fixture at Save 4's spaceport (CoverLink_10).

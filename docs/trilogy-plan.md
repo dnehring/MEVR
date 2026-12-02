@@ -1379,6 +1379,13 @@ These unblock the most: almost every other entry gets smaller once they land.
   **Tech by gesture** (the owner, 2026-12-01; research/88 section 15): a Tech tile, the same motions, the tech powers by what
   the hand does (`Kind::Tech`, `[PowerWheel] tech`, `techLift` ...), the card TECH, the hand orange. Built for all three games,
   unit-tested, its labels checked against the game files' power census (which also fixed ME2's Cryo Blast, Energy Drain, Tech Armor and Tactical Cloak on the wheel); not run in a game.
+  **Individual cooldowns** (the owner, 2026-12-02: "fully adopt the idea of individual cooldowns like Mass Effect 1 has",
+  Shepard only; [research/107](../research/107-individual-power-cooldowns.md)): each of the player's powers recharges on its own
+  on ME2 and ME3, its own length as the game computes it; the squad keeps the game's shared cooldown. One module,
+  `game/SequelCooldowns` (rules `core/vr/CooldownSharing`, unit-tested), two adapters: ME2 clears `SFXPower.UsesSharedCooldown`
+  on the player's power instances (the game's own per-power path), ME3 narrows `SFXPowerManager.SetSharedCooldown` to the
+  calling power for each call (a CallFunction bracket). `[PowerWheel] individualCooldowns = 1`, `mevr cooldowns
+  [status|on|off|auto]`; the wrist's ring and "ready again" per gesture. Fake-headset results: research/107 section 7.
 - **Waits for:** T05's fixtures (ME3). **Who:** GF (the reader); the checks: SQ.
 
 #### T45 The squad's weapons wheel [G30, G57; Forks 5]

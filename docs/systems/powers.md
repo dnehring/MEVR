@@ -115,12 +115,13 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
   concept art, 2026-12-01; research/88 section 16; `[PowerWheel] armOverlay`, off by default since the owner's look the same
   day: it floated; the redesign as part of the arm is research/106; `armLookDeg`): with a gesture tile equipped, looking
   at the left forearm brings a badge per gesture's power onto the arm (icon, the game's seconds to run, an arc filling; the open
-  hand's motions on the forearm, the fist's on the hand; ME2 and ME3 count down together) and wraps the arm in its energy (points
+  hand's motions on the forearm, the fist's on the hand; each counts down on its own on every game, ME2 and ME3 since their
+individual cooldowns below) and wraps the arm in its energy (points
   of light, veins flowing to the fingertips, crackling arcs, wisps: `vfx::EvaluateHand`'s `arm`); the focus brings the energy
   alone (`core/vr/ArmOverlay`, host `ArmLayer`/`DrawArm` on the `powerarm` canvas, `pw::View::arm`). **The hand glows with the focus, the
   wrist's ring is the timer** (the owner, 2026-11-23; research/88 section 8): an ember while the powers cool, full when ready, a
-  flare and a left-hand tick when ready again (`biotics::StepLook`), a ring of light round the wrist (one for ME2's and ME3's shared
-  cooldown, a segment per gesture on ME1), drawn by our renderer on the drawn hand's bones (`vfx::EvaluateHand`, HostServices v46
+  flare and a left-hand tick when ready again (`biotics::StepLook`), a ring of light round the wrist (a segment per gesture; one
+  ring for ME2's and ME3's shared cooldown only with `individualCooldowns = 0`), drawn by our renderer on the drawn hand's bones (`vfx::EvaluateHand`, HostServices v46
   `setVfxHand`, `game/PowerVfx` publishes; ME2 now, ME1 and ME3 with their `EyeEffects` seam). **Let go like a ball, and a feel
   per gesture** (the owner, 2026-11-26; research/88 section 13): a motion still casts when the trigger (or a fist with it) was
   held as it began (0.1 s at least) and let go at most `bioticFocusGraceS` 0.25 s before it is recognized (a push is recognized
@@ -130,6 +131,48 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
   `power_vfx::PlayerProjectileSpawns`), with a click for the focus and a heavier one for the fist (`bioticHaptics`; HostServices
   `hapticPulseHz`/`hapticContinuous`, no host change; what each runtime and controller renders of them, and a PCM path for
   Link: research/105); logs `... counted though the trigger was let go`, `... wound up to N% ... not cast`. Logs `power wheel:`; snapshot `"mod"."powerWheel"`, layers `powerwheel`, `powerhint`, `powerlock`.
+
+## Individual cooldowns on ME2 and ME3
+
+- **Each of the player's powers recharges on its own, as on ME1** (the owner, 2026-12-02: "fully adopt the idea of individual
+  cooldowns like Mass Effect 1 has", Shepard only; [research/107](../../research/107-individual-power-cooldowns.md),
+  `game/SequelCooldowns`, `core/vr/CooldownSharing`, docs/trilogy-plan.md T44). Casting one starts only that power's recharge,
+  its own length as the game computes it (rank, evolutions, research, difficulty, ME3's weight); the others stay ready. The
+  squad keeps the game's shared cooldown (no setting, no code for it). `[PowerWheel] individualCooldowns = 1` (default; 0 the
+  game's shared cooldown; ME1 ignores it). No cooldown value is written: only the per-power bit both games use themselves to
+  choose between their shared and their per-power path (the path their enemies, ME2's melee and ME3's grenades, ammo powers
+  and Unity already take). Nothing is saved; with the mod off the next load is vanilla.
+- **ME2:** `SFXPower.UsesSharedCooldown` is cleared, each tick, on every instance in the player's `SFXPowerManager.Powers`
+  (evolved ones included: the game keeps them in that list); the natives then route each power's cooldown to its own `BioPower`
+  timer, which the engine ticks for every pawn. A load or an evolution makes new instances with the class default: cleared the
+  next tick (log `cooldowns: each recharges on its own (SFXPower.UsesSharedCooldown cleared on N of the player's powers): ...`).
+  Turned off (or the mod unloading), the bits are set back. The wheel's total is then the `OldPower`'s
+  `BioPower.GetTotalCooldownTime` (the length the cast stored), not `SFXPower.GetTotalCooldownTime` (the unadjusted base:
+  research/107 section 4.2): `sequel_powers::TotalSeconds`.
+- **ME3:** `SFXPowerManager.SetSharedCooldown`, the one script function that copies the cast power's length into every shared
+  power, is bracketed (a CallFunction scoped handler, as `game/ZoomedShots`; the caller is the calling frame's Object,
+  `engine::call_function::ScopedCallerObject`): for that call only, when the manager is the player's and the caller one of its
+  shared powers, the others' bits are cleared (journalled `SequelCooldowns.UsesSharedCooldown (one call)`) so the game's loop
+  writes the caller alone, and set back in the hook's `__finally`. A reset (`SetSharedCooldown(0.0)`: Throw's evolution 3, the
+  Sentinel passive's chance) is made again with every bit as the game has it (every power ready, as the game means); the
+  caller's own refund (`SFXPowerCustomAction.ResetPowerCooldown`, by the calling frame's function: a Biotic Charge that couldn't
+  move, the no-cooldown evolutions) stays the caller's alone. Every other reader of the bit (Cloak broken by any other cast,
+  Adrenaline Rush's evolution 5, the squad's AI, the game's HUD) sees the game's own value. Adrenaline Rush and Marksman lock
+  only themselves during their effect (1000 s), so the others can be cast then. Log `cooldowns: <power> recharges on its own:
+  N s (SFXPowerManager.SetSharedCooldown narrowed: M other powers kept)`. The CallFunction hook goes in for it
+  (`WantsScriptHook`).
+- **What it changes in the mod:** the wrist's ring and the "ready again" tick go per gesture (`look.shared =
+  !sequel_cooldowns::Individual()`); the wheel's tiles, the lock's ready marker, the gesture refusals and the arm's badges were
+  already per power.
+- **Console:** `mevr cooldowns [status|on|off|auto]` (status: per learned player power its bit, remaining and total; ME2 also
+  its BioPower's own timer and the manager's shared one; ME3 the bracket's counts: calls, narrowed, as the game makes them,
+  resets, refunds, and the last caller). On and off override the setting for the session.
+- **Seen on the fake headset** (2026-12-02, research/107 section 7.3; `tools/le2-halcyon-run/cooldowns.ps1`, specs
+  `le2-adept-cooldowns`, `le3-adept-cooldowns`, `le3-sentinel-cooldowns`): ME2's Adept, Shockwave cooling 6 s while Singularity
+  cast at once with its own 4.5 s, the manager's shared timer 0; ME3's Adept and Sentinel, Warp cooling 10 s while Throw cast at
+  once with its own 5 s (the weight's lengths), a grenade untouched; with `off` both games gave every shared power the caster's
+  length again. Not seen: a reset, a refund, Tech Armor's or Cloak's own call (the armor never applied from the console's chest
+  gesture), the headset.
 
 ## The squad's power wheel at the right hand
 

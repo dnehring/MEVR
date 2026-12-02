@@ -18,7 +18,11 @@ only, ZoomedShots' pattern) leaves the game writing the caller alone, and every 
 Adrenaline Rush's evolution, the squad AI, the HUD) unchanged. Neither change writes a cooldown value, a save or a package.
 
 Sections: 1 method; 2 ME2; 3 ME3; 4 what the mod reads today; 5 candidates ranked; 6 the implementation, numbered; 7 the test
-plan; 8 risks and owner questions; 9 the [verify] list.
+plan; 8 risks and owner questions; 9 the [verify] list; 10 what was built (2026-12-02) and where it differs from section 6.
+
+**The owner's answer on the squad (2026-12-02): "You have to get the individual cooldowns" = Shepard only.** So question 8.1 is
+closed: no squad setting and no squad code (section 6's step 2 and the squad parts of steps 6, 7 and 10 were not built); the
+squad keeps the game's shared cooldown.
 
 ## 1. Method and sources (2026-12-02, no game run)
 
@@ -383,6 +387,74 @@ hand's lock and push at the hostile); self powers: `mevr powerwheel pick <n>` + 
 - **Both: HUD:** the HUD panel snapshot after L2.2/L3.2: record what the game's own HUD shows for Throw and Warp (the [verify] of
   2.3 and 3.4); the mod's wheel tiles and the arm's badges each show their own fill.
 
+### 7.3 Results on the fake headset (2026-12-02)
+
+The check is `tools/le2-halcyon-run/cooldowns.ps1` (section 10): the Biotics tile equipped through the wheel's console, two of its
+gestures cast by `mevr powerwheel biotic <gesture>` with the head's ray (`aimhead on`; no controllers), `mevr cooldowns status`
+read after the first cast **in the same console request as the second cast** (so the status is what the second cast met), again
+after the second, then the same with `mevr cooldowns off`. A first try with Throw and Warp at a Save 4 drone was refused by the
+mod ("needs an enemy: none locked": ME2's Throw and Warp are target powers, and the drone had moved off by the cast), so ME2's
+check casts two place powers.
+
+**ME2** (session `20261202-102954-811-LE2-cooldowns107`, Save 4 made an Adept by `tools/qa-combos/specs/le2-adept-cooldowns.json`:
+Throw, Warp, Singularity, Pull, Shockwave rank 1; the dev build of this branch, `build-trilogy`):
+- The module started and the reflect check agreed (`reflect: 1361 of 1361 checks agree`). After the load: `cooldowns: each
+  recharges on its own (SFXPower.UsesSharedCooldown cleared on 8 of the player's powers): WarpProjectile, ThrowProjectile,
+  Singularity, PullProjectile, Shockwave, AdeptPassive, FirstAid, Slam` (the base save's bonus Slam and First Aid share in
+  vanilla too; `Pistol_Whip` and `Rifle_Butt` already had the bit false). PASS.
+- **L2.2 one cast, one timer:** the fist slam cast Shockwave (cast +1); 1.0 s later, as the lift was asked: Shockwave `4.99 s of
+  6.00 s` (its BioPower `4.99 of 6.00`: `SFXPower.OldPower` is the BioPower the cast wrote, closing that [verify]), **every other
+  power 0.00**, the manager's shared timer `0.00 s of 0.00 s`. PASS.
+- **L2.3 the others still cast:** the lift cast Singularity at once (cast +1): Singularity `2.77 s of 4.50 s`, Shockwave `2.90 s
+  of 6.00 s` (each its own length). PASS.
+- **L2.4 the legacy path is dead:** nothing but the cast power ever cooled (Singularity 0 after Shockwave's cast): `BioPowerScript.
+  EndPhase`'s `UseSharedPowerCooldown` path does nothing for these powers. PASS (closes that [verify] for Shockwave and
+  Singularity; the switch's names are ME1's, so it holds for every ME2 power).
+- **L2.5 A/B:** `mevr cooldowns off` set the 8 bits back; the fist slam's Shockwave then put **every** shared power at `5.02 s of
+  6.00 s` and the manager's shared timer at `5.02 s of 6.00 s` (vanilla: the shared length is the cast power's own). PASS.
+  `auto` cleared the 8 again at once (the manager's timer still ran, `1.88 s of 6.00 s`, unread by the player's powers: the
+  in-flight shared cooldown dropped, as section 5 said). PASS.
+- The wrist's "ready again" per gesture: `power wheel: biotics ready again (lift)`, then `(fistslam)` 130 ms later (individual),
+  where it said "the shared cooldown" before.
+- **The game's HUD** (risk 3; snapshot `%LOCALAPPDATA%\MEVR\snapshots\2026-12-02_10-31-43-726-hud.png`, both powers cooling): the
+  HUD panel shows the weapon panel, the squad's portraits and the quick-slot bar (1-8, empty on this save); **no player cooldown
+  meter anywhere**, so nothing of the game's own reads empty in VR. Which element the native per-pawn routines draw stays
+  [verify] (probably the portraits' power ring, which ME2's HUD panel didn't show here).
+
+**ME3** (`-Game LE3 -RendererPreview`; sessions `20261202-103251-527-LE3-cooldowns107-le3` and `20261202-103830-266-LE3-
+cooldowns107-le3b`; the Firebase Dagger fight quicksave made an Adept by `le3-adept-cooldowns.json` and a Sentinel by
+`le3-sentinel-cooldowns.json`; a Cerberus trooper spawned 10 m ahead by `mevr spawnarch`; ME3's aimed powers are place powers):
+- Startup: `reflect: 1432 of 1432 checks agree`; `cooldowns: ME3: ... SFXPowerManager.SetSharedCooldown narrowed to the calling
+  power, each call only`; `hooked UObject::CallFunction (27 handlers)`. PASS.
+- **L3.2 one cast, one timer:** the fist punch cast Warp at the trooper (cast +1): `cooldowns: Warp recharges on its own: 10.00 s
+  (SFXPowerManager.SetSharedCooldown narrowed: 7 other powers kept; the first, by the power's own call)`; as the push was asked:
+  Warp `8.16 s of 10.00 s`, **Throw 0.00** (and every other power 0); the bracket `1 calls of the player's manager, 1 narrowed`,
+  last caller Warp. So `SetSharedCooldown` reaches the CallFunction hook from `StartPowerCooldown` and the frame's Object is the
+  power (closes those [verify]s). PASS, on both classes.
+- **L3.3** the push cast Throw at once (cast +1): `Throw recharges on its own: 5.00 s`; Warp `6.05 s of 10.00 s`, Throw `3.16 s of
+  5.00 s` (two timers running: every instance is ticked, closing that [verify]). The lengths are the game's with the weight: base
+  8 and 4 s, 10 and 5 s with this loadout. PASS (Adept and Sentinel).
+- **L3.9 A/B:** `mevr cooldowns off` (the bracket passes every call), a fresh trooper, the fist punch's Warp: Warp `8.68 s of
+  10.00 s` **and Throw `8.65 s of 10.00 s`** (vanilla: every shared power takes the caster's length); `auto`: individual again.
+  PASS (the Sentinel's run; the Adept's first try had no trooper left for the cast and was refused by the mod, not by this
+  feature).
+- **The grenade:** the Sentinel's Lift Grenade kept `shared false; remaining 0.00` through both casts: never touched. PASS.
+- **L3.5 Tech Armor: not verified.** The Tech tile's chest gesture (`mevr powerwheel biotic shield`) was accepted twice by the mod
+  (`Tech Armor at no actor: native request accepted`), and the call trace (`mevr calltrace 16 TechArmor PowerArmor
+  SetSharedCooldown`) shows `SFXPowerCustomAction_TechArmor.StartPowerCooldown <- SFXPowerCustomAction.ReleasePower` for each,
+  but **never `OnImpact`**, the function that applies the armor or explodes it (`ApplyTechArmor` / `ExplodeTechArmor` ->
+  `SFXGameEffect_PowerArmor.OnShieldDestroyed(TRUE)` -> `OnShieldExplode` -> `SetSharedCooldown`). The armor never went on, so
+  its cooldown never started in either mode and the bracket saw no call. That the release comes without the impact for a self
+  power cast this way (no controllers, the console's gesture) is not this feature's and is left for the headset or a lane on
+  T44 [verify]; `OnShieldExplode`'s own call (its caller the Tech Armor power: section 3.3) is still unproven in the game.
+- Not run: L3.4 (weight change), L3.6 (Cloak), L3.7 (Adrenaline Rush), L3.8 (a reset: no fixture has Throw's evolution 3 or the
+  Sentinel passive's evolution), L2.6/L2.7, the squad (the code never reads or writes a squad manager: `Enter` passes any
+  manager whose `MyPawn` isn't the player's, ME2 walks the player's manager only).
+- **The game's HUD** (snapshot `%LOCALAPPDATA%\MEVR\snapshots\2026-12-02_10-34-47-333-hud.png`, Warp and Throw cooling): the
+  weapon panel, the quick-slot bar (Unity on 3), the health and shield arc with a purple line above it, a codex toast; whether
+  that line is the per-pawn power value of section 3.4 (now the first shared power's own timer) stays [verify]; it read full
+  while Throw was at 63% here, so probably not.
+
 ## 8. Risks and owner questions
 
 1. **The squad (question for the owner).** ME1's squadmates also recharge each power on its own. On ME2 the squad AI reads the
@@ -411,6 +483,10 @@ hand's lock and push at the hostile); self powers: `mevr powerwheel pick <n>` + 
 
 ## 9. [verify] list (each closes in section 7 or with one more Ghidra read)
 
+Closed on 2026-12-02 (section 7.3): ME2's `OldPower` is the BioPower the cast writes; ME2's legacy `EndPhase` path is dead;
+ME3's `SetSharedCooldown` reaches the CallFunction hook from `StartPowerCooldown` with the power as the frame's Object; ME3 ticks
+every instance. Still open, below as they were, plus: ME3's self-power impact (Tech Armor's `OnImpact`) after a console gesture.
+
 - LE2: `SFXPower.OldPower` is the `BioPower` the cast's `BioActivePower` writes (L2.2: the `OldPower`'s remaining rises).
 - LE2: the caster multiplier read in 0x9B41C0 (+0x180, +0x80): its name.
 - LE2: `BioEpicPawnBehavior.SetCurrentPower` refuses a power still cooling.
@@ -422,3 +498,37 @@ hand's lock and push at the hostile); self powers: `mevr powerwheel pick <n>` + 
   the script call trace of the skill `test-loop` shows the route).
 - LE3: `SFXPowerManager.CooldownMethod` has no native reader that matters.
 - LE3: every power instance is ticked by `TickCustomAction` (inferred from vanilla's shared expiry; L3.3 shows two timers running).
+
+## 10. What was built (2026-12-02) and where it differs from section 6
+
+Built as section 6 says, the player only (the owner's answer above), in one landing:
+
+| Step | Where | What |
+|---|---|---|
+| 1 | `game/PowerWheel.cpp` `kBlock`, `RefreshSettings` | `[PowerWheel] individualCooldowns = 1` (the sequels' block only; a missing key is 1), passed to `sequel_cooldowns::Configure` once a second |
+| 3, 4 | `src/core/vr/CooldownSharing.hpp`, `tests/CooldownSharingTests.cpp` (`RunCooldownSharingTests`) | `Narrow`, `IsReset`, and `ResetsEveryone(callerAfter, refund)` (below) |
+| 5, 6 | `src/game/SequelCooldowns.hpp/.cpp` (in the common mod list; ME1 compiles stubs) | ME2: every tick, each live instance in the player's `SFXPowerManager.Powers` whose bit reads true is cleared (`FieldRef::WriteBool`, journalled) and kept as a `ue3::Kept` (at most 128); off, or the mod unloading (not at exit), sets them back |
+| 7 | `game/SequelPowers.hpp` `oldPower`, `oldPowerTotal`, `TotalSeconds`; `Le2Power` | the total from `OldPower`'s `BioPower.GetTotalCooldownTime` while individual |
+| 8 | `engine/CallFunction` `ScopedCallerObject()`, `ScopedCallerFunction()` | the calling frame, set only around the scoped handlers' `Enter`s (restored before the call body and in the `__finally`) |
+| 9-12 | `SequelCooldowns.cpp` (ME3), `src/mod/Mod.cpp` | the bracket on `SetSharedCooldown` (scoped `Enter`/`Leave`, post handler `After`), registered next to `power_wheel::TryStartup`; `EnsureCallFunctionHook()` while `WantsScriptHook()` |
+| 13 | `game/PowerWheel.cpp` | `look.shared = !sequel_cooldowns::Individual()`; `sequel_cooldowns::Tick(pawn)` in `power_wheel::Tick` |
+| 14 | `game/ConsoleRequest.cpp` (ME2's and ME3's dispatchers) | `mevr cooldowns [status|on|off|auto]` |
+| 15 | `engine/ReflectCheck.cpp` `CheckLe2Squad` (LE2), `CheckLe3Cooldowns` (LE3) | every name above, with `SFXGame.SFXPowerCustomAction.ResetPowerCooldown`, the two `BioPower` timer fields and the manager's two shared ones (the status's) |
+| 16 | docs/systems/powers.md "Individual cooldowns on ME2 and ME3", docs/trilogy-plan.md T44, the parity ledger's G29, notes/headset-checklist.md | |
+| 7.1 | `tools/qa-combos/specs/le2-adept-cooldowns.json`, `le3-adept-cooldowns.json`, `le3-sentinel-cooldowns.json`; `tools/le2-halcyon-run/cooldowns.ps1` | the specs (the Sentinel's carries Lift Grenade: a grenade on a class that has one) and a check that casts by the console's biotic gestures |
+
+**Differences from section 6:**
+- **ME2 walks the raw `Powers` list only**, not `sequel_powers::ForEach` too: `SFXPowerManager.HasPowerBeenEvolved` (read with
+  `tools/conversation-scan --script grep:HasPowerBeenEvolved`) finds an evolved instance *in* `Powers` (by `EvolvedPowerClass1/2`
+  and `Rank > 0`), so the raw list already holds every instance, evolved ones included, and the tick needs no ProcessEvent.
+- **A refund stays narrowed.** ME3's `SFXPowerCustomAction.ResetPowerCooldown` calls `SetSharedCooldown(0.0)` for a shared
+  power: Biotic Charge's `FinalizePawnMove` when the caster couldn't be moved (and `ClientDoPowerSubsequentImpact`'s -3), and the
+  "no cooldown" evolutions' client path of Biotic Charge, Stasis (in `SFXPower_Singularity` and `SFXPower_Stasis`), the Vanguard
+  melee passive's copy of Charge and Aria's Lash (DLC). Its meaning is "this cast's cooldown undone"; with individual cooldowns
+  that is the caller's alone, as ME1 refunds one power, not every power's (which would also wipe the others' earlier casts). So
+  `After` re-makes the game's reset for every power only when the calling frame's function is not `ResetPowerCooldown` (by name,
+  `ScopedCallerFunction()`): Throw's evolution 3 (`OnImpact`) and the Sentinel passive's chance (`OnPowerReleased`), the two
+  section 3.3 names, still ready every power as the game means. `cs::ResetsEveryone(after, refund)` is that rule.
+- **No `squadIndividualCooldowns`**, and `Enter` passes any manager whose `MyPawn` isn't the player's pawn.
+- `Individual()` on ME3 also needs the CallFunction hook in (the mod puts it in while the feature wants it), so the wrist's ring
+  never goes per gesture while the game still shares.
