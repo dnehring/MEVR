@@ -2210,7 +2210,13 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
 #endif
         // The power wheel at the left hand (research/55) before the squad's: a pinch that equips a power is never a squad pull.
         game::power_wheel::Tick(deltaSeconds, PowerWheelLink());
-        game::arm_fx_probe::Tick();  // the arm's shell drawn while `mevr armfx shell on` (test only, research/106 section 9)
+        {
+            // The arm's shell drawn while `mevr armfx shell on` (test only, research/106 section 9): our renderer's dots go only to a
+            // host whose ShellPoint is ours (v52).
+            auto const shellPublish = ArmShellPublisher(gHost);
+            game::arm_fx_probe::Tick(shellPublish != nullptr && gHost->armShellPointSize == sizeof(mevr::vr::vfx::ShellPoint) ? shellPublish
+                                                                                                                         : nullptr);
+        }
         game::squad_weapons::Tick(deltaSeconds, SquadLink());
         game::throwables::Tick(deltaSeconds, throwablesLink);
         // Melee by gesture, every game (game/Melee, research/20): ME1's strokes came through the grenades' tick just above; ME2

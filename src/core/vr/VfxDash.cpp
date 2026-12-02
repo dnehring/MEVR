@@ -1290,4 +1290,23 @@ void EvaluateHand(HandEvent const& h, float t, Settings const& base, Frame& out)
     }
 }
 
+std::size_t AppendShell(ShellPoint const* points, std::size_t count, XrVector3f eye, Frame& out) {
+    // The probe's colours (game/ArmFxProbe's debug lines): the forearm cyan, the wrist yellow, the fingers magenta, the rest white.
+    static constexpr Colour kColour[4] = {{0.0f, 1.6f, 1.6f, 1.0f}, {1.6f, 1.4f, 0.0f, 1.0f}, {1.6f, 0.0f, 1.6f, 1.0f}, {1.4f, 1.4f, 1.4f, 1.0f}};
+    std::size_t added = 0;
+    for (std::size_t i = 0; points != nullptr && i < count; ++i) {
+        ShellPoint const& p = points[i];
+        if (Dot(p.normal, Sub(eye, p.pos)) <= 0.0f) continue;  // the far side
+        Sprite sp;
+        sp.kind = SpriteKind::Point;
+        sp.pos = p.pos;
+        sp.size = 0.0025f;
+        sp.colour = kColour[p.kind < 4 ? p.kind : 3];
+        sp.nearOk = 1;
+        out.sprites.push_back(sp);
+        ++added;
+    }
+    return added;
+}
+
 }  // namespace mevr::vr::vfx

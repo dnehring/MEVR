@@ -315,6 +315,19 @@ struct HandEvent {
 // Appends the hand's sprites, light and ring to `out` (no clearing: the dash's frame may be in it) at the host's time `timeS`.
 void EvaluateHand(HandEvent const& hand, float timeS, Settings const& settings, Frame& out);
 
+// ---- The arm's shell, drawn (research/106 section 9) ---------------------------------------------------------------------
+// The posed shell (core/vr/ArmShell on the drawn body, game/ArmFxProbe) the mod sends each tick (HostServices v52 setArmShell):
+// each point and its outward normal in tracking space and its part (0 the forearm, 1 the wrist, 2 the fingers, 3 the upper arm's
+// share). The check that the shell sits on the armour where the game draws no debug lines (ME1).
+struct ShellPoint {
+    XrVector3f pos{};
+    XrVector3f normal{};
+    std::uint8_t kind = 0;
+};
+// Appends a dot per point whose normal faces `eye` (the side of the arm the eye sees: ME1 gives the effects no depth to hide the
+// far side), coloured by its part, to `out`. Returns the dots appended.
+std::size_t AppendShell(ShellPoint const* points, std::size_t count, XrVector3f eye, Frame& out);
+
 // The dash's frame from A and B: `forward` along the floor from A to B (unit), `length` A to B along it.
 struct DashFrame {
     XrVector3f forward{0.0f, 0.0f, -1.0f};

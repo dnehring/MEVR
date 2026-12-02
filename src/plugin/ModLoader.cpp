@@ -682,6 +682,8 @@ HostServices BuildServices() {
     services.setVfxHand = &vfx::SetHand;
     services.vfxBoltSize = static_cast<std::uint32_t>(sizeof(vr::vfx::bolt::Event));  // v48: the bolt (research/86 section 10.7)
     services.setVfxBolt = &vfx::SetBolt;
+    services.armShellPointSize = static_cast<std::uint32_t>(sizeof(vr::vfx::ShellPoint));  // v52: the arm's shell (research/106 section 9)
+    services.setArmShell = &vfx::SetArmShell;
 #endif
 #if defined(MEVR_WITH_HALCYON_LE2)
     services.motionBlurProtected = &motion_blur_guard::ProtectsGameplay;  // the menu-return reapply stands down while it protects

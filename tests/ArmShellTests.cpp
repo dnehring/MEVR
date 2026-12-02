@@ -5,6 +5,7 @@
 // bones blend, a missing carrier drops out.
 
 #include "core/vr/ArmShell.hpp"
+#include "core/vr/VfxDash.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -161,6 +162,30 @@ void TestPose() {
     CHECK(Near(posed.points[2], {100, 0, 4}));
 }
 
+// Our renderer's dots (core/vr/VfxDash AppendShell): only the side facing the eye, coloured by part, close-up sprites.
+void TestDots() {
+    namespace kit = mevr::vr::vfx;
+    kit::ShellPoint points[3];
+    points[0].pos = {0.0f, 1.0f, -0.4f};
+    points[0].normal = {0.0f, 0.0f, 1.0f};   // toward the eye at the origin's height ahead: seen
+    points[0].kind = 1;
+    points[1].pos = {0.0f, 1.0f, -0.5f};
+    points[1].normal = {0.0f, 0.0f, -1.0f};  // away: the far side, left out
+    points[2].pos = {0.1f, 1.0f, -0.4f};
+    points[2].normal = {0.0f, 1.0f, 0.2f};   // up, leaning toward the eye: seen
+    points[2].kind = 9;                      // out of range: drawn as "other"
+    kit::Frame frame;
+    std::size_t const added = kit::AppendShell(points, 3, {0.0f, 1.0f, 0.0f}, frame);
+    CHECK(added == 2);
+    CHECK(frame.sprites.size() == 2);
+    if (frame.sprites.size() == 2) {
+        CHECK(frame.sprites[0].kind == kit::SpriteKind::Point && frame.sprites[0].nearOk == 1);
+        CHECK(frame.sprites[0].colour.b < 0.5f);   // the wrist's yellow
+        CHECK(frame.sprites[1].colour.r > 1.0f && frame.sprites[1].colour.g > 1.0f && frame.sprites[1].colour.b > 1.0f);  // white
+    }
+    CHECK(kit::AppendShell(nullptr, 5, {}, frame) == 0);
+}
+
 } // namespace
 
 int RunArmShellTests() {
@@ -169,6 +194,7 @@ int RunArmShellTests() {
     TestRefusals();
     TestEdges();
     TestPose();
+    TestDots();
     std::printf("arm shell tests: %s (%d failures)\n", gFailures == 0 ? "ok" : "FAILED", gFailures);
     return gFailures;
 }

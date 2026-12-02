@@ -55,6 +55,10 @@ struct BoltSlot {
 };
 BoltSlot gBolts[kBoltSlots];
 std::uint32_t gLoggedBolt[kBoltSlots] = {};
+// The arm's shell (v52 setArmShell), under gMutex.
+std::vector<kit::ShellPoint> gShell;
+std::uint64_t gShellMs = 0;
+bool gToldShell = false;
 std::atomic<std::uint64_t> gBoltsSeen{0};
 std::atomic<std::uint64_t> gWantDepthUntilMs{0};   // the depth capture runs until then (a fresh, active dash)
 
@@ -135,6 +139,8 @@ bool gFrameValid = false;
 bool gFrameDash = false;   // the frame holds the dash's kit
 bool gFrameHand = false;   // ... and the biotic hand's
 bool gFrameBolts = false;  // ... and a bolt's
+bool gFrameShell = false;  // ... and the arm's shell's dots
+std::vector<kit::ShellPoint> gShellCopy;  // the render thread's copy of gShell
 
 // What it did, for the log and the snapshot.
 std::atomic<std::uint64_t> gDraws{0};
@@ -338,6 +344,17 @@ void SetBolt(kit::bolt::Event const* event) {
     }
 }
 
+void SetArmShell(kit::ShellPoint const* points, std::uint32_t count) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    if (points == nullptr || count == 0 || count > 20000) {
+        gShell.clear();
+        return;
+    }
+    gShell.assign(points, points + count);
+    gShellMs = NowMs();
+    gWantDepthUntilMs.store(std::max(gWantDepthUntilMs.load(), gShellMs + 500));  // LE1 draws the effects only while one wants it
+}
+
 void ViewMove(bool replay, float const camera[3], float out[3]) {
     // Game thread only (the view hook): the hold's state is this thread's. The settings are the render thread's first stereo
     // frame's (long before a cast).
@@ -438,6 +455,7 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
     std::uint64_t handMs = 0;
     bool haveEvent = false, haveHand = false;
     BoltSlot bolts[kBoltSlots];
+    std::uint64_t shellMs = 0;
     {
         std::lock_guard<std::mutex> lock(gMutex);
         haveEvent = gHaveEvent;
@@ -447,7 +465,10 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
         hand = gHand;
         handMs = gHandMs;
         for (int i = 0; i < kBoltSlots; ++i) bolts[i] = gBolts[i];
+        shellMs = gShellMs;
+        if (eye == 0 || gShellCopy.size() != gShell.size()) gShellCopy = gShell;
     }
+    bool const shellLive = gSettings.on && !gShellCopy.empty() && now - shellMs <= kFreshMs;
     bool dashLive = gSettings.on && haveEvent && event.active != 0 && now - eventMs <= kFreshMs;
     bool const handLive = gSettings.on && haveHand && hand.visible != 0 && now - handMs <= kFreshMs;
     bool boltLive[kBoltSlots] = {};
@@ -457,7 +478,7 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
         anyBolt = anyBolt || boltLive[i];
     }
     bool warm = false;
-    if (!dashLive && !handLive && !anyBolt) {
+    if (!dashLive && !handLive && !anyBolt && !shellLive) {
         if (gWarmed || !gSettings.on || gCompile.load() != 2) {
             return;
         }
@@ -502,12 +523,14 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
             kit::bolt::Evaluate(b, ahead, pose.position, gKit, kit::bolt::Look{}, gFrame);
         }
         gFrameBolts = gFrame.sprites.size() + gFrame.trails.size() > before;
+        // The arm's shell as dots (research/106 section 9), the side the head sees.
+        gFrameShell = shellLive && kit::AppendShell(gShellCopy.data(), gShellCopy.size(), pose.position, gFrame) > 0;
         gFrameMs = now;
         gFrameSerial = event.serial;
         gFrameValid = true;
     }
     dashLive = gFrameDash;
-    if (!warm && !dashLive && !gFrameHand && !gFrameBolts) {
+    if (!warm && !dashLive && !gFrameHand && !gFrameBolts && !gFrameShell) {
         return;
     }
     ComPtr<ID3D11Device> device;
@@ -595,6 +618,11 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
         gToldHand = true;
         log::Info("vfx: the biotic hand drawn (eye {} {}x{}, {} sprites with the ring's {} segments, glow {:.2f}, {:.3f} ms)", eye, desc.Width,
             desc.Height, gFrame.sprites.size(), static_cast<int>(hand.ring), hand.glow, ms);
+    }
+    if (gFrameShell && !gToldShell) {
+        gToldShell = true;
+        log::Info("vfx: the arm's shell drawn (eye {} {}x{}, {} points sent, the frame's {} sprites, {} depth, {:.3f} ms)", eye, desc.Width,
+            desc.Height, gShellCopy.size(), gFrame.sprites.size(), inputs.sceneDepth != nullptr ? "with" : "without", ms);
     }
     for (int i = 0; i < kBoltSlots; ++i) {
         if (gFrameBolts && boltLive[i] && bolts[i].event.serial != gLoggedBolt[i]) {

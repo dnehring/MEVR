@@ -100,6 +100,7 @@ struct Presentation;
 namespace vr::vfx {
 struct DashEvent;
 struct HandEvent;
+struct ShellPoint;
 }
 namespace vr::vfx::bolt {
 struct Event;
@@ -112,7 +113,7 @@ struct Event;
 // `controllers`. The controller-aim branch had {view, setHandAim}; the review-fix branch (commit
 // f95d01d) had {u32 controllerStateSize, setProcessEventCallback}. Version 4 is their merge. So a
 // mod reads nothing past `controllers` from a v3 host: `view` and `setHandAim` only from v4 on.
-inline constexpr int kHostServicesVersion = 51;
+inline constexpr int kHostServicesVersion = 52;
 
 // HostServices::mainMenu's bits (v16).
 inline constexpr std::uint32_t kMainMenuOpen = 1u;   // our main menu is open
@@ -522,7 +523,21 @@ struct HostServices {
     // sends only if squadPowerWheelSize matches its sizeof(View). Any thread.
     std::uint32_t squadPowerWheelSize = 0;
     void (*setSquadPowerWheel)(vr::squad_power_wheel::View const* view) = nullptr;
+
+    // v52: the biotic arm's shell (core/vr/VfxDash's ShellPoint; research/106 section 9): while the probe draws it with our renderer
+    // (`mevr armfx shell on ... vfx`) the mod sends each game tick the shell posed on the drawn body (points, outward normals and
+    // parts, tracking space); the host draws a dot per point facing the eye into each eye with the dash's renderer while under
+    // 250 ms old. The mod sends only if armShellPointSize matches its sizeof(ShellPoint). Null or no points forgets it. Any thread.
+    std::uint32_t armShellPointSize = 0;
+    void (*setArmShell)(vr::vfx::ShellPoint const* points, std::uint32_t count) = nullptr;
 };
+
+// The host's v52 arm shell publisher, or null from an older host (the probe then draws the game's debug lines only).
+inline auto ArmShellPublisher(HostServices const* host) -> void (*)(vr::vfx::ShellPoint const*, std::uint32_t) {
+    return host != nullptr && host->version >= 52 &&
+        host->servicesSize >= offsetof(HostServices, setArmShell) + sizeof(HostServices::setArmShell)
+        ? host->setArmShell : nullptr;
+}
 
 // The host's v51 squad power wheel, or null from an older host (the wheel then works undrawn).
 inline auto SquadPowerWheelPublisher(HostServices const* host) -> void (*)(vr::squad_power_wheel::View const*) {

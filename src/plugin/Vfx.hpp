@@ -10,6 +10,7 @@
 namespace mevr::vr::vfx {
 struct DashEvent;
 struct HandEvent;
+struct ShellPoint;
 }
 namespace mevr::vr::vfx::bolt {
 struct Event;
@@ -33,6 +34,9 @@ void SetHand(vr::vfx::HandEvent const* hand);
 // HostServices v48 setVfxBolt: a running bolt this tick (core/vr/VfxBolt; research/86 section 10.7), kept by its serial in one
 // of two slots (ME3's Double Throw), drawn while under 250 ms old, each in its own palette. Null forgets both. Any thread.
 void SetBolt(vr::vfx::bolt::Event const* event);
+// HostServices v52 setArmShell: the biotic arm's posed shell this tick (research/106 section 9), drawn as dots while under
+// 250 ms old. Null or no points forgets it. Any thread.
+void SetArmShell(vr::vfx::ShellPoint const* points, std::uint32_t count);
 
 // Render thread: draws the fresh dash into `image` (an eye's swapchain image, just filled) as the eye at `pose` with `fov` sees
 // it. `pass` the render pass the colour came from (its depth: 0 the left eye's render, 1 the right's). Nothing while no dash is

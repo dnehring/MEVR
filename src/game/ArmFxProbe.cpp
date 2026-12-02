@@ -6,10 +6,13 @@
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
 #include "core/vr/ArmShell.hpp"
+#include "core/vr/VfxDash.hpp"
 #include "engine/GameAdapter.hpp"
 #include "engine/NameLookup.hpp"
 #include "engine/Skeleton.hpp"
+#include "engine/XrToUnreal.hpp"
 #include "game/OmniTool.hpp"
+#include "game/ViewAnchor.hpp"
 #include "game/Player.hpp"
 #include "ue3/Handles.hpp"
 #include "ue3/Params.hpp"
@@ -381,7 +384,8 @@ struct ShellPiece {
     vr::arm_shell::Shell shell;
     std::vector<int> bound;
     std::vector<std::pair<std::uint32_t, std::uint32_t>> edges;
-    std::vector<std::uint8_t> edgeKind;  // 0 forearm, 1 wrist, 2 fingers, 3 other (the upper arm's share)
+    std::vector<std::uint8_t> pointKind;  // 0 forearm, 1 wrist, 2 fingers, 3 other (the upper arm's share): the heaviest bone's
+    std::vector<std::uint8_t> edgeKind;   // its first point's
 };
 
 struct ShellState {
@@ -391,6 +395,10 @@ struct ShellState {
     // The world's persistent lines, cleared (Actor.FlushPersistentDebugLines) and drawn again each tick: ME1 drew none of the
     // frame's own lines in the eyes (2026-12-01), as if its batcher were emptied between the mod's tick and the draw.
     bool persistent = false;
+    // Our renderer's dots instead (HostServices v52 setArmShell): ME1 shows no debug lines at all.
+    bool vfx = false;
+    bool sentVfx = false;
+    std::vector<vr::vfx::ShellPoint> dots;
     ue3::Object* asset = nullptr;  // the body's mesh the pieces were loaded for
     std::vector<ShellPiece> pieces;
     std::vector<std::string> missing;
@@ -487,6 +495,7 @@ void LoadShells(ue3::Object* component, ue3::Object* asset) {
             }
         }
         for (auto const& [a, b] : piece.edges) piece.edgeKind.push_back(pointKind[a]);
+        piece.pointKind = std::move(pointKind);
         int const bound = static_cast<int>(std::count_if(piece.bound.begin(), piece.bound.end(), [](int b) { return b >= 0; }));
         log::Info("armfx shell: {} ({} points, {} triangles, {} edges; {} of {} bones on this skeleton; made from a mesh of {} bones, "
                   "this one has {})", mesh, parsed->Points(), parsed->triangles.size() / 3, piece.edges.size(), bound, piece.bound.size(),
@@ -499,10 +508,12 @@ void LoadShells(ue3::Object* component, ue3::Object* asset) {
 
 ue3::Vector ToVector(ik::Vec3 v) { return {static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z)}; }
 
+void DrawLines(ue3::Object* pawn, ik::Affine const& toWorld);  // the game's debug lines (below Tick)
+
 std::string ShellStatus() {
-    std::string out = std::format("armfx shell: {} ({}); stride {}, offset {:.1f} cm, {} lines; {} lines last tick in {:.2f} ms",
-        gShell.on ? "on" : "off", gShell.why, gShell.stride, gShell.offsetCm, gShell.persistent ? "persistent" : "the frame's", gShell.lines,
-        gShell.ms);
+    std::string out = std::format("armfx shell: {} ({}); stride {}, offset {:.1f} cm, {}; {} drawn last tick in {:.2f} ms",
+        gShell.on ? "on" : "off", gShell.why, gShell.stride, gShell.offsetCm,
+        gShell.vfx ? "our renderer's dots" : gShell.persistent ? "persistent lines" : "the frame's lines", gShell.lines, gShell.ms);
     for (ShellPiece const& piece : gShell.pieces) {
         out += std::format("\n  {}: {} points, {} edges", piece.name, piece.shell.Points(), piece.edges.size());
     }
@@ -591,6 +602,7 @@ std::string ShellCommand(std::istringstream& words) {
         std::string lines;
         words >> stride >> offset >> lines;
         gShell.persistent = lines == "persistent";
+        gShell.vfx = lines == "vfx";
         gShell.on = true;
         gShell.stride = std::clamp(stride, 1, 16);
         gShell.offsetCm = std::clamp(offset, -2.0f, 5.0f);
@@ -610,7 +622,11 @@ std::string ShellCommand(std::istringstream& words) {
 
 }  // namespace
 
-void Tick() {
+void Tick(ShellPublish publishShell) {
+    if (!gShell.on || !gShell.vfx) {
+        if (gShell.sentVfx && publishShell != nullptr) publishShell(nullptr, 0);  // the host forgets the dots
+        gShell.sentVfx = false;
+    }
     if (!gShell.on) return;
     auto const started = std::chrono::steady_clock::now();
     gShell.lines = 0;
@@ -627,6 +643,44 @@ void Tick() {
     gShell.pose.resize(bases.size());
     for (std::size_t i = 0; i < bases.size(); ++i) gShell.pose[i] = engine::skeleton::ToTransform(bases[i]);
     ik::Affine const toWorld = engine::skeleton::LocalToWorld(component);
+    if (gShell.vfx) {
+        // Our renderer's dots: every point and its normal in tracking space, as the biotic hand's bones are sent (game/PowerVfx).
+        std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
+        if (publishShell == nullptr || !frame) {
+            gShell.why = publishShell == nullptr ? "the host draws no shell (HostServices v52)" : "no tracking frame yet";
+            return;
+        }
+        gShell.dots.clear();
+        for (ShellPiece const& piece : gShell.pieces) {
+            vr::arm_shell::Pose(piece.shell, piece.bound, gShell.pose, gShell.posed);
+            for (std::size_t i = 0; i < gShell.posed.points.size(); ++i) {
+                ik::Vec3 const at = ik::TransformPoint(toWorld, gShell.posed.points[i] + gShell.posed.normals[i] * static_cast<double>(gShell.offsetCm));
+                ik::Vec3 const n = ik::TransformDirection(toWorld, gShell.posed.normals[i]);
+                vr::vfx::ShellPoint dot;
+                dot.pos = engine::ToTracking(*frame, engine::UnrealVector{at.x, at.y, at.z});
+                dot.normal = engine::DirectionToTracking(*frame, engine::UnrealVector{n.x, n.y, n.z});
+                dot.kind = i < piece.pointKind.size() ? piece.pointKind[i] : 3;
+                gShell.dots.push_back(dot);
+            }
+        }
+        publishShell(gShell.dots.data(), static_cast<std::uint32_t>(gShell.dots.size()));
+        gShell.sentVfx = true;
+        gShell.lines = static_cast<int>(gShell.dots.size());
+        gShell.why = "on, our renderer's dots";
+    } else {
+        DrawLines(pawn, toWorld);
+    }
+    ++gShell.ticks;
+    gShell.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+    if (started - gShell.logged > std::chrono::seconds(5)) {
+        gShell.logged = started;
+        log::Info("{}", ShellStatus());
+    }
+}
+
+namespace {
+
+void DrawLines(ue3::Object* pawn, ik::Affine const& toWorld) {
     ue3::Reflection& r = ue3::runtime::Get();
     ue3::Function* const draw = r.FindFunction(r.ClassOf(pawn), "DrawDebugLine");
     if (draw == nullptr) {
@@ -655,13 +709,9 @@ void Tick() {
             if (ue3::runtime::Call(pawn, draw, p)) ++gShell.lines;
         }
     }
-    ++gShell.ticks;
-    gShell.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
-    if (started - gShell.logged > std::chrono::seconds(5)) {
-        gShell.logged = started;
-        log::Info("{}", ShellStatus());
-    }
 }
+
+}  // namespace
 
 std::string Command(std::string const& rest) {
     std::istringstream words{rest};
