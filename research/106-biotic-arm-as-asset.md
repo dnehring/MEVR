@@ -551,3 +551,10 @@ spiralling round the arm from the elbow to the fingers, crossing, looping round 
   they cross, 0.4-1.2 cm off the armour, the weave turning slowly round the arm, swells flowing toward the hand, a soft glow round a
   thin hot core, each smoothed along its length (the cross-sections' corners kinked the first ones into a net), faded out behind the
   arm (ME1 has no depth). The badges' own look (the arc on the top right, the countdown) and the loops round them are the next stage.
+- **On ME2** (the owner, 2026-12-02: "Let's first implement the new asset into it"; session `20261202-090456-...-LE2-v2-arm`, Save 4's
+  Freedom's Progress, qa-combos' `le2-adept-biotics` Adept, the Biotics tile equipped): `ArmMetersNow` gives a badge per gesture power
+  on every game now (ME2 and ME3 had one shared band; each badge shows its power's cooldown as the game reports it, the shared one
+  until research/107's per-power cooldowns). ME2's skeleton gives the arm's back marks (`the arm's back from the rest pose agrees with
+  the drawn palm (237 of the hand's points)`, the sleeve `HMM_ARM_SHPa_Slv_MDL`), the test poses solved straight on ME2's arm in two
+  steps (under 1 degree; the reach's twist 24), the line down the back of the hand and wrist with ME2's own icons, and ME2's drawn left
+  hand is open: in the palm pose the line is on the palm and the inside of the wrist, as the owner's palm photo has it.

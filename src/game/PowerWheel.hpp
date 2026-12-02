@@ -97,8 +97,9 @@ struct AimTaken {
 AimTaken TakeLentAim(std::string const& what);
 
 // ---- The biotic arm's refill meters (research/106 section 10, stage 4) -------------------------------------------------------
-// The left hand's gesture powers' recharge, for the arm's bands: one per gesture with a power, in the gestures' order, or one when
-// the game shares one cooldown (ME2, ME3); each 0 just cast .. 1 ready. None while no gesture tile is equipped. Game thread.
+// The left hand's gesture powers' recharge, for the arm's badges: one per gesture with a power, in the gestures' order, on every game
+// (ME2 and ME3 report the cooldown they share for each until their powers recharge on their own, research/107); each 0 just cast .. 1
+// ready. None while no gesture tile is equipped. Game thread.
 struct ArmMeters {
     int count = 0;
     float fill[9]{};

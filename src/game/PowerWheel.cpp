@@ -4146,24 +4146,9 @@ AimTaken TakeLentAim(std::string const& what) {
 ArmMeters ArmMetersNow() {
     ArmMeters out;
     if (!gBiotics) return out;
-#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
-    // One cooldown for every power: one band, as far as the slowest one has recharged.
-    // Its emblem shows the first gesture's power (one band, one plate).
-    float most = -1.0f, seconds = 0.0f;
-    Power const* first = nullptr;
-    for (auto const& p : gBioPowers) {
-        if (!p) continue;
-        most = std::max(most, std::clamp(p->cooldown, 0.0f, 1.0f));
-        seconds = std::max(seconds, p->cooldownS);
-        if (first == nullptr) first = &*p;
-    }
-    if (most >= 0.0f) {
-        out.count = 1;
-        out.fill[0] = 1.0f - most;
-        out.icon[0] = first != nullptr ? IconOf(*first) : 0;
-        out.seconds[0] = seconds;
-    }
-#else
+    // A badge per gesture power on every game (the biotic arm v2's line, research/106): on ME2 and ME3 each shows its power's own
+    // cooldown as the game reports it, today the one they share, separate once they recharge on their own (research/107; the
+    // owner, 2026-12-02: "fully adopt the idea of individual cooldowns like Mass Effect 1 has").
     for (auto const& p : gBioPowers) {
         if (!p || out.count >= 9) continue;
         out.fill[out.count] = 1.0f - std::clamp(p->cooldown, 0.0f, 1.0f);
@@ -4171,7 +4156,6 @@ ArmMeters ArmMetersNow() {
         out.seconds[out.count] = std::max(0.0f, p->cooldownS);
         ++out.count;
     }
-#endif
     return out;
 }
 
