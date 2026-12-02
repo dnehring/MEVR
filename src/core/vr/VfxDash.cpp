@@ -2411,7 +2411,7 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
     // bright. We would also want to introduce another layer of the biotic mist/fog around the arm"): to the shoulder, fading over its
     // last 10 cm; each strand its own brightness, thickness and slow breath, a third of them only part of the arm, all dimmer; the mist
     // below.
-    constexpr int kStrands = 24;
+    constexpr int kStrands = 18;  // (24 until the owner, 2026-12-02: "trim total number of strands to 3/4 of what you have")
     constexpr float kStrandStep = 0.008f;  // metres between a strand's points
     constexpr float kHalo = 0.0022f;       // a filament's soft glow (its ribbon three times it)
     constexpr float kCore = 0.0007f;       // its hot core
