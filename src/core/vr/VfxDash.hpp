@@ -385,6 +385,9 @@ inline constexpr std::uint8_t kSkinChannels = 1u;  // stage 1: energy along the 
 inline constexpr std::uint8_t kSkinRim = 2u;       // stage 2: the edge glow
 inline constexpr std::uint8_t kSkinLight = 4u;     // stage 3: light on the plates, the wrist band
 inline constexpr std::uint8_t kSkinBands = 8u;     // stage 4: the powers' refill meters
+// v2's energy (the owner, 2026-12-02, photos of his own arm: "The energy going around my arm in the same pattern"): strands of light
+// spiralling round the arm from the elbow to the hand, crossing, in place of stage 1's veins (kSkinChannels, kept).
+inline constexpr std::uint8_t kSkinSwirl = 16u;
 // Stage 4 (the owner, 2026-12-01: "the refill meter for each power"): the arm in a band per power on the hand (the gesture powers,
 // in the gestures' order; one where the game shares one cooldown), the hand's end first, each band's energy filled from its
 // shoulder end toward the hand as far as that power has recharged.

@@ -359,10 +359,10 @@ void TestChannels() {
         if (f.emblemCount == 2) {
             kit::Emblem const& first = f.emblems[0];
             kit::Emblem const& second = f.emblems[1];
-            CHECK(first.pos.x < -0.01f && second.pos.x > 0.0f);            // round the arm either side of its middle
-            CHECK(second.pos.y - first.pos.y > 0.025f);                     // the second row a badge's length toward the wrist
-            CHECK(first.pos.y > 1.0f + 0.26f * 0.36f && first.pos.y < 1.0f + 0.26f * 0.50f);  // a third to a half of the way from the elbow
-            CHECK(first.normal.z > 0.99f && first.right.y > 0.99f);         // parallel to the armour, along the arm
+            CHECK(std::abs(first.pos.x) < 0.006f && std::abs(second.pos.x) < 0.006f);  // in one line down the arm's middle ...
+            CHECK(first.pos.y > 1.0f + 0.26f * 0.9f);                                   // ... from its hand's end (no hand here: the wrist)
+            CHECK(first.pos.y - second.pos.y > 0.045f && first.pos.y - second.pos.y < 0.055f);  // 5 cm apart toward the elbow
+            CHECK(first.normal.z > 0.99f && first.right.x > 0.99f);         // parallel to the armour, reading across the arm
             CHECK(first.pos.z > -0.4f && first.pos.z < -0.395f);            // its light on the armour ...
             CHECK(first.hover > 0.005f && first.hover < 0.02f);             // ... the badge a centimetre over it
             CHECK(first.size < 0.031f && first.curve < 1.0f);               // the concept's size; a flat plate doesn't bend it
@@ -373,6 +373,37 @@ void TestChannels() {
         kit::Frame g;
         kit::AppendArmSkin(alone, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, 1.0f, settings, g);
         CHECK(g.emblemCount == 2 && g.trails.empty() && g.sprites.empty());
+    }
+    // v2's energy (kSkinSwirl): strands round a round arm (4 cm across, running up +y in front of the eye), just off its surface, the
+    // far side dark (no depth on ME1).
+    {
+        points.clear();
+        for (int a = 0; a <= 60; ++a) {
+            for (int k = 0; k < 24; ++k) {
+                float const angle = 6.2831853f * static_cast<float>(k) / 24.0f;
+                kit::ShellPoint p;
+                p.along = 1.3f * static_cast<float>(a) / 60.0f;
+                p.normal = {std::sin(angle), 0.0f, std::cos(angle)};
+                p.pos = {0.04f * p.normal.x, 1.0f + 0.26f * p.along, -0.4f + 0.04f * p.normal.z};
+                points.push_back(p);
+            }
+        }
+        kit::ArmShellHeader swirl = header;
+        swirl.layers = kit::kSkinSwirl;
+        kit::Frame f;
+        kit::AppendArmSkin(swirl, points.data(), points.size(), {0.0f, 1.1f, 0.0f}, 1.0f, settings, f);
+        CHECK(f.trails.size() >= 8);
+        bool hugs = !f.trails.empty(), farDark = true;
+        for (auto const& tr : f.trails) {
+            for (int q = 0; q < kit::kTrailPoints; ++q) {
+                XrVector3f const p = tr.points[static_cast<std::size_t>(q)];
+                float const r = std::sqrt(p.x * p.x + (p.z + 0.4f) * (p.z + 0.4f));
+                hugs = hugs && r > 0.042f && r < 0.065f;
+                if (p.z < -0.43f) farDark = farDark && tr.opacity * tr.shade[static_cast<std::size_t>(q)] < 0.02f;
+            }
+        }
+        CHECK(hugs);
+        CHECK(farDark);
     }
     kit::Frame none;
     header.mode = 0;

@@ -529,3 +529,25 @@ v1 is git tag `biotic-arm-v1` (local; at 3b8bfd86). What it is, for comparing or
   the game's health readout sits on the back of the hand above the hand's row; with the arm pointing away the badges read sideways.
 - **Its frames and dumps** (local, gitignored): `concept/biotic-arm-v1/` (the in-game sheets, the four poses offline, each pose's
   dump and bare frame for `mevr-vfx-preview --arm <dump> --frame <pose>-bare-left.png --json <pose>-bare.json --layers 8`).
+
+## v2: the line and the strands (2026-12-02)
+
+The owner, with two photos of his own left arm wrapped in orange energy, palm up and back up (local: `concept/biotic-arm-line-palm.png`,
+`concept/biotic-arm-line-back.png`): "This is the tech color scheme, but this is the new placement. Just in a line. The energy going
+around my arm in the same pattern." **The photos' measures**: six badges in one line down the middle of the side facing the camera,
+from the middle of the hand (palm or back) through the wrist down the forearm to about a quarter of it from the elbow, evenly spaced
+(about 5 cm on the arm: their screen spacing 115-155 px grows toward the elbow, as perspective does), each reading across the arm
+(the text horizontal with the arm running up the picture), its arc on the top right, a countdown to its right; strands of light
+spiralling round the arm from the elbow to the fingers, crossing, looping round the badges.
+
+- **The line** (`AppendEmblems`, v2): stations down the middle of the side (the hand's own line from 55% of the way to the knuckles
+  back to the wrist, then the forearm's fitted round every 0.06 of `along` to 0.10 from the elbow), smoothed; the badges 5 cm apart
+  along it from the hand's end (closer where nine wouldn't fit), each hovering 1 cm as v1, its +x across the arm and its up toward
+  the hand (`EmblemVS` now bends it across its width). The side: the arm's back, or the palm's with the hand held open toward the
+  eye (v1's rule).
+- **The strands** (`AppendSwirl`, layer `kSkinSwirl` 16; the probe's default layers are now `kSkinSwirl | kSkinBands`, v1's veins
+  `kSkinChannels` kept): the arm a cross-section every 0.06 of `along` (its middle, its back from the marks, its half-widths across
+  the back and the thumb's side, the outer tenth left out), six strands half a turn or so a forearm, alternate ones the other way so
+  they cross, 0.4-1.2 cm off the armour, the weave turning slowly round the arm, swells flowing toward the hand, a soft glow round a
+  thin hot core, each smoothed along its length (the cross-sections' corners kinked the first ones into a net), faded out behind the
+  arm (ME1 has no depth). The badges' own look (the arc on the top right, the countdown) and the loops round them are the next stage.

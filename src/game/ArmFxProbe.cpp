@@ -407,7 +407,7 @@ struct ShellState {
     // (research/106 section 10), else the fit check's dots.
     bool vfx = false;
     bool skin = false;
-    std::uint8_t layers = vr::vfx::kSkinChannels | vr::vfx::kSkinBands;
+    std::uint8_t layers = vr::vfx::kSkinSwirl | vr::vfx::kSkinBands;  // v2 (research/106); v1's veins: kSkinChannels
     float strength = 1.0f;
     // Stage 4's meters: the power wheel's gesture powers (game/PowerWheel ArmMetersNow), or `shell meters <a,b,..>` for a test
     // (`meters off`: the game's again); each band's last fill and when it was ready again (its surge).

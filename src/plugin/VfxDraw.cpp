@@ -317,10 +317,10 @@ struct EmblemOut {
 };
 // A badge is kEmblemLayers layers (the owner, 2026-12-02: "slightly 3d and hover a few cm above the surface"): 0 its light on the
 // armour under it, 1 its arc hovering parallel to the armour (vr::vfx::Emblem `hover`), 2 its icon a little above the arc; each
-// kEmblemStrips strips across its height (two triangles each), so it bends round the arm.
+// kEmblemStrips strips across its width (two triangles each), so it bends round the arm (v2: its +x runs across the arm).
 static const uint kEmblemStrips = 4;
 static const uint kEmblemLayers = 3;
-static const float2 kEmblemStrip[6] = { float2(-1, 0), float2(1, 0), float2(1, 1), float2(-1, 0), float2(1, 1), float2(-1, 1) };
+static const float2 kEmblemStrip[6] = { float2(0, -1), float2(1, -1), float2(1, 1), float2(0, -1), float2(1, 1), float2(0, 1) };
 
 EmblemOut EmblemVS(uint id : SV_VertexID) {
     EmblemOut o;
@@ -329,10 +329,10 @@ EmblemOut EmblemVS(uint id : SV_VertexID) {
     uint layer = (id / per) % kEmblemLayers;
     uint local = id % per;
     float2 k = kEmblemStrip[local % 6];
-    float2 c = float2(k.x, -1.0 + 2.0 * (float(local / 6) + k.y) / float(kEmblemStrips));
-    // Parallel to the armour (the owner, 2026-12-02: "on top of the armor and ... angle aware"): its +x along the arm, its +y round
-    // it, the arm's round falling away under its edges (at the layer's height, the round's radius that much more); half again as wide
-    // as it is tall.
+    float2 c = float2(-1.0 + 2.0 * (float(local / 6) + k.x) / float(kEmblemStrips), k.y);
+    // Parallel to the armour (the owner, 2026-12-02: "on top of the armor and ... angle aware"): its +x across the arm (v2; reading
+    // across it, its up toward the hand), the arm's round falling away under its sides (at the layer's height, the round's radius that
+    // much more); half again as wide as it is tall.
     float3 n = normalize(emblemNormal[e].xyz);
     float3 right = normalize(emblemRight[e].xyz - n * dot(emblemRight[e].xyz, n));
     float3 up = cross(n, right);
@@ -340,9 +340,9 @@ EmblemOut EmblemVS(uint id : SV_VertexID) {
     float lift = layer == 0 ? 0.0 : (layer == 1 ? hover : hover + 0.006 * saturate(hover / 0.01));
     float grow = layer == 0 ? 1.5 : 1.0;  // the light on the armour spreads past the badge
     float halfW = emblemPos[e].w * 0.5 * grow, halfH = emblemPos[e].w * 0.5 / 1.5 * grow;
-    float y = c.y * halfH;
+    float x = c.x * halfW;
     float bend = emblemRight[e].w / (1.0 + emblemRight[e].w * lift);
-    float3 w = emblemPos[e].xyz + n * lift + right * (c.x * halfW) + up * y - n * (0.5 * bend * y * y);
+    float3 w = emblemPos[e].xyz + n * lift + right * x + up * (c.y * halfH) - n * (0.5 * bend * x * x);
     float3 vp = mul(view, float4(w, 1.0)).xyz;
     o.pos = mul(proj, float4(vp, 1.0));
     o.local = c * grow;
