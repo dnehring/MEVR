@@ -469,7 +469,13 @@ host's own renderer, in seconds.
      hand's column on the knuckle rim and floating off the fist, an outer forearm badge edge-on, badges a fifth small. In the game
      after them (ME1, `run-wrist2`, session `2026-12-02_07-02-53-wrist3`): the wrist-top view shows the forearm's three in the
      concept's staggered column and the hand's three across the back of the hand; the push pose the hand's three and the forearm's
-     near the elbow. **The arm's back**: the probe marks each shell
+     near the elbow. Round 2 judged that 3/5 (both groups in place and on the surface, nothing floating, the wrists natural; the
+     hand's row slanting toward the cuff, the forearm's showing two stacked at the frame's edge in the concept's pose). So: the hand's
+     row is measured along **the hand's own line** (its wrist's points to the back of the hand's far ones; the rest pose's `along`
+     runs on the forearm's line and crosses the hand on a slant), at 55% of the way from the wrist to the knuckles (odd rows 59%),
+     2.4 cm apart; the forearm's column at along 0.45 (odd rows 0.54), its middle between the forearm's own back and the way the
+     back of the hand faces (the concept's badges face the eye with it), no skew; and every row of a group takes the group's middle,
+     back and thumb's side (a row a step on took its own middle, and the hand's first two met). **The arm's back**: the probe marks each shell
      point with how much its normal in the armour's **rest pose** faces the back of the left hand there (`ShellPoint::dorsal`, in what
      was padding, with the header's `kShellDorsal`; the back across the skeleton's finger roots, its sign checked once against the
      drawn palm: log `armfx shell: the arm's back from the rest pose ...`), so a turned wrist moves nothing: the badges are on the
