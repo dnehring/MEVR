@@ -1013,6 +1013,62 @@ void DrawCoach(ImDrawList* dl, Fonts const& fonts, CoachView const& view) {
 #endif
 }
 
+void DrawArm(ImDrawList* dl, Fonts const& fonts, ArmView const& view) {
+    // The concept's colours: biotics' violet (the deep pill, the edge, the lit arc), the Tech tile's in the omni-tool's orange.
+    ImU32 const deep = view.tech ? Rgba(26, 12, 4, 238) : Rgba(14, 8, 34, 238);  // nearly opaque: the snow showed through at 205
+    ImU32 const edge = view.tech ? Rgba(240, 150, 75, 210) : Rgba(150, 120, 255, 210);
+    ImU32 const lit = view.tech ? Rgba(255, 180, 90) : Rgba(160, 135, 255);
+    ImU32 const hot = view.tech ? Rgba(255, 232, 190) : Rgba(222, 214, 255);
+    ImU32 const dim = view.tech ? Rgba(120, 60, 22, 150) : Rgba(70, 55, 140, 150);
+    ImU32 const halo = view.tech ? Rgba(255, 140, 50, 46) : Rgba(130, 90, 255, 46);
+    ImU32 const text = Rgba(248, 246, 255);
+    float const w = kArmBadgeWM * view.pxPerM;
+    float const h = kArmBadgeHM * view.pxPerM;
+    for (ArmBadge const& b : view.badges) {
+        float const ready = b.cooldown <= 0.001f ? 1.0f : 0.0f;
+        float const breathe = ready > 0.0f ? 0.85f + 0.15f * std::sin(view.time * 4.0f) : 1.0f;
+        float const a = view.alpha * (b.enabled ? 1.0f : 0.55f);
+        ImVec2 const min{b.at.x - w * 0.5f, b.at.y - h * 0.5f};
+        ImVec2 const max{b.at.x + w * 0.5f, b.at.y + h * 0.5f};
+        float const round = h * 0.5f;
+        // A soft halo (the glow pass blooms it), the pill, its edge.
+        dl->AddRectFilled({min.x - h * 0.18f, min.y - h * 0.18f}, {max.x + h * 0.18f, max.y + h * 0.18f}, WithAlpha(halo, a * breathe),
+            round + h * 0.18f);
+        dl->AddRectFilled(min, max, WithAlpha(deep, a), round);
+        dl->AddRect(min, max, WithAlpha(ready > 0.0f ? hot : edge, a * breathe), round, 0, ready > 0.0f ? 2.6f : 1.8f);
+        // The power's icon at the left end.
+        float const iconSize = h * 0.78f;
+        ImVec2 const iconCentre{min.x + round + h * 0.06f, b.at.y};
+        if (b.icon != 0) {
+            dl->AddImage(b.icon, {iconCentre.x - iconSize * 0.5f, iconCentre.y - iconSize * 0.5f},
+                {iconCentre.x + iconSize * 0.5f, iconCentre.y + iconSize * 0.5f}, {0.0f, 0.0f}, {1.0f, 1.0f}, WithAlpha(Rgba(255, 255, 255), a));
+        }
+        // The arc at the right end: a C round its end, lit from the bottom as far as it has recharged.
+        float const r = h * 0.34f;
+        ImVec2 const arcCentre{max.x - round, b.at.y};
+        float const from = -110.0f * kPi / 180.0f;
+        float const span = 220.0f * kPi / 180.0f;
+        dl->PathArcTo(arcCentre, r, from, from + span, 28);
+        dl->PathStroke(WithAlpha(dim, a), 0, h * 0.09f);
+        float const charged = 1.0f - std::clamp(b.cooldown, 0.0f, 1.0f);
+        if (charged > 0.0f) {
+            // Filling from the bottom up (the arc's +110 degrees end).
+            dl->PathArcTo(arcCentre, r, from + span * (1.0f - charged), from + span, 28);
+            dl->PathStroke(WithAlpha(ready > 0.0f ? hot : lit, a * breathe), 0, h * 0.11f);
+        }
+        // The timer between them.
+        if (!b.timer.empty() && fonts.title != nullptr) {
+            float const size = ready > 0.0f ? h * 0.36f : h * 0.46f;
+            ImVec2 const extent = fonts.title->CalcTextSizeA(size, FLT_MAX, 0.0f, b.timer.c_str());
+            float const left = iconCentre.x + iconSize * 0.5f + h * 0.12f;
+            float const right = arcCentre.x - r - h * 0.14f;
+            float const x = std::max(left, 0.5f * (left + right) - extent.x * 0.5f);
+            dl->AddText(fonts.title, size, {std::floor(x), std::floor(b.at.y - extent.y * 0.5f)},
+                WithAlpha(ready > 0.0f ? hot : text, a), b.timer.c_str());
+        }
+    }
+}
+
 void DrawSelfTarget(ImDrawList* dl, pw::SelfView const& view) {
     bool const flash = view.confirmation != pw::Confirmation::None && view.confirmationFor < pw::kConfirmationFlashS;
     if (view.look == pw::SelfLook::Hidden && !flash) {

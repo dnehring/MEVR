@@ -146,6 +146,9 @@ struct Sprite {
     float heat = 1.0f;          // wisps: the heat of their densest part
     float distort = 0.0f;       // how much it bends what is behind it, 0..1
     std::uint8_t palette = 0;   // 0 the draw's Settings, else Frame::palettes[palette]
+    // 1: meant to be seen close (the hand and the arm, 0.3-0.6 m from the eyes): only the eyes' nearest few centimetres fade it,
+    // not the stream's or the arms' own near fades (research/88 section 16: the arm's energy faded to 40% and its veins to none).
+    std::uint8_t nearOk = 0;
 };
 
 // A ribbon: a particle's path sampled back in time (the kit is stateless: its places are functions of time), points[0] the head.
@@ -156,6 +159,7 @@ struct Trail {
     float heat = 1.0f;          // at the head; cools to the tail
     float opacity = 0.0f;
     std::uint8_t palette = 0;   // as Sprite's
+    std::uint8_t nearOk = 0;    // as Sprite's
 };
 
 // A light the effect throws on the room (the renderer adds it to what the eye sees, from the scene's depth).
@@ -297,6 +301,10 @@ struct HandEvent {
                                      // (was padding: the same size; an older host draws it blue)
     float glow = 0.0f;               // 0..1 (StepLook)
     float flare = 0.0f;              // 0..1
+    // 0..1 the whole forearm and hand wrapped in the energy (the arm's cooldown overlay looked at, or the focus; the owner's
+    // concept of 2026-12-01, research/88 section 16): veins of light flowing to the hand, arcs crackling over it, its surface
+    // lit in points as the Charge's body of light was. Grew 2026-12-01: host and mod deploy together.
+    float arm = 0.0f;
     float fill[kHandRingMax]{};      // each segment's recharge, 1 ready
     std::uint8_t ready[kHandRingMax]{};
     XrVector3f wrist{};              // the left wrist

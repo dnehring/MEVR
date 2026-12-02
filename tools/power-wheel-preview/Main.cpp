@@ -40,6 +40,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -460,6 +461,67 @@ int main(int argc, char** argv) {
                 Save(out / (std::string(set.tech ? "coach-tech-" : "coach-biotics-") + set.game + "-" + std::to_string(k) + ".png"),
                     draw::kHintWidth, draw::kHintHeight, OverBackdrop(picture));
             }
+        }
+    }
+
+    // The arm's cooldown overlay (research/88 section 16): the badges as the host places them over a left forearm held across the
+    // body below the eyes (the watch check), projected onto the canvas facing the eyes (arm-<set>.png).
+    {
+        namespace ao = mevr::vr::arm_overlay;
+        struct ArmSet {
+            char const* name;
+            bool tech;
+            std::vector<std::tuple<int, char const*, icons::Icon, float, float>> powers;  // gesture, label, icon, cooldown, seconds
+        };
+        using I = icons::Icon;
+        std::vector<ArmSet> const sets{
+            {"biotics-me1", false, {{1, "Throw", I::Throw, 0.32f, 3.8f}, {2, "Singularity", I::Singularity, 0.62f, 7.4f},
+                                       {0, "Lift", I::Lift, 0.16f, 1.9f}, {3, "Barrier", I::Barrier, 0.47f, 5.6f},
+                                       {6, "Warp", I::Warp, 1.0f, 12.0f}, {5, "Stasis", I::Stasis, 0.05f, 0.6f}}},
+            {"biotics-ready", false, {{1, "Throw", I::Throw, 0.0f, 0.0f}, {2, "Pull", I::Lift, 0.0f, 0.0f}, {0, "Singularity", I::Singularity, 0.0f, 0.0f},
+                                         {4, "Slam", I::Lift, 0.0f, 0.0f}}},
+            {"tech-me3", true, {{1, "Overload", I::Overload, 0.45f, 4.1f}, {0, "Combat Drone", I::Hacking, 0.45f, 4.1f},
+                                   {4, "Sentry Turret", I::Damping, 0.45f, 4.1f}, {6, "Incinerate", I::Overload, 0.45f, 4.1f},
+                                   {5, "Cryo Blast", I::NeuralShock, 0.45f, 4.1f}, {7, "Sabotage", I::Sabotage, 0.45f, 4.1f}}},
+        };
+        for (ArmSet const& set : sets) {
+            ao::View arm;
+            arm.elbow = {-0.25f, 1.25f, -0.33f};
+            arm.wrist = {0.0f, 1.26f, -0.40f};
+            arm.fingers = {0.96f, 0.0f, -0.28f};
+            XrVector3f const eye{0.0f, 1.62f, 0.0f};
+            std::array<bool, ao::kBadges> present{};
+            for (auto const& p : set.powers) present[static_cast<std::size_t>(std::get<0>(p))] = true;
+            auto const slots = ao::Slots(present);
+            std::vector<XrVector3f> anchors;
+            XrVector3f centre{};
+            for (auto const& p : set.powers) {
+                anchors.push_back(ao::Anchor(arm, slots[static_cast<std::size_t>(std::get<0>(p))], eye));
+                centre = {centre.x + anchors.back().x, centre.y + anchors.back().y, centre.z + anchors.back().z};
+            }
+            float const count = static_cast<float>(anchors.size());
+            centre = {centre.x / count, centre.y / count, centre.z / count};
+            XrPosef const pose = mevr::vr::power_wheel::Place(centre, eye, 0.0f);
+            float const heightM = draw::kArmWidthM * static_cast<float>(draw::kArmHeight) / static_cast<float>(draw::kArmWidth);
+            draw::ArmView v;
+            v.tech = set.tech;
+            v.time = 0.3f;
+            for (std::size_t i = 0; i < set.powers.size(); ++i) {
+                auto const at = ao::Project(anchors[i], eye, pose);
+                if (!at) continue;
+                draw::ArmBadge b;
+                b.at = {(at->x / draw::kArmWidthM + 0.5f) * static_cast<float>(draw::kArmWidth), (0.5f - at->y / heightM) * static_cast<float>(draw::kArmHeight)};
+                b.icon = Make(gpu, std::get<1>(set.powers[i]), std::get<2>(set.powers[i]), set.tech ? draw::Discipline::Tech : draw::Discipline::Biotic).icon;
+                b.cooldown = std::get<3>(set.powers[i]);
+                b.timer = ao::SecondsText(std::get<4>(set.powers[i]), b.cooldown);
+                v.badges.push_back(b);
+            }
+            std::vector<ao::Point2> centres;
+            for (draw::ArmBadge const& b : v.badges) centres.push_back({b.at.x, b.at.y});
+            ao::Separate(centres, draw::kArmBadgeWM * v.pxPerM * 1.04f, draw::kArmBadgeHM * v.pxPerM * 1.12f);
+            for (std::size_t i = 0; i < centres.size(); ++i) v.badges[i].at = {centres[i].x, centres[i].y};
+            Picture const picture = Render(gpu, draw::kArmWidth, draw::kArmHeight, [&](ImDrawList* dl) { draw::DrawArm(dl, gpu.fonts, v); }, true);
+            Save(out / (std::string("arm-") + set.name + ".png"), draw::kArmWidth, draw::kArmHeight, OverBackdrop(picture));
         }
     }
 

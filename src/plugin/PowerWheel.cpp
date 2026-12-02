@@ -6,6 +6,7 @@
 
 #include "core/Log.hpp"
 #include "core/vr/Controllers.hpp"
+#include "core/vr/ArmOverlay.hpp"
 #include "core/vr/InteractLabel.hpp"
 #include "core/vr/PowerWheel.hpp"
 #include "core/vr/SquadPlace.hpp"
@@ -85,6 +86,8 @@ Canvas gWheel{draw::kCanvas, draw::kCanvas};
 Canvas gHint{draw::kHintWidth, draw::kHintHeight};
 Canvas gLock{draw::kLockCanvas, draw::kLockCanvas};
 Canvas gSquad{draw::kCanvas, draw::kCanvas};  // squad placement's wheel at the right hand (game/SquadPlace, 2026-11-05)
+Canvas gArmCanvas{draw::kArmWidth, draw::kArmHeight};  // the arm's cooldown overlay (core/vr/ArmOverlay, research/88 section 16)
+bool gArmLogged = false;
 std::uint64_t gSquadDrawMs = 0;
 bool gSquadLogged = false;
 std::uint8_t gLockCasts = 0;    // the casts counter last seen
@@ -127,7 +130,8 @@ bool EnsureGpu(ID3D11Device* device, ID3D11DeviceContext* context) {
     if (gGpu.imgui != nullptr) {
         return gGpu.device.Get() == device;
     }
-    if (!MakeCanvas(device, gWheel) || !MakeCanvas(device, gHint) || !MakeCanvas(device, gLock) || !MakeCanvas(device, gSquad)) {
+    if (!MakeCanvas(device, gWheel) || !MakeCanvas(device, gHint) || !MakeCanvas(device, gLock) || !MakeCanvas(device, gSquad) ||
+        !MakeCanvas(device, gArmCanvas)) {
         log::Error("power wheel: canvas textures failed; no power wheel in the headset");
         gGpu.failed = true;
         return false;
@@ -547,6 +551,73 @@ int CoachLayer(Frame const& frame, pw::View const& view, XrCompositionLayerQuad 
     return 1;
 }
 
+// The arm's cooldown overlay (core/vr/ArmOverlay; the owner's concept, 2026-12-01; research/88 section 16): one canvas facing the
+// eyes through the arm's middle, each badge drawn where the eye sees its place on the arm (the open hand's powers along the
+// forearm, the fist's on the hand, alternate sides), so they ride on the arm however it is turned. 0 or 1 quads.
+int ArmLayer(Frame const& frame, vr::arm_overlay::View const& arm, XrCompositionLayerQuad const** out, int capacity, float dt) {
+    namespace ao = vr::arm_overlay;
+    if (arm.alpha <= 0.01f || arm.count == 0 || capacity <= 0 || !frame.worldFrame || frame.menuOpen || !frame.headValid ||
+        frame.session == XR_NULL_HANDLE || frame.context == nullptr || frame.device == nullptr) {
+        return 0;
+    }
+    if (!EnsureGpu(frame.device, frame.context) || !EnsureSwapchain(frame.session, gArmCanvas)) {
+        return 0;
+    }
+    int const count = std::min<int>(arm.count, ao::kBadges);
+    std::array<bool, ao::kBadges> present{};
+    for (int i = 0; i < count; ++i) {
+        present[std::min<std::size_t>(arm.badges[i].gesture, ao::kBadges - 1)] = true;
+    }
+    std::array<ao::Slot, ao::kBadges> const slots = ao::Slots(present);
+    XrVector3f const eye = frame.head;
+    std::array<XrVector3f, ao::kBadges> anchors{};
+    XrVector3f centre{};
+    for (int i = 0; i < count; ++i) {
+        anchors[static_cast<std::size_t>(i)] = ao::Anchor(arm, slots[std::min<std::size_t>(arm.badges[i].gesture, ao::kBadges - 1)], eye);
+        centre = {centre.x + anchors[static_cast<std::size_t>(i)].x / count, centre.y + anchors[static_cast<std::size_t>(i)].y / count,
+            centre.z + anchors[static_cast<std::size_t>(i)].z / count};
+    }
+    XrPosef const pose = pw::Place(centre, eye, 0.0f);
+    float const heightM = draw::kArmWidthM * static_cast<float>(draw::kArmHeight) / static_cast<float>(draw::kArmWidth);
+    draw::ArmView view;
+    view.tech = arm.tech != 0;
+    view.alpha = std::clamp(arm.alpha, 0.0f, 1.0f);
+    view.time = static_cast<float>(static_cast<double>(GetTickCount64() % 100000) / 1000.0);
+    for (int i = 0; i < count; ++i) {
+        ao::Badge const& b = arm.badges[i];
+        std::optional<ao::Point2> const at = ao::Project(anchors[static_cast<std::size_t>(i)], eye, pose);
+        if (!at) continue;
+        draw::ArmBadge badge;
+        badge.at = {(at->x / draw::kArmWidthM + 0.5f) * static_cast<float>(draw::kArmWidth),
+            (0.5f - at->y / heightM) * static_cast<float>(draw::kArmHeight)};
+        badge.icon = Icon(b.icon);  // 0: the generic one (a power the tables don't name: ME2's Singularity)
+        badge.timer = ao::SecondsText(b.seconds, b.cooldown);
+        badge.cooldown = b.cooldown;
+        badge.enabled = b.enabled != 0;
+        view.badges.push_back(std::move(badge));
+    }
+    // Badges the arm's turn brought together are pushed apart up and down (never across: they stay over their place).
+    {
+        std::vector<ao::Point2> centres;
+        for (draw::ArmBadge const& b : view.badges) centres.push_back({b.at.x, b.at.y});
+        ao::Separate(centres, draw::kArmBadgeWM * view.pxPerM * 1.04f, draw::kArmBadgeHM * view.pxPerM * 1.12f);
+        for (std::size_t i = 0; i < centres.size(); ++i) view.badges[i].at = {centres[i].x, centres[i].y};
+    }
+    Render(frame.context, gArmCanvas, dt, [&](ImDrawList* dl) { draw::DrawArm(dl, gGpu.fonts, view); });
+    if (!Submit(frame.context, gArmCanvas)) {
+        return 0;
+    }
+    gArmCanvas.quad = Quad(frame, gArmCanvas, pose, 0.0f, 0.0f, draw::kArmWidthM);
+    out[0] = &gArmCanvas.quad;
+    if (!gArmLogged) {
+        gArmLogged = true;
+        log::Info("power wheel: the arm's overlay drawn: {} badge(s) {:.2f} m from the eyes ({})", view.badges.size(),
+            std::sqrt((centre.x - eye.x) * (centre.x - eye.x) + (centre.y - eye.y) * (centre.y - eye.y) + (centre.z - eye.z) * (centre.z - eye.z)),
+            view.tech ? "tech" : "biotics");
+    }
+    return 1;
+}
+
 int PowerLayers(Frame const& frame, XrCompositionLayerQuad const** out, int capacity);
 
 int SelfLayers(Frame const& frame, pw::SelfView const& self, XrCompositionLayerQuad const** out, int capacity, float dt) {
@@ -590,7 +661,7 @@ namespace {
 
 int PowerLayers(Frame const& frame, XrCompositionLayerQuad const** out, int capacity) {
     if (frame.session != gSession) {
-        for (Canvas* c : {&gWheel, &gHint, &gLock, &gSquad}) {
+        for (Canvas* c : {&gWheel, &gHint, &gLock, &gSquad, &gArmCanvas}) {
             swapchains::Forget(c->swapchain);
             c->swapchain = XR_NULL_HANDLE;  // the old session's swapchains died with it
             c->images.clear();
@@ -600,6 +671,7 @@ int PowerLayers(Frame const& frame, XrCompositionLayerQuad const** out, int capa
     gWheel.name = "powerwheel";
     gHint.name = "powerhint";
     gLock.name = "powerlock";
+    gArmCanvas.name = "powerarm";
     pw::View const view = pw::Latest();
     if (view.size != sizeof(pw::View)) {
         if (!gLoggedSize) {
@@ -613,13 +685,17 @@ int PowerLayers(Frame const& frame, XrCompositionLayerQuad const** out, int capa
         std::uint64_t const now = GetTickCount64();
         float const dt = gLastDrawMs == 0 ? 1.0f / 72.0f : static_cast<float>(now - gLastDrawMs) / 1000.0f;
         gLastDrawMs = now;
+        // The arm's cooldown overlay on its own canvas, alongside whatever else is up.
+        int const armN = ArmLayer(frame, view.arm, out, capacity, dt);
+        out += armN;
+        capacity -= armN;
         if (view.self.look != pw::SelfLook::Hidden || view.self.confirmation != pw::Confirmation::None) {
             // Mutually exclusive with the actor lock; the coach yields its canvas to confirmation text.
             int const n = SelfLayers(frame, view.self, out, capacity, dt);
-            return view.self.confirmation != pw::Confirmation::None ? n : n + CoachLayer(frame, view, out + n, capacity - n, dt);
+            return armN + (view.self.confirmation != pw::Confirmation::None ? n : n + CoachLayer(frame, view, out + n, capacity - n, dt));
         }
         int const n = LockLayer(frame, out, capacity, dt);
-        return n + CoachLayer(frame, view, out + n, capacity - n, dt);
+        return armN + n + CoachLayer(frame, view, out + n, capacity - n, dt);
     }
     if (!frame.worldFrame || frame.menuOpen || frame.session == XR_NULL_HANDLE || frame.context == nullptr || frame.device == nullptr) {
         return 0;

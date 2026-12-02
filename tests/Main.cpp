@@ -12545,6 +12545,7 @@ int RunVoiceMenuTests();
 int RunSquadPlaceTests();
 // tests/SquadPowerWheelTests.cpp: the squad's power wheel at the right hand (core/vr/SquadPowerWheel).
 int RunSquadPowerWheelTests();
+int RunArmOverlayTests();
 int RunBodyScaleTests();
 // tests/EyesInBodyTests.cpp: the eyes inside the body (core/ik/TorsoPose's crouch, research/29).
 int RunEyesInBodyTests();
@@ -12850,6 +12851,7 @@ int main() {
     gFailures += RunVoiceMenuTests();
     gFailures += RunSquadPlaceTests();
     gFailures += RunSquadPowerWheelTests();
+    gFailures += RunArmOverlayTests();
     gFailures += RunBodyScaleTests();
     gFailures += RunEyesInBodyTests();
     gFailures += RunHeadDriveTests();

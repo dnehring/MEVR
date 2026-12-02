@@ -246,6 +246,13 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   Is the hidden look clear at a glance, and is it steady (no flicking between two enemies)? Can you put Singularity or Stasis on
   empty ground by pointing away from enemies? (Hidden enemies sought, curved round and hit on all three games on the fake
   headset: research/86 10.10.1 and 10.11.)
+- [ ] 2026-12-01 **On hold: off by default, redesign in research/106.** **The arm's cooldown overlay** (docs/systems/powers.md, research/88 section 16), every game, with Biotics (and
+  Tech) equipped. Look at your left forearm as if checking a watch: (1) do the badges fade in on the arm, the open-hand powers
+  along the forearm and the fist powers on the hand, readable and not crowded, and fade out as you look away? (2) Cast one: do
+  the seconds count down and the arc refill (ME2/ME3: all together)? (3) The energy round the arm: does it read as biotic power
+  wrapped round your arm (points, veins flowing to the hand, arcs), high enough fidelity, not distracting while fighting? Is
+  22 degrees (`armLookDeg`) the right reach for the gaze, and does pointing the left hand at an enemy keep it away (the forearm
+  must lie across the view)? (4) Tech: the same in orange.
 - [ ] 2026-12-01 **Tech by gesture** (docs/systems/powers.md, research/88 section 15), every game, on a tech class (an
   Engineer, a Sentinel, an Infiltrator). Hold X, pick **Tech**, let go: does the card say TECH with your powers? With the left
   trigger held and the hand off the gun: (1) push at an enemy: Overload; (2) a fist punch: Incinerate (ME1 Sabotage); (3) the

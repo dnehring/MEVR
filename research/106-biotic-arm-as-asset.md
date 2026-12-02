@@ -1,0 +1,145 @@
+<!-- SPDX-License-Identifier: MIT -->
+# 106: The biotic arm as part of the character, not a floating overlay (2026-12-01, a plan)
+
+The owner, 2026-12-01, after the first arm overlay (research/88 section 16) in the game: "this needs to actually like appear as if
+it's on my arm. Right now it just looks like it's hovering above it as discrete menus. So the overall VFX looks pretty
+unconvincing." Then a second concept (the left forearm and hand in dark armour, violet energy running in channels inlaid in the
+plates, emblem panels with power icons on the forearm, a glowing band at the wrist, icons on the back of the hand and a finger, a
+little light spilling off the fingers) and: "do some deep planning into how you could actually make this look like an in-game
+asset ... we have multiple pieces of armor, so if we can't actually cut into the armor, that makes a lot of sense. I just want to
+have a better integration with the biotics, just so it doesn't feel like it's a floating video game asset, but it's actually a
+part of the character."
+
+Status: a plan; nothing of it built. The first overlay is in the code, off by default (`[PowerWheel] armOverlay = 0`).
+
+## 1. Why the first one floated (measured, 2026-12-01, ME2 fake headset)
+
+1. **The badges were an OpenXR quad layer** (`plugin/PowerWheel` `ArmLayer`, canvas `powerarm`). The runtime composites a quad over
+   the finished eye image: nothing occludes it (not the arm, not the right hand, not the world), it has no depth, and however close
+   it is placed it reads as a panel in front of the arm. No placement fixes that.
+2. **The energy was shaped round a guessed tube** (`vfx::EvaluateHand`'s `arm`: a taper of 6.2 to 4.7 cm, then a flat hand), not
+   the armour: points floated off the plates in some places and sank into them in others.
+3. **Everything near the arm was faded by the renderer's own rules**: the ribbons' `StreamNearFade` (0 at 0.4 m, full only at 1.6 m:
+   the veins were invisible at 0.45 m; fixed with the `nearOk` bit), the sprites' `NearEyeFade` (40% at 0.45 m; fixed the same way),
+   and the sprites' soft-particle `DepthFade` with a 6 cm soft edge (`params.w`), which dims anything within a few centimetres of
+   the arm's own surface: the very place it should be brightest. Still to fix: a surface effect needs a decal-style test
+   (`DepthTest`, 1-2 cm tolerance), not a soft fade.
+4. **Discrete, uniform particles** (408 points, 14 veins, arcs, wisps) read as a cloud round the arm, not as energy in it.
+
+What makes something read as part of the character, in order of weight: it is occluded by and occludes the right things (depth);
+it moves rigidly with the bones that carry it (no lag, no swim); its light lies on the arm's real surface (not near it); the arm is
+lit by it (the plates catch the glow); and it is restrained (structure, not confetti).
+
+## 2. What each route can do (the two surveys of 2026-12-01)
+
+### The game's renderer (an engine asset)
+
+- **Possible.** A device made of static meshes (plates, band, emblems) attached to Shepard's body mesh at `LeftElbowTwist1`,
+  `LeftElbowTwist2` or `LeftWrist` (`SkeletalMeshComponent.AttachComponent`, the pattern of `game/CollarCap.cpp:309-397`: a
+  `KActorSpawnable`'s component, collision off, Shepard's light environment set on it). It twists with the forearm (arm IK turns the
+  twist bones by 0.45 and 0.9 of the hand's roll). The game draws it: real depth, both eyes, the game's own bloom.
+- **Materials are the wall** (research/86 sections 7.3-7.4, research/48 lines 892-923, research/47 lines 186-191): LE can't compile
+  a material; every look comes from an existing parent compiled for that vertex factory (static-mesh parents for static meshes;
+  skinned-only armour materials draw nothing on a static mesh, research/29 lines 822-825). Per instance we can set scalars, colours
+  and textures at run time (`CreateAndSetMaterialInstanceConstant`, then `SetScalar/Vector/TextureParameterValue`: proven on LE1's
+  cockpit and on every game's hair, `game/HairLook.cpp`).
+- **A live texture is possible**: the cockpit put a live picture on a mesh through an instance of `EngineMaterials.EmissiveTexturedMaterial`
+  with a render target as its texture (research/47 line 359). So the device's surface (channels flowing, icons, cooldown fills) could
+  be painted by us every frame into that render target, with any shader, while the engine draws the geometry.
+- **Costs.** A package per game (`tools/cockpit/package` is LE1 only; the sequels need the packager ported and a survey of their
+  static-mesh parents), a TOC entry and a game restart to install (MEVR Setup already writes TOC entries), and a fit over every
+  armour (ME1's three weights, ME2's run-time composite armour and its separate pieces, ME3's, the DLC armours): a solid device that
+  fits the bulkiest forearm floats off the slimmest. Unlit parents look flat on metal; lit ones (`TexturePaint_2Tex_Color`) are LE1's.
+
+### Our renderer (`plugin/VfxDraw`, drawn into each eye)
+
+- **Possible.** Any shader: flowing noise, fresnel, refraction of the scene colour, emissive panels, text; HDR emission with bloom; the
+  composite already lights the room (and the arm) from the scene's depth (`RoomLight`).
+- **Depth.** ME2 and ME3 give the effect pass the eye's scene depth by default (research/86 sections 9.8, 10.8: 586 of 588 and 424 of
+  426 eye draws). **ME1 doesn't**: `DepthCaptureLe1::OffersPeek()` is false (`plugin/DepthCaptureLe1.cpp:489-495`); the per-pass
+  world copies (`gWorld[2]`) exist but only run with `[Stereo] submitDepth = 1`. Whether the drawn arm is in the sequels' captured
+  depth is [verify] (research/80 lines 115-119; ME1's is, research/78 lines 406-409).
+- **Pose.** Today the host gets two points and two directions once a tick (`HandEvent`: wrist, elbow, palm, fingers). The mod can read
+  every bone's full transform (`engine/Skeleton` `SpaceBases`: quaternion, translation, scale), the left chain's 20-odd bones
+  included (shoulder, elbow, the two twists, wrist, five fingers by three joints, `Prop02`).
+- **Costs.** A skinned or posed mesh pass in `VfxDraw` (new `ArmVS`/`ArmPS`, a bone palette, textures at t8 and up, a decal-style test),
+  no mesh loader yet (a generated mesh like `ShellMesh`, or a small reader), ME1's depth to add, and the depth is at the engine's
+  render resolution, point-sampled (edges can step on an upscaled eye).
+
+## 3. The recommendation: one device and one skin, both in our renderer, on the real arm
+
+Two pieces, designed together, so neither depends on the armour's own textures or mesh:
+
+1. **The skin of energy, on the armour itself** (a deferred surface pass). For every pixel near the arm (a screen box round the
+   left chain), the pass reconstructs the scene's surface point from the eye's depth (`SceneDepthAt`, the view's tangents `tanFov`),
+   expresses it in the arm's frame (how far along the forearm or hand, the angle round it, how far from the axis), and, where that
+   point belongs to the arm (within its envelope, which the full bones give exactly), shades it: veins that run along the arm
+   toward the hand and pool in the armour's creases and seams (the depth's curvature finds them: a crease is where the surface
+   bends inward), a slow pulse flowing to the fingers, the plates' edges catching a rim of light (the depth's normals). Because it
+   is the real surface, it wraps every armour, every piece, every DLC, and the right hand or the world in front hides it exactly.
+   This is the concept's "channels in the plates" without cutting the plates: the light follows the seams the armour already has.
+2. **A worn device for the readout: a biotic amp bracer** (a mesh drawn by us, posed from the bones). A band at the wrist (the
+   concept's glowing ring) and a slim spine of segments along the top of the forearm to the back of the hand, each segment an
+   emblem panel with a power's icon; its cooldown is the panel's own light filling it (the energy in that channel rising), the
+   seconds small beside it while you look. Hardlight, like the omni-tool's projection: translucent plates with bright edges
+   projected a few millimetres off the armour from an emitter at the wrist, so it reads as Mass Effect technology on any armour (a
+   hologram may sit over a pauldron or a seam; a solid part would clip). It rides on `LeftElbowTwist2` and `LeftWrist` exactly
+   (rigid per segment, so it never swims), and the arm's depth occludes its far side.
+3. **Restraint.** The cloud (points, arcs, wisps round the tube) goes; a few motes spill off the fingertips and the edges, as in the
+   concept, only while the focus is held.
+
+Why not the engine asset first: the look we need (light flowing in creases, panels filling, a hardlight surface) is shader work the
+engine can't take without new materials; per-game packaging, installs and restarts slow every iteration; and a solid device over
+many armours clips. Its strengths (native depth and bloom) we get from the sequels' depth today and ME1's once added. Kept as a
+fallback: if the in-eye pass can't be made to sit on the arm convincingly, a static-mesh device with an `EmissiveTexturedMaterial`
+instance whose texture is our render target (the cockpit's live picture) is the engine route with the same painted surface.
+
+## 4. The phases (each ends with a check that needs no headset)
+
+0. **Groundwork.**
+   - a. The left chain's full pose to the host: a new event (or `HandEvent` grown; size-checked, host and mod deploy together)
+     carrying the transforms of LeftShoulder, LeftElbow, LeftElbowTwist1/2, LeftWrist, the 15 finger joints, from `SpaceBases`
+     through `engine::ToTracking` (`game/PowerVfx.cpp` `FillBody`, `DrawnLeftHand`). Check: unit test of the packing; the bones
+     drawn as lines in a snapshot over the drawn arm on ME2.
+   - b. ME1's eye depth for the effects: `DepthCaptureLe1::OffersPeek()`/`PeekWorld` from its `gWorld[]` copies, and a capture-only
+     mode while `vfx::WantsDepth()` (the sequels' `DepthLayer.cpp:1382-1438` pattern). Check: ME1's `copied-left` snapshot with a
+     dash or bolt hidden behind a wall.
+   - c. An offline bench: `tools/vfx-preview` with an arm in its room (colour and linear depth): first capsules from the bones, then the
+      player's own forearm mesh dumped locally (`tools/rig` `mevr-rig inspect ... --dump`, never committed) so the skin pass is judged
+      on real armour plates offline. Check: preview PNGs of the skin and the bracer on ME1's, ME2's and ME3's forearm meshes.
+   - d. The surface test: a decal-style `DepthTest` (1-2 cm) and the close fade for everything on the arm; the soft-particle fade only
+     for what flies.
+1. **The skin.** `ArmSkinPS` in `VfxDraw` (a screen box round the chain, the deferred reconstruction, the arm frame from the bones,
+   creases from the depth's curvature, flow toward the hand, the discipline's palette: violet, the omni-tool's orange for Tech),
+   driven by the gestures' focus and the look at the arm (`core/vr/ArmOverlay` `StepLook` stays). Check: the bench's images; ME2's
+   `copied-left` against `source-left` at the watch-check pose (`tools/le2-halcyon-run` with `make-walk-recording.py --hands-at
+   0.12,0.30,0.30 --pitch -45`), the right hand passed in front of the arm hiding it.
+2. **The bracer.** Its mesh generated in code (a band and four to six segments, their size from the forearm's measured envelope per
+   game: the bench's dumps give each armour's radius at the wrist and mid-forearm), posed rigidly per segment from the bones; its
+   shader: hardlight (fresnel edges, a faint scan, the scene colour slightly refracted through it), the icon panels from
+   `plugin/PowerIcons`' pictures in one atlas texture, each panel's fill from its power's cooldown (`arm_overlay::Badge`), the seconds
+   only while looked at. The OpenXR quad (`ArmLayer`) is removed. Check: the bench on the three games' forearms; ME2 and ME3 in the
+   game; the arm turned palm up and palm down (the segments ride the twist bones).
+3. **Integration pass.** The arm lit by its own energy (the composite's room light from a light on the forearm), the motes off the
+   fingertips with the focus, the hand's existing glow and wrist ring folded into the band, tech in orange. Check: the bench, then
+   one sampled game run per game (`fake-headset-run`, `sequel-run`), frame cost measured (`perf-measurement`: the skin pass covers
+   only the arm's screen box).
+4. **The headset.** The owner's look and feel (a line in `notes/headset-checklist.md`).
+
+## 5. Risks
+
+- **The arm in the sequels' depth is unproven.** If the captured depth is taken before the body draws, the skin has no surface; then
+  the bones' envelope stands in (the bench shows how good that is) until the capture moves.
+- **Depth resolution.** The engine's depth is at render scale, point-sampled; the skin's edges may step on an upscaled eye. A
+  bilateral upsample against the eye's colour is the known fix.
+- **A tick behind.** The pose comes once a game tick; the drawn arm is that tick's too, so they agree; the head is per eye. Fine
+  unless the host ever extrapolates the arm.
+- **Cost.** A deferred pass over the arm's box at 4352 x 2448 per eye; bounded by the box (a fifth of the eye at most when looked at),
+  measured in phase 3.
+
+## 6. Decisions for the owner
+
+1. The route: our renderer (the skin and the bracer, recommended) / the engine asset (a packaged device, per game) / a spike of each.
+2. The readout's carrier: the bracer's panels (recommended) / icons as decals straight on the armour / both.
+3. When it shows: the bracer always worn and dim, brightening when looked at or with the focus (recommended) / only when looked at.
+4. The bracer's material: hardlight like the omni-tool (recommended: it survives every armour) / solid plates.

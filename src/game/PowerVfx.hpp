@@ -85,8 +85,12 @@ struct BioticHand {
     XrPosef grip{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};  // the left GRIP pose (tracking space)
     bool gripValid = false;
     bool tech = false;  // the Tech tile's gestures: the omni-tool's orange (research/88 section 15)
+    float arm = 0.0f;   // 0..1 the arm wrapped in its energy (the arm's overlay looked at, or the focus; research/88 section 16)
 };
 void SetBioticHand(BioticHand const& hand);
+// The left arm where it's drawn (the first-person arm's wrist and elbow, the hand's direction), else from the controller's grip;
+// the drawn bones' count (0: the grip's estimate). What the hand's light and the arm's overlay use.
+int LeftArm(XrPosef const& grip, XrVector3f& wrist, XrVector3f& elbow, XrVector3f& fingers);
 
 // Registers the StartPhase handler (before the CallFunction hook goes in). False where the layer isn't up or the function is
 // missing (logged).

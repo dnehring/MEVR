@@ -616,13 +616,28 @@ int DrawnLeftHand(engine::TrackingFrame const& frame, XrVector3f& wrist, XrVecto
     return 2;
 }
 
+// The left arm where it's drawn: the drawn arm's wrist and elbow (first person), with the drawn hand's own direction and palm
+// when its finger roots are there; else the controller's grip as the wrist, the elbow 0.28 m back along it. The bones' count.
+int ArmFrame(XrPosef const& grip, XrVector3f& wrist, XrVector3f& elbow, XrVector3f& fingers, XrVector3f& palm) {
+    palm = RotateBy(grip.orientation, {1.0f, 0.0f, 0.0f});
+    fingers = RotateBy(grip.orientation, {0.0f, 0.0f, -1.0f});
+    std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
+    int const bones = frame ? DrawnLeftHand(*frame, wrist, elbow, fingers, palm) : 0;
+    if (bones == 0) {
+        XrVector3f const p = grip.position;
+        wrist = {p.x - fingers.x * 0.05f, p.y - fingers.y * 0.05f, p.z - fingers.z * 0.05f};
+        elbow = {wrist.x - fingers.x * 0.28f, wrist.y - fingers.y * 0.28f, wrist.z - fingers.z * 0.28f};
+    }
+    return bones;
+}
+
 // The biotic hand's event: the look from game/PowerWheel, the hand where it's drawn (the arm's bones, else the controller).
 void PublishHand(Link const& link) {
     if (link.publishHand == nullptr) {
         return;
     }
     bool const fresh = NowS() - gHandInAt < 0.25;
-    bool const visible = fresh && gHandIn.gripValid && (gHandIn.glow > 0.0f || gHandIn.flare > 0.0f || gHandIn.ring > 0);
+    bool const visible = fresh && gHandIn.gripValid && (gHandIn.glow > 0.0f || gHandIn.flare > 0.0f || gHandIn.ring > 0 || gHandIn.arm > 0.0f);
     if (!visible) {
         if (gHandShown) {
             kit::HandEvent off;
@@ -636,24 +651,14 @@ void PublishHand(Link const& link) {
     h.tech = gHandIn.tech ? 1 : 0;
     h.glow = gHandIn.glow;
     h.flare = gHandIn.flare;
+    h.arm = std::clamp(gHandIn.arm, 0.0f, 1.0f);
     h.ring = static_cast<std::uint8_t>(std::clamp(gHandIn.ring, 0, kit::kHandRingMax));
     for (int i = 0; i < kit::kHandRingMax; ++i) {
         h.fill[i] = gHandIn.fill[i];
         h.ready[i] = gHandIn.ready[i] ? 1 : 0;
     }
-    XrQuaternionf const q = gHandIn.grip.orientation;
-    h.palm = RotateBy(q, {1.0f, 0.0f, 0.0f});
-    h.fingers = RotateBy(q, {0.0f, 0.0f, -1.0f});
-    // The drawn arm's wrist and elbow (first person); else the controller's grip as the wrist, the elbow 0.28 m back along it.
-    std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
-    int const bones = frame ? DrawnLeftHand(*frame, h.wrist, h.elbow, h.fingers, h.palm) : 0;
-    if (bones > 0) {
-        h.bones = static_cast<std::uint8_t>(bones);
-    } else {
-        XrVector3f const p = gHandIn.grip.position;
-        h.wrist = {p.x - h.fingers.x * 0.05f, p.y - h.fingers.y * 0.05f, p.z - h.fingers.z * 0.05f};
-        h.elbow = {h.wrist.x - h.fingers.x * 0.28f, h.wrist.y - h.fingers.y * 0.28f, h.wrist.z - h.fingers.z * 0.28f};
-    }
+    int const bones = ArmFrame(gHandIn.grip, h.wrist, h.elbow, h.fingers, h.palm);
+    h.bones = static_cast<std::uint8_t>(bones);
     link.publishHand(&h);
     gHandShown = true;
 }
@@ -697,6 +702,11 @@ bool WatchesGame() {
 void SetBioticHand(BioticHand const& hand) {
     gHandIn = hand;
     gHandInAt = NowS();
+}
+
+int LeftArm(XrPosef const& grip, XrVector3f& wrist, XrVector3f& elbow, XrVector3f& fingers) {
+    XrVector3f palm{};
+    return ArmFrame(grip, wrist, elbow, fingers, palm);
 }
 
 void Tick(double, Link const& link) {

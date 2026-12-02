@@ -972,6 +972,7 @@ void EvaluateHand(HandEvent const& h, float t, Settings const& base, Frame& out)
         s.smoke = tech.smoke;
     }
     std::size_t const sprite0 = out.sprites.size();
+    std::size_t const trail0 = out.trails.size();
     auto cross = [](XrVector3f a, XrVector3f b) { return XrVector3f{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
     float const glow = Clamp01(h.glow);
     float const flare = Clamp01(h.flare);
@@ -1133,10 +1134,159 @@ void EvaluateHand(HandEvent const& h, float t, Settings const& base, Frame& out)
             out.sprites.push_back(sp);
         }
     }
+    // The arm wrapped in its energy (the owner's concept art of 2026-12-01, research/88 section 16), from the Charge's own pieces:
+    // its surface lit in points as the Charge's body of light was (bands of light flowing toward the hand), veins of light
+    // running along it to the fingertips, arcs crackling over it, wisps rising off it, the room lit by it. The arm is a chain from
+    // the elbow (0) to the fingertips (1): the forearm a tapering round, the hand flat across the palm.
+    float const armE = Clamp01(h.arm);
+    if (armE > 0.0f) {
+        constexpr float kHandM = 0.17f;  // the wrist to the fingertips
+        float const forearmM = std::max(0.08f, Length(Sub(h.wrist, h.elbow)));
+        float const totalM = forearmM + kHandM;
+        float const atWrist = forearmM / totalM;
+        auto axisAt = [&](float sv) {
+            return sv <= atWrist ? Add(h.elbow, Mul(Sub(h.wrist, h.elbow), sv / atWrist)) : Add(h.wrist, Mul(fingers, (sv - atWrist) * totalM));
+        };
+        auto radiusAt = [&](float sv) {
+            // The armoured arm as drawn (ME2's fake-headset snapshot, 2026-12-01: the first radii, 4.4 to 2.9 cm, sat inside it).
+            if (sv <= atWrist) return 0.062f + (0.047f - 0.062f) * (sv / atWrist);
+            float const u = (sv - atWrist) / (1.0f - atWrist);
+            return u < 0.5f ? 0.047f + 0.008f * std::sin(u * kPi) : 0.051f - 0.034f * (u - 0.5f) * 2.0f;
+        };
+        // A point `lift` (of the radius) off the surface at `sv` along, angle `a` round it (0 the back of the arm and hand).
+        auto surface = [&](float sv, float a, float lift) {
+            XrVector3f const d = sv <= atWrist ? forearmDir : fingers;
+            XrVector3f back = Sub(Mul(palm, -1.0f), Mul(d, Dot(Mul(palm, -1.0f), d)));
+            back = Length(back) > 1e-3f ? Normalize(back) : side;
+            XrVector3f const across = Normalize(cross(d, back));
+            float const r = radiusAt(sv) * (1.0f + lift);
+            float const thick = sv > atWrist ? 0.6f : 1.0f;  // the hand is flat
+            return Add(axisAt(sv), Add(Mul(back, std::cos(a) * r * thick), Mul(across, std::sin(a) * r)));
+        };
+        // The surface in points of light, bands of it flowing toward the hand.
+        constexpr int kRings = 34;
+        constexpr int kAround = 12;
+        for (int i = 0; i < kRings; ++i) {
+            for (int k = 0; k < kAround; ++k) {
+                std::uint32_t const id = static_cast<std::uint32_t>(i * kAround + k);
+                float const sv = (static_cast<float>(i) + Hash(id, 301)) / static_cast<float>(kRings);
+                float const a = 2.0f * kPi * (static_cast<float>(k) + Hash(id, 302)) / static_cast<float>(kAround) + 0.37f * static_cast<float>(i);
+                float const band = 0.5f + 0.5f * std::sin(2.0f * kPi * (sv * 3.0f - t * 0.9f) + a);
+                float const flicker = 0.75f + 0.25f * std::sin(t * (9.0f + 7.0f * Hash(id, 303)) + 2.0f * kPi * Hash(id, 304));
+                float const bright = armE * (0.32f + 0.68f * band * band * band) * flicker;
+                Sprite sp;
+                sp.kind = (id % 3u == 0u) ? SpriteKind::Spark : SpriteKind::Point;  // every third a glowing spark
+                sp.pos = surface(sv, a, 0.12f);
+                sp.size = 0.0042f * (0.7f + 0.6f * Hash(id, 305));
+                sp.colour = Scaled(Heat(s, 0.5f + 0.4f * band), 1.0f, 0.9f * bright);
+                sp.seed = Hash(id, 306);
+                if (sp.colour.a > 0.02f) out.sprites.push_back(sp);
+            }
+        }
+        // Veins of light running along it to the fingertips, two pulses on each, winding a little round it.
+        constexpr int kVeins = 14;
+        for (int v = 0; v < kVeins; ++v) {
+            std::uint32_t const vv = static_cast<std::uint32_t>(v);
+            float const a0 = 2.0f * kPi * static_cast<float>(v) / static_cast<float>(kVeins) + Hash(vv, 311);
+            float const twist = (Hash(vv, 312) - 0.5f) * 3.0f;
+            for (int pulse = 0; pulse < 2; ++pulse) {
+                std::uint32_t const pid = vv * 7u + static_cast<std::uint32_t>(pulse);
+                float const speed = 0.45f + 0.35f * Hash(pid, 313);
+                float const cycle = t * speed + Hash(pid, 314);
+                float const head = cycle - std::floor(cycle);
+                Trail tr;
+                tr.width = 0.0055f;
+                tr.heat = 0.95f;
+                tr.opacity = armE * Ss(0.0f, 0.1f, head) * (1.0f - Ss(0.85f, 1.0f, head));
+                for (int j = 0; j < kTrailPoints; ++j) {
+                    float const sv = std::max(0.0f, head - 0.04f * static_cast<float>(j));
+                    float const a = a0 + twist * sv + 0.35f * std::sin(9.0f * sv + 2.0f * kPi * Hash(vv, 315) + t * 1.3f);
+                    tr.points[static_cast<std::size_t>(j)] = surface(sv, a, 0.22f);
+                }
+                if (tr.opacity > 0.02f) out.trails.push_back(tr);
+            }
+        }
+        // Arcs crackling over it, a new set fourteen times a second.
+        for (int k = 0; k < 10; ++k) {
+            std::uint32_t const kk = static_cast<std::uint32_t>(k);
+            std::uint32_t const c = static_cast<std::uint32_t>(std::floor(t * 14.0f + Hash(kk, 321)));
+            std::uint32_t const id = kk * 733u + c;
+            if (Hash(id, 322) > 0.55f + 0.45f * armE) continue;
+            float const s0 = Hash(id, 323);
+            float const s1 = Clamp01(s0 + (Hash(id, 325) - 0.5f) * 0.25f);
+            float const a0 = 2.0f * kPi * Hash(id, 324);
+            float const a1 = a0 + (Hash(id, 326) - 0.5f) * 2.5f;
+            Trail tr;
+            tr.width = 0.003f;
+            tr.heat = 1.0f;
+            tr.opacity = armE * (0.6f + 0.4f * Hash(id, 327));
+            for (int j = 0; j < kTrailPoints; ++j) {
+                float const f = static_cast<float>(j) / static_cast<float>(kTrailPoints - 1);
+                float const jitter = (j == 0 || j == kTrailPoints - 1) ? 0.0f : (Hash(id * 13u + static_cast<std::uint32_t>(j), 328) - 0.5f) * 0.6f;
+                tr.points[static_cast<std::size_t>(j)] = surface(s0 + (s1 - s0) * f, a0 + (a1 - a0) * f, 0.3f + jitter + 0.35f * std::sin(f * kPi));
+            }
+            out.trails.push_back(tr);
+        }
+        // Wisps rising off it.
+        for (int k = 0; k < 14; ++k) {
+            std::uint32_t const kk = static_cast<std::uint32_t>(k);
+            float const period = 0.5f + 0.4f * Hash(kk, 331);
+            float const cycle = t / period + Hash(kk, 332);
+            std::uint32_t const c = static_cast<std::uint32_t>(std::floor(cycle));
+            float const age = cycle - std::floor(cycle);
+            std::uint32_t const id = kk * 541u + c;
+            Sprite sp;
+            sp.kind = SpriteKind::Wisp;
+            XrVector3f const anchor = surface(Hash(id, 333), 2.0f * kPi * Hash(id, 334), 0.1f);
+            sp.pos = Add(anchor, Mul(kUp, 0.01f + 0.05f * age));
+            sp.velocity = Mul(kUp, 0.25f);
+            sp.stretch = 1.6f;
+            sp.size = s.wispSize * 0.55f * (0.6f + 0.6f * age);
+            sp.life = age;
+            sp.seed = Hash(id, 335);
+            sp.heat = 0.85f - 0.4f * age;
+            sp.colour = {1.0f, 1.0f, 1.0f, 0.6f * armE * Ss(0.0f, 0.15f, age) * (1.0f - Ss(0.6f, 1.0f, age))};
+            sp.distort = 0.15f;
+            if (sp.colour.a > 0.01f) out.sprites.push_back(sp);
+        }
+        // A sheath of soft flame hugging the arm, flowing toward the hand (its volume: the concept's glow round the whole arm).
+        for (int k = 0; k < 24; ++k) {
+            std::uint32_t const kk = static_cast<std::uint32_t>(k);
+            float const period = 0.7f + 0.5f * Hash(kk, 341);
+            float const cycle = t / period + Hash(kk, 342);
+            std::uint32_t const c = static_cast<std::uint32_t>(std::floor(cycle));
+            float const age = cycle - std::floor(cycle);
+            std::uint32_t const id = kk * 829u + c;
+            float const sv = Clamp01(Hash(id, 343) * 0.85f + 0.25f * age);
+            Sprite sp;
+            sp.kind = SpriteKind::Wisp;
+            sp.pos = surface(sv, 2.0f * kPi * Hash(id, 344), 0.05f);
+            sp.velocity = Sub(axisAt(Clamp01(sv + 0.05f)), axisAt(sv));
+            sp.stretch = 2.2f;
+            sp.size = s.wispSize * 0.85f * (0.7f + 0.5f * Hash(id, 345));
+            sp.life = age;
+            sp.seed = Hash(id, 346);
+            sp.heat = 0.8f - 0.3f * age;
+            sp.colour = {1.0f, 1.0f, 1.0f, 0.45f * armE * Ss(0.0f, 0.2f, age) * (1.0f - Ss(0.55f, 1.0f, age))};
+            sp.distort = 0.1f;
+            if (sp.colour.a > 0.01f) out.sprites.push_back(sp);
+        }
+        // The room lit by the arm.
+        if (out.lightCount < kMaxLights) {
+            Light& l = out.lights[static_cast<std::size_t>(out.lightCount++)];
+            l.pos = axisAt(0.45f);
+            l.colour = Scaled(s.biotic, 0.9f * armE, 1.0f);
+            l.radius = 1.2f;
+        }
+    }
+    // All of it is on the player's own hand and arm, half a metre from the eyes.
+    for (std::size_t i = sprite0; i < out.sprites.size(); ++i) out.sprites[i].nearOk = 1;
+    for (std::size_t i = trail0; i < out.trails.size(); ++i) out.trails[i].nearOk = 1;
     if (h.tech != 0) {
         out.palettes[static_cast<std::size_t>(kTechPalette)] = PaletteOf(s);
         out.palettesSet |= 1u << kTechPalette;
         for (std::size_t i = sprite0; i < out.sprites.size(); ++i) out.sprites[i].palette = static_cast<std::uint8_t>(kTechPalette);
+        for (std::size_t i = trail0; i < out.trails.size(); ++i) out.trails[i].palette = static_cast<std::uint8_t>(kTechPalette);
     }
 }
 

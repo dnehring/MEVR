@@ -132,6 +132,8 @@ float3 Heat(float h) { return Heat(h, 0); }
 
 float NearEyeFade(float depth) { return smoothstep(0.25, 0.70, depth); }
 float StreamNearFade(float depth) { return smoothstep(0.40, 1.60, depth); }
+// The hand's and the arm's own (palette bit 8, vr::vfx `nearOk`): only what nearly touches the eyes fades.
+float CloseFade(float depth) { return smoothstep(0.06, 0.16, depth); }
 
 struct Out2 {
     float4 light : SV_Target0;   // premultiplied: rgb light, a what it hides
@@ -196,7 +198,7 @@ SpriteOut SpriteVS(uint id : SV_VertexID) {
     o.kind = s.kind;
     o.extra = float4(s.life, s.seed, s.heat, s.distort);
     o.depth = -vp.z;
-    o.palette = s.palette;
+    o.palette = s.palette;  // bit 8: nearOk (the pixel shader masks it off)
     return o;
 }
 
@@ -209,7 +211,9 @@ Out2 SpritePS(SpriteOut i) {
     float fade = DepthFade(i.pos.xy, i.depth, soft);
     if (fade <= 0.0) discard;
     // What streams away from the player fades out further from the eyes than what sits on the arms.
-    float nearFade = (kind == 1 || kind == 2) ? StreamNearFade(i.depth) : NearEyeFade(i.depth);
+    bool const close = (i.palette & 8u) != 0u;
+    i.palette = i.palette & 7u;
+    float nearFade = close ? CloseFade(i.depth) : (kind == 1 || kind == 2) ? StreamNearFade(i.depth) : NearEyeFade(i.depth);
     float a = i.colour.a * fade * nearFade;
     float2 c = i.local;
     float r2 = dot(c, c);
@@ -319,9 +323,11 @@ Out2 TrailPS(TrailOut i) {
     float halo = exp(-y * y * 4.0);
     float heat = i.info.y * (1.0 - 0.8 * along);
     float fadeTail = pow(saturate(1.0 - along), 1.6);
-    uint p = (uint)(i.info.w + 0.5);
+    uint pw = (uint)(i.info.w + 0.5);
+    uint p = pw & 7u;  // bit 8: nearOk
+    float near = (pw & 8u) != 0u ? CloseFade(i.depth) : StreamNearFade(i.depth);
     float3 light = Heat(heat, p) * (core * 0.55 + halo * 0.12) * fadeTail + Pal(p, 0) * core * pow(saturate(1.0 - along * 4.0), 3.0) * 0.25;
-    o.light = float4(light * i.info.z * fade * StreamNearFade(i.depth), 0.0);
+    o.light = float4(light * i.info.z * fade * near, 0.0);
     return o;
 }
 
@@ -1095,7 +1101,7 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
             g.seed = s.seed;
             g.heat = s.heat;
             g.distort = s.distort;
-            g.palette = s.palette < vr::vfx::kPalettes ? s.palette : 0u;
+            g.palette = (s.palette < vr::vfx::kPalettes ? s.palette : 0u) | (s.nearOk != 0 ? 8u : 0u);
         }
         context->Unmap(sprites_.Get(), 0);
     }
@@ -1112,7 +1118,8 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
                 XrVector3f const p = t.points[static_cast<std::size_t>(k)];
                 Set4(g.pts[k], p.x, p.y, p.z, 1.0f);
             }
-            Set4(g.info, t.width, t.heat, t.opacity, static_cast<float>(t.palette < vr::vfx::kPalettes ? t.palette : 0));
+            Set4(g.info, t.width, t.heat, t.opacity,
+                static_cast<float>((t.palette < vr::vfx::kPalettes ? t.palette : 0) | (t.nearOk != 0 ? 8 : 0)));
         }
         context->Unmap(trails_.Get(), 0);
     }

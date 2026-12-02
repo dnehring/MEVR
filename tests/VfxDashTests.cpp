@@ -559,6 +559,30 @@ void TestHand() {
         CHECK(p.biotic.r > p.biotic.b && p.bright.r > p.bright.b);
         CHECK(orange.lightCount == 1 && orange.lights[0].colour.r > orange.lights[0].colour.b);
     }
+    // The arm wrapped in its energy (research/88 section 16): nothing of it at 0; at 1 points over the forearm and hand, veins and
+    // arcs as ribbons, a light of its own; everything within the arm's reach (elbow to fingertips, a few centimetres off it).
+    {
+        vfx::HandEvent a = h;
+        a.glow = 0.0f;
+        vfx::Frame none;
+        vfx::EvaluateHand(a, 1.0f, vfx::Settings{}, none);
+        CHECK(none.trails.empty() && none.lightCount == 0);
+        a.arm = 1.0f;
+        vfx::Frame lit;
+        vfx::EvaluateHand(a, 1.0f, vfx::Settings{}, lit);
+        int points = 0;
+        for (vfx::Sprite const& s : lit.sprites) points += s.kind == vfx::SpriteKind::Point ? 1 : 0;
+        CHECK(points > 200);
+        CHECK(lit.trails.size() >= 10);
+        CHECK(lit.lightCount == 1);
+        // Within the arm: between the elbow (z -0.12) and the fingertips (z -0.4 - 0.17), within 12 cm of its axis (x -0.2, y 1.2).
+        bool within = true;
+        for (vfx::Sprite const& s : lit.sprites) {
+            if (s.kind != vfx::SpriteKind::Point) continue;
+            within = within && s.pos.z < -0.1f && s.pos.z > -0.6f && std::fabs(s.pos.x + 0.2f) < 0.12f && std::fabs(s.pos.y - 1.2f) < 0.12f;
+        }
+        CHECK(within);
+    }
 }
 
 }  // namespace

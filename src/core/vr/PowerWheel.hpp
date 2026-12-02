@@ -3,6 +3,8 @@
 
 #include <openxr/openxr.h>
 
+#include "core/vr/ArmOverlay.hpp"
+
 #include <cstdint>
 #include <vector>
 
@@ -192,6 +194,9 @@ struct View {
     // Coach::Biotics (research/88): each gesture's power on this save, "" for none, in vr::biotics' order (lift, push, pull,
     // shield, slam, then the fist layer's lift, push, pull, slam). Grew 2026-11-23 (twice): host and mod deploy together.
     char coachBiotics[kCoachGestures][kLabelBytes] = {};
+    // The arm's cooldown overlay (core/vr/ArmOverlay, research/88 section 16): the badges on the left arm while it's looked at,
+    // sent every tick. Grew 2026-12-01: host and mod deploy together.
+    arm_overlay::View arm;
 };
 // Any thread: the host keeps the latest; Latest says closed when it's older than `maxAgeMs` (the mod stopped sending).
 void Publish(View const& view);

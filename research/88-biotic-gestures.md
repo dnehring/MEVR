@@ -619,3 +619,46 @@ Sabotage, the fist yank Neural Shock (`started`); the beacon powers (Overload, D
 powers) took the locked soldier's place. The motions with nothing on them (lift, fist lift, fist slam) refused by name; the lift
 without the trigger cast nothing. The TECH card seen in the eyes (snapshot `2026-12-01_16-09-04-752-powerhint`); the hand's glow
 not caught (the hand out of the eye at the snapshot). Restored: saves, settings and the installed build as before.
+
+## 16. The arm's cooldown overlay: badges on the arm, the arm in its energy (2026-12-01, the owner's concept art)
+
+**Off by default** (`armOverlay = 0`) since the owner saw it the same day: the badges hover over the arm as menus and the energy
+is unconvincing. The redesign, as part of the character on any armour: research/106 (a plan). What follows is the first version.
+
+The owner, 2026-12-01, with concept art (the left forearm held out, wrapped in violet biotic energy, six dark pill badges on the
+forearm and hand, each a power's icon, seconds such as "3.8s" and an arc): "This is concept art for how I want the biotic cool
+down overlay to appear on our arm when we look down at it. Each area would correspond with the target power. The vfx for the
+biotic energy needs to look high fidelity as possible. Likely borrowing from how we did the biotic charge." His answers the
+same day: the badges are **the equipped tile's powers** (Biotics or Tech, a badge per gesture with a power); on ME2 and ME3,
+whose powers share one cooldown, **every badge counts down together**; it shows **when you look at the arm** (the left
+trigger's focus brings the energy without the badges).
+
+**As built.**
+- **When** (`core/vr/ArmOverlay` `StepLook`, unit-tested): a gesture tile equipped, on foot, the left hand tracked, the gaze
+  within `armLookDeg` 22 degrees of the arm (elbow to 10 cm past the wrist, 48 samples), kept to 32, the forearm at least 30
+  degrees off the line of sight (a hand pointed at an enemy runs along it: aiming a power brings nothing up), the arm within 0.95 m;
+  hidden while the hand moves faster than 1.3 m/s (a cast, a reach); fading in over 0.15 s, out over 0.3 s. `[PowerWheel]
+  armOverlay = 1`, `armLookDeg`. Log `power wheel: <tile> on the arm shown (the gaze N deg from the arm, the arm M m off)`.
+- **Where** (`Slots`, `Anchor`): the open hand's motions along the forearm (push nearest the elbow, then pull, lift, slam,
+  shield, between 0.22 and 0.86 of it), the fist's on the hand and just past it (punch, yank, lift, slam, 1.16 to 1.70 forearm
+  lengths), alternate sides, the hand's first across from the forearm's last; each badge's point 5 cm beside the arm square to
+  it and to the eye's ray, 4 cm toward the eye.
+- **Drawn** (`plugin/PowerWheel` `ArmLayer`, `plugin/PowerWheelDraw` `DrawArm`): one canvas (`powerarm`, 1536x1024 at 0.60 m,
+  one swapchain through `plugin/Swapchains`) facing the eyes through the badges' middle; each badge where the eye's ray through
+  its point meets it (`Project`), so they ride on the arm however it is turned; neighbours the turn brought together pushed apart
+  up and down (`Separate`). A badge (9 x 3.2 cm): a dark pill, the power's icon, the seconds still to run (the game's own count:
+  ME1 `m_fCooldownRemaining`, ME2 its cooldown seconds, ME3 `CurrentCooldownTime`; "READY" at none) and a C-shaped arc at its end
+  lit from the bottom as it recharges; violet for Biotics, the omni-tool's orange for Tech; ready badges breathe. The power wheel's
+  host layers have room for four quads now (the arm's beside the marker and the card). The View carries it (`pw::View::arm`,
+  `arm_overlay::View`): host and mod deploy together.
+- **The energy** (`vfx::EvaluateHand`, `HandEvent::arm`; the Charge kit's pieces): the arm a chain from the elbow to the
+  fingertips (the forearm a tapering round, 6.2 to 4.7 cm, the armoured arm as drawn: the first 4.4 to 2.9 cm sat inside it; the hand flat across the palm): its surface in 408 points of light,
+  bands flowing toward the hand (the Charge's body of light); ten veins of light, two pulses each, running to the fingertips and
+  winding round it (ribbons); seven arcs crackling over it, a new set fourteen times a second; fourteen wisps rising off it; the
+  room lit. Its strength: looked at, 0.55 to 1 with the powers' readiness; with the focus, the hand's glow; Tech in the
+  omni-tool's palette (sprites and ribbons on palette 4).
+
+**Checked:** `RunArmOverlayTests` (the gaze, the hysteresis and fades, a fast hand, distance, not allowed; the places; the anchor
+square to the arm, its lift; the projection; the separation; the timer's text), `TestHand` (the arm's energy: points within the
+arm's reach, veins and arcs, its light), the three build trees, ctest; offline `mevr-power-wheel-preview`'s `arm-biotics-me1.png`,
+`arm-biotics-ready.png`, `arm-tech-me3.png`.

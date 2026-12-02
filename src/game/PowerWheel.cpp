@@ -6,6 +6,7 @@
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
 #include "core/WriteJournal.hpp"
+#include "core/vr/ArmOverlay.hpp"
 #include "core/vr/BioticGestures.hpp"
 #include "core/vr/BioticHaptics.hpp"
 #include "core/vr/Controllers.hpp"
@@ -226,7 +227,13 @@ constexpr char kBlock[] =
     "techFistLift = auto\n"
     "techFistPush = auto\n"
     "techFistPull = auto\n"
-    "techFistSlam = auto\n";
+    "techFistSlam = auto\n"
+    "; armOverlay 1 (off by default: a redesign as part of the arm, research/106): with Biotics or Tech equipped, look at your left forearm: a badge per gesture's power on the arm (its icon,\n"
+    "; the seconds still to run, an arc filling as it recharges), the open hand's motions along the forearm, the fist's on the\n"
+    "; hand, and the arm wrapped in its energy (research/88 section 16). armLookDeg: how near the gaze must come to the arm\n"
+    "; (it stays to 10 more); the forearm must lie across the view, so a hand pointed at an enemy brings nothing up.\n"
+    "armOverlay = 0\n"
+    "armLookDeg = 22\n";
 
 pw::Settings gSettings;
 pw::LockSettings gLockSettings;
@@ -242,6 +249,10 @@ std::array<std::string, bio::kGestures> gBioKeys{"auto", "auto", "auto", "auto",
 bool gTechOn = true;
 std::array<std::string, bio::kGestures> gTechKeys{"auto", "auto", "auto", "auto", "auto", "auto", "auto", "auto", "auto"};
 int gTechOverride = -1;  // `mevr powerwheel tech on|off|auto` (tests, this session only)
+// The arm's cooldown overlay's settings (research/88 section 16): [PowerWheel] armOverlay, armLookDeg.
+namespace arm = vr::arm_overlay;
+bool gArmOn = false;  // off by default since the owner's look, 2026-12-01: floating, not part of the arm (research/106)
+arm::Settings gArmSettings;
 static_assert(bio::kGestures == pw::kCoachGestures, "the how-to card's rows are the gestures");
 bool gBioMoveTried = false;         // biotics 0 -> 1 moved once (the owner's default of 2026-11-23)
 #if defined(MEVR_GAME_LE3)
@@ -405,6 +416,13 @@ void RefreshSettings() {
     }
     gTechOn = techOn;
     gTechKeys = techKeys;
+    bool armOn = false;
+    flag("armOverlay", armOn);
+    arm::Settings armSettings;
+    number("armLookDeg", armSettings.showDeg, 5.0f, 45.0f);
+    armSettings.hideDeg = armSettings.showDeg + 10.0f;
+    gArmOn = armOn;
+    gArmSettings = armSettings;
     gBioSettings = b;
     gBioKeys = keys;
     gLockSettings = l;
@@ -441,6 +459,7 @@ struct Power {
     std::string label;
     pw::PowerInfo const* info = nullptr;
     float cooldown = 0.0f;  // 0..1 of its cooldown still to run
+    float cooldownS = 0.0f; // ...in seconds, the game's own count (the arm's badges, core/vr/ArmOverlay)
     bool enabled = true;
     std::optional<bool> gameEnabled;
     std::optional<bool> requiredWeapon;
@@ -520,6 +539,7 @@ std::optional<Power> Le3Power(ue3::Object* object, bool includeUnlearned) {
     // The actual self-power override owns medi-gel/health, weapon and other contextual admission.
     power.enabled = availability.enabled && (!self || le3_powers::CanUse(object, nullptr));
     power.cooldown = availability.cooldown;
+    power.cooldownS = std::max(0.0f, state->remaining);
     power.nativeGesture = gesture;
     return power;
 }
@@ -595,6 +615,7 @@ std::optional<Power> Le2Power(ue3::Object* object, bool includeUnlearned) {
     float const remaining = sequel_powers::Seconds(object, sequel_powers::cooldownRemaining).value_or(0.0f);
     float const total = sequel_powers::Seconds(object, sequel_powers::cooldownTotal).value_or(0.0f);
     p.cooldown = total > 0.01f ? std::clamp(remaining / total, 0.0f, 1.0f) : (remaining > 0.0f ? 1.0f : 0.0f);
+    p.cooldownS = std::max(0.0f, remaining);
     return p;
 }
 #endif
@@ -664,6 +685,7 @@ std::vector<Power> ReadRoster(ue3::Object* pawn, bool includeUnlearned) {
         float const remaining = std::max(0.0f, gCooldownRemaining.Read<float>(power).value_or(0.0f));
         float const total = gTotalCooldown.Read<float>(power).value_or(0.0f);
         p.cooldown = total > 0.01f ? std::clamp(remaining / total, 0.0f, 1.0f) : (remaining > 0.0f ? 1.0f : 0.0f);
+        p.cooldownS = std::max(0.0f, remaining);
         p.enabledCount = gEnabledCount.Read<std::int32_t>(power).value_or(-1);
         p.suppressed = gSuppressed.Read<std::int32_t>(power).value_or(-1);
         if (p.enabledCount == 0 && !includeUnlearned) {
@@ -718,6 +740,16 @@ std::array<std::optional<Power>, bio::kGestures> gBioPowers;  // Lift, Push, Pul
 double gBioReadAt = -1e9;
 bio::State gBioState;
 bio::LookState gBioLook;       // the hand's glow and the wrist's ring (StepLook; research/88)
+// The arm's cooldown overlay (core/vr/ArmOverlay; the owner's concept, 2026-12-01; research/88 section 16): looking at the left
+// arm with a gesture tile equipped shows a badge per gesture's power on it and wraps it in the energy. [PowerWheel] armOverlay,
+// armLookDeg (gArmOn, gArmSettings above). gArm is what the View carries this tick (hidden unless TickBiotics filled it).
+arm::LookState gArmLook;
+arm::View gArm;
+XrVector3f gArmLastGrip{};
+double gArmLastAt = -1.0;
+bool gArmShown = false;
+std::uint64_t gArmShows = 0;
+std::string gArmDiag = R"({"on": false})";  // the last tick's look (status "arm")
 bio::Gesture gConsoleBiotic = bio::Gesture::None;  // `mevr powerwheel biotic <gesture>` (tests): that gesture now
 std::array<std::uint64_t, bio::kGestures> gBioCasts{}, gBioRefused{};
 // The left trigger as the biotic focus (research/88, the owner 2026-11-23): who a pull belongs to is decided as it goes down
@@ -1113,6 +1145,7 @@ std::optional<Power> ReadyPower(ue3::Object* controller, ue3::Object* pawn) {
         float const remaining = std::max(0.0f, gCooldownRemaining.Read<float>(power).value_or(0.0f));
         float const total = gTotalCooldown.Read<float>(power).value_or(0.0f);
         p.cooldown = total > 0.01f ? std::clamp(remaining / total, 0.0f, 1.0f) : (remaining > 0.0f ? 1.0f : 0.0f);
+        p.cooldownS = std::max(0.0f, remaining);
         p.enabledCount = gEnabledCount.Read<std::int32_t>(power).value_or(-1);
         p.suppressed = gSuppressed.Read<std::int32_t>(power).value_or(-1);
         ReadEnabled(p, power);
@@ -2387,6 +2420,71 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
         shownHand.grip = controllers.left.grip;
         shownHand.gripValid = controllers.active && controllers.left.gripValid;
         shownHand.tech = gBioKind == bio::Kind::Tech;  // the omni-tool's orange, not the biotics' blue
+        // The arm's cooldown overlay (research/88 section 16): looking at the left arm brings a badge per gesture's power onto
+        // it and wraps it in the energy; the focus (the trigger) brings the energy alone, at the hand's glow.
+        shownHand.arm = shown.glow;
+        if (gArmOn && in.tracked) {
+            XrVector3f wrist{}, elbow{}, fingers{};
+            power_vfx::LeftArm(controllers.left.grip, wrist, elbow, fingers);
+            XrVector3f const grip = controllers.left.grip.position;
+            float speed = 0.0f;
+            if (gArmLastAt >= 0.0 && gClock > gArmLastAt + 1e-4) {
+                float const dx = grip.x - gArmLastGrip.x, dy = grip.y - gArmLastGrip.y, dz = grip.z - gArmLastGrip.z;
+                speed = std::sqrt(dx * dx + dy * dy + dz * dz) / static_cast<float>(gClock - gArmLastAt);
+            }
+            gArmLastGrip = grip;
+            gArmLastAt = gClock;
+            arm::LookInput li;
+            li.time = gClock;
+            li.allowed = true;
+            li.eye = view.head.position;
+            li.gaze = RotateXr(view.head.orientation, {0.0f, 0.0f, -1.0f});
+            li.elbow = elbow;
+            li.wrist = wrist;
+            li.fingers = fingers;
+            li.handSpeedMS = speed;
+            float const alpha = arm::StepLook(gArmLook, li, gArmSettings);
+            gArmDiag = std::format(R"({{"on": {}, "alpha": {}, "gazeDeg": {}, "axisDeg": {}, "handSpeed": {}, "shows": {}}})",
+                gArmLook.on ? "true" : "false", json::JsonNumber(alpha), json::JsonNumber(arm::GazeDeg(li, gArmSettings)),
+                json::JsonNumber(arm::AxisDeg(li)), json::JsonNumber(speed), gArmShows);
+            if (gArmLook.on && !gArmShown) {
+                ++gArmShows;
+                log::Info("power wheel: {} on the arm shown (the gaze {:.1f} deg from the arm, the arm {:.2f} m off)", bio::KindTitle(gBioKind),
+                    arm::GazeDeg(li, gArmSettings),
+                    std::sqrt((wrist.x - li.eye.x) * (wrist.x - li.eye.x) + (wrist.y - li.eye.y) * (wrist.y - li.eye.y) +
+                        (wrist.z - li.eye.z) * (wrist.z - li.eye.z)));
+            }
+            gArmShown = gArmLook.on;
+            if (alpha > 0.0f) {
+                gArm.alpha = alpha;
+                gArm.tech = gBioKind == bio::Kind::Tech ? 1 : 0;
+                gArm.elbow = elbow;
+                gArm.wrist = wrist;
+                gArm.fingers = fingers;
+                int n = 0;
+                float ready = 0.0f;
+                for (int g = 0; g < bio::kGestures && n < arm::kBadges; ++g) {
+                    auto const& p = gBioPowers[static_cast<std::size_t>(g)];
+                    if (!p) continue;
+                    arm::Badge& b = gArm.badges[n++];
+                    b = {};
+                    std::snprintf(b.label, sizeof(b.label), "%s", p->info->name);
+                    b.icon = p->info->icon;
+                    b.gesture = static_cast<std::uint8_t>(g);
+                    b.enabled = p->enabled ? 1 : 0;
+                    b.cooldown = std::clamp(p->cooldown, 0.0f, 1.0f);
+                    b.seconds = std::max(0.0f, p->cooldownS);
+                    ready += 1.0f - b.cooldown;
+                }
+                gArm.count = static_cast<std::uint8_t>(n);
+                // Brighter as the powers recharge; at least what the focus gives.
+                float const share = n > 0 ? ready / static_cast<float>(n) : 1.0f;
+                shownHand.arm = std::max(shownHand.arm, alpha * (0.55f + 0.45f * share));
+            }
+        } else {
+            gArmLook = {};
+            gArmShown = false;
+        }
         power_vfx::SetBioticHand(shownHand);
     }
 
@@ -3368,9 +3466,11 @@ void Tick(double deltaSeconds, Link const& link) {
 #else
     bool const canCast = onFoot;
 #endif
+    gArm = {};  // the arm's overlay: hidden unless the gestures' tick fills it this tick
     TickLock(link, view, controllers, controller, pawn, canCast);
     TickConfirmation(link, controllers);
     gView.self = gSelfView;
+    gView.arm = gArm;
     // What the host draws.
     if (link.publish != nullptr) {
         if (gMachine.open) {
@@ -3748,7 +3848,7 @@ std::string StatusJson() {
                        "\"lock\": {{\"why\": {}, \"target\": {}, \"automatic\": {}, \"gun\": {}, \"seen\": {}, \"locks\": {}, "
         "\"pushes\": {}, \"casts\": {}, \"refused\": {}, \"lastCast\": {}, \"pick\": {}, \"sought\": {}, \"soughtHidden\": {}, "
         "\"soughtShows\": {}, \"soughtTaken\": {}, \"soughtSearches\": {}, \"soughtMsMax\": {}}}, \"castFreeze\": {{\"moments\": {}, \"freezes\": {}, "
-        "\"last\": {}, \"power\": {}}}, \"biotics\": {}, \"lent\": {}}}",
+        "\"last\": {}, \"power\": {}}}, \"biotics\": {}, \"lent\": {}, \"arm\": {}}}",
         gSettings.on ? "true" : "false", json::JsonString(gWhy), gMachine.open ? "true" : "false", gMachine.toggled ? "true" : "false",
         gMachine.serial, roster, gMachine.selected, json::JsonNumber(gView.hand.x), json::JsonNumber(gView.hand.y),
         json::JsonNumber(gView.pose.position.x), json::JsonNumber(gView.pose.position.y), json::JsonNumber(gView.pose.position.z),
@@ -3770,7 +3870,8 @@ std::string StatusJson() {
         // Shepard's targeting lent to the squad's power wheel (game/SquadPowerWheel).
         std::format("{{\"power\": {}, \"ready\": {}, \"ray\": {}, \"locks\": {}, \"taken\": {}}}",
             json::JsonString(gLent && gLent->info != nullptr ? gLent->info->name : "none"), gLentReady ? "true" : "false",
-            json::JsonString(gLentRaised ? "left hand" : "head"), gLentLocks, gLentTaken));
+            json::JsonString(gLentRaised ? "left hand" : "head"), gLentLocks, gLentTaken),
+        gArmDiag);
 }
 
 void LogStats() {
@@ -3788,6 +3889,9 @@ void LogStats() {
             gBioSettings.on ? "biotics" : "", gBioSettings.on && gTechOn ? ", " : "", gTechOn ? "tech" : "",
             gBiotics ? bio::KindTitle(gBioKind) : "nothing", DescribeBiotics(gBioPowers), JoinCounts(gBioCasts, " "),
             JoinCounts(gBioRefused, " "), gBioLast);
+    }
+    if (gArmOn && gArmShows > 0) {
+        log::Info("power wheel: the arm's overlay shown {} time(s) (armOverlay; research/88 section 16)", gArmShows);
     }
 }
 
@@ -3899,6 +4003,7 @@ std::vector<SquadPower> SquadRoster(ue3::Object* pawn) {
         float const remaining = std::max(0.0f, gCooldownRemaining.Read<float>(power).value_or(0.0f));
         float const total = gTotalCooldown.Read<float>(power).value_or(0.0f);
         p.cooldown = total > 0.01f ? std::clamp(remaining / total, 0.0f, 1.0f) : (remaining > 0.0f ? 1.0f : 0.0f);
+        p.cooldownS = std::max(0.0f, remaining);
         p.suppressed = gSuppressed.Read<std::int32_t>(power).value_or(-1);
         ReadEnabled(p, power);
         out.push_back({p.object, p.name, p.label, p.info, p.cooldown, p.enabled});

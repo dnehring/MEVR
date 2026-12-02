@@ -103,6 +103,31 @@ struct CoachView {
 };
 void DrawCoach(ImDrawList* dl, Fonts const& fonts, CoachView const& view);
 
+// The arm's cooldown overlay (the owner's concept art, 2026-12-01; research/88 section 16): a canvas facing the eyes over the
+// left arm, each gesture's power a badge drawn where its place on the arm is seen (plugin/PowerWheel projects it): a dark pill
+// with the power's icon, the seconds still to run (READY when none) and an arc at its end filling as it recharges, in the
+// biotics' violet or, for the Tech tile, the omni-tool's orange.
+inline constexpr unsigned kArmWidth = 1536;      // the canvas
+inline constexpr unsigned kArmHeight = 1024;
+inline constexpr float kArmWidthM = 0.60f;       // its width in the room (the arm at 0.3-0.6 m from the eyes fits in it)
+inline constexpr float kArmBadgeWM = 0.090f;     // a badge's size in the room
+inline constexpr float kArmBadgeHM = 0.032f;
+struct ArmBadge {
+    ImVec2 at{};                // its centre on the canvas, pixels
+    ImTextureID icon = 0;
+    std::string timer;          // core/vr/ArmOverlay SecondsText
+    float cooldown = 0.0f;      // still to run, 0..1
+    bool enabled = true;
+};
+struct ArmView {
+    std::vector<ArmBadge> badges;
+    bool tech = false;
+    float alpha = 1.0f;
+    float time = 0.0f;          // seconds (the ready badges breathe)
+    float pxPerM = static_cast<float>(kArmWidth) / kArmWidthM;
+};
+void DrawArm(ImDrawList* dl, Fonts const& fonts, ArmView const& view);
+
 // The lock's marker (research/55 section 4), on a square canvas the host puts at the locked hostile, facing the eyes: four
 // corner brackets closing in as it locks, a diamond at its chest, the equipped power's icon in a cut-corner box below
 // and right, and a ring whose orange part grows as the power's cooldown runs out. Ready: orange (the game's chosen
