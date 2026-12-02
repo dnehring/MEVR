@@ -2396,13 +2396,19 @@ void AppendWisps(ShellPoint const* points, std::size_t count, std::vector<Run> c
 // light flowing along each toward the hand; a soft glow round a thin hot core. The arm is a cross-section every few centimetres
 // (each band of the shell's points: its middle, its back from the rest pose's marks, its half-width across the back and across the
 // thumb's side), so a strand follows the forearm's round and the hand's flat. Behind the arm a strand fades out (ME1 gives no depth).
-void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, float t, float strength, bool dorsal, Frame& out) {
-    // Round 2 (on the first frames: a tight kinked net round the arm, the photos' strands fewer, finer, long gentle curves): six, half
-    // a turn or so a forearm, closer to the armour, finer, each smoothed along its length.
-    constexpr int kStrands = 6;
+// Round 3 (the owner, 2026-12-02: "The wrapping strands look pretty strange. It just looks like wire and it doesn't really have a
+// flow. It doesn't look like energy eminating from the arm"; the judge, 1/5: four to eight strands three times too thick, kinked, hooks
+// off the arm, running along it more than round it; the photos: dozens of fine strands wrapping both ways, unbroken from the fingers
+// past the elbow, the silhouette's edges brightest): twenty fine filaments, each a smooth spiral of a turn or so a forearm, half each
+// way, from the knuckles to the elbow's end of the shell, a centimetre or so off the armour; light running along each in pulses toward
+// the hand and breaking up between them (the flow); brighter where it turns round the arm's edge; the armour lit softly under them;
+// wisps lifting off them and drifting toward the hand (the energy coming off the arm).
+void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, float t, float strength, bool dorsal, Settings const& settings,
+                 Frame& out) {
+    constexpr int kStrands = 20;
     constexpr float kStrandStep = 0.008f;  // metres between a strand's points
-    constexpr float kGlow = 0.0040f;  // the glow's width (its ribbon three times it)
-    constexpr float kCore = 0.0010f;  // the hot core's
+    constexpr float kHalo = 0.0022f;       // a filament's soft glow (its ribbon three times it)
+    constexpr float kCore = 0.0007f;       // its hot core
     auto unit = [](XrVector3f v, XrVector3f fallback) {
         float const l = Length(v);
         return l > 1e-5f ? Mul(v, 1.0f / l) : fallback;
@@ -2414,10 +2420,12 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
         XrVector3f centre{}, axis{}, back{}, thumb{};
         float rb = 0.0f, rt = 0.0f;  // half-widths across the back and across the thumb's side
         float at = 0.0f;             // metres from the first
+        float along = 0.0f;          // the rest pose's place along the arm
     };
     std::vector<Station> st;
     std::vector<std::size_t> band;
-    for (float a = 0.0f; a <= 1.33f; a += 0.06f) {
+    float const first = std::max(ShellStart(points, count) + 0.12f, -0.3f);  // from the elbow's end of the shell (a little past it)
+    for (float a = first; a <= 1.33f; a += 0.04f) {
         for (float const w : {0.04f, 0.08f}) {
             band.clear();
             for (std::size_t k = 0; k < count; ++k) {
@@ -2427,6 +2435,7 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
         }
         if (band.size() < 4) continue;
         Station s;
+        s.along = a;
         for (std::size_t const k : band) s.centre = Add(s.centre, points[k].pos);
         s.centre = Mul(s.centre, 1.0f / static_cast<float>(band.size()));
         XrVector3f d{};
@@ -2443,12 +2452,26 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
         st[i].axis = unit(Sub(st[b].centre, st[a].centre), XrVector3f{0.0f, 1.0f, 0.0f});
     }
     // The backs smoothed along the arm (a band's own wobbles would twist the weave) and squared to the axis.
-    std::vector<XrVector3f> backs(st.size());
+    // Over five stations, centres too (round 3: the wrist's turn of the back kinked the strands into hooks).
+    std::vector<XrVector3f> backs(st.size()), centres(st.size());
     for (std::size_t i = 0; i < st.size(); ++i) {
-        XrVector3f sum = st[i].back;
-        if (i > 0) sum = Add(sum, Mul(st[i - 1].back, 0.7f));
-        if (i + 1 < st.size()) sum = Add(sum, Mul(st[i + 1].back, 0.7f));
+        XrVector3f sum{}, c{};
+        float wsum = 0.0f;
+        for (int d = -2; d <= 2; ++d) {
+            int const j = static_cast<int>(i) + d;
+            if (j < 0 || j >= static_cast<int>(st.size())) continue;
+            float const w = d == 0 ? 1.0f : (d == -1 || d == 1 ? 0.7f : 0.35f);
+            sum = Add(sum, Mul(st[static_cast<std::size_t>(j)].back, w));
+            c = Add(c, Mul(st[static_cast<std::size_t>(j)].centre, w));
+            wsum += w;
+        }
         backs[i] = sum;
+        centres[i] = Mul(c, 1.0f / wsum);
+    }
+    for (std::size_t i = 0; i < st.size(); ++i) st[i].centre = centres[i];
+    for (std::size_t i = 0; i < st.size(); ++i) {
+        std::size_t const a = i > 0 ? i - 1 : i, b = i + 1 < st.size() ? i + 1 : i;
+        st[i].axis = unit(Sub(st[b].centre, st[a].centre), st[i].axis);
     }
     for (std::size_t i = 0; i < st.size(); ++i) {
         XrVector3f const b = backs[i];
@@ -2496,28 +2519,51 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
         radial = unit(Add(Mul(b, cb * rt), Mul(th, sn * rb)), b);  // the ellipse's outward normal
     };
     constexpr int kPiece = kTrailPoints - 1;
+    Palette const pal = PaletteOf(settings);
+    std::vector<XrVector3f> wispAt, wispOut;  // where wisps may start: points of the filaments in view, and their way out from the arm
     for (int j = 0; j < kStrands; ++j) {
         std::uint32_t const id = static_cast<std::uint32_t>(j) * 7919u + 17u;
         float const way = (j % 2 == 0) ? 1.0f : -1.0f;
-        float const turns = way * (0.45f + 0.35f * Hash(id, 1)) * 6.2831853f / 0.26f;  // radians a metre: half a turn or so a forearm
-        float const phase = Hash(id, 2) * 6.2831853f + t * 0.35f * (0.6f + 0.8f * Hash(id, 3));
-        float const begin = 0.02f * Hash(id, 4) * length, end = length * (0.86f + 0.14f * Hash(id, 5));
+        float const turns = way * (0.95f + 0.35f * Hash(id, 1)) * 6.2831853f / 0.26f;  // radians a metre: a turn or so a forearm
+        float const phase = Hash(id, 2) * 6.2831853f + t * 0.25f * (0.6f + 0.8f * Hash(id, 3)) * way;
+        float const begin = 0.03f * Hash(id, 4) * length, end = length * (0.93f + 0.07f * Hash(id, 5));
+        float const baseLift = 0.003f + 0.009f * Hash(id, 6);  // each its own layer of the weave
+        float const speed = 0.22f + 0.18f * Hash(id, 7);        // metres a second the light runs toward the hand
         int const samples = std::max(2, static_cast<int>((end - begin) / kStrandStep));
         std::vector<XrVector3f> pos(static_cast<std::size_t>(samples));
         std::vector<float> shade(static_cast<std::size_t>(samples)), dist(static_cast<std::size_t>(samples));
         for (int k = 0; k < samples; ++k) {
             float const s = begin + (end - begin) * static_cast<float>(k) / static_cast<float>(samples - 1);
-            float const lift = 0.004f + 0.008f * Noise1(s * 5.0f + t * 0.4f, id + 11u);
-            float const angle = phase + turns * s + 0.30f * (Noise1(s * 3.0f - t * 0.3f, id + 12u) - 0.5f);
+            float const lift = baseLift + 0.004f * Noise1(s * 2.5f + t * 0.3f, id + 11u);
+            float const angle = phase + turns * s;
             XrVector3f p{}, radial{};
             around(s, angle, lift, p, radial);
             float const facing = Dot(radial, unit(Sub(eye, p), radial));
-            // Light flowing toward the hand in swells, the strand faint at its two ends, gone behind the arm.
-            float const flow = 0.45f + 0.55f * Ss(0.2f, 0.9f, Noise1(s * 7.0f - t * 1.6f, id + 13u));
-            float const ends = Ss(begin, begin + 0.05f, s) * (1.0f - Ss(end - 0.05f, end, s));
+            // The light running toward the hand: pulses a few centimetres long riding the filament, a faint glimmer between (its
+            // flow); brighter where the filament turns round the arm's edge (seen along it); faint at its ends; gone behind the arm.
+            float pulse = std::fmod(s - t * speed + 10.0f * Hash(id, 8), 0.11f + 0.05f * Hash(id, 9));
+            pulse = std::exp(-((pulse - 0.04f) / 0.022f) * ((pulse - 0.04f) / 0.022f));
+            float const glimmer = 0.18f + 0.22f * Noise1(s * 11.0f - t * 2.0f, id + 13u);
+            float const rim = 1.0f + 1.3f * (1.0f - Ss(0.0f, 0.6f, std::fabs(facing)));
+            float const ends = Ss(begin, begin + 0.04f, s) * (1.0f - Ss(end - 0.04f, end, s));
+            float const sh = std::min(1.5f, (glimmer + pulse) * rim) * ends * Ss(-0.15f, 0.20f, facing);
             pos[static_cast<std::size_t>(k)] = p;
-            shade[static_cast<std::size_t>(k)] = flow * ends * Ss(-0.10f, 0.30f, facing);
+            shade[static_cast<std::size_t>(k)] = sh;
             dist[static_cast<std::size_t>(k)] = s;
+            // The armour lit under it, every few centimetres, as much as the light passing; and where wisps may lift off.
+            if (k % 4 == 0 && sh > 0.05f) {
+                Sprite glowOn;
+                glowOn.kind = SpriteKind::Point;
+                glowOn.pos = Sub(p, Mul(radial, lift - 0.001f));
+                glowOn.size = 0.028f;
+                glowOn.colour = Scaled(pal.biotic, 0.020f * strength * sh, 1.0f);
+                glowOn.nearOk = 1;
+                out.sprites.push_back(glowOn);
+                if (facing > 0.15f && k % 8 == 0) {
+                    wispAt.push_back(p);
+                    wispOut.push_back(radial);
+                }
+            }
         }
         // Smoothed along its length (the cross-sections' corners every few centimetres kinked it).
         for (int pass = 0; pass < 3; ++pass) {
@@ -2541,25 +2587,52 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
                 std::size_t const qq = static_cast<std::size_t>(q);
                 glow.points[qq] = core.points[qq] = Lerp(pos[static_cast<std::size_t>(a)], pos[static_cast<std::size_t>(b)], f);
                 float const sh = shade[static_cast<std::size_t>(a)] + (shade[static_cast<std::size_t>(b)] - shade[static_cast<std::size_t>(a)]) * f;
-                glow.shade[qq] = 0.40f * sh;
-                core.shade[qq] = 0.60f * sh;
+                glow.shade[qq] = 0.30f * sh;
+                core.shade[qq] = 0.45f * sh;
                 glow.along[qq] = core.along[qq] = dist[static_cast<std::size_t>(a)] + 0.05f;
             }
-            glow.width = kGlow;
+            glow.width = kHalo;
             glow.heat = 0.45f;
             core.width = kCore;
-            core.heat = 0.80f;
+            core.heat = 0.85f;
             for (Trail* tr : {&glow, &core}) {
                 tr->opacity = strength;
                 tr->even = 1;
                 tr->nearOk = 1;
             }
             glow.soft = 1;
-            glow.billow = 1;
             glow.seed = static_cast<std::uint16_t>(id % 1024u);
             out.trails.push_back(glow);
             out.trails.push_back(core);
         }
+    }
+    // The energy coming off them: wisps of soft smoke lifting off the filaments in view and drifting toward the hand as they burn out,
+    // each reborn elsewhere every cycle (stage 1's, AppendWisps, on these points).
+    if (wispAt.empty()) return;
+    XrVector3f const toward = unit(Sub(st.back().centre, st.front().centre), XrVector3f{0.0f, 1.0f, 0.0f});
+    int const wisps = std::min(40, static_cast<int>(wispAt.size() / 2) + 6);
+    for (int k = 0; k < wisps; ++k) {
+        std::uint32_t const kk = static_cast<std::uint32_t>(k) + 700u;
+        float const period = 1.1f + 0.8f * Hash(kk, 80);
+        float const cycle = t / period + Hash(kk, 81);
+        std::uint32_t const c = static_cast<std::uint32_t>(std::floor(cycle));
+        float const age = cycle - std::floor(cycle);
+        std::uint32_t const id = kk * 131u + c;
+        std::size_t const at = static_cast<std::size_t>(Hash(id, 82) * static_cast<float>(wispAt.size())) % wispAt.size();
+        Sprite sp;
+        sp.kind = SpriteKind::Wisp;
+        sp.pos = Add(wispAt[at], Add(Mul(wispOut[at], 0.003f + 0.012f * age), Mul(toward, (0.02f + 0.05f * Hash(id, 83)) * age)));
+        sp.velocity = Add(Mul(toward, 0.09f), Mul(wispOut[at], 0.02f));
+        sp.stretch = 1.9f;
+        sp.size = 0.012f + 0.014f * age;
+        sp.life = 0.25f + 0.70f * age;
+        sp.seed = Hash(id, 84);
+        sp.heat = 0.42f - 0.20f * age;
+        sp.colour = {1.0f, 1.0f, 1.0f, 0.24f * strength * Ss(0.0f, 0.2f, age) * (1.0f - Ss(0.5f, 1.0f, age))};
+        sp.distort = 0.04f;
+        sp.nearOk = 1;
+        sp.glowOnly = 1;
+        out.sprites.push_back(sp);
     }
 }
 
@@ -2578,7 +2651,7 @@ std::size_t AppendArmSkin(ArmShellHeader const& header, ShellPoint const* points
     if ((header.layers & kSkinChannels) == 0 && (header.layers & (kSkinBands | kSkinSwirl)) != 0) {
         SetArmZones(settings, out);
         ArmLayout const arm = LayoutOf(header, points, count);
-        if ((header.layers & kSkinSwirl) != 0) AppendSwirl(points, count, eye, timeS, strength, (header.flags & kShellDorsal) != 0, out);
+        if ((header.layers & kSkinSwirl) != 0) AppendSwirl(points, count, eye, timeS, strength, (header.flags & kShellDorsal) != 0, settings, out);
         if (arm.meters > 0) AppendEmblems(header, points, count, arm, eye, timeS, settings, out);
     }
     if ((header.layers & kSkinChannels) != 0) {
