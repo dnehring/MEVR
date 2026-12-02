@@ -176,7 +176,9 @@ The look now (plugin/PowerWheelDraw, both wheels):
 - **The icons are holograms** (`power_icons::Hologram`): the painted picture's bright core strokes only, as white light the tile
   tints (orange, cyan when chosen): bright edges over a see-through body fading downward, a halo, a faint ghost a few pixels up,
   scanlines. The pictures behind them were ours until 2026-12-01; on ME1 they are now the game's own (docs/systems/powers.md: each
-  power's `GetPowerIcon` picks a frame of `GUI_SF_InGameGui.PC_MainWheel`'s `IconFiller`, from the game-art cache).
+  power's `GetPowerIcon` picks a frame of `GUI_SF_InGameGui.PC_MainWheel`'s `IconFiller`, from the game-art cache), on ME2 since
+  2026-12-02 too (`SFXPower.Icon - 1`, a frame of `GUI_SF_ME2_PowerWheel.ME2_PowerWheel`'s icon sprite). A layer the game draws
+  translucent (ME2's Cryo snowflake at 55%) is lifted to opaque before the hologram, which would keep nothing of it.
 - The hint card and the lock marker take the palette (the marker cyan when ready, orange while cooling); the hint keeps its panel.
 Checked offline in `mevr-power-wheel-preview` (every state); in the game the drawing is the same code that drew the squad wheel at
 20:18 (positions and pick checked then).

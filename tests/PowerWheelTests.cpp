@@ -1258,6 +1258,12 @@ void TestNoPowerAndGuns() {
     CHECK(pw::IsNoPower("None") && !pw::IsNoPower("TK_Throw") && !pw::IsNoPower(nullptr));
     CHECK(pw::FindPower("None") == nullptr);  // never a power the lock or the gestures act on
     CHECK(pw::NoPower().icon == pw::kNoPowerIcon && pw::NoPower().aim == pw::Aim::None);
+    // The game's own icon carries ours behind it (the host draws ours while the game's frame is missing or empty).
+    static_assert(pw::kNoPowerIcon < pw::kGameIconStride);
+    CHECK(!pw::IsGameIcon(pw::kNoPowerIcon) && pw::GameIconOurs(pw::kNoPowerIcon) == pw::kNoPowerIcon && pw::GameIconFrame(5) == -1);
+    CHECK(pw::IsGameIcon(pw::GameIcon(0, 0)) && pw::GameIconFrame(pw::GameIcon(0, 0)) == 0 && pw::GameIconOurs(pw::GameIcon(0, 0)) == 0);
+    CHECK(pw::GameIconFrame(pw::GameIcon(73, 19)) == 73 && pw::GameIconOurs(pw::GameIcon(73, 19)) == 19);
+    CHECK(pw::GameIconOurs(pw::GameIcon(42, 250)) == 0);  // not one of ours: the generic one
     CHECK(pw::SelfGestureFor(pw::NoPower().label) == pw::SelfGesture::None);
     CHECK(pw::RequiredWeapon("LW_Marksman") == 0 && pw::RequiredWeapon("BW_CarnageSetup") == 1);
     CHECK(pw::RequiredWeapon("AW_Suppression") == 2 && pw::RequiredWeapon("SW_Critical") == 3);

@@ -195,7 +195,7 @@ struct Emblem {
     float seconds = 0.0f;       // the seconds still to run (the game's own count; 0 ready)
     float alpha = 1.0f;         // how much of it shows: facing the eye, the shell's end
     float zone = 0.0f;          // the arm's zone coordinate there (its colour: ZoneAt)
-    std::int32_t icon = 0;      // the power's icon: vr::power_wheel's ids (plugin/PowerIcons' Icon, or kGameIconBase + the game's frame)
+    std::int32_t icon = 0;      // the power's icon: vr::power_wheel's ids (plugin/PowerIcons' Icon, or GameIcon(the game's frame, ours))
 };
 
 // A light the effect throws on the room (the renderer adds it to what the eye sees, from the scene's depth).

@@ -37,13 +37,20 @@ constexpr std::array<char const*, 6> kMovies = {
     "GUI_SF_Inventory.PCInventory",
     "GUI_SF_CharacterRecord.PC_CharacterRecord",
 };
+#elif defined(MEVR_GAME_LE2)
+// ME2's power wheel, for its power icons on our wheel's tiles (plugin/PowerIcons' GamePicture): in Startup_INT, always loaded.
+constexpr std::array<char const*, 1> kMovies = {
+    "GUI_SF_ME2_PowerWheel.ME2_PowerWheel",
+};
+#endif
+#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2)
 constexpr int kWaitTicks = 90;           // into a level before the work (not during its load)
 constexpr std::size_t kMaxBytes = 32u << 20;
 
-// Our reflection layer (research/34); engine/ReflectCheck has a row for each.
-ue3::ClassRef gMovieInfoClass{"GFxUI.GFxMovieInfo"};
-ue3::FieldRef gRawData{"GFxUI.GFxMovieInfo", "RawData"};
-ue3::FunctionRef gDynamicLoadObject{"Core.Object.DynamicLoadObject"};
+// Our reflection layer (research/34); engine/ReflectCheck has a row for each (LE2's: CheckLe2Squad).
+ue3::ClassRef gMovieInfoClass{"GFxUI.GFxMovieInfo", ue3::kEveryGame};
+ue3::FieldRef gRawData{"GFxUI.GFxMovieInfo", "RawData", ue3::kEveryGame};
+ue3::FunctionRef gDynamicLoadObject{"Core.Object.DynamicLoadObject", ue3::kEveryGame};
 
 bool gDone = false;
 int gTicks = 0;
@@ -123,7 +130,7 @@ void Run() {
     fs::path const folder = Folder();
     std::error_code ec;
     if (folder.empty() || (fs::create_directories(folder, ec), ec)) {
-        log::Warn("game art: no folder for the cache ({}): the omni-tool's rail keeps its own look", ini::Utf8(folder));
+        log::Warn("game art: no folder for the cache ({}): our own look stands in for the game's art", ini::Utf8(folder));
         gStatus = "{\"state\": \"no folder\"}";
         return;
     }
@@ -172,8 +179,8 @@ void Run() {
 } // namespace
 
 void Tick() {
-#if defined(MEVR_GAME_LE1)
-    if (gDone || !ue3::runtime::Ready() || player::Controller() == nullptr) {
+#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2)
+    if (gDone || !ue3::runtime::Up() || player::Controller() == nullptr) {
         return;
     }
     if (++gTicks < kWaitTicks) {
@@ -185,7 +192,7 @@ void Tick() {
 }
 
 void Shutdown() {
-#if defined(MEVR_GAME_LE1)
+#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2)
     gDone = false;
     gTicks = 0;
 #endif

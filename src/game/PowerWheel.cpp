@@ -68,7 +68,7 @@ ue3::FieldRef gSuppressed{"SFXGame.BioPower", "m_nSuppressedCount"};
 ue3::FieldRef gPlayerInput{"Engine.PlayerController", "PlayerInput", ue3::kEveryGame};
 ue3::FieldRef gMappedPower{"SFXGame.BioPlayerInput", "MappedPower"};
 ue3::FunctionRef gIsEnabledFn{"SFXGame.BioPower.IsEnabled"};
-// The power's own icon (EPowerIcons: its frame in the game's wheel is this - 1; vr::power_wheel::kGameIconBase).
+// The power's own icon (EPowerIcons: its frame in the game's wheel is this - 1; vr::power_wheel::GameIcon).
 ue3::FunctionRef gPowerIconFn{"SFXGame.BioPower.GetPowerIcon"};
 ue3::FunctionRef gIsCombatEnabledFn{"SFXGame.BioPlayerInput.IsCombatEnabled", ue3::kEveryGame};
 ue3::FunctionRef gIsRequiredWeaponFn{"SFXGame.BioPower.IsRequiredWeaponEquipped"};
@@ -468,11 +468,15 @@ struct Power {
     std::int32_t enabledCount = 0;  // m_nEnabled
     std::int32_t suppressed = 0;    // m_nSuppressedCount
     std::optional<pw::SelfGesture> nativeGesture;
-    std::int32_t gameIcon = -1;  // pw::kGameIconBase + its frame in the game's own icons, -1 none (ours then)
+    std::int32_t gameFrame = -1;  // its frame in the game's own icons (pw::GameIcon), -1 none (ours then)
 };
 
-// The icon a power's tile shows: the game's own where it has one (the owner, 2026-12-01), else ours.
-std::int32_t IconOf(Power const& p) { return p.gameIcon >= 0 ? p.gameIcon : (p.info != nullptr ? p.info->icon : 0); }
+// The icon a power's tile shows: the game's own where it has one (the owner, 2026-12-01), ours behind it (the host draws ours while
+// the game's art is missing or its frame is empty), else ours.
+std::int32_t IconOf(Power const& p) {
+    std::int32_t const ours = p.info != nullptr ? p.info->icon : 0;
+    return p.gameFrame >= 0 ? pw::GameIcon(p.gameFrame, ours) : ours;
+}
 
 pw::SelfGesture GestureFor(Power const& power) {
     return power.nativeGesture.value_or(pw::SelfGestureFor(power.label.c_str()));
@@ -563,22 +567,41 @@ bool CallBool(ue3::Object* object, ue3::FunctionRef& ref) {
 
 #if !defined(MEVR_GAME_LE2) && !defined(MEVR_GAME_LE3)
 // The game's own icon of an ME1 power (BioPower.GetPowerIcon: EPowerIcons, 1 the empty slot .. 34; its frame in the game's wheel
-// is one less), as pw::kGameIconBase + the frame; -1 when the function is missing or the value is none of them. Asked once per
-// power (by its name: the icon is the power's, not the instance's).
-std::int32_t GameIconOf(ue3::Object* object, ue3::Name name) {
+// is one less): the frame, -1 when the function is missing or the value is none of them. Asked once per power (by its name: the
+// icon is the power's, not the instance's).
+std::int32_t GameFrameOf(ue3::Object* object, ue3::Name name) {
     static std::vector<std::pair<ue3::Name, std::int32_t>> known;
-    for (auto const& [n, icon] : known) {
-        if (n == name) return icon;
+    for (auto const& [n, frame] : known) {
+        if (n == name) return frame;
     }
-    std::int32_t icon = -1;
+    std::int32_t frame = -1;
     if (ue3::Function* const function = gPowerIconFn.Get(); function != nullptr && object != nullptr) {
         ue3::Params parms(ue3::runtime::Get(), function);
         ue3::runtime::Call(object, function, parms);
         std::int32_t const value = parms.Return<std::int32_t>().value_or(0);
-        if (value >= 1 && value <= 34) icon = pw::kGameIconBase + value - 1;
+        if (value >= 1 && value <= 34) frame = value - 1;
     }
-    known.emplace_back(name, icon);
-    return icon;
+    known.emplace_back(name, frame);
+    return frame;
+}
+#elif defined(MEVR_GAME_LE2)
+// The game's own icon of an ME2 power: SFXPower.Icon, the frame + 1 of its wheel's icon sprite (GUI_SF_ME2_PowerWheel.ME2_PowerWheel,
+// 74 frames labelled by power: Pull's Icon 43 is the frame labelled Pull, 42; the evolved instance inherits its base's), the same
+// rule as ME1's GetPowerIcon. The frame, -1 when the field is missing or the value is none of them. Read once per power name and
+// logged, so a run shows each power's value against its tile.
+std::int32_t GameFrameOf(ue3::Object* object, ue3::Name name, char const* label) {
+    static std::vector<std::pair<ue3::Name, std::int32_t>> known;
+    for (auto const& [n, frame] : known) {
+        if (n == name) return frame;
+    }
+    constexpr std::int32_t kFrames = 74;  // the sprite's frames in the shipped movie
+    auto const value = sequel_powers::icon.Read<std::int32_t>(object);
+    std::int32_t const frame = value && *value >= 1 && *value <= kFrames ? *value - 1 : -1;
+    log::Info("power wheel: {} ({}): SFXPower.Icon {} -> {}", ue3::runtime::NameText(name), label,
+        value ? std::to_string(*value) : std::string("unread"),
+        frame >= 0 ? std::format("the game's icon, frame {}", frame) : std::string("ours"));
+    known.emplace_back(name, frame);
+    return frame;
 }
 #endif
 
@@ -634,6 +657,7 @@ std::optional<Power> Le2Power(ue3::Object* object, bool includeUnlearned) {
     p.name = name;
     p.label = info->label;
     p.info = info;
+    p.gameFrame = GameFrameOf(object, name, info->name);
     p.enabledCount = learned ? 1 : 0;
     p.gameEnabled = CallBool(object, gLe2IsEnabled);
     if (pw::SelfGestureFor(info->label) == pw::SelfGesture::Gun) p.requiredWeapon = Le2AmmoWeaponHeld();
@@ -709,7 +733,7 @@ std::vector<Power> ReadRoster(ue3::Object* pawn, bool includeUnlearned) {
         if (p.info == nullptr) {
             continue;  // melee, healing, the armour emitter...: not on the wheel
         }
-        p.gameIcon = GameIconOf(power, p.name);
+        p.gameFrame = GameFrameOf(power, p.name);
         float const remaining = std::max(0.0f, gCooldownRemaining.Read<float>(power).value_or(0.0f));
         float const total = gTotalCooldown.Read<float>(power).value_or(0.0f);
         p.cooldown = total > 0.01f ? std::clamp(remaining / total, 0.0f, 1.0f) : (remaining > 0.0f ? 1.0f : 0.0f);
@@ -4028,7 +4052,7 @@ std::vector<SquadPower> SquadRoster(ue3::Object* pawn) {
         if (p.info == nullptr) {
             continue;
         }
-        p.gameIcon = GameIconOf(power, p.name);
+        p.gameFrame = GameFrameOf(power, p.name);
         float const remaining = std::max(0.0f, gCooldownRemaining.Read<float>(power).value_or(0.0f));
         float const total = gTotalCooldown.Read<float>(power).value_or(0.0f);
         p.cooldown = total > 0.01f ? std::clamp(remaining / total, 0.0f, 1.0f) : (remaining > 0.0f ? 1.0f : 0.0f);

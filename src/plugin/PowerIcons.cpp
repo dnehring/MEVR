@@ -886,41 +886,95 @@ std::vector<std::uint32_t> Hologram(std::vector<std::uint32_t> const& picture) {
     return out;
 }
 
-std::vector<std::uint32_t> GamePicture(int frame) {
-    // The movie, read and parsed once (the cache game/GameArt writes from the game's memory; none on a game without it).
-    static std::vector<std::uint8_t> bytes;
-    static std::optional<gfx::Movie> movie;
-    static std::uint16_t sprite = 0;
-    // Looked for again every few seconds until found: on a first run game/GameArt writes it a few seconds into the first level.
-    static std::chrono::steady_clock::time_point lookedAt{};
+namespace {
+
+// Where a game's icons are: its movie in the game-art cache (game/GameArt's <Package>.<Object>.gfx) and its icon sprite, by its
+// export name or, unexported (ME2's), as the sprite whose frame labels include every one of `labels`.
+struct GameIconSource {
+    char const* file;
+    char const* exportName;  // or nullptr
+    std::array<char const*, 2> labels;
+};
+GameIconSource const* SourceOf(GameIcons game) {
+    static constexpr GameIconSource kLe1{"GUI_SF_InGameGui.PC_MainWheel.gfx", "IconFiller", {}};
+    static constexpr GameIconSource kLe2{"GUI_SF_ME2_PowerWheel.ME2_PowerWheel.gfx", nullptr, {"Pull", "Shockwave"}};
+    switch (game) {
+    case GameIcons::Le1: return &kLe1;
+    case GameIcons::Le2: return &kLe2;
+    case GameIcons::None: break;
+    }
+    return nullptr;
+}
+
+struct GameIconMovie {
+    std::vector<std::uint8_t> bytes;
+    std::optional<gfx::Movie> movie;
+    std::uint16_t sprite = 0;
+    std::chrono::steady_clock::time_point lookedAt{};
+};
+
+// The game's movie, read and parsed once (none on a game without a cache); looked for again every few seconds until found: on a
+// first run game/GameArt writes it a few seconds into the first level. Null while missing.
+GameIconMovie const* MovieOf(GameIcons game) {
+    GameIconSource const* const source = SourceOf(game);
+    if (source == nullptr) return nullptr;
+    static std::array<GameIconMovie, 3> movies;
+    GameIconMovie& m = movies[static_cast<std::size_t>(game)];
     auto const now = std::chrono::steady_clock::now();
-    if (!movie && (lookedAt == std::chrono::steady_clock::time_point{} || now - lookedAt > std::chrono::seconds(5))) {
-        lookedAt = now;
+    if (!m.movie && (m.lookedAt == std::chrono::steady_clock::time_point{} || now - m.lookedAt > std::chrono::seconds(5))) {
+        m.lookedAt = now;
         char* local = nullptr;
         std::size_t length = 0;
         if (_dupenv_s(&local, &length, "LOCALAPPDATA") == 0 && local != nullptr) {
-            std::filesystem::path const file =
-                std::filesystem::path(local) / "MEVR" / "gameart" / "GUI_SF_InGameGui.PC_MainWheel.gfx";
+            std::filesystem::path const file = std::filesystem::path(local) / "MEVR" / "gameart" / source->file;
             std::free(local);
             std::ifstream in(file, std::ios::binary);
-            bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            m.bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
         }
-        if (!bytes.empty()) {
-            movie = gfx::Movie::Parse(bytes);
-            if (movie) {
-                for (auto const& [id, name] : movie->Exports()) {
-                    if (name == "IconFiller") sprite = id;
+        if (!m.bytes.empty()) {
+            m.movie = gfx::Movie::Parse(m.bytes);
+            if (m.movie && source->exportName != nullptr) {
+                m.sprite = m.movie->Exported(source->exportName).value_or(0);
+            } else if (m.movie) {
+                for (auto const& entry : m.movie->Sprites()) {
+                    std::uint16_t const id = entry.first;
+                    bool every = id != 0;
+                    for (char const* label : source->labels) every = every && m.movie->FrameOf(id, label).has_value();
+                    if (every) {
+                        m.sprite = id;
+                        break;
+                    }
                 }
             }
         }
     }
-    if (!movie || sprite == 0 || frame < 0) return {};
-    auto const bounds = gfx::Bounds(*movie, sprite, frame);
+    return m.movie && m.sprite != 0 ? &m : nullptr;
+}
+
+}  // namespace
+
+int GameIconFrames(GameIcons game) {
+    GameIconMovie const* const m = MovieOf(game);
+    gfx::Sprite const* const sprite = m != nullptr ? m->movie->FindSprite(m->sprite) : nullptr;
+    return sprite != nullptr ? static_cast<int>(sprite->frames.size()) : 0;
+}
+
+std::vector<std::uint32_t> GamePicture(int frame, GameIcons game) {
+    GameIconMovie const* const m = MovieOf(game);
+    if (m == nullptr || frame < 0) return {};
+    gfx::Movie const& movie = *m->movie;
+    std::uint16_t const sprite = m->sprite;
+    if (gfx::Sprite const* const s = movie.FindSprite(sprite); s == nullptr || frame >= static_cast<int>(s->frames.size())) return {};
+    auto const bounds = gfx::Bounds(movie, sprite, frame);
     if (!bounds || bounds->Empty()) return {};
     // Most of the game's icons are about 26 px; at 7.7x they fill about 200 of the 256 (the wider ones, the guns, fit 232).
     float const w = static_cast<float>(bounds->xMax - bounds->xMin) / 20.0f, h = static_cast<float>(bounds->yMax - bounds->yMin) / 20.0f;
     float const scale = std::min(7.7f, 232.0f / std::max({w, h, 1.0f}));
-    gfx::Image const image = gfx::Render(*movie, sprite, frame, scale);
+    // A layer the game draws translucent (ME2's Cryo Blast and Cryo Ammo: the snowflake at 55% behind a solid dot or round) is
+    // lifted to opaque: the hologram keeps only the picture's bright strokes, and the snowflake vanished. Alpha 0 stays 0.
+    gfx::RenderOptions options;
+    options.color.ma = 1.0f / 0.54f;
+    gfx::Image const image = gfx::Render(movie, sprite, frame, scale, options);
     if (image.Empty()) return {};
     std::vector<std::uint32_t> const straight = gfx::Unpremultiplied(image);
     int const n = static_cast<int>(kPixels);

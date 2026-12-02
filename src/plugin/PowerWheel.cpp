@@ -168,12 +168,17 @@ bool EnsureGpu(ID3D11Device* device, ID3D11DeviceContext* context) {
 }
 
 ImTextureID Icon(int id) {
-    // The game's own icon (vr::power_wheel::kGameIconBase + its frame; the owner, 2026-12-01), else ours.
-    bool const game = id >= vr::power_wheel::kGameIconBase;
-    if (!game && (id < 0 || id >= static_cast<int>(icons::Icon::Count))) {
-        id = 0;
+    // The game's own icon (vr::power_wheel::GameIcon(its frame, ours); the owner, 2026-12-01), else ours.
+    bool const game = vr::power_wheel::IsGameIcon(id);
+    int const frame = vr::power_wheel::GameIconFrame(id);
+    int ours = vr::power_wheel::GameIconOurs(id);
+    if (ours < 0 || ours >= static_cast<int>(icons::Icon::Count)) {
+        ours = 0;
     }
-    // A game icon drawn as our generic one (the game-art cache not written yet: a first run) is made again once it is there.
+    if (!game) {
+        id = ours;
+    }
+    // A game icon drawn as ours (the game-art cache not written yet: a first run) is made again once it is there.
     static std::map<int, std::chrono::steady_clock::time_point> standIns;
     auto it = gGpu.icons.find(id);
     if (game && it != gGpu.icons.end()) {
@@ -181,7 +186,7 @@ ImTextureID Icon(int id) {
         auto const now = std::chrono::steady_clock::now();
         if (stand != standIns.end() && now - stand->second > std::chrono::seconds(5)) {
             stand->second = now;
-            if (!icons::GamePicture(id - vr::power_wheel::kGameIconBase).empty()) {
+            if (!icons::GamePicture(frame).empty()) {
                 gGpu.icons.erase(it);
                 standIns.erase(stand);
                 it = gGpu.icons.end();
@@ -189,9 +194,10 @@ ImTextureID Icon(int id) {
         }
     }
     if (it == gGpu.icons.end()) {
-        std::vector<std::uint32_t> picture = game ? icons::GamePicture(id - vr::power_wheel::kGameIconBase) : std::vector<std::uint32_t>{};
+        std::vector<std::uint32_t> picture = game ? icons::GamePicture(frame) : std::vector<std::uint32_t>{};
+        // Ours while the cache is missing, and where the game's frame draws nothing (ME2's 67-73).
         if (game && picture.empty()) standIns[id] = std::chrono::steady_clock::now();
-        if (picture.empty()) picture = icons::Picture(game ? icons::Icon::Generic : static_cast<icons::Icon>(id));
+        if (picture.empty()) picture = icons::Picture(static_cast<icons::Icon>(ours));
         std::vector<std::uint32_t> const pixels = icons::Hologram(picture);
         D3D11_TEXTURE2D_DESC td{};
         td.Width = icons::kPixels;

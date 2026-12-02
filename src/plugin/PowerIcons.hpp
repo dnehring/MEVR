@@ -51,9 +51,23 @@ std::vector<std::uint32_t> Picture(Icon icon);
 // fine scanlines. Same format and size as Picture.
 std::vector<std::uint32_t> Hologram(std::vector<std::uint32_t> const& picture);
 
-// The game's own power icon (the owner, 2026-12-01: "using the games own icons would be best"): frame `frame` of the game wheel's
-// icon sprite (LE1: GUI_SF_InGameGui.PC_MainWheel's IconFiller, from the player's own game-art cache, game/GameArt), drawn by
-// core/gfx, centred in the same picture as Picture's (white art on clear). Empty when the cache or the frame is missing.
-std::vector<std::uint32_t> GamePicture(int frame);
+// The game's own power icons (the owner, 2026-12-01: "using the games own icons would be best"), from the player's own game-art
+// cache (game/GameArt): LE1's GUI_SF_InGameGui.PC_MainWheel's sprite exported as IconFiller (39 frames); LE2's
+// GUI_SF_ME2_PowerWheel.ME2_PowerWheel's icon sprite (74 frames, not exported: found as the sprite whose frame labels name Pull
+// and Shockwave). None on LE3 (its wheel loads each icon from elsewhere) and where nothing names a game.
+enum class GameIcons : std::uint8_t { None, Le1, Le2 };
+#if defined(MEVR_GAME_LE2)
+inline constexpr GameIcons kHostGameIcons = GameIcons::Le2;
+#elif defined(MEVR_GAME_LE3)
+inline constexpr GameIcons kHostGameIcons = GameIcons::None;
+#else
+inline constexpr GameIcons kHostGameIcons = GameIcons::Le1;  // LE1's host, and the offline tools (mevr-vfx-preview)
+#endif
+// Frame `frame` of that game's icon sprite, drawn by core/gfx, centred in the same picture as Picture's (white art on clear).
+// Empty when the cache is missing (looked for again every 5 s: a first run writes it a few seconds into the first level) or the
+// frame draws nothing (ME2's 67-73 are empty in its own movie).
+std::vector<std::uint32_t> GamePicture(int frame, GameIcons game = kHostGameIcons);
+// The sprite's frame count; 0 while the cache is missing.
+int GameIconFrames(GameIcons game = kHostGameIcons);
 
 }  // namespace mevr::host::power_icons

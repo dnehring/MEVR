@@ -522,7 +522,7 @@ int ArmFrozen(int argc, char** argv) {
         header.layers = static_cast<std::uint8_t>(header.layers | vfx::kSkinBands);
         header.meters = static_cast<std::uint8_t>(fills.size());
         std::vector<float> const since = list("--since");
-        // `--icons a,b,..`: each band's power's icon (the emblems; vr::power_wheel's ids, 1000 + the game's frame); `--seconds a,b,..`:
+        // `--icons a,b,..`: each band's power's icon (the emblems; vr::power_wheel's ids, 1000 + 100 x LE1's frame + ours); `--seconds a,b,..`:
         // each one's seconds still to run.
         std::vector<float> const iconIds = list("--icons");
         std::vector<float> const seconds = list("--seconds");

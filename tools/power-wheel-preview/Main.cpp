@@ -607,41 +607,74 @@ int main(int argc, char** argv) {
         Save(out / "icons.png", w, h, OverBackdrop(picture));
     }
 
-    // The game's own icons (the owner, 2026-12-01), from the player's game-art cache when there is one: every frame of LE1's
-    // IconFiller on a tile's glass, and the six biotics' wheel with them (EPowerIcons - 1: Barrier 21, Stasis 23, Lift 22,
-    // Throw 24, Warp 25, Singularity 26).
-    {
+    // The game's own icons (the owner, 2026-12-01), from the player's game-art cache when there is one: every frame of the game's
+    // icon sprite on a tile's glass (an empty tile: the frame draws nothing), and a wheel with them. LE1 (IconFiller): the six
+    // biotics (EPowerIcons - 1: Barrier 21, Stasis 23, Lift 22, Throw 24, Warp 25, Singularity 26). LE2 (ME2_PowerWheel's icon
+    // sprite, SFXPower.Icon - 1): an Adept's six (Throw 24, Pull 42, Warp 25, Singularity 26, Shockwave 49, Slam 45) and an
+    // Engineer's (Overload 51, Incinerate 58, Cryo Blast 59, Combat Drone 41, AI Hacking 5, Barrier 21).
+    struct GameWheel {
+        char const* name;
+        std::array<char const*, 6> labels;
+        std::array<int, 6> frames;
+        std::array<D, 6> disciplines;
+    };
+    struct GameSet {
+        icons::GameIcons game;
+        char const* file;
+        char const* prefix;
+        std::vector<GameWheel> wheels;
+    };
+    std::vector<GameSet> const sets = {
+        {icons::GameIcons::Le1, "GUI_SF_InGameGui.PC_MainWheel.gfx", "",
+            {{"biotic-six-game", {"Barrier", "Stasis", "Lift", "Throw", "Warp", "Singularity"}, {21, 23, 22, 24, 25, 26},
+                {D::Biotic, D::Biotic, D::Biotic, D::Biotic, D::Biotic, D::Biotic}}}},
+        {icons::GameIcons::Le2, "GUI_SF_ME2_PowerWheel.ME2_PowerWheel.gfx", "me2-",
+            {{"me2-adept-game", {"Throw", "Pull", "Warp", "Singularity", "Shockwave", "Slam"}, {24, 42, 25, 26, 49, 45},
+                 {D::Biotic, D::Biotic, D::Biotic, D::Biotic, D::Biotic, D::Biotic}},
+                {"me2-engineer-game", {"Overload", "Incinerate", "Cryo Blast", "Combat Drone", "AI Hacking", "Barrier"},
+                    {51, 58, 59, 41, 5, 21}, {D::Tech, D::Tech, D::Tech, D::Tech, D::Tech, D::Biotic}}}},
+    };
+    for (GameSet const& set : sets) {
         std::map<int, ComPtr<ID3D11ShaderResourceView>> game;
         auto gameIcon = [&](int frame) -> ImTextureID {
             auto it = game.find(frame);
             if (it == game.end()) {
-                std::vector<std::uint32_t> const picture = icons::GamePicture(frame);
+                std::vector<std::uint32_t> const picture = icons::GamePicture(frame, set.game);
                 it = game.emplace(frame, picture.empty() ? nullptr : Texture(gpu, icons::Hologram(picture), icons::kPixels)).first;
             }
             return static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(it->second.Get()));
         };
-        if (icons::GamePicture(0).empty()) {
-            std::printf("no game-art cache (GUI_SF_InGameGui.PC_MainWheel.gfx): the game's icons not drawn\n");
-        } else {
-            int const count = 39, columns = 8, rows = (count + columns - 1) / columns;
-            unsigned const cell = 160, w = cell * columns, h = cell * static_cast<unsigned>(rows);
-            Picture const sheet = Render(gpu, w, h,
-                [&](ImDrawList* dl) {
-                    for (int i = 0; i < count; ++i) {
-                        float const x = static_cast<float>((i % columns) * static_cast<int>(cell));
-                        float const y = static_cast<float>((i / columns) * static_cast<int>(cell));
-                        dl->AddRectFilled({x + 6.0f, y + 6.0f}, {x + cell - 6.0f, y + cell - 6.0f}, IM_COL32(10, 24, 56, 220), 6.0f);
-                        dl->AddRect({x + 6.0f, y + 6.0f}, {x + cell - 6.0f, y + cell - 6.0f}, IM_COL32(92, 158, 255, 255), 6.0f, 0, 2.0f);
-                        if (ImTextureID const t = gameIcon(i)) dl->AddImage(ImTextureRef(t), {x + 18.0f, y + 12.0f}, {x + cell - 18.0f, y + cell - 24.0f});
-                        dl->AddText(gpu.fonts.label, 18.0f, {x + 12.0f, y + cell - 26.0f}, IM_COL32(230, 238, 255, 255), std::to_string(i).c_str());
-                    }
-                },
-                true);
-            Save(out / "game-icons.png", w, h, OverBackdrop(sheet));
+        int const count = icons::GameIconFrames(set.game);
+        if (count == 0) {
+            std::printf("no game-art cache (%s): the game's icons not drawn\n", set.file);
+            continue;
+        }
+        int const columns = 10, rows = (count + columns - 1) / columns;
+        unsigned const cell = 160, w = cell * columns, h = cell * static_cast<unsigned>(rows);
+        Picture const sheet = Render(gpu, w, h,
+            [&](ImDrawList* dl) {
+                for (int i = 0; i < count; ++i) {
+                    float const x = static_cast<float>((i % columns) * static_cast<int>(cell));
+                    float const y = static_cast<float>((i / columns) * static_cast<int>(cell));
+                    dl->AddRectFilled({x + 6.0f, y + 6.0f}, {x + cell - 6.0f, y + cell - 6.0f}, IM_COL32(10, 24, 56, 220), 6.0f);
+                    dl->AddRect({x + 6.0f, y + 6.0f}, {x + cell - 6.0f, y + cell - 6.0f}, IM_COL32(92, 158, 255, 255), 6.0f, 0, 2.0f);
+                    if (ImTextureID const t = gameIcon(i)) dl->AddImage(ImTextureRef(t), {x + 18.0f, y + 12.0f}, {x + cell - 18.0f, y + cell - 24.0f});
+                    dl->AddText(gpu.fonts.label, 18.0f, {x + 12.0f, y + cell - 26.0f}, IM_COL32(230, 238, 255, 255), std::to_string(i).c_str());
+                }
+            },
+            true);
+        Save(out / (std::string(set.prefix) + "game-icons.png"), w, h, OverBackdrop(sheet));
+        int empty = 0;
+        for (int i = 0; i < count; ++i) empty += gameIcon(i) == ImTextureID{} ? 1 : 0;
+        std::printf("%s: %d frames, %d draw nothing\n", set.file, count, empty);
+        for (GameWheel const& g : set.wheels) {
             draw::WheelView v = six;
-            int const frames[6] = {21, 23, 22, 24, 25, 26};
-            for (int i = 0; i < 6; ++i) v.entries[static_cast<std::size_t>(i)].icon = gameIcon(frames[i]);
-            wheel(v, "biotic-six-game", true);
+            for (std::size_t i = 0; i < 6; ++i) {
+                v.entries[i].label = g.labels[i];
+                v.entries[i].discipline = g.disciplines[i];
+                v.entries[i].icon = gameIcon(g.frames[i]);
+            }
+            wheel(v, g.name, true);
         }
         game.clear();
     }

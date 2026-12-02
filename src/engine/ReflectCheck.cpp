@@ -2983,6 +2983,11 @@ void CheckLe2Squad() {
     PARMS(ABioPawn_eventOnPowerOrdered_Parms, "SFXGame.BioPawn.OnPowerOrdered");
     // A power's kind (game/PowerWheel: EBioPowerType 3, PARTY, is a self power: it targets the caster).
     CheckField("SFXGame.SFXPower", "PowerType", SDK_FIELD(USFXPower, PowerType));
+    // Its own icon (game/PowerWheel: the frame + 1 of ME2_PowerWheel's icon sprite) and the movie's bytes for the host (game/GameArt).
+    CheckField("SFXGame.SFXPower", "Icon", SDK_FIELD(USFXPower, Icon));
+    CheckClass<UGFxMovieInfo>("GFxUI.GFxMovieInfo");
+    // The engine's array property says 20 bytes (seen 2026-12-02); the SDK declares a 16-byte TArray and pads 4 after it.
+    CheckField("GFxUI.GFxMovieInfo", "RawData", SDK_AT(offsetof(UGFxMovieInfo, RawData), 20));
     CheckFunction("SFXGame.SFXPower.IsEnabled");
     CheckFunction("SFXGame.SFXPower.GetCooldownRemaining");
     CheckFunction("SFXGame.SFXPowerManager.HasPowerBeenEvolved");

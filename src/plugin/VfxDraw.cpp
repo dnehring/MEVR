@@ -938,11 +938,12 @@ bool Renderer::EnsureEmblemAtlas(vr::vfx::Frame const& frame) {
     for (int i = 0; i < frame.emblemCount && i < vr::vfx::kMaxEmblems; ++i) {
         std::int32_t const icon = frame.emblems[static_cast<std::size_t>(i)].icon;
         if (emblemIcons_[static_cast<std::size_t>(i)] == icon) continue;
-        // The game's own icon (vr::power_wheel::kGameIconBase + its frame) where the cache has it, else ours.
+        // The game's own icon (vr::power_wheel::GameIcon(its frame, ours)) where the cache has it, else ours.
         std::vector<std::uint32_t> pixels;
-        if (icon >= vr::power_wheel::kGameIconBase) pixels = power_icons::GamePicture(icon - vr::power_wheel::kGameIconBase);
+        if (vr::power_wheel::IsGameIcon(icon)) pixels = power_icons::GamePicture(vr::power_wheel::GameIconFrame(icon));
         if (pixels.empty()) {
-            int const ours = icon >= 0 && icon < static_cast<int>(power_icons::Icon::Count) ? icon : 0;
+            int const mine = vr::power_wheel::GameIconOurs(icon);
+            int const ours = mine >= 0 && mine < static_cast<int>(power_icons::Icon::Count) ? mine : 0;
             pixels = power_icons::Picture(static_cast<power_icons::Icon>(ours));
         }
         if (pixels.size() != static_cast<std::size_t>(kCell) * kCell) continue;

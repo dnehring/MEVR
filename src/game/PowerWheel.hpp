@@ -68,7 +68,7 @@ struct SquadPower {
     vr::power_wheel::PowerInfo const* info = nullptr;  // never null in the list
     float cooldown = 0.0f;          // 0..1 of its cooldown still to run
     bool enabled = true;            // the game would let it be used now
-    std::int32_t icon = 0;          // what its tile shows: the game's own icon where there is one (vr::power_wheel::kGameIconBase)
+    std::int32_t icon = 0;          // what its tile shows: the game's own icon where there is one (vr::power_wheel::GameIcon)
 };
 std::vector<SquadPower> SquadRoster(ue3::Object* pawn);
 // Every power on the squadmate, on the wheel or not and why (ME1: the label, m_nEnabled, the table's name; the sequels: learned,

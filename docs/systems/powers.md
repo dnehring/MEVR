@@ -65,17 +65,35 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
   controller guide has a Powers group (`guide_pick`, `guide_cast`, `guide_self`; X is "Power wheel"). The game's own Biomass from the game-art cache (Rajdhani without it), icons through
   `power_icons::Hologram`. **The game's own icons** (the owner, 2026-12-01: "using the games own icons would be best"): on ME1
   each power's `BioPower.GetPowerIcon` (the game's EPowerIcons, asked once per power) picks frame `value - 1` of the game wheel's
-  icon sprite (`GUI_SF_InGameGui.PC_MainWheel`'s `IconFiller`: 39 vector frames, the powers, ammo, weapons, armour), sent as
-  `vr::power_wheel::kGameIconBase + frame` on the wheel's tiles, the squad's wheel, the lock marker and the arm's badges; the host
-  draws that frame from the player's own game-art cache through core/gfx (`power_icons::GamePicture`), ours (painted) while the
-  cache is missing (looked for again every 5 s: a first run writes it a few seconds into the first level). Our own tiles (the
-  Biotics and Tech tiles, No power) keep ours. ME2 and ME3 not yet (looked into offline, 2026-12-01, `mevr-rig movie`):
-  ME2's are vector art too, in its own wheel's movie (`GUI_SF_ME2_PowerWheel.ME2_PowerWheel`, Startup_INT, always loaded): a sprite
-  (id 150, not exported) of 74 frames labelled by power (Drone@41, Pull@42 ... Biotic Charge@64, Fortification@65; ME1's set
-  carried over below 41), each power's `SFXPower.Icon` its frame (the offset to check in the game); frames 67-73 (Phase Shift,
-  Overcharge...) draw nothing through core/gfx yet. ME2's `PC_MainWheel` holds ME1's 39 unchanged (unused). ME3's wheel loads each
-  power's icon by a resource string (`SFXGUIValue_PowerIcon.sIconResource`, frame `nIcon`) from a movie not in its Startup: its name
-  is to be read in the game. a two-level bloom (`plugin/Glow`, its own device
+  icon sprite (`GUI_SF_InGameGui.PC_MainWheel`'s `IconFiller`: 39 vector frames, the powers, ammo, weapons, armour); **on ME2**
+  (2026-12-02) each power's `SFXPower.Icon` (a field, read once per power name; log `power wheel: <name> (<tile>): SFXPower.Icon N
+  -> the game's icon, frame N-1`) picks frame `Icon - 1` of ME2's own wheel's icon sprite (`GUI_SF_ME2_PowerWheel.ME2_PowerWheel`,
+  Startup_INT, always loaded: a sprite not exported, id 150 in the shipped movie, found by its frame labels Pull and Shockwave; 74
+  frames labelled by power, Drone@41, Pull@42 ... Biotic Charge@64, Fortification@65, Passive@66). The rule is ME1's: the power
+  census's defaults put every power on its label (Pull's Icon 43 on Pull@42, CombatDrone 42 on Drone@41, Shockwave 50 on
+  Shockwave@49, BioticCharge 65 on Biotic Charge@64, Throw 25, Warp 26, Singularity 27 and Barrier 22 on ME1's frames 24, 25, 26, 21),
+  and the game confirmed it on the fake headset (2026-12-02, session `20261202-001400-963-LE2-power-icons`: Save 4's Soldier, then
+  tools/qa-combos' Adept and Engineer, `mevr powerwheel biotics off`, `tech off` and `unlearned on` so every power had its own
+  tile, `powers.ps1 -Only look`): seventeen powers read their Icon live (AI Hacking 6, First Aid 21, Throw 25, Warp 26, Singularity
+  27, Combat Drone 42, Pull 43, Concussive Shot 44, Disruptor Ammo 45, Slam 46, Shockwave 50, Overload 52, Cryo Ammo 56, Incendiary
+  Ammo 57, Incinerate 59, Cryo Blast 60, Adrenaline Rush 63; no evolved instance among them: in the census no evolution sets its
+  own Icon, so it keeps its base's) and every tile showed its
+  own power's picture (Icon itself would have put Power Armor on Adrenaline Rush). The movie the game wrote to the cache is byte
+  for byte `mevr-rig movie`'s export. The frame goes out as `vr::power_wheel::GameIcon(frame, ours)` (our painted icon in the low
+  digits) on the wheel's tiles, the squad's wheel, the lock marker and the arm's badges; the host draws the frame from the
+  player's own game-art cache through core/gfx (`power_icons::GamePicture(frame, game)`: each game's movie file and sprite; a
+  layer the game draws translucent is lifted to opaque first, alpha times 1/0.54, since the hologram keeps only bright strokes:
+  ME2's Cryo Blast and Cryo Ammo snowflakes at 55% had vanished, and ME1's frames 31, 32 and 38 gained their faint layers),
+  **ours** (that power's painted one, not the generic) while the cache is missing (looked for again every 5 s: a first run writes
+  it a few seconds into the first level, game/GameArt, ME2's one movie since 2026-12-02) and where the game's frame draws
+  nothing. ME2's sprite is only partly filled: frames 1-4, 6-8, 10-19, 23, 29-31, 33-34 and 36-40 are empty (ME1's slots ME2
+  doesn't use: its ShieldBoost, Icon 12, and Carnage, Icon 16, land there, neither in a class's table, tools/qa-combos'
+  classes.json, so ours would stand in), and 67-73 (Phase Shift, Toxic
+  Rounds, Concussive Rounds, Implant Overdrive, Krogan Regeneration, Overcharge, Detonation Drone) hold nothing in the shipped
+  movie (only a label and `stop()`; no DLC replaces the movie): placeholders no power's Icon names (the census: 4 to 67), not a
+  core/gfx gap. Our own tiles (the Biotics and Tech tiles, No power) keep ours. ME2's `PC_MainWheel` holds ME1's 39 unchanged
+  (unused). ME3 not yet: its wheel loads each power's icon by a resource string (`SFXGUIValue_PowerIcon.sIconResource`, frame
+  `nIcon`) from a movie not in its Startup: its name is to be read in the game. a two-level bloom (`plugin/Glow`, its own device
   context state) adds light in the premultiplied quad. Offline look: `mevr-power-wheel-preview`. Tests: `tests/PowerWheelTests.cpp`
   (`RunPowerWheelTests`). Console: `mevr powerwheel [open|hand x y|pick n|equip|close|roster]` (no tracked controllers needed). **Biotics
   by gesture** (research/88, every game, on by default: `[PowerWheel] biotics`): one Biotics tile replaces the biotic powers the
