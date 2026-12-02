@@ -413,8 +413,12 @@ host's own renderer, in seconds.
      recharges. The owner on those: "the icons were somewhat hovering and were further into the forearm and hand. What you created
      looks pretty sloppy so far" (plates of uneven size up the whole arm, two touching by the elbow). Then capsule badges in two lists (forearm, hand): the owner, 2026-12-02: "please follow the concept art where it just has
      the icon and the fill. You added a border and container ... The location on the body is significant, since it acts like
-     'zones'". Now (`vr::vfx::Emblem`, `AppendEmblems`, the renderer's `EmblemVS`/`EmblemPS`): **each power has a zone** of the
-     forearm and the hand (`ArmLayout`: from just below the elbow, along 0.15, to the knuckles, 1.40, the hand's end first; the
+     'zones'". Then one badge at each power's zone along the arm: the owner, "It has them somewhat grouped on the hand and forearm. Yours is
+     somewhat haphazardly placed". Now **two groups** as in the concept (`AppendEmblems`): the first half of the powers a row across
+     the forearm (along 0.58), the rest a row across the back of the hand (1.22; three or fewer all on the forearm), 3.6 cm apart
+     over the arm's face, each badge 4.6 cm wide, the group's middle the point there most facing the eyes when the badges first
+     show, kept as the arm turns, moved to the side in view after a second turned away. Before that (`vr::vfx::Emblem`, the
+     renderer's `EmblemVS`/`EmblemPS`): **each power has a zone** of the forearm and the hand (`ArmLayout`: from just below the elbow, along 0.15, to the knuckles, 1.40, the hand's end first; the
      meter bands are these zones, the upper arm full and unmetered, blending in over a tenth of the arm), and its **badge at its
      zone's middle**, hovering 0.8 cm over the armour and facing the eyes: just the power's icon (the game's own, from a 3 x 3 atlas
      painted by `power_icons`) and beside it a ")" arc round its right side, lit from the top as far as the power has recharged,

@@ -1913,85 +1913,117 @@ void AppendLightKnots(ShellPoint const* points, std::size_t count, std::vector<R
     }
 }
 
-// The badges (stage 4): each power's at its own zone of the arm (the owner, 2026-12-01: "the location on the body is significant,
-// since it acts like zones"; the concepts put them on the forearm and the hand: no lists, no containers): hovering a little over the
-// armour in its zone's middle, facing the eyes, just the power's icon and the arc of its refill (the renderer's emblem pass). Its
-// spot is the shell's point there most facing the eyes when the badges first show, kept so it rides on that spot of the armour as
-// the arm turns, and moved to the side in view once that spot has been turned away for a second. Render thread only (both eyes of
-// a frame take the first eye's choice).
+// The badges (stage 4), grouped as the concept groups them (the owner, 2026-12-02: "It has them somewhat grouped on the hand and
+// forearm. Yours is somewhat haphazardly placed"; the forearm and the hand are the zones): the first half of the powers a group on
+// the forearm, the rest a group on the back of the hand (three or fewer all on the forearm); in each group the badges side by side
+// across the arm at one place along it, evenly spaced over the arm's face, each hovering a little over the armour and facing the
+// eyes, just the power's icon and the arc of its refill (the renderer's emblem pass). A group's middle is the shell's point at its
+// place most facing the eyes when the badges first show, its rows the points across the arm from there; kept so the group rides on
+// that spot of the armour as the arm turns, and moved to the side in view once its middle has been turned away for a second.
+// Render thread only (both eyes of a frame take the first eye's choice).
 void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::size_t count, ArmLayout const& arm, XrVector3f eye,
                    float t, Settings const& s, Frame& out) {
-    constexpr float kHover = 0.008f;  // metres off the armour
-    struct Spot {
-        std::size_t at = 0;
-        float hiddenSince = -1.0f;  // turned away since (-1: in view)
+    constexpr float kForearm = 0.58f, kHand = 1.22f;  // the groups' places along the arm (1 the wrist)
+    constexpr float kRow = 0.036f;                    // metres between badges across the arm
+    constexpr float kHover = 0.008f;                  // metres off the armour
+    struct Group {
+        std::array<std::size_t, kMaxEmblems> at{};  // each badge's shell point
+        int rows = 0;
+        std::size_t middle = 0;
+        float hiddenSince = -1.0f;                  // its middle turned away since (-1: in view)
     };
     struct Pick {
         std::size_t points = 0;
         int meters = 0;
         float lastT = -1e9f;
-        std::array<Spot, kMaxEmblems> spots{};
+        std::array<Group, 2> groups{};
     };
     static Pick pick;
     int const n = std::min(arm.meters, kMaxEmblems);
     if (n <= 0) return;
-    float const span = (arm.hi - arm.lo) / static_cast<float>(n);
-    auto middleOf = [&](int i) { return arm.hi - (static_cast<float>(i) + 0.5f) * span; };
-    // A zone's spot: the point near its middle most facing the eyes.
-    auto choose = [&](Spot& spot, int i) {
-        float const middle = middleOf(i);
-        std::size_t best = count;
-        float bestScore = -1e9f;
+    int const onForearm = n <= 3 ? n : (n + 1) / 2;
+    int const rows[2] = {onForearm, n - onForearm};
+    float const places[2] = {kForearm, kHand};
+    XrVector3f const hand = TowardHand(points, count);
+    auto cross = [](XrVector3f a, XrVector3f b) { return XrVector3f{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
+    // A group: its middle (the point near `along` most facing the eyes), then its badges across the arm from there, each the
+    // surface's point nearest its even step across (so they stay on the armour round its curve).
+    auto choose = [&](Group& g, float along, int wanted) {
+        g.rows = 0;
+        g.middle = count;
+        float best = -1e9f;
         for (std::size_t k = 0; k < count; ++k) {
             ShellPoint const& p = points[k];
-            if ((p.kind & kShellLine) != 0 || std::fabs(p.along - middle) > 0.3f * span) continue;
-            float const score = Facing(p, eye) - 1.5f * std::fabs(p.along - middle) / span;
-            if (score > bestScore) bestScore = score, best = k;
+            if ((p.kind & kShellLine) != 0 || std::fabs(p.along - along) > 0.06f) continue;
+            float const score = Facing(p, eye) - 4.0f * std::fabs(p.along - along);
+            if (score > best) best = score, g.middle = k;
         }
-        spot.at = best;
-        spot.hiddenSince = -1.0f;
+        if (g.middle >= count || wanted <= 0) return;
+        ShellPoint const& m = points[g.middle];
+        XrVector3f across = cross(Length(hand) > 0.5f ? hand : XrVector3f{0.0f, 1.0f, 0.0f}, m.normal);
+        float const al = Length(across);
+        if (al < 1e-4f) return;
+        across = Mul(across, 1.0f / al);
+        for (int r = 0; r < wanted; ++r) {
+            float const offset = (static_cast<float>(r) - 0.5f * static_cast<float>(wanted - 1)) * kRow;
+            XrVector3f const want = Add(m.pos, Mul(across, offset));
+            std::size_t nearest = g.middle;
+            float nearestD = 1e9f;
+            for (std::size_t k = 0; k < count; ++k) {
+                ShellPoint const& p = points[k];
+                if ((p.kind & kShellLine) != 0 || std::fabs(p.along - along) > 0.10f) continue;
+                float const d = Length(Sub(p.pos, want));
+                if (d < nearestD) nearestD = d, nearest = k;
+            }
+            g.at[static_cast<std::size_t>(g.rows++)] = nearest;
+        }
+        g.hiddenSince = -1.0f;
     };
     bool const fresh = pick.points != count || pick.meters != n || t - pick.lastT > 2.0f || t < pick.lastT;
     if (fresh) {
         pick.points = count;
         pick.meters = n;
-        for (int i = 0; i < n; ++i) choose(pick.spots[static_cast<std::size_t>(i)], i);
+        for (int gi = 0; gi < 2; ++gi) choose(pick.groups[static_cast<std::size_t>(gi)], places[gi], rows[gi]);
     }
     pick.lastT = t;
-    XrVector3f const hand = TowardHand(points, count);
-    for (int i = 0; i < n; ++i) {
-        Spot& spot = pick.spots[static_cast<std::size_t>(i)];
-        if (spot.at < count) {
-            bool const away = Facing(points[spot.at], eye) < 0.0f;
+    int power = 0;
+    for (int gi = 0; gi < 2; ++gi) {
+        Group& g = pick.groups[static_cast<std::size_t>(gi)];
+        if (rows[gi] <= 0) continue;
+        if (g.middle < count) {
+            bool const away = Facing(points[g.middle], eye) < 0.0f;
             if (!away) {
-                spot.hiddenSince = -1.0f;
-            } else if (spot.hiddenSince < 0.0f) {
-                spot.hiddenSince = t;
-            } else if (t - spot.hiddenSince > 1.0f) {
-                choose(spot, i);
+                g.hiddenSince = -1.0f;
+            } else if (g.hiddenSince < 0.0f) {
+                g.hiddenSince = t;
+            } else if (t - g.hiddenSince > 1.0f) {
+                choose(g, places[gi], rows[gi]);
             }
         }
-        if (spot.at >= count) continue;
-        ShellPoint const& p = points[spot.at];
-        XrVector3f up = Sub(hand, Mul(p.normal, Dot(hand, p.normal)));
-        if (Length(up) < 1e-4f) {
-            XrVector3f const ref = std::fabs(p.normal.y) < 0.9f ? XrVector3f{0.0f, 1.0f, 0.0f} : XrVector3f{1.0f, 0.0f, 0.0f};
-            up = Sub(ref, Mul(p.normal, Dot(ref, p.normal)));
+        for (int r = 0; r < g.rows; ++r, ++power) {
+            std::size_t const k = g.at[static_cast<std::size_t>(r)];
+            if (k >= count || power >= n) continue;
+            ShellPoint const& p = points[k];
+            XrVector3f up = Sub(hand, Mul(p.normal, Dot(hand, p.normal)));
+            if (Length(up) < 1e-4f) {
+                XrVector3f const ref = std::fabs(p.normal.y) < 0.9f ? XrVector3f{0.0f, 1.0f, 0.0f} : XrVector3f{1.0f, 0.0f, 0.0f};
+                up = Sub(ref, Mul(p.normal, Dot(ref, p.normal)));
+            }
+            float const ul = Length(up);
+            Emblem e;
+            e.pos = Add(p.pos, Mul(p.normal, kHover));
+            e.normal = p.normal;
+            e.up = ul > 1e-4f ? Mul(up, 1.0f / ul) : XrVector3f{0.0f, 1.0f, 0.0f};
+            e.fill = std::clamp(header.fill[power], 0.0f, 1.0f);
+            e.since = header.since[power];
+            e.seconds = std::max(0.0f, header.seconds[power]);
+            // Seen from behind the arm's surface there: gone (ME1 gives no depth to hide it behind the arm).
+            e.alpha = Ss(-0.05f, 0.25f, Facing(p, eye));
+            e.zone = arm.Zone(places[gi] < 1.0f ? 0.45f : 1.2f, 0.0f) + 0.25f * static_cast<float>(r);
+            e.icon = header.icon[power];
+            if (e.alpha <= 0.01f || out.emblemCount >= kMaxEmblems) continue;
+            out.emblems[static_cast<std::size_t>(out.emblemCount++)] = e;
         }
-        float const ul = Length(up);
-        Emblem e;
-        e.pos = Add(p.pos, Mul(p.normal, kHover));
-        e.normal = p.normal;
-        e.up = ul > 1e-4f ? Mul(up, 1.0f / ul) : XrVector3f{0.0f, 1.0f, 0.0f};
-        e.fill = std::clamp(header.fill[i], 0.0f, 1.0f);
-        e.since = header.since[i];
-        e.seconds = std::max(0.0f, header.seconds[i]);
-        // Seen from behind the arm's surface there: gone (ME1 gives no depth to hide it behind the arm).
-        e.alpha = Ss(-0.05f, 0.25f, Facing(p, eye));
-        e.zone = arm.Zone(middleOf(i), 0.0f);
-        e.icon = header.icon[i];
-        if (e.alpha <= 0.01f || out.emblemCount >= kMaxEmblems) continue;
-        out.emblems[static_cast<std::size_t>(out.emblemCount++)] = e;
     }
     (void)s;
 }

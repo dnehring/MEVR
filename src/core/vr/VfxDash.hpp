@@ -188,7 +188,7 @@ struct Emblem {
     XrVector3f pos{};           // the badge's centre, hovering over the armour
     XrVector3f normal{};        // the armour's outward normal under it (unit)
     XrVector3f up{};            // along the surface toward the hand (unit; the renderer faces the badge to the eyes)
-    float size = 0.038f;        // metres wide (its height two thirds of that)
+    float size = 0.046f;        // metres wide (its height two thirds of that)
     float row = 0.0f;           // (unused since the badges sit at their zones)
     float fill = 1.0f;          // 0 just cast .. 1 ready
     float since = 1e3f;         // seconds since it was ready again (the flash)
