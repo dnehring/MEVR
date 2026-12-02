@@ -143,3 +143,22 @@ instance whose texture is our render target (the cockpit's live picture) is the 
 2. The readout's carrier: the bracer's panels (recommended) / icons as decals straight on the armour / both.
 3. When it shows: the bracer always worn and dim, brightening when looked at or with the focus (recommended) / only when looked at.
 4. The bracer's material: hardlight like the omni-tool (recommended: it survives every armour) / solid plates.
+
+## 7. The owner's lean to the engine route, and the game's own effects it can reuse (2026-12-01)
+
+The owner: "I think the engine asset is likely a better bet, what do you think? Is there existing game vfx we would leverage?" Agreed,
+on one condition: not a new asset modelled from nothing (that is the route with the material wall and the fit over every armour), but
+the game's own effects, which BioWare already made to work on every armour, reused:
+
+| Piece of the concept | The game's own effect | What it gives | What is unknown |
+| --- | --- | --- | --- |
+| Energy in the armour | The pawn effects materials: every character material ships `CombinedEffect_EMT_*` variants (ME1: `EMT_B_BioticMode` 9, Lift 10, Throw 11, Warp 12, Stasis 15, `EMT_HoloWipe` 30; research/57 lines 128-131), switched by `BioPawn.SetEffectsMaterialType` and dimmed by `SetFractionOfEffectsMaterialEnabled`; the sequels' `RvrEffectsMaterialUser` (research/trilogy-hair lines 255-259). Barrier already shows as "a sheen on the arms and the gun" in all three games (research/86 section 10.2) | The armour's own material lit with biotics: on every armour piece and DLC by construction, the engine's depth, stereo and bloom | It covers the whole pawn (the legs seen looking down too); whether the sequels' separate armour pieces let it stay on the arms; never tried on Shepard in first person |
+| Light spilling off the hand | The caster crusts: ME1's purple crackle on the tracked left hand (0.3-0.9 s), ME2's charge burning on the left arm (0.05-0.35 s), ME3's orb at the fingertips (research/86 section 10.2) | Native particles on the hand's bones | Which templates stay on the hand alone (the Charge's covers the pawn: research/88 lines 185-190); held for the focus's length rather than a cast's |
+| The readout (icons, cooldown) | The omni-tool's hologram gauntlet: ME1/ME2 `Mesh.OmniArm` as mesh particles at `LeftElbowTwist2` with `HologramType1/2` (`TTMain`, `TTRing02`), ME3's `OmniTool_LeftFull_VCFX_M` (game/OmniTool) | BioWare's own gauntlet, fitted to every armour, in the game's hologram look | A biotic version needs its own material on the emitter: a copy of the template with our instance of the hologram parent (violet, our icon texture or a render target we paint, research/47 line 359); LE1's `ParticleSystemComponent` has `InstanceParameters`/`SetMaterialParameter` but no per-emitter override list, so the copy is the likelier way; ME3's effect is another system |
+
+A spike before any art, each step a console probe and a snapshot on the fake headset (`mevr omnitool params` already lists the
+gauntlet's emitters, modules and material parameters): (1) the biotic effects material on Shepard in first person (ME1
+`SetEffectsMaterialType(EMT_B_BioticMode)` with a fraction; on the sequels the call Barrier makes, found with `mevr calltrace`), how it
+looks on the arms and whether it can be kept off the legs; (2) a caster crust held on the left hand; (3) the omni-tool gauntlet
+spawned with our own instance of its hologram material in violet. Our renderer stays only for what the game can't draw (the seconds
+as text, if wanted).
