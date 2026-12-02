@@ -252,3 +252,72 @@ not run, its renderer has the same VFX path); armour outside Shepard's packages 
 **Next:** the biotic look drawn on the shell (section 3's skin, now on the real surface): the plates' seams found from the shell's
 curvature with energy run along them, a sheen at grazing angles, light spilled onto the plates around them, the cooldown as bands
 from wrist to elbow; MEVR Setup building the shells as it builds the body spheres (`src/install/Bodies`).
+
+## 10. Building the look: intention, a judge at every stage (the owner's rule, 2026-12-01)
+
+The owner, on starting the look: "be sure that you have a judge at each stage of development against the concept art along with
+intention for your development process". So every stage below states its intention first (what it is for in the concept, how it
+will be built, what passing looks like), and ends with a judge's verdict on in-game snapshots, recorded here before the next stage
+starts.
+
+**The concept art** (the owner's, 2026-12-01; local only, `concept/` is gitignored): `concept/biotic-arm-channels.png` (the one to
+build: dark plated armour with violet-blue energy inlaid in channels between the plates along the forearm, a glowing band at the
+wrist, emblem panels with power icons set into the forearm's plates, icons on the back of the hand and a finger, energy continuing
+onto the hand in finer veins, light spilling off the fingers in arcs and wisps) and `concept/biotic-arm-badges.png` (the first:
+energy wrapped round the whole arm, badges with a power icon, a countdown and a fill arc per power). The owner judged the first
+overlay against them as floating discrete menus (section 1); the channels concept is the target, the badges' per-power countdown is
+the readout's job.
+
+**The rubric** (scores 0-5 each; a stage is judged on its own lines and on R1, which no stage may lower):
+
+| | Line | What the concept shows |
+| --- | --- | --- |
+| R1 | Seated | The energy belongs to the armour: it follows the plates' own forms, in front of or between them, never hovering beside the arm, in every pose |
+| R2 | Channels | Bright channels run along the forearm between the plates and branch toward the wrist: a white-blue core inside a violet halo, fine electric filaments in them |
+| R3 | Plates stay plates | The armour stays dark metal between the channels: energy in its seams, not a sheen over everything |
+| R4 | Light | The plates beside a channel catch its light on their edges; the energy lights what is round it |
+| R5 | Wrist and hand | A bright band round the wrist; the energy continues onto the back of the hand and the fingers in finer veins, light spilling off the fingertips |
+| R6 | Readout | Each power has a place on the arm (an emblem panel set into a plate) whose readiness can be read |
+| R7 | Fidelity | Layered, animated (energy flows along the channels), bloomed; no flat dots, jaggies or flicker |
+| R8 | Comfort | Readable at arm's length in the headset, not glaring, steady in stereo |
+
+**The judge:** an agent of its own for each stage, given the two concept images, this rubric, the stage's intention and the stage's
+sheets, and not my reading of them (so its verdict isn't anchored on mine): it scores the stage's lines and R1, says what most
+separates the result from the concept and the three changes that would close the gap most, and passes or fails the stage's
+intention. A failed stage gets up to two rounds of its fixes before it goes to the owner as it is, with the verdicts.
+
+**The sheets:** ME1 at UNC20 (`fake-headset-session.ps1`), the three poses of section 8, Shepard's medium armour and the heavy armour
+put on him (`mevr armfx wear auto`); ME2 at the stages that change what the host draws (1 and 4), its N7 armour and a medium one.
+Between game runs, the stage is worked on frozen frames: the probe writes the posed shell beside a bare snapshot of the same held
+pose, and `mevr-vfx-preview` draws the stage's effect over that snapshot with the snapshot's own eye pose and field of view, the
+host's own renderer, in seconds.
+
+**The stages and their intentions:**
+
+1. **Energy in the seams** (R1, R2, R3, R4, R7). For the concept's channels. Each armour's plate lines found from its own mesh in the cut
+   (hard edges between faces, the open borders of separately modelled plates, creases), chained into lines along the forearm and the
+   back of the hand, sent with the posed shell; the host draws a hot core in a violet halo along each line with pulses flowing toward
+   the hand. Passes if on both armours the energy follows that armour's own lines (two different patterns), reads as inlaid, and the
+   plates between stay dark. Risk: a low-poly armour whose plates are only in its textures has few hard edges; then its lines come
+   from its textures' plate gaps (a stage 1b).
+   - **Round 1, the mesh's lines:** too few (ME1 medium 4 chains, heavy 1, ME2's N7 sleeves and medium armour none): the plates are in
+     the textures. **Stage 1b:** the lines traced in each armour's normal map (`TextureLines.cs`: the steep texels inside the arm's own
+     texture area, closed, thinned, traced, each point tied to its face; ME1 medium 42 lines of 104 cm, heavy 53 of 138 cm, ME2 N7 179
+     of 272 cm, medium 66 of 209 cm; they lie on the plates' edges and grooves, the forearm's long groove among them).
+   - **Round 2, lines as ribbons:** thin dashed white lines, then continuous violet-blue channels with crackling filaments. The owner:
+     "Right now they just look like lines, they don't have the ethereal nature of biotics. It looks very flat." Flat strips can't be
+     ethereal: the lines became the **source**, the stage's intention changed to **a field of biotic energy on the arm whose veins are
+     the armour's own lines**: soft violet light on the plates round each vein (fading over 3 cm: the stage 3 light brought forward),
+     the veins (a violet body, a blue-white core, filaments), the Charge's noise wisps born on the veins, lifting off and flowing toward
+     the hand as they burn out, a faint violet mist floating a centimetre or two off them, and a slow shimmer warping what is behind.
+     Passes if it reads as biotic energy belonging to that armour (following its lines, not a generic glow), alive (judged on animated
+     strips, not one still), with the armour still readable under it.
+2. **The edge glow** (R1, R4, R7). For the concept's charged silhouette: a soft violet rim where the forearm turns away from the eye,
+   strongest at the wrist, gone by the elbow. Passes if it follows the silhouette in every pose and adds depth without washing the
+   plates.
+3. **Light on the plates and the wrist band** (R4, R5). The plates beside a channel lit by it (light painted on the shell, falling off
+   with distance from the channel and turned with the surface); the band of light round the wrist; finer veins on the hand. Passes if
+   the channels look like they light the armour and the wrist reads as the concept's band.
+4. **The cooldown** (R6, R1). For the emblem panels and the badges' countdown: one band of the forearm per equipped power, wrist to
+   elbow, its channels filling like the game's water as the power recharges, its emblem pressed onto that band's flattest plate.
+   Passes if a still frame tells how many powers there are and which are ready, and the emblems look set into the armour.

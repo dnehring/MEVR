@@ -303,7 +303,9 @@ TrailOut TrailVS(uint id : SV_VertexID) {
     float2 d = prev.xy / zp - next.xy / zn;
     float2 perp = length(d) > 1e-6 ? normalize(float2(-d.y, d.x)) : float2(0.0, 1.0);
     float along = float(k) / 7.0;
-    float w = t.info.x * pow(1.0 - along, 0.8) * 3.0;  // three times the core's width: room for the halo
+    // Bit 16 (vr::vfx Trail `even`): a channel on the arm, as wide and as hot along its whole length (no particle's taper).
+    const bool even = (((uint)(t.info.w + 0.5)) & 16u) != 0u;
+    float w = t.info.x * (even ? 1.0 : pow(1.0 - along, 0.8)) * 3.0;  // three times the core's width: room for the halo
     p.xy += perp * c.y * w * 0.5;
     o.pos = mul(proj, float4(p, 1.0));
     o.local = float2(along, c.y);
@@ -321,12 +323,13 @@ Out2 TrailPS(TrailOut i) {
     float y = i.local.y;
     float core = exp(-y * y * 30.0);
     float halo = exp(-y * y * 4.0);
-    float heat = i.info.y * (1.0 - 0.8 * along);
-    float fadeTail = pow(saturate(1.0 - along), 1.6);
     uint pw = (uint)(i.info.w + 0.5);
+    const bool even = (pw & 16u) != 0u;  // bit 16: a channel (TrailVS)
+    float heat = even ? i.info.y : i.info.y * (1.0 - 0.8 * along);
+    float fadeTail = even ? 1.0 : pow(saturate(1.0 - along), 1.6);
     uint p = pw & 7u;  // bit 8: nearOk
     float near = (pw & 8u) != 0u ? CloseFade(i.depth) : StreamNearFade(i.depth);
-    float3 light = Heat(heat, p) * (core * 0.55 + halo * 0.12) * fadeTail + Pal(p, 0) * core * pow(saturate(1.0 - along * 4.0), 3.0) * 0.25;
+    float3 light = Heat(heat, p) * (core * 0.55 + halo * 0.12) * fadeTail + (even ? 0.0 : 1.0) * Pal(p, 0) * core * pow(saturate(1.0 - along * 4.0), 3.0) * 0.25;
     o.light = float4(light * i.info.z * fade * near, 0.0);
     return o;
 }
@@ -1119,7 +1122,7 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
                 Set4(g.pts[k], p.x, p.y, p.z, 1.0f);
             }
             Set4(g.info, t.width, t.heat, t.opacity,
-                static_cast<float>((t.palette < vr::vfx::kPalettes ? t.palette : 0) | (t.nearOk != 0 ? 8 : 0)));
+                static_cast<float>((t.palette < vr::vfx::kPalettes ? t.palette : 0) | (t.nearOk != 0 ? 8 : 0) | (t.even != 0 ? 16 : 0)));
         }
         context->Unmap(trails_.Get(), 0);
     }

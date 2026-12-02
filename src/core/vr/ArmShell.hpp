@@ -23,13 +23,29 @@ struct Influence {
     ik::Vec3 n;                 // its outward normal in that frame (unit)
 };
 
+// A point of a plate line in the normal map (version 3): in triangle `triangle`, its first corner weighted b0, the second b1, the
+// third the rest.
+struct LineSample {
+    std::uint32_t triangle = 0;
+    float b0 = 0.0f;
+    float b1 = 0.0f;
+};
+
 struct Shell {
+    std::uint32_t version = 1;
     std::uint32_t vertices = 0;              // the mesh's LOD 0 vertex count and ...
     std::uint16_t bones = 0;                 // ... its skeleton's bone count: the check that a live mesh is the one it was cut from
     std::vector<std::string> carriers;       // bone names
     std::vector<std::uint32_t> first;        // per point its first influence; one more entry, the end
     std::vector<Influence> influences;
     std::vector<std::uint32_t> triangles;    // three point indices each
+    // Version 2 on (empty before): per point where it lies along the arm (0 the elbow, 1 the wrist, past 1 the hand) and whether it
+    // lies on a plate line in the mesh (0..1); version 3: its distance to the nearest plate line (game units).
+    std::vector<float> along;
+    std::vector<float> seam;
+    std::vector<float> lineDist;
+    std::vector<std::vector<std::uint32_t>> chains;  // version 2: the mesh's plate lines, point indices from the elbow's end
+    std::vector<std::vector<LineSample>> lines;      // version 3: the normal map's plate lines
     std::size_t Points() const { return first.empty() ? 0 : first.size() - 1; }
 };
 
@@ -51,5 +67,9 @@ struct Posed {
 // Every point and normal posed linearly by its carriers' bones, as the GPU skins the mesh: `pose` the skeleton's bones in the
 // component's space (SpaceBases). A carrier missing from the skeleton or the pose drops out and the rest are renormalised.
 void Pose(Shell const& shell, std::span<int const> carrierBone, std::span<ik::Transform const> pose, Posed& out);
+
+// A plate line's sample on the posed surface: its triangle's posed corners blended by its weights (and their normals). False for a
+// sample whose triangle is out of range.
+bool PlaceSample(Shell const& shell, Posed const& posed, LineSample const& sample, ik::Vec3& point, ik::Vec3& normal);
 
 } // namespace mevr::vr::arm_shell

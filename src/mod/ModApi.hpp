@@ -101,6 +101,7 @@ namespace vr::vfx {
 struct DashEvent;
 struct HandEvent;
 struct ShellPoint;
+struct ArmShellHeader;
 }
 namespace vr::vfx::bolt {
 struct Event;
@@ -524,16 +525,19 @@ struct HostServices {
     std::uint32_t squadPowerWheelSize = 0;
     void (*setSquadPowerWheel)(vr::squad_power_wheel::View const* view) = nullptr;
 
-    // v52: the biotic arm's shell (core/vr/VfxDash's ShellPoint; research/106 section 9): while the probe draws it with our renderer
-    // (`mevr armfx shell on ... vfx`) the mod sends each game tick the shell posed on the drawn body (points, outward normals and
-    // parts, tracking space); the host draws a dot per point facing the eye into each eye with the dash's renderer while under
-    // 250 ms old. The mod sends only if armShellPointSize matches its sizeof(ShellPoint). Null or no points forgets it. Any thread.
+    // v52: the biotic arm's shell (core/vr/VfxDash's ArmShellHeader and ShellPoint; research/106 sections 9 and 10): while the probe
+    // draws it with our renderer (`mevr armfx shell on ... vfx|skin`) the mod sends each game tick the shell posed on the drawn body
+    // (points, outward normals, parts, places along the arm; then the plate lines' vertices; tracking space) and what to draw of it
+    // (the fit check's dots or the biotic skin's layers); the host draws it into each eye with the dash's renderer while under
+    // 250 ms old. The mod sends only if armShellPointSize matches its sizeof(ShellPoint) (the header carries its own size). Null or
+    // no points forgets it. Any thread.
     std::uint32_t armShellPointSize = 0;
-    void (*setArmShell)(vr::vfx::ShellPoint const* points, std::uint32_t count) = nullptr;
+    void (*setArmShell)(vr::vfx::ArmShellHeader const* header, vr::vfx::ShellPoint const* points, std::uint32_t count) = nullptr;
 };
 
+using ArmShellPublish = void (*)(vr::vfx::ArmShellHeader const*, vr::vfx::ShellPoint const*, std::uint32_t);
 // The host's v52 arm shell publisher, or null from an older host (the probe then draws the game's debug lines only).
-inline auto ArmShellPublisher(HostServices const* host) -> void (*)(vr::vfx::ShellPoint const*, std::uint32_t) {
+inline auto ArmShellPublisher(HostServices const* host) -> ArmShellPublish {
     return host != nullptr && host->version >= 52 &&
         host->servicesSize >= offsetof(HostServices, setArmShell) + sizeof(HostServices::setArmShell)
         ? host->setArmShell : nullptr;

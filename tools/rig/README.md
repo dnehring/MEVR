@@ -305,6 +305,15 @@ on ME1 and ME2's armour, flipped if most don't) in each of its bones' bind frame
     mevr-rig shell <package> <mesh> --game LE1|LE2|LE3 --out <folder>
     mevr-rig shell-all <BioGame or CookedPCConsole folder> --game LE1|LE2|LE3 --out <folder> [--packages <regex>] [--name <regex>]
 
+Version 3 (2026-12-01, research/106 section 10) also carries the armour's **plate lines**, which the biotic skin's veins run
+along: the mesh's own (the artist's hard edges, where two faces don't share their normal, and open borders: few, ME1's medium armour 4
+chains, none on ME2's armour) and the **normal map's** (`TextureLines.cs`: per material section of the arm, the texels inside the arm's
+own texture area steeper than 0.35, closed by 2 texels, specks under 60 texels dropped, thinned to centre lines, traced, every third
+texel kept and tied to its face by barycentric weights; a jump over 1.5 cm splits a line), each point's place along the arm (0 the
+elbow, 1 the wrist) and its distance to the nearest line. `MEVR_SHELL_DEBUG=<folder>` writes each texture's traces (texels) for
+`linesover.py`-style overlays. `mevr-rig textures <package> <mesh> --out <folder>` writes the arm's material's textures as PNGs and
+its faces' UVs (`s<n>-armuv.txt`): what the lines were traced from.
+
 `shell-all`'s packages default to Shepard's armour (`^BIOG_HM[MF]_ARM_.*_R\.pcc$`; a mesh cooked into several is built once, by
 name and vertices). Into `%LOCALAPPDATA%\MEVR\rig\<GAME>\shells\<mesh>.shell.bin` (format in `Shell.cs`'s header, `MEVRSH01`;
 the mod's reader is `core/vr/ArmShell`). 2026-12-01: ME1 73 shells (660-1,400 points each), ME2 81 (ME2's armour is a composite:

@@ -173,7 +173,7 @@ void TestDots() {
     points[1].normal = {0.0f, 0.0f, -1.0f};  // away: the far side, left out
     points[2].pos = {0.1f, 1.0f, -0.4f};
     points[2].normal = {0.0f, 1.0f, 0.2f};   // up, leaning toward the eye: seen
-    points[2].kind = 9;                      // out of range: drawn as "other"
+    points[2].kind = 3;                      // "other": white
     kit::Frame frame;
     std::size_t const added = kit::AppendShell(points, 3, {0.0f, 1.0f, 0.0f}, frame);
     CHECK(added == 2);
@@ -186,6 +186,116 @@ void TestDots() {
     CHECK(kit::AppendShell(nullptr, 5, {}, frame) == 0);
 }
 
+// Version 3: the points' attributes, the mesh's chains and the normal map's lines read back, a line's sample placed on the posed
+// surface.
+void TestVersion3() {
+    Writer w;
+    w.out = "MEVRSH01";
+    w.Put<std::uint32_t>(3);
+    w.Put<std::uint32_t>(100);
+    w.Put<std::uint16_t>(110);
+    w.Put<std::uint16_t>(1);
+    w.Text("LeftElbow");
+    w.Put<std::uint32_t>(3);
+    float const corners[3][3] = {{0, 0, 0}, {10, 0, 0}, {0, 10, 0}};
+    for (int i = 0; i < 3; ++i) {
+        w.Put<std::uint8_t>(1);
+        w.Put<std::uint16_t>(0);
+        w.Put(1.0f);
+        for (float v : corners[i]) w.Put(v);
+        w.Put(0.0f), w.Put(0.0f), w.Put(1.0f);
+        w.Put(0.25f * static_cast<float>(i));  // along
+        w.Put(i == 0 ? 1.0f : 0.0f);           // seam
+        w.Put(2.0f + static_cast<float>(i));   // lineDist
+    }
+    w.Put<std::uint32_t>(1);
+    w.Put<std::uint32_t>(0), w.Put<std::uint32_t>(1), w.Put<std::uint32_t>(2);
+    w.Put<std::uint32_t>(1);  // one chain in the mesh
+    w.Put<std::uint16_t>(2);
+    w.Put<std::uint32_t>(0), w.Put<std::uint32_t>(1);
+    w.Put<std::uint32_t>(1);  // one line in the normal map, two samples
+    w.Put<std::uint16_t>(2);
+    w.Put<std::uint32_t>(0), w.Put(0.5f), w.Put(0.5f);
+    w.Put<std::uint32_t>(0), w.Put(0.0f), w.Put(0.0f);
+    std::string why;
+    auto const parsed = shell::Parse(w.out, &why);
+    CHECK(parsed.has_value());
+    if (!parsed) {
+        std::printf("  why: %s\n", why.c_str());
+        return;
+    }
+    CHECK(parsed->version == 3);
+    CHECK(parsed->along.size() == 3 && std::abs(parsed->along[2] - 0.5f) < 1e-6f);
+    CHECK(parsed->seam.size() == 3 && parsed->seam[0] == 1.0f);
+    CHECK(parsed->lineDist.size() == 3 && parsed->lineDist[1] == 3.0f);
+    CHECK(parsed->chains.size() == 1 && parsed->chains[0].size() == 2);
+    CHECK(parsed->lines.size() == 1 && parsed->lines[0].size() == 2);
+    std::vector<int> const bound = {0};
+    std::vector<ik::Transform> pose(1);
+    pose[0].translation = {100, 0, 0};
+    shell::Posed posed;
+    shell::Pose(*parsed, bound, pose, posed);
+    ik::Vec3 at, n;
+    CHECK(shell::PlaceSample(*parsed, posed, parsed->lines[0][0], at, n));
+    CHECK(Near(at, {105, 0, 0}));  // half the first corner (0, 0, 0), half the second (10, 0, 0), moved by the bone
+    CHECK(Near(n, {0, 0, 1}));
+    CHECK(shell::PlaceSample(*parsed, posed, parsed->lines[0][1], at, n) && Near(at, {100, 10, 0}));  // all the third corner
+    // A sample in a triangle past the shell's is refused.
+    shell::Shell broken = *parsed;
+    broken.lines[0][0].triangle = 5;
+    CHECK(!shell::PlaceSample(broken, posed, broken.lines[0][0], at, n));
+    // A version the reader doesn't know.
+    std::string bad = w.out;
+    bad[8] = 4;
+    CHECK(!shell::Parse(bad).has_value());
+}
+
+// The skin's channels (core/vr/VfxDash AppendArmSkin): a line facing the eye becomes even ribbons and sparks; one facing away
+// draws nothing; the fit check's mode or the layer off draws nothing.
+void TestChannels() {
+    namespace kit = mevr::vr::vfx;
+    std::vector<kit::ShellPoint> points;
+    auto line = [&](float z, float nz) {
+        for (int i = 0; i < 6; ++i) {
+            kit::ShellPoint p;
+            p.pos = {0.02f * static_cast<float>(i), 1.0f, z};
+            p.normal = {0.0f, 0.0f, nz};
+            p.kind = static_cast<std::uint8_t>(kit::kShellLine | (i == 0 ? kit::kShellLineStart : 0));
+            points.push_back(p);
+        }
+    };
+    kit::ShellPoint surface;
+    surface.pos = {0.0f, 1.0f, -0.4f};
+    surface.normal = {0.0f, 0.0f, 1.0f};
+    points.push_back(surface);
+    line(-0.4f, 1.0f);  // faces the eye at the origin's height
+    kit::Settings settings;
+    kit::ArmShellHeader header;
+    header.mode = 1;
+    header.layers = kit::kSkinChannels;
+    kit::Frame frame;
+    std::size_t const added = kit::AppendArmSkin(header, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, 1.0f, settings, frame);
+    CHECK(added > 0);
+    CHECK(!frame.trails.empty());
+    bool even = !frame.trails.empty();
+    for (auto const& t : frame.trails) even = even && t.even == 1 && t.nearOk == 1 && t.opacity > 0.0f;
+    CHECK(even);
+    std::size_t const facing = frame.trails.size();
+    points.clear();
+    points.push_back(surface);
+    line(-0.4f, -1.0f);  // faces away: the far side
+    kit::Frame away;
+    kit::AppendArmSkin(header, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, 1.0f, settings, away);
+    CHECK(away.trails.empty() && away.sprites.empty());
+    CHECK(facing >= 2);
+    kit::Frame none;
+    header.mode = 0;
+    CHECK(kit::AppendArmSkin(header, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, 1.0f, settings, none) == 0);
+    header.mode = 1;
+    header.layers = 0;
+    CHECK(kit::AppendArmSkin(header, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, 1.0f, settings, none) == 0);
+}
+
 } // namespace
 
 int RunArmShellTests() {
@@ -195,6 +305,8 @@ int RunArmShellTests() {
     TestEdges();
     TestPose();
     TestDots();
+    TestVersion3();
+    TestChannels();
     std::printf("arm shell tests: %s (%d failures)\n", gFailures == 0 ? "ok" : "FAILED", gFailures);
     return gFailures;
 }

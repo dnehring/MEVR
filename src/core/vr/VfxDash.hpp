@@ -160,6 +160,7 @@ struct Trail {
     float opacity = 0.0f;
     std::uint8_t palette = 0;   // as Sprite's
     std::uint8_t nearOk = 0;    // as Sprite's
+    std::uint8_t even = 0;      // 1: a channel on the arm (research/106 section 10): as wide and as hot head to tail, no taper
 };
 
 // A light the effect throws on the room (the renderer adds it to what the eye sees, from the scene's depth).
@@ -322,11 +323,35 @@ void EvaluateHand(HandEvent const& hand, float timeS, Settings const& settings, 
 struct ShellPoint {
     XrVector3f pos{};
     XrVector3f normal{};
-    std::uint8_t kind = 0;
+    std::uint8_t kind = 0;      // bits 0-2 the part; kShellLine: a plate line's vertex; kShellLineStart: a line's first vertex
+    float along = 0.0f;         // 0 the elbow, 1 the wrist, past 1 the hand
+    float lineDist = 1e3f;      // metres to the nearest plate line (surface points)
 };
+inline constexpr std::uint8_t kShellPart = 7u;
+inline constexpr std::uint8_t kShellLine = 64u;
+inline constexpr std::uint8_t kShellLineStart = 128u;
+
+// What the host draws of the shell (research/106 section 10), sent with the points (v52 setArmShell): the fit check's dots, or the
+// biotic skin's layers.
+inline constexpr std::uint8_t kSkinChannels = 1u;  // stage 1: energy along the plate lines
+inline constexpr std::uint8_t kSkinRim = 2u;       // stage 2: the edge glow
+inline constexpr std::uint8_t kSkinLight = 4u;     // stage 3: light on the plates, the wrist band
+inline constexpr std::uint8_t kSkinBands = 8u;     // stage 4: the cooldown
+struct ArmShellHeader {
+    std::uint32_t size = sizeof(ArmShellHeader);
+    std::uint8_t mode = 0;      // 0 a dot per point (the fit check), 1 the biotic skin
+    std::uint8_t layers = 0;    // the skin's layers (kSkin...)
+    std::uint8_t pad[2] = {};
+    float strength = 1.0f;      // 0..1 how charged the arm is
+};
+
 // Appends a dot per point whose normal faces `eye` (the side of the arm the eye sees: ME1 gives the effects no depth to hide the
 // far side), coloured by its part, to `out`. Returns the dots appended.
 std::size_t AppendShell(ShellPoint const* points, std::size_t count, XrVector3f eye, Frame& out);
+// Appends the biotic skin's layers on the posed shell (points: the surface's, then the plate lines' vertices) at the host's time
+// `timeS`. Returns the sprites and ribbons appended.
+std::size_t AppendArmSkin(ArmShellHeader const& header, ShellPoint const* points, std::size_t count, XrVector3f eye, float timeS,
+                          Settings const& settings, Frame& out);
 
 // The dash's frame from A and B: `forward` along the floor from A to B (unit), `length` A to B along it.
 struct DashFrame {

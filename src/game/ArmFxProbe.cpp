@@ -395,10 +395,15 @@ struct ShellState {
     // The world's persistent lines, cleared (Actor.FlushPersistentDebugLines) and drawn again each tick: ME1 drew none of the
     // frame's own lines in the eyes (2026-12-01), as if its batcher were emptied between the mod's tick and the draw.
     bool persistent = false;
-    // Our renderer's dots instead (HostServices v52 setArmShell): ME1 shows no debug lines at all.
+    // Our renderer instead (HostServices v52 setArmShell): ME1 shows no debug lines at all. `skin`: the biotic skin's `layers`
+    // (research/106 section 10), else the fit check's dots.
     bool vfx = false;
+    bool skin = false;
+    std::uint8_t layers = vr::vfx::kSkinChannels;
+    float strength = 1.0f;
     bool sentVfx = false;
     std::vector<vr::vfx::ShellPoint> dots;
+    std::string dumpTo;  // `shell dump <file>`: what the host is sent next tick, written there (then cleared)
     ue3::Object* asset = nullptr;  // the body's mesh the pieces were loaded for
     std::vector<ShellPiece> pieces;
     std::vector<std::string> missing;
@@ -497,9 +502,12 @@ void LoadShells(ue3::Object* component, ue3::Object* asset) {
         for (auto const& [a, b] : piece.edges) piece.edgeKind.push_back(pointKind[a]);
         piece.pointKind = std::move(pointKind);
         int const bound = static_cast<int>(std::count_if(piece.bound.begin(), piece.bound.end(), [](int b) { return b >= 0; }));
-        log::Info("armfx shell: {} ({} points, {} triangles, {} edges; {} of {} bones on this skeleton; made from a mesh of {} bones, "
-                  "this one has {})", mesh, parsed->Points(), parsed->triangles.size() / 3, piece.edges.size(), bound, piece.bound.size(),
-            parsed->bones, skeleton->names.size());
+        std::size_t samples = 0;
+        for (auto const& line : parsed->lines) samples += line.size();
+        log::Info("armfx shell: {} (version {}, {} points, {} triangles, {} edges; plate lines: {} in the mesh, {} in the normal map of {} "
+                  "samples; {} of {} bones on this skeleton; made from a mesh of {} bones, this one has {})", mesh, parsed->version,
+            parsed->Points(), parsed->triangles.size() / 3, piece.edges.size(), parsed->chains.size(), parsed->lines.size(), samples, bound,
+            piece.bound.size(), parsed->bones, skeleton->names.size());
         piece.shell = std::move(*parsed);
         gShell.pieces.push_back(std::move(piece));
     }
@@ -513,7 +521,10 @@ void DrawLines(ue3::Object* pawn, ik::Affine const& toWorld);  // the game's deb
 std::string ShellStatus() {
     std::string out = std::format("armfx shell: {} ({}); stride {}, offset {:.1f} cm, {}; {} drawn last tick in {:.2f} ms",
         gShell.on ? "on" : "off", gShell.why, gShell.stride, gShell.offsetCm,
-        gShell.vfx ? "our renderer's dots" : gShell.persistent ? "persistent lines" : "the frame's lines", gShell.lines, gShell.ms);
+        gShell.skin ? std::format("the biotic skin (layers {})", gShell.layers)
+        : gShell.vfx ? std::string("our renderer's dots")
+        : gShell.persistent ? std::string("persistent lines") : std::string("the frame's lines"),
+        gShell.lines, gShell.ms);
     for (ShellPiece const& piece : gShell.pieces) {
         out += std::format("\n  {}: {} points, {} edges", piece.name, piece.shell.Points(), piece.edges.size());
     }
@@ -600,9 +611,12 @@ std::string ShellCommand(std::istringstream& words) {
         int stride = 1;
         float offset = 0.3f;
         std::string lines;
-        words >> stride >> offset >> lines;
+        int layers = vr::vfx::kSkinChannels;
+        words >> stride >> offset >> lines >> layers;
         gShell.persistent = lines == "persistent";
-        gShell.vfx = lines == "vfx";
+        gShell.skin = lines == "skin";
+        gShell.vfx = lines == "vfx" || gShell.skin;
+        gShell.layers = static_cast<std::uint8_t>(std::clamp(layers, 0, 255));
         gShell.on = true;
         gShell.stride = std::clamp(stride, 1, 16);
         gShell.offsetCm = std::clamp(offset, -2.0f, 5.0f);
@@ -614,6 +628,11 @@ std::string ShellCommand(std::istringstream& words) {
         gShell.why = "off";
         gShell.pieces.clear();
         gShell.asset = nullptr;
+    } else if (sub == "dump") {
+        std::getline(words, gShell.dumpTo);
+        gShell.dumpTo.erase(0, gShell.dumpTo.find_first_not_of(' '));
+        if (gShell.dumpTo.empty()) return "armfx shell dump <file>";
+        return std::format("armfx shell: what the host is sent next tick goes to {}", gShell.dumpTo);
     }
     std::string const report = ShellStatus();
     log::Info("{}", report);
@@ -624,7 +643,7 @@ std::string ShellCommand(std::istringstream& words) {
 
 void Tick(ShellPublish publishShell) {
     if (!gShell.on || !gShell.vfx) {
-        if (gShell.sentVfx && publishShell != nullptr) publishShell(nullptr, 0);  // the host forgets the dots
+        if (gShell.sentVfx && publishShell != nullptr) publishShell(nullptr, nullptr, 0);  // the host forgets the dots
         gShell.sentVfx = false;
     }
     if (!gShell.on) return;
@@ -651,22 +670,73 @@ void Tick(ShellPublish publishShell) {
             return;
         }
         gShell.dots.clear();
+        auto toPoint = [&](ik::Vec3 p, ik::Vec3 n, std::uint8_t kind, float along, float lineDistUnits) {
+            ik::Vec3 const at = ik::TransformPoint(toWorld, p + n * static_cast<double>(gShell.offsetCm));
+            ik::Vec3 const dir = ik::TransformDirection(toWorld, n);
+            vr::vfx::ShellPoint dot;
+            dot.pos = engine::ToTracking(*frame, engine::UnrealVector{at.x, at.y, at.z});
+            dot.normal = engine::DirectionToTracking(*frame, engine::UnrealVector{dir.x, dir.y, dir.z});
+            dot.kind = kind;
+            dot.along = along;
+            dot.lineDist = lineDistUnits / static_cast<float>(engine::kUnitsPerMeter);
+            gShell.dots.push_back(dot);
+        };
+        // The surface's points (every piece), then (the skin) the plate lines' vertices, each line's first flagged.
         for (ShellPiece const& piece : gShell.pieces) {
             vr::arm_shell::Pose(piece.shell, piece.bound, gShell.pose, gShell.posed);
+            vr::arm_shell::Shell const& s = piece.shell;
             for (std::size_t i = 0; i < gShell.posed.points.size(); ++i) {
-                ik::Vec3 const at = ik::TransformPoint(toWorld, gShell.posed.points[i] + gShell.posed.normals[i] * static_cast<double>(gShell.offsetCm));
-                ik::Vec3 const n = ik::TransformDirection(toWorld, gShell.posed.normals[i]);
-                vr::vfx::ShellPoint dot;
-                dot.pos = engine::ToTracking(*frame, engine::UnrealVector{at.x, at.y, at.z});
-                dot.normal = engine::DirectionToTracking(*frame, engine::UnrealVector{n.x, n.y, n.z});
-                dot.kind = i < piece.pointKind.size() ? piece.pointKind[i] : 3;
-                gShell.dots.push_back(dot);
+                toPoint(gShell.posed.points[i], gShell.posed.normals[i], i < piece.pointKind.size() ? piece.pointKind[i] : 3,
+                    i < s.along.size() ? s.along[i] : 0.0f, i < s.lineDist.size() ? s.lineDist[i] : 1e3f);
+            }
+            if (!gShell.skin) continue;
+            for (auto const& chain : s.chains) {
+                for (std::size_t k = 0; k < chain.size(); ++k) {
+                    std::uint32_t const p = chain[k];
+                    toPoint(gShell.posed.points[p], gShell.posed.normals[p],
+                        static_cast<std::uint8_t>((p < piece.pointKind.size() ? piece.pointKind[p] : 3) | vr::vfx::kShellLine |
+                                                  (k == 0 ? vr::vfx::kShellLineStart : 0)),
+                        p < s.along.size() ? s.along[p] : 0.0f, 0.0f);
+                }
+            }
+            for (auto const& line : s.lines) {
+                bool first = true;  // the first sample placed starts the line (a skipped one must not join it to the last line)
+                for (std::size_t k = 0; k < line.size(); ++k) {
+                    ik::Vec3 at, n;
+                    if (!vr::arm_shell::PlaceSample(s, gShell.posed, line[k], at, n)) continue;
+                    std::uint32_t const corner = s.triangles[static_cast<std::size_t>(line[k].triangle) * 3];
+                    toPoint(at, n,
+                        static_cast<std::uint8_t>((corner < piece.pointKind.size() ? piece.pointKind[corner] : 3) | vr::vfx::kShellLine |
+                                                  (first ? vr::vfx::kShellLineStart : 0)),
+                        corner < s.along.size() ? s.along[corner] : 0.0f, 0.0f);
+                    first = false;
+                }
             }
         }
-        publishShell(gShell.dots.data(), static_cast<std::uint32_t>(gShell.dots.size()));
+        vr::vfx::ArmShellHeader header;
+        header.mode = gShell.skin ? 1 : 0;
+        header.layers = gShell.layers;
+        header.strength = gShell.strength;
+        publishShell(&header, gShell.dots.data(), static_cast<std::uint32_t>(gShell.dots.size()));
         gShell.sentVfx = true;
         gShell.lines = static_cast<int>(gShell.dots.size());
-        gShell.why = "on, our renderer's dots";
+        gShell.why = gShell.skin ? "on, the biotic skin" : "on, our renderer's dots";
+        if (!gShell.dumpTo.empty()) {
+            // The frozen frame's other half: exactly what the host was sent ("MEVRSK01", u32 header size, the header, u32 point size,
+            // u32 count, the points), beside a snapshot of the same held pose (research/106 section 10).
+            std::ofstream out(std::filesystem::path(std::wstring(gShell.dumpTo.begin(), gShell.dumpTo.end())), std::ios::binary);
+            auto put = [&](void const* p, std::size_t n) { out.write(static_cast<char const*>(p), static_cast<std::streamsize>(n)); };
+            std::uint32_t const headerSize = sizeof(header), pointSize = sizeof(vr::vfx::ShellPoint),
+                                count = static_cast<std::uint32_t>(gShell.dots.size());
+            put("MEVRSK01", 8);
+            put(&headerSize, 4);
+            put(&header, sizeof(header));
+            put(&pointSize, 4);
+            put(&count, 4);
+            put(gShell.dots.data(), gShell.dots.size() * sizeof(vr::vfx::ShellPoint));
+            log::Info("armfx shell: dumped {} points ({} skin) to {}", count, gShell.skin ? "the" : "no", gShell.dumpTo);
+            gShell.dumpTo.clear();
+        }
     } else {
         DrawLines(pawn, toWorld);
     }

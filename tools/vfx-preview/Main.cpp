@@ -24,6 +24,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -388,7 +389,178 @@ bool Bolt(ID3D11DeviceContext* context, ID3D11Device* device, Room& room, Target
 
 }  // namespace
 
+// ---- The arm's skin on a frozen frame (research/106 section 10) ------------------------------------------------------------
+// `mevr-vfx-preview --arm <dump> --frame <snapshot>-left.png --json <snapshot>.json --out <png> [--time s] [--layers n]
+// [--strength k] [--crop x0,y0,x1,y1] [--eye left|right]`: the probe's dump (`mevr armfx shell dump`: exactly what the host was sent)
+// drawn by the host's own renderer over the bare snapshot of the same held pose, with that snapshot's eye pose and field of view.
+// No depth (as ME1). Seconds per look, so the skin is worked between game runs.
+
+// The numbers of the JSON array after `"key":[` at or after `from` (a flat array of numbers), or empty.
+std::vector<double> ArrayAfter(std::string const& text, std::string const& key, std::size_t from) {
+    std::size_t const at = text.find("\"" + key + "\"", from);
+    if (at == std::string::npos) return {};
+    std::size_t const open = text.find('[', at), close = text.find(']', at);
+    if (open == std::string::npos || close == std::string::npos || close < open) return {};
+    std::vector<double> out;
+    std::string const body = text.substr(open + 1, close - open - 1);
+    char const* p = body.c_str();
+    while (*p != 0) {
+        char* end = nullptr;
+        double const v = std::strtod(p, &end);
+        if (end == p) {
+            ++p;
+            continue;
+        }
+        out.push_back(v);
+        p = end;
+    }
+    return out;
+}
+
+double NumberAfter(std::string const& text, std::string const& key, std::size_t from) {
+    std::size_t const at = text.find("\"" + key + "\"", from);
+    if (at == std::string::npos) return 0.0;
+    std::size_t const colon = text.find(':', at);
+    return colon == std::string::npos ? 0.0 : std::strtod(text.c_str() + colon + 1, nullptr);
+}
+
+int ArmFrozen(int argc, char** argv) {
+    auto arg = [&](char const* name) -> std::string {
+        for (int i = 1; i + 1 < argc; ++i) {
+            if (std::string(argv[i]) == name) return argv[i + 1];
+        }
+        return {};
+    };
+    std::string const dumpPath = arg("--arm"), framePath = arg("--frame"), jsonPath = arg("--json"), outPath = arg("--out");
+    if (dumpPath.empty() || framePath.empty() || jsonPath.empty() || outPath.empty()) {
+        std::fprintf(stderr, "mevr-vfx-preview --arm <dump> --frame <png> --json <snapshot json> --out <png> [--time s] [--layers n] "
+                             "[--strength k] [--crop x0,y0,x1,y1] [--eye left|right]\n");
+        return 2;
+    }
+    // The dump: "MEVRSK01", u32 header size, the header, u32 point size, u32 count, the points.
+    std::ifstream in(dumpPath, std::ios::binary);
+    std::string const bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::uint32_t headerSize = 0, pointSize = 0, count = 0;
+    if (bytes.size() < 8 + 4 || bytes.compare(0, 8, "MEVRSK01") != 0) {
+        std::fprintf(stderr, "%s: not a shell dump\n", dumpPath.c_str());
+        return 1;
+    }
+    std::memcpy(&headerSize, bytes.data() + 8, 4);
+    if (headerSize != sizeof(vfx::ArmShellHeader) || bytes.size() < 12 + headerSize + 8) {
+        std::fprintf(stderr, "%s: a header of %u bytes (this build's is %zu)\n", dumpPath.c_str(), headerSize, sizeof(vfx::ArmShellHeader));
+        return 1;
+    }
+    vfx::ArmShellHeader header;
+    std::memcpy(&header, bytes.data() + 12, sizeof(header));
+    std::memcpy(&pointSize, bytes.data() + 12 + headerSize, 4);
+    std::memcpy(&count, bytes.data() + 16 + headerSize, 4);
+    if (pointSize != sizeof(vfx::ShellPoint) || bytes.size() < 20 + headerSize + static_cast<std::size_t>(count) * pointSize) {
+        std::fprintf(stderr, "%s: points of %u bytes (this build's are %zu)\n", dumpPath.c_str(), pointSize, sizeof(vfx::ShellPoint));
+        return 1;
+    }
+    std::vector<vfx::ShellPoint> points(count);
+    std::memcpy(points.data(), bytes.data() + 20 + headerSize, static_cast<std::size_t>(count) * pointSize);
+    header.mode = 1;
+    if (!arg("--layers").empty()) header.layers = static_cast<std::uint8_t>(std::atoi(arg("--layers").c_str()));
+    if (!arg("--strength").empty()) header.strength = std::strtof(arg("--strength").c_str(), nullptr);
+    // The eye the snapshot was taken with.
+    std::ifstream js(jsonPath, std::ios::binary);
+    std::string const json((std::istreambuf_iterator<char>(js)), std::istreambuf_iterator<char>());
+    bool const right = arg("--eye") == "right";
+    std::size_t const head = json.find("\"head\"");
+    std::size_t const eyeAt = json.find(right ? "\"rightEye\"" : "\"leftEye\"", head);
+    std::size_t const fovAt = json.find(right ? "\"rightFov\"" : "\"leftFov\"", head);
+    std::vector<double> const o = ArrayAfter(json, "orientation", eyeAt), p = ArrayAfter(json, "position", eyeAt);
+    if (head == std::string::npos || eyeAt == std::string::npos || fovAt == std::string::npos || o.size() != 4 || p.size() != 3) {
+        std::fprintf(stderr, "%s: no eye pose and field of view under \"head\"\n", jsonPath.c_str());
+        return 1;
+    }
+    constexpr double kRad = 3.14159265358979 / 180.0;
+    vd::Eye eye;
+    eye.pose.orientation = {static_cast<float>(o[0]), static_cast<float>(o[1]), static_cast<float>(o[2]), static_cast<float>(o[3])};
+    eye.pose.position = {static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2])};
+    eye.fov.angleLeft = static_cast<float>(NumberAfter(json, "leftDeg", fovAt) * kRad);
+    eye.fov.angleRight = static_cast<float>(NumberAfter(json, "rightDeg", fovAt) * kRad);
+    eye.fov.angleUp = static_cast<float>(NumberAfter(json, "upDeg", fovAt) * kRad);
+    eye.fov.angleDown = static_cast<float>(NumberAfter(json, "downDeg", fovAt) * kRad);
+    int w = 0, h = 0;
+    std::vector<std::uint32_t> scene;
+    std::string error;
+    if (!mevr::png::Read(framePath, w, h, scene, &error)) {
+        std::fprintf(stderr, "%s: %s\n", framePath.c_str(), error.c_str());
+        return 1;
+    }
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> context;
+    if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, device.GetAddressOf(), nullptr,
+            context.GetAddressOf()))) {
+        std::fprintf(stderr, "no D3D11 device\n");
+        return 1;
+    }
+    vd::Renderer renderer;
+    if (!renderer.Init(device.Get(), &error)) {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return 1;
+    }
+    Targets t;
+    if (!MakeTargets(device.Get(), w, h, t)) {
+        std::fprintf(stderr, "targets failed\n");
+        return 1;
+    }
+    context->UpdateSubresource(t.colour.Get(), 0, nullptr, scene.data(), static_cast<UINT>(w * 4), 0);
+    context->CopyResource(t.copy.Get(), t.colour.Get());
+    vfx::Settings const settings;
+    vfx::Frame frame;
+    float const time = arg("--time").empty() ? 1.0f : std::strtof(arg("--time").c_str(), nullptr);
+    std::size_t const drawn = vfx::AppendArmSkin(header, points.data(), points.size(), eye.pose.position, time, settings, frame);
+    vd::Inputs inputs;
+    inputs.sceneColour = t.copySrv.Get();
+    inputs.timeS = time;
+    renderer.Draw(context.Get(), t.colourRtv.Get(), 0, 0, w, h, eye, inputs, frame, settings, vd::Look{});
+    context->CopyResource(t.staging.Get(), t.colour.Get());
+    std::vector<std::uint32_t> pixels(static_cast<std::size_t>(w) * h);
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if (SUCCEEDED(context->Map(t.staging.Get(), 0, D3D11_MAP_READ, 0, &mapped))) {
+        for (int y = 0; y < h; ++y) {
+            std::memcpy(&pixels[static_cast<std::size_t>(y) * w], static_cast<std::uint8_t const*>(mapped.pData) + static_cast<std::size_t>(y) * mapped.RowPitch,
+                static_cast<std::size_t>(w) * 4);
+        }
+        context->Unmap(t.staging.Get(), 0);
+    }
+    // An optional crop (fractions of the frame).
+    int x0 = 0, y0 = 0, cw = w, ch = h;
+    if (std::string const crop = arg("--crop"); !crop.empty()) {
+        float c[4] = {0.0f, 0.0f, 1.0f, 1.0f};
+        char const* q = crop.c_str();
+        for (float& v : c) {
+            char* end = nullptr;
+            v = std::strtof(q, &end);
+            if (end == q) break;
+            q = *end == ',' ? end + 1 : end;
+        }
+        x0 = std::clamp(static_cast<int>(c[0] * static_cast<float>(w)), 0, w - 1);
+        y0 = std::clamp(static_cast<int>(c[1] * static_cast<float>(h)), 0, h - 1);
+        cw = std::clamp(static_cast<int>(c[2] * static_cast<float>(w)), x0 + 1, w) - x0;
+        ch = std::clamp(static_cast<int>(c[3] * static_cast<float>(h)), y0 + 1, h) - y0;
+    }
+    std::vector<std::uint32_t> cropped(static_cast<std::size_t>(cw) * ch);
+    for (int y = 0; y < ch; ++y) {
+        std::memcpy(&cropped[static_cast<std::size_t>(y) * cw], &pixels[static_cast<std::size_t>(y + y0) * w + x0], static_cast<std::size_t>(cw) * 4);
+    }
+    if (!mevr::png::Write(outPath, cw, ch, cropped.data(), &error)) {
+        std::fprintf(stderr, "%s: %s\n", outPath.c_str(), error.c_str());
+        return 1;
+    }
+    std::printf("%s: %u points, layers %u, %zu sprites and %zu ribbons drawn (%zu appended)\n", outPath.c_str(), count,
+        static_cast<unsigned>(header.layers), frame.sprites.size(), frame.trails.size(), drawn);
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc >= 2 && std::string(argv[1]) == "--arm") {
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED);  // the PNG reader and writer are WIC
+        return ArmFrozen(argc, argv);
+    }
     if (argc < 2) {
         std::fprintf(stderr, "mevr-vfx-preview <out folder> [--distance <m>] [--distort <uv>] [--bloom <k>] [--bolt throw|pull|warp]\n");
         return 2;

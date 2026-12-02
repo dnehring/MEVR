@@ -65,10 +65,12 @@ std::optional<Shell> Parse(std::string_view bytes, std::string* why) {
         return fail("not an arm-shell file");
     }
     Reader in(bytes.substr(8));
-    if (in.Get<std::uint32_t>() != 1) {
+    std::uint32_t const version = in.Get<std::uint32_t>();
+    if (version < 1 || version > 3) {
         return fail("an unknown version");
     }
     Shell shell;
+    shell.version = version;
     shell.vertices = in.Get<std::uint32_t>();
     shell.bones = in.Get<std::uint16_t>();
     std::uint16_t const carrierCount = in.Get<std::uint16_t>();
@@ -119,6 +121,17 @@ std::optional<Shell> Parse(std::string_view bytes, std::string* why) {
         if (std::fabs(total - 1.0f) > 0.01f) {
             return fail("a point whose weights don't sum to 1");
         }
+        if (version >= 2) {
+            float const along = in.Get<float>();
+            float const seam = in.Get<float>();
+            float const dist = version >= 3 ? in.Get<float>() : 1e3f;
+            if (!in.Ok() || !Sane(along, 100.0f) || !Sane(seam, 1.01f) || !Sane(dist, 1e6f)) {
+                return fail("a point's attributes out of range");
+            }
+            shell.along.push_back(along);
+            shell.seam.push_back(seam);
+            shell.lineDist.push_back(dist);
+        }
     }
     shell.first.push_back(static_cast<std::uint32_t>(shell.influences.size()));
     std::uint32_t const triangleCount = in.Get<std::uint32_t>();
@@ -135,7 +148,69 @@ std::optional<Shell> Parse(std::string_view bytes, std::string* why) {
     if (!in.Ok()) {
         return fail("truncated triangles");
     }
+    if (version >= 2) {
+        std::uint32_t const chainCount = in.Get<std::uint32_t>();
+        if (!in.Ok() || chainCount > 100000) {
+            return fail("a bad chain count");
+        }
+        for (std::uint32_t c = 0; c < chainCount; ++c) {
+            std::uint16_t const length = in.Get<std::uint16_t>();
+            if (!in.Ok() || in.Left() / 4 < length) {
+                return fail("a truncated chain");
+            }
+            std::vector<std::uint32_t> chain(length);
+            for (std::uint32_t& p : chain) {
+                p = in.Get<std::uint32_t>();
+                if (p >= pointCount) {
+                    return fail("a chain past the points");
+                }
+            }
+            shell.chains.push_back(std::move(chain));
+        }
+    }
+    if (version >= 3) {
+        std::uint32_t const lineCount = in.Get<std::uint32_t>();
+        if (!in.Ok() || lineCount > 100000) {
+            return fail("a bad line count");
+        }
+        for (std::uint32_t l = 0; l < lineCount; ++l) {
+            std::uint16_t const length = in.Get<std::uint16_t>();
+            if (!in.Ok() || in.Left() / 12 < length) {
+                return fail("a truncated line");
+            }
+            std::vector<LineSample> line(length);
+            for (LineSample& s : line) {
+                s.triangle = in.Get<std::uint32_t>();
+                s.b0 = in.Get<float>();
+                s.b1 = in.Get<float>();
+                if (!in.Ok() || s.triangle >= triangleCount || !Sane(s.b0, 1.01f) || !Sane(s.b1, 1.01f)) {
+                    return fail("a line sample out of range");
+                }
+            }
+            shell.lines.push_back(std::move(line));
+        }
+    }
+    if (!in.Ok()) {
+        return fail("truncated lines");
+    }
     return shell;
+}
+
+bool PlaceSample(Shell const& shell, Posed const& posed, LineSample const& sample, ik::Vec3& point, ik::Vec3& normal) {
+    std::size_t const t = static_cast<std::size_t>(sample.triangle) * 3;
+    if (t + 2 >= shell.triangles.size()) {
+        return false;
+    }
+    std::uint32_t const a = shell.triangles[t], b = shell.triangles[t + 1], c = shell.triangles[t + 2];
+    if (a >= posed.points.size() || b >= posed.points.size() || c >= posed.points.size()) {
+        return false;
+    }
+    double const w0 = sample.b0, w1 = sample.b1, w2 = 1.0 - w0 - w1;
+    point = posed.points[a] * w0 + posed.points[b] * w1 + posed.points[c] * w2;
+    ik::Vec3 const n = posed.normals[a] * w0 + posed.normals[b] * w1 + posed.normals[c] * w2;
+    double const length = ik::Length(n);
+    normal = length > 1e-9 ? n * (1.0 / length) : ik::Vec3{};
+    return true;
 }
 
 std::vector<std::pair<std::uint32_t, std::uint32_t>> Edges(Shell const& shell) {

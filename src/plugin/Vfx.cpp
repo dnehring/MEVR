@@ -57,6 +57,7 @@ BoltSlot gBolts[kBoltSlots];
 std::uint32_t gLoggedBolt[kBoltSlots] = {};
 // The arm's shell (v52 setArmShell), under gMutex.
 std::vector<kit::ShellPoint> gShell;
+kit::ArmShellHeader gShellHeader{};
 std::uint64_t gShellMs = 0;
 bool gToldShell = false;
 std::atomic<std::uint64_t> gBoltsSeen{0};
@@ -139,8 +140,9 @@ bool gFrameValid = false;
 bool gFrameDash = false;   // the frame holds the dash's kit
 bool gFrameHand = false;   // ... and the biotic hand's
 bool gFrameBolts = false;  // ... and a bolt's
-bool gFrameShell = false;  // ... and the arm's shell's dots
-std::vector<kit::ShellPoint> gShellCopy;  // the render thread's copy of gShell
+bool gFrameShell = false;  // ... and the arm's shell's dots or skin
+std::vector<kit::ShellPoint> gShellCopy;  // the render thread's copy of gShell ...
+kit::ArmShellHeader gShellHeaderCopy{};   // ... and of its header
 
 // What it did, for the log and the snapshot.
 std::atomic<std::uint64_t> gDraws{0};
@@ -344,12 +346,13 @@ void SetBolt(kit::bolt::Event const* event) {
     }
 }
 
-void SetArmShell(kit::ShellPoint const* points, std::uint32_t count) {
+void SetArmShell(kit::ArmShellHeader const* header, kit::ShellPoint const* points, std::uint32_t count) {
     std::lock_guard<std::mutex> lock(gMutex);
-    if (points == nullptr || count == 0 || count > 20000) {
+    if (header == nullptr || header->size != sizeof(kit::ArmShellHeader) || points == nullptr || count == 0 || count > 40000) {
         gShell.clear();
         return;
     }
+    gShellHeader = *header;
     gShell.assign(points, points + count);
     gShellMs = NowMs();
     gWantDepthUntilMs.store(std::max(gWantDepthUntilMs.load(), gShellMs + 500));  // LE1 draws the effects only while one wants it
@@ -467,6 +470,7 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
         for (int i = 0; i < kBoltSlots; ++i) bolts[i] = gBolts[i];
         shellMs = gShellMs;
         if (eye == 0 || gShellCopy.size() != gShell.size()) gShellCopy = gShell;
+        gShellHeaderCopy = gShellHeader;
     }
     bool const shellLive = gSettings.on && !gShellCopy.empty() && now - shellMs <= kFreshMs;
     bool dashLive = gSettings.on && haveEvent && event.active != 0 && now - eventMs <= kFreshMs;
@@ -523,8 +527,12 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
             kit::bolt::Evaluate(b, ahead, pose.position, gKit, kit::bolt::Look{}, gFrame);
         }
         gFrameBolts = gFrame.sprites.size() + gFrame.trails.size() > before;
-        // The arm's shell as dots (research/106 section 9), the side the head sees.
-        gFrameShell = shellLive && kit::AppendShell(gShellCopy.data(), gShellCopy.size(), pose.position, gFrame) > 0;
+        // The arm's shell (research/106 sections 9 and 10): the fit check's dots, or the biotic skin, the side the head sees.
+        gFrameShell = shellLive &&
+                      (gShellHeaderCopy.mode == 1
+                           ? kit::AppendArmSkin(gShellHeaderCopy, gShellCopy.data(), gShellCopy.size(), pose.position,
+                                 static_cast<float>(static_cast<double>(now % 100000) / 1000.0), gKit, gFrame) > 0
+                           : kit::AppendShell(gShellCopy.data(), gShellCopy.size(), pose.position, gFrame) > 0);
         gFrameMs = now;
         gFrameSerial = event.serial;
         gFrameValid = true;
