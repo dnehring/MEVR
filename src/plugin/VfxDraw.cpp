@@ -435,14 +435,22 @@ Out2 EmblemPS(EmblemOut i) {
     float arcAt = turn >= 0.0 ? turn : -1.0;  // the right side only
     float band = i.layer != 1 ? 0.0
                : (smoothstep(0.86, 0.91, r) * (1.0 - smoothstep(1.01, 1.06, r))) * smoothstep(-0.005, 0.02, arcAt) * smoothstep(0.505, 0.48, arcAt);
-    if (icon <= 0.002 && band <= 0.002) discard;
+    // Behind them (layer 1), a soft dark disc round the icon and its arc that hides the energy running under them, so they stand out
+    // of it (the owner, 2026-12-02: "We need the icons to pop better"; the photos' badges sit on a darker patch).
+    float backing = i.layer == 1 ? (1.0 - smoothstep(0.75, 1.35, r)) * 0.55 : 0.0;
+    if (icon <= 0.002 && band <= 0.002 && backing <= 0.002) discard;
     float reach = fill * 0.5;
     float lit = ready ? 1.0 : smoothstep(reach + 0.004, reach - 0.004, arcAt);
     float front = ready ? 0.0 : exp(-pow((arcAt - reach) / 0.015, 2.0));
-    // A third of the light they first had: in the game's HDR picture and its bloom each icon burned into a white blob (2026-12-02).
-    float3 light = lerp(tint, white, 0.45) * icon * (ready ? 0.34 * breathe : 0.14)
-                 + tint * band * (0.04 + 0.34 * lit) + lerp(tint, white, 0.6) * band * front * 0.45
+    // A third of the light they first had: in the game's HDR picture and its bloom each icon burned into a white blob (2026-12-02); then
+    // half again, standing on the dark disc (2026-12-02, "pop better").
+    float3 light = lerp(tint, white, 0.50) * icon * (ready ? 0.50 * breathe : 0.22)
+                 + tint * band * (0.06 + 0.46 * lit) + lerp(tint, white, 0.6) * band * front * 0.5
                  + lerp(tint, white, 0.5) * (band + icon) * flash * 0.45;
+    if (i.layer == 1) {
+        o.light = float4(light * fade, backing * fade);
+        return o;
+    }
     o.light = float4(light * fade, 0.0);
     return o;
 }

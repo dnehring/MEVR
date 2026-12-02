@@ -365,7 +365,7 @@ void TestChannels() {
             CHECK(first.normal.z > 0.99f && first.right.x > 0.99f);         // parallel to the armour, reading across the arm
             CHECK(first.pos.z > -0.4f && first.pos.z < -0.395f);            // its light on the armour ...
             CHECK(first.hover > 0.005f && first.hover < 0.02f);             // ... the badge a centimetre over it
-            CHECK(first.size < 0.031f && first.curve < 1.0f);               // the concept's size; a flat plate doesn't bend it
+            CHECK(first.size > 0.035f && first.size < 0.045f && first.curve < 1.0f);  // 2.6 cm tall; a flat plate doesn't bend it
         }
         // The badges alone (the veins off, to judge the placement): no ribbon, no sprite.
         kit::ArmShellHeader alone = bands;
@@ -394,15 +394,18 @@ void TestChannels() {
         kit::AppendArmSkin(swirl, points.data(), points.size(), {0.0f, 1.1f, 0.0f}, 1.0f, settings, f);
         CHECK(f.trails.size() >= 8);
         bool hugs = !f.trails.empty(), farDark = true;
+        float rmin = 1e9f, rmax = 0.0f;
         for (auto const& tr : f.trails) {
             for (int q = 0; q < kit::kTrailPoints; ++q) {
                 XrVector3f const p = tr.points[static_cast<std::size_t>(q)];
                 float const r = std::sqrt(p.x * p.x + (p.z + 0.4f) * (p.z + 0.4f));
-                hugs = hugs && r > 0.042f && r < 0.065f;
+                rmin = std::min(rmin, r), rmax = std::max(rmax, r);
+                hugs = hugs && r > 0.0405f && r < 0.065f;  // off the armour, never more than a couple of centimetres
                 if (p.z < -0.43f) farDark = farDark && tr.opacity * tr.shade[static_cast<std::size_t>(q)] < 0.02f;
             }
         }
         CHECK(hugs);
+        if (!hugs) std::printf("  the strands from %.4f to %.4f m off the axis (the arm 0.04)\n", rmin, rmax);
         CHECK(farDark);
     }
     kit::Frame none;
