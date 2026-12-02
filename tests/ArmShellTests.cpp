@@ -280,8 +280,13 @@ void TestChannels() {
     CHECK(added > 0);
     CHECK(!frame.trails.empty());
     bool even = !frame.trails.empty();
-    for (auto const& t : frame.trails) even = even && t.even == 1 && t.nearOk == 1 && t.opacity > 0.0f;
+    bool billows = false;
+    for (auto const& t : frame.trails) {
+        even = even && t.even == 1 && t.nearOk == 1 && t.opacity > 0.0f;
+        billows = billows || (t.soft == 1 && t.billow == 1 && t.along[7] > t.along[0]);  // the light's cloud drifts toward the hand
+    }
     CHECK(even);
+    CHECK(billows);
     std::size_t const facing = frame.trails.size();
     points.clear();
     points.push_back(surface);
@@ -298,7 +303,9 @@ void TestChannels() {
     kit::Frame elbow;
     kit::AppendArmSkin(header, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, 1.0f, settings, elbow);
     bool dark = true;
-    for (auto const& t : elbow.trails) dark = dark && t.opacity <= 1e-6f;
+    for (auto const& t : elbow.trails) {
+        for (float const k : t.shade) dark = dark && t.opacity * k <= 1e-6f;
+    }
     CHECK(dark);
     kit::Frame none;
     header.mode = 0;

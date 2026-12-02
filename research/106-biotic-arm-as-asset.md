@@ -322,6 +322,43 @@ host's own renderer, in seconds.
      shorter and hugging the surface. The owner, the same hour: "for the different regions on the arm, the veins and the kind of lit
      areas were slightly different colors to demonstrate the different zones for the biotic abilities. Ideally, the veins would look a
      little bit more wispy, less definite, and it would loosely follow the armor, not be so rigid."
+   - **Rounds 5-9, channels and zones:** the shell (version 4) carries five **streams** per armour (`tools/rig/Streams.cs`: from the
+     elbow end to the wrist, one branching at 60% of the way, each 6 mm step steered along a plate line where that line runs along the
+     arm and away from the other streams); the host draws them in the arm's four zone colours (`ArmZone`: cobalt by the elbow, the
+     palette's violet, magenta by the wrist, indigo on the hand), wandering a few millimetres off their line, fading toward the
+     elbow, with the plate light only within 2 cm of a stream.
+   - **Round 9, judged** (the same four armours and poses, in the game; the judge's second round): **FAIL**. R1 2, R2 2, R3 3, R4 1, R6 3,
+     R7 3, R8 3. Its read: crisp, jagged electric lightning (hairline filaments with sharp kinks, a tangle at the wrist), not wispy
+     biotic energy; in the reach pose two rails trace the forearm's outline on all four armours; ME2's medium armour gets the N7's layout;
+     nothing on the plates catches a stream's light, only a flat indigo wash; on ME2 the snow just past the arm's edge goes darker (light
+     should never darken); grainy speckle in the halo and wrist branches that change every 0.1 s. Its three changes: soft wide bands in
+     place of filaments, frayed into smoke, any crackle a faint accent; the streams off the silhouette onto the arm's face and along the
+     visible seams, so each armour gets its own layout; local light on the plate edges beside a stream in place of the wash. The owner,
+     the same hour: "Something about the veins, light needs to radiate from them. So we would almost need a subtle cloud".
+   - **Round 10, light radiating from the veins** (frozen frames of round 9's poses on ME1 and ME2): what made the lightning, found by
+     taking layers away one at a time: the vein-side wisps (noise flames drawn out 4.5 times, hot), the 0.6 mm filament and the stream's
+     own 6 mm wobble with the faces' normals jumping at every plate edge. Now each vein is three soft ribbons: a broad glow about 3 cm
+     across (the light it gives off: the trail shader's `soft` flag, a Gaussian across with no line in it), a soft body and a soft-edged
+     core that swells as a pulse passes; the run smoothed over a centimetre (places) and 1.2 cm (normals) before the wander; each ribbon
+     point its own brightness (`Trail::shade`, the trail's `pts[k].w`; one opacity per 4 cm piece banded the arm); the filament and the
+     sparks gone; the wisps short violet smoke with soft edges and light only (`Sprite::glowOnly`: no dark cover), and their and the
+     shimmer's warp cut to a third (it pulled the arm's dark onto the snow past its edge); the plate light a rim within 1.6 cm, falling
+     off with the cube, breathing along the arm with no grain; the mist halved; veins seen edge-on fade. Still open for round 11: the
+     streams' layout (the rails on the outline in the reach pose, the branches' tangle at the wrist in the palm pose, one layout for ME2's
+     two armours), which is the shell builder's (`Streams.cs`).
+   - **Round 11, uneven light with depth.** The owner, on round 10's frames: "The radiation is far too uniform and makes it look very
+     flat". A smooth Gaussian of one width along every vein is a neon tube, and five of them a coat. Now: the glow and the body
+     **billow** (the trail shader's `billow` bit: two layers of the noise texture fixed to the line by `Trail::along`, millimetres along
+     the vein packed with the shade into `pts[k].w`, drifting toward the hand at two speeds so the cloud changes shape; its edge wider
+     where dense, thin where not; `seed` per vein); the light gathers in **pools** a hand's width apart that drift toward the hand with
+     little between; each vein **surges** and ebbs on its own over seconds; and bright **knots** drift along each vein (one per 11 cm,
+     born at its elbow end and gone at its hand end, flaring now and then), each a soft cloud round a hot heart that lights the shell's
+     points within 4.5 cm by how much each faces it (`AppendLightKnots`), so plates and edges turned to a knot (the heavy armour's
+     disc) catch its light and the armour takes form from it. Judged on frozen frames and two animated strips (2 s).
+   - **ME2's run of round 9 ended in a crash** at its last step: the probe's `wear off` put Shepard's original armour back through a
+     raw pointer, and ME2's composite mesh (built at runtime) had been collected (SetSkeletalMesh reading `0xFFFFFFFFFFFFFFF8`;
+     gotchas/kept-pointer-another-object). The probe keeps it as a `ue3::Kept` now and refuses a gone original; the gate script doesn't
+     put ME2's back (the run's restore does).
 2. **The edge glow** (R1, R4, R7). For the concept's charged silhouette: a soft violet rim where the forearm turns away from the eye,
    strongest at the wrist, gone by the elbow. Passes if it follows the silhouette in every pose and adds depth without washing the
    plates.

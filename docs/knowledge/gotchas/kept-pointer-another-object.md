@@ -6,7 +6,7 @@ tags: [engine, reflection, crash]
 status: stable
 timestamp: 2026-11-19T17:30:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-11-19T17:30:00Z }
-bitten: [2026-11-19]
+bitten: [2026-11-19, 2026-12-01]
 ---
 
 # Symptom
@@ -14,6 +14,7 @@ bitten: [2026-11-19]
 | when | what it looked like |
 |---|---|
 | 2026-11-19 | ME2 crashed on the third load of the same save in one process (lane SMOKE): `exception 0xC0000005 (access violation) at ucrtbase.dll+0x6A80D, reading 0xFFFFFFFFFFFFFFF8`, the stack in the engine under `UGameEngine::Tick` (`MassEffect2.exe+0x8C6915` <- `+0x8C6DB4` <- `+0x11D5B5` <- `+0x11BC2F` <- `+0xB7BAC2` <- `+0x535BAC` <- `+0x546F9B`), only the tick hook of ours on it. 81 ms before, the HUD still called `GetGUIIcon` on `SFXPawn_PlayerSoldier_2 (not in GObjects)`: a red herring (the breadcrumbs mark what is gone at the report's time). |
+| 2026-12-01 | ME2 crashed at the end of a biotic-arm run (`exception 0xC0000005 (access violation) at MassEffect2.exe+0x7B7478, reading 0xFFFFFFFFFFFFFFF8`, script frame `Engine.SkeletalMeshComponent.SetSkeletalMesh` on the player's body, called from the mod): the test probe's `mevr armfx wear off` handed back a raw pointer to Shepard's original armour, ME2's composite mesh built at runtime and collected once the swapped-in armour left nothing holding it (`game/ArmFxProbe`, now a `ue3::Kept` that refuses a gone original). |
 
 # Cause
 

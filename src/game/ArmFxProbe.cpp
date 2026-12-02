@@ -535,8 +535,10 @@ std::string ShellStatus() {
 
 // `wear [<mesh>|off]`: another armour already loaded in the level put on Shepard's body (SkeletalMeshComponent.SetSkeletalMesh),
 // so the shell is checked on a second armour without a save for it; `off` puts the original back. No mesh: the loaded
-// candidates (character armour, HMM_/HMF_ ... ARM).
-ue3::Object* gWornOriginal = nullptr;
+// candidates (character armour, HMM_/HMF_ ... ARM). The original is kept as a ue3::Kept: ME2's is a composite built at runtime,
+// collected once nothing holds it, and `off` handing the freed pointer back crashed ME2 in SetSkeletalMesh (2026-12-01, reading
+// 0xFFFFFFFFFFFFFFF8: gotchas/kept-pointer-another-object).
+ue3::Kept gWornOriginal;
 
 std::string Wear(std::istringstream& words) {
     ue3::Object* const pawn = Pawn();
@@ -566,8 +568,12 @@ std::string Wear(std::istringstream& words) {
     }
     ue3::Object* target = nullptr;
     if (text == "off") {
-        target = gWornOriginal;
-        if (target == nullptr) return "armfx wear: nothing to put back";
+        if (!gWornOriginal) return "armfx wear: nothing to put back";
+        target = gWornOriginal.Live();
+        if (target == nullptr) {
+            gWornOriginal = ue3::Kept();
+            return "armfx wear: the original armour is gone (ME2's composite, collected once nothing held it): left as it is";
+        }
     } else {
         // `auto`: the first loaded armour other than what Shepard wears that is a whole body (not ME2's composite pieces, not a
         // review or old copy) and has a shell file: picked and put on in one call (a mesh listed earlier may be gone by then).
@@ -592,13 +598,13 @@ std::string Wear(std::istringstream& words) {
             return true;
         });
         if (target == nullptr) return std::format("armfx wear: no loaded armour mesh named '{}' (mevr armfx wear lists them)", text);
-        if (gWornOriginal == nullptr) gWornOriginal = now;
+        if (!gWornOriginal) gWornOriginal = ue3::Kept(now);
     }
     bool const ok = CallOn(component, "SetSkeletalMesh", [&](ue3::Params& p) {
         p.Set("NewMesh", target);
         p.SetBool("bKeepSpaceBases", false);
     });
-    if (text == "off" && ok) gWornOriginal = nullptr;
+    if (text == "off" && ok) gWornOriginal = ue3::Kept();
     std::string const report = std::format("armfx wear: SetSkeletalMesh({}) {}; Shepard wears {}", ue3::runtime::FullName(target), ok,
         ue3::runtime::FullName(ObjectField(component, "SkeletalMesh")));
     log::Info("{}", report);

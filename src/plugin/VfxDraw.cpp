@@ -213,6 +213,7 @@ Out2 SpritePS(SpriteOut i) {
     uint kind = i.kind;
     // What streams away from the player fades out further from the eyes than what sits on the arms.
     const bool close = (i.palette & 8u) != 0u;  // HLSL: `const` before the type (`bool const` failed every shader, b8014700)
+    const bool glowOnly = (i.palette & 16u) != 0u;  // vr::vfx Sprite `glowOnly`: light only, nothing hidden
     // What lies on the arm (nearOk) a few millimetres off the armour is hidden only by what is really in front of it: the soft
     // fade over 6 cm (25 for wisps) left the biotic skin 5% of its light on ME2 (research/106 section 10, round 9).
     float soft = (kind == 3 || kind == 4) ? 0.25 : params.w;
@@ -271,12 +272,14 @@ Out2 SpritePS(SpriteOut i) {
     radial = radial * radial * (3.0 - 2.0 * radial);
     float density = pow(radial, 1.2) * (0.10 + 1.30 * n) + ridge * 0.25 * radial;
     float erode = 0.28 + 0.55 * life;
-    float m = smoothstep(erode, erode + 0.10, density);
+    // The arm's (glowOnly): smoke with soft edges and a gentler heat, not a flame eaten into hard tendrils (those read as crackling
+    // lightning: the judge, round 9).
+    float m = glowOnly ? smoothstep(erode - 0.12, erode + 0.32, density) : smoothstep(erode, erode + 0.10, density);
     if (m <= 0.0) discard;
-    float excess = saturate((density - erode) * 2.2);
+    float excess = saturate((density - erode) * (glowOnly ? 1.3 : 2.2));
     float heat = i.extra.z * (0.30 + 0.70 * excess);
     float3 light = Heat(heat, i.palette) * (0.04 + 0.55 * pow(excess, 1.5)) * m;
-    float cover = m * (1.0 - excess) * 0.45;
+    float cover = glowOnly ? 0.0 : m * (1.0 - excess) * 0.45;
     o.light = float4((light + Pal(i.palette, 4) * cover) * a, cover * a);
     o.offset = (float2(n1, n2) * 2.0 - 1.0) * i.extra.w * m * a * counts.w;
     return o;
@@ -289,6 +292,8 @@ struct TrailOut {
     float2 local : TEXCOORD0;  // x 0 head .. 1 tail, y across -1..1
     nointerpolation float4 info : TEXCOORD1;
     float depth : TEXCOORD2;
+    float shade : TEXCOORD3;  // the point's share of the opacity (vr::vfx Trail `shade`), between points blended
+    float dist : TEXCOORD4;   // metres along the line (vr::vfx Trail `along`)
 };
 static const float2 kStrip[6] = { float2(0, -1), float2(1, -1), float2(1, 1), float2(0, -1), float2(1, 1), float2(0, 1) };
 
@@ -311,12 +316,17 @@ TrailOut TrailVS(uint id : SV_VertexID) {
     float along = float(k) / 7.0;
     // Bit 16 (vr::vfx Trail `even`): a channel on the arm, as wide and as hot along its whole length (no particle's taper).
     const bool even = (((uint)(t.info.w + 0.5)) & 16u) != 0u;
-    float w = t.info.x * (even ? 1.0 : pow(1.0 - along, 0.8)) * 3.0;  // three times the core's width: room for the halo
+    // Bit 64 (`billow`): four times, room for the cloud's wandering edge.
+    const bool billow = (((uint)(t.info.w + 0.5)) & 64u) != 0u;
+    float w = t.info.x * (even ? 1.0 : pow(1.0 - along, 0.8)) * (billow ? 4.0 : 3.0);  // three times the core's width: room for the halo
     p.xy += perp * c.y * w * 0.5;
     o.pos = mul(proj, float4(p, 1.0));
     o.local = float2(along, c.y);
     o.info = t.info;
     o.depth = -p.z;
+    float packed = t.pts[clamp(k, 0, 7)].w;  // millimetres along (whole), the shade (the fraction, halved)
+    o.dist = floor(packed) * 0.001;
+    o.shade = frac(packed) * 2.0;
     return o;
 }
 
@@ -336,7 +346,26 @@ Out2 TrailPS(TrailOut i) {
     uint p = pw & 7u;  // bit 8: nearOk
     float near = (pw & 8u) != 0u ? CloseFade(i.depth) : StreamNearFade(i.depth);
     float3 light = Heat(heat, p) * (core * 0.55 + halo * 0.12) * fadeTail + (even ? 0.0 : 1.0) * Pal(p, 0) * core * pow(saturate(1.0 - along * 4.0), 3.0) * 0.25;
-    o.light = float4(light * i.info.z * fade * near, 0.0);
+    // Bit 32 (vr::vfx Trail `soft`): the light a vein gives off, a soft glow across with no line in it.
+    if ((pw & 32u) != 0u) {
+        float g = exp(-y * y * 3.2);
+        if ((pw & 64u) != 0u) {
+            // Bit 64 (`billow`): a cloud, not a tube (the owner, 2026-12-01: "far too uniform"): two layers of noise fixed to the line,
+            // drifting toward the hand at different speeds so the cloud changes shape as it goes; its edge wanders wider where it is
+            // dense and thin where not, and it gathers in pockets with little between.
+            float seed = float((pw >> 7u) & 1023u) * 0.1373;
+            float2 uv = float2(i.dist * 5.0 - params.x * 0.12, y * 0.22 + seed);
+            float n1 = noiseTex.SampleLevel(linearWrap, uv, 0).r;
+            float n2 = noiseTex.SampleLevel(linearWrap, uv * float2(2.1, 2.6) + float2(-params.x * 0.10, seed * 1.9), 0).g;
+            float n = n1 * 0.65 + n2 * 0.35;
+            float spread = 0.40 + 1.05 * n;
+            float yy = y / spread;
+            float dense = smoothstep(0.34, 0.80, n);
+            g = exp(-yy * yy * 2.2) * (0.03 + 1.9 * dense * dense) * (1.0 - y * y);
+        }
+        light = Heat(heat, p) * g * 0.5;
+    }
+    o.light = float4(light * i.info.z * i.shade * fade * near, 0.0);
     return o;
 }
 
@@ -1111,7 +1140,7 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
             g.seed = s.seed;
             g.heat = s.heat;
             g.distort = s.distort;
-            g.palette = (s.palette < vr::vfx::kPalettes ? s.palette : 0u) | (s.nearOk != 0 ? 8u : 0u);
+            g.palette = (s.palette < vr::vfx::kPalettes ? s.palette : 0u) | (s.nearOk != 0 ? 8u : 0u) | (s.glowOnly != 0 ? 16u : 0u);
         }
         context->Unmap(sprites_.Get(), 0);
     }
@@ -1126,10 +1155,14 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
             g = {};
             for (int k = 0; k < vr::vfx::kTrailPoints; ++k) {
                 XrVector3f const p = t.points[static_cast<std::size_t>(k)];
-                Set4(g.pts[k], p.x, p.y, p.z, 1.0f);
+                // w: millimetres along the line (whole) and the point's share of the opacity (the fraction, halved).
+                std::size_t const kk = static_cast<std::size_t>(k);
+                float const mm = std::floor(std::clamp(t.along[kk], 0.0f, 60.0f) * 1000.0f);
+                Set4(g.pts[k], p.x, p.y, p.z, mm + std::clamp(t.shade[kk], 0.0f, 1.998f) * 0.5f);
             }
             Set4(g.info, t.width, t.heat, t.opacity,
-                static_cast<float>((t.palette < vr::vfx::kPalettes ? t.palette : 0) | (t.nearOk != 0 ? 8 : 0) | (t.even != 0 ? 16 : 0)));
+                static_cast<float>((t.palette < vr::vfx::kPalettes ? t.palette : 0) | (t.nearOk != 0 ? 8 : 0) | (t.even != 0 ? 16 : 0) |
+                                   (t.soft != 0 ? 32 : 0) | (t.billow != 0 ? 64 : 0) | ((t.seed & 1023) << 7)));
         }
         context->Unmap(trails_.Get(), 0);
     }

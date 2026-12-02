@@ -151,18 +151,27 @@ struct Sprite {
     // 1: meant to be seen close (the hand and the arm, 0.3-0.6 m from the eyes): only the eyes' nearest few centimetres fade it,
     // not the stream's or the arms' own near fades (research/88 section 16: the arm's energy faded to 40% and its veins to none).
     std::uint8_t nearOk = 0;
+    // 1: light only: a wisp's dark smoke hides nothing behind it (the judge, round 9: the arm's wisps darkened the snow past its edge).
+    std::uint8_t glowOnly = 0;
 };
 
 // A ribbon: a particle's path sampled back in time (the kit is stateless: its places are functions of time), points[0] the head.
 inline constexpr int kTrailPoints = 8;
 struct Trail {
     std::array<XrVector3f, kTrailPoints> points{};
+    std::array<float, kTrailPoints> shade{1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};  // each point's share of the opacity
     float width = 0.0f;         // at the head; tapers to the tail
     float heat = 1.0f;          // at the head; cools to the tail
     float opacity = 0.0f;
     std::uint8_t palette = 0;   // as Sprite's
     std::uint8_t nearOk = 0;    // as Sprite's
     std::uint8_t even = 0;      // 1: a channel on the arm (research/106 section 10): as wide and as hot head to tail, no taper
+    std::uint8_t soft = 0;      // 1: only a soft glow across it, no core line (the light a vein gives off, the owner 2026-12-01)
+    // With `soft`, 1: the glow billows, a cloud of noise drifting along `along` toward its larger end, its edge wandering (the owner,
+    // 2026-12-01: the light "far too uniform and makes it look very flat"); `seed` keeps each vein's cloud its own.
+    std::uint8_t billow = 0;
+    std::uint16_t seed = 0;     // 0..1023
+    std::array<float, kTrailPoints> along{};  // metres along its line at each point, 0..60 (the billow's noise is fixed to it)
 };
 
 // A light the effect throws on the room (the renderer adds it to what the eye sees, from the scene's depth).
