@@ -497,7 +497,10 @@ host's own renderer, in seconds.
      same columns, the forearm's on the inside of the wrist (along 0.72, middle 0.82), the hand's across the palm (50% of the way to
      the knuckles), every place taken from the palm's marks instead of the back's, the first row still on the little finger's side.
      ME1's drawn left hand stays the animation's fist when the grip is let go (`fingers`: curl 0 adds nothing), so the open hand is
-     the player's, not yet the drawn one's. The test pose `palm` (`tools/arm-pose-solve.py solve ... palm`: the palm toward the eye). **The arm's back**: the probe marks each shell
+     the player's, not yet the drawn one's. The test pose `palm` (`tools/arm-pose-solve.py solve ... palm`: the palm toward the eye).
+     The owner on the first palm frames: the inner forearm's column "too low" (the outer forearm's, briefly moved to 0.60 by a
+     misreading, is back at 0.42: "The outer forearm looked better before"): now at along 0.86 (middle 0.94), just below the cuff,
+     2.1 cm apart across the narrower wrist (2.8 put one edge on). **The arm's back**: the probe marks each shell
      point with how much its normal in the armour's **rest pose** faces the back of the left hand there (`ShellPoint::dorsal`, in what
      was padding, with the header's `kShellDorsal`; the back across the skeleton's finger roots, its sign checked once against the
      drawn palm: log `armfx shell: the arm's back from the rest pose ...`), so a turned wrist moves nothing: the badges are on the

@@ -1941,11 +1941,9 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
     // a triangular formation to better use the real estate. Also I think the badges should be slightly 3d and hover a few cm above the
     // surface": the forearm's rows closer across the arm with the middle a badge's length on toward the wrist, tucked between the
     // outer two; every badge hovering, its layers apart (the renderer: its light on the armour, the arc, the icon above it).
-    // (The owner, 2026-12-02, on round 4: "the forearm placement is indeed too low": from 0.42 / 0.55, the near half of a forearm
-    // held before the eyes is the bottom of the view.)
-    constexpr float kPlace[2] = {0.60f, 0.55f};      // the forearm's column along the arm (0 the elbow, 1 the wrist); the hand's row
+    constexpr float kPlace[2] = {0.42f, 0.55f};      // the forearm's column along the arm (0 the elbow, 1 the wrist); the hand's row
                                                       // the share of the way from the wrist to the knuckles
-    constexpr float kStagger[2] = {0.12f, 0.04f};    // the odd rows that much further toward the hand (the concept's middle row)
+    constexpr float kStagger[2] = {0.13f, 0.04f};    // the odd rows that much further toward the hand (the concept's middle row)
     constexpr float kSpacing[2] = {0.028f, 0.024f};  // metres between rows round the arm
     constexpr float kSkew[2] = {0.0f, 0.0f};         // metres the column's middle sits off the arm's back (- the little finger's side)
     constexpr float kHeight = 0.020f;                // a badge's height (its width half again): the concept's, a sixth of the forearm
@@ -1957,14 +1955,16 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
     // space but now projected on the open hand and wrist"): with the player's hand open (the header's `open`) and the palm toward the
     // eye, the same columns on the palm's side, the forearm's on the inside of the wrist, the hand's across the palm; back to the
     // arm's back once the hand closes or turns away (apart, so it doesn't flicker), fading in at each change.
-    constexpr float kPalmPlace[2] = {0.72f, 0.50f};
-    constexpr float kPalmStagger[2] = {0.10f, 0.04f};
+    // (The owner, 2026-12-02, on the first palm frames: the inner forearm's "placement is indeed too low", "on the open hand and
+    // wrist": from 0.72 / 0.82 up to the wrist.)
+    constexpr float kPalmPlace[2] = {0.86f, 0.50f};
+    constexpr float kPalmStagger[2] = {0.08f, 0.04f};
+    constexpr float kPalmSpacing[2] = {0.021f, 0.024f};  // the wrist is narrower than the forearm's middle (2.8 put one edge on)
     constexpr float kOpenOn = 0.85f, kOpenOff = 0.6f;    // the hand open enough to turn to the palm, and closed enough to turn back
     constexpr float kFacingOn = 0.45f, kFacingOff = 0.25f;  // the palm's points facing the eye as much, on average
     // Each row's colour (the arm's zone coordinate: 0 cobalt, 1 violet, 2 magenta), as the concept colours its badges.
     constexpr float kRowZone[2][3] = {{0.05f, 0.55f, 1.80f}, {1.05f, 0.10f, 1.55f}};
     struct Slot {
-        float side = 0.0f;   // metres across the arm's back from its middle (+ the thumb's side)
         float sign = 1.0f;   // -1: turned round (its +x toward the elbow)
     };
     struct Pick {
@@ -2039,11 +2039,7 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
                 float const score = Facing(points[k], eye) - 3.0f * std::fabs(points[k].along - around);
                 if (score > most) most = score, a = k;
             }
-            for (int r = 0; r < rows[gi]; ++r) {
-                Slot slot;
-                slot.side = (static_cast<float>(r) - 0.5f * static_cast<float>(rows[gi] - 1)) * kSpacing[gi] + kSkew[gi];
-                pick.slots[static_cast<std::size_t>(pick.placed++)] = slot;
-            }
+            for (int r = 0; r < rows[gi]; ++r) pick.slots[static_cast<std::size_t>(pick.placed++)] = Slot{};
         }
         pick.palm = false;
         pick.changedAt = -1e9f;
@@ -2242,6 +2238,7 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
             if (power >= pick.placed) break;
             Slot& slot = pick.slots[static_cast<std::size_t>(power)];
             float const along = placeOf(gi, r);
+            float const side = (static_cast<float>(r) - 0.5f * static_cast<float>(rows[gi] - 1)) * (palm ? kPalmSpacing[gi] : kSpacing[gi]) + kSkew[gi];
             Section sec = (r & 1) == 0 ? base : section(along, gi);
             if (base.ok && sec.ok) {
                 sec.back = base.back;
@@ -2251,13 +2248,13 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
             XrVector3f pos{}, normal{};
             if (!sec.ok) continue;
             float curve = 0.0f, radius = 0.0f;
-            if (gi == 0 && placeOnRound(sec, slot.side, pos, normal, radius)) {
+            if (gi == 0 && placeOnRound(sec, side, pos, normal, radius)) {
                 curve = 1.0f / radius;
             } else {
-                if (!place(sec, slot.side, pos, normal)) continue;
+                if (!place(sec, side, pos, normal)) continue;
                 // The armour's bend across it: its normals a centimetre either side.
                 XrVector3f pa{}, na{}, pb{}, nb{};
-                if (place(sec, slot.side - 0.01f, pa, na) && place(sec, slot.side + 0.01f, pb, nb)) {
+                if (place(sec, side - 0.01f, pa, na) && place(sec, side + 0.01f, pb, nb)) {
                     float const span = Length(Sub(pa, pb));
                     if (span > 0.004f) curve = std::clamp(std::acos(std::clamp(Dot(na, nb), -1.0f, 1.0f)) / span, 0.0f, 45.0f);
                 }
@@ -2273,7 +2270,7 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
                 std::size_t const used = std::strlen(gBadgeNote.text);
                 if (used + 64 < sizeof(gBadgeNote.text)) {
                     std::snprintf(gBadgeNote.text + used, sizeof(gBadgeNote.text) - used, " [%d %.2f %+.3f at %.2f %.2f %.2f facing %.2f]", power,
-                                  static_cast<double>(along), static_cast<double>(slot.side), static_cast<double>(pos.x),
+                                  static_cast<double>(along), static_cast<double>(side), static_cast<double>(pos.x),
                                   static_cast<double>(pos.y), static_cast<double>(pos.z), static_cast<double>(facing));
                 }
             }
