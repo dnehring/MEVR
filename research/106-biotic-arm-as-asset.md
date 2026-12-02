@@ -506,3 +506,26 @@ host's own renderer, in seconds.
      drawn palm: log `armfx shell: the arm's back from the rest pose ...`), so a turned wrist moves nothing: the badges are on the
      forearm's top and the back of the hand, as the concept's; a shell without the marks (the dumps before 2026-12-02) takes the side
      facing the eyes when they first show. The veins are not changed in this round.
+
+## The badges, v1 (2026-12-02)
+
+The owner, 2026-12-02: "Let's save what you're done as a v1. I have new concepts to likely make the easier and more simplified."
+v1 is git tag `biotic-arm-v1` (local; at 3b8bfd86). What it is, for comparing or going back:
+
+- **Where** (`core/vr/VfxDash.cpp` `AppendEmblems`): the first half of the gesture powers in a triangle round the forearm's back
+  (rows 2.8 cm apart across the arm at along 0.42, the middle a badge's length on toward the wrist at 0.55), the rest in a row
+  across the back of the hand (55% of the way from the wrist to the knuckles along the hand's own line, 2.4 cm apart; three or
+  fewer powers all on the forearm), the first row on the little finger's side. With the player's hand open (`ArmShellHeader::open`)
+  and the palm toward the eye, the same on the palm's side: the inside of the wrist (0.86 / 0.94, 2.1 cm apart) and across the
+  palm, faded in at each change. The arm's back from the rest pose's marks (`ShellPoint::dorsal`), so a turned wrist moves nothing.
+- **How** (`plugin/VfxDraw` `EmblemVS`/`EmblemPS`): each badge 2 cm tall and 3 cm long, parallel to the armour and bent to its
+  curve, hovering 1 cm over it in three layers (its light pooled on the armour, the refill arc, the icon 6 mm above the arc); just
+  the game's icon and the arc, its fill from the top, a flash when ready again. The veins (stage 1) unchanged; `mevr armfx shell on
+  1 0.3 skin 8` draws the badges alone.
+- **Checked**: in ME1 on the fake headset (sessions `2026-12-02_07-25-32-wrist4` and `2026-12-02_07-45-37-palm`); the last two
+  changes (the forearm's triangle at 0.42 and the palm's column at the wrist) offline on those runs' frames. The judge: 2/5, then
+  3/5 before the triangle, the hover and the palm side. Test poses solved straight (`tools/arm-pose-solve.py`).
+- **Open in v1**: ME1 draws the left hand as the animation's fist with the grip let go, so the palm's row sits over curled fingers;
+  the game's health readout sits on the back of the hand above the hand's row; with the arm pointing away the badges read sideways.
+- **Its frames and dumps** (local, gitignored): `concept/biotic-arm-v1/` (the in-game sheets, the four poses offline, each pose's
+  dump and bare frame for `mevr-vfx-preview --arm <dump> --frame <pose>-bare-left.png --json <pose>-bare.json --layers 8`).
