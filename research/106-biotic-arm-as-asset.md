@@ -401,3 +401,10 @@ host's own renderer, in seconds.
      the knots by its square, the plate light, the wisps, the mist, the room lights). On frozen frames of round 12's heavy armour: the
      shared meter reads at once (0% a dark arm with a glimmer; 50% lit from the shoulder to the elbow, the front there, the forearm
      dark); several bands read less at once in the back pose (their gaps are thin against the veins' own pools).
+   - **In the game** (ME1 fake headset, 2026-12-01, `run-meters-le1`: qa-combos' `le1-biotics-audit` Soldier with the six biotic
+     powers at UNC20, the Biotics tile equipped through the wheel's console, the back pose): the probe got the wheel's six meters
+     (Lift, Throw, Singularity, Barrier, Stasis, Warp), all 1.00; `mevr powerwheel biotic shield` cast Barrier and its meter read
+     0.02, 0.15 four seconds on and 0.96 at 45 s (its cooldown is longer), the other five 1.00 throughout; the arm showed its band
+     (the fourth from the hand, about the elbow) dark between lit ones and refilling. A console Lift was refused in that pose (no
+     enemy in view of the hand or the gaze): Barrier needs none. Still to do for the stage: the emblems; a band that drains reads in
+     motion more than in a still (the judge's round next); one meter in six is about 9 cm of the arm.
