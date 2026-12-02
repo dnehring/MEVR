@@ -361,7 +361,7 @@ void TestChannels() {
             kit::Emblem const& second = f.emblems[1];
             CHECK(first.pos.x < -0.01f && second.pos.x > 0.0f);            // round the arm either side of its middle
             CHECK(second.pos.y - first.pos.y > 0.025f);                     // the second row a badge's length toward the wrist
-            CHECK(first.pos.y > 1.0f + 0.26f * 0.36f && first.pos.y < 1.0f + 0.26f * 0.50f);  // a third to a half of the way from the elbow
+            CHECK(first.pos.y > 1.0f + 0.26f * 0.54f && first.pos.y < 1.0f + 0.26f * 0.66f);  // past halfway from the elbow
             CHECK(first.normal.z > 0.99f && first.right.y > 0.99f);         // parallel to the armour, along the arm
             CHECK(first.pos.z > -0.4f && first.pos.z < -0.395f);            // its light on the armour ...
             CHECK(first.hover > 0.005f && first.hover < 0.02f);             // ... the badge a centimetre over it

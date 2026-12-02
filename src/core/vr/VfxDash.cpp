@@ -1941,9 +1941,11 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
     // a triangular formation to better use the real estate. Also I think the badges should be slightly 3d and hover a few cm above the
     // surface": the forearm's rows closer across the arm with the middle a badge's length on toward the wrist, tucked between the
     // outer two; every badge hovering, its layers apart (the renderer: its light on the armour, the arc, the icon above it).
-    constexpr float kPlace[2] = {0.42f, 0.55f};      // the forearm's column along the arm (0 the elbow, 1 the wrist); the hand's row
+    // (The owner, 2026-12-02, on round 4: "the forearm placement is indeed too low": from 0.42 / 0.55, the near half of a forearm
+    // held before the eyes is the bottom of the view.)
+    constexpr float kPlace[2] = {0.60f, 0.55f};      // the forearm's column along the arm (0 the elbow, 1 the wrist); the hand's row
                                                       // the share of the way from the wrist to the knuckles
-    constexpr float kStagger[2] = {0.13f, 0.04f};    // the odd rows that much further toward the hand (the concept's middle row)
+    constexpr float kStagger[2] = {0.12f, 0.04f};    // the odd rows that much further toward the hand (the concept's middle row)
     constexpr float kSpacing[2] = {0.028f, 0.024f};  // metres between rows round the arm
     constexpr float kSkew[2] = {0.0f, 0.0f};         // metres the column's middle sits off the arm's back (- the little finger's side)
     constexpr float kHeight = 0.020f;                // a badge's height (its width half again): the concept's, a sixth of the forearm
