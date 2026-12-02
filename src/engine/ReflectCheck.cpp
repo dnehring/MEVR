@@ -1692,6 +1692,7 @@ void CheckFunctions() {
         "Engine.SkeletalMeshComponent.GetBoneLocation",
         "Engine.SkeletalMeshComponent.MatchRefBone",
         "SFXGame.BioPower.IsEnabled",  // the power wheel (research/55)
+        "SFXGame.BioPower.GetPowerIcon",  // the power wheel: the game's own icons
         "SFXGame.BioPlayerInput.IsCombatEnabled",
         "SFXGame.BioPower.IsRequiredResourceAvailable",  // game/CockpitPanel: the repair's omni-gel
         "Engine.AudioComponent.BioIsPlaying",  // game/ConversationWorld: a walk pauses at a line's end
@@ -1802,6 +1803,7 @@ void CheckParams() {
     PARAM(ABioPawn_execIsUsingPower_Parms, "SFXGame.BioPawn.IsUsingPower", bIgnoreWeaponPowers);
     PARAM(ABioPawn_execIsUsingPower_Parms, "SFXGame.BioPawn.IsUsingPower", ReturnValue);
     PARAM(UBioPower_execIsEnabled_Parms, "SFXGame.BioPower.IsEnabled", ReturnValue);  // the power wheel (research/55)
+    PARAM(UBioPower_execGetPowerIcon_Parms, "SFXGame.BioPower.GetPowerIcon", ReturnValue);  // the power wheel: the game's own icons
     PARAM(UBioPower_execIsRequiredResourceAvailable_Parms, "SFXGame.BioPower.IsRequiredResourceAvailable", ReturnValue);  // game/CockpitPanel
     PARAM(UBioPlayerInput_execIsCombatEnabled_Parms, "SFXGame.BioPlayerInput.IsCombatEnabled", ReturnValue);
     PARAM(UBioPower_execIsRequiredWeaponEquipped_Parms, "SFXGame.BioPower.IsRequiredWeaponEquipped", ReturnValue);

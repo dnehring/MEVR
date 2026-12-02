@@ -63,7 +63,14 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
   where the wheel was names the power, draws its gesture looping and says how to cast it (`vr::power_wheel::Coach`, unit-tested;
   `[PowerWheel] coach` 3 equips per power per session; gone at the cast or after 8 s; on the hint's canvas), and the menu's
   controller guide has a Powers group (`guide_pick`, `guide_cast`, `guide_self`; X is "Power wheel"). The game's own Biomass from the game-art cache (Rajdhani without it), icons through
-  `power_icons::Hologram`; a two-level bloom (`plugin/Glow`, its own device
+  `power_icons::Hologram`. **The game's own icons** (the owner, 2026-12-01: "using the games own icons would be best"): on ME1
+  each power's `BioPower.GetPowerIcon` (the game's EPowerIcons, asked once per power) picks frame `value - 1` of the game wheel's
+  icon sprite (`GUI_SF_InGameGui.PC_MainWheel`'s `IconFiller`: 39 vector frames, the powers, ammo, weapons, armour), sent as
+  `vr::power_wheel::kGameIconBase + frame` on the wheel's tiles, the squad's wheel, the lock marker and the arm's badges; the host
+  draws that frame from the player's own game-art cache through core/gfx (`power_icons::GamePicture`), ours (painted) while the
+  cache is missing (looked for again every 5 s: a first run writes it a few seconds into the first level). Our own tiles (the
+  Biotics and Tech tiles, No power) keep ours. ME2 and ME3 not yet: ME2's icons are images beside its wheel movie
+  (`GUI_SF_ME2_PowerWheel`, Startup: textures `ME2_PowerWheel_I*`), each power's `SFXPower.Icon` an index into them. a two-level bloom (`plugin/Glow`, its own device
   context state) adds light in the premultiplied quad. Offline look: `mevr-power-wheel-preview`. Tests: `tests/PowerWheelTests.cpp`
   (`RunPowerWheelTests`). Console: `mevr powerwheel [open|hand x y|pick n|equip|close|roster]` (no tracked controllers needed). **Biotics
   by gesture** (research/88, every game, on by default: `[PowerWheel] biotics`): one Biotics tile replaces the biotic powers the

@@ -175,7 +175,8 @@ The look now (plugin/PowerWheelDraw, both wheels):
   35,000 in DefineFont3's 20x units, overflows the spec's SI16 and was read negative (core/gfx reads it unsigned now, 0454c48).
 - **The icons are holograms** (`power_icons::Hologram`): the painted picture's bright core strokes only, as white light the tile
   tints (orange, cyan when chosen): bright edges over a see-through body fading downward, a halo, a faint ghost a few pixels up,
-  scanlines. The pictures behind them are still ours; the game's own power icons live in `GUI_SF_HUD`, not cached yet.
+  scanlines. The pictures behind them were ours until 2026-12-01; on ME1 they are now the game's own (docs/systems/powers.md: each
+  power's `GetPowerIcon` picks a frame of `GUI_SF_InGameGui.PC_MainWheel`'s `IconFiller`, from the game-art cache).
 - The hint card and the lock marker take the palette (the marker cyan when ready, orange while cooling); the hint keeps its panel.
 Checked offline in `mevr-power-wheel-preview` (every state); in the game the drawing is the same code that drew the squad wheel at
 20:18 (positions and pick checked then).

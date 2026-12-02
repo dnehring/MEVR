@@ -121,6 +121,11 @@ PowerInfo const* FindLe2Power(char const* label);
 // (the game itself does nothing for an unmapped power, research/55 section 1). Its label is the engine's "None"; FindPower
 // doesn't know it. Its icon is plugin/PowerIcons' NoPower.
 inline constexpr std::int32_t kNoPowerIcon = 20;
+// The game's own icon (the owner, 2026-12-01: "using the games own icons would be best"): an icon at or past kGameIconBase is frame
+// (icon - kGameIconBase) of the game's own power icons (LE1: GUI_SF_InGameGui.PC_MainWheel's sprite IconFiller, frame
+// BioPower.GetPowerIcon - 1), which the host draws from the player's own game-art cache (game/GameArt), ours (plugin/PowerIcons)
+// when the cache is missing.
+inline constexpr std::int32_t kGameIconBase = 1000;
 PowerInfo const& NoPower();
 bool IsNoPower(char const* label);
 
@@ -145,7 +150,7 @@ inline constexpr int kLabelBytes = 32;
 inline constexpr int kCoachGestures = 9;  // vr::biotics::kGestures (game/PowerWheel checks they agree)
 struct ViewEntry {
     char label[kLabelBytes] = {};  // UTF-8, as shown
-    std::int32_t icon = 0;         // plugin/PowerIcons' Icon
+    std::int32_t icon = 0;         // plugin/PowerIcons' Icon, or the game's own (kGameIconBase + its frame)
     std::uint8_t discipline = 0;   // 0 biotic, 1 tech, 2 combat
     std::uint8_t enabled = 1;      // 0: the game won't cast it now (drawn dim)
     std::uint8_t padding[2] = {};

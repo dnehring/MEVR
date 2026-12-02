@@ -68,6 +68,8 @@ ue3::FieldRef gSuppressed{"SFXGame.BioPower", "m_nSuppressedCount"};
 ue3::FieldRef gPlayerInput{"Engine.PlayerController", "PlayerInput", ue3::kEveryGame};
 ue3::FieldRef gMappedPower{"SFXGame.BioPlayerInput", "MappedPower"};
 ue3::FunctionRef gIsEnabledFn{"SFXGame.BioPower.IsEnabled"};
+// The power's own icon (EPowerIcons: its frame in the game's wheel is this - 1; vr::power_wheel::kGameIconBase).
+ue3::FunctionRef gPowerIconFn{"SFXGame.BioPower.GetPowerIcon"};
 ue3::FunctionRef gIsCombatEnabledFn{"SFXGame.BioPlayerInput.IsCombatEnabled", ue3::kEveryGame};
 ue3::FunctionRef gIsRequiredWeaponFn{"SFXGame.BioPower.IsRequiredWeaponEquipped"};
 // `mevr powerwheel cast` (tests): SFXGameModeDefault.TryUseMappedPower, what the game's RB tap does (the right stick click's
@@ -466,7 +468,11 @@ struct Power {
     std::int32_t enabledCount = 0;  // m_nEnabled
     std::int32_t suppressed = 0;    // m_nSuppressedCount
     std::optional<pw::SelfGesture> nativeGesture;
+    std::int32_t gameIcon = -1;  // pw::kGameIconBase + its frame in the game's own icons, -1 none (ours then)
 };
+
+// The icon a power's tile shows: the game's own where it has one (the owner, 2026-12-01), else ours.
+std::int32_t IconOf(Power const& p) { return p.gameIcon >= 0 ? p.gameIcon : (p.info != nullptr ? p.info->icon : 0); }
 
 pw::SelfGesture GestureFor(Power const& power) {
     return power.nativeGesture.value_or(pw::SelfGestureFor(power.label.c_str()));
@@ -554,6 +560,27 @@ bool CallBool(ue3::Object* object, ue3::FunctionRef& ref) {
     ue3::runtime::Call(object, function, parms);
     return parms.ReturnBool().value_or(false);
 }
+
+#if !defined(MEVR_GAME_LE2) && !defined(MEVR_GAME_LE3)
+// The game's own icon of an ME1 power (BioPower.GetPowerIcon: EPowerIcons, 1 the empty slot .. 34; its frame in the game's wheel
+// is one less), as pw::kGameIconBase + the frame; -1 when the function is missing or the value is none of them. Asked once per
+// power (by its name: the icon is the power's, not the instance's).
+std::int32_t GameIconOf(ue3::Object* object, ue3::Name name) {
+    static std::vector<std::pair<ue3::Name, std::int32_t>> known;
+    for (auto const& [n, icon] : known) {
+        if (n == name) return icon;
+    }
+    std::int32_t icon = -1;
+    if (ue3::Function* const function = gPowerIconFn.Get(); function != nullptr && object != nullptr) {
+        ue3::Params parms(ue3::runtime::Get(), function);
+        ue3::runtime::Call(object, function, parms);
+        std::int32_t const value = parms.Return<std::int32_t>().value_or(0);
+        if (value >= 1 && value <= 34) icon = pw::kGameIconBase + value - 1;
+    }
+    known.emplace_back(name, icon);
+    return icon;
+}
+#endif
 
 #if defined(MEVR_GAME_LE2)
 // A power ME2's table doesn't name (Singularity, Shockwave, Charge, Combat Drone, Unity, the bonus powers...): it keeps its
@@ -682,6 +709,7 @@ std::vector<Power> ReadRoster(ue3::Object* pawn, bool includeUnlearned) {
         if (p.info == nullptr) {
             continue;  // melee, healing, the armour emitter...: not on the wheel
         }
+        p.gameIcon = GameIconOf(power, p.name);
         float const remaining = std::max(0.0f, gCooldownRemaining.Read<float>(power).value_or(0.0f));
         float const total = gTotalCooldown.Read<float>(power).value_or(0.0f);
         p.cooldown = total > 0.01f ? std::clamp(remaining / total, 0.0f, 1.0f) : (remaining > 0.0f ? 1.0f : 0.0f);
@@ -1480,7 +1508,7 @@ void FillMarker(pw::LockView& marker, Power const& power, std::uint8_t disciplin
     marker.casts = gCasts;
     marker.onActor = onActor ? 1 : 0;
     marker.hidden = !onActor ? 0 : gPick == pw::AimPick::Locked ? (gTargetVisible ? 0 : 1) : (gSought.seen.visible ? 0 : 1);
-    marker.icon = power.info->icon;
+    marker.icon = IconOf(power);
     engine::UnrealVector const at = gPick == pw::AimPick::Locked   ? Plus(gTargetAt, {0.0, 0.0, kChestUnits})
                                     : gPick == pw::AimPick::Sought ? Plus(gSought.seen.at, {0.0, 0.0, kChestUnits})
                                                                    : *gPlace;
@@ -2469,7 +2497,7 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
                     arm::Badge& b = gArm.badges[n++];
                     b = {};
                     std::snprintf(b.label, sizeof(b.label), "%s", p->info->name);
-                    b.icon = p->info->icon;
+                    b.icon = IconOf(*p);
                     b.gesture = static_cast<std::uint8_t>(g);
                     b.enabled = p->enabled ? 1 : 0;
                     b.cooldown = std::clamp(p->cooldown, 0.0f, 1.0f);
@@ -3483,7 +3511,7 @@ void Tick(double deltaSeconds, Link const& link) {
                 pw::ViewEntry& e = v.entries[i];
                 e = {};
                 std::snprintf(e.label, sizeof(e.label), "%s", p.info->name);
-                e.icon = p.info->icon;
+                e.icon = IconOf(p);
                 e.discipline = p.info->discipline;
                 e.enabled = p.enabled ? 1 : 0;
                 e.cooldown = p.cooldown;
@@ -3974,7 +4002,7 @@ std::vector<SquadPower> SquadRoster(ue3::Object* pawn) {
 #else
         bool const enabled = p.enabled;
 #endif
-        out.push_back({p.object, p.name, p.label, p.info, p.cooldown, enabled});
+        out.push_back({p.object, p.name, p.label, p.info, p.cooldown, enabled, IconOf(p)});
     }
 #else
     ue3::Object* const behavior = gBehavior.Read<ue3::Object*>(pawn).value_or(nullptr);
@@ -4000,13 +4028,14 @@ std::vector<SquadPower> SquadRoster(ue3::Object* pawn) {
         if (p.info == nullptr) {
             continue;
         }
+        p.gameIcon = GameIconOf(power, p.name);
         float const remaining = std::max(0.0f, gCooldownRemaining.Read<float>(power).value_or(0.0f));
         float const total = gTotalCooldown.Read<float>(power).value_or(0.0f);
         p.cooldown = total > 0.01f ? std::clamp(remaining / total, 0.0f, 1.0f) : (remaining > 0.0f ? 1.0f : 0.0f);
         p.cooldownS = std::max(0.0f, remaining);
         p.suppressed = gSuppressed.Read<std::int32_t>(power).value_or(-1);
         ReadEnabled(p, power);
-        out.push_back({p.object, p.name, p.label, p.info, p.cooldown, p.enabled});
+        out.push_back({p.object, p.name, p.label, p.info, p.cooldown, p.enabled, IconOf(p)});
     }
     std::stable_sort(out.begin(), out.end(), [](SquadPower const& a, SquadPower const& b) { return a.info->discipline < b.info->discipline; });
 #endif

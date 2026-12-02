@@ -607,6 +607,45 @@ int main(int argc, char** argv) {
         Save(out / "icons.png", w, h, OverBackdrop(picture));
     }
 
+    // The game's own icons (the owner, 2026-12-01), from the player's game-art cache when there is one: every frame of LE1's
+    // IconFiller on a tile's glass, and the six biotics' wheel with them (EPowerIcons - 1: Barrier 21, Stasis 23, Lift 22,
+    // Throw 24, Warp 25, Singularity 26).
+    {
+        std::map<int, ComPtr<ID3D11ShaderResourceView>> game;
+        auto gameIcon = [&](int frame) -> ImTextureID {
+            auto it = game.find(frame);
+            if (it == game.end()) {
+                std::vector<std::uint32_t> const picture = icons::GamePicture(frame);
+                it = game.emplace(frame, picture.empty() ? nullptr : Texture(gpu, icons::Hologram(picture), icons::kPixels)).first;
+            }
+            return static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(it->second.Get()));
+        };
+        if (icons::GamePicture(0).empty()) {
+            std::printf("no game-art cache (GUI_SF_InGameGui.PC_MainWheel.gfx): the game's icons not drawn\n");
+        } else {
+            int const count = 39, columns = 8, rows = (count + columns - 1) / columns;
+            unsigned const cell = 160, w = cell * columns, h = cell * static_cast<unsigned>(rows);
+            Picture const sheet = Render(gpu, w, h,
+                [&](ImDrawList* dl) {
+                    for (int i = 0; i < count; ++i) {
+                        float const x = static_cast<float>((i % columns) * static_cast<int>(cell));
+                        float const y = static_cast<float>((i / columns) * static_cast<int>(cell));
+                        dl->AddRectFilled({x + 6.0f, y + 6.0f}, {x + cell - 6.0f, y + cell - 6.0f}, IM_COL32(10, 24, 56, 220), 6.0f);
+                        dl->AddRect({x + 6.0f, y + 6.0f}, {x + cell - 6.0f, y + cell - 6.0f}, IM_COL32(92, 158, 255, 255), 6.0f, 0, 2.0f);
+                        if (ImTextureID const t = gameIcon(i)) dl->AddImage(ImTextureRef(t), {x + 18.0f, y + 12.0f}, {x + cell - 18.0f, y + cell - 24.0f});
+                        dl->AddText(gpu.fonts.label, 18.0f, {x + 12.0f, y + cell - 26.0f}, IM_COL32(230, 238, 255, 255), std::to_string(i).c_str());
+                    }
+                },
+                true);
+            Save(out / "game-icons.png", w, h, OverBackdrop(sheet));
+            draw::WheelView v = six;
+            int const frames[6] = {21, 23, 22, 24, 25, 26};
+            for (int i = 0; i < 6; ++i) v.entries[static_cast<std::size_t>(i)].icon = gameIcon(frames[i]);
+            wheel(v, "biotic-six-game", true);
+        }
+        game.clear();
+    }
+
     gpu.icons.clear();
     gpu.glow.Shutdown();
     ImGui_ImplDX11_Shutdown();

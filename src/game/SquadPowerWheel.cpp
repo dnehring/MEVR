@@ -181,7 +181,7 @@ void Publish(Link const& link, bool open) {
             Tile const& t = gTiles[static_cast<std::size_t>(i)];
             spw::ViewEntry& e = view.entries[i];
             std::snprintf(e.label, sizeof(e.label), "%s", t.power.info->name);
-            e.icon = t.power.info->icon;
+            e.icon = t.power.icon;  // the game's own where it has one
             e.discipline = t.power.info->discipline;
             e.enabled = t.power.enabled ? 1 : 0;
             e.side = static_cast<std::uint8_t>(gLayout.side[static_cast<std::size_t>(i)]);

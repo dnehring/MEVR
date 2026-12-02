@@ -51,4 +51,9 @@ std::vector<std::uint32_t> Picture(Icon icon);
 // fine scanlines. Same format and size as Picture.
 std::vector<std::uint32_t> Hologram(std::vector<std::uint32_t> const& picture);
 
+// The game's own power icon (the owner, 2026-12-01: "using the games own icons would be best"): frame `frame` of the game wheel's
+// icon sprite (LE1: GUI_SF_InGameGui.PC_MainWheel's IconFiller, from the player's own game-art cache, game/GameArt), drawn by
+// core/gfx, centred in the same picture as Picture's (white art on clear). Empty when the cache or the frame is missing.
+std::vector<std::uint32_t> GamePicture(int frame);
+
 }  // namespace mevr::host::power_icons

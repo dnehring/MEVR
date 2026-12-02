@@ -4,11 +4,19 @@
 
 #include "plugin/PowerIcons.hpp"
 
+#include "core/gfx/Raster.hpp"
+#include "core/gfx/Swf.hpp"
 #include "core/vr/PowerWheel.hpp"
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <optional>
 #include <numbers>
 #include <span>
 #include <string>
@@ -873,6 +881,59 @@ std::vector<std::uint32_t> Hologram(std::vector<std::uint32_t> const& picture) {
             }
             auto const a = static_cast<std::uint32_t>(std::lround(std::clamp(alpha, 0.0f, 1.0f) * 255.0f));
             out[i] = (a << 24) | 0x00FFFFFFu;  // white light: the wheel tints it
+        }
+    }
+    return out;
+}
+
+std::vector<std::uint32_t> GamePicture(int frame) {
+    // The movie, read and parsed once (the cache game/GameArt writes from the game's memory; none on a game without it).
+    static std::vector<std::uint8_t> bytes;
+    static std::optional<gfx::Movie> movie;
+    static std::uint16_t sprite = 0;
+    // Looked for again every few seconds until found: on a first run game/GameArt writes it a few seconds into the first level.
+    static std::chrono::steady_clock::time_point lookedAt{};
+    auto const now = std::chrono::steady_clock::now();
+    if (!movie && (lookedAt == std::chrono::steady_clock::time_point{} || now - lookedAt > std::chrono::seconds(5))) {
+        lookedAt = now;
+        char* local = nullptr;
+        std::size_t length = 0;
+        if (_dupenv_s(&local, &length, "LOCALAPPDATA") == 0 && local != nullptr) {
+            std::filesystem::path const file =
+                std::filesystem::path(local) / "MEVR" / "gameart" / "GUI_SF_InGameGui.PC_MainWheel.gfx";
+            std::free(local);
+            std::ifstream in(file, std::ios::binary);
+            bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        if (!bytes.empty()) {
+            movie = gfx::Movie::Parse(bytes);
+            if (movie) {
+                for (auto const& [id, name] : movie->Exports()) {
+                    if (name == "IconFiller") sprite = id;
+                }
+            }
+        }
+    }
+    if (!movie || sprite == 0 || frame < 0) return {};
+    auto const bounds = gfx::Bounds(*movie, sprite, frame);
+    if (!bounds || bounds->Empty()) return {};
+    // Most of the game's icons are about 26 px; at 7.7x they fill about 200 of the 256 (the wider ones, the guns, fit 232).
+    float const w = static_cast<float>(bounds->xMax - bounds->xMin) / 20.0f, h = static_cast<float>(bounds->yMax - bounds->yMin) / 20.0f;
+    float const scale = std::min(7.7f, 232.0f / std::max({w, h, 1.0f}));
+    gfx::Image const image = gfx::Render(*movie, sprite, frame, scale);
+    if (image.Empty()) return {};
+    std::vector<std::uint32_t> const straight = gfx::Unpremultiplied(image);
+    int const n = static_cast<int>(kPixels);
+    std::vector<std::uint32_t> out(static_cast<std::size_t>(n) * static_cast<std::size_t>(n), 0u);
+    int const ox = (n - image.width) / 2, oy = (n - image.height) / 2;
+    for (int y = 0; y < image.height; ++y) {
+        int const ty = y + oy;
+        if (ty < 0 || ty >= n) continue;
+        for (int x = 0; x < image.width; ++x) {
+            int const tx = x + ox;
+            if (tx < 0 || tx >= n) continue;
+            out[static_cast<std::size_t>(ty) * static_cast<std::size_t>(n) + static_cast<std::size_t>(tx)] =
+                straight[static_cast<std::size_t>(y) * static_cast<std::size_t>(image.width) + static_cast<std::size_t>(x)];
         }
     }
     return out;
