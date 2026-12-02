@@ -105,6 +105,10 @@ float SceneDepthAt(int2 p) {
 float DepthFade(float2 svpos, float depth, float soft) {
     return saturate((SceneDepthAt(Pixel(svpos)) - depth) / soft);
 }
+// What sits on a surface (the arm's skin: nearOk): seen down to 3 mm behind the depth there, gone 3 mm in front of it.
+float SurfaceFade(float2 svpos, float depth) {
+    return saturate((SceneDepthAt(Pixel(svpos)) - depth + 0.003) / 0.006);
+}
 // A decal's test: seen unless something stands more than `tolerance` metres in front of it.
 float DepthTest(float2 svpos, float depth, float tolerance) {
     return saturate((SceneDepthAt(Pixel(svpos)) - depth + tolerance) / 0.05);
@@ -207,11 +211,13 @@ Out2 SpritePS(SpriteOut i) {
     o.light = 0;
     o.offset = 0;
     uint kind = i.kind;
-    float soft = (kind == 3 || kind == 4) ? 0.25 : params.w;
-    float fade = DepthFade(i.pos.xy, i.depth, soft);
-    if (fade <= 0.0) discard;
     // What streams away from the player fades out further from the eyes than what sits on the arms.
     const bool close = (i.palette & 8u) != 0u;  // HLSL: `const` before the type (`bool const` failed every shader, b8014700)
+    // What lies on the arm (nearOk) a few millimetres off the armour is hidden only by what is really in front of it: the soft
+    // fade over 6 cm (25 for wisps) left the biotic skin 5% of its light on ME2 (research/106 section 10, round 9).
+    float soft = (kind == 3 || kind == 4) ? 0.25 : params.w;
+    float fade = close ? SurfaceFade(i.pos.xy, i.depth) : DepthFade(i.pos.xy, i.depth, soft);
+    if (fade <= 0.0) discard;
     i.palette = i.palette & 7u;
     float nearFade = close ? CloseFade(i.depth) : (kind == 1 || kind == 2) ? StreamNearFade(i.depth) : NearEyeFade(i.depth);
     float a = i.colour.a * fade * nearFade;
@@ -317,13 +323,13 @@ TrailOut TrailVS(uint id : SV_VertexID) {
 Out2 TrailPS(TrailOut i) {
     Out2 o;
     o.offset = 0;
-    float fade = DepthFade(i.pos.xy, i.depth, params.w);
+    uint pw = (uint)(i.info.w + 0.5);
+    float fade = (pw & 8u) != 0u ? SurfaceFade(i.pos.xy, i.depth) : DepthFade(i.pos.xy, i.depth, params.w);  // as SpritePS
     if (fade <= 0.0) discard;
     float along = i.local.x;
     float y = i.local.y;
     float core = exp(-y * y * 30.0);
     float halo = exp(-y * y * 4.0);
-    uint pw = (uint)(i.info.w + 0.5);
     const bool even = (pw & 16u) != 0u;  // bit 16: a channel (TrailVS)
     float heat = even ? i.info.y : i.info.y * (1.0 - 0.8 * along);
     float fadeTail = even ? 1.0 : pow(saturate(1.0 - along), 1.6);
