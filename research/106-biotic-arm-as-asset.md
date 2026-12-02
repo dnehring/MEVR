@@ -10,7 +10,9 @@ asset ... we have multiple pieces of armor, so if we can't actually cut into the
 have a better integration with the biotics, just so it doesn't feel like it's a floating video game asset, but it's actually a
 part of the character."
 
-Status: a plan; nothing of it built. The first overlay is in the code, off by default (`[PowerWheel] armOverlay = 0`).
+Status: a plan; nothing of it built. The first overlay is in the code, off by default (`[PowerWheel] armOverlay = 0`). The engine
+route's spike (section 8) found nothing of the game's to reuse: its biotics on a body are a whole-body sheen, so the device is ours
+(section 3).
 
 ## 1. Why the first one floated (measured, 2026-12-01, ME2 fake headset)
 
@@ -162,3 +164,30 @@ gauntlet's emitters, modules and material parameters): (1) the biotic effects ma
 looks on the arms and whether it can be kept off the legs; (2) a caster crust held on the left hand; (3) the omni-tool gauntlet
 spawned with our own instance of its hologram material in violet. Our renderer stays only for what the game can't draw (the seconds
 as text, if wanted).
+
+## 8. The spike's result: the game has no biotic arm to reuse (2026-12-01, fake headset, ME1 and ME2)
+
+The owner, on the sheets: "it just looks like that the in-game effects already are just almost applying an overlay instead of any
+sort of distinct type of feature." The measurements agree. Each effect was judged in three poses with the left hand placed so it
+could not be missed (`make-walk-recording.py`: the back of the arm `--hands-at 0.06,0.30,0.30 --hand-pitch 30 --pitch -45 --plan
+roll@-90:900`; reaching `0.14,0.22,0.48`, pitch 40, view -25, roll -60; palm up `0.08,0.30,0.30`, pitch 20, view -45, roll 90).
+ME1 at UNC20 (a Soldier, `mako-start.ps1` then `power-arena.ps1 -Here`), ME2 on Save 4 with `qa-combos` `le2-adept-biotics.json`.
+
+| Effect | ME1 | ME2 | Verdict |
+| --- | --- | --- | --- |
+| The pawn's effects material (`mevr armfx emt`) | BioticMode (9): a violet rim on every plate; Lift (10) a fainter blue rim; Stasis (15) solid blue | `Biotics`: a violet crackle texture over every plate; `Tech`: the same in orange (the group's names: Biotics, Cryo, Fissure, Tech, electric) | A sheen over the whole body, both arms, the gun and the legs seen looking down: no shape of its own |
+| Kept to the left arm (`armfx parts`, `part <i>`) | not run (dropped after the owner's verdict) | Shepard's armour is one `SFXCompositeSkeletalMesh` (pieces: it, the head, three weapons): no arm piece. `MeshComponent.SetEffectsMaterial` / `ClearEffectsMaterial` per piece did not take the glow off the body once set | It can't be held to the arm on ME2; ME1's armour is one mesh too |
+| Dimmed for a cooldown | `SetFractionOfEffectsMaterialEnabled` 0.4 looked as 1.0 | the piece's fraction 0.25 and 0.6 looked as 1.0; its effect MIC's only scalar is `FractionOfEffectEnabled` (= 1), and 0.2 there looked the same | No intensity to drive |
+| Caster crusts (`armfx crust`, `BioVisualEffect.CreateCrustEffect` on the default object, 15 s) | `Biotics_Charge_001`, `Biotics_HandFlash`, `Biotic_HalfCharge`: made, nothing visible in any pose | `Throw_Charge_VFX`, `Warp_Charge_VFX`, `Pull_Charge_VFX`: made, nothing visible | Not seen in first person (short emitters or owner-hidden: not chased). A `ParticleSystem` given as the template faults ME2 at `MassEffect2.exe+0xD8D9D`: the probe passes `BioVFXTemplate` only |
+| The omni-tool gauntlet (`mevr omnitool on`) | The orange hardlight sleeve, rings and panels, fitted to the forearm in every pose: the one shaped thing | made (`BioVisualEffect`), nothing visible in any pose | ME1's has the shape; neither has colour parameters to tint (`armfx tint`: 0 bindings on both) |
+
+So the game draws biotics on a body only as a material over all of it. The concept's arm needs a feature with a shape: a device on
+the forearm, with regions per power and a fill. Nothing BioWare made gives that; the gauntlet comes closest in form and can't be
+recoloured without its own material (a copy of the template with an instance of the hologram parent, section 7), on ME1 only. That
+puts the work back on section 3's route: our own device, drawn on the tracked arm in our renderer with the eye's depth, in the
+gauntlet's design language (hardlight rings and panels) and violet. The body material is left out (or kept only as the cast's flash,
+where a whole-body sheen is right).
+
+The probe stays for later spikes (test only, `game/ArmFxProbe`, ME1 and ME2's consoles): `mevr armfx emt list | emt <type|name>
+<fraction> | emt off | find <text> | crust <text> [s] | tint <r> <g> <b> | parts | part <i|all> <name|off> [fraction] | mic <i>
+<scalar> <value>`; ME2's console now also takes `mevr omnitool on|off|params` as ME1's does.

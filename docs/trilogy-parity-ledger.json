@@ -116,6 +116,7 @@
     "game/ActedOn",
     "game/AiWalk",
     "game/AnimDriver",
+    "game/ArmFxProbe",
     "game/ArmIk",
     "game/AuthoredMoment",
     "game/BodyBase",
@@ -430,6 +431,7 @@
     "game/ActedOn",
     "game/AiWalk",
     "game/AnimDriver",
+    "game/ArmFxProbe",
     "game/ArmIk",
     "game/AuthoredMoment",
     "game/BodyBase",
@@ -747,6 +749,7 @@
     "game/ActedOn",
     "game/AiWalk",
     "game/AnimDriver",
+    "game/ArmFxProbe",
     "game/ArmIk",
     "game/AuthoredMoment",
     "game/BodyBase",
@@ -1623,6 +1626,29 @@
     }
    },
    "namespace": "game::anim_driver"
+  },
+  "game/ArmFxProbe": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    }
+   },
+   "namespace": "game::arm_fx_probe"
   },
   "game/ArmIk": {
    "games": {

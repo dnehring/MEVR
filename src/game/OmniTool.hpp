@@ -22,6 +22,8 @@ void Tick(bool wanted);
 // `wanted` says. Call it each tick it's wanted, before the world screens' tick (which ticks this one).
 void Request();
 std::uint64_t OnMs();
+// Test only (research/106 section 7): the live gauntlet's colour particle parameters set to (r, g, b) at their authored strength.
+std::string TintForTest(float red, float green, float blue);
 // `mevr omnitool on [lifetime s] | off [fade s] | state`: by hand, for tests.
 std::string Console(std::string_view args);
 // Where the omni-tool's display (the hand piece, OmniHand_Loop) is in the world as Shepard's arm shows it (its particle

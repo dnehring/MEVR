@@ -633,6 +633,8 @@ set(MEVR_MOD_SOURCES
     src/game/GameArt.cpp
     src/game/GameArt.hpp
     src/game/HoloProbe.cpp
+    src/game/ArmFxProbe.cpp
+    src/game/ArmFxProbe.hpp
     src/game/HoloProbe.hpp
     src/game/InventoryProbe.cpp
     src/game/InventoryProbe.hpp

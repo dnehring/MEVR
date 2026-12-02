@@ -1156,6 +1156,46 @@ std::string Console(std::string_view args) {
 #endif
 }
 
+std::string TintForTest(float red, float green, float blue) {
+#if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2)
+    // Test only (research/106 section 7, the biotic arm spike): the gauntlet's own colour particle parameters set to (r, g, b) at
+    // their authored strength, so the game's hologram can be judged in violet. Per instance: no package material changes, and the
+    // next effect starts as authored.
+    if (!Alive(gS.effect)) return "omni tool: no live effect (mevr omnitool on first)";
+    std::vector<PowerBinding> list;
+    DiscoverPower(false, &list, false);
+    int vectors = 0, colors = 0, called = 0;
+    for (auto const& b : list) {
+        if (!ue3::runtime::IsAlive(b.object)) continue;
+        if (b.type == 2) {
+            ++vectors;
+            float const peak = std::max({b.vector.x, b.vector.y, b.vector.z, 0.001f});
+            called += CallOn(b.object, gSetVector, [&](ue3::Params& p) {
+                return p.Set("ParameterName", b.name) && p.Set("Param", ue3::Vector{red * peak, green * peak, blue * peak});
+            }) ? 1 : 0;
+            log::Info("omni tool: tint (test) vector '{}' on {} was ({:.2f}, {:.2f}, {:.2f})", ue3::runtime::NameText(b.name),
+                ue3::runtime::FullName(b.object), b.vector.x, b.vector.y, b.vector.z);
+        } else if (b.type == 3) {
+            ++colors;
+            float const peak = static_cast<float>(std::max({b.color.r, b.color.g, b.color.b, std::uint8_t{1}}));
+            auto byte = [peak](float c) { return static_cast<std::uint8_t>(std::clamp(std::lround(c * peak), 0L, 255L)); };
+            called += CallOn(b.object, gSetColor, [&](ue3::Params& p) {
+                return p.Set("ParameterName", b.name) && p.Set("Param", Color{byte(blue), byte(green), byte(red), b.color.a});
+            }) ? 1 : 0;
+            log::Info("omni tool: tint (test) colour '{}' on {} was ({}, {}, {}, {})", ue3::runtime::NameText(b.name),
+                ue3::runtime::FullName(b.object), b.color.r, b.color.g, b.color.b, b.color.a);
+        }
+    }
+    return std::format("omni tool: tint (test) ({:.2f}, {:.2f}, {:.2f}): {} vector and {} colour particle parameters, {} set; "
+                       "{} bindings in all (mevr omnitool params lists the materials)", red, green, blue, vectors, colors, called, list.size());
+#else
+    (void)red;
+    (void)green;
+    (void)blue;
+    return "omni tool: tint is LE1 and LE2 only";
+#endif
+}
+
 std::uint64_t OnMs() {
 #if defined(MEVR_GAME_LE1) || defined(MEVR_GAME_LE2)
     return Alive(gS.effect) ? gS.adoptedMs : 0;

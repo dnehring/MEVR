@@ -659,9 +659,9 @@ defined in the tool's header:
 <!-- parity:summary -->
 | game | renderer | host plugin files | host core files | services served | src/game + src/engine modules by status | common seams called | own seams |
 |---|---|---|---|---|---|---|---|
-| LE1 | halcyon-le1 | 78 | 78 | 64 | run 92, out 5, ungated 32, unreferenced 11, unbuilt 4 | 29 of 77 | 90 |
-| LE2 | halcyon-le2 | 81 | 72 | 62 | run 84, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 69 of 77 | 4 |
-| LE3 | halcyon-le3 | 82 | 70 | 63 | run 83, ready 8, out 13, ungated 32, unreferenced 5, unbuilt 3 | 70 of 77 | 2 |
+| LE1 | halcyon-le1 | 78 | 78 | 64 | run 93, out 5, ungated 32, unreferenced 11, unbuilt 4 | 29 of 77 | 90 |
+| LE2 | halcyon-le2 | 81 | 72 | 62 | run 85, ready 8, out 12, ungated 32, unreferenced 4, unbuilt 4 | 69 of 77 | 4 |
+| LE3 | halcyon-le3 | 82 | 70 | 63 | run 83, ready 8, out 13, ungated 32, unreferenced 6, unbuilt 3 | 70 of 77 | 2 |
 <!-- /parity:summary -->
 
 ### Host plugin files per game
@@ -917,6 +917,7 @@ Helpers applied, in order:
 | `game/ActedOn` | run | run | run |
 | `game/AiWalk` | run | run | run |
 | `game/AnimDriver` | run | run | run |
+| `game/ArmFxProbe` | run | run | unreferenced |
 | `game/ArmIk` | run | run | run |
 | `game/AuthoredMoment` | run | ready | ready |
 | `game/BodyBase` | run | run | run |

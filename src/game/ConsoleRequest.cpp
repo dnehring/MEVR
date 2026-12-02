@@ -39,6 +39,7 @@
 #include "game/MakoGunner.hpp"
 #include "game/GalaxyDump.hpp"
 #include "game/HoloProbe.hpp"
+#include "game/ArmFxProbe.hpp"
 #include "game/GuiCursor.hpp"
 #include "game/ScreenReticle.hpp"
 #include "game/UiWorldFigure.hpp"
@@ -1159,6 +1160,12 @@ std::optional<std::string> RunOurs(ue3::Object* pc, std::string const& line) {
         std::string rest;
         std::getline(words, rest);
         return inventory_probe::Command(rest);
+    }
+    if (verb == "armfx") {
+        // `mevr armfx emt|find|crust|tint` (research/106 section 7: the biotic arm spike, test only).
+        std::string rest;
+        std::getline(words, rest);
+        return arm_fx_probe::Command(rest);
     }
     if (verb == "holo") {
         // `mevr holo spawn|effect|scale|move|info|clear` (research/57 section 4: the squad holograms' experiment).
@@ -3084,11 +3091,21 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
         std::getline(words, rest);
         return qa_combo::Command(rest);  // the QA combinations' runtime adapter (research/88, tools/qa-combos)
     }
+    if (verb == "armfx") {
+        std::string rest;
+        std::getline(words, rest);
+        return arm_fx_probe::Command(rest);  // the biotic arm spike, test only (research/106 section 7), as ME1's
+    }
+    if (verb == "omnitool") {
+        std::string rest;
+        std::getline(words, rest);
+        return omni_tool::Console(rest);  // on | off | params | wake: the gauntlet by hand, as ME1's (research/106 section 8)
+    }
     return std::string("unknown on ME2:mevr load <career> <save name> <index> <type> | mevr savedesc | mevr save <990..999> | mevr plot int|bool <n> | mevr state | mevr galaxy state|projector|capture ... | "
                        "mevr camera trace <seconds> [label] | mevr armik step ... | mevr omni <screen> | mevr guimouse | mevr guikey ... | mevr cover ... | "
                        "mevr traversal ... | mevr squad | mevr context | mevr order ... | mevr say ... | mevr voice ... | mevr thespian ... | "
                        "mevr instances <Package.Class> [text] | mevr activate <n> [input] | mevr setloc <n> X Y Z | mevr reload [status | try] | "
-                       "mevr reticles | mevr melee punch|strike | mevr vfx ... | mevr qa status|power|rank");
+                       "mevr reticles | mevr melee punch|strike | mevr vfx ... | mevr qa status|power|rank | mevr omnitool on|off|params | mevr armfx ...");
 }
 
 #endif
