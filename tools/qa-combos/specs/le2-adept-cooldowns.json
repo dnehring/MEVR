@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "le2-adept-cooldowns",
+  "game": "LE2",
+  "description": "ME2: research/107's individual cooldowns: the VR career's Freedom's Progress save made an Adept with Throw (3 s), Warp (6 s), Singularity (4.5 s) and Pull at rank 1; tools/le2-halcyon-run/cooldowns.ps1 -Drone equips the Biotics tile and casts one by gesture, then another while the first still cools (mevr cooldowns status after each), then the same with `mevr cooldowns off`.",
+  "base": {"save": "VR_31_Soldier_141126_336072f/Save_0004.pcsav"},
+  "class": "Adept",
+  "powers": [{"name": "ThrowProjectile", "rank": 1}, {"name": "WarpProjectile", "rank": 1}, {"name": "Singularity", "rank": 1},
+             {"name": "PullProjectile", "rank": 1}],
+  "level": {"map": "BioP_ProFre"},
+  "probe": "status"
+}

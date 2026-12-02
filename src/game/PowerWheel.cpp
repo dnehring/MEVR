@@ -22,6 +22,7 @@
 #include "game/OmniTool.hpp"
 #include "game/PowerArc.hpp"
 #include "game/PowerVfx.hpp"
+#include "game/SequelCooldowns.hpp"
 #include "game/SequelPowers.hpp"
 #include "game/Player.hpp"
 #include "game/SquadPowerWheel.hpp"
@@ -235,7 +236,14 @@ constexpr char kBlock[] =
     "; hand, and the arm wrapped in its energy (research/88 section 16). armLookDeg: how near the gaze must come to the arm\n"
     "; (it stays to 10 more); the forearm must lie across the view, so a hand pointed at an enemy brings nothing up.\n"
     "armOverlay = 0\n"
-    "armLookDeg = 22\n";
+    "armLookDeg = 22\n"
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+    "; individualCooldowns 1: each of your powers recharges on its own, its own length as the game computes it, as in Mass\n"
+    "; Effect 1 (research/107): casting one leaves the others ready. 0: the game's shared cooldown (any cast makes every power\n"
+    "; wait). Your squad keeps the game's shared cooldown either way. Mass Effect 1 ignores it.\n"
+    "individualCooldowns = 1\n"
+#endif
+    ;
 
 pw::Settings gSettings;
 pw::LockSettings gLockSettings;
@@ -425,6 +433,11 @@ void RefreshSettings() {
     armSettings.hideDeg = armSettings.showDeg + 10.0f;
     gArmOn = armOn;
     gArmSettings = armSettings;
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+    bool individualCooldowns = true;  // research/107: the owner's decision of 2026-12-02, on by default
+    flag("individualCooldowns", individualCooldowns);
+    sequel_cooldowns::Configure(individualCooldowns);
+#endif
     gBioSettings = b;
     gBioKeys = keys;
     gLockSettings = l;
@@ -662,9 +675,10 @@ std::optional<Power> Le2Power(ue3::Object* object, bool includeUnlearned) {
     p.gameEnabled = CallBool(object, gLe2IsEnabled);
     if (pw::SelfGestureFor(info->label) == pw::SelfGesture::Gun) p.requiredWeapon = Le2AmmoWeaponHeld();
     p.enabled = learned && *p.gameEnabled && p.requiredWeapon.value_or(true);
-    // A cooldown the game won't state shows as none (the squad's roster leaves such a power out: Le2Squad.hpp).
+    // A cooldown the game won't state shows as none (the squad's roster leaves such a power out: Le2Squad.hpp). Recharging on its
+    // own (research/107), its total is the one its BioPower stored at the cast, not SFXPower's unadjusted base (section 4.2).
     float const remaining = sequel_powers::Seconds(object, sequel_powers::cooldownRemaining).value_or(0.0f);
-    float const total = sequel_powers::Seconds(object, sequel_powers::cooldownTotal).value_or(0.0f);
+    float const total = sequel_powers::TotalSeconds(object, sequel_cooldowns::Individual()).value_or(0.0f);
     p.cooldown = total > 0.01f ? std::clamp(remaining / total, 0.0f, 1.0f) : (remaining > 0.0f ? 1.0f : 0.0f);
     p.cooldownS = std::max(0.0f, remaining);
     return p;
@@ -2441,7 +2455,7 @@ void TickBiotics(Link const& link, vr::host_view::State const& view, vr::control
         look.time = gClock;
         look.primed = in.tracked && (gBioTriggerOwned || !gBioSettings.requireTrigger);
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
-        look.shared = true;   // one cooldown for every power
+        look.shared = !sequel_cooldowns::Individual();   // one cooldown for every power, unless each recharges on its own (research/107)
 #endif
         for (int g = 0; g < bio::kGestures; ++g) {
             if (auto const& p = gBioPowers[static_cast<std::size_t>(g)]) {
@@ -3293,6 +3307,7 @@ void Tick(double deltaSeconds, Link const& link) {
     ue3::Object* const pawn = controller != nullptr ? player::BioPawn(controller) : nullptr;
     TickCastFreeze(controller);
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+    sequel_cooldowns::Tick(pawn);  // ME2: the player's new power instances recharge on their own (research/107)
     auto* const manager = pawn != nullptr ? gPowerManager.Read<ue3::Object*>(pawn).value_or(nullptr) : nullptr;
     if (pawn != gLe2SelectionPawn || manager != gLe2SelectionManager) {
         gLe2Selected = {};
@@ -4146,9 +4161,9 @@ AimTaken TakeLentAim(std::string const& what) {
 ArmMeters ArmMetersNow() {
     ArmMeters out;
     if (!gBiotics) return out;
-    // A badge per gesture power on every game (the biotic arm v2's line, research/106): on ME2 and ME3 each shows its power's own
-    // cooldown as the game reports it, today the one they share, separate once they recharge on their own (research/107; the
-    // owner, 2026-12-02: "fully adopt the idea of individual cooldowns like Mass Effect 1 has").
+    // A badge per gesture power on every game (the biotic arm v2's line, research/106): each shows its power's own cooldown as the
+    // game reports it; on ME2 and ME3 each recharges on its own since research/107 (game/SequelCooldowns; the owner, 2026-12-02:
+    // "fully adopt the idea of individual cooldowns like Mass Effect 1 has"), the one they share with individualCooldowns = 0.
     for (auto const& p : gBioPowers) {
         if (!p || out.count >= 9) continue;
         out.fill[out.count] = 1.0f - std::clamp(p->cooldown, 0.0f, 1.0f);

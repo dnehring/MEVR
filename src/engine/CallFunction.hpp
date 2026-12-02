@@ -47,6 +47,12 @@ using FramePostHandler = void (*)(ue3::Object* context, ue3::Function* function,
 // calls are outside this seam. Register before Install; false refuses invalid/over-capacity entries.
 using ScopedCall = mevr::CallScope<ue3::Object, ue3::Function>;
 bool AddScopedHandler(ue3::Function* function, ScopedCall::Enter enter, ScopedCall::Leave leave);
+// Inside a ScopedCall::Enter only (as AnswerCallerObject inside an AnswerHandler): the calling frame's Object (the object
+// running the script function that makes the call: ME3's power whose StartPowerCooldown calls its manager's SetSharedCooldown,
+// game/SequelCooldowns) and its Node (that calling function), or null (outside an Enter, or a frame that can't be read).
+// Unchecked: confirm it's alive and of the class you expect.
+ue3::Object* ScopedCallerObject();
+ue3::Function* ScopedCallerFunction();
 
 // Register before Install; the table is read without locking while hooked.
 void AddPostHandler(ue3::Function* function, Handler handler);

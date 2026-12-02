@@ -206,16 +206,24 @@ void CallFunctionBody(ue3::Object* context, FFrame* stack, void* result, ue3::Fu
     }
 }
 
+// The calling frame while the scoped handlers' Enter run (the game thread only: script runs there); ScopedCallerObject and
+// ScopedCallerFunction read it.
+thread_local FFrame* tScopedStack = nullptr;
+
 // Keep this wrapper free of C++ objects requiring unwinding: MSVC permits __finally here, and
 // it runs for script skip/answer returns, C++ exceptions and SEH unwinding alike.
 void ScopedCallFunction(ue3::Object* context, FFrame* stack, void* result, ue3::Function* function) {
     ScopedCall::Invocation invocation;
+    FFrame* const outerStack = tScopedStack;
     __try {
+        tScopedStack = stack;
         for (auto const& entry : gScopes) {
             if (entry.function == function) invocation.Begin(entry.registration, context, function);
         }
+        tScopedStack = outerStack;  // only the Enters see it: the call below may make scoped calls of its own
         CallFunctionBody(context, stack, result, function);
     } __finally {
+        tScopedStack = outerStack;
         invocation.End();
     }
 }
@@ -262,6 +270,14 @@ void AddSkipHandler(ue3::Function* function, SkipHandler handler) {
 
 ue3::Object* AnswerCallerObject() {
     return tAnswerCallerObject;
+}
+
+ue3::Object* ScopedCallerObject() {
+    return tScopedStack != nullptr ? ReadObject(tScopedStack) : nullptr;
+}
+
+ue3::Function* ScopedCallerFunction() {
+    return tScopedStack != nullptr ? ReadNode(tScopedStack) : nullptr;
 }
 
 void AddAnswerHandler(ue3::Function* function, AnswerHandler handler) {

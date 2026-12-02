@@ -201,6 +201,7 @@
     "game/ScreenReticle",
     "game/ScriptedCover",
     "game/SequelConversationWorld",
+    "game/SequelCooldowns",
     "game/Sights",
     "game/SkeletonProbe",
     "game/SkycarSeat",
@@ -516,6 +517,7 @@
     "game/ScreenReticle",
     "game/ScriptedCover",
     "game/SequelConversationWorld",
+    "game/SequelCooldowns",
     "game/Sights",
     "game/SkeletonProbe",
     "game/SkycarSeat",
@@ -835,6 +837,7 @@
     "game/ScreenReticle",
     "game/ScriptedCover",
     "game/SequelConversationWorld",
+    "game/SequelCooldowns",
     "game/Sights",
     "game/SkeletonProbe",
     "game/SkycarSeat",
@@ -3604,6 +3607,29 @@
     }
    },
    "namespace": "game::sequel_conversation_world"
+  },
+  "game/SequelCooldowns": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "out"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::sequel_cooldowns"
   },
   "game/Sights": {
    "games": {

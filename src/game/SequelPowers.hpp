@@ -38,6 +38,11 @@ inline ue3::FunctionRef isEnabled{"SFXGame.SFXPower.IsEnabled", ue3::kEveryGame}
 inline ue3::FunctionRef cooldownRemaining{"SFXGame.SFXPower.GetCooldownRemaining", ue3::kEveryGame};
 inline ue3::FunctionRef cooldownTotal{"SFXGame.SFXPower.GetTotalCooldownTime", ue3::kEveryGame};
 inline ue3::FunctionRef evolved{"SFXGame.SFXPowerManager.HasPowerBeenEvolved", ue3::kEveryGame};
+// The power's ME1 half (research/107 section 2.1): with UsesSharedCooldown cleared (game/SequelCooldowns) its own timer is the
+// power's, and its GetTotalCooldownTime the length the cast stored (research, difficulty and bonuses in), where
+// SFXPower.GetTotalCooldownTime answers the unadjusted base (research/107 section 4.2).
+inline ue3::FieldRef oldPower{"SFXGame.SFXPower", "OldPower", ue3::kEveryGame};
+inline ue3::FunctionRef oldPowerTotal{"SFXGame.BioPower.GetTotalCooldownTime", ue3::kEveryGame};
 
 // The instance the game casts for `power`: its evolution if the manager has one, else itself. Null if the evolved
 // instance the game names is gone.
@@ -74,6 +79,18 @@ inline std::optional<float> Seconds(ue3::Object* power, ue3::FunctionRef& ref) {
     auto const seconds = args.Return<float>();
     if (!seconds || !std::isfinite(*seconds)) return std::nullopt;
     return std::max(0.0f, *seconds);
+}
+
+// A power's cooldown length: with `individual` (its UsesSharedCooldown cleared, game/SequelCooldowns) the total its own BioPower
+// stored at the cast (OldPower's GetTotalCooldownTime), else, or without an OldPower, the game's SFXPower.GetTotalCooldownTime.
+inline std::optional<float> TotalSeconds(ue3::Object* power, bool individual) {
+    if (individual) {
+        auto* const old = oldPower.Read<ue3::Object*>(power).value_or(nullptr);
+        if (ue3::runtime::IsAlive(old)) {
+            if (auto const total = Seconds(old, oldPowerTotal)) return total;
+        }
+    }
+    return Seconds(power, cooldownTotal);
 }
 #endif
 

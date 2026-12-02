@@ -2991,6 +2991,20 @@ void CheckLe2Squad() {
     CheckFunction("SFXGame.SFXPower.IsEnabled");
     CheckFunction("SFXGame.SFXPower.GetCooldownRemaining");
     CheckFunction("SFXGame.SFXPowerManager.HasPowerBeenEvolved");
+    // Individual cooldowns (game/SequelCooldowns, research/107): the bit that routes a power's cooldown to its manager's shared
+    // timer, cleared on the player's powers; the total then read from the power's own BioPower (research/107 section 4.2);
+    // the two timers `mevr cooldowns status` prints.
+    CheckField("SFXGame.SFXPower", "UsesSharedCooldown", SDK_BOOL(USFXPower, UsesSharedCooldown));
+    CheckField("SFXGame.SFXPower", "OldPower", SDK_FIELD(USFXPower, OldPower));
+    CheckField("SFXGame.BioPower", "m_fCooldownRemaining", SDK_FIELD(UBioPower, m_fCooldownRemaining));
+    CheckField("SFXGame.BioPower", "m_fTotalCooldownTime", SDK_FIELD(UBioPower, m_fTotalCooldownTime));
+    CheckField("SFXGame.SFXPowerManager", "m_fSharedCooldownRemaining", SDK_FIELD(USFXPowerManager, m_fSharedCooldownRemaining));
+    CheckField("SFXGame.SFXPowerManager", "m_fSharedCooldownTotal", SDK_FIELD(USFXPowerManager, m_fSharedCooldownTotal));
+    CheckFunction("SFXGame.SFXPower.GetTotalCooldownTime");
+    PARAM(USFXPower_execGetTotalCooldownTime_Parms, "SFXGame.SFXPower.GetTotalCooldownTime", ReturnValue);
+    CheckFunction("SFXGame.BioPower.GetTotalCooldownTime");
+    PARAM(UBioPower_execGetTotalCooldownTime_Parms, "SFXGame.BioPower.GetTotalCooldownTime", ReturnValue);
+    PARMS(UBioPower_execGetTotalCooldownTime_Parms, "SFXGame.BioPower.GetTotalCooldownTime");
     // The roster's names (game/Le2Squad.hpp ActorName): the pawn's PrettyName as text through the game info.
     CheckField("Engine.WorldInfo", "Game", SDK_FIELD(AWorldInfo, Game));
     CheckFunction("SFXGame.SFXPawn.GetPrettyName");
@@ -3826,6 +3840,18 @@ void CheckLe3ViewLevel() {
     CheckField("Engine.CameraModifier", "bDisabled", SDK_BOOL(UCameraModifier, bDisabled));
 }
 
+// Individual cooldowns (game/SequelCooldowns, research/107): the manager's SetSharedCooldown narrowed to the power that calls it
+// (each power's UsesSharedCooldown cleared for the call only), the manager's pawn and off switch, the refund that stays narrowed.
+void CheckLe3Cooldowns() {
+    CheckField("SFXGame.SFXPowerCustomActionBase", "UsesSharedCooldown", SDK_BOOL(USFXPowerCustomActionBase, UsesSharedCooldown));
+    CheckField("SFXGame.SFXPowerManager", "MyPawn", SDK_FIELD(USFXPowerManager, MyPawn));
+    CheckField("SFXGame.SFXPowerManager", "SharedCooldownDisabled", SDK_BOOL(USFXPowerManager, SharedCooldownDisabled));
+    CheckFunction("SFXGame.SFXPowerManager.SetSharedCooldown");
+    PARAM(USFXPowerManager_execSetSharedCooldown_Parms, "SFXGame.SFXPowerManager.SetSharedCooldown", fCooldown);
+    PARMS(USFXPowerManager_execSetSharedCooldown_Parms, "SFXGame.SFXPowerManager.SetSharedCooldown");
+    CheckFunction("SFXGame.SFXPowerCustomAction.ResetPowerCooldown");
+}
+
 // L3-1: metadata comparisons only, not an assertion that any gameplay adapter is ready.
 // The common Run gate requires runtime::Up(); the default LE3 layout remains disabled until
 // native discovery is complete. These rows use the LE3 SDK as an independent comparison side.
@@ -4144,6 +4170,7 @@ void CheckFields() {
     CheckField("SFXGame.SFXCameraInput", "TimeToReachFullSpeed", SDK_FIELD(USFXCameraInput, TimeToReachFullSpeed));
     CheckField("SFXGame.SFXCameraInput", "StickDeadZone", SDK_FIELD(USFXCameraInput, StickDeadZone));
     CheckLe3Dialogue();
+    CheckLe3Cooldowns();
     CheckField("Engine.Engine", "GamePlayers", SDK_FIELD(UEngine, GamePlayers));
     CheckField("Engine.Player", "Actor", SDK_FIELD(UPlayer, Actor));
     CheckField("Engine.Controller", "Pawn", SDK_FIELD(AController, Pawn));

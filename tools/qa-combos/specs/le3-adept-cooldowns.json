@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "le3-adept-cooldowns",
+  "game": "LE3",
+  "description": "ME3: research/107's individual cooldowns: the private quicksave in Firebase Dagger's fight made an Adept with Throw (4 s), Warp (8 s), Pull and Singularity at rank 1; tools/le2-halcyon-run/cooldowns.ps1 -Game LE3 -Trooper equips the Biotics tile and casts one by gesture, then another while the first still cools (mevr cooldowns status after each: the bracket narrowed SFXPowerManager.SetSharedCooldown to the caller), then the same with `mevr cooldowns off`.",
+  "base": {"save": "%LOCALAPPDATA%/MEVR/qa-combos/fixtures/me3-spdish-fight-QuickSave.pcsav", "career": "John_12_Vanguard_021024_46e6e39"},
+  "class": "Adept",
+  "powers": [{"name": "Throw", "rank": 1}, {"name": "Warp", "rank": 1}, {"name": "Pull", "rank": 1}, {"name": "Singularity", "rank": 1}],
+  "level": {"map": "Biop_SPDish"},
+  "console": ["god"],
+  "probe": "status"
+}

@@ -128,6 +128,7 @@
 #include "game/Thespian.hpp"
 #include "core/vr/ConversationWorld.hpp"
 #include "game/PowerWheel.hpp"
+#include "game/SequelCooldowns.hpp"
 #include "game/Spectator.hpp"
 #include "game/SquadAck.hpp"
 #include "game/SquadContext.hpp"
@@ -537,6 +538,7 @@ void TryInstallScriptHooks() {
 #endif
     gTraversalOn = game::traversal::TryStartup();  // shared traversal lifecycle with separate LE2/LE3 native admission
     game::power_wheel::TryStartup();  // the bolt from the hand: BioPawn.ReleasePower's timing (research/55 section 9)
+    game::sequel_cooldowns::TryStartup();  // individual cooldowns on ME2/ME3 (research/107: ME3's bracket, before the hook)
     if (!gHandAimAvailable) {
         log::Warn("hand aim: BioPlayerController.GetAdjustedAimFor not found; hand aim unavailable");
     }
@@ -2209,6 +2211,9 @@ MEVR_MOD_API void MevrModTick(float deltaSeconds) {
         if (game::skycar_seat::TickPassenger(deltaSeconds)) EnsureBonePoseHook();
 #endif
         // The power wheel at the left hand (research/55) before the squad's: a pinch that equips a power is never a squad pull.
+        if (game::sequel_cooldowns::WantsScriptHook()) {
+            EnsureCallFunctionHook();  // ME3's individual cooldowns narrow the game's SetSharedCooldown in the script hook (research/107)
+        }
         game::power_wheel::Tick(deltaSeconds, PowerWheelLink());
         {
             // The arm's shell drawn while `mevr armfx shell on` (test only, research/106 section 9): our renderer's dots go only to a
@@ -2559,6 +2564,7 @@ MEVR_MOD_API void MevrModShutdown() {
     gVoicePlaceTried = gVoicePlaceHooked = false;
     gConversationHooksTried = gConversationHooked = false;
     game::power_wheel::Shutdown(PowerWheelLink());  // the host's wheel closed
+    game::sequel_cooldowns::Shutdown(exiting);  // ME2's cleared bits set back (game thread: the host unloads the mod from its tick)
     game::galaxy_map::Shutdown(GalaxyMapLink(), exiting);  // the host forgets the hologram; the window's captures go
     if (gHost != nullptr && MEVR_HOST_HAS(setSpectator) && gHost->setSpectator != nullptr) {
         gHost->setSpectator(nullptr);  // the desktop window gets Halcyon's mirror back (the host also forgets on unload)

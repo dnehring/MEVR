@@ -78,6 +78,7 @@
 #include "game/Vent.hpp"
 #include "game/Reload.hpp"
 #include "game/ZoomedShots.hpp"
+#include "game/SequelCooldowns.hpp"
 #include "game/PoseCovers.hpp"
 #include "core/WriteJournal.hpp"
 #include "mod/GameplayActions.hpp"
@@ -2628,6 +2629,8 @@ std::optional<std::string> RunOursLe3(ue3::Object* pc, std::string const& line) 
     if (verb == "powerwheel") { std::string rest; std::getline(words, rest); return power_wheel::Console(rest); }
     // The shouldered gun's zoomed calculations (game/ZoomedShots): `mevr zoomshots [on|off|auto]`.
     if (verb == "zoomshots") { std::string rest; std::getline(words, rest); return zoomed_shots::Console(rest); }
+    // Individual power cooldowns (game/SequelCooldowns, research/107): `mevr cooldowns [status|on|off|auto]`.
+    if (verb == "cooldowns") { std::string rest; std::getline(words, rest); return sequel_cooldowns::Console(rest); }
     // The squad's lines as on ME2 (the same modules: research/le3-squad.md's checks, tools/le2-halcyon-run/place.ps1).
     if (verb == "place") { std::string rest; std::getline(words, rest); return squad_place::Console(rest); }
     if (verb == "squadpowers") { std::string rest; std::getline(words, rest); return squad_power_wheel::Console(rest); }
@@ -3006,6 +3009,11 @@ std::optional<std::string> RunOursLe2(ue3::Object* pc, std::string const& line) 
         std::string rest;
         std::getline(words, rest);
         return zoomed_shots::Console(rest);  // the shouldered gun's zoomed calculations (game/ZoomedShots)
+    }
+    if (verb == "cooldowns") {
+        std::string rest;
+        std::getline(words, rest);
+        return sequel_cooldowns::Console(rest);  // individual power cooldowns (game/SequelCooldowns, research/107)
     }
     if (verb == "melee") {
         // `mevr melee punch|strike`: ME1's melee by gesture on ME2 (game/Melee), the right hand's strike now through its rules.

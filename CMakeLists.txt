@@ -522,6 +522,7 @@ set(MEVR_MOD_SOURCES
     src/core/vr/VrCover.hpp
     src/core/vr/ScriptedCover.cpp
     src/core/vr/ScriptedCover.hpp
+    src/core/vr/CooldownSharing.hpp
     src/core/vr/SquadStanding.cpp
     src/core/vr/SquadStanding.hpp
     src/core/vr/SquadMenu.cpp
@@ -824,6 +825,8 @@ set(MEVR_MOD_SOURCES
     src/game/Sights.hpp
     src/game/ZoomedShots.cpp
     src/game/ZoomedShots.hpp
+    src/game/SequelCooldowns.cpp
+    src/game/SequelCooldowns.hpp
     src/game/SkeletonProbe.cpp
     src/game/SkeletonProbe.hpp
     src/game/SquadWeapons.cpp
@@ -1786,6 +1789,7 @@ if (MEVR_BUILD_TESTS)
         tests/VrCoverTests.cpp
         tests/ScriptedCoverTests.cpp
         src/core/vr/ScriptedCover.cpp
+        tests/CooldownSharingTests.cpp
         tests/PerformanceModesTests.cpp
         tests/QuestPacingTests.cpp
         src/core/vr/GuiEvents.cpp
