@@ -610,6 +610,10 @@ int ArmFrozen(int argc, char** argv) {
         }
     }
     std::size_t const drawn = vfx::AppendArmSkin(header, points.data(), points.size(), eye.pose.position, time, settings, frame);
+    // `--dots`: the shell's points too, a dot each coloured by its part (the fit check's, AppendShell): where the arm data is.
+    bool dots = false;
+    for (int i = 2; i < argc; ++i) dots = dots || std::string(argv[i]) == "--dots";
+    if (dots) vfx::AppendShell(points.data(), points.size(), eye.pose.position, frame);
     vd::Inputs inputs;
     inputs.sceneColour = t.copySrv.Get();
     inputs.timeS = time;

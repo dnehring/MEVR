@@ -1986,9 +1986,12 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
         return l > 1e-5f ? Mul(v, 1.0f / l) : fallback;
     };
     auto cross = [](XrVector3f a, XrVector3f b) { return XrVector3f{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
-    // A badge's place: the armour's surface, never a finger's (the shell's fingers are posed from the bones the mod read, not always
-    // the drawn hand's curl: a badge there hung off the fist).
-    auto surface = [&](std::size_t k) { return (points[k].kind & kShellLine) == 0 && (points[k].kind & kShellPart) != 2; };
+    // A badge's place: the armour's surface, never a finger past the knuckles (the shell's fingers are posed from the bones the mod
+    // read, not always the drawn hand's curl: a badge there hung off ME1's fist); the back of the hand short of the knuckles is (ME2's
+    // hand has it on the fingers' bones: without it the line ran down the hand's edge, 2026-12-02).
+    auto surface = [&](std::size_t k) {
+        return (points[k].kind & kShellLine) == 0 && ((points[k].kind & kShellPart) != 2 || points[k].along < 1.32f);
+    };
     // The arm's way toward the hand at `along` (the hand's own past the wrist): from the surface a little either side of it.
     auto axisAt = [&](float along) {
         XrVector3f lo{}, hi{};
@@ -2140,6 +2143,13 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
         }
         sec.back = unit(Sub(d, Mul(sec.axis, Dot(d, sec.axis))), XrVector3f{});
         if (Length(sec.back) < 0.5f) return sec;
+        // The middle of that side as the eye sees it (the owner, 2026-12-02, on ME2: "It doesn't seem to follow the arm very well"; the
+        // marked back alone ran the line along the forearm's edge where the arm is turned): turned toward the eye, never past the side.
+        if (dorsal) {
+            XrVector3f const toEye = Sub(eye, sec.centre);
+            XrVector3f const seen = unit(Sub(toEye, Mul(sec.axis, Dot(toEye, sec.axis))), sec.back);
+            if (Dot(seen, sec.back) > -0.2f) sec.back = unit(Add(sec.back, Mul(seen, 0.8f)), sec.back);
+        }
         // + the thumb's side on either side of the arm (the first row stays on the little finger's).
         sec.thumb = Mul(unit(cross(sec.axis, sec.back), XrVector3f{1.0f, 0.0f, 0.0f}), sideSign);
         float lo = 1e9f, hi = -1e9f;
@@ -2252,7 +2262,7 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
         st.axis = sec.axis;
         line.push_back(st);
     }
-    if (line.size() >= 3) {
+    for (int pass = 0; pass < 2 && line.size() >= 3; ++pass) {  // (twice: one pass left a kink where the hand meets the forearm)
         std::vector<Station> smooth = line;
         for (std::size_t i = 1; i + 1 < line.size(); ++i) {
             smooth[i].pos = Mul(Add(Add(line[i - 1].pos, Mul(line[i].pos, 2.0f)), line[i + 1].pos), 0.25f);
@@ -2420,7 +2430,9 @@ void AppendSwirl(ShellPoint const* points, std::size_t count, XrVector3f eye, fl
         return l > 1e-5f ? Mul(v, 1.0f / l) : fallback;
     };
     auto cross = [](XrVector3f a, XrVector3f b) { return XrVector3f{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
-    auto surface = [&](std::size_t k) { return (points[k].kind & kShellLine) == 0 && (points[k].kind & kShellPart) != 2; };
+    auto surface = [&](std::size_t k) {  // (the back of the hand short of the knuckles counts: ME2's is on the fingers' bones)
+        return (points[k].kind & kShellLine) == 0 && ((points[k].kind & kShellPart) != 2 || points[k].along < 1.32f);
+    };
     // The cross-sections, from the elbow to the hand's knuckles.
     struct Station {
         XrVector3f centre{}, axis{}, back{}, thumb{};
