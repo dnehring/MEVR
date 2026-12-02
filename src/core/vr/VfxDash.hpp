@@ -339,7 +339,7 @@ struct ShellPoint {
     XrVector3f pos{};
     XrVector3f normal{};
     std::uint8_t kind = 0;      // bits 0-2 the part; kShellLine: a plate line's vertex; kShellLineStart: a line's first vertex
-    float along = 0.0f;         // 0 the elbow, 1 the wrist, past 1 the hand
+    float along = 0.0f;         // -1 the shoulder, 0 the elbow, 1 the wrist, past 1 the hand
     float lineDist = 1e3f;      // metres to the nearest plate line (surface points)
 };
 inline constexpr std::uint8_t kShellPart = 7u;
@@ -352,14 +352,23 @@ inline constexpr std::uint8_t kShellLineStart = 128u;
 inline constexpr std::uint8_t kSkinChannels = 1u;  // stage 1: energy along the plate lines
 inline constexpr std::uint8_t kSkinRim = 2u;       // stage 2: the edge glow
 inline constexpr std::uint8_t kSkinLight = 4u;     // stage 3: light on the plates, the wrist band
-inline constexpr std::uint8_t kSkinBands = 8u;     // stage 4: the cooldown
+inline constexpr std::uint8_t kSkinBands = 8u;     // stage 4: the powers' refill meters
+// Stage 4 (the owner, 2026-12-01: "the refill meter for each power"): the arm in a band per power on the hand (the gesture powers,
+// in the gestures' order; one where the game shares one cooldown), the hand's end first, each band's energy filled from its
+// shoulder end toward the hand as far as that power has recharged.
+inline constexpr int kArmMeters = 9;
 struct ArmShellHeader {
     std::uint32_t size = sizeof(ArmShellHeader);
     std::uint8_t mode = 0;      // 0 a dot per point (the fit check), 1 the biotic skin
     std::uint8_t layers = 0;    // the skin's layers (kSkin...)
-    std::uint8_t pad[2] = {};
+    std::uint8_t meters = 0;    // the bands (kSkinBands), 0..kArmMeters; 0: no meters (all full)
+    std::uint8_t pad = 0;
     float strength = 1.0f;      // 0..1 how charged the arm is
+    float fill[kArmMeters]{};   // each band's recharge: 0 just cast .. 1 ready
+    float since[kArmMeters]{};  // seconds since it was ready again (its band's surge), large when long ago
 };
+// The header as it was before the meters (12 bytes): the dumps of 2026-12-01 hold it; readers take it with no meters.
+inline constexpr std::uint32_t kArmShellHeaderV1 = 12;
 
 // Appends a dot per point whose normal faces `eye` (the side of the arm the eye sees: ME1 gives the effects no depth to hide the
 // far side), coloured by its part, to `out`. Returns the dots appended.

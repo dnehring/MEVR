@@ -385,3 +385,19 @@ host's own renderer, in seconds.
 4. **The cooldown** (R6, R1). For the emblem panels and the badges' countdown: one band of the forearm per equipped power, wrist to
    elbow, its channels filling like the game's water as the power recharges, its emblem pressed onto that band's flattest plate.
    Passes if a still frame tells how many powers there are and which are ready, and the emblems look set into the armour.
+   - **Round 1, the refill meters** (the owner, 2026-12-01: "We do need to make sure that we build out the remaining functionality
+     where it has the refill meter for each power"). Built ahead of stages 2 and 3, without the emblems yet. The data: the left hand's
+     gesture powers as the wheel holds them (`game/PowerWheel` `ArmMetersNow`: one per gesture with a power in the gestures' order,
+     each `1 - cooldown`; one on ME2 and ME3, whose powers share one cooldown, as far as the slowest has recharged; none while no
+     gesture tile is equipped). The probe puts them in the header it sends (`ArmShellHeader` grew `meters`, `fill[9]`, `since[9]`:
+     the seconds since each was ready again, from the probe's own edge; `mevr armfx shell meters a,b,..` sets test fills, `meters off`
+     the wheel's again; the 12-byte header of the earlier dumps is `kArmShellHeaderV1`, which `mevr-vfx-preview` still reads, and
+     `--meters` / `--since` there set them on a frozen frame). The host (`ArmLayout` in `core/vr/VfxDash.cpp`, layer `kSkinBands`):
+     the arm between the streams' start and the wrist cut into a band per power, the hand's end first; each band's energy refilled
+     from its shoulder end toward the hand as far as its power has, the rest an empty channel's glimmer (1.2%: 5% showed as a quarter
+     of the full light, because the full skin saturates the tone curve: `1 - exp(-e)`), a dark centimetre between two bands, a bright
+     front at the refill's edge, and a surge running down the band in half a second when its power is ready again; each band in its
+     zone's colour (the middle's, blended with the next over a sixth). Every layer takes the meter's level (the veins' three ribbons,
+     the knots by its square, the plate light, the wisps, the mist, the room lights). On frozen frames of round 12's heavy armour: the
+     shared meter reads at once (0% a dark arm with a glimmer; 50% lit from the shoulder to the elbow, the front there, the forearm
+     dark); several bands read less at once in the back pose (their gaps are thin against the veins' own pools).

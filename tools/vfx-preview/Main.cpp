@@ -435,7 +435,7 @@ int ArmFrozen(int argc, char** argv) {
     std::string const dumpPath = arg("--arm"), framePath = arg("--frame"), jsonPath = arg("--json"), outPath = arg("--out");
     if (dumpPath.empty() || framePath.empty() || jsonPath.empty() || outPath.empty()) {
         std::fprintf(stderr, "mevr-vfx-preview --arm <dump> --frame <png> --json <snapshot json> --out <png> [--time s] [--layers n] "
-                             "[--strength k] [--crop x0,y0,x1,y1] [--eye left|right]\n");
+                             "[--strength k] [--crop x0,y0,x1,y1] [--eye left|right] [--shell file] [--meters a,b,..] [--since a,b,..]\n");
         return 2;
     }
     // The dump: "MEVRSK01", u32 header size, the header, u32 point size, u32 count, the points.
@@ -447,12 +447,14 @@ int ArmFrozen(int argc, char** argv) {
         return 1;
     }
     std::memcpy(&headerSize, bytes.data() + 8, 4);
-    if (headerSize != sizeof(vfx::ArmShellHeader) || bytes.size() < 12 + headerSize + 8) {
+    // This build's header, or the one before the meters (vfx::kArmShellHeaderV1: no meters).
+    if ((headerSize != sizeof(vfx::ArmShellHeader) && headerSize != vfx::kArmShellHeaderV1) || bytes.size() < 12 + headerSize + 8) {
         std::fprintf(stderr, "%s: a header of %u bytes (this build's is %zu)\n", dumpPath.c_str(), headerSize, sizeof(vfx::ArmShellHeader));
         return 1;
     }
     vfx::ArmShellHeader header;
-    std::memcpy(&header, bytes.data() + 12, sizeof(header));
+    std::memcpy(&header, bytes.data() + 12, headerSize);
+    header.size = sizeof(header);
     std::memcpy(&pointSize, bytes.data() + 12 + headerSize, 4);
     std::memcpy(&count, bytes.data() + 16 + headerSize, 4);
     if (pointSize != sizeof(vfx::ShellPoint) || bytes.size() < 20 + headerSize + static_cast<std::size_t>(count) * pointSize) {
@@ -497,6 +499,33 @@ int ArmFrozen(int argc, char** argv) {
     header.mode = 1;
     if (!arg("--layers").empty()) header.layers = static_cast<std::uint8_t>(std::atoi(arg("--layers").c_str()));
     if (!arg("--strength").empty()) header.strength = std::strtof(arg("--strength").c_str(), nullptr);
+    // `--meters a,b,..`: stage 4's bands and their fills (0 just cast .. 1 ready), the layers then with kSkinBands; `--since a,b,..`:
+    // the seconds since each was ready again (its surge).
+    auto list = [&](char const* name) {
+        std::vector<float> out;
+        std::string const text = arg(name);
+        char const* p = text.c_str();
+        while (*p != 0 && out.size() < static_cast<std::size_t>(vfx::kArmMeters)) {
+            char* end = nullptr;
+            float const v = std::strtof(p, &end);
+            if (end == p) {
+                ++p;
+                continue;
+            }
+            out.push_back(v);
+            p = end;
+        }
+        return out;
+    };
+    if (std::vector<float> const fills = list("--meters"); !fills.empty()) {
+        header.layers = static_cast<std::uint8_t>(header.layers | vfx::kSkinBands);
+        header.meters = static_cast<std::uint8_t>(fills.size());
+        std::vector<float> const since = list("--since");
+        for (std::size_t i = 0; i < fills.size(); ++i) {
+            header.fill[i] = fills[i];
+            header.since[i] = i < since.size() ? since[i] : 1e3f;
+        }
+    }
     // The eye the snapshot was taken with.
     std::ifstream js(jsonPath, std::ios::binary);
     std::string const json((std::istreambuf_iterator<char>(js)), std::istreambuf_iterator<char>());

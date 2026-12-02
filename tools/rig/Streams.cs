@@ -30,6 +30,7 @@ internal static class Streams
     const float kWobble = 0.10f;     // a stream's own sway (0.18 zigzagged like lightning, round 6)
     const float kBranchAt = 0.60f;   // where a stream may branch (with some spread)
     const float kBranchDeg = 28f;
+    const float kHop = 3.5f;         // cm: the widest gap between two plates a stream hops
 
     // `points`: the shell's points (bind pose); `tris`: three point indices each; `lines`: the plate lines' sample positions (each line
     // its points in order); `arm`: the arm's rest line (Shell.cs ArmAxes).
@@ -89,7 +90,7 @@ internal static class Streams
         }
         var rng = new Random(1234);  // the same streams every cut
         float totalLength = 0f;
-        int branches = 0;
+        int branches = 0, hops = 0;
         List<Sample> March(Vector3 start, Vector3 heading, float endAlong, int seed, bool mayBranch, List<(Vector3, Vector3)> branchOut)
         {
             var samples = new List<Sample>();
@@ -104,9 +105,18 @@ internal static class Streams
                 samples.Add(new Sample(tri, b0, b1));
                 float along = Along(x);
                 if (along >= endAlong) break;
-                // Making no way toward the hand over the last 15 steps: caught (circling): it ends here.
+                // Making no way toward the hand over the last 15 steps: caught (circling): a hop on along the arm, else it ends here.
                 alongs.Add(along);
-                if (alongs.Count > 15 && along - alongs[alongs.Count - 16] < 0.02f) break;
+                if (alongs.Count > 15 && along - alongs[alongs.Count - 16] < 0.02f)
+                {
+                    if (!mayBranch) break;  // a branch that circles ends (round 12: one wound round the heavy armour's wrist)
+                    var on = Hop(x, arm.Axis(along), along);
+                    if (on == null) break;
+                    length += Vector3.Distance(on.Value.p, x);
+                    (x, n, tri, b0, b1) = on.Value;
+                    alongs.Clear();
+                    continue;
+                }
                 // The way on: along the arm (its own part's line there), in the surface's plane ...
                 var here = arm.Axis(along);
                 var forward = here - n * Vector3.Dot(here, n);
@@ -155,7 +165,14 @@ internal static class Streams
                 if (want.LengthSquared() < 1e-8f) break;
                 dir = Vector3.Normalize(want);
                 var next = Snap(x + dir * kStep);
-                if (Vector3.Distance(next.p, x) < kStep * 0.2f) break;  // stuck at an edge
+                if (Vector3.Distance(next.p, x) < kStep * 0.2f)
+                {
+                    // Stuck at an edge: a separately modelled plate's border (round 12: three of the medium armour's five streams
+                    // ended on its upper arm, two of the heavy's at the elbow). Hop the gap to the surface beyond, else it ends here.
+                    var over = Hop(x, dir, along);
+                    if (over == null) break;
+                    next = over.Value;
+                }
                 length += Vector3.Distance(next.p, x);
                 (x, n, tri, b0, b1) = next;
                 if (mayBranch && !branched && Along(x) >= branchAt)
@@ -168,6 +185,20 @@ internal static class Streams
             }
             totalLength += length;
             return Smooth(samples);
+        }
+        // Over a gap between two plates: the surface a little way on that is further toward the hand, if any within kHop.
+        (Vector3 p, Vector3 n, int tri, float b0, float b1)? Hop(Vector3 x, Vector3 way, float along)
+        {
+            foreach (float h in new[] { 1.2f, 2.0f, 2.8f, kHop })
+            {
+                var beyond = Snap(x + way * h);
+                if (Vector3.Distance(beyond.p, x) > kStep && Along(beyond.p) > along + 0.005f)
+                {
+                    ++hops;
+                    return beyond;
+                }
+            }
+            return null;
         }
         // A stream's points averaged with their neighbours a few times and put back on the surface: the march's step-by-step turns
         // read as lightning (round 6); the ends stay where they are.
@@ -210,7 +241,7 @@ internal static class Streams
                 }
             }
         }
-        note = $"{result.Count} streams ({branches} branches) of {totalLength:0} cm from along {kSeedAlong:0.00}, {segs.Count} plate-line segments steering";
+        note = $"{result.Count} streams ({branches} branches, {hops} hops) of {totalLength:0} cm from along {kSeedAlong:0.00}, {segs.Count} plate-line segments steering";
         return result;
     }
 

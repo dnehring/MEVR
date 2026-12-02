@@ -12,6 +12,7 @@
 #include "engine/Skeleton.hpp"
 #include "engine/XrToUnreal.hpp"
 #include "game/OmniTool.hpp"
+#include "game/PowerWheel.hpp"
 #include "game/ViewAnchor.hpp"
 #include "game/Player.hpp"
 #include "ue3/Handles.hpp"
@@ -19,6 +20,7 @@
 #include "ue3/Runtime.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -399,8 +401,14 @@ struct ShellState {
     // (research/106 section 10), else the fit check's dots.
     bool vfx = false;
     bool skin = false;
-    std::uint8_t layers = vr::vfx::kSkinChannels;
+    std::uint8_t layers = vr::vfx::kSkinChannels | vr::vfx::kSkinBands;
     float strength = 1.0f;
+    // Stage 4's meters: the power wheel's gesture powers (game/PowerWheel ArmMetersNow), or `shell meters <a,b,..>` for a test
+    // (`meters off`: the game's again); each band's last fill and when it was ready again (its surge).
+    std::vector<float> metersForced;
+    bool metersForcedOn = false;
+    std::array<float, vr::vfx::kArmMeters> lastFill{};
+    std::array<std::chrono::steady_clock::time_point, vr::vfx::kArmMeters> readyAt{};
     bool sentVfx = false;
     std::vector<vr::vfx::ShellPoint> dots;
     std::vector<vr::arm_shell::LineVertex> lineVertices;
@@ -530,6 +538,14 @@ std::string ShellStatus() {
         out += std::format("\n  {}: {} points, {} edges", piece.name, piece.shell.Points(), piece.edges.size());
     }
     for (std::string const& mesh : gShell.missing) out += "\n  no shell: " + mesh;
+    // Stage 4's meters as the host gets them: the test's, else the power wheel's gesture powers.
+    if (gShell.metersForcedOn) {
+        out += std::format("\n  meters (test): {}", gShell.metersForced.size());
+    } else {
+        power_wheel::ArmMeters const m = power_wheel::ArmMetersNow();
+        out += std::format("\n  meters (the power wheel's): {}", m.count);
+        for (int i = 0; i < m.count && i < 9; ++i) out += std::format(" {:.2f}", m.fill[i]);
+    }
     return out;
 }
 
@@ -618,7 +634,7 @@ std::string ShellCommand(std::istringstream& words) {
         int stride = 1;
         float offset = 0.3f;
         std::string lines;
-        int layers = vr::vfx::kSkinChannels;
+        int layers = vr::vfx::kSkinChannels | vr::vfx::kSkinBands;
         words >> stride >> offset >> lines >> layers;
         gShell.persistent = lines == "persistent";
         gShell.skin = lines == "skin";
@@ -635,6 +651,26 @@ std::string ShellCommand(std::istringstream& words) {
         gShell.why = "off";
         gShell.pieces.clear();
         gShell.asset = nullptr;
+    } else if (sub == "meters") {
+        // `meters <a,b,...>`: the bands' fills for a test (0 just cast .. 1 ready); `meters off`: the power wheel's again.
+        std::string list;
+        words >> list;
+        gShell.metersForced.clear();
+        gShell.metersForcedOn = !list.empty() && list != "off";
+        if (gShell.metersForcedOn) {
+            std::size_t at = 0;
+            while (at <= list.size() && gShell.metersForced.size() < static_cast<std::size_t>(vr::vfx::kArmMeters)) {
+                std::size_t const comma = list.find(',', at);
+                std::string const one = list.substr(at, comma == std::string::npos ? std::string::npos : comma - at);
+                gShell.metersForced.push_back(std::clamp(std::strtof(one.c_str(), nullptr), 0.0f, 1.0f));
+                if (comma == std::string::npos) break;
+                at = comma + 1;
+            }
+        }
+        std::string fills;
+        for (float const f : gShell.metersForced) fills += std::format("{}{:.2f}", fills.empty() ? "" : ",", f);
+        return gShell.metersForcedOn ? std::format("armfx shell meters: {} bands, {}", gShell.metersForced.size(), fills)
+                                     : std::string("armfx shell meters: the power wheel's");
     } else if (sub == "dump") {
         std::getline(words, gShell.dumpTo);
         gShell.dumpTo.erase(0, gShell.dumpTo.find_first_not_of(' '));
@@ -712,6 +748,27 @@ void Tick(ShellPublish publishShell) {
         header.mode = gShell.skin ? 1 : 0;
         header.layers = gShell.layers;
         header.strength = gShell.strength;
+        // Stage 4: each power's refill, and the seconds since it was ready again (the band's surge).
+        {
+            int count = 0;
+            float fills[vr::vfx::kArmMeters]{};
+            if (gShell.metersForcedOn) {
+                for (float const f : gShell.metersForced) fills[count++] = f;
+            } else {
+                power_wheel::ArmMeters const m = power_wheel::ArmMetersNow();
+                for (int i = 0; i < m.count && i < vr::vfx::kArmMeters; ++i) fills[count++] = m.fill[i];
+            }
+            header.meters = static_cast<std::uint8_t>(count);
+            for (int i = 0; i < count; ++i) {
+                std::size_t const k = static_cast<std::size_t>(i);
+                if (fills[i] >= 0.999f && gShell.lastFill[k] < 0.999f) gShell.readyAt[k] = started;
+                gShell.lastFill[k] = fills[i];
+                header.fill[i] = fills[i];
+                header.since[i] = gShell.readyAt[k] == std::chrono::steady_clock::time_point{}
+                                      ? 1e3f
+                                      : static_cast<float>(std::chrono::duration<double>(started - gShell.readyAt[k]).count());
+            }
+        }
         publishShell(&header, gShell.dots.data(), static_cast<std::uint32_t>(gShell.dots.size()));
         gShell.sentVfx = true;
         gShell.lines = static_cast<int>(gShell.dots.size());

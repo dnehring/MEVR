@@ -1425,6 +1425,96 @@ float ShellStart(ShellPoint const* points, std::size_t count) {
     return any ? std::min(least, 0.0f) : 0.0f;
 }
 
+// How the powers' refill meters (stage 4) look at a place: the energy's share there, the refill's front passing and the band's surge.
+struct MeterLook {
+    float level = 1.0f;  // 1 refilled; kEmpty where it is not yet; less in the dark gap between two bands
+    float front = 0.0f;  // 0..1 the refill's front here
+    float surge = 0.0f;  // 0..1 the band's surge as its power is ready again
+};
+
+// The skin's layout along the arm: where the shell is cut (its end fades) and, at stage 4 (the owner, 2026-12-01: "the refill meter
+// for each power"), a band of the arm per power on the hand between the streams' start and the wrist, the hand's end first; each
+// band's energy refilled from its shoulder end toward the hand as far as its power has recharged, the rest an empty channel's
+// glimmer, a dark gap a centimetre wide between bands so a still frame tells how many powers there are, a bright front at the
+// refill's edge and a surge running down the band toward the hand when its power is ready again. Each band its zone's colour (the
+// owner: "different colors to demonstrate the different zones for the biotic abilities"). No meters: all of it full, the zones by
+// `along` alone.
+struct ArmLayout {
+    static constexpr float kEmpty = 0.012f;  // (0.05 showed as a quarter of the full light: the full skin saturates the curve)
+    float start = 0.0f;           // the shell's least `along` (ShellStart)
+    float lo = -0.85f, hi = 1.0f; // the bands' span
+    int meters = 0;
+    float fill[kArmMeters]{};
+    float since[kArmMeters]{};
+
+    float End(float along) const { return EndFade(along, start); }
+
+    // Which band (0 the hand's end) and where in it (`u`: 0 its shoulder end .. 1 its hand end).
+    void Band(float along, int& band, float& u) const {
+        float const t = std::clamp((along - lo) / std::max(hi - lo, 1e-3f), 0.0f, 1.0f);
+        float const q = (1.0f - t) * static_cast<float>(meters);  // 0 at the hand's end .. meters at the shoulder's
+        band = std::clamp(static_cast<int>(std::floor(q)), 0, meters - 1);
+        u = 1.0f - (q - static_cast<float>(band));
+    }
+
+    MeterLook Meter(float along) const {
+        MeterLook m;
+        if (meters <= 0) return m;
+        int band = 0;
+        float u = 0.0f;
+        Band(along, band, u);
+        float const f = std::clamp(fill[band], 0.0f, 1.0f);
+        // (Not refilled at all: dark to the band's very end, the span's shoulder side past it included.)
+        float const filled = f >= 0.999f ? 1.0f : f <= 0.001f ? 0.0f : 1.0f - Ss(f - 0.03f, f + 0.03f, u);
+        // The gap: a centimetre of the arm (about 0.035 of `along`) between two bands, none at the span's outer ends.
+        float const gapU = 0.035f * static_cast<float>(meters) / std::max(hi - lo, 1e-3f);
+        float const toHand = band > 0 ? Ss(0.0f, gapU, 1.0f - u) : 1.0f;
+        float const toShoulder = band < meters - 1 ? Ss(0.0f, gapU, u) : 1.0f;
+        m.level = (kEmpty + (1.0f - kEmpty) * filled) * (0.04f + 0.96f * toHand * toShoulder);
+        if (f > 0.001f && f < 0.999f) m.front = std::exp(-((u - f) / 0.045f) * ((u - f) / 0.045f));
+        float const s = since[band];
+        if (s >= 0.0f && s < 0.8f) {
+            float const at = s / 0.5f;  // the surge runs down the band in half a second
+            m.surge = std::exp(-((u - at) / 0.12f) * ((u - at) / 0.12f)) * (1.0f - s / 0.8f);
+        }
+        return m;
+    }
+
+    // The zone coordinate (ZoneAt) here: with meters, each band one colour (its middle's), blended with its neighbour over its last
+    // sixth either side; without, by `along` (`wobble`: a vein's own boundary).
+    float Zone(float along, float wobble) const {
+        if (meters <= 1) return ZoneAt(along, wobble);
+        if (along > hi) return ZoneAt(along, 0.0f);  // the hand
+        int band = 0;
+        float u = 0.0f;
+        Band(along, band, u);
+        auto middle = [&](int b) {
+            float const span = (hi - lo) / static_cast<float>(meters);
+            return ZoneAt(hi - (static_cast<float>(b) + 0.5f) * span, 0.0f);
+        };
+        float z = middle(band);
+        if (u > 5.0f / 6.0f && band > 0) z += (middle(band - 1) - z) * 0.5f * (u - 5.0f / 6.0f) * 6.0f;
+        if (u < 1.0f / 6.0f && band < meters - 1) z += (middle(band + 1) - z) * 0.5f * (1.0f / 6.0f - u) * 6.0f;
+        return z;
+    }
+};
+
+// The layout from the header (its meters when kSkinBands is on) and the shell.
+ArmLayout LayoutOf(ArmShellHeader const& header, ShellPoint const* points, std::size_t count) {
+    ArmLayout arm;
+    arm.start = ShellStart(points, count);
+    arm.lo = std::max(arm.start + 0.10f, -0.85f);
+    arm.hi = 1.0f;
+    if ((header.layers & kSkinBands) != 0) {
+        arm.meters = std::clamp(static_cast<int>(header.meters), 0, kArmMeters);
+        for (int i = 0; i < arm.meters; ++i) {
+            arm.fill[i] = header.fill[i];
+            arm.since[i] = header.since[i];
+        }
+    }
+    return arm;
+}
+
 // A plate line's run of vertices with no jump in it.
 struct Run {
     std::size_t start = 0, end = 0;  // [start, end) in the points
@@ -1507,7 +1597,7 @@ std::vector<Run> MajorRuns(ShellPoint const* points, std::size_t count, XrVector
 // the line toward the hand (the vein is mostly flowing smoke, not a drawn line); sparks now and then. Each part in its zone's colour.
 // A segment longer than kJump is a jump between two lines (a skipped sample, an island's edge): the line breaks there. The far side
 // of the arm left out by the normals (ME1 gives the effects no depth).
-void AppendChannels(ShellPoint const* points, std::vector<Run> const& runs, XrVector3f eye, float t, float strength, float cut,
+void AppendChannels(ShellPoint const* points, std::vector<Run> const& runs, XrVector3f eye, float t, float strength, ArmLayout const& arm,
                     Frame& out) {
     constexpr float kLift = 0.002f;     // metres off the plate, at the least ...
     constexpr float kRise = 0.004f;     // ... and up to this much more, wandering
@@ -1601,22 +1691,26 @@ void AppendChannels(ShellPoint const* points, std::vector<Run> const& runs, XrVe
                 float const f = pos - std::floor(pos);
                 XrVector3f const p = Lerp(path(a), path(b), f);
                 ray.points[jj] = glow.points[jj] = core.points[jj] = p;
-                ray.zone[jj] = glow.zone[jj] = core.zone[jj] = ZoneAt(points[a].along + (points[b].along - points[a].along) * f, wobble);
+                float const alongHere = points[a].along + (points[b].along - points[a].along) * f;
+                ray.zone[jj] = glow.zone[jj] = core.zone[jj] = arm.Zone(alongHere, wobble);
+                MeterLook const m = arm.Meter(alongHere);
                 float const dd = at[a - start] + (at[b - start] - at[a - start]) * f;
                 float const facing = Facing(points[a], eye) + (Facing(points[b], eye) - Facing(points[a], eye)) * f;
                 // Seen edge-on, a vein fades (the judge, round 9: the veins on the arm's sides read as rails tracing its outline).
-                float const fade = Ss(0.10f, 0.50f, facing) * EndFade(points[a].along + (points[b].along - points[a].along) * f, cut);
+                float const fade = Ss(0.10f, 0.50f, facing) * arm.End(alongHere);
                 float const swell = pulse(dd);
                 float const breakup = Ss(0.30f, 0.70f, Noise1(flowSign * dd * 7.0f - t * 0.9f, runIndex * 3u + 3u));
                 float const breakupBody = 0.45f + 0.55f * Ss(0.20f, 0.60f, Noise1(flowSign * dd * 4.0f - t * 0.5f, runIndex * 3u + 4u));
                 // The light gathers in pools a hand's width apart that drift toward the hand, little between them (the owner,
                 // 2026-12-01: the light "far too uniform and makes it look very flat"; the shader's billow is the cloud inside them).
                 float const pool = 0.08f + 1.70f * Ss(0.35f, 0.85f, Noise1(flowSign * dd * 5.0f - t * 0.30f, runIndex * 5u + 9u));
-                ray.shade[jj] = (0.13f + 0.14f * swell) * pool * surge * fade;
+                // The meter (stage 4): the energy's share here, its refill's front and its band's surge.
+                float const lift = 0.35f * m.front + 0.45f * m.surge;
+                ray.shade[jj] = ((0.13f + 0.14f * swell) * pool * surge * m.level + lift) * fade;
                 ray.along[jj] = (flowSign > 0.0f ? dd : length - dd) + 0.05f;  // growing toward the hand: the cloud drifts that way
-                glow.shade[jj] = (0.22f + 0.16f * swell) * breakupBody * (0.35f + 0.65f * pool) * (0.6f + 0.4f * surge) * fade;
+                glow.shade[jj] = ((0.22f + 0.16f * swell) * breakupBody * (0.35f + 0.65f * pool) * (0.6f + 0.4f * surge) * m.level + 0.8f * lift) * fade;
                 glow.along[jj] = ray.along[jj];
-                core.shade[jj] = (0.10f + 0.30f * breakup) * (0.55f + 0.45f * swell) * fade;
+                core.shade[jj] = ((0.10f + 0.30f * breakup) * (0.55f + 0.45f * swell) * m.level * m.level + 0.7f * lift) * fade;
                 coreMost = std::max(coreMost, core.shade[jj]);
                 rayMost = std::max(rayMost, ray.shade[jj]);
             }
@@ -1669,7 +1763,7 @@ void AppendChannels(ShellPoint const* points, std::vector<Run> const& runs, XrVe
             sp.seed = Hash(id, 303);
             sp.heat = 0.30f + 0.15f * pulse(dd);
             float const ends = Ss(0.0f, 0.12f, u) * (1.0f - Ss(0.88f, 1.0f, u));  // born and gone at the run's ends
-            sp.colour = {1.0f, 1.0f, 1.0f, 0.26f * strength * ends * Ss(0.10f, 0.4f, seenHere) * EndFade(points[k].along, cut)};
+            sp.colour = {1.0f, 1.0f, 1.0f, 0.26f * strength * ends * Ss(0.10f, 0.4f, seenHere) * arm.End(points[k].along) * arm.Meter(points[k].along).level};
             sp.distort = 0.05f;
             sp.nearOk = 1;
             sp.glowOnly = 1;
@@ -1688,7 +1782,7 @@ namespace {
 // biotics. It looks very flat"): soft light painted on the surface within kReach of a major line, falling off from it, in that
 // zone's colour, breathing slowly along the arm (the judge, round 4: light within 3 cm of every trace was a coat over the sleeve).
 void AppendPlateLight(ShellPoint const* points, std::size_t count, std::vector<Run> const& runs, XrVector3f eye, float t, float strength,
-                      float start, Settings const& s, Frame& out) {
+                      ArmLayout const& arm, Settings const& s, Frame& out) {
     constexpr float kReach = 0.016f;
     for (std::size_t i = 0; i < count; ++i) {
         ShellPoint const& p = points[i];
@@ -1707,7 +1801,8 @@ void AppendPlateLight(ShellPoint const* points, std::size_t count, std::vector<R
         sp.kind = SpriteKind::Point;
         sp.pos = Add(p.pos, Mul(p.normal, 0.001f));
         sp.size = 0.010f + 0.006f * close;
-        sp.colour = Scaled(ZoneColourAt(out, s, ZoneAt(p.along, 0.0f), 1), 0.16f * close * close * close * breathe * strength * EndFade(p.along, start), Ss(0.10f, 0.4f, seen));
+        sp.colour = Scaled(ZoneColourAt(out, s, arm.Zone(p.along, 0.0f), 1),
+                           0.16f * close * close * close * breathe * strength * arm.End(p.along) * arm.Meter(p.along).level, Ss(0.10f, 0.4f, seen));
         sp.nearOk = 1;
         out.sprites.push_back(sp);
     }
@@ -1718,7 +1813,7 @@ void AppendPlateLight(ShellPoint const* points, std::size_t count, std::vector<R
 // hot heart that throws its light on the plates round it: brighter on the faces turned to it, falling off over kReach, so the armour
 // takes its form from them and the light is uneven along the arm.
 void AppendLightKnots(ShellPoint const* points, std::size_t count, std::vector<Run> const& runs, XrVector3f eye, float t, float strength,
-                      float start, Settings const& s, Frame& out) {
+                      ArmLayout const& arm, Settings const& s, Frame& out) {
     constexpr float kEvery = 0.11f;   // metres of vein a knot
     constexpr float kReach = 0.045f;  // metres its light reaches on the plates
     struct Knot {
@@ -1757,10 +1852,11 @@ void AppendLightKnots(ShellPoint const* points, std::size_t count, std::vector<R
             ShellPoint const& p = points[k];
             float const facing = Facing(p, eye);
             if (facing < 0.0f) continue;
-            float const fade = Ss(0.0f, 0.3f, facing + 0.1f) * EndFade(p.along, start);
+            MeterLook const m = arm.Meter(p.along);
+            float const fade = Ss(0.0f, 0.3f, facing + 0.1f) * arm.End(p.along) * m.level * m.level;  // no knots in an empty channel
             if (fade <= 0.0f) continue;
             XrVector3f const at = Add(Lerp(p.pos, points[b].pos, f), Mul(p.normal, 0.005f));
-            Colour const bright = ZoneColourAt(out, s, ZoneAt(p.along, Hash(r.index, 31) * 2.0f - 1.0f), 1);
+            Colour const bright = ZoneColourAt(out, s, arm.Zone(p.along, Hash(r.index, 31) * 2.0f - 1.0f), 1);
             knots.push_back({at, bright, power * fade});
             Sprite cloud;
             cloud.kind = SpriteKind::Point;
@@ -1798,7 +1894,7 @@ void AppendLightKnots(ShellPoint const* points, std::size_t count, std::vector<R
             lb += kn.colour.b * w;
         }
         if (lr + lg + lb < 1e-3f) continue;
-        float const k01 = 0.22f * strength * EndFade(q.along, start);
+        float const k01 = 0.22f * strength * arm.End(q.along);
         Sprite sp;
         sp.kind = SpriteKind::Point;
         sp.pos = Add(q.pos, Mul(q.normal, 0.001f));
@@ -1814,7 +1910,7 @@ void AppendLightKnots(ShellPoint const* points, std::size_t count, std::vector<R
 // hot, and they warp what is behind them a little. Round 5 (the judge: tongues of fire on the silhouette): shorter, thinner, hugging
 // the surface, more shimmer than flame.
 void AppendWisps(ShellPoint const* points, std::size_t count, std::vector<Run> const& runs, XrVector3f hand, XrVector3f eye, float t,
-                 float strength, float start, Settings const& s, Frame& out) {
+                 float strength, ArmLayout const& arm, Settings const& s, Frame& out) {
     (void)count;
     std::vector<std::size_t> anchors;
     for (Run const& r : runs) {
@@ -1844,7 +1940,7 @@ void AppendWisps(ShellPoint const* points, std::size_t count, std::vector<Run> c
         sp.life = 0.20f + 0.80f * age;
         sp.seed = Hash(id, 85);
         sp.heat = 0.40f - 0.20f * age;
-        sp.colour = {1.0f, 1.0f, 1.0f, 0.30f * strength * Ss(0.0f, 0.2f, age) * (1.0f - Ss(0.5f, 1.0f, age)) * EndFade(a.along, start)};
+        sp.colour = {1.0f, 1.0f, 1.0f, 0.30f * strength * Ss(0.0f, 0.2f, age) * (1.0f - Ss(0.5f, 1.0f, age)) * arm.End(a.along) * arm.Meter(a.along).level};
         sp.distort = 0.08f;  // (0.28 pulled the arm's dark onto the snow past its edge: the judge, round 9)
         sp.nearOk = 1;
         sp.glowOnly = 1;
@@ -1866,7 +1962,8 @@ void AppendWisps(ShellPoint const* points, std::size_t count, std::vector<Run> c
         sp.kind = SpriteKind::Point;
         sp.pos = Add(Add(a.pos, Mul(a.normal, 0.006f + 0.008f * age)), Mul(hand, 0.04f * age));
         sp.size = 0.026f + 0.016f * Hash(id, 93);
-        sp.colour = Scaled(ZoneColourAt(out, s, ZoneAt(a.along, 0.0f), 2), 0.025f * strength * std::sin(age * 3.14159f) * EndFade(a.along, start), 1.0f);
+        sp.colour = Scaled(ZoneColourAt(out, s, arm.Zone(a.along, 0.0f), 2),
+                           0.025f * strength * std::sin(age * 3.14159f) * arm.End(a.along) * arm.Meter(a.along).level, 1.0f);
         sp.nearOk = 1;
         out.sprites.push_back(sp);
     }
@@ -1902,11 +1999,11 @@ std::size_t AppendArmSkin(ArmShellHeader const& header, ShellPoint const* points
         std::vector<Run> runs = CollectRuns(points, count, hand, true, 0.02f);
         if (runs.empty()) runs = MajorRuns(points, count, hand);
         SetArmZones(settings, out);
-        float const start = ShellStart(points, count);
-        AppendPlateLight(points, count, runs, eye, timeS, strength, start, settings, out);
-        AppendChannels(points, runs, eye, timeS, strength, start, out);
-        AppendLightKnots(points, count, runs, eye, timeS, strength, start, settings, out);
-        AppendWisps(points, count, runs, hand, eye, timeS, strength, start, settings, out);
+        ArmLayout const arm = LayoutOf(header, points, count);
+        AppendPlateLight(points, count, runs, eye, timeS, strength, arm, settings, out);
+        AppendChannels(points, runs, eye, timeS, strength, arm, out);
+        AppendLightKnots(points, count, runs, eye, timeS, strength, arm, settings, out);
+        AppendWisps(points, count, runs, hand, eye, timeS, strength, arm, settings, out);
         // Real light on what is round the arm (the renderer adds it from the eye's depth: the game's own armour, the gun, the other
         // hand catch it on ME2; ME1 has no depth): one at each zone of the arm the shell reaches, on its channel nearest the eye, two
         // centimetres up.
@@ -1921,8 +2018,8 @@ std::size_t AppendArmSkin(ArmShellHeader const& header, ShellPoint const* points
             }
             if (best >= count || bestScore > 0.2f) continue;
             float const breathe = 0.8f + 0.2f * std::sin(timeS * 1.3f + want * 7.0f);
-            AddLight(out, Add(points[best].pos, Mul(points[best].normal, 0.02f)), ZoneColourAt(out, settings, ZoneAt(points[best].along, 0.0f), 1),
-                     0.45f * strength * breathe * EndFade(points[best].along, start), 0.16f);
+            AddLight(out, Add(points[best].pos, Mul(points[best].normal, 0.02f)), ZoneColourAt(out, settings, arm.Zone(points[best].along, 0.0f), 1),
+                     0.45f * strength * breathe * arm.End(points[best].along) * arm.Meter(points[best].along).level, 0.16f);
         }
     }
     return out.sprites.size() + out.trails.size() - before;

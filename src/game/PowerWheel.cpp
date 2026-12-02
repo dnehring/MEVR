@@ -4090,4 +4090,26 @@ AimTaken TakeLentAim(std::string const& what) {
     return out;
 }
 
+ArmMeters ArmMetersNow() {
+    ArmMeters out;
+    if (!gBiotics) return out;
+#if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
+    // One cooldown for every power: one band, as far as the slowest one has recharged.
+    float most = -1.0f;
+    for (auto const& p : gBioPowers) {
+        if (p) most = std::max(most, std::clamp(p->cooldown, 0.0f, 1.0f));
+    }
+    if (most >= 0.0f) {
+        out.count = 1;
+        out.fill[0] = 1.0f - most;
+    }
+#else
+    for (auto const& p : gBioPowers) {
+        if (!p || out.count >= 9) continue;
+        out.fill[out.count++] = 1.0f - std::clamp(p->cooldown, 0.0f, 1.0f);
+    }
+#endif
+    return out;
+}
+
 }  // namespace mevr::game::power_wheel
