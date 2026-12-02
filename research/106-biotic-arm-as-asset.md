@@ -372,6 +372,12 @@ host's own renderer, in seconds.
      more and moved per vein; the ribbons carry it per point (`Trail::zone`, `zoned`) and the shader blends the zones' palettes
      (`HeatZone`); the dots blend their colours (`ZoneColourAt`). Magenta is bluer and 0.72 as bright; the billow's noise is coarser
      (the grain was the texture's finest octave).
+   - **The bent wrist in the gate's frames** (the owner, 2026-12-02: "please fix the wrist, it still looks like it's bent and not a
+     natural pose at all"): the test poses', not the arm IK's. Their controllers (`make-walk-recording.py --hand-pitch`) were tilted
+     20-40 degrees for the hands at the chest, where the forearm rises steeply from the elbow, so the hand bent up off it (worst palm
+     up); a real hand holds the controller at about 45 (the owner's recordings). A sweep in the game (-30 to 75) showed the hand
+     running on from the forearm at 60 for the back and palm-up poses and 45 reaching (roll -20 instead of -60); the gate's poses use
+     those now. In the game the badges burned into white blobs (the HDR picture and the bloom): their light cut to a third.
    - **ME2's run of round 9 ended in a crash** at its last step: the probe's `wear off` put Shepard's original armour back through a
      raw pointer, and ME2's composite mesh (built at runtime) had been collected (SetSkeletalMesh reading `0xFFFFFFFFFFFFFFF8`;
      gotchas/kept-pointer-another-object). The probe keeps it as a `ue3::Kept` now and refuses a gone original; the gate script doesn't

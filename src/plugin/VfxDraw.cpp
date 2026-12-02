@@ -409,9 +409,10 @@ Out2 EmblemPS(EmblemOut i) {
     float since = emblemInfo[e].y;
     float flash = since >= 0.0 && since < 0.7 ? 1.0 - since / 0.7 : 0.0;
     float breathe = ready ? 0.88 + 0.12 * sin(params.x * 2.6 + float(e) * 1.3) : 1.0;
-    float3 light = lerp(tint, white, 0.55) * icon * (ready ? 1.1 * breathe : 0.45)
-                 + tint * band * (0.10 + 1.0 * lit) + lerp(tint, white, 0.7) * band * front * 1.3
-                 + lerp(tint, white, 0.6) * (band + icon) * flash * 1.2;
+    // A third of the light they first had: in the game's HDR picture and its bloom each icon burned into a white blob (2026-12-02).
+    float3 light = lerp(tint, white, 0.45) * icon * (ready ? 0.34 * breathe : 0.14)
+                 + tint * band * (0.04 + 0.34 * lit) + lerp(tint, white, 0.6) * band * front * 0.45
+                 + lerp(tint, white, 0.5) * (band + icon) * flash * 0.45;
     o.light = float4(light * fade, 0.0);
     return o;
 }
