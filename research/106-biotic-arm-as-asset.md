@@ -475,7 +475,29 @@ host's own renderer, in seconds.
      runs on the forearm's line and crosses the hand on a slant), at 55% of the way from the wrist to the knuckles (odd rows 59%),
      2.4 cm apart; the forearm's column at along 0.45 (odd rows 0.54), its middle between the forearm's own back and the way the
      back of the hand faces (the concept's badges face the eye with it), no skew; and every row of a group takes the group's middle,
-     back and thumb's side (a row a step on took its own middle, and the hand's first two met). **The arm's back**: the probe marks each shell
+     back and thumb's side (a row a step on took its own middle, and the hand's first two met).
+   - **Round 4, a triangle, hovering and layered** (the owner, 2026-12-02, on round 3 in the game: "You're getting closer. I think
+     the forearm badges are in a straight line orientation with how you implemented them however the concept shows them slightly in a
+     triangular formation to better use the real estate. Also I think the badges should be slightly 3d and hover a few cm above the
+     surface"). The forearm's rows 2.8 cm apart across the arm, the middle 0.13 of the forearm (a badge's length) on toward the
+     wrist, tucked between the outer two (column at 0.42, middle 0.55). Each badge **hovers 2 cm** over the armour, parallel to it
+     (`Emblem::hover`; 2.5 cm hung the hand's outer two past its edge), drawn in **three layers** (`EmblemVS`, `kEmblemLayers`): its
+     light pooled on the armour under it (a soft ellipse half again its size in its colour, fuller as it refills, flaring with the
+     flash: what tells the eye it floats), the arc at the hover, the icon 6 mm above the arc (real depth between them in the headset's
+     stereo). The forearm's places come from a **circle fitted** to its cross-section (Kasa's least squares across the arm's back;
+     the badge `side` metres round it, its normal the circle's): blending the few vertices of ME1's medium mid-forearm, mostly plate
+     edges, turned the third badge's normal away from the eye (facing -0.19); the hand, densely meshed and flat, keeps the blend.
+     Then (the owner, the same hour: "Let's drop the hover to half of what you're doing") **1 cm**.
+   - **The palm's side** (the owner, 2026-12-02: "When the hand is fully open and facing me I what to then show the icons in the same
+     space but now projected on the open hand and wrist"). The header grew `open` (0 a fist .. 1 open: the left controller's grip and
+     trigger let go, capped at 0.6 while the thumb rests on the stick or a button where the controller can tell, so a relaxed hand
+     on a Touch controller doesn't count and a lifted thumb does; host and mod deploy together). The host turns the badges to the
+     palm's side while `open` >= 0.85 and the hand's palm-marked points (`dorsal` < -0.4) face the eye at 0.45 or more on average,
+     and back once `open` < 0.6 or that falls under 0.25 (apart, so it doesn't flicker), fading in over 0.2 s at each change: the
+     same columns, the forearm's on the inside of the wrist (along 0.72, middle 0.82), the hand's across the palm (50% of the way to
+     the knuckles), every place taken from the palm's marks instead of the back's, the first row still on the little finger's side.
+     ME1's drawn left hand stays the animation's fist when the grip is let go (`fingers`: curl 0 adds nothing), so the open hand is
+     the player's, not yet the drawn one's. The test pose `palm` (`tools/arm-pose-solve.py solve ... palm`: the palm toward the eye). **The arm's back**: the probe marks each shell
      point with how much its normal in the armour's **rest pose** faces the back of the left hand there (`ShellPoint::dorsal`, in what
      was padding, with the header's `kShellDorsal`; the back across the skeleton's finger roots, its sign checked once against the
      drawn palm: log `armfx shell: the arm's back from the rest pose ...`), so a turned wrist moves nothing: the badges are on the

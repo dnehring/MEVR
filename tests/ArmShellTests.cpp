@@ -359,11 +359,12 @@ void TestChannels() {
         if (f.emblemCount == 2) {
             kit::Emblem const& first = f.emblems[0];
             kit::Emblem const& second = f.emblems[1];
-            CHECK(first.pos.x < -0.015f && second.pos.x > 0.0f);           // round the arm either side of its middle
-            CHECK(second.pos.y - first.pos.y > 0.015f);                     // the second row further toward the wrist
-            CHECK(first.pos.y > 1.0f + 0.26f * 0.38f && first.pos.y < 1.0f + 0.26f * 0.52f);  // a third to a half of the way from the elbow
-            CHECK(first.normal.z > 0.99f && first.right.y > 0.99f);         // lying on the armour, along the arm
-            CHECK(first.pos.z > -0.4f && first.pos.z < -0.395f);            // a millimetre or two off it
+            CHECK(first.pos.x < -0.01f && second.pos.x > 0.0f);            // round the arm either side of its middle
+            CHECK(second.pos.y - first.pos.y > 0.025f);                     // the second row a badge's length toward the wrist
+            CHECK(first.pos.y > 1.0f + 0.26f * 0.36f && first.pos.y < 1.0f + 0.26f * 0.50f);  // a third to a half of the way from the elbow
+            CHECK(first.normal.z > 0.99f && first.right.y > 0.99f);         // parallel to the armour, along the arm
+            CHECK(first.pos.z > -0.4f && first.pos.z < -0.395f);            // its light on the armour ...
+            CHECK(first.hover > 0.005f && first.hover < 0.02f);             // ... the badge a centimetre over it
             CHECK(first.size < 0.031f && first.curve < 1.0f);               // the concept's size; a flat plate doesn't bend it
         }
         // The badges alone (the veins off, to judge the placement): no ribbon, no sprite.

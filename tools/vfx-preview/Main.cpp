@@ -500,6 +500,8 @@ int ArmFrozen(int argc, char** argv) {
     header.mode = 1;
     if (!arg("--layers").empty()) header.layers = static_cast<std::uint8_t>(std::atoi(arg("--layers").c_str()));
     if (!arg("--strength").empty()) header.strength = std::strtof(arg("--strength").c_str(), nullptr);
+    // `--open k`: how open the player's left hand is (0 a fist .. 1 open; the badges' palm side with the palm toward the eye).
+    if (!arg("--open").empty()) header.open = std::strtof(arg("--open").c_str(), nullptr);
     // `--meters a,b,..`: stage 4's bands and their fills (0 just cast .. 1 ready), the layers then with kSkinBands; `--since a,b,..`:
     // the seconds since each was ready again (its surge).
     auto list = [&](char const* name) {
@@ -648,7 +650,9 @@ int ArmFrozen(int argc, char** argv) {
     }
     std::printf("%s: %u points, layers %u, %zu sprites and %zu ribbons drawn (%zu appended)\n", outPath.c_str(), count,
         static_cast<unsigned>(header.layers), frame.sprites.size(), frame.trails.size(), drawn);
-    // The badges: where each is in the eye's picture (crop pixels), how much shows, its fill (the arm's back: the dump's marks or not).
+    // The badges: where each is in the eye's picture (crop pixels), how much shows, its fill (the arm's back: the dump's marks or not);
+    // and the kit's own note of their places (each badge's place on the arm, where in the room, how it faces the eye).
+    if (header.meters > 0 && vfx::LastBadgeNote().serial > 0) std::printf("  %s\n", vfx::LastBadgeNote().text);
     if (frame.emblemCount > 0) {
         std::printf("  badges (%s):", (header.flags & vfx::kShellDorsal) != 0 ? "the arm's back" : "facing the eye");
         float view[16], proj[16];

@@ -51,7 +51,7 @@ cbuffer Frame : register(b0) {
     float4 emblemNormal[9];  // xyz out of the armour, w its alpha
     float4 emblemRight[9];   // xyz its +x on the armour (along the arm), w the armour's bend across it (1/m)
     float4 emblemInfo[9];    // x fill (1 ready), y seconds since ready again, z its zone coordinate, w the seconds still to run
-    float4 emblemTint[9];    // rgb its zone's colour (bright)
+    float4 emblemTint[9];    // rgb its zone's colour (bright), w how far it hovers over the armour (m)
     float4 emblemMeta;       // x how many
 };
 cbuffer PassParams : register(b1) {
@@ -310,32 +310,44 @@ R"(// ---- The biotic arm's badges (vr::vfx::Emblem, research/106 stage 4): one 
 Texture2D<float4> emblemAtlas : register(t6);  // 3 x 3 cells of 256 px: each emblem's icon, white on clear (straight alpha)
 struct EmblemOut {
     float4 pos : SV_Position;
-    float2 local : TEXCOORD0;  // -1..1 across the badge, y up
+    float2 local : TEXCOORD0;  // -1..1 across the badge, y up (the light on the armour reaches past it)
     nointerpolation uint slot : SLOT;
+    nointerpolation uint layer : LAYER;
     float depth : TEXCOORD1;
 };
-// A badge is kEmblemStrips strips across its height (each two triangles), so it can bend round the arm.
+// A badge is kEmblemLayers layers (the owner, 2026-12-02: "slightly 3d and hover a few cm above the surface"): 0 its light on the
+// armour under it, 1 its arc hovering parallel to the armour (vr::vfx::Emblem `hover`), 2 its icon a little above the arc; each
+// kEmblemStrips strips across its height (two triangles each), so it bends round the arm.
 static const uint kEmblemStrips = 4;
+static const uint kEmblemLayers = 3;
 static const float2 kEmblemStrip[6] = { float2(-1, 0), float2(1, 0), float2(1, 1), float2(-1, 0), float2(1, 1), float2(-1, 1) };
 
 EmblemOut EmblemVS(uint id : SV_VertexID) {
     EmblemOut o;
-    uint e = id / (6 * kEmblemStrips);
-    uint local = id % (6 * kEmblemStrips);
+    uint per = 6 * kEmblemStrips;
+    uint e = id / (per * kEmblemLayers);
+    uint layer = (id / per) % kEmblemLayers;
+    uint local = id % per;
     float2 k = kEmblemStrip[local % 6];
     float2 c = float2(k.x, -1.0 + 2.0 * (float(local / 6) + k.y) / float(kEmblemStrips));
-    // Lying on the armour (the owner, 2026-12-02: "on top of the armor and ... angle aware"): its +x along the arm, its +y round it,
-    // the arm's round falling away under its edges; half again as wide as it is tall.
+    // Parallel to the armour (the owner, 2026-12-02: "on top of the armor and ... angle aware"): its +x along the arm, its +y round
+    // it, the arm's round falling away under its edges (at the layer's height, the round's radius that much more); half again as wide
+    // as it is tall.
     float3 n = normalize(emblemNormal[e].xyz);
     float3 right = normalize(emblemRight[e].xyz - n * dot(emblemRight[e].xyz, n));
     float3 up = cross(n, right);
-    float halfW = emblemPos[e].w * 0.5, halfH = halfW / 1.5;
+    float hover = emblemTint[e].w;
+    float lift = layer == 0 ? 0.0 : (layer == 1 ? hover : hover + 0.006 * saturate(hover / 0.01));
+    float grow = layer == 0 ? 1.5 : 1.0;  // the light on the armour spreads past the badge
+    float halfW = emblemPos[e].w * 0.5 * grow, halfH = emblemPos[e].w * 0.5 / 1.5 * grow;
     float y = c.y * halfH;
-    float3 w = emblemPos[e].xyz + right * (c.x * halfW) + up * y - n * (0.5 * emblemRight[e].w * y * y);
+    float bend = emblemRight[e].w / (1.0 + emblemRight[e].w * lift);
+    float3 w = emblemPos[e].xyz + n * lift + right * (c.x * halfW) + up * y - n * (0.5 * bend * y * y);
     float3 vp = mul(view, float4(w, 1.0)).xyz;
     o.pos = mul(proj, float4(vp, 1.0));
-    o.local = c;
+    o.local = c * grow;
     o.slot = e;
+    o.layer = layer;
     o.depth = -vp.z;
     return o;
 }
@@ -399,23 +411,34 @@ Out2 EmblemPS(EmblemOut i) {
     bool ready = fill >= 0.999;
     float3 tint = emblemTint[e].rgb;
     float3 white = float3(1.0, 1.0, 1.0);
-    // The icon, left of the middle.
+    float since = emblemInfo[e].y;
+    float flash = since >= 0.0 && since < 0.7 ? 1.0 - since / 0.7 : 0.0;
+    float breathe = ready ? 0.88 + 0.12 * sin(params.x * 2.6 + float(e) * 1.3) : 1.0;
+    if (i.layer == 0) {
+        // Its light on the armour under it: a soft pool in its colour, fuller as it refills, flaring with the flash (what tells the eye
+        // the badge floats).
+        float2 p = q / float2(1.5, 1.0);
+        float d2 = dot(p, p);
+        float pool = exp(-d2 * 1.8) * (1.0 - smoothstep(1.6, 2.2, d2));
+        if (pool <= 0.002) discard;
+        o.light = float4(tint * pool * (0.02 + 0.03 * fill * breathe + 0.08 * flash) * fade, 0.0);
+        return o;
+    }
+    // The icon (layer 2), left of the middle.
     float2 at = q - float2(-0.45, 0.0);
     float2 uv = at * float2(1.0, -1.0) / 1.62 + 0.5;
     float2 cell = float2(e % 3, e / 3);
-    float icon = all(uv >= 0.0) && all(uv <= 1.0) ? emblemAtlas.SampleLevel(linearClamp, (cell + uv) / 3.0, 0).a : 0.0;
-    // The arc round the icon's right side, top (0) to bottom (0.5 of a turn), lit from the top.
+    float icon = i.layer == 2 && all(uv >= 0.0) && all(uv <= 1.0) ? emblemAtlas.SampleLevel(linearClamp, (cell + uv) / 3.0, 0).a : 0.0;
+    // The arc (layer 1) round the icon's right side, top (0) to bottom (0.5 of a turn), lit from the top.
     float r = length(at);
     float turn = atan2(at.x, at.y) / 6.2831853;
     float arcAt = turn >= 0.0 ? turn : -1.0;  // the right side only
-    float band = (smoothstep(0.86, 0.91, r) * (1.0 - smoothstep(1.01, 1.06, r))) * smoothstep(-0.005, 0.02, arcAt) * smoothstep(0.505, 0.48, arcAt);
+    float band = i.layer != 1 ? 0.0
+               : (smoothstep(0.86, 0.91, r) * (1.0 - smoothstep(1.01, 1.06, r))) * smoothstep(-0.005, 0.02, arcAt) * smoothstep(0.505, 0.48, arcAt);
     if (icon <= 0.002 && band <= 0.002) discard;
     float reach = fill * 0.5;
     float lit = ready ? 1.0 : smoothstep(reach + 0.004, reach - 0.004, arcAt);
     float front = ready ? 0.0 : exp(-pow((arcAt - reach) / 0.015, 2.0));
-    float since = emblemInfo[e].y;
-    float flash = since >= 0.0 && since < 0.7 ? 1.0 - since / 0.7 : 0.0;
-    float breathe = ready ? 0.88 + 0.12 * sin(params.x * 2.6 + float(e) * 1.3) : 1.0;
     // A third of the light they first had: in the game's HDR picture and its bloom each icon burned into a white blob (2026-12-02).
     float3 light = lerp(tint, white, 0.45) * icon * (ready ? 0.34 * breathe : 0.14)
                  + tint * band * (0.04 + 0.34 * lit) + lerp(tint, white, 0.6) * band * front * 0.45
@@ -761,7 +784,9 @@ struct Constants {
 };
 static_assert(sizeof(Constants) % 16 == 0);
 static_assert(vr::vfx::kMaxEmblems == 9, "the shader's emblem arrays hold nine");
-constexpr int kEmblemVertices = 4 * 6;  // the shader's kEmblemStrips strips of two triangles: a badge bent round the arm
+// The shader's kEmblemLayers layers (the light on the armour, the arc, the icon) of kEmblemStrips strips of two triangles: a badge
+// hovering, bent round the arm.
+constexpr int kEmblemVertices = 3 * 4 * 6;
 static_assert(sizeof(Constants::palAlt) / sizeof(float[4]) == (vr::vfx::kPalettes - 1) * 5, "the shader's palAlt holds every palette but 0");
 
 struct PassConstants {
@@ -1305,7 +1330,7 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
         };
         vr::vfx::Colour const a = bright(kSlots[lo]), b = bright(kSlots[lo + 1]);
         float const f = z - static_cast<float>(lo);
-        Set4(c.emblemTint[k], a.r + (b.r - a.r) * f, a.g + (b.g - a.g) * f, a.b + (b.b - a.b) * f, 1.0f);
+        Set4(c.emblemTint[k], a.r + (b.r - a.r) * f, a.g + (b.g - a.g) * f, a.b + (b.b - a.b) * f, std::clamp(e.hover, 0.0f, 0.1f));
     }
     Set4(c.emblemMeta, static_cast<float>(emblems), 0.0f, 0.0f, 0.0f);
     bool const haveEmblems = emblems > 0 && EnsureEmblemAtlas(frame);

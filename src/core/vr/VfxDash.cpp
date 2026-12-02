@@ -1937,17 +1937,31 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
     // stacked along it): the hand's row measured along the hand's own line (the rest pose's `along` crosses the hand on a slant), 55% of
     // the way from the wrist to the knuckles, closer together; the forearm's column a little toward the wrist, its step smaller, its
     // middle between the forearm's back and the way the back of the hand faces.
-    constexpr float kPlace[2] = {0.45f, 0.55f};      // the forearm's column along the arm (0 the elbow, 1 the wrist); the hand's row
+    // The owner, 2026-12-02 (on round 2 in the game): "the forearm badges are in a straight line ... the concept shows them slightly in
+    // a triangular formation to better use the real estate. Also I think the badges should be slightly 3d and hover a few cm above the
+    // surface": the forearm's rows closer across the arm with the middle a badge's length on toward the wrist, tucked between the
+    // outer two; every badge hovering, its layers apart (the renderer: its light on the armour, the arc, the icon above it).
+    constexpr float kPlace[2] = {0.42f, 0.55f};      // the forearm's column along the arm (0 the elbow, 1 the wrist); the hand's row
                                                       // the share of the way from the wrist to the knuckles
-    constexpr float kStagger[2] = {0.09f, 0.04f};    // the odd rows that much further toward the hand (the concept's middle row)
-    constexpr float kSpacing[2] = {0.037f, 0.024f};  // metres between rows round the arm (the concept: about 45 degrees on the forearm)
+    constexpr float kStagger[2] = {0.13f, 0.04f};    // the odd rows that much further toward the hand (the concept's middle row)
+    constexpr float kSpacing[2] = {0.028f, 0.024f};  // metres between rows round the arm
     constexpr float kSkew[2] = {0.0f, 0.0f};         // metres the column's middle sits off the arm's back (- the little finger's side)
     constexpr float kHeight = 0.020f;                // a badge's height (its width half again): the concept's, a sixth of the forearm
-    constexpr float kLift = 0.0015f;                 // metres off the armour
+    constexpr float kLift = 0.001f;                  // metres off the armour: its light there (the badge itself hovers)
+    // Metres the badge hovers over the armour (2.5 hung the hand's outer two past its edge; the owner, 2026-12-02: "Let's drop the
+    // hover to half of what you're doing", from 2).
+    constexpr float kHover = 0.010f;
+    // The palm's side (the owner, 2026-12-02: "When the hand is fully open and facing me I want to then show the icons in the same
+    // space but now projected on the open hand and wrist"): with the player's hand open (the header's `open`) and the palm toward the
+    // eye, the same columns on the palm's side, the forearm's on the inside of the wrist, the hand's across the palm; back to the
+    // arm's back once the hand closes or turns away (apart, so it doesn't flicker), fading in at each change.
+    constexpr float kPalmPlace[2] = {0.72f, 0.50f};
+    constexpr float kPalmStagger[2] = {0.10f, 0.04f};
+    constexpr float kOpenOn = 0.85f, kOpenOff = 0.6f;    // the hand open enough to turn to the palm, and closed enough to turn back
+    constexpr float kFacingOn = 0.45f, kFacingOff = 0.25f;  // the palm's points facing the eye as much, on average
     // Each row's colour (the arm's zone coordinate: 0 cobalt, 1 violet, 2 magenta), as the concept colours its badges.
     constexpr float kRowZone[2][3] = {{0.05f, 0.55f, 1.80f}, {1.05f, 0.10f, 1.55f}};
     struct Slot {
-        float along = 0.0f;  // its row's place along the arm
         float side = 0.0f;   // metres across the arm's back from its middle (+ the thumb's side)
         float sign = 1.0f;   // -1: turned round (its +x toward the elbow)
     };
@@ -1960,6 +1974,8 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
         std::array<std::size_t, 2> anchor{};  // without the marks: each column's point most facing the eyes when chosen (its back)
         int placed = 0;
         std::array<Slot, kMaxEmblems> slots{};
+        bool palm = false;          // on the palm's side now
+        float changedAt = -1e9f;    // when they last changed side (their fade in)
     };
     static Pick pick;
     int const n = std::min(arm.meters, kMaxEmblems);
@@ -2023,13 +2039,39 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
             }
             for (int r = 0; r < rows[gi]; ++r) {
                 Slot slot;
-                slot.along = kPlace[gi] + ((r & 1) != 0 ? kStagger[gi] : 0.0f);
                 slot.side = (static_cast<float>(r) - 0.5f * static_cast<float>(rows[gi] - 1)) * kSpacing[gi] + kSkew[gi];
                 pick.slots[static_cast<std::size_t>(pick.placed++)] = slot;
             }
         }
+        pick.palm = false;
+        pick.changedAt = -1e9f;
     }
     pick.lastT = t;
+    // Which side: the palm's while the hand is held open with its palm toward the eye (only with the rest pose's marks: they tell the
+    // palm from the back).
+    float palmFacing = -1.0f;
+    if (dorsal) {
+        float sum = 0.0f;
+        int seen = 0;
+        for (std::size_t k = 0; k < count; ++k) {
+            if (!surface(k) || points[k].along < 1.05f || points[k].along > 1.35f || points[k].dorsal > -51) continue;
+            sum += Facing(points[k], eye);
+            ++seen;
+        }
+        if (seen > 0) palmFacing = sum / static_cast<float>(seen);
+    }
+    bool palm = pick.palm;
+    if (!dorsal) palm = false;
+    else if (!palm && header.open >= kOpenOn && palmFacing >= kFacingOn) palm = true;
+    else if (palm && (header.open < kOpenOff || palmFacing < kFacingOff)) palm = false;
+    if (palm != pick.palm) {
+        pick.palm = palm;
+        pick.changedAt = fresh ? -1e9f : t;  // (a fresh start shows on whichever side at once)
+    }
+    float const sideSign = palm ? -1.0f : 1.0f;  // the marks' sign of the side the badges are on
+    auto placeOf = [&](int gi, int r) {
+        return (palm ? kPalmPlace[gi] : kPlace[gi]) + ((r & 1) != 0 ? (palm ? kPalmStagger[gi] : kStagger[gi]) : 0.0f);
+    };
     // The arm's cross-section at `along`: the surface's points within a band of it (wider where the mesh has few: ME1's medium
     // armour has six points about the forearm's middle), its way toward the hand, its back (the rest pose's marks' normals, else the
     // column's chosen point) and the thumb's side across it, its middle the middle of the band's spread across the back.
@@ -2056,7 +2098,9 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
             if (al > 0.97f && al < 1.03f) w = Add(w, points[k].pos), ++nw;
             if (al > 1.02f && al < 1.10f) a = Add(a, points[k].pos), ++na;
             else if (al > 1.22f && al < 1.40f) b = Add(b, points[k].pos), ++nb;
-            if (dorsal && al > 1.05f && al < 1.35f) d = Add(d, Mul(points[k].normal, std::max(0.0f, static_cast<float>(points[k].dorsal) / 127.0f - 0.3f)));
+            if (dorsal && al > 1.05f && al < 1.35f) {
+                d = Add(d, Mul(points[k].normal, std::max(0.0f, sideSign * static_cast<float>(points[k].dorsal) / 127.0f - 0.3f)));
+            }
         }
         if (nw > 0 && na > 0 && nb > 0) {
             hand.wrist = Mul(w, 1.0f / static_cast<float>(nw));
@@ -2091,9 +2135,11 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
         sec.axis = onHand ? hand.axis : axisAt(gi == 1 ? 1.0f + 0.35f * along : along);
         XrVector3f d{};
         if (dorsal) {
-            for (std::size_t const k : sec.band) d = Add(d, Mul(points[k].normal, std::max(0.0f, static_cast<float>(points[k].dorsal) / 127.0f - 0.3f)));
+            for (std::size_t const k : sec.band) {
+                d = Add(d, Mul(points[k].normal, std::max(0.0f, sideSign * static_cast<float>(points[k].dorsal) / 127.0f - 0.3f)));
+            }
             // The forearm's column between its own back and the way the back of the hand faces (the concept's badges face the eye
-            // with the back of the hand).
+            // with the back of the hand; on the palm's side, between the wrist's inside and the palm's way).
             if (gi == 0 && hand.ok && Length(hand.back) > 0.5f) {
                 XrVector3f const own = unit(Sub(d, Mul(sec.axis, Dot(d, sec.axis))), XrVector3f{});
                 XrVector3f const toward = unit(Sub(hand.back, Mul(sec.axis, Dot(hand.back, sec.axis))), XrVector3f{});
@@ -2104,7 +2150,8 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
         }
         sec.back = unit(Sub(d, Mul(sec.axis, Dot(d, sec.axis))), XrVector3f{});
         if (Length(sec.back) < 0.5f) return sec;
-        sec.thumb = unit(cross(sec.axis, sec.back), XrVector3f{1.0f, 0.0f, 0.0f});
+        // + the thumb's side on either side of the arm (the first row stays on the little finger's).
+        sec.thumb = Mul(unit(cross(sec.axis, sec.back), XrVector3f{1.0f, 0.0f, 0.0f}), sideSign);
         float lo = 1e9f, hi = -1e9f;
         for (std::size_t const k : sec.band) {
             float const l = Dot(Sub(points[k].pos, sec.centre), sec.thumb);
@@ -2140,35 +2187,78 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
         normal = unit(nsum, sec.back);
         return true;
     };
-    bool const note = fresh;
+    // On the forearm (round, and where ME1's medium armour has a handful of vertices, mostly on its plates' edges, so their normals
+    // turned a badge away from the eye): a circle fitted to the section's points across the arm (Kasa's least squares), the badge
+    // `side` metres round it from the back; its normal the circle's. False where no circle fits (the place between vertices instead).
+    auto placeOnRound = [&](Section const& sec, float side, XrVector3f& pos, XrVector3f& normal, float& radius) {
+        double sxx = 0, sxy = 0, syy = 0, sx = 0, sy = 0, sxz = 0, syz = 0, sz = 0, n0 = 0;
+        for (std::size_t const k : sec.band) {
+            XrVector3f const rel = Sub(points[k].pos, sec.centre);
+            double const x = Dot(rel, sec.thumb), y = Dot(rel, sec.back), z = x * x + y * y;
+            sxx += x * x, sxy += x * y, syy += y * y, sx += x, sy += y, sxz += x * z, syz += y * z, sz += z, n0 += 1.0;
+        }
+        // [sxx sxy sx; sxy syy sy; sx sy n] [D E F] = -[sxz syz sz]
+        double const a[3][3] = {{sxx, sxy, sx}, {sxy, syy, sy}, {sx, sy, n0}};
+        double const b[3] = {-sxz, -syz, -sz};
+        double const det = a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) +
+                           a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+        if (std::fabs(det) < 1e-18 || n0 < 5) return false;
+        auto solve = [&](int col) {
+            double m[3][3];
+            for (int r = 0; r < 3; ++r) {
+                for (int c2 = 0; c2 < 3; ++c2) m[r][c2] = c2 == col ? b[r] : a[r][c2];
+            }
+            return (m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+                    m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])) / det;
+        };
+        double const d = solve(0), e2 = solve(1), f = solve(2);
+        double const cx = -d / 2.0, cy = -e2 / 2.0, r2 = cx * cx + cy * cy - f;
+        if (r2 <= 0.0) return false;
+        radius = static_cast<float>(std::sqrt(r2));
+        if (radius < 0.02f || radius > 0.12f) return false;
+        XrVector3f const middle = Add(Add(sec.centre, Mul(sec.thumb, static_cast<float>(cx))), Mul(sec.back, static_cast<float>(cy)));
+        float const angle = side / radius;
+        normal = unit(Add(Mul(sec.back, std::cos(angle)), Mul(sec.thumb, std::sin(angle))), sec.back);
+        pos = Add(middle, Mul(normal, radius + 0.003f));
+        return true;
+    };
+    bool const note = fresh || pick.changedAt == t;
     if (note) {
         ++gBadgeNote.serial;
-        std::snprintf(gBadgeNote.text, sizeof(gBadgeNote.text), "badges placed by %s at %.1f s (eye %.2f %.2f %.2f):",
-                      dorsal ? "the arm's back" : "facing the eye", static_cast<double>(t), static_cast<double>(eye.x),
+        std::snprintf(gBadgeNote.text, sizeof(gBadgeNote.text), "badges placed by %s%s at %.1f s (open %.2f, the palm facing %.2f; eye %.2f %.2f %.2f):",
+                      dorsal ? "the arm's back" : "facing the eye", palm ? ", on the palm's side" : "", static_cast<double>(t),
+                      static_cast<double>(header.open), static_cast<double>(palmFacing), static_cast<double>(eye.x),
                       static_cast<double>(eye.y), static_cast<double>(eye.z));
     }
+    float const fadeIn = Ss(0.0f, 0.2f, t - pick.changedAt);
     int power = 0;
     for (int gi = 0; gi < 2; ++gi) {
         // The group's cross-section at its place: its back, its thumb's side and its middle across the arm are every row's (a row a
         // step toward the hand took its own middle, and the hand's two first badges met: round 2's offline check).
-        Section const base = section(kPlace[gi], gi);
+        Section const base = section(placeOf(gi, 0), gi);
         for (int r = 0; r < rows[gi]; ++r, ++power) {
             if (power >= pick.placed) break;
             Slot& slot = pick.slots[static_cast<std::size_t>(power)];
-            Section sec = slot.along == kPlace[gi] ? base : section(slot.along, gi);
+            float const along = placeOf(gi, r);
+            Section sec = (r & 1) == 0 ? base : section(along, gi);
             if (base.ok && sec.ok) {
                 sec.back = base.back;
                 sec.thumb = base.thumb;
                 sec.centre = Add(sec.centre, Mul(base.thumb, Dot(Sub(base.centre, sec.centre), base.thumb)));
             }
             XrVector3f pos{}, normal{};
-            if (!sec.ok || !place(sec, slot.side, pos, normal)) continue;
-            // The armour's bend across it: its normals a centimetre either side.
-            float curve = 0.0f;
-            XrVector3f pa{}, na{}, pb{}, nb{};
-            if (place(sec, slot.side - 0.01f, pa, na) && place(sec, slot.side + 0.01f, pb, nb)) {
-                float const span = Length(Sub(pa, pb));
-                if (span > 0.004f) curve = std::clamp(std::acos(std::clamp(Dot(na, nb), -1.0f, 1.0f)) / span, 0.0f, 45.0f);
+            if (!sec.ok) continue;
+            float curve = 0.0f, radius = 0.0f;
+            if (gi == 0 && placeOnRound(sec, slot.side, pos, normal, radius)) {
+                curve = 1.0f / radius;
+            } else {
+                if (!place(sec, slot.side, pos, normal)) continue;
+                // The armour's bend across it: its normals a centimetre either side.
+                XrVector3f pa{}, na{}, pb{}, nb{};
+                if (place(sec, slot.side - 0.01f, pa, na) && place(sec, slot.side + 0.01f, pb, nb)) {
+                    float const span = Length(Sub(pa, pb));
+                    if (span > 0.004f) curve = std::clamp(std::acos(std::clamp(Dot(na, nb), -1.0f, 1.0f)) / span, 0.0f, 45.0f);
+                }
             }
             XrVector3f const right = unit(Sub(sec.axis, Mul(normal, Dot(sec.axis, normal))), XrVector3f{1.0f, 0.0f, 0.0f});
             // Read the right way up: its up (normal x right) toward the picture's up there (the world's up across the line of sight),
@@ -2181,7 +2271,7 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
                 std::size_t const used = std::strlen(gBadgeNote.text);
                 if (used + 64 < sizeof(gBadgeNote.text)) {
                     std::snprintf(gBadgeNote.text + used, sizeof(gBadgeNote.text) - used, " [%d %.2f %+.3f at %.2f %.2f %.2f facing %.2f]", power,
-                                  static_cast<double>(slot.along), static_cast<double>(slot.side), static_cast<double>(pos.x),
+                                  static_cast<double>(along), static_cast<double>(slot.side), static_cast<double>(pos.x),
                                   static_cast<double>(pos.y), static_cast<double>(pos.z), static_cast<double>(facing));
                 }
             }
@@ -2191,11 +2281,12 @@ void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::
             e.right = Mul(right, slot.sign);
             e.size = kHeight * 1.5f;
             e.curve = curve;
+            e.hover = kHover;
             e.fill = std::clamp(header.fill[power], 0.0f, 1.0f);
             e.since = header.since[power];
             e.seconds = std::max(0.0f, header.seconds[power]);
             // Seen edge on it thins to a line and goes; from behind the arm's surface, gone (ME1 gives no depth to hide it).
-            e.alpha = Ss(0.0f, 0.25f, facing);
+            e.alpha = Ss(0.0f, 0.25f, facing) * fadeIn;
             e.zone = kRowZone[gi][r % 3];
             e.icon = header.icon[power];
             if (e.alpha <= 0.01f || out.emblemCount >= kMaxEmblems) continue;

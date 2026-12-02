@@ -11,9 +11,9 @@ rest pose marks as the arm's back.
         flexion (+ the hand bent back toward its back), deviation (+ toward the thumb), twist (the hand's back about the forearm
         from the forearm's own back near the wrist, + toward the thumb), degrees; and how much the wrist's top faces the eye
         (the recentred head at the origin)
-    python tools/arm-pose-solve.py solve <dump> <recording.mevrrec> keep|top
+    python tools/arm-pose-solve.py solve <dump> <recording.mevrrec> keep|top|palm
         prints X,Y,Z,W: the recording's left grip turned so the drawn hand runs on the forearm's line (the least turn) and, for
-        `top`, on about the forearm until the back of the hand faces the eye. Give it to tools/make-walk-recording.py
+        `top`, on about the forearm until the back of the hand faces the eye (`palm`: the palm). Give it to tools/make-walk-recording.py
         --left-quat, replay, dump again: two steps take every pose under 1.5 degrees (the IK moves the elbow a little).
 """
 import math
@@ -121,11 +121,13 @@ def solve(path, recording, mode):
     ax = cross(H, F)
     r1 = axis_angle(unit(ax), math.acos(c)) if math.sqrt(dot(ax, ax)) > 1e-6 else (0.0, 0.0, 0.0, 1.0)
     r2 = (0.0, 0.0, 0.0, 1.0)
-    if mode == 'top':
+    if mode in ('top', 'palm'):
         Bh1 = rotate(r1, Bh)
         Bh1 = unit(sub(Bh1, mul(F, dot(Bh1, F))))
         to = mul(mean([p['p'] for p in band(points, 0.92, 1.02)]), -1.0)
         want = unit(sub(to, mul(F, dot(to, F))))
+        if mode == 'palm':  # the palm toward the eye: the back away from it
+            want = mul(want, -1.0)
         r2 = axis_angle(F, math.atan2(dot(cross(Bh1, want), F), dot(Bh1, want)))
     return qmul(r2, qmul(r1, q)), math.degrees(math.acos(c))
 
@@ -137,7 +139,7 @@ def main():
             print(f'{os.path.basename(path)}: flexion {flex:+.1f}, deviation {dev:+.1f}, twist {twist:+.1f} degrees; '
                   f'the wrist\'s top faces the eye {seen:.2f}')
         return 0
-    if len(sys.argv) == 5 and sys.argv[1] == 'solve' and sys.argv[4] in ('keep', 'top'):
+    if len(sys.argv) == 5 and sys.argv[1] == 'solve' and sys.argv[4] in ('keep', 'top', 'palm'):
         q, bend = solve(sys.argv[2], sys.argv[3], sys.argv[4])
         sys.stderr.write(f'bent {bend:.1f} degrees off the forearm\n')
         print('%.6f,%.6f,%.6f,%.6f' % q)

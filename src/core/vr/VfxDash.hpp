@@ -187,11 +187,14 @@ struct Trail {
 // draws it from its icon atlas (plugin/VfxDraw's emblem pass).
 inline constexpr int kMaxEmblems = 9;
 struct Emblem {
-    XrVector3f pos{};           // the badge's centre, on the armour (a millimetre or two off it)
-    XrVector3f normal{};        // the armour's outward normal under it (unit)
+    XrVector3f pos{};           // the point of the armour under the badge's centre (a millimetre off it)
+    XrVector3f normal{};        // the armour's outward normal there (unit)
     XrVector3f right{};         // the badge's +x on the armour: along the arm (unit; toward the hand, or back where that reads upside down)
     float size = 0.046f;        // metres wide (its height two thirds of that)
     float curve = 0.0f;         // the armour's bend across the badge (1/m; it lies on the arm's round)
+    // Metres it hovers over the armour, parallel to it (the owner, 2026-12-02: "slightly 3d and hover a few cm above the surface"): the
+    // renderer draws its light on the armour at `pos`, its arc this far out, its icon a little further.
+    float hover = 0.0f;
     float fill = 1.0f;          // 0 just cast .. 1 ready
     float since = 1e3f;         // seconds since it was ready again (the flash)
     float seconds = 0.0f;       // the seconds still to run (the game's own count; 0 ready)
@@ -397,6 +400,10 @@ struct ArmShellHeader {
     float since[kArmMeters]{};  // seconds since it was ready again (its band's surge), large when long ago
     std::int32_t icon[kArmMeters]{};  // each band's power's icon (its emblem; vr::power_wheel's ids), 0 none
     float seconds[kArmMeters]{};      // each band's power's seconds still to run (the emblem's count)
+    // How open the player's left hand is, 0 a fist .. 1 open: the left controller's grip and trigger let go, the thumb lifted where
+    // the controller can tell. Open with the palm toward the eye, the badges go to the palm's side (the owner, 2026-12-02: "When the
+    // hand is fully open and facing me ... show the icons in the same space but now projected on the open hand and wrist").
+    float open = 0.0f;
 };
 // The header as it was before the meters (12 bytes): the dumps of 2026-12-01 hold it; readers take it with no meters.
 inline constexpr std::uint32_t kArmShellHeaderV1 = 12;

@@ -6,6 +6,7 @@
 #include "core/Ini.hpp"
 #include "core/Log.hpp"
 #include "core/vr/ArmShell.hpp"
+#include "core/vr/Controllers.hpp"
 #include "core/vr/VfxDash.hpp"
 #include "engine/GameAdapter.hpp"
 #include "engine/NameLookup.hpp"
@@ -824,6 +825,13 @@ void Tick(ShellPublish publishShell) {
         header.layers = gShell.layers;
         header.strength = gShell.strength;
         if (gShell.dorsalKnown) header.flags = static_cast<std::uint8_t>(header.flags | vr::vfx::kShellDorsal);
+        // How open the player's left hand is (the badges' palm side): its grip and trigger let go, its thumb lifted where the
+        // controller can tell (a thumb on the stick or a button is a hand at rest, not held open).
+        if (vr::controllers::State const controllers = vr::controllers::Latest(); controllers.active) {
+            vr::controllers::Hand const& left = controllers.left;
+            float const free = (1.0f - std::clamp(left.squeeze, 0.0f, 1.0f)) * (1.0f - std::clamp(left.trigger, 0.0f, 1.0f));
+            header.open = left.thumbTouchKnown && left.thumbTouch ? std::min(free, 0.6f) : free;
+        }
         // Stage 4: each power's refill, and the seconds since it was ready again (the band's surge).
         {
             int count = 0;
