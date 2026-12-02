@@ -107,6 +107,7 @@ internal static class Program
             "shell" => Shell.Run(args),
             "shell-all" => Shell.RunAll(args),
             "textures" => Textures.Run(args),
+            "movie" => Movies.Run(args),
             _ => Usage(),
         };
     }

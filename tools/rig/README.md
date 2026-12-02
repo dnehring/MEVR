@@ -316,6 +316,10 @@ shoulder, 0 the elbow, 1 the wrist, each part on its own bone's line) and its di
 `linesover.py`-style overlays. `mevr-rig textures <package> <mesh> --out <folder>` writes the arm's material's textures as PNGs and
 its faces' UVs (`s<n>-armuv.txt`): what the lines were traced from.
 
+`mevr-rig movie <package> <path prefix> --out <folder>` writes every Scaleform movie under that path as `<name>.gfx` (its
+`RawData`, what `mevr-gfx-dump` reads) and every texture under it as a PNG: the game's own UI art looked at offline (the power
+icons, docs/systems/powers.md). Local game data, never committed.
+
 `shell-all`'s packages default to Shepard's armour (`^BIOG_HM[MF]_ARM_.*_R\.pcc$`; a mesh cooked into several is built once, by
 name and vertices). Into `%LOCALAPPDATA%\MEVR\rig\<GAME>\shells\<mesh>.shell.bin` (format in `Shell.cs`'s header, `MEVRSH01`;
 the mod's reader is `core/vr/ArmShell`). 2026-12-01: ME1 73 shells (660-1,400 points each), ME2 81 (ME2's armour is a composite:

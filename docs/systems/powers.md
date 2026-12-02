@@ -69,8 +69,13 @@ The power wheel at the hand, casting by gesture, biotics and our power VFX. Move
   `vr::power_wheel::kGameIconBase + frame` on the wheel's tiles, the squad's wheel, the lock marker and the arm's badges; the host
   draws that frame from the player's own game-art cache through core/gfx (`power_icons::GamePicture`), ours (painted) while the
   cache is missing (looked for again every 5 s: a first run writes it a few seconds into the first level). Our own tiles (the
-  Biotics and Tech tiles, No power) keep ours. ME2 and ME3 not yet: ME2's icons are images beside its wheel movie
-  (`GUI_SF_ME2_PowerWheel`, Startup: textures `ME2_PowerWheel_I*`), each power's `SFXPower.Icon` an index into them. a two-level bloom (`plugin/Glow`, its own device
+  Biotics and Tech tiles, No power) keep ours. ME2 and ME3 not yet (looked into offline, 2026-12-01, `mevr-rig movie`):
+  ME2's are vector art too, in its own wheel's movie (`GUI_SF_ME2_PowerWheel.ME2_PowerWheel`, Startup_INT, always loaded): a sprite
+  (id 150, not exported) of 74 frames labelled by power (Drone@41, Pull@42 ... Biotic Charge@64, Fortification@65; ME1's set
+  carried over below 41), each power's `SFXPower.Icon` its frame (the offset to check in the game); frames 67-73 (Phase Shift,
+  Overcharge...) draw nothing through core/gfx yet. ME2's `PC_MainWheel` holds ME1's 39 unchanged (unused). ME3's wheel loads each
+  power's icon by a resource string (`SFXGUIValue_PowerIcon.sIconResource`, frame `nIcon`) from a movie not in its Startup: its name
+  is to be read in the game. a two-level bloom (`plugin/Glow`, its own device
   context state) adds light in the premultiplied quad. Offline look: `mevr-power-wheel-preview`. Tests: `tests/PowerWheelTests.cpp`
   (`RunPowerWheelTests`). Console: `mevr powerwheel [open|hand x y|pick n|equip|close|roster]` (no tracked controllers needed). **Biotics
   by gesture** (research/88, every game, on by default: `[PowerWheel] biotics`): one Biotics tile replaces the biotic powers the
