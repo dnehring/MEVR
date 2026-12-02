@@ -447,8 +447,9 @@ int ArmFrozen(int argc, char** argv) {
         return 1;
     }
     std::memcpy(&headerSize, bytes.data() + 8, 4);
-    // This build's header, or the one before the meters (vfx::kArmShellHeaderV1: no meters).
-    if ((headerSize != sizeof(vfx::ArmShellHeader) && headerSize != vfx::kArmShellHeaderV1) || bytes.size() < 12 + headerSize + 8) {
+    // This build's header, or an earlier, shorter one (vfx::kArmShellHeaderV1: no meters; 84 bytes: no icons): what it lacks
+    // keeps its defaults.
+    if (headerSize < vfx::kArmShellHeaderV1 || headerSize > sizeof(vfx::ArmShellHeader) || bytes.size() < 12 + headerSize + 8) {
         std::fprintf(stderr, "%s: a header of %u bytes (this build's is %zu)\n", dumpPath.c_str(), headerSize, sizeof(vfx::ArmShellHeader));
         return 1;
     }
@@ -521,9 +522,15 @@ int ArmFrozen(int argc, char** argv) {
         header.layers = static_cast<std::uint8_t>(header.layers | vfx::kSkinBands);
         header.meters = static_cast<std::uint8_t>(fills.size());
         std::vector<float> const since = list("--since");
+        // `--icons a,b,..`: each band's power's icon (the emblems; vr::power_wheel's ids, 1000 + the game's frame); `--seconds a,b,..`:
+        // each one's seconds still to run.
+        std::vector<float> const iconIds = list("--icons");
+        std::vector<float> const seconds = list("--seconds");
         for (std::size_t i = 0; i < fills.size(); ++i) {
             header.fill[i] = fills[i];
             header.since[i] = i < since.size() ? since[i] : 1e3f;
+            header.icon[i] = i < iconIds.size() ? static_cast<std::int32_t>(iconIds[i]) : 0;
+            header.seconds[i] = i < seconds.size() ? seconds[i] : 0.0f;
         }
     }
     // The eye the snapshot was taken with.

@@ -9,6 +9,8 @@
 #include <d3dcommon.h>
 #include <wrl/client.h>
 
+#include <array>
+#include <cstdint>
 #include <string>
 
 // The power VFX's renderer (research/86 sections 8-9, docs/trilogy-plan.md T59): draws a kit's frame (core/vr/VfxDash) into one
@@ -57,7 +59,7 @@ struct Look {
 // The renderer's shaders compiled from their HLSL (D3DCompile: about 0.3 s for all, on any thread, no device). The host compiles
 // them on a worker thread at its first stereo frame so the first effect never stalls the render thread (2026-11-23: 280 ms).
 struct Shaders {
-    static constexpr int kCount = 13;
+    static constexpr int kCount = 15;
     Microsoft::WRL::ComPtr<ID3DBlob> blobs[kCount];
 };
 bool CompileShaders(Shaders& out, std::string* error);
@@ -88,6 +90,8 @@ private:
     bool EnsureTargets(int width, int height);
     bool MakeLevel(Level& level, int width, int height, DXGI_FORMAT format);
     bool MakeNoise();
+    // The emblems' icons (vr::vfx::Emblem::icon), a 256 px cell each in a 3 x 3 atlas, painted again when a cell's icon changes.
+    bool EnsureEmblemAtlas(vr::vfx::Frame const& frame);
     void SetPass(ID3D11DeviceContext* context, Level const& source, Level const& dest, float radius);
 
     Microsoft::WRL::ComPtr<ID3D11Device> device_;
@@ -102,6 +106,11 @@ private:
     UINT shellIndexCount_ = 0;
     Microsoft::WRL::ComPtr<ID3D11Texture2D> noise_;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> noiseView_;
+    Microsoft::WRL::ComPtr<ID3D11VertexShader> emblemVs_;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> emblemPs_;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> emblemAtlas_;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> emblemAtlasView_;
+    std::array<std::int32_t, 9> emblemIcons_{-1, -1, -1, -1, -1, -1, -1, -1, -1};
     Microsoft::WRL::ComPtr<ID3D11SamplerState> linearClamp_, linearWrap_;
     Microsoft::WRL::ComPtr<ID3D11RasterizerState> raster_;
     Microsoft::WRL::ComPtr<ID3D11BlendState> effectBlend_, opaque_, additive_, premultiplied_;

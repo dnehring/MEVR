@@ -4124,18 +4124,28 @@ ArmMeters ArmMetersNow() {
     if (!gBiotics) return out;
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     // One cooldown for every power: one band, as far as the slowest one has recharged.
-    float most = -1.0f;
+    // Its emblem shows the first gesture's power (one band, one plate).
+    float most = -1.0f, seconds = 0.0f;
+    Power const* first = nullptr;
     for (auto const& p : gBioPowers) {
-        if (p) most = std::max(most, std::clamp(p->cooldown, 0.0f, 1.0f));
+        if (!p) continue;
+        most = std::max(most, std::clamp(p->cooldown, 0.0f, 1.0f));
+        seconds = std::max(seconds, p->cooldownS);
+        if (first == nullptr) first = &*p;
     }
     if (most >= 0.0f) {
         out.count = 1;
         out.fill[0] = 1.0f - most;
+        out.icon[0] = first != nullptr ? IconOf(*first) : 0;
+        out.seconds[0] = seconds;
     }
 #else
     for (auto const& p : gBioPowers) {
         if (!p || out.count >= 9) continue;
-        out.fill[out.count++] = 1.0f - std::clamp(p->cooldown, 0.0f, 1.0f);
+        out.fill[out.count] = 1.0f - std::clamp(p->cooldown, 0.0f, 1.0f);
+        out.icon[out.count] = IconOf(*p);
+        out.seconds[out.count] = std::max(0.0f, p->cooldownS);
+        ++out.count;
     }
 #endif
     return out;

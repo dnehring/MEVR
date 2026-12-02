@@ -2299,6 +2299,10 @@ if (MEVR_BUILD_TESTS)
         src/core/ik/Rigid.cpp
         src/core/ik/Ik.cpp
         src/plugin/VfxDraw.cpp
+        src/plugin/PowerIcons.cpp
+        src/core/vr/PowerWheel.cpp
+        src/core/gfx/Raster.cpp
+        src/core/gfx/Swf.cpp
     )
     target_include_directories(mevr-vfx-preview PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(mevr-vfx-preview PRIVATE OpenXR::headers windowscodecs ole32 d3d11 d3dcompiler)

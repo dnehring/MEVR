@@ -752,11 +752,16 @@ void Tick(ShellPublish publishShell) {
         {
             int count = 0;
             float fills[vr::vfx::kArmMeters]{};
+            power_wheel::ArmMeters const m = power_wheel::ArmMetersNow();
             if (gShell.metersForcedOn) {
                 for (float const f : gShell.metersForced) fills[count++] = f;
             } else {
-                power_wheel::ArmMeters const m = power_wheel::ArmMetersNow();
                 for (int i = 0; i < m.count && i < vr::vfx::kArmMeters; ++i) fills[count++] = m.fill[i];
+            }
+            // The emblems' icons and counts: the wheel's powers (also under test fills, as far as it has them).
+            for (int i = 0; i < count; ++i) {
+                header.icon[i] = i < m.count ? m.icon[i] : 0;
+                header.seconds[i] = i < m.count && !gShell.metersForcedOn ? m.seconds[i] : 0.0f;
             }
             header.meters = static_cast<std::uint8_t>(count);
             for (int i = 0; i < count; ++i) {

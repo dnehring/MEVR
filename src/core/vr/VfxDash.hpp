@@ -178,6 +178,26 @@ struct Trail {
     std::array<float, kTrailPoints> zone{};
 };
 
+// A power's badge on the arm (research/106 section 10, stage 4; the owner, 2026-12-01: "the biotic power refill level on the arm like
+// the concept art", then "the icons were somewhat hovering and were further into the forearm and hand"): hovering a centimetre over
+// the armour on the forearm or the back of the hand, facing the eyes: the power's icon, the seconds still to run, an arc filling as
+// it recharges (the badges concept), a flash when it is ready again. The renderer draws it from its icon atlas (plugin/VfxDraw's
+// emblem pass).
+inline constexpr int kMaxEmblems = 9;
+struct Emblem {
+    XrVector3f pos{};           // the badge's centre, hovering over the armour
+    XrVector3f normal{};        // the armour's outward normal under it (unit)
+    XrVector3f up{};            // along the surface toward the hand (unit; the renderer faces the badge to the eyes)
+    float size = 0.050f;        // metres wide (its height a third of that)
+    float row = 0.0f;           // its place in its column, in badge heights from the column's middle (+ up as the eyes see it)
+    float fill = 1.0f;          // 0 just cast .. 1 ready
+    float since = 1e3f;         // seconds since it was ready again (the flash)
+    float seconds = 0.0f;       // the seconds still to run (the game's own count; 0 ready)
+    float alpha = 1.0f;         // how much of it shows: facing the eye, the shell's end
+    float zone = 0.0f;          // the arm's zone coordinate there (its colour: ZoneAt)
+    std::int32_t icon = 0;      // the power's icon: vr::power_wheel's ids (plugin/PowerIcons' Icon, or kGameIconBase + the game's frame)
+};
+
 // A light the effect throws on the room (the renderer adds it to what the eye sees, from the scene's depth).
 struct Light {
     XrVector3f pos{};
@@ -274,6 +294,8 @@ struct Frame {
     bool done = false;  // past EndTime: nothing more to draw
     std::array<Palette, kPalettes> palettes{};  // [1..]: the colours a kit set for its own sprites and ribbons ([0] unused)
     std::uint32_t palettesSet = 0;              // bit i: palettes[i] is set (else the draw's Settings)
+    std::array<Emblem, kMaxEmblems> emblems{};  // the biotic arm's emblems (AppendArmSkin), drawn by the renderer's emblem pass
+    int emblemCount = 0;
 };
 
 void Evaluate(Input const& in, Settings const& settings, Frame& out);
@@ -366,6 +388,8 @@ struct ArmShellHeader {
     float strength = 1.0f;      // 0..1 how charged the arm is
     float fill[kArmMeters]{};   // each band's recharge: 0 just cast .. 1 ready
     float since[kArmMeters]{};  // seconds since it was ready again (its band's surge), large when long ago
+    std::int32_t icon[kArmMeters]{};  // each band's power's icon (its emblem; vr::power_wheel's ids), 0 none
+    float seconds[kArmMeters]{};      // each band's power's seconds still to run (the emblem's count)
 };
 // The header as it was before the meters (12 bytes): the dumps of 2026-12-01 hold it; readers take it with no meters.
 inline constexpr std::uint32_t kArmShellHeaderV1 = 12;

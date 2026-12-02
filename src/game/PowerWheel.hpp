@@ -102,6 +102,8 @@ AimTaken TakeLentAim(std::string const& what);
 struct ArmMeters {
     int count = 0;
     float fill[9]{};
+    std::int32_t icon[9]{};  // each one's power's icon (the emblems: the game's own where it has one, IconOf)
+    float seconds[9]{};      // each one's seconds still to run (the game's own count)
 };
 ArmMeters ArmMetersNow();
 

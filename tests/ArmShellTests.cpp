@@ -329,6 +329,28 @@ void TestChannels() {
     };
     CHECK(lit(0.0f) > 0.01f);
     CHECK(lit(-0.98f) <= 1e-6f);
+    // Stage 4's badges: two powers' make two badges in the forearm's column (three or fewer all there), over the shell's point
+    // facing the eye there, each with its icon, fill and count as sent.
+    {
+        points.clear();
+        kit::ShellPoint plate = surface;
+        plate.along = 0.72f;  // by the forearm's column (0.7)
+        points.push_back(plate);
+        line(-0.4f, 1.0f);
+        kit::ArmShellHeader bands = header;
+        bands.layers = static_cast<std::uint8_t>(kit::kSkinChannels | kit::kSkinBands);
+        bands.meters = 2;
+        bands.fill[0] = 0.4f;
+        bands.fill[1] = 1.0f;
+        bands.icon[0] = 1022;
+        bands.icon[1] = 1024;
+        bands.seconds[0] = 3.5f;
+        kit::Frame f;
+        kit::AppendArmSkin(bands, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, 1.0f, settings, f);
+        CHECK(f.emblemCount == 2);
+        CHECK(f.emblemCount < 2 || (f.emblems[0].icon == 1022 && f.emblems[0].fill > 0.39f && f.emblems[0].fill < 0.41f &&
+                                    f.emblems[0].seconds > 3.4f && f.emblems[0].alpha > 0.5f && f.emblems[1].icon == 1024));
+    }
     kit::Frame none;
     header.mode = 0;
     CHECK(kit::AppendArmSkin(header, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, 1.0f, settings, none) == 0);

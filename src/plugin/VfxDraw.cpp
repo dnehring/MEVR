@@ -2,6 +2,9 @@
 // The power VFX's renderer (plugin/VfxDraw.hpp).
 #include "plugin/VfxDraw.hpp"
 
+#include "core/vr/PowerWheel.hpp"
+#include "plugin/PowerIcons.hpp"
+
 #include <d3dcompiler.h>
 
 #include <algorithm>
@@ -44,6 +47,12 @@ cbuffer Frame : register(b0) {
     float4 depthUv;       // xy the part of the depth texture the viewport covers (its top left)
     float4 move;          // the player's move (research/86 9.11): xy where the dash heads in the viewport (uv), z tunnel, w streak
     float4 palAlt[35];    // the frame's palettes 1..7 (a kit's own colours: the bolt's kinds, the tech hand, the arm's zones), each hot, bright, biotic, deep, smoke
+    float4 emblemPos[9];     // vr::vfx::Emblem: xyz the plate's centre, w its size (m)
+    float4 emblemNormal[9];  // xyz out of the armour, w its alpha
+    float4 emblemUp[9];      // xyz its up along the surface, w the seconds still to run
+    float4 emblemInfo[9];    // x fill (1 ready), y seconds since ready again, z its row in its column (badge heights, + up)
+    float4 emblemTint[9];    // rgb its zone's colour (bright)
+    float4 emblemMeta;       // x how many
 };
 cbuffer PassParams : register(b1) {
     float4 texel;         // xy the source's texel, zw the destination's size
@@ -293,6 +302,126 @@ Out2 SpritePS(SpriteOut i) {
     float cover = glowOnly ? 0.0 : m * (1.0 - excess) * 0.45;
     o.light = float4((light + Pal(i.palette, 4) * cover) * a, cover * a);
     o.offset = (float2(n1, n2) * 2.0 - 1.0) * i.extra.w * m * a * counts.w;
+    return o;
+}
+
+)"
+R"(// ---- The biotic arm's badges (vr::vfx::Emblem, research/106 stage 4): one per power, hovering over the armour ------------------
+Texture2D<float4> emblemAtlas : register(t6);  // 3 x 3 cells of 256 px: each emblem's icon, white on clear (straight alpha)
+struct EmblemOut {
+    float4 pos : SV_Position;
+    float2 local : TEXCOORD0;  // -1..1 across the badge, y up
+    nointerpolation uint slot : SLOT;
+    float depth : TEXCOORD1;
+};
+static const float2 kEmblemQuad[6] = { float2(-1, -1), float2(1, -1), float2(1, 1), float2(-1, -1), float2(1, 1), float2(-1, 1) };
+
+EmblemOut EmblemVS(uint id : SV_VertexID) {
+    EmblemOut o;
+    uint e = id / 6;
+    float2 c = kEmblemQuad[id % 6];
+    // Facing the eyes over its spot of the armour (the badges concept), three times as wide as it is tall.
+    float3 right = float3(view[0][0], view[0][1], view[0][2]);
+    float3 up = float3(view[1][0], view[1][1], view[1][2]);
+    float halfW = emblemPos[e].w * 0.5, halfH = halfW / 3.0;
+    float3 w = emblemPos[e].xyz + right * (c.x * halfW) + up * ((c.y + 2.0 * emblemInfo[e].z) * halfH);
+    float3 vp = mul(view, float4(w, 1.0)).xyz;
+    o.pos = mul(proj, float4(vp, 1.0));
+    o.local = c;
+    o.slot = e;
+    o.depth = -vp.z;
+    return o;
+}
+
+// A seven-segment digit's coverage at p in its box (x 0..0.6, y 0..1): the emblem's seconds (the badges concept's count).
+float SegmentDistance(float2 p, float2 a, float2 b) {
+    float2 pa = p - a, ba = b - a;
+    float h = saturate(dot(pa, ba) / dot(ba, ba));
+    return length(pa - ba * h);
+}
+float Digit(float2 p, int d) {
+    if (any(p < float2(-0.12, -0.12)) || any(p > float2(0.72, 1.12))) return 0.0;
+    int m = d == 0 ? 0x3F : d == 1 ? 0x06 : d == 2 ? 0x5B : d == 3 ? 0x4F : d == 4 ? 0x66 : d == 5 ? 0x6D : d == 6 ? 0x7D : d == 7 ? 0x07
+          : d == 8 ? 0x7F : 0x6F;  // segments a (top) .. g (middle) as bits 0..6
+    float dist = 1e3;
+    if (m & 1) dist = min(dist, SegmentDistance(p, float2(0.12, 1.0), float2(0.48, 1.0)));
+    if (m & 2) dist = min(dist, SegmentDistance(p, float2(0.58, 0.92), float2(0.58, 0.58)));
+    if (m & 4) dist = min(dist, SegmentDistance(p, float2(0.58, 0.42), float2(0.58, 0.08)));
+    if (m & 8) dist = min(dist, SegmentDistance(p, float2(0.12, 0.0), float2(0.48, 0.0)));
+    if (m & 16) dist = min(dist, SegmentDistance(p, float2(0.02, 0.42), float2(0.02, 0.08)));
+    if (m & 32) dist = min(dist, SegmentDistance(p, float2(0.02, 0.92), float2(0.02, 0.58)));
+    if (m & 64) dist = min(dist, SegmentDistance(p, float2(0.12, 0.5), float2(0.48, 0.5)));
+    return 1.0 - smoothstep(0.06, 0.10, dist);
+}
+// "4.2" under ten seconds, "12" from ten: centred on x 0 at height `h`, its baseline at y `base` (plate units).
+float Count(float2 c, float seconds, float base, float h) {
+    float shown = seconds < 9.95 ? floor(seconds * 10.0 + 0.5) / 10.0 : floor(seconds + 0.5);
+    float2 p = (c - float2(0.0, base)) / h;
+    float coverage = 0.0;
+    if (shown < 9.95) {
+        int whole = int(floor(shown));
+        int tenth = int(floor((shown - whole) * 10.0 + 0.5)) % 10;
+        // "d.d": two glyphs 0.6 wide, a dot 0.25 wide between, gaps 0.14.
+        float width = 0.6 + 0.14 + 0.12 + 0.14 + 0.6;
+        float x0 = -width * 0.5;
+        coverage = max(coverage, Digit(p - float2(x0, 0.0), whole));
+        coverage = max(coverage, 1.0 - smoothstep(0.07, 0.11, length(p - float2(x0 + 0.74 + 0.06, 0.04))));
+        coverage = max(coverage, Digit(p - float2(x0 + 1.0, 0.0), tenth));
+    } else {
+        int tens = int(shown / 10.0) % 10;
+        int ones = int(shown) % 10;
+        float x0 = -(0.6 + 0.16 + 0.6) * 0.5;
+        coverage = max(coverage, Digit(p - float2(x0, 0.0), tens));
+        coverage = max(coverage, Digit(p - float2(x0 + 0.76, 0.0), ones));
+    }
+    return coverage;
+}
+
+// The badge (the badges concept): a slim capsule of faint glass with a thin lit edge in its zone's colour; the power's icon at its
+// left, the seconds still to run in its middle while it recharges, at its right an arc lit clockwise from the top as far as it has
+// recharged, its front bright; the icon bright and breathing when ready, dim while it recharges; a flash the moment it is ready.
+Out2 EmblemPS(EmblemOut i) {
+    Out2 o;
+    o.offset = 0;
+    uint e = i.slot;
+    float alpha = emblemNormal[e].w;
+    float fade = SurfaceFade(i.pos.xy, i.depth) * CloseFade(i.depth) * alpha;
+    if (fade <= 0.0) discard;
+    float2 q = float2(i.local.x * 3.0, i.local.y);  // half-heights: x -3..3, y -1..1
+    float2 onAxis = float2(clamp(q.x, -2.0, 2.0), 0.0);
+    float d = length(q - onAxis);
+    float body = 1.0 - smoothstep(0.92, 1.0, d);
+    if (body <= 0.0) discard;
+    float edge = smoothstep(0.78, 0.9, d) * body;
+    float fill = saturate(emblemInfo[e].x);
+    bool ready = fill >= 0.999;
+    float3 tint = emblemTint[e].rgb;
+    float3 white = float3(1.0, 1.0, 1.0);
+    // The icon at the left.
+    float2 uv = (q - float2(-2.0, 0.0)) * float2(1.0, -1.0) / 1.62 + 0.5;
+    float2 cell = float2(e % 3, e / 3);
+    float icon = all(uv >= 0.0) && all(uv <= 1.0) ? emblemAtlas.SampleLevel(linearClamp, (cell + uv) / 3.0, 0).a : 0.0;
+    // The count in the middle.
+    float seconds = emblemUp[e].w;
+    float count = !ready && seconds > 0.05 ? Count(q - float2(0.05, 0.0), seconds, -0.46, 0.92) : 0.0;
+    // The arc at the right: from the top, clockwise.
+    float2 rq = q - float2(2.0, 0.0);
+    float r = length(rq);
+    float band = smoothstep(0.52, 0.57, r) * (1.0 - smoothstep(0.69, 0.74, r));
+    float turn = atan2(rq.x, rq.y) / 6.2831853;
+    turn = turn < 0.0 ? turn + 1.0 : turn;
+    float lit = ready ? 1.0 : smoothstep(fill + 0.004, fill - 0.004, turn);
+    float front = ready ? 0.0 : exp(-pow((turn - fill) / 0.02, 2.0));
+    float since = emblemInfo[e].y;
+    float flash = since >= 0.0 && since < 0.7 ? 1.0 - since / 0.7 : 0.0;
+    float breathe = ready ? 0.88 + 0.12 * sin(params.x * 2.6 + float(e) * 1.3) : 1.0;
+    float3 light = tint * body * 0.05 + tint * edge * (0.28 + 0.30 * (ready ? breathe : 0.3))
+                 + lerp(tint, white, 0.55) * icon * (ready ? 1.0 * breathe : 0.45)
+                 + lerp(tint, white, 0.6) * count * 0.95
+                 + tint * band * (0.08 + 0.95 * lit) + lerp(tint, white, 0.7) * band * front * 1.2
+                 + lerp(tint, white, 0.6) * (band + edge) * flash * 1.4;
+    float cover = body * (0.30 - 0.18 * max(icon, count));  // faint glass: the armour shows through
+    o.light = float4(light * fade, cover * fade);
     return o;
 }
 
@@ -624,8 +753,15 @@ struct Constants {
     float depthUv[4];
     float move[4];
     float palAlt[35][4];  // vr::vfx::kPalettes - 1 palettes of 5 colours
+    float emblemPos[9][4];
+    float emblemNormal[9][4];
+    float emblemUp[9][4];
+    float emblemInfo[9][4];
+    float emblemTint[9][4];
+    float emblemMeta[4];
 };
 static_assert(sizeof(Constants) % 16 == 0);
+static_assert(vr::vfx::kMaxEmblems == 9, "the shader's emblem arrays hold nine");
 static_assert(sizeof(Constants::palAlt) / sizeof(float[4]) == (vr::vfx::kPalettes - 1) * 5, "the shader's palAlt holds every palette but 0");
 
 struct PassConstants {
@@ -785,6 +921,48 @@ bool Renderer::MakeNoise() {
            SUCCEEDED(device_->CreateShaderResourceView(noise_.Get(), nullptr, noiseView_.ReleaseAndGetAddressOf()));
 }
 
+bool Renderer::EnsureEmblemAtlas(vr::vfx::Frame const& frame) {
+    constexpr unsigned kCell = power_icons::kPixels, kSide = kCell * 3;
+    if (!emblemAtlas_) {
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = kSide;
+        td.Height = kSide;
+        td.MipLevels = 1;
+        td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;
+        td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        std::vector<std::uint32_t> clear(static_cast<std::size_t>(kSide) * kSide, 0u);
+        D3D11_SUBRESOURCE_DATA data{clear.data(), kSide * 4, 0};
+        if (FAILED(device_->CreateTexture2D(&td, &data, emblemAtlas_.ReleaseAndGetAddressOf())) ||
+            FAILED(device_->CreateShaderResourceView(emblemAtlas_.Get(), nullptr, emblemAtlasView_.ReleaseAndGetAddressOf()))) {
+            emblemAtlas_.Reset();
+            return false;
+        }
+        emblemIcons_.fill(-1);
+    }
+    ComPtr<ID3D11DeviceContext> context;
+    device_->GetImmediateContext(context.GetAddressOf());
+    for (int i = 0; i < frame.emblemCount && i < vr::vfx::kMaxEmblems; ++i) {
+        std::int32_t const icon = frame.emblems[static_cast<std::size_t>(i)].icon;
+        if (emblemIcons_[static_cast<std::size_t>(i)] == icon) continue;
+        // The game's own icon (vr::power_wheel::kGameIconBase + its frame) where the cache has it, else ours.
+        std::vector<std::uint32_t> pixels;
+        if (icon >= vr::power_wheel::kGameIconBase) pixels = power_icons::GamePicture(icon - vr::power_wheel::kGameIconBase);
+        if (pixels.empty()) {
+            int const ours = icon >= 0 && icon < static_cast<int>(power_icons::Icon::Count) ? icon : 0;
+            pixels = power_icons::Picture(static_cast<power_icons::Icon>(ours));
+        }
+        if (pixels.size() != static_cast<std::size_t>(kCell) * kCell) continue;
+        D3D11_BOX const box{(static_cast<UINT>(i) % 3) * kCell, (static_cast<UINT>(i) / 3) * kCell, 0,
+                            (static_cast<UINT>(i) % 3 + 1) * kCell, (static_cast<UINT>(i) / 3 + 1) * kCell, 1};
+        context->UpdateSubresource(emblemAtlas_.Get(), 0, &box, pixels.data(), kCell * 4, 0);
+        emblemIcons_[static_cast<std::size_t>(i)] = icon;
+    }
+    return true;
+}
+
 namespace {
 struct EntryPoint {
     char const* name;
@@ -792,7 +970,8 @@ struct EntryPoint {
 };
 constexpr EntryPoint kEntries[Shaders::kCount] = {{"SpriteVS", "vs_5_0"}, {"SpritePS", "ps_5_0"}, {"TrailVS", "vs_5_0"}, {"TrailPS", "ps_5_0"},
     {"ShellVS", "vs_5_0"}, {"ShellPS", "ps_5_0"}, {"WaveVS", "vs_5_0"}, {"WavePS", "ps_5_0"},
-    {"FullVS", "vs_5_0"}, {"DownPS", "ps_5_0"}, {"UpPS", "ps_5_0"}, {"CompositePS", "ps_5_0"}, {"AddPS", "ps_5_0"}};
+    {"FullVS", "vs_5_0"}, {"DownPS", "ps_5_0"}, {"UpPS", "ps_5_0"}, {"CompositePS", "ps_5_0"}, {"AddPS", "ps_5_0"},
+    {"EmblemVS", "vs_5_0"}, {"EmblemPS", "ps_5_0"}};
 }  // namespace
 
 bool CompileShaders(Shaders& out, std::string* error) {
@@ -842,7 +1021,7 @@ bool Renderer::Init(ID3D11Device* device, Shaders const& shaders, std::string* e
     };
     if (!vs(0, spriteVs_) || !ps(1, spritePs_) || !vs(2, trailVs_) || !ps(3, trailPs_) || !vs(4, shellVs_) || !ps(5, shellPs_) ||
         !vs(6, waveVs_) || !ps(7, wavePs_) || !vs(8, fullVs_) || !ps(9, downPs_) || !ps(10, upPs_) || !ps(11, compositePs_) ||
-        !ps(12, addPs_)) {
+        !ps(12, addPs_) || !vs(13, emblemVs_) || !ps(14, emblemPs_)) {
         return false;
     }
     D3D11_INPUT_ELEMENT_DESC const layout[] = {
@@ -1108,6 +1287,27 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
         Set4(c.lightCol[k], l.colour.r, l.colour.g, l.colour.b, 0.0f);
     }
     Set4(c.counts, static_cast<float>(waves), static_cast<float>(lights), look.bloom, look.distortUv);
+    int const emblems = std::clamp(frame.emblemCount, 0, vr::vfx::kMaxEmblems);
+    for (int k = 0; k < emblems; ++k) {
+        vr::vfx::Emblem const& e = frame.emblems[static_cast<std::size_t>(k)];
+        Set4(c.emblemPos[k], e.pos.x, e.pos.y, e.pos.z, e.size);
+        Set4(c.emblemNormal[k], e.normal.x, e.normal.y, e.normal.z, std::clamp(e.alpha, 0.0f, 1.0f));
+        Set4(c.emblemUp[k], e.up.x, e.up.y, e.up.z, e.seconds);
+        Set4(c.emblemInfo[k], e.fill, e.since, e.row, 0.0f);
+        // Its zone's colour (the arm's zones: 0 cobalt, 1 the draw's violet, 2 magenta, 3 indigo; palettes 5, 0, 6, 7), the two
+        // either side blended.
+        float const z = std::clamp(e.zone, 0.0f, 3.0f);
+        int const lo = std::min(static_cast<int>(z), 2);
+        constexpr int kSlots[4] = {5, 0, 6, 7};
+        auto bright = [&](int slot) {
+            return slot == 0 || (frame.palettesSet & (1u << slot)) == 0 ? settings.bright : frame.palettes[static_cast<std::size_t>(slot)].bright;
+        };
+        vr::vfx::Colour const a = bright(kSlots[lo]), b = bright(kSlots[lo + 1]);
+        float const f = z - static_cast<float>(lo);
+        Set4(c.emblemTint[k], a.r + (b.r - a.r) * f, a.g + (b.g - a.g) * f, a.b + (b.b - a.b) * f, 1.0f);
+    }
+    Set4(c.emblemMeta, static_cast<float>(emblems), 0.0f, 0.0f, 0.0f);
+    bool const haveEmblems = emblems > 0 && EnsureEmblemAtlas(frame);
     Set4(c.look, look.chromatic, look.roomLight, 0.0f, 0.0f);
     bool const device = inputs.depthB != 0.0f && inputs.depthUnitsPerMetre > 0.0f;
     Set4(c.depthInfo, device ? inputs.depthA : 0.0f, device ? inputs.depthB : 0.0f, device ? inputs.depthUnitsPerMetre : 1.0f, 0.0f);
@@ -1257,6 +1457,14 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
         context->VSSetShader(spriteVs_.Get(), nullptr, 0);
         context->PSSetShader(spritePs_.Get(), nullptr, 0);
         context->Draw(static_cast<UINT>(spriteCount * 6), 0);
+    }
+    if (haveEmblems) {
+        // Last: the plates sit on the armour over the energy round them.
+        ID3D11ShaderResourceView* atlas[] = {emblemAtlasView_.Get()};
+        context->PSSetShaderResources(6, 1, atlas);
+        context->VSSetShader(emblemVs_.Get(), nullptr, 0);
+        context->PSSetShader(emblemPs_.Get(), nullptr, 0);
+        context->Draw(static_cast<UINT>(emblems * 6), 0);
     }
     context->VSSetShaderResources(0, 8, none);
     context->PSSetShaderResources(0, 8, none);

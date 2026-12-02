@@ -408,3 +408,19 @@ host's own renderer, in seconds.
      (the fourth from the hand, about the elbow) dark between lit ones and refilling. A console Lift was refused in that pose (no
      enemy in view of the hand or the gaze): Barrier needs none. Still to do for the stage: the emblems; a band that drains reads in
      motion more than in a still (the judge's round next); one meter in six is about 9 cm of the arm.
+   - **Round 2, the emblems** (the owner, 2026-12-01: "start on the biotic power refill level on the arm like the concept art I
+     showed"). First as hexagonal plates lying on the armour in each power's band, the game's icon in a ring filling as it
+     recharges. The owner on those: "the icons were somewhat hovering and were further into the forearm and hand. What you created
+     looks pretty sloppy so far" (plates of uneven size up the whole arm, two touching by the elbow). Now **badges** as in the
+     badges concept (`vr::vfx::Emblem`, `AppendEmblems`, the renderer's `EmblemVS`/`EmblemPS` drawn after the sprites into the
+     effect: bloomed, and hidden by ME2's depth like the rest): a slim capsule 5 cm wide hovering 1.1 cm over the armour and facing
+     the eyes, faint glass with a thin edge in the power's zone colour; the power's icon at its left (the game's own: a 3 x 3 atlas
+     painted from `power_icons::GamePicture`, ours where the cache is missing), the seconds still to run in its middle while it
+     recharges (seven-segment digits in the shader: "4.2" under ten, "12" from ten), at its right an arc lit clockwise as far as it
+     has recharged with its front bright; the icon bright and breathing when ready; a flash when it is ready again. In two columns
+     like the concept: across the forearm near the wrist (along 0.7) and over the back of the hand (1.24), the first half of the
+     powers on the forearm (three or fewer all there); each column's middle the shell's point there most facing the eyes when the
+     badges first show, kept so it rides on that spot of the armour as the arm turns, moved to the side in view after its spot has
+     been turned away for a second; its rows stacked straight up and down as the eyes see it. The header grew `icon[9]` and
+     `seconds[9]` (the wheel's `IconOf` and the game's seconds; `mevr-vfx-preview --icons --seconds`). Frozen frames: with the
+     palm up the two columns stand apart (forearm and fist); with the arm reaching away they make one list over the forearm.
