@@ -2301,6 +2301,8 @@ if (MEVR_BUILD_TESTS)
     target_link_libraries(mevr-vfx-preview PRIVATE OpenXR::headers windowscodecs ole32 d3d11 d3dcompiler)
     target_compile_definitions(mevr-vfx-preview PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(mevr-vfx-preview PRIVATE /W4 /WX /permissive- /utf-8 /Zc:__cplusplus)
+    # Also a test: the host's VFX shaders compile (a `bool const` in the HLSL failed them all in the game, 2026-12-01: b8014700).
+    add_test(NAME mevr-vfx-shader COMMAND mevr-vfx-preview ${CMAKE_CURRENT_BINARY_DIR}/vfx-shader-check)
 
     # The Mako's lever and stick, offline (tools/mako-preview, research/46): PNGs with the host's own pixels.
     add_executable(mevr-mako-preview

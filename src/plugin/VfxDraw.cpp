@@ -211,7 +211,7 @@ Out2 SpritePS(SpriteOut i) {
     float fade = DepthFade(i.pos.xy, i.depth, soft);
     if (fade <= 0.0) discard;
     // What streams away from the player fades out further from the eyes than what sits on the arms.
-    bool const close = (i.palette & 8u) != 0u;
+    const bool close = (i.palette & 8u) != 0u;  // HLSL: `const` before the type (`bool const` failed every shader, b8014700)
     i.palette = i.palette & 7u;
     float nearFade = close ? CloseFade(i.depth) : (kind == 1 || kind == 2) ? StreamNearFade(i.depth) : NearEyeFade(i.depth);
     float a = i.colour.a * fade * nearFade;
