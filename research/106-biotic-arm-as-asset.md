@@ -10,9 +10,10 @@ asset ... we have multiple pieces of armor, so if we can't actually cut into the
 have a better integration with the biotics, just so it doesn't feel like it's a floating video game asset, but it's actually a
 part of the character."
 
-Status: a plan; nothing of it built. The first overlay is in the code, off by default (`[PowerWheel] armOverlay = 0`). The engine
-route's spike (section 8) found nothing of the game's to reuse: its biotics on a body are a whole-body sheen, so the device is ours
-(section 3).
+Status: the first overlay is in the code, off by default (`[PowerWheel] armOverlay = 0`). The engine route's spike (section 8)
+found nothing of the game's to reuse: its biotics on a body are a whole-body sheen, so the device is ours (section 3). Section 9:
+each armour's forearm surface is cut from the game files and posed on the live skeleton; it sits on the drawn armour on ME1 and
+ME2 (checked by snapshots and numbers). The biotic look on it is next.
 
 ## 1. Why the first one floated (measured, 2026-12-01, ME2 fake headset)
 
@@ -191,3 +192,63 @@ where a whole-body sheen is right).
 The probe stays for later spikes (test only, `game/ArmFxProbe`, ME1 and ME2's consoles): `mevr armfx emt list | emt <type|name>
 <fraction> | emt off | find <text> | crust <text> [s] | tint <r> <g> <b> | parts | part <i|all> <name|off> [fraction] | mic <i>
 <scalar> <value>`; ME2's console now also takes `mevr omnitool on|off|params` as ME1's does.
+
+## 9. Fitting any armour: the shell from the game files (built and checked 2026-12-01, ME1 and ME2)
+
+The owner: "How do you think you could build the biotic look? Especially since it needs to adapt to any armor set", then "Yes
+please" to the plan: take each armour's real forearm surface from the player's own game files, pose it with the game's bones each
+frame, and draw the biotics on it rather than around a guessed arm (why the first overlay floated, section 1). Step one, the surface
+and a check that it sits on the drawn armour, is done.
+
+**The pieces (all landed):**
+
+1. **The cut, offline** (`tools/rig/Shell.cs`, `mevr-rig shell <package> <mesh>` and `shell-all <CookedPCConsole> [--packages
+   regex]`; tools/rig/README.md "Arm shells"): from LOD 0, every vertex with at least half its weight on `LeftElbow`,
+   `LeftElbowTwist1/2`, `LeftWrist` or a left finger, the triangles among them, each vertex and its authored normal (TangentZ;
+   83-98% of them point away from their bone's axis, so the sign is taken from the majority) stored in each of its bones' bind
+   frames (Skeleton.Rest, as the contact shapes'). One file per mesh, `%LOCALAPPDATA%\MEVR\rig\<GAME>\shells\<mesh>.shell.bin`
+   (`MEVRSH01`). ME1: 73 shells from Shepard's armour packages (660-1,400 points, 1,100-2,400 triangles); ME2: 81, where Shepard's
+   N7 armour is a runtime composite (`SFXCompositeSkeletalMesh`, its `SourceMeshNames` the pieces) and its sleeves piece
+   (`HMM_ARM_SHP?_Slv_MDL`) carries the whole forearm and hand. A few seconds a game. Game data: local, never committed.
+2. **The reader and the pose** (`core/vr/ArmShell`, tests/ArmShellTests.cpp): the file read with every count and index checked;
+   carriers bound to the live skeleton by name; each point and normal posed linearly by its bones' SpaceBases (the GPU's own
+   skinning rule), then by the component's LocalToWorld. 800-1,400 points cost 0.07-0.14 ms of the game thread a tick.
+3. **The probe** (`game/ArmFxProbe`, test only): `mevr armfx shell on [stride] [offset cm] [frame|persistent|vfx]` loads the
+   shells of what Shepard wears (ME2's composite through its pieces) and draws them each tick; `mevr armfx wear auto` puts another
+   armour loaded in the level on Shepard (his own body type: ME1's female medium armour on male Shepard's skeleton was pulled out
+   of shape), `wear off` puts his back.
+4. **Our renderer draws it** (HostServices v52 `setArmShell`; `core/vr/VfxDash` `AppendShell`): the probe's `vfx` mode sends the
+   posed points, normals and parts in tracking space each tick; the host draws a 2.5 mm dot per point facing the eye with the power
+   VFX's renderer, 0.16-0.26 ms an eye. ME1 shows none of the game's own debug lines in the eyes (`Actor.DrawDebugLine`, neither the
+   frame's nor the persistent ones, though every call succeeds), so this is the path on ME1, and the path the finished effect uses.
+
+**The check:** each armour in the three poses of section 8, a snapshot with the shell and one without, and per line or dot pixel its
+distance from the drawn arm in the bare snapshot (the dark armour), with the shell 3 mm out along its normals and on the surface:
+
+| Game, armour, how drawn | On the arm | Within 8 px | p95 | Image |
+| --- | --- | --- | --- | --- |
+| ME2, N7 sleeves (composite), the game's lines, 3 mm out | 70-77% | 83-91% | 14-31 px | 4352 wide |
+| ME1, medium `HMM_ARM_MEDb_MDL`, our dots, 3 mm out | 89-93% | 97-100% | 1-6 px | 1912 wide |
+| ME1, the same, on the surface | 94-99% | 100% | 0-1 px | 1912 |
+| ME1, heavy `HMM_ARM_HVYa_MDL` put on him, our dots, 3 mm out | 61-90% | 88-100% | 2-13 px | 1912 |
+| ME2, N7 sleeves, our dots, 3 mm out | 79-94% | 89-100% | 1-23 px | 4352 |
+| ME2, the same, on the surface | 75-89% | 97-99% | 2-5 px | 4352 |
+| ME2, medium `HMM_ARM_MEDe_MDL` put on him, our dots, 3 mm out | 88-91% | 95-100% | 1-7 px | 4352 |
+
+What lies off the arm is a band at the silhouette's edge: points on the side of the arm pushed 3 mm out (30-50 px at the forearm's
+width of about 950 px in ME2's reach pose), and the armour's lighter plates the dark-pixel mask doesn't count as arm (the heavy
+armour's palm-up pose, 61%). The pictures agree: on every armour and pose the points sit on the plates, the fingers follow the fist.
+ME2's dots are hidden behind the armour by the eye's depth; ME1's are drawn over everything (no depth there), the far side left out
+by the normals.
+
+**Found on the way:** b8014700's `bool const` in the sprite shader had failed every power VFX shader on every game (no biotic hand,
+bolt or dash drew); fixed in 30e8a7c9, and ctest `mevr-vfx-shader` now compiles them offline.
+
+**Not checked yet:** motion (the poses were held still: a shell posed from one tick's bones against a body drawn from another would
+swim; the next step's moving replay will show it); female Shepard (`HMF_` shells were built, not run); ME3 (`shell-all --game LE3`
+not run, its renderer has the same VFX path); armour outside Shepard's packages (a mod's or DLC's: `shell-all` without
+`--packages`, or `mevr-rig shell` on the one).
+
+**Next:** the biotic look drawn on the shell (section 3's skin, now on the real surface): the plates' seams found from the shell's
+curvature with energy run along them, a sheen at grazing angles, light spilled onto the plates around them, the cooldown as bands
+from wrist to elbow; MEVR Setup building the shells as it builds the body spheres (`src/install/Bodies`).
