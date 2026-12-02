@@ -411,16 +411,14 @@ host's own renderer, in seconds.
    - **Round 2, the emblems** (the owner, 2026-12-01: "start on the biotic power refill level on the arm like the concept art I
      showed"). First as hexagonal plates lying on the armour in each power's band, the game's icon in a ring filling as it
      recharges. The owner on those: "the icons were somewhat hovering and were further into the forearm and hand. What you created
-     looks pretty sloppy so far" (plates of uneven size up the whole arm, two touching by the elbow). Now **badges** as in the
-     badges concept (`vr::vfx::Emblem`, `AppendEmblems`, the renderer's `EmblemVS`/`EmblemPS` drawn after the sprites into the
-     effect: bloomed, and hidden by ME2's depth like the rest): a slim capsule 5 cm wide hovering 1.1 cm over the armour and facing
-     the eyes, faint glass with a thin edge in the power's zone colour; the power's icon at its left (the game's own: a 3 x 3 atlas
-     painted from `power_icons::GamePicture`, ours where the cache is missing), the seconds still to run in its middle while it
-     recharges (seven-segment digits in the shader: "4.2" under ten, "12" from ten), at its right an arc lit clockwise as far as it
-     has recharged with its front bright; the icon bright and breathing when ready; a flash when it is ready again. In two columns
-     like the concept: across the forearm near the wrist (along 0.7) and over the back of the hand (1.24), the first half of the
-     powers on the forearm (three or fewer all there); each column's middle the shell's point there most facing the eyes when the
-     badges first show, kept so it rides on that spot of the armour as the arm turns, moved to the side in view after its spot has
-     been turned away for a second; its rows stacked straight up and down as the eyes see it. The header grew `icon[9]` and
-     `seconds[9]` (the wheel's `IconOf` and the game's seconds; `mevr-vfx-preview --icons --seconds`). Frozen frames: with the
-     palm up the two columns stand apart (forearm and fist); with the arm reaching away they make one list over the forearm.
+     looks pretty sloppy so far" (plates of uneven size up the whole arm, two touching by the elbow). Then capsule badges in two lists (forearm, hand): the owner, 2026-12-02: "please follow the concept art where it just has
+     the icon and the fill. You added a border and container ... The location on the body is significant, since it acts like
+     'zones'". Now (`vr::vfx::Emblem`, `AppendEmblems`, the renderer's `EmblemVS`/`EmblemPS`): **each power has a zone** of the
+     forearm and the hand (`ArmLayout`: from just below the elbow, along 0.15, to the knuckles, 1.40, the hand's end first; the
+     meter bands are these zones, the upper arm full and unmetered, blending in over a tenth of the arm), and its **badge at its
+     zone's middle**, hovering 0.8 cm over the armour and facing the eyes: just the power's icon (the game's own, from a 3 x 3 atlas
+     painted by `power_icons`) and beside it a ")" arc round its right side, lit from the top as far as the power has recharged,
+     its front bright; the icon bright and breathing when ready, dim while it recharges; a flash when ready again; no container,
+     only light. Its spot is the shell's point there most facing the eyes when the badges first show, kept as the arm turns, moved
+     to the side in view after a second turned away. The header grew `icon[9]` and `seconds[9]` (`mevr-vfx-preview --icons
+     --seconds`; the count is no longer drawn: the owner's "just the icon and the fill").

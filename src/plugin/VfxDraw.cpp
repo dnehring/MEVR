@@ -320,10 +320,10 @@ EmblemOut EmblemVS(uint id : SV_VertexID) {
     EmblemOut o;
     uint e = id / 6;
     float2 c = kEmblemQuad[id % 6];
-    // Facing the eyes over its spot of the armour (the badges concept), three times as wide as it is tall.
+    // Facing the eyes over its spot of the armour (the badges concept), half again as wide as it is tall.
     float3 right = float3(view[0][0], view[0][1], view[0][2]);
     float3 up = float3(view[1][0], view[1][1], view[1][2]);
-    float halfW = emblemPos[e].w * 0.5, halfH = halfW / 3.0;
+    float halfW = emblemPos[e].w * 0.5, halfH = halfW / 1.5;
     float3 w = emblemPos[e].xyz + right * (c.x * halfW) + up * ((c.y + 2.0 * emblemInfo[e].z) * halfH);
     float3 vp = mul(view, float4(w, 1.0)).xyz;
     o.pos = mul(proj, float4(vp, 1.0));
@@ -377,9 +377,9 @@ float Count(float2 c, float seconds, float base, float h) {
     return coverage;
 }
 
-// The badge (the badges concept): a slim capsule of faint glass with a thin lit edge in its zone's colour; the power's icon at its
-// left, the seconds still to run in its middle while it recharges, at its right an arc lit clockwise from the top as far as it has
-// recharged, its front bright; the icon bright and breathing when ready, dim while it recharges; a flash the moment it is ready.
+// The badge (the badges concept; the owner, 2026-12-01: "just has the icon and the fill"): the power's icon, and beside it to its
+// right an arc round it from its top to its bottom, lit from the top as far as the power has recharged, its front bright; the icon
+// bright and breathing when ready, dim while it recharges; a flash the moment it is ready again. No container: only light.
 Out2 EmblemPS(EmblemOut i) {
     Out2 o;
     o.offset = 0;
@@ -387,41 +387,32 @@ Out2 EmblemPS(EmblemOut i) {
     float alpha = emblemNormal[e].w;
     float fade = SurfaceFade(i.pos.xy, i.depth) * CloseFade(i.depth) * alpha;
     if (fade <= 0.0) discard;
-    float2 q = float2(i.local.x * 3.0, i.local.y);  // half-heights: x -3..3, y -1..1
-    float2 onAxis = float2(clamp(q.x, -2.0, 2.0), 0.0);
-    float d = length(q - onAxis);
-    float body = 1.0 - smoothstep(0.92, 1.0, d);
-    if (body <= 0.0) discard;
-    float edge = smoothstep(0.78, 0.9, d) * body;
+    float2 q = float2(i.local.x * 1.5, i.local.y);  // half-heights: x -1.5..1.5, y -1..1
     float fill = saturate(emblemInfo[e].x);
     bool ready = fill >= 0.999;
     float3 tint = emblemTint[e].rgb;
     float3 white = float3(1.0, 1.0, 1.0);
-    // The icon at the left.
-    float2 uv = (q - float2(-2.0, 0.0)) * float2(1.0, -1.0) / 1.62 + 0.5;
+    // The icon, left of the middle.
+    float2 at = q - float2(-0.45, 0.0);
+    float2 uv = at * float2(1.0, -1.0) / 1.62 + 0.5;
     float2 cell = float2(e % 3, e / 3);
     float icon = all(uv >= 0.0) && all(uv <= 1.0) ? emblemAtlas.SampleLevel(linearClamp, (cell + uv) / 3.0, 0).a : 0.0;
-    // The count in the middle.
-    float seconds = emblemUp[e].w;
-    float count = !ready && seconds > 0.05 ? Count(q - float2(0.05, 0.0), seconds, -0.46, 0.92) : 0.0;
-    // The arc at the right: from the top, clockwise.
-    float2 rq = q - float2(2.0, 0.0);
-    float r = length(rq);
-    float band = smoothstep(0.52, 0.57, r) * (1.0 - smoothstep(0.69, 0.74, r));
-    float turn = atan2(rq.x, rq.y) / 6.2831853;
-    turn = turn < 0.0 ? turn + 1.0 : turn;
-    float lit = ready ? 1.0 : smoothstep(fill + 0.004, fill - 0.004, turn);
-    float front = ready ? 0.0 : exp(-pow((turn - fill) / 0.02, 2.0));
+    // The arc round the icon's right side, top (0) to bottom (0.5 of a turn), lit from the top.
+    float r = length(at);
+    float turn = atan2(at.x, at.y) / 6.2831853;
+    float arcAt = turn >= 0.0 ? turn : -1.0;  // the right side only
+    float band = (smoothstep(0.86, 0.91, r) * (1.0 - smoothstep(1.01, 1.06, r))) * smoothstep(-0.005, 0.02, arcAt) * smoothstep(0.505, 0.48, arcAt);
+    if (icon <= 0.002 && band <= 0.002) discard;
+    float reach = fill * 0.5;
+    float lit = ready ? 1.0 : smoothstep(reach + 0.004, reach - 0.004, arcAt);
+    float front = ready ? 0.0 : exp(-pow((arcAt - reach) / 0.015, 2.0));
     float since = emblemInfo[e].y;
     float flash = since >= 0.0 && since < 0.7 ? 1.0 - since / 0.7 : 0.0;
     float breathe = ready ? 0.88 + 0.12 * sin(params.x * 2.6 + float(e) * 1.3) : 1.0;
-    float3 light = tint * body * 0.05 + tint * edge * (0.28 + 0.30 * (ready ? breathe : 0.3))
-                 + lerp(tint, white, 0.55) * icon * (ready ? 1.0 * breathe : 0.45)
-                 + lerp(tint, white, 0.6) * count * 0.95
-                 + tint * band * (0.08 + 0.95 * lit) + lerp(tint, white, 0.7) * band * front * 1.2
-                 + lerp(tint, white, 0.6) * (band + edge) * flash * 1.4;
-    float cover = body * (0.30 - 0.18 * max(icon, count));  // faint glass: the armour shows through
-    o.light = float4(light * fade, cover * fade);
+    float3 light = lerp(tint, white, 0.55) * icon * (ready ? 1.1 * breathe : 0.45)
+                 + tint * band * (0.10 + 1.0 * lit) + lerp(tint, white, 0.7) * band * front * 1.3
+                 + lerp(tint, white, 0.6) * (band + icon) * flash * 1.2;
+    o.light = float4(light * fade, 0.0);
     return o;
 }
 

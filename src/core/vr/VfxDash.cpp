@@ -1460,6 +1460,9 @@ struct ArmLayout {
     MeterLook Meter(float along) const {
         MeterLook m;
         if (meters <= 0) return m;
+        // The upper arm is no power's zone: its energy is full, blending into the elbow's zone over a tenth of the arm.
+        float const zoned = Ss(lo - 0.12f, lo, along);
+        if (zoned <= 0.0f) return m;
         int band = 0;
         float u = 0.0f;
         Band(along, band, u);
@@ -1477,6 +1480,9 @@ struct ArmLayout {
             float const at = s / 0.5f;  // the surge runs down the band in half a second
             m.surge = std::exp(-((u - at) / 0.12f) * ((u - at) / 0.12f)) * (1.0f - s / 0.8f);
         }
+        m.level = 1.0f + (m.level - 1.0f) * zoned;
+        m.front *= zoned;
+        m.surge *= zoned;
         return m;
     }
 
@@ -1503,8 +1509,10 @@ struct ArmLayout {
 ArmLayout LayoutOf(ArmShellHeader const& header, ShellPoint const* points, std::size_t count) {
     ArmLayout arm;
     arm.start = ShellStart(points, count);
-    arm.lo = std::max(arm.start + 0.10f, -0.85f);
-    arm.hi = 1.0f;
+    // The powers' zones (the owner, 2026-12-01: "the location on the body is significant, since it acts like zones"; the concepts'
+    // badges and panels on the forearm and the hand): from just below the elbow to the hand's knuckles, the hand's end first.
+    arm.lo = std::max(arm.start + 0.10f, 0.15f);
+    arm.hi = 1.40f;
     if ((header.layers & kSkinBands) != 0) {
         arm.meters = std::clamp(static_cast<int>(header.meters), 0, kArmMeters);
         for (int i = 0; i < arm.meters; ++i) {
@@ -1905,101 +1913,85 @@ void AppendLightKnots(ShellPoint const* points, std::size_t count, std::vector<R
     }
 }
 
-// The emblems (stage 4; the owner, 2026-12-01, on the first plates: "the icons were somewhat hovering and were further into the
-// forearm and hand. What you created looks pretty sloppy so far"): a badge per power hovering a centimetre over the armour (the
-// badges concept: the icon, the seconds still to run, the refill's arc), facing the eyes, in two tidy columns: across the forearm
-// near the wrist, and across the back of the hand (the first half of the powers on the forearm, the rest on the hand; three or
-// fewer all on the forearm), evenly spaced, the same size. Each column's middle is the shell's point at its place along the arm
-// most facing the eyes when the badges first show, kept so the column rides on that spot of the armour as the arm turns, and moved
-// to the side in view once its spot has been turned away for a second; its rows stacked straight up and down as the eyes see it
-// (the renderer lays them out from the column's middle: a list, as in the concept).
-// Render thread only (both eyes of a frame take the first eye's choice).
+// The badges (stage 4): each power's at its own zone of the arm (the owner, 2026-12-01: "the location on the body is significant,
+// since it acts like zones"; the concepts put them on the forearm and the hand: no lists, no containers): hovering a little over the
+// armour in its zone's middle, facing the eyes, just the power's icon and the arc of its refill (the renderer's emblem pass). Its
+// spot is the shell's point there most facing the eyes when the badges first show, kept so it rides on that spot of the armour as
+// the arm turns, and moved to the side in view once that spot has been turned away for a second. Render thread only (both eyes of
+// a frame take the first eye's choice).
 void AppendEmblems(ArmShellHeader const& header, ShellPoint const* points, std::size_t count, ArmLayout const& arm, XrVector3f eye,
                    float t, Settings const& s, Frame& out) {
-    constexpr float kForearm = 0.70f, kHand = 1.24f;  // the columns' places along the arm (1 the wrist)
-    constexpr float kHover = 0.011f;                  // metres off the armour
-    struct Column {
-        std::array<std::size_t, kMaxEmblems> at{};  // each row's shell point
-        int rows = 0;
-        float hiddenSince = -1.0f;                  // the column's middle turned away since (-1: in view)
+    constexpr float kHover = 0.008f;  // metres off the armour
+    struct Spot {
+        std::size_t at = 0;
+        float hiddenSince = -1.0f;  // turned away since (-1: in view)
     };
     struct Pick {
         std::size_t points = 0;
         int meters = 0;
         float lastT = -1e9f;
-        std::array<Column, 2> columns{};
+        std::array<Spot, kMaxEmblems> spots{};
     };
     static Pick pick;
     int const n = std::min(arm.meters, kMaxEmblems);
     if (n <= 0) return;
-    int const onForearm = n <= 3 ? n : (n + 1) / 2;
-    int const rows[2] = {onForearm, n - onForearm};
-    float const places[2] = {kForearm, kHand};
-    XrVector3f const hand = TowardHand(points, count);
-    // A column: its middle (the point near `along` most facing the eyes), then its rows across the arm from there.
-    auto choose = [&](Column& col, float along, int wanted) {
-        col.rows = 0;
-        std::size_t middle = count;
-        float best = -1e9f;
+    float const span = (arm.hi - arm.lo) / static_cast<float>(n);
+    auto middleOf = [&](int i) { return arm.hi - (static_cast<float>(i) + 0.5f) * span; };
+    // A zone's spot: the point near its middle most facing the eyes.
+    auto choose = [&](Spot& spot, int i) {
+        float const middle = middleOf(i);
+        std::size_t best = count;
+        float bestScore = -1e9f;
         for (std::size_t k = 0; k < count; ++k) {
             ShellPoint const& p = points[k];
-            if ((p.kind & kShellLine) != 0 || std::fabs(p.along - along) > 0.08f) continue;
-            float const score = Facing(p, eye) - 4.0f * std::fabs(p.along - along);
-            if (score > best) best = score, middle = k;
+            if ((p.kind & kShellLine) != 0 || std::fabs(p.along - middle) > 0.3f * span) continue;
+            float const score = Facing(p, eye) - 1.5f * std::fabs(p.along - middle) / span;
+            if (score > bestScore) bestScore = score, best = k;
         }
-        if (middle >= count || wanted <= 0) return;
-        for (int r = 0; r < wanted; ++r) col.at[static_cast<std::size_t>(col.rows++)] = middle;
-        col.hiddenSince = -1.0f;
+        spot.at = best;
+        spot.hiddenSince = -1.0f;
     };
     bool const fresh = pick.points != count || pick.meters != n || t - pick.lastT > 2.0f || t < pick.lastT;
     if (fresh) {
         pick.points = count;
         pick.meters = n;
-        for (int c = 0; c < 2; ++c) choose(pick.columns[static_cast<std::size_t>(c)], places[c], rows[c]);
+        for (int i = 0; i < n; ++i) choose(pick.spots[static_cast<std::size_t>(i)], i);
     }
     pick.lastT = t;
-    int power = 0;
-    for (int c = 0; c < 2; ++c) {
-        Column& col = pick.columns[static_cast<std::size_t>(c)];
-        if (rows[c] <= 0) continue;
-        // Turned away for a second: to the side in view.
-        if (col.rows > 0) {
-            ShellPoint const& m = points[col.at[static_cast<std::size_t>(col.rows / 2)]];
-            bool const away = Facing(m, eye) < 0.0f;
+    XrVector3f const hand = TowardHand(points, count);
+    for (int i = 0; i < n; ++i) {
+        Spot& spot = pick.spots[static_cast<std::size_t>(i)];
+        if (spot.at < count) {
+            bool const away = Facing(points[spot.at], eye) < 0.0f;
             if (!away) {
-                col.hiddenSince = -1.0f;
-            } else if (col.hiddenSince < 0.0f) {
-                col.hiddenSince = t;
-            } else if (t - col.hiddenSince > 1.0f) {
-                choose(col, places[c], rows[c]);
+                spot.hiddenSince = -1.0f;
+            } else if (spot.hiddenSince < 0.0f) {
+                spot.hiddenSince = t;
+            } else if (t - spot.hiddenSince > 1.0f) {
+                choose(spot, i);
             }
         }
-        for (int r = 0; r < col.rows; ++r, ++power) {
-            std::size_t const k = col.at[static_cast<std::size_t>(r)];
-            if (k >= count || power >= n) continue;
-            ShellPoint const& p = points[k];
-            XrVector3f up = Sub(hand, Mul(p.normal, Dot(hand, p.normal)));
-            if (Length(up) < 1e-4f) {
-                XrVector3f const ref = std::fabs(p.normal.y) < 0.9f ? XrVector3f{0.0f, 1.0f, 0.0f} : XrVector3f{1.0f, 0.0f, 0.0f};
-                up = Sub(ref, Mul(p.normal, Dot(ref, p.normal)));
-            }
-            float const ul = Length(up);
-            Emblem e;
-            e.pos = Add(p.pos, Mul(p.normal, kHover));
-            e.normal = p.normal;
-            e.up = ul > 1e-4f ? Mul(up, 1.0f / ul) : XrVector3f{0.0f, 1.0f, 0.0f};
-            e.fill = std::clamp(header.fill[power], 0.0f, 1.0f);
-            e.since = header.since[power];
-            e.seconds = std::max(0.0f, header.seconds[power]);
-            // Seen from behind the arm's surface there: gone (ME1 gives no depth to hide it behind the arm).
-            e.alpha = Ss(-0.05f, 0.25f, Facing(p, eye));
-            e.zone = arm.Zone(arm.hi - (static_cast<float>(power) + 0.5f) * (arm.hi - arm.lo) / static_cast<float>(n), 0.0f);
-            e.icon = header.icon[power];
-            e.row = 0.5f * static_cast<float>(col.rows - 1) - static_cast<float>(r);  // the first on top
-            e.row *= 1.25f;                                                            // a quarter of a badge between rows
-            if (e.alpha <= 0.01f || out.emblemCount >= kMaxEmblems) continue;
-            out.emblems[static_cast<std::size_t>(out.emblemCount++)] = e;
+        if (spot.at >= count) continue;
+        ShellPoint const& p = points[spot.at];
+        XrVector3f up = Sub(hand, Mul(p.normal, Dot(hand, p.normal)));
+        if (Length(up) < 1e-4f) {
+            XrVector3f const ref = std::fabs(p.normal.y) < 0.9f ? XrVector3f{0.0f, 1.0f, 0.0f} : XrVector3f{1.0f, 0.0f, 0.0f};
+            up = Sub(ref, Mul(p.normal, Dot(ref, p.normal)));
         }
+        float const ul = Length(up);
+        Emblem e;
+        e.pos = Add(p.pos, Mul(p.normal, kHover));
+        e.normal = p.normal;
+        e.up = ul > 1e-4f ? Mul(up, 1.0f / ul) : XrVector3f{0.0f, 1.0f, 0.0f};
+        e.fill = std::clamp(header.fill[i], 0.0f, 1.0f);
+        e.since = header.since[i];
+        e.seconds = std::max(0.0f, header.seconds[i]);
+        // Seen from behind the arm's surface there: gone (ME1 gives no depth to hide it behind the arm).
+        e.alpha = Ss(-0.05f, 0.25f, Facing(p, eye));
+        e.zone = arm.Zone(middleOf(i), 0.0f);
+        e.icon = header.icon[i];
+        if (e.alpha <= 0.01f || out.emblemCount >= kMaxEmblems) continue;
+        out.emblems[static_cast<std::size_t>(out.emblemCount++)] = e;
     }
     (void)s;
 }

@@ -179,17 +179,17 @@ struct Trail {
 };
 
 // A power's badge on the arm (research/106 section 10, stage 4; the owner, 2026-12-01: "the biotic power refill level on the arm like
-// the concept art", then "the icons were somewhat hovering and were further into the forearm and hand"): hovering a centimetre over
-// the armour on the forearm or the back of the hand, facing the eyes: the power's icon, the seconds still to run, an arc filling as
-// it recharges (the badges concept), a flash when it is ready again. The renderer draws it from its icon atlas (plugin/VfxDraw's
-// emblem pass).
+// the concept art", "further into the forearm and hand", "just has the icon and the fill", "the location on the body is significant,
+// since it acts like zones"): at its power's zone of the forearm or the hand, hovering a little over the armour and facing the eyes,
+// just the power's icon and the arc of its refill beside it (the badges concept), a flash when it is ready again. The renderer draws
+// it from its icon atlas (plugin/VfxDraw's emblem pass).
 inline constexpr int kMaxEmblems = 9;
 struct Emblem {
     XrVector3f pos{};           // the badge's centre, hovering over the armour
     XrVector3f normal{};        // the armour's outward normal under it (unit)
     XrVector3f up{};            // along the surface toward the hand (unit; the renderer faces the badge to the eyes)
-    float size = 0.050f;        // metres wide (its height a third of that)
-    float row = 0.0f;           // its place in its column, in badge heights from the column's middle (+ up as the eyes see it)
+    float size = 0.038f;        // metres wide (its height two thirds of that)
+    float row = 0.0f;           // (unused since the badges sit at their zones)
     float fill = 1.0f;          // 0 just cast .. 1 ready
     float since = 1e3f;         // seconds since it was ready again (the flash)
     float seconds = 0.0f;       // the seconds still to run (the game's own count; 0 ready)

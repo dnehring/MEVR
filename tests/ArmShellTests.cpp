@@ -329,12 +329,15 @@ void TestChannels() {
     };
     CHECK(lit(0.0f) > 0.01f);
     CHECK(lit(-0.98f) <= 1e-6f);
-    // Stage 4's badges: two powers' make two badges in the forearm's column (three or fewer all there), over the shell's point
-    // facing the eye there, each with its icon, fill and count as sent.
+    // Stage 4's badges: each power's at its own zone (two powers: the hand's end, 0.15 + 0.94 of the way to 1.40, and the forearm's),
+    // over the shell's point facing the eye there, each with its icon, fill and count as sent.
     {
         points.clear();
         kit::ShellPoint plate = surface;
-        plate.along = 0.72f;  // by the forearm's column (0.7)
+        plate.along = 1.09f;  // the first zone's middle (the hand's)
+        points.push_back(plate);
+        plate.along = 0.46f;  // the second's (the forearm's)
+        plate.pos.x = 0.05f;
         points.push_back(plate);
         line(-0.4f, 1.0f);
         kit::ArmShellHeader bands = header;
