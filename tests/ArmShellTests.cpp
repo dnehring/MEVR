@@ -307,6 +307,28 @@ void TestChannels() {
         for (float const k : t.shade) dark = dark && t.opacity * k <= 1e-6f;
     }
     CHECK(dark);
+    // A shell that reaches the shoulder (a point of it at -1): the elbow is lit, the shoulder's end fades out, and the colour runs
+    // through the zones (each ribbon coloured by its points' zone coordinate).
+    auto lit = [&](float along) {
+        points.clear();
+        kit::ShellPoint shoulder = surface;
+        shoulder.along = -1.0f;
+        points.push_back(shoulder);
+        line(-0.4f, 1.0f);
+        for (std::size_t i = 1; i < points.size(); ++i) points[i].along = along;
+        kit::Frame f;
+        kit::AppendArmSkin(header, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, 1.0f, settings, f);
+        float most = 0.0f;
+        bool zoned = !f.trails.empty();
+        for (auto const& t : f.trails) {
+            zoned = zoned && t.zoned == 1;
+            for (float const k : t.shade) most = std::max(most, t.opacity * k);
+        }
+        CHECK(f.trails.empty() || zoned);
+        return most;
+    };
+    CHECK(lit(0.0f) > 0.01f);
+    CHECK(lit(-0.98f) <= 1e-6f);
     kit::Frame none;
     header.mode = 0;
     CHECK(kit::AppendArmSkin(header, points.data(), points.size(), {0.0f, 1.0f, 0.0f}, 1.0f, settings, none) == 0);

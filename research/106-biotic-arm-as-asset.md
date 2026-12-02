@@ -355,6 +355,23 @@ host's own renderer, in seconds.
      born at its elbow end and gone at its hand end, flaring now and then), each a soft cloud round a hot heart that lights the shell's
      points within 4.5 cm by how much each faces it (`AppendLightKnots`), so plates and edges turned to a knot (the heavy armour's
      disc) catch its light and the armour takes form from it. Judged on frozen frames and two animated strips (2 s).
+   - **Round 11, judged** (frozen frames and strips, both games): **FAIL**. R1 3, R2 2, R3 2, R4 2, R7 2, R8 3. The elbow half has the
+     uneven, knotted light the owner asked for; the wrist half is an even magenta flood over whole plates; the zones meet on straight
+     lines (slabs, a box at the elbow end); a grainy fringe round the outline; no wrist band, the hand dark. Its changes: light only
+     near the veins and knots with dark plate between, magenta down to cobalt's level; the zones blended over a long wobbled gradient
+     and the ends faded softly; the plates' edges lit beside the veins, a wrist band and veins on the hand.
+   - **Round 12, to the shoulder** (the owner, the same hour: "this needs to go up the arm to the shoulder. The problem right now is
+     the end at the elbow it's too stark"). The shell takes the upper arm (`LeftShoulder`, `LeftShoulderTwist*`; not `LeftCollar`),
+     `along` runs -1 at the shoulder, 0 at the elbow, 1 at the wrist, each part on its own bone's line (`ArmAxes` in `Shell.cs`), the
+     streams start at -0.85 (or 0.10 inside a shell's cut end, if that is nearer the hand) and march along each part's own line; a piece with no forearm is not the arm (ME2's
+     shoulder pads and torso slivers carry the upper arm's bones too: the sleeve that runs on to the wrist is). ME1 medium 1,745
+     points and 7 streams (2 branches) of 183 cm, heavy 2,098 and 8 of 295 cm; ME2 N7 sleeve 846 and 9 of 286 cm, medium 779 and 10 of
+     323 cm. The host fades the energy out over the third of the bone nearest the shell's cut end (`EndFade`, from the shell's least
+     `along`: the shoulder now, the elbow on an old shell). The zones are one coordinate along the arm (`ZoneAt`: cobalt the upper arm,
+     violet the forearm's elbow half, magenta its wrist half, indigo the hand), each boundary blended over a sixth of the forearm and
+     more and moved per vein; the ribbons carry it per point (`Trail::zone`, `zoned`) and the shader blends the zones' palettes
+     (`HeatZone`); the dots blend their colours (`ZoneColourAt`). Magenta is bluer and 0.72 as bright; the billow's noise is coarser
+     (the grain was the texture's finest octave).
    - **ME2's run of round 9 ended in a crash** at its last step: the probe's `wear off` put Shepard's original armour back through a
      raw pointer, and ME2's composite mesh (built at runtime) had been collected (SetSkeletalMesh reading `0xFFFFFFFFFFFFFFF8`;
      gotchas/kept-pointer-another-object). The probe keeps it as a `ue3::Kept` now and refuses a gone original; the gate script doesn't

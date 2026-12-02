@@ -1329,15 +1329,24 @@ float Noise1(float x, std::uint32_t seed) {
 }
 
 // The arm's zones (the owner, 2026-12-01: "for the different regions on the arm, the veins and the kind of lit areas were slightly
-// different colors to demonstrate the different zones for the biotic abilities"): the forearm in three bands from the elbow and the
-// hand a fourth, each a little its own hue of the biotics' palette (cobalt, the palette's own violet, magenta, indigo), the boundary
-// between two dithered over about 6% of the forearm so it blends rather than steps. `dither` 0..1.
+// different colors to demonstrate the different zones for the biotic abilities"), as a coordinate along the arm: 0 cobalt (the upper
+// arm), 1 the palette's own violet (the forearm's elbow half), 2 magenta (its wrist half), 3 indigo (the hand). Each boundary a long
+// blend, a sixth of the forearm and more (the judge, round 11: zones meeting on straight lines read as slabs), moved by `wobble`
+// (-1..1: a vein's own, so the boundary isn't one line round the arm).
+float ZoneAt(float along, float wobble) {
+    float const a = along + wobble * 0.06f;
+    return Ss(-0.22f, 0.12f, a) + Ss(0.36f, 0.74f, a) + Ss(0.97f, 1.14f, a);
+}
+
+// Zone i's palette slot (kZoneSlots: the order of the coordinate).
+constexpr std::uint8_t kZoneSlots[4] = {static_cast<std::uint8_t>(kArmZonePalette), 0, static_cast<std::uint8_t>(kArmZonePalette + 1),
+                                        static_cast<std::uint8_t>(kArmZonePalette + 2)};
+
+// The palette slot for what is drawn in one palette (a wisp): the coordinate's nearer zone, dithered by `dither` (0..1) over the
+// blend so neighbours mix.
 std::uint8_t ArmZone(float along, float dither) {
-    float const a = along + (dither - 0.5f) * 0.12f;
-    if (a < 0.33f) return static_cast<std::uint8_t>(kArmZonePalette);
-    if (a < 0.66f) return 0;
-    if (a < 1.02f) return static_cast<std::uint8_t>(kArmZonePalette + 1);
-    return static_cast<std::uint8_t>(kArmZonePalette + 2);
+    float const z = ZoneAt(along, 0.0f) + (dither - 0.5f) * 0.8f;
+    return kZoneSlots[std::clamp(static_cast<int>(std::floor(z + 0.5f)), 0, 3)];
 }
 
 void SetArmZones(Settings const& s, Frame& out) {
@@ -1351,17 +1360,19 @@ void SetArmZones(Settings const& s, Frame& out) {
         return Colour{c.r + (r * (c.r + c.g + c.b) / 3.0f - c.r) * k, c.g + (g * (c.r + c.g + c.b) / 3.0f - c.g) * k,
                       c.b + (b * (c.r + c.g + c.b) / 3.0f - c.b) * k, c.a};
     };
-    auto hued = [&](float r, float g, float b) {
+    auto hued = [&](float r, float g, float b, float gain) {
         Palette p = base;
         p.hot = toward(base.hot, r, g, b, 0.15f);
-        p.bright = toward(base.bright, r, g, b, 0.55f);
-        p.biotic = toward(base.biotic, r, g, b, 0.55f);
-        p.deep = toward(base.deep, r, g, b, 0.45f);
+        p.bright = Scaled(toward(base.bright, r, g, b, 0.55f), gain, base.bright.a);
+        p.biotic = Scaled(toward(base.biotic, r, g, b, 0.55f), gain, base.biotic.a);
+        p.deep = Scaled(toward(base.deep, r, g, b, 0.45f), gain, base.deep.a);
         return p;
     };
-    set(kArmZonePalette, hued(0.25f, 0.75f, 2.0f));      // the elbow's band: cobalt
-    set(kArmZonePalette + 1, hued(1.55f, 0.25f, 1.20f)); // the wrist's: magenta
-    set(kArmZonePalette + 2, hued(0.75f, 0.45f, 1.80f)); // the hand: indigo
+    set(kArmZonePalette, hued(0.25f, 0.75f, 2.0f, 1.0f));       // the upper arm: cobalt
+    // The wrist's half: magenta, a little bluer and dimmer than before (the judge, round 11: it flooded the arm, its red brighter to
+    // the eye than the others' blue).
+    set(kArmZonePalette + 1, hued(1.30f, 0.30f, 1.40f, 0.72f));
+    set(kArmZonePalette + 2, hued(0.75f, 0.45f, 1.80f, 1.0f));  // the hand: indigo
 }
 
 // A zone's colour (`which`: 1 bright, 2 biotic) for what draws its own colour (a soft dot, kind Point, ignores the palette): the
@@ -1372,6 +1383,15 @@ Colour ZoneColour(Frame const& out, Settings const& s, std::uint8_t zone, int wh
     return which == 1 ? p.bright : p.biotic;
 }
 
+// The colour at zone coordinate `z` (ZoneAt): the two zones' colours either side of it, blended.
+Colour ZoneColourAt(Frame const& out, Settings const& s, float z, int which) {
+    z = std::clamp(z, 0.0f, 3.0f);
+    int const i = std::min(static_cast<int>(std::floor(z)), 2);
+    float const f = z - static_cast<float>(i);
+    Colour const a = ZoneColour(out, s, kZoneSlots[i], which), b = ZoneColour(out, s, kZoneSlots[i + 1], which);
+    return {a.r + (b.r - a.r) * f, a.g + (b.g - a.g) * f, a.b + (b.b - a.b) * f, a.a + (b.a - a.a) * f};
+}
+
 // The way along the forearm toward the hand, from the surface's own points (their `along`: 0 the elbow, 1 the wrist). Zero if the
 // shell has no such spread.
 XrVector3f TowardHand(ShellPoint const* points, std::size_t count) {
@@ -1379,7 +1399,7 @@ XrVector3f TowardHand(ShellPoint const* points, std::size_t count) {
     int nlo = 0, nhi = 0;
     for (std::size_t i = 0; i < count; ++i) {
         if ((points[i].kind & kShellLine) != 0) continue;
-        if (points[i].along < 0.25f) lo = Add(lo, points[i].pos), ++nlo;
+        if (points[i].along >= 0.0f && points[i].along < 0.25f) lo = Add(lo, points[i].pos), ++nlo;  // not the upper arm's
         else if (points[i].along > 0.75f && points[i].along < 1.05f) hi = Add(hi, points[i].pos), ++nhi;
     }
     if (nlo == 0 || nhi == 0) return {};
@@ -1388,8 +1408,22 @@ XrVector3f TowardHand(ShellPoint const* points, std::size_t count) {
     return l > 1e-4f ? Mul(d, 1.0f / l) : XrVector3f{};
 }
 
-// The energy fades out toward the elbow, where the shell is cut (the judge, round 4: a hard edge there made the effect a sleeve).
-float ElbowFade(float along) { return Ss(0.04f, 0.30f, along); }
+// The energy fades out toward the shell's cut end, `start` (its least `along`: about -1 at the shoulder since the shell reaches it,
+// the owner 2026-12-01: "the end at the elbow it's too stark"; 0 on a shell cut at the elbow), over a third of that bone (the judge,
+// round 4: a hard edge made the effect a sleeve).
+float EndFade(float along, float start) { return Ss(start + 0.04f, start + 0.40f, along); }
+
+// The shell's least `along` (its surface points'): where it is cut.
+float ShellStart(ShellPoint const* points, std::size_t count) {
+    float least = 0.0f;
+    bool any = false;
+    for (std::size_t i = 0; i < count; ++i) {
+        if ((points[i].kind & kShellLine) != 0) continue;
+        least = any ? std::min(least, points[i].along) : points[i].along;
+        any = true;
+    }
+    return any ? std::min(least, 0.0f) : 0.0f;
+}
 
 // A plate line's run of vertices with no jump in it.
 struct Run {
@@ -1473,7 +1507,8 @@ std::vector<Run> MajorRuns(ShellPoint const* points, std::size_t count, XrVector
 // the line toward the hand (the vein is mostly flowing smoke, not a drawn line); sparks now and then. Each part in its zone's colour.
 // A segment longer than kJump is a jump between two lines (a skipped sample, an island's edge): the line breaks there. The far side
 // of the arm left out by the normals (ME1 gives the effects no depth).
-void AppendChannels(ShellPoint const* points, std::vector<Run> const& runs, XrVector3f eye, float t, float strength, Frame& out) {
+void AppendChannels(ShellPoint const* points, std::vector<Run> const& runs, XrVector3f eye, float t, float strength, float cut,
+                    Frame& out) {
     constexpr float kLift = 0.002f;     // metres off the plate, at the least ...
     constexpr float kRise = 0.004f;     // ... and up to this much more, wandering
     constexpr float kWander = 0.005f;   // metres the path strays sideways off its plate line
@@ -1550,7 +1585,7 @@ void AppendChannels(ShellPoint const* points, std::vector<Run> const& runs, XrVe
             std::uint8_t const part = static_cast<std::uint8_t>(points[k].kind & kShellPart);
             float const fine = part == 1 || part == 2 ? 0.6f : 1.0f;  // the wrist's and the fingers' veins are finer
             float const bump = pulse(0.5f * (at[k - start] + at[last - start]));  // the piece's heat and width
-            std::uint8_t const zone = ArmZone(0.5f * (points[k].along + points[last].along), Hash(runIndex * 17u + static_cast<std::uint32_t>(k), 7));
+            float const wobble = Hash(runIndex, 31) * 2.0f - 1.0f;  // this vein's own zone boundaries
             // The light it gives off (the owner, 2026-12-01: "light needs to radiate from them ... a subtle cloud"): a broad soft glow
             // round the vein swelling as a pulse passes; the body, a soft band, the vein's main stroke (the judge, round 9: soft wide
             // bands, not filaments); the core, soft-edged, swelling and thinning, coming and going as it flows (round 9's hairline
@@ -1566,10 +1601,11 @@ void AppendChannels(ShellPoint const* points, std::vector<Run> const& runs, XrVe
                 float const f = pos - std::floor(pos);
                 XrVector3f const p = Lerp(path(a), path(b), f);
                 ray.points[jj] = glow.points[jj] = core.points[jj] = p;
+                ray.zone[jj] = glow.zone[jj] = core.zone[jj] = ZoneAt(points[a].along + (points[b].along - points[a].along) * f, wobble);
                 float const dd = at[a - start] + (at[b - start] - at[a - start]) * f;
                 float const facing = Facing(points[a], eye) + (Facing(points[b], eye) - Facing(points[a], eye)) * f;
                 // Seen edge-on, a vein fades (the judge, round 9: the veins on the arm's sides read as rails tracing its outline).
-                float const fade = Ss(0.10f, 0.50f, facing) * ElbowFade(points[a].along + (points[b].along - points[a].along) * f);
+                float const fade = Ss(0.10f, 0.50f, facing) * EndFade(points[a].along + (points[b].along - points[a].along) * f, cut);
                 float const swell = pulse(dd);
                 float const breakup = Ss(0.30f, 0.70f, Noise1(flowSign * dd * 7.0f - t * 0.9f, runIndex * 3u + 3u));
                 float const breakupBody = 0.45f + 0.55f * Ss(0.20f, 0.60f, Noise1(flowSign * dd * 4.0f - t * 0.5f, runIndex * 3u + 4u));
@@ -1595,7 +1631,7 @@ void AppendChannels(ShellPoint const* points, std::vector<Run> const& runs, XrVe
                 tr->opacity = strength;
                 tr->even = 1;
                 tr->nearOk = 1;
-                tr->palette = zone;
+                tr->zoned = 1;
             }
             ray.soft = glow.soft = 1;
             // Both billow, each its own cloud: the body too comes and goes in width and density (the owner: "wispy, less definite").
@@ -1633,7 +1669,7 @@ void AppendChannels(ShellPoint const* points, std::vector<Run> const& runs, XrVe
             sp.seed = Hash(id, 303);
             sp.heat = 0.30f + 0.15f * pulse(dd);
             float const ends = Ss(0.0f, 0.12f, u) * (1.0f - Ss(0.88f, 1.0f, u));  // born and gone at the run's ends
-            sp.colour = {1.0f, 1.0f, 1.0f, 0.26f * strength * ends * Ss(0.10f, 0.4f, seenHere) * ElbowFade(points[k].along)};
+            sp.colour = {1.0f, 1.0f, 1.0f, 0.26f * strength * ends * Ss(0.10f, 0.4f, seenHere) * EndFade(points[k].along, cut)};
             sp.distort = 0.05f;
             sp.nearOk = 1;
             sp.glowOnly = 1;
@@ -1652,7 +1688,7 @@ namespace {
 // biotics. It looks very flat"): soft light painted on the surface within kReach of a major line, falling off from it, in that
 // zone's colour, breathing slowly along the arm (the judge, round 4: light within 3 cm of every trace was a coat over the sleeve).
 void AppendPlateLight(ShellPoint const* points, std::size_t count, std::vector<Run> const& runs, XrVector3f eye, float t, float strength,
-                      Settings const& s, Frame& out) {
+                      float start, Settings const& s, Frame& out) {
     constexpr float kReach = 0.016f;
     for (std::size_t i = 0; i < count; ++i) {
         ShellPoint const& p = points[i];
@@ -1671,8 +1707,7 @@ void AppendPlateLight(ShellPoint const* points, std::size_t count, std::vector<R
         sp.kind = SpriteKind::Point;
         sp.pos = Add(p.pos, Mul(p.normal, 0.001f));
         sp.size = 0.010f + 0.006f * close;
-        std::uint8_t const zone = ArmZone(p.along, Hash(static_cast<std::uint32_t>(i), 72));
-        sp.colour = Scaled(ZoneColour(out, s, zone, 1), 0.16f * close * close * close * breathe * strength * ElbowFade(p.along), Ss(0.10f, 0.4f, seen));
+        sp.colour = Scaled(ZoneColourAt(out, s, ZoneAt(p.along, 0.0f), 1), 0.16f * close * close * close * breathe * strength * EndFade(p.along, start), Ss(0.10f, 0.4f, seen));
         sp.nearOk = 1;
         out.sprites.push_back(sp);
     }
@@ -1683,7 +1718,7 @@ void AppendPlateLight(ShellPoint const* points, std::size_t count, std::vector<R
 // hot heart that throws its light on the plates round it: brighter on the faces turned to it, falling off over kReach, so the armour
 // takes its form from them and the light is uneven along the arm.
 void AppendLightKnots(ShellPoint const* points, std::size_t count, std::vector<Run> const& runs, XrVector3f eye, float t, float strength,
-                      Settings const& s, Frame& out) {
+                      float start, Settings const& s, Frame& out) {
     constexpr float kEvery = 0.11f;   // metres of vein a knot
     constexpr float kReach = 0.045f;  // metres its light reaches on the plates
     struct Knot {
@@ -1722,10 +1757,10 @@ void AppendLightKnots(ShellPoint const* points, std::size_t count, std::vector<R
             ShellPoint const& p = points[k];
             float const facing = Facing(p, eye);
             if (facing < 0.0f) continue;
-            float const fade = Ss(0.0f, 0.3f, facing + 0.1f) * ElbowFade(p.along);
+            float const fade = Ss(0.0f, 0.3f, facing + 0.1f) * EndFade(p.along, start);
             if (fade <= 0.0f) continue;
             XrVector3f const at = Add(Lerp(p.pos, points[b].pos, f), Mul(p.normal, 0.005f));
-            Colour const bright = ZoneColour(out, s, ArmZone(p.along, Hash(id, 404)), 1);
+            Colour const bright = ZoneColourAt(out, s, ZoneAt(p.along, Hash(r.index, 31) * 2.0f - 1.0f), 1);
             knots.push_back({at, bright, power * fade});
             Sprite cloud;
             cloud.kind = SpriteKind::Point;
@@ -1763,7 +1798,7 @@ void AppendLightKnots(ShellPoint const* points, std::size_t count, std::vector<R
             lb += kn.colour.b * w;
         }
         if (lr + lg + lb < 1e-3f) continue;
-        float const k01 = 0.22f * strength * ElbowFade(q.along);
+        float const k01 = 0.22f * strength * EndFade(q.along, start);
         Sprite sp;
         sp.kind = SpriteKind::Point;
         sp.pos = Add(q.pos, Mul(q.normal, 0.001f));
@@ -1779,7 +1814,7 @@ void AppendLightKnots(ShellPoint const* points, std::size_t count, std::vector<R
 // hot, and they warp what is behind them a little. Round 5 (the judge: tongues of fire on the silhouette): shorter, thinner, hugging
 // the surface, more shimmer than flame.
 void AppendWisps(ShellPoint const* points, std::size_t count, std::vector<Run> const& runs, XrVector3f hand, XrVector3f eye, float t,
-                 float strength, Settings const& s, Frame& out) {
+                 float strength, float start, Settings const& s, Frame& out) {
     (void)count;
     std::vector<std::size_t> anchors;
     for (Run const& r : runs) {
@@ -1809,7 +1844,7 @@ void AppendWisps(ShellPoint const* points, std::size_t count, std::vector<Run> c
         sp.life = 0.20f + 0.80f * age;
         sp.seed = Hash(id, 85);
         sp.heat = 0.40f - 0.20f * age;
-        sp.colour = {1.0f, 1.0f, 1.0f, 0.30f * strength * Ss(0.0f, 0.2f, age) * (1.0f - Ss(0.5f, 1.0f, age)) * ElbowFade(a.along)};
+        sp.colour = {1.0f, 1.0f, 1.0f, 0.30f * strength * Ss(0.0f, 0.2f, age) * (1.0f - Ss(0.5f, 1.0f, age)) * EndFade(a.along, start)};
         sp.distort = 0.08f;  // (0.28 pulled the arm's dark onto the snow past its edge: the judge, round 9)
         sp.nearOk = 1;
         sp.glowOnly = 1;
@@ -1831,7 +1866,7 @@ void AppendWisps(ShellPoint const* points, std::size_t count, std::vector<Run> c
         sp.kind = SpriteKind::Point;
         sp.pos = Add(Add(a.pos, Mul(a.normal, 0.006f + 0.008f * age)), Mul(hand, 0.04f * age));
         sp.size = 0.026f + 0.016f * Hash(id, 93);
-        sp.colour = Scaled(ZoneColour(out, s, ArmZone(a.along, Hash(id, 94)), 2), 0.025f * strength * std::sin(age * 3.14159f) * ElbowFade(a.along), 1.0f);
+        sp.colour = Scaled(ZoneColourAt(out, s, ZoneAt(a.along, 0.0f), 2), 0.025f * strength * std::sin(age * 3.14159f) * EndFade(a.along, start), 1.0f);
         sp.nearOk = 1;
         out.sprites.push_back(sp);
     }
@@ -1867,13 +1902,15 @@ std::size_t AppendArmSkin(ArmShellHeader const& header, ShellPoint const* points
         std::vector<Run> runs = CollectRuns(points, count, hand, true, 0.02f);
         if (runs.empty()) runs = MajorRuns(points, count, hand);
         SetArmZones(settings, out);
-        AppendPlateLight(points, count, runs, eye, timeS, strength, settings, out);
-        AppendChannels(points, runs, eye, timeS, strength, out);
-        AppendLightKnots(points, count, runs, eye, timeS, strength, settings, out);
-        AppendWisps(points, count, runs, hand, eye, timeS, strength, settings, out);
+        float const start = ShellStart(points, count);
+        AppendPlateLight(points, count, runs, eye, timeS, strength, start, settings, out);
+        AppendChannels(points, runs, eye, timeS, strength, start, out);
+        AppendLightKnots(points, count, runs, eye, timeS, strength, start, settings, out);
+        AppendWisps(points, count, runs, hand, eye, timeS, strength, start, settings, out);
         // Real light on what is round the arm (the renderer adds it from the eye's depth: the game's own armour, the gun, the other
-        // hand catch it on ME2; ME1 has no depth): one at each forearm zone, on its channel nearest the eye, two centimetres up.
-        for (float const want : {0.30f, 0.62f, 0.92f}) {
+        // hand catch it on ME2; ME1 has no depth): one at each zone of the arm the shell reaches, on its channel nearest the eye, two
+        // centimetres up.
+        for (float const want : {-0.45f, 0.30f, 0.62f, 0.92f}) {
             std::size_t best = count;
             float bestScore = 1e9f;
             for (Run const& r : runs) {
@@ -1883,10 +1920,9 @@ std::size_t AppendArmSkin(ArmShellHeader const& header, ShellPoint const* points
                 }
             }
             if (best >= count || bestScore > 0.2f) continue;
-            std::uint8_t const zone = ArmZone(points[best].along, 0.5f);
             float const breathe = 0.8f + 0.2f * std::sin(timeS * 1.3f + want * 7.0f);
-            AddLight(out, Add(points[best].pos, Mul(points[best].normal, 0.02f)), ZoneColour(out, settings, zone, 1),
-                     0.45f * strength * breathe * ElbowFade(points[best].along), 0.16f);
+            AddLight(out, Add(points[best].pos, Mul(points[best].normal, 0.02f)), ZoneColourAt(out, settings, ZoneAt(points[best].along, 0.0f), 1),
+                     0.45f * strength * breathe * EndFade(points[best].along, start), 0.16f);
         }
     }
     return out.sprites.size() + out.trails.size() - before;

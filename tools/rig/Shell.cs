@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// mevr-rig shell: the left forearm and hand of a character's mesh, from the player's own game files (research/106 sections 9 and
+// mevr-rig shell: the left arm (shoulder to fingertips) of a character's mesh, from the player's own game files (research/106 sections 9 and
 // 10): the surface the biotic arm is drawn on, so it sits on that armour's own plates, and the armour's own plate lines (its
 // seams), which the energy runs along. One file per mesh, read by the mod's core/vr/ArmShell. The files are the player's game
 // data: local, never committed or shipped. Uses Legendary Explorer's library (GPL-3.0).
@@ -8,12 +8,14 @@
 // u16 its skeleton's bone count (both: the check that a live mesh is this one), u16 carrierCount + each carrier's bone name
 // (u16 len + bytes), u32 pointCount, per point u8 influenceCount (1..4) then per influence u16 carrier, f32 weight, f32 p[3],
 // f32 n[3] (the point and its outward normal in that bone's bind frame, game units; the weights sum to 1), then (version 2)
-// f32 along (0 at the elbow, 1 at the wrist, past 1 on the hand), f32 seam (0..1: how much the point lies on a plate line),
+// f32 along (-1 at the shoulder, 0 at the elbow, 1 at the wrist, past 1 on the hand; each bone's part along its own line), f32 seam
+// (0..1: how much the point lies on a plate line),
 // (version 3) f32 lineDist (game units to the nearest plate line); u32 triangleCount, per triangle u32 x3 (indices into the
 // points); (version 2) u32 chainCount, per chain u16 length then u32 point indices (a plate line in the mesh, from the elbow's end
 // toward the hand); (version 3) u32 lineCount, per line u16 length then per sample u32 triangle, f32 b0, f32 b1 (a plate line in
 // the normal map, each sample in a triangle: b0 for its first corner, b1 the second, the rest the third; TextureLines.cs);
-// (version 4) u32 streamCount, per stream the same as a line (the channels: Streams.cs, from the elbow's end toward the hand).
+// (version 4) u32 streamCount, per stream the same as a line (the channels: Streams.cs, from the shell's shoulder end toward the
+// hand).
 //
 // A point is one place on the surface: the GPU's vertices that share a position (split for their UVs or their normals) are one
 // point. A plate line is where the artist split the normals (a hard edge between two faces: a plate's edge, a groove) or where a
@@ -33,8 +35,12 @@ namespace Mevr.Rig;
 
 internal static class Shell
 {
-    // The bones the shell is cut from: the forearm (LeftElbow and its twists), the hand (LeftWrist) and its fingers.
+    // The bones the shell is cut from: the upper arm (LeftShoulder and its twists; not LeftCollar, the collarbone's), the forearm
+    // (LeftElbow and its twists), the hand (LeftWrist) and its fingers. The upper arm since 2026-12-01 (the owner: "this needs to go up
+    // the arm to the shoulder ... the end at the elbow it's too stark").
     public static bool ArmBone(string name) =>
+        name.Equals("LeftShoulder", StringComparison.OrdinalIgnoreCase) ||
+        name.StartsWith("LeftShoulderTwist", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("LeftElbow", StringComparison.OrdinalIgnoreCase) ||
         name.StartsWith("LeftElbowTwist", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("LeftWrist", StringComparison.OrdinalIgnoreCase) ||
@@ -234,14 +240,15 @@ internal static class Shell
             if (line) seamEdges.Add((point[key.Item1], point[key.Item2]));
         }
         var rest = Skeleton.Rest(mesh);
-        // Along the arm: 0 at the elbow, 1 at the wrist, on the line between their rest places.
-        int elbow = Array.FindIndex(mesh.RefSkeleton, b => b.Name.Instanced.Equals("LeftElbow", StringComparison.OrdinalIgnoreCase));
-        int wrist = Array.FindIndex(mesh.RefSkeleton, b => b.Name.Instanced.Equals("LeftWrist", StringComparison.OrdinalIgnoreCase));
-        var e0 = elbow >= 0 ? rest[elbow].Position : Vector3.Zero;
-        var axisVec = wrist >= 0 && elbow >= 0 ? rest[wrist].Position - e0 : Vector3.UnitX;
-        float axisLen = Math.Max(axisVec.Length(), 1e-3f);
-        var axis = axisVec / axisLen;
-        float Along(int pt) => Vector3.Dot(data[first[points[pt]]].Position - e0, axis) / axisLen;
+        // Along the arm: -1 at the shoulder, 0 at the elbow, 1 at the wrist, each part on the line between its joints' rest places.
+        int Bone(string name) => Array.FindIndex(mesh.RefSkeleton, b => b.Name.Instanced.Equals(name, StringComparison.OrdinalIgnoreCase));
+        int shoulder = Bone("LeftShoulder"), elbow = Bone("LeftElbow"), wrist = Bone("LeftWrist");
+        var arm3 = new ArmAxes(shoulder >= 0 ? rest[shoulder].Position : (elbow >= 0 ? rest[elbow].Position : Vector3.Zero) - Vector3.UnitX * 30f,
+            elbow >= 0 ? rest[elbow].Position : Vector3.Zero, wrist >= 0 && elbow >= 0 ? rest[wrist].Position : Vector3.UnitX * 30f);
+        float Along(int pt) => arm3.Along(data[first[points[pt]]].Position);
+        // A piece with no forearm (ME2's composite: its shoulder pads `_Sld_` and slivers of its torso `_Tor_` carry the upper arm's
+        // bones too) is not the arm's: the sleeve that runs on to the wrist is.
+        if (Enumerable.Range(0, points.Count).Max(Along) < 0.3f) return null;
         // The lines chained: walk the line graph from its ends and junctions, each chain from its elbow end toward the hand.
         var adjacent = new List<int>[points.Count];
         for (int i = 0; i < points.Count; ++i) adjacent[i] = new List<int>();
@@ -364,7 +371,7 @@ internal static class Shell
         var bindNormals = normals.Select(n => n * sign).ToList();
         var steering = textureLines.Lines.Select(l => (IReadOnlyList<Vector3>)l.Select(SampleAt).ToList())
             .Concat(chains.Select(c => (IReadOnlyList<Vector3>)c.Select(p => data[first[points[p]]].Position).ToList())).ToList();
-        var streams = Streams.Make(bindPos, bindNormals, tris, steering, e0, axis, axisLen, out string streamNote);
+        var streams = Streams.Make(bindPos, bindNormals, tris, steering, arm3, out string streamNote);
         // The carriers: every bone a kept point rides on.
         var carrierOf = new Dictionary<int, int>();
         var carriers = new List<int>();
@@ -455,5 +462,31 @@ internal static class Shell
             hard, borders, chains.Count, lineLength, textureLines.Lines.Count, textureLength, string.Join("; ", textureLines.Notes),
             streamNote, 100.0 * outward / points.Count, sign < 0 ? " (flipped)" : "");
         return (stream.ToArray(), summary);
+    }
+}
+
+// The arm's rest line: shoulder, elbow, wrist. `Along`: -1 at the shoulder, 0 at the elbow, 1 at the wrist, past 1 on the hand, each
+// part measured on its own bone's line (behind the elbow on the upper arm's, from it on the forearm's); `Axis`: the way toward the
+// hand there, blended over the elbow.
+internal readonly record struct ArmAxes(Vector3 Shoulder, Vector3 Elbow, Vector3 Wrist)
+{
+    public float ForeLength => Math.Max((Wrist - Elbow).Length(), 1e-3f);
+    public float UpperLength => Math.Max((Elbow - Shoulder).Length(), 1e-3f);
+    public Vector3 Fore => (Wrist - Elbow) / ForeLength;
+    public Vector3 Upper => (Elbow - Shoulder) / UpperLength;
+
+    public float Along(Vector3 x)
+    {
+        float fore = Vector3.Dot(x - Elbow, Fore) / ForeLength;
+        if (fore >= 0f) return fore;
+        float upper = Vector3.Dot(x - Elbow, Upper) / UpperLength;  // negative behind the elbow
+        return Math.Min(upper, 0f);
+    }
+
+    public Vector3 Axis(float along)
+    {
+        float t = Math.Clamp((along + 0.1f) / 0.2f, 0f, 1f);
+        var a = Upper * (1f - t) + Fore * t;
+        return a.LengthSquared() > 1e-8f ? Vector3.Normalize(a) : Fore;
     }
 }

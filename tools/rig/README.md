@@ -297,9 +297,10 @@ Step 0 of research/104 (offline; the fitter itself is step 1) added the `contact
 
 ## Arm shells (research/106 section 9: the biotic arm drawn on the armour)
 
-The surface the biotic arm is drawn on, so it sits on whatever armour Shepard wears: `Shell.cs` cuts a mesh's left forearm and hand
-out of LOD 0 (every vertex with at least half its weight on `LeftElbow`, `LeftElbowTwist*`, `LeftWrist` or a left finger, and the
-triangles among them), with each vertex and its authored normal (TangentZ, checked to point away from its bone's axis: 83-98% did
+The surface the biotic arm is drawn on, so it sits on whatever armour Shepard wears: `Shell.cs` cuts a mesh's left arm, shoulder to
+fingertips, out of LOD 0 (every vertex with at least half its weight on `LeftShoulder`, `LeftShoulderTwist*`, `LeftElbow`,
+`LeftElbowTwist*`, `LeftWrist` or a left finger, and the triangles among them; a piece that doesn't reach the forearm, like ME2's
+shoulder pads, is skipped; the upper arm since 2026-12-01, research/106 section 10 round 12), with each vertex and its authored normal (TangentZ, checked to point away from its bone's axis: 83-98% did
 on ME1 and ME2's armour, flipped if most don't) in each of its bones' bind frames, so the game needs no bind step:
 
     mevr-rig shell <package> <mesh> --game LE1|LE2|LE3 --out <folder>
@@ -309,8 +310,9 @@ Version 3 (2026-12-01, research/106 section 10) also carries the armour's **plat
 along: the mesh's own (the artist's hard edges, where two faces don't share their normal, and open borders: few, ME1's medium armour 4
 chains, none on ME2's armour) and the **normal map's** (`TextureLines.cs`: per material section of the arm, the texels inside the arm's
 own texture area steeper than 0.35, closed by 2 texels, specks under 60 texels dropped, thinned to centre lines, traced, every third
-texel kept and tied to its face by barycentric weights; a jump over 1.5 cm splits a line), each point's place along the arm (0 the
-elbow, 1 the wrist) and its distance to the nearest line. `MEVR_SHELL_DEBUG=<folder>` writes each texture's traces (texels) for
+texel kept and tied to its face by barycentric weights; a jump over 1.5 cm splits a line), each point's place along the arm (-1 the
+shoulder, 0 the elbow, 1 the wrist, each part on its own bone's line) and its distance to the nearest line; version 4 the
+**streams** (`Streams.cs`: the channels, from just inside the shoulder end to the wrist, steered by the plate lines). `MEVR_SHELL_DEBUG=<folder>` writes each texture's traces (texels) for
 `linesover.py`-style overlays. `mevr-rig textures <package> <mesh> --out <folder>` writes the arm's material's textures as PNGs and
 its faces' UVs (`s<n>-armuv.txt`): what the lines were traced from.
 

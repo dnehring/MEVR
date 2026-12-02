@@ -172,6 +172,10 @@ struct Trail {
     std::uint8_t billow = 0;
     std::uint16_t seed = 0;     // 0..1023
     std::array<float, kTrailPoints> along{};  // metres along its line at each point, 0..60 (the billow's noise is fixed to it)
+    // 1: coloured by `zone` at each point (the arm's zone coordinate, 0..3: cobalt, the draw's violet, magenta, indigo, palettes 5, 0,
+    // 6, 7), blended between points and between zones, in place of `palette`.
+    std::uint8_t zoned = 0;
+    std::array<float, kTrailPoints> zone{};
 };
 
 // A light the effect throws on the room (the renderer adds it to what the eye sees, from the scene's depth).

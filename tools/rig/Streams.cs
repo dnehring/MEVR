@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The biotic arm's channels (research/106 section 10, stage 1, round 6): a few streams of energy that run along the forearm from
-// near the elbow to the back of the hand over the armour's own surface, branching toward the wrist, each drawn toward the armour's
+// The biotic arm's channels (research/106 section 10, stage 1, round 6): a few streams of energy that run along the arm from near
+// the shell's shoulder end (the elbow's on a shell with no upper arm) to the wrist over the armour's own surface, branching toward
+// the wrist, each drawn toward the armour's
 // plate lines where it passes near one (the owner, 2026-12-01: the veins "would loosely follow the armor, not be so rigid"; the
 // judge, round 4: "a few continuous bands along each armour's major seams, branching toward the wrist"). The plate lines traced in a
 // normal map are short fragments (ME2's N7: 179 of them): they steer the streams, they don't make them. Everything here is the
@@ -17,7 +18,8 @@ internal static class Streams
     public readonly record struct Sample(int Triangle, float B0, float B1);
 
     const int kStreams = 5;          // streams round the arm
-    const float kSeedAlong = 0.10f;  // where they start (0 the elbow, 1 the wrist)
+    const float kSeedIn = 0.10f;     // where they start: this far (in `along`) inside the shell's shoulder (or elbow) end
+    const float kSeedMost = -0.85f;  // and never nearer the shoulder than this (-1 the shoulder, 0 the elbow, 1 the wrist)
     const float kEndAlong = 1.03f;   // where they end: at the wrist (round 6: past it they tangled where the arm narrows)
     const float kBranchEnd = 0.95f;  // where a branch ends
     const float kStep = 0.6f;        // cm a step
@@ -30,12 +32,16 @@ internal static class Streams
     const float kBranchDeg = 28f;
 
     // `points`: the shell's points (bind pose); `tris`: three point indices each; `lines`: the plate lines' sample positions (each line
-    // its points in order); `e0`, `axis`, `axisLen`: the elbow's rest place and the way to the wrist.
+    // its points in order); `arm`: the arm's rest line (Shell.cs ArmAxes).
     public static List<List<Sample>> Make(IReadOnlyList<Vector3> points, IReadOnlyList<Vector3> normals, IReadOnlyList<int> tris,
-        IReadOnlyList<IReadOnlyList<Vector3>> lines, Vector3 e0, Vector3 axis, float axisLen, out string note)
+        IReadOnlyList<IReadOnlyList<Vector3>> lines, ArmAxes arm, out string note)
     {
         int triCount = tris.Count / 3;
-        float Along(Vector3 x) => Vector3.Dot(x - e0, axis) / axisLen;
+        float Along(Vector3 x) => arm.Along(x);
+        // Where the streams start: just inside the shell's end toward the shoulder.
+        float start = points.Count > 0 ? points.Min(p => Along(p)) : 0f;
+        float kSeedAlong = Math.Max(start + kSeedIn, kSeedMost);
+        var axis = arm.Axis(kSeedAlong);  // the way toward the hand at the seeds (the march takes each place's own)
         // The plate lines as segments with their direction.
         var segs = new List<(Vector3 a, Vector3 b)>();
         foreach (var line in lines)
@@ -71,7 +77,7 @@ internal static class Streams
         var taken = new List<Vector3>();  // every stream's samples so far, to keep apart from
         if (ring.Count == 0)
         {
-            note = "no points near the elbow's end";
+            note = $"no points near along {kSeedAlong:0.00}";
             return result;
         }
         var centre = ring.Aggregate(Vector3.Zero, (s, i) => s + points[i]) / ring.Count;
@@ -101,8 +107,9 @@ internal static class Streams
                 // Making no way toward the hand over the last 15 steps: caught (circling): it ends here.
                 alongs.Add(along);
                 if (alongs.Count > 15 && along - alongs[alongs.Count - 16] < 0.02f) break;
-                // The way on: along the arm, in the surface's plane ...
-                var forward = axis - n * Vector3.Dot(axis, n);
+                // The way on: along the arm (its own part's line there), in the surface's plane ...
+                var here = arm.Axis(along);
+                var forward = here - n * Vector3.Dot(here, n);
                 var want = forward.LengthSquared() > 1e-8f ? Vector3.Normalize(forward) : dir;
                 want = Vector3.Normalize(want * 0.45f + dir * 0.55f);  // momentum: no sharp turns
                 // ... drawn toward the nearest plate line and turned along it ...
@@ -123,7 +130,7 @@ internal static class Streams
                 {
                     // Only a line that runs along the arm steers: one round it (the heavy armour's cuff, round 8) made the streams
                     // circle the wrist.
-                    float alongness = Math.Abs(Vector3.Dot(lineDir, axis));
+                    float alongness = Math.Abs(Vector3.Dot(lineDir, here));
                     float w = (1f - bestD / kPull) * Math.Clamp((alongness - 0.35f) / 0.35f, 0f, 1f);
                     var tangentPull = pullTo - n * Vector3.Dot(pullTo, n);
                     if (tangentPull.LengthSquared() > 1e-8f) want += Vector3.Normalize(tangentPull) * kPullWeight * w;
@@ -186,7 +193,7 @@ internal static class Streams
             float target = -MathF.PI + (k + 0.5f) * 2f * MathF.PI / kStreams + (float)(rng.NextDouble() - 0.5) * 0.4f;
             int seedPoint = ring.OrderBy(i => Math.Abs(Wrap(Angle(points[i]) - target))).First();
             var branchOut = new List<(Vector3, Vector3)>();
-            var stream = March(points[seedPoint], axis, kEndAlong, k, true, branchOut);
+            var stream = March(points[seedPoint], axis, kEndAlong, k, true, branchOut);  // (axis: the seeds' way on)
             if (stream.Count >= 4)
             {
                 result.Add(stream);
@@ -203,7 +210,7 @@ internal static class Streams
                 }
             }
         }
-        note = $"{result.Count} streams ({branches} branches) of {totalLength:0} cm, {segs.Count} plate-line segments steering";
+        note = $"{result.Count} streams ({branches} branches) of {totalLength:0} cm from along {kSeedAlong:0.00}, {segs.Count} plate-line segments steering";
         return result;
     }
 

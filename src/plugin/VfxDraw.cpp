@@ -67,6 +67,7 @@ struct SpriteGpu {
 struct TrailGpu {
     float4 pts[8];
     float4 info;          // x width, y heat, z opacity, w palette
+    float4 zone[2];       // each point's zone coordinate (vr::vfx Trail `zone`, with the info's bit 17)
 };
 StructuredBuffer<SpriteGpu> sprites : register(t0);
 Texture2D<float4> sceneColour : register(t1);
@@ -133,6 +134,16 @@ float3 Heat(float h, uint p) {
     return lerp(Pal(p, 4), Pal(p, 3), h / 0.15);
 }
 float3 Heat(float h) { return Heat(h, 0); }
+
+// The arm's zones by their coordinate (vr::vfx ZoneAt: 0 cobalt, 1 the draw's violet, 2 magenta, 3 indigo; palettes 5, 0, 6, 7),
+// the two either side blended.
+float3 HeatZone(float h, float z) {
+    z = clamp(z, 0.0, 3.0);
+    float i = min(floor(z), 2.0);
+    uint a = i < 0.5 ? 5u : (i < 1.5 ? 0u : 6u);
+    uint b = i < 0.5 ? 0u : (i < 1.5 ? 6u : 7u);
+    return lerp(Heat(h, a), Heat(h, b), z - i);
+}
 
 float NearEyeFade(float depth) { return smoothstep(0.25, 0.70, depth); }
 float StreamNearFade(float depth) { return smoothstep(0.40, 1.60, depth); }
@@ -294,6 +305,7 @@ struct TrailOut {
     float depth : TEXCOORD2;
     float shade : TEXCOORD3;  // the point's share of the opacity (vr::vfx Trail `shade`), between points blended
     float dist : TEXCOORD4;   // metres along the line (vr::vfx Trail `along`)
+    float zone : TEXCOORD5;   // the arm's zone coordinate (bit 17)
 };
 static const float2 kStrip[6] = { float2(0, -1), float2(1, -1), float2(1, 1), float2(0, -1), float2(1, 1), float2(0, 1) };
 
@@ -327,6 +339,8 @@ TrailOut TrailVS(uint id : SV_VertexID) {
     float packed = t.pts[clamp(k, 0, 7)].w;  // millimetres along (whole), the shade (the fraction, halved)
     o.dist = floor(packed) * 0.001;
     o.shade = frac(packed) * 2.0;
+    int kz = clamp(k, 0, 7);
+    o.zone = t.zone[kz >> 2][kz & 3];
     return o;
 }
 
@@ -345,7 +359,10 @@ Out2 TrailPS(TrailOut i) {
     float fadeTail = even ? 1.0 : pow(saturate(1.0 - along), 1.6);
     uint p = pw & 7u;  // bit 8: nearOk
     float near = (pw & 8u) != 0u ? CloseFade(i.depth) : StreamNearFade(i.depth);
-    float3 light = Heat(heat, p) * (core * 0.55 + halo * 0.12) * fadeTail + (even ? 0.0 : 1.0) * Pal(p, 0) * core * pow(saturate(1.0 - along * 4.0), 3.0) * 0.25;
+    // Bit 17 (vr::vfx Trail `zoned`): the arm's zones blended along it, in place of the palette.
+    const bool zoned = (pw & 131072u) != 0u;
+    float3 tint = zoned ? HeatZone(heat, i.zone) : Heat(heat, p);
+    float3 light = tint * (core * 0.55 + halo * 0.12) * fadeTail + (even ? 0.0 : 1.0) * Pal(p, 0) * core * pow(saturate(1.0 - along * 4.0), 3.0) * 0.25;
     // Bit 32 (vr::vfx Trail `soft`): the light a vein gives off, a soft glow across with no line in it.
     if ((pw & 32u) != 0u) {
         float g = exp(-y * y * 3.2);
@@ -354,16 +371,17 @@ Out2 TrailPS(TrailOut i) {
             // drifting toward the hand at different speeds so the cloud changes shape as it goes; its edge wanders wider where it is
             // dense and thin where not, and it gathers in pockets with little between.
             float seed = float((pw >> 7u) & 1023u) * 0.1373;
-            float2 uv = float2(i.dist * 5.0 - params.x * 0.12, y * 0.22 + seed);
-            float n1 = noiseTex.SampleLevel(linearWrap, uv, 0).r;
-            float n2 = noiseTex.SampleLevel(linearWrap, uv * float2(2.1, 2.6) + float2(-params.x * 0.10, seed * 1.9), 0).g;
+            // (Coarse: the texture's finest octave at 2.1 times was millimetre grain, a speckled fringe: the judge, round 11.)
+            float2 uv = float2(i.dist * 3.2 - params.x * 0.08, y * 0.16 + seed);
+            float n1 = noiseTex.SampleLevel(linearWrap, uv, 0).a;
+            float n2 = noiseTex.SampleLevel(linearWrap, uv * float2(1.5, 1.7) + float2(-params.x * 0.07, seed * 1.9), 0).r;
             float n = n1 * 0.65 + n2 * 0.35;
             float spread = 0.40 + 1.05 * n;
             float yy = y / spread;
             float dense = smoothstep(0.34, 0.80, n);
             g = exp(-yy * yy * 2.2) * (0.03 + 1.9 * dense * dense) * (1.0 - y * y);
         }
-        light = Heat(heat, p) * g * 0.5;
+        light = tint * g * 0.5;
     }
     o.light = float4(light * i.info.z * i.shade * fade * near, 0.0);
     return o;
@@ -634,8 +652,9 @@ static_assert(sizeof(SpriteGpu) == 80);
 struct TrailGpu {
     float pts[8][4];
     float info[4];
+    float zone[2][4];
 };
-static_assert(sizeof(TrailGpu) == 144);
+static_assert(sizeof(TrailGpu) == 176);
 
 bool Compile(char const* entry, char const* target, ComPtr<ID3DBlob>& out, std::string* error) {
     ComPtr<ID3DBlob> errors;
@@ -1162,7 +1181,8 @@ void Renderer::Draw(ID3D11DeviceContext* context, ID3D11RenderTargetView* target
             }
             Set4(g.info, t.width, t.heat, t.opacity,
                 static_cast<float>((t.palette < vr::vfx::kPalettes ? t.palette : 0) | (t.nearOk != 0 ? 8 : 0) | (t.even != 0 ? 16 : 0) |
-                                   (t.soft != 0 ? 32 : 0) | (t.billow != 0 ? 64 : 0) | ((t.seed & 1023) << 7)));
+                                   (t.soft != 0 ? 32 : 0) | (t.billow != 0 ? 64 : 0) | ((t.seed & 1023) << 7) | (t.zoned != 0 ? 131072 : 0)));
+            for (int k = 0; k < vr::vfx::kTrailPoints; ++k) g.zone[k >> 2][k & 3] = t.zone[static_cast<std::size_t>(k)];
         }
         context->Unmap(trails_.Get(), 0);
     }
