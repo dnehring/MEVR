@@ -651,3 +651,21 @@ looks kind of cool, so I'd like to be able to test both" (the first overlay's en
   (skill perf-measurement) before release.
 - **Not yet:** the shells for players (MEVR Setup building them as it builds the body spheres, section 9's "Next"); ME3's shells;
   a fade in and out with the tile (the arm appears and goes at once).
+
+## The right arm's shell: the squad wheel's omni-tool watch (2026-12-03)
+
+The owner, of a watch drawn as an overlay quad under the squad's power wheel (the right stick click, docs/systems/powers.md): "it
+won't ever look cohesive. We did a lot of work on the biotic effects on the left hand, and you should be able to borrow from
+that". So the watch is this note's pipeline on the other arm.
+
+- **The shells:** `tools/rig/Shell.cs` takes `--side left|right` (`Side`; every `Left*` bone name built from it); the right arm's
+  file is `<mesh>.right.shell.bin` beside the left's. Built on the dev machine 2026-12-03 with `mevr-rig shell-all <BioGame>
+  --game LE2 --out <LOCALAPPDATA>/MEVR/rig/LE2/shells --side right` (105 meshes), LE1's the same (73). ME3: none yet, as the left.
+- **The mod:** game/ArmFxProbe `LoadPieces` (the left's loader made per side) and `TickWatch`: while
+  `squad_power_wheel::IsOpen()`, the pieces posed as the left's, only along 0.45-1.30 sent, header `kShellRight | kShellDorsal`,
+  layers `kSkinWatch`. `dorsal` is the left's cross product turned for the mirror, checked once against the right grip's +X (the
+  back of the right hand in OpenXR); log `armfx watch: the right arm's back from the rest pose agrees with the right controller`.
+- **The host:** plugin/Vfx keeps the right arm in a slot of its own (the left's skin and the watch can be drawn in one frame) and
+  draws `vfx::AppendWatch` (core/vr/VfxDash): `lights` Points in the Tech palette on the armour between `kWatchFrom` and
+  `kWatchTo`, a face on the back of the wrist, an emitter over it with a `Light`; `WatchEmitter` hands the emitter to
+  plugin/PowerWheel, whose light leaves from it. The look reads the host's squad-wheel view (its opening, its pick) directly.

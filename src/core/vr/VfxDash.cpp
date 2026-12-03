@@ -2994,4 +2994,138 @@ std::size_t AppendArmSkin(ArmShellHeader const& header, ShellPoint const* points
     return out.sprites.size() + out.trails.size() + static_cast<std::size_t>(out.emblemCount) - before;
 }
 
+namespace {
+XrVector3f CrossOf(XrVector3f a, XrVector3f b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+}  // namespace
+
+WatchPlace WatchPlaceOf(ShellPoint const* points, std::size_t count) {
+    WatchPlace place;
+    if (points == nullptr || count == 0) return place;
+    // The forearm's axis: from the middle of its elbow half's end to the middle of the band.
+    XrVector3f upper{}, lower{};
+    int uppers = 0, lowers = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        ShellPoint const& p = points[i];
+        if ((p.kind & kShellLine) != 0) continue;
+        if (p.along >= 0.50f && p.along <= 0.66f) upper = Add(upper, p.pos), ++uppers;
+        if (p.along >= kWatchFrom && p.along <= kWatchTo) lower = Add(lower, p.pos), ++lowers;
+    }
+    if (uppers < 6 || lowers < 6) return place;
+    upper = Mul(upper, 1.0f / static_cast<float>(uppers));
+    lower = Mul(lower, 1.0f / static_cast<float>(lowers));
+    if (Length(Sub(lower, upper)) < 0.02f) return place;
+    XrVector3f const axis = Normalize(Sub(lower, upper));
+    // The back of the wrist: the band's normals weighted by how far they face the arm's back (the rest pose's, so a turned wrist
+    // doesn't move it), square to the axis.
+    XrVector3f back{};
+    for (std::size_t i = 0; i < count; ++i) {
+        ShellPoint const& p = points[i];
+        if ((p.kind & kShellLine) != 0 || p.along < kWatchFrom || p.along > kWatchTo || p.dorsal < 40) continue;
+        back = Add(back, Mul(p.normal, static_cast<float>(p.dorsal) / 127.0f));
+    }
+    back = Sub(back, Mul(axis, Dot(back, axis)));
+    if (Length(back) < 1e-3f) return place;
+    back = Normalize(back);
+    // The face's centre: the band's point at kWatchFace furthest out along the back (from the band's middle).
+    XrVector3f const centre = lower;
+    std::size_t best = count;
+    float bestScore = -1e9f;
+    for (std::size_t i = 0; i < count; ++i) {
+        ShellPoint const& p = points[i];
+        if ((p.kind & kShellLine) != 0 || p.along < kWatchFrom || p.along > kWatchTo) continue;
+        float const score = Dot(Sub(p.pos, centre), back) * 40.0f + Dot(p.normal, back) - 6.0f * std::fabs(p.along - kWatchFace);
+        if (score > bestScore) bestScore = score, best = i;
+    }
+    if (best >= count) return place;
+    place.valid = true;
+    place.face = points[best].pos;
+    place.emitter = Add(place.face, Mul(back, 0.012f));
+    place.back = back;
+    place.axis = axis;
+    return place;
+}
+
+std::size_t AppendWatch(ShellPoint const* points, std::size_t count, XrVector3f eye, float timeS, WatchLook const& look, Frame& out,
+                        WatchPlace* place) {
+    WatchPlace const at = WatchPlaceOf(points, count);
+    if (place != nullptr) *place = at;
+    float const open = Ss(0.0f, 1.0f, look.open);
+    if (!at.valid || open <= 0.0f) return 0;
+    std::size_t const before = out.sprites.size();
+    Palette const tech = TechPalette();
+    XrVector3f const side = Normalize(CrossOf(at.axis, at.back));
+    float const flash = look.sincePick >= 0.0f && look.sincePick < 0.6f ? 1.0f - look.sincePick / 0.6f : 0.0f;
+    // The hologram's unsteadiness: the whole band a little, now and then (the gauntlet's own flicker).
+    float const flicker = 0.90f + 0.10f * Noise1(timeS * 11.0f, 7u);
+    constexpr float kCells = 14.0f;  // round the arm
+    constexpr float kSpan = kWatchTo - kWatchFrom;
+    // The light on the armour: the band in cells, a ring at each edge, a sweep running round it, the face; it powers up round the
+    // arm from the face both ways as the wheel opens.
+    for (std::size_t i = 0; i < count; ++i) {
+        ShellPoint const& p = points[i];
+        if ((p.kind & kShellLine) != 0 || p.along < kWatchFrom - 0.04f || p.along > kWatchTo + 0.04f) continue;
+        float const seen = Facing(p, eye);
+        if (seen < 0.05f) continue;
+        XrVector3f const r = Sub(p.normal, Mul(at.axis, Dot(p.normal, at.axis)));
+        float const angle = std::atan2(Dot(r, side), Dot(r, at.back));  // 0 at the face, +-pi under the wrist
+        float const reach = 1.0f - Ss(open * (kPi + 0.4f) - 0.4f, open * (kPi + 0.4f), std::fabs(angle));
+        if (reach <= 0.0f) continue;
+        float const u = (p.along - kWatchFrom) / kSpan;  // 0 the elbow's edge .. 1 the hand's
+        float const inside = Ss(-0.05f, 0.05f, u) * (1.0f - Ss(0.95f, 1.05f, u));
+        float const ring = std::exp(-(u * u) / 0.004f) + std::exp(-((u - 1.0f) * (u - 1.0f)) / 0.004f);
+        float cell = angle / (2.0f * kPi) * kCells + 0.5f;
+        cell -= std::floor(cell);
+        float const seam = Ss(0.0f, 0.14f, cell) * (1.0f - Ss(0.86f, 1.0f, cell));
+        float sweep = angle - std::fmod(timeS * 2.4f, 2.0f * kPi) + kPi;
+        sweep -= std::floor(sweep / (2.0f * kPi)) * 2.0f * kPi;
+        sweep -= kPi;
+        float const sweepLight = std::exp(-(sweep * sweep) / 0.18f);
+        float const faceDist = Length(Sub(p.pos, at.face));
+        float const face = 1.0f - Ss(0.008f, 0.020f, faceDist);
+        float light = inside * seam * (0.10f + 0.30f * sweepLight) + 0.55f * ring * (0.4f + 0.6f * seam) + face * (0.70f + 0.60f * flash);
+        light *= reach * open * flicker;
+        if (light < 0.01f) continue;
+        Sprite sp;
+        sp.kind = SpriteKind::Point;
+        sp.pos = Add(p.pos, Mul(p.normal, 0.001f));
+        sp.size = 0.007f + 0.005f * face;
+        sp.colour = Scaled(face > 0.5f ? tech.hot : tech.bright, 0.22f * light, Ss(0.10f, 0.4f, seen));
+        sp.nearOk = 1;
+        sp.lights = 1;
+        sp.bloom = 0.6f;
+        out.sprites.push_back(sp);
+    }
+    // The armour's plate lines through the band: traces of light.
+    for (std::size_t i = 0; i < count; ++i) {
+        ShellPoint const& p = points[i];
+        if ((p.kind & kShellLine) == 0 || p.along < kWatchFrom || p.along > kWatchTo || Facing(p, eye) < 0.1f) continue;
+        Sprite sp;
+        sp.kind = SpriteKind::Point;
+        sp.pos = Add(p.pos, Mul(p.normal, 0.0015f));
+        sp.size = 0.0028f;
+        sp.colour = Scaled(tech.bright, 0.55f * open * flicker, 1.0f);
+        sp.nearOk = 1;
+        sp.glowOnly = 1;
+        out.sprites.push_back(sp);
+    }
+    // The emitter over the face: a hot core in a soft halo, and real light on what is round it.
+    if (Dot(Sub(eye, at.emitter), at.back) > -0.02f) {
+        Sprite core;
+        core.kind = SpriteKind::Point;
+        core.pos = at.emitter;
+        core.size = 0.006f + 0.004f * flash;
+        core.colour = Scaled(tech.hot, (0.9f + 0.8f * flash) * open * flicker, 1.0f);
+        core.nearOk = 1;
+        core.glowOnly = 1;
+        out.sprites.push_back(core);
+        Sprite halo = core;
+        halo.size = 0.030f + 0.012f * flash;
+        halo.colour = Scaled(tech.biotic, (0.18f + 0.20f * flash) * open, 1.0f);
+        halo.bloom = 0.5f;
+        out.sprites.push_back(halo);
+    }
+    AddLight(out, Add(at.emitter, Mul(at.back, 0.02f)), tech.bright, (0.40f + 0.50f * flash) * open, 0.14f);
+    return out.sprites.size() - before;
+}
+
 }  // namespace mevr::vr::vfx

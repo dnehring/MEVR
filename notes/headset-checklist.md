@@ -287,10 +287,10 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   does it light without passing a power on the way? The right stick: part way lights a power, pushed to the rim and held a
   quarter second lights the weapon beyond it; does the depth feel right, and does a quick flick still land on a power? (3) A on a weapon: does the squadmate
   switch (ME1 with Shepard's gun out and away; ME2; ME3), the game run again, the wheel close? A on the one in hand: a red flash.
-  (4) The watch, now the omni-tool's wrist segment (gold slabs, the upright ring): does it read as part of the gauntlet, sit on
-  Shepard's drawn right forearm (not inside it, not floating), turn readably toward you, and does the light read as coming from
-  it as the hand moves? Claude alone (2026-12-03, ME2 fake headset): the wheel, the weapons' band and the watch drawn; the first
-  watch sat at the controller beside the drawn hand, moved onto the drawn forearm since.
+  (4) The watch, now the omni-tool's orange lit on the armour of Shepard's right wrist (as the left arm's skin, no overlay): does
+  it read as an omni-tool wrist watch on the armour, power up round the arm as the wheel opens, flash at a pick, and does the
+  wheel's light read as leaving its emitter as the hand moves? Claude alone (2026-12-03, ME2 fake headset): the wheel opened by
+  the right stick click at the right hand, picked by the stick into the weapons' band; the overlay watch replaced the same day.
 - [ ] 2026-12-02 **ME2: individual cooldowns** (docs/systems/powers.md "Individual cooldowns on ME2 and ME3", research/107; on by
   default, `[PowerWheel] individualCooldowns`): in a fight with a biotic or tech class, cast one power and at once another: does
   the second cast, each recharging on its own (the wheel's tiles, the wrist's ring per gesture)? Does combat feel too generous

@@ -36,7 +36,8 @@ void SetHand(vr::vfx::HandEvent const* hand);
 // of two slots (ME3's Double Throw), drawn while under 250 ms old, each in its own palette. Null forgets both. Any thread.
 void SetBolt(vr::vfx::bolt::Event const* event);
 // HostServices v52 setArmShell: the biotic arm's posed shell this tick (research/106 sections 9 and 10), drawn as `header` says
-// (the fit check's dots or the biotic skin) while under 250 ms old. Null or no points forgets it. Any thread.
+// (the fit check's dots or the biotic skin) while under 250 ms old. Null or no points forgets it. A header with kShellRight is the
+// right arm's (the omni-tool watch, its own slot: no points forgets only it). Any thread.
 void SetArmShell(vr::vfx::ArmShellHeader const* header, vr::vfx::ShellPoint const* points, std::uint32_t count);
 
 // Render thread: draws the fresh dash into `image` (an eye's swapchain image, just filled) as the eye at `pose` with `fov` sees
@@ -48,6 +49,10 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
 // offset in the game's world units to add to the game's camera at `camera` so the view sweeps from A to B before the game's
 // teleport. `replay` (the frame's second pass) returns the first pass's answer. Zero while no dash is fresh or [Vfx] on = 0.
 void ViewMove(bool replay, float const camera[3], float out[3]);
+
+// Where the right wrist's omni-tool watch (SetArmShell with kShellRight, drawn by DrawEye) last had its emitter, in tracking space:
+// the squad's power wheel's light leaves from it (plugin/PowerWheel). False when it wasn't drawn in the last 250 ms. Any thread.
+bool WatchEmitter(XrVector3f& out);
 
 // [Vfx] on (read once). Any thread.
 bool Enabled();

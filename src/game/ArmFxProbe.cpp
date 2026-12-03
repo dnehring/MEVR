@@ -16,6 +16,7 @@
 #include "game/OmniTool.hpp"
 #include "game/PowerVfx.hpp"
 #include "game/PowerWheel.hpp"
+#include "game/SquadPowerWheel.hpp"
 #include "game/ViewAnchor.hpp"
 #include "game/Player.hpp"
 #include "ue3/Handles.hpp"
@@ -34,6 +35,7 @@
 #include <functional>
 #include <optional>
 #include <set>
+#include <span>
 #include <sstream>
 #include <vector>
 
@@ -444,14 +446,14 @@ struct ShellState {
 };
 ShellState gShell;
 
-std::filesystem::path ShellPath(std::string const& mesh) {
+std::filesystem::path ShellPath(std::string const& mesh, std::wstring_view ending = L".shell.bin") {
     wchar_t* local = nullptr;
     std::size_t length = 0;
     if (_wdupenv_s(&local, &length, L"LOCALAPPDATA") != 0 || local == nullptr) {
         return {};
     }
     std::filesystem::path path = std::filesystem::path(local) / L"MEVR" / L"rig" / MEVR_GAME_NAME_W / L"shells" /
-                                 std::filesystem::path(std::wstring(mesh.begin(), mesh.end()) + L".shell.bin");
+                                 std::filesystem::path(std::wstring(mesh.begin(), mesh.end()) + std::wstring(ending));
     std::free(local);
     return path;
 }
@@ -489,16 +491,16 @@ std::uint8_t KindOf(std::string const& bone) {
     return 3;
 }
 
-void LoadShells(ue3::Object* component, ue3::Object* asset) {
-    gShell.asset = asset;
-    gShell.pieces.clear();
-    gShell.missing.clear();
+// The shell pieces of what `asset` wears for one arm (`right`: `mevr-rig shell --side right`'s <mesh>.right.shell.bin), bound to
+// the body's skeleton, each point's `dorsal` from the rest pose. False: the skeleton is unreadable.
+bool LoadPieces(ue3::Object* component, ue3::Object* asset, bool right, std::vector<ShellPiece>& pieces, std::vector<std::string>& missing,
+                bool& dorsalKnown) {
+    pieces.clear();
+    missing.clear();
+    dorsalKnown = false;
     auto const skeleton = engine::skeleton::ReadRefSkeleton(component);
-    if (!skeleton) {
-        gShell.why = "the body's skeleton is unreadable";
-        return;
-    }
-    // The rest pose in the component's space, and the back of the left hand in it (out of the hand's back across its finger roots):
+    if (!skeleton) return false;
+    // The rest pose in the component's space, and the back of the hand in it (out of the hand's back across its finger roots):
     // each point's `dorsal` is its rest normal along that, the same however the wrist turns.
     std::size_t const boneCount = skeleton->local.size();
     std::vector<ik::Transform> rest(boneCount);
@@ -514,24 +516,23 @@ void LoadShells(ue3::Object* component, ue3::Object* asset) {
         return std::nullopt;
     };
     std::optional<ik::Vec3> back;
-    gShell.dorsalKnown = false;
-    gShell.dorsalChecked = false;
-    gShell.dorsalSign = 1;
     {
-        auto const wrist = boneAt("LeftWrist"), mid = boneAt("LeftMiddleFinger"), idx = boneAt("LeftIndexFinger"),
-                   pink = boneAt("LeftPinkFinger");
+        char const* const side = right ? "Right" : "Left";
+        auto const wrist = boneAt(std::format("{}Wrist", side).c_str()), mid = boneAt(std::format("{}MiddleFinger", side).c_str()),
+                   idx = boneAt(std::format("{}IndexFinger", side).c_str()), pink = boneAt(std::format("{}PinkFinger", side).c_str());
         if (wrist && mid && idx && pink) {
             // In tracking space (right-handed) fingers x (index - pinky) is out of the left palm (game/PowerVfx); the game's space is
-            // left-handed, so here the same product is out of the back. The drawn palm checks the sign once (Tick).
+            // left-handed, so here the same product is out of the back. The right hand is the mirror: out of its palm, so turned. The
+            // drawn hand checks the sign once (Tick, TickWatch).
             ik::Vec3 const n = ik::Cross(*mid - *wrist, *idx - *pink);
-            if (ik::Length(n) > 1e-6) back = ik::Normalize(n);
+            if (ik::Length(n) > 1e-6) back = ik::Normalize(right ? n * -1.0 : n);
         }
     }
     for (std::string const& mesh : WornMeshes(asset)) {
-        std::filesystem::path const path = ShellPath(mesh);
+        std::filesystem::path const path = ShellPath(mesh, right ? L".right.shell.bin" : L".shell.bin");
         std::ifstream in(path, std::ios::binary);
         if (!in) {
-            gShell.missing.push_back(mesh);
+            missing.push_back(mesh);
             continue;
         }
         std::string const bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -539,7 +540,7 @@ void LoadShells(ue3::Object* component, ue3::Object* asset) {
         auto parsed = vr::arm_shell::Parse(bytes, &why);
         if (!parsed) {
             log::Warn("armfx shell: {} is unreadable ({})", ini::Utf8(path), why);
-            gShell.missing.push_back(mesh + " (unreadable)");
+            missing.push_back(mesh + " (unreadable)");
             continue;
         }
         ShellPiece piece;
@@ -565,17 +566,28 @@ void LoadShells(ue3::Object* component, ue3::Object* asset) {
                 double const d = std::clamp(ik::Dot(resting.normals[i], *back), -1.0, 1.0);
                 piece.dorsal[i] = static_cast<std::int8_t>(std::lround(d * 127.0));
             }
-            gShell.dorsalKnown = true;
+            dorsalKnown = true;
         }
         int const bound = static_cast<int>(std::count_if(piece.bound.begin(), piece.bound.end(), [](int b) { return b >= 0; }));
         std::size_t samples = 0;
         for (auto const& line : parsed->lines) samples += line.size();
-        log::Info("armfx shell: {} (version {}, {} points, {} triangles, {} edges; plate lines: {} in the mesh, {} in the normal map of {} "
-                  "samples; {} of {} bones on this skeleton; made from a mesh of {} bones, this one has {})", mesh, parsed->version,
-            parsed->Points(), parsed->triangles.size() / 3, piece.edges.size(), parsed->chains.size(), parsed->lines.size(), samples, bound,
+        log::Info("armfx shell: {}{} (version {}, {} points, {} triangles, {} edges; plate lines: {} in the mesh, {} in the normal map of {} "
+                  "samples; {} of {} bones on this skeleton; made from a mesh of {} bones, this one has {})",
+            mesh, right ? " (the right arm)" : "", parsed->version, parsed->Points(), parsed->triangles.size() / 3, piece.edges.size(), parsed->chains.size(), parsed->lines.size(), samples, bound,
             piece.bound.size(), parsed->bones, skeleton->names.size());
         piece.shell = std::move(*parsed);
-        gShell.pieces.push_back(std::move(piece));
+        pieces.push_back(std::move(piece));
+    }
+    return true;
+}
+
+void LoadShells(ue3::Object* component, ue3::Object* asset) {
+    gShell.asset = asset;
+    gShell.dorsalChecked = false;
+    gShell.dorsalSign = 1;
+    if (!LoadPieces(component, asset, false, gShell.pieces, gShell.missing, gShell.dorsalKnown)) {
+        gShell.why = "the body's skeleton is unreadable";
+        return;
     }
     gShell.why = gShell.pieces.empty() ? "no shell file for what Shepard wears (mevr-rig shell-all)" : "on";
 }
@@ -746,11 +758,141 @@ std::string ShellCommand(std::istringstream& words) {
     return report;
 }
 
+// ---- The omni-tool watch on the right wrist (2026-12-03) ----------------------------------------------------------------------
+// While the squad's power wheel is open, the right arm's shell of what Shepard wears (`mevr-rig shell-all --side right`:
+// <mesh>.right.shell.bin) posed with the body's SpaceBases as the left's and sent with kShellRight and kSkinWatch: the host lights
+// the omni-tool's orange on the armour round the forearm's end (vr::vfx::AppendWatch, the owner: "borrow from" the biotic arm, not
+// an overlay) and the wheel's light leaves from its emitter. Only the forearm's far half and the hand are sent.
+struct WatchState {
+    ue3::Object* asset = nullptr;
+    std::vector<ShellPiece> pieces;
+    std::vector<std::string> missing;
+    bool dorsalKnown = false;
+    int dorsalSign = 1;
+    bool dorsalChecked = false;
+    bool sent = false;
+    bool open = false;
+    std::vector<vr::vfx::ShellPoint> dots;
+    std::vector<vr::arm_shell::LineVertex> lineVertices;
+    vr::arm_shell::Posed posed;
+    std::vector<ik::Transform> pose;
+};
+WatchState gWatch;
+constexpr float kWatchSendFrom = 0.45f;  // along: from the forearm's middle (the axis needs it) ...
+constexpr float kWatchSendTo = 1.30f;    // ... to the hand's knuckles (the back of the hand checks the sign)
+
+void TickWatch(ShellPublish publish) {
+    bool const open = squad_power_wheel::IsOpen() && publish != nullptr;
+    if (open != gWatch.open) {
+        gWatch.open = open;
+        if (open) {
+            log::Info("armfx watch: the squad's power wheel is open: the omni-tool watch on the right arm{}",
+                gWatch.asset != nullptr && gWatch.pieces.empty() ? " (no right-arm shell for what Shepard wears: the wheel's light from the wrist)"
+                                                                  : "");
+        }
+    }
+    if (!open) {
+        if (gWatch.sent && publish != nullptr) {
+            vr::vfx::ArmShellHeader header;
+            header.flags = vr::vfx::kShellRight;
+            publish(&header, nullptr, 0);  // the host forgets the right arm's
+        }
+        gWatch.sent = false;
+        return;
+    }
+    ue3::Object* const pawn = Pawn();
+    ue3::Object* const component = ObjectField(pawn, "Mesh");
+    ue3::Object* const asset = ObjectField(component, "SkeletalMesh");
+    if (pawn == nullptr || component == nullptr || asset == nullptr || !ue3::runtime::IsAlive(component)) return;
+    if (asset != gWatch.asset) {
+        gWatch.asset = asset;
+        gWatch.dorsalChecked = false;
+        gWatch.dorsalSign = 1;
+        if (!LoadPieces(component, asset, true, gWatch.pieces, gWatch.missing, gWatch.dorsalKnown)) gWatch.pieces.clear();
+        for (std::string const& mesh : gWatch.missing) log::Info("armfx watch: no right-arm shell for {}", mesh);
+    }
+    std::span<engine::skeleton::BoneAtom> const bases = engine::skeleton::SpaceBases(component);
+    std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
+    if (bases.empty() || gWatch.pieces.empty() || !gWatch.dorsalKnown || !frame) return;
+    gWatch.pose.resize(bases.size());
+    for (std::size_t i = 0; i < bases.size(); ++i) gWatch.pose[i] = engine::skeleton::ToTransform(bases[i]);
+    ik::Affine const toWorld = engine::skeleton::LocalToWorld(component);
+    gWatch.dots.clear();
+    auto toPoint = [&](ik::Vec3 p, ik::Vec3 n, std::uint8_t kind, float along, float lineDistUnits, std::int8_t dorsal) {
+        if (along < kWatchSendFrom || along > kWatchSendTo) return;
+        ik::Vec3 const at = ik::TransformPoint(toWorld, p + n * 0.3);  // 3 mm out, as the left arm's skin
+        ik::Vec3 const dir = ik::TransformDirection(toWorld, n);
+        vr::vfx::ShellPoint dot;
+        dot.pos = engine::ToTracking(*frame, engine::UnrealVector{at.x, at.y, at.z});
+        dot.normal = engine::DirectionToTracking(*frame, engine::UnrealVector{dir.x, dir.y, dir.z});
+        dot.kind = kind;
+        dot.dorsal = static_cast<std::int8_t>(gWatch.dorsalSign * dorsal);
+        dot.along = along;
+        dot.lineDist = lineDistUnits / static_cast<float>(engine::kUnitsPerMeter);
+        gWatch.dots.push_back(dot);
+    };
+    for (ShellPiece const& piece : gWatch.pieces) {
+        vr::arm_shell::Pose(piece.shell, piece.bound, gWatch.pose, gWatch.posed);
+        vr::arm_shell::Shell const& s = piece.shell;
+        auto dorsalOf = [&](std::size_t i) { return i < piece.dorsal.size() ? piece.dorsal[i] : std::int8_t{0}; };
+        for (std::size_t i = 0; i < gWatch.posed.points.size(); ++i) {
+            toPoint(gWatch.posed.points[i], gWatch.posed.normals[i], i < piece.pointKind.size() ? piece.pointKind[i] : 3,
+                i < s.along.size() ? s.along[i] : 0.0f, i < s.lineDist.size() ? s.lineDist[i] : 1e3f, dorsalOf(i));
+        }
+        gWatch.lineVertices.clear();
+        vr::arm_shell::LineVertices(s, gWatch.posed, true, gWatch.lineVertices);
+        for (vr::arm_shell::LineVertex const& v : gWatch.lineVertices) {
+            std::uint8_t const part = v.corner < piece.pointKind.size() ? piece.pointKind[v.corner] : 3;
+            toPoint(v.pos, v.normal,
+                static_cast<std::uint8_t>(part | vr::vfx::kShellLine | (v.start ? vr::vfx::kShellLineStart : 0) |
+                                          (v.stream ? vr::vfx::kShellStream : 0)),
+                v.corner < s.along.size() ? s.along[v.corner] : 0.0f, 0.0f, dorsalOf(v.corner));
+        }
+    }
+    // The rest pose's back checked once against the right controller: OpenXR's grip +X is the user's right, the back of the right
+    // hand; the hand's points marked as its back must face that way, else every mark's sign flips.
+    if (!gWatch.dorsalChecked) {
+        vr::controllers::State const controllers = vr::controllers::Latest();
+        if (controllers.active && controllers.right.gripValid) {
+            XrQuaternionf const q = controllers.right.grip.orientation;
+            // The grip's +X turned into tracking space.
+            XrVector3f const x{1.0f - 2.0f * (q.y * q.y + q.z * q.z), 2.0f * (q.x * q.y + q.w * q.z), 2.0f * (q.x * q.z - q.w * q.y)};
+            double agree = 0.0;
+            int counted = 0;
+            for (vr::vfx::ShellPoint const& d : gWatch.dots) {
+                if ((d.kind & vr::vfx::kShellLine) != 0 || d.along < 1.1f || std::abs(d.dorsal) < 64) continue;
+                double const facing = d.normal.x * x.x + d.normal.y * x.y + d.normal.z * x.z;
+                agree += d.dorsal > 0 ? facing : -facing;
+                ++counted;
+            }
+            if (counted >= 20) {
+                gWatch.dorsalChecked = true;
+                if (agree < 0.0) {
+                    gWatch.dorsalSign = -gWatch.dorsalSign;
+                    for (vr::vfx::ShellPoint& d : gWatch.dots) d.dorsal = static_cast<std::int8_t>(-d.dorsal);
+                }
+                log::Info("armfx watch: the right arm's back from the rest pose {} the right controller ({} of the hand's points, {:.2f} "
+                          "each){}", agree < 0.0 ? "disagreed with" : "agrees with", counted, std::abs(agree) / counted,
+                    agree < 0.0 ? ": its sign turned" : "");
+            }
+        }
+    }
+    if (gWatch.dots.empty()) return;
+    vr::vfx::ArmShellHeader header;
+    header.mode = 1;
+    header.layers = vr::vfx::kSkinWatch;
+    header.flags = static_cast<std::uint8_t>(vr::vfx::kShellRight | vr::vfx::kShellDorsal);
+    publish(&header, gWatch.dots.data(), static_cast<std::uint32_t>(gWatch.dots.size()));
+    if (!gWatch.sent) log::Info("armfx watch: {} points of the right forearm's end sent", gWatch.dots.size());
+    gWatch.sent = true;
+}
+
 }  // namespace
 
 bool PlayerArmReady() { return gShell.asset == nullptr || !gShell.pieces.empty(); }
 
 void Tick(ShellPublish publishShell) {
+    TickWatch(publishShell);
     // The player's arm (the new design; the owner, 2026-12-02): the layers game/PowerWheel asks for this tick (none with no gesture
     // tile equipped: the arm as it is), the biotic skin at full strength, 3 mm out, as the owner judged it; the console's test wins.
     std::uint8_t const playerLayers = gShell.on ? std::uint8_t{0} : power_wheel::ArmMetersNow().shellLayers;

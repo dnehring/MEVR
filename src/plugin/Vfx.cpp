@@ -6,6 +6,7 @@
 #include "core/vr/DepthLayer.hpp"
 #include "core/vr/SettingsFile.hpp"
 #include "core/vr/VfxBolt.hpp"
+#include "core/vr/SquadPowerWheel.hpp"
 #include "core/vr/VfxDash.hpp"
 #include "plugin/DepthCapture.hpp"
 #include "plugin/MetricStereo.hpp"
@@ -16,6 +17,7 @@
 #include <d3d11_1.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -60,6 +62,14 @@ std::vector<kit::ShellPoint> gShell;
 kit::ArmShellHeader gShellHeader{};
 std::uint64_t gShellMs = 0;
 bool gToldShell = false;
+// The right arm's shell (kShellRight: the squad's power wheel's omni-tool watch, 2026-12-03), under gMutex; where its emitter was
+// last drawn (the wheel's light leaves from it: plugin/PowerWheel asks WatchEmitter).
+std::vector<kit::ShellPoint> gRightShell;
+kit::ArmShellHeader gRightShellHeader{};
+std::uint64_t gRightShellMs = 0;
+XrVector3f gWatchEmitter{};
+std::uint64_t gWatchEmitterMs = 0;
+bool gToldWatch = false;
 std::atomic<std::uint64_t> gBoltsSeen{0};
 std::atomic<std::uint64_t> gWantDepthUntilMs{0};   // the depth capture runs until then (a fresh, active dash)
 
@@ -143,6 +153,8 @@ bool gFrameBolts = false;  // ... and a bolt's
 bool gFrameShell = false;  // ... and the arm's shell's dots or skin
 std::vector<kit::ShellPoint> gShellCopy;  // the render thread's copy of gShell ...
 kit::ArmShellHeader gShellHeaderCopy{};   // ... and of its header
+bool gFrameWatch = false;  // ... and the right wrist's omni-tool watch
+std::vector<kit::ShellPoint> gRightShellCopy;  // the render thread's copy of gRightShell
 
 // What it did, for the log and the snapshot.
 std::atomic<std::uint64_t> gDraws{0};
@@ -348,6 +360,17 @@ void SetBolt(kit::bolt::Event const* event) {
 
 void SetArmShell(kit::ArmShellHeader const* header, kit::ShellPoint const* points, std::uint32_t count) {
     std::lock_guard<std::mutex> lock(gMutex);
+    if (header != nullptr && header->size == sizeof(kit::ArmShellHeader) && (header->flags & kit::kShellRight) != 0) {
+        if (points == nullptr || count == 0 || count > 40000) {
+            gRightShell.clear();
+            return;
+        }
+        gRightShellHeader = *header;
+        gRightShell.assign(points, points + count);
+        gRightShellMs = NowMs();
+        gWantDepthUntilMs.store(std::max(gWantDepthUntilMs.load(), gRightShellMs + 500));
+        return;
+    }
     if (header == nullptr || header->size != sizeof(kit::ArmShellHeader) || points == nullptr || count == 0 || count > 40000) {
         gShell.clear();
         return;
@@ -427,6 +450,13 @@ bool Enabled() {
     return gSettings.on;
 }
 
+bool WatchEmitter(XrVector3f& out) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    if (gWatchEmitterMs == 0 || NowMs() - gWatchEmitterMs > kFreshMs) return false;
+    out = gWatchEmitter;
+    return true;
+}
+
 bool WantsDepth() {
     return gSettings.on && NowMs() < gWantDepthUntilMs.load();
 }
@@ -458,7 +488,7 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
     std::uint64_t handMs = 0;
     bool haveEvent = false, haveHand = false;
     BoltSlot bolts[kBoltSlots];
-    std::uint64_t shellMs = 0;
+    std::uint64_t shellMs = 0, rightShellMs = 0;
     {
         std::lock_guard<std::mutex> lock(gMutex);
         haveEvent = gHaveEvent;
@@ -471,8 +501,11 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
         shellMs = gShellMs;
         if (eye == 0 || gShellCopy.size() != gShell.size()) gShellCopy = gShell;
         gShellHeaderCopy = gShellHeader;
+        rightShellMs = gRightShellMs;
+        if (eye == 0 || gRightShellCopy.size() != gRightShell.size()) gRightShellCopy = gRightShell;
     }
     bool const shellLive = gSettings.on && !gShellCopy.empty() && now - shellMs <= kFreshMs;
+    bool const watchLive = gSettings.on && !gRightShellCopy.empty() && now - rightShellMs <= kFreshMs;
     bool dashLive = gSettings.on && haveEvent && event.active != 0 && now - eventMs <= kFreshMs;
     bool const handLive = gSettings.on && haveHand && hand.visible != 0 && now - handMs <= kFreshMs;
     bool boltLive[kBoltSlots] = {};
@@ -482,7 +515,7 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
         anyBolt = anyBolt || boltLive[i];
     }
     bool warm = false;
-    if (!dashLive && !handLive && !anyBolt && !shellLive) {
+    if (!dashLive && !handLive && !anyBolt && !shellLive && !watchLive) {
         if (gWarmed || !gSettings.on || gCompile.load() != 2) {
             return;
         }
@@ -536,6 +569,29 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
                            ? kit::AppendArmSkin(gShellHeaderCopy, gShellCopy.data(), gShellCopy.size(), pose.position,
                                  static_cast<float>(static_cast<double>(now % 100000) / 1000.0), gKit, gFrame) > 0
                            : kit::AppendShell(gShellCopy.data(), gShellCopy.size(), pose.position, gFrame) > 0);
+        // The right wrist's omni-tool watch under the squad's power wheel (kShellRight, 2026-12-03): powered up with the wheel's
+        // opening, its face flashing at each new pick; its emitter kept for the wheel's light.
+        gFrameWatch = false;
+        if (watchLive) {
+            vr::squad_power_wheel::View const wheel = vr::squad_power_wheel::Latest();
+            kit::WatchLook look;
+            look.open = wheel.open != 0 ? std::clamp(wheel.openFor / 0.25f, 0.0f, 1.0f) : 1.0f;
+            look.sincePick = wheel.open != 0 && wheel.selected >= 0 ? wheel.selectedFor : 1e3f;
+            kit::WatchPlace place;
+            gFrameWatch = kit::AppendWatch(gRightShellCopy.data(), gRightShellCopy.size(), pose.position,
+                              static_cast<float>(static_cast<double>(now % 100000) / 1000.0), look, gFrame, &place) > 0;
+            if (place.valid) {
+                std::lock_guard<std::mutex> lock(gMutex);
+                gWatchEmitter = place.emitter;
+                gWatchEmitterMs = now;
+            }
+            if (!gToldWatch) {
+                gToldWatch = true;
+                log::Info("vfx: the omni-tool watch on the right arm's shell: {} ({} points; emitter at ({:.2f}, {:.2f}, {:.2f}) m)",
+                    place.valid ? "drawn" : "no place on it (no forearm or no back of the wrist)", gRightShellCopy.size(),
+                    place.emitter.x, place.emitter.y, place.emitter.z);
+            }
+        }
         // Each fresh choice of the arm's badges' places (research/106 stage 4): where and how, once.
         static std::uint32_t loggedBadges = 0;
         if (kit::LastBadgeNote().serial != loggedBadges) {
@@ -547,7 +603,7 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
         gFrameValid = true;
     }
     dashLive = gFrameDash;
-    if (!warm && !dashLive && !gFrameHand && !gFrameBolts && !gFrameShell) {
+    if (!warm && !dashLive && !gFrameHand && !gFrameBolts && !gFrameShell && !gFrameWatch) {
         return;
     }
     ComPtr<ID3D11Device> device;

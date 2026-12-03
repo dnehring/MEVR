@@ -10,7 +10,8 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 - **The squad's power wheel (the right stick click) now switches your squadmates' weapons too.** Each squadmate's weapons sit
   in a band of their own beyond their powers, marked differently from the powers, with the one they hold edged in orange.
   Reach out to one, or push the right stick all the way toward it and hold a moment, and press A. The wheel's light now comes
-  from the omni-tool's wrist segment on your right forearm, as the left hand's wheel comes from the omni-tool.
+  from an omni-tool watch lit on the armour of Shepard's right wrist, the same light as the left arm's tech powers, as the
+  left hand's wheel comes from the omni-tool.
 - **Mass Effect 2 and 3, first-person conversations: a conversation that starts right after a movie now continues in first
   person.** It used to stay on the 3D screen to its end (Lazarus's shuttle ride with Miranda and Jacob). It now starts on the
   screen and moves into first person under one fade once the world is drawn and nothing is still loading. You sit in Shepard's

@@ -388,6 +388,9 @@ inline constexpr std::uint8_t kShellDorsal = 1u;  // ArmShellHeader::flags
 // ArmShellHeader::flags: the Tech tile's powers on the arm (the owner, 2026-12-02: the tech powers show the omni-tool, with the same
 // countdown badges): the game's own omni-tool on it (the mod asks for it), the same badges in its orange, none of the biotic energy.
 inline constexpr std::uint8_t kShellTech = 2u;
+// ArmShellHeader::flags: the right arm's shell (`mevr-rig shell --side right`), the host's second slot beside the left's: the squad's
+// power wheel's omni-tool watch (kSkinWatch, AppendWatch). A host older than 2026-12-03 takes it for the left arm's.
+inline constexpr std::uint8_t kShellRight = 4u;
 inline constexpr std::uint8_t kShellPart = 7u;
 inline constexpr std::uint8_t kShellStream = 32u;  // with kShellLine: a channel's vertex (the shell's streams), not a plate line's
 inline constexpr std::uint8_t kShellLine = 64u;
@@ -402,6 +405,10 @@ inline constexpr std::uint8_t kSkinBands = 8u;     // stage 4: the powers' refil
 // v2's energy (the owner, 2026-12-02, photos of his own arm: "The energy going around my arm in the same pattern"): strands of light
 // spiralling round the arm from the elbow to the hand, crossing, in place of stage 1's veins (kSkinChannels, kept).
 inline constexpr std::uint8_t kSkinSwirl = 16u;
+// The omni-tool watch on the right wrist (the owner, 2026-12-03: the squad's power wheel's light "coming from an omni wrist watch";
+// an overlay drawn over the arm "won't ever look cohesive ... borrow from" the biotic arm): the omni-tool's orange laid on Shepard's
+// own armour round the forearm's end as the left arm's skin lights its plates (AppendWatch). With kShellRight.
+inline constexpr std::uint8_t kSkinWatch = 32u;
 // Stage 4 (the owner, 2026-12-01: "the refill meter for each power"): the arm in a band per power on the hand (the gesture powers,
 // in the gestures' order; one where the game shares one cooldown), the hand's end first, each band's energy filled from its
 // shoulder end toward the hand as far as that power has recharged.
@@ -439,6 +446,32 @@ std::size_t AppendShell(ShellPoint const* points, std::size_t count, XrVector3f 
 // `timeS`. Returns the sprites and ribbons appended.
 std::size_t AppendArmSkin(ArmShellHeader const& header, ShellPoint const* points, std::size_t count, XrVector3f eye, float timeS,
                           Settings const& settings, Frame& out);
+
+// ---- The omni-tool watch (kSkinWatch; 2026-12-03) ---------------------------------------------------------------------------
+// The squad's power wheel at the right hand takes its light from a watch on the right wrist, the left wheel's omni-tool display's
+// mirror. It is the right arm's shell lit, not a picture: a band of the omni-tool's orange round the forearm's end (kWatchFrom ..
+// kWatchTo along the arm, short of the wrist joint), lighting the armour under it in cells with a bright ring at each edge, a lit
+// face on the back of the wrist and a hot emitter over it, where the wheel's light leaves from.
+inline constexpr float kWatchFrom = 0.80f;
+inline constexpr float kWatchTo = 0.96f;
+inline constexpr float kWatchFace = 0.88f;
+struct WatchLook {
+    float open = 1.0f;       // 0..1 how far it has powered up (the wheel's opening): the band fills round from the face
+    float sincePick = 1e3f;  // seconds since a tile was lit: the face flashes
+};
+struct WatchPlace {
+    bool valid = false;
+    XrVector3f face{};       // the armour at the face's centre, on the back of the wrist
+    XrVector3f emitter{};    // over it: where the wheel's light leaves from
+    XrVector3f back{};       // out of the face (unit)
+    XrVector3f axis{};       // along the forearm toward the hand (unit)
+};
+// Where the watch sits on a posed right-arm shell: the band's points facing the arm's back (`dorsal`) and the forearm's axis.
+// Invalid without enough of the forearm or without `dorsal`.
+WatchPlace WatchPlaceOf(ShellPoint const* points, std::size_t count);
+// Appends the watch's light on the shell at the host's time `timeS`. Returns the sprites appended; `place` (may be null) its place.
+std::size_t AppendWatch(ShellPoint const* points, std::size_t count, XrVector3f eye, float timeS, WatchLook const& look, Frame& out,
+                        WatchPlace* place = nullptr);
 
 // The dash's frame from A and B: `forward` along the floor from A to B (unit), `length` A to B along it.
 struct DashFrame {

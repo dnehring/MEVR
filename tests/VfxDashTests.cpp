@@ -594,9 +594,70 @@ void TestHand() {
     }
 }
 
+// The omni-tool watch on the right arm's shell (2026-12-03): on a forearm of 4 cm radius running from the elbow at z 0 to the wrist
+// at z -0.26 (along 0..1, the hand beyond), the arm's back up (+y, `dorsal`): the watch's face on top of the band, its emitter over
+// it, its light only round the band and on the side the eye sees, powered up from the face round the arm as the wheel opens.
+void TestWatch() {
+    std::vector<vfx::ShellPoint> arm;
+    constexpr float kRadius = 0.04f, kLength = 0.26f;
+    for (int a = 0; a <= 130; ++a) {
+        float const along = static_cast<float>(a) / 100.0f;
+        for (int k = 0; k < 48; ++k) {
+            float const angle = static_cast<float>(k) / 48.0f * 6.2831853f;
+            vfx::ShellPoint p;
+            p.normal = {std::sin(angle), std::cos(angle), 0.0f};
+            p.pos = {p.normal.x * kRadius, p.normal.y * kRadius, -along * kLength};
+            p.along = along;
+            p.dorsal = static_cast<std::int8_t>(std::lround(127.0f * p.normal.y));
+            arm.push_back(p);
+        }
+    }
+    vfx::WatchPlace const place = vfx::WatchPlaceOf(arm.data(), arm.size());
+    CHECK(place.valid);
+    CHECK(place.back.y > 0.95f && place.axis.z < -0.95f);
+    CHECK(place.face.y > 0.035f && -place.face.z / kLength > vfx::kWatchFrom && -place.face.z / kLength < vfx::kWatchTo);
+    CHECK(place.emitter.y > place.face.y + 0.008f);
+
+    XrVector3f const above{0.0f, 0.45f, -0.10f};
+    vfx::Frame f;
+    vfx::WatchLook look;
+    std::size_t const lit = vfx::AppendWatch(arm.data(), arm.size(), above, 1.0f, look, f);
+    CHECK(lit > 20 && lit == f.sprites.size() && f.lightCount == 1);
+    int onArmour = 0;
+    for (vfx::Sprite const& sp : f.sprites) {
+        if (sp.lights == 0) continue;
+        ++onArmour;
+        float const along = -sp.pos.z / kLength;
+        CHECK(along > vfx::kWatchFrom - 0.05f && along < vfx::kWatchTo + 0.05f);
+        CHECK(sp.pos.y > -0.01f);  // the side the eye sees
+    }
+    CHECK(onArmour > 20);
+    // Powering up: a quarter open lights only round the face.
+    vfx::Frame partly;
+    look.open = 0.25f;
+    vfx::AppendWatch(arm.data(), arm.size(), above, 1.0f, look, partly);
+    int partlyOn = 0;
+    for (vfx::Sprite const& sp : partly.sprites) {
+        if (sp.lights == 0) continue;
+        ++partlyOn;
+        CHECK(sp.pos.y > 0.0f);
+    }
+    CHECK(partlyOn > 0 && partlyOn < onArmour);
+    // Closed: nothing.
+    vfx::Frame closed;
+    look.open = 0.0f;
+    CHECK(vfx::AppendWatch(arm.data(), arm.size(), above, 1.0f, look, closed) == 0 && closed.sprites.empty());
+    // No back of the arm known (no `dorsal`): no place, nothing drawn.
+    for (vfx::ShellPoint& p : arm) p.dorsal = 0;
+    vfx::Frame blind;
+    look.open = 1.0f;
+    CHECK(!vfx::WatchPlaceOf(arm.data(), arm.size()).valid && vfx::AppendWatch(arm.data(), arm.size(), above, 1.0f, look, blind) == 0);
+}
+
 }  // namespace
 
 int RunVfxDashTests() {
+    TestWatch();
     TestMove();
     TestHand();
     TestClock();

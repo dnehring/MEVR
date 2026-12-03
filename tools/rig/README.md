@@ -303,8 +303,11 @@ fingertips, out of LOD 0 (every vertex with at least half its weight on `LeftSho
 shoulder pads, is skipped; the upper arm since 2026-12-01, research/106 section 10 round 12), with each vertex and its authored normal (TangentZ, checked to point away from its bone's axis: 83-98% did
 on ME1 and ME2's armour, flipped if most don't) in each of its bones' bind frames, so the game needs no bind step:
 
-    mevr-rig shell <package> <mesh> --game LE1|LE2|LE3 --out <folder>
-    mevr-rig shell-all <BioGame or CookedPCConsole folder> --game LE1|LE2|LE3 --out <folder> [--packages <regex>] [--name <regex>]
+    mevr-rig shell <package> <mesh> --game LE1|LE2|LE3 --out <folder> [--side left|right]
+    mevr-rig shell-all <BioGame or CookedPCConsole folder> --game LE1|LE2|LE3 --out <folder> [--packages <regex>] [--name <regex>] [--side left|right]
+
+`--side right` (2026-12-03) cuts the right arm the same way (`Right*` bones) into `<mesh>.right.shell.bin` beside the left's: the
+surface the squad wheel's omni-tool watch is drawn on (docs/systems/powers.md).
 
 Version 3 (2026-12-01, research/106 section 10) also carries the armour's **plate lines**, which the biotic skin's veins run
 along: the mesh's own (the artist's hard edges, where two faces don't share their normal, and open borders: few, ME1's medium armour 4

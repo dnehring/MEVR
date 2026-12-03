@@ -440,19 +440,6 @@ int main(int argc, char** argv) {
         wheel(armed(wrex, tali, {0, 1}, 1, {0, 1, 4}, 0, "Garrus", "Tali", 12), "squad-weapons-seven-five");
         wheel(armed(wrexEight, kaidanEight, {0, 1, 2, 3}, 2, {0, 1, 2, 3}, 3, "Wrex", "Kaidan", 1), "squad-weapons-eight-eight");
         wheel(armed(liara, {}, {0, 4}, 4, {}, -1, "Miranda", "", 5), "squad-weapons-one");
-
-        // The omni-tool watch on the right wrist (draw::DrawWatch): powering up, steady, a tile just lit.
-        for (auto const& [name, open, sincePick, lit] : {std::tuple{"watch-opening", 0.5f, 10.0f, false},
-                 std::tuple{"watch", 1.0f, 10.0f, false}, std::tuple{"watch-pick", 1.0f, 0.08f, true}}) {
-            draw::WatchView w;
-            w.open = open;
-            w.time = 1.3f;
-            w.sincePick = sincePick;
-            w.chosen = lit;
-            Picture const picture =
-                Render(gpu, draw::kWatchCanvas, draw::kWatchCanvas, [&](ImDrawList* dl) { draw::DrawWatch(dl, w); }, true);
-            Save(out / (std::string(name) + ".png"), draw::kWatchCanvas, draw::kWatchCanvas, OverBackdrop(picture));
-        }
     }
 
     // The hint card.

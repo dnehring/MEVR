@@ -38,13 +38,22 @@ internal static class Shell
     // The bones the shell is cut from: the upper arm (LeftShoulder and its twists; not LeftCollar, the collarbone's), the forearm
     // (LeftElbow and its twists), the hand (LeftWrist) and its fingers. The upper arm since 2026-12-01 (the owner: "this needs to go up
     // the arm to the shoulder ... the end at the elbow it's too stark").
+    // `--side right` (2026-12-03): the right arm's instead, for the squad wheel's omni-tool watch on the right wrist; its files are
+    // `<mesh>.right.shell.bin` beside the left's.
+    public static string Side = "Left";
+    static string FileEnd => Side == "Left" ? ".shell.bin" : ".right.shell.bin";
+    static void ReadSide(string[] args)
+    {
+        string side = Program.Arg(args, "--side") ?? "left";
+        Side = side.Equals("right", StringComparison.OrdinalIgnoreCase) ? "Right" : "Left";
+    }
     public static bool ArmBone(string name) =>
-        name.Equals("LeftShoulder", StringComparison.OrdinalIgnoreCase) ||
-        name.StartsWith("LeftShoulderTwist", StringComparison.OrdinalIgnoreCase) ||
-        name.Equals("LeftElbow", StringComparison.OrdinalIgnoreCase) ||
-        name.StartsWith("LeftElbowTwist", StringComparison.OrdinalIgnoreCase) ||
-        name.Equals("LeftWrist", StringComparison.OrdinalIgnoreCase) ||
-        (name.StartsWith("Left", StringComparison.OrdinalIgnoreCase) && name.Contains("Finger", StringComparison.OrdinalIgnoreCase));
+        name.Equals(Side + "Shoulder", StringComparison.OrdinalIgnoreCase) ||
+        name.StartsWith(Side + "ShoulderTwist", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals(Side + "Elbow", StringComparison.OrdinalIgnoreCase) ||
+        name.StartsWith(Side + "ElbowTwist", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals(Side + "Wrist", StringComparison.OrdinalIgnoreCase) ||
+        (name.StartsWith(Side, StringComparison.OrdinalIgnoreCase) && name.Contains("Finger", StringComparison.OrdinalIgnoreCase));
 
     const float kRegionWeight = 0.5f;   // a vertex is the arm's when at least this share of it rides on the arm's bones
     const int kMinPoints = 30;          // fewer: the mesh has no arm (a head, a torso piece)
@@ -60,6 +69,7 @@ internal static class Shell
                                     "mevr-rig shell-all <CookedPCConsole folder> --out <folder> [--packages <regex>] [--name <regex>]");
             return 2;
         }
+        ReadSide(args);
         string outDir = Program.Arg(args, "--out") ?? ".";
         using var package = MEPackageHandler.OpenMEPackage(args[1], forceLoadFromDisk: true);
         var export = Lex.FindMesh(package, args[2]);
@@ -67,11 +77,11 @@ internal static class Shell
         var built = Build(mesh, export, new PackageCache());
         if (built == null)
         {
-            Console.WriteLine($"{export.ObjectName.Instanced}: no left forearm or hand on this mesh");
+            Console.WriteLine($"{export.ObjectName.Instanced}: no {Side.ToLowerInvariant()} forearm or hand on this mesh");
             return 3;
         }
         Directory.CreateDirectory(outDir);
-        string file = Path.Combine(outDir, export.ObjectName.Instanced + ".shell.bin");
+        string file = Path.Combine(outDir, export.ObjectName.Instanced + FileEnd);
         File.WriteAllBytes(file, built.Value.bytes);
         Console.WriteLine($"{export.ObjectName.Instanced}: {built.Value.summary} -> {file}");
         return 0;
@@ -84,6 +94,7 @@ internal static class Shell
         {
             return Run(Array.Empty<string>());
         }
+        ReadSide(args);
         string root = args[1];
         string outDir = Program.Arg(args, "--out") ?? ".";
         var packages = new Regex(Program.Arg(args, "--packages") ?? "^BIOG_HM[MF]_ARM_.*_R\\.pcc$", RegexOptions.IgnoreCase);
@@ -111,7 +122,7 @@ internal static class Shell
                         ++skipped;
                         continue;
                     }
-                    File.WriteAllBytes(Path.Combine(outDir, e.ObjectName.Instanced + ".shell.bin"), shell.Value.bytes);
+                    File.WriteAllBytes(Path.Combine(outDir, e.ObjectName.Instanced + FileEnd), shell.Value.bytes);
                     Console.WriteLine($"{Path.GetFileName(file)} {e.InstancedFullPath}: {shell.Value.summary}");
                     ++built;
                 }
@@ -242,7 +253,7 @@ internal static class Shell
         var rest = Skeleton.Rest(mesh);
         // Along the arm: -1 at the shoulder, 0 at the elbow, 1 at the wrist, each part on the line between its joints' rest places.
         int Bone(string name) => Array.FindIndex(mesh.RefSkeleton, b => b.Name.Instanced.Equals(name, StringComparison.OrdinalIgnoreCase));
-        int shoulder = Bone("LeftShoulder"), elbow = Bone("LeftElbow"), wrist = Bone("LeftWrist");
+        int shoulder = Bone(Side + "Shoulder"), elbow = Bone(Side + "Elbow"), wrist = Bone(Side + "Wrist");
         var arm3 = new ArmAxes(shoulder >= 0 ? rest[shoulder].Position : (elbow >= 0 ? rest[elbow].Position : Vector3.Zero) - Vector3.UnitX * 30f,
             elbow >= 0 ? rest[elbow].Position : Vector3.Zero, wrist >= 0 && elbow >= 0 ? rest[wrist].Position : Vector3.UnitX * 30f);
         float Along(int pt) => arm3.Along(data[first[points[pt]]].Position);

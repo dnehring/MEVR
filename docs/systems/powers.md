@@ -286,22 +286,26 @@ but three; and the blast landing a moment after the dash, not as it lands.
   weapon too (the roster names them `weapon`); log `squad power wheel: ordered the squad's power wheel's Shotgun for Garrus: ...`;
   snapshot tiles with `"weapon"`, `"type"`, `"inHand"`. Offline: `squad-weapons*.png`.
   **Its light comes from an omni-tool watch on the right wrist** (the owner, 2026-12-03: "the power source where the light
-  emanates (like the omni tool) needs to look like it's coming from an omni wrist watch to have the same UX"; then "borrow the
-  design language from the Omni tool and just do like almost the wrist segment"): the host draws the omni-tool gauntlet's wrist
-  segment (`draw::DrawWatch`, its own 256 px canvas and swapchain `squadwatch`, 7.5 cm wide) while the wheel is up, drawn from
-  ME1's own gauntlet (`mevr omnitool on` on the fake headset; ME2's draws nothing, research/106): two gold hard-light slabs along
-  the forearm with hot edges and grooves, the upright oval ring across the wrist, its band panelled with sparks, its inside dark
-  glass with circuit cells lighting in turn, and a hot core the light leaves from, powering up with the wheel and flaring cyan at
-  each pick. It sits on Shepard's drawn right forearm when the mod sends it (`hud_pieces::Pieces::rightArmValid`, the RightWrist
-  and RightElbow bones after arm IK: 1 cm up from the wrist, 3.5 cm out over the back of the wrist, the forearm its up: the mirror of
-  where the left wheel's light leaves the game's omni-tool display, the owner: "tied to the wrist and the wrist locations"; the first
-  in-game shots had it at the controller, beside the drawn hand), else that mirrored offset at the right grip (3 cm out of the
-  back of the hand, 1.6 cm down the handle); its face out of the back of the wrist turned 45% toward the eyes
-  (`WatchPose`); the wheel's light is drawn
-  from where the eyes see it on the wheel (`SeenInPlane`, the left wheel's way with the omni-tool's display), else the console's
-  hand, else the gap. Logs `squad power wheel: its light comes from the omni-tool watch on Shepard's drawn right forearm` (or `at
-  the right controller`), `... the omni-tool watch drawn on the right wrist at ...`. Offline: `watch*.png`. Seen in ME2 on the
-  fake headset (2026-12-03); not yet in the headset (notes/headset-checklist.md). The roster is each game's own (`power_wheel::SquadRoster`: ME1's behaviour's `m_powers`, trained, the power table's
+  emanates (like the omni tool) needs to look like it's coming from an omni wrist watch to have the same UX"; then, of a first
+  watch drawn as an overlay quad: "it won't ever look cohesive. We did a lot of work on the biotic effects on the left hand, and
+  you should be able to borrow from that"). The watch is the right arm's shell lit, as the left arm's skin is (research/106):
+  `mevr-rig shell-all <BioGame> --side right` cuts `<mesh>.right.shell.bin` beside the left's (tools/rig/README.md); while the
+  wheel is open game/ArmFxProbe's `TickWatch` loads the pieces of what Shepard wears, poses them with the body's SpaceBases and
+  sends the forearm's far half and the hand (along 0.45-1.30) with `kShellRight` and `kSkinWatch` (HostServices v52 setArmShell,
+  the host's second slot); the back of the hand from the rest pose (`dorsal`, the left's cross product turned for the mirror),
+  checked once against the right grip's +X. The host (plugin/Vfx) draws `vfx::AppendWatch` in the eyes with the arm's other
+  effects: the omni-tool's orange (`TechPalette`) lighting Shepard's own armour round the forearm's end (`kWatchFrom` 0.80 to
+  `kWatchTo` 0.96 along the arm) in 14 cells round the arm with a bright ring at each edge and a sweep running round, a lit face
+  on the back of the wrist (`kWatchFace` 0.88) and a hot emitter 1.2 cm over it with a halo and real light on what is round it;
+  the armour's plate lines through the band glow. It powers up round the arm from the face as the wheel opens (0.25 s) and its
+  face flashes at each new pick (`WatchLook`; `TestWatch`). The wheel's light leaves from that emitter where the eyes see it on
+  the wheel (`host::vfx::WatchEmitter`, `SeenInPlane`, the left wheel's way with the omni-tool's display); with no right-arm
+  shell for the armour (ME3 for now), from the back of Shepard's drawn right wrist (`hud_pieces::Pieces::rightArmValid`, 3 cm up
+  the forearm and 3.5 cm out), else the back of the right controller, else the console's hand, else the gap. The wheel itself is
+  where it always was: at the right palm, picked by reaching or by the right stick; `mevr squadpowers open` from the console puts
+  it 0.40 m ahead of the eyes instead (no tracked hand), so console shots show it centred. Logs `armfx watch: ...` (the shell
+  sent, the back's sign), `vfx: the omni-tool watch on the right arm's shell: drawn (...)`, `squad power wheel: its light comes
+  from the omni-tool watch on the right arm's armour`. The roster is each game's own (`power_wheel::SquadRoster`: ME1's behaviour's `m_powers`, trained, the power table's
   under a henchman suffix too, else left off with a log line; ME2's power manager with its evolved instances, an ammo power not
   dimmed for Shepard's gun; ME3's native powers), read every 0.25 s while open; the look is the power wheel's (dim when the game
   won't let it be used, each power's cooldown filling its tile from the bottom; the game is paused under the wheel, so it shows

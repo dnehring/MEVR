@@ -18,6 +18,7 @@
 #include "plugin/PowerIcons.hpp"
 #include "plugin/PowerWheelDraw.hpp"
 #include "plugin/TestLoop.hpp"
+#include "plugin/Vfx.hpp"
 #include "plugin/Swapchains.hpp"
 
 #include "imgui.h"
@@ -91,9 +92,6 @@ Canvas gHint{draw::kHintWidth, draw::kHintHeight};
 Canvas gLock{draw::kLockCanvas, draw::kLockCanvas};
 Canvas gSquad{draw::kCanvas, draw::kCanvas};  // squad placement's wheel at the right hand (game/SquadPlace, 2026-11-05)
 Canvas gArmCanvas{draw::kArmWidth, draw::kArmHeight};  // the arm's cooldown overlay (core/vr/ArmOverlay, research/88 section 16)
-Canvas gWatch{draw::kWatchCanvas, draw::kWatchCanvas};  // the omni-tool watch on the right wrist under the squad's wheel (2026-12-03)
-std::uint64_t gWatchDrawMs = 0;
-std::uint32_t gWatchLogged = 0;  // the opening whose watch was logged
 bool gArmLogged = false;
 std::uint64_t gSquadDrawMs = 0;
 bool gSquadLogged = false;
@@ -138,7 +136,7 @@ bool EnsureGpu(ID3D11Device* device, ID3D11DeviceContext* context) {
         return gGpu.device.Get() == device;
     }
     if (!MakeCanvas(device, gWheel) || !MakeCanvas(device, gHint) || !MakeCanvas(device, gLock) || !MakeCanvas(device, gSquad) ||
-        !MakeCanvas(device, gArmCanvas) || !MakeCanvas(device, gWatch)) {
+        !MakeCanvas(device, gArmCanvas)) {
         log::Error("power wheel: canvas textures failed; no power wheel in the headset");
         gGpu.failed = true;
         return false;
@@ -416,94 +414,42 @@ int LockLayer(Frame const& frame, XrCompositionLayerQuad const** out, int capaci
     return 1;
 }
 
-// The omni-tool watch's place on the right wrist (OpenXR's grip +X is the user's right for both hands: the back of the right hand
-// is +X). Its face looks out of the back of the wrist, turned part way to the eyes so it reads, the forearm its up.
-// The owner (2026-12-03): the left wrist's power selector's design language, "tied to the wrist and the wrist locations". The
-// left wheel's light leaves from the game's omni-tool display at the back of the left hand (game/PowerWheel measures it about
-// (-1.8, 0, 1.6) cm from the left grip in its frame); the watch is its mirror on the right: on Shepard's drawn right wrist when
-// the mod sends it (hud_pieces::Pieces::rightArmValid; the first in-game shots had it at the controller, beside the drawn hand),
-// kWatchUpArmM from the wrist bone toward the elbow and kWatchOutM out over the back of the wrist (the grip's +X, square to the
-// forearm), the forearm its up; else that mirrored offset at the right grip, lifted out of the hand.
+// Where the wheel's light leaves from when the right arm has no shell (an armour `mevr-rig shell-all --side right` didn't reach, ME3
+// for now): the back of the right wrist, as the omni-tool watch would sit there (plugin/Vfx's AppendWatch draws it on the shell).
+// OpenXR's grip +X is the user's right for both hands, so the back of the right hand. On Shepard's drawn right wrist when the mod
+// sends it (hud_pieces::Pieces::rightArmValid), kWatchUpArmM toward the elbow and kWatchOutM out over the back of the wrist; else
+// kWatchOffset at the right grip (the left wheel's omni-tool display's place, about (-1.8, 0, 1.6) cm from the left grip, mirrored).
 constexpr XrVector3f kWatchOffset{0.03f, 0.0f, 0.016f};
-constexpr float kWatchTowardEyes = 0.45f;
-constexpr float kWatchUpArmM = 0.01f;
+constexpr float kWatchUpArmM = 0.03f;
 constexpr float kWatchOutM = 0.035f;
 struct DrawnForearm {
     XrVector3f wrist{};
     XrVector3f elbow{};
 };
-XrPosef WatchPose(XrPosef const& grip, XrVector3f head, bool headValid, std::optional<DrawnForearm> const& arm) {
-    XrPosef pose;
+XrVector3f WatchPlace(XrPosef const& grip, std::optional<DrawnForearm> const& arm) {
     XrVector3f back = Rotate(grip.orientation, {1.0f, 0.0f, 0.0f});
-    XrVector3f along = Rotate(grip.orientation, {0.0f, 1.0f, 0.0f});
-    if (arm) {
-        XrVector3f a{arm->elbow.x - arm->wrist.x, arm->elbow.y - arm->wrist.y, arm->elbow.z - arm->wrist.z};
-        float const length = std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
-        a = {a.x / length, a.y / length, a.z / length};
-        float const d = back.x * a.x + back.y * a.y + back.z * a.z;
-        XrVector3f b{back.x - a.x * d, back.y - a.y * d, back.z - a.z * d};
-        float const bn = std::sqrt(b.x * b.x + b.y * b.y + b.z * b.z);
-        if (bn > 1e-3f) {
-            back = {b.x / bn, b.y / bn, b.z / bn};
-        }
-        along = a;
-        pose.position = {arm->wrist.x + a.x * kWatchUpArmM + back.x * kWatchOutM, arm->wrist.y + a.y * kWatchUpArmM + back.y * kWatchOutM,
-            arm->wrist.z + a.z * kWatchUpArmM + back.z * kWatchOutM};
-    } else {
+    if (!arm) {
         XrVector3f const shift = Rotate(grip.orientation, kWatchOffset);
-        pose.position = {grip.position.x + shift.x, grip.position.y + shift.y, grip.position.z + shift.z};
+        return {grip.position.x + shift.x, grip.position.y + shift.y, grip.position.z + shift.z};
     }
-    XrVector3f normal = back;
-    if (headValid) {
-        XrVector3f eye{head.x - pose.position.x, head.y - pose.position.y, head.z - pose.position.z};
-        float const length = std::sqrt(eye.x * eye.x + eye.y * eye.y + eye.z * eye.z);
-        if (length > 1e-3f) {
-            float const k = kWatchTowardEyes / length;
-            normal = {back.x * (1.0f - kWatchTowardEyes) + eye.x * k, back.y * (1.0f - kWatchTowardEyes) + eye.y * k,
-                back.z * (1.0f - kWatchTowardEyes) + eye.z * k};
-        }
+    XrVector3f a{arm->elbow.x - arm->wrist.x, arm->elbow.y - arm->wrist.y, arm->elbow.z - arm->wrist.z};
+    float const length = std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
+    a = {a.x / length, a.y / length, a.z / length};
+    float const d = back.x * a.x + back.y * a.y + back.z * a.z;
+    XrVector3f b{back.x - a.x * d, back.y - a.y * d, back.z - a.z * d};
+    if (float const bn = std::sqrt(b.x * b.x + b.y * b.y + b.z * b.z); bn > 1e-3f) {
+        back = {b.x / bn, b.y / bn, b.z / bn};
     }
-    float const n = std::sqrt(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z);
-    normal = n > 1e-4f ? XrVector3f{normal.x / n, normal.y / n, normal.z / n} : back;
-    pose.orientation = vr::overlay::Facing(normal, along);
-    return pose;
-}
-
-// The watch's quad (draw::DrawWatch): 0 or 1. It powers up with the wheel and flares at a new pick.
-int WatchLayer(Frame const& frame, XrPosef const& pose, vr::squad_power_wheel::View const& view, XrCompositionLayerQuad const** out,
-    int capacity) {
-    gWatch.name = "squadwatch";
-    if (capacity <= 0 || !EnsureSwapchain(frame.session, gWatch)) {
-        return 0;
-    }
-    std::uint64_t const now = GetTickCount64();
-    float const dt = gWatchDrawMs == 0 ? 1.0f / 72.0f : static_cast<float>(now - gWatchDrawMs) / 1000.0f;
-    gWatchDrawMs = now;
-    draw::WatchView watch;
-    watch.open = std::clamp(view.openFor / 0.18f, 0.0f, 1.0f);
-    watch.time = view.openFor;
-    watch.sincePick = view.selected >= 0 ? view.selectedFor : 10.0f;
-    watch.chosen = view.selected >= 0;
-    Render(frame.context, gWatch, dt, [&](ImDrawList* dl) { draw::DrawWatch(dl, watch); });
-    if (!Submit(frame.context, gWatch)) {
-        return 0;
-    }
-    gWatch.quad = Quad(frame, gWatch, pose, 0.0f, 0.0f, draw::kWatchWidthM);
-    out[0] = &gWatch.quad;
-    if (gWatchLogged != view.serial) {
-        gWatchLogged = view.serial;  // each opening's first
-        log::Info("squad power wheel: the omni-tool watch drawn on the right wrist at ({:.2f}, {:.2f}, {:.2f}) m, {:.3f} m wide",
-            pose.position.x, pose.position.y, pose.position.z, draw::kWatchWidthM);
-    }
-    return 1;
+    return {arm->wrist.x + a.x * kWatchUpArmM + back.x * kWatchOutM, arm->wrist.y + a.y * kWatchUpArmM + back.y * kWatchOutM,
+        arm->wrist.z + a.z * kWatchUpArmM + back.z * kWatchOutM};
 }
 
 // The squad's power wheel at the right hand (core/vr/SquadPowerWheel's View, HostServices v51; the owner, 2026-12-01): the power
 // wheel's look, the first squadmate's powers down the left side and the second's down the right, each side named at its top
 // corner, the lit one pulled out; each side's weapons in their own band beyond (2026-12-03); its light from the omni-tool watch
-// on the right wrist (WatchLayer, the owner, 2026-12-03: "like the omni tool ... coming from an omni wrist watch"), else the gap
-// at the bottom. It shares squad placement's canvas: the two are never up together (game/SquadPowerWheel and game/SquadPlace
-// stand down for each other). 0 to 2 quads (the wheel, the watch).
+// on the right wrist (the owner, 2026-12-03: "like the omni tool ... coming from an omni wrist watch"; drawn on the right arm's
+// shell by plugin/Vfx, whose emitter it asks), else the gap at the bottom. It shares squad placement's canvas: the two are never up
+// together (game/SquadPowerWheel and game/SquadPlace stand down for each other). 0 or 1 quad.
 std::uint32_t gSquadPowersLogged = 0;  // the opening whose drawing was logged
 bool gSquadPowersSizeLogged = false;
 char const* gSquadSource = "";         // where its light came from at the last log of it
@@ -567,9 +513,12 @@ int SquadPowersLayer(Frame const& frame, XrCompositionLayerQuad const** out, int
     // The light's source: the omni-tool watch on the right wrist, as it is this frame, where the eyes see it on the wheel (the left
     // wheel's way with the omni-tool's display); the console's hand without controllers; else the gap.
     char const* sourceFrom = "the gap";
-    std::optional<XrPosef> watchPose;
     mevr::vr::controllers::State const controllers = mevr::vr::controllers::Latest();
-    if (controllers.active && controllers.right.gripValid) {
+    if (XrVector3f emitter{}; host::vfx::WatchEmitter(emitter)) {
+        pw::Vec2 const seen = frame.headValid ? pw::SeenInPlane(view.pose, frame.head, emitter) : pw::InPlane(view.pose, emitter);
+        wheel.source = pw::Vec2{seen.x * pixelsPerM, seen.y * pixelsPerM};
+        sourceFrom = "the omni-tool watch on the right arm's armour";
+    } else if (controllers.active && controllers.right.gripValid) {
         std::optional<DrawnForearm> arm;
         if (vr::hud_pieces::Pieces const pieces = vr::hud_pieces::Latest();
             pieces.size == sizeof(vr::hud_pieces::Pieces) && pieces.rightArmValid) {
@@ -581,11 +530,10 @@ int SquadPowersLayer(Frame const& frame, XrCompositionLayerQuad const** out, int
                 arm = DrawnForearm{pieces.rightWrist, pieces.rightElbow};
             }
         }
-        watchPose = WatchPose(controllers.right.grip, frame.head, frame.headValid, arm);
-        pw::Vec2 const seen =
-            frame.headValid ? pw::SeenInPlane(view.pose, frame.head, watchPose->position) : pw::InPlane(view.pose, watchPose->position);
+        XrVector3f const watch = WatchPlace(controllers.right.grip, arm);
+        pw::Vec2 const seen = frame.headValid ? pw::SeenInPlane(view.pose, frame.head, watch) : pw::InPlane(view.pose, watch);
         wheel.source = pw::Vec2{seen.x * pixelsPerM, seen.y * pixelsPerM};
-        sourceFrom = arm ? "the omni-tool watch on Shepard's drawn right forearm" : "the omni-tool watch at the right controller";
+        sourceFrom = arm ? "the back of Shepard's drawn right wrist (no shell for the armour)" : "the back of the right controller";
     } else if (view.hand.x != 0.0f || view.hand.y != 0.0f) {
         wheel.source = pw::Vec2{view.hand.x * pixelsPerM, view.hand.y * pixelsPerM};
         sourceFrom = "the console's hand";
@@ -602,10 +550,7 @@ int SquadPowersLayer(Frame const& frame, XrCompositionLayerQuad const** out, int
     float const up = (draw::kCentreY - static_cast<float>(draw::kCanvas) * 0.5f) / pixelsPerM;
     gSquad.quad = Quad(frame, gSquad, view.pose, 0.0f, up, widthM);
     out[0] = &gSquad.quad;
-    int n = 1;
-    if (watchPose) {
-        n += WatchLayer(frame, *watchPose, view, out + n, capacity - n);
-    }
+    int const n = 1;
     if (gSquadPowersLogged != view.serial) {
         gSquadPowersLogged = view.serial;
         log::Info("squad power wheel: #{} drawn, {} tiles ({} | {}), {:.2f} m wide at ({:.2f}, {:.2f}, {:.2f}) m", view.serial, count,
@@ -815,7 +760,7 @@ namespace {
 
 int PowerLayers(Frame const& frame, XrCompositionLayerQuad const** out, int capacity) {
     if (frame.session != gSession) {
-        for (Canvas* c : {&gWheel, &gHint, &gLock, &gSquad, &gArmCanvas, &gWatch}) {
+        for (Canvas* c : {&gWheel, &gHint, &gLock, &gSquad, &gArmCanvas}) {
             swapchains::Forget(c->swapchain);
             c->swapchain = XR_NULL_HANDLE;  // the old session's swapchains died with it
             c->images.clear();
