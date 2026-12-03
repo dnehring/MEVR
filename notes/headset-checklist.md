@@ -1137,6 +1137,11 @@ Headset checks the ME2 and ME3 plans named that had no line here (ME3 had none a
 [docs/trilogy-plan.md](../docs/trilogy-plan.md) "Headset-only checks"; T-numbers are its features. ME2's earlier lines
 stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs the feature seen working by script first.
 
+### ME3's prologue titles and text crawl on the 3D screen (session cine-me3, 2026-12-03; research/109 section 2)
+- [ ] A new game (or the prologue's ChapterSave): "A BioWare Production" and then the "In 2157..." crawl show on the 3D cinema
+  screen in the cinema's room, readable and at ease in both eyes, never as a black box in the world; the cutscene after it
+  stays on the screen. Seen by script on the fake headset (snapshot 2026-12-03_15-58-09-067).
+
 ### ME2's and ME3's eye-different unlit bands ("shadows", black boxes through doorways; 2026-11-29; research/102 5d)
 - [ ] The cause was the lights' scissor rects off each eye's frustum, not culling; the fix is `[Performance] scissorToEye`
   (default 1 on LE2 and LE3, a host change), checked on the fake headset with the Quest 3's eyes by an image oracle.
