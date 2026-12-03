@@ -347,12 +347,19 @@ bool ContactFileValid(fs::path const& file, int* meshes) {
     return true;
 }
 
-std::wstring ShellCommandLine(fs::path const& exe, GameId game, fs::path const& gameRoot, fs::path const& out, bool right) {
+std::wstring ShellCommandLine(fs::path const& exe, GameId game, fs::path const& gameRoot, fs::path const& out, int threads) {
     std::wstring const key = detect::Wide(Spec(game).key);  // "LE1": the game's folder is "ME1"
     fs::path const bioGame = gameRoot / L"Game" / (L"ME" + key.substr(2)) / L"BioGame";
     return packs::QuoteArg(exe.wstring()) + L" shell-all " + packs::QuoteArg(bioGame.wstring()) + L" --game " + key + L" --game-root " +
-        packs::QuoteArg(gameRoot.wstring()) + L" --out " + packs::QuoteArg(out.wstring()) + (right ? L" --side right" : L"");
+        packs::QuoteArg(gameRoot.wstring()) + L" --out " + packs::QuoteArg(out.wstring()) + L" --side both --threads " + std::to_wstring(threads);
 }
+
+namespace {
+// The threads a builder runs on (below-normal priority): half the PC's, 2 to 6, so a slower PC keeps a share for the player.
+int BuilderThreads() {
+    return std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 2, 2, 6);
+}
+} // namespace
 
 std::string ShellRecipe(fs::path const& rigDir) {
     std::error_code ec;
@@ -424,7 +431,7 @@ void BuildContact(Transaction& tx, Payload const& payload, bool force, ProgressF
         std::ofstream head(log, std::ios::binary | std::ios::trunc);
         head << "MEVR Setup " << NowIso() << ": fitting " << layout.Game().key << "'s collision shapes from " << detect::Utf8(layout.root.wstring()) << "\n";
     }
-    int const threads = std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 2, 2, 6);
+    int const threads = BuilderThreads();
     if (progress) {
         progress(Step{"Fitting the hands' collision shapes to your " + name + " models", 0});
     }
@@ -490,23 +497,15 @@ void BuildShells(Transaction& tx, Payload const& payload, bool force, ProgressFn
     tx.Note("cutting the armour's arms for the biotic arm and the omni-tool watch from your " + name + " files (below-normal priority; log " +
         detect::Utf8(log.wstring()) + ")");
     auto const started = std::chrono::steady_clock::now();
-    int code = 0;
-    for (bool const right : {false, true}) {
-        std::string const arm = right ? "right" : "left";
-        if (progress) {
-            progress(Step{"Fitting the effects to your armour's " + arm + " arm (" + name + ")", right ? 50 : 0});
-        }
-        // The builder's percent within its arm's half of the bar.
-        ProgressFn const half = [&](Step const& s) {
-            if (progress) {
-                progress(Step{"Fitting the effects to your armour's " + arm + " arm: " + s.text, (right ? 50 : 0) + s.percent / 2});
-            }
-        };
-        code = RunBuilder(ShellCommandLine(payload.RigExe(), layout.game, layout.root, stage, right), payload.RigDir(), log, half, cancel);
-        if (code != 0) {
-            break;
-        }
+    if (progress) {
+        progress(Step{"Fitting the arm effects to your " + name + " armour", 0});
     }
+    ProgressFn const named = [&](Step const& s) {
+        if (progress) {
+            progress(Step{"Fitting the arm effects to your armour: " + s.text, s.percent});
+        }
+    };
+    int const code = RunBuilder(ShellCommandLine(payload.RigExe(), layout.game, layout.root, stage, BuilderThreads()), payload.RigDir(), log, named, cancel);
     int const seconds = static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count());
     ShellCount const built = CountShells(stage);
     if (code != 0 || built.left == 0) {

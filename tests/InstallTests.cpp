@@ -2399,9 +2399,9 @@ void TestBodies() {
         { std::ofstream(rig / L"contact" / L"contact-packages-LE1.txt") << "a.pcc\nb.pcc\n"; }
         ICHECK(bodies::ContactRecipe(rig, GameId::LE1) != recipe);  // another list, another recipe
         // ---- The arm shells (research/106): the command line per arm, the file's check, the count per arm, the recipe.
-        ICHECK(bodies::ShellCommandLine(L"C:\\a b\\mevr-rig.exe", GameId::LE2, L"D:\\Mass Effect", L"O\\shells.build", false) ==
-               L"\"C:\\a b\\mevr-rig.exe\" shell-all \"D:\\Mass Effect\\Game\\ME2\\BioGame\" --game LE2 --game-root \"D:\\Mass Effect\" --out \"O\\shells.build\"");
-        ICHECK(bodies::ShellCommandLine(L"r.exe", GameId::LE1, L"G", L"O", true).ends_with(L" --side right"));
+        ICHECK(bodies::ShellCommandLine(L"C:\\a b\\mevr-rig.exe", GameId::LE2, L"D:\\Mass Effect", L"O\\shells.build", 4) ==
+               L"\"C:\\a b\\mevr-rig.exe\" shell-all \"D:\\Mass Effect\\Game\\ME2\\BioGame\" --game LE2 --game-root \"D:\\Mass Effect\" --out \"O\\shells.build\" "
+               L"--side both --threads 4");
         fs::path const shells = dir / L"shells";
         fs::create_directories(shells, ce);
         auto shell = [&](wchar_t const* name, std::string const& magic, std::uint32_t version) {
@@ -2592,21 +2592,21 @@ void TestBodies() {
         return std::any_of(o.log.begin(), o.log.end(), [&](std::string const& line) { return line.rfind(start, 0) == 0; });
     };
     fs::path const shellDir = dir / L"shells";
-    ICHECK(Ok(Install(layout, payload, options)) && calls() == 10);
+    ICHECK(Ok(Install(layout, payload, options)) && calls() == 9);  // the bodies, then both arms in one run
     {
         bodies::ShellCount const n = bodies::CountShells(shellDir);
         ICHECK(n.left == 2 && n.right == 2 && fs::exists(dir / L"shells-setup.json") && !fs::exists(dir / L"shells.build") &&
                Read(payloadDir / L"rig" / L"fake-rig.log").find("shell-all | " + detect::Utf8((root / L"Game" / L"ME2" / L"BioGame").wstring()) +
                    " | --game | LE2") != std::string::npos);
     }
-    ICHECK(Ok(Install(layout, payload, options)) && calls() == 10);  // kept
+    ICHECK(Ok(Install(layout, payload, options)) && calls() == 9);  // kept
     SetEnvironmentVariableW(L"MEVR_FAKE_RIG_SHELL", L"fail");
     Outcome const shellFail = bodies::Build(layout, payload, {}, nullptr);
-    ICHECK(Ok(shellFail) && calls() == 13 && logHas(shellFail, "warning: the arm-shell builder failed") &&
+    ICHECK(Ok(shellFail) && calls() == 11 && logHas(shellFail, "warning: the arm-shell builder failed") &&
            bodies::CountShells(shellDir).right == 2 && !fs::exists(dir / L"shells.build"));
     SetEnvironmentVariableW(L"MEVR_FAKE_RIG_SHELL", L"none");
     Outcome const shellNone = bodies::Build(layout, payload, {}, nullptr);
-    ICHECK(Ok(shellNone) && calls() == 16 && logHas(shellNone, "no armour with an arm") && bodies::CountShells(shellDir).left == 2);
+    ICHECK(Ok(shellNone) && calls() == 13 && logHas(shellNone, "no armour with an arm") && bodies::CountShells(shellDir).left == 2);
     SetEnvironmentVariableW(L"MEVR_FAKE_RIG_SHELL", nullptr);
     ICHECK(Ok(bodies::Remove(layout)) && !fs::exists(shellDir) && !fs::exists(dir / L"shells-setup.json"));
     ICHECK(Ok(Uninstall(layout, false, {})));

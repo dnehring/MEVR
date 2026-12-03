@@ -28,6 +28,8 @@ using System.Linq;
 using System.Numerics;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 using LegendaryExplorerCore.Packages;
 using LegendaryExplorerCore.Unreal.BinaryConverters;
 
@@ -40,7 +42,9 @@ internal static class Shell
     // the arm to the shoulder ... the end at the elbow it's too stark").
     // `--side right` (2026-12-03): the right arm's instead, for the squad wheel's omni-tool watch on the right wrist; its files are
     // `<mesh>.right.shell.bin` beside the left's.
-    public static string Side = "Left";
+    // Per thread: shell-all builds packages on several threads, each for one arm at a time (`--side both`).
+    [ThreadStatic] static string side;
+    public static string Side { get => side ?? "Left"; set => side = value; }
     static string FileEnd => Side == "Left" ? ".shell.bin" : ".right.shell.bin";
     static void ReadSide(string[] args)
     {
@@ -88,56 +92,115 @@ internal static class Shell
     }
 
     // Every skeletal mesh of the matching packages (a mesh cooked into several packages is built once, by its name and vertices).
+    // `--side left|right|both` (both: one run cuts both arms, MEVR Setup's), `--threads N` (default 1): the meshes are built on N
+    // threads, each keeping the packages it opened; the files are written after, in the packages' and meshes' order, so a later mesh
+    // of the same name wins as it always did and the output is the same for any N (2026-12-03, MEVR Setup on slower PCs).
     public static int RunAll(string[] args)
     {
         if (args.Length < 2)
         {
             return Run(Array.Empty<string>());
         }
-        ReadSide(args);
+        string sideArg = Program.Arg(args, "--side") ?? "left";
+        var sides = sideArg.Equals("both", StringComparison.OrdinalIgnoreCase) ? new[] { "Left", "Right" }
+            : new[] { sideArg.Equals("right", StringComparison.OrdinalIgnoreCase) ? "Right" : "Left" };
+        int threads = Math.Clamp(int.TryParse(Program.Arg(args, "--threads"), out int t) ? t : 1, 1, 64);
         string root = args[1];
         string outDir = Program.Arg(args, "--out") ?? ".";
         var packages = new Regex(Program.Arg(args, "--packages") ?? "^BIOG_HM[MF]_ARM_.*_R\\.pcc$", RegexOptions.IgnoreCase);
         var names = new Regex(Program.Arg(args, "--name") ?? ".", RegexOptions.IgnoreCase);
         Directory.CreateDirectory(outDir);
-        var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var cache = new PackageCache();
-        int built = 0, skipped = 0, failed = 0;
         var files = Directory.EnumerateFiles(root, "*.pcc", SearchOption.AllDirectories)
             .Where(f => packages.IsMatch(Path.GetFileName(f))).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
-        for (int n = 0; n < files.Count; ++n)
+        // Which meshes: the first of each name and vertex count, in the packages' order (reading a mesh is quick: one thread).
+        var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var chosen = new List<(string file, int uIndex, string name, string path)>();
+        int failed = 0;
+        foreach (string file in files)
         {
-            string file = files[n];
-            // MEVR Setup's bar (src/install/Bodies.cpp BuildShells reads `progress <percent> <text>` as the bodies' build does).
-            Console.WriteLine($"progress {n * 100 / files.Count} {Path.GetFileNameWithoutExtension(file)}");
+            var openScope = Profile.Stage("open package");
             using var package = MEPackageHandler.OpenMEPackage(file, forceLoadFromDisk: true);
+            openScope.Dispose();
             foreach (var e in package.Exports.Where(e => e.ClassName == "SkeletalMesh" && names.IsMatch(e.ObjectName.Instanced)))
             {
                 try
                 {
-                    var mesh = ObjectBinary.From<SkeletalMesh>(e);
-                    if (mesh.RefSkeleton.Length < 20 || !done.Add(e.ObjectName.Instanced + "/" + mesh.LODModels[0].NumVertices))
+                    SkeletalMesh mesh;
+                    using (Profile.Stage("read mesh")) mesh = ObjectBinary.From<SkeletalMesh>(e);
+                    if (mesh.RefSkeleton.Length >= 20 && done.Add(e.ObjectName.Instanced + "/" + mesh.LODModels[0].NumVertices))
                     {
-                        continue;
+                        chosen.Add((file, e.UIndex, e.ObjectName.Instanced, e.InstancedFullPath));
                     }
-                    var shell = Build(mesh, e, cache);
-                    if (shell == null)
-                    {
-                        ++skipped;
-                        continue;
-                    }
-                    File.WriteAllBytes(Path.Combine(outDir, e.ObjectName.Instanced + FileEnd), shell.Value.bytes);
-                    Console.WriteLine($"{Path.GetFileName(file)} {e.InstancedFullPath}: {shell.Value.summary}");
-                    ++built;
                 }
                 catch (Exception ex)
                 {
                     Console.Error.WriteLine($"{Path.GetFileName(file)} {e.InstancedFullPath}: {ex.GetType().Name}: {ex.Message}");
+                    failed += sides.Length;
+                }
+            }
+        }
+        // Built: each mesh for each arm, on `threads` threads; each thread opens a package once.
+        var results = new (byte[] bytes, string summary)?[chosen.Count, sides.Length];
+        var errors = new string[chosen.Count, sides.Length];
+        var opened = new ThreadLocal<Dictionary<string, (IMEPackage package, PackageCache cache)>>(() => new(), trackAllValues: true);
+        int finished = 0;
+        Parallel.For(0, chosen.Count, new ParallelOptions { MaxDegreeOfParallelism = threads }, k =>
+        {
+            var (file, uIndex, _, path) = chosen[k];
+            var mine = opened.Value;
+            if (!mine.TryGetValue(file, out var p))
+            {
+                using (Profile.Stage("open package")) p = (MEPackageHandler.OpenMEPackage(file, forceLoadFromDisk: true), new PackageCache());
+                mine[file] = p;
+            }
+            var e = p.package.GetUExport(uIndex);
+            for (int s = 0; s < sides.Length; ++s)
+            {
+                Side = sides[s];
+                try
+                {
+                    SkeletalMesh mesh = ObjectBinary.From<SkeletalMesh>(e);
+                    using (Profile.Stage("build shell")) results[k, s] = Build(mesh, e, p.cache);
+                }
+                catch (Exception ex)
+                {
+                    errors[k, s] = $"{Path.GetFileName(file)} {path}: {ex.GetType().Name}: {ex.Message}";
+                }
+            }
+            // MEVR Setup's bar (src/install/Bodies.cpp BuildShells reads `progress <percent> <text>` as the bodies' build does).
+            int n = Interlocked.Increment(ref finished);
+            Console.WriteLine($"progress {n * 100 / Math.Max(1, chosen.Count)} {Path.GetFileNameWithoutExtension(file)}");
+        });
+        foreach (var mine in opened.Values)
+        {
+            foreach (var (package, _) in mine.Values) package.Dispose();
+        }
+        opened.Dispose();
+        int built = 0, skipped = 0;
+        for (int s = 0; s < sides.Length; ++s)
+        {
+            Side = sides[s];
+            for (int k = 0; k < chosen.Count; ++k)
+            {
+                if (errors[k, s] != null)
+                {
+                    Console.Error.WriteLine(errors[k, s]);
                     ++failed;
+                }
+                else if (results[k, s] is { } shell)
+                {
+                    File.WriteAllBytes(Path.Combine(outDir, chosen[k].name + FileEnd), shell.bytes);
+                    Console.WriteLine($"{Path.GetFileName(chosen[k].file)} {chosen[k].path} ({Side.ToLowerInvariant()}): {shell.summary}");
+                    ++built;
+                }
+                else
+                {
+                    ++skipped;
                 }
             }
         }
         Console.WriteLine($"{built} shells, {skipped} meshes without an arm, {failed} failed -> {outDir}");
+        Profile.Print();
         return failed > 0 && built == 0 ? 1 : 0;
     }
 
@@ -329,7 +392,8 @@ internal static class Shell
             }
         }
         // The plate lines in the textures (stage 1b), each sample a triangle and two weights.
-        var textureLines = TextureLines.Find(export, mesh, armFaces, cache);
+        TextureLines.Result textureLines;
+        using (Profile.Stage("texture lines")) textureLines = TextureLines.Find(export, mesh, armFaces, cache);
         Vector3 SampleAt(TextureLines.Sample s)
         {
             int t = s.Face * 3;
@@ -339,6 +403,7 @@ internal static class Shell
         // Each point's distance to the nearest plate line (game units), for the light the lines throw on the plates.
         var linePoints = textureLines.Lines.SelectMany(l => l).Select(SampleAt).Concat(chains.SelectMany(c => c).Select(p => data[first[points[p]]].Position)).ToList();
         var lineDist = new float[points.Count];
+        var lineDistScope = Profile.Stage("line distance");
         for (int pt = 0; pt < points.Count; ++pt)
         {
             var p = data[first[points[pt]]].Position;
@@ -386,7 +451,10 @@ internal static class Shell
         var bindNormals = normals.Select(n => n * sign).ToList();
         var steering = textureLines.Lines.Select(l => (IReadOnlyList<Vector3>)l.Select(SampleAt).ToList())
             .Concat(chains.Select(c => (IReadOnlyList<Vector3>)c.Select(p => data[first[points[p]]].Position).ToList())).ToList();
-        var streams = Streams.Make(bindPos, bindNormals, tris, steering, arm3, out string streamNote);
+        lineDistScope.Dispose();
+        string streamNote;
+        List<List<Streams.Sample>> streams;
+        using (Profile.Stage("streams")) streams = Streams.Make(bindPos, bindNormals, tris, steering, arm3, out streamNote);
         // The carriers: every bone a kept point rides on.
         var carrierOf = new Dictionary<int, int>();
         var carriers = new List<int>();

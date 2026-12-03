@@ -317,8 +317,17 @@ the players' build carries (it failed every mesh with FileNotFoundException for 
 Legendary Explorer's (a development build; the players' notes the section and goes on). `MEVR_RIG_DECODE_CHECK=1` decodes each
 texture both ways and prints `decode check <texture> <format> <w>x<h>: largest difference N, M bytes differ`: 0 on all 66 of ME1's,
 91 of ME2's and 119 of ME3's arm textures (BC5, DXT1, DXT5; DXT1's three-colour mode truncates its half-way colour), and the
-published tool's shells came out byte for byte the development build's on all three games, both arms. A run takes longer than the
-figures below say since the plate lines: per arm ME1 35-65 s, ME2 2-3 min, ME3 about 4 min (24 threads; the tool is single-threaded).
+published tool's shells came out byte for byte the development build's on all three games, both arms.
+
+**Speed** (2026-12-03, for slower PCs than this one): `shell-all --side both` cuts both arms in one run and `--threads N` builds the
+meshes on N threads (each keeps the packages it opened; the files are written afterwards in the packages' and meshes' order, so the
+output is the same for any N). The plate lines' image work runs on the arm's part of the texture only (with a margin that keeps the
+result the whole texture's), the closing stamps its squares, the thinning looks only at texels whose neighbourhood changed, and the
+trace marks its steps in a bitmask. Every file byte for byte what the old code made, on all three games at 1 and 6 threads (ME2 and ME3 at 2 too, from the
+published tool). Both
+arms, one thread: ME1 112 s to 20 s, ME2 about 210 s to 44 s, ME3 about 500 s to 50 s; six threads 7, 13 and 17 s.
+`MEVR_RIG_PROFILE=1` prints the time in each stage (`profile <stage> <seconds> s in <calls> calls`; `Profile.cs`): what is left
+on ME3 is the channels' surface snapping (a search over every triangle, about a quarter) and the image passes.
 
 Version 3 (2026-12-01, research/106 section 10) also carries the armour's **plate lines**, which the biotic skin's veins run
 along: the mesh's own (the artist's hard edges, where two faces don't share their normal, and open borders: few, ME1's medium armour 4

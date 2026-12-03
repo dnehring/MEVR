@@ -72,14 +72,16 @@ MEVR Setup, reports, the shipped defaults and release engineering (the skill rel
   The release script copies the lists to `payload\rig\contact`; tested on a fake game only (`mevr-tests`: the command line,
   the file check, the recipe).
   **The arm shells** (research/106, `install/Bodies` `BuildShells`, 2026-12-03): after the collision shapes the same builder runs
-  `mevr-rig shell-all <BioGame> --game <G> --game-root <root> --out ...\shells.build` twice, the left arm (`<mesh>.shell.bin`: the
-  biotic arm drawn on the armour) and `--side right` (`<mesh>.right.shell.bin`: the squad wheel's omni-tool watch), and swaps the
-  folder into `%LOCALAPPDATA%\MEVR\rig\<G>\shells` only when both runs exit 0 and at least one left shell came out (recipe in
+  `mevr-rig shell-all <BioGame> --game <G> --game-root <root> --out ...\shells.build --side both --threads <N>` once (N as the
+  collision shapes': half the PC's threads, 2 to 6), both arms: the left (`<mesh>.shell.bin`: the biotic arm drawn on the armour)
+  and the right (`<mesh>.right.shell.bin`: the squad wheel's omni-tool watch), and swaps the
+  folder into `%LOCALAPPDATA%\MEVR\rig\<G>\shells` only when the run exits 0 and at least one left shell came out (recipe in
   `shells-setup.json`: the builder's dll, and the counts per arm; kept when both match). Optional content's Build cuts them again;
   a bodies rebuild for another reason doesn't. Nothing in the game folder; a failure only warns (the biotic arm keeps its overlay,
   the wheel's light the drawn wrist); removed with the bodies. Its log `rig\shells-<G>.log`, its bar the builder's `progress` lines
-  (each arm half). On this PC (24 threads, the published tool), per arm: ME1 45-65 s (73 shells), ME2 2-3 min (105), ME3 about
-  4 min (134), nearly all of it tracing the normal maps: both arms of ME3 about 8.5 min, the longest step Setup has. The players' builder decodes those itself
+  (one per mesh). Both arms on this PC (the published tool, another game running beside it): ME1 20 s on one thread, 7 s on six;
+  ME2 44 s and 13 s (24 s on two); ME3 50 s and 17 s (37 s on two: a 4-core PC's share). Until 2026-12-03 evening it was two runs
+  of one thread over the whole texture, 2 min, 3.5 min and 8.5 min (tools/rig/README.md "Arm shells"). The players' builder decodes the normal maps itself
   (`tools/rig/BlockDecode.cs`: Legendary Explorer's decoder needs `CompressionWrappers.dll` and ImageSharp, which `payload\rig`
   doesn't carry); its pixels are Legendary Explorer's exactly on every arm texture of the three games (`MEVR_RIG_DECODE_CHECK=1`,
   2026-12-03), and its shells byte for byte the development build's. Tested on a fake game with the stand-in builder (`mevr-tests`

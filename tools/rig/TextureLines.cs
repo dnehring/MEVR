@@ -104,7 +104,8 @@ internal static class TextureLines
         foreach (var (section, list) in bySection)
         {
             if (section >= mesh.Materials.Length) continue;
-            ExportEntry tex = NormalMap(meshExport.FileRef, mesh.Materials[section], cache);
+            ExportEntry tex;
+            using (Profile.Stage("lines: find the normal map")) tex = NormalMap(meshExport.FileRef, mesh.Materials[section], cache);
             if (tex == null)
             {
                 result.Notes.Add($"section {section}: no normal map");
@@ -117,16 +118,18 @@ internal static class TextureLines
                 // The top mip decoded to 32-bit pixels (B, G, R, A), as the PNG export does it (Texture2D.ToImage's conversion refused
                 // these): by BlockDecode for the block formats (the players' build has no Legendary Explorer image code), else by
                 // Legendary Explorer's conversion (a development build; the players' notes the section and goes on).
+                var readScope = Profile.Stage("lines: read the texture");
                 var t2d = new LegendaryExplorerCore.Unreal.Classes.Texture2D(tex);
                 var top = t2d.GetTopMip();
                 w = top.width;
                 h = top.height;
                 byte[] raw = LegendaryExplorerCore.Unreal.Classes.Texture2D.GetTextureData(top, tex.Game);
                 string format = t2d.TextureFormat;
+                readScope.Dispose();
                 if (BlockDecode.Handles(format))
                 {
                     int lw = w, lh = h;
-                    px = BlockDecode.ToBgra(raw, ref w, ref h, format) ?? new byte[w * h * 4];
+                    using (Profile.Stage("lines: decode")) px = BlockDecode.ToBgra(raw, ref w, ref h, format) ?? new byte[w * h * 4];
                     if (Environment.GetEnvironmentVariable("MEVR_RIG_DECODE_CHECK") == "1")
                     {
                         DecodeCheck(tex.InstancedFullPath, format, raw, lw, lh, px);
@@ -143,6 +146,7 @@ internal static class TextureLines
                 continue;
             }
             float scale = w / 2048f;
+            var rasterScope = Profile.Stage("lines: the faces' texels");
             // The arm's texture area, each texel's face.
             var faceAt = new int[w * h];
             Array.Fill(faceAt, -1);
@@ -161,23 +165,37 @@ internal static class TextureLines
                     }
                 }
             }
+            rasterScope.Dispose();
+            var steepScope = Profile.Stage("lines: steep texels");
             // Which two channels hold the normal's x and y: the pair whose tilt is smallest over the arm's area (flat is most of it).
             float Tilt(int i, int cx, int cy)
             {
                 float nx = px[i * 4 + cx] / 127.5f - 1f, ny = px[i * 4 + cy] / 127.5f - 1f;
                 return MathF.Sqrt(nx * nx + ny * ny);
             }
-            var inside = Enumerable.Range(0, w * h).Where(i => faceAt[i] >= 0).ToList();
+            var inside = new List<int>();
+            for (int i = 0; i < faceAt.Length; ++i)
+            {
+                if (faceAt[i] >= 0) inside.Add(i);
+            }
             if (inside.Count == 0) continue;
+            // Every `every`th texel of the area's tilt, sorted.
+            float[] Sorted(int every, int cx, int cy)
+            {
+                var sample = new float[(inside.Count + every - 1) / every];
+                for (int j = 0; j < sample.Length; ++j) sample[j] = Tilt(inside[j * every], cx, cy);
+                Array.Sort(sample);
+                return sample;
+            }
             float Median(int cx, int cy)
             {
-                var sample = inside.Where((_, j) => j % 97 == 0).Select(i => Tilt(i, cx, cy)).OrderBy(t => t).ToList();
-                return sample[sample.Count / 2];
+                var sample = Sorted(97, cx, cy);
+                return sample[sample.Length / 2];
             }
             (int cx, int cy) = Median(2, 1) <= Median(0, 1) ? (2, 1) : (0, 1);
             // How steep counts: this texture's steepest tenth inside the arm (ME1's bevels are softer than ME2's), at least kSteepFloor.
-            var tilts = inside.Where((_, j) => j % 13 == 0).Select(i => Tilt(i, cx, cy)).OrderBy(t => t).ToList();
-            float steepAt = MathF.Max(kSteepFloor, MathF.Min(kSteep, tilts[(int)(tilts.Count * kSteepShare)]));
+            var tilts = Sorted(13, cx, cy);
+            float steepAt = MathF.Max(kSteepFloor, MathF.Min(kSteep, tilts[(int)(tilts.Length * kSteepShare)]));
             // Steep texels deep enough inside the area.
             var steep = new bool[w * h];
             foreach (int i in inside)
@@ -194,10 +212,37 @@ internal static class TextureLines
                 }
                 steep[i] = deep && Tilt(i, cx, cy) > steepAt;
             }
-            Close(steep, w, h, Math.Max(1, (int)MathF.Round(2 * scale)));  // a bevel broken by a scratch or a rivet is one line
-            RemoveSmall(steep, w, h, (int)(kMinArea * scale * scale));
-            Thin(steep, w, h);
-            var traces = Trace(steep, w, h).Where(t => t.Count >= kMinLength * scale).ToList();
+            steepScope.Dispose();
+            // The image work below on the arm's own part of the texture only (2026-12-03: these passes over the whole texture were
+            // most of a shell's time). The same result as the whole texture's: the part reaches 2r + 2 texels past every texel of the
+            // arm (r the closing's radius) or the texture's edge, so everything the closing grows stays inside it and its border
+            // texels stay off, as they are in the whole texture; the traces keep the whole texture's row order and are numbered in it.
+            int radius = Math.Max(1, (int)MathF.Round(2 * scale));
+            int margin = 2 * radius + 2;
+            int px0 = w, py0 = h, px1 = -1, py1 = -1;
+            foreach (int i in inside)
+            {
+                int x = i % w, y = i / w;
+                px0 = Math.Min(px0, x); px1 = Math.Max(px1, x); py0 = Math.Min(py0, y); py1 = Math.Max(py1, y);
+            }
+            px0 = Math.Max(0, px0 - margin); py0 = Math.Max(0, py0 - margin);
+            px1 = Math.Min(w - 1, px1 + margin); py1 = Math.Min(h - 1, py1 + margin);
+            int cw = px1 - px0 + 1, ch = py1 - py0 + 1;
+            var part = new bool[cw * ch];
+            for (int y = 0; y < ch; ++y) Array.Copy(steep, (y + py0) * w + px0, part, y * cw, cw);
+            using (Profile.Stage("lines: close")) Close(part, cw, ch, radius);  // a bevel broken by a scratch or a rivet is one line
+            using (Profile.Stage("lines: remove specks")) RemoveSmall(part, cw, ch, (int)(kMinArea * scale * scale));
+            using (Profile.Stage("lines: thin")) Thin(part, cw, ch);
+            List<List<int>> traces;
+            using (Profile.Stage("lines: trace"))
+            {
+                traces = Trace(part, cw, ch).Where(t => t.Count >= kMinLength * scale).ToList();
+                foreach (var t in traces)
+                {
+                    for (int j = 0; j < t.Count; ++j) t[j] = (t[j] / cw + py0) * w + t[j] % cw + px0;
+                }
+            }
+            var mapScope = Profile.Stage("lines: onto the surface");
             // MEVR_SHELL_DEBUG=<folder>: the traces in texels (x y x y ... a line) beside the texture's name, to lay over the picture.
             string debugDir = Environment.GetEnvironmentVariable("MEVR_SHELL_DEBUG");
             if (!string.IsNullOrEmpty(debugDir))
@@ -234,6 +279,7 @@ internal static class TextureLines
                 Flush(result.Lines, ref line);
                 ++kept;
             }
+            mapScope.Dispose();
             result.Notes.Add($"section {section}: {tex.ObjectName.Instanced} {w}x{h}, channels ({cx},{cy}), {inside.Count} texels of arm, steep from {steepAt:0.00}, {traces.Count} traces");
         }
         return result;
@@ -261,9 +307,26 @@ internal static class TextureLines
     static readonly int[] DX = { 1, 1, 0, -1, -1, -1, 0, 1 };
     static readonly int[] DY = { 0, 1, 1, 1, 0, -1, -1, -1 };
 
-    // A morphological closing: grown by `r` texels (a square), then shrunk by the same.
+    // A morphological closing: grown by `r` texels (a square), then shrunk by the same. The growth stamps each texel that is on onto
+    // its square (the same as asking every texel whether one is on in its square, without searching the empty texture).
     static void Close(bool[] m, int w, int h, int r)
     {
+        bool[] Stamp(bool[] src)
+        {
+            var dst = (bool[])src.Clone();
+            for (int y = 0; y < h; ++y)
+            {
+                for (int x = 0; x < w; ++x)
+                {
+                    if (!src[y * w + x]) continue;
+                    for (int yy = Math.Max(0, y - r); yy <= Math.Min(h - 1, y + r); ++yy)
+                    {
+                        Array.Fill(dst, true, yy * w + Math.Max(0, x - r), Math.Min(w - 1, x + r) - Math.Max(0, x - r) + 1);
+                    }
+                }
+            }
+            return dst;
+        }
         bool[] Grow(bool[] src, bool value)
         {
             var dst = (bool[])src.Clone();
@@ -286,7 +349,7 @@ internal static class TextureLines
             }
             return dst;
         }
-        var closed = Grow(Grow(m, true), false);
+        var closed = Grow(Stamp(m), false);  // the shrinking looks only at the texels that are on
         Array.Copy(closed, m, m.Length);
     }
 
@@ -318,10 +381,23 @@ internal static class TextureLines
         }
     }
 
-    // Zhang-Suen thinning to one-texel lines.
+    // Zhang-Suen thinning to one-texel lines. A pass decides on the image as it was and drops after, so the order it visits texels
+    // in changes nothing; and a texel a pass kept is kept by that pass again until one of its neighbours drops, so each pass looks
+    // only at the texels whose neighbourhood changed since it last looked (2026-12-03: thick bevels took dozens of rounds over all).
     static void Thin(bool[] m, int w, int h)
     {
         var drop = new List<int>();
+        var due = new[] { new List<int>(), new List<int>() };  // per pass, the texels it must look at
+        var marked = new[] { new bool[m.Length], new bool[m.Length] };
+        for (int y = 1; y < h - 1; ++y)
+        {
+            for (int x = 1; x < w - 1; ++x)
+            {
+                int i = y * w + x;
+                if (!m[i]) continue;
+                for (int p = 0; p < 2; ++p) { due[p].Add(i); marked[p][i] = true; }
+            }
+        }
         bool changed = true;
         while (changed)
         {
@@ -329,25 +405,38 @@ internal static class TextureLines
             for (int pass = 0; pass < 2; ++pass)
             {
                 drop.Clear();
-                for (int y = 1; y < h - 1; ++y)
+                var look = due[pass];
+                due[pass] = new List<int>();
+                foreach (int i in look)
                 {
-                    for (int x = 1; x < w - 1; ++x)
-                    {
-                        int i = y * w + x;
-                        if (!m[i]) continue;
-                        bool p2 = m[i - w], p3 = m[i - w + 1], p4 = m[i + 1], p5 = m[i + w + 1], p6 = m[i + w], p7 = m[i + w - 1], p8 = m[i - 1], p9 = m[i - w - 1];
-                        int b = (p2 ? 1 : 0) + (p3 ? 1 : 0) + (p4 ? 1 : 0) + (p5 ? 1 : 0) + (p6 ? 1 : 0) + (p7 ? 1 : 0) + (p8 ? 1 : 0) + (p9 ? 1 : 0);
-                        if (b < 2 || b > 6) continue;
-                        bool[] ring = { p2, p3, p4, p5, p6, p7, p8, p9, p2 };
-                        int a = 0;
-                        for (int k = 0; k < 8; ++k) if (!ring[k] && ring[k + 1]) ++a;
-                        if (a != 1) continue;
-                        if (pass == 0 ? (p2 && p4 && p6) || (p4 && p6 && p8) : (p2 && p4 && p8) || (p2 && p6 && p8)) continue;
-                        drop.Add(i);
-                    }
+                    marked[pass][i] = false;
+                    if (!m[i]) continue;
+                    bool p2 = m[i - w], p3 = m[i - w + 1], p4 = m[i + 1], p5 = m[i + w + 1], p6 = m[i + w], p7 = m[i + w - 1], p8 = m[i - 1], p9 = m[i - w - 1];
+                    int b = (p2 ? 1 : 0) + (p3 ? 1 : 0) + (p4 ? 1 : 0) + (p5 ? 1 : 0) + (p6 ? 1 : 0) + (p7 ? 1 : 0) + (p8 ? 1 : 0) + (p9 ? 1 : 0);
+                    if (b < 2 || b > 6) continue;
+                    int a = (!p2 && p3 ? 1 : 0) + (!p3 && p4 ? 1 : 0) + (!p4 && p5 ? 1 : 0) + (!p5 && p6 ? 1 : 0) + (!p6 && p7 ? 1 : 0) +
+                            (!p7 && p8 ? 1 : 0) + (!p8 && p9 ? 1 : 0) + (!p9 && p2 ? 1 : 0);
+                    if (a != 1) continue;
+                    if (pass == 0 ? (p2 && p4 && p6) || (p4 && p6 && p8) : (p2 && p4 && p8) || (p2 && p6 && p8)) continue;
+                    drop.Add(i);
                 }
                 foreach (int i in drop) m[i] = false;
-                changed |= drop.Count > 0;
+                if (drop.Count > 0) changed = true;
+                foreach (int i in drop)
+                {
+                    int x = i % w, y = i / w;
+                    for (int d = 0; d < 8; ++d)
+                    {
+                        int xx = x + DX[d], yy = y + DY[d];
+                        if (xx < 1 || yy < 1 || xx >= w - 1 || yy >= h - 1) continue;  // the border is never thinned
+                        int j = yy * w + xx;
+                        if (!m[j]) continue;
+                        for (int p = 0; p < 2; ++p)
+                        {
+                            if (!marked[p][j]) { marked[p][j] = true; due[p].Add(j); }
+                        }
+                    }
+                }
             }
         }
     }
@@ -365,14 +454,26 @@ internal static class TextureLines
             }
             return n;
         }
-        var used = new HashSet<long>();
-        long Key(int a, int b) => a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
+        // The steps already walked: per texel a bit for each of its eight neighbours (the step marked at both ends).
+        var usedDir = new byte[m.Length];
+        int DirOf(int a, int b)
+        {
+            int dx = b % w - a % w, dy = b / w - a / w;
+            for (int d = 0; d < 8; ++d) if (DX[d] == dx && DY[d] == dy) return d;
+            return -1;
+        }
+        void Use(int a, int b)
+        {
+            int d = DirOf(a, b);
+            usedDir[a] |= (byte)(1 << d);
+            usedDir[b] |= (byte)(1 << ((d + 4) & 7));
+        }
         var traces = new List<List<int>>();
         void Walk(int start, int next)
         {
             var path = new List<int> { start };
             int prev = start, at = next;
-            used.Add(Key(start, next));
+            Use(start, next);
             while (true)
             {
                 path.Add(at);
@@ -384,10 +485,10 @@ internal static class TextureLines
                     int xx = x + DX[d], yy = y + DY[d];
                     if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
                     int j = yy * w + xx;
-                    if (m[j] && j != prev && !used.Contains(Key(at, j))) { onward = j; break; }
+                    if (m[j] && j != prev && (usedDir[at] & (1 << d)) == 0) { onward = j; break; }
                 }
                 if (onward < 0) break;
-                used.Add(Key(at, onward));
+                Use(at, onward);
                 prev = at;
                 at = onward;
             }
@@ -404,7 +505,7 @@ internal static class TextureLines
                     int xx = x + DX[d], yy = y + DY[d];
                     if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
                     int j = yy * w + xx;
-                    if (m[j] && !used.Contains(Key(i, j))) Walk(i, j);
+                    if (m[j] && (usedDir[i] & (1 << d)) == 0) Walk(i, j);
                 }
             }
         }
