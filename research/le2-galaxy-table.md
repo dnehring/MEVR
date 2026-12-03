@@ -152,8 +152,10 @@ The owner (Quest 3 over Virtual Desktop, build `3e77579c`), snapshots `2026-12-0
   research/le2-motion-blur-guard.md) runs the no-blur body for every known proxy instead. So while the host's guard protects
   (`HostServices::motionBlurProtected`), the flow leaves the depth of field on (`flow::SetPostProcessGuarded`, log `galaxy
   projector: the host's motion-blur guard protects`); without it, the old switch at the opening. The whole trace:
-  gotchas/depth-of-field-off-drops-tonemapping "What the opening's fault was". [verify] on the fake headset: Save 36, the map
-  opened and closed with the depth of field on, no fault, `0 unknown proxies`.
+  gotchas/depth-of-field-off-drops-tonemapping "What the opening's fault was". Seen on the fake headset (2026-12-03, session
+  `20261203-021251-914-LE2-galaxyfix`, Save 36): galaxy.ps1's five verdicts PASS, the map held 1338 frames with the depth of
+  field on, no fault, `0 unknown proxies`; the window 4.69 x 2.66 m, the disc its height (was 1.51 m) with Shepard 1.9 m from
+  the projector; the CIC graded on foot before and after. The headset's look stays the owner's.
 
 ### Retired: the opt-in flat table
 

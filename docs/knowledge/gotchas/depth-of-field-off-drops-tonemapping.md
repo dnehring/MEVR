@@ -40,9 +40,11 @@ handed a null texture. Its caller (return `0x3D262C`) binds `GSceneRenderTargets
 `0x161DE40`, 0x14 bytes an entry), the **velocity buffer**. The render targets' `InitDynamicRHI` (`0x35A350`) creates that buffer
 only when motion blur is allowed, and the mod sets `MotionBlur False`, so it is null. The bind is in the post-process proxy's
 blur body `0x3A9FE0` (return `0x3AA564`), which is `le2::kMotionBlurProxyRender`. ME2's motion-blur guard (2026-11-18, the day
-after lane GX2 saw the fault) sends every known proxy to the no-blur body `0x3AAE40` instead. [verify] in the game: the map
-opened with the depth of field on and the guard's `0 unknown proxies`. Any new use of `depth_of_field::Hold` on the sequels must keep it to moments whose picture isn't the
-game's graded world. Conversation DoF (`BioPlayerController.DisableDOF`) is a different route and doesn't touch the tonemap.
+after lane GX2 saw the fault) sends every known proxy to the no-blur body `0x3AAE40` instead. Seen on the fake headset 2026-12-03
+(session `20261203-021251-914-LE2-galaxyfix`, Save 36): the map opened, held 1338 frames and closed with the depth of field on,
+no fault, the guard's `0 unknown proxies`, the CIC graded on foot after.
+
+Any new use of `depth_of_field::Hold` on the sequels must keep it to moments whose picture isn't the game's graded world. Conversation DoF (`BioPlayerController.DisableDOF`) is a different route and doesn't touch the tonemap.
 
 # Citations
 
