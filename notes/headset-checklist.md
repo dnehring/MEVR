@@ -1183,6 +1183,9 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
   it (or pick No power) and the arm goes back to plain armour at once. With Tech: the omni-tool on the forearm with orange
   emblems. To compare the first energy: `armEnergy = both` (or `old`) under `[PowerWheel]`, then look at the forearm. Does the
   arm popping in and out with the tile want a fade?
+- [ ] ME3, Biotics equipped (an Adept or another biotic class; since 2026-12-03, research/106 "ME3's arm"): the same arm on ME3's
+  armour, badges down the forearm, strands round arm and hand; no stutter the moment it first shows (the icons now paint in the
+  background: each badge's icon may appear a moment after its badge). Seen on the fake headset with the N7 armour only.
 
 ### ME2's Biotic Charge: the hit as you land, and why it refused (the owner, 2026-12-02; docs/systems/powers.md "ME2's Biotic Charge")
 - [ ] Charge at targets near and far (6 m, 20 m, past 25 m). Every Charge that Shepard refuses now buzzes the refusal and the log
