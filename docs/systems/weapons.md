@@ -120,6 +120,18 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   every game, ME1 included, and a refusal is the refusal buzz; ME3's heavy weapon in hand refuses a grab at a slot (a switch
   would throw it away: `body_slots::Input::switchLosesHeld`); on the sequels the right stick click the mod owns never reaches
   the game as R3 (their R3 opens the area map; host-only `gamepad::Options::keepPowerClick`), ME1's R3 still does.
+  **The heavy weapon off the back, with both hands** (the owner, 2026-12-03: "both left and right hands to the back and both
+  have to do a grip, current weapon wheel is not ideal"; ME2 and ME3, `[Holsters] heavyBackGrab = 1`): reach both hands over
+  the shoulders (each hand in its own side's zone: the layout's `shoulderRight` / `shoulderLeft` place, radius 0.04 m larger,
+  `body_slots::BackGrabZone`) and squeeze both grips; each hand arms when its grip closes there (or up to 0.3 s before it got
+  there), and the draw comes when both arm within 0.5 s of each other (`body_slots::BackGrab`, tests/HeavyBackGrabTests.cpp).
+  The draw is a slot draw's (`DrawHeavy`: `IsCombatEnabled` first, `SwitchWeapon(heavy)`, ME2's `SetActionState(combat)`),
+  followed until the game takes it (`FollowHeavyWait`), both hands clicking. While both hands are back there with a heavy weapon
+  carried and not out, the pair owns the grips (`Input::claimed`): the rifle's and the sniper's shoulder slots draw nothing,
+  nor the left hand's slot (`FreeHandSlot`); a rifle the right hand began to draw a moment before the left got there is
+  overridden by the heavy weapon. The right grip then holds it as any gun: on ME2 a let-go puts it away (`StepHeavyLetGo`);
+  ME3 keeps its rule (no switch away from a heavy weapon in hand). The game's weapon wheel still works. Log `holsters: both
+  hands at the back`, snapshot `holsters.heavy`. Unchecked in a game or headset (notes/headset-checklist.md).
 
 ## The vent
 

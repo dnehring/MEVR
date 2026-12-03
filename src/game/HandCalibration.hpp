@@ -250,6 +250,10 @@ struct Holsters {
     // The sequels ([Holsters] lostHandHoldS): a right hand lost behind the back at the SMG's lowerBack slot keeps its last
     // place on the body this long (ik::body_slots::LostHand). Never on ME1 (no SMG slot there).
     double lostHandHoldS = 0.75;
+    // The sequels ([Holsters] heavyBackGrab, the owner 2026-12-03: "both left and right hands to the back and both have to do a
+    // grip"): the heavy weapon is drawn by both hands over the shoulders, both grips squeezed together
+    // (ik::body_slots::BackGrab). Never on ME1 (no heavy weapons).
+    bool heavyBackGrab = true;
 };
 Holsters GetHolsters();
 // [Squad] (appended to an older file that lacks it; keys added later are appended with their defaults):

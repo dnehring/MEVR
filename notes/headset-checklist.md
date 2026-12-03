@@ -1218,7 +1218,11 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
 ### Lazarus's later tutorials (lane BETA5, 2026-11-27; research/le2-tutorial-gates.md "Lane BETA5", T31, T39)
 - [ ] ME2, the server room (LS36): hold the left trigger, the game's weapon wheel opens; the left stick to the heavy weapon and
   A equips it; the tutorial moves on (seen by script: the left stick at 225 degrees and A). Is the wheel's left stick and A
-  natural in the headset, or does it need a hand route (the owner's call)?
+  natural in the headset, or does it need a hand route (the owner's call)? **Answered 2026-12-03: a hand route**, below.
+- [ ] ME2 (LS36) and ME3 (a heavy weapon carried), the heavy weapon off the back (`[Holsters] heavyBackGrab`, docs/systems/
+  weapons.md): both hands over the shoulders, both grips squeezed together draws it (both hands click); one hand alone there
+  still draws the rifle or sniper; does LS36's tutorial move on after a back grab as after the wheel (unchecked: its gate may be
+  the wheel's own event)? Are the zones (the shoulder slots, 0.24 m) and the 0.5 s window right?
 - [ ] ME2, the grenade launcher in hand (LS36-LS37): it sits in your right hand, grenades leave its barrel along it (not your
   chest), the left hand takes its front, and the four mechs can be fought; is the muzzle's place (the front of its model's
   box, an estimate) right? (research/le2-tutorial-gates.md "The cause", report 2026-11-29-193625-LE2)

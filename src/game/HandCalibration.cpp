@@ -341,6 +341,10 @@ constexpr char const* kHolstersBlock =
     "thighRight = smg, 0.08, -0.90, 0.15, 0.12\n"
     "lowerBack = smg, 0.00, -0.60, -0.26, 0.12\n"
     "lostHandHoldS = 0.75\n"
+    "; heavyBackGrab: 1 = the heavy weapon comes off your back: reach both hands over your shoulders and squeeze both grips\n"
+    "; (together, within half a second) to draw it; while both hands are back there the shoulder slots draw nothing.\n"
+    "; 0 = only the game's weapon wheel draws it.\n"
+    "heavyBackGrab = 1\n"
 #endif
     "; Seated only: right, up, forward, radius in FIXED meters from the neutral head.\n"
     "; Weapon assignments still come from the four slots above; standing is unchanged.\n"
@@ -1266,6 +1270,9 @@ Holsters ReadHolsters(Ini const& ini) {
     }
     if (Number(ini, "Holsters", "lostHandHoldS", value)) {
         holsters.lostHandHoldS = std::clamp(value, 0.0, 3.0);
+    }
+    if (Number(ini, "Holsters", "heavyBackGrab", value)) {
+        holsters.heavyBackGrab = value != 0.0;
     }
 #endif
     if (auto const s = ini.find("Holsters"); s != ini.end()) {
@@ -3144,6 +3151,7 @@ void Refresh() {
         {L"lowerBack", "lowerBack", L"smg, 0.00, -0.60, -0.26, 0.12"},
         {L"seatedLowerBack", "seatedLowerBack", L"0.30, -0.48, -0.24, 0.20"},
         {L"lostHandHoldS", "lostHandHoldS", L"0.75"},
+        {L"heavyBackGrab", "heavyBackGrab", L"1"},  // 2026-12-03, the owner: the heavy weapon off the back with both hands
 #endif
 #if defined(MEVR_GAME_LE3)
         {L"le3PutAway", "le3PutAway", L"1"},  // ME3's put-down into no weapon (on since 2026-11-18, the owner)

@@ -38,6 +38,7 @@ namespace {
 namespace slots = ik::body_slots;
 using slots::Weapon;
 
+constexpr int kLeft = 0;
 constexpr int kRight = 1;
 // Grip latch, as the pad mapping's (game/gamepad_mapping).
 constexpr float kGripOn = 0.6f;
@@ -346,8 +347,26 @@ struct Carried {
     bool switching = false;
     bool switchLosesHeld = false;  // ME3: a heavy weapon is in hand (body_slots::Input::switchLosesHeld); false elsewhere
     bool heavy = false;            // ME2: the equipped weapon is a heavy weapon (no slot)
+    bool heavyCarried = false;     // the sequels: a heavy weapon is in the inventory (the back grab draws it)
+    bool heavyHeld = false;        // ...and it is out in the hand
 };
 Carried gCarried;
+
+// The heavy weapon off the back with both hands (the sequels, [Holsters] heavyBackGrab; the owner 2026-12-03): the pair's
+// machine, our latch of the left grip, whether the pair owns the grips this tick (the shoulder slots draw nothing then, nor
+// the left hand's: FreeHandSlot), and a draw on its way (followed as a slot's draw is: FollowHeavyWait).
+slots::BackGrab gBackGrab;
+bool gLeftGrip = false;
+bool gBackClaims = false;
+bool gLoggedBackClaims = false;
+struct HeavyWait {
+    bool active = false;
+    double age = 0.0;
+    double sinceTry = 0.0;
+    int tries = 1;
+};
+HeavyWait gHeavyWait;
+unsigned gHeavyDraws = 0;  // this heartbeat period
 
 // A request we made, to report what the game did with it.
 struct Pending {
@@ -421,12 +440,12 @@ void SetWhy(std::string why) {
     }
 }
 
-void Pulse(Link const& link, slots::Buzz const& buzz) {
+void PulseHand(Link const& link, int hand, slots::Buzz const& buzz) {
     if (!(buzz.amplitude > 0.0f) || !(buzz.seconds > 0.0f)) {
         return;
     }
     if (link.hapticHz != nullptr) {
-        link.hapticHz(kRight, buzz.seconds, buzz.amplitude, buzz.frequency);
+        link.hapticHz(hand, buzz.seconds, buzz.amplitude, buzz.frequency);
         return;
     }
     if (link.haptic == nullptr) {
@@ -437,8 +456,20 @@ void Pulse(Link const& link, slots::Buzz const& buzz) {
         }
         return;
     }
-    link.haptic(kRight, buzz.seconds, buzz.amplitude);  // v9: no frequency
+    link.haptic(hand, buzz.seconds, buzz.amplitude);  // v9: no frequency
 }
+
+void Pulse(Link const& link, slots::Buzz const& buzz) {
+    PulseHand(link, kRight, buzz);
+}
+
+#if !defined(MEVR_GAME_LE1)
+// Both hands (the heavy weapon's two-handed back grab).
+void PulseBoth(Link const& link, slots::Buzz const& buzz) {
+    PulseHand(link, kLeft, buzz);
+    PulseHand(link, kRight, buzz);
+}
+#endif
 
 // The continuous contact buzz: asked for each tick while the hand is in a slot (amplitude > 0), and
 // told to stop once when it leaves. A v9 host has none (the entry pulse stands in).
@@ -625,6 +656,16 @@ ue3::Object* CarriedOfFamily(ue3::Object* pawn, int family) {
     return nullptr;
 }
 
+// The carried heavy weapon (SFXHeavyWeapon: no family, so never a slot's), found fresh as CarriedOfFamily's.
+ue3::Object* CarriedHeavy(ue3::Object* pawn) {
+    for (ue3::Object* const item : le2_squad::Weapons(pawn)) {
+        if (ue3::IsA(item, gHeavyWeapon)) {
+            return item;
+        }
+    }
+    return nullptr;
+}
+
 // The weapon's script state by name ("WeaponEquipping", "Active"...); empty if it can't be asked.
 std::string WeaponState(ue3::Object* weapon) {
     if (weapon == nullptr || gGetStateName == nullptr) {
@@ -762,6 +803,9 @@ void ReadCarried(Game const& game) {
     }
     gCarried.switchLosesHeld = heavy;
 #endif
+    // The heavy weapon's back grab (BackGrab): carried, and out in the hand (ME2: equipped and drawn; ME3: equipped).
+    gCarried.heavyCarried = CarriedHeavy(game.pawn) != nullptr;
+    gCarried.heavyHeld = held != nullptr && gCarried.drawn && ue3::runtime::IsAlive(held) && ue3::IsA(held, gHeavyWeapon);
     std::string const state = WeaponState(held);
     gCarried.switching = state == "WeaponEquipping" || state == "WeaponPuttingDown";
 }
@@ -900,6 +944,83 @@ bool Draw(Game const& game, Weapon weapon, char const* slot, std::string const& 
 #endif
     return true;
 }
+
+#if !defined(MEVR_GAME_LE1)
+// The heavy weapon's two-handed back grab (BackGrab's draw): the same draw as a slot's (the weapon wheel's pick, SwitchWeapon,
+// and on ME2 the combat action state), refused where the game allows no combat, followed until the game takes it. Any slot
+// draw a right squeeze began a moment before (the right hand got to its shoulder first) is dropped: the heavy weapon wins.
+void DrawHeavy(Game const& game, Link const& link, double strength, double apart) {
+    ue3::Object* const item = CarriedHeavy(game.pawn);
+    if (item == nullptr) {
+        log::Info("holsters: both hands at the back: no heavy weapon is carried any more");
+        return;
+    }
+    if (!CombatEnabled(game.controller)) {
+        ++gRefusals;
+        log::Info("holsters: both hands at the back: the heavy weapon stays on your back: the game allows no combat here "
+                  "(BioPlayerInput.IsCombatEnabled false)");
+        PulseBoth(link, slots::Refused(strength));
+        return;
+    }
+    gDrawWait = {};
+    gSwapAtGrab = {};
+    gMachine.ForgetDraw();
+    SequelDraw const plan = PlanSequelDraw(game, item);
+    log::Info("holsters: both hands at the back, both grips {:.2f} s apart: drawing the heavy weapon {} ({}{}{}; was {}); keep the "
+              "right grip squeezed to hold it", apart, ue3::runtime::FullName(item),
+        plan.switches ? "BioPlayerController.SwitchWeapon" : "", plan.switches && plan.raises ? ", " : "",
+        plan.raises ? "BioPawnBehavior.SetActionState(combat)" : plan.switches ? "" : "already equipped and out",
+        gCarried.drawn ? slots::Name(Held()) : "holstered");
+    AskSequelDraw(game, item, plan);
+    gHeavyWait = {true, 0.0, 0.0, 1};
+    gSinceDraw = 0.0;  // its coming out is ours, not a draw nobody asked for
+    ++gDraws;
+    ++gHeavyDraws;
+}
+
+// A back grab's draw on its way: both hands' click once the game takes it; else asked again while the right grip holds it, up to
+// kDrawWaitS, as FollowDrawWait does for a slot's.
+std::string DrawBlocker(Game const& game);  // below
+void FollowHeavyWait(Game const& game, Link const& link, double strength, double deltaSeconds) {
+    if (!gHeavyWait.active) {
+        return;
+    }
+    double const dt = std::isfinite(deltaSeconds) ? std::max(deltaSeconds, 0.0) : 0.0;
+    gHeavyWait.age += dt;
+    gHeavyWait.sinceTry += dt;
+    if (gCarried.heavyHeld || gCarried.switching) {
+        PulseBoth(link, slots::DrawClick(strength));
+        if (gHeavyWait.tries > 1) {
+            log::Info("holsters: the heavy weapon came out {:.2f} s after the back grab, on try {}", gHeavyWait.age, gHeavyWait.tries);
+        }
+        gHeavyWait = {};
+        return;
+    }
+    if (gHeavyWait.age < kDrawTakenS) {
+        return;
+    }
+    if (!gOwnGrip || gHeavyWait.age > kDrawWaitS) {
+        ++gRefusals;
+        log::Info("holsters: the heavy weapon never came out ({} after {:.2f} s and {} tries; the game was busy: {})",
+            gOwnGrip ? "given up" : "you let go", gHeavyWait.age, gHeavyWait.tries, DrawBlocker(game));
+        PulseBoth(link, slots::Refused(strength));
+        gHeavyWait = {};
+        return;
+    }
+    if (gHeavyWait.sinceTry >= kDrawRetryS && gSwitchWeapon != nullptr) {
+        gHeavyWait.sinceTry = 0.0;
+        ue3::Object* const item = CarriedHeavy(game.pawn);
+        if (item == nullptr) {
+            log::Info("holsters: the heavy weapon is no longer carried: its draw is dropped");
+            gHeavyWait = {};
+            return;
+        }
+        ++gHeavyWait.tries;
+        AskSequelDraw(game, item, PlanSequelDraw(game, item));
+        gSinceDraw = 0.0;
+    }
+}
+#endif
 
 #if defined(MEVR_GAME_LE1)
 // The pawn's behaviour's running modal active (nullptr: none).
@@ -1333,6 +1454,10 @@ void Inactive(std::string why, Link const& link) {
 #endif
 #if !defined(MEVR_GAME_LE1)
     gSwapAtGrab = {};
+    gBackGrab.Reset();
+    gBackClaims = false;
+    gLoggedBackClaims = false;
+    gHeavyWait = {};
 #endif
     gMachine.Reset();
     gAnchor.Reset();
@@ -1960,6 +2085,35 @@ void Tick(double deltaSeconds, Link const& link) {
     input.deltaSeconds = deltaSeconds;
     input.gripKept = gOwnGrip && link.rightGrip && (*link.rightGrip & 1u) != 0;
     input.grabBufferS = settings.grabBufferS;
+#if !defined(MEVR_GAME_LE1)
+    // The heavy weapon off the back (BackGrab): both hands at their shoulders' zones, both grips together. While both hands
+    // are there (a heavy weapon carried, not out), the pair owns the grips: the shoulder slots draw nothing.
+    vr::controllers::Hand const& leftHand = controllers.left;
+    gLeftGrip = controllers.active && (gLeftGrip ? leftHand.squeeze > kGripOff : leftHand.squeeze >= kGripOn);
+    slots::BackGrabStep back;
+    {
+        slots::Slot const rightZone = slots::BackGrabZone(settings.layout, false);
+        slots::Slot const leftZone = slots::BackGrabZone(settings.layout, true);
+        ik::Vec3 const leftAt{leftHand.grip.position.x, leftHand.grip.position.y, leftHand.grip.position.z};
+        slots::BackGrabInput bi;
+        bi.right = {true, ik::Length(hand - slots::SlotCenter(gFrame, rightZone, scale)), rightZone.radius, gOwnGrip};
+        bi.left = {leftHand.gripValid, ik::Length(leftAt - slots::SlotCenter(gFrame, leftZone, scale)), leftZone.radius, gLeftGrip};
+        bi.carried = settings.heavyBackGrab && gHolds && gCarried.heavyCarried;
+        bi.held = gCarried.heavyHeld || gHeavyWait.active;
+        bi.deltaSeconds = deltaSeconds;
+        back = gBackGrab.Update(bi);
+    }
+    gBackClaims = back.claims;
+    if (gBackClaims != gLoggedBackClaims) {
+        gLoggedBackClaims = gBackClaims;
+        log::Info("holsters: {}", gBackClaims
+                ? "both hands are at the back with a heavy weapon carried: squeeze both grips to draw it (the shoulder slots "
+                  "draw nothing meanwhile)"
+                : "the hands left the back: the shoulder slots draw again");
+    }
+    input.claimed = back.claims;
+    FollowHeavyWait(*game, link, settings.hapticAmplitude, deltaSeconds);
+#endif
     FollowDrawWait(*game, link, settings.hapticAmplitude, deltaSeconds);
     slots::Step const step = gMachine.Update(input);
     gNear = step.nearby;
@@ -2087,6 +2241,11 @@ void Tick(double deltaSeconds, Link const& link) {
     case slots::Action::None:
         break;
     }
+#if !defined(MEVR_GAME_LE1)
+    if (back.draw) {
+        DrawHeavy(*game, link, strength, back.apartS);
+    }
+#endif
 #if defined(MEVR_GAME_LE2)
     StepDeferred(*game, link, strength, deltaSeconds, input.gripDown, input.trigger);
     StepHeavyLetGo(*game, link, strength, deltaSeconds, input.gripDown, input.trigger,
@@ -2170,7 +2329,7 @@ bool WeaponInHand() {
 }
 
 int FreeHandSlot(ik::Vec3 const& grip) {
-    if (!gActive) {
+    if (!gActive || gBackClaims) {  // both hands at the back: the heavy weapon's grab, not the left shoulder's slot
         return -1;
     }
     hand_calibration::Holsters const settings = hand_calibration::GetHolsters();
@@ -2224,7 +2383,11 @@ std::string StatusJson() {
 #else
     std::string const smg = std::format(", \"smgSlot\": {}, \"lostHand\": {{\"holdS\": {}, \"lostFor\": {}}}, \"switchLosesHeld\": {}",
         json::JsonString(slots::Name(settings.layout.smgPlace)), json::JsonNumber(settings.lostHandHoldS),
-        json::JsonNumber(gLostHand.LostSeconds()), gCarried.switchLosesHeld ? "true" : "false");
+        json::JsonNumber(gLostHand.LostSeconds()), gCarried.switchLosesHeld ? "true" : "false") +
+        std::format(", \"heavy\": {{\"backGrab\": {}, \"carried\": {}, \"held\": {}, \"claims\": {}, \"leftGrip\": {}, "
+                    "\"waiting\": {}}}", settings.heavyBackGrab ? "true" : "false", gCarried.heavyCarried ? "true" : "false",
+            gCarried.heavyHeld ? "true" : "false", gBackClaims ? "true" : "false", gLeftGrip ? "true" : "false",
+            gHeavyWait.active ? "true" : "false");
 #endif
     return std::format("{{\"enabled\": {}, \"active\": {}, \"why\": {}, \"gripHolds\": {}, \"rbSource\": {}, \"inSlot\": {}, "
                        "\"phase\": {}, \"returnLeft\": {}, \"near\": {}, \"contact\": {}, \"yawSource\": {}, \"yaw\": {}, "
@@ -2282,6 +2445,10 @@ void LogStats() {
         log::Info("    holsters: this period {} drawn guns put in the hand at the grab (SwapDrawAnim)", gSwapsAtGrab);
     }
     gSwapsAtGrab = 0;
+    if (gHeavyDraws > 0) {
+        log::Info("    holsters: this period {} heavy weapon draws by both hands at the back", gHeavyDraws);
+    }
+    gHeavyDraws = 0;
 #endif
     gLostHolds = gLostDraws = 0;
     gLostLongest = 0.0;

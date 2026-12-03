@@ -1763,6 +1763,7 @@ if (MEVR_BUILD_TESTS)
         tests/BodySlotsSeatedTests.cpp
         tests/BodySlotsSmgTests.cpp
         tests/HolsterGrabBufferTests.cpp
+        tests/HeavyBackGrabTests.cpp
         tests/FloorLockTests.cpp
         tests/ReloadGestureTests.cpp
         tests/ManualCalibrationTests.cpp

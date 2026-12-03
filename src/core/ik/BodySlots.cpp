@@ -330,8 +330,15 @@ void Machine::UpdateHolding(Input const& input, Step& step) {
     }
 }
 
-Step Machine::Update(Input const& input) {
+Step Machine::Update(Input const& given) {
     Step step;
+    // A squeeze another gesture owns (Input::claimed) is never one at a slot, and stops a reach for one.
+    Input input = given;
+    if (input.claimed) {
+        input.newSqueeze = false;
+        earlyAge_ = -1.0;
+        reachEmpty_ = false;
+    }
 
     // Which slot the hand is in: stays in its slot until past radius + margin; otherwise the one
     // it's inside with the smallest distance / radius.
@@ -442,6 +449,66 @@ Step Machine::Update(Input const& input) {
         phase_ = Phase::Idle;
         armedSlot_ = -1;
         armedWeapon_ = Weapon::None;
+    }
+    return step;
+}
+
+Slot BackGrabZone(Layout const& layout, bool left) {
+    Slot const& shoulder = layout.slots[left ? 3 : 1];
+    return {left ? "backLeft" : "backRight", Weapon::None, shoulder.offset, std::max(shoulder.radius, 0.20) + 0.04};
+}
+
+void BackGrab::Reset() {
+    right_ = {};
+    left_ = {};
+    fired_ = false;
+}
+
+void BackGrab::StepHand(HandState& state, BackGrabHand const& hand, bool in, double dt, double buffer) {
+    if (!hand.gripDown) {
+        state = {};
+        return;
+    }
+    state.gripAge = state.gripAge < 0.0 ? 0.0 : state.gripAge + dt;
+    if (!in) {
+        state.armedAge = -1.0;  // left its zone: arms again only with a new grip (or one within the buffer)
+        return;
+    }
+    if (state.armedAge >= 0.0) {
+        state.armedAge += dt;
+    } else if (state.gripAge <= buffer) {
+        state.armedAge = 0.0;  // closed here, or just before the hand got here
+    }
+}
+
+BackGrabStep BackGrab::Update(BackGrabInput const& input) {
+    BackGrabStep step;
+    auto const inZone = [](BackGrabHand const& hand) {
+        return hand.tracked && std::isfinite(hand.distance) && hand.distance >= 0.0 && hand.radius > 0.0 &&
+            hand.distance <= hand.radius;
+    };
+    step.rightIn = inZone(input.right);
+    step.leftIn = inZone(input.left);
+    if (!input.carried || input.held) {
+        Reset();
+        return step;
+    }
+    double const dt = std::isfinite(input.deltaSeconds) ? std::max(input.deltaSeconds, 0.0) : 0.0;
+    double const buffer = std::isfinite(input.bufferS) ? std::max(input.bufferS, 0.0) : 0.0;
+    double const window = std::isfinite(input.windowS) ? std::max(input.windowS, 0.0) : 0.0;
+    StepHand(right_, input.right, step.rightIn, dt, buffer);
+    StepHand(left_, input.left, step.leftIn, dt, buffer);
+    step.claims = step.rightIn && step.leftIn;
+    bool const bothArmed = right_.armedAge >= 0.0 && left_.armedAge >= 0.0;
+    if (!bothArmed) {
+        fired_ = false;
+        return step;
+    }
+    double const apart = std::abs(right_.armedAge - left_.armedAge);
+    if (!fired_ && apart <= window) {
+        fired_ = true;
+        step.draw = true;
+        step.apartS = apart;
     }
     return step;
 }

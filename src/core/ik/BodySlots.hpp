@@ -147,6 +147,9 @@ struct Input {
     // slot the gun was just put away in on that visit. 0: only a squeeze inside a slot. With nothing in hand the squeeze
     // reaches for as long as it is held (2026-12-01): a fist held on the way to the hip draws there however long it took.
     double grabBufferS = 0.2;
+    // Another gesture owns this squeeze (the heavy weapon's two-handed back grab: BackGrab::Claims): a new squeeze is not
+    // one at a slot, and a squeeze already reaching for a slot stops reaching.
+    bool claimed = false;
 };
 
 enum class Action {
@@ -232,6 +235,51 @@ private:
 };
 // gripHolds: a let-go draw still on its way is waited for this long before the return gives up.
 inline constexpr double kReturnWaitForDrawSeconds = 2.0;
+
+// ---- The heavy weapon off the back, with both hands (the owner, 2026-12-03) -----------------------------------------------
+// "Heavy weapon equip should now be both left and right hands to the back and both have to do a grip": the sequels' heavy
+// weapon has no slot of its own; it is drawn by reaching both hands over the shoulders (each hand at its own side's shoulder
+// zone, BackGrabZone) and squeezing both grips together. Each hand arms when its grip closes in its zone, or up to `bufferS`
+// before it got there; the draw comes once both are armed within `windowS` of each other (one draw per pair: both open
+// again, or a hand leaves, before the next). While both hands are in their zones and a heavy weapon is carried, not held,
+// the pair owns the grips (Claims): the right hand's shoulder slot draws nothing (Input::claimed), nor the left's.
+struct BackGrabHand {
+    bool tracked = false;
+    double distance = -1.0;  // from its zone's centre (meters); negative or not finite: off
+    double radius = 0.0;
+    bool gripDown = false;   // latched
+};
+struct BackGrabInput {
+    BackGrabHand right, left;
+    bool carried = false;  // the player carries a heavy weapon
+    bool held = false;     // ...and it is in hand (out)
+    double deltaSeconds = 0.0;
+    double bufferS = 0.3;  // a grip closed this long before the hand reached its zone still arms there
+    double windowS = 0.5;  // the two hands' grips arm at most this far apart
+};
+struct BackGrabStep {
+    bool claims = false;   // the pair owns both grips this step
+    bool draw = false;     // both hands armed together: draw the heavy weapon
+    double apartS = 0.0;   // how far apart the two grips armed (seconds), with draw
+    bool rightIn = false, leftIn = false;
+};
+class BackGrab {
+public:
+    BackGrabStep Update(BackGrabInput const& input);
+    void Reset();
+
+private:
+    struct HandState {
+        double gripAge = -1.0;   // seconds the grip has been closed (-1 open)
+        double armedAge = -1.0;  // seconds since it armed (-1 not armed)
+    };
+    static void StepHand(HandState& state, BackGrabHand const& hand, bool in, double dt, double buffer);
+    HandState right_, left_;
+    bool fired_ = false;  // this pair drew already
+};
+// A hand's zone: its own side's shoulder slot's place (the layout's shoulderRight or shoulderLeft), a little larger (the
+// hands can't be seen there). `left`: the left hand's.
+Slot BackGrabZone(Layout const& layout, bool left);
 
 // ---- A hand behind the back (lane SG, research/le2-vrik.md "The SMG at the small of the back") ----------------------
 // Inside-out headsets (Quest, PS VR2) can't see a controller behind the body: OpenXR then reports its pose not valid for a

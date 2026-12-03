@@ -12644,6 +12644,8 @@ int RunBodySlotsSeatedTests();
 int RunBodySlotsSmgTests();
 // tests/HolsterGrabBufferTests.cpp: the holsters' grab buffer (core/ik/BodySlots, research/19 section 14).
 int RunHolsterGrabBufferTests();
+// tests/HeavyBackGrabTests.cpp: the heavy weapon off the back with both hands (core/ik/BodySlots BackGrab).
+int RunHeavyBackGrabTests();
 int RunFloorLockTests();
 int RunReloadGestureTests();
 int RunManualCalibrationTests();
@@ -12941,6 +12943,7 @@ int main() {
     gFailures += RunBodySlotsSeatedTests();
     gFailures += RunBodySlotsSmgTests();
     gFailures += RunHolsterGrabBufferTests();
+    gFailures += RunHeavyBackGrabTests();
     gFailures += RunFloorLockTests();
     gFailures += RunReloadGestureTests();
     gFailures += RunManualCalibrationTests();
