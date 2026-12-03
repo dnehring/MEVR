@@ -16,6 +16,11 @@
 #            first (tools\le2-halcyon-run\run-lock.ps1 -Take -Wait -Holder <you>). ME3 runs with -RendererPreview (the skill sequel-run).
 # -Plan      print each route and what would be run; no game.
 # -NoFallback  only the player's own start (A or the trigger): no script fired when it doesn't begin (the strict count).
+# -Picks cover|first  the wheel's replies (conversation-walk.ps1): `cover` (the default since 2026-12-03) the reply taken the fewest
+#            times, so a hub wheel's replies are each played; -FlowPlans <folder>: `<key>.json` from tools/scene-flow.py plan --out,
+#            its rank steering toward the lines it targets (research/110 section 11). Judge the flow after: scene-flow.py report.
+# After a route's `open`: the squad screen finalized, its loadout left with B and a landing conversation answered until the
+#            player is on foot (Reach-OnFoot; research/110 section 11.1); not on foot in 180 s is `load-failed`.
 # -Learn [-Open BioP_A,BioP_B]  no scene: each ride of tools/scene-reach-arrivals.json (and each map named, loaded by the game's own
 #            `open` from the game's open arrival) loaded and read: what it streams and where it leaves the player, into
 #            arrivals-seen.json (then `python -I tools/scene-reach.py routes --game <game>` again).
@@ -33,7 +38,9 @@ param(
     [switch]$Plan,
     [switch]$NoFallback,
     [switch]$Learn,
-    [string[]]$Open = @()
+    [string[]]$Open = @(),
+    [ValidateSet('first', 'cover')][string]$Picks = 'cover',
+    [string]$FlowPlans = ''
 )
 $ErrorActionPreference = 'Continue'   # a native command's stderr under Stop ends the run (sequel-conversation-audit.ps1's note)
 $tools = $PSScriptRoot
@@ -100,6 +107,46 @@ function Read-Chunks {
     return @{ visible = $visible; loaded = $loaded }
 }
 
+# The sequels' `open` lands on the squad screen (PartySelect, game mode 7: 2026-12-03, all five open-late routes of a run stood
+# there, the player frozen, every approach "stuck"): the screen's own FinalizeParty as the player's pick (`mevr omni party`; the
+# save's squad, else -Squad1/-Squad2 as tools/le2-halcyon-run/skycar-chase.ps1 does), then B on a loadout screen after it,
+# until the player is on foot (game mode 0). The same run's next step: B on the loadout (CharacterRecord) is followed by the
+# mission's landing conversation (game mode 5, on the 3D screen: Tuchanka's and the Citadel's), answered at each wheel with its
+# first card as the runners' old picks did, while its lines play at their own pace.
+function Reach-OnFoot {
+    $deadline = (Get-Date).AddSeconds(180); $party = 0; $closes = 0; $picks = 0; $m = -99
+    while ((Get-Date) -lt $deadline) {
+        $s = Console-Line 'mevr state'
+        $m = if ($s -match 'game mode (-?\d+)') { [int]$Matches[1] } else { -99 }
+        if ($m -eq 0) {
+            if ($party + $closes + $picks -gt 0) { Write-Host "arrival: on foot (game mode 0) after $party squad pick(s), $closes screen(s) left with B, $picks reply(ies)" }
+            return $true
+        }
+        if ($m -eq 7) {
+            if ($party -ge 1 -and $Game -eq 'LE2') {   # the pick stood: the save's squad was empty, so pick as the skycar runner does
+                $null = Console-Line 'set BioSFHandler_PCPartySelection m_nPartyMember1 5'
+                $null = Console-Line 'set BioSFHandler_PCPartySelection m_nPartyMember2 -1'
+            }
+            $said = Console-Line 'mevr omni party'
+            if ($said -match 'no squad selection in focus') {
+                if ($closes -lt 4) { Write-Host ('arrival: ' + ($said -split "`r?`n")[-1] + '; B: ' + (Console-Line 'mevr omni close')); $closes++ }
+            } elseif ($party -lt 3) {
+                Write-Host "arrival: squad screen: $said"; $party++
+            }
+            Start-Sleep -Seconds 4; continue
+        }
+        if ($m -eq 5) {
+            $cards = Console-Line 'mevr thespian cards'
+            if ($cards -match 'wheel up' -and $cards -match '\[(\d+)\] reply \d+ category \d+ style \d+( unskippable)?:') {
+                Write-Host ('arrival: the landing conversation''s wheel: ' + (Console-Line "mevr convo pick $($Matches[1])")); $picks++
+            }
+        }
+        Start-Sleep -Seconds 2
+    }
+    Write-Host "arrival: not on foot after the open (game mode $m)"
+    return $false
+}
+
 function Player-At {
     $s = Console-Line 'mevr state'   # steer-common's Steer-Where reading
     if ($s -match 'at \((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\)') { return @([double]$Matches[1], [double]$Matches[2], [double]$Matches[3]) }
@@ -155,6 +202,9 @@ function Play-Route($r) {
         if ($line -match '^(mevr convo pick|open )') {
             if ((Wait-World) -ne 0) { Write-Result $r @{ outcome = 'load-failed'; detail = "the world was not drawn after: $line" }; return }
             Start-Sleep -Seconds 4
+            if ($line -match '^open ' -and -not (Reach-OnFoot)) {
+                Write-Result $r @{ outcome = 'load-failed'; detail = "not on foot after: $line (the squad screen, a landing conversation or a movie held the game)" }; return
+            }
         }
         Start-Sleep -Milliseconds 1500
     }
@@ -193,7 +243,11 @@ function Play-Route($r) {
     $since = Get-Date
     $tag = 'reach'
     $cw = @{ Holder = $Holder; Game = $Game; Start = $startText; Stances = $true; Tag = $tag; Seconds = $Seconds; Before = [string[]]$before;
-        Expect = ($r.name -split '\.')[-1]; Pitch = [double]$r.pitch; BeginWaitS = 10 }
+        Expect = ($r.name -split '\.')[-1]; Pitch = [double]$r.pitch; BeginWaitS = 10; Picks = $Picks }
+    if ($FlowPlans) {
+        $flowPlan = Join-Path $FlowPlans ("{0}.json" -f $r.key)
+        if (Test-Path -LiteralPath $flowPlan) { $cw.FlowPlan = $flowPlan; Write-Host "flow plan: $flowPlan" }
+    }
     & (Join-Path $runner 'conversation-walk.ps1') @cw 2>&1 | Select-Object -Last 3 | ForEach-Object { Write-Host $_ }
     $open = Get-Content -Raw (Join-Path $sessions ("{0}-current.json" -f $Game.ToLowerInvariant())) | ConvertFrom-Json
     $folder = Get-ChildItem -Directory (Join-Path $open.session "conversation-walk-$tag-*") -ErrorAction SilentlyContinue |

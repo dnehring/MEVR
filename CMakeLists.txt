@@ -2146,6 +2146,9 @@ if (MEVR_BUILD_TESTS)
         # Stage once offline (tools/stage-once-plan.py, lane STAGE1): the space, a shuffle dropped, a real move and its new home, the
         # squad never moved for distance alone, the facings of another place.
         add_test(NAME mevr-stage-once-plan COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/StageOncePlanTests.py)
+        # How a conversation flows (tools/scene-flow.py, research/110 section 11): the cover picks through a hub wheel, a plan's
+        # rank toward a target line, a line behind another start, the picks inferred from a trail, predicted walk-ins judged.
+        add_test(NAME mevr-scene-flow COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneFlowTests.py)
         # A canary for every one of those rules, per game (tools/scene_canaries.py over tools/scene-audit-canaries.json, lane RULES1):
         # a rule added without its row, or a row naming a canary the sets lack, fails it.
         add_test(NAME mevr-scene-canaries COMMAND Python3::Interpreter -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/SceneCanariesTests.py)

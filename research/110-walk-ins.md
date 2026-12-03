@@ -193,8 +193,8 @@ not. Not seen: a player who keeps her in view the whole time sees her stay at th
 
 - The feel: does a carried walk read as walking there (the feet sliding a little at a ratio away from 1)? Does a stand read as
   natural, or as a person frozen while the line starts? The headset's (checklist line).
-- ME3 in the game (no stage nodes offline; its live placements should give marks as ME2's do): a sample (`nor_adams_d`,
-  `promar_wrapup_m`, `citsam_esc_decision_m`) is owed.
+- ME3 in the game (no stage nodes offline; its live placements should give marks as ME2's do): a sample is still owed. Two
+  Citadel scenes started on 2026-12-03, but both played on the 3D screen (section 11.2).
 - ME1 carries nothing: its walk-ins stand. A carry on ME1 needs a mark the adapter doesn't have (its re-stages are AI walks).
 - The over-long walk-ins on ME2 (ratio 1.6 to 3, 102 of them): they stand and the re-stage rule moves them later. A carry at a
   faster pace (a jog where the game has one) is the possible next step; the owner asked "if it feels natural", so it needs his eye.
@@ -204,3 +204,91 @@ not. Not seen: a player who keeps her in view the whole time sees her stay at th
   on its stack resolve to the host's and Halcyon's pass-through ProcessEvent hooks (`ProcessEventHook.cpp:159`,
   `pchud.cpp:2003`), and no handler or write of ours runs in its second. Not this change; its own investigation is open
   ([gotchas/teardown-disablemode-null-read](../docs/knowledge/gotchas/teardown-disablemode-null-read.md)).
+
+## 11. How a scene flows: `tools/scene-flow.py` and the runner's cover picks (2026-12-03, the owner's ask)
+
+The owner asked for tools that audit how a scene flows, not only how it starts. The carry went unseen in section 7's runs for a
+reason the audit tools didn't show: **the runners answered every wheel with its first card**. Lazarus's hub wheel (E8 and E11:
+R8, R11, R14, R18) took R8 each time, R8 leads back to the hub through E9-E11, and every run played `E0 E1 E2 E7 E8 E9 E10 E11 E9
+E10 E11 E9` until its time ran out. Of the 4 replies the wheel offered, 1 was taken; 8 of the 34 lines reachable from the start
+were played. Offline, the same rule plays 300 lines with 9 distinct before it stops. Miranda's carry (E5) is not on that path at
+all: only the conversation's second start (E4) reaches it.
+
+What was built:
+
+- `tools/scene-flow.py` (MIT; tests `tests/SceneFlowTests.py`, ctest `mevr-scene-flow`; no game data in either). It reads the
+  conversation's graph from the plain scans (entries, replies in the wheel's order, each reply's entries) and the per-line
+  predictions of `stage-once-plan.py` (`plan.jsonl`: each line's walk-ins with their verdict, its real re-stages).
+  - `graph` prints the graph.
+  - `targets --event carry|stand|re-stage` ranks the scenes by whether their predicted lines are reachable from the first start.
+  - `plan --scene <key> [--toward E5,E7] --out <file>` writes, for each reply, the fewest lines to a target (its rank) and the
+    replies that end the conversation. It also prints the lines a `cover` runner should play, and names each target that is
+    reachable only from another start or only through a reply's later entry (a condition).
+  - `report --scene <key> --log <LE2MEVR.log> [--plan <file>]` reads, after a run, the scene trails (`%LOCALAPPDATA%\MEVR\
+    scene-trails`, the entries as shown) and the log's walk-in and re-stage lines by entry. It prints the lines, the loops, the
+    replies offered and never taken, where the run left the plan, and each predicted event judged: `as predicted`,
+    `NOT CARRIED`, `out of sight (as made)`, `not reached`, `no walk-in logged`.
+- **The runner's picks** (`conversation-walk.ps1 -Picks first|cover -FlowPlan <file>`; `scene-reach.ps1 -Picks cover` by default,
+  `-FlowPlans <folder>`). Each wheel's candidates come from `mevr thespian cards`, whose cards carry the reply's index. The runner
+  takes the reply it has taken the fewest times in this run, then the plan's rank, then the wheel's order. Once every card has
+  been taken, it takes a reply that ends the conversation. `scene-flow.py`'s `choose()` is the same rule, so the plan predicts
+  the run.
+
+Offline over ME2: 47 scenes have a predicted carry; in 26 the cover runner reaches every one from the first start; in 21 some are
+reachable only from another start or behind a condition (Miranda's among them). On Lazarus the cover rule plays 31 of the 34
+lines reachable from E0.
+
+### 11.1 The carry in the game, ME2: still not reached (two stretches, 2026-12-03)
+
+Five scenes whose predicted carries the cover runner reaches from E0 (`targets --event carry` against
+`scratch\walkins\le2-walk2\plan.jsonl`): `twrmwa_grounded_c`, `twrhub_tests_intro1_d`, `citasl_interrogate_post_d`,
+`citgrl_forger_thug_d`, `omgmwl_daughter03_d`, each by scene-reach's `open-late` arrival (a late save, then `open BioP_X`).
+None of the five began.
+
+- **Stretch 1:** every `open` landed on ME2's squad screen (PartySelect, game mode 7), so the player stood frozen and every
+  approach read "moved 0 units". The two that read the level's chunks with the screen up said not-streamed.
+- **The fix, in scene-reach's arrival (`Reach-OnFoot`):** the screen's own FinalizeParty (`mevr omni party`), B on the loadout
+  that follows (CharacterRecord, `mevr omni close`), and the first card at each wheel of a landing conversation (game mode 5),
+  until game mode 0 (180 s at most, else `load-failed: not on foot after: open ...`).
+- **Stretch 2, with the fix:**
+  - The two Tuchanka routes (`BioP_TwrMwA`, `BioP_TwrHub`) reached the squad screen and the loadout. After that came the
+    mission's landing conversation (`Landing_Conversation`, on the 3D screen). The runner of that stretch didn't answer it.
+    `Reach-OnFoot` answers it now, but that path has not run in the game yet.
+  - The Citadel's `citasl_interrogate_post_d` stood on foot and walked 4 m, then stuck at (-1431, 153). Its level
+    (`BioD_CitHub_220AsL`) never streamed in, so the start found no sequence object.
+  - `BioD_CitHub_430GRL` and `BioD_OmgHub_500DenVIP` were never loaded after the arrival (`not-streamed`).
+
+Of the 10 ME2 scenes scene-reach has started on this machine, only `procer_vixen_intro_d` has a predicted carry, and it sits on
+the second start (section 7). So the carry needs one of two things:
+
+- a save at one of the 47 scenes;
+- or the second start forced: the game takes the first entry of `m_StartingList` whose condition holds, so a console write of
+  that list (or of E0's condition) would play Lazarus's E4. No such verb exists yet.
+
+The carry rule itself, the arrival check and the canary stay unit-tested only (section 7).
+
+### 11.2 ME3's sample: two scenes started, both on the 3D screen (2026-12-03)
+
+Two scenes ran with cover picks, each reached by a Citadel ride (`citadel-ride-1`, `citadel-ride-2`): `citprs_batmil_sadbat_d`
+and `citprs_samara_d`. Both began. The presence rules at each opening gave the player no place, so both played on the 3D
+screen and no walk-in was judged.
+
+- **The Batarian hacker:**
+  - The approach was not stuck, but A found nothing.
+  - The start was fired from where Shepard stood (`SFXSeqAct_StartConversation_0`), so the rules said "far from the owner and
+    out of its sight".
+  - One wheel, three cards (R11, R14, R20); the cover rule took R11.
+- **Samara:**
+  - The approach stuck; the start began from there.
+  - At the opening the scene's only other person was hidden.
+  - One wheel with one card (R18).
+- **No trails:** a scene on the 3D screen writes no scene trail, so `scene-flow.py report` has no lines to judge for it (it says
+  so).
+
+ME3's walk-ins are therefore still unseen in the game. The scenes to sample next are the ones `targets --scans scratch\scn1\le3
+--predicted scratch\walkins\le3-walk\plan.jsonl` lists:
+
+- 41 with a predicted carry, for example `citapt_james_m`, `citcas_grunt_m` and `cit004_epilogue_m`;
+- 15 with a predicted stand, for example `cithub_doctor_recruit_d` and `citprs_prop_director_d`.
+
+Each needs a route that puts the player inside the presence rules, i.e. near the owner and in its sight when the scene opens.

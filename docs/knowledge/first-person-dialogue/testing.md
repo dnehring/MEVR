@@ -4,7 +4,7 @@ title: First-person dialogue - how to check a change
 description: The ladder for checking a first-person dialogue change from cheapest to dearest - unit tests and the offline predictors, then the fake headset (reach a scene, the regression sets, the canaries, the walk runner, records), then one owner confirmation - with the tools, the proofs a landing needs and the traps that bit.
 tags: [conversations, first-person, testing, audit, fake-headset]
 status: living
-timestamp: 2026-12-01T18:30:00Z
+timestamp: 2026-12-03T14:00:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-12-01T18:30:00Z }
 ---
 
@@ -24,6 +24,12 @@ Climb only as far as the question needs; say what question a game run answers be
    - `python -I tools/stage-once-plan.py run --game LE2|LE3 ...`: every re-stage judged by stage once.
    - `tools/conversation-scan` + `tools/conversation-scan.py` (`--verdicts`, `--set-pieces`, `--flow-list`): the classification
      and the generated tables; `tools/sequel-scene-census.py` for the sequels.
+   - **How a scene flows** (research/110 section 11): `python -I tools/scene-flow.py graph|plan|targets|report --scans <scan
+     folder> ...`. `targets --predicted <stage-once-plan's plan.jsonl> --event carry` lists the scenes whose predicted lines a
+     runner can reach from their first start; `plan --scene <key> --out <file>` the pick plan toward them (and the lines a `cover`
+     runner should play; a line only another start reaches is named); after a run, `report --scene <key> --log <LE2MEVR.log>`
+     the lines shown (the scene trails), the loops, the replies offered and never taken, and each predicted walk-in and re-stage
+     against what the log says happened.
 3. **ME1 unchanged** (minutes): for a sequels-only change, compare ME1's compiled objects before and after (both built in the
    same tree, COFF sections without the debug ones, COMDATs by symbol; the lanes' private comparer is gone, so no tool exists
    yet); for a core change, ME1's regression set below.
@@ -31,7 +37,9 @@ Climb only as far as the question needs; say what question a game run answers be
    lock in the background, back up saves, deploy, play, restore.
    - **Reach a scene:** ME1 `tools/conversation-launch.ps1 <name> [-World on] [-Snapshot]` (any conversation, no save; `-Save
      <career> [-Rewind beat.json]` from the career's plot through `tools/le1-save.py`); ME2/ME3 `tools/scene-reach.ps1 -Holder
-     <you> -Game LE2|LE3 -Scene <ledger key>` (research/99).
+     <you> -Game LE2|LE3 -Scene <ledger key>` (research/99). Its wheels are answered `-Picks cover` (since 2026-12-03: the reply
+     taken the fewest times, so a hub wheel's replies each play instead of the first one looping), steered by `-FlowPlans
+     <folder>` (`<key>.json` from `scene-flow.py plan`); `conversation-walk.ps1` keeps `-Picks first` unless asked.
    - **Regression sets:** ME1 `tools/conversation-audit.ps1` (set `tools/conversation-audit-set.json`, baseline
      `conversation-audit-baseline.json`); ME2/ME3 `tools/sequel-conversation-audit.ps1 -Game LE2|LE3 [-StandEye 1.869]`
      (sets `conversation-audit-set-le2.json`, `-le3.json`, their baselines).
@@ -86,6 +94,10 @@ doc section appended, T49 appended, CHANGELOG appended, [Settings](settings.md) 
 - **ME1's audit baseline** shows two "regressions" every run since 2026-11-21 (the asari scientist's faces 13 -> 22 degrees,
   Liara's intro "Shepard's head from the eyes"): not any lane's; rewrite with the owner's agreement.
 - **Never** `streamlevelin` (froze the game); `mevr convo pick` only with the wheel up (a pick between lines crashed).
+- **ME2's `open BioP_X` lands on the squad screen** (2026-12-03: five open-late routes, the player frozen in game mode 7, every
+  approach "moved 0 units"). After it come the loadout and, on a mission, its landing conversation. scene-reach's `Reach-OnFoot`
+  plays all three as a player would. An approach "stuck" with 0 units moved means the game isn't on foot: read `mevr state`'s
+  game mode before blaming the floor.
 
 # Citations
 

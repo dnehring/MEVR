@@ -92,6 +92,28 @@ line of `scratch\scene-reach\<game>\results.jsonl` (outcome and why); what each 
 `arrivals-seen.json` and used by the next routes (run `routes` again). Never a romance scene (refused by rule); never
 `streamlevelin` or `mevr stream touch`. The failure classes and the counts per kind: research/99.
 
+## 01b. How the scene flows, not only how it starts (research/110 section 11)
+
+A run that answers every wheel with its first card loops on a hub wheel and never plays the other branches (Lazarus's
+`procer_vixen_intro_d`: E9-E11 three times in each of three runs, its other replies never taken; Miranda's carry behind another
+start). `tools/scene-flow.py` reads the conversation's graph from the plain scans and the per-line predictions of
+`stage-once-plan.py` (`plan.jsonl`):
+
+```powershell
+python -I tools/scene-flow.py targets --scans scratch\scn1\le2 --predicted scratch\walkins\le2-walk2\plan.jsonl --event carry
+python -I tools/scene-flow.py plan --scans scratch\scn1\le2 --scene <key> --predicted <plan.jsonl> [--toward E5,E7] --out scratch\scene-flow\le2\plans\<key>.json
+tools\scene-reach.ps1 -Holder <you> -Game LE2 -Scene <key> -NoPrep -Seconds 120 -Picks cover -FlowPlans scratch\scene-flow\le2\plans
+python -I tools/scene-flow.py report --scans scratch\scn1\le2 --scene <key> --predicted <plan.jsonl> --log <LE2MEVR.log> [--plan <plan.json>]
+```
+
+`targets` ranks the scenes by whether their predicted lines (a carry, a stand, a re-stage) are reachable from the first start;
+`plan` prints the lines a `cover` runner should play, its picks, and a target only another start (the scene played again) or a
+reply's later entry (a condition) reaches; `report` reads the scene trails (`%LOCALAPPDATA%\MEVR\scene-trails`, the entries as
+shown) with the log: the lines, the loops, the replies the wheels offered and the run never took, where it left the plan, and
+each predicted event against the log's verdict at its entry (`as predicted`, `NOT CARRIED`, `not reached`). The runner's rule
+(`-Picks cover`) and `choose()` are one rule: the fewest taken, then the plan's rank, then the wheel's order; once every card was
+taken, a reply that ends the conversation.
+
 ## 0. The quick way: the regression set and the rules
 
 1. After a change to game/ConversationWorld (or anything near conversations): `tools\conversation-audit.ps1 -IgnoreSlot` (about

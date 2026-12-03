@@ -27,6 +27,10 @@
 # -Wheels <n>   the wheels walked at (each: forward while it is up, then the reply at its first card, then back during the line
 #               that follows); later wheels are answered at once. -Moment: no wheel is waited for (a level cutscene): forward, then
 #               sideways, every -PushS seconds.
+# -Picks first|cover  each wheel's reply: `first` the first card (a hub wheel then loops on its first reply); `cover` the reply this
+#               run took the fewest times, then -FlowPlan's rank, then the wheel's order, and once every card was taken a reply that
+#               ends the conversation (research/110 section 11). -FlowPlan <json>: tools/scene-flow.py plan --out (its rank: the
+#               fewest lines to the lines it targets; its ends). After the run: python -I tools/scene-flow.py report.
 # Results: the stretch's session folder, conversation-walk-<tag>-<time>\ (console.txt, steer.txt, walk.txt: the mod's walk lines,
 # the end lines and `mevr convo walking`; findings.txt with -Stances).
 param(
@@ -47,7 +51,9 @@ param(
     [double]$FaceYaw = [double]::NaN,
     [string]$Expect = '',
     [double]$BeginWaitS = 10,
-    [double]$StandEye = 0.0
+    [double]$StandEye = 0.0,
+    [ValidateSet('first', 'cover')][string]$Picks = 'first',
+    [string]$FlowPlan = ''
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\common.ps1"
@@ -71,6 +77,54 @@ function WheelCard {
     $cards = (Steer-Ask 'mevr thespian cards').Trim()
     if ($cards -match 'wheel up' -and $cards -match '\[(\d+)\] reply \d+ category \d+ style \d+( unskippable)?:') { return [int]$Matches[1] }
     return -1
+}
+# The wheel's picks (research/110 section 11): `first` the first card (the runner's old way: a hub wheel loops on its first
+# reply); `cover` the card whose reply this run took the fewest times, ties to the flow plan's rank (tools/scene-flow.py plan:
+# the fewest lines to a target line), then the wheel's order; once every card was taken, a reply that ends the conversation.
+# tools/scene-flow.py's choose() is the same rule (its plan prints the lines this should play).
+$script:taken = @{}
+$script:flow = if ($FlowPlan) { Get-Content -LiteralPath $FlowPlan -Raw | ConvertFrom-Json } else { $null }
+function Flow-Rank([int]$reply) {
+    if ($null -eq $script:flow) { return $null }
+    $p = $script:flow.rank.PSObject.Properties[[string]$reply]
+    if ($null -eq $p) { return $null }
+    return [int]$p.Value
+}
+function Get-Cards {
+    $text = Steer-Ask 'mevr thespian cards'
+    if ($text -notmatch 'wheel up') { return @() }
+    $cards = @()
+    foreach ($m in [regex]::Matches($text, '\[(\d+)\] reply (\d+) category \d+ style \d+( unskippable)?( NOT A CARD)?')) {
+        if ($m.Groups[4].Success) { continue }
+        $cards += [pscustomobject]@{ position = [int]$m.Groups[1].Value; reply = [int]$m.Groups[2].Value }
+    }
+    return $cards
+}
+function Pick-Card {
+    $cards = @(Get-Cards)
+    if ($cards.Count -eq 0) { return $false }
+    $order = $cards
+    if ($Picks -eq 'cover') {
+        $ends = if ($null -ne $script:flow) { @($script:flow.ends) } else { @() }
+        $allTaken = @($cards | Where-Object { -not $script:taken.ContainsKey($_.reply) }).Count -eq 0
+        $order = @($cards | Sort-Object @{ Expression = { if ($allTaken -and ($ends -contains $_.reply)) { 0 } else { 1 } } },
+            @{ Expression = { if ($script:taken.ContainsKey($_.reply)) { $script:taken[$_.reply] } else { 0 } } },
+            @{ Expression = { if ($null -eq (Flow-Rank $_.reply)) { 1 } else { 0 } } },
+            @{ Expression = { $r = Flow-Rank $_.reply; if ($null -eq $r) { 0 } else { $r } } },
+            @{ Expression = { $_.position } })
+    }
+    foreach ($c in $order) {
+        $answer = (Steer-Ask "mevr convo pick $($c.position)").Trim()
+        if ($answer -match 'picked position \d+ at wheel location \d+: called') {
+            $script:taken[$c.reply] = 1 + $(if ($script:taken.ContainsKey($c.reply)) { $script:taken[$c.reply] } else { 0 })
+            Steer-Note ("reply ({0}): card {1}, reply {2} (taken {3}x, rank {4}; the cards: {5}): {6}" -f $Picks, $c.position, $c.reply,
+                $script:taken[$c.reply], (Flow-Rank $c.reply), (($cards | ForEach-Object { "$($_.position):R$($_.reply)" }) -join ' '), $answer)
+            return $true
+        }
+        Steer-Note ("reply ({0}): card {1} (reply {2}) not picked: {3}" -f $Picks, $c.position, $c.reply, $answer)
+        if ($answer -match "no wheel up") { return $false }
+    }
+    return $false
 }
 $from = (ReadLines $log).Count
 $started = Get-Date
@@ -199,15 +253,14 @@ try {
             Steer-Note ("wheel {0} up: push forward with the wheel up: {1}" -f $walked, (Steer-Ask ("mevr convo walk 0 1 {0}" -f $PushS)).Trim())
             Start-Sleep -Milliseconds ([int]($PushS * 1000 + 300))
             Steer-Note ('walking: ' + (Steer-Ask 'mevr convo walking').Trim())
-            $card = WheelCard
-            if ($card -ge 0) { Steer-Note ('reply: ' + (Steer-Ask "mevr convo pick $card").Trim()) }
+            if ((WheelCard) -ge 0) { Pick-Card | Out-Null }
             Start-Sleep -Milliseconds 1200
             Steer-Note ("after the pick: push back during the line: {0}" -f (Steer-Ask ("mevr convo walk 0 -1 {0}" -f $PushS)).Trim())
             Start-Sleep -Milliseconds ([int]($PushS * 1000 + 300))
             Steer-Note ('walking: ' + (Steer-Ask 'mevr convo walking').Trim())
             if ($walked -eq 1) { Steer-Snapshot "$Tag-wheel" }
         } else {
-            Steer-Note ('reply: ' + (Steer-Ask "mevr convo pick $card").Trim())
+            Pick-Card | Out-Null
         }
     }
 } finally {
