@@ -11,6 +11,7 @@
 #include "core/vr/ArmShell.hpp"
 #include "core/vr/VfxBolt.hpp"
 #include "core/vr/VfxDash.hpp"
+#include "plugin/PowerIcons.hpp"
 #include "plugin/VfxDraw.hpp"
 
 #include <Windows.h>
@@ -34,6 +35,15 @@ namespace {
 using Microsoft::WRL::ComPtr;
 namespace vfx = mevr::vr::vfx;
 namespace vd = mevr::host::vfx_draw;
+
+// The emblems' icons painted before the one frame is drawn: the host paints them on a worker (power_icons::Ready), each
+// badge's slot clear until then.
+void PaintIcons(vfx::Frame const& frame) {
+    for (int k = 0; k < frame.emblemCount && k < vfx::kMaxEmblems; ++k) {
+        mevr::host::power_icons::Want(frame.emblems[static_cast<std::size_t>(k)].icon);
+    }
+    mevr::host::power_icons::WaitPainted();
+}
 
 constexpr float kDeg = 3.14159265358979f / 180.0f;
 
@@ -261,6 +271,7 @@ std::vector<std::uint32_t> Render(ID3D11DeviceContext* context, Room& room, Targ
     inputs.sceneColour = t.copySrv.Get();
     inputs.sceneDepth = t.depthSrv.Get();
     inputs.timeS = timeS;
+    PaintIcons(frame);
     renderer.Draw(context, t.colourRtv.Get(), 0, 0, t.w, t.h, eye, inputs, frame, settings, look);
     context->CopyResource(t.staging.Get(), t.colour.Get());
     std::vector<std::uint32_t> pixels(static_cast<std::size_t>(t.w) * t.h);
@@ -661,6 +672,7 @@ int ArmFrozen(int argc, char** argv) {
     inputs.timeS = time;
     vd::Look look;  // `--bloom k`: the bloom added to the effect (the host's [Vfx] bloom, 0.9)
     if (!arg("--bloom").empty()) look.bloom = std::strtof(arg("--bloom").c_str(), nullptr);
+    PaintIcons(frame);
     renderer.Draw(context.Get(), t.colourRtv.Get(), 0, 0, w, h, eye, inputs, frame, settings, look);
     context->CopyResource(t.staging.Get(), t.colour.Get());
     std::vector<std::uint32_t> pixels(static_cast<std::size_t>(w) * h);

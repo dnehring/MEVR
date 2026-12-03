@@ -83,7 +83,12 @@ struct Gpu {
     ImGuiContext* imgui = nullptr;
     draw::Fonts fonts;
     glow::Glow glow;
-    std::map<int, ComPtr<ID3D11ShaderResourceView>> icons;
+    struct IconTexture {
+        ComPtr<ID3D11ShaderResourceView> srv;
+        std::shared_ptr<power_icons::Painted const> from;  // the painter's picture it was made from
+        std::chrono::steady_clock::time_point askedAt{};   // a stand-in's last ask for the game's own
+    };
+    std::map<int, IconTexture> icons;
     bool failed = false;
 };
 Gpu gGpu;
@@ -172,56 +177,51 @@ bool EnsureGpu(ID3D11Device* device, ID3D11DeviceContext* context) {
 }
 
 ImTextureID Icon(int id) {
-    // The game's own icon (vr::power_wheel::GameIcon(its frame, ours); the owner, 2026-12-01), else ours.
-    bool const game = vr::power_wheel::IsGameIcon(id);
-    int const frame = vr::power_wheel::GameIconFrame(id);
-    int ours = vr::power_wheel::GameIconOurs(id);
-    if (ours < 0 || ours >= static_cast<int>(icons::Icon::Count)) {
-        ours = 0;
+    // The game's own icon (vr::power_wheel::GameIcon(its frame, ours); the owner, 2026-12-01), else ours, painted on the icon
+    // painter's worker (power_icons::Ready: 15-45 ms an icon, never on the render thread): no icon until it is.
+    if (!vr::power_wheel::IsGameIcon(id)) {
+        int const ours = vr::power_wheel::GameIconOurs(id);
+        id = ours >= 0 && ours < static_cast<int>(icons::Icon::Count) ? ours : 0;
     }
-    if (!game) {
-        id = ours;
-    }
-    // A game icon drawn as ours (the game-art cache not written yet: a first run) is made again once it is there.
-    static std::map<int, std::chrono::steady_clock::time_point> standIns;
+    auto const now = std::chrono::steady_clock::now();
     auto it = gGpu.icons.find(id);
-    if (game && it != gGpu.icons.end()) {
-        auto const stand = standIns.find(id);
-        auto const now = std::chrono::steady_clock::now();
-        if (stand != standIns.end() && now - stand->second > std::chrono::seconds(5)) {
-            stand->second = now;
-            if (!icons::GamePicture(frame).empty()) {
-                gGpu.icons.erase(it);
-                standIns.erase(stand);
-                it = gGpu.icons.end();
+    if (it != gGpu.icons.end() && !(it->second.from && it->second.from->standIn)) {
+        return static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(it->second.srv.Get()));
+    }
+    // A game icon drawn as ours (the game-art cache not written yet: a first run, or a frame that draws nothing: ME2's 67-73) is
+    // painted again every 5 s, and its texture made again once the game's own is there.
+    if (it != gGpu.icons.end() && now - it->second.askedAt > std::chrono::seconds(5)) {
+        it->second.askedAt = now;
+        icons::Forget(id);
+    }
+    std::shared_ptr<icons::Painted const> const painted = icons::Ready(id);
+    if (painted && (it == gGpu.icons.end() || painted != it->second.from)) {
+        std::vector<std::uint32_t> const& pixels = painted->hologram;
+        ComPtr<ID3D11ShaderResourceView> srv;
+        if (pixels.size() == static_cast<std::size_t>(icons::kPixels) * icons::kPixels) {
+            D3D11_TEXTURE2D_DESC td{};
+            td.Width = icons::kPixels;
+            td.Height = icons::kPixels;
+            td.MipLevels = 1;
+            td.ArraySize = 1;
+            td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            td.SampleDesc.Count = 1;
+            td.Usage = D3D11_USAGE_IMMUTABLE;
+            td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            D3D11_SUBRESOURCE_DATA data{pixels.data(), icons::kPixels * 4, 0};
+            ComPtr<ID3D11Texture2D> texture;
+            if (FAILED(gGpu.device->CreateTexture2D(&td, &data, texture.GetAddressOf())) ||
+                FAILED(gGpu.device->CreateShaderResourceView(texture.Get(), nullptr, srv.GetAddressOf()))) {
+                srv.Reset();
             }
         }
+        Gpu::IconTexture& entry = gGpu.icons[id];
+        entry.srv = srv;
+        entry.from = painted;
+        if (entry.askedAt == std::chrono::steady_clock::time_point{}) entry.askedAt = now;
+        it = gGpu.icons.find(id);
     }
-    if (it == gGpu.icons.end()) {
-        std::vector<std::uint32_t> picture = game ? icons::GamePicture(frame) : std::vector<std::uint32_t>{};
-        // Ours while the cache is missing, and where the game's frame draws nothing (ME2's 67-73).
-        if (game && picture.empty()) standIns[id] = std::chrono::steady_clock::now();
-        if (picture.empty()) picture = icons::Picture(static_cast<icons::Icon>(ours));
-        std::vector<std::uint32_t> const pixels = icons::Hologram(picture);
-        D3D11_TEXTURE2D_DESC td{};
-        td.Width = icons::kPixels;
-        td.Height = icons::kPixels;
-        td.MipLevels = 1;
-        td.ArraySize = 1;
-        td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        td.SampleDesc.Count = 1;
-        td.Usage = D3D11_USAGE_IMMUTABLE;
-        td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-        D3D11_SUBRESOURCE_DATA data{pixels.data(), icons::kPixels * 4, 0};
-        ComPtr<ID3D11Texture2D> texture;
-        ComPtr<ID3D11ShaderResourceView> srv;
-        if (FAILED(gGpu.device->CreateTexture2D(&td, &data, texture.GetAddressOf())) ||
-            FAILED(gGpu.device->CreateShaderResourceView(texture.Get(), nullptr, srv.GetAddressOf()))) {
-            srv.Reset();
-        }
-        it = gGpu.icons.emplace(id, srv).first;
-    }
-    return static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(it->second.Get()));
+    return it != gGpu.icons.end() ? static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(it->second.srv.Get())) : ImTextureID{};
 }
 
 // Draws into the canvas (the game's context; render targets and viewports put back), then the glow into `result`.

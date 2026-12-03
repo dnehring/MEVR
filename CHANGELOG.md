@@ -23,6 +23,11 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
   your own game files, so the biotic arm is drawn on the armour you wear and the squad wheel's omni-tool watch on your right
   wrist. It takes about half a minute to a minute a game and changes nothing in the game folder; if it fails, the
   install still finishes and the biotic arm keeps its old overlay. Optional content's Build runs it again.
+- **Mass Effect 3 now draws the biotic arm.** With the Biotics tile equipped, the power badges run down your left forearm's
+  armour and the biotic strands wrap the arm, as in Mass Effect 1 and 2.
+- **No more stutter the first time the biotic arm or a power wheel shows.** Their power icons are now drawn in the background
+  instead of in the middle of a frame, which held up the headset's picture for about a tenth of a second (longer on slower
+  processors). An icon may now appear a moment after its badge or tile.
 - **Mass Effect 2 and 3, first-person conversations: a conversation that starts right after a movie now continues in first
   person.** It used to stay on the 3D screen to its end (Lazarus's shuttle ride with Miranda and Jacob). It now starts on the
   screen and moves into first person under one fade once the world is drawn and nothing is still loading. You sit in Shepard's

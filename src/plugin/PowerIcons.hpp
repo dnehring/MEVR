@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string_view>
 #include <vector>
 
@@ -75,5 +76,21 @@ inline constexpr GameIcons kHostGameIcons = GameIcons::Le1;  // LE1's host, and 
 std::vector<std::uint32_t> GamePicture(int frame, GameIcons game = kHostGameIcons);
 // The sprite's frame count; 0 while the cache is missing.
 int GameIconFrames(GameIcons game = kHostGameIcons);
+
+// A wheel icon id's picture (core/vr/PowerWheel's ids: the game's own where its art cache has it, else ours), painted once on a
+// worker thread. Never paint on the render thread: one picture is 9-35 ms of a fast core, and the biotic arm's six badges held
+// ME3's render thread 118 ms at their first frame (2026-12-03). Null until painted; the first ask queues it.
+struct Painted {
+    std::vector<std::uint32_t> pixels;    // as Picture's
+    std::vector<std::uint32_t> hologram;  // Hologram(pixels): the wheels' look (another 6-7 ms)
+    bool standIn = false;              // a game icon painted as ours: its cache wasn't there yet, or its frame draws nothing
+};
+std::shared_ptr<Painted const> Ready(int id);
+// Queued for painting, without looking (as a header names its icons, a few frames before the render thread needs them).
+void Want(int id);
+// Painted again at the next ask (a stand-in, once the game's cache may be there); the old one stays Ready's answer meanwhile.
+void Forget(int id);
+// Every icon asked for so far, painted (offline tools that draw one frame and stop).
+void WaitPainted();
 
 }  // namespace mevr::host::power_icons

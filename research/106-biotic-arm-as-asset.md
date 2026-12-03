@@ -642,14 +642,13 @@ looks kind of cool, so I'd like to be able to test both" (the first overlay's en
 - **Which arm** (`core/vr/ArmOverlay` `Choose`, tests `TestChoose`): `[PowerWheel] armEmblems = new|old|off` (new: kSkinBands on
   the shell; old: the floating badges by the gaze), `armEnergy = new|old|both|off` (new: kSkinSwirl; old: `EvaluateHand`'s
   `arm` by the gaze; both). Defaults new and new. `mevr powerwheel arm emblems|energy <x>|default` for the session.
-- **No shell** (`arm_fx_probe::PlayerArmReady`: false once a load found none for the worn mesh; ME3 has no shells built yet, an
-  armour outside `shell-all`'s packages): the first overlay stands in for whatever was asked of the new design. The probe checks
+- **No shell** (`arm_fx_probe::PlayerArmReady`: false once a load found none for the worn mesh; an armour outside `shell-all`'s packages): the first overlay stands in for whatever was asked of the new design. The probe checks
   the worn mesh once a second meanwhile, so another armour gets its try.
 - **Cost** (from sections 9-10's numbers, not measured again): posing 800-1,400 points 0.07-0.14 ms of the game thread a tick, the
   skin 0.16-0.26 ms of the render thread an eye for the dots alone, more with the strands; the probe's own status read 0.38 ms a
   tick in the owner's game with the strands and an emblem. Shown the whole time a tile is equipped, so worth a perf capture
   (skill perf-measurement) before release.
-- **Not yet:** the shells for players (MEVR Setup building them as it builds the body spheres, section 9's "Next"); ME3's shells;
+- **Not yet:** the shells for players (done 2026-12-03, docs/systems/installer-and-release.md "The arm shells"); ME3's (done, "ME3's arm" below);
   a fade in and out with the tile (the arm appears and goes at once).
 
 ## The right arm's shell: the squad wheel's omni-tool watch (2026-12-03)
@@ -660,7 +659,7 @@ that". So the watch is this note's pipeline on the other arm.
 
 - **The shells:** `tools/rig/Shell.cs` takes `--side left|right` (`Side`; every `Left*` bone name built from it); the right arm's
   file is `<mesh>.right.shell.bin` beside the left's. Built on the dev machine 2026-12-03 with `mevr-rig shell-all <BioGame>
-  --game LE2 --out <LOCALAPPDATA>/MEVR/rig/LE2/shells --side right` (105 meshes), LE1's the same (73). ME3: none yet, as the left.
+  --game LE2 --out <LOCALAPPDATA>/MEVR/rig/LE2/shells --side right` (105 meshes), LE1's the same (73). ME3's since 2026-12-03 (134 a side, "ME3's arm" below).
 - **The mod:** game/ArmFxProbe `LoadPieces` (the left's loader made per side) and `TickWatch`: while
   `squad_power_wheel::IsOpen()`, the pieces posed as the left's, only along 0.45-1.30 sent, header `kShellRight | kShellDorsal`,
   layers `kSkinWatch`. `dorsal` is the left's cross product turned for the mirror, checked once against the right grip's +X (the
@@ -669,3 +668,28 @@ that". So the watch is this note's pipeline on the other arm.
   draws `vfx::AppendWatch` (core/vr/VfxDash): `lights` Points in the Tech palette on the armour between `kWatchFrom` and
   `kWatchTo`, a face on the back of the wrist, an emitter over it with a `Light`; `WatchEmitter` hands the emitter to
   plugin/PowerWheel, whose light leaves from it. The look reads the host's squad-wheel view (its opening, its pick) directly.
+
+## ME3's arm (2026-12-03, fake headset)
+
+ME3 only lacked the files: game/ArmFxProbe, the power wheel's request and the host's draw are game-independent, and ME3's renderer
+calls `MevrSeams::EyeEffects` like the others. `mevr-rig shell-all <ME3 BioGame> --game LE3 --game-root <root> --out
+<LOCALAPPDATA>/MEVR/rig/LE3/shells --side both` made 268 files (134 meshes a side, 128 meshes without an arm) in 50 s on one
+thread, 17 s on six; MEVR Setup runs the same for players.
+
+- **Checked:** `tools/le2-halcyon-run` (`-Game LE3 -RendererPreview`), qa-combos `le3-adept-biotic-gestures` (the Adept in the
+  Firebase Dagger quicksave), the Biotics tile equipped from the console, the left hand held up (`make-walk-recording.py
+  --hands-at 0.06,0.30,0.30 --hand-pitch 30 --pitch -45 --plan roll@-90:900`). Log: `armfx shell: the player's arm drawn (layers
+  24)`, `armfx shell: HMM_ARM_SHPa_Slv_MDL (version 4, 1210 points, 2342 triangles ...; 24 of 24 bones on this skeleton; made from
+  a mesh of 110 bones, this one has 110)`, `the arm's back from the rest pose agrees with the drawn palm`; 6,695 points sent. The
+  eye showed the six badges along the N7 forearm's plates and the strands round arm and hand, as on ME2. Session
+  `20261203-153826-811-LE3-me3-arm`.
+- **The first frame's hitch, on every game:** that first arm frame cost 117.8 ms of the render thread (0.53 ms an eye after). The
+  badges' icons were painted there: plugin/PowerIcons `Picture` is 9-35 ms an icon on this machine's CPU (`Hologram`, the
+  wheels' look, another 6-7), six at once. The power wheel's tiles did the same at its first opening. Since 2026-12-03 every
+  icon is painted once on a worker (`power_icons::Ready`, `Want`, `Forget`; the game's own icons through the same, the movie's
+  loading locked) and the render thread only uploads a finished picture: a badge's or tile's icon appears a moment after the rest.
+  The renderer's warm-up frame also draws an unseen badge, so the emblem pass's first use is paid at load.
+  Checked the same way (session `20261203-160323-749-LE3-me3-arm`): the warm-up 19.3 ms at load as before, the arm's first frame
+  1.5 ms (was 117.8), 0.50 ms an eye after; the six badges' icons there in the snapshot 8 s later.
+- **Not checked on ME3:** the Tech tile's look (the omni-tool), the squad wheel's watch on the right arm, armours other than the
+  N7 (the shells exist for every armour `shell-all` found), female Shepard.

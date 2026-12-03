@@ -186,6 +186,15 @@ void WarmFrame(XrPosef const& pose, kit::Frame& frame) {
     trail.width = 0.001f;
     trail.opacity = 0.0f;
     frame.trails.push_back(trail);
+    // And one badge (the biotic arm's emblem pass, its atlas and the generic icon's painting), unseen: the arm's first frame on ME3
+    // paid 118 ms without it (2026-12-03), most of it the icons painted on this thread (now power_icons::Ready's worker).
+    kit::Emblem& badge = frame.emblems[0];
+    badge.pos = at;
+    badge.normal = {back.x * 0.5f, back.y * 0.5f, back.z * 0.5f};
+    badge.right = {1.0f, 0.0f, 0.0f};
+    badge.size = 0.001f;
+    badge.alpha = 0.0f;
+    frame.emblemCount = 1;
 }
 std::string gLastWhy;
 

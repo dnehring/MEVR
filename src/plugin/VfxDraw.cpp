@@ -995,15 +995,15 @@ bool Renderer::EnsureEmblemAtlas(vr::vfx::Frame const& frame) {
     for (int i = 0; i < frame.emblemCount && i < vr::vfx::kMaxEmblems; ++i) {
         std::int32_t const icon = frame.emblems[static_cast<std::size_t>(i)].icon;
         if (emblemIcons_[static_cast<std::size_t>(i)] == icon) continue;
-        // The game's own icon (vr::power_wheel::GameIcon(its frame, ours)) where the cache has it, else ours.
-        std::vector<std::uint32_t> pixels;
-        if (vr::power_wheel::IsGameIcon(icon)) pixels = power_icons::GamePicture(vr::power_wheel::GameIconFrame(icon));
-        if (pixels.empty()) {
-            int const mine = vr::power_wheel::GameIconOurs(icon);
-            int const ours = mine >= 0 && mine < static_cast<int>(power_icons::Icon::Count) ? mine : 0;
-            pixels = power_icons::Picture(static_cast<power_icons::Icon>(ours));
+        // The game's own icon (vr::power_wheel::GameIcon(its frame, ours)) where the cache has it, else ours, painted on the icon
+        // painter's worker (power_icons::Ready): the slot stays clear until it is, the badge's plate and arc drawn meanwhile.
+        std::shared_ptr<power_icons::Painted const> const painted = power_icons::Ready(icon);
+        if (!painted) continue;
+        std::vector<std::uint32_t> const& pixels = painted->pixels;
+        if (pixels.size() != static_cast<std::size_t>(kCell) * kCell) {
+            emblemIcons_[static_cast<std::size_t>(i)] = icon;  // nothing to show: not asked again every frame
+            continue;
         }
-        if (pixels.size() != static_cast<std::size_t>(kCell) * kCell) continue;
         D3D11_BOX const box{(static_cast<UINT>(i) % 3) * kCell, (static_cast<UINT>(i) / 3) * kCell, 0,
                             (static_cast<UINT>(i) % 3 + 1) * kCell, (static_cast<UINT>(i) / 3 + 1) * kCell, 1};
         context->UpdateSubresource(emblemAtlas_.Get(), 0, &box, pixels.data(), kCell * 4, 0);

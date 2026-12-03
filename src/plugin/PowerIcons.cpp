@@ -12,14 +12,20 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdlib>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
+#include <mutex>
 #include <optional>
 #include <numbers>
+#include <set>
 #include <span>
 #include <string>
+#include <thread>
 
 namespace mevr::host::power_icons {
 namespace {
@@ -991,6 +997,9 @@ GameIconMovie const* MovieOf(GameIcons game) {
     GameIconSource const* const source = SourceOf(game);
     if (source == nullptr) return nullptr;
     static std::array<GameIconMovie, 3> movies;
+    // The painter's worker and the render thread both ask; a movie once found is never replaced, so only its loading is locked.
+    static std::mutex loading;
+    std::lock_guard<std::mutex> const hold(loading);
     GameIconMovie& m = movies[static_cast<std::size_t>(game)];
     auto const now = std::chrono::steady_clock::now();
     if (!m.movie && (m.lookedAt == std::chrono::steady_clock::time_point{} || now - m.lookedAt > std::chrono::seconds(5))) {
@@ -1063,6 +1072,111 @@ std::vector<std::uint32_t> GamePicture(int frame, GameIcons game) {
         }
     }
     return out;
+}
+
+namespace {
+
+// The painter: one detached worker while anything is queued (none idle), the pictures kept for the process (a few icons a run,
+// 256 KB each). The host isn't reloaded, and nothing here touches the engine, so a worker painting at exit is harmless.
+struct PainterState {
+    std::mutex mutex;
+    std::condition_variable idle;
+    std::map<int, std::shared_ptr<Painted const>> done;
+    std::set<int> pending;  // queued or being painted
+    std::set<int> stale;    // Forget: painted again at the next ask
+    std::deque<int> queue;
+    bool running = false;
+};
+PainterState& Queue() {
+    static PainterState state;
+    return state;
+}
+
+Painted PaintIcon(int id) {
+    Painted out;
+    if (vr::power_wheel::IsGameIcon(id)) {
+        out.pixels = GamePicture(vr::power_wheel::GameIconFrame(id));
+        out.standIn = out.pixels.empty();
+    }
+    if (out.pixels.empty()) {
+        int const ours = vr::power_wheel::GameIconOurs(id);
+        out.pixels = Picture(ours >= 0 && ours < static_cast<int>(Icon::Count) ? static_cast<Icon>(ours) : Icon::Generic);
+    }
+    out.hologram = Hologram(out.pixels);
+    return out;
+}
+
+void PaintQueued() {
+    PainterState& s = Queue();
+    for (;;) {
+        int id = 0;
+        {
+            std::lock_guard<std::mutex> const hold(s.mutex);
+            if (s.queue.empty()) {
+                s.running = false;
+                s.idle.notify_all();
+                return;
+            }
+            id = s.queue.front();
+            s.queue.pop_front();
+        }
+        std::shared_ptr<Painted const> painted;
+        try {
+            painted = std::make_shared<Painted const>(PaintIcon(id));
+        } catch (...) {
+            painted = std::make_shared<Painted const>();  // nothing to show rather than asked again every frame
+        }
+        std::lock_guard<std::mutex> const hold(s.mutex);
+        s.done[id] = std::move(painted);
+        s.pending.erase(id);
+    }
+}
+
+// Under the mutex: queued if never painted or forgotten, and not queued already.
+void QueueLocked(PainterState& s, int id) {
+    if (s.pending.count(id) != 0) return;
+    if (s.done.count(id) != 0 && s.stale.count(id) == 0) return;
+    s.stale.erase(id);
+    s.pending.insert(id);
+    s.queue.push_back(id);
+    if (!s.running) {
+        s.running = true;
+        try {
+            std::thread(PaintQueued).detach();
+        } catch (...) {
+            s.running = false;  // no thread to be had: the next ask tries again
+            s.pending.erase(id);
+            s.queue.pop_back();
+        }
+    }
+}
+
+}  // namespace
+
+std::shared_ptr<Painted const> Ready(int id) {
+    PainterState& s = Queue();
+    std::lock_guard<std::mutex> const hold(s.mutex);
+    QueueLocked(s, id);
+    auto const it = s.done.find(id);
+    return it != s.done.end() ? it->second : nullptr;
+}
+
+void Want(int id) {
+    PainterState& s = Queue();
+    std::lock_guard<std::mutex> const hold(s.mutex);
+    QueueLocked(s, id);
+}
+
+void Forget(int id) {
+    PainterState& s = Queue();
+    std::lock_guard<std::mutex> const hold(s.mutex);
+    if (s.done.count(id) != 0) s.stale.insert(id);
+}
+
+void WaitPainted() {
+    PainterState& s = Queue();
+    std::unique_lock<std::mutex> hold(s.mutex);
+    s.idle.wait(hold, [&] { return !s.running; });
 }
 
 }  // namespace mevr::host::power_icons
