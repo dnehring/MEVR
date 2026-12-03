@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 
 // The game's own galaxy map over the CIC's projector, every game's part of it (research/51 section 8.1, ME1's design;
 // docs/galaxy-projector-handoff.md for the sequels): Shepard's view on foot remembered for the host's render-time hold, and
@@ -80,9 +81,10 @@ struct WindowLook {
 class StereoWindow {
 public:
     // Creates the captures if needed, points them from `pov` (fresh, its FOV sane: the caller's check), and fills the scene's
-    // window fields and camera. `centre`: the map's centre object, for the convergence (else 5000 units). False: paused.
+    // window fields and camera. `centre`: the map's centre object, for the convergence (else 5000 units); `nearer`: the map's
+    // objects (a relay, the selectable ones) that pull it in when nearer and in view (vr::galaxy_map::ConvergeAlong). False: paused.
     bool Step(MapPov const& pov, std::optional<ue3::Vector> const& centre, int clientWidth, int clientHeight, WindowLook const& look,
-        vr::galaxy_holo::Scene& scene);
+        vr::galaxy_holo::Scene& scene, std::span<ue3::Vector const> nearer = {});
     // Both captures stopped (kept for the next opening).
     void Pause();
     // The player or world changed: alive captures destroyed, the rest forgotten (they went with the old world).
@@ -102,6 +104,7 @@ private:
     float baselineUU_ = 0.0f;
     float crop_ = 0.0f;
     float convergeUU_ = 0.0f;
+    std::uint64_t nearLogMs_ = 0;
     unsigned pointed_ = 0;
 };
 

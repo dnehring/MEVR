@@ -8451,6 +8451,31 @@ void TestGalaxyMap() {
     CHECK(!holo::ProjectorRadius({0, 0, 0}, {1, 0, 0}, {0, 1, 0}));
     CHECK(!holo::ProjectorRadius({200, -1, 200}, {1, 0, 0}, {0, 1, 0}));
     CHECK(!holo::ProjectorRadius({200, 200, 0}, {1, 0, 0}, {1, 0, 0}));
+    {
+        // The map's window on the projector (the owner, 2026-12-03: ME2's map a small disc, the relay cross-eyed).
+        namespace gm = mevr::vr::galaxy_map;
+        // A round window on a 16:9 capture is the disc's diameter tall, so that much wider; square, tall or a rectangle: the diameter.
+        CHECK(NearD(gm::WindowWidthForDisc(2.64f, 16.0f / 9.0f, true), 2.64 * 16.0 / 9.0, 1e-4));
+        CHECK(NearD(gm::WindowWidthForDisc(2.64f, 0.97f, true), 2.64, 1e-6) && NearD(gm::WindowWidthForDisc(2.64f, 16.0f / 9.0f, false), 2.64, 1e-6));
+        CHECK(gm::WindowWidthForDisc(0.0f, 1.5f, true) == 0.0f && NearD(gm::WindowWidthForDisc(1.0f, 100.0f, true), 4.0, 1e-6));
+        // The sequels' disc: ME1's size (3.01 x 0.7) from far enough away; its near edge kept 0.6 m ahead nearer; never below its own.
+        float const tilt = 24.0f * 0.01745329f;
+        CHECK(NearD(gm::SequelDiscRadiusM(1.88f, 0.7f, 4.0f, tilt), 3.01 * 0.7, 1e-4));
+        float const closer = gm::SequelDiscRadiusM(1.88f, 0.7f, 2.2f, tilt);
+        CHECK(closer > 1.88f * 0.7f && closer < 3.01f * 0.7f && NearD(2.2 - closer * std::cos(tilt), gm::kWindowNearEdgeM, 1e-4));
+        CHECK(NearD(gm::SequelDiscRadiusM(1.88f, 0.7f, 1.6f, tilt), 1.88 * 0.7, 1e-6));
+        CHECK(NearD(gm::SequelDiscRadiusM(1.88f, 0.7f, 0.0f, tilt), 1.88 * 0.7, 1e-6));
+        CHECK(NearD(gm::SequelDiscRadiusM(4.0f, 0.7f, 9.0f, tilt), 4.0 * 0.7, 1e-6));
+        // The stereo converges on the centre, or on a nearer object in view (at 0.8 of its pivot's distance), never behind or off frame.
+        gm::CameraPoint const relay{1000.0f, 100.0f, -50.0f};
+        CHECK(NearD(gm::ConvergeAlong(4000.0f, nullptr, 0, 1.0f, 0.6f), 4000.0, 1e-3));
+        CHECK(NearD(gm::ConvergeAlong(4000.0f, &relay, 1, 1.0f, 0.6f), 800.0, 1e-3));
+        gm::CameraPoint const off[] = {{1000.0f, 2000.0f, 0.0f}, {-500.0f, 0.0f, 0.0f}, {9000.0f, 0.0f, 0.0f}};
+        CHECK(NearD(gm::ConvergeAlong(4000.0f, off, 3, 1.0f, 0.6f), 4000.0, 1e-3));
+        CHECK(NearD(gm::ConvergeAlong(0.0f, nullptr, 0, 1.0f, 0.6f), gm::kDefaultConvergeUU, 1e-3));
+        gm::CameraPoint const touching{50.0f, 0.0f, 0.0f};
+        CHECK(NearD(gm::ConvergeAlong(4000.0f, &touching, 1, 1.0f, 0.6f), gm::kMinConvergeUU, 1e-3));
+    }
     CHECK(!holo::ProjectorRadius({200, 200, 0}, {0.5, 0, 0}, {0, 1, 0}));
     CHECK(!holo::ProjectorRadius({200, std::numeric_limits<double>::infinity(), 0}, {1, 0, 0}, {0, 1, 0}));
     namespace gm = mevr::vr::galaxy_map;

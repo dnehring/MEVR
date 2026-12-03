@@ -67,8 +67,10 @@ unless `mevr convo world on force`.
 `Poll` in `src/game/SystemSettings.cpp`, `#if defined(MEVR_GAME_LE2)`: a new level's settings wait until it has been in
 gameplay (mode 0-4) for `kSettleApplyAt[0]` (3 s). LE1 still applies at the world change (its motion blur needs it,
 [motion blur in stereo](motion-blur-in-stereo.md)). If it comes back, look for another `scale set` or console line sent
-during a load on LE2. The galaxy map's opening (2026-11-17): `game/GalaxyProjectorFlow` turns the depth of field off near the
-CIC's projector on foot, 3 s into gameplay (`flow::Adapter::depthOfFieldOff`, `game/DepthOfFieldHold`), and back away from it;
+during a load on LE2. The galaxy map's opening (2026-11-17): `game/GalaxyProjectorFlow` turns the depth of field off at the
+map's opening (since 2026-12-03; before, near the CIC's projector on foot, which washed the CIC out:
+[depth-of-field-off-drops-tonemapping](depth-of-field-off-drops-tonemapping.md)) (`flow::Adapter::depthOfFieldOff`,
+`game/DepthOfFieldHold`), and back on foot after 3 s;
 the flow's unload (a hot reload) puts it back only on foot (2026-11-17, lane GX4: `flow::Shutdown`), never in the map or its
 cinematics.
 

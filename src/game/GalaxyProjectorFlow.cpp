@@ -31,6 +31,7 @@
 #include <cctype>
 #include <cmath>
 #include <format>
+#include <utility>
 #include <vector>
 
 namespace mevr::game::galaxy_projector::flow {
@@ -52,6 +53,7 @@ ue3::ClassRef gGalaxyCameraClass{"SFXGame.BioCameraBehaviorGalaxy", ue3::kEveryG
 ue3::ClassRef gInterpActionClass{"Engine.SeqAct_Interp", ue3::kEveryGame};
 ue3::ClassRef gDelayClass{"Engine.SeqAct_Delay", ue3::kEveryGame};
 ue3::FieldRef gTag{"Engine.Actor", "Tag", ue3::kEveryGame};
+ue3::FieldRef gHidden{"Engine.Actor", "bHidden", ue3::kEveryGame};
 ue3::FieldRef gWorldInfo{"Engine.Actor", "WorldInfo", ue3::kEveryGame};
 ue3::FieldRef gLastRenderTime{"Engine.Actor", "LastRenderTime", ue3::kEveryGame};
 ue3::FieldRef gTimeSeconds{"Engine.WorldInfo", "TimeSeconds", ue3::kEveryGame};
@@ -681,9 +683,50 @@ void FillTable(gh::Scene& scene, vr::galaxy_map::Settings const& settings) {
         scene.discNormal[i] = disc.normal[i];
     }
     scene.windowDisc = 1;
-    scene.discRadiusM = disc.radiusM * settings.windowScale;
+    // ME1's window size on the sequels' smaller projector, its near edge kept ahead of where Shepard stood (the owner, 2026-12-03:
+    // ME2's map "much smaller than the Mass Effect 1 based galaxy map"), and the disc the window's height on a wide game window.
+    float standOffM = 0.0f;
+    if (held.haveView && disc.radiusM > 0.0f && disc.radiusUU > 0.0f) {
+        float const unitsPerMeter = disc.radiusUU / disc.radiusM;
+        standOffM = std::hypot(held.location.x - disc.centreUU.x, held.location.y - disc.centreUU.y) / unitsPerMeter;
+    }
+    float const tiltRad = std::acos(std::clamp(std::fabs(disc.normal[1]), 0.0f, 1.0f));
+    scene.discRadiusM = vr::galaxy_map::SequelDiscRadiusM(disc.radiusM, settings.windowScale, standOffM, tiltRad);
     scene.windowOn = 1;  // the layout reserved (the UI panel's width) even before the captures are up
-    scene.windowWidthM = 2.0f * scene.discRadiusM;
+    float aspect = 16.0f / 9.0f;
+    RECT client{};
+    if (HWND const w = GameWindow(); w != nullptr && GetClientRect(w, &client) && client.right >= 64 && client.bottom >= 64) {
+        aspect = static_cast<float>(client.right) / static_cast<float>(client.bottom);
+    }
+    scene.windowWidthM = vr::galaxy_map::WindowWidthForDisc(2.0f * scene.discRadiusM, aspect, settings.windowRound);
+}
+
+// The map's objects that may come nearer the map camera than its centre (the relay, the selected one, the current level's
+// selectable ones), for the stereo window's convergence (vr::galaxy_map::ConvergeAlong). Hidden ones are skipped.
+ue3::Object* GalaxyCamera(ue3::Object* pc);
+std::vector<ue3::Vector> NearObjects(ue3::Object* pc) {
+    std::vector<ue3::Vector> out;
+    ue3::Object* const camera = GalaxyCamera(pc);
+    if (camera == nullptr) return out;
+    auto const add = [&](ue3::Object* a) {
+        if (a == nullptr || !ue3::runtime::IsAlive(a) || out.size() >= 128 || gHidden.ReadBool(a).value_or(false)) return;
+        if (auto const at = player::Location(a)) out.push_back(*at);
+    };
+    add(ObjectField(gMassRelayObject, camera));
+    add(ObjectField(gSelectedObject, camera));
+#if defined(MEVR_GAME_LE3)
+    if (auto const list = gSelectableActors.ElementsOf(camera, 256); list && list->stride == sizeof(ue3::Object*)) {
+        for (int i = 0; i < list->count; ++i) add(Live(*static_cast<ue3::Object**>(list->At(i))));
+    }
+#else
+    for (auto [list, actor] : {std::pair{&gSystemSelectors, &gSystemSelectorActor}, std::pair{&gClusterSelectors, &gClusterSelectorActor},
+             std::pair{&gGalaxySelectors, &gGalaxySelectorActor}}) {
+        auto const elements = list->ElementsOf(camera, 256);
+        if (!elements) continue;
+        for (int i = 0; i < elements->count; ++i) add(Live(actor->Read<ue3::Object*>(elements->At(i)).value_or(nullptr)));
+    }
+#endif
+    return out;
 }
 
 // A scene without the window: a bridge (the opening or closing cinematic held) or a reservation (suspended). `openingCue`: the
@@ -920,13 +963,12 @@ void Tick(Publish publish, std::optional<vr::floor::State> const& floor) {
         lastProbeMs = now;
         MeasureDisc(pc);
     }
-    // The depth of field off near the projector before the map opens, back away from it (the adapter's; on foot and settled only).
-    if (adapter.depthOfFieldOff && onFoot && now - onFootSinceMs >= kSettledOnFootMs) {
-        if (enabled && disc.valid && NearProjector(pc)) {
-            dof.Off("near the CIC's projector: the map's opening with it on faults this game's rendering thread");
-        } else {
-            dof.Back("away from the projector");
-        }
+    // The depth of field (the adapter's): off from the map's opening (below), back once on foot and settled. Not near the projector
+    // on foot any more: on ME2 the engine's DepthOfField False also selects the uber post-process without its tonemapping (Halcyon's
+    // [DOFWASH]), and the CIC within 9 m of the projector was flat and overlit (the owner, 2026-12-03).
+    if (adapter.depthOfFieldOff) {
+        if (onFoot && !holding && !suspended && now - onFootSinceMs >= kSettledOnFootMs) dof.Back("on foot after the map");
+        dof.Step();
     }
     // The disc is measured in the room's tracking space: a new XR session drops it (measured again on foot). A recenter on foot
     // waits for the next measurement (2 s); inside the map it keeps the disc, since the held view and the app space move together
@@ -1020,6 +1062,11 @@ void Tick(Publish publish, std::optional<vr::floor::State> const& floor) {
                 bridge == Bridge::Opening ? "opening" : "closing");
         }
     }
+    // The map's opening (its cinematic after the use at the projector, or the map's mode itself): the depth of field off, the map's
+    // first held frames with it on fault this game's rendering thread (gotchas/me2-scale-set-during-load, lane GX2).
+    if (adapter.depthOfFieldOff && enabled && disc.valid && (map || bridge == Bridge::Opening || (cinematic && reservedOnFoot))) {
+        dof.Off("the map's opening: its first held frames with it on fault this game's rendering thread");
+    }
     bool const wasReserved = reservedOnFoot;
     reservedOnFoot = false;
     if (bridge == Bridge::Opening && RetentionNeeded() && adapter.refreshRetention != nullptr) adapter.refreshRetention();
@@ -1094,7 +1141,8 @@ void Tick(Publish publish, std::optional<vr::floor::State> const& floor) {
     RECT client{};
     if (!holdOnly && fresh && gameWindow != nullptr && GetClientRect(gameWindow, &client) && client.right >= 64 &&
         client.bottom >= 64) {
-        window.Step(mapPov, MapCentre(pc), client.right, client.bottom, look, scene);
+        std::vector<ue3::Vector> const nearer = NearObjects(pc);
+        window.Step(mapPov, MapCentre(pc), client.right, client.bottom, look, scene, nearer);
     } else {
         window.Pause();
     }

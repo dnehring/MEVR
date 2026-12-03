@@ -1,6 +1,12 @@
 <!-- SPDX-License-Identifier: MIT -->
 # What still needs testing in the headset
 
+- [ ] 2026-12-03 ME2's galaxy map and CIC (research/le2-galaxy-table.md "The owner's headset session, 2026-12-03"; session
+  "me2 lighting and galaxy map"): the CIC near the projector keeps the game's grade on foot (no overlit stretch); the map's disc
+  about ME1's size (4.2 m from a few metres away, smaller from the platform's edge, its near edge never under you); flying the
+  Normandy past a relay no longer goes cross-eyed. Depth of field stays on through the map (the motion-blur guard; Claude alone on the fake headset: no render-thread fault at
+  `MassEffect2.exe+0x98C25D`, session `20261203-021251-914-LE2-galaxyfix`).
+
 - [ ] 2026-11-30 **Hand contact: the model's own surface and the world** (lane HC0; research/104 sections 11 to 14, T62). Build:
   run MEVR Setup (or `mevr-rig contact fit-all` by hand: `tools/rig/README.md`) so `%LOCALAPPDATA%\MEVR\rig\<GAME>\contact-shapes.bin`
   exists; `mevr contact people` should name each person near "tier A". In the headset: (1) put your hand into a woman's chest

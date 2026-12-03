@@ -120,6 +120,33 @@ bridges, the interlude, the recenter kept in the map, the projector's lens flare
 - A hot reload of the mod with the map open put the depth of field back on and the closing then faulted the render thread
   (gotchas/me2-scale-set-during-load); the flow's unload now puts it back only on foot.
 
+### The owner's headset session, 2026-12-03: a small disc, a crossed relay, an overlit CIC
+
+The owner (Quest 3 over Virtual Desktop, build `3e77579c`), snapshots `2026-12-03_01-29-20-697` (in the map) and `01-30-11-445`
+(the CIC on foot):
+
+- **"Much smaller than the Mass Effect 1 based galaxy map ... just like a small little quadrant."** The window was 2.64 x 1.51 m
+  (`layers`: `galaxy-window-left` size), 4.1 m ahead. The round mask keeps the disc inscribed in the window's rectangle, and ME2's
+  captures take the game window's 16:9: the disc was the window's **height**, 1.51 m. LE1's game window is near-square (its
+  window measured 6.02 x 6.19 m), so there the disc was the whole width. Second, the disc was the sequels' projector (1.88 m in
+  radius) x `windowScale` 0.7, where ME1's hologram is 3.01 m. Now (`vr::galaxy_map::WindowWidthForDisc`,
+  `SequelDiscRadiusM`, the flow's `FillTable`): the disc ME1's size (3.01 x windowScale = 2.1 m in radius) when Shepard stood far
+  enough from the projector, else as large as keeps its near edge `kWindowNearEdgeM` (0.6 m) ahead of him, never smaller than
+  before; and the window `aspect` times the disc's diameter wide, so the disc is that diameter. At the owner's place: a 4.2 m disc
+  (was 1.51 m), ME1's.
+- **"When I get close to something like the relay, I would get cross-eyed."** The window converged on the map's centre object
+  (the Normandy); a relay the camera passed was much nearer than it and came out of the window crossed (at a fifth of the centre's
+  distance, four times infinity's disparity, crossed). Now the convergence is the nearest of the centre and the map's objects in
+  view (the relay `m_pMassRelayObject`, the selected object, every level's selectors not hidden; ME3: `m_aSelectableActors`) at 0.8
+  of a pivot's distance (`vr::galaxy_map::ConvergeAlong`); log `galaxy window: an object nearer than the map's centre is in view`.
+- **"The Normandy ... one part really lightly lit, kind of overlit ... the other part matches the game."** The flow switched the
+  engine's depth of field off on foot within 9 m of the projector (lane GX2's fix for the map's opening fault), and on ME2
+  `DepthOfField False` selects the uber post-process without tonemapping (Halcyon's `[DOFWASH]`, `src/halcyon/le2/me2_menu.cpp`):
+  the log's `depth of field off (near the CIC's projector ...)` at 01:28:57 and `on again` at 01:30:04 bracket the two snapshots,
+  and it toggled every few seconds at the 9 m edge. Now the depth of field goes off only at the map's opening (its cinematic
+  after the use at the projector, or the map's mode) and back once on foot and settled 3 s; the CIC keeps the game's grade on
+  foot. In the map the room around the window is ungraded (the backdrop covers most of it).
+
 ### Retired: the opt-in flat table
 
 `HalcyonLe2Bridge::PlacePanel`'s table (`vr::galaxy_map::NativeTablePanel`, `[Galaxy] nativeTable`, off by default) placed the

@@ -4,6 +4,7 @@
 
 #include "core/Log.hpp"
 #include "core/vr/CineScreen.hpp"
+#include "core/vr/GalaxyMap.hpp"
 #include "engine/GameAdapter.hpp"
 
 #include <Windows.h>
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <vector>
 
 namespace mevr::game::galaxy_projector {
 
@@ -111,7 +113,7 @@ void StereoWindow::Shutdown(bool exiting) {
 }
 
 bool StereoWindow::Step(MapPov const& pov, std::optional<ue3::Vector> const& centre, int clientWidth, int clientHeight, WindowLook const& look,
-    vr::galaxy_holo::Scene& scene) {
+    vr::galaxy_holo::Scene& scene, std::span<ue3::Vector const> nearer) {
     std::uint64_t const now = GetTickCount64();
     for (int e = 0; e < 2; ++e) {
         capture_rig::Rig& eye = eyes_[e];
@@ -156,13 +158,26 @@ bool StereoWindow::Step(MapPov const& pov, std::optional<ue3::Vector> const& cen
     float const pitch = static_cast<float>(pov.rotation.pitch) * 6.2831853f / 65536.0f;
     ue3::Vector const forward{std::cos(pitch) * std::cos(yaw), std::cos(pitch) * std::sin(yaw), std::sin(pitch)};
     ue3::Vector const right{-std::sin(yaw), std::cos(yaw), 0.0f};
-    float converge = 5000.0f;
-    if (centre) {
-        float const along = (centre->x - pov.location.x) * forward.x + (centre->y - pov.location.y) * forward.y +
-            (centre->z - pov.location.z) * forward.z;
-        if (along > 100.0f) {
-            converge = along;
-        }
+    // The camera's frame for the near objects: right as above, up = forward x right (yaw 0: X ahead, Y right, Z up).
+    ue3::Vector const up{forward.y * right.z - forward.z * right.y, forward.z * right.x - forward.x * right.z,
+        forward.x * right.y - forward.y * right.x};
+    auto const inFrame = [&](ue3::Vector const& p) {
+        ue3::Vector const d{p.x - pov.location.x, p.y - pov.location.y, p.z - pov.location.z};
+        return vr::galaxy_map::CameraPoint{d.x * forward.x + d.y * forward.y + d.z * forward.z, d.x * right.x + d.y * right.y + d.z * right.z,
+            d.x * up.x + d.y * up.y + d.z * up.z};
+    };
+    float const centreAlong = centre ? inFrame(*centre).along : 0.0f;
+    std::vector<vr::galaxy_map::CameraPoint> points;
+    points.reserve(nearer.size());
+    for (ue3::Vector const& p : nearer) points.push_back(inFrame(p));
+    float const tanHalfH = std::tan(pov.fovDeg * 0.5f * 0.01745329f);
+    float const tanHalfV = clientWidth > 0 ? tanHalfH * static_cast<float>(clientHeight) / static_cast<float>(clientWidth) : tanHalfH;
+    float const converge = vr::galaxy_map::ConvergeAlong(centreAlong, points.data(), static_cast<int>(points.size()), tanHalfH, tanHalfV);
+    if (on_ && convergeUU_ > 0.0f && converge < 0.7f * convergeUU_ && centreAlong > converge / vr::galaxy_map::kConvergeShare + 1.0f &&
+        GetTickCount64() - nearLogMs_ > 5000) {
+        nearLogMs_ = GetTickCount64();
+        log::Info("galaxy window: an object nearer than the map's centre is in view: the stereo converges on it, {:.0f} units "
+                  "(the centre {:.0f})", converge, centreAlong);
     }
     float const widthM = look.widthM;
     float const depth = std::min(look.depth, vr::cine_screen::MaxDepth(widthM, vr::cine_screen::kDefaultIpdM));

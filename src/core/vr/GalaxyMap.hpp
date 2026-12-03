@@ -170,4 +170,36 @@ std::optional<Screen> VirtualScreen(float distanceM, float belowM, float tanHalf
 // nullopt behind the camera. VirtualScreen's quad maps its points to the same UV (the test checks it).
 std::optional<XrVector2f> ProjectToWindow(XrVector3f const& point, float belowM, float tanHalfX, float tanHalfY);
 
+// ---- The game's map as a window on the projector (game/GalaxyProjector) ----------------------------------------------
+// The window's width that shows a disc `diameterM` across on captures of `aspect` (width / height). A round window keeps the
+// disc inscribed in its rectangle, so on a wide capture the disc is the window's height: ME2's 16:9 game window showed a 1.51 m
+// disc in a 2.64 m window (the owner, 2026-12-03: "just like a small little quadrant"), where LE1's near-square one showed the
+// window's whole width. Round: the diameter times the aspect when wider than square; else (or a rectangle) the diameter.
+float WindowWidthForDisc(float diameterM, float aspect, bool round);
+
+// ME1's projector hologram's radius (research/51 section 8.1: a half side of 301 units): the window the owner tuned windowScale
+// on. The sequels' CIC projector is smaller (ME2's and ME3's: 1.88 m).
+inline constexpr float kMe1HologramRadiusM = 3.01f;
+// How far ahead of where Shepard stands the window's near edge stays (ME1's windowScale 0.7 at about 3.5 m kept it there; at 1
+// its near edge was at the eyes, the owner's QA 2026-11-07).
+inline constexpr float kWindowNearEdgeM = 0.6f;
+// The sequels' disc radius: ME1's window (kMe1HologramRadiusM x windowScale) on the sequel's smaller projector, reduced so its
+// near edge stays kWindowNearEdgeM ahead of the viewer `standOffM` away horizontally from its centre, its plane `tiltRad` off
+// level; never smaller than the projector's own radius x windowScale (what it was before). standOffM unknown (0 or less): that.
+float SequelDiscRadiusM(float projectorRadiusM, float windowScale, float standOffM, float tiltRad);
+
+// The distance the map's stereo window converges on (core/vr/CineScreen: that distance lands on the window's plane, nearer comes
+// out of it): the map's centre, pulled in to the nearest of `points` in view, so a mass relay the camera flies past never comes
+// out crossed (the owner, 2026-12-03: "when I get close to something like the relay, I would get cross-eyed"). Points in the
+// map camera's frame (along its view, right, up; game units), in view within its tan half angles plus a margin; an object's
+// pivot counts at kConvergeShare of its distance (its mesh reaches nearer). Never below kMinConvergeUU; `centreAlong` 0 or less:
+// kDefaultConvergeUU.
+struct CameraPoint {
+    float along = 0.0f, right = 0.0f, up = 0.0f;
+};
+inline constexpr float kDefaultConvergeUU = 5000.0f;
+inline constexpr float kMinConvergeUU = 100.0f;
+inline constexpr float kConvergeShare = 0.8f;
+float ConvergeAlong(float centreAlong, CameraPoint const* points, int count, float tanHalfH, float tanHalfV);
+
 } // namespace mevr::vr::galaxy_map

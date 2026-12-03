@@ -88,4 +88,31 @@ std::optional<XrVector2f> ProjectToWindow(XrVector3f const& point, float belowM,
     return XrVector2f{0.5f + 0.5f * x, 0.5f - 0.5f * y};
 }
 
+float WindowWidthForDisc(float diameterM, float aspect, bool round) {
+    if (!(diameterM > 0.0f) || !std::isfinite(diameterM)) return 0.0f;
+    if (!round || !(aspect > 1.0f) || !std::isfinite(aspect)) return diameterM;
+    return diameterM * std::min(aspect, 4.0f);
+}
+
+float SequelDiscRadiusM(float projectorRadiusM, float windowScale, float standOffM, float tiltRad) {
+    float const own = std::max(projectorRadiusM, 0.0f) * windowScale;
+    if (!(standOffM > 0.0f) || !std::isfinite(standOffM) || !std::isfinite(tiltRad)) return own;
+    float const wanted = kMe1HologramRadiusM * windowScale;
+    float const slope = std::max(std::cos(tiltRad), 0.2f);  // the disc's horizontal reach per metre of radius
+    float const fits = (standOffM - kWindowNearEdgeM) / slope;
+    return std::max(own, std::min(wanted, fits));
+}
+
+float ConvergeAlong(float centreAlong, CameraPoint const* points, int count, float tanHalfH, float tanHalfV) {
+    float converge = centreAlong > kMinConvergeUU && std::isfinite(centreAlong) ? centreAlong : kDefaultConvergeUU;
+    constexpr float kMargin = 1.15f;  // a pivot just outside the frame still has its mesh in it
+    for (int i = 0; points != nullptr && i < count; ++i) {
+        CameraPoint const& p = points[i];
+        if (!(p.along > 0.0f) || !std::isfinite(p.along) || !std::isfinite(p.right) || !std::isfinite(p.up)) continue;
+        if (std::fabs(p.right) > p.along * tanHalfH * kMargin || std::fabs(p.up) > p.along * tanHalfV * kMargin) continue;
+        converge = std::min(converge, p.along * kConvergeShare);
+    }
+    return std::max(converge, kMinConvergeUU);
+}
+
 } // namespace mevr::vr::galaxy_map
