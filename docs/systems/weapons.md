@@ -106,6 +106,12 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   The notify's own call later attaches it to the same socket again. `[Holsters] swapAtGrab = 0` gives the animation's time back;
   logs `holsters: the <gun> put in the hand N s after the draw was asked (SwapDrawAnim ...)`. ME1's notify forwards to a native
   (`BioActiveSelectWeapon`, research/38 "Fallback") and isn't called.
+  **That alone didn't show the gun on ME2** (the owner, 2026-12-02: "the pistol didn't seem to work like you described"): Halcyon's
+  ME2 first person hid every mesh hanging on Shepard's body (`pawn.Mesh.Attachments`: the guns, in hand or holstered) in its two
+  unarmed states (Explore, Explore sprint: `hideWeapon`), and its `ApplyFirstPerson` holds the last real state through the camera's
+  ~0.5 s `SFXCameraMode_Interpolate` blend into Combat, so the gun in the hand stayed hidden for that blend. `g_fpDefs` and
+  `ApplyMevrBaseline` now keep `hideWeapon` off in every state, as ME1's and ME3's first person do (`src/halcyon/le2`, `[MEVR]`;
+  Halcyon's log `the guns on Shepard's body shown ([FirstPerson] S*_hideWeapon)` when an ini had it on).
   **ME2 in a fight** (the owner, 2026-11-18; research/le2-vrik.md "A gun let go in a fight"): TryHolster refuses in combat, so a
   let-go there calls its own last step, `BioPawnBehavior.SetActionState(0)` (`[Holsters] combatHolster = 0`: the refusal); a let-go
   mid-reload, mid-power or mid-transition waits up to 4 s; a draw nobody asked for (the wheels' `Deactivated`, `OnCombatStart`,

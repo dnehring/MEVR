@@ -321,9 +321,12 @@ struct FpStateDef { const char* cls; const char* label; ME2VR::EngineProbe::FpSt
 // Baked 2026-07-26 from a tuned + saved ini (struct order: on, hideHead, hideBody, hideWeapon, x, y, z).
 // [MEVR] hideBody false in every state (ME1's first person, VRIK; me2_menu.cpp's ApplyMevrBaseline pins it): upstream hid
 // the body unarmed and sprinting, and the owner's VRIK body vanished with the weapon away (2026-11-17).
+// [MEVR] hideWeapon false in every state too (ME1's and ME3's first person; pinned the same way): unarmed it hid every mesh
+// hanging on the body, and the blend into Combat holds that state, so a holster draw's gun stayed hidden in the hand for the
+// ~0.5 s camera blend (the owner, 2026-12-02: "the model doesn't show up until it reappears with the animation state").
 const FpStateDef g_fpDefs[] = {
-    { "SFXCameraMode_Explore",      "Explore (unarmed)",   { true, true, false, true,  -35.0f, -0.0f, 35.0f } },  // 0
-    { "SFXCameraMode_ExploreStorm", "Explore sprint",      { true, true, false, true,  -40.0f,  0.0f, 35.0f } },  // 1
+    { "SFXCameraMode_Explore",      "Explore (unarmed)",   { true, true, false, false, -35.0f, -0.0f, 35.0f } },  // 0
+    { "SFXCameraMode_ExploreStorm", "Explore sprint",      { true, true, false, false, -40.0f,  0.0f, 35.0f } },  // 1
     { "SFXCameraMode_Combat",       "Combat (weapon out)", { true, true, false, false, -60.0f,  5.0f, 25.0f } },  // 2
     { "SFXCameraMode_CombatStorm",  "Combat sprint",       { true, true, false, false, -70.0f,  5.0f, 25.0f } },  // 3
     { "SFXCameraMode_TightAim",     "Aim down sights",     { true, true, false, false, -30.0f,  5.0f, 20.0f } },  // 4

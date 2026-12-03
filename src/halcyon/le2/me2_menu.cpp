@@ -507,6 +507,7 @@ void ApplyMevrBaseline() noexcept
     if (note(!ME2VR::EngineProbe::GetFirstPerson(), "first person ([FirstPerson] Enabled)")) ME2VR::EngineProbe::SetFirstPerson(true);
     bool headShown = false;
     bool bodyHidden = false;
+    bool weaponHidden = false;  // [MEVR]
     for (int i = 0; i < ME2VR::EngineProbe::FpStateCount(); ++i)
     {
         ME2VR::EngineProbe::FpStateCfg* s = ME2VR::EngineProbe::GetFpStateCfg(i);
@@ -515,9 +516,13 @@ void ApplyMevrBaseline() noexcept
         // upstream's ME2 hid it unarmed and sprinting (the owner, 2026-11-17: "unless I have a weapon equipped, my VRIK
         // body just completely disappears").
         if (s != nullptr && s->hideBody) { s->hideBody = false; bodyHidden = true; }
+        // [MEVR] ... and the guns on it: unarmed upstream hid them, and that hide held through the camera's blend into Combat,
+        // so a holster draw's gun was invisible in the hand for ~0.5 s (the owner, 2026-12-02). ME1 and ME3 never hide them.
+        if (s != nullptr && s->hideWeapon) { s->hideWeapon = false; weaponHidden = true; }
     }
     note(headShown, "Shepard's head hidden ([FirstPerson] S*_hideHead)");
     note(bodyHidden, "Shepard's body shown ([FirstPerson] S*_hideBody)");
+    note(weaponHidden, "the guns on Shepard's body shown ([FirstPerson] S*_hideWeapon)");  // [MEVR]
     if (note(ME2VR::EngineProbe::GetHeadAimEnabled(), "head aim (HeadAim)")) ME2VR::EngineProbe::SetHeadAimEnabled(false);
     if (note(!g_decoupledPitch.load(std::memory_order_relaxed), "the stick's pitch (DecoupledPitch)"))
         g_decoupledPitch.store(true, std::memory_order_relaxed);
