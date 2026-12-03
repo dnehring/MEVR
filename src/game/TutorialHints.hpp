@@ -11,6 +11,9 @@
 // The player's profile is never written. Only hints: the tutorial gates are the levels' own (research/le2-tutorial-gates.md;
 // the cover checks are game/ScriptedCover's), notifications (codex, journal, achievements) are another path.
 // `[Game] hints = 1` gives the game's own option back. Not on ME1 (not asked; its hints are another system). Log prefix `hints:`.
+// One exception on ME2 (the owner, 2026-12-03): the heavy weapon's tips (LS36's, and the weapon wheel's tutorial hints) are
+// shown with our text, both hands over the shoulders and both grips (game/Holsters' back grab), while [Holsters] heavyBackGrab
+// is on: ShowHint's srDefaultText picks them, and the two strings ShowHint reads (SFXGame.GetSimpleString) are replaced.
 namespace mevr::game::tutorial_hints {
 
 // Registers the handlers (before the ProcessEvent and CallFunction hooks go in). False on ME1 or when nothing resolved.

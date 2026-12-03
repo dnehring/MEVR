@@ -359,6 +359,7 @@ slots::BackGrab gBackGrab;
 bool gLeftGrip = false;
 bool gBackClaims = false;
 bool gLoggedBackClaims = false;
+slots::PulseTrain gBackCue;  // the triple buzz on both hands as they reach the back (slots::BackCue)
 struct HeavyWait {
     bool active = false;
     double age = 0.0;
@@ -1455,6 +1456,7 @@ void Inactive(std::string why, Link const& link) {
 #if !defined(MEVR_GAME_LE1)
     gSwapAtGrab = {};
     gBackGrab.Reset();
+    gBackCue.Reset();
     gBackClaims = false;
     gLoggedBackClaims = false;
     gHeavyWait = {};
@@ -2103,7 +2105,16 @@ void Tick(double deltaSeconds, Link const& link) {
         bi.deltaSeconds = deltaSeconds;
         back = gBackGrab.Update(bi);
     }
+    // Both hands reaching the back: the cue, a triple buzz on both (heavy weapon selection, the owner 2026-12-03); once per arrival.
+    if (back.claims && !gBackClaims) {
+        gBackCue.Start(slots::kBackCuePulses, slots::kBackCueGapS);
+    } else if (!back.claims) {
+        gBackCue.Reset();
+    }
     gBackClaims = back.claims;
+    if (gBackCue.Step(deltaSeconds)) {
+        PulseBoth(link, slots::BackCue(settings.hapticAmplitude));
+    }
     if (gBackClaims != gLoggedBackClaims) {
         gLoggedBackClaims = gBackClaims;
         log::Info("holsters: {}", gBackClaims
@@ -2260,8 +2271,14 @@ void Tick(double deltaSeconds, Link const& link) {
         gToldReturnWaitsSwitch = true;
         log::Info("holsters: the {} waits for the game's weapon switch to finish before it goes back", slots::Name(Held()));
     }
-    // The contact buzz, while the hand is in a slot: deeper, stronger.
-    if (int const in = gMachine.InSlot(); in >= 0) {
+    // The contact buzz, while the hand is in a slot: deeper, stronger. Not while both hands are at the back for the heavy
+    // weapon (the shoulder slot draws nothing then, and the back grab's triple buzz must read on its own).
+#if defined(MEVR_GAME_LE1)
+    bool const backGrab = false;
+#else
+    bool const backGrab = gBackClaims;
+#endif
+    if (int const in = gMachine.InSlot(); in >= 0 && !backGrab) {
         bool const holding = gHolds && gMachine.CurrentPhase() == slots::Phase::Grab && input.held != Weapon::None;
         Contact(link, slots::Contact(slots::Depth(input.distance[in], input.radius[in]), strength, holding));
     } else {

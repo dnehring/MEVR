@@ -5271,6 +5271,9 @@ void CheckTutorialHints() {
 #if defined(MEVR_GAME_LE2)
     PARAM(UBioHintSystemBase_eventIsHintsOptionDisabled_Parms, "SFXGame.BioHintSystemBase.IsHintsOptionDisabled", ReturnValue);
     PARAM(USFXProfileSettings_execAreHintsEnabled_Parms, "SFXGame.SFXProfileSettings.AreHintsEnabled", ReturnValue);
+    // The heavy weapon tips (game/TutorialHints): ShowHint's string ref and the string it reads.
+    PARAM(UMassEffectGuiManager_eventShowHint_Parms, "SFXGame.MassEffectGuiManager.ShowHint", srDefaultText);
+    CheckFunction("SFXGame.SFXGame.GetSimpleString");
 #else
     PARAM(UBioHintSystemBase_execIsHintsOptionDisabled_Parms, "SFXGame.BioHintSystemBase.IsHintsOptionDisabled", ReturnValue);
     PARAM(USFXProfileSettings_eventAreHintsEnabled_Parms, "SFXGame.SFXProfileSettings.AreHintsEnabled", ReturnValue);

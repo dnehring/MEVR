@@ -75,4 +75,5 @@ All landed on main, nothing uncommitted from this work:
 - ~~Is the let-go's put-away what you want, or a back slot?~~ **Answered 2026-12-03** (the owner: "Heavy weapon equip should
   now be both left and right hands to the back and both have to do a grip, current weapon wheel is not ideal"): built as the
   two-handed back grab (`body_slots::BackGrab`, `[Holsters] heavyBackGrab`, docs/systems/weapons.md "Body holsters"), ME2 and
-  ME3; the let-go put-away stays. Unchecked in a game.
+  ME3; the let-go put-away stays. The same day: a triple buzz on both hands as they reach the back, and ME2's heavy weapon tips
+  (LS36's, the wheel tutorial's) rewritten to say the back grab (`game/TutorialHints`). Unchecked in a game.

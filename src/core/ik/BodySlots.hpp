@@ -327,6 +327,25 @@ Buzz EnterEdge(double strength);   // crossing into a slot
 Buzz DrawClick(double strength);   // the gun comes out (a grab's transient)
 Buzz HolsterClick(double strength);  // it goes in (the release mirror: lower amplitude and frequency)
 Buzz Refused(double strength);     // no weapon of that type
+// The heavy weapon's back grab is ready (both hands at the back, a heavy weapon to draw: the owner, 2026-12-03, "3 triple buzz
+// haptics in a short sequence indicating that we're going to do heavy weapon selection"): kBackCuePulses of these on both
+// hands, kBackCueGapS apart (PulseTrain), unlike any slot's single edge.
+inline constexpr int kBackCuePulses = 3;
+inline constexpr double kBackCueGapS = 0.09;
+Buzz BackCue(double strength);
+// A short train of pulses: Start, then Step each tick says when one is due (the first on the next Step).
+class PulseTrain {
+public:
+    void Start(int pulses, double gapSeconds);
+    bool Step(double deltaSeconds);
+    bool Running() const { return left_ > 0; }
+    void Reset() { left_ = 0; untilNext_ = 0.0; }
+
+private:
+    int left_ = 0;
+    double gap_ = 0.0;
+    double untilNext_ = 0.0;
+};
 
 // ---- Standing eye height from the floor (research/19, "Eye height from the floor") -------------
 // The scale of the slots comes from the player's standing eye height, not the current head height,

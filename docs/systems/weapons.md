@@ -131,7 +131,14 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   nor the left hand's slot (`FreeHandSlot`); a rifle the right hand began to draw a moment before the left got there is
   overridden by the heavy weapon. The right grip then holds it as any gun: on ME2 a let-go puts it away (`StepHeavyLetGo`);
   ME3 keeps its rule (no switch away from a heavy weapon in hand). The game's weapon wheel still works. Log `holsters: both
-  hands at the back`, snapshot `holsters.heavy`. Unchecked in a game or headset (notes/headset-checklist.md).
+  hands at the back`, snapshot `holsters.heavy`. **The cue** (the owner, same day: "3 triple buzz haptics in a short sequence"):
+  as both hands reach the back with a heavy weapon to draw, three short buzzes on both hands, 0.09 s apart (`body_slots::BackCue`,
+  `PulseTrain`, `kBackCuePulses`), once per arrival; the shoulder slot's contact buzz is quiet meanwhile. **ME2's tips** say it
+  ("override its tutorial tips to indicate picking up and the grip on the back"): LS36's hint (string ref 333755) and the weapon
+  wheel's tutorial hints (BIOGame.ini's TutorialWeaponWheelHint 338686 and TutorialWeaponEquipHint 338688) are shown, hints off
+  or on, with our text: `game/TutorialHints` tells them apart by `ShowHint`'s `srDefaultText` and replaces the two strings
+  `ShowHint` reads (`SFXGame.GetSimpleString`'s returns). LS36's gate is `BioSeqAct_GetEquippedWeapon` → Heavy Weapon, polled,
+  so the back grab passes it as the wheel does. Unchecked in a game or headset (notes/headset-checklist.md).
 
 ## The vent
 

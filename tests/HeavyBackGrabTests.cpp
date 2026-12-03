@@ -105,6 +105,28 @@ int RunHeavyBackGrabTests() {
         CHECK(right.offset.x > 0.0 && left.offset.x < 0.0 && right.offset.z < 0.0 && left.offset.z < 0.0);
         CHECK(right.radius > layout.slots[1].radius && left.radius > layout.slots[3].radius);
     }
+    // The cue: three pulses, the first at once, then one every kBackCueGapS; nothing after; a Reset stops it.
+    {
+        PulseTrain train;
+        CHECK(!train.Step(kTick));
+        train.Start(kBackCuePulses, kBackCueGapS);
+        int pulses = 0;
+        double firstAt = -1.0, lastAt = -1.0;
+        for (int i = 0; i < 90; ++i) {
+            if (train.Step(kTick)) {
+                ++pulses;
+                lastAt = i * kTick;
+                if (firstAt < 0.0) firstAt = lastAt;
+            }
+        }
+        CHECK(pulses == 3 && firstAt == 0.0);
+        CHECK(lastAt > 2.0 * kBackCueGapS - kTick && lastAt < 2.0 * kBackCueGapS + 2.0 * kTick);
+        train.Start(kBackCuePulses, kBackCueGapS);
+        CHECK(train.Step(kTick));
+        train.Reset();
+        CHECK(!train.Running() && !train.Step(1.0));
+        CHECK(BackCue(0.5).amplitude > 0.0f && BackCue(0.0).amplitude == 0.0f);
+    }
     // The slot machine: a claimed squeeze at the rifle's shoulder slot draws nothing, an unclaimed one draws.
     {
         Input in;

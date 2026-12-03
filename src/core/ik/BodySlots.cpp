@@ -590,6 +590,31 @@ Buzz Refused(double strength) {
     return {Scaled(strength, 0.3), 60.0f, 0.12f};
 }
 
+Buzz BackCue(double strength) {
+    return {Scaled(strength, 0.7), 240.0f, 0.04f};  // 40 ms each, 50 ms of quiet between at kBackCueGapS
+}
+
+void PulseTrain::Start(int pulses, double gapSeconds) {
+    left_ = std::max(pulses, 0);
+    gap_ = std::isfinite(gapSeconds) ? std::max(gapSeconds, 0.0) : 0.0;
+    untilNext_ = 0.0;
+}
+
+bool PulseTrain::Step(double deltaSeconds) {
+    if (left_ <= 0) {
+        return false;
+    }
+    if (untilNext_ > 0.0) {
+        untilNext_ -= std::isfinite(deltaSeconds) ? std::max(deltaSeconds, 0.0) : 0.0;
+        if (untilNext_ > 1e-9) {
+            return false;
+        }
+    }
+    --left_;
+    untilNext_ = gap_;
+    return true;
+}
+
 void StandingHeight::Update(double eyeHeight, double deltaSeconds) {
     if (!(eyeHeight >= kMin && eyeHeight <= kMax)) {
         return;  // no floor, or not this player's eyes above it

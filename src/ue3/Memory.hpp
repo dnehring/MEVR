@@ -53,6 +53,12 @@ public:
     // False if the text wasn't empty and the allocation failed (no allocator).
     bool Valid() const { return valid_; }
     FString const& Get() const { return string_; }
+    // Gives the string away (to an FString the engine owns and frees, e.g. a call's returned string replaced) and empties this.
+    FString Take() {
+        FString const out = string_;
+        string_ = {};
+        return out;
+    }
 
 private:
     void Release();

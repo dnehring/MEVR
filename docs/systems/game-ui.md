@@ -81,6 +81,8 @@ inside ShowHint only (`hints: a hint the game was about to show was hidden`). Th
 ([research/le2-tutorial-gates.md](../../research/le2-tutorial-gates.md); the cover checks are `game/ScriptedCover`'s
 `scriptedTutorials = skip`), and a barricade a level requires (LS15's is the only way on) is still crossed by the double A.
 `[Game] hints = 1` gives the game's option back; not on ME1. Log `hints:`; ReflectCheck `CheckTutorialHints`.
+**ME2's heavy weapon tips are the exception** (the owner, 2026-12-03): LS36's hint and the weapon wheel's tutorial hints show,
+with our text naming the two-handed back grab (docs/systems/weapons.md "Body holsters"), while `[Holsters] heavyBackGrab` is on.
 
 ## The game pointer
 
