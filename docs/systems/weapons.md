@@ -139,6 +139,20 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   or on, with our text: `game/TutorialHints` tells them apart by `ShowHint`'s `srDefaultText` and replaces the two strings
   `ShowHint` reads (`SFXGame.GetSimpleString`'s returns). LS36's gate is `BioSeqAct_GetEquippedWeapon` → Heavy Weapon, polled,
   so the back grab passes it as the wheel does. Unchecked in a game or headset (notes/headset-checklist.md).
+  **ME3's heavy weapon as loot (planned; the owner, 2026-12-03):** "they would want to have their heavy on their back and then
+  at a moment they would then pull their heavy out to use it, and if they wanted to swap it, they would actually just drop the
+  heavy", falling in the world, never through the floor or into props, so it can be picked up again. ME2 is unchanged: its
+  heavy weapons are a permanent part of the loadout and its let-go keeps them (seen by the owner the same day). What ME3's
+  scripts already give (read offline with conversation-scan, not yet tried in the game): `SFXHeavyWeapon.PutDownWeapon` throws
+  the weapon away only when it is out of ammo, `gameconfig.DropHeavyWeaponOnHolster`, or `bTossOnWeaponSwitch` in single
+  player; otherwise it stays in the inventory as on ME2. A carried heavy weapon is loadout group 5 (`SFXEngine.
+  PlayerLoadoutGroups` / `PlayerLoadoutWeapons`), which `SFXSaveGame.SavePlayer` saves, so it should survive loads. The throw
+  is `BioPawn.TossWeapon` → `SFXWeapon.DropFrom(location, velocity)`: an `SFXDroppedPickup` falling with the weapon's mesh, a
+  "pick up" use target (`SFXGameModeDefault.Used`), alive for `gameconfig.DroppedWeaponLifespan` (value not read yet). The
+  plan: clear `bTossOnWeaponSwitch` on the player's heavy weapon (the back grab then draws it on ME3 too, a let-go puts it on
+  the back); the drop calls `DropFrom` from the hand (traced from the eyes so it never starts inside a wall) with the hand's
+  velocity; the pickup's `LifeSpan` cleared; once it settles, a check that it lies on a floor the player can reach, else it is
+  set down at the nearest one. Open for the owner: which motion drops it, and how a found one is picked up.
 
 ## The vent
 
