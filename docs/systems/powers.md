@@ -189,6 +189,46 @@ individual cooldowns below) and wraps the arm in its energy (points
   length again. Not seen: a reset, a refund, Tech Armor's or Cloak's own call (the armor never applied from the console's chest
   gesture), the headset.
 
+## ME2's Biotic Charge: why it refused, and the hit on arrival
+
+`game/BioticCharge` (LE2 only; ME1 has no Charge, ME3's is `game/Le3Powers`; research/86 section 9.10 point 5, research/88
+section 14). The owner, 2026-12-02: about 15 Charges at a target the game showed as valid, Shepard saying "no target" each time
+but three; and the blast landing a moment after the dash, not as it lands.
+
+- **The game's check** is `SFXPowerScript_BioticCharge.CanStartPower`, and its only answer to a refusal is Shepard's "no target"
+  line (`PlayFailedChargeEffects`). In order: the caster is human-controlled; the target is the controller's
+  `BioPlayerController.m_oPlayerSelection.m_oCurrentSelectionTarget` (the game's own selection, not the target `ActivatePower`
+  was given); hostile (`BioPawn.IsHostile`); `ValidateTarget`: drawn within the last 0.5 s (`Actor.LastRenderTime` against
+  `WorldInfo.TimeSeconds`), chargeable (`BioPawn.CanBeBioticCharged`), and one of three landing spots free (short of the target by
+  its radius plus 120 units, at it, half-way: `TryMove`); then a `FastTrace` from the camera (`CameraCache.POV.Location`) to the
+  target's head or chest. The night's log (2026-12-02, 22:01-22:14) couldn't say which part refused: the mod logged "started"
+  whenever `ActivatePower` returned true, and it does whenever the power manager accepts the request. Three of fifteen went
+  (19.5, 6.0 and 15.6 m); the refusals came in runs after a success and at 26-29 m.
+- **Said, per cast:** handlers after `CanStartPower` (its event and its script calls) and `ValidateTarget` read the check's own
+  state and log `biotic charge: the game admitted|refused the Charge at <who> inside our cast's call | N s after our cast's call
+  (the lock's target stood in | the game's own selection): <why>`, the why being the first part that failed: no target, not
+  hostile, not drawn (with how long ago it was), can't be charged, no place to land, no clear line from the camera (with the
+  camera's distance from the eyes, from `FailedLineCheckEnd`), and "the check took X, not the lock's Y" when the selection held
+  someone else. A refusal inside the hand wheel's call turns the cast into a refusal (`powerwheel: ... the game refused it:
+  <why>`, the refusal buzz) instead of "started".
+- **A check that runs late** (the power manager can start it a tick after `ActivatePower`): the hand wheel's push already puts
+  the lock's target in the selection for its own call; for 1.5 s after the call a CallFunction scoped handler on
+  `Pawn.IsHumanControlled`, entered only from `CanStartPower`, puts it there again for that check and back after
+  (journalled `BioticCharge.SelectionTarget`).
+- **The hit on arrival** (`[PowerWheel] chargeImpactOnArrival = 1` by default; `0` the game's timing): the game moves Shepard at
+  `TeleportDelay` (0.867 s of the caster's slowed clock) and hits at `ImpactDelay` (1.1 to 1.8 s by distance: when its
+  projectile, which flies from the cast at the speed that arrives then, reaches the target), so the blast came 0.23 s (point-blank) to
+  0.93 s (40 m and more) after the dash put the view there, 0.34 to 0.57 s at the owner's 6 to 20 m. After `StartPhase` (both routes) the mod calls `Actor.SetTimer` on the pawn again for the Charge's
+  `Impact` at `TeleportDelay + 0.05` (a second SetTimer on the same function resets it), writes `ImpactDelay` so the projectile
+  takes the new time, and shortens the game's slow motion (the newest `SFXGame.TimeDilationCurves` entry, its `TotalTime`) to end
+  with it. The damage immunity keeps the game's length. Logs `biotic charge: the hit on arrival: at X s, 0.05 s after the move
+  (the game's Y s ...)` and `biotic charge: the hit came X s after the casting phase began (asked ...; the game's own ...)`.
+- **Console:** `mevr powerwheel charge` (hooks, checks, refusals by reason, the last verdict), `mevr powerwheel charge impact
+  on|off` (the session's override). `mevr powerwheel stats` adds the counts.
+- **Not yet seen:** in the game. The fake headset's check: Save 4's drones at Freedom's Progress with a Vanguard
+  (`tools/qa-combos/specs/le2-vanguard-charge.json`) refuse as "can't be charged" with `mevr vfx chargedrones off`, charge with it
+  on, the hit about 0.92 s into the casting phase. The feel is the owner's (notes/headset-checklist.md).
+
 ## The squad's power wheel at the right hand
 
 - **The right stick click opens the squad's powers at the right hand** (the owner, 2026-12-01: "emulate how we do our own power
@@ -276,7 +316,8 @@ individual cooldowns below) and wraps the arm in its energy (points
   `SFXPower_BioticCharge` in the same call (the next collection frees an unheld seek-free object) and gives it with the game's own
   `SFXPowerManager.AddPower`. The feed hooks the charge's own `SFXPowerScript_BioticCharge.StartPhase` (an event: ProcessEvent,
   and the override is what runs). ME2's Charge targets the game's own selection, so the hand wheel's push puts the lock's target
-  there for its `ActivatePower` call; drones refuse it (`mevr vfx chargedrones on` for tests on Save 4). Logs `vfx:`, `power
+  there for its `ActivatePower` call (and `game/BioticCharge` for a check that runs later, and says why one refused: the section
+  above); drones refuse it (`mevr vfx chargedrones on` for tests on Save 4). Logs `vfx:`, `power
   vfx:`; snapshots `"vfx"`, `"mod"."powerVfx"`. **The bolt** (research/86 sections 10.6-10.7; `core/vr/VfxBolt`, HostServices v48
   `setVfxBolt`, `game/PowerVfxBolt.inc`; `[Vfx] bolt = 1` by default since 2026-11-24 (the owner), `mevr vfx bolt feed off` live; so
   the sequels' depth taps hook at attach for every player, and the renderer warms up once before the first cast): every

@@ -16,6 +16,7 @@
 #include "engine/GameAdapter.hpp"
 #include "engine/ProcessEvent.hpp"
 #include "engine/SettingsFile.hpp"
+#include "game/BioticCharge.hpp"
 #include "game/ConsoleRequest.hpp"
 #include "game/HeadTracking.hpp"
 #include "game/Le3Powers.hpp"
@@ -243,6 +244,11 @@ constexpr char kBlock[] =
     "; wait). Your squad keeps the game's shared cooldown either way. Mass Effect 1 ignores it.\n"
     "individualCooldowns = 1\n"
 #endif
+#if defined(MEVR_GAME_LE2)
+    "; chargeImpactOnArrival 1: Biotic Charge hits as you land (the game's own hit comes 0.2 to 0.9 s later by distance,\n"
+    "; when its projectile arrives). 0: the game's timing.\n"
+    "chargeImpactOnArrival = 1\n"
+#endif
     ;
 
 pw::Settings gSettings;
@@ -437,6 +443,11 @@ void RefreshSettings() {
     bool individualCooldowns = true;  // research/107: the owner's decision of 2026-12-02, on by default
     flag("individualCooldowns", individualCooldowns);
     sequel_cooldowns::Configure(individualCooldowns);
+#endif
+#if defined(MEVR_GAME_LE2)
+    bool chargeImpactOnArrival = true;  // the owner, 2026-12-02: the hit where the dash lands, not 0.2-0.9 s later
+    flag("chargeImpactOnArrival", chargeImpactOnArrival);
+    biotic_charge::Configure(chargeImpactOnArrival);
 #endif
     gBioSettings = b;
     gBioKeys = keys;
@@ -1684,20 +1695,28 @@ bool Cast(ue3::Object* controller, Power const& power, ue3::Object* target, std:
         *selected = target;
         write_journal::Wrote("PowerWheel.SelectionTarget", selected, sizeof(*selected));
     }
+    // The Charge's check may run a tick later; it says why it refused (game/BioticCharge).
+    biotic_charge::BeforeCast(controller, target);
 #endif
-    bool const ok = ue3::runtime::Call(input, fn, parms) && parms.ReturnBool().value_or(false);
+    bool ok = ue3::runtime::Call(input, fn, parms) && parms.ReturnBool().value_or(false);
+    std::string refusal = "the game refused it";
 #if defined(MEVR_GAME_LE2)
     if (standIn && *selected == target) {
         *selected = gameSelected;
         write_journal::Wrote("PowerWheel.SelectionTarget", selected, sizeof(*selected));
     }
+    // ActivatePower says yes when it took the request; the Charge's own check inside it can still refuse (Shepard's "no target").
+    if (auto const verdict = biotic_charge::AfterCast(); ok && verdict && !verdict->empty()) {
+        ok = false;
+        refusal = "the game refused it: " + *verdict;
+    }
 #endif
     gLastCast = std::format("{} at {}{}: {}", power.info->name, target != nullptr ? NameOf(target) : std::string("no actor"),
         at ? std::format(" ({:.0f}, {:.0f}, {:.0f})", at->x, at->y, at->z) : std::string(),
 #if defined(MEVR_GAME_LE3)
-        ok ? "native request accepted (execution/release not yet observed)" : "the game refused it");
+        ok ? "native request accepted (execution/release not yet observed)" : refusal);
 #else
-        ok ? "started" : "the game refused it");
+        ok ? "started" : refusal);
 #endif
     if (ok) {
         NoteCastForFreeze(controller, power);
@@ -3331,6 +3350,7 @@ void Tick(double deltaSeconds, Link const& link) {
     TickCastFreeze(controller);
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     sequel_cooldowns::Tick(pawn);  // ME2: the player's new power instances recharge on their own (research/107)
+    biotic_charge::Tick();         // ME2: the Charge's check said, its hit on arrival
     auto* const manager = pawn != nullptr ? gPowerManager.Read<ue3::Object*>(pawn).value_or(nullptr) : nullptr;
     if (pawn != gLe2SelectionPawn || manager != gLe2SelectionManager) {
         gLe2Selected = {};
@@ -3767,6 +3787,11 @@ std::string Console(std::string_view args) {
         }
         return "power arc: " + power_arc::StatusJson();
     }
+    if (verb == "charge") {
+        std::string rest;
+        std::getline(words, rest);
+        return biotic_charge::Command(rest);  // ME2's Biotic Charge: its check's verdicts, `impact on|off`
+    }
     if (verb == "anyplace") {
         std::string state;
         words >> state;
@@ -3992,6 +4017,7 @@ void LogStats() {
     if (gArmOn && gArmShows > 0) {
         log::Info("power wheel: the arm's overlay shown {} time(s) (armOverlay; research/88 section 16)", gArmShows);
     }
+    biotic_charge::LogStats();
 }
 
 void Shutdown(Link const& link) {
@@ -4019,6 +4045,7 @@ void Shutdown(Link const& link) {
     gLent.reset();
     gLentName.clear();
     gLentReady = false;
+    biotic_charge::Shutdown();
 }
 
 // ---- The squad's power wheel (game/SquadPowerWheel) ------------------------------------------------------------------------

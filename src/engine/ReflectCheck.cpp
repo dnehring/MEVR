@@ -3369,6 +3369,30 @@ void CheckLe2GalaxyRay() {
     CheckField("Engine.Actor", "Rotation", SDK_FIELD(AActor, Rotation));
 }
 
+// game/BioticCharge: the Charge's check said (the selection it reads, the target's render age, its class's answer), the stand-in
+// for a check that runs after our cast, the hit moved to the arrival (the caster's timer, the slow motion's entry). The Charge's
+// own script (SFXGameContent_Powers, BioP_Char) isn't in the SDK: its fields are resolved by name when its class is in memory.
+void CheckLe2BioticCharge() {
+    CheckField("Engine.Actor", "LastRenderTime", SDK_FIELD(AActor, LastRenderTime));
+    CheckField("Engine.Actor", "WorldInfo", SDK_FIELD(AActor, WorldInfo));
+    CheckField("Engine.Actor", "CustomTimeDilation", SDK_FIELD(AActor, CustomTimeDilation));
+    CheckField("Engine.WorldInfo", "TimeSeconds", SDK_FIELD(AWorldInfo, TimeSeconds));
+    CheckField("Engine.WorldInfo", "Game", SDK_FIELD(AWorldInfo, Game));
+    CheckField("SFXGame.BioPlayerController", "m_oPlayerSelection", SDK_FIELD(ABioPlayerController, m_oPlayerSelection));
+    CheckField("SFXGame.BioPlayerSelection", "m_oCurrentSelectionTarget", SDK_FIELD(UBioPlayerSelection, m_oCurrentSelectionTarget));
+    CheckField("SFXGame.SFXGame", "TimeDilationCurves", SDK_FIELD(ASFXGame, TimeDilationCurves));
+    CheckElement("SFXGame.SFXGame", "TimeDilationCurves", sizeof(FTimeDilationStruct));
+    CheckPath("SFXGame.SFXGame", {"TimeDilationCurves", "TotalTime"}, SDK_AT(offsetof(FTimeDilationStruct, TotalTime), 4));
+    CheckPath("SFXGame.SFXGame", {"TimeDilationCurves", "Time"}, SDK_AT(offsetof(FTimeDilationStruct, Time), 4));
+    CheckFunction("SFXGame.BioPawn.CanBeBioticCharged");
+    CheckFunction("Engine.Pawn.IsHumanControlled");
+    CheckFunction("Engine.Actor.SetTimer");
+    PARAM(AActor_execSetTimer_Parms, "Engine.Actor.SetTimer", InRate);
+    PARAM(AActor_execSetTimer_Parms, "Engine.Actor.SetTimer", inTimerFunc);
+    PARAM(AActor_execSetTimer_Parms, "Engine.Actor.SetTimer", inObj);
+    PARMS(AActor_execSetTimer_Parms, "Engine.Actor.SetTimer");
+}
+
 #elif defined(MEVR_GAME_LE3)
 // game/CombatStance's walk on ME3 (section C; engine::adapter::kWalkOwnerClass): the pawn's speed and acceleration, the
 // pawn's own move control states (ME3 keeps them on BioPawn and has no flags for them), the walking mode.
@@ -5376,6 +5400,7 @@ bool Run(hook::Context& context) {
     CheckLe2Squad();
     CheckLe2CaptureRig();
     CheckLe2GalaxyRay();
+    CheckLe2BioticCharge();
 #endif
 #if defined(MEVR_GAME_LE2) || defined(MEVR_GAME_LE3)
     CheckSequelWalk();

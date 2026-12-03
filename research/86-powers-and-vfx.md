@@ -778,6 +778,47 @@ game (its own session; this section is the ME2 power grant it builds on).
      ours.
    - No eye depth in this run (`0 with the eye's depth`): the depth taps hook at attach only with `[Vfx] dash = 1`, and the feed
      was turned on live. A humanoid target, with depth, is the next comparison.
+7. **The owner's refusals and the late hit** (2026-12-02, the owner's ME2 session 22:01-22:14, a Vanguard; `game/BioticCharge`,
+   docs/systems/powers.md "ME2's Biotic Charge"). The owner: about 15 Charges at a target the game showed as valid, Shepard saying
+   he had no target each time but a few; and the blast "doesn't seem to happen once I charge".
+   - **What the log showed:** 3 of 15 charged (at 19.5, 6.0 and 15.6 m); the refusals came in runs after a success and at 26 to
+     29 m; no refused lock was "behind cover" (the push's own seek). Every refused cast was logged "started": the mod reported
+     `ActivatePower`'s answer, which is true whenever the power manager takes the request, and the Charge's own check runs inside
+     or after it with no answer of its own but Shepard's line. The game's own gaze selection matched the lock in two of the three
+     successes and in three refusals, so the selection alone doesn't decide it. The log can't say which part of the check refused.
+   - **The check, in order** (read from `SFXPowerScript_BioticCharge` in `BioP_Char.pcc`, described here in words): the caster must
+     be human-controlled (`Pawn.IsHumanControlled`); the target is the controller's selection
+     (`BioPlayerController.m_oPlayerSelection.m_oCurrentSelectionTarget`); hostile (`BioPawn.IsHostile`); `ValidateTarget`: drawn
+     within the last 0.5 s (`Actor.LastRenderTime` against `WorldInfo.TimeSeconds`), `BioPawn.CanBeBioticCharged`, and one of three
+     landing spots reachable (`TryMove` short of the target by its collision radius plus 120 units, at it, and half-way); then a
+     `FastTrace` from `CameraCache.POV.Location` to the target's head (aim node 1) or chest (aim node 4), the failed line kept in
+     `FailedLineCheckStart`/`End`/`Name`. Any failure plays `PlayFailedChargeEffects` (the "no target" line). Candidates for the
+     night: the far targets' landing spots (26-29 m on a mech-strewn yard), the line from the camera (the camera is the game's, not
+     the eyes: `engine/SelectionGaze` swaps it to the head only for the selection search), the 0.5 s render age right after a
+     success (the dash's slow motion and camera transition), or a check run a tick after the push restored the game's selection.
+   - **Instrumented:** post handlers on `CanStartPower` (ProcessEvent and CallFunction) and `ValidateTarget` read the check's state
+     (`CachedTarget`, the render age, `FailedLineCheckEnd` zeroed before each check so a stale one isn't read) and log `biotic
+     charge: the game admitted|refused the Charge at <who> ...: <why>` with the first failing part. A refusal inside the hand
+     wheel's `ActivatePower` call makes the cast a refusal (`powerwheel: ... the game refused it: <why>`, the buzz). For a check run
+     later (within 1.5 s), a CallFunction scoped handler on `Pawn.IsHumanControlled`, entered only from `CanStartPower`
+     (`engine::call_function::ScopedCallerFunction`), puts the lock's target in the selection for that check and back after (FastTrace
+     has its own opcode and skips CallFunction, so the scoped handler is on the call before it). `mevr powerwheel charge` counts
+     refusals by reason.
+   - **The hit:** `StartPhase` sets `ImpactDelay` = Lerp(`ImpactDelay_Min`, `ImpactDelay_Max`, distance / 4000 units clamped), 1.1 to
+     1.8 s, and timers on the caster: `Teleport` at `TeleportDelay` (0.867 s) and `Impact` at `ImpactDelay`; the world slows by a
+     `SFXGame.TimeDilationCurves` entry lasting `ImpactDelay / CounterTimeScaleValue` while the caster runs at `CustomTimeDilation`
+     5. `Teleport` launches the projectile at the speed that arrives at `ImpactDelay` and moves Shepard; `Impact` deals the hit.
+     So the blast waited 0.23 s (point-blank) to 0.93 s (40 m) after the move, 0.34 to 0.57 s at the owner's distances, while our
+     dash (section 9.11) puts the view at B at the teleport. `[PowerWheel] chargeImpactOnArrival` (on by default) calls
+     `Actor.SetTimer(TeleportDelay + 0.05, false, 'Impact', script)` on the pawn after `StartPhase` (the same function's timer is
+     reset, not doubled), writes `ImpactDelay` (the projectile's speed and `game/PowerVfx`'s burst and thump read it after), and
+     sets the newest curve entry's `TotalTime` to the new length over the counter, so the slow motion ends with the hit. The damage
+     immunity keeps the game's length (a little longer than needed). Logged `biotic charge: the hit on arrival: ...` and `the hit
+     came X s after the casting phase began`.
+   - **To verify** (not yet in the game): Save 4 with a Vanguard (`tools/qa-combos/specs/le2-vanguard-charge.json`) at the drones,
+     `mevr vfx chargedrones off`: the verdict "can't be charged"; `on`: admitted, and `the hit came` about 0.92 s (0.867 + 0.05)
+     with the drone killed at the landing; `mevr powerwheel charge impact off` puts the game's time back. Then the owner's next
+     tries: the verdict lines name the failing part, and the next fix follows from it.
 
 ### 9.11 The player's move through the charge: a dash (2026-11-23)
 

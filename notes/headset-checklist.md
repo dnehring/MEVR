@@ -1161,6 +1161,14 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
 - [ ] Any game, Biotics or Tech equipped: look down at the left forearm: a badge per gesture's power (its icon, the seconds to
   run, an arc filling) shows without any setting (`armOverlay` on by default since 2026-12-02, the owner's ask).
 
+### ME2's Biotic Charge: the hit as you land, and why it refused (the owner, 2026-12-02; docs/systems/powers.md "ME2's Biotic Charge")
+- [ ] ME2, a Vanguard at Freedom's Progress: Charge a mech or a soldier: the blast should come as the dash lands, not a beat
+  later (`[PowerWheel] chargeImpactOnArrival = 1`, on by default; `mevr powerwheel charge impact off` for the game's timing to
+  compare). Does the slow motion end with it, and does anything look cut short?
+- [ ] Charge at targets near and far (6 m, 20 m, past 25 m). Every Charge that Shepard refuses now buzzes the refusal and the log
+  says why (`biotic charge: the game refused the Charge ...: <why>`: no place to land, no clear line from the camera, not drawn,
+  not hostile). Claude reads the log afterwards; nothing to note in the headset but which tries felt wrong.
+
 ### Walking in the sequels' first-person scenes (lane AUD3, 2026-11-28; the owner's rule since lane WALK1; research/97 5.6, T49)
 - [ ] ME3 with first-person conversations on, at the Citadel (Avina at the Refugee Camp, Sommers at the Presidium): walk with the
   left stick while people talk (the wheel down): you stop at ledges and walls, a step away from people (not in their faces), never

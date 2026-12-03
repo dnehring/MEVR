@@ -119,6 +119,7 @@
     "game/ArmFxProbe",
     "game/ArmIk",
     "game/AuthoredMoment",
+    "game/BioticCharge",
     "game/BodyBase",
     "game/BodyCalibration",
     "game/BodyFollow",
@@ -436,6 +437,7 @@
     "game/ArmFxProbe",
     "game/ArmIk",
     "game/AuthoredMoment",
+    "game/BioticCharge",
     "game/BodyBase",
     "game/BodyCalibration",
     "game/BodyFollow",
@@ -756,6 +758,7 @@
     "game/ArmFxProbe",
     "game/ArmIk",
     "game/AuthoredMoment",
+    "game/BioticCharge",
     "game/BodyBase",
     "game/BodyCalibration",
     "game/BodyFollow",
@@ -1701,6 +1704,29 @@
     }
    },
    "namespace": "game::authored_moment"
+  },
+  "game/BioticCharge": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "out"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "out"
+    }
+   },
+   "namespace": "game::biotic_charge"
   },
   "game/BodyBase": {
    "games": {
@@ -4894,6 +4920,7 @@
     "CineScreenHalfSeparationUU",
     "JournalFloorViewWrite",
     "OnSwapChainPresent",
+    "SfrHoldPair",
     "SfrReplayRetry"
    ],
    "forwarders": [
@@ -4904,6 +4931,7 @@
     "CineScreenHalfSeparationUU",
     "JournalFloorViewWrite",
     "OnSwapChainPresent",
+    "SfrHoldPair",
     "SfrReplayRetry"
    ],
    "usedUndeclared": []

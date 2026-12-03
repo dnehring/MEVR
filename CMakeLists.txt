@@ -607,6 +607,8 @@ set(MEVR_MOD_SOURCES
     src/game/Sprint.cpp
     src/game/PowerVfx.cpp
     src/game/PowerVfx.hpp
+    src/game/BioticCharge.cpp
+    src/game/BioticCharge.hpp
     src/game/PowerVfxBolt.inc
     src/game/PowerArc.cpp
     src/game/PowerArc.hpp

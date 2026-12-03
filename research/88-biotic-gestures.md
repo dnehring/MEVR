@@ -522,7 +522,9 @@ spot the gaze landed on; `ActivatePower` answered true, the game did nothing.
 **The Charge** (`ChargeLike` in `game/PowerWheel`, ME2's `Le2UnknownPower` and ME3's `Le3Power`): `BioticCharge` is a target
 power (`pw::Aim::Target`): with no enemy locked or sought the cast is refused "needs an enemy" (the "No target" buzz) instead.
 ME2's `SFXPowerScript_BioticCharge.CanStartPower` wants a selection target; the lock's target is made the selection for the call
-(section 11), unchanged.
+(section 11), unchanged. Since 2026-12-02 (the owner's Charges refused at a valid lock) the check says which part refused, a
+check run a tick late gets the lock's target too, and the hit lands as the dash does: research/86 section 9.10 point 7,
+`game/BioticCharge`.
 
 The open pushes (three of six tries) were the hand open: the fist layer needs the grip past 0.6 through the motion. Not checked
 yet: the owner's next try in ME2.
