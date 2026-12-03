@@ -2370,13 +2370,33 @@ std::string State(ue3::Object* pc) {
 // combat fixture's sniper rifle for the scope capture (`mevr give SFXGameContent.SFXWeapon_SniperRifle_Mantis`, then
 // `mevr weapon sniper`). Rows: engine/ReflectCheck's CheckSequelWalk (Engine.Pawn.CreateInventory).
 ue3::FunctionRef gCreateInventory{"Engine.Pawn.CreateInventory", ue3::kEveryGame};
-// Only a class already loaded: ME3 loads each weapon's package (SFXWeapon_X.pcc, class SFXGameContent.X) for the loadout
-// only, and Core.Object.DynamicLoadObject by either path did not load the Mantis in the combat fixture (lane AU3, 2026-11-18).
+// ME3 loads each weapon's package (SFXWeapon_X.pcc, class SFXGameContent.X) for the loadout only, and Core.Object.DynamicLoadObject
+// by either path did not load the Mantis in the combat fixture (lane AU3, 2026-11-18): a class not in memory is loaded there by
+// the game's own seek-free loader, SFXEngine.GetSeekFreeObject (its cheat manager's FindWeaponClass; heavy loot's check,
+// 2026-12-03). The other games: only a class already loaded.
+#if defined(MEVR_GAME_LE3)
+ue3::FunctionRef gGetSeekFreeObject{"SFXGame.SFXEngine.GetSeekFreeObject", ue3::kEveryGame};
+ue3::ClassRef gClassClass{"Core.Class", ue3::kEveryGame};
+#endif
 std::string Give(ue3::Object* pc, std::istringstream& words) {
     std::string path;
     words >> path;
     ue3::Reflection& r = ue3::runtime::Get();
-    ue3::Class* const cls = path.empty() ? nullptr : r.FindClass(path.c_str());
+    ue3::Class* cls = path.empty() ? nullptr : r.FindClass(path.c_str());
+#if defined(MEVR_GAME_LE3)
+    if (cls == nullptr && !path.empty() && gGetSeekFreeObject.Get() != nullptr && gClassClass.Get() != nullptr) {
+        if (ue3::Object* const engine = ue3::runtime::GameEngine()) {
+            ue3::Params load(r, gGetSeekFreeObject.Get());
+            ue3::memory::OwnedString const text(ue3::memory::Widen(path));
+            load.Set("ObjectName", text.Get());
+            load.Set("ObjectClass", reinterpret_cast<ue3::Object*>(gClassClass.Get()));
+            ue3::runtime::Call(engine, gGetSeekFreeObject.Get(), load);
+            r.ForgetClassIndex();  // the new package's classes
+            cls = reinterpret_cast<ue3::Class*>(load.Return<ue3::Object*>().value_or(nullptr));
+            log::Info("mevr give: SFXEngine.GetSeekFreeObject({}) -> {}", path, ue3::runtime::FullName(reinterpret_cast<ue3::Object*>(cls)));
+        }
+    }
+#endif
     ue3::Object* const pawn = player::Pawn(pc);
     ue3::Function* const fn = gCreateInventory.Get();
     if (cls == nullptr || pawn == nullptr || fn == nullptr) {

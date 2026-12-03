@@ -3408,6 +3408,11 @@ void CheckSequelWalk() {
     CheckFunction("SFXGame.BioPawn.GetWalkingSpeedMode");
     CheckParam("SFXGame.BioPawn.GetWalkingSpeedMode", "ReturnValue", SDK_AT(0, 1));
     CheckFunction("Engine.Pawn.CreateInventory");  // `mevr give` (game/ConsoleRequest), a test fixture's weapon
+    // `mevr give`'s load of a class not in memory: the game's own seek-free loader (its cheat manager's FindWeaponClass).
+    CheckFunction("SFXGame.SFXEngine.GetSeekFreeObject");
+    PARAM(USFXEngine_execGetSeekFreeObject_Parms, "SFXGame.SFXEngine.GetSeekFreeObject", ObjectName);
+    PARAM(USFXEngine_execGetSeekFreeObject_Parms, "SFXGame.SFXEngine.GetSeekFreeObject", ObjectClass);
+    PARAM(USFXEngine_execGetSeekFreeObject_Parms, "SFXGame.SFXEngine.GetSeekFreeObject", ReturnValue);
     // `mevr loadout` (game/ConsoleRequest): the Weapon Loadout screen's own pick, a test fixture's sniper rifle.
     CheckClass<USFXGUI_WeaponSelection>("SFXGame.SFXGUI_WeaponSelection");
     CheckFunction("SFXGame.SFXGUI_WeaponSelection.SwitchToWeaponSelection");

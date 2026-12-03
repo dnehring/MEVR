@@ -278,7 +278,15 @@ def sequel_save(save, spec, table):
     for slot, cls in spec.get("weapons", {}).items():
         note(f"player.weapons_loadout.{slot}", player["weapons_loadout"][slot], cls)
         player["weapons_loadout"][slot] = cls
-        if all(short(w["class_name"]).lower() != short(cls).lower() for w in player["weapons"]):
+        carried = any(short(w["class_name"]).lower() == short(cls).lower() for w in player["weapons"])
+        if not carried and game == "LE3" and player["weapons"]:
+            # ME3: a carried record of its own, shaped as the base's first one (a fresh magazine, not drawn); the save's load
+            # makes the weapon from it (heavy loot's check gives the grenade launcher this way, 2026-12-03).
+            entry = dict(player["weapons"][0], class_name=short(cls), ammo_used_count=0, ammo_total=10, current_weapon=False,
+                         was_last_weapon=False, ammo_power_name="None", ammo_power_source_tag="None")
+            player["weapons"].append(entry)
+            changes.append(dict(path="player.weapons (added)", before=None, after=cls))
+        elif not carried:
             refused.append(f"weapon {cls}: in the loadout only; the carried list keeps the base's (the game's rebuild of it is [verify]; "
                            "or `mevr give` at run time if its class is loaded)")
 

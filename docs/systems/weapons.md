@@ -166,7 +166,14 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   weapon (`SFXDroppedPickup` or the level's `SFXWeaponFactory`), is the game's own use (`BioPlayerController.TryUse`) and
   claims the squeeze (no slot acts); the game's A still works. Haptics: the holster click at a stow or a drop, the draw click
   at a pick up, the refusal when the game says no. Log `heavy loot:`, snapshot `holsters.heavyLoot`. Check:
-  `tools/make-heavy-loot-recording.py` (draw, stow, draw, drop, pick up, stow) on `tools/qa-combos/specs/le3-heavy-loot.json`.
+  `tools/make-heavy-loot-recording.py` (draw, stow, draw, drop, pick up, stow) on `tools/qa-combos/specs/le3-heavy-loot.json`
+  (the spec adds the grenade launcher to the save's carried list; if the game doesn't make it, `mevr give
+  SFXGameContent.SFXWeapon_Heavy_GrenadeLauncher` loads its class with the game's `SFXEngine.GetSeekFreeObject`). **Run
+  2026-12-03 on the fake headset** (BioP_SPDish, a Soldier, twice): drawn by the back grab from the rifle and from nothing,
+  stowed at the back, dropped mid-swing (at 0.6-0.7 m/s from the hand, at rest 0.4 s later on the floor 1 m ahead, no rescue),
+  picked up by a squeeze 29-32 cm from it (TryUse), stowed again. The run found the back grab drawing six times in 0.1 s from
+  the rifle (the game switching before the launcher was in hand let the same squeeze re-arm): `BackGrab` now keeps the pair's
+  draw while the weapon is out or on its way (unit-tested); once since.
 
 ## The vent
 

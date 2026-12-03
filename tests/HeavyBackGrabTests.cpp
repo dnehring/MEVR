@@ -90,6 +90,18 @@ int RunHeavyBackGrabTests() {
         s = grab.Update(in);
         CHECK(!s.draw && !s.claims);
     }
+    // Drawn, then "held" for a few ticks and false again for a tick before it is in hand (ME3 switching away from a rifle):
+    // the squeeze that drew it doesn't draw again (it did six times in 0.1 s on the fixture, 2026-12-03); a new one does.
+    {
+        BackGrab grab;
+        CHECK(grab.Update(Pair(0.1, 0.1, true, true)).draw);
+        BackGrabInput held = Pair(0.1, 0.1, true, true);
+        held.held = true;
+        CHECK(!Run(grab, held, 0.05));
+        CHECK(!Run(grab, Pair(0.1, 0.1, true, true), 0.5));
+        grab.Update(Pair(0.1, 0.1, false, false));
+        CHECK(grab.Update(Pair(0.1, 0.1, true, true)).draw);
+    }
     // The left hand untracked behind the back: not in its zone.
     {
         BackGrab grab;

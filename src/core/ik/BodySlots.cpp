@@ -489,12 +489,22 @@ BackGrabStep BackGrab::Update(BackGrabInput const& input) {
     };
     step.rightIn = inZone(input.right);
     step.leftIn = inZone(input.left);
-    if (!input.carried || input.held) {
+    if (!input.carried) {
         Reset();
         return step;
     }
     double const dt = std::isfinite(input.deltaSeconds) ? std::max(input.deltaSeconds, 0.0) : 0.0;
     double const buffer = std::isfinite(input.bufferS) ? std::max(input.bufferS, 0.0) : 0.0;
+    if (input.held) {
+        // Out, or on its way: no draw and no claim, but the hands are followed and a pair armed now counts as having drawn,
+        // so the squeeze that drew it can't draw it again the moment "held" drops for a tick (ME3's switch away from a rifle:
+        // the game is switching before the heavy weapon is in hand; that drew it six times in 0.1 s on the fixture,
+        // 2026-12-03). A grip opened or a hand gone from its zone ends the pair, as without a weapon.
+        StepHand(right_, input.right, step.rightIn, dt, buffer);
+        StepHand(left_, input.left, step.leftIn, dt, buffer);
+        fired_ = right_.armedAge >= 0.0 && left_.armedAge >= 0.0;
+        return step;
+    }
     double const window = std::isfinite(input.windowS) ? std::max(input.windowS, 0.0) : 0.0;
     StepHand(right_, input.right, step.rightIn, dt, buffer);
     StepHand(left_, input.left, step.leftIn, dt, buffer);

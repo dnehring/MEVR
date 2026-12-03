@@ -1234,6 +1234,12 @@ stay where they are (sections 2, 4, 5, 6, 7 and "The game's start"). Each needs 
   click); one hand alone there still draws the rifle or sniper. LS36's tip reads "Heavy weapon: reach both hands over your
   shoulders..." (not the wheel's), and the tutorial moves on after a back grab (its gate polls the equipped weapon). Are the
   zones (the shoulder slots, 0.24 m), the 0.5 s window and the triple buzz right?
+- [ ] ME3, the heavy weapon as loot (`[Holsters] heavyLoot`, docs/systems/weapons.md; a heavy weapon carried, e.g.
+  `tools/qa-combos/specs/le3-heavy-loot.json`): switch to a rifle and back by the wheel, the launcher is never thrown; let it
+  go over your right shoulder: on the back (a click); draw it with both hands and let go in front of you: it falls from your
+  hand and lies on the floor, not in it or in a prop (seen by script 2026-12-03 on open floor: at rest 0.4 s later); reach down
+  and squeeze at it: back in your hand (or the game's A). Does it feel right to drop by letting go anywhere but the back
+  (the owner's choice), and does a weapon dropped against a wall or crate stay reachable?
 - [ ] ME2, the grenade launcher in hand (LS36-LS37): it sits in your right hand, grenades leave its barrel along it (not your
   chest), the left hand takes its front, and the four mechs can be fought; is the muzzle's place (the front of its model's
   box, an estimate) right? (research/le2-tutorial-gates.md "The cause", report 2026-11-29-193625-LE2)
