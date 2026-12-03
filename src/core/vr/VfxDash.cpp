@@ -3088,25 +3088,48 @@ std::size_t AppendWatch(ShellPoint const* points, std::size_t count, XrVector3f 
         Sprite sp;
         sp.kind = SpriteKind::Point;
         sp.pos = Add(p.pos, Mul(p.normal, 0.001f));
-        sp.size = 0.007f + 0.005f * face;
-        sp.colour = Scaled(face > 0.5f ? tech.hot : tech.bright, 0.22f * light, Ss(0.10f, 0.4f, seen));
+        // Wide and soft, overlapping their neighbours: light on the plates, not a row of dots (the first in-game shot, 2026-12-03:
+        // 7 mm points read as LEDs).
+        sp.size = 0.014f + 0.006f * face;
+        sp.colour = Scaled(face > 0.5f ? tech.hot : tech.bright, 0.12f * light, Ss(0.10f, 0.4f, seen));
         sp.nearOk = 1;
         sp.lights = 1;
         sp.bloom = 0.6f;
         out.sprites.push_back(sp);
+        // The rings and the face are the hologram's own light, not only the armour's colour lit (ME2's dark armour took the light
+        // on the plates almost to black, 2026-12-03): a glow of their own over it.
+        float const own = (0.55f * ring * (0.4f + 0.6f * seam) + face * (0.70f + 0.60f * flash)) * reach * open * flicker;
+        if (own > 0.02f) {
+            Sprite glow;
+            glow.kind = SpriteKind::Point;
+            glow.pos = Add(p.pos, Mul(p.normal, 0.0015f));
+            glow.size = 0.006f + 0.004f * face;
+            glow.colour = Scaled(face > 0.5f ? tech.hot : tech.bright, 0.10f * own, Ss(0.10f, 0.4f, seen));
+            glow.nearOk = 1;
+            glow.glowOnly = 1;
+            glow.bloom = 0.8f;
+            out.sprites.push_back(glow);
+        }
     }
-    // The armour's plate lines through the band: traces of light.
+    // The armour's plate lines through the band: traces of light, filled in between their vertices (a vertex alone read as a row
+    // of LEDs, 2026-12-03).
     for (std::size_t i = 0; i < count; ++i) {
         ShellPoint const& p = points[i];
         if ((p.kind & kShellLine) == 0 || p.along < kWatchFrom || p.along > kWatchTo || Facing(p, eye) < 0.1f) continue;
-        Sprite sp;
-        sp.kind = SpriteKind::Point;
-        sp.pos = Add(p.pos, Mul(p.normal, 0.0015f));
-        sp.size = 0.0028f;
-        sp.colour = Scaled(tech.bright, 0.55f * open * flicker, 1.0f);
-        sp.nearOk = 1;
-        sp.glowOnly = 1;
-        out.sprites.push_back(sp);
+        bool const joined = i + 1 < count && (points[i + 1].kind & kShellLine) != 0 && (points[i + 1].kind & kShellLineStart) == 0 &&
+                            Length(Sub(points[i + 1].pos, p.pos)) < 0.015f;
+        int const steps = joined ? std::max(1, static_cast<int>(Length(Sub(points[i + 1].pos, p.pos)) / 0.0015f)) : 1;
+        for (int k = 0; k < steps; ++k) {
+            float const f = static_cast<float>(k) / static_cast<float>(steps);
+            Sprite sp;
+            sp.kind = SpriteKind::Point;
+            sp.pos = Add(joined ? Lerp(p.pos, points[i + 1].pos, f) : p.pos, Mul(p.normal, 0.0015f));
+            sp.size = 0.0024f;
+            sp.colour = Scaled(tech.bright, 0.40f * open * flicker, 1.0f);
+            sp.nearOk = 1;
+            sp.glowOnly = 1;
+            out.sprites.push_back(sp);
+        }
     }
     // The emitter over the face: a hot core in a soft halo, and real light on what is round it.
     if (Dot(Sub(eye, at.emitter), at.back) > -0.02f) {
