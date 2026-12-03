@@ -44,6 +44,8 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   `SFXGameModeDefault.TryMelee`, which starts the weapon's light action (75/78, `SFXCustomAction_PlayerMeleeBase`); with
   `meleeInstant` its own `MeleeImpact` follows at once and the same instant interrupt ends it, so every stroke is the chain's first
   and none lunges. No hand look on the gun's melee. Logs `instant strike: <action> (the weapon's light melee), impact dealt, ...`.
+  If the action hasn't started when `TryMelee` returns, the strike is armed and made on the frame it shows (the catch-up, within
+  the 0.35 s admission window; log `instant strike caught <n> ms after the request`, or `instant strike dropped: <why>`).
 - **The strike's haptic** (every game's `Strike`): the striking hand gets the start's tick (`StrikeTick`, 140 Hz, 30 ms) where the
   game swings first; where ME3's instant strike dealt its impact in that call and an enemy was in reach, the hit's thump instead
   (`HitThump`, full `hapticAmplitude`, 80 Hz, 70 ms), at the moment of the stroke.

@@ -96,6 +96,17 @@ HitWatch gHitWatch;
 unsigned gStrikes = 0;
 // The dispatch just made dealt its impact at once (ME3's instant strike): Strike's haptic is the hit's thump, not the start's tick.
 bool gLandedNow = false;
+// An instant strike waiting for its action (ME3's catch-up, 2026-12-03): TryMelee returns void and may start the action after it
+// returns; the adapter's Observe strikes on the frame the requested family shows, within the admission window, else drops it
+// (logged). Armed, Strike leaves the haptic to that moment. Never armed on ME1 and ME2.
+struct Pending {
+    bool armed = false;
+    Intent intent = Intent::Light;
+    int hand = 0;
+    bool enemy = false;  // an enemy was in reach at the stroke (the thump's condition)
+    double at = 0;       // the request's time (the log's lateness)
+};
+Pending gPending;
 unsigned gHits = 0;
 unsigned gMeleeRefusals = 0;
 unsigned gStrokeRefusals = 0;
@@ -637,6 +648,7 @@ void RefreshContext(Link const& link) {
         if (gAwaiting || gObserved != nullptr) SetStatus("observation cancelled: scene/actor/mode changed (native action not modified)");
         gAwaiting = false;
         gObserved = nullptr;
+        gPending = {};
         gGestures.Reset();
         if (context.pawn != gContext.pawn) gBioticClass = -1;  // another pawn: its class's family seen afresh
         gContext = context;
@@ -691,13 +703,20 @@ char const* Refusal(Link const& link, int hand) {
         return "weapon not ready";
     return nullptr;
 }
+std::string InstantStrike(Intent intent);  // below
+
 void Observe() {
-    if (!gAwaiting && gObserved == nullptr) return;
+    if (!gAwaiting && gObserved == nullptr) {
+        gPending = {};
+        return;
+    }
     auto const current = CurrentAction();
     if (!current) {
         SetStatus("native action observation unavailable");
+        if (gPending.armed) log::Info("melee: instant strike dropped: {}", gStatus);
         gAwaiting = false;
         gObserved = nullptr;
+        gPending = {};
         return;
     }
     if (gObserved != nullptr && *current != gObserved) {
@@ -706,12 +725,28 @@ void Observe() {
     }
     if (gAwaiting && *current != nullptr) {
         bool const matches = ue3::IsA(*current, gIntent == Intent::Heavy ? gHeavyClass : gLightClass);
+        if (gPending.armed && matches) {
+            // The request's action started after its call returned: the instant strike now, on the frame it shows (the
+            // catch-up; research/le3-melee-audit.md "The gun's melee too"), its thump with it.
+            Pending const pending = gPending;
+            gPending = {};
+            std::string const how = InstantStrike(pending.intent);
+            double const late = std::max(0.0, Now() - pending.at);
+            if (gLandedNow && pending.enemy)
+                Pulse(gHaptics, pending.hand, thr::HitThump(hand_calibration::GetThrowables().hapticAmplitude));
+            log::Info("melee: instant strike caught {:.0f} ms after the request: {}", 1000.0 * late, how);
+            return;
+        }
         SetStatus(std::format("observed {} action {} id {} (impact not established)", matches ? "requested family" : "different family",
             ue3::runtime::FullName(*current), gCurrentAction.Read<std::int32_t>(gContext.pawn).value_or(-1)));
+        if (gPending.armed) log::Info("melee: instant strike dropped: {}", gStatus);
+        gPending = {};
         gObserved = *current;
         gAwaiting = false;
     } else if (gAwaiting && Now() >= gDeadline) {
         SetStatus("dispatched; no action start observed in admission window");
+        if (gPending.armed) log::Info("melee: instant strike dropped: {}", gStatus);
+        gPending = {};
         gAwaiting = false;
     }
 }
@@ -749,8 +784,6 @@ MeleePower FindMeleePower(Game const&, bool) {
     return MeleePower{nullptr, {}, 0.0f, "melee"};  // ME3's melee is a custom action, not a power with a cooldown
 }
 
-std::string InstantStrike(Intent intent);  // below
-
 std::optional<std::string> DispatchWeapon(Game const&, MeleePower const&, Intent intent, int hand, std::string& why) {
     Link const& link = *gLink;
     auto* get = gGetMode.Get();
@@ -786,6 +819,13 @@ std::optional<std::string> DispatchWeapon(Game const&, MeleePower const&, Intent
     SetStatus(intent == Intent::Heavy ? "heavy request dispatched; admission unobserved" : "light request dispatched; admission unobserved");
     Observe();
     if (hand_calibration::GetThrowables().meleeInstant) {
+        // Not started within the call (Observe left it awaiting, nothing current): the catch-up strikes when it shows.
+        if (auto const now = CurrentAction(); gAwaiting && now && *now == nullptr) {
+            gPending = {true, intent, hand, false, Now()};
+            SetStatus("instant strike armed: the action hadn't started when the request returned (caught when it shows)");
+            return std::string(intent == Intent::Heavy ? "SFXGameModeDefault.TryHeavyMelee" : "SFXGameModeDefault.TryMelee") + " (" +
+                gStatus + ")";
+        }
         return InstantStrike(intent);  // the weapon's melee lands at once too (no lunge, no authored swing)
     }
     return std::string(intent == Intent::Heavy ? "SFXGameModeDefault.TryHeavyMelee" : "SFXGameModeDefault.TryMelee") + " (" + gStatus + ")";
@@ -1032,8 +1072,13 @@ void Strike(Game const& game, int hand, thr::SwingStep const& stroke, hand_calib
     ++gStrikes;
     // The strike felt in the striking hand: ME3's instant strike dealt its impact in this very call, so with an enemy in reach the
     // hit's thump (full strength, low, 70 ms) lands with the stroke; otherwise the start's tick (and the hit watch's thump, if any).
+    // An armed catch-up (the action not yet started) pulses when it strikes (Observe), not here.
     bool const thump = gLandedNow && enemy.pawn != nullptr;
-    Pulse(gHaptics, hand, thump ? thr::HitThump(settings.hapticAmplitude) : thr::StrikeTick(settings.hapticAmplitude));
+    if (gPending.armed) {
+        gPending.enemy = enemy.pawn != nullptr;
+    } else {
+        Pulse(gHaptics, hand, thump ? thr::HitThump(settings.hapticAmplitude) : thr::StrikeTick(settings.hapticAmplitude));
+    }
     double const health = enemy.pawn != nullptr ? Health(enemy.pawn) : -1.0;
     std::string const target = enemy.pawn != nullptr
         ? std::format("{} at {:.1f} m, {:.0f} degrees{}", ue3::runtime::FullName(enemy.pawn), enemy.meters, enemy.degrees,

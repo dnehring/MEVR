@@ -399,8 +399,15 @@ and the shared cooldown (`meleeCooldownS`) are unchanged.
 action, the light family being `SFXCustomAction_PlayerMeleeBase` (the pistol's and rifle's actions 75/78, which declare
 `MeleeImpact()` with no parameters, like the heavy base: `GetMeleeImpactParameters` from the melee passive power). Ending the
 action at once drops the native combo, so every stroke is the chain's first strike. **[verify]** that `TryMelee` starts the
-action within its own call (the instant strike needs it current on return; if it isn't, the status line says "not instant" and
-the game's swing plays as before), and that the light `MeleeImpact` deals damage when called before the timeline's impact.
+action within its own call, and that the light `MeleeImpact` deals damage when called before the timeline's impact.
+
+**The catch-up (2026-12-03).** `TryMelee` returns void, so the action may start after the call returns. Then `DispatchWeapon`
+arms a pending strike (`gPending`: intent, hand, whether an enemy was in reach, the time) instead of striking, and `Strike` leaves
+the haptic to it. Each tick's `Observe` (inside the 0.35 s admission window) strikes on the frame the requested family shows:
+`InstantStrike`, then the thump if the impact was dealt with an enemy in reach. Log `melee: instant strike caught <n> ms after
+the request: ...`. A different family, no start in the window, a failed query or a context change drop it: `melee: instant
+strike dropped: <why>` (the game's own swing then plays, no haptic). How often the catch-up is used, and its lateness, are in
+the log of a run.
 
 **The haptic.** `Strike` (every game) pulses the striking hand once per dispatched strike. When the instant strike dealt its
 impact in that call (`gLandedNow`) and an enemy was in reach, the pulse is the hit's thump (`HitThump`: full `hapticAmplitude`,
