@@ -1785,20 +1785,24 @@ void StepBlackMove(std::uint64_t now) {
 // Engine.Camera.UpdateCamera, after the game's (before the frame is drawn): the speakers the stage moved since the last update
 // are put back (ME1's keep-in-place, game/ConversationWorld's undo in the same handler).
 void OnUpdateCamera(ue3::Object* camera, ue3::Function* /*function*/, void* /*parms*/, void* /*result*/) {
-    if (!(gC.on && gC.placed) && !gMomentHeld) return;
     ue3::Object* const controller = player::Controller();
     if (camera == nullptr || controller == nullptr || player::CameraOwner(camera) != controller) return;
+    // ME1's [NOLETTERBOX] (halcyon/le1 render_hook.cpp), every cinematic: a letterboxed camera renders into a band of the target,
+    // and UE3 then clears depth with a drawn quad instead of ClearDepthStencilView, so the renderer's left-eye capture (keyed to
+    // the scene's depth clear) never fires and both eyes show one picture: ME3's prologue cutscenes and conversations flat on the
+    // 3D screen (research/109, `[SFRCLEAR] clears=0` in each one). The screen crops to its 16:9 band itself (`[Cinematics] aspect`).
+    if (gConstrainAspect.ReadBool(camera).value_or(false) && gConstrainAspect.WriteBool(camera, false)) {
+        write_journal::Wrote("ConversationWorld.noLetterbox", camera, 4);
+        if (gLetterboxClears++ == 0) {
+            log::Info("conversation world: the camera's letterbox (Camera.bConstrainAspectRatio) cleared each update: cinematics "
+                      "render the full frame, so the renderer's left eye is captured (ME1's rule; research/109)");
+        }
+    }
+    if (!(gC.on && gC.placed) && !gMomentHeld) return;
     RideBase(player::Pawn(controller));  // a lift or a shuttle under Shepard moves the pin first (else the pin pulls him off it)
     // The game's fade to black (a matinee's or the director's InterpTrackFade drives the camera's fade): half black or more.
     if (gCameraEnableFading.ReadBool(camera).value_or(false) && gCameraFadeAmount.Read<float>(camera).value_or(0.0f) >= 0.5f) {
         gBlackMs = GetTickCount64();
-    }
-    if (gConstrainAspect.ReadBool(camera).value_or(false) && gConstrainAspect.WriteBool(camera, false)) {
-        write_journal::Wrote("ConversationWorld.noLetterbox", camera, 4);
-        if (gLetterboxClears++ == 0) {
-            log::Info("conversation world: the conversation camera's letterbox (Camera.bConstrainAspectRatio) cleared each "
-                      "update while the conversation is held: the full frame, in stereo");
-        }
     }
     // ME1's worldNearPlane: the director's near plane never cuts the player's view (the body, the floor, the people near).
     {
