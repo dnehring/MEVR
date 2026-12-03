@@ -64,8 +64,32 @@ SCENES = [
 ]
 
 
+def node(record, node_id):
+    """A line scene's upstream conversation node (the scan's BioSeqEvt_ConvNode ID)."""
+    record['upstream'] = [{'class': 'BioSeqEvt_ConvNode', 'node': node_id}]
+    return record
+
+
+# The lines by node: the romance's kiss is entry 1's line (node 501), its punch reply 0's (node 610); the ME1 fight's line has no node
+# the conversation knows (its conversation whole on the screen).
+node(SCENES[0], 501)
+node(SCENES[1], 610)
+node(SCENES[5], 999)
+CONVERSATIONS = {
+    ('LE2', 'test_romance'): [{'kind': 'conversation', 'game': 'LE2', 'path': 'test_romance_D.test_romance_dlg',
+                               'entryIds': [500, 501, 502], 'replyIds': [610, 611]}],
+    ('LE1', 'test20_fight'): [{'kind': 'conversation', 'game': 'LE1', 'path': 'test20_fight_N.test20_fight_dlg',
+                               'entryIds': [700], 'replyIds': [701]}],
+}
+
+
 def main():
-    table = ao.build(SCENES)
+    table = ao.build(SCENES, CONVERSATIONS)
+    check(table['lines'] == [('LE1', 'test20_fight', -1, -1), ('LE2', 'test_romance', -1, 0), ('LE2', 'test_romance', 1, -1)],
+          f'the lines by node: {table["lines"]}')
+    check(table['stats']['LE1']['unplaced'] == 1 and table['stats']['LE1']['whole'] == 1 and table['stats']['LE2']['unplaced'] == 0,
+          f'the unplaced lines: {table["stats"]}')
+    check(ao.build(SCENES)['lines'][1:] == [('LE2', 'test_romance', -1, -1)], 'no conversation records: every line whole')
     check(table['conversations']['LE2'] == ['test_romance'], f'ME2 conversations: {table["conversations"]["LE2"]}')
     check(table['conversations']['LE1'] == ['test20_fight'], f'ME1 conversations (the _N dropped): {table["conversations"]["LE1"]}')
     check(table['conversations']['LE3'] == [], f'ME3 conversations: {table["conversations"]["LE3"]}')
@@ -97,6 +121,14 @@ def main():
         check(c is not None and keys is not None and int(c.group(1)) == len([k for k in keys if k]), f'{g}: the conversation count')
         rows = re.findall(r'^    \{' + g[2] + r', "[^"]+", "[^"]+"\},$', committed, re.M)
         check(c is not None and int(c.group(3)) == len(rows), f'{g}: the matinee count')
+    # The lines block: sorted by (game, conversation, entry, reply) as cw::ActedOnLineAt's equal_range needs, every conversation listed.
+    m = re.search(r'kActedOnLines\[\] = \{\n(.*?)\n\};', committed, re.S)
+    lines = [(int(a), k, int(e), int(r)) for a, k, e, r in re.findall(r'^    \{(\d), "([^"]+)", (-?\d+), (-?\d+)\},$', m.group(1), re.M)] if m else []
+    check(bool(lines) and lines == sorted(lines), 'the lines block is sorted')
+    for g in ao.GAMES:
+        m = re.search(r'kActedOnConversations' + g.capitalize() + r'\[\] = \{\n(.*?)\n\};', committed, re.S)
+        keys = set(re.findall(r'^    "([^"]+)",', m.group(1), re.M)) if m else set()
+        check(keys == {k for a, k, e, r in lines if a == int(g[2])}, f'{g}: every listed conversation has its lines')
     print('acted-on table tests:', 'FAILED ' + str(len(failures)) if failures else 'ok')
     return 1 if failures else 0
 

@@ -840,15 +840,26 @@ internal static class HandsCensus
             var speakers = (props?.GetProp<ArrayProperty<StructProperty>>("m_SpeakerList") ?? new ArrayProperty<StructProperty>("m_SpeakerList"))
                 .Select(s => s.GetProp<NameProperty>("sSpeakerTag")?.Value.Instanced ?? "?").ToList();
             var entries = new Dictionary<string, object>();
+            var entryIds = new List<int?>();  // by m_EntryList index (m_nCurrentEntry), null where a node has no ID
+            var entryReplies = new List<List<int>>();  // each entry's replies (ReplyListNew's nIndex: m_ReplyList indices)
             foreach (StructProperty node in props?.GetProp<ArrayProperty<StructProperty>>("m_EntryList") ?? new ArrayProperty<StructProperty>("m_EntryList"))
             {
                 int speaker = node.GetProp<IntProperty>("nSpeakerIndex")?.Value ?? -1;
-                if (node.GetProp<IntProperty>("nExportID")?.Value is int id)
+                int? exportId = node.GetProp<IntProperty>("nExportID")?.Value;
+                entryIds.Add(exportId);
+                if (exportId is int id)
                     entries[id.ToString()] = speaker >= 0 && speaker < speakers.Count ? speakers[speaker] : speaker == -1 ? "Owner" : speaker.ToString();
+                entryReplies.Add((node.GetProp<ArrayProperty<StructProperty>>("ReplyListNew") ?? new ArrayProperty<StructProperty>("ReplyListNew"))
+                    .Select(r => r.GetProp<IntProperty>("nIndex")?.Value).Where(i => i != null).Select(i => i!.Value).ToList());
             }
-            var replies = (props?.GetProp<ArrayProperty<StructProperty>>("m_ReplyList") ?? new ArrayProperty<StructProperty>("m_ReplyList"))
-                .Select(r => r.GetProp<IntProperty>("nExportID")?.Value).Where(i => i != null).ToList();
-            return new Dictionary<string, object> { ["kind"] = "conversation", ["path"] = conversation.InstancedFullPath, ["entries"] = entries, ["replies"] = replies };
+            var replyNodes = props?.GetProp<ArrayProperty<StructProperty>>("m_ReplyList") ?? new ArrayProperty<StructProperty>("m_ReplyList");
+            var replies = replyNodes.Select(r => r.GetProp<IntProperty>("nExportID")?.Value).Where(i => i != null).ToList();
+            var replyIds = replyNodes.Select(r => r.GetProp<IntProperty>("nExportID")?.Value).ToList();  // by m_ReplyList index
+            var replyEntries = replyNodes.Select(r => (r.GetProp<ArrayProperty<IntProperty>>("EntryList") ?? new ArrayProperty<IntProperty>("EntryList"))
+                .Select(i => i.Value).ToList()).ToList();  // each reply's next entries (m_EntryList indices)
+            return new Dictionary<string, object> { ["kind"] = "conversation", ["path"] = conversation.InstancedFullPath, ["entries"] = entries,
+                ["replies"] = replies, ["entryIds"] = entryIds, ["replyIds"] = replyIds, ["entryReplies"] = entryReplies,
+                ["replyEntries"] = replyEntries };
         }
 
         // A use: the used object, and the matinees within 12 actions downstream (into sub-sequences by their SequenceActivated

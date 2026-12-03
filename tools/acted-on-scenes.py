@@ -8,8 +8,12 @@ README.md "Hands census"), classifies each scene with tools/hands-census.py's ru
 `other-actor` (a two-person animation, a contact: a kiss, a hug, a punch, a shove, a grab, a fight; a damage gesture, a fall, a
 get-up), at any confidence the census gives (it gives none of them low). Two lists per game:
 
-  - the conversations with at least one such line (cw::OthersActOnPlayer): a conversation's lines can't go to the 3D screen one by
-    one without a flash, so the whole conversation goes (research/76 section 10.1);
+  - the conversations with at least one such line (cw::OthersActOnPlayer);
+  - those lines by node (cw::ActedOnLineAt; the owner, 2026-12-02: first person until that line, then the 3D screen for the rest
+    under one dip): each line's conversation node (the line matinee's BioSeqEvt_ConvNode ID, the scan's `upstream` `node`) found
+    among its conversation's entries (`entryIds`: an m_EntryList index, m_nCurrentEntry) or replies (`replyIds`: an m_ReplyList
+    index, the chosen reply), in every copy of the conversation the scans hold; a line whose node is not found gives the row -1/-1:
+    the whole conversation on the screen (the rule before 2026-12-02, research/76 section 10.1);
   - the level matinees of that kind (cw::MatineeActsOnPlayer): the package and the matinee's path, as the scene actions' table.
 
   python tools/acted-on-scenes.py table scratch/hands-census/le1.jsonl scratch/hands-census/le2.jsonl scratch/hands-census/le3.jsonl [--write]
@@ -46,9 +50,34 @@ def conversation_key(prefix):
     return k
 
 
-def build(scenes):
-    """{'conversations': {game: sorted keys}, 'matinees': [(game, package, path)], 'stats': {...}} of read()'s scenes."""
+def read_conversations(paths):
+    """{(game, key): [conversation records]} of the scans (every copy: the same conversation in several packages)."""
+    out = collections.defaultdict(list)
+    for path in paths:
+        for line in open(path, encoding='utf-8'):
+            if '"kind":"conversation"' not in line[:40]:
+                continue
+            r = json.loads(line)
+            out[(r.get('game'), conversation_key(r.get('path') or ''))].append(r)
+    return out
+
+
+def line_nodes(scene, records):
+    """[(entry, reply)] of a line's node in its conversation's records: (index, -1) for an entry, (-1, index) for a reply."""
+    ids = {u.get('node') for u in scene.get('upstream', []) if isinstance(u.get('node'), int)}
+    found = set()
+    for r in records or []:
+        found |= {(i, -1) for i, x in enumerate(r.get('entryIds') or []) if x in ids}
+        found |= {(-1, i) for i, x in enumerate(r.get('replyIds') or []) if x in ids}
+    return sorted(found)
+
+
+def build(scenes, conversations=None):
+    """{'conversations': {game: sorted keys}, 'lines': [(game, key, entry, reply)], 'matinees': [(game, package, path)],
+    'stats': {...}} of read()'s scenes and read_conversations()'s records (none: every line's node unknown)."""
     convs = collections.defaultdict(set)
+    nodes = set()
+    unplaced = collections.Counter()
     lines = collections.Counter()
     alone = collections.Counter()
     matinees = set()
@@ -62,15 +91,22 @@ def build(scenes):
         if not f['others']:
             alone[(g, 'line' if f['conversation'] else 'level')] += 1
         if f['conversation']:
-            convs[g].add(conversation_key(f['conversation']))
+            key = conversation_key(f['conversation'])
+            convs[g].add(key)
             lines[g] += 1
+            found = line_nodes(s, (conversations or {}).get((g, key)))
+            if not found:
+                unplaced[g] += 1
+                found = [(-1, -1)]
+            nodes |= {(g, key, e, r) for e, r in found}
         else:
             matinees.add((g, f['package'] or '', f['path'] or ''))
     out = {g: sorted(convs[g]) for g in GAMES}
     rows = sorted(matinees, key=lambda m: (m[0], m[1].lower(), m[2].lower()))
     stats = {g: {'lines': lines[g], 'conversations': len(out[g]), 'matinees': sum(1 for m in rows if m[0] == g),
-                 'linesAlone': alone[(g, 'line')], 'matineesAlone': alone[(g, 'level')]} for g in GAMES}
-    return {'conversations': out, 'matinees': rows, 'stats': stats}
+                 'linesAlone': alone[(g, 'line')], 'matineesAlone': alone[(g, 'level')], 'unplaced': unplaced[g],
+                 'whole': len({k for gg, k, e, r in nodes if gg == g and e < 0 and r < 0})} for g in GAMES}
+    return {'conversations': out, 'lines': sorted(nodes), 'matinees': rows, 'stats': stats}
 
 
 def cstr(text):
@@ -86,6 +122,8 @@ def render(table, source='tools/acted-on-scenes.py table <scans>'):
         f'// (research/74, the kind other-actor). Do not edit by hand: regenerate with `{source}`.',
         '// ' + '; '.join(f'{g} {st[g]["conversations"]} conversations ({st[g]["lines"]} lines), {st[g]["matinees"]} level matinees'
                          for g in GAMES) + '.',
+        '// Lines whose node is not known (their conversation whole on the screen): ' + '; '.join(
+            f'{g} {st[g].get("unplaced", 0)} ({st[g].get("whole", 0)} conversations)' for g in GAMES) + '.',
         '// clang-format off',
     ]
     for g in GAMES:
@@ -93,6 +131,11 @@ def render(table, source='tools/acted-on-scenes.py table <scans>'):
         keys = table['conversations'][g]
         out += [f'    {cstr(k)},' for k in keys] or ['    "",  // (none)']
         out.append('};')
+    out.append('// The lines by node, sorted (game, conversation, entry, reply): an entry (an m_EntryList index, reply -1), a reply (an')
+    out.append("// m_ReplyList index, entry -1), or -1/-1 where a line's node is not known (the whole conversation on the 3D screen).")
+    out.append('inline constexpr ActedOnLine kActedOnLines[] = {')
+    out += [f'    {{{g[2]}, {cstr(k)}, {e}, {r}}},' for g, k, e, r in table.get('lines', [])] or ['    {0, "", -1, -1},  // (none)']
+    out.append('};')
     out.append('inline constexpr ActedOnMatinee kActedOnMatinees[] = {')
     out += [f'    {{{g[2]}, {cstr(p)}, {cstr(m)}}},' for g, p, m in table['matinees']] or ['    {0, "", ""},  // (none)']
     out += ['};', '// clang-format on', '']
@@ -102,7 +145,8 @@ def render(table, source='tools/acted-on-scenes.py table <scans>'):
 def report(table):
     st = table['stats']
     return '\n'.join(f'{g}: {s["conversations"]} conversations with {s["lines"]} such lines ({s["linesAlone"]} of them with no other '
-                     f'actor animating), {s["matinees"]} level matinees ({s["matineesAlone"]} with no other actor animating)'
+                     f'actor animating; {s["unplaced"]} with no node found, {s["whole"]} conversations whole), {s["matinees"]} '
+                     f'level matinees ({s["matineesAlone"]} with no other actor animating)'
                      for g, s in st.items())
 
 
@@ -113,7 +157,7 @@ def table_cmd(argv):
         print(__doc__)
         return 2
     scenes, uses, meta, dupes = hc.read(paths)
-    table = build(scenes)
+    table = build(scenes, read_conversations(paths))
     text = render(table, 'tools/acted-on-scenes.py table <le1, le2 and le3 scans> --write')
     if write:
         with open(TABLE, 'w', encoding='utf-8', newline='\n') as fh:

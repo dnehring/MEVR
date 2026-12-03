@@ -37,6 +37,7 @@
 #include "game/SceneWaits.hpp"
 #include "game/SequelConversationWorld.hpp"
 #include "game/SquadWeapons.hpp"
+#include "game/Thespian.hpp"
 #include "game/ViewAnchor.hpp"
 #include "ue3/Handles.hpp"
 #include "ue3/Params.hpp"
@@ -1120,6 +1121,7 @@ struct Convo {
     std::uint32_t number = 0;
     bool world = false;          // shown in the world
     bool setPiece = false;       // one of the scan's set pieces: on the 3D screen instead (worldSetPieces)
+    bool actedOnLines = false;   // someone acts on Shepard in a line: in the world until it (cw::ActedOnLineAt; 2026-12-02)
     // The opening (research/59 "Part A"): the stage's first placements are the scene's design and the player hasn't seen the room
     // in this conversation yet, so they are accepted until the first drawn frame of the world view (or openingUntilMs), then the
     // player's place is taken from Shepard's mark and everyone is brought into view (Part B), under a dip from black (`cut`).
@@ -5906,12 +5908,19 @@ void Begin(ue3::Object* conv, ue3::Object* controller) {
     gC.number = ++gConversations;
     gC.setPiece = CurrentMode() == cw::Mode::World && gSettings.setPiecesOnScreen && cw::IsSetPiece(gC.name);
     // Someone acts on Shepard in one of its lines (the acted-on table, the census's other-actor kind; the owner's Q4 (a), research/76
-    // section 9.1): on the 3D screen, the whole conversation, as a set piece.
+    // section 9.1): in the world until that line, then the rest on the 3D screen (ActedOnToScreen; the owner, 2026-12-02); the whole
+    // conversation on the screen, as a set piece, only when a line's node is not known.
     if (CurrentMode() == cw::Mode::World && !gC.setPiece && acted_on::On() && cw::OthersActOnPlayer(gC.name, 1)) {
-        gC.setPiece = true;
-        ++gActedOnConversations;
-        log::Info("convo: someone acts on Shepard in one of its lines (the acted-on table: a kiss, a hug, a blow, a grab, a fall): on "
-                  "the 3D screen, the whole conversation");
+        if (cw::ActedOnWhole(gC.name, 1)) {
+            gC.setPiece = true;
+            ++gActedOnConversations;
+            log::Info("convo: someone acts on Shepard in one of its lines (the acted-on table: a kiss, a hug, a blow, a grab, a fall), "
+                      "one whose node is not known: on the 3D screen, the whole conversation");
+        } else {
+            gC.actedOnLines = true;
+            log::Info("convo: someone acts on Shepard in some of its lines (the acted-on table: a kiss, a hug, a blow, a grab, a fall): "
+                      "in the world until one of them, then the 3D screen for the rest");
+        }
     }
     gC.world = CurrentMode() == cw::Mode::World && !gC.setPiece;
     ue3::Object* const pawn = player::Pawn(controller);
@@ -8838,6 +8847,59 @@ void TryStartup() {
     }
 }
 
+// An acted-on line reached (the owner, 2026-12-02: "first person until that line"; the sequels' ActedOnToScreen): the rest of the
+// conversation on the 3D screen under one dip. Shepard goes back to where the stage composed him (his pawn may have walked with the
+// stick), facing the nearest of its people, so the line's two-person animation plays where it was authored; the people are no
+// longer kept, and the lines' facing tracks put them back on their marks (CheckFarShots' rule).
+void ActedOnToScreen(Link const& link, ue3::Object* conv, int entry, int reply) {
+    std::string shepard = "Shepard not moved (no place the stage composed him on)";
+    ue3::Object* const pawn = gC.playerPawn;
+    auto const at = pawn != nullptr && ue3::runtime::IsAlive(pawn) ? player::Location(pawn) : std::nullopt;
+    if (at && gC.composedAt) {
+        ik::Vec3 const place = *gC.composedAt;
+        double const moved = std::hypot(place.x - at->x, place.y - at->y);
+        double nearest = 1e9, yawDeg = 0.0;
+        for (Stay const& st : gStay) {
+            if (st.actor == nullptr || st.actor == pawn || !ue3::runtime::IsAlive(st.actor)) continue;
+            auto const them = player::Location(st.actor);
+            if (!them) continue;
+            double const d = std::hypot(them->x - place.x, them->y - place.y);
+            if (d < nearest && d > 1.0) {
+                nearest = d;
+                yawDeg = std::atan2(them->y - place.y, them->x - place.x) * (180.0 / 3.14159265358979323846);
+            }
+        }
+        bool const put = moved < 30.0 || PutAt(pawn, place);
+        if (put && moved >= 30.0) write_journal::Wrote("ConversationWorld.actedOnPut", pawn, 0);
+        if (put && nearest < 1e9 && gSetRotation.Get() != nullptr) {
+            if (auto rot = player::Rotation(pawn)) {
+                rot->yaw = static_cast<std::int32_t>(yawDeg * 65536.0 / 360.0);
+                ue3::Params turn(ue3::runtime::Get(), gSetRotation.Get());
+                if (turn.Valid() && turn.Set("NewRotation", *rot)) ue3::runtime::Call(pawn, gSetRotation.Get(), turn);
+            }
+        }
+        shepard = !put ? std::string("Shepard's move refused (SetLocation)")
+                       : std::format("Shepard at the stage's place for him ({:.2f} m from where he stood){}", moved / kUnitsPerMeter,
+                             nearest < 1e9 ? std::format(", facing the nearest of its people ({:.2f} m)", nearest / kUnitsPerMeter)
+                                           : std::string());
+    }
+    log::Info("convo: at {:.1f} s an acted-on line ({} {}): the rest on the 3D screen under a dip; {}", Seconds(),
+        reply >= 0 ? "Shepard's reply" : "entry", reply >= 0 ? reply : entry, shepard);
+    (void)conv;
+    gC.setPiece = true;
+    gC.world = false;  // people are no longer kept: the lines' facing tracks put them back on their marks
+    gC.actedOnLines = false;
+    ++gActedOnConversations;
+    ++gC.cut;  // the dip from black over the switch, sent with the word below (the host's FootCut: no scene held)
+    StopWorld(link, "an acted-on line: the rest on the 3D screen");
+    if (link.publish != nullptr) {
+        cw::State state;
+        state.active = 0;
+        state.cut = gCutBase + gC.cut;
+        link.publish(&state);
+    }
+}
+
 // A scene whose shots are framed from far off is composed for a camera somewhere else (research/59's survey: the framed set
 // pieces; research/69 item 3): at least three shots and two thirds of them from more than 8 m away. Once per conversation.
 void CheckFarShots() {
@@ -8994,6 +9056,12 @@ void Tick(double deltaSeconds, Link const& link) {
         gNextSampleMs = now + 100;
         Sample(conv, controller, pawn, eyes);
         CheckFarShots();
+    }
+    if (gC.actedOnLines && gC.world && !gC.setPiece) {
+        // An acted-on line's node now (its entry begun, or its reply chosen and spoken): the rest on the 3D screen.
+        int const entry = gCurrentEntry.Read<int>(conv).value_or(-1);
+        int const reply = thespian::ChosenReply(conv);
+        if (cw::ActedOnLineAt(gC.name, 1, entry, reply)) ActedOnToScreen(link, conv, entry, reply);
     }
     if (gC.sourceKept > 0 && !gC.sourceLogged) {
         gC.sourceLogged = true;

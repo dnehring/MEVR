@@ -7,6 +7,12 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **All three games, first-person conversations: a kiss or a blow no longer sends the whole conversation to the screen.** A
+  conversation with a line where someone acts on Shepard (a kiss, a hug, a punch, a grab) used to play entirely on the 3D screen,
+  so Ashley's, Liara's and Kaidan's chats on the Normandy were never first person. Now it stays first person until that line, then
+  fades once to the 3D screen for the rest, with Shepard put back where the scene wants him. Built and tested offline; not yet
+  checked in a game or headset.
+
 - **Mass Effect 2, first-person conversations: a conversation right after a wheel stays first person.** Opening the power or
   weapon wheel just before a conversation (First Aid on Wilson after the medi-gel tutorial on Lazarus) left that conversation on
   the 3D screen, as if a load had opened it. The wheels now count as time on foot. Built; not yet checked in a game or headset.

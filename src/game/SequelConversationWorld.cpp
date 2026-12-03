@@ -43,6 +43,7 @@
 #include "engine/XrToUnreal.hpp"
 #include "game/Player.hpp"
 #include "game/ActedOn.hpp"
+#include "game/Thespian.hpp"
 #include "game/SceneAction.hpp"
 #include "game/SceneWaits.hpp"
 #include "game/ViewAnchor.hpp"
@@ -379,6 +380,10 @@ struct Conversation {
     unsigned sceneWalkIns = 0;              // the scene's place a walk-in: the boundary and the marker there
     unsigned sceneCuts = 0;                 // ... another space: the player put there under a dip
     double sceneCutUnits = 0.0;
+    // Someone acts on Shepard in one of its lines (the acted-on table): held in the world until that line's node, then the 3D screen
+    // (cw::ActedOnLineAt; the owner, 2026-12-02); its key for the table.
+    bool actedOnLines = false;
+    std::string actedOnName;
     unsigned seatMoves = 0;                 // seats whose dip took the player to the scene's place (worldSeatAtMark)
     double seatMoveUnits = 0.0;
     std::string gameBlocker;          // the first actor met between the eyes and there
@@ -419,6 +424,7 @@ unsigned gPresenceScreens = 0;  // ... and the run-time presence rules at the op
 // go to the 3D screen (game/ActedOn). `mevr convo actedon off` holds them in the world for this session (the broken run); never a
 // setting.
 unsigned gActedOnConversations = 0;  // conversations it sent to the 3D screen this session
+unsigned gActedOnSwitches = 0;       // ... of them at the acted-on line (held in the world until then)
 unsigned gActedOnMoments = 0;        // ... and moments (declined, or ended for the screen while held)
 // The host's dip from black (cw::State::cut, plugin/TransitionFade through MevrSeams::TransitionFadeLayer): counts the player's
 // re-placements inside a scene held in the world (a Cut opening, a moment's end that joins Shepard past where he stands).
@@ -1623,25 +1629,37 @@ std::uint32_t SeatPlaceTick(cw::SeatPlaceState& seat, ue3::Object* pawn, ik::Vec
 // stands" from the pin, the pin goes there (his pawn follows it at the next camera update), the view at his seated eyes there (his
 // seated head relative to his pawn, the first-person eyes from it), facing as his pawn faces (his body takes the seat's frame
 // from it). `headRel` is his head minus his pawn's place.
-void SeatToScenePlace(ue3::Object* pawn, ik::Vec3 const& headRel) {
-    if (!gSettings.seatAtMark || pawn == nullptr) return;
-    std::optional<ue3::Vector> place;
-    char const* from = "";
+// A stage's placement (a point near its floor, not a pawn's centre) as the actor's centre: its half height over the floor under it.
+// (The pin's height can't judge it: on Lazarus the player stood 0.31 m below the mark, and StepScenePlace's test against the pin left
+// the place 0.7 m low, the seated eyes 0.33 m over the floor: the first run of 2026-12-01.)
+ue3::Vector CentreOverFloor(ue3::Object* actor, ue3::Vector place) {
+    auto const half = player::CollisionHalfHeight(actor);
+    auto const floor = conversation_walk::FloorZ(actor, cw::Vec3{place.x, place.y, place.z + 40.0}, true, true);
+    if (half && floor) place.z = static_cast<float>(*floor + *half);
+    return place;
+}
+
+// The scene's place for Shepard now (his centre), and where it came from: the stage's latest placement of him (withheld while held),
+// else the opening's mark; none when the scene never placed him.
+std::optional<ue3::Vector> ShepardScenePlace(ue3::Object* pawn, char const*& from) {
     constexpr double kSameMarkUnits = 50.0;
     if (gC.sceneWantsShepard && !(gC.mark && std::hypot(gC.sceneWants.x - gC.mark->x, gC.sceneWants.y - gC.mark->y) <= kSameMarkUnits)) {
-        // The stage's place is a point near its floor, not his centre: his centre stands his half height over the floor under it.
-        // (The pin's height can't judge it: on Lazarus the player stood 0.31 m below the mark, and StepScenePlace's test against the
-        // pin left the place 0.7 m low, the seated eyes 0.33 m over the floor: the first run of 2026-12-01.)
-        place = gC.sceneWants;
-        auto const half = player::CollisionHalfHeight(pawn);
-        auto const floor = conversation_walk::FloorZ(pawn, cw::Vec3{place->x, place->y, place->z + 40.0}, true, true);
-        if (half && floor) place->z = static_cast<float>(*floor + *half);
         from = "the stage's latest placement of him";
-    } else if (gC.mark) {
-        // The opening's mark: his pawn's own place where the stage put him (a centre the engine settled), the latest ask the same spot.
-        place = gC.mark;
-        from = "the stage's mark at the opening";
+        return CentreOverFloor(pawn, gC.sceneWants);
     }
+    if (gC.mark) {
+        // The opening's mark: his pawn's own place where the stage put him (a centre the engine settled), the latest ask the same spot.
+        from = "the stage's mark at the opening";
+        return gC.mark;
+    }
+    from = "";
+    return std::nullopt;
+}
+
+void SeatToScenePlace(ue3::Object* pawn, ik::Vec3 const& headRel) {
+    if (!gSettings.seatAtMark || pawn == nullptr) return;
+    char const* from = "";
+    std::optional<ue3::Vector> const place = ShepardScenePlace(pawn, from);
     cw::SeatPlaceFacts facts;
     facts.known = place.has_value();
     if (place) {
@@ -3292,6 +3310,86 @@ void StepScenePlace(ue3::Object* pawn, std::uint64_t now) {
     ++gCutSerial;
 }
 
+// An acted-on line reached (the owner, 2026-12-02: "first person until that line"): the rest of the conversation on the 3D screen,
+// under one dip. While it was held the stage's placements of Shepard and of the people kept where they stood were withheld
+// (KeepAtSource), and the circle may have walked people: under the dip they go back to the stage's places (Shepard's latest, else his
+// opening mark, facing the nearest of them; each person's latest ask, else where the scene first had it), so the line's two-person
+// animation plays where it was authored. The hold then ends as at a conversation's end (End: its summaries, looks, lighting, the
+// circle let go), and the conversation stays followed as skipped: its next ticks leave it to the game.
+void ActedOnToScreen(conversation_world::Link const& link, ue3::Object* conversation, std::int32_t entry, std::int32_t reply) {
+    std::uint32_t const serial = gC.serial;
+    std::uint64_t const startMs = gC.startMs;
+    std::uint64_t const now = GetTickCount64();
+    // The stage's places, taken before End forgets them (End turns Shepard to the held facing: he is placed after it).
+    struct Put {
+        ue3::Object* actor;
+        ue3::Vector at;
+        double yawDeg;
+    };
+    std::vector<Put> puts;
+    std::string shepard = "Shepard not moved (no view held yet)";
+    ue3::Object* const pawn = gShepardPawn != nullptr && ue3::runtime::IsAlive(gShepardPawn) ? gShepardPawn : nullptr;
+    std::optional<Put> shepardPut;
+    if (gC.placed) {
+        for (Kept const& k : gC.kept) {
+            if (k.actor == nullptr || !ue3::runtime::IsAlive(k.actor) || k.actor == gShepardPawn) continue;
+            std::optional<ue3::Vector> place;
+            if (auto const it = gMotion.people.find(k.actor); it != gMotion.people.end()) {
+                place = it->second.stageAt ? it->second.stageAt : it->second.homeAt;
+            }
+            if (!place && k.wantMs != 0) place = k.wantAt;
+            auto const rot = player::Rotation(k.actor);
+            if (place) puts.push_back({k.actor, CentreOverFloor(k.actor, *place), rot ? rot->yaw * (360.0 / 65536.0) : 0.0});
+        }
+        char const* from = "";
+        auto const place = pawn != nullptr ? ShepardScenePlace(pawn, from) : std::nullopt;
+        auto const at = pawn != nullptr ? player::Location(pawn) : std::nullopt;
+        if (place && at) {
+            auto const rot = player::Rotation(pawn);
+            double yaw = rot ? rot->yaw * (360.0 / 65536.0) : 0.0;
+            double nearest = 1e9;
+            for (Put const& p : puts) {
+                double const d = std::hypot(p.at.x - place->x, p.at.y - place->y);
+                if (d < nearest && d > 1.0) {
+                    nearest = d;
+                    yaw = std::atan2(p.at.y - place->y, p.at.x - place->x) * (180.0 / 3.14159265358979323846);
+                }
+            }
+            shepardPut = Put{pawn, *place, yaw};
+            shepard = std::format("Shepard to {} ({:.2f} m from the player's place){}", from,
+                std::hypot(place->x - at->x, place->y - at->y) / 100.0,
+                nearest < 1e9 ? std::format(", facing the nearest of them ({:.2f} m)", nearest / 100.0) : std::string());
+        } else {
+            shepard = "Shepard not moved (the scene never placed him)";
+        }
+    }
+    End(link, "an acted-on line: the rest on the 3D screen");
+    unsigned put = 0;
+    for (Put const& p : puts) {
+        auto const at = ue3::runtime::IsAlive(p.actor) ? player::Location(p.actor) : std::nullopt;
+        if (!at || std::hypot(p.at.x - at->x, p.at.y - at->y) < 30.0) continue;  // where the stage has it already
+        if (PutPersonAt(p.actor, p.at, p.yawDeg)) ++put;
+    }
+    if (shepardPut && !PutPersonAt(shepardPut->actor, shepardPut->at, shepardPut->yawDeg)) shepard += ": refused (SetLocation)";
+    log::Info("conversation world: conversation {}: an acted-on line at {:.1f} s ({} {}): the rest on the 3D screen under a dip; {}; {} "
+              "of its people put back where the stage had them", serial, static_cast<double>(now - startMs) / 1000.0,
+        reply >= 0 ? "Shepard's reply" : "entry", reply >= 0 ? reply : entry, shepard, put);
+    gC.on = true;
+    gC.serial = serial;
+    gC.controller = conversation;
+    gC.startMs = startMs;
+    gC.why = "an acted-on line: the rest on the 3D screen";
+    gC.skipped = true;
+    ++gActedOnConversations;
+    ++gActedOnSwitches;
+    ++gCutSerial;  // the host's dip from black over the switch (FootCut: the counter with no scene held)
+    if (link.publish != nullptr) {
+        cw::State s{};
+        s.cut = gCutSerial;
+        link.publish(&s);
+    }
+}
+
 void Tick(conversation_world::Link const& link) {
     // A tick that holds no view in the world says so to the host's floor lock (StepHeldHeight says the word when one is held).
     struct HeldWordEnd {
@@ -3407,9 +3505,12 @@ void Tick(conversation_world::Link const& link) {
         // No place for the player in it (the generated presence table, cw::NoPlaceForPlayer): the 3D screen, by rule.
         std::string const name = ue3::runtime::FullName(ConversationData(conversation));
         bool const noPlace = cw::NoPlaceForPlayer(name, kGameNumber);
-        // Someone acts on him in one of its lines (the census's other-actor kind): the whole conversation on the 3D screen, since
-        // its lines can't switch one by one without a flash (research/76 section 10.1).
-        bool const actedOn = !noPlace && acted_on::On() && cw::OthersActOnPlayer(name, kGameNumber);
+        // Someone acts on him in one of its lines (the census's other-actor kind): held in the world until that line (ActedOnToScreen,
+        // the owner 2026-12-02); the whole conversation on the 3D screen only when a line's node is not known (research/76 10.1).
+        bool const actedOnAny = !noPlace && acted_on::On() && cw::OthersActOnPlayer(name, kGameNumber);
+        bool const actedOn = actedOnAny && cw::ActedOnWhole(name, kGameNumber);
+        gC.actedOnLines = actedOnAny && !actedOn;
+        gC.actedOnName = gC.actedOnLines ? name : std::string();
         gC.curated = cw::IsCuratedWalk(name, gSettings.curated);
         if (noPlace) {
             gC.skipped = true;
@@ -3427,6 +3528,15 @@ void Tick(conversation_world::Link const& link) {
                          : "shown in the world, first person");
     }
     if (gC.skipped) return;
+    if (gC.actedOnLines) {
+        // An acted-on line's node now (its entry begun, or its reply chosen and spoken): the rest on the 3D screen.
+        std::int32_t const entry = gEntryNow.Read<std::int32_t>(conversation).value_or(-1);
+        std::int32_t const reply = thespian::ChosenReply(conversation);
+        if (cw::ActedOnLineAt(gC.actedOnName, kGameNumber, entry, reply)) {
+            ActedOnToScreen(link, conversation, entry, reply);
+            return;
+        }
+    }
     ue3::Object* const pawn = player::Pawn(controller);
     // His head as the scene animates it (arm IK's animated head when fresh, else the bone: before our writes, the same), the
     // measure the eyes from it were learned against.
@@ -4141,8 +4251,9 @@ std::string Console(std::string_view args) {
         if (v == "on" || v == "off") acted_on::SetOn(v == "on");
         std::string const playing = acted_on::PlayingMatinee(kGameNumber);
         return std::format("conversation world: scenes where someone acts on Shepard {} (the acted-on table; `off` is the broken run, "
-                           "this session only); this session {} conversations and {} moments to the 3D screen; a matinee of the table "
-                           "playing now: {}", acted_on::On() ? "go to the 3D screen" : "are held in the world", gActedOnConversations,
+                           "this session only); this session {} conversations ({} of them at the acted-on line, in the world until "
+                           "then) and {} moments to the 3D screen; a matinee of the table playing now: {}",
+            acted_on::On() ? "go to the 3D screen at that line" : "are held in the world", gActedOnConversations, gActedOnSwitches,
             gActedOnMoments, playing.empty() ? std::string("none") : playing);
     }
     if (a.rfind("hide", 0) == 0) {

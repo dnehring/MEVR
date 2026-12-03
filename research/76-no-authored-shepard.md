@@ -700,6 +700,13 @@ sequels), `7247c1e4` (the knockdown, the sequels), `d69a2ce4` (ME3's roll), `2dd
 - **Whole conversation, not the line:** a conversation shown in the world can't hand one line to the 3D screen and take the next back
   without the opening's placement running again at every switch (the sequels' `gC.skipped` and ME1's `gC.setPiece` are decided once,
   at the opening; the host's dip covers a world-to-screen change, not a re-opening), so **the whole conversation** goes.
+  **Superseded 2026-12-02 (the owner: "first person until that line"; report 2026-11-29-173718, Ashley's squad chat always on the
+  screen):** the switch is one way, so it needs no re-opening. The conversation is held in the world until the node of one of its
+  acted-on lines (an entry begun, or a reply chosen and spoken: `cw::ActedOnLineAt` over the table's `kActedOnLines`, the census's
+  line matinee node found among the conversation's `entryIds`/`replyIds`), then the rest goes to the 3D screen under one dip, with
+  Shepard (and on the sequels the kept people) put back where the stage had them first. Only a conversation with a line whose node is
+  not known still goes whole (`cw::ActedOnWhole`: ME2 4, ME3 2, ME1 none). Details: docs/systems/conversations-world.md "First person
+  until the acted-on line".
 - **The sequels** (`game/SequelConversationWorld`): at a conversation's start, after the presence table, `acted_on::On() &&
   cw::OthersActOnPlayer(name, kGameNumber)` sets `gC.skipped` (log `conversation world: conversation N (<name>) begins: someone acts
   on Shepard in one of its lines ...: on the 3D screen, the whole conversation`). Moments: `game/ActedOn::PlayingMatinee(game)` (one

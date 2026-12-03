@@ -846,3 +846,30 @@ was elsewhere left him crouched 8 m from Jacob, unable to walk there.
 - **Not changed**: a real movie before a conversation (the shuttle, report 204442) still leaves it on the screen; the handover from
   the screen to the world after the movie is not built. Our own wheels (the left hand's, the squad's at the right hand) keep game
   mode 0 and never broke the stretch.
+
+## First person until the acted-on line (all three games; 2026-12-02, the owner's choice, report 2026-11-29-173718)
+
+- **Before**: a conversation with one line where someone acts on Shepard (the acted-on table: a kiss, a hug, a blow, a grab, a
+  fall) went to the 3D screen whole from its opening (research/76 section 10.1). Ashley's, Liara's and Kaidan's squad chats on ME1
+  were always on the screen for the four romance lines among Ashley's 477 entries.
+- **The rule**: such a conversation is held in the world until the node of one of its acted-on lines, then the rest of it goes to
+  the 3D screen under one dip (one way: it never comes back). A line's node is its entry (the conversation's `m_nCurrentEntry`) or
+  Shepard's reply (the chosen reply, `thespian::ChosenReply`: `m_nSelectedReply` mapped through the current entry's
+  `ReplyListNew`, read only while the player speaks). Shared core `cw::ActedOnLineAt(name, game, entry, reply)` and
+  `cw::ActedOnWhole(name, game)` over the generated `kActedOnLines` (core/vr/ActedOnTable.inc; `tools/acted-on-scenes.py` maps each
+  line matinee's conversation node to the conversation's `entryIds`/`replyIds`, which the hands census now writes). A conversation
+  with a line whose node is not known still goes whole (ME1 0, ME2 4, ME3 2 conversations).
+- **The switch**: the sequels' `ActedOnToScreen` ends the hold as a conversation's end does (`End`), then puts the kept people back
+  on the stage's places (their latest ask, else where the scene first had them) and Shepard on his (the stage's latest placement,
+  else the opening's mark), facing the nearest of them, and keeps the conversation followed as skipped; the host dips from black on
+  the cut counter sent with no scene held (`FootCut`). ME1's `ActedOnToScreen` puts Shepard at `gC.composedAt` facing the nearest
+  person, sets it a set piece (`CheckFarShots`' mid-scene path: people go back to their marks by the lines' facing tracks), and
+  sends the cut the same way.
+- **Logs**: ME1 `convo: someone acts on Shepard in some of its lines ...: in the world until one of them` at the opening, `convo: at
+  N s an acted-on line (entry E | Shepard's reply R): the rest on the 3D screen under a dip; Shepard at ...`; the sequels
+  `conversation world: conversation N: an acted-on line at N s (...): the rest on the 3D screen under a dip; Shepard to ...; N of
+  its people put back where the stage had them`. `mevr convo actedon` counts the switches.
+- **Not checked in the game** (2026-12-02): built and unit-tested only. The paired animation's alignment after the put-back (a
+  facing guessed as toward the nearest person) and whether the dip lands before the line's first frames need a run; a reply's line
+  is caught once `m_nSelectedReply` is set, a tick or two into it. The scene ledger (`tools/sequel-scene-census.py`) still counts
+  these conversations as `actedon` (screen) whole.

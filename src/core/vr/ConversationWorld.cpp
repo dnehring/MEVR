@@ -1705,12 +1705,45 @@ struct ActedOnMatinee {
     std::string_view package;
     std::string_view matinee;
 };
+struct ActedOnLine {
+    int game;
+    std::string_view conversation;
+    int entry;  // an m_EntryList index, or -1
+    int reply;  // an m_ReplyList index, or -1 (both -1: the line's node is not known)
+};
 #include "core/vr/ActedOnTable.inc"
 
 bool EndsWithText(std::string_view text, std::string_view end) {
     return end.size() <= text.size() && SameText(text.substr(text.size() - end.size()), end);
 }
+
+// The table's rows of one conversation (the rows are sorted by game, then conversation).
+std::span<ActedOnLine const> ActedOnRows(std::string_view name, int game) {
+    std::string const key = ConversationKey(name);
+    if (key.empty()) return {};
+    auto const less = [](ActedOnLine const& a, ActedOnLine const& b) {
+        return a.game != b.game ? a.game < b.game : a.conversation < b.conversation;
+    };
+    ActedOnLine const probe{game, key, -1, -1};
+    auto const [first, last] = std::equal_range(std::begin(kActedOnLines), std::end(kActedOnLines), probe, less);
+    return {first, last};
+}
 } // namespace
+
+bool ActedOnWhole(std::string_view name, int game) {
+    for (ActedOnLine const& row : ActedOnRows(name, game)) {
+        if (row.entry < 0 && row.reply < 0) return true;
+    }
+    return false;
+}
+
+bool ActedOnLineAt(std::string_view name, int game, int entry, int reply) {
+    if (entry < 0 && reply < 0) return false;
+    for (ActedOnLine const& row : ActedOnRows(name, game)) {
+        if ((entry >= 0 && row.entry == entry) || (reply >= 0 && row.reply == reply)) return true;
+    }
+    return false;
+}
 
 bool OthersActOnPlayer(std::string_view name, int game) {
     std::span<std::string_view const> keys;

@@ -25,6 +25,10 @@
 // BioConversation takes a POSITION in m_lstCurrentReplyIndices (0 .. count-1), not the reply's index in m_ReplyList. The
 // investigate topics are in that list with category 5. A wheel pick ends in BioConversation.QueueReply(position), which is
 // what this module calls.
+namespace mevr::ue3 {
+struct Object;
+}
+
 namespace mevr::game::thespian {
 
 struct Link {
@@ -56,5 +60,9 @@ std::string Command(std::string const& rest);
 std::string StatusJson();
 // Lets go of what it holds (the silenced voice); the module may be unloaded after.
 void Shutdown();
+// The reply the player speaks now in `conversation` (the live conversation: ME1/ME2's BioConversation, ME3's controller), as its
+// index in m_ReplyList (m_nSelectedReply, a place in the current entry's ReplyListNew, while m_pSpeaker is the conversation's
+// player); -1 when none (first-person conversations' acted-on lines, cw::ActedOnLineAt). Game thread; any mode.
+std::int32_t ChosenReply(ue3::Object* conversation);
 
 } // namespace mevr::game::thespian

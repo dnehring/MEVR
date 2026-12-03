@@ -1463,4 +1463,14 @@ void Shutdown() {
     gPending = {};
 }
 
+std::int32_t ChosenReply(ue3::Object* conversation) {
+    if (conversation == nullptr || !ue3::runtime::IsAlive(conversation)) return -1;
+    // Only while the player speaks (a reply's line): the selection is a place in the CURRENT entry's list, so one left over
+    // from an earlier reply would name another reply of the next entry.
+    ue3::Object* const speaker = gSpeaker.Read<ue3::Object*>(conversation).value_or(nullptr);
+    if (speaker == nullptr || speaker != gConvPlayer.Read<ue3::Object*>(conversation).value_or(nullptr)) return -1;
+    std::int32_t const place = gSelectedReply.Read<std::int32_t>(conversation).value_or(-1);
+    return place >= 0 ? ReplyNode(conversation, place) : -1;
+}
+
 } // namespace mevr::game::thespian

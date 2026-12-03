@@ -167,6 +167,17 @@ void TestSetPieces() {
     CHECK(!cw::OthersActOnPlayer("cha00_humanmale_kaidan", 2) && !cw::OthersActOnPlayer("", 1) && !cw::OthersActOnPlayer("x", 4));
     CHECK(cw::OthersActOnPlayer("citasl_interrogation_d_D.citasl_interrogation_d_dlg", 2));
     CHECK(!cw::OthersActOnPlayer("profre_tali_intro_d.profre_tali_intro_d_dlg", 2));
+    // By line (the owner, 2026-12-02: first person until that line): Ashley's squad chat on ME1 has four, her entries 357 and 361
+    // and Shepard's replies 471 and 474 (the census's 2P_Attraction lines); any other node stays in the world, and the conversation
+    // is not whole. ME2's wake-up on Arrival has a line whose node the census could not find: whole, as before.
+    std::string_view const ashley = "BioConversation cha00_humanfemale_ashley_D.cha00_humanfemale_ashley_dlg";
+    CHECK(cw::OthersActOnPlayer(ashley, 1) && !cw::ActedOnWhole(ashley, 1));
+    CHECK(cw::ActedOnLineAt(ashley, 1, 357, -1) && cw::ActedOnLineAt(ashley, 1, 361, -1));
+    CHECK(cw::ActedOnLineAt(ashley, 1, -1, 471) && cw::ActedOnLineAt(ashley, 1, 12, 474));
+    CHECK(!cw::ActedOnLineAt(ashley, 1, 356, -1) && !cw::ActedOnLineAt(ashley, 1, -1, 357) && !cw::ActedOnLineAt(ashley, 1, 471, -1));
+    CHECK(!cw::ActedOnLineAt(ashley, 1, -1, -1) && !cw::ActedOnLineAt(ashley, 2, 357, -1) && !cw::ActedOnLineAt("cha00_humanfemale_ashley", 1, 0, 0));
+    CHECK(cw::ActedOnWhole("arvlvl3_wakeup_c", 2) && !cw::ActedOnWhole("arvlvl3_wakeup_c", 3) && !cw::ActedOnWhole("", 1));
+    CHECK(!cw::ActedOnWhole("profre_tali_intro_d", 2) && !cw::ActedOnLineAt("profre_tali_intro_d", 2, 0, 0));
     CHECK(cw::MatineeActsOnPlayer("SeqAct_Interp BioD_Nor_405Engineering.TheWorld.PersistentLevel.Main_Sequence.Tali.SeqAct_Interp_43", 3));
     CHECK(cw::MatineeActsOnPlayer("biod_nor_405engineering.theworld.persistentlevel.main_sequence.tali.seqact_interp_43", 3));
     CHECK(!cw::MatineeActsOnPlayer("BioD_Nor_405Engineering.TheWorld.PersistentLevel.Main_Sequence.Tali.SeqAct_Interp_43", 2));
