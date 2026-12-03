@@ -3880,6 +3880,49 @@ void CheckLe3Cooldowns() {
     CheckFunction("SFXGame.SFXPowerCustomAction.ResetPowerCooldown");
 }
 
+// game/HeavyLoot (ME3's heavy weapon as loot, 2026-12-03): the put-down it answers, the immediate switch, the toss, the
+// dropped pickup and the game's use of it.
+void CheckLe3HeavyLoot() {
+    CheckClass<ASFXHeavyWeapon>("SFXGame.SFXHeavyWeapon");
+    CheckClass<ASFXDroppedPickup>("SFXGame.SFXDroppedPickup");
+    CheckClass<ADroppedPickup>("Engine.DroppedPickup");
+    CheckClass<ASFXWeaponFactory>("SFXGame.SFXWeaponFactory");
+    CheckClass<UBioPlayerSelection>("SFXGame.BioPlayerSelection");
+    CheckFunction("SFXGame.SFXHeavyWeapon.PutDownWeapon");
+    CheckFunction("SFXGame.BioPlayerController.SwitchWeapon");
+    PARAM(ABioPlayerController_eventSwitchWeapon_Parms, "SFXGame.BioPlayerController.SwitchWeapon", oWpn);
+    CheckField("Engine.Pawn", "InvManager", SDK_FIELD(APawn, InvManager));
+    CheckField("Engine.InventoryManager", "PendingWeapon", SDK_FIELD(AInventoryManager, PendingWeapon));
+    CheckField("Engine.Actor", "Owner", SDK_FIELD(AActor, Owner));
+    CheckField("Engine.Actor", "Location", SDK_FIELD(AActor, location));
+    CheckField("Engine.Actor", "Velocity", SDK_FIELD(AActor, Velocity));
+    CheckField("Engine.Actor", "LifeSpan", SDK_FIELD(AActor, LifeSpan));
+    CheckField("Engine.Actor", "Physics", SDK_FIELD(AActor, Physics));
+    CheckField("Engine.DroppedPickup", "Inventory", SDK_FIELD(ADroppedPickup, Inventory));
+    CheckField("Engine.DroppedPickup", "InventoryClass", SDK_FIELD(ADroppedPickup, InventoryClass));
+    CheckField("SFXGame.SFXWeaponFactory", "WeaponClass", SDK_FIELD(ASFXWeaponFactory, WeaponClass));
+    CheckField("SFXGame.BioPlayerController", "m_oPlayerSelection", SDK_FIELD(ABioPlayerController, m_oPlayerSelection));
+    CheckField("SFXGame.BioPlayerSelection", "m_oCurrentSelectionTarget", SDK_FIELD(UBioPlayerSelection, m_oCurrentSelectionTarget));
+    CheckFunction("SFXGame.BioPawn.SetWeaponImmediately");
+    PARAM(ABioPawn_eventSetWeaponImmediately_Parms, "SFXGame.BioPawn.SetWeaponImmediately", Wpn);
+    PARAM(ABioPawn_eventSetWeaponImmediately_Parms, "SFXGame.BioPawn.SetWeaponImmediately", ReturnValue);
+    CheckFunction("SFXGame.BioPawn.TossWeapon");
+    PARAM(ABioPawn_execTossWeapon_Parms, "SFXGame.BioPawn.TossWeapon", Weap);
+    PARAM(ABioPawn_execTossWeapon_Parms, "SFXGame.BioPawn.TossWeapon", ForceVelocity);
+    CheckFunction("SFXGame.SFXPawn_Player.UpdatePlayerLoadoutInfo");
+    CheckFunction("SFXGame.SFXWeapon.OutOfAmmo");
+    PARAM(ASFXWeapon_execOutOfAmmo_Parms, "SFXGame.SFXWeapon.OutOfAmmo", ReturnValue);
+    CheckFunction("SFXGame.BioPlayerController.TryUse");
+    PARAM(ABioPlayerController_execTryUse_Parms, "SFXGame.BioPlayerController.TryUse", Selection);
+    PARAM(ABioPlayerController_execTryUse_Parms, "SFXGame.BioPlayerController.TryUse", ReturnValue);
+    CheckFunction("Engine.Actor.SetLocation");
+    PARAM(AActor_execSetLocation_Parms, "Engine.Actor.SetLocation", NewLocation);
+    CheckFunction("Engine.Actor.SetPhysics");
+    PARAM(AActor_execSetPhysics_Parms, "Engine.Actor.SetPhysics", newPhysics);
+    CheckFunction("Engine.DroppedPickup.SetPickupMesh");
+    CheckFunction("SFXGame.SFXDroppedPickup.SetPickupMesh");
+}
+
 // L3-1: metadata comparisons only, not an assertion that any gameplay adapter is ready.
 // The common Run gate requires runtime::Up(); the default LE3 layout remains disabled until
 // native discovery is complete. These rows use the LE3 SDK as an independent comparison side.
@@ -4200,6 +4243,7 @@ void CheckFields() {
     CheckField("SFXGame.SFXCameraInput", "StickDeadZone", SDK_FIELD(USFXCameraInput, StickDeadZone));
     CheckLe3Dialogue();
     CheckLe3Cooldowns();
+    CheckLe3HeavyLoot();
     CheckField("Engine.Engine", "GamePlayers", SDK_FIELD(UEngine, GamePlayers));
     CheckField("Engine.Player", "Actor", SDK_FIELD(UPlayer, Actor));
     CheckField("Engine.Controller", "Pawn", SDK_FIELD(AController, Pawn));

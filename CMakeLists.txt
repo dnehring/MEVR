@@ -358,6 +358,8 @@ set(MEVR_MOD_SOURCES
     src/core/ik/HandleHold.hpp
     src/core/ik/BodySlots.cpp
     src/core/ik/BodySlots.hpp
+    src/core/ik/HeavyLoot.cpp
+    src/core/ik/HeavyLoot.hpp
     src/core/ik/BoneNames.cpp
     src/core/ik/BoneNames.hpp
     src/core/ik/CameraHook.cpp
@@ -735,6 +737,8 @@ set(MEVR_MOD_SOURCES
     src/game/Mako.hpp
     src/game/MountedGun.cpp
     src/game/MountedGun.hpp
+    src/game/HeavyLoot.cpp
+    src/game/HeavyLoot.hpp
     src/game/Holsters.cpp
     src/game/Holsters.hpp
     src/game/FocusPause.cpp
@@ -1768,6 +1772,7 @@ if (MEVR_BUILD_TESTS)
         tests/BodySlotsSmgTests.cpp
         tests/HolsterGrabBufferTests.cpp
         tests/HeavyBackGrabTests.cpp
+        tests/HeavyLootTests.cpp
         tests/FloorLockTests.cpp
         tests/ReloadGestureTests.cpp
         tests/ManualCalibrationTests.cpp
@@ -1849,6 +1854,7 @@ if (MEVR_BUILD_TESTS)
         src/core/ik/ArmPose.cpp
         src/core/ik/ForearmTwist.cpp
         src/core/ik/BodySlots.cpp
+        src/core/ik/HeavyLoot.cpp
         src/core/ik/HandFrame.cpp
         src/core/ik/HandleHold.cpp
         src/core/ik/BoneNames.cpp

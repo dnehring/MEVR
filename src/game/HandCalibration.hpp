@@ -254,6 +254,14 @@ struct Holsters {
     // grip"): the heavy weapon is drawn by both hands over the shoulders, both grips squeezed together
     // (ik::body_slots::BackGrab). Never on ME1 (no heavy weapons).
     bool heavyBackGrab = true;
+    // ME3 only ([Holsters] heavyLoot, the owner 2026-12-03: "have their heavy on their back ... if they wanted to swap it, they
+    // would actually just drop the heavy"): a heavy weapon found on a mission is kept (the game's switch would throw it away),
+    // let go at the back it goes on the back, anywhere else it falls from the hand and stays reachable (game/HeavyLoot).
+#if defined(MEVR_GAME_LE3)
+    bool heavyLoot = true;
+#else
+    bool heavyLoot = false;  // read only on ME3
+#endif
 };
 Holsters GetHolsters();
 // [Squad] (appended to an older file that lacks it; keys added later are appended with their defaults):

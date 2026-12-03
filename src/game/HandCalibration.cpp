@@ -361,6 +361,10 @@ constexpr char const* kHolstersBlock =
     "; le3PutAway: 1 = a gun you let go is put away (ME3 keeps a gun out on a mission; this is the game's own\n"
     "; put-down into no weapon); 0 = it stays in your hand.\n"
     "le3PutAway = 1\n"
+    "; heavyLoot: 1 = a heavy weapon you find stays with you: let go of it at your back and it goes on your back (both hands\n"
+    "; draw it again); let go anywhere else and it falls from your hand, to be picked up again by hand or with A.\n"
+    "; 0 = the game's own rule: it stays in your hand, and a switch throws it away.\n"
+    "heavyLoot = 1\n"
 #endif
     "; 1 keeps the weapon wheel available seated and lets it draw even with onlyHolstersDraw.\n"
     "; Controls > Left trigger must be Weapon wheel; select Shepard, then a weapon and release.\n"
@@ -1255,6 +1259,9 @@ Holsters ReadHolsters(Ini const& ini) {
     }
     if (Number(ini, "Holsters", "le3PutAway", value)) {
         holsters.le3PutAway = value != 0.0;
+    }
+    if (Number(ini, "Holsters", "heavyLoot", value)) {
+        holsters.heavyLoot = value != 0.0;
     }
 #if !defined(MEVR_GAME_LE1)
     // The SMG's place (lane SG): its slot takes the chosen place's name, so the loop below reads that place's line.
@@ -3155,6 +3162,7 @@ void Refresh() {
 #endif
 #if defined(MEVR_GAME_LE3)
         {L"le3PutAway", "le3PutAway", L"1"},  // ME3's put-down into no weapon (on since 2026-11-18, the owner)
+        {L"heavyLoot", "heavyLoot", L"1"},  // 2026-12-03, the owner: ME3's heavy weapon kept on the back, dropped, picked up
 #endif
     };
     std::string added;

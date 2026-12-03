@@ -165,6 +165,7 @@
     "game/HandsTrace",
     "game/HeadSim",
     "game/HeadTracking",
+    "game/HeavyLoot",
     "game/HitReaction",
     "game/HoloProbe",
     "game/Holsters",
@@ -482,6 +483,7 @@
     "game/HandsTrace",
     "game/HeadSim",
     "game/HeadTracking",
+    "game/HeavyLoot",
     "game/HitReaction",
     "game/HoloProbe",
     "game/Holsters",
@@ -802,6 +804,7 @@
     "game/HandsTrace",
     "game/HeadSim",
     "game/HeadTracking",
+    "game/HeavyLoot",
     "game/HitReaction",
     "game/HoloProbe",
     "game/Holsters",
@@ -2759,6 +2762,29 @@
     }
    },
    "namespace": "game::head_tracking"
+  },
+  "game/HeavyLoot": {
+   "games": {
+    "LE1": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "unreferenced"
+    },
+    "LE2": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "out"
+    },
+    "LE3": {
+     "legacy": false,
+     "me1OnlyHandles": false,
+     "part": false,
+     "status": "run"
+    }
+   },
+   "namespace": "game::heavy_loot"
   },
   "game/HitReaction": {
    "games": {

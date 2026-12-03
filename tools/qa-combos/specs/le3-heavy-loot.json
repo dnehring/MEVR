@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "le3-heavy-loot",
+  "game": "LE3",
+  "description": "ME3: the private quicksave in Firebase Dagger's fight (a Soldier; research/88 section 6) with a grenade launcher in the loadout's heavy weapon slot, for game/HeavyLoot's check (tools/make-heavy-loot-recording.py): drawn off the back, put on the back, dropped, picked up by hand.",
+  "base": {"save": "%LOCALAPPDATA%/MEVR/qa-combos/fixtures/me3-spdish-fight-QuickSave.pcsav", "career": "John_12_Vanguard_021024_46e6e39"},
+  "class": "Soldier",
+  "weapons": {"heavy_weapon": "SFXGameContent.SFXWeapon_Heavy_GrenadeLauncher"},
+  "level": {"map": "Biop_SPDish"},
+  "console": ["god"],
+  "probe": "status"
+}

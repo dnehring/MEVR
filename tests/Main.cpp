@@ -12646,6 +12646,8 @@ int RunBodySlotsSmgTests();
 int RunHolsterGrabBufferTests();
 // tests/HeavyBackGrabTests.cpp: the heavy weapon off the back with both hands (core/ik/BodySlots BackGrab).
 int RunHeavyBackGrabTests();
+// tests/HeavyLootTests.cpp: ME3's heavy weapon as loot (core/ik/HeavyLoot).
+int RunHeavyLootTests();
 int RunFloorLockTests();
 int RunReloadGestureTests();
 int RunManualCalibrationTests();
@@ -12946,6 +12948,7 @@ int main() {
     gFailures += RunBodySlotsSmgTests();
     gFailures += RunHolsterGrabBufferTests();
     gFailures += RunHeavyBackGrabTests();
+    gFailures += RunHeavyLootTests();
     gFailures += RunFloorLockTests();
     gFailures += RunReloadGestureTests();
     gFailures += RunManualCalibrationTests();

@@ -12,6 +12,7 @@
 #include "game/BodyCalibration.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/HeadTracking.hpp"
+#include "game/HeavyLoot.hpp"
 #include "game/Le2Squad.hpp"
 #include "game/Player.hpp"
 #include "game/SquadPowerWheel.hpp"
@@ -793,14 +794,15 @@ void ReadCarried(Game const& game) {
     gCarried.heavy = ue3::runtime::IsAlive(held) && ue3::IsA(held, gHeavyWeapon);
 #else
     gCarried.drawn = held != nullptr;  // ME3 has no holstered action state: an equipped gun is out
-    // A heavy weapon in hand: a switch would throw it away, so grabs at the slots are refused while it is (question 13).
-    bool const heavy = ue3::runtime::IsAlive(held) && ue3::IsA(held, gHeavyWeapon);
+    // A heavy weapon in hand: a switch would throw it away, so grabs at the slots are refused while it is (question 13);
+    // unless heavy loot keeps it (game/HeavyLoot answers the game's PutDownWeapon: the switch keeps it carried).
+    bool const heavy = ue3::runtime::IsAlive(held) && ue3::IsA(held, gHeavyWeapon) && !heavy_loot::Keeps();
     if (heavy != gCarried.switchLosesHeld) {
         log::Info("holsters: {}", heavy
             ? std::format("a heavy weapon is in hand ({}): a grab at a slot is refused while it is (ME3's SwitchWeapon would "
                           "throw it away: SFXHeavyWeapon.PutDownWeapon); the game's weapon wheel switches away",
                   ue3::runtime::FullName(held))
-            : std::string("the heavy weapon is out of the hand: grabs at the slots draw again"));
+            : std::string("no heavy weapon a switch would lose is in hand: grabs at the slots draw"));
     }
     gCarried.switchLosesHeld = heavy;
 #endif
@@ -1460,6 +1462,7 @@ void Inactive(std::string why, Link const& link) {
     gBackClaims = false;
     gLoggedBackClaims = false;
     gHeavyWait = {};
+    heavy_loot::Inactive();
 #endif
     gMachine.Reset();
     gAnchor.Reset();
@@ -1806,7 +1809,8 @@ bool TryStartup() {
     bool const actionState = true;
     char const* const actionText = "none in this game: an equipped gun is out";
     gSetCurrentWeapon = gSetCurrentWeaponFn.Get();
-    log::Info("holsters: ME3's holster is {} (TryHolster is never called here: it only leaves cover)",
+    heavy_loot::TryStartup();  // the heavy weapon as loot ([Holsters] heavyLoot): its handlers go in with ours
+    log::Info("holsters: ME3's holster is {}(TryHolster is never called here: it only leaves cover)",
         gSetCurrentWeapon != nullptr ? "the game's own put-down into no weapon, SFXInventoryManager.SetCurrentWeapon(None), with "
                                        "[Holsters] le3PutAway = 1 (the default; 0: a let-go gun stays in the hand)"
                                      : "MISSING (SFXInventoryManager.SetCurrentWeapon not found): a let-go gun stays in the hand");
@@ -2093,12 +2097,15 @@ void Tick(double deltaSeconds, Link const& link) {
     vr::controllers::Hand const& leftHand = controllers.left;
     gLeftGrip = controllers.active && (gLeftGrip ? leftHand.squeeze > kGripOff : leftHand.squeeze >= kGripOn);
     slots::BackGrabStep back;
+    bool rightInBack = false;  // the right hand in its back zone (ME3's heavy loot: a let-go there puts it on the back)
     {
         slots::Slot const rightZone = slots::BackGrabZone(settings.layout, false);
         slots::Slot const leftZone = slots::BackGrabZone(settings.layout, true);
         ik::Vec3 const leftAt{leftHand.grip.position.x, leftHand.grip.position.y, leftHand.grip.position.z};
+        double const rightToZone = ik::Length(hand - slots::SlotCenter(gFrame, rightZone, scale));
+        rightInBack = rightToZone <= rightZone.radius;
         slots::BackGrabInput bi;
-        bi.right = {true, ik::Length(hand - slots::SlotCenter(gFrame, rightZone, scale)), rightZone.radius, gOwnGrip};
+        bi.right = {true, rightToZone, rightZone.radius, gOwnGrip};
         bi.left = {leftHand.gripValid, ik::Length(leftAt - slots::SlotCenter(gFrame, leftZone, scale)), leftZone.radius, gLeftGrip};
         bi.carried = settings.heavyBackGrab && gHolds && gCarried.heavyCarried;
         bi.held = gCarried.heavyHeld || gHeavyWait.active;
@@ -2124,6 +2131,39 @@ void Tick(double deltaSeconds, Link const& link) {
     }
     input.claimed = back.claims;
     FollowHeavyWait(*game, link, settings.hapticAmplitude, deltaSeconds);
+#endif
+#if defined(MEVR_GAME_LE3)
+    // ME3's heavy weapon as loot (game/HeavyLoot): let go at the back, on the back; anywhere else, it falls from the hand; a
+    // squeeze at one lying in the world picks it up (and no slot acts on that squeeze).
+    {
+        ue3::Object* const heldNow = le2_squad::equippedWeapon.Read<ue3::Object*>(game->pawn).value_or(nullptr);
+        heavy_loot::Input li;
+        li.pawn = game->pawn;
+        li.controller = game->controller;
+        li.held = ue3::runtime::IsAlive(heldNow) ? heldNow : nullptr;
+        li.heavyHeld = gCarried.heavyHeld ? li.held : nullptr;
+        li.enabled = settings.heavyLoot && gHolds;
+        li.gripDown = gOwnGrip;
+        li.newSqueeze = newSqueeze;
+        li.trigger = right.trigger >= kTriggerOn;
+        li.inBack = rightInBack;
+        li.handTracked = right.gripValid;
+        li.grip = right.grip.position;
+        li.deltaSeconds = deltaSeconds;
+        heavy_loot::Step const loot = heavy_loot::Tick(li);
+        input.claimed = input.claimed || loot.claims;
+        if (loot.stowed || loot.dropped) {
+            Pulse(link, slots::HolsterClick(settings.hapticAmplitude));
+        }
+        if (loot.pickedUp) {
+            Pulse(link, slots::DrawClick(settings.hapticAmplitude));
+        }
+        if (loot.refused) {
+            Pulse(link, slots::Refused(settings.hapticAmplitude));
+        }
+    }
+#elif !defined(MEVR_GAME_LE1)
+    (void)rightInBack;  // ME2: its heavy weapon goes back by the let-go anywhere (StepHeavyLetGo)
 #endif
     FollowDrawWait(*game, link, settings.hapticAmplitude, deltaSeconds);
     slots::Step const step = gMachine.Update(input);
@@ -2404,7 +2444,8 @@ std::string StatusJson() {
         std::format(", \"heavy\": {{\"backGrab\": {}, \"carried\": {}, \"held\": {}, \"claims\": {}, \"leftGrip\": {}, "
                     "\"waiting\": {}}}", settings.heavyBackGrab ? "true" : "false", gCarried.heavyCarried ? "true" : "false",
             gCarried.heavyHeld ? "true" : "false", gBackClaims ? "true" : "false", gLeftGrip ? "true" : "false",
-            gHeavyWait.active ? "true" : "false");
+            gHeavyWait.active ? "true" : "false") +
+        std::format(", \"heavyLoot\": {}", heavy_loot::StatusJson());
 #endif
     return std::format("{{\"enabled\": {}, \"active\": {}, \"why\": {}, \"gripHolds\": {}, \"rbSource\": {}, \"inSlot\": {}, "
                        "\"phase\": {}, \"returnLeft\": {}, \"near\": {}, \"contact\": {}, \"yawSource\": {}, \"yaw\": {}, "

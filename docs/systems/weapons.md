@@ -130,7 +130,7 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   carried and not out, the pair owns the grips (`Input::claimed`): the rifle's and the sniper's shoulder slots draw nothing,
   nor the left hand's slot (`FreeHandSlot`); a rifle the right hand began to draw a moment before the left got there is
   overridden by the heavy weapon. The right grip then holds it as any gun: on ME2 a let-go puts it away (`StepHeavyLetGo`);
-  ME3 keeps its rule (no switch away from a heavy weapon in hand). The game's weapon wheel still works. Log `holsters: both
+  ME3's let-go is heavy loot's (below: at the back on the back, elsewhere it falls). The game's weapon wheel still works. Log `holsters: both
   hands at the back`, snapshot `holsters.heavy`. **The cue** (the owner, same day: "3 triple buzz haptics in a short sequence"):
   as both hands reach the back with a heavy weapon to draw, three short buzzes on both hands, 0.09 s apart (`body_slots::BackCue`,
   `PulseTrain`, `kBackCuePulses`), once per arrival; the shoulder slot's contact buzz is quiet meanwhile. **ME2's tips** say it
@@ -139,22 +139,34 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   or on, with our text: `game/TutorialHints` tells them apart by `ShowHint`'s `srDefaultText` and replaces the two strings
   `ShowHint` reads (`SFXGame.GetSimpleString`'s returns). LS36's gate is `BioSeqAct_GetEquippedWeapon` → Heavy Weapon, polled,
   so the back grab passes it as the wheel does. Unchecked in a game or headset (notes/headset-checklist.md).
-  **ME3's heavy weapon as loot (planned; the owner, 2026-12-03):** "they would want to have their heavy on their back and then
+  **ME3's heavy weapon as loot (the owner, 2026-12-03; built the same day, `game/HeavyLoot`, rules `core/ik/HeavyLoot`,
+  tests/HeavyLootTests.cpp, `[Holsters] heavyLoot = 1`, ME3 only):** "they would want to have their heavy on their back and then
   at a moment they would then pull their heavy out to use it, and if they wanted to swap it, they would actually just drop the
   heavy", falling in the world, never through the floor or into props, so it can be picked up again. ME2 is unchanged: its
-  heavy weapons are a permanent part of the loadout and its let-go keeps them (seen by the owner the same day). What ME3's
-  scripts already give (read offline with conversation-scan, not yet tried in the game): `SFXHeavyWeapon.PutDownWeapon` throws
-  the weapon away only when it is out of ammo, `gameconfig.DropHeavyWeaponOnHolster`, or `bTossOnWeaponSwitch` in single
-  player; otherwise it stays in the inventory as on ME2. A carried heavy weapon is loadout group 5 (`SFXEngine.
-  PlayerLoadoutGroups` / `PlayerLoadoutWeapons`), which `SFXSaveGame.SavePlayer` saves, so it should survive loads. The throw
-  is `BioPawn.TossWeapon` → `SFXWeapon.DropFrom(location, velocity)`: an `SFXDroppedPickup` falling with the weapon's mesh, a
-  "pick up" use target (`SFXGameModeDefault.Used`), alive for `gameconfig.DroppedWeaponLifespan` (value not read yet). The
-  plan: clear `bTossOnWeaponSwitch` on the player's heavy weapon (the back grab then draws it on ME3 too, a let-go puts it on
-  the back); the drop calls `DropFrom` from the hand (traced from the eyes so it never starts inside a wall) with the hand's
-  velocity; the pickup's `LifeSpan` cleared; once it settles, a check that it lies on a floor the player can reach, else it is
-  set down at the nearest one. **The owner's choices (same day):** the drop is a let-go away from the back (the grip opened
-  with the hand in its shoulder's back zone puts it on the back; opened anywhere else, it falls from the hand); a heavy weapon
-  in the world is picked up by the hand (reach to it, squeeze the grip) or by the game's own Pick up prompt (A).
+  heavy weapons are a permanent part of the loadout and its let-go keeps them (seen by the owner the same day). **The game's
+  rule** (SFXGame.pcc, read offline with conversation-scan): `SFXHeavyWeapon.PutDownWeapon` throws the weapon away when it is
+  out of ammo, `gameconfig.DropHeavyWeaponOnHolster`, or `bTossOnWeaponSwitch` in single player, and otherwise does nothing (no
+  put-down state: clearing the flag would leave a switch stuck), and `BioPlayerController.SwitchWeapon` calls it on the heavy
+  weapon in hand after every switch, even one TO it (a heavy weapon drawn from an empty hand would be thrown at once). A carried
+  heavy weapon is loadout group 5 (`SFXEngine.PlayerLoadoutGroups` / `PlayerLoadoutWeapons`, saved by `SFXSaveGame.SavePlayer`).
+  **Kept:** an answer handler on `PutDownWeapon` skips it for the player's heavy weapon: a switch to it (always, setting or not),
+  else the switch is made next tick by the game's immediate one, `BioPawn.SetWeaponImmediately` (the target from
+  `SwitchWeapon`'s `oWpn`, else the inventory's `PendingWeapon`; none: on the back); an empty one is still thrown away. So a
+  slot's grab no longer refuses with a heavy weapon in hand (`switchLosesHeld` only with heavyLoot off). **Let go**
+  (`heavy_loot::LetGo`): only a weapon the grip held; the grip opened with the right hand in its back zone (the back grab's
+  zone) puts it on the back (`SetWeaponImmediately(None)`); anywhere else it falls: `BioPawn.TossWeapon(weapon, the hand's
+  velocity over the last 0.1 s, at most 5 m/s)`, the game's `SFXDroppedPickup` moved to the hand (or just before the first
+  wall on the line from the eyes) in `SetPickupMesh`'s post-handler, then `SFXPawn_Player.UpdatePlayerLoadoutInfo`; never under
+  the trigger (it waits). The game's own draw of another weapon after the toss (`RemoveFromInventory`'s
+  `ClientSwitchToBestWeapon`) is put away within 2 s unless the grip is closed. **Kept reachable:** the pickup's and its
+  weapon's `LifeSpan` held at 0 (`DropFrom` sets both); once it lands (`heavy_loot::Settle`), more than 1 m under the floor it
+  fell from, still falling after 4 s, or at rest over 1.9 m above that floor, it is set down 0.5 m in front of the player, at
+  most twice. The game's own toss of a heavy weapon (a pick up's swap, `GiveWeaponToPlayer`) is watched the same way. **Picked
+  up:** a new right squeeze within 0.55 m of a watched pickup, or of the game's current use target when that is a heavy
+  weapon (`SFXDroppedPickup` or the level's `SFXWeaponFactory`), is the game's own use (`BioPlayerController.TryUse`) and
+  claims the squeeze (no slot acts); the game's A still works. Haptics: the holster click at a stow or a drop, the draw click
+  at a pick up, the refusal when the game says no. Log `heavy loot:`, snapshot `holsters.heavyLoot`. Check:
+  `tools/make-heavy-loot-recording.py` (draw, stow, draw, drop, pick up, stow) on `tools/qa-combos/specs/le3-heavy-loot.json`.
 
 ## The vent
 
