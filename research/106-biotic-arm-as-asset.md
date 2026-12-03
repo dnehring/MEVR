@@ -613,5 +613,12 @@ bright instead of the arm's zones. Icons, arcs, the game's seconds and the flash
   Combat Drone) read on it, the dark disc behind each keeping the icons legible on the bright orange. With the look forced off, the
   biotic strands came back and the gauntlet faded by its own lifetime. ME1's gauntlet goes through the same `omni_tool::Request`
   (already used by the power wheel) and was not run for this.
-- **Open**: the arcs are weaker against the gauntlet's orange than against the dark armour. Whether to lighten the tech badges'
-  tint is for the owner, in the headset.
+- **Contrast on the gauntlet, deferred** (the owner, 2026-12-02, after the in-game shots: good enough for now; few players may
+  pick a tech class): the badges are tinted the gauntlet's own orange, so the arcs read weaker on it than on dark armour. The levers,
+  if it comes back: near-white icons and lit arcs (the unlit arc kept orange); a darker, wider plate (`backing` 0.85 out to r 1.45,
+  from 0.55 to 1.35); a dark outline round each glyph (the icon atlas sampled at eight offsets about 0.045 of its cell, written as
+  layer 2's alpha); a higher hover, so in stereo the badges float in front of the hologram. The composite darkens the scene by the
+  effect's alpha before adding its light (`CompositePS`: `lit * (1 - effect.a)`), so a plate or outline does cut into the gauntlet.
+  To compare them offline you need a frame of the gauntlet with nothing of ours drawn: the Tech look forced on with layers 0
+  (`mevr armfx shell tech on`, then `shell on 1 0.3 skin 0`). With the skin off, the world screens' tick puts the gauntlet away
+  ("the screen closed").
