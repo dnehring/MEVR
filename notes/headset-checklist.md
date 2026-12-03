@@ -364,7 +364,7 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
 - [ ] 2026-12-02 ME1, Ashley's (or Liara's, Kaidan's) squad chat on the Normandy, first person (session: First person dialogue
   fine-tuning; docs/systems/conversations-world.md "First person until the acted-on line"): the chat is first person; a romance
   line where she touches Shepard fades once to the 3D screen, and the rest stays there with Shepard and her together on their
-  marks (not hugging the air). Also ME2: Wilson's second conversation after First Aid on Lazarus is first person (60ea9f0c).
+  marks (not hugging the air). To reach the romance lines: tools/plot-beats/README.md (the culmination beats on John00, 11509f2a). Also ME2: Wilson's second conversation after First Aid on Lazarus is first person (60ea9f0c).
 - [ ] 2026-11-30 ME1's continuity and the walking rule (lane ME1CONT; research/69 item 49, docs/systems/conversations-world.md
   "Continuity and the walking rule on ME1"): John02 slot 83 (Anoleis on Noveria) and 86 (Benezia), `conversations = world`. Does
   anyone still snap at a line's start or a cut (watch the one speaking and anyone beside them)? Does a line that used to start
