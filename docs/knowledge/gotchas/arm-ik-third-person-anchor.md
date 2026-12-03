@@ -6,7 +6,7 @@ tags: [vrik, first-person, conversations, mod]
 status: stable
 timestamp: 2026-11-13T13:00:00Z
 generated: { by: claude-code/opus-5.5, at: 2026-11-13T13:00:00Z }
-bitten: [2026-11-09, 2026-11-13, 2026-11-16, 2026-11-18]
+bitten: [2026-11-09, 2026-11-13, 2026-11-16, 2026-11-18, 2026-11-29]
 ---
 
 # Symptom
@@ -17,6 +17,7 @@ bitten: [2026-11-09, 2026-11-13, 2026-11-16, 2026-11-18]
 | "I'm still not synced up with my body ... my body is where I was previously walking" | the council hearing after the walk with Anderson, first person (the owner, 2026-11-13: the body up to 5.7 m from the eyes for 225 of 227 s, and through the two conversations after it) |
 | `vault.ps1`: the wrists up to 1.49 m from the controllers for 35 ticks of ME2's vault; `body anchor: third person ... view 104 units` | ME2 once the floor lock ran there (lane C3, 2026-11-16): the eye solved from the pawn's floor left the animated head; its own gotcha: floor-lock-through-a-traversal-move |
 | "almost like clicks and moves Shepard to be behind cover, where it's almost magnetic"; `body anchor: third person ... view 75 units` 0.3-10 s into every crouch, back at 44 when the game stood him up | ME2 behind barriers (the owner, 2026-11-18; lanes CV2, M2W, ANC): the physical crouch crouched Shepard by the game, his animated head 45-60 units under the floor-locked view, and as the player rose before the game stood him the gap reached 75; the drawn body jumped 0.5-0.76 m back to the pawn and out again |
+| "really short" while reloading and walking backwards; `body anchor: third person ... view 78 units from Shepard's animated head` for 4.7 s | ME2, an empty magazine's reload on the stairs (the owner's report 2026-11-29-204105-LE2; the floor lock's eye height stayed 1.76-1.88 m, so the drawn body, bent as the game animated it, not the view, read short; inferred; triage 2026-12-02); not reproduced yet |
 
 # Cause
 
