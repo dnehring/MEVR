@@ -4849,6 +4849,34 @@ void CheckSequelConversationExit() {
 void CheckSceneLighting() {
     CheckClass<UBioEvtSysTrackLighting>("SFXGame.BioEvtSysTrackLighting");
     CheckField("Engine.InterpTrack", "bDisableTrack", SDK_BOOL(UInterpTrack, bDisableTrack));
+    // The light the track kept from before its key (written back to the person's environment while held).
+    CheckClass<UBioEvtSysTrackLightingInst>("SFXGame.BioEvtSysTrackLightingInst");
+    CheckClass<UInterpGroupInst>("Engine.InterpGroupInst");
+    CheckField("Engine.InterpGroupInst", "GroupActor", SDK_FIELD(UInterpGroupInst, GroupActor));
+    CheckField("SFXGame.BioEvtSysTrackLightingInst", "InitialLightingData", SDK_FIELD(UBioEvtSysTrackLightingInst, InitialLightingData));
+    long long const initial = static_cast<long long>(offsetof(UBioEvtSysTrackLightingInst, InitialLightingData));
+    auto member = [&](char const* name, long long offset, long long size) {
+        CheckPath("SFXGame.BioEvtSysTrackLightingInst", {"InitialLightingData", name}, SDK_AT(initial + offset, size));
+    };
+#define MEVR_LIGHTING_MEMBER(m) member(#m, static_cast<long long>(offsetof(FBioConvLightingData, m)), sizeof(FBioConvLightingData::m))
+    MEVR_LIGHTING_MEMBER(KeyLight_Scale_Red);
+    MEVR_LIGHTING_MEMBER(KeyLight_Scale_Green);
+    MEVR_LIGHTING_MEMBER(KeyLight_Scale_Blue);
+    MEVR_LIGHTING_MEMBER(FillLight_Scale_Red);
+    MEVR_LIGHTING_MEMBER(FillLight_Scale_Green);
+    MEVR_LIGHTING_MEMBER(FillLight_Scale_Blue);
+    MEVR_LIGHTING_MEMBER(RimLightColor);
+    MEVR_LIGHTING_MEMBER(RimLightScale);
+    MEVR_LIGHTING_MEMBER(RimLightYaw);
+    MEVR_LIGHTING_MEMBER(RimLightPitch);
+    MEVR_LIGHTING_MEMBER(RimLightControl);
+#if defined(MEVR_GAME_LE3)
+    MEVR_LIGHTING_MEMBER(LightRig);
+#endif
+#undef MEVR_LIGHTING_MEMBER
+    Sdk lock = SDK_BOOL(FBioConvLightingData, bLockEnvironment);
+    lock.offset += initial;
+    CheckPath("SFXGame.BioEvtSysTrackLightingInst", {"InitialLightingData", "bLockEnvironment"}, lock);
 }
 
 // game/SequelContinuity.inc (lane POSE1): a facing the scene sets at once is turned to by ours, written as the pawn's rotation
@@ -5339,17 +5367,27 @@ void Write(int agree, int mismatches, int notReflected) {
     std::filesystem::rename(temp, path, ec);
 }
 
-// game/DirectorGrade: the director's colour grade (the camera's copy of its camera actor's post-process and its weight), left out
-// of a conversation held in the world on all three games.
-void CheckDirectorGrade() {
-    CheckField("Engine.Camera", "CamOverridePostProcessAlpha", SDK_FIELD(ACamera, CamOverridePostProcessAlpha));
-    CheckField("Engine.Camera", "CamPostProcessSettings", SDK_FIELD(ACamera, CamPostProcessSettings));
-    CheckPath("Engine.Camera", {"CamPostProcessSettings", "Scene_Desaturation"},
-        SDK_AT(offsetof(ACamera, CamPostProcessSettings) + offsetof(FPostProcessSettings, Scene_Desaturation), sizeof(float)));
-    CheckPath("Engine.Camera", {"CamPostProcessSettings", "Scene_HighLights"},
-        SDK_AT(offsetof(ACamera, CamPostProcessSettings) + offsetof(FPostProcessSettings, Scene_HighLights), sizeof(FVector)));
-    CheckPath("Engine.Camera", {"CamPostProcessSettings", "Scene_Shadows"},
-        SDK_AT(offsetof(ACamera, CamPostProcessSettings) + offsetof(FPostProcessSettings, Scene_Shadows), sizeof(FVector)));
+// game/SceneLighting's Watch and its write-back: a person's light environment (all three games).
+void CheckLightEnvironment() {
+    CheckClass<UBioDynamicLightEnvironmentComponent>("Engine.BioDynamicLightEnvironmentComponent");
+    CheckField("Engine.Actor", "AllComponents", SDK_FIELD(AActor, AllComponents));
+    CheckField("Engine.BioDynamicLightEnvironmentComponent", "KeyLightScale", SDK_FIELD(UBioDynamicLightEnvironmentComponent, KeyLightScale));
+    CheckField("Engine.BioDynamicLightEnvironmentComponent", "FillLightScale", SDK_FIELD(UBioDynamicLightEnvironmentComponent, FillLightScale));
+    CheckField("Engine.BioDynamicLightEnvironmentComponent", "RimLightColor", SDK_FIELD(UBioDynamicLightEnvironmentComponent, RimLightColor));
+    CheckField("Engine.BioDynamicLightEnvironmentComponent", "RimLightScale", SDK_FIELD(UBioDynamicLightEnvironmentComponent, RimLightScale));
+    CheckField("Engine.BioDynamicLightEnvironmentComponent", "RimLightYaw", SDK_FIELD(UBioDynamicLightEnvironmentComponent, RimLightYaw));
+    CheckField("Engine.BioDynamicLightEnvironmentComponent", "RimLightPitch", SDK_FIELD(UBioDynamicLightEnvironmentComponent, RimLightPitch));
+    CheckField("Engine.BioDynamicLightEnvironmentComponent", "RimLightControl", SDK_FIELD(UBioDynamicLightEnvironmentComponent, RimLightControl));
+    CheckField("Engine.BioDynamicLightEnvironmentComponent", "bLockEnvironment", SDK_BOOL(UBioDynamicLightEnvironmentComponent, bLockEnvironment));
+    CheckField("Engine.BioDynamicLightEnvironmentComponent", "bHasDirtyInterpProperties",
+        SDK_BOOL(UBioDynamicLightEnvironmentComponent, bHasDirtyInterpProperties));
+    CheckField("Engine.BioDynamicLightEnvironmentComponent", "LastFrameWeight_Cinematic",
+        SDK_FIELD(UBioDynamicLightEnvironmentComponent, LastFrameWeight_Cinematic));
+    CheckField("Engine.BioDynamicLightEnvironmentComponent", "LastFrameWeight_Exploration",
+        SDK_FIELD(UBioDynamicLightEnvironmentComponent, LastFrameWeight_Exploration));
+#if defined(MEVR_GAME_LE3)
+    CheckField("Engine.BioDynamicLightEnvironmentComponent", "CinematicLightRig", SDK_FIELD(UBioDynamicLightEnvironmentComponent, CinematicLightRig));
+#endif
 }
 
 } // namespace
@@ -5386,7 +5424,7 @@ bool Run(hook::Context& context) {
     CheckSkeleton();
     CheckFunctions();
     CheckParams();
-    CheckDirectorGrade();
+    CheckLightEnvironment();
 #if defined(MEVR_GAME_LE3)
     CheckLe3PhysicalCover();
     CheckLe3EngineAccess();

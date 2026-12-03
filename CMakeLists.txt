@@ -815,8 +815,6 @@ set(MEVR_MOD_SOURCES
     src/game/GalaxyRay.hpp
     src/game/DepthOfFieldHold.cpp
     src/game/SceneLighting.cpp
-    src/game/DirectorGrade.cpp
-    src/game/DirectorGrade.hpp
     src/game/DepthOfFieldHold.hpp
     src/game/PoseCovers.cpp
     src/game/PoseCovers.hpp

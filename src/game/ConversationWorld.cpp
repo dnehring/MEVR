@@ -30,11 +30,11 @@
 #include "engine/XrToUnreal.hpp"
 #include "game/ConsoleRequest.hpp"
 #include "game/ConversationWalk.hpp"
-#include "game/DirectorGrade.hpp"
 #include "game/GalaxyDump.hpp"
 #include "game/HandCalibration.hpp"
 #include "game/Player.hpp"
 #include "game/SceneAction.hpp"
+#include "game/SceneLighting.hpp"
 #include "game/SceneWaits.hpp"
 #include "game/SequelConversationWorld.hpp"
 #include "game/SquadWeapons.hpp"
@@ -400,8 +400,6 @@ struct Settings {
     bool bodyWithPlayer = true;
     // The on-foot near plane kept while the world view is held (worldNearPlane = 1; 0: the director's, which clips what is near).
     bool nearPlane = true;
-    // The director's colour grade left out of the held view (worldGrade = 0; 1: kept, the room regraded at every shot).
-    bool gradeOff = true;
     // The script's black screen during a held moment becomes a dip from black only when what it covered is within this
     // far of the player (worldDipWithinM, metres; negative: any change in view, the rule until 2026-11-10). People shown at
     // the far end of a hall appear without a blink.
@@ -539,7 +537,6 @@ void RefreshSettings() {
     }
     s.camera = number("worldCamera", 0.0f, 0.0f, 1.0f) != 0.0f;
     s.nearPlane = number("worldNearPlane", 1.0f, 0.0f, 1.0f) != 0.0f;
-    s.gradeOff = number("worldGrade", 0.0f, 0.0f, 1.0f) == 0.0f;
     s.dipWithinM = number("worldDipWithinM", 8.0f, -1.0f, 1000.0f);
     if (auto const text = ini::Get(loaded.file, "Cinematics", "worldLegs")) {
         s.legsStand = ini::Lower(ini::Trim(*text)) != "walk";
@@ -955,8 +952,6 @@ CameraHold gCameraHold;
 // under the player, the player's own body, "the assets near me" (the owner, 2026-11-10). While the world view is held the
 // on-foot plane is written back after the camera's update, before the draw.
 bool gNearHold = false;
-// The director's colour grade left out of the held view (game/DirectorGrade, [Cinematics] worldGrade = 0), set with gNearHold.
-bool gGradeHold = false;
 float gFootNear = 10.0f;      // the plane on foot (read there each camera update)
 float gDrawnNear = -1.0f;     // the plane the last conversation-mode frame was drawn with (after ours; the live audit's)
 std::optional<vr::floor::State> gFloorNow;  // the headset's eyes above the real floor, as the last tick had it (the audit's eye height)
@@ -1014,9 +1009,6 @@ void OnUpdateCamera(ue3::Object* camera, ue3::Function* /*function*/, void* /*pa
             gDirected.ms = GetTickCount64();
         }
         if (directed || MomentHeld()) {
-            if (gGradeHold && MomentHeld()) {
-                director_grade::LeaveOut(camera, "moment");  // a matinee's camera on foot grades as a conversation's does
-            }
             gPov.location = reinterpret_cast<float*>(pov->location);
             gPov.rotation = pov->rotation;
             gPov.fov = pov->fov;
@@ -1092,9 +1084,6 @@ void OnUpdateCamera(ue3::Object* camera, ue3::Function* /*function*/, void* /*pa
             if (gCameraHold.writes++ == 0) {
                 log::Info("convo: the game's camera held at the player's place too (culling, streaming, sound follow it)");
             }
-        }
-        if (gGradeHold) {
-            director_grade::LeaveOut(camera, "convo");
         }
         if (gNearHold) {
             ue3::Object* const local = gBodyLocalPlayer.Read<ue3::Object*>(controller).value_or(nullptr);
@@ -6456,7 +6445,6 @@ void StopWorld(Link const& link, char const* why) {
     gStayMs = 0;
     gCameraHold.on = false;
     gNearHold = false;
-    gGradeHold = false;
     DofBack();
     if (gPublished && link.publish != nullptr) {
         link.publish(nullptr);
@@ -7070,7 +7058,6 @@ cw::State MomentState(std::uint64_t now) {
     }
     gCameraHold.on = gSettings.camera && state.holdRender != 0;
     gNearHold = gSettings.nearPlane && !gNearPlaneOff && state.holdRender != 0;
-    gGradeHold = gSettings.gradeOff && state.holdRender != 0;
     gCameraHold.location = {static_cast<float>(gC.hold.x), static_cast<float>(gC.hold.y), static_cast<float>(gC.hold.z)};
     gCameraHold.rotation = gC.holdRotation;
     gCameraHold.fov = gC.holdFov;
@@ -9064,7 +9051,6 @@ void EndRide(Link const& link, char const* why) {
     gRomance.on = false;
     gCameraHold.on = false;
     gNearHold = false;
-    gGradeHold = false;
     ++gC.cut;  // the dip over the hand-over (the host's FootCut: no scene held)
     if (link.publish != nullptr) {
         cw::State state;
@@ -9438,11 +9424,17 @@ void Tick(double deltaSeconds, Link const& link) {
     }
     gCameraHold.on = gSettings.camera && state.holdRender != 0;
     gNearHold = gSettings.nearPlane && !gNearPlaneOff && state.holdRender != 0;
-    gGradeHold = gSettings.gradeOff && state.holdRender != 0;
     gCameraHold.location = {static_cast<float>(gC.hold.x), static_cast<float>(gC.hold.y), static_cast<float>(gC.hold.z)};
     gCameraHold.rotation = gC.holdRotation;
     gCameraHold.fov = gC.holdFov;
     DofOff();
+    if (state.holdRender != 0) {
+        // The people's light logged as it changes (game/SceneLighting; research/le2-conversations-in-world.md 20.1a): ME1 has no
+        // director's lighting track, so here it only measures what relights them (the owner's Eden Prime report, 2026-12-02).
+        std::vector<ue3::Object*> people{pawn};
+        for (Tracked const& t : gC.actors) people.push_back(t.actor);
+        scene_lighting::Watch(people, "convo");
+    }
     link.publish(&state);
     gPublished = true;
     ++gWorldTicks;

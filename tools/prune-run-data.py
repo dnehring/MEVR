@@ -10,6 +10,8 @@ make a new session, so the data stays a few days deep.
 What goes (without --apply it only lists):
   sessions\\<run>       a run's folder whose newest file is older than --sessions-days, except the newest --keep runs and
                         any run an open stretch names (sessions\\*-current.json: its backup is what restore.ps1 puts back)
+  sessions\\<run>\\backup the copy of the game's folders in any other run once its newest file is --backup-hours old
+                        (default 2): 1.2-1.6 GB a run, never read again once the stretch is restored
   snapshots             files (and folders) older than --media-days (never recordings: named ones are replay inputs;
                         never perf captures: small, and cited as measurements)
 
@@ -105,6 +107,7 @@ def main():
     ap.add_argument("--sessions-days", type=float, default=3)
     ap.add_argument("--keep", type=int, default=20, help="the newest runs always kept")
     ap.add_argument("--media-days", type=float, default=7)
+    ap.add_argument("--backup-hours", type=float, default=2, help="a closed run's backup folder goes after this")
     ap.add_argument("--root", default=os.path.join(os.environ.get("LOCALAPPDATA", ""), "MEVR"))
     a = ap.parse_args()
     if not os.environ.get("LOCALAPPDATA") and a.root == "MEVR":
@@ -123,6 +126,17 @@ def main():
             if os.path.normcase(os.path.abspath(path)) in protect:
                 continue
             doomed.append((path, size))
+        # A closed run's backup (a copy of the game's Win64 and ASI folders, 1.2-1.6 GB) is dead weight: restore.ps1
+        # only ever puts back the open stretch's. 108 runs in 3 days kept 129 GB of them (2026-12-03), so they go after
+        # --backup-hours whatever the run's age; the run's logs and evidence stay for --sessions-days.
+        doomed_runs = {p for p, _ in doomed}
+        for path, _, newest, _ in runs:
+            backup = os.path.join(path, "backup")
+            if path in doomed_runs or not os.path.isdir(backup):
+                continue
+            if os.path.normcase(os.path.abspath(path)) in protect or newest > now - a.backup_hours * 3600:
+                continue
+            doomed.append((backup, newest_and_size(backup)[1]))
     else:
         print("prune: an open stretch could not be read: no run folder deleted")
 
