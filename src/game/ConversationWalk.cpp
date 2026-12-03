@@ -263,7 +263,7 @@ int TriggerMode(int settingMode) {
     return gSwitches.triggers.value_or(settingMode);
 }
 
-Blocker BlockerBetween(ue3::Object* tracer, ue3::Vector const& from, ue3::Vector const& to) {
+Blocker BlockerBetween(ue3::Object* tracer, ue3::Vector const& from, ue3::Vector const& to, std::optional<ue3::Vector> extent) {
     Blocker out;
     ue3::Function* const fn = gTrace.Get();
     double const dx0 = static_cast<double>(to.x) - from.x, dy0 = static_cast<double>(to.y) - from.y, dz0 = static_cast<double>(to.z) - from.z;
@@ -273,6 +273,7 @@ Blocker BlockerBetween(ue3::Object* tracer, ue3::Vector const& from, ue3::Vector
         ue3::Params p(ue3::runtime::Get(), fn);
         if (!p.Valid() || !p.Set("TraceStart", start) || !p.Set("TraceEnd", to)) return out;
         p.SetBool("bTraceActors", true);
+        if (extent && !p.Set("Extent", *extent)) return out;
         if (!ue3::runtime::Call(tracer, fn, p)) return out;
         ue3::Object* const actor = p.Return<ue3::Object*>().value_or(nullptr);
         std::optional<ue3::Vector> const hit = p.Get<ue3::Vector>("HitLocation");

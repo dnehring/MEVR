@@ -86,3 +86,7 @@
 ## 2026-12-02
 * **Create**: [The host reuses one effect frame, and a field its per-frame reset forgets keeps the first frames' values](gotchas/vfx-frame-field-not-cleared.md), after the biotic arm's badges hung where the arm had been for four rounds of the owner's feedback.
 * **Create**: [A scripted controller's guessed angle bends the drawn wrist](gotchas/test-pose-wrist-bent.md), after the owner's second report of a bent wrist the same day; `tools/arm-pose-solve.py` solves the test poses.
+
+## 2026-12-03
+* **Create**: [A line says clear where a person can't pass, and the game's AI refuses a walk it has no path for](gotchas/line-clear-is-not-person-clear.md), after Ashley stayed at the door in the owner's play and in three runs (research/110).
+* **Create**: [Quitting ME1 with a conversation up can fault in the game's own DisableMode](gotchas/teardown-disablemode-null-read.md), after it ended two walk-in runs' quits (research/110 section 10; research/36 had it 6 times since 2026-11-12).

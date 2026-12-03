@@ -4,6 +4,7 @@
 #include "core/ik/Inertial.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -34,7 +35,36 @@ struct Request {
     // when the lock began (the face's bones still the animation's, so the lip sync goes on) and lets the blend carry it into the
     // animation's pose once the walk-in has arrived: the walk is skipped, never walked on the spot.
     bool walkInHold = false;
+    // Each walk-in's way chosen by the scene's adapter (worldPoseWalkIn = walk, research/110: cw::JudgeWalkIn) through Choose; until it
+    // chooses (its next tick), or for a body it never chooses for, the body stands held until the walk arrives (WalkIn::Stand).
+    // Overrides walkInHold.
+    bool walkInChoose = false;
 };
+
+// What the pose does with a walk-in (the root lock's span): Lock draws it on the spot (the legs stepping where the person stands);
+// Hold holds the body as drawn at its start for at most 2 s (walkInHold); Stand holds it until the walk arrives; Release lets the
+// lock go (the walk plays as the game made it, its jump absorbed by the blend); Carry is Lock while the adapter moves the pawn along
+// the way in step with the walk (the legs step, the pawn travels).
+enum class WalkIn : std::uint8_t { Lock, Hold, Stand, Release, Carry };
+char const* Name(WalkIn way);
+
+// The walk-in under way (or the last one) of a published mesh, component space (flat: z 0): where its pelvis started and ends (the
+// lock's anchor), how far it still is from there, the progress (0 at the start, 1 there, never back), its time, its way. Game thread.
+struct WalkView {
+    std::uint64_t serial = 0;   // the lock's number for this mesh (Choose names it)
+    bool locked = false;        // the walk still under way
+    ik::Vec3 start;             // the pelvis where the walk started
+    ik::Vec3 anchor;            // ... where it ends (the person's place before the jump)
+    double startUnits = 0.0;    // start to anchor
+    double nowUnits = 0.0;      // the pelvis now to the anchor
+    double progress = 0.0;
+    double walkS = 0.0;
+    WalkIn way = WalkIn::Lock;
+    bool chosen = false;        // Choose named this walk
+};
+std::optional<WalkView> Walk(ue3::Object const* mesh);
+// The way for walk `serial` of this mesh from its next pose on; false when that walk isn't the mesh's latest.
+bool Choose(ue3::Object const* mesh, std::uint64_t serial, WalkIn way);
 // Game thread: from the next call on; Clear stops the stage (every pose the engine's again at once: a blend under way is dropped).
 void Publish(Request request);
 void Clear();
@@ -74,6 +104,14 @@ struct PersonStats {
     std::uint64_t heldPoses = 0;    // poses drawn held (Request::walkInHold)
     std::uint64_t holdReleases = 0;
     double maxHoldGapUnits = 0.0;   // the widest gap a hold's end left to the blend
+    // The walk-in's ways (research/110): the seconds the legs stepped on the spot (Lock with the animation's pelvis walking: the bug
+    // the owner saw, 2026-12-03), and the drawn feet's travel meanwhile; the seconds stood (Stand) and carried (Carry); the locks let go
+    // (Release).
+    double onSpotS = 0.0;
+    double onSpotFootUnits = 0.0;
+    double standS = 0.0;
+    double carryS = 0.0;
+    std::uint64_t walkReleases = 0;
 };
 struct Stats {
     std::vector<PersonStats> people;

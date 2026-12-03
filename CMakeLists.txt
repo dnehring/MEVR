@@ -486,6 +486,8 @@ set(MEVR_MOD_SOURCES
     src/core/vr/SceneTrailRing.hpp
     src/core/vr/StageOnce.cpp
     src/core/vr/StageOnce.hpp
+    src/core/vr/WalkIn.cpp
+    src/core/vr/WalkIn.hpp
     src/core/vr/ArmShell.cpp
     src/core/vr/ArmShell.hpp
     src/core/vr/WalkGuard.cpp
@@ -1749,6 +1751,8 @@ if (MEVR_BUILD_TESTS)
         src/core/vr/SceneTrailRing.cpp
         tests/StageOnceTests.cpp
         src/core/vr/StageOnce.cpp
+        tests/WalkInTests.cpp
+        src/core/vr/WalkIn.cpp
         tests/WalkGuardTests.cpp
         src/core/vr/WalkGuard.cpp
         tests/KnockdownTests.cpp

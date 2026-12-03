@@ -1532,9 +1532,14 @@ These unblock the most: almost every other entry gets smaller once they land.
   or anywhere for all but the squad) or past a wall it is a real move, walked with the game's AI or carried out of the player's sight,
   never on a way past the player (`cw::WalkPassesPlayer`); ME1's re-face for the player runs wherever he stands. Offline over the census
   (`tools/stage-once-plan.py`): of ME2's 1,040 re-stages 545 dropped (3 of them the camera's cheats), 359 real moves, 136 in scenes the
-  scans have no stage for; ME3's 544 judged only by the walk-in that comes with them (no stage nodes in its scans). A walk-in under the
-  root lock may be held still instead of walked on the spot (`worldPoseWalkIn = hold`, an A/B, off). Keys on in the world mode, for
-  the owner's yes (docs/systems/conversations-world.md "Stage once").
+  scans have no stage for; ME3's 544 judged only by the walk-in that comes with them (no stage nodes in its scans). A line's walk-in
+  is walked for real, never on the spot (2026-12-03, the owner's report, research/110; `worldPoseWalkIn = walk`, core
+  `cw::JudgeLineWalkIn` in `core/vr/WalkIn`, all three games): carried to the scene's mark in step with the walk when the way
+  matches it (0.6 to 1.6 times), as made out of sight, else stood still until it arrives; ME1 stands (no carry), and a mark its
+  AI and the engine's walking can't reach (a box the person's width) is taken once out of the player's sight (Ashley's culmination,
+  verified on the fake headset); offline on ME2 the legs on the spot 2,157 s to 0, 81 walk-ins carried; on Lazarus 3.85 s on
+  the spot (the feet 8 m) under `lock` to 0 under `walk`, the carry not yet seen in a run; `lock` and `hold` stay as A/Bs. Keys
+  on in the world mode, for the owner's yes (docs/systems/conversations-world.md "Stage once").
   The seat is the scene's (2026-12-01, the owner's ask of Jacob's meeting on Lazarus, research/le2-conversations-in-world.md
   section 24): a seat or crouch whose scene place for Shepard is past "where he stands" takes the player there under the seat's
   own dip (core `cw::SeatAtScenePlace`, the sequels' `SeatToScenePlace`; `[Cinematics] worldSeatAtMark` 1, `mevr convo seatmark`);

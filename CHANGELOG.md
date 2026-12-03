@@ -7,6 +7,13 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **First-person conversations, all three games: people who walk into a scene now really walk, never on the spot.** A character
+  whose line starts with a walk is moved to where the scene sends them in step with their own walk, turning onto the way and
+  ending facing as the scene has them. One with nowhere to go stands still until the walk is over instead of stepping in place,
+  and one you can't see plays the walk as the game made it. Fixed (Mass Effect 1): Ashley stayed at the door of Shepard's quarters
+  in the romance scene instead of walking over; she now reaches Shepard, walking where a person can get through, and otherwise
+  put in her place once you look away (never moved while you watch). `[Cinematics] worldPoseWalkIn = lock` brings back the old
+  behaviour.
 - **The squad's power wheel (the right stick click) now switches your squadmates' weapons too.** Each squadmate's weapons sit
   in a band of their own beyond their powers, marked differently from the powers, with the one they hold edged in orange.
   Reach out to one, or push the right stick all the way toward it and hold a moment, and press A. The wheel's light now comes

@@ -41,9 +41,12 @@ struct ContinuitySettings {
     // similar location in the conversation's space dropped, a real one walked or carried out of sight. worldStageOnce (1),
     // worldStageOnceSimilarM (2), worldStageOnceMarginM (1.5), worldStageOnceSpaceMinM (2).
     cw::StageOnceLimits stageOnce;
-    // A line's walk-in under the root lock: played on the spot (lock, POSE1's) or held still and blended into its arrival (hold):
-    // worldPoseWalkIn = lock | hold (an A/B for the owner; lock by default).
+    // A line's walk-in under the root lock (research/110): `walk` (the default since 2026-12-03, the owner: realistic walks, never on
+    // the spot) judges each one (cw::JudgeLineWalkIn: carried to the scene's mark, stood until it arrives, or played as the game made it out
+    // of the player's sight); `lock` plays it on the spot (POSE1's); `hold` holds it at most 2 s (STAGE1's A/B). worldPoseWalkIn;
+    // worldWalkInRatioMin (0.6), worldWalkInRatioMax (1.6), worldWalkInAuthored (1).
     bool walkInHold = false;
+    cw::LineWalkInLimits walkIn;
     std::uint64_t ms = 0;
 };
 ContinuitySettings gContinuity;
@@ -54,7 +57,8 @@ std::optional<bool> gCheatsOverride;     // `mevr convo cheats drop|keep|auto`
 std::optional<bool> gRestageOverride;    // `mevr convo restage on|off|auto` (the out-of-sight deferral, facings and places)
 std::optional<bool> gRootLockOverride;   // `mevr convo rootlock on|off|auto`
 std::optional<bool> gStageOnceOverride;  // `mevr convo stageonce on|off|auto`
-std::optional<bool> gWalkInHoldOverride; // `mevr convo walkin hold|lock|auto`
+std::optional<std::string> gWalkInOverride; // `mevr convo walkin walk|hold|lock|auto`
+bool gWalkInCanary = false;  // `mevr convo walkin canary on|off`: each carry aimed 2 m off its mark (the broken run: the arrival check must catch it)
 
 void ReadContinuitySettings() {
     std::uint64_t const now = GetTickCount64();
@@ -113,9 +117,22 @@ void ReadContinuitySettings() {
     c.stageOnce.targetDeg = number(L"worldStageOnceTargetDeg", 30.0, 0.0, 90.0);
     {
         wchar_t text[16] = {};
-        vr::settings_file::String(L"Cinematics", L"worldPoseWalkIn", L"lock", text, static_cast<DWORD>(std::size(text)), path.c_str());
-        c.walkInHold = gWalkInHoldOverride.value_or(std::wstring_view(text) == L"hold");
+        vr::settings_file::String(L"Cinematics", L"worldPoseWalkIn", L"walk", text, static_cast<DWORD>(std::size(text)), path.c_str());
+        std::string mode;
+        for (wchar_t const* p = text; *p != 0; ++p) mode.push_back(static_cast<char>(*p & 0x7F));
+        mode = gWalkInOverride.value_or(ini::Lower(ini::Trim(mode)));
+        c.walkInHold = mode == "hold";
+        c.walkIn.on = mode != "hold" && mode != "lock";
+        c.walkIn.markUnits = c.restageKeepUnits;
+        c.walkIn.minRatio = number(L"worldWalkInRatioMin", 0.6, 0.0, 5.0);
+        c.walkIn.maxRatio = number(L"worldWalkInRatioMax", 1.6, 0.0, 10.0);
+        c.walkIn.authored = number(L"worldWalkInAuthored", 1.0, 0.0, 1.0) != 0.0;
     }
+}
+
+// worldPoseWalkIn as it stands (the logs').
+char const* WalkInModeName() {
+    return gContinuity.walkIn.on ? "walk" : gContinuity.walkInHold ? "hold" : "lock";
 }
 
 bool StageOnceOn() {
@@ -139,6 +156,22 @@ std::optional<bool> OutOfSight(ue3::Object* actor, ue3::Vector const& place) {
     std::optional<HeadPose> const headPose = HeadPoseOf(actor);
     ik::Vec3 const top = headPose ? headPose->at : ik::Vec3{place.x, place.y, place.z + 70.0};
     return !seen(top) && !seen(ik::Vec3{place.x, place.y, place.z});
+}
+
+// Whether any of these world points is in the player's sight (the same cone as OutOfSight); nullopt without a view.
+std::optional<bool> AnySeen(std::initializer_list<ik::Vec3> points) {
+    auto const frame = view_anchor::Current();
+    if (!frame || !vr::host_view::Latest().valid) return std::nullopt;
+    XrPosef const& head = frame->head;
+    ik::Quat const toHead = ik::Conjugate({head.orientation.x, head.orientation.y, head.orientation.z, head.orientation.w});
+    double const cone = std::cos(gContinuity.viewConeDeg * (3.14159265358979323846 / 180.0));
+    for (ik::Vec3 const& p : points) {
+        XrVector3f const t = engine::ToTracking(*frame, engine::UnrealVector{p.x, p.y, p.z});
+        ik::Vec3 const v = ik::Rotate(toHead, {t.x - head.position.x, t.y - head.position.y, t.z - head.position.z});
+        double const l = ik::Length(v);
+        if (l > 1e-6 && -v.z / l >= cone) return true;
+    }
+    return false;
 }
 
 bool PoseBlendOn() {
@@ -253,6 +286,25 @@ struct PersonMotion {
     bool wayLogged = false;
     std::optional<double> lastDroppedYaw;  // the stage's last facing dropped (it repeats a word for a few ticks)
     unsigned shuffles = 0, real = 0, facingsDropped = 0, facingsRetargeted = 0, facingsLogged = 0, restagesLogged = 0;
+    std::optional<double> markYaw;  // the facing the stage gave with its last ask (the facing for its node)
+    // The walk-in under way (research/110): engine/ScenePose's walk number, its verdict, a carry's way, turn and progress.
+    struct WalkInRun {
+        std::uint64_t serial = 0;
+        std::uint64_t startMs = 0;
+        bool decided = false;
+        bool still = false;      // judged a pose off the pawn that doesn't walk (drawn where the person stands, as before)
+        bool done = false;
+        bool finishing = false;  // a carry whose walk ended just short: the last centimetres eased onto the mark
+        cw::LineWalkInVerdict verdict;
+        ue3::Vector from{}, to{};
+        ue3::Vector mark{};          // the scene's mark (where it is measured against: `to` is where a pawn stands on it)
+        double leftAtWalkEnd = 0.0;  // how far from `to` the pawn was when the walk ended (the finishing glide's way)
+        double startYaw = 0.0;
+        std::optional<double> endYaw;
+        double progress = 0.0;
+        double p0 = 0.0;  // the walk's progress when it was judged (held till then): the rest of the walk carries the whole way
+    } walkIn;
+    unsigned walkIns = 0, carried = 0, stood = 0, authored = 0;
 };
 struct SceneMotion {
     std::uint32_t serial = 0;
@@ -286,6 +338,8 @@ struct SceneMotion {
     std::optional<ik::Vec3> lastEyes;
     double eyesVx = 0.0, eyesVy = 0.0;
     cw::StageOnceTally stageOnce;
+    cw::LineWalkInTally walkIns;  // research/110
+    unsigned walkInLogged = 0;
 };
 SceneMotion gMotion;
 bool gScenePosePublished = false;
@@ -466,6 +520,7 @@ bool StageOnceStep(ue3::Object* actor, PersonMotion& pm, ue3::Vector const& plac
         cw::RestageVerdict const v = cw::JudgeRestage(f, limits);
         gMotion.stageOnce.Count(v);
         pm.stageAt = to;
+        pm.markYaw = YawDeg(rot);  // (the withheld placement applies its facing this tick: the facing for that node; a walk-in's end)
         if (v.kind == cw::Restage::Same) return cw::FacingForAnotherPlace(Cw(k->at), Cw(*pm.stageAt), limits) || pm.pendingReal;
         std::string const detail = std::format("the stage asks it onto a node {:.2f} m from its last, {:.2f} m from its home{}: {} ({}{})",
             v.stageMoveUnits / 100.0, v.homeUnits / 100.0,
@@ -501,6 +556,226 @@ bool StageOnceStep(ue3::Object* actor, PersonMotion& pm, ue3::Vector const& plac
         }
     }
     return cw::FacingForAnotherPlace(Cw(k->at), Cw(*pm.stageAt), limits) || pm.pendingReal;
+}
+
+// ---- Walk-ins (research/110) -------------------------------------------------------------------------------------------------------
+// A line's gesture whose root starts the body metres off its pawn and walks it back: each judged as it starts walking (cw::JudgeLineWalkIn)
+// and kept to its end: carried to the scene's mark (the pawn moved in step with the walk's progress while engine/ScenePose's root
+// lock pins the body to it), stood (held until the walk arrives; played as made as soon as nobody sees it), or played as made out of
+// the player's sight. worldPoseWalkIn = walk.
+bool WalkInOn() {
+    return gContinuity.walkIn.on && PoseBlendOn() && gContinuity.rootLock.on && gRootLockOverride.value_or(true);
+}
+
+// Where the scene sends the person, when that isn't where it stands: a place waiting (a real move's, or POSE1's deferred one), else
+// the stage's node for it (not for the squad nor someone the circle placed: their places are the player's formation's).
+std::optional<ue3::Vector> WalkInMark(ue3::Object* actor, PersonMotion const& pm, ue3::Vector const& place) {
+    if (pm.pendingPlace) return pm.pendingPlace;
+    if (!pm.stageAt || IsSquad(actor) || CircleTouched(actor)) return std::nullopt;
+    if (FlatUnits(*pm.stageAt, place) <= gContinuity.walkIn.markUnits) return std::nullopt;
+    return pm.stageAt;
+}
+
+void LogWalkIn(PersonMotion const& pm, double atS, std::int32_t entry, std::uint64_t nowMs, char const* what, std::string const& detail) {
+    NoteTrailEvent(nowMs, pm.name, what, detail);
+    if (gMotion.walkInLogged++ < 40) {
+        log::Info("conversation world: walk-in: {} at {:.1f} s (entry {}, shot {}): {}", pm.name, atS, entry, gShots, detail);
+    }
+}
+
+// A carry's end: on its mark (eased there when the walk ended a little short), or cut short (another walk began, SetLocation refused,
+// the walk ended far short): the rest of the way is the re-stage rule's (put there out of sight, else the game's AI after a wait).
+void EndCarry(ue3::Object* actor, PersonMotion& pm, bool arrived, char const* why, double atS, std::int32_t entry, std::uint64_t nowMs) {
+    PersonMotion::WalkInRun& w = pm.walkIn;
+    auto const now = player::Location(actor);
+    double const left = now ? FlatUnits(*now, w.mark) : -1.0;  // (flat, from the scene's mark: the property's measure)
+    double const walkedS = static_cast<double>(nowMs - w.startMs) / 1000.0;
+    double const way = FlatUnits(w.from, w.to);
+    gMotion.walkIns.Ended(arrived, std::max(0.0, left));
+    if (arrived && left > 50.0) {
+        // The property: a carried walk-in ends on the scene's mark (within half a metre). Never in a good run; the canary's.
+        log::Warn("conversation world: walk-in: {} OFF ITS MARK: arrived {:.0f} cm from where the scene sends it{}", pm.name, left,
+            gWalkInCanary ? " (mevr convo walkin canary)" : "");
+    }
+    if (!arrived) {
+        pm.pendingPlace = w.to;
+        pm.pendingPlaceMs = nowMs;
+        pm.pendingReal = true;
+        pm.pendingYaw = w.endYaw;
+        pm.wayLogged = false;
+    }
+    pm.facing = {};  // (the facing drawn is the carry's: the next look takes it as it is)
+    pm.have = false;
+    w.done = true;
+    w.finishing = false;
+    LogWalkIn(pm, atS, entry, nowMs, arrived ? "walk-in arrived" : "walk-in cut short",
+        arrived ? std::format("arrived after {:.1f} s ({:.2f} m, {:.2f} m/s; {:.0f} cm left when the walk ended, eased on): {:.0f} cm from "
+                              "the scene's mark", walkedS, way / 100.0, walkedS > 0.0 ? way / 100.0 / walkedS : 0.0, w.leftAtWalkEnd, left)
+                : std::format("{} at {:.0f}% of its way, {:.2f} m from its mark: the rest is the re-stage rule's (out of sight, else the game's "
+                              "AI after {:.1f} s)", why, w.progress * 100.0, left / 100.0, gContinuity.facingLimits.outOfSightWaitS));
+}
+
+// One person's walk-in this tick (after StageOnceStep): true while a carry moves it (its walk is ours: the facing rules follow it).
+bool WalkInStep(ue3::Object* actor, PersonMotion& pm, ue3::Vector const& place, ue3::Rotator const& rot, double atS, std::int32_t entry,
+    std::uint64_t nowMs) {
+    if (!WalkInOn() || !player::IsBioPawn(actor)) return false;
+    ue3::Object* const mesh = PersonMesh(actor);
+    std::optional<engine::scene_pose::WalkView> const view = mesh != nullptr ? engine::scene_pose::Walk(mesh) : std::nullopt;
+    if (!view) return false;
+    PersonMotion::WalkInRun& w = pm.walkIn;
+    if (view->serial != w.serial) {
+        if (w.serial != 0 && !w.done && w.decided && w.verdict.way == cw::LineWalkInWay::Carry) {
+            EndCarry(actor, pm, false, "another walk began", atS, entry, nowMs);
+        }
+        w = {};
+        w.serial = view->serial;
+        w.startMs = nowMs;
+    }
+    if (w.done) return false;
+    // A carry's last centimetres after its walk ended (the walk arrives a little before its pelvis is back on the anchor).
+    if (w.finishing) {
+        double const left = FlatUnits(place, w.to);
+        double const stepUnits = 150.0 * std::clamp(static_cast<double>(nowMs - w.startMs) / 1000.0, 0.0, 0.05);  // (dt-free: at most 7.5 cm)
+        if (left <= 3.0 || left <= stepUnits) {
+            PutPersonAt(actor, w.to, w.endYaw.value_or(YawDeg(rot)));
+            EndCarry(actor, pm, true, "", atS, entry, nowMs);
+            return false;
+        }
+        double const f = std::min(1.0, 7.5 / left);
+        ue3::Vector const next{place.x + static_cast<float>((w.to.x - place.x) * f), place.y + static_cast<float>((w.to.y - place.y) * f),
+            place.z + static_cast<float>((w.to.z - place.z) * f)};
+        if (!PutPersonAt(actor, next, w.endYaw.value_or(YawDeg(rot)))) EndCarry(actor, pm, false, "SetLocation refused", atS, entry, nowMs);
+        return true;
+    }
+    if (!w.decided) {
+        if (!view->locked) {
+            w.done = true;  // over before it walked: a pop the lock held
+            return false;
+        }
+        if (view->progress < 0.03) {
+            // Not walking (yet): the body stands held (ScenePose's default); a pose off the pawn that stays put is drawn where the
+            // person stands, as before the walk-ins' rule, and judged again if it starts walking.
+            if (!w.still && view->walkS >= 0.3) {
+                engine::scene_pose::Choose(mesh, view->serial, engine::scene_pose::WalkIn::Lock);
+                w.still = true;
+            }
+            return false;
+        }
+        // Judged as it starts walking: where it starts and ends in the world, its mark, the way's walls and the player, the sight.
+        ik::Affine const toWorld = engine::skeleton::LocalToWorld(mesh);
+        ik::Vec3 const from = ik::TransformPoint(toWorld, view->start);
+        ik::Vec3 const to = ik::TransformPoint(toWorld, view->anchor);
+        std::optional<ue3::Vector> const mark = WalkInMark(actor, pm, place);
+        cw::LineWalkInFacts f;
+        f.standsAt = Cw(place);
+        if (mark) f.mark = Cw(*mark);
+        f.walkFrom = {from.x, from.y, from.z};
+        f.walkTo = {to.x, to.y, to.z};
+        f.pawn = true;
+        std::string wall;
+        if (mark) {
+            // Could the person get through: a box nearly its width swept at its centre's height over the flat way (a BlockingVolume
+            // stops a pawn but not a line; SetLocation's steps don't sweep, so a carry would cross one), research/110.
+            ue3::Object* const cylinder = gPawnCylinder.Read<ue3::Object*>(actor).value_or(nullptr);
+            float const radius = cylinder != nullptr ? gCylinderRadius.Read<float>(cylinder).value_or(34.0f) : 34.0f;
+            float const half = cylinder != nullptr ? gCylinderHeight.Read<float>(cylinder).value_or(90.0f) : 90.0f;
+            Blocker const b = BlockerBetween(actor, ue3::Vector{place.x, place.y, place.z}, ue3::Vector{mark->x, mark->y, place.z},
+                ue3::Vector{radius * 0.9f, radius * 0.9f, half * 0.5f});
+            f.blocked = !b.name.empty();
+            wall = b.name;
+            f.passesPlayer = gDrawnEyes && cw::WalkPassesPlayer(Cw(place), Cw(*mark), {gDrawnEyes->x, gDrawnEyes->y, gDrawnEyes->z},
+                {gMotion.eyesVx, gMotion.eyesVy, 0.0}, std::max(gSettings.clearUnits, 50.0));
+        }
+        f.personSeen = !OutOfSight(actor, place).value_or(false);
+        f.startSeen = AnySeen({from, ik::Vec3{from.x, from.y, from.z + 80.0}}).value_or(true);
+        cw::LineWalkInVerdict const v = cw::JudgeLineWalkIn(f, gContinuity.walkIn);
+        w.verdict = v;
+        w.decided = true;
+        gMotion.walkIns.Count(v);
+        ++pm.walkIns;
+        engine::scene_pose::WalkIn const pose = v.way == cw::LineWalkInWay::Carry ? engine::scene_pose::WalkIn::Carry
+            : v.way == cw::LineWalkInWay::Authored ? engine::scene_pose::WalkIn::Release : engine::scene_pose::WalkIn::Stand;
+        engine::scene_pose::Choose(mesh, view->serial, pose);
+        std::string const walk = std::format("a {:.2f} m walk ({:.1f} s, {:.0f}% in)", v.walkUnits / 100.0, view->walkS, view->progress * 100.0);
+        if (v.way == cw::LineWalkInWay::Carry) {
+            ++pm.carried;
+            w.p0 = view->progress;
+            w.progress = view->progress;
+            w.from = place;
+            w.to = *mark;
+            w.mark = *mark;
+            {
+                // A node on the floor (half a pawn's height under where a pawn stands on it, as ME1's stage marks): carried to where the
+                // pawn stands on it, never down into the floor along the way.
+                ue3::Object* const cylinder = gPawnCylinder.Read<ue3::Object*>(actor).value_or(nullptr);
+                float const half = cylinder != nullptr ? gCylinderHeight.Read<float>(cylinder).value_or(90.0f) : 90.0f;
+                float const below = place.z - w.to.z;
+                if (below > half * 0.5f && below < half * 1.6f) w.to.z += half;
+            }
+            if (gWalkInCanary) {
+                w.to.x += 200.0f;  // the broken run: aimed 2 m off (the arrival is measured against w.mark)
+            }
+            w.startYaw = YawDeg(rot);
+            bool const waiting = pm.pendingPlace && FlatUnits(*pm.pendingPlace, *mark) < 1.0;
+            w.endYaw = waiting ? pm.pendingYaw : pm.markYaw;
+            if (waiting) {
+                pm.pendingPlace.reset();  // (the carry takes the place that waited)
+                pm.pendingReal = false;
+            }
+            pm.homeAt = *mark;  // (where it goes: its home from now)
+            LogWalkIn(pm, atS, entry, nowMs, "walk-in carried",
+                std::format("{}: carried to its mark {:.2f} m away (the way over the walk {:.2f}), turned {:+.0f} deg onto the way{}", walk,
+                    v.wayUnits / 100.0, v.ratio, v.turnDeg, w.endYaw ? std::format(", then to the scene's facing there ({:.0f} deg)", *w.endYaw) : ""));
+        } else {
+            ++(v.way == cw::LineWalkInWay::Authored ? pm.authored : pm.stood);
+            std::string why = cw::Name(v.why);
+            if (v.why == cw::LineWalkInWhy::Blocked && !wall.empty()) why += " (" + wall + ")";
+            if (mark && v.why != cw::LineWalkInWhy::NoMark) why += std::format(", {:.2f} m (the way over the walk {:.2f})", v.wayUnits / 100.0, v.ratio);
+            LogWalkIn(pm, atS, entry, nowMs, v.way == cw::LineWalkInWay::Authored ? "walk-in as made" : "walk-in stood",
+                v.way == cw::LineWalkInWay::Authored
+                    ? std::format("{}: out of the player's sight (it and where the walk starts): played as the game made it ({})", walk, why)
+                    : std::format("{}: {}: it stands until the walk arrives{}", walk, why,
+                          gContinuity.walkIn.authored ? " (played as made once nobody sees it)" : ""));
+        }
+    }
+    if (w.verdict.way == cw::LineWalkInWay::Carry) {
+        if (!view->locked) {
+            // The walk has arrived (its pelvis back on where it stood): the last centimetres eased on, or the rest left to the rule.
+            if (w.progress >= 0.85) {
+                w.finishing = true;
+                w.leftAtWalkEnd = FlatUnits(place, w.to);
+                return true;
+            }
+            EndCarry(actor, pm, false, "the walk ended early", atS, entry, nowMs);
+            return false;
+        }
+        w.progress = std::max(w.progress, view->progress);
+        double const p = std::clamp((w.progress - w.p0) / std::max(1e-3, 1.0 - w.p0), 0.0, 1.0);
+        cw::Vec3 const at = cw::CarryPlace(Cw(w.from), Cw(w.to), p);
+        double const yaw = cw::CarryYaw(w.startYaw, w.verdict.turnDeg, w.endYaw, p);
+        if (!PutPersonAt(actor, ue3::Vector{static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.z)}, yaw)) {
+            ++gMotion.walkIns.refused;
+            engine::scene_pose::Choose(mesh, view->serial, engine::scene_pose::WalkIn::Stand);
+            EndCarry(actor, pm, false, "SetLocation refused", atS, entry, nowMs);
+            return false;
+        }
+        return true;
+    }
+    // A Stand taken over by the walk as made once nobody sees the person nor where the walk is now.
+    if (w.verdict.way == cw::LineWalkInWay::Stand && gContinuity.walkIn.authored && view->locked) {
+        ik::Affine const toWorld = engine::skeleton::LocalToWorld(mesh);
+        ik::Vec3 const nowAt = ik::TransformPoint(toWorld, view->start + (view->anchor - view->start) * view->progress);
+        bool const personSeen = !OutOfSight(actor, place).value_or(false);
+        bool const walkSeen = AnySeen({nowAt, ik::Vec3{nowAt.x, nowAt.y, nowAt.z + 80.0}}).value_or(true);
+        if (cw::StandBecomesAuthored(personSeen, walkSeen, gContinuity.walkIn)) {
+            engine::scene_pose::Choose(mesh, view->serial, engine::scene_pose::WalkIn::Release);
+            w.verdict.way = cw::LineWalkInWay::Authored;
+            ++gMotion.walkIns.standToAuthored;
+            LogWalkIn(pm, atS, entry, nowMs, "walk-in as made", std::format("out of the player's sight {:.1f} s in ({:.0f}% of the walk): played as "
+                                                                           "the game made it from here", view->walkS, view->progress * 100.0));
+        }
+    }
+    return false;
 }
 
 // After the camera's update (OnUpdateCamera, the last thing before the frame is drawn): the facing, then the property and the trail.
@@ -580,9 +855,12 @@ void ContinuityAfterCamera(ue3::Object* controller) {
         auto rot = player::Rotation(actor);
         auto const place = player::Location(actor);
         if (!rot || !place) continue;
-        bool const walking = CircleWalking(actor) || TrackMovedLately(actor, 500);
         // Stage once: the stage's new ask judged where the person stands; whether its facings are another place's.
         bool const forAnotherPlace = StageOnceOn() && StageOnceStep(actor, pm, *place, *rot, at, entry, nowMs);
+        // A line's walk-in (research/110): carried to the scene's mark, stood, or played as made out of sight. A carry is a walk: the
+        // facing follows it, and a place waiting waits for its end.
+        bool const carrying = WalkInStep(actor, pm, *place, *rot, at, entry, nowMs);
+        bool const walking = CircleWalking(actor) || TrackMovedLately(actor, 500) || carrying;
         // The facing (BioPawns: ME3's stunt actors keep their authored composition).
         if (facingOn && player::IsBioPawn(actor)) {
             cw::FacingFacts facts;
@@ -1001,6 +1279,7 @@ void ContinuityTick(std::vector<ue3::Object*> const& people, ue3::Object* pawn) 
     request.rootLock = gContinuity.rootLock;
     if (gRootLockOverride) request.rootLock.on = *gRootLockOverride;
     request.walkInHold = gContinuity.walkInHold;
+    request.walkInChoose = WalkInOn();  // research/110: each walk-in's way is WalkInStep's
     for (ue3::Object* const actor : people) {
         if (actor == nullptr || actor == pawn || !ue3::runtime::IsAlive(actor) || !IsPerson(actor) ||
             gActorHiddenRead.ReadBool(actor).value_or(false)) {
@@ -1048,6 +1327,53 @@ std::string PoseBlendText() {
 
 std::string WriteTrail(char const* why, std::uint32_t ended = 0);  // (below; `ended`: the scene that just ended, kept in the ring)
 
+// The walk-ins' line for a scene (research/110: the end, `mevr convo walkin`): how each was judged, the carries' ends, and the pose's
+// seconds per way (engine/ScenePose): `on the spot` is the bug the owner saw (0 under worldPoseWalkIn = walk).
+struct WalkInPose {
+    double onSpotS = 0.0, onSpotFootUnits = 0.0, standS = 0.0, carryS = 0.0;
+    std::uint64_t releases = 0;
+};
+WalkInPose WalkInPoseSums() {
+    WalkInPose w;
+    for (engine::scene_pose::PersonStats const& p : engine::scene_pose::GetStats().people) {
+        w.onSpotS += p.onSpotS;
+        w.onSpotFootUnits += p.onSpotFootUnits;
+        w.standS += p.standS;
+        w.carryS += p.carryS;
+        w.releases += p.walkReleases;
+    }
+    return w;
+}
+std::string WalkInText() {
+    cw::LineWalkInTally const& t = gMotion.walkIns;
+    WalkInPose const w = WalkInPoseSums();
+    std::string people;
+    for (auto const& [actor, pm] : gMotion.people) {
+        if (pm.walkIns == 0) continue;
+        people += std::format("{}{}: {} (carried {}, stood {}, as made {})", people.empty() ? "" : "; ", pm.name, pm.walkIns, pm.carried, pm.stood,
+            pm.authored);
+    }
+    return std::format("worldPoseWalkIn {} (worldWalkInRatioMin {:.2f}, worldWalkInRatioMax {:.2f}, worldWalkInAuthored {}); {} walk-ins: carried "
+                       "to their marks {} ({:.1f} m in all, the way over the walk {:.2f} to {:.2f}; on the mark {}, cut short {}, SetLocation "
+                       "refused {}, at most {:.0f} cm left when a walk ended), stood {}, as made out of sight {} (of them from a stand {}); "
+                       "not carried: no mark {}, no pawn {}, a wall {}, past the player {}, the mark much nearer {}, much farther {}; the pose: "
+                       "on the spot {:.2f} s (the feet {:.0f} cm), stood {:.2f} s, carried {:.2f} s, let go {}{}{}",
+        WalkInModeName(), gContinuity.walkIn.minRatio, gContinuity.walkIn.maxRatio, gContinuity.walkIn.authored ? "on" : "off", t.walks, t.carried,
+        t.carriedUnits / 100.0, t.carried > 0 ? t.minRatio : 0.0, t.carried > 0 ? t.maxRatio : 0.0, t.arrived, t.cutShort, t.refused,
+        t.maxArrivalUnits, t.stood, t.authored, t.standToAuthored, t.noMark, t.notPawn, t.blocked, t.pastPlayer, t.wayShort, t.wayLong,
+        w.onSpotS, w.onSpotFootUnits, w.standS, w.carryS, w.releases, people.empty() ? "" : "; ", people);
+}
+std::string WalkInAuditFields(bool mine) {
+    cw::LineWalkInTally const t = mine ? gMotion.walkIns : cw::LineWalkInTally{};
+    WalkInPose const w = mine ? WalkInPoseSums() : WalkInPose{};
+    return std::format(", \"walkInMode\": \"{}\", \"walkIns\": {}, \"walkInsCarried\": {}, \"walkInsArrived\": {}, \"walkInsCutShort\": {}, "
+                       "\"walkInsRefused\": {}, \"walkInMaxArrivalCm\": {:.0f}, \"walkInsStood\": {}, \"walkInsAsMade\": {}, "
+                       "\"walkInsNoMark\": {}, \"walkInsBlocked\": {}, \"walkInsPastPlayer\": {}, \"walkInsWayShort\": {}, \"walkInsWayLong\": {}, "
+                       "\"walkInOnSpotS\": {:.2f}, \"walkInOnSpotFootCm\": {:.0f}, \"walkInStandS\": {:.2f}, \"walkInCarryS\": {:.2f}",
+        WalkInModeName(), t.walks, t.carried, t.arrived, t.cutShort, t.refused, t.maxArrivalUnits, t.stood, t.authored, t.noMark, t.blocked,
+        t.pastPlayer, t.wayShort, t.wayLong, w.onSpotS, w.onSpotFootUnits, w.standS, w.carryS);
+}
+
 // Stage once's line for a scene (the end, `mevr convo stageonce`).
 std::string StageOnceText() {
     cw::StageOnceTally const& t = gMotion.stageOnce;
@@ -1076,7 +1402,7 @@ std::string StageOnceJson() {
         mine && gMotion.space.have ? gMotion.space.radiusUnits / 100.0 : -1.0, mine ? t.asks : 0u, mine ? t.same : 0u, mine ? t.shuffles : 0u,
         mine ? t.home : 0u, mine ? t.real : 0u, mine ? t.distant : 0u, mine ? t.outOfSpace : 0u, mine ? t.blocked : 0u, mine ? t.realUnseen : 0u,
         mine ? t.realWalked : 0u, mine ? t.realWaitedForWay : 0u, mine ? t.facingsDropped : 0u, mine ? t.facingsRetargeted : 0u,
-        gContinuity.walkInHold ? "hold" : "lock");
+        WalkInModeName());
 }
 
 // The scene's end (game/SequelConversationWorld's End).
@@ -1103,7 +1429,8 @@ void ContinuityEnd(char const* /*why*/) {
             ik::inertial::Name(gContinuity.blend.method), people.empty() ? std::string("nobody sampled") : people);
         if (gScenePosePublished || gMotion.published) {
             log::Info("conversation world: pose blend: conversation {}: {} (walk-ins: worldPoseWalkIn {})", gC.serial, PoseBlendText(),
-                gContinuity.walkInHold ? "hold" : "lock");
+                WalkInModeName());
+            log::Info("conversation world: walk-ins: conversation {}: {}", gC.serial, WalkInText());
         }
         log::Info("conversation world: stage once: conversation {}: {}", gC.serial, StageOnceText());
     }
@@ -1132,7 +1459,7 @@ std::string ContinuityAuditFields() {
         mine ? gMotion.cheats : 0u, mine ? gMotion.deferred : 0u, mine ? gMotion.unseen : 0u, mine ? gMotion.timedOut : 0u,
         mine ? gMotion.placeDeferred : 0u, mine ? gMotion.placeUnseen : 0u, mine ? gMotion.placeWalked : 0u,
         mine ? gMotion.unseenJumps : 0u, mine ? gMotion.stageOnce.shuffles : 0u, mine ? gMotion.stageOnce.real : 0u,
-        mine ? gMotion.stageOnce.facingsDropped : 0u);
+        mine ? gMotion.stageOnce.facingsDropped : 0u) + WalkInAuditFields(mine);
 }
 std::string ContinuityRecordJson() {
     return "{" + ContinuityAuditFields() + std::format(", \"facing\": {}, \"poseBlend\": {}, \"poseBlendKind\": \"{}\", \"cameraCheats\": {}, "
@@ -1363,13 +1690,15 @@ std::optional<std::string> ContinuityConsole(std::string const& a) {
     }
     if (a.rfind("walkin", 0) == 0) {
         std::string const v = word(6);
-        if (v == "hold" || v == "lock") gWalkInHoldOverride = v == "hold";
-        if (v == "auto") gWalkInHoldOverride.reset();
+        if (v == "walk" || v == "hold" || v == "lock") gWalkInOverride = v;
+        if (v == "canary on" || v == "canary off") gWalkInCanary = v == "canary on";
+        if (v == "auto") gWalkInOverride.reset();
         gContinuity.ms = 0;
         ReadContinuitySettings();
-        return std::format("conversation world: a line's walk-in under the root lock: {} ({}): {}", gContinuity.walkInHold ? "held still and blended "
-                           "into its arrival (hold)" : "played on the spot (lock)", gWalkInHoldOverride ? "mevr convo walkin" : "[Cinematics] worldPoseWalkIn",
-            PoseBlendText());
+        return std::format("conversation world: a line's walk-in under the root lock: {} ({}): {}; {}",
+            gContinuity.walkIn.on ? "carried to the scene's mark, stood, or played as made out of sight (walk)"
+            : gContinuity.walkInHold ? "held still and blended into its arrival (hold)" : "played on the spot (lock)",
+            gWalkInOverride ? "mevr convo walkin" : "[Cinematics] worldPoseWalkIn", WalkInText(), PoseBlendText());
     }
     if (a == "motion") {
         return std::format("conversation world: motion this scene: {}", ContinuityRecordJson());

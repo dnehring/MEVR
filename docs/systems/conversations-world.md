@@ -700,15 +700,27 @@ the sequels' adapter in `game/SequelContinuity.inc`, `StageOnceStep`; ME1 has no
   another place's). Our own puts (`NoteMovedByUs` within 0.5 s) and
   gradual turns are never touched. (The first game run dropped them all, and the faces meant for the player pointed further from
   him than with the stage's own facings: research section 22.6.)
-- **A line's walk-in under the root lock** (an A/B for the owner, not the default): `[Cinematics] worldPoseWalkIn = lock | hold`,
-  `mevr convo walkin lock|hold|auto`. `lock` (POSE1's) draws the walk-in on the spot, the legs stepping where the person stands;
-  `hold` (`engine/ScenePose`'s `Request::walkInHold`) holds the body as drawn when the lock began (the face's bones still the
-  animation's) while the animation's pelvis still walks (at most 2 s), then the blend carries it into the animation's pose. The pose
-  blend's line now says how long the locks held and how far the drawn feet moved meanwhile (`root locks N (..., N s, the feet moving
-  N cm meanwhile; walk-ins held N poses, N ends, the widest blended in N cm)`).
+- **A line's walk-in: a real walk to the scene's mark, never on the spot** (2026-12-03, the owner's report of people walking in
+  place and Ashley left at the door; research/110; all three games): `[Cinematics] worldPoseWalkIn = walk` (the default). Each
+  walk-in the root lock catches is judged once by the core's `cw::JudgeLineWalkIn` (`core/vr/WalkIn`): **carried** when the scene
+  sends the person to a mark (stage once's pending place or stage node, past 0.5 m) whose way is 0.6 to 1.6 times the walk's
+  (`worldWalkInRatioMin`/`Max`), with no wall and not past the player: the walk plays while the pawn moves to the mark in step with
+  it, turned onto the way, the scene's facing at the end, the arrival measured against the mark (`OFF ITS MARK` past 50 cm);
+  **as made** when the person and the walk's start are both out of sight (`worldWalkInAuthored` 1); else **stood** still until the
+  walk arrives (no legs stepping), as made once out of sight. ME1 stands or plays as made (no carry: its withheld placements are its
+  AI walks: the mark lifted to a pawn's height; when the AI doesn't move the person in 1 s the engine's walking takes over, but only
+  where a box the person's width finds the way clear (`conversation_walk::BlockerBetween(..., extent)`: a line misses a mesh within a
+  pawn's width, gotchas/line-clear-is-not-person-clear); a mark no walk can make is taken once the person is out of the player's
+  sight (`KeepForUnseen` / `TakeUnseenMark`, `worldRestageMoves`, the conversation's owner included; never a move in view).
+  Ashley's culmination: the AI refuses her 7 m walk, a static mesh stands 1.3 m along it, and she is put on her mark unseen). `lock` (POSE1's, on the spot) and `hold` (still at most 2 s, then blended; `engine/ScenePose`'s
+  `Request::walkInHold`) remain as A/Bs: `mevr convo walkin walk|lock|hold|auto`; `mevr convo walkin canary on` (sequels) aims each
+  carry 2 m off, so the arrival check must fire. Logs `conversation world: walk-in: ...` / `convo: walk-in: ...` and the end line
+  `walk-ins: conversation N: ...` (the seconds on the spot: 0 under `walk`); the audit's `walkIn*` fields. The pose blend's line
+  says how long the locks held and how far the drawn feet moved meanwhile (`root locks N (..., N s, the feet moving N cm meanwhile;
+  walk-ins held N poses, N ends, the widest blended in N cm)`).
 - **Keys** (`[Cinematics]`, read only while a conversation is held in the world, on by default there): `worldStageOnce` (1),
   `worldStageOnceSimilarM` (2), `worldStageOnceMarginM` (1.5), `worldStageOnceSpaceMinM` (2), `worldStageOnceTargetDeg` (30),
-  `worldPoseWalkIn` (lock); and POSE1's
+  `worldPoseWalkIn` (walk), `worldWalkInRatioMin` (0.6), `worldWalkInRatioMax` (1.6), `worldWalkInAuthored` (1); and POSE1's
   `worldRestageKeepM`, `worldRestageWaitS`, `worldRestageViewDeg`. With `worldStageOnce = 0` POSE1's layer is as it was (its
   bystander re-stages and the facings eased). Console `mevr convo stageonce [on|off|auto]` (the A/B; prints the scene's tally).
 - **Logs**: `conversation world: stage once: conversation N: the conversation's space round N places ...`, per decision `...: <who>
@@ -799,7 +811,8 @@ read the same way (`[Cinematics]`, `[Cinematics.LE1]` over it), on by default in
   placement under the 30-unit jump that moves someone faster than a body (past max(8 units, 3 m/s), not the engine's own movement,
   which the pawn's velocity explains). A stage's mark someone would walk to (`worldWalk`; the stage's or a placement kept back, not
   the circle's, the squad's, a seat's, nor the owner's) is taken at once while out of the player's sight (`worldRestageMoves`), walked
-  to as before otherwise.
+  to as before otherwise; a walk to a stage's mark that can't be made (the AI refused, a person-wide box blocked, the engine's walking
+  stalled; the owner's included) is taken once the person is out of sight (since 2026-12-03, research/110 section 8).
 - **The walking rule** (the sequels' since lane WALK1, "Walking in the sequels' held scenes" above): `cw::DecideWalk` holds the stick,
   besides the wheel, the latch and the seat (ME1's), during the game's black screen or fade and 1.5 s after, while a lift or ride
   moves him, and while a scene action has his hands; the circle (`worldMoveLeashM` 4) follows a walk-and-talk (`cw::FollowSceneWalk`

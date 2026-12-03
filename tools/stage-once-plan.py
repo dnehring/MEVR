@@ -61,6 +61,10 @@ STEP_CMS = 30.0         # the animation's pelvis moving faster than this under t
 WALK_CMS = 80.0         # ... faster than this: a walk's pace (a walk-in at about 3 m/s, a slow walk 1 m/s)
 POP_CMS = 400.0         # ... faster than this is a pop, not a walk (the layer's worldPoseSpeedMS)
 HOLD_MAX_S = 2.0        # engine/ScenePose's hold: at most this long (worldPoseWalkIn hold)
+WALKIN_MIN_RATIO = 0.6  # worldWalkInRatioMin (cw::WalkInLimits): the way to the mark over the walk's length at least this ...
+WALKIN_MAX_RATIO = 1.6  # worldWalkInRatioMax: ... and at most this, else the legs and the travel part company
+WALKIN_MIN_CM = 40.0    # a walk shorter than this is a step: stood
+CLEAR_CM = 50.0         # a way this near the player passes him (WalkPassesPlayer's clearance)
 
 
 def flat(a, b):
@@ -234,13 +238,16 @@ def space_of(walk, places):
 def stand_pass(walk, judge_key):
     """Stage once along the graph (the first way through): where each person stands (its first node, then only where a real move took
     it), each re-stage judged from there (`judge_key(key, stand_node)` -> verdict), and each later facing key marked when it is for a
-    place the person doesn't stand at. Returns {(line, actor, t): verdict} and the facing keys' marks."""
+    place the person doesn't stand at. Returns {(line, actor, t): verdict} and the facing keys' marks (and in `walk['standBefore']`
+    where each person stands as each line begins: the walk-ins' rule)."""
     by_line = collections.defaultdict(list)
     for k in walk['keys']:
         by_line[k['line']].append(k)
     stand_out, verdicts, marks = {}, {}, []
+    walk['standBefore'] = {}
     for n, before in walk['order']:
         stand = dict(stand_out.get(before, {}))
+        walk['standBefore'][n] = dict(stand)
         for k in sorted(by_line.get(n, []), key=lambda k: k['t']):
             actor = k['actor']
             if pc.is_shepard(actor):
@@ -349,6 +356,77 @@ def off_place_facings(marks, places):
     return off
 
 
+def walkin_way(walk_cm, mark_cm, blocked, past_player, pawn=True):
+    """cw::JudgeLineWalkIn without the sight test (offline nobody looks): ('carry' | 'stand', why, ratio). A Stand plays as the game made
+    it in the game whenever the person and the walk's start are out of the player's sight."""
+    if mark_cm is None or mark_cm <= KEEP_M * 100.0:
+        return 'stand', 'no mark', None
+    ratio = mark_cm / walk_cm if walk_cm >= WALKIN_MIN_CM else float('inf')
+    if not pawn:
+        return 'stand', 'no pawn', ratio
+    if blocked:
+        return 'stand', 'blocked', ratio
+    if past_player:
+        return 'stand', 'past the player', ratio
+    if ratio < WALKIN_MIN_RATIO:
+        return 'stand', 'way short', ratio
+    if ratio > WALKIN_MAX_RATIO:
+        return 'stand', 'way long', ratio
+    return 'carry', 'mark', ratio
+
+
+def walkin_ways(walk, verdicts, places, doors):
+    """Each walk-in (a root lock whose animation walks) under worldPoseWalkIn = walk (research/110, cw::JudgeLineWalkIn): its mark (the
+    stage's node for the person when that isn't where it stands: the re-stage that came with it, else its last facing key's node),
+    the way's length over the walk's, a door on the way, the way past Shepard's node; the lock gains walkIn, walkInWhy, markCm,
+    ratio."""
+    pos = {n: i for i, (n, _) in enumerate(walk['order'])}
+    keys = collections.defaultdict(list)
+    for k in walk['keys']:
+        if k['node']:
+            keys[k['actor']].append((pos.get(k['line'], -1), k['t'], k['node']))
+    for v in keys.values():
+        v.sort()
+    shepard = sorted((pos.get(k['line'], -1), k['t'], k['node']) for k in walk['keys'] if k['node'] and pc.is_shepard(k['actor']))
+
+    def latest(entries, p, t):
+        best = None
+        for e in entries:
+            if (e[0], e[1]) <= (p, t):
+                best = e
+        return best
+
+    for l in walk['locks']:
+        if l['stepping'] < 0.1:
+            continue  # a pop the lock held, no walk
+        p = pos.get(l['line'], -1)
+        v = next((v for v in verdicts if v['line'] == l['line'] and v['actor'] == l['actor'] and abs(v['t'] - l['t']) <= TIE_S), None)
+        stand_node = (v or {}).get('stand') or walk.get('standBefore', {}).get(l['line'], {}).get(l['actor'])
+        if v and v['kind'] == 'real':
+            node = v['node']
+        elif v and v['kind'] in ('shuffle', 'camera'):
+            node = stand_node  # dropped: the person keeps its place, so the walk ends where it stands (the game's "no mark")
+        else:
+            node = (latest(keys[l['actor']], p, l['t'] + TIE_S) or (None, None, None))[2]
+        mark_cm = None
+        blocked = past = False
+        if node and stand_node and node in places and stand_node in places:
+            a, b = places[stand_node], places[node]
+            mark_cm = flat(a, b)
+            blocked = any(between and gap <= DOOR_M * 100.0 for gap, between in (near_segment((d[1], d[2]), a, b) for d in doors))
+            s = latest(shepard, p, l['t'] + TIE_S)
+            if s and s[2] in places:
+                past = near_segment(places[s[2]], a, b)[0] < CLEAR_CM
+        elif v and v.get('proxy') and v.get('moveM') is not None:
+            mark_cm = v['moveM'] * 100.0  # (no stage places: the walk-in's own length stands for the move: a carry at ratio 1)
+        elif not places:
+            l.update(walkIn='unknown', walkInWhy='no stage places', markCm=None, ratio=None)
+            continue
+        way, why, ratio = walkin_way(l['cm'], mark_cm, blocked, past)
+        l.update(walkIn=way, walkInWhy=why, markCm=round(mark_cm, 1) if mark_cm is not None else None,
+                 ratio=round(ratio, 2) if ratio not in (None, float('inf')) else ratio and 99.0)
+
+
 # ---- Every scene ---------------------------------------------------------------------------------------------------------------
 
 def judge_scene(conv, pops, walk, stage, doors, similar_m, margin_m):
@@ -415,6 +493,7 @@ def plan_scene(game, name, conv, lines, anims, tick, stage, doors, similar_m, ma
     for l in walk['locks']:
         v = next((v for v in verdicts if v['line'] == l['line'] and v['actor'] == l['actor'] and abs(v['t'] - l['t']) <= TIE_S), None)
         l['restage'] = v['kind'] if v else 'none'
+    walkin_ways(walk, verdicts, places, doors)
     return {
         'id': f'{game}:{key}', 'key': key, 'lines': len(walk['nodes']), 'space': space and {'radiusM': round(space['radius'] / 100.0, 2), 'people': space['people']},
         'restages': len(restages), 'kinds': dict(collections.Counter(v['kind'] for v in verdicts)),
@@ -491,6 +570,22 @@ def summarise(rows):
     out.append(f'  worldPoseWalkIn hold instead: the body held still {still:.0f} s in all (each at most {HOLD_MAX_S:.0f} s), then blended into '
                f'its arrival; walking on the spot left past the cap {sum(left):.0f} s in {sum(1 for x in left if x > 0)} walk-ins (lock: '
                f'{sum(wh):.0f} s in {len(walking)})')
+    # worldPoseWalkIn walk (research/110): each walk-in carried to its mark, or stood (played as made when out of sight).
+    judged = [l for l in stepping if l.get('walkIn')]
+    ways = collections.defaultdict(lambda: [0, 0.0])
+    for l in judged:
+        k = 'carry' if l['walkIn'] == 'carry' else f'{l["walkIn"]}: {l["walkInWhy"]}'
+        ways[k][0] += 1
+        ways[k][1] += l['stepping']
+    carried = sorted(l['ratio'] for l in judged if l['walkIn'] == 'carry')
+    qr = (lambda f: carried[min(len(carried) - 1, int(f * len(carried)))]) if carried else (lambda f: 0.0)
+    marked = sorted(l['ratio'] for l in judged if l.get('ratio') is not None)
+    out.append(f'worldPoseWalkIn walk: {len(judged)} walk-ins judged; ' + ', '.join(f'{k} {n} ({s:.0f} s)' for k, (n, s) in
+               sorted(ways.items(), key=lambda kv: -kv[1][0])) + f'; the legs on the spot 0 s (lock: {sum(held):.0f} s)')
+    out.append(f'  carried: the way over the walk median {qr(0.5):.2f} (10% {qr(0.1):.2f}, 90% {qr(0.9):.2f}), the ways '
+               f'{sum(l["markCm"] for l in judged if l["walkIn"] == "carry") / 100.0:.0f} m in all; every walk-in with a mark: the ratio '
+               + ', '.join(f'{lo}-{hi} {sum(1 for r in marked if lo <= r < hi)}' for lo, hi in ((0, 0.3), (0.3, 0.6), (0.6, 1.0), (1.0, 1.6),
+                                                                                                (1.6, 3.0), (3.0, 99.5))))
     return out
 
 

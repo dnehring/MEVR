@@ -87,7 +87,11 @@ struct Blocker {
     std::string name;     // empty: nothing
     double units = -1.0;
 };
-Blocker BlockerBetween(ue3::Object* tracer, ue3::Vector const& from, ue3::Vector const& to);
+// `extent` (half sizes): a box swept instead of a line, for "could a person get through": a BlockingVolume stops a pawn's cylinder but
+// not a zero-extent line (UE3's defaults), and a doorway's jamb stands within a person's width of the line (research/110: Ashley's
+// fallback walk stopped 1.3 m in where the line said clear).
+Blocker BlockerBetween(ue3::Object* tracer, ue3::Vector const& from, ue3::Vector const& to,
+    std::optional<ue3::Vector> extent = std::nullopt);
 
 // The floor under a point: a trace straight down from 1 m above to 3 m below it, level geometry first, then (`actors`) actors too
 // (a lift's floor is an InterpActor). `box`: last, a small box swept down (a floor that blocks only non-zero-extent traces, as the

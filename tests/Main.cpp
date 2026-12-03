@@ -12706,6 +12706,8 @@ int RunContinuityLe1Tests();
 int RunSceneTrailRingTests();
 // tests/StageOnceTests.cpp: one place per person for a first-person conversation (lane STAGE1; core/vr/StageOnce).
 int RunStageOnceTests();
+// tests/WalkInTests.cpp: a line's walk-in carried to the scene's mark, stood, or played as made out of sight (research/110).
+int RunWalkInTests();
 // tests/WalkGuardTests.cpp: the walk's guard and audit, one for the three games, and the ledge fix (lane WALK2; core/vr/WalkGuard).
 int RunWalkGuardTests();
 // tests/SoundPlaceTests.cpp: where sounds come from on foot (research/69 A1).
@@ -12986,6 +12988,7 @@ int main() {
     gFailures += RunContinuityLe1Tests();
     gFailures += RunSceneTrailRingTests();
     gFailures += RunStageOnceTests();
+    gFailures += RunWalkInTests();
     gFailures += RunWalkGuardTests();
     gFailures += RunSoundPlaceTests();
     gFailures += RunGuiEventsTests();

@@ -19,6 +19,7 @@
 #include "core/vr/SceneContinuity.hpp"
 #include "core/vr/SceneTrailRing.hpp"
 #include "core/vr/StageOnce.hpp"
+#include "core/vr/WalkIn.hpp"
 #include "core/vr/SettingsFile.hpp"
 #include "engine/BonePose.hpp"
 #include "engine/GameAdapter.hpp"
@@ -822,8 +823,9 @@ struct Blocker {
     double units = -1.0;
 };
 // (One for the three games since lane WALK2: game/ConversationWalk's, the walk guard's walls' line.)
-Blocker BlockerBetween(ue3::Object* tracer, ue3::Vector const& from, ue3::Vector const& to) {
-    conversation_walk::Blocker const b = conversation_walk::BlockerBetween(tracer, from, to);
+Blocker BlockerBetween(ue3::Object* tracer, ue3::Vector const& from, ue3::Vector const& to,
+    std::optional<ue3::Vector> extent = std::nullopt) {
+    conversation_walk::Blocker const b = conversation_walk::BlockerBetween(tracer, from, to, extent);
     return {b.name, b.units};
 }
 
@@ -1205,6 +1207,7 @@ void LearnEyeFromHead(ue3::Object* pawn, ue3::Vector const& povLocation, ue3::Ro
 // 1.5 s, 0.3 m/s after.
 ue3::FieldRef gPawnCylinder{"Engine.Pawn", "CylinderComponent", ue3::kEveryGame};
 ue3::FieldRef gCylinderHeight{"Engine.CylinderComponent", "CollisionHeight", ue3::kEveryGame};
+ue3::FieldRef gCylinderRadius{"Engine.CylinderComponent", "CollisionRadius", ue3::kEveryGame};  // the walk-in carry's way (research/110)
 bool gEyeHeightOld = false;  // `mevr convo eyeheight old`: the broken run (the old easing, no held lock)
 bool gHeldWordSet = false;   // this tick said the held view's word (else Tick's end says None)
 vr::floor_lock::HeldStand gHeldStandLogged = vr::floor_lock::HeldStand::None;

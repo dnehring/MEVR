@@ -30,6 +30,7 @@ std::atomic<bool> gBroken{false};
 ik::inertial::Settings gSettings;
 ik::inertial::RootLockLimits gRootLock;
 bool gWalkInHold = false;  // Request::walkInHold (lane STAGE1)
+bool gWalkInChoose = false;  // Request::walkInChoose (research/110)
 std::uint64_t gPublishedMs = 0;
 std::uint64_t gFirstPublishMs = 0;
 std::uint64_t gRejected = 0;
@@ -61,7 +62,25 @@ struct Entry {
     double holdS = 0.0;       // this hold so far
     double holdStillS = 0.0;  // ... the animation's pelvis no longer walking
     bool holdDone = false;    // this lock's hold has ended (one hold per lock)
+    // The walk-in under the lock (research/110): its number, where it started and ends, its progress, and the way chosen for it.
+    std::uint64_t walkSerial = 0;
+    ik::Vec3 walkStart;
+    ik::Vec3 walkAnchor;
+    double walkStartUnits = 0.0;
+    double walkNowUnits = 0.0;
+    double walkProgress = 0.0;
+    double walkS = 0.0;
+    std::uint64_t chosenFor = 0;
+    WalkIn chosen = WalkIn::Lock;
 };
+
+// The way the walk under the lock takes now: the adapter's for this walk, else the request's default.
+WalkIn WayNow(Entry const& e) {
+    if (!e.lock.locked) return WalkIn::Lock;
+    if (e.chosenFor != 0 && e.chosenFor == e.walkSerial) return e.chosen;
+    if (gWalkInChoose) return WalkIn::Stand;
+    return gWalkInHold ? WalkIn::Hold : WalkIn::Lock;
+}
 // Game thread only. Made on first use (no static initializer: a game that never publishes, ME1, links none of this file).
 std::unordered_map<ue3::Object const*, Entry>& Entries() {
     static std::unordered_map<ue3::Object const*, Entry> entries;
@@ -183,6 +202,7 @@ void Publish(Request request) {
     gSettings = request.settings;
     gRootLock = request.rootLock;
     gWalkInHold = request.walkInHold;
+    gWalkInChoose = request.walkInChoose;
     gPublishedMs = GetTickCount64();
     if (gFirstPublishMs == 0) gFirstPublishMs = gPublishedMs;
     if (request.meshes.size() > static_cast<std::size_t>(kMaxPeople)) request.meshes.resize(kMaxPeople);
@@ -266,10 +286,13 @@ void AfterPose(ue3::Object* component, float /*deltaTime*/) {
         e.rawPelvis = raw;
         e.haveRaw = true;
     }
+    constexpr double kWalkingUnitsPerS = 15.0;
+    WalkIn way = WalkIn::Lock;
     if (e.pelvis >= 0 && e.pelvis < count) {
+        ik::Vec3 const raw = pose[static_cast<std::size_t>(e.pelvis)].translation;
+        ik::Vec3 const flat{raw.x, raw.y, 0.0};
         ik::inertial::RootLock const before = e.lock;
-        ik::Vec3 const shift = ik::inertial::StepRootLock(e.lock, pose[static_cast<std::size_t>(e.pelvis)].translation, stepS > 0.0 ? stepS : 0.0,
-            gRootLock);
+        ik::Vec3 shift = ik::inertial::StepRootLock(e.lock, raw, stepS > 0.0 ? stepS : 0.0, gRootLock);
         if (e.lock.locks != before.locks) {
             ++e.stats.locks;
             Absorbed a;
@@ -280,21 +303,49 @@ void AfterPose(ue3::Object* component, float /*deltaTime*/) {
             a.boneUnits = rawJump;
             a.bone = e.names[static_cast<std::size_t>(e.pelvis)];
             NoteAbsorbed(std::move(a));
+            // A new walk (research/110): where it starts and ends, its way the request's default until the adapter chooses.
+            e.walkSerial = e.lock.locks;
+            e.walkStart = flat;
+            e.walkAnchor = e.lock.anchor;
+            e.walkStartUnits = ik::Length(flat - e.lock.anchor);
+            e.walkProgress = 0.0;
+            e.walkS = 0.0;
+        }
+        if (e.lock.locked) {
+            e.walkNowUnits = ik::Length(flat - e.lock.anchor);
+            e.walkProgress = std::max(e.walkProgress, e.walkStartUnits > 1.0 ? std::clamp(1.0 - e.walkNowUnits / e.walkStartUnits, 0.0, 1.0) : 1.0);
+            e.walkS += stepS;
+        }
+        way = WayNow(e);
+        if (way == WalkIn::Release) {
+            // The walk plays as the game made it from here (out of the player's sight: the adapter's rule); the jump to the
+            // animation's place is the blend's.
+            e.lock.locked = false;
+            e.lock.anchor = flat;
+            shift = {};
+            ++e.stats.walkReleases;
         }
         if (ik::Length(shift) > 0.0) {
             for (ik::Transform& t : pose) t.translation = t.translation + shift;
             ++e.stats.lockedPoses;
             e.stats.maxLockUnits = std::max(e.stats.maxLockUnits, ik::Length(shift));
         }
-        if (e.lock.locked && stepS > 0.0) e.stats.lockedS += stepS;
+        if (e.lock.locked && stepS > 0.0) {
+            e.stats.lockedS += stepS;
+            bool const walking = rawFlatSpeed >= kWalkingUnitsPerS;
+            if (way == WalkIn::Lock && walking) e.stats.onSpotS += stepS;  // the legs stepping where the person stands
+            if (way == WalkIn::Carry) e.stats.carryS += stepS;
+        }
     }
-    // The walk-in held (Request::walkInHold, lane STAGE1): while the lock holds and the animation's pelvis still walks, the body drawn
-    // as it was when the lock began (the face's bones the animation's on it); then the blend carries it into the animation's pose.
-    // At most kHoldMaxS (a walk the stage once rule left on the spot is short; a longer one is played shifted after it).
+    // The walk-in held (Request::walkInHold, lane STAGE1; WalkIn::Stand, research/110): while the lock holds and the animation's pelvis
+    // still walks, the body drawn as it was when the lock began (the face's bones the animation's on it); then the blend carries it into
+    // the animation's pose. Hold: at most kHoldMaxS, or once the pelvis stands still. Stand: until the walk has arrived (most of the
+    // way and still), at most kStandMaxS.
     constexpr double kHoldMaxS = 2.0;
-    constexpr double kWalkingUnitsPerS = 15.0;
+    constexpr double kStandMaxS = 20.0;
     bool releasedHold = false;
-    if (gWalkInHold && e.lock.locked && !e.holdDone && e.lastDrawn.size() == static_cast<std::size_t>(count)) {
+    bool const holdWay = way == WalkIn::Hold || way == WalkIn::Stand;
+    if (holdWay && e.lock.locked && !e.holdDone && e.lastDrawn.size() == static_cast<std::size_t>(count)) {
         if (!e.holding) {
             e.holding = true;
             e.held = e.lastDrawn;
@@ -303,7 +354,9 @@ void AfterPose(ue3::Object* component, float /*deltaTime*/) {
         }
         e.holdS += stepS;
         e.holdStillS = rawFlatSpeed < kWalkingUnitsPerS ? e.holdStillS + stepS : 0.0;
-        if (e.holdS > kHoldMaxS || e.holdStillS >= 0.25) {
+        if (way == WalkIn::Stand) e.stats.standS += stepS;
+        bool const arrived = way == WalkIn::Stand ? e.walkProgress >= 0.85 && e.holdStillS >= 0.25 : e.holdStillS >= 0.25;
+        if (e.holdS > (way == WalkIn::Stand ? kStandMaxS : kHoldMaxS) || arrived) {
             e.holding = false;  // the walk-in arrived where it stops (or it is too long to hold): the lock's shifted pose from now
             e.holdDone = true;  // (once per lock)
             releasedHold = true;
@@ -385,7 +438,9 @@ void AfterPose(ue3::Object* component, float /*deltaTime*/) {
         ik::Vec3 const l = pose[static_cast<std::size_t>(e.leftFoot)].translation;
         ik::Vec3 const r = pose[static_cast<std::size_t>(e.rightFoot)].translation;
         if (e.haveFeet && e.lock.locked && stepS > 0.0) {
-            e.stats.lockFootUnits += std::hypot(l.x - e.lastLeftFoot.x, l.y - e.lastLeftFoot.y) + std::hypot(r.x - e.lastRightFoot.x, r.y - e.lastRightFoot.y);
+            double const feet = std::hypot(l.x - e.lastLeftFoot.x, l.y - e.lastLeftFoot.y) + std::hypot(r.x - e.lastRightFoot.x, r.y - e.lastRightFoot.y);
+            e.stats.lockFootUnits += feet;
+            if (way == WalkIn::Lock && !e.holding) e.stats.onSpotFootUnits += feet;
         }
         e.lastLeftFoot = l;
         e.lastRightFoot = r;
@@ -396,6 +451,43 @@ void AfterPose(ue3::Object* component, float /*deltaTime*/) {
     double const micros = gQpcPerSecond > 0.0 ? static_cast<double>(end.QuadPart - start.QuadPart) * 1e6 / gQpcPerSecond : 0.0;
     e.stats.microsTotal += micros;
     e.stats.microsMax = std::max(e.stats.microsMax, micros);
+}
+
+char const* Name(WalkIn way) {
+    switch (way) {
+        case WalkIn::Lock: return "on the spot";
+        case WalkIn::Hold: return "held";
+        case WalkIn::Stand: return "stood";
+        case WalkIn::Release: return "as made";
+        case WalkIn::Carry: return "carried";
+    }
+    return "?";
+}
+
+std::optional<WalkView> Walk(ue3::Object const* mesh) {
+    auto const found = Entries().find(mesh);
+    if (found == Entries().end() || found->second.walkSerial == 0) return std::nullopt;
+    Entry const& e = found->second;
+    WalkView v;
+    v.serial = e.walkSerial;
+    v.locked = e.lock.locked && e.lock.locks == e.walkSerial;
+    v.start = e.walkStart;
+    v.anchor = e.walkAnchor;
+    v.startUnits = e.walkStartUnits;
+    v.nowUnits = e.walkNowUnits;
+    v.progress = e.walkProgress;
+    v.walkS = e.walkS;
+    v.way = WayNow(e);
+    v.chosen = e.chosenFor != 0 && e.chosenFor == e.walkSerial;
+    return v;
+}
+
+bool Choose(ue3::Object const* mesh, std::uint64_t serial, WalkIn way) {
+    auto const found = Entries().find(mesh);
+    if (found == Entries().end() || serial == 0 || found->second.walkSerial != serial) return false;
+    found->second.chosenFor = serial;
+    found->second.chosen = way;
+    return true;
 }
 
 Stats GetStats() {

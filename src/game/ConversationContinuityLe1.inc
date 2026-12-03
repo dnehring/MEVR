@@ -35,6 +35,11 @@ struct ContinuitySettings {
     double viewConeDeg = 70.0;              // worldRestageViewDeg
     bool glide = true;                      // worldPlaceGlide (ME1's)
     cw::MotionLimits motion;                // worldPoseJumpDeg (15), worldPoseJumpCm (8)
+    // A line's walk-in under the root lock (research/110; the sequels' key): `walk` (the default) judges each one (cw::JudgeLineWalkIn):
+    // on ME1 stood until it arrives (a mark it has is walked to after it by ME1's own walk) or played as made out of the player's
+    // sight, never on the spot; `hold`, `lock` as on the sequels. worldPoseWalkIn, worldWalkInAuthored (1).
+    std::string walkInMode = "walk";
+    cw::LineWalkInLimits walkIn;
 };
 ContinuitySettings gCont;
 std::optional<bool> gPoseBlendOverride;  // `mevr convo poseblend on|off|auto`
@@ -44,6 +49,7 @@ std::optional<bool> gFacingOverride;     // `mevr convo facing on|off|auto`: the
 std::optional<bool> gCheatsOverride;     // `mevr convo cheats drop|keep|auto`
 std::optional<bool> gRestageOverride;    // `mevr convo restage on|off|auto`
 std::optional<bool> gGlideOverride;      // `mevr convo glide on|off|auto`
+std::optional<std::string> gWalkInOverride;  // `mevr convo walkin walk|hold|lock|auto`
 
 // Read with the rest of [Cinematics] (RefreshSettings).
 void ReadContinuity(ini::File const& file) {
@@ -74,6 +80,13 @@ void ReadContinuity(ini::File const& file) {
     c.glide = number("worldPlaceGlide", 1.0, 0.0, 1.0) != 0.0;
     c.motion.minTurnDeg = number("worldPoseJumpDeg", 15.0, 1.0, 180.0);
     c.motion.minBoneUnits = number("worldPoseJumpCm", 8.0, 1.0, 100.0);
+    std::string const walkIn = text("worldPoseWalkIn");
+    c.walkInMode = walkIn == "hold" || walkIn == "lock" ? walkIn : "walk";
+    c.walkIn.markUnits = number("worldRestageKeepM", 0.5, 0.0, 10.0) * 100.0;
+    c.walkIn.minRatio = number("worldWalkInRatioMin", 0.6, 0.0, 5.0);
+    c.walkIn.maxRatio = number("worldWalkInRatioMax", 1.6, 0.0, 10.0);
+    c.walkIn.authored = number("worldWalkInAuthored", 1.0, 0.0, 1.0) != 0.0;
+    c.walkIn.carry = false;  // (ME1: its own walk takes a mark after the walk-in; research/110)
     gCont = c;
 }
 
@@ -89,6 +102,13 @@ bool RestageOn() {
 }
 bool GlideOn() {
     return gGlideOverride.value_or(gCont.glide);
+}
+std::string const& WalkInMode() {
+    return gWalkInOverride ? *gWalkInOverride : gCont.walkInMode;
+}
+// The walk-ins' rule: worldPoseWalkIn = walk with the pose blend and its root lock on.
+bool WalkInOn() {
+    return WalkInMode() == "walk" && PoseBlendOn() && gRootLockOverride.value_or(gCont.rootLock.on);
 }
 cw::FacingLimits FacingLimitsNow() {
     cw::FacingLimits l;
@@ -137,6 +157,13 @@ struct PersonMotion {
     double lastWord = 0.0;  // the scene's last facing set at once (its next word is news)
     unsigned logged = 0;
     unsigned glides = 0, glidesUnseen = 0, placesUnseen = 0;
+    // The walk-in under way (research/110): engine/ScenePose's walk number and its verdict.
+    struct WalkInRun {
+        std::uint64_t serial = 0;
+        bool decided = false, still = false, done = false, released = false;
+        cw::LineWalkInVerdict verdict;
+    } walkIn;
+    unsigned walkIns = 0, stood = 0, authored = 0;
 };
 struct SceneMotion {
     std::uint32_t number = 0;
@@ -165,6 +192,8 @@ struct SceneMotion {
     bool published = false;
     unsigned locks = 0, blends = 0, refused = 0;  // what the pose stage absorbed (engine/ScenePose)
     double maxLockCm = 0.0;
+    cw::LineWalkInTally walkIns;  // research/110
+    unsigned walkInLogged = 0;
 };
 SceneMotion gMotion;
 bool gScenePosePublished = false;
@@ -432,6 +461,113 @@ bool GlidePlace(Stay& st, ue3::Object* actor, std::optional<ik::Vec3> goal, doub
     return st.glide.on;
 }
 
+// Whether any of these world points is in the player's sight (OutOfSight's cone); nullopt without a view.
+std::optional<bool> AnySeen(std::initializer_list<ik::Vec3> points) {
+    auto const frame = view_anchor::Current();
+    if (!frame || !vr::host_view::Latest().valid) {
+        return std::nullopt;
+    }
+    XrPosef const& head = frame->head;
+    ik::Quat const toHead = ik::Conjugate({head.orientation.x, head.orientation.y, head.orientation.z, head.orientation.w});
+    for (ik::Vec3 const& p : points) {
+        XrVector3f const t = engine::ToTracking(*frame, engine::UnrealVector{p.x, p.y, p.z});
+        ik::Vec3 const v = ik::Rotate(toHead, {t.x - head.position.x, t.y - head.position.y, t.z - head.position.z});
+        if (cw::InViewCone({v.x, v.y, v.z}, gCont.viewConeDeg)) return true;
+    }
+    return false;
+}
+
+// One person's walk-in this tick (research/110: the sequels' rule, game/SequelContinuity.inc's WalkInStep, without its carry): judged
+// as it starts walking (cw::JudgeLineWalkIn), stood until it arrives or played as the game made it out of the player's sight, never
+// on the spot; a stand lets go once ME1's own walk to its mark begins (its legs are the walk's then, the gesture mode off).
+void WalkInStep(Stay const* st, ue3::Object* actor, PersonMotion& pm, ik::Vec3 const& place) {
+    if (!WalkInOn()) {
+        return;
+    }
+    ue3::Object* const mesh = player::Mesh(actor);
+    std::optional<engine::scene_pose::WalkView> const view = mesh != nullptr ? engine::scene_pose::Walk(mesh) : std::nullopt;
+    if (!view) {
+        return;
+    }
+    PersonMotion::WalkInRun& w = pm.walkIn;
+    if (view->serial != w.serial) {
+        w = {};
+        w.serial = view->serial;
+    }
+    if (w.done) {
+        return;
+    }
+    if (!view->locked) {
+        w.done = true;
+        return;
+    }
+    auto const note = [&](std::string const& detail) {
+        if (gMotion.walkInLogged++ < 40) {
+            log::Info("convo: walk-in: {} ({}): {}{}", pm.name, LineContext(Seconds()), detail, TagText(pm));
+        }
+    };
+    namespace sp = engine::scene_pose;
+    if (!w.decided) {
+        if (view->progress < 0.03) {
+            // Not walking (yet): stood (ScenePose's default); a pose off the pawn that stays put is drawn where the person stands.
+            if (!w.still && view->walkS >= 0.3) {
+                sp::Choose(mesh, view->serial, sp::WalkIn::Lock);
+                w.still = true;
+            }
+            return;
+        }
+        ik::Affine const toWorld = engine::skeleton::LocalToWorld(mesh);
+        ik::Vec3 const from = ik::TransformPoint(toWorld, view->start);
+        ik::Vec3 const to = ik::TransformPoint(toWorld, view->anchor);
+        cw::LineWalkInFacts f;
+        f.standsAt = WalkPoint(place);
+        if (st != nullptr && st->walk.Phase() != cw::WalkPhase::Idle) f.mark = st->walk.Wanted();
+        f.walkFrom = {from.x, from.y, from.z};
+        f.walkTo = {to.x, to.y, to.z};
+        f.personSeen = !OutOfSight(actor, place).value_or(false);
+        f.startSeen = AnySeen({from, from + ik::Vec3{0.0, 0.0, 80.0}}).value_or(true);
+        cw::LineWalkInVerdict const v = cw::JudgeLineWalkIn(f, gCont.walkIn);
+        w.verdict = v;
+        w.decided = true;
+        gMotion.walkIns.Count(v);
+        ++pm.walkIns;
+        bool const asMade = v.way == cw::LineWalkInWay::Authored;
+        ++(asMade ? pm.authored : pm.stood);
+        sp::Choose(mesh, view->serial, asMade ? sp::WalkIn::Release : sp::WalkIn::Stand);
+        std::string why = cw::Name(v.why);
+        if (f.mark && v.why != cw::LineWalkInWhy::NoMark) {
+            why += std::format(", its mark {:.2f} m away (the way over the walk {:.2f})", v.wayUnits / 100.0, v.ratio);
+        }
+        note(std::format("a {:.2f} m walk ({:.1f} s, {:.0f}% in): {}: {}", v.walkUnits / 100.0, view->walkS, view->progress * 100.0, why,
+            asMade ? "out of the player's sight (it and where the walk starts): played as the game made it"
+                   : "it stands until the walk arrives"));
+        return;
+    }
+    if (w.verdict.way != cw::LineWalkInWay::Stand || w.released) {
+        return;
+    }
+    if (st != nullptr && st->walk.Phase() == cw::WalkPhase::Walking) {
+        sp::Choose(mesh, view->serial, sp::WalkIn::Release);
+        w.released = true;
+        note("its walk to its mark began: the stand lets go (its legs are the walk's)");
+        return;
+    }
+    if (gCont.walkIn.authored) {
+        ik::Affine const toWorld = engine::skeleton::LocalToWorld(mesh);
+        ik::Vec3 const nowAt = ik::TransformPoint(toWorld, view->start + (view->anchor - view->start) * view->progress);
+        bool const personSeen = !OutOfSight(actor, place).value_or(false);
+        bool const walkSeen = AnySeen({nowAt, nowAt + ik::Vec3{0.0, 0.0, 80.0}}).value_or(true);
+        if (cw::StandBecomesAuthored(personSeen, walkSeen, gCont.walkIn)) {
+            sp::Choose(mesh, view->serial, sp::WalkIn::Release);
+            w.verdict.way = cw::LineWalkInWay::Authored;
+            w.released = true;
+            ++gMotion.walkIns.standToAuthored;
+            note(std::format("out of the player's sight {:.1f} s in ({:.0f}% of the walk): played as the game made it from here", view->walkS,
+                view->progress * 100.0));
+        }
+    }
+}
+
 // After keep-in-place in the camera's update (OnUpdateCamera): the property, the pose stage's absorbed events.
 void ContinuityAfterCamera() {
     if (!gC.on || !gC.world || !gInWorldForStay || !gC.openingDone || gC.object == nullptr || !ue3::runtime::IsAlive(gC.object)) {
@@ -464,6 +600,7 @@ void ContinuityAfterCamera() {
         }
         PersonMotion& pm = MotionOf(actor);
         auto const st = std::find_if(gStay.begin(), gStay.end(), [&](Stay const& s) { return s.actor == actor; });
+        WalkInStep(st != gStay.end() ? &*st : nullptr, actor, pm, V(*place));  // a line's walk-in (research/110)
         bool const walking = (st != gStay.end() && (st->walk.Phase() == cw::WalkPhase::Walking || st->tracked)) ||
                              authored_moment::TrackMoves(actor);
         cw::MotionSample sample;
@@ -592,6 +729,8 @@ void ContinuityPublish() {
     if (gPoseBlendKindOverride) request.settings.method = *gPoseBlendKindOverride;
     request.rootLock = gCont.rootLock;
     if (gRootLockOverride) request.rootLock.on = *gRootLockOverride;
+    request.walkInHold = WalkInMode() == "hold";
+    request.walkInChoose = WalkInOn();  // research/110: each walk-in's way is WalkInStep's
     for (Tracked const& t : gC.actors) {
         ue3::Object* const actor = t.actor;
         if (actor == nullptr || IsShepardPawn(actor) || actor == gC.playerPawn || !ue3::runtime::IsAlive(actor) || !player::IsBioPawn(actor) ||
@@ -637,6 +776,37 @@ std::string PoseBlendText() {
     return out.empty() ? std::string("no body blended") : out;
 }
 
+// The walk-ins' line for a scene (research/110; the sequels' WalkInText): how each was judged, and the pose's seconds per way
+// (engine/ScenePose): `on the spot` is the bug the owner saw (0 under worldPoseWalkIn = walk).
+struct WalkInPose {
+    double onSpotS = 0.0, onSpotFootUnits = 0.0, standS = 0.0;
+    std::uint64_t releases = 0;
+};
+WalkInPose WalkInPoseSums() {
+    WalkInPose w;
+    for (engine::scene_pose::PersonStats const& p : engine::scene_pose::GetStats().people) {
+        w.onSpotS += p.onSpotS;
+        w.onSpotFootUnits += p.onSpotFootUnits;
+        w.standS += p.standS;
+        w.releases += p.walkReleases;
+    }
+    return w;
+}
+std::string WalkInText() {
+    cw::LineWalkInTally const& t = gMotion.walkIns;
+    WalkInPose const w = WalkInPoseSums();
+    std::string people;
+    for (auto const& [actor, pm] : gMotion.people) {
+        if (pm.walkIns == 0) continue;
+        people += std::format("{}{}: {} (stood {}, as made {})", people.empty() ? "" : "; ", pm.name, pm.walkIns, pm.stood, pm.authored);
+    }
+    return std::format("worldPoseWalkIn {} (worldWalkInAuthored {}); {} walk-ins: stood {} (with a mark ME1's walk takes after: {}, of them "
+                       "much nearer {} or farther {}; no mark {}), as made out of sight {} (of them from a stand {}); the pose: on the spot "
+                       "{:.2f} s (the feet {:.0f} cm), stood {:.2f} s, let go {}{}{}",
+        WalkInMode(), gCont.walkIn.authored ? "on" : "off", t.walks, t.stood, t.noCarry, t.wayShort, t.wayLong, t.noMark, t.authored,
+        t.standToAuthored, w.onSpotS, w.onSpotFootUnits, w.standS, w.releases, people.empty() ? "" : "; ", people);
+}
+
 // The scene's end (End, before the conversation's state is cleared).
 void ContinuityEnd() {
     if (gMotion.number == gC.number && gC.number != 0 && gC.world) {
@@ -665,12 +835,24 @@ void ContinuityEnd() {
             people.empty() ? std::string("nobody sampled") : people);
         if (gScenePosePublished || m.published) {
             log::Info("convo: pose blend: conversation {}: {}", gC.number, PoseBlendText());
+            log::Info("convo: walk-ins: conversation {}: {}", gC.number, WalkInText());
         }
     }
     if (gScenePosePublished) {
         engine::scene_pose::Clear();
         gScenePosePublished = false;
     }
+}
+
+// The walk-ins' audit fields (the sequels' names; research/110).
+std::string WalkInAuditFields(bool mine) {
+    cw::LineWalkInTally const t = mine ? gMotion.walkIns : cw::LineWalkInTally{};
+    WalkInPose const w = mine ? WalkInPoseSums() : WalkInPose{};
+    return std::format(", \"walkInMode\": \"{}\", \"walkIns\": {}, \"walkInsCarried\": {}, \"walkInsStood\": {}, \"walkInsAsMade\": {}, "
+                       "\"walkInsNoMark\": {}, \"walkInsWayShort\": {}, \"walkInsWayLong\": {}, \"walkInsNoCarry\": {}, "
+                       "\"walkInOnSpotS\": {:.2f}, \"walkInOnSpotFootCm\": {:.0f}, \"walkInStandS\": {:.2f}",
+        WalkInMode(), t.walks, t.carried, t.stood, t.authored, t.noMark, t.wayShort, t.wayLong, t.noCarry, w.onSpotS, w.onSpotFootUnits,
+        w.standS);
 }
 
 // The summary's audit fields (AuditJson) and the records' `motion` (tools/scene_audit.py's pose-jump rule): the sequels' names.
@@ -686,7 +868,7 @@ std::string ContinuityAuditFields() {
                        "\"poseBlends\": {}",
         m.jumps, m.yaw, m.place, m.bones, m.maxYawDeg, m.maxBoneUnits, JsonText(m.firstWho), JsonText(m.firstWhat), m.firstAtS,
         m.unseenJumps, m.blackJumps, m.kept, m.held, m.eased, m.reface, m.cheats, m.deferred, m.unseen, m.timedOut, m.toEyes, m.glides,
-        m.glidesUnseen, m.placesUnseen, m.locks, m.blends);
+        m.glidesUnseen, m.placesUnseen, m.locks, m.blends) + WalkInAuditFields(mine);
 }
 std::string ContinuityRecordJson() {
     return "{" + ContinuityAuditFields() + std::format(", \"facing\": {}, \"poseBlend\": {}, \"poseBlendKind\": \"{}\", \"rootLock\": {}, "
@@ -762,6 +944,14 @@ std::optional<std::string> ContinuityConsole(std::string const& verb, std::strin
                            "the placement glide {}", v, PoseBlendOn() ? "on" : "off", gRootLockOverride.value_or(gCont.rootLock.on) ? "on" : "off",
             ContinuityFacingOn() ? "the core's" : "ME1's own", gCheatsOverride.value_or(gCont.cheat.on) ? "dropped" : "kept", RestageOn() ? "on" : "off",
             GlideOn() ? "on" : "off");
+    }
+    if (verb == "walkin") {
+        if (v == "walk" || v == "hold" || v == "lock") gWalkInOverride = v;
+        if (v == "auto") gWalkInOverride.reset();
+        return std::format("convo: a line's walk-in under the root lock: {} ({}): {}; {}",
+            WalkInMode() == "walk" ? "stood until it arrives, or played as made out of sight (walk)"
+            : WalkInMode() == "hold" ? "held still at most 2 s (hold)" : "played on the spot (lock)",
+            gWalkInOverride ? "mevr convo walkin" : "[Cinematics] worldPoseWalkIn", WalkInText(), PoseBlendText());
     }
     if (verb == "motion") {
         return std::format("convo: motion this scene: {}", ContinuityRecordJson());

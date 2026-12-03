@@ -13,6 +13,7 @@
 #include "core/vr/Controllers.hpp"
 #include "core/vr/HostView.hpp"
 #include "core/vr/SceneContinuity.hpp"
+#include "core/vr/WalkIn.hpp"
 #include "engine/BonePose.hpp"
 #include "engine/CallFunction.hpp"
 #include "engine/ScenePose.hpp"
@@ -202,6 +203,8 @@ bool gAllowAnswerable = false;                  // the answer handler is registe
 std::vector<ue3::Object*> gWalkingControllers;  // controllers walking one of ours: the game mode's movement ban doesn't cancel it
 int gAllowAnswers = 0;                           // times the question was answered for a walker (logged at each walk's end)
 int gAiStalled = 0;                              // AI walks the game's AI couldn't make (unavailable, or no move in 2 s): they stayed
+int gAiFellBack = 0;                             // ... taken over by the engine's walking (research/110): they walked
+int gUnseenTaken = 0;                            // ... neither made it: put on the mark once out of the player's sight
 constexpr double kAiArriveUnits = 25.0;          // an AI walk arrives within the move's own tolerance (20) and a little
 constexpr double kAiStallS = 2.0;                // ... and slides the rest when it hasn't moved 8 units in this long (a path
                                                  // around a bed paused 1 s in the wake-up scene, 2026-11-11)
@@ -1443,6 +1446,8 @@ struct Stay {
     ue3::Object* walkController = nullptr;  // ... and the controller whose movement question is answered while it walks
     int answersAtStart = 0;
     std::optional<ik::Vec3> aiRefused;      // a mark the game's AI couldn't walk it to: not tried again this conversation
+    bool aiFallback = false;                // the AI refused this walk: the engine's walking (method 3) took it over (research/110)
+    std::optional<ik::Vec3> unseenMark;     // ... and neither could make it: taken once it is out of the player's sight (research/110)
     std::optional<double> seatYaw;          // a seat's facing (item 7): taken at the walk's end instead of the stage's
     double probeS = 0.0;                    // worldWalkLog: when this walk's properties are written (0: written or none)
     double gaitS = 0.0;                     // ... the next line of its gait trace, and when the walk began
@@ -1661,6 +1666,18 @@ ik::Vec3 PawnExtent(ue3::Object* pawn) {
     return {radius, radius, half};
 }
 
+// A stage mark where a pawn standing on it is (research/110): the stage's marks lie on the floor, half a pawn's height under where
+// a pawn stands on them (Ashley's culmination, 2026-12-03: her mark 81 units under her pawn), and the AI and our own walks aim at a
+// pawn's centre. (The lift alone did not make her AI set off: a static mesh stood within her width of the way and the AI had no path,
+// so its move state still popped at once; AiFallBack and KeepForUnseen take that case.) A mark already at a pawn's height (the
+// circle's) is as it is.
+ik::Vec3 OnPawnHeight(ue3::Object* pawn, ik::Vec3 const& standing, ik::Vec3 mark) {
+    double const half = PawnExtent(pawn).z;
+    double const below = standing.z - mark.z;
+    if (below > half * 0.5 && below < half * 1.6) mark.z += half;
+    return mark;
+}
+
 // (A walk-in's way to Shepard's mark stops at a trigger's edge too (the shared guard), even of a trigger the mark stands in: the
 // council's podium is 13 m past one. Letting those through was written and taken out again on 2026-11-10: a second touch of a
 // volume in the conversation's first ticks ended the council's hearing, and what a touch sets off is the level's to say.)
@@ -1781,6 +1798,10 @@ void EndWalk(Stay& st, char const* event, char const* why) {
         return;
     }
     ReleaseAi(st);
+    if (st.aiFallback) {
+        SetWalkerSpeed(st.actor, 0.0f, false);  // (as the AI's move state's own Cleanup would have)
+        st.aiFallback = false;
+    }
     // The gesture mode the walk took away comes back however the walk ends (arrival, a stall, a cancel): left to the scene's
     // next gesture, a person whose gesture went on stayed out of its gesture branch (the Codex review, 2026-11-11).
     // Not while the conversation itself ends: the game's teardown may have ended the gesture, and putting the flag back then
@@ -1885,7 +1906,8 @@ char const* StartAiWalk(Stay& st) {
     if (r.FindFunction(r.ClassOf(ai), "PushMoveToPoint") != fn) return "controller class has no matching PushMoveToPoint";
     if (gMoveDataClass.Get() == nullptr || gMoveTerminate.Get() == nullptr) return "AI move termination reflection missing";
     ue3::Params p(r, fn);
-    if (!p.Valid() || !p.Set("vLoc", EnginePoint(WalkPoint(st.walk.Wanted()))) || !p.Set("PointTolerance", 10.0f) ||
+    ik::Vec3 const target = OnPawnHeight(st.actor, st.place, WalkPoint(st.walk.Wanted()));  // (on the floor it is unreachable)
+    if (!p.Valid() || !p.Set("vLoc", EnginePoint(target)) || !p.Set("PointTolerance", 10.0f) ||
         !p.SetBool("bWalking", true) || !p.SetBool("bRequiresPrecisionMovement", true) || p.ReturnSpec() == nullptr ||
         p.ReturnSpec()->size != static_cast<std::int32_t>(sizeof(ue3::Object*))) return "PushMoveToPoint parameter lookup failed";
     ue3::Object* const behavior = gBioComponent.Read<ue3::Object*>(st.actor).value_or(nullptr);
@@ -1911,6 +1933,10 @@ char const* StartAiWalk(Stay& st) {
     char const* why = nullptr;
     if (gSettings.walkLog) {
         log::Info("convo: walk: {}'s controller is in state {} before its move", st.name, StateNameOf(ai));
+    }
+    if (double const lifted = target.z - WalkPoint(st.walk.Wanted()).z; lifted > 0.5) {
+        log::Info("convo: walk: {}'s mark lies on the floor: the game's AI is given it {:.0f} units up, where a pawn stands on it", st.name,
+            lifted);
     }
     if (!ue3::runtime::Call(ai, fn, p)) {
         why = "PushMoveToPoint call failed";
@@ -2081,7 +2107,84 @@ bool OnAllowMovement(ue3::Object* context, ue3::Function* /*function*/, ue3::Fun
     return true;
 }
 
+// A stage's mark the person couldn't walk to (the game's AI refused, and the engine's walking couldn't make it or nothing a person's
+// width gets through): taken once the person is out of the player's sight, as worldRestageMoves takes a stage's mark at a walk's
+// start (never a move in view), the conversation's owner too (research/110: Ashley's culmination, 2026-12-03, left at the door of
+// Shepard's quarters 6.98 m from her mark). Not the squad's places, a circle's or a seat's.
+void KeepForUnseen(Stay& st, ik::Vec3 const& mark) {
+    std::string_view const kind = st.walkKind != nullptr ? st.walkKind : "";
+    if (!RestageOn() || IsSquad(st.actor) || (kind != "stage" && kind != "kept")) return;
+    st.unseenMark = mark;
+    log::Info("convo: walk: {}'s mark {:.2f} m away is taken once it is out of the player's sight (worldRestageMoves; research/110)",
+        st.name, Dist(st.place, mark) / kUnitsPerMeter);
+}
+
+// Each tick while no walk runs: out of the player's sight now, it is put on that mark (its facing the stage's, applied with the ask).
+void TakeUnseenMark(Stay& st) {
+    if (!st.unseenMark || st.walk.Phase() != cw::WalkPhase::Idle) return;
+    if (!RestageOn()) {
+        st.unseenMark.reset();
+        return;
+    }
+    if (!OutOfSight(st.actor, st.place).value_or(false)) return;
+    ik::Vec3 const mark = *st.unseenMark;
+    double const away = Dist(st.place, mark);
+    st.unseenMark.reset();
+    if (!PutAt(st.actor, OnPawnHeight(st.actor, st.place, mark))) {
+        log::Info("convo: walk: {}'s mark {:.2f} m away could not be taken out of sight (SetLocation refused): it stays", st.name,
+            away / kUnitsPerMeter);
+        return;
+    }
+    if (auto const now = player::Location(st.actor)) st.place = V(*now);
+    NotePlaceUnseen(st.actor);
+    ++gUnseenTaken;
+    if (st.walkFacing) st.facingGoal = *st.walkFacing;
+    log::Info("convo: walk: {} put on its mark {:.2f} m away once out of the player's sight: its walk couldn't be made "
+        "(worldRestageMoves; research/110)", st.name, away / kUnitsPerMeter);
+}
+
 // Advances a walk and returns whether its travel heading owns the turn this frame.
+// The game's AI refused a walk (it never set off in its first second, or stood 2 s): the engine's walking takes the rest (method 3:
+// the pawn on the ground with an acceleration toward the mark, its own legs walking as the AI's would) when a person's width gets
+// through (else, and when the engine's walking stalls too, KeepForUnseen). research/110: Ashley's culmination (2026-12-03), left at
+// the door when her AI popped its move at once. False: not taken over.
+bool AiFallBack(Stay& st, ik::Vec3 const& mark, double nowS, std::string const& why) {
+    auto const physics = gWalkPhysics.Read<std::uint8_t>(st.actor);
+    if (!physics || *physics != 1 || gWalkAcceleration.In<ue3::Vector>(st.actor) == nullptr) {
+        log::Info("convo: walk: {}: {}; not on the ground under the engine's walking (physics {}): it stays", st.name, why,
+            physics ? static_cast<int>(*physics) : -1);
+        return false;
+    }
+    ik::Vec3 const to = OnPawnHeight(st.actor, st.place, mark);
+    // Could the person get through: a box nearly its width swept at its centre's height, its lower half off the floor (a step or a
+    // threshold passes). A line at 30 units said clear for Ashley, and her walk stopped 1.3 m in, 5.7 m short (research/110).
+    ik::Vec3 const size = PawnExtent(st.actor);
+    ue3::Vector const box{static_cast<float>(size.x * 0.9), static_cast<float>(size.y * 0.9), static_cast<float>(size.z * 0.5)};
+    conversation_walk::Blocker const wall = conversation_walk::BlockerBetween(st.actor, EnginePoint(st.place), EnginePoint(to), box);
+    if (!wall.name.empty()) {
+        log::Info("convo: walk: {}: {}; {} stands in a person's way ({:.2f} m on): not walked", st.name, why, wall.name,
+            wall.units / kUnitsPerMeter);
+        return false;
+    }
+    if (st.moveAction != nullptr && ue3::runtime::IsAlive(st.moveAction) && ue3::IsA(st.moveAction, gMoveDataClass)) {
+        gMoveTerminate.WriteBool(st.moveAction, true);  // FieldRef journals the bitfield write
+    }
+    st.moveAction = nullptr;
+    ReleaseAi(st);
+    st.method = 3;
+    st.aiFallback = true;
+    st.wasWalking = gWalkIsWalking.ReadBool(st.actor);
+    gWalkIsWalking.WriteBool(st.actor, true);  // the walking pace (GroundSpeed x WalkingPct)
+    SetWalkerSpeed(st.actor, 1.0f, false);
+    st.progressFrom = st.place;
+    st.progressS = nowS;
+    st.deadlineS = nowS + Dist(st.place, mark) / st.speedUnitsPerS + 3.0;
+    ++gAiFellBack;
+    log::Info("convo: walk: {}: {}; the engine's walking takes the rest, {:.2f} m (its legs walk; research/110)", st.name, why,
+        Dist(st.place, mark) / kUnitsPerMeter);
+    return true;
+}
+
 bool WalkToMark(Stay& st, ik::Vec3 previousKept, double nowS, double dt, double& heading) {
     if (st.walk.Phase() == cw::WalkPhase::Waiting) {
         // Both methods need to zero velocity on exit and face the travel direction. Missing reflection leaves normal stay on.
@@ -2115,6 +2218,7 @@ bool WalkToMark(Stay& st, ik::Vec3 previousKept, double nowS, double dt, double&
         }
         if (st.walk.StartIfSettled(WalkPoint(st.place), nowS, gSettings.walkSettleS, gSettings.walkMinM * kUnitsPerMeter)) {
             previousKept = st.place;  // start from the actor's actual place when the wait finishes
+            st.unseenMark.reset();    // (a new walk: an earlier mark it couldn't make is the stage's past)
             st.method = st.requestedMethod = gSettings.walk;
             st.speedUnitsPerS = gSettings.walkSpeedMS * kUnitsPerMeter;
             double const distance = Dist(st.place, WalkPoint(st.walk.Wanted()));
@@ -2130,6 +2234,7 @@ bool WalkToMark(Stay& st, ik::Vec3 previousKept, double nowS, double dt, double&
                     log::Info("convo: walk: {} ai unavailable: {}; it stays where it stands", st.name, why);
                     ++gAiStalled;
                     st.aiRefused = WalkPoint(st.walk.Wanted());
+                    KeepForUnseen(st, *st.aiRefused);
                     st.walk.End();
                     return false;
                 } else if (gSettings.walkLog) {
@@ -2208,12 +2313,21 @@ bool WalkToMark(Stay& st, ik::Vec3 previousKept, double nowS, double dt, double&
             }
             return false;
         }
-        if (nowS - st.progressS >= kAiStallS) {
+        // (Its first second: an AI that walks sets off within a third of one, BioPawn_7 2026-12-03; one that popped its move never
+        // does.)
+        bool const first = st.progressS == st.gaitStartS;
+        if (nowS - st.progressS >= (first ? 1.0 : kAiStallS)) {
             if (std::hypot(st.place.x - st.progressFrom.x, st.place.y - st.progressFrom.y) < 8.0) {
-                // The AI holds still (C-Sec's Wrex, 2026-11-11: its move timed out without its loop running): it stays where it
-                // got to, as a glide with planted feet would look worse.
+                // The AI holds still (C-Sec's Wrex, 2026-11-11: its move timed out without its loop running; Ashley's culmination,
+                // 2026-12-03: its move popped at once): the engine's walking takes the rest; else it stays where it got to, as a
+                // glide with planted feet would look worse.
+                if (AiFallBack(st, mark, nowS, first ? std::string("the game's AI didn't set off in its first second")
+                                                     : std::format("the game's AI didn't move it 8 units in {:.1f} s", nowS - st.progressS))) {
+                    return true;
+                }
                 ++gAiStalled;
                 st.aiRefused = mark;
+                KeepForUnseen(st, mark);
                 EndWalk(st, "end", std::format("the game's AI didn't move it 8 units in {:.1f} s; it stays here", nowS - st.progressS).c_str());
                 return false;
             }
@@ -2257,7 +2371,19 @@ bool WalkToMark(Stay& st, ik::Vec3 previousKept, double nowS, double dt, double&
             }
             return false;
         }
+        if (st.aiFallback) {
+            SetWalkerSpeed(st.actor, 1.0f, false);  // (the AI's move left its speed at 0: the walking pace, each tick)
+        }
         if (nowS - st.progressS >= 0.75) {
+            if (st.aiFallback && Dist(st.place, st.progressFrom) < 8.0) {
+                // Taken over from the AI, and the engine's walking doesn't move it either: it stays (no glide with planted feet).
+                ++gAiStalled;
+                st.aiRefused = mark;
+                KeepForUnseen(st, mark);
+                EndWalk(st, "end", std::format("the engine's walking didn't move it 8 units in {:.2f} s either; it stays here",
+                    nowS - st.progressS).c_str());
+                return false;
+            }
             if (Dist(st.place, st.progressFrom) < 8.0) {
                 // Nothing moves it (blocked, or its own code holds it): the rest by sliding.
                 log::Info("convo: walk: {} didn't move under the engine's walking in {:.2f} s ({:.0f} units): sliding the rest", st.name,
@@ -4387,6 +4513,7 @@ void KeepInPlace(ue3::Object* pawn) {
         double const actualYaw = YawDeg(*rot);
         double target = actualYaw;
         bool const walking = gSettings.walk != 0 && WalkToMark(st, previousKept, nowS, dt, target);
+        if (!walking) TakeUnseenMark(st);  // a mark its walk couldn't make, once out of the player's sight (research/110)
         // Whom it looks at: the game's own look-at list. (Until 2026-11-10 "else the speaker": the councillors, who look at
         // nobody by that list, swung 90 to 170 degrees toward whichever of them spoke, and so did the dais, a BioInert.)
         auto const look = lookAt.find(t.actor);
@@ -10029,6 +10156,14 @@ void LogStats() {
     if (gAiStalled != 0) {
         log::Info("convo: walk: {} walks to a mark the game's AI couldn't make since the last line like this (they stayed)", gAiStalled);
         gAiStalled = 0;
+    }
+    if (gAiFellBack != 0) {
+        log::Info("convo: walk: {} walks the game's AI refused taken over by the engine's walking since the last line like this", gAiFellBack);
+        gAiFellBack = 0;
+    }
+    if (gUnseenTaken != 0) {
+        log::Info("convo: walk: {} marks no walk could make put on out of the player's sight since the last line like this", gUnseenTaken);
+        gUnseenTaken = 0;
     }
     if (engine::voice_place::Installed()) {
         engine::voice_place::Stats const v = engine::voice_place::Take();

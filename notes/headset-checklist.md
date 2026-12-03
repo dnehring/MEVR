@@ -1517,11 +1517,18 @@ Claude checks the rest on the fake headset (`tools/sequel-conversation-audit.ps1
       (lane STAGE1, stage once, research/le2-conversations-in-world.md section 22): does everyone keep one place for the whole talk
       (Wilson no longer shuffles between marks, Jacob no longer turns toward a spot he never reaches), and does anyone the scene
       really sends across the room walk there (or go while you look away), never through you? Walk a few steps during the talk:
-      do people still face you sensibly? Then once with `mevr convo stageonce off` to compare. Also the walk-in A/B: with `mevr convo
-      walkin hold` a line that starts someone walking in holds them still and then blends them into place instead of their legs
-      stepping on the spot (`lock`, the default): which reads better? Watch Jacob in Miranda's scene: the stage re-asserts his facing
-      often; does he fidget? Its keys (`worldStageOnce`, `worldStageOnceSimilarM` 2, `worldStageOnceMarginM` 1.5,
-      `worldStageOnceSpaceMinM` 2, `worldStageOnceTargetDeg` 30, `worldPoseWalkIn` lock) wait for the owner's yes.
+      do people still face you sensibly? Then once with `mevr convo stageonce off` to compare. Watch Jacob in Miranda's scene: the
+      stage re-asserts his facing often; does he fidget? Its keys (`worldStageOnce`, `worldStageOnceSimilarM` 2,
+      `worldStageOnceMarginM` 1.5, `worldStageOnceSpaceMinM` 2, `worldStageOnceTargetDeg` 30) wait for the owner's yes.
+- [ ] **Walk-ins** (all three games, 2026-12-03, research/110; session "First person dialogue fine-tuning"): nobody walks on the
+      spot any more. ME2, Miranda's first meeting on Lazarus (`procer_vixen_intro_d`): when the scene begins on its second start
+      (E4), Miranda's 6.4 m walk-in is carried to her mark (not yet seen in the game: the runs began on E0); does it read as her
+      walking over (the feet sliding? the pace right, or would a jog read better?), and does she end where and facing as the scene
+      has her? Jacob's 2.5 m walk-in to a mark 6 m off stands: does a person held still while the line starts read naturally?
+      ME1, Ashley's culmination (`NOR10_09ashley_DS2`): her walk can't be made (a mesh in the way), so she is put by Shepard once
+      you look away; keep her in view and she stays at the door until you do. Does that read right, or should she take another
+      way? Compare once with `mevr convo walkin lock` (the old legs on the spot). Claude checks arrivals alone on the fake
+      headset (`OFF ITS MARK` lines, the `walk-ins:` end line's seconds on the spot).
 
 ### One settings file for the three games (lane SET, 2026-11-18; research/25 section 20)
 

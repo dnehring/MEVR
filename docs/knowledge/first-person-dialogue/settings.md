@@ -64,9 +64,10 @@ rg -o --no-filename "\"world[A-Za-z]+\"[^)]{0,40}" src/game src/core src/plugin 
 | `worldPoseBlend`, `worldPoseBlendKind` | 1, `inertial` | pop blending; `dead` = dead blending |
 | `worldPoseBlendS`, `worldPoseSpeedMS`, `worldPoseGlideMS` | 0.4, 4, 2.5 | blend time; a bone faster than this is a pop; no bone glides faster than this |
 | `worldPoseRootLock`, `worldPoseRootLockM` | 1, 0.3 | a pelvis jumping past 0.3 m is drawn where it stood |
-| `worldPoseWalkIn` | `lock` | a line's walk-in drawn on the spot; `hold` = held still (the A/B: Jacob's feet 392 -> 72 cm) |
+| `worldPoseWalkIn` | `walk` | a line's walk-in carried to the scene's mark, stood still, or played as made out of sight (research/110, 2026-12-03, the owner's "realistic walks"); `lock` = on the spot (POSE1's), `hold` = held still at most 2 s (the A/B: Jacob's feet 392 -> 72 cm) |
+| `worldWalkInRatioMin`, `worldWalkInRatioMax`, `worldWalkInAuthored` | 0.6, 1.6, 1 | a carry only when the way to the mark is 0.6 to 1.6 times the walk; as made when it and its start are out of sight |
 | `worldCameraCheats`, `worldCheatGainDeg`, `worldCheatPlaceM` | `drop`, 10, 0.6 | re-stages that only frame the director's camera are dropped |
-| `worldRestageMoves`, `worldRestageWaitS`, `worldRestageViewDeg`, `worldRestageKeepM` | 1, 3, 70, 0.5 | real re-stages out of the player's sight, or after 3 s in view |
+| `worldRestageMoves`, `worldRestageWaitS`, `worldRestageViewDeg`, `worldRestageKeepM` | 1, 3, 70, 0.5 | real re-stages out of the player's sight, or after 3 s in view; ME1: also a stage's mark no walk can make, once out of sight (research/110) |
 | `worldPlaceGlide` (ME1) | 1 | ME1's small repeated moves drawn at walking speed in sight |
 | `worldPoseJumpDeg`, `worldPoseJumpCm` | 15, 8 | the audit's floors only (no behaviour) |
 
@@ -120,7 +121,8 @@ trail now), `dump`, `world on|off`, `skip`, `end`, `pick <slot>` (only with the 
 
 - Ratify on by default in the world mode: POSE1's continuity keys, `worldStageOnce` (1) and its thresholds,
   `worldPlaceGlide`, `worldMoveTriggers` 2 on ME1.
-- Options, off: `worldPoseWalkIn = hold`, `worldSquadFallback` (0).
+- Options, off: `worldPoseWalkIn = hold` or `lock`, `worldSquadFallback` (0). (`worldPoseWalkIn = walk` is on by the owner's ask of
+  2026-12-03; its feel is a headset line.)
 
 # Citations
 

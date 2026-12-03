@@ -65,6 +65,19 @@ check(r['offPlaceFacings'] == 1, f'facings of another place: {r["offPlaceFacings
 r2 = plan.plan_scene('LE2', NAME, conv, lines, {}, 1.0 / 30.0, stage, [], 10.0, plan.MARGIN_M)
 check(not r2['kinds'].get('real'), f'similar 10 m: nothing real ({r2["kinds"]})')
 
+# The walk-ins' rule offline (research/110; cw::JudgeLineWalkIn without the sight test): Miranda's 6.4 m walk-in to a node 6 m off is
+# carried; Jacob's 2.5 m one to the same node stood (the way much longer); no mark, a door, the player on the way: stood.
+way, why, ratio = plan.walkin_way(640.0, 600.0, False, False)
+check(way == 'carry' and why == 'mark' and abs(ratio - 600.0 / 640.0) < 1e-9, f'Miranda carried: {way} {why} {ratio}')
+way, why, ratio = plan.walkin_way(250.0, 600.0, False, False)
+check(way == 'stand' and why == 'way long', f'Jacob stood (way long): {way} {why}')
+check(plan.walkin_way(640.0, None, False, False)[1] == 'no mark', 'no mark: stood')
+check(plan.walkin_way(640.0, 30.0, False, False)[1] == 'no mark', 'a mark within 0.5 m is no mark')
+check(plan.walkin_way(640.0, 600.0, True, False)[1] == 'blocked', 'a door on the way: stood')
+check(plan.walkin_way(640.0, 600.0, False, True)[1] == 'past the player', 'the player on the way: stood')
+check(plan.walkin_way(640.0, 100.0, False, False)[1] == 'way short', 'the mark much nearer: stood')
+check(plan.walkin_way(30.0, 600.0, False, False)[1] == 'way long', 'a step is no walk to carry')
+
 if failures:
     print(f'{len(failures)} failed')
     sys.exit(1)
