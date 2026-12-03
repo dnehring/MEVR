@@ -43,7 +43,7 @@ stream that is finished and checked in the headset leaves the table (its page st
 | Holster quick grabs, the cast lockout, the gun toss removed, Ghidra sharing | landed | nothing tried in the headset (quick grabs, the buffer, the cast lockout) | [holster-quick-grabs-and-ghidra-sharing](paused/holster-quick-grabs-and-ghidra-sharing.md) |
 | Biotic gestures and their haptics; Virtual Desktop's haptics probe | landed | the owner's ME2 Vanguard punch retest; whether the nine feels can be told apart | [biotic-gestures-and-haptics](paused/biotic-gestures-and-haptics.md) |
 | Hand collision (research/104, T62) | landed in steps | the headset verdict; ME1 and ME3 never run; step 4 (the conforming hand) not built | [hand-collision](paused/hand-collision.md) |
-| One traversal system (T57): ME3 ladders, ME1 mount and fall | finished on main | the game and the headset | [traversal-t57-ladders](paused/traversal-t57-ladders.md) |
+| One traversal system (T57): ME3 ladders, ME1 mount and fall | finished on main (the face grip fixed 2026-12-03) | the game and the headset | [traversal-t57-ladders](paused/traversal-t57-ladders.md) |
 | Thespian mode: misheard names, the menu switch | landed | the owner's voice in the headset; the menu fix not seen in the game | [thespian-names-and-menu-toggle](paused/thespian-names-and-menu-toggle.md) |
 | Release, and the Nexus / ME3Tweaks Mod Manager route | 0.4.1 superseded by 0.5.0; the route researched | the Mod Manager route not built (the ASI still needs Setup's files) | [release-and-mod-manager-route](paused/release-and-mod-manager-route.md) |
 

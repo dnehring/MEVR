@@ -34,6 +34,11 @@ T57 in `docs/trilogy-plan.md`: ME3's campaign ladders and ME1's mount and fall g
 - Uncommitted: nothing of this work (only an unrelated submodule pointer, `external/freetype`).
 - TRV2's worktree and branch are removed; the ref is archived as `refs/archive/trv2-wip-bf40e0ea`.
 - Not installed by this session (another session owns deploys).
+- 2026-12-03, the owner in the headset (research/81 section 8.9): grips on the ladder's bars didn't take, only the sides did
+  (the rungs' heights are guessed). Fixed on branch `claude/ladder-face-grip`: a grip anywhere on the face counts (`grabM` 0.15),
+  hand contact takes the rails only, the cue reads "Grip ladder" (`Kind::LadderGrip`; a host change: needs the game closed and a
+  redeploy). The owner's settings file carries a temporary `[Traversal] grabM = 0.25` (backup `settings.ini.before-grab`): take
+  it out once the fix is installed.
 
 ## Verified
 
@@ -48,7 +53,8 @@ T57 in `docs/trilogy-plan.md`: ME3's campaign ladders and ME1's mount and fall g
     - Hand contact had 12 capsules (10 rungs, 2 rails).
   - Session `20261127-062217-825-LE3-ladders2`: up 0.62 s with 0.53 s of black; down by a hand on the rail 0.8 m above the landing, 0.58 s with 0.47 s of black.
   - Both sessions restored with 0 differences and the lock released.
-- Not by the owner in the headset yet.
+- The owner in the headset, 2026-12-03, Priority: Earth: a grip on a side climbed up (4.27 m in 0.62 s, 0.53 s of black);
+  grips on the bars were refused until the face fix above.
 
 ## Not verified / known problems
 

@@ -39,6 +39,7 @@ enum class Kind : std::uint8_t {
     MountUp = 8,   // ME1: climb onto a ledge (BioActiveMount)
     DropDown = 9,  // ME1: drop off a ledge (BioActiveFall)
     GapJump = 10,  // ME3: a jump between two SFXNav_JumpNodes (custom actions 28, 29)
+    LadderGrip = 11, // the climb driver's cue: a grip on the ladder climbs it (game/TraversalClimb; "Ladder" is the double A's)
 };
 // A ladder move (up, down, the short jump down at a ladder's head): what the climb's rules drive.
 bool IsLadder(Kind kind);
@@ -482,7 +483,7 @@ struct ClimbSettings {
     double dipMaxS = 2.5;         // the black at most this long, then the view comes back wherever the pawn is
     double fadeS = 0.15;          // the dip's fade to black and back
     double climbReachM = 1.0;     // the pawn within this (flat) of the approach node for a grab to count
-    double grabM = 0.08;          // the palm within this of a rung or rail
+    double grabM = 0.15;          // the palm within this of the ladder's face (in front or behind; 2026-12-03: 0.08 of a guessed rung missed)
     double rungSpacingM = 0.30;   // [verify] against the ladder meshes
     double firstRungM = 0.25;     // the lowest rung over the bottom floor
     double widthM = 0.45;         // the ladder's width between its rails
@@ -548,7 +549,8 @@ struct Nearest {
     double distance = 0.0;  // units
 };
 Nearest NearestSegment(Route const& route, Vec3 point);
-// Whether a palm at `palm` may grab: within grabM of a rung or rail, inside the grab zone (from below: reachLow..reachHigh over the
+// Whether a palm at `palm` may grab: within grabM of the ladder's face (anywhere between its rails, or on them; the rungs'
+// heights are guessed, so no rung is needed), or from the top on a rail above the landing, inside the grab zone (from below: reachLow..reachHigh over the
 // bottom floor; from the top: the face's top topReach), and the pawn at `pawn` within climbReachM (flat) of the approach node.
 struct GrabZone {
     bool inReach = false;   // the pawn is near enough and the palm in the zone's height

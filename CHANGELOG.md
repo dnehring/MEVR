@@ -7,6 +7,9 @@ itself is written in one place only: `project(MEVR VERSION ...)` in `CMakeLists.
 
 ## Unreleased
 
+- **Fixed (Mass Effect 3): grabbing a ladder's bars did nothing; only the sides worked.** A grip anywhere on the ladder now
+  climbs it, bars or sides, and the label at the ladder says "Grip ladder" (A doesn't climb ladders in VR). Your drawn hand no
+  longer stops on bars that aren't there.
 - **All three games, first-person conversations: a kiss or a blow no longer sends the whole conversation to the screen.** A
   conversation with a line where someone acts on Shepard (a kiss, a hug, a punch, a grab) used to play entirely on the 3D screen,
   so Ashley's, Liara's and Kaidan's chats on the Normandy were never first person. Now it stays first person until that line, then

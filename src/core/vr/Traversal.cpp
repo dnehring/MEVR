@@ -50,6 +50,7 @@ char const* Label(Kind kind) {
     case Kind::MountUp: return "Climb up";
     case Kind::DropDown: return "Drop down";
     case Kind::GapJump: return "Jump";
+    case Kind::LadderGrip: return "Grip ladder";
     case Kind::None: break;
     }
     return "";
@@ -67,6 +68,7 @@ char const* Name(Kind kind) {
     case Kind::MountUp: return "mount up";
     case Kind::DropDown: return "drop down";
     case Kind::GapJump: return "gap jump";
+    case Kind::LadderGrip: return "ladder grip";
     case Kind::None: break;
     }
     return "none";
@@ -765,6 +767,10 @@ Vec3 RightOf(Route const& r) {
     return {-r.toLadder.y, r.toLadder.x, 0.0};  // Unreal: X forward, Y right, Z up
 }
 
+double Dot(Vec3 a, Vec3 b) {
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
 } // namespace
 
 bool Route::Valid() const {
@@ -873,7 +879,26 @@ GrabZone InGrabZone(Route const& route, Vec3 palm, Vec3 pawn, ClimbSettings cons
         return z;
     }
     z.inReach = true;
+    // The face, not the rungs (the owner in the headset, 2026-12-03: a grip on a bar he saw didn't take, only the sides did).
+    // The rungs' heights are a guess (rungSpacingM, firstRungM: never read from the ladder), so a real bar can sit halfway
+    // between two of ours; a grip anywhere on the face between the rails (and just outside them, on the rails) counts, within
+    // grabM in front of or behind it. The nearest guessed rung or rail still names the segment; the point is the palm on the face.
     z.nearest = NearestSegment(route, palm);
+    if (palm.z <= route.topFloor) {
+        Vec3 const centre = route.FaceCentre(palm.z);
+        Vec3 const off = Flat(palm - centre);
+        Vec3 const right = RightOf(route);
+        double const depth = Dot(off, route.toLadder);
+        double const lateral = Dot(off, right);
+        double const halfWidth = 0.5 * route.width;
+        if (std::abs(depth) <= s.grabM * upm && std::abs(lateral) <= halfWidth + s.grabM * upm) {
+            z.nearest.found = true;
+            z.nearest.closest = centre + right * std::clamp(lateral, -halfWidth, halfWidth);
+            z.nearest.distance = Length(z.nearest.closest - palm);
+            z.onRung = true;
+            return z;
+        }
+    }
     if (route.fromTop && s.railAboveM > 0.0) {
         // From the landing the rails above it count too (the owner's "Both", 2026-11-27).
         for (int side = 0; side < 2; ++side) {
@@ -887,7 +912,7 @@ GrabZone InGrabZone(Route const& route, Vec3 palm, Vec3 pawn, ClimbSettings cons
     }
     z.onRung = z.nearest.found && z.nearest.distance <= s.grabM * upm;
     if (!z.onRung) {
-        z.why = "not on a rung or rail";
+        z.why = "not on the ladder";
     }
     return z;
 }

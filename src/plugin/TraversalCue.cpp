@@ -36,7 +36,7 @@ namespace tv = vr::traversal;
 constexpr std::int64_t kFormat = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;  // as our other quads
 constexpr int kLabelWidth = 512;
 constexpr int kLabelHeight = 128;
-constexpr int kLabelRows = 3; // Vault, Climb up, Use ladder (direction is chosen by the native action)
+constexpr int kLabelRows = 4; // Vault, Climb up, Use ladder (the double A's; direction chosen by the native action), Grip ladder
 constexpr int kBlinkSize = 8;
 constexpr int kBlinkLevels = 32;
 constexpr std::uint64_t kStaleMs = 300;
@@ -153,9 +153,10 @@ std::vector<std::uint8_t> TextCoverage(wchar_t const* text, int icon) {
 // Labels stacked: a dark glass plate with an orange rim, the white word and action icon.
 std::vector<std::uint32_t> LabelPixels() {
     std::vector<std::uint32_t> pixels(static_cast<std::size_t>(kLabelWidth) * kLabelHeight * kLabelRows, 0);
-    wchar_t const* const labels[kLabelRows] = {L"Vault", L"Climb up", L"Use ladder"};
+    wchar_t const* const labels[kLabelRows] = {L"Vault", L"Climb up", L"Use ladder", L"Grip ladder"};
+    int const icons[kLabelRows] = {0, 1, 2, 2};  // the chevron, the arrow up, the ladder (twice)
     for (int label = 0; label < kLabelRows; ++label) {
-        std::vector<std::uint8_t> const text = TextCoverage(labels[label], label);
+        std::vector<std::uint8_t> const text = TextCoverage(labels[label], icons[label]);
         for (int y = 0; y < kLabelHeight; ++y) {
             for (int x = 0; x < kLabelWidth; ++x) {
                 double const d = RoundedBox(x + 0.5, y + 0.5, kLabelWidth / 2.0, kLabelHeight / 2.0, kLabelWidth / 2.0 - 4.0,
@@ -326,7 +327,11 @@ unsigned Layers(Frame const& frame, void const** layersOut, unsigned capacity) {
     }
     unsigned count = 0;
     // The label at the interaction point.
-    int const row = cue.kind == tv::Kind::Vault ? 0 : cue.kind == tv::Kind::ClimbUp ? 1 : cue.kind == tv::Kind::Ladder ? 2 : -1;
+    int const row = cue.kind == tv::Kind::Vault        ? 0
+                    : cue.kind == tv::Kind::ClimbUp    ? 1
+                    : cue.kind == tv::Kind::Ladder     ? 2
+                    : cue.kind == tv::Kind::LadderGrip ? 3
+                                                       : -1;
     if (cue.visible && frame.headValid && row >= 0 && count < capacity &&
         EnsurePicture(gLabel, frame.device, kLabelWidth, kLabelHeight * kLabelRows, "traversalcue")) {
         bool ready = gLabel.level == 1;

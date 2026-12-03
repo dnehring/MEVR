@@ -610,6 +610,27 @@ over the landing, 0.97 m under the eyes (`jump down (dip): 3.02 m climbed in 0.5
    in the game folder (another session's): back the ASI folder up and put it back after a fake-headset session.
 4. ME3's gap jump on a map with `SFXNav_JumpNode`s (the census: 319 nodes in 51 packages); the sprint-in refusal.
 5. The rungs' spacing and the face against more ladder meshes (the prefabs `PREFAB_Ladders_2M`..`8M`; the census' places).
+   Until then the grip doesn't depend on them (section 8.9).
+
+### 8.9 The owner in the headset: the face, not the rungs (2026-12-03)
+
+Priority: Earth (`BioD_ProEar_200`, `SFXNav_LadderNode_6`, 3.9 m, the face traced 0.49 m). The owner saw the "Use ladder" label,
+pressed A (the double A hands a ladder to the grip and does nothing else), then reached for the bars: 19 touches (`entered`), 5
+grips refused `not on a rung or rail`, none taken. Only a grip on the side worked (with `grabM` raised to 0.25 in the settings
+file: `traversal climb: ... ladder up (dip): 4.27 m climbed in 0.62 s ... black 0.53 s`). The cause: the rungs' heights are a
+guess (`rungSpacingM` 0.30, `firstRungM` 0.25), so a bar the player sees can sit halfway between two of ours, up to 15 cm off,
+while a rail is vertical and doesn't care about height. Hand contact made it worse: it stopped the drawn hand on a guessed rung
+(`held off up to 11.8 cm at the rung`), so the drawn hand looked on a bar while the controller was past the 8 cm window.
+
+The fix (the owner's yes, "do that"):
+- `vr::traversal::InGrabZone`: a palm at or under the landing counts anywhere on the face, within `grabM` (now 0.15 m) in front of
+  or behind it and up to `grabM` outside a rail; the point is the palm projected onto the face, clamped between the rails. The
+  rails above the landing (8.7) are unchanged. The refusal reads `not on the ladder`.
+- `game/TraversalClimb`: hand contact takes the rails only (`WorldSegments`), never the guessed rungs.
+- The cue: `Kind::LadderGrip` ("Grip ladder", the ladder icon, row 3 of `plugin/TraversalCue`'s label strip) for the climb
+  driver's cue; `Kind::Ladder` ("Use ladder") stays the double A's, shown only with `climb = use`.
+- Tests: `TestLadderRoute` (a palm halfway between rungs 3 and 4, 10 cm behind the face, grabs; 8 cm outside a rail grabs, 20 cm
+  doesn't; 20 cm in front doesn't) and `TestClimbHands`.
 
 ## 9. ME3's first hours: what a player must cross (lane BETA4, 2026-11-27; offline)
 

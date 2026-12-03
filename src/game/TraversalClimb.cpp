@@ -278,8 +278,12 @@ float Tick(Adapter const& a, Link const& link, tv::ClimbSettings const& s, tv::S
                 gRoute = RouteOf(a, *gNear, s, gFaceTraced);
                 log::Info("traversal climb: a ladder near: {} ({}), {}", gNear->name, tv::Name(gRoute.kind), RouteText(gRoute, gFaceTraced));
             }
+            // Hand contact takes the rails only: the rungs' heights are guessed (rungSpacingM), and a guessed rung between two real
+            // bars stopped the drawn hand on nothing (the owner, 2026-12-03).
             for (tv::Segment const& seg : tv::Segments(gRoute, *pawn, 2.5 * kUnitsPerMeter)) {
-                gSegments.push_back({seg.a, seg.b, seg.rail});
+                if (seg.rail) {
+                    gSegments.push_back({seg.a, seg.b, seg.rail});
+                }
             }
             why = a.guard != nullptr ? a.guard() : nullptr;
         }
@@ -425,7 +429,7 @@ float Tick(Adapter const& a, Link const& link, tv::ClimbSettings const& s, tv::S
         log::Info("traversal climb: the dip's cap ({:.1f} s): the view comes back on the ladder", s.dipMaxS);
     }
 
-    // ---- The cue: "Use ladder" on the face where a grip would act ----
+    // ---- The cue: "Grip ladder" on the face where a grip would act (A doesn't: 2026-12-03, "Use ladder" read as A) ----
     if (vault.cue && gState == State::Idle && gNear && why == nullptr && frame && pawn) {
         tv::Vec3 const approach = gRoute.fromTop ? gRoute.top : gRoute.bottom;
         if (tv::LengthXY(*pawn - approach) <= s.climbReachM * kUnitsPerMeter * 1.5) {
@@ -433,7 +437,7 @@ float Tick(Adapter const& a, Link const& link, tv::ClimbSettings const& s, tv::S
             tv::Vec3 const at = gRoute.FaceCentre(z);
             tv::Vec3 const exit = gRoute.fromTop ? gRoute.bottom : gRoute.top;
             cue.visible = true;
-            cue.kind = tv::Kind::Ladder;
+            cue.kind = tv::Kind::LadderGrip;
             cue.position = engine::ToTracking(*frame, {at.x, at.y, at.z});
             cue.exit = engine::ToTracking(*frame, {exit.x, exit.y, exit.z + 80.0});
             cue.exitValid = true;

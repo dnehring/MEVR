@@ -78,7 +78,7 @@ struct Adapter {
 tv::ClimbSettings ReadSettings();
 
 // Each mod tick, after the game's adapter has observed this tick. Returns the black over both eyes (0..1) and fills `cue` when a
-// ladder is within reach (the "Use ladder" label at its face); the caller sends the cue.
+// ladder is within reach (the "Grip ladder" label at its face); the caller sends the cue.
 float Tick(Adapter const& adapter, Link const& link, tv::ClimbSettings const& settings, tv::Settings const& vault, tv::Cue& cue);
 
 // A climb of ours is pending or running, or its dip is still on.

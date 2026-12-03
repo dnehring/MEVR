@@ -1270,8 +1270,9 @@ reads them) and the game's `Logs\LE2MEVR.log` / `LE3MEVR.log`.
 
 ### One traversal system: ME3's ladders, ME1's mount and fall (lane TRV3, 2026-11-26; research/81 section 8, T57)
 - [ ] ME3 ladders (`[Traversal] climb = dip`, the default): walk up to a ladder (Firebase Dagger by `me3-combat.ps1`, or Mars'
-      exterior walk, the prologue on Earth). Does the "Use ladder" label stand on the ladder's face? Reach out: a light tick when
-      your hand comes onto a rung, the drawn hand stopping on it (not through it); close the grip: a click, then a dip of about
+      exterior walk, the prologue on Earth). Does the "Grip ladder" label stand on the ladder's face? Reach out: a light tick when
+      your hand comes onto the ladder, the drawn hand stopping on a side rail (bars are guessed, so only the rails stop it);
+      close the grip on a bar or a side (2026-12-03: a bar didn't take before, only the sides): a click, then a dip of about
       half a second, standing at the top. Is that natural and comfortable? Does walking into the ladder do nothing (no accidental
       climb)? From the top: grab the ladder's head, and the rails just above the landing at waist height (the owner's "Both"):
       both should take you down. Seated and with one hand only too.

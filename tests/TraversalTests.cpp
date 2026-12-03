@@ -714,8 +714,17 @@ void TestClimbRoute() {
     tv::Vec3 const pawn{-230.0, 535.0, -260.0};
     tv::GrabZone z = tv::InGrabZone(r, palm, pawn, s);
     CHECK(z.inReach && z.onRung);
-    z = tv::InGrabZone(r, palm + tv::Vec3{-12.0, 0.0, 0.0}, pawn, s);  // 12 cm in front of the face: in reach, not on a rung
-    CHECK(z.inReach && !z.onRung);
+    z = tv::InGrabZone(r, palm + tv::Vec3{-20.0, 0.0, 0.0}, pawn, s);  // 20 cm in front of the face: in reach, not on it
+    CHECK(z.inReach && !z.onRung && std::string(z.why) == "not on the ladder");
+    // The face, not the guessed rungs (the owner, 2026-12-03): halfway between rungs 3 and 4, mid-face, 10 cm behind it (a hand
+    // reaching through a real bar) grabs; the point is the palm on the face.
+    tv::Vec3 const between = tv::RungAt(r, 3).a + (tv::RungAt(r, 3).b - tv::RungAt(r, 3).a) * 0.5 + tv::Vec3{10.0, 0.0, 15.0};
+    z = tv::InGrabZone(r, between, pawn, s);
+    CHECK(z.inReach && z.onRung && Near(z.nearest.closest.z, between.z) && Near(z.nearest.distance, 10.0, 0.01));  // the nodes 1 unit apart sideways: the face isn't quite along X
+    // Just outside a rail (on it) counts; 20 cm outside does not.
+    tv::Vec3 const side = tv::RungAt(r, 3).b + tv::Vec3{0.0, 8.0, 15.0};
+    CHECK(tv::InGrabZone(r, side, pawn, s).onRung);
+    CHECK(!tv::InGrabZone(r, side + tv::Vec3{0.0, 12.0, 0.0}, pawn, s).onRung);
     z = tv::InGrabZone(r, palm, pawn + tv::Vec3{-150.0, 0.0, 0.0}, s);
     CHECK(!z.inReach && std::string(z.why) == "too far from the ladder");
     z = tv::InGrabZone(r, tv::RungAt(r, 9).a, pawn, s);  // 2.95 m up: out of reach from below
@@ -798,10 +807,10 @@ void TestClimbHands() {
     tv::ClimbHands other;
     std::array<tv::ClimbHand, 2> off{};
     off[1].tracked = true;
-    off[1].palm = tv::RungAt(r, 3).a + tv::Vec3{-15.0, 0.0, 0.0};
+    off[1].palm = tv::RungAt(r, 3).a + tv::Vec3{-20.0, 0.0, 0.0};
     off[1].grip = 0.9f;
     res = other.Step(off, r, pawn, true, 0.0, s);
-    CHECK(res.refused[1] && !res.grabbed[1] && std::string(res.why) == "not on a rung or rail");
+    CHECK(res.refused[1] && !res.grabbed[1] && std::string(res.why) == "not on the ladder");
     // Not armed: nothing grabs.
     tv::ClimbHands idle;
     in[0].grip = 0.0f;
@@ -917,6 +926,7 @@ int RunTraversalTests() {
         a.End(10, 51, false, 5.3);
         CHECK(a.phase == tv::ActionPhase::Cancelled);
         CHECK(std::string(tv::Label(tv::Kind::Ladder)) == "Use ladder");
+        CHECK(std::string(tv::Label(tv::Kind::LadderGrip)) == "Grip ladder" && !tv::IsLadder(tv::Kind::LadderGrip));
     }
     TestDoubleTap();
     // Scene entry on the second press cannot use the previous on-foot sample to authorize it.
