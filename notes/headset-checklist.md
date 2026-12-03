@@ -361,6 +361,11 @@ roughly when. A snapshot is End, or a quick tap of both stick clicks; a recordin
   person dialogue fine-tuning; research/le2-conversations-in-world.md section 24): as Shepard crouches, one fade to black puts you
   crouched behind the cover beside Jacob, at a natural crouched height, facing as Shepard faces; no crouch where you stood.
   Within a step and a half of the spot nothing changes. A/B: `mevr convo seatmark off`.
+- [ ] 2026-12-02 ME1, the romance ride (session: First person dialogue fine-tuning; docs/systems/conversations-world.md "The romance
+  ride"; `mevr convo ride on` or `[Cinematics] romanceRide = 1`, with conversations = world): Ashley's culmination
+  (tools/plot-beats/README.md). At her touch line the view goes into Shepard's head under one dip and his body plays the scene;
+  through the lead-in, the finale (a stand-in body) and the morning after the view stays in his head, the horizon level, your
+  head still looking around. Is it comfortable lying down? Does the stand-in's own head show from inside?
 - [ ] 2026-12-02 ME1, Ashley's (or Liara's, Kaidan's) squad chat on the Normandy, first person (session: First person dialogue
   fine-tuning; docs/systems/conversations-world.md "First person until the acted-on line"): the chat is first person; a romance
   line where she touches Shepard fades once to the 3D screen, and the rest stays there with Shepard and her together on their

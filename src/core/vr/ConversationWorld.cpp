@@ -2028,6 +2028,53 @@ double LeashReaching(double leashUnits, Vec3 const& anchor, std::span<Vec3 const
     return std::max(leashUnits, std::min(reach, maxUnits));
 }
 
+namespace {
+std::string LowerAscii(std::string_view s) {
+    std::string out(s);
+    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+} // namespace
+
+bool IsRomanceConversation(std::string_view name, int game) {
+    if (game != 1) return false;
+    std::string n = LowerAscii(name);
+    if (n.size() > 4 && n.ends_with("_dlg")) n.resize(n.size() - 4);
+    return n == "cha00_humanfemale_ashley" || n == "cha00_asari_liara" || n == "cha00_humanmale_kaidan";
+}
+
+bool IsRomanceMatinee(std::string_view path, int game) {
+    return game == 1 && LowerAscii(path).find("animcutscene_rom_") != std::string::npos;
+}
+
+bool IsRideStandIn(std::string_view tag, int game) {
+    if (game != 1) return false;
+    std::string const t = LowerAscii(tag);
+    return t == "human_male_naked" || t == "human_female_naked";
+}
+
+Vec3 RideEye(Vec3 const& headBone, double yawDeg, double aheadUnits, double upUnits) {
+    double const yaw = yawDeg * 3.14159265358979323846 / 180.0;
+    return {headBone.x + std::cos(yaw) * aheadUnits, headBone.y + std::sin(yaw) * aheadUnits, headBone.z + upUnits};
+}
+
+Vec3 ToYawFrame(Vec3 const& world, double yawDeg) {
+    double const yaw = yawDeg * 3.14159265358979323846 / 180.0;
+    double const c = std::cos(yaw), s = std::sin(yaw);
+    return {world.x * c + world.y * s, -world.x * s + world.y * c, world.z};
+}
+
+Vec3 FromYawFrame(Vec3 const& local, double yawDeg) {
+    double const yaw = yawDeg * 3.14159265358979323846 / 180.0;
+    double const c = std::cos(yaw), s = std::sin(yaw);
+    return {local.x * c - local.y * s, local.x * s + local.y * c, local.z};
+}
+
+Vec3 RideHold(Vec3 const& eye, Vec3 const& eyesLocal, double yawDeg) {
+    Vec3 const off = FromYawFrame(eyesLocal, yawDeg);
+    return {eye.x - off.x, eye.y - off.y, eye.z - off.z};
+}
+
 NewcomerRule ParseNewcomerRule(std::string_view text, NewcomerRule fallback) {
     std::string lower;
     for (char const c : text) {

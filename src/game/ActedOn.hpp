@@ -14,6 +14,9 @@ namespace mevr::game::acted_on {
 // The path of a playing level matinee (SeqAct_Interp.bIsPlaying) of the table for `game` (1, 2 or 3), or empty. One pass over the
 // object table: ask it when a moment would be held and at most once a second while one is.
 std::string PlayingMatinee(int game);
+// The path of a playing love scene's cutscene (cw::IsRomanceMatinee; the romance ride, 2026-12-02), or empty. One pass over the
+// object table, as PlayingMatinee: at most twice a second, in the cinematic mode.
+std::string PlayingRomanceMatinee(int game);
 // The rule on (the default) or held in the world for this session (`mevr convo actedon off`: the broken run; never a setting).
 bool On();
 void SetOn(bool on);

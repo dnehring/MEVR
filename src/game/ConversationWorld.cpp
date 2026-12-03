@@ -415,6 +415,11 @@ struct Settings {
     // How far from where the conversation began the walk may go (worldMoveLeashM; until 2026-11-11 3 m around the owner). The
     // owner: "I think we should need a max boundary to make sure we can't just wander off."
     float moveLeashM = 4.0f;
+    // The romance ride (cw::IsRomanceConversation, the owner, 2026-12-02: "this experience would only be for the romance scenes"):
+    // from a romance conversation's acted-on line and through the love scene's cutscenes the view rides Shepard's head and his body
+    // plays the game's animation, instead of the 3D screen. Experimental, off by default ([Cinematics] romanceRide;
+    // `mevr convo ride on|off|file`).
+    bool romanceRide = false;
     // The walk's speed at full deflection (worldMoveSpeedMS): 1.4 until 2026-11-11, then 0.9 (the owner asked for slower walking
     // in a conversation, "to persuade the user to not move"), 1.4 again since 2026-11-12 (the owner: "we can increase the speed
     // for the dialogue": at 0.9 a player at full stick fell behind the scripted walks' 1.2-1.34 m/s and they waited for him).
@@ -601,6 +606,9 @@ void RefreshSettings() {
     s.momentPatienceS = number("worldMomentPatienceS", 12.0f, 0.0f, 120.0f);
     s.momentCarryMS = number("worldMomentCarryMS", 3.0f, 0.5f, 10.0f);
     s.moveLeashM = number("worldMoveLeashM", s.moveLeashM, 0.0f, 20.0f);
+    if (auto const text = ini::Get(loaded.file, "Cinematics", "romanceRide")) {
+        s.romanceRide = ini::Number(*text).value_or(0.0) != 0.0;
+    }
     s.moveSpeedMS = number("worldMoveSpeedMS", s.moveSpeedMS, 0.2f, 4.0f);
     s.walkInS = number("worldWalkInS", s.walkInS, -1.0f, 120.0f);
     if (auto const text = ini::Get(loaded.file, "Cinematics", "worldWalkInWay")) {
@@ -8867,7 +8875,9 @@ void TryStartup() {
 // conversation on the 3D screen under one dip. Shepard goes back to where the stage composed him (his pawn may have walked with the
 // stick), facing the nearest of its people, so the line's two-person animation plays where it was authored; the people are no
 // longer kept, and the lines' facing tracks put them back on their marks (CheckFarShots' rule).
-void ActedOnToScreen(Link const& link, ue3::Object* conv, int entry, int reply) {
+// Shepard back where the stage composed him, facing the nearest of its people: what the acted-on switch and the romance ride
+// both do first, so the line's two-person animation plays where it was authored. The words for the log.
+std::string PutShepardOnStage() {
     std::string shepard = "Shepard not moved (no place the stage composed him on)";
     ue3::Object* const pawn = gC.playerPawn;
     auto const at = pawn != nullptr && ue3::runtime::IsAlive(pawn) ? player::Location(pawn) : std::nullopt;
@@ -8899,6 +8909,11 @@ void ActedOnToScreen(Link const& link, ue3::Object* conv, int entry, int reply) 
                              nearest < 1e9 ? std::format(", facing the nearest of its people ({:.2f} m)", nearest / kUnitsPerMeter)
                                            : std::string());
     }
+    return shepard;
+}
+
+void ActedOnToScreen(Link const& link, ue3::Object* conv, int entry, int reply) {
+    std::string const shepard = PutShepardOnStage();
     log::Info("convo: at {:.1f} s an acted-on line ({} {}): the rest on the 3D screen under a dip; {}", Seconds(),
         reply >= 0 ? "Shepard's reply" : "entry", reply >= 0 ? reply : entry, shepard);
     (void)conv;
@@ -8943,6 +8958,205 @@ bool WantsScriptHook() {
     return gAllowAnswerable && gSettings.stay && gSettings.walk == 1 && CurrentMode() == cw::Mode::World;
 }
 
+// ---- The romance ride (cw::IsRomanceConversation; the owner, 2026-12-02) -------------------------------------------------------
+// From a romance conversation's acted-on line, and through the love scene's cutscenes (cw::IsRomanceMatinee), the view rides
+// Shepard's head: the held place follows his head bone each tick, the yaw is his body's facing (set at the start and at each cut:
+// a new body, a new matinee, a jump), never his head's tilt; the player's head looks around on top (6DOF from where it was at the
+// start or the last cut). Nothing of ours drives his body (arm IK stands down: not InWorld), so the game's animation plays on it;
+// the stick does nothing. The cutscene's own Shepard may be a stand-in pawn (cw::IsRideStandIn: the finales): the ride follows
+// whichever is shown. Experimental, off by default ([Cinematics] romanceRide, `mevr convo ride`).
+struct RideView {
+    bool on = false;
+    std::uint32_t number = 0;
+    ue3::Object* conv = nullptr;       // the romance conversation it began in (null: begun at a cutscene)
+    ue3::Object* body = nullptr;       // whose head it rides: Shepard's pawn or the cutscene's stand-in
+    std::string bodyName;
+    std::string matinee;               // the love scene's cutscene playing (empty: none seen yet)
+    double yawDeg = 0.0;
+    ik::Vec3 eyesLocal{};              // the player's drawn eyes against the held place, in the yaw's frame
+    bool eyesKnown = false;
+    ik::Vec3 lastEye{};
+    std::uint64_t startMs = 0;
+    std::uint64_t checkMs = 0;         // the last look for a playing romance cutscene and the stand-in
+    std::uint64_t matineeMs = 0;       // the last tick one played
+    std::uint64_t convMs = 0;          // the last tick its conversation played
+    int cuts = 0;
+};
+RideView gRomance;
+std::optional<bool> gRomanceOverride;  // `mevr convo ride on|off`
+int gRomanceCount = 0;
+
+bool RideWanted() {
+    return gRomanceOverride.value_or(gSettings.romanceRide) && CurrentMode() == cw::Mode::World;
+}
+
+// Whose head the ride takes: Shepard's pawn while it is shown, else a shown stand-in (the nearest to the last eye).
+ue3::Object* RideBody(ue3::Object* pawn) {
+    if (pawn != nullptr && ue3::runtime::IsAlive(pawn) && !gActorHidden.ReadBool(pawn).value_or(false)) {
+        if (auto const at = player::Location(pawn); at && std::abs(at->x) + std::abs(at->y) + std::abs(at->z) >= 1.0) return pawn;
+    }
+    ue3::Object* best = nullptr;
+    double bestD = 1e18;
+    for (ue3::Object* const o : LivePawns(WorldOf(pawn))) {
+        if (o == pawn || !player::IsBioPawn(o) || gActorHidden.ReadBool(o).value_or(true)) continue;
+        auto const tag = gActorTagName.Read<ue3::Name>(o);
+        if (!tag || !cw::IsRideStandIn(ue3::runtime::NameText(*tag), 1)) continue;
+        auto const at = player::Location(o);
+        if (!at) continue;
+        double const d = Dist(V(*at), gRomance.lastEye);
+        if (d < bestD) {
+            bestD = d;
+            best = o;
+        }
+    }
+    return best != nullptr ? best : pawn;
+}
+
+double BodyYawDeg(ue3::Object* body) {
+    auto const rot = body != nullptr ? player::Rotation(body) : std::nullopt;
+    return rot ? static_cast<double>(rot->yaw) * 360.0 / 65536.0 : YawDeg(gC.holdRotation);
+}
+
+// A cut of the ride: the yaw from the body's facing, the player's head taken afresh, under a dip.
+void RideCut(ue3::Object* body, char const* why) {
+    gRomance.yawDeg = BodyYawDeg(body);
+    gRomance.eyesKnown = false;
+    ++gC.cut;
+    ++gRomance.cuts;
+    log::Info("convo: ride: {}: the view on {}'s head, facing {:.0f} deg, under a dip", why, ShortName(body), gRomance.yawDeg);
+}
+
+void StartRide(ue3::Object* pawn, ue3::Object* conv, std::string const& matinee, char const* why) {
+    gRomance = {};
+    gRomance.on = true;
+    gRomance.number = ++gRomanceCount;
+    gRomance.conv = conv;
+    gRomance.matinee = matinee;
+    gRomance.startMs = GetTickCount64();
+    gRomance.checkMs = gRomance.startMs;
+    gRomance.convMs = conv != nullptr ? gRomance.startMs : 0;
+    gRomance.matineeMs = matinee.empty() ? 0 : gRomance.startMs;
+    if (auto const at = pawn != nullptr ? player::Location(pawn) : std::nullopt) gRomance.lastEye = V(*at);
+    gRomance.body = RideBody(pawn);
+    gRomance.bodyName = ShortName(gRomance.body);
+    RideCut(gRomance.body, why);
+}
+
+void EndRide(Link const& link, char const* why) {
+    if (!gRomance.on) return;
+    log::Info("convo: ride {} ends ({}) after {:.1f} s and {} cuts: {}", gRomance.number, why,
+        static_cast<double>(GetTickCount64() - gRomance.startMs) / 1000.0, gRomance.cuts,
+        gC.on && gC.object == gRomance.conv ? "the rest of the conversation on the 3D screen" : "the game's own presentation again");
+    gRomance.on = false;
+    gCameraHold.on = false;
+    gNearHold = false;
+    ++gC.cut;  // the dip over the hand-over (the host's FootCut: no scene held)
+    if (link.publish != nullptr) {
+        cw::State state;
+        state.active = 0;
+        state.cut = gCutBase + gC.cut;
+        link.publish(&state);
+    }
+    gPublished = false;
+}
+
+// A romance conversation's acted-on line: the ride instead of the 3D screen (the conversation's own hold ends quietly: the ride
+// publishes its view in the same tick, no frame of the screen between).
+void RideFromConversation(Link const& link, ue3::Object* conv, int entry, int reply) {
+    std::string const shepard = PutShepardOnStage();
+    log::Info("convo: at {:.1f} s an acted-on line of a romance ({} {}): the view rides Shepard's head (the romance ride); {}", Seconds(),
+        reply >= 0 ? "Shepard's reply" : "entry", reply >= 0 ? reply : entry, shepard);
+    gC.setPiece = true;  // the conversation's own world view is over (the screen, if the ride ends before the conversation)
+    gC.world = false;    // people are no longer kept: the lines' tracks put them on their marks
+    gC.actedOnLines = false;
+    ++gActedOnConversations;
+    gPublished = false;  // no word of "inactive" between the two holds
+    StopWorld(link, "an acted-on line of a romance: the romance ride");
+    StartRide(gC.playerPawn, conv, std::string(), "begun at the acted-on line");
+}
+
+// Each tick: the ride's view, or false to let the conversation and moment paths have the tick.
+bool TickRide(Link const& link, ue3::Object* pawn, std::optional<std::uint8_t> mode, ue3::Object* conv) {
+    std::uint64_t const now = GetTickCount64();
+    bool const cinematic = mode && *mode == 6;
+    if (!gRomance.on) {
+        if (!cinematic || !RideWanted() || link.publish == nullptr || pawn == nullptr || now - gRomance.checkMs < 500) return false;
+        gRomance.checkMs = now;
+        std::string const matinee = acted_on::PlayingRomanceMatinee(1);
+        if (matinee.empty()) return false;
+        if (gMoment.on) EndMomentView(link, "a love scene's cutscene: the romance ride", false);
+        gPublished = false;
+        StopWorld(link, "a love scene's cutscene: the romance ride");
+        StartRide(pawn, nullptr, matinee, "a love scene's cutscene began");
+        log::Info("convo: ride {}: a love scene's cutscene ({}): the view rides Shepard's head", gRomance.number, matinee);
+    }
+    if (conv != nullptr && conv == gRomance.conv) gRomance.convMs = now;
+    if (cinematic && now - gRomance.checkMs >= 500) {
+        gRomance.checkMs = now;
+        std::string const matinee = acted_on::PlayingRomanceMatinee(1);
+        if (!matinee.empty()) {
+            gRomance.matineeMs = now;
+            if (matinee != gRomance.matinee) {
+                bool const first = gRomance.matinee.empty();
+                gRomance.matinee = matinee;
+                ue3::Object* const body = RideBody(pawn);
+                gRomance.body = body;
+                gRomance.bodyName = ShortName(body);
+                RideCut(body, first ? "the love scene's first cutscene" : "the love scene's next cutscene");
+            }
+        }
+        ue3::Object* const body = RideBody(pawn);
+        if (body != gRomance.body) {
+            gRomance.body = body;
+            gRomance.bodyName = ShortName(body);
+            RideCut(body, "another body plays Shepard");
+        }
+    }
+    // It lasts while its conversation plays, a love scene's cutscene plays, or the script moves between them (2.5 s).
+    std::uint64_t const last = std::max(gRomance.matineeMs, gRomance.convMs);
+    bool const between = mode && *mode != 0 && now - last < 2500;
+    bool const lasts = (conv != nullptr && conv == gRomance.conv) || (conv == nullptr && between);
+    if (!RideWanted() || link.publish == nullptr || !lasts) {
+        EndRide(link, !RideWanted() ? "the romance ride turned off" : "its conversation and the love scene's cutscenes are over");
+        return false;
+    }
+    ue3::Object* const body = gRomance.body != nullptr && ue3::runtime::IsAlive(gRomance.body) ? gRomance.body : pawn;
+    if (auto const head = HeadOf(body)) {
+        cw::Vec3 const e = cw::RideEye({head->at.x, head->at.y, head->at.z}, gRomance.yawDeg,
+            ik::seated_body::kHeadBoneBehindEyeM * kUnitsPerMeter, 0.0);
+        ik::Vec3 const eye{e.x, e.y, e.z};
+        if (gRomance.eyesKnown && Dist(eye, gRomance.lastEye) > 100.0) RideCut(body, "the script moved Shepard's head a metre at once");
+        gRomance.lastEye = eye;
+        gC.holdRotation.pitch = 0;
+        gC.holdRotation.yaw = static_cast<std::int32_t>(gRomance.yawDeg * 65536.0 / 360.0);
+        gC.holdRotation.roll = 0;
+        vr::host_view::State const view = vr::host_view::Latest();
+        if (!gRomance.eyesKnown && view.valid) {
+            // The player's eyes against the held place: the same mapping the host draws (FromCameraView), from any held place.
+            engine::TrackingFrame const frame = engine::FromCameraView(engine::UnrealVector{eye.x, eye.y, eye.z},
+                engine::UnrealRotation{gC.holdRotation.pitch, gC.holdRotation.yaw, gC.holdRotation.roll}, {view.lookPitch, view.lookYaw, 0},
+                {view.offsetForward, view.offsetRight, view.offsetUp}, view.head, view.unitsPerMeter);
+            gRomance.eyesLocal = [&] {
+                cw::Vec3 const l = cw::ToYawFrame({frame.headWorld.x - eye.x, frame.headWorld.y - eye.y, frame.headWorld.z - eye.z}, gRomance.yawDeg);
+                return ik::Vec3{l.x, l.y, l.z};
+            }();
+            gRomance.eyesKnown = true;
+        }
+        if (gRomance.eyesKnown) {
+            cw::Vec3 const h = cw::RideHold(e, {gRomance.eyesLocal.x, gRomance.eyesLocal.y, gRomance.eyesLocal.z}, gRomance.yawDeg);
+            gC.hold = ik::Vec3{h.x, h.y, h.z};
+        }
+    }
+    if (gC.holdFov <= 0.0f) gC.holdFov = 90.0f;
+    cw::State state = MomentState(now);
+    state.conversation = 0x40000000u + gRomance.number;
+    link.publish(&state);
+    gPublished = true;
+    SetStatus(std::format("{{\"on\": true, \"ride\": {}, \"body\": \"{}\", \"matinee\": \"{}\", \"yaw\": {:.0f}, \"held\": [{:.1f}, {:.1f}, {:.1f}]}}",
+        gRomance.number, gRomance.bodyName, gRomance.matinee, gRomance.yawDeg, gC.hold.x, gC.hold.y, gC.hold.z));
+    return true;
+}
+
 void Tick(double deltaSeconds, Link const& link) {
     // A tick that holds no view in the world says so to the host's floor lock (StepHeldHeight says the word when one is held).
     struct HeldWordEnd {
@@ -8977,6 +9191,10 @@ void Tick(double deltaSeconds, Link const& link) {
     BodyReport(controller, pawn, mode);
     StepFootage(pawn, mode, deltaSeconds);  // a remote shot: the 3D screen at half rate (research/85; Arm publishes it)
     ue3::Object* const conv = controller != nullptr && mode && *mode == kModeConversation ? ConversationNow(controller) : nullptr;
+    // The romance ride (the owner, 2026-12-02): its own view, ahead of the moments and the conversation's hold.
+    if (TickRide(link, pawn, mode, conv)) {
+        return;
+    }
     // A moment in the world (a matinee that walks Shepard): its own view, until the cinematic mode ends or a conversation begins.
     if (conv != nullptr && gRemoteDeclined) {
         // A conversation began: the remote shot's cutscene is over (the drop's landing bay follows the transmission's cutscene
@@ -9077,7 +9295,13 @@ void Tick(double deltaSeconds, Link const& link) {
         // An acted-on line's node now (its entry begun, or its reply chosen and spoken): the rest on the 3D screen.
         int const entry = gCurrentEntry.Read<int>(conv).value_or(-1);
         int const reply = thespian::ChosenReply(conv);
-        if (cw::ActedOnLineAt(gC.name, 1, entry, reply)) ActedOnToScreen(link, conv, entry, reply);
+        if (cw::ActedOnLineAt(gC.name, 1, entry, reply)) {
+            if (RideWanted() && cw::IsRomanceConversation(gC.name, 1)) {
+                RideFromConversation(link, conv, entry, reply);
+                return;
+            }
+            ActedOnToScreen(link, conv, entry, reply);
+        }
     }
     if (gC.sourceKept > 0 && !gC.sourceLogged) {
         gC.sourceLogged = true;
@@ -9276,6 +9500,18 @@ std::string Command(std::string const& rest) {
         }
         gModeOverride = what == "on" || what.empty() ? cw::Mode::World : cw::ParseMode(what.c_str(), cw::Mode::World);
         return std::format("convo: conversations {} until `mevr convo world off` (now)", cw::Name(*gModeOverride));
+    }
+    if (verb == "ride") {
+        // `mevr convo ride on|off|file`: the romance ride for this session, or the file's [Cinematics] romanceRide again.
+        std::string what;
+        words >> what;
+        if (what == "file" || what.empty()) {
+            gRomanceOverride.reset();
+        } else {
+            gRomanceOverride = what != "off";
+        }
+        return std::format("convo: the romance ride {} ({}); {} so far, {}", RideWanted() ? "on" : "off",
+            gRomanceOverride ? "this session" : "[Cinematics] romanceRide", gRomanceCount, gRomance.on ? "riding now" : "not riding");
     }
     if (verb == "body") {
         // `mevr convo body [log on|off]`: every flag that stops Shepard being drawn, now; `log`: the same line once a second.

@@ -268,6 +268,32 @@ void TestSetPieces() {
     CHECK(!cw::IsSetPiece(""));
 }
 
+void TestRomanceRide() {
+    // The romance ride (the owner, 2026-12-02): ME1's three romance conversations, the love scenes' cutscenes and stand-ins only.
+    CHECK(cw::IsRomanceConversation("cha00_humanfemale_ashley", 1) && cw::IsRomanceConversation("cha00_asari_liara_dlg", 1));
+    CHECK(cw::IsRomanceConversation("CHA00_HumanMale_Kaidan", 1));
+    CHECK(!cw::IsRomanceConversation("cha00_humanfemale_ashley", 2) && !cw::IsRomanceConversation("nor10_comm_room", 1));
+    CHECK(cw::IsRomanceMatinee("SeqAct_Interp BIOA_NOR10_09ashley_DS2.TheWorld.PersistentLevel.Main_Sequence.LoveSceneAshley."
+                               "ANIMCUTSCENE_ROM_03_X_Finale.SeqAct_Interp_1", 1));
+    CHECK(!cw::IsRomanceMatinee("SeqAct_Interp BIOA_NOR10_09ashley_DS2.TheWorld.PersistentLevel.Main_Sequence.SeqAct_Interp_1", 1));
+    CHECK(!cw::IsRomanceMatinee("ANIMCUTSCENE_ROM_02_Leadin", 3));
+    CHECK(cw::IsRideStandIn("Human_Male_Naked", 1) && cw::IsRideStandIn("human_female_naked", 1));
+    CHECK(!cw::IsRideStandIn("hench_humanFemale_nkd", 1) && !cw::IsRideStandIn("Human_Male_Naked", 2));
+    // The eye: 10 ahead along the facing (+Y at 90 degrees), 6 up.
+    cw::Vec3 const eye = cw::RideEye({100.0, 200.0, 50.0}, 90.0, 10.0, 6.0);
+    CHECK(Close(eye.x, 100.0, 1e-9) && Close(eye.y, 210.0, 1e-9) && Close(eye.z, 56.0, 1e-9));
+    // The yaw frame and back.
+    cw::Vec3 const local = cw::ToYawFrame({0.0, 30.0, 170.0}, 90.0);
+    CHECK(Close(local.x, 30.0, 1e-9) && Close(local.y, 0.0, 1e-9) && Close(local.z, 170.0, 1e-9));
+    cw::Vec3 const back = cw::FromYawFrame(local, 90.0);
+    CHECK(Close(back.x, 0.0, 1e-9) && Close(back.y, 30.0, 1e-9));
+    // The held place puts the eyes on the ride's eye: eyes 30 ahead and 170 up of the hold in its frame, facing +X then +Y.
+    cw::Vec3 const hold = cw::RideHold({500.0, 500.0, 200.0}, {30.0, 0.0, 170.0}, 0.0);
+    CHECK(Close(hold.x, 470.0, 1e-9) && Close(hold.y, 500.0, 1e-9) && Close(hold.z, 30.0, 1e-9));
+    cw::Vec3 const turned = cw::RideHold({500.0, 500.0, 200.0}, {30.0, 0.0, 170.0}, 90.0);
+    CHECK(Close(turned.x, 500.0, 1e-9) && Close(turned.y, 470.0, 1e-9));
+}
+
 void TestStepPlayer() {
     // Walking during a conversation: the stick along the head's yaw, inside the leash.
     cw::Vec3 const anchor{0.0, 0.0, 100.0};
@@ -2064,6 +2090,7 @@ int RunConversationWorldTests() {
     TestSetPieces();
     TestFlowEntries();
     TestStepPlayer();
+    TestRomanceRide();
     TestKeepClear();
     TestSceneRules();
     TestArrangement();

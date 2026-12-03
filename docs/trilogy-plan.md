@@ -1546,6 +1546,10 @@ These unblock the most: almost every other entry gets smaller once they land.
   (`MevrSeams::WorldViewHoldBegin`), `MevrSeams::ConversationInWorld` in each sequel renderer's cinematic decision.
 - **Why now:** the owner changed priorities on 2026-11-19 and made it part of the release on both sequels. The default stays
   ME1's: the 3D cinema screen; first person experimental, off unless chosen (Comfort > Conversations > First person).
+- **The romance ride** (the owner, 2026-12-02, a special exception for the romance scenes only; docs/systems/conversations-world.md
+  "The romance ride"): ME1 built (`[Cinematics] romanceRide`, off by default; not checked in the game). Left: ME2 and ME3's
+  romance conversations, love-scene cutscenes and stand-ins from the census into `cw::IsRomanceConversation`,
+  `IsRomanceMatinee`, `IsRideStandIn`, and the sequels' module calling the ride at its acted-on switch.
 - **Done since (lane FPC2, 2026-11-20, research/le2-conversations-in-world.md section 6):** the placements and Shepard's track
   moves withheld at the source on both sequels (ME2's `SetPositionRotator` 0xA2D180 and `InterruptConversation` 0xB06390 found
   through the live vtables; ME3's 0xA29DF0 and 0x6BAFF0); moments (ME1's `worldMoments = view`) for the level cutscenes that walk

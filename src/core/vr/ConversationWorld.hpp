@@ -722,6 +722,28 @@ PlayerStep StepPlayer(Vec3 const& place, Vec3 const& anchor, double leashUnits, 
 // stays none.
 double LeashReaching(double leashUnits, Vec3 const& anchor, std::span<Vec3 const> people, double nearUnits, double maxUnits);
 
+// ---- The romance ride (the owner, 2026-12-02) --------------------------------------------------------------------------------
+// A special exception to the general rule that Shepard's authored animation never plays on the body the player sees (research/76),
+// for the romance scenes only: from the line where the love interest acts on Shepard, and through the love scene's cutscenes
+// (lying down too), the view rides Shepard's head: his body plays the game's animation, the player has no control of it, and the
+// player's own head looks around on top. The view takes his head's place and the body's facing, never its tilt (the player's head
+// supplies pitch and roll, so the horizon stays level). Experimental, off by default ([Cinematics] romanceRide).
+// The romance conversations whose acted-on lines ride (ME1: Ashley's, Liara's and Kaidan's squad conversations on the Normandy;
+// the sequels: none yet). `name` as ActedOnLineAt takes it (a trailing _dlg is ignored).
+bool IsRomanceConversation(std::string_view name, int game);
+// The love scenes' level cutscenes (ME1: every ANIMCUTSCENE_ROM_ matinee: the clearing, the lead-in, the finale, the morning
+// after), by a SeqAct_Interp's full path.
+bool IsRomanceMatinee(std::string_view path, int game);
+// A pawn that plays Shepard in a romance cutscene in his stead (ME1's finales: Human_Male_Naked, Human_Female_Naked), by its tag.
+bool IsRideStandIn(std::string_view tag, int game);
+// The ride's eye: `aheadUnits` in front of the head bone along the body's facing (yaw, Unreal degrees) and `upUnits` above it.
+Vec3 RideEye(Vec3 const& headBone, double yawDeg, double aheadUnits, double upUnits);
+// A world offset turned into the frame of a yaw (and back): the player's eyes against the held place, kept across the ride.
+Vec3 ToYawFrame(Vec3 const& world, double yawDeg);
+Vec3 FromYawFrame(Vec3 const& local, double yawDeg);
+// Where the held place goes so the drawn eyes, `eyesLocal` from it in the yaw's frame, land on `eye`.
+Vec3 RideHold(Vec3 const& eye, Vec3 const& eyesLocal, double yawDeg);
+
 // A walk-in nobody walks (research/69 "The guided walk-in", 2026-11-10): the opening left the player where he stood and
 // wants him at Shepard's mark; a player who does not use the stick for `patienceS` is walked there at the walk's own pace,
 // by the same step as the stick's (floor, walls, people, triggers). The stick takes the walk back at once and starts the
