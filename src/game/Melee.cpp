@@ -94,6 +94,8 @@ HitWatch gHitWatch;
 
 // Heartbeat counters.
 unsigned gStrikes = 0;
+// The dispatch just made dealt its impact at once (ME3's instant strike): Strike's haptic is the hit's thump, not the start's tick.
+bool gLandedNow = false;
 unsigned gHits = 0;
 unsigned gMeleeRefusals = 0;
 unsigned gStrokeRefusals = 0;
@@ -573,6 +575,10 @@ constexpr std::int32_t kHeavyMeleeAction = 58;  // TryHeavyMelee's own, out of c
 // bHACKStopCustomActionInstantly set around it): its StopCustomAction chain cleans up the procedural move, the sync partner, the
 // temporary effects and the animation, so no lunge, no melee camera and no authored swing are ever drawn.
 ue3::FunctionRef gMeleeImpact{"SFXGame.SFXCustomAction_PlayerHeavyMeleeBase.MeleeImpact", ue3::kEveryGame};
+// The weapon's light melee the same way (the owner, 2026-12-03, "yes" to the gun's melee landing at once too): TryMelee starts
+// the pistol's or rifle's light action (75/78, SFXCustomAction_PlayerMeleeBase's subclasses), then its own MeleeImpact (the light
+// melee's damage, force and area from the melee passive power), then the same instant interrupt. Every stroke is the chain's first.
+ue3::FunctionRef gLightImpact{"SFXGame.SFXCustomAction_PlayerMeleeBase.MeleeImpact", ue3::kEveryGame};
 ue3::FunctionRef gInterrupt{"SFXGame.BioPawn.InterruptCustomAction", ue3::kEveryGame};
 ue3::FieldRef gStopInstantly{"SFXGame.BioPawn", "bHACKStopCustomActionInstantly", ue3::kEveryGame};
 double gStrikeAt = -1e9;   // the last instant strike (the hand's flare)
@@ -743,6 +749,8 @@ MeleePower FindMeleePower(Game const&, bool) {
     return MeleePower{nullptr, {}, 0.0f, "melee"};  // ME3's melee is a custom action, not a power with a cooldown
 }
 
+std::string InstantStrike(Intent intent);  // below
+
 std::optional<std::string> DispatchWeapon(Game const&, MeleePower const&, Intent intent, int hand, std::string& why) {
     Link const& link = *gLink;
     auto* get = gGetMode.Get();
@@ -777,6 +785,9 @@ std::optional<std::string> DispatchWeapon(Game const&, MeleePower const&, Intent
     }
     SetStatus(intent == Intent::Heavy ? "heavy request dispatched; admission unobserved" : "light request dispatched; admission unobserved");
     Observe();
+    if (hand_calibration::GetThrowables().meleeInstant) {
+        return InstantStrike(intent);  // the weapon's melee lands at once too (no lunge, no authored swing)
+    }
     return std::string(intent == Intent::Heavy ? "SFXGameModeDefault.TryHeavyMelee" : "SFXGameModeDefault.TryMelee") + " (" + gStatus + ")";
 }
 
@@ -786,16 +797,18 @@ bool BioticName(std::string_view name) {
     return name.find("Adept") != std::string_view::npos || name.find("Vanguard") != std::string_view::npos;
 }
 
-// The started heavy action's impact now, then its end now (the instant strike, above). Game thread, inside DispatchFist.
-std::string InstantStrike() {
+// The started melee action's impact now, then its end now (the instant strike, above). Game thread, inside DispatchFist (the
+// heavy melee) or DispatchWeapon (the weapon's light melee). Sets gLandedNow when the impact was dealt.
+std::string InstantStrike(Intent intent) {
+    bool const heavy = intent == Intent::Heavy;
     auto const current = CurrentAction();
     ue3::Object* const action = current ? *current : nullptr;
-    if (action == nullptr || !ue3::IsA(action, gHeavyClass)) {
-        SetStatus("instant strike: the started action isn't the heavy melee (left to the game)");
-        return std::format("custom action {} started, not instant ({})", kHeavyMeleeAction, gStatus);
+    if (action == nullptr || !ue3::IsA(action, heavy ? gHeavyClass : gLightClass)) {
+        SetStatus(std::format("instant strike: the started action isn't the {} melee (left to the game)", heavy ? "heavy" : "light"));
+        return std::format("{} melee requested, not instant ({})", heavy ? "heavy" : "light", gStatus);
     }
     std::string const name = ue3::runtime::FullName(action);
-    gBioticClass = BioticName(name) ? 1 : 0;
+    if (heavy) gBioticClass = BioticName(name) ? 1 : 0;
     // The action's own MeleeImpact, its class's override if it has one (ProcessEvent runs the UFunction it is given).
     bool impact = false;
     if (auto* fn = ue3::UnambiguousMethod(ue3::runtime::Get(), action, "MeleeImpact")) {
@@ -815,11 +828,13 @@ std::string InstantStrike() {
     bool const ended = after && *after == nullptr;
     gAwaiting = false;
     gObserved = ended ? nullptr : action;  // still running: watched as any action, the game ends it
-    gStrikeAt = Now();
-    SetStatus(std::format("instant strike: {} ({}), impact {}, {}", name, gBioticClass == 1 ? "biotic" : "omni-blade",
+    if (heavy) gStrikeAt = Now();  // the fist's look flares (the weapon's melee has no hand look)
+    gLandedNow = impact;
+    SetStatus(std::format("instant strike: {} ({}), impact {}, {}", name,
+        !heavy ? "the weapon's light melee" : gBioticClass == 1 ? "biotic" : "omni-blade",
         impact ? "dealt" : "NOT dealt (MeleeImpact unavailable)",
         ended ? "ended at once" : interrupted ? "still current after the interrupt" : "NOT interrupted (the game's lunge plays)"));
-    return std::format("the class's heavy melee at once from the fist ({})", gStatus);
+    return std::format("{} at once ({})", heavy ? "the class's heavy melee from the fist" : "the weapon's light melee", gStatus);
 }
 
 std::optional<std::string> DispatchFist(Game const&, MeleePower const&, Enemy const&, std::string& why) {
@@ -857,7 +872,7 @@ std::optional<std::string> DispatchFist(Game const&, MeleePower const&, Enemy co
         return std::nullopt;
     }
     if (hand_calibration::GetThrowables().meleeInstant) {
-        return InstantStrike();
+        return InstantStrike(Intent::Heavy);
     }
     return std::format("BioPlayerController.StartCustomActionWithSyncPartner({}): the omni-blade, the weapon away ({})",
         kHeavyMeleeAction, gStatus);
@@ -1008,13 +1023,17 @@ void Strike(Game const& game, int hand, thr::SwingStep const& stroke, hand_calib
             : std::string("no hostile around"));
     }
     std::string why;
+    gLandedNow = false;
     std::optional<std::string> const how = drawn ? DispatchWeapon(game, power, intent, hand, why) : DispatchFist(game, power, enemy, why);
     if (!how) {
         return refuse(why);
     }
     gReadyAt = gTime + settings.meleeCooldown;
     ++gStrikes;
-    Pulse(gHaptics, hand, thr::StrikeTick(settings.hapticAmplitude));
+    // The strike felt in the striking hand: ME3's instant strike dealt its impact in this very call, so with an enemy in reach the
+    // hit's thump (full strength, low, 70 ms) lands with the stroke; otherwise the start's tick (and the hit watch's thump, if any).
+    bool const thump = gLandedNow && enemy.pawn != nullptr;
+    Pulse(gHaptics, hand, thump ? thr::HitThump(settings.hapticAmplitude) : thr::StrikeTick(settings.hapticAmplitude));
     double const health = enemy.pawn != nullptr ? Health(enemy.pawn) : -1.0;
     std::string const target = enemy.pawn != nullptr
         ? std::format("{} at {:.1f} m, {:.0f} degrees{}", ue3::runtime::FullName(enemy.pawn), enemy.meters, enemy.degrees,

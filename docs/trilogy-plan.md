@@ -1018,7 +1018,9 @@ These unblock the most: almost every other entry gets smaller once they land.
   biotic hand (Adept, Vanguard) or an omni-blade (the others) and flares at the strike (`meleeHandLook`; docs/systems/weapons.md).
   Built offline (build-trilogy, build-mono, the tests); **not yet run in the game**: the impact's damage and the interrupt's clean
   end wait for the combat fixture (`mevr melee punch` after `mevr weapon away`, the log's `instant strike` line), the look for
-  the headset.
+  the headset. The gun's melee (either hand, weapon drawn) lands the same way since the same day (the light action's own
+  `MeleeImpact`, then the interrupt), and a strike that landed on an enemy in reach pulses the hit's thump (`HitThump`) in the
+  striking hand at once; same state: built, not run in the game.
 - **Closes when:** one deliberate stroke makes one native request with its admission, impact and recovery seen, per game.
 - **Waits for:** the headset (ME1, ME2); T05's ME3 combat fixture and question 7 (ME3's heavy melee). **Who:** MEL
   (2026-11-17); ME3's default, DEF2 (2026-11-17); ME3's action cameras, BETA13 (2026-11-28).

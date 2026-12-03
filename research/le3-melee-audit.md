@@ -394,6 +394,18 @@ The damage is still the game's (the class's melee passive power, its ranks and b
 pawn's facing cone or on the game's chosen partner, not along the hand (the hand only decides when). One request per stroke
 and the shared cooldown (`meleeCooldownS`) are unchanged.
 
+**The gun's melee too (the owner, 2026-12-03).** With a weapon drawn, `DispatchWeapon` still calls
+`SFXGameModeDefault.TryMelee` (or `TryHeavyMelee` for a heavy intent); with `meleeInstant` it then runs steps 2-5 on the started
+action, the light family being `SFXCustomAction_PlayerMeleeBase` (the pistol's and rifle's actions 75/78, which declare
+`MeleeImpact()` with no parameters, like the heavy base: `GetMeleeImpactParameters` from the melee passive power). Ending the
+action at once drops the native combo, so every stroke is the chain's first strike. **[verify]** that `TryMelee` starts the
+action within its own call (the instant strike needs it current on return; if it isn't, the status line says "not instant" and
+the game's swing plays as before), and that the light `MeleeImpact` deals damage when called before the timeline's impact.
+
+**The haptic.** `Strike` (every game) pulses the striking hand once per dispatched strike. When the instant strike dealt its
+impact in that call (`gLandedNow`) and an enemy was in reach, the pulse is the hit's thump (`HitThump`: full `hapticAmplitude`,
+80 Hz, 70 ms) at the moment of the stroke; otherwise the start's tick as before (`StrikeTick`: 0.45, 140 Hz, 30 ms).
+
 ### The hand's look
 
 `game/Melee` publishes the right hand each tick (`power_vfx::SetMeleeHand`) while the right fist is made with the weapon away in
@@ -411,4 +423,7 @@ glow at its root, sparks off the tip at the strike, a light on the room; its own
   combat fixture; the `instant strike` log line and the trooper's health).
 - No body pose, camera or movement left behind by the interrupt (an eye snapshot right after).
 - Each class's override of `MeleeImpact` (the Vanguard's and Adept's biotic punches) runs its own effects.
+- The gun's melee: `mevr weapon pistol` (or a rifle), `mevr melee light` near a trooper; the `instant strike: ... (the weapon's
+  light melee)` line, the trooper's health, no lunge.
+- The thump on a hit in the headset (notes/headset-checklist.md).
 - The look in a headset (notes/headset-checklist.md).

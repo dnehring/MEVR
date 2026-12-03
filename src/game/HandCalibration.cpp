@@ -436,7 +436,7 @@ constexpr char const* kThrowablesBlock =
     "meleeButton = 0\n"
     "; meleeFist: 1 = with your weapon away, punch with your right fist (squeeze the grip and the trigger).\n"
     "meleeFist = 1\n"
-    "; meleeInstant (ME3): 1 = the fist's strike lands at once from your arm (no lunge, no melee camera); 0 = the game's own.\n"
+    "; meleeInstant (ME3): 1 = melee lands at once from your arm, the fist's and the gun's (no lunge, no melee camera); 0 = the game's own.\n"
     "meleeInstant = 1\n"
     "; meleeHandLook (ME3): 1 = the fist shows biotics (Adept, Vanguard) or the omni-blade (the other classes).\n"
     "meleeHandLook = 1\n"

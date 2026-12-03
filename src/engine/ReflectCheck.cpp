@@ -4279,6 +4279,7 @@ void CheckFunctions() {
         ReturnValue);
     // ... the instant strike (2026-12-03): the action's own impact now, then the game's instant interrupt (as its Kismet's)
     CheckFunction("SFXGame.SFXCustomAction_PlayerHeavyMeleeBase.MeleeImpact");
+    CheckFunction("SFXGame.SFXCustomAction_PlayerMeleeBase.MeleeImpact");  // the weapon's light melee, instant too
     CheckFunction("SFXGame.BioPawn.InterruptCustomAction");
     CheckField("SFXGame.BioPawn", "bHACKStopCustomActionInstantly", SDK_BOOL(ABioPawn, bHACKStopCustomActionInstantly));
     CheckFunction("SFXGame.BioPlayerController.SwitchWeapon");  // game/Holsters' sequel draw (a holster grab, `mevr weapon <family>`)

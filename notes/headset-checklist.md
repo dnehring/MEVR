@@ -1138,6 +1138,10 @@ reads them) and the game's `Logs\LE2MEVR.log` / `LE3MEVR.log`.
       Vanguard sees the biotic glow on the right hand. Punch: the trooper is hit as the fist lands, with no lunge, no swing of
       Shepard's body and no jump of the view; the blade or the glow flares. Open the hand: the look goes back in.
 - [ ] The same with the left hand's Biotics focus (left trigger) held at once: both hands show their own look.
+- [ ] The gun drawn, a trooper within about 2 m: swing either hand (trigger released). The trooper is hit as the swing lands,
+      with no lunge and no gun-butt animation; several quick swings each hit (the cooldown permitting).
+- [ ] Every landed strike (fist or gun) gives one heavy, low thump in the striking hand at the moment of the stroke; a swing with
+      no enemy in reach only the short light tick. Say whether the thump's strength and length feel right.
 
 ### ME3's melee and hit cameras in first person; the sequels run on without focus (lane BETA13, 2026-11-28; research/95)
 - [ ] ME3 in a fight, the gun in the right hand: strike a trooper within reach with the open left hand. The view stays at your
