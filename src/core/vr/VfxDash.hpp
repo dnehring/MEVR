@@ -120,8 +120,11 @@ Colour Heat(Settings const& settings, float heat);
 struct Palette {
     Colour hot, bright, biotic, deep, smoke;
 };
-inline constexpr int kPalettes = 4;
+inline constexpr int kPalettes = 5;
+inline constexpr std::uint8_t kOmniBladePalette = 4;  // [1..3] the bolt's kinds, [4] the omni-blade's orange (EvaluateHand)
 Palette PaletteOf(Settings const& settings);
+// The omni-tool's orange (ME3's omni-blade), by heat as the biotic palette: a white-gold core, amber, a deep ember.
+Palette OmniBladePalette();
 
 // Spark: a mote. Shard / Reform: a needle streak along its motion. Wisp: a soft flame of noise eaten away as it ages (`life`),
 // coloured by its own density and heat. Haze: no light, only a shimmer of what is behind it (`distort`). Point: a soft dot of its
@@ -283,12 +286,18 @@ Input ToInput(DashEvent const& event, float ahead, XrVector3f eyes);
 // cooling, full when ready, a flare the moment one is ready again (biotics::StepLook decides; this draws it).
 // What the mod sends each tick (HostServices v46 setVfxHand): size-checked, plain data, tracking space.
 inline constexpr int kHandRingMax = 9;   // a segment per gesture at most (biotics::kGestures, the fist layer included)
+// The hand's look: the biotic aura above, or ME3's omni-blade (the fist's melee with the weapon away for the non-biotic classes,
+// the owner 2026-12-03): an orange hologram blade out of the omni-tool past the fist, `glow` how far it is out, `flare` the strike.
+enum class HandLook : std::uint8_t { Biotic = 0, OmniBlade = 1 };
+inline constexpr int kHandSides = 2;     // the host keeps one event per hand (`side`): the left's biotics, the right's melee
 struct HandEvent {
     std::uint32_t size = sizeof(HandEvent);
     std::uint8_t visible = 0;        // anything to draw (primed, or a flare)
     std::uint8_t ring = 0;           // the ring's segments, 0..kHandRingMax
     std::uint8_t bones = 0;          // `wrist` and `elbow` are the drawn arm's (else from the controller)
-    std::uint8_t padding = 0;
+    std::uint8_t side = 0;           // 0 the left hand, 1 the right
+    HandLook look = HandLook::Biotic;
+    std::uint8_t reserved[3]{};
     float glow = 0.0f;               // 0..1 (StepLook)
     float flare = 0.0f;              // 0..1
     float fill[kHandRingMax]{};      // each segment's recharge, 1 ready

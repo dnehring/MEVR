@@ -185,6 +185,10 @@ bool gToldBones = false;
 BioticHand gHandIn;
 double gHandInAt = -1e9;
 bool gHandShown = false;  // the last event sent was visible (one invisible event follows when it stops)
+// The melee hand this tick (SetMeleeHand: ME3's fist), published by Tick as the right hand's event.
+MeleeHand gMeleeIn;
+double gMeleeInAt = -1e9;
+bool gMeleeShown = false;
 
 int BoneNamed(engine::skeleton::RefSkeleton const& skeleton, std::string_view name) {
     for (std::size_t i = 0; i < skeleton.names.size(); ++i) {
@@ -657,6 +661,47 @@ void PublishHand(Link const& link) {
     gHandShown = true;
 }
 
+// The melee hand's event (the right hand: ME3's fist with the weapon away): the drawn right arm's wrist and elbow, the hand's
+// direction and palm from the right controller's grip (OpenXR's grip: -X out of the right palm, -Z toward the fingers).
+void PublishMeleeHand(Link const& link) {
+    if (link.publishHand == nullptr) {
+        return;
+    }
+    bool const fresh = NowS() - gMeleeInAt < 0.25;
+    bool const visible = fresh && gMeleeIn.gripValid && (gMeleeIn.glow > 0.0f || gMeleeIn.flare > 0.0f);
+    if (!visible) {
+        if (gMeleeShown) {
+            kit::HandEvent off;
+            off.side = 1;
+            link.publishHand(&off);
+            gMeleeShown = false;
+        }
+        return;
+    }
+    kit::HandEvent h;
+    h.visible = 1;
+    h.side = 1;
+    h.look = gMeleeIn.omniBlade ? kit::HandLook::OmniBlade : kit::HandLook::Biotic;
+    h.glow = gMeleeIn.glow;
+    h.flare = gMeleeIn.flare;
+    XrQuaternionf const q = gMeleeIn.grip.orientation;
+    h.palm = RotateBy(q, {-1.0f, 0.0f, 0.0f});
+    h.fingers = RotateBy(q, {0.0f, 0.0f, -1.0f});
+    std::optional<engine::TrackingFrame> const frame = view_anchor::Current();
+    kit::DashEvent body;
+    if (frame && FillBody(body, *frame)) {
+        h.bones = 1;
+        h.wrist = body.rightWrist;
+        h.elbow = body.rightElbow;
+    } else {
+        XrVector3f const p = gMeleeIn.grip.position;
+        h.wrist = {p.x - h.fingers.x * 0.05f, p.y - h.fingers.y * 0.05f, p.z - h.fingers.z * 0.05f};
+        h.elbow = {h.wrist.x - h.fingers.x * 0.28f, h.wrist.y - h.fingers.y * 0.28f, h.wrist.z - h.fingers.z * 0.28f};
+    }
+    link.publishHand(&h);
+    gMeleeShown = true;
+}
+
 #include "game/PowerVfxBolt.inc"
 
 }  // namespace
@@ -698,8 +743,14 @@ void SetBioticHand(BioticHand const& hand) {
     gHandInAt = NowS();
 }
 
+void SetMeleeHand(MeleeHand const& hand) {
+    gMeleeIn = hand;
+    gMeleeInAt = NowS();
+}
+
 void Tick(double, Link const& link) {
     PublishHand(link);
+    PublishMeleeHand(link);
     TickBolts(link);
     if ((gOn || Armed() || gChargeDrones) && gWatching && NowS() > gOverrideCheckS) {
         gOverrideCheckS = NowS() + 1.0;

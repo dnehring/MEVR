@@ -43,7 +43,7 @@ cbuffer Frame : register(b0) {
     float4 depthInfo;     // the engine's device depth d = x + y / z (z in game units, z of them a metre); y 0: metres already
     float4 depthUv;       // xy the part of the depth texture the viewport covers (its top left)
     float4 move;          // the player's move (research/86 9.11): xy where the dash heads in the viewport (uv), z tunnel, w streak
-    float4 palAlt[15];    // the frame's palettes 1..3 (a kit's own colours: the bolt's kinds), each hot, bright, biotic, deep, smoke
+    float4 palAlt[20];    // the frame's palettes 1..4 (a kit's own colours: the bolt's kinds, the omni-blade), each hot, bright, biotic, deep, smoke
 };
 cbuffer PassParams : register(b1) {
     float4 texel;         // xy the source's texel, zw the destination's size
@@ -112,7 +112,7 @@ float DepthTest(float2 svpos, float depth, float tolerance) {
 
 // A palette's colour (`which`: 0 hot, 1 bright, 2 biotic, 3 deep, 4 smoke): palette 0 the draw's, 1..3 the frame's own.
 float3 Pal(uint p, uint which) {
-    if (p >= 1 && p <= 3) return palAlt[(p - 1) * 5 + which].rgb;
+    if (p >= 1 && p <= 4) return palAlt[(p - 1) * 5 + which].rgb;
     if (which == 0) return palHot.rgb;
     if (which == 1) return palBright.rgb;
     if (which == 2) return palBiotic.rgb;
@@ -561,8 +561,9 @@ struct Constants {
     float depthInfo[4];
     float depthUv[4];
     float move[4];
-    float palAlt[15][4];
+    float palAlt[(vr::vfx::kPalettes - 1) * 5][4];
 };
+static_assert(vr::vfx::kPalettes == 5, "the shader's palAlt[20] and Pal()'s p <= 4 follow kPalettes");
 static_assert(sizeof(Constants) % 16 == 0);
 
 struct PassConstants {

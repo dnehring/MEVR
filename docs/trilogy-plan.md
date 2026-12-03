@@ -1012,6 +1012,13 @@ These unblock the most: almost every other entry gets smaller once they land.
   game's (T35). ME2 has no such camera (its Save 4 trace unchanged). **The knockback's slide (the owner, 2026-11-28, "your
   assumptions"):** the view moves with Shepard as he is knocked back (about 1.8 m over 1.4 s, under the existing dip), the
   motion the old third-person camera followed; kept, not held in place.
+- **ME3's fist: the instant strike and the hand's look (the owner, 2026-12-03; research/le3-melee-audit.md "The instant
+  strike"):** the fist with the weapon away no longer plays the heavy melee's lunge and swing: action 58 starts, its own
+  `MeleeImpact` lands at once, the game's instant interrupt ends it (`[Throwables] meleeInstant`). The right fist shows the
+  biotic hand (Adept, Vanguard) or an omni-blade (the others) and flares at the strike (`meleeHandLook`; docs/systems/weapons.md).
+  Built offline (build-trilogy, build-mono, the tests); **not yet run in the game**: the impact's damage and the interrupt's clean
+  end wait for the combat fixture (`mevr melee punch` after `mevr weapon away`, the log's `instant strike` line), the look for
+  the headset.
 - **Closes when:** one deliberate stroke makes one native request with its admission, impact and recovery seen, per game.
 - **Waits for:** the headset (ME1, ME2); T05's ME3 combat fixture and question 7 (ME3's heavy melee). **Who:** MEL
   (2026-11-17); ME3's default, DEF2 (2026-11-17); ME3's action cameras, BETA13 (2026-11-28).

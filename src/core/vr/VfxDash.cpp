@@ -950,8 +950,153 @@ Mesh ShellMesh(int shells, float length, float radius, float flatten, float flar
 
 // ---- The biotic hand ----------------------------------------------------------------------------------------------------
 
+namespace {
+// The omni-tool's colours in the kit's heat order (hot .. smoke): ME's omni-tool orange, sRGB about (255, 140, 30), as light.
+Settings OmniSettings(Settings s) {
+    s.hot = {3.2f, 2.5f, 1.4f, 1.0f};
+    s.bright = {2.6f, 1.05f, 0.16f, 1.0f};
+    s.biotic = {1.5f, 0.42f, 0.04f, 1.0f};
+    s.deep = {0.32f, 0.06f, 0.0f, 1.0f};
+    s.smoke = {0.03f, 0.012f, 0.004f, 1.0f};
+    return s;
+}
+
+// ME3's omni-blade on the hand (the owner, 2026-12-03): a flat hologram blade standing off the back of the forearm, out of the
+// omni-tool at the wrist and on past the fist, drawn out as `glow` rises (0 in the omni-tool, 1 its whole length), shimmering
+// with scan lines; `flare` (the strike) throws sparks off its tip and lights the room. Its sprites use kOmniBladePalette.
+void EvaluateOmniBlade(HandEvent const& h, float t, Settings const& base, Frame& out) {
+    Settings const s = OmniSettings(base);
+    std::size_t const first = out.sprites.size();
+    float const glow = Clamp01(h.glow);
+    float const flare = Clamp01(h.flare);
+    float const energy = std::max(glow, flare);
+    if (energy <= 0.0f) {
+        return;
+    }
+    XrVector3f const fingers = Normalize(h.fingers);
+    XrVector3f const palm = Normalize(h.palm);
+    XrVector3f const forearm = Sub(h.wrist, h.elbow);
+    XrVector3f const axis = Length(forearm) > 0.05f ? Normalize(forearm) : fingers;
+    // Off the back of the hand, square to the forearm (the blade's flat stands in the plane of the axis and this).
+    XrVector3f back = Sub(Mul(palm, -1.0f), Mul(axis, Dot(Mul(palm, -1.0f), axis)));
+    back = Length(back) > 0.1f ? Normalize(back) : kUp;
+    // Drawn out with an ease (fast, then settling), a little further at the strike.
+    float const out1 = 1.0f - (1.0f - glow) * (1.0f - glow) * (1.0f - glow);
+    float const length = 0.40f * std::max(out1, flare * 0.9f) * (1.0f + 0.06f * flare);
+    XrVector3f const root = Add(Add(h.wrist, Mul(axis, -0.06f)), Mul(back, 0.03f));
+    auto spine = [&](float u) {  // along the blade's back, curving a little up toward the tip
+        return Add(Add(root, Mul(axis, length * u)), Mul(back, 0.018f * std::sin(kPi * 0.5f * u)));
+    };
+    auto width = [](float u) {  // the blade's depth off its back: full at the root, curving to the point
+        return 0.05f * std::pow(std::max(0.0f, 1.0f - u), 0.55f);
+    };
+    if (length > 0.01f) {
+        // The hologram's body: dots over the blade's face, scan lines running out along it.
+        constexpr int kAlong = 28, kAcross = 6;
+        for (int i = 0; i < kAlong; ++i) {
+            float const u = (static_cast<float>(i) + 0.5f) / static_cast<float>(kAlong);
+            float const scan = 0.65f + 0.35f * std::sin(u * 46.0f - t * 13.0f);
+            for (int j = 0; j <= kAcross; ++j) {
+                float const v = static_cast<float>(j) / static_cast<float>(kAcross);
+                Sprite sp;
+                sp.kind = SpriteKind::Point;
+                sp.pos = Add(spine(u), Mul(back, width(u) * v));
+                sp.size = 0.0075f;
+                sp.colour = Scaled(Heat(s, 0.5f + 0.25f * v), 1.0f, 0.42f * energy * scan);
+                sp.seed = Hash(static_cast<std::uint32_t>(i * 17 + j), 301);
+                out.sprites.push_back(sp);
+            }
+        }
+        // The edge and the back: hot needles along them, flickering.
+        for (int k = 0; k < 36; ++k) {
+            std::uint32_t const kk = static_cast<std::uint32_t>(k);
+            bool const edge = k % 3 != 0;
+            float const u = (static_cast<float>(k / 2) + Hash(kk, 311)) / 18.0f;
+            float const flick = 0.75f + 0.25f * std::sin(t * 37.0f + 9.0f * Hash(kk, 312));
+            Sprite sp;
+            sp.kind = SpriteKind::Shard;
+            sp.pos = edge ? Add(spine(u), Mul(back, width(u))) : spine(u);
+            sp.velocity = Mul(axis, 0.6f);
+            sp.stretch = 3.0f;
+            sp.size = 0.006f;
+            sp.colour = Scaled(Heat(s, edge ? 0.9f : 0.7f), 1.0f, energy * flick);
+            sp.seed = Hash(kk, 313);
+            out.sprites.push_back(sp);
+        }
+        // Motes drifting off the edge.
+        for (int k = 0; k < 18; ++k) {
+            std::uint32_t const kk = static_cast<std::uint32_t>(k);
+            float const period = 0.5f + 0.4f * Hash(kk, 321);
+            float const cycle = t / period + Hash(kk, 322);
+            float const age = cycle - std::floor(cycle);
+            std::uint32_t const id = kk * 733u + static_cast<std::uint32_t>(std::floor(cycle));
+            float const u = Hash(id, 323);
+            Sprite sp;
+            sp.kind = SpriteKind::Spark;
+            sp.pos = Add(Add(spine(u), Mul(back, width(u))), Mul(back, 0.03f * age));
+            sp.velocity = Mul(back, 0.1f);
+            sp.size = s.sparkSize * 0.4f;
+            sp.colour = Scaled(Heat(s, 0.75f), 1.0f, energy * Ss(0.0f, 0.2f, age) * (1.0f - Ss(0.5f, 1.0f, age)));
+            sp.seed = Hash(id, 324);
+            out.sprites.push_back(sp);
+        }
+    }
+    // The omni-tool's light at the wrist, where the blade comes out.
+    for (int k = 0; k < 4; ++k) {
+        std::uint32_t const kk = static_cast<std::uint32_t>(k);
+        Sprite sp;
+        sp.kind = SpriteKind::Wisp;
+        sp.pos = Add(root, Mul(axis, 0.03f * static_cast<float>(k)));
+        sp.velocity = Mul(axis, 0.1f);
+        sp.stretch = 1.6f;
+        sp.size = s.wispSize * 0.45f;
+        sp.life = 0.3f + 0.1f * std::sin(t * 5.0f + static_cast<float>(k));
+        sp.seed = Hash(kk, 331);
+        sp.heat = 0.8f;
+        sp.colour = {1.0f, 1.0f, 1.0f, 0.5f * energy};
+        out.sprites.push_back(sp);
+    }
+    // The strike: sparks thrown off the tip along the blade.
+    if (flare > 0.0f) {
+        XrVector3f const tip = spine(1.0f);
+        XrVector3f const across{axis.y * back.z - axis.z * back.y, axis.z * back.x - axis.x * back.z, axis.x * back.y - axis.y * back.x};
+        float const spread = 0.03f + 0.25f * (1.0f - flare);
+        for (int k = 0; k < 28; ++k) {
+            std::uint32_t const kk = static_cast<std::uint32_t>(k);
+            XrVector3f const dir = Normalize(Add(axis, Add(Mul(back, Hash(kk, 341) - 0.3f), Mul(across, Hash(kk, 342) - 0.5f))));
+            Sprite sp;
+            sp.kind = SpriteKind::Spark;
+            sp.pos = Add(tip, Mul(dir, spread * (0.5f + Hash(kk, 343))));
+            sp.velocity = Mul(dir, 1.5f);
+            sp.stretch = 3.0f;
+            sp.size = s.sparkSize * 0.55f;
+            sp.colour = Scaled(Heat(s, 0.95f), 1.0f, flare);
+            sp.seed = Hash(kk, 344);
+            out.sprites.push_back(sp);
+        }
+    }
+    if (out.lightCount < kMaxLights) {
+        Light& l = out.lights[static_cast<std::size_t>(out.lightCount++)];
+        l.pos = spine(0.4f);
+        l.colour = Scaled(s.bright, 0.35f * glow + 1.4f * flare, 1.0f);
+        l.radius = 1.2f;
+    }
+    out.palettes[kOmniBladePalette] = PaletteOf(s);
+    out.palettesSet |= 1u << kOmniBladePalette;
+    for (std::size_t i = first; i < out.sprites.size(); ++i) out.sprites[i].palette = kOmniBladePalette;
+}
+}  // namespace
+
+Palette OmniBladePalette() {
+    return PaletteOf(OmniSettings(Settings{}));
+}
+
 void EvaluateHand(HandEvent const& h, float t, Settings const& s, Frame& out) {
     if (h.visible == 0) {
+        return;
+    }
+    if (h.look == HandLook::OmniBlade) {
+        EvaluateOmniBlade(h, t, s, out);
         return;
     }
     auto cross = [](XrVector3f a, XrVector3f b) { return XrVector3f{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };

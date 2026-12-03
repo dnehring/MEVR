@@ -29,6 +29,17 @@ Grenades and melee, the aim's camera, holsters, the vent, sights and scopes. Mov
   ME2 has no punch with the weapon away (holstered, its pawn holds no weapon and its melee is the held weapon's), and squad placement
   stands down only while B really reaches the game (`melee::BIsGameButton`). Logs `melee:`; `tools/le2-halcyon-run/melee.ps1`,
   `melee-b.ps1` (B with a TryMelee call trace and a canary).
+- **ME3's fist: an instant strike and the hand's look** (the owner, 2026-12-03: "an instant strike so that it feels like it's
+  actually coming from our arm"; research/le3-melee-audit.md "The instant strike"). With the weapon away the right fist's stroke
+  starts the class's heavy melee (custom action 58, as before), then at once calls that action's own `MeleeImpact` (the game's
+  damage, force, radius, cone and impact effects from the class's melee passive power) and ends the action the way the game's
+  Kismet interrupt does (`BioPawn.InterruptCustomAction` with `bHACKStopCustomActionInstantly` set around it): no lunge, no
+  melee camera, no authored swing. `[Throwables] meleeInstant` (1; 0 the game's own action). While the fist is made in ordinary
+  play the right hand shows the class's look (`meleeHandLook`, 1): the biotic hand for Adepts and Vanguards (the heavy action's
+  class, else the pawn's), an orange omni-blade off the back of the forearm for the others (`vfx::HandLook::OmniBlade`,
+  `EvaluateOmniBlade`), drawn out as the fist closes, flaring at the strike. The host keeps one hand event per side
+  (`HandEvent::side`: the left's biotics, the right's melee; the event grew, so host and mod must match). Logs `melee: instant
+  strike: <action> (biotic|omni-blade), impact dealt, ended at once`; `vfx: the right hand drawn, the omni-blade`.
 
 ## The level camera, aim assist, the gun kick
 

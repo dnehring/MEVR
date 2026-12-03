@@ -1132,6 +1132,13 @@ reads them) and the game's `Logs\LE2MEVR.log` / `LE3MEVR.log`.
       (or "Drop down" ahead); A climbs as before: does the view stay steady and the body under you through the climb? The log's
       `traversal LE1: the game's mount up in ... s: ... m up` says what the move did (not yet seen in a game).
 
+### ME3's fist: the instant strike and the hand's look (2026-12-03; research/le3-melee-audit.md "The instant strike")
+- [ ] ME3 in a fight, the gun put away, a trooper within about 2 m ahead: close the right fist (grip and trigger). A Soldier,
+      Engineer, Infiltrator or Sentinel sees an orange omni-blade come out of the back of the forearm past the fist; an Adept or
+      Vanguard sees the biotic glow on the right hand. Punch: the trooper is hit as the fist lands, with no lunge, no swing of
+      Shepard's body and no jump of the view; the blade or the glow flares. Open the hand: the look goes back in.
+- [ ] The same with the left hand's Biotics focus (left trigger) held at once: both hands show their own look.
+
 ### ME3's melee and hit cameras in first person; the sequels run on without focus (lane BETA13, 2026-11-28; research/95)
 - [ ] ME3 in a fight, the gun in the right hand: strike a trooper within reach with the open left hand. The view stays at your
       eyes through the strike (it used to jump a metre and a half behind Shepard for half a second); no flash of the view

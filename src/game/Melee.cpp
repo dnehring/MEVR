@@ -14,9 +14,11 @@
 #include "game/HandCalibration.hpp"
 #include "game/Holsters.hpp"
 #include "game/Player.hpp"
+#include "game/PowerVfx.hpp"
 #include "game/SupportGrip.hpp"
 #include "game/ViewAnchor.hpp"
 #include "ue3/Handles.hpp"
+#include "ue3/UnambiguousMethod.hpp"
 
 #include <Windows.h>
 
@@ -564,6 +566,17 @@ ue3::FunctionRef gHeavy{"SFXGame.SFXGameModeDefault.TryHeavyMelee", ue3::kEveryG
 // fist starts the same action itself.
 ue3::FunctionRef gStartSynced{"SFXGame.BioPlayerController.StartCustomActionWithSyncPartner", ue3::kEveryGame};
 constexpr std::int32_t kHeavyMeleeAction = 58;  // TryHeavyMelee's own, out of cover, not storming, not aiming back
+// The instant strike (the owner, 2026-12-03: "an instant strike so that it feels like it's actually coming from our arm"; research/
+// le3-melee-audit.md "The instant strike"): the action started as above, its own MeleeImpact at once (the heavy melee's damage,
+// force, radius and cone from the class's melee passive power, its impact callback and effects: the game's numbers, not ours),
+// then the action ended at once the way the game's own Kismet interrupt ends one (BioPawn.InterruptCustomAction with
+// bHACKStopCustomActionInstantly set around it): its StopCustomAction chain cleans up the procedural move, the sync partner, the
+// temporary effects and the animation, so no lunge, no melee camera and no authored swing are ever drawn.
+ue3::FunctionRef gMeleeImpact{"SFXGame.SFXCustomAction_PlayerHeavyMeleeBase.MeleeImpact", ue3::kEveryGame};
+ue3::FunctionRef gInterrupt{"SFXGame.BioPawn.InterruptCustomAction", ue3::kEveryGame};
+ue3::FieldRef gStopInstantly{"SFXGame.BioPawn", "bHACKStopCustomActionInstantly", ue3::kEveryGame};
+double gStrikeAt = -1e9;   // the last instant strike (the hand's flare)
+int gBioticClass = -1;     // the heavy action's family as last seen: 1 biotic (Adept, Vanguard), 0 the omni-blade, -1 not yet
 struct Context {
     ue3::Object* world = nullptr;
     ue3::Object* pc = nullptr;
@@ -619,6 +632,7 @@ void RefreshContext(Link const& link) {
         gAwaiting = false;
         gObserved = nullptr;
         gGestures.Reset();
+        if (context.pawn != gContext.pawn) gBioticClass = -1;  // another pawn: its class's family seen afresh
         gContext = context;
     }
 }
@@ -766,6 +780,48 @@ std::optional<std::string> DispatchWeapon(Game const&, MeleePower const&, Intent
     return std::string(intent == Intent::Heavy ? "SFXGameModeDefault.TryHeavyMelee" : "SFXGameModeDefault.TryMelee") + " (" + gStatus + ")";
 }
 
+// The heavy action's family by its class (SFXCustomAction_AdeptPunch, _VanguardPunch, _VanguardStormPunch: biotic; the
+// Soldier's, Engineer's, Infiltrator's and Sentinel's punches: the omni-blade; research/le3-melee-audit.md's class table).
+bool BioticName(std::string_view name) {
+    return name.find("Adept") != std::string_view::npos || name.find("Vanguard") != std::string_view::npos;
+}
+
+// The started heavy action's impact now, then its end now (the instant strike, above). Game thread, inside DispatchFist.
+std::string InstantStrike() {
+    auto const current = CurrentAction();
+    ue3::Object* const action = current ? *current : nullptr;
+    if (action == nullptr || !ue3::IsA(action, gHeavyClass)) {
+        SetStatus("instant strike: the started action isn't the heavy melee (left to the game)");
+        return std::format("custom action {} started, not instant ({})", kHeavyMeleeAction, gStatus);
+    }
+    std::string const name = ue3::runtime::FullName(action);
+    gBioticClass = BioticName(name) ? 1 : 0;
+    // The action's own MeleeImpact, its class's override if it has one (ProcessEvent runs the UFunction it is given).
+    bool impact = false;
+    if (auto* fn = ue3::UnambiguousMethod(ue3::runtime::Get(), action, "MeleeImpact")) {
+        ue3::Params params(ue3::runtime::Get(), fn);
+        impact = params.Valid() && params.Size() == 0 && ue3::runtime::Call(action, fn, params);
+    }
+    // The end at once: the game's own interrupt, as SFXSeqAct_InterruptCustomAction makes it (the flag set around the call).
+    bool interrupted = false;
+    if (auto* fn = gInterrupt.Get()) {
+        ue3::Params params(ue3::runtime::Get(), fn);
+        if (params.Valid() && params.Size() == 0 && gStopInstantly.WriteBool(gContext.pawn, true)) {
+            interrupted = ue3::runtime::Call(gContext.pawn, fn, params);
+            gStopInstantly.WriteBool(gContext.pawn, false);
+        }
+    }
+    auto const after = CurrentAction();
+    bool const ended = after && *after == nullptr;
+    gAwaiting = false;
+    gObserved = ended ? nullptr : action;  // still running: watched as any action, the game ends it
+    gStrikeAt = Now();
+    SetStatus(std::format("instant strike: {} ({}), impact {}, {}", name, gBioticClass == 1 ? "biotic" : "omni-blade",
+        impact ? "dealt" : "NOT dealt (MeleeImpact unavailable)",
+        ended ? "ended at once" : interrupted ? "still current after the interrupt" : "NOT interrupted (the game's lunge plays)"));
+    return std::format("the class's heavy melee at once from the fist ({})", gStatus);
+}
+
 std::optional<std::string> DispatchFist(Game const&, MeleePower const&, Enemy const&, std::string& why) {
     Link const& link = *gLink;
     // Same-thread final ownership/mode check (as DispatchWeapon's); the weapon must still be away.
@@ -799,6 +855,9 @@ std::optional<std::string> DispatchFist(Game const&, MeleePower const&, Enemy co
         gAwaiting = false;
         why = std::format("the game refused custom action {} (StartCustomActionWithSyncPartner returned false)", kHeavyMeleeAction);
         return std::nullopt;
+    }
+    if (hand_calibration::GetThrowables().meleeInstant) {
+        return InstantStrike();
     }
     return std::format("BioPlayerController.StartCustomActionWithSyncPartner({}): the omni-blade, the weapon away ({})",
         kHeavyMeleeAction, gStatus);
@@ -1101,6 +1160,37 @@ void Le2Tick(double deltaSeconds, Link const& link) {
 #endif
 
 #if defined(MEVR_GAME_LE3)
+// The fist's look on the right hand (the owner, 2026-12-03): while the right fist is made with the weapon away in ordinary play,
+// the biotic hand for the biotic classes and the omni-blade for the others, drawn out as the fist closes; the strike flares it.
+// Drawn by the host (game/PowerVfx publishes the right hand's event).
+double gLookAt = -1.0;
+float gLookGlow = 0.0f;
+void PublishHandLook(bool allowed) {
+    double const now = Now();
+    double const dt = gLookAt < 0.0 ? 0.0 : std::clamp(now - gLookAt, 0.0, 0.1);
+    gLookAt = now;
+    hand_calibration::Throwables const settings = hand_calibration::GetThrowables();
+    bool const fist = allowed && settings.melee && settings.meleeFist && settings.meleeHandLook && FistAway(kRight);
+    // Out in about a fifth of a second, back in a little slower.
+    float const rate = fist ? 6.0f : 4.0f;
+    gLookGlow = std::clamp(gLookGlow + static_cast<float>(dt) * (fist ? rate : -rate), 0.0f, 1.0f);
+    double const since = now - gStrikeAt;
+    float const flare = since >= 0.0 && since < 0.4 ? static_cast<float>(1.0 - since / 0.4) : 0.0f;
+    power_vfx::MeleeHand look;
+    if (gBioticClass >= 0) {
+        look.omniBlade = gBioticClass == 0;
+    } else {
+        ue3::Object* const pawn = player::BioPawn(player::Controller());
+        look.omniBlade = pawn == nullptr || !BioticName(ue3::runtime::FullName(pawn));  // SFXPawn_PlayerVanguard, _PlayerAdept
+    }
+    look.glow = settings.meleeHandLook ? gLookGlow : 0.0f;
+    look.flare = settings.meleeHandLook ? flare : 0.0f;
+    vr::controllers::Hand const& right = vr::controllers::Latest().right;
+    look.grip = right.grip;
+    look.gripValid = right.gripValid;
+    power_vfx::SetMeleeHand(look);
+}
+
 // ME3's staged rules (on by default since 2026-11-17, the heavy chamber opt-in): the host's hands, each one's availability from
 // the full admission, the requests through Strike.
 void Le3Tick(Link const& link) {
@@ -1111,6 +1201,7 @@ void Le3Tick(Link const& link) {
         gGestures.Reset();
         return;
     }
+    PublishHandLook(link.enabled && link.focused && !link.menuOpen && !link.authoredSeated && link.input.allowed);
     gLink = &link;
     RefreshContext(link);
     Observe();

@@ -4277,6 +4277,10 @@ void CheckFunctions() {
         NewAction);
     PARAM(ABioPlayerController_execStartCustomActionWithSyncPartner_Parms, "SFXGame.BioPlayerController.StartCustomActionWithSyncPartner",
         ReturnValue);
+    // ... the instant strike (2026-12-03): the action's own impact now, then the game's instant interrupt (as its Kismet's)
+    CheckFunction("SFXGame.SFXCustomAction_PlayerHeavyMeleeBase.MeleeImpact");
+    CheckFunction("SFXGame.BioPawn.InterruptCustomAction");
+    CheckField("SFXGame.BioPawn", "bHACKStopCustomActionInstantly", SDK_BOOL(ABioPawn, bHACKStopCustomActionInstantly));
     CheckFunction("SFXGame.BioPlayerController.SwitchWeapon");  // game/Holsters' sequel draw (a holster grab, `mevr weapon <family>`)
     PARAM(ABioPlayerController_eventSwitchWeapon_Parms, "SFXGame.BioPlayerController.SwitchWeapon", oWpn);
     CheckFunction("SFXGame.SFXGameModeDefault.TryHolster");     // ... resolved, never called on ME3 (it only leaves cover)

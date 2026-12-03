@@ -42,10 +42,11 @@ std::mutex gMutex;
 kit::DashEvent gEvent{};
 std::uint64_t gEventMs = 0;
 bool gHaveEvent = false;
-kit::HandEvent gHand{};      // the biotic hand (v46 setVfxHand), under gMutex
-std::uint64_t gHandMs = 0;
-bool gHaveHand = false;
-bool gToldHand = false;
+// The hands (v46 setVfxHand), under gMutex: one event per side (HandEvent::side), the left's biotics, the right's melee look.
+kit::HandEvent gHand[kit::kHandSides]{};
+std::uint64_t gHandMs[kit::kHandSides]{};
+bool gHaveHand[kit::kHandSides]{};
+bool gToldHand[kit::kHandSides]{};
 // The bolts (v48 setVfxBolt), under gMutex: two slots, each the latest event of one serial.
 constexpr int kBoltSlots = 2;
 struct BoltSlot {
@@ -298,14 +299,15 @@ void Set(kit::DashEvent const* event) {
 void SetHand(kit::HandEvent const* hand) {
     std::lock_guard<std::mutex> lock(gMutex);
     if (hand == nullptr || hand->size != sizeof(kit::HandEvent)) {
-        gHaveHand = false;
+        for (bool& have : gHaveHand) have = false;
         return;
     }
-    gHand = *hand;
-    gHandMs = NowMs();
-    gHaveHand = true;
+    int const side = hand->side != 0 ? 1 : 0;
+    gHand[side] = *hand;
+    gHandMs[side] = NowMs();
+    gHaveHand[side] = true;
     if (hand->visible != 0) {
-        gWantDepthUntilMs.store(std::max(gWantDepthUntilMs.load(), gHandMs + 500));  // the hand's light on the room needs it too
+        gWantDepthUntilMs.store(std::max(gWantDepthUntilMs.load(), gHandMs[side] + 500));  // the hand's light on the room needs it too
     }
 }
 
@@ -434,22 +436,28 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
     LogWindow(now);
     kit::DashEvent event;
     std::uint64_t eventMs = 0;
-    kit::HandEvent hand;
-    std::uint64_t handMs = 0;
-    bool haveEvent = false, haveHand = false;
+    kit::HandEvent hands[kit::kHandSides];
+    std::uint64_t handMs[kit::kHandSides]{};
+    bool haveEvent = false, haveHand[kit::kHandSides]{};
     BoltSlot bolts[kBoltSlots];
     {
         std::lock_guard<std::mutex> lock(gMutex);
         haveEvent = gHaveEvent;
         event = gEvent;
         eventMs = gEventMs;
-        haveHand = gHaveHand;
-        hand = gHand;
-        handMs = gHandMs;
+        for (int i = 0; i < kit::kHandSides; ++i) {
+            haveHand[i] = gHaveHand[i];
+            hands[i] = gHand[i];
+            handMs[i] = gHandMs[i];
+        }
         for (int i = 0; i < kBoltSlots; ++i) bolts[i] = gBolts[i];
     }
     bool dashLive = gSettings.on && haveEvent && event.active != 0 && now - eventMs <= kFreshMs;
-    bool const handLive = gSettings.on && haveHand && hand.visible != 0 && now - handMs <= kFreshMs;
+    bool handSideLive[kit::kHandSides]{};
+    for (int i = 0; i < kit::kHandSides; ++i) {
+        handSideLive[i] = gSettings.on && haveHand[i] && hands[i].visible != 0 && now - handMs[i] <= kFreshMs;
+    }
+    bool const handLive = handSideLive[0] || handSideLive[1];
     bool boltLive[kBoltSlots] = {};
     bool anyBolt = false;
     for (int i = 0; i < kBoltSlots; ++i) {
@@ -490,8 +498,10 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
             gFrame.resonanceT = 0.0f;
         }
         gFrameHand = handLive;
-        if (handLive) {
-            kit::EvaluateHand(hand, static_cast<float>(static_cast<double>(now % 100000) / 1000.0), gKit, gFrame);
+        for (int i = 0; i < kit::kHandSides; ++i) {
+            if (handSideLive[i]) {
+                kit::EvaluateHand(hands[i], static_cast<float>(static_cast<double>(now % 100000) / 1000.0), gKit, gFrame);
+            }
         }
         // The bolts, each in its own kind's palette (the frame carries it), their clocks run on between the mod's ticks.
         std::size_t const before = gFrame.sprites.size() + gFrame.trails.size();
@@ -591,10 +601,14 @@ void DrawEye(ID3D11DeviceContext* context, int eye, int pass, ID3D11Texture2D* i
     ++gWindowDraws;
     gWindowWithDepth += inputs.sceneDepth != nullptr ? 1 : 0;
     gWindowCpuMs += ms;
-    if (gFrameHand && !gToldHand) {
-        gToldHand = true;
-        log::Info("vfx: the biotic hand drawn (eye {} {}x{}, {} sprites with the ring's {} segments, glow {:.2f}, {:.3f} ms)", eye, desc.Width,
-            desc.Height, gFrame.sprites.size(), static_cast<int>(hand.ring), hand.glow, ms);
+    for (int i = 0; i < kit::kHandSides; ++i) {
+        if (gFrameHand && handSideLive[i] && !gToldHand[i]) {
+            gToldHand[i] = true;
+            kit::HandEvent const& hand = hands[i];
+            log::Info("vfx: the {} hand drawn, {} (eye {} {}x{}, {} sprites with the ring's {} segments, glow {:.2f}, {:.3f} ms)",
+                i == 0 ? "left" : "right", hand.look == kit::HandLook::OmniBlade ? "the omni-blade" : "biotic", eye, desc.Width,
+                desc.Height, gFrame.sprites.size(), static_cast<int>(hand.ring), hand.glow, ms);
+        }
     }
     for (int i = 0; i < kBoltSlots; ++i) {
         if (gFrameBolts && boltLive[i] && bolts[i].event.serial != gLoggedBolt[i]) {

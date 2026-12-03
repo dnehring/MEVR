@@ -339,6 +339,8 @@ struct Throwables {
     double meleeConeDeg = 75.0;
     bool meleeButton = false;
     bool meleeFist = true;
+    bool meleeInstant = true;    // ME3: the fist's strike lands at once, no lunge, no melee camera (the owner, 2026-12-03)
+    bool meleeHandLook = true;   // ME3: the fist shows the biotic hand (Adept, Vanguard) or the omni-blade (the others)
     double hapticAmplitude = 0.5;
     bool holdBuzz = true;
 };

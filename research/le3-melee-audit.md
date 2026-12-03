@@ -355,3 +355,60 @@ weapon handling, fresh native admission/denial/recovery, and all six legal class
 including their real effects. Cover/storm contextual attacks, Atlas and holstered
 melee remain separate unimplemented intentional bindings. Class defaults and installed
 script evidence above do not substitute for those runtime checks.
+
+## The instant strike (2026-12-03)
+
+**The owner, 2026-12-03:** the heavy melee from the fist "does like the type of cinematic animation and then they get struck. I
+think we actually just need to do an instant strike so that it feels like it's actually coming from our arm." The biotic
+classes (Adept, Vanguard) show the biotic hand look; the others show the omni-blade.
+
+### What the installed scripts say (base `SFXGame.pcc`, read with `tools/conversation-scan --game LE3 --script grep:...`)
+
+Paraphrased from the exports; the decompiled text stays in scratch.
+
+1. `SFXCustomAction_PlayerHeavyMeleeBase.StartCustomAction` registers the action's anim set, runs its parents' start (the
+   procedural move toward the sync partner: the lunge), finds the pawn's `SFXPowerCustomAction_MeleePassivePower`, collects the
+   targets (the sync partner when the power allows one target, else every actor in `HeavyMeleeImpactRadius` within
+   `HeavyMeleeConeAngle` of the pawn's facing) and sets the omni-weapon plot bool.
+2. `...PlayerHeavyMeleeBase.MeleeImpact` (no parameters) breaks stealth and deals the hit: `DoAreaExplosionForActor` on the sync
+   partner, or `AreaExplosion` from the pawn's location in its facing's cone, with the power's `HeavyMeleeDamage`,
+   `HeavyMeleeForce`, the action's damage type and its impact callback. The timeline normally calls it mid-swing.
+3. `...PlayerHeavyMeleeBase.StopCustomAction` removes the temporary effects from the affected actors, then the parents'
+   stops: `SFXCustomAction_ProceduralSync` (the sync partner, the precise destination and rotation reset) and
+   `SFXCustomAction_ProceduralMoveBase` (the body stance stopped, root motion back to default, `StopMovement`), and
+   `BioCustomAction` (move and look input given back, the reticle, collision, `bStartedCustomAction` off).
+4. `SFXSeqAct_InterruptCustomAction.Activated` (the game's own Kismet interrupt) sets `BioPawn.bHACKStopCustomActionInstantly`,
+   calls the native `BioPawn.InterruptCustomAction`, and clears the flag: the game's way to end a pawn's action at once.
+
+### The strike as built (`game/Melee`, ME3 adapter, `DispatchFist` then `InstantStrike`)
+
+1. `BioPlayerController.StartCustomActionWithSyncPartner(58)` as before (the class's heavy melee; refused: nothing more).
+2. The current action (`BioPawn.GetCurrentCustomAction`) must be a `SFXCustomAction_PlayerHeavyMeleeBase`; its class name says
+   the look (Adept or Vanguard in it: biotic; else the omni-blade).
+3. Its `MeleeImpact`, resolved on the action's own class (`ue3::UnambiguousMethod`: a class's override wins), called once.
+4. `bHACKStopCustomActionInstantly` set, `InterruptCustomAction` on the pawn, the flag cleared (two journalled bool writes).
+5. The current action asked again: none means ended at once. The status line says which of the three happened.
+   `[Throwables] meleeInstant = 0` skips 2-5 (the game's own action plays).
+
+The damage is still the game's (the class's melee passive power, its ranks and bonuses, difficulty); the hit is still in the
+pawn's facing cone or on the game's chosen partner, not along the hand (the hand only decides when). One request per stroke
+and the shared cooldown (`meleeCooldownS`) are unchanged.
+
+### The hand's look
+
+`game/Melee` publishes the right hand each tick (`power_vfx::SetMeleeHand`) while the right fist is made with the weapon away in
+ordinary play: a glow eased in at about 6 per second, out at 4, and a flare for 0.4 s after an instant strike. `game/PowerVfx`
+sends it as the right hand's `vfx::HandEvent` (`side = 1`, `look` Biotic or OmniBlade; the drawn right arm's wrist and elbow,
+the hand's axes from the right grip). The host keeps one event per side (`plugin/Vfx`), so the left's Biotics glow and the right's
+look draw together. The omni-blade (`core/vr/VfxDash` `EvaluateOmniBlade`, unit-tested in `TestOmniBlade`): a flat blade of
+points standing 3 cm off the back of the forearm, from 6 cm behind the wrist to about 0.4 m ahead along the forearm, curving
+up toward the point, scan lines running out along it, hot needles on its edge and back, motes off the edge, the omni-tool's
+glow at its root, sparks off the tip at the strike, a light on the room; its own orange palette (frame palette 4, `kPalettes` 5).
+
+### Still to see in the game
+
+- The impact deals damage and the interrupt leaves no action current (`mevr weapon away`, `mevr melee punch` near a trooper on the
+  combat fixture; the `instant strike` log line and the trooper's health).
+- No body pose, camera or movement left behind by the interrupt (an eye snapshot right after).
+- Each class's override of `MeleeImpact` (the Vanguard's and Adept's biotic punches) runs its own effects.
+- The look in a headset (notes/headset-checklist.md).
