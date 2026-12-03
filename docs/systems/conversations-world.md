@@ -886,6 +886,11 @@ A special exception to the rule that Shepard's authored animation never plays on
 romance scenes only. **Off by default, experimental**: `[Cinematics] romanceRide = 1`, or `mevr convo ride on|off|file` for the
 session; only with `conversations = world`.
 
+**Parked as research** (the owner, 2026-12-03, after the first ride: "this would probably take too much curation to be able to
+get a good, reliable experience ... keep this as experimental as a research and not worry about a user engaging with this anytime
+soon"): it stays off by default and unoffered; no sequel port, no further tuning until the owner asks. The romance conversations
+keep "first person until the acted-on line", then the 3D screen.
+
 - **When**: from the acted-on line of a romance conversation (`cw::IsRomanceConversation`: ME1's `cha00_humanfemale_ashley`,
   `cha00_asari_liara`, `cha00_humanmale_kaidan`), in place of the 3D screen, and through the love scenes' level cutscenes
   (`cw::IsRomanceMatinee`: every `ANIMCUTSCENE_ROM_` matinee: the clearing, the lead-in, the finale, the morning after;
